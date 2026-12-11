@@ -2,6 +2,7 @@ import { compareText } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
 import { bakeClip } from '../../../animation/bake';
 import { hasLargeEulerStep } from '../../../animation/layerSample';
+import { MotionTimingError } from '../../../animation/timing';
 import {
   conjugateQuat,
   mulQuat,
@@ -28,7 +29,7 @@ import type {
 } from '../../../model/motion';
 import type { BoneNode } from '../../../model/scene';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
-import { hashId, registerId, vector, type Location } from './canonicalSupport';
+import { addIssue, hashId, registerId, vector, type Location } from './canonicalSupport';
 import {
   buildRigSpec,
   quatToEulerDeg,
@@ -62,7 +63,7 @@ const lowerBakedKey = (
   joint: RigJoint,
   invRest: Quat,
 ): TransformKeyframe => {
-  const timeSeconds = round6(k.time);
+  const timeSeconds = k.time;
   const interpolation = k.interpolation;
   if (property === 'rotation') {
     const relQuat = normalizeQuat(mulQuat(invRest, k.value as Quat));
@@ -296,7 +297,14 @@ export const bakeInstantiatedMotion = (
     combat: motion.combat ?? {},
     cues: motion.cues ?? [],
   };
-  const baked = bakeClip(clipSpec);
+  let baked: ReturnType<typeof bakeClip>;
+  try {
+    baked = bakeClip(clipSpec);
+  } catch (error) {
+    if (!(error instanceof MotionTimingError)) throw error;
+    addIssue(diagnostics, location, 'asset.motion-key-precision', error.message);
+    return null;
+  }
   const channels = collectBakedChannels(
     baked,
     rigSpec,

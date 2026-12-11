@@ -1,6 +1,7 @@
 import { clamp01, smoothstep01 } from '@ashfox/internal-contracts';
 import type { CurveSpec, TransformKeyframe } from './contract';
 import type { Vec3 } from '../model/identity';
+import { keySample, trackClock } from './timing';
 
 const EPS = 1e-9;
 
@@ -200,40 +201,8 @@ const evalHermite = (
 interface SampleChannelOptions {
   readonly loop?: boolean;
   readonly duration?: number;
+  readonly antiphase?: boolean;
 }
-
-/**
- * The one looping clip-time wrap shared by every authored-key sampler and the bake transition
- * schedule. `%` is exact in binary64, so an in-range time maps to itself bit-for-bit and an
- * authored key time is always sampled on its own (post-transition) side; only negative
- * remainders shift by one period. A positive time within `endEps` of `duration` stays the end.
- */
-export const wrapLoopTime = (time: number, duration: number, endEps: number): number => {
-  if (Math.abs(time - duration) <= endEps && time > 0) return duration;
-  const wrapped = time % duration;
-  return wrapped < 0 ? wrapped + duration : wrapped;
-};
-
-const wrapTime = (
-  time: number,
-  keys: readonly ScalarKey[],
-  options?: SampleChannelOptions,
-): number => {
-  const duration = options?.duration ?? keys[keys.length - 1]!.time;
-  if (!options?.loop || duration <= EPS) return time;
-  return wrapLoopTime(time, duration, EPS);
-};
-
-const findSegmentIndex = (keys: readonly ScalarKey[], t: number): number => {
-  let lo = 0;
-  let hi = keys.length - 2;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (keys[mid]!.time <= t) lo = mid;
-    else hi = mid - 1;
-  }
-  return lo;
-};
 
 /** Sample a sorted scalar keyframe list at time t, preserving smooth C1 monotone Hermite. */
 export const sampleScalarKeys = (
@@ -243,18 +212,17 @@ export const sampleScalarKeys = (
 ): number => {
   if (keys.length === 0) return 0;
   if (keys.length === 1) return keys[0]!.value;
-  const t = wrapTime(time, keys, options);
-  if (t <= keys[0]!.time + EPS) return keys[0]!.value;
   const last = keys[keys.length - 1]!;
-  if (t >= last.time - EPS) return last.value;
-
-  const idx = findSegmentIndex(keys, t);
+  const clock = trackClock(
+    options?.duration ?? last.time,
+    Boolean(options?.loop),
+    options?.antiphase,
+  );
+  const { index: idx, progress: u } = keySample(keys, clock.sample(time));
   const a = keys[idx]!;
+  if (u === 0 || a.curve?.kind === 'step') return a.value;
   const b = keys[idx + 1]!;
   const dt = b.time - a.time;
-  if (dt <= EPS) return a.value;
-  if (a.curve?.kind === 'step') return a.value;
-  const u = (t - a.time) / dt;
   if (a.curve?.kind === 'smooth') {
     const tangents = computeMonotoneTangents(keys, Boolean(options?.loop));
     return evalHermite(a.value, b.value, tangents[idx]!, tangents[idx + 1]!, dt, u);

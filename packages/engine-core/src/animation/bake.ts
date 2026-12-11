@@ -202,7 +202,9 @@ const bakeJointChannels = (
 export const bakeClip = (clip: ClipSpec): BakedClip => {
   const totalSteps = Math.max(2, Math.round(Math.max(0.05, clip.duration) * SPRING_SUBSTEP_HZ));
   const uniformTimes = Array.from({ length: totalSteps + 1 }, (_, i) =>
-    roundBakeTime((i / totalSteps) * clip.duration),
+    i === totalSteps
+      ? clip.duration
+      : Math.min(clip.duration, roundBakeTime((i / totalSteps) * clip.duration)),
   );
   const evaluator = prepareLayerEvaluator(clip);
   const rigIndex = buildRigJointIndex(clip.rig.joints);

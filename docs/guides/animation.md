@@ -161,6 +161,13 @@ into `gltf.animations[i].extras.ashfoxCues`. Bedrock and GeckoLib exports lower
 `sound` and `vfx` cues to `sound_effects` and `particle_effects`; `event` cues
 and cue anchors they cannot carry are reported as export adaptations.
 
+Authored `step` transitions hold the preceding value until the exact next key
+time, even if it lies between the regular bake samples. Antiphase mirrors use
+the same key timing on each side of their wrap. Hitstop freezes the authored
+pose on every joint; its freeze and shake transitions use right-continuous
+timing (the new state starts at the boundary). Target formats can impose their
+own timestamp and interpolation precision limits.
+
 ## Set loop and duration behavior
 
 Choose one of the three accepted loop values:

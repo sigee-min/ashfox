@@ -80,6 +80,14 @@ model wolf {
       key 0.73s = (6u, 0u, 0u) step;
     }
   }
+  motion fractional_step for Rig {
+    duration = 1.0s; fps = 20; loop = once; rest_relative = true;
+    track root.position {
+      key 0.0s = (0u, 0u, 0u) step;
+      key 0.2000004s = (4u, 0u, 0u) linear;
+      key 1.0s = (6u, 0u, 0u) linear;
+    }
+  }
   motion big_mixed_rot for Rig {
     duration = 1.0s; fps = 20; loop = once; rest_relative = true;
     track arm.rotation {
@@ -90,7 +98,7 @@ model wolf {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = Skel;
-  motions = [mixed_all, pos_step_only, big_mixed_rot];
+  motions = [mixed_all, pos_step_only, fractional_step, big_mixed_rot];
   use Body { r = Rig; s = skin; }
 }
 `;
@@ -180,6 +188,17 @@ const findChannel = (
     quatAngleDeg(at, quatFromEulerXyzDeg([150, 0, 0])) < 1e-3,
     'big STEP jumps to 150deg at exact 0.37s',
   );
+}
+
+// Canonical lowering must preserve a declared boundary finer than the uniform bake grid.
+{
+  const pos = findChannel('fractional_step', 'root', 'position');
+  assert.ok(pos.keys.some((k) => k.timeSeconds === 0.2000004));
+  const sample = (t: number) =>
+    sampleComposedNumericTransformChannel(pos, t, { restValue: [0, 0, 0] })!;
+  assert.deepEqual(sample(0.20000039), [0, 0, 0]);
+  assert.deepEqual(sample(0.2000004), [4, 0, 0]);
+  assert.ok(Math.abs(sample(0.20000041)[0] - 4) < 1e-6);
 }
 
 // 4. Layered clip with poseKeys STEP + additive continuous wave preserves exact STEP discontinuity.

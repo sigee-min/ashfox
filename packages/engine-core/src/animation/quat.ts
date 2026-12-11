@@ -1,7 +1,8 @@
 import type { CurveSpec, Quat } from './contract';
 import type { Vec3 } from '../model/identity';
 import { add3, cross3, scale3 } from '../math/vec3';
-import { evaluateCurve, wrapLoopTime } from './curves';
+import { evaluateCurve } from './curves';
+import { keySample, trackClock } from './timing';
 
 const EPS = 1e-8;
 const DEG_TO_RAD = Math.PI / 180;
@@ -219,7 +220,7 @@ export interface QuatKey {
   readonly curve?: CurveSpec;
 }
 
-export type QuatSampler = (time: number) => Quat;
+export type QuatSampler = (time: number, antiphase?: boolean) => Quat;
 
 const alignQuatKeys = (keys: readonly QuatKey[]): QuatKey[] => {
   const aligned: QuatKey[] = [];
@@ -232,23 +233,6 @@ const alignQuatKeys = (keys: readonly QuatKey[]): QuatKey[] => {
     });
   }
   return aligned;
-};
-
-const wrapQuatTime = (time: number, loop: boolean, duration: number): number => {
-  if (!loop || duration <= EPS) return time;
-  return wrapLoopTime(time, duration, EPS);
-};
-
-// A key time starts its own segment, including the new value of a step key.
-const findQuatSegment = (keys: readonly QuatKey[], t: number): number => {
-  let lo = 0;
-  let hi = keys.length - 2;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (keys[mid]!.time <= t) lo = mid;
-    else hi = mid - 1;
-  }
-  return lo;
 };
 
 interface QuatInterval {
@@ -317,7 +301,7 @@ const prepareSegments = (
   return starts.map((a, i) => {
     const b = keys[i + 1]!;
     const dt = b.time - a.time;
-    if (dt <= EPS || a.curve?.kind === 'step') return () => a.quat;
+    if (dt <= 0 || a.curve?.kind === 'step') return () => a.quat;
     if (a.curve?.kind !== 'smooth')
       return (u) => slerpQuat(a.quat, b.quat, evaluateCurve(a.curve, u));
     const { delta } = intervals[i]!;
@@ -340,14 +324,12 @@ export const prepareQuatCurve = (
   if (aligned.length === 1) return () => first.quat;
   const total = duration ?? last.time;
   const segments = prepareSegments(aligned, loop, total);
-  return (time) => {
-    const t = wrapQuatTime(time, loop, total);
-    if (t <= first.time + EPS) return first.quat;
-    if (t >= last.time - EPS) return last.quat;
-    const idx = findQuatSegment(aligned, t);
-    const a = aligned[idx]!;
-    const dt = aligned[idx + 1]!.time - a.time;
-    return segments[idx]!(dt > EPS ? (t - a.time) / dt : 0);
+  const directClock = trackClock(total, loop);
+  const mirroredClock = trackClock(total, loop, true);
+  return (time, antiphase) => {
+    const sample = (antiphase ? mirroredClock : directClock).sample(time);
+    const { index, progress } = keySample(aligned, sample);
+    return progress === 0 ? aligned[index]!.quat : segments[index]!(progress);
   };
 };
 

@@ -75,7 +75,8 @@ const rdpCollect = <T>(
   if (hi - lo <= 1) return;
   const start = items[lo]!;
   const end = items[hi]!;
-  const span = Math.max(EPS, end.time - start.time);
+  const span = end.time - start.time;
+  if (span <= 0) return;
   let maxErr = -1;
   let maxIdx = -1;
   for (let i = lo + 1; i < hi; i += 1) {
@@ -191,11 +192,12 @@ const findJumpIndices = (
   samples: readonly { readonly time: number }[],
   stepJumpTimes: readonly number[],
 ): readonly number[] => {
-  const times = samples.map((s) => s.time);
+  const indicesByTime = new Map(samples.map((s, i) => [s.time, i]));
   const indices = new Set<number>();
   for (const tJump of stepJumpTimes) {
-    const { idx, dist } = nearestMarkIndex(times, tJump);
-    if (idx > 0 && dist <= EPS) indices.add(idx);
+    const idx = indicesByTime.get(tJump);
+    if (idx === undefined || idx === 0) throw new Error(`Missing bake jump sample at ${tJump}s.`);
+    indices.add(idx);
   }
   return [...indices].sort((a, b) => a - b);
 };
@@ -239,7 +241,7 @@ const decimateSegment = <T extends Vec3 | Quat>(
     }
   }
   return ordered.map((idx) => ({
-    time: roundBakeTime(samples[idx]!.time),
+    time: samples[idx]!.time,
     value: cleanFn(samples[idx]!.val),
     interpolation: stepIdx.has(idx) ? 'step' : 'linear',
   }));
@@ -262,7 +264,7 @@ const decimateChannelSamples = <T extends Vec3 | Quat>(
   if (samples.length === 1) {
     return [
       {
-        time: roundBakeTime(samples[0]!.time),
+        time: samples[0]!.time,
         value: cleanFn(samples[0]!.val),
         interpolation: trailingStep ? 'step' : 'linear',
       },

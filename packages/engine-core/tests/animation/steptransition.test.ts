@@ -7,6 +7,7 @@ import { evaluateLayerStack, prepareLayerEvaluator } from '../../src/animation/l
 import { sampleBakedQuatChannel, sampleBakedVec3Channel } from '../../src/animation/numericChannel';
 import { IDENTITY_QUAT } from '../../src/animation/quat';
 import { buildRigJointIndex, computeWorldTransforms } from '../../src/animation/rigIndex';
+import { nextTime } from '../../src/animation/timing';
 import type { Vec3 } from '../../src/model/identity';
 
 const joint = (
@@ -59,7 +60,8 @@ const assertPositionParity = (
   const evaluator = prepareLayerEvaluator(clip);
   const channel = bakedChannel(bakeClip(clip).channels, jointId, 'position');
   for (const t of probes) {
-    const expected = evaluateLayerStack(evaluator, t)[jointId]!.position;
+    const hit = evaluateHitstop(clip.combat?.hitstops, t);
+    const expected = evaluateLayerStack(evaluator, hit.evalTime)[jointId]!.position;
     assertVecClose(sampleBakedVec3Channel(channel, t, [0, 0, 0]), expected, 1e-6, `${label}@${t}`);
   }
 };
@@ -98,10 +100,14 @@ const singleJointClip = (track: JointTrack, loop: ClipSpec['loop']): ClipSpec =>
     'loop',
   );
   const offGridPos = bakedChannel(bakeClip(offGrid).channels, 'root', 'position');
-  const offKey = offGridPos.keys.find((k) => k.time === 0.200001);
-  assert.ok(offKey, 'off-grid jump resolves to the first post-transition grid sample');
-  assert.ok(Math.abs(offKey.value[0]! - 1) < 1e-5, 'off-grid jump key carries the new value');
-  assertPositionParity(offGrid, 'root', [0.1999, 0.2, 0.200001, 0.2002, 0.6], 'off-grid');
+  const offKey = offGridPos.keys.find((k) => k.time === 0.2000004);
+  assert.deepEqual(offKey?.value, [1, 0, 0], 'fractional boundary carries the new value exactly');
+  assertPositionParity(
+    offGrid,
+    'root',
+    [0.2, 0.20000039, 0.2000004, 0.20000041, 0.200001, 0.6],
+    'off-grid',
+  );
 
   const onceOffGrid = singleJointClip(
     positionTrack('root', [
@@ -111,38 +117,38 @@ const singleJointClip = (track: JointTrack, loop: ClipSpec['loop']): ClipSpec =>
     ]),
     'once',
   );
-  assertPositionParity(onceOffGrid, 'root', [0.37, 0.370001, 0.5, 0.999999, 1], 'once off-grid');
+  assertPositionParity(
+    onceOffGrid,
+    'root',
+    [0.37, 0.37000039, 0.3700004, 0.37000041, 0.5, 0.9999999999, 1],
+    'once off-grid',
+  );
 }
+
+const antiphaseClip = (track: JointTrack): ClipSpec => ({
+  id: 'antiphase',
+  name: 'antiphase',
+  duration: 1,
+  fps: 20,
+  loop: 'loop',
+  rig: {
+    joints: [
+      joint('root', null, [0, 0, 0]),
+      joint('left', 'root', [1, 0, 0]),
+      joint('right', 'root', [-1, 0, 0], { mirror: 'left' }),
+    ],
+  },
+  layers: [{ id: 'base', mode: 'base', mirrorMode: 'antiphase', tracks: [track] }],
+});
 
 // 2. An antiphase-mirrored looping channel jumps at the source wrap (clip time duration/2).
 {
-  const clip: ClipSpec = {
-    id: 'antiphase',
-    name: 'antiphase',
-    duration: 1,
-    fps: 20,
-    loop: 'loop',
-    rig: {
-      joints: [
-        joint('root', null, [0, 0, 0]),
-        joint('left', 'root', [1, 0, 0]),
-        joint('right', 'root', [-1, 0, 0], { mirror: 'left' }),
-      ],
-    },
-    layers: [
-      {
-        id: 'base',
-        mode: 'base',
-        mirrorMode: 'antiphase',
-        tracks: [
-          positionTrack('left', [
-            [0, [0, 0, 0], 'step'],
-            [0.37, [0, 3, 0], 'step'],
-          ]),
-        ],
-      },
-    ],
-  };
+  const clip = antiphaseClip(
+    positionTrack('left', [
+      [0, [0, 0, 0], 'step'],
+      [0.37, [0, 3, 0], 'step'],
+    ]),
+  );
   const right = bakedChannel(bakeClip(clip).channels, 'right', 'position');
   assertVecClose(sampleBakedVec3Channel(right, 0.4999, [0, 0, 0]), [-1, 3, 0], 1e-9, 'pre-wrap');
   assertVecClose(sampleBakedVec3Channel(right, 0.5, [0, 0, 0]), [-1, 0, 0], 1e-9, 'at wrap');
@@ -153,6 +159,55 @@ const singleJointClip = (track: JointTrack, loop: ClipSpec['loop']): ClipSpec =>
     [0.1, 0.4998, 0.4999, 0.499999, 0.5, 0.5001, 0.8699, 0.87, 0.9],
     'antiphase',
   );
+}
+
+// Matching declared endpoint values do not make the sampled STEP seam continuous.
+{
+  const clip = antiphaseClip(
+    positionTrack('left', [
+      [0, [0, 0, 0], 'step'],
+      [0.37, [0, 3, 0], 'step'],
+      [1, [0, 0, 0], 'step'],
+    ]),
+  );
+  const evaluator = prepareLayerEvaluator(clip);
+  assert.equal(evaluateLayerStack(evaluator, 0.4999999999).right!.position[1], 3);
+  assert.equal(evaluateLayerStack(evaluator, 0.5).right!.position[1], 0);
+  assertPositionParity(
+    clip,
+    'right',
+    [0.499999, 0.4999999999, 0.5, 0.5000000001, 0.500001],
+    'closed seam',
+  );
+}
+
+// Multiple post-wrap STEP keys have distinct boundaries even within the old scan radius.
+{
+  const clip = antiphaseClip(
+    positionTrack('left', [
+      [0, [0, 0, 0], 'step'],
+      [0.000003, [0, 1, 0], 'step'],
+      [0.000006, [0, 3, 0], 'step'],
+    ]),
+  );
+  const evaluator = prepareLayerEvaluator(clip);
+  const probes = [0.5, 0.500003, 0.500006].flatMap((t) => [t - 1e-9, t, t + 1e-9]);
+  assert.deepEqual(
+    probes.map((t) => evaluateLayerStack(evaluator, t).right!.position[1]),
+    [3, 0, 0, 0, 1, 1, 1, 3, 3],
+  );
+  assertPositionParity(clip, 'right', probes, 'near seam');
+}
+
+// A projected STEP boundary that collapses even in binary64 fails explicitly.
+{
+  const clip = antiphaseClip(
+    positionTrack('left', [
+      [0, [0, 0, 0], 'step'],
+      [1e-17, [0, 1, 0], 'step'],
+    ]),
+  );
+  assert.throws(() => bakeClip(clip), /collapses at the clip segment boundary/);
 }
 
 // 3. Combat hitstop shake ticks and release follow the evaluator's own transition sides.
@@ -177,7 +232,7 @@ const singleJointClip = (track: JointTrack, loop: ClipSpec['loop']): ClipSpec =>
       },
     ],
     combat: {
-      hitstops: [{ kind: 'hitstop', at: 0.1, hold: 0.2, shake: 0.05 }],
+      hitstops: [{ kind: 'hitstop', at: 0.1000004, hold: 0.2, shake: 0.05 }],
     },
   };
   const evaluator = prepareLayerEvaluator(clip);
@@ -188,27 +243,77 @@ const singleJointClip = (track: JointTrack, loop: ClipSpec['loop']): ClipSpec =>
     return [base[0] + shake[0]!, base[1] + shake[1]!, base[2] + shake[2]!];
   };
   const pos = bakedChannel(bakeClip(clip).channels, 'root', 'position');
-  // First microsecond-grid sample on each side of every tick, computed from the evaluator.
-  const firstChanged = (nominal: number): number => {
-    let t = Math.round(nominal * 1e6 - 4) / 1e6;
-    const old = JSON.stringify(expectedRoot(t));
-    while (JSON.stringify(expectedRoot(t)) === old) t = Math.round(t * 1e6 + 1) / 1e6;
-    return t;
-  };
-  for (let k = 0; k <= 6; k += 1) {
-    const edge = firstChanged(0.1 + (k / 6) * 0.2);
-    const previous = Math.round(edge * 1e6 - 1) / 1e6;
-    for (const t of [edge - 0.0001, previous, edge, edge + 0.0001]) {
+  const op = clip.combat!.hitstops![0]!;
+  const entry = op.at - 1e-6;
+  const inclusiveEnd = op.at + op.hold + 1e-6;
+  const release = nextTime(inclusiveEnd);
+  assert.equal(evaluateHitstop([op], entry - 1e-8).frozen, false);
+  assert.equal(evaluateHitstop([op], entry).shakeOffset[0], -op.shake);
+  assert.equal(evaluateHitstop([op], op.at - 1e-8).shakeOffset[0], -op.shake);
+  assert.equal(evaluateHitstop([op], op.at).shakeOffset[0], op.shake);
+  assert.equal(evaluateHitstop([op], inclusiveEnd).frozen, true);
+  assert.equal(evaluateHitstop([op], release).frozen, false);
+  const edges = [entry, ...Array.from({ length: 7 }, (_, k) => op.at + (k / 6) * op.hold), release];
+  for (const edge of edges) {
+    for (const t of [edge - 1e-8, edge, edge + 1e-8]) {
       // The bake tolerance (0.002) sits far below each 0.1 shake flip and the 0.2 release jump.
       assertVecClose(
         sampleBakedVec3Channel(pos, t, [0, 0, 0]),
         expectedRoot(t),
         0.002,
-        `tick${k}@${t}`,
+        `hitstop${edge}@${t}`,
       );
     }
   }
-  assert.ok(firstChanged(0.1 + 0.2 / 6) > 0.133333, 'first tick sample lies past 0.133333s');
+  for (const t of [0.1, 0.100001, inclusiveEnd]) {
+    assertVecClose(sampleBakedVec3Channel(pos, t, [0, 0, 0]), expectedRoot(t), 0.002, `grid@${t}`);
+  }
+}
+
+// A very short hold can have several shake ticks inside its tolerance margins.
+{
+  const op = { kind: 'hitstop', at: 0.25, hold: 0.000002, shake: 0.05 } as const;
+  const clip: ClipSpec = {
+    ...singleJointClip(positionTrack('root', [[0, [0, 0, 0], 'step']]), 'once'),
+    combat: { hitstops: [op] },
+  };
+  const channel = bakedChannel(bakeClip(clip).channels, 'root', 'position');
+  for (const tick of [-2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8]) {
+    const edge = op.at + (tick / 6) * op.hold;
+    for (const t of [edge - 1e-9, edge, edge + 1e-9]) {
+      assertVecClose(
+        sampleBakedVec3Channel(channel, t, [0, 0, 0]),
+        evaluateHitstop([op], t).shakeOffset,
+        1e-6,
+        `short hold@${t}`,
+      );
+    }
+  }
+}
+
+// Freeze entry advances the authored STEP of every time-remapped joint, not just root shake.
+{
+  const clip: ClipSpec = {
+    ...singleJointClip(
+      positionTrack('child', [
+        [0, [0, 0, 0], 'step'],
+        [0.5, [0, 2, 0], 'step'],
+        [1, [0, 2, 0], 'step'],
+      ]),
+      'once',
+    ),
+    rig: { joints: [joint('root', null, [0, 0, 0]), joint('child', 'root', [0, 0, 0])] },
+    combat: { hitstops: [{ kind: 'hitstop', at: 0.5, hold: 0.2, shake: 0.05 }] },
+  };
+  const entry = 0.5 - 1e-6;
+  const channel = bakedChannel(bakeClip(clip).channels, 'child', 'position');
+  assert.deepEqual(channel.keys.find((k) => k.time === entry)?.value, [0, 2, 0]);
+  assertPositionParity(
+    clip,
+    'child',
+    [entry - 1e-8, entry, entry + 1e-8, 0.5, 0.500001],
+    'child freeze entry',
+  );
 }
 
 // 4. A hip STEP during a planted-foot lock jumps the solved limb rotations with it.

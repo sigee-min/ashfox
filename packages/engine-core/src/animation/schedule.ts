@@ -1,26 +1,14 @@
 import { cleanZero } from '../math/vec3';
-import type {
-  ClipSpec,
-  JointChannelKind,
-  JointTrack,
-  LayerSpec,
-  MotionPose,
-  RigJoint,
-} from './contract';
-import { collectCombatTransitions, type CombatTransition } from './combat';
-import { wrapLoopTime } from './curves';
+import type { ClipSpec, JointChannelKind, LayerSpec, MotionPose, RigJoint } from './contract';
+import { collectCombatTransitions, evaluateHitstop, type CombatTransition } from './combat';
 import { ikLimbDependencies } from './ik';
-import { mirrorTime, trackKey } from './layerSample';
+import { resolveTrackSource, sampleLayerTracks, trackKey } from './layerSample';
 import type { prepareLayerEvaluator } from './layers';
+import { quatAngleDeg } from './quat';
 import type { RigJointIndex } from './rigIndex';
+import { MotionTimingError, previousTime, trackClock, type TrackClock } from './timing';
 
-const EPS = 1e-6;
-const SAMPLER_EPS = 1e-9;
 const STEP_PRE_GAP_SEC = 0.0002;
-/** Bake timestamps live on a 1 microsecond grid (six decimals). */
-const GRID_PER_SEC = 1_000_000;
-/** Grid points scanned on each side of a nominal transition to find its first new-side sample. */
-const RESOLVE_RADIUS = 4;
 const BAKE_CLEAN = { epsilon: 1e-6, decimals: 6 } as const;
 const CHANNEL_PROPS: readonly JointChannelKind[] = ['position', 'rotation', 'scale'];
 
@@ -34,108 +22,23 @@ export interface TransitionSchedule {
 
 interface ScheduleBuilder {
   readonly duration: number;
+  readonly frozenAt: (time: number) => boolean;
   readonly times: Set<number>;
   readonly jumpsByChannel: Map<string, Set<number>>;
   readonly trailingStepChannels: Set<string>;
 }
 
-/** A discontinuity located near `nominalTime`, with the evaluator's own post-transition side test. */
-interface Transition {
-  readonly nominalTime: number;
-  readonly isAfter: (time: number) => boolean;
-}
-
-/**
- * The first bake-grid timestamp at which the evaluator reads the transition's new value.
- * Returns null when the transition lies at/before clip start or after clip end, and throws
- * when the evaluator's side cannot be resolved at microsecond bake precision.
- */
-const resolveTransitionTime = (transition: Transition, duration: number): number | null => {
-  const { nominalTime: nominal, isAfter } = transition;
-  if (!Number.isFinite(nominal)) return null;
-  const base = Math.max(0, Math.round(nominal * GRID_PER_SEC) - RESOLVE_RADIUS);
-  const first = roundBakeTime(base / GRID_PER_SEC);
-  if (first > duration + SAMPLER_EPS) return null;
-  if (isAfter(first)) {
-    if (base === 0) return null;
-    throw new Error(
-      `Bake transition near ${nominal}s cannot be resolved at microsecond precision.`,
-    );
-  }
-  for (let step = 1; step <= 2 * RESOLVE_RADIUS; step += 1) {
-    const t = roundBakeTime((base + step) / GRID_PER_SEC);
-    if (t > duration + SAMPLER_EPS) return null;
-    if (isAfter(t)) return t;
-  }
-  throw new Error(`Bake transition near ${nominal}s cannot be resolved at microsecond precision.`);
-};
-
 const addScheduleTime = (state: ScheduleBuilder, t: number): void => {
-  if (!Number.isFinite(t) || t < -EPS || t > state.duration + EPS) return;
-  state.times.add(roundBakeTime(Math.max(0, Math.min(state.duration, t))));
+  if (Number.isFinite(t) && t >= 0 && t <= state.duration) state.times.add(t);
 };
 
 const addChannelJump = (state: ScheduleBuilder, channelKey: string, t: number): void => {
-  if (t <= 0) return;
+  if (!Number.isFinite(t) || t <= 0 || t > state.duration) return;
   state.times.add(t);
   const set = state.jumpsByChannel.get(channelKey) ?? new Set<number>();
   set.add(t);
   state.jumpsByChannel.set(channelKey, set);
 };
-
-/** Clip-time view of one source track as a layer channel reads it (possibly mirrored). */
-interface TrackClock {
-  /** Nominal clip time at which the channel reads source time `k`, or null if never. */
-  readonly clipTimeOf: (k: number) => number | null;
-  /** Source time the channel's sampler compares keys against at clip time `t`. */
-  readonly sourceTimeAt: (t: number) => number;
-  readonly antiphaseLoop: boolean;
-}
-
-const trackClock = (
-  layer: LayerSpec,
-  useMirror: boolean,
-  duration: number,
-  loop: boolean,
-): TrackClock => {
-  const wrapSampler = (t: number): number =>
-    loop && duration > SAMPLER_EPS ? wrapLoopTime(t, duration, SAMPLER_EPS) : t;
-  const antiphase = useMirror && layer.mirrorMode === 'antiphase';
-  const sourceTimeAt = (t: number): number =>
-    wrapSampler(useMirror ? mirrorTime(layer, t, duration, loop) : t);
-  if (!antiphase) return { clipTimeOf: (k) => k, sourceTimeAt, antiphaseLoop: false };
-  const half = 0.5 * duration;
-  if (!loop) {
-    return {
-      clipTimeOf: (k) => (k - half > 0 ? k - half : null),
-      sourceTimeAt,
-      antiphaseLoop: false,
-    };
-  }
-  return {
-    clipTimeOf: (k) => (k >= half ? k - half : k + half),
-    sourceTimeAt,
-    antiphaseLoop: true,
-  };
-};
-
-const sameKeyValue = (a: JointTrack['keys'][number], b: JointTrack['keys'][number]): boolean =>
-  a.value.every((v, i) => v === b.value[i]);
-
-const addResolvedJump = (
-  state: ScheduleBuilder,
-  channelKey: string,
-  transition: Transition,
-): void => {
-  const t = resolveTransitionTime(transition, state.duration);
-  if (t !== null) addChannelJump(state, channelKey, t);
-};
-
-/** The sampler reads key `k`'s new segment once its source time reaches `k`. */
-const sourceKeyTransition = (clock: TrackClock, nominalTime: number, k: number): Transition => ({
-  nominalTime,
-  isAfter: (time) => clock.sourceTimeAt(time) >= k,
-});
 
 type AuthoredKey = { readonly time: number; readonly curve?: { readonly kind: string } };
 
@@ -146,36 +49,44 @@ const collectStepKeyJumps = (
   clock: TrackClock,
   state: ScheduleBuilder,
 ): void => {
+  const sourcesByTime = new Map<number, number>();
   for (let i = 0; i < sorted.length; i += 1) {
-    const k = sorted[i]!.time;
-    const nominal = clock.clipTimeOf(k);
-    if (nominal === null) continue;
-    addScheduleTime(state, nominal);
-    if (i === 0 || sorted[i - 1]!.curve?.kind !== 'step') continue;
-    // A mirrored loop never reads source time `duration`; its seam owns that change.
-    if (clock.antiphaseLoop && k >= state.duration - SAMPLER_EPS) continue;
-    addResolvedJump(state, channelKey, sourceKeyTransition(clock, nominal, k));
+    const sourceTime = sorted[i]!.time;
+    for (const t of clock.keyTimes(sourceTime)) {
+      const previous = sourcesByTime.get(t);
+      if (previous !== undefined && previous !== sourceTime) {
+        throw new MotionTimingError(
+          `Authored keys on ${channelKey} at ${previous}s and ${sourceTime}s collapse at ${t}s.`,
+        );
+      }
+      sourcesByTime.set(t, sourceTime);
+      addScheduleTime(state, t);
+      if (i > 0 && sorted[i - 1]!.curve?.kind === 'step' && !state.frozenAt(t)) {
+        addChannelJump(state, channelKey, t);
+      }
+    }
   }
   if (sorted.at(-1)?.curve?.kind === 'step') state.trailingStepChannels.add(channelKey);
 };
 
-const collectTrackTransitions = (
-  track: JointTrack,
-  channelKey: string,
-  clock: TrackClock,
+const collectSeamJumps = (
+  layer: ReturnType<typeof prepareLayerEvaluator>['layers'][number],
+  joint: RigJoint,
+  seam: number,
   state: ScheduleBuilder,
 ): void => {
-  const sorted = [...track.keys].sort((a, b) => a.time - b.time);
-  collectStepKeyJumps(sorted, channelKey, clock, state);
-  const first = sorted[0];
-  const last = sorted.at(-1);
-  if (!clock.antiphaseLoop || !first || !last || sameKeyValue(first, last)) return;
-  // The source wraps from its held end value back to its start at clip time duration/2.
-  const half = 0.5 * state.duration;
-  addResolvedJump(state, channelKey, {
-    nominalTime: half,
-    isAfter: (time) => clock.sourceTimeAt(time) < half,
-  });
+  addScheduleTime(state, seam);
+  if (state.frozenAt(seam)) return;
+  const before = sampleLayerTracks(layer, joint, previousTime(seam), state.duration, true);
+  const after = sampleLayerTracks(layer, joint, seam, state.duration, true);
+  for (const prop of ['position', 'scale'] as const) {
+    if (before[prop].some((v, i) => Math.abs(v - after[prop][i]!) > 1e-8)) {
+      addChannelJump(state, trackKey(joint.id, prop), seam);
+    }
+  }
+  if (quatAngleDeg(before.rotation, after.rotation) > 1e-4) {
+    addChannelJump(state, trackKey(joint.id, 'rotation'), seam);
+  }
 };
 
 const POSE_FIELD_PROPS = [
@@ -209,15 +120,17 @@ const collectJointLayerTransitions = (
   loop: boolean,
   state: ScheduleBuilder,
 ): void => {
-  const hasOwn = CHANNEL_PROPS.some((p) => layer.tracksByKey.has(trackKey(joint.id, p)));
-  const useMirror = !hasOwn && Boolean(joint.mirror) && Boolean(layer.spec.mirrorMode);
-  const srcId = useMirror ? joint.mirror! : joint.id;
-  const clock = trackClock(layer.spec, useMirror, state.duration, loop);
+  const { sourceId, antiphase } = resolveTrackSource(layer, joint);
+  const clock = trackClock(state.duration, loop, antiphase);
   for (const prop of CHANNEL_PROPS) {
-    const track = layer.tracksByKey.get(trackKey(srcId, prop));
-    if (track) collectTrackTransitions(track, trackKey(joint.id, prop), clock, state);
+    const track = layer.tracksByKey.get(trackKey(sourceId, prop));
+    if (track) {
+      const sorted = [...track.keys].sort((a, b) => a.time - b.time);
+      collectStepKeyJumps(sorted, trackKey(joint.id, prop), clock, state);
+    }
   }
-  const poseClock = trackClock(layer.spec, false, state.duration, loop);
+  if (clock.seam !== null) collectSeamJumps(layer, joint, clock.seam, state);
+  const poseClock = trackClock(state.duration, loop);
   collectPoseTransitions(layer.spec, joint, posesById, poseClock, state);
 };
 
@@ -257,9 +170,7 @@ const addCombatJump = (
 
 const collectCombatSchedule = (clip: ClipSpec, state: ScheduleBuilder): void => {
   for (const transition of collectCombatTransitions(clip.combat)) {
-    const t = resolveTransitionTime(transition, state.duration);
-    if (t === null) continue;
-    for (const joint of clip.rig.joints) addCombatJump(joint, transition, t, state);
+    for (const joint of clip.rig.joints) addCombatJump(joint, transition, transition.time, state);
   }
 };
 
@@ -296,9 +207,8 @@ const propagateIkTransitions = (
 /**
  * Prepares the unified bake sample schedule and per-channel discontinuity times across
  * authored tracks, pose keys, mirrored layers (including the antiphase loop seam), combat
- * operators and IK-solved outputs. Every jump time is the first bake-grid sample on the
- * evaluator's post-transition side, paired with a pre-transition sample `STEP_PRE_GAP_SEC`
- * earlier.
+ * operators and IK-solved outputs. Jump times preserve the evaluator's exact boundaries,
+ * independent of the uniform sample grid, with a nearby pre-transition sample.
  */
 export const buildTransitionSchedule = (
   clip: ClipSpec,
@@ -308,6 +218,7 @@ export const buildTransitionSchedule = (
 ): TransitionSchedule => {
   const state: ScheduleBuilder = {
     duration: clip.duration,
+    frozenAt: (time) => evaluateHitstop(clip.combat?.hitstops, time).frozen,
     times: new Set<number>(uniformTimes),
     jumpsByChannel: new Map<string, Set<number>>(),
     trailingStepChannels: new Set<string>(),
