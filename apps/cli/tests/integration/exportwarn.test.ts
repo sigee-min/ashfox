@@ -274,12 +274,17 @@ const assertStructureDelivery = async (
     ['renamed_hut', true],
   ] as const) {
     const context = { buildKey: 'structure-sidecar-test', extractLineage };
-    const bundle = await exportStructureGltfResolved(product.structure, name, {
-      packageName: product.entry.packageName,
-      entryName: product.entry.entryName,
-      path: product.sourcePath,
-      closureHash: product.closureHash,
-    });
+    const bundle = await exportStructureGltfResolved(
+      product.structure,
+      name,
+      {
+        packageName: product.entry.packageName,
+        entryName: product.entry.entryName,
+        path: product.sourcePath,
+        closureHash: product.closureHash,
+      },
+      { camera: product.camera },
+    );
     const glb = await structureDeliveryStrategy.compileArtifacts(
       { name, format: 'glb' },
       product,
