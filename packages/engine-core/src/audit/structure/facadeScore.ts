@@ -1,5 +1,7 @@
 import { ramp, round4 } from '@ashfox/internal-contracts';
-import type { StructureGrid } from '../../compiler/structure/contract';
+import type { StructureGrid, StructureOpeningMeta } from '../../compiler/structure/contract';
+import { CARDINALS } from '../../compiler/structure/gridQuery';
+import { OUTWARD } from '../../compiler/structure/mesh/subvoxelTrim';
 import { analyzeBlankExteriorWalls, type BlankWallSummary } from './blankWall';
 import type { PaletteStateMeta } from './paletteMeta';
 import { scoreStructureSpecs, structureScoreSpec } from './scoreSpec';
@@ -16,31 +18,65 @@ interface FacadeStats {
 }
 
 interface FacadeCounts {
-  facadeFaces: number;
-  reliefFaces: number;
-  openingBlocks: number;
+  facadeCells: number;
+  reliefBlocks: number;
+  openingCells: number;
+  openAirCells: number;
   roofShapeBlocks: number;
   exteriorAccents: number;
   framingBlocks: number;
 }
 
+const ALL_CARDINAL_DIRECTIONS = (1 << CARDINALS.length) - 1;
+
+const markOpeningAir = (
+  grid: StructureGrid,
+  opening: StructureOpeningMeta,
+  directions: Uint8Array,
+): void => {
+  const [w, h, d] = grid.size;
+  const { from, to } = opening;
+  const face = 1 << CARDINALS.indexOf(opening.wall);
+  for (let y = Math.max(1, from[1]); y <= Math.min(h - 1, to[1]); y += 1) {
+    for (let z = Math.max(0, from[2]); z <= Math.min(d - 1, to[2]); z += 1) {
+      for (let x = Math.max(0, from[0]); x <= Math.min(w - 1, to[0]); x += 1) {
+        const idx = (y * d + z) * w + x;
+        if (grid.voxels[idx] === 0) directions[idx] = directions[idx]! | face;
+      }
+    }
+  }
+};
+
+/** Carved arch/arcade cells are apertures in a wall plane, not neighboring outdoor air. */
+const indexOpeningAir = (grid: StructureGrid): Uint8Array => {
+  const directions = new Uint8Array(grid.voxels.length);
+  for (const opening of grid.openings) {
+    if (opening.kind === 'arch' || opening.kind === 'arcade') {
+      markOpeningAir(grid, opening, directions);
+    }
+  }
+  return directions;
+};
+
 const isExteriorFacing = (
   grid: StructureGrid,
   interiorMask: Uint8Array,
-  w: number,
-  d: number,
+  openingAir: Uint8Array,
+  directions: number,
   idx: number,
   x: number,
   z: number,
 ): boolean => {
-  if (x === 0 || x + 1 >= w || z === 0 || z + 1 >= d) return true;
-  const voxels = grid.voxels;
-  return (
-    (voxels[idx + 1]! <= 0 && interiorMask[idx + 1] === 0) ||
-    (voxels[idx - 1]! <= 0 && interiorMask[idx - 1] === 0) ||
-    (voxels[idx + w]! <= 0 && interiorMask[idx + w] === 0) ||
-    (voxels[idx - w]! <= 0 && interiorMask[idx - w] === 0)
-  );
+  const [w, , d] = grid.size;
+  for (let i = 0; i < CARDINALS.length; i += 1) {
+    if ((directions & (1 << i)) === 0) continue;
+    const [dx, dz] = OUTWARD[CARDINALS[i]!];
+    if (x + dx < 0 || x + dx >= w || z + dz < 0 || z + dz >= d) return true;
+    const neighbor = idx + dx + dz * w;
+    if (grid.voxels[neighbor]! <= 0 && interiorMask[neighbor] === 0 && openingAir[neighbor] === 0)
+      return true;
+  }
+  return false;
 };
 
 const analyzeHeightSilhouette = (
@@ -64,27 +100,13 @@ const analyzeHeightSilhouette = (
   };
 };
 
-const accumulateFacadeCell = (
+const accumulateFacadeBlock = (
   grid: StructureGrid,
-  paletteMeta: readonly PaletteStateMeta[],
-  interiorMask: Uint8Array,
-  w: number,
-  d: number,
-  roofMinY: number,
-  x: number,
-  y: number,
-  z: number,
+  meta: PaletteStateMeta,
+  idx: number,
   acc: FacadeCounts,
 ): void => {
-  const idx = (y * d + z) * w + x;
-  const st = grid.voxels[idx]!;
-  if (st <= 0) return;
-  const meta = paletteMeta[st]!;
-  if (y >= roofMinY && (meta.isStair || meta.isSlab)) acc.roofShapeBlocks += 1;
-  if (!isExteriorFacing(grid, interiorMask, w, d, idx, x, z)) return;
-  acc.facadeFaces += 1;
-  if (!meta.descriptor.solidOpaque || grid.customTags[idx] !== null) acc.reliefFaces += 1;
-  if (meta.isOpening) acc.openingBlocks += 1;
+  if (!meta.descriptor.solidOpaque || grid.customTags[idx] !== null) acc.reliefBlocks += 1;
   if (
     meta.descriptor.light ||
     meta.descriptor.material === 'foliage' ||
@@ -95,7 +117,32 @@ const accumulateFacadeCell = (
   if (meta.descriptor.framing) acc.framingBlocks += 1;
 };
 
-/** Scans exterior shell faces for relief, openings, framing, and roof silhouette. */
+const accumulateFacadeCell = (
+  grid: StructureGrid,
+  paletteMeta: readonly PaletteStateMeta[],
+  interiorMask: Uint8Array,
+  openingAir: Uint8Array,
+  roofMinY: number,
+  x: number,
+  y: number,
+  z: number,
+  acc: FacadeCounts,
+): void => {
+  const [w, , d] = grid.size;
+  const idx = (y * d + z) * w + x;
+  const st = grid.voxels[idx]!;
+  const meta = st > 0 ? paletteMeta[st]! : null;
+  if (meta && y >= roofMinY && (meta.isStair || meta.isSlab)) acc.roofShapeBlocks += 1;
+  const directions = meta ? ALL_CARDINAL_DIRECTIONS : openingAir[idx]!;
+  if (!meta && (directions === 0 || interiorMask[idx] !== 0)) return;
+  if (!isExteriorFacing(grid, interiorMask, openingAir, directions, idx, x, z)) return;
+  acc.facadeCells += 1;
+  if (!meta || meta.isOpening) acc.openingCells += 1;
+  if (meta) accumulateFacadeBlock(grid, meta, idx, acc);
+  else acc.openAirCells += 1;
+};
+
+/** Scans exterior shell cells for relief, openings, framing, and roof silhouette. */
 export const analyzeFacade = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
@@ -108,10 +155,12 @@ export const analyzeFacade = (
   const h = grid.size[1];
   const d = grid.size[2];
   const roofMinY = Math.floor(h * 0.4);
+  const openingAir = indexOpeningAir(grid);
   const acc: FacadeCounts = {
-    facadeFaces: 0,
-    reliefFaces: 0,
-    openingBlocks: 0,
+    facadeCells: 0,
+    reliefBlocks: 0,
+    openingCells: 0,
+    openAirCells: 0,
     roofShapeBlocks: 0,
     exteriorAccents: 0,
     framingBlocks: 0,
@@ -119,15 +168,15 @@ export const analyzeFacade = (
   for (let y = 1; y < h; y += 1) {
     for (let z = 0; z < d; z += 1) {
       for (let x = 0; x < w; x += 1) {
-        accumulateFacadeCell(grid, paletteMeta, interiorMask, w, d, roofMinY, x, y, z, acc);
+        accumulateFacadeCell(grid, paletteMeta, interiorMask, openingAir, roofMinY, x, y, z, acc);
       }
     }
   }
   const sil = analyzeHeightSilhouette(topCoverY);
-  const openingCount = Math.max(acc.openingBlocks, grid.openings.length * 2);
+  const occupiedFacadeCells = acc.facadeCells - acc.openAirCells;
   return {
-    facadeReliefRatio: acc.facadeFaces > 0 ? round4(acc.reliefFaces / acc.facadeFaces) : 0,
-    openingRatio: acc.facadeFaces > 0 ? round4(openingCount / acc.facadeFaces) : 0,
+    facadeReliefRatio: occupiedFacadeCells > 0 ? round4(acc.reliefBlocks / occupiedFacadeCells) : 0,
+    openingRatio: acc.facadeCells > 0 ? round4(acc.openingCells / acc.facadeCells) : 0,
     roofShapeBlocks: acc.roofShapeBlocks,
     footprintCols: sil.footprintCols,
     heightVariance: sil.heightVariance,

@@ -1,10 +1,20 @@
 import assert from 'node:assert/strict';
 import { evaluateCraftPillar } from '../../src/audit/structure/craftScore';
-import { evaluateArchitecture, evaluateFacade } from '../../src/audit/structure/facadeScore';
+import {
+  analyzeFacade,
+  evaluateArchitecture,
+  evaluateFacade,
+} from '../../src/audit/structure/facadeScore';
+import { analyzeEnclosure } from '../../src/audit/structure/enclosure';
+import { buildPaletteMeta } from '../../src/audit/structure/paletteMeta';
 import { evaluateInteriorPillar } from '../../src/audit/structure/interiorScore';
 import { scoreStructureSpecs, structureScoreSpec } from '../../src/audit/structure/scoreSpec';
 import type { CirculationResult } from '../../src/audit/structure/circulation';
-import type { StructureAuditMetrics, StructureGrid } from '../../src/compiler/structure/contract';
+import type {
+  StructureAuditMetrics,
+  StructureGrid,
+  StructureOpeningMeta,
+} from '../../src/compiler/structure/contract';
 import { publishReadonly } from '../../src/readonlyBuffer';
 
 const grid: StructureGrid = {
@@ -377,4 +387,112 @@ const testCutoffAndRounding = (): void => {
 };
 
 testCutoffAndRounding();
+
+const inspectFacade = (fixture: StructureGrid) => {
+  const palette = buildPaletteMeta(fixture.states);
+  const { topCoverY, interiorMask } = analyzeEnclosure(fixture, palette);
+  return analyzeFacade(fixture, palette, topCoverY, interiorMask);
+};
+
+const facadeFixture = (padding: number, internal: boolean): StructureGrid => {
+  const w = 7 + 2 * padding;
+  const d = 5 + 2 * padding;
+  const h = 5;
+  const voxels = new Int32Array(w * h * d).fill(-1);
+  const offset = ([x, y, z]: StructureOpeningMeta['from']) =>
+    [x + padding, y, z + padding] as const;
+  const set = (x: number, y: number, z: number, state: number) =>
+    (voxels[(y * d + z + padding) * w + x + padding] = state);
+  for (let y = 0; y < h; y += 1) {
+    for (let z = 0; z < 5; z += 1) {
+      for (let x = 0; x < 7; x += 1) {
+        const shell = y === 0 || y === 4 || z === 0 || z === 4 || x === 0 || x === 6;
+        set(x, y, z, shell || x === 3 ? 1 : 0);
+      }
+    }
+  }
+  const opening = (
+    kind: StructureOpeningMeta['kind'],
+    wall: StructureOpeningMeta['wall'],
+    from: StructureOpeningMeta['from'],
+    to: StructureOpeningMeta['to'],
+  ): StructureOpeningMeta => ({
+    kind,
+    room: from[0] > 3 ? 'right' : 'left',
+    wall,
+    from: offset(from),
+    to: offset(to),
+  });
+  const openings = [
+    opening('window', 'north', [1, 2, 0], [1, 3, 0]),
+    opening('door', 'east', [6, 1, 2], [6, 2, 2]),
+    opening('arch', 'west', [0, 1, 2], [0, 3, 2]),
+    opening('arcade', 'south', [4, 1, 4], [5, 3, 4]),
+  ];
+  for (const y of [2, 3]) set(1, y, 0, 2);
+  for (const y of [1, 2]) set(6, y, 2, 3);
+  for (const y of [1, 2, 3]) set(0, y, 2, 0);
+  for (const x of [4, 5]) {
+    for (const y of [1, 2]) set(x, y, 4, 0);
+    set(x, 3, 4, 4); // Occupied arcade corbels are not open air.
+  }
+  if (internal) {
+    for (const y of [1, 2]) {
+      set(3, y, 1, 3);
+      set(3, y, 2, 0);
+      set(3, y, 3, 2);
+    }
+    openings.push(
+      opening('door', 'east', [3, 1, 1], [3, 2, 1]),
+      opening('arch', 'east', [3, 1, 2], [3, 2, 2]),
+      opening('window', 'east', [3, 1, 3], [3, 2, 3]),
+      ...Array.from({ length: 64 }, () => opening('arch', 'north', [2, 1, 0], [2, 2, 0])),
+      openings[2]!, // Duplicate declarations must not double-count a carved aperture.
+    );
+  }
+  return {
+    ...grid,
+    size: [w, h, d],
+    states: ['air', 'stone_bricks', 'glass_pane', 'oak_door', 'stone_brick_stairs'].map(
+      (name) => `minecraft:${name}`,
+    ),
+    voxels: publishReadonly(voxels),
+    customTags: new Array<string | null>(voxels.length).fill(null),
+    rooms: [0, 3].map((x, i) => ({
+      name: i === 0 ? 'left' : 'right',
+      kind: 'living',
+      acousticSpace: 'timber_room',
+      enclosed: true,
+      from: offset([x, 0, 0]),
+      to: offset([x + 3, 4, 4]),
+    })),
+    openings,
+  };
+};
+
+for (const padding of [0, 1]) {
+  for (const internal of [false, true]) {
+    const fixture = facadeFixture(padding, internal);
+    const stats = inspectFacade(fixture);
+    // Four elevation layers of 20 unique shell cells: 2 panes + 2 door blocks +
+    // 3 arch air cells + 4 arcade air cells. The internal partition contributes none.
+    assert.equal(stats.openingRatio, 11 / 80);
+    const metric = evaluateFacade(fixture, 1, stats).metrics.find(
+      (m) => m.id === 'facade.openings',
+    );
+    assert.equal(metric?.value, 11 / 80);
+    assert.equal(metric?.detail, '14% openings, 1 doorway(s)');
+  }
+}
+for (const state of [-1, 0, 1, 2]) {
+  const fixture: StructureGrid = {
+    ...grid,
+    size: [1, 2, 1],
+    states: ['minecraft:air', 'minecraft:glass_pane', 'minecraft:stone_bricks'],
+    voxels: publishReadonly(new Int32Array([-1, state])),
+    customTags: [null, null],
+    openings: [{ kind: 'arch', room: 'open', wall: 'west', from: [0, 1, 0], to: [0, 1, 0] }],
+  };
+  assert.equal(inspectFacade(fixture).openingRatio, state === 0 || state === 1 ? 1 : 0);
+}
 console.log('ashfox ordinary structure score specs tests ok');
