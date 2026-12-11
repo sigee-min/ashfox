@@ -296,6 +296,12 @@ export interface SpriteGrain {
   readonly seed: number;
 }
 
+export const DISABLED_GRAIN: SpriteGrain = Object.freeze({
+  mode: 'none',
+  amount: 0,
+  seed: 0,
+});
+
 export type SpriteLayer =
   | {
       readonly id: string;

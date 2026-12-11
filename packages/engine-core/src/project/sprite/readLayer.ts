@@ -2,6 +2,7 @@ import { spriteNineSliceError } from '../../sdk/gameManifest';
 import { RAMP_PRESETS, relativeLuminance, type RampPreset } from '../../textures/oklch';
 import {
   DEFAULT_SPRITE_SIZE,
+  DISABLED_GRAIN,
   LIGHTS,
   SHADE_MODELS,
   SPRITE_SIZES,
@@ -121,7 +122,7 @@ export const readShade = (
 };
 
 export const readGrain = (file: string, raw: unknown, pointer: string): SpriteGrain => {
-  if (raw === undefined) return { mode: 'none', amount: 0, seed: 0 };
+  if (raw === undefined) return DISABLED_GRAIN;
   const g = readRecord(file, raw, pointer);
   const mode = readChoice(file, g.mode, `${pointer}/mode`, [
     'none',
@@ -139,11 +140,14 @@ export const readGrain = (file: string, raw: unknown, pointer: string): SpriteGr
     mode === 'directional'
       ? readChoice(file, g.axis, `${pointer}/axis`, ['horizontal', 'vertical', 'diagonal'])
       : undefined;
+  const amount = readInt(file, g.amount, `${pointer}/amount`, 0, 2);
+  const seed = readInt(file, g.seed, `${pointer}/seed`, 0, 0xffffffff);
+  if (mode === 'none' && amount === 0 && seed === 0) return DISABLED_GRAIN;
   return {
     mode,
     ...(axis ? { axis } : {}),
-    amount: readInt(file, g.amount, `${pointer}/amount`, 0, 2),
-    seed: readInt(file, g.seed, `${pointer}/seed`, 0, 0xffffffff),
+    amount,
+    seed,
   };
 };
 
