@@ -1,11 +1,29 @@
+import type { CardinalFacing } from '../../project/structure/contract';
+import { parseBlockState } from '../../project/structure/state';
 import { describeBlockState, type BlockDescriptor } from '../../compiler/structure/tiles/blocks';
+
+export interface StairInfo {
+  readonly facing: CardinalFacing;
+  readonly half: 'bottom' | 'top';
+  readonly shape: string;
+}
+
+const readStairInfo = (state: string): StairInfo => {
+  const { properties } = parseBlockState(state);
+  const f = properties.facing;
+  const facing: CardinalFacing = f === 'south' || f === 'east' || f === 'west' ? f : 'north';
+  const half = properties.half === 'top' ? 'top' : 'bottom';
+  return { facing, half, shape: properties.shape ?? 'straight' };
+};
 
 export interface PaletteStateMeta {
   readonly baseId: string;
   readonly descriptor: BlockDescriptor;
   readonly isDoor: boolean;
   readonly isStair: boolean;
+  readonly stairInfo: StairInfo | null;
   readonly isSlab: boolean;
+  readonly isTopSlab: boolean;
   readonly isLadder: boolean;
   readonly isPassable: boolean;
   readonly canStandOn: boolean;
@@ -43,7 +61,9 @@ export const buildPaletteMeta = (states: readonly string[]): readonly PaletteSta
         descriptor,
         isDoor: false,
         isStair: false,
+        stairInfo: null,
         isSlab: false,
+        isTopSlab: false,
         isLadder: false,
         isPassable: true,
         canStandOn: false,
@@ -68,7 +88,9 @@ export const buildPaletteMeta = (states: readonly string[]): readonly PaletteSta
       descriptor,
       isDoor,
       isStair,
+      stairInfo: isStair ? readStairInfo(state) : null,
       isSlab,
+      isTopSlab: isSlab && state.includes('type=top'),
       isLadder,
       isPassable,
       canStandOn,
