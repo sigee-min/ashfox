@@ -1,3 +1,4 @@
+import { compareText } from '@ashfox/internal-contracts';
 import type { ChannelId, ClipId, EntityId, KeyframeId } from './identity';
 
 export type TransformChannelProperty = 'position' | 'rotation' | 'scale';
@@ -36,6 +37,36 @@ export interface MotionCue {
   anchor?: string;
   payload?: Readonly<Record<string, string | number | boolean>>;
 }
+
+const cueIdentity = (cue: MotionCue): string =>
+  JSON.stringify([
+    cue.time,
+    cue.kind,
+    cue.name,
+    cue.anchor,
+    cue.endTime,
+    cue.payload && Object.entries(cue.payload).sort(([a], [b]) => compareText(a, b)),
+  ]);
+
+/**
+ * Preserve every authored record at its exact time, including equal records.
+ * Only generated cues deduplicate against other generated cues. Stable time
+ * ordering retains declaration order for ties, with authored cues before generated ones.
+ */
+export const normalizeMotionCues = (
+  authored: readonly MotionCue[],
+  generated: readonly MotionCue[] = [],
+): readonly MotionCue[] => {
+  const cues = authored.map((cue) => ({ ...cue }));
+  const seenGenerated = new Set<string>();
+  for (const cue of generated) {
+    const key = cueIdentity(cue);
+    if (seenGenerated.has(key)) continue;
+    seenGenerated.add(key);
+    cues.push({ ...cue });
+  }
+  return cues.sort((a, b) => a.time - b.time);
+};
 
 export interface TransformChannel {
   id: ChannelId;

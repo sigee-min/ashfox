@@ -1,6 +1,10 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { deepFreeze, freeze } from '../../../immutable';
-import type { AnimationClip, AnimationLoopMode } from '../../../model/motion';
+import {
+  normalizeMotionCues,
+  type AnimationClip,
+  type AnimationLoopMode,
+} from '../../../model/motion';
 import type { EntityId } from '../../../model/identity';
 import type { ExpressionMotionSlotSpec } from '../../../model/expression';
 import { lowerMotionExpressions } from './canonicalExpr';
@@ -139,6 +143,7 @@ const buildStaticMotionClip = (
     diagnostics,
   );
   if (!channels || diagnostics.length !== initialDiagnostics) return null;
+  const cues = normalizeMotionCues(motion.cues ?? []);
   return freeze({
     id: clipId,
     name: motion.symbol.name,
@@ -147,7 +152,7 @@ const buildStaticMotionClip = (
     loop: timing.loop,
     channels: freeze(Object.fromEntries(channels.map((channel) => [channel.id, channel]))),
     triggers: freeze({}),
-    ...(motion.cues && motion.cues.length > 0 ? { cues: freeze(motion.cues) } : {}),
+    ...(cues.length > 0 ? { cues: freeze(cues) } : {}),
   });
 };
 

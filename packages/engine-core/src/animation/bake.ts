@@ -5,12 +5,12 @@ import type {
   BakedChannel,
   BakedClip,
   ClipSpec,
-  CueEvent,
   JointChannelKind,
   RigJoint,
   SecondarySpec,
 } from './contract';
 import type { Vec3 } from '../model/identity';
+import { normalizeMotionCues } from '../model/motion';
 import {
   decimateBakedQuatChannel,
   decimateBakedVec3Channel,
@@ -93,21 +93,6 @@ const applySecondaryPass = (
       frame.pose[ch.jointId] = { ...frame.pose[ch.jointId]!, rotation: q };
     }
   }
-};
-
-const dedupeAndSortCues = (cues: readonly CueEvent[]): readonly CueEvent[] => {
-  const seen = new Set<string>();
-  const unique: CueEvent[] = [];
-  const sorted = [...cues].sort(
-    (a, b) => a.time - b.time || compareText(a.kind, b.kind) || compareText(a.name, b.name),
-  );
-  for (const cue of sorted) {
-    const key = `${cue.time.toFixed(6)}:${cue.kind}:${cue.name}:${cue.anchor ?? ''}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    unique.push({ ...cue, time: cleanZero(cue.time, BAKE_CLEAN) });
-  }
-  return unique;
 };
 
 const sampleBaseFrames = (
@@ -230,7 +215,7 @@ export const bakeClip = (clip: ClipSpec): BakedClip => {
     loop: clip.loop,
     loopMode: clip.loopMode ?? clip.loop,
     channels,
-    cues: dedupeAndSortCues([...(clip.cues ?? []), ...evaluator.gaitCues]),
+    cues: normalizeMotionCues(clip.cues ?? [], evaluator.gaitCues),
     sampledFrames: frames.length,
   });
 };

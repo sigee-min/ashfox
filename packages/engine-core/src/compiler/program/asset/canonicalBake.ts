@@ -23,7 +23,6 @@ import type { Vec3 } from '../../../model/identity';
 import type {
   AnimationClip,
   AnimationLoopMode,
-  MotionCue,
   TransformChannel,
   TransformKeyframe,
 } from '../../../model/motion';
@@ -314,7 +313,6 @@ export const bakeInstantiatedMotion = (
     location,
     diagnostics,
   );
-  const cues: readonly MotionCue[] = baked.cues.map((c) => freeze({ ...c }));
   return freeze({
     id: clipId,
     name: motion.symbol.name,
@@ -323,6 +321,6 @@ export const bakeInstantiatedMotion = (
     loop,
     channels: freeze(Object.fromEntries(channels.map((c) => [c.id, c]))),
     triggers: freeze({}),
-    ...(cues.length > 0 ? { cues: freeze(cues) } : {}),
+    ...(baked.cues.length > 0 ? { cues: baked.cues } : {}),
   });
 };
