@@ -11,7 +11,7 @@ import { paintSpriteStages } from '../../src/compiler/sprite/paint';
 import { buildMaterialRamps } from '../../src/compiler/sprite/ramp';
 import { evalShapeSdf } from '../../src/compiler/sprite/sdf';
 import { shapeBounds } from '../../src/compiler/sprite/shapeBounds';
-import { rasterizeSdfLayer } from '../../src/compiler/sprite/shapes';
+import { createSdfScratchBuffers, rasterizeSdfLayer } from '../../src/compiler/sprite/shapes';
 
 const allOpsRaw = {
   masks: [
@@ -192,11 +192,17 @@ const measureSinglePassExpectedCounts = (doc: SpriteDocument) => {
     partLayer.scale ?? 1,
     partLayer.mirror,
   );
+  // Erasing uses coverage alone, so the reference pass skips gradient probes.
   rasterizeSdfLayer(
     (px, py) => evalShapeSdf(eraseLayer.shape, px, py, w, h, eraseLayer.mirror),
     w,
     h,
     shapeBounds(eraseLayer.shape, w, h, eraseLayer.mirror),
+    null,
+    0,
+    0,
+    false,
+    { ...createSdfScratchBuffers(w, h), needsGradient: false },
   );
   return counts;
 };
