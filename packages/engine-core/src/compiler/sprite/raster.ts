@@ -18,28 +18,21 @@ const NEIGHBOURS: readonly (readonly [number, number])[] = [
   [0, -1],
 ];
 
-const hasMixedAlpha = (raster: CanonicalTextureRaster, total: number): boolean => {
-  const backing = canonicalRgbaBackingBuffer(raster.rgba);
-  let hasOpaque = false;
-  let hasTransparent = false;
-  if (backing) {
-    for (let i = 0; i < total; i += 1) {
-      if (backing[i * 4 + 3] !== 0) {
-        hasOpaque = true;
-      } else {
-        hasTransparent = true;
-      }
-      if (hasOpaque && hasTransparent) return true;
-    }
-    return false;
+const hasMixedAlphaInBuffer = (backing: Uint8Array, total: number): boolean => {
+  const firstOpaque = backing[3] !== 0;
+  for (let i = 1; i < total; i += 1) {
+    if ((backing[i * 4 + 3] !== 0) !== firstOpaque) return true;
   }
-  for (let i = 0; i < total; i += 1) {
-    if (raster.rgba.at(i * 4 + 3) !== 0) {
-      hasOpaque = true;
-    } else {
-      hasTransparent = true;
-    }
-    if (hasOpaque && hasTransparent) return true;
+  return false;
+};
+
+const hasMixedAlpha = (raster: CanonicalTextureRaster, total: number): boolean => {
+  if (total < 2) return false;
+  const backing = canonicalRgbaBackingBuffer(raster.rgba);
+  if (backing) return hasMixedAlphaInBuffer(backing, total);
+  const firstOpaque = raster.rgba.at(3) !== 0;
+  for (let i = 1; i < total; i += 1) {
+    if ((raster.rgba.at(i * 4 + 3) !== 0) !== firstOpaque) return true;
   }
   return false;
 };
