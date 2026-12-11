@@ -1,18 +1,28 @@
 import assert from 'node:assert/strict';
-import type { WorldCompiledSettlement, WorldVillageProp } from '../../src/compiler/world/contract';
-import { createDressingClearance, dressingRoads } from '../../src/compiler/world/village/clearance';
 import type {
-  PlannedVillage,
-  StreetEdge,
-  VillageTerrainEnv,
-  Xz,
+  WorldCompiledSettlement,
+  WorldHeightfield,
+  WorldVillageProp,
+} from '../../src/compiler/world/contract';
+import { createDressingClearance, dressingRoads } from '../../src/compiler/world/village/clearance';
+import {
+  gridCellIndex,
+  type PlannedVillage,
+  type StreetEdge,
+  type VillageTerrainEnv,
+  type Xz,
 } from '../../src/compiler/world/village/contract';
 import { crowdsFixture } from '../../src/compiler/world/village/fixtureSpacing';
 import type { WorldPropAsset } from '../../src/compiler/world/village/propCatalog';
 import { placeProp, placeTree, type DressingCtx } from '../../src/compiler/world/village/propSite';
-import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
-import { assertVillageTree } from '../../src/compiler/world/village/treeUse';
+import { surfaceIndexOf, URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
+import { markStreetTreeGrateCell } from '../../src/compiler/world/village/streetTreeSite';
 import { dressGates, lightJunctions } from '../../src/compiler/world/village/streetDress';
+import { assertVillageTree } from '../../src/compiler/world/village/treeUse';
+import {
+  DEFAULT_BIOME_IDX,
+  resolveColumnSurface,
+} from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import { compileShowcaseWorld } from '../support/showworld';
 
 /** #542 fixture-spacing table, as the issue specifies it (signal to signal is 2 m). */
@@ -145,6 +155,80 @@ const testTreeClearance = (): void => {
   );
 };
 testTreeClearance();
+
+const envAsHeightfield = (env: VillageTerrainEnv): WorldHeightfield => {
+  const n = env.gridSize * env.gridSize;
+  const normals = new Float32Array(n * 3);
+  for (let i = 0; i < n; i += 1) normals[i * 3 + 1] = 1;
+  return {
+    size: env.size,
+    chunkSize: 32,
+    chunksPerAxis: 3,
+    chunkQuads: 64,
+    gridSize: env.gridSize,
+    cellSize: env.cellSize,
+    seaLevel: env.seaLevel,
+    oceanFloor: -10,
+    heightMin: 0,
+    heightMax: GROUND_Y + 4,
+    heights: env.heights,
+    normals,
+    temperature: new Float32Array(n),
+    moisture: new Float32Array(n),
+    climates: new Uint8Array(n),
+    biomes: new Uint8Array(n).fill(DEFAULT_BIOME_IDX),
+    splatmap: new Uint8Array(n * 4),
+    roadMask: env.roadMask,
+    roadSurface: env.roadSurface,
+    riverMask: env.riverMask,
+    waterLevel: env.waterLevel,
+    cavePortalMask: new Uint8Array(n),
+    skylight: new Float32Array(n).fill(1),
+  };
+};
+
+const testStreetTreeGrateStamping = (): void => {
+  const ctx = makeCtx();
+  const hf = envAsHeightfield(ctx.env);
+  const paver = URBAN_ROAD_SURFACE_CODES.sidewalkPaver;
+  for (const [id, at, surface, mask, expectedMask] of [
+    ['yard_tree', [6.5, 6.5], 0, 0, 0.82],
+    ['paver_edge_tree', [-6.5, 6.5], paver, 0.39, 0.82],
+    ['paved_tree', [6.5, -6.5], paver, 0.94, 0.94],
+  ] as const) {
+    const [wx, wz] = at;
+    const idx = gridCellIndex(ctx.env, wx, wz);
+    ctx.env.roadSurface[idx] = surface;
+    ctx.env.roadMask[idx] = mask;
+    const block = { wx, wz, y: GROUND_Y, seed: 1 };
+
+    assert.notEqual(resolveColumnSurface(hf, idx, block).tile, 'tree_grate', id);
+    assert.deepEqual(placeTree(ctx, { id, asset: 'urban_street_tree' }, [at]), at);
+    assert.equal(ctx.env.roadSurface[idx], URBAN_ROAD_SURFACE_CODES.treeGrate, id);
+    const resolved = resolveColumnSurface(hf, idx, block);
+    assert.equal(resolved.tile, 'tree_grate', id);
+    assert.equal(resolved.isRoad, true, id);
+    assert.equal(ctx.env.roadMask[idx], Math.fround(expectedMask), id);
+  }
+};
+testStreetTreeGrateStamping();
+
+const testStreetTreeGrateKeepsRoadway = (): void => {
+  const env = makeEnv();
+  const at: Xz = [12.5, 6.5];
+  const idx = gridCellIndex(env, ...at);
+  for (const [surface, mask] of [
+    [surfaceIndexOf('asphalt'), 0.89],
+    [URBAN_ROAD_SURFACE_CODES.asphaltLaneDashed, 0.5],
+  ] as const) {
+    env.roadSurface[idx] = surface;
+    env.roadMask[idx] = mask;
+    markStreetTreeGrateCell(env, at);
+    assert.equal(env.roadSurface[idx], surface);
+    assert.equal(env.roadMask[idx], Math.fround(mask));
+  }
+};
+testStreetTreeGrateKeepsRoadway();
 
 const stand = (ctx: DressingCtx, id: string, asset: WorldPropAsset, at: Xz): boolean =>
   placeProp(ctx, { id, asset, optional: true }, [{ at, facingDeg: 0 }]) !== null;

@@ -220,7 +220,7 @@ const assertStreetTreePoiClearance = (
       `${poi.asset} (${violation})`,
     );
   }
-  if (inSettlement) markStreetTreeGrateCell(terrain, at, true);
+  if (inSettlement) markStreetTreeGrateCell(terrain, at);
 };
 
 /**

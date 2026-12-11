@@ -47,15 +47,14 @@ export const isUrbanRoadwayCell = (
   );
 };
 
-/** Marks a street tree's grate pit cell when it stands clear of urban motor carriageways. */
+/** Atomically stamps a street tree's grate pit cell when clear of urban motor carriageways. */
 export const markStreetTreeGrateCell = (
   env: Pick<VillageTerrainEnv, 'gridSize' | 'size' | 'cellSize' | 'roadSurface' | 'roadMask'>,
   at: Xz,
-  ensureMask = false,
 ): void => {
   const idx = gridCellIndex(env, ...at);
   if (isUrbanRoadwayCell(env, idx)) return;
-  if (ensureMask) env.roadMask[idx] = Math.max(env.roadMask[idx]!, 0.82);
+  env.roadMask[idx] = Math.max(env.roadMask[idx]!, 0.82);
   env.roadSurface[idx] = URBAN_ROAD_SURFACE_CODES.treeGrate;
 };
 

@@ -3,9 +3,10 @@ import type { WorldCompiledLane } from '../contract';
 import { gridWorldCoord } from '../noise';
 import { sampleBoulevardGradeY } from './boulevard/frame';
 import type { BoulevardSection } from './boulevard/plan';
-import { gridCellIndex, isWetCell, type VillageTerrainEnv } from './contract';
+import { gridCellIndex, isWetCell, type VillageTerrainEnv, type Xz } from './contract';
 import { ASPHALT_SURFACE } from './paving';
 import { URBAN_ROAD_SURFACE_CODES } from './regime';
+import { markStreetTreeGrateCell } from './streetTreeSite';
 import { bakeModernUrbanCurbBorders } from './urbanCurb';
 
 const END_CAP_BLEND_M = 2;
@@ -232,11 +233,10 @@ export const stampBoulevardPaving = (
   };
   bakeModernUrbanCurbBorders(boulevardLane, env, protectedMask);
   for (const pit of section.treePits) {
-    const idx = gridCellIndex(env, pit.position[0], pit.position[2]);
-    if (!protectedMask[idx] && !isWetCell(env, idx)) {
-      env.roadMask[idx] = Math.max(env.roadMask[idx]!, 0.82);
-      env.roadSurface[idx] = URBAN_ROAD_SURFACE_CODES.treeGrate;
-    }
+    const at: Xz = [pit.position[0], pit.position[2]];
+    const idx = gridCellIndex(env, ...at);
+    if (protectedMask[idx] || isWetCell(env, idx)) continue;
+    markStreetTreeGrateCell(env, at);
   }
   const dashedCode =
     Math.abs(section.axis[0]) > Math.abs(section.axis[1])
