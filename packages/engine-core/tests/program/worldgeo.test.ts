@@ -310,7 +310,7 @@ world sparse_128 {
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
   terrain { size = 128u; chunk_size = 64u; seed = 9; }
   region core { landform = continent; at = (0, 0); radius = 64; elevation = 24; climate = temperate; }
-  scatter pines { asset = scots_pine; biome = any; density = 0.001; min_spacing = 6; avoid = [water]; }
+  scatter pines { asset = scots_pine; biome = any; density = 0.001; min_spacing = 6; avoid = [settlements, water]; }
 }`,
       'sparse.ashfox',
     ),
@@ -322,7 +322,7 @@ world dense_128 {
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
   terrain { size = 128u; chunk_size = 64u; seed = 9; }
   region core { landform = continent; at = (0, 0); radius = 64; elevation = 24; climate = temperate; }
-  scatter pines { asset = scots_pine; biome = any; density = 1; min_spacing = 6; avoid = [water]; }
+  scatter pines { asset = scots_pine; biome = any; density = 1; min_spacing = 6; avoid = [settlements, water]; }
 }`,
       'dense.ashfox',
     ),
@@ -427,7 +427,7 @@ world cluster_seed_spacing {
     biome = any;
     density = 0.5;
     min_spacing = 20;
-    avoid = [];
+    avoid = [settlements];
     cluster { radius = 5; count = 1; spacing = 2; }
   }
 }`,
@@ -458,7 +458,7 @@ world tiny_cluster_spacing {
     biome = any;
     density = 0.25;
     min_spacing = 20;
-    avoid = [];
+    avoid = [settlements];
     cluster { radius = 5; count = 1; spacing = 0.000001; }
   }
 }`,
@@ -481,7 +481,7 @@ world cluster_budget {
     biome = any;
     density = 0.001;
     min_spacing = 8;
-    avoid = [];
+    avoid = [settlements];
     cluster { radius = 20; count = 1000000; spacing = 0.01; }
   }
 }`,

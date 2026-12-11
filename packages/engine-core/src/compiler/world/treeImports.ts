@@ -2,9 +2,10 @@ import type { SourceSpan } from '../../project/source/contract';
 import {
   WORLD_BIOME_IDS,
   type WorldScatterBiome,
+  type WorldScatterAvoid,
   type WorldSourceUnit,
 } from '../../project/world/contract';
-import { failWorldImport } from '../../project/world/parseSpec';
+import { failWorldImport, failWorldLayout } from '../../project/world/parseSpec';
 import {
   TREE_PALETTE_ASSET,
   TREE_SPECIES_IDS,
@@ -12,18 +13,22 @@ import {
   classifyTreeAsset,
   type TreeSpeciesId,
 } from './treeCatalog';
+import { forestCrownIntersectsSettlement } from './landUse';
+import type { WorldCompiledSettlement } from './contract';
 import type { WorldTreeCatalog } from './treeVariant';
 
 /**
  * One tree asset reference: an authored `scatter` rule (with its biomes) or `poi`, or a tree
  * that a `village` settlement's dressing plants.
  */
-interface TreeAssetUse {
-  readonly kind: 'scatter' | 'poi' | 'village';
+type TreeAssetUse = {
   readonly name: string;
   readonly asset: string;
   readonly biomes: readonly WorldScatterBiome[];
-}
+} & (
+  | { readonly kind: 'scatter'; readonly avoid: readonly WorldScatterAvoid[] }
+  | { readonly kind: 'poi' | 'village' }
+);
 
 /** The `world.import` expected / actual / candidates triple of an unstampable tree use. */
 interface TreeUseDiagnostic {
@@ -111,7 +116,22 @@ const assertTreeUse = (
   file: string,
 ): void => {
   const resolved = resolveTreeUse(use, available);
-  if (resolved && 'diagnostic' in resolved) failTreeUse(resolved.diagnostic, span, file);
+  if (!resolved) return;
+  if ('diagnostic' in resolved) return failTreeUse(resolved.diagnostic, span, file);
+  if (
+    use.kind === 'scatter' &&
+    resolved.species.some((id) => TREE_SPECIES_META[id].tier === 'forest') &&
+    !use.avoid.includes('settlements')
+  ) {
+    failTreeUse(
+      {
+        expected: `scatter ${use.name} forest tree asset ${use.asset} to declare avoid = [settlements]`,
+        actual: 'missing settlements avoidance',
+      },
+      span,
+      file,
+    );
+  }
 };
 
 /** The catalog species a world imports, in `TREE_SPECIES_IDS` order. */
@@ -134,5 +154,17 @@ export const assertWorldTreeImports = (
   }
   for (const p of source.pois) {
     assertTreeUse({ kind: 'poi', ...p, biomes: [] }, p.span, available, file);
+  }
+};
+/** Fixed tree POIs own their site; a forest crown crossing a settlement is a source error. */
+export const assertForestPoiClearance = (
+  source: WorldSourceUnit,
+  settlements: readonly WorldCompiledSettlement[],
+  file: string,
+): void => {
+  for (const p of source.pois) {
+    if (forestCrownIntersectsSettlement(p.asset, p.at[0], p.at[2], settlements)) {
+      failWorldLayout(file, p.span, `poi ${p.name} forest tree crown outside settlements`, p.asset);
+    }
   }
 };

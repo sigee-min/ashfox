@@ -1,8 +1,23 @@
 import assert from 'node:assert/strict';
 import type { WorldProduct } from '../../src/compiler/world/contract';
-import { distToPlacementBox } from '../../src/compiler/world/footprint';
-import { TREE_SPECIES_IDS, TREE_SPECIES_META } from '../../src/compiler/world/treeCatalog';
-import { WORLD_PROP_CATALOG, isWorldPropAsset } from '../../src/compiler/world/village/propCatalog';
+import {
+  distSegmentToPlacementBox,
+  distToPlacementBox,
+  placementsOverlap,
+  type PlacementBox,
+} from '../../src/compiler/world/footprint';
+import { forestCrownIntersectsSettlement } from '../../src/compiler/world/landUse';
+import {
+  TREE_SCALE_TIERS,
+  TREE_SPECIES_IDS,
+  TREE_SPECIES_META,
+  type StreetOrCourtyardSpeciesId,
+} from '../../src/compiler/world/treeCatalog';
+import {
+  WORLD_PROP_CATALOG,
+  isWorldPropAsset,
+  propSpecOf,
+} from '../../src/compiler/world/village/propCatalog';
 import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
 import {
   VILLAGE_TREE_DENSITY,
@@ -13,7 +28,12 @@ import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshop
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { compileShowcaseWorld } from '../support/showworld';
 import { TOWN_SRC } from '../support/towns';
-import { assertShowcaseVillageTrees, densityGateOf, villageTrees } from '../support/villagetrees';
+import {
+  assertSettlementTreeTiers,
+  assertShowcaseVillageTrees,
+  densityGateOf,
+  villageTrees,
+} from '../support/villagetrees';
 import { VILLAGE_TREE_IMPORTS, compileTestWorld } from '../support/world';
 
 /*
@@ -42,15 +62,52 @@ const expectVillageImportFailure = (label: string, source: string): void => {
   );
 };
 expectVillageImportFailure('no village species', BARE_TOWN);
-const orchardOnly = BARE_TOWN.replace(
+const forestOnly = BARE_TOWN.replace(
   'world medieval_town {\n',
-  'world medieval_town {\n  import "../structures/trees/orchard_tree.ashfox" as orchard_tree;\n',
+  'world medieval_town {\n  import "../structures/trees/english_oak.ashfox" as english_oak;\n',
 );
-expectVillageImportFailure('orchard species only', orchardOnly);
+expectVillageImportFailure('forest species only', forestOnly);
 
 // 2. With the imports, every planted tree is an imported catalog species that really stamps.
 const town = compileTestWorld(parseWorldSource(TOWN_SRC, 'medieval_town.ashfox'));
+// Crown-vs-lane and crown-vs-plaza tests deliberately extend those footprints
+// beyond the settlement's central radius so a center-only check cannot pass.
+const probe = town.settlements[0]!;
+const remoteFootprint = {
+  ...probe,
+  at: [0, 0] as const,
+  radius: 1,
+  safeZone: 1,
+  placements: [],
+  village: {
+    ...probe.village!,
+    plazaCenter: [30.5, -20.5] as const,
+    plazaRadius: 3,
+    exclusionMasks: [],
+    lanes: [
+      {
+        ...probe.village!.lanes[0]!,
+        width: 4,
+        points: [
+          [30, 0, 0],
+          [40, 0, 0],
+        ] as const,
+      },
+    ],
+  },
+};
+assert.equal(forestCrownIntersectsSettlement('english_oak', 35.5, 10, [remoteFootprint]), true);
+assert.equal(forestCrownIntersectsSettlement('english_oak', 35.5, 11, [remoteFootprint]), false);
+assert.equal(forestCrownIntersectsSettlement('english_oak', 41.5, -20.5, [remoteFootprint]), true);
+assert.equal(forestCrownIntersectsSettlement('english_oak', 42.5, -20.5, [remoteFootprint]), false);
+assert.equal(forestCrownIntersectsSettlement('orchard_tree', 35.5, 10, [remoteFootprint]), false);
+
 const townTrees = villageTrees(town);
+assertSettlementTreeTiers(town);
+const forestIdExcluded: Extract<StreetOrCourtyardSpeciesId, 'english_oak'> extends never
+  ? true
+  : false = true;
+assert.equal(forestIdExcluded, true);
 assert.ok(townTrees.length > 0, 'the town plants trees');
 for (const { s, p } of townTrees) {
   assert.ok(
@@ -62,15 +119,15 @@ for (const { s, p } of townTrees) {
 }
 const plaza = townTrees.find(({ p }) => p.id === 'tree_plaza');
 assert.ok(plaza, 'the green has its shade tree');
-assert.ok(['english_oak', 'blossom_maple', 'silver_birch'].includes(plaza.p.asset));
+assert.ok(['orchard_tree', 'blossom_maple'].includes(plaza.p.asset));
 for (const { p } of townTrees.filter(({ p }) => p.id.startsWith('orchard_'))) {
   assert.equal(p.asset, 'orchard_tree', `${p.id} is a fruit tree`);
 }
 for (const { p } of townTrees.filter(({ p }) => p.id.startsWith('tree_yard_'))) {
-  assert.ok(['orchard_tree', 'silver_birch'].includes(p.asset), `${p.id} is a yard species`);
+  assert.ok(['orchard_tree', 'blossom_maple'].includes(p.asset), `${p.id} is a yard species`);
 }
 for (const { p } of townTrees.filter(({ p }) => p.id.startsWith('tree_alley_'))) {
-  assert.ok(['silver_birch', 'orchard_tree'].includes(p.asset), `${p.id} is an alley species`);
+  assert.ok(['orchard_tree', 'blossom_maple'].includes(p.asset), `${p.id} is an alley species`);
 }
 
 // 2b. #506: density SSOT is frozen, deterministic across compiles, clears roofs/roads, and fails closed.
@@ -112,8 +169,7 @@ for (const { s, p } of townTrees) {
   const space = villageTreeSpaceOf(p.id);
   if (!space) continue;
   const meta = TREE_SPECIES_META[p.asset as keyof typeof TREE_SPECIES_META];
-  const minCrown =
-    p.id === 'tree_plaza' ? Math.min(4.5, meta.minSpreadM * 0.5) : meta.minSpreadM * 0.5;
+  const minCrown = TREE_SCALE_TIERS[meta.tier].maxSpreadM * 0.5;
   for (const b of s.placements) {
     const d = distToPlacementBox(b, p.position[0], p.position[2]);
     assert.ok(
@@ -151,7 +207,7 @@ const overPlaza = withSettlementProps(town, (props) => [
   ...Array.from({ length: VILLAGE_TREE_DENSITY.medieval_town.plaza.maxCount + 1 }, (_, i) => ({
     id: `tree_plaza_extra_${i}`,
     kind: 'tree',
-    asset: 'silver_birch',
+    asset: 'blossom_maple',
     position: [0.5 + i * 5, 0, 0.5] as const,
     facingDeg: 0,
     scale: 1,
@@ -168,34 +224,82 @@ assert.ok(
 assert.equal(isWorldPropAsset('street_tree_grate'), false);
 assert.ok(!Object.keys(WORLD_PROP_CATALOG).some((k) => /(^|_)tree(_|$)/.test(k)), 'no prop tree');
 const metro = compileShowcaseWorld('metro_crossing');
-const props = metro.settlements.flatMap((s) => s.village?.props ?? []);
-const lamps = props.filter((p) => p.asset === 'modern_streetlight');
-const streetTrees = villageTrees(metro).filter(({ p }) => p.id.startsWith('arterial_'));
-assert.ok(streetTrees.length > 0, 'metro_crossing boulevards plant street trees');
-const urban = TREE_SPECIES_META.urban_street_tree;
-const hf = metro.heightfield;
-for (const { p } of streetTrees) {
-  assert.equal(p.asset, 'urban_street_tree', `${p.id} is an urban street tree`);
-  const [x, , z] = p.position;
-  for (const lamp of lamps) {
-    const d = Math.hypot(lamp.position[0] - x, lamp.position[2] - z);
-    assert.ok(d >= 2.5, `${p.id} crown stays ${d.toFixed(2)} m clear of ${lamp.id}`);
+const cbd = compileShowcaseWorld('cbd_towers');
+const street = TREE_SCALE_TIERS.street;
+
+const auditStreetCrowns = (product: WorldProduct): void => {
+  assertSettlementTreeTiers(product);
+  const trees = villageTrees(product).filter(({ p }) => p.asset === 'urban_street_tree');
+  assert.ok(trees.length > 0, `${product.id} plants street trees`);
+  const crowns: PlacementBox[] = trees.map(({ p }) => ({
+    position: p.position,
+    facingDeg: 0,
+    footprint: [street.maxSpreadM, street.maxSpreadM],
+  }));
+  const props = product.settlements.flatMap((s) => s.village?.props ?? []);
+  const lamps: PlacementBox[] = props
+    .filter((p) => p.asset === 'modern_streetlight')
+    .map((p) => {
+      const [w, d] = propSpecOf('modern_streetlight').half;
+      return { position: p.position, facingDeg: p.facingDeg, footprint: [w * 2, d * 2] };
+    });
+  const lanes = [
+    ...product.roads.filter((r) => r.routeKind !== 'ferry'),
+    ...product.settlements.flatMap((s) =>
+      (s.village?.lanes ?? []).filter((l) => l.targetAlias === undefined),
+    ),
+  ];
+  const buildings = product.settlements.flatMap((s) => s.placements);
+  for (const [i, { p }] of trees.entries()) {
+    const crown = crowns[i]!;
+    const [x, , z] = p.position;
+    assert.ok(
+      buildings.every((b) => !placementsOverlap(crown, b)),
+      `${p.id} clears facades`,
+    );
+    assert.ok(
+      crowns.every((other, j) => i === j || !placementsOverlap(crown, other)),
+      `${p.id} clears neighbouring crowns`,
+    );
+    assert.ok(
+      lamps.every((lamp) => !placementsOverlap(crown, lamp)),
+      `${p.id} clears lamp heads`,
+    );
+    for (const lane of lanes) {
+      for (let k = 1; k < lane.points.length; k += 1) {
+        const [a, b] = [lane.points[k - 1]!, lane.points[k]!];
+        assert.ok(
+          distSegmentToPlacementBox(crown, [a[0], a[2]], [b[0], b[2]]) >= lane.width / 2,
+          `${p.id} clears carriageway`,
+        );
+      }
+    }
+    const plan = planTreeStamp(product, p.asset, Math.floor(x), Math.floor(z))!;
+    assert.equal(plan.yEmbed, 0);
+    assert.ok(
+      plan.variant.heightM >= street.minHeightM && plan.variant.heightM <= street.maxHeightM,
+    );
+    const { cells, palette } = plan.variant;
+    for (let j = 0; j < cells.length; j += 4) {
+      if (palette[cells[j + 3]!]!.includes('leaves'))
+        assert.ok(cells[j + 1]! >= street.minClearanceM);
+    }
+    const hf = product.heightfield;
+    const [gx, gz] = [x, z].map((v) => Math.round((v + hf.size / 2) / hf.cellSize));
+    assert.equal(
+      hf.roadSurface[gz! * hf.gridSize + gx!],
+      URBAN_ROAD_SURFACE_CODES.treeGrate,
+      `${p.id} stands in a grate pit`,
+    );
   }
-  const plan = planTreeStamp(metro, p.asset, Math.floor(x), Math.floor(z))!;
-  const { cells, palette } = plan.variant;
-  let lowestLeaf = Infinity;
-  for (let i = 0; i < cells.length; i += 4) {
-    if (palette[cells[i + 3]!]!.includes('leaves'))
-      lowestLeaf = Math.min(lowestLeaf, cells[i + 1]!);
-  }
-  assert.ok(
-    lowestLeaf + plan.yEmbed >= Math.floor(urban.minClearanceM),
-    `${p.id} crown clears the sidewalk (${lowestLeaf} m)`,
-  );
-  const [gx, gz] = [x, z].map((v) => Math.round((v + hf.size / 2) / hf.cellSize));
-  const surface = hf.roadSurface[gz! * hf.gridSize + gx!];
-  assert.equal(surface, URBAN_ROAD_SURFACE_CODES.treeGrate, `${p.id} stands in a grate pit`);
-}
+};
+
+auditStreetCrowns(metro);
+auditStreetCrowns(cbd);
+assert.ok(
+  villageTrees(metro).some(({ p }) => p.id.startsWith('arterial_')),
+  'metro boulevards plant trees',
+);
 
 // 4. Chunk GLB budget with the village and street trees stamped; villagetrees2 covers the
 // remaining showcase worlds.

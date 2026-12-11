@@ -1,7 +1,8 @@
 import type { WorldCompiledLane } from '../contract';
 import type { Xz } from './contract';
 import type { UrbanIntersection } from './paving';
-import { blockCentre, type PropPose } from './propSite';
+import { type PropPose } from './propSite';
+import { TREE_SCALE_TIERS } from '../treeCatalog';
 
 /** Lane sampling and kerb posing shared by the `modern_urban` street dressing passes. */
 
@@ -76,10 +77,4 @@ export const curbPoses = (
 };
 
 /** Crown reach kept clear of each `modern_streetlight` head and its neighbours' facades. */
-export const STREET_CROWN_M = 2.5;
-
-/** Snapped street-tree spots whose crown clears every lamp; the check runs on the planted point. */
-export const streetTreeSpots = (poses: readonly PropPose[], lamps: readonly Xz[]): readonly Xz[] =>
-  poses
-    .map((p) => blockCentre(p.at))
-    .filter(([x, z]) => lamps.every(([lx, lz]) => Math.hypot(lx - x, lz - z) >= STREET_CROWN_M));
+export const STREET_CROWN_M = TREE_SCALE_TIERS.street.maxSpreadM / 2;

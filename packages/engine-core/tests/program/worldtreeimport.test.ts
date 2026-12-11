@@ -20,7 +20,7 @@ ${body}
 }`;
 
 const SCATTER = (asset: string, biome = 'any'): string =>
-  `  scatter grove { asset = ${asset}; biome = ${biome}; density = 0.3; min_spacing = 8; avoid = []; }`;
+  `  scatter grove { asset = ${asset}; biome = ${biome}; density = 0.3; min_spacing = 8; avoid = [settlements]; }`;
 
 const expectImportFailure = (label: string, source: string, fragments: readonly string[]): void => {
   const unit = parseWorldSource(source, 'tree_gate.ashfox');

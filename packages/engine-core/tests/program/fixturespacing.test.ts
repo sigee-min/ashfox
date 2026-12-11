@@ -9,8 +9,9 @@ import type {
 } from '../../src/compiler/world/village/contract';
 import { crowdsFixture } from '../../src/compiler/world/village/fixtureSpacing';
 import type { WorldPropAsset } from '../../src/compiler/world/village/propCatalog';
-import { placeProp, type DressingCtx } from '../../src/compiler/world/village/propSite';
+import { placeProp, placeTree, type DressingCtx } from '../../src/compiler/world/village/propSite';
 import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
+import { assertVillageTree } from '../../src/compiler/world/village/treeUse';
 import { dressGates, lightJunctions } from '../../src/compiler/world/village/streetDress';
 import { compileShowcaseWorld } from '../support/showworld';
 
@@ -112,9 +113,38 @@ const makeCtx = (streetGraph: Partial<PlannedVillage['streetGraph']> = {}): Dres
     ...createDressingClearance(village, [], dressingRoads(env, []), []),
     masks: [],
     tally: new Map(),
-    trees: { available: [], shrubs: false, file: 'spacing_probe.ashfox' },
+    trees: { available: ['urban_street_tree'], shrubs: false, file: 'spacing_probe.ashfox' },
   };
 };
+
+// The crown gate now owns every tree site (not just the arterial's pose filter).
+const testTreeClearance = (): void => {
+  const ctx = makeCtx();
+  const lamp = { at: [2.9, 0.5] as const, facingDeg: 0 };
+  assert.ok(placeProp(ctx, { id: 'lamp', asset: 'modern_streetlight' }, [lamp]));
+  const request = { id: 'tree', asset: 'urban_street_tree' } as const;
+  assert.deepEqual(
+    placeTree(ctx, request, [
+      [0.05, 0.5],
+      [-0.4, 0.5],
+    ]),
+    [-0.5, 0.5],
+    'the raw pose clears the lamp but snaps into its head; the clear fallback is planted',
+  );
+  const reversed = makeCtx();
+  assert.ok(placeTree(reversed, request, [[0.05, 0.5]]));
+  assert.equal(
+    placeProp(reversed, { id: 'lamp', asset: 'modern_streetlight' }, [lamp]),
+    null,
+    'a later lamp also clears the already planted crown',
+  );
+  assert.throws(
+    () =>
+      assertVillageTree(ctx.village, { ...ctx.trees, available: ['english_oak'] }, 'english_oak'),
+    /forest tree in settlement/,
+  );
+};
+testTreeClearance();
 
 const stand = (ctx: DressingCtx, id: string, asset: WorldPropAsset, at: Xz): boolean =>
   placeProp(ctx, { id, asset, optional: true }, [{ at, facingDeg: 0 }]) !== null;

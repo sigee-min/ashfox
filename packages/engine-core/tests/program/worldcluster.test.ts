@@ -13,7 +13,7 @@ world cluster_bounds {
     biome = any;
     density = 0.4;
     min_spacing = ${minSpacing};
-    avoid = [];
+    avoid = [settlements];
     cluster { ${clusterBody} }
   }
 }`;

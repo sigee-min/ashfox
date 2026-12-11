@@ -29,7 +29,11 @@ import {
 } from './village';
 import { compileLivingWorldState } from './worldState';
 import { TREE_SPECIES_IDS } from './treeCatalog';
-import { assertWorldTreeImports, importedTreeSpecies } from './treeImports';
+import {
+  assertForestPoiClearance,
+  assertWorldTreeImports,
+  importedTreeSpecies,
+} from './treeImports';
 import type { WorldTreeCatalog } from './treeVariant';
 import { assertWorldNaturalImports } from './naturalImports';
 import { failWorldImport } from '../../project/world/parseSpec';
@@ -365,6 +369,7 @@ const compileTerrainLayout = (
     ...features,
     settlements: attachFortKits(features.settlements, worldKitLookup(inputs)),
   };
+  assertForestPoiClearance(source, feat.settlements, inputs.file);
   const bioScatter = compileBiomesAndScatter(
     source,
     macro,

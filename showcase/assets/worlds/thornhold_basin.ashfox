@@ -22,6 +22,7 @@ world thornhold_basin {
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
   import "../structures/trees/alpine_snag.ashfox" as alpine_snag;
   import "../structures/trees/orchard_tree.ashfox" as orchard_tree;
+  import "../structures/trees/blossom_maple.ashfox" as blossom_maple;
   import "../structures/trees/silver_birch.ashfox" as silver_birch;
   import "../structures/nature/natural_boulder.ashfox" as natural_boulder;
   import "../structures/nature/deadfall.ashfox" as deadfall;

@@ -172,7 +172,9 @@ const checkScatterAvoidance = (product: WorldProduct) => {
     product.source.scatters.map((rule) => [rule.name, createScatterPolicy(rule, product)]),
   );
   for (const inst of product.scatters) {
-    const reason = policies.get(inst.scatterName)?.exclusionAt(inst.position[0], inst.position[2]);
+    const reason = policies
+      .get(inst.scatterName)
+      ?.exclusionAt(inst.position[0], inst.position[2], inst.asset);
     if (reason) {
       violations += 1;
       bad.add(inst.scatterName);

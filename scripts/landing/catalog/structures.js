@@ -287,8 +287,8 @@ const STRUCTURE_ENTRIES = [
     false,
     'Orchard Tree',
     '과수원 나무',
-    'Yard-scale 6-8 m fruit trees on a 2 m clear stem in three designs: a full apple, an upright pyramidal pear, and a compact plum hung with berry fruit.',
-    '2m 맑은 줄기 위에 선 6~8m 마당 규모 과실수로, 풍성한 사과나무, 곧게 선 피라미드형 배나무, 열매가 달린 아담한 자두나무의 세 가지 디자인입니다.',
+    'Yard-scale 5-8 m fruit trees on a 1x1 stem with 2.2 m clearance in three designs: a full apple, an upright pyramidal pear, and a compact plum hung with berry fruit.',
+    '2.2m 통과 높이를 확보한 1x1 줄기의 5~8m 마당 규모 과실수로, 풍성한 사과나무, 곧게 선 피라미드형 배나무, 열매가 달린 아담한 자두나무의 세 가지 디자인입니다.',
     ['tree', 'orchard', 'fruit', 'nature'],
   ],
   [
@@ -297,8 +297,8 @@ const STRUCTURE_ENTRIES = [
     false,
     'Blossom & Maple',
     '벚나무와 단풍나무',
-    'Sculptural 8-12 m park and plaza trees in four designs: wide and graceful pink sakura on cherry bark, and layered autumn and rounded park maples.',
-    '공원과 광장을 위한 8~12m 조형 수목으로, 벚나무 수피 위의 넓은 벚꽃과 우아한 벚꽃, 층층이 물든 가을 단풍과 둥근 공원 단풍의 네 가지 디자인입니다.',
+    'Sculptural 5-8 m park and plaza trees in four designs: wide and graceful pink sakura on cherry bark, and layered autumn and rounded park maples.',
+    '공원과 광장을 위한 5~8m 조형 수목으로, 벚나무 수피 위의 넓은 벚꽃과 우아한 벚꽃, 층층이 물든 가을 단풍과 둥근 공원 단풍의 네 가지 디자인입니다.',
     ['tree', 'sakura', 'maple', 'nature'],
   ],
   [
@@ -317,8 +317,8 @@ const STRUCTURE_ENTRIES = [
     false,
     'Urban Street Tree',
     '도시 가로수',
-    'Boulevard 8-13 m street trees in four designs (plane, linden, golden ginkgo, pruned oak) with a single stem through 3.5 m pedestrian clearance and roots inside a 2x2 tree pit.',
-    '플라타너스, 피나무, 황금 은행나무, 전정한 참나무의 네 가지 디자인을 갖춘 8~13m 가로수로, 3.5m 보행자 통과 높이까지 외줄기만 서고 뿌리는 2x2 가로수 구덩이 안에 묻힙니다.',
+    'Boulevard 6.2-7.5 m street trees in four designs (plane, linden, golden ginkgo, pruned oak) with a single stem through 2.4 m pedestrian clearance, 3-4 m crowns and roots inside a 1.4 m grate pit.',
+    '플라타너스, 피나무, 황금 은행나무, 전정한 참나무의 네 가지 디자인을 갖춘 6.2~7.5m 가로수로, 2.4m 보행자 통과 높이까지 외줄기만 서며 수관 폭은 3~4m이고 뿌리는 1.4m 그레이트 구덩이 안에 묻힙니다.',
     ['tree', 'street', 'city', 'nature'],
   ],
 ].map(([id, genre, featured, en, ko, enSum, koSum, tags]) => ({

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
 import { collectCivilAuditGates, createCivilPathQueries } from '../../src/audit/world/civilAudit';
+import { resolveTreeAsset, TREE_SPECIES_META } from '../../src/compiler/world/treeCatalog';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { villageTreeSpaceOf } from '../../src/compiler/world/village/villageTrees';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
@@ -10,6 +11,18 @@ export const villageTrees = (product: WorldProduct) =>
   product.settlements.flatMap((s) =>
     (s.village?.props ?? []).filter((p) => p.kind === 'tree').map((p) => ({ s, p })),
   );
+
+export const assertSettlementTreeTiers = (product: WorldProduct): void => {
+  for (const { s, p } of villageTrees(product)) {
+    const species = resolveTreeAsset(p.asset);
+    assert.ok(species, p.id);
+    assert.equal(
+      TREE_SPECIES_META[species].tier,
+      s.regime === 'modern_urban' ? 'street' : 'courtyard',
+      `${product.id} ${s.name} ${p.id}`,
+    );
+  }
+};
 
 export const densityGateOf = (product: WorldProduct) =>
   collectCivilAuditGates(product, createCivilPathQueries(product)).find(
@@ -26,6 +39,7 @@ const glbJson = (bytes: Uint8Array): { materials?: { name?: string }[] } => {
  * its village and street trees stamped.
  */
 export const assertShowcaseVillageTrees = (product: WorldProduct): void => {
+  assertSettlementTreeTiers(product);
   const gate = densityGateOf(product);
   assert.equal(gate.passed, true, `${product.id} passes village_tree_density: ${gate.message}`);
   const trees = villageTrees(product);

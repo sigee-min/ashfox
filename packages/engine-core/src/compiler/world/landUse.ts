@@ -6,10 +6,15 @@ import type {
   WorldLandUseMask,
   WorldVillageExclusionMask,
 } from './contract';
-import { isPointInPlacement, placementBounds, type PlacementBox } from './footprint';
+import {
+  distToPlacementBox,
+  isPointInPlacement,
+  placementBounds,
+  type PlacementBox,
+} from './footprint';
 import { gridWorldCoord } from './noise';
 import { WorldSpatialBins, type WorldXzBounds } from './spatialBins';
-import { treeCrownRadiusM } from './treeCatalog';
+import { resolveTreeAsset, TREE_SPECIES_META, treeCrownRadiusM } from './treeCatalog';
 import { isWaterCell } from './walkability';
 
 const WORLD_LAND_USE_KINDS = [
@@ -144,6 +149,56 @@ const maskBox = (mask: WorldVillageExclusionMask): PlacementBox => ({
   footprint: [mask.halfSize[0] * 2, mask.halfSize[1] * 2],
 });
 
+/** A circular crown must clear the full settlement footprint, not just its stem site. */
+export const hitsSettlementFootprint = (
+  wx: number,
+  wz: number,
+  radius: number,
+  settlements: readonly WorldCompiledSettlement[],
+): boolean =>
+  settlements.some((s) => {
+    const bounds = settlementAabb(s);
+    if (
+      wx < bounds.minX - radius ||
+      wx > bounds.maxX + radius ||
+      wz < bounds.minZ - radius ||
+      wz > bounds.maxZ + radius
+    )
+      return false;
+    const v = s.village;
+    return (
+      Math.hypot(wx - s.at[0], wz - s.at[1]) <= Math.max(s.radius, s.safeZone) + radius ||
+      s.placements.some((p) => distToPlacementBox(p, wx, wz) <= radius) ||
+      (!!v &&
+        (Math.hypot(wx - v.plazaCenter[0], wz - v.plazaCenter[1]) <=
+          Math.max(s.radius, v.plazaRadius) + radius ||
+          (v.fortification?.towers ?? []).some(
+            (t) => Math.hypot(wx - t.pos[0], wz - t.pos[1]) <= t.radius + radius,
+          ) ||
+          v.exclusionMasks.some((m) => distToPlacementBox(maskBox(m), wx, wz) <= radius) ||
+          v.lanes.some((l) => distToPolyline2d(wx, wz, l.points) <= l.width / 2 + radius)))
+    );
+  });
+
+export const forestCrownIntersectsSettlement = (
+  asset: string,
+  wx: number,
+  wz: number,
+  settlements: readonly WorldCompiledSettlement[],
+): boolean => {
+  const id = resolveTreeAsset(asset);
+  return (
+    id !== null &&
+    TREE_SPECIES_META[id].tier === 'forest' &&
+    hitsSettlementFootprint(
+      Math.floor(wx) + 0.5,
+      Math.floor(wz) + 0.5,
+      treeCrownRadiusM(id)!,
+      settlements,
+    )
+  );
+};
+
 const addLaneSegments = (add: AddGeometry, lane: WorldCompiledLane): void => {
   const radius = lane.width * 0.5 + 0.5;
   if (radius < 0) return;
@@ -195,7 +250,7 @@ const expandBox = (
   b.maxZ = Math.max(b.maxZ, z + r);
 };
 
-const settlementAabb = (s: WorldCompiledSettlement): WorldXzBounds => {
+const computeSettlementAabb = (s: WorldCompiledSettlement): WorldXzBounds => {
   const rad = Math.max(s.radius, s.safeZone) + 2;
   const b = { minX: s.at[0] - rad, maxX: s.at[0] + rad, minZ: s.at[1] - rad, maxZ: s.at[1] + rad };
   for (const p of s.placements) {
@@ -217,6 +272,9 @@ const settlementAabb = (s: WorldCompiledSettlement): WorldXzBounds => {
     const pad = lane.width * 0.5 + 1;
     for (const pt of lane.points) expandBox(b, pt[0], pt[2], pad);
   }
+  for (const t of s.village.fortification?.towers ?? []) {
+    expandBox(b, t.pos[0], t.pos[1], t.radius + 1);
+  }
   for (const m of s.village.exclusionMasks) {
     expandBox(b, m.center[0], m.center[1], Math.hypot(m.halfSize[0], m.halfSize[1]) + 1);
   }
@@ -228,6 +286,16 @@ interface BoundedGeometry {
   readonly bounds: WorldXzBounds;
   readonly contains: ContainsPoint;
 }
+
+const SETTLEMENT_BOUNDS = new WeakMap<WorldCompiledSettlement, WorldXzBounds>();
+
+const settlementAabb = (s: WorldCompiledSettlement): WorldXzBounds => {
+  const cached = SETTLEMENT_BOUNDS.get(s);
+  if (cached) return cached;
+  const bounds = computeSettlementAabb(s);
+  SETTLEMENT_BOUNDS.set(s, bounds);
+  return bounds;
+};
 
 const inBounds = (wx: number, wz: number, b: WorldXzBounds): boolean =>
   wx >= b.minX && wx <= b.maxX && wz >= b.minZ && wz <= b.maxZ;

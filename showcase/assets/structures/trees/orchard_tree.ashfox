@@ -1,14 +1,13 @@
 ashfox 1
-// Orchard tree: yard-scale fruit trees on a 2 m clear stem. A full open-centre apple, an
+// Orchard tree: yard-scale fruit trees on a single clear stem. A full open-centre apple, an
 // upright pyramidal pear on a central leader and a low, flat-topped plum, all in oak bark and
 // leaves with berry fruit clusters hung in the crown.
 structure orchard_tree {
-  import "std/structure/tree/anatomy" as anatomy;
   import "std/structure/tree/palette" as tree;
 
   density = 1;
   seed = 5701;
-  size = (11b, 10b, 11b);
+  size = (7b, 10b, 7b);
   role = tree;
   origin_y = -2;
   data_version = 3955;
@@ -24,100 +23,72 @@ structure orchard_tree {
   // are offsets from the stem. Lobes fill at `leaf_d` percent around a `leaf_h` percent hollow:
   // the small pear and plum crowns fill solid so their LOD1 shell keeps the tree LOD1 ratio.
   params {
-    cx = 5;
-    cz = 5;
-    fy = 3;
+    cx = 3;
+    cz = 3;
+    fy = 4;
     ly = 5;
     a_x = 1;
     a_y = 5;
     a_z = 0;
-    a_r = 2;
+    a_r = 1;
     a_ry = 2;
     b_x = -1;
     b_y = 5;
     b_z = 1;
-    b_r = 2;
+    b_r = 1;
     b_ry = 2;
     c_x = -1;
     c_y = 5;
     c_z = -1;
-    c_r = 2;
+    c_r = 1;
     c_ry = 2;
     top_y = 6;
     top_r = 2;
     top_ry = 1;
-    f_x = 2;
+    f_x = 1;
     f_y = 4;
-    f_z = -2;
-    g_x = -2;
+    f_z = -1;
+    g_x = -1;
     g_y = 4;
-    g_z = 2;
-    leaf_d = 78;
-    leaf_h = 70;
+    g_z = 1;
+    leaf_d = 80;
+    leaf_h = 80;
   }
 
   export design apple_full {}
 
   export design pear_pyramidal {
-    fy = 4;
     ly = 6;
     a_x = 0;
-    a_y = 3;
-    a_z = 0;
+    a_y = 4;
     a_r = 2;
     a_ry = 1;
     b_x = 0;
-    b_y = 5;
     b_z = 0;
-    b_r = 2;
     b_ry = 1;
     c_x = 1;
     c_y = 4;
     c_z = 1;
-    c_r = 1;
     c_ry = 1;
-    top_y = 6;
-    top_r = 1;
-    top_ry = 1;
-    f_x = 2;
-    f_y = 3;
     f_z = 0;
-    g_x = -1;
     g_y = 5;
-    g_z = 1;
     leaf_d = 100;
     leaf_h = 0;
   }
 
   export design plum_compact {
-    fy = 2;
-    ly = 4;
-    a_x = 1;
-    a_y = 4;
-    a_z = 1;
-    a_r = 2;
+    ly = 6;
+    a_y = 6;
+    a_z = -1;
     a_ry = 1;
-    b_x = -1;
-    b_y = 3;
-    b_z = 1;
-    b_r = 2;
+    b_x = 1;
     b_ry = 1;
     c_x = 1;
-    c_y = 5;
-    c_z = -1;
-    c_r = 2;
     c_ry = 1;
     top_y = 5;
-    top_r = 1;
-    top_ry = 1;
-    f_x = 2;
-    f_y = 3;
-    f_z = -1;
-    g_x = -2;
-    g_y = 3;
+    top_ry = 2;
     g_z = -1;
-    leaf_d = 100;
-    leaf_h = 0;
+    leaf_h = 85;
   }
 
   palette {
@@ -134,15 +105,17 @@ structure orchard_tree {
   canopy { center = (cx + f_x, f_y, cz + f_z); radii = (1, 1, 1); block = fruit; density = 55; hollow = 0; }
   canopy { center = (cx + g_x, g_y, cz + g_z); radii = (1, 1, 1); block = fruit; density = 55; hollow = 0; }
 
+  // A pair of roof-level fruit leaf clusters leaves small pockets in the crown.
+  box { from = (cx + 2, 3, cz); to = (cx + 2, 3, cz); block = leaves; }
+  box { from = (cx + 2, 6, cz); to = (cx + 2, 6, cz); block = leaves; }
+
   // Scaffold limbs into their lobes.
   limb { from = (cx, fy, cz); to = (cx + a_x, a_y, cz + a_z); radius = 0; block = bark; }
   limb { from = (cx, fy, cz); to = (cx + b_x, b_y, cz + b_z); radius = 0; block = bark; }
   limb { from = (cx, fy, cz); to = (cx + c_x, c_y, cz + c_z); radius = 0; block = bark; }
   limb { from = (cx, fy, cz); to = (cx + f_x, f_y, cz + f_z); radius = 0; block = bark; }
 
-  // Clear stem, buried root collar and surface flare.
+  // Clear 1x1 stem through breast height and roots wholly below grade.
   limb { from = (cx, -2b, cz); to = (cx, ly, cz); radius = 0; block = bark; }
-  limb { from = (cx, 0b, cz); to = (cx + 1, -2b, cz - 2); radius = 0; block = bark; }
-  limb { from = (cx, 0b, cz); to = (cx - 2, -2b, cz + 1); radius = 0; block = bark; }
-  place anatomy.RootFlare { at = (cx, 0b, cz); rotate = 0; }
+  limb { from = (cx, -1b, cz); to = (cx + 1, -2b, cz); radius = 0; block = bark; }
 }

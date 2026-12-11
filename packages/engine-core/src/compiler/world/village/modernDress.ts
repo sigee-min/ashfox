@@ -1,10 +1,9 @@
 import type { WorldCompiledLane } from '../contract';
-import { gridCellIndex, hash2d, type Xz } from './contract';
+import { hash2d, type Xz } from './contract';
 import { signMounts } from './facade';
 import { collectUrbanIntersections, type UrbanIntersection } from './paving';
 import { propSpecOf, type WorldPropAsset } from './propCatalog';
 import { placeProp, placeTree, tryMountProp, type DressingCtx, type PropPose } from './propSite';
-import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from './regime';
 import { anchorPoses, yardPoint, type BuildingYard } from './yardAnchors';
 import { dressStreetLamps } from './modernLamps';
 import {
@@ -15,30 +14,11 @@ import {
   nearIntersection,
   sampleLanePoints,
   STREET_CROWN_M,
-  streetTreeSpots,
   type LaneSample,
 } from './modernLane';
 
 /** Boulevard kerb rhythm: a catalog street tree in its grate pit, then a bollard. */
 const ARTERIAL_CYCLE = ['urban_street_tree', 'modern_bollard'] as const;
-/** Trunk pit half depth: the 1x1 street tree stem sits centred in a 1.4 m grate. */
-const TREE_PIT_HALF_M = 0.7;
-const ASPHALT_SURFACE = surfaceIndexOf('asphalt');
-const CROSSWALK_SURFACES: ReadonlySet<number> = new Set([
-  URBAN_ROAD_SURFACE_CODES.asphaltCrosswalk,
-  URBAN_ROAD_SURFACE_CODES.asphaltCrosswalkX,
-  URBAN_ROAD_SURFACE_CODES.asphaltLaneDashed,
-  URBAN_ROAD_SURFACE_CODES.asphaltLaneDashedX,
-  URBAN_ROAD_SURFACE_CODES.manholeCover,
-]);
-
-const stampTreeGrateSurface = (ctx: DressingCtx, [x, z]: Xz): void => {
-  const idx = gridCellIndex(ctx.env, x, z);
-  const surf = ctx.env.roadSurface[idx]!;
-  if (CROSSWALK_SURFACES.has(surf) || surf === ASPHALT_SURFACE) return;
-  ctx.env.roadSurface[idx] = URBAN_ROAD_SURFACE_CODES.treeGrate;
-};
-
 const MIN_WIRE_SPAN_M = 2;
 const MAX_WIRE_SPAN_M = 24;
 const MAX_WIRE_STEP_Y_M = 1;
@@ -156,16 +136,12 @@ const dressMidBlockBusStop = (
 };
 
 /** Plants a catalog `urban_street_tree` in a kerbside grate pit, its crown clear of every lamp. */
-const plantStreetTree = (
-  ctx: DressingCtx,
-  id: string,
-  poses: readonly PropPose[],
-  lamps: readonly Xz[],
-): void => {
-  const spots = streetTreeSpots(poses, lamps);
-  const req = { id, asset: 'urban_street_tree', crownM: STREET_CROWN_M, optional: true } as const;
-  const placed = placeTree(ctx, req, spots);
-  if (placed) stampTreeGrateSurface(ctx, placed);
+const plantStreetTree = (ctx: DressingCtx, id: string, poses: readonly PropPose[]): void => {
+  placeTree(
+    ctx,
+    { id, asset: 'urban_street_tree', optional: true },
+    poses.map((p) => p.at),
+  );
 };
 
 const dressArterialCurbPair = (
@@ -174,7 +150,6 @@ const dressArterialCurbPair = (
   sample: LaneSample,
   idx: number,
   seqStart: number,
-  lamps: readonly Xz[],
 ): number => {
   let seq = seqStart;
   for (const side of [1, -1] as const) {
@@ -182,7 +157,7 @@ const dressArterialCurbPair = (
     seq += 1;
     const id = `arterial_${asset}_${seq}`;
     if (asset === 'urban_street_tree') {
-      plantStreetTree(ctx, id, curbPoses(sample, laneWidth, TREE_PIT_HALF_M, side), lamps);
+      plantStreetTree(ctx, id, curbPoses(sample, laneWidth, STREET_CROWN_M, side));
       continue;
     }
     const poses = curbPoses(sample, laneWidth, propSpecOf(asset).half[1], side);
@@ -200,9 +175,6 @@ const dressArterialBoulevards = (
     ctx.village.dressing === 'high' ? 4.8 : ctx.village.dressing === 'medium' ? 5.8 : 8.5;
   let seq = 0;
   let busSeq = 0;
-  const lamps = ctx.props
-    .filter((p) => p.asset === 'modern_streetlight')
-    .map((p): Xz => [p.position[0], p.position[2]]);
   for (const lane of ctx.lanes.filter(isArterialLane)) {
     const samples = sampleLanePoints(lane, stepM);
     let placedBus = ctx.village.dressing === 'low';
@@ -217,7 +189,7 @@ const dressArterialBoulevards = (
         placedBus = true;
         continue;
       }
-      seq = dressArterialCurbPair(ctx, lane.width, sample, idx, seq, lamps);
+      seq = dressArterialCurbPair(ctx, lane.width, sample, idx, seq);
     }
   }
 };

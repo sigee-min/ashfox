@@ -20,6 +20,8 @@ import {
 import { distToPlacementBox } from './footprint';
 import {
   distToPolyline2d,
+  forestCrownIntersectsSettlement,
+  hitsSettlementFootprint,
   isVillageOrBuildingLandUse,
   landUseAt,
   scatterPropRadius,
@@ -133,7 +135,12 @@ const resolvePlacedAsset = (
 ): string | null => {
   if (!ctx.palette) return ctx.rule.asset;
   const u = hash2d(Math.floor(sx), Math.floor(sz), ctx.source.terrain.seed + ctx.rule.seedOffset);
-  return pickTreePaletteSpecies(biome, ctx.palette, u);
+  return pickTreePaletteSpecies(
+    biome,
+    ctx.palette,
+    u,
+    hitsSettlementFootprint(sx, sz, 0, ctx.settlements),
+  );
 };
 
 type ScatterHeightfield = Pick<
@@ -153,7 +160,12 @@ type ScatterEnvironment = Pick<WorldProduct, 'settlements' | 'roads' | 'landUse'
   readonly heightfield: ScatterHeightfield;
 };
 
-type ScatterExclusion = WorldScatterAvoid | 'cave clearance' | 'building clearance' | 'land use';
+type ScatterExclusion =
+  | WorldScatterAvoid
+  | 'cave clearance'
+  | 'building clearance'
+  | 'land use'
+  | 'forest crown intersects settlement';
 
 const mandatoryExclusion = (
   env: ScatterEnvironment,
@@ -197,7 +209,7 @@ interface ScatterPolicy {
   readonly propRadius: number;
   readonly crownRadius: number;
   readonly blockStamped: boolean;
-  readonly exclusionAt: (wx: number, wz: number) => ScatterExclusion | null;
+  readonly exclusionAt: (wx: number, wz: number, asset: string) => ScatterExclusion | null;
 }
 
 /** Placement and audit share the rule's maximum footprint and first failed clearance check. */
@@ -212,7 +224,9 @@ export const createScatterPolicy = (
     propRadius,
     crownRadius,
     blockStamped,
-    exclusionAt: (wx, wz) => {
+    exclusionAt: (wx, wz, asset) => {
+      if (forestCrownIntersectsSettlement(asset, wx, wz, env.settlements))
+        return 'forest crown intersects settlement';
       const hIdx = worldGridIndex(env.heightfield, wx, wz);
       return (
         mandatoryExclusion(env, wx, wz, hIdx, crownRadius) ??
@@ -359,7 +373,7 @@ const tryPlaceCandidate = (
   const biome = WORLD_BIOME_IDS[ctx.biomes[hIdx]!]!;
   if (!matchesBiomeOrClimate(ctx.rule, biome, ctx.climates[hIdx]!)) return null;
   const asset = resolvePlacedAsset(ctx, sx, sz, biome);
-  if (asset === null || ctx.policy.exclusionAt(sx, sz) !== null) return null;
+  if (asset === null || ctx.policy.exclusionAt(sx, sz, asset) !== null) return null;
   const key = `${gr}:${gc}`;
   const bucket = buckets.get(key) ?? [];
   bucket.push(placed.length);
