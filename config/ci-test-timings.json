@@ -44,6 +44,7 @@
       "packages/engine-core/tests/audit/intlighting.test.ts": 4047,
       "packages/engine-core/tests/audit/intsupport.test.ts": 8883,
       "packages/engine-core/tests/audit/jointintegrity.test.ts": 20153,
+      "packages/engine-core/tests/audit/lanesteps.test.ts": 1000,
       "packages/engine-core/tests/audit/loopclosure.test.ts": 6,
       "packages/engine-core/tests/audit/motion.test.ts": 146,
       "packages/engine-core/tests/audit/motiongates.test.ts": 7724,
