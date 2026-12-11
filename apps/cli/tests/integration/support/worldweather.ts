@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { decodePngBytesRgba } from '@ashfox/engine-core';
-import { renderShot, startWorldCapture } from './worldcapture';
+import { runCliAsync } from './clispawn';
 
 const perspective = (name: string, options: string): string => `
   preview ${name} {
@@ -24,7 +24,6 @@ world weather_probe {
   terrain {
     size = 64u;
     chunk_size = 32u;
-    chunk_quads = 8;
     seed = 11;
     edge = landlocked;
     sea_level = -40;
@@ -71,20 +70,16 @@ export const captureViews = async (
   worldPath: string,
   views: readonly [string, string, ...string[]],
 ): Promise<Uint8Array[]> => {
-  const capture = await startWorldCapture(worldPath, views);
-  try {
-    const frames: Uint8Array[] = [];
-    for (const view of views) {
-      const png = await renderShot(capture.browser, capture.shot(view), capture.assets, false);
-      const image = decodePngBytesRgba(png);
-      assert.ok(image, `${view} renders a decodable PNG`);
-      assert.deepEqual([image.width, image.height], [160, 100]);
-      frames.push(image.rgba);
-    }
-    return frames;
-  } finally {
-    await capture.close();
-  }
+  const output = path.join(path.dirname(worldPath), 'views');
+  const viewArgs = views.flatMap((view) => ['--view', view]);
+  const result = await runCliAsync('render', worldPath, ...viewArgs, '--output', output);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  return views.map((view) => {
+    const image = decodePngBytesRgba(fs.readFileSync(path.join(output, `${view}.png`)));
+    assert.ok(image, `${view} renders a decodable PNG`);
+    assert.deepEqual([image.width, image.height], [160, 100]);
+    return image.rgba;
+  });
 };
 
 export const assertForegroundDifference = (

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { parseWorldSource, validateAssetDeclarations } from '@ashfox/engine-core';
 import { WORLD_WEATHER_PRESETS } from '@ashfox/engine-core/exports/worldSdk';
 import {
   DEFAULT_VIEW,
@@ -8,6 +9,7 @@ import {
   type ViewOptions,
 } from '@ashfox/render-core/observation/contract';
 import { assertWorldWeatherOptions } from '../../src/observe/weather';
+import { buildPreviewView } from '../../src/observe/worldView';
 import { runCli } from './support/clispawn';
 import { withWeatherWorld } from './support/worldweather';
 
@@ -82,24 +84,43 @@ const testWeatherValidation = (): void => {
   );
 };
 
-const rejectView = (worldPath: string, view: string, diagnostic: RegExp): void => {
-  const out = path.join(path.dirname(worldPath), `${view}.png`);
-  const result = runCli('render', worldPath, '--view', view, '--output', out);
-  assert.notEqual(result.status, 0);
+const rejectViews = (worldPath: string): void => {
+  const cases = [
+    ['top_rain', /does not support weather, wetness, rain, or reflections/],
+    ['wet_ssr', /does not support reflections = "ssr"/],
+    ['dry_puddle', /requires positive wetness/],
+  ] as const;
+  const out = path.join(path.dirname(worldPath), 'views');
+  const viewArgs = cases.flatMap(([view]) => ['--view', view]);
+  const result = runCli('render', worldPath, ...viewArgs, '--output', out);
+  assert.equal(result.status, 2, result.stdout + result.stderr);
   const reply = JSON.parse(result.stdout + result.stderr);
   assert.equal(reply.error.code, 'observe.option');
-  assert.match(reply.error.message, diagnostic);
-  assert.ok(!fs.existsSync(out), `${view} must not emit a partial frame`);
+  assert.match(reply.error.message, cases[0][1]);
+  assert.ok(!fs.existsSync(out), 'invalid weather batch must not emit a partial frame');
+
+  // The CLI stops at the first invalid view. Check every declared option set at its validator.
+  const source = parseWorldSource(fs.readFileSync(worldPath, 'utf8'), worldPath);
+  const { previews } = validateAssetDeclarations(
+    'world',
+    source.outputs,
+    source.previews,
+    worldPath,
+  );
+  for (const [view, diagnostic] of cases) {
+    const preview = previews.find((spec) => spec.name === view);
+    assert.ok(preview, `expected fixture view ${view}`);
+    assert.throws(() => assertWorldWeatherOptions('world', buildPreviewView(preview)), {
+      code: 'observe.option',
+      message: diagnostic,
+    });
+  }
 };
 
 const runTests = async (): Promise<void> => {
   testLookResolution();
   testWeatherValidation();
-  await withWeatherWorld((worldPath) => {
-    rejectView(worldPath, 'top_rain', /does not support weather, wetness, rain, or reflections/);
-    rejectView(worldPath, 'wet_ssr', /does not support reflections = "ssr"/);
-    rejectView(worldPath, 'dry_puddle', /requires positive wetness/);
-  });
+  await withWeatherWorld(rejectViews);
 };
 
 runTests()
