@@ -183,6 +183,43 @@ const allocateToneMaterials = (
   return any ? out : undefined;
 };
 
+const allocateChunkExtraMaterials = (
+  materials: GltfMaterial[],
+  hasFlora: boolean,
+  hasLeaves: boolean,
+  hasProps: boolean,
+  hasGlow: boolean,
+) => {
+  const texSlots = chunkTextureSlotLayout(hasProps);
+  return {
+    floraMatIdx: hasFlora ? materials.push(buildFloraMaterial(texSlots.flora)) - 1 : -1,
+    leafMatIdx: hasLeaves ? materials.push(buildTreeLeafBlockMaterial(texSlots.leaf)) - 1 : -1,
+    scatterMatIdx: hasProps
+      ? materials.push(buildScatterMaterial(CHUNK_ATLAS_TEXTURE_INDICES)) - 1
+      : -1,
+    emissiveMatIdx:
+      hasProps && hasGlow
+        ? materials.push(buildScatterEmissiveMaterial(CHUNK_ATLAS_TEXTURE_INDICES)) - 1
+        : -1,
+  };
+};
+
+const allocateChunkWindowMaterials = (
+  materials: GltfMaterial[],
+  lods: readonly [VoxelRegionMesh, VoxelRegionMesh, VoxelRegionMesh],
+  night: number,
+) => ({
+  nearWindows: lods[0].windows.indices.length
+    ? materials.push(buildWorldWindowMaterial(true, night)) - 1
+    : -1,
+  farWindows:
+    lods[1].windows.indices.length || lods[2].windows.indices.length
+      ? materials.push(buildWorldWindowMaterial(false, night)) - 1
+      : -1,
+  nearToneMats: allocateToneMaterials(materials, [lods[0]], true, night),
+  farToneMats: allocateToneMaterials(materials, [lods[1], lods[2]], false, night),
+});
+
 const buildLodMeshes = (
   writer: GltfBinaryWriter,
   name: string,
@@ -200,47 +237,28 @@ const buildLodMeshes = (
   night: number,
 ) => {
   const { materials, waterBodyMats } = slots;
-  const texSlots = chunkTextureSlotLayout(hasProps);
-  const floraMatIdx = hasFlora ? materials.push(buildFloraMaterial(texSlots.flora)) - 1 : -1;
-  const leafMatIdx = hasLeaves ? materials.push(buildTreeLeafBlockMaterial(texSlots.leaf)) - 1 : -1;
-  const scatterMatIdx = hasProps
-    ? materials.push(buildScatterMaterial(CHUNK_ATLAS_TEXTURE_INDICES)) - 1
-    : -1;
-  const emissiveMatIdx =
-    hasProps && hasGlow
-      ? materials.push(buildScatterEmissiveMaterial(CHUNK_ATLAS_TEXTURE_INDICES)) - 1
-      : -1;
+  const extra = allocateChunkExtraMaterials(materials, hasFlora, hasLeaves, hasProps, hasGlow);
+  const win = allocateChunkWindowMaterials(materials, lods, night);
   const meshes: GltfMesh[] = [];
-  const nearWindows = lods[0].windows.indices.length
-    ? materials.push(buildWorldWindowMaterial(true, night)) - 1
-    : -1;
-  const farWindows =
-    lods[1].windows.indices.length || lods[2].windows.indices.length
-      ? materials.push(buildWorldWindowMaterial(false, night)) - 1
-      : -1;
-  const nearToneMats = allocateToneMaterials(materials, [lods[0]], true, night);
-  const farToneMats = allocateToneMaterials(materials, [lods[1], lods[2]], false, night);
-  const push = (lod: 0 | 1 | 2, reg: VoxelRegionMesh): ChunkLodMeshes => {
-    const useUv1 = hasValidUv1(reg.terrain);
-    return pushChunkLodMesh(
+  const push = (lod: 0 | 1 | 2, reg: VoxelRegionMesh): ChunkLodMeshes =>
+    pushChunkLodMesh(
       writer,
       meshes,
       `${name}_lod${lod}`,
       lod,
       reg,
-      reg.windows.indices.length ? (lod === 0 ? nearWindows : farWindows) : -1,
-      useUv1,
+      reg.windows.indices.length ? (lod === 0 ? win.nearWindows : win.farWindows) : -1,
+      hasValidUv1(reg.terrain),
       waterSlicesByLod[lod],
       waterBodyMats,
-      floraMatIdx,
-      leafMatIdx,
-      lod === 0 ? nearToneMats : farToneMats,
+      extra.floraMatIdx,
+      extra.leafMatIdx,
+      lod === 0 ? win.nearToneMats : win.farToneMats,
     );
-  };
   return {
     meshes,
     lodMeshes: [push(0, lods[0]), push(1, lods[1]), push(2, lods[2])] as const,
-    scatterMats: { solid: scatterMatIdx, emissive: emissiveMatIdx },
+    scatterMats: { solid: extra.scatterMatIdx, emissive: extra.emissiveMatIdx },
     usesTextureTransform: true,
   };
 };

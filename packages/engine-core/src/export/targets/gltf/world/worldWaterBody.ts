@@ -99,6 +99,111 @@ const getWaterBodyIndex = (product: WorldProduct): WaterBodySpatialIndex => {
   return index;
 };
 
+const findWaterfallIndex = (
+  waterfalls: WaterBodySpatialIndex['waterfalls'],
+  wx: number,
+  wz: number,
+): number => {
+  let bestIdx = -1;
+  let bestDistSq = Infinity;
+  for (const wf of waterfalls) {
+    const dSq = distSqPointSeg2D(wx, wz, wf.ax, wf.az, wf.bx, wf.bz);
+    if (dSq <= wf.halfW * wf.halfW && dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestIdx = wf.index;
+    }
+  }
+  return bestIdx;
+};
+
+const findFountainIndex = (
+  fountains: WaterBodySpatialIndex['fountains'],
+  seaLevel: number,
+  wx: number,
+  wy: number,
+  wz: number,
+): number => {
+  if (wy <= seaLevel + 0.5) return -1;
+  for (const f of fountains) {
+    if ((wx - f.x) ** 2 + (wz - f.z) ** 2 <= f.r * f.r) return f.index;
+  }
+  return -1;
+};
+
+const findLakeIndex = (
+  lakes: WaterBodySpatialIndex['lakes'],
+  wx: number,
+  wy: number,
+  wz: number,
+): number => {
+  let bestIdx = -1;
+  let bestDist = Infinity;
+  for (const l of lakes) {
+    const d = Math.hypot(wx - l.cx, wz - l.cz);
+    if (d <= l.r + 4 && Math.abs(wy - l.waterLevel) <= 2.0 && d < bestDist) {
+      bestDist = d;
+      bestIdx = l.index;
+    }
+  }
+  return bestIdx;
+};
+
+const minRiverDistSq = (
+  points: readonly (readonly [number, number, number])[],
+  wx: number,
+  wz: number,
+): number => {
+  if (points.length === 1) {
+    const p = points[0]!;
+    return (wx - p[0]) ** 2 + (wz - p[2]) ** 2;
+  }
+  let best = Infinity;
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const a = points[i]!;
+    const b = points[i + 1]!;
+    const dSq = distSqPointSeg2D(wx, wz, a[0], a[2], b[0], b[2]);
+    if (dSq < best) best = dSq;
+  }
+  return best;
+};
+
+const findRiverIndex = (
+  rivers: WaterBodySpatialIndex['rivers'],
+  wx: number,
+  wz: number,
+): number => {
+  let bestIdx = -1;
+  let bestDistSq = Infinity;
+  for (const r of rivers) {
+    const rDistSq = minRiverDistSq(r.points, wx, wz);
+    if (rDistSq <= r.halfW * r.halfW && rDistSq < bestDistSq) {
+      bestDistSq = rDistSq;
+      bestIdx = r.index;
+    }
+  }
+  return bestIdx;
+};
+
+const resolveFreshwaterIndex = (
+  idx: WaterBodySpatialIndex,
+  wx: number,
+  wy: number,
+  wz: number,
+  isCascade: boolean,
+  marine: number,
+  bestLakeIdx: number,
+): number => {
+  if (isCascade) {
+    const wfIdx = findWaterfallIndex(idx.waterfalls, wx, wz);
+    if (wfIdx >= 0) return wfIdx;
+  }
+  const fountainIdx = findFountainIndex(idx.fountains, idx.seaLevel, wx, wy, wz);
+  if (fountainIdx >= 0) return fountainIdx;
+  const strongMarine = idx.seaIndex >= 0 && marine >= 0.85;
+  if (bestLakeIdx >= 0 && !strongMarine) return bestLakeIdx;
+  return marine < 0.85 ? findRiverIndex(idx.rivers, wx, wz) : -1;
+};
+
 /** Classifies a world-space water triangle centroid to its sorted `product.water[]` body index. */
 export const resolveWaterBodyIndexAt = (
   product: WorldProduct,
@@ -110,54 +215,9 @@ export const resolveWaterBodyIndexAt = (
 ): number => {
   if (product.water.length <= 1) return 0;
   const idx = getWaterBodyIndex(product);
-  if (isCascade && idx.waterfalls.length > 0) {
-    let bestIdx = -1;
-    let bestDistSq = Infinity;
-    for (const wf of idx.waterfalls) {
-      const dSq = distSqPointSeg2D(wx, wz, wf.ax, wf.az, wf.bx, wf.bz);
-      if (dSq <= wf.halfW * wf.halfW && dSq < bestDistSq) {
-        bestDistSq = dSq;
-        bestIdx = wf.index;
-      }
-    }
-    if (bestIdx >= 0) return bestIdx;
-  }
-  for (const f of idx.fountains) {
-    if (wy > idx.seaLevel + 0.5 && (wx - f.x) ** 2 + (wz - f.z) ** 2 <= f.r * f.r) return f.index;
-  }
-  let bestLakeIdx = -1;
-  let bestLakeDist = Infinity;
-  for (const l of idx.lakes) {
-    const d = Math.hypot(wx - l.cx, wz - l.cz);
-    if (d <= l.r + 4 && Math.abs(wy - l.waterLevel) <= 2.0 && d < bestLakeDist) {
-      bestLakeDist = d;
-      bestLakeIdx = l.index;
-    }
-  }
-  if (bestLakeIdx >= 0 && !(idx.seaIndex >= 0 && marine >= 0.85)) return bestLakeIdx;
-  if (marine < 0.85) {
-    let bestRiverIdx = -1;
-    let bestRiverDistSq = Infinity;
-    for (const r of idx.rivers) {
-      let rDistSq = Infinity;
-      for (let i = 0; i < r.points.length - 1; i += 1) {
-        const a = r.points[i]!;
-        const b = r.points[i + 1]!;
-        const dSq = distSqPointSeg2D(wx, wz, a[0], a[2], b[0], b[2]);
-        if (dSq < rDistSq) rDistSq = dSq;
-      }
-      if (r.points.length === 1) {
-        const p = r.points[0]!;
-        rDistSq = (wx - p[0]) ** 2 + (wz - p[2]) ** 2;
-      }
-      if (rDistSq <= r.halfW * r.halfW && rDistSq < bestRiverDistSq) {
-        bestRiverDistSq = rDistSq;
-        bestRiverIdx = r.index;
-      }
-    }
-    if (bestRiverIdx >= 0) return bestRiverIdx;
-  }
+  const bestLakeIdx = findLakeIndex(idx.lakes, wx, wy, wz);
+  const freshIdx = resolveFreshwaterIndex(idx, wx, wy, wz, isCascade, marine, bestLakeIdx);
+  if (freshIdx >= 0) return freshIdx;
   if (idx.seaIndex >= 0 && (marine >= 0.5 || wy <= idx.seaLevel + 0.35)) return idx.seaIndex;
-  if (bestLakeIdx >= 0) return bestLakeIdx;
-  return idx.seaIndex >= 0 ? idx.seaIndex : 0;
+  return bestLakeIdx >= 0 ? bestLakeIdx : Math.max(idx.seaIndex, 0);
 };
