@@ -127,6 +127,43 @@ assert.deepEqual(wide[1]?.at, [8, 1, 8]);
 assert.equal(wide[1]?.facing, 'south');
 assert.equal(alignmentGate(wide).passed, true);
 
+// Validate the emitted footprint, not the inferred facing on the preferred east side.
+for (const { focalAt, facing, rotation_deg, expectedRect } of [
+  {
+    focalAt: [8, 1, 4],
+    facing: 'north',
+    rotation_deg: undefined,
+    expectedRect: { x0: 8, x1: 9, z0: 5, z1: 5 },
+  },
+  {
+    focalAt: [7, 1, 4],
+    facing: 'west',
+    rotation_deg: 90,
+    expectedRect: { x0: 7, x1: 9, z0: 5, z1: 6 },
+  },
+] as const) {
+  const props = lower(
+    [
+      { item: 'prop', spec: { id: 'bench', kind: 'bench', on: 'east', facing, rotation_deg } },
+      { item: 'prop', spec: { id: 'table', kind: 'table', size: [1, 1], at: focalAt } },
+    ],
+    ['center'],
+  );
+  const [table, bench] = props;
+  assert.ok(table && bench);
+  assert.equal(table.id, 'table');
+  assert.deepEqual(table.at, focalAt);
+  assert.equal(bench.id, 'bench');
+  assert.deepEqual(bench.size, [2, 1]);
+  assert.deepEqual(bench.at, [8, 1, 5]);
+  assert.equal(bench.facing, facing);
+  assert.equal(bench.facing_explicit, true);
+  assert.equal(bench.rotation_deg, rotation_deg);
+  // The south fallback fits inside 1..9 in both axes and faces the unchanged table.
+  assert.deepEqual(propCellRect(bench), expectedRect);
+  assert.equal(alignmentGate(props).passed, true);
+}
+
 // Authored seat positions are not deferred, and access-only furniture is not a focal prop.
 const explicit = lower(
   [
