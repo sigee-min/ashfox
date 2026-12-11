@@ -232,7 +232,9 @@ const readSourceSummaries = (
   const result = summarizeHookSchemas(file, read);
   if (!result.ok) throw failureFromDiagnostics(result.diagnostics.map(hookSourceFailure));
   const unit = state.entries[key]!.unit;
-  const signatureById = new Map(result.schemas.map(({ schema, signature }) => [schema.id, signature]));
+  const signatureById = new Map(
+    result.schemas.map(({ schema, signature }) => [schema.id, signature]),
+  );
   state.entries[key] = {
     unit,
     schemaSignatures: unit.schemas.map((schema) => signatureById.get(schema.id)!),
