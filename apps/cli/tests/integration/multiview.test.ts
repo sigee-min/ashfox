@@ -18,6 +18,17 @@ world multiview_probe {
     sea_level = -40;
     hydrology { rivers = 0; lakes = false; }
   }
+  preview east_wet {
+    camera = perspective;
+    position = (40, 32, 64);
+    target = (0, 4, 0);
+    width = 96;
+    height = 64;
+    weather = rain;
+    wetness = 1;
+    reflections = puddle_env;
+    background = transparent;
+  }
   preview east {
     camera = perspective;
     position = (40, 32, 64);
@@ -29,6 +40,7 @@ world multiview_probe {
     camera = perspective;
     position = (-40, 32, 64);
     target = (0, 4, 0);
+    fov = 54;
     width = 96;
     height = 64;
   }
@@ -58,6 +70,12 @@ world multiview_probe {
     width = 96;
     height = 64;
   }
+  preview invalid_weather {
+    camera = perspective;
+    weather = rain;
+    wetness = 0;
+    reflections = puddle_env;
+  }
   region valley {
     landform = continent;
     at = (0, 0);
@@ -68,7 +86,7 @@ world multiview_probe {
 }
 `;
 
-const VIEWS = ['east', 'top_map', 'west'];
+const VIEWS = ['east_wet', 'east', 'top_map', 'west'];
 const viewArgs = VIEWS.flatMap((view) => ['--view', view]);
 
 const assertUsage = (input: string, args: readonly string[], message: RegExp): void => {
@@ -115,13 +133,18 @@ const renderTraced = (world: string, output: string): readonly string[] => {
 
 const checkTrace = (trace: readonly string[]): void => {
   assert.equal(trace.filter((stage) => stage === 'world compiled').length, 1);
-  // Two camera angles and an intervening CPU top map share one WebGL chunk set.
+  // Wet then dry at the same camera, another angle and a CPU map share one WebGL chunk set.
   assert.deepEqual(
     trace.filter((stage) => stage.startsWith('world chunks ')),
     ['world chunks 4/4'],
   );
   assert.ok(trace.indexOf('world chunks 4/4') < trace.indexOf('prepared'), trace.join('\n'));
-  for (const stage of ['browser start', 'browser ready', 'browser closed']) {
+  for (const stage of [
+    'browser start',
+    'browser ready',
+    'browser closed',
+    'world asset server up',
+  ]) {
     assert.equal(trace.filter((entry) => entry === stage).length, 1, trace.join('\n'));
   }
   assert.deepEqual(
@@ -133,13 +156,20 @@ const checkTrace = (trace: readonly string[]): void => {
 const checkParity = (world: string, root: string, output: string): void => {
   assert.deepEqual(fs.readdirSync(output).sort(), VIEWS.map((view) => `${view}.png`).sort());
   for (const view of VIEWS) {
+    const image = decodePngBytesRgba(fs.readFileSync(path.join(output, `${view}.png`)));
+    assert.ok(image, `${view} renders a decodable PNG`);
+    assert.deepEqual([image.width, image.height], [96, 64]);
+    if (view === VIEWS[0]) {
+      assert.ok(image.rgba.some((channel, i) => i % 4 === 3 && channel < 255));
+    }
+  }
+  // The first frame establishes the wet/transparent state; every following view must match
+  // a fresh CLI invocation, including the same-camera dry view and the changed projection.
+  for (const view of VIEWS.slice(1)) {
     const single = path.join(root, `${view}.png`);
     const result = runCli('render', world, '--view', view, '--output', single);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     const many = fs.readFileSync(path.join(output, `${view}.png`));
-    const image = decodePngBytesRgba(many);
-    assert.ok(image, `${view} renders a decodable PNG`);
-    assert.deepEqual([image.width, image.height], [96, 64]);
     assert.equal(Buffer.compare(many, fs.readFileSync(single)), 0, `${view} PNG parity`);
   }
   assert.notEqual(
@@ -210,6 +240,11 @@ const checkDistinctSets = async (world: string): Promise<void> => {
     assert.equal(bundles.get('east_edge'), bundles.get('east_edge_again'));
     assert.notEqual(bundles.get('east_edge'), bundles.get('west_edge'));
     assert.ok(!bundles.has('top_map'));
+    await assert.rejects(
+      () => prepareObservation(snapshot, { previewViews: ['invalid_weather'] }),
+      /requires positive wetness/,
+    );
+    assert.equal(compile.mock.callCount(), 2, 'invalid weather must not export chunks');
   } finally {
     stderrHook.mock.restore();
     restoreTrace();

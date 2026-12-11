@@ -26,6 +26,7 @@ import {
 } from '@ashfox/engine-core';
 import type { Prepared, PrepareOptions, SourceInput, WorldViewPrepared } from './contract';
 import { traceRender } from './trace';
+import { assertWorldWeatherOptions } from './weather';
 import { buildPreviewView, resolveWorldViewCamera } from './worldView';
 
 const resolveInputFile = (file: string): string => {
@@ -252,6 +253,7 @@ const prepareWorldBundles = async (
     const spec = specs.get(name);
     if (!spec && name !== 'default') continue;
     const view = buildPreviewView(spec);
+    assertWorldWeatherOptions('world', view);
     if (view.camera === 'top') continue;
     const coords = selectVisibleWorldChunks(world.heightfield, resolveWorldViewCamera(world, view));
     const key = JSON.stringify([...coords].sort(([ax, az], [bx, bz]) => az - bz || ax - bx));

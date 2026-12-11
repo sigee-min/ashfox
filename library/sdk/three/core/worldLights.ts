@@ -528,6 +528,18 @@ export function createWorldLighting(
       stage = next;
       for (const window of windows.values()) window.apply(stage);
     },
+    /** Start an independent still capture, with a fresh light-slot assignment. */
+    reset() {
+      lightTime.value = 0;
+      initial = true;
+      for (const slot of slots) {
+        pointShadows.replaceSource(slot.light);
+        slot.source = undefined;
+        slot.power = 0;
+        slot.light.visible = false;
+        slot.light.castShadow = false;
+      }
+    },
     update(camera: THREE.Camera | undefined, dt: number) {
       if (!camera) return;
       if (dt > 0) lightTime.advance(dt);

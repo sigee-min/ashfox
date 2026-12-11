@@ -48,6 +48,8 @@ export interface AshfoxWorldAtmosphere {
   detach(): void;
   setEnabled(next: boolean): boolean;
   update(camera?: THREE.Camera, delta?: number): void;
+  /** Position lighting for an independent still rather than a temporally smoothed frame. */
+  updateStill(camera: THREE.Camera): void;
   setStage(
     stage: AshfoxWorldTimeStage,
     opts?: { readonly weatherMultiplier?: number; readonly bake?: boolean },

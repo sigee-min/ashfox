@@ -385,35 +385,28 @@ const renderWorldWebglMedia = async (
   }
   const view = resolveWorldViewCamera(world, v);
   const { camPos, lookAt } = view;
-  const server = await startWorldAssetServer(
-    world,
-    bundle,
-    { sourcePath, files: sourceFiles, workspace },
-    selectVisibleSettlementStructures(world, view),
+  const structures = selectVisibleSettlementStructures(world, view);
+  const server = await renderer.worldAssets(bundle, structures, () =>
+    startWorldAssetServer(world, bundle, { sourcePath, files: sourceFiles, workspace }, structures),
   );
-  void traceRender('world asset server up');
-  try {
-    return await captureChromeMedia(
-      renderer,
-      {
-        world: {
-          manifestUrl: server.manifestUrl,
-          structures: server.structures,
-          camPos,
-          lookAt,
-          ...(v.fov !== undefined ? { fovDeg: v.fov } : {}),
-          ...(v.stage !== 'final' ? { stage: v.stage } : {}),
-          look: resolveWorldObservationLook(v),
-          transparent: v.background === 'transparent',
-        },
+  return captureChromeMedia(
+    renderer,
+    {
+      world: {
+        manifestUrl: server.manifestUrl,
+        structures: server.structures,
+        camPos,
+        lookAt,
+        ...(v.fov !== undefined ? { fovDeg: v.fov } : {}),
+        ...(v.stage !== 'final' ? { stage: v.stage } : {}),
+        look: resolveWorldObservationLook(v),
+        transparent: v.background === 'transparent',
       },
-      v,
-      false,
-      signal,
-    );
-  } finally {
-    await server.close();
-  }
+    },
+    v,
+    false,
+    signal,
+  );
 };
 
 const renderWorldObserveMedia = (

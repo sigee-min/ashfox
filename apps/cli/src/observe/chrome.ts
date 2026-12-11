@@ -8,6 +8,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { BuildFailure } from '@ashfox/asset-build';
+import type { WorldGltfBundle } from '@ashfox/engine-core';
+import type { WorldAssetServer } from './worldAssets';
 declare const ASHFOX_OBSERVER_BUNDLE: string;
 
 /** Each CDP request receives its own deadline, not the whole render. */
@@ -27,6 +29,29 @@ export class ChromeRenderer {
   private serial = 0;
   private readonly frameBuffer = new CdpFrameBuffer();
   private session?: string;
+  private world?: {
+    readonly bundle: WorldGltfBundle;
+    readonly structures: string;
+    readonly server: WorldAssetServer;
+  };
+  async worldAssets(
+    bundle: WorldGltfBundle,
+    structures: ReadonlySet<string>,
+    start: () => Promise<WorldAssetServer>,
+  ): Promise<WorldAssetServer> {
+    const key = JSON.stringify([...structures].sort());
+    if (this.world?.bundle === bundle && this.world.structures === key) return this.world.server;
+    await this.closeWorldAssets();
+    const server = await start();
+    this.world = { bundle, structures: key, server };
+    void traceRender('world asset server up');
+    return server;
+  }
+  private async closeWorldAssets(): Promise<void> {
+    const world = this.world;
+    this.world = undefined;
+    await world?.server.close();
+  }
   private readonly pending = new Map<
     number,
     {
@@ -188,9 +213,11 @@ export class ChromeRenderer {
   }
   close(): Promise<void> {
     if (this.closing) return this.closing;
-    this.closing = this.stop().finally(() => {
-      this.closing = undefined;
-    });
+    this.closing = this.stop()
+      .finally(() => this.closeWorldAssets())
+      .finally(() => {
+        this.closing = undefined;
+      });
     return this.closing;
   }
   private async stop(): Promise<void> {

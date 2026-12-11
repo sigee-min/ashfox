@@ -877,6 +877,25 @@ function updateCsmCascades(csm: ThreeCsm, camera: THREE.Camera, state: CsmThrott
   }
 }
 
+/** Independent stills use the same shadow bounds as a newly constructed CSM. */
+function setStillCamera(csm: ThreeCsm, camera: THREE.Camera): void {
+  const projectionChanged = !csm.camera.projectionMatrix.equals(camera.projectionMatrix);
+  csm.camera = camera;
+  if (!projectionChanged) return;
+  // Three's CSM constructs its frusta before fade is enabled. Match that initial capture
+  // footprint while updating the already-bound shaders with the new projection uniforms.
+  const fade = csm.fade;
+  csm.fade = false;
+  csm.updateFrustums();
+  const bounds = csm.lights.map(({ shadow: { camera: c } }) => [c.left, c.right, c.top, c.bottom]);
+  csm.fade = fade;
+  csm.updateFrustums();
+  csm.lights.forEach(({ shadow: { camera: c } }, i) => {
+    [c.left, c.right, c.top, c.bottom] = bounds[i]!;
+    c.updateProjectionMatrix();
+  });
+}
+
 function createSkyMaterial(
   t: AtmoTuningSpec,
   frag: string,
@@ -1316,6 +1335,7 @@ export function createAshfoxWorldAtmosphere(
     attach(root, camera) {
       worldRoot = root;
       getWorldLighting(root)?.attachPointShadows(scene);
+      shaftWeather = 1;
       const meta = readWorldAtmoMeta(root);
       sunShafts?.dispose();
       sunShafts = meta?.worldState?.sunShafts?.length
@@ -1373,6 +1393,13 @@ export function createAshfoxWorldAtmosphere(
       if (!sky.position.equals(camera.position)) sky.position.copy(camera.position);
       ensureCsm(camera);
       if (csm) updateCsmCascades(csm, camera, csmState);
+    },
+    updateStill(camera) {
+      if (!attached || !enabled) return;
+      if (worldRoot) getWorldLighting(worldRoot)?.reset();
+      if (csm) setStillCamera(csm, camera);
+      csmState.hasPos = false;
+      this.update(camera, 0);
     },
     setStage(plain, opts) {
       if (!attached || !plain) return;
