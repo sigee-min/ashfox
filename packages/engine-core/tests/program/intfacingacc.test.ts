@@ -14,6 +14,7 @@ import {
 import {
   FACING_DIR,
   backCellsOfRect,
+  facingOccupancyFor,
   findFocalAlongRay,
   frontCellsOfRect,
   propCellRect,
@@ -63,7 +64,15 @@ const testWideSeatPartialFrontParity = (): void => {
         ];
         const room = makeRoom(props);
         const { structure, grid, open } = openGridOf(room);
-        const focal = findFocalAlongRay(rect, facing, 1, seat.id, { room, ...structure }, props, 1);
+        const focal = findFocalAlongRay(
+          rect,
+          facing,
+          1,
+          seat.id,
+          { room, ...structure },
+          facingOccupancyFor(props),
+          1,
+        );
         const policyOk = hasSeatEntryAccess(rect, facing, focal !== null, open);
         const auditOk = !evaluateInteriorAccess(room, grid).blocked_seat_ids.includes(seat.id);
         assert.equal(policyOk, expected, `${kind}/${facing}/${name} policy`);
@@ -126,7 +135,7 @@ const testPairedSeatDeskCounterExceptions = (): void => {
         ];
         const room = makeRoom(props);
         const { structure, grid, open } = openGridOf(room);
-        const res = evaluateStationAccess(station, rect, facing, props, open);
+        const res = evaluateStationAccess(station, rect, facing, facingOccupancyFor(props), open);
         const auditOk = !evaluateInteriorAccess(room, grid).blocked_station_ids.includes(
           station.id,
         );
@@ -170,7 +179,13 @@ const testPairedSeatDeskCounterExceptions = (): void => {
   ]);
   const { grid, open } = openGridOf(wideRoom);
   assert.deepEqual(
-    evaluateStationAccess(wideCounter, propCellRect(wideCounter), 'north', wideRoom.props!, open),
+    evaluateStationAccess(
+      wideCounter,
+      propCellRect(wideCounter),
+      'north',
+      facingOccupancyFor(wideRoom.props!),
+      open,
+    ),
     { accessible: true, mode: 'front_open', pairedSeat: true },
   );
   assert.deepEqual(evaluateInteriorAccess(wideRoom, grid).blocked_station_ids, []);
@@ -204,7 +219,7 @@ const testNonQualifyingFrontAccessProps = (): void => {
       const room = makeRoom(props);
       const { structure, grid, open } = openGridOf(room);
       assert.deepEqual(
-        evaluateStationAccess(prop, rect, facing, props, open),
+        evaluateStationAccess(prop, rect, facing, facingOccupancyFor(props), open),
         { accessible: false, mode: 'blocked', pairedSeat: false },
         `${kind}/${facing}`,
       );
@@ -231,11 +246,20 @@ const testNonQualifyingFrontAccessProps = (): void => {
     };
     const room = makeRoom([prop, propAt('c', 4, 3, 'chair'), propAt('l', 3, 4), propAt('r', 6, 4)]);
     const { grid, open } = openGridOf(room);
-    assert.deepEqual(evaluateStationAccess(prop, propCellRect(prop), 'north', room.props!, open), {
-      accessible: true,
-      mode: 'front_open',
-      pairedSeat: false,
-    });
+    assert.deepEqual(
+      evaluateStationAccess(
+        prop,
+        propCellRect(prop),
+        'north',
+        facingOccupancyFor(room.props!),
+        open,
+      ),
+      {
+        accessible: true,
+        mode: 'front_open',
+        pairedSeat: false,
+      },
+    );
     assert.deepEqual(evaluateInteriorAccess(room, grid).blocked_station_ids, []);
   }
 };
@@ -253,18 +277,33 @@ const testPerimeterRotationDiningAndAuditParity = (): void => {
     const sideOpen = makeRoom([prop, propAt('f', 2, 4)]);
     const { grid: oGrid, open: oOpen } = openGridOf(sideOpen);
     assert.deepEqual(
-      evaluateStationAccess(prop, propCellRect(prop), 'east', sideOpen.props!, oOpen),
+      evaluateStationAccess(
+        prop,
+        propCellRect(prop),
+        'east',
+        facingOccupancyFor(sideOpen.props!),
+        oOpen,
+      ),
       { accessible: true, mode: 'perimeter_open', pairedSeat: false },
     );
     assert.deepEqual(evaluateInteriorAccess(sideOpen, oGrid).blocked_station_ids, []);
 
     const boxed = makeRoom([prop, propAt('f', 2, 4), propAt('n', 1, 3), propAt('s', 1, 5)]);
     const { grid: bGrid, open: bOpen } = openGridOf(boxed);
-    assert.deepEqual(evaluateStationAccess(prop, propCellRect(prop), 'east', boxed.props!, bOpen), {
-      accessible: false,
-      mode: 'blocked',
-      pairedSeat: false,
-    });
+    assert.deepEqual(
+      evaluateStationAccess(
+        prop,
+        propCellRect(prop),
+        'east',
+        facingOccupancyFor(boxed.props!),
+        bOpen,
+      ),
+      {
+        accessible: false,
+        mode: 'blocked',
+        pairedSeat: false,
+      },
+    );
     assert.deepEqual(evaluateInteriorAccess(boxed, bGrid).blocked_station_ids, ['wb']);
   }
 
@@ -287,17 +326,32 @@ const testPerimeterRotationDiningAndAuditParity = (): void => {
     ];
     const boxed = makeRoom([mid, ...blockers]);
     const { grid: bGrid, open: bOpen } = openGridOf(boxed);
-    assert.deepEqual(evaluateStationAccess(mid, propCellRect(mid), 'north', boxed.props!, bOpen), {
-      accessible: false,
-      mode: 'blocked',
-      pairedSeat: false,
-    });
+    assert.deepEqual(
+      evaluateStationAccess(
+        mid,
+        propCellRect(mid),
+        'north',
+        facingOccupancyFor(boxed.props!),
+        bOpen,
+      ),
+      {
+        accessible: false,
+        mode: 'blocked',
+        pairedSeat: false,
+      },
+    );
     assert.deepEqual(evaluateInteriorAccess(boxed, bGrid).blocked_station_ids, ['perim']);
 
     const openSide = makeRoom([mid, ...blockers.slice(0, -1)]);
     const { grid: oGrid, open: oOpen } = openGridOf(openSide);
     assert.deepEqual(
-      evaluateStationAccess(mid, propCellRect(mid), 'north', openSide.props!, oOpen),
+      evaluateStationAccess(
+        mid,
+        propCellRect(mid),
+        'north',
+        facingOccupancyFor(openSide.props!),
+        oOpen,
+      ),
       { accessible: true, mode: 'perimeter_open', pairedSeat: false },
     );
     assert.deepEqual(evaluateInteriorAccess(openSide, oGrid).blocked_station_ids, []);

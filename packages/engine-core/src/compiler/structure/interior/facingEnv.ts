@@ -1,9 +1,10 @@
-import type { CardinalFacing } from '../../../project/structure/contract';
+import { MAX_STRUCTURE_DIM, type CardinalFacing } from '../../../project/structure/contract';
 import { OPPOSITE } from '../gridQuery';
 import type { InteriorPropKind, InteriorPropSpec, InteriorRoomInput } from './contract';
 import { packCellKey } from '../tiles/voxelKey';
 import { isInsideBounds, type StructuralOccupancy } from './occupancy';
-import { propCellRect, snapRotateFacing } from './propFootprint';
+import type { BodySpan } from './propBody';
+import { diningChairPoses, propCellRect, snapRotateFacing } from './propFootprint';
 import { resolveZoneRect, type ZoneFootprint } from './zoneRect';
 
 export { propCellRect };
@@ -163,20 +164,195 @@ export const isWallOrPartitionCell = (
   return false;
 };
 
-export const findPropAtCell = (
-  x: number,
-  z: number,
-  y: number,
-  selfId: string,
+interface FacingFootprint {
+  readonly rect: CellRect;
+  readonly cells: ReadonlySet<number>;
+  readonly hasBodyCells: boolean;
+}
+
+interface FacingEntry {
+  readonly order: number;
+  readonly y: number;
+  readonly blocksRay: boolean;
+  prop: InteriorPropSpec;
+  footprint: FacingFootprint;
+}
+
+const containsCell = (r: CellRect, x: number, z: number): boolean =>
+  x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1;
+
+const buildFootprint = (spec: InteriorPropSpec, rect: CellRect): FacingFootprint => {
+  const cells = new Set<number>();
+  const area = (rect.x1 - rect.x0 + 1) * (rect.z1 - rect.z0 + 1);
+  const hasBodyCells =
+    rect.x0 <= rect.x1 && rect.z0 <= rect.z1 && area <= MAX_STRUCTURE_DIM * MAX_STRUCTURE_DIM;
+  for (let z = rect.z0; z <= rect.z1; z += 1) {
+    for (let x = rect.x0; x <= rect.x1; x += 1) cells.add(packCellKey(x, z));
+  }
+  if (hasBodyCells) {
+    for (const chair of diningChairPoses(spec)) {
+      cells.add(packCellKey(Math.floor(chair.cx), Math.floor(chair.cz)));
+    }
+  }
+  return { rect, cells, hasBodyCells };
+};
+
+const blocksFacingRay = (p: InteriorPropSpec): boolean =>
+  p.kind !== 'rug' && p.kind !== 'wall_shelf' && p.mount_on !== 'ceiling';
+
+export interface FacingOccupancy {
+  readonly rectFor: (prop: InteriorPropSpec, facing?: CardinalFacing) => CellRect;
+  readonly atCell: (
+    x: number,
+    z: number,
+    y: number,
+    selfId: string,
+    onVisit?: () => void,
+  ) => InteriorPropSpec | undefined;
+  readonly hasBodyAt: (
+    key: number,
+    candidate: InteriorPropSpec,
+    span: BodySpan,
+    propBodySpan: (prop: InteriorPropSpec) => BodySpan,
+  ) => boolean;
+}
+
+const isMounted = ({ mount_on }: InteriorPropSpec): boolean =>
+  mount_on === 'wall' || mount_on === 'ceiling';
+
+class FacingIndex implements FacingOccupancy {
+  private readonly cells = new Map<number, FacingEntry[]>();
+  private readonly rects = new WeakMap<InteriorPropSpec, Map<CardinalFacing, CellRect>>();
+  private readonly entries: readonly FacingEntry[];
+
+  constructor(props: readonly InteriorPropSpec[]) {
+    this.entries = props.map((prop, order) => {
+      const entry: FacingEntry = {
+        order,
+        y: prop.at[1],
+        blocksRay: blocksFacingRay(prop),
+        prop,
+        footprint: buildFootprint(prop, this.rectFor(prop)),
+      };
+      for (const key of entry.footprint.cells) this.addCell(key, entry);
+      return entry;
+    });
+  }
+
+  rectFor(prop: InteriorPropSpec, facing: CardinalFacing = prop.facing): CellRect {
+    let facings = this.rects.get(prop);
+    if (!facings) {
+      facings = new Map();
+      this.rects.set(prop, facings);
+    }
+    const cached = facings.get(facing);
+    if (cached) return cached;
+    const rect = propCellRect(prop, facing);
+    facings.set(facing, rect);
+    return rect;
+  }
+
+  atCell(
+    x: number,
+    z: number,
+    y: number,
+    selfId: string,
+    onVisit?: () => void,
+  ): InteriorPropSpec | undefined {
+    const bucket = this.cells.get(packCellKey(x, z));
+    if (!bucket) return undefined;
+    for (const entry of bucket) {
+      onVisit?.();
+      if (
+        entry.blocksRay &&
+        entry.prop.id !== selfId &&
+        Math.abs(entry.y - y) <= 0.85 &&
+        containsCell(entry.footprint.rect, x, z)
+      ) {
+        return entry.prop;
+      }
+    }
+    return undefined;
+  }
+
+  hasBodyAt(
+    key: number,
+    candidate: InteriorPropSpec,
+    span: BodySpan,
+    propBodySpan: (prop: InteriorPropSpec) => BodySpan,
+  ): boolean {
+    const candidateMounted = isMounted(candidate);
+    return (
+      this.cells.get(key)?.some(({ prop, footprint }) => {
+        if (!footprint.hasBodyCells || prop.id === candidate.id || prop.kind === 'rug')
+          return false;
+        if (!candidateMounted && !isMounted(prop)) return false;
+        const other = propBodySpan(prop);
+        return other.y0 < span.y1 - 1e-3 && span.y0 < other.y1 - 1e-3;
+      }) ?? false
+    );
+  }
+
+  private addCell(key: number, entry: FacingEntry): void {
+    const bucket = this.cells.get(key);
+    if (!bucket) {
+      this.cells.set(key, [entry]);
+      return;
+    }
+    // A rotated prop keeps its original source precedence in newly occupied cells.
+    if (bucket[bucket.length - 1]!.order < entry.order) {
+      bucket.push(entry);
+      return;
+    }
+    const next = bucket.findIndex((other) => other.order > entry.order);
+    bucket.splice(next, 0, entry);
+  }
+
+  resolve(order: number, facing: CardinalFacing): InteriorPropSpec {
+    const entry = this.entries[order]!;
+    const prev = entry.prop;
+    if (facing === prev.facing) return prev;
+    const prop = { ...prev, facing };
+    const rect = this.rectFor(prev, facing);
+    this.rects.set(prop, new Map([[facing, rect]]));
+    const next = buildFootprint(prop, rect);
+    const oldCells = entry.footprint.cells;
+    for (const key of oldCells) {
+      if (next.cells.has(key)) continue;
+      const bucket = this.cells.get(key)!;
+      bucket.splice(bucket.indexOf(entry), 1);
+      if (bucket.length === 0) this.cells.delete(key);
+    }
+    for (const key of next.cells) {
+      if (!oldCells.has(key)) this.addCell(key, entry);
+    }
+    entry.prop = prop;
+    entry.footprint = next;
+    return prop;
+  }
+}
+
+// The final immutable prop list is shared by circulation and semantic audit.
+const facingIndexes = new WeakMap<readonly InteriorPropSpec[], FacingOccupancy>();
+const EMPTY_PROPS: readonly InteriorPropSpec[] = [];
+
+export const facingOccupancyFor = (props = EMPTY_PROPS): FacingOccupancy => {
+  const cached = facingIndexes.get(props);
+  if (cached) return cached;
+  const index = new FacingIndex(props);
+  facingIndexes.set(props, index);
+  return index;
+};
+
+export const resolveIndexedFacings = (
   props: readonly InteriorPropSpec[],
-): InteriorPropSpec | undefined =>
-  props.find((other) => {
-    if (other.id === selfId || other.kind === 'rug' || other.kind === 'wall_shelf') return false;
-    if (other.mount_on === 'ceiling') return false;
-    if (Math.abs(other.at[1] - y) > 0.85) return false;
-    const r = propCellRect(other);
-    return x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1;
-  });
+  pick: (prop: InteriorPropSpec, index: FacingOccupancy) => CardinalFacing,
+): readonly InteriorPropSpec[] => {
+  const index = new FacingIndex(props);
+  const resolved = props.map((prop, order) => index.resolve(order, pick(prop, index)));
+  facingIndexes.set(resolved, index);
+  return resolved;
+};
 
 export const findFocalAlongRay = (
   rect: CellRect,
@@ -184,7 +360,7 @@ export const findFocalAlongRay = (
   y: number,
   selfId: string,
   env: InteriorEnv,
-  props: readonly InteriorPropSpec[],
+  index: FacingOccupancy,
   maxDist = 2,
 ): { readonly prop: InteriorPropSpec; readonly dist: number } | null => {
   const [dx, dz] = FACING_DIR[facing];
@@ -196,7 +372,7 @@ export const findFocalAlongRay = (
       const [bx, bz] = ray;
       const [cx, cz] = [bx + dx * step, bz + dz * step];
       if (isWallOrPartitionCell(env, cx, cz, y)) continue;
-      const hit = findPropAtCell(cx, cz, y, selfId, props);
+      const hit = index.atCell(cx, cz, y, selfId);
       if (hit && FOCAL_PROP_KINDS.has(hit.kind)) return { prop: hit, dist };
       // Only an empty cell lets this ray advance; wall and furniture hits end it.
       if (!hit) nextRays.push(ray);

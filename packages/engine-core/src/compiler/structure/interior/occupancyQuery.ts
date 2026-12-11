@@ -8,7 +8,7 @@ import {
 import { MAX_STEP_OVER_16, isInsideBounds, type StructuralOccupancy } from './occupancy';
 import type { BodySpan } from './propBody';
 import { propCellRect, propFootprintCoords, snapRotateFacing } from './propFootprint';
-import { isCellBlockedAt, type ReadonlyOccupiedMap } from './zoneRect';
+import { isCellBlockedAt, type ReadonlyOccupiedMap, type ZoneFootprint } from './zoneRect';
 
 const hasFloorSupport = (supports: ReadonlyOccupiedMap, x: number, y: number, z: number): boolean =>
   supports.get(packCellKey(x, z))?.some(({ y0, y1 }) => y >= y0 && y <= y1) ?? false;
@@ -71,12 +71,10 @@ const wallSupportCell = (
 const wallBackedAt = (
   structure: StructuralOccupancy,
   spec: InteriorPropSpec,
-  x: number,
-  z: number,
   body: BodySpan,
+  rect: ZoneFootprint,
 ): boolean => {
   const facing = snapRotateFacing(spec.facing, spec.rotation_deg ?? 0).facing;
-  const rect = propCellRect(spec, spec.facing, x, z);
   const alongX = facing === 'north' || facing === 'south';
   const [lo, hi] = alongX ? [rect.x0, rect.x1] : [rect.z0, rect.z1];
   const fixed =
@@ -116,12 +114,18 @@ const hasPropSupport = (
   return hasFloorSupport(structure.floorSupports, cx, spec.at[1], cz);
 };
 
+interface ResolvedFootprint {
+  readonly rect: ZoneFootprint;
+  readonly coords: readonly (readonly [number, number])[];
+}
+
 /** The physical footprint test shared by authored validation, candidate placement and facing. */
 export const propGridConflict = (
   structure: StructuralOccupancy,
   spec: InteriorPropSpec,
   x = spec.at[0],
   z = spec.at[2],
+  footprint?: ResolvedFootprint,
 ): readonly [number, number, number] | undefined => {
   const { bounds, gridSolids } = structure;
   const mounted = spec.mount_on === 'wall' || spec.mount_on === 'ceiling';
@@ -136,9 +140,11 @@ export const propGridConflict = (
           y0: span.y0,
           y1: Math.max(span.y1, span.y0 + MIN_VANILLA_HEADROOM_BLOCKS),
         };
-  if (spec.mount_on === 'wall' && !wallBackedAt(structure, spec, x, z, body))
+  const rect = footprint?.rect ?? propCellRect(spec, spec.facing, x, z);
+  if (spec.mount_on === 'wall' && !wallBackedAt(structure, spec, body, rect))
     return [x, spec.at[1], z];
-  for (const [cx, cz] of propFootprintCoords(spec, x, z)) {
+  const coords = footprint?.coords ?? propFootprintCoords(spec, x, z, undefined, rect);
+  for (const [cx, cz] of coords) {
     if (
       !isInsideBounds(bounds, cx, cz) ||
       !hasPropSupport(structure, spec, cx, cz) ||

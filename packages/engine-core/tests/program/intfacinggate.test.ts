@@ -10,7 +10,7 @@ import {
   isWallBackedFrontBlockedWithOpenBack,
 } from '../../src/compiler/structure/interior/facingAccess';
 import { evaluateInteriorSemanticGates } from '../../src/compiler/structure/interior/facingAudit';
-import { propCellRect } from '../../src/compiler/structure/interior/facingEnv';
+import { facingOccupancyFor, propCellRect } from '../../src/compiler/structure/interior/facingEnv';
 import { solvePropFacings } from '../../src/compiler/structure/interior/facingSolver';
 import { compileInteriorProps } from '../../src/compiler/structure/interior/props';
 import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
@@ -136,7 +136,13 @@ const testStationSemanticGates = (): void => {
   assert.equal(stoveStruct.partitionCells.has(packCellKey(4, 6)), true);
   assert.equal(stoveStruct.partitionCells.has(packCellKey(5, 6)), false);
   assert.deepEqual(
-    evaluateStationAccess(stove, propCellRect(stove), 'north', stoveProps, stoveOpen),
+    evaluateStationAccess(
+      stove,
+      propCellRect(stove),
+      'north',
+      facingOccupancyFor(stoveProps),
+      stoveOpen,
+    ),
     { accessible: true, mode: 'perimeter_open', pairedSeat: false },
   );
   assert.equal(
