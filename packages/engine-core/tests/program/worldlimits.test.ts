@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
+import type { VillageTerrainEnv } from '../../src/compiler/world/village/contract';
+import { SETTLEMENT_TIER_PROFILES } from '../../src/compiler/world/village/profiles';
+import { solveStreetGraph } from '../../src/compiler/world/village/streetGraph';
 import { chunkLodBlockSizes } from '../../src/export/targets/gltf/world/worldBorder';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { decodePrimitive, parseGlb } from './blockglb';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
+import { WORLD_SETTLEMENT_TIERS, type WorldSettlementTier } from '../../src/project/world/contract';
 import {
+  WORLD_SETTLEMENT_TIER_DEFAULT_RADIUS,
   WORLD_TERRAIN_SIZE_MAX,
   worldHorizonOuterHalf,
   worldHorizonStep,
@@ -143,4 +148,107 @@ for (const seamX of [256, 320]) {
     }
   }
 }
+// Settlement tier default radii have one canonical authority in project/world/limits.ts,
+// shared by parseLayout (when `radius` is omitted) and village/streetGraph (expanded reach cap).
+const EXPECTED_TIER_RADII: Readonly<Record<WorldSettlementTier, number>> = {
+  hamlet: 28,
+  village: 38,
+  town: 54,
+  walled_city: 72,
+  metropolis: 92,
+};
+assert.deepEqual(
+  Object.keys(WORLD_SETTLEMENT_TIER_DEFAULT_RADIUS).sort(),
+  [...WORLD_SETTLEMENT_TIERS].sort(),
+);
+const flatEnv = (size: number): VillageTerrainEnv => {
+  const gridSize = 65;
+  const cells = gridSize * gridSize;
+  const heights = new Float32Array(cells).fill(20);
+  return {
+    heights,
+    baseHeights: new Float32Array(heights),
+    riverMask: new Float32Array(cells),
+    waterLevel: new Float32Array(cells).fill(-100),
+    lockedPads: new Uint8Array(cells),
+    roadMask: new Float32Array(cells),
+    roadSurface: new Uint8Array(cells),
+    gridSize,
+    size,
+    cellSize: size / (gridSize - 1),
+    seaLevel: 0,
+  };
+};
+const probeEnv = flatEnv(512);
+const solvePerimeterRadius = (extra: string, tier: WorldSettlementTier): number => {
+  const unit = parseWorldSource(
+    world('size = 512u; chunk_size = 64u;', `settlement probe { at = (0, 0); ${extra} }`),
+    'tier.ashfox',
+  );
+  const spec = unit.settlements[0]!;
+  const { graph } = solveStreetGraph(
+    unit,
+    spec,
+    probeEnv,
+    tier,
+    'medieval_town',
+    [0, 0],
+    8,
+    [],
+    [],
+    20,
+    () => 20,
+    [],
+  );
+  return graph.perimeter[1]![0];
+};
+for (const tier of WORLD_SETTLEMENT_TIERS) {
+  const expected = EXPECTED_TIER_RADII[tier];
+  assert.equal(WORLD_SETTLEMENT_TIER_DEFAULT_RADIUS[tier], expected);
+  assert.equal('defaultRadius' in SETTLEMENT_TIER_PROFILES[tier], false);
+  const parsed = parseWorldSource(
+    world('size = 512u; chunk_size = 64u;', `settlement probe { at = (0, 0); tier = ${tier}; }`),
+    'tier.ashfox',
+  );
+  assert.equal(parsed.settlements[0]!.radius, expected, `parser default radius for ${tier}`);
+  assert.equal(
+    solvePerimeterRadius(`radius = 120; tier = ${tier};`, tier),
+    expected,
+    `street graph reach cap for ${tier}`,
+  );
+}
+assert.equal(
+  parseWorldSource(
+    world(
+      'size = 512u; chunk_size = 64u;',
+      'settlement probe { at = (0, 0); plan = main_street; }',
+    ),
+    'tier.ashfox',
+  ).settlements[0]!.radius,
+  WORLD_SETTLEMENT_TIER_DEFAULT_RADIUS.hamlet,
+  'village without explicit tier defaults to hamlet radius',
+);
+assert.equal(
+  parseWorldSource(
+    world('size = 512u; chunk_size = 64u;', 'settlement probe { at = (0, 0); }'),
+    'tier.ashfox',
+  ).settlements[0]!.radius,
+  48,
+  'non-village settlement without radius defaults to 48',
+);
+assert.equal(
+  solvePerimeterRadius('radius = 40; tier = metropolis;', 'metropolis'),
+  40,
+  'smaller explicit radius is preserved below tier cap',
+);
+assert.equal(
+  solvePerimeterRadius('radius = 12; tier = hamlet;', 'hamlet'),
+  16,
+  'expanded settlement radius respects plazaRadius + 8 lower bound',
+);
+assert.equal(
+  solvePerimeterRadius('radius = 60; tier = hamlet; infill = false;', 'hamlet'),
+  60,
+  'non-expanded settlement is not capped by tier default radius',
+);
 console.log('world limits: size/grid/column/height budgets and per-run horizon risers ok');

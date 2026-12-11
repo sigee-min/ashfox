@@ -4,6 +4,7 @@ import type {
   WorldSourceUnit,
   WorldVillagePlan,
 } from '../../../project/world/contract';
+import { WORLD_SETTLEMENT_TIER_DEFAULT_RADIUS } from '../../../project/world/limits';
 import type { CivilRegime } from '../contract';
 import type {
   GateAnchor,
@@ -62,7 +63,7 @@ const urbanRadius = (
   plazaRadius: number,
 ): number =>
   isExpanded(spec)
-    ? Math.max(plazaRadius + 8, Math.min(spec.radius, SETTLEMENT_TIER_PROFILES[tier].defaultRadius))
+    ? Math.max(plazaRadius + 8, Math.min(spec.radius, WORLD_SETTLEMENT_TIER_DEFAULT_RADIUS[tier]))
     : Math.max(8, spec.radius);
 
 const layMainStreets = (

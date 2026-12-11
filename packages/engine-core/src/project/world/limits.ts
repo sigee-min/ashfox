@@ -1,3 +1,5 @@
+import type { WorldSettlementTier } from './contract';
+
 /**
  * One authority for world build budgets. The parser rejects sources beyond them with a
  * `world.syntax` diagnostic, and the exporters size their meshes from the same formulas,
@@ -21,6 +23,18 @@ export const WORLD_TERRAIN_SIZE_MAX = WORLD_HORIZON_MAX_COLUMNS * worldHorizonSt
 
 /** Settlement planning reach in metres. Its one-metre site lattice is clipped to the terrain. */
 export const WORLD_SETTLEMENT_RADIUS_MAX = WORLD_TERRAIN_SIZE_MAX;
+
+/**
+ * Default settlement radius in metres per tier. Shared by source parsing (when `radius` is
+ * omitted) and village street-graph planning (capping expanded urban reach).
+ */
+export const WORLD_SETTLEMENT_TIER_DEFAULT_RADIUS: Readonly<Record<WorldSettlementTier, number>> = {
+  hamlet: 28,
+  village: 38,
+  town: 54,
+  walled_city: 72,
+  metropolis: 92,
+};
 
 /**
  * Heightfield samples per axis (`chunksPerAxis * chunk_quads + 1`). Every compile pass keeps

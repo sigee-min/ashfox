@@ -3,7 +3,6 @@ import type { WorldParcelKind } from '../contract';
 
 /** Scale and density of a settlement; its street shape comes from `plan` alone. */
 interface SettlementTierProfile {
-  readonly defaultRadius: number;
   readonly defaultFortified: boolean;
   readonly hasFarmland: boolean;
   /** Side lanes branching off the plan's main streets. */
@@ -20,7 +19,6 @@ export const SETTLEMENT_TIER_PROFILES: Readonly<
   Record<WorldSettlementTier, SettlementTierProfile>
 > = {
   hamlet: {
-    defaultRadius: 28,
     defaultFortified: false,
     hasFarmland: true,
     branchLanes: 1,
@@ -29,7 +27,6 @@ export const SETTLEMENT_TIER_PROFILES: Readonly<
     farmPlots: 3,
   },
   village: {
-    defaultRadius: 38,
     defaultFortified: false,
     hasFarmland: true,
     branchLanes: 3,
@@ -38,7 +35,6 @@ export const SETTLEMENT_TIER_PROFILES: Readonly<
     farmPlots: 4,
   },
   town: {
-    defaultRadius: 54,
     defaultFortified: false,
     hasFarmland: true,
     branchLanes: 6,
@@ -47,7 +43,6 @@ export const SETTLEMENT_TIER_PROFILES: Readonly<
     farmPlots: 4,
   },
   walled_city: {
-    defaultRadius: 72,
     defaultFortified: true,
     hasFarmland: true,
     branchLanes: 10,
@@ -56,7 +51,6 @@ export const SETTLEMENT_TIER_PROFILES: Readonly<
     farmPlots: 3,
   },
   metropolis: {
-    defaultRadius: 92,
     defaultFortified: true,
     hasFarmland: false,
     branchLanes: 14,
