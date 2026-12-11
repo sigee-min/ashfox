@@ -1,10 +1,9 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
 import {
+  CLUTTER_ITEMS,
   CLUTTER_PALETTES,
   SURFACE_FUNCTION_POOLS,
-  resolveClutterItem,
-  type ClutterItemSpec,
   type ClutterKind,
   type SurfaceFunction,
 } from './clutterItems';
@@ -15,7 +14,14 @@ import type {
   StyleDna,
   SubVoxelBoxIR,
 } from './contract';
-import { box16, finalizeLocalBoxes, hashSeed01, materialsForStyle, signedSeed } from './propsGeo';
+import {
+  box16,
+  finalizeLocalBoxes,
+  hashSeed01,
+  materialsForStyle,
+  signedSeed,
+  type BoxRow,
+} from './propsGeo';
 
 interface SurfaceRect {
   readonly x0: number;
@@ -178,12 +184,12 @@ const applyClutterTransform = (
 
 const tryPlaceItemInRegion = (
   region: SurfaceRect,
-  spec: ClutterItemSpec,
+  size: readonly [number, number],
   placed: PlacedRect[],
   seed: number,
   salt: string,
 ): PlacedRect | null => {
-  const [iw, id] = spec.size;
+  const [iw, id] = size;
   const availW = region.x1 - region.x0 - iw;
   const availD = region.z1 - region.z0 - id;
   if (availW < 0 || availD < 0) return null;
@@ -206,7 +212,7 @@ const emitShiftedClutter = (
   slot: number,
   kind: ClutterKind,
   surfaceFn: SurfaceFunction,
-  clutterItem: ClutterItemSpec,
+  rows: readonly BoxRow[],
   rect: PlacedRect,
   relY: number,
   organic: number,
@@ -216,18 +222,18 @@ const emitShiftedClutter = (
   const [w16, d16] = [wB * 16, dB * 16];
   const origin16: Vec3 = [spec.at[0] * 16, spec.at[1] * 16, spec.at[2] * 16];
   const propRotDeg = spec.rotation_deg ?? 0;
-  const shifted = clutterItem.drafts.map((d) =>
+  const shifted = rows.map(([tag, x0, y0, z0, x1, y1, z1, tile, layer, colorTint]) =>
     box16(
-      d.tag,
-      d.from[0] + rect.x0,
-      d.from[1] + relY,
-      d.from[2] + rect.z0,
-      d.to[0] + rect.x0,
-      d.to[1] + relY,
-      d.to[2] + rect.z0,
-      d.tile,
-      d.layer,
-      d.colorTint,
+      tag,
+      x0 + rect.x0,
+      y0 + relY,
+      z0 + rect.z0,
+      x1 + rect.x0,
+      y1 + relY,
+      z1 + rect.z0,
+      tile,
+      layer,
+      colorTint,
     ),
   );
   const finalized = finalizeLocalBoxes(
@@ -277,18 +283,18 @@ const emitPropClutter = (
   for (let slot = 0; slot < target * 3 && emitted < target; slot += 1) {
     const region = regions[slot % regions.length]!;
     const pool = palette.filter((k) => {
-      const it = resolveClutterItem(k, mat);
-      return !it.emissive || (region.allowEmissive && !usedEmissive);
+      const desc = CLUTTER_ITEMS[k];
+      return !desc.emissive || (region.allowEmissive && !usedEmissive);
     });
     if (pool.length === 0) continue;
     const kind = pool[Math.floor(hashSeed01(seed, `clutter:${spec.id}:${slot}`) * pool.length)]!;
-    const clutterItem = resolveClutterItem(kind, mat);
-    const rect = tryPlaceItemInRegion(region, clutterItem, placed, seed, `${spec.id}:${slot}`);
+    const desc = CLUTTER_ITEMS[kind];
+    const rect = tryPlaceItemInRegion(region, desc.size, placed, seed, `${spec.id}:${slot}`);
     if (!rect) continue;
-    if (clutterItem.emissive) usedEmissive = true;
+    if (desc.emissive) usedEmissive = true;
     emitted += 1;
     out.push(
-      ...emitShiftedClutter(spec, slot, kind, surfaceFn, clutterItem, rect, relY, organic, seed),
+      ...emitShiftedClutter(spec, slot, kind, surfaceFn, desc.rows(mat), rect, relY, organic, seed),
     );
   }
 };
