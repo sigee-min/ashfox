@@ -170,6 +170,7 @@ const floating = compile(
 );
 assert.equal(floating.audit.passed, false);
 assert.equal(gateOf(floating, 'tree_grounded').passed, false);
+assert.equal(gateOf(floating, 'tree_connected').passed, false);
 const bare = compile(treeSource(TRUNK, undefined, BARK));
 assert.equal(gateOf(bare, 'tree_canopy').passed, false);
 const leavesOnly = compile(
@@ -182,6 +183,65 @@ const stone = compile(
 assert.equal(gateOf(stone, 'tree_species_states').passed, false);
 const snag = compile(treeSource(TRUNK, undefined, 'bark = "minecraft:deadwood_log";'));
 assert.equal(gateOf(snag, 'tree_canopy').passed, true, 'all-deadwood snags may be leafless');
+
+// Distinct grounded trunks are one organism only if their occupied topology joins.
+// The 19-cell fixture joins its two trunks through a canopy, including a 3-axis diagonal.
+type TreeCell = readonly [number, number, number, 'bark' | 'leaves'];
+const joinedTrunks: readonly TreeCell[] = [
+  ...Array.from({ length: 5 }, (_, y): TreeCell => [4, y, 4, 'bark']),
+  ...Array.from({ length: 4 }, (_, y): TreeCell => [8, y, 8, 'bark']),
+  [4, 5, 4, 'leaves'],
+  [5, 5, 5, 'leaves'],
+  [6, 5, 6, 'leaves'],
+  [7, 5, 7, 'leaves'],
+  [8, 4, 8, 'leaves'],
+  [4, 6, 4, 'leaves'],
+  [3, 5, 4, 'leaves'],
+  [4, 5, 3, 'leaves'],
+  [8, 5, 9, 'leaves'],
+  [9, 4, 8, 'leaves'],
+];
+const compileCells = (cells: readonly TreeCell[]): StructureProduct =>
+  compile(
+    treeSource(
+      cells
+        .map(([x, y, z, block]) => `set { at = (${x}b, ${y}b, ${z}b); block = ${block}; }`)
+        .join('\n'),
+    ),
+  );
+const assertConnectivity = (cells: readonly TreeCell[], percent: number, passed: boolean): void => {
+  const p = compileCells(cells);
+  assert.equal(p.audit.metrics.blockCount, cells.length);
+  assert.equal(gateOf(p, 'tree_grounded').passed, true);
+  const connectivity = gateOf(p, 'tree_connected');
+  assert.equal(connectivity.passed, passed, connectivity.message);
+  assert.equal(
+    connectivity.message,
+    `${percent}% of voxels belong to the largest grounded component.`,
+  );
+  assert.equal(p.audit.passed, passed, JSON.stringify(p.audit.hardGates));
+};
+// Removing just the bridge leaves two individually grounded organisms (10 and 8 cells).
+assertConnectivity(
+  joinedTrunks.filter(([x]) => x !== 6),
+  56,
+  false,
+);
+assertConnectivity(joinedTrunks, 100, true);
+
+// The tiny separate ground-contact component is visited first; the largest must win.
+const groundOutlier: TreeCell = [0, 0, 0, 'bark'];
+const floatingOutlier: TreeCell = [0, 10, 0, 'leaves'];
+for (const outlier of [groundOutlier, floatingOutlier]) {
+  assertConnectivity([outlier, ...joinedTrunks], 95, true); // 19/20: inclusive tolerance
+  assertConnectivity([outlier, ...joinedTrunks.slice(0, -1)], 95, false); // 18/19: rounds to 95%
+}
+// A large floating component cannot qualify even when a separate bark voxel touches ground.
+assertConnectivity(
+  [groundOutlier, ...joinedTrunks.map(([x, y, z, block]): TreeCell => [x, y + 4, z, block])],
+  5,
+  false,
+);
 
 // 7. Parser closed sets: bad attributes, positive origin_y and bad canopy ranges fail.
 assert.throws(
