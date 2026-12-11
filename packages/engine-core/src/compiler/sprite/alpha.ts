@@ -3,6 +3,9 @@ import { createCanonicalRaster } from './raster';
 
 const clamp255 = (v: number): number => (v < 0 ? 0 : v > 255 ? 255 : v);
 
+/** A quantized RGBA texel is visible when its alpha byte is nonzero. */
+export const isVisibleSpriteAlphaByte = (alpha: number): boolean => alpha > 0;
+
 /** Source-over Porter-Duff blend of straight RGBA onto a Float32Array RGBA buffer (0..255). */
 export const blendPixelOver = (
   buf: Float32Array,

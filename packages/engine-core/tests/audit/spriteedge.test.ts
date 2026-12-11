@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import type { AuditSubmetric } from '../../src/audit/contract';
+import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
 import type { SpriteAuditInput } from '../../src/audit/sprite/contract';
 import { evaluateSpriteQuality } from '../../src/audit/sprite/evaluate';
+import { analyzeSpriteRaster } from '../../src/audit/sprite/stats';
+import { compileSpriteDocument } from '../../src/compiler/sprite/compile';
 import type { SpriteProfile } from '../../src/project/sprite/contract';
 import { createCanonicalTextureRaster } from '../../src/textures/textureRecipe/raster';
 
@@ -431,3 +434,59 @@ const singleCenter = countedAudit(
 assert.equal(singleCenter.reads, frameOnlyReads + 1);
 assert.equal(singleCenter.report.pillars[0]?.metrics[1]?.value, 1);
 assert.ok(singleCenter.report.hardGates.every((g) => g.passed));
+
+const alphaPatches = [
+  { x: 8, alpha: 0.49, expected: 0 },
+  { x: 20, alpha: 0.51, expected: 1 },
+  { x: 32, alpha: 0.99, expected: 1 },
+  { x: 44, alpha: 1.01, expected: 1 },
+] as const;
+
+for (const erase of [false, true]) {
+  const shapes = alphaPatches.map(({ x, alpha }, i) => ({
+    id: `patch_${i}`,
+    op: 'shape',
+    material: 'ink',
+    shape: { kind: 'rect', x, y: 8, width: 6, height: 6 },
+    shade: { form: 'flat' },
+    grain: { mode: 'none', amount: 0, seed: 0 },
+    mirror: 'none',
+    alpha: (alpha * (erase ? 2 : 1)) / 255,
+  }));
+  // Center the eraser's right edge on the sampled column for exactly half coverage.
+  const erasers = alphaPatches.map(({ x }, i) => ({
+    id: `erase_${i}`,
+    op: 'erase',
+    shape: { kind: 'rect', x: x - 2, y: 6, width: 5.5, height: 10 },
+    mirror: 'none',
+  }));
+  const build = compileSpriteDocument({
+    masks: [],
+    materials: [{ id: 'ink', ramp: { mode: 'auto', base: '#8c4b31', preset: 'warm' } }],
+    item: {
+      id: 'alpha_boundary',
+      profile: 'decal',
+      canvas: [size, size],
+      layers: erase ? [...shapes, ...erasers] : shapes,
+    },
+  });
+  if (!build.ok) throw new Error(JSON.stringify(build.diagnostics));
+  const { raster, evidence, receipt, telemetry, png } = build.products[0]!;
+  const bytes = raster.rgba.copy();
+  const decoded = decodePngBytesRgba(png);
+  assert.ok(decoded);
+  for (const { x, expected } of alphaPatches) {
+    const sample = 10 * size + x + 3;
+    assert.equal(bytes[sample * 4 + 3], expected, `erase=${erase}, x=${x}`);
+  }
+  const stats = analyzeSpriteRaster(bytes, size, size);
+  assert.deepEqual(receipt.bounds, [erase ? 12 : 20, 8, 50, 14]);
+  assert.deepEqual(stats.bounds, receipt.bounds);
+  assert.equal(stats.opaqueCount, erase ? 66 : 108);
+  assert.equal(telemetry.opaquePixels, stats.opaqueCount);
+  for (const [i, entry] of evidence.entries()) {
+    const alpha = bytes[i * 4 + 3];
+    assert.equal(decoded.rgba[i * 4 + 3], alpha, `erase=${erase}, PNG pixel=${i}`);
+    assert.equal(entry !== null, alpha !== 0, `erase=${erase}, pixel=${i}`);
+  }
+}

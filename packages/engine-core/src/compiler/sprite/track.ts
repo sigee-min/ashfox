@@ -78,13 +78,9 @@ export const recordClipOverflow = (
 export const finishTelemetry = (
   draft: TelemetryDraft,
   doc: SpriteDocument,
-  rgba: Float32Array,
+  opaquePixels: number,
 ): SpriteAuthoringTelemetry => {
   const [width, height] = doc.item.canvas;
-  let opaquePixels = 0;
-  for (let o = 3; o < rgba.length; o += 4) {
-    if (rgba[o]! >= 1) opaquePixels += 1;
-  }
   return Object.freeze({
     width,
     height,
