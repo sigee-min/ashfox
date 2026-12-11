@@ -130,6 +130,21 @@ const clampMonotoneInterval = (
   tangents[idxB] = scale * beta * delta;
 };
 
+const fillCyclicTangents = (tangents: number[], deltas: readonly number[]): void => {
+  const intervals = deltas.length;
+  for (let i = 0; i < intervals; i += 1) {
+    const prevD = deltas[(i - 1 + intervals) % intervals]!;
+    const nextD = deltas[i]!;
+    tangents[i] = computeInitialSlope(prevD, nextD);
+  }
+  for (let pass = 0; pass < 2; pass += 1) {
+    for (let i = 0; i < intervals; i += 1) {
+      clampMonotoneInterval(tangents, i, (i + 1) % intervals, deltas[i]!);
+    }
+  }
+  tangents[intervals] = tangents[0]!;
+};
+
 /**
  * Fritsch-Carlson monotone cubic Hermite tangents.
  * Guarantees zero hold-overshoot and exact C1 loop boundary continuity when cyclic=true.
@@ -138,6 +153,7 @@ const computeMonotoneSlopes = (
   times: readonly number[],
   values: readonly number[],
   cyclic: boolean,
+  duration: number,
 ): readonly number[] => {
   const n = times.length;
   if (n < 2) return values.map(() => 0);
@@ -150,23 +166,15 @@ const computeMonotoneSlopes = (
 
   const tangents = new Array<number>(n).fill(0);
   const loopClosed = cyclic && Math.abs(values[0]! - values[n - 1]!) <= 1e-5;
-  if (loopClosed) {
-    for (let i = 0; i < intervals; i += 1) {
-      const prevD = deltas[(i - 1 + intervals) % intervals]!;
-      const nextD = deltas[i]!;
-      tangents[i] = computeInitialSlope(prevD, nextD);
-    }
-    for (let pass = 0; pass < 2; pass += 1) {
-      for (let i = 0; i < intervals; i += 1) {
-        clampMonotoneInterval(tangents, i, (i + 1) % intervals, deltas[i]!);
-      }
-    }
-    tangents[n - 1] = tangents[0]!;
+  const edgeHold = times[0]! > EPS || duration - times[n - 1]! > EPS;
+  if (loopClosed && !edgeHold) {
+    fillCyclicTangents(tangents, deltas);
     return tangents;
   }
 
-  tangents[0] = deltas[0]!;
-  tangents[n - 1] = deltas[intervals - 1]!;
+  // A closed curve meets a stationary wrap interval when either edge holds.
+  tangents[0] = loopClosed ? 0 : deltas[0]!;
+  tangents[n - 1] = loopClosed ? 0 : deltas[intervals - 1]!;
   for (let i = 1; i < intervals; i += 1) {
     tangents[i] = computeInitialSlope(deltas[i - 1]!, deltas[i]!);
   }
@@ -258,25 +266,14 @@ export const prepareVec3Curve = (
   const total = duration ?? sorted[sorted.length - 1]!.time;
   const hasSmooth = sorted.slice(0, -1).some((k) => k.curve?.kind === 'smooth');
   const times = hasSmooth ? sorted.map((k) => k.time) : [];
-  const tangents: Vec3Tangents | null = hasSmooth
-    ? [
-        computeMonotoneSlopes(
-          times,
-          sorted.map((k) => k.value[0]),
-          loop,
-        ),
-        computeMonotoneSlopes(
-          times,
-          sorted.map((k) => k.value[1]),
-          loop,
-        ),
-        computeMonotoneSlopes(
-          times,
-          sorted.map((k) => k.value[2]),
-          loop,
-        ),
-      ]
-    : null;
+  const slopes = (axis: 0 | 1 | 2) =>
+    computeMonotoneSlopes(
+      times,
+      sorted.map((k) => k.value[axis]),
+      loop,
+      total,
+    );
+  const tangents: Vec3Tangents | null = hasSmooth ? [slopes(0), slopes(1), slopes(2)] : null;
   const directClock = trackClock(total, loop);
   const mirroredClock = trackClock(total, loop, true);
   return (time, antiphase) => {

@@ -7,6 +7,7 @@
       "packages/engine-core/tests/animation/curves.test.ts": 9,
       "packages/engine-core/tests/animation/deathpin.test.ts": 22639,
       "packages/engine-core/tests/animation/deathpinstep.test.ts": 69,
+      "packages/engine-core/tests/animation/edgehold.test.ts": 1891,
       "packages/engine-core/tests/animation/ik2bone.test.ts": 16720,
       "packages/engine-core/tests/animation/iklock.test.ts": 173,
       "packages/engine-core/tests/animation/pipeline.test.ts": 575,
