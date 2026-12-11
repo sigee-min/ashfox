@@ -4,7 +4,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertWorkflowGuards, cacheFamily } from './ciWorkflow.mjs';
+import { CI_PLAN, formatPlanOutput, packTestJobs } from './ciShardPlan.mjs';
+import { assertWorkflowGuards, cacheFamily, jobBlocks } from './ciWorkflow.mjs';
+import { classifyChangedFiles } from './classifyCiChanges.mjs';
 import { assertStaticChecks } from './ciStaticAssertions.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -126,6 +128,53 @@ const tsbiRestore = /^ {10}restore-keys: \|\n {12}(.+)$/m.exec(tsbiBlock)?.[1];
 assert.ok(tsbiKey && tsbiRestore && tsbiKey.startsWith(tsbiRestore), 'tsbuildinfo restore prefix');
 assert.match(workflow, /run: node scripts\/quality\/runParallelChecks\.js site/);
 assert.match(workflow, /run: node scripts\/quality\/runParallelChecks\.js docs/);
+
+// Docs and site changes can require delivery even when no engine, CLI, or capture units run.
+const units = ['engine', 'cli', 'capture'].map((kind) => ({
+  kind,
+  id: kind + '-fixture',
+  cost: 1,
+  exclusive: false,
+}));
+for (const [file, docs] of [
+  ['docs/guides/workspace.md', true],
+  ['apps/site/src/landing.js', false],
+]) {
+  const flags = classifyChangedFiles([file]);
+  assert.deepEqual([flags.site, flags.docs, flags.engine, flags.cli], [true, docs, false, false]);
+  const jobs = packTestJobs(units, flags, new Set());
+  const output = formatPlanOutput(flags, jobs).trim().split('\n');
+  assert.deepEqual(
+    output.filter((line) => /^test_\d+_run=/.test(line)),
+    Array.from({ length: CI_PLAN.testJobs }, (_, index) => `test_${index + 1}_run=false`),
+  );
+}
+
+// Lock in the workflow's actual delivery-only path: either delivery flag activates PLANNED,
+// and that broader condition downloads the same CLI bytes used in prepare's docs cache key.
+const testsJob = jobBlocks(workflow).find(({ id }) => id === 'tests').text;
+for (const envLine of [
+  "TEST_PLANNED: ${{ needs.prepare.outputs[format('test_{0}_run', matrix.shard)] }}",
+  "SITE_PLANNED: ${{ matrix.shard == 1 && needs.prepare.outputs.site == 'true' }}",
+  "DOCS_PLANNED: ${{ matrix.shard == 2 && needs.prepare.outputs.docs == 'true' }}",
+  "PLANNED: ${{ needs.prepare.outputs[format('test_{0}_run', matrix.shard)] == 'true' || (matrix.shard == 1 && needs.prepare.outputs.site == 'true') || (matrix.shard == 2 && needs.prepare.outputs.docs == 'true') }}",
+]) {
+  assert.ok(testsJob.includes(`      ${envLine}\n`), envLine);
+}
+const testSteps = testsJob.split(/^ {6}- /m).slice(1);
+const cliDownload = testSteps.findIndex(
+  (step) => /^uses: actions\/download-artifact@/.test(step) && /^ {10}name: cli-dist$/m.test(step),
+);
+const docsRestore = testSteps.findIndex((step) =>
+  /^name: Restore docs delivery outputs$/m.test(step),
+);
+assert.ok(cliDownload >= 0 && cliDownload < docsRestore, 'download CLI before docs cache restore');
+assert.match(testSteps[cliDownload], /^ {8}if: env\.PLANNED == 'true'$/m);
+assert.match(testSteps[cliDownload], /^ {10}path: apps\/cli\/dist$/m);
+assert.match(
+  testSteps[docsRestore],
+  /^ {8}if: env\.SITE_PLANNED == 'true' \|\| env\.DOCS_PLANNED == 'true'$/m,
+);
 
 // Exercise the actual inline workflow control steps, not a parallel test-only implementation.
 // Only GitHub API calls are replaced by a stateful local process with explicit supported calls.

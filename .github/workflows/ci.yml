@@ -312,6 +312,7 @@ jobs:
         with:
           name: ci-plan
           path: ci-plan
+      # Delivery-only shards also need the prepared CLI before hashing the docs cache inputs.
       - uses: actions/download-artifact@v8.0.1
         if: env.PLANNED == 'true'
         with:
