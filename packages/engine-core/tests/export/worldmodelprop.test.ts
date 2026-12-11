@@ -8,14 +8,20 @@ import {
   type DirectoryFile,
   type ModelPropBundle,
 } from '../../src';
+import { prepareWorldWorkspaceEntry } from '../../src/exports/world';
+import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
+import { collectEntryClosure } from '../../src/project/directory/closure';
+import { readDirectoryWorkspace } from '../../src/project/directory/read';
+import { sliceWorkspace } from '../../src/project/directory/slice';
+import { inspectNativeSource } from '../../src/project/directory/source';
 import { compileDirectoryWorkspace } from '../support/camera';
 import {
   WORLD_PROP_CATALOG,
-  worldPropModelId,
   type WorldPropAsset,
 } from '../../src/compiler/world/village/propCatalog';
 import { resolvePropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { isWorldPropAsset } from '../../src/project/world/propIds';
+import type { ProjectForwardDirection, Vec3 } from '../../src/model/identity';
 import { assertValidPropGeometry, compileShowcaseModelProducts } from '../support/propbundle';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
@@ -126,34 +132,27 @@ world prop_lookup_world {
   outputs = [glb];
   terrain { size = 128u; chunk_size = 64u; sea_level = 0; seed = 42; }
   region meadow { landform = basin; at = (0, 0); radius = 50; elevation = 24; climate = temperate; }
+  poi lamp { asset = wall_lantern; at = (0, 0); }
 }`;
+const makePackage = (name: string, root: string, ids: readonly string[]) => ({
+  name,
+  root,
+  manifest: {
+    format: 'ashfox-package',
+    version: 1,
+    entries: ids.map((id) => ({ name: id, path: `${id}.ashfox` })),
+    modules: [],
+    dependencies: [],
+  },
+});
+
 const worldWorkspaceConfig = JSON.stringify({
   format: 'ashfox-workspace',
   version: 2,
   name: 'world_models_lookup',
   packages: [
-    {
-      name: 'models',
-      root: 'assets/models',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        entries: [{ name: 'wall_lantern', path: 'wall_lantern.ashfox' }],
-        modules: [],
-        dependencies: [],
-      },
-    },
-    {
-      name: 'worlds',
-      root: 'assets/worlds',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        entries: [{ name: 'prop_lookup_world', path: 'prop_lookup_world.ashfox' }],
-        modules: [],
-        dependencies: [],
-      },
-    },
+    makePackage('models', 'assets/models', ['wall_lantern']),
+    makePackage('worlds', 'assets/worlds', ['prop_lookup_world']),
   ],
   include: ['assets/**/*.ashfox'],
   ignore: [],
@@ -183,6 +182,147 @@ assert.equal(
   modelProd.model,
   'WorldProduct.models must reuse the directory-compiled CompiledModel reference without reparsing',
 );
+
+const benchSource = fs.readFileSync(path.join(MODELS_ROOT, 'props/village_bench.ashfox'), 'utf8');
+const benchA = 'assets/models/local_a/village_bench.ashfox';
+const benchB = 'assets/models/local_b/village_bench.ashfox';
+const worldPath = (id: string) => `assets/worlds/${id}.ashfox`;
+const benchWorld = (id: string, model?: string) => ({
+  path: worldPath(id),
+  source: worldSource
+    .replace('prop_lookup_world', id)
+    .replace(
+      '  outputs',
+      `${model ? `  import "../${model.slice('assets/'.length)}" as model;\n` : ''}  outputs`,
+    )
+    .replace('wall_lantern', 'village_bench'),
+});
+const benchWorkspace = (worlds: readonly DirectoryFile[]) => {
+  const config = {
+    ...readDirectoryWorkspace(worldWorkspaceConfig),
+    packages: [
+      makePackage('local_a', 'assets/models/local_a', ['village_bench']),
+      makePackage('local_b', 'assets/models/local_b', ['village_bench']),
+      makePackage(
+        'worlds',
+        'assets/worlds',
+        worlds.map((world) => path.basename(world.path, '.ashfox')),
+      ),
+    ],
+  };
+  const files = [
+    ...STD_FILES,
+    { path: benchA, source: benchSource },
+    {
+      path: benchB,
+      source: fs
+        .readFileSync(path.join(MODELS_ROOT, 'wall_lantern.ashfox'), 'utf8')
+        .replace('model wall_lantern', 'model village_bench'),
+    },
+    ...worlds,
+  ];
+  return { config: readDirectoryWorkspace(JSON.stringify(config)), files };
+};
+
+const previewBench = ({ config, files }: ReturnType<typeof benchWorkspace>, entryPath: string) => {
+  const meta = new Map(
+    files.map((file) => [file.path, inspectNativeSource(file.source, file.path)]),
+  );
+  const closure = collectEntryClosure(entryPath, config.packages, meta);
+  assert.ok(closure.ok);
+  const paths = new Set(closure.paths);
+  assert.ok(paths.has(benchA) && paths.has(benchB));
+  const slice = sliceWorkspace({
+    config,
+    keepEntryPaths: new Set([entryPath]),
+    keepModulePaths: paths,
+    includeUndeclaredDeps: true,
+    dropEmptyPackages: true,
+  });
+  return prepareWorldWorkspaceEntry(
+    slice.configJson,
+    files.filter((file) => paths.has(file.path)),
+  );
+};
+
+const explicit = benchWorkspace([benchWorld('world_a', benchA), benchWorld('world_b', benchB)]);
+const built = compileDirectoryWorkspace(JSON.stringify(explicit.config), explicit.files);
+assert.ok(built.ok, JSON.stringify(built.ok ? [] : built.diagnostics));
+const builtWorlds = built.products.filter((prod) => prod.kind === 'world');
+assert.equal(builtWorlds.length, 2);
+for (const [id, provider] of [
+  ['world_a', benchA],
+  ['world_b', benchB],
+] as const) {
+  const world = builtWorlds.find((p) => p.entry.entryName === id)!;
+  const bench: (typeof built.products)[number] | undefined = built.products.find(
+    (p) => p.kind === 'model' && p.sourcePath === provider,
+  );
+  assert.ok(bench?.kind === 'model');
+  assert.equal(world.world.models?.get('village_bench'), bench.model);
+  const preview = previewBench(explicit, worldPath(id));
+  assert.ok(preview.ok, JSON.stringify(preview.ok ? [] : preview.diagnostics));
+  const previewBundle = buildWorldGltfBundle(preview.world);
+  assert.deepEqual(
+    previewBundle.chunks.map((c) => c.glbBytes),
+    world.bundle.chunks.map((c) => c.glbBytes),
+    `${id} preview and build emit the same source's geometry`,
+  );
+}
+assert.notDeepEqual(
+  builtWorlds[0]!.bundle.chunks.map((c) => c.glbBytes),
+  builtWorlds[1]!.bundle.chunks.map((c) => c.glbBytes),
+);
+const ambiguous = benchWorkspace([benchWorld('world_ambiguous')]);
+for (const outcome of [
+  compileDirectoryWorkspace(JSON.stringify(ambiguous.config), ambiguous.files),
+  previewBench(ambiguous, worldPath('world_ambiguous')),
+]) {
+  assert.ok(!outcome.ok);
+  assert.equal(outcome.diagnostics[0]?.code, 'world.import');
+  assert.equal(outcome.diagnostics[0]?.file, worldPath('world_ambiguous'));
+  assert.match(outcome.diagnostics[0]!.message, /village_bench.*ambiguous providers/);
+  for (const provider of [benchA, benchB])
+    assert.ok(outcome.diagnostics[0]!.message.includes(provider));
+}
+
+const rotate = (forward: ProjectForwardDirection, [x, y, z]: Vec3): Vec3 =>
+  (
+    ({
+      north: [-x, y, -z],
+      east: [-z, y, x],
+      south: [x, y, z],
+      west: [z, y, -x],
+    }) satisfies Record<ProjectForwardDirection, Vec3>
+  )[forward];
+
+const asymmetricModel = compiledA.get('wall_lantern')!;
+const original = compileModelToPropBundle(asymmetricModel);
+assert.notEqual(original.bounds.size[0], original.bounds.size[2]);
+assert.notEqual(original.bounds.min[2], -original.bounds.max[2]);
+for (const forward of ['north', 'east', 'south', 'west'] as const) {
+  const adapted = resolvePropBundle(
+    'village_bench',
+    new Map([['village_bench', { ...asymmetricModel, forward }]]),
+  );
+  for (const field of ['positions', 'normals'] as const) {
+    const raw = original.solid[field];
+    for (let i = 0; i < raw.length; i += 3) {
+      const expected = rotate(forward, [raw[i]!, raw[i + 1]!, raw[i + 2]!]);
+      assert.ok(
+        expected.every((v, axis) => v === adapted.solid[field][i + axis]),
+        `${forward} ${field}`,
+      );
+    }
+  }
+  const a = rotate(forward, original.bounds.min);
+  const b = rotate(forward, original.bounds.max);
+  for (const [axis, av] of a.entries()) {
+    assert.ok(adapted.bounds.min[axis] === Math.min(av, b[axis]!));
+    assert.ok(adapted.bounds.max[axis] === Math.max(av, b[axis]!));
+    assert.ok(Math.abs(adapted.bounds.size[axis]! - Math.abs(av - b[axis]!)) < 1e-7);
+  }
+}
 
 // 5. Phase 4 medieval alley, market and yard pack: every prop compiles on the shared
 //    std/model/prop library, passes its asset audit, fits its catalog footprint and its
@@ -315,11 +455,13 @@ for (const name of catalogAssets) {
   const bundle = compileModelToPropBundle(everyProp.get(name)!);
   assertValidPropGeometry(`${name}.coverage`, bundle.solid);
 }
-assert.equal(everyProp.size, catalogAssets.length, 'Catalog coverage must be 100%');
+assert.ok(
+  catalogAssets.every((id) => everyProp.has(id)),
+  'Catalog coverage must be 100%',
+);
 
 // 7. Phase 5 (#373) hard-cut scatter contract: 100% compiled .ashfox models, fail-closed on missing.
 for (const name of catalogAssets) {
-  assert.equal(worldPropModelId(name), name, `${name}: canonical model ID`);
   const adapted = resolvePropBundle(name, everyProp);
   assertValidPropGeometry(`${name}.scatter`, adapted.solid);
   assert.equal(resolvePropBundle(name, everyProp), adapted, `${name}: scatter WeakMap cache hit`);

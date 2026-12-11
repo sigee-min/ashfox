@@ -1,19 +1,11 @@
 ashfox 1
 // Parked four-door sedan with glazed cabin, bumpers and emissive head and tail lights from std/model/prop/modern_urban.
-model parked_sedan {
+model parked {
   import "std/model/prop/modern_urban" as prop;
   import "prop_modules/prop_glow" as glow_kit;
+  import "prop_modules/sedan" as sedan;
 
-  surface contract SedanFrame {
-    chart wheel box { coverage = opaque; }
-    chart body box { coverage = opaque; }
-    chart cabin box { coverage = opaque; }
-    chart roof box { coverage = opaque; }
-    chart bumper box { coverage = opaque; }
-    material = opaque;
-  }
-
-  surface frame_skin: SedanFrame {
+  surface frame_skin: sedan.SedanFrame {
     material = opaque;
     texture atlas {
       density = 2;
@@ -23,42 +15,30 @@ model parked_sedan {
         aluminum = (prop.ModernUrbanParams.aluminum_shadow, prop.ModernUrbanParams.aluminum_base, prop.ModernUrbanParams.aluminum_highlight);
         enamel = (prop.ModernUrbanParams.enamel_shadow, prop.ModernUrbanParams.enamel_base, prop.ModernUrbanParams.enamel_highlight);
         glass = (prop.ModernUrbanParams.glass_shadow, prop.ModernUrbanParams.glass_base, prop.ModernUrbanParams.glass_highlight);
-        paint = (#6e1518, #a3232a, #cf4d52);
+        paint = paint_ramp;
         rubber = (prop.ModernUrbanParams.rubber_shadow, prop.ModernUrbanParams.rubber_base, prop.ModernUrbanParams.rubber_highlight);
         steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
       }
       chart wheel box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart body box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; } pattern border { paint = aluminum; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart body box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern ao { strength = 0.40; radius = 0.8u; } }
       chart cabin box { fill = glass; roughness = 0.10; metallic = 0.05; grain = soft; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern border { paint = enamel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart roof box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; } pattern border { paint = aluminum; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart roof box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern ao { strength = 0.40; radius = 0.8u; } }
       chart bumper box { fill = aluminum; roughness = 0.34; metallic = 0.55; grain = brushed; pattern gradient { to = rubber; axis = y; space = model; soft = 0.35; } pattern border { paint = rubber; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
       tone painterly;
     }
   }
 
-  component ParkedSedan {
-    requires rig skeleton: prop.UrbanPropRig;
-    requires surface skin: SedanFrame;
-    requires surface glow: glow_kit.VehicleLampSurface;
-    bind bone root to skeleton.root;
-    geometry {
-      bone root {
-        cylinder wheel_fl { origin = (-13.5u, 3.2u, -18u); radius = 3.2u; radius_top = 3.2u; height = 3u; sides = 6; axis = x; mirror_x = wheel_fr; surface = skin.wheel; }
-        cylinder wheel_rl { origin = (-13.5u, 3.2u, 18u); radius = 3.2u; radius_top = 3.2u; height = 3u; sides = 6; axis = x; mirror_x = wheel_rr; surface = skin.wheel; }
-        cube body { origin = (-13u, 2.5u, -28u); size = (26u, 9u, 56u); surface = skin.body; }
-        taper cabin { origin = (-11.5u, 11.5u, -12u); size = (23u, 9u, 26u); top_scale = (0.85, 0.75); axis = y; surface = skin.cabin; }
-        cube roof { origin = (-9.5u, 20.5u, -9.5u); size = (19u, 1u, 19u); surface = skin.roof; }
-        cube bumper_f { origin = (-12.5u, 2u, -29u); size = (25u, 3u, 2u); surface = skin.bumper; }
-        cube bumper_r { origin = (-12.5u, 2u, 27u); size = (25u, 3u, 2u); surface = skin.bumper; }
-        cube head_l { origin = (-11u, 7u, -28.6u); size = (5u, 2u, 1u); mirror_x = head_r; surface = glow.headlight; }
-        cube tail_l { origin = (-11.5u, 7.5u, 27.6u); size = (5u, 2u, 1u); mirror_x = tail_r; surface = glow.taillight; }
-      }
-    }
-  }
-
   settings { density = 16; forward = north; profile = prop; }
   skeleton = prop.UrbanPropSkeleton;
-  use ParkedSedan as body { skeleton = prop.UrbanPropRig; skin = frame_skin; glow = glow_kit.vehicle_lamps; }
+  use sedan.ParkedSedan as body { skeleton = prop.UrbanPropRig; skin = frame_skin; glow = glow_kit.vehicle_lamps; }
+
+  variant sedan { paint_ramp = (#6e1518, #a3232a, #cf4d52); }
+  variant sedan_blue { paint_ramp = (#202b40, #384a6b, #607699); }
+  variant sedan_charcoal { paint_ramp = (#26282c, #3d424d, #636974); }
+  variant sedan_green { paint_ramp = (#1a4036, #336157, #67928a); }
+  variant sedan_silver { paint_ramp = (#747c86, #adb8c7, #d6e0ed); }
+  variant sedan_taxi { paint_ramp = (#9b7012, #e6b422, #ffe171); }
+  variant sedan_white { paint_ramp = (#a6aab2, #dbdee3, #ffffff); }
 
   preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
 }

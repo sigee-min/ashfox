@@ -17,7 +17,15 @@ import { createVillageWalk } from '../../src/compiler/world/village/walkGrid';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
 import { resolveUrbanNightLightProfile } from '../../src/compiler/world/fixtureLights';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import { resolvePropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
+import type { GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
+import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
+import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
+import {
+  resolvePropBundle,
+  type InstancedWorldProp,
+} from '../../src/export/targets/gltf/world/worldScatterBatch';
+import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
+import { parseGlb, readAccessor } from './blockglb';
 import { parseWorldSource } from '../../src/project/world';
 import { loadShowcasePropModelsCached } from '../support/propbundle';
 import { TOWN_SRC } from '../support/towns';
@@ -59,6 +67,7 @@ const PROPS_WITH_GLOW_VOXELS: readonly WorldPropAsset[] = [
   'vending_machine',
   'neon_sign_vertical',
   'neon_sign_horizontal',
+  'alley_pipes',
 ];
 
 const ASPHALT_SURFACE = surfaceIndexOf('asphalt');
@@ -120,9 +129,93 @@ const validateGlbsClean = async (bundle: Bundle, label: string): Promise<void> =
   }
 };
 
+const SEDAN_SPACING = 5;
+const isSedanBodyCorner = (x: number, z: number, normalZ: number): boolean =>
+  Math.abs(x + 13 / 16) < 1e-5 && Math.abs(z - 28 / 16) < 1e-5 && normalZ > 0.9;
+
+const emittedPaint = (
+  placements: readonly InstancedWorldProp[],
+  models: ReturnType<typeof loadShowcasePropModelsCached>,
+  useInstancing: boolean,
+): readonly string[] => {
+  const writer = new GltfBinaryWriter();
+  const meshes: GltfMesh[] = [];
+  const nodes: GltfNode[] = [{ name: 'l0' }, { name: 'l1' }, { name: 'l2' }];
+  const draws = appendCoalescedChunkScatter(
+    placements,
+    'sedans',
+    writer,
+    meshes,
+    nodes,
+    [0, 1, 2],
+    { solid: 0, emissive: 1 },
+    models,
+    useInstancing,
+  );
+  assert.equal(draws.usesInstancing, useInstancing);
+  const bytes = writer.toUint8Array();
+  const { doc, bin } = parseGlb(encodeGlbContainer({ nodes, meshes, ...writer.state }, bytes));
+  const paint: string[] = [];
+  for (const id of nodes[0]!.children!) {
+    const node = nodes[id]!;
+    if (Boolean(node.extensions?.EXT_mesh_gpu_instancing) !== useInstancing) continue;
+    const primitive = meshes[node.mesh!]!.primitives[0]!;
+    if (primitive.material !== 0) continue;
+    const colors = readAccessor(doc, bin, primitive.attributes.COLOR_0!);
+    const positions = readAccessor(doc, bin, primitive.attributes.POSITION!);
+    const normals = readAccessor(doc, bin, primitive.attributes.NORMAL!);
+    const local = (v: number) =>
+      useInstancing ? v : v - Math.round(v / SEDAN_SPACING) * SEDAN_SPACING;
+    for (let i = 0; i < positions.length / 3; i++) {
+      if (
+        !isSedanBodyCorner(
+          local(positions[3 * i]!),
+          local(positions[3 * i + 2]!),
+          normals[3 * i + 2]!,
+        )
+      )
+        continue;
+      paint.push(Array.from(colors.slice(4 * i, 4 * i + 3), (v) => Math.round(v * 255)).join(','));
+    }
+  }
+  return [...new Set(paint)].sort();
+};
+
+const assertSedanPaint = (models: ReturnType<typeof loadShowcasePropModelsCached>): void => {
+  const sedan = resolvePropBundle('parked_sedan', models).solid;
+  const vertex = Array.from({ length: sedan.positions.length / 3 }, (_, i) => i).find((i) =>
+    isSedanBodyCorner(
+      sedan.positions[3 * i]!,
+      sedan.positions[3 * i + 2]!,
+      sedan.normals[3 * i + 2]!,
+    ),
+  );
+  assert.notEqual(vertex, undefined, 'body corner exists in the compiled sedan');
+  const corner = vertex! * 4;
+  const taxi = resolvePropBundle('parked_sedan_taxi', models).solid;
+  const [r, g, b] = Array.from(taxi.colors.values).slice(corner, corner + 3);
+  assert.ok(r! > g! && g! > 2 * b!, 'taxi body paint is yellow');
+  const taxiColor = [r, g, b];
+  const placements: InstancedWorldProp[] = Array.from({ length: 128 }, (_, i) => ({
+    asset: 'parked_sedan',
+    position: [(i % 16) * SEDAN_SPACING, 0, Math.floor(i / 16) * SEDAN_SPACING],
+    rotationY: 0,
+    scale: 1,
+  }));
+  const merged = emittedPaint(placements, models, false);
+  const instanced = emittedPaint(placements, models, true);
+  assert.ok(merged.length >= 7, 'compiled sedan paints appear in merged vertices');
+  assert.deepEqual(instanced, merged, 'instanced meshes retain the same body colors');
+  assert.ok(
+    merged.includes(taxiColor.map((v) => Math.round(v! * 255)).join(',')),
+    'taxi paint ships in both paths',
+  );
+};
+
 const run = async (): Promise<void> => {
   // 1. All 13 modern catalog entries: compiled .ashfox models, footprint bounds, and emissive accents.
   const propModels = loadShowcasePropModelsCached();
+  assertSedanPaint(propModels);
   for (const asset of MODERN_PHASE2_PROPS) {
     assert.ok(isWorldPropAsset(asset), `${asset} registered in WORLD_PROP_CATALOG`);
     const spec = WORLD_PROP_CATALOG[asset];
@@ -167,6 +260,12 @@ const run = async (): Promise<void> => {
     Buffer.from(c.glbBytes).includes('_lod0_scatter'),
   );
   assert.ok(scatterChunks.length >= 2, 'scatter meshes emitted across multiple chunks');
+  const meter = poiBundle.chunks.find(({ cx, cz }) => cx === 1 && cz === 1)!;
+  const { doc } = parseGlb(meter.glbBytes);
+  const glowNode = doc.nodes.find((node) => node.name?.endsWith('_LOD0_scatter_glow'))!;
+  assert.ok(glowNode, 'alley meter contributes a merged glow draw');
+  const glow = doc.meshes[glowNode.mesh!]!.primitives[0]!;
+  assert.equal(doc.materials?.[glow.material!]?.name, 'world_scatter_emissive');
   await validateGlbsClean(poiBundle, 'all-12-props');
 
   // 3. dressModernUrban populates avenues, alleys, frontages, and plazas deterministically.

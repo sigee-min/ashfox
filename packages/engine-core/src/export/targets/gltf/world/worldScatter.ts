@@ -1,6 +1,5 @@
 import { SCATTER_WET_PROBE_Y } from '../../../../../../../library/sdk/spec/wetness';
 import type { GltfBinaryWriter } from '../mesh/binary';
-import type { WorldPropAsset } from '../../../../compiler/world/village';
 import type { GltfMaterial, GltfPrimitive } from '../contract';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
@@ -9,7 +8,7 @@ import type { PropGeometry } from './worldModelProp';
 import {
   collectStandingProps,
   isInstancedWorldProp,
-  resolvePropBundle,
+  resolvePlacedPropBundle,
   type CompiledPropModels,
   type InstancedWorldProp,
 } from './worldScatterBatch';
@@ -74,10 +73,10 @@ export const instanceScale = (inst: InstancedWorldProp): readonly [number, numbe
 type LocalBox = readonly [number, number, number, number, number, number];
 
 export const computeLocalPropBox = (
-  asset: WorldPropAsset,
+  inst: InstancedWorldProp,
   compiledModels: CompiledPropModels | undefined,
 ): LocalBox => {
-  const { min, max } = resolvePropBundle(asset, compiledModels).bounds;
+  const { min, max } = resolvePlacedPropBundle(inst, compiledModels).bounds;
   return [min[0], min[1], min[2], max[0], max[1], max[2]];
 };
 
@@ -114,7 +113,7 @@ export const expandScatterBounds = (
   compiledModels: CompiledPropModels | undefined,
 ): void => {
   for (const inst of instances) {
-    expandSingleInstanceBounds(inst, computeLocalPropBox(inst.asset, compiledModels), min, max);
+    expandSingleInstanceBounds(inst, computeLocalPropBox(inst, compiledModels), min, max);
   }
 };
 
@@ -146,7 +145,7 @@ const SCATTER_LAMP_GLOW = {
 export const hasScatterGlow = (
   inst: InstancedWorldProp,
   compiledModels: CompiledPropModels | undefined,
-): boolean => (resolvePropBundle(inst.asset, compiledModels).emissive?.indices.length ?? 0) > 0;
+): boolean => (resolvePlacedPropBundle(inst, compiledModels).emissive?.indices.length ?? 0) > 0;
 
 /**
  * The self-lit twin of `world_scatter`. It reuses the chunk atlas (the base-colour tile doubles

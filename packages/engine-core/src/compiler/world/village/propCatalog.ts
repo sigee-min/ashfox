@@ -132,6 +132,3 @@ export const WORLD_PROP_CATALOG = {
 export { isWorldPropAsset, type WorldPropAsset };
 
 export const propSpecOf = (asset: WorldPropAsset): PropSpec => WORLD_PROP_CATALOG[asset];
-
-/** Canonical compiled `.ashfox` model entry name for a world scatter prop asset. */
-export const worldPropModelId = (asset: WorldPropAsset): string => asset;

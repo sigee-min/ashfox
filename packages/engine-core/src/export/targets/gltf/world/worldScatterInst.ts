@@ -1,4 +1,3 @@
-import type { WorldPropAsset } from '../../../../compiler/world/village';
 import type { GltfMesh, GltfNode, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { quaternionFromEuler } from '../spatial';
@@ -9,6 +8,7 @@ import {
   type ScatterMaterialSlots,
 } from './worldScatter';
 import {
+  placedPropModelId,
   resolvePropBundle,
   type CompiledPropModels,
   type InstancedWorldProp,
@@ -24,16 +24,17 @@ const MIN_GPU_INSTANCE_COUNT = 3;
  */
 const MAX_INSTANCED_GROUPS = 10;
 
-type AssetGroup = readonly [WorldPropAsset, readonly InstancedWorldProp[]];
+type ModelGroup = readonly [string, readonly InstancedWorldProp[]];
 
-const vertsOf = (asset: WorldPropAsset, compiledModels: CompiledPropModels | undefined): number =>
-  resolvePropBundle(asset, compiledModels).solid.positions.length / 3;
+const solidForModel = (modelId: string, models: CompiledPropModels | undefined) =>
+  resolvePropBundle(modelId, models).solid;
+
+const vertsOf = (modelId: string, models: CompiledPropModels | undefined): number =>
+  solidForModel(modelId, models).positions.length / 3;
 
 /** Vertices a chunk stores less by drawing a group from one shared mesh. */
-const vertsSaved = (
-  [asset, group]: AssetGroup,
-  compiledModels: CompiledPropModels | undefined,
-): number => vertsOf(asset, compiledModels) * (group.length - 1);
+const vertsSaved = ([modelId, group]: ModelGroup, models: CompiledPropModels | undefined): number =>
+  vertsOf(modelId, models) * (group.length - 1);
 
 /** Splits off the repeated props worth a GPU-instanced draw of their own; the rest share one. */
 export const partitionScatterByCost = (
@@ -41,31 +42,32 @@ export const partitionScatterByCost = (
   compiledModels: CompiledPropModels | undefined,
   hasGlow = false,
 ): {
-  readonly instancedGroups: readonly AssetGroup[];
+  readonly instancedGroups: readonly ModelGroup[];
   readonly coalesced: readonly InstancedWorldProp[];
 } => {
-  const byAsset = new Map<WorldPropAsset, InstancedWorldProp[]>();
+  const byModel = new Map<string, InstancedWorldProp[]>();
   for (const inst of instances) {
     if (inst.riseY) continue;
-    const list = byAsset.get(inst.asset);
-    if (list) list.push(inst);
-    else byAsset.set(inst.asset, [inst]);
+    const modelId = placedPropModelId(inst, compiledModels);
+    const group = byModel.get(modelId);
+    if (group) group.push(inst);
+    else byModel.set(modelId, [inst]);
   }
-  const ranked = [...byAsset]
+  const ranked = [...byModel]
     .filter(
-      ([asset, list]) =>
-        list.length >= MIN_GPU_INSTANCE_COUNT &&
-        vertsOf(asset, compiledModels) * list.length > COALESCE_VERT_BUDGET,
+      ([modelId, group]) =>
+        group.length >= MIN_GPU_INSTANCE_COUNT &&
+        vertsOf(modelId, compiledModels) * group.length > COALESCE_VERT_BUDGET,
     )
     .sort(
       (a, b) =>
         vertsSaved(b, compiledModels) - vertsSaved(a, compiledModels) || (a[0] < b[0] ? -1 : 1),
     )
     .slice(0, MAX_INSTANCED_GROUPS - (hasGlow ? 1 : 0));
-  const drawn = new Set(ranked.map(([asset]) => asset));
+  const drawn = new Set(ranked.flatMap(([, group]) => group));
   return {
-    instancedGroups: ranked.map(([asset, list]) => [asset, list] as const),
-    coalesced: instances.filter((i) => Boolean(i.riseY) || !drawn.has(i.asset)),
+    instancedGroups: ranked,
+    coalesced: instances.filter((inst) => !drawn.has(inst)),
   };
 };
 
@@ -119,7 +121,7 @@ const emitInstancedRoleNode = (
  * lists. Glow faces are not instanced: they join the chunk's single merged emissive draw.
  */
 export const emitGpuInstancedGroup = (
-  asset: WorldPropAsset,
+  modelId: string,
   group: readonly InstancedWorldProp[],
   writer: GltfBinaryWriter,
   meshes: GltfMesh[],
@@ -128,7 +130,7 @@ export const emitGpuInstancedGroup = (
   mats: ScatterMaterialSlots,
   compiledModels: CompiledPropModels | undefined,
 ): number => {
-  const { solid } = resolvePropBundle(asset, compiledModels);
+  const solid = solidForModel(modelId, compiledModels);
   const attributes = buildGroupAttributes(group, writer);
   // The pre-wetness stream is unchanged; each SDK binds an instance-local roof mask at stream-in.
   const primitive = compilePropPrimitive(
@@ -141,8 +143,8 @@ export const emitGpuInstancedGroup = (
     const suffix = tier === 0 ? '' : `_LOD${tier}`;
     tierChildren[tier].push(
       emitInstancedRoleNode(
-        `inst_${asset}${suffix}`,
-        `scatter_${asset}${suffix}`,
+        `inst_${modelId}${suffix}`,
+        `scatter_${modelId}${suffix}`,
         primitive,
         attributes,
         meshes,

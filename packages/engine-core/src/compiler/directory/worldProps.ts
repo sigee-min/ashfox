@@ -1,18 +1,46 @@
-import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../model/compiled';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { isWorldPropModel, joinPackagePath } from '../../project/directory/closure';
 import { inspectNativeSource, type NativeSourceMetadata } from '../../project/directory/source';
 import { lexProgramSource } from '../../project/program/syntax/lex';
-import { isWorldPropAsset, type WorldPropAsset } from '../../project/world/propIds';
+import {
+  isWorldPropAsset,
+  worldPropAssetOfModel,
+  type WorldPropAsset,
+} from '../../project/world/propIds';
 import type { WorldProduct } from '../world';
 import type { DirectoryWorkspaceCache } from './cache';
 import { compileModels, type ModelCompileProduct } from './models';
 import type { EntryOutput, NonWorldDirectoryProduct } from './registry';
-import { attachDirectoryWorldModels, type WorldDirectoryProduct } from './world';
+import type { WorldDirectoryProduct } from './world';
+import { failWorldImport } from '../../project/world/parseSpec';
 
-const collectUsedWorldPropAssets = (world: WorldProduct): ReadonlySet<WorldPropAsset> => {
-  const used = new Set<WorldPropAsset>();
+type WorldModelTarget = {
+  readonly world: WorldProduct;
+  readonly propModelSources: ReadonlyMap<WorldPropAsset, string>;
+};
+
+type ModelProviders = ReadonlyMap<
+  WorldPropAsset,
+  ReadonlyMap<string, readonly ModelCompileProduct[]>
+>;
+
+const indexPropProviders = (products: readonly ModelCompileProduct[]): ModelProviders => {
+  const byAsset = new Map<WorldPropAsset, Map<string, ModelCompileProduct[]>>();
+  for (const product of products) {
+    const asset = worldPropAssetOfModel(product.entry.entryName);
+    if (!asset) continue;
+    const byPath = byAsset.get(asset) ?? new Map<string, ModelCompileProduct[]>();
+    byAsset.set(asset, byPath);
+    const variants = byPath.get(product.sourcePath) ?? [];
+    byPath.set(product.sourcePath, variants);
+    variants.push(product);
+  }
+  return byAsset;
+};
+
+const collectWorldPropAssets = ({ world, propModelSources }: WorldModelTarget) => {
+  const used = new Set(propModelSources.keys());
   const record = (asset: string): void => {
     if (isWorldPropAsset(asset)) used.add(asset);
   };
@@ -22,6 +50,30 @@ const collectUsedWorldPropAssets = (world: WorldProduct): ReadonlySet<WorldPropA
     for (const prop of settlement.village?.props ?? []) record(prop.asset);
   }
   return used;
+};
+
+const bindWorldPropModels = (
+  target: WorldModelTarget,
+  sourcePath: string,
+  providers: ModelProviders,
+): WorldProduct => {
+  const { world, propModelSources } = target;
+  const models = new Map<string, CompiledModel>(world.models);
+  for (const asset of collectWorldPropAssets(target)) {
+    const byPath = providers.get(asset);
+    const explicit = propModelSources.get(asset);
+    if (!explicit && byPath && byPath.size > 1) {
+      failWorldImport(
+        sourcePath,
+        world.source.look.span,
+        `one implicit model provider or an explicit model import for "${asset}"`,
+        `ambiguous providers: ${[...byPath.keys()].sort().join(', ')}`,
+      );
+    }
+    const selected = explicit ? byPath?.get(explicit) : byPath?.values().next().value;
+    for (const { entry, model } of selected ?? []) models.set(entry.entryName, model);
+  }
+  return models.size > 0 ? { ...world, models } : world;
 };
 
 type PropModule = {
@@ -98,7 +150,18 @@ export const compileDirectoryModels = (
     },
     cache,
   );
-  if (!failure) attachDirectoryWorldModels(output.products, propProducts);
+  if (!failure) {
+    const providers = indexPropProviders([
+      ...propProducts,
+      ...output.products.filter((p) => p.kind === 'model'),
+    ]);
+    for (const [i, product] of output.products.entries()) {
+      if (product.kind === 'world') {
+        const world = bindWorldPropModels(product, product.sourcePath, providers);
+        output.products[i] = { ...product, world };
+      }
+    }
+  }
   return failure;
 };
 
@@ -107,14 +170,18 @@ export const attachSingleWorldPropModels = (
   config: DirectoryWorkspace,
   effectiveFiles: readonly DirectoryFile[],
   filesByPath: ReadonlyMap<string, DirectoryFile>,
-  world: WorldProduct,
+  sourcePath: string,
+  target: WorldModelTarget,
 ): WorldProduct => {
-  const needed = collectUsedWorldPropAssets(world);
-  if (needed.size === 0) return world;
+  const needed = collectWorldPropAssets(target);
+  if (needed.size === 0) return target.world;
   const promoted = promotePropModules(config, filesByPath, (meta) =>
-    (meta.variantIds ?? [meta.id]).some((id) => isWorldPropAsset(id) && needed.has(id)),
+    (meta.variantIds ?? [meta.id]).some((id) => {
+      const asset = worldPropAssetOfModel(id);
+      return asset !== undefined && needed.has(asset);
+    }),
   );
-  if (promoted.modelEntries.length === 0) return world;
+  if (promoted.modelEntries.length === 0) return target.world;
   const products: ModelCompileProduct[] = [];
   const failure = compileModels(promoted.config, effectiveFiles, filesByPath, {
     products,
@@ -127,12 +194,5 @@ export const attachSingleWorldPropModels = (
       `Failed to compile world prop models: ${failure.diagnostics[0]?.message ?? 'unknown error'}`,
     );
   }
-  const models = new Map<string, CompiledModel>(world.models);
-  products.sort((a, b) => compareText(a.entry.entryName, b.entry.entryName));
-  for (const { entry, model } of products) {
-    if (isWorldPropAsset(entry.entryName) && needed.has(entry.entryName)) {
-      models.set(entry.entryName, model);
-    }
-  }
-  return { ...world, models };
+  return bindWorldPropModels(target, sourcePath, indexPropProviders(products));
 };

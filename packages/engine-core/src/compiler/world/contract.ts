@@ -424,7 +424,7 @@ export interface WorldProduct extends WorldFloraProduct {
   readonly trees?: WorldTreeCatalog;
   /** Imported natural block-prop families (boulders, fallen logs, shrubs/hedges). */
   readonly naturalProps?: WorldNaturalCatalog;
-  /** Directory-compiled `.ashfox` models available to this world by entry name. */
+  /** Directory-compiled `.ashfox` models chosen for this world, keyed by concrete model ID. */
   readonly models?: ReadonlyMap<string, CompiledModel>;
   readonly civilBlocks?: readonly WorldZ3VoxelBlock[];
   readonly z3Civil?: WorldZ3CivilBlocks;

@@ -1,7 +1,7 @@
 import { WORLD_NPC_ARCHETYPES } from '../../../../../library/sdk/spec/worldManifest';
 import { entryBucketViolation } from '../../project/directory/canonicalLayout';
-import { isWorldPropModel } from '../../project/directory/closure';
-import { inspectNativeSource } from '../../project/directory/source';
+import { worldPropAssetOfModel, type WorldPropAsset } from '../../project/world/propIds';
+import { inspectNativeSource, type NativeSourceMetadata } from '../../project/directory/source';
 import type { WorldSourceUnit } from '../../project/world';
 import { failWorldImport } from '../../project/world/parseSpec';
 import type { WorldProduct } from '../world';
@@ -9,11 +9,39 @@ import { resolveImportPath } from '../../project/stdlib/resolve';
 
 const ARCHETYPE_IDS: ReadonlySet<string> = new Set(WORLD_NPC_ARCHETYPES);
 
-/** Resolved model source paths and the resident archetypes those sources provide. */
+/** Resolved model source paths keyed by catalog prop or resident archetype. */
 interface WorldModelImports {
+  readonly byProp: ReadonlyMap<WorldPropAsset, string>;
   readonly byArchetype: ReadonlyMap<string, string>;
   readonly paths: readonly string[];
 }
+
+const bindPropSource = (
+  meta: NativeSourceMetadata,
+  path: string,
+  entryPath: string,
+  span: WorldSourceUnit['entryImports'][number]['span'],
+  byProp: Map<WorldPropAsset, string>,
+): boolean => {
+  if (meta.kind !== 'model') return false;
+  let bound = false;
+  for (const id of meta.variantIds ?? [meta.id]) {
+    const asset = worldPropAssetOfModel(id);
+    if (!asset) continue;
+    const existing = byProp.get(asset);
+    if (existing && existing !== path) {
+      failWorldImport(
+        entryPath,
+        span,
+        'one model source per catalog prop',
+        `${asset}: ${existing}, ${path}`,
+      );
+    }
+    byProp.set(asset, path);
+    bound = true;
+  }
+  return bound;
+};
 
 /**
  * Resolves the world’s explicit catalog props and resident models. A resident model provides
@@ -24,6 +52,7 @@ export const resolveWorldModelImports = (
   entryPath: string,
   readSource: (path: string) => string | undefined,
 ): WorldModelImports => {
+  const byProp = new Map<WorldPropAsset, string>();
   const byArchetype = new Map<string, string>();
   const paths = new Set<string>();
   for (const imp of unit.entryImports) {
@@ -38,7 +67,7 @@ export const resolveWorldModelImports = (
     }
     const meta = inspectNativeSource(source, path);
     paths.add(path);
-    if (isWorldPropModel(meta)) continue;
+    if (bindPropSource(meta, path, entryPath, imp.span, byProp)) continue;
     if (meta.kind !== 'model' || !ARCHETYPE_IDS.has(meta.id)) {
       return failWorldImport(
         entryPath,
@@ -53,7 +82,7 @@ export const resolveWorldModelImports = (
     }
     byArchetype.set(meta.id, path);
   }
-  return { byArchetype, paths: [...paths] };
+  return { byProp, byArchetype, paths: [...paths] };
 };
 
 /** Fails closed when residents need archetypes no world `model` import provides, naming each. */

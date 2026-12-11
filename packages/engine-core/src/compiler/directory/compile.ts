@@ -55,6 +55,7 @@ const compileWorldDomain = (
       entry: selector,
       sourcePath,
       world: compiled.world,
+      propModelSources: compiled.propModelSources,
       declarations,
     }),
   };
@@ -100,7 +101,13 @@ export const prepareWorldWorkspaceEntry = (
     if (prepared.unit.id !== target.entry.entryName) {
       throw new Error(`Entry name must match world id: ${target.path}`);
     }
-    const world = attachSingleWorldPropModels(config, effectiveFiles, filesByPath, prepared.world);
+    const world = attachSingleWorldPropModels(
+      config,
+      effectiveFiles,
+      filesByPath,
+      target.path,
+      prepared,
+    );
     const declarations = attachPreviewCameras(
       validateAssetDeclarations(
         'world',

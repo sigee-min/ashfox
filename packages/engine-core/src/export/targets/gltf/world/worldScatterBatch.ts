@@ -2,14 +2,15 @@ import type { WorldScatterInstance, WorldProduct } from '../../../../compiler/wo
 import {
   isWorldPropAsset,
   propSpecOf,
-  worldPropModelId,
   type WorldPropAsset,
 } from '../../../../compiler/world/village';
+import { hash2d } from '../../../../compiler/world/noise';
+import { projectCardinalBasis, type Vec3 } from '../../../../model/identity';
+import { worldPropAssetOfModel } from '../../../../project/world/propIds';
 import type { CompiledModel } from '../../../../model/compiled';
 import {
   compileModelToPropBundle,
   type ModelPropBundle,
-  type PropBounds,
   type PropGeometry,
 } from './worldModelProp';
 import { isBlockStampedAsset } from './worldTreeIndex';
@@ -78,21 +79,35 @@ export const listUndrawnAssets = (
 
 const scatterBundleCache = new WeakMap<CompiledModel, Map<WorldPropAsset, ModelPropBundle>>();
 
+type ScatterFrame = ReturnType<typeof projectCardinalBasis>;
+
+const SCATTER_FRAME = projectCardinalBasis('south');
+
+const scatterVector = (
+  vector: ArrayLike<number>,
+  offset: number,
+  basis: ScatterFrame,
+  yOffset: number,
+): Vec3 => {
+  const [across, acrossSign] = basis.right;
+  const [depth, depthSign] = basis.forward;
+  return [
+    vector[offset + across]! * acrossSign * SCATTER_FRAME.right[1],
+    vector[offset + 1]! + yOffset,
+    vector[offset + depth]! * depthSign * SCATTER_FRAME.forward[1],
+  ];
+};
+
 const transformPropGeometry = (
   geom: PropGeometry,
-  flipForward: boolean,
+  basis: ScatterFrame,
   yOffset: number,
 ): PropGeometry => {
-  const positions = new Array<number>(geom.positions.length);
-  const normals = new Array<number>(geom.normals.length);
-  const sign = flipForward ? -1 : 1;
+  const positions: number[] = [];
+  const normals: number[] = [];
   for (let i = 0; i < geom.positions.length; i += 3) {
-    positions[i] = geom.positions[i]! * sign;
-    positions[i + 1] = geom.positions[i + 1]! + yOffset;
-    positions[i + 2] = geom.positions[i + 2]! * sign;
-    normals[i] = geom.normals[i]! * sign;
-    normals[i + 1] = geom.normals[i + 1]!;
-    normals[i + 2] = geom.normals[i + 2]! * sign;
+    positions.push(...scatterVector(geom.positions, i, basis, yOffset));
+    normals.push(...scatterVector(geom.normals, i, basis, 0));
   }
   return { ...geom, positions, normals };
 };
@@ -102,32 +117,56 @@ const adaptBundleToWorldFrame = (
   model: CompiledModel,
   base: ModelPropBundle,
 ): ModelPropBundle => {
-  const flipForward = model.forward === 'north';
+  const basis = projectCardinalBasis(model.forward);
   const mount = propSpecOf(asset).mountHeightM;
   const yOffset = mount ? mount[1] - base.bounds.size[1] : 0;
-  if (!flipForward && yOffset === 0) return base;
-  const [minX, minY, minZ] = base.bounds.min;
-  const [maxX, maxY, maxZ] = base.bounds.max;
-  const bounds: PropBounds = {
-    min: [flipForward ? -maxX : minX, minY + yOffset, flipForward ? -maxZ : minZ],
-    max: [flipForward ? -minX : maxX, maxY + yOffset, flipForward ? -minZ : maxZ],
-    size: base.bounds.size,
-  };
+  if (basis === SCATTER_FRAME && yOffset === 0) return base;
+  const a = scatterVector(base.bounds.min, 0, basis, yOffset);
+  const b = scatterVector(base.bounds.max, 0, basis, yOffset);
+  const [right] = basis.right;
+  const [forward] = basis.forward;
   return {
-    solid: transformPropGeometry(base.solid, flipForward, yOffset),
-    ...(base.emissive
-      ? { emissive: transformPropGeometry(base.emissive, flipForward, yOffset) }
-      : {}),
-    bounds,
+    solid: transformPropGeometry(base.solid, basis, yOffset),
+    ...(base.emissive ? { emissive: transformPropGeometry(base.emissive, basis, yOffset) } : {}),
+    bounds: {
+      min: [Math.min(a[0], b[0]), a[1], Math.min(a[2], b[2])],
+      max: [Math.max(a[0], b[0]), b[1], Math.max(a[2], b[2])],
+      size: [base.bounds.size[right], base.bounds.size[1], base.bounds.size[forward]],
+    },
   };
+};
+
+const sedanIdsByModels = new WeakMap<CompiledPropModels, readonly string[]>();
+
+const parkedSedanModelIds = (models: CompiledPropModels): readonly string[] => {
+  const cached = sedanIdsByModels.get(models);
+  if (cached) return cached;
+  const ids = [...models.keys()]
+    .filter((id) => worldPropAssetOfModel(id) === 'parked_sedan')
+    .sort();
+  sedanIdsByModels.set(models, ids);
+  return ids;
+};
+
+/** Chooses a concrete model before partitioning, using the same ID for every draw of a placement. */
+export const placedPropModelId = (
+  inst: InstancedWorldProp,
+  models: CompiledPropModels | undefined,
+): string => {
+  if (inst.asset !== 'parked_sedan' || !models) return inst.asset;
+  const [x, , z] = inst.position;
+  const ids = parkedSedanModelIds(models);
+  const sample = hash2d(Math.round(x * 100), Math.round(z * 100), 0);
+  return ids[Math.floor(sample * ids.length)] ?? inst.asset;
 };
 
 /** Flattened scatter geometry of a catalog prop from its pre-compiled `.ashfox` model. */
 export const resolvePropBundle = (
-  asset: WorldPropAsset,
+  modelId: string,
   compiledModels: CompiledPropModels | undefined,
 ): ModelPropBundle => {
-  const modelId = worldPropModelId(asset);
+  const asset = worldPropAssetOfModel(modelId);
+  if (!asset) throw new Error(`Unknown world prop model ID "${modelId}".`);
   const model = compiledModels?.get(modelId);
   if (!model) {
     throw new Error(
@@ -146,3 +185,8 @@ export const resolvePropBundle = (
   }
   return adapted;
 };
+
+export const resolvePlacedPropBundle = (
+  inst: InstancedWorldProp,
+  models: CompiledPropModels | undefined,
+): ModelPropBundle => resolvePropBundle(placedPropModelId(inst, models), models);

@@ -7,7 +7,7 @@ import {
 import type { DirectoryWorkspace } from './contract';
 import type { DeclaredAssetKind } from './previewDecl';
 import type { NativeSourceMetadata } from './source';
-import { isWorldPropAsset } from '../world/propIds';
+import { worldPropAssetOfModel } from '../world/propIds';
 
 export const joinPackagePath = (root: string, rel: string): string =>
   [root, rel].filter(Boolean).join('/');
@@ -102,7 +102,7 @@ const enqueueClosureImports = (
 
 /** A model source can provide a catalog prop directly or through an elaborated variant. */
 export const isWorldPropModel = (meta: NativeSourceMetadata): boolean =>
-  meta.kind === 'model' && (meta.variantIds ?? [meta.id]).some(isWorldPropAsset);
+  meta.kind === 'model' && (meta.variantIds ?? [meta.id]).some(worldPropAssetOfModel);
 
 const enqueueWorldPropModels = (
   packages: DirectoryWorkspace['packages'],

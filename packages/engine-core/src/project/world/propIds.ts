@@ -1,6 +1,6 @@
 /**
  * Canonical `WorldPropAsset` identifiers shared between workspace closure discovery and
- * `WORLD_PROP_CATALOG`. Every ID maps 1:1 to a compiled `.ashfox` prop model entry name.
+ * `WORLD_PROP_CATALOG`. Each ID selects a compiled `.ashfox` model or model family.
  */
 export const WORLD_PROP_IDS = [
   'village_well',
@@ -80,3 +80,7 @@ const WORLD_PROP_ID_SET: ReadonlySet<string> = new Set<string>(WORLD_PROP_IDS);
 
 export const isWorldPropAsset = (asset: string): asset is WorldPropAsset =>
   WORLD_PROP_ID_SET.has(asset);
+
+/** Concrete model entry names share their catalog ID; sedan paint variants add a suffix. */
+export const worldPropAssetOfModel = (id: string): WorldPropAsset | undefined =>
+  isWorldPropAsset(id) ? id : id.startsWith('parked_sedan_') ? 'parked_sedan' : undefined;
