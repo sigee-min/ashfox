@@ -8,6 +8,7 @@ import {
   type ScatterMaterialSlots,
 } from './worldScatter';
 import {
+  instancedPropParts,
   placedPropModelId,
   resolvePropBundle,
   type CompiledPropModels,
@@ -24,10 +25,10 @@ const MIN_GPU_INSTANCE_COUNT = 3;
  */
 const MAX_INSTANCED_GROUPS = 10;
 
-type ModelGroup = readonly [string, readonly InstancedWorldProp[]];
+export type ModelGroup = readonly [string, readonly InstancedWorldProp[]];
 
 const solidForModel = (modelId: string, models: CompiledPropModels | undefined) =>
-  resolvePropBundle(modelId, models).solid;
+  instancedPropParts(modelId, models)?.solid ?? resolvePropBundle(modelId, models).solid;
 
 const vertsOf = (modelId: string, models: CompiledPropModels | undefined): number =>
   solidForModel(modelId, models).positions.length / 3;
@@ -48,7 +49,9 @@ export const partitionScatterByCost = (
   const byModel = new Map<string, InstancedWorldProp[]>();
   for (const inst of instances) {
     if (inst.riseY) continue;
-    const modelId = placedPropModelId(inst, compiledModels);
+    const modelId = instancedPropParts(inst.asset, compiledModels)
+      ? inst.asset
+      : placedPropModelId(inst, compiledModels);
     const group = byModel.get(modelId);
     if (group) group.push(inst);
     else byModel.set(modelId, [inst]);

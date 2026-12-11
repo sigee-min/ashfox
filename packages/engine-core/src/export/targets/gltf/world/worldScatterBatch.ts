@@ -14,6 +14,7 @@ import {
   type PropGeometry,
 } from './worldModelProp';
 import { isBlockStampedAsset } from './worldTreeIndex';
+import { splitInstancedPropPaint, type InstancedPropParts } from './worldScatterPaint';
 
 export type CompiledPropModels = ReadonlyMap<string, CompiledModel>;
 
@@ -137,6 +138,7 @@ const adaptBundleToWorldFrame = (
 };
 
 const sedanIdsByModels = new WeakMap<CompiledPropModels, readonly string[]>();
+const sedanPartsByModels = new WeakMap<CompiledPropModels, InstancedPropParts | null>();
 
 const parkedSedanModelIds = (models: CompiledPropModels): readonly string[] => {
   const cached = sedanIdsByModels.get(models);
@@ -148,7 +150,7 @@ const parkedSedanModelIds = (models: CompiledPropModels): readonly string[] => {
   return ids;
 };
 
-/** Chooses a concrete model before partitioning, using the same ID for every draw of a placement. */
+/** Chooses the authored paint variant using the same ID for every draw of a placement. */
 export const placedPropModelId = (
   inst: InstancedWorldProp,
   models: CompiledPropModels | undefined,
@@ -184,6 +186,22 @@ export const resolvePropBundle = (
     byAsset.set(asset, adapted);
   }
   return adapted;
+};
+
+/** All compatible sedan paint variants reuse the same opaque instanced geometry. */
+export const instancedPropParts = (
+  modelId: string,
+  models: CompiledPropModels | undefined,
+): InstancedPropParts | undefined => {
+  if (modelId !== 'parked_sedan' || !models) return undefined;
+  const cached = sedanPartsByModels.get(models);
+  if (cached !== undefined) return cached ?? undefined;
+  const solids = new Map(
+    parkedSedanModelIds(models).map((id) => [id, resolvePropBundle(id, models).solid]),
+  );
+  const parts = splitInstancedPropPaint(solids);
+  sedanPartsByModels.set(models, parts ?? null);
+  return parts;
 };
 
 export const resolvePlacedPropBundle = (

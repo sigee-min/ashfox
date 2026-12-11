@@ -19,11 +19,12 @@ model parked {
         rubber = (prop.ModernUrbanParams.rubber_shadow, prop.ModernUrbanParams.rubber_base, prop.ModernUrbanParams.rubber_highlight);
         steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
       }
-      chart wheel box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      // Grain varies with the compiled variant. Keep unpainted charts identical for world instancing.
+      chart wheel box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = none; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
       chart body box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart cabin box { fill = glass; roughness = 0.10; metallic = 0.05; grain = soft; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern border { paint = enamel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart cabin box { fill = glass; roughness = 0.10; metallic = 0.05; grain = none; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern border { paint = enamel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
       chart roof box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart bumper box { fill = aluminum; roughness = 0.34; metallic = 0.55; grain = brushed; pattern gradient { to = rubber; axis = y; space = model; soft = 0.35; } pattern border { paint = rubber; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart bumper box { fill = aluminum; roughness = 0.34; metallic = 0.55; grain = none; pattern gradient { to = rubber; axis = y; space = model; soft = 0.35; } pattern border { paint = rubber; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
       tone painterly;
     }
   }

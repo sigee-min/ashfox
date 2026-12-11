@@ -335,6 +335,9 @@ const testParkedSedanModelExport = (): void => {
   const singleRgb = readVertexLinearRgb(single.writer, single.meshes);
   const singleColors = toColorRgbKeys(singleRgb);
   assert.ok(singleColors.size >= 2, 'compiled parked_sedan model carries multi-material palette');
+  const merged = exportSedans(sedans, false);
+  const mergedColors = toColorRgbKeys(readVertexLinearRgb(merged.writer, merged.meshes));
+  assert.ok(mergedColors.size > singleColors.size, 'merged export preserves paint variety');
   for (const useInstancing of [false, true]) {
     const allA = exportSedans(sedans, useInstancing);
     const allB = exportSedans(sedans, useInstancing);
@@ -346,6 +349,11 @@ const testParkedSedanModelExport = (): void => {
     const allRgb = readVertexLinearRgb(allA.writer, allA.meshes);
     assert.ok(allRgb.length > 0, `parked sedan export (instancing=${useInstancing}) emits COLOR_0`);
     if (useInstancing) {
+      assert.deepEqual(
+        toColorRgbKeys(allRgb),
+        mergedColors,
+        'instanced export preserves all paints',
+      );
       const sedanInstancedGroup = allA.nodes.find((node) => {
         const instExt = node.extensions?.EXT_mesh_gpu_instancing;
         if (!instExt || node.mesh === undefined) return false;

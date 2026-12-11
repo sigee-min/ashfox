@@ -12,11 +12,13 @@ import {
 } from './worldScatter';
 import type { PointExposureSampler } from './worldSkyExposure';
 import {
+  instancedPropParts,
+  placedPropModelId,
   resolvePlacedPropBundle,
   type CompiledPropModels,
   type InstancedWorldProp,
 } from './worldScatterBatch';
-import { emitGpuInstancedGroup, partitionScatterByCost } from './worldScatterInst';
+import { emitGpuInstancedGroup, partitionScatterByCost, type ModelGroup } from './worldScatterInst';
 
 interface MergedPartBuffers {
   readonly pos: number[];
@@ -125,11 +127,11 @@ interface MergedScatter {
 }
 
 /**
- * One opaque draw of the props not GPU-instanced, and one emissive draw of every prop's glow
- * faces, instanced or not, so lamp heads cost a chunk at most one extra draw.
+ * One opaque draw for coalesced props and variant paint, plus one emissive draw for all glow faces.
  */
 const compileMergedScatter = (
   coalesced: readonly InstancedWorldProp[],
+  instancedGroups: readonly ModelGroup[],
   all: readonly InstancedWorldProp[],
   writer: GltfBinaryWriter,
   mats: ScatterMaterialSlots,
@@ -145,6 +147,14 @@ const compileMergedScatter = (
   };
   for (const inst of coalesced) {
     append(solid, inst, resolvePlacedPropBundle(inst, compiledModels).solid);
+  }
+  for (const [modelId, group] of instancedGroups) {
+    const paintByModel = instancedPropParts(modelId, compiledModels)?.paintByModel;
+    if (!paintByModel?.size) continue;
+    for (const inst of group) {
+      const paint = paintByModel.get(placedPropModelId(inst, compiledModels))!;
+      append(solid, inst, paint);
+    }
   }
   if (mats.emissive >= 0) {
     for (const inst of all) {
@@ -234,6 +244,7 @@ export const appendCoalescedChunkScatter = (
   // Each tier draws the same prop geometry. Keep tier-specific nodes and shadow flags.
   const merged = compileMergedScatter(
     coalesced,
+    instancedGroups,
     instances,
     writer,
     mats,

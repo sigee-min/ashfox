@@ -158,14 +158,14 @@ const emittedPaint = (
   const paint: string[] = [];
   for (const id of nodes[0]!.children!) {
     const node = nodes[id]!;
-    if (Boolean(node.extensions?.EXT_mesh_gpu_instancing) !== useInstancing) continue;
+    const instanced = node.extensions?.EXT_mesh_gpu_instancing !== undefined;
     const primitive = meshes[node.mesh!]!.primitives[0]!;
     if (primitive.material !== 0) continue;
     const colors = readAccessor(doc, bin, primitive.attributes.COLOR_0!);
     const positions = readAccessor(doc, bin, primitive.attributes.POSITION!);
     const normals = readAccessor(doc, bin, primitive.attributes.NORMAL!);
     const local = (v: number) =>
-      useInstancing ? v : v - Math.round(v / SEDAN_SPACING) * SEDAN_SPACING;
+      instanced ? v : v - Math.round(v / SEDAN_SPACING) * SEDAN_SPACING;
     for (let i = 0; i < positions.length / 3; i++) {
       if (
         !isSedanBodyCorner(
@@ -205,7 +205,7 @@ const assertSedanPaint = (models: ReturnType<typeof loadShowcasePropModelsCached
   const merged = emittedPaint(placements, models, false);
   const instanced = emittedPaint(placements, models, true);
   assert.ok(merged.length >= 7, 'compiled sedan paints appear in merged vertices');
-  assert.deepEqual(instanced, merged, 'instanced meshes retain the same body colors');
+  assert.deepEqual(instanced, merged, 'GPU-instanced export retains the same body colors');
   assert.ok(
     merged.includes(taxiColor.map((v) => Math.round(v! * 255)).join(',')),
     'taxi paint ships in both paths',
