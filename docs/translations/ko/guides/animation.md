@@ -57,6 +57,8 @@ Ashfox는 **`+X` 오른쪽**, **`+Y` 위**, **`-Z` 북쪽(앞)**(`+Z` 뒤)의 �
 
 `ik <limb>`는 리그의 `ik_limb` 하나를 IK 계산에 참여시킵니다. `foot_lock` 구간은 `0s..duration` 안의 클립 초 단위이며, 구간 밖에서는 작성한 다리 회전을 그대로 유지합니다. `layer`는 `mode = base | override | additive;`, `weight`(`0..1`), `mask = [관절, ...]`(리그 관절), `mirror = antiphase | sync;`만 받으며, `base`와 `override` 레이어는 자신이 애니메이션하는 관절 채널만 대체합니다. `gait` 레이어는 `pelvis`, `torso`, `thigh_l`, `shin_l`, `thigh_r`, `shin_r`, `arm_l`, `arm_r`로 역할을 리그 관절에 연결하고(`= none`이면 끔), `foot_l` / `foot_r`로 발을 리그 `ik_limb`에 연결합니다. 큐 시간은 클립 안에 있어야 하고 `시작..끝` 범위는 순서대로여야 합니다. 이름 있는 `pose` / `at <t> pose <name>` 키, 표정 스왑 `expression <slot> { at 0.00s = neutral; at 1.45s..1.58s = blink; }` (`expression_slot`과 결합해 추가 드로우 콜 없이 베이크), 전투 타이밍 연산(`squash`, `smear`, `hitstop`, `recoil`), 그리고 `gltf.animations[i].extras.ashfoxCues`로 출력되는 타임라인 `cue`(`sound`, `vfx`, `event`)를 활용할 수 있습니다. Bedrock과 GeckoLib 출력은 `sound`와 `vfx` 큐를 `sound_effects`와 `particle_effects`로 내보내며, `event` 큐와 담을 수 없는 큐 앵커는 출력 조정으로 보고합니다.
 
+작성한 `step` 전환은 다음 키가 일반 베이크 샘플 사이에 있더라도 정확한 다음 키 시점까지 이전 값을 유지합니다. `antiphase` 미러도 주기가 감기는 양쪽에서 같은 키 타이밍을 사용합니다. `hitstop`은 모든 관절에서 작성한 포즈를 고정하며, 고정과 흔들림 전환은 우연속 타이밍(경계 시점부터 새 상태가 시작됨)을 따릅니다. 대상 포맷은 자체 타임스탬프 및 보간 정밀도 한계를 가질 수 있습니다.
+
 ## 반복과 길이 설정하기
 
 허용되는 반복값 세 가지 중 선택합니다.
