@@ -481,10 +481,11 @@ structure yaw_col {
   const stIntSrc = `ashfox 1 structure st_int { size = (29b, 7b, 19b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } prefab wing { floor f { y = 0b; height = 5b; room r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { chair c1 { at = (3, 1, 3); facing = north; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } } prefab tr { floor f2 { y = 0b; height = 5b; room tr_r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { chair fc { at = (3.25, 1, 3.25); facing = north; } } } facade tr_r.south { door { at = center; width = 1b; height = 2b; block = door; } } } } place wing { at = (15b, 0b, 15b); rotate = 180; } place tr { at = (20b, 0b, 0b); } }`;
   const stRes = compileOne('stint.ashfox', stIntSrc);
   const stSit = stRes.playableMeta.interiors![0]!.hooks.find((h) => h.id === 'c1:sit')!;
+  const c1Pivot = stRes.grid.interiors![0]!.ir.boxes.find((b) => b.id.startsWith('c1:'))!.pivot_16!;
   const fcAt = stRes.grid.interiors![1]!.input.props!.find((p) => p.id === 'fc')!.at;
   assert.deepEqual(
-    [stSit.position, stSit.kind === 'sit' ? stSit.facing : '', fcAt],
-    [[12.5, 1, 12.5], 'south', [23.25, 1, 3.25]],
+    [stSit.position, c1Pivot, stSit.kind === 'sit' ? stSit.facing : '', fcAt],
+    [[12.55625, 1, 12.55625], [200.9, 16, 200.9], 'south', [23.25, 1, 3.25]],
   );
   console.log('ashfox interior wiring integration tests ok');
 };
