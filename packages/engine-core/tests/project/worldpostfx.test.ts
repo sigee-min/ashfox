@@ -14,7 +14,7 @@ import { baseAtmosphere } from '../support/worldatmo';
 // Epic #686 limits at the two reference display sizes.
 const tiers = [
   ['ultra', 4, 0.5, 5, 256],
-  ['high', 4, 0.5, 4, 160],
+  ['high', 4, 0.5, 3, 160],
   ['balanced', 2, 0.25, 3, 96],
   ['mobile', 0, 0, 2, 48],
 ] as const;

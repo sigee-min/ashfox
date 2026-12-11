@@ -98,7 +98,7 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       pomSteps: 8,
       cloudLayers: 2,
       gtaoScale: 0.5,
-      bloomMips: 4,
+      bloomMips: 3,
       msaaSamples: 4,
       postBudgetMiB: 160,
       alphaToCoverage: true,
