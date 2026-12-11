@@ -211,6 +211,7 @@ export interface InteriorStorySpec {
   readonly surface_y_16: number;
   readonly center_xz_16: Vec2;
   readonly facing: CardinalFacing;
+  readonly facing_explicit?: boolean;
   readonly seed?: number;
 }
 

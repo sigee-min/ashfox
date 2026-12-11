@@ -20,6 +20,7 @@ import { expandCompositeGrouping, isCompositeGroupingKind } from './groupings';
 import { lowerGroupProps, lowerVolumeAst } from './lowerItems';
 import { convertPropAst, expandDraperyForRoom } from './lowerProps';
 import { propSurfaceHeight16 } from './props';
+import { resolvePropPose } from './propsGeo';
 import { resolveInteriorArchitecture } from './shell';
 
 interface LoweredInteriorContext {
@@ -85,10 +86,9 @@ const storyTargetCenter = (
   if (!target) {
     return [((room.from[0] + room.to[0] + 1) * u) / 2, ((room.from[2] + room.to[2] + 1) * u) / 2];
   }
-  const [rawW, rawD] = target.size ?? [1, 1];
-  const [wB, dB] =
-    target.facing === 'east' || target.facing === 'west' ? [rawD, rawW] : [rawW, rawD];
-  return [(target.at[0] + wB * 0.5) * u, (target.at[2] + dB * 0.5) * u];
+  const [wB, dB] = target.size ?? [1, 1];
+  const pose = resolvePropPose(target.at, wB * u, dB * u, target.facing, 0, 0, 0);
+  return [pose.pivot16[0], pose.pivot16[2]];
 };
 
 const lowerSingleStory = (
@@ -111,6 +111,7 @@ const lowerSingleStory = (
     surface_y_16: surfaceY,
     center_xz_16: [cx, cz],
     facing: s.facing ?? target?.facing ?? 'south',
+    facing_explicit: s.facing !== undefined,
     ...(s.seed !== undefined ? { seed: s.seed } : {}),
   };
 };

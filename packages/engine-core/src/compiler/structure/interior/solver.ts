@@ -1,3 +1,4 @@
+import { clamp01 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
@@ -10,9 +11,10 @@ import {
 import { buildCirculationSpine } from './circulation';
 import { compileRoomSurfaceClutter } from './clutter';
 import { compileAllDraperies } from './drapery';
-import { WALL_BACKED_KINDS } from './facingEnv';
+import { WALL_BACKED_KINDS, effectivePropFacing, hasPropRole } from './facingEnv';
 import { solvePropFacings } from './facingSolver';
-import { compileInteriorProps } from './props';
+import { compileInteriorProps, computeOrganicTransform } from './props';
+import { resolvePropPose } from './propsGeo';
 import { cloneOccupied, withShellSolids, type StructuralOccupancy } from './occupancy';
 import { deriveHouseholdProfile } from './roomProfile';
 import { buildCirculationSnapshot, type CirculationSnapshot } from './solverPath';
@@ -137,18 +139,52 @@ const resolvePropSpecs = (
   return { resolvedSpecs, placements };
 };
 
+const resolveTargetStoryCenter = (
+  target: InteriorPropSpec,
+  styleDna: InteriorRoomInput['style_dna'],
+  seed: number,
+): readonly [number, number] => {
+  const u = SUBVOXEL_UNITS_PER_BLOCK;
+  const organic = clamp01(target.organic_jitter ?? styleDna.organic);
+  const [wB, dB] = target.size ?? [1, 1];
+  const tr = computeOrganicTransform(
+    seed,
+    target.id,
+    organic,
+    target.rotation_deg,
+    hasPropRole(target.kind, 'movable_seat'),
+    hasPropRole(target.kind, 'casual_floor_jitter'),
+  );
+  const pose = resolvePropPose(
+    target.at,
+    wB * u,
+    dB * u,
+    target.facing,
+    tr.offset_x_16,
+    tr.offset_z_16,
+    tr.rotation_y_deg,
+  );
+  return [pose.pivot16[0], pose.pivot16[2]];
+};
+
 const resolveStoryForPlacement = (
   story: InteriorStorySpec,
-  placementById: ReadonlyMap<string, Omit<ResolvedPropPlacement, 'surface_y_16'>>,
+  propById: ReadonlyMap<string, InteriorPropSpec>,
   surfaceMap: ReadonlyMap<string, number>,
+  styleDna: InteriorRoomInput['style_dna'],
+  seed: number,
 ): InteriorStorySpec => {
-  const p = placementById.get(story.on_target);
-  const dx16 = p ? (p.resolved_at[0] - p.original_at[0]) * SUBVOXEL_UNITS_PER_BLOCK : 0;
-  const dz16 = p ? (p.resolved_at[2] - p.original_at[2]) * SUBVOXEL_UNITS_PER_BLOCK : 0;
+  const target = propById.get(story.on_target);
   const targetSurface = surfaceMap.get(story.on_target);
+  if (!target) {
+    return targetSurface !== undefined ? { ...story, surface_y_16: targetSurface } : story;
+  }
+  const center_xz_16 = resolveTargetStoryCenter(target, styleDna, seed);
+  const facing = story.facing_explicit === false ? effectivePropFacing(target) : story.facing;
   return {
     ...story,
-    center_xz_16: [story.center_xz_16[0] + dx16, story.center_xz_16[1] + dz16],
+    center_xz_16,
+    facing,
     ...(targetSurface !== undefined ? { surface_y_16: targetSurface } : {}),
   };
 };
@@ -156,13 +192,12 @@ const resolveStoryForPlacement = (
 const compileStoriesAndClutter = (
   room: InteriorRoomInput,
   facingSpecs: readonly InteriorPropSpec[],
-  placements: readonly Omit<ResolvedPropPlacement, 'surface_y_16'>[],
   surfaceYMap: ReadonlyMap<string, number>,
   boxes: SubVoxelBoxIR[],
   hooks: PlayableInteriorHook[],
 ): readonly InteriorStorySpec[] => {
   const resolvedStories: InteriorStorySpec[] = [];
-  const pMap = new Map(placements.map((p) => [p.id, p]));
+  const propById = new Map(facingSpecs.map((p) => [p.id, p]));
   const area = Math.max(
     1,
     (room.bounds_to[0] - room.bounds_from[0] - 1) * (room.bounds_to[2] - room.bounds_from[2] - 1),
@@ -185,7 +220,13 @@ const compileStoriesAndClutter = (
     ),
   );
   for (const story of room.stories ?? []) {
-    const resolvedStory = resolveStoryForPlacement(story, pMap, surfaceYMap);
+    const resolvedStory = resolveStoryForPlacement(
+      story,
+      propById,
+      surfaceYMap,
+      room.style_dna,
+      room.seed,
+    );
     resolvedStories.push(resolvedStory);
     const res = compileStoryVignette(resolvedStory, room.style_dna, room.seed, household);
     boxes.push(...res.boxes);
@@ -216,7 +257,6 @@ export const solveInteriorLayout = (
   const resolvedStories = compileStoriesAndClutter(
     room,
     facingSpecs,
-    placements,
     compiledProps.surface_y_map,
     boxes,
     hooks,
