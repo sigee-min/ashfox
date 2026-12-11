@@ -8,7 +8,6 @@ import { generateAllRuntimeSdks } from '../../src';
 import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
 import {
   WORLD_ATMO_TUNING,
-  WORLD_GRADE_FRAGMENT_GLSL,
   WORLD_SKY_FRAGMENT_GLSL,
   WORLD_WATER_TUNING,
 } from '../../src/exports/worldSdk';
@@ -46,9 +45,9 @@ const run = async (): Promise<void> => {
 
   assert.match(threeTs, /createAshfoxWorldAtmosphere/);
   assert.match(threeTs, /createAshfoxWorldPost/);
-  assert.match(threeTs, /ACESFilmicToneMapping/);
   assert.doesNotMatch(threeTs, /EffectComposer|GTAOPass|UnrealBloomPass|OutputPass/);
-  assert.match(threeTs, /ashfoxAcesFilmic/);
+  assert.match(threeTs, /\bfunction rrtAndOdtFit\(/, 'three SDK includes the ACES fit');
+  assert.match(threeTs, /\bnew WorldGradeLut\(/, 'three SDK creates the filmic grade LUT');
   assert.match(threeTs, /ashfoxLinearToSrgb/);
   assert.match(threeTs, /new CSM\(/);
   assert.match(threeTs, /vAshfoxAerial/);
@@ -107,7 +106,6 @@ const run = async (): Promise<void> => {
   assert.match(renderWorldSrc, /\bcreateAshfoxWorldAtmosphere\b/);
   assert.match(renderWorldSrc, /\bcreateAshfoxWorldPost\b/);
   assert.match(renderWorldSrc, /\bmountAshfoxWorldWater\b/);
-  assert.match(WORLD_GRADE_FRAGMENT_GLSL, /uSaturation/);
 
   // 3. Three.js atmosphere executes cleanly in Node without WebGL renderer
   const transpiled = ts.transpileModule(threeTs, {

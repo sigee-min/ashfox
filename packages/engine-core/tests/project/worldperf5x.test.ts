@@ -54,7 +54,8 @@ const assertTuningAndZeroComposer = (): void => {
   const sdkThree = generateRuntimeSdk('three', [])[0]!.content;
   assert.doesNotMatch(sdkThree, /EffectComposer|GTAOPass|UnrealBloomPass|OutputPass/);
   assert.match(WORLD_GRADE_FRAGMENT_GLSL, /tPostEffects/);
-  assert.match(WORLD_GRADE_FRAGMENT_GLSL, /ashfoxAcesFilmic/);
+  assert.match(WORLD_GRADE_FRAGMENT_GLSL, /\btexture\(tGradeLut, lutUv\)/);
+  assert.doesNotMatch(WORLD_GRADE_FRAGMENT_GLSL, /#include\s*<tonemapping_fragment>/);
   assert.match(WORLD_GRADE_FRAGMENT_GLSL, /ashfoxLinearToSrgb/);
 };
 
@@ -102,7 +103,7 @@ const assertDirectFboAndFrustumGate = (): void => {
   };
   const fakeFbos = new WeakMap<object, object>();
   const renderer = {
-    toneMapping: THREE.NoToneMapping,
+    toneMapping: THREE.ACESFilmicToneMapping,
     toneMappingExposure: 1,
     autoClear: true,
     capabilities: { isWebGL2: true },
@@ -121,10 +122,12 @@ const assertDirectFboAndFrustumGate = (): void => {
       targets.push(rt);
     },
     render: (s: THREE.Scene) => {
+      assert.equal(renderer.toneMapping, THREE.NoToneMapping, 'the post stack owns tone mapping');
       if (s !== scene) {
         const mesh = s.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
         triVertexCounts.push(mesh.geometry.getAttribute('position').count);
         assert.equal(activeRt === null, mesh.material.name === 'AshfoxWorldGradeShader');
+        if (activeRt === null) assert.equal(mesh.material.toneMapped, false);
       }
     },
   } as unknown as THREE.WebGLRenderer;
@@ -143,6 +146,7 @@ const assertDirectFboAndFrustumGate = (): void => {
   cam.updateMatrixWorld(true);
   assert.equal(post.render(cam), true);
   assert.equal(blits, 2, 'visible water triggers color+depth blit');
+  assert.equal(renderer.toneMapping, THREE.ACESFilmicToneMapping, 'renderer setting restored');
   post.dispose();
   waterMesh.geometry.dispose();
   (waterMesh.material as THREE.Material).dispose();
