@@ -8,7 +8,7 @@ export const quinticFade = (edge0: number, edge1: number, x: number): number => 
 };
 
 /** The ground a settlement levels around its plaza, from planning through terracing. */
-interface PlazaGradeArea {
+export interface PlazaGradeArea {
   /** A `hillside` village keeps its slope and levels little more than the plaza. */
   readonly plan: WorldVillagePlan;
   readonly radius: number;

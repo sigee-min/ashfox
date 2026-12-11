@@ -28,7 +28,7 @@ import {
 import { farmPlotParcel, planFarmPlots } from './farmland';
 import { compileSettlementInfrastructure } from './infrastructure';
 import { infillStreetFronts } from './lots';
-import { plazaGradeWeight, streetLevels } from './plazaGrade';
+import { plazaGradeWeight, streetLevels, type PlazaGradeArea } from './plazaGrade';
 import {
   failUnplaced,
   LANE_STAGES,
@@ -87,8 +87,7 @@ interface PlannedVillageBundle {
   readonly tier: ReturnType<typeof inferSettlementTier>;
   readonly regime: CivilRegime;
   readonly fortified: boolean;
-  readonly plazaCenter: Xz;
-  readonly plazaRadius: number;
+  readonly gradeArea: PlazaGradeArea;
   readonly plazaElevation: number;
   readonly anchors: readonly GameplayAnchor[];
   readonly graph: StreetGraphPlan;
@@ -107,9 +106,20 @@ const gradeWidths = (
   return { blendWidth, gradeWidth };
 };
 
+const buildPlazaGradeArea = (p: PlanStageInput): PlazaGradeArea => ({
+  plan: p.effectiveVillage.plan,
+  radius: Math.round(p.spec.radius),
+  plazaCenter: p.plazaCenter,
+  plazaRadius: p.plazaRadius,
+  ...(p.spec.flatten.elevation !== undefined
+    ? { explicitElevation: p.spec.flatten.elevation }
+    : {}),
+  ...gradeWidths(p.spec),
+});
+
 const buildPlannedVillage = (b: PlannedVillageBundle): PlannedVillage => {
   const v = b.effectiveVillage;
-  const radius = settlementReach(b.spec, b.plazaCenter, b.entries);
+  const radius = settlementReach(b.spec, b.gradeArea.plazaCenter, b.entries);
   const expanded = isExpandedVillage(b.spec);
   const safeZone =
     b.spec.safeZone > b.spec.radius * 1.25
@@ -121,18 +131,16 @@ const buildPlannedVillage = (b: PlannedVillageBundle): PlannedVillage => {
     name: b.spec.name,
     span: b.spec.span,
     at: b.spec.at,
+    ...b.gradeArea,
     radius,
     safeZone,
     regime: b.regime,
-    plan: v.plan,
     center: v.center,
     dressing: v.dressing ?? (b.spec.village ? b.defaultDressing : 'low'),
     tier: b.tier,
     fortified: b.fortified,
     palette: resolveDistrictPalette(b.spec, b.regime),
     infill: v.infill ?? true,
-    plazaCenter: b.plazaCenter,
-    plazaRadius: b.plazaRadius,
     plazaElevation: b.plazaElevation,
     mainAxisDeg: b.graph.vistaAxisDeg,
     ...(b.graph.vistaTarget ? { vistaTarget: b.graph.vistaTarget } : {}),
@@ -146,10 +154,6 @@ const buildPlannedVillage = (b: PlannedVillageBundle): PlannedVillage => {
     authoredRadius: b.spec.radius,
     placement: b.placement,
     anchors: b.anchors,
-    ...(b.spec.flatten.elevation !== undefined
-      ? { explicitElevation: b.spec.flatten.elevation }
-      : {}),
-    ...gradeWidths(b.spec),
     structures: b.structures,
   };
 };
@@ -240,16 +244,13 @@ const computePlazaElevation = (p: PlanStageInput): number => {
 };
 
 /** The level the settlement will grade a spot to; citadels keep their own stepped terraces. */
-const gradePlan = (p: PlanStageInput, plazaElevation: number): SitePlanCtx['gradeAt'] => {
+const gradePlan = (
+  p: PlanStageInput,
+  plazaElevation: number,
+  area: PlazaGradeArea,
+): SitePlanCtx['gradeAt'] => {
   const natural = ([x, z]: Xz): number => sampleBaseHeight(p.env, x, z);
   if (!isExpandedVillage(p.spec) || p.regime === 'castle_citadel') return natural;
-  const area = {
-    plan: p.effectiveVillage.plan,
-    radius: p.spec.radius,
-    plazaCenter: p.plazaCenter,
-    plazaRadius: p.plazaRadius,
-    ...gradeWidths(p.spec),
-  };
   return (at) => {
     const w = plazaGradeWeight(area, at);
     return natural(at) * (1 - w) + plazaElevation * w;
@@ -304,10 +305,11 @@ interface SitePlan {
 const planSites = (
   p: PlanStageInput,
   plazaElevation: number,
+  gradeArea: PlazaGradeArea,
   stage: LaneStage,
 ): SitePlan | UnplacedRequest => {
   const entries: PlannedPlacementEntry[] = [];
-  const gradeAt = gradePlan(p, plazaElevation);
+  const gradeAt = gradePlan(p, plazaElevation, gradeArea);
   const { graph, addSideStreets } = solveStreetGraph(
     p.source,
     p.spec,
@@ -332,11 +334,15 @@ const planSites = (
 };
 
 /** Of the ways side lanes can thread the site, keeps the first that houses the most buildings. */
-const planDensestSites = (p: PlanStageInput, plazaElevation: number): SitePlan => {
+const planDensestSites = (
+  p: PlanStageInput,
+  plazaElevation: number,
+  gradeArea: PlazaGradeArea,
+): SitePlan => {
   let best: SitePlan | null = null;
   let refused: UnplacedRequest | null = null;
   for (const stage of isExpandedVillage(p.spec) ? LANE_STAGES : (['last'] as const)) {
-    const plan = planSites(p, plazaElevation, stage);
+    const plan = planSites(p, plazaElevation, gradeArea, stage);
     if ('req' in plan) refused ??= plan;
     else if (!best || plan.ctx.entries.length > best.ctx.entries.length) best = plan;
   }
@@ -345,7 +351,8 @@ const planDensestSites = (p: PlanStageInput, plazaElevation: number): SitePlan =
 
 const buildVillagePlacementsAndInfra = (p: PlanStageInput): PlannedVillage => {
   const plazaElevation = computePlazaElevation(p);
-  const sites = planDensestSites(p, plazaElevation);
+  const gradeArea = buildPlazaGradeArea(p);
+  const sites = planDensestSites(p, plazaElevation, gradeArea);
   const { ctx, placement } = sites;
   const { entries, parcels } = ctx;
   const farmPlots = isExpandedVillage(p.spec) ? planFarmPlots(ctx, p.fortified) : [];
@@ -375,8 +382,7 @@ const buildVillagePlacementsAndInfra = (p: PlanStageInput): PlannedVillage => {
     tier: p.tier,
     regime: p.regime,
     fortified: p.fortified,
-    plazaCenter: p.plazaCenter,
-    plazaRadius: p.plazaRadius,
+    gradeArea,
     plazaElevation,
     anchors: ctx.anchors,
     graph,
