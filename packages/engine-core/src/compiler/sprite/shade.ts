@@ -128,15 +128,18 @@ const shadeStandardContinuous = (inp: ShadeSampleInput): ShadeResult => {
 };
 
 const MATERIAL_SHADERS = {
-  metal: shadeMetalOrBlade,
-  blade: shadeMetalOrBlade,
-  glass: shadeGlass,
-  gem: shadeGem,
-  crystal: shadeGem,
-  emboss: shadeEmboss,
-  gold: shadeEmboss,
-  ui_9slice: shadeUiFrame,
+  metal: { evaluate: shadeMetalOrBlade, needsGradient: true },
+  blade: { evaluate: shadeMetalOrBlade, needsGradient: true },
+  glass: { evaluate: shadeGlass, needsGradient: true },
+  gem: { evaluate: shadeGem, needsGradient: false },
+  crystal: { evaluate: shadeGem, needsGradient: false },
+  emboss: { evaluate: shadeEmboss, needsGradient: true },
+  gold: { evaluate: shadeEmboss, needsGradient: true },
+  ui_9slice: { evaluate: shadeUiFrame, needsGradient: false },
 };
+
+export const shadeNeedsSdfGradient = ({ model = 'standard' }: SpriteShade): boolean =>
+  model !== 'standard' && MATERIAL_SHADERS[model].needsGradient;
 
 /** Apply form relief to the material's own tone with the same light and surface normals as standard shading. */
 const formRelief = (inp: ShadeSampleInput): number => {
@@ -215,7 +218,7 @@ export const evaluateMaterialShade = (input: MaterialShadeInput): ShadeResult =>
   const full = prepareShadeSample(input, shade, light);
   const model = shade.model ?? 'standard';
   if (model === 'standard') return shadeStandardContinuous(full);
-  return MATERIAL_SHADERS[model](full, formRelief(full));
+  return MATERIAL_SHADERS[model].evaluate(full, formRelief(full));
 };
 
 const hashCell = (cx: number, cy: number, seed: number): number => {

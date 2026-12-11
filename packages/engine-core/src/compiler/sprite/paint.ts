@@ -14,6 +14,7 @@ import { rasterizePartMaskSdf } from './partMask';
 import { preparePattern, type PreparedPattern } from './patterns';
 import type { RampLut } from './ramp';
 import { evalShapeSdf } from './sdf';
+import { shadeNeedsSdfGradient } from './shade';
 import {
   createSdfScratchBuffers,
   rasterizeFullCanvasSdf,
@@ -38,6 +39,7 @@ interface GeometryState {
   readonly lastClipConsumer: ReadonlyMap<string, number>;
   readonly fullSdfClipTargets: ReadonlySet<string>;
   readonly scratch: SdfScratchBuffers;
+  readonly scratchWithoutGradients: SdfScratchBuffers;
 }
 
 const FLAT_SHADE: SpriteShade = { form: 'flat' };
@@ -158,8 +160,7 @@ const applyErase = (
     layer.inset ?? 0,
     0,
     false,
-    geo.scratch,
-    false,
+    geo.scratchWithoutGradients,
   );
   const [x0, y0, x1, y1] = region.bounds;
   for (const canvas of canvases) {
@@ -180,6 +181,7 @@ const rasterizeShapeOrPart = (
   retainSdf: boolean,
   fullSdfDomain: boolean,
 ): RasterizedSdf => {
+  const scratch = shadeNeedsSdfGradient(layer.shade) ? geo.scratch : geo.scratchWithoutGradients;
   if (layer.op === 'shape') {
     const bounds = shapeBounds(
       layer.shape,
@@ -197,7 +199,7 @@ const rasterizeShapeOrPart = (
       inset,
       layer.feather ?? 0,
       layer.shape.kind === 'blade',
-      geo.scratch,
+      scratch,
       retainSdf,
       fullSdfDomain,
     );
@@ -213,7 +215,7 @@ const rasterizeShapeOrPart = (
     clipField,
     inset,
     layer.feather ?? 0,
-    geo.scratch,
+    scratch,
     retainSdf,
     fullSdfDomain,
   );
@@ -337,6 +339,7 @@ export const paintSpriteStages = (doc: SpriteDocument, ramps: ReadonlyMap<string
   const [width, height] = doc.item.canvas;
   const trackBaseTones = doc.item.layers.some((layer) => layer.op === 'pattern');
   const { lastClipConsumer, fullSdfClipTargets } = buildClipPlan(doc.item.layers);
+  const scratch = createSdfScratchBuffers(width, height);
   const geo: GeometryState = {
     width,
     height,
@@ -345,7 +348,8 @@ export const paintSpriteStages = (doc: SpriteDocument, ramps: ReadonlyMap<string
     layerSdfs: new Map(),
     lastClipConsumer,
     fullSdfClipTargets,
-    scratch: createSdfScratchBuffers(width, height),
+    scratch,
+    scratchWithoutGradients: { ...scratch, needsGradient: false },
   };
   const finalCanvas = createStageCanvas(width, height, 'final', ramps, true, false);
   const silhouetteCanvas = createStageCanvas(

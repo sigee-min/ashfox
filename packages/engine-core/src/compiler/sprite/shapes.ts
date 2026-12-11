@@ -40,10 +40,11 @@ interface SdfScratchState {
   spineDirty: DirtyBounds;
 }
 
-/** Opaque handle for reusable full-canvas SDF scratch buffers owned by `shapes.ts`. */
+/** A layer's sampling requirements and its handle to reusable full-canvas buffers. */
 export interface SdfScratchBuffers {
   readonly width: number;
   readonly height: number;
+  readonly needsGradient: boolean;
   readonly [SCRATCH_STATE]: SdfScratchState;
 }
 
@@ -53,6 +54,7 @@ export const createSdfScratchBuffers = (width: number, height: number): SdfScrat
   return {
     width,
     height,
+    needsGradient: true,
     [SCRATCH_STATE]: {
       sdf: new Float32Array(total).fill(1e4),
       coverage: new Float32Array(total),
@@ -223,6 +225,26 @@ const supersample4x4 = (
 
 type SdfBufferSet = Omit<RasterizedSdf, 'width' | 'height' | 'bounds'> & {
   readonly state: SdfScratchState | null;
+  readonly needsGradient: boolean;
+};
+
+const writeSdfGradient = (
+  sample: (px: number, py: number) => SdfSample,
+  cx: number,
+  cy: number,
+  idx: number,
+  bufs: SdfBufferSet,
+  gradientScale: number,
+): void => {
+  // Use a half-pixel offset in the shape or part's own coordinate space.
+  const step = GRADIENT_PROBE_OFFSET * gradientScale;
+  const dx = sample(cx + step, cy).dist - sample(cx - step, cy).dist;
+  const dy = sample(cx, cy + step).dist - sample(cx, cy - step).dist;
+  const gLen = Math.hypot(dx, dy);
+  if (gLen > 1e-6 * gradientScale) {
+    bufs.gradX[idx] = dx / gLen;
+    bufs.gradY[idx] = dy / gLen;
+  }
 };
 
 const rasterizeSdfCell = (
@@ -245,15 +267,7 @@ const rasterizeSdfCell = (
     feather > 0 && cov > 0 ? cov * smoothstep01(clamp01(-center.dist / feather)) : cov;
   if (feathered <= 1e-3) return false;
   bufs.coverage[idx] = feathered;
-  // Use a half-pixel offset in the shape or part's own coordinate space.
-  const step = GRADIENT_PROBE_OFFSET * gradientScale;
-  const dx = sample(cx + step, cy).dist - sample(cx - step, cy).dist;
-  const dy = sample(cx, cy + step).dist - sample(cx, cy - step).dist;
-  const gLen = Math.hypot(dx, dy);
-  if (gLen > 1e-6 * gradientScale) {
-    bufs.gradX[idx] = dx / gLen;
-    bufs.gradY[idx] = dy / gLen;
-  }
+  if (bufs.needsGradient) writeSdfGradient(sample, cx, cy, idx, bufs, gradientScale);
   if (
     bufs.spineT &&
     bufs.spinePerp &&
@@ -337,6 +351,7 @@ const acquireSdfBuffers = (
   if (!scratch) {
     return {
       state: null,
+      needsGradient: true,
       sdf: new Float32Array(total).fill(1e4),
       coverage: new Float32Array(total),
       gradX: new Float32Array(total),
@@ -350,7 +365,7 @@ const acquireSdfBuffers = (
   clearWindow(state.gradX, width, state.gradDirty, 0);
   clearWindow(state.gradY, width, state.gradDirty, 0);
   state.coverageDirty = clampedBounds;
-  state.gradDirty = clampedBounds;
+  state.gradDirty = scratch.needsGradient ? clampedBounds : EMPTY_BOUNDS;
   const sdf = retainSdf ? new Float32Array(total).fill(1e4) : state.sdf;
   if (!retainSdf) {
     clearWindow(state.sdf, width, state.sdfDirty, 1e4);
@@ -360,7 +375,16 @@ const acquireSdfBuffers = (
   const { coverage, gradX, gradY } = state;
   const spineT = trackSpine ? state.spineT : null;
   const spinePerp = trackSpine ? state.spinePerp : null;
-  return { state, sdf, coverage, gradX, gradY, spineT, spinePerp };
+  return {
+    state,
+    needsGradient: scratch.needsGradient,
+    sdf,
+    coverage,
+    gradX,
+    gradY,
+    spineT,
+    spinePerp,
+  };
 };
 
 const writeSdfWindow = (
@@ -406,7 +430,7 @@ const extendRetainedSdf = (
 
 /**
  * Evaluates a full analytical SDF layer across its paint bounds using 4x4 subpixel
- * supersampling on the boundary band, analytical edge gradients, and boolean clipping.
+ * supersampling on the boundary band, on-demand edge gradients, and boolean clipping.
  * Retained clip fields include gradient neighbors, or the whole canvas for expanding clips.
  */
 export const rasterizeSdfLayer = (
@@ -442,7 +466,7 @@ export const rasterizeSdfLayer = (
     box[2]! > box[0]! ? [box[0]!, box[1]!, box[2]!, box[3]!] : EMPTY_BOUNDS;
   if (bufs.state) {
     bufs.state.coverageDirty = activeBounds;
-    bufs.state.gradDirty = activeBounds;
+    if (bufs.needsGradient) bufs.state.gradDirty = activeBounds;
     if (trackSpine) bufs.state.spineDirty = activeBounds;
   }
   const { sdf, coverage, gradX, gradY, spineT, spinePerp } = bufs;
