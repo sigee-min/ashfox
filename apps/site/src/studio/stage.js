@@ -83,7 +83,7 @@ const createStages = (root, els, options, getActiveEntry) => {
   const stageAudio = initStageAudio(root, copy);
   const inspector = initInspector(root, { lang, copy, onFilterTag });
   const syncHud = (state) => syncHudControls(els, hud, { copy, getActiveEntry }, state);
-  const stage3d = createStage3dController(els, hud, syncHud, getActiveEntry);
+  const stage3d = createStage3dController(els, hud, syncHud, getActiveEntry, copy);
   return { hud, stage2d, stage3d, stageAudio, inspector, syncHud };
 };
 

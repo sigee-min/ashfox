@@ -90,7 +90,7 @@ for (const rel of ['scripts/landing/viewer/scene.js']) {
       `${rel} must not re-own the handshake`,
     );
   }
-  assert.match(stage3d, /window\.ashfoxWhenViewer\(\)/, 'stage3d awaits the shared waiter');
+  assert.match(stage3d, /window\.ashfoxWhenViewer\(signal\)/, 'stage3d awaits the shared waiter');
   assert.match(landingJs, /window\.ashfoxWhenViewer\(\)/, 'landing awaits the shared waiter');
 }
 

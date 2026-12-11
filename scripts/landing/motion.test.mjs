@@ -385,9 +385,9 @@ const runLiveLandingCase = async (tempDir, landingSource, glbByUrl, initialReduc
       if (ctrl) mounted.set(host, ctrl);
       return ctrl;
     };
-    globalThis.window.ashfoxWhenViewer = async () => globalThis.window.ashfoxViewer;
+    window.ashfoxWhenViewer = async () => ({ status: 'ready', viewer: window.ashfoxViewer });
 
-    new Function(landingSource)();
+    new Function('siteCopy', landingSource)({});
     dom.setIntersecting(harness.modelHost, true);
     dom.setIntersecting(harness.vfxHost, true);
     dom.setIntersecting(harness.stage, true);
@@ -417,12 +417,12 @@ const runLiveLandingCase = async (tempDir, landingSource, glbByUrl, initialReduc
 
 const testStudioPendingCommands = async (host) => {
   const viewer = window.ashfoxViewer;
-  const noop = () => null;
   const stage = createStage3dController(
     { stage3d: {}, host3d: host },
     createHudState(),
-    noop,
-    noop,
+    () => null,
+    () => null,
+    {},
   );
   const entry = (domain, outputHref, clips) => ({ domain, outputHref, meta: { clips } });
   const oneShot = entry('vfx', VFX_URL, ['flame_cleave', 'mounted_gallop']);
@@ -432,7 +432,7 @@ const testStudioPendingCommands = async (host) => {
   stage.selectClip('mounted_gallop');
   stage.setCameraPreset('front');
   stage.setCameraMode('orbit');
-  handshake.resolve(viewer);
+  handshake.resolve({ status: 'ready', viewer });
   await first;
   const ctrl = stage.state.controller;
   assert.equal(ctrl.getState().activeClip, 'mounted_gallop');

@@ -11,7 +11,7 @@ const entries = new Set();
 
 const ensureSharedRenderer = (createRenderer) => {
   if (sharedRenderer) return sharedRenderer;
-  sharedRenderer = createRenderer
+  const renderer = createRenderer
     ? createRenderer()
     : new THREE.WebGLRenderer({
         alpha: true,
@@ -19,16 +19,22 @@ const ensureSharedRenderer = (createRenderer) => {
         preserveDrawingBuffer: false,
         powerPreference: 'high-performance',
       });
-  configureStudioRenderer(sharedRenderer);
-  defaultToneMapping = sharedRenderer.toneMapping;
-  defaultToneMappingExposure = sharedRenderer.toneMappingExposure;
-  sharedRenderer.domElement.addEventListener('webglcontextlost', (e) => {
-    e.preventDefault();
-    for (const entry of entries) entry.onContextLost?.();
-  });
-  sharedRenderer.domElement.addEventListener('webglcontextrestored', () => {
-    for (const entry of entries) entry.onContextRestored?.();
-  });
+  try {
+    configureStudioRenderer(renderer);
+    renderer.domElement.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      for (const entry of entries) entry.onContextLost?.();
+    });
+    renderer.domElement.addEventListener('webglcontextrestored', () => {
+      for (const entry of entries) entry.onContextRestored?.();
+    });
+  } catch (error) {
+    renderer.dispose();
+    throw error;
+  }
+  defaultToneMapping = renderer.toneMapping;
+  defaultToneMappingExposure = renderer.toneMappingExposure;
+  sharedRenderer = renderer;
   return sharedRenderer;
 };
 
@@ -197,8 +203,8 @@ const releaseEntry = (entry) => {
   if (entry.disposed) return;
   entry.disposed = true;
   entries.delete(entry);
-  entry.resizeObs.disconnect();
-  entry.visObs.disconnect();
+  entry.resizeObs?.disconnect();
+  entry.visObs?.disconnect();
   if (leasedEntry === entry) {
     leasedEntry = null;
     if (sharedRenderer?.domElement.parentNode === entry.host) {
@@ -260,19 +266,24 @@ export const createViewportHost = (host, options = {}) => {
     visObs: null,
   };
 
-  if (leasedEntry === null) leaseRendererTo(entry, renderer);
-  syncEntrySize(entry, entry.width, entry.height);
-  entry.resizeObs = new ResizeObserver(() => {
-    syncEntrySize(entry, host.clientWidth || 1, host.clientHeight || 1);
-    options.onResize?.(entry.width, entry.height);
-  });
-  entry.resizeObs.observe(host);
-  entry.visObs = new IntersectionObserver((list) => {
-    entry.visible = list.at(-1)?.isIntersecting ?? true;
-  });
-  entry.visObs.observe(host);
-  entries.add(entry);
-  ensureScheduler();
+  try {
+    syncEntrySize(entry, entry.width, entry.height);
+    entry.resizeObs = new ResizeObserver(() => {
+      syncEntrySize(entry, host.clientWidth || 1, host.clientHeight || 1);
+      options.onResize?.(entry.width, entry.height);
+    });
+    entry.resizeObs.observe(host);
+    entry.visObs = new IntersectionObserver((list) => {
+      entry.visible = list.at(-1)?.isIntersecting ?? true;
+    });
+    entry.visObs.observe(host);
+    entries.add(entry);
+    if (leasedEntry === null) leaseRendererTo(entry, renderer);
+    ensureScheduler();
+  } catch (error) {
+    releaseEntry(entry);
+    throw error;
+  }
 
   return {
     renderer,

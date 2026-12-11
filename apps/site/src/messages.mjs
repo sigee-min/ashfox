@@ -67,7 +67,6 @@ const plainKeys = [
   'hudWireframe',
   'loadingSource',
   'lodAuto',
-  'modelFailed',
   'motionPause',
   'motionPlay',
   'motionReplay',
@@ -168,6 +167,7 @@ const plainKeys = [
   'useGodot',
   'useThreeJs',
   'useUnity',
+  'viewerUnavailable',
   'waveAlt',
 ];
 const placeholders = {

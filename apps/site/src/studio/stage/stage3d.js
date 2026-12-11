@@ -22,6 +22,20 @@ const setStageLoading = (els, visible, progress = 0) => {
   }
 };
 
+const setStageUnavailable = (ctx, visible) => {
+  const { els } = ctx;
+  if (visible && !ctx.unavailableEl) {
+    const status = document.createElement('div');
+    status.className = 'studio-loading';
+    status.setAttribute('role', 'status');
+    status.textContent = ctx.copy.viewerUnavailable;
+    els.stage3d.append(status);
+    ctx.unavailableEl = status;
+  }
+  if (ctx.unavailableEl) ctx.unavailableEl.hidden = !visible;
+  if (els.host3d) els.host3d.hidden = visible;
+};
+
 const replayPendingCommands = (controller, pending, initialSpeed) => {
   controller.setSpeed(initialSpeed);
   for (const [method, args] of pending) controller[method](...args);
@@ -80,6 +94,7 @@ const prepareStage3dEntry = (ctx, entry) => {
   const seq = invalidateStage3d(ctx);
   ctx.mountAbort = new AbortController();
   els.stage3d.hidden = false;
+  setStageUnavailable(ctx, false);
   ctx.pendingCommands = [];
   const clips = Array.isArray(entry.meta?.clips) ? entry.meta.clips : [];
   syncHud({
@@ -134,14 +149,15 @@ const loadStage3dEntry = async (ctx, entry) => {
   const initialSpeed = ctx.hud.speed;
   const signal = ctx.mountAbort.signal;
   try {
-    const viewer = await window.ashfoxWhenViewer();
-    if (seq !== state.loadSeq || !viewer) return;
+    const result = await window.ashfoxWhenViewer(signal);
+    if (seq !== state.loadSeq || result.status !== 'ready') return;
     const onProgress = (ratio) => {
-      if (seq === state.loadSeq) setStageLoading(els, true, ratio);
+      if (seq === state.loadSeq && !signal.aborted && !state.ready)
+        setStageLoading(els, true, ratio);
     };
     const onState = createStage3dStateHandler(ctx, seq);
     // The mount owner stops the active generation immediately when the signal aborts.
-    const mounted = await viewer.mount(els.host3d, entry.outputHref, {
+    const mounted = await result.viewer.mount(els.host3d, entry.outputHref, {
       ...mountOpts,
       signal,
       onProgress,
@@ -155,20 +171,31 @@ const loadStage3dEntry = async (ctx, entry) => {
       // The mounted viewer emits the authoritative snapshot after each setter, including replay.
       replayPendingCommands(mounted, pending, initialSpeed);
     }
+  } catch {
+    if (seq === state.loadSeq) {
+      state.controller = null;
+      state.ready = false;
+    }
   } finally {
     if (seq === state.loadSeq) {
-      if (!state.ready) ctx.pendingCommands = null;
+      if (!state.ready) {
+        ctx.pendingCommands = null;
+        ctx.mountAbort.abort();
+        setStageUnavailable(ctx, true);
+      }
       setStageLoading(els, false);
     }
   }
 };
 
-export const createStage3dController = (els, hud, syncHud, getActiveEntry) => {
+export const createStage3dController = (els, hud, syncHud, getActiveEntry, copy) => {
   const state = { controller: null, ready: false, loadSeq: 0 };
   const ctx = {
     els,
     state,
     hud,
+    copy,
+    unavailableEl: null,
     syncHud,
     getActiveEntry,
     mountAbort: null,
@@ -182,6 +209,7 @@ export const createStage3dController = (els, hud, syncHud, getActiveEntry) => {
 
   const stop = () => {
     invalidateStage3d(ctx);
+    setStageUnavailable(ctx, false);
     setStageLoading(els, false);
   };
 

@@ -9,6 +9,8 @@ import {
   installDomStubs,
 } from './stage3dHarness.mjs';
 
+const ready = (viewer) => ({ status: 'ready', viewer });
+
 const assertLiveHudUpdates = ({ els, hud, getRenders }, ctrl, tier) => {
   const assertTelemetry = () => {
     assert.equal(els.scrubInput.value, '500');
@@ -55,20 +57,21 @@ const testFirstMountPendingCommands = async () => {
   const deferred = Promise.withResolvers();
   let mountOpts = null;
   const ctrl = createMockController({ clips: ['idle', 'run'], lods: ['LOD0', 'LOD1'] });
-  globalThis.window.ashfoxWhenViewer = async () => ({
-    mount: (_host, _href, opts) => {
-      mountOpts = opts;
-      ctrl.bindOnState(opts.onState);
-      opts.onState({
-        loading: true,
-        ready: false,
-        cameraMode: 'orbit',
-        activeClip: '',
-        playing: false,
-      });
-      return deferred.promise;
-    },
-  });
+  globalThis.window.ashfoxWhenViewer = async () =>
+    ready({
+      mount: (_host, _href, opts) => {
+        mountOpts = opts;
+        ctrl.bindOnState(opts.onState);
+        opts.onState({
+          loading: true,
+          ready: false,
+          cameraMode: 'orbit',
+          activeClip: '',
+          playing: false,
+        });
+        return deferred.promise;
+      },
+    });
 
   const harness = createStageHarness();
   const { els, hud, stage3d, setActiveEntry } = harness;
@@ -130,28 +133,29 @@ const testAssetSwitchBlocksPreviousController = async () => {
   let firstOnState = null;
   let secondOnState = null;
 
-  globalThis.window.ashfoxWhenViewer = async () => ({
-    mount: (_host, _href, opts) => {
-      mountCount += 1;
-      if (mountCount === 1) {
-        firstOnState = opts.onState;
-        reusedCtrl.bindOnState(opts.onState);
-        return firstMount.promise;
-      }
-      secondOnState = opts.onState;
-      // Simulate a reused controller emitting stale orbit state while loading a fly-mode world.
-      opts.onState({
-        loading: true,
-        ready: false,
-        cameraMode: 'orbit',
-        clips: ['idle'],
-        activeClip: 'idle',
-        availableLods: ['LOD0'],
-        lodMode: 'LOD0',
-      });
-      return secondMount.promise;
-    },
-  });
+  globalThis.window.ashfoxWhenViewer = async () =>
+    ready({
+      mount: (_host, _href, opts) => {
+        mountCount += 1;
+        if (mountCount === 1) {
+          firstOnState = opts.onState;
+          reusedCtrl.bindOnState(opts.onState);
+          return firstMount.promise;
+        }
+        secondOnState = opts.onState;
+        // Simulate a reused controller emitting stale orbit state while loading a fly-mode world.
+        opts.onState({
+          loading: true,
+          ready: false,
+          cameraMode: 'orbit',
+          clips: ['idle'],
+          activeClip: 'idle',
+          availableLods: ['LOD0'],
+          lodMode: 'LOD0',
+        });
+        return secondMount.promise;
+      },
+    });
 
   const harness = createStageHarness();
   const { els, hud, stage3d, setActiveEntry } = harness;
@@ -262,7 +266,7 @@ const createMountHarness = () => {
       return result;
     },
   };
-  window.ashfoxWhenViewer = async () => viewer;
+  window.ashfoxWhenViewer = async () => ready(viewer);
   return { viewer, loads, promises, controllers };
 };
 
@@ -342,10 +346,10 @@ const testOverlappingReadiness = async (withStaleViewer) => {
   window.ashfoxWhenViewer = () => second.promise;
   setActiveEntry(entryB);
   const p2 = stage3d.load(entryB);
-  second.resolve(viewer);
+  second.resolve(ready(viewer));
   await Promise.resolve();
   loads[0].opts.onProgress(0.4);
-  first.resolve(withStaleViewer ? viewer : null);
+  first.resolve(withStaleViewer ? ready(viewer) : { status: 'unavailable' });
   await p1;
   assert.equal(loads.length, 1, 'stale readiness must never start a mount');
   assert.equal(els.loadingEl.hidden, false);
@@ -369,7 +373,7 @@ const testOverlappingReadiness = async (withStaleViewer) => {
   assert.equal(els.loadingEl.hidden, false);
   assert.equal(els.progressBarEl.style.width, '15%');
 
-  third.resolve(viewer);
+  third.resolve(ready(viewer));
   await Promise.resolve();
   loads[1].finish();
   await p3;
@@ -391,7 +395,7 @@ const testCloseBeforeReadiness = async () => {
   window.ashfoxWhenViewer = () => handshake.promise;
   const pending = stage3d.load(makeEntry('model', 'initial.glb', []));
   stage3d.stop();
-  handshake.resolve(viewer);
+  handshake.resolve(ready(viewer));
   await pending;
   assert.equal(loads.length, 0);
   assert.equal(stage3d.state.controller, null);
