@@ -1,7 +1,7 @@
 import { MAX_STRUCTURE_DIM, type CardinalFacing } from '../../../project/structure/contract';
 import { SUBVOXEL_UNITS_PER_BLOCK, type InteriorPropSpec } from './contract';
 import { authoredPropSizeB, orientLocalBox16, resolvePropPose } from './propsGeo';
-import { rotatedBoxBounds16, type ZoneFootprint } from './zoneRect';
+import { boxCellRange16, boxYawCosSin, rotatedBoxBounds16, type ZoneFootprint } from './zoneRect';
 
 const CW_FACING: readonly CardinalFacing[] = ['north', 'east', 'south', 'west'];
 
@@ -43,9 +43,8 @@ const rotatePointXZ = (
   pz: number,
   deg: number,
 ): readonly [number, number] => {
-  const rad = (deg * Math.PI) / 180;
-  if (Math.abs(rad) <= 1e-4) return [x, z];
-  const [cos, sin] = [Math.cos(rad), Math.sin(rad)];
+  const [cos, sin] = boxYawCosSin(deg);
+  if (cos === 1 && sin === 0) return [x, z];
   return [px + (x - px) * cos - (z - pz) * sin, pz + (x - px) * sin + (z - pz) * cos];
 };
 
@@ -90,19 +89,17 @@ export const diningChairPoses = (
   });
 };
 
-/** Resolves a local rectangle in the authored prop pose, independent of its actual depth. */
-export const orientedPropFootprint = (
+const orientedPropBox16 = (
   spec: InteriorPropSpec,
   localSizeB: readonly [number, number],
-  facing: CardinalFacing = spec.facing,
-  x: number = spec.at[0],
-  z: number = spec.at[2],
+  facing: CardinalFacing,
+  x: number,
+  z: number,
 ) => {
   const [wB, dB] = authoredPropSizeB(spec);
   const u = SUBVOXEL_UNITS_PER_BLOCK;
   const [w16, d16] = [wB * u, dB * u];
   const pose = resolvePropPose([x, spec.at[1], z], w16, d16, facing, 0, 0, spec.rotation_deg ?? 0);
-  const rot = snapRotateFacing(facing, pose.rotationYDeg);
   const box = orientLocalBox16(
     [0, 0, 0],
     [localSizeB[0] * u, u, localSizeB[1] * u],
@@ -111,11 +108,24 @@ export const orientedPropFootprint = (
     d16,
     facing,
   );
-  const [rx0, rz0, rx1, rz1] = rotatedBoxBounds16({
-    ...box,
-    pivot_16: pose.pivot16,
-    rotation_y_deg: pose.rotationYDeg,
-  });
+  return {
+    box: { ...box, pivot_16: pose.pivot16, rotation_y_deg: pose.rotationYDeg },
+    rotationYDeg: pose.rotationYDeg,
+  };
+};
+
+/** Resolves a local rectangle in the authored prop pose, independent of its actual depth. */
+export const orientedPropFootprint = (
+  spec: InteriorPropSpec,
+  localSizeB: readonly [number, number],
+  facing: CardinalFacing = spec.facing,
+  x: number = spec.at[0],
+  z: number = spec.at[2],
+) => {
+  const u = SUBVOXEL_UNITS_PER_BLOCK;
+  const { box, rotationYDeg } = orientedPropBox16(spec, localSizeB, facing, x, z);
+  const rot = snapRotateFacing(facing, rotationYDeg);
+  const [rx0, rz0, rx1, rz1] = rotatedBoxBounds16(box);
   const bounds = [rx0 / u, rz0 / u, rx1 / u, rz1 / u] as const;
   return { bounds, facing: rot.facing, cardinal: Math.abs(rot.remDeg) <= 1e-4 };
 };
@@ -127,20 +137,9 @@ export const propCellRect = (
   x: number = spec.at[0],
   z: number = spec.at[2],
 ): ZoneFootprint => {
-  const [x0, z0, x1, z1] = orientedPropFootprint(
-    spec,
-    authoredPropSizeB(spec),
-    facing,
-    x,
-    z,
-  ).bounds;
-  const eps = 0.01 / SUBVOXEL_UNITS_PER_BLOCK;
-  return {
-    x0: Math.floor(x0),
-    x1: Math.floor(x1 - eps),
-    z0: Math.floor(z0),
-    z1: Math.floor(z1 - eps),
-  };
+  const { box } = orientedPropBox16(spec, authoredPropSizeB(spec), facing, x, z);
+  const [x0, z0, x1, z1] = boxCellRange16(box);
+  return { x0, x1, z0, z1 };
 };
 
 /** Checks whether a prop's rotated XZ footprint fits inside bounds without enumerating cells. */

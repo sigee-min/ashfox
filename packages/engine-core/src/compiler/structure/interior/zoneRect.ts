@@ -163,16 +163,56 @@ interface RotatableBox16 {
   readonly rotation_y_deg?: number;
 }
 
+/**
+ * Symmetric sub-voxel edge inset applied when converting a rotated AABB into inclusive block
+ * cells. Absorbs IEEE-754 trigonometric roundoff (~1e-12 sub-voxels) on exact grid lines without
+ * masking genuine fractional cell overlaps.
+ */
+const CELL_EDGE_EPS_16 = 1e-6;
+
+const QUARTER_TURN_COS_SIN: readonly (readonly [number, number])[] = [
+  [1, 0],
+  [0, 1],
+  [-1, 0],
+  [0, -1],
+];
+
+const exactQuarterTurn = (deg: number): 0 | 1 | 2 | 3 | null => {
+  if (!Number.isFinite(deg)) return null;
+  const turns = Math.round(deg / 90);
+  if (turns * 90 !== deg) return null;
+  return (((turns % 4) + 4) % 4) as 0 | 1 | 2 | 3;
+};
+
+const quarterTurnBounds16 = (
+  x0: number,
+  z0: number,
+  x1: number,
+  z1: number,
+  px: number,
+  pz: number,
+  turn: 0 | 1 | 2 | 3,
+): readonly [number, number, number, number] => {
+  const [loX, hiX] = x0 <= x1 ? [x0, x1] : [x1, x0];
+  const [loZ, hiZ] = z0 <= z1 ? [z0, z1] : [z1, z0];
+  if (turn === 1) return [px - (hiZ - pz), pz + (loX - px), px - (loZ - pz), pz + (hiX - px)];
+  if (turn === 2) return [px - (hiX - px), pz - (hiZ - pz), px - (loX - px), pz - (loZ - pz)];
+  if (turn === 3) return [px + (loZ - pz), pz - (hiX - px), px + (hiZ - pz), pz - (loX - px)];
+  return [loX, loZ, hiX, hiZ];
+};
+
 /** Computes world XZ sub-voxel AABB [minX, minZ, maxX, maxZ] after Y-rotation around pivot_16. */
 export const rotatedBoxBounds16 = (
   box: RotatableBox16,
 ): readonly [number, number, number, number] => {
   const [x0, , z0] = box.from_16;
   const [x1, , z1] = box.to_16;
-  const rad = ((box.rotation_y_deg ?? 0) * Math.PI) / 180;
-  if (!box.pivot_16 || Math.abs(rad) <= 1e-4) return [x0, z0, x1, z1];
+  const deg = box.rotation_y_deg ?? 0;
+  if (!box.pivot_16) return [x0, z0, x1, z1];
+  const turn = exactQuarterTurn(deg);
   const [px, , pz] = box.pivot_16;
-  const [cos, sin] = [Math.cos(rad), Math.sin(rad)];
+  if (turn !== null) return quarterTurnBounds16(x0, z0, x1, z1, px, pz, turn);
+  const [cos, sin] = boxYawCosSin(deg);
   let [minX, minZ, maxX, maxZ] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const cx of [x0, x1]) {
     for (const cz of [z0, z1]) {
@@ -192,10 +232,10 @@ export const boxCellRange16 = (box: RotatableBox16): readonly [number, number, n
   const u = SUBVOXEL_UNITS_PER_BLOCK;
   const [rx0, rz0, rx1, rz1] = rotatedBoxBounds16(box);
   return [
-    Math.floor(rx0 / u),
-    Math.floor(rz0 / u),
-    Math.floor((rx1 - 0.01) / u),
-    Math.floor((rz1 - 0.01) / u),
+    Math.floor((rx0 + CELL_EDGE_EPS_16) / u),
+    Math.floor((rz0 + CELL_EDGE_EPS_16) / u),
+    Math.floor((rx1 - CELL_EDGE_EPS_16) / u),
+    Math.floor((rz1 - CELL_EDGE_EPS_16) / u),
   ];
 };
 
@@ -310,8 +350,12 @@ export const collectWindowZones = (openings: readonly InteriorOpeningSpan[]): Oc
 };
 
 export const boxYawCosSin = (deg?: number): readonly [number, number] => {
-  const rad = ((deg ?? 0) * Math.PI) / 180;
-  return Math.abs(rad) > 1e-4 ? [Math.cos(rad), Math.sin(rad)] : [1, 0];
+  const angle = deg ?? 0;
+  if (!Number.isFinite(angle)) return [1, 0];
+  const turn = exactQuarterTurn(angle);
+  if (turn !== null) return QUARTER_TURN_COS_SIN[turn]!;
+  const rad = (angle * Math.PI) / 180;
+  return [Math.cos(rad), Math.sin(rad)];
 };
 
 export const rotateBoxCorner = (
