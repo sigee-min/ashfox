@@ -7,6 +7,7 @@ import type {
   ModelColliderSet,
   ModelDamageStateMeta,
   ModelRigMeta,
+  SpriteNineSlice,
 } from '@ashfox/engine-core';
 import type { Artifact, FileRecord } from '../../bundle/contract';
 interface RuntimeAssetBase {
@@ -59,7 +60,7 @@ export type RuntimeAsset = RuntimeAssetBase &
         pixelsPerUnit: number;
         filter: 'nearest' | 'linear';
         /** 9-slice margins in texels, present exactly when the sprite is `ui_9slice`. */
-        nineSlice?: Readonly<{ left: number; right: number; top: number; bottom: number }>;
+        nineSlice?: SpriteNineSlice;
       }>
     | Readonly<{
         kind: 'vfx';

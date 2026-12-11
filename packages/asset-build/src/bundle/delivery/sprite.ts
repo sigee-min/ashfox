@@ -17,8 +17,9 @@ import { appendHooksArtifact, type ProductByKind, type ProductDeliveryStrategy }
 /** Parse and validate a `.sprite.json` sidecar emitted by `spriteDeliveryStrategy`. */
 export const parseSpriteNineSlice = (
   bytes: Uint8Array,
-  bounds?: { readonly width: number; readonly height: number },
+  bounds: { readonly width: number; readonly height: number },
 ): SpriteNineSlice => {
+  if (!bounds) throw new BuildFailure('pack.source', 'Sprite sidecar requires dimensions');
   const parsed: unknown = JSON.parse(decodeUtf8(bytes));
   if (!isClosedContractRecord(parsed) || !hasExactContractKeys(parsed, new Set(['nineSlice']))) {
     throw new BuildFailure('pack.source', 'Invalid sprite sidecar record');
