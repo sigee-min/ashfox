@@ -2,6 +2,10 @@ import { buildPlacementBasements, buildPlacementSubSockets } from './planBasemen
 import type { WorldCompiledParcel, WorldSiteRejection, WorldStructureCatalog } from '../contract';
 import { failWorldBounds, failWorldLayout } from '../../../project/world/parseSpec';
 import {
+  createSettlementAliasAllocator,
+  type SettlementAliasAllocator,
+} from '../../../project/world/parseVillage';
+import {
   doorThresholdOf,
   facingToward,
   measureSiteTerrain,
@@ -308,6 +312,23 @@ const waitsForLanes = (req: BuildingRequest, stage: LaneStage): boolean =>
   buildingRoleProfile(req.role).infill &&
   (stage === 'all_houses' || Math.max(...req.footprint) <= COMPACT_HOUSE_M);
 
+const assertUniqueAuthoredAliases = (requests: readonly BuildingRequest[], file: string): void => {
+  const aliases = createSettlementAliasAllocator();
+  for (const req of requests) {
+    if (!aliases.reserve(req.alias)) {
+      failWorldLayout(file, req.span, 'unique building alias', req.alias);
+    }
+  }
+};
+
+/** Builds the settlement-local alias allocator seeded with every authored alias and parcel ID. */
+export const seedSettlementAliasAllocator = (ctx: SitePlanCtx): SettlementAliasAllocator =>
+  createSettlementAliasAllocator([
+    ...ctx.spec.buildings.map((b) => b.alias),
+    ...ctx.entries.map((e) => e.placement.alias),
+    ...ctx.parcels.map((p) => p.id),
+  ]);
+
 /**
  * Places authored positions, then landmarks on the plaza and main streets. Side lanes thread
  * between what stands at `stage`, and the remaining houses settle along both.
@@ -320,6 +341,7 @@ export const placeRequestedBuildings = (
   addSideStreets: () => void,
 ): UnplacedRequest | null => {
   const { explicit, auto } = collectRequests(ctx.spec, structures, file);
+  assertUniqueAuthoredAliases([...explicit, ...auto], file);
   for (const req of explicit) placeAuthoredRequest(ctx, req, file);
   const rank = (r: BuildingRequest) =>
     buildingRoleProfile(r.role, ctx.zoning.regime).plazaRank ?? 9;

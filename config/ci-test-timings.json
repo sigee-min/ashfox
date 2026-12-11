@@ -308,6 +308,7 @@
       "packages/engine-core/tests/program/vfxpreflight.test.ts": 26,
       "packages/engine-core/tests/program/vfxsim.test.ts": 920,
       "packages/engine-core/tests/program/vfxunits.test.ts": 496,
+      "packages/engine-core/tests/program/villagealias.test.ts": 7104,
       "packages/engine-core/tests/program/villagetrees.test.ts": 42471,
       "packages/engine-core/tests/program/villagetrees2.test.ts": 43959,
       "packages/engine-core/tests/program/voxelkey.test.ts": 5,

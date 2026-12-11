@@ -1,5 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { SourceSpan } from '../../../project/source/contract';
+import type { SettlementAliasAllocator } from '../../../project/world/parseVillage';
 import type {
   WorldSiteRejection,
   WorldStructureCatalog,
@@ -16,7 +17,7 @@ import {
   siteOnFrontage,
   type FrontageStation,
 } from './parcels';
-import { settledPadY, settleOnLot } from './planRequests';
+import { seedSettlementAliasAllocator, settledPadY, settleOnLot } from './planRequests';
 import { SETTLEMENT_TIER_PROFILES } from './profiles';
 import { buildingRoleProfile, districtPenalty } from './roles';
 import { keepsSkyline, type SkylineBuilding } from './skyline';
@@ -59,6 +60,7 @@ const repeatsNeighbor = (ctx: SitePlanCtx, site: SiteBox, id: string): boolean =
 
 interface InfillRun {
   readonly ctx: SitePlanCtx;
+  readonly aliases: SettlementAliasAllocator;
   readonly pool: readonly WorldStructureRef[];
   readonly used: Map<string, number>;
   readonly span: SourceSpan;
@@ -134,29 +136,31 @@ const tryCandidate = (
   ref: WorldStructureRef,
 ): 'placed' | 'vacant' | 'none' => {
   const { ctx } = run;
-  const req: BuildingRequest = {
+  const probeReq: BuildingRequest = {
     structure: ref.id,
     ...(ref.role ? { role: ref.role } : {}),
-    alias: `lot_${ctx.parcels.length + 1}`,
+    alias: '',
     footprint: [ref.size[0], ref.size[2]],
     span: run.span,
     structureRef: ref,
   };
   for (const jog of FRONT_JOGS) {
-    const site = siteOnFrontage(ctx, st, req, jog);
+    const site = siteOnFrontage(ctx, st, probeReq, jog);
     const why = siteRejection(ctx, site);
     if (why === 'street') continue;
     if (why === null) {
       if (!isPadReachable(ctx, site)) return 'none';
       if (!suitsNeighborhood(run, site, ref, st.edge)) return 'none';
-      settleOnLot(ctx, req, site, st.edge);
+      const alias = run.aliases.allocateIndexed('lot');
+      settleOnLot(ctx, { ...probeReq, alias }, site, st.edge);
       run.used.set(ref.id, (run.used.get(ref.id) ?? 0) + 1);
       run.placed += 1;
       return 'placed';
     }
     if (!LEAVES_VACANT.has(why)) return 'none';
-    ctx.parcels.push(cutLot(ctx, site, req.alias, st.edge));
-    run.vacant.push({ id: req.alias, reason: why });
+    const vacantId = run.aliases.allocateIndexed('vacant');
+    ctx.parcels.push(cutLot(ctx, site, vacantId, st.edge));
+    run.vacant.push({ id: vacantId, reason: why });
     return 'vacant';
   }
   return 'none';
@@ -189,6 +193,7 @@ export const infillStreetFronts = (
   const pool = collectInfillPool(structures);
   const run: InfillRun = {
     ctx,
+    aliases: seedSettlementAliasAllocator(ctx),
     pool,
     used: new Map(),
     heights: new Map([...structures.values()].map((ref) => [ref.id, ref.size[1]])),

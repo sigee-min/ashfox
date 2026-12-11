@@ -65,29 +65,66 @@ const parseBuildingHeader = (stmt: AshfoxStatement, file: string): BuildingHeade
   return failWorld(file, stmt.span, BUILDING_SYNTAX, stmt.kind);
 };
 
+/** Single deterministic settlement-local allocator for authored, infill, and vacant-lot IDs. */
+export interface SettlementAliasAllocator {
+  /** Reserves an explicit alias, returning false when already owned in this settlement. */
+  reserve(alias: string): boolean;
+  /** Allocates `base` or `base_2`, `base_3`, ... without colliding with reserved aliases. */
+  allocateNamed(base: string): string;
+  /** Allocates `prefix_1`, `prefix_2`, ... without colliding with reserved aliases. */
+  allocateIndexed(prefix: string): string;
+}
+
+/** Creates one settlement-local alias allocator seeded with any already-owned IDs. */
+export const createSettlementAliasAllocator = (
+  seed: Iterable<string> = [],
+): SettlementAliasAllocator => {
+  const used = new Set<string>(seed);
+  const namedNext = new Map<string, number>();
+  const indexedNext = new Map<string, number>();
+  return {
+    reserve: (alias) => {
+      if (used.has(alias)) return false;
+      used.add(alias);
+      return true;
+    },
+    allocateNamed: (base) => {
+      if (!used.has(base)) {
+        used.add(base);
+        return base;
+      }
+      let suffix = namedNext.get(base) ?? 2;
+      while (used.has(`${base}_${suffix}`)) suffix += 1;
+      const generated = `${base}_${suffix}`;
+      used.add(generated);
+      namedNext.set(base, suffix + 1);
+      return generated;
+    },
+    allocateIndexed: (prefix) => {
+      let index = indexedNext.get(prefix) ?? 1;
+      while (used.has(`${prefix}_${index}`)) index += 1;
+      const generated = `${prefix}_${index}`;
+      used.add(generated);
+      indexedNext.set(prefix, index + 1);
+      return generated;
+    },
+  };
+};
+
 const allocateBuildingAlias = (
   structure: string,
   explicitAlias: string | undefined,
-  usedAliases: Set<string>,
+  aliases: SettlementAliasAllocator,
   span: SourceSpan,
   file: string,
 ): string => {
   if (explicitAlias !== undefined) {
-    if (usedAliases.has(explicitAlias)) {
+    if (!aliases.reserve(explicitAlias)) {
       return failWorld(file, span, 'unique building alias', explicitAlias);
     }
-    usedAliases.add(explicitAlias);
     return explicitAlias;
   }
-  if (!usedAliases.has(structure)) {
-    usedAliases.add(structure);
-    return structure;
-  }
-  let suffix = 2;
-  while (usedAliases.has(`${structure}_${suffix}`)) suffix += 1;
-  const generated = `${structure}_${suffix}`;
-  usedAliases.add(generated);
-  return generated;
+  return aliases.allocateNamed(structure);
 };
 
 type PlacementProps = Pick<WorldVillageBuildingSpec, 'at' | 'offset' | 'facingDeg'>;
@@ -121,7 +158,7 @@ const readTowerFloors = (expr: AshfoxExpr, file: string): number => {
 /** `tower <id> { ... }`: the podium is the placed building; shaft repeats and crown stack on it. */
 const parseTowerBuilding = (
   stmt: AshfoxNamedBlock,
-  usedAliases: Set<string>,
+  aliases: SettlementAliasAllocator,
   file: string,
 ): WorldVillageBuildingSpec => {
   const props = collectWorldProps(stmt.block, file, TOWER_KEYS).exprs;
@@ -138,7 +175,7 @@ const parseTowerBuilding = (
   };
   return {
     structure: podium!,
-    alias: allocateBuildingAlias(podium!, stmt.name!, usedAliases, stmt.span, file),
+    alias: allocateBuildingAlias(podium!, stmt.name!, aliases, stmt.span, file),
     tower,
     ...readPlacementProps(props, stmt.span, file),
     span: stmt.span,
@@ -147,17 +184,17 @@ const parseTowerBuilding = (
 
 const parseSingleBuilding = (
   stmt: AshfoxStatement,
-  usedAliases: Set<string>,
+  aliases: SettlementAliasAllocator,
   file: string,
 ): WorldVillageBuildingSpec => {
-  if (isTowerStmt(stmt)) return parseTowerBuilding(stmt, usedAliases, file);
+  if (isTowerStmt(stmt)) return parseTowerBuilding(stmt, aliases, file);
   const header = parseBuildingHeader(stmt, file);
   const props = header.block ? collectWorldProps(header.block, file, BUILDING_KEYS).exprs : null;
   const placement = readPlacementProps(props, stmt.span, file);
   const alias = allocateBuildingAlias(
     header.structure,
     header.explicitAlias,
-    usedAliases,
+    aliases,
     stmt.span,
     file,
   );
@@ -170,6 +207,6 @@ export const parseBuildingsBlock = (
   file: string,
 ): readonly WorldVillageBuildingSpec[] => {
   if (!block) return [];
-  const usedAliases = new Set<string>();
-  return block.statements.map((stmt) => parseSingleBuilding(stmt, usedAliases, file));
+  const aliases = createSettlementAliasAllocator();
+  return block.statements.map((stmt) => parseSingleBuilding(stmt, aliases, file));
 };
