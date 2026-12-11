@@ -70,16 +70,10 @@ const TILE_STYLE_LIMITS = {
   maxLightCorrelation: 0.4,
 } as const;
 
-type Rgb = readonly [number, number, number];
-
-const rgbAt = (s: TileStyleSurface, i: number): Rgb => [
-  s.rgba[i * 4]!,
-  s.rgba[i * 4 + 1]!,
-  s.rgba[i * 4 + 2]!,
-];
-const lumaOf = ([r, g, b]: Rgb): number => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+const lumaAt = (rgba: Uint8Array, i: number): number =>
+  Math.fround(0.2126 * rgba[i * 4]! + 0.7152 * rgba[i * 4 + 1]! + 0.0722 * rgba[i * 4 + 2]!);
 const lumas = (s: TileStyleSurface): Float32Array =>
-  Float32Array.from({ length: s.size * s.size }, (_, i) => lumaOf(rgbAt(s, i)));
+  Float32Array.from({ length: s.size * s.size }, (_, i) => lumaAt(s.rgba, i));
 const colorKey = (s: TileStyleSurface, i: number): number =>
   (s.rgba[i * 4]! << 16) | (s.rgba[i * 4 + 1]! << 8) | s.rgba[i * 4 + 2]!;
 const wrap = (v: number, n: number): number => ((v % n) + n) % n;
@@ -173,62 +167,67 @@ const longestOutline = (n: number, luma: Float32Array): number => {
   return longest;
 };
 
-const rgbDiff = (a: Rgb, b: Rgb): number =>
-  Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
-
-type Grid = readonly Rgb[];
-const gridOf = (s: TileStyleSurface): Grid =>
-  Array.from({ length: s.size * s.size }, (_, i) => rgbAt(s, i));
-const colPair = (n: number, a: Grid, xa: number, b: Grid, xb: number): number => {
+const linePair = (
+  n: number,
+  a: Uint8Array,
+  aStart: number,
+  b: Uint8Array,
+  bStart: number,
+  stride: number,
+): number => {
   let sum = 0;
-  for (let y = 0; y < n; y += 1) sum += rgbDiff(a[y * n + xa]!, b[y * n + xb]!);
-  return sum / n;
-};
-const rowPair = (n: number, a: Grid, ya: number, b: Grid, yb: number): number => {
-  let sum = 0;
-  for (let x = 0; x < n; x += 1) sum += rgbDiff(a[ya * n + x]!, b[yb * n + x]!);
+  for (let i = 0; i < n; i += 1) {
+    const ai = aStart + i * stride;
+    const bi = bStart + i * stride;
+    sum +=
+      Math.abs(a[ai]! - b[bi]!) +
+      Math.abs(a[ai + 1]! - b[bi + 1]!) +
+      Math.abs(a[ai + 2]! - b[bi + 2]!);
+  }
   return sum / n;
 };
 
 // An edge pair must look like an ordinary interior pair of adjacent lines (p90 of interior diffs).
-const seamRatio = (input: TileStyleInput): number => {
-  const n = input.surface.size;
-  const grid = gridOf(input.surface);
-  const inH: number[] = [];
-  const inV: number[] = [];
+// Steps and offsets are in packed RGBA bytes.
+const seamAlong = (
+  n: number,
+  rgba: Uint8Array,
+  neighbour: Uint8Array,
+  lineStep: number,
+  pixelStep: number,
+): number => {
+  const interior: number[] = [];
   for (let k = 0; k < n - 1; k += 1) {
-    inH.push(colPair(n, grid, k, grid, k + 1));
-    inV.push(rowPair(n, grid, k, grid, k + 1));
+    interior.push(linePair(n, rgba, k * lineStep, rgba, (k + 1) * lineStep, pixelStep));
   }
-  let worst = 0;
-  if (input.right) worst = colPair(n, grid, n - 1, gridOf(input.right), 0) / p90(inH);
-  if (input.below) {
-    worst = Math.max(worst, rowPair(n, grid, n - 1, gridOf(input.below), 0) / p90(inV));
-  }
-  return worst;
+  return linePair(n, rgba, (n - 1) * lineStep, neighbour, 0, pixelStep) / p90(interior);
+};
+
+const seamRatio = (input: TileStyleInput): number => {
+  const { size: n, rgba } = input.surface;
+  const right = input.right ? seamAlong(n, rgba, input.right.rgba, 4, n * 4) : 0;
+  const below = input.below ? seamAlong(n, rgba, input.below.rgba, n * 4, 4) : 0;
+  return Math.max(right, below);
 };
 
 // A whole edge row or column brighter or darker than both its neighbours (inside and across the
 // seam) reads as a line between stacked blocks; it is compared with the same measure inside.
-type Lumas = Float32Array | null;
-// Luminance across the tile edge: out-of-tile coordinates read the continuing neighbour.
+// Luminance across the tile edge: sample only the continuing neighbour's edge, retaining the
+// same float32 precision as the main tile's cached luma grid.
 const edgeSampler =
-  (n: number, luma: Float32Array, [left, right, above, below]: readonly Lumas[]) =>
+  (input: TileStyleInput, luma: Float32Array) =>
   (x: number, y: number): number => {
-    if (x < 0) return left![y * n + x + n]!;
-    if (x >= n) return right![y * n + x - n]!;
-    if (y < 0) return above![(y + n) * n + x]!;
-    if (y >= n) return below![(y - n) * n + x]!;
+    const n = input.surface.size;
+    if (x < 0) return lumaAt(input.left!.rgba, y * n + x + n);
+    if (x >= n) return lumaAt(input.right!.rgba, y * n + x - n);
+    if (y < 0) return lumaAt(input.above!.rgba, (y + n) * n + x);
+    if (y >= n) return lumaAt(input.below!.rgba, (y - n) * n + x);
     return luma[y * n + x]!;
   };
 
 const edgeLineBias = (input: TileStyleInput, luma: Float32Array): number => {
   const n = input.surface.size;
-  const sides = [input.left, input.right, input.above, input.below].map((s) =>
-    s ? lumas(s) : null,
-  );
-  const [left, right, above, below] = sides;
-  const at = edgeSampler(n, luma, sides);
+  const at = edgeSampler(input, luma);
   const rowMean = (y: number): number => {
     let s = 0;
     for (let x = 0; x < n; x += 1) s += at(x, y);
@@ -245,8 +244,8 @@ const edgeLineBias = (input: TileStyleInput, luma: Float32Array): number => {
   const interior: number[] = [];
   for (let k = 1; k < n - 1; k += 1) interior.push(bias(rowMean, k), bias(colMean, k));
   const edges: number[] = [];
-  if (left && right) edges.push(bias(colMean, 0), bias(colMean, n - 1));
-  if (above && below) edges.push(bias(rowMean, 0), bias(rowMean, n - 1));
+  if (input.left && input.right) edges.push(bias(colMean, 0), bias(colMean, n - 1));
+  if (input.above && input.below) edges.push(bias(rowMean, 0), bias(rowMean, n - 1));
   return Math.max(0, ...edges) / Math.max(0.02, p90(interior));
 };
 
