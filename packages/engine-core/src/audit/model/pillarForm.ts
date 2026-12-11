@@ -1,5 +1,10 @@
 import { auditSubmetric, ramp, round2 } from '@ashfox/internal-contracts';
 import type { AssetQualityProfile } from '../../model/compiled';
+import {
+  resolveModelViewAxes,
+  type ModelViewAxes,
+  type ProjectForwardDirection,
+} from '../../model/identity';
 import type { AuditAnatomyReport } from './anatomy';
 import {
   PROFILE_WEIGHTS,
@@ -100,12 +105,13 @@ const silhouetteAndBalanceMetrics = (
   profile: AssetQualityProfile,
   scene: AuditSceneGeometry,
   anatomy: AuditAnatomyReport,
+  axes: ModelViewAxes,
   craft?: CraftFloorReport,
 ): readonly [AuditSubmetric, AuditSubmetric] => {
   const w = PROFILE_WEIGHTS[profile];
   const t = profileFormTargets(profile);
   const count = anatomy.structuralObbs.length;
-  const sil = analyzeSilhouettes(scene.obbs, scene.worldMin, scene.worldMax);
+  const sil = analyzeSilhouettes(scene.obbs, scene.worldMin, scene.worldMax, axes);
   const nonBox = Math.max(0, 1 - sil.avgFillRatio);
   const rawSil =
     0.5 * ramp(nonBox, 0.03, t.nonBoxTarget) +
@@ -150,6 +156,7 @@ const computeFormMetrics = (
   profile: AssetQualityProfile,
   scene: AuditSceneGeometry,
   anatomy: AuditAnatomyReport,
+  axes: ModelViewAxes,
   craft?: CraftFloorReport,
 ): readonly AuditSubmetric[] => {
   const w = PROFILE_WEIGHTS[profile];
@@ -195,7 +202,7 @@ const computeFormMetrics = (
         ? `orthogonal step craft, overlap=${round2(anatomy.overlapPenalty)}, microSpecks=${anatomy.microSpeckCount}.`
         : `${angledCount}/${count} angled cubes/planes (${Math.round(angledShare * 100)}%), taper=${round2(anatomy.taperAndArticulationScore)}.`,
     ),
-    ...silhouetteAndBalanceMetrics(profile, scene, anatomy, craft),
+    ...silhouetteAndBalanceMetrics(profile, scene, anatomy, axes, craft),
   ];
 };
 
@@ -203,10 +210,12 @@ export const evaluateFormPillar = (
   profile: AssetQualityProfile,
   scene: AuditSceneGeometry,
   anatomy: AuditAnatomyReport,
+  forward: ProjectForwardDirection,
   craft?: CraftFloorReport,
 ): { readonly pillar: AuditPillarReport; readonly deductions: readonly AuditDeduction[] } => {
   const w = PROFILE_WEIGHTS[profile];
-  const metrics = computeFormMetrics(profile, scene, anatomy, craft);
+  const axes = resolveModelViewAxes(forward);
+  const metrics = computeFormMetrics(profile, scene, anatomy, axes, craft);
   const overlapDominates = anatomy.overlapPenalty > 0.25;
   const craftDeductions = craft ? craft.deductions.filter((d) => d.pillar === 'form') : [];
   const deductions = [
@@ -239,7 +248,7 @@ export const evaluateFormPillar = (
       metrics[3]!,
       `Weak ${profile === 'creature' ? 'symmetry or ' : ''}base balance (${metrics[3]!.detail}).`,
       profile === 'creature'
-        ? 'Use mirror = x on paired parts and keep center of mass over the base footprint.'
+        ? `Use mirror = ${axes.lateral[0] === 0 ? 'x' : 'z'} on paired parts and keep center of mass over the base footprint.`
         : 'Keep the center of mass over a grounded base footprint and vary part proportions cleanly.',
     ),
   ].filter((d): d is AuditDeduction => d !== null);

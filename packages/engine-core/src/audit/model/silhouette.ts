@@ -1,9 +1,9 @@
 import { compareText } from '@ashfox/internal-contracts';
-import type { Vec3 } from '../../model/identity';
+import type { ModelViewAxes, ModelViewAxis, Vec3 } from '../../model/identity';
 import type { AuditObb } from './primObb';
 
 interface SilhouetteSummary {
-  /** Binary cell occupancy of the front (XY), side (ZY), and top (XZ) projections. */
+  /** Binary cell occupancy of the model-relative front, side, and top projections. */
   readonly views: readonly [Readonly<Uint8Array>, Readonly<Uint8Array>, Readonly<Uint8Array>];
   readonly avgFillRatio: number;
   readonly avgCompactness: number;
@@ -337,18 +337,20 @@ const fillFaceQuad = (grid: Uint8Array, [cx, cy]: Vec2, [ax, ay]: Vec2, [bx, by]
 
 const projectAxis = (
   obb: AuditObb,
-  axisU: 0 | 1 | 2,
-  axisV: 0 | 1 | 2,
+  [axisU, signU]: ModelViewAxis,
+  [axisV, signV]: ModelViewAxis,
   centerU: number,
   centerV: number,
   scale: number,
   grid: Uint8Array,
 ): void => {
-  const cu = GRID * 0.5 + (obb.center[axisU]! - centerU) * scale;
-  const cv = GRID * 0.5 + (obb.center[axisV]! - centerV) * scale;
-  const ex: Vec2 = [obb.ax[axisU]! * obb.half[0] * scale, obb.ax[axisV]! * obb.half[0] * scale];
-  const ey: Vec2 = [obb.ay[axisU]! * obb.half[1] * scale, obb.ay[axisV]! * obb.half[1] * scale];
-  const ez: Vec2 = [obb.az[axisU]! * obb.half[2] * scale, obb.az[axisV]! * obb.half[2] * scale];
+  const scaleU = scale * signU;
+  const scaleV = scale * signV;
+  const cu = GRID * 0.5 + (obb.center[axisU] - centerU) * scaleU;
+  const cv = GRID * 0.5 + (obb.center[axisV] - centerV) * scaleV;
+  const ex: Vec2 = [obb.ax[axisU] * obb.half[0] * scaleU, obb.ax[axisV] * obb.half[0] * scaleV];
+  const ey: Vec2 = [obb.ay[axisU] * obb.half[1] * scaleU, obb.ay[axisV] * obb.half[1] * scaleV];
+  const ez: Vec2 = [obb.az[axisU] * obb.half[2] * scaleU, obb.az[axisV] * obb.half[2] * scaleV];
   for (let s = -1; s <= 1; s += 2) {
     fillFaceQuad(grid, [cu + ex[0] * s, cv + ex[1] * s], ey, ez);
     fillFaceQuad(grid, [cu + ey[0] * s, cv + ey[1] * s], ex, ez);
@@ -423,15 +425,17 @@ const symmetryIoU = (grid: Uint8Array): number => {
 
 const renderViewGrid = (
   obbs: readonly AuditObb[],
-  axisU: 0 | 1 | 2,
-  axisV: 0 | 1 | 2,
+  axisU: ModelViewAxis,
+  axisV: ModelViewAxis,
   worldMin: Vec3,
   worldMax: Vec3,
 ): Uint8Array => {
-  const spanU = Math.max(0.01, worldMax[axisU]! - worldMin[axisU]!);
-  const spanV = Math.max(0.01, worldMax[axisV]! - worldMin[axisV]!);
-  const centerU = (worldMin[axisU]! + worldMax[axisU]!) * 0.5;
-  const centerV = (worldMin[axisV]! + worldMax[axisV]!) * 0.5;
+  const [u] = axisU;
+  const [v] = axisV;
+  const spanU = Math.max(0.01, worldMax[u] - worldMin[u]);
+  const spanV = Math.max(0.01, worldMax[v] - worldMin[v]);
+  const centerU = (worldMin[u] + worldMax[u]) * 0.5;
+  const centerV = (worldMin[v] + worldMax[v]) * 0.5;
   const scale = (GRID - 4) / Math.max(spanU, spanV);
   const grid = new Uint8Array(GRID * GRID);
   for (const obb of obbs) {
@@ -477,10 +481,11 @@ export const analyzeSilhouettes = (
   obbs: readonly AuditObb[],
   worldMin: Vec3,
   worldMax: Vec3,
+  axes: ModelViewAxes,
 ): SilhouetteSummary => {
-  const front = renderViewGrid(obbs, 0, 1, worldMin, worldMax);
-  const side = renderViewGrid(obbs, 2, 1, worldMin, worldMax);
-  const top = renderViewGrid(obbs, 0, 2, worldMin, worldMax);
+  const front = renderViewGrid(obbs, axes.lateral, axes.up, worldMin, worldMax);
+  const side = renderViewGrid(obbs, axes.forward, axes.up, worldMin, worldMax);
+  const top = renderViewGrid(obbs, axes.lateral, axes.forward, worldMin, worldMax);
   const stats = [gridStats(front), gridStats(side), gridStats(top)];
   return {
     views: [front, side, top],

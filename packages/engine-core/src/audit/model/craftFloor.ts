@@ -1,5 +1,6 @@
 import { isExpressionVariantNode, expressionSlotPlacement } from '../../model/expression';
 import type { AssetQualityProfile, CompiledModel } from '../../model/compiled';
+import { resolveModelViewAxes, type ModelViewAxes } from '../../model/identity';
 import type { BoneNode } from '../../model/scene';
 import type { AuditDeduction } from '../contract';
 import { analyzeRasterStats, type AuditRasterStats } from '../raster/rasterStats';
@@ -54,12 +55,6 @@ const isAppropriateWedge = (obb: AuditObb): boolean => {
 /** True when an OBB contributes valid angled sculpting (filtering inappropriate wedges). */
 export const isRewardedAngledPart = (obb: AuditObb): boolean =>
   obb.primKind === 'wedge' ? isAppropriateWedge(obb) : obb.angled || obb.isPlane;
-
-const lateralAxisIndex = (forward: CompiledModel['forward']): 0 | 2 =>
-  forward === 'east' || forward === 'west' ? 2 : 0;
-
-const forwardAxisIndex = (forward: CompiledModel['forward']): 0 | 2 =>
-  forward === 'east' || forward === 'west' ? 0 : 2;
 
 const passCheck = (id: CraftCheckId, summary: string): CraftFloorCheck => ({
   id,
@@ -243,7 +238,7 @@ const measureWingSweep = (wingBones: readonly BoneNode[], wingObbs: readonly Aud
 
 const checkWingedProportions = (
   profile: AssetQualityProfile,
-  model: CompiledModel,
+  axes: ModelViewAxes,
   scene: AuditSceneGeometry,
   bones: readonly BoneNode[],
 ): CraftFloorCheck => {
@@ -251,7 +246,9 @@ const checkWingedProportions = (
   if (profile !== 'creature' || wingBones.length === 0) {
     return passCheck('craft.wingedProportions', 'No winged rig proportions required.');
   }
-  const lat = lateralAxisIndex(model.forward);
+  const {
+    lateral: [lat],
+  } = axes;
   const wingIds = new Set(wingBones.map((b) => b.id));
   const torsoWidth = resolveTorsoWidth(bones, scene, lat);
   const wingObbs = scene.obbs.filter((o) => o.parentId !== null && wingIds.has(o.parentId));
@@ -323,7 +320,7 @@ const legColumnCount = (
 
 const checkLimbCoherence = (
   profile: AssetQualityProfile,
-  model: CompiledModel,
+  axes: ModelViewAxes,
   scene: AuditSceneGeometry,
   bones: readonly BoneNode[],
 ): CraftFloorCheck => {
@@ -333,8 +330,10 @@ const checkLimbCoherence = (
     (b) => /(?:leg|foreleg|hindleg)/i.test(b.id) || /leg/i.test(b.name),
   );
   const hasWings = bones.some((b) => /wing/i.test(b.id) || /wing/i.test(b.name));
-  const lat = lateralAxisIndex(model.forward);
-  const fwd = forwardAxisIndex(model.forward);
+  const {
+    lateral: [lat],
+    forward: [fwd],
+  } = axes;
   const torsoObbs = scene.obbs.filter(
     (o) => !o.isPlane && /(?:torso|body|chest|haunch|pelvis)/i.test(leafName(o.nodeId)),
   );
@@ -426,11 +425,12 @@ export const evaluateCraftFloor = (
 ): CraftFloorReport => {
   const raster = analyzeRasterStats(scene, model.textures);
   const bones = Object.values(model.scene.nodes).filter((n): n is BoneNode => n.kind === 'bone');
+  const axes = resolveModelViewAxes(model.forward);
   const checks: readonly CraftFloorCheck[] = [
     checkPrimitiveAppropriateness(profile, scene.obbs),
     checkEyePlacement(profile, model, scene, bones),
-    checkWingedProportions(profile, model, scene, bones),
-    checkLimbCoherence(profile, model, scene, bones),
+    checkWingedProportions(profile, axes, scene, bones),
+    checkLimbCoherence(profile, axes, scene, bones),
     checkPbrHeadroom(raster.badPbrHeadroomTargets),
     checkSilhouetteLayers(profile, model, scene),
   ];
