@@ -3,7 +3,7 @@ import type { CardinalFacing } from '../../../project/structure/contract';
 import { parseBlockState, type ParsedBlockState } from '../../../project/structure/state';
 import type { StructureGrid } from '../contract';
 import { voxelAt } from '../gridQuery';
-import { connectsShape, ironBarsBoxes, shapeBoxSpecs } from '../mesh/shapes';
+import { ironBarsBoxes, shapeBoxSpecs } from '../mesh/shapes';
 import { describeBlockState, type BlockDescriptor } from '../tiles/blocks';
 
 /**
@@ -79,34 +79,22 @@ const strip = (boxes: readonly LocalBox16[]): readonly LocalBox16[] =>
   boxes.map((b) => ({ from: b.from, to: b.to }));
 
 /** Visible solid boxes of one block; passable blocks have none. */
-const blockSolidBoxes = (
-  desc: BlockDescriptor,
-  state: PhysicsState,
-  conns: readonly boolean[],
-): readonly LocalBox16[] => {
+const blockSolidBoxes = (desc: BlockDescriptor, state: PhysicsState): readonly LocalBox16[] => {
   if (desc.passable || desc.shape === 'air') return [];
   if (desc.shape === 'full') return FULL_BOX;
-  if (desc.shape === 'pane') return strip(ironBarsBoxes(state.parsed.properties, conns));
-  return strip(shapeBoxSpecs(desc, state.parsed, state.facing, conns));
+  if (desc.shape === 'pane') return strip(ironBarsBoxes(state.parsed.properties));
+  return strip(shapeBoxSpecs(desc, state.parsed, state.facing));
 };
 
 /** Collision boxes of one block, from its shape and state; passable blocks have none. */
 export const blockCollisionBoxes = (
   desc: BlockDescriptor,
   state: PhysicsState,
-  conns: readonly boolean[],
 ): readonly LocalBox16[] => {
-  const solids = blockSolidBoxes(desc, state, conns);
+  const solids = blockSolidBoxes(desc, state);
   if (desc.shape === 'fence' || desc.shape === 'wall') return raiseBarrier(solids);
   return BOUNDED_SHAPES.has(desc.shape) ? boundsOf(solids) : solids;
 };
-
-const NEIGHBOR_XZ: readonly (readonly [number, number])[] = [
-  [0, -1],
-  [0, 1],
-  [1, 0],
-  [-1, 0],
-];
 
 type VoxelGrid = Pick<StructureGrid, 'size'> & { readonly voxels: ArrayLike<number> };
 
@@ -123,16 +111,6 @@ const descAt = (
   return v > 0 ? descriptors[v] : undefined;
 };
 
-const cellConnections = (
-  grid: VoxelGrid,
-  descriptors: readonly BlockDescriptor[],
-  shape: BlockDescriptor['shape'],
-  x: number,
-  y: number,
-  z: number,
-): readonly boolean[] =>
-  NEIGHBOR_XZ.map(([dx, dz]) => connectsShape(descAt(grid, descriptors, x + dx, y, z + dz), shape));
-
 /** Collision boxes of the block in one grid cell, with fence/wall/pane arms resolved. */
 export const cellCollisionBoxes = (
   grid: StructureGrid,
@@ -146,8 +124,7 @@ export const cellCollisionBoxes = (
   const v = grid.voxels[(y * d + z) * w + x]!;
   if (v <= 0) return [];
   const desc = descriptors[v]!;
-  const conns = cellConnections(grid, descriptors, desc.shape, x, y, z);
-  return blockCollisionBoxes(desc, states[v]!, conns);
+  return blockCollisionBoxes(desc, states[v]!);
 };
 
 /** Reads the visible solid boxes of a grid cell; empty, passable and outside cells have none. */
@@ -163,8 +140,7 @@ export const gridCellSolids = (
     const v = voxelAt(grid, x, y, z);
     if (v <= 0) return [];
     const desc = descriptors[v]!;
-    const conns = cellConnections(grid, descriptors, desc.shape, x, y, z);
-    return blockSolidBoxes(desc, states[v]!, conns);
+    return blockSolidBoxes(desc, states[v]!);
   };
 };
 
