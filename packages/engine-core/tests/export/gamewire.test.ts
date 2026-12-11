@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import * as THREE from 'three';
 import { generateRuntimeSdk } from '../../src';
 import { buildGodotWire } from '../../src/sdk/godot/worldWire';
@@ -314,6 +317,42 @@ const testSoundDuration = async (gd: string, cs: string): Promise<void> => {
   testPackRejectedSoundDuration();
 };
 
+const testNativeToolchainRequirement = (): void => {
+  // CI runners are POSIX hosts; isolate PATH so developer installations cannot mask a missing tool.
+  if (process.platform === 'win32') return;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-native-probe-'));
+  const previous = { CI: process.env.CI, PATH: process.env.PATH };
+  const writeProbe = (name: string, version: string): void => {
+    fs.writeFileSync(path.join(root, name), '#!/bin/sh\necho "' + version + '"\n', {
+      mode: 0o755,
+    });
+  };
+  const check = (): void => checkNativeWire('', '', []);
+  try {
+    process.env.PATH = root;
+    delete process.env.CI;
+    assert.doesNotThrow(check, 'missing toolchains are allowed locally');
+    process.env.CI = '';
+    assert.throws(check, /CI native wire conformance requires Godot 4/);
+    process.env.CI = 'true';
+    assert.throws(check, /CI native wire conformance requires Godot 4/);
+    writeProbe('godot4', '3.5.3.stable');
+    assert.throws(check, /CI native wire conformance requires Godot 4/);
+    writeProbe('godot4', '4.5.1.stable.official');
+    assert.throws(check, /CI native wire conformance requires \.NET SDK/);
+    writeProbe('dotnet', '');
+    assert.throws(check, /CI native wire conformance requires \.NET SDK/);
+    writeProbe('dotnet', '5.0.408');
+    assert.throws(check, /CI native wire conformance requires \.NET SDK/);
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+};
+
 const testManifestParity = async (): Promise<void> => {
   const gd = buildGodotWire('v4');
   const cs = buildUnityWire('v6');
@@ -364,10 +403,22 @@ const testManifestParity = async (): Promise<void> => {
     /Unsupported native member/,
   );
   checkNativeWire(gd, cs, cases);
+  // CI requires the real engines. Prove a native-only mutation is rejected at the numeric boundary.
+  if (process.env.CI !== undefined) {
+    assert.throws(
+      () => checkNativeWire(gdMutant, cs, [unsafe]),
+      /godot4?: structure unsafe dimension/,
+    );
+    assert.throws(
+      () => checkNativeWire(gd, csMutant, [unsafe]),
+      /dotnet: structure unsafe dimension/,
+    );
+  }
 };
 
 testManifestRoundtrip();
 testSpriteAtlas();
+testNativeToolchainRequirement();
 const pending = Promise.all([testThreeRejectsBeforeLoading(), testManifestParity()]);
 const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
   .__ashfoxEngineTestPromises;

@@ -46,9 +46,30 @@ const run = (
   });
 };
 
-const godot = (root: string, source: string, cases: readonly ManifestCase[]): void => {
-  const command = ['godot4', 'godot'].find((bin) => probe(bin, ['--version'])?.startsWith('4.'));
-  if (!command) return;
+const requireOnCi = (value: string | undefined, toolchain: string): string | undefined => {
+  if (process.env.CI !== undefined)
+    assert.ok(value, `CI native wire conformance requires ${toolchain}`);
+  return value;
+};
+
+const godotCommand = (): string | undefined =>
+  ['godot4', 'godot'].find((bin) => probe(bin, ['--version'])?.startsWith('4.'));
+
+const dotnetFramework = (): string | undefined => {
+  const sdks = probe('dotnet', ['--list-sdks']);
+  const majors = (sdks ?? '')
+    .split('\n')
+    .map((line) => Number(/^\d+/.exec(line)?.[0]))
+    .filter((n) => n >= 6);
+  return majors.length ? `net${Math.max(...majors)}.0` : undefined;
+};
+
+const godot = (
+  root: string,
+  command: string,
+  source: string,
+  cases: readonly ManifestCase[],
+): void => {
   const script = `extends SceneTree\n${source}\n\nfunc _initialize():\n\tvar cases = JSON.parse_string(FileAccess.get_file_as_string("res://corpus.json"))\n\tvar results := []\n\tfor wire in cases:\n\t\tresults.append(AshfoxGameWire.manifest_error(JSON.parse_string(wire)))\n\tprint("${PREFIX}" + JSON.stringify(results))\n\tquit()\n`;
   fs.writeFileSync(
     path.join(root, 'project.godot'),
@@ -58,16 +79,13 @@ const godot = (root: string, source: string, cases: readonly ManifestCase[]): vo
   run(command, ['--headless', '--path', root, '--script', 'wire.gd'], root, cases);
 };
 
-const unity = (root: string, source: string, cases: readonly ManifestCase[]): void => {
+const unity = (
+  root: string,
+  framework: string,
+  source: string,
+  cases: readonly ManifestCase[],
+): void => {
   // The emitted wire reader has no UnityEngine dependency: compile and run its actual C# on .NET.
-  const sdks = probe('dotnet', ['--list-sdks']);
-  if (sdks === null || sdks === '') return;
-  const majors = sdks
-    .split('\n')
-    .map((line) => Number(/^\d+/.exec(line)?.[0]))
-    .filter((n) => n >= 6);
-  if (majors.length === 0) return;
-  const framework = `net${Math.max(...majors)}.0`;
   fs.writeFileSync(
     path.join(root, 'NuGet.Config'),
     '<configuration><packageSources><clear /></packageSources></configuration>',
@@ -87,14 +105,16 @@ const unity = (root: string, source: string, cases: readonly ManifestCase[]): vo
   run('dotnet', ['run', '--project', 'Wire.csproj'], root, cases);
 };
 
-/** CI always runs the source-driven harnesses; native readers are additionally run locally if installed. */
+/** Both native readers are required on CI; local runs use the installed toolchains. */
 export const checkNativeWire = (gd: string, cs: string, cases: readonly ManifestCase[]): void => {
-  if (process.env.CI) return;
+  const command = requireOnCi(godotCommand(), 'Godot 4');
+  const framework = requireOnCi(dotnetFramework(), '.NET SDK 6 or newer');
+  if (!command && !framework) return;
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-native-wire-'));
   try {
     fs.writeFileSync(path.join(root, 'corpus.json'), JSON.stringify(cases.map((c) => c.json)));
-    godot(root, gd, cases);
-    unity(root, cs, cases);
+    if (command) godot(root, command, gd, cases);
+    if (framework) unity(root, framework, cs, cases);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
