@@ -74,6 +74,7 @@ const applyMaterialWetness = (
   );
   // Three uses scene.environmentIntensity for inherited maps. Bind the atmosphere's
   // borrowed PMREM explicitly so this wet material's intensity drives the actual shader.
+  const hadEnv = Boolean(envMap || scene.environment);
   if (!std.envMap) {
     std.envMap = scene.environment;
     std.envMapRotation.copy(scene.environmentRotation);
@@ -81,14 +82,15 @@ const applyMaterialWetness = (
   }
   const wetEnvironmentScale = look.reflections === 'off' ? -1 : 1.25;
   std.envMapIntensity *= 1 + wetEnvironmentScale * look.wetness;
-  std.needsUpdate = true;
+  const envChanged = hadEnv !== Boolean(std.envMap || scene.environment);
+  if (envChanged) std.needsUpdate = true;
   return () => {
     std.color.copy(color);
     std.roughness = roughness;
     std.envMap = envMap;
     std.envMapRotation.copy(envRotation);
     std.envMapIntensity = envIntensity;
-    std.needsUpdate = true;
+    if (envChanged) std.needsUpdate = true;
   };
 };
 

@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import type { mountAshfoxWorldWater } from '../../../library/sdk/three/adapters/v185';
 
+const OBSERVATION_FOG_FRAGMENT = THREE.ShaderChunk.fog_fragment.replace(
+  'mix( gl_FragColor.rgb, fogColor, fogFactor )',
+  'mix( gl_FragColor.rgb, uAshfoxObservationSrgb ? sRGBTransferOETF( vec4( fogColor, 1.0 ) ).rgb : fogColor, fogFactor )',
+);
+if (OBSERVATION_FOG_FRAGMENT === THREE.ShaderChunk.fog_fragment) {
+  throw new Error('Three.js fog_fragment chunk format changed');
+}
+
 /**
  * The direct canvas and the HDR post target differ only in output encoding for
  * world materials. Keep one linear shader program per material and select the
@@ -16,14 +24,24 @@ export class ObservationOutput {
     const key = material.customProgramCacheKey();
     const wrapped: THREE.Material['onBeforeCompile'] = (shader, renderer) => {
       compile.call(material, shader, renderer);
-      if (!shader.fragmentShader.includes('#include <colorspace_fragment>')) return;
+      const hasColorspace = shader.fragmentShader.includes('#include <colorspace_fragment>');
+      const hasFog = shader.fragmentShader.includes('#include <fog_fragment>');
+      if (!hasColorspace && !hasFog) return;
       shader.uniforms.uAshfoxObservationSrgb = this.srgb;
-      shader.fragmentShader =
-        'uniform bool uAshfoxObservationSrgb;\n' +
-        shader.fragmentShader.replace(
+      let fragmentShader = shader.fragmentShader;
+      if (hasColorspace) {
+        fragmentShader = fragmentShader.replace(
           '#include <colorspace_fragment>',
           '#include <colorspace_fragment>\nif (uAshfoxObservationSrgb) gl_FragColor = sRGBTransferOETF(gl_FragColor);',
         );
+      }
+      if (hasFog) {
+        fragmentShader = fragmentShader.replace(
+          '#include <fog_fragment>',
+          OBSERVATION_FOG_FRAGMENT,
+        );
+      }
+      shader.fragmentShader = 'uniform bool uAshfoxObservationSrgb;\n' + fragmentShader;
     };
     material.onBeforeCompile = wrapped;
     material.customProgramCacheKey = () => `${key}|observation-output`;

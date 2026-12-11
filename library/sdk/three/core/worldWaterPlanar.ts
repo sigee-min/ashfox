@@ -51,6 +51,7 @@ export interface AshfoxPlanarWaterController {
     mats: Set<THREE.ShaderMaterial>,
     meshes: Set<THREE.Mesh>,
   ): void;
+  invalidateReflection(): void;
   restoreFog(scene: THREE.Scene): void;
   dispose(scene: THREE.Scene): void;
 }
@@ -296,6 +297,7 @@ export function createAshfoxPlanarWaterController(
   let rtH = 0;
   let lastWaterY: number | undefined;
   let hasCachedRefl = false;
+  let shadowInvalidated = false;
   let lastRenderedWaterY = NaN;
   let reflSkipFrames = 0;
   let lodCache: ReflLodCache | null = null;
@@ -480,13 +482,14 @@ export function createAshfoxPlanarWaterController(
     const prevXr = renderer.xr.enabled;
     const prevSh = renderer.shadowMap.autoUpdate;
     renderer.xr.enabled = false;
-    if (!firstPass) renderer.shadowMap.autoUpdate = false;
+    if (!firstPass && !shadowInvalidated) renderer.shadowMap.autoUpdate = false;
     try {
       ASHFOX_POM_ENABLE_UNIFORM.value = 0;
       renderer.setRenderTarget(rt);
       renderer.clear();
       renderer.render(scene, reflCam);
     } finally {
+      shadowInvalidated = false;
       ASHFOX_POM_ENABLE_UNIFORM.value = 1;
       renderer.setRenderTarget(prevRT);
       renderer.xr.enabled = prevXr;
@@ -524,6 +527,11 @@ export function createAshfoxPlanarWaterController(
     getWaterGrid: () => grid,
     updateUnderwater,
     renderReflection,
+    invalidateReflection() {
+      hasCachedRefl = false;
+      shadowInvalidated = true;
+      reflSkipFrames = 0;
+    },
     restoreFog,
     dispose(scene) {
       restoreFog(scene);

@@ -126,28 +126,6 @@ const disposeObservationWorld = (root: THREE.Object3D): void => {
   root.removeFromParent();
 };
 
-/** The water controller owns transient reflection/underwater state, not the loaded GLB materials. */
-const captureWater = (root: THREE.Group, atmo: Atmosphere, meshes: readonly THREE.Mesh[]) => {
-  if (meshes.length === 0) return undefined;
-  const originals = meshes.map((mesh) => ({
-    mesh,
-    material: mesh.material,
-    layers: mesh.layers.mask,
-  }));
-  const water = mountAshfoxWorldWater(root);
-  water.update(1.2, atmo.getWaterEnv());
-  return {
-    water,
-    dispose() {
-      water.dispose();
-      for (const { mesh, material, layers } of originals) {
-        mesh.material = material;
-        mesh.layers.mask = layers;
-      }
-    },
-  };
-};
-
 interface WorldRenderHost {
   readonly scene: THREE.Scene;
   readonly renderer: THREE.WebGLRenderer;
@@ -168,6 +146,7 @@ class ObservationWorld {
   private lastShadowView?: string;
   private readonly staticShadows: boolean;
   private readonly waterMeshes: THREE.Mesh[] = [];
+  private water?: ReturnType<typeof mountAshfoxWorldWater>;
 
   constructor(
     readonly manifestUrl: string,
@@ -181,13 +160,10 @@ class ObservationWorld {
     root.traverse((obj) => {
       if (isWorldWaterMesh(obj)) this.waterMeshes.push(obj);
     });
-    // Water renders an additional reflected camera, while residents, animals and vehicles
-    // can animate shadow-casting geometry. Only reuse a static world's exact shadow view.
+    // Residents, animals and vehicles can animate shadow-casting geometry.
+    // Only reuse a static world's exact shadow view.
     this.staticShadows =
-      this.waterMeshes.length === 0 &&
-      !life?.residents.length &&
-      !life?.animals.length &&
-      !life?.vehicles?.length;
+      !life?.residents.length && !life?.animals.length && !life?.vehicles?.length;
   }
 
   static async load(
@@ -234,15 +210,21 @@ class ObservationWorld {
       const first = !this.attached;
       if (first) {
         atmo.attach(this.root, camera);
+        if (this.waterMeshes.length > 0) this.water = mountAshfoxWorldWater(this.root);
         this.attached = true;
-      } else {
+      } else if (life.group.children.length > 0) {
         atmo.prepareRoot(life.group);
       }
       const { stageName, windSpeed } = this.stage.apply(atmo, this.state, payload.stage, look);
+      if (this.water) {
+        if (!first) this.water.invalidateReflection();
+        this.water.update(first ? 1.2 : 0, atmo.getWaterEnv());
+      }
       life.update(1, stageName, { x: windSpeed, z: 0 }, camera.position);
       atmo.updateStill(camera);
       onPrepared?.({ worldRoot: this.root, lifeGroup: life.group });
-      this.output.bindRoot(first || onPrepared ? this.root : life.group);
+      if (first || onPrepared) this.output.bindRoot(this.root);
+      else if (life.group.children.length > 0) this.output.bindRoot(life.group);
       const shadowView = JSON.stringify([
         camera.matrixWorld.elements,
         camera.projectionMatrix.elements,
@@ -264,23 +246,19 @@ class ObservationWorld {
     look: WorldObservationLook,
     windSpeed: number,
   ): void {
-    const { scene, renderer, atmo, post } = this.host;
+    const { scene, renderer, post } = this.host;
     const restoreWetness = applyWorldObservationWetness(this.root, look, scene);
     const rain = createRainStreaks(camera, look.rain, windSpeed, this.rainMaterial);
     if (rain) {
       this.output.bind(this.rainMaterial);
       scene.add(rain);
     }
-    let water: ReturnType<typeof captureWater> | undefined;
     try {
-      water = captureWater(this.root, atmo, this.waterMeshes);
-      for (const mesh of this.waterMeshes) this.output.bindRoot(mesh);
       post.setEnabled(!payload.transparent);
       if (payload.transparent)
-        drawTransparentWorld(renderer, scene, camera, water?.water, this.output);
+        drawTransparentWorld(renderer, scene, camera, this.water, this.output);
       else post.render(camera);
     } finally {
-      water?.dispose();
       if (rain) {
         rain.removeFromParent();
         rain.geometry.dispose();
@@ -290,6 +268,8 @@ class ObservationWorld {
   }
 
   dispose(): void {
+    this.water?.dispose();
+    this.water = undefined;
     this.rainMaterial.dispose();
     this.npcs?.release();
     disposeObservationWorld(this.root);

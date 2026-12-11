@@ -3,9 +3,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { mock } from 'node:test';
+import { build, type BuildOptions } from 'esbuild';
 import { decodePngBytesRgba, type WorldGltfBundle } from '@ashfox/engine-core';
+import { ChromeRenderer } from '../../src/observe/chrome';
 import { prepareObservation, sealObservation } from '../../src/observe/prepare';
 import { runCli } from './support/clispawn';
+
+const { SDK_TEXT_LOADERS } = require('../../../../scripts/shared/sdkLibrary') as {
+  readonly SDK_TEXT_LOADERS: BuildOptions['loader'];
+};
 
 const WORLD = `ashfox 1
 world multiview_probe {
@@ -253,6 +259,45 @@ const checkDistinctSets = async (world: string): Promise<void> => {
   }
 };
 
+const checkFoggedRainNativeSrgb = async (): Promise<void> => {
+  const bundled = await build({
+    entryPoints: [path.join(__dirname, 'support/worldharness.ts')],
+    bundle: true,
+    platform: 'browser',
+    format: 'iife',
+    globalName: 'WorldTextureTest',
+    loader: SDK_TEXT_LOADERS,
+    write: false,
+  });
+  const globals = globalThis as typeof globalThis & { ASHFOX_OBSERVER_BUNDLE?: string };
+  const previousBundle = globals.ASHFOX_OBSERVER_BUNDLE;
+  const browser = new ChromeRenderer();
+  try {
+    globals.ASHFOX_OBSERVER_BUNDLE = bundled.outputFiles[0]!.text;
+    await browser.start();
+    const result = (await browser.evaluate(
+      'WorldTextureTest.verifyFoggedRainTransparentSrgb()',
+    )) as {
+      readonly foregroundPixels: number;
+      readonly fogShiftMax: number;
+      readonly maxChannelDelta: number;
+    };
+    assert.ok(result.foregroundPixels > 50, 'fogged rain reference has visible foreground pixels');
+    assert.ok(
+      result.fogShiftMax >= 15,
+      `expected active fog color shift, got ${result.fogShiftMax}`,
+    );
+    assert.ok(
+      result.maxChannelDelta <= 1,
+      `ObservationOutput fogged transparent rain diverged from native sRGB by ${result.maxChannelDelta}`,
+    );
+  } finally {
+    if (previousBundle === undefined) delete globals.ASHFOX_OBSERVER_BUNDLE;
+    else globals.ASHFOX_OBSERVER_BUNDLE = previousBundle;
+    await browser.close();
+  }
+};
+
 const runTests = async (): Promise<void> => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-multiview-'));
   try {
@@ -260,6 +305,7 @@ const runTests = async (): Promise<void> => {
     fs.writeFileSync(world, WORLD);
     checkUsageErrors(world, root);
     await checkDistinctSets(world);
+    await checkFoggedRainNativeSrgb();
     const output = path.join(root, 'views');
     checkTrace(renderTraced(world, output));
     checkParity(world, root, output);
