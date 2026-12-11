@@ -34,7 +34,7 @@ import {
   type LeafBlockMeshBuffer,
 } from './worldLeafBlocks';
 import { bakeLightField, sampleQuadLightBake, type LightBakeField } from './worldLightBake';
-import { blockLightReaches } from './worldBlockLight';
+import { blockLightReaches, blockOwnerRadius } from './worldBlockLight';
 import { fillDownsampledColumnScratch, type RegionDownsample } from './worldPyramid';
 import { emitChunkSubVoxels } from './worldSubVoxel';
 import {
@@ -86,6 +86,7 @@ const coarsePipeline = (
 ): RegionPipeline => ({
   key: `coarse:${n}:${stepM}:${downsample.mode}:${downsample.layerM}:${downsample.baseStepM}`,
   spanM: n * stepM,
+  lightRadius: blockOwnerRadius(n, stepM),
   prepare: (originX, originZ) => {
     const scratch = ensureChunkColumnScratch(null, (n + 2) * (n + 2));
     fillDownsampledColumnScratch(product, originX, originZ, stepM, n, downsample, scratch);
@@ -109,6 +110,7 @@ const coarsePipeline = (
 const finePipeline = (product: WorldProduct, n: number, step: number): RegionPipeline => ({
   key: `fine:${n}:${step}`,
   spanM: n * step,
+  lightRadius: blockOwnerRadius(n, step),
   prepare: (originX, originZ) => {
     const scratch = ensureChunkColumnScratch(null, (n + 2) * (n + 2));
     fillChunkColumnScratch(product, originX, originZ, step, n, scratch);
@@ -130,9 +132,9 @@ const attachLightBake = (
   terrain: TerrainMeshBuffers,
 ): LightBakeField => {
   const { vol } = region;
-  const tiles = regionNeighbourhood(product, pipeline, vol.originX, vol.originZ);
   const seeded = blockLightReaches(product, vol.originX, vol.originZ, vol.n, vol.stepM);
-  const light = bakeLightField(tiles, product, seeded);
+  const owners = regionNeighbourhood(product, pipeline, vol, seeded);
+  const light = bakeLightField(owners, product, seeded);
   terrain.lightSampler = (corners, normal, out) => sampleQuadLightBake(light, corners, normal, out);
   return light;
 };

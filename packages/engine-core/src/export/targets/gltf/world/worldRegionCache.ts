@@ -23,17 +23,33 @@ export interface RegionPipeline {
   /** Identity of the pipeline: step, cell count and sampling. */
   readonly key: string;
   readonly spanM: number;
+  /** Maximum owner radius in chunks at this mesh lattice. */
+  readonly lightRadius: number;
   readonly prepare: (originX: number, originZ: number) => PreparedRegion;
 }
 
-const regions = new WeakMap<WorldProduct, Map<string, PreparedRegion>>();
+/** Owner volumes in a square centred on `vol`, with a row-major tile lattice. */
+export interface OwnerNeighbourhood {
+  readonly vol: ChunkVoxelVolume;
+  readonly radius: number;
+  readonly tiles: readonly (ChunkVoxelVolume | null)[];
+}
 
-/**
- * Regions kept per product: three LODs times three rows of chunks, so a row-major build prepares
- * every region once while its neighbours still need it.
- */
-const regionCapacity = (product: WorldProduct): number =>
-  9 * (product.heightfield.chunksPerAxis + 2);
+export const tileSide = (radius: number): number => 2 * radius + 1;
+
+/** Tile coordinate of chunk-core cell `g`, or `-1` outside the neighbourhood. */
+export const tileOf = (g: number, n: number, radius: number): number => {
+  const t = Math.floor(g / n) + radius;
+  return t < 0 || t >= tileSide(radius) ? -1 : t;
+};
+
+const regions = new WeakMap<WorldProduct, Map<string, Map<string, PreparedRegion>>>();
+
+/** Keep one full neighbourhood of rows per LOD while building in row-major order. */
+const regionCapacity = (product: WorldProduct, pipeline: RegionPipeline): number => {
+  const columns = product.heightfield.chunksPerAxis + 2;
+  return Math.min(columns, tileSide(pipeline.lightRadius)) * columns;
+};
 
 /** The region of `pipeline` at `(originX, originZ)`, prepared once and kept least recently used. */
 export const preparedRegion = (
@@ -42,12 +58,17 @@ export const preparedRegion = (
   originX: number,
   originZ: number,
 ): PreparedRegion => {
-  let byKey = regions.get(product);
+  let byPipeline = regions.get(product);
+  if (!byPipeline) {
+    byPipeline = new Map();
+    regions.set(product, byPipeline);
+  }
+  let byKey = byPipeline.get(pipeline.key);
   if (!byKey) {
     byKey = new Map();
-    regions.set(product, byKey);
+    byPipeline.set(pipeline.key, byKey);
   }
-  const key = `${pipeline.key}@${originX},${originZ}`;
+  const key = `${originX},${originZ}`;
   const hit = byKey.get(key);
   if (hit) {
     byKey.delete(key);
@@ -56,7 +77,7 @@ export const preparedRegion = (
   }
   const region = pipeline.prepare(originX, originZ);
   byKey.set(key, region);
-  const capacity = regionCapacity(product);
+  const capacity = regionCapacity(product, pipeline);
   for (const oldest of byKey.keys()) {
     if (byKey.size <= capacity) break;
     byKey.delete(oldest);
@@ -65,27 +86,32 @@ export const preparedRegion = (
 };
 
 /**
- * Volumes of the 3x3 regions around `(originX, originZ)` (`(dz + 1) * 3 + dx + 1`); a neighbour
- * wholly outside the world is `null`.
+ * Volumes covering `radius` owner chunks around `vol`; owners wholly outside the world are
+ * null. Two cells past the core suffice for unseeded corner samples; seeded chunks read the
+ * full block-light reach.
  */
 export const regionNeighbourhood = (
   product: WorldProduct,
   pipeline: RegionPipeline,
-  originX: number,
-  originZ: number,
-): (ChunkVoxelVolume | null)[] => {
+  vol: ChunkVoxelVolume,
+  seeded: boolean,
+): OwnerNeighbourhood => {
+  const radius = seeded ? pipeline.lightRadius : Math.ceil(2 / vol.n);
   const half = product.heightfield.size * 0.5;
   const span = pipeline.spanM;
   const inside = (o: number): boolean => o + span > -half && o < half;
   const tiles: (ChunkVoxelVolume | null)[] = [];
-  for (let dz = -1; dz <= 1; dz += 1) {
-    for (let dx = -1; dx <= 1; dx += 1) {
-      const [ox, oz] = [originX + dx * span, originZ + dz * span];
-      const own = dx === 0 && dz === 0;
+  for (let dz = -radius; dz <= radius; dz += 1) {
+    for (let dx = -radius; dx <= radius; dx += 1) {
+      const [ox, oz] = [vol.originX + dx * span, vol.originZ + dz * span];
       tiles.push(
-        own || (inside(ox) && inside(oz)) ? preparedRegion(product, pipeline, ox, oz).vol : null,
+        dx === 0 && dz === 0
+          ? vol
+          : inside(ox) && inside(oz)
+            ? preparedRegion(product, pipeline, ox, oz).vol
+            : null,
       );
     }
   }
-  return tiles;
+  return { vol, radius, tiles };
 };

@@ -1,7 +1,7 @@
 /**
  * Block light of `_LIGHT_BAKE` (`a`): a 15-level occlusion-aware flood from emissive cells,
  * lanterns and world light descriptors, on a chunk-local typed-array window over the cells the
- * 3x3 owner chunks around it hold (`worldLightBake`), one block-light reach past the chunk halo.
+ * owner chunks within reach hold (`worldLightBake`), one block-light reach past the chunk halo.
  */
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { WORLD_LIGHT_BAKE } from '../../../../../../../library/sdk/spec/worldManifest';
@@ -10,6 +10,7 @@ import { hasLightEmittersIn } from './worldArchBlocks';
 import type { ChunkVoxelVolume } from './worldChunkVolume';
 import { chunkRegion } from './worldRegion';
 import { caveSegmentHasLantern } from './worldVolDetail';
+import { tileOf, tileSide, type OwnerNeighbourhood } from './worldRegionCache';
 
 const LEVELS = WORLD_LIGHT_BAKE.blockLightLevels;
 
@@ -19,14 +20,15 @@ const blockDecay = (stepM: number): number => Math.max(1, Math.round(stepM));
 /** Cells a block-light seed reaches at `stepM`. */
 const blockReach = (stepM: number): number => Math.ceil(LEVELS / blockDecay(stepM));
 
-/** Tile column (`0..2`) of chunk-core coordinate `g` of a chunk `n` cells wide, or `-1`. */
-export const tileOf = (g: number, n: number): number =>
-  g < -n || g >= 2 * n ? -1 : g < 0 ? 0 : g < n ? 1 : 2;
+/** Cells past the chunk core (one light reach beyond the halo). */
+const blockPad = (stepM: number): number => blockReach(stepM) + 1;
 
-/** A chunk and the owner volumes of the 3x3 chunks around it, as `LightBakeField` holds them. */
-interface BlockSources {
-  readonly vol: ChunkVoxelVolume;
-  readonly tiles: readonly (ChunkVoxelVolume | null)[];
+/** Owner radius in chunks, covering the halo and every possible block-light path. */
+export const blockOwnerRadius = (n: number, stepM: number): number =>
+  Math.ceil(blockPad(stepM) / n);
+
+/** Prepared owners and their aligned vertical offsets in the chunk frame. */
+export interface BlockSources extends OwnerNeighbourhood {
   readonly tileDy: Int32Array;
 }
 
@@ -62,10 +64,7 @@ interface BlockWindow {
 const reachBox = (f: BlockSources): CellBox => {
   const vol = f.vol;
   const reach = blockReach(vol.stepM);
-  const pad = reach + 1;
-  if (pad > vol.n) {
-    throw new Error(`Light bake: block-light reach ${reach} exceeds a ${vol.n}-cell chunk`);
-  }
+  const pad = blockPad(vol.stepM);
   let [lo, hi] = [0, vol.height];
   f.tiles.forEach((o, t) => {
     if (!o) return;
@@ -91,7 +90,12 @@ type SeedSink = (gx: number, ly: number, gz: number) => void;
 /** Emitter cells and lantern sub-voxels in the core of owner tile `t` (`o`), in chunk frame. */
 const ownerSeeds = (f: BlockSources, t: number, o: ChunkVoxelVolume, push: SeedSink): void => {
   const n = f.vol.n;
-  const [ox, oz, dy] = [((t % 3) - 1) * n, (Math.floor(t / 3) - 1) * n, f.tileDy[t]!];
+  const side = tileSide(f.radius);
+  const [ox, oz, dy] = [
+    ((t % side) - f.radius) * n,
+    (Math.floor(t / side) - f.radius) * n,
+    f.tileDy[t]!,
+  ];
   for (const idx of o.lightEmitters) {
     const ly = idx % o.height;
     const col = (idx - ly) / o.height;
@@ -183,6 +187,7 @@ const fillWindowColumn = (
 /** Window over `box` with every column's occupancy read from its owner in `f`. */
 const blockWindow = (f: BlockSources, box: CellBox): BlockWindow => {
   const n = f.vol.n;
+  const side = tileSide(f.radius);
   const [sx, sz, height] = [box.x1 - box.x0, box.z1 - box.z0, box.y1 - box.y0];
   const cells = sx * sz * height;
   const w = {
@@ -196,9 +201,9 @@ const blockWindow = (f: BlockSources, box: CellBox): BlockWindow => {
   for (let wz = 0; wz < sz; wz += 1) {
     for (let wx = 0; wx < sx; wx += 1) {
       const [gx, gz] = [wx + box.x0, wz + box.z0];
-      const [tx, tz] = [tileOf(gx, n), tileOf(gz, n)];
-      const t = tz * 3 + tx;
-      const [opx, opz] = [gx - (tx - 1) * n + 1, gz - (tz - 1) * n + 1];
+      const [tx, tz] = [tileOf(gx, n, f.radius), tileOf(gz, n, f.radius)];
+      const t = tz * side + tx;
+      const [opx, opz] = [gx - (tx - f.radius) * n + 1, gz - (tz - f.radius) * n + 1];
       fillWindowColumn(w, (wz * sx + wx) * height, f.tiles[t]!, opx, opz, f.tileDy[t]!);
     }
   }
@@ -254,13 +259,8 @@ const floodWindow = (w: BlockWindow, queue: Int32Array, seeds: number, decay: nu
  * per cell through air only, so a one-block wall stops it, and returns the levels of the chunk's
  * cells. Returns `null` when nothing in reach emits.
  */
-export const floodBlockLight = (
-  vol: ChunkVoxelVolume,
-  tiles: readonly (ChunkVoxelVolume | null)[],
-  tileDy: Int32Array,
-  product: WorldProduct,
-): Uint8Array | null => {
-  const f = { vol, tiles, tileDy };
+export const floodBlockLight = (f: BlockSources, product: WorldProduct): Uint8Array | null => {
+  const { vol } = f;
   const reach = reachBox(f);
   const seeds = boxSeeds(f, reach, product);
   if (seeds.length === 0) return null;
@@ -329,7 +329,4 @@ export const blockLightReaches = (
   n: number,
   stepM: number,
 ): boolean =>
-  lightSeedsNear(
-    product,
-    chunkRegion(originX, originZ, n * stepM, (blockReach(stepM) + 1) * stepM),
-  );
+  lightSeedsNear(product, chunkRegion(originX, originZ, n * stepM, blockPad(stepM) * stepM));

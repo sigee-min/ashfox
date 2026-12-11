@@ -4,7 +4,7 @@
  * shader decode live in `library/sdk/spec/worldManifest.ts` (`WORLD_LIGHT_BAKE`).
  *
  * Every cell has one owner: the chunk whose core holds it. A chunk's field reads each cell from
- * the prepared volume of its owner among the 3x3 chunks around it (`worldRegionCache`): whether it
+ * the prepared volume of its owner among the chunks within the required owner radius (`worldRegionCache`): whether it
  * is air, the owner's propagated, canopy-attenuated sky light and the bounce of the owner's six
  * neighbours. Block light floods once per chunk over a typed-array window of the owners' cells
  * one block-light reach past the halo. Two adjacent chunks therefore read identical inputs for
@@ -21,7 +21,8 @@ import { SRGB_BYTE_TO_LINEAR } from '../../../../textures/colorSpace';
 import { atlasSlotAlbedoSrgb } from './worldAtlas';
 import type { ChunkVoxelVolume } from './worldChunkVolume';
 import { WORLD_LIGHT_BAKE } from '../../../../../../../library/sdk/spec/worldManifest';
-import { floodBlockLight, tileOf } from './worldBlockLight';
+import { floodBlockLight, type BlockSources } from './worldBlockLight';
+import { tileOf, tileSide, type OwnerNeighbourhood } from './worldRegionCache';
 import { pushCorner, SAMPLE_BYTE_SHIFT } from './worldLightKey';
 
 const BLOCK_SUBDIVISIONS = WORLD_LIGHT_BAKE.blockLightSubdivisions;
@@ -98,13 +99,7 @@ const resetScratch = (s: LightScratch, cells: number): number => {
  * Light field of one emitted chunk. Cells are addressed in the chunk volume's frame
  * (`px = x + 1`, `ly`, `pz = z + 1`), and each is read from its owner in `tiles`.
  */
-export interface LightBakeField {
-  /** The emitted chunk's volume. */
-  readonly vol: ChunkVoxelVolume;
-  /** Owner volumes of the 3x3 chunks around `vol` (`(dz + 1) * 3 + dx + 1`), `null` if none. */
-  readonly tiles: readonly (ChunkVoxelVolume | null)[];
-  /** Owner layer offset per tile: the owner's `ly` is the chunk's `ly` plus `tileDy[t]`. */
-  readonly tileDy: Int32Array;
+export interface LightBakeField extends BlockSources {
   /** Block-light level per `vol` cell, `0..LEVELS`; `null` when no seed is in reach. */
   readonly block: Uint8Array | null;
   /** The scratch holding this field's caches, and the field's generation in it. */
@@ -134,32 +129,32 @@ const inSrc = (src: ChunkVoxelVolume, px: number, ly: number, pz: number): boole
  */
 const ownerCell = (f: LightBakeField, px: number, ly: number, pz: number): number => {
   const n = f.vol.n;
-  const [tx, tz] = [tileOf(px - 1, n), tileOf(pz - 1, n)];
+  const [tx, tz] = [tileOf(px - 1, n, f.radius), tileOf(pz - 1, n, f.radius)];
   if (tx < 0 || tz < 0) return -1;
-  const t = tz * 3 + tx;
+  const t = tz * tileSide(f.radius) + tx;
   const o = f.tiles[t];
   if (!o) return -1;
   const oly = ly + f.tileDy[t]!;
   if (oly < 0 || oly >= o.height) return -1;
   const s = f.scratch;
   s.ownerVol = o;
-  s.ownerPx = px - (tx - 1) * n;
+  s.ownerPx = px - (tx - f.radius) * n;
   s.ownerLy = oly;
-  s.ownerPz = pz - (tz - 1) * n;
+  s.ownerPz = pz - (tz - f.radius) * n;
   return (s.ownerPz * o.stride + s.ownerPx) * o.height + oly;
 };
 
 /**
- * Bakes the light field of the chunk `tiles[4]` from the prepared owner volumes around it
+ * Bakes the light field of the chunk from the prepared owner volumes around it
  * (`regionNeighbourhood`); block light floods only when `seeded` (`blockLightReaches`).
  */
 export const bakeLightField = (
-  tiles: readonly (ChunkVoxelVolume | null)[],
+  owners: OwnerNeighbourhood,
   product: WorldProduct,
   seeded: boolean,
 ): LightBakeField => {
-  const vol = tiles[4]!;
-  const tileDy = new Int32Array(9);
+  const { vol, tiles } = owners;
+  const tileDy = new Int32Array(tiles.length);
   tiles.forEach((o, t) => {
     if (!o) return;
     if (o.n !== vol.n || o.stepM !== vol.stepM || o.stepY !== vol.stepY) {
@@ -170,8 +165,7 @@ export const bakeLightField = (
   const [span, rows] = [vol.stride + 2, vol.height + 2];
   const cells = span * span * rows;
   const field = {
-    vol,
-    tiles,
+    ...owners,
     tileDy,
     block: null as Uint8Array | null,
     scratch: SCRATCH,
@@ -180,7 +174,7 @@ export const bakeLightField = (
     rows,
     cells,
   };
-  if (seeded) field.block = floodBlockLight(vol, tiles, tileDy, product);
+  if (seeded) field.block = floodBlockLight(field, product);
   return field;
 };
 
