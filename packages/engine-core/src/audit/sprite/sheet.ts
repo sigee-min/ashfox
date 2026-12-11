@@ -211,7 +211,7 @@ export function spriteInspectSheetPng(
   const src = sprite.raster.rgba.copy();
   const w = sprite.raster.width;
   const h = sprite.raster.height;
-  if (sprite.profile === 'tile') {
+  if (report.profile === 'tile') {
     drawTilePanels(buf, src, w, h, report);
     drawBadgeRgba(buf, SHEET_SIZE, SHEET_SIZE, 6, 6, 'TILE 1X');
     drawBadgeRgba(buf, SHEET_SIZE, SHEET_SIZE, PANEL_SIZE + 6, 6, '3X3 TILED');

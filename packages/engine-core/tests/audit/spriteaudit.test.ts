@@ -4,6 +4,7 @@ import {
   evaluateSpriteQuality,
   formatSpriteGateFailure,
   parseSpriteSource,
+  SPRITE_PROFILES,
   spriteInspectSheetPng,
 } from '../../src/index';
 
@@ -241,6 +242,57 @@ const decalClipAudit = evaluateSpriteQuality(decalClipped);
 assert.equal(decalClipAudit.passed, false);
 assert.ok(decalClipAudit.hardGates.some((g) => g.id === 'decal_no_border_clip' && !g.passed));
 assert.ok(decalClipAudit.hardGates.some((g) => g.id === 'decal_soft_alpha' && !g.passed));
+
+// 8. Keep raster, telemetry and nine-slice evidence fixed while varying authored
+// and effective profiles independently. Provenance is the only report difference
+// between an authored context and an explicit override to the same profile.
+for (const sprite of [craftedItem, craftedTile, uiPanel]) {
+  for (const profile of SPRITE_PROFILES) {
+    const matching = { ...sprite, profile };
+    const authored = evaluateSpriteQuality(matching);
+    const explicit = evaluateSpriteQuality(matching, { profile });
+    assert.equal(authored.profileSource, 'authored');
+    assert.equal(explicit.profile, profile);
+    assert.deepEqual(explicit, { ...authored, profileSource: 'override' });
+    for (const authoredProfile of SPRITE_PROFILES) {
+      const overridden = evaluateSpriteQuality(
+        { ...sprite, profile: authoredProfile },
+        { profile },
+      );
+      assert.deepEqual(overridden, explicit, `${sprite.id}: ${authoredProfile} -> ${profile}`);
+    }
+  }
+}
+
+// Profile-specific gates must still fail on incompatible evidence even when
+// the authored profile passes.
+const itemAsTile = evaluateSpriteQuality(craftedItem, { profile: 'tile' });
+assert.equal(itemAsTile.passed, false);
+assert.ok(itemAsTile.hardGates.some((g) => g.id === 'non_empty_canvas' && !g.passed));
+const tileAsItem = evaluateSpriteQuality(craftedTile, { profile: 'item' });
+assert.equal(tileAsItem.passed, false);
+assert.ok(tileAsItem.hardGates.some((g) => g.id === 'non_empty_canvas' && !g.passed));
+const itemAsPanel = evaluateSpriteQuality(craftedItem, { profile: 'ui_9slice' });
+assert.ok(itemAsPanel.hardGates.some((g) => g.id === 'nine_slice_margins' && !g.passed));
+
+// 9. The complete PNG (panel geometry, content, labels and score) matches the
+// reported profile in both directions, including the report-only raster input.
+for (const [sprite, profile] of [
+  [craftedItem, 'tile'],
+  [craftedTile, 'item'],
+] as const) {
+  const matching = { ...sprite, profile };
+  const report = evaluateSpriteQuality(sprite, { profile });
+  const expected = Buffer.from(spriteInspectSheetPng(matching));
+  const actual = Buffer.from(spriteInspectSheetPng(sprite, report));
+  const rasterInput = { profile: sprite.profile, raster: sprite.raster };
+  assert.equal(Buffer.compare(actual, expected), 0, `${sprite.id}: ${profile} layout`);
+  assert.equal(
+    Buffer.compare(Buffer.from(spriteInspectSheetPng(rasterInput, report)), expected),
+    0,
+  );
+  assert.notEqual(Buffer.compare(Buffer.from(spriteInspectSheetPng(sprite)), expected), 0);
+}
 
 console.log(
   `sprite audit v3 ok: item=${itemAudit.score} tile=${tileAudit.score} ui=${uiAudit.score} crosshair=${crosshairAudit.score} hud=${hudAudit.score} decal=${decalAudit.score} bad=${badAudit.score}`,

@@ -45,6 +45,7 @@ export interface SpriteAuditDeduction {
 }
 
 export interface SpriteAuditInput {
+  /** Authored profile; used as the audit default when no override is supplied. */
   readonly profile: SpriteProfile;
   readonly nineSlice?: SpriteNineSlice;
   readonly raster: CanonicalTextureRaster;
@@ -52,6 +53,7 @@ export interface SpriteAuditInput {
 }
 
 export interface SpriteAuditOptions {
+  /** Override the profile for every hard gate and scoring pillar. */
   readonly profile?: SpriteProfile;
   readonly threshold?: number;
   readonly settings?: AshfoxSettingsOverride;
@@ -59,6 +61,7 @@ export interface SpriteAuditOptions {
 
 export interface SpriteAuditReport {
   readonly schemaVersion: 1;
+  /** Effective profile, also authoritative for report-driven inspection sheets. */
   readonly profile: SpriteProfile;
   readonly profileSource: AuditProfileSource;
   readonly threshold: number;
