@@ -367,7 +367,7 @@ const compileHorizonWater = (
   mesh: HorizonMesh,
   product: WorldProduct,
 ) => {
-  const slices = splitWaterBuffersByBody(mesh.water, product);
+  const slices = splitWaterBuffersByBody(mesh.water, product, 'horizon');
   const water = slices.length
     ? buildWaterMaterialSlots(writer, 1, 1, 1, undefined, collectWaterBodyMaterialPlans([slices]))
     : null;

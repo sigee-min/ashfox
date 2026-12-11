@@ -211,11 +211,7 @@ const runTests = async (): Promise<void> => {
     readWorldManifest(JSON.parse(frostBundleA.manifestJson)),
   );
   assert.equal(horizonBudget, 11, 'terrain plus two draws for each of five manifest water looks');
-  assert.equal(
-    frostBundleA.horizonDrawCalls,
-    10,
-    'terrain plus five surface and four cascade water draws',
-  );
+  assert.equal(frostBundleA.horizonDrawCalls, 6, 'terrain plus five visible water looks');
   assert.ok(frostBundleA.horizonDrawCalls <= horizonBudget);
   assert.ok(frostBundleA.canopyGlbBytes && frostBundleA.canopyGlbBytes.byteLength > 0);
   const canopyRep = await validator.validateBytes(frostBundleA.canopyGlbBytes);

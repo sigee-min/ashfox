@@ -174,7 +174,6 @@ const splitWaterBuffersByCascade = (
   readonly surface: GreedyMeshBuffers;
   readonly cascade: GreedyMeshBuffers | null;
 } => {
-  if (!hasWaterCascadeGeometry(buf)) return { surface: buf, cascade: null };
   const cascadeAttr = buf.cascade!;
   const uvs = waterPlanarUvs(buf.positions, buf.normals, buf.uvs);
   const surfMap = new Map<number, number>();
@@ -257,12 +256,13 @@ export interface WaterBodyMaterialIndices {
 
 interface WaterBodyBucket {
   readonly bodyIndex: number;
-  readonly isCascade: boolean;
+  isCascade: boolean;
   readonly buf: GreedyMeshBuffers;
   readonly map: Map<number, number>;
 }
 
-const splitSingleWaterBody = (buf: GreedyMeshBuffers): WaterBodySlice[] => {
+const splitSingleWaterBody = (buf: GreedyMeshBuffers, hasCascade: boolean): WaterBodySlice[] => {
+  if (!hasCascade) return [{ bodyIndex: 0, isCascade: false, buf }];
   const split = splitWaterBuffersByCascade(buf);
   const out: WaterBodySlice[] = [];
   if (split.surface.indices.length > 0) {
@@ -276,18 +276,17 @@ const splitSingleWaterBody = (buf: GreedyMeshBuffers): WaterBodySlice[] => {
 
 const getOrCreateWaterBucket = (
   buckets: Map<number, WaterBodyBucket>,
+  key: number,
   bodyIndex: number,
-  isCasc: boolean,
   hasCasc: boolean,
   hasSky: boolean,
   hasExp: boolean,
 ): WaterBodyBucket => {
-  const key = bodyIndex * 2 + (isCasc ? 1 : 0);
   let bucket = buckets.get(key);
   if (!bucket) {
     bucket = {
       bodyIndex,
-      isCascade: isCasc,
+      isCascade: true,
       buf: emptyWaterSlice(hasCasc, hasSky, hasExp),
       map: new Map(),
     };
@@ -297,17 +296,19 @@ const getOrCreateWaterBucket = (
 };
 
 /**
- * Splits a water buffer by `(canonicalLookBodyIndex, isCascade)` into deterministic primitive slices.
- * Bodies sharing one resolved look merge into one draw per chunk LOD; when the world has <= 1
- * distinct look, preserves the single-look fast path.
+ * Batches triangles by canonical look. Chunks split cascades for face culling, while the horizon
+ * shares one draw per look and carries cascade masks as vertex attributes.
  */
 export const splitWaterBuffersByBody = (
   buf: GreedyMeshBuffers | null | undefined,
   product?: WorldProduct,
+  target: 'chunk' | 'horizon' = 'chunk',
 ): readonly WaterBodySlice[] => {
   if (!buf || buf.indices.length === 0) return [];
-  if (!product || !hasDistinctWaterLooks(product)) return splitSingleWaterBody(buf);
+  const lookProduct = product && hasDistinctWaterLooks(product) ? product : undefined;
+  const splitCascades = target === 'chunk';
   const hasCasc = hasWaterCascadeGeometry(buf);
+  if (!lookProduct && (splitCascades || !hasCasc)) return splitSingleWaterBody(buf, hasCasc);
   const hasCascAttr = Boolean(buf.cascade && buf.cascade.length === buf.positions.length);
   const uvs = waterPlanarUvs(buf.positions, buf.normals, buf.uvs);
   const vertCount = buf.positions.length / 3;
@@ -317,8 +318,13 @@ export const splitWaterBuffersByBody = (
   for (let t = 0; t < buf.indices.length; t += 3) {
     const [a, b, c] = [buf.indices[t]!, buf.indices[t + 1]!, buf.indices[t + 2]!];
     const isCasc = hasCasc && isCascadeTriangle(buf.cascade!, a, b, c);
-    const bodyIndex = resolveTriangleWaterBody(buf, product, a, b, c, isCasc, vertCount);
-    const bucket = getOrCreateWaterBucket(buckets, bodyIndex, isCasc, hasCascAttr, hasSky, hasExp);
+    const bodyIndex = lookProduct
+      ? resolveTriangleWaterBody(buf, lookProduct, a, b, c, isCasc, vertCount)
+      : 0;
+    const key = bodyIndex * 2 + Number(splitCascades && isCasc);
+    const bucket = getOrCreateWaterBucket(buckets, key, bodyIndex, hasCascAttr, hasSky, hasExp);
+    // A batch with surface triangles needs the double-sided water material.
+    bucket.isCascade &&= isCasc;
     bucket.buf.indices.push(
       copyWaterVertex(buf, bucket.buf, uvs, a, bucket.map),
       copyWaterVertex(buf, bucket.buf, uvs, b, bucket.map),

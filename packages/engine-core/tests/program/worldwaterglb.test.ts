@@ -247,11 +247,7 @@ const runGlbChecks = async (): Promise<void> => {
   assert.equal(assertWaterPrimitives(bundle.horizonGlbBytes, 'world_horizon.glb'), 1);
   const basinBudget = horizonDrawBudget(world, readWorldManifest(JSON.parse(bundle.manifestJson)));
   assert.equal(basinBudget, 9, 'terrain plus two draws for each of four manifest water looks');
-  assert.equal(
-    bundle.horizonDrawCalls,
-    7,
-    'terrain plus three surface and three cascade water draws',
-  );
+  assert.equal(bundle.horizonDrawCalls, 5, 'terrain plus four visible water looks');
   assert.ok(bundle.horizonDrawCalls <= basinBudget);
   assertGlbWindingMatchesNormals(bundle.horizonGlbBytes, 'world_horizon.glb');
   const horizonRep = await validator.validateBytes(bundle.horizonGlbBytes);
@@ -273,11 +269,7 @@ const runGlbChecks = async (): Promise<void> => {
     readWorldManifest(JSON.parse(oceanBundle.manifestJson)),
   );
   assert.equal(oceanBudget, 7, 'terrain plus two draws for each of three manifest water looks');
-  assert.equal(
-    oceanBundle.horizonDrawCalls,
-    7,
-    'terrain plus three surface and three cascade water draws',
-  );
+  assert.equal(oceanBundle.horizonDrawCalls, 4, 'terrain plus three visible water looks');
   assert.ok(oceanBundle.horizonDrawCalls <= oceanBudget);
   assertGlbWindingMatchesNormals(oceanBundle.horizonGlbBytes, 'ocean_horizon.glb');
 
