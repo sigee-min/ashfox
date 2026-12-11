@@ -334,7 +334,7 @@ Shader "Ashfox/WorldLeafBlock"
             float2 baseUv = gltf ? ActorTextureUv(IN.vActorUv, _MainTex_ST, _MainTex_ActorUv) : IN.uv_MainTex;
             fixed4 c = tex2D(_MainTex, baseUv) * _Color;
             if (!actor || _ActorVertexColor > 0.5) c *= IN.color;
-            if (actor ? _AlphaClip > 0.5 : _IsOpaque < 0.5) clip(c.a - _Cutoff);
+            if (_ActorMaterial > 0.5 ? _AlphaClip > 0.5 : _IsOpaque < 0.5) clip(c.a - _Cutoff);
             float2 mrUv = actor ? ActorTextureUv(IN.vActorUv, _MetallicGlossMap_ST, _MetallicGlossMap_ActorUv) : IN.uv_MainTex;
             fixed4 mg = (!actor || _ActorHasMetallicMap > 0.5) ? tex2D(_MetallicGlossMap, mrUv) : fixed4(1,1,1,1);
             if (actor && _ActorSmoothnessAlbedo > 0.5) mg.a = c.a;
