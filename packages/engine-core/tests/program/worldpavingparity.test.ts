@@ -70,7 +70,8 @@ const PRE_CHANGE_REPAVE_GOLDENS: Readonly<Record<string, GoldenBufferDigests>> =
 };
 
 const PRE_CHANGE_MULTI_VILLAGE_GOLDEN: GoldenBufferDigests = {
-  roadMaskSha256: 'aca72e5d238b3ea85382ecbfeb953abc3acc6ea8637ddb542b952d6d398c479c',
+  // Reseeded for #1164: generated street-tree grates now elevate roadMask to 0.82 atomically.
+  roadMaskSha256: '7d89405711cdb5d1a6ee043cec8f68a5e1d2c4cc29bbc2c3f7e84a551b82222d',
   roadSurfaceSha256: 'e4204a563bc5d035f4db9b65599e8f113c4ef94fbefac976248f59018db8870b',
 };
 
