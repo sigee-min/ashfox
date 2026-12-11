@@ -19,8 +19,9 @@ const runObservationJob = async <T>(
 ): Promise<T> => {
   if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
   const observe: ObservationJob = { snapshot: sealed, action };
-  const result = await runJob<T>(file, { observe }, signal);
-  if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
+  const result = await runJob<T>(file, { observe }, signal).finally(() => {
+    if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
+  });
   if (sourceFile && readObservationFileSnapshot(sourceFile).hash !== sealed.hash)
     throw new BuildFailure('observe.stale', 'Source changed during compilation', 2);
   return result;

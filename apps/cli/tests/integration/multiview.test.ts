@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { mock } from 'node:test';
 import { decodePngBytesRgba, type WorldGltfBundle } from '@ashfox/engine-core';
 import { prepareObservation, sealObservation } from '../../src/observe/prepare';
@@ -323,7 +324,7 @@ const runSigintAtStage = async (
   const outPng = path.join(root, `cancelled-${mode}.png`);
   const child = spawn(
     process.execPath,
-    [CLI, 'render', world, '--view', 'east', '--output', outPng],
+    [CLI, 'render', world, '--view', 'east_edge', '--output', outPng],
     {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
@@ -335,19 +336,19 @@ const runSigintAtStage = async (
       },
     },
   );
+  const stage = mode === 'warmup' ? 'browser ready' : 'payload loaded';
   let stderr = '';
-  let prepared = false;
   let signalled = false;
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', (chunk: string) => {
     stderr += chunk;
-    if (stderr.includes(' prepared\n')) prepared = true;
   });
-  const poll = setInterval(() => {
-    if (signalled || !prepared || !fs.existsSync(stateFile)) return;
-    signalled = true;
-    child.kill('SIGINT');
-  }, 20);
+  const lines = createInterface({ input: child.stderr });
+  lines.on('line', (line) => {
+    // The CLI dispatches the next CDP request before handling SIGINT. The fake browser
+    // records that request and stalls its reply so cancellation has to release it.
+    if (!signalled && traceStage(line) === stage) signalled = child.kill('SIGINT');
+  });
   const deadline = setTimeout(() => {
     child.kill('SIGKILL');
   }, 15_000);
@@ -371,7 +372,7 @@ const runSigintAtStage = async (
     const diag = parseLastErrorJson(stderr);
     return { status, code: diag.error.code };
   } finally {
-    clearInterval(poll);
+    lines.close();
     clearTimeout(deadline);
   }
 };
