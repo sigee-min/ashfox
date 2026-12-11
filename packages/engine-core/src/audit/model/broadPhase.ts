@@ -1,13 +1,18 @@
 import type { Vec3 } from '../../model/identity';
 import type { AuditObb } from './primObb';
 
-export interface ObbBroadPhase {
-  readonly obbs: readonly AuditObb[];
+interface AxisProjection {
   readonly sweepAxis: 0 | 1 | 2;
   readonly order: Readonly<Int32Array>;
   readonly sortedMin: Readonly<Float64Array>;
-  readonly sortedMax: Readonly<Float64Array>;
+  readonly maxByStart: Readonly<Float64Array>;
   readonly prefixMax: Readonly<Float64Array>;
+  readonly sortedEnds: Readonly<Float64Array>;
+}
+
+export interface ObbBroadPhase {
+  readonly obbs: readonly AuditObb[];
+  readonly projections: readonly [AxisProjection, AxisProjection, AxisProjection];
 }
 
 const OTHER_AXES: readonly (readonly [0 | 1 | 2, 0 | 1 | 2])[] = [
@@ -18,44 +23,13 @@ const OTHER_AXES: readonly (readonly [0 | 1 | 2, 0 | 1 | 2])[] = [
 
 const BROAD_PHASE_EPS = 1e-9;
 
-const axisSpread = (obbs: readonly AuditObb[], axis: 0 | 1 | 2): number => {
+const buildProjection = (obbs: readonly AuditObb[], sweepAxis: 0 | 1 | 2): AxisProjection => {
   const n = obbs.length;
-  let sumCenter = 0;
-  let sumSize = 0;
-  for (let i = 0; i < n; i += 1) {
-    const o = obbs[i]!;
-    sumCenter += o.center[axis];
-    sumSize += o.aabbMax[axis] - o.aabbMin[axis];
-  }
-  const meanCenter = sumCenter / n;
-  let varianceSum = 0;
-  for (let i = 0; i < n; i += 1) {
-    const delta = obbs[i]!.center[axis] - meanCenter;
-    varianceSum += delta * delta;
-  }
-  const avgSize = sumSize / n;
-  return varianceSum / n / Math.max(avgSize * avgSize, 1e-6);
-};
-
-const selectSweepAxis = (obbs: readonly AuditObb[]): 0 | 1 | 2 => {
-  if (obbs.length <= 1) return 0;
-  const s0 = axisSpread(obbs, 0);
-  const s1 = axisSpread(obbs, 1);
-  const s2 = axisSpread(obbs, 2);
-  if (s1 > s0 && s1 >= s2) return 1;
-  if (s2 > s0 && s2 > s1) return 2;
-  return 0;
-};
-
-/** Build a read-only axis-sorted sweep broad-phase index shared across rest-OBB audit queries. */
-export const buildObbBroadPhase = (obbs: readonly AuditObb[]): ObbBroadPhase => {
-  const n = obbs.length;
-  const sweepAxis = selectSweepAxis(obbs);
   const order = new Int32Array(n);
   for (let i = 0; i < n; i += 1) order[i] = i;
   order.sort((a, b) => obbs[a]!.aabbMin[sweepAxis] - obbs[b]!.aabbMin[sweepAxis] || a - b);
   const sortedMin = new Float64Array(n);
-  const sortedMax = new Float64Array(n);
+  const maxByStart = new Float64Array(n);
   const prefixMax = new Float64Array(n);
   let runningMax = -Infinity;
   for (let p = 0; p < n; p += 1) {
@@ -63,11 +37,50 @@ export const buildObbBroadPhase = (obbs: readonly AuditObb[]): ObbBroadPhase => 
     const lo = obb.aabbMin[sweepAxis];
     const hi = obb.aabbMax[sweepAxis];
     sortedMin[p] = lo;
-    sortedMax[p] = hi;
+    maxByStart[p] = hi;
     if (hi > runningMax) runningMax = hi;
     prefixMax[p] = runningMax;
   }
-  return { obbs, sweepAxis, order, sortedMin, sortedMax, prefixMax };
+  return {
+    sweepAxis,
+    order,
+    sortedMin,
+    maxByStart,
+    prefixMax,
+    sortedEnds: maxByStart.slice().sort(),
+  };
+};
+
+/** Build all three axis projections once for the margins and boxes of rest-OBB audit queries. */
+export const buildObbBroadPhase = (obbs: readonly AuditObb[]): ObbBroadPhase => ({
+  obbs,
+  projections: [buildProjection(obbs, 0), buildProjection(obbs, 1), buildProjection(obbs, 2)],
+});
+
+// Count projected overlaps in linear time without visiting the pairs. For each end,
+// subtract the starts belonging to that interval and the intervals ending earlier.
+const projectedPairCount = ({ sortedMin, sortedEnds }: AxisProjection, eps: number): number => {
+  let start = 0;
+  let pairs = 0;
+  for (let end = 0; end < sortedEnds.length; end += 1) {
+    const limit = sortedEnds[end]! + eps;
+    while (start < sortedMin.length && sortedMin[start]! <= limit) start += 1;
+    pairs += start - end - 1;
+  }
+  return pairs;
+};
+
+const selectPairProjection = (index: ObbBroadPhase, eps: number): AxisProjection => {
+  let best = index.projections[0];
+  let bestCount = projectedPairCount(best, eps);
+  for (const projection of index.projections.slice(1)) {
+    const count = projectedPairCount(projection, eps);
+    if (count < bestCount) {
+      best = projection;
+      bestCount = count;
+    }
+  }
+  return best;
 };
 
 const otherAxesOverlap = (
@@ -85,7 +98,8 @@ const otherAxesOverlap = (
   bMax[o2] + eps >= aMin[o2];
 
 const scanCandidatesFrom = (
-  index: ObbBroadPhase,
+  obbs: readonly AuditObb[],
+  { order, sortedMin, maxByStart }: AxisProjection,
   startPos: number,
   idxA: number,
   o1: 0 | 1 | 2,
@@ -94,9 +108,8 @@ const scanCandidatesFrom = (
   visit: (idxA: number, idxB: number) => void,
   eligible?: Uint8Array,
 ): void => {
-  const { obbs, order, sortedMin, sortedMax } = index;
   const a = obbs[idxA]!;
-  const limit = sortedMax[startPos]! + eps;
+  const limit = maxByStart[startPos]! + eps;
   for (let j = startPos + 1; j < obbs.length; j += 1) {
     if (sortedMin[j]! > limit) break;
     const idxB = order[j]!;
@@ -115,26 +128,57 @@ export const forEachCandidatePair = (
   visit: (idxA: number, idxB: number) => void,
   eligible?: Uint8Array,
 ): void => {
-  const { obbs, sweepAxis, order } = index;
+  const { obbs } = index;
   if (obbs.length <= 1) return;
-  const [o1, o2] = OTHER_AXES[sweepAxis]!;
   const eps = margin + BROAD_PHASE_EPS;
+  const projection = selectPairProjection(index, eps);
+  const { sweepAxis, order } = projection;
+  const [o1, o2] = OTHER_AXES[sweepAxis]!;
   for (let i = 0; i < obbs.length; i += 1) {
     const idxA = order[i]!;
     if (eligible && eligible[idxA] === 0) continue;
-    scanCandidatesFrom(index, i, idxA, o1, o2, eps, visit, eligible);
+    scanCandidatesFrom(obbs, projection, i, idxA, o1, o2, eps, visit, eligible);
   }
 };
 
-const upperBound = (sorted: Readonly<Float64Array>, limit: number): number => {
+const partitionPoint = (
+  sorted: Readonly<Float64Array>,
+  before: (value: number) => boolean,
+): number => {
   let lo = 0;
   let hi = sorted.length;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
-    if (sorted[mid]! <= limit) lo = mid + 1;
+    if (before(sorted[mid]!)) lo = mid + 1;
     else hi = mid;
   }
-  return lo - 1;
+  return lo;
+};
+
+interface BoxScan {
+  readonly projection: AxisProjection;
+  readonly first: number;
+  readonly end: number;
+}
+
+const boxScan = (projection: AxisProjection, min: Vec3, max: Vec3, eps: number): BoxScan => {
+  const { sweepAxis, sortedMin, prefixMax } = projection;
+  const queryMin = min[sweepAxis] - eps;
+  const queryMax = max[sweepAxis] + eps;
+  const first = partitionPoint(prefixMax, (value) => value < queryMin);
+  const end = partitionPoint(sortedMin, (value) => value <= queryMax);
+  return { projection, first, end };
+};
+
+// The prefix-max range bounds the actual backwards scan, including intervals
+// rejected on the sweep axis. Pick the shortest such range for this query.
+const selectBoxScan = (index: ObbBroadPhase, min: Vec3, max: Vec3, eps: number): BoxScan => {
+  let best = boxScan(index.projections[0], min, max, eps);
+  for (const projection of index.projections.slice(1)) {
+    const scan = boxScan(projection, min, max, eps);
+    if (scan.end - scan.first < best.end - best.first) best = scan;
+  }
+  return best;
 };
 
 /** Visit every indexed OBB whose AABB overlaps `[min, max]` expanded by `margin`. */
@@ -145,15 +189,15 @@ export const forEachBoxCandidate = (
   margin: number,
   visit: (idx: number) => void,
 ): void => {
-  const { obbs, sweepAxis, order, sortedMin, sortedMax, prefixMax } = index;
+  const { obbs } = index;
   if (obbs.length === 0) return;
   const eps = margin + BROAD_PHASE_EPS;
+  const { projection, first, end } = selectBoxScan(index, min, max, eps);
+  const { sweepAxis, order, maxByStart } = projection;
   const [o1, o2] = OTHER_AXES[sweepAxis]!;
   const queryMin = min[sweepAxis] - eps;
-  const hi = upperBound(sortedMin, max[sweepAxis] + eps);
-  for (let p = hi; p >= 0; p -= 1) {
-    if (prefixMax[p]! < queryMin) break;
-    if (sortedMax[p]! < queryMin) continue;
+  for (let p = end - 1; p >= first; p -= 1) {
+    if (maxByStart[p]! < queryMin) continue;
     const idx = order[p]!;
     const b = obbs[idx]!;
     if (otherAxesOverlap(min, max, b.aabbMin, b.aabbMax, o1, o2, eps)) visit(idx);

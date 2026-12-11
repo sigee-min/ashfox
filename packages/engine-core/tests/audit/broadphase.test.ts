@@ -5,6 +5,7 @@ import {
   buildObbBroadPhase,
   forEachBoxCandidate,
   forEachCandidatePair,
+  type ObbBroadPhase,
 } from '../../src/audit/model/broadPhase';
 import type { AuditSceneGeometry } from '../../src/audit/model/geometry';
 import type { AuditObb } from '../../src/audit/model/primObb';
@@ -400,81 +401,98 @@ for (let trial = 0; trial < 30; trial += 1) {
   assert.equal(fixSignature(anatomy.overlapSuggestedFix), expected.firstSig);
 }
 
-// 3. Instrumented spatially separated multi-part fixtures along X, Y, and Z confirm O(local) scaling
-for (const axis of [0, 1, 2] as const) {
-  const count = 200;
-  const separated: AuditObb[] = [];
-  for (let i = 0; i < count; i += 1) {
+const observeReads = <T extends object>(object: T, onRead: (key: string | symbol) => void): T =>
+  new Proxy(object, {
+    get(target, key) {
+      onRead(key);
+      return Reflect.get(target, key, target);
+    },
+  });
+
+const checkLocalScans = (axis: 0 | 1 | 2, count: number, withOutlier: boolean): void => {
+  const at = (id: string, offset: number, half: number): AuditObb => {
     const pos: [number, number, number] = [0, 0, 0];
-    pos[axis] = i * 10;
-    separated.push(makeObb(`part_${i}`, pos[0], pos[1], pos[2], 1.0, 1.0, 1.0));
+    pos[axis] = offset;
+    return makeObb(id, ...pos, half, half, half);
+  };
+  const separated = Array.from({ length: count }, (_, i) => at(`part_${i}`, i * 10, 1));
+  separated.push(at('buried_local', 500, 0.4), at('overlap_local', 1000.3, 0.9));
+  if (withOutlier) {
+    // A distant outlier dominates center variance on an axis with a dense projected row.
+    const pos: [number, number, number] = [0, 0, 0];
+    pos[(axis + 1) % 3] = 100_000;
+    separated.push(makeObb('outlier', ...pos, 1, 1, 1));
   }
-  // Add 1 buried inner cube inside part_50 and 1 overlapping cube near part_100
-  const buriedPos: [number, number, number] = [0, 0, 0];
-  buriedPos[axis] = 50 * 10;
-  separated.push(makeObb('buried_local', buriedPos[0], buriedPos[1], buriedPos[2], 0.4, 0.4, 0.4));
-  const overlapPos: [number, number, number] = [0, 0, 0];
-  overlapPos[axis] = 100 * 10 + 0.3;
-  separated.push(
-    makeObb('overlap_local', overlapPos[0], overlapPos[1], overlapPos[2], 0.9, 0.9, 0.9),
-  );
 
   const index = buildObbBroadPhase(separated);
-  assert.equal(index.sweepAxis, axis);
-
-  let pairVisits = 0;
-  forEachCandidatePair(index, 0.15, () => {
-    pairVisits += 1;
+  let comparisons = 0;
+  // Count indexed endpoint reads, including rejecting comparisons, not just accepted callbacks.
+  const countComparison = (key: string | symbol): void => {
+    if (typeof key === 'string' && /^\d+$/.test(key)) comparisons += 1;
+  };
+  const usedAxes = new Set<number>();
+  const instrument = (projection: ObbBroadPhase['projections'][number]) => ({
+    ...projection,
+    order: observeReads(projection.order, () => usedAxes.add(projection.sweepAxis)),
+    sortedMin: observeReads(projection.sortedMin, countComparison),
+    maxByStart: observeReads(projection.maxByStart, countComparison),
+    sortedEnds: observeReads(projection.sortedEnds, countComparison),
+    prefixMax: observeReads(projection.prefixMax, countComparison),
   });
-  assert.equal(
-    pairVisits,
-    2,
-    `axis ${axis}: expected exactly 2 local candidate pairs, got ${pairVisits}`,
+  const [x, y, z] = index.projections;
+  const measured: ObbBroadPhase = {
+    obbs: separated,
+    projections: [instrument(x), instrument(y), instrument(z)],
+  };
+  for (const margin of [0.02, 0.1, 0.15]) {
+    comparisons = 0;
+    usedAxes.clear();
+    let pairVisits = 0;
+    forEachCandidatePair(measured, margin, () => (pairVisits += 1));
+    // Include all three linear score passes and the local pair sweep.
+    assert.ok(
+      comparisons < 15 * separated.length,
+      `axis ${axis}, count ${count}, margin ${margin}: pair sweep made ${comparisons} endpoint reads`,
+    );
+    assert.equal(pairVisits, 2);
+    assert.deepEqual([...usedAxes], [axis]);
+  }
+  comparisons = 0;
+  for (const [i, obb] of separated.entries()) {
+    let boxVisits = 0;
+    forEachBoxCandidate(measured, obb.aabbMin, obb.aabbMax, 0.1, () => (boxVisits += 1));
+    assert.equal(boxVisits, [50, 100, count, count + 1].includes(i) ? 2 : 1);
+  }
+  // Six binary searches per query plus the actual local scan.
+  assert.ok(
+    comparisons <= separated.length * (6 * Math.ceil(Math.log2(separated.length + 1)) + 3),
+    `axis ${axis}, count ${count}: box queries made ${comparisons} endpoint reads`,
   );
-
-  let boxVisits = 0;
-  const buriedObb = separated[count]!;
-  forEachBoxCandidate(index, buriedObb.aabbMin, buriedObb.aabbMax, 0.1, () => {
-    boxVisits += 1;
-  });
-  assert.equal(
-    boxVisits,
-    2,
-    `axis ${axis}: expected 2 box candidates (self + enclosing), got ${boxVisits}`,
-  );
-
   // Instrument narrow-phase reads on OBB center/corners after index build
   let narrowReads = 0;
-  const instrumented = separated.map((obb) => {
-    const { center, corners } = obb;
-    const proxy: AuditObb = {
-      ...obb,
-      get center() {
-        narrowReads += 1;
-        return center;
-      },
-      get corners() {
-        narrowReads += 1;
-        return corners;
-      },
-    };
-    return proxy;
-  });
-  const instScene: AuditSceneGeometry = {
-    ...makeScene(instrumented),
-    broadPhase: { ...index, obbs: instrumented },
-  };
+  const instrumented = separated.map((obb) =>
+    observeReads(obb, (key) => {
+      if (key === 'center' || key === 'corners') narrowReads += 1;
+    }),
+  );
+  const instScene = { ...makeScene(instrumented), broadPhase: { ...index, obbs: instrumented } };
   narrowReads = 0;
   const instAnatomy = analyzeAnatomy(instScene);
   const instBuried = findBuriedCubes(instScene.broadPhase);
   const instFloating = findFloatingComponents(instScene.broadPhase, 0.15);
   assert.ok(instAnatomy.overlapPenalty > 0);
   assert.deepEqual(instBuried, ['buried_local']);
-  assert.equal(instFloating.length, count);
+  assert.equal(instFloating.length, count + Number(withOutlier));
   assert.ok(
     narrowReads < 500,
-    `axis ${axis}: expected narrow-phase reads << O(N^2) (20301), got ${narrowReads}`,
+    `axis ${axis}, count ${count}: expected local narrow-phase reads, got ${narrowReads}`,
   );
+};
+
+// 3. Pure-axis fixtures and mixed-axis/outlier scenes at increasing sizes.
+for (const axis of [0, 1, 2] as const) {
+  checkLocalScans(axis, 200, false);
+  for (const count of [200, 400]) checkLocalScans(axis, count, true);
 }
 
 console.log('Model audit broad-phase parity and O(local) scaling ok');
