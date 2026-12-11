@@ -178,10 +178,10 @@ const materializeAssetProject = (
   );
   if (diagnostics.length > 0) return deepFreeze({ ok: false as const, diagnostics });
   return sealOpenedAssetProject({
-    id: identity.id,
-    revision: identity.revision,
-    createdAt: identity.createdAt,
-    updatedAt: identity.updatedAt ?? identity.createdAt,
+    id: document.id,
+    revision: document.revision,
+    createdAt: document.createdAt,
+    updatedAt: document.updatedAt,
     workspace,
     entry: { packageName: build.packageName, entryName: build.entryName },
     build,

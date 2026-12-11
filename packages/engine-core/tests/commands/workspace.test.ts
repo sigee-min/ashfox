@@ -22,12 +22,13 @@ const compiled = compileAssetWorkspaceEntry(workspace, entry);
 assert.ok(compiled.ok, compiled.ok ? '' : compiled.diagnostics[0]?.message);
 
 const explicitUpdate = { ...identity, updatedAt: '2026-01-02T12:34:56.789Z' };
-for (const seed of [identity, explicitUpdate]) {
+const undefinedUpdate = { ...identity, updatedAt: undefined };
+for (const seed of [identity, explicitUpdate, undefinedUpdate]) {
   const opened = openAssetProject({ workspace, entry, identity: seed });
   assert.ok(opened.ok, opened.ok ? '' : opened.diagnostics[0]?.message);
   const { project } = opened;
   const { document } = project;
-  const updatedAt = 'updatedAt' in seed ? seed.updatedAt : seed.createdAt;
+  const updatedAt = ('updatedAt' in seed ? seed.updatedAt : undefined) ?? seed.createdAt;
   assert.deepEqual(project.entry, entry);
   assert.deepEqual(project.build, compiled.build);
   assert.equal(project.id, seed.id);
@@ -166,15 +167,21 @@ try {
   assert.equal('compileAssetWorkspaceEntryFromSnapshot' in engineCore, false);
 
   // Invalid command identity precedes even the strict workspace read.
-  readSpy.mock.resetCalls();
-  const badIdentity = openAssetProject({
-    workspace: multipleEntries,
-    entry,
-    identity: { ...identity, id: '' },
-  });
-  assert.equal(readSpy.mock.callCount(), 0);
-  assert.ok(!badIdentity.ok);
-  assert.equal(badIdentity.diagnostics[0]?.code, 'asset-project.invalid-identity');
+  for (const invalidSeed of [
+    { ...identity, id: '' },
+    { ...identity, updatedAt: '' },
+    { ...identity, updatedAt: 'not-a-timestamp' },
+  ]) {
+    readSpy.mock.resetCalls();
+    const badIdentity = openAssetProject({
+      workspace: multipleEntries,
+      entry,
+      identity: invalidSeed,
+    });
+    assert.equal(readSpy.mock.callCount(), 0);
+    assert.ok(!badIdentity.ok);
+    assert.equal(badIdentity.diagnostics[0]?.code, 'asset-project.invalid-identity');
+  }
 
   // Unexpected read exceptions still fail closed at the command boundary.
   readSpy.mock.mockImplementationOnce(() => {

@@ -96,3 +96,26 @@ assert.throws(
     }),
   /Project name/,
 );
+
+const updatedProject = createProjectDocument({
+  id: 'project-updated',
+  name: 'Updated project',
+  revision: 'local-0002',
+  createdAt: ' 2026-07-29T00:00:00.000Z ',
+  updatedAt: ' 2026-07-30T12:00:00.000Z ',
+});
+assert.equal(updatedProject.createdAt, '2026-07-29T00:00:00.000Z');
+assert.equal(updatedProject.updatedAt, '2026-07-30T12:00:00.000Z');
+assert.equal(project.updatedAt, project.createdAt);
+
+assert.throws(
+  () =>
+    createProjectDocument({
+      id: 'project-invalid-updated',
+      name: 'Invalid update',
+      revision: 'local-0003',
+      createdAt: '2026-07-29T00:00:00.000Z',
+      updatedAt: '   ',
+    }),
+  /Update timestamp/,
+);
