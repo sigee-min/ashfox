@@ -5,11 +5,12 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const { readJson } = require('../shared');
 const { names, hash, verify } = require('./artifacts');
 const { isStrictSemVer } = require('./validate');
+const { repository: releaseRepository, repositoryUrl, assetUrl } = require('./repository');
 const { instructions } = require('./instructions');
 
-const buildReleaseBody = (repository, tag, sha, changelog) => {
+const buildReleaseBody = (tag, sha, changelog) => {
   const copy = instructions({
-    cli: `https://github.com/${repository}/releases/download/${tag}/ashfox-cli.tgz`,
+    cli: assetUrl(tag, 'ashfox-cli.tgz'),
     onboarding: true,
     grouped: true,
   });
@@ -67,17 +68,13 @@ const syncReleaseAssets = async (api, base, release, directory, files) => {
 };
 
 const publish = async ({ api, repository, sha, version, directory, changelog }) => {
-  if (
-    !isStrictSemVer(version) ||
-    !/^[a-f0-9]{40}$/.test(sha) ||
-    !/^[\w.-]+\/[\w.-]+$/.test(repository)
-  ) {
+  if (!isStrictSemVer(version) || !/^[a-f0-9]{40}$/.test(sha) || repository !== releaseRepository) {
     throw new Error('Invalid release identity');
   }
   verify(directory);
   const tag = `v${version}`;
   const base = `/repos/${repository}/releases`;
-  const body = buildReleaseBody(repository, tag, sha, changelog);
+  const body = buildReleaseBody(tag, sha, changelog);
   const release = await ensureReleaseRecord(api, { base, tag, sha, version, changelog, body });
   await syncReleaseAssets(api, base, release, directory, [...names, 'SHA256SUMS']);
   if (release.draft) {
@@ -95,7 +92,7 @@ const publish = async ({ api, repository, sha, version, directory, changelog }) 
       );
     }
   }
-  console.log(`Release verified: https://github.com/${repository}/releases/tag/${tag}`);
+  console.log(`Release verified: ${repositoryUrl}/releases/tag/${tag}`);
 };
 
 const releaseNotes = (root, version) => {

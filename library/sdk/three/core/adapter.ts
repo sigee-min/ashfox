@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import type { CSM } from 'three/examples/jsm/csm/CSM.js';
 import type { GLTF, GLTFLoaderPlugin, GLTFParser } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { AmbientTuningSpec } from '../../spec/ambient';
 import type { AtmoTuningSpec } from '../../spec/atmo';
 import type { ThreeVersionAdapter } from '../../spec/runtime';
 import type { WaterTuningSpec } from '../../spec/water';
@@ -92,11 +93,14 @@ export interface ThreeShaderBridge {
   readonly worldSkyFrag: string;
   readonly worldWaterVert: string;
   readonly worldWaterFrag: string;
+  readonly worldParticlesVert: string;
+  readonly worldParticlesFrag: string;
   readonly aerial: ThreeAerialChunks;
   readonly flora: ThreeFloraChunks;
   skyHeader(atmo: AtmoTuningSpec): string;
   waterHeader(water: WaterTuningSpec, atmo: AtmoTuningSpec): string;
   gradeHeader(water: WaterTuningSpec): string;
+  particlesHeader(ambient: AmbientTuningSpec): string;
   patchTerrainArray(
     vertexShader: string,
     fragmentShader: string,

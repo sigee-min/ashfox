@@ -8,7 +8,7 @@ export const contained = (root: string, relative: string): string => {
     throw new BuildFailure('path.invalid', `Invalid relative path: ${relative}`, 2);
   const target = path.resolve(root, relative),
     relation = path.relative(root, target);
-  if (relation.startsWith('..') || path.isAbsolute(relation))
+  if (relation === '..' || relation.startsWith(`..${path.sep}`) || path.isAbsolute(relation))
     throw new BuildFailure('path.escape', relative, 2);
   return target;
 };

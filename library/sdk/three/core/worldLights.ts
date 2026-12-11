@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { WORLD_ATMO_TUNING } from '../../spec/atmo';
 import { threeAdapter } from './adapter';
+import { WorldFrameClock } from './worldFrame';
 import type {
   AshfoxWorldLightFixture,
   AshfoxWorldLoadOptions,
@@ -12,6 +13,25 @@ interface ScheduledLight {
   readonly data: AshfoxWorldNightLight;
   readonly outdoor: boolean;
   readonly phase: number;
+}
+
+interface RankedLight {
+  readonly source: ScheduledLight;
+  distance: number;
+  score: number;
+  order: number;
+  shadowed: boolean;
+}
+
+interface LightRanking {
+  readonly values: (RankedLight | undefined)[];
+  size: number;
+}
+
+interface LightSelectionScratch {
+  readonly ranked: LightRanking;
+  readonly reserved: LightRanking;
+  readonly selected: LightRanking;
 }
 
 interface PointSlot {
@@ -127,7 +147,8 @@ function encloses(source: ScheduledLight, { x, y, z }: THREE.Vector3): boolean {
 }
 
 export function binWorldLights(state: AshfoxWorldStateMeta | undefined) {
-  const bins = new Map<string, ScheduledLight[]>();
+  const bins = new Map<number, Map<number, RankedLight[]>>();
+  let binCount = 0;
   const buildingFixtures = new Set<string>();
   const insert = (data: AshfoxWorldNightLight, outdoor: boolean, field: string) => {
     assertWorldLight(data, field);
@@ -138,21 +159,34 @@ export function binWorldLights(state: AshfoxWorldStateMeta | undefined) {
       buildingFixtures.add(key);
     }
     const [x, , z] = data.position;
-    const key = lightBinKey(Math.floor(x / LIGHT_BIN_METRES), Math.floor(z / LIGHT_BIN_METRES));
-    const source = {
-      data,
-      outdoor,
-      phase: bins.size * 1.61 + data.position[1],
+    const bx = Math.floor(x / LIGHT_BIN_METRES);
+    const bz = Math.floor(z / LIGHT_BIN_METRES);
+    const candidate: RankedLight = {
+      source: { data, outdoor, phase: binCount * 1.61 + data.position[1] },
+      distance: 0,
+      score: 0,
+      order: 0,
+      shadowed: false,
     };
-    const bin = bins.get(key);
-    if (bin) bin.push(source);
-    else bins.set(key, [source]);
+    let row = bins.get(bx);
+    if (!row) {
+      row = new Map();
+      bins.set(bx, row);
+    }
+    let bin = row.get(bz);
+    if (!bin) {
+      bin = [];
+      row.set(bz, bin);
+      binCount += 1;
+    }
+    bin.push(candidate);
   };
   for (const light of state?.nightLights ?? []) insert(light, true, 'nightLights');
   for (const light of state?.interiorLights ?? []) insert(light, false, 'interiorLights');
   for (const light of state?.subterraneanLights ?? []) insert(light, false, 'subterraneanLights');
   return {
     bins,
+    hasLights: () => binCount > 0,
     addInteriorLights(lights: readonly AshfoxWorldNightLight[]) {
       for (const light of lights) insert(light, false, 'interiorLights');
     },
@@ -164,10 +198,6 @@ function mountedFixtureKey(light: AshfoxWorldNightLight): string {
   return `${placement}:${light.position.map((value) => Math.round(value * 1024)).join(',')}`;
 }
 
-function lightBinKey(x: number, z: number): string {
-  return `${x},${z}`;
-}
-
 /** 1 for a light the camera looks at or stands within the reach of, down to `OFF_VIEW_WEIGHT`. */
 function viewWeight(
   source: ScheduledLight,
@@ -177,19 +207,121 @@ function viewWeight(
 ): number {
   if (distance <= effectiveLightRadius(source)) return 1;
   const [x, , z] = source.data.position;
-  const fl = Math.hypot(forward.x, forward.z);
+  const fl = Math.sqrt(forward.x * forward.x + forward.z * forward.z);
   if (fl < 1e-4) return 1;
   const dot = ((x - position.x) * forward.x + (z - position.z) * forward.z) / (fl * distance || 1);
   return OFF_VIEW_WEIGHT + (1 - OFF_VIEW_WEIGHT) * THREE.MathUtils.smoothstep(dot, -0.25, 0.5);
 }
 
-/**
- * The lights worth a point-light slot: every light within `LIGHT_ACTIVE_RANGE_M` of the camera,
- * ranked by distance discounted for fixture priority and for being in view, so street lamps
- * down the avenue ahead keep their slots over lights behind the camera or inside buildings. The
- * nearest indoor or cave fixtures that reach the camera from the room or cave stretch it stands
- * in keep a reserved share of the pool.
- */
+function createLightSelectionScratch(count: number): LightSelectionScratch {
+  const ranking = (): LightRanking => ({
+    values: new Array<RankedLight | undefined>(count),
+    size: 0,
+  });
+  return { ranked: ranking(), reserved: ranking(), selected: ranking() };
+}
+
+function compareLightRank(a: RankedLight, b: RankedLight): number {
+  return a.score - b.score || a.distance - b.distance || a.order - b.order;
+}
+
+function compareLightReserve(a: RankedLight, b: RankedLight): number {
+  return a.distance - b.distance || compareLightRank(a, b);
+}
+
+/** Bounded insertion keeps only the best candidates; all slots are allocated at load time. */
+function insertLightRank(
+  ranking: LightRanking,
+  entry: RankedLight,
+  limit: number,
+  compare: (a: RankedLight, b: RankedLight) => number,
+): void {
+  let i = ranking.size;
+  while (i > 0 && compare(entry, ranking.values[i - 1]!) < 0) i -= 1;
+  if (i >= limit) return;
+  const end = Math.min(ranking.size, limit - 1);
+  for (let j = end; j > i; j -= 1) ranking.values[j] = ranking.values[j - 1];
+  ranking.values[i] = entry;
+  if (ranking.size < limit) ranking.size += 1;
+}
+
+function findRankedLight(
+  ranking: LightRanking,
+  source: ScheduledLight | undefined,
+): RankedLight | undefined {
+  if (!source) return undefined;
+  for (let i = 0; i < ranking.size; i += 1) {
+    const entry = ranking.values[i]!;
+    if (entry.source === source) return entry;
+  }
+  return undefined;
+}
+
+/** Rank nearby fixtures by weighted distance, reserving slots for the viewer's own enclosure. */
+function rankNearbyLights(
+  lightIndex: ReturnType<typeof binWorldLights>,
+  position: THREE.Vector3,
+  forward: THREE.Vector3,
+  count: number,
+  outdoorLevel: number,
+  scratch: LightSelectionScratch,
+): LightRanking {
+  const { ranked, reserved, selected } = scratch;
+  ranked.size = reserved.size = selected.size = 0;
+  if (count === 0 || !lightIndex.hasLights()) return selected;
+  const reach = LIGHT_ACTIVE_RANGE_M;
+  const minX = Math.floor((position.x - reach) / LIGHT_BIN_METRES);
+  const maxX = Math.floor((position.x + reach) / LIGHT_BIN_METRES);
+  const minZ = Math.floor((position.z - reach) / LIGHT_BIN_METRES);
+  const maxZ = Math.floor((position.z + reach) / LIGHT_BIN_METRES);
+  const reserve = Math.min(count, Math.max(1, Math.floor(count / LOCAL_RESERVE_SHARE)));
+  let order = 0;
+  for (let bx = minX; bx <= maxX; bx += 1) {
+    const row = lightIndex.bins.get(bx);
+    if (!row) continue;
+    for (let bz = minZ; bz <= maxZ; bz += 1) {
+      const bin = row.get(bz);
+      if (!bin) continue;
+      for (let i = 0; i < bin.length; i += 1) {
+        const entry = bin[i]!;
+        const source = entry.source;
+        if (source.outdoor && outdoorLevel <= 0) continue;
+        const [x, y, z] = source.data.position;
+        const dx = position.x - x;
+        const dy = position.y - y;
+        const dz = position.z - z;
+        const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (distance >= reach) continue;
+        const weight =
+          FIXTURE_PRIORITY[source.data.fixture] * viewWeight(source, position, forward, distance);
+        entry.distance = distance;
+        entry.score = distance / weight;
+        entry.order = order++;
+        entry.shadowed = false;
+        insertLightRank(ranked, entry, count, compareLightRank);
+        if (
+          !source.outdoor &&
+          distance <= effectiveLightRadius(source) &&
+          encloses(source, position)
+        ) {
+          insertLightRank(reserved, entry, reserve, compareLightReserve);
+        }
+      }
+    }
+  }
+  for (let i = 0; i < reserved.size; i += 1) {
+    insertLightRank(selected, reserved.values[i]!, count, compareLightRank);
+  }
+  for (let i = 0; i < ranked.size && selected.size < count; i += 1) {
+    const entry = ranked.values[i]!;
+    if (!findRankedLight(selected, entry.source)) {
+      insertLightRank(selected, entry, count, compareLightRank);
+    }
+  }
+  return selected;
+}
+
+/** Inspection snapshot of the same ranking used by the runtime pool. */
 export function selectNearbyLights(
   lightIndex: ReturnType<typeof binWorldLights>,
   position: THREE.Vector3,
@@ -197,44 +329,18 @@ export function selectNearbyLights(
   count: number,
   outdoorLevel: number,
 ) {
-  const { bins } = lightIndex;
-  const reach = LIGHT_ACTIVE_RANGE_M;
-  const [minX, maxX] = [position.x - reach, position.x + reach].map((v) =>
-    Math.floor(v / LIGHT_BIN_METRES),
+  const selected = rankNearbyLights(
+    lightIndex,
+    position,
+    forward,
+    count,
+    outdoorLevel,
+    createLightSelectionScratch(count),
   );
-  const [minZ, maxZ] = [position.z - reach, position.z + reach].map((v) =>
-    Math.floor(v / LIGHT_BIN_METRES),
-  );
-  const candidates: { source: ScheduledLight; distance: number; score: number }[] = [];
-  for (let bx = minX!; bx <= maxX!; bx += 1) {
-    for (let bz = minZ!; bz <= maxZ!; bz += 1) {
-      for (const source of bins.get(lightBinKey(bx, bz)) ?? []) {
-        if (source.outdoor && outdoorLevel <= 0) continue;
-        const [x, y, z] = source.data.position;
-        const distance = Math.hypot(position.x - x, position.y - y, position.z - z);
-        if (distance >= reach) continue;
-        const weight =
-          FIXTURE_PRIORITY[source.data.fixture] * viewWeight(source, position, forward, distance);
-        candidates.push({ source, distance, score: distance / weight });
-      }
-    }
-  }
-  candidates.sort((a, b) => a.score - b.score || a.distance - b.distance);
-  const reserve = Math.min(count, Math.max(1, Math.floor(count / LOCAL_RESERVE_SHARE)));
-  const picked = new Set(
-    candidates
-      .filter(
-        ({ source, distance }) =>
-          !source.outdoor && distance <= effectiveLightRadius(source) && encloses(source, position),
-      )
-      .sort((a, b) => a.distance - b.distance)
-      .slice(0, reserve),
-  );
-  for (const candidate of candidates) {
-    if (picked.size >= count) break;
-    picked.add(candidate);
-  }
-  return candidates.filter((candidate) => picked.has(candidate));
+  return Array.from({ length: selected.size }, (_, i) => {
+    const { source, distance, score } = selected.values[i]!;
+    return { source, distance, score };
+  });
 }
 
 function createPointSlot(root: THREE.Group): PointSlot {
@@ -249,13 +355,11 @@ function createPointSlot(root: THREE.Group): PointSlot {
 }
 
 /** The dimmest slot still holding a light the ranking no longer wants, for a better light. */
-function reclaimSlot(
-  slots: readonly PointSlot[],
-  desired: ReadonlyMap<ScheduledLight, number>,
-): PointSlot | undefined {
+function reclaimSlot(slots: readonly PointSlot[], desired: LightRanking): PointSlot | undefined {
   let best: PointSlot | undefined;
-  for (const slot of slots) {
-    if (!slot.source || desired.has(slot.source)) continue;
+  for (let i = 0; i < slots.length; i += 1) {
+    const slot = slots[i]!;
+    if (!slot.source || findRankedLight(desired, slot.source)) continue;
     if (!best || slot.power < best.power) best = slot;
   }
   return best;
@@ -385,12 +489,13 @@ export function createWorldLighting(
   );
   const slots = Array.from({ length: count }, () => createPointSlot(group));
   const index = binWorldLights(state);
+  const selection = createLightSelectionScratch(count);
   const location = new THREE.Vector3();
   const ahead = new THREE.Vector3();
   const windows = new Map<THREE.Material, StagedMaterial>();
   const chunks = new Map<THREE.Object3D, Set<THREE.Material>>();
   let stage = state?.defaultStage ?? 'noon';
-  let elapsed = 0;
+  const lightTime = new WorldFrameClock();
   let initial = true;
   const controller = {
     addInteriorLights: index.addInteriorLights,
@@ -400,33 +505,47 @@ export function createWorldLighting(
     },
     update(camera: THREE.Camera | undefined, dt: number) {
       if (!camera) return;
+      if (dt > 0) lightTime.advance(dt);
+      if (!index.hasLights() || count === 0) {
+        initial = false;
+        return;
+      }
       camera.getWorldPosition(location);
       camera.getWorldDirection(ahead).add(location);
       root.worldToLocal(location);
       root.worldToLocal(ahead).sub(location);
-      elapsed += Math.max(0, dt);
       const outdoor = outdoorLightLevel(stage, state?.atmosphereProfile);
-      const nearby = selectNearbyLights(index, location, ahead, count, outdoor);
-      const desired = new Map(nearby.map(({ source, distance }) => [source, distance]));
-      const assigned = new Set(slots.map((slot) => slot.source));
-      for (const { source } of nearby) {
-        if (assigned.has(source)) continue;
-        const free = slots.find((slot) => !slot.source) ?? reclaimSlot(slots, desired);
+      const nearby = rankNearbyLights(index, location, ahead, count, outdoor, selection);
+      let shadowCount = 0;
+      for (let i = 0; i < nearby.size; i += 1) {
+        const entry = nearby.values[i]!;
+        const source = entry.source;
+        entry.shadowed = source.data.shadow === true && shadowCount < shadows;
+        if (entry.shadowed) shadowCount += 1;
+        let assigned = false;
+        let free: PointSlot | undefined;
+        for (let j = 0; j < slots.length; j += 1) {
+          const slot = slots[j]!;
+          if (slot.source === source) {
+            assigned = true;
+            break;
+          }
+          if (!slot.source && !free) free = slot;
+        }
+        if (assigned) continue;
+        free ??= reclaimSlot(slots, nearby);
         if (!free) break;
         setPointSource(free, source);
         free.power = 0;
       }
       const blend = initial ? 1 : 1 - Math.exp(-Math.max(0, dt) * 8);
       initial = false;
-      const shadowed = new Set(
-        nearby
-          .filter(({ source }) => source.data.shadow)
-          .slice(0, shadows)
-          .map(({ source }) => source),
-      );
-      for (const slot of slots) {
-        updatePointSlot(slot, slot.source && desired.get(slot.source), outdoor, elapsed, blend);
-        slot.light.castShadow = Boolean(slot.source && shadowed.has(slot.source));
+      const elapsed = lightTime.value;
+      for (let i = 0; i < slots.length; i += 1) {
+        const slot = slots[i]!;
+        const entry = findRankedLight(nearby, slot.source);
+        updatePointSlot(slot, entry?.distance, outdoor, elapsed, blend);
+        slot.light.castShadow = Boolean(slot.source && entry?.shadowed);
       }
     },
     bindWindows(part: THREE.Object3D) {

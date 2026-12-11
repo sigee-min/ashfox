@@ -23,7 +23,7 @@ import {
   type BoxBounds6,
   type WallFrame,
 } from './shellTrim';
-import { resolvePartitionDoorway, resolvePartitionSpan } from './zoneRect';
+import { resolvePartitionSpan } from './zoneRect';
 
 export interface VolumeZoneSurface {
   readonly id: string;
@@ -325,7 +325,7 @@ const PARTITION_STYLE_PROPS: Record<PartitionStyle, readonly [string, SubVoxelBo
 
 interface PartitionDoorway {
   readonly from: number;
-  /** Exclusive end of the doorway intersected with the emitted partition span. */
+  /** Exclusive end of the resolved doorway. */
   readonly to: number;
   readonly slide: {
     readonly leafAt: (u: number) => B6;
@@ -341,16 +341,15 @@ interface PartitionGeometry {
   readonly doorway: PartitionDoorway | null;
 }
 
-/** Resolves the actual (clipped) doorway and sliding leaf geometry for emission and interaction. */
+/** Builds sliding leaf geometry from the resolved doorway for emission and interaction. */
 export const resolvePartitionGeometry = (
   room: InteriorRoomInput,
   spec: PartitionVolumeSpec,
 ): PartitionGeometry | null => {
   const span = resolvePartitionSpan(room, spec);
   if (!span) return null;
-  const { doorAt, doorW } = resolvePartitionDoorway(spec);
-  const doorFrom = Math.max(span[0], doorAt);
-  const doorTo = Math.min(span[1] + 1, doorAt + doorW);
+  const doorFrom = spec.doorway_at;
+  const doorTo = doorFrom + spec.doorway_width;
   const [fy, cy] = [(room.bounds_from[1] + 1) * U, room.bounds_to[1] * U];
   const fx = spec.at_pos * U + 7;
   if (!(doorFrom < doorTo)) return { span, fy, cy, fx, doorway: null };

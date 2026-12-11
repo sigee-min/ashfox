@@ -18,6 +18,7 @@ import { moodEmissivePalette } from '../../src/compiler/structure/interior/props
 import { generateInteriorSunShafts } from '../../src/compiler/structure/interior/sunShaft';
 import { shellOf, snapshotOf, solidsOf, solveRoom } from '../support/interior';
 
+const edge_plan = { step: 'south', rail: 'south' } as const;
 const makeRoom = (
   style_dna: StyleDna,
   props: readonly InteriorPropSpec[],
@@ -53,8 +54,8 @@ const makeRoom = (
     },
   ],
   volumes: [
-    { kind: 'platform', id: 'stage', from: [5, 8], size: [2, 2], height_16: 4 },
-    { kind: 'sunken', id: 'pit', from: [5, 5], size: [2, 2], height_16: -4 },
+    { kind: 'platform', id: 'stage', from: [5, 8], size: [2, 2], height_16: 4, edge_plan },
+    { kind: 'sunken', id: 'pit', from: [5, 5], size: [2, 2], height_16: -4, edge_plan },
   ],
   props,
   stories,
@@ -73,7 +74,7 @@ const auditSolvedRoom = (room: InteriorRoomInput) => {
     corbel_blocked_cells: shell.corbel_blocked_cells,
   };
   const sunShafts = generateInteriorSunShafts(solved.resolved_room);
-  const meta = emitPlayableInteriorMeta(solved.resolved_room, ir, solved.hooks);
+  const meta = emitPlayableInteriorMeta(solved.resolved_room, ir, solved.hooks, 'timber_room');
   const audit = evaluateInteriorAudit({
     room: solved.resolved_room,
     ir,
@@ -411,7 +412,7 @@ const testMoodEmissivesAndShellWallFinishing = (): void => {
     circulation,
     solids: solidsOf(shellRoom),
     sunShafts: [],
-    playableMeta: emitPlayableInteriorMeta(shellRoom, advIr, []),
+    playableMeta: emitPlayableInteriorMeta(shellRoom, advIr, [], 'timber_room'),
   });
   assert.equal(advAudit.metrics.floating_block_count, 1);
 };

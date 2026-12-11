@@ -49,6 +49,12 @@ const verifyPublishedFlow = async (run, state) => {
   await run(state.api);
   assert.equal(state.release.draft, false);
   assert.match(state.release.body, /New contract/);
+  assert.ok(
+    state.release.body.includes(
+      'https://github.com/sigee-hub/ashfox/releases/download/v1.2.3/ashfox-cli.tgz',
+    ),
+  );
+  assert.ok(state.calls.some(([url]) => url === '/repos/sigee-hub/ashfox/releases'));
   assert.match(state.release.body, /ashfox --version/);
   assert.match(state.release.body, /ashfox init assets/);
   assert.match(state.release.body, /ashfox doctor/);
@@ -95,7 +101,13 @@ const verifyInterruptionAndErrors = async (run, state, changelog) => {
     /API unavailable/,
   );
   await assert.rejects(
-    publish({ api: fixture().api, repository: 'owner/repo', sha, version: '1.2.3', directory }),
+    publish({
+      api: fixture().api,
+      repository: 'sigee-hub/ashfox',
+      sha,
+      version: '1.2.3',
+      directory,
+    }),
     /changelog entry missing/,
   );
   const mutable = fixture();
@@ -127,7 +139,20 @@ const main = async () => {
   assert.doesNotMatch(changelog, /old history/);
   assert.throws(() => releaseNotes(directory, '9.0.0'), /missing/);
   const run = (api) =>
-    publish({ api, repository: 'owner/repo', sha, version: '1.2.3', directory, changelog });
+    publish({ api, repository: 'sigee-hub/ashfox', sha, version: '1.2.3', directory, changelog });
+  for (const repository of [undefined, 'owner/repo', 'sigee-min/ashfox', 'sigee-hub/other']) {
+    await assert.rejects(
+      publish({
+        api: async () => assert.fail('invalid repository reached API'),
+        repository,
+        sha,
+        version: '1.2.3',
+        directory,
+        changelog,
+      }),
+      /Invalid release identity/,
+    );
+  }
   const state = fixture();
   await verifyPublishedFlow(run, state);
   await verifyInterruptionAndErrors(run, state, changelog);

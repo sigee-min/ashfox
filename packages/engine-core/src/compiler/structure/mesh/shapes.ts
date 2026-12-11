@@ -228,7 +228,6 @@ interface CulledShapeScratch {
 interface GridRunSpan {
   readonly axis: 0 | 2;
   readonly len: number;
-  readonly uCoord: number;
 }
 export type EmitCulledQuadFn = (
   layer: BlockRenderLayer,
@@ -329,31 +328,6 @@ const clearSpan4 = (u: number, v: number, mw: number, mh: number): void => {
     for (let dx = 0; dx < mw; dx += 1) SLICE_MASK_SCRATCH[(v + dy) * 4 + u + dx] = 0;
 };
 
-const writeGridCellUv = (
-  cfg: CubeFaceFrame,
-  u: number,
-  v: number,
-  mw: number,
-  mh: number,
-  run: GridRunSpan | undefined,
-  uvs: number[],
-): void => {
-  const [pu, rawPv] = faceUvOrigin(
-    cfg.direction,
-    u * 0.25,
-    (u + mw) * 0.25,
-    v * 0.25,
-    (v + mh) * 0.25,
-  );
-  if (!run || run.len <= 1 || cfg.axes[0] === run.axis) {
-    writeQuadUv(uvs, pu, rawPv, mw * 0.25, mh * 0.25);
-    return;
-  }
-  const vs = run.axis === cfg.axes[2];
-  const [ru, rv] = [vs ? pu : 0, vs ? 0 : rawPv];
-  writeQuadUv(uvs, ru, rv, vs ? mw * 0.25 : run.len, vs ? run.len : mh * 0.25);
-};
-
 interface AxisEmitJob {
   readonly ctx: CulledShapeContext;
   readonly emitQuad: EmitCulledQuadFn;
@@ -365,34 +339,71 @@ interface AxisEmitJob {
   readonly run?: GridRunSpan;
 }
 
+const emitGridRect4 = (
+  j: AxisEmitJob,
+  s: number,
+  u: number,
+  v: number,
+  mw: number,
+  mh: number,
+  shade: ReturnType<typeof computeFaceShade>,
+): number => {
+  const { cfg, run, scratch: sc } = j;
+  const axis = run?.axis ?? cfg.axes[0];
+  const len = run && axis !== cfg.axes[0] ? run.len : 1;
+  const alongU = axis === cfg.axes[1];
+  // Identical neighbor masks repeat in each cell, but only full-axis spans touch.
+  const stretched = len > 1 && (alongU ? mw : mh) === 4;
+  const extension = stretched ? len - 1 : 0;
+  const copies = stretched ? 1 : len;
+  writeGridBounds(j, s, u, v, mw, mh);
+  sc.to[axis] += extension;
+  const [pu, pv] = faceUvOrigin(
+    cfg.direction,
+    u * 0.25,
+    (u + mw) * 0.25,
+    v * 0.25,
+    (v + mh) * 0.25,
+  );
+  writeQuadUv(
+    sc.uvs,
+    pu,
+    pv,
+    mw * 0.25 + (alongU ? extension : 0),
+    mh * 0.25 + (alongU ? 0 : extension),
+  );
+  for (let i = 0; i < copies; i += 1) {
+    if (i > 0) {
+      sc.from[axis] += 1;
+      sc.to[axis] += 1;
+    }
+    j.emitQuad(
+      j.layer,
+      j.tileId,
+      cfg.direction,
+      sc.from,
+      sc.to,
+      sc.uvs,
+      shade.colors,
+      shade.flip,
+      stretched,
+    );
+  }
+  return copies;
+};
+
 const emitCulledSliceQuads4 = (
   j: AxisEmitJob,
   s: number,
   shade: ReturnType<typeof computeFaceShade>,
 ): number => {
-  const stretched = Boolean(j.run && j.run.len > 1 && j.cfg.axes[0] !== j.run.axis);
-  const sc = j.scratch;
   let emitted = 0;
   for (let v = 0; v < 4; v += 1) {
     for (let u = 0; u < 4; u += 1) {
       if (SLICE_MASK_SCRATCH[v * 4 + u] !== 1) continue;
       const [mw, mh] = greedySpan4(SLICE_MASK_SCRATCH, u, v);
       clearSpan4(u, v, mw, mh);
-      writeGridBounds(j, s, u, v, mw, mh);
-      if (stretched) sc.to[j.run!.axis] += j.run!.len - 1;
-      writeGridCellUv(j.cfg, u, v, mw, mh, j.run, sc.uvs);
-      j.emitQuad(
-        j.layer,
-        j.tileId,
-        j.cfg.direction,
-        sc.from,
-        sc.to,
-        sc.uvs,
-        shade.colors,
-        shade.flip,
-        stretched,
-      );
-      emitted += 1;
+      emitted += emitGridRect4(j, s, u, v, mw, mh, shade);
     }
   }
   return emitted;

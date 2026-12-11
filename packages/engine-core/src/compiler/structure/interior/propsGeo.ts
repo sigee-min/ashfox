@@ -10,6 +10,7 @@ import {
   type StyleDnaMood,
   type SubVoxelBoxIR,
 } from './contract';
+import { effectivePropYaw, propBoxRotation16 } from './zoneRect';
 
 interface MoodEmissivePalette {
   readonly lamp: string;
@@ -217,7 +218,7 @@ export const resolvePropPose = (
       pivot16[1] / SUBVOXEL_UNITS_PER_BLOCK,
       pivot16[2] / SUBVOXEL_UNITS_PER_BLOCK,
     ],
-    rotationYDeg,
+    rotationYDeg: effectivePropYaw(rotationYDeg),
   };
 };
 
@@ -256,7 +257,7 @@ export const finalizeLocalBoxes = (
   rotationYDeg = 0,
   zoneId?: string,
 ): readonly SubVoxelBoxIR[] => {
-  const pivot = resolveBoxPivot16(origin16, w16, d16, facing);
+  const rotation = propBoxRotation16(resolveBoxPivot16(origin16, w16, d16, facing), rotationYDeg);
   return drafts.map((b, idx) => {
     const bounds = orientLocalBox16(b.from, b.to, origin16, w16, d16, facing);
     return {
@@ -265,7 +266,7 @@ export const finalizeLocalBoxes = (
       tile_id: b.tile,
       layer: b.layer ?? 'opaque',
       ...(b.colorTint ? { color_tint: b.colorTint } : {}),
-      ...(Math.abs(rotationYDeg) > 0.01 ? { rotation_y_deg: rotationYDeg, pivot_16: pivot } : {}),
+      ...rotation,
       ...(bounds.from_16[1] === origin16[1] ? { contact_ao: 0.7 } : {}),
       semantic_tag: isMicroDetailTag(b.tag) ? `clutter:${b.tag}` : `prop:${b.tag}`,
       ...(zoneId ? { zone_id: zoneId } : {}),

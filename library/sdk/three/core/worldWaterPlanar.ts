@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { threeAdapter } from './adapter';
+import { refreshWorldTransform } from './worldFrame';
 import {
   ASHFOX_REFL_DETAIL_LAYER,
   WORLD_WATER_TUNING,
@@ -315,7 +316,12 @@ export function createAshfoxPlanarWaterController(
     waterTuning.underwaterTint[2],
   );
   let savedFog: THREE.Scene['fog'] | undefined;
-  let uwFog: THREE.FogExp2 | null = null;
+  const uwFog = new THREE.FogExp2(uwColor.clone(), 0);
+  const waterSample = { waterY: 0, submerged: false, uwY: 0, hasBelow: false };
+  const underwaterSample = { waterY: 0, submerged: false, uwY: 0, hasBelow: false };
+  const underwaterCameraWorld = new THREE.Matrix4();
+  let underwaterSampleValid = false;
+  let underwaterBlend = 0;
 
   const ensureRT = (renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget => {
     renderer.getSize(size);
@@ -355,20 +361,31 @@ export function createAshfoxPlanarWaterController(
   ) => {
     if (!camera) return 0;
     camera.layers.enable(ASHFOX_REFL_DETAIL_LAYER);
-    camera.getWorldPosition(camPos);
-    camera.getWorldDirection(camFwd);
-    const sample = resolveCameraWaterSample(grid, camPos, camFwd, seaFallback);
-    const uw = computeUnderwaterBlend(camPos.y, sample.uwY, sample.submerged);
-    for (const m of mats) {
-      m.uniforms.uIsUnderwater!.value = uw;
-      m.uniforms.uWaterY!.value = sample.waterY;
+    refreshWorldTransform(camera);
+    if (!underwaterSampleValid || !underwaterCameraWorld.equals(camera.matrixWorld)) {
+      camPos.setFromMatrixPosition(camera.matrixWorld);
+      camFwd.setFromMatrixColumn(camera.matrixWorld, 2).normalize().negate();
+      resolveCameraWaterSample(grid, camPos, camFwd, seaFallback, undefined, underwaterSample);
+      underwaterBlend = computeUnderwaterBlend(
+        camPos.y,
+        underwaterSample.uwY,
+        underwaterSample.submerged,
+      );
+      underwaterCameraWorld.copy(camera.matrixWorld);
+      underwaterSampleValid = true;
+    }
+    const uw = underwaterBlend;
+    if (mats.size > 0) {
+      for (const m of mats) {
+        m.uniforms.uIsUnderwater!.value = uw;
+        m.uniforms.uWaterY!.value = underwaterSample.waterY;
+      }
     }
     if (uw > 0.01) {
       if (savedFog === undefined) savedFog = scene.fog;
       const baseCol = savedFog && 'color' in savedFog ? savedFog.color : uwColor;
       const baseDen = savedFog && savedFog instanceof THREE.FogExp2 ? savedFog.density : 0.0012;
       const targetDen = 0.075 - Math.max(0, Math.min(1, uwClarity)) * 0.045;
-      if (!uwFog) uwFog = new THREE.FogExp2(uwColor.clone(), targetDen);
       uwFog.color.copy(baseCol).lerp(uwColor, uw);
       uwFog.density = baseDen + (targetDen - baseDen) * uw;
       scene.fog = uwFog;
@@ -403,7 +420,14 @@ export function createAshfoxPlanarWaterController(
     }
     camera.getWorldPosition(camPos);
     camera.getWorldDirection(camFwd);
-    const sample = resolveCameraWaterSample(grid, camPos, camFwd, seaFallback, lastWaterY);
+    const sample = resolveCameraWaterSample(
+      grid,
+      camPos,
+      camFwd,
+      seaFallback,
+      lastWaterY,
+      waterSample,
+    );
     if (!sample.hasBelow || sample.submerged || camPos.y < sample.waterY + 0.02) {
       hasCachedRefl = false;
       for (const m of mats) m.uniforms.uHasPlanarRefl!.value = 0;
@@ -489,6 +513,7 @@ export function createAshfoxPlanarWaterController(
       const next = buildWaterElevationGrid(meshes, heightBins);
       entries = next.entries;
       grid = next.grid;
+      underwaterSampleValid = false;
       lastWaterY = undefined;
       hasCachedRefl = false;
       reflSkipFrames = 0;

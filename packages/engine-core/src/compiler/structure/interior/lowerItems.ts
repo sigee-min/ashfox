@@ -12,9 +12,11 @@ import { OPPOSITE } from '../gridQuery';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type AlcoveKind,
+  type FramedInteriorVolume,
+  type FramedPartitionVolume,
+  type FramedPlatformVolume,
   type InteriorPropSpec,
   type InteriorVolumeSpec,
-  type PartitionStyle,
   type RailingStyle,
   type StyleDnaArch,
   type TrussStyle,
@@ -98,7 +100,7 @@ const lowerNestedItems = (
 };
 
 const lowerPlatformVolume = (
-  v: Extract<InteriorVolumeAst, { kind: 'platform' | 'sunken' }>,
+  v: FramedPlatformVolume,
   room: StructureRoomMeta,
   arch: StyleDnaArch,
   volumes: InteriorVolumeSpec[],
@@ -114,7 +116,7 @@ const lowerPlatformVolume = (
     ...(v.from ? { from: v.from } : {}),
     size,
     height_16: v.height_16,
-    ...(v.step_facing ? { step_facing: v.step_facing } : {}),
+    edge_plan: v.edge_plan,
     ...(v.floor_pattern ? { floor_pattern: v.floor_pattern } : {}),
     ...(v.trim_tile ? { trim_tile: v.trim_tile } : {}),
     ...(v.railing ? { railing: v.railing as RailingStyle } : {}),
@@ -167,29 +169,24 @@ const lowerMezzanineVolume = (
 };
 
 const lowerPartitionVolume = (
-  v: Extract<InteriorVolumeAst, { kind: 'partition' }>,
-  room: StructureRoomMeta,
+  v: FramedPartitionVolume,
 ): Extract<InteriorVolumeSpec, { kind: 'partition' }> => {
-  const ax = v.axis === 'x';
-  const spanFrom = v.span_from ?? (ax ? room.from[0] + 1 : room.from[2] + 1);
-  const spanTo = v.span_to ?? (ax ? room.to[0] - 1 : room.to[2] - 1);
-  const mid = Math.floor((ax ? room.from[2] + room.to[2] : room.from[0] + room.to[0]) / 2);
   return {
     kind: 'partition',
     id: v.id,
-    style: v.style as PartitionStyle,
+    style: v.style,
     axis: v.axis,
-    at_pos: v.at_pos > 0 ? v.at_pos : mid,
-    span_from: spanFrom,
-    span_to: spanTo,
-    ...(v.doorway_at !== undefined ? { doorway_at: v.doorway_at } : {}),
-    ...(v.doorway_width !== undefined ? { doorway_width: v.doorway_width } : {}),
+    at_pos: v.at_pos,
+    span_from: v.span_from,
+    span_to: v.span_to,
+    doorway_at: v.doorway_at,
+    doorway_width: v.doorway_width,
     ...(v.open_ratio !== undefined ? { open_ratio: v.open_ratio } : {}),
   };
 };
 
 export const lowerVolumeAst = (
-  v: InteriorVolumeAst,
+  v: FramedInteriorVolume,
   room: StructureRoomMeta,
   volumes: InteriorVolumeSpec[],
   props: InteriorPropSpec[],
@@ -213,7 +210,7 @@ export const lowerVolumeAst = (
   } else if (v.kind === 'alcove') {
     volumes.push(convertAlcoveAst(v, room, 'north'));
   } else if (v.kind === 'partition') {
-    volumes.push(lowerPartitionVolume(v, room));
+    volumes.push(lowerPartitionVolume(v));
   }
 };
 

@@ -2,7 +2,7 @@ import type { TextureAsset } from '../../../model/texture';
 import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../../model/compiled';
 import { packStructureBatches } from './atlas';
-import { BatchStore, finalizeBatchDraft, shiftBakedMeshOriginY } from './batch';
+import { BatchStore, finalizeBatchDraft } from './batch';
 import { describeBlockState, type BlockDescriptor } from '../tiles/blocks';
 import type {
   StructureBakedMesh,
@@ -90,7 +90,7 @@ const buildTier = (
     ? {
         batches: [...ctx.nonRep.values()]
           .filter((b) => b.indices.length > 0)
-          .map(finalizeBatchDraft),
+          .map((batch) => finalizeBatchDraft(batch, grid.originY ?? 0)),
         textures: {},
       }
     : packStructureBatches(ctx.full.batches, ctx.rep, ctx.nonRep.batches, grid, tileTextureCache);
@@ -98,7 +98,7 @@ const buildTier = (
     (a, b) => compareText(a.layer, b.layer) || compareText(a.textureId, b.textureId),
   );
   return {
-    batches: shiftBakedMeshOriginY(sortedBatches, grid.originY ?? 0),
+    batches: sortedBatches,
     textures: packed.textures,
     instances: buildInstances(grid, light, models, horizon),
     rawFaceCount: raw + other,

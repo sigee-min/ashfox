@@ -220,6 +220,45 @@ const visiblePoints = (root: THREE.Object3D) =>
     .getObjectByName('ashfoxWorldLights')!
     .children.filter((c): c is THREE.PointLight => c instanceof THREE.PointLight && c.visible);
 
+/** Empty indices may acquire streamed fixtures later; moving out of one bin reuses the slot. */
+const testLiveRankingReuse = (): void => {
+  const camera = new THREE.PerspectiveCamera();
+  const root = new THREE.Group();
+  const lighting = createWorldLighting(
+    root,
+    {
+      defaultStage: 'noon',
+      timeStages: [],
+      weatherPresets: [],
+      nightLights: [],
+    },
+    { maxLights: 1, shadowLights: 1 },
+  );
+  lighting.update(camera, 0.016);
+  assert.equal(visiblePoints(root).length, 0);
+  lighting.addInteriorLights([
+    light('near', 'interior', [0, 2, 10]),
+    light('far', 'interior', [0, 2, 140]),
+  ]);
+  lighting.update(camera, 0.1);
+  assert.deepEqual(visiblePoints(root)[0]?.position.toArray(), [0, 2, 10]);
+  camera.position.set(0, 2, 140);
+  lighting.update(camera, 0.1);
+  assert.deepEqual(visiblePoints(root)[0]?.position.toArray(), [0, 2, 140]);
+  assert.equal(visiblePoints(root)[0]?.castShadow, true);
+  lighting.dispose();
+
+  const lightIndex = index();
+  const at = new THREE.Vector3(0, 1.7, 0);
+  const first = selectNearbyLights(lightIndex, at, new THREE.Vector3(0, 0, 1), 4, 1);
+  const snapshot = first.map(({ source, score, distance }) => [source.data.id, score, distance]);
+  selectNearbyLights(lightIndex, at, new THREE.Vector3(0, 0, -1), 4, 1);
+  assert.deepEqual(
+    first.map(({ source, score, distance }) => [source.data.id, score, distance]),
+    snapshot,
+  );
+};
+
 const testPoolsAndFade = (): void => {
   const many = Array.from({ length: 40 }, (_, i) =>
     light(`l_${i}`, 'street_lamp', [i % 2 ? 4 : -4, 3, 20 + i]),
@@ -412,6 +451,7 @@ const testRuntimeMountedEnclosure = async (): Promise<void> => {
 
 testForwardStreetLampsWin();
 testPoolsAndFade();
+testLiveRankingReuse();
 testIndoorReserve();
 testFixtureContract();
 testDoorLanternsYield();

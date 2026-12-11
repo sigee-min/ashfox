@@ -20,6 +20,27 @@ import {
   type WainscotStyle,
 } from '../../../project/structure/interiorDef';
 
+import type { InteriorVolumeSpec } from './volumeTypes';
+
+export {
+  PARTITION_FRAME,
+  type AlcoveKind,
+  type AlcoveVolumeSpec,
+  type FramedInteriorRoomOp,
+  type FramedInteriorVolume,
+  type FramedPartitionVolume,
+  type FramedPlatformVolume,
+  type InteriorVolumeSpec,
+  type MezzanineVolumeSpec,
+  type OpenTrussVolumeSpec,
+  type PartitionStyle,
+  type PartitionVolumeSpec,
+  type PlatformVolumeSpec,
+  type RailingStyle,
+  type TrussStyle,
+  type VolumeAnchor,
+} from './volumeTypes';
+
 export {
   STYLE_DNA_ARCHES,
   STYLE_DNA_MOODS,
@@ -56,82 +77,6 @@ export interface InteriorArchitectureSpec {
   readonly accent_color?: string;
   readonly strip_light_color?: string;
 }
-
-export type VolumeAnchor =
-  'north' | 'south' | 'east' | 'west' | 'nw' | 'ne' | 'sw' | 'se' | 'center';
-export type RailingStyle = 'none' | 'timber' | 'iron' | 'glass' | 'shoji' | 'cable';
-export type TrussStyle = 'a_frame' | 'king_post' | 'steel_web';
-export type AlcoveKind =
-  'fireplace' | 'altar' | 'display' | 'bunk' | 'cryo_pod' | 'shrine' | 'tokonoma';
-export type PartitionStyle =
-  'colonnade' | 'sliding_shoji' | 'fusuma' | 'glass_wall' | 'booth' | 'screen';
-
-export interface PlatformVolumeSpec {
-  readonly kind: 'platform' | 'sunken';
-  readonly id: string;
-  readonly on?: VolumeAnchor;
-  readonly from?: IntVec2;
-  readonly size: IntVec2;
-  /** Signed height offset in 1/16 sub-voxels: +4..+8 for platform, -4..-8 for sunken. */
-  readonly height_16: number;
-  readonly step_facing?: CardinalFacing;
-  readonly floor_pattern?: FloorPatternStyle;
-  readonly trim_tile?: string;
-  readonly railing?: RailingStyle;
-}
-
-export interface MezzanineVolumeSpec {
-  readonly kind: 'mezzanine';
-  readonly id: string;
-  readonly on: CardinalFacing;
-  readonly depth: number;
-  readonly y_offset_b?: number;
-  readonly railing: RailingStyle;
-  readonly stair_at?: IntVec2;
-  readonly support_pillars?: boolean;
-}
-
-export interface OpenTrussVolumeSpec {
-  readonly kind: 'open_truss';
-  readonly id: string;
-  readonly style: TrussStyle;
-  readonly axis: 'x' | 'z';
-  readonly bay_spacing_b?: number;
-  readonly ridge_height_16?: number;
-  readonly chord_thickness_16?: number;
-}
-
-export interface AlcoveVolumeSpec {
-  readonly kind: 'alcove';
-  readonly id: string;
-  readonly alcove_kind: AlcoveKind;
-  readonly wall: CardinalFacing;
-  readonly at_u: number;
-  readonly width_b: number;
-  readonly height_b: number;
-  readonly depth_16?: number;
-  readonly y_offset_16?: number;
-}
-
-export interface PartitionVolumeSpec {
-  readonly kind: 'partition';
-  readonly id: string;
-  readonly style: PartitionStyle;
-  readonly axis: 'x' | 'z';
-  readonly at_pos: number;
-  readonly span_from: number;
-  readonly span_to: number;
-  readonly doorway_at?: number;
-  readonly doorway_width?: number;
-  readonly open_ratio?: number;
-}
-
-export type InteriorVolumeSpec =
-  | PlatformVolumeSpec
-  | MezzanineVolumeSpec
-  | OpenTrussVolumeSpec
-  | AlcoveVolumeSpec
-  | PartitionVolumeSpec;
 
 export type ConcretePropKind =
   | 'table'

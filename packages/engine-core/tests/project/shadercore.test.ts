@@ -16,10 +16,10 @@ const source = (module: ShaderCoreModule): string =>
   fs.readFileSync(path.join(CORE_DIR, `${module}.core.glsl`), 'utf8');
 const DIALECTS: readonly ShaderCoreDialect[] = ['glsl', 'gdshader', 'hlsl'];
 
-// 1. All six kernels exist and emit deterministically in every dialect.
+// 1. All seven kernels exist and emit deterministically in every dialect.
 assert.deepEqual(
   [...SHADER_CORE_MODULES],
-  ['noise', 'sky', 'aerial', 'waterOptics', 'wetness', 'terrainPom'],
+  ['noise', 'sky', 'aerial', 'waterOptics', 'wetness', 'terrainPom', 'particles'],
 );
 const balanced = (text: string, open: string, close: string): boolean => {
   let depth = 0;
@@ -301,4 +301,49 @@ for (const nameless of [
   '// @ashfox:generated-startnoise\n// @ashfox:generated-endnoise',
 ]) {
   assert.throws(() => spliceGeneratedBlocks(nameless, emit), /missing its module name/, nameless);
+}
+
+// 5. Ambient particles (#804): closed-form buoyancy/drag integration and size over life.
+{
+  const particles = source('particles');
+  const vec = (value: GlslValue): readonly number[] => value as readonly number[];
+  const scalar = (value: GlslValue): number => value as number;
+  assert.throws(
+    () =>
+      spliceGeneratedBlocks(
+        '// @ashfox:generated-start particles\n// @ashfox:generated-end particles',
+        emit,
+      ),
+    /requires an earlier 'noise'/,
+  );
+  const atZero = vec(
+    evaluateKernel(particles, 'ashfoxParticleIntegrate', [[1, 2, 3], [2, 0, -1], 1.5, 0.5, 0]),
+  );
+  assert.deepEqual([...atZero], [0, 0, 0], 'zero age has zero displacement');
+  const noDrag = vec(
+    evaluateKernel(particles, 'ashfoxParticleIntegrate', [[1, 0, 0], [4, 0, 0], -2, 0, 2]),
+  );
+  assert.ok(
+    Math.abs(noDrag[0]! - 2) < 1e-6 && Math.abs(noDrag[1]! - -4) < 1e-6,
+    'zero-drag ballistic',
+  );
+  const below = vec(
+    evaluateKernel(particles, 'ashfoxParticleIntegrate', [[0, 1, 0], [3, 0, 0], 1, 0.00099, 1]),
+  );
+  const above = vec(
+    evaluateKernel(particles, 'ashfoxParticleIntegrate', [[0, 1, 0], [3, 0, 0], 1, 0.00101, 1]),
+  );
+  for (let i = 0; i < 3; i += 1) {
+    assert.ok(Math.abs(below[i]! - above[i]!) < 1e-4, `drag branch continuity axis ${i}`);
+  }
+  const dragged = vec(
+    evaluateKernel(particles, 'ashfoxParticleIntegrate', [[0, 0, 0], [2, 0, 1], 0.95, 0.25, 4]),
+  );
+  assert.ok(
+    dragged[0]! > 0 && dragged[1]! > 0 && dragged[2]! > 0,
+    'buoyancy rises and wind advects',
+  );
+  assert.equal(scalar(evaluateKernel(particles, 'ashfoxParticleSize', [0.35, 1.45, 0])), 0.35);
+  assert.equal(scalar(evaluateKernel(particles, 'ashfoxParticleSize', [0.35, 1.45, 1])), 1.45);
+  assert.equal(scalar(evaluateKernel(particles, 'ashfoxParticleSize', [0.35, 1.45, -1])), 0.35);
 }

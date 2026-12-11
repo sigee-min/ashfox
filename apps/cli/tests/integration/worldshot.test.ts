@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { runInThisContext } from 'node:vm';
+import * as THREE from 'three';
 import type { AssetDeclarations, DeclaredPreviewSpec } from '@ashfox/engine-core';
 import type { WorldObservationLook } from '@ashfox/render-core/observation/contract';
-import { declaredWorldShot, renderShot } from './support/worldcapture';
+import type { updateObservationLife } from '../../../../packages/render-core/src/worldRender';
+import { bundleWorldRender, declaredWorldShot, renderShot } from './support/worldcapture';
 
 const framing = {
   camera: 'perspective',
@@ -49,7 +52,43 @@ const declarations: AssetDeclarations = {
 const servers = { manifestUrl: 'https://example.invalid/world.json', structures: {} };
 const png = Buffer.from('test frame');
 
+/** The actual browser bundle must not capture render-only audit state in its life updater. */
+const verifyBundledLifeUpdate = async (atlasAudit: boolean): Promise<void> => {
+  const source = await bundleWorldRender(atlasAudit);
+  const observer = runInThisContext(`(() => { ${source}\nreturn WorldTextureTest; })()`) as {
+    readonly updateObservationLife: typeof updateObservationLife;
+  };
+  const group = new THREE.Group();
+  const calls: string[] = [];
+  observer.updateObservationLife(
+    {
+      setStage() {},
+      setEnabled: () => true,
+      getSkyColor: () => new THREE.Color(),
+      update: () => {
+        calls.push('atmosphere');
+      },
+    },
+    undefined,
+    undefined,
+    cases[0]!.expectedLook,
+    {
+      group,
+      agents: [],
+      update: () => {
+        calls.push('life');
+      },
+      dispose() {},
+    },
+    new THREE.PerspectiveCamera(),
+  );
+  assert.deepEqual(calls, ['life', 'atmosphere']);
+  assert.equal(group.visible, true);
+};
+
 const run = async (): Promise<void> => {
+  await verifyBundledLifeUpdate(false);
+  await verifyBundledLifeUpdate(true);
   for (const { preview, expectedLook, withoutLife } of cases) {
     const shot = declaredWorldShot({ declarations }, preview.name);
     const frame = await renderShot(

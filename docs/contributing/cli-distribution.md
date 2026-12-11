@@ -9,6 +9,13 @@ The repository README presents the product and links to those guides. Native exe
 npm registry publication remain future work. Keep this maintainer guide outside
 `docs/public.json`.
 
+`scripts/release/repository.js` owns the release repository identity and URL construction
+for publication, promotion, stable downloads, and package metadata. Publication requires
+`GITHUB_REPOSITORY` to match that identity; promotion explicitly queries it, independent
+of checkout remotes. A repository transfer requires updating this authority and syncing
+the installation guide. Asset URLs must still match the exact host, repository, tag and
+filename before their bytes are verified.
+
 ## Operate the release
 
 1. Merge the implementation into `main`. Run the existing **release** workflow
@@ -86,7 +93,7 @@ containing the CLI exists, the install command has this form (the tag is a
 placeholder, not an existing download):
 
 ```sh
-npm install --save-dev https://github.com/sigee-min/ashfox/releases/download/vX.Y.Z/ashfox-cli.tgz
+npm install --save-dev https://github.com/sigee-hub/ashfox/releases/download/vX.Y.Z/ashfox-cli.tgz
 ```
 
 Publish the exact released tag in the installation guide. Keep

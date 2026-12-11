@@ -28,6 +28,7 @@ export * from '../../core/worldLifeCast';
 export * from '../../core/worldLifeNpcs';
 export * from '../../core/worldLifeWalk';
 export * from '../../core/worldLights';
+export * from '../../core/worldParticles';
 export * from '../../core/worldPost';
 export * from '../../core/worldQuery';
 export * from '../../core/worldStream';

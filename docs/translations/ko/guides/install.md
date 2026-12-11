@@ -78,6 +78,6 @@ PNG·GIF·WAV·GLB·ZIP을 반환하는 명령은 stdout에 바이너리를 출�
 
 ## 설치 업그레이드와 재현
 
-[GitHub Releases](https://github.com/sigee-min/ashfox/releases)에서 새 버전을 선택하고 정확한 CLI 에셋 URL로 설치합니다. 잠금 파일 변경을 리뷰하고 에셋을 다시 빌드해 외형을 비교한 뒤 채택하세요. 이전 의존성과 잠금 파일을 복원하고 `npm ci`를 실행하면 이전 버전으로 돌아갑니다. 오프라인 프로젝트는 각 압축파일을 버전별 로컬 폴더에 보관하세요. 이미지 바이트 비교가 중요하면 Chrome도 고정합니다.
+[GitHub Releases](https://github.com/sigee-hub/ashfox/releases)에서 새 버전을 선택하고 정확한 CLI 에셋 URL로 설치합니다. 잠금 파일 변경을 리뷰하고 에셋을 다시 빌드해 외형을 비교한 뒤 채택하세요. 이전 의존성과 잠금 파일을 복원하고 `npm ci`를 실행하면 이전 버전으로 돌아갑니다. 오프라인 프로젝트는 각 압축파일을 버전별 로컬 폴더에 보관하세요. 이미지 바이트 비교가 중요하면 Chrome도 고정합니다.
 
 [첫 에셋 만들기](ai-agent-quick-start.md)로 이어가세요.

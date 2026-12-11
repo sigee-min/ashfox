@@ -80,6 +80,8 @@ SIGINT·SIGTERM은 진행 작업을 취소하고 이전 선택 빌드를 보존�
 
 `render`는 `--json`과 에셋별 개별 플래그(`--camera`, `--gif`, `--cutaway` 등)를 거부합니다. [렌더링과 확인](observe.md)을 참고하세요.
 
+번들 영수증과 해시를 검증하려면 내보내기 디렉터리가 아닌 `build.directory`를 `check`에 전달합니다. 번들 JSON 메타데이터는 BOM 없는 정규 UTF-8이어야 합니다. 잘못된 UTF-8은 `output.integrity`로 실패하며, 직접 작성한 U+FFFD 대체 문자를 포함한 정상 유니코드는 보존됩니다.
+
 ## 코드형 프로젝트 설정
 
 `check`·`build`는 `.ashfoxworkspace.mjs`와 소스 빌드의 상위 탐색을 지원합니다. 신뢰된 Node ESM을 기존 버전 2 계약으로 평가합니다. 새 `init <new-folder>`는 표준 `assets/{models,sprites,sounds,structures,module}/`, 이 설정, 게임 어댑터, 루트 `build/`용 `.gitignore`, `.gitattributes`를 만듭니다. 평가 제한, 출력 식별자, JSON 설정 이전을 포함한 [전체 컨벤션](repository-layout.md)을 참고하세요.

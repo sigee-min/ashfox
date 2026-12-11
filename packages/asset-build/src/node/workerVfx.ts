@@ -7,7 +7,11 @@ import {
   type FailureDiagnostic,
 } from '../bundle/contract';
 import type { DeliveryTarget } from '../bundle/delivery/contract';
-import { PRODUCT_DELIVERY_REGISTRY, deliverProductTarget } from '../bundle/delivery/registry';
+import {
+  PRODUCT_DELIVERY_REGISTRY,
+  deliverAuditedTarget,
+  prepareProductDelivery,
+} from '../bundle/delivery/registry';
 
 export const runBuildVfxTask = async (task: {
   readonly configuration: string;
@@ -23,10 +27,12 @@ export const runBuildVfxTask = async (task: {
   const checked = checkSnapshot(makeTransientSnapshot(task.configuration, task.files));
   const product = checked.products[0];
   if (product?.kind !== 'vfx') throw new BuildFailure('export.kind', 'Expected vfx');
+  const firstTargetName = task.targets[0]?.name ?? product.entry.entryName;
+  const audited = prepareProductDelivery(product, firstTargetName);
   const delivered = await Promise.all(
     task.targets.map(async (target) => ({
       targetName: target.name,
-      result: await deliverProductTarget(target, product, {
+      result: await deliverAuditedTarget(audited, target, {
         buildKey: '',
       }),
     })),

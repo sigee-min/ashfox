@@ -227,7 +227,7 @@ const auditGeometry = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[])
     circulation,
     solids: solidsOf(room),
     sunShafts: [],
-    playableMeta: emitPlayableInteriorMeta(room, ir, []),
+    playableMeta: emitPlayableInteriorMeta(room, ir, [], 'timber_room'),
   });
   assert.equal(audit.metrics.min_headroom_b, circulation.min_headroom_b);
   assert.equal(audit.metrics.blocked_opening_count, circulation.blocked_opening_count);
@@ -301,6 +301,7 @@ const testHeadroomAndReachabilityShareOneAnswer = (): void => {
       at_pos,
       span_from: 1,
       span_to: 9,
+      doorway_at: 1,
       doorway_width: 0,
     }) as const;
   const split = { ...BASE_ROOM, volumes: [wall('w1', 4), wall('w2', 7)] };

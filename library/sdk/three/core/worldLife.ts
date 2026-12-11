@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { LifeCast } from './worldLifeCast';
+import { WorldFrameClock } from './worldFrame';
 import { LifeNpcs, type AshfoxWorldNpcKit } from './worldLifeNpcs';
 import {
   LifeWalker,
@@ -11,6 +12,12 @@ import {
   type LifeVector,
 } from './worldLifeWalk';
 import { LifeVehicles, type AshfoxWorldVehicleLoop } from './worldVehicles';
+import {
+  createWorldParticlesController,
+  type AshfoxWorldParticlesController,
+} from './worldParticles';
+import type { WorldAmbientPresetMap } from '../../spec/ambient';
+import type { LookQualityTier } from '../../spec/look';
 import { WORLD_TIME_STAGES, type WorldAmbientEmitter } from '../../spec/worldManifest';
 
 export interface AshfoxWorldBirdFlock {
@@ -23,6 +30,7 @@ export interface AshfoxWorldBirdFlock {
 
 /** The moving part of `manifest.worldState.life`. */
 export interface AshfoxWorldLifeMeta {
+  readonly ambientPresets?: WorldAmbientPresetMap;
   readonly ambientEmitters: readonly WorldAmbientEmitter[];
   readonly residents: readonly {
     readonly id: string;
@@ -52,15 +60,24 @@ export interface AshfoxWorldLifeOptions {
   readonly npcs?: AshfoxWorldNpcKit;
   /** Metres from the viewer beyond which proxies are not drawn. */
   readonly viewRadius?: number;
-  /** Smoke puffs alive in each plume. */
-  readonly puffs?: number;
+  /** Quality tier controlling ambient particle count and cull distance. */
+  readonly quality?: LookQualityTier;
 }
 
 export interface AshfoxWorldLifeController {
   readonly group: THREE.Group;
   readonly agents: readonly AshfoxWorldLifeAgent[];
+  readonly particles?: AshfoxWorldParticlesController;
   /** Advances by `dt` seconds. `wind` is metres per second in world X and Z. */
-  update(dt: number, timeStage: string, wind?: LifeGroundPoint, viewer?: LifeGroundPoint): void;
+  update(
+    dt: number,
+    timeStage: string,
+    wind?: LifeGroundPoint,
+    viewer?: LifeGroundPoint,
+    camera?: THREE.Camera,
+    skyColor?: THREE.Color,
+    weather?: string,
+  ): void;
   dispose(): void;
 }
 
@@ -74,65 +91,6 @@ const LIFE_DAYLIGHT = [
 const LIFE_PERIOD_S = 6300;
 const LIFE_TAU = Math.PI * 2;
 
-const lifeSmokeVertex = `
-  attribute vec3 aOrigin;
-  attribute vec4 aPuff;
-  attribute vec4 aLevels;
-  uniform float uTime;
-  uniform vec4 uStage;
-  uniform vec2 uWind;
-  varying vec2 vCorner;
-  varying vec3 vPuff;
-  varying float vAlpha;
-  #include <fog_pars_vertex>
-  void main() {
-    float forge = aPuff.w;
-    float level = dot(aLevels, uStage);
-    float lifetime = mix(7.0, 9.0, forge);
-    float t = fract(uTime / lifetime + aPuff.x);
-    float age = t * lifetime;
-    float seed = aPuff.y;
-    vec3 center = aOrigin;
-    center.y += age * mix(0.9, 1.2, forge) * (1.0 - 0.3 * t);
-    center.xz += uWind * age * sqrt(t) * 0.4;
-    center.x += sin(seed * 40.0 + t * 6.0) * t * 0.55;
-    center.z += cos(seed * 57.0 + t * 5.0) * t * 0.55;
-    float size = aPuff.z * (0.9 + 0.5 * level) + t * mix(1.1, 1.9, forge);
-    vAlpha = level * smoothstep(0.0, 0.1, t) * pow(1.0 - t, 1.4) * mix(0.36, 0.58, forge);
-    // A plume drifting into the lens thins out instead of filling the view.
-    vAlpha *= smoothstep(1.5, 9.0, -(modelViewMatrix * vec4(center, 1.0)).z);
-    vCorner = position.xy;
-    vPuff = vec3(t, seed, forge);
-    float turn = seed * 6.2832 + t * (seed - 0.5) * 3.0;
-    vec2 corner = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * position.xy;
-    vec4 mvPosition = modelViewMatrix * vec4(center, 1.0);
-    mvPosition.xy += corner * size * step(0.004, vAlpha);
-    gl_Position = projectionMatrix * mvPosition;
-    #include <fog_vertex>
-  }
-`;
-const lifeSmokeFragment = `
-  uniform vec3 uLight;
-  varying vec2 vCorner;
-  varying vec3 vPuff;
-  varying float vAlpha;
-  #include <fog_pars_fragment>
-  void main() {
-    vec2 p = vCorner * 3.0 + vPuff.y * 31.0;
-    float lumps = sin(p.x * 1.7 + sin(p.y * 1.3)) * sin(p.y * 1.9 + sin(p.x * 1.1));
-    float body = smoothstep(1.0, 0.15, length(vCorner) + lumps * 0.16);
-    float alpha = body * vAlpha;
-    if (alpha < 0.004) discard;
-    vec3 wisp = vec3(0.74, 0.76, 0.8);
-    vec3 soot = mix(vec3(0.2, 0.15, 0.11), vec3(0.3, 0.27, 0.25), vPuff.x);
-    vec3 color = mix(wisp, soot, vPuff.z) * uLight * (0.88 + 0.12 * vCorner.y);
-    color += vec3(1.0, 0.42, 0.1) * vPuff.z * 0.4 * smoothstep(0.18, 0.0, vPuff.x);
-    gl_FragColor = vec4(color, alpha);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-    #include <fog_fragment>
-  }
-`;
 const lifeBirdVertex = `
   attribute float aWing;
   attribute vec3 aOrigin;
@@ -173,7 +131,7 @@ const lifeBirdFragment = `
 `;
 
 interface LifeUniforms {
-  readonly time: { value: number };
+  readonly time: WorldFrameClock;
   readonly stage: { readonly value: THREE.Vector4 };
   readonly wind: { readonly value: THREE.Vector2 };
   readonly light: { readonly value: THREE.Vector3 };
@@ -224,46 +182,6 @@ function lifeShaderMesh(
   mesh.userData.ashfoxCastShadow = false;
   // Placed in the shader, so the CPU-side quad at the origin must not catch picking rays.
   mesh.raycast = () => {};
-  return mesh;
-}
-
-const CHIMNEY_HEARTH_LEVELS = [1, 0.4, 0.95, 0.8] as const;
-const CHIMNEY_FORGE_LEVELS = [0.9, 0.75, 1, 0.85] as const;
-
-function createLifeSmoke(
-  emitters: readonly Extract<WorldAmbientEmitter, { preset: 'chimney_smoke' }>[],
-  puffs: number,
-  uniforms: LifeUniforms,
-): THREE.Mesh {
-  const origin: number[] = [];
-  const puff: number[] = [];
-  const levels: number[] = [];
-  for (const e of emitters) {
-    const forge = e.rateScale > 1.05 ? 1 : 0;
-    const stageLevels = forge ? CHIMNEY_FORGE_LEVELS : CHIMNEY_HEARTH_LEVELS;
-    for (let i = 0; i < puffs; i += 1) {
-      const seed = lifeHash(e.seed, i);
-      origin.push(...e.position);
-      puff.push((i + seed * 0.6) / puffs, seed, e.radius, forge);
-      for (let s = 0; s < WORLD_TIME_STAGES.length; s += 1) {
-        levels.push((e.stageMask & (1 << s)) !== 0 ? stageLevels[s]! : 0);
-      }
-    }
-  }
-  const quad = new THREE.PlaneGeometry(2, 2);
-  const geometry = lifeInstanced(quad, {
-    aOrigin: [3, origin],
-    aPuff: [4, puff],
-    aLevels: [4, levels],
-  });
-  const mesh = lifeShaderMesh('ashfoxWorldSmoke', geometry, uniforms, {
-    vertexShader: lifeSmokeVertex,
-    fragmentShader: lifeSmokeFragment,
-  });
-  const material = mesh.material as THREE.ShaderMaterial;
-  material.transparent = true;
-  material.depthWrite = false;
-  mesh.renderOrder = 4;
   return mesh;
 }
 
@@ -342,7 +260,10 @@ function easeLifeUniforms(
 
 /** Residents render only as loaded showcase archetypes; a world with residents and no kit fails. */
 function createLifeNpcs(
-  residents: readonly { readonly walker: LifeWalker; readonly archetype: string }[],
+  residents: readonly {
+    readonly walker: LifeWalker;
+    readonly archetype: string;
+  }[],
   kit: AshfoxWorldNpcKit | undefined,
 ): LifeNpcs | undefined {
   if (residents.length === 0) return undefined;
@@ -351,20 +272,20 @@ function createLifeNpcs(
 }
 
 /**
- * Brings a world's `worldState.life` to life under `root`: chimney smoke, circling birds, and
- * residents and animals walking their compiled routes. Smoke and birds move entirely on the GPU and
- * `update` allocates nothing, so it is safe to call every frame.
+ * Brings a world's `worldState.life` to life under `root`: stateless GPU ambient particles,
+ * circling birds, and residents and animals walking their compiled routes. Particles and birds
+ * move entirely on the GPU and `update` allocates nothing, so it is safe to call every frame.
  */
 export function createWorldLifeController(
   root: THREE.Object3D,
   life: AshfoxWorldLifeMeta | undefined,
   options: AshfoxWorldLifeOptions = {},
 ): AshfoxWorldLifeController {
-  const { proxies = true, viewRadius = 140, puffs = 16 } = options;
+  const { proxies = true, viewRadius = 140, quality } = options;
   const group = new THREE.Group();
   group.name = 'ashfoxWorldLife';
   const uniforms: LifeUniforms = {
-    time: { value: 0 },
+    time: new WorldFrameClock(LIFE_PERIOD_S),
     stage: { value: new THREE.Vector4() },
     wind: { value: new THREE.Vector2() },
     light: { value: new THREE.Vector3(1, 1, 1) },
@@ -375,11 +296,13 @@ export function createWorldLifeController(
   let unusedKit = options.npcs;
   let cast: LifeCast | undefined;
   let vehicles: LifeVehicles | undefined;
+  let particles: AshfoxWorldParticlesController | undefined;
   const dispose = (): void => {
     for (const mesh of drifting) {
       mesh.geometry.dispose();
       (mesh.material as THREE.ShaderMaterial).dispose();
     }
+    particles?.dispose();
     cast?.dispose();
     npcs?.dispose();
     unusedKit?.release();
@@ -398,10 +321,11 @@ export function createWorldLifeController(
     npcs = proxies ? createLifeNpcs(residents, unusedKit) : undefined;
     if (!npcs) unusedKit?.release();
     unusedKit = undefined;
-    const chimneySmoke = life?.ambientEmitters.filter((e) => e.preset === 'chimney_smoke');
-    if (chimneySmoke?.length) {
-      const count = Math.max(4, Math.min(64, Math.floor(puffs) || 16));
-      drifting.push(createLifeSmoke(chimneySmoke, count, uniforms));
+    if (life?.ambientEmitters.length) {
+      particles = createWorldParticlesController(group, life.ambientEmitters, {
+        ...(quality ? { quality } : {}),
+        ...(life.ambientPresets ? { presets: life.ambientPresets } : {}),
+      });
     }
     if (life?.flocks.length) drifting.push(createLifeBirds(life.flocks, uniforms));
     cast = proxies && animals.length > 0 ? new LifeCast(animals) : undefined;
@@ -420,15 +344,21 @@ export function createWorldLifeController(
   return {
     group,
     agents,
-    update(dt, timeStage, wind = LIFE_CALM, viewer) {
+    ...(particles ? { particles } : {}),
+    update(dt, timeStage, wind = LIFE_CALM, viewer, camera, skyColor, weather) {
       if (isDisposed) return;
-      const step = dt > 0 && Number.isFinite(dt) ? Math.min(dt, 1) : 0;
-      frame.dt = step;
-      frame.stage = timeStage;
-      uniforms.time.value = (uniforms.time.value + step) % LIFE_PERIOD_S;
-      const stageBlend = frame.snap ? 1 : 1 - Math.exp(-step / LIFE_STAGE_BLEND_S);
-      const windBlend = frame.snap ? 1 : 1 - Math.exp(-step / LIFE_WIND_BLEND_S);
-      easeLifeUniforms(uniforms, timeStage, wind, stageBlend, windBlend);
+      const step = dt > 0 && Number.isFinite(dt) ? (dt > 1 ? 1 : dt) : 0;
+      if (agents.length > 0) {
+        frame.dt = step;
+        frame.stage = timeStage;
+      }
+      if (drifting.length > 0 || cast) uniforms.time.advance(step);
+      if (drifting.length > 0) {
+        const stageBlend = frame.snap ? 1 : 1 - Math.exp(-step / LIFE_STAGE_BLEND_S);
+        const windBlend = frame.snap ? 1 : 1 - Math.exp(-step / LIFE_WIND_BLEND_S);
+        easeLifeUniforms(uniforms, timeStage, wind, stageBlend, windBlend);
+      }
+      particles?.update(step, timeStage, wind, viewer, camera, skyColor, weather);
       for (let i = 0; i < agents.length; i += 1) agents[i]!.step(frame);
       const lanternLevel = timeStage === 'night' ? 1 : timeStage === 'golden_hour' ? 0.65 : 0;
       cast?.draw(uniforms.time.value, viewer, viewRadius);

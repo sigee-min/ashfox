@@ -44,13 +44,20 @@ const gdDefaultLiteral = (
 ): string =>
   value === undefined ? gdImplicitDefault(field, enumType) : gdAstDefault(value, field, enumType);
 
-const gdRangeLine = (type: HookFieldType): string | null => {
+const gdRangeLine = (
+  type: HookFieldType,
+  nullable: boolean,
+): { readonly line: string; readonly exported: boolean } | null => {
   if (type.kind !== 'int' && type.kind !== 'float') return null;
   if (type.min !== undefined && type.max !== undefined) {
-    return `        @export_range(${type.min}, ${type.max}${type.kind === 'int' ? ', 1' : ''})`;
+    if (nullable) return { line: `        # range: ${type.min}..${type.max}`, exported: false };
+    return {
+      line: `        @export_range(${type.min}, ${type.max}${type.kind === 'int' ? ', 1' : ''})`,
+      exported: true,
+    };
   }
-  if (type.min !== undefined) return `        # min: ${type.min}`;
-  return type.max !== undefined ? `        # max: ${type.max}` : null;
+  if (type.min !== undefined) return { line: `        # min: ${type.min}`, exported: false };
+  return type.max !== undefined ? { line: `        # max: ${type.max}`, exported: false } : null;
 };
 
 const emitGdSchema = ({ schema, typeName, fields }: PreparedHookSchema): readonly string[] => {
@@ -70,15 +77,15 @@ const emitGdSchema = ({ schema, typeName, fields }: PreparedHookSchema): readonl
   }
   for (const field of fields) {
     const enumName = toPascalCase(field.name);
-    const range = gdRangeLine(field.type);
-    if (range) lines.push(range);
-    const prefix = field.optional && field.defaultValue === undefined ? '' : '@export ';
-    const gdType =
-      field.optional && field.defaultValue === undefined
-        ? 'Variant'
-        : field.type.kind === 'union'
-          ? enumName
-          : PRIM_TYPES[field.type.kind]!.gd;
+    const nullable = field.optional && field.defaultValue === undefined;
+    const range = gdRangeLine(field.type, nullable);
+    if (range) lines.push(range.line);
+    const prefix = nullable || range?.exported ? '' : '@export ';
+    const gdType = nullable
+      ? 'Variant'
+      : field.type.kind === 'union'
+        ? enumName
+        : PRIM_TYPES[field.type.kind]!.gd;
     const def = gdDefaultLiteral(field.defaultValue, field, enumName);
     lines.push(`        ${prefix}var ${safeGdField(field.name)}: ${gdType} = ${def}`);
   }

@@ -210,6 +210,8 @@ structure bad_int_struct {
         at_pos: 3,
         span_from: 1,
         span_to: 4,
+        doorway_at: 2,
+        doorway_width: 2,
       },
     ],
   );

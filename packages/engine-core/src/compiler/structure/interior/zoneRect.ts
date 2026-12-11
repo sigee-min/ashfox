@@ -4,6 +4,7 @@ import {
   type IntVec2,
   type IntVec3,
 } from '../../../project/structure/contract';
+import type { InteriorVolumeAst } from '../../../project/structure/interiorDef';
 import { packCellKey } from '../tiles/voxelKey';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
@@ -13,6 +14,7 @@ import {
   type InteriorRoomInput,
   type InteriorVolumeSpec,
   type MezzanineVolumeSpec,
+  type PartitionStyle,
   type PartitionVolumeSpec,
   type PlatformVolumeSpec,
   type VolumeAnchor,
@@ -124,7 +126,7 @@ export const resolveZoneRect = (room: InteriorRoomInput, zoneId?: string): ZoneF
 /** Clamps a partition span to the room interior XZ footprint, returning null if empty or out-of-room. */
 export const resolvePartitionSpan = (
   room: Pick<InteriorRoomInput, 'bounds_from' | 'bounds_to'>,
-  spec: PartitionVolumeSpec,
+  spec: Pick<PartitionVolumeSpec, 'axis' | 'at_pos' | 'span_from' | 'span_to'>,
 ): readonly [number, number] | null => {
   const ax = spec.axis === 'x';
   const minU = (ax ? room.bounds_from[0] : room.bounds_from[2]) + 1;
@@ -138,13 +140,31 @@ export const resolvePartitionSpan = (
   return [lo, hi];
 };
 
-/** Resolves partition doorway [doorAt, doorW] shared across geometry, lowering, and solver. */
-export const resolvePartitionDoorway = (
-  spec: PartitionVolumeSpec,
-): { readonly doorAt: number; readonly doorW: number } => ({
-  doorAt: spec.doorway_at ?? Math.floor((spec.span_from + spec.span_to) / 2),
-  doorW: spec.doorway_width === 0 ? 0 : Math.max(2, spec.doorway_width ?? 2),
-});
+/** Resolves authored partition coordinates and the actual doorway interval in local room space. */
+export const resolveLocalPartition = (
+  room: Pick<InteriorRoomInput, 'bounds_from' | 'bounds_to'>,
+  ast: Extract<InteriorVolumeAst, { kind: 'partition' }>,
+): PartitionVolumeSpec => {
+  const [u, f] = ast.axis === 'x' ? ([0, 2] as const) : ([2, 0] as const);
+  const resolved = {
+    ...ast,
+    style: ast.style as PartitionStyle,
+    at_pos: ast.at_pos > 0 ? ast.at_pos : Math.floor((room.bounds_from[f] + room.bounds_to[f]) / 2),
+    span_from: ast.span_from ?? room.bounds_from[u] + 1,
+    span_to: ast.span_to ?? room.bounds_to[u] - 1,
+  };
+  const span = resolvePartitionSpan(room, resolved);
+  const doorAt = ast.doorway_at ?? Math.floor((resolved.span_from + resolved.span_to) / 2);
+  // The minimum authored opening is two cells, but clipping may leave just one.
+  const authoredWidth = ast.doorway_width === 0 ? 0 : Math.max(2, ast.doorway_width ?? 2);
+  const start = Math.max(span?.[0] ?? resolved.span_from, doorAt);
+  const width = span ? Math.max(0, Math.min(span[1] + 1, doorAt + authoredWidth) - start) : 0;
+  return {
+    ...resolved,
+    doorway_at: width > 0 ? start : resolved.span_from,
+    doorway_width: width,
+  };
+};
 
 /** Resolves clamped mezzanine deck vertical offset in blocks above the interior floor. */
 export const resolveMezzanineYOffset = (
@@ -163,16 +183,61 @@ interface RotatableBox16 {
   readonly rotation_y_deg?: number;
 }
 
+/** Authored and generated prop yaws at or below the emission threshold have no geometric effect. */
+export const effectivePropYaw = (deg = 0): number => (Math.abs(deg) > 0.01 ? deg : 0);
+
+/** The rotation metadata shared by footprint boxes and compiled prop boxes. */
+export const propBoxRotation16 = (
+  pivot16: readonly [number, number, number],
+  rotationYDeg: number,
+): Pick<RotatableBox16, 'rotation_y_deg' | 'pivot_16'> => {
+  const yaw = effectivePropYaw(rotationYDeg);
+  return yaw !== 0 ? { rotation_y_deg: yaw, pivot_16: pivot16 } : {};
+};
+
+const QUARTER_TURN_COS_SIN: readonly (readonly [number, number])[] = [
+  [1, 0],
+  [0, 1],
+  [-1, 0],
+  [0, -1],
+];
+
+const exactQuarterTurn = (deg: number): 0 | 1 | 2 | 3 | null => {
+  if (!Number.isFinite(deg)) return null;
+  const turns = Math.round(deg / 90);
+  if (turns * 90 !== deg) return null;
+  return (((turns % 4) + 4) % 4) as 0 | 1 | 2 | 3;
+};
+
+const quarterTurnBounds16 = (
+  x0: number,
+  z0: number,
+  x1: number,
+  z1: number,
+  px: number,
+  pz: number,
+  turn: 0 | 1 | 2 | 3,
+): readonly [number, number, number, number] => {
+  const [loX, hiX] = x0 <= x1 ? [x0, x1] : [x1, x0];
+  const [loZ, hiZ] = z0 <= z1 ? [z0, z1] : [z1, z0];
+  if (turn === 1) return [px - (hiZ - pz), pz + (loX - px), px - (loZ - pz), pz + (hiX - px)];
+  if (turn === 2) return [px - (hiX - px), pz - (hiZ - pz), px - (loX - px), pz - (loZ - pz)];
+  if (turn === 3) return [px + (loZ - pz), pz - (hiX - px), px + (hiZ - pz), pz - (loX - px)];
+  return [loX, loZ, hiX, hiZ];
+};
+
 /** Computes world XZ sub-voxel AABB [minX, minZ, maxX, maxZ] after Y-rotation around pivot_16. */
 export const rotatedBoxBounds16 = (
   box: RotatableBox16,
 ): readonly [number, number, number, number] => {
   const [x0, , z0] = box.from_16;
   const [x1, , z1] = box.to_16;
-  const rad = ((box.rotation_y_deg ?? 0) * Math.PI) / 180;
-  if (!box.pivot_16 || Math.abs(rad) <= 1e-4) return [x0, z0, x1, z1];
+  const deg = box.rotation_y_deg ?? 0;
+  if (!box.pivot_16) return [x0, z0, x1, z1];
+  const turn = exactQuarterTurn(deg);
   const [px, , pz] = box.pivot_16;
-  const [cos, sin] = [Math.cos(rad), Math.sin(rad)];
+  if (turn !== null) return quarterTurnBounds16(x0, z0, x1, z1, px, pz, turn);
+  const [cos, sin] = boxYawCosSin(deg);
   let [minX, minZ, maxX, maxZ] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const cx of [x0, x1]) {
     for (const cz of [z0, z1]) {
@@ -187,15 +252,53 @@ export const rotatedBoxBounds16 = (
   return [minX, minZ, maxX, maxZ];
 };
 
+/**
+ * Estimate the rounding uncertainty of a trigonometric corner transform in sub-voxels.
+ * Products and sums involving the local extent accumulate a few machine epsilons, and
+ * adding the pivot introduces another rounding step. Exact quarter turns need no inset.
+ */
+const rotatedEdgeRoundoff16 = (box: RotatableBox16): readonly [number, number] => {
+  if (!box.pivot_16 || exactQuarterTurn(box.rotation_y_deg ?? 0) !== null) return [0, 0];
+  const [px, , pz] = box.pivot_16;
+  const [x0, , z0] = box.from_16;
+  const [x1, , z1] = box.to_16;
+  const dx = Math.max(Math.abs(x0 - px), Math.abs(x1 - px));
+  const dz = Math.max(Math.abs(z0 - pz), Math.abs(z1 - pz));
+  const localError = 8 * Number.EPSILON * (dx + dz);
+  return [
+    localError + 2 * Number.EPSILON * Math.abs(px),
+    localError + 2 * Number.EPSILON * Math.abs(pz),
+  ];
+};
+
+const snapGridEdge16 = (edge: number, roundoff: number): number => {
+  if (roundoff === 0) return edge;
+  const u = SUBVOXEL_UNITS_PER_BLOCK;
+  const line = (Math.round(edge / u) || 0) * u;
+  return Math.abs(edge - line) <= roundoff ? line : edge;
+};
+
+/** Half-open cell conversion without an inset, even when division underflows near zero. */
+const firstCell16 = (edge: number): number => {
+  const u = SUBVOXEL_UNITS_PER_BLOCK;
+  const cell = Math.floor(edge / u);
+  return cell * u > edge ? cell - 1 : cell === 0 ? 0 : cell;
+};
+
+const lastCell16 = (edge: number): number => {
+  const cell = firstCell16(edge);
+  return cell * SUBVOXEL_UNITS_PER_BLOCK === edge ? cell - 1 : cell;
+};
+
 /** Returns inclusive block cell [bx0, bz0, bx1, bz1] range overlapped by a possibly yawed box. */
 export const boxCellRange16 = (box: RotatableBox16): readonly [number, number, number, number] => {
-  const u = SUBVOXEL_UNITS_PER_BLOCK;
   const [rx0, rz0, rx1, rz1] = rotatedBoxBounds16(box);
+  const [errX, errZ] = rotatedEdgeRoundoff16(box);
   return [
-    Math.floor(rx0 / u),
-    Math.floor(rz0 / u),
-    Math.floor((rx1 - 0.01) / u),
-    Math.floor((rz1 - 0.01) / u),
+    firstCell16(snapGridEdge16(rx0, errX)),
+    firstCell16(snapGridEdge16(rz0, errZ)),
+    lastCell16(snapGridEdge16(rx1, errX)),
+    lastCell16(snapGridEdge16(rz1, errZ)),
   ];
 };
 
@@ -310,8 +413,13 @@ export const collectWindowZones = (openings: readonly InteriorOpeningSpan[]): Oc
 };
 
 export const boxYawCosSin = (deg?: number): readonly [number, number] => {
-  const rad = ((deg ?? 0) * Math.PI) / 180;
-  return Math.abs(rad) > 1e-4 ? [Math.cos(rad), Math.sin(rad)] : [1, 0];
+  const angle = deg ?? 0;
+  if (!Number.isFinite(angle)) return [1, 0];
+  const turn = exactQuarterTurn(angle);
+  if (turn !== null) return QUARTER_TURN_COS_SIN[turn]!;
+  // Bound the degree-to-radian conversion error even for multi-revolution angles.
+  const rad = ((angle % 360) * Math.PI) / 180;
+  return [Math.cos(rad), Math.sin(rad)];
 };
 
 export const rotateBoxCorner = (

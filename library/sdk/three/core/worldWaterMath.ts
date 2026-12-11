@@ -373,7 +373,7 @@ function probeGridNeighborhood(
   camY: number,
   probeX: number,
   probeZ: number,
-): { readonly found: boolean; readonly y: number } {
+): number {
   const px = Math.floor((probeX - grid.minX) / grid.cellSize);
   const pz = Math.floor((probeZ - grid.minZ) / grid.cellSize);
   const minGx = Math.max(0, px - 4);
@@ -382,7 +382,6 @@ function probeGridNeighborhood(
   const maxGz = Math.min(grid.rows - 1, pz + 4);
   let bestScore = Infinity;
   let bestY = -Infinity;
-  let found = false;
   for (let cz = minGz; cz <= maxGz; cz += 1) {
     const dz = grid.minZ + (cz + 0.5) * grid.cellSize - probeZ;
     const rowOff = cz * grid.cols;
@@ -396,11 +395,10 @@ function probeGridNeighborhood(
       if (score < bestScore) {
         bestScore = score;
         bestY = wy;
-        found = true;
       }
     }
   }
-  return { found, y: bestY };
+  return bestY;
 }
 
 export interface Vec3Like {
@@ -438,6 +436,12 @@ export function resolveCameraWaterSample(
   lookDir: Vec3Like,
   fallbackY: number,
   prevReflY?: number,
+  target: { -readonly [K in keyof AshfoxWaterCameraSample]: AshfoxWaterCameraSample[K] } = {
+    waterY: 0,
+    submerged: false,
+    uwY: 0,
+    hasBelow: false,
+  },
 ): AshfoxWaterCameraSample {
   const cellY = sampleGridSubmergedY(grid, camPos.x, camPos.z);
   const submerged = cellY > -Infinity && camPos.y < cellY + 0.08;
@@ -448,7 +452,7 @@ export function resolveCameraWaterSample(
     camPos.x + lookDir.x * 16,
     camPos.z + lookDir.z * 16,
   );
-  if (!probe.found) {
+  if (probe === -Infinity) {
     probe = probeGridNeighborhood(
       grid,
       camPos.y,
@@ -456,8 +460,8 @@ export function resolveCameraWaterSample(
       camPos.z + lookDir.z * 48,
     );
   }
-  let hasBelow = probe.found;
-  let bestY = hasBelow ? probe.y : fallbackY;
+  let hasBelow = probe > -Infinity;
+  let bestY = hasBelow ? probe : fallbackY;
   if (!hasBelow && grid.skirtY > -Infinity && grid.skirtY < camPos.y - 0.05) {
     hasBelow = true;
     bestY = grid.skirtY;
@@ -465,5 +469,9 @@ export function resolveCameraWaterSample(
   if (hasBelow && prevReflY !== undefined && Math.abs(bestY - prevReflY) <= 0.15) {
     bestY = prevReflY;
   }
-  return { waterY: submerged ? uwY : bestY, submerged, uwY, hasBelow };
+  target.waterY = submerged ? uwY : bestY;
+  target.submerged = submerged;
+  target.uwY = uwY;
+  target.hasBelow = hasBelow;
+  return target;
 }

@@ -16,6 +16,7 @@ import { lowerVolumeAst } from '../../src/compiler/structure/interior/lowerItems
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 import { shellOf, solveRoom } from '../support/interior';
 
+const edge_plan = { step: 'south', rail: 'south' } as const;
 const makeRyokanRoom = (): InteriorRoomInput => ({
   room_id: 'main_tatami',
   kind: 'living',
@@ -52,7 +53,7 @@ const makeRyokanRoom = (): InteriorRoomInput => ({
       on: 'north',
       size: [4, 2],
       height_16: 4,
-      step_facing: 'south',
+      edge_plan,
     },
     {
       kind: 'alcove',
@@ -120,7 +121,15 @@ const makeTavernRoom = (): InteriorRoomInput => ({
       support_pillars: true,
     },
     { kind: 'open_truss', id: 'roof_truss', style: 'king_post', axis: 'x', bay_spacing_b: 2 },
-    { kind: 'sunken', id: 'hearth_pit', on: 'sw', size: [4, 3], height_16: -4, railing: 'none' },
+    {
+      kind: 'sunken',
+      id: 'hearth_pit',
+      on: 'sw',
+      size: [4, 3],
+      height_16: -4,
+      railing: 'none',
+      edge_plan,
+    },
     {
       kind: 'alcove',
       id: 'hearth_niche',
@@ -229,7 +238,7 @@ const testSculptedSpatialVolumes = (): void => {
     () =>
       buildSculptedVolumes({
         ...tavern,
-        volumes: [{ kind: 'platform', id: 'bad', size: [3, 2], height_16: 2 }],
+        volumes: [{ kind: 'platform', id: 'bad', size: [3, 2], height_16: 2, edge_plan }],
       }),
     InteriorContractError,
   );
@@ -293,8 +302,15 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
         railing: 'timber',
         support_pillars: true,
       },
-      { kind: 'platform', id: 'south_stage', on: 'south', size: [3, 2], height_16: 4 },
-      { kind: 'sunken', id: 'pit', from: [4, 4], size: [2, 2], height_16: -4 },
+      {
+        kind: 'platform',
+        id: 'south_stage',
+        on: 'south',
+        size: [3, 2],
+        height_16: 4,
+        edge_plan,
+      },
+      { kind: 'sunken', id: 'pit', from: [4, 4], size: [2, 2], height_16: -4, edge_plan },
     ],
     props: [{ id: 'at_pillar', kind: 'chair', at: [1, 1, 3], size: [1, 1], facing: 'south' }],
     stories: [],
@@ -335,6 +351,8 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
         at_pos: 5,
         span_from: 1,
         span_to: 9,
+        doorway_at: 5,
+        doorway_width: 2,
       },
     ],
     props: [],
@@ -359,6 +377,7 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
       from: [1, 1],
       size: [2, 2],
       height_16: 4,
+      edge_plan,
       nested: [
         { item: 'prop', spec: { id: 'p_c1', kind: 'chair' } },
         { item: 'prop', spec: { id: 'p_c2', kind: 'chair' } },
@@ -410,6 +429,7 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
     at_pos: 5,
     span_from: 1,
     span_to: 9,
+    doorway_at: 1,
     doorway_width: 0,
   } as const;
   const bigPart = { ...colPart, id: 'big', style: 'screen', span_to: 1_000_000_000 } as const;
@@ -462,7 +482,7 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
   for (const s of ['sliding_shoji', 'fusuma'] as const) {
     const mv = {
       ...splitBase,
-      volumes: [{ ...colPart, id: s, style: s, doorway_width: 2, open_ratio: 1 }],
+      volumes: [{ ...colPart, id: s, style: s, doorway_at: 5, doorway_width: 2, open_ratio: 1 }],
     };
     const mvSolved = solveRoom(mv);
     assert.ok(mvSolved.circulation.passed && mvSolved.circulation.blocked_opening_count === 0);
