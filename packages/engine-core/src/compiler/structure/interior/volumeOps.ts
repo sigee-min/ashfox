@@ -318,25 +318,63 @@ const PARTITION_STYLE_PROPS: Record<PartitionStyle, readonly [string, SubVoxelBo
   screen: ['', 'opaque'],
 };
 
+interface PartitionDoorway {
+  readonly from: number;
+  /** Exclusive end of the doorway intersected with the emitted partition span. */
+  readonly to: number;
+  readonly slide: {
+    readonly leafAt: (u: number) => B6;
+    readonly travel: number;
+  } | null;
+}
+
+interface PartitionGeometry {
+  readonly span: readonly [number, number];
+  readonly fy: number;
+  readonly cy: number;
+  readonly fx: number;
+  readonly doorway: PartitionDoorway | null;
+}
+
+/** Resolves the actual (clipped) doorway and sliding leaf geometry for emission and interaction. */
+export const resolvePartitionGeometry = (
+  room: InteriorRoomInput,
+  spec: PartitionVolumeSpec,
+): PartitionGeometry | null => {
+  const span = resolvePartitionSpan(room, spec);
+  if (!span) return null;
+  const { doorAt, doorW } = resolvePartitionDoorway(spec);
+  const doorFrom = Math.max(span[0], doorAt);
+  const doorTo = Math.min(span[1] + 1, doorAt + doorW);
+  const [fy, cy] = [(room.bounds_from[1] + 1) * U, room.bounds_to[1] * U];
+  const fx = spec.at_pos * U + 7;
+  if (!(doorFrom < doorTo)) return { span, fy, cy, fx, doorway: null };
+  const sliding = spec.style === 'sliding_shoji' || spec.style === 'fusuma';
+  const slideOff = Math.round(Math.max(0, Math.min(1, spec.open_ratio ?? 0.4)) * 10);
+  const leafAt = (u: number): B6 => {
+    const s0 = u * U + slideOff;
+    return axBox(spec.axis === 'x', s0, fy, fx, s0 + 12, cy - 2, fx + 1.5);
+  };
+  // Travel spans the cells that actually received sliding panels, in blocks.
+  const slide = sliding ? { leafAt, travel: doorTo - doorFrom } : null;
+  return { span, fy, cy, fx, doorway: { from: doorFrom, to: doorTo, slide } };
+};
+
 const emitPartitionDoor = (
   c: VolCtx,
   spec: PartitionVolumeSpec,
   u: number,
   fy: number,
-  cy: number,
-  fx: number,
-  slideOff: number,
+  doorway: PartitionDoorway,
 ): void => {
   const ax = spec.axis === 'x';
-  const yFloorB = c.room.bounds_from[1] + 1;
+  const yFloorB = fy / U;
   c.doorways.push(ax ? [u, yFloorB, spec.at_pos] : [spec.at_pos, yFloorB, u]);
-  if (spec.style !== 'sliding_shoji' && spec.style !== 'fusuma') return;
-  const s0 = u * U + slideOff;
-  const b = axBox(ax, s0, fy, fx, s0 + 12, cy - 2, fx + 1.5);
+  if (!doorway.slide) return;
   pushBox(
     c,
     `pt_${spec.id}_s${u}`,
-    b,
+    doorway.slide.leafAt(u),
     `partition_door_${spec.style}`,
     'plaster_white',
     'translucent',
@@ -376,15 +414,17 @@ const emitPartitionSolid = (
 };
 
 export const emitPartition = (c: VolCtx, spec: PartitionVolumeSpec): void => {
-  const span = resolvePartitionSpan(c.room, spec);
-  if (!span) return;
-  const [lo, hi] = span;
-  const [fy, cy] = [(c.room.bounds_from[1] + 1) * U, c.room.bounds_to[1] * U];
-  const { doorAt, doorW } = resolvePartitionDoorway(spec);
-  const slideOff = Math.round(Math.max(0, Math.min(1, spec.open_ratio ?? 0.4)) * 10);
-  const fx = spec.at_pos * U + 7;
+  const geometry = resolvePartitionGeometry(c.room, spec);
+  if (!geometry) return;
+  const {
+    span: [lo, hi],
+    doorway,
+    fy,
+    cy,
+    fx,
+  } = geometry;
   for (let u = lo; u <= hi; u += 1) {
-    if (u >= doorAt && u < doorAt + doorW) emitPartitionDoor(c, spec, u, fy, cy, fx, slideOff);
+    if (doorway && u >= doorway.from && u < doorway.to) emitPartitionDoor(c, spec, u, fy, doorway);
     else emitPartitionSolid(c, spec, u, fy, cy, fx);
   }
 };

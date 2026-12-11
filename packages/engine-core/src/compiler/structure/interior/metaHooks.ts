@@ -11,6 +11,7 @@ import {
   type PlayableInteriorHook,
   type PlayableInteriorMeta,
 } from './contract';
+import { resolvePartitionGeometry } from './volumeOps';
 
 const TIMBER_ARCHS = new Set(['japanese', 'rustic', 'nordic']);
 const resolveAcousticSpace = (room: InteriorRoomInput): AcousticSpace => {
@@ -21,8 +22,6 @@ const resolveAcousticSpace = (room: InteriorRoomInput): AcousticSpace => {
   if (TIMBER_ARCHS.has(room.style_dna.arch)) return area <= 20 ? 'small_chamber' : 'timber_room';
   return area <= 24 ? 'small_chamber' : 'stone_hall';
 };
-
-const SLIDE_PARTITIONS = new Set('sliding_shoji,fusuma,glass_wall'.split(','));
 
 const doorPivotFor = (op: InteriorOpeningSpan): Vec3 => {
   const left = op.hinge !== 'right';
@@ -54,20 +53,21 @@ const emitDoorHooks = (room: InteriorRoomInput, hooks: PlayableInteriorHook[]): 
 };
 
 const emitPartitionHooks = (room: InteriorRoomInput, hooks: PlayableInteriorHook[]): void => {
+  const u = SUBVOXEL_UNITS_PER_BLOCK;
   for (const vol of room.volumes) {
-    if (vol.kind !== 'partition' || !SLIDE_PARTITIONS.has(vol.style)) continue;
-    const mid = vol.doorway_at ?? (vol.span_from + vol.span_to) * 0.5;
-    const pos: Vec3 =
-      vol.axis === 'x'
-        ? [mid, room.bounds_from[1] + 1, vol.at_pos]
-        : [vol.at_pos, room.bounds_from[1] + 1, mid];
+    if (vol.kind !== 'partition') continue;
+    const doorway = resolvePartitionGeometry(room, vol)?.doorway;
+    if (!doorway?.slide) continue;
+    // Anchor the interaction at the base center of the first emitted sliding leaf.
+    const [x0, y0, z0, x1, , z1] = doorway.slide.leafAt(doorway.from);
+    const pos: Vec3 = [(x0 + x1) / (2 * u), y0 / u, (z0 + z1) / (2 * u)];
     hooks.push({
       kind: 'slide',
       id: `slide_${vol.id}`,
       position: pos,
       facing: vol.axis === 'x' ? 'north' : 'west',
       pivot: pos,
-      travel: vol.doorway_width ?? 1.5,
+      travel: doorway.slide.travel,
       target_id: vol.id,
     });
   }
