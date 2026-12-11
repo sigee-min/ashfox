@@ -355,11 +355,21 @@ try {
       toneMapping: THREE.NeutralToneMapping,
       toneMappingExposure: 0.9,
       autoClear: true,
-      capabilities: { isWebGL2: true },
+      capabilities: { isWebGL2: true, maxSamples: 4 },
       getContext: () => ({
         RENDERER: 0x1f01,
+        RENDERBUFFER: 0x8d41,
+        RGBA16F: 0x881a,
+        DEPTH_COMPONENT24: 0x81a6,
+        SAMPLES: 0x80a9,
         getExtension: () => null,
         getParameter: () => 'SwiftShader',
+        getInternalformatParameter: (target, format, pname) => {
+          assert.equal(target, 0x8d41);
+          assert.equal(pname, 0x80a9);
+          assert.ok(format === 0x881a || format === 0x81a6);
+          return Int32Array.from([4, 2]);
+        },
       }),
       getPixelRatio: () => 1,
       getSize: (v) => v.set(320, 200),
