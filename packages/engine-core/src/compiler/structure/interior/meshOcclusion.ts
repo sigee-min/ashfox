@@ -20,7 +20,7 @@ export interface RoomMeshCtx {
   readonly hd: number;
   readonly maxY: number;
   readonly floorY: number;
-  readonly faceNeighbors: ReadonlyMap<string, readonly SubVoxelBoxIR[]>;
+  readonly faceNeighbors: FaceNeighborLookup;
 }
 
 export const buildInteriorOcclusionCtx = (
@@ -68,6 +68,13 @@ export const isRotatedDownOccluded = (
 };
 
 type Axis = 0 | 1 | 2;
+type FaceNeighborLookup = (
+  axis: Axis,
+  front: boolean,
+  at: number,
+  u: number,
+  v: number,
+) => readonly SubVoxelBoxIR[];
 
 const BOX_FACE: Readonly<Record<CubeFaceDirection, readonly [Axis, Axis, Axis, boolean]>> = {
   east: [0, 2, 1, true],
@@ -78,27 +85,46 @@ const BOX_FACE: Readonly<Record<CubeFaceDirection, readonly [Axis, Axis, Axis, b
   north: [2, 0, 1, false],
 };
 
-const faceKey = (axis: Axis, front: boolean, at: number): string =>
-  `${axis}:${front}:${Math.round(at / FLUSH_EPS)}`;
+const faceCellKey = (axis: Axis, front: boolean, at: number, u: number, v: number): string =>
+  `${axis}:${front}:${Math.round(at / FLUSH_EPS)}:${u}:${v}`;
 
-export const indexOpaqueBoxFaces = (
-  boxes: readonly SubVoxelBoxIR[],
-): ReadonlyMap<string, readonly SubVoxelBoxIR[]> => {
+export const indexOpaqueBoxFaces = (boxes: readonly SubVoxelBoxIR[]): FaceNeighborLookup => {
   const index = new Map<string, SubVoxelBoxIR[]>();
+  const faces = Object.values(BOX_FACE);
+  const empty: readonly SubVoxelBoxIR[] = [];
   for (const box of boxes) {
     if (box.layer !== 'opaque' || Math.abs(box.rotation_y_deg ?? 0) > 0.01) continue;
-    for (const axis of [0, 1, 2] as const) {
-      indexBoxFace(index, faceKey(axis, true, box.from_16[axis]), box);
-      indexBoxFace(index, faceKey(axis, false, box.to_16[axis]), box);
+    for (const [axis, uAxis, vAxis, front] of faces) {
+      indexBoxFace(index, box, axis, uAxis, vAxis, front);
     }
   }
-  return index;
+  return (axis, front, at, u, v) =>
+    index.get(faceCellKey(axis, front, at, Math.floor(u / U), Math.floor(v / U))) ?? empty;
 };
 
-const indexBoxFace = (index: Map<string, SubVoxelBoxIR[]>, key: string, box: SubVoxelBoxIR) => {
-  const boxes = index.get(key);
-  if (boxes) boxes.push(box);
-  else index.set(key, [box]);
+const indexBoxFace = (
+  index: Map<string, SubVoxelBoxIR[]>,
+  box: SubVoxelBoxIR,
+  axis: Axis,
+  uAxis: Axis,
+  vAxis: Axis,
+  front: boolean,
+): void => {
+  const at = front ? box.from_16[axis] : box.to_16[axis];
+  // Conservative cell bounds preserve the exact EPS-tolerant containment test
+  // even for fractional edges at tile boundaries.
+  const u0 = Math.floor((box.from_16[uAxis] - EPS) / U);
+  const u1 = Math.floor((box.to_16[uAxis] + EPS) / U);
+  const v0 = Math.floor((box.from_16[vAxis] - EPS) / U);
+  const v1 = Math.floor((box.to_16[vAxis] + EPS) / U);
+  for (let v = v0; v <= v1; v += 1) {
+    for (let u = u0; u <= u1; u += 1) {
+      const key = faceCellKey(axis, front, at, u, v);
+      const boxes = index.get(key);
+      if (boxes) boxes.push(box);
+      else index.set(key, [box]);
+    }
+  }
 };
 
 const isBoxCoveringSubQuad = (
@@ -115,15 +141,19 @@ const isBoxCoveringSubQuad = (
   const [axis, uAxis, vAxis, front] = BOX_FACE[dir];
   const at = front ? (axis === 1 ? clampedToY : box.to_16[axis]) : box.from_16[axis];
   if (front && axis === 1 && at >= ctx.maxY * U) return false;
-  return (ctx.faceNeighbors.get(faceKey(axis, front, at)) ?? []).some(
-    (other) =>
-      other !== box &&
-      (front ? other.from_16[axis] <= at : other.to_16[axis] >= at) &&
-      other.from_16[uAxis] <= a0 + EPS &&
-      other.to_16[uAxis] >= a1 - EPS &&
-      other.from_16[vAxis] <= b0 + EPS &&
-      other.to_16[vAxis] >= b1 - EPS,
-  );
+  // Mesh emission splits each subquad at the U-sized tile boundaries, so
+  // its lower in-plane corner identifies the single cell to query.
+  return ctx
+    .faceNeighbors(axis, front, at, a0, b0)
+    .some(
+      (other) =>
+        other !== box &&
+        (front ? other.from_16[axis] <= at : other.to_16[axis] >= at) &&
+        other.from_16[uAxis] <= a0 + EPS &&
+        other.to_16[uAxis] >= a1 - EPS &&
+        other.from_16[vAxis] <= b0 + EPS &&
+        other.to_16[vAxis] >= b1 - EPS,
+    );
 };
 
 const isVerticalSubQuadOccluded = (
