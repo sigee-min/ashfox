@@ -19,35 +19,18 @@ import {
   type StyleDnaArch,
   type TrussStyle,
 } from './contract';
+import { FOCAL_PROP_KINDS, SEAT_PROP_KINDS } from './facingEnv';
 import { expandCompositeGrouping, isCompositeGroupingKind } from './groupings';
+import { ANCHOR_FACING, convertPropAst, placeWallLineProp, scopeGroupSubItem } from './lowerProps';
 import {
-  ANCHOR_FACING,
-  convertPropAst,
-  placeWallLineProp,
-  resolvePropSize,
-  scopeGroupSubItem,
-} from './lowerProps';
-import {
+  propCellRect,
+  propFitsBounds,
   rectToFootprint,
   resolveMezzanineRect,
   resolveMezzanineYOffset,
   resolvePlatformRect,
   type ZoneFootprint,
 } from './zoneRect';
-
-const GROUP_SEAT_KINDS = new Set(['chair', 'swivel_chair', 'sofa', 'cushion', 'stool']);
-
-const GROUP_FOCAL_KINDS = new Set([
-  'table',
-  'low_table',
-  'dining_set',
-  'counter',
-  'l_counter',
-  'terminal',
-  'console_terminal',
-  'holo_screen',
-  'fireplace',
-]);
 
 const convertAlcoveAst = (
   v: Extract<InteriorVolumeAst, { kind: 'alcove' }>,
@@ -240,17 +223,13 @@ const isCardinal = (on?: InteriorAnchor): on is CardinalFacing =>
 
 const seatCoordsOnSide = (
   side: CardinalFacing,
-  fx: number,
-  fz: number,
-  fw: number,
-  fd: number,
-  sw: number,
-  sd: number,
+  focal: ZoneFootprint,
+  seat: ZoneFootprint,
 ): readonly [number, number] => {
-  if (side === 'east') return [fx + fw, fz];
-  if (side === 'west') return [fx - sw, fz];
-  if (side === 'south') return [fx, fz + fd];
-  return [fx, fz - sd];
+  if (side === 'east') return [focal.x1 + 1 - seat.x0, focal.z0 - seat.z0];
+  if (side === 'west') return [focal.x0 - 1 - seat.x1, focal.z0 - seat.z0];
+  if (side === 'south') return [focal.x0 - seat.x0, focal.z1 + 1 - seat.z0];
+  return [focal.x0 - seat.x0, focal.z0 - 1 - seat.z1];
 };
 
 const placeSeatRelativeToFocal = (
@@ -260,35 +239,7 @@ const placeSeatRelativeToFocal = (
   floorY: number,
   groupId: string,
 ): InteriorPropSpec | null => {
-  const [fwB, fdB] = focal.size ?? [1, 1];
-  const [fw, fd] = focal.facing === 'east' || focal.facing === 'west' ? [fdB, fwB] : [fwB, fdB];
-  const [swB, sdB] = resolvePropSize(seatAst);
-  const [ix0, ix1, iz0, iz1] = [room.from[0] + 1, room.to[0] - 1, room.from[2] + 1, room.to[2] - 1];
-  const sides: CardinalFacing[] = isCardinal(seatAst.on)
-    ? [seatAst.on, ...(['south', 'east', 'west', 'north'] as const).filter((s) => s !== seatAst.on)]
-    : ['south', 'east', 'west', 'north'];
-  for (const side of sides) {
-    const face = OPPOSITE[side];
-    const [sw, sd] = face === 'east' || face === 'west' ? [sdB, swB] : [swB, sdB];
-    const [sx, sz] = seatCoordsOnSide(side, focal.at[0], focal.at[2], fw, fd, sw, sd);
-    if (sx < ix0 || sx + sw - 1 > ix1 || sz < iz0 || sz + sd - 1 > iz1) continue;
-    const facingExplicit = seatAst.facing_explicit ?? seatAst.facing !== undefined;
-    return convertPropAst(
-      {
-        ...seatAst,
-        at: [sx, floorY, sz],
-        facing: seatAst.facing ?? face,
-        facing_explicit: facingExplicit,
-      },
-      room,
-      side,
-      floorY,
-      undefined,
-      undefined,
-      groupId,
-    );
-  }
-  return convertPropAst(
+  const seat = convertPropAst(
     seatAst,
     room,
     seatAst.on ?? 'center',
@@ -297,6 +248,27 @@ const placeSeatRelativeToFocal = (
     undefined,
     groupId,
   );
+  if (!seat) return null;
+  const focalRect = propCellRect(focal);
+  const bounds: ZoneFootprint = {
+    x0: room.from[0] + 1,
+    x1: room.to[0] - 1,
+    z0: room.from[2] + 1,
+    z1: room.to[2] - 1,
+  };
+  const sides: CardinalFacing[] = isCardinal(seatAst.on)
+    ? [seatAst.on, ...(['south', 'east', 'west', 'north'] as const).filter((s) => s !== seatAst.on)]
+    : ['south', 'east', 'west', 'north'];
+  for (const side of sides) {
+    const candidate = { ...seat, facing: seatAst.facing ?? OPPOSITE[side] };
+    // The footprint at the origin includes any authored rotation around the prop's center.
+    const seatRect = propCellRect(candidate, candidate.facing, 0, 0);
+    const [sx, sz] = seatCoordsOnSide(side, focalRect, seatRect);
+    if (propFitsBounds(candidate, sx, sz, bounds)) {
+      return { ...candidate, at: [sx, floorY, sz] };
+    }
+  }
+  return seat;
 };
 
 const lowerWallLineItems = (
@@ -355,7 +327,7 @@ const lowerFocalGroupItems = (
       lowerNestedItems([sub], room, anchor, floorY, arch, undefined, volumes, props, stories);
       continue;
     }
-    if (GROUP_SEAT_KINDS.has(sub.spec.kind) && !sub.spec.at) {
+    if (SEAT_PROP_KINDS.has(sub.spec.kind) && !sub.spec.at) {
       deferredSeats.push(sub.spec);
       continue;
     }
@@ -372,7 +344,7 @@ const lowerFocalGroupItems = (
       undefined,
       groupId,
     );
-    if (!focalProp) focalProp = props.slice(before).find((p) => GROUP_FOCAL_KINDS.has(p.kind));
+    if (!focalProp) focalProp = props.slice(before).find((p) => FOCAL_PROP_KINDS.has(p.kind));
   }
   for (const seat of deferredSeats) {
     const conv = focalProp

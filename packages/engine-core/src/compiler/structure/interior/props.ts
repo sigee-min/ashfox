@@ -11,6 +11,7 @@ import {
   type StyleDna,
   type SubVoxelBoxIR,
 } from './contract';
+import { hasPropRole, SEAT_PROP_KINDS } from './facingEnv';
 import {
   NO_JOINS,
   box16,
@@ -65,19 +66,9 @@ const SURFACE_HEIGHT_MAP: ReadonlyMap<string, number> = new Map(
 export const propSurfaceHeight16 = (kind: InteriorPropKind, mountOn?: MountSurface): number =>
   mountOn === 'wall' && kind === 'shelving' ? 1.5 : (SURFACE_HEIGHT_MAP.get(kind) ?? 8);
 
-const SEAT_KINDS: ReadonlySet<string> = new Set(
-  'chair,swivel_chair,stool,sofa,cushion,dining_set,bench'.split(','),
-);
-const STATION_KINDS: ReadonlySet<string> = new Set(
-  'table,low_table,counter,l_counter,terminal,console_terminal,dining_set,bed,nightstand,cooking_stove,washstand,loom,anvil,quench_trough'.split(
-    ',',
-  ),
-);
-const CASUAL_FLOOR_JITTER_KINDS = new Set('woodpile,grain_sacks,linen_basket,bench'.split(','));
 const SEMANTIC_TAG_PROP_KINDS = new Set(
   'rug,pendant,chandelier,pot_rack,spice_shelf,tool_rack'.split(','),
 );
-const MOVABLE_SEAT_KINDS = new Set('chair,swivel_chair,stool,cushion'.split(','));
 
 const JOIN_GROUPS: Partial<Record<InteriorPropKind, string>> = {
   table: 'table',
@@ -305,7 +296,7 @@ const emitLitPropHooks = (
   mat: StyleMaterials,
   hooks: PlayableInteriorHook[],
 ): void => {
-  if (spec.kind === 'pendant' || spec.kind === 'chandelier') {
+  if (hasPropRole(spec.kind, 'ceiling_light_hook')) {
     hooks.push({
       kind: 'toggle_light',
       id: `${spec.id}:light`,
@@ -316,15 +307,8 @@ const emitLitPropHooks = (
     });
     return;
   }
-  const isFire = spec.kind === 'fireplace' || spec.kind === 'cooking_stove';
-  if (
-    !isFire &&
-    spec.kind !== 'terminal' &&
-    spec.kind !== 'console_terminal' &&
-    spec.kind !== 'holo_screen'
-  ) {
-    return;
-  }
+  const isFire = hasPropRole(spec.kind, 'hearth_hooks');
+  if (!isFire && !hasPropRole(spec.kind, 'tech_hooks')) return;
   hooks.push(
     {
       kind: 'toggle_light',
@@ -356,7 +340,7 @@ const collectPropHooks = (
       ? snapRotateFacing(spec.facing, spec.rotation_deg).facing
       : spec.facing;
   const hooks: PlayableInteriorHook[] = [];
-  if (SEAT_KINDS.has(spec.kind) && spec.kind !== 'dining_set') {
+  if (SEAT_PROP_KINDS.has(spec.kind)) {
     hooks.push({
       kind: 'sit',
       id: `${spec.id}:sit`,
@@ -366,7 +350,7 @@ const collectPropHooks = (
       prop_id: spec.id,
     });
   }
-  if (STATION_KINDS.has(spec.kind)) {
+  if (hasPropRole(spec.kind, 'station_hook')) {
     hooks.push({
       kind: 'station',
       id: `${spec.id}:station`,
@@ -375,7 +359,7 @@ const collectPropHooks = (
       station_kind: spec.kind,
     });
   }
-  if (spec.kind === 'cabinet' || spec.kind === 'wardrobe' || spec.kind === 'display_case') {
+  if (hasPropRole(spec.kind, 'hinge_hook')) {
     hooks.push({
       kind: 'hinge',
       id: `hinge_${spec.id}`,
@@ -429,8 +413,8 @@ export const compileInteriorProp = (
     spec.id,
     organic,
     spec.rotation_deg,
-    MOVABLE_SEAT_KINDS.has(spec.kind),
-    CASUAL_FLOOR_JITTER_KINDS.has(spec.kind),
+    hasPropRole(spec.kind, 'movable_seat'),
+    hasPropRole(spec.kind, 'casual_floor_jitter'),
   );
   const origin16: Vec3 = [
     spec.at[0] * SUBVOXEL_UNITS_PER_BLOCK + tr.offset_x_16,
