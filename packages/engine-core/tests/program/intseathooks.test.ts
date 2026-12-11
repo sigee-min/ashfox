@@ -1,8 +1,19 @@
 import assert from 'node:assert/strict';
-import type { CardinalFacing } from '../../src/project/structure/contract';
+import path from 'node:path';
+import {
+  StructureInputError,
+  type CardinalFacing,
+  type IntVec2,
+} from '../../src/project/structure/contract';
+import {
+  DEFAULT_DINING_SET_SIZE,
+  diningSeatCapacity,
+} from '../../src/project/structure/interiorProps';
+import { compileStructureUnits, parseStructureSource } from '../../src/index';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorPropSpec,
+  type InteriorRoomInput,
   type PlayableInteriorHook,
   type StyleDna,
   type SubVoxelBoxIR,
@@ -15,6 +26,7 @@ import {
   diningChairPoses,
   snapRotateFacing,
 } from '../../src/compiler/structure/interior/propFootprint';
+import { solveRoom } from '../support/interior';
 
 const ORGANIC_DNA: StyleDna = {
   arch: 'rustic',
@@ -253,7 +265,156 @@ const testZeroJitterAndExplicitRotationControls = (): void => {
   });
 };
 
+const diningStructSrc = (propBody: string): string =>
+  `ashfox 1 structure dining_cap {
+  size = (15b, 6b, 15b);
+  palette {
+    oak = "minecraft:oak_planks";
+    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+  }
+  floor f {
+    y = 0b;
+    height = 5b;
+    room r {
+      from = (1b, 1b);
+      size = (13b, 13b);
+      kind = tavern;
+      floor = oak;
+      wall = oak;
+      ceiling = oak;
+      interior {
+        dna { arch = rustic; }
+        dining_set feast { ${propBody} }
+      }
+    }
+    facade r.south { door { at = center; width = 1b; height = 2b; block = door; } }
+  }
+}`;
+
+const relPath = (owner: string, spec: string): string =>
+  path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
+
+const testDiningSeatCapacitySourceValidation = (): void => {
+  const file = 'dining_cap.ashfox';
+  const invalidCases: readonly [string, number, number][] = [
+    ['size = (2, 1); seats = 8;', 6, 8],
+    ['size = (2, 1); seats = 7;', 6, 7],
+    ['length = 2; seats = 7;', 6, 7],
+    ['seats = 9;', 8, 9],
+    ['size = (1, 1); seats = 5;', 4, 5],
+    ['size = (2, 2); seats = 7;', 6, 7],
+    ['size = (2, 1); seats = 0;', 6, 0],
+  ];
+  for (const [body, expectedCap, authored] of invalidCases) {
+    assert.throws(
+      () => parseStructureSource(diningStructSrc(body), file),
+      (err: unknown) => {
+        assert.ok(err instanceof StructureInputError, `expected StructureInputError for ${body}`);
+        assert.equal(err.detail.file, file);
+        assert.ok(
+          err.detail.span && err.detail.span.start.line >= 1 && err.detail.span.start.column >= 1,
+        );
+        assert.equal(err.detail.expected, `seats within 1..${expectedCap}`);
+        assert.equal(err.detail.actual, `${authored}`);
+        return true;
+      },
+      `expected rejection for ${body}`,
+    );
+  }
+  for (const [body, expectedSeats] of [
+    ['at = (5, 1, 5); size = (2, 1); seats = 6;', 6],
+    ['at = (5, 1, 5); length = 2; seats = 6;', 6],
+    ['at = (5, 1, 5); seats = 8;', 8],
+    ['at = (5, 1, 5); size = (1, 1); seats = 4;', 4],
+    ['at = (5, 1, 5); size = (2, 2); seats = 6;', 6],
+  ] as const) {
+    const unit = parseStructureSource(diningStructSrc(body), file);
+    const compiled = compileStructureUnits(file, new Map([[file, unit]]), {}, relPath);
+    const sits = (compiled.playableMeta.interiors?.[0]?.hooks ?? []).flatMap((h) =>
+      h.kind === 'sit' && h.prop_id.startsWith('feast:chair_') ? [h] : [],
+    );
+    assert.equal(sits.length, expectedSeats, body);
+    assert.deepEqual(
+      sits.map((h) => h.prop_id),
+      Array.from({ length: expectedSeats }, (_, i) => `feast:chair_${i}`),
+    );
+  }
+  for (const badSpec of [
+    {
+      id: 'over_2',
+      kind: 'dining_set',
+      at: [5, 1, 5],
+      size: [2, 1],
+      facing: 'north',
+      seat_count: 7,
+    },
+    { id: 'over_def', kind: 'dining_set', at: [5, 1, 5], facing: 'north', seat_count: 9 },
+    { id: 'zero', kind: 'dining_set', at: [5, 1, 5], size: [2, 1], facing: 'north', seat_count: 0 },
+  ] as readonly InteriorPropSpec[]) {
+    assert.throws(() => diningChairPoses(badSpec), RangeError, badSpec.id);
+    assert.throws(() => compileInteriorProp(badSpec, ZERO_DNA, 1), RangeError, badSpec.id);
+  }
+};
+
+const testDiningCapacityBoundaryParityAcrossFacingsAndSizes = (): void => {
+  const baseRoom: InteriorRoomInput = {
+    room_id: 'hall',
+    kind: 'tavern',
+    bounds_from: [0, 0, 0],
+    bounds_to: [14, 5, 14],
+    style_dna: ZERO_DNA,
+    architecture: { floor_pattern: 'plank', baseboard: 'none', wainscot: 'none', ceiling: 'flat' },
+    openings: [],
+    stairs: [],
+    volumes: [],
+    props: [],
+    draperies: [],
+    stories: [],
+    seed: 17,
+  };
+  const sizes: readonly (IntVec2 | undefined)[] = [[1, 1], [2, 1], [2, 2], [3, 1], undefined];
+  for (const facing of ['north', 'east', 'south', 'west'] as const) {
+    for (const size of sizes) {
+      const [wB] = size ?? DEFAULT_DINING_SET_SIZE;
+      const cap = diningSeatCapacity(wB);
+      const spec: InteriorPropSpec = {
+        id: 't',
+        kind: 'dining_set',
+        at: [5, 1, 5],
+        ...(size ? { size } : {}),
+        facing,
+        seat_count: cap,
+      };
+      const label = `${facing} ${size ? size.join('x') : 'default'}/${cap}`;
+      const solved = solveRoom({ ...baseRoom, props: [spec] });
+      const placed = solved.resolved_room.props!.find((p) => p.id === 't')!;
+      const poses = diningChairPoses(placed);
+      const sits = solved.hooks.flatMap((h) =>
+        h.kind === 'sit' && h.prop_id.startsWith('t:') ? [h] : [],
+      );
+      const expectedIds = Array.from({ length: cap }, (_, i) => `t:chair_${i}`);
+      assert.equal(poses.length, cap, label);
+      assert.deepEqual(
+        sits.map((h) => h.prop_id),
+        expectedIds,
+        label,
+      );
+      assert.equal(new Set(poses.map((p) => `${p.cx},${p.cz}`)).size, cap, label);
+      assert.equal(new Set(sits.map((s) => s.position.join(','))).size, cap, label);
+      assert.deepEqual(solved.circulation.blocked_seat_ids, [], label);
+      for (const id of expectedIds) {
+        assert.ok(
+          solved.boxes.some((b) => b.id.startsWith(`${id}:`)),
+          `${label}: missing box ${id}`,
+        );
+      }
+    }
+  }
+};
+
 testOrganicDiningChairsAlignHooks();
 testOrganicStandaloneSeatsAlignHooks();
 testZeroJitterAndExplicitRotationControls();
+testDiningSeatCapacitySourceValidation();
+testDiningCapacityBoundaryParityAcrossFacingsAndSizes();
 console.log('ashfox interior seat hook organic translation tests ok');

@@ -14,7 +14,7 @@ import {
   readAssignEntry,
   type AttrEntry,
 } from './grammar';
-import { MAX_STRUCTURE_DIM } from './contract';
+import { MAX_STRUCTURE_DIM, type IntVec2 } from './contract';
 import {
   MOUNT_SURFACES,
   STYLE_DNA_ARCHES,
@@ -178,7 +178,14 @@ const readBoundedPropSize = (
   return [w, d];
 };
 
+/** Canonical default XZ footprint (blocks) for an authored or lowered dining_set. */
+export const DEFAULT_DINING_SET_SIZE: IntVec2 = [3, 1];
+
+/** Canonical maximum chair count around a dining_set of width wB (long sides + two ends). */
+export const diningSeatCapacity = (widthB: number): number => widthB * 2 + 2;
+
 const readPropGeometryAttrs = (
+  kind: string,
   attrs: Record<string, AttrEntry>,
   file: string,
   span: SourceSpan,
@@ -198,8 +205,12 @@ const readPropGeometryAttrs = (
   if (attrs.length)
     out.length = readBoundedInt(file, span, attrs.length, 'length', MAX_STRUCTURE_DIM);
   if (attrs.facing) out.facing = asFacing(file, span, attrs.facing);
-  if (attrs.seats && typeof attrs.seats.value === 'number') {
-    out.seat_count = readBoundedInt(file, span, attrs.seats, 'seats', MAX_STRUCTURE_DIM * 2);
+  if (attrs.seats) {
+    const maxSeats =
+      kind === 'dining_set'
+        ? diningSeatCapacity(out.size?.[0] ?? out.length ?? DEFAULT_DINING_SET_SIZE[0])
+        : MAX_STRUCTURE_DIM * 2;
+    out.seat_count = readBoundedInt(file, attrs.seats.span, attrs.seats, 'seats', maxSeats);
   }
   if (attrs.auto_join) out.auto_join = asBool(file, span, attrs.auto_join, 'auto_join');
   if (attrs.rotation_deg) out.rotation_deg = asNum(file, span, attrs.rotation_deg, 'rotation_deg');
@@ -263,7 +274,7 @@ export const parsePropFromParts = (
   return {
     id: nextId(seq, kind, name),
     kind,
-    ...readPropGeometryAttrs(attrs, file, span),
+    ...readPropGeometryAttrs(kind, attrs, file, span),
     ...readPropMetaAttrs(attrs, file, span),
   };
 };
