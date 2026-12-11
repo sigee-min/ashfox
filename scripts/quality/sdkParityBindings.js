@@ -1,12 +1,12 @@
-"use strict";
+'use strict';
 
 /**
  * Engine source scanning, tuning-key/uniform binding detection, and emitted
  * SDK inspection for the cross-engine SDK parity gate.
  */
 
-const fs = require("node:fs");
-const path = require("node:path");
+const fs = require('node:fs');
+const path = require('node:path');
 const {
   IDENT,
   addAliasKeyAccesses,
@@ -14,42 +14,42 @@ const {
   escapeRegExp,
   sourceAliases,
   stripComments,
-} = require("./sdkParitySources");
-const { requireViaTsRegister } = require("./sdkParitySpec");
+} = require('./sdkParitySources');
+const { requireViaTsRegister } = require('./sdkParitySpec');
 
 const ENGINES = Object.freeze({
-  three: { dialect: "glsl", generators: "packages/engine-core/src/sdk/three" },
+  three: { dialect: 'glsl', generators: 'packages/engine-core/src/sdk/three' },
   godot: {
-    dialect: "gdshader",
-    generators: "packages/engine-core/src/sdk/godot",
+    dialect: 'gdshader',
+    generators: 'packages/engine-core/src/sdk/godot',
   },
-  unity: { dialect: "hlsl", generators: "packages/engine-core/src/sdk/unity" },
+  unity: { dialect: 'hlsl', generators: 'packages/engine-core/src/sdk/unity' },
 });
 
 const ENGINE_FILE_EXTENSIONS = new Set([
-  ".ts",
-  ".glsl",
-  ".gd",
-  ".gdshader",
-  ".gdshaderinc",
-  ".cs",
-  ".shader",
-  ".hlsl",
-  ".cginc",
+  '.ts',
+  '.glsl',
+  '.gd',
+  '.gdshader',
+  '.gdshaderinc',
+  '.cs',
+  '.shader',
+  '.hlsl',
+  '.cginc',
 ]);
 
 /** Standalone shader sources: the only files whose declarations are read as shader text. */
 const SHADER_FILE_EXTENSIONS = new Set([
-  ".glsl",
-  ".gdshader",
-  ".gdshaderinc",
-  ".shader",
-  ".hlsl",
-  ".cginc",
+  '.glsl',
+  '.gdshader',
+  '.gdshaderinc',
+  '.shader',
+  '.hlsl',
+  '.cginc',
 ]);
 
-const HOST_FILE_EXTENSIONS = new Set([".ts", ".gd", ".cs"]);
-const GENERATOR_ENTRYPOINT = "packages/engine-core/src/sdk/index.ts";
+const HOST_FILE_EXTENSIONS = new Set(['.ts', '.gd', '.cs']);
+const GENERATOR_ENTRYPOINT = 'packages/engine-core/src/sdk/index.ts';
 
 const walkFiles = (dir) => {
   if (!fs.existsSync(dir)) return [];
@@ -59,8 +59,7 @@ const walkFiles = (dir) => {
   for (const entry of entries) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) files.push(...walkFiles(full));
-    else if (ENGINE_FILE_EXTENSIONS.has(path.extname(entry.name)))
-      files.push(full);
+    else if (ENGINE_FILE_EXTENSIONS.has(path.extname(entry.name))) files.push(full);
   }
   return files;
 };
@@ -69,14 +68,12 @@ const engineSources = (root, engine, read) => {
   const corpus = (dir) => {
     const files = walkFiles(path.join(root, dir));
     const views = files.map(read);
-    const shaderText = views.filter((_, i) =>
-      SHADER_FILE_EXTENSIONS.has(path.extname(files[i])),
-    );
+    const shaderText = views.filter((_, i) => SHADER_FILE_EXTENSIONS.has(path.extname(files[i])));
     return {
-      text: views.map((view) => view.text).join("\n"),
-      code: views.map((view) => view.code).join("\n"),
+      text: views.map((view) => view.text).join('\n'),
+      code: views.map((view) => view.code).join('\n'),
       codes: views.map((view) => view.code),
-      shader: shaderText.map((view) => view.text).join("\n"),
+      shader: shaderText.map((view) => view.text).join('\n'),
     };
   };
   return {
@@ -88,28 +85,21 @@ const engineSources = (root, engine, read) => {
 /** Top-level keys of the object literal assigned to `name` in `code`. */
 const objectLiteralKeys = (code, name) => {
   const keys = new Set();
-  const decl = new RegExp(
-    `\\bconst\\s+${escapeRegExp(name)}(?:\\s*:\\s*[^=]+)?\\s*=\\s*\\{`,
-    "g",
-  );
+  const decl = new RegExp(`\\bconst\\s+${escapeRegExp(name)}(?:\\s*:\\s*[^=]+)?\\s*=\\s*\\{`, 'g');
   for (const match of code.matchAll(decl)) {
     let depth = 0;
     let segmentStart = match.index + match[0].length;
     for (let i = segmentStart - 1; i < code.length; i += 1) {
       const c = code[i];
-      if (c === "{" || c === "[" || c === "(") depth += 1;
-      else if (c === "}" || c === "]" || c === ")") depth -= 1;
+      if (c === '{' || c === '[' || c === '(') depth += 1;
+      else if (c === '}' || c === ']' || c === ')') depth -= 1;
       if (depth === 0) {
-        const key = new RegExp(`^\\s*(${IDENT})\\s*:`).exec(
-          code.slice(segmentStart, i),
-        );
+        const key = new RegExp(`^\\s*(${IDENT})\\s*:`).exec(code.slice(segmentStart, i));
         if (key) keys.add(key[1]);
         break;
       }
-      if (depth === 1 && c === ",") {
-        const key = new RegExp(`^\\s*(${IDENT})\\s*:`).exec(
-          code.slice(segmentStart, i),
-        );
+      if (depth === 1 && c === ',') {
+        const key = new RegExp(`^\\s*(${IDENT})\\s*:`).exec(code.slice(segmentStart, i));
         if (key) keys.add(key[1]);
         segmentStart = i + 1;
       }
@@ -136,7 +126,7 @@ const boundTuningKeys = (sources, { source, specType, specFile }, root) => {
   addDerivedSpecKeys(root, library, specFile, source, bound);
   const projection = new RegExp(
     `\\bpickKnownKeys\\s*\\(\\s*${escapeRegExp(source)}\\s*,\\s*(${IDENT})\\s*\\)`,
-    "g",
+    'g',
   );
   for (const match of generators.matchAll(projection)) {
     for (const key of objectLiteralKeys(library, match[1])) bound.add(key);
@@ -146,16 +136,16 @@ const boundTuningKeys = (sources, { source, specType, specFile }, root) => {
 
 const UNIFORM_SETTERS = [
   // Godot: ShaderMaterial / RenderingServer.
-  "set_shader_parameter",
-  "set_shader_param",
-  "material_set_param",
-  "global_shader_parameter_set",
+  'set_shader_parameter',
+  'set_shader_param',
+  'material_set_param',
+  'global_shader_parameter_set',
   // Unity: Material / MaterialPropertyBlock / Shader globals.
-  "PropertyToID",
-  "Set(?:Global)?(?:Float|Int|Integer|Vector|Color|Texture|Matrix)",
+  'PropertyToID',
+  'Set(?:Global)?(?:Float|Int|Integer|Vector|Color|Texture|Matrix)',
   // WebGL.
-  "getUniformLocation",
-].join("|");
+  'getUniformLocation',
+].join('|');
 
 /** Whether some match of `pattern` in `text` starts in executable code. */
 const matchesFromCode = ({ text, code }, pattern) => {
@@ -165,7 +155,7 @@ const matchesFromCode = ({ text, code }, pattern) => {
   return false;
 };
 
-const DECLARATION_TYPES = "(?:float|half|int|uint|bool)[1-4]?(?:x[1-4])?";
+const DECLARATION_TYPES = '(?:float|half|int|uint|bool)[1-4]?(?:x[1-4])?';
 
 /** Shader declaration patterns for a uniform spelled by the regexp fragment `id`. */
 const declarationPatterns = (id) => [
@@ -185,27 +175,21 @@ const declarationPatterns = (id) => [
  */
 const emittedSdkOutputs = (root) => {
   const entry = path.join(root, GENERATOR_ENTRYPOINT);
-  const shaders = Object.fromEntries(
-    Object.keys(ENGINES).map((engine) => [engine, ""]),
-  );
-  const files = Object.fromEntries(
-    Object.keys(ENGINES).map((engine) => [engine, []]),
-  );
+  const shaders = Object.fromEntries(Object.keys(ENGINES).map((engine) => [engine, '']));
+  const files = Object.fromEntries(Object.keys(ENGINES).map((engine) => [engine, []]));
   if (!fs.existsSync(entry)) {
     return {
       shaders,
       files,
-      errors: [
-        `${GENERATOR_ENTRYPOINT}: SDK generator source is missing generateRuntimeSdk`,
-      ],
+      errors: [`${GENERATOR_ENTRYPOINT}: SDK generator source is missing generateRuntimeSdk`],
     };
   }
   const errors = [];
   let generateRuntimeSdk;
   try {
     ({ generateRuntimeSdk } = requireViaTsRegister(entry));
-    if (typeof generateRuntimeSdk !== "function")
-      throw new Error("SDK generator source is missing generateRuntimeSdk");
+    if (typeof generateRuntimeSdk !== 'function')
+      throw new Error('SDK generator source is missing generateRuntimeSdk');
   } catch (error) {
     return {
       shaders,
@@ -217,14 +201,9 @@ const emittedSdkOutputs = (root) => {
     try {
       const emitted = generateRuntimeSdk(engine);
       shaders[engine] = emitted
-        .filter((file) =>
-          SHADER_FILE_EXTENSIONS.has(path.extname(file.fileName)),
-        )
-        .map(
-          (file) =>
-            stripComments(file.content, path.extname(file.fileName)).text,
-        )
-        .join("\n");
+        .filter((file) => SHADER_FILE_EXTENSIONS.has(path.extname(file.fileName)))
+        .map((file) => stripComments(file.content, path.extname(file.fileName)).text)
+        .join('\n');
       files[engine] = emitted
         .filter((file) => HOST_FILE_EXTENSIONS.has(path.extname(file.fileName)))
         .map((file) => ({
@@ -249,14 +228,11 @@ const emittedSdkOutputs = (root) => {
  */
 const uniformBound = ({ generators, library, emitted }, name) => {
   const id = escapeRegExp(name);
-  const end = "(?![A-Za-z0-9_$])";
+  const end = '(?![A-Za-z0-9_$])';
   const declarations = declarationPatterns(`${id}${end}`);
   const hostBindings = [
-    new RegExp(
-      `\\b(?:${UNIFORM_SETTERS})\\s*\\(\\s*(?:[^,()"'\`]+,\\s*)?&?(["'\`])${id}\\1`,
-      "g",
-    ),
-    new RegExp(`\\buniforms\\s*\\[\\s*(["'\`])${id}\\1\\s*\\]`, "g"),
+    new RegExp(`\\b(?:${UNIFORM_SETTERS})\\s*\\(\\s*(?:[^,()"'\`]+,\\s*)?&?(["'\`])${id}\\1`, 'g'),
+    new RegExp(`\\buniforms\\s*\\[\\s*(["'\`])${id}\\1\\s*\\]`, 'g'),
   ];
   const codeBindings = [
     new RegExp(`\\buniforms\\s*\\??\\.\\s*${id}${end}`),

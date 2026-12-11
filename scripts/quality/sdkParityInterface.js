@@ -1,4 +1,4 @@
-"use strict";
+'use strict';
 
 /**
  * Owner-scoped public interface verification for emitted runtime SDKs.
@@ -21,29 +21,29 @@
  *   enclosing types (if any) are also `public`.
  */
 
-const ts = require("typescript");
+const ts = require('typescript');
 
 const REQUIRED_INTERFACE_METHODS = Object.freeze({
   three: Object.freeze([
-    Object.freeze({ owner: "AshfoxWorldHandle", method: "setTimeStage" }),
-    Object.freeze({ owner: "AshfoxWorldHandle", method: "setWeather" }),
-    Object.freeze({ owner: "AshfoxWorldHandle", method: "setWetness" }),
-    Object.freeze({ owner: "AshfoxActor", method: "equip" }),
-    Object.freeze({ owner: "AshfoxActor", method: "setDamageState" }),
+    Object.freeze({ owner: 'AshfoxWorldHandle', method: 'setTimeStage' }),
+    Object.freeze({ owner: 'AshfoxWorldHandle', method: 'setWeather' }),
+    Object.freeze({ owner: 'AshfoxWorldHandle', method: 'setWetness' }),
+    Object.freeze({ owner: 'AshfoxActor', method: 'equip' }),
+    Object.freeze({ owner: 'AshfoxActor', method: 'setDamageState' }),
   ]),
   godot: Object.freeze([
-    Object.freeze({ owner: "AshfoxWorldHandle", method: "set_time_stage" }),
-    Object.freeze({ owner: "AshfoxWorldHandle", method: "set_weather" }),
-    Object.freeze({ owner: "AshfoxWorldHandle", method: "set_wetness" }),
-    Object.freeze({ owner: "AshfoxActor", method: "equip" }),
-    Object.freeze({ owner: "AshfoxActor", method: "set_damage_state" }),
+    Object.freeze({ owner: 'AshfoxWorldHandle', method: 'set_time_stage' }),
+    Object.freeze({ owner: 'AshfoxWorldHandle', method: 'set_weather' }),
+    Object.freeze({ owner: 'AshfoxWorldHandle', method: 'set_wetness' }),
+    Object.freeze({ owner: 'AshfoxActor', method: 'equip' }),
+    Object.freeze({ owner: 'AshfoxActor', method: 'set_damage_state' }),
   ]),
   unity: Object.freeze([
-    Object.freeze({ owner: "AshfoxWorldHandle", method: "SetTimeStage" }),
-    Object.freeze({ owner: "AshfoxWorldHandle", method: "SetWeather" }),
-    Object.freeze({ owner: "AshfoxWorldHandle", method: "SetWetness" }),
-    Object.freeze({ owner: "AshfoxAssetActor", method: "Equip" }),
-    Object.freeze({ owner: "AshfoxAssetActor", method: "SetDamageState" }),
+    Object.freeze({ owner: 'AshfoxWorldHandle', method: 'SetTimeStage' }),
+    Object.freeze({ owner: 'AshfoxWorldHandle', method: 'SetWeather' }),
+    Object.freeze({ owner: 'AshfoxWorldHandle', method: 'SetWetness' }),
+    Object.freeze({ owner: 'AshfoxAssetActor', method: 'Equip' }),
+    Object.freeze({ owner: 'AshfoxAssetActor', method: 'SetDamageState' }),
   ]),
 });
 
@@ -64,10 +64,8 @@ const unwrapExpression = (expr) => {
 const typeReferenceName = (typeNode) => {
   if (!typeNode) return null;
   if (ts.isTypeReferenceNode(typeNode)) {
-    const name = ts.isIdentifier(typeNode.typeName)
-      ? typeNode.typeName.text
-      : null;
-    if (name === "Promise" && typeNode.typeArguments?.length === 1) {
+    const name = ts.isIdentifier(typeNode.typeName) ? typeNode.typeName.text : null;
+    if (name === 'Promise' && typeNode.typeArguments?.length === 1) {
       return typeReferenceName(typeNode.typeArguments[0]);
     }
     return name;
@@ -80,10 +78,7 @@ const expressionTargetType = (expr) => {
   while (current) {
     if (ts.isParenthesizedExpression(current)) {
       current = current.expression;
-    } else if (
-      ts.isAsExpression(current) ||
-      ts.isSatisfiesExpression(current)
-    ) {
+    } else if (ts.isAsExpression(current) || ts.isSatisfiesExpression(current)) {
       return typeReferenceName(current.type);
     } else {
       break;
@@ -94,17 +89,14 @@ const expressionTargetType = (expr) => {
 
 const propertyKeyName = (nameNode) => {
   if (!nameNode) return null;
-  if (ts.isIdentifier(nameNode) || ts.isStringLiteral(nameNode))
-    return nameNode.text;
+  if (ts.isIdentifier(nameNode) || ts.isStringLiteral(nameNode)) return nameNode.text;
   return null;
 };
 
 const objectLiteralHasMethod = (obj, method) =>
   obj.properties.some((prop) => {
-    if (ts.isMethodDeclaration(prop))
-      return propertyKeyName(prop.name) === method;
-    if (ts.isShorthandPropertyAssignment(prop))
-      return prop.name.text === method;
+    if (ts.isMethodDeclaration(prop)) return propertyKeyName(prop.name) === method;
+    if (ts.isShorthandPropertyAssignment(prop)) return prop.name.text === method;
     if (ts.isPropertyAssignment(prop)) {
       if (propertyKeyName(prop.name) !== method) return false;
       const init = unwrapExpression(prop.initializer);
@@ -125,11 +117,7 @@ const collectReturnedHandlesInFunction = (fn, owner, returned) => {
   if (!ts.isBlock(fn.body)) {
     const target = expressionTargetType(fn.body) ?? fnReturnOwner;
     const unwrapped = unwrapExpression(fn.body);
-    if (
-      target === owner &&
-      unwrapped &&
-      ts.isObjectLiteralExpression(unwrapped)
-    ) {
+    if (target === owner && unwrapped && ts.isObjectLiteralExpression(unwrapped)) {
       returned.push(unwrapped);
     }
     return;
@@ -137,19 +125,10 @@ const collectReturnedHandlesInFunction = (fn, owner, returned) => {
   const locals = new Map();
   const scan = (node) => {
     if (node !== fn && ts.isFunctionLike(node)) return;
-    if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.initializer
-    ) {
-      const target =
-        typeReferenceName(node.type) ?? expressionTargetType(node.initializer);
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+      const target = typeReferenceName(node.type) ?? expressionTargetType(node.initializer);
       const unwrapped = unwrapExpression(node.initializer);
-      if (
-        target === owner &&
-        unwrapped &&
-        ts.isObjectLiteralExpression(unwrapped)
-      ) {
+      if (target === owner && unwrapped && ts.isObjectLiteralExpression(unwrapped)) {
         locals.set(node.name.text, unwrapped);
       }
     }
@@ -159,11 +138,7 @@ const collectReturnedHandlesInFunction = (fn, owner, returned) => {
       if (unwrapped && ts.isObjectLiteralExpression(unwrapped)) {
         const target = expressionTargetType(expr) ?? fnReturnOwner;
         if (target === owner) returned.push(unwrapped);
-      } else if (
-        unwrapped &&
-        ts.isIdentifier(unwrapped) &&
-        locals.has(unwrapped.text)
-      ) {
+      } else if (unwrapped && ts.isIdentifier(unwrapped) && locals.has(unwrapped.text)) {
         returned.push(locals.get(unwrapped.text));
       }
     }
@@ -177,13 +152,8 @@ const threeHasPublicMethod = (files, owner, method) => {
   const returnedHandles = [];
 
   for (const file of files) {
-    if (!file.fileName.endsWith(".ts")) continue;
-    const sf = ts.createSourceFile(
-      file.fileName,
-      file.content,
-      ts.ScriptTarget.Latest,
-      true,
-    );
+    if (!file.fileName.endsWith('.ts')) continue;
+    const sf = ts.createSourceFile(file.fileName, file.content, ts.ScriptTarget.Latest, true);
     const visit = (node) => {
       if (
         ts.isClassDeclaration(node) &&
@@ -217,13 +187,8 @@ const threeHasPublicMethod = (files, owner, method) => {
         hasModifier(node, ts.SyntaxKind.ExportKeyword)
       ) {
         const declares = node.members.some((member) => {
-          if (ts.isMethodSignature(member))
-            return propertyKeyName(member.name) === method;
-          if (
-            ts.isPropertySignature(member) &&
-            member.type &&
-            ts.isFunctionTypeNode(member.type)
-          ) {
+          if (ts.isMethodSignature(member)) return propertyKeyName(member.name) === method;
+          if (ts.isPropertySignature(member) && member.type && ts.isFunctionTypeNode(member.type)) {
             return propertyKeyName(member.name) === method;
           }
           return false;
@@ -245,10 +210,10 @@ const threeHasPublicMethod = (files, owner, method) => {
 };
 
 const godotHasPublicMethod = (files, owner, method) => {
-  if (method.startsWith("_")) return false;
+  if (method.startsWith('_')) return false;
   for (const file of files) {
-    if (!file.fileName.endsWith(".gd")) continue;
-    const lines = file.code.split("\n");
+    if (!file.fileName.endsWith('.gd')) continue;
+    const lines = file.code.split('\n');
     let topClass = null;
     for (const line of lines) {
       if (/^[ \t]/.test(line)) continue;
@@ -263,41 +228,32 @@ const godotHasPublicMethod = (files, owner, method) => {
       const trimmed = line.trim();
       if (!trimmed) continue;
       const indent = line.length - line.trimStart().length;
-      while (stack.length > 0 && indent <= stack[stack.length - 1].headerIndent)
-        stack.pop();
+      while (stack.length > 0 && indent <= stack[stack.length - 1].headerIndent) stack.pop();
       if (stack.length > 0 && stack[stack.length - 1].memberIndent === null) {
         stack[stack.length - 1].memberIndent = indent;
       }
-      const classMatch = /^class\s+([A-Za-z_][A-Za-z0-9_]*)\b.*:\s*$/.exec(
-        trimmed,
-      );
+      const classMatch = /^class\s+([A-Za-z_][A-Za-z0-9_]*)\b.*:\s*$/.exec(trimmed);
       if (classMatch) {
         const parentPublic =
           stack.length === 0
-            ? Boolean(topClass && !topClass.startsWith("_"))
+            ? Boolean(topClass && !topClass.startsWith('_'))
             : stack[stack.length - 1].isPublic;
         const name = classMatch[1];
         stack.push({
           name,
           headerIndent: indent,
           memberIndent: null,
-          isPublic: parentPublic && !name.startsWith("_"),
+          isPublic: parentPublic && !name.startsWith('_'),
         });
         continue;
       }
-      const funcMatch =
-        /^(?:static\s+)?func\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/.exec(trimmed);
+      const funcMatch = /^(?:static\s+)?func\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/.exec(trimmed);
       if (!funcMatch || funcMatch[1] !== method) continue;
       if (stack.length === 0) {
-        if (indent === 0 && topClass === owner && !topClass.startsWith("_"))
-          return true;
+        if (indent === 0 && topClass === owner && !topClass.startsWith('_')) return true;
       } else {
         const current = stack[stack.length - 1];
-        if (
-          current.isPublic &&
-          current.name === owner &&
-          indent === current.memberIndent
-        ) {
+        if (current.isPublic && current.name === owner && indent === current.memberIndent) {
           return true;
         }
       }
@@ -308,12 +264,12 @@ const godotHasPublicMethod = (files, owner, method) => {
 
 const stripCSharpAttributes = (text) => {
   let s = text.trimStart();
-  while (s.startsWith("[")) {
+  while (s.startsWith('[')) {
     let depth = 0;
     let i = 0;
     for (; i < s.length; i += 1) {
-      if (s[i] === "[") depth += 1;
-      else if (s[i] === "]") {
+      if (s[i] === '[') depth += 1;
+      else if (s[i] === ']') {
         depth -= 1;
         if (depth === 0) {
           i += 1;
@@ -335,82 +291,74 @@ const CSHARP_PUBLIC_METHOD_HEAD =
 
 const csharpHeaderMatchesPublicMethod = (rawHeader, method, requireArrow) => {
   const header = stripCSharpAttributes(rawHeader);
-  const parenIdx = header.indexOf("(");
+  const parenIdx = header.indexOf('(');
   if (parenIdx < 0) return false;
   const beforeParen = header.slice(0, parenIdx + 1);
-  if (beforeParen.includes("=")) return false;
+  if (beforeParen.includes('=')) return false;
   const match = CSHARP_PUBLIC_METHOD_HEAD.exec(beforeParen);
   if (!match) return false;
   const modifiers = match[1].trim().split(/\s+/);
-  if (!modifiers.includes("public")) return false;
+  if (!modifiers.includes('public')) return false;
   if (match[3] !== method) return false;
   if (requireArrow) {
     const afterParen = header.slice(parenIdx);
-    return afterParen.includes("=>");
+    return afterParen.includes('=>');
   }
   return true;
 };
 
 const unityHasPublicMethod = (files, owner, method) => {
   for (const file of files) {
-    if (!file.fileName.endsWith(".cs")) continue;
+    if (!file.fileName.endsWith('.cs')) continue;
     const code = file.code;
     const stack = [];
     let segmentStart = 0;
     for (let i = 0; i < code.length; i += 1) {
       const c = code[i];
-      if (c === "{") {
+      if (c === '{') {
         const rawHeader = code.slice(segmentStart, i);
         const header = stripCSharpAttributes(rawHeader);
         const current = stack.length > 0 ? stack[stack.length - 1] : null;
         if (/^namespace\b/.test(header)) {
-          stack.push({ kind: "namespace" });
+          stack.push({ kind: 'namespace' });
         } else {
           const typeMatch = CSHARP_TYPE_DECL.exec(header);
           if (typeMatch) {
-            const modifiers = typeMatch[1].trim()
-              ? typeMatch[1].trim().split(/\s+/)
-              : [];
-            const enclosingPublic = stack.every(
-              (frame) => frame.kind !== "type" || frame.isPublic,
-            );
+            const modifiers = typeMatch[1].trim() ? typeMatch[1].trim().split(/\s+/) : [];
+            const enclosingPublic = stack.every((frame) => frame.kind !== 'type' || frame.isPublic);
             const isPublic =
               enclosingPublic &&
-              modifiers.includes("public") &&
-              !modifiers.includes("private") &&
-              !modifiers.includes("internal") &&
-              !modifiers.includes("protected") &&
-              !modifiers.includes("file");
-            stack.push({ kind: "type", name: typeMatch[2], isPublic });
+              modifiers.includes('public') &&
+              !modifiers.includes('private') &&
+              !modifiers.includes('internal') &&
+              !modifiers.includes('protected') &&
+              !modifiers.includes('file');
+            stack.push({ kind: 'type', name: typeMatch[2], isPublic });
           } else {
             if (
-              current?.kind === "type" &&
+              current?.kind === 'type' &&
               current.isPublic &&
               current.name === owner &&
               csharpHeaderMatchesPublicMethod(rawHeader, method, false)
             ) {
               return true;
             }
-            stack.push({ kind: "block" });
+            stack.push({ kind: 'block' });
           }
         }
         segmentStart = i + 1;
-      } else if (c === ";") {
+      } else if (c === ';') {
         const current = stack.length > 0 ? stack[stack.length - 1] : null;
         if (
-          current?.kind === "type" &&
+          current?.kind === 'type' &&
           current.isPublic &&
           current.name === owner &&
-          csharpHeaderMatchesPublicMethod(
-            code.slice(segmentStart, i),
-            method,
-            true,
-          )
+          csharpHeaderMatchesPublicMethod(code.slice(segmentStart, i), method, true)
         ) {
           return true;
         }
         segmentStart = i + 1;
-      } else if (c === "}") {
+      } else if (c === '}') {
         if (stack.length > 0) stack.pop();
         segmentStart = i + 1;
       }
@@ -420,9 +368,9 @@ const unityHasPublicMethod = (files, owner, method) => {
 };
 
 const emittedOwnerHasPublicMethod = (engine, files, owner, method) => {
-  if (engine === "three") return threeHasPublicMethod(files, owner, method);
-  if (engine === "godot") return godotHasPublicMethod(files, owner, method);
-  if (engine === "unity") return unityHasPublicMethod(files, owner, method);
+  if (engine === 'three') return threeHasPublicMethod(files, owner, method);
+  if (engine === 'godot') return godotHasPublicMethod(files, owner, method);
+  if (engine === 'unity') return unityHasPublicMethod(files, owner, method);
   return false;
 };
 
@@ -437,7 +385,7 @@ const checkInterfaceMethods = ({
   let pending = 0;
   for (const [engine, entries] of Object.entries(requiredInterface)) {
     const files = emittedFiles[engine] ?? [];
-    const staged = pendingSet(adoption, engine, "interface");
+    const staged = pendingSet(adoption, engine, 'interface');
     for (const { owner, method } of entries) {
       const present = emittedOwnerHasPublicMethod(engine, files, owner, method);
       if (present && staged.has(method)) {
@@ -459,5 +407,4 @@ const checkInterfaceMethods = ({
 module.exports = Object.freeze({
   REQUIRED_INTERFACE_METHODS,
   checkInterfaceMethods,
-  emittedOwnerHasPublicMethod,
 });
