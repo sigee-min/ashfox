@@ -183,54 +183,79 @@ export const clampPt = (env: VillageTerrainEnv, p: Xz, margin = 4): Xz => {
   ];
 };
 
-const checkWaterPair = (
+const SHORE_SAMPLE_STEP = 6;
+const SHORE_EDGE_LIMIT = 18;
+const SHORE_PAIR_OFFSETS = [
+  [SHORE_SAMPLE_STEP, 0],
+  [0, SHORE_SAMPLE_STEP],
+] as const;
+
+const isShorePair = (
   env: VillageTerrainEnv,
+  wet: boolean,
   wx: number,
   wz: number,
-  ox: number,
-  oz: number,
-): readonly [Xz, Xz] | null => {
-  const [nx, nz] = [wx + ox, wz + oz];
-  if (!isInsideWorldSquare(nx, nz, env.size)) return null;
-  if (!isWetCell(env, gridCellIndex(env, nx, nz))) return null;
-  const mid: Xz = [(wx + nx) * 0.5, (wz + nz) * 0.5];
-  const [tx, tz] = [oz !== 0 ? 3 : 0, ox !== 0 ? 3 : 0];
-  return [
-    [mid[0] - tx, mid[1] - tz],
-    [mid[0] + tx, mid[1] + tz],
-  ];
+  nx: number,
+  nz: number,
+): boolean => {
+  if (!isInsideWorldSquare(nx, nz, env.size)) return false;
+  if (wet === isWetCell(env, gridCellIndex(env, nx, nz))) return false;
+  return isPointDryAndInBounds(env, wet ? nx : wx, wet ? nz : wz, 3);
 };
 
 const scanShoreEdgesAt = (
   env: VillageTerrainEnv,
-  wx: number,
-  wz: number,
-  edges: [Xz, Xz][],
+  center: Xz,
+  dx: number,
+  dz: number,
+  scanR: number,
+  edges: (readonly [Xz, Xz])[],
 ): void => {
-  if (!isPointDryAndInBounds(env, wx, wz, 3)) return;
-  for (const [ox, oz] of [
-    [6, 0],
-    [0, 6],
-  ] as const) {
-    const pair = checkWaterPair(env, wx, wz, ox, oz);
-    if (pair) edges.push([pair[0], pair[1]]);
+  const distance = Math.hypot(dx, dz);
+  if (distance > scanR + SHORE_SAMPLE_STEP) return;
+  const wx = center[0] + dx;
+  const wz = center[1] + dz;
+  if (!isInsideWorldSquare(wx, wz, env.size)) return;
+  const wet = isWetCell(env, gridCellIndex(env, wx, wz));
+  if (!wet && distance > scanR) return;
+
+  // Forward offsets visit each sample pair once. Only the dry endpoint needs to be
+  // in the scan circle and clear of the world margin.
+  for (const [ox, oz] of SHORE_PAIR_OFFSETS) {
+    const nx = wx + ox;
+    const nz = wz + oz;
+    if (!isShorePair(env, wet, wx, wz, nx, nz)) continue;
+    if (wet && Math.hypot(dx + ox, dz + oz) > scanR) continue;
+
+    const mx = (wx + nx) * 0.5;
+    const mz = (wz + nz) * 0.5;
+    const tx = oz * 0.5;
+    const tz = ox * 0.5;
+    edges.push([
+      [mx - tx, mz - tz],
+      [mx + tx, mz + tz],
+    ]);
+    if (edges.length === SHORE_EDGE_LIMIT) return;
   }
 };
 
-/** Samples dry-to-water shore segments around a settlement for harbor quay zoning. */
+/** Samples shore segments around a settlement in grid order for harbor quay zoning. */
 export const detectWaterShoreEdges = (
   env: VillageTerrainEnv,
   center: Xz,
   radius: number,
 ): readonly (readonly [Xz, Xz])[] => {
-  const edges: [Xz, Xz][] = [];
+  const edges: (readonly [Xz, Xz])[] = [];
   const scanR = radius + 14;
-  for (let dz = -scanR; dz <= scanR; dz += 6) {
-    for (let dx = -scanR; dx <= scanR; dx += 6) {
-      if (Math.hypot(dx, dz) <= scanR) scanShoreEdgesAt(env, center[0] + dx, center[1] + dz, edges);
+  // A wet endpoint can lie one sample before the first eligible dry endpoint.
+  const first = -scanR - SHORE_SAMPLE_STEP;
+  for (let dz = first; dz <= scanR; dz += SHORE_SAMPLE_STEP) {
+    for (let dx = first; dx <= scanR; dx += SHORE_SAMPLE_STEP) {
+      scanShoreEdgesAt(env, center, dx, dz, scanR, edges);
+      if (edges.length === SHORE_EDGE_LIMIT) return edges;
     }
   }
-  return edges.slice(0, 18);
+  return edges;
 };
 
 /**
