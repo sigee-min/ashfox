@@ -1,7 +1,10 @@
 import type { CardinalFacing, IntVec2 } from '../../../project/structure/contract';
 import type {
   FloorPatternStyle,
+  InteriorAnchor,
+  InteriorGroupAst,
   InteriorRoomOp,
+  InteriorSubItemAst,
   InteriorVolumeAst,
 } from '../../../project/structure/interiorDef';
 
@@ -27,8 +30,23 @@ export type FramedInteriorVolume =
   | FramedPlatformVolume
   | FramedPartitionVolume
   | Exclude<InteriorVolumeAst, { kind: 'platform' | 'sunken' | 'partition' }>;
-export type FramedInteriorRoomOp = Omit<InteriorRoomOp, 'op' | 'volumes'> & {
+export interface FramedWallLineAnchor {
+  readonly anchor: InteriorAnchor;
+  readonly group_id: string;
+  readonly items: readonly InteriorSubItemAst[];
+}
+export interface FramedWallLineGroup {
+  readonly id: string;
+  readonly kind: 'wall_line';
+  readonly anchors: readonly FramedWallLineAnchor[];
+}
+export type FramedFocalGroup = Omit<InteriorGroupAst, 'kind'> & {
+  readonly kind: Exclude<InteriorGroupAst['kind'], 'wall_line'>;
+};
+export type FramedInteriorGroup = FramedWallLineGroup | FramedFocalGroup;
+export type FramedInteriorRoomOp = Omit<InteriorRoomOp, 'op' | 'volumes' | 'groups'> & {
   readonly volumes: readonly FramedInteriorVolume[];
+  readonly groups: readonly FramedInteriorGroup[];
 };
 
 export interface PlatformVolumeSpec {

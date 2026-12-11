@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import type { StructureRoomMeta } from '../../src/compiler/structure/contract';
+import type {
+  StructureOpeningMeta,
+  StructureRoomMeta,
+} from '../../src/compiler/structure/contract';
 import { OPPOSITE } from '../../src/compiler/structure/gridQuery';
 import type {
   InteriorOpeningSpan,
@@ -9,6 +12,7 @@ import type {
 } from '../../src/compiler/structure/interior/contract';
 import { transformInteriorOpByFrame } from '../../src/compiler/structure/interior/frameOp';
 import { expandCompositeGrouping } from '../../src/compiler/structure/interior/groupings';
+import { lowerInteriorAstToInput } from '../../src/compiler/structure/interior/lowerAst';
 import { lowerVolumeAst } from '../../src/compiler/structure/interior/lowerItems';
 import { convertPropAst, wallLineStep } from '../../src/compiler/structure/interior/lowerProps';
 import { emitOpeningMillwork } from '../../src/compiler/structure/interior/openingMill';
@@ -29,6 +33,7 @@ import type {
   InteriorRoomOp,
   InteriorStoryAst,
 } from '../../src/project/structure/interiorDef';
+import { solveRoom } from '../support/interior';
 
 const EXPECTED_ANCHOR_FACING: Readonly<Record<InteriorAnchor, CardinalFacing>> = {
   north: 'south',
@@ -245,9 +250,147 @@ const testOpeningMillAndWallDecorShareWallCellKey = (): void => {
   assert.deepEqual(emitWallDecor(walls, input, TILE_TUPLE, allSkip, []), []);
 };
 
+const testWallLineTranslationPreservesGroupAndSolverDeltas = (): void => {
+  const offset = [12, 2, 7] as const;
+  const shift = (p: readonly [number, number, number]) =>
+    [p[0] + offset[0], p[1] + offset[1], p[2] + offset[2]] as const;
+  const op: InteriorRoomOp = {
+    op: 'interior',
+    room: 'hall',
+    dna: { arch: 'rustic', organic: 0 },
+    volumes: [],
+    props: [{ id: 'top_s', kind: 'stool', on: 'south' }],
+    groups: [
+      {
+        id: 'wl_main',
+        kind: 'wall_line',
+        on: ['north'],
+        items: [
+          { item: 'prop', spec: { id: 't1', kind: 'table', size: [2, 1] } },
+          { item: 'prop', spec: { id: 'sn1', kind: 'study_nook' } },
+          { item: 'prop', spec: { id: 'c1', kind: 'chair' } },
+          { item: 'prop', spec: { id: 'b_exp', kind: 'bench', at: [7, 1, 1] } },
+        ],
+      },
+    ],
+    draperies: [],
+    stories: [],
+  };
+  const localOpenings: readonly StructureOpeningMeta[] = [
+    { kind: 'door', room: 'hall', wall: 'north', from: [1, 1, 0], to: [2, 2, 0] },
+    { kind: 'door', room: 'hall', wall: 'south', from: [5, 1, 10], to: [5, 2, 10] },
+  ];
+  const movedRoom: StructureRoomMeta = {
+    ...ROOM_META,
+    from: shift(ROOM_META.from),
+    to: shift(ROOM_META.to),
+  };
+  const movedOpenings = localOpenings.map((o) => ({
+    ...o,
+    from: shift(o.from),
+    to: shift(o.to),
+  }));
+  const idFrame = { rotate: 0 as const, mirrorX: false, offset: [0, 0, 0] as const };
+  const trFrame = { rotate: 0 as const, mirrorX: false, offset };
+  const fId = transformInteriorOpByFrame(op, idFrame, ROOM_META);
+  const fTr = transformInteriorOpByFrame(op, trFrame, movedRoom);
+  assert.equal(fId.groups.length, 1);
+  assert.equal(fTr.groups.length, 1);
+  assert.equal(fId.props.length, 1);
+  assert.equal(fTr.props.length, 1);
+  const inId = lowerInteriorAstToInput(fId, ROOM_META, localOpenings, 1).roomInput;
+  const inTr = lowerInteriorAstToInput(fTr, movedRoom, movedOpenings, 1).roomInput;
+  assert.deepEqual(
+    inTr.props?.map((p) => [p.id, p.group_id, p.facing]),
+    inId.props?.map((p) => [p.id, p.group_id, p.facing]),
+  );
+  assert.deepEqual(
+    inTr.props?.map((p) => p.at),
+    inId.props?.map((p) => shift(p.at)),
+  );
+  const byId = (list: readonly InteriorPropSpec[] | undefined, id: string) =>
+    list?.find((p) => p.id === id);
+  assert.equal(byId(inTr.props, 't1')?.group_id, 'wl_main');
+  assert.equal(byId(inTr.props, 'c1')?.group_id, 'wl_main');
+  assert.equal(byId(inTr.props, 'b_exp')?.group_id, 'wl_main');
+  assert.deepEqual(byId(inId.props, 'c1')?.at, [3, 1, 1]);
+  assert.deepEqual(byId(inTr.props, 'c1')?.at, [15, 3, 8]);
+  const sId = solveRoom(inId);
+  const sTr = solveRoom(inTr);
+  for (const id of ['t1', 'c1', 'b_exp']) {
+    const pId = sId.placed_props.find((p) => p.id === id);
+    const pTr = sTr.placed_props.find((p) => p.id === id);
+    assert.ok(pId && pTr);
+    assert.equal(pTr.nudged, pId.nudged);
+    assert.deepEqual(
+      [pTr.resolved_at[0] - pTr.original_at[0], pTr.resolved_at[2] - pTr.original_at[2]],
+      [pId.resolved_at[0] - pId.original_at[0], pId.resolved_at[2] - pId.original_at[2]],
+    );
+    assert.deepEqual(pTr.resolved_at, shift(pId.resolved_at));
+  }
+  assert.equal(sId.placed_props.find((p) => p.id === 't1')?.nudged, true);
+};
+
+const testWallLineRotatedMultiAnchorPreservesGroupSemantics = (): void => {
+  const op: InteriorRoomOp = {
+    op: 'interior',
+    room: 'hall',
+    dna: { arch: 'rustic', organic: 0 },
+    volumes: [],
+    props: [],
+    groups: [
+      {
+        id: 'wl_multi',
+        kind: 'wall_line',
+        on: ['north', 'east'],
+        items: [
+          { item: 'prop', spec: { id: 't1', kind: 'table', size: [2, 1] } },
+          { item: 'prop', spec: { id: 'sn', kind: 'study_nook' } },
+          { item: 'prop', spec: { id: 'c1', kind: 'chair' } },
+          { item: 'story', spec: { id: 'tea', kind: 'tea_ceremony', on_target: 't1' } },
+        ],
+      },
+    ],
+    draperies: [],
+    stories: [],
+  };
+  const rot90 = { rotate: 90 as const, mirrorX: false, offset: [15, 0, 3] as const };
+  const rotRoom: StructureRoomMeta = { ...ROOM_META, from: [5, 0, 3], to: [15, 5, 13] };
+  const idFrame = { rotate: 0 as const, mirrorX: false, offset: [0, 0, 0] as const };
+  const inId = lowerInteriorAstToInput(
+    transformInteriorOpByFrame(op, idFrame, ROOM_META),
+    ROOM_META,
+    [],
+    1,
+  ).roomInput;
+  const inRot = lowerInteriorAstToInput(
+    transformInteriorOpByFrame(op, rot90, rotRoom),
+    rotRoom,
+    [],
+    1,
+  ).roomInput;
+  assert.deepEqual(
+    inRot.props?.map((p) => [p.id, p.group_id]),
+    inId.props?.map((p) => [p.id, p.group_id]),
+  );
+  const t0 = inRot.props?.find((p) => p.id === 't1@north_0');
+  const c0 = inRot.props?.find((p) => p.id === 'c1@north_0');
+  assert.ok(t0 && c0);
+  assert.equal(t0.group_id, 'wl_multi@north_0');
+  assert.equal(c0.group_id, 'wl_multi@north_0');
+  assert.equal(c0.at[0], t0.at[0]);
+  assert.equal(c0.at[2] - t0.at[2], 2);
+  assert.deepEqual(
+    inRot.stories?.filter((s) => s.kind === 'tea_ceremony').map((s) => s.on_target),
+    ['t1@north_0', 't1@east_1'],
+  );
+};
+
 testLowerPropsAndGroupingAnchors();
 testFrameAnchorFallback();
 testLowerItemsAnchorFallback();
 testWallCellKeysAllFourWalls();
 testOpeningMillAndWallDecorShareWallCellKey();
+testWallLineTranslationPreservesGroupAndSolverDeltas();
+testWallLineRotatedMultiAnchorPreservesGroupSemantics();
 console.log('intanchorwall.test.ts passed');

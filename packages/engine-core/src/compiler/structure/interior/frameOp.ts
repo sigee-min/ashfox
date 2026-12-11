@@ -10,7 +10,6 @@ import type {
   InteriorGroupAst,
   InteriorPropAst,
   InteriorRoomOp,
-  InteriorStoryAst,
   InteriorSubItemAst,
   InteriorVolumeAst,
 } from '../../../project/structure/interiorDef';
@@ -21,12 +20,17 @@ import { applyFrame, applyLinear, rotatePt, type FrameTransform } from '../weath
 import {
   PARTITION_FRAME,
   SUBVOXEL_UNITS_PER_BLOCK,
+  type FramedFocalGroup,
+  type FramedInteriorGroup,
   type FramedInteriorRoomOp,
   type FramedInteriorVolume,
   type FramedPartitionVolume,
   type FramedPlatformVolume,
+  type FramedWallLineAnchor,
+  type FramedWallLineGroup,
 } from './contract';
 import { resolveRoutingFacing } from './drapery';
+import { isCompositeGroupingKind } from './groupings';
 import {
   ANCHOR_FACING,
   resolveImplicitCeilingSpan,
@@ -290,10 +294,10 @@ const xformDraperyAst = (
 };
 
 const xformGroupAst = (
-  g: InteriorGroupAst,
+  g: FramedFocalGroup,
   f: FrameTransform,
   room: StructureRoomMeta,
-): InteriorGroupAst => {
+): FramedFocalGroup => {
   const fallbackOn = g.on.length === 1 ? (g.on[0] ?? 'center') : undefined;
   return {
     ...g,
@@ -321,13 +325,7 @@ const unframeRoomBounds = (
   };
 };
 
-interface WallLineOut {
-  readonly props: InteriorPropAst[];
-  readonly stories: InteriorStoryAst[];
-  readonly volumes: FramedInteriorVolume[];
-}
-
-const xformWallLineAnchor = (
+const frameWallLineAnchor = (
   g: InteriorGroupAst,
   anchor: InteriorAnchor,
   aIdx: number,
@@ -335,27 +333,28 @@ const xformWallLineAnchor = (
   room: StructureRoomMeta,
   localRoom: Pick<StructureRoomMeta, 'from' | 'to'>,
   propIds: ReadonlySet<string>,
-  out: WallLineOut,
-): void => {
+): FramedWallLineAnchor => {
   const suffix = g.on.length > 1 ? `@${anchor}_${aIdx}` : '';
+  const groupId = `${g.id}${suffix}`;
+  const localFloorY = localRoom.from[1] + 1;
   let cursor = 0;
+  const items: InteriorSubItemAst[] = [];
   for (const rawSub of g.items) {
     const sub = suffix ? scopeGroupSubItem(rawSub, suffix, propIds) : rawSub;
     if (sub.item !== 'prop') {
-      const xs = xformSubItem(sub, f, room, anchor);
-      if (xs.item === 'story') out.stories.push(xs.spec);
-      else if (xs.item === 'alcove') out.volumes.push(xs.spec);
+      items.push(xformSubItem(sub, f, room, anchor));
       continue;
     }
-    if (sub.spec.at) {
-      out.props.push(xformPropAst(sub.spec, f, anchor));
+    if (sub.spec.at || isCompositeGroupingKind(sub.spec.kind)) {
+      items.push({ item: 'prop', spec: xformPropAst(sub.spec, f, anchor) });
       continue;
     }
-    const step = wallLineStep(sub.spec, localRoom, anchor, cursor, localRoom.from[1] + 1);
+    const step = wallLineStep(sub.spec, localRoom, anchor, cursor, localFloorY);
     cursor += step.advance;
     const facingExplicit = sub.spec.facing_explicit ?? sub.spec.facing !== undefined;
-    out.props.push(
-      xformPropAst(
+    items.push({
+      item: 'prop',
+      spec: xformPropAst(
         {
           ...sub.spec,
           at: step.at,
@@ -366,29 +365,36 @@ const xformWallLineAnchor = (
         f,
         anchor,
       ),
-    );
+    });
   }
+  return { anchor: transformAnchor(anchor, f), group_id: groupId, items };
 };
 
-const xformWallLineGroups = (
-  groups: readonly InteriorGroupAst[],
+const frameWallLineGroup = (
+  g: InteriorGroupAst,
   f: FrameTransform,
   room: StructureRoomMeta,
   localRoom: Pick<StructureRoomMeta, 'from' | 'to'>,
-): { readonly groups: readonly InteriorGroupAst[] } & WallLineOut => {
-  const out: WallLineOut = { props: [], stories: [], volumes: [] };
-  const outGroups: InteriorGroupAst[] = [];
-  for (const g of groups) {
-    if (g.kind !== 'wall_line') {
-      outGroups.push(xformGroupAst(g, f, room));
-      continue;
-    }
-    const propIds = new Set(g.items.filter((i) => i.item === 'prop').map((i) => i.spec.id));
-    g.on.forEach((anchor, aIdx) =>
-      xformWallLineAnchor(g, anchor, aIdx, f, room, localRoom, propIds, out),
-    );
-  }
-  return { groups: outGroups, ...out };
+): FramedWallLineGroup => {
+  const propIds = new Set(g.items.filter((i) => i.item === 'prop').map((i) => i.spec.id));
+  return {
+    id: g.id,
+    kind: 'wall_line',
+    anchors: g.on.map((anchor, aIdx) =>
+      frameWallLineAnchor(g, anchor, aIdx, f, room, localRoom, propIds),
+    ),
+  };
+};
+
+const xformGroup = (
+  g: InteriorGroupAst,
+  f: FrameTransform,
+  room: StructureRoomMeta,
+  localRoom: Pick<StructureRoomMeta, 'from' | 'to'>,
+): FramedInteriorGroup => {
+  if (g.kind === 'wall_line') return frameWallLineGroup(g, f, room, localRoom);
+  const focal: FramedFocalGroup = { ...g, kind: g.kind };
+  return isIdentityFrame(f) ? focal : xformGroupAst(focal, f, room);
 };
 
 /** Transforms a deferred InteriorRoomOp by its owning prefab placement frame. */
@@ -401,7 +407,8 @@ export const transformInteriorOpByFrame = (
   const identity = isIdentityFrame(f);
   const localRoom = identity ? room : unframeRoomBounds(room, f);
   const volumes = op.volumes.map((v) => xformVolumeAst(v, f, room, localRoom));
-  if (identity) return { ...roomOp, volumes };
+  const groups = op.groups.map((g) => xformGroup(g, f, room, localRoom));
+  if (identity) return { ...roomOp, volumes, groups };
   const sun = op.sunShaft;
   const sunDir = sun?.sun_dir
     ? (() => {
@@ -409,17 +416,13 @@ export const transformInteriorOpByFrame = (
         return [lx, sun.sun_dir[1], lz] as const;
       })()
     : undefined;
-  const wl = xformWallLineGroups(op.groups, f, room, localRoom);
   return {
     ...roomOp,
-    volumes: [...volumes, ...wl.volumes],
-    groups: wl.groups,
-    props: [...op.props.map((p) => xformPropAst(p, f)), ...wl.props],
+    volumes,
+    groups,
+    props: op.props.map((p) => xformPropAst(p, f)),
     draperies: op.draperies.map((d) => xformDraperyAst(d, f, localRoom)),
-    stories: [
-      ...op.stories.map((s) => (s.facing ? { ...s, facing: transformFacing(s.facing, f) } : s)),
-      ...wl.stories,
-    ],
+    stories: op.stories.map((s) => (s.facing ? { ...s, facing: transformFacing(s.facing, f) } : s)),
     ...(sun ? { sunShaft: { ...sun, ...(sunDir ? { sun_dir: sunDir } : {}) } } : {}),
   };
 };

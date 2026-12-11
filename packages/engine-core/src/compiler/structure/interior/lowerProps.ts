@@ -154,30 +154,6 @@ export const wallLineStep = (
   return { at, facing, advance: span };
 };
 
-export const placeWallLineProp = (
-  pAst: InteriorPropAst,
-  room: StructureRoomMeta,
-  anchor: InteriorAnchor,
-  cursor: number,
-  floorY: number,
-): { readonly prop: InteriorPropSpec | null; readonly advance: number } => {
-  const { at, facing, advance } = wallLineStep(pAst, room, anchor, cursor, floorY);
-  const facingExplicit = pAst.facing_explicit ?? pAst.facing !== undefined;
-  const prop = convertPropAst(
-    {
-      ...pAst,
-      at: pAst.at ?? at,
-      at_explicit: hasAuthoredPosition(pAst),
-      facing,
-      facing_explicit: facingExplicit,
-    },
-    room,
-    anchor,
-    floorY,
-  );
-  return { prop, advance };
-};
-
 export const scopeGroupSubItem = (
   sub: InteriorSubItemAst,
   suffix: string,
