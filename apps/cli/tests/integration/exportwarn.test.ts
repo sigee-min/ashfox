@@ -24,7 +24,7 @@ import {
 } from '../../../../packages/asset-build/src/node/bundleCache';
 import { createDiskCache } from '../../../../packages/asset-build/src/node/diskCache';
 import { planWorkspaceExecution } from '../../../../packages/asset-build/src/node/entryPlan';
-import { resolvePlannedEntryBuilds } from '../../../../packages/asset-build/src/node/compile';
+import { resolvePlannedEntryBuilds } from '../../../../packages/asset-build/src/node/entryBuild';
 import { entrySelectorKey } from '../../../../packages/asset-build/src/node/planLayout';
 import { verifyCatalogAsset } from '../../../../packages/asset-build/src/node/verifyAssets';
 import { executeWorkerTask } from '../../../../packages/asset-build/src/node/workerTask';

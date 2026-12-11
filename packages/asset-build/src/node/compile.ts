@@ -9,7 +9,6 @@ import type { CompiledBundle, FailureDiagnostic, Snapshot } from '../bundle/cont
 import {
   assertNoLoopPackBindings,
   finalizeNodeBundle,
-  readCachedBuildEntry,
   type ResolvedBuildEntry,
 } from './bundleCache';
 import { cacheMetadata } from './cacheSchema';
@@ -25,7 +24,8 @@ import {
 import {
   resolveModelWorkspaceHashIfNeeded,
   resolveUncachedCheckOthers,
-  resolveUncachedOtherBuilds,
+  resolvePlannedEntryBuilds,
+  runByWorkerKind,
   toTargetSpecs,
   type NodeCheckProduct,
 } from './entryBuild';
@@ -35,11 +35,9 @@ import {
   type WorkspaceExecutionPlan,
 } from './entryPlan';
 import { entrySelectorKey, resolveBuildOptions } from './planLayout';
-import { compileUncachedSounds, resolveUncachedSoundBuilds } from './soundCompile';
+import { compileUncachedSounds } from './soundCompile';
 import { verifyWorkspaceCueLinks } from './verifyMeta';
-import { loadDomainBuildExecutor } from './domainEntries';
-import { createWorkerPool } from './workerPool';
-import type { DomainBuildExecutor, TargetExportSpec } from './workerCore';
+import type { WorkerPoolHandle } from './workerPool';
 
 interface NodeCheckResult {
   readonly sourceHash: string;
@@ -154,40 +152,6 @@ const validCheckProduct = (value: unknown, entry: PlannedEntry): value is NodeCh
   (value.audit !== undefined) === (entry.kind === 'structure') &&
   (value.cueSummary !== undefined) === (entry.kind === 'model');
 
-const runByWorkerKind = async (
-  entries: readonly PlannedEntry[],
-  options: NodeBuildOptions | undefined,
-  signal: AbortSignal | undefined,
-  run: (
-    batch: readonly PlannedEntry[],
-    pool: ReturnType<typeof createWorkerPool>,
-    executor: DomainBuildExecutor,
-  ) => Promise<void>,
-): Promise<void> => {
-  const batches = new Map<PlannedEntry['kind'], PlannedEntry[]>();
-  for (const entry of entries) {
-    const batch = batches.get(entry.kind) ?? [];
-    batch.push(entry);
-    batches.set(entry.kind, batch);
-  }
-  // Run one pool at a time to keep the workspace within its worker budget.
-  for (const [kind, batch] of batches) {
-    const executor = loadDomainBuildExecutor(kind);
-    const pool = createWorkerPool(
-      executor.workerModulePath,
-      kind === 'sound' ? batch.length * 2 : batch.length,
-      signal,
-      undefined,
-      options?.offloadSingleTask ?? false,
-    );
-    try {
-      await run(batch, pool, executor);
-    } finally {
-      await pool.close();
-    }
-  }
-};
-
 const partitionCheckEntries = (entries: readonly PlannedEntry[], cache: DiskCacheContext) => {
   const results = new Map<string, NodeCheckProduct>();
   const uncached: PlannedEntry[] = [];
@@ -207,7 +171,7 @@ const resolveUncachedCheckSounds = async (
   uncachedSounds: readonly PlannedEntry[],
   cache: DiskCacheContext,
   results: Map<string, NodeCheckProduct>,
-  pool: ReturnType<typeof createWorkerPool>,
+  pool: WorkerPoolHandle,
   signal?: AbortSignal,
 ): Promise<void> => {
   if (uncachedSounds.length === 0) return;
@@ -267,22 +231,6 @@ const collectExportWarnings = (
     .sort((a, b) => compareText(a.targetName, b.targetName))
     .flatMap((target) => target.diagnostics ?? []);
 
-const partitionBuildEntries = (
-  entries: readonly PlannedEntry[],
-  targetsByEntry: ReadonlyMap<string, readonly TargetExportSpec[]>,
-  cache: DiskCacheContext,
-) => {
-  const resolved = new Map<string, ResolvedBuildEntry>();
-  const uncached: PlannedEntry[] = [];
-  for (const entry of entries) {
-    const key = entrySelectorKey(entry.entry);
-    const hit = readCachedBuildEntry(entry, targetsByEntry.get(key) ?? [], cache);
-    if (hit) resolved.set(key, hit);
-    else uncached.push(entry);
-  }
-  return { resolved, uncached };
-};
-
 const attachNodeBundleExtras = (
   bundle: CompiledBundle,
   effectiveSdk: readonly SdkTarget[],
@@ -296,31 +244,6 @@ const attachNodeBundleExtras = (
     ...bundle,
     ...(sdk && sdk.length > 0 ? { sdk } : {}),
   };
-};
-
-export const resolvePlannedEntryBuilds = async (
-  plan: WorkspaceExecutionPlan,
-  targetsByEntry: ReadonlyMap<string, readonly TargetExportSpec[]>,
-  cache: DiskCacheContext,
-  signal?: AbortSignal,
-  options?: NodeBuildOptions,
-): Promise<Map<string, ResolvedBuildEntry>> => {
-  const { resolved, uncached } = partitionBuildEntries(plan.entries, targetsByEntry, cache);
-  await runByWorkerKind(uncached, options, signal, (batch, pool, executor) =>
-    batch[0]!.kind === 'sound'
-      ? resolveUncachedSoundBuilds(batch, targetsByEntry, cache, resolved, pool, signal)
-      : resolveUncachedOtherBuilds(
-          batch,
-          targetsByEntry,
-          cache,
-          resolved,
-          pool,
-          executor,
-          signal,
-          options?.settings,
-        ),
-  );
-  return resolved;
 };
 
 export const compileNodeBundle = async (
