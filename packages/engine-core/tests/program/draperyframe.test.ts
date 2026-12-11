@@ -16,8 +16,10 @@ import type {
   InteriorDraperyKind,
   InteriorDraperySpec,
   InteriorOpeningSpan,
+  InteriorRoomInput,
   SubVoxelBoxIR,
 } from '../../src/compiler/structure/interior/contract';
+import { solveRoom } from '../support/interior';
 
 const routingRoom: StructureRoomMeta = {
   name: 'routing',
@@ -356,10 +358,74 @@ const testUnsupportedPleatDiagnostics = (): void => {
   }
 };
 
+const testRoomPleatedCurtainAccumulation = (): void => {
+  const curtainCount = 20;
+  const splitPanels = 32;
+  const pleats = 64;
+  const draperies: InteriorDraperySpec[] = Array.from({ length: curtainCount }, (_, i) => ({
+    id: `c_${i}`,
+    kind: 'curtains',
+    on_target: 'windows',
+    from_16: [16, 64, 16],
+    to_16: [48, 32, 16],
+    facing: 'north',
+    sag_16: 4,
+    split_panels: splitPanels,
+    pleats,
+  }));
+  const room: InteriorRoomInput = {
+    room_id: 'pleated_hall',
+    kind: 'living',
+    style_dna: { arch: 'rustic', furn: 'rustic', mood: 'warm_hearth', organic: 0.5 },
+    architecture: {
+      floor_pattern: 'plank',
+      baseboard: 'none',
+      wainscot: 'none',
+      molding: 'none',
+      ceiling: 'flat',
+    },
+    bounds_from: [0, 0, 0],
+    bounds_to: [9, 5, 9],
+    openings: [
+      { id: 'd0', kind: 'door', wall: 'south', from: [4, 1, 9], to: [4, 2, 9] },
+      { id: 'w0', kind: 'window', wall: 'north', from: [2, 2, 0], to: [4, 3, 0] },
+    ],
+    volumes: [],
+    props: [],
+    stories: [],
+    draperies,
+    seed: 1,
+  };
+  const shellMarker: SubVoxelBoxIR = {
+    id: 'shell_marker',
+    from_16: [0, 0, 0],
+    to_16: [16, 16, 16],
+    tile_id: 'oak_planks',
+    layer: 'opaque',
+    semantic_tag: 'shell:marker',
+  };
+  const solved = solveRoom(room, [shellMarker]);
+  const boxesPerCurtain = 3 + splitPanels * (2 + 4 * pleats);
+  const expectedDraperyCount = curtainCount * boxesPerCurtain;
+  const draperyBoxes = solved.boxes.filter((b) => b.semantic_tag === 'drapery:curtains');
+  assert.equal(draperyBoxes.length, expectedDraperyCount);
+  assert.equal(draperyBoxes[0]!.id, 'c_0:rod');
+  assert.equal(draperyBoxes[boxesPerCurtain - 1]!.id, 'c_0:p31_3_63');
+  assert.equal(draperyBoxes[boxesPerCurtain]!.id, 'c_1:rod');
+  assert.equal(draperyBoxes[expectedDraperyCount - 1]!.id, `c_${curtainCount - 1}:p31_3_63`);
+  assert.equal(solved.boxes[0]!.id, 'shell_marker');
+  assert.ok(solved.window_panes.length > 0, 'expected glazing pane after drapery boxes');
+  assert.equal(
+    solved.boxes[solved.boxes.length - 1]!.id,
+    solved.window_panes[solved.window_panes.length - 1]!.box.id,
+  );
+};
+
 testRoutingTopology();
 testRoutingFrames();
 testImplicitCeilingSpanFrames();
 testCurtainPleatGeometry();
 testAuthoredCurtainPleats();
 testUnsupportedPleatDiagnostics();
+testRoomPleatedCurtainAccumulation();
 console.log('ashfox drapery routing frame tests ok');
