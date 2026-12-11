@@ -1,0 +1,32 @@
+{
+  "base": "82901c776c44a1551ff02abd333e61f0ce3ef680",
+  "head": "e9fa82f62ad3e57754ce3e860bbef1d35a6f5cb3",
+  "scenes": {
+    "tavern": {
+      "runtimePixelCount": 780000,
+      "runtimePixelsChanged": 0,
+      "runtimePngSha256": "5c7f5a3f884d23b3b6975f251fd222d3b0c662d3fb836cea4d23418ab56745ad",
+      "debugPngBytes": 372546,
+      "debugPngSha256": "989b85f355e8b1e292de343726def05d4288adefa6b37076b64f23dd4ba8ad19",
+      "bakedVertices": 114520,
+      "blockLitVertices": 106837,
+      "bounceLitVertices": 73199,
+      "baseGlbBytes": 5244824,
+      "headGlbBytes": 5375328,
+      "headGlbSha256": "bff0f1392edfb578e4e6f7a0f082c3ebde25382f64af61329d01a7229505eb81"
+    },
+    "dungeon_gate": {
+      "runtimePixelCount": 780000,
+      "runtimePixelsChanged": 0,
+      "runtimePngSha256": "cc90d88337545b8d5a1a7654c3327be626be819b7c6d08b6713d7a07ff268fc2",
+      "debugPngBytes": 201692,
+      "debugPngSha256": "ff4bb6a12d0bc27836aa1a27496720d3cd86ecb66cfb1dbd0d636e1393ad1fb7",
+      "bakedVertices": 55227,
+      "blockLitVertices": 49665,
+      "bounceLitVertices": 17729,
+      "baseGlbBytes": 3472464,
+      "headGlbBytes": 3522120,
+      "headGlbSha256": "5bcb9a62f60fc2854ded1607571848e6d0ed7918138a3c49f1bd390ee1f9c8be"
+    }
+  }
+}
