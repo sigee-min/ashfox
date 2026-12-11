@@ -7,31 +7,36 @@ import type {
   IntVec3,
   StairStyle,
 } from '../../../project/structure/contract';
+import {
+  STYLE_DNA_ARCHES,
+  STYLE_DNA_MOODS,
+  type BaseboardStyle,
+  type CeilingStyle,
+  type FloorPatternStyle,
+  type InteriorArchKind,
+  type InteriorMoodKind,
+  type MoldingStyle,
+  type MountSurface,
+  type WainscotStyle,
+} from '../../../project/structure/interiorDef';
+
+export {
+  STYLE_DNA_ARCHES,
+  STYLE_DNA_MOODS,
+  type BaseboardStyle,
+  type CeilingStyle,
+  type FloorPatternStyle,
+  type MoldingStyle,
+  type MountSurface,
+  type WainscotStyle,
+};
 
 export const SUBVOXEL_UNITS_PER_BLOCK = 16 as const;
 export const VANILLA_NBT_DATA_VERSION = 3955 as const;
 export const MIN_VANILLA_HEADROOM_BLOCKS = 2 as const;
 
-export const STYLE_DNA_ARCHES = [
-  'rustic',
-  'japanese',
-  'modern',
-  'scifi',
-  'gothic',
-  'desert',
-  'industrial',
-  'nordic',
-] as const;
-export type StyleDnaArch = (typeof STYLE_DNA_ARCHES)[number];
-export const STYLE_DNA_MOODS = [
-  'warm_hearth',
-  'zen_daylight',
-  'minimal_bright',
-  'cyber_neon',
-  'arcane_dusk',
-  'sunbaked_ochre',
-] as const;
-export type StyleDnaMood = (typeof STYLE_DNA_MOODS)[number];
+export type StyleDnaArch = InteriorArchKind;
+export type StyleDnaMood = InteriorMoodKind;
 
 export interface StyleDna {
   readonly arch: StyleDnaArch;
@@ -39,22 +44,6 @@ export interface StyleDna {
   readonly mood: StyleDnaMood;
   readonly organic: number;
 }
-
-export type BaseboardStyle = 'none' | 'trim' | 'stone_plinth' | 'led_strip';
-export type WainscotStyle =
-  'none' | 'paneled' | 'shoji_lattice' | 'tech_ribbed' | 'stone_dado' | 'brick_dado';
-export type CeilingStyle = 'flat' | 'beamed' | 'coffered' | 'vault' | 'slatted' | 'open_truss';
-export type FloorPatternStyle =
-  | 'plank'
-  | 'tatami'
-  | 'grate'
-  | 'tile'
-  | 'stone_slab'
-  | 'herringbone'
-  | 'flagstone'
-  | 'packed_earth';
-export type MoldingStyle =
-  'none' | 'timber_cornice' | 'stone_cornice' | 'strip_light' | 'neon_channel';
 
 /** 5-layer interior shell spec: floor_pattern, baseboard, wainscot, molding, ceiling. */
 export interface InteriorArchitectureSpec {
@@ -190,7 +179,6 @@ export type InteriorPropKind =
   | 'chandelier'
   | 'custom_prop'
   | CraftPropKind;
-export type MountSurface = 'floor' | 'wall' | 'ceiling' | 'counter_top' | 'alcove';
 
 export interface InteriorPropSpec {
   readonly id: string;

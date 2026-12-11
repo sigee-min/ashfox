@@ -1,26 +1,34 @@
 import type { AshfoxNamedBlock, AshfoxStatement } from '../program/syntax/blockAst';
+import { assertClosedChoice } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
 import {
   asBool,
   asNum,
+  asOptStr,
+  asStr,
   assertAllowedAttrs,
   failAst,
-  pickOptStrs,
   readBlockAssigns,
+  type AttrEntry,
 } from './grammar';
-import type {
-  InteriorArchAst,
-  InteriorArchKind,
-  InteriorDnaAst,
-  InteriorDraperyAst,
-  InteriorGroupAst,
-  InteriorLightingAst,
-  InteriorMoodKind,
-  InteriorPropAst,
-  InteriorRoomOp,
-  InteriorStoryAst,
-  InteriorSunShaftAst,
-  InteriorVolumeAst,
+import {
+  BASEBOARD_STYLES,
+  CEILING_STYLES,
+  FLOOR_PATTERN_STYLES,
+  MOLDING_STYLES,
+  STYLE_DNA_ARCHES,
+  STYLE_DNA_MOODS,
+  WAINSCOT_STYLES,
+  type InteriorArchAst,
+  type InteriorDnaAst,
+  type InteriorDraperyAst,
+  type InteriorGroupAst,
+  type InteriorLightingAst,
+  type InteriorPropAst,
+  type InteriorRoomOp,
+  type InteriorStoryAst,
+  type InteriorSunShaftAst,
+  type InteriorVolumeAst,
 } from './interiorDef';
 import {
   parseAlcove,
@@ -32,7 +40,7 @@ import {
   parsePlatformOrSunken,
   parseStory,
 } from './interiorItems';
-import { ARCHES, MOODS, PROP_KINDS, asNumVec3, parsePropFromParts } from './interiorProps';
+import { PROP_KINDS, asNumVec3, parsePropFromParts } from './interiorProps';
 
 interface InteriorDraft {
   readonly file: string;
@@ -48,16 +56,28 @@ interface InteriorDraft {
   sunShaft?: InteriorSunShaftAst;
 }
 
-const readOptEnum = (
+const readOptEnum = <T extends string>(
   v: unknown,
-  allowed: ReadonlySet<string>,
+  allowed: readonly T[],
   file: string,
   span: SourceSpan,
   label: string,
-) => {
+): T | undefined => {
   if (v === undefined) return undefined;
-  if (typeof v === 'string' && allowed.has(v)) return v;
-  return failAst(file, span, label, String(v), [...allowed]);
+  if (typeof v !== 'string') return failAst(file, span, label, String(v), allowed);
+  return assertClosedChoice(v, allowed, file, span, label, failAst);
+};
+
+const readOptAttrEnum = <T extends string>(
+  entry: AttrEntry | undefined,
+  allowed: readonly T[],
+  file: string,
+  span: SourceSpan,
+  label: string,
+): T | undefined => {
+  if (entry === undefined) return undefined;
+  const raw = asStr(file, span, entry, label);
+  return assertClosedChoice(raw, allowed, file, entry.span, label, failAst);
 };
 
 const parseDnaRecord = (
@@ -70,12 +90,10 @@ const parseDnaRecord = (
       failAst(file, span, 'dna attribute', key, ['arch', 'furn', 'mood', 'organic']);
     }
   }
-  const arch = readOptEnum(raw.arch, ARCHES, file, span, 'dna.arch') as
-    InteriorArchKind | undefined;
-  if (!arch) failAst(file, span, 'dna.arch', String(raw.arch));
-  const furn = readOptEnum(raw.furn, ARCHES, file, span, 'dna.furn') as
-    InteriorArchKind | undefined;
-  const mood = readOptEnum(raw.mood, MOODS, file, span, 'dna.mood') as InteriorMoodKind | undefined;
+  const arch = readOptEnum(raw.arch, STYLE_DNA_ARCHES, file, span, 'dna.arch');
+  if (!arch) failAst(file, span, 'dna.arch', String(raw.arch), STYLE_DNA_ARCHES);
+  const furn = readOptEnum(raw.furn, STYLE_DNA_ARCHES, file, span, 'dna.furn');
+  const mood = readOptEnum(raw.mood, STYLE_DNA_MOODS, file, span, 'dna.mood');
   const oRaw = raw.organic;
   const organic =
     oRaw === undefined
@@ -97,25 +115,50 @@ const parseDnaBlock = (stmt: AshfoxNamedBlock, file: string): InteriorDnaAst => 
   return parseDnaRecord(raw, file, stmt.span);
 };
 
+const ARCH_KEYS = new Set([
+  'floor_pattern',
+  'baseboard',
+  'wainscot',
+  'molding',
+  'ceiling',
+  'trim_tile',
+  'accent_color',
+  'strip_light_color',
+]);
+
 const parseArchBlock = (stmt: AshfoxNamedBlock, file: string): InteriorArchAst => {
   const attrs = readBlockAssigns(stmt.block, file);
-  const keys = [
-    'floor_pattern',
-    'baseboard',
-    'wainscot',
-    'molding',
-    'ceiling',
-    'trim_tile',
-    'accent_color',
-    'strip_light_color',
-  ];
-  assertAllowedAttrs(file, stmt.span, attrs, new Set(keys));
-  return pickOptStrs(
+  assertAllowedAttrs(file, stmt.span, attrs, ARCH_KEYS);
+  const floor_pattern = readOptAttrEnum(
+    attrs.floor_pattern,
+    FLOOR_PATTERN_STYLES,
     file,
     stmt.span,
-    attrs,
-    keys.map((k) => [k, k]),
+    'floor_pattern',
   );
+  const baseboard = readOptAttrEnum(
+    attrs.baseboard,
+    BASEBOARD_STYLES,
+    file,
+    stmt.span,
+    'baseboard',
+  );
+  const wainscot = readOptAttrEnum(attrs.wainscot, WAINSCOT_STYLES, file, stmt.span, 'wainscot');
+  const molding = readOptAttrEnum(attrs.molding, MOLDING_STYLES, file, stmt.span, 'molding');
+  const ceiling = readOptAttrEnum(attrs.ceiling, CEILING_STYLES, file, stmt.span, 'ceiling');
+  const trim_tile = asOptStr(file, stmt.span, attrs.trim_tile, 'trim_tile');
+  const accent_color = asOptStr(file, stmt.span, attrs.accent_color, 'accent_color');
+  const strip_light_color = asOptStr(file, stmt.span, attrs.strip_light_color, 'strip_light_color');
+  return {
+    ...(floor_pattern ? { floor_pattern } : {}),
+    ...(baseboard ? { baseboard } : {}),
+    ...(wainscot ? { wainscot } : {}),
+    ...(molding ? { molding } : {}),
+    ...(ceiling ? { ceiling } : {}),
+    ...(trim_tile ? { trim_tile } : {}),
+    ...(accent_color ? { accent_color } : {}),
+    ...(strip_light_color ? { strip_light_color } : {}),
+  };
 };
 
 const parseLighting = (stmt: AshfoxNamedBlock, file: string): InteriorLightingAst => {
