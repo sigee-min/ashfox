@@ -11,6 +11,7 @@ import type {
   WorldVillageSpec,
 } from '../../../project/world/contract';
 import { isPointInPlacement } from '../footprint';
+import { blockCentre } from '../siteGeometry';
 import { TREE_SCALE_TIERS, TREE_SPECIES_META, resolveTreeAsset } from '../treeCatalog';
 import {
   clampAboveNeighborWater,
@@ -207,7 +208,7 @@ const collectGameplayAnchors = (source: WorldSourceUnit): readonly GameplayAncho
     const id = resolveTreeAsset(p.asset);
     if (id !== null && TREE_SPECIES_META[id].tier === 'street') {
       return {
-        at: [Math.floor(p.at[0]) + 0.5, Math.floor(p.at[2]) + 0.5],
+        at: blockCentre([p.at[0], p.at[2]]),
         radius: TREE_SCALE_TIERS.street.maxSpreadM * 0.5,
         streetTree: true,
       };

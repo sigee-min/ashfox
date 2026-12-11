@@ -16,6 +16,13 @@ import {
 import { landUseAt } from '../landUse';
 import { sampleGridBilinear } from '../noise';
 import {
+  blockCentre,
+  growPlacementBox,
+  intersectingCells,
+  PROP_GAP_M,
+  type GridCellHit,
+} from '../siteGeometry';
+import {
   TREE_SCALE_TIERS,
   TREE_SPECIES_META,
   type StreetOrCourtyardSpeciesId,
@@ -25,7 +32,6 @@ import {
   expandBounds,
   pointBounds,
   lampCrowdsTree,
-  growPlacementBox,
   treeCrownBlocked,
   type createDressingClearance,
 } from './clearance';
@@ -74,17 +80,10 @@ export interface DressingCtx {
   readonly trees: VillageTreeScope;
 }
 
-const PROP_GAP_M = 0.1;
 const JOINT_GAP_M = -0.09;
 const WALL_GAP_M = 0.22;
 const MAX_PROP_STEP_M = 1;
 const DOORWAY_CLEAR_M = 2.4;
-
-interface GridCellHit {
-  readonly idx: number;
-  readonly cx: number;
-  readonly cz: number;
-}
 
 const isCellWet = (env: VillageTerrainEnv, idx: number): boolean => {
   const ground = Math.round(env.heights[idx]!);
@@ -104,28 +103,6 @@ const isBoxInBounds = (env: VillageTerrainEnv, box: PlacementBox, edgeMargin = 2
   const b = placementBounds(box);
   const limit = env.size * 0.5 - edgeMargin;
   return b.minX >= -limit && b.maxX < limit && b.minZ >= -limit && b.maxZ < limit;
-};
-
-/** Exact set of terrain grid cells whose square footprint overlaps oriented `box`. */
-const intersectingCells = (env: VillageTerrainEnv, box: PlacementBox): readonly GridCellHit[] => {
-  const b = placementBounds(box);
-  const half = env.size * 0.5;
-  const cs = env.cellSize;
-  const minGx = Math.max(0, Math.floor((b.minX + half) / cs));
-  const maxGx = Math.min(env.gridSize - 1, Math.ceil((b.maxX + half) / cs));
-  const minGz = Math.max(0, Math.floor((b.minZ + half) / cs));
-  const maxGz = Math.min(env.gridSize - 1, Math.ceil((b.maxZ + half) / cs));
-  const out: GridCellHit[] = [];
-  for (let gz = minGz; gz <= maxGz; gz += 1) {
-    const cz = gz * cs - half;
-    for (let gx = minGx; gx <= maxGx; gx += 1) {
-      const cx = gx * cs - half;
-      if (placementsOverlap(box, { position: [cx, 0, cz], facingDeg: 0, footprint: [cs, cs] })) {
-        out.push({ idx: gz * env.gridSize + gx, cx, cz });
-      }
-    }
-  }
-  return out;
 };
 
 const FLUSH_SAMPLE_M = 0.3;
@@ -189,6 +166,19 @@ const isCellSuitable = (
   return zone === 'paved' || use !== 'village_plaza';
 };
 
+const hasSuitableCells = (
+  env: VillageTerrainEnv,
+  box: PlacementBox,
+  isSuitable: (cell: GridCellHit) => boolean,
+): boolean => {
+  let found = false;
+  for (const cell of intersectingCells(env, box)) {
+    if (!isSuitable(cell)) return false;
+    found = true;
+  }
+  return found;
+};
+
 const isGroundSuitable = (
   ctx: DressingCtx,
   box: PlacementBox,
@@ -196,10 +186,10 @@ const isGroundSuitable = (
   levelY: number,
 ): boolean => {
   if (!isBoxInBounds(ctx.env, box, 2)) return false;
-  const cells = intersectingCells(ctx.env, box);
-  if (cells.length === 0) return false;
   const checkUrban = ctx.village.regime === 'modern_urban' && zone !== 'center';
-  if (!cells.every((c) => isCellSuitable(ctx, c, zone, levelY, checkUrban))) return false;
+  if (!hasSuitableCells(ctx.env, box, (c) => isCellSuitable(ctx, c, zone, levelY, checkUrban))) {
+    return false;
+  }
   return zone === 'center' || !boxHitsPath(ctx.clearance, box, true);
 };
 
@@ -306,9 +296,14 @@ const isMountSiteClear = (
 ): boolean => {
   if (!isBoxInBounds(ctx.env, box, 2)) return false;
   if (!overheadSpan) {
-    const cells = intersectingCells(ctx.env, box);
-    if (cells.length === 0 || boxHitsPath(ctx.clearance, box, false)) return false;
-    if (cells.some((c) => isCellWet(ctx.env, c.idx) || isUrbanRoadwayCell(ctx.env, c.idx))) {
+    if (boxHitsPath(ctx.clearance, box, false)) return false;
+    if (
+      !hasSuitableCells(
+        ctx.env,
+        box,
+        ({ idx }) => !isCellWet(ctx.env, idx) && !isUrbanRoadwayCell(ctx.env, idx),
+      )
+    ) {
       return false;
     }
   }
@@ -420,9 +415,6 @@ export const mountProp = (
   });
   count(ctx, kind, true);
 };
-
-/** The block-centre a dressing spot snaps to; every pre-placement check runs on this point. */
-const blockCentre = ([x, z]: Xz): Xz => [Math.floor(x) + 0.5, Math.floor(z) + 0.5];
 
 interface PlantRequest extends Pick<WorldVillageProp, 'id' | 'kind' | 'asset' | 'farmDressing'> {
   /** A hedge runs along this heading; a bush is round. */

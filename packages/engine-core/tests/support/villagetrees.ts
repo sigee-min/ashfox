@@ -8,6 +8,7 @@ import {
 } from '../../src/compiler/world/footprint';
 import { hitsSettlementFootprint } from '../../src/compiler/world/landUse';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
+import { blockCentre } from '../../src/compiler/world/siteGeometry';
 import {
   resolveTreeAsset,
   TREE_SCALE_TIERS,
@@ -16,10 +17,7 @@ import {
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { propSpecOf } from '../../src/compiler/world/village/propCatalog';
 import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
-import {
-  isStreetTreeAsset,
-  streetBlockCentre,
-} from '../../src/compiler/world/village/streetTreeObstacles';
+import { isStreetTreeAsset } from '../../src/compiler/world/village/streetTreeObstacles';
 import { villageTreeSpaceOf } from '../../src/compiler/world/village/villageTrees';
 import { WorldInputError } from '../../src/project/world';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
@@ -198,7 +196,7 @@ export const auditStreetCrowns = (product: WorldProduct): void => {
   const street = TREE_SCALE_TIERS.street;
   const allTrees = placedTreesOf(product).map((t) => ({
     ...t,
-    centre: streetBlockCentre([t.position[0], t.position[2]]),
+    centre: blockCentre([t.position[0], t.position[2]]),
     speciesId: resolveTreeAsset(t.asset)!,
   }));
   const streetTrees = allTrees.filter((t) => isStreetTreeAsset(t.asset));

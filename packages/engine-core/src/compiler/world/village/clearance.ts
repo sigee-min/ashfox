@@ -6,6 +6,7 @@ import {
   placementsOverlap,
   type PlacementBox,
 } from '../footprint';
+import { growPlacementBox, pathHalfClearance } from '../siteGeometry';
 import { WorldSpatialBins, type WorldXzBounds } from '../spatialBins';
 import type { PlannedVillage, VillageTerrainEnv, Xz } from './contract';
 import {
@@ -17,7 +18,6 @@ import { isWorldPropAsset, propSpecOf } from './propCatalog';
 import { streetPitBox } from './streetTreeObstacles';
 
 const BIN_SPAN_M = 16;
-const PATH_GAP_M = 0.1;
 
 interface RouteSegment {
   readonly start: Xz;
@@ -100,7 +100,7 @@ const indexRoute = (
   { points, width }: Pick<WorldCompiledLane, 'points' | 'width'>,
   doorApproach: boolean,
 ): void => {
-  const clearance = width * 0.5 + PATH_GAP_M;
+  const clearance = pathHalfClearance(width);
   for (let i = 1; i < points.length; i += 1) {
     const a = points[i - 1]!;
     const b = points[i]!;
@@ -226,11 +226,6 @@ const crownBoxAt = ([x, z]: Xz, spread: number): PlacementBox => ({
   position: [x, 0, z],
   facingDeg: 0,
   footprint: [spread, spread],
-});
-
-export const growPlacementBox = (box: PlacementBox, gap: number): PlacementBox => ({
-  ...box,
-  footprint: [box.footprint[0] + gap * 2, box.footprint[1] + gap * 2],
 });
 
 /** Reciprocal clearance for a streetlight placed after a street tree. */

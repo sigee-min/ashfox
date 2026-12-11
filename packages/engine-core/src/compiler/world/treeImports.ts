@@ -16,11 +16,11 @@ import {
 } from './treeCatalog';
 import { forestCrownIntersectsSettlement, hitsSettlementFootprint } from './landUse';
 import type { WorldCompiledPoi, WorldCompiledRoad, WorldCompiledSettlement } from './contract';
+import { blockCentre } from './siteGeometry';
 import type { WorldTreeCatalog } from './treeVariant';
 import {
   firstStreetTreeObstacleViolation,
   isStreetTreeAsset,
-  streetBlockCentre,
   type StreetTreeObstacle,
 } from './village/streetTreeObstacles';
 import {
@@ -200,7 +200,7 @@ const assertStreetTreePoiClearance = (
   terrain: StreetTreeTerrainView,
   file: string,
 ): void => {
-  const at = streetBlockCentre([poi.at[0], poi.at[2]]);
+  const at = blockCentre([poi.at[0], poi.at[2]]);
   const streetHalfSpread = TREE_SCALE_TIERS.street.maxSpreadM * 0.5;
   const inSettlement = hitsSettlementFootprint(at[0], at[1], streetHalfSpread, settlements);
   const violation = streetTreePoiViolation(

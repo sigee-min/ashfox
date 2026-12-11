@@ -8,6 +8,13 @@ import {
 } from '../footprint';
 import { hitsSettlementFootprint } from '../landUse';
 import { sampleVoxelColumnElevation } from '../noise';
+import {
+  blockCentre,
+  growPlacementBox,
+  intersectingCells,
+  pathHalfClearance,
+  PROP_GAP_M,
+} from '../siteGeometry';
 import { TREE_SCALE_TIERS, resolveTreeAsset } from '../treeCatalog';
 import { distToSegment2d, gridCellIndex, type VillageTerrainEnv, type Xz } from './contract';
 import { isWorldPropAsset } from './propCatalog';
@@ -16,14 +23,11 @@ import {
   createStreetTreePointBins,
   isStreetTreeAsset,
   obstacleStreetViolation,
-  padStreetTreeBox,
-  streetBlockCentre,
   streetCrownBox,
   streetPitBox,
   type StreetTreeObstacle,
 } from './streetTreeObstacles';
 
-const PATH_GAP_M = 0.1;
 const ASPHALT_SURFACE = surfaceIndexOf('asphalt');
 const URBAN_TRAVEL_SURFACES: ReadonlySet<number> = new Set([
   URBAN_ROAD_SURFACE_CODES.asphaltLaneDashed,
@@ -104,22 +108,9 @@ const checkStreetPitTerrain = (
   }
   const centreHit = isStreetTerrainCellBlocked(terrain, gridCellIndex(terrain, ...at));
   if (centreHit) return centreHit;
-  const cs = terrain.cellSize;
-  const minGx = Math.max(0, Math.floor((b.minX + half) / cs));
-  const maxGx = Math.min(terrain.gridSize - 1, Math.ceil((b.maxX + half) / cs));
-  const minGz = Math.max(0, Math.floor((b.minZ + half) / cs));
-  const maxGz = Math.min(terrain.gridSize - 1, Math.ceil((b.maxZ + half) / cs));
-
-  for (let gz = minGz; gz <= maxGz; gz += 1) {
-    const cz = gz * cs - half;
-    for (let gx = minGx; gx <= maxGx; gx += 1) {
-      const cx = gx * cs - half;
-      if (!placementsOverlap(pit, { position: [cx, 0, cz], facingDeg: 0, footprint: [cs, cs] })) {
-        continue;
-      }
-      const hit = isStreetTerrainCellBlocked(terrain, gz * terrain.gridSize + gx);
-      if (hit) return hit;
-    }
+  for (const { idx } of intersectingCells(terrain, pit)) {
+    const hit = isStreetTerrainCellBlocked(terrain, idx);
+    if (hit) return hit;
   }
   return null;
 };
@@ -143,7 +134,7 @@ export const checkStreetPlantingElevation = (
   groundY: number,
   terrain: Pick<StreetTreeTerrainView, 'heights' | 'gridSize' | 'size' | 'chunkSize'>,
 ): 'planting elevation' | null => {
-  const at = streetBlockCentre(rawAt);
+  const at = blockCentre(rawAt);
   const expectedY = sampleVoxelColumnElevation(
     terrain.heights,
     terrain.gridSize,
@@ -195,7 +186,7 @@ const settlementStreetViolation = (
   for (const lane of v.lanes) {
     const carriageway = lane.targetAlias === undefined;
     const target = carriageway ? crown : pit;
-    if (polylineHitsBox(target, lane.points, lane.width * 0.5 + PATH_GAP_M)) {
+    if (polylineHitsBox(target, lane.points, pathHalfClearance(lane.width))) {
       return carriageway ? 'lane carriageway' : 'door approach';
     }
   }
@@ -229,7 +220,7 @@ const roadCarriagewayViolation = (
   roads.some(
     (road) =>
       road.routeKind !== 'ferry' &&
-      polylineHitsBox(crown, road.points, road.width * 0.5 + PATH_GAP_M),
+      polylineHitsBox(crown, road.points, pathHalfClearance(road.width)),
   )
     ? 'road carriageway'
     : null;
@@ -268,11 +259,11 @@ const firstExtraObstacleViolation = (
  * scatter policy, and audits. Returns the first violated requirement or `null` when clear.
  */
 export const streetTreeSiteViolation = (rawAt: Xz, env: StreetTreeCheckEnv): string | null => {
-  const at = streetBlockCentre(rawAt);
+  const at = blockCentre(rawAt);
   const crown = streetCrownBox(at);
-  const paddedCrown = padStreetTreeBox(crown);
+  const paddedCrown = growPlacementBox(crown, PROP_GAP_M);
   const pit = streetPitBox(at);
-  const paddedPit = padStreetTreeBox(pit);
+  const paddedPit = growPlacementBox(pit, PROP_GAP_M);
   return (
     terrainStreetViolation(at, pit, env.terrain, env.groundY) ??
     roadCarriagewayViolation(crown, env.roads) ??
@@ -289,11 +280,11 @@ export const fixedStreetTreeCentres = (
   const out: Xz[] = [];
   for (const s of settlements) {
     for (const p of s.village?.props ?? []) {
-      if (isStreetTreeAsset(p.asset)) out.push(streetBlockCentre([p.position[0], p.position[2]]));
+      if (isStreetTreeAsset(p.asset)) out.push(blockCentre([p.position[0], p.position[2]]));
     }
   }
   for (const p of pois) {
-    if (isStreetTreeAsset(p.asset)) out.push(streetBlockCentre([p.position[0], p.position[2]]));
+    if (isStreetTreeAsset(p.asset)) out.push(blockCentre([p.position[0], p.position[2]]));
   }
   return out;
 };
@@ -324,7 +315,7 @@ export const createStreetScatterExclusion = (
   const site = { settlements, roads, extraObstacles: pois };
   return (asset: string, wx: number, wz: number, maxScale: number) => {
     if (isStreetTreeAsset(asset)) {
-      return streetTreeScatterExclusion(streetBlockCentre([wx, wz]), site);
+      return streetTreeScatterExclusion(blockCentre([wx, wz]), site);
     }
     if (resolveTreeAsset(asset) === null && !isWorldPropAsset(asset)) return null;
     const candidate: StreetTreeObstacle = { asset, position: [wx, 0, wz], scale: maxScale };
