@@ -8,6 +8,7 @@ import {
 } from '@ashfox/asset-build';
 import { compileModelGlbBytes, joinPackagePath } from '@ashfox/engine-core';
 import type { ModelEquipmentInput } from '@ashfox/render-core';
+import { assertObservationActive } from './cancellation';
 import type { SourceInput } from './contract';
 import { collectMemoryDependencies, prepare, sealObservation } from './prepare';
 import { prepareWorker } from './worker';
@@ -77,7 +78,7 @@ const compileEquipmentMemory = async (
     throw new BuildFailure('observe.equipment', `Equipment source not found: ${targetKey}`, 2);
   }
   const deps = collectMemoryDependencies(files, targetKey);
-  if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
+  assertObservationActive(signal);
   const sealed = sealObservation({
     source,
     name: targetKey,
@@ -106,7 +107,7 @@ const compileEquipmentFile = async (
       2,
     );
   }
-  if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
+  assertObservationActive(signal);
   const sealed = sealObservation({ file: resolvedPath });
   const prepared = await prepareWorker(executable, sealed, signal, undefined, resolvedPath);
   return compilePreparedEquipment(prepared, resolvedPath);

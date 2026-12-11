@@ -26,6 +26,8 @@ import {
 } from '@ashfox/engine-core';
 import type { Prepared, PrepareOptions, SourceInput, WorldViewPrepared } from './contract';
 import { traceRender } from './trace';
+import { resolveValidatedPreviewView } from './viewValidation';
+import { notifyRendererWarmup } from './warmup';
 import { assertWorldWeatherOptions } from './weather';
 import { buildPreviewView, resolveWorldViewCamera } from './worldView';
 
@@ -139,8 +141,11 @@ export const readObservationFileSnapshot = (file: string): Snapshot => {
   }
 };
 
-export const sealObservation = (input: SourceInput): Snapshot =>
-  input.file ? readObservationFileSnapshot(input.file) : sealMemorySnapshot(input);
+export const sealObservation = (input: SourceInput): Snapshot => {
+  const snapshot = input.file ? readObservationFileSnapshot(input.file) : sealMemorySnapshot(input);
+  void traceRender('snapshot sealed');
+  return snapshot;
+};
 
 const prepareSpritePreview = (
   sprite: SpriteProduct,
@@ -220,13 +225,36 @@ const isSingleWorldSnapshot = (snapshot: Snapshot): boolean => {
   );
 };
 
+const canWarmupWorldRenderer = (
+  declarations: Prepared['declarations'],
+  names: readonly string[],
+): boolean => {
+  let usesWebgl = false;
+  try {
+    for (const name of names) {
+      const { view } = resolveValidatedPreviewView('world', declarations, name, false);
+      if (view.camera !== 'top') usesWebgl = true;
+    }
+  } catch (error) {
+    if (!(error instanceof BuildFailure)) throw error;
+    // Leave diagnostics to the normal preparation and render sequence.
+    return false;
+  }
+  return usesWebgl;
+};
+
 const prepareWorldView = async (
   snapshot: Snapshot,
-  previewViews: readonly string[],
+  {
+    previewViews,
+    warmupChannel,
+  }: Extract<PrepareOptions, { readonly previewViews: readonly string[] }>,
   signal?: AbortSignal,
 ): Promise<Prepared> => {
   const prepared = prepareWorldSnapshot(snapshot);
   await traceRender('world compiled');
+  if (warmupChannel && canWarmupWorldRenderer(prepared.declarations, previewViews))
+    notifyRendererWarmup(warmupChannel);
   const bundles = await prepareWorldBundles(prepared, previewViews, signal);
   return {
     kind: 'world',
@@ -277,7 +305,7 @@ export const prepareObservation = async (
   signal?: AbortSignal,
 ): Promise<Prepared> => {
   if (options?.previewViews !== undefined && isSingleWorldSnapshot(snapshot)) {
-    return prepareWorldView(snapshot, options.previewViews, signal);
+    return prepareWorldView(snapshot, options, signal);
   }
   return prepare(snapshot, options);
 };

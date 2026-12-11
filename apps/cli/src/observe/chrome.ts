@@ -23,6 +23,7 @@ interface Reply {
 export class ChromeRenderer {
   private child?: ChildProcess;
   private closing?: Promise<void>;
+  private warmupResult?: Promise<void>;
   private shutdown?: () => Promise<void>;
   private profile?: string;
   private pipe?: Writable;
@@ -60,7 +61,20 @@ export class ChromeRenderer {
       timer: ReturnType<typeof setTimeout>;
     }
   >();
+  warmup(): void {
+    const result = (this.warmupResult ??= this.start());
+    // The first capture that needs Chrome reports startup failures.
+    void result.catch(() => {});
+  }
   async start(): Promise<void> {
+    if (this.warmupResult) {
+      try {
+        await this.warmupResult;
+      } finally {
+        this.warmupResult = undefined;
+      }
+      return;
+    }
     if (this.closing) await this.closing;
     if (this.child) return;
     const executable = findChromeExecutable();
@@ -214,6 +228,9 @@ export class ChromeRenderer {
     const result = reply.result as { value?: unknown } | undefined;
     return result?.value;
   }
+  interrupt(): void {
+    this.fail(new BuildFailure('capture.cancelled', 'Renderer stopped', 130));
+  }
   close(): Promise<void> {
     if (this.closing) return this.closing;
     this.closing = this.stop()
@@ -226,7 +243,7 @@ export class ChromeRenderer {
   private async stop(): Promise<void> {
     this.child = undefined;
     this.session = undefined;
-    this.fail(new BuildFailure('capture.cancelled', 'Renderer stopped', 130));
+    this.interrupt();
     if (this.shutdown) {
       await this.shutdown();
       void traceRender('browser closed');

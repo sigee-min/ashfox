@@ -21,7 +21,8 @@ import {
   resolveWorldObservationLook,
   type ViewOptions,
 } from '@ashfox/render-core/observation/contract';
-import { ChromeRenderer } from './chrome';
+import { assertObservationActive } from './cancellation';
+import type { ChromeRenderer } from './chrome';
 import type { Media, Prepared, WorldViewPrepared } from './contract';
 import { traceRender } from './trace';
 import { resolveValidatedPreviewView } from './viewValidation';
@@ -218,28 +219,19 @@ const captureChromeMedia = async (
   gif: boolean,
   signal: AbortSignal,
 ): Promise<Media> => {
-  const abort = () => {
-    void renderer.close();
-  };
-  signal.addEventListener('abort', abort, { once: true });
-  try {
-    if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
-    await renderer.start();
-    await renderer.evaluate(
-      'AshfoxObserver.load(JSON.parse(' + JSON.stringify(encodeTransportJson(loadPayload)) + '))',
-    );
-    void traceRender('payload loaded');
-    const reply = await renderer.evaluate(
-      'AshfoxObserver.capture(' + JSON.stringify(v) + ',' + gif + ')',
-    );
-    if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
-    return decodeChromeMedia(reply);
-  } catch (error) {
-    if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
-    throw error;
-  } finally {
-    signal.removeEventListener('abort', abort);
-  }
+  assertObservationActive(signal);
+  await renderer.start();
+  assertObservationActive(signal);
+  await renderer.evaluate(
+    'AshfoxObserver.load(JSON.parse(' + JSON.stringify(encodeTransportJson(loadPayload)) + '))',
+  );
+  assertObservationActive(signal);
+  void traceRender('payload loaded');
+  const reply = await renderer.evaluate(
+    'AshfoxObserver.capture(' + JSON.stringify(v) + ',' + gif + ')',
+  );
+  assertObservationActive(signal);
+  return decodeChromeMedia(reply);
 };
 
 const renderWorldWebglMedia = async (
@@ -304,6 +296,7 @@ export const renderMedia = async (
     viewName,
     Boolean(asset.equipment),
   );
+  assertObservationActive(signal);
   if (v.sheet === 'inspect' && asset.kind === 'sprite') {
     const s = asset.sprite;
     if (s?.kind !== 'inspect-sheet')
