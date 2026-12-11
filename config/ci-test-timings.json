@@ -617,6 +617,7 @@
       "apps/cli/tests/integration/sdkhooks.test.ts": 11165,
       "apps/cli/tests/integration/sdkrealworld.test.ts": 5246,
       "apps/cli/tests/integration/sdkrealworld2.test.ts": 80327,
+      "apps/cli/tests/integration/sdkrollback.test.ts": 14728,
       "apps/cli/tests/integration/settings.test.ts": 10509,
       "apps/cli/tests/integration/showcasecheck.test.ts": 108284,
       "apps/cli/tests/integration/showcasecheck2.test.ts": 49025,

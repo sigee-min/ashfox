@@ -1,7 +1,7 @@
 import type { CompiledModel } from '../../model/compiled';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { isWorldPropModel, joinPackagePath } from '../../project/directory/closure';
-import { inspectNativeSource, type NativeSourceMetadata } from '../../project/directory/source';
+import { inspectNativeSource } from '../../project/directory/source';
 import { lexProgramSource } from '../../project/program/syntax/lex';
 import {
   isWorldPropAsset,
@@ -10,6 +10,7 @@ import {
 } from '../../project/world/propIds';
 import type { WorldProduct } from '../world';
 import type { DirectoryWorkspaceCache } from './cache';
+import { buildModuleAliasMap, collectHookModuleClosure } from './hooks';
 import { compileModels, type ModelCompileProduct } from './models';
 import type { EntryOutput, NonWorldDirectoryProduct } from './registry';
 import type { WorldDirectoryProduct } from './world';
@@ -76,51 +77,37 @@ const bindWorldPropModels = (
   return models.size > 0 ? { ...world, models } : world;
 };
 
-type PropModule = {
-  readonly name: string;
-  readonly path: string;
-};
-
-const propModules = (
-  pkg: DirectoryWorkspace['packages'][number],
-  filesByPath: ReadonlyMap<string, DirectoryFile>,
-  matches: (meta: NativeSourceMetadata) => boolean,
-): PropModule[] =>
-  pkg.manifest.modules.flatMap((mod) => {
-    const path = joinPackagePath(pkg.root, mod.path);
-    const file = filesByPath.get(path);
-    if (!file || lexProgramSource(file.source).tokens[2]?.value !== 'model') return [];
-    const meta = inspectNativeSource(file.source, path);
-    return matches(meta) ? [{ name: meta.id, path: mod.path }] : [];
-  });
-
-/** World slices keep catalog models as modules. Compile those as private model products. */
+/** World slices keep catalog models as modules. Promote providers for placed or imported props. */
 const promotePropModules = (
   config: DirectoryWorkspace,
   filesByPath: ReadonlyMap<string, DirectoryFile>,
-  matches: (meta: NativeSourceMetadata) => boolean,
+  needed: ReadonlySet<WorldPropAsset>,
 ) => {
   const modelEntries: EntryOutput['modelEntries'] = [];
+  const unused: string[] = [];
   const packages = config.packages.map((pkg) => {
-    const promoted = propModules(pkg, filesByPath, matches);
-    if (promoted.length === 0) return pkg;
-    const paths = new Set(promoted.map((entry) => entry.path));
-    for (const entry of promoted) {
-      modelEntries.push({
-        entry: { packageName: pkg.name, entryName: entry.name },
-        path: joinPackagePath(pkg.root, entry.path),
+    const entries = [...pkg.manifest.entries];
+    const modules = pkg.manifest.modules.filter((mod) => {
+      const path = joinPackagePath(pkg.root, mod.path);
+      const file = filesByPath.get(path);
+      if (!file || lexProgramSource(file.source).tokens[2]?.value !== 'model') return true;
+      const meta = inspectNativeSource(file.source, path);
+      if (!isWorldPropModel(meta)) return true;
+      const providesNeeded = (meta.variantIds ?? [meta.id]).some((id) => {
+        const asset = worldPropAssetOfModel(id);
+        return asset !== undefined && needed.has(asset);
       });
-    }
-    return {
-      ...pkg,
-      manifest: {
-        ...pkg.manifest,
-        entries: [...pkg.manifest.entries, ...promoted],
-        modules: pkg.manifest.modules.filter((mod) => !paths.has(mod.path)),
-      },
-    };
+      if (!providesNeeded) {
+        unused.push(path);
+        return true;
+      }
+      entries.push({ name: meta.id, path: mod.path });
+      modelEntries.push({ entry: { packageName: pkg.name, entryName: meta.id }, path });
+      return false;
+    });
+    return { ...pkg, manifest: { ...pkg.manifest, entries, modules } };
   });
-  return { config: { ...config, packages }, modelEntries };
+  return { config: { ...config, packages }, modelEntries, unused };
 };
 
 export const compileDirectoryModels = (
@@ -130,10 +117,17 @@ export const compileDirectoryModels = (
   output: EntryOutput<NonWorldDirectoryProduct | WorldDirectoryProduct>,
   cache?: DirectoryWorkspaceCache,
 ): ReturnType<typeof compileModels> => {
-  if (!output.products.some((product) => product.kind === 'world')) {
-    return compileModels(config, files, filesByPath, output, cache);
-  }
-  const promoted = promotePropModules(config, filesByPath, isWorldPropModel);
+  const worlds = output.products.filter((product) => product.kind === 'world');
+  if (worlds.length === 0) return compileModels(config, files, filesByPath, output, cache);
+  const needed = new Set(worlds.flatMap((world) => [...collectWorldPropAssets(world)]));
+  const promoted = promotePropModules(config, filesByPath, needed);
+  // A world slice includes candidate providers and their dependencies in its source closure.
+  // The model compiler restores any of these paths reached by an actual model entry.
+  const unused = collectHookModuleClosure(
+    promoted.unused,
+    filesByPath,
+    buildModuleAliasMap(config),
+  );
   const propPaths = new Set(promoted.modelEntries.map((entry) => entry.path));
   const propProducts: ModelCompileProduct[] = [];
   const failure = compileModels(
@@ -143,6 +137,7 @@ export const compileDirectoryModels = (
     {
       ...output,
       modelEntries: [...output.modelEntries, ...promoted.modelEntries],
+      nonModelPaths: new Set([...output.nonModelPaths, ...unused]),
       products: {
         push: (product) =>
           (propPaths.has(product.sourcePath) ? propProducts : output.products).push(product),
@@ -175,12 +170,7 @@ export const attachSingleWorldPropModels = (
 ): WorldProduct => {
   const needed = collectWorldPropAssets(target);
   if (needed.size === 0) return target.world;
-  const promoted = promotePropModules(config, filesByPath, (meta) =>
-    (meta.variantIds ?? [meta.id]).some((id) => {
-      const asset = worldPropAssetOfModel(id);
-      return asset !== undefined && needed.has(asset);
-    }),
-  );
+  const promoted = promotePropModules(config, filesByPath, needed);
   if (promoted.modelEntries.length === 0) return target.world;
   const products: ModelCompileProduct[] = [];
   const failure = compileModels(promoted.config, effectiveFiles, filesByPath, {

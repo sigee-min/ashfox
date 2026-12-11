@@ -16,7 +16,10 @@ import type { VillageTerrainEnv } from '../../src/compiler/world/village/contrac
 import { boxHitsStreet } from '../../src/compiler/world/village/siteCheck';
 import { makeStreetEdge } from '../../src/compiler/world/village/streetContext';
 import { isWalkableLink } from '../../src/compiler/world/walkability';
-import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
+import {
+  buildWorldChunkArtifact,
+  buildWorldGltfBundle,
+} from '../../src/export/targets/gltf/world/worldGltf';
 import { renderWorldTopMapPng } from '../../src/export/targets/gltf/world/worldQa';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { DEFAULT_ASHFOX_SETTINGS, validateSettingsLayer } from '../../src/settings';
@@ -261,11 +264,13 @@ assert.ok(
 );
 
 // 4. Deterministic GLB & QA output.
-const highBundleA = buildWorldGltfBundle(highProd);
-const highBundleB = buildWorldGltfBundle(highProd);
+const { size, chunkSize } = highProd.heightfield;
+const [plazaX, plazaZ] = highVillage.plazaCenter;
+const cx = Math.floor((plazaX + size / 2) / chunkSize);
+const cz = Math.floor((plazaZ + size / 2) / chunkSize);
 assert.equal(
-  sha256(highBundleA.chunks[0]!.glbBytes),
-  sha256(highBundleB.chunks[0]!.glbBytes),
+  sha256(buildWorldChunkArtifact(highProd, cx, cz).glbBytes),
+  sha256(buildWorldChunkArtifact(highProd, cx, cz).glbBytes),
   'chunk GLBs with plinths and village dressing are deterministic',
 );
 assert.ok(renderWorldTopMapPng(highProd, 256).byteLength > 500);

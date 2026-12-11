@@ -152,11 +152,15 @@ export const materializeShowcaseSlice = (
   destDir: string,
   seeds: readonly EntryKey[],
   seedsOnly = false,
+  sourceOverrides?: Readonly<Record<string, string>>,
 ): string => {
   fs.cpSync(SHOWCASE, destDir, {
     recursive: true,
     filter: (p) => !p.split(path.sep).some((part) => part === 'dist' || part === '.ashfox-cache'),
   });
+  for (const [file, source] of Object.entries(sourceOverrides ?? {})) {
+    fs.writeFileSync(path.join(destDir, file), source);
+  }
   const config = readConfig(destDir);
   const fileOf = (pkg: ShowcasePackage, file: ManifestFile) =>
     path.join(destDir, pkg.root, file.path);

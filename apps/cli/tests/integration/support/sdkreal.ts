@@ -22,8 +22,9 @@ const writeWorkspace = (
   wsDir: string,
   sources: readonly EntryKey[],
   assets: readonly PackAsset[],
+  sourceOverrides?: Readonly<Record<string, string>>,
 ): string => {
-  const wsPath = materializeShowcaseSlice(wsDir, sources, true);
+  const wsPath = materializeShowcaseSlice(wsDir, sources, true, sourceOverrides);
   const slice = JSON.parse(fs.readFileSync(wsPath, 'utf8'));
   const config = {
     ...slice,
@@ -154,6 +155,7 @@ export const withRealPack = async (
   pack: {
     readonly sources: readonly EntryKey[];
     readonly assets: readonly PackAsset[];
+    readonly sourceOverrides?: Readonly<Record<string, string>>;
   },
   check: (packDir: string, sdkDir: string, manifest: any) => Promise<void> | void,
 ): Promise<void> => {
@@ -161,7 +163,7 @@ export const withRealPack = async (
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-sdk-real-'));
   try {
     const wsDir = path.join(temp, 'ws');
-    const wsPath = writeWorkspace(wsDir, sources, assets);
+    const wsPath = writeWorkspace(wsDir, sources, assets, pack.sourceOverrides);
     const build = spawnSync(process.execPath, [CLI, 'build', wsPath, '--json'], {
       encoding: 'utf8',
       timeout: 300000,
