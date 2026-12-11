@@ -34,7 +34,7 @@ import { solveInteriorLayout } from './solver';
 import { emitPlayableInteriorMeta } from './metaHooks';
 import { generateInteriorSunShafts } from './sunShaft';
 import { buildSculptedVolumes } from './volume';
-import type { AlcoveCarveSpec } from './volumeOps';
+import { alcoveCarveCells, resolveAlcoveGeometry, type AlcoveCarveSpec } from './volumeOps';
 import { WALL_INWARD } from './zoneRect';
 
 const collectCorbelCandidates = (room: StructureRoomMeta): readonly IntVec3[] => {
@@ -109,52 +109,18 @@ const canCarveAlcoveCell = (
   return voxelAt(state, x + ix, y, z + iz) <= 0;
 };
 
-const isAlcoveRowBacked = (
-  state: EvalState,
-  spec: AlcoveVolumeSpec,
-  openings: readonly StructureOpeningMeta[],
-  ax: boolean,
-  wallB: number,
-  u: number,
-  y0: number,
-  y1: number,
-  depth: number,
-): number => {
-  let count = 0;
-  for (let y = y0; y <= y1; y += 1) {
-    const pos: IntVec3 = ax ? [u, y, wallB] : [wallB, y, u];
-    if (!canCarveAlcoveCell(state, { pos, wall: spec.wall, depth_16: depth }, openings)) return -1;
-    count += 1;
-  }
-  return count;
-};
-
 const isAlcoveThickWall = (
   state: EvalState,
   room: InteriorRoomInput,
   spec: AlcoveVolumeSpec,
   openings: readonly StructureOpeningMeta[],
 ): boolean => {
-  const depth = spec.depth_16 === 0 ? 0 : Math.min(12, Math.max(4, spec.depth_16 ?? 8));
-  if (depth <= 0) return false;
-  const ax = spec.wall === 'north' || spec.wall === 'south';
-  const [bf, bt] = [room.bounds_from, room.bounds_to];
-  const wallB = { north: bf[2], south: bt[2], west: bf[0], east: bt[0] }[spec.wall];
-  const u0 = Math.max((ax ? bf[0] : bf[2]) + 1, (ax ? bf[0] : bf[2]) + 1 + spec.at_u);
-  const u1 = Math.min((ax ? bt[0] : bt[2]) - 1, (ax ? bf[0] : bf[2]) + spec.at_u + spec.width_b);
-  const y0 = Math.max(
-    bf[1] + 1,
-    bf[1] + 1 + Math.floor((spec.y_offset_16 ?? 0) / SUBVOXEL_UNITS_PER_BLOCK),
-  );
-  const y1 = Math.min(bt[1] - 1, y0 + spec.height_b - 1);
-  if (u1 < u0 || y1 < y0) return false;
-  let cells = 0;
-  for (let u = u0; u <= u1; u += 1) {
-    const n = isAlcoveRowBacked(state, spec, openings, ax, wallB, u, y0, y1, depth);
-    if (n < 0) return false;
-    cells += n;
+  const geometry = resolveAlcoveGeometry(room, spec);
+  if (!geometry || geometry.depth <= 0) return false;
+  for (const carve of alcoveCarveCells(geometry)) {
+    if (!canCarveAlcoveCell(state, carve, openings)) return false;
   }
-  return cells > 0;
+  return true;
 };
 
 const resolveAlcoveThickWalls = (
