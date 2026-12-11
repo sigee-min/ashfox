@@ -243,7 +243,9 @@ const markVoxelEnclosedLayer = (
   for (let z = 0; z < d; z += 1) {
     for (let x = 0; x < w; x += 1) {
       const col = z * w + x;
-      if (outdoorCurr[col] !== 0 || (outdoorAbove[col] !== 0 && topCoverY[col]! <= y)) continue;
+      // Preserve the roomless sky-exposure decision in the shared exterior mask.
+      if (outdoorAbove[col] !== 0 && topCoverY[col]! <= y) outdoorCurr[col] = 1;
+      if (outdoorCurr[col] !== 0) continue;
       checked += recordInteriorCell(
         grid,
         paletteMeta,

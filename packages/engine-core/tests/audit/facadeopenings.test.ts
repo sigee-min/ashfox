@@ -134,6 +134,30 @@ for (const padding of [0, 1]) {
   assert.equal(inspectFacade(adjacent).openingRatio, 0);
 }
 
+for (const roofed of [false, true]) {
+  const [w, h, d] = [7, 3, 7];
+  const voxels = new Int32Array(w * h * d);
+  voxels.fill(1, 0, w * d); // Solid ground.
+  for (let z = 0; z < d; z += 1) {
+    for (let x = 0; x < w; x += 1) {
+      // Two-cell-thick walls around a 3x3 courtyard.
+      if (x < 2 || x >= w - 2 || z < 2 || z >= d - 2) voxels[(d + z) * w + x] = 1;
+    }
+  }
+  voxels[(d + 3) * w + 1] = 2; // Inward-facing pane; stone on its other three sides.
+  if (roofed) voxels.fill(1, 2 * w * d);
+  const fixture: StructureGrid = {
+    ...baseGrid,
+    size: [w, h, d],
+    states: ['minecraft:air', 'minecraft:stone_bricks', 'minecraft:glass_pane'],
+    voxels: publishReadonly(voxels),
+    customTags: new Array<string | null>(voxels.length).fill(null),
+  };
+  // One opening among 24 outer perimeter + 12 courtyard-facing wall cells.
+  // Covering the courtyard instead makes the pane an interior opening.
+  assert.equal(inspectFacade(fixture).openingRatio, roofed ? 0 : 0.0278);
+}
+
 for (const state of [-1, 0, 1, 2]) {
   const fixture: StructureGrid = {
     ...baseGrid,
