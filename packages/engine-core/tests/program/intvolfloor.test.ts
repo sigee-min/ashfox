@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource } from '../../src/index';
-import { StructureInputError } from '../../src/project/structure/contract';
+import {
+  StructureInputError,
+  type BlockRotation,
+  type CardinalFacing,
+  type IntVec3,
+} from '../../src/project/structure/contract';
 import {
   FLOOR_PATTERN_STYLES,
   type FloorPatternStyle,
@@ -17,6 +22,7 @@ import {
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 import { resolvePlatformRect } from '../../src/compiler/structure/interior/zoneRect';
 import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
+import { rotatePt } from '../../src/compiler/structure/weather/weathering';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
 const FILE = 'volfloor.ashfox';
@@ -32,18 +38,15 @@ const EXPECTED_TAGS: Readonly<Record<FloorPatternStyle, readonly string[]>> = {
   packed_earth: ['floor_packed_earth'],
 };
 
-const compileRoom = (interiorBody: string, rotate = 0) => {
-  const src = `ashfox 1
-structure vol_floor_host {
-  seed = 17;
-  size = (16b, 8b, 16b);
-  palette {
-    oak = "minecraft:oak_planks";
-    stone = "minecraft:stone_bricks";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
-  }
-  prefab unit {
-    floor g {
+const PLACE_OFFSETS: Readonly<Record<BlockRotation, IntVec3>> = {
+  0: [0, 0, 0],
+  90: [14, 0, 1],
+  180: [14, 0, 14],
+  270: [1, 0, 14],
+};
+
+const compileRoom = (interiorBody: string, rotate: BlockRotation | null = 0) => {
+  const floor = `floor g {
       y = 0b; height = 6b;
       room hall {
         from = (1b, 1b); size = (12b, 12b); kind = living; floor = oak; wall = stone; ceiling = oak;
@@ -54,9 +57,21 @@ structure vol_floor_host {
         }
       }
       facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
-    }
+    }`;
+  const placed =
+    rotate === null
+      ? floor
+      : `prefab unit { ${floor} } place unit { at = (${PLACE_OFFSETS[rotate].map((n) => `${n}b`).join(', ')}); rotate = ${rotate}; }`;
+  const src = `ashfox 1
+structure vol_floor_host {
+  seed = 17;
+  size = (16b, 8b, 16b);
+  palette {
+    oak = "minecraft:oak_planks";
+    stone = "minecraft:stone_bricks";
+    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
   }
-  place unit { at = ${rotate === 90 ? '(14b, 0b, 1b)' : '(0b, 0b, 0b)'}; rotate = ${rotate}; }
+  ${placed}
 }`;
   const product = compileStructureUnits(
     FILE,
@@ -219,6 +234,95 @@ const testMinimumSunkenBoundaryAndRotatedPrefab = (): void => {
   assertMaskAndNestedAgreement('platform', 'tatami', 'stage', rotated);
 };
 
+const edgeBoxes = (compiled: ReturnType<typeof compileRoom>) =>
+  compiled.ir.boxes.filter(
+    (b) => b.semantic_tag === 'volume_step' || b.semantic_tag?.startsWith('railing_'),
+  );
+
+const rotateVolumeBox = (box: SubVoxelBoxIR, rotate: BlockRotation): SubVoxelBoxIR => {
+  const [ox, oy, oz] = PLACE_OFFSETS[rotate];
+  const placePoint = ([x, y, z]: IntVec3): IntVec3 => {
+    // Block frames rotate cell centers; sub-voxel boundaries are half a cell from them.
+    const [rx, ry, rz] = rotatePt([x - U / 2, y, z - U / 2], rotate);
+    return [rx + ox * U + U / 2, ry + oy * U, rz + oz * U + U / 2];
+  };
+  const a = placePoint(box.from_16);
+  const b = placePoint(box.to_16);
+  return {
+    ...box,
+    from_16: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])],
+    to_16: [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])],
+  };
+};
+
+const assertRotatedEdges = (body: string, local: readonly SubVoxelBoxIR[]): void => {
+  for (const rotate of [0, 90, 180, 270] as const) {
+    assert.deepEqual(
+      edgeBoxes(compileRoom(body, rotate)),
+      local.map((box) => rotateVolumeBox(box, rotate)),
+      `${body} rotate=${rotate}`,
+    );
+  }
+};
+
+const STEP_XZ: Readonly<Record<CardinalFacing, readonly number[]>> = {
+  south: [68, 112, 124, 118],
+  north: [68, 74, 124, 80],
+  east: [128, 84, 134, 108],
+  west: [58, 84, 64, 108],
+};
+
+const boxXZ = (b: SubVoxelBoxIR): readonly number[] => [
+  b.from_16[0],
+  b.from_16[2],
+  b.to_16[0],
+  b.to_16[2],
+];
+
+const testPlatformEdgePlanRotations = (): void => {
+  for (const facing of [undefined, 'south', 'north', 'east', 'west'] as const) {
+    const body = `platform zone { from = (4, 5); size = (4, 2); height = 0.25b; railing = timber; ${facing ? `step_facing = ${facing};` : ''} }`;
+    const direct = compileRoom(body, null);
+    const vol = direct.input.volumes[0];
+    assert.ok(vol?.kind === 'platform');
+    assert.deepEqual(vol.edge_plan, { step: facing ?? 'south', rail: 'south' });
+    const local = edgeBoxes(direct);
+    const steps = local.filter((b) => b.semantic_tag === 'volume_step');
+    const rails = local.filter((b) => b.semantic_tag === 'railing_timber');
+    assert.deepEqual(steps.map(boxXZ), [STEP_XZ[facing ?? 'south']]);
+    assert.deepEqual(rails.map(boxXZ), [
+      [64, 110, 128, 112],
+      [64, 110, 128, 112],
+    ]);
+    assertRotatedEdges(body, local);
+  }
+};
+
+const testSunkenAndMinimumPlatformEdges = (): void => {
+  const pit = 'sunken zone { from = (3, 5); size = (2, 4); height = 0.5b; railing = glass; }';
+  const pitEdges = edgeBoxes(compileRoom(pit, null));
+  assert.deepEqual(
+    pitEdges.map((b) => b.semantic_tag),
+    ['railing_glass', 'railing_glass'],
+  );
+  assert.deepEqual(pitEdges.map(boxXZ), [
+    [48, 142, 80, 144],
+    [48, 142, 80, 144],
+  ]);
+  assertRotatedEdges(pit, pitEdges);
+  for (const rail of ['', 'railing = none;']) {
+    const body = `platform zone { on = nw; size = (1, 2); height = 0.5b; ${rail} }`;
+    const local = edgeBoxes(compileRoom(body, null));
+    // Corner anchor, 1-cell span: inset leaves a positive 8-unit wide step.
+    assert.deepEqual(
+      local.map((b) => b.semantic_tag),
+      ['volume_step'],
+    );
+    assert.deepEqual(local.map(boxXZ), [[36, 64, 44, 70]]);
+    assertRotatedEdges(body, local);
+  }
+};
+
 const testInvalidFloorPatternsFailClosed = (): void => {
   for (const kind of ['platform', 'sunken'] as const) {
     assert.throws(
@@ -260,5 +364,7 @@ const testInvalidFloorPatternsFailClosed = (): void => {
 
 testAllVolumeFloorPatternsDistinctAndAligned();
 testMinimumSunkenBoundaryAndRotatedPrefab();
+testPlatformEdgePlanRotations();
+testSunkenAndMinimumPlatformEdges();
 testInvalidFloorPatternsFailClosed();
 console.log('ashfox interior volume floor pattern tests ok');

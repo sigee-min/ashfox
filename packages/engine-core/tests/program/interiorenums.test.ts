@@ -11,17 +11,19 @@ import {
   STYLE_DNA_ARCHES as SOURCE_ARCHES,
   STYLE_DNA_MOODS as SOURCE_MOODS,
   WAINSCOT_STYLES,
-  type InteriorRoomOp,
 } from '../../src/project/structure/interiorDef';
 import {
   STYLE_DNA_ARCHES as COMPILER_ARCHES,
   STYLE_DNA_MOODS as COMPILER_MOODS,
   SUBVOXEL_UNITS_PER_BLOCK,
+  type FramedInteriorRoomOp,
   type InteriorPropKind,
   type InteriorPropSpec,
   type StyleDna,
 } from '../../src/compiler/structure/interior/contract';
 import { lowerInteriorAstToInput } from '../../src/compiler/structure/interior/lowerAst';
+import { transformInteriorOpByFrame } from '../../src/compiler/structure/interior/frameOp';
+import { IDENTITY_FRAME } from '../../src/compiler/structure/weather/weathering';
 import {
   compileInteriorProp,
   compileInteriorProps,
@@ -60,13 +62,13 @@ const ROOM_META: StructureRoomMeta = {
   acousticSpace: 'timber_room',
 };
 
-const extractInteriorOp = (body: string): InteriorRoomOp => {
+const extractInteriorOp = (body: string): FramedInteriorRoomOp => {
   const unit = parseStructureSource(wrapInterior(body), 'enum_room.ashfox');
   const floorOp = unit.ops.find((op) => op.op === 'floor');
   assert.ok(floorOp && floorOp.op === 'floor');
   const roomOp = floorOp.ops.find((op) => op.op === 'room');
   assert.ok(roomOp && roomOp.op === 'room' && roomOp.interior);
-  return roomOp.interior;
+  return transformInteriorOpByFrame(roomOp.interior, IDENTITY_FRAME, ROOM_META);
 };
 
 const assertSourceRejection = (body: string, expectedToken: string): void => {

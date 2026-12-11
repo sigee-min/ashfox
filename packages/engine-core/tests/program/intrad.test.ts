@@ -65,6 +65,7 @@ const makeTavernRoom = (organic = 0.75, stainedGlass?: string): InteriorRoomInpu
       on: 'north',
       size: [4, 2],
       height_16: 4,
+      edge_plan: { step: 'south', rail: 'south' },
       railing: 'timber',
     },
     { kind: 'mezzanine', id: 'loft', on: 'west', depth: 2, railing: 'timber' },
