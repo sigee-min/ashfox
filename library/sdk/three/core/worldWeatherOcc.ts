@@ -177,9 +177,6 @@ export class WeatherOcclusionMap {
   }
 
   reset(): void {
-    this.heightMin = this.initHeightMin;
-    this.heightMax = this.initHeightMax;
-    this.heightSpan = this.heightMax - this.heightMin;
     this.lastCellX = NaN;
     this.lastCellZ = NaN;
     this.dirty = true;
@@ -225,8 +222,8 @@ export class WeatherOcclusionMap {
     const query = this.queryHeight;
     const res = this.res;
     const cell = this.cellSizeM;
-    let bakedMin = this.heightMin;
-    let bakedMax = this.heightMax;
+    let bakedMin = this.initHeightMin;
+    let bakedMax = this.initHeightMax;
     for (let gz = 0; gz < res; gz += 1) {
       const wz = this.originZ + (gz + 0.5) * cell;
       const rowOff = gz * res;

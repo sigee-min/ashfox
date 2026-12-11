@@ -42,6 +42,20 @@ float decodeOcclusionHeight(vec4 occ) {
   return uOcclusionRange.x + normH * uOcclusionRange.y;
 }
 
+bool isWeatherQuadOutsideFrustum(vec3 worldCenter, vec3 halfAxisX, vec3 halfAxisY) {
+  mat4 vp = projectionMatrix * viewMatrix;
+  vec4 c = vp * vec4(worldCenter, 1.0);
+  vec4 du = vp * vec4(halfAxisX, 0.0);
+  vec4 dv = vp * vec4(halfAxisY, 0.0);
+  if (c.x + c.w + abs(du.x + du.w) + abs(dv.x + dv.w) < 0.0) return true;
+  if (c.w - c.x + abs(du.w - du.x) + abs(dv.w - dv.x) < 0.0) return true;
+  if (c.y + c.w + abs(du.y + du.w) + abs(dv.y + dv.w) < 0.0) return true;
+  if (c.w - c.y + abs(du.w - du.y) + abs(dv.w - dv.y) < 0.0) return true;
+  if (c.z + c.w + abs(du.z + du.w) + abs(dv.z + dv.w) < 0.0) return true;
+  if (c.w - c.z + abs(du.w - du.z) + abs(dv.w - dv.z) < 0.0) return true;
+  return false;
+}
+
 void main() {
   if (uIntensity <= 0.001) {
     collapseWeatherVertex();
@@ -72,16 +86,15 @@ void main() {
     float hop = phase * (1.0 - phase) * 0.24;
     vec3 localCenter = vec3(wx, occY + 0.04 + hop, wz);
     vec3 worldCenter = (modelMatrix * vec4(localCenter, 1.0)).xyz;
-    vec4 mvCenter = viewMatrix * vec4(worldCenter, 1.0);
-    vec4 clipCenter = projectionMatrix * mvCenter;
-    float clipPad = clipCenter.w + 1.0;
-    if (mvCenter.z > -0.45 || abs(clipCenter.x) > clipPad || abs(clipCenter.y) > clipPad || clipCenter.z > clipPad) {
+    float rootScale = length(modelMatrix[1].xyz);
+    float scale = (0.65 + phase * 0.95) * rootScale;
+    vec3 halfX = camRight * (uSize.x * scale);
+    vec3 halfY = camUp * (uSize.y * scale);
+    if (isWeatherQuadOutsideFrustum(worldCenter, halfX, halfY)) {
       collapseWeatherVertex();
       return;
     }
-    float rootScale = length(modelMatrix[1].xyz);
-    float scale = (0.65 + phase * 0.95) * rootScale;
-    vec3 worldPos = worldCenter + (camRight * corner.x * uSize.x + camUp * corner.y * uSize.y) * scale;
+    vec3 worldPos = worldCenter + halfX * corner.x + halfY * corner.y;
     float env = sin(phase * 3.14159265);
     vCorner = corner;
     vColor = uColor;
@@ -103,10 +116,25 @@ void main() {
   vec3 rel = mod(rawPos - uVolumeOrigin, uVolumeSize);
   vec3 localCenter = uVolumeOrigin + rel;
   vec3 worldCenter = (modelMatrix * vec4(localCenter, 1.0)).xyz;
-  vec4 mvCenter = viewMatrix * vec4(worldCenter, 1.0);
-  vec4 clipCenter = projectionMatrix * mvCenter;
-  float clipPad = clipCenter.w + 1.4;
-  if (mvCenter.z > -0.45 || abs(clipCenter.x) > clipPad || abs(clipCenter.y) > clipPad || clipCenter.z > clipPad) {
+  vec3 axisX = camRight;
+  vec3 axisY = camUp;
+  if (uMode < 0.5) {
+    vec3 worldStreak = mat3(modelMatrix) * (-vel);
+    float streakLen = length(worldStreak);
+    vec3 streakDir = streakLen > 0.0001 ? worldStreak / streakLen : vec3(0.0, 1.0, 0.0);
+    vec3 viewDir = normalize(cameraPosition - worldCenter);
+    vec3 side = cross(streakDir, viewDir);
+    float sideLen = length(side);
+    if (sideLen > 0.001) {
+      axisX = side / sideLen;
+      axisY = streakDir;
+    }
+  }
+  float rootScale = length(modelMatrix[1].xyz);
+  float sizeScale = (0.82 + aSeed.w * 0.36) * rootScale;
+  vec3 halfX = axisX * (uSize.x * sizeScale);
+  vec3 halfY = axisY * (uSize.y * sizeScale);
+  if (isWeatherQuadOutsideFrustum(worldCenter, halfX, halfY)) {
     collapseWeatherVertex();
     return;
   }
@@ -127,23 +155,7 @@ void main() {
   vec3 edge = min(normRel, 1.0 - normRel);
   float edgeFade = smoothstep(0.0, 0.14, min(edge.x, min(edge.y, edge.z)));
 
-  vec3 axisX = camRight;
-  vec3 axisY = camUp;
-  if (uMode < 0.5) {
-    vec3 worldStreak = mat3(modelMatrix) * (-vel);
-    float streakLen = length(worldStreak);
-    vec3 streakDir = streakLen > 0.0001 ? worldStreak / streakLen : vec3(0.0, 1.0, 0.0);
-    vec3 viewDir = normalize(cameraPosition - worldCenter);
-    vec3 side = cross(streakDir, viewDir);
-    float sideLen = length(side);
-    if (sideLen > 0.001) {
-      axisX = side / sideLen;
-      axisY = streakDir;
-    }
-  }
-  float rootScale = length(modelMatrix[1].xyz);
-  float sizeScale = (0.82 + aSeed.w * 0.36) * rootScale;
-  vec3 worldPos = worldCenter + (axisX * corner.x * uSize.x + axisY * corner.y * uSize.y) * sizeScale;
+  vec3 worldPos = worldCenter + halfX * corner.x + halfY * corner.y;
 
   vCorner = corner;
   vColor = uColor;

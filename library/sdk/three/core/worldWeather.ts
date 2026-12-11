@@ -185,29 +185,21 @@ function applyPrecipPreset(
   preset: WorldAmbientPreset | undefined,
 ): void {
   const u = mat.uniforms;
-  const color = u.uColor!.value as THREE.Color;
+  const isRain = kind === 'rain';
+  const def = isRain ? DEFAULT_RAIN : DEFAULT_SNOW;
+  u.uMode!.value = isRain ? 0 : 1;
+  u.uFallSpeed!.value = preset ? Math.min(isRain ? -6 : -0.6, preset.buoyancy) : def.fallSpeed;
+  u.uWindCoupling!.value = preset?.windCoupling ?? def.windCoupling;
+  u.uCurlStrength!.value = preset?.curlStrength ?? def.curlStrength;
   const size = u.uSize!.value as THREE.Vector2;
-  if (kind === 'rain') {
-    u.uMode!.value = 0;
-    u.uFallSpeed!.value = preset ? Math.min(-6, preset.buoyancy) : DEFAULT_RAIN.fallSpeed;
-    u.uWindCoupling!.value = preset?.windCoupling ?? DEFAULT_RAIN.windCoupling;
-    u.uCurlStrength!.value = preset?.curlStrength ?? DEFAULT_RAIN.curlStrength;
-    size.set(
-      preset ? Math.max(0.012, preset.sizeStart * 0.45) : DEFAULT_RAIN.width,
-      DEFAULT_RAIN.height,
-    );
-    color.set(preset?.colorStart ?? DEFAULT_RAIN.color);
-    u.uAlpha!.value = preset?.alphaStart ?? DEFAULT_RAIN.alpha;
-    return;
+  if (isRain) {
+    size.set(preset ? Math.max(0.012, preset.sizeStart * 0.45) : def.width, def.height);
+  } else {
+    const s = preset?.sizeStart ?? def.width;
+    size.set(s, s);
   }
-  u.uMode!.value = 1;
-  u.uFallSpeed!.value = preset ? Math.min(-0.6, preset.buoyancy) : DEFAULT_SNOW.fallSpeed;
-  u.uWindCoupling!.value = preset?.windCoupling ?? DEFAULT_SNOW.windCoupling;
-  u.uCurlStrength!.value = preset?.curlStrength ?? DEFAULT_SNOW.curlStrength;
-  const s = preset?.sizeStart ?? DEFAULT_SNOW.width;
-  size.set(s, s);
-  color.set(preset?.colorStart ?? DEFAULT_SNOW.color);
-  u.uAlpha!.value = preset?.alphaStart ?? DEFAULT_SNOW.alpha;
+  (u.uColor!.value as THREE.Color).set(preset?.colorStart ?? def.color);
+  u.uAlpha!.value = preset?.alphaStart ?? def.alpha;
 }
 
 function applySplashPreset(
@@ -227,6 +219,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   readonly occlusion: WeatherOcclusionMap;
   private readonly wetness: WetnessController;
   private readonly budget: WorldParticleBudget;
+  private readonly unsubscribeBudget: () => void;
   private readonly presets: WorldAmbientPresetMap | undefined;
   private readonly shared: WeatherUniforms;
   private readonly localScratch = new THREE.Vector3();
@@ -272,17 +265,25 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
       occlusionBounds: { value: new THREE.Vector4(0, 0, 1 / this.occlusion.getSpanM(), 0) },
       occlusionRange: { value: new THREE.Vector2(heightMin, heightSpan) },
     };
+    this.unsubscribeBudget = this.budget.subscribe(() => this.syncQualityFromBudget());
   }
 
   setQuality(nextTier: LookQualityTier): void {
     if (this.disposed) return;
     this.budget.setQuality(nextTier);
-    if (this.budget.tier === this.tier) return;
+    this.syncQualityFromBudget();
+  }
+
+  private syncQualityFromBudget(): void {
+    if (this.disposed || this.budget.tier === this.tier) return;
     this.tier = this.budget.tier;
     this.tierSpec = LOOK_QUALITY_TIERS[this.tier];
     if (!this.tierSpec.weatherSplashes && this.splashLayer) {
       this.splashLayer.geometry.instanceCount = 0;
       this.splashLayer.mesh.visible = false;
+    }
+    if (this.activeKind !== 'none' && this.activeIntensity > INTENSITY_EPS) {
+      this.syncLayers(this.activeKind, this.activeIntensity);
     }
   }
 
@@ -348,6 +349,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.unsubscribeBudget();
     this.budget.reserveWeather(0);
     for (const layer of [this.precipLayer, this.splashLayer]) {
       layer?.geometry.dispose();
@@ -453,10 +455,6 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   }
 
   private syncLayers(kind: 'rain' | 'snow', intensity: number): void {
-    if (this.budget.tier !== this.tier) {
-      this.tier = this.budget.tier;
-      this.tierSpec = LOOK_QUALITY_TIERS[this.tier];
-    }
     const spec: LookQualitySpec = this.tierSpec;
     const desired = Math.max(1, Math.round(this.budget.weatherMax * intensity));
     const total = this.budget.reserveWeather(desired);

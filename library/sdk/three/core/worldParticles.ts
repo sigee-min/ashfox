@@ -40,6 +40,7 @@ export interface WorldParticleBudget {
   reserveWeather(desired: number): number;
   ambientAvailable(): number;
   setQuality(tier: LookQualityTier): void;
+  subscribe(listener: () => void): () => void;
 }
 
 /** Creates one shared particle budget owned across a world's ambient and weather runtimes. */
@@ -51,6 +52,10 @@ export function createWorldParticleBudget(
   let totalMax = initSpec.ambientParticlesMax;
   let weatherMax = Math.min(initSpec.weatherParticlesMax, totalMax);
   let weatherUsed = 0;
+  const listeners = new Set<() => void>();
+  const notify = (): void => {
+    for (const listener of listeners) listener();
+  };
   return {
     get tier() {
       return tier;
@@ -67,7 +72,10 @@ export function createWorldParticleBudget(
     reserveWeather(desired) {
       const clamped =
         Number.isFinite(desired) && desired > 0 ? Math.min(weatherMax, Math.floor(desired)) : 0;
-      weatherUsed = clamped;
+      if (clamped !== weatherUsed) {
+        weatherUsed = clamped;
+        notify();
+      }
       return clamped;
     },
     ambientAvailable() {
@@ -80,13 +88,30 @@ export function createWorldParticleBudget(
       totalMax = nextSpec.ambientParticlesMax;
       weatherMax = Math.min(nextSpec.weatherParticlesMax, totalMax);
       if (weatherUsed > weatherMax) weatherUsed = weatherMax;
+      notify();
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
     },
   };
 }
 
-/** Returns true for legacy world-space rain/snow box emitters superseded by camera-local weather VFX. */
+/**
+ * Returns true for compiler-generated legacy world-space weather box emitters
+ * (`seed: "weather_<condition>_<preset>"`) superseded by camera-local weather VFX.
+ */
 export function isRetiredWeatherEmitter(emitter: WorldAmbientEmitter): boolean {
-  return emitter.shape === 'box' && (emitter.preset === 'rain' || emitter.preset === 'snow');
+  if (emitter.shape !== 'box') return false;
+  const prefix = 'weather_';
+  const suffix = `_${emitter.preset}`;
+  return (
+    emitter.seed.startsWith(prefix) &&
+    emitter.seed.endsWith(suffix) &&
+    emitter.seed.length > prefix.length + suffix.length
+  );
 }
 
 export interface AshfoxWorldParticlesOptions {
@@ -856,7 +881,7 @@ export function createWorldParticlesController(
   const group = new THREE.Group();
   group.name = 'ashfoxWorldParticles';
 
-  const source = (emitters ?? []).filter((e) => !isRetiredWeatherEmitter(e));
+  const source = emitters ?? [];
   const ordered = [
     ...source.filter((e) => e.shape === 'point'),
     ...source.filter((e) => e.shape !== 'point'),
@@ -1002,6 +1027,35 @@ export function createWorldParticlesController(
     scratch.cullValid = false;
   };
 
+  const applyBudgetAllocation = (budget: number): void => {
+    const propUsed = distributeParticleBudget(packed, 0, budget, scratch.desired, scratch.alloc);
+    const volUsed = distributeParticleBudget(
+      packed,
+      1,
+      budget - propUsed,
+      scratch.desired,
+      scratch.alloc,
+    );
+    visibleParticles = propUsed + volUsed;
+    visibleEmitters = syncParticleBuckets(packed, buckets, texData, emitterTex, scratch);
+    drawCalls = 0;
+    for (let b = 0; b < buckets.length; b += 1) {
+      const bucket = buckets[b]!;
+      if (bucket.mesh.visible && bucket.geometry.instanceCount > 0) drawCalls += 1;
+    }
+  };
+
+  const unsubscribeBudget = sharedBudget.subscribe(() => {
+    if (disposed || emitterCount === 0) return;
+    const tierChanged = sharedBudget.tier !== tier;
+    if (tierChanged) syncTier(sharedBudget.tier);
+    const budget = sharedBudget.ambientAvailable();
+    if (!scratch.cullValid && !(tierChanged && visibleParticles > 0)) return;
+    if (!tierChanged && budget === scratch.lastBudget) return;
+    scratch.lastBudget = budget;
+    applyBudgetAllocation(budget);
+  });
+
   return {
     group,
     setQuality(nextTier) {
@@ -1054,21 +1108,7 @@ export function createWorldParticlesController(
         )
       )
         return;
-      const propUsed = distributeParticleBudget(packed, 0, budget, scratch.desired, scratch.alloc);
-      const volUsed = distributeParticleBudget(
-        packed,
-        1,
-        budget - propUsed,
-        scratch.desired,
-        scratch.alloc,
-      );
-      visibleParticles = propUsed + volUsed;
-      visibleEmitters = syncParticleBuckets(packed, buckets, texData, emitterTex, scratch);
-      drawCalls = 0;
-      for (let b = 0; b < buckets.length; b += 1) {
-        const bucket = buckets[b]!;
-        if (bucket.mesh.visible && bucket.geometry.instanceCount > 0) drawCalls += 1;
-      }
+      applyBudgetAllocation(budget);
     },
     reset() {
       if (disposed) return;
@@ -1102,6 +1142,7 @@ export function createWorldParticlesController(
     dispose() {
       if (disposed) return;
       disposed = true;
+      unsubscribeBudget();
       for (const bucket of buckets) {
         bucket.geometry.dispose();
         bucket.material.dispose();
