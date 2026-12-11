@@ -4,6 +4,10 @@ import path from 'node:path';
 import type { ResolvedLook } from '../../../../library/sdk/spec/look';
 import { compileWorld, type WorldProduct } from '../../src/compiler/world';
 import {
+  resolveWorldAmbience,
+  type ResolvedWorldAmbience,
+} from '../../src/compiler/world/ambienceDesign';
+import {
   resolveWorldAmbient,
   type ResolvedWorldAmbient,
 } from '../../src/compiler/world/ambientDesign';
@@ -15,6 +19,8 @@ import {
 import type { WorldCompileInputs } from '../../src/compiler/world/compileCatalogs';
 import {
   WORLD_IMPLICIT_STD_MODULES,
+  extractSourceImports,
+  isVirtualLibrarySpecifier,
   virtualLibraryLogicalPath,
 } from '../../src/project/stdlib/resolve';
 import type { WorldSourceUnit } from '../../src/project/world/contract';
@@ -32,13 +38,23 @@ const repoSource =
     return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
   };
 
-/** The implicit world std modules as a directory-compile virtual library (`compileDirectoryWorkspace` libs). */
-export const STD_LOOK_LIBRARY: ReadonlyMap<string, string> = new Map(
-  WORLD_IMPLICIT_STD_MODULES.map((spec) => [
-    spec,
-    fs.readFileSync(path.join(REPO_ROOT, virtualLibraryLogicalPath(spec)), 'utf8'),
-  ]),
-);
+const buildStdLookLibrary = (): ReadonlyMap<string, string> => {
+  const map = new Map<string, string>();
+  const queue = [...WORLD_IMPLICIT_STD_MODULES];
+  while (queue.length > 0) {
+    const spec = queue.pop()!;
+    if (map.has(spec)) continue;
+    const src = fs.readFileSync(path.join(REPO_ROOT, virtualLibraryLogicalPath(spec)), 'utf8');
+    map.set(spec, src);
+    for (const imp of extractSourceImports(src)) {
+      if (isVirtualLibrarySpecifier(imp) && !map.has(imp)) queue.push(imp);
+    }
+  }
+  return map;
+};
+
+/** The implicit world std modules (and their transitive `std/*` imports) as a virtual library. */
+export const STD_LOOK_LIBRARY: ReadonlyMap<string, string> = buildStdLookLibrary();
 
 /** Resolves a test world's look against the repository std look presets (plus `extra` modules). */
 export const testWorldLook = (
@@ -59,10 +75,16 @@ export const testWorldWater = (
   extra: ReadonlyMap<string, string> = new Map(),
 ): ResolvedWorldWaterLibrary => resolveWorldWaterModule(entryPath, repoSource(extra)).water;
 
-/** Compiles a parsed test world with its resolved std look, ambient and water modules. */
+/** Resolves the repository std ambience presets and rules for test worlds. */
+export const testWorldAmbience = (
+  entryPath: string,
+  extra: ReadonlyMap<string, string> = new Map(),
+): ResolvedWorldAmbience => resolveWorldAmbience(entryPath, repoSource(extra)).ambience;
+
+/** Compiles a parsed test world with its resolved std look, ambient VFX, ambience, and water modules. */
 export const compileWithStdLook = (
   unit: WorldSourceUnit,
-  inputs: Omit<WorldCompileInputs, 'look' | 'ambient' | 'cameraResolver' | 'water'> = {
+  inputs: Omit<WorldCompileInputs, 'look' | 'ambient' | 'ambience' | 'cameraResolver' | 'water'> = {
     structures: new Map(),
     file: `${unit.id}.ashfox`,
   },
@@ -73,4 +95,5 @@ export const compileWithStdLook = (
     cameraResolver: testCameraResolver(),
     ambient: testWorldAmbient(inputs.file),
     water: testWorldWater(inputs.file),
+    ambience: testWorldAmbience(inputs.file),
   });

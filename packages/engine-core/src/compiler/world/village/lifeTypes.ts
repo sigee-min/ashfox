@@ -1,52 +1,10 @@
 import type { Vec3 } from '../../../model/identity';
-import type { AcousticSpace } from '../../../project/structure/contract';
 import type { WorldAmbientPresetMap } from '../../../../../../library/sdk/spec/ambient';
 import type {
   WorldAmbientEmitter,
   WorldNpcArchetype,
   WorldTimeStage,
 } from '../../../../../../library/sdk/spec/worldManifest';
-
-/** Strength from 0 to 1 at each time stage. */
-export type WorldStageLevels = Readonly<Record<WorldTimeStage, number>>;
-
-export type WorldSoundCue =
-  | 'anvil_strike'
-  | 'forge_crackle'
-  | 'hearth_crackle'
-  | 'tavern_murmur'
-  | 'market_murmur'
-  | 'fountain_splash'
-  | 'well_bucket'
-  | 'chapel_bell'
-  | 'birdsong'
-  | 'crickets'
-  | 'night_wind'
-  | 'chicken_cluck'
-  | 'livestock_call';
-
-export interface WorldSoundLayer {
-  readonly cue: WorldSoundCue;
-  /** Seconds of silence between plays, shortest then longest; a layer without it loops. */
-  readonly everyS?: readonly [number, number];
-  /** Linear gain at full level inside `innerRadius`. */
-  readonly gain: number;
-  readonly levels: WorldStageLevels;
-}
-
-/** Sounds heard around one place: full inside `innerRadius`, silent beyond `radius`. */
-export interface WorldSoundZone {
-  readonly id: string;
-  readonly settlement: string;
-  readonly building?: string;
-  readonly kind: 'forge' | 'tavern' | 'chapel' | 'plaza' | 'farmyard' | 'surroundings';
-  readonly position: Vec3;
-  readonly innerRadius: number;
-  readonly radius: number;
-  /** Room the sound is made in, for reverb and for muffling it outside the walls. */
-  readonly space: AcousticSpace;
-  readonly layers: readonly WorldSoundLayer[];
-}
 
 export type WorldLifeActivity =
   | 'door'
@@ -127,7 +85,6 @@ export interface WorldVehicleLoop {
 export interface WorldLifeState {
   readonly ambientPresets?: WorldAmbientPresetMap;
   readonly ambientEmitters: readonly WorldAmbientEmitter[];
-  readonly soundZones: readonly WorldSoundZone[];
   readonly residents: readonly WorldResident[];
   /** Sorted unique archetypes the residents reference; each ships `npcs/<archetype>.*` sidecars. */
   readonly archetypes: readonly WorldNpcArchetype[];

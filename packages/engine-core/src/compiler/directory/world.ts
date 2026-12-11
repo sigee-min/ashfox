@@ -14,6 +14,7 @@ import {
 } from '../../project/structure/expr';
 import type { CardinalFacing, StructureSourceUnit } from '../../project/structure/contract';
 import { parseWorldSource, type WorldSourceUnit } from '../../project/world';
+import { resolveWorldAmbience } from '../world/ambienceDesign';
 import { resolveWorldAmbient } from '../world/ambientDesign';
 import { resolveWorldLook } from '../world/atmoLook';
 import { resolveWorldWaterModule } from '../world/waterLook';
@@ -435,6 +436,7 @@ export const prepareDirectoryWorld = (
   const cameraResolver = createCameraResolver(readSource(cameraPath));
   const { ambient, modulePath: ambientModulePath } = resolveWorldAmbient(entryPath, readSource);
   const { water, modulePath: waterModulePath } = resolveWorldWaterModule(entryPath, readSource);
+  const { ambience, modulePath: ambienceModulePath } = resolveWorldAmbience(entryPath, readSource);
   const paths: ReadonlySet<string> = new Set([
     entryPath,
     modulePath,
@@ -443,7 +445,7 @@ export const prepareDirectoryWorld = (
     waterModulePath,
     ...collectImportDependencyPaths(
       filesByPath,
-      [...resolved.paths, ...residentModels.paths],
+      [ambienceModulePath, ...resolved.paths, ...residentModels.paths],
       packages,
     ),
     ...flora.paths,
@@ -453,6 +455,7 @@ export const prepareDirectoryWorld = (
     cameraResolver,
     ambient,
     water,
+    ambience,
     structures: resolved.structures,
     trees: resolved.trees,
     naturalProps: resolved.naturalProps,

@@ -1,0 +1,147 @@
+ashfox 1
+// Std declarative world ambience presets and auto-attach rules (single authority).
+// Every world depends on this module implicitly; the unified ambient collector resolves its
+// presets and rules into the closed `ambience` manifest section with zero world-id branching.
+module ambience {
+  import "std/sound/ambient/fire" as fire;
+  import "std/sound/ambient/nature" as nature;
+  import "std/sound/ambient/room" as room;
+  import "std/sound/ambient/settlement" as settlement;
+  import "std/sound/ambient/wind" as wind;
+  import "std/sound/weather/storm" as storm;
+
+  // Layer grammar: "<alias>.<voice>:<gain>:<inner_m>-<outer_m>:<stages>:<rain>,<wind>:<loop|min..max>"
+  export design RiverFlow {
+    layers: string = "nature.river_current:0.65:4-38:day,dusk,night:0.25,0.08:loop";
+  }
+
+  export design StreamBabble {
+    layers: string = "nature.stream_trickle:0.52:2-22:day,dusk,night:0.2,0.05:loop";
+  }
+
+  export design WaterfallRoar {
+    layers: string = "nature.waterfall_surge:0.82:8-64:day,dusk,night:0.3,0.1:loop|nature.stream_trickle:0.38:4-32:day,dusk,night:0.2,0.05:loop";
+  }
+
+  export design LakeLap {
+    layers: string = "nature.lake_lap:0.46:3-28:day,dusk,night:0.15,0.3:loop";
+  }
+
+  export design OceanSurf {
+    layers: string = "nature.ocean_wave:0.72:10-72:day,dusk,night:0.2,0.35:loop";
+  }
+
+  export design FountainSplash {
+    layers: string = "nature.fountain_jet:0.5:2-18:day,dusk,night:0.1,0.05:loop";
+  }
+
+  export design HearthFire {
+    layers: string = "fire.hearth_roar:0.44:1.5-14:day,dusk,night:0,0:loop|fire.ember_crackle:0.36:1-10:day,dusk,night:0,0:loop";
+  }
+
+  export design Forge {
+    layers: string = "fire.hearth_roar:0.52:3-26:day,dusk,night:0,0:loop|fire.ember_crackle:0.36:2-18:day,dusk,night:0,0:loop|settlement.anvil_ring:0.76:4-34:day,dusk:0,0:1.2..5.5";
+  }
+
+  export design TavernMurmur {
+    layers: string = "settlement.tavern_chatter:0.58:4-22:day,dusk,night:0,0:loop|fire.hearth_roar:0.32:2-14:day,dusk,night:0,0:loop";
+  }
+
+  export design ChapelHush {
+    layers: string = "room.room_bed:0.34:4-24:day,dusk,night:0,0:loop|settlement.chapel_bell:0.62:12-88:day,dusk:0,0:120..240";
+  }
+
+  export design PlazaCrowd {
+    layers: string = "settlement.plaza_buzz:0.48:6-34:day,dusk:0,0.05:loop";
+  }
+
+  export design StreetTraffic {
+    layers: string = "settlement.traffic_flow:0.62:8-56:day,dusk,night:0.15,0.05:loop";
+  }
+
+  export design CbdHum {
+    layers: string = "settlement.hvac_drone:0.44:10-64:day,dusk,night:0.05,0.1:loop";
+  }
+
+  export design Farmyard {
+    layers: string = "nature.farm_rustle:0.38:4-24:day,dusk:0,0.1:loop|nature.farm_cluck:0.5:3-24:day,dusk:0,0:3.5..11";
+  }
+
+  export design ForestBirds {
+    layers: string = "nature.forest_canopy:0.42:8-64:day,dusk,night:0.1,0.45:loop|nature.bird_chirp:0.46:6-48:day,dusk:0,0:2.5..8.5";
+  }
+
+  export design MeadowInsects {
+    layers: string = "nature.meadow_crickets:0.4:6-44:dusk,night:0,0.05:loop";
+  }
+
+  export design NightWind {
+    layers: string = "wind.breeze_air:0.34:10-72:night:0.1,0.55:loop";
+  }
+
+  export design WindOpen {
+    layers: string = "wind.deep_gust:0.46:12-96:day,dusk,night:0.15,0.85:loop|wind.canopy_howl:0.28:10-80:day,dusk,night:0.1,0.75:loop";
+  }
+
+  export design RainBed {
+    layers: string = "storm.heavy_rain:0.68:16-128:day,dusk,night:1,0.35:loop|storm.distant_thunder:0.56:24-180:day,dusk,night:0.9,0.2:14..36";
+  }
+
+  export design RoomToneStoneHall {
+    layers: string = "room.room_bed:0.3:2-16:day,dusk,night:0,0:loop|room.draft_hiss:0.18:2-12:day,dusk,night:0.05,0.15:loop";
+  }
+
+  export design RoomToneTimberRoom {
+    layers: string = "room.room_bed:0.28:2-14:day,dusk,night:0,0:loop";
+  }
+
+  export design RoomToneSmallChamber {
+    layers: string = "room.room_bed:0.24:1.5-10:day,dusk,night:0,0:loop|room.draft_hiss:0.14:1.5-8:day,dusk,night:0,0.1:loop";
+  }
+
+  export design PropRules {
+    village_hearth: string = "hearth_fire:0,0.6,0";
+    village_fountain: string = "fountain_splash:0,1.0,0";
+  }
+
+  export design StructureRules {
+    space_stone_hall: string = "room_tone_stone_hall";
+    space_timber_room: string = "room_tone_timber_room";
+    space_small_chamber: string = "room_tone_small_chamber";
+    role_inn: string = "tavern_murmur";
+    role_forge: string = "forge";
+    role_chapel: string = "chapel_hush";
+  }
+
+  export design AreaRules {
+    biome_temperate_forest: string = "forest_birds:day,dusk|night_wind:night";
+    biome_boreal_forest: string = "forest_birds:day,dusk|wind_open:day,dusk,night";
+    biome_temperate_grass: string = "meadow_insects:dusk,night|forest_birds:day";
+    biome_alpine_rock: string = "wind_open:day,dusk,night";
+    biome_snow_peak: string = "wind_open:day,dusk,night";
+    biome_tundra: string = "wind_open:day,dusk,night";
+    biome_arid_sand: string = "wind_open:day,dusk,night";
+    biome_savanna: string = "meadow_insects:dusk,night|wind_open:day";
+    biome_beach_sand: string = "ocean_surf:day,dusk,night";
+    area_plaza: string = "plaza_crowd:day,dusk";
+    area_farmyard: string = "farmyard:day,dusk";
+    area_boulevard: string = "street_traffic:day,dusk,night";
+    settlement_rural: string = "meadow_insects:dusk,night|night_wind:night";
+    settlement_medieval_town: string = "plaza_crowd:day,dusk|night_wind:night";
+    settlement_castle_citadel: string = "plaza_crowd:day,dusk|wind_open:day,dusk,night";
+    settlement_modern_urban: string = "street_traffic:day,dusk,night|cbd_hum:day,dusk,night";
+  }
+
+  export design WaterRules {
+    river_high_flow: string = "river_flow:polyline:6";
+    river_low_flow: string = "stream_babble:polyline:0";
+    waterfall: string = "waterfall_roar:point:0";
+    lake: string = "lake_lap:polyline:0";
+    ocean_shore: string = "ocean_surf:polyline:0";
+  }
+
+  export design WeatherRules {
+    rain: string = "rain_bed";
+    wind: string = "wind_open";
+  }
+}

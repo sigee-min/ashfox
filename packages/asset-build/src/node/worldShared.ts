@@ -145,6 +145,7 @@ const serializeWorldMeta = (product: WorldProduct, alloc: AllocateSlice): Uint8A
     scatters: product.scatters,
     zones: product.zones,
     worldState: product.worldState,
+    ambience: product.ambience,
     navGraph: product.navGraph,
     climateOrder: product.climateOrder,
     ...(product.structures ? { structures: serializeStructures(product.structures, alloc) } : {}),

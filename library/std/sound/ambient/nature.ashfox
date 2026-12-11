@@ -1,0 +1,175 @@
+ashfox 1
+// Procedural outdoor nature and water voices: rivers, streams, waterfalls, lakes, surf,
+// fountains, forest canopy, woodland birds, meadow insects and farmyards.
+module nature {
+  params {
+    flow_cutoff = 1400hz;
+    babble_pitch = 1450hz;
+    surf_cutoff = 1100hz;
+    bird_pitch = 1650hz;
+    insect_pitch = 2200hz;
+  }
+
+  export voice river_current : granular {
+    texture = water;
+    density = 190;
+    grain_ms = 22ms;
+    pitch = log(0: 820hz -> 0.5: 1240hz -> 1: 820hz);
+    spread = 0.84;
+    burstiness = 0.28;
+    turbulence = 0.52;
+    stereo_width = 0.88;
+    itd_ms = 0.22ms;
+    filter : lowpass { cutoff = log(0: 3200hz -> 0.5: 4800hz -> 1: 3200hz); q = 0.78; }
+    highpass = 55hz;
+    exciter { amount = 0.55; freq = 3600hz; air = 0.5; }
+    drift { target = pan; depth = 22%; rate = 0.35hz; }
+    gain = smooth(0: 0.66 -> 0.5: 0.78 -> 1: 0.66);
+  }
+
+  export voice stream_trickle : granular {
+    texture = bubble;
+    density = 145;
+    grain_ms = 18ms;
+    pitch = log(0: babble_pitch -> 0.45: 1950hz -> 1: babble_pitch);
+    spread = 0.84;
+    burstiness = 0.44;
+    turbulence = 0.52;
+    stereo_width = 0.84;
+    highpass = 140hz;
+    lowpass = 7200hz;
+    eq { low = (260hz, 3db); high = (4200hz, 1.5db); }
+    drift { target = pan; depth = 28%; rate = 0.42hz; }
+    gain = smooth(0: 0.58 -> 0.4: 0.76 -> 1: 0.58);
+  }
+
+  export voice waterfall_surge : noise {
+    color = pink;
+    filter : lowpass { cutoff = log(0: 2600hz -> 0.5: 4200hz -> 1: 2600hz); q = 0.75; }
+    highpass = 38hz;
+    eq { low = (140hz, 4db); high = (4600hz, 2.5db); }
+    drive : tape { amount = 1.25; }
+    exciter { amount = 0.42; freq = 3600hz; air = 0.35; }
+    drift { target = cutoff; depth = 24%; rate = 0.4hz; }
+    gain = smooth(0: 0.74 -> 0.5: 0.88 -> 1: 0.74);
+  }
+
+  export voice lake_lap : granular {
+    texture = water;
+    density = 82;
+    grain_ms = 26ms;
+    pitch = log(0: 640hz -> 0.5: 980hz -> 1: 640hz);
+    spread = 0.72;
+    burstiness = 0.42;
+    turbulence = 0.38;
+    stereo_width = 0.82;
+    highpass = 65hz;
+    lowpass = 7200hz;
+    exciter { amount = 0.58; freq = 3600hz; air = 0.52; }
+    drift { target = pan; depth = 26%; rate = 0.28hz; }
+    gain = smooth(0: 0.48 -> 0.45: 0.74 -> 1: 0.48);
+  }
+
+  export voice ocean_wave : noise {
+    color = pink;
+    filter : lowpass { cutoff = log(0: 1400hz -> 0.45: 3600hz -> 0.8: 1800hz -> 1: 1400hz); q = 0.8; }
+    highpass = 36hz;
+    eq { low = (110hz, 3.5db); high = (4200hz, 2db); }
+    exciter { amount = 0.38; freq = 3500hz; air = 0.32; }
+    drift { target = cutoff; depth = 30%; rate = 0.25hz; }
+    pan = -0.22 -> 0.22;
+    gain = smooth(0: 0.52 -> 0.42: 0.86 -> 0.75: 0.48 -> 1: 0.52);
+  }
+
+  export voice fountain_jet : granular {
+    texture = water;
+    density = 170;
+    grain_ms = 16ms;
+    pitch = log(0: 1280hz -> 0.5: 1760hz -> 1: 1280hz);
+    spread = 0.78;
+    burstiness = 0.36;
+    turbulence = 0.44;
+    stereo_width = 0.78;
+    highpass = 150hz;
+    lowpass = 7400hz;
+    eq { low = (260hz, 3db); }
+    drift { target = pan; depth = 22%; rate = 0.48hz; }
+    gain = smooth(0: 0.62 -> 0.5: 0.76 -> 1: 0.62);
+  }
+
+  export voice forest_canopy : granular {
+    texture = foliage;
+    density = 96;
+    grain_ms = 28ms;
+    pitch = log(0: 820hz -> 0.5: 1120hz -> 1: 820hz);
+    spread = 0.72;
+    burstiness = 0.32;
+    turbulence = 0.38;
+    stereo_width = 0.86;
+    highpass = 120hz;
+    lowpass = 6400hz;
+    drift { target = pan; depth = 24%; rate = 0.3hz; }
+    gain = smooth(0: 0.48 -> 0.5: 0.66 -> 1: 0.48);
+  }
+
+  export voice bird_chirp : chirp {
+    pitch = log(0: 1850hz -> 0.35: 2780hz -> 0.7: 2050hz -> 1: 2420hz);
+    brightness = 0.78;
+    trill_hz = 24hz;
+    trill_cents = 50cents;
+    trill_depth = 0.28;
+    breath = 0.28;
+    jitter_cents = 24cents;
+    highpass = 240hz;
+    lowpass = 7600hz;
+    eq { low = (420hz, 3db); mid = (3400hz, -2db, 1.0); high = (5200hz, 2db); }
+    pan = -0.24 -> 0.22;
+    gain { env = ad; attack = 6ms; peak = 0.72; curve = exp; }
+  }
+
+  export voice meadow_crickets : granular {
+    texture = foliage;
+    density = 110;
+    grain_ms = 14ms;
+    pitch = log(0: insect_pitch -> 0.5: 2650hz -> 1: insect_pitch);
+    spread = 0.58;
+    burstiness = 0.54;
+    turbulence = 0.28;
+    stereo_width = 0.86;
+    highpass = 240hz;
+    lowpass = 6200hz;
+    eq { low = (320hz, 3db); mid = (3600hz, -3db, 1.0); }
+    drift { target = pan; depth = 30%; rate = 0.45hz; }
+    gain = smooth(0: 0.44 -> 0.5: 0.62 -> 1: 0.44);
+  }
+
+  export voice farm_cluck : vocal {
+    pitch = log(0: 420hz -> 0.4: 640hz -> 1: 380hz);
+    vowels = uh -> aw -> er;
+    breath = 0.32;
+    jitter = 0.26;
+    roughness = 0.38;
+    chest = 0.34;
+    bite = 0.62;
+    highpass = 160hz;
+    lowpass = 7400hz;
+    exciter { amount = 0.55; freq = 3400hz; air = 0.45; }
+    gain { env = ad; attack = 4ms; peak = 0.74; curve = exp; }
+  }
+
+  export voice farm_rustle : granular {
+    texture = foliage;
+    density = 82;
+    grain_ms = 22ms;
+    pitch = log(0: 760hz -> 0.5: 1080hz -> 1: 760hz);
+    spread = 0.7;
+    burstiness = 0.46;
+    turbulence = 0.34;
+    stereo_width = 0.78;
+    highpass = 140hz;
+    lowpass = 6600hz;
+    exciter { amount = 0.42; freq = 3400hz; air = 0.36; }
+    drift { target = pan; depth = 22%; rate = 0.36hz; }
+    gain = smooth(0: 0.46 -> 0.5: 0.64 -> 1: 0.46);
+  }
+}

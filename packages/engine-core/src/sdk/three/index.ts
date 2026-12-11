@@ -20,6 +20,7 @@ const THREE_HEADER = [
 
 /** Host-neutral spec modules inlined verbatim ahead of the Three.js runtime modules. */
 const THREE_SPEC_MODULES: readonly string[] = [
+  'ambience.ts',
   'ambient.ts',
   'atmo.ts',
   'look.ts',
@@ -31,6 +32,10 @@ const THREE_SPEC_MODULES: readonly string[] = [
   'wire.ts',
   'camera.ts',
   'playback.ts',
+  'worldWire.ts',
+  'ambientWire.ts',
+  'ambienceWire.ts',
+  'waterWire.ts',
   'worldManifest.ts',
   'gameManifest.ts',
   'spriteAtlas.ts',

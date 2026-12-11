@@ -1,4 +1,5 @@
 import type { CameraViews } from '../camera/views';
+import type { WorldAmbienceWire } from '../../../../../library/sdk/spec/ambience';
 import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
 import type { ResolvedWater } from '../../../../../library/sdk/spec/worldManifest';
 import type {
@@ -415,6 +416,7 @@ export interface WorldProduct extends WorldFloraProduct {
   readonly scatters: readonly WorldScatterInstance[];
   readonly zones: readonly WorldCompiledZone[];
   readonly worldState: WorldLivingState;
+  readonly ambience: WorldAmbienceWire;
   readonly navGraph: WorldNavGraph;
   readonly climateOrder: readonly WorldClimate[];
   /** Imported structure references indexed by compiled structure ID. */

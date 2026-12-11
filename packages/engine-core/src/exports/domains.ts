@@ -117,6 +117,11 @@ export { rollWorldEncounter } from '../sdk/encounterRoll';
 export { vfxExportWarnings } from '../compiler/directory/vfx';
 export { parseWorldSource, WorldInputError } from '../project/world';
 export { compileWorld, type WorldProduct, type WorldStructureCatalog } from '../compiler/world';
+export { resolveWorldAmbience, type ResolvedWorldAmbience } from '../compiler/world/ambienceDesign';
+export {
+  compileAmbienceSoundAssets,
+  type AmbienceCompiledSound,
+} from '../compiler/world/ambienceAssets';
 export {
   assembleWorldGltfBundle,
   buildWorldChunkArtifact,

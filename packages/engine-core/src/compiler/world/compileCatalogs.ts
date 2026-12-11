@@ -7,6 +7,7 @@ import type { AshfoxSettingsOverride } from '../../settings';
 import type { WorldStructureCatalog, WorldStructureRef } from './contract';
 import type { WorldTreeCatalog } from './treeVariant';
 import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
+import type { ResolvedWorldAmbience } from './ambienceDesign';
 import type { ResolvedWorldAmbient } from './ambientDesign';
 import type { ResolvedWorldWaterLibrary } from './waterLook';
 
@@ -60,4 +61,6 @@ export interface WorldCompileInputs {
   readonly ambient: ResolvedWorldAmbient;
   /** Resolved `std/core/water/presets` presets and derivation rules (`resolveWorldWaterModule`). */
   readonly water: ResolvedWorldWaterLibrary;
+  /** Resolved `std/core/ambience/presets` presets and attach rules (`resolveWorldAmbience`). */
+  readonly ambience: ResolvedWorldAmbience;
 }

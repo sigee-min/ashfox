@@ -45,6 +45,8 @@ const RETIRED_FILES = Object.freeze([
   // #376: procedural bridge voxels, replaced by the `bridge_<style>` kit stamps (`bridgeKit.ts`).
   'packages/engine-core/src/compiler/world/bridgeBlocks.ts',
   'packages/engine-core/src/compiler/world/village/perimeter.ts',
+  // #1182: imperative world soundscape replaced by declarative `std/core/ambience/presets` & `ambience`.
+  'packages/engine-core/src/compiler/world/village/soundscape.ts',
   'packages/engine-core/src/compiler/world/village/synthesis.ts',
   'packages/engine-core/src/textures/procedural/leafTile.ts',
   'packages/engine-core/src/textures/procedural/worldAtlasLip.ts',
@@ -261,6 +263,13 @@ const GLOBAL_LEGACY_TOKENS = Object.freeze([
   'WATER_OPTICAL_PRESETS',
   'WaterOpticalPreset',
   'WaterOpticalPresetId',
+  // #1182: imperative settlement soundZones replaced by declarative `std/core/ambience/presets` & manifest `ambience`.
+  'soundZones',
+  'collectSoundZones',
+  'WorldSoundZone',
+  'WorldSoundLayer',
+  'WorldSoundCue',
+  'WorldStageLevels',
 ]);
 
 const GLOBAL_LEGACY_TOKEN_RE = new RegExp(`\\b(?:${GLOBAL_LEGACY_TOKENS.join('|')})\\b`, 'g');

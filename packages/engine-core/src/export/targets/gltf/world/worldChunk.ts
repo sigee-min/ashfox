@@ -287,6 +287,7 @@ export const buildWorldManifestJson = (
     heightMax: hf.heightMax,
     atmosphere: worldAtmosphereRecord(product.look),
     worldState: product.worldState,
+    ambience: product.ambience,
     regions: product.source.regions,
     settlements: product.settlements,
     ...manifestNetworkFields(product),

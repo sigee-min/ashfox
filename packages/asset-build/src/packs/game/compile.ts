@@ -34,6 +34,7 @@ import { defaultGlbStageTransform } from './glbStage';
 import { packGameSpriteAtlas, SPRITE_ATLAS_CAPACITY, type SpriteAtlasInput } from './spriteAtlas';
 import { parseSpriteNineSlice } from '../../bundle/delivery/sprite';
 import { type IndexedCatalogAssetFiles } from '../sourceIndex';
+import { planWorldAmbienceSounds } from './ambienceSounds';
 import { compileVfxGameAsset, compileWorldGameAsset } from './runtimeKinds';
 type RuntimeAssetDetail =
   | Omit<Extract<RuntimeAsset, { kind: 'model' }>, 'files'>
@@ -417,30 +418,16 @@ const preflightSoundBudget = (
   }
 };
 
-export const compileGamePack = async (
-  pack: GameAssetPack,
-  assets: readonly CatalogAsset[],
-  artifacts: readonly Artifact[],
-  encoder?: PackEncoder,
-  options: GamePackOptions = {},
-): Promise<readonly Artifact[]> => {
-  const files: Artifact[] = [],
-    pending: Array<{ readonly detail: RuntimeAssetDetail; readonly paths: readonly string[] }> = [],
-    queue = createSoundEncodeQueue(encoder),
-    propGlbPaths = new Set<string>(),
-    spriteInputs: SpriteAtlasInput[] = [],
-    builder = createPackBuilder(pack.name, assets, artifacts);
-  const sortedBindings = [...pack.assets].sort((a, b) => compareText(a.id, b.id));
-  const minimumSoundFiles: Artifact[] = [{ path: 'assets.json', bytes: EMPTY_BYTES }];
-  const plannedBindings = sortedBindings.map((binding) =>
-    planOneBinding(binding, pack, builder, queue, minimumSoundFiles),
-  );
-  // Reject packs already over the archive budget before expanding any PCM. The final archive
-  // still checks the exact sizes after encoding and transforming the rest of the assets.
-  if (minimumSoundFiles.length > 1) {
-    preflightSoundBudget(pack, minimumSoundFiles, artifacts.length);
-  }
-  await queue.run();
+const collectCompletedBindings = (
+  plannedBindings: readonly ReturnType<typeof planOneBinding>[],
+  plannedAmbience: ReturnType<typeof planWorldAmbienceSounds>,
+  builder: PackBuilder,
+) => {
+  const files: Artifact[] = [];
+  const pending: Array<{ readonly detail: RuntimeAssetDetail; readonly paths: readonly string[] }> =
+    [];
+  const propGlbPaths = new Set<string>();
+  const spriteInputs: SpriteAtlasInput[] = [];
   for (const complete of plannedBindings) {
     const { binding, sourceFiles, localFiles, paths, detail } = complete();
     files.push(...localFiles);
@@ -456,6 +443,46 @@ export const compileGamePack = async (
     }
     pending.push({ detail, paths });
   }
+  for (const complete of plannedAmbience) {
+    const { localFiles, paths, detail } = complete();
+    files.push(...localFiles);
+    pending.push({ detail, paths });
+  }
+  pending.sort((a, b) => compareText(a.detail.id, b.detail.id));
+  return { files, pending, propGlbPaths, spriteInputs };
+};
+
+export const compileGamePack = async (
+  pack: GameAssetPack,
+  assets: readonly CatalogAsset[],
+  artifacts: readonly Artifact[],
+  encoder?: PackEncoder,
+  options: GamePackOptions = {},
+): Promise<readonly Artifact[]> => {
+  const queue = createSoundEncodeQueue(encoder);
+  const builder = createPackBuilder(pack.name, assets, artifacts);
+  const sortedBindings = [...pack.assets].sort((a, b) => compareText(a.id, b.id));
+  const minimumSoundFiles: Artifact[] = [{ path: 'assets.json', bytes: EMPTY_BYTES }];
+  const plannedBindings = sortedBindings.map((binding) =>
+    planOneBinding(binding, pack, builder, queue, minimumSoundFiles),
+  );
+  const plannedAmbience = planWorldAmbienceSounds(
+    sortedBindings,
+    pack.audio,
+    builder,
+    queue,
+    minimumSoundFiles,
+    options.stdLibrary,
+  );
+  if (minimumSoundFiles.length > 1) {
+    preflightSoundBudget(pack, minimumSoundFiles, artifacts.length);
+  }
+  await queue.run();
+  const { files, pending, propGlbPaths, spriteInputs } = collectCompletedBindings(
+    plannedBindings,
+    plannedAmbience,
+    builder,
+  );
   return finalizeGamePack(
     pack,
     pending,

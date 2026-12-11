@@ -393,25 +393,21 @@ const compileGroundLayer = (source: WorldSourceUnit, inputs: WorldCompileInputs)
 };
 
 const compileWorldLivingState = (
-  look: WorldCompileInputs['look'],
-  ambient: WorldCompileInputs['ambient'],
-  compiled: ReturnType<typeof compileTerrainLayout>,
-  play: ReturnType<typeof compileWorldPlayLayer>,
+  { look, ambient, ambience }: Pick<WorldCompileInputs, 'look' | 'ambient' | 'ambience'>,
+  { settlements, feat, civil, scatters, hydro }: ReturnType<typeof compileTerrainLayout>,
+  { heightfield }: ReturnType<typeof compileWorldPlayLayer>,
   structures: Record<string, WorldStructureRef> | undefined,
 ) =>
   compileLivingWorldState(
     look,
     ambient,
-    {
-      heightfield: play.heightfield,
-      settlements: compiled.settlements,
-      bridges: compiled.feat.bridges,
-      civilBlocks: compiled.civil.civilBlocks,
-    },
-    compiled.feat.pois,
-    compiled.feat.landmarks,
-    compiled.scatters,
-    compiled.feat.caves,
+    ambience,
+    { heightfield, settlements, bridges: feat.bridges, civilBlocks: civil.civilBlocks },
+    feat.pois,
+    feat.landmarks,
+    scatters,
+    { rivers: hydro.rivers, waterfalls: feat.waterfalls, lakes: hydro.lakes },
+    feat.caves,
     structures,
   );
 
@@ -432,6 +428,7 @@ export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs
   );
   const { structures, catalogs } = serializeWorldCatalogs(inputs);
   const { hydro, feat, settlements } = compiled;
+  const { worldState, ambience } = compileWorldLivingState(inputs, compiled, play, structures);
   return {
     kind: 'world',
     id: source.id,
@@ -462,7 +459,8 @@ export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs
     zones: play.zones,
     civilBlocks: compiled.civil.civilBlocks,
     z3Civil: compiled.civil.z3Civil,
-    worldState: compileWorldLivingState(inputs.look, inputs.ambient, compiled, play, structures),
+    worldState,
+    ambience,
     navGraph: play.navGraph,
     climateOrder: WORLD_CLIMATES,
   };

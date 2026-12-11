@@ -13,6 +13,7 @@ import {
   validatePackEntry,
 } from './cacheSchema';
 import { readCacheBinary, writeCacheBinary, type DiskCacheContext } from './diskCache';
+import { loadBundledStdLibrary } from './stdlib';
 import { createVorbisEncoder, VORBIS_FINGERPRINT } from './vorbis';
 
 interface PackArtifactWithHash extends Artifact {
@@ -169,9 +170,12 @@ export const compileNodePackWithCache = async (
   const encoder = usesVorbis
     ? wrapEncoderWithCache(getEncoder, VORBIS_FINGERPRINT, cache)
     : undefined;
-  const gameOptions =
-    pack.format === 'game_assets' && cache.enabled
-      ? { transformGlbs: createCachedGlbTransform(cache) }
+  const gameOptions: GamePackOptions | undefined =
+    pack.format === 'game_assets'
+      ? {
+          stdLibrary: loadBundledStdLibrary(),
+          ...(cache.enabled ? { transformGlbs: createCachedGlbTransform(cache) } : {}),
+        }
       : undefined;
   const compiled = await compilePack(pack, assets, artifacts, exports, encoder, gameOptions);
   const withHashes: PackArtifactWithHash[] = compiled.map((file) => ({

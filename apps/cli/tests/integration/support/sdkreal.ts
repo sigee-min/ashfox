@@ -180,6 +180,38 @@ export const assertUnityEntryKeys = (
   }
 };
 
+const expectedPackAssetKeys = (
+  packDir: string,
+  manifest: {
+    readonly assets: readonly {
+      readonly id: string;
+      readonly kind: string;
+      readonly meta?: string;
+    }[];
+  },
+  assets: readonly PackAsset[],
+): string[] => {
+  const byId = new Map<string, string>(assets.map((a) => [a.id, `${a.kind}:${a.id}`]));
+  for (const entry of manifest.assets) {
+    if (entry.kind !== 'world' || !entry.meta) continue;
+    const world = JSON.parse(fs.readFileSync(path.join(packDir, entry.meta), 'utf8')) as {
+      ambience?: {
+        presets?: Record<string, { layers?: readonly { sound: string }[] }>;
+        reverb?: Record<string, string>;
+      };
+    };
+    for (const preset of Object.values(world.ambience?.presets ?? {})) {
+      for (const layer of preset.layers ?? []) byId.set(layer.sound, `sound:${layer.sound}`);
+    }
+    for (const irId of Object.values(world.ambience?.reverb ?? {})) {
+      byId.set(irId, `sound:${irId}`);
+    }
+  }
+  return [...byId.entries()]
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    .map(([, value]) => value);
+};
+
 /** Builds `sources` (plus entry `deps` and showcase `modules`) into one game pack. */
 export const withRealPack = async (
   pack: {
@@ -205,7 +237,7 @@ export const withRealPack = async (
     const manifest = JSON.parse(fs.readFileSync(path.join(packDir, 'assets.json'), 'utf8'));
     assert.deepEqual(
       manifest.assets.map((a: { id: string; kind: string }) => `${a.kind}:${a.id}`),
-      assets.map((a) => `${a.kind}:${a.id}`),
+      expectedPackAssetKeys(packDir, manifest, assets),
     );
     await check(packDir, path.join(wsDir, 'dist/build/sdk'), manifest);
   } finally {

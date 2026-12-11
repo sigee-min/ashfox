@@ -9,7 +9,6 @@ import {
   placementLocalOffset,
 } from '../../src/compiler/world/footprint';
 import type { WorldLifeState } from '../../src/compiler/world/village/lifeTypes';
-import { WORLD_TIME_STAGES } from '../../src/export/targets/gltf/world/worldManifest';
 import { parseWorldSource } from '../../src/project/world';
 import { assertEveryoneWalks } from '../support/lifewalk';
 import { compileShowcaseWorld } from '../support/showworld';
@@ -130,26 +129,26 @@ const testSmokeLeavesRealChimneys = (w: WorldProduct): void => {
 };
 
 const testEveryPlaceSoundsLikeItself = (w: WorldProduct): void => {
-  const { soundZones } = lifeOf(w);
-  const cues = (kind: string): readonly string[] =>
-    soundZones
-      .filter((z) => z.settlement === 'thornhold' && z.kind === kind)
-      .flatMap((z) => z.layers.map((l) => l.cue));
-  assert.deepEqual(cues('forge'), ['anvil_strike', 'forge_crackle']);
-  assert.deepEqual(cues('tavern'), ['tavern_murmur', 'hearth_crackle']);
-  assert.ok(cues('plaza').includes('well_bucket'));
-  assert.ok(cues('farmyard').includes('chicken_cluck'));
-  assert.equal(new Set(soundZones.map((z) => z.id)).size, soundZones.length);
-  for (const z of soundZones) {
-    assert.ok(z.innerRadius < z.radius, z.id);
-    for (const { cue, gain, levels, everyS } of z.layers) {
-      assert.ok(gain > 0 && gain <= 1, `${z.id} ${cue}`);
-      assert.ok(WORLD_TIME_STAGES.every((s) => levels[s] >= 0 && levels[s] <= 1));
-      assert.ok(!everyS || everyS[0] < everyS[1]);
-      if (cue === 'birdsong') assert.ok(levels.night === 0 && levels.dawn === 1);
-      if (cue === 'crickets') assert.ok(levels.night === 1 && levels.noon === 0);
+  const { emitters, enclosures, beds, presets } = w.ambience;
+  const presetsUsed = new Set([...emitters.map((e) => e.preset), ...beds.map((b) => b.preset)]);
+  assert.ok(presetsUsed.has('forge'), 'thornhold forge emits forge');
+  assert.ok(presetsUsed.has('tavern_murmur'), 'thornhold tavern emits tavern_murmur');
+  assert.ok(presetsUsed.has('hearth_fire'), 'thornhold hearths emit hearth_fire');
+  assert.ok(presetsUsed.has('plaza_crowd'), 'thornhold settlement emits plaza_crowd');
+  assert.ok(presetsUsed.has('farmyard'), 'thornhold farmyard emits farmyard');
+  assert.ok(enclosures.length > 0, 'thornhold emits indoor room enclosures');
+  assert.ok(beds.length > 0, 'thornhold emits carved outdoor beds');
+  for (const id of presetsUsed) {
+    const def = presets[id];
+    assert.ok(def, `preset ${id} declared in manifest ambience.presets`);
+    assert.ok(def.layers.length > 0, `preset ${id} has sound layers`);
+    for (const layer of def.layers) {
+      assert.ok(layer.gain > 0 && layer.gain <= 1, `${id} ${layer.sound} gain`);
+      assert.ok(!layer.intervalS || layer.intervalS[0] < layer.intervalS[1]);
     }
   }
+  const seeds = emitters.map((e) => e.seed);
+  assert.equal(new Set(seeds).size, seeds.length, 'emitter seeds are unique');
 };
 
 const thornhold = compileShowcaseWorld('thornhold_basin');
@@ -186,12 +185,14 @@ const wild = parseWorldSource(
   'ashfox 1\nworld wild { terrain { size = 128u; chunk_size = 64u; seed = 9; } }',
   'wild.ashfox',
 );
-const wildLife = lifeOf(compileTestWorld(wild));
+const wildProduct = compileTestWorld(wild);
+const wildLife = lifeOf(wildProduct);
 assert.deepEqual(wildLife.residents, [], 'no settlement residents in the wilderness');
 assert.deepEqual(wildLife.archetypes, []);
 assert.deepEqual(wildLife.animals, []);
 assert.deepEqual(wildLife.flocks, []);
-assert.deepEqual(wildLife.soundZones, []);
+assert.deepEqual(wildProduct.ambience.enclosures, [], 'wilderness has no indoor enclosures');
+assert.ok(wildProduct.ambience.beds.length > 0, 'wilderness still emits outdoor ambience beds');
 assert.ok(
   wildLife.ambientEmitters.some((e) => e.preset === 'rain'),
   'world weather exists without settlements',
