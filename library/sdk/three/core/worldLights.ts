@@ -39,6 +39,7 @@ interface PointSlot {
   readonly light: THREE.PointLight;
   source?: ScheduledLight;
   power: number;
+  lastShadowRefresh: number;
 }
 
 /** A chunk material cloned so its emissive can follow the time stage. */
@@ -348,11 +349,14 @@ function createPointSlot(root: THREE.Group): PointSlot {
   const light = new THREE.PointLight(0xffffff, 0, 0, POINT_LIGHT_DECAY);
   light.visible = false;
   light.shadow.mapSize.set(256, 256);
+  // A point refresh submits six faces. Round-robin the selected static-position
+  // lamps instead of rendering both cubes on every update.
+  light.shadow.autoUpdate = false;
   light.shadow.camera.near = 0.1;
   light.shadow.normalBias = 0.025;
   light.shadow.bias = -0.0003;
   root.add(light);
-  return { light, power: 0 };
+  return { light, power: 0, lastShadowRefresh: -1 };
 }
 
 /** The dimmest slot still holding a light the ranking no longer wants, for a better light. */
@@ -376,6 +380,7 @@ function setPointSource(slot: PointSlot, source: ScheduledLight) {
   light.distance = radius;
   light.shadow.camera.far = Math.max(0.2, radius);
   light.shadow.camera.updateProjectionMatrix();
+  light.shadow.needsUpdate = true;
 }
 
 function updatePointSlot(
@@ -514,6 +519,7 @@ export function createWorldLighting(
   let stage = state?.defaultStage ?? 'noon';
   const lightTime = new WorldFrameClock();
   let initial = true;
+  let shadowFrame = 0;
   const controller = {
     addInteriorLights: index.addInteriorLights,
     setStage(next: string) {
@@ -557,6 +563,14 @@ export function createWorldLighting(
       }
       const blend = initial ? 1 : 1 - Math.exp(-Math.max(0, dt) * 8);
       initial = false;
+      // Ranking may reorder the same sources every update. Pick the oldest
+      // selected slot, so that a rank swap cannot starve a cube.
+      let refresh: PointSlot | undefined;
+      for (const slot of slots) {
+        if (!findRankedLight(nearby, slot.source)?.shadowed) continue;
+        if (!refresh || slot.lastShadowRefresh < refresh.lastShadowRefresh) refresh = slot;
+      }
+      shadowFrame += 1;
       const elapsed = lightTime.value;
       for (let i = 0; i < slots.length; i += 1) {
         const slot = slots[i]!;
@@ -568,6 +582,16 @@ export function createWorldLighting(
           slot.light.shadow.dispose();
           slot.light.shadow.map = null;
           slot.light.shadow.mapPass = null;
+        }
+        if (
+          casts &&
+          (!slot.light.castShadow ||
+            !slot.light.shadow.map ||
+            slot === refresh ||
+            slot.light.shadow.needsUpdate)
+        ) {
+          slot.light.shadow.needsUpdate = true;
+          slot.lastShadowRefresh = shadowFrame;
         }
         slot.light.castShadow = casts;
       }

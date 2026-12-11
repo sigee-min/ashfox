@@ -346,19 +346,17 @@ const assertLightBakeBindingAndCacheKey = (): void => {
 };
 
 const assertLookDrivenSunIblExposure = (): void => {
-  const origFromScene = THREE.PMREMGenerator.prototype.fromScene;
+  const origFromCubemap = THREE.PMREMGenerator.prototype.fromCubemap;
+  const origCubeUpdate = THREE.CubeCamera.prototype.update;
   const bakedZeniths: THREE.Color[] = [];
   const bakedGrounds: THREE.Color[] = [];
-  THREE.PMREMGenerator.prototype.fromScene = (envScene) => {
+  THREE.CubeCamera.prototype.update = (_renderer, envScene) => {
     const sky = envScene.children[0] as THREE.Mesh;
     const mat = sky.material as THREE.ShaderMaterial;
     bakedZeniths.push((mat.uniforms.uZenith!.value as THREE.Color).clone());
     bakedGrounds.push((mat.uniforms.uGround!.value as THREE.Color).clone());
-    return {
-      texture: new THREE.Texture(),
-      dispose: () => undefined,
-    } as unknown as THREE.WebGLRenderTarget;
   };
+  THREE.PMREMGenerator.prototype.fromCubemap = () => new THREE.WebGLRenderTarget(1, 1);
   const makeRenderer = () =>
     ({
       shadowMap: { enabled: false },
@@ -465,7 +463,8 @@ const assertLookDrivenSunIblExposure = (): void => {
     );
     switchAtmo.dispose();
   } finally {
-    THREE.PMREMGenerator.prototype.fromScene = origFromScene;
+    THREE.CubeCamera.prototype.update = origCubeUpdate;
+    THREE.PMREMGenerator.prototype.fromCubemap = origFromCubemap;
   }
 };
 

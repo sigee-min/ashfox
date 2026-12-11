@@ -46,7 +46,7 @@ export interface ThreeMaterialHookBridge {
   read(material: THREE.Material): ThreeProgramHook;
   readDefaults(): ThreeProgramHook;
   install(material: THREE.Material, hook: ThreeProgramHook): void;
-  createPmrem(renderer: THREE.WebGLRenderer): THREE.PMREMGenerator;
+  bakeSkyEnvironment(renderer: THREE.WebGLRenderer, scene: THREE.Scene): THREE.WebGLRenderTarget;
   createCsm(params: ConstructorParameters<typeof CSM>[0]): CSM;
   createArrayTexture(data: Uint8Array, size: number, layers: number): THREE.DataArrayTexture;
 }

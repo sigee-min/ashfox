@@ -69,6 +69,33 @@ function createCsm(params: ConstructorParameters<typeof CSM>[0]): CSM {
   return csm;
 }
 
+/**
+ * Capture the sky at the same 256px angular resolution as PMREM.fromScene.
+ * The sky has no overlapping geometry, so neither the capture nor the final
+ * filtered atlas needs a depth attachment. Keep only the filtered atlas live.
+ */
+function bakeSkyEnvironment(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+): THREE.WebGLRenderTarget {
+  const cube = new THREE.WebGLCubeRenderTarget(256, {
+    type: THREE.HalfFloatType,
+    colorSpace: THREE.LinearSRGBColorSpace,
+    depthBuffer: false,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    generateMipmaps: false,
+  });
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  try {
+    new THREE.CubeCamera(0.1, 100, cube).update(renderer, scene);
+    return pmrem.fromCubemap(cube.texture);
+  } finally {
+    pmrem.dispose();
+    cube.dispose();
+  }
+}
+
 /** r185 `onBeforeCompile` / `customProgramCacheKey` chaining, PMREM, CSM and array textures. */
 export const THREE_V185_MATERIAL_HOOKS: ThreeMaterialHookBridge = Object.freeze({
   read: (material: THREE.Material): ThreeProgramHook => ({
@@ -80,7 +107,7 @@ export const THREE_V185_MATERIAL_HOOKS: ThreeMaterialHookBridge = Object.freeze(
     cacheKey: THREE.Material.prototype.customProgramCacheKey,
   }),
   install: installProgramHook,
-  createPmrem: (renderer: THREE.WebGLRenderer) => new THREE.PMREMGenerator(renderer),
+  bakeSkyEnvironment,
   createCsm,
   createArrayTexture,
 });

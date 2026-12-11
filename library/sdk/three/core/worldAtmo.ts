@@ -67,7 +67,6 @@ const SHADOW_CAST_ROLES = new Set([
 ]);
 const CSM_FAR_MOVE_THRESHOLD_M = 0.75;
 const CSM_FAR_MOVE_THRESHOLD_SQ = CSM_FAR_MOVE_THRESHOLD_M * CSM_FAR_MOVE_THRESHOLD_M;
-const ATMO_PMREM_CACHE = new WeakMap<THREE.WebGLRenderer, THREE.PMREMGenerator>();
 const activeWorldExposures = new WeakMap<THREE.Scene, () => number>();
 
 /** The active atmosphere owns exposure; the post composite reads the same effective value. */
@@ -78,15 +77,6 @@ const CSM_ORIGIN = new THREE.Vector3();
 const CSM_UP = new THREE.Vector3(0, 1, 0);
 const CSM_SNAP_POS = new THREE.Vector3();
 const CSM_CAM_POS = new THREE.Vector3();
-
-function getCachedAtmoPmrem(renderer: THREE.WebGLRenderer): THREE.PMREMGenerator {
-  let gen = ATMO_PMREM_CACHE.get(renderer);
-  if (!gen) {
-    gen = threeAdapter().materialHooks.createPmrem(renderer);
-    ATMO_PMREM_CACHE.set(renderer, gen);
-  }
-  return gen;
-}
 
 export interface AshfoxAtmoOptions {
   readonly tuning?: AtmoTuningSpec;
@@ -1037,7 +1027,7 @@ export function createAshfoxWorldAtmosphere(
       time.value = 0;
       uZenith.lerp(skyBounceColor, 0.35);
       uGround.lerp(groundBounceColor, 0.45);
-      envRT = getCachedAtmoPmrem(renderer).fromScene(envScene, 0, 0.1, 100);
+      envRT = threeAdapter().materialHooks.bakeSkyEnvironment(renderer, envScene);
       lastBakedKey = key;
     } finally {
       time.value = savedTime;

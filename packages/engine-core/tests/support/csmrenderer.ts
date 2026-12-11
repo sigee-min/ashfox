@@ -10,6 +10,7 @@ export function mockRenderer(scene: THREE.Scene, width = 1920, height = 1080) {
   let draws = 0;
   const noop = () => undefined;
   const renderer = {
+    coordinateSystem: THREE.WebGLCoordinateSystem,
     toneMapping: THREE.NoToneMapping,
     toneMappingExposure: 1,
     shadowMap: { enabled: true, autoUpdate: true },
@@ -58,7 +59,7 @@ export function mockRenderer(scene: THREE.Scene, width = 1920, height = 1080) {
       s.traverseVisible((obj) => {
         if (obj instanceof THREE.Mesh && obj.layers.test(c.layers)) draws++;
       });
-      if (s !== scene) {
+      if (s !== scene && target === null) {
         assert.equal(target, null);
         const mesh = s.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
         exposures.push(Number(mesh.material.uniforms.uExposure!.value));

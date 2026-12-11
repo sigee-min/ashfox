@@ -177,8 +177,10 @@ const run = async (): Promise<void> => {
   atmo.dispose();
   assert.equal(scene.background, origBg);
   assert.equal(scene.fog, origFog);
-  const origFromScene = THREE.PMREMGenerator.prototype.fromScene;
-  THREE.PMREMGenerator.prototype.fromScene = () =>
+  const origFromCubemap = THREE.PMREMGenerator.prototype.fromCubemap;
+  const origCubeUpdate = THREE.CubeCamera.prototype.update;
+  THREE.CubeCamera.prototype.update = () => undefined;
+  THREE.PMREMGenerator.prototype.fromCubemap = () =>
     ({
       texture: new THREE.Texture(),
       dispose: () => undefined,
@@ -200,7 +202,8 @@ const run = async (): Promise<void> => {
     assert.equal(scene.getObjectByName('ashfoxWorldSunLight'), undefined);
     verifyNightFill(createAtmo);
   } finally {
-    THREE.PMREMGenerator.prototype.fromScene = origFromScene;
+    THREE.CubeCamera.prototype.update = origCubeUpdate;
+    THREE.PMREMGenerator.prototype.fromCubemap = origFromCubemap;
   }
   origEnv.dispose();
   verifyPhase5QualityAndAtmo(mod.exports);
@@ -324,9 +327,11 @@ const verifyPhase5QualityAndAtmo = (exportsObj: Record<string, unknown>): void =
     assert.doesNotMatch(mat?.fragmentShader ?? '', /#define \w+ (undefined|NaN)\b/);
     atmo.dispose();
   }
-  const origFromScene = THREE.PMREMGenerator.prototype.fromScene;
+  const origFromCubemap = THREE.PMREMGenerator.prototype.fromCubemap;
+  const origCubeUpdate = THREE.CubeCamera.prototype.update;
+  THREE.CubeCamera.prototype.update = () => undefined;
   let bakeCount = 0;
-  THREE.PMREMGenerator.prototype.fromScene = () => {
+  THREE.PMREMGenerator.prototype.fromCubemap = () => {
     bakeCount += 1;
     return {
       texture: new THREE.Texture(),
@@ -409,7 +414,8 @@ const verifyPhase5QualityAndAtmo = (exportsObj: Record<string, unknown>): void =
     assert.equal(bakeCount, 4, 'changed cloud altitude rebakes');
     atmo.dispose();
   } finally {
-    THREE.PMREMGenerator.prototype.fromScene = origFromScene;
+    THREE.CubeCamera.prototype.update = origCubeUpdate;
+    THREE.PMREMGenerator.prototype.fromCubemap = origFromCubemap;
   }
 };
 

@@ -224,8 +224,6 @@ const assertDefaultPostExposure = async (): Promise<void> => {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera();
   const { renderer, exposures } = mockRenderer(scene);
-  const origFromScene = THREE.PMREMGenerator.prototype.fromScene;
-  THREE.PMREMGenerator.prototype.fromScene = () => new THREE.WebGLRenderTarget(1, 1);
   const runtime = createAshfoxRuntime({ scene, camera, renderer, loader: await makeLoader() });
   try {
     const world = await runtime.loadWorld(manifest.id, { manifest, streamSidecars: false });
@@ -251,7 +249,6 @@ const assertDefaultPostExposure = async (): Promise<void> => {
     assert.equal(renderer.toneMappingExposure, 1);
   } finally {
     runtime.dispose();
-    THREE.PMREMGenerator.prototype.fromScene = origFromScene;
   }
 };
 
@@ -388,14 +385,17 @@ function assertTierMemoryAndDraws(): void {
         { ...manifest.worldState!, defaultStage: 'night' },
         { quality: tier },
       );
-      const atmo = createAshfoxWorldAtmosphere(scene, undefined, { quality: tier });
+      const atmo = createAshfoxWorldAtmosphere(scene, renderer, { quality: tier });
       const post = createAshfoxWorldPost(renderer, scene);
       try {
         atmo.attach(root, camera);
         atmo.setEnabled(true);
         atmo.update(camera, 0.1);
+        const bakedDraws = draws();
+        const pmremBytes = [...targets].reduce((sum, rt) => sum + targetBytes(rt), 0);
+        assert.equal(pmremBytes, 8 * 768 * 1024, 'only the depthless PMREM atlas remains live');
         renderShadowDraws(renderer, scene, camera);
-        const shadowDraws = draws();
+        const shadowDraws = draws() - bakedDraws;
         assert.equal(
           shadowDraws,
           casters.length * (spec.csmCascades + 6 * spec.shadowedPointLights),
@@ -404,19 +404,20 @@ function assertTierMemoryAndDraws(): void {
         post.setEnabled(true);
         assert.equal(post.render(camera), true);
         assert.equal(
-          draws() - shadowDraws,
+          draws() - bakedDraws - shadowDraws,
           8,
           'full fixture scene, water, reflection and composite',
         );
         // main has two CSM cascades and two point-shadow slots. The fixture has
         // two scene casters, sky, water, reflection and fullscreen composite.
         const mainDraws = casters.length * (2 + 6 * 2) + 8;
-        assert.ok(draws() <= mainDraws + casters.length * (spec.csmCascades - 2));
+        assert.ok(draws() - bakedDraws <= mainDraws + casters.length * (spec.csmCascades - 2));
         const totalBytes = [...targets].reduce((sum, rt) => sum + targetBytes(rt), 0);
         const w = Math.round(width! * spec.renderScale);
         const h = Math.round(height! * spec.renderScale);
         // Phase 6 keeps the existing scene and refraction HDR targets and capped planar reflection.
         const expected =
+          pmremBytes +
           24 * w * h +
           12 * 512 * 288 +
           8 * spec.csmCascades * spec.csmMapSize ** 2 +
@@ -426,11 +427,25 @@ function assertTierMemoryAndDraws(): void {
           assert.ok(totalBytes <= budgets[tier] * mib, `${tier} target budget (#686)`);
         }
         console.log(
-          `${tier} ${width}x${height}: ${(totalBytes / mib).toFixed(2)} MiB, ${draws()} draws (${shadowDraws} shadow)`,
+          `${tier} ${width}x${height}: ${(totalBytes / mib).toFixed(2)} MiB, ${draws() - bakedDraws} draws (${shadowDraws} shadow)`,
         );
         // Move the ranking to other slots and execute real shadow allocations again.
         const slots = pointLights(root);
         const previouslyShadowed = slots.filter((light) => light.castShadow);
+        if (spec.shadowedPointLights) {
+          const refreshed = new Set<THREE.PointLight>();
+          for (let frame = 0; frame < 2; frame++) {
+            atmo.update(camera, 1 / 60);
+            const due = previouslyShadowed.filter((light) => light.shadow.needsUpdate);
+            assert.equal(due.length, 1);
+            refreshed.add(due[0]!);
+            const beforeRefresh = draws();
+            renderShadowDraws(renderer, scene, camera);
+            const cascadeDraws = spec.csmCascades === 1 || frame === 0 ? spec.csmCascades : 1;
+            assert.equal(draws() - beforeRefresh, casters.length * (cascadeDraws + 6));
+          }
+          assert.equal(refreshed.size, spec.shadowedPointLights, 'every selected cube refreshes');
+        }
         camera.position.z = 25;
         camera.lookAt(0, 0, 0);
         atmo.update(camera, 0.1);
