@@ -1,3 +1,4 @@
+import { fnv1a32 } from '@ashfox/internal-contracts';
 import { type WorldProduct } from '../../compiler/world/contract';
 import {
   collectTerrainSeamGaps,
@@ -8,17 +9,9 @@ import type {
   WorldChunkArtifact,
   WorldGltfBundle,
 } from '../../export/targets/gltf/world/worldGltf';
-import terrainGapBaselineData from './terrainGapBaseline.json';
+import { TERRAIN_GAP_BASELINE, type TerrainGapBaseline } from './terrainGapBaseline';
 
-export interface TerrainGapBaseline {
-  readonly ownerIssue: string;
-  readonly description: string;
-  readonly worlds: Readonly<
-    Record<string, Readonly<Record<string, Readonly<Record<string, readonly string[]>>>>>
-  >;
-}
-
-const DEFAULT_TERRAIN_GAP_BASELINE: TerrainGapBaseline = terrainGapBaselineData;
+export type { TerrainGapBaseline };
 
 interface ParsedChunkGltf {
   readonly extensionsUsed?: readonly string[];
@@ -200,19 +193,13 @@ const chunkKey = (x: number, z: number): string => `${x}:${z}`;
 
 const chunkId = (chunk: WorldChunkArtifact): string => `c_${chunk.cx}_${chunk.cz}`;
 
-const fnv1a32 = (text: string): string => {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < text.length; i += 1) {
-    hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
-  }
-  return (hash >>> 0).toString(16).padStart(8, '0');
-};
-
 const baselineWorldKey = (product: WorldProduct): string => {
   const { terrain, regions, settlements, roads, routes, boulevards, caves } = product.source;
   const sig = fnv1a32(
     JSON.stringify({ terrain, regions, settlements, roads, routes, boulevards, caves }),
-  );
+  )
+    .toString(16)
+    .padStart(8, '0');
   return `${product.id}@${product.heightfield.size}x${product.heightfield.chunkSize}#${sig}`;
 };
 
@@ -277,7 +264,7 @@ const compareSeamBaseline = (
 export const checkTerrainWatertightness = (
   product: WorldProduct,
   bundle: WorldGltfBundle,
-  baseline: TerrainGapBaseline = DEFAULT_TERRAIN_GAP_BASELINE,
+  baseline: TerrainGapBaseline = TERRAIN_GAP_BASELINE,
 ) => {
   const id = 'terrain_watertightness' as const;
   const chunks = new Map(bundle.chunks.map((chunk) => [chunkKey(chunk.cx, chunk.cz), chunk]));

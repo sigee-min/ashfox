@@ -5,7 +5,7 @@ import {
   type TerrainGapBaseline,
 } from '../../src/audit/world/chunkPerf';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
-import terrainGapBaseline from '../../src/audit/world/terrainGapBaseline.json';
+import { TERRAIN_GAP_BASELINE } from '../../src/audit/world/terrainGapBaseline';
 import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
 import {
   createTerrainMeshBuffers,
@@ -253,8 +253,8 @@ assert.ok(brokenSeam.targets.length > 0);
 assert.ok(brokenSeam.targets.every((t) => t.startsWith('seam_gap:c_0_1:c_1_1:')));
 
 // Ratcheting known-gap baseline: exact spans pass, new spans fail, and stale entries fail.
-const exactWorldKeys = Object.keys(terrainGapBaseline.worlds);
-assert.equal(terrainGapBaseline.ownerIssue, '#1300');
+const exactWorldKeys = Object.keys(TERRAIN_GAP_BASELINE.worlds);
+assert.equal(TERRAIN_GAP_BASELINE.ownerIssue, '#1300');
 assert.ok(exactWorldKeys.some((k) => k.startsWith('frostspire_basin@256x64#')));
 assert.ok(exactWorldKeys.some((k) => k.startsWith('shattered_realms@512x128#')));
 const caveSpans = collectTerrainSeamGaps(
