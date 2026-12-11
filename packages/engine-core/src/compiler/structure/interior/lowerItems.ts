@@ -19,6 +19,7 @@ import {
   type FramedWallLineAnchor,
   type InteriorPropSpec,
   type InteriorVolumeSpec,
+  type LoweredInteriorProp,
   type RailingStyle,
   type StyleDnaArch,
   type TrussStyle,
@@ -66,7 +67,7 @@ const lowerNestedProp = (
   yB: number,
   arch: StyleDnaArch,
   zoneId: string | undefined,
-  props: InteriorPropSpec[],
+  props: LoweredInteriorProp[],
   stories: InteriorStoryAst[],
   zone?: ZoneFootprint,
   groupId?: string,
@@ -89,7 +90,7 @@ const lowerNestedItems = (
   arch: StyleDnaArch,
   zoneId: string | undefined,
   volumes: InteriorVolumeSpec[],
-  props: InteriorPropSpec[],
+  props: LoweredInteriorProp[],
   stories: InteriorStoryAst[],
   zone?: ZoneFootprint,
 ): void => {
@@ -106,7 +107,7 @@ const lowerPlatformVolume = (
   room: StructureRoomMeta,
   arch: StyleDnaArch,
   volumes: InteriorVolumeSpec[],
-  props: InteriorPropSpec[],
+  props: LoweredInteriorProp[],
   stories: InteriorStoryAst[],
 ): void => {
   const size: IntVec2 = v.size ?? [3, 2];
@@ -135,7 +136,7 @@ const lowerMezzanineVolume = (
   room: StructureRoomMeta,
   arch: StyleDnaArch,
   volumes: InteriorVolumeSpec[],
-  props: InteriorPropSpec[],
+  props: LoweredInteriorProp[],
   stories: InteriorStoryAst[],
 ): void => {
   const yOff = resolveMezzanineYOffset(
@@ -191,7 +192,7 @@ export const lowerVolumeAst = (
   v: FramedInteriorVolume,
   room: StructureRoomMeta,
   volumes: InteriorVolumeSpec[],
-  props: InteriorPropSpec[],
+  props: LoweredInteriorProp[],
   stories: InteriorStoryAst[],
   arch: StyleDnaArch = 'rustic',
 ): void => {
@@ -236,7 +237,7 @@ const placeSeatRelativeToFocal = (
   room: StructureRoomMeta,
   floorY: number,
   groupId: string,
-): InteriorPropSpec | null => {
+): LoweredInteriorProp | null => {
   const seat = convertPropAst(
     seatAst,
     room,
@@ -273,7 +274,7 @@ const lowerFramedWallLineAnchor = (
   entry: FramedWallLineAnchor,
   room: StructureRoomMeta,
   volumes: InteriorVolumeSpec[],
-  props: InteriorPropSpec[],
+  props: LoweredInteriorProp[],
   stories: InteriorStoryAst[],
 ): void => {
   const fallbackWall = OPPOSITE[ANCHOR_FACING[entry.anchor]];
@@ -292,7 +293,7 @@ const lowerFocalGroupItems = (
   arch: StyleDnaArch,
   groupId: string,
   volumes: InteriorVolumeSpec[],
-  props: InteriorPropSpec[],
+  props: LoweredInteriorProp[],
   stories: InteriorStoryAst[],
 ): void => {
   let focalProp: InteriorPropSpec | undefined;
@@ -336,7 +337,7 @@ const lowerAnchoredGroupAnchor = (
   room: StructureRoomMeta,
   arch: StyleDnaArch,
   volumes: InteriorVolumeSpec[],
-  props: InteriorPropSpec[],
+  props: LoweredInteriorProp[],
   stories: InteriorStoryAst[],
 ): void => {
   const floorY = room.from[1] + 1;
@@ -351,7 +352,7 @@ export const lowerGroupProps = (
   group: FramedInteriorGroup,
   room: StructureRoomMeta,
   volumes: InteriorVolumeSpec[],
-  props: InteriorPropSpec[],
+  props: LoweredInteriorProp[],
   stories: InteriorStoryAst[],
   arch: StyleDnaArch = 'rustic',
 ): void => {

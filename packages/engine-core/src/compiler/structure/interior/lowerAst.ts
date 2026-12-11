@@ -1,3 +1,4 @@
+import { StructureInputError } from '../../../project/structure/contract';
 import type { InteriorStoryAst } from '../../../project/structure/interiorDef';
 import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
 import {
@@ -13,6 +14,7 @@ import {
   type InteriorStorySpec,
   type InteriorSunShaftConfig,
   type InteriorVolumeSpec,
+  type LoweredInteriorProp,
   type StyleDna,
   type TrussStyle,
 } from './contract';
@@ -80,13 +82,14 @@ const extractShaftConfig = (op: FramedInteriorRoomOp) => {
 const lowerSingleStory = (
   s: InteriorStoryAst,
   props: readonly InteriorPropSpec[],
+  propsById: ReadonlyMap<string, InteriorPropSpec>,
   room: StructureRoomMeta,
   dna: StyleDna,
   seed: number,
 ): InteriorStorySpec => {
   const u = SUBVOXEL_UNITS_PER_BLOCK;
   const target = s.on_target
-    ? props.find((p) => p.id === s.on_target || p.kind === s.on_target)
+    ? (propsById.get(s.on_target) ?? props.find((p) => p.kind === s.on_target))
     : props[0];
   const targetPose = target ? resolvePropSurfacePose(target, dna, seed) : undefined;
   const center_xz_16: readonly [number, number] = targetPose
@@ -107,11 +110,63 @@ const lowerSingleStory = (
 
 const lowerStories = (
   stories: readonly InteriorStoryAst[],
+  propsById: ReadonlyMap<string, InteriorPropSpec>,
   props: readonly InteriorPropSpec[],
   room: StructureRoomMeta,
   dna: StyleDna,
   seed: number,
-): readonly InteriorStorySpec[] => stories.map((s) => lowerSingleStory(s, props, room, dna, seed));
+): readonly InteriorStorySpec[] =>
+  stories.map((s) => lowerSingleStory(s, props, propsById, room, dna, seed));
+
+type PropOrigin = LoweredInteriorProp['origin'];
+
+const claimPropId = (
+  owners: Map<string, PropOrigin>,
+  id: string,
+  origin: PropOrigin,
+  roomId: string,
+): void => {
+  const prior = owners.get(id);
+  if (prior) {
+    const first = prior.source;
+    const second = origin.source;
+    const source =
+      first &&
+      second &&
+      first.file === second.file &&
+      first.span.start.offset > second.span.start.offset
+        ? first
+        : (second ?? first);
+    throw new StructureInputError({
+      code: 'structure.duplicate-interior-prop-id',
+      file: source?.file ?? '<structure>',
+      span: source?.span,
+      pointer: `room ${JSON.stringify(roomId)}.interior`,
+      expected: 'unique interior prop ID',
+      actual: `duplicate ${JSON.stringify(id)}`,
+    });
+  }
+  owners.set(id, origin);
+};
+
+const indexRoomProps = (
+  lowered: readonly LoweredInteriorProp[],
+  roomId: string,
+): ReadonlyMap<string, InteriorPropSpec> => {
+  const owners = new Map<string, PropOrigin>();
+  const expandedDirectives = new Set<PropOrigin>();
+  const props = new Map<string, InteriorPropSpec>();
+  for (const { origin, ...prop } of lowered) {
+    // A composite directive owns its own ID and each generated member ID.
+    if (origin.id !== prop.id && !expandedDirectives.has(origin)) {
+      claimPropId(owners, origin.id, origin, roomId);
+      expandedDirectives.add(origin);
+    }
+    claimPropId(owners, prop.id, origin, roomId);
+    props.set(prop.id, prop);
+  }
+  return props;
+};
 
 const maybePushDefaultTruss = (
   architecture: InteriorArchitectureSpec,
@@ -141,20 +196,22 @@ export const lowerInteriorAstToInput = (
   const architecture = lowerArchitecture(dna, op, room, roomPalette);
   const openings = roomOpenings.map(toOpeningSpan);
   const volumes: InteriorVolumeSpec[] = [];
-  const props: InteriorPropSpec[] = [];
+  const loweredProps: LoweredInteriorProp[] = [];
   const storyAsts: InteriorStoryAst[] = [...op.stories];
-  for (const v of op.volumes) lowerVolumeAst(v, room, volumes, props, storyAsts, dna.furn);
-  for (const g of op.groups) lowerGroupProps(g, room, volumes, props, storyAsts, dna.furn);
+  for (const v of op.volumes) lowerVolumeAst(v, room, volumes, loweredProps, storyAsts, dna.furn);
+  for (const g of op.groups) lowerGroupProps(g, room, volumes, loweredProps, storyAsts, dna.furn);
   for (const p of op.props) {
     if (isCompositeGroupingKind(p.kind)) {
       const exp = expandCompositeGrouping(p, room, p.on ?? 'center', room.from[1] + 1, dna.furn);
-      props.push(...exp.props);
+      loweredProps.push(...exp.props);
       storyAsts.push(...exp.stories);
     } else {
       const conv = convertPropAst(p, room, p.on ?? 'center', room.from[1] + 1);
-      if (conv) props.push(conv);
+      if (conv) loweredProps.push(conv);
     }
   }
+  const propsById = indexRoomProps(loweredProps, room.name);
+  const props = [...propsById.values()];
   maybePushDefaultTruss(architecture, volumes, room, dna.arch);
   return {
     roomInput: {
@@ -169,7 +226,7 @@ export const lowerInteriorAstToInput = (
       volumes,
       ...(roomStairs.length > 0 ? { stairs: roomStairs } : {}),
       props,
-      stories: lowerStories(storyAsts, props, room, dna, seed),
+      stories: lowerStories(storyAsts, propsById, props, room, dna, seed),
       draperies: op.draperies.flatMap((d) => expandDraperyForRoom(d, room, openings)),
       seed,
     },

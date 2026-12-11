@@ -7,6 +7,7 @@ import {
   VANILLA_NBT_DATA_VERSION,
   type InteriorRoomInput,
   type InteriorSubVoxelIR,
+  type LoweredInteriorProp,
 } from '../../src/compiler/structure/interior/contract';
 import {
   InteriorContractError,
@@ -371,7 +372,7 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
   );
 
   const nestedVols: InteriorRoomInput['volumes'][number][] = [];
-  const nestedProps: NonNullable<InteriorRoomInput['props']>[number][] = [];
+  const nestedProps: LoweredInteriorProp[] = [];
   lowerVolumeAst(
     {
       kind: 'platform',

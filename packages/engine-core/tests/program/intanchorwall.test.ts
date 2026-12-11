@@ -9,6 +9,7 @@ import type {
   InteriorPropSpec,
   InteriorRoomInput,
   InteriorVolumeSpec,
+  LoweredInteriorProp,
 } from '../../src/compiler/structure/interior/contract';
 import { transformInteriorOpByFrame } from '../../src/compiler/structure/interior/frameOp';
 import { expandCompositeGrouping } from '../../src/compiler/structure/interior/groupings';
@@ -140,7 +141,7 @@ const testLowerItemsAnchorFallback = (): void => {
   for (const anchor of ALL_ANCHORS) {
     const expectedFallbackWall = OPPOSITE[EXPECTED_ANCHOR_FACING[anchor]];
     const volumes: InteriorVolumeSpec[] = [];
-    const props: InteriorPropSpec[] = [];
+    const props: LoweredInteriorProp[] = [];
     const stories: InteriorStoryAst[] = [];
     lowerVolumeAst(
       {

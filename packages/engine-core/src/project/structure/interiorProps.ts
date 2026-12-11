@@ -274,6 +274,7 @@ export const parsePropFromParts = (
   return {
     id: nextId(seq, kind, name),
     kind,
+    source: { file, span },
     ...readPropGeometryAttrs(kind, attrs, file, span),
     ...readPropMetaAttrs(attrs, file, span),
   };

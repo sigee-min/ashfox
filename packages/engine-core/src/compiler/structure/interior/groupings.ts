@@ -9,8 +9,8 @@ import type { StructureRoomMeta } from '../contract';
 import { OPPOSITE } from '../gridQuery';
 import type {
   InteriorPropKind,
-  InteriorPropSpec,
   InteriorStoryKind,
+  LoweredInteriorProp,
   MountSurface,
   StyleDnaArch,
 } from './contract';
@@ -27,7 +27,7 @@ const COMPOSITE_GROUPING_KINDS: ReadonlySet<string> = new Set([
 export const isCompositeGroupingKind = (kind: string): boolean =>
   COMPOSITE_GROUPING_KINDS.has(kind);
 
-type ExpandedGroupProp = InteriorPropSpec & { readonly size: IntVec2 };
+type ExpandedGroupProp = LoweredInteriorProp & { readonly size: IntVec2 };
 
 interface GroupingExpandResult {
   readonly props: readonly ExpandedGroupProp[];
@@ -290,6 +290,7 @@ const buildExpandedPropSpec = (
   const mapped = mapTemplateItem(item, origin, gw, gd, groupFacing);
   return {
     id: `${ast.id}:${item.key}`,
+    origin: ast,
     kind: item.kind,
     group_id: ast.id,
     ...(zoneId ? { zone_id: zoneId } : {}),

@@ -1,3 +1,5 @@
+import type { SourceSpan } from '../source/contract';
+
 type CardinalFacing = 'north' | 'south' | 'east' | 'west';
 type IntVec2 = readonly [number, number];
 
@@ -156,6 +158,7 @@ export type InteriorVolumeAst =
 export interface InteriorPropAst {
   readonly id: string;
   readonly kind: string;
+  readonly source?: { readonly file: string; readonly span: SourceSpan };
   readonly at?: readonly [number, number, number];
   /** False when placement framing supplies a generated coordinate. */
   readonly at_explicit?: boolean;

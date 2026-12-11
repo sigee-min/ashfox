@@ -16,6 +16,7 @@ import {
   type InteriorOpeningSpan,
   type InteriorPropKind,
   type InteriorPropSpec,
+  type LoweredInteriorProp,
   type MountSurface,
 } from './contract';
 import { DEFAULT_PROP_SIZE, resolveAnchor, type ZoneFootprint } from './zoneRect';
@@ -92,7 +93,7 @@ export const convertPropAst = (
   zoneId?: string,
   zone?: ZoneFootprint,
   groupId?: string,
-): InteriorPropSpec | null => {
+): LoweredInteriorProp | null => {
   const isCeilingLight = ast.kind === 'chandelier' || ast.kind === 'pendant';
   const kind: InteriorPropKind =
     CUSTOM_PROP_AST_KINDS.has(ast.kind) || (isCeilingLight && Boolean(ast.asset_alias))
@@ -108,6 +109,7 @@ export const convertPropAst = (
   const floorY = mountOn === 'ceiling' ? room.to[1] - dropB : yB;
   return {
     id: ast.id,
+    origin: ast,
     kind,
     at: ast.at ?? anchorPos(room, on, facingSize(size, facing), floorY, zone),
     size,
