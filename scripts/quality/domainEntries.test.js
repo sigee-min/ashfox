@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const os = require('node:os');
 const { register } = require('../tests/tsRegister');
 const {
   DOMAINS,
@@ -10,6 +11,7 @@ const {
   WORLD_COMPILER_PREFIX,
   assertDomainClosures,
   buildDomainClosures,
+  assertBundleCoverage,
   resolveDomainEngineEntries,
   selectProductScope,
 } = require('./productSubset');
@@ -25,7 +27,7 @@ const {
 } = require('@ashfox/asset-build/entries/table');
 
 /** Verifies Phase 4 (#1232) per-domain-kind build entry selection and closure isolation. */
-const checkPerDomainEntries = (closures, fullSnap, root) => {
+const checkPerDomainEntries = async (closures, fullSnap, root, checkModelWorker = true) => {
   // SSOT table selection: narrow per-kind entries for known kinds, fail-closed public index for unknown.
   assert.equal(resolveDomainBuildEntry('model'), DOMAIN_BUILD_ENTRIES.model);
   assert.equal(resolveDomainBuildEntry('world'), DOMAIN_BUILD_ENTRIES.world);
@@ -52,12 +54,19 @@ const checkPerDomainEntries = (closures, fullSnap, root) => {
       'diskCacheBudgetBytes',
       'executeWorkerTask',
       'readSnapshot',
-      'workerModulePath',
+      'startPoolWorker',
     ]) {
       assert.equal(typeof mod[fn], 'function', `${spec} must export ${fn}`);
     }
     assert.equal(typeof mod.DISK_CACHE_TOUCH_LOG_ENV, 'string', `${spec} touch log env`);
   }
+
+  const repoEntry = (kinds) =>
+    path.relative(root, require.resolve(selectBundleBuildEntry(kinds))).replace(/\\/g, '/');
+  const mixedWorker = repoEntry(['model', 'sprite', 'sound']);
+  assert.ok(closures.packs.voxel_game.fileSet.has(mixedWorker));
+  assert.ok(closures.packs.survival_ogg.fileSet.has(repoEntry(['sound'])));
+  assert.equal(closures.packs.survival_ogg.fileSet.has(mixedWorker), false);
 
   // AC2(a): Changing a file under compiler/world/** selects only domains whose entry reaches it.
   const worldCompilerFiles = repositoryFiles(root).filter((file) =>
@@ -139,7 +148,67 @@ const checkPerDomainEntries = (closures, fullSnap, root) => {
     /Non-world domain "models" closure reaches world compiler/,
   );
 
+  if (checkModelWorker) await checkParallelModelWorker(root, fullSnap, closures.domains.models);
   console.log('ashfox per-domain build entry tests ok');
+};
+
+const checkParallelModelWorker = async (root, fullSnap, modelClosure) => {
+  const selected = selectBundleBuildEntry(['model']);
+  const { compileNodeBundle } = require(selected);
+  const { narrowSnapshotToEntries } = require('../../packages/asset-build/src/node/planLayout');
+  const modelNames = ['treasure_chest', 'wall_lantern'];
+  const sliced = narrowSnapshotToEntries(
+    fullSnap,
+    modelNames.map((name) => 'assets/models/' + name + '.ashfox'),
+  );
+  const config = {
+    ...sliced.config,
+    exports: fullSnap.config.exports.filter((entry) => modelNames.includes(entry.name)),
+  };
+  const snapshot = { ...sliced, config, configuration: JSON.stringify(config) };
+  const esbuildModule = require.cache[require.resolve('esbuild')];
+  const esbuild = esbuildModule.exports;
+  const builds = [];
+  const savedJobs = process.env.ASHFOX_JOBS;
+  assert.ok(os.cpus().length >= 2, 'the model worker regression needs two CPUs');
+  process.env.ASHFOX_JOBS = '2';
+  esbuildModule.exports = {
+    ...esbuild,
+    buildSync(options) {
+      const result = esbuild.buildSync({ ...options, metafile: true });
+      builds.push({ entry: options.entryPoints[0], inputs: Object.keys(result.metafile.inputs) });
+      return result;
+    },
+  };
+  try {
+    const bundle = await compileNodeBundle(snapshot, 'domain-entry-test', undefined, {
+      noCache: true,
+    });
+    assertBundleCoverage(snapshot, bundle);
+    assert.deepEqual(bundle.catalog.assets.map((asset) => asset.id).sort(), modelNames);
+  } finally {
+    esbuildModule.exports = esbuild;
+    if (savedJobs === undefined) delete process.env.ASHFOX_JOBS;
+    else process.env.ASHFOX_JOBS = savedJobs;
+  }
+  assert.deepEqual(
+    builds.map((build) => build.entry),
+    [require.resolve(selected)],
+  );
+  const workerFiles = builds[0].inputs.map((file) =>
+    path.relative(root, path.resolve(file)).replace(/\\/g, '/'),
+  );
+  const projectInputs = workerFiles.filter(
+    (file) => file.startsWith('packages/') && !file.includes('/node_modules/'),
+  );
+  assert.ok(projectInputs.includes('packages/asset-build/src/entries/model.ts'));
+  assert.ok(projectInputs.includes('packages/asset-build/src/node/workerNonWorld.ts'));
+  assert.ok(!projectInputs.includes('packages/asset-build/src/node/workerVfx.ts'));
+  assert.ok(!projectInputs.some((file) => file.startsWith(WORLD_COMPILER_PREFIX)));
+  assert.deepEqual(
+    projectInputs.filter((file) => !modelClosure.fileSet.has(file)),
+    [],
+  );
 };
 
 if (require.main === module) {
@@ -148,7 +217,10 @@ if (require.main === module) {
   const fullSnap = readSnapshot(path.join(root, 'showcase/.ashfoxworkspace'));
   const closures = buildDomainClosures({ root, snapshot: fullSnap });
   assertDomainClosures(closures, fullSnap);
-  checkPerDomainEntries(closures, fullSnap, root);
+  checkPerDomainEntries(closures, fullSnap, root).catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
 }
 
 module.exports = Object.freeze({ checkPerDomainEntries });

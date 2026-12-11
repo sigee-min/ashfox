@@ -36,10 +36,10 @@ const os = require('node:os');
 const path = require('node:path');
 const { zipSync } = require('fflate');
 const { register } = require('../tests/tsRegister');
+const { checkPerDomainEntries } = require('./domainEntries.test');
 
 const report = (inputs) => ({ format: 'ashfox-product-oracle', version: 1, inputs });
 const built = (input, sha) => ({ input, ok: true, files: [{ path: 'assets/a.png', sha256: sha }] });
-
 assert.deepEqual(canonical({ b: 1, a: [new Uint8Array([1])] }), {
   a: [{ bytes: '4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a' }],
   b: 1,
@@ -490,7 +490,7 @@ const main = async () => {
   assert.deepEqual([...selectGlbShard(shardPaths, null)].sort(), unique);
   assert.equal(selectGlbShard(shardPaths, { index: 2, total: 2 }).size, 2);
   console.log('ashfox product oracle tests ok');
-  require('./domainEntries.test').checkPerDomainEntries(closures, fullSnap, root);
+  await checkPerDomainEntries(closures, fullSnap, root, ranDomains.includes('models'));
   require('./oracleCacheSeed.test').checkCacheIdentity(closures, unprovable, root);
 };
 

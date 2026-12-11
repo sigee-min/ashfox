@@ -38,7 +38,6 @@ const {
 const {
   DOMAIN_NAME_TO_KIND,
   resolveDomainBuildEntry,
-  selectBundleBuildEntry,
 } = require('@ashfox/asset-build/entries/table');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -420,19 +419,14 @@ const main = async () => {
     return;
   }
   register();
-  const snapshotReader = require(resolveDomainBuildEntry('pack'));
-  const rawSnapshot = snapshotReader.readSnapshot(path.join(ROOT, 'showcase', '.ashfoxworkspace'));
+  const build = require(resolveDomainBuildEntry('pack'));
+  const rawSnapshot = build.readSnapshot(path.join(ROOT, 'showcase', '.ashfoxworkspace'));
   const closures = buildDomainClosures({ root: ROOT, snapshot: rawSnapshot });
   if (options.cacheKeys) return emitCacheKeys(closures, options.githubOutput);
   const scope = selectProductScope(parseChangedFilesEnv(process.env), closures);
   writeScopeSummary(scope);
   if (scope.domains.length === 0) return;
-  const showcaseKinds = scope.domains
-    .filter((domain) => domain !== 'std')
-    .map((domain) => DOMAIN_NAME_TO_KIND[domain]);
-  const build =
-    showcaseKinds.length > 0 ? require(selectBundleBuildEntry(showcaseKinds)) : snapshotReader;
-  if (showcaseKinds.length > 0) {
+  if (scope.domains.some((domain) => domain !== 'std')) {
     const { waitForMeshoptEncoder } = require('@ashfox/engine-core/exports/nonWorld');
     await waitForMeshoptEncoder();
   }

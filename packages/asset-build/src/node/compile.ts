@@ -198,7 +198,7 @@ export const checkNodeSnapshot = async (
   const { results, uncachedSounds, uncachedOther } = partitionCheckEntries(plan.entries, cache);
   const executor = loadDomainBuildExecutor(plan.entries.map((entry) => entry.kind));
   const pool = createWorkerPool(
-    executor.workerModulePath(),
+    executor.workerModulePath,
     uncachedSounds.length * 2 + uncachedOther.length,
     signal,
     undefined,
@@ -293,7 +293,7 @@ const resolvePlannedEntryBuilds = async (
   );
   const executor = loadDomainBuildExecutor(plan.entries.map((entry) => entry.kind));
   const pool = createWorkerPool(
-    executor.workerModulePath(),
+    executor.workerModulePath,
     uncachedSounds.length * 2 + uncachedOther.length,
     signal,
     undefined,
@@ -308,9 +308,9 @@ const resolvePlannedEntryBuilds = async (
         cache,
         resolved,
         pool,
+        executor,
         signal,
         options?.settings,
-        executor,
       ),
     ]);
   } finally {

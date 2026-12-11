@@ -9,7 +9,6 @@ import {
 import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure, type FailureDiagnostic, type Snapshot } from '../bundle/contract';
 import { writeCachedBuildEntry, type ResolvedBuildEntry } from './bundleCache';
-import { loadDomainBuildExecutor } from './domainEntries';
 import { writeCacheJson, type DiskCacheContext } from './diskCache';
 import type { PlannedEntry, WorkspaceExecutionPlan } from './entryPlan';
 import { entrySelectorKey, joinPackagePath } from './planLayout';
@@ -238,12 +237,11 @@ export const resolveUncachedOtherBuilds = async (
   cache: DiskCacheContext,
   resolved: Map<string, ResolvedBuildEntry>,
   pool: WorkerPoolHandle,
+  executor: DomainBuildExecutor,
   signal?: AbortSignal,
   settings?: AshfoxSettingsOverride,
-  executor?: DomainBuildExecutor,
 ): Promise<void> => {
   if (uncachedOther.length === 0) return;
-  const activeExecutor = executor ?? loadDomainBuildExecutor(uncachedOther.map((e) => e.kind));
   const worldCount = uncachedOther.filter(
     (e) => e.kind === 'world' && (targetsByEntry.get(entrySelectorKey(e.entry))?.length ?? 0) > 0,
   ).length;
@@ -254,8 +252,8 @@ export const resolveUncachedOtherBuilds = async (
   const tasks = uncachedOther.map((e) =>
     buildEntryTask(e, targetsByEntry.get(entrySelectorKey(e.entry)) ?? [], settings, chunkWorkers),
   );
-  const replies = await pool.run(tasks, activeExecutor.executeWorkerTask, signal);
-  const compileNpcs = activeExecutor.createWorldNpcCompiler?.(signal);
+  const replies = await pool.run(tasks, executor.executeWorkerTask, signal);
+  const compileNpcs = executor.createWorldNpcCompiler?.(signal);
   const complete = await Promise.all(
     replies.map((reply, idx) => attachWorldNpcArtifacts(reply, uncachedOther[idx]!, compileNpcs)),
   );

@@ -58,7 +58,7 @@ export const selectBundleBuildEntry = (
   const unique = [...new Set(kinds)];
   if (unique.length === 0) return resolveDomainBuildEntry('pack', entries);
   for (const kind of unique) {
-    if (!hasOwnEntry(entries, kind)) return FULL_PUBLIC_BUILD_ENTRY;
+    if (kind === 'std' || !hasOwnEntry(entries, kind)) return FULL_PUBLIC_BUILD_ENTRY;
   }
   if (unique.includes('world')) return resolveDomainBuildEntry('world', entries);
   if (unique.length === 1) return resolveDomainBuildEntry(unique[0]!, entries);
