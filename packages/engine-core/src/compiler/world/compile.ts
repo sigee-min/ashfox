@@ -6,12 +6,7 @@ import { compileBoulevards } from './boulevardStage';
 import { compileCaves } from './carve';
 import { compileWorldCivilBlocks } from './civilBlocks';
 import { compileWorldFeatures } from './compileFeatures';
-import type {
-  WorldCompiledSettlement,
-  WorldProduct,
-  WorldStructureRef,
-  WorldZ3VoxelBlock,
-} from './contract';
+import type { WorldCompiledSettlement, WorldProduct, WorldZ3VoxelBlock } from './contract';
 import { compileWorldFloraFields } from './flora/product';
 import { compileWorldZones } from './encounters';
 import { applyTerrainErosion } from './erosion';
@@ -27,7 +22,7 @@ import {
   finalizeCivilSettlements,
   type VillageTerrainEnv,
 } from './village';
-import { compileLivingWorldState } from './worldState';
+import { compileWorldLivingState } from './compileLivingState';
 import { TREE_SPECIES_IDS } from './treeCatalog';
 import { assertTreePoiClearance, assertWorldTreeImports, importedTreeSpecies } from './treeImports';
 import type { WorldTreeCatalog } from './treeVariant';
@@ -391,32 +386,6 @@ const compileGroundLayer = (source: WorldSourceUnit, inputs: WorldCompileInputs)
   const compiled = compileTerrainLayout(source, macro, sediment, inputs, highRelief);
   return { macro, compiled };
 };
-
-const compileWorldLivingState = (
-  { look, ambient, ambience }: Pick<WorldCompileInputs, 'look' | 'ambient' | 'ambience'>,
-  {
-    settlements,
-    boulevards,
-    feat,
-    civil,
-    scatters,
-    hydro,
-  }: ReturnType<typeof compileTerrainLayout>,
-  { heightfield }: ReturnType<typeof compileWorldPlayLayer>,
-  structures: Record<string, WorldStructureRef> | undefined,
-) =>
-  compileLivingWorldState(
-    look,
-    ambient,
-    ambience,
-    { heightfield, settlements, bridges: feat.bridges, civilBlocks: civil.civilBlocks },
-    feat.pois,
-    feat.landmarks,
-    scatters,
-    { rivers: hydro.rivers, waterfalls: feat.waterfalls, shoreMasks: hydro, boulevards },
-    feat.caves,
-    structures,
-  );
 
 /** Compiles a parsed `WorldSourceUnit` into a deterministic 1m-quantized voxel `WorldProduct`. */
 export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs): WorldProduct => {
