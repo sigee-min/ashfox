@@ -13,6 +13,7 @@ import {
   type BlockRenderLayer,
 } from '../tiles/blocks';
 import { DIRS6, voxelAt } from '../gridQuery';
+import type { StructureGrid } from '../contract';
 import { computeFaceShade, FACE_BASIS, SHARED_FACE_SHADE } from './lighting';
 import {
   isPillarSideRotated,
@@ -286,8 +287,7 @@ const isRectCoveredByBoxes = (
 };
 
 const isFaceCoveredByNeighbor = (
-  ctx: MeshCtx,
-  nv: number,
+  ncached: CachedBlockState,
   ndesc: BlockDescriptor,
   spec: LocalBoxSpec,
   axis: 0 | 1 | 2,
@@ -296,7 +296,6 @@ const isFaceCoveredByNeighbor = (
   const uAxis: 0 | 1 | 2 = axis === 0 ? 1 : 0;
   const vAxis: 0 | 1 | 2 = axis === 2 ? 1 : 2;
   const [u0, u1, v0, v1] = [spec.from[uAxis], spec.to[uAxis], spec.from[vAxis], spec.to[vAxis]];
-  const ncached = ctx.parsedStates[nv]!;
   const opposing = shapeBoxSpecs(ndesc, ncached.parsed, ncached.facing).filter(
     (b) =>
       (bound === 16
@@ -310,36 +309,38 @@ const isFaceCoveredByNeighbor = (
   return isRectCoveredByBoxes(opposing, uAxis, vAxis, u0, u1, v0, v1);
 };
 
-const isBoxBoundaryOccluded = (
-  ctx: MeshCtx,
+/** Shared box-face occlusion for detailed and simplified sub-block meshes. */
+export const isBoxBoundaryOccluded = (
+  grid: StructureGrid,
+  descriptors: readonly BlockDescriptor[],
+  parsedStates: readonly CachedBlockState[],
+  maxY: number,
   shape: BlockDescriptor['shape'],
   spec: LocalBoxSpec,
   x: number,
   y: number,
   z: number,
   dirIdx: number,
-  dir: CubeFaceDirection,
 ): boolean => {
   if (((spec.skipMask ?? 0) & (1 << dirIdx)) !== 0) return true;
   const axis = FLUSH_FACE_AXIS[dirIdx]!;
   const bound = FLUSH_FACE_BOUND[dirIdx]!;
   if (bound === 16 ? spec.to[axis] < 16 : spec.from[axis] > 0) return false;
-  const n = FACE_BASIS[dir].normal;
+  const n = FACE_BASIS[DIRS6[dirIdx]!].normal;
   const nx = x + n[0];
   const ny = y + n[1];
   const nz = z + n[2];
-  if (ny >= ctx.maxY) return false;
-  const nv = voxelAt(ctx.grid, nx, ny, nz);
+  if (ny >= maxY) return false;
+  const nv = voxelAt(grid, nx, ny, nz);
   if (nv <= 0) return false;
-  const w = ctx.grid.size[0];
-  const d = ctx.grid.size[2];
-  if (ctx.grid.customTags[(ny * d + nz) * w + nx] !== null) return false;
-  const ndesc = ctx.descriptors[nv]!;
+  const [w, , d] = grid.size;
+  if (grid.customTags[(ny * d + nz) * w + nx] !== null) return false;
+  const ndesc = descriptors[nv]!;
   if (ndesc.solidOpaque) return true;
   return (
     (shape === 'pane' || shape === 'door') &&
     ndesc.shape === shape &&
-    isFaceCoveredByNeighbor(ctx, nv, ndesc, spec, axis, bound)
+    isFaceCoveredByNeighbor(parsedStates[nv]!, ndesc, spec, axis, bound)
   );
 };
 
@@ -405,11 +406,12 @@ export const emitBoxSpecFaces = (
     z + spec.to[2] / 16 - d / 2,
   );
   const layer: BlockRenderLayer = spec.layer ?? (spec.emissive ? 'emissive' : desc.layer);
-  const { grid, descriptors, lighting, maxY } = ctx;
+  const { grid, descriptors, parsedStates, lighting, maxY } = ctx;
   let count = 0;
   for (let i = 0; i < 6; i += 1) {
     const dir = DIRS6[i]!;
-    if (isBoxBoundaryOccluded(ctx, desc.shape, spec, x, y, z, i, dir)) continue;
+    if (isBoxBoundaryOccluded(grid, descriptors, parsedStates, maxY, desc.shape, spec, x, y, z, i))
+      continue;
     const tileId = tileForBoxFace(desc, spec, dir, cached);
     const shade = computeFaceShade(
       grid,

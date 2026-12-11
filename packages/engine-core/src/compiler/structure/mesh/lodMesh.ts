@@ -10,7 +10,6 @@ import {
   isExt,
   pushLodQuad,
   shOf,
-  type Box,
   type LodCell,
   type LodCtx,
   type P3,
@@ -24,6 +23,8 @@ import {
   type CachedBlockState,
 } from './faceTexture';
 import { setVec3 } from './shapes';
+import { isBoxBoundaryOccluded } from './greedyMask';
+import type { LocalBoxSpec } from './subvoxelBox';
 import { isInsideEnclosedRoom, isNearEnclosedRoom } from '../weather/vertexWeather';
 
 const S45 = Math.SQRT1_2;
@@ -113,7 +114,7 @@ const emitQuads = (
   layer: BlockRenderLayer,
   tile: string,
   dirs: readonly CubeFaceDirection[],
-  spec?: Box,
+  spec?: LocalBoxSpec,
 ) => {
   const [[x, y, z], [w, h, d]] = [pos, ctx.grid.size];
   const [f, t] = [spec?.from ?? [0, 0, 0], spec?.to ?? [16, 16, 16]];
@@ -123,10 +124,23 @@ const emitQuads = (
   let count = 0;
   for (const dir of dirs) {
     const n = FACE_BASIS[dir].normal;
-    const [nx, ny, nz] = [x + n[0], y + n[1], z + n[2]];
-    const inB = nx >= 0 && nx < w && ny >= 0 && ny < h && nz >= 0 && nz < d;
-    const nv = inB ? ctx.grid.voxels[(ny * d + nz) * w + nx]! : 0;
-    if (spec ? nv > 0 && ctx.descs[nv]!.solidOpaque : !isExt(ctx, 0, own, nx, ny, nz)) continue;
+    if (
+      spec
+        ? isBoxBoundaryOccluded(
+            ctx.grid,
+            ctx.descs,
+            ctx.states,
+            h,
+            own.shape,
+            spec,
+            x,
+            y,
+            z,
+            DIRS6.indexOf(dir),
+          )
+        : !isExt(ctx, 0, own, x + n[0], y + n[1], z + n[2])
+    )
+      continue;
     const sh = shOf(ctx, pos, dir, layer === 'emissive', false);
     fillCols(ctx, tile, sh.colors);
     if (spec) writeSpecBoxUv(dir, spec, ctx.uvs);
