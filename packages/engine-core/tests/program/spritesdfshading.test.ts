@@ -288,8 +288,8 @@ const checkGradientProbes = () => {
         litPartProbed: partProbes.get(3)! > 0,
       },
       {
-        png: 'sha256:485e3a277b586a20ffa998d4db5b402ba4b10970ea81acda22c22bec46af542e',
-        stages: 'a2559606badd6a71ea46c06396d03143ae68b7d6b7ad9faa043ba5b783434bc6',
+        png: 'sha256:991f0e20fe6e0645a8ae7e7adeffa38a65eec4d9ed02eee62720615dc9c731b6',
+        stages: '5c95f63a36f93bb3f4917f97b082cd9be813e5fcc6155426f49df49dbcf1fd7f',
         flatShapeProbes: 0,
         eraseProbes: 0,
         flatPartProbes: 0,
