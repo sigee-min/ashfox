@@ -105,7 +105,7 @@ export function applyWaterUniformConfig(
 ): void {
   const d = WORLD_WATER_DEFAULT_SETTINGS;
   uniforms.uFlowSpeed!.value =
-    (worldFlowSpeed ?? cfg?.flowSpeed ?? d.flowSpeed) * (resolved?.flowSpeedScale ?? 1);
+    (worldFlowSpeed ?? cfg?.flowSpeed ?? d.flowSpeed) * (resolved ? resolved.flowSpeedScale : 1);
   uniforms.uClarity!.value = resolved ? resolved.clarity : d.clarity;
   uniforms.uWaveHeight!.value = resolved ? resolved.waveScale : d.waveHeight;
   uniforms.uRefraction!.value = resolved ? resolved.refractionStrength : d.refraction;

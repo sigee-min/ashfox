@@ -233,7 +233,7 @@ const splitWaterBuffersByCascade = (
 };
 
 /** Compiles a water primitive: POSITION, NORMAL, TEXCOORD_0, TEXCOORD_1, _WATER_DEPTH, _WATER_CASCADE, optional _SKY_ACCESS / _SKY_EXPOSURE. */
-export const compileWaterPrimitive = (
+const compileWaterPrimitive = (
   writer: GltfBinaryWriter,
   buf: GreedyMeshBuffers,
   material: number,

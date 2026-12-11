@@ -408,6 +408,7 @@
       "packages/engine-core/tests/program/worldvillage.test.ts": 75229,
       "packages/engine-core/tests/program/worldvolumerange.test.ts": 804,
       "packages/engine-core/tests/program/worldwater.test.ts": 9240,
+      "packages/engine-core/tests/program/worldwaterbind.test.ts": 13500,
       "packages/engine-core/tests/program/worldwaterglb.test.ts": 19526,
       "packages/engine-core/tests/program/worldwaterlook.test.ts": 13500,
       "packages/engine-core/tests/program/worldwatermode.test.ts": 1522,

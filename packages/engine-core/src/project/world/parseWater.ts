@@ -75,6 +75,17 @@ export const createWaterDraft = (): WorldWaterDraft => ({
   names: new Set(),
 });
 
+/** Serializes parsed world/body water overrides into optional `WorldSourceUnit` fields. */
+export const waterSourceFields = (
+  draft: WorldWaterDraft,
+): {
+  readonly water?: WorldWaterOverrideSpec;
+  readonly waterBodies?: readonly WorldWaterBodyOverrideSpec[];
+} => ({
+  ...(draft.world ? { water: draft.world } : {}),
+  ...(draft.bodies.length > 0 ? { waterBodies: draft.bodies } : {}),
+});
+
 /** Applies one `water { ... }` or `water <id> { ... }` block into a world draft. */
 export const applyWaterBlock = (
   stmt: AshfoxNamedBlock,

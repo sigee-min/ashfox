@@ -9,7 +9,7 @@ import {
   type WorldVillageBuildingSpec,
   type WorldWaypointRef,
 } from './contract';
-import { failWorldBounds, failWorldImport } from './parseSpec';
+import { failWorld, failWorldBounds, failWorldImport } from './parseSpec';
 
 type Xz = readonly [number, number];
 
@@ -201,6 +201,62 @@ export const validateEntryImports = (
         imp.span,
         'structure import consumed by a settlement building or streetwall',
         imp.alias,
+      );
+    }
+  }
+};
+
+const validateWaypoints = (
+  refs: readonly WorldWaypointRef[],
+  anchors: ReadonlySet<string>,
+  file: string,
+): void => {
+  const candidates = [...anchors];
+  for (const ref of refs) {
+    if (ref.kind === 'anchor' && !anchors.has(ref.name)) {
+      failWorld(
+        file,
+        {
+          start: { offset: 0, line: 1, column: 1 },
+          end: { offset: 0, line: 1, column: 1 },
+        },
+        'declared settlement or region anchor',
+        ref.name,
+        candidates,
+      );
+    }
+  }
+};
+
+/** Validates road/route waypoint anchors and bridge road references against declared world items. */
+export const validateWorldRoutes = (
+  draft: Pick<WorldSourceUnit, 'settlements' | 'roads' | 'routes' | 'bridges'>,
+  regions: WorldSourceUnit['regions'],
+  file: string,
+): void => {
+  const anchors = new Set<string>([
+    ...regions.map((r) => r.name),
+    ...draft.settlements.map((s) => s.name),
+  ]);
+  for (const road of draft.roads)
+    validateWaypoints([road.from, ...road.through, road.to], anchors, file);
+  for (const route of draft.routes)
+    validateWaypoints([route.from, ...route.through, route.to], anchors, file);
+  const pathNames = new Set<string>([
+    ...draft.roads.map((r) => r.name),
+    ...draft.routes.map((r) => r.name),
+  ]);
+  for (const bridge of draft.bridges) {
+    if (!pathNames.has(bridge.onRoad)) {
+      failWorld(
+        file,
+        {
+          start: { offset: 0, line: 1, column: 1 },
+          end: { offset: 0, line: 1, column: 1 },
+        },
+        'declared road or route name',
+        bridge.onRoad,
+        [...pathNames],
       );
     }
   }

@@ -15,8 +15,7 @@ import type {
 import { compileWorldFloraFields } from './flora/product';
 import { compileWorldZones } from './encounters';
 import { applyTerrainErosion } from './erosion';
-import { compileHydrology } from './hydrology';
-import { applyPreHydrologySiteEnvelopes, computeFloodFloorGrid } from './hydroSite';
+import { compileWorldWater, runHydrologyStage, type WorldHydrologyResult } from './compileWater';
 import { buildWorldLandUseMask } from './landUse';
 import { compileRoadNetwork } from './layout';
 import { generateWorldScatter } from './scatter';
@@ -37,14 +36,13 @@ import { failWorldImport } from '../../project/world/parseSpec';
 import { attachBridgeKits } from './bridgeKit';
 import { attachFortKits, kitLookup } from './kitStamp';
 import { serializeWorldCatalogs, type WorldCompileInputs } from './compileCatalogs';
-import { resolveWorldWaterBodies } from './waterLook';
 
 const buildHeightfield = (
   source: WorldSourceUnit,
   macro: ReturnType<typeof generateMacroTerrain>,
   roadMask: Float32Array,
   roadSurface: Uint8Array,
-  hydro: ReturnType<typeof compileHydrology>,
+  hydro: WorldHydrologyResult,
   bio: ReturnType<typeof compileBiomesAndSplatmap>,
   cavePortalMask: Uint8Array,
   skylight: Float32Array,
@@ -77,7 +75,7 @@ const buildHeightfield = (
 const compileBiomesAndScatter = (
   source: WorldSourceUnit,
   macro: ReturnType<typeof generateMacroTerrain>,
-  hydro: ReturnType<typeof compileHydrology>,
+  hydro: WorldHydrologyResult,
   sediment: Float32Array,
   feat: Pick<
     ReturnType<typeof compileWorldFeatures>,
@@ -135,7 +133,7 @@ const compileWorldPlayLayer = (
   macro: ReturnType<typeof generateMacroTerrain>,
   roadMask: Float32Array,
   roadSurface: Uint8Array,
-  hydro: ReturnType<typeof compileHydrology>,
+  hydro: WorldHydrologyResult,
   bio: ReturnType<typeof compileBiomesAndSplatmap>,
   feat: ReturnType<typeof compileWorldFeatures>,
   settlements: readonly WorldCompiledSettlement[],
@@ -175,7 +173,7 @@ const compileWorldPlayLayer = (
 const createVillageEnv = (
   source: WorldSourceUnit,
   macro: ReturnType<typeof generateMacroTerrain>,
-  hydro: ReturnType<typeof compileHydrology>,
+  hydro: WorldHydrologyResult,
   floodFloor: Float32Array,
   lockedPads: Uint8Array,
 ): {
@@ -212,7 +210,7 @@ const villageAssetOptions = (inputs: WorldCompileInputs) => ({
 const compileSettlementAndRoadPass = (
   source: WorldSourceUnit,
   macro: ReturnType<typeof generateMacroTerrain>,
-  hydro: ReturnType<typeof compileHydrology>,
+  hydro: WorldHydrologyResult,
   floodFloor: Float32Array,
   lockedPads: Uint8Array,
   inputs: WorldCompileInputs,
@@ -269,42 +267,11 @@ const compileSettlementAndRoadPass = (
   };
 };
 
-const runHydrologyStage = (
-  source: WorldSourceUnit,
-  macro: ReturnType<typeof generateMacroTerrain>,
-  highRelief: boolean,
-) => {
-  const { gridSize, cellSize, heights, moisture } = macro;
-  const { size, seaLevel, hydrology, edge } = source.terrain;
-  const siteLocked = applyPreHydrologySiteEnvelopes(source, heights, gridSize, size, cellSize);
-  const hydro = compileHydrology(
-    heights,
-    moisture,
-    gridSize,
-    size,
-    cellSize,
-    seaLevel,
-    hydrology,
-    edge,
-    siteLocked,
-    highRelief,
-  );
-  const floodFloor = computeFloodFloorGrid(
-    heights,
-    hydro.waterLevel,
-    hydro.riverMask,
-    seaLevel,
-    gridSize,
-    cellSize,
-  );
-  return { hydro, floodFloor };
-};
-
 const compileLayoutCivilBlocks = (
   source: WorldSourceUnit,
   inputs: WorldCompileInputs,
   macro: ReturnType<typeof generateMacroTerrain>,
-  hydro: ReturnType<typeof runHydrologyStage>['hydro'],
+  hydro: WorldHydrologyResult,
   pass: ReturnType<typeof compileSettlementAndRoadPass>,
   feat: ReturnType<typeof compileWorldFeatures>,
 ) =>
@@ -345,7 +312,7 @@ const worldKitLookup = (inputs: WorldCompileInputs) =>
 
 const compileLayoutFeatures = (
   source: WorldSourceUnit,
-  hydro: ReturnType<typeof compileHydrology>,
+  hydro: WorldHydrologyResult,
   floodFloor: Float32Array,
   pass: ReturnType<typeof compileSettlementAndRoadPass>,
   inputs: WorldCompileInputs,
@@ -471,7 +438,7 @@ export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs
     source,
     look: inputs.look,
     cameraViews,
-    water: resolveWorldWaterBodies(
+    water: compileWorldWater(
       source,
       { heightfield: play.heightfield, ...hydro, ...feat, settlements },
       inputs.water,
