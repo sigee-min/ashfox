@@ -36,13 +36,14 @@ import type {
   AshfoxWorldTimeStage,
 } from './worldTypes';
 import { syncWorldFloraSunDir } from './worldFlora';
+import type { AshfoxWaterElevationGrid } from './worldWaterMath';
 import { bindWorldRootPom } from './worldWaterPom';
+import type { AshfoxEntityWetExposureRef } from './worldWetExposure';
 import { splitAerialMaterialState, type AshfoxAerialMaterialState } from './helpers';
 
 const SKY_ZENITH_SCALE = 0.94;
 const SKY_GROUND_SCALE = 0.55;
 const SKY_NIGHT_SUN_SCALE = 0.2;
-const NO_WATER_LEVEL_Y = -1e6;
 
 const SHADOW_EXCLUDE = /water|canopy|vfx|sky|flora|world_leaf_block|horizon|_lod2/i;
 const SHADOW_CAST_ROLES = new Set([
@@ -159,14 +160,130 @@ function createAerialUniforms(t: AtmoTuningSpec): AshfoxAerialUniforms {
   };
 }
 
-function createWetnessUniforms(w: WetnessTuningSpec): AshfoxWetnessUniforms {
+function createEmptyShoreTexture(): THREE.DataTexture {
+  const tex = new THREE.DataTexture(
+    new Uint8Array([0, 0, 0, 255]),
+    1,
+    1,
+    THREE.RGBAFormat,
+    THREE.UnsignedByteType,
+  );
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+const SHORE_NEIGHBORS: readonly (readonly [number, number, number])[] = [
+  [-1, 0, 1],
+  [1, 0, 1],
+  [0, -1, 1],
+  [0, 1, 1],
+  [-1, -1, 0.72],
+  [1, -1, 0.72],
+  [-1, 1, 0.72],
+  [1, 1, 0.72],
+];
+
+function packShoreGridTexture(grid: AshfoxWaterElevationGrid | null): {
+  readonly texture: THREE.DataTexture;
+  readonly minH: number;
+  readonly spanH: number;
+  readonly minX: number;
+  readonly minZ: number;
+  readonly invSpanX: number;
+  readonly invSpanZ: number;
+} | null {
+  if (!grid || grid.cols <= 0 || grid.rows <= 0) return null;
+  let minH = Infinity;
+  let maxH = -Infinity;
+  const total = grid.cols * grid.rows;
+  for (let i = 0; i < total; i += 1) {
+    if (grid.wetMask[i] !== 1) continue;
+    const wy = grid.maxWaterY[i]!;
+    if (!Number.isFinite(wy)) continue;
+    if (wy < minH) minH = wy;
+    if (wy > maxH) maxH = wy;
+  }
+  if (!Number.isFinite(minH)) return null;
+  minH -= 1;
+  maxH += 1;
+  const spanH = Math.max(1, maxH - minH);
+  const data = new Uint8Array(total * 4);
+  for (let gz = 0; gz < grid.rows; gz += 1) {
+    for (let gx = 0; gx < grid.cols; gx += 1) {
+      const idx = gz * grid.cols + gx;
+      let wy = -Infinity;
+      let prox = 0;
+      if (grid.wetMask[idx] === 1 && Number.isFinite(grid.maxWaterY[idx])) {
+        wy = grid.maxWaterY[idx]!;
+        prox = 1;
+      } else {
+        for (const [dx, dz, w] of SHORE_NEIGHBORS) {
+          const nx = gx + dx;
+          const nz = gz + dz;
+          if (nx < 0 || nx >= grid.cols || nz < 0 || nz >= grid.rows) continue;
+          const nIdx = nz * grid.cols + nx;
+          if (grid.wetMask[nIdx] !== 1) continue;
+          const nw = grid.maxWaterY[nIdx]!;
+          if (!Number.isFinite(nw)) continue;
+          if (w > prox || (w === prox && nw > wy)) {
+            prox = w;
+            wy = nw;
+          }
+        }
+      }
+      const o = idx * 4;
+      if (prox > 0 && Number.isFinite(wy)) {
+        const t = Math.min(1, Math.max(0, (wy - minH) / spanH));
+        const q = Math.round(t * 65535);
+        data[o] = (q >> 8) & 0xff;
+        data[o + 1] = q & 0xff;
+        data[o + 2] = Math.round(prox * 255);
+      }
+      data[o + 3] = 255;
+    }
+  }
+  const texture = new THREE.DataTexture(
+    data,
+    grid.cols,
+    grid.rows,
+    THREE.RGBAFormat,
+    THREE.UnsignedByteType,
+  );
+  texture.minFilter = THREE.NearestFilter;
+  texture.magFilter = THREE.NearestFilter;
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.generateMipmaps = false;
+  texture.needsUpdate = true;
+  return {
+    texture,
+    minH,
+    spanH,
+    minX: grid.minX,
+    minZ: grid.minZ,
+    invSpanX: 1 / Math.max(1e-4, grid.cols * grid.cellSize),
+    invSpanZ: 1 / Math.max(1e-4, grid.rows * grid.cellSize),
+  };
+}
+
+function createWetnessUniforms(
+  w: WetnessTuningSpec,
+  emptyShoreTex: THREE.DataTexture,
+): AshfoxWetnessUniforms {
   return {
     uAshfoxRainIntensity: { value: 0 },
     uAshfoxSurfaceWetness: { value: 0 },
     uAshfoxPuddleCoverage: { value: 0 },
     uAshfoxRippleTime: { value: 0 },
     uAshfoxReflectionTier: { value: reflectionTierIndex(DEFAULT_WETNESS_STATE.reflectionTier) },
-    uAshfoxWaterLevel: { value: NO_WATER_LEVEL_Y },
+    uAshfoxShoreMap: { value: emptyShoreTex },
+    uAshfoxShoreBounds: { value: new THREE.Vector4(0, 0, 0, 0) },
+    uAshfoxShoreRange: { value: new THREE.Vector4(0, 1, 0, 0) },
     uAshfoxWetTuning: {
       value: new THREE.Vector4(
         w.porosityDarkening,
@@ -195,16 +312,25 @@ function syncWetnessUniforms(wu: AshfoxWetnessUniforms, ctrl: WetnessController)
   wu.uAshfoxReflectionTier.value = reflectionTierIndex(st.reflectionTier);
 }
 
-type WetExposureMode = 'none' | 'attr' | 'scatter' | 'inst';
+type WetExposureMode = 'none' | 'attr' | 'scatter' | 'inst' | 'dyn';
 
 function materialWetMode(std: THREE.MeshStandardMaterial): WetExposureMode {
   if (std.defines?.ASHFOX_HAS_SKY_EXPOSURE) return 'attr';
   if (std.defines?.ASHFOX_SCATTER_SKY_EXPOSURE) return 'scatter';
   if (std.defines?.ASHFOX_HAS_INST_WET_EXPOSURE) return 'inst';
+  if (std.defines?.ASHFOX_DYNAMIC_WET_EXPOSURE) return 'dyn';
   return 'none';
 }
 
+function readMeshEntityExposureRef(mesh: THREE.Mesh): AshfoxEntityWetExposureRef | undefined {
+  return (
+    mesh.userData as { __ashfoxEntityWetExposureRef?: AshfoxEntityWetExposureRef } | undefined
+  )?.__ashfoxEntityWetExposureRef;
+}
+
 function meshWetMode(mesh: THREE.Mesh, std: THREE.MeshStandardMaterial): WetExposureMode {
+  if (mesh.geometry?.getAttribute('aAshfoxWetExposure')) return 'inst';
+  if (readMeshEntityExposureRef(mesh)) return 'dyn';
   if (mesh.geometry?.getAttribute('_sky_exposure')) return 'attr';
   if (
     (std.name === 'world_scatter' || std.name === 'world_scatter_emissive') &&
@@ -212,7 +338,6 @@ function meshWetMode(mesh: THREE.Mesh, std: THREE.MeshStandardMaterial): WetExpo
   ) {
     return 'scatter';
   }
-  if (mesh.geometry?.getAttribute('aAshfoxWetExposure')) return 'inst';
   return 'none';
 }
 
@@ -226,17 +351,21 @@ function applySkyDefines(
   delete defines.ASHFOX_HAS_SKY_EXPOSURE;
   delete defines.ASHFOX_SCATTER_SKY_EXPOSURE;
   delete defines.ASHFOX_HAS_INST_WET_EXPOSURE;
+  delete defines.ASHFOX_DYNAMIC_WET_EXPOSURE;
   if (wetMode === 'attr') defines.ASHFOX_HAS_SKY_EXPOSURE = 1;
   else if (wetMode === 'scatter') defines.ASHFOX_SCATTER_SKY_EXPOSURE = 1;
   else if (wetMode === 'inst') defines.ASHFOX_HAS_INST_WET_EXPOSURE = 1;
+  else if (wetMode === 'dyn') defines.ASHFOX_DYNAMIC_WET_EXPOSURE = 1;
 }
 
 function injectAerialShader(
   shader: THREE.WebGLProgramParametersWithUniforms,
   au: AshfoxAerialUniforms,
   wu: AshfoxWetnessUniforms,
+  entityExposureRef?: AshfoxEntityWetExposureRef,
 ): void {
   Object.assign(shader.uniforms, au, wu);
+  if (entityExposureRef) shader.uniforms.uAshfoxEntitySkyExposure = entityExposureRef;
   const aerial = threeAdapter().shaders.aerial;
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>\n${aerial.vertPars}`)
@@ -256,6 +385,100 @@ function injectAerialShader(
 
 interface AerialMaterialState extends AshfoxAerialMaterialState {
   __ashfoxCsm?: ThreeCsm | null;
+  __ashfoxEntityWetExposureRef?: AshfoxEntityWetExposureRef;
+}
+
+interface WetVariantStore {
+  readonly assignedSig: Map<THREE.Material, string>;
+  readonly variantClones: Map<THREE.Material, Map<string, THREE.Material>>;
+  readonly variantSource: Map<
+    THREE.Material,
+    { readonly source: THREE.Material; readonly sig: string }
+  >;
+  readonly ownedVariants: Set<THREE.Material>;
+  readonly variantOwners: Map<THREE.Material, Set<THREE.Object3D>>;
+  readonly rootVariants: Map<THREE.Object3D, Set<THREE.Material>>;
+  readonly sourceListeners: Map<THREE.Material, () => void>;
+}
+
+function createWetVariantStore(): WetVariantStore {
+  return {
+    assignedSig: new Map(),
+    variantClones: new Map(),
+    variantSource: new Map(),
+    ownedVariants: new Set(),
+    variantOwners: new Map(),
+    rootVariants: new Map(),
+    sourceListeners: new Map(),
+  };
+}
+
+function trackVariantOwner(
+  store: WetVariantStore,
+  ownerRoot: THREE.Object3D,
+  variant: THREE.Material,
+): void {
+  let owners = store.variantOwners.get(variant);
+  if (!owners) {
+    owners = new Set<THREE.Object3D>();
+    store.variantOwners.set(variant, owners);
+  }
+  owners.add(ownerRoot);
+  let owned = store.rootVariants.get(ownerRoot);
+  if (!owned) {
+    owned = new Set<THREE.Material>();
+    store.rootVariants.set(ownerRoot, owned);
+  }
+  owned.add(variant);
+}
+
+function watchSourceDispose(store: WetVariantStore, source: THREE.Material): void {
+  if (store.sourceListeners.has(source)) return;
+  const onDispose = (): void => {
+    store.assignedSig.delete(source);
+    store.variantClones.delete(source);
+    store.sourceListeners.delete(source);
+  };
+  source.addEventListener('dispose', onDispose);
+  store.sourceListeners.set(source, onDispose);
+}
+
+function releaseVariantRoot(store: WetVariantStore, ownerRoot: THREE.Object3D): void {
+  const used = store.rootVariants.get(ownerRoot);
+  if (!used) return;
+  store.rootVariants.delete(ownerRoot);
+  for (const mat of used) {
+    const owners = store.variantOwners.get(mat);
+    owners?.delete(ownerRoot);
+    if (owners && owners.size > 0) continue;
+    store.variantOwners.delete(mat);
+    store.ownedVariants.delete(mat);
+    store.assignedSig.delete(mat);
+    const srcInfo = store.variantSource.get(mat);
+    if (srcInfo) {
+      store.variantSource.delete(mat);
+      const bySig = store.variantClones.get(srcInfo.source);
+      if (bySig && bySig.get(srcInfo.sig) === mat) {
+        bySig.delete(srcInfo.sig);
+        if (bySig.size === 0) store.variantClones.delete(srcInfo.source);
+      }
+    }
+    mat.dispose();
+  }
+}
+
+function disposeAllOwnedVariants(store: WetVariantStore): void {
+  for (const [source, listener] of store.sourceListeners) {
+    source.removeEventListener('dispose', listener);
+  }
+  store.sourceListeners.clear();
+  for (const mat of [...store.ownedVariants]) mat.dispose();
+  store.ownedVariants.clear();
+  store.assignedSig.clear();
+  store.variantClones.clear();
+  store.variantSource.clear();
+  store.variantOwners.clear();
+  store.rootVariants.clear();
 }
 
 // CSM.setupMaterial() keeps a strong map entry (material + compiled uniforms) until the CSM
@@ -288,6 +511,7 @@ function bindAerialWorldMaterial(
   if (ud.__ashfoxAerialBound && ud.__ashfoxCsm === csm) return;
   const baseCompile = ud.__ashfoxBaseCompile;
   const baseKey = ud.__ashfoxBaseKey;
+  const entityRef = ud.__ashfoxEntityWetExposureRef;
   if (csm) {
     csm.setupMaterial(std);
     std.addEventListener('dispose', releaseAerialCsm);
@@ -300,7 +524,7 @@ function bindAerialWorldMaterial(
     compile: (shader, r) => {
       if (baseCompile && baseCompile !== csmCompile) baseCompile.call(std, shader, r);
       if (csmCompile) csmCompile.call(std, shader, r);
-      injectAerialShader(shader, au, wu);
+      injectAerialShader(shader, au, wu, entityRef);
     },
   });
   ud.__ashfoxAerialBound = true;
@@ -312,12 +536,13 @@ function cloneSkyAccessMaterial(
   source: THREE.MeshStandardMaterial,
   hasSky: boolean,
   wetMode: WetExposureMode,
+  entityRef?: AshfoxEntityWetExposureRef,
 ) {
   const clone = source.clone();
   const { state, baseData } = splitAerialMaterialState(source.userData);
   // Three's clone omits shader callbacks and serializes userData. Keep the terrain
   // array binding live, then let the atmosphere install fresh callbacks on the variant.
-  clone.userData = baseData;
+  clone.userData = entityRef ? { ...baseData, __ashfoxEntityWetExposureRef: entityRef } : baseData;
   const hooks = threeAdapter().materialHooks;
   const authored = hooks.read(source);
   hooks.install(clone, {
@@ -331,10 +556,11 @@ function cloneSkyAccessMaterial(
 
 function resolveSkyAccessMaterials(
   mesh: THREE.Mesh,
-  assignedSig: Map<THREE.Material, string>,
-  variantClones: Map<THREE.Material, Map<string, THREE.Material>>,
+  ownerRoot: THREE.Object3D,
+  store: WetVariantStore,
 ): THREE.Material[] {
   const hasSky = Boolean(mesh.geometry?.getAttribute('_sky_access'));
+  const entityRef = readMeshEntityExposureRef(mesh);
   const raw = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
   let replaced = false;
   const out = raw.map((m) => {
@@ -342,29 +568,50 @@ function resolveSkyAccessMaterials(
     if (!m || !std.isMeshStandardMaterial) return m;
     const wetMode = meshWetMode(mesh, std);
     const sig = `${hasSky ? 1 : 0}|${wetMode}`;
-    const existingSig = assignedSig.get(m);
+    if (wetMode === 'dyn' && entityRef) {
+      const matUd = std.userData as AerialMaterialState;
+      if (store.ownedVariants.has(m) && matUd.__ashfoxEntityWetExposureRef === entityRef) {
+        trackVariantOwner(store, ownerRoot, m);
+        return m;
+      }
+      const clone = cloneSkyAccessMaterial(std, hasSky, 'dyn', entityRef);
+      store.ownedVariants.add(clone);
+      store.assignedSig.set(clone, sig);
+      trackVariantOwner(store, ownerRoot, clone);
+      replaced = true;
+      return clone;
+    }
+    const existingSig = store.assignedSig.get(m);
     const curSig = `${std.defines?.ASHFOX_HAS_SKY_ACCESS ? 1 : 0}|${materialWetMode(std)}`;
-    if (existingSig === sig) return m;
+    if (existingSig === sig) {
+      if (store.ownedVariants.has(m)) trackVariantOwner(store, ownerRoot, m);
+      return m;
+    }
     if (
       !existingSig &&
       (curSig === sig || !(std.userData as AerialMaterialState).__ashfoxAerialBound)
     ) {
       std.defines = { ...std.defines };
       applySkyDefines(std.defines, hasSky, wetMode);
-      assignedSig.set(m, sig);
+      store.assignedSig.set(m, sig);
+      watchSourceDispose(store, m);
       return m;
     }
-    let bySig = variantClones.get(m);
+    watchSourceDispose(store, m);
+    let bySig = store.variantClones.get(m);
     if (!bySig) {
       bySig = new Map<string, THREE.Material>();
-      variantClones.set(m, bySig);
+      store.variantClones.set(m, bySig);
     }
     let clone = bySig.get(sig);
     if (!clone) {
       clone = cloneSkyAccessMaterial(std, hasSky, wetMode);
       bySig.set(sig, clone);
-      assignedSig.set(clone, sig);
+      store.variantSource.set(clone, { source: m, sig });
+      store.ownedVariants.add(clone);
+      store.assignedSig.set(clone, sig);
     }
+    trackVariantOwner(store, ownerRoot, clone);
     replaced = true;
     return clone;
   });
@@ -545,8 +792,11 @@ export function createAshfoxWorldAtmosphere(
   const wetnessTuning = options?.wetnessTuning ?? WETNESS_TUNING;
   const wetness =
     options?.wetnessController ?? new WetnessController(DEFAULT_WETNESS_STATE, WETNESS_DYNAMICS);
-  const wetnessUniforms = createWetnessUniforms(wetnessTuning);
+  const emptyShoreTex = createEmptyShoreTexture();
+  let ownedShoreTex: THREE.DataTexture | null = null;
+  const wetnessUniforms = createWetnessUniforms(wetnessTuning, emptyShoreTex);
   syncWetnessUniforms(wetnessUniforms, wetness);
+  const variantStore = createWetVariantStore();
   const sunDir = new THREE.Vector3(0, 1, 0);
   const lightDir = new THREE.Vector3(0, 1, 0);
   const sunColor = new THREE.Color('#fff5e4');
@@ -625,12 +875,10 @@ export function createAshfoxWorldAtmosphere(
     });
     syncWorldFloraSunDir(root, sunDir);
     const bound = new Set<THREE.Material>();
-    const assignedSig = new Map<THREE.Material, string>();
-    const variantClones = new Map<THREE.Material, Map<string, THREE.Material>>();
     root.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh) return;
-      const mats = resolveSkyAccessMaterials(mesh, assignedSig, variantClones);
+      const mats = resolveSkyAccessMaterials(mesh, root, variantStore);
       const names = `${mesh.parent?.name || ''} ${mesh.name} ${mats.map((m) => m?.name || '').join(' ')}`;
       mesh.castShadow = resolveMeshCastShadow(mesh, mats, names);
       mesh.receiveShadow = !mats.some((m) => m?.blending === THREE.AdditiveBlending);
@@ -865,10 +1113,14 @@ export function createAshfoxWorldAtmosphere(
     prepareRoot: (root) => {
       if (attached) prepareMeshes(root);
     },
+    releaseRoot: (root) => {
+      releaseVariantRoot(variantStore, root);
+    },
     detach() {
       enabled = false;
       applyEnabled();
       attached = false;
+      disposeAllOwnedVariants(variantStore);
       sunShafts?.dispose();
       sunShafts = undefined;
       worldRoot = null;
@@ -945,8 +1197,25 @@ export function createAshfoxWorldAtmosphere(
     setRainTarget: (intensity: number) => {
       wetness.setTargetRain(intensity);
     },
-    setWaterLevel: (waterY: number) => {
-      wetnessUniforms.uAshfoxWaterLevel.value = Number.isFinite(waterY) ? waterY : NO_WATER_LEVEL_Y;
+    setShoreGrid: (grid: AshfoxWaterElevationGrid | null) => {
+      ownedShoreTex?.dispose();
+      ownedShoreTex = null;
+      const packed = packShoreGridTexture(grid);
+      if (!packed) {
+        wetnessUniforms.uAshfoxShoreMap.value = emptyShoreTex;
+        wetnessUniforms.uAshfoxShoreBounds.value.set(0, 0, 0, 0);
+        wetnessUniforms.uAshfoxShoreRange.value.set(0, 1, 0, 0);
+        return;
+      }
+      ownedShoreTex = packed.texture;
+      wetnessUniforms.uAshfoxShoreMap.value = packed.texture;
+      wetnessUniforms.uAshfoxShoreBounds.value.set(
+        packed.minX,
+        packed.minZ,
+        packed.invSpanX,
+        packed.invSpanZ,
+      );
+      wetnessUniforms.uAshfoxShoreRange.value.set(packed.minH, packed.spanH, 1, 0);
     },
     syncWetness: () => {
       syncWetnessUniforms(wetnessUniforms, wetness);
@@ -973,6 +1242,9 @@ export function createAshfoxWorldAtmosphere(
     getSunColor: () => sunColor.clone(),
     dispose() {
       this.detach();
+      ownedShoreTex?.dispose();
+      ownedShoreTex = null;
+      emptyShoreTex.dispose();
       group.removeFromParent();
       sky.geometry.dispose();
       skyMat.dispose();

@@ -2,6 +2,7 @@ import type * as THREE from 'three';
 import type { AshfoxCameraTarget } from './types';
 import type { AshfoxWorldLifeMeta } from './worldLife';
 import type { AshfoxSubChunkData } from './worldSubQuery';
+import type { AshfoxWaterElevationGrid } from './worldWaterMath';
 import type { WorldHeightField, WorldManifestWire } from '../../spec/worldManifest';
 import type { LookQualityTier } from '../../spec/look';
 import type { AshfoxWetnessState } from '../../spec/wetness';
@@ -12,7 +13,9 @@ export interface AshfoxWetnessUniforms {
   readonly uAshfoxPuddleCoverage: { value: number };
   readonly uAshfoxRippleTime: { value: number };
   readonly uAshfoxReflectionTier: { value: number };
-  readonly uAshfoxWaterLevel: { value: number };
+  readonly uAshfoxShoreMap: { value: THREE.DataTexture };
+  readonly uAshfoxShoreBounds: { value: THREE.Vector4 };
+  readonly uAshfoxShoreRange: { value: THREE.Vector4 };
   readonly uAshfoxWetTuning: { value: THREE.Vector4 };
   readonly uAshfoxWetRipple: { value: THREE.Vector4 };
 }
@@ -45,6 +48,7 @@ export interface AshfoxWorldWaterEnv {
 export interface AshfoxWorldAtmosphere {
   attach(root: THREE.Object3D, camera?: THREE.Camera): void;
   prepareRoot(root: THREE.Object3D): void;
+  releaseRoot(root: THREE.Object3D): void;
   detach(): void;
   setEnabled(next: boolean): boolean;
   update(camera?: THREE.Camera, delta?: number): void;
@@ -61,7 +65,7 @@ export interface AshfoxWorldAtmosphere {
   setWetness(partial: Partial<AshfoxWetnessState>): AshfoxWetnessState;
   getWetness(): AshfoxWetnessState;
   setRainTarget(intensity: number): void;
-  setWaterLevel(waterY: number): void;
+  setShoreGrid(grid: AshfoxWaterElevationGrid | null): void;
   syncWetness(): void;
   getWetnessUniforms(): AshfoxWetnessUniforms;
   getWaterEnv(): AshfoxWorldWaterEnv;
@@ -329,6 +333,7 @@ export interface AshfoxWorldHandle {
   setWetness(partial: Partial<AshfoxWetnessState>): AshfoxWetnessState;
   getWetness(): AshfoxWetnessState;
   queryWetExposureAt(wx: number, wy: number, wz: number): number;
+  bindDynamicEntity(entityRoot: THREE.Object3D): () => void;
   getActiveNightLights(): readonly AshfoxWorldNightLight[];
   getActiveSubterraneanLights(): readonly AshfoxWorldNightLight[];
   setWaterMaterial(material: THREE.Material): void;

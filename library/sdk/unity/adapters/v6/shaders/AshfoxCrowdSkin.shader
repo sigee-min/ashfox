@@ -107,6 +107,19 @@ Shader "Ashfox/CrowdBatLit"
         return wetMask * vertical * viewFresnel * gain;
       }
 
+      float ashfoxWetShoreMask(float worldY, float localWaterY, float shoreProximity, float upFacing, float skyExposure, float dryCutoff) {
+        if (shoreProximity <= 0.001 || skyExposure <= dryCutoff) {
+          return 0.0;
+        }
+        float shoreH = worldY - localWaterY;
+        if (shoreH < -0.05 || shoreH > 0.35) {
+          return 0.0;
+        }
+        float heightFade = 1.0 - smoothstep(0.0, 0.35, max(shoreH, 0.0));
+        float expFade = smoothstep(dryCutoff, 1.0, skyExposure);
+        return saturate(shoreProximity) * heightFade * 0.85 * smoothstep(0.05, 0.45, upFacing) * expFade;
+      }
+
       void ashfoxApplyWetnessPbr(inout float3 albedo, inout float roughness, inout float3 normal, float wetMask, float puddleMask, float porosity, float4 darkenDropMinFlatten) {
         if (wetMask <= 0.0 && puddleMask <= 0.0) {
           return;
@@ -151,7 +164,7 @@ Shader "Ashfox/CrowdBatLit"
           AccumBone((int)v.joints.w, v.weights.w, r0, r1, frac(fr), p4, ln, ap, an);
           lp = ap; float nl = length(an); if (nl > 0.00001) ln = an / nl;
         }
-        o.pos = UnityObjectToClipPos(float4(lp, 1.0)); o.uv = v.uv; o.normal = UnityObjectToWorldNormal(ln); o.worldPos = mul(unity_ObjectToWorld, float4(lp, 1.0)).xyz; o.vSkyExposure = 1.0; return o;
+        o.pos = UnityObjectToClipPos(float4(lp, 1.0)); o.uv = v.uv; o.normal = UnityObjectToWorldNormal(ln); o.worldPos = mul(unity_ObjectToWorld, float4(lp, 1.0)).xyz; o.vSkyExposure = saturate(st.z); return o;
       }
       fixed4 frag(v2f i) : SV_Target {
         fixed4 col = tex2D(_MainTex, i.uv) * _Color;

@@ -51,7 +51,7 @@
             int id = _nextId++; var clip = !string.IsNullOrEmpty(clipName) && _clips.TryGetValue(clipName, out var found) ? found : _defaultClip;
             _slots[id] = _matrices.Count; _ids.Add(id); _matrices.Add(matrix);
             _clipVecs.Add(clip != null ? new Vector4(clip.StartRow, clip.FrameCount, clip.DurationSeconds, clip.Loop ? 1f : 0f) : Vector4.zero);
-            _stateVecs.Add(new Vector4(_time, 1f, 0f, 0f));
+            _stateVecs.Add(new Vector4(_time, 1f, 1f, 0f));
             return id;
         }
 
@@ -61,11 +61,33 @@
             _matrices[slot] = matrix; return true;
         }
 
+        public bool SetWetExposure(int id, float exposure)
+        {
+            if (!_slots.TryGetValue(id, out var slot)) return false;
+            var s = _stateVecs[slot];
+            s.z = Mathf.Clamp01(exposure);
+            _stateVecs[slot] = s;
+            return true;
+        }
+
+        public void SyncWetExposure(Func<Vector3, float> queryExposure)
+        {
+            if (_disposed || queryExposure == null) return;
+            for (int i = 0; i < _matrices.Count; i++)
+            {
+                var c = _matrices[i].GetColumn(3);
+                var s = _stateVecs[i];
+                s.z = Mathf.Clamp01(queryExposure(new Vector3(c.x, c.y + 0.9f, c.z)));
+                _stateVecs[i] = s;
+            }
+        }
+
         public bool Play(int id, string clipName, bool? loop = null, float phase = 0f, float speed = 1f)
         {
             if (!_slots.TryGetValue(id, out var slot) || !_clips.TryGetValue(clipName, out var clip)) return false;
             _clipVecs[slot] = new Vector4(clip.StartRow, clip.FrameCount, clip.DurationSeconds, (loop ?? clip.Loop) ? 1f : 0f);
-            _stateVecs[slot] = new Vector4(_time - phase, speed, 0f, 0f); return true;
+            float exp = _stateVecs[slot].z;
+            _stateVecs[slot] = new Vector4(_time - phase, speed, exp, 0f); return true;
         }
 
         public bool Remove(int id)
@@ -166,6 +188,44 @@ namespace Ashfox.Runtime
         public AshfoxHitZoneEntry GetHitZone(Collider collider) => LifecycleState == "alive" && collider != null && _hitZones.TryGetValue(collider, out var hz) ? hz : null;
         public void RegisterDamageStatePrefab(string state, GameObject prefab) => _damagePrefabs[state] = prefab;
         public void ScheduleCue(float time, string name, string anchor = "") => _timedCues.Add((time, name, anchor));
+        public float WetExposure { get; private set; } = 1f;
+        private readonly List<Material> _ownedWetMats = new List<Material>();
+        private readonly Dictionary<Material, Material> _wetMatMap = new Dictionary<Material, Material>();
+
+        public float SyncWetExposure(Func<Vector3, float> queryExposure)
+        {
+            if (LifecycleState == "disposed" || queryExposure == null) return WetExposure;
+            var pos = transform.position;
+            WetExposure = Mathf.Clamp01(queryExposure(new Vector3(pos.x, pos.y + 0.9f, pos.z)));
+            ApplyWetExposureToRenderers(WetExposure);
+            foreach (var eq in _equipped.Values) if (eq != null) eq.SyncWetExposure(queryExposure);
+            return WetExposure;
+        }
+
+        private void ApplyWetExposureToRenderers(float exposure)
+        {
+            foreach (var r in GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+                var mats = r.sharedMaterials;
+                bool changed = false;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    var m = mats[i];
+                    if (m == null || !m.HasProperty("_AshfoxEntitySkyExposure")) continue;
+                    if (!_wetMatMap.TryGetValue(m, out var owned) || owned == null)
+                    {
+                        owned = new Material(m) { name = m.name + "_actor_wet" };
+                        _wetMatMap[m] = owned;
+                        _wetMatMap[owned] = owned;
+                        _ownedWetMats.Add(owned);
+                    }
+                    owned.SetFloat("_AshfoxEntitySkyExposure", exposure);
+                    if (mats[i] != owned) { mats[i] = owned; changed = true; }
+                }
+                if (changed) r.sharedMaterials = mats;
+            }
+        }
 
         public bool TickAnimation(float dt, float distanceSq, int frameIndex)
         {
@@ -501,6 +561,9 @@ namespace Ashfox.Runtime
         private void OnDestroy()
         {
             LifecycleState = "disposed";
+            for (int i = 0; i < _ownedWetMats.Count; i++) if (_ownedWetMats[i] != null) Destroy(_ownedWetMats[i]);
+            _ownedWetMats.Clear();
+            _wetMatMap.Clear();
             if (_runtime == null) return;
             _runtime.ReturnAudioSource(_oneShotSource); _oneShotSource = null;
             foreach (var source in _loopSources.Values) _runtime.ReturnAudioSource(source);

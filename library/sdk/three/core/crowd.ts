@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { threeAdapter, type ThreeProgramHook } from './adapter';
 import { INSTANCE_SCRATCH, isSecondaryLod, type AshfoxTemplate } from './assets';
 import { splitAerialMaterialState } from './helpers';
+import { ensureInstancedWetExposureAttr } from './worldWetExposure';
 import type {
   AshfoxCrowdClipMeta,
   AshfoxCrowdHandle,
@@ -233,6 +234,7 @@ export function createCrowdGroup(
       inst.count = capacity;
       inst.castShadow = true;
       inst.receiveShadow = true;
+      ensureInstancedWetExposureAttr(inst);
       if (hasSkin) {
         const [depth, distance] = createCrowdShadowMaterials(surface, binding);
         inst.customDepthMaterial = depth;

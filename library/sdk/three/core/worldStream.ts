@@ -360,6 +360,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     );
     loaded.delete(key);
     deps.unbindWindowMaterials(entry.handle.root);
+    deps.getAtmosphere()?.releaseRoot(entry.handle.root);
     entry.handle.root.removeFromParent();
     templates.release(entry.template);
     templates.invalidate(entry.url);

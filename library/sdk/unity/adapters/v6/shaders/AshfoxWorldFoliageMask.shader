@@ -7,6 +7,7 @@ Shader "Ashfox/WorldFoliageMask"
         _Cutoff ("Alpha Cutoff", Range(0, 1)) = 0.5
         _FloraAmp ("Flora Amp", Float) = 0.09
         _FloraFreq ("Flora Freq", Float) = 1.45
+        _AshfoxHasSkyExposure ("Has Sky Exposure", Float) = 0
     }
     SubShader
     {
@@ -29,6 +30,7 @@ Shader "Ashfox/WorldFoliageMask"
                 float _Cutoff;
                 float _FloraAmp;
                 float _FloraFreq;
+                float _AshfoxHasSkyExposure;
             CBUFFER_END
 
             float _AshfoxFloraTime;
@@ -44,7 +46,6 @@ Shader "Ashfox/WorldFoliageMask"
             float _AshfoxSubZoneCount;
             float4 _AshfoxSubZonesXZ[16];
             float4 _AshfoxSubZonesY[16];
-            float _AshfoxHasSkyExposure;
             float uAshfoxRainIntensity;
             float uAshfoxSurfaceWetness;
             float uAshfoxPuddleCoverage;
@@ -125,6 +126,19 @@ Shader "Ashfox/WorldFoliageMask"
               return wetMask * vertical * viewFresnel * gain;
             }
 
+            float ashfoxWetShoreMask(float worldY, float localWaterY, float shoreProximity, float upFacing, float skyExposure, float dryCutoff) {
+              if (shoreProximity <= 0.001 || skyExposure <= dryCutoff) {
+                return 0.0;
+              }
+              float shoreH = worldY - localWaterY;
+              if (shoreH < -0.05 || shoreH > 0.35) {
+                return 0.0;
+              }
+              float heightFade = 1.0 - smoothstep(0.0, 0.35, max(shoreH, 0.0));
+              float expFade = smoothstep(dryCutoff, 1.0, skyExposure);
+              return saturate(shoreProximity) * heightFade * 0.85 * smoothstep(0.05, 0.45, upFacing) * expFade;
+            }
+
             void ashfoxApplyWetnessPbr(inout float3 albedo, inout float roughness, inout float3 normal, float wetMask, float puddleMask, float porosity, float4 darkenDropMinFlatten) {
               if (wetMask <= 0.0 && puddleMask <= 0.0) {
                 return;
@@ -164,6 +178,7 @@ Shader "Ashfox/WorldFoliageMask"
                 float3 normal : NORMAL;
                 float2 uv : TEXCOORD0;
                 float2 uv1 : TEXCOORD1;
+                float2 uv2 : TEXCOORD2;
                 fixed4 color : COLOR;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
@@ -253,7 +268,7 @@ Shader "Ashfox/WorldFoliageMask"
                 float fogFactor = unity_FogParams.x * aerialDist;
                 float expFog = 1.0 - exp2(-(fogFactor * fogFactor));
                 o.vAshfoxAerial = float4(scatterCol, clamp(max(rayleighT, expFog), 0.0, 0.96));
-                o.vSkyExposure = _AshfoxHasSkyExposure > 0.5 ? saturate(v.color.a) : 1.0;
+                o.vSkyExposure = _AshfoxHasSkyExposure > 0.5 ? saturate(v.uv2.x) : 1.0;
                 return o;
             }
 

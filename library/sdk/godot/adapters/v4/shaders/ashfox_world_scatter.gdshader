@@ -98,6 +98,19 @@ float ashfoxWetVerticalSheen(float wetMask, float upFacing, float viewFresnel, f
   return wetMask * vertical * viewFresnel * gain;
 }
 
+float ashfoxWetShoreMask(float worldY, float localWaterY, float shoreProximity, float upFacing, float skyExposure, float dryCutoff) {
+  if (shoreProximity <= 0.001 || skyExposure <= dryCutoff) {
+    return 0.0;
+  }
+  float shoreH = worldY - localWaterY;
+  if (shoreH < -0.05 || shoreH > 0.35) {
+    return 0.0;
+  }
+  float heightFade = 1.0 - smoothstep(0.0, 0.35, max(shoreH, 0.0));
+  float expFade = smoothstep(dryCutoff, 1.0, skyExposure);
+  return clamp(shoreProximity, 0.0, 1.0) * heightFade * 0.85 * smoothstep(0.05, 0.45, upFacing) * expFade;
+}
+
 void ashfoxApplyWetnessPbr(inout vec3 albedo, inout float roughness, inout vec3 normal, float wetMask, float puddleMask, float porosity, vec4 darkenDropMinFlatten) {
   if (wetMask <= 0.0 && puddleMask <= 0.0) {
     return;
@@ -172,9 +185,10 @@ void fragment() {
 	float rough = 0.82;
 	vec3 wn = normalize(v_wet_world_norm);
 	float wet_mask = ashfoxWetSkyMask(v_sky_exposure, uAshfoxSurfaceWetness, ASHFOX_WET_DRY_CUTOFF);
+	float puddle_mask = 0.0;
 	if (wet_mask > 0.0) {
 		float cavity = ashfoxValueNoise(v_wet_world_pos.xz * 0.35);
-		float puddle_mask = ashfoxWetPuddleMask(wet_mask, uAshfoxPuddleCoverage, cavity, wn.y);
+		puddle_mask = ashfoxWetPuddleMask(wet_mask, uAshfoxPuddleCoverage, cavity, wn.y);
 		ashfoxApplyWetnessPbr(
 			col,
 			rough,
@@ -194,5 +208,11 @@ void fragment() {
 	}
 	ALBEDO = mix(col, vAshfoxAerial.rgb, vAshfoxAerial.a);
 	NORMAL_MAP = texture(normal_tex, UV).rgb;
+	if (puddle_mask > 0.001) {
+		float flatten = clamp(puddle_mask * ASHFOX_WET_NORMAL_FLATTEN, 0.0, 1.0);
+		NORMAL_MAP_DEPTH = 1.0 - flatten;
+		vec3 wet_view_n = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
+		NORMAL = normalize(mix(NORMAL, wet_view_n, flatten));
+	}
 	ROUGHNESS = rough;
 }

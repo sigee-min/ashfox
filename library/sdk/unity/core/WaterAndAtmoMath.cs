@@ -87,6 +87,171 @@
                 }
             return float.IsNaN(best) ? _waterPlaneY : best;
         }
+        private void RebuildShoreMapTexture()
+        {
+            if (!_hasWaterGridData || _waterGridY == null || _waterGridW <= 0)
+            {
+                if (_shoreTex != null) { UnityEngine.Object.Destroy(_shoreTex); _shoreTex = null; }
+                _shoreBounds = Vector4.zero;
+                _shoreRange = new Vector4(0f, 1f, 0f, 0f);
+                PushWetnessGlobals();
+                return;
+            }
+            int w = _waterGridW;
+            float minH = float.PositiveInfinity, maxH = float.NegativeInfinity;
+            for (int i = 0; i < w * w; i++)
+            {
+                float wy = _waterGridY[i];
+                if (float.IsNaN(wy)) continue;
+                if (wy < minH) minH = wy;
+                if (wy > maxH) maxH = wy;
+            }
+            if (float.IsInfinity(minH))
+            {
+                if (_shoreTex != null) { UnityEngine.Object.Destroy(_shoreTex); _shoreTex = null; }
+                _shoreBounds = Vector4.zero;
+                _shoreRange = new Vector4(0f, 1f, 0f, 0f);
+                PushWetnessGlobals();
+                return;
+            }
+            minH -= 1f; maxH += 1f;
+            float spanH = Mathf.Max(1f, maxH - minH);
+            if (_shoreTex == null || _shoreTex.width != w || _shoreTex.height != w)
+            {
+                if (_shoreTex != null) UnityEngine.Object.Destroy(_shoreTex);
+                _shoreTex = new Texture2D(w, w, TextureFormat.RGBA32, false, true)
+                {
+                    name = "AshfoxShoreMap",
+                    filterMode = FilterMode.Point,
+                    wrapMode = TextureWrapMode.Clamp,
+                };
+            }
+            var pixels = new Color32[w * w];
+            int[] dx = { -1, 1, 0, 0, -1, 1, -1, 1 };
+            int[] dz = { 0, 0, -1, 1, -1, -1, 1, 1 };
+            float[] dw = { 1f, 1f, 1f, 1f, 0.72f, 0.72f, 0.72f, 0.72f };
+            for (int gz = 0; gz < w; gz++)
+            {
+                for (int gx = 0; gx < w; gx++)
+                {
+                    int idx = gz * w + gx;
+                    float wy = _waterGridY[idx];
+                    float prox = 0f;
+                    if (!float.IsNaN(wy)) prox = 1f;
+                    else
+                    {
+                        wy = float.NegativeInfinity;
+                        for (int k = 0; k < 8; k++)
+                        {
+                            int nx = gx + dx[k], nz = gz + dz[k];
+                            if (nx < 0 || nx >= w || nz < 0 || nz >= w) continue;
+                            float nw = _waterGridY[nz * w + nx];
+                            if (float.IsNaN(nw)) continue;
+                            if (dw[k] > prox || (dw[k] == prox && nw > wy)) { prox = dw[k]; wy = nw; }
+                        }
+                    }
+                    byte r = 0, g = 0, b = 0;
+                    if (prox > 0f && !float.IsInfinity(wy))
+                    {
+                        int q = Mathf.Clamp(Mathf.RoundToInt(Mathf.Clamp01((wy - minH) / spanH) * 65535f), 0, 65535);
+                        r = (byte)((q >> 8) & 0xFF);
+                        g = (byte)(q & 0xFF);
+                        b = (byte)Mathf.Clamp(Mathf.RoundToInt(prox * 255f), 0, 255);
+                    }
+                    pixels[idx] = new Color32(r, g, b, 255);
+                }
+            }
+            _shoreTex.SetPixels32(pixels);
+            _shoreTex.Apply(false, false);
+            float half = Mathf.Max(4f, Manifest.size) * 0.5f;
+            float invSpan = 1f / Mathf.Max(1e-4f, w * 4f);
+            _shoreBounds = new Vector4(-half, -half, invSpan, invSpan);
+            _shoreRange = new Vector4(minH, spanH, 1f, 0f);
+            PushWetnessGlobals();
+        }
+        private sealed class AshfoxShelterGrid { public float minX, minZ, cellSize; public int cols, rows; public float[] maxTopY; }
+        private static AshfoxShelterGrid BuildChunkShelterGrid(AshfoxWorldBoxCollider[] colliders)
+        {
+            if (colliders == null || colliders.Length == 0) return null;
+            float minX = float.PositiveInfinity, maxX = float.NegativeInfinity, minZ = float.PositiveInfinity, maxZ = float.NegativeInfinity;
+            int count = 0;
+            for (int i = 0; i < colliders.Length; i++)
+            {
+                var c = colliders[i];
+                if (c == null || (c.kind != "structure" && c.kind != "overhang" && c.kind != "bridge")) continue;
+                if (c.min == null || c.max == null || c.min.Length < 3 || c.max.Length < 3) continue;
+                count++;
+                if (c.min[0] < minX) minX = c.min[0]; if (c.max[0] > maxX) maxX = c.max[0];
+                if (c.min[2] < minZ) minZ = c.min[2]; if (c.max[2] > maxZ) maxZ = c.max[2];
+            }
+            if (count == 0) return null;
+            float span = Mathf.Max(Mathf.Max(0.5f, maxX - minX), Mathf.Max(0.5f, maxZ - minZ));
+            float cellSize = Mathf.Max(0.5f, Mathf.Ceil((span / 128f) * 2f) * 0.5f);
+            float originX = Mathf.Floor(minX / cellSize) * cellSize;
+            float originZ = Mathf.Floor(minZ / cellSize) * cellSize;
+            int cols = Math.Max(1, Mathf.CeilToInt((maxX - originX) / cellSize));
+            int rows = Math.Max(1, Mathf.CeilToInt((maxZ - originZ) / cellSize));
+            var tops = new float[cols * rows];
+            for (int i = 0; i < tops.Length; i++) tops[i] = float.NegativeInfinity;
+            for (int i = 0; i < colliders.Length; i++)
+            {
+                var c = colliders[i];
+                if (c == null || (c.kind != "structure" && c.kind != "overhang" && c.kind != "bridge")) continue;
+                if (c.min == null || c.max == null || c.min.Length < 3 || c.max.Length < 3) continue;
+                int gx0 = Mathf.Clamp(Mathf.FloorToInt((c.min[0] - originX) / cellSize), 0, cols - 1);
+                int gx1 = Mathf.Clamp(Mathf.FloorToInt((c.max[0] - 1e-4f - originX) / cellSize), 0, cols - 1);
+                int gz0 = Mathf.Clamp(Mathf.FloorToInt((c.min[2] - originZ) / cellSize), 0, rows - 1);
+                int gz1 = Mathf.Clamp(Mathf.FloorToInt((c.max[2] - 1e-4f - originZ) / cellSize), 0, rows - 1);
+                if (gx1 < gx0) gx0 = gx1 = Mathf.Clamp(Mathf.FloorToInt(((c.min[0] + c.max[0]) * 0.5f - originX) / cellSize), 0, cols - 1);
+                if (gz1 < gz0) gz0 = gz1 = Mathf.Clamp(Mathf.FloorToInt(((c.min[2] + c.max[2]) * 0.5f - originZ) / cellSize), 0, rows - 1);
+                float topY = c.max[1];
+                for (int gz = gz0; gz <= gz1; gz++)
+                {
+                    int rowOff = gz * cols;
+                    for (int gx = gx0; gx <= gx1; gx++) if (topY > tops[rowOff + gx]) tops[rowOff + gx] = topY;
+                }
+            }
+            return new AshfoxShelterGrid { minX = originX, minZ = originZ, cellSize = cellSize, cols = cols, rows = rows, maxTopY = tops };
+        }
+        private static bool IsShelterColOpen(AshfoxShelterGrid g, int gx, int gz, float y) =>
+            gx < 0 || gx >= g.cols || gz < 0 || gz >= g.rows || g.maxTopY[gz * g.cols + gx] < y + 0.35f;
+        public float QueryWetExposureAt(Vector3 worldPos)
+        {
+            float wx = AshfoxGltfSpace.ToGltfX(worldPos.x);
+            float wy = worldPos.y;
+            float wz = worldPos.z;
+            float half = Manifest.size * 0.5f;
+            int cx = Mathf.FloorToInt((wx + half) / Manifest.chunkSize);
+            int cz = Mathf.FloorToInt((wz + half) / Manifest.chunkSize);
+            if (!_chunks.TryGetValue((cx, cz), out var entry)) return 1f;
+            if (entry.sub != null && entry.sub.subRes > 0)
+            {
+                float ox = -half + cx * Manifest.chunkSize, oz = -half + cz * Manifest.chunkSize;
+                int lx = Mathf.Clamp(Mathf.FloorToInt(((wx - ox) / Manifest.chunkSize) * entry.sub.subRes), 0, entry.sub.subRes - 1);
+                int lz = Mathf.Clamp(Mathf.FloorToInt(((wz - oz) / Manifest.chunkSize) * entry.sub.subRes), 0, entry.sub.subRes - 1);
+                if (entry.sub.byCell.TryGetValue(lz * entry.sub.subRes + lx, out var spans))
+                    for (int i = 0; i < spans.Count; i++)
+                        if (wy >= spans[i].floorY - 0.8f && wy <= spans[i].ceilingY + 0.35f) return 0f;
+            }
+            if (!_shelterGrids.TryGetValue((cx, cz), out var grid))
+            {
+                var meta = FindChunkMeta(cx, cz);
+                grid = BuildChunkShelterGrid(meta?.boxColliders);
+                _shelterGrids[(cx, cz)] = grid;
+            }
+            if (grid == null) return 1f;
+            int gx = Mathf.FloorToInt((wx - grid.minX) / grid.cellSize);
+            int gz = Mathf.FloorToInt((wz - grid.minZ) / grid.cellSize);
+            if (gx < 0 || gx >= grid.cols || gz < 0 || gz >= grid.rows) return 1f;
+            if (grid.maxTopY[gz * grid.cols + gx] < wy + 0.35f) return 1f;
+            float cMinX = grid.minX + gx * grid.cellSize, cMinZ = grid.minZ + gz * grid.cellSize;
+            float minEdge = float.PositiveInfinity;
+            if (IsShelterColOpen(grid, gx - 1, gz, wy)) minEdge = Mathf.Min(minEdge, wx - cMinX);
+            if (IsShelterColOpen(grid, gx + 1, gz, wy)) minEdge = Mathf.Min(minEdge, cMinX + grid.cellSize - wx);
+            if (IsShelterColOpen(grid, gx, gz - 1, wy)) minEdge = Mathf.Min(minEdge, wz - cMinZ);
+            if (IsShelterColOpen(grid, gx, gz + 1, wy)) minEdge = Mathf.Min(minEdge, cMinZ + grid.cellSize - wz);
+            return minEdge < 0.5f ? 0.28f * (1f - Mathf.Max(0f, minEdge) / 0.5f) : 0f;
+        }
 // @ashfox:water-grid-end
 
 // @ashfox:water-and-atmo-start
@@ -94,13 +259,19 @@
         private void ApplyWaterMaterialCached(Material mat)
         {
             if (mat == null) return;
+            if (_waterMaterialMasked != null) { UnityEngine.Object.Destroy(_waterMaterialMasked); _waterMaterialMasked = null; }
             if (_waterMatSet.Add(mat)) _waterMaterials.Add(mat);
             ApplyWaterAtmosphere(mat);
             for (int i = _waterRenderers.Count - 1; i >= 0; i--)
             {
                 var r = _waterRenderers[i];
                 if (r == null) { _waterRenderers.RemoveAt(i); continue; }
-                r.sharedMaterial = mat;
+                var resolved = ResolveWaterMaterialForRenderer(r);
+                if (resolved != null)
+                {
+                    r.sharedMaterial = resolved;
+                    if (_waterMatSet.Add(resolved)) { _waterMaterials.Add(resolved); ApplyWaterAtmosphere(resolved); }
+                }
             }
         }
         public void SetWaterMaterial(Material mat) { _waterMaterial = mat; ApplyWaterMaterialCached(mat); }

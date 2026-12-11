@@ -3,9 +3,9 @@ import type { GltfMesh, GltfNode, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { quaternionFromEuler } from '../spatial';
 import {
-  compilePropPrimitive,
+  attachUniformSkyExposure,
+  compilePropBasePrimitive,
   instanceScale,
-  uniformSkyExposureUv1,
   type ScatterMaterialSlots,
 } from './worldScatter';
 import {
@@ -32,12 +32,15 @@ const vertsOf = (asset: WorldPropAsset): number =>
 /** Vertices a chunk stores less by drawing a group from one shared mesh. */
 const vertsSaved = ([asset, group]: AssetGroup): number => vertsOf(asset) * (group.length - 1);
 
+const exposureBucketOf = (exposure: number): 0 | 1 | 2 =>
+  exposure <= 0.02 ? 0 : exposure >= 0.99 ? 2 : 1;
+
 const groupKeyOf = (
   inst: InstancedWorldProp,
   exposureOf?: (inst: InstancedWorldProp) => number,
 ): string => {
-  const level = exposureOf ? Math.round(exposureOf(inst) * 7) : 7;
-  return `${inst.asset}#${resolvePropVariant(inst)}@${level}`;
+  const bucket = exposureOf ? exposureBucketOf(exposureOf(inst)) : 2;
+  return `${inst.asset}#${resolvePropVariant(inst)}@${bucket}`;
 };
 
 /** Splits off the repeated props worth a GPU-instanced draw of their own; the rest share one. */
@@ -123,7 +126,8 @@ const emitInstancedRoleNode = (
 
 /**
  * Emits `EXT_mesh_gpu_instancing` LOD0/1/2 nodes of a group's opaque faces into their chunk tier
- * lists. Glow faces are not instanced: they join the chunk's single merged emissive draw.
+ * lists, sharing base geometry accessors across exposure splits of the same `(asset, variant)`.
+ * Glow faces are not instanced: they join the chunk's single merged emissive draw.
  */
 export const emitGpuInstancedGroup = (
   asset: WorldPropAsset,
@@ -134,17 +138,21 @@ export const emitGpuInstancedGroup = (
   tierChildren: readonly [number[], number[], number[]],
   mats: ScatterMaterialSlots,
   skyExposure = 1,
+  sharedPrimitives?: Map<string, GltfPrimitive>,
 ): number => {
   const variant = group.length > 0 ? resolvePropVariant(group[0]!) : 0;
-  const { trunk } = resolvePropBundle(asset, variant);
+  const geomKey = `${asset}#${variant}`;
+  let basePrim = sharedPrimitives?.get(geomKey);
+  if (!basePrim) {
+    const { trunk } = resolvePropBundle(asset, variant);
+    basePrim = compilePropBasePrimitive(writer, trunk, mats.solid);
+    sharedPrimitives?.set(geomKey, basePrim);
+  }
   const attributes = buildGroupAttributes(group, writer);
-  const primitive = compilePropPrimitive(
-    writer,
-    trunk,
-    mats.solid,
-    uniformSkyExposureUv1(trunk.positions.length / 3, skyExposure),
-  );
-  const tag = variant > 0 ? `${asset}_v${variant}` : asset;
+  const primitive = attachUniformSkyExposure(writer, basePrim, skyExposure);
+  const bucket = exposureBucketOf(skyExposure);
+  const baseTag = variant > 0 ? `${asset}_v${variant}` : asset;
+  const tag = bucket < 2 ? `${baseTag}_e${bucket}` : baseTag;
   for (const tier of [0, 1, 2] as const) {
     const suffix = tier === 0 ? '' : `_LOD${tier}`;
     tierChildren[tier].push(

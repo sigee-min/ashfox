@@ -344,6 +344,29 @@ const emitRegionVolume = (
         lightBake,
       );
 
+const emitRegionFlora = (
+  product: WorldProduct,
+  scratch: ChunkColumnScratch,
+  originX: number,
+  originZ: number,
+  actualStep: number,
+  n: number,
+  downsample: RegionDownsample | undefined,
+  options: VoxelRegionOptions,
+): FloraMeshBuffer | null => {
+  if (downsample) return null;
+  const resolved = options.settings ? resolveSettings(options.settings) : DEFAULT_ASHFOX_SETTINGS;
+  return buildChunkFloraMesh(
+    product,
+    scratch,
+    originX,
+    originZ,
+    actualStep,
+    n,
+    resolved.world.floraDensity,
+  );
+};
+
 /** Builds one 3D bitboard greedy-meshed pure-voxel region's terrain/arch/tree mesh, leaf blocks, water, flora, and colliders. */
 export const buildVoxelRegionMesh = (
   product: WorldProduct,
@@ -356,7 +379,6 @@ export const buildVoxelRegionMesh = (
   const { downsample } = options;
   const n = Math.max(1, Math.round(spanM / stepM));
   const actualStep = spanM / n;
-  const resolved = options.settings ? resolveSettings(options.settings) : DEFAULT_ASHFOX_SETTINGS;
   const terrain = createTerrainMeshBuffers();
   const windows = createTerrainMeshBuffers();
   const windowTones: WindowToneBufferMap = {};
@@ -383,18 +405,18 @@ export const buildVoxelRegionMesh = (
     scratch.visited,
     downsample?.mode !== 'min',
     downsample,
+    'skyExposureSampler' in fineOrCoarse ? fineOrCoarse.skyExposureSampler : undefined,
   );
-  const flora = downsample
-    ? null
-    : buildChunkFloraMesh(
-        product,
-        scratch,
-        originX,
-        originZ,
-        actualStep,
-        n,
-        resolved.world.floraDensity,
-      );
+  const flora = emitRegionFlora(
+    product,
+    scratch,
+    originX,
+    originZ,
+    actualStep,
+    n,
+    downsample,
+    options,
+  );
   const hasTones = Object.values(windowTones).some((b) => b && b.indices.length > 0);
   return {
     terrain,

@@ -124,6 +124,7 @@ namespace Ashfox.Runtime
         public string ashfoxRole = "";
         public bool hasCastShadow;
         public bool ashfoxCastShadow = true;
+        public bool ashfoxHasSkyExposure;
     }
 
     [Serializable]
@@ -135,9 +136,66 @@ namespace Ashfox.Runtime
     }
 
     [Serializable]
+    internal sealed class AshfoxGltfPrimitiveAttributes
+    {
+        public int _SKY_EXPOSURE = -1;
+    }
+
+    [Serializable]
+    internal sealed class AshfoxGltfPrimitive
+    {
+        public AshfoxGltfPrimitiveAttributes attributes;
+    }
+
+    [Serializable]
+    internal sealed class AshfoxGltfMesh
+    {
+        public string name = "";
+        public AshfoxGltfPrimitive[] primitives = Array.Empty<AshfoxGltfPrimitive>();
+    }
+
+    [Serializable]
+    internal sealed class AshfoxGltfAccessor
+    {
+        public int bufferView = -1;
+        public int byteOffset;
+        public int componentType = 5126;
+        public int count;
+        public bool normalized;
+    }
+
+    [Serializable]
+    internal sealed class AshfoxGltfMeshoptExt
+    {
+        public int buffer = -1;
+        public int byteOffset;
+        public int byteLength;
+        public int byteStride;
+        public int count;
+        public string mode = "";
+    }
+
+    [Serializable]
+    internal sealed class AshfoxGltfBufferViewExt
+    {
+        public AshfoxGltfMeshoptExt EXT_meshopt_compression;
+    }
+
+    [Serializable]
+    internal sealed class AshfoxGltfBufferView
+    {
+        public int buffer;
+        public int byteOffset;
+        public int byteLength;
+        public int byteStride;
+        public AshfoxGltfBufferViewExt extensions;
+    }
+
+    [Serializable]
     internal sealed class AshfoxGltfNode
     {
         public string name = "";
+        public int mesh = -1;
         public int[] children = Array.Empty<int>();
         public AshfoxGltfNodeExtras extras;
     }
@@ -154,6 +212,9 @@ namespace Ashfox.Runtime
         public int scene;
         public AshfoxGltfScene[] scenes = Array.Empty<AshfoxGltfScene>();
         public AshfoxGltfNode[] nodes = Array.Empty<AshfoxGltfNode>();
+        public AshfoxGltfMesh[] meshes = Array.Empty<AshfoxGltfMesh>();
+        public AshfoxGltfAccessor[] accessors = Array.Empty<AshfoxGltfAccessor>();
+        public AshfoxGltfBufferView[] bufferViews = Array.Empty<AshfoxGltfBufferView>();
     }
 
     internal static class AshfoxWorldBatch
@@ -279,12 +340,231 @@ namespace Ashfox.Runtime
             }
         }
 
+        private static int UnzigzagByte(int v) => (v >> 1) ^ -(v & 1);
+
+        public static byte[] DecodeMeshoptAttributesV0(byte[] src, int srcOffset, int srcLength, int count, int stride)
+        {
+            if (src == null || count <= 0 || stride <= 0 || srcLength < 1 + stride || srcOffset < 0 || srcOffset + srcLength > src.Length) return null;
+            byte hdr = src[srcOffset];
+            if ((hdr & 0xF0) != 0xA0 || (hdr & 0x0F) != 0) return null;
+            int blockSize = Math.Min(256, (8192 / stride) & ~15);
+            if (blockSize <= 0) return null;
+            var dst = new byte[count * stride];
+            var last = new byte[stride];
+            int endOff = srcOffset + srcLength - stride;
+            for (int i = 0; i < stride; i++) last[i] = src[endOff + i];
+            int pos = srcOffset + 1;
+            for (int b = 0; b < count; b += blockSize)
+            {
+                int n = Math.Min(blockSize, count - b);
+                int nAligned = (n + 15) & ~15;
+                int hBytes = ((nAligned >> 4) + 3) >> 2;
+                for (int k = 0; k < stride; k++)
+                {
+                    int hStart = pos;
+                    pos += hBytes;
+                    int prev = last[k];
+                    for (int g = 0; g < nAligned; g += 16)
+                    {
+                        int gIdx = g >> 4;
+                        int bits = (src[hStart + (gIdx >> 2)] >> ((gIdx & 3) * 2)) & 3;
+                        int lim = Math.Min(16, n - g);
+                        if (bits == 0)
+                        {
+                            for (int j = 0; j < lim; j++) dst[(b + g + j) * stride + k] = (byte)prev;
+                        }
+                        else if (bits == 1)
+                        {
+                            int pack = pos; pos += 4;
+                            for (int j = 0; j < 16; j++)
+                            {
+                                int d = (src[pack + (j >> 2)] >> (6 - (j & 3) * 2)) & 3;
+                                if (d == 3) d = src[pos++];
+                                prev = (prev + UnzigzagByte(d)) & 0xFF;
+                                if (j < lim) dst[(b + g + j) * stride + k] = (byte)prev;
+                            }
+                        }
+                        else if (bits == 2)
+                        {
+                            int pack = pos; pos += 8;
+                            for (int j = 0; j < 16; j++)
+                            {
+                                int d = (src[pack + (j >> 1)] >> (4 - (j & 1) * 4)) & 15;
+                                if (d == 15) d = src[pos++];
+                                prev = (prev + UnzigzagByte(d)) & 0xFF;
+                                if (j < lim) dst[(b + g + j) * stride + k] = (byte)prev;
+                            }
+                        }
+                        else
+                        {
+                            for (int j = 0; j < 16; j++)
+                            {
+                                int d = src[pos++];
+                                prev = (prev + UnzigzagByte(d)) & 0xFF;
+                                if (j < lim) dst[(b + g + j) * stride + k] = (byte)prev;
+                            }
+                        }
+                    }
+                    last[k] = (byte)prev;
+                }
+            }
+            return dst;
+        }
+
+        private static float[] ReadSkyExposureAccessor(AshfoxGltfNodeDocument doc, byte[] glb, int binOffset, int binLength, int accIdx)
+        {
+            if (doc?.accessors == null || doc.bufferViews == null || accIdx < 0 || accIdx >= doc.accessors.Length) return null;
+            var acc = doc.accessors[accIdx];
+            if (acc == null || acc.bufferView < 0 || acc.bufferView >= doc.bufferViews.Length || acc.count <= 0) return null;
+            var bv = doc.bufferViews[acc.bufferView];
+            if (bv == null) return null;
+            byte[] data;
+            int dataBase;
+            int dataLen;
+            int stride = bv.byteStride;
+            var mo = bv.extensions?.EXT_meshopt_compression;
+            if (mo != null && mo.mode == "ATTRIBUTES" && mo.byteLength > 0)
+            {
+                int moStride = mo.byteStride > 0 ? mo.byteStride : 4;
+                int moCount = mo.count > 0 ? mo.count : acc.count;
+                data = DecodeMeshoptAttributesV0(glb, binOffset + mo.byteOffset, mo.byteLength, moCount, moStride);
+                if (data == null) return null;
+                dataBase = 0; dataLen = data.Length; stride = moStride;
+            }
+            else
+            {
+                if (bv.byteOffset < 0 || bv.byteOffset + bv.byteLength > binLength) return null;
+                data = glb; dataBase = binOffset + bv.byteOffset; dataLen = bv.byteLength;
+            }
+            int elemBytes = acc.componentType == 5121 ? 1 : (acc.componentType == 5123 ? 2 : 4);
+            if (stride <= 0) stride = elemBytes;
+            var vals = new float[acc.count];
+            for (int i = 0; i < acc.count; i++)
+            {
+                int rel = acc.byteOffset + i * stride;
+                if (rel < 0 || rel + elemBytes > dataLen) { vals[i] = 1f; continue; }
+                int o = dataBase + rel;
+                if (acc.componentType == 5121) vals[i] = acc.normalized ? data[o] / 255f : Mathf.Clamp01(data[o]);
+                else if (acc.componentType == 5123) { ushort u = BitConverter.ToUInt16(data, o); vals[i] = acc.normalized ? u / 65535f : Mathf.Clamp01(u); }
+                else vals[i] = Mathf.Clamp01(BitConverter.ToSingle(data, o));
+            }
+            return vals;
+        }
+
+        private static bool BindSkyExposureOnTransform(Transform tr, AshfoxGltfNodeDocument doc, byte[] glb, int binOffset, int binLength, int meshIdx)
+        {
+            if (tr == null || doc?.meshes == null || meshIdx < 0 || meshIdx >= doc.meshes.Length) return false;
+            var gltfMesh = doc.meshes[meshIdx];
+            if (gltfMesh?.primitives == null || gltfMesh.primitives.Length == 0) return false;
+            var mf = tr.GetComponent<MeshFilter>();
+            var mesh = mf != null ? mf.sharedMesh : null;
+            if (mesh == null) return false;
+            int totalVerts = mesh.vertexCount;
+            if (totalVerts <= 0) return false;
+            var values = new List<float>(totalVerts);
+            bool anyAttr = false;
+            for (int p = 0; p < gltfMesh.primitives.Length; p++)
+            {
+                var prim = gltfMesh.primitives[p];
+                int accIdx = prim?.attributes != null ? prim.attributes._SKY_EXPOSURE : -1;
+                if (accIdx < 0) continue;
+                var part = ReadSkyExposureAccessor(doc, glb, binOffset, binLength, accIdx);
+                if (part != null && part.Length > 0) { values.AddRange(part); anyAttr = true; }
+            }
+            if (!anyAttr || values.Count != totalVerts) return false;
+            var existingUv2 = new List<Vector2>();
+            mesh.GetUVs(2, existingUv2);
+            var outUv2 = new List<Vector2>(totalVerts);
+            for (int i = 0; i < totalVerts; i++)
+            {
+                float keepY = i < existingUv2.Count ? existingUv2[i].y : 0f;
+                outUv2.Add(new Vector2(values[i], keepY));
+            }
+            mesh.SetUVs(2, outUv2);
+            var meta = tr.GetComponent<AshfoxNodeMeta>() ?? tr.gameObject.AddComponent<AshfoxNodeMeta>();
+            meta.ashfoxHasSkyExposure = true;
+            return true;
+        }
+
+        public static int BindSkyExposureFromGlb(GameObject root, byte[] glb)
+        {
+            if (root == null || glb == null || glb.Length < 20 || BitConverter.ToUInt32(glb, 0) != 0x46546C67u) return 0;
+            int jsonLength = (int)BitConverter.ToUInt32(glb, 12);
+            if (BitConverter.ToUInt32(glb, 16) != 0x4E4F534Au || jsonLength <= 0 || 20 + jsonLength > glb.Length) return 0;
+            int binHeader = 20 + jsonLength;
+            int binOffset = 0, binLength = 0;
+            if (binHeader + 8 <= glb.Length && BitConverter.ToUInt32(glb, binHeader + 4) == 0x004E4942u)
+            {
+                binLength = (int)BitConverter.ToUInt32(glb, binHeader);
+                binOffset = binHeader + 8;
+                if (binOffset + binLength > glb.Length) binLength = Math.Max(0, glb.Length - binOffset);
+            }
+            var doc = JsonUtility.FromJson<AshfoxGltfNodeDocument>(Encoding.UTF8.GetString(glb, 20, jsonLength));
+            if (doc?.nodes == null || doc.nodes.Length == 0 || doc.meshes == null || doc.meshes.Length == 0) return 0;
+            var rootIndices = ResolveSceneRootIndices(doc);
+            if (rootIndices.Length == 0) return 0;
+            int bound = 0;
+            void Walk(Transform tr, int nodeIdx)
+            {
+                if (tr == null || nodeIdx < 0 || nodeIdx >= doc.nodes.Length) return;
+                var gn = doc.nodes[nodeIdx];
+                if (gn == null) return;
+                if (gn.mesh >= 0 && BindSkyExposureOnTransform(tr, doc, glb, binOffset, binLength, gn.mesh)) bound++;
+                if (gn.children == null || gn.children.Length == 0) return;
+                var used = new HashSet<int>();
+                for (int i = 0; i < gn.children.Length; i++)
+                {
+                    int ci = gn.children[i];
+                    if (ci < 0 || ci >= doc.nodes.Length) continue;
+                    var ch = FindChildForGltfNode(tr, doc.nodes[ci]?.name, i, used);
+                    if (ch != null) Walk(ch, ci);
+                }
+            }
+            var container = root.transform;
+            if (rootIndices.Length == 1 && rootIndices[0] >= 0 && rootIndices[0] < doc.nodes.Length)
+            {
+                string singleName = doc.nodes[rootIndices[0]]?.name;
+                if (!string.IsNullOrEmpty(singleName) && string.Equals(container.name, singleName, StringComparison.Ordinal))
+                {
+                    Walk(container, rootIndices[0]);
+                    return bound;
+                }
+            }
+            if (container.childCount == 1)
+            {
+                var onlyChild = container.GetChild(0);
+                bool matchesRoot = false;
+                foreach (int ri in rootIndices)
+                    if (ri >= 0 && ri < doc.nodes.Length && !string.IsNullOrEmpty(doc.nodes[ri]?.name) && string.Equals(onlyChild.name, doc.nodes[ri].name, StringComparison.Ordinal))
+                        matchesRoot = true;
+                if (!matchesRoot && onlyChild.childCount > 0) container = onlyChild;
+            }
+            var rootUsed = new HashSet<int>();
+            for (int i = 0; i < rootIndices.Length; i++)
+            {
+                int ri = rootIndices[i];
+                if (ri < 0 || ri >= doc.nodes.Length) continue;
+                var ch = FindChildForGltfNode(container, doc.nodes[ri]?.name, i, rootUsed);
+                if (ch != null) Walk(ch, ri);
+            }
+            return bound;
+        }
+
+        public static bool ReadAshfoxHasSkyExposure(Transform t)
+        {
+            if (t == null) return false;
+            var meta = t.GetComponent<AshfoxNodeMeta>();
+            return meta != null && meta.ashfoxHasSkyExposure;
+        }
+
         public static int AttachNodeMetaFromGlb(GameObject root, byte[] glb)
         {
             if (root == null || glb == null || glb.Length < 20 || BitConverter.ToUInt32(glb, 0) != 0x46546C67u) return 0;
             int jsonLength = (int)BitConverter.ToUInt32(glb, 12);
             if (BitConverter.ToUInt32(glb, 16) != 0x4E4F534Au || jsonLength <= 0 || 20 + jsonLength > glb.Length) return 0;
-            return AttachNodeMetaFromGltfJson(root, Encoding.UTF8.GetString(glb, 20, jsonLength));
+            int stamped = AttachNodeMetaFromGltfJson(root, Encoding.UTF8.GetString(glb, 20, jsonLength));
+            BindSkyExposureFromGlb(root, glb);
+            return stamped;
         }
 
         private static Transform FindChildForGltfNode(Transform parent, string nodeName, int slotIndex, HashSet<int> used)
@@ -608,10 +888,12 @@ namespace Ashfox.Runtime
         private sealed class AshfoxChunkRecord { public int cx; public int cz; public GameObject go; public byte[] nav; public byte[] height; public TerrainData td; public GameObject colliderHost; public AshfoxSubChunkData sub; }
         private readonly Dictionary<(int, int), AshfoxChunkRecord> _chunks = new Dictionary<(int, int), AshfoxChunkRecord>();
         private readonly List<(int, int)> _chunkKeyScratch = new List<(int, int)>();
-        private readonly Action _onDispose; private bool _disposed; private Material _waterMaterial; private float _waterTime;
+        private readonly Action _onDispose; private bool _disposed; private Material _waterMaterial; private Material _waterMaterialMasked; private float _waterTime;
         private bool _waterSceneColorWarned; private bool _hasWaterAtmosphere; private Vector3 _waterSunDir; private Color _waterSunColor, _waterSkyColor, _waterHorizonColor;
         private float _floraTime;
-        private float _wetRainIntensity; private float _wetTargetRain; private float _wetSurface; private float _wetPuddle; private float _wetRippleTime; private string _wetReflectionTier = "puddle_env"; private float _wetWaterLevel = -1000000f;
+        private float _wetRainIntensity; private float _wetTargetRain; private float _wetSurface; private float _wetPuddle; private float _wetRippleTime; private string _wetReflectionTier = "puddle_env";
+        private Texture2D _shoreTex; private Vector4 _shoreBounds = Vector4.zero; private Vector4 _shoreRange = new Vector4(0f, 1f, 0f, 0f);
+        private readonly Dictionary<(int, int), AshfoxShelterGrid> _shelterGrids = new Dictionary<(int, int), AshfoxShelterGrid>();
         private bool _hasColliderFocus; private Vector3 _colliderFocus;
         private readonly List<Renderer> _waterRenderers = new List<Renderer>();
         private readonly List<Material> _waterMaterials = new List<Material>();
@@ -810,6 +1092,8 @@ namespace Ashfox.Runtime
             }
             _chunkCachedRenderers[(cx, cz)] = (waterOut, floraOut);
             _chunks[(cx, cz)] = new AshfoxChunkRecord { cx = cx, cz = cz, go = chunkGo, nav = navBin, height = heightBin, td = td, colliderHost = colliderHost, sub = DecodeSubSpans(subBin) };
+            _shelterGrids.Remove((cx, cz));
+            if (waterOut.Count > 0) RebuildShoreMapTexture();
             PushSubShaderGlobals();
             _hasCachedRefl = false;
         }
@@ -871,7 +1155,36 @@ namespace Ashfox.Runtime
         {
             string baseName = AshfoxWorldBatch.NormalizeMaterialName(mat.name);
             bool lod12 = AshfoxWorldBatch.IsUnderLodTier(r.transform, null, 1) || AshfoxWorldBatch.IsUnderLodTier(r.transform, null, 2);
-            return lod12 ? baseName + "|lod12" : baseName + "|lod0";
+            bool hasSkyExp = AshfoxWorldBatch.ReadAshfoxHasSkyExposure(r.transform);
+            return (lod12 ? baseName + "|lod12" : baseName + "|lod0") + (hasSkyExp ? "|skyexp:1" : "|skyexp:0");
+        }
+        private Material ResolveWaterMaterialForRenderer(Renderer r)
+        {
+            bool hasSkyExp = AshfoxWorldBatch.ReadAshfoxHasSkyExposure(r.transform);
+            var src = _waterMaterial != null ? _waterMaterial : r.sharedMaterial;
+            if (src == null) return null;
+            if (!hasSkyExp)
+            {
+                if (src.HasProperty("_AshfoxHasSkyExposure")) src.SetFloat("_AshfoxHasSkyExposure", 0f);
+                return src;
+            }
+            if (_waterMaterial != null)
+            {
+                if (_waterMaterialMasked == null)
+                {
+                    _waterMaterialMasked = new Material(_waterMaterial) { name = _waterMaterial.name + "_skyexp", enableInstancing = true };
+                    if (_waterMaterialMasked.HasProperty("_AshfoxHasSkyExposure")) _waterMaterialMasked.SetFloat("_AshfoxHasSkyExposure", 1f);
+                }
+                return _waterMaterialMasked;
+            }
+            string wKey = CanonicalMaterialKey(r, src) + "|water_skyexp";
+            if (!_sharedChunkMaterials.TryGetValue(wKey, out var masked) || masked == null)
+            {
+                masked = new Material(src) { name = src.name + "_skyexp", enableInstancing = true };
+                if (masked.HasProperty("_AshfoxHasSkyExposure")) masked.SetFloat("_AshfoxHasSkyExposure", 1f);
+                _sharedChunkMaterials[wKey] = masked;
+            }
+            return masked;
         }
         private static bool IsUnderInteriorProps(Transform t, Transform stop) =>
             AshfoxWorldBatch.IsUnderRole(t, stop, "interior_props");
@@ -890,6 +1203,7 @@ namespace Ashfox.Runtime
                 if (r == null) continue;
                 var mats = r.sharedMaterials;
                 bool matsChanged = false;
+                bool hasSkyExp = AshfoxWorldBatch.ReadAshfoxHasSkyExposure(r.transform);
                 for (int i = 0; i < mats.Length; i++)
                 {
                     var m = mats[i];
@@ -902,8 +1216,16 @@ namespace Ashfox.Runtime
                     }
                     else
                     {
-                        if (!m.enableInstancing) m.enableInstancing = true;
-                        _sharedChunkMaterials[key] = m;
+                        Material target = m;
+                        if (hasSkyExp && m.HasProperty("_AshfoxHasSkyExposure"))
+                        {
+                            target = new Material(m) { name = m.name + "_skyexp", enableInstancing = true };
+                            target.SetFloat("_AshfoxHasSkyExposure", 1f);
+                            mats[i] = target;
+                            matsChanged = true;
+                        }
+                        else if (!target.enableInstancing) target.enableInstancing = true;
+                        _sharedChunkMaterials[key] = target;
                     }
                 }
                 if (matsChanged) r.sharedMaterials = mats;
@@ -918,7 +1240,8 @@ namespace Ashfox.Runtime
                 }
                 if (IsWaterRenderer(r))
                 {
-                    if (_waterMaterial != null) r.sharedMaterial = _waterMaterial;
+                    var wMat = ResolveWaterMaterialForRenderer(r);
+                    if (wMat != null) r.sharedMaterial = wMat;
                     if (r.sharedMaterial != null && _waterMatSet.Add(r.sharedMaterial)) { _waterMaterials.Add(r.sharedMaterial); ApplyWaterAtmosphere(r.sharedMaterial); }
                     waterOut?.Add(r);
                     _waterRenderers.Add(r);
@@ -966,6 +1289,7 @@ namespace Ashfox.Runtime
                         else if (src.HasProperty("_Cutoff")) dst.SetFloat("_Cutoff", src.GetFloat("_Cutoff"));
                         dst.SetFloat("_FloraAmp", isGround ? 0.09f : 0.10f);
                         dst.SetFloat("_FloraFreq", isGround ? 1.45f : 1.15f);
+                        if (dst.HasProperty("_AshfoxHasSkyExposure")) dst.SetFloat("_AshfoxHasSkyExposure", hasSkyExp ? 1f : 0f);
                         _sharedChunkMaterials[floraKey] = dst;
                     }
                     r.sharedMaterial = dst;
@@ -1050,6 +1374,7 @@ namespace Ashfox.Runtime
             }
             if (!_chunks.TryGetValue((cx, cz), out var entry)) return false;
             _chunks.Remove((cx, cz));
+            _shelterGrids.Remove((cx, cz));
             if (entry.colliderHost != null) UnityEngine.Object.Destroy(entry.colliderHost);
             if (entry.td != null) UnityEngine.Object.Destroy(entry.td);
             if (entry.go != null) UnityEngine.Object.Destroy(entry.go);
@@ -1213,13 +1538,16 @@ namespace Ashfox.Runtime
             if (_disposed) return; _disposed = true;
             DisposePlanarWater();
             _waterRenderers.Clear(); _waterMaterials.Clear(); _waterMatSet.Clear(); _floraRenderers.Clear(); _floraMaterials.Clear(); _floraMatSet.Clear(); _terrainArrayMatSet.Clear(); _chunkCachedRenderers.Clear();
-            foreach (var kv in _sharedChunkMaterials) if (kv.Value != null && kv.Key.EndsWith("|flora_sh", StringComparison.Ordinal)) UnityEngine.Object.Destroy(kv.Value);
+            foreach (var kv in _sharedChunkMaterials) if (kv.Value != null && (kv.Key.EndsWith("|flora_sh", StringComparison.Ordinal) || kv.Key.EndsWith("|skyexp:1", StringComparison.Ordinal) || kv.Key.EndsWith("|water_skyexp", StringComparison.Ordinal))) UnityEngine.Object.Destroy(kv.Value);
             _sharedChunkMaterials.Clear();
+            _shelterGrids.Clear();
             _sharedStructureMeshes.Clear();
             _interiorPropNodes.Clear();
             for (int i = 0; i < _settlementObjects.Count; i++) if (_settlementObjects[i] != null) UnityEngine.Object.Destroy(_settlementObjects[i]);
             _settlementObjects.Clear();
             if (_cloudLut != null) { UnityEngine.Object.Destroy(_cloudLut); _cloudLut = null; }
+            if (_shoreTex != null) { UnityEngine.Object.Destroy(_shoreTex); _shoreTex = null; }
+            if (_waterMaterialMasked != null) { UnityEngine.Object.Destroy(_waterMaterialMasked); _waterMaterialMasked = null; }
             if (_sharedBaseArr != null) { UnityEngine.Object.Destroy(_sharedBaseArr); _sharedBaseArr = null; }
             if (_sharedOrmhArr != null) { UnityEngine.Object.Destroy(_sharedOrmhArr); _sharedOrmhArr = null; }
             if (_sharedNormArr != null) { UnityEngine.Object.Destroy(_sharedNormArr); _sharedNormArr = null; }
@@ -1585,16 +1913,23 @@ namespace Ashfox.Runtime
 
         private void UpdateAt(float dt, Vector3? cameraPosition)
         {
+            var activeWorld = _worlds.Count > 0 ? _worlds[0] : null;
             for (int i = _actors.Count - 1; i >= 0; i--)
             {
                 var actor = _actors[i];
                 if (actor == null) { _actors.RemoveAt(i); continue; }
                 float distSq = cameraPosition.HasValue ? (actor.transform.position - cameraPosition.Value).sqrMagnitude : 0f;
                 actor.TickAnimation(dt, distSq, _frameIndex);
+                if (activeWorld != null) actor.SyncWetExposure(activeWorld.QueryWetExposureAt);
             }
             _frameIndex++;
             TickVfx(dt);
-            foreach (var c in _crowds) { c.Update(dt); c.Render(); }
+            foreach (var c in _crowds)
+            {
+                c.Update(dt);
+                if (activeWorld != null) c.SyncWetExposure(activeWorld.QueryWetExposureAt);
+                c.Render();
+            }
             var focusPos = cameraPosition ?? (Camera.main != null ? (Vector3?)Camera.main.transform.position : null);
             if (focusPos.HasValue) for (int i = 0; i < _worlds.Count; i++) _worlds[i].UpdateColliderRing(focusPos.Value);
         }

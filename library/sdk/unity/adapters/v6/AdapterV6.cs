@@ -64,7 +64,9 @@
             Shader.SetGlobalFloat("uAshfoxPuddleCoverage", _wetPuddle);
             Shader.SetGlobalFloat("uAshfoxRippleTime", _wetRippleTime);
             Shader.SetGlobalFloat("uAshfoxReflectionTier", WetReflectionTierIndex(_wetReflectionTier));
-            Shader.SetGlobalFloat("_AshfoxWaterLevel", _hasWaterGridData || _waterRenderers.Count > 0 ? _waterPlaneY : _wetWaterLevel);
+            Shader.SetGlobalTexture("_AshfoxShoreMap", _shoreTex != null ? (Texture)_shoreTex : Texture2D.blackTexture);
+            Shader.SetGlobalVector("_AshfoxShoreBounds", _shoreBounds);
+            Shader.SetGlobalVector("_AshfoxShoreRange", _shoreRange);
         }
         private void ApplyUnderwaterOptics(float uw)
         {

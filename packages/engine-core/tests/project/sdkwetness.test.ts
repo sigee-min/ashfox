@@ -37,16 +37,10 @@ const coreSource = (module: ShaderCoreModule): string =>
 {
   assert.equal(weatherRainTarget('rain', 0.72), 0.72);
   assert.equal(weatherRainTarget('rain', 0), 1);
+  const nonRain = ['clear', 'snowstorm', 'ashfall'].map((p) => weatherRainTarget(p, 0.7));
+  assert.deepEqual(nonRain, [0, 0, 0]);
   assert.deepEqual(
-    [
-      weatherRainTarget('clear', 0),
-      weatherRainTarget('snowstorm', 0.85),
-      weatherRainTarget('ashfall', 0.6),
-    ],
-    [0, 0, 0],
-  );
-  assert.deepEqual(
-    [reflectionTierIndex('off'), reflectionTierIndex('puddle_env'), reflectionTierIndex('ssr')],
+    ['off', 'puddle_env', 'ssr'].map((t) => reflectionTierIndex(t as never)),
     [0, 1, 2],
   );
 
@@ -64,14 +58,14 @@ const coreSource = (module: ShaderCoreModule): string =>
   assert.ok(drying.rainIntensity < 0.01);
   assert.ok(drying.surfaceWetness < soaked.surfaceWetness && drying.surfaceWetness > 0.4);
   assert.ok(drying.puddleCoverage > 0.4, 'puddles drain slower than surface wetness');
-  const clamped = ctrl.setWetness({
+  const cl = ctrl.setWetness({
     rainIntensity: 9,
     surfaceWetness: -4,
-    puddleCoverage: Number.NaN,
+    puddleCoverage: NaN,
     reflectionTier: 'ssr',
   });
   assert.deepEqual(
-    [clamped.rainIntensity, clamped.surfaceWetness, clamped.puddleCoverage, clamped.reflectionTier],
+    [cl.rainIntensity, cl.surfaceWetness, cl.puddleCoverage, cl.reflectionTier],
     [1, 0, drying.puddleCoverage, 'ssr'],
   );
 }
@@ -201,32 +195,43 @@ const coreSource = (module: ShaderCoreModule): string =>
   }
   assert.match(sVeh.fragmentShader, /uVehLights/, 'vehicle shader chains cleanly with wetness');
 
-  const keyBefore = indoorMat.customProgramCacheKey();
-  const versionBefore = indoorMat.version;
+  const [keyBefore, versionBefore] = [indoorMat.customProgramCacheKey(), indoorMat.version];
   atmo.setWetness({ rainIntensity: 0.9, surfaceWetness: 0.85, puddleCoverage: 0.6 });
-  assert.equal(sharedUniforms.uAshfoxRainIntensity.value, 0.9);
-  assert.equal(sharedUniforms.uAshfoxSurfaceWetness.value, 0.85);
-  assert.equal(sharedUniforms.uAshfoxPuddleCoverage.value, 0.6);
-  assert.equal(
-    indoorMat.customProgramCacheKey(),
-    keyBefore,
-    'zero shader recompiles on setWetness',
+  assert.deepEqual(
+    [
+      sharedUniforms.uAshfoxRainIntensity.value,
+      sharedUniforms.uAshfoxSurfaceWetness.value,
+      sharedUniforms.uAshfoxPuddleCoverage.value,
+    ],
+    [0.9, 0.85, 0.6],
   );
-  assert.equal(indoorMat.version, versionBefore, 'material.version unchanged on wetness updates');
+  assert.equal(indoorMat.customProgramCacheKey(), keyBefore, 'zero recompiles on setWetness');
+  assert.equal(indoorMat.version, versionBefore, 'material.version unchanged');
 
-  atmo.setWaterLevel(2.5);
-  assert.equal(sharedUniforms.uAshfoxWaterLevel.value, 2.5);
-
+  let openDisposed = 0;
+  openMat.addEventListener('dispose', () => {
+    openDisposed += 1;
+  });
   atmo.dispose();
+  assert.equal(openDisposed, 1, 'atmosphere owns and disposes generated wet material variant');
   vehicles.dispose();
   [terrainGeo, openGeo, scatterGeo].forEach((g) => g.dispose());
-  [sharedMat, indoorMat, openMat, scatterMat].forEach((m) => m.dispose());
+  [sharedMat, scatterMat].forEach((m) => m.dispose());
 }
 
-// 4. O(1) dynamic-entity roof occlusion (worldWetExposure.ts) for NPCs, animals, vehicles, armor.
+// 4. O(1) dynamic-entity roof occlusion (worldWetExposure.ts) with real wall + roof slab colliders.
 {
   const manifest = { size: 64, chunkSize: 32 } as Pick<AshfoxWorldManifest, 'size' | 'chunkSize'>;
   const subCellIdx = 1 * 4 + 1;
+  const subSpan = {
+    cellIdx: subCellIdx,
+    walkable: true,
+    portal: false,
+    road: false,
+    skyAccess: 0.05,
+    floorY: -10,
+    ceilingY: -4,
+  };
   const chunk = {
     cx: 1,
     cz: 1,
@@ -240,30 +245,12 @@ const coreSource = (module: ShaderCoreModule): string =>
     },
     root: new THREE.Group(),
     boxColliders: [
-      { min: [0, 0, 0], max: [10, 5, 10], kind: 'structure' },
+      { min: [0, 4, 0], max: [10, 5, 10], kind: 'structure' },
       { min: [12, 3, 0], max: [18, 4, 6], kind: 'overhang' },
       { min: [20, 4, 0], max: [26, 5, 6], kind: 'bridge' },
       { min: [28, 0, 0], max: [29, 6, 1], kind: 'trunk' },
     ],
-    subData: {
-      subRes: 4,
-      byCell: new Map([
-        [
-          subCellIdx,
-          [
-            {
-              cellIdx: subCellIdx,
-              walkable: true,
-              portal: false,
-              road: false,
-              skyAccess: 0.05,
-              floorY: -10,
-              ceilingY: -4,
-            },
-          ],
-        ],
-      ]),
-    },
+    subData: { subRes: 4, byCell: new Map([[subCellIdx, [subSpan]]]) },
   } as unknown as AshfoxWorldChunkHandle;
 
   const q = (x: number, y: number, z: number) => queryChunkWetExposure(chunk, manifest, x, y, z);
@@ -300,10 +287,12 @@ const coreSource = (module: ShaderCoreModule): string =>
     new THREE.MeshStandardMaterial(),
   );
   applyDynamicWetExposure(armorPiece, 0);
-  const armorAttr = armorPiece.geometry.getAttribute('_sky_exposure') as THREE.BufferAttribute;
-  assert.equal(armorAttr.getX(0), 0, 'equipped armor indoors stays dry');
+  const armorRef = (armorPiece.userData as { __ashfoxEntityWetExposureRef?: { value: number } })
+    .__ashfoxEntityWetExposureRef;
+  assert.equal(armorRef?.value, 0, 'equipped armor indoors stays dry');
+  assert.equal(armorPiece.geometry.getAttribute('_sky_exposure'), undefined, 'geometry untouched');
   applyDynamicWetExposure(armorPiece, 1);
-  assert.equal(armorAttr.getX(0), 1, 'equipped armor outdoors glistens');
+  assert.equal(armorRef?.value, 1, 'equipped armor outdoors glistens');
   [inst.geometry, armorPiece.geometry].forEach((g) => g.dispose());
   [inst.material as THREE.Material, armorPiece.material as THREE.Material].forEach((mt) =>
     mt.dispose(),
@@ -376,9 +365,11 @@ const coreSource = (module: ShaderCoreModule): string =>
   const sdks = generateAllRuntimeSdks(['world.demo']);
   const byName = (list: readonly { fileName: string; content: string }[], name: string) =>
     list.find((f) => f.fileName === name)!.content;
-  const threeTs = byName(sdks.three, 'ashfox-three.ts');
-  const gdRuntime = byName(sdks.godot, 'ashfox_runtime.gd');
-  const csRuntime = byName(sdks.unity, 'AshfoxRuntime.cs');
+  const [threeTs, gdRuntime, csRuntime] = [
+    byName(sdks.three, 'ashfox-three.ts'),
+    byName(sdks.godot, 'ashfox_runtime.gd'),
+    byName(sdks.unity, 'AshfoxRuntime.cs'),
+  ];
   assert.ok(/\bsetWetness\(/.test(threeTs) && /\bgetWetness\b/.test(threeTs));
   assert.ok(/\bfunc set_wetness\(/.test(gdRuntime) && /\bfunc get_wetness\(/.test(gdRuntime));
   assert.ok(
@@ -390,10 +381,11 @@ const coreSource = (module: ShaderCoreModule): string =>
 // 8. End-to-end AshfoxWorldHandle rain cycle, water coupling, and roof-occlusion query.
 const testWorldRainCycle = async (): Promise<void> => {
   const scene = new THREE.Scene();
+  const waterGeo = new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2).translate(0, 2, 0);
   const makeGroup = (water: boolean): THREE.Group => {
     const g = new THREE.Group();
     const m = new THREE.Mesh(
-      water ? new THREE.PlaneGeometry(4, 4) : new THREE.BoxGeometry(2, 1, 2),
+      water ? waterGeo.clone() : new THREE.BoxGeometry(2, 1, 2),
       new THREE.MeshStandardMaterial(water ? { name: 'world_water' } : undefined),
     );
     if (water) m.userData.ashfoxRole = 'water';
@@ -414,7 +406,13 @@ const testWorldRainCycle = async (): Promise<void> => {
     fogMultiplier: number,
     windSpeed: number,
     precipIntensity: number,
-  ) => ({ preset, climates: ['temperate'], fogMultiplier, windSpeed, precipIntensity });
+  ) => ({
+    preset,
+    climates: ['temperate'],
+    fogMultiplier,
+    windSpeed,
+    precipIntensity,
+  });
   const manifest = {
     schemaVersion: 2,
     id: 'wet_test',
@@ -457,7 +455,7 @@ const testWorldRainCycle = async (): Promise<void> => {
         boundsMax: [32, 16, 32],
         heightMin: 0,
         heightMax: 16,
-        boxColliders: [{ min: [4, 0, 4], max: [12, 5, 12], kind: 'structure' }],
+        boxColliders: [{ min: [4, 4, 4], max: [12, 5, 12], kind: 'structure' }],
       },
     ],
   } as unknown as AshfoxWorldManifest;
@@ -475,7 +473,7 @@ const testWorldRainCycle = async (): Promise<void> => {
     .uniforms;
   assert.equal(waterUniforms.uRainIntensity!.value, raining.rainIntensity);
   assert.equal(waterUniforms.uWetness!.value, raining.surfaceWetness);
-  assert.equal(world.atmosphere!.getWetnessUniforms().uAshfoxWaterLevel.value, 2);
+  assert.equal(world.atmosphere!.getWetnessUniforms().uAshfoxShoreRange.value.z, 1);
   world.setWetness({ surfaceWetness: 0.95, puddleCoverage: 0.7, reflectionTier: 'ssr' });
   assert.equal(world.getWetness().reflectionTier, 'ssr');
   world.setWeather('clear');
@@ -483,6 +481,7 @@ const testWorldRainCycle = async (): Promise<void> => {
   assert.ok(world.getWetness().rainIntensity < 0.01 && world.getWetness().surfaceWetness < 0.9);
   world.dispose();
   runtime.dispose();
+  waterGeo.dispose();
 };
 
 const pending = testWorldRainCycle().then(() =>

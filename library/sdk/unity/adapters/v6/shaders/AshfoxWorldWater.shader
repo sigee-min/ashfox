@@ -25,6 +25,7 @@ Shader "Ashfox/WorldWater"
         _FogDensity ("Fog Density", Float) = 0.0012
         _HasDepthTex ("Use Camera Depth", Float) = 0
         _HasOpaqueTex ("Use Camera Opaque Color", Float) = 0
+        _AshfoxHasSkyExposure ("Has Sky Exposure", Float) = 0
     }
             // Shared by both SubShaders. The surface is one opaque forward pass drawn after opaques: it
             // samples the scene colour captured behind it (URP camera opaque texture or the Built-in named
@@ -63,6 +64,7 @@ Shader "Ashfox/WorldWater"
                 float _FogDensity;
                 float _HasDepthTex;
                 float _HasOpaqueTex;
+                float _AshfoxHasSkyExposure;
             CBUFFER_END
 
             float _AshfoxWaterTime;
@@ -73,7 +75,6 @@ Shader "Ashfox/WorldWater"
             float _AshfoxSubZoneCount;
             float4 _AshfoxSubZonesXZ[16];
             float4 _AshfoxSubZonesY[16];
-            float _AshfoxHasSkyExposure;
             float uAshfoxRainIntensity;
             float uAshfoxSurfaceWetness;
             float uAshfoxPuddleCoverage;
@@ -325,6 +326,19 @@ Shader "Ashfox/WorldWater"
             float ashfoxWetVerticalSheen(float wetMask, float upFacing, float viewFresnel, float gain) {
               float vertical = 1.0 - saturate(abs(upFacing));
               return wetMask * vertical * viewFresnel * gain;
+            }
+
+            float ashfoxWetShoreMask(float worldY, float localWaterY, float shoreProximity, float upFacing, float skyExposure, float dryCutoff) {
+              if (shoreProximity <= 0.001 || skyExposure <= dryCutoff) {
+                return 0.0;
+              }
+              float shoreH = worldY - localWaterY;
+              if (shoreH < -0.05 || shoreH > 0.35) {
+                return 0.0;
+              }
+              float heightFade = 1.0 - smoothstep(0.0, 0.35, max(shoreH, 0.0));
+              float expFade = smoothstep(dryCutoff, 1.0, skyExposure);
+              return saturate(shoreProximity) * heightFade * 0.85 * smoothstep(0.05, 0.45, upFacing) * expFade;
             }
 
             void ashfoxApplyWetnessPbr(inout float3 albedo, inout float roughness, inout float3 normal, float wetMask, float puddleMask, float porosity, float4 darkenDropMinFlatten) {

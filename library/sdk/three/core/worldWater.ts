@@ -22,6 +22,7 @@ interface WaterShaderOptions {
   readonly waterTuning?: WaterTuningSpec;
   readonly atmoTuning?: AtmoTuningSpec;
   readonly optics?: WaterOpticalOverrides;
+  readonly hasSkyExposure?: boolean;
 }
 
 const rgbUniform = (value: WaterRgb): THREE.IUniform<THREE.Vector3> => ({
@@ -103,9 +104,10 @@ export function createAshfoxWaterMaterial(
   const ripple = extractWaterRippleMap(meshes);
   const hasDepth = [...meshes].some((m) => Boolean(m.geometry?.getAttribute('_water_depth')));
   const hasSkyAccess = [...meshes].some((m) => Boolean(m.geometry?.getAttribute('_sky_access')));
-  const hasSkyExposure = [...meshes].some((m) =>
-    Boolean(m.geometry?.getAttribute('_sky_exposure')),
-  );
+  const hasSkyExposure =
+    opts?.hasSkyExposure ??
+    (meshes.size > 0 &&
+      [...meshes].every((m) => Boolean(m.geometry?.getAttribute('_sky_exposure'))));
   const d = WORLD_WATER_DEFAULT_SETTINGS;
   const mat = new THREE.ShaderMaterial({
     vertexShader: threeAdapter().shaders.worldWaterVert,
@@ -162,17 +164,29 @@ export function createAshfoxWaterMaterial(
   return mat;
 }
 
-export function createAshfoxWaterCascadeMaterial(
+export function createAshfoxWaterVariant(
   baseMat: THREE.ShaderMaterial,
+  opts: { readonly cascade?: boolean; readonly hasSkyExposure: boolean },
 ): THREE.ShaderMaterial {
+  const cascade = Boolean(opts.cascade);
   const mat = new THREE.ShaderMaterial({
     vertexShader: baseMat.vertexShader,
     fragmentShader: baseMat.fragmentShader,
     transparent: true,
     depthWrite: false,
-    side: THREE.FrontSide,
-    uniforms: baseMat.uniforms,
+    side: cascade ? THREE.FrontSide : THREE.DoubleSide,
+    uniforms: {
+      ...baseMat.uniforms,
+      uHasSkyExposure: { value: opts.hasSkyExposure ? 1 : 0 },
+    },
   });
-  mat.name = 'world_water_cascade';
+  mat.name = cascade ? 'world_water_cascade' : 'world_water';
   return mat;
+}
+
+export function createAshfoxWaterCascadeMaterial(
+  baseMat: THREE.ShaderMaterial,
+  hasSkyExposure = false,
+): THREE.ShaderMaterial {
+  return createAshfoxWaterVariant(baseMat, { cascade: true, hasSkyExposure });
 }

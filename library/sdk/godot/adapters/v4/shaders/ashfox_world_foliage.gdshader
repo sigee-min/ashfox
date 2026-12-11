@@ -15,7 +15,7 @@ uniform vec3 horizon_color : source_color = vec3(0.81, 0.89, 0.97);
 uniform vec3 fog_color : source_color = vec3(0.81, 0.89, 0.97);
 uniform float fog_density = 0.0012;
 uniform float camera_subterranean_factor = 0.0;
-uniform float has_sky_exposure = 0.0;
+instance uniform float has_sky_exposure = 0.0;
 uniform float uAshfoxRainIntensity = 0.0;
 uniform float uAshfoxSurfaceWetness = 0.0;
 uniform float uAshfoxPuddleCoverage = 0.0;
@@ -102,6 +102,19 @@ float ashfoxWetVerticalSheen(float wetMask, float upFacing, float viewFresnel, f
   return wetMask * vertical * viewFresnel * gain;
 }
 
+float ashfoxWetShoreMask(float worldY, float localWaterY, float shoreProximity, float upFacing, float skyExposure, float dryCutoff) {
+  if (shoreProximity <= 0.001 || skyExposure <= dryCutoff) {
+    return 0.0;
+  }
+  float shoreH = worldY - localWaterY;
+  if (shoreH < -0.05 || shoreH > 0.35) {
+    return 0.0;
+  }
+  float heightFade = 1.0 - smoothstep(0.0, 0.35, max(shoreH, 0.0));
+  float expFade = smoothstep(dryCutoff, 1.0, skyExposure);
+  return clamp(shoreProximity, 0.0, 1.0) * heightFade * 0.85 * smoothstep(0.05, 0.45, upFacing) * expFade;
+}
+
 void ashfoxApplyWetnessPbr(inout vec3 albedo, inout float roughness, inout vec3 normal, float wetMask, float puddleMask, float porosity, vec4 darkenDropMinFlatten) {
   if (wetMask <= 0.0 && puddleMask <= 0.0) {
     return;
@@ -149,7 +162,7 @@ void vertex() {
 	v_vn = normalize(MODELVIEW_NORMAL_MATRIX * NORMAL);
 	vec3 world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_world_norm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-	v_sky_exposure = has_sky_exposure > 0.5 ? clamp(COLOR.a, 0.0, 1.0) : 1.0;
+	v_sky_exposure = has_sky_exposure > 0.5 ? clamp(CUSTOM0.r, 0.0, 1.0) : 1.0;
 	vec3 cam_vec = cam_pos - world_pos;
 	float aerial_dist = length(cam_vec);
 	vec3 view_dir = cam_vec / max(aerial_dist, 0.0001);

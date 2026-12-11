@@ -8,42 +8,106 @@ import type {
 /** Samples sky-exposure in `[0, 1]` at world position `(x, y, z)` (`0` sheltered, `1` open sky). */
 export type WorldWetExposureQuery = (x: number, y: number, z: number) => number;
 
-interface ShelterBoundsCache {
-  readonly shelters: readonly AshfoxWorldBoxCollider[];
-  readonly minX: number;
-  readonly maxX: number;
-  readonly minZ: number;
-  readonly maxZ: number;
+/** Live scalar uniform reference owned by a non-instanced dynamic entity (actor, equipped armor). */
+export interface AshfoxEntityWetExposureRef {
+  value: number;
 }
 
-const SHELTER_CACHE = new WeakMap<readonly AshfoxWorldBoxCollider[], ShelterBoundsCache>();
+interface ShelterColumnGrid {
+  readonly minX: number;
+  readonly minZ: number;
+  readonly cellSize: number;
+  readonly cols: number;
+  readonly rows: number;
+  readonly maxTopY: Float32Array;
+}
+
+const SHELTER_GRID_CACHE = new WeakMap<
+  readonly AshfoxWorldBoxCollider[],
+  ShelterColumnGrid | null
+>();
+const ENTITY_EXPOSURE_REFS = new WeakMap<THREE.Object3D, AshfoxEntityWetExposureRef>();
 const SCRATCH_MAT = new THREE.Matrix4();
 const SCRATCH_POS = new THREE.Vector3();
 const SCRATCH_SCALE = new THREE.Vector3();
 const SCRATCH_QUAT = new THREE.Quaternion();
+const SHELTER_CELL_M = 0.5;
+const SHELTER_MAX_GRID_DIM = 128;
+const ROOF_HEADROOM_M = 0.35;
 const OVERHANG_EAVE_M = 0.5;
 const OVERHANG_EAVE_EXPOSURE = 0.28;
 
-function getShelterCache(colliders: readonly AshfoxWorldBoxCollider[]): ShelterBoundsCache {
-  let cached = SHELTER_CACHE.get(colliders);
-  if (cached) return cached;
-  const shelters: AshfoxWorldBoxCollider[] = [];
+function buildShelterColumnGrid(
+  colliders: readonly AshfoxWorldBoxCollider[],
+): ShelterColumnGrid | null {
   let minX = Infinity;
   let maxX = -Infinity;
   let minZ = Infinity;
   let maxZ = -Infinity;
+  let count = 0;
   for (let i = 0; i < colliders.length; i += 1) {
     const c = colliders[i]!;
     if (c.kind !== 'structure' && c.kind !== 'overhang' && c.kind !== 'bridge') continue;
-    shelters.push(c);
+    count += 1;
     if (c.min[0] < minX) minX = c.min[0];
     if (c.max[0] > maxX) maxX = c.max[0];
     if (c.min[2] < minZ) minZ = c.min[2];
     if (c.max[2] > maxZ) maxZ = c.max[2];
   }
-  cached = { shelters, minX, maxX, minZ, maxZ };
-  SHELTER_CACHE.set(colliders, cached);
-  return cached;
+  if (count === 0) return null;
+  const spanX = Math.max(SHELTER_CELL_M, maxX - minX);
+  const spanZ = Math.max(SHELTER_CELL_M, maxZ - minZ);
+  const cellSize = Math.max(
+    SHELTER_CELL_M,
+    Math.ceil((Math.max(spanX, spanZ) / SHELTER_MAX_GRID_DIM) * 2) * 0.5,
+  );
+  const originX = Math.floor(minX / cellSize) * cellSize;
+  const originZ = Math.floor(minZ / cellSize) * cellSize;
+  const cols = Math.max(1, Math.ceil((maxX - originX) / cellSize));
+  const rows = Math.max(1, Math.ceil((maxZ - originZ) / cellSize));
+  const maxTopY = new Float32Array(cols * rows);
+  maxTopY.fill(-Infinity);
+  for (let i = 0; i < colliders.length; i += 1) {
+    const c = colliders[i]!;
+    if (c.kind !== 'structure' && c.kind !== 'overhang' && c.kind !== 'bridge') continue;
+    let gx0 = Math.max(0, Math.floor((c.min[0] - originX) / cellSize));
+    let gx1 = Math.min(cols - 1, Math.floor((c.max[0] - 1e-4 - originX) / cellSize));
+    let gz0 = Math.max(0, Math.floor((c.min[2] - originZ) / cellSize));
+    let gz1 = Math.min(rows - 1, Math.floor((c.max[2] - 1e-4 - originZ) / cellSize));
+    if (gx1 < gx0)
+      gx0 = gx1 = Math.max(
+        0,
+        Math.min(cols - 1, Math.floor(((c.min[0] + c.max[0]) * 0.5 - originX) / cellSize)),
+      );
+    if (gz1 < gz0)
+      gz0 = gz1 = Math.max(
+        0,
+        Math.min(rows - 1, Math.floor(((c.min[2] + c.max[2]) * 0.5 - originZ) / cellSize)),
+      );
+    const topY = c.max[1];
+    for (let gz = gz0; gz <= gz1; gz += 1) {
+      const rowOff = gz * cols;
+      for (let gx = gx0; gx <= gx1; gx += 1) {
+        const idx = rowOff + gx;
+        if (topY > maxTopY[idx]!) maxTopY[idx] = topY;
+      }
+    }
+  }
+  return { minX: originX, minZ: originZ, cellSize, cols, rows, maxTopY };
+}
+
+function getShelterColumnGrid(
+  colliders: readonly AshfoxWorldBoxCollider[],
+): ShelterColumnGrid | null {
+  if (SHELTER_GRID_CACHE.has(colliders)) return SHELTER_GRID_CACHE.get(colliders) ?? null;
+  const grid = buildShelterColumnGrid(colliders);
+  SHELTER_GRID_CACHE.set(colliders, grid);
+  return grid;
+}
+
+function isColumnOpenAtY(grid: ShelterColumnGrid, gx: number, gz: number, y: number): boolean {
+  if (gx < 0 || gx >= grid.cols || gz < 0 || gz >= grid.rows) return true;
+  return grid.maxTopY[gz * grid.cols + gx]! < y + ROOF_HEADROOM_M;
 }
 
 function isInsideSubterraneanSpan(
@@ -76,9 +140,10 @@ function isInsideSubterraneanSpan(
 }
 
 /**
- * Compact O(1) dynamic-entity roof-occlusion query reading chunk `boxColliders` and `subData`.
- * Returns `0` inside roofed buildings, bridges, overhangs, or subterranean caves, a smooth eave
- * transition at overhang edges, and `1` under open sky.
+ * O(1) dynamic-entity overhead roof-occlusion query backed by a cached per-chunk column-roof
+ * lookup grid built from chunk `boxColliders` (`structure`, `overhang`, `bridge`) plus `subData`.
+ * Returns `0` beneath overhead roof slabs, bridges, overhangs, or subterranean caves, a smooth
+ * eave transition within `0.5m` of an open-sky rim, and `1` on rooftops or under open sky.
  */
 export function queryChunkWetExposure(
   chunk: AshfoxWorldChunkHandle | undefined,
@@ -91,32 +156,27 @@ export function queryChunkWetExposure(
   if (isInsideSubterraneanSpan(chunk, manifest, x, y, z)) return 0;
   const colliders = chunk.boxColliders;
   if (!colliders.length) return 1;
-  const cache = getShelterCache(colliders);
-  if (
-    cache.shelters.length === 0 ||
-    x < cache.minX ||
-    x > cache.maxX ||
-    z < cache.minZ ||
-    z > cache.maxZ
-  ) {
-    return 1;
+  const grid = getShelterColumnGrid(colliders);
+  if (!grid) return 1;
+  const fx = (x - grid.minX) / grid.cellSize;
+  const fz = (z - grid.minZ) / grid.cellSize;
+  const gx = Math.floor(fx);
+  const gz = Math.floor(fz);
+  if (gx < 0 || gx >= grid.cols || gz < 0 || gz >= grid.rows) return 1;
+  if (grid.maxTopY[gz * grid.cols + gx]! < y + ROOF_HEADROOM_M) return 1;
+  const cellMinX = grid.minX + gx * grid.cellSize;
+  const cellMinZ = grid.minZ + gz * grid.cellSize;
+  let minOpenEdge = Infinity;
+  if (isColumnOpenAtY(grid, gx - 1, gz, y)) minOpenEdge = Math.min(minOpenEdge, x - cellMinX);
+  if (isColumnOpenAtY(grid, gx + 1, gz, y))
+    minOpenEdge = Math.min(minOpenEdge, cellMinX + grid.cellSize - x);
+  if (isColumnOpenAtY(grid, gx, gz - 1, y)) minOpenEdge = Math.min(minOpenEdge, z - cellMinZ);
+  if (isColumnOpenAtY(grid, gx, gz + 1, y))
+    minOpenEdge = Math.min(minOpenEdge, cellMinZ + grid.cellSize - z);
+  if (minOpenEdge < OVERHANG_EAVE_M) {
+    return OVERHANG_EAVE_EXPOSURE * (1 - Math.max(0, minOpenEdge) / OVERHANG_EAVE_M);
   }
-  let exposure = 1;
-  for (let i = 0; i < cache.shelters.length; i += 1) {
-    const b = cache.shelters[i]!;
-    if (x < b.min[0] || x > b.max[0] || z < b.min[2] || z > b.max[2]) continue;
-    if (b.kind === 'structure') {
-      if (y >= b.min[1] - 0.5 && y <= b.max[1] - 0.35) return 0;
-      continue;
-    }
-    if (y <= b.max[1] - 0.15 && y >= b.min[1] - 24) {
-      const edge = Math.min(x - b.min[0], b.max[0] - x, z - b.min[2], b.max[2] - z);
-      if (edge >= OVERHANG_EAVE_M) return 0;
-      const eave = OVERHANG_EAVE_EXPOSURE * (1 - edge / OVERHANG_EAVE_M);
-      if (eave < exposure) exposure = eave;
-    }
-  }
-  return exposure;
+  return 0;
 }
 
 /** Ensures an `InstancedMesh` owns its per-instance `aAshfoxWetExposure` attribute before compile. */
@@ -145,6 +205,37 @@ export function prepareDynamicLifeWetExposure(root: THREE.Object3D): void {
   });
 }
 
+/** Returns (creating if absent) the live scalar exposure uniform ref owned by a dynamic entity root. */
+export function getEntityWetExposureRef(root: THREE.Object3D): AshfoxEntityWetExposureRef {
+  let ref = ENTITY_EXPOSURE_REFS.get(root);
+  if (!ref) {
+    ref = { value: 1 };
+    ENTITY_EXPOSURE_REFS.set(root, ref);
+  }
+  return ref;
+}
+
+/**
+ * Tags all non-instanced meshes under a dynamic entity (actor, equipped armor/weapons) with its
+ * isolated exposure uniform ref and prepares any instanced descendants, without mutating shared
+ * template geometries or materials.
+ */
+export function prepareDynamicEntityWetExposure(root: THREE.Object3D): AshfoxEntityWetExposureRef {
+  const ref = getEntityWetExposureRef(root);
+  root.traverse((obj) => {
+    const inst = obj as THREE.InstancedMesh;
+    if (inst.isInstancedMesh && inst.geometry) {
+      ensureInstancedWetExposureAttr(inst);
+      return;
+    }
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const ud = mesh.userData as { __ashfoxEntityWetExposureRef?: AshfoxEntityWetExposureRef };
+    if (!ud.__ashfoxEntityWetExposureRef) ud.__ashfoxEntityWetExposureRef = ref;
+  });
+  return ref;
+}
+
 /** Updates per-instance roof occlusion on dynamic instanced entities (BAT NPCs, animals, vehicles). */
 export function syncDynamicLifeWetExposure(
   root: THREE.Object3D,
@@ -170,29 +261,47 @@ export function syncDynamicLifeWetExposure(
   });
 }
 
-/** Writes a scalar sky-exposure onto all meshes of a non-instanced dynamic entity (actors, armor). */
+/**
+ * Updates a non-instanced dynamic entity's (actor, equipped armor/weapons) isolated sky-exposure
+ * uniform ref without mutating shared template geometries or triggering shader recompiles.
+ */
 export function applyDynamicWetExposure(root: THREE.Object3D, exposure: number): void {
   const clamped = Math.min(1, Math.max(0, Number.isFinite(exposure) ? exposure : 1));
+  const ref = prepareDynamicEntityWetExposure(root);
+  ref.value = clamped;
   root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh || !mesh.geometry) return;
     const inst = obj as THREE.InstancedMesh;
-    if (inst.isInstancedMesh) {
+    if (inst.isInstancedMesh && inst.geometry) {
       const attr = ensureInstancedWetExposureAttr(inst);
       (attr.array as Float32Array).fill(clamped);
       attr.needsUpdate = true;
       return;
     }
-    const pos = mesh.geometry.getAttribute('position');
-    if (!pos) return;
-    const existing = mesh.geometry.getAttribute('_sky_exposure');
-    if (existing instanceof THREE.BufferAttribute && existing.count === pos.count) {
-      (existing.array as Float32Array).fill(clamped);
-      existing.needsUpdate = true;
+    const childRef = ENTITY_EXPOSURE_REFS.get(obj);
+    if (childRef && childRef !== ref) childRef.value = clamped;
+  });
+}
+
+/** Samples roof occlusion at a dynamic entity's world position and updates its exposure ref and descendants. */
+export function syncDynamicEntityWetExposure(
+  root: THREE.Object3D,
+  query: WorldWetExposureQuery,
+): number {
+  root.updateWorldMatrix(true, false);
+  root.getWorldPosition(SCRATCH_POS);
+  const exp = query(SCRATCH_POS.x, SCRATCH_POS.y + 0.9, SCRATCH_POS.z);
+  const clamped = Math.min(1, Math.max(0, Number.isFinite(exp) ? exp : 1));
+  const ref = prepareDynamicEntityWetExposure(root);
+  ref.value = clamped;
+  root.traverse((obj) => {
+    const inst = obj as THREE.InstancedMesh;
+    if (inst.isInstancedMesh && inst.visible && inst.geometry) {
+      syncDynamicLifeWetExposure(inst, query);
       return;
     }
-    const values = new Float32Array(pos.count);
-    values.fill(clamped);
-    mesh.geometry.setAttribute('_sky_exposure', new THREE.BufferAttribute(values, 1));
+    if (obj === root) return;
+    const childRef = ENTITY_EXPOSURE_REFS.get(obj);
+    if (childRef && childRef !== ref) childRef.value = clamped;
   });
+  return clamped;
 }

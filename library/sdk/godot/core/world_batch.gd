@@ -191,6 +191,254 @@ class AshfoxWorldBatch:
 				stack.append([ch, xf])
 		return interiors
 
+	static func _unzigzag_byte(v: int) -> int:
+		return (v >> 1) ^ (-(v & 1))
+
+	static func decode_meshopt_attributes_v0(src: PackedByteArray, count: int, stride: int) -> PackedByteArray:
+		if count <= 0 or stride <= 0 or src.size() < 1 + stride:
+			return PackedByteArray()
+		if (src[0] & 0xF0) != 0xA0 or (src[0] & 0x0F) != 0:
+			return PackedByteArray()
+		var block_size: int = mini(256, int(8192 / stride) & ~15)
+		if block_size <= 0:
+			return PackedByteArray()
+		var dst := PackedByteArray()
+		dst.resize(count * stride)
+		var last := PackedByteArray()
+		last.resize(stride)
+		var end_off: int = src.size() - stride
+		for i in range(stride):
+			last[i] = src[end_off + i]
+		var pos: int = 1
+		var base: int = 0
+		while base < count:
+			var n: int = mini(block_size, count - base)
+			var n_aligned: int = (n + 15) & ~15
+			var h_bytes: int = ((n_aligned >> 4) + 3) >> 2
+			for k in range(stride):
+				var h_start: int = pos
+				pos += h_bytes
+				var prev: int = last[k]
+				var g: int = 0
+				while g < n_aligned:
+					var g_idx: int = g >> 4
+					var bits: int = (src[h_start + (g_idx >> 2)] >> ((g_idx & 3) * 2)) & 3
+					var lim: int = mini(16, n - g)
+					if bits == 0:
+						for j in range(lim):
+							dst[(base + g + j) * stride + k] = prev
+					elif bits == 1:
+						var pack: int = pos
+						pos += 4
+						for j in range(16):
+							var d: int = (src[pack + (j >> 2)] >> (6 - (j & 3) * 2)) & 3
+							if d == 3:
+								d = src[pos]
+								pos += 1
+							prev = (prev + _unzigzag_byte(d)) & 0xFF
+							if j < lim:
+								dst[(base + g + j) * stride + k] = prev
+					elif bits == 2:
+						var pack2: int = pos
+						pos += 8
+						for j in range(16):
+							var d2: int = (src[pack2 + (j >> 1)] >> (4 - (j & 1) * 4)) & 15
+							if d2 == 15:
+								d2 = src[pos]
+								pos += 1
+							prev = (prev + _unzigzag_byte(d2)) & 0xFF
+							if j < lim:
+								dst[(base + g + j) * stride + k] = prev
+					else:
+						for j in range(16):
+							var d3: int = src[pos]
+							pos += 1
+							prev = (prev + _unzigzag_byte(d3)) & 0xFF
+							if j < lim:
+								dst[(base + g + j) * stride + k] = prev
+					g += 16
+				last[k] = prev
+			base += block_size
+		return dst
+
+	static func _parse_glb_chunks(glb: PackedByteArray) -> Dictionary:
+		if glb.size() < 20 or glb.decode_u32(0) != 0x46546C67 or glb.decode_u32(16) != 0x4E4F534A:
+			return {}
+		var json_len: int = glb.decode_u32(12)
+		if json_len <= 0 or 20 + json_len > glb.size():
+			return {}
+		var parsed = JSON.parse_string(glb.slice(20, 20 + json_len).get_string_from_utf8())
+		if not (parsed is Dictionary):
+			return {}
+		var bin_off: int = 20 + json_len
+		var bin_chunk := PackedByteArray()
+		if bin_off + 8 <= glb.size() and glb.decode_u32(bin_off + 4) == 0x004E4942:
+			var bin_len: int = glb.decode_u32(bin_off)
+			if bin_off + 8 + bin_len <= glb.size():
+				bin_chunk = glb.slice(bin_off + 8, bin_off + 8 + bin_len)
+		return {"doc": parsed, "bin": bin_chunk}
+
+	static func _read_sky_exposure_accessor(doc: Dictionary, bin_chunk: PackedByteArray, acc_idx: int) -> PackedFloat32Array:
+		var accessors: Array = doc.get("accessors", [])
+		var views: Array = doc.get("bufferViews", [])
+		if acc_idx < 0 or acc_idx >= accessors.size():
+			return PackedFloat32Array()
+		var acc: Dictionary = accessors[acc_idx]
+		var bv_idx: int = int(acc.get("bufferView", -1))
+		var count: int = int(acc.get("count", 0))
+		if bv_idx < 0 or bv_idx >= views.size() or count <= 0:
+			return PackedFloat32Array()
+		var bv: Dictionary = views[bv_idx]
+		var raw: PackedByteArray = PackedByteArray()
+		var stride: int = int(bv.get("byteStride", 0))
+		var exts: Dictionary = bv.get("extensions", {})
+		if exts.has("EXT_meshopt_compression"):
+			var mo: Dictionary = exts["EXT_meshopt_compression"]
+			if str(mo.get("mode", "")) != "ATTRIBUTES":
+				return PackedByteArray() as Variant if false else PackedFloat32Array()
+			var mo_off: int = int(mo.get("byteOffset", 0))
+			var mo_len: int = int(mo.get("byteLength", 0))
+			var mo_stride: int = int(mo.get("byteStride", 4))
+			var mo_cnt: int = int(mo.get("count", count))
+			if mo_off < 0 or mo_off + mo_len > bin_chunk.size():
+				return PackedFloat32Array()
+			raw = decode_meshopt_attributes_v0(bin_chunk.slice(mo_off, mo_off + mo_len), mo_cnt, mo_stride)
+			stride = mo_stride
+		else:
+			var bv_off: int = int(bv.get("byteOffset", 0))
+			var bv_len: int = int(bv.get("byteLength", 0))
+			if bv_off < 0 or bv_off + bv_len > bin_chunk.size():
+				return PackedFloat32Array()
+			raw = bin_chunk.slice(bv_off, bv_off + bv_len)
+		var comp_type: int = int(acc.get("componentType", 5126))
+		var normalized: bool = bool(acc.get("normalized", false))
+		var acc_off: int = int(acc.get("byteOffset", 0))
+		var elem_bytes: int = 1 if comp_type == 5121 else (2 if comp_type == 5123 else 4)
+		if stride <= 0:
+			stride = elem_bytes
+		var out := PackedFloat32Array()
+		out.resize(count)
+		for i in range(count):
+			var off: int = acc_off + i * stride
+			if off + elem_bytes > raw.size():
+				out[i] = 1.0
+				continue
+			if comp_type == 5121:
+				out[i] = float(raw[off]) / 255.0 if normalized else clampf(float(raw[off]), 0.0, 1.0)
+			elif comp_type == 5123:
+				var u16: int = raw.decode_u16(off)
+				out[i] = float(u16) / 65535.0 if normalized else clampf(float(u16), 0.0, 1.0)
+			else:
+				out[i] = clampf(raw.decode_float(off), 0.0, 1.0)
+		return out
+
+	static func _bind_sky_exposure_on_mesh_instance(mi: MeshInstance3D, doc: Dictionary, bin_chunk: PackedByteArray, mesh_idx: int) -> bool:
+		var meshes: Array = doc.get("meshes", [])
+		if mi == null or mi.mesh == null or mesh_idx < 0 or mesh_idx >= meshes.size():
+			return false
+		var prims: Array = meshes[mesh_idx].get("primitives", [])
+		var surf_count: int = mi.mesh.get_surface_count()
+		if prims.is_empty() or surf_count <= 0:
+			return false
+		var any_bound := false
+		var rebuilt := ArrayMesh.new()
+		rebuilt.resource_name = mi.mesh.resource_name
+		var count_min: int = mini(surf_count, prims.size())
+		for s in range(surf_count):
+			var arrays: Array = mi.mesh.surface_get_arrays(s)
+			var flags: int = mi.mesh.surface_get_format(s)
+			var prim_type := mi.mesh.surface_get_primitive_type(s)
+			var mat := mi.mesh.surface_get_material(s)
+			if s < count_min:
+				var attrs: Dictionary = prims[s].get("attributes", {})
+				if attrs.has("_SKY_EXPOSURE"):
+					var vals := _read_sky_exposure_accessor(doc, bin_chunk, int(attrs["_SKY_EXPOSURE"]))
+					var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX] if arrays.size() > Mesh.ARRAY_VERTEX else PackedVector3Array()
+					if not vals.is_empty() and vals.size() == verts.size():
+						arrays[Mesh.ARRAY_CUSTOM0] = vals
+						flags = (flags & ~(Mesh.ARRAY_FORMAT_CUSTOM_MASK << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)) | (Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | Mesh.ARRAY_FORMAT_CUSTOM0
+						any_bound = true
+			rebuilt.add_surface_from_arrays(prim_type, arrays, [], {}, flags)
+			if mat != null:
+				rebuilt.surface_set_material(s, mat)
+		if any_bound:
+			mi.mesh = rebuilt
+			mi.set_instance_shader_parameter("has_sky_exposure", 1.0)
+		else:
+			mi.set_instance_shader_parameter("has_sky_exposure", 0.0)
+		return any_bound
+
+	static func _find_child_for_gltf_node(parent: Node, node_name: String, slot_idx: int, used: Dictionary) -> Node:
+		if parent == null:
+			return null
+		var count: int = parent.get_child_count()
+		if not node_name.is_empty():
+			for i in range(count):
+				if used.has(i):
+					continue
+				var ch := parent.get_child(i)
+				if ch != null and ch.name == node_name:
+					used[i] = true
+					return ch
+		if slot_idx >= 0 and slot_idx < count and not used.has(slot_idx):
+			used[slot_idx] = true
+			return parent.get_child(slot_idx)
+		return null
+
+	static func _bind_sky_exposure_node_recursive(node: Node, doc: Dictionary, bin_chunk: PackedByteArray, gltf_nodes: Array, node_idx: int) -> int:
+		if node == null or node_idx < 0 or node_idx >= gltf_nodes.size():
+			return 0
+		var bound: int = 0
+		var gn: Dictionary = gltf_nodes[node_idx]
+		if node is MeshInstance3D:
+			if gn.has("mesh"):
+				if _bind_sky_exposure_on_mesh_instance(node as MeshInstance3D, doc, bin_chunk, int(gn["mesh"])):
+					bound += 1
+			else:
+				(node as MeshInstance3D).set_instance_shader_parameter("has_sky_exposure", 0.0)
+		var children: Array = gn.get("children", [])
+		var used: Dictionary = {}
+		for i in range(children.size()):
+			var ci: int = int(children[i])
+			if ci < 0 or ci >= gltf_nodes.size():
+				continue
+			var ch := _find_child_for_gltf_node(node, str(gltf_nodes[ci].get("name", "")), i, used)
+			if ch != null:
+				bound += _bind_sky_exposure_node_recursive(ch, doc, bin_chunk, gltf_nodes, ci)
+		return bound
+
+	static func bind_sky_exposure_from_glb(scope: Node, glb: PackedByteArray) -> int:
+		if scope == null or glb.is_empty():
+			return 0
+		var parsed := _parse_glb_chunks(glb)
+		if parsed.is_empty():
+			return 0
+		var doc: Dictionary = parsed["doc"]
+		var bin_chunk: PackedByteArray = parsed["bin"]
+		var gltf_nodes: Array = doc.get("nodes", [])
+		if gltf_nodes.is_empty():
+			return 0
+		var scenes: Array = doc.get("scenes", [])
+		var root_indices: Array = []
+		if not scenes.is_empty():
+			var si: int = clampi(int(doc.get("scene", 0)), 0, scenes.size() - 1)
+			root_indices = scenes[si].get("nodes", [])
+		var container: Node = scope
+		if root_indices.size() == 1:
+			var r0: int = int(root_indices[0])
+			if r0 >= 0 and r0 < gltf_nodes.size() and str(gltf_nodes[r0].get("name", "")) == container.name:
+				return _bind_sky_exposure_node_recursive(container, doc, bin_chunk, gltf_nodes, r0)
+		var bound: int = 0
+		var used: Dictionary = {}
+		for i in range(root_indices.size()):
+			var ri: int = int(root_indices[i])
+			if ri < 0 or ri >= gltf_nodes.size():
+				continue
+			var ch := _find_child_for_gltf_node(container, str(gltf_nodes[ri].get("name", "")), i, used)
+			if ch != null:
+				bound += _bind_sky_exposure_node_recursive(ch, doc, bin_chunk, gltf_nodes, ri)
+		return bound
+
 	static func chunk_dist_sq(meta: Dictionary, cx: int, cz: int, manifest_size: float, chunk_size: float, focus: Vector3) -> float:
 		var bmin: Array = meta.get("boundsMin", [])
 		var bmax: Array = meta.get("boundsMax", [])

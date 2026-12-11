@@ -453,6 +453,8 @@
       "packages/engine-core/tests/project/sdkwateroptics.test.ts": 72,
       "packages/engine-core/tests/project/sdkwaterplanar.test.ts": 2143,
       "packages/engine-core/tests/project/sdkwaterpost.test.ts": 579,
+      "packages/engine-core/tests/project/sdkwetbind.test.ts": 1200,
+      "packages/engine-core/tests/project/sdkwetlife.test.ts": 900,
       "packages/engine-core/tests/project/sdkwetness.test.ts": 1762,
       "packages/engine-core/tests/project/sdkwindow.test.ts": 195,
       "packages/engine-core/tests/project/sdkworld.test.ts": 11122,

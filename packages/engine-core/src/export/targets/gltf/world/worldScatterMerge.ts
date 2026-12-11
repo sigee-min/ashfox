@@ -220,6 +220,7 @@ export const appendCoalescedChunkScatter = (
       )
     : { instancedGroups: [], coalesced: instances };
   const tierInstChildren: [number[], number[], number[]] = [[], [], []];
+  const sharedPrimitives = new Map<string, GltfPrimitive>();
   let lod0Draws = 0;
   for (const [asset, group] of instancedGroups) {
     const groupExp = group.length > 0 ? exposureOf(group[0]!) : 1;
@@ -232,6 +233,7 @@ export const appendCoalescedChunkScatter = (
       tierInstChildren,
       mats,
       groupExp,
+      sharedPrimitives,
     );
   }
   // Each tier draws the same prop geometry. Keep tier-specific nodes and shadow flags.

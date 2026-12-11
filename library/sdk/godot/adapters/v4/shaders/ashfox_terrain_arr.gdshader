@@ -19,8 +19,10 @@ uniform vec3 horizon_color : source_color = vec3(0.81, 0.89, 0.97);
 uniform vec3 fog_color : source_color = vec3(0.81, 0.89, 0.97);
 uniform float fog_density = 0.0012;
 uniform float camera_subterranean_factor = 0.0;
-uniform float has_sky_exposure = 0.0;
-uniform float water_level = -1000000.0;
+instance uniform float has_sky_exposure = 0.0;
+uniform sampler2D shore_map : filter_nearest, repeat_disable;
+uniform vec4 shore_bounds = vec4(0.0, 0.0, 0.0, 0.0);
+uniform vec4 shore_range = vec4(0.0, 1.0, 0.0, 0.0);
 uniform float uAshfoxRainIntensity = 0.0;
 uniform float uAshfoxSurfaceWetness = 0.0;
 uniform float uAshfoxPuddleCoverage = 0.0;
@@ -336,6 +338,19 @@ float ashfoxWetVerticalSheen(float wetMask, float upFacing, float viewFresnel, f
   return wetMask * vertical * viewFresnel * gain;
 }
 
+float ashfoxWetShoreMask(float worldY, float localWaterY, float shoreProximity, float upFacing, float skyExposure, float dryCutoff) {
+  if (shoreProximity <= 0.001 || skyExposure <= dryCutoff) {
+    return 0.0;
+  }
+  float shoreH = worldY - localWaterY;
+  if (shoreH < -0.05 || shoreH > 0.35) {
+    return 0.0;
+  }
+  float heightFade = 1.0 - smoothstep(0.0, 0.35, max(shoreH, 0.0));
+  float expFade = smoothstep(dryCutoff, 1.0, skyExposure);
+  return clamp(shoreProximity, 0.0, 1.0) * heightFade * 0.85 * smoothstep(0.05, 0.45, upFacing) * expFade;
+}
+
 void ashfoxApplyWetnessPbr(inout vec3 albedo, inout float roughness, inout vec3 normal, float wetMask, float puddleMask, float porosity, vec4 darkenDropMinFlatten) {
   if (wetMask <= 0.0 && puddleMask <= 0.0) {
     return;
@@ -377,7 +392,7 @@ void vertex() {
 
 	float sky_access = ashfox_compute_sub_sky_access(world_pos);
 	v_sky_access = sky_access;
-	v_sky_exposure = has_sky_exposure > 0.5 ? clamp(COLOR.r, 0.0, 1.0) : 1.0;
+	v_sky_exposure = has_sky_exposure > 0.5 ? clamp(CUSTOM0.r, 0.0, 1.0) : 1.0;
 	v_wet_world_pos = world_pos;
 	v_wet_world_norm = wn;
 
@@ -433,16 +448,22 @@ void fragment() {
 	vec3 col = texture(base_arr, vec3(sample_uv, layer)).rgb * (1.0 + 0.07 * macro) * macro_tint * v_sky_access;
 	float rough = clamp(ormh.g * (1.0 - 0.06 * macro), 0.08, 0.98);
 	vec3 wet_n = normalize(v_wet_world_norm);
-	float shore_h = v_wet_world_pos.y - water_level;
-	if (uAshfoxSurfaceWetness > 0.0 || (shore_h >= -0.05 && shore_h <= 0.35)) {
+	float puddle_mask = 0.0;
+	if (uAshfoxSurfaceWetness > 0.0 || shore_range.z > 0.5) {
 		float up_facing = clamp(wet_n.y, -1.0, 1.0);
 		float rain_wet = ashfoxWetSkyMask(v_sky_exposure, uAshfoxSurfaceWetness, ASHFOX_WET_DRY_CUTOFF);
-		float shore_wet = (shore_h >= -0.05 && shore_h <= 0.35)
-			? (1.0 - smoothstep(0.0, 0.35, max(shore_h, 0.0))) * 0.85 * smoothstep(0.05, 0.45, up_facing)
-			: 0.0;
+		float shore_wet = 0.0;
+		if (shore_range.z > 0.5) {
+			vec2 shore_uv = (v_wet_world_pos.xz - shore_bounds.xy) * shore_bounds.zw;
+			if (shore_uv.x >= 0.0 && shore_uv.x <= 1.0 && shore_uv.y >= 0.0 && shore_uv.y <= 1.0) {
+				vec4 shore_tex = texture(shore_map, shore_uv);
+				float local_water_y = shore_range.x + ((shore_tex.r * 65280.0 + shore_tex.g * 255.0) / 65535.0) * shore_range.y;
+				shore_wet = ashfoxWetShoreMask(v_wet_world_pos.y, local_water_y, shore_tex.b, up_facing, v_sky_exposure, ASHFOX_WET_DRY_CUTOFF);
+			}
+		}
 		float wet_mask = max(rain_wet, shore_wet);
 		float cavity = 0.65 * ashfoxValueNoise(v_wet_world_pos.xz * 0.22) + 0.35 * ashfoxValueNoise(v_wet_world_pos.xz * 0.78);
-		float puddle_mask = ashfoxWetPuddleMask(rain_wet, uAshfoxPuddleCoverage, cavity, up_facing);
+		puddle_mask = ashfoxWetPuddleMask(rain_wet, uAshfoxPuddleCoverage, cavity, up_facing);
 		if (wet_mask > 0.0 || puddle_mask > 0.0) {
 			float porosity = (1.0 - ormh.b) * clamp(rough, 0.15, 1.0);
 			ashfoxApplyWetnessPbr(
@@ -471,6 +492,10 @@ void fragment() {
 	if (!far_tier) {
 		vec3 map_n = texture(norm_arr, vec3(sample_uv, layer)).rgb * 2.0 - 1.0;
 		NORMAL = normalize(mat3(normalize(v_view_t), normalize(v_view_b), normalize(NORMAL)) * map_n);
+	}
+	if (puddle_mask > 0.001) {
+		vec3 wet_view_n = normalize((VIEW_MATRIX * vec4(wet_n, 0.0)).xyz);
+		NORMAL = normalize(mix(NORMAL, wet_view_n, clamp(puddle_mask * ASHFOX_WET_NORMAL_FLATTEN, 0.0, 1.0)));
 	}
 	ROUGHNESS = rough;
 	METALLIC = ormh.b;

@@ -335,6 +335,8 @@ func spawn(asset_id: String, scene_res: PackedScene, pos: Vector3 = Vector3.ZERO
 	var colliders: Dictionary = hooks_doc.get("colliders", entry.get("colliders", {}))
 	actor.setup(self, asset_id, hooks_doc, colliders)
 	_actors.append(actor)
+	for w in _worlds:
+		w.bind_actor(actor)
 	return actor
 
 func update(dt: float, camera_or_pos: Variant = null) -> void:
@@ -367,8 +369,9 @@ func update(dt: float, camera_or_pos: Variant = null) -> void:
 			continue
 		crowd.update(dt)
 	_tick_vfx(dt)
-	if has_cam:
-		for w in _worlds:
+	for w in _worlds:
+		w.sync_dynamic_wet_exposure()
+		if has_cam:
 			w.update_collider_ring(cam_pos)
 	_frame_index += 1
 
@@ -663,6 +666,8 @@ func create_crowd(asset_id: String, mesh: Mesh, bat_bytes: PackedByteArray, widt
 	var primary_mat: ShaderMaterial = mats[0] if not mats.is_empty() else null
 	var handle := CrowdHandle.new(node, primary_mat, mats, bat_tex, clip_map)
 	_crowds.append(handle)
+	for w in _worlds:
+		w.bind_crowd(handle)
 	return handle
 
 class CrowdHandle:
@@ -695,6 +700,7 @@ class CrowdHandle:
 			return -1
 		var idx := count
 		node.multimesh.set_instance_transform(idx, xform)
+		node.multimesh.set_instance_color(idx, Color(_time, 1.0, 1.0, 1.0))
 		count += 1
 		node.multimesh.visible_instance_count = count
 		var chosen := clip_name if not clip_name.is_empty() else _default_clip
@@ -706,13 +712,28 @@ class CrowdHandle:
 		if index >= 0 and index < count:
 			node.multimesh.set_instance_transform(index, xform)
 
+	func set_instance_wet_exposure(index: int, exposure: float) -> void:
+		if index < 0 or index >= count or not is_instance_valid(node):
+			return
+		var cur := node.multimesh.get_instance_color(index)
+		node.multimesh.set_instance_color(index, Color(cur.r, cur.g, clampf(exposure, 0.0, 1.0), cur.a))
+
+	func sync_wet_exposure(query_fn: Callable) -> void:
+		if not is_instance_valid(node) or node.multimesh == null:
+			return
+		for i in range(count):
+			var xf := node.multimesh.get_instance_transform(i)
+			var exp: float = float(query_fn.call(xf.origin + Vector3(0.0, 0.9, 0.0)))
+			set_instance_wet_exposure(i, exp)
+
 	func play(index: int, clip_name: String, loop_override: Variant = null, phase: float = 0.0, speed: float = 1.0) -> bool:
 		if index < 0 or index >= count or not clips.has(clip_name):
 			return false
 		var c: Dictionary = clips[clip_name]
 		var is_loop: bool = bool(loop_override) if loop_override != null else str(c.get("loop", "loop")) == "loop"
 		node.multimesh.set_instance_custom_data(index, Color(float(c.get("startRow", 0)), float(c.get("frameCount", 1)), float(c.get("durationSeconds", 1.0)), 1.0 if is_loop else 0.0))
-		node.multimesh.set_instance_color(index, Color(_time - phase, speed, 0.0, 1.0))
+		var prev := node.multimesh.get_instance_color(index)
+		node.multimesh.set_instance_color(index, Color(_time - phase, speed, prev.b, 1.0))
 		return true
 
 	func remove(index: int) -> int:
@@ -773,7 +794,14 @@ class AshfoxWorldHandle:
 	var _wet_puddle: float = 0.0
 	var _wet_ripple_time: float = 0.0
 	var _wet_reflection_tier: String = "puddle_env"
-	var _wet_water_level: float = -1000000.0
+	var _shore_tex: ImageTexture = null
+	var _shore_bounds: Vector4 = Vector4.ZERO
+	var _shore_range: Vector4 = Vector4(0.0, 1.0, 0.0, 0.0)
+	var _crowd_mats: Array[ShaderMaterial] = []
+	var _crowd_mat_seen: Dictionary = {}
+	var _bound_crowds: Array = []
+	var _bound_actors: Array = []
+	var _shelter_grids: Dictionary = {}
 	var _disposed: bool = false
 	var _sun_light: DirectionalLight3D = null
 	var _world_env: WorldEnvironment = null
@@ -1019,16 +1047,83 @@ class AshfoxWorldHandle:
 			for child in cur.get_children():
 				stack.append(child)
 
-	func configure_static_hierarchy(scope: Node) -> void:
+	func _track_crowd_mat(mat: Material) -> void:
+		if mat is ShaderMaterial:
+			var id: int = mat.get_instance_id()
+			if not _crowd_mat_seen.has(id):
+				_crowd_mat_seen[id] = true
+				var sm := mat as ShaderMaterial
+				_crowd_mats.append(sm)
+				_apply_wetness_params_to_mat(sm)
+				sm.set_shader_parameter("has_sky_exposure", 1.0)
+
+	func bind_crowd(crowd: CrowdHandle) -> void:
+		if _disposed or crowd == null:
+			return
+		if not _bound_crowds.has(crowd):
+			_bound_crowds.append(crowd)
+		for m in crowd.materials:
+			_track_crowd_mat(m)
+		crowd.sync_wet_exposure(query_wet_exposure_at)
+
+	func unbind_crowd(crowd: CrowdHandle) -> void:
+		_bound_crowds.erase(crowd)
+
+	func bind_actor(actor: Node3D) -> void:
+		if _disposed or actor == null:
+			return
+		if not _bound_actors.has(actor):
+			_bound_actors.append(actor)
+		sync_actor_wet_exposure(actor)
+
+	func unbind_actor(actor: Node3D) -> void:
+		_bound_actors.erase(actor)
+
+	func sync_actor_wet_exposure(actor: Node3D) -> float:
+		if actor == null or not is_instance_valid(actor):
+			return 1.0
+		var exp: float = query_wet_exposure_at(actor.global_position + Vector3(0.0, 0.9, 0.0))
+		var stack: Array = [actor]
+		while not stack.is_empty():
+			var cur: Node = stack.pop_back()
+			if cur is MeshInstance3D:
+				var mi := cur as MeshInstance3D
+				mi.set_instance_shader_parameter("has_sky_exposure", 1.0)
+				mi.set_instance_shader_parameter("entity_sky_exposure", exp)
+			for ch in cur.get_children():
+				stack.append(ch)
+		return exp
+
+	func sync_dynamic_wet_exposure() -> void:
+		if _disposed:
+			return
+		for i in range(_bound_crowds.size() - 1, -1, -1):
+			var c = _bound_crowds[i]
+			if c == null or c.node == null or not is_instance_valid(c.node):
+				_bound_crowds.remove_at(i)
+				continue
+			for m in c.materials:
+				_track_crowd_mat(m)
+			c.sync_wet_exposure(query_wet_exposure_at)
+		for i in range(_bound_actors.size() - 1, -1, -1):
+			var a = _bound_actors[i]
+			if a == null or not is_instance_valid(a):
+				_bound_actors.remove_at(i)
+				continue
+			sync_actor_wet_exposure(a as Node3D)
+
+	func configure_static_hierarchy(scope: Node, glb := PackedByteArray()) -> void:
 		if _disposed or scope == null:
 			return
+		if not glb.is_empty():
+			AshfoxWorldBatch.bind_sky_exposure_from_glb(scope, glb)
 		_index_and_share_scope(scope, [], [])
 		AshfoxWorldBatch.apply_lod_visibility_ranges(scope)
 
-	func register_structure(scope: Node3D, _structure_id: String = "") -> void:
+	func register_structure(scope: Node3D, _structure_id: String = "", glb := PackedByteArray()) -> void:
 		if _disposed or scope == null:
 			return
-		configure_static_hierarchy(scope)
+		configure_static_hierarchy(scope, glb)
 
 	static func _placement_xform(p: Dictionary) -> Transform3D:
 		var raw_pos: Variant = p.get("position", [0.0, 0.0, 0.0])
@@ -1081,11 +1176,13 @@ class AshfoxWorldHandle:
 			tpl.queue_free()
 		return spawned
 
-	func register_horizon(horizon_node: Node3D) -> void:
+	func register_horizon(horizon_node: Node3D, glb := PackedByteArray()) -> void:
 		if _disposed or horizon_node == null:
 			return
 		if root != null and horizon_node.get_parent() != root:
 			root.add_child(horizon_node)
+		if not glb.is_empty():
+			AshfoxWorldBatch.bind_sky_exposure_from_glb(horizon_node, glb)
 		var stack: Array = [horizon_node]
 		while not stack.is_empty():
 			var cur: Node = stack.pop_back()
@@ -1094,7 +1191,7 @@ class AshfoxWorldHandle:
 			for child in cur.get_children():
 				stack.append(child)
 
-	func register_chunk(cx: int, cz: int, node: Node3D, nav_bin := PackedByteArray(), height_bin := PackedByteArray(), sub_bin := PackedByteArray()) -> void:
+	func register_chunk(cx: int, cz: int, node: Node3D, nav_bin := PackedByteArray(), height_bin := PackedByteArray(), sub_bin := PackedByteArray(), glb := PackedByteArray()) -> void:
 		if _disposed:
 			if node != null:
 				node.queue_free()
@@ -1106,6 +1203,8 @@ class AshfoxWorldHandle:
 		var body: StaticBody3D = null
 		if node != null and root != null:
 			root.add_child(node)
+			if not glb.is_empty():
+				AshfoxWorldBatch.bind_sky_exposure_from_glb(node, glb)
 			_index_and_share_scope(node, water_out, flora_out)
 			AshfoxWorldBatch.apply_lod_visibility_ranges(node)
 			var collider_radius: float = AshfoxWorldBatch.COLLIDER_RADIUS_M
@@ -1121,6 +1220,8 @@ class AshfoxWorldHandle:
 			_push_sub_shader_params(node)
 		_chunk_cached_nodes[key] = {"water": water_out, "flora": flora_out}
 		_chunks[key] = {"cx": cx, "cz": cz, "node": node, "nav": nav_bin, "height": height_bin, "sub": _decode_sub_spans(sub_bin), "collider_body": body}
+		if not water_out.is_empty():
+			_rebuild_shore_map_texture()
 		_has_cached_refl = false
 
 	func update_collider_ring(focus: Vector3) -> void:
@@ -1245,6 +1346,7 @@ class AshfoxWorldHandle:
 			return false
 		var entry: Dictionary = _chunks[key]
 		_chunks.erase(key)
+		_shelter_grids.erase(key)
 		var n = entry.get("node", null)
 		if n != null and is_instance_valid(n):
 			n.queue_free()
@@ -1532,6 +1634,12 @@ class AshfoxWorldHandle:
 		_flora_mat_seen.clear()
 		_terrain_arr_mats.clear()
 		_terrain_mat_seen.clear()
+		_crowd_mats.clear()
+		_crowd_mat_seen.clear()
+		_bound_crowds.clear()
+		_bound_actors.clear()
+		_shelter_grids.clear()
+		_shore_tex = null
 		_shared_chunk_mats.clear()
 		_chunk_cached_nodes.clear()
 		_shared_base_arr = null
@@ -1567,4 +1675,9 @@ func load_world_from_dict(data: Dictionary, base_dir: String = "") -> AshfoxWorl
 		return null
 	var handle := AshfoxWorldHandle.new(data, base_dir, self)
 	_worlds.append(handle)
+	for c in _crowds:
+		handle.bind_crowd(c)
+	for a in _actors:
+		if is_instance_valid(a):
+			handle.bind_actor(a)
 	return handle

@@ -135,6 +135,19 @@ Shader "Ashfox/WorldLeafBlock"
           return wetMask * vertical * viewFresnel * gain;
         }
 
+        float ashfoxWetShoreMask(float worldY, float localWaterY, float shoreProximity, float upFacing, float skyExposure, float dryCutoff) {
+          if (shoreProximity <= 0.001 || skyExposure <= dryCutoff) {
+            return 0.0;
+          }
+          float shoreH = worldY - localWaterY;
+          if (shoreH < -0.05 || shoreH > 0.35) {
+            return 0.0;
+          }
+          float heightFade = 1.0 - smoothstep(0.0, 0.35, max(shoreH, 0.0));
+          float expFade = smoothstep(dryCutoff, 1.0, skyExposure);
+          return saturate(shoreProximity) * heightFade * 0.85 * smoothstep(0.05, 0.45, upFacing) * expFade;
+        }
+
         void ashfoxApplyWetnessPbr(inout float3 albedo, inout float roughness, inout float3 normal, float wetMask, float puddleMask, float porosity, float4 darkenDropMinFlatten) {
           if (wetMask <= 0.0 && puddleMask <= 0.0) {
             return;
@@ -270,6 +283,17 @@ Shader "Ashfox/WorldLeafBlock"
                     porosity,
                     float4(ASHFOX_WET_POROSITY_DARKEN, ASHFOX_WET_ROUGHNESS_DROP, ASHFOX_WET_MIN_ROUGHNESS, ASHFOX_WET_NORMAL_FLATTEN)
                 );
+                if (puddleMask > 0.001)
+                {
+                    float3 flatTanN = float3(0.0, 0.0, 1.0);
+                    if (uAshfoxRainIntensity > 0.001)
+                    {
+                        float3 ripN = ashfoxWetRippleNormal(IN.worldPos.xz * 0.65, uAshfoxRippleTime, uAshfoxRainIntensity, float2(ASHFOX_WET_RIPPLE_FREQ, ASHFOX_WET_RIPPLE_SPEED));
+                        worldN = normalize(lerp(worldN, ripN, saturate(puddleMask * 0.45)));
+                        flatTanN = normalize(float3(ripN.x, ripN.z, max(ripN.y, 0.1)));
+                    }
+                    o.Normal = normalize(lerp(o.Normal, flatTanN, saturate(puddleMask * ASHFOX_WET_NORMAL_FLATTEN)));
+                }
             }
             o.Albedo = albedo;
             if (_IsOpaque < 0.5)
