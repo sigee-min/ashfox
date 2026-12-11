@@ -2,6 +2,7 @@ import { gradeForAudit, round2, type AuditQualityGrade } from '@ashfox/internal-
 import {
   WORLD_BIOME_IDS,
   type WorldCompiledPlacement,
+  type WorldHeightfield,
   type WorldProduct,
 } from '../../compiler/world/contract';
 import { findBridgeDeckAt } from '../../compiler/world/bridgeDeck';
@@ -187,25 +188,43 @@ const checkScatterAvoidance = (product: WorldProduct) => {
   };
 };
 
+const HEIGHT_NEIGHBOR_OFFSETS: readonly (readonly [number, number])[] = [
+  [-1, 0],
+  [1, 0],
+  [0, -1],
+  [0, 1],
+];
+
+const isHeightSpike = (hf: WorldHeightfield, x: number, z: number, threshold: number): boolean => {
+  const { gridSize, heights } = hf;
+  const height = heights[z * gridSize + x]!;
+  if (!Number.isFinite(height)) return false;
+  let sum = 0;
+  let count = 0;
+  // At boundaries, use only in-bounds cardinal neighbors (one-sided stencil).
+  // Exclude non-finite neighbors; without any finite neighbor there is no spike measurement.
+  for (const [dx, dz] of HEIGHT_NEIGHBOR_OFFSETS) {
+    const nx = x + dx;
+    const nz = z + dz;
+    if (nx < 0 || nz < 0 || nx >= gridSize || nz >= gridSize) continue;
+    const neighbor = heights[nz * gridSize + nx]!;
+    if (!Number.isFinite(neighbor)) continue;
+    sum += neighbor;
+    count += 1;
+  }
+  return count > 0 && Math.abs(height - sum / count) > threshold;
+};
+
 const checkHeightIntegrity = (product: WorldProduct) => {
   const hf = product.heightfield;
   let [nonFinite, spikes] = [0, 0];
   const spikeThreshold = Math.max(45, hf.cellSize * 12);
-  for (let z = 1; z < hf.gridSize - 1; z += 1) {
-    for (let x = 1; x < hf.gridSize - 1; x += 1) {
-      const idx = z * hf.gridSize + x;
-      const h = hf.heights[idx]!;
-      if (!Number.isFinite(h)) {
-        nonFinite += 1;
-        continue;
-      }
-      const avg =
-        (hf.heights[idx - 1]! +
-          hf.heights[idx + 1]! +
-          hf.heights[idx - hf.gridSize]! +
-          hf.heights[idx + hf.gridSize]!) *
-        0.25;
-      if (Math.abs(h - avg) > spikeThreshold) spikes += 1;
+  for (let i = 0; i < hf.gridSize * hf.gridSize; i += 1) {
+    if (!Number.isFinite(hf.heights[i])) nonFinite += 1;
+  }
+  for (let z = 0; z < hf.gridSize; z += 1) {
+    for (let x = 0; x < hf.gridSize; x += 1) {
+      if (isHeightSpike(hf, x, z, spikeThreshold)) spikes += 1;
     }
   }
   return {
