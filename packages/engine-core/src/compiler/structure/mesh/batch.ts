@@ -1,7 +1,6 @@
 import type { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
 import type { CompiledModel } from '../../../model/compiled';
 import type { CubeFaceDirection } from '../../../model/scene';
-import type { CardinalFacing } from '../../../project/structure/contract';
 import { structureTileTextureId } from './atlas';
 import { createMeshBatchBuffers, finalizeMeshBatchBuffers } from './atlasDemote';
 import type { BlockDescriptor } from '../tiles/blocks';
@@ -13,6 +12,7 @@ import type {
 } from '../contract';
 import { FACE_BASIS, FACE_CORNER_TABLE } from './lighting';
 import type { CachedBlockState } from './faceTexture';
+import { northForwardInstanceYaw } from '../gridQuery';
 
 type BakedBatchLayer = StructureBakedBatch['layer'];
 
@@ -217,13 +217,11 @@ export const collectPropInstances = (
 ): readonly StructurePropInstance[] => {
   const [w, _h, d] = grid.size;
   const originY = grid.originY ?? 0;
-  const rotY = (f: CardinalFacing): 0 | 90 | 180 | 270 =>
-    f === 'east' ? 270 : f === 'south' ? 180 : f === 'west' ? 90 : 0;
   return grid.customPlacements
     .filter((cp) => cp.y < maxY && Boolean(customModels[cp.assetAlias]))
     .map((cp) => ({
       assetKey: cp.assetAlias,
       translation: [cp.x - w / 2 + 0.5, cp.y + originY, cp.z - d / 2 + 0.5] as const,
-      rotation: rotY(cp.facing),
+      rotation: northForwardInstanceYaw(cp.facing),
     }));
 };

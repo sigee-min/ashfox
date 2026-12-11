@@ -21,10 +21,8 @@ import {
   generateTranslucentWindowPanes,
 } from '../../src/compiler/structure/interior/sunShaft';
 import { propFitsBounds } from '../../src/compiler/structure/interior/zoneRect';
-import {
-  emitInteriorBakedMeshes,
-  mountInstanceRotation,
-} from '../../src/compiler/structure/interior/mesh';
+import { emitInteriorBakedMeshes } from '../../src/compiler/structure/interior/mesh';
+import { northForwardInstanceYaw } from '../../src/compiler/structure/gridQuery';
 import { BatchStore } from '../../src/compiler/structure/mesh/batch';
 import { compileStructureUnits, parseStructureSource } from '../../src/index';
 import { StructureInputError, type IntVec3 } from '../../src/project/structure/contract';
@@ -454,10 +452,6 @@ const testContactAoPropagationAndOversizedPropRejection = (): void => {
     facing: 'north',
   } as const;
   assert.equal(propFitsBounds(hugeP, 2, 2, { x0: 1, x1: 8, z0: 1, z1: 8 }), false);
-  assert.deepEqual(
-    [mountInstanceRotation('north', 90), mountInstanceRotation('east', 90)],
-    [270, 180],
-  );
   const repTbl = (s: string) =>
     compileOne(
       makeAoSrc(0.4).replace('table tbl { at = (4, 1, 4); size = (2, 1); facing = north; }', s),
@@ -483,6 +477,20 @@ const testContactAoPropagationAndOversizedPropRejection = (): void => {
     tids.length >= 3 && tids.every((id) => lids.has(id)) && new Set(tids).size === tids.length,
   );
 };
+
+// Preserve the CW residual sign, wraparound, and original half-quarter tie behavior.
+for (const [facing, expected] of [
+  ['north', [0, 270, 180, 90, 90, 0, 0, 270, 90, 90, 0]],
+  ['east', [270, 180, 90, 0, 0, 270, 270, 180, 0, 0, 270]],
+  ['south', [180, 90, 0, 270, 270, 180, 180, 90, 270, 270, 180]],
+  ['west', [90, 0, 270, 180, 180, 90, 90, 0, 180, 180, 90]],
+] as const) {
+  const residuals = [0, 90, 180, 270, -90, 44, 45, 46, -45, -46, 360];
+  assert.deepEqual(
+    residuals.map((yaw) => northForwardInstanceYaw(facing, yaw)),
+    expected,
+  );
+}
 
 testSubVoxelContactAoOnly();
 testRotatedCasterContactAoBounds();

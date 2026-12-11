@@ -1,7 +1,6 @@
 import type { TextureAsset } from '../../../model/texture';
 import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../../model/compiled';
-import type { BlockRotation, CardinalFacing } from '../../../project/structure/contract';
 import { packStructureBatches } from './atlas';
 import { BatchStore, finalizeBatchDraft, shiftBakedMeshOriginY } from './batch';
 import { describeBlockState, type BlockDescriptor } from '../tiles/blocks';
@@ -12,14 +11,11 @@ import type {
   StructureLodLevels,
   StructurePropInstance,
 } from '../contract';
-import { DIRS6 } from '../gridQuery';
+import { DIRS6, northForwardInstanceYaw } from '../gridQuery';
 import { buildExtMask, faceAxes, type LodCell, type LodCtx } from './lodContext';
 import { emitNonFull, emitSlice } from './lodMesh';
 import { cacheBlockState, type CachedBlockState } from './faceTexture';
 import { isInsideEnclosedRoom } from '../weather/vertexWeather';
-
-const faceRot = (f: CardinalFacing): BlockRotation =>
-  f === 'east' ? 270 : f === 'south' ? 180 : f === 'west' ? 90 : 0;
 
 const buildInstances = (
   g: StructureGrid,
@@ -46,7 +42,7 @@ const buildInstances = (
     out.push({
       assetKey: cp.assetAlias,
       translation,
-      rotation: faceRot(cp.facing),
+      rotation: northForwardInstanceYaw(cp.facing),
     });
   }
   return out;
