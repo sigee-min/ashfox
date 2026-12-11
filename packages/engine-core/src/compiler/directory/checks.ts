@@ -2,7 +2,7 @@ import { compareText, utf8ContractByteLength } from '@ashfox/internal-contracts'
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { isDirectorySource } from '../../project/directory/read';
 import { isSourcePath } from '../../project/workspace/path';
-import { isStdLibraryLogicalPath } from '../../project/stdlib/resolve';
+import { isStdLibraryLogicalPath, mergeVirtualLibraryFiles } from '../../project/stdlib/resolve';
 import { SourceFailureError } from '../../project/source/failure';
 import type { WorkspaceEntrySelector } from '../../project/workspace';
 
@@ -34,22 +34,38 @@ const budgetExceeded = (): never => {
   ]);
 };
 
-export const assertSourceBudget = (files: readonly DirectoryFile[]): void => {
+const accountSourceBudget = (files: readonly DirectoryFile[]) => {
   if (files.length > MAX_WORKSPACE_FILES) budgetExceeded();
-  let remaining = MAX_WORKSPACE_SOURCE_BYTES;
-  for (const file of files) {
-    const bytes = utf8ContractByteLength(file.source, remaining);
-    if (bytes > remaining) budgetExceeded();
-    remaining -= bytes;
-  }
+  let remainingFiles = MAX_WORKSPACE_FILES;
+  let remainingBytes = MAX_WORKSPACE_SOURCE_BYTES;
+  const consume = (file: DirectoryFile): void => {
+    if (remainingFiles === 0) budgetExceeded();
+    const bytes = utf8ContractByteLength(file.source, remainingBytes);
+    if (bytes > remainingBytes) budgetExceeded();
+    remainingFiles -= 1;
+    remainingBytes -= bytes;
+  };
+  for (const file of files) consume(file);
+  return consume;
 };
 
-/** Index of the supplied files after proving they match the declared closed source set. */
+export const assertSourceBudget = (files: readonly DirectoryFile[]): void => {
+  accountSourceBudget(files);
+};
+
+/** Index of the closed source set, including referenced virtual modules when provided. */
 export const declaredFiles = (
   config: DirectoryWorkspace,
   files: readonly DirectoryFile[],
+  virtualLibraries?: ReadonlyMap<string, string>,
 ): ReadonlyMap<string, DirectoryFile> => {
-  assertSourceBudget(files);
+  // Budget supplied sources before import discovery can read them, then charge each added module.
+  const consume = accountSourceBudget(files);
+  const effectiveFiles = mergeVirtualLibraryFiles(files, virtualLibraries, (path, source) => {
+    const file = { path, source };
+    consume(file);
+    return file;
+  });
   const declared = new Set(
     config.packages.flatMap((p) =>
       [...p.manifest.entries, ...p.manifest.modules].map((e) => joinPath(p.root, e.path)),
@@ -57,7 +73,7 @@ export const declaredFiles = (
   );
   const seen = new Set<string>();
   const filesByPath = new Map<string, DirectoryFile>();
-  for (const f of files) {
+  for (const f of effectiveFiles) {
     const folded = f.path.toLowerCase();
     const accepted =
       isSourcePath(f.path) &&

@@ -65,11 +65,11 @@ const inspectModelPerformance = async (asset: Prepared, modelId: string) => {
 };
 
 const inspectStructurePerformance = (
-  structure: Extract<NonNullable<Prepared['product']>, { kind: 'structure' }>['structure'],
+  product: Extract<NonNullable<Prepared['product']>, { kind: 'structure' }>,
 ) =>
   evaluateGlbPerformance(
-    buildStructureGlbBytes(structure),
-    structurePerformanceKind(structure.grid.auditProfile),
+    buildStructureGlbBytes(product.structure, { camera: product.camera }),
+    structurePerformanceKind(product.structure.grid.auditProfile),
   );
 
 const buildModelInspectFields = async (
@@ -100,7 +100,7 @@ const buildModelInspectFields = async (
 const buildStructureInspectFields = (asset: Prepared): Record<string, unknown> => {
   if (asset.product?.kind !== 'structure') return {};
   const s = asset.product.structure;
-  const structPerf = inspectStructurePerformance(s);
+  const structPerf = inspectStructurePerformance(asset.product);
   const colliderCount = s.playableMeta.colliders.length;
   return {
     structure: {
