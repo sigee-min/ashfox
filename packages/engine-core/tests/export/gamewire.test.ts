@@ -87,11 +87,45 @@ const BAD_ATLASES: readonly (readonly [string, Doc, RegExp])[] = [
   ['uv range', frameWith({ uv: [0, 0, 1.5, 0.5] }), /sprites\.ui\.panel\.uv must be/],
   ['frame key', frameWith({ frame: { x: 0, y: 0, w: 16 } }), /missing required field 'h'/],
   ['nine-slice', frameWith({ nineSlice: { left: 1 } }), /nineSlice is missing required/],
+  [
+    'nine-slice zero-width center',
+    frameWith({ nineSlice: { left: 8, right: 8, top: 2, bottom: 2 } }),
+    /nineSlice margins exceed sprite dimensions/,
+  ],
+  [
+    'nine-slice zero-height center',
+    frameWith({ nineSlice: { left: 2, right: 2, top: 8, bottom: 8 } }),
+    /nineSlice margins exceed sprite dimensions/,
+  ],
+  [
+    'nine-slice negative',
+    frameWith({ nineSlice: { left: -1, right: 2, top: 2, bottom: 2 } }),
+    /nineSlice\.left is not a valid index/,
+  ],
+  [
+    'nine-slice fractional',
+    frameWith({ nineSlice: { left: 1.5, right: 2, top: 2, bottom: 2 } }),
+    /nineSlice\.left is not a valid index/,
+  ],
+  [
+    'nine-slice unknown field',
+    frameWith({ nineSlice: { left: 2, right: 2, top: 2, bottom: 2, extra: 1 } }),
+    /nineSlice has unknown field 'extra'/,
+  ],
 ];
 
 const testSpriteAtlas = (): void => {
   const doc = readSpriteAtlas(JSON.parse(JSON.stringify(ATLAS)) as unknown);
   assert.deepEqual(doc.sprites['ui.panel']?.uv, [0, 0, 0.5, 0.5]);
+  const oneTexelCenter = readSpriteAtlas(
+    frameWith({ nineSlice: { left: 8, right: 7, top: 8, bottom: 7 } }),
+  );
+  assert.deepEqual(oneTexelCenter.sprites['ui.panel']?.nineSlice, {
+    left: 8,
+    right: 7,
+    top: 8,
+    bottom: 7,
+  });
   for (const [label, bad, pattern] of BAD_ATLASES) {
     assert.throws(() => readSpriteAtlas(bad), pattern, label);
     assert.throws(() => readSpriteAtlas(bad), /^Error: Sprite atlas: /, `${label} prefix`);

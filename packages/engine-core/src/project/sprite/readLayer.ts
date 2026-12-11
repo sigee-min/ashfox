@@ -1,3 +1,4 @@
+import { spriteNineSliceError } from '../../sdk/gameManifest';
 import { RAMP_PRESETS, relativeLuminance, type RampPreset } from '../../textures/oklch';
 import {
   DEFAULT_SPRITE_SIZE,
@@ -308,20 +309,22 @@ export const readNineSlice = (
   if (profile !== 'ui_9slice') {
     failSprite(file, '/item/slice', 'slice only allowed when profile = ui_9slice', profile);
   }
-  const [lRaw, rRaw, tRaw, bRaw] = Array.isArray(raw)
+  const candidate = Array.isArray(raw)
     ? raw.length === 4
-      ? raw
+      ? { left: raw[0], right: raw[1], top: raw[2], bottom: raw[3] }
       : failSprite(file, '/item/slice', '(left, right, top, bottom)', raw)
     : (() => {
         const rec = readRecord(file, raw, '/item/slice', ['left', 'right', 'top', 'bottom']);
-        return [rec.left, rec.right, rec.top, rec.bottom];
+        return { left: rec.left, right: rec.right, top: rec.top, bottom: rec.bottom };
       })();
-  const left = readInt(file, lRaw, '/item/slice/left', 0, width - 1);
-  const right = readInt(file, rRaw, '/item/slice/right', 0, width - 1);
-  const top = readInt(file, tRaw, '/item/slice/top', 0, height - 1);
-  const bottom = readInt(file, bRaw, '/item/slice/bottom', 0, height - 1);
-  if (left + right >= width || top + bottom >= height) {
-    failSprite(file, '/item/slice', 'non-empty center stretch region', [left, right, top, bottom]);
+  const err = spriteNineSliceError(candidate, { width, height }, '/item/slice');
+  if (err !== null) {
+    failSprite(file, '/item/slice', err, raw);
   }
-  return { left, right, top, bottom };
+  return {
+    left: Number(candidate.left),
+    right: Number(candidate.right),
+    top: Number(candidate.top),
+    bottom: Number(candidate.bottom),
+  };
 };

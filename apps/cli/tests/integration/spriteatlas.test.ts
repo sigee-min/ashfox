@@ -221,18 +221,14 @@ sprite coin {
   const gameAtlasJson = JSON.parse(
     Buffer.from(getArt('assets/ui_game/game-assets/sprites/atlas.json')).toString('utf8'),
   );
-  assert.deepEqual(gameAtlasJson.sprites['ui.panel'].nineSlice, {
-    left: 24,
-    right: 24,
-    top: 24,
-    bottom: 24,
-  });
+  const panelMargins = { left: 24, right: 24, top: 24, bottom: 24 };
+  assert.deepEqual(gameAtlasJson.sprites['ui.panel'].nineSlice, panelMargins);
   const panelPng = getArt('assets/ui_panel/ui_panel.png');
   const panelMeta = getArt('assets/ui_panel/ui_panel.sprite.json');
   const potionPng = getArt('assets/potion/potion.png');
   const coinPng = getArt('assets/coin/coin.png');
 
-  assert.deepEqual(parseSpriteNineSlice(panelMeta), { left: 24, right: 24, top: 24, bottom: 24 });
+  assert.deepEqual(parseSpriteNineSlice(panelMeta, { width: 128, height: 128 }), panelMargins);
 
   const inputs = [
     { id: 'ui.panel', png: panelPng, spriteMetaBytes: panelMeta },
@@ -252,12 +248,7 @@ sprite coin {
   assert.equal(manifest.version, 1);
   assert.equal(manifest.padding, 2);
   assert.deepEqual(Object.keys(manifest.sprites), ['item.coin', 'item.potion', 'ui.panel']);
-  assert.deepEqual(manifest.sprites['ui.panel']!.nineSlice, {
-    left: 24,
-    right: 24,
-    top: 24,
-    bottom: 24,
-  });
+  assert.deepEqual(manifest.sprites['ui.panel']!.nineSlice, panelMargins);
   assert.equal(manifest.sprites['item.potion']!.nineSlice, undefined);
 
   const atlasImg = readPngRgba(atlasImage.bytes);
@@ -305,12 +296,30 @@ sprite coin {
     Buffer.from(reversed.manifestArtifact!.bytes),
   );
 
-  // Empty and invalid bounds checks
+  // Empty, boundary, and invalid nine-slice checks
   assert.equal(packGameSpriteAtlas([]).manifest, null);
-  assert.throws(() =>
-    packGameSpriteAtlas([
-      { id: 'bad', png: coinPng, nineSlice: { left: 40, right: 40, top: 0, bottom: 0 } },
-    ]),
+  const oneTexel = { left: 32, right: 31, top: 32, bottom: 31 };
+  const metaJson = (ns: unknown) => Buffer.from(JSON.stringify({ nineSlice: ns }));
+  assert.deepEqual(parseSpriteNineSlice(metaJson(oneTexel), { width: 64, height: 64 }), oneTexel);
+  assert.throws(
+    () =>
+      parseSpriteNineSlice(metaJson({ left: 32, right: 32, top: 0, bottom: 0 }), {
+        width: 64,
+        height: 64,
+      }),
+    { code: 'pack.source', message: /nineSlice margins exceed/ },
+  );
+  assert.throws(
+    () => {
+      // @ts-expect-error The sidecar reader requires dimensions.
+      parseSpriteNineSlice(metaJson(oneTexel));
+    },
+    { code: 'pack.source', message: 'Sprite sidecar requires dimensions' },
+  );
+  assert.deepEqual(
+    packGameSpriteAtlas([{ id: 'one', png: coinPng, nineSlice: oneTexel }]).manifest?.sprites.one
+      ?.nineSlice,
+    oneTexel,
   );
   assert.throws(() =>
     packGameSpriteAtlas([
@@ -414,6 +423,25 @@ sprite coin {
   // Two sprites fit the pixel budget but cannot tile the square. A readable header
   // with short scanlines must still surface a source failure on that fallback path.
   const shortPng = makeLargePng(Buffer.alloc(1));
+  const extraSlice = JSON.parse('{"left":1,"right":1,"top":1,"bottom":1,"extra":1}');
+  for (const [label, bad, pattern] of [
+    ['zero-width', { left: 600, right: 600, top: 0, bottom: 0 }, /margins exceed/],
+    ['zero-height', { left: 0, right: 0, top: 600, bottom: 600 }, /margins exceed/],
+    ['negative', { left: -1, right: 0, top: 0, bottom: 0 }, /left is not a valid index/],
+    ['fractional', { left: 1.5, right: 0, top: 0, bottom: 0 }, /left is not a valid index/],
+    ['extra key', extraSlice, /unknown field 'extra'/],
+  ] as const) {
+    assert.throws(
+      () => parseSpriteNineSlice(metaJson(bad), { width: edge, height: edge }),
+      { code: 'pack.source', message: pattern },
+      label,
+    );
+    assert.throws(
+      () => packGameSpriteAtlas([{ id: 'bad', png: shortPng, nineSlice: bad }]),
+      { code: 'pack.source', message: pattern },
+      label,
+    );
+  }
   assert.throws(() => packGameSpriteAtlas([{ id: 'broken', png: shortPng }, largeInputs[0]!]), {
     code: 'pack.source',
     message: 'Sprite "broken" PNG is unreadable',

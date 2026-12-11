@@ -1,5 +1,8 @@
 import { SourceInputError, type SourceInputDetail } from '../source/failure';
+import type { SpriteNineSlice } from '../../sdk/gameManifest';
 import type { RampPreset } from '../../textures/oklch';
+
+export type { SpriteNineSlice };
 
 export type Point = readonly [number, number];
 export type SpriteProfile =
@@ -57,13 +60,6 @@ export const SHADE_MODELS: readonly ShadeModel[] = Object.freeze([
   'gold',
   'ui_9slice',
 ]);
-
-export interface SpriteNineSlice {
-  readonly left: number;
-  readonly right: number;
-  readonly top: number;
-  readonly bottom: number;
-}
 
 export const SPRITE_PROFILES: readonly SpriteProfile[] = Object.freeze([
   'item',

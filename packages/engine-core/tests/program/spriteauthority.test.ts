@@ -47,6 +47,23 @@ if (!unsliced.ok) {
 }
 const sliced = compile(panel('slice = (24px, 24px, 24px, 24px);'), 'panel.ashfox');
 assert.equal(sliced.ok, true, sliced.ok ? '' : JSON.stringify(sliced.diagnostics));
+const oneTexel = compile(panel('slice = (64px, 63px, 64px, 63px);'), 'panel.ashfox');
+assert.equal(oneTexel.ok, true, oneTexel.ok ? '' : JSON.stringify(oneTexel.diagnostics));
+for (const [label, sliceExpr] of [
+  ['zero-width center', 'slice = (64px, 64px, 24px, 24px);'],
+  ['zero-height center', 'slice = (24px, 24px, 64px, 64px);'],
+  ['negative margin', 'slice = (-1px, 24px, 24px, 24px);'],
+  ['fractional margin', 'slice = (1.5px, 24px, 24px, 24px);'],
+] as const) {
+  const bad = compile(panel(sliceExpr), 'panel.ashfox');
+  assert.equal(bad.ok, false, `${label} must not compile`);
+  if (!bad.ok) {
+    assert.ok(
+      bad.diagnostics.some((d) => JSON.stringify(d).includes('/item/slice')),
+      `${label}: ${JSON.stringify(bad.diagnostics)}`,
+    );
+  }
+}
 
 // #R5-3: alpha-0 texels carry the nearest visible RGB, never black.
 const bled = bleedTransparentRgb(
@@ -177,6 +194,52 @@ const run = async (): Promise<void> => {
   assert.deepEqual(sprite.nineSlice, nineSlice);
   const atlas = await runtime.loadSpriteAtlas();
   assert.deepEqual(atlas.frameUv('ui.panel'), [2 / 256, 1 - 130 / 256, 130 / 256, 1 - 2 / 256]);
+  let badLoads = 0;
+  const badAtlasRuntime = createRuntime({
+    scene: new THREE.Scene(),
+    manifest: {
+      format: 'ashfox-game-assets',
+      version: 1,
+      assets: [
+        {
+          id: 'ui.panel',
+          kind: 'sprite',
+          image: 'sprites/ui/panel.png',
+          width: 128,
+          height: 128,
+          pixelsPerUnit: 64,
+          filter: 'nearest',
+          nineSlice,
+          files: [{ path: 'sprites/ui/panel.png', sha256: '0'.repeat(64), byteLength: 0 }],
+        },
+      ],
+      spriteAtlas: {
+        image: { path: 'sprites/atlas.png', sha256: '0'.repeat(64), byteLength: 0 },
+        manifest: { path: 'sprites/atlas.json', sha256: '0'.repeat(64), byteLength: 0 },
+      },
+    },
+    textureLoader: {
+      loadAsync: async () => {
+        badLoads += 1;
+        return new THREE.Texture();
+      },
+    },
+    fetchFn: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ...atlasDoc,
+        sprites: {
+          'ui.panel': {
+            ...atlasDoc.sprites['ui.panel'],
+            nineSlice: { left: 64, right: 64, top: 24, bottom: 24 },
+          },
+        },
+      }),
+    }),
+  });
+  await assert.rejects(badAtlasRuntime.loadSpriteAtlas(), /nineSlice margins exceed/);
+  assert.equal(badLoads, 0, 'degenerate atlas nineSlice rejects before texture load');
   console.log('sprite authority ok: 9-slice gate, RGB bleed, RGBA preview, SDK sprite hints');
 };
 

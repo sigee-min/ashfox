@@ -68,6 +68,7 @@ export {
   isStreamedSoundVariant,
   readGameAssetsManifest,
   readSpriteAtlas,
+  spriteNineSliceError,
   SPRITE_ATLAS_FORMAT,
   SPRITE_ATLAS_UV_ORIGIN,
   SPRITE_ATLAS_VERSION,
@@ -76,4 +77,5 @@ export {
   GAME_WIRE_LIMITS,
   type SpriteAtlasFrame,
   type SpriteAtlasWire,
+  type SpriteNineSlice,
 } from '../sdk/gameManifest';

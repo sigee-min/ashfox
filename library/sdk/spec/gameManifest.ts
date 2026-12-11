@@ -2,17 +2,10 @@
  * Canonical engine-agnostic `assets.json` (`ashfox-game-assets`) wire and
  * nested semantic contract (Layer 1 spec SSOT).
  *
- * The game-pack writer and reader in `packages/asset-build` and every engine
- * SDK read game asset manifests through this one schema: the Three.js SDK
- * inlines this module verbatim, and the Godot and Unity generators project the
- * `GAME_*_WIRE` tables and `GAME_WIRE_LIMITS` into their runtimes. Readers fail
- * closed on top-level envelopes, per-kind fields, and closed nested payloads
- * (`clips`, `colliders`, `damageState`, `rig`, `armor`, `crowd`, `nineSlice`,
- * `structure.size`, and sound `variants` / `playback` / `stream` / `codec`
- * invariants) before any file is fetched.
- *
- * The Three.js bundle inlines the sibling wire rule engine and delivered
- * playback contract ahead of this module.
+ * Shared by `packages/asset-build` and every engine SDK (Three.js inlines this
+ * module verbatim after `wire.ts` and `playback.ts`; Godot and Unity project
+ * `GAME_*_WIRE` and `GAME_WIRE_LIMITS`). Fails closed on top-level, per-kind,
+ * and nested payloads before any file is fetched.
  */
 
 import {
@@ -34,7 +27,6 @@ export const GAME_ASSETS_FORMAT = 'ashfox-game-assets';
 export const GAME_ASSETS_VERSION = 1;
 
 const GAME_SOUND_STREAM_MIN_SECONDS = 6;
-
 const GAME_SOUND_SAMPLE_RATE = 48000;
 const GAME_SOUND_MAX_FRAMES = 1440000;
 const GAME_CROWD_MAX_FPS = 120;
@@ -415,24 +407,39 @@ const gameStructurePayloadError = (
   return null;
 };
 
+/** Closed 9-slice margins in non-negative integer texels. */
+export interface SpriteNineSlice {
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+/** Validates closed non-negative integer 9-slice margins and optional non-empty center bounds. */
+export const spriteNineSliceError = (
+  value: unknown,
+  bounds?: { readonly width: number; readonly height: number },
+  label = 'nineSlice',
+): string | null => {
+  const err = wireRecordError(value, GAME_NESTED_WIRES.GameNineSlice, label, true);
+  if (err !== null || !isWireRecord(value) || !bounds) return err;
+  return Number(value.left) + Number(value.right) < bounds.width &&
+    Number(value.top) + Number(value.bottom) < bounds.height
+    ? null
+    : `${label} margins exceed sprite dimensions`;
+};
+
 const gameSpritePayloadError = (
   asset: Readonly<Record<string, unknown>>,
   label: string,
-): string | null => {
-  if (!Object.hasOwn(asset, 'nineSlice')) return null;
-  const err = wireRecordError(
-    asset.nineSlice,
-    GAME_NESTED_WIRES.GameNineSlice,
-    `${label}.nineSlice`,
-    true,
-  );
-  if (err !== null || !isWireRecord(asset.nineSlice)) return err;
-  const ns = asset.nineSlice;
-  const fits =
-    Number(ns.left) + Number(ns.right) < Number(asset.width) &&
-    Number(ns.top) + Number(ns.bottom) < Number(asset.height);
-  return fits ? null : `${label}.nineSlice margins exceed sprite dimensions`;
-};
+): string | null =>
+  Object.hasOwn(asset, 'nineSlice')
+    ? spriteNineSliceError(
+        asset.nineSlice,
+        { width: Number(asset.width), height: Number(asset.height) },
+        `${label}.nineSlice`,
+      )
+    : null;
 
 const gameSoundVariantError = (
   raw: unknown,
@@ -561,11 +568,9 @@ function assertGameAssetsManifest(
 }
 
 /**
- * Validates a parsed `assets.json` against the canonical wire and nested
- * semantic schema. Any violation goes to `onFail`, which throws
- * `Game asset manifest: ...` by default. After successful validation, normalize
- * delivered sound durations to their authoritative frame counts without
- * modifying the supplied document.
+ * Validates `assets.json` against the canonical wire and nested semantic
+ * schema, then normalizes delivered sound durations from authoritative frame
+ * counts without mutating the supplied document.
  */
 export const readGameAssetsManifest = (
   value: unknown,

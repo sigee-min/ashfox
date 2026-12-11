@@ -1,14 +1,10 @@
 import type * as THREE from 'three';
+import type { SpriteNineSlice } from '../../spec/gameManifest';
 import type { SpriteAtlasWire } from '../../spec/spriteAtlas';
 
 export type AshfoxSpriteFilter = 'nearest' | 'linear';
 
-export interface AshfoxNineSlice {
-  readonly left: number;
-  readonly right: number;
-  readonly top: number;
-  readonly bottom: number;
-}
+export type AshfoxNineSlice = SpriteNineSlice;
 
 export interface AshfoxTextureLoaderLike {
   loadAsync(url: string): Promise<THREE.Texture>;
