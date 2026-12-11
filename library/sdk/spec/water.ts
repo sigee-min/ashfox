@@ -100,6 +100,7 @@ export const WATER_PRESET_IDS = [
   'tropical_lagoon',
   'coastal_shallow',
   'deep_ocean',
+  'open_ocean',
   'swamp',
   'urban_fountain',
 ] as const;

@@ -4,7 +4,7 @@ import {
   ASHFOX_WATER_COMPOSITE_LAYER,
   WORLD_WATER_DEFAULT_SETTINGS,
 } from '../../spec/water';
-import type { ResolvedWater } from '../../spec/worldManifest';
+import type { ResolvedWater, WorldManifestWire } from '../../spec/worldManifest';
 import {
   assignLoaderReflectionLayers,
   isWorldWaterMesh,
@@ -61,6 +61,7 @@ interface WaterMountState {
   readonly planar: AshfoxPlanarWaterController;
   readonly seaLevel: number;
   readonly waterBodies: readonly ResolvedWater[] | undefined;
+  readonly worldFlowSpeed: number | undefined;
   readonly heightBins: AshfoxWaterHeightBinsInput | undefined;
   exportedWater: AshfoxExportedWaterConfig | undefined;
   elapsed: number;
@@ -74,7 +75,7 @@ interface WaterMountState {
 }
 
 type WaterRootUserData = {
-  worldMeta?: { seaLevel?: number; water?: readonly ResolvedWater[] };
+  worldMeta?: Partial<Pick<WorldManifestWire, 'seaLevel' | 'water' | 'waterFlowSpeed'>>;
   heightBins?: AshfoxWaterHeightBinsInput;
   __ashfoxWaterMountChunk?: (chunk: THREE.Object3D) => void;
 };
@@ -150,7 +151,8 @@ function bindCollectedWaterMeshes(s: WaterMountState, found: readonly CollectedW
         hasSkyExposure: false,
         hasSkyAccess: false,
         hasDepth: false,
-        ...(resolved ? { resolved } : {}),
+        resolved,
+        worldFlowSpeed: s.worldFlowSpeed,
       });
       pair = { surface, variants: new Map() };
       s.bodyMats.set(bodyIndex, pair);
@@ -237,6 +239,7 @@ export function mountAshfoxWorldWater(root?: THREE.Object3D): AshfoxMountedWorld
     planar: createAshfoxPlanarWaterController(),
     seaLevel: udRoot?.worldMeta?.seaLevel ?? 0,
     waterBodies,
+    worldFlowSpeed: udRoot?.worldMeta?.waterFlowSpeed,
     heightBins: udRoot?.heightBins,
     exportedWater,
     elapsed: 0,

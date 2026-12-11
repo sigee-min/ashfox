@@ -97,6 +97,7 @@ function createWorldHandle(
     ...(manifest.cameraSpawn ? { cameraSpawn: manifest.cameraSpawn } : {}),
     ...(manifest.atmosphere ? { atmosphere: manifest.atmosphere } : {}),
     ...(manifest.water ? { water: manifest.water } : {}),
+    waterFlowSpeed: manifest.waterFlowSpeed,
     seaLevel: manifest.seaLevel,
     worldState: manifest.worldState,
   };
@@ -203,13 +204,14 @@ function createWorldHandle(
           hasSkyExposure: false,
           hasSkyAccess: false,
           hasDepth: false,
-          ...(resolved ? { resolved } : {}),
+          resolved,
+          worldFlowSpeed: manifest.waterFlowSpeed,
         });
         entry = { surface, variants: new Map() };
         ownedWaterMats.set(bodyIndex, entry);
       }
       const { surface, variants } = entry;
-      if (cfg || resolved) applyWaterUniformConfig(surface.uniforms, cfg, resolved);
+      applyWaterUniformConfig(surface.uniforms, cfg, resolved, manifest.waterFlowSpeed);
       if (!surface.uniforms.uRippleMap!.value) {
         const tex = extractWaterRippleMap(group.meshes) ?? sharedRipple;
         if (tex) {

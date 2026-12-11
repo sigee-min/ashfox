@@ -61,6 +61,10 @@ const waterLookKey = (w: ResolvedWaterBody): string => {
   return canonicalJsonString(look);
 };
 
+/** Counts the same resolved look groups used for GLB material allocation. */
+export const countDistinctWaterLooks = (water: readonly ResolvedWaterBody[]): number =>
+  new Set(water.map(waterLookKey)).size;
+
 const buildLookIndexById = (
   water: readonly ResolvedWaterBody[],
 ): { readonly idToIndex: ReadonlyMap<string, number>; readonly distinctLookCount: number } => {

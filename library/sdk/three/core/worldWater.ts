@@ -25,6 +25,7 @@ interface WaterShaderOptions {
   readonly waterTuning?: WaterTuningSpec;
   readonly atmoTuning?: AtmoTuningSpec;
   readonly resolved?: ResolvedWater;
+  readonly worldFlowSpeed?: number;
   readonly hasSkyExposure?: boolean;
   readonly hasSkyAccess?: boolean;
   readonly hasDepth?: boolean;
@@ -57,6 +58,9 @@ function buildWaterOpticsUniforms(opts?: WaterShaderOptions): Record<string, THR
     uWaterDeepCol: rgbUniform(water.deepScatter),
     uWaterAbsorbCoeff: rgbUniform(
       resolved ? resolved.extinctionPerMeter : water.extinctionPerMeter,
+    ),
+    uWaterShoreAbsorbCoeff: rgbUniform(
+      resolved?.shoreExtinctionPerMeter ?? water.extinctionPerMeter,
     ),
     uWaterSssTint: rgbUniform(water.sssTint),
   };
@@ -97,13 +101,11 @@ export function applyWaterUniformConfig(
   uniforms: Record<string, THREE.IUniform>,
   cfg?: AshfoxExportedWaterConfig,
   resolved?: ResolvedWater,
+  worldFlowSpeed?: number,
 ): void {
   const d = WORLD_WATER_DEFAULT_SETTINGS;
-  const flowBase = resolved ? resolved.flowSpeedScale : d.flowSpeed;
   uniforms.uFlowSpeed!.value =
-    typeof cfg?.flowSpeed === 'number'
-      ? cfg.flowSpeed * (resolved ? resolved.flowSpeedScale : 1)
-      : flowBase;
+    (worldFlowSpeed ?? cfg?.flowSpeed ?? d.flowSpeed) * (resolved?.flowSpeedScale ?? 1);
   uniforms.uClarity!.value = resolved ? resolved.clarity : d.clarity;
   uniforms.uWaveHeight!.value = resolved ? resolved.waveScale : d.waveHeight;
   uniforms.uRefraction!.value = resolved ? resolved.refractionStrength : d.refraction;
@@ -124,6 +126,9 @@ export function applyWaterUniformConfig(
       resolved.extinctionPerMeter[0],
       resolved.extinctionPerMeter[1],
       resolved.extinctionPerMeter[2],
+    );
+    (uniforms.uWaterShoreAbsorbCoeff!.value as THREE.Vector3).fromArray(
+      resolved.shoreExtinctionPerMeter,
     );
     (uniforms.uWaterShallowCol!.value as THREE.Vector3).set(
       resolved.scatterAlbedo[0],
@@ -222,7 +227,7 @@ export function createAshfoxWaterMaterial(
       ...buildWaterOpticsUniforms(opts),
     },
   });
-  applyWaterUniformConfig(mat.uniforms, cfg, opts?.resolved);
+  applyWaterUniformConfig(mat.uniforms, cfg, opts?.resolved, opts?.worldFlowSpeed);
   applyWaterEnvMap(mat.uniforms, extractWaterEnvMap(meshes));
   mat.name = 'world_water';
   return mat;

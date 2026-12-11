@@ -185,6 +185,35 @@ module presets {
     clarity: ratio = 0.72;
   }
 
+  // Default open sea. The extinction coefficients include the reference clarity of 0.7.
+  export design OpenOcean {
+    extinction_r: ratio = 0.3624;
+    extinction_g: ratio = 0.05436;
+    extinction_b: ratio = 0.02416;
+    shore_extinction_r: ratio = 0.4681;
+    shore_extinction_g: ratio = 0.2114;
+    shore_extinction_b: ratio = 0.1812;
+    scatter_r: ratio = 0.06;
+    scatter_g: ratio = 0.052;
+    scatter_b: ratio = 0.03;
+    fresnel_f0: ratio = 0.02;
+    fresnel_max: ratio = 0.96;
+    min_surface_alpha: ratio = 0.06;
+    ggx_roughness: ratio = 0.06;
+    toksvig_dist_m: ratio = 38;
+    toksvig_roughness_gain: ratio = 0.28;
+    refraction_strength: ratio = 0.5;
+    caustic_strength: ratio = 0.45;
+    foam_style: string = "contact";
+    foam_strength: ratio = 0.65;
+    foam_band_width_m: ratio = 0.38;
+    foam_persistence_s: ratio = 1.8;
+    wave_scale: ratio = 1;
+    choppiness: ratio = 0.35;
+    flow_speed_scale: ratio = 1;
+    clarity: ratio = 0.7;
+  }
+
   // Tannin-stained wetland: heavy extinction, dark olive scatter and calm glassy surface.
   export design Swamp {
     extinction_r: ratio = 1.45;
@@ -261,7 +290,7 @@ module presets {
     ocean__tropical__any: string = "tropical_lagoon";
     ocean__beach_sand__any: string = "coastal_shallow";
     ocean__any__settlement: string = "coastal_shallow";
-    ocean__any__any: string = "deep_ocean";
+    ocean__any__any: string = "open_ocean";
     waterfall__alpine_rock__any: string = "alpine_stream";
     waterfall__snow_peak__any: string = "alpine_stream";
     waterfall__tundra__any: string = "alpine_stream";

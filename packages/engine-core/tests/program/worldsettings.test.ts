@@ -1,3 +1,4 @@
+import { horizonDrawBudget } from '../../src/audit/world/drawBudget';
 import assert from 'node:assert/strict';
 import { createAshfoxWaterMaterial } from '../../../../library/sdk/three/adapters/v185';
 import {
@@ -133,7 +134,7 @@ const distinctSurfaceBodies = readChunkWaterPrims(distinctGlb)
   .map((p) => p.bodyIndex);
 assert.deepEqual(distinctSurfaceBodies, [0, 1, 2], '3 distinct looks emit 3 surface draws');
 
-// Partial merge: river_1 and river_2 share alpine_stream while sea keeps deep_ocean -> 2 surface draws.
+// Partial merge: river_1 and river_2 share alpine_stream while sea keeps open_ocean -> 2 surface draws.
 const sharedRiversProd = compileWithStdLook(
   parseWorldSource(makeWaterMergeWorld(), 'merge.ashfox'),
 );
@@ -164,7 +165,19 @@ const unifiedLookProd = compileWithStdLook(
   parseWorldSource(makeWaterMergeWorld('  water { preset = deep_ocean; }\n'), 'merge.ashfox'),
 );
 assert.equal(unifiedLookProd.water.length, 3);
-const unifiedLookGlb = buildWorldGltfBundle(unifiedLookProd).chunks[0]!.glbBytes;
+const unifiedBundle = buildWorldGltfBundle(unifiedLookProd);
+const unifiedLookGlb = unifiedBundle.chunks[0]!.glbBytes;
+const unifiedManifest = readWorldManifest(JSON.parse(unifiedBundle.manifestJson));
+assert.equal(
+  horizonDrawBudget(unifiedLookProd, unifiedManifest),
+  3,
+  'one look gets one surface slot and one cascade slot',
+);
+assert.equal(
+  unifiedBundle.horizonDrawCalls,
+  2,
+  'three bodies with one look share a single horizon water draw',
+);
 const unifiedSurfaceBodies = readChunkWaterPrims(unifiedLookGlb)
   .filter((p) => p.name === 'world_water')
   .map((p) => p.bodyIndex);
@@ -174,5 +187,19 @@ assert.deepEqual(
   'chunk with several water bodies sharing one look emits one water surface primitive',
 );
 assert.ok(readGlbWaterVertices(unifiedLookGlb).length > 0);
+
+const pausedWorld = compileWithStdLook(
+  parseWorldSource(
+    makeWaterMergeWorld(
+      '  water { preset = deep_ocean; }\n  water river_2 { flow_speed_scale = 2; }\n',
+    ),
+    'merge.ashfox',
+  ),
+);
+const pausedBundle = buildWorldGltfBundle(pausedWorld, { water: { flowSpeed: 0 } });
+const pausedManifest = readWorldManifest(JSON.parse(pausedBundle.manifestJson));
+assert.equal(pausedManifest.waterFlowSpeed, 0);
+assert.equal(horizonDrawBudget(pausedWorld, pausedManifest), 5, 'pausing keeps two manifest looks');
+assert.equal(pausedBundle.horizonDrawCalls, 3, 'paused water keeps one surface draw per look');
 
 console.log('worldsettings tests ok');

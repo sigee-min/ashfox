@@ -1,3 +1,5 @@
+import { horizonDrawBudget } from '../../src/audit/world/drawBudget';
+import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import assert from 'node:assert/strict';
 import { MeshoptDecoder } from 'meshoptimizer';
 import { parseWorldSource } from '../../src/project/world';
@@ -243,7 +245,10 @@ const runGlbChecks = async (): Promise<void> => {
     'world_horizon',
   );
   assert.equal(assertWaterPrimitives(bundle.horizonGlbBytes, 'world_horizon.glb'), 1);
-  assert.equal(bundle.horizonDrawCalls, 2);
+  const basinBudget = horizonDrawBudget(world, readWorldManifest(JSON.parse(bundle.manifestJson)));
+  assert.equal(basinBudget, 9, 'terrain plus two draws for each of four manifest water looks');
+  assert.equal(bundle.horizonDrawCalls, 4, 'terrain plus three visible water looks');
+  assert.ok(bundle.horizonDrawCalls <= basinBudget);
   assertGlbWindingMatchesNormals(bundle.horizonGlbBytes, 'world_horizon.glb');
   const horizonRep = await validator.validateBytes(bundle.horizonGlbBytes);
   assert.equal(horizonRep.issues.numErrors, 0, JSON.stringify(horizonRep.issues));
@@ -259,7 +264,13 @@ const runGlbChecks = async (): Promise<void> => {
   const oceanHorizon = glbJson(oceanBundle.horizonGlbBytes);
   assert.equal(oceanHorizon.meshes.length, 2);
   assert.equal(assertWaterPrimitives(oceanBundle.horizonGlbBytes, 'ocean_horizon.glb'), 1);
-  assert.equal(oceanBundle.horizonDrawCalls, 2);
+  const oceanBudget = horizonDrawBudget(
+    oceanWorld,
+    readWorldManifest(JSON.parse(oceanBundle.manifestJson)),
+  );
+  assert.equal(oceanBudget, 7, 'terrain plus two draws for each of three manifest water looks');
+  assert.equal(oceanBundle.horizonDrawCalls, 4, 'terrain plus three visible water looks');
+  assert.ok(oceanBundle.horizonDrawCalls <= oceanBudget);
   assertGlbWindingMatchesNormals(oceanBundle.horizonGlbBytes, 'ocean_horizon.glb');
 
   // Horizon water sits at exact flush seaLevel + 0.88m (zero bias step) and includes the >=3,500m ocean skirt ring.
@@ -267,10 +278,15 @@ const runGlbChecks = async (): Promise<void> => {
   const waterNode = oceanHorizon.nodes.find((n) => n.mesh === waterMesh);
   const wScale = waterNode?.scale ?? [1, 1, 1];
   const wTrans = waterNode?.translation ?? [0, 0, 0];
-  const attrs = oceanHorizon.meshes[waterMesh]!.primitives[0]!.attributes;
-  const rawPos = readFloatAttr(oceanBundle.horizonGlbBytes, oceanHorizon, attrs.POSITION!, 3);
-  const positions = rawPos.map((v, idx) => v * wScale[idx % 3]! + wTrans[idx % 3]!);
-  const normals = readFloatAttr(oceanBundle.horizonGlbBytes, oceanHorizon, attrs.NORMAL!, 3);
+  const prims = oceanHorizon.meshes[waterMesh]!.primitives;
+  const positions = prims.flatMap(({ attributes }) =>
+    readFloatAttr(oceanBundle.horizonGlbBytes, oceanHorizon, attributes.POSITION!, 3).map(
+      (v, idx) => v * wScale[idx % 3]! + wTrans[idx % 3]!,
+    ),
+  );
+  const normals = prims.flatMap(({ attributes }) =>
+    readFloatAttr(oceanBundle.horizonGlbBytes, oceanHorizon, attributes.NORMAL!, 3),
+  );
   let surfaces = 0;
   let maxSkirtRadius = 0;
   for (let i = 0; i < positions.length; i += 3) {

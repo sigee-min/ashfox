@@ -159,6 +159,7 @@ export const WORLD_MANIFEST_WIRE = {
   waterfalls: wireOptional('list'),
   lakes: wireOptional('list'),
   water: wireOptional('list'),
+  waterFlowSpeed: wireOptional('nonneg'),
   crossings: wireOptional('list'),
   bridges: wireOptional('list'),
   pois: wireOptional('list'),
@@ -227,6 +228,7 @@ export const WORLD_WATER_WIRE = {
   kind: wireRequired('enum', WATER_BODY_KINDS),
   preset: wireRequired('enum', WATER_PRESET_IDS),
   extinctionPerMeter: wireRequired('vec3'),
+  shoreExtinctionPerMeter: wireRequired('vec3'),
   scatterAlbedo: wireRequired('vec3'),
   fresnelF0: wireRequired('nonneg'),
   fresnelMax: wireRequired('nonneg'),
@@ -254,6 +256,7 @@ export interface ResolvedWater {
   readonly kind: WaterBodyKind;
   readonly preset: WaterPresetId;
   readonly extinctionPerMeter: readonly [number, number, number];
+  readonly shoreExtinctionPerMeter: readonly [number, number, number];
   readonly scatterAlbedo: readonly [number, number, number];
   readonly fresnelF0: number;
   readonly fresnelMax: number;
@@ -411,6 +414,7 @@ export interface WorldManifestWire {
   readonly atmosphere?: WorldAtmosphereWire;
   readonly previews?: readonly { readonly name: string; readonly camera: ResolvedCamera }[];
   readonly water?: readonly ResolvedWater[];
+  readonly waterFlowSpeed?: number;
   readonly horizonFile?: string;
   readonly canopyFile?: string;
   readonly textureFiles?: readonly string[];

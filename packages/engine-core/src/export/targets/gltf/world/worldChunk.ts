@@ -34,8 +34,8 @@ import { buildFloraAtlasPng } from './worldFloraTex';
 import { TERRAIN_TEXTURE_URIS, buildChunkMediaArrays, buildLeafAtlasPng } from './worldLeafTex';
 import { buildTerrainAoLutPng } from './worldTerrainAo';
 import {
+  appendWaterMaterialIndices,
   buildWaterMaterialSlots,
-  type WaterBodyMaterialIndices,
   type WaterBodyMaterialPlan,
 } from './worldWaterLook';
 import {
@@ -293,6 +293,7 @@ export const buildWorldManifestJson = (
     waterfalls: product.waterfalls,
     lakes: product.lakes,
     water,
+    waterFlowSpeed: (waterSettings ?? DEFAULT_ASHFOX_SETTINGS.water).flowSpeed,
     crossings: product.crossings,
     bridges: product.bridges,
     pois: product.pois,
@@ -444,14 +445,7 @@ export const buildChunkMaterials = (
           waterBodies,
         )
       : null;
-  const waterBodyMats = new Map<number, WaterBodyMaterialIndices>();
-  if (water) {
-    for (const entry of water.materials) {
-      const surface = entry.surface ? materials.push(entry.surface) - 1 : -1;
-      const cascade = entry.cascade ? materials.push(entry.cascade) - 1 : -1;
-      waterBodyMats.set(entry.bodyIndex, { surface, cascade });
-    }
-  }
+  const waterBodyMats = appendWaterMaterialIndices(materials, water);
   return { materials, waterBodyMats, water };
 };
 

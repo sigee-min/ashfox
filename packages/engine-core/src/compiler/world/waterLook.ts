@@ -39,6 +39,7 @@ type WaterBiomeMatch = WorldBiomeId | WorldClimate | 'any';
 interface WaterPresetFields {
   readonly preset: WaterPresetId;
   readonly extinctionPerMeter: readonly [number, number, number];
+  readonly shoreExtinctionPerMeter: readonly [number, number, number];
   readonly scatterAlbedo: readonly [number, number, number];
   readonly fresnelF0: number;
   readonly fresnelMax: number;
@@ -142,13 +143,23 @@ const parsePresetDesign = (
   if (!isFoamStyle(foamStyle)) {
     failWorld(file, ZERO_SPAN, `${d}.foam_style in ${WATER_FOAM_STYLES.join('|')}`, foamStyle);
   }
+  const extinctionPerMeter = Object.freeze([
+    n('extinction_r'),
+    n('extinction_g'),
+    n('extinction_b'),
+  ] as const);
+  const shoreExtinctionKeys = ['shore_extinction_r', 'shore_extinction_g', 'shore_extinction_b'];
+  const shoreExtinctionPerMeter = shoreExtinctionKeys.some((key) => fields.has(key))
+    ? Object.freeze([
+        n('shore_extinction_r'),
+        n('shore_extinction_g'),
+        n('shore_extinction_b'),
+      ] as const)
+    : extinctionPerMeter;
   return Object.freeze({
     preset: id,
-    extinctionPerMeter: Object.freeze([
-      n('extinction_r'),
-      n('extinction_g'),
-      n('extinction_b'),
-    ] as const),
+    extinctionPerMeter,
+    shoreExtinctionPerMeter,
     scatterAlbedo: Object.freeze([n('scatter_r'), n('scatter_g'), n('scatter_b')] as const),
     fresnelF0: n('fresnel_f0'),
     fresnelMax: n('fresnel_max'),
@@ -303,15 +314,16 @@ const lookupRulePreset = (
 };
 
 const scaleExtinction = (
-  src: WaterPresetFields,
+  extinction: WaterPresetFields['extinctionPerMeter'],
+  baseClarity: number,
   clarity: number | undefined,
-): readonly [number, number, number] => {
-  if (clarity === undefined || clarity === src.clarity) return src.extinctionPerMeter;
-  const scale = (1.15 - clarity) / (1.15 - src.clarity);
+): WaterPresetFields['extinctionPerMeter'] => {
+  if (clarity === undefined || clarity === baseClarity) return extinction;
+  const scale = (1.15 - clarity) / (1.15 - baseClarity);
   return [
-    round4(src.extinctionPerMeter[0] * scale),
-    round4(src.extinctionPerMeter[1] * scale),
-    round4(src.extinctionPerMeter[2] * scale),
+    round4(extinction[0] * scale),
+    round4(extinction[1] * scale),
+    round4(extinction[2] * scale),
   ];
 };
 
@@ -320,7 +332,8 @@ const overrideOptical = (
   ov: WorldWaterOverrideSpec,
 ): WaterPresetFields => ({
   ...src,
-  extinctionPerMeter: scaleExtinction(src, ov.clarity),
+  extinctionPerMeter: scaleExtinction(src.extinctionPerMeter, src.clarity, ov.clarity),
+  shoreExtinctionPerMeter: scaleExtinction(src.shoreExtinctionPerMeter, src.clarity, ov.clarity),
   clarity: ov.clarity ?? src.clarity,
   refractionStrength: ov.refractionStrength ?? src.refractionStrength,
   causticStrength: ov.causticStrength ?? src.causticStrength,

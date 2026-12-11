@@ -3,7 +3,7 @@ import { worldHorizonOuterHalf, worldHorizonStep } from '../../../../project/wor
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { GltfBinaryWriter } from '../mesh/binary';
-import type { GltfDocument } from '../contract';
+import type { GltfDocument, GltfMaterial } from '../contract';
 import { buildGlb } from '../mesh/glb';
 import { compressGltfWithMeshoptSync, isMeshoptEncoderReady } from '../mesh/meshopt';
 import { compileGltfPrimitive } from '../mesh/primitive';
@@ -17,7 +17,13 @@ import { appendOuterHorizonRings } from './worldLodRing';
 import { buildVoxelRegionMesh } from './worldMesh';
 import { buildTowerProxyMesh, compileTowerProxy, type TowerProxyGltf } from './worldTowerProxy';
 import { worldWindowNight } from './worldWindowLod';
-import { buildWaterMaterialSlots, compileWaterPrimitive } from './worldWaterLook';
+import {
+  appendWaterMaterialIndices,
+  buildWaterMaterialSlots,
+  collectWaterBodyMaterialPlans,
+  compileWaterBodyPrimitives,
+  splitWaterBuffersByBody,
+} from './worldWaterLook';
 
 const OCEAN_SKIRT_OUTER_M = 4200;
 const OCEAN_SKIRT_SEGMENTS = 8;
@@ -308,9 +314,7 @@ const buildHorizonGltfDoc = (
   prim: ReturnType<typeof compileGltfPrimitive>,
   imgBv: number,
   water: ReturnType<typeof buildWaterMaterialSlots> | null,
-  waterMaterials: readonly NonNullable<
-    ReturnType<typeof buildWaterMaterialSlots>['materials'][number]['surface']
-  >[],
+  materials: readonly GltfMaterial[],
   waterPrims: readonly ReturnType<typeof compileGltfPrimitive>[],
   proxy: TowerProxyGltf | null,
 ): GltfDocument => {
@@ -347,31 +351,31 @@ const buildHorizonGltfDoc = (
       ...(water ? [water.texture] : []),
       ...(proxy ? [{ sampler: 0, source: proxyTex, name: 'tower_proxy_bands' }] : []),
     ],
-    materials: [
-      {
-        name: 'world_horizon',
-        pbrMetallicRoughness: {
-          baseColorTexture: { index: 0 },
-          metallicFactor: 0,
-          roughnessFactor: 0.94,
-        },
-      },
-      ...waterMaterials,
-      ...(proxy ? [proxy.material] : []),
-    ],
+    materials: [...materials, ...(proxy ? [proxy.material] : [])],
   };
 };
 
-const horizonWaterBodyIndex = (product: WorldProduct): number => {
-  const seaIdx = product.water.findIndex((w) => w.id === 'sea');
-  if (seaIdx >= 0) return seaIdx;
-  if (product.lakes.length > 0) {
-    let largest = product.lakes[0]!;
-    for (const l of product.lakes) if (l.cellCount > largest.cellCount) largest = l;
-    const lakeIdx = product.water.findIndex((w) => w.id === largest.id);
-    if (lakeIdx >= 0) return lakeIdx;
-  }
-  return 0;
+const compileHorizonWater = (
+  writer: GltfBinaryWriter,
+  mesh: HorizonMesh,
+  product: WorldProduct,
+) => {
+  const slices = splitWaterBuffersByBody(mesh.water, product);
+  const water = slices.length
+    ? buildWaterMaterialSlots(writer, 1, 1, 1, undefined, collectWaterBodyMaterialPlans([slices]))
+    : null;
+  const materials: GltfMaterial[] = [
+    {
+      name: 'world_horizon',
+      pbrMetallicRoughness: {
+        baseColorTexture: { index: 0 },
+        metallicFactor: 0,
+        roughnessFactor: 0.94,
+      },
+    },
+  ];
+  const indices = appendWaterMaterialIndices(materials, water);
+  return { water, materials, primitives: compileWaterBodyPrimitives(writer, slices, indices) };
 };
 
 /**
@@ -398,20 +402,17 @@ export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
     mesh.indices,
   );
   const imgBv = writer.addBufferView(palette.encodePng());
-  const hasWater = mesh.water.indices.length > 0;
-  const bodyIndex = horizonWaterBodyIndex(product);
-  const water = hasWater
-    ? buildWaterMaterialSlots(writer, 1, 1, 1, undefined, [
-        { bodyIndex, hasSurface: true, hasCascade: false },
-      ])
-    : null;
-  const waterMat = water?.materials[0]?.surface;
-  const waterMaterials = waterMat ? [waterMat] : [];
-  const waterPrims = water ? [compileWaterPrimitive(writer, mesh.water, 1)] : [];
+  const { water, materials, primitives } = compileHorizonWater(writer, mesh, product);
   const proxyMesh = buildTowerProxyMesh(product);
-  const proxySlot = water ? 2 : 1;
+  const proxyTexture = water ? 2 : 1;
   const proxy = proxyMesh
-    ? compileTowerProxy(writer, proxyMesh, proxySlot, proxySlot, worldWindowNight(product))
+    ? compileTowerProxy(
+        writer,
+        proxyMesh,
+        proxyTexture,
+        materials.length,
+        worldWindowNight(product),
+      )
     : null;
   const bin = writer.toUint8Array();
   const compressed = compressGltfWithMeshoptSync(
@@ -422,8 +423,8 @@ export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
         prim,
         imgBv,
         water,
-        waterMaterials,
-        waterPrims,
+        materials,
+        primitives,
         proxy,
       ),
       binary: bin,
