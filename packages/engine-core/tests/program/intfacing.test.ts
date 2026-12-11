@@ -455,19 +455,16 @@ const testCommittedFootprint = (): void => {
 const measureFacingMisses = (side: number): number => {
   let visits = 0;
   const props = Array.from({ length: side * side }, (_, i): InteriorPropSpec => ({
-    id: 'seat_' + i,
-    get kind(): 'chair' {
+    get id(): string {
       visits += 1;
-      return 'chair';
+      return 'seat_' + i;
     },
+    kind: 'chair',
     group_id: 'missing_focal',
     at: [2 + (i % side) * 4, 1, 2 + Math.floor(i / side) * 4],
     facing: 'north',
     facing_explicit: false,
-    get rotation_deg() {
-      visits += 1;
-      return 15;
-    },
+    rotation_deg: 15,
   }));
   const room: InteriorRoomInput = {
     ...makeRoom(props),

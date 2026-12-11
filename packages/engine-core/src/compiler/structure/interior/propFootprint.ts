@@ -69,7 +69,7 @@ export const snapRotateFacing = (
   };
 };
 
-interface DiningChairPose {
+export interface DiningChairPose {
   readonly cx: number;
   readonly cz: number;
   readonly facing: CardinalFacing;
@@ -152,10 +152,12 @@ export const propFitsBounds = (
   x: number,
   z: number,
   bounds: ZoneFootprint,
+  rect: ZoneFootprint = propCellRect(spec, spec.facing, x, z),
+  chairs?: readonly DiningChairPose[],
 ): boolean => {
-  const { x0: bx0, z0: bz0, x1: bx1, z1: bz1 } = propCellRect(spec, spec.facing, x, z);
-  if (bx0 < bounds.x0 || bx1 > bounds.x1 || bz0 < bounds.z0 || bz1 > bounds.z1) return false;
-  return diningChairPoses(spec, x, z).every((pose) => {
+  if (rect.x0 < bounds.x0 || rect.x1 > bounds.x1 || rect.z0 < bounds.z0 || rect.z1 > bounds.z1)
+    return false;
+  return (chairs ?? diningChairPoses(spec, x, z)).every((pose) => {
     const [cx, cz] = [Math.floor(pose.cx), Math.floor(pose.cz)];
     return cx >= bounds.x0 && cx <= bounds.x1 && cz >= bounds.z0 && cz <= bounds.z1;
   });
@@ -167,8 +169,10 @@ export const propFootprintCoords = (
   x: number,
   z: number,
   bounds?: ZoneFootprint,
+  rect: ZoneFootprint = propCellRect(spec, spec.facing, x, z),
+  chairs?: readonly DiningChairPose[],
 ): readonly (readonly [number, number])[] => {
-  const { x0: bx0, z0: bz0, x1: bx1, z1: bz1 } = propCellRect(spec, spec.facing, x, z);
+  const { x0: bx0, z0: bz0, x1: bx1, z1: bz1 } = rect;
   const cx0 = bounds ? Math.max(bx0, bounds.x0) : bx0;
   const cz0 = bounds ? Math.max(bz0, bounds.z0) : bz0;
   const cx1 = bounds ? Math.min(bx1, bounds.x1) : bx1;
@@ -179,7 +183,7 @@ export const propFootprintCoords = (
   for (let cz = cz0; cz <= cz1; cz += 1) {
     for (let cx = cx0; cx <= cx1; cx += 1) out.push([cx, cz]);
   }
-  for (const pose of diningChairPoses(spec, x, z)) {
+  for (const pose of chairs ?? diningChairPoses(spec, x, z)) {
     out.push([Math.floor(pose.cx), Math.floor(pose.cz)]);
   }
   return out;
