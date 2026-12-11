@@ -355,8 +355,11 @@ for (const quads of [64, 32]) {
   );
 }
 
-// Repeated diagonal segments share bounds, but the crossing lane exposes eligible misses.
-const measureOverlappingRepave = (pointCount: number): number => {
+// The crossing lane makes the avenue's corner samples eligible even though they miss.
+const measureOverlappingRepave = (
+  points: WorldCompiledLane['points'],
+  extraHitX?: number,
+): number => {
   const env = makeEnv(17, 16);
   const { village } = makeFixtureVillage('medieval_town', 0, 0);
   const buildingsMask = new Uint8Array(env.roadMask.length);
@@ -372,10 +375,11 @@ const measureOverlappingRepave = (pointCount: number): number => {
       id: 'doubled_back',
       rank: 'avenue',
       width: 4,
-      points: Array.from({ length: pointCount }, (_, i) => [i % 2, 12, i % 2]),
+      points,
     },
   ];
-  const originalMask = env.roadMask.slice();
+  const refEnv = cloneEnv(env);
+  repaveBaseline(village, lanes, refEnv, buildingsMask);
   let checks = 0;
   const hypot = Math.hypot;
   Math.hypot = (...values) => {
@@ -395,15 +399,45 @@ const measureOverlappingRepave = (pointCount: number): number => {
     STONE_SURFACE,
     'avenue still repaves an eligible hit',
   );
-  assert.deepEqual(bytesOf(env.roadMask), bytesOf(originalMask));
+  if (extraHitX !== undefined) {
+    assert.equal(
+      env.roadSurface[gridCellIndex(env, extraHitX, 2)],
+      STONE_SURFACE,
+      'a later sample can cover the cell after the first sample misses',
+    );
+  }
+  assert.deepEqual(env.roadSurface, refEnv.roadSurface, 'overlapping lane matches baseline');
+  assert.deepEqual(bytesOf(env.roadMask), bytesOf(refEnv.roadMask));
   return checks;
 };
 
-const shortOverlapping = measureOverlappingRepave(20);
-const longOverlapping = measureOverlappingRepave(160);
+const diagonalPoints = (count: number): WorldCompiledLane['points'] =>
+  Array.from({ length: count }, (_, i) => [i % 2, 12, i % 2]);
+const shortOverlapping = measureOverlappingRepave(diagonalPoints(20));
+const longOverlapping = measureOverlappingRepave(diagonalPoints(160));
 assert.ok(
   shortOverlapping > 0 && longOverlapping <= shortOverlapping * 8,
   `8x more overlapping points must scale at most linearly in distance checks (${shortOverlapping} -> ${longOverlapping})`,
+);
+
+// Every avenue vertex contributes a distinct (-2, +2) sample to the same missed 1 m cell.
+const fractionalPoints = (count: number): WorldCompiledLane['points'] =>
+  Array.from({ length: count }, (_, i) => [(i + 1) / (8 * (count + 1)), 12, 0]);
+const sparseFractional = measureOverlappingRepave(fractionalPoints(32));
+const denseFractional = measureOverlappingRepave(fractionalPoints(64));
+assert.ok(
+  sparseFractional > 0 && denseFractional <= 2.2 * sparseFractional,
+  `2x more distinct overlapping points must scale linearly in distance checks (${sparseFractional} -> ${denseFractional})`,
+);
+
+// The (-1, +2) samples of the first two vertices round to the same cell. Only the second hits.
+measureOverlappingRepave(
+  [
+    [0, 12, 0],
+    [0.4, 12, -0.4],
+    [0.4, 12, 0.4],
+  ],
+  -1,
 );
 
 console.log('worldpavingparity: ok');
