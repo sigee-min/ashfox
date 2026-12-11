@@ -1,6 +1,8 @@
 import type {
+  WorldCompiledLane,
   WorldCompiledPlacement,
   WorldCompiledSettlement,
+  WorldHeightfield,
   WorldNavGraph,
   WorldProduct,
 } from '../contract';
@@ -102,43 +104,33 @@ const checkVillagePropsClear = (
   }
 };
 
+const hasExcessiveLaneStep = (
+  hf: WorldHeightfield,
+  points: WorldCompiledLane['points'],
+): boolean => {
+  const { heights, gridSize, size, chunkSize, cellSize } = hf;
+  for (let i = 1; i < points.length; i += 1) {
+    const a = points[i - 1]!;
+    const b = points[i]!;
+    const gridSteps = Math.max(
+      1,
+      Math.ceil(Math.abs(b[0] - a[0]) / cellSize) + Math.ceil(Math.abs(b[2] - a[2]) / cellSize),
+    );
+    const ha = sampleVoxelColumnElevation(heights, gridSize, size, chunkSize, a[0], a[2]);
+    const hb = sampleVoxelColumnElevation(heights, gridSize, size, chunkSize, b[0], b[2]);
+    if (Math.abs(hb - ha) > gridSteps) return true;
+  }
+  return false;
+};
+
 const checkLaneSteps = (
   product: WorldProduct,
   s: WorldCompiledSettlement,
   bad: Set<string>,
 ): void => {
-  const hf = product.heightfield;
   for (const lane of s.village?.lanes ?? []) {
     if (!lane.targetAlias && !lane.isStepped) continue;
-    for (let i = 1; i < lane.points.length; i += 1) {
-      const a = lane.points[i - 1]!;
-      const b = lane.points[i]!;
-      const gridSteps = Math.max(
-        1,
-        Math.ceil(Math.abs(b[0] - a[0]) / hf.cellSize) +
-          Math.ceil(Math.abs(b[2] - a[2]) / hf.cellSize),
-      );
-      const ha = sampleVoxelColumnElevation(
-        hf.heights,
-        hf.gridSize,
-        hf.size,
-        hf.chunkSize,
-        a[0],
-        a[2],
-      );
-      const hb = sampleVoxelColumnElevation(
-        hf.heights,
-        hf.gridSize,
-        hf.size,
-        hf.chunkSize,
-        b[0],
-        b[2],
-      );
-      if (Math.abs(hb - ha) > gridSteps) {
-        bad.add(`${lane.id}:step`);
-        break;
-      }
-    }
+    if (hasExcessiveLaneStep(product.heightfield, lane.points)) bad.add(`${lane.id}:step`);
   }
 };
 
@@ -268,39 +260,6 @@ export const auditGatehouseRoadContinuity = (product: WorldProduct): SettlementG
   return { passed: issues.length === 0, issues };
 };
 
-const isLaneSteepStair = (
-  product: WorldProduct,
-  lane: NonNullable<WorldCompiledSettlement['village']>['lanes'][number],
-): boolean => {
-  const hf = product.heightfield;
-  for (let i = 1; i < lane.points.length; i += 1) {
-    const [a, b] = [lane.points[i - 1]!, lane.points[i]!];
-    const gridSteps = Math.max(
-      1,
-      Math.ceil(Math.abs(b[0] - a[0]) / hf.cellSize) +
-        Math.ceil(Math.abs(b[2] - a[2]) / hf.cellSize),
-    );
-    const ha = sampleVoxelColumnElevation(
-      hf.heights,
-      hf.gridSize,
-      hf.size,
-      hf.chunkSize,
-      a[0],
-      a[2],
-    );
-    const hb = sampleVoxelColumnElevation(
-      hf.heights,
-      hf.gridSize,
-      hf.size,
-      hf.chunkSize,
-      b[0],
-      b[2],
-    );
-    if (Math.abs(hb - ha) > gridSteps) return true;
-  }
-  return false;
-};
-
 const checkSettlementRetainingAndStairs = (
   product: WorldProduct,
   s: WorldCompiledSettlement,
@@ -309,7 +268,7 @@ const checkSettlementRetainingAndStairs = (
   const v = s.village;
   if (!v) return;
   for (const lane of v.lanes) {
-    if (lane.isStepped && isLaneSteepStair(product, lane))
+    if (lane.isStepped && hasExcessiveLaneStep(product.heightfield, lane.points))
       issues.push(`${s.name}.${lane.id}:steep_stair`);
   }
   for (const w of v.retainingWalls ?? []) {
