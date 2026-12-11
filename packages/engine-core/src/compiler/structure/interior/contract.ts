@@ -133,21 +133,7 @@ export type InteriorVolumeSpec =
   | AlcoveVolumeSpec
   | PartitionVolumeSpec;
 
-export type CraftPropKind =
-  | 'cooking_stove'
-  | 'pot_rack'
-  | 'washstand'
-  | 'loom'
-  | 'woodpile'
-  | 'grain_sacks'
-  | 'linen_basket'
-  | 'spice_shelf'
-  | 'tool_rack'
-  | 'quench_trough'
-  | 'anvil'
-  | 'bench';
-
-export type InteriorPropKind =
+export type ConcretePropKind =
   | 'table'
   | 'l_counter'
   | 'sofa'
@@ -155,10 +141,6 @@ export type InteriorPropKind =
   | 'terminal'
   | 'console_terminal'
   | 'dining_set'
-  | 'hearth_lounge'
-  | 'study_nook'
-  | 'tavern_bar'
-  | 'bedroom_suite'
   | 'low_table'
   | 'cushion'
   | 'chair'
@@ -178,7 +160,21 @@ export type InteriorPropKind =
   | 'pendant'
   | 'chandelier'
   | 'custom_prop'
-  | CraftPropKind;
+  | 'cooking_stove'
+  | 'pot_rack'
+  | 'washstand'
+  | 'loom'
+  | 'woodpile'
+  | 'grain_sacks'
+  | 'linen_basket'
+  | 'spice_shelf'
+  | 'tool_rack'
+  | 'quench_trough'
+  | 'anvil'
+  | 'bench';
+
+export type InteriorPropKind =
+  ConcretePropKind | 'hearth_lounge' | 'study_nook' | 'tavern_bar' | 'bedroom_suite';
 
 export interface InteriorPropSpec {
   readonly id: string;
