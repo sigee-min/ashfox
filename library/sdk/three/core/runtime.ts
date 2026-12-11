@@ -10,6 +10,7 @@ import type {
   AshfoxActor,
   AshfoxCrowdHandle,
   AshfoxCrowdOptions,
+  AshfoxEntityWorld,
   AshfoxHotReloadHandle,
   AshfoxInstancedGroup,
   AshfoxManifest,
@@ -19,6 +20,7 @@ import type {
 } from './types';
 import { createServices } from './vfx';
 import { createWorldLoader } from './world';
+import { syncDynamicEntityWetExposure } from './worldWetExposure';
 import { readGameAssetsManifest } from '../../spec/gameManifest';
 import type { AshfoxWorldHandle } from './worldTypes';
 
@@ -72,8 +74,30 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
   const instancedGroups = new Set<AshfoxInstancedGroup>();
   const crowds = new Set<AshfoxCrowdHandle>();
   const worlds = new Set<AshfoxWorldHandle>();
+  const entityBindings = new Map<
+    THREE.Object3D,
+    { world: AshfoxEntityWorld; unbind: () => void }
+  >();
   const hotReloadHandles = new Set<AshfoxHotReloadHandle>();
   let disposed = false;
+
+  const bindEntity = (root: THREE.Object3D, world: AshfoxEntityWorld): void => {
+    entityBindings.set(root, { world, unbind: world.bindDynamicEntity(root) });
+  };
+
+  const unbindEntity = (root: THREE.Object3D): void => {
+    entityBindings.get(root)?.unbind();
+    entityBindings.delete(root);
+  };
+
+  const disposeWorldEntities = (world: AshfoxWorldHandle): void => {
+    for (const actor of [...actors]) {
+      if (entityBindings.get(actor.root)?.world === world) actor.dispose();
+    }
+    for (const crowd of [...crowds]) {
+      if (entityBindings.get(crowd.root)?.world === world) crowd.dispose();
+    }
+  };
 
   const findModel = async (id: string) => {
     const manifest = await getManifest();
@@ -85,11 +109,13 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
 
   const spawnActor = async (
     id: string,
-    spawnOpts: AshfoxSpawnOptions | undefined,
+    spawnOpts: AshfoxSpawnOptions,
     attach: boolean,
   ): Promise<AshfoxActor> => {
+    if (!spawnOpts?.world) throw new Error('Actor requires an owning world');
     const { asset, base, url } = await findModel(id);
     const instance = await templates.instantiate(url);
+    let actor: AshfoxActor | undefined;
     try {
       const hooks = instance.template.hooks;
       if (disposed) throw new Error('Ashfox runtime disposed');
@@ -97,22 +123,33 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
         applySpawnTransform(instance.root, spawnOpts);
         (spawnOpts?.parent ?? opts.scene).add(instance.root);
       }
-      const actor = createActorInstance(id, instance, asset, hooks, {
+      const created = createActorInstance(id, instance, asset, hooks, {
         services,
         getManifest,
         baseUrl: base,
-        spawnChild: (assetId) => spawnActor(assetId, undefined, false),
-        onDispose: () => actors.delete(actor),
+        spawnChild: (assetId) => spawnActor(assetId, { world: spawnOpts.world }, false),
+        onDispose: () => {
+          if (actor) {
+            actors.delete(actor);
+            unbindEntity(actor.root);
+          }
+        },
       });
+      actor = created;
+      bindEntity(actor.root, spawnOpts.world);
       actors.add(actor);
       return actor;
     } catch (err) {
-      templates.release(instance.template);
+      if (actor) actor.dispose();
+      else {
+        instance.root.removeFromParent();
+        templates.release(instance.template);
+      }
       throw err;
     }
   };
 
-  const spawn = (id: string, spawnOpts?: AshfoxSpawnOptions): Promise<AshfoxActor> =>
+  const spawn = (id: string, spawnOpts: AshfoxSpawnOptions): Promise<AshfoxActor> =>
     spawnActor(id, spawnOpts, true);
 
   const spawnInstanced = async (
@@ -148,7 +185,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
   };
 
   const { loadSprite, loadSpriteAtlas } = createSpriteHandlers(opts, getManifest, fetchFn);
-  const loadWorld = createWorldLoader(
+  const rawLoadWorld = createWorldLoader(
     opts,
     getManifest,
     templates,
@@ -156,6 +193,15 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     worlds,
     () => disposed,
   );
+  const loadWorld: AshfoxRuntime['loadWorld'] = async (idOrUrl, worldOpts) => {
+    const world = await rawLoadWorld(idOrUrl, worldOpts);
+    const origDispose = world.dispose.bind(world);
+    (world as { dispose: () => void }).dispose = () => {
+      disposeWorldEntities(world);
+      origDispose();
+    };
+    return world;
+  };
 
   const enableHotReload: AshfoxRuntime['enableHotReload'] = (hrOpts) =>
     createHotReloadHandle(
@@ -180,8 +226,9 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
   const createCrowd = async (
     id: string,
     maxCount: number,
-    crowdOpts?: AshfoxCrowdOptions,
+    crowdOpts: AshfoxCrowdOptions,
   ): Promise<AshfoxCrowdHandle> => {
+    if (!crowdOpts?.world) throw new Error('Crowd requires an owning world');
     const { asset, base, url } = await findModel(id);
     if (!asset.crowd) {
       throw new Error(
@@ -189,6 +236,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
       );
     }
     const template = await templates.acquire(url);
+    let created: AshfoxCrowdHandle | undefined;
     try {
       let words: Uint16Array;
       if (crowdOpts?.batBuffer) {
@@ -223,14 +271,18 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
           if (crowdDisposed) return;
           crowdDisposed = true;
           crowds.delete(handle);
+          unbindEntity(handle.root);
           raw.dispose();
           templates.release(template);
         },
       };
+      created = handle;
+      bindEntity(handle.root, crowdOpts.world);
       crowds.add(handle);
       return handle;
     } catch (err) {
-      templates.release(template);
+      if (created) created.dispose();
+      else templates.release(template);
       throw err;
     }
   };
@@ -247,6 +299,9 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
       const camPos = cameraOrPos ? resolveWorldPos(cameraOrPos, CAM_SCRATCH) : undefined;
       for (const actor of actors) actor.update(dt, camPos);
       for (const crowd of crowds) crowd.update(dt);
+      for (const [root, binding] of entityBindings) {
+        syncDynamicEntityWetExposure(root, binding.world.queryWetExposureAt);
+      }
       services.updateVfx(dt);
     },
     getManifest,

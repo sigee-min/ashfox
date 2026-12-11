@@ -56,3 +56,15 @@ export const cameraLookingAt = (
   cam.updateProjectionMatrix();
   return cam;
 };
+
+/** Disposes a headless Three.js WebGLRenderer even when globalThis.self lacks cancelAnimationFrame. */
+export const disposeWebGLRenderer = (renderer: THREE.WebGLRenderer): void => {
+  const selfCtx = (globalThis as { self?: { cancelAnimationFrame?: (id: number) => void } }).self;
+  const patch = selfCtx !== undefined && typeof selfCtx.cancelAnimationFrame !== 'function';
+  if (patch) selfCtx.cancelAnimationFrame = () => {};
+  try {
+    renderer.dispose();
+  } finally {
+    if (patch) delete selfCtx.cancelAnimationFrame;
+  }
+};

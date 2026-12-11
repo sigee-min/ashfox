@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import type { GltfDocument } from '../../src/export/targets/gltf/contract';
+import { parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import type {
   WorldCaveSegment,
   WorldCompiledCave,
@@ -17,6 +19,9 @@ import {
 } from '../../src/export/targets/gltf/world/worldGltf';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
+import { queryChunkWetExposure, SCATTER_WET_PROBE_Y } from '../../../../library/sdk/spec/wetness';
+import { decodeAshfoxSubSpans } from '../../../../library/sdk/three/core/worldSubQuery';
+import { parseGlb, readAccessor } from '../program/blockglb';
 
 const segment = (x: number, y: number, z: number, radius: number): WorldCaveSegment => ({
   center: [x, y, z],
@@ -165,14 +170,83 @@ for (const [i, chunk] of chunks.entries()) {
   assert.ok(chunk.subBinBytes && repeated.subBinBytes);
   assert.equal(Buffer.compare(chunk.subBinBytes, repeated.subBinBytes), 0, 'subterranean bytes');
   assert.ok(chunk.metaJson === repeated.metaJson, 'metadata bytes');
+  const doc = parseGlbContainer<GltfDocument>(chunk.glbBytes)?.gltf;
+  assert.ok(doc?.meshes && doc.materials && doc.accessors);
+  const { meshes, materials, accessors } = doc;
+  const waterPrimitives = meshes
+    .flatMap((mesh) => mesh.primitives)
+    .filter(
+      (prim) => prim.material !== undefined && materials[prim.material]?.name === 'world_water',
+    );
+  assert.equal(waterPrimitives.length, 3, 'water in all three LODs');
+  for (const [lod, { attributes }] of waterPrimitives.entries()) {
+    for (const key of ['_SKY_ACCESS', '_SKY_EXPOSURE'] as const) {
+      const index = attributes[key];
+      // The fully exposed coarsest water primitive in chunk 1 needs no sky streams.
+      if (i === 1 && lod === 2) {
+        assert.equal(index, undefined, key);
+        continue;
+      }
+      assert.ok(index !== undefined, key);
+      const accessor = accessors[index]!;
+      assert.equal(accessor.count, accessors[attributes.POSITION]!.count);
+      assert.equal(accessor.componentType, 5121);
+      assert.equal(accessor.normalized, true);
+    }
+  }
 }
 // Grass-side relief uses the full soil depth (0.02m) in the serialized POM array.
 // Additive _LIGHT_BAKE follows greedy geometry and meshopt remapping without light splits (#688).
 // Canonical surface layers add terrain material extras to each chunk GLB (#796).
+// Sheltered water now serializes separate cave sky access and above-ground rain exposure.
 assert.deepEqual(chunks.map(digestChunk), [
-  '821e8600038859718756b0c335598741612f1a58dfbd1dd6e44d3dff0a9695a3',
-  '5348a46c84e526dc41d3b02439a4523e67e9634fc52d65097a675358c6849a7e',
+  '69d3a2de91f2524a2c36ec583e30e109eaa02cccff9682cbaf7e3834b52d5eb2',
+  '47dbcf427d7572ebca3965ea36b0f0886eece9c57c596a2b7ba92bbdae5aea10',
 ]);
+
+// A coalesced prop in an emitted subterranean span uses the very ASUB bytes delivered to runtime.
+{
+  const existing = decodeAshfoxSubSpans(chunks[1]!.subBinBytes)!;
+  assert.ok(existing);
+  const cell = [...existing.byCell.entries()].find(([, spans]) =>
+    spans.some((span) => span.floorY < -5),
+  );
+  assert.ok(cell, 'fixture exports an underground ASUB span');
+  const [index, spans] = cell;
+  const span = spans.find((candidate) => candidate.floorY < -5)!;
+  const step = product.heightfield.chunkSize / existing.subRes;
+  const x = ((index % existing.subRes) + 0.5) * step;
+  const z = -product.heightfield.chunkSize + (Math.floor(index / existing.subRes) + 0.5) * step;
+  const y = (span.floorY + span.ceilingY) * 0.5 - SCATTER_WET_PROBE_Y;
+  const submerged: WorldProduct = {
+    ...product,
+    scatters: [
+      {
+        scatterName: 'cellar_prop',
+        asset: 'village_crates',
+        position: [x, y, z],
+        scale: 0.6,
+        rotationY: Math.PI / 3,
+        biome: 'temperate_grass',
+      },
+    ],
+  };
+  const chunk = buildWorldChunkArtifact(submerged, 1, 0);
+  const subData = decodeAshfoxSubSpans(chunk.subBinBytes);
+  assert.ok(subData);
+  const partition = submerged.heightfield;
+  const runtimeChunk = { cx: 1, cz: 0, boxColliders: chunk.meta.boxColliders ?? [], subData };
+  const exposure = queryChunkWetExposure(runtimeChunk, partition, x, y + SCATTER_WET_PROBE_Y, z);
+  assert.equal(exposure, 0, 'ASUB span shelters the prop');
+  const { doc, bin } = parseGlb(chunk.glbBytes);
+  const node = doc.nodes.find((n) => n.name?.endsWith('_LOD0_scatter'))!;
+  assert.ok(node);
+  const uv = readAccessor(doc, bin, doc.meshes[node.mesh!]!.primitives[0]!.attributes.TEXCOORD_1!);
+  assert.ok(
+    uv.every((v, i) => v === (i % 2 ? 0 : exposure)),
+    'exported and runtime subterranean scatter masks agree',
+  );
+}
 
 const trackReads = <T, K extends keyof T>(value: T, key: K, onRead: () => void): T => {
   const stored = value[key];

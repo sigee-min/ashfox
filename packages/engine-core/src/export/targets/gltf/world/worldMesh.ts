@@ -41,6 +41,8 @@ import {
   bakeSkyExposureField,
   faceSkyExposureSampler,
   lazySeamRing,
+  pointSkyExposureSampler,
+  type PointExposureSampler,
   type SkyExposureSeamRing,
 } from './worldSkyExposure';
 import { stampWorldTrees } from './worldTreeStamp';
@@ -69,12 +71,14 @@ export interface VoxelRegionMesh {
   readonly flora: FloraMeshBuffer | null;
   readonly leaves: LeafBlockMeshBuffer | null;
   readonly overhangColliders: readonly OverhangColliderBox[];
+  readonly skyExposureSampler?: PointExposureSampler;
 }
 
 interface VoxelRegionOptions {
   readonly downsample?: RegionDownsample;
   readonly settings?: AshfoxSettingsOverride;
   readonly lightBake?: boolean;
+  readonly skyExposureSampler?: PointExposureSampler;
 }
 
 /** Coarse LOD pipeline: column samples, staged coarse features, canopy-attenuated sky light. */
@@ -121,6 +125,22 @@ const finePipeline = (product: WorldProduct, n: number, step: number): RegionPip
     return { vol, leaves: leafVol, scratch };
   },
 });
+
+/** Collider boxes of the same prepared fine volume consumed by the LOD0 mesher. */
+export const collectChunkOverhangColliders = (
+  product: WorldProduct,
+  originX: number,
+  originZ: number,
+  stepM: number,
+): readonly OverhangColliderBox[] => {
+  const n = Math.max(1, Math.round(product.heightfield.chunkSize / stepM));
+  return preparedRegion(
+    product,
+    finePipeline(product, n, product.heightfield.chunkSize / n),
+    originX,
+    originZ,
+  ).vol.overhangColliders;
+};
 
 /**
  * Light field of the region `pipeline` prepared at `(originX, originZ)`, read from the prepared
@@ -261,6 +281,7 @@ const emitFineVolumeMesh = (
   readonly overhangColliders: readonly OverhangColliderBox[];
   readonly trimCount: number;
   readonly leaves: LeafBlockMeshBuffer | null;
+  readonly skyExposureSampler: PointExposureSampler;
 } => {
   const pipeline = finePipeline(product, n, actualStep);
   const region = preparedRegion(product, pipeline, originX, originZ);
@@ -295,6 +316,7 @@ const emitFineVolumeMesh = (
     overhangColliders: vol.overhangColliders,
     trimCount,
     leaves: emitLeafBlockMesh(vol, leafVol, product.source.terrain.seed, light),
+    skyExposureSampler: pointSkyExposureSampler(vol, skyExposure),
   };
 };
 
@@ -339,6 +361,29 @@ const emitRegionVolume = (
         lightBake,
       );
 
+const emitRegionFlora = (
+  product: WorldProduct,
+  scratch: ChunkColumnScratch,
+  originX: number,
+  originZ: number,
+  actualStep: number,
+  n: number,
+  downsample: RegionDownsample | undefined,
+  options: VoxelRegionOptions,
+): FloraMeshBuffer | null => {
+  if (downsample) return null;
+  const resolved = options.settings ? resolveSettings(options.settings) : DEFAULT_ASHFOX_SETTINGS;
+  return buildChunkFloraMesh(
+    product,
+    scratch,
+    originX,
+    originZ,
+    actualStep,
+    n,
+    resolved.world.floraDensity,
+  );
+};
+
 /** Builds one 3D bitboard greedy-meshed pure-voxel region's terrain/arch/tree mesh, leaf blocks, water, flora, and colliders. */
 export const buildVoxelRegionMesh = (
   product: WorldProduct,
@@ -351,7 +396,6 @@ export const buildVoxelRegionMesh = (
   const { downsample } = options;
   const n = Math.max(1, Math.round(spanM / stepM));
   const actualStep = spanM / n;
-  const resolved = options.settings ? resolveSettings(options.settings) : DEFAULT_ASHFOX_SETTINGS;
   const terrain = createTerrainMeshBuffers();
   const windows = createTerrainMeshBuffers();
   const windowTones: WindowToneBufferMap = {};
@@ -378,18 +422,19 @@ export const buildVoxelRegionMesh = (
     scratch.visited,
     downsample?.mode !== 'min',
     downsample,
+    options.skyExposureSampler ??
+      ('skyExposureSampler' in fineOrCoarse ? fineOrCoarse.skyExposureSampler : undefined),
   );
-  const flora = downsample
-    ? null
-    : buildChunkFloraMesh(
-        product,
-        scratch,
-        originX,
-        originZ,
-        actualStep,
-        n,
-        resolved.world.floraDensity,
-      );
+  const flora = emitRegionFlora(
+    product,
+    scratch,
+    originX,
+    originZ,
+    actualStep,
+    n,
+    downsample,
+    options,
+  );
   const hasTones = Object.values(windowTones).some((b) => b && b.indices.length > 0);
   return {
     terrain,

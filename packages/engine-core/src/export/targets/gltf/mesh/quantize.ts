@@ -9,7 +9,7 @@ import type {
   GltfPrimitive,
 } from '../contract';
 import { GltfBinaryWriter } from './binary';
-import { vertexColorAttribute } from './primitive';
+import { addUnitByteAttribute, vertexColorAttribute } from './primitive';
 import {
   compactBufferViews,
   computeCanonicalWaterBounds,
@@ -135,6 +135,8 @@ interface RawPrimitiveStreams {
   readonly rawUv1: number[] | undefined;
   readonly rawDepth: number[] | undefined;
   readonly rawCascade: number[] | undefined;
+  readonly rawSkyAccess: number[] | undefined;
+  readonly rawSkyExposure: number[] | undefined;
   readonly rawColor: number[] | undefined;
   readonly rawIndices: number[];
   readonly rawTan: number[] | undefined;
@@ -145,44 +147,40 @@ const readRawPrimitiveStreams = (
   binary: Uint8Array,
   prim: GltfPrimitive,
 ): RawPrimitiveStreams => {
-  const rawPos = readAccessorValues(doc, binary, prim.attributes.POSITION);
+  const read = (index: number | undefined): number[] | undefined =>
+    index === undefined ? undefined : readAccessorValues(doc, binary, index);
+  const rawPos = read(prim.attributes.POSITION)!;
   const rawNorm =
-    prim.attributes.NORMAL !== undefined
-      ? readAccessorValues(doc, binary, prim.attributes.NORMAL)
-      : new Array<number>(rawPos.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0));
-  const rawUvs =
-    prim.attributes.TEXCOORD_0 !== undefined
-      ? readAccessorValues(doc, binary, prim.attributes.TEXCOORD_0)
-      : undefined;
-  const rawUv1 =
-    prim.attributes.TEXCOORD_1 !== undefined
-      ? readAccessorValues(doc, binary, prim.attributes.TEXCOORD_1)
-      : undefined;
-  const rawDepth =
-    prim.attributes._WATER_DEPTH !== undefined
-      ? readAccessorValues(doc, binary, prim.attributes._WATER_DEPTH)
-      : undefined;
-  const rawCascade =
-    prim.attributes._WATER_CASCADE !== undefined
-      ? readAccessorValues(doc, binary, prim.attributes._WATER_CASCADE)
-      : undefined;
-  const rawColor =
-    prim.attributes.COLOR_0 !== undefined
-      ? readAccessorValues(doc, binary, prim.attributes.COLOR_0)
-      : undefined;
-  const rawIndices =
-    prim.indices !== undefined
-      ? readAccessorValues(doc, binary, prim.indices)
-      : Array.from({ length: rawPos.length / 3 }, (_, i) => i);
+    read(prim.attributes.NORMAL) ??
+    new Array<number>(rawPos.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0));
+  const rawUvs = read(prim.attributes.TEXCOORD_0);
+  const rawUv1 = read(prim.attributes.TEXCOORD_1);
+  const rawDepth = read(prim.attributes._WATER_DEPTH);
+  const rawCascade = read(prim.attributes._WATER_CASCADE);
+  const rawSkyAccess = read(prim.attributes._SKY_ACCESS);
+  const rawSkyExposure = read(prim.attributes._SKY_EXPOSURE);
+  const rawColor = read(prim.attributes.COLOR_0);
+  const rawIndices = read(prim.indices) ?? Array.from({ length: rawPos.length / 3 }, (_, i) => i);
   const needsTan =
     prim.material !== undefined && doc.materials?.[prim.material]?.normalTexture !== undefined;
   const rawTan =
-    prim.attributes.TANGENT !== undefined
-      ? readAccessorValues(doc, binary, prim.attributes.TANGENT)
-      : needsTan && rawUvs && rawIndices.length >= 3
-        ? computeOrthogonalTangents(rawPos, rawNorm, rawUvs, rawIndices)
-        : undefined;
-  return { rawPos, rawNorm, rawUvs, rawUv1, rawDepth, rawCascade, rawColor, rawIndices, rawTan };
+    read(prim.attributes.TANGENT) ??
+    (needsTan && rawUvs && rawIndices.length >= 3
+      ? computeOrthogonalTangents(rawPos, rawNorm, rawUvs, rawIndices)
+      : undefined);
+  return {
+    rawPos,
+    rawNorm,
+    rawUvs,
+    rawUv1,
+    rawDepth,
+    rawCascade,
+    rawSkyAccess,
+    rawSkyExposure,
+    rawColor,
+    rawIndices,
+    rawTan,
+  };
 };
 
 const isWaterMesh = (doc: GltfDocument, mesh: GltfMesh): boolean =>
@@ -204,18 +202,29 @@ const writeExtraStreamAccessors = (
   s: ReturnType<typeof readRawPrimitiveStreams>,
   vCount: number,
   remap: Uint32Array | null,
-): { readonly depthAcc?: number; readonly cascadeAcc?: number } => {
-  const depthOrdered = remapOpt(s.rawDepth, vCount, remap);
-  const cascadeOrdered = remapOpt(s.rawCascade, vCount, remap);
+): Partial<
+  Pick<
+    GltfPrimitive['attributes'],
+    '_WATER_DEPTH' | '_WATER_CASCADE' | '_SKY_ACCESS' | '_SKY_EXPOSURE'
+  >
+> => {
+  const float = (vals: number[] | undefined, size: 1 | 3) => {
+    const ordered = remapOpt(vals, vCount, remap);
+    return ordered === undefined ? undefined : writer.addFloatAccessor(ordered, size, false, 34962);
+  };
+  const unit = (vals: number[] | undefined) => {
+    const ordered = remapOpt(vals, vCount, remap);
+    return ordered === undefined ? undefined : addUnitByteAttribute(writer, ordered);
+  };
+  const depth = float(s.rawDepth, 1);
+  const cascade = float(s.rawCascade, 3);
+  const access = unit(s.rawSkyAccess);
+  const exposure = unit(s.rawSkyExposure);
   return {
-    depthAcc:
-      depthOrdered !== undefined
-        ? writer.addFloatAccessor(depthOrdered, 1, false, 34962)
-        : undefined,
-    cascadeAcc:
-      cascadeOrdered !== undefined
-        ? writer.addFloatAccessor(cascadeOrdered, 3, false, 34962)
-        : undefined,
+    ...(depth === undefined ? {} : { _WATER_DEPTH: depth }),
+    ...(cascade === undefined ? {} : { _WATER_CASCADE: cascade }),
+    ...(access === undefined ? {} : { _SKY_ACCESS: access }),
+    ...(exposure === undefined ? {} : { _SKY_EXPOSURE: exposure }),
   };
 };
 
@@ -249,7 +258,7 @@ const rebuildQuantizedPrimitive = (
     remapOpt(s.rawUv1, vCount, order.remap),
     !keepFloatUv1,
   );
-  const { depthAcc, cascadeAcc } = writeExtraStreamAccessors(st.writer, s, vCount, order.remap);
+  const extra = writeExtraStreamAccessors(st.writer, s, vCount, order.remap);
   return {
     attributes: {
       POSITION: accs.position,
@@ -257,8 +266,7 @@ const rebuildQuantizedPrimitive = (
       ...(accs.tangent === undefined ? {} : { TANGENT: accs.tangent }),
       ...(accs.uv === undefined ? {} : { TEXCOORD_0: accs.uv }),
       ...(accs.uv1 === undefined ? {} : { TEXCOORD_1: accs.uv1 }),
-      ...(depthAcc === undefined ? {} : { _WATER_DEPTH: depthAcc }),
-      ...(cascadeAcc === undefined ? {} : { _WATER_CASCADE: cascadeAcc }),
+      ...extra,
       ...vertexColorAttribute(accs.color),
     },
     indices: st.writer.addIndexAccessor(order.indices),
@@ -344,7 +352,10 @@ const attachChildQuantizedMesh = (
   node.children = [leafIdx, ...node.children!];
 };
 
-const UNIT_BOUNDS: PositionBounds = { center: [0, 0, 0], halfExtent: [1, 1, 1] };
+const UNIT_BOUNDS: PositionBounds = {
+  center: [0, 0, 0],
+  halfExtent: [1, 1, 1],
+};
 
 /** Instanced meshes small enough to be written quantized still hang under a scaled chunk node. */
 const nodePositionBounds = (

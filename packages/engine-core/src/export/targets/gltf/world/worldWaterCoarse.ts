@@ -1,4 +1,5 @@
 import type { GreedyMeshBuffers } from './worldBuffer';
+import type { PointExposureSampler } from './worldSkyExposure';
 import type { CascadeImpactSegment } from './worldWaterCasc';
 import {
   cellSampleAt,
@@ -103,6 +104,24 @@ const checkBlockCorners = (
   return true;
 };
 
+const hasShelteredCell = (
+  grid: WaterGrid,
+  x0: number,
+  z0: number,
+  constLevel: number,
+  skyExposureSampler?: PointExposureSampler,
+): boolean => {
+  if (!skyExposureSampler) return false;
+  for (let dz = 0; dz < COARSE_BLOCK_SIZE; dz += 1) {
+    for (let dx = 0; dx < COARSE_BLOCK_SIZE; dx += 1) {
+      const wx = grid.originX + (x0 + dx + 0.5) * grid.stepM;
+      const wz = grid.originZ + (z0 + dz + 0.5) * grid.stepM;
+      if (skyExposureSampler(wx, constLevel + 0.15, wz) < 0.999) return true;
+    }
+  }
+  return false;
+};
+
 const isBlockCoarseEligible = (
   grid: WaterGrid,
   table: CornerTable,
@@ -110,12 +129,14 @@ const isBlockCoarseEligible = (
   impacts: readonly CascadeImpactSegment[],
   bx: number,
   bz: number,
+  skyExposureSampler?: PointExposureSampler,
 ): boolean => {
   const x0 = bx * COARSE_BLOCK_SIZE;
   const z0 = bz * COARSE_BLOCK_SIZE;
   const constLevel = checkBlockCells(grid, cascadeHandled, x0, z0);
   if (constLevel === null) return false;
   if (hasNearbyImpact(grid, impacts, x0, z0)) return false;
+  if (hasShelteredCell(grid, x0, z0, constLevel, skyExposureSampler)) return false;
   return checkBlockCorners(grid, table, x0, z0, constLevel);
 };
 
@@ -225,13 +246,14 @@ export const emitCoarseDeepWaterBlocks = (
   buf: GreedyMeshBuffers,
   cascadeHandled: Uint8Array,
   impacts: readonly CascadeImpactSegment[],
+  skyExposureSampler?: PointExposureSampler,
 ): CoarseWaterPlan => {
   const bxCount = Math.floor(grid.n / COARSE_BLOCK_SIZE);
   const bzCount = bxCount;
   const mask = new Uint8Array(bxCount * bzCount);
   for (let bz = 0; bz < bzCount; bz += 1) {
     for (let bx = 0; bx < bxCount; bx += 1) {
-      if (isBlockCoarseEligible(grid, table, cascadeHandled, impacts, bx, bz)) {
+      if (isBlockCoarseEligible(grid, table, cascadeHandled, impacts, bx, bz, skyExposureSampler)) {
         mask[bz * bxCount + bx] = 1;
       }
     }

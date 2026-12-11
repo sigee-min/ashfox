@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { generateRuntimeSdk } from '../../src';
+import { wetFixture } from '../support/nativewire/wetfixture';
 import { gameWireFixture } from '../support/gamewire';
 
 // Run against the actual emitted SDKs, not a TypeScript port of their algorithms.
@@ -110,6 +111,7 @@ const prepareUnityProject = (project: string): void => {
     path.join(project, 'Assets/Tests/ArmorTests.cs'),
   );
   write(project, 'Assets/Tests/assets.json', manifest);
+  write(project, 'Assets/Tests/world.json', JSON.stringify(wetFixture().manifest));
   const modules = [
     'animation',
     'audio',

@@ -26,8 +26,9 @@
         private readonly AshfoxCrowdDrawAdapter _drawAdapter = new AshfoxCrowdDrawAdapter();
         private readonly Action _onDispose; private AshfoxCrowdClip _defaultClip; private Vector4 _normScale = new Vector4(1f, 1f, 1f, 0f); private float _time; private int _nextId; private bool _disposed;
 
-        public AshfoxCrowdBatch(Texture2D batTexture, bool ownsTexture, Mesh mesh, Material material, int subMesh, IReadOnlyDictionary<string, AshfoxCrowdClip> clips, int capacity, Action onDispose = null, Vector3? normalScale = null)
+        public AshfoxCrowdBatch(Texture2D batTexture, bool ownsTexture, Mesh mesh, Material material, int subMesh, IReadOnlyDictionary<string, AshfoxCrowdClip> clips, int capacity, AshfoxWorldHandle world, Action onDispose = null, Vector3? normalScale = null)
         {
+            World = world ?? throw new ArgumentNullException(nameof(world));
             _batTexture = batTexture; _ownsTexture = ownsTexture; _material = material; _subMesh = subMesh; _onDispose = onDispose;
             if (mesh != null)
             {
@@ -40,6 +41,7 @@
             if (clips != null) foreach (var kv in clips) { _clips[kv.Key] = kv.Value; if (_defaultClip == null) _defaultClip = kv.Value; }
         }
 
+        public AshfoxWorldHandle World { get; }
         public int Capacity { get; }
         public int Count => _matrices.Count;
         public int DrawCallCount => (_matrices.Count + MaxBatch - 1) / MaxBatch;
@@ -51,7 +53,7 @@
             int id = _nextId++; var clip = !string.IsNullOrEmpty(clipName) && _clips.TryGetValue(clipName, out var found) ? found : _defaultClip;
             _slots[id] = _matrices.Count; _ids.Add(id); _matrices.Add(matrix);
             _clipVecs.Add(clip != null ? new Vector4(clip.StartRow, clip.FrameCount, clip.DurationSeconds, clip.Loop ? 1f : 0f) : Vector4.zero);
-            _stateVecs.Add(new Vector4(_time, 1f, 0f, 0f));
+            _stateVecs.Add(new Vector4(_time, 1f, 1f, 0f));
             return id;
         }
 
@@ -61,11 +63,33 @@
             _matrices[slot] = matrix; return true;
         }
 
+        public bool SetWetExposure(int id, float exposure)
+        {
+            if (!_slots.TryGetValue(id, out var slot)) return false;
+            var s = _stateVecs[slot];
+            s.z = Mathf.Clamp01(exposure);
+            _stateVecs[slot] = s;
+            return true;
+        }
+
+        public void SyncWetExposure()
+        {
+            if (_disposed || World.IsDisposed) return;
+            for (int i = 0; i < _matrices.Count; i++)
+            {
+                var c = _matrices[i].GetColumn(3);
+                var s = _stateVecs[i];
+                s.z = AshfoxWetBinding.EntityExposure(c.x,c.y,c.z,(x,y,z) => World.QueryWetExposureAt(new Vector3(x,y,z)));
+                _stateVecs[i] = s;
+            }
+        }
+
         public bool Play(int id, string clipName, bool? loop = null, float phase = 0f, float speed = 1f)
         {
             if (!_slots.TryGetValue(id, out var slot) || !_clips.TryGetValue(clipName, out var clip)) return false;
             _clipVecs[slot] = new Vector4(clip.StartRow, clip.FrameCount, clip.DurationSeconds, (loop ?? clip.Loop) ? 1f : 0f);
-            _stateVecs[slot] = new Vector4(_time - phase, speed, 0f, 0f); return true;
+            float exp = _stateVecs[slot].z;
+            _stateVecs[slot] = new Vector4(_time - phase, speed, exp, 0f); return true;
         }
 
         public bool Remove(int id)
@@ -83,12 +107,12 @@
 
         public void Render()
         {
-            if (_disposed || _mesh == null || _material == null || _batTexture == null) return;
+            if (_disposed || World.IsDisposed || _mesh == null || _material == null || _batTexture == null) return;
             for (int start = 0; start < _matrices.Count; start += MaxBatch)
             {
                 int n = Mathf.Min(MaxBatch, _matrices.Count - start);
                 _matrices.CopyTo(start, _matBuf, 0, n); _clipVecs.CopyTo(start, _clipBuf, 0, n); _stateVecs.CopyTo(start, _stateBuf, 0, n);
-                _drawAdapter.DrawCrowdBatch(_mesh, _subMesh, _material, _batTexture, _time, _normScale, _matBuf, _clipBuf, _stateBuf, n);
+                _drawAdapter.DrawCrowdBatch(_mesh, _subMesh, _material, _batTexture, _time, _normScale, _matBuf, _clipBuf, _stateBuf, n, World.GetWetness());
             }
         }
 
@@ -123,6 +147,7 @@ namespace Ashfox.Runtime
         private readonly Dictionary<string, Transform> _anchors = new Dictionary<string, Transform>();
         private readonly Dictionary<string, Transform> _bones = new Dictionary<string, Transform>();
         private readonly List<Transform> _damageNodes = new List<Transform>();
+        private readonly List<Renderer> _renderers = new List<Renderer>();
         private readonly Dictionary<Collider, AshfoxHitZoneEntry> _hitZones = new Dictionary<Collider, AshfoxHitZoneEntry>();
         private readonly Dictionary<string, AshfoxAssetActor> _equipped = new Dictionary<string, AshfoxAssetActor>();
         private readonly Dictionary<string, GameObject> _damagePrefabs = new Dictionary<string, GameObject>();
@@ -166,6 +191,147 @@ namespace Ashfox.Runtime
         public AshfoxHitZoneEntry GetHitZone(Collider collider) => LifecycleState == "alive" && collider != null && _hitZones.TryGetValue(collider, out var hz) ? hz : null;
         public void RegisterDamageStatePrefab(string state, GameObject prefab) => _damagePrefabs[state] = prefab;
         public void ScheduleCue(float time, string name, string anchor = "") => _timedCues.Add((time, name, anchor));
+        public float WetExposure { get; private set; } = 1f;
+        private readonly List<Material> _ownedWetMats = new List<Material>();
+        private readonly Dictionary<Material, Material> _wetMatMap = new Dictionary<Material, Material>();
+
+        public AshfoxWorldHandle World { get; private set; }
+
+        internal void BindOwningWorld(AshfoxWorldHandle world)
+        {
+            if (World != null && World != world) throw new InvalidOperationException("Actor already has an owning world");
+            World = world;
+            SyncWetExposure();
+        }
+
+        public float SyncWetExposure()
+        {
+            if (LifecycleState == "disposed" || World == null || World.IsDisposed) return WetExposure;
+            var pos = transform.position;
+            WetExposure = AshfoxWetBinding.EntityExposure(pos.x,pos.y,pos.z,(x,y,z) => World.QueryWetExposureAt(new Vector3(x,y,z)));
+            ApplyWetExposureToRenderers(WetExposure);
+            foreach (var eq in _equipped.Values) if (eq != null) eq.SyncWetExposure();
+            return WetExposure;
+        }
+
+        private static bool CopyActorTexture(Material source, Material target, string from, string to, bool gltf = false)
+        {
+            if (!source.HasProperty(from)) return false;
+            var texture = source.GetTexture(from);
+            target.SetTexture(to, texture);
+            target.SetTextureScale(to, source.GetTextureScale(from));
+            target.SetTextureOffset(to, source.GetTextureOffset(from));
+            if (gltf)
+            {
+                var rotation = source.HasProperty(from + "_Rotation") ? source.GetVector(from + "_Rotation") : Vector4.zero;
+                var uvSet = source.HasProperty(from + "_texCoord") ? source.GetFloat(from + "_texCoord") : 0f;
+                target.SetVector(to + "_ActorUv", new Vector4(rotation.x, rotation.y, uvSet, 0f));
+            }
+            return texture != null;
+        }
+
+        private static void CopyGltfActorPbr(Material source, Material target)
+        {
+            CopyActorTexture(source, target, "baseColorTexture", "_MainTex", true);
+            CopyActorTexture(source, target, "emissiveTexture", "_EmissionMap", true);
+            CopyActorTexture(source, target, "occlusionTexture", "_OcclusionMap", true);
+            bool hasNormal = CopyActorTexture(source, target, "normalTexture", "_BumpMap", true);
+            bool hasMetallic = CopyActorTexture(source, target, "metallicRoughnessTexture", "_MetallicGlossMap", true);
+            target.SetFloat("_ActorHasNormalMap", hasNormal ? 1f : 0f);
+            target.SetFloat("_ActorHasMetallicMap", hasMetallic ? 1f : 0f);
+            target.SetFloat("_ActorGltfPbr", 1f);
+            target.SetColor("_Color", source.GetColor("baseColorFactor"));
+            target.SetFloat("_Metallic", AshfoxCrowdDrawAdapter.ResolveMetallicFactor(source, "metallicFactor"));
+            target.SetFloat("_ActorRoughness", source.GetFloat("roughnessFactor"));
+            if (source.HasProperty("normalTexture_scale")) target.SetFloat("_BumpScale", source.GetFloat("normalTexture_scale"));
+            if (source.HasProperty("occlusionTexture_strength")) target.SetFloat("_OcclusionStrength", source.GetFloat("occlusionTexture_strength"));
+            if (source.HasProperty("emissiveFactor")) target.SetColor("_EmissionColor", source.GetColor("emissiveFactor"));
+            if (source.HasProperty("alphaCutoff")) target.SetFloat("_Cutoff", source.GetFloat("alphaCutoff"));
+        }
+
+        private static void CopyUnityActorPbr(Material source, Material target)
+        {
+            CopyActorTexture(source, target, source.HasProperty("_BaseMap") ? "_BaseMap" : "_MainTex", "_MainTex");
+            CopyActorTexture(source, target, "_EmissionMap", "_EmissionMap");
+            CopyActorTexture(source, target, "_OcclusionMap", "_OcclusionMap");
+            bool hasNormal = CopyActorTexture(source, target, "_BumpMap", "_BumpMap");
+            bool hasMetallic = CopyActorTexture(source, target, "_MetallicGlossMap", "_MetallicGlossMap");
+            target.SetFloat("_ActorHasNormalMap", hasNormal ? 1f : 0f);
+            target.SetFloat("_ActorHasMetallicMap", hasMetallic ? 1f : 0f);
+            if (source.HasProperty("_BaseColor")) target.SetColor("_Color", source.GetColor("_BaseColor"));
+            if (source.HasProperty("_Metallic")) target.SetFloat("_Metallic", AshfoxCrowdDrawAdapter.ResolveMetallicFactor(source, "_Metallic"));
+            if (source.HasProperty("_Smoothness")) target.SetFloat("_Glossiness", source.GetFloat("_Smoothness"));
+            if (source.HasProperty("_SmoothnessTextureChannel")) target.SetFloat("_ActorSmoothnessAlbedo", source.GetFloat("_SmoothnessTextureChannel"));
+        }
+
+        private static bool IsBuiltInRenderPipeline() => UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline == null;
+
+        private Material BuildActorWetMaterial(Material source, float exposure)
+        {
+            if (!IsBuiltInRenderPipeline()) return source;
+
+            if (!_wetMatMap.TryGetValue(source, out var owned) || owned == null)
+            {
+                owned = CreateActorWetMaterial(source);
+                _wetMatMap[source] = owned;
+                _wetMatMap[owned] = owned;
+                _ownedWetMats.Add(owned);
+            }
+            owned.SetFloat("_AshfoxEntitySkyExposure", exposure);
+            owned.SetFloat("_AshfoxEntitySurfaceWetness", World.GetWetness().surfaceWetness);
+            return owned;
+        }
+
+        private static Material CreateActorWetMaterial(Material source)
+        {
+            if (source.HasProperty("_AshfoxEntitySkyExposure") && source.HasProperty("_AshfoxEntitySurfaceWetness"))
+                return new Material(source) { name = source.name + "_actor_wet" };
+            var shader = Shader.Find("Ashfox/WorldLeafBlock");
+            if (shader == null) throw new InvalidOperationException("Missing Ashfox actor wetness shader");
+            var owned = new Material(shader) { name = source.name + "_actor_wet", enableInstancing = true };
+            owned.CopyPropertiesFromMaterial(source);
+            bool gltf = source.HasProperty("metallicFactor") && source.HasProperty("roughnessFactor");
+            if (gltf) CopyGltfActorPbr(source, owned);
+            else CopyUnityActorPbr(source, owned);
+            owned.SetFloat("_ActorMaterial", 1f);
+            owned.SetFloat("_ActorVertexColor", !gltf && source.HasProperty("_VertexColor") ? source.GetFloat("_VertexColor") : 1f);
+            bool cutout = source.IsKeywordEnabled("_ALPHATEST_ON") || source.GetTag("RenderType", false) == "TransparentCutout";
+            bool transparent = source.GetTag("RenderType", false) == "Transparent" || (source.HasProperty("_Surface") && source.GetFloat("_Surface") > 0.5f);
+            float alphaClip = source.HasProperty("_AlphaClip") ? source.GetFloat("_AlphaClip") : (cutout ? 1f : 0f);
+            owned.SetFloat("_AlphaClip", gltf && cutout ? 1f : alphaClip);
+            owned.SetFloat("_IsOpaque", 1f);
+            string cull = gltf && source.HasProperty("_CullMode") ? "_CullMode" : "_Cull";
+            owned.SetFloat("_Cull", source.HasProperty(cull) ? source.GetFloat(cull) : 2f);
+            float srcBlend = source.HasProperty("_SrcBlend") ? source.GetFloat("_SrcBlend") : (transparent ? 5f : 1f);
+            owned.SetFloat("_SrcBlend", srcBlend);
+            float dstBlend = source.HasProperty("_DstBlend") ? source.GetFloat("_DstBlend") : (transparent ? 10f : 0f);
+            owned.SetFloat("_DstBlend", dstBlend);
+            owned.SetFloat("_ZWrite", source.HasProperty("_ZWrite") ? source.GetFloat("_ZWrite") : (transparent ? 0f : 1f));
+            owned.SetFloat("_ActorPremultiply", transparent && (source.IsKeywordEnabled("_ALPHAPREMULTIPLY_ON") || (srcBlend == 1f && dstBlend == 10f)) ? 1f : 0f);
+            owned.renderQueue = source.renderQueue;
+            owned.SetOverrideTag("RenderType", source.GetTag("RenderType", false));
+            return owned;
+        }
+
+        private void ApplyWetExposureToRenderers(float exposure)
+        {
+            if (_renderers.Count == 0 && _bones.Count == 0) IndexHierarchy();
+            for (int ri = 0; ri < _renderers.Count; ri++)
+            {
+                var r = _renderers[ri];
+                if (r == null) continue;
+                var mats = r.sharedMaterials;
+                bool changed = false;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    var m = mats[i];
+                    if (m == null) continue;
+                    var owned = BuildActorWetMaterial(m, exposure);
+                    if (mats[i] != owned) { mats[i] = owned; changed = true; }
+                }
+                if (changed) r.sharedMaterials = mats;
+            }
+        }
 
         public bool TickAnimation(float dt, float distanceSq, int frameIndex)
         {
@@ -228,12 +394,14 @@ namespace Ashfox.Runtime
 
         private void IndexHierarchy()
         {
-            _bones.Clear(); _anchors.Clear(); _damageNodes.Clear();
+            _bones.Clear(); _anchors.Clear(); _damageNodes.Clear(); _renderers.Clear();
             foreach (var tr in GetComponentsInChildren<Transform>(true))
             {
                 if (!_bones.ContainsKey(tr.name)) _bones[tr.name] = tr;
                 if (tr.name.StartsWith("anchor_", StringComparison.Ordinal)) _anchors[tr.name.Substring(7)] = tr;
                 if (IsDamageNode(tr.name)) _damageNodes.Add(tr);
+                var r = tr.GetComponent<Renderer>();
+                if (r != null) _renderers.Add(r);
             }
         }
 
@@ -332,6 +500,7 @@ namespace Ashfox.Runtime
             child.Initialize(_runtime, assetId ?? socket, hooks, hooks?.colliders);
             AlignGripToMount(child, go.transform);
             _equipped[socket] = child;
+            if (World != null) child.BindOwningWorld(World);
             ApplyEquippedOffhandIk();
             return child;
         }
@@ -501,6 +670,9 @@ namespace Ashfox.Runtime
         private void OnDestroy()
         {
             LifecycleState = "disposed";
+            for (int i = 0; i < _ownedWetMats.Count; i++) if (_ownedWetMats[i] != null) Destroy(_ownedWetMats[i]);
+            _ownedWetMats.Clear();
+            _wetMatMap.Clear();
             if (_runtime == null) return;
             _runtime.ReturnAudioSource(_oneShotSource); _oneShotSource = null;
             foreach (var source in _loopSources.Values) _runtime.ReturnAudioSource(source);

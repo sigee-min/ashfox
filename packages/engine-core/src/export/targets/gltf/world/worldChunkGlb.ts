@@ -38,6 +38,7 @@ import {
   type InstancedWorldProp,
 } from './worldScatter';
 import { appendCoalescedChunkScatter } from './worldScatterMerge';
+import type { PointExposureSampler } from './worldSkyExposure';
 import { hasWaterCascadeGeometry } from './worldWaterLook';
 
 const FLORA_CULL_DISTANCE_M = 132;
@@ -142,30 +143,21 @@ const buildChunkLods = (
 ) => {
   const hf = product.heightfield;
   const [blocks, steps] = [chunkLodBlockSizes(hf), chunkLodSteps(hf)];
-  const lods = steps.map((step, k) =>
-    buildVoxelRegionMesh(
-      product,
-      originX,
-      originZ,
-      hf.chunkSize,
-      step,
-      k === 0
-        ? { settings, lightBake }
-        : {
-            downsample: {
-              mode: 'ceilMax',
-              layerM: blocks[k]!,
-              baseStepM: blocks[0]!,
-            },
-            settings,
-            lightBake,
-          },
-    ),
-  ) as [VoxelRegionMesh, VoxelRegionMesh, VoxelRegionMesh];
+  const lod0 = buildVoxelRegionMesh(product, originX, originZ, hf.chunkSize, steps[0], {
+    settings,
+    lightBake,
+  });
+  const coarse = (k: 1 | 2) =>
+    buildVoxelRegionMesh(product, originX, originZ, hf.chunkSize, steps[k], {
+      downsample: { mode: 'ceilMax', layerM: blocks[k], baseStepM: blocks[0] },
+      settings,
+      lightBake,
+      skyExposureSampler: lod0.skyExposureSampler,
+    });
   return {
-    lod0: lods[0],
-    lod1: lods[1],
-    lod2: lods[2],
+    lod0,
+    lod1: coarse(1),
+    lod2: coarse(2),
     distances: worldLodDistances(hf),
   };
 };
@@ -285,6 +277,7 @@ const assembleChunkNodes = (
   props: readonly InstancedWorldProp[],
   writer: GltfBinaryWriter,
   built: ReturnType<typeof buildLodMeshes>,
+  scatterExposure?: PointExposureSampler,
 ) => {
   const nodes: GltfNode[] = [{ name }];
   const { children, tierNodes } = attachChunkLodHierarchy(
@@ -306,6 +299,7 @@ const assembleChunkNodes = (
           tierNodes,
           built.scatterMats,
           true,
+          scatterExposure,
         )
       : { usesInstancing: false, lod0Draws: 0 };
   nodes[0]!.children = children;
@@ -325,6 +319,7 @@ const encodeChunkGlbBytes = (
   night: number,
   waterSettings?: AshfoxWaterSettings,
   aoStrength?: number,
+  scatterExposure?: PointExposureSampler,
 ) => {
   const [name, hasProps] = [`c_${cx}_${cz}`, props.length > 0];
   const writer = new GltfBinaryWriter({
@@ -357,6 +352,7 @@ const encodeChunkGlbBytes = (
     props,
     writer,
     built,
+    scatterExposure,
   );
   const doc = buildChunkGltfDoc(cx, cz, writer, nodes, built.meshes, slots, slots.materials, {
     usesInstancing,
@@ -382,6 +378,7 @@ export const buildSingleChunkGlb = (
   props: readonly InstancedWorldProp[],
   settings?: AshfoxSettingsOverride,
   lightBake = true,
+  scatterExposure?: PointExposureSampler,
 ) => {
   const chunkSize = product.heightfield.chunkSize;
   const lods = buildChunkLods(product, originX, originZ, settings, lightBake);
@@ -401,6 +398,7 @@ export const buildSingleChunkGlb = (
     worldWindowNight(product),
     resolved.water,
     resolved.world.aoStrength,
+    scatterExposure,
   );
   return {
     glbBytes,
@@ -408,6 +406,5 @@ export const buildSingleChunkGlb = (
     drawCallsLod0,
     boundsMin,
     boundsMax,
-    overhangColliders: lods.lod0.overhangColliders,
   };
 };

@@ -22,6 +22,9 @@ interface WaterShaderOptions {
   readonly waterTuning?: WaterTuningSpec;
   readonly atmoTuning?: AtmoTuningSpec;
   readonly optics?: WaterOpticalOverrides;
+  readonly hasSkyExposure?: boolean;
+  readonly hasSkyAccess?: boolean;
+  readonly hasDepth?: boolean;
 }
 
 const rgbUniform = (value: WaterRgb): THREE.IUniform<THREE.Vector3> => ({
@@ -101,8 +104,15 @@ export function createAshfoxWaterMaterial(
   opts?: WaterShaderOptions,
 ): THREE.ShaderMaterial {
   const ripple = extractWaterRippleMap(meshes);
-  const hasDepth = [...meshes].some((m) => Boolean(m.geometry?.getAttribute('_water_depth')));
-  const hasSkyAccess = [...meshes].some((m) => Boolean(m.geometry?.getAttribute('_sky_access')));
+  const hasDepth =
+    opts?.hasDepth ?? [...meshes].every((m) => Boolean(m.geometry?.getAttribute('_water_depth')));
+  const hasSkyAccess =
+    opts?.hasSkyAccess ??
+    [...meshes].every((m) => Boolean(m.geometry?.getAttribute('_sky_access')));
+  const hasSkyExposure =
+    opts?.hasSkyExposure ??
+    (meshes.size > 0 &&
+      [...meshes].every((m) => Boolean(m.geometry?.getAttribute('_sky_exposure'))));
   const d = WORLD_WATER_DEFAULT_SETTINGS;
   const mat = new THREE.ShaderMaterial({
     vertexShader: threeAdapter().shaders.worldWaterVert,
@@ -137,6 +147,7 @@ export function createAshfoxWaterMaterial(
       uIsUnderwater: { value: 0 },
       uHasDepth: { value: hasDepth ? 1 : 0 },
       uHasSkyAccess: { value: hasSkyAccess ? 1 : 0 },
+      uHasSkyExposure: { value: hasSkyExposure ? 1 : 0 },
       uCameraSubterraneanFactor: { value: 0 },
       uSunDir: { value: new THREE.Vector3(0.45, 0.78, -0.42).normalize() },
       uSunColor: { value: new THREE.Color(1.0, 0.96, 0.88) },
@@ -144,6 +155,11 @@ export function createAshfoxWaterMaterial(
       uHorizonColor: { value: new THREE.Color('#c6dff4') },
       uFogColor: { value: new THREE.Color('#cfe4f7') },
       uFogDensity: { value: 0.0012 },
+      uSkyIrradiance: { value: new THREE.Color('#91b9e4') },
+      uDaylight: { value: 1 },
+      uRainIntensity: { value: 0 },
+      uWetness: { value: 0 },
+      uAshfoxRippleTime: { value: 0 },
       ...buildWaterOpticsUniforms(opts),
     },
   });
@@ -153,17 +169,53 @@ export function createAshfoxWaterMaterial(
   return mat;
 }
 
-export function createAshfoxWaterCascadeMaterial(
+export function createAshfoxWaterVariant(
   baseMat: THREE.ShaderMaterial,
+  opts: {
+    readonly cascade?: boolean;
+    readonly hasSkyExposure: boolean;
+    readonly hasSkyAccess: boolean;
+    readonly hasDepth: boolean;
+  },
 ): THREE.ShaderMaterial {
+  const cascade = Boolean(opts.cascade);
   const mat = new THREE.ShaderMaterial({
     vertexShader: baseMat.vertexShader,
     fragmentShader: baseMat.fragmentShader,
     transparent: true,
     depthWrite: false,
-    side: THREE.FrontSide,
-    uniforms: baseMat.uniforms,
+    side: cascade ? THREE.FrontSide : THREE.DoubleSide,
+    uniforms: {
+      ...baseMat.uniforms,
+      uHasSkyExposure: { value: opts.hasSkyExposure ? 1 : 0 },
+      uHasSkyAccess: { value: opts.hasSkyAccess ? 1 : 0 },
+      uHasDepth: { value: opts.hasDepth ? 1 : 0 },
+    },
   });
-  mat.name = 'world_water_cascade';
+  mat.name = cascade ? 'world_water_cascade' : 'world_water';
   return mat;
+}
+
+/** A geometry-local shader signature; all variants share the base's live simulation uniforms. */
+export function waterMaterialForGeometry(
+  base: THREE.ShaderMaterial,
+  variants: Map<string, THREE.ShaderMaterial>,
+  mesh: THREE.Mesh,
+  cascade: boolean,
+): THREE.ShaderMaterial {
+  const hasSkyExposure = Boolean(mesh.geometry?.getAttribute('_sky_exposure'));
+  const hasSkyAccess = Boolean(mesh.geometry?.getAttribute('_sky_access'));
+  const hasDepth = Boolean(mesh.geometry?.getAttribute('_water_depth'));
+  const key = [cascade, hasSkyExposure, hasSkyAccess, hasDepth].map(Number).join('');
+  let variant = variants.get(key);
+  if (!variant) {
+    variant = createAshfoxWaterVariant(base, {
+      cascade,
+      hasSkyExposure,
+      hasSkyAccess,
+      hasDepth,
+    });
+    variants.set(key, variant);
+  }
+  return variant;
 }

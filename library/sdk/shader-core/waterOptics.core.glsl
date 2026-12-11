@@ -47,8 +47,8 @@ vec3 ashfoxWaterIrradiance(vec3 skyIrradiance, vec3 sunIrradiance, float sunNdot
   return skyIrradiance + sunIrradiance * saturate(sunNdotL);
 }
 
-vec3 ashfoxWaterExtinction(vec3 riverExtinction, vec3 marineExtinction, float marine, float clarity) {
-  return mix(riverExtinction, marineExtinction, saturate(marine)) * (1.35 - 0.85 * saturate(clarity));
+vec3 ashfoxWaterExtinction(vec3 riverExtinction, vec3 marineExtinction, float marine, float clarity01) {
+  return mix(riverExtinction, marineExtinction, saturate(marine)) * (1.35 - 0.85 * saturate(clarity01));
 }
 
 vec3 ashfoxWaterInScatter(vec3 shallowScatter, vec3 deepScatter, vec3 irradiance, vec3 transmit) {

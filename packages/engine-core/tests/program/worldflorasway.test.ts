@@ -356,14 +356,19 @@ const verifySdkShaderParity = (): void => {
   assert.match(unityLeafSh, /Shader "Ashfox\/WorldLeafBlock"/);
   assert.match(
     unityLeafSh,
-    /#pragma surface surf Standard fullforwardshadows addshadow vertex:vert/,
+    /#pragma surface surf Standard fullforwardshadows addshadow keepalpha vertex:vert finalcolor:ashfoxAerialFinal/,
   );
-  assert.match(unityLeafSh, /clip\(c\.a - 0\.5\)/);
+  assert.match(unityLeafSh, /_Cutoff \("Alpha Cutoff", Range\(0, 1\)\) = 0\.5/);
+  assert.match(
+    unityLeafSh,
+    /if \(_ActorMaterial > 0\.5 \? _AlphaClip > 0\.5 : _IsOpaque < 0\.5\) clip\(c\.a - _Cutoff\);/,
+  );
   assert.match(unityLeafSh, /_AshfoxSunDir/);
   assert.match(unityLeafSh, /backDot/);
   assert.match(unityLeafSh, /_BumpMap/);
   assert.match(unityLeafSh, /_MetallicGlossMap/);
-  assert.match(unityLeafSh, /Cull Back/);
+  assert.match(unityLeafSh, /_Cull \("Cull", Float\) = 2/);
+  assert.match(unityLeafSh, /Cull \[_Cull\]/);
   assert.match(unityLeafSh, /_IsOpaque/);
   assert.match(unityLeafSh, /floor\(v\.texcoord1\.x\)/);
   assert.match(unityLeafSh, /0\.34 \* yArm/);

@@ -4,7 +4,7 @@
     {
         private readonly MaterialPropertyBlock _mpb = new MaterialPropertyBlock();
 
-        public void DrawCrowdBatch(Mesh mesh, int subMesh, Material material, Texture2D batTexture, float time, Vector4 normScale, Matrix4x4[] matrices, Vector4[] clips, Vector4[] states, int count)
+        public void DrawCrowdBatch(Mesh mesh, int subMesh, Material material, Texture2D batTexture, float time, Vector4 normScale, Matrix4x4[] matrices, Vector4[] clips, Vector4[] states, int count, AshfoxWetnessState wetness)
         {
             _mpb.Clear();
             _mpb.SetTexture("_AshfoxBatTex", batTexture);
@@ -12,11 +12,102 @@
             _mpb.SetVector("_AshfoxBatNormScale", normScale);
             _mpb.SetVectorArray("_AshfoxBatClip", clips);
             _mpb.SetVectorArray("_AshfoxBatState", states);
+            _mpb.SetFloat("uAshfoxSurfaceWetness", wetness.surfaceWetness);
+            _mpb.SetFloat("uAshfoxRainIntensity", wetness.rainIntensity);
             Graphics.DrawMeshInstanced(mesh, subMesh, material, matrices, count, _mpb);
         }
 
         public static void DrawInstancedBatch(Mesh mesh, int subMesh, Material material, Matrix4x4[] matrices, int count) =>
             Graphics.DrawMeshInstanced(mesh, subMesh, material, matrices, count);
+
+        public static float ResolveMetallicFactor(Material source, string propertyName)
+        {
+            float value = source.GetFloat(propertyName);
+            if (QualitySettings.activeColorSpace != ColorSpace.Linear || source.shader == null) return value;
+            int idx = source.shader.FindPropertyIndex(propertyName);
+            if (idx >= 0 && (source.shader.GetPropertyFlags(idx) & UnityEngine.Rendering.ShaderPropertyFlags.Gamma) != 0)
+                return Mathf.GammaToLinearSpace(value);
+            return value;
+        }
+    }
+    // Static scatter uses the existing GPU-instancing path, keeping the renderer SRP-batcher contract.
+    internal sealed class AshfoxScatterDrawBatch
+    {
+        private readonly Mesh mesh;
+        private readonly Material material;
+        private readonly int subMesh, layer;
+        private readonly int tier = -1;
+        private readonly Transform owner;
+        private readonly LODGroup lod;
+        private readonly float[] transitions;
+        private readonly UnityEngine.Rendering.ShadowCastingMode shadows;
+        private readonly bool receiveShadows;
+        private readonly List<(Transform transform, Matrix4x4 matrix, float exposure)> instances = new List<(Transform, Matrix4x4, float)>();
+        private readonly Matrix4x4[] matrixBuffer = new Matrix4x4[AshfoxInstancedBatch.MaxBatch];
+        private readonly float[] exposureBuffer = new float[AshfoxInstancedBatch.MaxBatch];
+        private readonly MaterialPropertyBlock block = new MaterialPropertyBlock();
+
+        internal AshfoxScatterDrawBatch(Transform owner, MeshRenderer source, Mesh mesh, Material material, int subMesh)
+        {
+            this.owner=owner; this.mesh=mesh; this.material=material; this.subMesh=subMesh;
+            material.enableInstancing=true;
+            shadows=source.shadowCastingMode; receiveShadows=source.receiveShadows; layer=source.gameObject.layer;
+            lod=source.GetComponentInParent<LODGroup>(true);
+            if (lod != null)
+            {
+                var lods=lod.GetLODs();
+                transitions=new float[lods.Length];
+                for(int i=0;i<lods.Length;i++)
+                {
+                    transitions[i]=lods[i].screenRelativeTransitionHeight;
+                    foreach(var renderer in lods[i].renderers) if(renderer==source) tier=i;
+                }
+            }
+        }
+
+        internal void Add(Transform transform, float exposure) => instances.Add((transform, transform.localToWorldMatrix, exposure));
+        private bool Visible(Camera camera)
+        {
+            if (owner == null || !owner.gameObject.activeInHierarchy) return false;
+            if (lod==null || !lod.enabled || tier<0) return true;
+            var scale=lod.transform.lossyScale;
+            float size=lod.size*Mathf.Max(Mathf.Abs(scale.x),Mathf.Abs(scale.y),Mathf.Abs(scale.z));
+            var center=lod.transform.TransformPoint(lod.localReferencePoint);
+            float distance=Vector3.Distance(camera.transform.position,center);
+            float denominator=camera.orthographic ? 2f*camera.orthographicSize : 2f*distance*Mathf.Tan(camera.fieldOfView*Mathf.Deg2Rad*0.5f);
+            float relative=size/Mathf.Max(1e-4f,denominator)*QualitySettings.lodBias;
+            return AshfoxWetBinding.LodTier(transitions, relative, QualitySettings.maximumLODLevel)==tier;
+        }
+
+        internal void Render(Camera camera, AshfoxWetnessState wetness, float rippleTime, float reflectionTier, Color horizon, Color zenith)
+        {
+            if (mesh == null || material == null || (camera.cullingMask & (1 << layer)) == 0 || !Visible(camera)) return;
+            int count = 0;
+            foreach (var (transform, matrix, exposure) in instances)
+            {
+                if (transform == null || !transform.gameObject.activeInHierarchy) continue;
+                matrixBuffer[count] = matrix;
+                exposureBuffer[count++] = exposure;
+                if (count != matrixBuffer.Length) continue;
+                Submit(camera, count, wetness, rippleTime, reflectionTier, horizon, zenith);
+                count = 0;
+            }
+            if (count > 0) Submit(camera, count, wetness, rippleTime, reflectionTier, horizon, zenith);
+        }
+
+        private void Submit(Camera camera, int count, AshfoxWetnessState wetness, float rippleTime, float reflectionTier, Color horizon, Color zenith)
+        {
+            block.Clear();
+            block.SetFloatArray("_AshfoxScatterSkyExposure", exposureBuffer);
+            block.SetFloat("uAshfoxSurfaceWetness", wetness.surfaceWetness);
+            block.SetFloat("uAshfoxRainIntensity", wetness.rainIntensity);
+            block.SetFloat("uAshfoxPuddleCoverage", wetness.puddleCoverage);
+            block.SetFloat("uAshfoxRippleTime", rippleTime);
+            block.SetFloat("uAshfoxReflectionTier", reflectionTier);
+            block.SetVector("_AshfoxPuddleHorizonColor", horizon);
+            block.SetVector("_AshfoxPuddleZenithColor", zenith);
+            Graphics.DrawMeshInstanced(mesh, subMesh, material, matrixBuffer, count, block, shadows, receiveShadows, layer, camera);
+        }
     }
 // @ashfox:adapter-draw-end
 
@@ -56,6 +147,25 @@
         {
             Shader.SetGlobalFloat("_AshfoxSkyTime", skyTime);
             if (_skyboxMat != null) _skyboxMat.SetFloat("_SkyTime", skyTime);
+        }
+        private void ApplyScatterReflection(Material material)
+        {
+            material.SetVector("_AshfoxPuddleHorizonColor", _waterHorizonColor);
+            material.SetVector("_AshfoxPuddleZenithColor", _waterSkyColor);
+            material.SetFloat("uAshfoxReflectionTier", WetReflectionTierIndex(_wetReflectionTier));
+        }
+
+        private void PushWetnessGlobals()
+        {
+            Shader.SetGlobalFloat("uAshfoxRainIntensity", _wetRainIntensity);
+            Shader.SetGlobalFloat("uAshfoxSurfaceWetness", _wetSurface);
+            Shader.SetGlobalFloat("uAshfoxPuddleCoverage", _wetPuddle);
+            Shader.SetGlobalFloat("uAshfoxRippleTime", _wetRippleTime);
+            Shader.SetGlobalFloat("uAshfoxReflectionTier", WetReflectionTierIndex(_wetReflectionTier));
+            foreach (var material in _scatterMaterials) ApplyScatterReflection(material);
+            Shader.SetGlobalTexture("_AshfoxShoreMap", _shoreTex != null ? (Texture)_shoreTex : Texture2D.blackTexture);
+            Shader.SetGlobalVector("_AshfoxShoreBounds", _shoreBounds);
+            Shader.SetGlobalVector("_AshfoxShoreRange", _shoreRange);
         }
         private void ApplyUnderwaterOptics(float uw)
         {
@@ -126,6 +236,10 @@
             SetUrpOverride(profile, "UnityEngine.Rendering.Universal.ColorAdjustments", c => { SetParamValue(c, "contrast", AshfoxSdkTuning.GradeContrastDelta); SetParamValue(c, "saturation", AshfoxSdkTuning.GradeVibranceDelta); SetParamValue(c, "postExposure", AshfoxSdkTuning.AcesExposureDelta); });
             SetUrpOverride(profile, "UnityEngine.Rendering.Universal.Vignette", c => { SetParamValue(c, "intensity", AshfoxSdkTuning.GradeVignette); });
         }
+        private static (Color zenith, Color horizon) ReadAtmosphereSkyColors(AshfoxWorldTimeStage stage) =>
+            (ParseHexColor(stage.skyColor, new Color(0.28f, 0.50f, 0.79f)) * 0.94f,
+             ParseHexColor(stage.horizonColor, new Color(0.81f, 0.89f, 0.97f)));
+
         public void ApplyAtmosphereStage()
         {
             var st = ResolveActiveTimeStage();
@@ -141,8 +255,7 @@
             var sunCol = Color.Lerp(new Color(1f, 0.961f, 0.894f), new Color(1f, 0.729f, 0.451f), warmth * 0.72f);
             if (daylight < 1f) sunCol = Color.Lerp(new Color(0.604f, 0.690f, 0.902f), sunCol, daylight);
             float sunInt = Mathf.Lerp(AshfoxSdkTuning.SunNightIntensity, AshfoxSdkTuning.SunDayIntensity + (1f - warmth) * 0.45f, daylight);
-            var zenith = ParseHexColor(st.skyColor, new Color(0.28f, 0.50f, 0.79f)) * 0.94f;
-            var horizon = ParseHexColor(st.horizonColor, new Color(0.81f, 0.89f, 0.97f));
+            var (zenith, horizon) = ReadAtmosphereSkyColors(st);
             var haze = Color.Lerp(ParseHexColor(st.fogColor, horizon), horizon, 0.32f);
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
             RenderSettings.ambientSkyColor = Color.Lerp(zenith, Color.white, AshfoxSdkTuning.HemiSkyMixWhite);
@@ -155,6 +268,7 @@
             Shader.SetGlobalVector("_AshfoxSunDir", sunDir); Shader.SetGlobalColor("_AshfoxZenithColor", zenith); Shader.SetGlobalColor("_AshfoxHorizonColor", horizon);
             _hasWaterAtmosphere = true; _waterSunDir = sunDir; _waterSunColor = sunCol * (0.2f + 0.8f * daylight); _waterSkyColor = zenith; _waterHorizonColor = horizon;
             PushWaterAtmosphere();
+            PushWetnessGlobals();
             Shader.SetGlobalFloat("_AshfoxAerialNear", AshfoxSdkTuning.AerialNearM); Shader.SetGlobalFloat("_AshfoxAerialMid", AshfoxSdkTuning.AerialMidM); Shader.SetGlobalFloat("_AshfoxAerialFar", AshfoxSdkTuning.AerialFarM);
             DynamicGI.UpdateEnvironment();
         }

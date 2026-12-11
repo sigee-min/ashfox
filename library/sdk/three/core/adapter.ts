@@ -62,11 +62,12 @@ export interface ThreeShaderSources {
   readonly fragmentShader: string;
 }
 
-/** Aerial-perspective chunks spliced into lit world materials. */
+/** Aerial-perspective and global wetness chunks spliced into lit world materials. */
 export interface ThreeAerialChunks {
   readonly vertPars: string;
   readonly vertBody: string;
   readonly fragPars: string;
+  readonly wetnessBody: string;
   readonly lightsBody: string;
   readonly fragBody: string;
 }

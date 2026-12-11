@@ -13,6 +13,41 @@ import type { GltfBinaryWriter } from '../mesh/binary';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
 import type { GreedyMeshBuffers } from './worldBuffer';
+import type { PointExposureSampler } from './worldSkyExposure';
+
+/** Allocates empty chunk water mesh buffers (including optional sky-exposure channel). */
+export const createWaterMeshBuffers = (withSkyExposure: boolean): GreedyMeshBuffers => ({
+  positions: [],
+  normals: [],
+  uvs: [],
+  uv1: [],
+  depth: [],
+  cascade: [],
+  skyAccess: [],
+  ...(withSkyExposure ? { skyExposure: [] } : {}),
+  colors: [],
+  skipColors: true,
+  indices: [],
+});
+
+/** Populates per-vertex sky exposure on a finalized chunk water buffer from the chunk exposure field. */
+export const fillWaterSkyExposure = (
+  buf: GreedyMeshBuffers,
+  skyExposureSampler: PointExposureSampler | undefined,
+): void => {
+  if (!skyExposureSampler || !buf.skyExposure) return;
+  const vCount = buf.positions.length / 3;
+  for (let v = 0; v < vCount; v += 1) {
+    const i3 = v * 3;
+    const sampled = skyExposureSampler(
+      buf.positions[i3]!,
+      buf.positions[i3 + 1]! + 0.15,
+      buf.positions[i3 + 2]!,
+    );
+    const sub = buf.skyAccess && buf.skyAccess.length > v && buf.skyAccess[v]! < 0.999;
+    buf.skyExposure.push(sub ? 0 : Math.min(1, Math.max(0, sampled)));
+  }
+};
 
 /** One ripple tile per this many world metres on every water face (128 px / 8 m = 16 px/m). */
 const WATER_UV_METRES = WORLD_WATER_TUNING.uvMetres;
@@ -91,7 +126,11 @@ const waterPlanarUvs = (
   return uvs;
 };
 
-const emptyWaterSlice = (hasCascade: boolean, hasSkyAccess: boolean): GreedyMeshBuffers => ({
+const emptyWaterSlice = (
+  hasCascade: boolean,
+  hasSkyAccess: boolean,
+  hasSkyExposure: boolean,
+): GreedyMeshBuffers => ({
   positions: [],
   normals: [],
   uvs: [],
@@ -99,6 +138,7 @@ const emptyWaterSlice = (hasCascade: boolean, hasSkyAccess: boolean): GreedyMesh
   depth: [],
   ...(hasCascade ? { cascade: [] } : {}),
   ...(hasSkyAccess ? { skyAccess: [] } : {}),
+  ...(hasSkyExposure ? { skyExposure: [] } : {}),
   colors: [],
   indices: [],
 });
@@ -127,6 +167,11 @@ const copyWaterVertex = (
   if (dst.skyAccess) {
     dst.skyAccess.push(
       src.skyAccess && src.skyAccess.length > srcIdx ? src.skyAccess[srcIdx]! : 1.0,
+    );
+  }
+  if (dst.skyExposure) {
+    dst.skyExposure.push(
+      src.skyExposure && src.skyExposure.length > srcIdx ? src.skyExposure[srcIdx]! : 1.0,
     );
   }
   return next;
@@ -166,8 +211,9 @@ const splitWaterBuffersByCascade = (
   const surfMap = new Int32Array(vertCount).fill(-1);
   const cascMap = new Int32Array(vertCount).fill(-1);
   const hasSky = Boolean(buf.skyAccess && buf.skyAccess.some((v) => v < 0.999));
-  const surface = emptyWaterSlice(true, hasSky);
-  const cascade = emptyWaterSlice(true, hasSky);
+  const hasExp = Boolean(buf.skyExposure && buf.skyExposure.some((v) => v < 0.999));
+  const surface = emptyWaterSlice(true, hasSky, hasExp);
+  const cascade = emptyWaterSlice(true, hasSky, hasExp);
   for (let t = 0; t < buf.indices.length; t += 3) {
     const [a, b, c] = [buf.indices[t]!, buf.indices[t + 1]!, buf.indices[t + 2]!];
     const isCasc = isCascadeTriangle(cascadeAttr, a, b, c);
@@ -182,7 +228,7 @@ const splitWaterBuffersByCascade = (
   return { surface, cascade: cascade.indices.length > 0 ? cascade : null };
 };
 
-/** Compiles a water primitive: POSITION, NORMAL, TEXCOORD_0, TEXCOORD_1, _WATER_DEPTH, _WATER_CASCADE. */
+/** Compiles a water primitive: POSITION, NORMAL, TEXCOORD_0, TEXCOORD_1, _WATER_DEPTH, _WATER_CASCADE, optional _SKY_ACCESS / _SKY_EXPOSURE. */
 export const compileWaterPrimitive = (
   writer: GltfBinaryWriter,
   buf: GreedyMeshBuffers,
@@ -198,6 +244,10 @@ export const compileWaterPrimitive = (
     buf.skyAccess && buf.skyAccess.length === vCount && buf.skyAccess.some((v) => v < 0.999)
       ? buf.skyAccess
       : undefined;
+  const skyExposure =
+    buf.skyExposure && buf.skyExposure.length === vCount && buf.skyExposure.some((v) => v < 0.999)
+      ? buf.skyExposure
+      : undefined;
   return compileGltfPrimitive(
     writer,
     buf.positions,
@@ -212,6 +262,7 @@ export const compileWaterPrimitive = (
     depth,
     cascade,
     skyAccess,
+    skyExposure,
   );
 };
 

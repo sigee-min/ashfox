@@ -102,12 +102,13 @@ public sealed class ArmorTests
     {
         _prefab = new GameObject("AshfoxArmorPrefab");
         var runtime = CreateRuntime();
-        var tracked = runtime.Spawn("item", _prefab, Vector3.zero, Quaternion.identity, "{}");
+        var world = runtime.LoadWorldFromJson(File.ReadAllText("Assets/Tests/world.json"));
+        var tracked = runtime.Spawn("item", _prefab, world, Vector3.zero, Quaternion.identity, "{}");
         Assert.That(tracked != null, Is.True, "absent armor accepted");
         Assert.That(tracked.Armor, Is.Null);
         foreach (var piece in Malformed("armor_head"))
         {
-            ExpectRejected(() => runtime.Spawn("bad", _prefab, Vector3.zero,
+            ExpectRejected(() => runtime.Spawn("bad", _prefab, world, Vector3.zero,
                 Quaternion.identity, Armor(piece)), piece);
             yield return null;
             Assert.That(SceneClones(), Is.EqualTo(new[] { tracked.gameObject }), piece);

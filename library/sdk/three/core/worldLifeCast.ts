@@ -121,8 +121,12 @@ const lifeDyeColor = `
   vColor.rgb *= aLimb.z > 0.5 ? aDye : vec3(1.0);
 `;
 
-function createLifeBodyMaterial(): THREE.MeshLambertMaterial {
-  const material = new THREE.MeshLambertMaterial({ vertexColors: true });
+function createLifeBodyMaterial(): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.86,
+    metalness: 0,
+  });
   material.name = 'ashfox_life_body';
   threeAdapter().materialHooks.install(material, {
     cacheKey: () => 'ashfox-life-animal-v3',

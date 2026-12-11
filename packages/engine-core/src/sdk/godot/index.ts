@@ -13,6 +13,7 @@ import {
   buildGodotSkyDefines,
   buildGodotTerrainArrDefines,
   buildGodotWaterDefines,
+  buildGodotWetnessDefines,
 } from './tuning';
 import { buildGodotWire } from './worldWire';
 import { extractMarkedSection, injectRequiredMarker } from '../worldWire';
@@ -34,11 +35,20 @@ const buildGodotShaderConsts = (major: SdkMajor<'godot'>): string => {
     major,
     'shaders/ashfox_terrain_arr.gdshader',
   ).replace('// @ashfox:tuning', buildGodotTerrainArrDefines());
-  const floraShader = readSdkAdapterFile('godot', major, 'shaders/ashfox_world_foliage.gdshader');
-  const scatterShader = readSdkAdapterFile('godot', major, 'shaders/ashfox_world_scatter.gdshader');
+  const wetDefines = buildGodotWetnessDefines();
+  const floraShader = readSdkAdapterFile(
+    'godot',
+    major,
+    'shaders/ashfox_world_foliage.gdshader',
+  ).replace('// @ashfox:tuning', wetDefines);
+  const scatterShader = readSdkAdapterFile(
+    'godot',
+    major,
+    'shaders/ashfox_world_scatter.gdshader',
+  ).replace('// @ashfox:tuning', wetDefines);
   const crowdBase = extractCrowdBase(
     readSdkAdapterFile('godot', major, 'shaders/ashfox_crowd_skin.gdshader'),
-  );
+  ).replace('// @ashfox:tuning', wetDefines);
   return [
     `const CROWD_SHADER_BASE := ${JSON.stringify(crowdBase)}`,
     `const ASHFOX_WORLD_FLORA_SHADER := ${JSON.stringify(floraShader)}`,

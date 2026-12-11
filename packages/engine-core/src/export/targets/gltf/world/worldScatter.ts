@@ -1,3 +1,4 @@
+import { SCATTER_WET_PROBE_Y } from '../../../../../../../library/sdk/spec/wetness';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import type { WorldPropAsset } from '../../../../compiler/world/village';
 import type { GltfMaterial, GltfPrimitive } from '../contract';
@@ -22,12 +23,30 @@ export interface ScatterMaterialSlots {
   readonly emissive: number;
 }
 
-const zeroUv1 = (vertCount: number): Float32Array => new Float32Array(vertCount * 2);
+/** Fills `TEXCOORD_1` with `(skyExposure, 0)` per vertex — `0` extra GLB bytes over `zeroUv1`. */
+export const uniformSkyExposureUv1 = (vertCount: number, skyExposure = 1): Float32Array => {
+  const clamped = Number.isFinite(skyExposure) ? Math.min(1, Math.max(0, skyExposure)) : 1;
+  const out = new Float32Array(vertCount * 2);
+  for (let i = 0; i < vertCount; i += 1) out[i * 2] = clamped;
+  return out;
+};
+
+/** Samples a placed scatter prop's baked sky-exposure in `[0, 1]` (`0` indoors, `1` open sky). */
+export const samplePropSkyExposure = (
+  inst: InstancedWorldProp,
+  sampler?: (wx: number, wy: number, wz: number) => number,
+): number => {
+  if (!sampler) return 1;
+  const [x, y, z] = inst.position;
+  const raw = sampler(Math.fround(x), Math.fround(y) + SCATTER_WET_PROBE_Y, Math.fround(z));
+  return Number.isFinite(raw) ? Math.min(1, Math.max(0, raw)) : 1;
+};
 
 export const compilePropPrimitive = (
   writer: GltfBinaryWriter,
   geom: PropGeometry,
   materialIdx: number,
+  uv1?: Float32Array,
 ): GltfPrimitive => {
   const tangents = computeOrthogonalTangents(geom.positions, geom.normals, geom.uvs, geom.indices);
   return compileGltfPrimitive(
@@ -40,7 +59,7 @@ export const compilePropPrimitive = (
     geom.indices,
     geom.colors,
     tangents,
-    zeroUv1(geom.positions.length / 3),
+    uv1 ?? uniformSkyExposureUv1(geom.positions.length / 3, 1),
   );
 };
 

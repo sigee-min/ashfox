@@ -19,6 +19,7 @@ var _hitzone_by_collider: Dictionary = {}
 var _equipped: Dictionary = {}
 var _damage_scenes: Dictionary = {}
 var _runtime: AshfoxRuntime = null
+var _wet_world: AshfoxRuntime.AshfoxWorldHandle = null
 var _anim_player: AnimationPlayer = null
 var _audio_player: AudioStreamPlayer3D = null
 var _damage_instance: Node = null
@@ -167,6 +168,8 @@ func equip(socket: String, scene_res: PackedScene, equip_id: String = "", hooks_
 	child.setup(_runtime, child.name, hooks_doc, hooks_doc.get("colliders", {}))
 	_align_grip_to_mount(child)
 	_equipped[socket] = child
+	if _wet_world != null:
+		_wet_world.bind_actor(child)
 	_apply_equipped_offhand_ik()
 	return child
 

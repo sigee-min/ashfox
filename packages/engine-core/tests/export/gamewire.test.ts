@@ -13,7 +13,7 @@ import { VALID, manifestCases, type ManifestCase } from '../support/gamecases';
 import { godotValidator } from '../support/nativewire/godot';
 import { unityValidator } from '../support/nativewire/csharp';
 import { compiledManifests } from '../support/compiledwire';
-import { checkNativeWire } from '../support/nativewire/native';
+import { checkNativeWire, checkNativeWetBinding } from '../support/nativewire/native';
 import type { ManifestValidator } from '../support/nativewire/source';
 import type { AshfoxSoundVariant } from '../../../../library/sdk/three/core/types';
 import { GAME_WIRE_LIMITS, type GameSoundVariant } from '../../../../library/sdk/spec/gameManifest';
@@ -72,10 +72,15 @@ const ATLAS: Doc = {
     },
   },
 };
-const atlasWith = (patch: Doc): Doc => ({ ...structuredClone(ATLAS), ...patch });
+const atlasWith = (patch: Doc): Doc => ({
+  ...structuredClone(ATLAS),
+  ...patch,
+});
 const frameWith = (patch: Doc): Doc => {
   const sprites = structuredClone(ATLAS.sprites) as Record<string, Doc>;
-  return atlasWith({ sprites: { 'ui.panel': { ...sprites['ui.panel'], ...patch } } });
+  return atlasWith({
+    sprites: { 'ui.panel': { ...sprites['ui.panel'], ...patch } },
+  });
 };
 const BAD_ATLASES: readonly (readonly [string, Doc, RegExp])[] = [
   ['format', atlasWith({ format: 'texture-packer' }), /atlas\.format is not a valid const/],
@@ -109,7 +114,9 @@ const BAD_ATLASES: readonly (readonly [string, Doc, RegExp])[] = [
   ],
   [
     'nine-slice unknown field',
-    frameWith({ nineSlice: { left: 2, right: 2, top: 2, bottom: 2, extra: 1 } }),
+    frameWith({
+      nineSlice: { left: 2, right: 2, top: 2, bottom: 2, extra: 1 },
+    }),
     /nineSlice has unknown field 'extra'/,
   ],
 ];
@@ -283,7 +290,10 @@ const testFrozenSuppliedSoundDuration = async (): Promise<void> => {
     baseUrl: MANIFEST_URL,
   });
   const json = JSON.stringify(supplied);
-  const runtime = createAshfoxRuntime({ scene: new THREE.Scene(), manifest: supplied });
+  const runtime = createAshfoxRuntime({
+    scene: new THREE.Scene(),
+    manifest: supplied,
+  });
   try {
     assert.deepEqual(await runtime.getManifest(), {
       ...durationManifest([[24000, 24000 / RATE]]),
@@ -437,6 +447,7 @@ const testManifestParity = async (): Promise<void> => {
     /Unsupported native member/,
   );
   checkNativeWire(gd, cs, cases);
+  checkNativeWetBinding();
   // CI requires the real engines. Prove a native-only mutation is rejected at the numeric boundary.
   if (process.env.CI !== undefined) {
     assert.throws(

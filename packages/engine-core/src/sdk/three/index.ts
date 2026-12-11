@@ -77,6 +77,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'worldWaterMount.ts',
   'worldQuery.ts',
   'worldSubQuery.ts',
+  'worldWetExposure.ts',
   'worldStream.ts',
   'worldLifeWalk.ts',
   'worldLifeCast.ts',

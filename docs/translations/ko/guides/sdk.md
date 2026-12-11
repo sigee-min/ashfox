@@ -39,7 +39,8 @@ const runtime = createAshfoxRuntime({
   manifestUrl: './dist/game/game-assets/assets.json',
 });
 
-const goblin = await runtime.spawn('creature.goblin_raider', { position: [4, 0, -2] });
+const world = await runtime.loadWorld('world.valley');
+const goblin = await runtime.spawn('creature.goblin_raider', { world, position: [4, 0, -2] });
 goblin.onCue('melee_hitbox', (cue) => {
   applyDamageCone(cue.worldPosition, cue.data);
 });
@@ -56,8 +57,11 @@ runtime.update(dt);
 - `runtime.update(dt, cameraOrPos?)`는 거리 기반 LOD 스로틀링(LOD0 매 프레임, LOD1 2프레임마다, LOD2 4프레임마다, 컬링 거리 이상은 스키닝 생략)으로 믹서를 갱신하면서 큐 타이머는 항상 실제 `dt`로 진행합니다.
 - `actor.equip(socket, assetId)`(`null` 지정 시 해제)는 선언된 모델 소켓 앵커에 Three.js, Unity(`Equip`), Godot(`equip`) 런타임에서 장비를 착탈합니다.
 - `actor.lod`는 표준 `ashfoxTier` 티어(`0`, `1`, `2`)가 존재할 때 `THREE.LOD` 그룹을 노출합니다.
-- `runtime.createCrowd(id, maxCount)`(Three.js), `runtime.CreateCrowd(...)`(Unity), `runtime.create_crowd(...)`(Godot)는 `settings { crowd = true; }`로 베이크된 `<name>.bat.bin`·`<name>.bat.json` 본 애니메이션 텍스처를 사용해 메시당 단일 GPU 인스턴스 배치로 군중을 렌더링하고 인스턴스별 클립·위상·루프·속도(`play(...)`)를 제어합니다. Three.js 인스턴스 메시는 BAT 애니메이션 그림자(스키닝된 `customDepthMaterial`/`customDistanceMaterial`)를 드리우고, 기존 `onBeforeCompile` 훅과 월드 대기 원근(aerial) 셰이더를 고유한 프로그램 캐시 키로 체인하며, `setInstanceColor(index, r, g, b)`로 은은한 인스턴스별 색조(채널별 `0.72..1`로 제한, 컷아웃 얼굴 데칼은 머티리얼 그룹 단위로 제외되며, 다중 머티리얼 메시는 서로 다른 컷아웃 입력마다 별도 인스턴스 메시로 분리되어 각자의 그림자 알파와 색조를 유지)를 적용하고, `dispose()` 시 모든 GPU 리소스를 해제합니다.
+- `runtime.createCrowd(id, maxCount, { world })`(Three.js), `runtime.CreateCrowd(...)`(Unity), `runtime.create_crowd(...)`(Godot)는 `settings { crowd = true; }`로 베이크된 `<name>.bat.bin`·`<name>.bat.json` 본 애니메이션 텍스처를 사용해 메시당 단일 GPU 인스턴스 배치로 군중을 렌더링하고 인스턴스별 클립·위상·루프·속도(`play(...)`)를 제어합니다. Three.js 인스턴스 메시는 BAT 애니메이션 그림자(스키닝된 `customDepthMaterial`/`customDistanceMaterial`)를 드리우고, 기존 `onBeforeCompile` 훅과 월드 대기 원근(aerial) 셰이더를 고유한 프로그램 캐시 키로 체인하며, `setInstanceColor(index, r, g, b)`로 은은한 인스턴스별 색조(채널별 `0.72..1`로 제한, 컷아웃 얼굴 데칼은 머티리얼 그룹 단위로 제외되며, 다중 머티리얼 메시는 서로 다른 컷아웃 입력마다 별도 인스턴스 메시로 분리되어 각자의 그림자 알파와 색조를 유지)를 적용하고, `dispose()` 시 모든 GPU 리소스를 해제합니다.
 - `runtime.loadWorld(idOrUrl)`(Three.js), `runtime.LoadWorldFromJson(...)` / `LoadWorldFromStreamingAssets(...)`(Unity), `runtime.load_world(...)`(Godot)는 컴파일된 `world_horizon.glb`와 선택적 `world_canopy.glb`를 마운트하고, `streamAround` / `ChunksInRadius` / `chunks_in_radius`로 카메라 주변 `chunks/c_x_z.glb`와 `.nav.bin` / `.height.bin`을 스트리밍하며, 시간대·날씨 상태(`setTimeStage`, `setWeather`, `getActiveNightLights`), 길찾기(`findPath`, `isWalkableAt`), 인카운터 존(`zonesAt`, `rollEncounter`)을 제어하고 `dispose()` 시 청크를 깔끔하게 해제합니다.
+
+- 강우로 인한 젖음은 액터 또는 장비를 소유한 월드에 속합니다. 네이티브 glTF PBR 머티리얼 변형은 원본 텍스처, 발광, 알파 컷오프와 컬링을 유지합니다. Godot의 사용자 정의 액터 셰이더는 머티리얼 유니폼 `uAshfoxSurfaceWetness`와 머티리얼 또는 인스턴스 유니폼 `entity_sky_exposure`를 제공해야 젖음 효과가 적용됩니다. 지원되지 않는 셰이더는 변경하지 않고 진단 메시지를 출력합니다.
+- 정적 산포 인스턴스는 내보낸 인스턴스 원점에서 월드 로컬 Y 축으로 0.5 m 위의 위치를 동적 엔티티와 동일한 콜라이더·지하 차폐 쿼리로 샘플링합니다. 인스턴스별 GLB 데이터는 추가하지 않으며 청크를 스트리밍할 때 어댑터가 노출 버퍼를 다시 구성합니다. Unity는 MainCamera 태그가 없는 카메라를 포함하여 렌더링 카메라마다 소유 월드의 젖음과 적절한 산포 LOD를 각각 제출합니다.
 
 ## 엔진 계약
 
@@ -84,7 +88,8 @@ public class EncounterSpawner : MonoBehaviour
     {
         runtime.LoadManifestFromStreamingAssets("assets.json");
         runtime.RegisterModelGlb("creature.goblin_raider", goblinGlb.bytes);
-        var actor = runtime.Spawn("creature.goblin_raider", goblinPrefab, new Vector3(4, 0, -2), Quaternion.identity);
+        var world = runtime.LoadWorldFromStreamingAssets("world/valley.world.json");
+        var actor = runtime.Spawn("creature.goblin_raider", goblinPrefab, world, new Vector3(4, 0, -2), Quaternion.identity);
         actor.OnCue += cue => Debug.Log($"Cue {cue.name} at {cue.worldPosition}");
         actor.Play("flame_cleave");
     }
@@ -102,7 +107,8 @@ func _ready() -> void:
 	add_child(runtime)
 	runtime.load_manifest("res://game-assets/assets.json")
 	runtime.register_model_glb("creature.goblin_raider", "res://goblin.glb")
-	var goblin := runtime.spawn("creature.goblin_raider", preload("res://goblin.tscn"), Vector3(4, 0, -2))
+	var world := runtime.load_world("res://game-assets/world/valley.world.json")
+	var goblin := runtime.spawn("creature.goblin_raider", preload("res://goblin.tscn"), world, Vector3(4, 0, -2))
 	goblin.cue_triggered.connect(func(cue_name, world_pos, payload): print(cue_name, world_pos, payload))
 	goblin.play("flame_cleave")
 ```

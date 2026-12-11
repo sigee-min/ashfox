@@ -39,7 +39,8 @@ const runtime = createAshfoxRuntime({
   manifestUrl: './dist/game/game-assets/assets.json',
 });
 
-const goblin = await runtime.spawn('creature.goblin_raider', { position: [4, 0, -2] });
+const world = await runtime.loadWorld('world.valley');
+const goblin = await runtime.spawn('creature.goblin_raider', { world, position: [4, 0, -2] });
 goblin.onCue('melee_hitbox', (cue) => {
   applyDamageCone(cue.worldPosition, cue.data);
 });
@@ -56,9 +57,12 @@ runtime.update(dt);
 - `runtime.update(dt, cameraOrPos?)` advances actor animation mixers with distance-based LOD throttling (LOD0 every frame, LOD1 every 2nd frame, LOD2 every 4th frame, culled skips skinning) while always advancing cue timers on true `dt`.
 - `actor.equip(socket, assetId)` (`null` to unequip) attaches or replaces gear on a declared model socket anchor across Three.js, Unity (`Equip`), and Godot (`equip`).
 - `actor.lod` exposes the `THREE.LOD` group when canonical `ashfoxTier` tiers (`0`, `1`, `2`) are present.
-- `runtime.createCrowd(id, maxCount)` (Three.js), `runtime.CreateCrowd(...)` (Unity), and `runtime.create_crowd(...)` (Godot) render animated crowds in a single GPU-instanced batch per mesh using baked `<name>.bat.bin` + `<name>.bat.json` Bone Animation Textures (`settings { crowd = true; }`) with per-instance clip, phase, loop, and speed (`play(index, clip, ...)`). In Three.js the instanced meshes cast BAT-animated shadows (skinned `customDepthMaterial`/`customDistanceMaterial`), keep any authored `onBeforeCompile` hook and world aerial haze chained under a distinct program cache key, accept a subtle per-instance tint with `setInstanceColor(index, r, g, b)` (each channel clamped to `0.72..1`; cut-out face decals stay untinted per material group, and a multi-material mesh splits into one instanced mesh per distinct cut-out input so each keeps its own shadow alpha and tint), and release every GPU resource on `dispose()`.
+- `runtime.createCrowd(id, maxCount, { world })` (Three.js), `runtime.CreateCrowd(...)` (Unity), and `runtime.create_crowd(...)` (Godot) render animated crowds in a single GPU-instanced batch per mesh using baked `<name>.bat.bin` + `<name>.bat.json` Bone Animation Textures (`settings { crowd = true; }`) with per-instance clip, phase, loop, and speed (`play(index, clip, ...)`). In Three.js the instanced meshes cast BAT-animated shadows (skinned `customDepthMaterial`/`customDistanceMaterial`), keep any authored `onBeforeCompile` hook and world aerial haze chained under a distinct program cache key, accept a subtle per-instance tint with `setInstanceColor(index, r, g, b)` (each channel clamped to `0.72..1`; cut-out face decals stay untinted per material group, and a multi-material mesh splits into one instanced mesh per distinct cut-out input so each keeps its own shadow alpha and tint), and release every GPU resource on `dispose()`.
 - `runtime.spawnVfx(id, anchor)` (Three.js) resolves a game-pack `kind: "vfx"` entry (`id` or `vfx.<id>`), returns a handle with `stop()`, retires `once` effects at their `durationSeconds` and keeps `loop` effects alive until stopped or their owning actor is disposed. Motion `vfx` cues and damage-state `breakVfx` use the same path. An id with no `kind: "vfx"` entry is reported through `onDiagnostic` (an uncaught error when no handler is set) and draws nothing.
 - `runtime.loadWorld(idOrUrl)` (Three.js), `runtime.LoadWorldFromJson(...)` / `LoadWorldFromStreamingAssets(...)` (Unity), and `runtime.load_world(...)` (Godot) mount compiled `world_horizon.glb` + optional `world_canopy.glb`, stream `chunks/c_x_z.glb` + `.nav.bin` / `.height.bin` around cameras via `streamAround` / `ChunksInRadius` / `chunks_in_radius`, drive time-of-day/weather state (`setTimeStage`, `setWeather`, `getActiveNightLights`), query `findPath` / `isWalkableAt` navigation and `zonesAt` / `rollEncounter`, and dispose chunks cleanly on `dispose()`.
+
+- Rain wetness belongs to the world that owns the actor or equipment. Native glTF PBR material variants retain authored textures, emission, alpha cutoff and culling; a Godot custom actor shader must expose material uniform `uAshfoxSurfaceWetness` and either a material or instance uniform `entity_sky_exposure` to participate. Unsupported custom shaders are left untouched and diagnosed.
+- Static scatter samples its exported instance origin plus 0.5 m in world-local Y using the same collider/subterranean roof query as dynamic entities. It adds no per-instance GLB data; the adapters rebuild the exposure buffer when a chunk streams in. Unity submits the owning world's wetness and the appropriate scatter LOD separately for every rendering camera, including cameras without the MainCamera tag.
 
 ## Engine contract
 
@@ -85,7 +89,8 @@ public class EncounterSpawner : MonoBehaviour
     {
         runtime.LoadManifestFromStreamingAssets("assets.json");
         runtime.RegisterModelGlb("creature.goblin_raider", goblinGlb.bytes);
-        var actor = runtime.Spawn("creature.goblin_raider", goblinPrefab, new Vector3(4, 0, -2), Quaternion.identity);
+        var world = runtime.LoadWorldFromStreamingAssets("world/valley.world.json");
+        var actor = runtime.Spawn("creature.goblin_raider", goblinPrefab, world, new Vector3(4, 0, -2), Quaternion.identity);
         actor.OnCue += cue => Debug.Log($"Cue {cue.name} at {cue.worldPosition}");
         actor.Play("flame_cleave");
     }
@@ -103,7 +108,8 @@ func _ready() -> void:
 	add_child(runtime)
 	runtime.load_manifest("res://game-assets/assets.json")
 	runtime.register_model_glb("creature.goblin_raider", "res://goblin.glb")
-	var goblin := runtime.spawn("creature.goblin_raider", preload("res://goblin.tscn"), Vector3(4, 0, -2))
+	var world := runtime.load_world("res://game-assets/world/valley.world.json")
+	var goblin := runtime.spawn("creature.goblin_raider", preload("res://goblin.tscn"), world, Vector3(4, 0, -2))
 	goblin.cue_triggered.connect(func(cue_name, world_pos, payload): print(cue_name, world_pos, payload))
 	goblin.play("flame_cleave")
 ```

@@ -3,6 +3,9 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { buildSync } from 'esbuild';
+import { generateRuntimeSdk } from '../../../src';
+import { wetFixture } from './wetfixture';
 import type { ManifestCase } from '../gamecases';
 
 const PREFIX = 'ASHFOX_WIRE_RESULT:';
@@ -117,5 +120,177 @@ export const checkNativeWire = (gd: string, cs: string, cases: readonly Manifest
     if (framework) unity(root, framework, cs, cases);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+};
+
+const nativeFixtureCommand = (
+  command: string,
+  args: string[],
+  cwd: string,
+  marker?: string,
+): void => {
+  const result = spawnSync(command, args, {
+    cwd,
+    encoding: 'utf8',
+    timeout: 120000,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  assert.ifError(result.error);
+  const output = result.stdout + result.stderr;
+  assert.equal(result.status, 0, `${command}: ${output}`);
+  const failures = output
+    .split('\n')
+    .filter((line) =>
+      /SCRIPT ERROR|SHADER ERROR|Shader compilation failed|Failed to load script|ERROR:|at:.*gd:/.test(
+        line,
+      ),
+    );
+  assert.deepEqual(failures, [], failures.join('\n'));
+  if (marker) assert.ok(output.includes(marker), output);
+};
+
+/** Compile and link the actual generated Three water program in a real WebGL context. */
+const checkThreeWaterCompile = (dir: string): void => {
+  const command =
+    process.env.ASHFOX_CHROME_PATH ||
+    (process.platform === 'darwin' &&
+    fs.existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
+      ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+      : undefined);
+  if (!requireOnCi(command, 'Chrome WebGL')) return;
+  const sdk = generateRuntimeSdk('three').find((f) => f.fileName.endsWith('.ts'))!;
+  const shaderCheck = `
+    const marker = document.getElementById('result');
+    try {
+      const renderer = new THREE.WebGLRenderer();
+      renderer.setSize(32, 32);
+      renderer.debug.checkShaderErrors = true;
+      renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
+        throw new Error(gl.getProgramInfoLog(program) + '\\n' + gl.getShaderInfoLog(vertex) + '\\n' + gl.getShaderInfoLog(fragment));
+      };
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+      camera.position.set(0, 3, 4);
+      camera.lookAt(0, 0, 0);
+      const geometry = new THREE.PlaneGeometry(4, 4);
+      geometry.rotateX(-Math.PI / 2);
+      geometry.setAttribute('_sky_exposure', new THREE.BufferAttribute(new Float32Array([0, 1, 0, 1]), 1));
+      const mesh = new THREE.Mesh(geometry);
+      mesh.material = createAshfoxWaterMaterial(new Set([mesh]));
+      scene.add(mesh);
+      renderer.compile(scene, camera);
+      renderer.render(scene, camera);
+      marker.textContent = 'ASHFOX_WATER_SHADER_OK';
+      mesh.material.dispose(); geometry.dispose(); renderer.dispose();
+    } catch (error) { marker.textContent = String(error); }
+  `;
+  const script = buildSync({
+    stdin: {
+      contents: sdk.content + '\n' + shaderCheck,
+      loader: 'ts',
+      resolveDir: path.resolve(__dirname, '../../../../..'),
+    },
+    bundle: true,
+    write: false,
+    format: 'iife',
+    platform: 'browser',
+  }).outputFiles[0]!.text;
+  fs.writeFileSync(path.join(dir, 'shader.js'), script);
+  fs.writeFileSync(
+    path.join(dir, 'shader.html'),
+    '<!doctype html><body><pre id="result">pending</pre><script src="shader.js"></script></body>',
+  );
+  const result = spawnSync(
+    command!,
+    [
+      '--headless',
+      '--no-sandbox',
+      '--disable-dev-shm-usage',
+      '--use-gl=angle',
+      '--use-angle=swiftshader',
+      '--enable-unsafe-swiftshader',
+      '--dump-dom',
+      '--user-data-dir=' + path.join(dir, 'chrome'),
+      'file://' + path.join(dir, 'shader.html'),
+    ],
+    { cwd: dir, encoding: 'utf8', timeout: 45000, maxBuffer: 4 * 1024 * 1024 },
+  );
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /ASHFOX_WATER_SHADER_OK/, result.stdout + result.stderr);
+};
+
+/** Executed adapter path in the existing gamewire CI unit. */
+export const checkNativeWetBinding = (): void => {
+  const fixture = wetFixture();
+  const godot = requireOnCi(godotCommand(), 'Godot 4');
+  const framework = requireOnCi(dotnetFramework(), '.NET SDK 6 or newer');
+  const fixtureDir = path.join(__dirname, '../../export/fixtures/gamewire');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-native-wet-'));
+  try {
+    checkThreeWaterCompile(dir);
+    if (godot) {
+      for (const file of generateRuntimeSdk('godot'))
+        fs.writeFileSync(path.join(dir, file.fileName), file.content);
+      fs.writeFileSync(
+        path.join(dir, 'project.godot'),
+        'config_version=5\n[application]\nconfig/name="Ashfox wet binding"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n',
+      );
+      fs.copyFileSync(path.join(fixtureDir, 'wet.gd'), path.join(dir, 'wet.gd'));
+      fs.writeFileSync(
+        path.join(dir, 'wet.json'),
+        JSON.stringify({
+          manifest: fixture.manifest,
+          golden: fixture.golden,
+          scatterGolden: fixture.scatterGolden,
+        }),
+      );
+      fs.writeFileSync(path.join(dir, 'mixed.bin'), fixture.glb);
+      nativeFixtureCommand(
+        godot,
+        ['--headless', '--editor', '--path', dir, '--import', '--quit'],
+        dir,
+      );
+      nativeFixtureCommand(
+        godot,
+        ['--headless', '--path', dir, '--script', 'wet.gd', '--quit-after', '200'],
+        dir,
+        'ASHFOX_NATIVE_WET_OK',
+      );
+    }
+    if (framework) {
+      // Compile the complete generated SDK (actual core + v6 adapter), not extracted snippets.
+      for (const file of generateRuntimeSdk('unity'))
+        if (file.fileName.endsWith('.cs') || file.fileName.endsWith('.shader'))
+          fs.writeFileSync(path.join(dir, file.fileName), file.content);
+      fs.copyFileSync(path.join(fixtureDir, 'UnityStubs.cs'), path.join(dir, 'UnityStubs.cs'));
+      fs.writeFileSync(
+        path.join(dir, 'Wet.csproj'),
+        `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>${framework}</TargetFramework><RestoreSources></RestoreSources><NuGetAudit>false</NuGetAudit></PropertyGroup></Project>`,
+      );
+      fs.writeFileSync(
+        path.join(dir, 'NuGet.Config'),
+        '<configuration><packageSources><clear /></packageSources></configuration>',
+      );
+      fs.copyFileSync(path.join(fixtureDir, 'Wet.cs'), path.join(dir, 'Program.cs'));
+      fs.writeFileSync(path.join(dir, 'mixed.bin'), fixture.glb);
+      fs.writeFileSync(
+        path.join(dir, 'wet.json'),
+        JSON.stringify({
+          manifest: fixture.manifest,
+          golden: fixture.golden,
+          parts: fixture.parts,
+          scatterGolden: fixture.scatterGolden,
+        }),
+      );
+      nativeFixtureCommand(
+        'dotnet',
+        ['run', '--project', 'Wet.csproj'],
+        dir,
+        'ASHFOX_NATIVE_WET_OK',
+      );
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 };

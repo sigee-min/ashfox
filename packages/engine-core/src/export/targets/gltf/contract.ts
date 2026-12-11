@@ -75,6 +75,8 @@ export interface GltfPrimitive {
     [WORLD_LIGHT_BAKE_ATTRIBUTE]?: number;
     _WATER_DEPTH?: number;
     _WATER_CASCADE?: number;
+    _SKY_ACCESS?: number;
+    _SKY_EXPOSURE?: number;
     COLOR_0?: number;
     JOINTS_0?: number;
     WEIGHTS_0?: number;

@@ -5,7 +5,7 @@ import ts from 'typescript';
 import * as THREE from 'three';
 import { ANIM_CULL_DISTANCE, DEFAULT_LOD_DISTANCES } from '../../../../library/sdk/spec/runtime';
 import { generateRuntimeSdk } from '../../src';
-import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
+import { dryWorld, gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 
 // Regression checks for distance-based animation LOD throttling in the web runtime SDK.
 
@@ -101,7 +101,7 @@ const runAnimLodChecks = async (): Promise<void> => {
     const cueCounts: number[] = [];
     const actors = await Promise.all(
       tiers.map(async (t) => {
-        const actor = await runtime.spawn('mob.knight', { position: t.pos });
+        const actor = await runtime.spawn('mob.knight', { world: dryWorld, position: t.pos });
         updatesByRoot.set(actor.root, { count: 0, totalDt: 0 });
         actor.play('walk', { loop: false });
         const idx = cueCounts.length;
@@ -155,7 +155,10 @@ const runAnimLodChecks = async (): Promise<void> => {
 // show the bind pose; looping clips and stop() restore the authored LOD2 distance.
 const verifyPosedLodHold = async (
   createAshfoxRuntime: (opts: Record<string, unknown>) => {
-    spawn(id: string): Promise<{
+    spawn(
+      id: string,
+      opts: { world: typeof dryWorld },
+    ): Promise<{
       lod?: THREE.LOD;
       play(clip: string, opts?: Record<string, unknown>): unknown;
       stop(): void;
@@ -188,7 +191,7 @@ const verifyPosedLodHold = async (
     loader,
   });
   try {
-    const actor = await runtime.spawn('mob.knight');
+    const actor = await runtime.spawn('mob.knight', { world: dryWorld });
     const levels = actor.lod?.levels ?? [];
     assert.equal(levels.length, 3, 'actor groups LOD0..LOD2');
     const lod2 = () => levels[2]!.distance;
@@ -208,7 +211,7 @@ const verifyPosedLodHold = async (
 
 const verifyLateTemplateDisposal = async (
   createAshfoxRuntime: (opts: Record<string, unknown>) => {
-    spawn(id: string): Promise<{ play(clip: string): unknown }>;
+    spawn(id: string, opts: { world: typeof dryWorld }): Promise<{ play(clip: string): unknown }>;
     update(dt: number): void;
     getStats(): { templates: number };
     dispose(): void;
@@ -246,7 +249,7 @@ const verifyLateTemplateDisposal = async (
           : Promise.resolve({ scene: mobGroup, animations: [clip] }),
     },
   });
-  const actor = await runtime.spawn('mob.late');
+  const actor = await runtime.spawn('mob.late', { world: dryWorld });
   actor.play('cue');
   runtime.update(0.1);
   await new Promise((r) => setTimeout(r, 0));

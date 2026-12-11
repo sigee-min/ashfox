@@ -14,7 +14,7 @@ import {
 import type { AshfoxExportedWaterConfig, AshfoxWorldWaterEnv } from './worldTypes';
 import {
   applyWaterEnvMap,
-  createAshfoxWaterCascadeMaterial,
+  waterMaterialForGeometry,
   createAshfoxWaterMaterial,
 } from './worldWater';
 import {
@@ -32,7 +32,9 @@ type BeforeRenderHook = (
 export interface AshfoxMountedWorldWater {
   update(
     dt: number,
-    env?: Partial<AshfoxWorldWaterEnv> & { readonly envMap?: THREE.Texture | null },
+    env?: Partial<AshfoxWorldWaterEnv> & {
+      readonly envMap?: THREE.Texture | null;
+    },
   ): void;
   renderReflection(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): void;
   dispose(): void;
@@ -46,12 +48,16 @@ interface WaterMountState {
   readonly seaLevel: number;
   readonly heightBins: AshfoxWaterHeightBinsInput | undefined;
   surfaceMat: THREE.ShaderMaterial | null;
-  cascadeMat: THREE.ShaderMaterial | null;
+  readonly variants: Map<string, THREE.ShaderMaterial>;
   exportedWater: AshfoxExportedWaterConfig | undefined;
   elapsed: number;
   disposed: boolean;
   hookScene: THREE.Scene | null;
-  lastEnv: (Partial<AshfoxWorldWaterEnv> & { readonly envMap?: THREE.Texture | null }) | undefined;
+  lastEnv:
+    | (Partial<AshfoxWorldWaterEnv> & {
+        readonly envMap?: THREE.Texture | null;
+      })
+    | undefined;
 }
 
 type WaterRootUserData = {
@@ -69,7 +75,9 @@ function findAncestorScene(obj?: THREE.Object3D): THREE.Scene | null {
 
 function syncWaterEnvUniforms(
   mat: THREE.ShaderMaterial,
-  env?: Partial<AshfoxWorldWaterEnv> & { readonly envMap?: THREE.Texture | null },
+  env?: Partial<AshfoxWorldWaterEnv> & {
+    readonly envMap?: THREE.Texture | null;
+  },
 ): void {
   if (!env) return;
   const u = mat.uniforms;
@@ -100,12 +108,15 @@ function bindWaterMeshMaterials(
   found: readonly THREE.Mesh[],
   meshes: Set<THREE.Mesh>,
   surfaceMat: THREE.ShaderMaterial,
-  cascadeMat: THREE.ShaderMaterial,
+  variants: Map<string, THREE.ShaderMaterial>,
+  mats: Set<THREE.ShaderMaterial>,
 ): void {
   for (const mesh of found) {
     const rawMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     const isCascade = rawMats.some((m) => m?.name === 'world_water_cascade');
-    mesh.material = isCascade ? cascadeMat : surfaceMat;
+    const variant = waterMaterialForGeometry(surfaceMat, variants, mesh, isCascade);
+    mesh.material = variant;
+    mats.add(variant);
     mesh.layers.enable(0);
     mesh.layers.enable(ASHFOX_WATER_COMPOSITE_LAYER);
     meshes.add(mesh);
@@ -150,13 +161,11 @@ function mountStreamedWaterChunk(
   s.exportedWater ??= exportedWater;
   const created = s.surfaceMat === null;
   s.surfaceMat ??= createAshfoxWaterMaterial(new Set(found), s.exportedWater);
-  s.cascadeMat ??= createAshfoxWaterCascadeMaterial(s.surfaceMat);
   if (created) {
-    s.mats.add(s.surfaceMat);
     s.surfaceMat.uniforms.uTime!.value = s.elapsed;
     syncWaterEnvUniforms(s.surfaceMat, s.lastEnv);
   }
-  bindWaterMeshMaterials(found, s.meshes, s.surfaceMat, s.cascadeMat);
+  bindWaterMeshMaterials(found, s.meshes, s.surfaceMat, s.variants, s.mats);
   s.planar.refreshMeshes(
     s.meshes,
     s.seaLevel,
@@ -172,13 +181,11 @@ export function mountAshfoxWorldWater(root?: THREE.Object3D): AshfoxMountedWorld
   const meshes = new Set<THREE.Mesh>();
   const { found, exportedWater } = collectWaterMeshes(root);
   let surfaceMat: THREE.ShaderMaterial | null = null;
-  let cascadeMat: THREE.ShaderMaterial | null = null;
+  const variants = new Map<string, THREE.ShaderMaterial>();
   const mats = new Set<THREE.ShaderMaterial>();
   if (found.length > 0) {
     surfaceMat = createAshfoxWaterMaterial(new Set(found), exportedWater);
-    cascadeMat = createAshfoxWaterCascadeMaterial(surfaceMat);
-    bindWaterMeshMaterials(found, meshes, surfaceMat, cascadeMat);
-    mats.add(surfaceMat);
+    bindWaterMeshMaterials(found, meshes, surfaceMat, variants, mats);
   }
   const udRoot = root?.userData as WaterRootUserData | undefined;
   const s: WaterMountState = {
@@ -189,7 +196,7 @@ export function mountAshfoxWorldWater(root?: THREE.Object3D): AshfoxMountedWorld
     seaLevel: udRoot?.worldMeta?.seaLevel ?? 0,
     heightBins: udRoot?.heightBins,
     surfaceMat,
-    cascadeMat,
+    variants,
     exportedWater,
     elapsed: 0,
     disposed: false,
@@ -203,7 +210,10 @@ export function mountAshfoxWorldWater(root?: THREE.Object3D): AshfoxMountedWorld
     if (!s.surfaceMat) return;
     const uwClarity =
       s.exportedWater?.underwaterClarity ?? WORLD_WATER_DEFAULT_SETTINGS.underwaterClarity;
-    const ud = scene.userData as { __ashfoxUnderwater?: number; __ashfoxUnderwaterTime?: number };
+    const ud = scene.userData as {
+      __ashfoxUnderwater?: number;
+      __ashfoxUnderwaterTime?: number;
+    };
     ud.__ashfoxUnderwater = s.planar.updateUnderwater(scene, camera, s.mats, uwClarity);
     ud.__ashfoxUnderwaterTime = s.elapsed;
     s.planar.renderReflection(renderer, scene, camera, s.mats, s.meshes);
@@ -233,7 +243,9 @@ export function mountAshfoxWorldWater(root?: THREE.Object3D): AshfoxMountedWorld
       if (s.hookScene) s.planar.dispose(s.hookScene);
       s.meshes.clear();
       s.surfaceMat?.dispose();
-      s.cascadeMat?.dispose();
+      for (const variant of s.variants.values()) variant.dispose();
+      s.variants.clear();
+      s.mats.clear();
     },
   };
 }

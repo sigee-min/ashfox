@@ -1,6 +1,7 @@
 import type { AmbientTuningSpec } from '../../../spec/ambient';
 import type { AtmoTuningSpec } from '../../../spec/atmo';
 import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../../spec/water';
+import { WETNESS_TUNING } from '../../../spec/wetness';
 import type { ThreeShaderBridge, ThreeShaderSources } from '../../core/adapter';
 import { parseGlslSections } from '../../core/glslSections';
 import crowdSkinGlsl from './shaders/crowdSkin.glsl';
@@ -74,6 +75,9 @@ function buildWaterTuningHeader(water: WaterTuningSpec, atmo: AtmoTuningSpec): s
     ['ASHFOX_AERIAL_FAR_M', fmtFloat(atmo.aerialFarMeters)],
     ['ASHFOX_AERIAL_RAYLEIGH_GAIN', fmtFloat(atmo.aerialRayleighGain)],
     ['ASHFOX_AERIAL_MIE_GAIN', fmtFloat(atmo.aerialMieGain)],
+    ['ASHFOX_WET_DRY_CUTOFF', fmtFloat(WETNESS_TUNING.skyExposureDryCutoff)],
+    ['ASHFOX_WET_RIPPLE_FREQ', fmtFloat(WETNESS_TUNING.rippleFrequency)],
+    ['ASHFOX_WET_RIPPLE_SPEED', fmtFloat(WETNESS_TUNING.rippleSpeed)],
   ]);
 }
 
@@ -102,6 +106,7 @@ const SHARED_NOISE = AERIAL_SECTIONS.noise!;
 export const WORLD_AERIAL_VERT_PARS = `${SHARED_NOISE}\n${AERIAL_SECTIONS.vert_pars!}`;
 export const WORLD_AERIAL_VERT_BODY = AERIAL_SECTIONS.vert_body!;
 export const WORLD_AERIAL_FRAG_PARS = AERIAL_SECTIONS.frag_pars!;
+export const WORLD_AERIAL_WETNESS_BODY = AERIAL_SECTIONS.wetness_body!;
 export const WORLD_AERIAL_LIGHTS_BODY = AERIAL_SECTIONS.lights_body!;
 export const WORLD_AERIAL_FRAG_BODY = AERIAL_SECTIONS.frag_body!;
 
@@ -155,6 +160,7 @@ export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
     vertPars: WORLD_AERIAL_VERT_PARS,
     vertBody: WORLD_AERIAL_VERT_BODY,
     fragPars: WORLD_AERIAL_FRAG_PARS,
+    wetnessBody: WORLD_AERIAL_WETNESS_BODY,
     lightsBody: WORLD_AERIAL_LIGHTS_BODY,
     fragBody: WORLD_AERIAL_FRAG_BODY,
   }),

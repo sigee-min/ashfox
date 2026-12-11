@@ -12,7 +12,7 @@ import {
   generateRuntimeSdk,
   readDirectoryWorkspace,
 } from '../../src';
-import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
+import { dryWorld, gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -381,7 +381,7 @@ const runThreeRuntimeExecutionTest = async (): Promise<void> => {
       soundEvents.push(ev),
   });
 
-  const actor = await runtime.spawn('creature.goblin', { position: [4, 0, -2] });
+  const actor = await runtime.spawn('creature.goblin', { world: dryWorld, position: [4, 0, -2] });
   assert.ok(actor.lod instanceof THREE.LOD);
   assert.equal(actor.lod.levels.length, 2);
   assert.equal((lod0.material as THREE.MeshBasicMaterial).blending, THREE.AdditiveBlending);
@@ -438,7 +438,7 @@ const runThreeRuntimeExecutionTest = async (): Promise<void> => {
     fetchFn: mockFetch,
   });
   await assert.rejects(
-    strict.spawn('creature.goblin', { position: [4, 0, -2] }),
+    strict.spawn('creature.goblin', { world: dryWorld, position: [4, 0, -2] }),
     /has no GLB node "anchor_missing_slot"/,
   );
   strict.dispose();

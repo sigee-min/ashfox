@@ -211,7 +211,10 @@ const UNIT_BYTE_STRIDE = 4;
  * (decoded to `[0, 1]` by every importer). Each element occupies one byte of a 4-byte-strided view so the accessor stays
  * aligned; the zero padding is what EXT_meshopt_compression's attribute filter removes.
  */
-const addUnitByteAttribute = (writer: GltfBinaryWriter, values: ArrayLike<number>): number => {
+export const addUnitByteAttribute = (
+  writer: GltfBinaryWriter,
+  values: ArrayLike<number>,
+): number => {
   const bytes = new Uint8Array(values.length * UNIT_BYTE_STRIDE);
   for (let i = 0; i < values.length; i += 1) {
     bytes[i * UNIT_BYTE_STRIDE] = quantizeUnitByte(values[i]!);

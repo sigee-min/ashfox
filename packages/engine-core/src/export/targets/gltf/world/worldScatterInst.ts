@@ -2,7 +2,12 @@ import type { WorldPropAsset } from '../../../../compiler/world/village';
 import type { GltfMesh, GltfNode, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { quaternionFromEuler } from '../spatial';
-import { compilePropPrimitive, instanceScale, type ScatterMaterialSlots } from './worldScatter';
+import {
+  compilePropPrimitive,
+  instanceScale,
+  uniformSkyExposureUv1,
+  type ScatterMaterialSlots,
+} from './worldScatter';
 import {
   resolvePropBundle,
   resolvePropVariant,
@@ -126,7 +131,13 @@ export const emitGpuInstancedGroup = (
   const variant = group.length > 0 ? resolvePropVariant(group[0]!) : 0;
   const { trunk } = resolvePropBundle(asset, variant);
   const attributes = buildGroupAttributes(group, writer);
-  const primitive = compilePropPrimitive(writer, trunk, mats.solid);
+  // The pre-wetness stream is unchanged; each SDK binds an instance-local roof mask at stream-in.
+  const primitive = compilePropPrimitive(
+    writer,
+    trunk,
+    mats.solid,
+    uniformSkyExposureUv1(trunk.positions.length / 3, 0),
+  );
   const tag = variant > 0 ? `${asset}_v${variant}` : asset;
   for (const tier of [0, 1, 2] as const) {
     const suffix = tier === 0 ? '' : `_LOD${tier}`;

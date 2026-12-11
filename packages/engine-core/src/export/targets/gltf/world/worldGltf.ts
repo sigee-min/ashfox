@@ -1,3 +1,9 @@
+import {
+  createWetShelterSampler,
+  type WetShelterChunk,
+} from '../../../../../../../library/sdk/spec/wetness';
+import { chunkLodSteps } from './worldBorder';
+import { collectChunkOverhangColliders } from './worldMesh';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { encodeChunkNavBin } from '../../../../compiler/world/navGraph';
 import { canonicalJsonString } from '../../../../canonicalJson';
@@ -92,6 +98,85 @@ const formatWorldChunkArtifact = (
   lodVertices,
 });
 
+/** Decode only the ASUB fields needed for the shared roof query, from the very bytes shipped. */
+const shelterSubData = (sub: ReturnType<typeof encodeChunkSubBin>): WetShelterChunk['subData'] => {
+  if (!sub) return undefined;
+  const byCell = new Map<number, { floorY: number; ceilingY: number }[]>();
+  const view = new DataView(sub.bytes.buffer, sub.bytes.byteOffset, sub.bytes.byteLength);
+  for (let i = 0; i < sub.spanCount; i++) {
+    const off = 12 + i * 12;
+    const cell = view.getUint16(off, true);
+    const spans = byCell.get(cell) ?? [];
+    spans.push({
+      floorY: view.getFloat32(off + 4, true),
+      ceilingY: view.getFloat32(off + 8, true),
+    });
+    byCell.set(cell, spans);
+  }
+  return { subRes: sub.subRes, byCell };
+};
+
+const buildShelter = (
+  product: WorldProduct,
+  cx: number,
+  cz: number,
+  x: number,
+  z: number,
+  props: ReturnType<typeof collectChunkProps>,
+) => {
+  const hf = product.heightfield;
+  const colliders = buildChunkBoxColliders(
+    product,
+    x,
+    z,
+    props.allProps,
+    collectChunkOverhangColliders(product, x, z, chunkLodSteps(hf)[0]),
+  );
+  const subRaw = encodeChunkSubBin(product, x, z);
+  const subData = shelterSubData(subRaw);
+  const chunk: WetShelterChunk = {
+    cx,
+    cz,
+    boxColliders: colliders,
+    ...(subData ? { subData } : {}),
+  };
+  return { colliders, subRaw, chunk };
+};
+
+interface PreparedChunk {
+  readonly originX: number;
+  readonly originZ: number;
+  readonly props: ReturnType<typeof collectChunkProps>;
+  readonly shelter: ReturnType<typeof buildShelter>;
+}
+
+const prepareChunk = (
+  product: WorldProduct,
+  cx: number,
+  cz: number,
+  cache: Map<string, PreparedChunk>,
+): PreparedChunk => {
+  const key = `${cx}:${cz}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const hf = product.heightfield;
+  const originX = -hf.size * 0.5 + cx * hf.chunkSize;
+  const originZ = -hf.size * 0.5 + cz * hf.chunkSize;
+  const props = collectChunkProps(product, cx, cz, originX, originZ);
+  const shelter = buildShelter(product, cx, cz, originX, originZ, props);
+  const prepared: PreparedChunk = { originX, originZ, props, shelter };
+  cache.set(key, prepared);
+  return prepared;
+};
+
+const scatterSampler = (product: WorldProduct, cache: Map<string, PreparedChunk>) => {
+  const hf = product.heightfield;
+  return createWetShelterSampler(hf, (cx, cz) => {
+    if (cx < 0 || cz < 0 || cx >= hf.chunksPerAxis || cz >= hf.chunksPerAxis) return undefined;
+    return prepareChunk(product, cx, cz, cache).shelter.chunk;
+  });
+};
+
 const buildSubMetaArtifact = (
   product: WorldProduct,
   cx: number,
@@ -102,15 +187,9 @@ const buildSubMetaArtifact = (
   props: ReturnType<typeof collectChunkProps>,
   hBin: ReturnType<typeof encodeChunkHeightBin>,
   nav: ReturnType<typeof encodeChunkNavBin>,
+  shelter: ReturnType<typeof buildShelter>,
 ): WorldChunkArtifact => {
-  const colliders = buildChunkBoxColliders(
-    product,
-    originX,
-    originZ,
-    props.allProps,
-    built.overhangColliders,
-  );
-  const subRaw = encodeChunkSubBin(product, originX, originZ);
+  const { colliders, subRaw } = shelter;
   const subPath = worldChunkFile(cx, cz, 'sub');
   const meta = collectChunkMeta(
     product,
@@ -140,21 +219,16 @@ const buildSubMetaArtifact = (
   );
 };
 
-/** Compiles one terrain chunk's GLB, height bin, nav bin, and metadata. */
-export const buildWorldChunkArtifact = (
+const buildWorldChunkArtifactWithCache = (
   product: WorldProduct,
   cx: number,
   cz: number,
+  prepCache: Map<string, PreparedChunk>,
   settings?: AshfoxSettingsOverride,
 ): WorldChunkArtifact => {
-  const hf = product.heightfield;
-  const [originX, originZ] = [
-    -hf.size * 0.5 + cx * hf.chunkSize,
-    -hf.size * 0.5 + cz * hf.chunkSize,
-  ];
+  const { originX, originZ, props, shelter } = prepareChunk(product, cx, cz, prepCache);
   const hBin = encodeChunkHeightBin(product, originX, originZ);
   const nav = encodeChunkNavBin(product, originX, originZ);
-  const props = collectChunkProps(product, cx, cz, originX, originZ);
   const built = buildSingleChunkGlb(
     product,
     cx,
@@ -165,9 +239,19 @@ export const buildWorldChunkArtifact = (
     hBin.max,
     props.customProps,
     settings,
+    true,
+    scatterSampler(product, prepCache),
   );
-  return buildSubMetaArtifact(product, cx, cz, originX, originZ, built, props, hBin, nav);
+  return buildSubMetaArtifact(product, cx, cz, originX, originZ, built, props, hBin, nav, shelter);
 };
+
+/** Compiles one terrain chunk's GLB, height bin, nav bin, and metadata. */
+export const buildWorldChunkArtifact = (
+  product: WorldProduct,
+  cx: number,
+  cz: number,
+  settings?: AshfoxSettingsOverride,
+): WorldChunkArtifact => buildWorldChunkArtifactWithCache(product, cx, cz, new Map(), settings);
 
 /** Draw calls of a GLB: one per primitive (terrain, and water when it is present). */
 const countGlbPrimitives = (glb: Uint8Array): number => {
@@ -225,10 +309,11 @@ export const buildWorldGltfBundle = (
   settings?: AshfoxSettingsOverride,
 ): WorldGltfBundle => {
   const hf = product.heightfield;
+  const prepCache = new Map<string, PreparedChunk>();
   const chunks: WorldChunkArtifact[] = [];
   for (let cz = 0; cz < hf.chunksPerAxis; cz += 1) {
     for (let cx = 0; cx < hf.chunksPerAxis; cx += 1)
-      chunks.push(buildWorldChunkArtifact(product, cx, cz, settings));
+      chunks.push(buildWorldChunkArtifactWithCache(product, cx, cz, prepCache, settings));
   }
   return assembleWorldGltfBundle(product, chunks, undefined, undefined, settings);
 };

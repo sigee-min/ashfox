@@ -46,8 +46,8 @@ const ADOPTION_PATH = 'library/sdk/spec/adoption.json';
 
 /**
  * Shader targets whose generated blocks are mandatory (#356 sky & terrain-array,
- * #361 water optics adoption): removing a marker pair fails the gate instead of
- * silently dropping the file from byte-parity enforcement.
+ * #361 water optics, #362 global rain wetness adoption): removing a marker pair
+ * fails the gate instead of silently dropping the file from byte-parity enforcement.
  */
 const REQUIRED_SHADER_BLOCKS = Object.freeze({
   'library/sdk/three/adapters/v185/shaders/worldSky.frag.glsl': ['noise', 'sky'],
@@ -60,23 +60,44 @@ const REQUIRED_SHADER_BLOCKS = Object.freeze({
     'terrainPom',
     'sky',
     'aerial',
+    'wetness',
   ],
   'library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader': [
     'noise',
     'surface',
     'terrainPom',
     'aerial',
+    'wetness',
   ],
+  'library/sdk/godot/adapters/v4/shaders/ashfox_world_scatter.gdshader': ['noise', 'wetness'],
+  'library/sdk/godot/adapters/v4/shaders/ashfox_world_foliage.gdshader': ['noise', 'wetness'],
+  'library/sdk/godot/adapters/v4/shaders/ashfox_crowd_skin.gdshader': ['noise', 'wetness'],
   'library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader': [
     'noise',
     'surface',
     'terrainPom',
     'aerial',
+    'wetness',
   ],
-  'library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl': ['noise', 'waterOptics'],
+  'library/sdk/unity/adapters/v6/shaders/AshfoxWorldFoliageMask.shader': ['noise', 'wetness'],
+  'library/sdk/unity/adapters/v6/shaders/AshfoxWorldLeafBlock.shader': ['noise', 'wetness'],
+  'library/sdk/unity/adapters/v6/shaders/AshfoxCrowdSkin.shader': ['noise', 'wetness'],
+  'library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl': [
+    'noise',
+    'waterOptics',
+    'wetness',
+  ],
   'library/sdk/three/adapters/v185/shaders/worldParticles.vert.glsl': ['noise', 'particles'],
-  'library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader': ['noise', 'waterOptics'],
-  'library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader': ['noise', 'waterOptics'],
+  'library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader': [
+    'noise',
+    'waterOptics',
+    'wetness',
+  ],
+  'library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader': [
+    'noise',
+    'waterOptics',
+    'wetness',
+  ],
 });
 
 const relative = (root, file) => path.relative(root, file).split(path.sep).join('/');

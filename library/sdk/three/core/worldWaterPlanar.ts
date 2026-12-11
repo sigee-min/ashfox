@@ -37,6 +37,7 @@ export interface AshfoxPlanarWaterController {
     seaLevel?: number,
     heightBins?: AshfoxWaterHeightBinsInput | null,
   ): void;
+  getWaterGrid(): AshfoxWaterElevationGrid;
   updateUnderwater(
     scene: THREE.Scene,
     camera: THREE.Camera | undefined,
@@ -520,6 +521,7 @@ export function createAshfoxPlanarWaterController(
       lodCache = null;
       lodCacheScene = null;
     },
+    getWaterGrid: () => grid,
     updateUnderwater,
     renderReflection,
     restoreFog,

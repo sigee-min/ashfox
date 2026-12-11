@@ -332,17 +332,17 @@ const ASSET_IDS = ['world.demo'];
     [
       'three-aerial',
       'library/sdk/three/adapters/v185/shaders/worldAerial.glsl',
-      ['noise', 'surface', 'terrainPom', 'sky', 'aerial'],
+      ['noise', 'surface', 'terrainPom', 'sky', 'aerial', 'noise', 'wetness'],
     ],
     [
       'godot',
       'library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader',
-      ['noise', 'surface', 'terrainPom', 'aerial'],
+      ['noise', 'surface', 'terrainPom', 'aerial', 'wetness'],
     ],
     [
       'unity',
       'library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',
-      ['noise', 'surface', 'terrainPom', 'aerial'],
+      ['noise', 'surface', 'terrainPom', 'aerial', 'wetness'],
     ],
   ] as const;
   for (const [name, rel, expected] of terrains) {

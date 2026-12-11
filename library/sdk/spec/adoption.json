@@ -61,31 +61,6 @@
         "cascadeThicknessM",
         "boilApronMeters"
       ],
-      "wetness": [
-        "porosityDarkening",
-        "roughnessDrop",
-        "minWetRoughness",
-        "normalFlatten",
-        "wetSaturationRain",
-        "puddleThreshold",
-        "puddleMaxCoverage",
-        "rainRampSec",
-        "wettingSec",
-        "dryingSec",
-        "puddleFillSec",
-        "puddleDrainSec",
-        "rippleFrequency",
-        "rippleSpeed",
-        "verticalSheenGain",
-        "skyExposureDryCutoff"
-      ],
-      "wetnessUniforms": [
-        "uAshfoxRainIntensity",
-        "uAshfoxSurfaceWetness",
-        "uAshfoxPuddleCoverage",
-        "uAshfoxRippleTime",
-        "uAshfoxReflectionTier"
-      ],
       "look": [
         "csmCascades",
         "csmMapSize",
@@ -104,8 +79,7 @@
         "exposureMeterScale"
       ],
       "lightBake": ["tintLevels", "tintStep", "blockLightLevels", "blockLightSubdivisions"],
-      "ambient": ["maxEmittersPerChunk"],
-      "interface": ["setWetness"]
+      "ambient": ["maxEmittersPerChunk"]
     },
     "godot": {
       "surfaceClasses": [
@@ -209,31 +183,6 @@
         "boilApronMeters",
         "planarClipBiasM"
       ],
-      "wetness": [
-        "porosityDarkening",
-        "roughnessDrop",
-        "minWetRoughness",
-        "normalFlatten",
-        "wetSaturationRain",
-        "puddleThreshold",
-        "puddleMaxCoverage",
-        "rainRampSec",
-        "wettingSec",
-        "dryingSec",
-        "puddleFillSec",
-        "puddleDrainSec",
-        "rippleFrequency",
-        "rippleSpeed",
-        "verticalSheenGain",
-        "skyExposureDryCutoff"
-      ],
-      "wetnessUniforms": [
-        "uAshfoxRainIntensity",
-        "uAshfoxSurfaceWetness",
-        "uAshfoxPuddleCoverage",
-        "uAshfoxRippleTime",
-        "uAshfoxReflectionTier"
-      ],
       "look": [
         "csmCascades",
         "csmMapSize",
@@ -264,8 +213,7 @@
         "distanceFadeStartM",
         "distanceFadeEndM",
         "maxEmittersPerChunk"
-      ],
-      "interface": ["set_wetness"]
+      ]
     },
     "unity": {
       "surfaceClasses": [
@@ -364,31 +312,6 @@
         "boilApronMeters",
         "pomFadeStartM"
       ],
-      "wetness": [
-        "porosityDarkening",
-        "roughnessDrop",
-        "minWetRoughness",
-        "normalFlatten",
-        "wetSaturationRain",
-        "puddleThreshold",
-        "puddleMaxCoverage",
-        "rainRampSec",
-        "wettingSec",
-        "dryingSec",
-        "puddleFillSec",
-        "puddleDrainSec",
-        "rippleFrequency",
-        "rippleSpeed",
-        "verticalSheenGain",
-        "skyExposureDryCutoff"
-      ],
-      "wetnessUniforms": [
-        "uAshfoxRainIntensity",
-        "uAshfoxSurfaceWetness",
-        "uAshfoxPuddleCoverage",
-        "uAshfoxRippleTime",
-        "uAshfoxReflectionTier"
-      ],
       "look": [
         "csmCascades",
         "csmMapSize",
@@ -419,8 +342,7 @@
         "distanceFadeStartM",
         "distanceFadeEndM",
         "maxEmittersPerChunk"
-      ],
-      "interface": ["SetWetness"]
+      ]
     }
   }
 }

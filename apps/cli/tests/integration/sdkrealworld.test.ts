@@ -65,7 +65,9 @@ const checkVfxRuntime = async (packDir: string, sdkDir: string, manifest: any) =
     ]);
 
     // A real model cue (`cue 0.1s vfx "gold_burst"`) reaches the packed VFX through the actor.
-    const actor = await runtime.spawn('prop.coin_pouch');
+    const actor = await runtime.spawn('prop.coin_pouch', {
+      world: { bindDynamicEntity: () => () => {}, queryWetExposureAt: () => 1 },
+    });
     spawned.length = 0;
     assert.ok(actor.play('collect'), 'coin_pouch exports its collect clip');
     actor.update(0.2);

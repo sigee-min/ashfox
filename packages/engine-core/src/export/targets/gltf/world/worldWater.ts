@@ -3,6 +3,7 @@ import { pushQuadDepth, type GreedyMeshBuffers } from './worldBuffer';
 import { emitSubterraneanWater } from './worldSubWater';
 import type { RegionDownsample } from './worldPyramid';
 import { RISER_DIRS, type RiserDir } from './worldRisers';
+import type { PointExposureSampler } from './worldSkyExposure';
 import {
   emitWaterfallChutes,
   pushImpactCascadeQuad,
@@ -28,6 +29,7 @@ import {
   type RiserCornerAttrs,
 } from './worldWaterFlow';
 import { emitLodPerimeterSkirt, isChunkBorderEdge, waterRiserCorners } from './worldWaterHalo';
+import { createWaterMeshBuffers, fillWaterSkyExposure } from './worldWaterLook';
 
 const WATER_UV_METRES = 8;
 
@@ -427,6 +429,7 @@ const emitAllWaterQuads = (
   grid: WaterGrid,
   buf: GreedyMeshBuffers,
   impacts: CascadeImpactSegment[],
+  skyExposureSampler?: PointExposureSampler,
 ): void => {
   const count = grid.n * grid.n;
   const table = createCornerTable(grid.n);
@@ -442,7 +445,14 @@ const emitAllWaterQuads = (
     buf,
     impacts,
   );
-  const coarse = emitCoarseDeepWaterBlocks(grid, table, buf, cascadeHandled, impacts);
+  const coarse = emitCoarseDeepWaterBlocks(
+    grid,
+    table,
+    buf,
+    cascadeHandled,
+    impacts,
+    skyExposureSampler,
+  );
   for (let z = 0; z < grid.n; z += 1) {
     for (let x = 0; x < grid.n; x += 1) {
       if (!isCellInCoarseBlock(coarse, x, z)) emitWaterCell(grid, table, buf, impacts, x, z);
@@ -450,9 +460,8 @@ const emitAllWaterQuads = (
   }
   for (let z = 0; z < grid.n; z += 1) {
     for (let x = 0; x < grid.n; x += 1) {
-      if (!isCellInCoarseBlock(coarse, x, z)) {
+      if (!isCellInCoarseBlock(coarse, x, z))
         emitCellRisers(grid, table, buf, cascadeHandled, x, z);
-      }
     }
   }
 };
@@ -469,19 +478,9 @@ export const emitWaterSurfaceFromArrays = (
   _visitedScratch?: Uint8Array,
   smoothRivers = true,
   downsample?: RegionDownsample,
+  skyExposureSampler?: PointExposureSampler,
 ): GreedyMeshBuffers | null => {
-  const buf: GreedyMeshBuffers = {
-    positions: [],
-    normals: [],
-    uvs: [],
-    uv1: [],
-    depth: [],
-    cascade: [],
-    skyAccess: [],
-    colors: [],
-    skipColors: true,
-    indices: [],
-  };
+  const buf = createWaterMeshBuffers(Boolean(skyExposureSampler));
   const grid = buildWaterGrid(
     product,
     heights,
@@ -493,7 +492,8 @@ export const emitWaterSurfaceFromArrays = (
     smoothRivers,
     downsample,
   );
-  emitAllWaterQuads(grid, buf, []);
+  emitAllWaterQuads(grid, buf, [], skyExposureSampler);
   emitSubterraneanWater(grid, buf);
+  fillWaterSkyExposure(buf, skyExposureSampler);
   return buf.indices.length > 0 ? buf : null;
 };

@@ -7,6 +7,7 @@ import {
 } from '../../settings';
 import { VFX_BURST_MATERIAL_PREFIX, VFX_ELEMENT_MATERIAL_PREFIX } from '../../vfx/blendRuntime';
 import { VFX_RUNTIME_BLEND } from '../../../../../library/sdk/spec/vfx';
+import { SCATTER_WET_PROBE_Y, WETNESS_TUNING } from '../../../../../library/sdk/spec/wetness';
 import {
   ENCOUNTER_SEED_MIX,
   ENCOUNTER_XORSHIFT,
@@ -17,6 +18,7 @@ import {
 
 const T = WORLD_WATER_TUNING;
 const A = WORLD_ATMO_TUNING;
+const W = WETNESS_TUNING;
 const f = formatShaderFloat;
 
 const gdDefineBlock = (pairs: readonly (readonly [string, string])[]): string =>
@@ -93,8 +95,23 @@ export const buildGodotWaterDefines = (): string => {
     ['ASHFOX_AERIAL_RAYLEIGH_GAIN', f(A.aerialRayleighGain)],
     ['ASHFOX_AERIAL_MIE_GAIN', f(A.aerialMieGain)],
     ['ASHFOX_WATER_BLOOM_SAFE_MAX_LUM', f(T.bloomSafeMaxLum)],
+    ['ASHFOX_WET_DRY_CUTOFF', f(W.skyExposureDryCutoff)],
+    ['ASHFOX_WET_RIPPLE_FREQ', f(W.rippleFrequency)],
+    ['ASHFOX_WET_RIPPLE_SPEED', f(W.rippleSpeed)],
   ]);
 };
+
+export const buildGodotWetnessDefines = (): string =>
+  gdDefineBlock([
+    ['ASHFOX_WET_POROSITY_DARKEN', f(W.porosityDarkening)],
+    ['ASHFOX_WET_ROUGHNESS_DROP', f(W.roughnessDrop)],
+    ['ASHFOX_WET_MIN_ROUGHNESS', f(W.minWetRoughness)],
+    ['ASHFOX_WET_NORMAL_FLATTEN', f(W.normalFlatten)],
+    ['ASHFOX_WET_RIPPLE_FREQ', f(W.rippleFrequency)],
+    ['ASHFOX_WET_RIPPLE_SPEED', f(W.rippleSpeed)],
+    ['ASHFOX_WET_VERTICAL_SHEEN', f(W.verticalSheenGain)],
+    ['ASHFOX_WET_DRY_CUTOFF', f(W.skyExposureDryCutoff)],
+  ]);
 
 export const buildGodotTerrainArrDefines = (): string =>
   gdDefineBlock([
@@ -102,7 +119,7 @@ export const buildGodotTerrainArrDefines = (): string =>
     ['ASHFOX_POM_FADE_START_M', f(T.pomFadeStartM)],
     ['ASHFOX_POM_FADE_END_M', f(T.pomFadeEndM)],
     ['ASHFOX_POM_MID_TIER_MAX_M', f(T.pomMidTierMaxM)],
-  ]);
+  ]) + `\n${buildGodotWetnessDefines()}`;
 
 export const buildGodotRuntimeTuningConsts = (): string => {
   const [xa, xb, xc] = ENCOUNTER_XORSHIFT;
@@ -141,6 +158,15 @@ export const buildGodotRuntimeTuningConsts = (): string => {
     `const ASHFOX_ENCOUNTER_XA: int = ${xa}`,
     `const ASHFOX_ENCOUNTER_XB: int = ${xb}`,
     `const ASHFOX_ENCOUNTER_XC: int = ${xc}`,
+    `const ASHFOX_SCATTER_WET_PROBE_Y: float = ${f(SCATTER_WET_PROBE_Y)}`,
+    `const ASHFOX_WET_SATURATION_RAIN: float = ${f(W.wetSaturationRain)}`,
+    `const ASHFOX_WET_PUDDLE_THRESHOLD: float = ${f(W.puddleThreshold)}`,
+    `const ASHFOX_WET_PUDDLE_MAX_COVERAGE: float = ${f(W.puddleMaxCoverage)}`,
+    `const ASHFOX_WET_RAIN_RAMP_SEC: float = ${f(W.rainRampSec)}`,
+    `const ASHFOX_WET_WETTING_SEC: float = ${f(W.wettingSec)}`,
+    `const ASHFOX_WET_DRYING_SEC: float = ${f(W.dryingSec)}`,
+    `const ASHFOX_WET_PUDDLE_FILL_SEC: float = ${f(W.puddleFillSec)}`,
+    `const ASHFOX_WET_PUDDLE_DRAIN_SEC: float = ${f(W.puddleDrainSec)}`,
   ].join('\n');
 };
 
