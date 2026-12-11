@@ -334,7 +334,7 @@ export const parseGroupBlock = (
   };
 };
 
-const MAX_DRAPERY_PANELS = 32;
+export const MAX_DRAPERY_PANELS = 32;
 export const MAX_DRAPERY_PLEATS = 64;
 export const PLEATED_DRAPERY_KINDS: ReadonlySet<string> = new Set(['curtains']);
 
