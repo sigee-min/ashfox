@@ -14,6 +14,7 @@
       "packages/engine-core/tests/animation/retarget.test.ts": 1494,
       "packages/engine-core/tests/animation/rigindex.test.ts": 175,
       "packages/engine-core/tests/animation/sampleprep.test.ts": 74,
+      "packages/engine-core/tests/animation/secondaryangular.test.ts": 112,
       "packages/engine-core/tests/animation/solvers.test.ts": 113,
       "packages/engine-core/tests/animation/stepbake.test.ts": 300,
       "packages/engine-core/tests/animation/steptransition.test.ts": 250,

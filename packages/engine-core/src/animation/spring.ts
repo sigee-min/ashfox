@@ -68,17 +68,55 @@ const clampRotVecLimits = (theta: Vec3, limits: JointLimits | undefined): Vec3 =
   ];
 };
 
+const relativeAngularVelocity = (from: Quat, to: Quat, elapsed: number): Vec3 => {
+  const delta = mulQuat(conjugateQuat(from), to);
+  // At an exact half-turn either arc is equally short. Break the tie in the
+  // relative frame so changing either sample's quaternion sign cannot select
+  // the opposite angular velocity.
+  const aligned: Quat =
+    delta[3] === 0 && (delta.find((component) => component !== 0) ?? 0) < 0
+      ? [-delta[0], -delta[1], -delta[2], -delta[3]]
+      : delta;
+  return scale3(quatToRotVec(aligned), 1 / elapsed);
+};
+
+const computeLocalParentAngularAcc = (
+  samples: readonly SecondaryParentSample[],
+  idx: number,
+  duration: number,
+  loop: boolean,
+): Vec3 => {
+  // A periodic stencil owns [0, duration), not the duplicated end instant.
+  // For a non-loop endpoint there is no observed acceleration across two
+  // intervals; extrapolate the nearest velocity rather than invent a stop.
+  const count = loop && samples.at(-1)?.time === duration ? samples.length - 1 : samples.length;
+  if (count < 2 || idx >= count || (!loop && (idx === 0 || idx === count - 1))) return [0, 0, 0];
+  const previous = samples[(idx - 1 + count) % count]!;
+  const current = samples[idx]!;
+  const next = samples[(idx + 1) % count]!;
+  const before = current.time - previous.time + (idx === 0 ? duration : 0);
+  const after = next.time - current.time + (idx === count - 1 ? duration : 0);
+  if (before <= 0 || after <= 0) return [0, 0, 0];
+
+  // A relative rotation's axis is invariant under that rotation. Thus both
+  // adjacent secants have the same coordinates in the current parent frame,
+  // which is also the frame used by the spring's linear and gravity torques.
+  const incoming = relativeAngularVelocity(previous.worldQuat, current.worldQuat, before);
+  const outgoing = relativeAngularVelocity(current.worldQuat, next.worldQuat, after);
+  return scale3(sub3(outgoing, incoming), 2 / (before + after));
+};
+
 const computeParentForcing = (
   samples: readonly SecondaryParentSample[],
   idx: number,
-  dt: number,
+  duration: number,
   loop: boolean,
-): { readonly linearAcc: Vec3; readonly angularAcc: Vec3; readonly parentQuat: Quat } => {
+): { readonly linearAcc: Vec3; readonly localAngularAcc: Vec3; readonly parentQuat: Quat } => {
   const n = samples.length;
   if (n < 3) {
     return {
       linearAcc: [0, 0, 0],
-      angularAcc: [0, 0, 0],
+      localAngularAcc: [0, 0, 0],
       parentQuat: samples[0]?.worldQuat ?? IDENTITY_QUAT,
     };
   }
@@ -87,13 +125,10 @@ const computeParentForcing = (
   const p0 = samples[prevIdx]!;
   const p1 = samples[idx]!;
   const p2 = samples[nextIdx]!;
-  const invDt2 = 1 / (dt * dt);
+  const invDt2 = 1 / (STEP_DT * STEP_DT);
   const linearAcc = scale3(add3(sub3(p2.worldPos, scale3(p1.worldPos, 2)), p0.worldPos), invDt2);
-  const r0 = quatToRotVec(p0.worldQuat);
-  const r1 = quatToRotVec(p1.worldQuat);
-  const r2 = quatToRotVec(p2.worldQuat);
-  const angularAcc = scale3(add3(sub3(r2, scale3(r1, 2)), r0), invDt2);
-  return { linearAcc, angularAcc, parentQuat: p1.worldQuat };
+  const localAngularAcc = computeLocalParentAngularAcc(samples, idx, duration, loop);
+  return { linearAcc, localAngularAcc, parentQuat: p1.worldQuat };
 };
 
 const resolveConstants = (spec: SecondarySpec): SpringConstants => {
@@ -156,7 +191,7 @@ const stepRk4 = (
 
 const computeExternalTorque = (
   parentAcc: Vec3,
-  parentAngAcc: Vec3,
+  localParentAngAcc: Vec3,
   prevTheta: Vec3,
   parentQuat: Quat,
   c: SpringConstants,
@@ -168,7 +203,7 @@ const computeExternalTorque = (
   const boneAxis: Vec3 = [0, -1, 0];
   const inertia = cross3(boneAxis, scale3(localAcc, -c.inertiaGain * chainGain));
   const gravTorque = cross3(boneAxis, scale3(localGrav, 0.02 * chainGain));
-  const parentDrag = scale3(parentAngAcc, -0.06 * chainGain);
+  const parentDrag = scale3(localParentAngAcc, -0.06 * chainGain);
   const cascade = scale3(prevTheta, 0.15 * c.k);
   return add3(add3(inertia, gravTorque), add3(parentDrag, cascade));
 };
@@ -204,7 +239,12 @@ export const solveSecondaryChain = (input: SecondarySolveInput): readonly BakedC
   for (let step = 0; step < totalSteps; step += 1) {
     const cycleIdx = step % stepsPerCycle;
     const sampleIdx = Math.min(input.parentSamples.length - 1, cycleIdx);
-    const forcing = computeParentForcing(input.parentSamples, sampleIdx, STEP_DT, input.loop);
+    const forcing = computeParentForcing(
+      input.parentSamples,
+      sampleIdx,
+      input.duration,
+      input.loop,
+    );
     let prevDelta: Vec3 = [0, 0, 0];
     for (let j = 0; j < input.joints.length; j += 1) {
       if (step >= (cycles - 1) * stepsPerCycle) {
@@ -217,7 +257,7 @@ export const solveSecondaryChain = (input: SecondarySolveInput): readonly BakedC
       const targetTheta = quatToRotVec(mulQuat(invRests[j]!, qTarget));
       const extTorque = computeExternalTorque(
         forcing.linearAcc,
-        forcing.angularAcc,
+        forcing.localAngularAcc,
         prevDelta,
         forcing.parentQuat,
         constants,
