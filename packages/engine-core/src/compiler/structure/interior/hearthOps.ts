@@ -200,28 +200,24 @@ const hoodTierRows = (
   ];
 };
 
-const emitMantelClutterAndHood = (
-  c: HearthVolCtx,
-  spec: AlcoveVolumeSpec,
-  ax: boolean,
-  wallB: number,
+const mantelDecorRows = (
   u0: number,
   u1: number,
   jambTop: number,
+  mantelTop: number,
   y1: number,
   projDepth: number,
-): void => {
-  const sp = (a: number, b: number) => spanInward(spec.wall, wallB, a, b);
-  const mantelTop = Math.min(y1, jambTop + 3.2);
+  tile: string,
+  sp: (a: number, b: number) => readonly [number, number],
+): Row[] => {
   const [cb0, cb1] = sp(projDepth - 1.5, projDepth + 1.4);
-  const [m0, m1] = sp(0, projDepth + 1.5);
-  const [mc0, mc1] = sp(projDepth - 0.4, projDepth + 1.4);
-  const decorRows: Row[] = [
-    ['cbl', u0 + 0.5, jambTop - 3.0, cb0, u0 + 4.0, jambTop, cb1, c.tile],
-    ['cbr', u1 - 4.0, jambTop - 3.0, cb0, u1 - 0.5, jambTop, cb1, c.tile],
+  const rows: Row[] = [
+    ['cbl', u0 + 0.5, jambTop - 3.0, cb0, u0 + 4.0, jambTop, cb1, tile],
+    ['cbr', u1 - 4.0, jambTop - 3.0, cb0, u1 - 0.5, jambTop, cb1, tile],
   ];
   if (mantelTop + 3.8 <= y1) {
-    decorRows.push(
+    const [mc0, mc1] = sp(projDepth - 0.4, projDepth + 1.4);
+    rows.push(
       ['cdl', u0 + 1.2, mantelTop, mc0, u0 + 2.8, mantelTop + 2.6, mc1, 'gold_block'],
       [
         'cfl',
@@ -250,6 +246,23 @@ const emitMantelClutterAndHood = (
       ],
     );
   }
+  return rows;
+};
+
+const emitMantelClutterAndHood = (
+  c: HearthVolCtx,
+  spec: AlcoveVolumeSpec,
+  ax: boolean,
+  wallB: number,
+  u0: number,
+  u1: number,
+  jambTop: number,
+  y1: number,
+  projDepth: number,
+): void => {
+  const sp = (a: number, b: number) => spanInward(spec.wall, wallB, a, b);
+  const mantelTop = Math.min(y1, jambTop + 3.2);
+  const [m0, m1] = sp(0, projDepth + 1.5);
   const solidRows: Row[] = [['lt', u0, jambTop, m0, u1, mantelTop, m1, c.tile]];
   emitRows(c, spec, ax, solidRows, spec.width_b >= 2 ? undefined : 'molding_hearth');
   const hoodTop = Math.max(y1, c.room.bounds_to[1] * U - 0.5);
@@ -262,7 +275,13 @@ const emitMantelClutterAndHood = (
       'molding_hearth',
     );
   }
-  emitRows(c, spec, ax, decorRows, 'clutter:hearth');
+  emitRows(
+    c,
+    spec,
+    ax,
+    mantelDecorRows(u0, u1, jambTop, mantelTop, y1, projDepth, c.tile, sp),
+    'clutter:hearth',
+  );
 };
 
 const emitSmithyForgeExtras = (
