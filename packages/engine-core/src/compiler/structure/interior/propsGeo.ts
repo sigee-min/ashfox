@@ -439,7 +439,7 @@ const sofaSideRows = (side: 'l' | 'r', w16: number, mat: StyleMaterials): BoxRow
   ];
 };
 
-const buildPewBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>
+export const buildPewBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>
   toBoxes([
     ['cheek_l', 0.4, 0, 2.2, 2.2, 18.2, 15.6, mat.darkWood],
     ['cheek_r', w16 - 2.2, 0, 2.2, w16 - 0.4, 18.2, 15.6, mat.darkWood],
@@ -457,9 +457,7 @@ export const buildSofaBoxes = (
   w16: number,
   mat: StyleMaterials,
   joins: JoinEdges,
-  style?: StyleDnaArch,
 ): readonly LocalBoxDraft[] => {
-  if (style === 'gothic') return buildPewBoxes(w16, mat);
   const [x0, x1] = [joins.left ? 0 : 2.5, joins.right ? w16 : w16 - 2.5];
   const mid = (x0 + x1) * 0.5;
   const rows: BoxRow[] = [

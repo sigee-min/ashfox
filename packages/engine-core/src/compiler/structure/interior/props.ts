@@ -9,6 +9,7 @@ import {
   type MountSurface,
   type PlayableInteriorHook,
   type StyleDna,
+  type StyleDnaArch,
   type SubVoxelBoxIR,
 } from './contract';
 import { hasPropRole, SEAT_PROP_KINDS } from './facingEnv';
@@ -16,6 +17,7 @@ import {
   NO_JOINS,
   box16,
   buildCounterBoxes,
+  buildPewBoxes,
   buildSofaBoxes,
   buildTableBoxes,
   finalizeLocalBoxes,
@@ -73,7 +75,12 @@ interface CompiledPropsBundle {
 /** Computes reciprocal neighbor join flags once across all props using a contacting-edge index. */
 export const resolveInteriorPropJoins = (
   specs: readonly InteriorPropSpec[],
-): readonly JoinEdges[] => resolveJoinEdges(specs, (kind) => propDefinition(kind).joinGroup);
+  defaultFurn: StyleDnaArch,
+): readonly JoinEdges[] =>
+  resolveJoinEdges(specs, (spec) => {
+    const { variant, sizeB } = resolvePropGeometry(spec, defaultFurn);
+    return variant.joinGroup ? { group: variant.joinGroup, sizeB } : undefined;
+  });
 
 interface OrganicTransform {
   readonly rotation_y_deg: number;
@@ -115,19 +122,39 @@ interface DraftCtx {
   readonly seed: number;
 }
 
-interface PropDefinition {
+interface PropGeometryVariant {
   readonly build: (c: DraftCtx) => readonly LocalBoxDraft[];
-  readonly surfaceHeight16: number;
-  readonly wallSurfaceHeight16?: number;
-  readonly tagAll?: true;
   readonly joinGroup?: PropJoinGroup;
 }
 
+interface PropDefinition {
+  readonly variant: (style: StyleDnaArch) => PropGeometryVariant;
+  readonly surfaceHeight16: number;
+  readonly wallSurfaceHeight16?: number;
+  readonly tagAll?: true;
+  readonly fixedDepthB?: number;
+}
+
 const prop = (
-  build: PropDefinition['build'],
+  build: PropGeometryVariant['build'],
   surfaceHeight16: number,
-  metadata: Omit<PropDefinition, 'build' | 'surfaceHeight16'> = {},
-): PropDefinition => ({ build, surfaceHeight16, ...metadata });
+  metadata: Omit<PropDefinition, 'variant' | 'surfaceHeight16'> & {
+    readonly joinGroup?: PropJoinGroup;
+  } = {},
+): PropDefinition => {
+  const { joinGroup, ...rest } = metadata;
+  const fixedVariant: PropGeometryVariant = joinGroup ? { build, joinGroup } : { build };
+  return { variant: () => fixedVariant, surfaceHeight16, ...rest };
+};
+
+const SOFA_PEW_VARIANT: PropGeometryVariant = {
+  build: (c) => buildPewBoxes(c.w16, c.mat),
+};
+
+const SOFA_UPHOLSTERED_VARIANT: PropGeometryVariant = {
+  build: (c) => buildSofaBoxes(c.w16, c.mat, c.joins),
+  joinGroup: 'sofa',
+};
 
 /** Exhaustive concrete geometry and its local metadata; composite AST groupings expand separately. */
 const PROP_DEFINITIONS: Readonly<Record<ConcretePropKind, PropDefinition>> = {
@@ -138,9 +165,11 @@ const PROP_DEFINITIONS: Readonly<Record<ConcretePropKind, PropDefinition>> = {
   low_table: prop((c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, true, c.style), 8),
   counter: prop((c) => buildCounterBoxes(c.w16, c.d16, c.mat, false, c.style), 14),
   l_counter: prop((c) => buildCounterBoxes(c.w16, c.d16, c.mat, true, c.style), 14),
-  sofa: prop((c) => buildSofaBoxes(c.w16, c.mat, c.joins, c.style), 8.5, {
-    joinGroup: 'sofa',
-  }),
+  sofa: {
+    variant: (style) => (style === 'gothic' ? SOFA_PEW_VARIANT : SOFA_UPHOLSTERED_VARIANT),
+    surfaceHeight16: 8.5,
+    fixedDepthB: 1,
+  },
   chair: prop((c) => buildChairBoxes(c.mat, false), 8.5),
   swivel_chair: prop((c) => buildChairBoxes(c.mat, true), 9),
   stool: prop((c) => buildStoolBoxes(c.mat), 11.4),
@@ -154,9 +183,11 @@ const PROP_DEFINITIONS: Readonly<Record<ConcretePropKind, PropDefinition>> = {
   wall_shelf: prop((c) => buildShelvingBoxes(c.w16, c.mat, true, c.seed), 1.5),
   terminal: prop((c) => buildTerminalBoxes(c.w16, c.mat, c.joins), 12, {
     joinGroup: 'terminal',
+    fixedDepthB: 1,
   }),
   console_terminal: prop((c) => buildTerminalBoxes(c.w16, c.mat, c.joins), 12, {
     joinGroup: 'terminal',
+    fixedDepthB: 1,
   }),
   fireplace: prop((c) => buildFireplaceBoxes(c.w16, c.mat), 25),
   barrel_rack: prop((c) => buildStorageBoxes('barrel_rack', c.w16, c.mat), 14),
@@ -191,6 +222,15 @@ const isConcretePropKind = (kind: InteriorPropKind): kind is ConcretePropKind =>
 const propDefinition = (kind: InteriorPropKind): PropDefinition => {
   if (!isConcretePropKind(kind)) throw new Error(`Unknown concrete interior prop: ${kind}`);
   return PROP_DEFINITIONS[kind];
+};
+
+const resolvePropGeometry = (spec: InteriorPropSpec, defaultFurn: StyleDnaArch) => {
+  const definition = propDefinition(spec.kind);
+  const style = spec.style_override ?? defaultFurn;
+  const variant = definition.variant(style);
+  const [wB, rawDB] = spec.size ?? [1, 1];
+  const sizeB: readonly [number, number] = [wB, definition.fixedDepthB ?? rawDB];
+  return { definition, style, variant, sizeB };
 };
 
 export const propSurfaceHeight16 = (kind: InteriorPropKind, mountOn?: MountSurface): number => {
@@ -399,11 +439,10 @@ export const compileInteriorProp = (
   seed: number,
   joins: JoinEdges = NO_JOINS,
 ): PropCompileResult => {
-  const definition = propDefinition(spec.kind);
-  const arch = spec.style_override ?? styleDna.furn;
+  const { definition, style: arch, variant, sizeB } = resolvePropGeometry(spec, styleDna.furn);
   const mat = materialsForStyle(arch, styleDna.mood);
   const organic = clamp01(spec.organic_jitter ?? styleDna.organic);
-  const [wB, dB] = spec.size ?? [1, 1];
+  const [wB, dB] = sizeB;
   const [w16, d16] = [wB * SUBVOXEL_UNITS_PER_BLOCK, dB * SUBVOXEL_UNITS_PER_BLOCK];
   const tr = computeOrganicTransform(
     seed,
@@ -422,7 +461,7 @@ export const compileInteriorProp = (
     tr.offset_z_16,
     tr.rotation_y_deg,
   );
-  const drafts = definition.build({ spec, w16, d16, mat, joins, style: arch, seed });
+  const drafts = variant.build({ spec, w16, d16, mat, joins, style: arch, seed });
   const boxes = [
     ...finalizeLocalBoxes(
       spec.id,
@@ -460,7 +499,7 @@ export const compileInteriorProps = (
   const custom_mounts: CustomPropMount[] = [];
   const hooks: PlayableInteriorHook[] = [];
   const surface_y_map = new Map<string, number>();
-  const joinList = resolveInteriorPropJoins(specs);
+  const joinList = resolveInteriorPropJoins(specs, styleDna.furn);
   for (let i = 0; i < specs.length; i += 1) {
     const spec = specs[i]!;
     const res = compileInteriorProp(spec, styleDna, seed, joinList[i]);

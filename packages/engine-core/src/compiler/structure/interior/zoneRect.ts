@@ -292,8 +292,9 @@ export const orientedPropFootprint = (
   facing: CardinalFacing = spec.facing,
   x: number = spec.at[0],
   z: number = spec.at[2],
+  size: readonly [number, number] = spec.size ?? [1, 1],
 ) => {
-  const [wB, dB] = spec.size ?? [1, 1];
+  const [wB, dB] = size;
   const [rw, rd] = facing === 'east' || facing === 'west' ? [dB, wB] : [wB, dB];
   const rot = snapRotateFacing(facing, spec.rotation_deg ?? 0);
   const u = SUBVOXEL_UNITS_PER_BLOCK;
