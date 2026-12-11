@@ -186,6 +186,7 @@
       "packages/engine-core/tests/program/intfacing.test.ts": 1195,
       "packages/engine-core/tests/program/intfootprint.test.ts": 143,
       "packages/engine-core/tests/program/intmaster.test.ts": 16316,
+      "packages/engine-core/tests/program/intnbtsparse.test.ts": 1281,
       "packages/engine-core/tests/program/intpartition.test.ts": 141,
       "packages/engine-core/tests/program/intprops.test.ts": 33,
       "packages/engine-core/tests/program/intrad.test.ts": 1302,

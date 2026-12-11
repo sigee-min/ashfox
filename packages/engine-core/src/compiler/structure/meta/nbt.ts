@@ -1,5 +1,6 @@
 import { compareText, crc32, decodeUtf8, encodeUtf8 } from '@ashfox/internal-contracts';
 import type { HooksDocument } from '../../../hooks/contract';
+import type { IntVec2 } from '../../../project/structure/contract';
 import { parseBlockState } from '../../../project/structure/state';
 import type { DecodedStructureNbt, StructureGrid } from '../contract';
 import { collectJigsawEntities, type JigsawBlockEntity } from '../ops/jigsaw';
@@ -165,30 +166,56 @@ const collectHookMcBlocks = (
   return byPos;
 };
 
-const applyRoomNbtBlocks = (
+const applyRoomNbtAdditions = (
   grid: StructureGrid,
   interior: NonNullable<StructureGrid['interiors']>[number],
-  byPos: Map<number, string>,
+  byIndex: Map<number, string>,
 ): void => {
   const [w, h, d] = grid.size;
   const [ox, oy, oz] = interior.input.bounds_from;
-  const [rw, rh, rd] = interior.nbt_lowering.size;
   for (const cell of interior.nbt_lowering.blocks) {
     const [lx, ly, lz] = cell.pos;
-    if (lx < 1 || lx > rw - 2 || ly < 1 || ly > rh - 2 || lz < 1 || lz > rd - 2) continue;
     const [wx, wy, wz] = [ox + lx, oy + ly, oz + lz];
     if (wx < 0 || wx >= w || wy < 0 || wy >= h || wz < 0 || wz >= d) continue;
-    const v = grid.voxels[(wy * d + wz) * w + wx]!;
+    const index = (wy * d + wz) * w + wx;
+    const v = grid.voxels[index]!;
     if (v <= 0 || grid.states[v] === 'minecraft:air') {
-      byPos.set(packVoxelKey(wx, wy, wz), cell.state);
+      byIndex.set(index, cell.state);
     }
   }
 };
 
-const collectInteriorNbtBlocks = (grid: StructureGrid): ReadonlyMap<number, string> => {
-  const byPos = new Map<number, string>();
-  for (const interior of grid.interiors ?? []) applyRoomNbtBlocks(grid, interior, byPos);
-  return byPos;
+// Untouched (-1) voxels inside the lowered room previously emitted explicit air,
+// unlike untouched exterior voxels. Keep that coverage as row spans, not cell records.
+type RoomAirRows = readonly (readonly IntVec2[] | undefined)[];
+
+const collectRoomAirRows = (grid: StructureGrid): RoomAirRows => {
+  const [w, h, d] = grid.size;
+  const rows: (IntVec2[] | undefined)[] = [];
+  for (const interior of grid.interiors ?? []) {
+    const [ox, oy, oz] = interior.input.bounds_from;
+    const [rw, rh, rd] = interior.nbt_lowering.size;
+    const span: IntVec2 = [Math.max(0, ox + 1), Math.min(w - 1, ox + rw - 2)];
+    if (span[0] > span[1]) continue;
+    for (let y = Math.max(0, oy + 1); y <= Math.min(h - 1, oy + rh - 2); y += 1) {
+      for (let z = Math.max(0, oz + 1); z <= Math.min(d - 1, oz + rd - 2); z += 1) {
+        (rows[y * d + z] ??= []).push(span);
+      }
+    }
+  }
+  return rows;
+};
+
+const hasRoomAir = (spans: readonly IntVec2[] | undefined, x: number): boolean => {
+  if (!spans) return false;
+  for (const [lo, hi] of spans) if (x >= lo && x <= hi) return true;
+  return false;
+};
+
+const collectInteriorNbtAdditions = (grid: StructureGrid): ReadonlyMap<number, string> => {
+  const byIndex = new Map<number, string>();
+  for (const interior of grid.interiors ?? []) applyRoomNbtAdditions(grid, interior, byIndex);
+  return byIndex;
 };
 
 const collectNbtPaletteAndBlocks = (
@@ -200,12 +227,14 @@ const collectNbtPaletteAndBlocks = (
   const stateToIdx = new Map<string, number>(states.map((s, i) => [s, i]));
   const jigsaws = collectJigsawEntities(grid);
   const mcBlocks = collectHookMcBlocks(grid, hooks);
-  const interiorBlocks = collectInteriorNbtBlocks(grid);
+  const interiorBlocks = collectInteriorNbtAdditions(grid);
+  let roomAirRows: RoomAirRows | undefined;
   const entries: NbtBlockEntry[] = [];
   for (let i = 0; i < grid.voxels.length; i += 1) {
     const x = i % wDim;
-    const z = Math.floor(i / wDim) % dDim;
-    const y = Math.floor(i / (wDim * dDim));
+    const row = Math.floor(i / wDim);
+    const z = row % dDim;
+    const y = Math.floor(row / dDim);
     const key = packVoxelKey(x, y, z);
     const jigsaw = jigsaws.get(key);
     const mcBlock = mcBlocks.get(key);
@@ -223,13 +252,16 @@ const collectNbtPaletteAndBlocks = (
       });
       continue;
     }
-    const interiorState = interiorBlocks.get(key);
+    const interiorState = interiorBlocks.get(i);
     if (interiorState) {
       entries.push({ x, y, z, state: ensureNbtState(states, stateToIdx, interiorState) });
       continue;
     }
     const state = grid.voxels[i]!;
     if (state >= 0) entries.push({ x, y, z, state });
+    else if (hasRoomAir((roomAirRows ??= collectRoomAirRows(grid))[row], x)) {
+      entries.push({ x, y, z, state: 0 });
+    }
   }
   return { states, entries };
 };

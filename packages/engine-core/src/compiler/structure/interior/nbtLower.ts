@@ -16,7 +16,7 @@ import {
   VANILLA_BY_ARCH,
   alcoveBaseState,
   applyOpeningsAndClearance,
-  collectLoweredBlocks,
+  collectInteriorAdditions,
   computeMinHeadroom,
   countBlockedProtected,
   fillBaseShell,
@@ -199,7 +199,7 @@ const applyVolumes = (ctx: LowerCtx, room: InteriorRoomInput): void => {
   }
 };
 
-/** Deterministically lowers an interior room into vanilla Minecraft `.nbt` IR (DataVersion 3955). */
+/** Lower a room to sparse vanilla NBT additions and compact palette/clearance evidence. */
 export const lowerInteriorToVanillaNbt = (
   room: InteriorRoomInput,
   subVoxelIR?: InteriorSubVoxelIR,
@@ -234,7 +234,7 @@ export const lowerInteriorToVanillaNbt = (
     data_version: VANILLA_NBT_DATA_VERSION,
     size: [w, h, d],
     palette,
-    blocks: collectLoweredBlocks(ctx),
+    blocks: collectInteriorAdditions(ctx),
     clearance: {
       min_headroom_b,
       blocked_opening_count,
