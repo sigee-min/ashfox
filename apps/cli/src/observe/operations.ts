@@ -22,7 +22,11 @@ import {
   type CanonicalTextureRaster,
 } from '@ashfox/engine-core';
 import { WORLD_TIME_STAGES } from '@ashfox/engine-core/exports/worldSdk';
-import { DEFAULT_VIEW, type ViewOptions } from '@ashfox/render-core/observation/contract';
+import {
+  DEFAULT_VIEW,
+  resolveWorldObservationLook,
+  type ViewOptions,
+} from '@ashfox/render-core/observation/contract';
 import { ChromeRenderer } from './chrome';
 import type { Media, Prepared, WorldViewPrepared } from './contract';
 import { assertWorldWeatherOptions } from './weather';
@@ -397,6 +401,7 @@ const renderWorldWebglMedia = async (
           lookAt,
           ...(v.fov !== undefined ? { fovDeg: v.fov } : {}),
           ...(v.stage !== 'final' ? { stage: v.stage } : {}),
+          look: resolveWorldObservationLook(v),
           transparent: v.background === 'transparent',
         },
       },

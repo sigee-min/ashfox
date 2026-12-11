@@ -16,6 +16,10 @@ const isUnitFraction = (value: number | undefined): boolean =>
 export const assertWorldWeatherOptions = (kind: Prepared['kind'], v: ViewOptions): void => {
   if ([v.weather, v.wetness, v.rain, v.reflections].every((x) => x === undefined)) return;
   if (kind !== 'world') fail('weather, wetness, rain, and reflections require a world source');
+  if (v.camera === 'top')
+    fail(
+      'world preview with camera = "top" does not support weather, wetness, rain, or reflections',
+    );
   if (v.weather !== undefined && !WORLD_WEATHERS.has(v.weather))
     fail(`world preview does not support weather = "${v.weather}"`);
   if (v.reflections !== undefined && !WORLD_REFLECTIONS.has(v.reflections))

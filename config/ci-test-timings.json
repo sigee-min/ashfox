@@ -531,7 +531,8 @@
       "apps/cli/tests/integration/worldseal.test.ts": 12764,
       "apps/cli/tests/integration/worldtop.test.ts": 54894,
       "apps/cli/tests/integration/worldtrans.test.ts": 55009,
-      "apps/cli/tests/integration/worldviews.test.ts": 67716
+      "apps/cli/tests/integration/worldviews.test.ts": 67716,
+      "apps/cli/tests/integration/worldweather.test.ts": 11244
     },
     "preview": {
       "scripts/preview/prPreviewGate.test.mjs": 34,

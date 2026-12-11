@@ -32,6 +32,30 @@ export interface ViewOptions {
   readonly mode: 'motion' | 'turntable' | 'build';
   readonly sheet?: 'turnaround' | 'inspect' | 'exterior' | 'cutaway' | 'interior' | 'flipbook';
 }
+
+export type WorldObservationWeather = NonNullable<ViewOptions['weather']>;
+export type WorldObservationReflections = NonNullable<ViewOptions['reflections']>;
+
+export interface WorldObservationLook {
+  readonly weather: WorldObservationWeather;
+  readonly wetness: number;
+  readonly rain: number;
+  readonly reflections: WorldObservationReflections;
+}
+
+const DEFAULT_RAIN_PRECIP = 0.72;
+
+/** Single authority for resolving declared world weather, wetness, rain, and reflection controls. */
+export const resolveWorldObservationLook = (
+  v: Pick<ViewOptions, 'weather' | 'wetness' | 'rain' | 'reflections'>,
+): WorldObservationLook => {
+  const weather: WorldObservationWeather = v.weather ?? 'clear';
+  const rain = v.rain ?? (weather === 'rain' ? DEFAULT_RAIN_PRECIP : 0);
+  const wetness = v.wetness ?? (rain > 0 ? rain : 0);
+  const reflections: WorldObservationReflections = v.reflections ?? 'puddle_env';
+  return { weather, wetness, rain, reflections };
+};
+
 export const DEFAULT_VIEW: ViewOptions = {
   width: 640,
   height: 360,
