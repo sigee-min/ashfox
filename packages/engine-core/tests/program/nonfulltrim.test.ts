@@ -1,0 +1,475 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import {
+  buildStructureBakedMesh,
+  compileStructureUnits,
+  parseStructureSource,
+  type StructureSourceUnit,
+} from '../../src/index';
+import { publishReadonly } from '../../src/readonlyBuffer';
+import type { Vec3 } from '../../src/model/identity';
+import type {
+  StructureBakedBatch,
+  StructureBakedMesh,
+  StructureGrid,
+  StructureLightingField,
+} from '../../src/compiler/structure/contract';
+import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/atlas';
+import { shapeRecipeRequirements } from '../../src/compiler/structure/mesh/shapes';
+import {
+  describeBlockState,
+  type BlockRenderLayer,
+} from '../../src/compiler/structure/tiles/blocks';
+import {
+  resolveRoomTrimProfile,
+  resolveStructureTrimProfile,
+  resolveTrimProfileAt,
+} from '../../src/compiler/structure/trim/trimProfile';
+
+const relPosix = (_owner: string, spec: string): string => spec;
+
+const compileOne = (src: string, file = 'nonfulltrim.ashfox') => {
+  const units = new Map<string, StructureSourceUnit>([[file, parseStructureSource(src, file)]]);
+  return compileStructureUnits(file, units, {}, relPosix);
+};
+
+const MULTI_ROOM_SOURCE = `ashfox 1
+structure room_trim_dispatch {
+  density = 2; seed = 42; size = (16b, 6b, 9b);
+  palette {
+    wall = "minecraft:stone_bricks";
+    floor = "minecraft:oak_planks";
+    glass = "minecraft:glass_pane";
+    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    bed = "minecraft:red_bed[facing=north,part=head]";
+    tbl = "minecraft:smithing_table";
+    torch = "minecraft:torch";
+    chain = "minecraft:chain";
+    carpet = "minecraft:red_carpet";
+  }
+  floor f0 {
+    y = 0b; height = 5b;
+    room a {
+      from = (1b, 1b); size = (6b, 6b); kind = living;
+      floor = floor; wall = wall; ceiling = floor;
+      interior { dna { arch = rustic; } architecture { trim_tile = "polished_andesite"; } }
+    }
+    room b {
+      from = (9b, 1b); size = (6b, 6b); kind = living;
+      floor = floor; wall = wall; ceiling = floor;
+      interior { dna { arch = industrial; } architecture { trim_tile = "riveted_iron"; } }
+    }
+    facade a.south { door { at = center; width = 1b; height = 2b; block = door; } }
+    facade a.west { window { at = center; width = 1b; height = 2b; y_offset = 1b; glass = glass; } }
+    facade b.south { door { at = center; width = 1b; height = 2b; block = door; } }
+    facade b.east { window { at = center; width = 1b; height = 2b; y_offset = 1b; glass = glass; } }
+  }
+  box { from = (3b, 1b, 3b); to = (3b, 1b, 3b); block = bed; }
+  box { from = (4b, 1b, 3b); to = (4b, 1b, 3b); block = tbl; }
+  box { from = (3b, 1b, 4b); to = (3b, 1b, 4b); block = torch; }
+  box { from = (4b, 3b, 4b); to = (4b, 3b, 4b); block = chain; }
+  box { from = (11b, 1b, 3b); to = (11b, 1b, 3b); block = bed; }
+  box { from = (12b, 1b, 3b); to = (12b, 1b, 3b); block = tbl; }
+  box { from = (11b, 1b, 4b); to = (11b, 1b, 4b); block = carpet; }
+}`;
+
+type GridInteriors = NonNullable<StructureGrid['interiors']>;
+
+const spyInteriors = (
+  interiors: GridInteriors,
+  onArchRead: (roomIndex: number) => void,
+): GridInteriors =>
+  interiors.map((room, index) => {
+    const architecture = room.input.architecture;
+    const inputCopy = { ...room.input };
+    Object.defineProperty(inputCopy, 'architecture', {
+      enumerable: true,
+      get() {
+        onArchRead(index);
+        return architecture;
+      },
+    });
+    return { ...room, input: inputCopy };
+  });
+
+const testShapeRecipeRequirements = (): void => {
+  assert.deepEqual(shapeRecipeRequirements(describeBlockState('minecraft:glass_pane')), {
+    needsTrim: true,
+    needsGlow: true,
+  });
+  for (const state of [
+    'minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]',
+    'minecraft:red_bed[facing=north,part=head]',
+    'minecraft:smithing_table',
+  ]) {
+    assert.deepEqual(shapeRecipeRequirements(describeBlockState(state)), {
+      needsTrim: true,
+      needsGlow: false,
+    });
+  }
+  for (const state of [
+    'minecraft:torch',
+    'minecraft:lantern',
+    'minecraft:chain',
+    'minecraft:red_carpet',
+    'minecraft:flower_pot',
+    'minecraft:vine[north=true]',
+    'minecraft:anvil',
+    'minecraft:oak_trapdoor[facing=north,half=bottom,open=false]',
+    'minecraft:iron_bars',
+    'minecraft:oak_fence',
+    'minecraft:cobblestone_wall',
+    'minecraft:campfire',
+    'minecraft:chest',
+    'minecraft:ladder',
+    'minecraft:oak_stairs',
+    'minecraft:oak_slab',
+  ]) {
+    assert.deepEqual(shapeRecipeRequirements(describeBlockState(state)), {
+      needsTrim: false,
+      needsGlow: false,
+    });
+  }
+};
+
+const testNonTrimShapesSkipRoomProfileScans = (
+  baseGrid: StructureGrid,
+  sourceInteriors: GridInteriors,
+  lighting: StructureLightingField,
+): void => {
+  const archReads = [0, 0];
+  const interiors = spyInteriors(sourceInteriors, (roomIndex) => {
+    archReads[roomIndex] = (archReads[roomIndex] ?? 0) + 1;
+  });
+  const [w, h, d] = baseGrid.size;
+  const voxels = new Int32Array(w * h * d);
+  const placements: readonly (readonly [number, number, number, number])[] = [
+    [3, 1, 3, 1],
+    [4, 2, 3, 2],
+    [3, 1, 4, 3],
+    [4, 1, 4, 4],
+    [11, 1, 3, 5],
+    [12, 1, 3, 6],
+    [11, 1, 4, 7],
+  ];
+  for (const [x, y, z, id] of placements) voxels[(y * d + z) * w + x] = id;
+  const grid: StructureGrid = {
+    ...baseGrid,
+    states: [
+      'minecraft:air',
+      'minecraft:torch',
+      'minecraft:chain',
+      'minecraft:red_carpet',
+      'minecraft:iron_bars',
+      'minecraft:flower_pot',
+      'minecraft:anvil',
+      'minecraft:oak_trapdoor[facing=north,half=bottom,open=false]',
+    ],
+    voxels: publishReadonly(voxels),
+    customTags: new Array(w * h * d).fill(null),
+    rooms: [],
+    floors: [],
+    openings: [],
+    interiors,
+  };
+  const mesh = buildStructureBakedMesh(grid, lighting, {});
+  assert.ok(mesh.rawFaceCount > 0, 'non-trim shapes must still emit geometry');
+  assert.deepEqual(
+    archReads,
+    [1, 0],
+    'non-trim shapes must skip per-room trim resolution (only structure base reads room 0)',
+  );
+};
+
+const makeTrimShapeGrid = (baseGrid: StructureGrid): StructureGrid => {
+  assert.ok(baseGrid.interiors && baseGrid.interiors.length === 2);
+  const [w, h, d] = baseGrid.size;
+  const voxels = new Int32Array(w * h * d);
+  for (const dx of [0, 8]) {
+    for (const [x, y, z, id] of [
+      [3, 1, 3, 1],
+      [5, 1, 3, 2],
+      [3, 1, 5, 3],
+      [5, 2, 5, 4],
+    ] as const) {
+      voxels[(y * d + z) * w + x + dx] = id;
+    }
+  }
+  // Retain both room profiles and the enclosure metadata, but remove all facade
+  // and interior-IR geometry. These panes cannot be covered by window_panes:
+  // their mullions and glazing must come from the non-full voxel emitter.
+  return {
+    ...baseGrid,
+    states: [
+      'minecraft:air',
+      'minecraft:red_bed[facing=north,part=head]',
+      'minecraft:smithing_table',
+      'minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]',
+      'minecraft:glass_pane[east=true,west=true]',
+    ],
+    voxels: publishReadonly(voxels),
+    customTags: new Array(w * h * d).fill(null),
+    floors: [],
+    openings: [],
+    rooms: baseGrid.rooms.map((room, index) => ({ ...room, enclosed: index === 0 })),
+    interiors: baseGrid.interiors.map((room) => ({
+      ...room,
+      ir: { ...room.ir, boxes: [] },
+      window_panes: [],
+      custom_mounts: [],
+    })),
+  };
+};
+
+const geometryDigest = (batch: StructureBakedBatch): string =>
+  createHash('sha256')
+    .update(
+      JSON.stringify(
+        [batch.positions, batch.normals, batch.uvs, batch.indices].map((values) =>
+          Array.from(values),
+        ),
+      ),
+    )
+    .digest('hex');
+
+const assertMaterialFace = (
+  mesh: StructureBakedMesh,
+  grid: StructureGrid,
+  atlas: ReturnType<typeof buildPackedStructureAtlases>,
+  layer: BlockRenderLayer,
+  tileId: string,
+  cell: Vec3,
+  from: Vec3,
+  to: Vec3,
+): void => {
+  const description = `${layer}:${tileId} at voxel (${cell}) face (${from})..(${to})`;
+  const rect = atlas.rects.get(`${layer}:${tileId}`);
+  assert.ok(rect, description);
+  const batch = mesh.batches.find((b) => b.layer === layer && b.textureId === rect.textureId);
+  assert.ok(batch, description);
+  const origin = [
+    cell[0] - grid.size[0] / 2,
+    cell[1] + (grid.originY ?? 0),
+    cell[2] - grid.size[2] / 2,
+  ];
+  for (let vertex = 0; vertex < batch.positions.length / 3; vertex += 4) {
+    const positions = batch.positions.slice(vertex * 3, vertex * 3 + 12);
+    const hasBounds = [0, 1, 2].every((axis) => {
+      const values = positions
+        .filter((_value, index) => index % 3 === axis)
+        .map((value) => (value - origin[axis]!) * 16);
+      return Math.min(...values) === from[axis] && Math.max(...values) === to[axis];
+    });
+    if (!hasBounds) continue;
+    const uvs = batch.uvs.slice(vertex * 2, vertex * 2 + 8);
+    if (
+      uvs.every((uv, index) =>
+        index % 2 === 0
+          ? uv >= rect.u0 && uv <= rect.u0 + rect.uSpan
+          : uv >= rect.v0 && uv <= rect.v0 + rect.vSpan,
+      )
+    )
+      return;
+  }
+  assert.fail(`Missing baked quad with ${description}`);
+};
+
+const testTrimShapeOutput = (baseGrid: StructureGrid, lighting: StructureLightingField): void => {
+  const fixture = makeTrimShapeGrid(baseGrid);
+  assert.ok(fixture.interiors);
+  const archReads = [0, 0];
+  const grid: StructureGrid = {
+    ...fixture,
+    interiors: spyInteriors(fixture.interiors, (roomIndex) => {
+      archReads[roomIndex] = (archReads[roomIndex] ?? 0) + 1;
+    }),
+  };
+  const mesh = buildStructureBakedMesh(grid, lighting, {});
+  assert.equal(mesh.trimCount, 0, 'no architectural trim can supply the tested faces');
+  assert.deepEqual(archReads, [2, 1], 'the trim-dependent voxel recipes must share room profiles');
+
+  // Pack the expected tile sets independently of the emitted batches. Checking
+  // the atlas content as well as UV rects rules out a different tile occupying
+  // the same rect, even when the number of faces and batches is unchanged.
+  const trimTiles = ['polished_andesite', 'riveted_iron'];
+  const shell = buildPackedStructureAtlases(
+    [
+      ...['gold_block', 'oak_planks', ...trimTiles].map((tileId) => ({
+        layer: 'opaque' as const,
+        tileId,
+      })),
+      { layer: 'cutout', tileId: 'glass' },
+      { layer: 'emissive', tileId: 'window_glow' },
+    ],
+    grid.density,
+    grid.seed,
+  );
+  const interior = buildPackedStructureAtlases(
+    [
+      'bed_red',
+      'spruce_planks',
+      'plaster_white',
+      'dark_oak_planks',
+      'iron_block',
+      ...trimTiles,
+    ].map((tileId) => ({ layer: 'opaque' as const, tileId })),
+    grid.density,
+    grid.seed,
+    'struct_interior_atlas',
+  );
+  for (const [id, texture] of Object.entries({ ...shell.textures, ...interior.textures })) {
+    assert.equal(mesh.textures[id]?.source.contentHash, texture.source.contentHash, id);
+  }
+
+  // The same shapes in each room must use that room's trim. Both uncovered
+  // panes have the same geometry; only the enclosed room's glazing is emissive.
+  for (const [dx, trim, glazingLayer, glazingTile] of [
+    [0, 'polished_andesite', 'emissive', 'window_glow'],
+    [8, 'riveted_iron', 'cutout', 'glass'],
+  ] as const) {
+    assertMaterialFace(
+      mesh,
+      grid,
+      interior,
+      'opaque',
+      trim,
+      [3 + dx, 1, 3],
+      [0, 3, 2],
+      [1.5, 6, 2],
+    );
+    assertMaterialFace(
+      mesh,
+      grid,
+      interior,
+      'opaque',
+      trim,
+      [5 + dx, 1, 3],
+      [2, 3, 4],
+      [3.5, 4.5, 4],
+    );
+    assertMaterialFace(
+      mesh,
+      grid,
+      shell,
+      'opaque',
+      trim,
+      [3 + dx, 1, 5],
+      [0, 0, 13],
+      [2.5, 16, 13],
+    );
+    assertMaterialFace(
+      mesh,
+      grid,
+      shell,
+      'opaque',
+      trim,
+      [5 + dx, 2, 5],
+      [7.25, 0, 6.75],
+      [8.75, 16, 6.75],
+    );
+    assertMaterialFace(
+      mesh,
+      grid,
+      shell,
+      glazingLayer,
+      glazingTile,
+      [5 + dx, 2, 5],
+      [0, 0, 7],
+      [16, 16, 7],
+    );
+  }
+
+  // Frozen geometry/material-UV oracle captured from the pre-optimization
+  // mesher at 90756213dd449d1ed75f176cdfb65ae890c4d4ce. Unlike counts from
+  // another run of the current mesher, these cover every emitted quad,
+  // including its vertex positions, normals, winding and atlas coordinates.
+  assert.equal(mesh.rawFaceCount, 348);
+  assert.equal(mesh.mergedQuadCount, 348);
+  assert.deepEqual(
+    mesh.batches.map((batch) => [
+      batch.textureId,
+      batch.layer,
+      batch.role ?? 'shell',
+      batch.indices.length / 6,
+      geometryDigest(batch),
+    ]),
+    [
+      [
+        'struct_atlas_cutout',
+        'cutout',
+        'shell',
+        6,
+        '420071206ff20a48b5099664a26e0da6eba445ebb9eb0dc49088ee33f3e1f489',
+      ],
+      [
+        'struct_atlas_emissive',
+        'emissive',
+        'shell',
+        6,
+        '97737431c7678d4e59863d05f6bdf86ee934d31d59ef4e0eaaf6f8d3540a82d1',
+      ],
+      [
+        'struct_atlas_opaque',
+        'opaque',
+        'shell',
+        96,
+        '8462d8e22c6eb36bf463d0a389df32005369860d257a3bb976a9fc3ccf4c1a02',
+      ],
+      [
+        'struct_interior_atlas_opaque',
+        'opaque',
+        'interior',
+        240,
+        '246f482087ddb21ad8cd8323d3fad85be0d09e61a2c996847ecf7504ef99674c',
+      ],
+    ],
+  );
+};
+
+const testPerRoomTrimProfileCachingAndMultiRoomGeometry = (): void => {
+  const built = compileOne(MULTI_ROOM_SOURCE);
+  assert.ok(built.grid.interiors && built.grid.interiors.length === 2);
+  testNonTrimShapesSkipRoomProfileScans(built.grid, built.grid.interiors, built.lighting);
+  testTrimShapeOutput(built.grid, built.lighting);
+
+  const [roomA, roomB] = built.grid.interiors;
+  assert.ok(roomA && roomB);
+  const [ax0, ay0, az0] = roomA.input.bounds_from;
+  const [ax1, ay1, az1] = roomA.input.bounds_to;
+  const [bx0, by0, bz0] = roomB.input.bounds_from;
+  const [bx1, by1, bz1] = roomB.input.bounds_to;
+  const base = resolveStructureTrimProfile(built.grid);
+  const a1 = resolveTrimProfileAt(built.grid, ax0, ay0, az0, base);
+  const a2 = resolveTrimProfileAt(built.grid, ax1, ay1, az1, base);
+  const b1 = resolveTrimProfileAt(built.grid, bx0, by0, bz0, base);
+  const b2 = resolveTrimProfileAt(built.grid, bx1, by1, bz1, base);
+  assert.equal(a1, a2, 'room a trim profile must not be reallocated per voxel');
+  assert.equal(a1, resolveRoomTrimProfile(built.grid, roomA.room_id, base));
+  assert.equal(a1.mullionTile, 'polished_andesite');
+  assert.equal(b1, b2, 'room b trim profile must not be reallocated per voxel');
+  assert.equal(b1, resolveRoomTrimProfile(built.grid, roomB.room_id, base));
+  assert.equal(b1.mullionTile, 'riveted_iron');
+  assert.equal(resolveTrimProfileAt(built.grid, -2, 0, -2, base), base);
+
+  const archReads = [0, 0];
+  const spiedGrid: StructureGrid = {
+    ...built.grid,
+    interiors: spyInteriors(built.grid.interiors, (roomIndex) => {
+      archReads[roomIndex] = (archReads[roomIndex] ?? 0) + 1;
+    }),
+  };
+  const rebuilt = buildStructureBakedMesh(spiedGrid, built.lighting, {});
+  assert.deepEqual(
+    archReads,
+    [2, 1],
+    'each room trim profile must be resolved once per compile (plus structure base on room 0)',
+  );
+  assert.equal(rebuilt.rawFaceCount, built.bakedMesh.rawFaceCount);
+  assert.equal(rebuilt.mergedQuadCount, built.bakedMesh.mergedQuadCount);
+  assert.equal(rebuilt.trimCount, built.bakedMesh.trimCount);
+  assert.equal(rebuilt.batches.length, built.bakedMesh.batches.length);
+};
+
+testShapeRecipeRequirements();
+testPerRoomTrimProfileCachingAndMultiRoomGeometry();
+console.log('ashfox non-full shape trim dispatch tests ok');

@@ -41,7 +41,12 @@ import {
   writeQuadUvRotated,
   type CachedBlockState,
 } from './faceTexture';
-import { emitCulledGridShape, shapeBoxSpecs, type EmitCulledQuadFn } from './shapes';
+import {
+  emitCulledGridShape,
+  shapeBoxSpecs,
+  shapeRecipeRequirements,
+  type EmitCulledQuadFn,
+} from './shapes';
 import { DIRS6 } from '../gridQuery';
 import { emitArchitecturalTrims } from '../trim/trim';
 import { resolveStructureTrimProfile, resolveTrimProfileAt } from '../trim/trimProfile';
@@ -312,8 +317,11 @@ const emitSingleNonFullVoxel = (
     );
   }
   if (desc.glazed && g.windowCoverage?.[idx] === 1) return 0;
-  const glow = desc.glazed && isNearEnclosedRoom(ctx.grid, x, y, z);
-  const trimTile = resolveTrimProfileAt(ctx.grid, x, y, z, baseProfile).mullionTile;
+  const req = shapeRecipeRequirements(desc);
+  const glow = req.needsGlow && isNearEnclosedRoom(ctx.grid, x, y, z);
+  const trimTile = req.needsTrim
+    ? resolveTrimProfileAt(ctx.grid, x, y, z, baseProfile).mullionTile
+    : '';
   const targetBatches = interior ? g.intBatches : ctx.batches;
   let count = 0;
   for (const spec of shapeBoxSpecs(desc, cached.parsed, cached.facing, glow, trimTile)) {
