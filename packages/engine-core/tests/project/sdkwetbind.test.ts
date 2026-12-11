@@ -270,6 +270,7 @@ const decodeMeshoptAttrsV0 = (src: Uint8Array, count: number, stride: number): U
 {
   const sdks = generateAllRuntimeSdks(['world.demo']);
   const gdRuntime = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
+  const gdAdapter = readRepo('library/sdk/godot/adapters/v4/adapter_v4.gd');
   const csTerrain = readRepo(
     'library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',
   );
@@ -285,7 +286,19 @@ const decodeMeshoptAttrsV0 = (src: Uint8Array, count: number, stride: number): U
     gdRuntime,
     /NORMAL_MAP_DEPTH = 1\.0 - flatten;[\s\S]*NORMAL = normalize\(mix\(NORMAL, wet_view_n, flatten\)\);/,
   );
-  assert.match(gdRuntime, /_push_wetness_to_list\(_crowd_mats\)/);
+  // Crowd wetness uses the Layer 3 binding for both shared parameters and sky exposure.
+  assert.match(
+    gdAdapter,
+    /func _push_wetness_params\(\) -> void:\n(?:\t\t[^\n]*\n)*?\t\tfor i in range\(_crowd_mats\.size\(\) - 1, -1, -1\):\n\t\t\tvar sm := _crowd_mats\[i\]\n\t\t\tif sm == null or not is_instance_valid\(sm\):\n\t\t\t\t_crowd_mats\.remove_at\(i\)\n\t\t\t\tcontinue\n\t\t\t_apply_crowd_wetness_params_to_mat\(sm\)/,
+  );
+  assert.match(
+    gdAdapter,
+    /func _apply_crowd_wetness_params_to_mat\(sm: ShaderMaterial\) -> void:\n\t\tif sm == null or not is_instance_valid\(sm\):\n\t\t\treturn\n\t\t_apply_wetness_params_to_mat\(sm\)\n\t\tsm\.set_shader_parameter\("has_sky_exposure", 1\.0\)/,
+  );
+  assert.match(
+    gdRuntime,
+    /_crowd_mats\.append\(sm\)\n\t\t\t\t_apply_crowd_wetness_params_to_mat\(sm\)/,
+  );
   assert.match(gdRuntime, /func sync_wet_exposure\(query_fn: Callable\)/);
   assert.match(gdRuntime, /Color\(_time - phase, speed, prev\.b, 1\.0\)/);
   assert.match(
