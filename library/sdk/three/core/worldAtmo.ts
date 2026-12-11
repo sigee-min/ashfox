@@ -470,7 +470,11 @@ function createWetVariantStore(): WetVariantStore {
   };
 }
 
-function trackVariantMesh(store: WetVariantStore, ownerRoot: THREE.Object3D, mesh: THREE.Mesh): void {
+function trackVariantMesh(
+  store: WetVariantStore,
+  ownerRoot: THREE.Object3D,
+  mesh: THREE.Mesh,
+): void {
   let meshes = store.rootMeshes.get(ownerRoot);
   if (!meshes) {
     meshes = new Set<THREE.Mesh>();
