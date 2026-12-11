@@ -230,23 +230,24 @@ const evaluateSilhouettePillar = (
   };
 };
 
-const computeHierarchyRatio = (sprite: SpriteAuditInput, s: SpriteRasterStats): number => {
-  if (sprite.profile === 'tile') return ramp(s.lumP90 - s.lumP10, 0.08, 0.3);
-  if (sprite.profile === 'ui_9slice' || sprite.profile === 'crosshair') {
+const computeHierarchyRatio = (profile: SpriteProfile, s: SpriteRasterStats): number => {
+  if (profile === 'tile') return ramp(s.lumP90 - s.lumP10, 0.08, 0.3);
+  if (profile === 'ui_9slice' || profile === 'crosshair') {
     return 0.55 * ramp(s.lumP90 - s.lumP10, 0.12, 0.42) + 0.45 * ramp(s.lumP90, 0.4, 0.78);
   }
   return 0.55 * ramp(s.topBottomContrast, 0.01, 0.12) + 0.45 * ramp(s.lumP95, 0.4, 0.8);
 };
 
 const evaluateColorPillar = (
-  sprite: SpriteAuditInput,
+  profile: SpriteProfile,
+  sprite: Pick<SpriteAuditInput, 'telemetry'>,
   s: SpriteRasterStats,
 ): {
   readonly pillar: SpriteAuditPillarReport;
   readonly deductions: readonly SpriteAuditDeduction[];
 } => {
   const lumRatio = ramp(s.lumRange, 0.14, 0.48) * (1 - 0.8 * ramp(s.darkCrushRate, 0.04, 0.18));
-  const hierarchyRatio = computeHierarchyRatio(sprite, s);
+  const hierarchyRatio = computeHierarchyRatio(profile, s);
   const hueRatio =
     0.55 * ramp(s.hueShiftDegrees, 4, 28) + 0.45 * ramp(sprite.telemetry.materialCount, 1, 3);
   const economyRatio =
@@ -297,7 +298,8 @@ const evaluateColorPillar = (
 };
 
 const evaluateSurfacePillar = (
-  sprite: SpriteAuditInput,
+  profile: SpriteProfile,
+  sprite: Pick<SpriteAuditInput, 'raster' | 'telemetry'>,
   s: SpriteRasterStats,
 ): {
   readonly pillar: SpriteAuditPillarReport;
@@ -311,7 +313,7 @@ const evaluateSurfacePillar = (
     0.65,
   );
   const craftRatio =
-    sprite.profile === 'tile'
+    profile === 'tile'
       ? 0.5 * ramp(sprite.telemetry.layerCount, 1, 4) + 0.5 * patternRatio
       : 0.5 * ramp(sprite.telemetry.layerCount, 2, 6) +
         0.5 * Math.max(patternRatio, ramp(sprite.telemetry.materialCount, 2, 3));
@@ -371,14 +373,14 @@ export const evaluateSpriteQuality = (
   sprite: SpriteAuditInput,
   options: SpriteAuditOptions = {},
 ): SpriteAuditReport => {
-  const profile = options.profile ?? sprite.profile;
+  const effectiveProfile = options.profile ?? sprite.profile;
   const profileSource = options.profile !== undefined ? 'override' : 'authored';
   const threshold = options.threshold ?? DEFAULT_AUDIT_THRESHOLD;
   const stats = analyzeSpriteRaster(sprite.raster);
-  const hardGates = evaluateGates(profile, sprite, stats, options);
-  const sil = evaluateSilhouettePillar(profile, sprite, stats);
-  const col = evaluateColorPillar(sprite, stats);
-  const surf = evaluateSurfacePillar(sprite, stats);
+  const hardGates = evaluateGates(effectiveProfile, sprite, stats, options);
+  const sil = evaluateSilhouettePillar(effectiveProfile, sprite, stats);
+  const col = evaluateColorPillar(effectiveProfile, sprite, stats);
+  const surf = evaluateSurfacePillar(effectiveProfile, sprite, stats);
   const score = Math.max(
     0,
     Math.min(100, Math.round(sil.pillar.score + col.pillar.score + surf.pillar.score)),
@@ -396,7 +398,7 @@ export const evaluateSpriteQuality = (
     }));
   return Object.freeze({
     schemaVersion: 1 as const,
-    profile,
+    profile: effectiveProfile,
     profileSource,
     threshold,
     passed,
