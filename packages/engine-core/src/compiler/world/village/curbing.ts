@@ -261,10 +261,10 @@ const isLaneCellLocked = (
 const clampLaneNeighbors = (
   env: VillageTerrainEnv,
   idx: number,
-  buildingsMask?: Uint8Array,
+  isLocked: (idx: number) => boolean,
   roadCoreLock?: Uint8Array,
 ): void => {
-  if (isLaneCellLocked(env, idx, buildingsMask, roadCoreLock)) return;
+  if (isLocked(idx)) return;
   const gx = idx % env.gridSize;
   const gz = (idx - gx) / env.gridSize;
   const cur = Math.round(env.heights[idx]!);
@@ -339,9 +339,11 @@ export const gradeLaneOneBlockSteps = (
   buildingsMask?: Uint8Array,
   roadCoreLock?: Uint8Array,
 ): void => {
+  const isLocked = (idx: number): boolean =>
+    isLaneCellLocked(env, idx, buildingsMask, roadCoreLock);
   const ordered = collectLaneCells(points, env, 2);
   for (const idx of ordered) {
-    if (!isLaneCellLocked(env, idx, buildingsMask, roadCoreLock)) {
+    if (!isLocked(idx)) {
       env.heights[idx] = Math.round(env.heights[idx]!);
     }
   }
@@ -349,15 +351,10 @@ export const gradeLaneOneBlockSteps = (
   for (let pass = 0; pass < passes; pass += 1) {
     const fwd = pass % 2 === 0;
     for (let k = 0; k < ordered.length; k += 1) {
-      clampLaneNeighbors(
-        env,
-        ordered[fwd ? k : ordered.length - 1 - k]!,
-        buildingsMask,
-        roadCoreLock,
-      );
+      clampLaneNeighbors(env, ordered[fwd ? k : ordered.length - 1 - k]!, isLocked, roadCoreLock);
     }
   }
-  enforceVoxelStepAlongLane(points, env, buildingsMask);
+  enforceVoxelStepAlongLane(points, env, isLocked);
 };
 
 const applyLaneCurbIdx = (

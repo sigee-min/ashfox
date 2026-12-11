@@ -5,7 +5,11 @@ import {
   type VillageTerrainEnv,
   type Xz,
 } from '../../src/compiler/world/village/contract';
-import { bakeLaneCurbBorders, buildRoadCoreLock } from '../../src/compiler/world/village/curbing';
+import {
+  bakeLaneCurbBorders,
+  buildRoadCoreLock,
+  gradeLaneOneBlockSteps,
+} from '../../src/compiler/world/village/curbing';
 import { compileVillageLanes } from '../../src/compiler/world/village/lanes';
 import {
   ASPHALT_SURFACE,
@@ -260,5 +264,127 @@ for (const { name, points, width, street, door, urban } of segmentFixtures) {
   assert.equal(pavingDigest(paintCurbFixture(points, width, 'hall')), door, `${name}: door border`);
   assert.equal(pavingDigest(paintCurbFixture(points, width)), urban, `${name}: urban curb`);
 }
+
+const voxelBoxAvgAt = (env: VillageTerrainEnv, wx: number, wz: number): number => {
+  const half = env.size * 0.5;
+  const maxC = env.gridSize - 2;
+  const gx0 = Math.max(0, Math.min(maxC, Math.floor((wx + half) / env.cellSize)));
+  const gz0 = Math.max(0, Math.min(maxC, Math.floor((wz + half) / env.cellSize)));
+  const r0 = gz0 * env.gridSize + gx0;
+  const r1 = r0 + env.gridSize;
+  const sum = env.heights[r0]! + env.heights[r0 + 1]! + env.heights[r1]! + env.heights[r1 + 1]!;
+  return Math.round(sum * 0.25) || 0;
+};
+
+const assertMaskHeightsUnchanged = (
+  before: Float32Array,
+  after: Float32Array,
+  mask: Uint8Array,
+  label: string,
+): void => {
+  let lockedCount = 0;
+  for (let i = 0; i < mask.length; i += 1) {
+    if (!mask[i]) continue;
+    lockedCount += 1;
+    assert.equal(after[i], before[i], `${label}: locked cell ${i} must remain unchanged`);
+  }
+  assert.ok(lockedCount > 0, `${label}: fixture must lock at least one cell`);
+};
+
+const assertUnlockedOneBlockSteps = (
+  env: VillageTerrainEnv,
+  xs: readonly number[],
+  z: number,
+  label: string,
+): void => {
+  for (let i = 1; i < xs.length; i += 1) {
+    const prevY = voxelBoxAvgAt(env, xs[i - 1]!, z);
+    const curY = voxelBoxAvgAt(env, xs[i]!, z);
+    assert.ok(
+      Math.abs(curY - prevY) <= 1,
+      `${label}: unlocked voxel step between x=${xs[i - 1]} (${prevY}) and x=${xs[i]} (${curY}) exceeds 1`,
+    );
+  }
+};
+
+const runRoadCoreLockSeamTest = (
+  label: string,
+  roadX: number,
+  lanePoints: readonly (readonly [number, number, number])[],
+  unlockedXs: readonly number[],
+): void => {
+  const env = makeEnv(33, 32);
+  // Sloped dry lane terrain with an intentional 4m step in the unlocked stretch and a sharp
+  // jump against the external road core so both neighbor clamping and voxel-step relaxation fire.
+  for (let gz = 0; gz < env.gridSize; gz += 1) {
+    for (let gx = 0; gx < env.gridSize; gx += 1) {
+      const wx = gx - 16;
+      const h = wx <= -4 ? 10 : 14;
+      const idx = gz * env.gridSize + gx;
+      env.heights[idx] = h;
+      env.baseHeights[idx] = h;
+    }
+  }
+  paintRoadLine(env, lanePoints[0]![0], 0, lanePoints[1]![0], 0, 2, 0.96, COBBLE_SURFACE);
+  const road = {
+    name: `highway_${label}`,
+    kind: 'road' as const,
+    width: 4,
+    surface: 'cobble' as const,
+    maxSlopeLimit: 0.3,
+    actualMaxSlope: 0,
+    points: [[roadX, 20, -12] as const, [roadX, 20, 12] as const],
+  };
+  const roadCoreLock = buildRoadCoreLock([road], env);
+  const roadGx = Math.floor(roadX + env.size * 0.5);
+  for (let i = 0; i < roadCoreLock.length; i += 1) {
+    if (!roadCoreLock[i]) continue;
+    const gx = i % env.gridSize;
+    const h = gx <= roadGx ? 18.25 : 23.25;
+    env.heights[i] = h;
+    env.baseHeights[i] = h;
+  }
+  const buildingsMask = new Uint8Array(env.heights.length);
+  for (const dz of [-1, 0, 1]) {
+    const buildingIdx = gridCellIndex(env, Math.floor(roadX) - 1, dz);
+    buildingsMask[buildingIdx] = 1;
+    env.heights[buildingIdx] = 12;
+    env.baseHeights[buildingIdx] = 12;
+  }
+
+  const beforeHeights = Float32Array.from(env.heights);
+  gradeLaneOneBlockSteps(lanePoints, env, buildingsMask, roadCoreLock);
+
+  assertMaskHeightsUnchanged(beforeHeights, env.heights, roadCoreLock, `${label} roadCoreLock`);
+  assertMaskHeightsUnchanged(beforeHeights, env.heights, buildingsMask, `${label} buildingsMask`);
+  assertUnlockedOneBlockSteps(env, unlockedXs, 0, label);
+  const stepIdx = gridCellIndex(env, -4, 0);
+  assert.notEqual(
+    env.heights[stepIdx],
+    beforeHeights[stepIdx],
+    `${label}: unlocked dry lane cells must still relax across the 4m step`,
+  );
+};
+
+// Issue #1152: final enforceVoxelStepAlongLane subpass must preserve roadCoreLock cells at both
+// road/village intersections and shared endpoints while still relaxing unlocked dry lane cells.
+runRoadCoreLockSeamTest(
+  'road-village intersection',
+  2.4,
+  [
+    [-12, 10, 0],
+    [12, 14, 0],
+  ],
+  [-11, -10, -9, -8, -7, -6, -5, -4, -3, -2],
+);
+runRoadCoreLockSeamTest(
+  'shared road-lane endpoint',
+  6.4,
+  [
+    [-12, 10, 0],
+    [6.4, 20, 0],
+  ],
+  [-11, -10, -9, -8, -7, -6, -5, -4, -3, -2, -1, 0, 1],
+);
 
 console.log('worldpaving: ok');

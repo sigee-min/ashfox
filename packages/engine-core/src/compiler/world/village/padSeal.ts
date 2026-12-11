@@ -29,11 +29,15 @@ type LaneStepSealEnv = Pick<
   | 'seaLevel'
 > & { readonly caves?: readonly WorldCompiledCave[] };
 
-const isCellLocked = (env: LaneStepSealEnv, idx: number, buildingsMask?: Uint8Array): boolean =>
+const isCellLocked = (
+  env: LaneStepSealEnv,
+  idx: number,
+  isProtected?: (idx: number) => boolean,
+): boolean =>
   env.riverMask[idx]! > 0.25 ||
   env.heights[idx]! <= env.seaLevel ||
   env.waterLevel[idx]! >= env.heights[idx]! + 0.05 ||
-  Boolean(buildingsMask?.[idx]);
+  Boolean(isProtected?.(idx));
 
 const sampleLaneSamples = (
   points: readonly (readonly [number, number, number])[],
@@ -73,9 +77,9 @@ const nudgeVoxelCorner = (
   env: LaneStepSealEnv,
   idx: number,
   target: number,
-  buildingsMask?: Uint8Array,
+  isProtected?: (idx: number) => boolean,
 ): boolean => {
-  if (isCellLocked(env, idx, buildingsMask)) return false;
+  if (isCellLocked(env, idx, isProtected)) return false;
   const cur = Math.round(env.heights[idx]!);
   if (cur === target) return false;
   const next = cur < target ? cur + 1 : cur - 1;
@@ -91,13 +95,13 @@ const nudgeVoxelBoxToward = (
   gx0: number,
   gz0: number,
   target: number,
-  buildingsMask?: Uint8Array,
+  isProtected?: (idx: number) => boolean,
 ): boolean => {
   let moved = false;
   for (const dz of [0, 1]) {
     for (const dx of [0, 1]) {
       const idx = (gz0 + dz) * env.gridSize + (gx0 + dx);
-      if (nudgeVoxelCorner(env, idx, target, buildingsMask)) moved = true;
+      if (nudgeVoxelCorner(env, idx, target, isProtected)) moved = true;
     }
   }
   return moved;
@@ -109,15 +113,15 @@ const relaxVoxelPair = (
   gzPrev: number,
   gx: number,
   gz: number,
-  buildingsMask?: Uint8Array,
+  isProtected?: (idx: number) => boolean,
 ): void => {
   for (let iter = 0; iter < 8; iter += 1) {
     const prevY = readVoxelBoxAvg(env, gxPrev, gzPrev);
     const curY = readVoxelBoxAvg(env, gx, gz);
     if (Math.abs(curY - prevY) <= 1) return;
     const mid = Math.round((prevY + curY) * 0.5);
-    const a = nudgeVoxelBoxToward(env, gx, gz, curY > prevY ? mid : mid, buildingsMask);
-    const b = nudgeVoxelBoxToward(env, gxPrev, gzPrev, prevY > curY ? mid : mid, buildingsMask);
+    const a = nudgeVoxelBoxToward(env, gx, gz, mid, isProtected);
+    const b = nudgeVoxelBoxToward(env, gxPrev, gzPrev, mid, isProtected);
     if (!a && !b) return;
   }
 };
@@ -126,7 +130,7 @@ const sealLaneDirectionPass = (
   pts: readonly (readonly [number, number])[],
   fwd: boolean,
   env: LaneStepSealEnv,
-  buildingsMask?: Uint8Array,
+  isProtected?: (idx: number) => boolean,
 ): void => {
   const [sx, sz] = pts[fwd ? 0 : pts.length - 1]!;
   let [gxPrev, gzPrev] = voxelBoxBase(env, sx, sz);
@@ -134,7 +138,7 @@ const sealLaneDirectionPass = (
     const [bx, bz] = pts[fwd ? k : pts.length - 1 - k]!;
     const [gx, gz] = voxelBoxBase(env, bx, bz);
     if (gx === gxPrev && gz === gzPrev) continue;
-    relaxVoxelPair(env, gxPrev, gzPrev, gx, gz, buildingsMask);
+    relaxVoxelPair(env, gxPrev, gzPrev, gx, gz, isProtected);
     [gxPrev, gzPrev] = [gx, gz];
   }
 };
@@ -143,14 +147,14 @@ const sealLaneDirectionPass = (
 export const enforceVoxelStepAlongLane = (
   points: readonly (readonly [number, number, number])[],
   env: LaneStepSealEnv,
-  buildingsMask?: Uint8Array,
+  isProtected?: (idx: number) => boolean,
 ): void => {
   const pts = sampleLaneSamples(points, 0.5);
   const coarse = sampleLaneSamples(points, 1.0);
   if (pts.length < 2) return;
   for (let pass = 0; pass < 10; pass += 1) {
-    sealLaneDirectionPass(pts, pass % 2 === 0, env, buildingsMask);
-    sealLaneDirectionPass(coarse, pass % 2 === 0, env, buildingsMask);
+    sealLaneDirectionPass(pts, pass % 2 === 0, env, isProtected);
+    sealLaneDirectionPass(coarse, pass % 2 === 0, env, isProtected);
   }
 };
 
@@ -458,10 +462,11 @@ export const sealSettlementLaneSteps = (
   const { ordered, inSet } = collectSettlementLaneVertices(settlements, env);
   solveLaneLipschitzHeights(ordered, inSet, env, mask);
   for (const idx of inSet) mask[idx] = 1;
+  const isMasked = (idx: number): boolean => Boolean(mask[idx]);
   for (const road of roads) {
     if (road.routeKind === 'ferry') continue;
     for (const span of collectDryRoadSpans(road.points, bridges, env)) {
-      enforceVoxelStepAlongLane(span, env, mask);
+      enforceVoxelStepAlongLane(span, env, isMasked);
     }
   }
 };
