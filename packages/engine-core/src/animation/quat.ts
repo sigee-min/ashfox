@@ -1,7 +1,7 @@
 import type { CurveSpec, Quat } from './contract';
 import type { Vec3 } from '../model/identity';
 import { add3, cross3, scale3 } from '../math/vec3';
-import { evaluateCurve } from './curves';
+import { evaluateCurve, wrapLoopTime } from './curves';
 
 const EPS = 1e-8;
 const DEG_TO_RAD = Math.PI / 180;
@@ -226,15 +226,17 @@ const alignQuatKeys = (keys: readonly QuatKey[]): QuatKey[] => {
   for (const key of [...keys].sort((a, b) => a.time - b.time)) {
     const q = normalizeQuat(key.quat);
     const prev = aligned.at(-1);
-    aligned.push({ ...key, quat: prev ? alignQuatHemisphere(prev.quat, q) : q });
+    aligned.push({
+      ...key,
+      quat: prev ? alignQuatHemisphere(prev.quat, q) : q,
+    });
   }
   return aligned;
 };
 
 const wrapQuatTime = (time: number, loop: boolean, duration: number): number => {
   if (!loop || duration <= EPS) return time;
-  if (Math.abs(time - duration) <= EPS && time > 0) return duration;
-  return ((time % duration) + duration) % duration;
+  return wrapLoopTime(time, duration, EPS);
 };
 
 // A key time starts its own segment, including the new value of a step key.

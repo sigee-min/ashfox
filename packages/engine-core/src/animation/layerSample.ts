@@ -10,7 +10,7 @@ import type {
   WaveTrackBinding,
 } from './contract';
 import type { Vec3 } from '../model/identity';
-import { evaluateCurve, sampleVec3Keys } from './curves';
+import { evaluateCurve, sampleVec3Keys, wrapLoopTime } from './curves';
 import {
   IDENTITY_QUAT,
   mirrorQuatAcrossX,
@@ -85,7 +85,11 @@ export const preparePoseRotations = (
     for (const [jointId, pose] of Object.entries(posesById.get(pk.poseId)?.joints ?? {})) {
       if (!pose.rotationDeg) continue;
       const keys = grouped.get(jointId) ?? [];
-      keys.push({ time: pk.time, quat: quatFromEulerXyzDeg(pose.rotationDeg), curve: pk.curve });
+      keys.push({
+        time: pk.time,
+        quat: quatFromEulerXyzDeg(pose.rotationDeg),
+        curve: pk.curve,
+      });
       grouped.set(jointId, keys);
     }
   }
@@ -98,7 +102,11 @@ const sampleWaveVec = (
   prop: JointTrack['property'],
   time: number,
   duration: number,
-): { readonly vec: Vec3; readonly hasWave: boolean; readonly comLift: number } => {
+): {
+  readonly vec: Vec3;
+  readonly hasWave: boolean;
+  readonly comLift: number;
+} => {
   if (!waves) return { vec: [0, 0, 0], hasWave: false, comLift: 0 };
   let x = 0;
   let y = 0;
@@ -124,7 +132,16 @@ const sampleWaveVec = (
   return { vec: [x, y, z], hasWave, comLift };
 };
 
-const mirrorTime = (layer: LayerSpec, time: number, duration: number, loop: boolean): number => {
+/**
+ * Source-track time a mirrored layer channel reads at clip `time`. The bake transition
+ * schedule resolves mirrored discontinuities through this same mapping.
+ */
+export const mirrorTime = (
+  layer: LayerSpec,
+  time: number,
+  duration: number,
+  loop: boolean,
+): number => {
   if (layer.mirrorMode !== 'antiphase') return time;
   const shifted = time + 0.5 * duration;
   if (loop && duration > 1e-6) return shifted % duration;
@@ -156,8 +173,7 @@ const wrapEulerTime = (
 ): number => {
   const total = duration > 1e-8 ? duration : keys[keys.length - 1]!.time;
   if (!loop || total <= 1e-8) return time;
-  if (Math.abs(time - total) <= 1e-8 && time > 0) return total;
-  return ((time % total) + total) % total;
+  return wrapLoopTime(time, total, 1e-8);
 };
 
 const sampleContinuousEulerQuat = (
@@ -245,7 +261,10 @@ export const sampleLayerTracks = (
     : [0, 0, 0];
   const rawRot = srcRot ? srcRot(evalTime) : IDENTITY_QUAT;
   const scl: Vec3 = srcScale
-    ? sampleVec3Keys(srcScale.keys, evalTime, [1, 1, 1], { loop, duration: dur })
+    ? sampleVec3Keys(srcScale.keys, evalTime, [1, 1, 1], {
+        loop,
+        duration: dur,
+      })
     : [1, 1, 1];
 
   return {
@@ -262,7 +281,11 @@ export const applyLayerWaves = (
   time: number,
   dur: number,
   acc: { position: Vec3; rotation: Quat; scale: Vec3 },
-): { readonly position: Vec3; readonly rotation: Quat; readonly scale: Vec3 } => {
+): {
+  readonly position: Vec3;
+  readonly rotation: Quat;
+  readonly scale: Vec3;
+} => {
   const posWave = sampleWaveVec(waves, jointId, 'position', time, dur);
   const rotWave = sampleWaveVec(waves, jointId, 'rotation', time, dur);
   const sclWave = sampleWaveVec(waves, jointId, 'scale', time, dur);

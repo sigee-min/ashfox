@@ -202,6 +202,18 @@ interface SampleChannelOptions {
   readonly duration?: number;
 }
 
+/**
+ * The one looping clip-time wrap shared by every authored-key sampler and the bake transition
+ * schedule. `%` is exact in binary64, so an in-range time maps to itself bit-for-bit and an
+ * authored key time is always sampled on its own (post-transition) side; only negative
+ * remainders shift by one period. A positive time within `endEps` of `duration` stays the end.
+ */
+export const wrapLoopTime = (time: number, duration: number, endEps: number): number => {
+  if (Math.abs(time - duration) <= endEps && time > 0) return duration;
+  const wrapped = time % duration;
+  return wrapped < 0 ? wrapped + duration : wrapped;
+};
+
 const wrapTime = (
   time: number,
   keys: readonly ScalarKey[],
@@ -209,8 +221,7 @@ const wrapTime = (
 ): number => {
   const duration = options?.duration ?? keys[keys.length - 1]!.time;
   if (!options?.loop || duration <= EPS) return time;
-  const wrapped = ((time % duration) + duration) % duration;
-  return Math.abs(time - duration) <= EPS && time > 0 ? duration : wrapped;
+  return wrapLoopTime(time, duration, EPS);
 };
 
 const findSegmentIndex = (keys: readonly ScalarKey[], t: number): number => {

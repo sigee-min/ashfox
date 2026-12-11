@@ -52,6 +52,17 @@ interface HitstopTimeResult {
   readonly shakeJointId?: string;
 }
 
+/** Inclusive freeze window `[from, to]` of a hitstop, or null when its hold is empty. */
+const hitstopWindow = (op: HitstopOp): { readonly from: number; readonly to: number } | null =>
+  op.hold > EPS ? { from: op.at - EPS, to: op.at + op.hold + EPS } : null;
+
+/** Shake tick index (0..6) of `time` inside a hitstop's freeze window, or null outside it. */
+const hitstopTick = (op: HitstopOp, time: number): number | null => {
+  const window = hitstopWindow(op);
+  if (!window || time < window.from || time > window.to) return null;
+  return Math.floor(((time - op.at) / op.hold) * 6);
+};
+
 /** Remap clip time through hitstop freeze windows and compute deterministic micro-shake. */
 export const evaluateHitstop = (
   hitstops: readonly HitstopOp[] | undefined,
@@ -61,96 +72,85 @@ export const evaluateHitstop = (
     return { evalTime: time, frozen: false, shakeOffset: [0, 0, 0] };
   }
   for (const op of hitstops) {
-    const end = op.at + Math.max(0, op.hold);
-    if (time >= op.at - EPS && time <= end + EPS && op.hold > EPS) {
-      const tick = Math.floor(((time - op.at) / Math.max(EPS, op.hold)) * 6);
-      const sign = tick % 2 === 0 ? 1 : -1;
-      const amp = op.shake;
-      const shakeOffset: Vec3 = [sign * amp, -sign * amp * 0.6, sign * amp * 0.4];
-      return {
-        evalTime: op.at,
-        frozen: true,
-        shakeOffset,
-        ...(op.jointId ? { shakeJointId: op.jointId } : {}),
-      };
-    }
+    const tick = hitstopTick(op, time);
+    if (tick === null) continue;
+    const sign = tick % 2 === 0 ? 1 : -1;
+    const amp = op.shake;
+    const shakeOffset: Vec3 = [sign * amp, -sign * amp * 0.6, sign * amp * 0.4];
+    return {
+      evalTime: op.at,
+      frozen: true,
+      shakeOffset,
+      ...(op.jointId ? { shakeJointId: op.jointId } : {}),
+    };
   }
   return { evalTime: time, frozen: false, shakeOffset: [0, 0, 0] };
 };
 
-interface CombatStepTransition {
-  readonly time: number;
+/** Inclusive activity window `[from, to]` of a smear. */
+const smearWindow = (op: SmearOp): { readonly from: number; readonly to: number } => ({
+  from: op.start - EPS,
+  to: op.end + EPS,
+});
+
+/**
+ * A combat-operator discontinuity: `nominalTime` locates it, and `isAfter` is the
+ * evaluator's own side test, true once a sample at `time` reads the post-transition value.
+ * Without `jointId`/`shakeTarget` it touches every channel of every joint.
+ */
+export interface CombatTransition {
+  readonly nominalTime: number;
+  readonly isAfter: (time: number) => boolean;
   readonly jointId?: string;
   readonly property?: JointChannelKind;
   readonly shakeTarget?: boolean;
 }
 
-interface CombatTransitionSchedule {
-  readonly sampleTimes: readonly number[];
-  readonly jumps: readonly CombatStepTransition[];
-}
-
-const round6 = (t: number): number => Number(t.toFixed(6));
-
-const appendSmearTransitions = (
-  smear: SmearOp,
-  duration: number,
-  postGap: number,
-  sampleTimes: number[],
-  jumps: CombatStepTransition[],
-): void => {
-  const start = round6(smear.start);
-  const end = round6(smear.end);
-  sampleTimes.push(start, end);
-  jumps.push({ time: start, jointId: smear.jointId, property: 'scale' });
-  if (end < duration - EPS) {
-    const postEnd = round6(Math.min(duration, end + postGap));
-    sampleTimes.push(postEnd);
-    jumps.push({ time: postEnd, jointId: smear.jointId, property: 'scale' });
-  }
+const smearTransitions = (op: SmearOp): readonly CombatTransition[] => {
+  const window = smearWindow(op);
+  const target = { jointId: op.jointId, property: 'scale' } as const;
+  return [
+    { nominalTime: op.start, isAfter: (t) => t >= window.from, ...target },
+    { nominalTime: op.end, isAfter: (t) => t > window.to, ...target },
+  ];
 };
 
-const appendHitstopTransitions = (
-  hit: HitstopOp,
-  duration: number,
-  postGap: number,
-  sampleTimes: number[],
-  jumps: CombatStepTransition[],
-): void => {
-  if (hit.hold <= EPS) return;
-  const start = round6(hit.at);
-  const end = round6(hit.at + hit.hold);
-  sampleTimes.push(start, end);
-  jumps.push({ time: start });
-  if (end < duration - EPS) {
-    const postEnd = round6(Math.min(duration, end + postGap));
-    sampleTimes.push(postEnd);
-    jumps.push({ time: postEnd });
+const hitstopTransitions = (op: HitstopOp): readonly CombatTransition[] => {
+  const window = hitstopWindow(op);
+  if (!window) return [];
+  const shake = op.jointId
+    ? ({ jointId: op.jointId, property: 'position' } as const)
+    : ({ shakeTarget: true, property: 'position' } as const);
+  const transitions: CombatTransition[] = [
+    { nominalTime: op.at, isAfter: (t) => t >= window.from, ...shake },
+  ];
+  for (let k = 1; k <= 6; k += 1) {
+    transitions.push({
+      nominalTime: op.at + (k / 6) * op.hold,
+      isAfter: (t) => t > window.to || (hitstopTick(op, t) ?? -1) >= k,
+      ...shake,
+    });
   }
-  const target = hit.jointId ? { jointId: hit.jointId } : { shakeTarget: true };
-  for (let k = 1; k < 6; k += 1) {
-    const tick = round6(hit.at + (k / 6) * hit.hold);
-    sampleTimes.push(tick);
-    jumps.push({ time: tick, ...target, property: 'position' });
-  }
+  transitions.push({
+    nominalTime: op.at + op.hold,
+    isAfter: (t) => t > window.to,
+  });
+  return transitions;
 };
 
-/** Collect exact STEP transition timestamps for hitstops and smears so baking preserves them. */
-export const collectCombatStepTransitions = (
+/**
+ * Every STEP-like discontinuity of the combat operators (smear on/off, hitstop shake ticks,
+ * hitstop release), each carrying the evaluator's own side test so the bake schedule samples
+ * exactly the first post-transition instant.
+ */
+export const collectCombatTransitions = (
   ops: CombatOps | undefined,
-  duration: number,
-  postGap: number,
-): CombatTransitionSchedule => {
-  if (!ops) return { sampleTimes: [], jumps: [] };
-  const sampleTimes: number[] = [];
-  const jumps: CombatStepTransition[] = [];
-  for (const smear of ops.smears ?? []) {
-    appendSmearTransitions(smear, duration, postGap, sampleTimes, jumps);
-  }
-  for (const hit of ops.hitstops ?? []) {
-    appendHitstopTransitions(hit, duration, postGap, sampleTimes, jumps);
-  }
-  return { sampleTimes, jumps };
+): readonly CombatTransition[] => {
+  if (!ops) return [];
+  return [
+    ...(ops.smears ?? []).flatMap(smearTransitions),
+    ...(ops.hitstops ?? []).flatMap(hitstopTransitions),
+  ];
 };
 
 const evaluateSquashEnvelope = (op: SquashOp, time: number): { readonly amount: number } => {
@@ -162,7 +162,8 @@ const evaluateSquashEnvelope = (op: SquashOp, time: number): { readonly amount: 
 };
 
 const evaluateSmearScale = (op: SmearOp, time: number): Vec3 | null => {
-  if (time < op.start - EPS || time > op.end + EPS) return null;
+  const window = smearWindow(op);
+  if (time < window.from || time > window.to) return null;
   const s = Math.max(0.25, op.stretch);
   const inv = 1 / Math.sqrt(s);
   const axis = op.axis ?? 'y';
@@ -244,7 +245,11 @@ export const evaluateCombatForJoint = (
   time: number,
 ): CombatJointModifiers => {
   if (!ops) {
-    return { positionOffset: [0, 0, 0], rotationDelta: IDENTITY_QUAT, scaleMultiplier: [1, 1, 1] };
+    return {
+      positionOffset: [0, 0, 0],
+      rotationDelta: IDENTITY_QUAT,
+      scaleMultiplier: [1, 1, 1],
+    };
   }
   const sq = applySquashList(ops.squashes, jointId, time);
   const scaleMultiplier = applySmearList(ops.smears, jointId, time, sq.scaleMult);

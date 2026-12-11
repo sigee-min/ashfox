@@ -24,7 +24,23 @@ interface DecimationSamples {
   readonly times: readonly number[];
   readonly values: readonly number[];
   readonly componentCount: 3 | 4;
+  /** Sample indices that must survive decimation and bound every decimated span. */
+  readonly anchors?: readonly number[];
 }
+
+/** Retains sample 0, the last sample and every anchor, returning the spans between them. */
+const anchoredSegments = (
+  count: number,
+  anchors: readonly number[],
+  retained: Uint8Array,
+): Array<[number, number]> => {
+  const bounds = [...new Set([0, count - 1, ...anchors])].sort((left, right) => left - right);
+  if (bounds[0]! < 0 || bounds[bounds.length - 1]! > count - 1) {
+    throw new Error('Decimation anchor lies outside the sample range.');
+  }
+  for (const index of bounds) retained[index] = 1;
+  return bounds.slice(0, -1).map((start, index) => [start, bounds[index + 1]!]);
+};
 
 interface QuatSpan {
   readonly ax: number;
@@ -339,10 +355,8 @@ export const decimateLinearSamples = (
   const last = count - 1;
   if (last <= 1) return samples.times.map((_, index) => index);
   const retained = new Uint8Array(count);
-  retained[0] = 1;
-  retained[last] = 1;
+  const segments = anchoredSegments(count, samples.anchors ?? [], retained);
   let remainingChecks = LINEAR_KEY_CHECKS_PER_KEY * count;
-  const segments: Array<[number, number]> = [[0, last]];
   const fallbackSegments: Array<[number, number]> = [];
   while (segments.length > 0) {
     const [start, end] = segments.pop()!;

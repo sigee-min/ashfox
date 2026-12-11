@@ -1,5 +1,9 @@
 import type { TransformChannel } from '../../../../model';
 import {
+  gltfMixedStepTransitions,
+  isMixedStepLinearChannel,
+} from '../../../../animation/capability/gltfExport';
+import {
   alignQuatSequence,
   decimateLinearSamples,
   type DecimationDiagnosticContext,
@@ -32,6 +36,29 @@ const retainedStepIndices = (samples: GltfAnimationSamples): number[] => {
   return retained;
 };
 
+const sampleIndexAt = (samples: GltfAnimationSamples, time: number): number => {
+  const index = samples.times.indexOf(time);
+  if (index < 0) {
+    throw new Error(`Mixed STEP/LINEAR glTF transition time ${time} is missing from its samples.`);
+  }
+  return index;
+};
+
+/**
+ * Lowered STEP holds pin both ramp endpoints so final optimization never widens the
+ * serialized pre-step -> jump transition beyond its Float32 bound.
+ */
+const mixedTransitionAnchors = (
+  channel: TransformChannel,
+  samples: GltfAnimationSamples,
+): readonly number[] =>
+  isMixedStepLinearChannel(channel)
+    ? gltfMixedStepTransitions(channel).flatMap(({ preTime, jumpTime }) => [
+        sampleIndexAt(samples, preTime),
+        sampleIndexAt(samples, jumpTime),
+      ])
+    : [];
+
 /**
  * Drops redundant keys: STEP channels keep only value changes, LINEAR channels use
  * error-bounded decimation (see `animDecimate.ts`). Rotation outputs are re-aligned to
@@ -48,7 +75,12 @@ export const optimizeGltfAnimationSamples = (
   const retained =
     samples.interpolation === 'STEP'
       ? retainedStepIndices(samples)
-      : decimateLinearSamples(channel.property, samples, undefined, context);
+      : decimateLinearSamples(
+          channel.property,
+          { ...samples, anchors: mixedTransitionAnchors(channel, samples) },
+          undefined,
+          context,
+        );
   const values = retained.flatMap((index) => sampleValue(samples, index));
   return {
     ...samples,

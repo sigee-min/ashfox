@@ -205,10 +205,10 @@ export const bakeClip = (clip: ClipSpec): BakedClip => {
     roundBakeTime((i / totalSteps) * clip.duration),
   );
   const evaluator = prepareLayerEvaluator(clip);
-  const schedule = buildTransitionSchedule(clip, evaluator, uniformTimes);
+  const rigIndex = buildRigJointIndex(clip.rig.joints);
+  const schedule = buildTransitionSchedule(clip, evaluator, rigIndex, uniformTimes);
   const frames = sampleBaseFrames(clip, evaluator, schedule.sampleTimes);
 
-  const rigIndex = buildRigJointIndex(clip.rig.joints);
   for (const limb of clip.rig.ikLimbs ?? []) {
     applyIkLimbPass(frames, clip, limb, resolveLimbConstraints(evaluator, limb), rigIndex);
   }

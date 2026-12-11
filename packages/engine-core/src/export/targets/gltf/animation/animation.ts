@@ -5,7 +5,7 @@ import { canonicalQuaternionFromEuler } from '../../../../model/transform';
 import type { Quat } from '../../../../animation/contract';
 import { alignQuatHemisphere, mulQuat } from '../../../../animation/quat';
 import {
-  gltfMixedStepPreTime,
+  gltfMixedStepTransitions,
   isMixedStepLinearChannel,
 } from '../../../../animation/capability/gltfExport';
 import {
@@ -89,15 +89,9 @@ const restValueForChannel = (
   return options.restScaleById.get(channel.targetNodeId) ?? [1, 1, 1];
 };
 
-const requirePreStepTime = (startTime: number, endTime: number): number => {
-  const preTime = gltfMixedStepPreTime(startTime, endTime);
-  if (preTime === null) {
-    throw new Error(
-      `Mixed STEP/LINEAR glTF transition [${startTime}, ${endTime}] exceeds the Float32 transition bound.`,
-    );
-  }
-  return preTime;
-};
+/** Pre-step Float32 times of a mixed STEP/LINEAR channel, keyed by the step key index. */
+const mixedPreTimes = (channel: TransformChannel): ReadonlyMap<number, number> =>
+  new Map(gltfMixedStepTransitions(channel).map((t) => [t.stepKeyIndex, t.preTime]));
 
 const sampleMixedChannel = (
   channel: TransformChannel,
@@ -107,6 +101,7 @@ const sampleMixedChannel = (
   const times: number[] = [];
   const values: NumericAnimationVec3[] = [];
   const keys = channel.keys;
+  const preTimes = mixedPreTimes(channel);
   if (keys[0]!.timeSeconds > 0.000001) {
     times.push(0);
     values.push(sampleAt(0));
@@ -116,8 +111,9 @@ const sampleMixedChannel = (
     const val = sampleAt(key.timeSeconds);
     times.push(key.timeSeconds);
     values.push(val);
-    if (i < keys.length - 1 && key.interpolation === 'step') {
-      times.push(requirePreStepTime(key.timeSeconds, keys[i + 1]!.timeSeconds));
+    const preTime = preTimes.get(i);
+    if (preTime !== undefined) {
+      times.push(preTime);
       values.push(val);
     }
   }
@@ -196,8 +192,14 @@ const compileBakedRotationSamples = (
   channel: TransformChannel,
   clip: AnimationClip,
   restEuler: NumericAnimationVec3,
-): { times: number[]; values: number[]; componentCount: 4; interpolation: 'LINEAR' | 'STEP' } => {
+): {
+  times: number[];
+  values: number[];
+  componentCount: 4;
+  interpolation: 'LINEAR' | 'STEP';
+} => {
   const mixed = isMixedStepLinearChannel(channel);
+  const preTimes = mixed ? mixedPreTimes(channel) : new Map<number, number>();
   const restQuat = quaternionFromEuler(restEuler);
   const firstQ = mulQuat(restQuat, channel.keys[0]!.quaternion!);
   const lastQ = mulQuat(restQuat, channel.keys[channel.keys.length - 1]!.quaternion!);
@@ -212,8 +214,9 @@ const compileBakedRotationSamples = (
     const q = mulQuat(restQuat, key.quaternion!);
     times.push(key.timeSeconds);
     quats.push(q);
-    if (mixed && i < channel.keys.length - 1 && key.interpolation === 'step') {
-      times.push(requirePreStepTime(key.timeSeconds, channel.keys[i + 1]!.timeSeconds));
+    const preTime = preTimes.get(i);
+    if (preTime !== undefined) {
+      times.push(preTime);
       quats.push(q);
     }
   }
@@ -266,6 +269,7 @@ const buildMixedNativeRotationTimes = (
   clip: AnimationClip,
 ): number[] => {
   const keys = channel.keys;
+  const preTimes = mixedPreTimes(channel);
   const times: number[] = [];
   if (keys[0]!.timeSeconds > 0.000001) times.push(0);
   for (let i = 0; i < keys.length; i += 1) {
@@ -273,8 +277,9 @@ const buildMixedNativeRotationTimes = (
     times.push(key.timeSeconds);
     if (i >= keys.length - 1) continue;
     const nextTime = keys[i + 1]!.timeSeconds;
-    if (key.interpolation === 'step') {
-      times.push(requirePreStepTime(key.timeSeconds, nextTime));
+    const preTime = preTimes.get(i);
+    if (preTime !== undefined) {
+      times.push(preTime);
       continue;
     }
     const firstFrame = Math.floor(key.timeSeconds * clip.fps) + 1;
@@ -406,7 +411,11 @@ const appendGltfAnimationChannel = (
     channel.property === 'rotation' ? 'normalized-short' : 'float',
   );
   const sampler = animation.samplers.length;
-  animation.samplers.push({ input, output, interpolation: optimized.interpolation });
+  animation.samplers.push({
+    input,
+    output,
+    interpolation: optimized.interpolation,
+  });
   animation.channels.push({
     sampler,
     target: {

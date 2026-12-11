@@ -320,6 +320,31 @@ const resolveLimbAxes = (rigIndex: RigJointIndex, limb: IkLimbSpec) => {
 
 type ResolvedLimbGeo = NonNullable<ReturnType<typeof resolveLimbAxes>>;
 
+/**
+ * Discontinuity dependencies of one limb solve: every joint whose channels feed the solved
+ * pose (the upper joint's ancestors plus the limb's own joints) and the joints whose
+ * rotations the solve writes. A jump in any input can jump the written rotations.
+ */
+export const ikLimbDependencies = (
+  rigIndex: RigJointIndex,
+  limb: IkLimbSpec,
+): {
+  readonly inputs: readonly string[];
+  readonly outputs: readonly string[];
+} | null => {
+  const geo = resolveLimbAxes(rigIndex, limb);
+  if (!geo) return null;
+  const inputs = [geo.upperJoint.id, geo.lowerJoint.id, geo.endJoint.id];
+  for (
+    let parentId = geo.upperJoint.parentId;
+    parentId !== null;
+    parentId = rigIndex.byId.get(parentId)?.parentId ?? null
+  ) {
+    inputs.push(parentId);
+  }
+  return { inputs, outputs: [geo.upperJoint.id, geo.lowerJoint.id] };
+};
+
 const blendFrameRotations = (
   frame: IkSampledFrame,
   ids: readonly string[],
