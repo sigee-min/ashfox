@@ -14,7 +14,7 @@ export interface SdfSample {
   readonly spinePerp?: number;
 }
 
-type PreparedShapeEval = (px: number, py: number) => SdfSample;
+export type PreparedShapeEval = (px: number, py: number) => SdfSample;
 
 const BLADE_STEPS = 12;
 const BEZIER_STEPS = 16;
