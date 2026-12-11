@@ -15,11 +15,11 @@ import { preparePattern, type PreparedPattern } from './patterns';
 import type { RampLut } from './ramp';
 import { evalShapeSdf } from './sdf';
 import { shadeNeedsSdfGradient } from './shade';
+import { shapeBounds } from './shapeBounds';
 import {
   createSdfScratchBuffers,
   rasterizeFullCanvasSdf,
   rasterizeSdfLayer,
-  shapeBounds,
   type RasterizedSdf,
   type SdfScratchBuffers,
 } from './shapes';

@@ -5,11 +5,8 @@ import { compileSpriteDocument } from '../../src/compiler/sprite/compile';
 import { rasterizePartMaskSdf } from '../../src/compiler/sprite/partMask';
 import { evalShapeSdf } from '../../src/compiler/sprite/sdf';
 import { evaluateMaterialShade } from '../../src/compiler/sprite/shade';
-import {
-  createSdfScratchBuffers,
-  rasterizeSdfLayer,
-  shapeBounds,
-} from '../../src/compiler/sprite/shapes';
+import { shapeBounds } from '../../src/compiler/sprite/shapeBounds';
+import { createSdfScratchBuffers, rasterizeSdfLayer } from '../../src/compiler/sprite/shapes';
 import type {
   LitSpriteShade,
   Point,

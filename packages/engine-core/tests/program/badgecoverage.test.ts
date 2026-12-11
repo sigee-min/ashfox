@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { compileSpriteDocument } from '../../src/compiler/sprite/compile';
 import { evalShapeSdf } from '../../src/compiler/sprite/sdf';
+import { shapeBounds } from '../../src/compiler/sprite/shapeBounds';
 import {
   createSdfScratchBuffers,
   rasterizeFullCanvasSdf,
   rasterizeSdfLayer,
-  shapeBounds,
 } from '../../src/compiler/sprite/shapes';
 import { BADGE_VARIANTS, type MirrorMode, type ShapeSpec } from '../../src/project/sprite/contract';
 

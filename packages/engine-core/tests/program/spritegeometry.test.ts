@@ -10,7 +10,8 @@ import { rasterizePartMaskSdf } from '../../src/compiler/sprite/partMask';
 import { paintSpriteStages } from '../../src/compiler/sprite/paint';
 import { buildMaterialRamps } from '../../src/compiler/sprite/ramp';
 import { evalShapeSdf } from '../../src/compiler/sprite/sdf';
-import { rasterizeSdfLayer, shapeBounds } from '../../src/compiler/sprite/shapes';
+import { shapeBounds } from '../../src/compiler/sprite/shapeBounds';
+import { rasterizeSdfLayer } from '../../src/compiler/sprite/shapes';
 
 const allOpsRaw = {
   masks: [
