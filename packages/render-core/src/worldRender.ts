@@ -17,21 +17,11 @@ import {
 import { disposeGlbTree } from './glbLoad';
 import type {
   WorldObservationLook,
+  WorldObservationPayload,
   WorldObservationReflections,
   WorldObservationWeather,
 } from './observation/contract';
 import { loadWorldFromManifestUrl } from './worldLoader';
-
-export interface WorldObservationPayload {
-  readonly manifestUrl: string;
-  readonly structures?: Readonly<Record<string, string>>;
-  readonly camPos: readonly [number, number, number];
-  readonly lookAt: readonly [number, number, number];
-  readonly fovDeg?: number;
-  readonly stage?: string;
-  readonly look: WorldObservationLook;
-  readonly transparent?: boolean;
-}
 
 const loadGlb = (loader: GLTFLoader, url: string): Promise<{ readonly scene: THREE.Group }> =>
   new Promise((resolve, reject) => {

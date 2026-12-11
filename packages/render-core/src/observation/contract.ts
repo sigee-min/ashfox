@@ -43,6 +43,17 @@ export interface WorldObservationLook {
   readonly reflections: WorldObservationReflections;
 }
 
+export interface WorldObservationPayload {
+  readonly manifestUrl: string;
+  readonly structures?: Readonly<Record<string, string>>;
+  readonly camPos: readonly [number, number, number];
+  readonly lookAt: readonly [number, number, number];
+  readonly fovDeg?: number;
+  readonly stage?: string;
+  readonly look: WorldObservationLook;
+  readonly transparent?: boolean;
+}
+
 const DEFAULT_RAIN_PRECIP = 0.72;
 
 /** Single authority for resolving declared world weather, wetness, rain, and reflection controls. */
