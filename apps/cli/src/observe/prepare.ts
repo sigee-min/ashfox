@@ -223,7 +223,7 @@ const prepareWorldView = async (
   signal?: AbortSignal,
 ): Promise<Prepared> => {
   const prepared = prepareWorldSnapshot(snapshot);
-  traceRender('world compiled');
+  await traceRender('world compiled');
   const bundles = await prepareWorldBundles(prepared, previewViews, signal);
   return {
     kind: 'world',
@@ -259,7 +259,7 @@ const prepareWorldBundles = async (
     if (!bundle) {
       bundle = await compileWorldBundleParallel(world, { signal, coordinates: coords });
       byChunks.set(key, bundle);
-      traceRender(`world chunks ${coords.length}/${world.heightfield.chunksPerAxis ** 2}`);
+      await traceRender(`world chunks ${coords.length}/${world.heightfield.chunksPerAxis ** 2}`);
     }
     byView.set(name, bundle);
   }

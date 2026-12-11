@@ -45,13 +45,13 @@ export class ChromeRenderer {
         'Chrome/Chromium is required for rendering. Set ASHFOX_CHROME_PATH to its executable.',
         3,
       );
-    traceRender('browser start');
+    void traceRender('browser start');
     this.profile = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-render-'));
     const child = this.spawnProcess(executable, this.profile);
     this.attachPipes(child);
     try {
       await this.initializeObserver();
-      traceRender('browser ready');
+      void traceRender('browser ready');
     } catch (error) {
       await this.close();
       throw error;
@@ -199,7 +199,7 @@ export class ChromeRenderer {
     this.fail(new BuildFailure('capture.cancelled', 'Renderer stopped', 130));
     if (this.shutdown) {
       await this.shutdown();
-      traceRender('browser closed');
+      void traceRender('browser closed');
     }
     this.shutdown = undefined;
     this.pipe = undefined;

@@ -90,17 +90,26 @@ const checkUsageErrors = (world: string, root: string): void => {
   assert.ok(!fs.existsSync(output), 'usage failures must not create the output directory');
 };
 
-const renderTraced = (world: string, output: string): readonly string[] => {
+const enableTrace = (): (() => void) => {
   const previous = process.env.ASHFOX_RENDER_TRACE;
   process.env.ASHFOX_RENDER_TRACE = '1';
+  return () => {
+    if (previous === undefined) delete process.env.ASHFOX_RENDER_TRACE;
+    else process.env.ASHFOX_RENDER_TRACE = previous;
+  };
+};
+
+const traceStage = (line: string): string => line.trimEnd().replace(/^render \+\d+ms /, '');
+
+const renderTraced = (world: string, output: string): readonly string[] => {
+  const restoreTrace = enableTrace();
   try {
     const result = runCli('render', world, ...viewArgs, '--output', output);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.equal(result.stdout, '');
-    return result.stderr.split('\n').map((line) => line.replace(/^render \+\d+ms /, ''));
+    return result.stderr.split('\n').map(traceStage);
   } finally {
-    if (previous === undefined) delete process.env.ASHFOX_RENDER_TRACE;
-    else process.env.ASHFOX_RENDER_TRACE = previous;
+    restoreTrace();
   }
 };
 
@@ -111,6 +120,7 @@ const checkTrace = (trace: readonly string[]): void => {
     trace.filter((stage) => stage.startsWith('world chunks ')),
     ['world chunks 4/4'],
   );
+  assert.ok(trace.indexOf('world chunks 4/4') < trace.indexOf('prepared'), trace.join('\n'));
   for (const stage of ['browser start', 'browser ready', 'browser closed']) {
     assert.equal(trace.filter((entry) => entry === stage).length, 1, trace.join('\n'));
   }
@@ -162,11 +172,25 @@ const checkDistinctSets = async (world: string): Promise<void> => {
   );
   const preparationHook = mock.getter(assetBuild, 'prepareWorldSnapshot', () => preparation);
   const compileHook = mock.getter(assetBuild, 'compileWorldBundleParallel', () => compile);
+  const restoreTrace = enableTrace();
+  const delivered: string[] = [];
+  // Worker stderr writes are acknowledged asynchronously. The parent can terminate the
+  // preparation worker as soon as it returns, so its trace must already be delivered then.
+  const stderrHook = mock.method(process.stderr, 'write', (...args: unknown[]) => {
+    const done = args.at(-1);
+    assert.ok(typeof done === 'function', 'trace writes must await their delivery callback');
+    setImmediate(() => {
+      delivered.push(traceStage(String(args[0])));
+      done();
+    });
+    return false;
+  });
   try {
     const snapshot = sealObservation({ file: world });
     const prepared = await prepareObservation(snapshot, {
       previewViews: ['east_edge', 'west_edge', 'east_edge_again', 'top_map'],
     });
+    assert.deepEqual(delivered, ['world compiled', 'world chunks 2/4', 'world chunks 2/4']);
     assert.equal(preparation.mock.callCount(), 1);
     assert.equal(compile.mock.callCount(), 2);
     const coords = compile.mock.calls.map((call) => call.arguments[1]?.coordinates);
@@ -187,6 +211,8 @@ const checkDistinctSets = async (world: string): Promise<void> => {
     assert.notEqual(bundles.get('east_edge'), bundles.get('west_edge'));
     assert.ok(!bundles.has('top_map'));
   } finally {
+    stderrHook.mock.restore();
+    restoreTrace();
     compileHook.mock.restore();
     preparationHook.mock.restore();
   }

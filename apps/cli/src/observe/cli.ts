@@ -224,7 +224,7 @@ const multiViewDirectory = (parsed: ParsedCommon): string | undefined => {
 };
 
 const writeMedia = async (media: Media, output: string | undefined, signal: AbortSignal) => {
-  traceRender(`captured ${media.bytes.length} bytes`);
+  void traceRender(`captured ${media.bytes.length} bytes`);
   if (media.bytes.length === 0) throw new BuildFailure('observe.output', 'Empty media', 3);
   if (!output && process.stdout.isTTY)
     throw new BuildFailure(
@@ -250,16 +250,16 @@ export const runMediaCommand = async (
   const rawInput = await loadSourceInput(parsed);
   const mergedEquipment = mergeEquipmentSpecs(rawInput.equipment, parsed.equipment);
   const input = mergedEquipment ? { ...rawInput, equipment: mergedEquipment } : rawInput;
-  traceRender('prepare');
+  void traceRender('prepare');
   const prepared = await prepareWorker(executable, input, signal, { previewViews: parsed.views });
   const equipment = await resolveRenderEquipment(input, executable, signal);
   const asset = equipment ? { ...prepared, equipment } : prepared;
-  traceRender('prepared');
+  void traceRender('prepared');
   const renderer = new ChromeRenderer();
   try {
     if (directory) fs.mkdirSync(directory, { recursive: true });
     for (const view of parsed.views) {
-      traceRender(`rendering ${view}`);
+      void traceRender(`rendering ${view}`);
       const media = await renderMedia(asset, view, renderer, signal);
       const output = directory ? path.join(directory, `${view}.png`) : parsed.output;
       await writeMedia(media, output, signal);

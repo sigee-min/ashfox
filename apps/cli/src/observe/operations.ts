@@ -360,7 +360,7 @@ const captureChromeMedia = async (
     await renderer.evaluate(
       'AshfoxObserver.load(JSON.parse(' + JSON.stringify(encodeTransportJson(loadPayload)) + '))',
     );
-    traceRender('payload loaded');
+    void traceRender('payload loaded');
     const reply = await renderer.evaluate(
       'AshfoxObserver.capture(' + JSON.stringify(v) + ',' + gif + ')',
     );
@@ -391,7 +391,7 @@ const renderWorldWebglMedia = async (
     { sourcePath, files: sourceFiles, workspace },
     selectVisibleSettlementStructures(world, view),
   );
-  traceRender('world asset server up');
+  void traceRender('world asset server up');
   try {
     return await captureChromeMedia(
       renderer,
