@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
-  checkTerrainGapBaselineFixtures,
   checkTerrainWatertightness,
   terrainBaselineKey,
   type TerrainGapBaseline,
 } from '../../src/audit/world/chunkPerf';
+import { checkTerrainGapBaselineFixtures } from '../support/terrainGapFixtures';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { TERRAIN_GAP_BASELINE } from '../../src/audit/world/terrainGapBaseline';
 import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';

@@ -12,12 +12,10 @@ import {
 } from '../../src/compiler/structure/tiles/blocks';
 import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
 import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
-import {
-  getLayerLocal,
-  type ChunkVoxelVolume,
-} from '../../src/export/targets/gltf/world/worldChunkVolume';
+import { getLayerLocal } from '../../src/export/targets/gltf/world/worldChunkVolume';
 import type { WorldStructureRef } from '../../src/compiler/world/contract';
 import { placementWorldPoint } from '../../src/compiler/world/footprint';
+import { makeTestChunkVolume } from '../support/chunkVolume';
 import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 import { VILLAGE_TREE_IMPORTS, testWorldTrees } from '../support/world';
 import { compileWithStdLook } from '../support/look';
@@ -71,32 +69,7 @@ const makeTestVolume = (
   n: number,
   minY: number,
   height: number,
-): ChunkVoxelVolume => {
-  const stride = n + 2;
-  const wordsY = Math.ceil(height / 32);
-  return {
-    originX,
-    originZ,
-    n,
-    stride,
-    stepM: 1,
-    stepY: 1,
-    minY,
-    height,
-    wordsY,
-    layers: new Uint8Array(stride * stride * height),
-    opaqueBits: new Uint32Array(stride * stride * wordsY),
-    skyLight: new Uint8Array(stride * stride * height),
-    wetCol: new Uint8Array(stride * stride),
-    colTops: new Int32Array(stride * stride),
-    subVoxels: [],
-    subMap: new Map(),
-    haloSubKinds: new Map(),
-    overhangColliders: [],
-    sharedArchitectureVoxels: null,
-    lightEmitters: new Set(),
-  };
-};
+) => makeTestChunkVolume({ originX, originZ, n, minY, height });
 
 const testOrthogonalShellAndLosslessInteriorSplit = async (): Promise<void> => {
   const compiled = sliceShowcaseWorkspaceCached({ models: ['palisade_wall', 'wall_lantern'] });
