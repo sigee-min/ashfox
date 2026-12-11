@@ -141,6 +141,14 @@ const encodeOggChunks = async (
   return concatChunks(chunks, totalBytes);
 };
 
+/** Keep expanded source PCM scoped to encoding, not the subsequent Vorbis verification. */
+const encodeWavChunks = async (wav: Uint8Array, signal?: AbortSignal) => {
+  const { sample_rate, channels, channelData } = readCanonicalWav(wav);
+  const frames = channelData[0]!.length;
+  const rawEncoded = await encodeOggChunks(sample_rate, channels, channelData, signal);
+  return { rawEncoded, channels, frames };
+};
+
 const assertDecodedVorbisClean = (
   decoded: Awaited<ReturnType<typeof decodeVorbis>>,
   channels: 1 | 2,
@@ -426,8 +434,7 @@ export const createVorbisEncoder = async (signal?: AbortSignal): Promise<PackEnc
     fingerprint: VORBIS_FINGERPRINT,
     encode: async (wav, loop) => {
       assertNotAborted(signal, 'Encoding cancelled');
-      const { sample_rate, channels, channelData } = readCanonicalWav(wav);
-      const rawEncoded = await encodeOggChunks(sample_rate, channels, channelData, signal);
+      const { rawEncoded, channels, frames } = await encodeWavChunks(wav, signal);
       const encoded = loop ? embedVorbisLoopComments(rawEncoded, loop) : rawEncoded;
       if (loop) {
         const tags = readVorbisComments(encoded);
@@ -438,7 +445,7 @@ export const createVorbisEncoder = async (signal?: AbortSignal): Promise<PackEnc
           throw new BuildFailure('audio.invalid', 'Vorbis loop comment tag mismatch', 3);
         }
       }
-      assertDecodedVorbisClean(await decodeVorbis(encoded), channels, channelData[0]!.length);
+      assertDecodedVorbisClean(await decodeVorbis(encoded), channels, frames);
       return encoded;
     },
   };

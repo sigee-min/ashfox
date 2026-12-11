@@ -11,6 +11,7 @@ import {
   BuildFailure,
   type Artifact,
   type CatalogAsset,
+  type LoopAudioMetadata,
   type PackEncoder,
 } from '../../bundle/contract';
 import type {
@@ -19,6 +20,7 @@ import type {
   GamePackOptions,
   RuntimeAsset,
 } from './contract';
+import { assertBundleFileSize } from '../../bundle/budget';
 import { digest, json } from '../../shared/digest';
 import { archivePack } from '../archive';
 import { createPackBuilder, type PackBuilder } from '../builder';
@@ -41,45 +43,73 @@ type RuntimeAssetDetail =
   | Omit<Extract<RuntimeAsset, { kind: 'vfx' }>, 'files'>
   | Omit<Extract<RuntimeAsset, { kind: 'world' }>, 'files'>;
 
+const MAX_SOUND_ENCODERS = 2;
+const EMPTY_BYTES = new Uint8Array(0);
+
+/** Start only distinct, planned encodes; drain active work before propagating an error. */
+const runSoundEncodes = async (jobs: readonly (() => Promise<void>)[]): Promise<void> => {
+  let next = 0;
+  let failed = false;
+  const worker = async () => {
+    while (!failed && next < jobs.length) {
+      try {
+        await jobs[next++]!();
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    }
+  };
+  const results = await Promise.allSettled(
+    Array.from({ length: Math.min(MAX_SOUND_ENCODERS, jobs.length) }, worker),
+  );
+  for (const result of results) if (result.status === 'rejected') throw result.reason;
+};
+
+const createSoundEncodeQueue = (encoder?: PackEncoder) => {
+  const encoded = new Map<string, () => Uint8Array>();
+  const jobs: Array<() => Promise<void>> = [];
+  const prepare = (data: Uint8Array, filePath: string, loopMeta: LoopAudioMetadata | undefined) => {
+    if (!encoder)
+      throw new BuildFailure('pack.encoder', 'OGG game assets require a Vorbis encoder');
+    const cacheKey = loopMeta
+      ? `${filePath}:${loopMeta.startSample}:${loopMeta.lengthSamples}`
+      : filePath;
+    const cached = encoded.get(cacheKey);
+    if (cached) return cached;
+    let output: Uint8Array | undefined;
+    const read = () => {
+      if (!output) throw new BuildFailure('pack.encoder', 'Sound encoding has not completed');
+      return output;
+    };
+    jobs.push(async () => {
+      output = await encoder.encode(data, loopMeta);
+    });
+    encoded.set(cacheKey, read);
+    return read;
+  };
+  return { prepare, run: () => runSoundEncodes(jobs), canEncode: encoder !== undefined };
+};
+
 interface SoundEncodeContext {
   readonly readBytes: (path: string) => Uint8Array;
-  readonly encoded: Map<string, Promise<Uint8Array>>;
+  readonly queue: ReturnType<typeof createSoundEncodeQueue>;
   readonly add: (name: string, bytes: Uint8Array) => string;
-  readonly encoder?: PackEncoder;
+  readonly preflight: (name: string, minimumBytes: Uint8Array) => void;
 }
-
-const encodeVariantBytes = (
-  data: Uint8Array,
-  codec: GameAssetPack['audio'],
-  filePath: string,
-  loopMeta: { readonly startSample: number; readonly lengthSamples: number } | undefined,
-  encoded: Map<string, Promise<Uint8Array>>,
-  encoder?: PackEncoder,
-): Promise<Uint8Array> => {
-  if (codec !== 'ogg') return Promise.resolve(data);
-  if (!encoder) throw new BuildFailure('pack.encoder', 'OGG game assets require a Vorbis encoder');
-  const cacheKey = loopMeta
-    ? `${filePath}:${loopMeta.startSample}:${loopMeta.lengthSamples}`
-    : filePath;
-  const cached = encoded.get(cacheKey);
-  if (cached) return cached;
-  const task = encoder.encode(data, loopMeta);
-  encoded.set(cacheKey, task);
-  return task;
-};
 
 /**
  * Short one-shots preload in the pack codec; loops and long tracks stream and,
  * inside a wav pack with an available encoder, are transcoded to OGG Vorbis.
  */
-const prepareSoundVariant = async (
+const prepareSoundVariant = (
   variant: SoundVariantMeta,
   filePath: string,
   packAudio: GameAssetPack['audio'],
   context: SoundEncodeContext,
 ) => {
   const projected = projectSoundVariantBase(variant, filePath);
-  const transcode = projected.stream && packAudio === 'wav' && context.encoder !== undefined;
+  const transcode = projected.stream && packAudio === 'wav' && context.queue.canEncode;
   const codec = transcode ? 'ogg' : packAudio;
   const loopMeta =
     variant.playback.kind === 'loop'
@@ -88,37 +118,36 @@ const prepareSoundVariant = async (
           lengthSamples: variant.playback.endFrame - variant.playback.startFrame,
         }
       : undefined;
-  const data = await encodeVariantBytes(
-    context.readBytes(filePath),
-    codec,
-    filePath,
-    loopMeta,
-    context.encoded,
-    context.encoder,
-  );
-  return { variant: projected, codec, transcode, data };
+  const data = context.readBytes(filePath);
+  const name = `${variant.id}.${codec}`;
+  const read = codec === 'ogg' ? context.queue.prepare(data, filePath, loopMeta) : () => data;
+  // Encoded size is not known yet; WAV passthrough bytes and every output path are already known.
+  context.preflight(name, codec === 'ogg' ? EMPTY_BYTES : data);
+  return { variant: projected, name, transcode, read };
 };
 
-const compileSoundGameAsset = async (
+const planSoundGameAsset = (
   bindingId: string,
   source: CatalogAsset<'sound'>,
   sourceFiles: IndexedCatalogAssetFiles,
   packAudio: GameAssetPack['audio'],
   context: SoundEncodeContext,
-): Promise<RuntimeAssetDetail> => {
-  const prepared = await Promise.all(
-    source.metadata.variants.map((variant) => {
-      const filePath = sourceFiles.wavPaths.get(variant.id);
-      if (!filePath) throw new BuildFailure('pack.source', `${source.id}/${variant.id}`);
-      return prepareSoundVariant(variant, filePath, packAudio, context);
-    }),
-  );
-  const variants = prepared.map(({ variant, codec, transcode, data }) => ({
-    ...variant,
-    file: context.add(`${variant.id}.${codec}`, data),
-    ...(transcode ? { codec: 'ogg' as const } : {}),
-  }));
-  return { id: bindingId, kind: 'sound', codec: packAudio, variants };
+): (() => RuntimeAssetDetail) => {
+  const prepared = source.metadata.variants.map((variant) => {
+    const filePath = sourceFiles.wavPaths.get(variant.id);
+    if (!filePath) throw new BuildFailure('pack.source', `${source.id}/${variant.id}`);
+    return prepareSoundVariant(variant, filePath, packAudio, context);
+  });
+  return () => ({
+    id: bindingId,
+    kind: 'sound',
+    codec: packAudio,
+    variants: prepared.map(({ variant, name, transcode, read }) => ({
+      ...variant,
+      file: context.add(name, read()),
+      ...(transcode ? { codec: 'ogg' as const } : {}),
+    })),
+  });
 };
 
 const compileModelGameAsset = (
@@ -213,23 +242,17 @@ const compileSpriteGameAsset = (
   };
 };
 
-const compileBindingDetail = (
+const planBindingDetail = (
   bindingId: string,
   source: CatalogAsset,
   sourceFiles: IndexedCatalogAssetFiles,
   pack: GameAssetPack,
   builder: PackBuilder,
-  encoded: Map<string, Promise<Uint8Array>>,
-  add: (name: string, bytes: Uint8Array) => string,
-  encoder?: PackEncoder,
-): Promise<RuntimeAssetDetail> | RuntimeAssetDetail => {
+  context: SoundEncodeContext,
+): RuntimeAssetDetail | (() => RuntimeAssetDetail) => {
+  const { add } = context;
   if (source.kind === 'sound') {
-    return compileSoundGameAsset(bindingId, source, sourceFiles, pack.audio, {
-      readBytes: builder.bytes,
-      encoded,
-      add,
-      encoder,
-    });
+    return planSoundGameAsset(bindingId, source, sourceFiles, pack.audio, context);
   }
   if (source.kind === 'sprite') {
     return compileSpriteGameAsset(bindingId, source, sourceFiles, pack, builder, add);
@@ -336,12 +359,12 @@ const finalizeGamePack = (
   return archivePack(pack.name, 'game-assets', pack.archive, outputFiles, precedingAssetFiles);
 };
 
-const compileOneBinding = async (
+const planOneBinding = (
   binding: GameAssetPack['assets'][number],
   pack: GameAssetPack,
   builder: PackBuilder,
-  encoded: Map<string, Promise<Uint8Array>>,
-  encoder?: PackEncoder,
+  queue: ReturnType<typeof createSoundEncodeQueue>,
+  minimumSoundFiles: Artifact[],
 ) => {
   const source = builder.asset(binding.source);
   const sourceFiles = builder.sourceFiles(binding.source);
@@ -356,17 +379,39 @@ const compileOneBinding = async (
     paths.push(path);
     return path;
   };
-  const detail = await compileBindingDetail(
-    binding.id,
-    source,
-    sourceFiles,
-    pack,
-    builder,
-    encoded,
+  const planned = planBindingDetail(binding.id, source, sourceFiles, pack, builder, {
+    readBytes: builder.bytes,
+    queue,
     add,
-    encoder,
+    preflight: (name, minimumBytes) =>
+      minimumSoundFiles.push({ path: `${binding.path}/${name}`, bytes: minimumBytes }),
+  });
+  return () => ({
+    binding,
+    sourceFiles,
+    localFiles,
+    paths,
+    detail: typeof planned === 'function' ? planned() : planned,
+  });
+};
+
+const preflightSoundBudget = (
+  pack: GameAssetPack,
+  minimumSoundFiles: readonly Artifact[],
+  precedingAssetFiles: number,
+): void => {
+  // Reuse archive validation without constructing a ZIP. Reserve its output slot explicitly.
+  archivePack(
+    pack.name,
+    'game-assets',
+    false,
+    minimumSoundFiles,
+    precedingAssetFiles + (pack.archive ? 1 : 0),
   );
-  return { binding, sourceFiles, localFiles, paths, detail };
+  if (pack.archive) {
+    const minimumZipBytes = minimumSoundFiles.reduce((sum, file) => sum + file.bytes.byteLength, 0);
+    assertBundleFileSize(minimumZipBytes, `${pack.name}.zip`);
+  }
 };
 
 export const compileGamePack = async (
@@ -378,15 +423,23 @@ export const compileGamePack = async (
 ): Promise<readonly Artifact[]> => {
   const files: Artifact[] = [],
     pending: Array<{ readonly detail: RuntimeAssetDetail; readonly paths: readonly string[] }> = [],
-    encoded = new Map<string, Promise<Uint8Array>>(),
+    queue = createSoundEncodeQueue(encoder),
     propGlbPaths = new Set<string>(),
     spriteInputs: SpriteAtlasInput[] = [],
     builder = createPackBuilder(pack.name, assets, artifacts);
   const sortedBindings = [...pack.assets].sort((a, b) => compareText(a.id, b.id));
-  const compiledBindings = await Promise.all(
-    sortedBindings.map((binding) => compileOneBinding(binding, pack, builder, encoded, encoder)),
+  const minimumSoundFiles: Artifact[] = [{ path: 'assets.json', bytes: EMPTY_BYTES }];
+  const plannedBindings = sortedBindings.map((binding) =>
+    planOneBinding(binding, pack, builder, queue, minimumSoundFiles),
   );
-  for (const { binding, sourceFiles, localFiles, paths, detail } of compiledBindings) {
+  // Reject packs already over the archive budget before expanding any PCM. The final archive
+  // still checks the exact sizes after encoding and transforming the rest of the assets.
+  if (minimumSoundFiles.length > 1) {
+    preflightSoundBudget(pack, minimumSoundFiles, artifacts.length);
+  }
+  await queue.run();
+  for (const complete of plannedBindings) {
+    const { binding, sourceFiles, localFiles, paths, detail } = complete();
     files.push(...localFiles);
     if (detail.kind === 'model' && detail.clips.length === 0) propGlbPaths.add(detail.model);
     if (detail.kind === 'sprite' && sourceFiles.pngPath) {

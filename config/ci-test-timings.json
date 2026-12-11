@@ -460,6 +460,7 @@
       "apps/cli/tests/integration/exportwarn.test.ts": 5447,
       "apps/cli/tests/integration/forestcapture.test.ts#forest": 35684,
       "apps/cli/tests/integration/game.test.ts": 8265,
+      "apps/cli/tests/integration/gameaudio.test.ts": 1870,
       "apps/cli/tests/integration/gifdispose.test.ts": 422,
       "apps/cli/tests/integration/glbstage.test.ts": 250,
       "apps/cli/tests/integration/hooks.test.ts": 9769,
