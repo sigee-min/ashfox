@@ -222,6 +222,7 @@ export const runViewerLeaseTests = async () => {
     // 5. Mounting world first never triggers Studio IBL bake, and framing precedes stage.attachModel
     pmremMetrics.pmremCount = 0;
     pmremMetrics.pmremFromSceneCount = 0;
+    pmremMetrics.pmremFromCubemapCount = 0;
     const worldHost = makeFakeElement('div', metrics);
     const worldCtrl = await mountUrl(
       worldHost,
@@ -230,7 +231,8 @@ export const runViewerLeaseTests = async () => {
     );
     assert.ok(worldCtrl, `world-first mount succeeds (error=${lastErr})`);
     assert.equal(vpA.renderer.getPixelRatio(), 1.5);
-    assert.equal(pmremMetrics.pmremFromSceneCount, 1);
+    assert.equal(pmremMetrics.pmremFromSceneCount, 0);
+    assert.equal(pmremMetrics.pmremFromCubemapCount, 1);
     worldCtrl.dispose();
 
     const viewerSrc = await readFile(path.join(repoRoot, 'scripts/landing/viewer.js'), 'utf8');

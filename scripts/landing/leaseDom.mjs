@@ -274,11 +274,14 @@ export const buildLeaseBundle = async (tempDir) => {
           export const metrics = (globalThis.__ashfoxLeaseTestMetrics ??= {
             pmremCount: 0,
             pmremFromSceneCount: 0,
+            pmremFromCubemapCount: 0,
             pmremDisposeCount: 0,
           });
           export class WebGLRenderer {
             constructor() {
               this.domElement = document.createElement('canvas');
+              this.coordinateSystem = RealThree.WebGLCoordinateSystem;
+              this.xr = { enabled: false };
               this.shadowMap = { enabled: false, autoUpdate: true, needsUpdate: false, type: RealThree.PCFShadowMap };
               this.toneMapping = RealThree.NoToneMapping;
               this.toneMappingExposure = 1;
@@ -313,6 +316,7 @@ export const buildLeaseBundle = async (tempDir) => {
           export class PMREMGenerator {
             constructor() { metrics.pmremCount += 1; }
             fromScene() { metrics.pmremFromSceneCount += 1; return { texture: new RealThree.Texture(), dispose: () => {} }; }
+            fromCubemap() { metrics.pmremFromCubemapCount += 1; return { texture: new RealThree.Texture(), dispose: () => {} }; }
             dispose() { metrics.pmremDisposeCount += 1; }
           }
         `,
