@@ -24,6 +24,7 @@ import {
 } from '../hash';
 import {
   addDiagnostic,
+  implicitEntryImports,
   keyFor,
   parseWorkspaceSource,
   qualified,
@@ -144,7 +145,7 @@ const visitEntryEdge = (
     );
     return false;
   }
-  if (record.alias === null || aliases.has(record.alias)) {
+  if (record.alias !== null && aliases.has(record.alias)) {
     addDiagnostic(
       diagnostics,
       limits,
@@ -156,7 +157,7 @@ const visitEntryEdge = (
     );
     return false;
   }
-  aliases.add(record.alias);
+  if (record.alias !== null) aliases.add(record.alias);
   const target = resolveImport(ref, pkg, record, indexes);
   if ('severity' in target) {
     addDiagnostic(diagnostics, limits, target);
@@ -284,7 +285,7 @@ export const visitEntryNode = (
   if (state === undefined) return false;
   visiting.add(key);
   const localEdges: WorkspaceGraphEdge[] = [];
-  const records = [...state.imports].sort(
+  const records = [...state.imports, ...implicitEntryImports(ref, state.unit, indexes)].sort(
     (a, b) =>
       compareText(a.specifier, b.specifier) || a.source.start.offset - b.source.start.offset,
   );
@@ -329,7 +330,8 @@ export const finalizeEntryCompilation = (
   try {
     const closure = createWorkspaceCompilationClosure(
       root,
-      build,
+      // Implicit dependency edges attest the build, but introduce no lexical symbols.
+      { ...build, edges: build.edges.filter((edge) => edge.alias !== null) },
       snapshot.cache.states,
       snapshot.indexes,
     );

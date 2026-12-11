@@ -1,6 +1,7 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../canonicalJson';
 import { parseAssetSource } from '../program/asset/parse';
+import { implicitStdModules, virtualLibraryLogicalPath } from '../stdlib/resolve';
 import type {
   AssetDeclaration,
   AssetImportDecl,
@@ -139,6 +140,34 @@ const buildParsedImports = (
       }),
     })),
   );
+
+/**
+ * Directory model workspaces include an implicit camera module. Lower-level model
+ * workspaces without a virtual library still compile the geometry alone.
+ * These dependencies have no lexical import alias.
+ */
+export const implicitEntryImports = (
+  ref: NodeRef,
+  unit: AssetSourceUnit,
+  indexes: ReadonlyMap<string, PackageIndex>,
+): readonly WorkspaceParsedImport[] => {
+  if (ref.kind !== 'entry' || unit.kind !== 'asset') return [];
+  const std = indexes.get('std');
+  return implicitStdModules('model')
+    .filter((specifier) => std?.modulesByPath.has(virtualLibraryLogicalPath(specifier)))
+    .map((specifier) => ({
+      packageName: ref.packageName,
+      path: ref.path,
+      specifier,
+      alias: null,
+      source: sourceRefFor(ref.packageName, ref.path, {
+        packageName: ref.packageName,
+        path: ref.path,
+        start: unit.span.start,
+        end: unit.span.end,
+      }),
+    }));
+};
 
 const buildModuleAbi = (
   packageName: string,

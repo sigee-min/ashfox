@@ -2,8 +2,22 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildStandaloneWorkspace, type DirectoryFile } from '@ashfox/engine-core';
-import { compileDirectoryWorkspace } from '../../../../packages/engine-core/tests/support/camera';
+import {
+  buildStandaloneWorkspace,
+  evaluateGlbPerformance,
+  modelPerformanceKind,
+  parseGlbContainer,
+  type DirectoryFile,
+} from '@ashfox/engine-core';
+import {
+  CAMERA_STD_PATH,
+  compileDirectoryWorkspace,
+} from '../../../../packages/engine-core/tests/support/camera';
+import type { GltfDocument } from '../../../../packages/engine-core/src/export/targets/gltf/contract';
+import { readResolvedCamera } from '../../../../library/sdk/spec/camera';
+import { makeTransientSnapshot } from '../../../../packages/asset-build/src/bundle/compile';
+import { inspect } from '../../src/observe/inspect';
+import { prepare } from '../../src/observe/prepare';
 import { BuildFailure, type Artifact } from '../../../../packages/asset-build/src/bundle/contract';
 import * as deliveryContract from '../../../../packages/asset-build/src/bundle/delivery/contract';
 import { modelDeliveryStrategy } from '../../../../packages/asset-build/src/bundle/delivery/model';
@@ -158,6 +172,53 @@ const assertModelAuditOnce = async (): Promise<void> => {
     pairReply.targets.map((t) => [t.targetName, fileHashes(t.files)]),
     pair.map((t, i) => [t.name, fileHashes(expected[i]!.files)]),
   );
+};
+
+const inspectCameraDelivery = async (configuration: string, files: readonly DirectoryFile[]) => {
+  const prepared = prepare(makeTransientSnapshot(configuration, files));
+  const product = prepared.product;
+  assert.ok(product?.kind === 'model' && prepared.project);
+  const delivered = await deliverProductTarget({ name: 'camera_probe', format: 'glb' }, product, {
+    buildKey: prepared.revision,
+    extractLineage: true,
+  });
+  const glb = delivered.files.find((file) => file.path.endsWith('.glb'));
+  assert.ok(glb);
+  const parsed = parseGlbContainer<GltfDocument>(glb.bytes);
+  assert.ok(parsed);
+  const camera = readResolvedCamera(parsed.gltf.extras?.ashfox?.camera);
+  assert.deepEqual(camera, product.camera);
+  const lineage = delivered.lineageTemplate;
+  assert.ok(lineage);
+  assert.equal(lineage.closureHash, prepared.project.build.closureHash);
+  assert.equal(lineage.buildKey, prepared.project.build.buildKey);
+  const kind = modelPerformanceKind(product.model.profile);
+  const performance = evaluateGlbPerformance(glb.bytes, kind);
+  assert.equal(performance.metrics.glbBytes, glb.bytes.byteLength);
+  assert.deepEqual(delivered.performance, performance.metrics);
+  const inspected = await inspect(prepared);
+  assert.ok(inspected && typeof inspected === 'object' && 'performance' in inspected);
+  assert.deepEqual(inspected.performance, performance);
+  return { camera, lineage };
+};
+
+const assertImplicitModelCameraIdentity = async (): Promise<void> => {
+  const { configuration, files, source } = fixture('models', 'wall_lantern');
+  assert.ok(!source.includes('std/core/camera/presets'));
+  const cameraFile = files.find((file) => file.path === CAMERA_STD_PATH);
+  assert.ok(cameraFile);
+  const editedSource = cameraFile.source.replace('fov: ratio = 42;', 'fov: ratio = 43;');
+  assert.notEqual(editedSource, cameraFile.source);
+  const before = await inspectCameraDelivery(configuration, files);
+  const after = await inspectCameraDelivery(
+    configuration,
+    files.map((file) => (file === cameraFile ? { ...file, source: editedSource } : file)),
+  );
+  assert.equal(before.camera.fov, 42);
+  assert.equal(after.camera.fov, 43);
+  assert.notEqual(before.lineage.closureHash, after.lineage.closureHash);
+  assert.notEqual(before.lineage.buildKey, after.lineage.buildKey);
+  assert.equal(before.lineage.productHash, after.lineage.productHash);
 };
 
 const assertSpriteAuditOnce = async (): Promise<void> => {
@@ -424,6 +485,7 @@ const assertClosedAuditedHandle = async (): Promise<void> => {
 
 (async () => {
   await assertModelAuditOnce();
+  await assertImplicitModelCameraIdentity();
   await assertSpriteAuditOnce();
   await assertVfxAuditOnce();
   await assertFailingGatesStopBeforeExport();

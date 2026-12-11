@@ -390,7 +390,7 @@ const buildModelWorkspace = (
   const sources = expanded.files.filter(
     (f) =>
       !effectiveOutput.nonModelPaths.has(f.path) &&
-      !excludedCustom.has(f.path) &&
+      (!excludedCustom.has(f.path) || modelReachable.has(f.path)) &&
       (!isStdLibraryLogicalPath(f.path) || modelReachable.has(f.path)),
   );
   const manifest = modelManifest(expanded.config, effectiveOutput, sources);
@@ -478,13 +478,15 @@ export const compileModels = (
   if (!sealed.ok) return mapModelDiagnostics(sealed.diagnostics);
   const checked = compileWorkspaceCandidate(sealed.value, {}, true);
   if (!checked.ok) return mapModelDiagnostics(checked.diagnostics);
+  const cameraPath = virtualLibraryLogicalPath(CAMERA_STD_MODULE);
+  const cameraSource = checked.workspace.files.find((file) => file.path === cameraPath)?.source;
   return pushModelProducts(
     checked,
     expanded.modelEntries,
     expanded.filesByPath,
     moduleAliases,
     output,
-    createCameraResolver(filesByPath.get(virtualLibraryLogicalPath(CAMERA_STD_MODULE))?.source),
+    createCameraResolver(cameraSource),
     expanded.originPaths,
     expanded.damageStates,
   );

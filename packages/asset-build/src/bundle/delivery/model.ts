@@ -3,7 +3,6 @@ import {
   evaluateAssetQuality,
   exportProductionProjectResolved,
   formatDeliveryGateFailure,
-  hasHooksContent,
   javaBlockModelOptions,
   modelPerformanceKind,
   openCompiledModelProject,
@@ -30,7 +29,7 @@ export const openModelProject = (
   revision: string,
 ): OpenedProject => {
   const opened = openCompiledModelProject(product, {
-    id: 'cli',
+    id: product.model.name,
     revision,
     createdAt: '2000-01-01T00:00:00.000Z',
   });
@@ -95,25 +94,12 @@ const compileModelArtifacts = async (
   const opened = context.resolveModelProject
     ? context.resolveModelProject(product)
     : openModelProject(product, context.buildKey);
-  const gltfOptions =
-    target.format === 'glb'
-      ? {
-          camera: product.camera,
-          ...(hasHooksContent(product.hooks) ? { hooks: product.hooks } : {}),
-          ...(product.telemetry?.rigContract !== undefined
-            ? { rigContract: product.telemetry.rigContract }
-            : {}),
-          ...(product.telemetry?.rigSockets !== undefined
-            ? { rigSockets: product.telemetry.rigSockets }
-            : {}),
-        }
-      : {};
   const bundle = await exportProductionProjectResolved(
     opened.project,
     modelAdapterForTarget(target),
     {
       resolveBlob: canonicalTextureResolver(opened.project.document),
-      ...gltfOptions,
+      ...(target.format === 'glb' ? { compiledModel: product } : {}),
     },
   );
   return collectBundleArtifacts(
