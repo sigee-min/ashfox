@@ -71,7 +71,8 @@ const checkTrace = (trace: readonly string[]): void => {
   );
   assert.ok(trace.indexOf('world chunks 4/4') < trace.indexOf('prepared'), trace.join('\n'));
   assert.ok(trace.indexOf('world compiled') < trace.indexOf('browser start'), trace.join('\n'));
-  assert.ok(trace.indexOf('browser ready') < trace.indexOf('prepared'), trace.join('\n'));
+  assert.ok(trace.indexOf('browser start') < trace.indexOf('world chunks 4/4'), trace.join('\n'));
+  assert.ok(trace.indexOf('browser ready') < trace.indexOf('payload loaded'), trace.join('\n'));
   for (const stage of [
     'browser start',
     'browser ready',
@@ -270,11 +271,23 @@ const checkChromeUnavailableAndPrecedence = async (world: string, root: string):
 
   assert.equal(topRes.status, 0, topRes.stdout + topRes.stderr);
   assert.ok(decodePngBytesRgba(fs.readFileSync(topOut)), 'top_map renders without Chrome');
-  assert.equal(multiRes.status, 2, multiRes.stdout + multiRes.stderr);
-  assert.equal(parseLastErrorJson(multiRes.stderr).error.code, 'observe.view');
+  assert.equal(multiRes.status, 3, multiRes.stdout + multiRes.stderr);
+  assert.deepEqual(parseLastErrorJson(multiRes.stderr), browserErr);
   assert.ok(!fs.existsSync(multiOut));
   assert.equal(argsRes.status, 2, argsRes.stdout + argsRes.stderr);
   assert.equal(parseLastErrorJson(argsRes.stderr).error.code, 'observe.arguments');
+};
+
+const checkCpuBeforeBrowserFailure = async (world: string, root: string): Promise<void> => {
+  const output = path.join(root, 'cpu-first-no-chrome');
+  const result = await runCliEnv(
+    ['render', world, '--view', 'top_map', '--view', 'east', '--output', output],
+    { ASHFOX_CHROME_PATH: path.join(root, 'missing-chrome') },
+  );
+  assert.equal(result.status, 3, result.stdout + result.stderr);
+  assert.equal(parseLastErrorJson(result.stderr).error.code, 'capture.browser');
+  assert.deepEqual(fs.readdirSync(output), ['top_map.png']);
+  assert.ok(decodePngBytesRgba(fs.readFileSync(path.join(output, 'top_map.png'))));
 };
 
 type BlockedStage = 'warmup' | 'capture';
@@ -387,6 +400,7 @@ const runTests = async (): Promise<void> => {
     await checkUsageErrors(world, root);
     await checkDistinctSets(world);
     await checkChromeUnavailableAndPrecedence(world, root);
+    await checkCpuBeforeBrowserFailure(world, root);
     const output = path.join(root, 'views');
     const eastWetSingle = path.join(root, 'east_wet.png');
     const topMapSingle = path.join(root, 'top_map.png');

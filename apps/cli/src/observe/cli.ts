@@ -285,7 +285,6 @@ export const runMediaCommand = async (
     );
     const equipment = await resolveRenderEquipment(input, executable, signal);
     const asset = equipment ? { ...prepared, equipment } : prepared;
-    if (!input.equipment && prepared.worldView?.bundles.size) await warmup.ready;
     assertObservationActive(signal);
     void traceRender('prepared');
     for (const view of parsed.views) {

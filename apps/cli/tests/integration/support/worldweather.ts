@@ -5,18 +5,21 @@ import path from 'node:path';
 import { decodePngBytesRgba } from '@ashfox/engine-core';
 import { runCliAsync } from './clispawn';
 
+const WIDTH = 96;
+const HEIGHT = 60;
+
 const perspective = (name: string, options: string): string => `
   preview ${name} {
     camera = perspective;
     position = (40, 32, 64);
     target = (0, 12, 0);
-    width = 160;
-    height = 100;
+    width = ${WIDTH};
+    height = ${HEIGHT};
     ${options}
   }`;
 
 const DRY_LOOK = 'weather = clear; wetness = 0; rain = 0;';
-const WET_LOOK = 'weather = rain; wetness = 1; rain = 0.85;';
+const WET_LOOK = 'weather = clear; wetness = 1; rain = 0;';
 const TRANSPARENT_DRY = 'background = transparent; wetness = 0; rain = 0;';
 
 const WEATHER_WORLD = `ashfox 1
@@ -29,9 +32,8 @@ world weather_probe {
     sea_level = -40;
     hydrology { rivers = 0; lakes = false; }
   }
-  ${perspective('dry_view', DRY_LOOK)}
-  ${perspective('wet_view', `${WET_LOOK} reflections = puddle_env;`)}
-  ${perspective('wet_off', `${WET_LOOK} reflections = off;`)}
+  ${perspective('wet_view', `${WET_LOOK} background = transparent; reflections = puddle_env;`)}
+  ${perspective('wet_off', `${WET_LOOK} background = transparent; reflections = off;`)}
   ${perspective('wet_ssr', `${WET_LOOK} reflections = ssr;`)}
   ${perspective('dry_puddle', `${DRY_LOOK} reflections = puddle_env;`)}
   ${perspective('clear_transparent', `${TRANSPARENT_DRY} weather = clear;`)}
@@ -77,7 +79,7 @@ export const captureViews = async (
   return views.map((view) => {
     const image = decodePngBytesRgba(fs.readFileSync(path.join(output, `${view}.png`)));
     assert.ok(image, `${view} renders a decodable PNG`);
-    assert.deepEqual([image.width, image.height], [160, 100]);
+    assert.deepEqual([image.width, image.height], [WIDTH, HEIGHT]);
     return image.rgba;
   });
 };

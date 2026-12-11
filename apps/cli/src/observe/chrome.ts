@@ -23,6 +23,7 @@ interface Reply {
 export class ChromeRenderer {
   private child?: ChildProcess;
   private closing?: Promise<void>;
+  private warmupResult?: Promise<void>;
   private shutdown?: () => Promise<void>;
   private profile?: string;
   private pipe?: Writable;
@@ -60,7 +61,20 @@ export class ChromeRenderer {
       timer: ReturnType<typeof setTimeout>;
     }
   >();
+  warmup(): void {
+    const result = (this.warmupResult ??= this.start());
+    // The first capture that needs Chrome reports startup failures.
+    void result.catch(() => {});
+  }
   async start(): Promise<void> {
+    if (this.warmupResult) {
+      try {
+        await this.warmupResult;
+      } finally {
+        this.warmupResult = undefined;
+      }
+      return;
+    }
     if (this.closing) await this.closing;
     if (this.child) return;
     const executable = findChromeExecutable();
