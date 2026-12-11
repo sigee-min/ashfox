@@ -133,8 +133,10 @@ export function resolveWorldAtmoStage(
   const horizonColor = s?.horizonColor || tuning.fallbackHorizonColor;
   const rawFog = s?.fogColor || atmosphere?.fogColor || tuning.fallbackFogColor;
   const amb = s?.ambientRgb ?? tuning.fallbackAmbientRgb;
+  const stage = s?.stage || worldState?.defaultStage || 'noon';
+  const anchorLook = !worldState?.defaultStage || stage === worldState.defaultStage;
   return {
-    stage: s?.stage || worldState?.defaultStage || 'noon',
+    stage,
     skyColor,
     horizonColor,
     fogColor: mixSrgbHex(rawFog, horizonColor, 0.32),
@@ -150,10 +152,11 @@ export function resolveWorldAtmoStage(
       atmosphere?.sunElevationDeg,
       tuning.fallbackSunElevationDeg,
     ),
-    sunKeyRgb: atmosphere?.sunKeyRgb ?? DEFAULT_SUN_KEY_RGB,
-    skyBounceRgb: atmosphere?.skyBounceRgb ?? DEFAULT_SKY_BOUNCE_RGB,
-    groundBounceRgb: atmosphere?.groundBounceRgb ?? DEFAULT_GROUND_BOUNCE_RGB,
-    exposureEv: atmosphere?.exposureEv ?? DEFAULT_EXPOSURE_EV,
+    sunKeyRgb: (anchorLook ? atmosphere?.sunKeyRgb : undefined) ?? DEFAULT_SUN_KEY_RGB,
+    skyBounceRgb: (anchorLook ? atmosphere?.skyBounceRgb : undefined) ?? DEFAULT_SKY_BOUNCE_RGB,
+    groundBounceRgb:
+      (anchorLook ? atmosphere?.groundBounceRgb : undefined) ?? DEFAULT_GROUND_BOUNCE_RGB,
+    exposureEv: (anchorLook ? atmosphere?.exposureEv : undefined) ?? DEFAULT_EXPOSURE_EV,
     blockLightRgb: atmosphere?.blockLightRgb ?? DEFAULT_BLOCK_LIGHT_RGB,
     nightEmissiveGain: atmosphere?.nightEmissiveGain ?? DEFAULT_NIGHT_EMISSIVE_GAIN,
     cloudCoverage: atmosphere?.clouds.coverage ?? DEFAULT_CLOUD_COVERAGE,

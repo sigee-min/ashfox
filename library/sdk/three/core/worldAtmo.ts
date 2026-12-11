@@ -1145,7 +1145,7 @@ export function createAshfoxWorldAtmosphere(
   const applyStage = (plain: AshfoxWorldTimeStage, weatherMult = 1): void => {
     const meta = readWorldAtmoMeta(worldRoot);
     const resolved = resolveWorldAtmoStage(
-      { timeStages: [plain], defaultStage: plain.stage },
+      { timeStages: [plain], defaultStage: meta?.worldState?.defaultStage ?? plain.stage },
       plain.stage,
       tuning,
       meta?.atmosphere,

@@ -403,6 +403,35 @@ const assertLookDrivenSunIblExposure = (): void => {
       bakedGrounds[2]!.r > bakedGrounds[0]!.r,
       'PMREM sky IBL ground hemisphere tinted by look groundBounceRgb',
     );
+    // Switching a golden_hour look to non-anchor noon restores canonical daylight sun/exposure
+    // so the physical Rayleigh sky stays blue rather than orange-tinted.
+    const switchScene = new THREE.Scene();
+    const switchRoot = new THREE.Group();
+    switchRoot.userData.worldMeta = {
+      size: 256,
+      worldState: { defaultStage: 'golden_hour', timeStages: [NOON, GOLDEN, NIGHT] },
+      atmosphere: baseAtmosphere({
+        preset: 'golden_hour',
+        sunElevationDeg: 16,
+        sunKeyRgb: [1.08, 0.837, 0.449],
+        groundBounceRgb: [138, 111, 79],
+        exposureEv: -0.5,
+      }),
+    };
+    const switchRenderer = makeRenderer();
+    const switchAtmo = createAshfoxWorldAtmosphere(switchScene, switchRenderer);
+    switchAtmo.attach(switchRoot, new THREE.PerspectiveCamera(46, 1.5, 0.25, 500));
+    switchAtmo.setEnabled(true);
+    const goldenSkySun = switchAtmo.getSunColor().clone();
+    switchAtmo.setStage(NOON, { bake: true });
+    const noonSkySun = switchAtmo.getSunColor().clone();
+    assert.ok(goldenSkySun.b < 0.5, 'anchor golden_hour keeps warm orange sun');
+    assert.ok(noonSkySun.b > 0.7, 'non-anchor noon restores neutral daylight sun for blue sky');
+    assert.ok(
+      Math.abs(switchRenderer.toneMappingExposure - computeExposureFromEv(0)) < 1e-6,
+      'non-anchor stage resets exposure to neutral EV',
+    );
+    switchAtmo.dispose();
   } finally {
     THREE.PMREMGenerator.prototype.fromScene = origFromScene;
   }
