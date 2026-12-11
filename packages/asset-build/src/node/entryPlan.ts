@@ -1,10 +1,8 @@
-import { AUDIO_POLICY, SoundError, soundRecipeBudget } from '@ashfox/audio-core';
+import { SoundError, soundRecipeBudget } from '@ashfox/audio-core';
 import {
-  ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
-  SPRITE_POLICY,
   assertSoundWorkspaceBudget,
-  canonicalJsonString,
   checkWorkspaceModularity,
+  computeDirectoryBuildIdentity,
   readDirectoryWorkspace,
   validateWorkspaceLayout,
   validateAssetDeclarations,
@@ -363,20 +361,7 @@ const resolveBuildIdentityCached = (
   const key = `buildid-${digest(configuration)}-${filesDigest}-${cache.fingerprint}`;
   const hit = readCacheJson(cache, key, cacheJson.buildIdentity);
   if (hit) return hit;
-  const sourceHash = `sha256:${digest(
-    canonicalJsonString({
-      config,
-      files: [...files].sort((a, b) => compareText(a.path, b.path)),
-    }),
-  )}`;
-  const buildKey = `sha256:${digest(
-    sourceHash +
-      SPRITE_POLICY +
-      AUDIO_POLICY +
-      ASHFOX_WORKSPACE_COMPILER_FINGERPRINT +
-      ':directory-v2',
-  )}`;
-  const identity = { sourceHash, buildKey };
+  const identity = computeDirectoryBuildIdentity(config, files);
   writeCacheJson(cache, key, identity);
   return identity;
 };
