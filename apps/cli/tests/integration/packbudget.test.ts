@@ -145,6 +145,7 @@ const finalize = (
     fileHashByPath: new Map(),
   };
   const resolved: ResolvedBuildEntry = {
+    state: 'built',
     entry,
     productKind: 'sprite',
     metadata: { width: 64, height: 64, profile: 'item' },
