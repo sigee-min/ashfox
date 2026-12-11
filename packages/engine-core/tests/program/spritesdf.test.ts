@@ -311,10 +311,70 @@ assert.deepEqual(
     pngHash: curveBuilt.products[0]!.receipt.pngHash,
   },
   {
-    productHash: 'sha256:2efdfc372cd87e0faf540b08daec9c85f7a1a78c02df6b5d1b9e9bc8f0ec72d4',
-    pngHash: 'sha256:1d4a45486580b2810091a950a803f694d6daa5d0baee87b5dfb641c99eca148b',
+    productHash: 'sha256:ce0cb680a93c75558a11e4fe4c7d49a809b12bbf58b6306e6f8f93032aae95a2',
+    pngHash: 'sha256:10926ff7b505a272e5c629ab286e57ae3f11b45fe535b74b78308a091570fb8b',
   },
 );
+
+const renderRoundPart = (material: 'gold' | 'steel', at: Point, scale: number) => {
+  const built = compileSpriteDocument(
+    {
+      masks: [
+        {
+          id: 'round_plate',
+          width: 24,
+          height: 24,
+          mirror: 'none',
+          shapes: [{ mode: 'add', shape: { kind: 'rect', x: 2, y: 2, width: 20, height: 20 } }],
+        },
+      ],
+      materials: [
+        { id: 'steel', ramp: { mode: 'auto', base: '#7b93a8', preset: 'metal' } },
+        { id: 'gold', ramp: { mode: 'auto', base: '#d8a642', preset: 'warm' } },
+      ],
+      item: {
+        id: 'round_part_mask_space',
+        canvas: [128, 128],
+        profile: 'item',
+        layers: [
+          {
+            id: 'part',
+            op: 'part',
+            mask: 'round_plate',
+            at,
+            scale,
+            mirror: 'none',
+            material,
+            shade: roundShade(material === 'gold' ? 'gold' : 'metal'),
+          },
+        ],
+      },
+    },
+    'round_part_mask_space.ashfox',
+  );
+  if (!built.ok) throw new Error(JSON.stringify(built.diagnostics));
+  const rgba = built.products[0]!.raster.rgba.copy();
+  return (localX: number, localY: number) => {
+    const x = at[0] + (localX + 0.5) * scale - 0.5;
+    const y = at[1] + (localY + 0.5) * scale - 0.5;
+    const offset = (y * 128 + x) * 4;
+    return Array.from(rgba.subarray(offset, offset + 4));
+  };
+};
+
+for (const material of ['gold', 'steel'] as const) {
+  const unit = renderRoundPart(material, [6, 8], 1);
+  const scaled = renderRoundPart(material, [12, 14], 3);
+  for (const [x, y] of [
+    [6, 6],
+    [12, 12],
+    [17, 15],
+  ] as const) {
+    const expected = unit(x, y);
+    assert.equal(expected[3], 255);
+    assert.deepEqual(scaled(x, y), expected);
+  }
+}
 
 // Rotation trig runs O(1) per shape placement regardless of canvas size (64x64 vs 128x128).
 const trigShapes: readonly ShapeSpec[] = [
