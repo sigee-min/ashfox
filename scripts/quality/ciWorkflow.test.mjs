@@ -385,6 +385,17 @@ withController(({ execute, temp }) => {
 // Static task selection is driven solely by classifier `static_tasks`, with fail-closed validation.
 const staticTasks = parallelChecks.GROUPS.static;
 parallelChecks.assertStaticTaskInputs(staticTasks);
+// Deadcode discovers executable entrypoints from the canonical runner's literal paths.
+const runnerSource = readFileSync(path.join(ROOT, 'scripts/quality/runParallelChecks.js'), 'utf8');
+assert.ok(
+  classifyStaticTasks(['scripts/quality/runParallelChecks.js']).staticTasks.includes('deadcode'),
+);
+for (const task of staticTasks.filter((task) => !task.bin)) {
+  assert.ok(
+    runnerSource.includes(`'${task.args[0]}'`),
+    `${task.name} must declare its executable path literally for deadcode reachability`,
+  );
+}
 assert.throws(
   () => parallelChecks.assertStaticTaskInputs([...staticTasks, { name: 'orphan', inputs: {} }]),
   /missing declared inputs: orphan/,
