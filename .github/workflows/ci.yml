@@ -315,6 +315,9 @@ jobs:
         with:
           name: cli-dist
           path: apps/cli/dist
+      - name: Install pinned native wire toolchains for the LPT owner
+        if: env.PLANNED == 'true'
+        run: bash .github/scripts/native-wire.sh "${{ matrix.shard }}"
       - name: Locate Chrome
         if: env.PLANNED == 'true'
         run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
