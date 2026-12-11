@@ -475,6 +475,7 @@
       "apps/cli/tests/integration/onboarding.test.ts": 26318,
       "apps/cli/tests/integration/outputintegrity.test.ts": 6322,
       "apps/cli/tests/integration/packaudio.test.ts": 8606,
+      "apps/cli/tests/integration/packbudget.test.ts": 3894,
       "apps/cli/tests/integration/packs.test.ts": 9034,
       "apps/cli/tests/integration/perfcaching.test.ts": 74477,
       "apps/cli/tests/integration/readbudget.test.ts": 10336,

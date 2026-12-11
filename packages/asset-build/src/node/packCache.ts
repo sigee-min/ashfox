@@ -1,5 +1,6 @@
 import type { DirectoryExport, DirectoryPack } from '@ashfox/engine-core';
 import { compareText } from '@ashfox/internal-contracts';
+import { assertAssetArtifactBudget } from '../bundle/budget';
 import type { Artifact, CatalogAsset, LoopAudioMetadata, PackEncoder } from '../bundle/contract';
 import { compilePack } from '../packs/compile';
 import { defaultGlbStageTransform } from '../packs/game/glbStage';
@@ -157,11 +158,13 @@ export const compileNodePackWithCache = async (
   const key = packCacheKey(pack, assetsById, usesVorbis, cache);
   const cached = readCacheBinary(cache, key, validatePackEntry);
   if (cached) {
-    return cached.meta.files.map((entry, idx) => ({
+    const files = cached.meta.files.map((entry, idx) => ({
       path: entry.path,
       bytes: cached.blobs[idx]!,
       sha256: entry.sha256,
     }));
+    assertAssetArtifactBudget(files, artifacts.length, 0, pack.name);
+    return files;
   }
   const encoder = usesVorbis
     ? wrapEncoderWithCache(getEncoder, VORBIS_FINGERPRINT, cache)

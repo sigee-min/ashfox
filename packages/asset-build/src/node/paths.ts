@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { assertBundleFileCount } from '../bundle/budget';
 import { BuildFailure } from '../bundle/contract';
 import { safeRelative } from '../shared/path';
 export const contained = (root: string, relative: string): string => {
@@ -59,7 +60,7 @@ const collectDirectoryFiles = (directory: string, relative: string, found: strin
     if (entry.isDirectory()) collectDirectoryFiles(directory, next, found);
     else if (entry.isFile()) found.push(next);
     else throw new BuildFailure('output.special-file', next, 3);
-    if (found.length > 8192) throw new BuildFailure('output.budget', 'Too many files', 3);
+    assertBundleFileCount(found.length, directory);
   }
 };
 

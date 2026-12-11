@@ -183,5 +183,5 @@ export const compileJavaPack = async (
   }
   for (const [namespace, events] of sounds)
     writer.addJson(`assets/${namespace}/sounds.json`, Object.fromEntries(events));
-  return archivePack(pack.name, 'resource-pack', pack.archive, writer.files);
+  return archivePack(pack.name, 'resource-pack', pack.archive, writer.files, artifacts.length);
 };

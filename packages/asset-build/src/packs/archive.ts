@@ -1,14 +1,25 @@
-import { compareText, deterministicZipEntries } from '@ashfox/internal-contracts';
+import { compareText, deterministicZipEntries, encodeUtf8 } from '@ashfox/internal-contracts';
 import { zipSync, type Zippable } from 'fflate';
+import { assertAssetArtifactBudget, assertBundleFileSize } from '../bundle/budget';
 import { BuildFailure, type Artifact } from '../bundle/contract';
 import { safeRelative } from '../shared/path';
+// Stored ZIP: local header (30), central directory header (46), two UTF-8 names,
+// and one end-of-central-directory record (22). No extras, comments or data descriptors.
+const storedZipSize = (files: readonly Artifact[]): number =>
+  files.reduce(
+    (size, file) => size + 76 + 2 * encodeUtf8(file.path).length + file.bytes.byteLength,
+    22,
+  );
+
 /** Stable folder and optional ZIP; no host paths or timestamps in archive bytes. */
 export const archivePack = (
   name: string,
   root: string,
   archive: boolean,
   files: readonly Artifact[],
+  precedingAssetFiles: number,
 ): readonly Artifact[] => {
+  assertAssetArtifactBudget(files, precedingAssetFiles, archive ? 1 : 0, name);
   const ordered = [...files].sort((a, b) => compareText(a.path, b.path)),
     paths = new Set<string>();
   for (const file of ordered) {
@@ -26,11 +37,7 @@ export const archivePack = (
       parts.pop();
     }
   }
-  if (
-    ordered.length > 8192 ||
-    ordered.reduce((size, f) => size + f.bytes.length, 0) > 256 * 1024 * 1024
-  )
-    throw new BuildFailure('pack.budget', name);
+  if (archive) assertBundleFileSize(storedZipSize(ordered), `${name}.zip`);
   const result = ordered.map((f) => ({ path: `${root}/${f.path}`, bytes: f.bytes }));
   if (archive) {
     const entries: Zippable = deterministicZipEntries(

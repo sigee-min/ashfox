@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { assertPublicationBudget } from '../bundle/budget';
 import { BuildFailure, type CompiledBundle, type Snapshot } from '../bundle/contract';
 import { BUNDLE_CURRENT, BUNDLE_OUTPUT_OWNER } from '../bundle/receipt';
 import { digest, json } from '../shared/digest';
@@ -166,6 +167,7 @@ const publishSdkAndCurrent = (output: string, bundle: CompiledBundle): readonly 
 
 /** Mirrors are immutable; only the build directory owns the publication pointer. */
 export const publishBundle = (snapshot: Snapshot, bundle: CompiledBundle) => {
+  assertPublicationBudget(bundle.artifacts, snapshot.config.build.directory);
   const output = contained(snapshot.root, snapshot.config.build.directory);
   noLinks(path.join(output, 'bundles'));
   fs.mkdirSync(path.join(output, 'bundles'), { recursive: true });
