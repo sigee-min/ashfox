@@ -270,6 +270,7 @@
       "packages/engine-core/tests/program/sprite.test.ts": 745,
       "packages/engine-core/tests/program/spriteauthority.test.ts": 2053,
       "packages/engine-core/tests/program/spritebudget.test.ts": 698,
+      "packages/engine-core/tests/program/spriteevidence.test.ts": 1324,
       "packages/engine-core/tests/program/spritegeometry.test.ts": 250,
       "packages/engine-core/tests/program/spriteshade.test.ts": 2215,
       "packages/engine-core/tests/program/spritesurface.test.ts": 520,

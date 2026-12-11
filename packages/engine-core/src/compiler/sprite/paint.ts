@@ -303,9 +303,19 @@ const createStageCanvas = (
   };
 };
 
+const finalizeEvidence = (
+  slots: (SpritePixelEvidence | null)[],
+): readonly (SpritePixelEvidence | null)[] => {
+  for (let i = 0; i < slots.length; i += 1) {
+    const entry = slots[i];
+    if (entry && !Object.isFrozen(entry)) Object.freeze(entry);
+  }
+  return Object.freeze(slots);
+};
+
 const finalizeFinalStage = (canvas: Canvas, doc: SpriteDocument) => ({
   raster: floatRgbaToCanonicalRaster(canvas.rgba, canvas.width, canvas.height),
-  evidence: Object.freeze(canvas.evidence!.map((e) => e && Object.freeze(e))),
+  evidence: finalizeEvidence(canvas.evidence!),
   telemetry: finishTelemetry(canvas.telemetry!, doc, canvas.rgba),
 });
 
