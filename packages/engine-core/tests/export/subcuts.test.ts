@@ -8,6 +8,8 @@ import type {
   WorldCompiledSettlement,
   WorldProduct,
 } from '../../src/compiler/world/contract';
+import type { GltfDocument } from '../../src/export/targets/gltf/contract';
+import { parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import {
   collectMergedCaveAndBasementIntervals,
   collectVaultCutsAtPoint,
@@ -18,6 +20,7 @@ import {
   type WorldChunkArtifact,
 } from '../../src/export/targets/gltf/world/worldGltf';
 import { parseWorldSource } from '../../src/project/world';
+import { DEFAULT_ASHFOX_SETTINGS } from '../../src/settings';
 import { compileTestWorld } from '../support/world';
 import { queryChunkWetExposure, SCATTER_WET_PROBE_Y } from '../../../../library/sdk/spec/wetness';
 import { decodeAshfoxSubSpans } from '../../../../library/sdk/three/core/worldSubQuery';
@@ -162,6 +165,10 @@ const repeatedProduct: WorldProduct = {
 const repeatedChunks = [1, 0]
   .map((cx) => buildWorldChunkArtifact(repeatedProduct, cx, 0))
   .reverse();
+assert.deepEqual(
+  product.water.map(({ id, kind }) => ({ id, kind })),
+  [{ id: 'sea', kind: 'ocean' }],
+);
 for (const [i, chunk] of chunks.entries()) {
   const repeated = repeatedChunks[i]!;
   assert.equal(Buffer.compare(chunk.glbBytes, repeated.glbBytes), 0, 'GLB bytes');
@@ -194,11 +201,20 @@ for (const [i, chunk] of chunks.entries()) {
       assert.equal(accessor.normalized, true);
     }
   }
+  const waterMaterials = materials.filter((mat) => mat.extras?.ashfoxWater);
+  assert.ok(waterMaterials.length);
+  for (const mat of waterMaterials) {
+    assert.deepEqual(mat.extras?.ashfoxWater, {
+      bodyIndex: 0,
+      flowSpeed: DEFAULT_ASHFOX_SETTINGS.water.flowSpeed,
+    });
+  }
 }
 // Grass-side relief uses the full soil depth (0.02m) in the serialized POM array.
 // Exact-affine `_LIGHT_BAKE` splits and compatible AO runs (#692) change the terrain GLB layout.
 // Canonical surface layers add terrain material extras to each chunk GLB (#796).
 // Sheltered water now serializes separate cave sky access and above-ground rain exposure.
+// Water materials carry only the resolved body index and flow speed (#1174).
 assert.deepEqual(chunks.map(digestChunk), [
   'aa92aa1d65ddd354b66d8d900af7cef1c110ee9021d12a0d27dd8af7912ca079',
   'd10620708b54d3047778c45a750ee097b5d89a0717a988f8093c5728f469eabc',
