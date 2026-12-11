@@ -137,12 +137,42 @@ const emitQuads = (
   return count;
 };
 
+const isEligibleNonFullCell = (
+  ctx: LodCtx,
+  idx: number,
+  x: number,
+  y: number,
+  z: number,
+): boolean => {
+  const v = ctx.grid.voxels[idx]!;
+  if (v <= 0 || ctx.grid.customTags[idx] !== null) return false;
+  const desc = ctx.descs[v]!;
+  if (desc.shape === 'full' || desc.furniture || desc.zone === 'interior') return false;
+  return !isInsideEnclosedRoom(ctx.grid, x, y, z);
+};
+
+const isEligibleStairCell = (
+  ctx: LodCtx,
+  vis: Uint8Array,
+  idx: number,
+  x: number,
+  y: number,
+  z: number,
+  expectedVoxel?: number,
+): boolean => {
+  if (vis[idx] !== 0) return false;
+  const v = ctx.grid.voxels[idx]!;
+  if (expectedVoxel !== undefined && v !== expectedVoxel) return false;
+  return isEligibleNonFullCell(ctx, idx, x, y, z) && ctx.descs[v]!.shape === 'stair';
+};
+
 const stairLen = (ctx: LodCtx, vis: Uint8Array, pos: P3, v: number, ax: boolean) => {
   const [w, _h, d] = ctx.grid.size;
+  const [dx, dz] = ax ? [1, 0] : [0, 1];
   let len = 1;
-  while ((ax ? pos[0] + len : pos[0]) < w && (ax ? pos[2] : pos[2] + len) < d) {
-    const nIdx = (pos[1] * d + (ax ? pos[2] : pos[2] + len)) * w + (ax ? pos[0] + len : pos[0]);
-    if (vis[nIdx] !== 0 || ctx.grid.voxels[nIdx] !== v) break;
+  for (let nx = pos[0] + dx, nz = pos[2] + dz; nx < w && nz < d; nx += dx, nz += dz) {
+    const nIdx = (pos[1] * d + nz) * w + nx;
+    if (!isEligibleStairCell(ctx, vis, nIdx, nx, pos[1], nz, v)) break;
     vis[nIdx] = 1;
     len += 1;
   }
@@ -168,7 +198,7 @@ const pushWedge = (
 };
 
 const emitStair = (ctx: LodCtx, vis: Uint8Array, idx: number, pos: P3) => {
-  if (vis[idx] !== 0) return 0;
+  if (!isEligibleStairCell(ctx, vis, idx, pos[0], pos[1], pos[2])) return 0;
   vis[idx] = 1;
   const v = ctx.grid.voxels[idx]!;
   const [desc, st, [w, _h, d]] = [ctx.descs[v]!, ctx.states[v]!, ctx.grid.size];
@@ -235,13 +265,12 @@ const nonFullSpec = (ctx: LodCtx, pos: P3, desc: BlockDescriptor, st: CachedBloc
 /** Emits simplified non-full exterior geometry (stairs, panes, doors, slabs, walls) at `idx`. */
 export const emitNonFull = (ctx: LodCtx, vis: Uint8Array, idx: number): number => {
   const v = ctx.grid.voxels[idx]!;
-  if (v <= 0 || ctx.grid.customTags[idx] !== null) return 0;
-  const desc = ctx.descs[v]!;
-  if (desc.shape === 'full' || desc.furniture || desc.zone === 'interior') return 0;
+  if (v <= 0 || ctx.descs[v]!.shape === 'full') return 0;
   const [w, _h, d] = ctx.grid.size;
   const pos: P3 = [idx % w, Math.floor(idx / (w * d)), Math.floor(idx / w) % d];
-  if (isInsideEnclosedRoom(ctx.grid, pos[0], pos[1], pos[2])) return 0;
+  const desc = ctx.descs[v]!;
   if (desc.shape === 'stair') return emitStair(ctx, vis, idx, pos);
+  if (!isEligibleNonFullCell(ctx, idx, pos[0], pos[1], pos[2])) return 0;
   const nf = nonFullSpec(ctx, pos, desc, ctx.states[v]!);
   return nf ? emitQuads(ctx, pos, nf.layer, nf.tile, nf.dirs, nf.spec) : 0;
 };
