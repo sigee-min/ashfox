@@ -214,6 +214,7 @@ structure s {
   set { at = (1b, 1b, 1b); block = pillar; facing = north; }
   set { at = (5b, 1b, 1b); block = pillar; facing = east; }
   set { at = (1b, 1b, 5b); block = pillar; facing = south; }
+  set { at = (5b, 1b, 5b); block = pillar; facing = west; }
   set { at = (1b, 1b, 3b); block = fence; }
   set { at = (2b, 1b, 3b); block = fence; }
   set { at = (2b, 2b, 2b); block = stair; facing = east; }
@@ -227,7 +228,21 @@ structure s {
     relativePosix,
   );
   assert.ok(built.bakedMesh.rawFaceCount > built.bakedMesh.mergedQuadCount);
-  assert.equal(built.bakedMesh.instances.length, 3);
+  const rotations = (mesh: typeof built.bakedMesh) => mesh.instances.map((i) => i.rotation);
+  assert.deepEqual(rotations(built.bakedMesh), [0, 270, 180, 90]);
+  assert.ok(built.lodLevels);
+  assert.deepEqual(rotations(built.lodLevels.lod1), [0, 270, 180, 90]);
+  assert.equal(built.lodLevels.lod2.instances.length, 0);
+  const mountSrc = `ashfox 1 structure mounted { import "./wall_lantern.ashfox" as rp; size = (9b, 7b, 9b); palette { stone = "minecraft:stone_bricks"; lamp = asset(rp, "minecraft:lantern[hanging=false]"); }
+  floor f { y = 0b; height = 5b; room r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = stone; wall = stone; ceiling = stone; interior { dna { arch = rustic; organic = 0; }
+  mount a { asset = lamp; at = (3, 1, 3); facing = east; rotation_deg = 90; } mount b { asset = lamp; at = (5, 1, 5); facing = north; rotation_deg = -90; } } } } }`;
+  const mounted = compileStructureUnits(
+    's.ashfox',
+    new Map([['s.ashfox', parseStructureSource(mountSrc, 's.ashfox')]]),
+    { 's.ashfox#rp': pillarModel },
+    relativePosix,
+  );
+  assert.deepEqual(rotations(mounted.bakedMesh), [180, 90]);
   assert.ok(
     built.grid.states.some((s) => s.includes('minecraft:oak_fence') && s.includes('east=true')),
   );
@@ -296,7 +311,7 @@ structure s {
       0,
       ...instanced.map((i) => (i === undefined ? 0 : (gltf.accessors?.[i]?.count ?? 0))),
     );
-    assert.ok(maxInst >= 3, `expected >= 3 GPU-instanced props, got ${maxInst}`);
+    assert.ok(maxInst >= 4, `expected >= 4 GPU-instanced props, got ${maxInst}`);
   }
 };
 

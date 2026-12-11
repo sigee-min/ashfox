@@ -1,5 +1,5 @@
 import type { CubeFaceDirection } from '../../model/scene';
-import type { CardinalFacing, IntVec3 } from '../../project/structure/contract';
+import type { BlockRotation, CardinalFacing, IntVec3 } from '../../project/structure/contract';
 import type { StructureRoomMeta } from './contract';
 import { classifyRoomCell } from './ops/octagon';
 
@@ -46,6 +46,24 @@ export const OPPOSITE: Readonly<Record<CardinalFacing, CardinalFacing>> = Object
   east: 'west',
   west: 'east',
 });
+
+const NORTH_FORWARD_YAW: Readonly<Record<CardinalFacing, BlockRotation>> = Object.freeze({
+  north: 0,
+  east: 270,
+  south: 180,
+  west: 90,
+});
+
+/** North-forward instance +Y CCW rotation, including quantized interior CW residual yaw. */
+export const northForwardInstanceYaw = (
+  facing: CardinalFacing,
+  residualYawDeg = 0,
+): BlockRotation => {
+  const baseYaw = NORTH_FORWARD_YAW[facing];
+  if (residualYawDeg === 0) return baseYaw;
+  const deg = baseYaw - residualYawDeg;
+  return ((((Math.round(deg / 90) * 90) % 360) + 360) % 360) as BlockRotation;
+};
 
 /** Reads a voxel state index from a sized voxel grid, returning `-1` when out of bounds. */
 export const voxelAt = (

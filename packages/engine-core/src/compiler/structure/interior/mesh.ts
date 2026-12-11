@@ -20,7 +20,7 @@ import {
 import type { CompiledInteriorRoom } from './types';
 import { linearTintFromHex } from '../../../textures/colorSpace';
 import { bakeSubVoxelContactAo, bakeSubVoxelWarmLight } from './contactAo';
-import { DIRS6 } from '../gridQuery';
+import { DIRS6, northForwardInstanceYaw } from '../gridQuery';
 import { boxYawCosSin, rotateBoxCorner } from './zoneRect';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
@@ -281,19 +281,6 @@ const emitBoxQuads = (
   }
 };
 
-const BASE_MOUNT_ROT: Readonly<Record<string, number>> = {
-  east: 270,
-  south: 180,
-  west: 90,
-  north: 0,
-};
-
-/** Converts facing + interior CW yaw_deg into Three.js +Y CCW instance rotation [0|90|180|270]. */
-export const mountInstanceRotation = (facing: string, yawDeg: number): 0 | 90 | 180 | 270 => {
-  const deg = (BASE_MOUNT_ROT[facing] ?? 0) - yawDeg;
-  return ((((Math.round(deg / 90) * 90) % 360) + 360) % 360) as 0 | 90 | 180 | 270;
-};
-
 const emitRoomMounts = (
   room: CompiledInteriorRoom,
   customModels: Readonly<Record<string, CompiledModel>>,
@@ -307,7 +294,7 @@ const emitRoomMounts = (
     out.push({
       assetKey: m.asset_alias,
       translation: [m.at_16[0] / U - hw, m.at_16[1] / U, m.at_16[2] / U - hd],
-      rotation: mountInstanceRotation(m.facing, m.rotation_y_deg),
+      rotation: northForwardInstanceYaw(m.facing, m.rotation_y_deg),
     });
   }
 };
