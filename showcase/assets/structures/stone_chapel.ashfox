@@ -122,9 +122,9 @@ structure stone_chapel {
         dna { arch = gothic; mood = warm_hearth; }
         architecture { floor_pattern = plank; baseboard = trim; wainscot = paneled; ceiling = beamed; }
         platform bell_step {
-          on = north; size = (3, 1); height = 0.25b; step_facing = south;
-          alcove bell_niche { kind = display; wall = east; at = 0; width = 1; height = 2; }
+          on = nw; size = (2, 1); height = 0.25b; step_facing = south;
         }
+        alcove bell_niche { kind = display; wall = east; at = 0; width = 1; height = 2; }
         alcove rope_niche { kind = display; wall = east; width = 1; height = 2; }
         corner {
           on = nw;
