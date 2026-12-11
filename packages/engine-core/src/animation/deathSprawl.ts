@@ -10,7 +10,7 @@ import {
   quatFromAxisAngle,
   rotateVec3ByQuat,
 } from './quat';
-import { composeWorldPose, worldPointOf, type WorldPose } from './worldPose';
+import { composeWorldPose, worldPointOf, worldPoseFromTrs, type WorldPose } from './worldPose';
 
 const SPRAWL_TARGET_Y_U = 0.02;
 const SPRAWL_REST_TRIGGER_U = -0.12;
@@ -78,7 +78,7 @@ const refreshSubtreeWorld = (
       id,
       parentPose
         ? composeWorldPose(parentPose, lPos, lQuat, lScale)
-        : { pos: lPos, quat: lQuat, scale: lScale },
+        : worldPoseFromTrs(lPos, lQuat, lScale),
     );
     for (const child of childrenMap.get(id) ?? []) stack.push(child.id);
   }

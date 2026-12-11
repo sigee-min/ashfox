@@ -1,6 +1,6 @@
 import type { Vec3 } from '../model/identity';
 import type { Quat, RigJoint } from './contract';
-import { IDENTITY_WORLD, composeWorldPose, type WorldPose } from './worldPose';
+import { IDENTITY_WORLD, composeWorldPose, worldPoseFromTrs, type WorldPose } from './worldPose';
 
 interface IndexedRigJoint {
   readonly joint: RigJoint;
@@ -100,7 +100,7 @@ export const computeWorldTransforms = (
     const local = localPose[joint.id];
     if (!local) continue;
     if (!joint.parentId) {
-      world.set(joint.id, { pos: local.position, quat: local.rotation, scale: local.scale });
+      world.set(joint.id, worldPoseFromTrs(local.position, local.rotation, local.scale));
       continue;
     }
     const parent = (parentId ? world.get(parentId) : undefined) ?? IDENTITY_WORLD;

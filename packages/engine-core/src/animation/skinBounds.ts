@@ -15,7 +15,13 @@ import {
 import { canonicalRotatePoint } from '../model/transform';
 import type { SkinBonePoints } from './contract';
 import { quatFromEulerXyzDeg } from './quat';
-import { IDENTITY_WORLD, composeWorldPose, localVectorOf, type WorldPose } from './worldPose';
+import {
+  IDENTITY_WORLD,
+  composeWorldPose,
+  localVectorOf,
+  worldPoseFromTrs,
+  type WorldPose,
+} from './worldPose';
 
 export { nodeOrigin } from '../model/scene';
 
@@ -89,7 +95,7 @@ const resolveSceneBoneRest = (
   const localPos = parent ? sub3(nodeOrigin(bone), nodeOrigin(parent)) : nodeOrigin(bone);
   const localQuat = quatFromEulerXyzDeg(bone.transform.rotation);
   if (!parent) {
-    const val: WorldPose = { pos: localPos, quat: localQuat, scale: bone.transform.scale };
+    const val = worldPoseFromTrs(localPos, localQuat, bone.transform.scale);
     out.set(id, val);
     return val;
   }

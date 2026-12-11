@@ -6,7 +6,7 @@ import {
   sampleComposedQuaternionChannel,
 } from '../../src/animation/numericChannel';
 import { mulQuat, quatAngleDeg, quatFromEulerXyzDeg, slerpQuat } from '../../src/animation/quat';
-import type { WorldPose } from '../../src/animation/worldPose';
+import { worldPoseFromTrs, type WorldPose } from '../../src/animation/worldPose';
 import { evaluateMotionQuality } from '../../src/audit/model/motion';
 import { resolveBakedJointWorld } from '../../src/audit/model/motionDeathGate';
 import {
@@ -58,13 +58,13 @@ const sortedCorners = (obb: AuditObb): number[][] =>
     .sort((a, b) => a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!);
 
 const restWorld = new Map<string, PosedTransform>([
-  ['bone', { pos: [0, 0, 0], quat: IDENTITY, scale: [1, 1, 1] }],
+  ['bone', worldPoseFromTrs([0, 0, 0], IDENTITY, [1, 1, 1])],
 ]);
 
 // 1. Rotate a 4x1x1 box 90 degrees about Z and translate it: the derived bounds follow the pose.
 {
   const posedWorld = new Map<string, PosedTransform>([
-    ['bone', { pos: [10, 0, 0], quat: QUARTER_TURN_Z, scale: [1, 1, 1] }],
+    ['bone', worldPoseFromTrs([10, 0, 0], QUARTER_TURN_Z, [1, 1, 1])],
   ]);
   const posed = transformObb(box('arm', 'bone', [0, 0, 0], [4, 1, 1]), restWorld, posedWorld);
   const expected = box('arm', 'bone', [9, 0, 0], [10, 4, 1]);
@@ -78,7 +78,7 @@ const restWorld = new Map<string, PosedTransform>([
 // 2. A posed scale change rescales the volume as 8 * product(half).
 {
   const posedWorld = new Map<string, PosedTransform>([
-    ['bone', { pos: [0, 0, 0], quat: IDENTITY, scale: [2, 1, 1] }],
+    ['bone', worldPoseFromTrs([0, 0, 0], IDENTITY, [2, 1, 1])],
   ]);
   const posed = transformObb(box('arm', 'bone', [0, 0, 0], [4, 1, 1]), restWorld, posedWorld);
   assertVecClose(posed.aabbMin, [0, 0, 0], 'scaled aabbMin');
@@ -89,7 +89,7 @@ const restWorld = new Map<string, PosedTransform>([
 // 3. Contact tests on posed boxes use the posed bounds, not the rest-pose bounds.
 {
   const posedWorld = new Map<string, PosedTransform>([
-    ['bone', { pos: [10, 0, 0], quat: QUARTER_TURN_Z, scale: [1, 1, 1] }],
+    ['bone', worldPoseFromTrs([10, 0, 0], QUARTER_TURN_Z, [1, 1, 1])],
   ]);
   const posed = transformObb(box('arm', 'bone', [0, 0, 0], [4, 1, 1]), restWorld, posedWorld);
   const nearPosed = box('hand', null, [9, 4, 0], [10, 5, 1]);

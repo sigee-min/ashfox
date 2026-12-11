@@ -5,6 +5,7 @@ import {
   IDENTITY_WORLD,
   composeWorldPose,
   worldPointOf,
+  worldPoseFromTrs,
   type WorldPose,
 } from '../../animation/worldPose';
 import type { CompiledModel } from '../../model/compiled';
@@ -48,7 +49,7 @@ export const resolveBakedJointWorld = (
   const lQuat = samplers.sampleQuat(chMap.get(`${id}:rotation`), time, joint.restRotation);
   const lScale = samplers.sampleVec3(chMap.get(`${id}:scale`), time, joint.restScale);
   if (!joint.parentId) {
-    const val: WorldPose = { pos: lPos, quat: lQuat, scale: lScale };
+    const val = worldPoseFromTrs(lPos, lQuat, lScale);
     world.set(id, val);
     return val;
   }

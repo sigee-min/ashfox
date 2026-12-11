@@ -1,29 +1,129 @@
-import { add3, mul3 } from '../math/vec3';
+import { add3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
 import type { Quat } from './contract';
 import { IDENTITY_QUAT, conjugateQuat, mulQuat, rotateVec3ByQuat } from './quat';
 
-const EPS = 1e-6;
+const DET_EPS = 1e-12;
+
+/** Column-major 3x3 linear transform matrix `[c0x, c0y, c0z, c1x, c1y, c1z, c2x, c2y, c2z]`. */
+export type Mat3 = readonly [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+];
+
+const IDENTITY_MAT3: Mat3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 
 /**
- * Accumulated parent-first TRS world pose: `world(p) = pos + quat * (scale * p)`.
+ * Exact affine parent-first TRS world pose: `world(p) = pos + linear * p`.
  * This is the single animation/model pose authority shared by bake FK (IK, secondary),
- * skin bounds, death pinning and motion audits. It equals full TRS matrix composition
- * (glTF node matrices) whenever no joint rotates under a non-uniform accumulated scale.
+ * skin bounds, death pinning and motion audits, matching glTF node matrix composition
+ * for all uniform, non-uniform and sheared hierarchies.
  */
 export interface WorldPose {
   readonly pos: Vec3;
   readonly quat: Quat;
-  readonly scale: Vec3;
+  readonly linear: Mat3;
 }
 
-export const IDENTITY_WORLD: WorldPose = { pos: [0, 0, 0], quat: IDENTITY_QUAT, scale: [1, 1, 1] };
+export const IDENTITY_WORLD: WorldPose = {
+  pos: [0, 0, 0],
+  quat: IDENTITY_QUAT,
+  linear: IDENTITY_MAT3,
+};
+
+/** Build the column-major 3x3 linear matrix `R(q) * diag(s)`. */
+const linearFromQuatScale = (q: Quat, s: Vec3): Mat3 => {
+  const [x, y, z, w] = q;
+  const x2 = x + x;
+  const y2 = y + y;
+  const z2 = z + z;
+  const xx = x * x2;
+  const xy = x * y2;
+  const xz = x * z2;
+  const yy = y * y2;
+  const yz = y * z2;
+  const zz = z * z2;
+  const wx = w * x2;
+  const wy = w * y2;
+  const wz = w * z2;
+  return [
+    (1 - (yy + zz)) * s[0],
+    (xy + wz) * s[0],
+    (xz - wy) * s[0],
+    (xy - wz) * s[1],
+    (1 - (xx + zz)) * s[1],
+    (yz + wx) * s[1],
+    (xz + wy) * s[2],
+    (yz - wx) * s[2],
+    (1 - (xx + yy)) * s[2],
+  ];
+};
+
+/** Multiply two column-major 3x3 matrices (`a * b`). */
+const mulMat3 = (a: Mat3, b: Mat3): Mat3 => [
+  a[0] * b[0] + a[3] * b[1] + a[6] * b[2],
+  a[1] * b[0] + a[4] * b[1] + a[7] * b[2],
+  a[2] * b[0] + a[5] * b[1] + a[8] * b[2],
+  a[0] * b[3] + a[3] * b[4] + a[6] * b[5],
+  a[1] * b[3] + a[4] * b[4] + a[7] * b[5],
+  a[2] * b[3] + a[5] * b[4] + a[8] * b[5],
+  a[0] * b[6] + a[3] * b[7] + a[6] * b[8],
+  a[1] * b[6] + a[4] * b[7] + a[7] * b[8],
+  a[2] * b[6] + a[5] * b[7] + a[8] * b[8],
+];
+
+/** Transform a 3D vector by a column-major 3x3 matrix (`m * v`). */
+export const mulMat3Vec3 = (m: Mat3, v: Vec3): Vec3 => [
+  m[0] * v[0] + m[3] * v[1] + m[6] * v[2],
+  m[1] * v[0] + m[4] * v[1] + m[7] * v[2],
+  m[2] * v[0] + m[5] * v[1] + m[8] * v[2],
+];
+
+/** Invert a column-major 3x3 matrix, returning `null` when singular. */
+export const invertMat3 = (m: Mat3): Mat3 | null => {
+  const a00 = m[0];
+  const a10 = m[1];
+  const a20 = m[2];
+  const a01 = m[3];
+  const a11 = m[4];
+  const a21 = m[5];
+  const a02 = m[6];
+  const a12 = m[7];
+  const a22 = m[8];
+  const c00 = a11 * a22 - a12 * a21;
+  const c01 = a02 * a21 - a01 * a22;
+  const c02 = a01 * a12 - a02 * a11;
+  const c10 = a12 * a20 - a10 * a22;
+  const c11 = a00 * a22 - a02 * a20;
+  const c12 = a02 * a10 - a00 * a12;
+  const c20 = a10 * a21 - a11 * a20;
+  const c21 = a01 * a20 - a00 * a21;
+  const c22 = a00 * a11 - a01 * a10;
+  const det = a00 * c00 + a01 * c10 + a02 * c20;
+  if (Math.abs(det) <= DET_EPS) return null;
+  const d = 1 / det;
+  return [c00 * d, c10 * d, c20 * d, c01 * d, c11 * d, c21 * d, c02 * d, c12 * d, c22 * d];
+};
+
+/** Build a root world pose from its local TRS. */
+export const worldPoseFromTrs = (pos: Vec3, quat: Quat, scale: Vec3): WorldPose => ({
+  pos,
+  quat,
+  linear: linearFromQuatScale(quat, scale),
+});
 
 /** Map a point from a pose's local space into world space. */
 export const worldPointOf = (pose: WorldPose, pt: Vec3): Vec3 =>
-  add3(pose.pos, rotateVec3ByQuat(mul3(pt, pose.scale), pose.quat));
+  add3(pose.pos, mulMat3Vec3(pose.linear, pt));
 
-/** Compose a child's local TRS under its parent's world pose (parent scale scales the offset). */
+/** Compose a child's local TRS under its parent's exact affine world pose. */
 export const composeWorldPose = (
   p: WorldPose,
   lPos: Vec3,
@@ -32,15 +132,11 @@ export const composeWorldPose = (
 ): WorldPose => ({
   pos: worldPointOf(p, lPos),
   quat: mulQuat(p.quat, lQuat),
-  scale: mul3(p.scale, lScale),
+  linear: mulMat3(p.linear, linearFromQuatScale(lQuat, lScale)),
 });
 
-const safeDivVec3 = (v: Vec3, s: Vec3): Vec3 => [
-  Math.abs(s[0]) > EPS ? v[0] / s[0] : v[0],
-  Math.abs(s[1]) > EPS ? v[1] / s[1] : v[1],
-  Math.abs(s[2]) > EPS ? v[2] / s[2] : v[2],
-];
-
-/** Map a world-space direction/offset into a pose's local space (inverse rotation, then scale). */
-export const localVectorOf = (pose: WorldPose, v: Vec3): Vec3 =>
-  safeDivVec3(rotateVec3ByQuat(v, conjugateQuat(pose.quat)), pose.scale);
+/** Map a world-space direction/offset into a pose's local space via its inverse linear matrix. */
+export const localVectorOf = (pose: WorldPose, v: Vec3): Vec3 => {
+  const inv = invertMat3(pose.linear);
+  return inv ? mulMat3Vec3(inv, v) : rotateVec3ByQuat(v, conjugateQuat(pose.quat));
+};

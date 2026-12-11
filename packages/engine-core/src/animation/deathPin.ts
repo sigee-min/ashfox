@@ -22,6 +22,7 @@ import {
   composeWorldPose,
   localVectorOf,
   worldPointOf,
+  worldPoseFromTrs,
   type WorldPose,
 } from './worldPose';
 
@@ -185,7 +186,7 @@ const resolveFrameWorld = (
   const lQuat = localQuat.get(id) ?? IDENTITY_QUAT;
   const lScale = localScale.get(id) ?? [1, 1, 1];
   if (!bone.parentId) {
-    const val: WorldPose = { pos: lPos, quat: lQuat, scale: lScale };
+    const val = worldPoseFromTrs(lPos, lQuat, lScale);
     out.set(id, val);
     return val;
   }

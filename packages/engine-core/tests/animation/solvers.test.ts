@@ -4,7 +4,7 @@ import { computeVolumePreservingSquash } from '../../src/animation/combat';
 import type { ClipSpec, Quat, RigSpec } from '../../src/animation/contract';
 import type { Vec3 } from '../../src/model/identity';
 import { compileGait } from '../../src/animation/gait';
-import { solveFootLock, solveTwoBoneIk } from '../../src/animation/ik';
+import { resolveFootLockTargets, solveTwoBoneIk } from '../../src/animation/ik';
 import {
   IDENTITY_QUAT,
   mirrorQuatAcrossX,
@@ -49,22 +49,31 @@ assert.equal(ikOver.softClamped, true);
 assert.ok(10 - ikOver.endPos[1] < 10, 'Soft-IK must prevent full 180-deg hyperextension');
 
 // 2. foot_lock ground pin solver
-const footFrames = solveFootLock({
-  samples: Array.from({ length: 21 }, (_, i) => {
-    const phase = i / 20;
-    return {
-      time: phase,
-      phase,
-      hipWorldPos: [0, 9.2 - Math.sin(phase * Math.PI) * 1.2, phase * 4],
-      desiredFootWorldPos: [0, phase <= 0.5 ? -0.3 : 2.5, phase * 4],
+const footSamples = Array.from({ length: 21 }, (_, i) => {
+  const phase = i / 20;
+  return {
+    time: phase,
+    phase,
+    hipWorldPos: [0, 9.2 - Math.sin(phase * Math.PI) * 1.2, phase * 4] as Vec3,
+    desiredFootWorldPos: [0, phase <= 0.5 ? -0.3 : 2.5, phase * 4] as Vec3,
+  };
+});
+const footFrames = resolveFootLockTargets(footSamples, [{ start: 0, end: 0.48 }], 0).map(
+  ({ target }, i) => {
+    const sample = footSamples[i]!;
+    const ik = solveTwoBoneIk({
+      rootPos: sample.hipWorldPos,
+      targetPos: target,
+      poleDir: [0, 0, -1],
       upperLen: 5.5,
       lowerLen: 5.5,
+    });
+    return {
+      time: sample.time,
+      footWorldPos: [ik.endPos[0], Math.max(0, ik.endPos[1]), ik.endPos[2]] as Vec3,
     };
-  }),
-  windows: [{ start: 0, end: 0.48 }],
-  groundY: 0,
-  poleDir: [0, 0, -1],
-});
+  },
+);
 for (const frame of footFrames) {
   assert.ok(frame.footWorldPos[1] >= -1e-6, `foot penetrated ground: ${frame.footWorldPos[1]}`);
   if (frame.time >= 0.05 && frame.time <= 0.42) {

@@ -2,21 +2,24 @@ import {
   prepareComposedNumericTransformChannel,
   prepareComposedQuaternionChannel,
 } from '../../animation/numericChannel';
-import { IDENTITY_QUAT, conjugateQuat, mulQuat, quatFromEulerXyzDeg } from '../../animation/quat';
+import { conjugateQuat, quatFromEulerXyzDeg } from '../../animation/quat';
 import type { Quat } from '../../animation/contract';
-import { add3, mul3, scale3, sub3 } from '../../math/vec3';
+import {
+  IDENTITY_WORLD,
+  composeWorldPose,
+  localVectorOf,
+  mulMat3Vec3,
+  worldPointOf,
+  worldPoseFromTrs,
+  type WorldPose,
+} from '../../animation/worldPose';
+import { add3, scale3, sub3 } from '../../math/vec3';
 import type { Vec3 } from '../../model/identity';
 import type { AnimationClip, TransformChannel } from '../../model/motion';
 import { nodeOrigin, type SceneNode } from '../../model/scene';
 import { obbCornersAndBounds, type AuditObb } from './primObb';
 
-export interface PosedTransform {
-  readonly pos: Vec3;
-  readonly quat: Quat;
-  readonly scale: Vec3;
-}
-
-const IDENTITY_POSE: PosedTransform = { pos: [0, 0, 0], quat: IDENTITY_QUAT, scale: [1, 1, 1] };
+export type PosedTransform = WorldPose;
 
 /** Rotate a 3D vector by a unit quaternion. */
 export const rotateVec = (q: Quat, v: Vec3): Vec3 => {
@@ -32,17 +35,8 @@ export const rotateVec = (q: Quat, v: Vec3): Vec3 => {
 
 const round2Clean = (v: number): number => Math.round(v * 100) / 100 || 0;
 
-const unscaleAxis = (v: number, s: number): number => (Math.abs(s) > 1e-6 ? v / s : v);
-
-const inversePoseRaw = (worldDelta: Vec3, pose: PosedTransform | undefined): Vec3 => {
-  if (!pose) return worldDelta;
-  const unrot = rotateVec(conjugateQuat(pose.quat), worldDelta);
-  return [
-    unscaleAxis(unrot[0], pose.scale[0]),
-    unscaleAxis(unrot[1], pose.scale[1]),
-    unscaleAxis(unrot[2], pose.scale[2]),
-  ];
-};
+const inversePoseRaw = (worldDelta: Vec3, pose: PosedTransform | undefined): Vec3 =>
+  pose ? localVectorOf(pose, worldDelta) : worldDelta;
 
 const roundVec2 = (v: Vec3): readonly [number, number, number] => [
   round2Clean(v[0]),
@@ -69,7 +63,11 @@ export const inverseObbOriginDelta = (
   return roundVec2(rotateVec(conjugateQuat(quatFromEulerXyzDeg(obb.primRotation)), inParent));
 };
 
-type LocalPoseSampler = (time: number) => PosedTransform;
+type LocalPoseSampler = (time: number) => {
+  readonly pos: Vec3;
+  readonly quat: Quat;
+  readonly scale: Vec3;
+};
 
 const prepareLocalPose = (
   node: SceneNode,
@@ -117,18 +115,14 @@ const resolveBoneWorld = (
   const cached = world.get(id);
   if (cached) return cached;
   const node = nodes[id];
-  if (visiting.has(id) || !node || node.kind !== 'bone') return IDENTITY_POSE;
+  if (visiting.has(id) || !node || node.kind !== 'bone') return IDENTITY_WORLD;
   visiting.add(id);
   const parentNode = node.parentId ? nodes[node.parentId] : undefined;
   const p = parentNode
     ? resolveBoneWorld(parentNode.id, nodes, samplers, t, world, visiting)
-    : IDENTITY_POSE;
+    : null;
   const { pos: lPos, quat: lQuat, scale: lScale } = samplers.get(id)!(t);
-  const out: PosedTransform = {
-    pos: add3(p.pos, rotateVec(p.quat, mul3(lPos, p.scale))),
-    quat: mulQuat(p.quat, lQuat),
-    scale: mul3(p.scale, lScale),
-  };
+  const out = p ? composeWorldPose(p, lPos, lQuat, lScale) : worldPoseFromTrs(lPos, lQuat, lScale);
   visiting.delete(id);
   world.set(id, out);
   return out;
@@ -158,21 +152,14 @@ export const poseBonesAt = (
   t: number,
 ): ReadonlyMap<string, PosedTransform> => prepareBonePoseSampler(nodes, chMap)(t);
 
-const safeRatio = (posed: number, rest: number): number =>
-  Math.abs(rest) <= 1e-6 ? 1 : posed / rest;
-
 const transformBasisAxis = (
   axis: Vec3,
   half: number,
-  invR: Quat,
-  relScale: Vec3,
-  posedQ: Quat,
+  rw: PosedTransform,
+  pw: PosedTransform,
 ): { readonly dir: Vec3; readonly half: number } => {
-  const localVec = mul3(
-    rotateVec(invR, [axis[0] * half, axis[1] * half, axis[2] * half]),
-    relScale,
-  );
-  const worldVec = rotateVec(posedQ, localVec);
+  const localVec = localVectorOf(rw, [axis[0] * half, axis[1] * half, axis[2] * half]);
+  const worldVec = mulMat3Vec3(pw.linear, localVec);
   const len = Math.hypot(worldVec[0], worldVec[1], worldVec[2]);
   if (len <= 1e-6) return { dir: axis, half: 0 };
   return { dir: [worldVec[0] / len, worldVec[1] / len, worldVec[2] / len], half: len };
@@ -188,17 +175,10 @@ export const transformObb = (
   const rw = restWorld.get(obb.parentId);
   const pw = posedWorld.get(obb.parentId);
   if (!rw || !pw) return obb;
-  const invR = conjugateQuat(rw.quat);
-  const relScale: Vec3 = [
-    safeRatio(pw.scale[0], rw.scale[0]),
-    safeRatio(pw.scale[1], rw.scale[1]),
-    safeRatio(pw.scale[2], rw.scale[2]),
-  ];
-  const localCenter = mul3(rotateVec(invR, sub3(obb.center, rw.pos)), relScale);
-  const ax = transformBasisAxis(obb.ax, obb.half[0], invR, relScale, pw.quat);
-  const ay = transformBasisAxis(obb.ay, obb.half[1], invR, relScale, pw.quat);
-  const az = transformBasisAxis(obb.az, obb.half[2], invR, relScale, pw.quat);
-  const center = add3(pw.pos, rotateVec(pw.quat, localCenter));
+  const ax = transformBasisAxis(obb.ax, obb.half[0], rw, pw);
+  const ay = transformBasisAxis(obb.ay, obb.half[1], rw, pw);
+  const az = transformBasisAxis(obb.az, obb.half[2], rw, pw);
+  const center = worldPointOf(pw, localVectorOf(rw, sub3(obb.center, rw.pos)));
   const vx = scale3(ax.dir, ax.half * 2);
   const vy = scale3(ay.dir, ay.half * 2);
   const vz = scale3(az.dir, az.half * 2);

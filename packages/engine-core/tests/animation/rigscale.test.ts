@@ -5,6 +5,7 @@ import type { BakedClip, ClipSpec, JointTrack, Quat, RigJoint } from '../../src/
 import { sampleBakedQuatChannel, sampleBakedVec3Channel } from '../../src/animation/numericChannel';
 import { IDENTITY_QUAT, quatFromEulerXyzDeg, rotateVec3ByQuat } from '../../src/animation/quat';
 import { buildRigJointIndex, computeWorldTransforms } from '../../src/animation/rigIndex';
+import { localVectorOf, worldPointOf } from '../../src/animation/worldPose';
 import { multiplyMat4, trsMat4 } from '../../src/export/targets/gltf/mesh/transform';
 import type { Vec3 } from '../../src/model/identity';
 
@@ -54,7 +55,7 @@ const assertVecClose = (actual: Vec3, expected: Vec3, tol: number, label: string
   assert.ok(err <= tol, `${label}: ${JSON.stringify(actual)} vs ${JSON.stringify(expected)}`);
 };
 
-/** The canonical FK evaluator must equal full TRS matrices for joint origins and local frames. */
+/** The canonical FK evaluator must equal full TRS matrices for joint origins, frames and inverses. */
 const assertMatchesTrs = (joints: readonly RigJoint[], pose: LocalPose, label: string): void => {
   const world = computeWorldTransforms(buildRigJointIndex(joints), pose);
   const expected = exportedWorld(joints, pose);
@@ -62,13 +63,16 @@ const assertMatchesTrs = (joints: readonly RigJoint[], pose: LocalPose, label: s
   for (const j of joints) {
     const got = world.get(j.id)!;
     const m = expected.get(j.id)!;
-    assertVecClose(got.pos, matPoint(m, [0, 0, 0]), 1e-9, `${label}:${j.id} origin`);
-    const local = rotateVec3ByQuat(
-      [0, 0, 0].map((_, k) => probe[k]! * got.scale[k]!) as unknown as Vec3,
-      got.quat,
-    );
-    const viaPose: Vec3 = [got.pos[0] + local[0], got.pos[1] + local[1], got.pos[2] + local[2]];
-    assertVecClose(viaPose, matPoint(m, probe), 1e-9, `${label}:${j.id} frame`);
+    const expectedOrigin = matPoint(m, [0, 0, 0]);
+    const expectedProbe = matPoint(m, probe);
+    assertVecClose(got.pos, expectedOrigin, 1e-9, `${label}:${j.id} origin`);
+    assertVecClose(worldPointOf(got, probe), expectedProbe, 1e-9, `${label}:${j.id} frame`);
+    const worldDelta: Vec3 = [
+      expectedProbe[0] - got.pos[0],
+      expectedProbe[1] - got.pos[1],
+      expectedProbe[2] - got.pos[2],
+    ];
+    assertVecClose(localVectorOf(got, worldDelta), probe, 1e-9, `${label}:${j.id} inverse`);
   }
 };
 
@@ -91,7 +95,7 @@ for (const s of [0.5, 1, 1.75, 3]) {
   assertMatchesTrs(joints, pose, `animated-uniform-${s}`);
 }
 
-// 3. Non-uniform scale with rotation (shear-free: the scaled joint carries the rotation).
+// 3. Non-uniform scale with rotation (both scaled-joint rotation and rotated descendants / shear).
 {
   const joints = [
     joint('root', null, [0, 0, 0]),
@@ -104,6 +108,43 @@ for (const s of [0.5, 1, 1.75, 3]) {
     tip: trs([-1, 0.5, 2]),
   };
   assertMatchesTrs(joints, pose, 'nonuniform-rotated');
+}
+
+// 3b. Rotated descendant under non-uniform ancestor scale (exact affine composition, no commutation).
+{
+  const joints = [
+    joint('root', null, [0, 0, 0], [2, 1, 1]),
+    joint('child', 'root', [0, 0, 0]),
+    joint('grandchild', 'child', [1, 0, 0]),
+  ];
+  const pose: LocalPose = {
+    root: trs([0, 0, 0], [0, 0, 0], [2, 1, 1]),
+    child: trs([0, 0, 0], [0, 0, 45]),
+    grandchild: trs([1, 0, 0]),
+  };
+  assertMatchesTrs(joints, pose, 'nonuniform-rotated-descendant');
+  const world = computeWorldTransforms(buildRigJointIndex(joints), pose);
+  assertVecClose(
+    world.get('grandchild')!.pos,
+    [Math.SQRT2, Math.SQRT1_2, 0],
+    1e-9,
+    'grandchild exact affine position',
+  );
+
+  // Deep multi-level sheared hierarchy: non-uniform scales and rotations at every level.
+  const deepJoints = [
+    joint('s0', null, [0, 0, 0]),
+    joint('s1', 's0', [0, 1, 0]),
+    joint('s2', 's1', [1, 0, 0]),
+    joint('s3', 's2', [0, 0, -1]),
+  ];
+  const deepPose: LocalPose = {
+    s0: trs([1, -0.5, 2], [20, -35, 10], [2, 0.75, 1.5]),
+    s1: trs([0.5, 1, -0.25], [-15, 45, 30], [0.8, 1.6, 1.2]),
+    s2: trs([1, -0.5, 0.75], [40, -25, -50], [1.3, 0.9, 2.1]),
+    s3: trs([-0.6, 1.2, -0.8], [10, 60, -15], [1, 1, 1]),
+  };
+  assertMatchesTrs(deepJoints, deepPose, 'nonuniform-deep-sheared');
 }
 
 // 4. Multi-level hierarchy: rotations and uniform scales at every level compose parent-first.
@@ -119,7 +160,7 @@ for (const s of [0.5, 1, 1.75, 3]) {
   assertMatchesTrs(joints, pose, 'multi-level');
 }
 
-// 5. Unscaled fixtures keep bit-exact parity with the translation/rotation-only composition.
+// 5. Unscaled fixtures keep parity with translation/rotation-only composition and TRS matrices.
 {
   const joints = [
     joint('a', null, [0, 0, 0]),
@@ -131,17 +172,27 @@ for (const s of [0.5, 1, 1.75, 3]) {
     b: trs([0, 1.5, -0.5], [-35, 5, 90]),
     c: trs([1, 0.25, 0], [0, 0, 45]),
   };
+  assertMatchesTrs(joints, pose, 'unscaled');
   const world = computeWorldTransforms(buildRigJointIndex(joints), pose);
   const b = world.get('b')!;
   const add = (x: Vec3, y: Vec3): Vec3 => [x[0] + y[0], x[1] + y[1], x[2] + y[2]];
-  assert.deepEqual(b.pos, add([1, 2, 3], rotateVec3ByQuat([0, 1.5, -0.5], pose['a']!.rotation)));
-  assert.deepEqual(world.get('c')!.pos, add(b.pos, rotateVec3ByQuat([1, 0.25, 0], b.quat)));
-  assert.deepEqual(b.scale, [1, 1, 1]);
+  assertVecClose(
+    b.pos,
+    add([1, 2, 3], rotateVec3ByQuat([0, 1.5, -0.5], pose['a']!.rotation)),
+    1e-12,
+    'unscaled:b',
+  );
+  assertVecClose(
+    world.get('c')!.pos,
+    add(b.pos, rotateVec3ByQuat([1, 0.25, 0], b.quat)),
+    1e-12,
+    'unscaled:c',
+  );
 }
 
 const track = (
   jointId: string,
-  property: 'position' | 'scale',
+  property: 'position' | 'rotation' | 'scale',
   keys: readonly [number, Vec3][],
 ): JointTrack => ({
   jointId,
@@ -246,6 +297,127 @@ assertPlantedInExportSpace(
   (t) => 2 + 0.5 * t,
 );
 
+// 7b. IK under non-uniform ancestor scale + rotated hierarchy (sheared parent space):
+// exported glTF foot lands on the ground anchor and knee bends toward the world pole (+Z).
+const assertNonUniformIkPlanted = (clip: ClipSpec, pole: Vec3): void => {
+  const baked = bakeClip(clip);
+  const at = (world: ReadonlyMap<string, number[]>, id: string): Vec3 =>
+    matPoint(world.get(id)!, [0, 0, 0]);
+  const anchor = at(bakedExportedWorld(clip, baked, 0.2), 'foot');
+  assert.ok(Math.abs(anchor[1]) < 0.02, `${clip.id}: planted foot on ground (${anchor[1]})`);
+  for (const t of [0.2, 0.35, 0.5, 0.65, 0.8]) {
+    const world = bakedExportedWorld(clip, baked, t);
+    const hip = at(world, 'thigh');
+    const knee = at(world, 'shin');
+    const foot = at(world, 'foot');
+    assertVecClose(foot, anchor, 0.03, `${clip.id}: planted foot@${t}`);
+    const hf: Vec3 = [foot[0] - hip[0], foot[1] - hip[1], foot[2] - hip[2]];
+    const hk: Vec3 = [knee[0] - hip[0], knee[1] - hip[1], knee[2] - hip[2]];
+    const hfLen2 = hf[0] * hf[0] + hf[1] * hf[1] + hf[2] * hf[2];
+    const proj = (hk[0] * hf[0] + hk[1] * hf[1] + hk[2] * hf[2]) / hfLen2;
+    const bend: Vec3 = [hk[0] - proj * hf[0], hk[1] - proj * hf[1], hk[2] - proj * hf[2]];
+    const poleDot = bend[0] * pole[0] + bend[1] * pole[1] + bend[2] * pole[2];
+    assert.ok(poleDot > 0.05, `${clip.id}: knee bends toward world pole@${t} (${poleDot})`);
+  }
+};
+
+// Non-uniform rotated ancestor + sheared parent chain (`root` non-uniform scale -> `hip` rotated).
+assertNonUniformIkPlanted(
+  {
+    id: 'ik_nonuniform_sheared_ancestor',
+    name: 'ik_nonuniform_sheared_ancestor',
+    duration: 1,
+    fps: 20,
+    loop: 'once',
+    rig: {
+      joints: [
+        joint('root', null, [0, 0, 0], [1.8, 1.4, 0.8]),
+        joint('hip', 'root', [0, 1.65, 0], [1.1, 1.0, 1.2]),
+        joint('thigh', 'hip', [0.2, 0, 0]),
+        joint('shin', 'thigh', [0, -1, 0]),
+        joint('foot', 'shin', [0, -1, 0]),
+      ],
+      ikLimbs: [
+        {
+          id: 'leg',
+          chain: ['thigh', 'shin'],
+          endEffectorId: 'foot',
+          pole: [0, 0, 1],
+          ground: 0,
+          footLockWindows: [{ start: 0, end: 1 }],
+        },
+      ],
+    },
+    layers: [
+      {
+        id: 'base',
+        mode: 'base',
+        tracks: [
+          track('hip', 'rotation', [
+            [0, [0, 25, 10]],
+            [1, [8, 40, -5]],
+          ]),
+          track('hip', 'position', [
+            [0, [0, 0, 0]],
+            [1, [0.15, 0, 0.25]],
+          ]),
+        ],
+      },
+    ],
+  },
+  [0, 0, 1],
+);
+
+// 7c. IK with non-uniform scale on thigh, shin AND animated rotated non-uniform hip.
+assertNonUniformIkPlanted(
+  {
+    id: 'ik_nonuniform_limb_and_ancestor',
+    name: 'ik_nonuniform_limb_and_ancestor',
+    duration: 1,
+    fps: 20,
+    loop: 'once',
+    rig: {
+      joints: [
+        joint('hip', null, [0, 2.35, 0], [1.6, 1.2, 0.9]),
+        joint('thigh', 'hip', [0.25, 0, 0], [1.4, 1.1, 0.85]),
+        joint('shin', 'thigh', [0, -1, 0], [0.9, 1.3, 1.1]),
+        joint('foot', 'shin', [0, -1, 0]),
+      ],
+      ikLimbs: [
+        {
+          id: 'leg',
+          chain: ['thigh', 'shin'],
+          endEffectorId: 'foot',
+          pole: [0, 0, 1],
+          ground: 0,
+          footLockWindows: [{ start: 0, end: 1 }],
+        },
+      ],
+    },
+    layers: [
+      {
+        id: 'base',
+        mode: 'base',
+        tracks: [
+          track('hip', 'scale', [
+            [0, [1.6, 1.2, 0.9]],
+            [1, [1.9, 1.4, 1.1]],
+          ]),
+          track('hip', 'rotation', [
+            [0, [5, 20, -10]],
+            [1, [-5, 30, 5]],
+          ]),
+          track('hip', 'position', [
+            [0, [0, 0, 0]],
+            [1, [0.1, 0, 0.25]],
+          ]),
+        ],
+      },
+    ],
+  },
+  [0, 0, 1],
+);
+
 // 8. Secondary forcing reads the scaled parent motion: a parent offset scaled by 2 forces the
 // chain exactly like the same world motion authored unscaled.
 {
@@ -290,4 +462,17 @@ assertPlantedInExportSpace(
   assert.ok(scaled.length > 0, 'secondary chain is baked');
   assert.deepEqual(scaled, rotations(secondaryClip(1, 1)));
   assert.notDeepEqual(scaled, rotations(secondaryClip(2, 1)));
+}
+
+// 9. Singular (zero-axis) ancestor scale degrades cleanly without producing NaN/Infinity.
+{
+  const baked = bakeClip(legClip('ik_singular_scale', [0, 2, 2], []));
+  for (const ch of baked.channels) {
+    for (const key of ch.keys) {
+      assert.ok(
+        (key.value as readonly number[]).every(Number.isFinite),
+        `non-finite key in ${ch.jointId}:${ch.property}`,
+      );
+    }
+  }
 }
