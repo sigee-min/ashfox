@@ -31,7 +31,7 @@ import {
   type Xz,
 } from './roadWaypoints';
 
-/** Fails when two oriented structure footprints overlap or one leaves the terrain square. */
+/** Fails when placement aliases duplicate within a settlement or footprints overlap / leave bounds. */
 export const assertPlacementLayout = (
   all: readonly {
     readonly placement: WorldCompiledPlacement;
@@ -40,8 +40,19 @@ export const assertPlacementLayout = (
   size: number,
   file: string,
 ): void => {
+  const seenAliases = new Set<string>();
   for (let i = 0; i < all.length; i += 1) {
     const a = all[i]!;
+    const aliasKey = `${a.placement.settlement}\0${a.placement.alias}`;
+    if (seenAliases.has(aliasKey)) {
+      failWorldLayout(
+        file,
+        a.span,
+        `unique placement alias in ${a.placement.settlement}`,
+        a.placement.alias,
+      );
+    }
+    seenAliases.add(aliasKey);
     const outside = placementCorners(a.placement).find(
       ([x, z]) => !isInsideWorldSquare(x, z, size),
     );
