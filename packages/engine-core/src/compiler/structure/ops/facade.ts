@@ -6,6 +6,7 @@ import type {
 } from '../../../project/structure/contract';
 import { withBlockFacing, withBlockProperties } from '../../../project/structure/state';
 import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
+import type { OpeningGlazingSpan } from '../interior/contract';
 import { OPPOSITE } from '../gridQuery';
 import {
   emitArcadeOpening,
@@ -239,30 +240,42 @@ const placeDoorCell = (
   ctx.put(wx, y, wz, state, res.assetAlias);
 };
 
+const emitMassingOpening = (
+  ctx: FacadeEvalContext,
+  frame: WallFrame,
+  u0: number,
+  y0: number,
+  y1: number,
+  spec: FacadeOpeningSpec,
+): readonly OpeningGlazingSpan[] => {
+  const mCtx: MassingOpeningCtx = {
+    ownerPath: ctx.ownerPath,
+    wall: ctx.wall,
+    roomFromY: ctx.room.from[1],
+    roomToY: ctx.room.to[1],
+    spanLen: frame.spanLen,
+    cellAt: frame.cellAt,
+    put: ctx.put,
+    carve: ctx.carve,
+    resolve: ctx.resolve,
+  };
+  const glazing = spec.kind === 'bay_window' ? emitBayWindow(mCtx, u0, y0, y1, spec) : [];
+  if (spec.kind === 'arcade') emitArcadeOpening(mCtx, u0, y0, y1, spec);
+  emitShuttersAndFrame(ctx, frame, u0, y0, y1, spec);
+  return glazing;
+};
+
 const emitSingleOpening = (
   ctx: FacadeEvalContext,
   frame: WallFrame,
   u0: number,
   y0: number,
   spec: FacadeOpeningSpec,
-): void => {
+  meta: StructureOpeningMeta,
+): readonly OpeningGlazingSpan[] => {
   const y1 = y0 + spec.height - 1;
   if (spec.kind === 'bay_window' || spec.kind === 'arcade') {
-    const mCtx: MassingOpeningCtx = {
-      ownerPath: ctx.ownerPath,
-      wall: ctx.wall,
-      roomFromY: ctx.room.from[1],
-      roomToY: ctx.room.to[1],
-      spanLen: frame.spanLen,
-      cellAt: frame.cellAt,
-      put: ctx.put,
-      carve: ctx.carve,
-      resolve: ctx.resolve,
-    };
-    if (spec.kind === 'bay_window') emitBayWindow(mCtx, u0, y0, y1, spec);
-    else emitArcadeOpening(mCtx, u0, y0, y1, spec);
-    emitShuttersAndFrame(ctx, frame, u0, y0, y1, spec);
-    return;
+    return emitMassingOpening(ctx, frame, u0, y0, y1, spec);
   }
   for (let col = 0; col < spec.width; col += 1) {
     const [wx, wz] = frame.cellAt(u0 + col, 0);
@@ -296,6 +309,7 @@ const emitSingleOpening = (
       spec.porch,
     );
   }
+  return spec.kind === 'window' ? [{ role: 'front', from: meta.from, to: meta.to }] : [];
 };
 
 export const applyFacadeTarget = (
@@ -314,8 +328,8 @@ export const applyFacadeTarget = (
         y0,
         spec,
       );
-      emitSingleOpening(ctx, frame, u0, y0, spec);
-      created.push(meta);
+      const glazing = emitSingleOpening(ctx, frame, u0, y0, spec, meta);
+      created.push(glazing.length > 0 ? { ...meta, glazing } : meta);
     }
   }
   return created;

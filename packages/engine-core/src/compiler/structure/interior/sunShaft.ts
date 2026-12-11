@@ -8,6 +8,7 @@ import {
   type InteriorRoomInput,
   type InteriorSunShaftConfig,
   type InteriorSunShaftQuad,
+  type OpeningGlazingSpan,
   type StyleDnaMood,
 } from './contract';
 import type { TranslucentWindowPane } from './types';
@@ -132,28 +133,44 @@ export const generateInteriorSunShafts = (
   return quads;
 };
 
-const buildPaneForOpening = (roomId: string, op: InteriorOpeningSpan): TranslucentWindowPane => {
+const glazingSpansForOpening = (op: InteriorOpeningSpan): readonly OpeningGlazingSpan[] => {
+  if (op.glazing) return op.glazing;
+  if (op.kind === 'window') return [{ role: 'front', from: op.from, to: op.to }];
+  return [];
+};
+
+const buildPaneForGlazing = (
+  roomId: string,
+  op: InteriorOpeningSpan,
+  glazing: OpeningGlazingSpan,
+  index: number,
+  total: number,
+): TranslucentWindowPane => {
   const u = SUBVOXEL_UNITS_PER_BLOCK;
-  const alongX = op.wall === 'north' || op.wall === 'south';
+  const wallAlongX = op.wall === 'north' || op.wall === 'south';
+  const alongX = glazing.role === 'side' ? !wallAlongX : wallAlongX;
   const [x0, y0, z0, x1, y1, z1] = [
-    op.from[0] * u,
-    op.from[1] * u,
-    op.from[2] * u,
-    (op.to[0] + 1) * u,
-    (op.to[1] + 1) * u,
-    (op.to[2] + 1) * u,
+    glazing.from[0] * u,
+    glazing.from[1] * u,
+    glazing.from[2] * u,
+    (glazing.to[0] + 1) * u,
+    (glazing.to[1] + 1) * u,
+    (glazing.to[2] + 1) * u,
   ];
   const from16: Vec3 = [alongX ? x0 + 1 : x0 + 7, y0 + 1, alongX ? z0 + 7 : z0 + 1];
   const to16: Vec3 = [alongX ? x1 - 1 : x0 + 9, y1 - 1, alongX ? z0 + 9 : z1 - 1];
   const color = op.stained_glass_color ?? '#9ad6eb';
+  const suffix = total === 1 && glazing.role === 'front' ? '' : `_${glazing.role}_${index}`;
+  const id = `${roomId}_pane_${op.id}${suffix}`;
   return {
-    id: `${roomId}_pane_${op.id}`,
+    id,
     opening_id: op.id,
+    role: glazing.role,
     double_sided: true,
     alpha: op.stained_glass_color ? 0.48 : 0.28,
     color,
     box: {
-      id: `${roomId}_pane_${op.id}_box`,
+      id: `${id}_box`,
       from_16: from16,
       to_16: to16,
       tile_id: op.stained_glass_color ? 'stained_glass' : 'glass',
@@ -164,10 +181,13 @@ const buildPaneForOpening = (roomId: string, op: InteriorOpeningSpan): Transluce
   };
 };
 
-/** Generates translucent double-sided window panes in 1/16 sub-voxel IR for window openings. */
+/** Generates translucent double-sided window panes in 1/16 sub-voxel IR from realized glazing. */
 export const generateTranslucentWindowPanes = (
   room: InteriorRoomInput,
 ): readonly TranslucentWindowPane[] =>
-  room.openings
-    .filter((op) => op.kind === 'window' || op.kind === 'bay_window')
-    .map((op) => buildPaneForOpening(room.room_id, op));
+  room.openings.flatMap((op) => {
+    const spans = glazingSpansForOpening(op);
+    return spans.map((glazing, index) =>
+      buildPaneForGlazing(room.room_id, op, glazing, index, spans.length),
+    );
+  });

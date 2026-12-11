@@ -186,6 +186,12 @@ export interface InteriorDraperySpec {
   readonly tile_id?: string;
 }
 
+export interface OpeningGlazingSpan {
+  readonly role: 'front' | 'side';
+  readonly from: IntVec3;
+  readonly to: IntVec3;
+}
+
 export interface InteriorOpeningSpan {
   readonly id: string;
   readonly kind: 'door' | 'window' | 'arch' | 'bay_window' | 'arcade';
@@ -194,6 +200,7 @@ export interface InteriorOpeningSpan {
   readonly to: IntVec3;
   readonly hinge?: 'left' | 'right';
   readonly stained_glass_color?: string;
+  readonly glazing?: readonly OpeningGlazingSpan[];
 }
 
 export interface InteriorStairSpan {

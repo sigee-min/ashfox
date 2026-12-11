@@ -12,6 +12,7 @@ import {
 import { OPPOSITE, isInsideAnyRoom } from '../gridQuery';
 import { isOctagonOutside } from './octagon';
 import type { StructureRoomMeta } from '../contract';
+import type { OpeningGlazingSpan } from '../interior/contract';
 
 export interface FloorRoomEnvelope {
   readonly minX: number;
@@ -328,22 +329,28 @@ export const emitBayWindow = (
   y0: number,
   y1: number,
   spec: FacadeOpeningSpec,
-): void => {
+): readonly OpeningGlazingSpan[] => {
   const glassKey = spec.glass ?? 'minecraft:glass_pane';
   const sillKey = spec.sill ?? spec.frame ?? 'minecraft:spruce_slab[type=top]';
   const hoodKey = spec.lintel ?? spec.sill ?? 'minecraft:spruce_slab[type=bottom]';
+  const sideGlazing: OpeningGlazingSpan[] = [];
   for (let col = 0; col < spec.width; col += 1) {
-    emitBayColumn(
-      ctx,
-      u0 + col,
-      y0,
-      y1,
-      spec.width >= 3 && (col === 0 || col === spec.width - 1),
-      glassKey,
-      sillKey,
-      hoodKey,
-    );
+    const u = u0 + col;
+    const isSideGlass = spec.width >= 3 && (col === 0 || col === spec.width - 1);
+    emitBayColumn(ctx, u, y0, y1, isSideGlass, glassKey, sillKey, hoodKey);
+    if (isSideGlass) {
+      const [wx, wz] = ctx.cellAt(u, 0);
+      sideGlazing.push({ role: 'side', from: [wx, y0, wz], to: [wx, y1, wz] });
+    }
   }
+  const [fx0, fz0] = ctx.cellAt(u0, 1);
+  const [fx1, fz1] = ctx.cellAt(u0 + spec.width - 1, 1);
+  const front: OpeningGlazingSpan = {
+    role: 'front',
+    from: [Math.min(fx0, fx1), y0, Math.min(fz0, fz1)],
+    to: [Math.max(fx0, fx1), y1, Math.max(fz0, fz1)],
+  };
+  return [front, ...sideGlazing];
 };
 
 const emitArcadeGalleryLintel = (

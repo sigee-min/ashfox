@@ -50,6 +50,7 @@ const toOpeningSpan = (op: StructureOpeningMeta, idx: number): InteriorOpeningSp
   to: op.to,
   ...(op.hinge ? { hinge: op.hinge } : {}),
   ...(op.stainedGlassColor ? { stained_glass_color: op.stainedGlassColor } : {}),
+  ...(op.glazing?.length ? { glazing: op.glazing } : {}),
 });
 
 const lowerArchitecture = (
