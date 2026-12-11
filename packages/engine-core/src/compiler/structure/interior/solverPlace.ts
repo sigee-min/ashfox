@@ -203,6 +203,32 @@ const canPlaceGroupAt = (
     ),
   );
 
+const selectMinGridCoord = (
+  x0: number,
+  x1: number,
+  z0: number,
+  z1: number,
+  scoreAt: (x: number, z: number) => number | undefined,
+): readonly [number, number] | undefined => {
+  let found = false;
+  let bestScore = Infinity;
+  let bestX = 0;
+  let bestZ = 0;
+  for (let z = z0; z <= z1; z += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      const score = scoreAt(x, z);
+      if (score === undefined) continue;
+      if (!found || score < bestScore) {
+        found = true;
+        bestScore = score;
+        bestX = x;
+        bestZ = z;
+      }
+    }
+  }
+  return found ? [bestX, bestZ] : undefined;
+};
+
 const findGroupDelta = (
   members: readonly InteriorPropSpec[],
   room: InteriorRoomInput,
@@ -238,17 +264,13 @@ const findGroupDelta = (
   }
   const bounds = resolveZoneRect(room, members[0]?.zone_id);
   const [spanX, spanZ] = [bounds.x1 - bounds.x0, bounds.z1 - bounds.z0];
-  let best: readonly [number, number, number] | null = null;
-  for (let dz = -spanZ; dz <= spanZ; dz += 1) {
-    for (let dx = -spanX; dx <= spanX; dx += 1) {
-      if (!canPlaceGroupAt(members, dx, dz, room, occupied, doorClear, winClear, stairCells))
-        continue;
-      const score =
-        Math.abs(dx) + Math.abs(dz) + sumPen(dx, dz) + hashSeed01(room.seed, `${dx},${dz}`) * 0.1;
-      if (!best || score < best[0]) best = [score, dx, dz];
-    }
-  }
-  return best ? [best[1], best[2]] : undefined;
+  return selectMinGridCoord(-spanX, spanX, -spanZ, spanZ, (dx, dz) => {
+    if (!canPlaceGroupAt(members, dx, dz, room, occupied, doorClear, winClear, stairCells))
+      return undefined;
+    return (
+      Math.abs(dx) + Math.abs(dz) + sumPen(dx, dz) + hashSeed01(room.seed, `${dx},${dz}`) * 0.1
+    );
+  });
 };
 
 /** Resolves cached or optimal [dx, dz] shift for all members sharing spec.group_id. */
@@ -304,32 +326,29 @@ export const findCandidatePlacement = (
     return [ax, az];
   }
   const [sx, sz] = [Math.round(ax), Math.round(az)];
-  const candidates: [number, number, number][] = [];
-  for (let z = bounds.z0; z <= bounds.z1; z += 1) {
-    for (let x = bounds.x0; x <= bounds.x1; x += 1) {
-      if (canPlacePropAt(spec, x, z, bounds, occupied, doorClear, winClear, stairCells)) {
-        const pen = candidatePenalty(
-          spec,
-          x,
-          z,
-          bounds,
-          occupied,
-          reservedFront,
-          stairCells,
-          spine,
-          span,
-        );
-        const dist =
-          Math.abs(x - sx) +
-          Math.abs(z - sz) +
-          pen +
-          hashSeed01(room.seed, `${spec.id}:${x},${z}`) * 0.1;
-        candidates.push([dist, x, z]);
-      }
-    }
-  }
-  candidates.sort((a, b) => a[0] - b[0]);
-  return candidates.length > 0 ? [candidates[0]![1], candidates[0]![2]] : [ax, az];
+  return (
+    selectMinGridCoord(bounds.x0, bounds.x1, bounds.z0, bounds.z1, (x, z) => {
+      if (!canPlacePropAt(spec, x, z, bounds, occupied, doorClear, winClear, stairCells))
+        return undefined;
+      const pen = candidatePenalty(
+        spec,
+        x,
+        z,
+        bounds,
+        occupied,
+        reservedFront,
+        stairCells,
+        spine,
+        span,
+      );
+      return (
+        Math.abs(x - sx) +
+        Math.abs(z - sz) +
+        pen +
+        hashSeed01(room.seed, `${spec.id}:${x},${z}`) * 0.1
+      );
+    }) ?? [ax, az]
+  );
 };
 
 /** Marks placed prop footprint in occupied and its front cells in reservedFront. */
