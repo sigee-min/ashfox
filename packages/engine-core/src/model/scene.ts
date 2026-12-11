@@ -101,9 +101,116 @@ export interface LocatorNode extends NodeBase {
   ignoreInheritedScale?: boolean;
 }
 
-export const CUBE_FACE_DIRECTIONS = ['north', 'south', 'east', 'west', 'up', 'down'] as const;
+export const CUBE_FACE_DIRECTIONS = Object.freeze([
+  'north',
+  'south',
+  'east',
+  'west',
+  'up',
+  'down',
+] as const);
 
 export type CubeFaceDirection = (typeof CUBE_FACE_DIRECTIONS)[number];
+type Axis = 0 | 1 | 2;
+type Sign = -1 | 1;
+type FaceAxes = readonly [Axis, Axis, Axis];
+
+export interface CubeFaceFrame {
+  readonly direction: CubeFaceDirection;
+  readonly index: number;
+  readonly bit: number;
+  readonly opposite: CubeFaceDirection;
+  /** Unsigned normal, U and V axis indices, in that order. */
+  readonly axes: FaceAxes;
+  readonly normalSign: Sign;
+  readonly uSign: Sign;
+  readonly vSign: Sign;
+  readonly normal: Vec3;
+  readonly uAxis: Vec3;
+  readonly vAxis: Vec3;
+  /** Lower-left, lower-right, upper-right, upper-left XYZ bound selectors. */
+  readonly corners: readonly number[];
+}
+
+/** Build an immutable, total projection in the canonical face order. */
+export const mapCubeFaces = <T>(
+  project: (direction: CubeFaceDirection, index: number) => T,
+): Readonly<Record<CubeFaceDirection, T>> =>
+  Object.freeze(
+    Object.fromEntries(CUBE_FACE_DIRECTIONS.map((dir, i) => [dir, project(dir, i)])) as Record<
+      CubeFaceDirection,
+      T
+    >,
+  );
+
+const axisVector = (axis: Axis, sign: Sign): Vec3 => {
+  const vector: [number, number, number] = [0, 0, 0];
+  vector[axis] = sign;
+  return Object.freeze(vector);
+};
+
+const faceCorners = (
+  axes: FaceAxes,
+  normalSign: Sign,
+  uSign: Sign,
+  vSign: Sign,
+): readonly number[] => {
+  const [normal, u, v] = axes;
+  const corners: readonly (readonly [number, number])[] = [
+    [0, 0],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+  ];
+  return Object.freeze(
+    corners.flatMap(([s, t]) => {
+      const corner = [0, 0, 0];
+      corner[normal] = normalSign === 1 ? 1 : 0;
+      corner[u] = uSign === 1 ? s : 1 - s;
+      corner[v] = vSign === 1 ? t : 1 - t;
+      return corner;
+    }),
+  );
+};
+
+/** Only the outward normal and signed U tangent are authored. V = normal × U. */
+const FACE_ORIENTATIONS = {
+  north: [2, -1, 0, -1],
+  south: [2, 1, 0, 1],
+  east: [0, 1, 2, -1],
+  west: [0, -1, 2, 1],
+  up: [1, 1, 0, 1],
+  down: [1, -1, 0, 1],
+} as const satisfies Record<CubeFaceDirection, readonly [Axis, Sign, Axis, Sign]>;
+
+const createFaceFrame = (direction: CubeFaceDirection, index: number): CubeFaceFrame => {
+  const [n, normalSign, u, uSign] = FACE_ORIENTATIONS[direction];
+  const v = (3 - n - u) as Axis;
+  const vSign: Sign = (normalSign === uSign) === ((n + 1) % 3 === u) ? 1 : -1;
+  const axes = Object.freeze([n, u, v] as const);
+  const opposite = CUBE_FACE_DIRECTIONS.find((dir) => {
+    const [axis, sign] = FACE_ORIENTATIONS[dir];
+    return axis === n && sign !== normalSign;
+  })!;
+  return Object.freeze({
+    direction,
+    index,
+    bit: 1 << index,
+    opposite,
+    axes,
+    normalSign,
+    uSign,
+    vSign,
+    normal: axisVector(n, normalSign),
+    uAxis: axisVector(u, uSign),
+    vAxis: axisVector(v, vSign),
+    corners: faceCorners(axes, normalSign, uSign, vSign),
+  });
+};
+
+/** Shared by mesh emission, AO, UV projection, skip masks and export occlusion. */
+export const CUBE_FACE_FRAMES = mapCubeFaces(createFaceFrame);
+
 type CubeFaceRotation = 0 | 90 | 180 | 270;
 
 export interface CubeFace {

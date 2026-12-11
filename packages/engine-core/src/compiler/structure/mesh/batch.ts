@@ -1,6 +1,6 @@
 import type { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
 import type { CompiledModel } from '../../../model/compiled';
-import type { CubeFaceDirection } from '../../../model/scene';
+import { CUBE_FACE_FRAMES, type CubeFaceDirection } from '../../../model/scene';
 import { structureTileTextureId } from './atlas';
 import { createMeshBatchBuffers, finalizeMeshBatchBuffers } from './atlasDemote';
 import type { BlockDescriptor } from '../tiles/blocks';
@@ -10,7 +10,6 @@ import type {
   StructureLightingField,
   StructurePropInstance,
 } from '../contract';
-import { FACE_BASIS, FACE_CORNER_TABLE } from './lighting';
 import type { CachedBlockState } from './faceTexture';
 import { northForwardInstanceYaw } from '../gridQuery';
 
@@ -128,8 +127,7 @@ export const pushQuad = (
   flip: boolean,
 ): void => {
   const base = batch.positions.length / 3;
-  const t = FACE_CORNER_TABLE[dir];
-  const n = FACE_BASIS[dir].normal;
+  const { corners: t, normal: n } = CUBE_FACE_FRAMES[dir];
   const [fx, fy, fz] = from;
   const [tx, ty, tz] = to;
   const [nx, ny, nz] = n;
@@ -176,12 +174,11 @@ export const sliceDimsFor = (
   w: number,
   maxY: number,
   d: number,
-): SliceDims =>
-  dir === 'north' || dir === 'south'
-    ? { axis: 2, sliceLen: d, uLen: w, vLen: maxY }
-    : dir === 'east' || dir === 'west'
-      ? { axis: 0, sliceLen: w, uLen: d, vLen: maxY }
-      : { axis: 1, sliceLen: maxY, uLen: w, vLen: d };
+): SliceDims => {
+  const [axis, u, v] = CUBE_FACE_FRAMES[dir].axes;
+  const size = [w, maxY, d] as const;
+  return { axis, sliceLen: size[axis], uLen: size[u], vLen: size[v] };
+};
 
 export const shiftBakedMeshOriginY = (
   batches: readonly StructureBakedBatch[],

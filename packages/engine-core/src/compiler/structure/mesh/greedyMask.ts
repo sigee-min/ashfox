@@ -1,4 +1,4 @@
-import type { CubeFaceDirection } from '../../../model/scene';
+import { CUBE_FACE_FRAMES, type CubeFaceDirection, type CubeFaceFrame } from '../../../model/scene';
 import { structureTileTextureId } from './atlas';
 import {
   pushQuad,
@@ -14,7 +14,7 @@ import {
 } from '../tiles/blocks';
 import { DIRS6, voxelAt } from '../gridQuery';
 import type { StructureGrid } from '../contract';
-import { computeFaceShade, FACE_BASIS, SHARED_FACE_SHADE } from './lighting';
+import { computeFaceShade, SHARED_FACE_SHADE } from './lighting';
 import {
   isPillarSideRotated,
   tileForBoxFace,
@@ -92,7 +92,7 @@ const registerTileSlot = (
 
 export const buildTileTable = (ctx: MeshCtx): TileTable => {
   const count = ctx.grid.states.length;
-  const stateDirTileIdx = new Int32Array(count * 6);
+  const stateDirTileIdx = new Int32Array(count * DIRS6.length);
   const isFull = new Uint8Array(count);
   const isOpaque = new Uint8Array(count);
   const byKey = new Map<string, number>();
@@ -108,8 +108,8 @@ export const buildTileTable = (ctx: MeshCtx): TileTable => {
     isFull[v] = 1;
     const cached = ctx.parsedStates[v]!;
     const interior: 0 | 1 = isInteriorVoxelDescriptor(desc) ? 1 : 0;
-    for (let d = 0; d < 6; d += 1) {
-      stateDirTileIdx[v * 6 + d] = registerTileSlot(
+    for (let d = 0; d < DIRS6.length; d += 1) {
+      stateDirTileIdx[v * DIRS6.length + d] = registerTileSlot(
         byKey,
         desc,
         DIRS6[d]!,
@@ -139,13 +139,27 @@ export const buildTileTable = (ctx: MeshCtx): TileTable => {
 export const maskTintKey = (qt: number): number =>
   ((qt >> 16) << 6) | (((qt >> 10) & 3) << 4) | (((qt >> 6) & 3) << 2) | ((qt >> 2) & 3);
 
+// Unsigned slice coordinates are shared by opposite faces; project once by normal axis.
+const SLICE_AXES = Object.freeze(
+  DIRS6.map((dir) => CUBE_FACE_FRAMES[dir])
+    .filter((frame) => frame.normalSign > 0)
+    .sort((a, b) => a.axes[0] - b.axes[0])
+    .map((frame) => frame.axes),
+);
+
+const voxelStride = (axis: 0 | 1 | 2, w: number, d: number): number =>
+  axis === 0 ? 1 : axis === 1 ? w * d : w;
+
 export const sliceRowStart = (
   axis: 0 | 1 | 2,
   s: number,
   v: number,
   w: number,
   d: number,
-): number => (axis === 2 ? (v * d + s) * w : axis === 0 ? v * d * w + s : (s * d + v) * w);
+): number => {
+  const [, , vAxis] = SLICE_AXES[axis]!;
+  return s * voxelStride(axis, w, d) + v * voxelStride(vAxis, w, d);
+};
 
 export const writeSpanColors = (
   dst: Float64Array,
@@ -161,6 +175,9 @@ export const copySpanColors = (src: Float64Array, cellIdx: number, dst: number[]
   for (let i = 0; i < 12; i += 1) dst[i] = src[base + i]!;
 };
 
+const axisOffset = (axis: 0 | 1 | 2, hw: number, hd: number): number =>
+  axis === 0 ? hw : axis === 2 ? hd : 0;
+
 export const writeSliceBounds = (
   axis: 0 | 1 | 2,
   s: number,
@@ -173,16 +190,16 @@ export const writeSliceBounds = (
   from: [number, number, number],
   to: [number, number, number],
 ): void => {
-  if (axis === 2) {
-    setVec3(from, u - hw, v, s - hd);
-    setVec3(to, u + mw - hw, v + mh, s + 1 - hd);
-  } else if (axis === 0) {
-    setVec3(from, s - hw, v, u - hd);
-    setVec3(to, s + 1 - hw, v + mh, u + mw - hd);
-  } else {
-    setVec3(from, u - hw, s, v - hd);
-    setVec3(to, u + mw - hw, s + 1, v + mh - hd);
-  }
+  const [, uAxis, vAxis] = SLICE_AXES[axis]!;
+  const no = axisOffset(axis, hw, hd);
+  const uo = axisOffset(uAxis, hw, hd);
+  const vo = axisOffset(vAxis, hw, hd);
+  from[axis] = s - no;
+  from[uAxis] = u - uo;
+  from[vAxis] = v - vo;
+  to[axis] = s + 1 - no;
+  to[uAxis] = u + mw - uo;
+  to[vAxis] = v + mh - vo;
 };
 
 export const buildBottomStairMask = (
@@ -228,9 +245,6 @@ export const emitRuns = (
   }
   return count;
 };
-
-const FLUSH_FACE_AXIS: readonly (0 | 1 | 2)[] = [2, 2, 0, 0, 1, 1];
-const FLUSH_FACE_BOUND: readonly number[] = [0, 16, 16, 0, 16, 0];
 
 const stopsInRange = (
   boxes: readonly LocalBoxSpec[],
@@ -290,15 +304,13 @@ const isFaceCoveredByNeighbor = (
   ncached: CachedBlockState,
   ndesc: BlockDescriptor,
   spec: LocalBoxSpec,
-  axis: 0 | 1 | 2,
-  bound: number,
+  frame: CubeFaceFrame,
 ): boolean => {
-  const uAxis: 0 | 1 | 2 = axis === 0 ? 1 : 0;
-  const vAxis: 0 | 1 | 2 = axis === 2 ? 1 : 2;
+  const [axis, uAxis, vAxis] = frame.axes;
   const [u0, u1, v0, v1] = [spec.from[uAxis], spec.to[uAxis], spec.from[vAxis], spec.to[vAxis]];
   const opposing = shapeBoxSpecs(ndesc, ncached.parsed, ncached.facing).filter(
     (b) =>
-      (bound === 16
+      (frame.normalSign > 0
         ? b.from[axis] <= 0 && b.to[axis] > 0
         : b.to[axis] >= 16 && b.from[axis] < 16) &&
       b.from[uAxis] < u1 &&
@@ -322,11 +334,11 @@ export const isBoxBoundaryOccluded = (
   z: number,
   dirIdx: number,
 ): boolean => {
-  if (((spec.skipMask ?? 0) & (1 << dirIdx)) !== 0) return true;
-  const axis = FLUSH_FACE_AXIS[dirIdx]!;
-  const bound = FLUSH_FACE_BOUND[dirIdx]!;
-  if (bound === 16 ? spec.to[axis] < 16 : spec.from[axis] > 0) return false;
-  const n = FACE_BASIS[DIRS6[dirIdx]!].normal;
+  const frame = CUBE_FACE_FRAMES[DIRS6[dirIdx]!];
+  if (((spec.skipMask ?? 0) & frame.bit) !== 0) return true;
+  const axis = frame.axes[0];
+  if (frame.normalSign > 0 ? spec.to[axis] < 16 : spec.from[axis] > 0) return false;
+  const n = frame.normal;
   const nx = x + n[0];
   const ny = y + n[1];
   const nz = z + n[2];
@@ -340,7 +352,7 @@ export const isBoxBoundaryOccluded = (
   return (
     (shape === 'pane' || shape === 'door') &&
     ndesc.shape === shape &&
-    isFaceCoveredByNeighbor(parsedStates[nv]!, ndesc, spec, axis, bound)
+    isFaceCoveredByNeighbor(parsedStates[nv]!, ndesc, spec, frame)
   );
 };
 
@@ -408,7 +420,7 @@ export const emitBoxSpecFaces = (
   const layer: BlockRenderLayer = spec.layer ?? (spec.emissive ? 'emissive' : desc.layer);
   const { grid, descriptors, parsedStates, lighting, maxY } = ctx;
   let count = 0;
-  for (let i = 0; i < 6; i += 1) {
+  for (let i = 0; i < DIRS6.length; i += 1) {
     const dir = DIRS6[i]!;
     if (isBoxBoundaryOccluded(grid, descriptors, parsedStates, maxY, desc.shape, spec, x, y, z, i))
       continue;

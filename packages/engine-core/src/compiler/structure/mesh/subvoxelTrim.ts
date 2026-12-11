@@ -1,8 +1,9 @@
+import { CUBE_FACE_FRAMES } from '../../../model/scene';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type { BlockDescriptor, BlockRenderLayer } from '../tiles/blocks';
 import { tileSemantics } from '../tiles/tileSemantics';
 import type { StructureGrid, StructureOpeningMeta, StructureRoomMeta } from '../contract';
-import { voxelAt } from '../gridQuery';
+import { CARDINALS, OPPOSITE, mapCardinals, voxelAt } from '../gridQuery';
 import { bx, MASK_D, MASK_U, MASK_UD, type LocalBoxSpec } from './subvoxelBox';
 
 export const corbelStepSpecs = (
@@ -10,8 +11,9 @@ export const corbelStepSpecs = (
   corbelTile: string,
   bracketTile?: string,
 ): readonly LocalBoxSpec[] => {
-  const alongX = dir === 'east' || dir === 'west';
-  const inwardLow = dir === 'east' || dir === 'south';
+  const { axes, normalSign } = CUBE_FACE_FRAMES[dir];
+  const alongX = axes[0] === 0;
+  const inwardLow = normalSign > 0;
   const d0 = inwardLow ? 0 : 4;
   const d1 = inwardLow ? 12 : 16;
   const b0 = inwardLow ? 0 : 8;
@@ -94,14 +96,14 @@ export const writeOutwardBoxSpec = (
   out.layer = layer;
   out.from[1] = y0;
   out.to[1] = y1;
-  const n = dir === 'north' || dir === 'west';
-  const zAxis = dir === 'north' || dir === 'south';
-  const dn0 = n ? -d1 : 16 + d0;
-  const dn1 = n ? -d0 : 16 + d1;
-  out.from[0] = zAxis ? u0 : dn0;
-  out.to[0] = zAxis ? u1 : dn1;
-  out.from[2] = zAxis ? dn0 : u0;
-  out.to[2] = zAxis ? dn1 : u1;
+  const {
+    axes: [axis, u],
+    normalSign,
+  } = CUBE_FACE_FRAMES[dir];
+  out.from[axis] = normalSign < 0 ? -d1 : 16 + d0;
+  out.to[axis] = normalSign < 0 ? -d0 : 16 + d1;
+  out.from[u] = u0;
+  out.to[u] = u1;
 };
 
 export const writeStripSpec = (
@@ -121,20 +123,17 @@ export const writeStripSpec = (
   layer: BlockRenderLayer = 'opaque',
 ): void => writeOutwardBoxSpec(out, dir, 0, depth, u0, u1, y0, y1, tileId, layer);
 
-export const OUTWARD: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
-  north: [0, -1],
-  south: [0, 1],
-  east: [1, 0],
-  west: [-1, 0],
-};
-export const PERP_DIRS: Readonly<
-  Record<CardinalFacing, readonly [CardinalFacing, CardinalFacing]>
-> = {
-  north: ['west', 'east'],
-  south: ['west', 'east'],
-  east: ['north', 'south'],
-  west: ['north', 'south'],
-};
+export const OUTWARD = mapCardinals((dir) => {
+  const [x, , z] = CUBE_FACE_FRAMES[dir].normal;
+  return Object.freeze([x, z] as const);
+});
+
+export const PERP_DIRS = mapCardinals((dir) => {
+  const u = CUBE_FACE_FRAMES[dir].axes[1];
+  const perpendiculars = CARDINALS.filter((c) => CUBE_FACE_FRAMES[c].axes[0] === u);
+  const negative = perpendiculars.find((c) => CUBE_FACE_FRAMES[c].normalSign < 0)!;
+  return Object.freeze([negative, OPPOSITE[negative]] as const);
+});
 
 const isTimberWallTile = (t: string): boolean =>
   tileSemantics(t).normal === 'plank' ||
@@ -159,9 +158,9 @@ export const collectBeltCourseLevels = (grid: StructureGrid): readonly number[] 
 };
 
 export const openingSpan = (op: StructureOpeningMeta) => {
-  const alongX = op.wall === 'north' || op.wall === 'south';
-  const [tx, tz] = [alongX ? 1 : 0, alongX ? 0 : 1];
-  return { alongX, tx, tz, len: (alongX ? op.to[0] - op.from[0] : op.to[2] - op.from[2]) + 1 };
+  const u = CUBE_FACE_FRAMES[op.wall].axes[1];
+  const alongX = u === 0;
+  return { alongX, tx: alongX ? 1 : 0, tz: alongX ? 0 : 1, len: op.to[u] - op.from[u] + 1 };
 };
 
 export const isSolidOpaqueAt = (

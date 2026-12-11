@@ -1,51 +1,39 @@
-import type { CubeFaceDirection } from '../../model/scene';
+import { CUBE_FACE_DIRECTIONS, CUBE_FACE_FRAMES } from '../../model/scene';
 import type { BlockRotation, CardinalFacing, IntVec3 } from '../../project/structure/contract';
 import type { StructureRoomMeta } from './contract';
 import { classifyRoomCell } from './ops/octagon';
 
 /** Six axis-aligned cube face directions in canonical mesh order. */
-export const DIRS6: readonly CubeFaceDirection[] = Object.freeze([
-  'north',
-  'south',
-  'east',
-  'west',
-  'up',
-  'down',
-]);
+export const DIRS6 = CUBE_FACE_DIRECTIONS;
 
 /** Four horizontal cardinal directions. */
-export const CARDINALS: readonly CardinalFacing[] = Object.freeze([
-  'north',
-  'south',
-  'east',
-  'west',
-]);
+export const CARDINALS: readonly CardinalFacing[] = Object.freeze(
+  DIRS6.filter((dir): dir is CardinalFacing => CUBE_FACE_FRAMES[dir].axes[0] !== 1),
+);
 
-/** Four horizontal XZ neighbor offsets. */
-export const DIRS4: readonly (readonly [number, number])[] = Object.freeze([
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-]);
+/** Six axis-aligned 3D neighbor offsets, in +X,-X,+Y,-Y,+Z,-Z traversal order. */
+export const DIR_OFFSETS6: readonly IntVec3[] = Object.freeze(
+  DIRS6.map((dir) => CUBE_FACE_FRAMES[dir])
+    .sort((a, b) => a.axes[0] - b.axes[0] || b.normalSign - a.normalSign)
+    .map((frame) => frame.normal),
+);
 
-/** Six axis-aligned 3D neighbor offsets. */
-export const DIR_OFFSETS6: readonly IntVec3[] = Object.freeze([
-  [1, 0, 0],
-  [-1, 0, 0],
-  [0, 1, 0],
-  [0, -1, 0],
-  [0, 0, 1],
-  [0, 0, -1],
-]);
+/** Four horizontal XZ neighbor offsets, in grid traversal order. */
+export const DIRS4: readonly (readonly [number, number])[] = Object.freeze(
+  DIR_OFFSETS6.filter(([, y]) => y === 0).map(([x, , z]) => Object.freeze([x, z] as const)),
+);
+
+export const mapCardinals = <T>(
+  project: (direction: CardinalFacing) => T,
+): Readonly<Record<CardinalFacing, T>> =>
+  Object.freeze(
+    Object.fromEntries(CARDINALS.map((dir) => [dir, project(dir)])) as Record<CardinalFacing, T>,
+  );
 
 /** Maps each cardinal facing to its opposite horizontal direction. */
-export const OPPOSITE: Readonly<Record<CardinalFacing, CardinalFacing>> = Object.freeze({
-  north: 'south',
-  south: 'north',
-  east: 'west',
-  west: 'east',
-});
+export const OPPOSITE = mapCardinals((dir) =>
+  CARDINALS.find((c) => c === CUBE_FACE_FRAMES[dir].opposite)!,
+);
 
 const NORTH_FORWARD_YAW: Readonly<Record<CardinalFacing, BlockRotation>> = Object.freeze({
   north: 0,

@@ -8,6 +8,7 @@ import {
   type ProjectDocument,
   type Vec3,
 } from '../../model';
+import { CUBE_FACE_FRAMES, type CubeFaceFrame } from '../../model/scene';
 import { canonicalQuaternionFromEuler } from '../../model/transform';
 import { effectivelyVisibleSceneNodeIds } from '../../sceneVisibility';
 import { createFaceOpacityCheck } from '../../textures/faceOpacity';
@@ -18,23 +19,7 @@ interface CubeBounds extends AxisBox {
   readonly cube: CubeNode;
 }
 
-interface FaceAxes {
-  normal: Axis;
-  first: Axis;
-  second: Axis;
-  positive: boolean;
-}
-
 const EPSILON = 0.000001;
-
-const FACE_AXES: Record<CubeFaceDirection, FaceAxes> = {
-  north: { normal: 2, first: 0, second: 1, positive: false },
-  south: { normal: 2, first: 0, second: 1, positive: true },
-  east: { normal: 0, first: 2, second: 1, positive: true },
-  west: { normal: 0, first: 2, second: 1, positive: false },
-  up: { normal: 1, first: 0, second: 2, positive: true },
-  down: { normal: 1, first: 0, second: 2, positive: false },
-};
 
 const hasFrameRotation = (cube: CubeNode): boolean =>
   cube.transform.rotation.some((value) => Math.abs(value) > EPSILON);
@@ -119,17 +104,17 @@ const overlapsSpan = (bounds: AxisBox, target: AxisBox, axis: Axis): boolean =>
 const enclosesSpan = (bounds: AxisBox, target: AxisBox, axis: Axis): boolean =>
   bounds.min[axis] <= target.min[axis] + EPSILON && bounds.max[axis] >= target.max[axis] - EPSILON;
 
-const coversOutwardSide = (bounds: AxisBox, plane: number, axes: FaceAxes): boolean =>
-  axes.positive
-    ? bounds.min[axes.normal] <= plane + EPSILON && bounds.max[axes.normal] > plane + EPSILON
-    : bounds.max[axes.normal] >= plane - EPSILON && bounds.min[axes.normal] < plane - EPSILON;
+const coversOutwardSide = (bounds: AxisBox, plane: number, frame: CubeFaceFrame): boolean =>
+  frame.normalSign > 0
+    ? bounds.min[frame.axes[0]] <= plane + EPSILON && bounds.max[frame.axes[0]] > plane + EPSILON
+    : bounds.max[frame.axes[0]] >= plane - EPSILON && bounds.min[frame.axes[0]] < plane - EPSILON;
 
 /** A cover lies over part of the target face and extends past its plane, so
  * neither the target itself nor a coincident box ever qualifies. */
-const coversFacePart = (bounds: AxisBox, target: AxisBox, axes: FaceAxes): boolean =>
-  coversOutwardSide(bounds, target[axes.positive ? 'max' : 'min'][axes.normal], axes) &&
-  overlapsSpan(bounds, target, axes.first) &&
-  overlapsSpan(bounds, target, axes.second);
+const coversFacePart = (bounds: AxisBox, target: AxisBox, frame: CubeFaceFrame): boolean =>
+  coversOutwardSide(bounds, target[frame.normalSign > 0 ? 'max' : 'min'][frame.axes[0]], frame) &&
+  overlapsSpan(bounds, target, frame.axes[1]) &&
+  overlapsSpan(bounds, target, frame.axes[2]);
 
 /** The midpoint of a corner cell is within EPSILON of its cover, which puts the
  * cover within 2 * EPSILON of the corner. The slack adds room for rounding. */
@@ -160,7 +145,7 @@ const stripIsCovered = (
   first: number,
   seconds: readonly number[],
   covers: readonly AxisBox[],
-  axes: FaceAxes,
+  frame: CubeFaceFrame,
 ): boolean => {
   const last = seconds.at(-1)!;
   let next = 0;
@@ -168,9 +153,9 @@ const stripIsCovered = (
   for (const second of seconds) {
     for (; next < covers.length && reach < last; next += 1) {
       const { min, max } = covers[next]!;
-      if (second < min[axes.second] - EPSILON) break;
-      if (first >= min[axes.first] - EPSILON && first <= max[axes.first] + EPSILON) {
-        reach = Math.max(reach, max[axes.second] + EPSILON);
+      if (second < min[frame.axes[2]] - EPSILON) break;
+      if (first >= min[frame.axes[1]] - EPSILON && first <= max[frame.axes[1]] + EPSILON) {
+        reach = Math.max(reach, max[frame.axes[2]] + EPSILON);
       }
     }
     if (reach >= last) return true;
@@ -179,13 +164,17 @@ const stripIsCovered = (
   return true;
 };
 
-const coversTileFace = (target: AxisBox, covers: readonly AxisBox[], axes: FaceAxes): boolean => {
+const coversTileFace = (
+  target: AxisBox,
+  covers: readonly AxisBox[],
+  frame: CubeFaceFrame,
+): boolean => {
   const ascending = [...covers].sort(
-    (left, right) => left.min[axes.second] - right.min[axes.second],
+    (left, right) => left.min[frame.axes[2]] - right.min[frame.axes[2]],
   );
-  const seconds = cellMidpoints(target, covers, axes.second);
-  return cellMidpoints(target, covers, axes.first).every((first) =>
-    stripIsCovered(first, seconds, ascending, axes),
+  const seconds = cellMidpoints(target, covers, frame.axes[2]);
+  return cellMidpoints(target, covers, frame.axes[1]).every((first) =>
+    stripIsCovered(first, seconds, ascending, frame),
   );
 };
 
@@ -197,17 +186,17 @@ const faceIsCovered = (
   tree: BoxTree<CubeBounds>,
   onSearchVisit: (() => void) | undefined,
 ): boolean => {
-  const axes = FACE_AXES[direction];
+  const frame = CUBE_FACE_FRAMES[direction];
   const hasCover = (matches: (bounds: AxisBox) => boolean): boolean =>
     searchBoxTree(tree, {
-      accepts: (bounds) => coversFacePart(bounds, target, axes) && matches(bounds),
+      accepts: (bounds) => coversFacePart(bounds, target, frame) && matches(bounds),
       visit: () => true,
       onSearchVisit,
     });
   if (
     hasCover(
       (bounds) =>
-        enclosesSpan(bounds, target, axes.first) && enclosesSpan(bounds, target, axes.second),
+        enclosesSpan(bounds, target, frame.axes[1]) && enclosesSpan(bounds, target, frame.axes[2]),
     )
   )
     return true;
@@ -215,22 +204,22 @@ const faceIsCovered = (
     [target.min, target.max].every((second) =>
       hasCover(
         (bounds) =>
-          reachesCorner(bounds, axes.first, first[axes.first]) &&
-          reachesCorner(bounds, axes.second, second[axes.second]),
+          reachesCorner(bounds, frame.axes[1], first[frame.axes[1]]) &&
+          reachesCorner(bounds, frame.axes[2], second[frame.axes[2]]),
       ),
     ),
   );
   if (!cornersReached) return false;
   const covers: AxisBox[] = [];
   searchBoxTree(tree, {
-    accepts: (bounds) => coversFacePart(bounds, target, axes),
+    accepts: (bounds) => coversFacePart(bounds, target, frame),
     visit: (bounds) => {
       covers.push(bounds);
       return false;
     },
     onSearchVisit,
   });
-  return coversTileFace(target, covers, axes);
+  return coversTileFace(target, covers, frame);
 };
 
 export type CubeFaceOcclusion = ReadonlyMap<string, ReadonlySet<CubeFaceDirection>>;
