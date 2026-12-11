@@ -10,6 +10,7 @@ import {
 import { BuildFailure, type Artifact } from '../../../../packages/asset-build/src/bundle/contract';
 import * as deliveryContract from '../../../../packages/asset-build/src/bundle/delivery/contract';
 import { modelDeliveryStrategy } from '../../../../packages/asset-build/src/bundle/delivery/model';
+import * as deliveryRegistry from '../../../../packages/asset-build/src/bundle/delivery/registry';
 import {
   deliverAuditedTarget,
   deliverProductTarget,
@@ -371,15 +372,26 @@ const assertClosedAuditedHandle = async (): Promise<void> => {
 
   const audited = prepareProductDelivery(validProduct, 'issued_icon');
   assert.ok(Object.isFrozen(audited));
+  assert.equal(Object.getPrototypeOf(audited), null);
   assert.deepEqual(Reflect.ownKeys(audited), []);
   assert.equal('product' in audited, false);
+  assert.equal('constructor' in audited, false);
+  assert.equal('issue' in audited, false);
+  assert.equal('read' in audited, false);
+  assert.equal(Reflect.get(audited, 'constructor'), undefined);
+  assert.deepEqual(Object.keys(deliveryRegistry).sort(), [
+    'PRODUCT_DELIVERY_REGISTRY',
+    'deliverAuditedTarget',
+    'deliverProductTarget',
+    'prepareProductDelivery',
+  ]);
 
   const forgedHandles: readonly unknown[] = [
     {},
     { product: badProduct },
     { ...audited },
     { ...audited, product: badProduct },
-    Object.assign(Object.create(Object.getPrototypeOf(audited) as object), {
+    Object.assign(Object.create(Object.getPrototypeOf(audited) as object | null), {
       product: badProduct,
     }),
     null,
@@ -390,7 +402,9 @@ const assertClosedAuditedHandle = async (): Promise<void> => {
   try {
     for (const forged of forgedHandles) {
       await assert.rejects(
-        deliverAuditedTarget(forged as AuditedProductDelivery, target, { buildKey: '' }),
+        deliverAuditedTarget(forged as AuditedProductDelivery, target, {
+          buildKey: '',
+        }),
         (error: unknown) =>
           error instanceof BuildFailure &&
           error.code === 'quality.gate' &&
@@ -400,7 +414,9 @@ const assertClosedAuditedHandle = async (): Promise<void> => {
     assert.deepEqual(spy.gateTargets, []);
     assert.deepEqual(spy.compileTargets, []);
 
-    const delivered = await deliverAuditedTarget(audited, target, { buildKey: '' });
+    const delivered = await deliverAuditedTarget(audited, target, {
+      buildKey: '',
+    });
     assert.ok(delivered.files.length > 0);
     assert.deepEqual(spy.gateTargets, []);
     assert.deepEqual(spy.compileTargets, ['forged_icon']);

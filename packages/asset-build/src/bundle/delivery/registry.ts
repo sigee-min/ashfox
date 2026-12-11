@@ -41,30 +41,24 @@ interface DeliveredTargetResult {
   readonly warnings: readonly FailureDiagnostic[];
 }
 
-const auditedDeliveryProducts = new WeakMap<AuditedProductDeliveryHandle, CompiledProduct>();
 declare const auditedDeliveryBrand: unique symbol;
 
-class AuditedProductDeliveryHandle {
-  declare private readonly [auditedDeliveryBrand]: true;
-
-  private constructor() {
-    Object.freeze(this);
-  }
-
-  static issue(product: CompiledProduct): AuditedProductDelivery {
-    const handle = new AuditedProductDeliveryHandle();
-    auditedDeliveryProducts.set(handle, product);
-    return handle;
-  }
-
-  static read(handle: AuditedProductDelivery): CompiledProduct | undefined {
-    return typeof handle === 'object' && handle !== null
-      ? auditedDeliveryProducts.get(handle)
-      : undefined;
-  }
+declare class AuditedProductDeliveryHandle {
+  private readonly [auditedDeliveryBrand]: true;
 }
 
 type AuditedProductDelivery = AuditedProductDeliveryHandle;
+
+const auditedDeliveryProducts = new WeakMap<AuditedProductDelivery, CompiledProduct>();
+
+const issueAuditedProductDelivery = (product: CompiledProduct): AuditedProductDelivery => {
+  const handle = Object.freeze(Object.create(null)) as AuditedProductDelivery;
+  auditedDeliveryProducts.set(handle, product);
+  return handle;
+};
+
+const readAuditedProductDelivery = (handle: AuditedProductDelivery): CompiledProduct | undefined =>
+  typeof handle === 'object' && handle !== null ? auditedDeliveryProducts.get(handle) : undefined;
 
 type AuditedDeliveryCompileContext = Omit<DeliveryCompileContext, 'settings'> & {
   readonly settings?: never;
@@ -86,7 +80,7 @@ const prepareWithStrategy = <TProduct extends CompiledProduct>(
   settings?: AshfoxSettingsOverride,
 ): AuditedProductDelivery => {
   strategy.assertGate(targetName, product, settings);
-  return AuditedProductDeliveryHandle.issue(product);
+  return issueAuditedProductDelivery(product);
 };
 
 /**
@@ -156,7 +150,7 @@ export const deliverAuditedTarget = async (
   target: DeliveryTarget,
   context: AuditedDeliveryCompileContext,
 ): Promise<DeliveredTargetResult> => {
-  const product = AuditedProductDeliveryHandle.read(audited);
+  const product = readAuditedProductDelivery(audited);
   if (!product) {
     throw new BuildFailure('quality.gate', `Unaudited product delivery for "${target.name}"`, 3);
   }
