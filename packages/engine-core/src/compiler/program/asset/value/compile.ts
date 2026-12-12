@@ -12,22 +12,12 @@ import {
   type AssetVectorComponentType,
   isAssetColorLiteral,
 } from './contract';
-import { childrenOf } from './children';
+import { childrenOf, walkExpression, type Branch, expectedAt, type Expectations } from './children';
 import { diagnostic, fitsExpected, immutableSpan } from './diagnostic';
 import { designCallSignature, isDesignCall } from './signatures';
 import { typedBinary } from './typeBinary';
 import { assetScalarInfo, assetVectorInfo, assetVectorType, isAssetExpressionType } from './types';
 import { numberNode, typedCall, typedMember, typedVector } from './typing';
-
-const MAX_EXPRESSION_NODES = 16384;
-
-const NO_EXPECTATIONS = Object.freeze([]);
-
-type CompileWork = Readonly<{
-  readonly expression: ProgramExpr;
-  readonly expected: AssetExpressionType | undefined;
-  readonly exit: boolean;
-}>;
 
 interface CompileState {
   readonly environment: AssetExpressionTypeEnvironment;
@@ -35,8 +25,6 @@ interface CompileState {
   readonly failedNodes: Map<ProgramExpr, Set<string>>;
   readonly active: Map<ProgramExpr, Set<string>>;
   readonly diagnostics: AssetValueDiagnostic[];
-  readonly pending: CompileWork[];
-  visited: number;
 }
 
 const failed = (diagnostics: readonly AssetValueDiagnostic[]): AssetExpressionCompileResult =>
@@ -79,48 +67,46 @@ const vectorComponent = (unit: AssetScalarUnit): AssetVectorComponentType | null
 const expectedMemberChildren = (
   object: ProgramExpr,
   expected: AssetExpressionType | undefined,
-): readonly (AssetExpressionType | undefined)[] => {
+): Expectations => {
   const arity = vectorArity(object);
   const scalar = expected === undefined ? null : assetScalarInfo(expected);
   const component = scalar === null ? null : vectorComponent(scalar.unit);
   const inferred = arity === null || component === null ? null : assetVectorType(arity, component);
-  return [inferred ?? undefined];
+  return inferred ?? undefined;
 };
 
 const expectedCallChildren = (
   expression: Extract<ProgramExpr, { readonly kind: 'call' }>,
   expected: AssetExpressionType | undefined,
-): readonly (AssetExpressionType | undefined)[] => {
+): Expectations => {
   if (isDesignCall(expression.name)) {
     const { contextual, inputs } = designCallSignature(expression.name);
-    return contextual ? inputs : NO_EXPECTATIONS;
+    return contextual ? inputs : undefined;
   }
   const arity = expression.name === 'vec2' ? 2 : expression.name === 'vec3' ? 3 : null;
-  const childExpected =
-    arity === null ? expectedScalar(expected) : expectedComponent(expected, arity);
-  return expression.args.map(() => childExpected);
+  return arity === null ? expectedScalar(expected) : expectedComponent(expected, arity);
 };
 
 const expectedVectorScaleChildren = (
   expression: Extract<ProgramExpr, { readonly kind: 'binary' }>,
   expected: AssetExpressionType | undefined,
-): readonly (AssetExpressionType | undefined)[] => {
+): Expectations => {
   const expectedInfo = expected === undefined ? null : assetVectorInfo(expected);
   if (expectedInfo === null || (expression.operator !== '*' && expression.operator !== '/')) {
-    return [undefined, undefined];
+    return undefined;
   }
   const leftArity = vectorArity(expression.left);
   const rightArity = vectorArity(expression.right);
   if (leftArity !== null && rightArity === null) return [expected, undefined];
   if (rightArity !== null && leftArity === null) return [undefined, expected];
-  return [undefined, undefined];
+  return undefined;
 };
 
 const expectedBinaryChildren = (
   expression: Extract<ProgramExpr, { readonly kind: 'binary' }>,
   expected: AssetExpressionType | undefined,
-): readonly (AssetExpressionType | undefined)[] => {
-  if (expression.operator === '+' || expression.operator === '-') return [expected, expected];
+): Expectations => {
+  if (expression.operator === '+' || expression.operator === '-') return expected;
   if (expression.operator === '/') {
     const info = expected === undefined ? null : assetScalarInfo(expected);
     if (info !== null && info.unit !== 'plain') return [expected, undefined];
@@ -131,20 +117,20 @@ const expectedBinaryChildren = (
 const expectedChildren = (
   expression: ProgramExpr,
   expected: AssetExpressionType | undefined,
-): readonly (AssetExpressionType | undefined)[] => {
+): Expectations => {
   switch (expression.kind) {
     case 'unary':
-      return [expectedScalar(expected)];
+      return expectedScalar(expected);
     case 'member':
       return expectedMemberChildren(expression.object, expected);
     case 'vector':
-      return expression.values.map(() => expectedComponent(expected, expression.values.length));
+      return expectedComponent(expected, expression.values.length);
     case 'call':
       return expectedCallChildren(expression, expected);
     case 'binary':
       return expectedBinaryChildren(expression, expected);
     default:
-      return [];
+      return undefined;
   }
 };
 
@@ -340,9 +326,17 @@ const typedCompound = (
   return null;
 };
 
-const enterCompileNode = (work: CompileWork, state: CompileState): void => {
-  const current = work.expression;
-  const key = work.expected ?? '';
+const enterCompileNode = (
+  current: ProgramExpr,
+  expected: AssetExpressionType | undefined,
+  state: CompileState,
+): Branch<ProgramExpr> | 'done' => {
+  const key = expected ?? '';
+  if (
+    getTyped(state.values, current, expected) !== undefined ||
+    state.failedNodes.get(current)?.has(key)
+  )
+    return 'done';
   const activeKeys = state.active.get(current) ?? new Set<string>();
   if (activeKeys.has(key)) {
     state.diagnostics.push(
@@ -353,31 +347,28 @@ const enterCompileNode = (work: CompileWork, state: CompileState): void => {
       ),
     );
     addFailed(state.failedNodes, current, key);
-    return;
+    return 'done';
   }
-  if (compileLeafNode(current, work.expected, state)) return;
+  if (compileLeafNode(current, expected, state)) return 'done';
   activeKeys.add(key);
   state.active.set(current, activeKeys);
-  state.pending.push({ expression: current, expected: work.expected, exit: true });
-  const children = childrenOf(current);
-  const expectations = expectedChildren(current, work.expected);
-  for (let index = children.length - 1; index >= 0; index -= 1) {
-    state.pending.push({
-      expression: children[index]!,
-      expected: expectations[index],
-      exit: false,
-    });
-  }
+  return {
+    children: childrenOf(current),
+    expectations: expectedChildren(current, expected),
+  };
 };
 
-const exitCompileNode = (work: CompileWork, state: CompileState): void => {
-  const current = work.expression;
-  const key = work.expected ?? '';
+const exitCompileNode = (
+  current: ProgramExpr,
+  expected: AssetExpressionType | undefined,
+  { children, expectations }: Branch<ProgramExpr>,
+  state: CompileState,
+): void => {
+  const key = expected ?? '';
+  if (state.failedNodes.get(current)?.has(key)) return;
   state.active.get(current)?.delete(key);
-  const children = childrenOf(current);
-  const expectations = expectedChildren(current, work.expected);
   const typedChildren = children.map((child, index) =>
-    getTyped(state.values, child, expectations[index]),
+    getTyped(state.values, child, expectedAt(expectations, index)),
   );
   if (typedChildren.some((child) => child === undefined)) {
     addFailed(state.failedNodes, current, key);
@@ -386,11 +377,11 @@ const exitCompileNode = (work: CompileWork, state: CompileState): void => {
   const value = typedCompound(
     current,
     typedChildren as AssetTypedExpression[],
-    work.expected,
+    expected,
     state.diagnostics,
   );
   if (value === null) addFailed(state.failedNodes, current, key);
-  else setTyped(state.values, current, work.expected, value);
+  else setTyped(state.values, current, expected, value);
 };
 
 /** Compile a ProgramExpr without evaluating it or resolving global names. */
@@ -405,31 +396,12 @@ export const compileAssetExpression = (
     failedNodes: new Map(),
     active: new Map(),
     diagnostics: [],
-    pending: [{ expression, expected, exit: false }],
-    visited: 0,
   };
-  while (state.pending.length > 0) {
-    const work = state.pending.pop()!;
-    const key = work.expected ?? '';
-    if (!work.exit && ++state.visited > MAX_EXPRESSION_NODES) {
-      state.diagnostics.push(
-        diagnostic(
-          'asset.value.expression-limit',
-          'Expression exceeds the compiler node budget.',
-          work.expression.span,
-        ),
-      );
-      break;
-    }
-    if (
-      getTyped(state.values, work.expression, work.expected) !== undefined ||
-      state.failedNodes.get(work.expression)?.has(key)
-    ) {
-      continue;
-    }
-    if (work.exit) exitCompileNode(work, state);
-    else enterCompileNode(work, state);
-  }
+  walkExpression<ProgramExpr>(expression, expected, {
+    diagnostics: state.diagnostics,
+    enter: (current, context) => enterCompileNode(current, context, state),
+    exit: (current, context, branch) => exitCompileNode(current, context, branch, state),
+  });
   const result = getTyped(state.values, expression, expected);
   if (state.diagnostics.length > 0) return failed(state.diagnostics);
   if (result === undefined) {
