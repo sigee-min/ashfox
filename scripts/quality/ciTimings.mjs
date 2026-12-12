@@ -11,14 +11,20 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 /** Straggler rule (#516): target 90 s, block at over 120 s when attributable. */
 export const UNIT_BUDGET_MS = Object.freeze({ target: 90_000, block: 120_000 });
 
-const caseLimit = (tier, seed) => {
-  if (tier === 'nightly') return 900000;
+const coldLimit = (seed) => {
   if (seed <= 1000) return 9000;
   if (seed <= 10000) return 45000;
   // Allow one extra measured run of slack for heavy units under contention.
-  // The planner charges this deadline against its single cold outlier reserve.
   return Math.max(UNIT_BUDGET_MS.block, Math.ceil(seed * 2));
 };
+// Add 5% for runner jitter, with at least five seconds for worker startup.
+// The planner charges the padded deadline against its single cold outlier reserve.
+const caseLimit = (tier, seed) => {
+  if (tier === 'nightly') return 900000;
+  const limit = coldLimit(seed);
+  return limit + Math.max(5000, Math.ceil(limit / 20));
+};
+
 // Execution deadlines from the tracked cold profile. Never derive a deadline from live
 // telemetry, retries, or user-provided runner options.
 export const executionBudgets = (tier) => {

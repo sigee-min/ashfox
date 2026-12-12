@@ -16,7 +16,7 @@ const implicitPaths = implicitStdModules('model').map(virtualLibraryLogicalPath)
 const implicitSources = Object.fromEntries(
   implicitPaths.map((file) => [
     file,
-    fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n'),
+    fs.readFileSync(path.join(root, 'packages', file), 'utf8').replace(/\r\n/g, '\n'),
   ]),
 );
 

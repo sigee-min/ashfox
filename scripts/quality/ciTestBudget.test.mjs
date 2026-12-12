@@ -120,15 +120,19 @@ const inputs = {
 // still fit a full standard plan with the enlarged cold reserve.
 const budgets = executionBudgets('standard');
 for (const [suite, key, elapsed] of [
+  ['engine-core', 'packages/engine-core/tests/program/worldcivil.test.ts', 120801],
+  ['engine-core', 'packages/engine-core/tests/program/worldurban.test.ts', 135899],
   ['engine-core', 'packages/engine-core/tests/program/worldvillage.test.ts', 120007],
   ['cli', 'apps/cli/tests/integration/showcaseworld5.test.ts', 125300],
   ['cli', 'apps/cli/tests/integration/capture.test.ts#world-npc-closeup', 125200],
 ]) {
   const id = key.replace(/^.*#/, '#');
-  assert.equal(budgets.cases[id], 2 * manifest.suites[suite][key]);
+  const cold = 2 * manifest.suites[suite][key];
+  assert.equal(budgets.cases[id], cold + Math.ceil(cold / 20));
   assert.ok(budgets.cases[id] > elapsed);
 }
-assert.equal(Math.min(...Object.values(budgets.cases)), 9000);
+assert.equal(Math.min(...Object.values(budgets.cases)), 14000);
+assert.ok(budgets.cases['apps/cli/tests/integration/worldatlas.test.ts'] > 9002);
 planTestRun(
   manifest,
   {
