@@ -1,4 +1,13 @@
-import { assertTestBudget, assertTestTimeout } from './ciTestBudget.mjs';
+export { CI_PLAN, assertBalanced, spreadPercent } from './ciTestBudget.mjs';
+import {
+  CI_PLAN,
+  assertBalanced,
+  assertTestBudget,
+  assertTestTimeout,
+  timingCost,
+  deliveryLoads,
+  planWithFallback,
+} from './ciTestBudget.mjs';
 import { spawnSync } from 'node:child_process';
 import {
   appendFileSync,
@@ -19,13 +28,6 @@ import { assertWorkflowGuards, jobBlocks } from './ciWorkflow.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const WORKFLOW_PATH = '.github/workflows/ci.yml';
-
-// The workflow matrix and the timing profile must match this plan.
-export const CI_PLAN = Object.freeze({
-  testJobs: 3,
-  runnerCpus: 4,
-  maxSpreadPercent: 15,
-});
 
 /** Every check record a run lists, in workflow order; the control steps live inside these. */
 export const CHECK_RECORDS = Object.freeze([
@@ -103,28 +105,28 @@ export const assertExactPartition = (label, all, shards) => {
  */
 export const buildTestUnits = (lists, manifest, captureGroups, poolSubjects, plan = CI_PLAN) => {
   const missing = [];
-  const measured = (suite, key) => {
+  const measured = (suite, key, divisor = 1) => {
     const ms = manifest.suites[suite]?.[key];
     if (typeof ms !== 'number') missing.push(`${suite}:${key}`);
-    return (ms ?? 0) + (manifest.history?.[suite]?.[key]?.mad ?? 0);
+    return timingCost(ms ?? 0, manifest.history?.[suite]?.[key], divisor);
   };
   const units = [
     ...lists.engine.map((file) => ({
       kind: 'engine',
       id: file,
-      cost: measured('engine-core', file) / plan.runnerCpus,
+      ...measured('engine-core', file, plan.runnerCpus),
       exclusive: false,
     })),
     ...lists.cli.map((file) => ({
       kind: 'cli',
       id: file,
-      cost: measured('cli', file) / (poolSubjects.has(path.basename(file)) ? 1 : plan.runnerCpus),
+      ...measured('cli', file, poolSubjects.has(path.basename(file)) ? 1 : plan.runnerCpus),
       exclusive: poolSubjects.has(path.basename(file)),
     })),
     ...Object.entries(captureGroups).map(([group, file]) => ({
       kind: 'capture',
       id: group,
-      cost: measured('cli', `${CAPTURE_DIR}/${file}#${group}`),
+      ...measured('cli', `${CAPTURE_DIR}/${file}#${group}`),
       exclusive: false,
     })),
   ];
@@ -135,11 +137,6 @@ export const buildTestUnits = (lists, manifest, captureGroups, poolSubjects, pla
     );
   }
   return units;
-};
-
-export const spreadPercent = (loads) => {
-  const max = Math.max(...loads);
-  return max > 0 ? ((max - Math.min(...loads)) / max) * 100 : 0;
 };
 
 const TRACK_OF_KIND = Object.freeze({ engine: 'engine', cli: 'cli', capture: 'cli' });
@@ -162,21 +159,12 @@ const place = (buckets, { unit, weight }) => {
   return target;
 };
 
-// ci.yml pins site and docs to shards 1 and 2. Reserve their whole delivery
-// steps before placing even the first volatile unit.
-const deliveryLoads = (flags, plan) => {
-  const timings = plan.delivery ?? unitTimings.readTimingManifest().suites.delivery;
-  return ['site', 'docs'].map((track) => {
-    if (!flags[track]) return 0;
-    const ms = timings?.[`.github/actions/ci-delivery/action.yml#${track}`];
-    if (!Number.isFinite(ms) || ms <= 0) throw new Error(`Missing delivery timing for ${track}`);
-    return ms;
-  });
-};
-
 const packConstrained = (units, volatileUnits, total, loads) => {
   if (!Number.isInteger(total) || total < 1) throw new Error('Expected at least one test shard.');
-  const buckets = Array.from({ length: total }, (_, i) => ({ load: loads[i] ?? 0, items: [] }));
+  const buckets = Array.from({ length: total }, (_, i) => ({
+    load: loads[i]?.cost ?? 0,
+    items: [],
+  }));
   const ordered = units
     .map((unit) => ({ unit, weight: Math.max(1, unit.cost) }))
     .sort((a, b) => b.weight - a.weight || shared.compareText(unitKey(a.unit), unitKey(b.unit)));
@@ -198,7 +186,7 @@ export const packTestJobs = (units, flags, volatileUnits, plan = CI_PLAN, affect
   const selected = affected.filter((unit) => flags[TRACK_OF_KIND[unit.kind]]);
   const loads = deliveryLoads(flags, plan);
   const buckets = packConstrained(selected, volatileUnits, plan.testJobs, loads);
-  assertTestBudget(buckets, plan.runnerCpus);
+  assertTestBudget(buckets, plan.runnerCpus, loads);
   return buckets.map(({ load, items }) => {
     const job = { load: Math.round(load), engine: [], cli: [], capture: [] };
     for (const unit of items) job[unit.kind].push(unit.id);
@@ -352,18 +340,6 @@ export const formatPlanOutput = (flags, jobs) => {
   return `${lines.join('\n')}\n`;
 };
 
-/** The full plan (every track affected) must balance; a partial diff only reports. */
-export const assertBalanced = (jobs, plan = CI_PLAN) => {
-  const spread = spreadPercent(jobs.map((job) => job.load));
-  if (spread > plan.maxSpreadPercent) {
-    throw new Error(
-      `LPT spread ${spread.toFixed(1)}% exceeds ${plan.maxSpreadPercent}% over loads ` +
-        `[${jobs.map((job) => job.load).join(', ')}] ms`,
-    );
-  }
-  return spread;
-};
-
 export const readChangedFiles = (eventName, raw) => {
   if (eventName !== 'pull_request') return null;
   try {
@@ -436,6 +412,32 @@ const parseArgs = (argv) => {
   return options;
 };
 
+export const planTestRun = (
+  timings,
+  { lists, captureGroups, subjects, volatileUnits, flags, changedFiles, traceEngine },
+  warn,
+) =>
+  planWithFallback(
+    timings,
+    (manifest, planConfig) => {
+      const units = buildTestUnits(lists, manifest, captureGroups, subjects);
+      const full = packTestJobs(units, ALL_CI_FLAGS, volatileUnits, planConfig);
+      const fullSpread = assertBalanced(full);
+      const affected = planAffectedJobs(
+        units,
+        flags,
+        volatileUnits,
+        changedFiles,
+        captureGroups,
+        undefined,
+        planConfig,
+        traceEngine,
+      );
+      return { full, fullSpread, ...affected };
+    },
+    warn,
+  );
+
 const main = () => {
   const options = parseArgs(process.argv.slice(2));
   const flags = parseFlags(options.flags);
@@ -446,23 +448,17 @@ const main = () => {
   const captureGroups = readCaptureGroups();
   const lists = discoverUnits(captureGroups);
   const manifest = unitTimings.readTimingManifest(options.timings || undefined);
-  const planConfig = { ...CI_PLAN, delivery: manifest.suites.delivery ?? {} };
-  const units = buildTestUnits(lists, manifest, captureGroups, readPoolSubjects());
-  const volatileUnits = readVolatileUnits();
-  const full = packTestJobs(units, ALL_CI_FLAGS, volatileUnits, planConfig);
-  verifyJobCoverage(lists, captureGroups, full);
-  const fullSpread = assertBalanced(full);
   const changedFiles = readChangedFiles(options.eventName, process.env.ASHFOX_CI_CHANGED_FILES);
-  const { jobs, summary } = planAffectedJobs(
-    units,
-    flags,
-    volatileUnits,
-    changedFiles,
+  const { full, fullSpread, jobs, summary } = planTestRun(manifest, {
+    lists,
     captureGroups,
-    undefined,
-    planConfig,
-    process.env.ASHFOX_CI_TRACE_ENGINE === 'true',
-  );
+    subjects: readPoolSubjects(),
+    volatileUnits: readVolatileUnits(),
+    flags,
+    changedFiles,
+    traceEngine: process.env.ASHFOX_CI_TRACE_ENGINE === 'true',
+  });
+  verifyJobCoverage(lists, captureGroups, full);
   for (const [kind, cap] of Object.entries(ALWAYS_UNIT_BUDGET)) {
     if (summary.alwaysCounts[kind] > cap)
       throw new Error(`${kind} always count ${summary.alwaysCounts[kind]} exceeds ratchet ${cap}`);
