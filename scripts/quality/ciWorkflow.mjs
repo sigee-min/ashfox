@@ -73,6 +73,15 @@ const controllerCommands = new Set([
           done`,
 ]);
 
+const isMainController = (step, run) => {
+  if (run.includes('$RUNNER_TEMP/ci-') || run.includes('/contents/.github/scripts/')) {
+    if (stepIf(step) !== "env.CI_ON_MAIN_PUSH == 'true' && steps.main.outputs.live == 'true'")
+      throw new Error('Controller requires current main');
+    if (!controllerCommands.has(run)) throw new Error('Invalid main controller command');
+    return true;
+  }
+  return false;
+};
 const assertControlSteps = ({ id, text }) => {
   for (const step of stepBlocks(text, 6)) {
     const action = /^\s*(?:- )?uses: (.+)$/m.exec(step)?.[1];
@@ -80,12 +89,7 @@ const assertControlSteps = ({ id, text }) => {
       throw new Error(`${WORKFLOW_PATH}: ${id} privileged job cannot use ${action}`);
     }
     const run = step.split(/^\s+(?:- )?run: ?/m)[1]?.trim() ?? '';
-    if (run.includes('$RUNNER_TEMP/ci-') || run.includes('/contents/.github/scripts/')) {
-      if (stepIf(step) !== "env.CI_ON_MAIN_PUSH == 'true' && steps.main.outputs.live == 'true'")
-        throw new Error('Controller requires current main');
-      if (!controllerCommands.has(run)) throw new Error('Invalid main controller command');
-      continue;
-    }
+    if (isMainController(step, run)) continue;
     if (
       /\b(?:scripts\/|apps\/|packages\/|npm\b|pnpm\b|yarn\b|git\s+(?:checkout|clone)|source\b)/.test(
         run,
@@ -121,22 +125,25 @@ const assertPermissions = (workflow, jobs) => {
 };
 
 /** `{ family: template }` of every cache save, asserting the single write switch per saver. */
+const assertCacheGuard = (id, step) => {
+  if (
+    !MAIN_PUSH.test(stepIf(step)) ||
+    !stepIf(step).includes(
+      id === 'quality'
+        ? "steps.publish.outputs.live == 'true'"
+        : "steps.live.outputs.current == 'true'",
+    )
+  ) {
+    throw new Error(`${WORKFLOW_PATH}: ${id} saves a cache off CI_ON_MAIN_PUSH`);
+  }
+};
 const cacheSavers = (jobs, action) => {
   const savers = [];
   for (const { id, text } of jobs) {
     const steps = stepBlocks(text, 6);
     for (const step of steps) {
       if (/uses: actions\/cache\/save@/.test(step)) {
-        if (
-          !MAIN_PUSH.test(stepIf(step)) ||
-          !stepIf(step).includes(
-            id === 'quality'
-              ? "steps.publish.outputs.live == 'true'"
-              : "steps.live.outputs.current == 'true'",
-          )
-        ) {
-          throw new Error(`${WORKFLOW_PATH}: ${id} saves a cache off CI_ON_MAIN_PUSH`);
-        }
+        assertCacheGuard(id, step);
         savers.push(saveTemplate(step, steps));
       }
       if (/uses: \.\/\.github\/actions\/setup-workspace/.test(step) && /save-cache:/.test(step)) {

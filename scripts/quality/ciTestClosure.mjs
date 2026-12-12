@@ -73,6 +73,51 @@ const hasDescendantLauncher = (modules, eager) => {
   return false;
 };
 
+const scanDependencies = ({ root, getScan, closure, relFiles, dataRoots }, initial) => {
+  let spawnsCli = false;
+  let always = initial;
+  for (const absDep of closure.files) {
+    const rel = toRepoRel(absDep, root);
+    if (!rel) continue;
+    relFiles.add(rel);
+    if (rel === 'packages/engine-core/src/sdk/library.ts') dataRoots.add('packages/library/sdk');
+    if (rel === 'packages/asset-build/src/node/stdlib.ts') dataRoots.add('packages/library/std');
+    const scan = /^(?:packages\/engine-core|apps\/cli)\/tests\//.test(rel) ? getScan(absDep) : null;
+    if (!scan) continue;
+    scan.roots.forEach((r) => dataRoots.add(r));
+    spawnsCli ||= scan.spawnsCli;
+    always ||= scan.always;
+  }
+  return { spawnsCli, always };
+};
+
+const unitResolver = ({ root, cliFiles, cliEager, cliClosures, graphIndex, getScan }) => {
+  const unitCache = new Map();
+  return (unit, captureGroups) => {
+    const key = `${unit.kind}:${unit.id}`;
+    if (unitCache.has(key)) return unitCache.get(key);
+    const relEntry = unit.kind === 'capture' ? `${CAPTURE_DIR}/${captureGroups[unit.id]}` : unit.id;
+    const entry = path.resolve(root, relEntry);
+    const closure = resolveModuleClosure(graphIndex, entry);
+    const { eager } = closure;
+    const relFiles = new Set(unit.kind === 'capture' ? [`${CAPTURE_DIR}/captureGroups.json`] : []);
+    const dataRoots = new Set();
+    const initial =
+      closure.hasDynamicSpecifier ||
+      (unit.kind === 'engine' && hasDescendantLauncher(graphIndex.modules, eager));
+    const scan = scanDependencies({ root, getScan, closure, relFiles, dataRoots }, initial);
+    let always = scan.always;
+    if (scan.spawnsCli) {
+      cliFiles.forEach((f) => relFiles.add(f));
+      cliEager.forEach((f) => eager.add(f));
+      CLI_ROOTS.forEach((r) => dataRoots.add(r));
+      always ||= cliClosures.some((closure) => closure.hasDynamicSpecifier);
+    }
+    unitCache.set(key, { entry, files: relFiles, dataRoots, always, eager });
+    return unitCache.get(key);
+  };
+};
+
 export const buildTestClosureIndex = (
   root = ROOT,
   baseSources = new Map(),
@@ -108,43 +153,7 @@ export const buildTestClosureIndex = (
     ),
   );
   const cliEager = cliClosures.flatMap(({ eager }) => [...eager]);
-  const unitCache = new Map();
-  const resolveUnit = (unit, captureGroups) => {
-    const key = `${unit.kind}:${unit.id}`;
-    if (unitCache.has(key)) return unitCache.get(key);
-    const relEntry = unit.kind === 'capture' ? `${CAPTURE_DIR}/${captureGroups[unit.id]}` : unit.id;
-    const entry = path.resolve(root, relEntry);
-    const closure = resolveModuleClosure(graphIndex, entry);
-    const { eager } = closure;
-    const relFiles = new Set(unit.kind === 'capture' ? [`${CAPTURE_DIR}/captureGroups.json`] : []);
-    const dataRoots = new Set();
-    let spawnsCli = false;
-    let always =
-      closure.hasDynamicSpecifier ||
-      (unit.kind === 'engine' && hasDescendantLauncher(graphIndex.modules, eager));
-    for (const absDep of closure.files) {
-      const rel = toRepoRel(absDep, root);
-      if (!rel) continue;
-      relFiles.add(rel);
-      if (rel === 'packages/engine-core/src/sdk/library.ts') dataRoots.add('packages/library/sdk');
-      if (rel === 'packages/asset-build/src/node/stdlib.ts') dataRoots.add('packages/library/std');
-      const scan = /^(?:packages\/engine-core|apps\/cli)\/tests\//.test(rel)
-        ? getScan(absDep)
-        : null;
-      if (!scan) continue;
-      scan.roots.forEach((r) => dataRoots.add(r));
-      spawnsCli ||= scan.spawnsCli;
-      always ||= scan.always;
-    }
-    if (spawnsCli) {
-      cliFiles.forEach((f) => relFiles.add(f));
-      cliEager.forEach((f) => eager.add(f));
-      CLI_ROOTS.forEach((r) => dataRoots.add(r));
-      always ||= cliClosures.some((closure) => closure.hasDynamicSpecifier);
-    }
-    unitCache.set(key, { entry, files: relFiles, dataRoots, always, eager });
-    return unitCache.get(key);
-  };
+  const resolveUnit = unitResolver({ root, cliFiles, cliEager, cliClosures, graphIndex, getScan });
   const affectedEffects = (files) =>
     baseSources &&
     affectedEffectfulModules(

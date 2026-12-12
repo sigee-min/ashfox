@@ -1,3 +1,4 @@
+import { ALL_CI_FLAGS } from './classifyCiChanges.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
@@ -33,8 +34,14 @@ export const matrixFor = (jobs, flags) => ({
 
 export const planDigest = (plan) => createHash('sha256').update(JSON.stringify(plan)).digest('hex');
 
-const validProjects = (projects) => {
+const validProjects = ({ projects, scope }) => {
   if (!Array.isArray(projects)) return false;
+  if (scope.staticTasks === 'all' && !projects.length) return false;
+  if (projects.length && !projects.some((project) => project.selected)) return false;
+  return validReferences(projects);
+};
+
+const validReferences = (projects) => {
   const seen = new Set();
   for (const { id, key, config } of projects) {
     if (!/^[\w.-]+-(?:src|tests|fixtures)$/.test(id) || seen.has(id)) return false;
@@ -75,6 +82,8 @@ const validCaches = ({ cacheInputs, scope }) => {
     !Object.values(cacheInputs).every((value) => typeof value === 'string' && value.length)
   )
     return false;
+  if (!isDeepStrictEqual(Object.keys(scope.flags).sort(), Object.keys(ALL_CI_FLAGS).sort()))
+    return false;
   if (Object.values(scope.flags).some((flag) => typeof flag !== 'boolean')) return false;
   if (!scope.flags.products) return !scope.products?.domains?.length;
   const products = scope.products;
@@ -86,16 +95,27 @@ const validCaches = ({ cacheInputs, scope }) => {
   );
 };
 
-export const validatePlan = (plan, { head, base, digest }) => {
+const validScope = ({ scope, trace, event }) => {
+  if (typeof trace !== 'boolean' || (trace && event !== 'pull_request')) return false;
+  if (!['push', 'pull_request', 'schedule', 'workflow_dispatch'].includes(event)) return false;
+  if (scope.fallback)
+    return scope.staticTasks === 'all' && Object.values(scope.flags).every(Boolean);
+  return (
+    event === 'pull_request' &&
+    Array.isArray(scope.changedFiles) &&
+    Array.isArray(scope.staticTasks) &&
+    scope.staticTasks.includes('pr-check')
+  );
+};
+
+export const validatePlan = (plan, { head, base, digest, event }) => {
+  if (event && event !== plan.event) throw new Error('Invalid CI event');
   if (plan.version !== 2 || !head || plan.head !== head || plan.base !== base)
     throw new Error('Stale CI execution plan');
   if (!digest || planDigest(plan) !== digest) throw new Error('CI execution plan digest mismatch');
   if (
-    !['push', 'pull_request', 'schedule', 'workflow_dispatch'].includes(plan.event) ||
-    (plan.event !== 'pull_request' && !plan.scope.fallback) ||
-    (plan.scope.fallback &&
-      (plan.scope.staticTasks !== 'all' || !Object.values(plan.scope.flags).every(Boolean))) ||
-    !validProjects(plan.projects) ||
+    !validScope(plan) ||
+    !validProjects(plan) ||
     !validInventory(plan) ||
     !validCaches(plan) ||
     !isDeepStrictEqual(plan.expectedJobs, CHECK_RECORDS) ||
@@ -118,6 +138,7 @@ export const validatePlan = (plan, { head, base, digest }) => {
 
 export const readPlan = (file, env = process.env) =>
   validatePlan(JSON.parse(readFileSync(file, 'utf8')), {
+    event: env.GITHUB_EVENT_NAME,
     head: env.ASHFOX_CI_HEAD_SHA,
     base: env.ASHFOX_CI_BASE_SHA || '',
     digest: env.ASHFOX_CI_PLAN_DIGEST,

@@ -9,7 +9,6 @@ export const ALL_CI_FLAGS = Object.freeze({
   products: true,
   site: true,
   docs: true,
-  viewer: true,
 });
 
 const EMPTY_CI_FLAGS = Object.freeze({
@@ -19,7 +18,6 @@ const EMPTY_CI_FLAGS = Object.freeze({
   products: false,
   site: false,
   docs: false,
-  viewer: false,
 });
 
 /**
@@ -53,9 +51,6 @@ const PRODUCTS_QUALITY_FILES = new Set([
   'scripts/quality/productSubset.js',
   'scripts/quality/productSlice.js',
   'scripts/quality/gltfGate.js',
-  'scripts/quality/moduleGraph.js',
-  'scripts/tests/tsRegister.js',
-  'scripts/tests/discovery.js',
   'scripts/quality/domainEntries.test.js',
   'scripts/quality/oracleCacheSeed.js',
   'scripts/quality/oracleCacheSeed.test.js',
@@ -66,8 +61,6 @@ const KNOWN_SCOPED_FILES = new Set([
     .flatMap((task) => task.inputs.files ?? [])
     .filter((file) => file.startsWith('scripts/config/') || file.startsWith('scripts/quality/')),
 ]);
-
-const KNOWN_QUALITY_PREFIXES = Object.freeze(['scripts/quality/manifest/']);
 
 const META_EXACT = new Set([
   'README.md',
@@ -159,19 +152,7 @@ const applyFlags = (target, patch) => {
   }
 };
 
-const classifySingleFile = (file) => {
-  if (isFullFallback(file)) return ALL_CI_FLAGS;
-  if (/^apps\/cli\/tests\//.test(file)) return { cli: true };
-  if (/^packages\/audio-core\/tests\//.test(file)) return { sound: true };
-  if (isMetaOnly(file)) return EMPTY_CI_FLAGS;
-  if (PRODUCTS_QUALITY_FILES.has(file)) {
-    return file.startsWith('scripts/tests/')
-      ? { engine: true, cli: true, products: true }
-      : { products: true };
-  }
-  if (KNOWN_SCOPED_FILES.has(file) || matchesPrefix(file, KNOWN_QUALITY_PREFIXES)) {
-    return EMPTY_CI_FLAGS;
-  }
+const classifyDelivery = (file) => {
   if (SOUND_EXACT.has(file) || matchesPrefix(file, SOUND_PREFIXES)) {
     return { engine: true, cli: true, sound: true, products: true, site: true };
   }
@@ -183,31 +164,10 @@ const classifySingleFile = (file) => {
     return { site: true };
   }
   if (file.startsWith('apps/site/') || file.startsWith('scripts/landing/')) {
-    return { products: true, site: true, viewer: true };
+    return { products: true, site: true };
   }
   if (file.startsWith('scripts/public/')) {
     return { site: true };
-  }
-  if (file.startsWith('packages/render-core/')) {
-    return { products: true, cli: true, site: true, viewer: true };
-  }
-  if (isEngineLeafTest(file)) {
-    return { engine: true };
-  }
-  if (file.startsWith('packages/engine-core/') || file.startsWith('packages/library/')) {
-    return { engine: true, cli: true, products: true, site: true, viewer: true };
-  }
-  if (file.startsWith('docs/showcase/assets/sounds/')) {
-    return { engine: true, cli: true, sound: true, products: true, site: true, viewer: true };
-  }
-  if (file.startsWith('docs/showcase/')) {
-    return { engine: true, cli: true, products: true, site: true, viewer: true };
-  }
-  if (file.startsWith('packages/asset-build/')) {
-    return { engine: true, cli: true, sound: true, products: true, site: true };
-  }
-  if (file.startsWith('apps/cli/')) {
-    return { cli: true, sound: true, products: true, site: true };
   }
   if (file.startsWith('scripts/release/sound')) {
     return { products: true, cli: true, sound: true, site: true };
@@ -220,6 +180,41 @@ const classifySingleFile = (file) => {
   }
   if (file.startsWith('scripts/preview/')) return EMPTY_CI_FLAGS;
   return ALL_CI_FLAGS;
+};
+
+const classifySingleFile = (file) => {
+  if (isFullFallback(file)) return ALL_CI_FLAGS;
+  if (/^apps\/cli\/tests\//.test(file)) return { cli: true };
+  if (/^packages\/audio-core\/tests\//.test(file)) return { sound: true };
+  if (isMetaOnly(file)) return EMPTY_CI_FLAGS;
+  if (PRODUCTS_QUALITY_FILES.has(file)) {
+    return { products: true };
+  }
+  if (KNOWN_SCOPED_FILES.has(file)) {
+    return EMPTY_CI_FLAGS;
+  }
+  if (file.startsWith('packages/render-core/')) {
+    return { products: true, cli: true, site: true };
+  }
+  if (isEngineLeafTest(file)) {
+    return { engine: true };
+  }
+  if (file.startsWith('packages/engine-core/') || file.startsWith('packages/library/')) {
+    return { engine: true, cli: true, products: true, site: true };
+  }
+  if (file.startsWith('docs/showcase/assets/sounds/')) {
+    return { engine: true, cli: true, sound: true, products: true, site: true };
+  }
+  if (file.startsWith('docs/showcase/')) {
+    return { engine: true, cli: true, products: true, site: true };
+  }
+  if (file.startsWith('packages/asset-build/')) {
+    return { engine: true, cli: true, sound: true, products: true, site: true };
+  }
+  if (file.startsWith('apps/cli/')) {
+    return { cli: true, sound: true, products: true, site: true };
+  }
+  return classifyDelivery(file);
 };
 
 // The product oracle uses the same owner decision when no closure matches a changed path.
@@ -282,6 +277,3 @@ export const classifyStaticTasks = (files, { eventName = 'pull_request' } = {}) 
   eventName !== 'pull_request' || !Array.isArray(files)
     ? { flags: { ...ALL_CI_FLAGS }, staticTasks: 'all', prettierAll: true }
     : classifyNormalized([...new Set(files)].sort());
-
-export const classifyChangedFiles = (files, options = {}) =>
-  classifyStaticTasks(files, options).flags;

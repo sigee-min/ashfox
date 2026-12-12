@@ -83,7 +83,6 @@ runs:
         node -p "'ASHFOX_JOBS=' + require('node:os').availableParallelism()" >> "$GITHUB_ENV"
     - name: Test product oracle, check determinism, then validate every GLB
       env:
-        ASHFOX_CI_EVENT: ${{ github.event_name }}
         ASHFOX_ORACLE_SEED_CACHE: ${{ env.CI_ON_MAIN_PUSH == 'true' && '1' || '' }}
       shell: bash
       run: node scripts/quality/ciUnit.mjs oracle && node scripts/quality/ciUnit.mjs products

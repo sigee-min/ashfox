@@ -11,6 +11,11 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 /** Straggler rule (#516): target 90 s, block at over 120 s when attributable. */
 export const UNIT_BUDGET_MS = Object.freeze({ target: 90_000, block: 120_000 });
 
+const caseLimit = (tier, seed) => {
+  if (tier === 'nightly') return 900000;
+  if (seed <= 1000) return 9000;
+  return seed <= 10000 ? 45000 : UNIT_BUDGET_MS.block;
+};
 // Fixed bands from the tracked cold profile. Never derive a deadline from live
 // telemetry, retries, or user-provided runner options.
 export const executionBudgets = (tier) => {
@@ -19,14 +24,7 @@ export const executionBudgets = (tier) => {
   for (const suite of ['engine-core', 'cli']) {
     for (const [file, seed] of Object.entries(suites[suite])) {
       const id = file.includes('#') ? file.slice(file.indexOf('#')) : file;
-      cases[id] =
-        tier === 'nightly'
-          ? 900000
-          : seed <= 1000
-            ? 9000
-            : seed <= 10000
-              ? 45000
-              : UNIT_BUDGET_MS.block;
+      cases[id] = caseLimit(tier, seed);
     }
   }
   return { ...UNIT_BUDGET_MS, cases, delivery: 9000 };
@@ -226,7 +224,7 @@ export const formatReport = (records, jobs, manifest) => {
 
 const budgetContext = ({ eventName, changedFiles, manifest }) => {
   if (eventName !== 'pull_request' && eventName !== 'push') {
-    throw new Error('Unit budget requires ASHFOX_CI_EVENT (pull_request or push)');
+    throw new Error('Unit budget requires plan event (pull_request or push)');
   }
   if (
     eventName === 'pull_request' &&

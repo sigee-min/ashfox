@@ -112,6 +112,10 @@ assert.throws(() => validatePlan({ ...plan, jobs: [] }, { ...input, digest }), /
 assert.deepEqual(plan.selection.excluded, []);
 for (const mutate of [
   (p) => (p.cacheInputs = {}),
+  (p) => (p.projects = []),
+  (p) => delete p.scope.flags.sound,
+  (p) => (p.trace = 'false'),
+  (p) => (p.event = 'push'),
   (p) => (p.scope.flags.products = false),
   (p) => (p.event = 'unsupported'),
   (p) => (p.jobs[0].load = -1),

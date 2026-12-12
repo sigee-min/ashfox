@@ -147,6 +147,19 @@ export const packTestJobs = (units, flags, volatileUnits, plan = CI_PLAN, affect
   });
 };
 
+const verifySelection = (affected, eligibleFlags, jobs, selection) => {
+  for (const kind of Object.keys(TRACK_OF_KIND)) {
+    const expected = affected
+      .filter((unit) => unit.kind === kind && eligibleFlags[TRACK_OF_KIND[kind]])
+      .map((unit) => unit.id);
+    assertExactPartition(
+      kind,
+      expected,
+      jobs.map((job) => job[kind]),
+    );
+    selection.selectedByKind[kind] = expected.length;
+  }
+};
 export const planAffectedJobs = (
   units,
   flags,
@@ -186,17 +199,7 @@ export const planAffectedJobs = (
     { ...plan, compact: changedFiles !== null && !traceEngine },
     affected,
   );
-  for (const kind of Object.keys(TRACK_OF_KIND)) {
-    const expected = affected
-      .filter((unit) => unit.kind === kind && eligibleFlags[TRACK_OF_KIND[kind]])
-      .map((unit) => unit.id);
-    assertExactPartition(
-      kind,
-      expected,
-      jobs.map((job) => job[kind]),
-    );
-    selection.selectedByKind[kind] = expected.length;
-  }
+  verifySelection(affected, eligibleFlags, jobs, selection);
   const { selectedUnits: _selectedUnits, ...summary } = selection;
   const selected = new Set(
     affected.filter((unit) => eligibleFlags[TRACK_OF_KIND[unit.kind]]).map(unitKey),

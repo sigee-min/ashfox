@@ -8,7 +8,7 @@ import { assertCheckRecords } from './ciWorkflow.mjs';
 import { matrixFor } from './ciContract.mjs';
 import { packTestJobs } from './ciAssignments.mjs';
 import { assertWorkflowGuards, expandWorkSteps, cacheFamily, jobBlocks } from './ciWorkflow.mjs';
-import { classifyChangedFiles, ALL_CI_FLAGS } from './classifyCiChanges.mjs';
+import { classifyStaticTasks, ALL_CI_FLAGS } from './classifyCiChanges.mjs';
 import { assertStaticChecks } from './static.test.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -190,7 +190,7 @@ for (const [file, docs] of [
   ['docs/guides/workspace.md', true],
   ['apps/site/src/landing.js', false],
 ]) {
-  const flags = classifyChangedFiles([file]);
+  const { flags } = classifyStaticTasks([file]);
   assert.deepEqual([flags.site, flags.docs, flags.engine, flags.cli], [true, docs, false, false]);
   const jobs = packTestJobs(units, flags, new Set());
   const rows = matrixFor(jobs, flags).include;

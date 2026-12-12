@@ -209,7 +209,7 @@ assert.match(
   verdict(samples, budgetInputs('pull_request', null, seeds)).error,
   /requires the classifier changed-file list/,
 );
-assert.match(verdict(samples, budgetInputs('', [], seeds)).error, /requires ASHFOX_CI_EVENT/);
+assert.match(verdict(samples, budgetInputs('', [], seeds)).error, /requires plan event/);
 
 // Parity (#522): every record meets the same 120 s gate; a blocked record checked first
 // never hides an over-budget unit in a later one (tests-3-cli once masked tests-3-engine).

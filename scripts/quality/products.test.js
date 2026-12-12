@@ -225,14 +225,10 @@ const checkDeterminism = async (build, engine, snapshot, closures, chimeScope) =
     copy.catalog.assets = copy.catalog.assets.filter((asset) => asset.id !== id);
     return copy;
   };
-  const saved = [
-    ['ASHFOX_ORACLE_NOCACHE', process.env.ASHFOX_ORACLE_NOCACHE],
-    ['ASHFOX_CI_EVENT', process.env.ASHFOX_CI_EVENT],
-  ];
+  const saved = [['ASHFOX_ORACLE_NOCACHE', process.env.ASHFOX_ORACLE_NOCACHE]];
   process.env.ASHFOX_ORACLE_NOCACHE = '1';
   try {
     // Scoped PR run checks every asset in affected domains and packs without touching live std.
-    process.env.ASHFOX_CI_EVENT = 'pull_request';
     const passes = [];
     const realBuild = {
       compileNodeBundle: async (...args) => {
@@ -260,7 +256,6 @@ const checkDeterminism = async (build, engine, snapshot, closures, chimeScope) =
     );
 
     // Full-scope run checks pass-2 non-preferred coverage using the self-contained std fixture.
-    process.env.ASHFOX_CI_EVENT = 'push';
     const mainScope = selectProductScope(null, closures);
     assert.equal(mainScope.reason, 'full-scope');
     assert.deepEqual(mainScope.domains, [...DOMAINS]);

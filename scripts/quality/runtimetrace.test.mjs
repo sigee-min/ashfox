@@ -1,3 +1,4 @@
+import { classifyStaticTasks } from './classifyCiChanges.mjs';
 import { CHECK_RECORDS, matrixFor, planDigest } from './ciContract.mjs';
 import { isStandard } from './ciTiers.mjs';
 import { executionBudgets } from './ciTimings.mjs';
@@ -325,7 +326,7 @@ const tierKey = (id) =>
   id.startsWith('#')
     ? 'capture:' + id.slice(1)
     : (id.startsWith('apps/') ? 'cli:' : 'engine:') + id;
-const testPlannedTrace = () => {
+const traceFixture = (prHeadSha) => {
   const rest = listEngineUnits()
     .filter(isStandard)
     .filter((file) => file !== math);
@@ -335,23 +336,18 @@ const testPlannedTrace = () => {
     cli: [],
     capture: [],
   }));
-  const plan = path.join(scratch, 'plan.json');
-
-  const mergeSha = execFileSync('git', ['rev-parse', 'HEAD'], {
-    cwd: root,
-    encoding: 'utf8',
-  }).trim();
-  const prHeadSha = mergeSha;
-  const flags = { site: false, docs: false };
-  const execution = {
+  const changedFiles = [math];
+  const scope = { ...classifyStaticTasks(changedFiles), changedFiles };
+  return {
     version: 2,
     projects: [],
     head: prHeadSha,
     base: '',
     expectedJobs: CHECK_RECORDS,
     jobs,
-    scope: { flags },
-    matrix: matrixFor(jobs, flags),
+    scope,
+    trace: true,
+    matrix: matrixFor(jobs, scope.flags),
     budgets: executionBudgets('standard'),
     tier: 'standard',
     event: 'pull_request',
@@ -365,12 +361,23 @@ const testPlannedTrace = () => {
       included: jobs.flatMap((job) => job.engine.map((id) => 'engine:' + id)).sort(),
     },
   };
+};
+const testPlannedTrace = () => {
+  const plan = path.join(scratch, 'plan.json');
+
+  const mergeSha = execFileSync('git', ['rev-parse', 'HEAD'], {
+    cwd: root,
+    encoding: 'utf8',
+  }).trim();
+  const prHeadSha = mergeSha;
+  const execution = traceFixture(prHeadSha);
   writeFileSync(plan, JSON.stringify(execution));
   const output = execFileSync(process.execPath, ['scripts/quality/ciTestJob.mjs'], {
     cwd: root,
     encoding: 'utf8',
     env: {
       ...process.env,
+      GITHUB_EVENT_NAME: execution.event,
       ASHFOX_CI_PLAN: plan,
       SHARD: '1',
       RUNNER_TEMP: scratch,

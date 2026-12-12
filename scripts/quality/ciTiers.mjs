@@ -20,12 +20,7 @@ export const isStandard = (file) => registered.has(file);
 export const tierOf = (event) =>
   ['schedule', 'workflow_dispatch'].includes(event) ? 'nightly' : 'standard';
 
-// Discovery plus the checked-in seed table is the inventory. A new file needs a
-// seed before it can run. Only explicitly paired scale cases can leave standard.
-export const tierInventory = (units, nightly, mapping = pairs) => {
-  if (mapping === pairs) checkInventory(units, tiers.standard, mapping);
-  const byId = new Map(units.map((unit) => [id(unit), unit]));
-  if (byId.size !== units.length) throw new Error('Duplicate discovered unit');
+const validatePairs = (mapping, byId) => {
   for (const [source, targets] of Object.entries(mapping)) {
     if (
       !byId.has(source) ||
@@ -39,30 +34,39 @@ export const tierInventory = (units, nightly, mapping = pairs) => {
         throw new Error('Missing standard contract: ' + target);
     }
   }
+};
+const projectUnits = (selected, nightly, mapping, byId, selection) => {
+  const reasons = new Map();
+  for (const unit of selection.selectedUnits) {
+    const targets = nightly ? undefined : mapping[id(unit)];
+    if (!targets) reasons.set(key(unit), selection.reasons[key(unit)]);
+    else
+      for (const target of targets) {
+        const name = key(byId.get(target));
+        if (!reasons.has(name)) reasons.set(name, 'standard contract for ' + key(unit));
+      }
+  }
+  return {
+    ...selection,
+    selectedUnits: selected.filter((unit) => reasons.has(key(unit))),
+    reasons: Object.fromEntries(reasons),
+  };
+};
+// Discovery plus the checked-in seed table is the inventory. A new file needs a
+// seed before it can run. Only explicitly paired scale cases can leave standard.
+export const tierInventory = (units, nightly, mapping = pairs) => {
+  if (mapping === pairs) checkInventory(units, tiers.standard, mapping);
+  const byId = new Map(units.map((unit) => [id(unit), unit]));
+  if (byId.size !== units.length) throw new Error('Duplicate discovered unit');
+  validatePairs(mapping, byId);
   const standard = units.filter((unit) => !Object.hasOwn(mapping, id(unit)));
   const selected = nightly ? units : standard;
-  const project = (selection) => {
-    const reasons = new Map();
-    for (const unit of selection.selectedUnits) {
-      const targets = nightly ? undefined : mapping[id(unit)];
-      if (!targets) reasons.set(key(unit), selection.reasons[key(unit)]);
-      else
-        for (const target of targets) {
-          const name = key(byId.get(target));
-          if (!reasons.has(name)) reasons.set(name, 'standard contract for ' + key(unit));
-        }
-    }
-    return {
-      ...selection,
-      selectedUnits: selected.filter((unit) => reasons.has(key(unit))),
-      reasons: Object.fromEntries(reasons),
-    };
-  };
+  const project = (selection) => projectUnits(selected, nightly, mapping, byId, selection);
   return {
     selected,
     project,
     nightlyOnly: units
-      .filter((unit) => !standard.includes(unit))
+      .filter((unit) => Object.hasOwn(mapping, id(unit)))
       .map(key)
       .sort(),
   };
