@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { DirectoryFile } from '../../src/project/directory/contract';
+import { WORLD_PROP_IDS } from '../../src/project/world/propIds';
 import { compileDirectoryWorkspace } from './camera';
 import { loadStdLibsCached } from './stdlibs';
 import type { VfxRecipe } from '../../src/vfx/contract';
@@ -231,7 +232,11 @@ const traceShowcaseReachable = (
       queue.push(filePath);
     }
   };
-  for (const [pkgName, entryNames] of Object.entries(targetsByPackage)) {
+  const expandedTargets: Record<string, readonly string[]> = { ...targetsByPackage };
+  if ((targetsByPackage.worlds?.length ?? 0) > 0 && pkgByName.has('models')) {
+    expandedTargets.models = [...new Set([...(targetsByPackage.models ?? []), ...WORLD_PROP_IDS])];
+  }
+  for (const [pkgName, entryNames] of Object.entries(expandedTargets)) {
     const pkg = pkgByName.get(pkgName);
     if (!pkg) throw new Error(`Unknown showcase package: ${pkgName}`);
     for (const entryName of entryNames) {

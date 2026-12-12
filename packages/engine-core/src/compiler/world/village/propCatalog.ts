@@ -1,3 +1,5 @@
+import { isWorldPropAsset, type WorldPropAsset } from '../../../project/world/propIds';
+
 interface PropSpec {
   readonly kind: string;
   /** Ground half extents `[across, deep]` in the prop's own frame, front on +Z. */
@@ -46,7 +48,7 @@ export const WORLD_PROP_CATALOG = {
   stall_bakery: spec('market_stall', 1.1, 0.75, { solidM: 1.1 }),
   notice_board: spec('notice_board', 0.9, 0.3, { solidM: 1.8 }),
   village_lantern: spec('lantern', 0.32, 0.58, LIT),
-  wall_lantern: spec('yard_lamp', 0.25, 0.25, LIT),
+  wall_lantern: spec('yard_lamp', 0.25, 0.25, { ...LIT, mountHeightM: [1.5, 2.25] }),
   town_signpost: spec('signpost', 0.75, 0.2),
   war_banner: spec('banner', 0.7, 0.2),
   alarm_bell: spec('bell', 1, 0.75),
@@ -62,9 +64,9 @@ export const WORLD_PROP_CATALOG = {
   village_coal: spec('coal_pile', 0.8, 0.6),
   village_anvil: spec('anvil', 0.8, 0.5),
   village_sign: spec('shop_sign', 0.45, 0.2),
-  sign_tavern: spec('shop_sign', 0.15, 0.5, HANGS),
-  sign_forge: spec('shop_sign', 0.15, 0.5, HANGS),
-  sign_shop: spec('shop_sign', 0.15, 0.5, HANGS),
+  sign_tavern: spec('shop_sign', 0.15, 0.5, { ...HANGS, mountHeightM: [2.5, 3.3] }),
+  sign_forge: spec('shop_sign', 0.15, 0.5, { ...HANGS, mountHeightM: [2.5, 3.3] }),
+  sign_shop: spec('shop_sign', 0.15, 0.5, { ...HANGS, mountHeightM: [2.5, 3.3] }),
   herb_pots: spec('herb_pots', 0.4, 0.2),
   laundry_line: spec('laundry', 1.5, 0.2),
   wheelbarrow: spec('wheelbarrow', 0.4, 0.75),
@@ -78,10 +80,10 @@ export const WORLD_PROP_CATALOG = {
   wall_moss: spec('weeds', 0.5, 0.2, UNDERFOOT),
   wall_weeds: spec('weeds', 0.45, 0.2, UNDERFOOT),
   kerb_stone: spec('kerb', 0.5, 0.15, UNDERFOOT),
-  eave_lantern: spec('eave_lantern', 0.2, 0.4, { ...LIT, ...HANGS }),
-  bunting_short: spec('bunting', 2.5, 0.1, HANGS),
-  bunting_long: spec('bunting', 4.5, 0.1, HANGS),
-  laundry_span: spec('alley_laundry', 2.75, 0.1, HANGS),
+  eave_lantern: spec('eave_lantern', 0.2, 0.4, { ...LIT, ...HANGS, mountHeightM: [2.7, 3.4] }),
+  bunting_short: spec('bunting', 2.5, 0.1, { ...HANGS, mountHeightM: [3.8, 4.6] }),
+  bunting_long: spec('bunting', 4.5, 0.1, { ...HANGS, mountHeightM: [3.8, 4.6] }),
+  laundry_span: spec('alley_laundry', 2.75, 0.1, { ...HANGS, mountHeightM: [3.7, 4.6] }),
   village_fence: spec('fence', 0.75, 0.1),
   village_wall: spec('fence', 0.75, 0.2),
   village_gate: spec('gate', 0.75, 0.12),
@@ -125,11 +127,8 @@ export const WORLD_PROP_CATALOG = {
   parked_sedan: spec('parked_vehicle', 0.88, 1.85, { ...MODERN, solidM: 1.45 }),
   parked_van: spec('parked_vehicle', 0.96, 2.1, { ...MODERN, solidM: 2.0 }),
   delivery_scooter: spec('parked_vehicle', 0.42, 0.85, { ...MODERN, solidM: 1.25 }),
-} as const satisfies Readonly<Record<string, PropSpec>>;
+} as const satisfies Readonly<Record<WorldPropAsset, PropSpec>>;
 
-export type WorldPropAsset = keyof typeof WORLD_PROP_CATALOG;
-
-export const isWorldPropAsset = (asset: string): asset is WorldPropAsset =>
-  Object.hasOwn(WORLD_PROP_CATALOG, asset);
+export { isWorldPropAsset, type WorldPropAsset };
 
 export const propSpecOf = (asset: WorldPropAsset): PropSpec => WORLD_PROP_CATALOG[asset];

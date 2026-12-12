@@ -42,7 +42,7 @@ const ACCENT = { reachM: 0, flicker: 0, shadow: false } as const;
 
 /**
  * Lit catalog fixtures by asset. Lamp heights and reaches match the head geometry authored in
- * `worldVillageProps`/`worldPoiProps`, so each light sits in its lamp, never above the fixture.
+ * the compiled `.ashfox` prop models, so each light sits in its lamp, never above the fixture.
  */
 const FIXTURE_LIGHT_SPECS: Readonly<Record<string, FixtureLightSpec>> = {
   village_lantern: {

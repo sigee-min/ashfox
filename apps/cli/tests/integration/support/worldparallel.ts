@@ -6,6 +6,7 @@ import path from 'node:path';
 import { compileWorld, publishReadonly, type WorldGltfBundle } from '@ashfox/engine-core';
 import type { Snapshot } from '../../../../../packages/asset-build/src/bundle/contract';
 import { resolveStdLibraryFiles } from '../../../../../packages/asset-build/src/node/stdlib';
+import { loadShowcasePropWorkspace } from '../../../../../packages/engine-core/tests/support/propbundle';
 
 export const PARALLEL_JOBS = String(os.availableParallelism());
 
@@ -210,11 +211,13 @@ export const assertBundlesBitIdentical = (
 };
 
 export const makeWorldSnapshot = (name: string, source: string): Snapshot => {
+  const props = loadShowcasePropWorkspace();
   const configuration = JSON.stringify({
     format: 'ashfox-workspace',
     version: 2,
     name,
     packages: [
+      ...props.packages,
       {
         name: 'worlds',
         root: 'assets/worlds',
@@ -265,6 +268,7 @@ export const makeWorldSnapshot = (name: string, source: string): Snapshot => {
     configuration,
     config: JSON.parse(configuration) as Snapshot['config'],
     files: resolveStdLibraryFiles([
+      ...props.files,
       { path: `assets/worlds/${name}.ashfox`, source },
       ...STRUCTURES.map((s) => ({
         path: `assets/structures/${s.name}.ashfox`,

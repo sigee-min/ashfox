@@ -511,7 +511,7 @@
             "path": "props/alley_dumpster.ashfox"
           },
           {
-            "name": "parked_sedan",
+            "name": "parked",
             "path": "props/parked_sedan.ashfox"
           },
           {
@@ -1372,6 +1372,10 @@
           {
             "subpath": "./prop_glow",
             "path": "prop_glow.ashfox"
+          },
+          {
+            "subpath": "./sedan",
+            "path": "sedan.ashfox"
           },
           {
             "subpath": "./street_skins",

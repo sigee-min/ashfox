@@ -25,6 +25,7 @@ import { buildVoxelRegionMesh } from '../../../src/export/targets/gltf/world/wor
 import { appendCoalescedChunkScatter } from '../../../src/export/targets/gltf/world/worldScatterMerge';
 import type { GltfMesh, GltfNode } from '../../../src/export/targets/gltf/contract';
 import { parseGlb, readAccessor, readAccessorBytes } from '../../program/blockglb';
+import { loadShowcasePropModelsCached } from '../propbundle';
 import { compileTestWorld } from '../world';
 import { bindStaticScatterWetExposure } from '../../../../../library/sdk/three/core/worldWetExposure';
 import type { AshfoxWorldManifest } from '../../../../../library/sdk/three/core/worldTypes';
@@ -141,7 +142,9 @@ const verifyWorldScatter = (
   product: WorldProduct,
   query: (x: number, y: number, z: number) => number,
 ): void => {
-  const instanced = scattered(product, [...scatterPoints, ...scatterPoints, ...scatterPoints]);
+  // The compiled barrel model uses fewer vertices than the old voxel mesh. Keep enough
+  // placements per chunk to exercise GPU instancing without changing the exporter cost policy.
+  const instanced = scattered(product, Array.from({ length: 12 }, () => scatterPoints).flat());
   for (const cx of [0, 1]) {
     const chunk = buildWorldChunkArtifact(instanced, cx, 1);
     const { doc, bin } = parseGlb(chunk.glbBytes);
@@ -379,6 +382,7 @@ const mixedWater = (query: (x: number, y: number, z: number) => number) => {
     nodes,
     [1, 2, 3],
     { solid: 2, emissive: -1 },
+    loadShowcasePropModelsCached(),
     true,
     query,
   );

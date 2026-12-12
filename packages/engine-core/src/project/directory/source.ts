@@ -2,6 +2,7 @@ import { implicitStdModules } from '../stdlib/resolve';
 import { parseSoundUnit } from '@ashfox/audio-core';
 import { type RawDeclaredOutput } from './declarations';
 import { parseAssetSource } from '../program/asset/parse';
+import { elaborateModelVariants } from '../program/asset/variants';
 import { lexProgramSource } from '../program/syntax/lex';
 import { parseSpriteSource } from '../sprite/source';
 import { parseStructureSource } from '../structure';
@@ -15,6 +16,7 @@ export interface NativeSourceMetadata {
   readonly id: string;
   readonly imports: readonly string[];
   readonly outputs: readonly RawDeclaredOutput[];
+  readonly variantIds?: readonly string[];
 }
 
 const parseAnyModule = (source: string, file: string): NativeSourceMetadata | null => {
@@ -82,6 +84,12 @@ const inspectFixedKind = (
   return null;
 };
 
+const modelVariantIds = (source: string, file: string): readonly string[] | undefined => {
+  if (!/\bvariant\b/.test(source)) return undefined;
+  const variants = elaborateModelVariants(source, file);
+  return variants.length > 0 ? Object.freeze(variants.map((v) => v.modelId)) : undefined;
+};
+
 /** Parser-owned source discovery for hosts; never scan import text with regexes. */
 export const inspectNativeSource = (source: string, file: string): NativeSourceMetadata => {
   assertWellFormedSourceText(source);
@@ -90,11 +98,13 @@ export const inspectNativeSource = (source: string, file: string): NativeSourceM
   if (fixed) return fixed;
   const model = parseAssetSource(source, file);
   if (model.unit && !model.diagnostics.length) {
-    return freezeMeta(model.unit.kind === 'asset' ? 'model' : 'module', {
+    const variantIds = model.unit.kind === 'asset' ? modelVariantIds(source, file) : undefined;
+    const base = freezeMeta(model.unit.kind === 'asset' ? 'model' : 'module', {
       id: model.unit.id,
       imports: model.unit.imports,
       outputs: model.unit.kind === 'asset' ? model.unit.outputs : [],
     });
+    return variantIds ? Object.freeze({ ...base, variantIds }) : base;
   }
   if (kind === 'module') {
     const mod = parseAnyModule(source, file);

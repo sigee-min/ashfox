@@ -16,11 +16,15 @@ import type { VillageTerrainEnv } from '../../src/compiler/world/village/contrac
 import { boxHitsStreet } from '../../src/compiler/world/village/siteCheck';
 import { makeStreetEdge } from '../../src/compiler/world/village/streetContext';
 import { isWalkableLink } from '../../src/compiler/world/walkability';
-import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
+import {
+  buildWorldChunkArtifact,
+  buildWorldGltfBundle,
+} from '../../src/export/targets/gltf/world/worldGltf';
 import { renderWorldTopMapPng } from '../../src/export/targets/gltf/world/worldQa';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { DEFAULT_ASHFOX_SETTINGS, validateSettingsLayer } from '../../src/settings';
 import { findWorldPath } from '../support/navpath';
+import { loadShowcasePropWorkspace } from '../support/propbundle';
 import { testTreePackage } from '../support/trees';
 import { VILLAGE_TREE_IMPORTS, compileTestWorld, testWorldTrees } from '../support/world';
 import { compileWithStdLook } from '../support/look';
@@ -102,50 +106,19 @@ assert.deepEqual(validateSettingsLayer({ world: { village: { dressing: 'high' } 
 });
 assert.throws(() => validateSettingsLayer({ world: { village: { dressing: 'ultra' } } }));
 
-assert.throws(
-  () =>
-    parseWorldSource(
-      wrapWorld(
-        'settlement v { at = (0, 0); plan = spiral; buildings { tavern; } }',
-        SINGLE_IMPORT,
-      ),
-      'v.ashfox',
-    ),
-  failsCode('world.syntax'),
-);
-assert.throws(
-  () =>
-    parseWorldSource(
-      wrapWorld(
-        'settlement v { at = (0, 0); center = obelisk; buildings { tavern; } }',
-        SINGLE_IMPORT,
-      ),
-      'v.ashfox',
-    ),
-  failsCode('world.syntax'),
-);
-assert.throws(
-  () =>
-    parseWorldSource(
-      wrapWorld(
-        'settlement v { at = (0, 0); dressing = extreme; buildings { tavern; } }',
-        SINGLE_IMPORT,
-      ),
-      'v.ashfox',
-    ),
-  failsCode('world.syntax'),
-);
-assert.throws(
-  () =>
-    parseWorldSource(
-      wrapWorld(
-        'settlement v { at = (0, 0); buildings { tavern { at = (0, 0); offset = (2, 0); } } }',
-        SINGLE_IMPORT,
-      ),
-      'v.ashfox',
-    ),
-  failsCode('world.syntax'),
-);
+for (const invalidFields of [
+  'plan = spiral; buildings { tavern; }',
+  'center = obelisk; buildings { tavern; }',
+  'dressing = extreme; buildings { tavern; }',
+  'buildings { tavern { at = (0, 0); offset = (2, 0); } }',
+]) {
+  const source = wrapWorld(`settlement v { at = (0, 0); ${invalidFields} }`, SINGLE_IMPORT);
+  assert.throws(
+    () => parseWorldSource(source, 'v.ashfox'),
+    failsCode('world.syntax'),
+    invalidFields,
+  );
+}
 assert.throws(
   () =>
     parseWorldSource(
@@ -291,11 +264,13 @@ assert.ok(
 );
 
 // 4. Deterministic GLB & QA output.
-const highBundleA = buildWorldGltfBundle(highProd);
-const highBundleB = buildWorldGltfBundle(highProd);
+const { size, chunkSize } = highProd.heightfield;
+const [plazaX, plazaZ] = highVillage.plazaCenter;
+const cx = Math.floor((plazaX + size / 2) / chunkSize);
+const cz = Math.floor((plazaZ + size / 2) / chunkSize);
 assert.equal(
-  sha256(highBundleA.chunks[0]!.glbBytes),
-  sha256(highBundleB.chunks[0]!.glbBytes),
+  sha256(buildWorldChunkArtifact(highProd, cx, cz).glbBytes),
+  sha256(buildWorldChunkArtifact(highProd, cx, cz).glbBytes),
   'chunk GLBs with plinths and village dressing are deterministic',
 );
 assert.ok(renderWorldTopMapPng(highProd, 256).byteLength > 500);
@@ -382,6 +357,7 @@ assert.equal(findWorldPath(curvedNav, [0, 26], [0, 0]).found, true);
 
 // 6. Production directory/entry world compilers honor workspace config.settings and runtime settings override.
 const VILLAGE_TREES = testTreePackage();
+const showcaseProps = loadShowcasePropWorkspace();
 const dirConfig = JSON.stringify({
   format: 'ashfox-workspace',
   version: 2,
@@ -399,6 +375,7 @@ const dirConfig = JSON.stringify({
       },
     },
     VILLAGE_TREES.package,
+    ...showcaseProps.packages,
   ],
   include: ['assets/**/*.ashfox'],
   ignore: [],
@@ -422,6 +399,7 @@ ${VILLAGE_TREE_IMPORTS}
 }`,
   },
   ...VILLAGE_TREES.files,
+  ...showcaseProps.files,
 ];
 const dirLow = compileDirectoryWorkspace(dirConfig, dirFiles, VILLAGE_TREES.libs);
 assert.equal(dirLow.ok, true, JSON.stringify(dirLow.ok ? '' : dirLow.diagnostics));
@@ -442,5 +420,4 @@ const prepHigh = prepareWorldWorkspaceEntry(dirConfig, dirFiles, VILLAGE_TREES.l
 });
 assert.equal(prepHigh.ok, true, JSON.stringify(prepHigh.ok ? '' : prepHigh));
 assert.equal(prepHigh.world.settlements[0]!.village!.dressing, 'high');
-
 console.log('worldvillage tests ok');

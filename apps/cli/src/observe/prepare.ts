@@ -124,20 +124,33 @@ export const workspaceRelativePath = (snapshot: Snapshot, resolvedFile: string):
   return path.relative(realRoot, resolvedFile).split(path.sep).join('/');
 };
 
+const selectWorkspaceEntry = (file: string, standalone?: Snapshot): Snapshot => {
+  const workspace = readSnapshot(file);
+  if (workspace.hash === standalone?.hash) return standalone;
+  return narrowSnapshotToEntries(workspace, [workspaceRelativePath(workspace, file)]);
+};
+
 export const readObservationFileSnapshot = (file: string): Snapshot => {
   const resolved = resolveInputFile(file);
   if (!resolved.endsWith('.ashfox'))
     throw new BuildFailure('observe.input', 'Expected a single .ashfox source file', 2);
+  let standalone: Snapshot;
   try {
-    return readSingleSnapshot(resolved);
+    standalone = readSingleSnapshot(resolved);
   } catch (error) {
     if (!(error instanceof BuildFailure) || error.code !== 'source.import') throw error;
     try {
-      const workspace = readSnapshot(resolved);
-      return narrowSnapshotToEntries(workspace, [workspaceRelativePath(workspace, resolved)]);
+      return selectWorkspaceEntry(resolved);
     } catch {
       throw error;
     }
+  }
+  if (!isSingleWorldSnapshot(standalone)) return standalone;
+  try {
+    return selectWorkspaceEntry(resolved, standalone);
+  } catch (error) {
+    if (error instanceof BuildFailure && error.code === 'source.entry') return standalone;
+    throw error;
   }
 };
 
@@ -171,7 +184,11 @@ const prepareSpritePreview = (
   const stage = view.stage;
   if (stage === 'final') return { kind: 'stage', stage, png: sprite.png };
   if (stage === 'silhouette' || stage === 'shade' || stage === 'grain')
-    return { kind: 'stage', stage, png: encodeCanonicalPng(sprite.stages[stage]) };
+    return {
+      kind: 'stage',
+      stage,
+      png: encodeCanonicalPng(sprite.stages[stage]),
+    };
   return undefined;
 };
 
@@ -196,7 +213,11 @@ const prepareSprite = (
         audit: prepareSpriteAudit(sprite, snapshot, options),
       }
     : options?.devView
-      ? { kind: 'dev', png: sprite.png, audit: prepareSpriteAudit(sprite, snapshot, options) }
+      ? {
+          kind: 'dev',
+          png: sprite.png,
+          audit: prepareSpriteAudit(sprite, snapshot, options),
+        }
       : options
         ? prepareSpritePreview(sprite, product.declarations, snapshot, options)
         : undefined;
@@ -289,7 +310,10 @@ const prepareWorldBundles = async (
     const key = JSON.stringify([...coords].sort(([ax, az], [bx, bz]) => az - bz || ax - bx));
     let bundle = byChunks.get(key);
     if (!bundle) {
-      bundle = await compileWorldBundleParallel(world, { signal, coordinates: coords });
+      bundle = await compileWorldBundleParallel(world, {
+        signal,
+        coordinates: coords,
+      });
       byChunks.set(key, bundle);
       await traceRender(`world chunks ${coords.length}/${world.heightfield.chunksPerAxis ** 2}`);
     }
@@ -317,7 +341,10 @@ export const prepare = (snapshot: Snapshot, options?: PrepareOptions): Prepared 
   }
   const compiled = checkSnapshot(snapshot, options?.settings),
     product = compiled.products[0],
-    products = compiled.products.map((entry) => ({ kind: entry.kind, entry: entry.entry }));
+    products = compiled.products.map((entry) => ({
+      kind: entry.kind,
+      entry: entry.entry,
+    }));
   if (!product) throw new BuildFailure('observe.entry', 'The snapshot declares no entry', 2);
   if (new Set(compiled.products.map((p) => entryId(p.entry))).size > 1)
     throw new BuildFailure('observe.entry', 'Observation snapshots must declare one entry', 2);
@@ -345,7 +372,11 @@ export const prepare = (snapshot: Snapshot, options?: PrepareOptions): Prepared 
   const opened = openAssetProject({
     workspace: product.workspace,
     entry: product.entry,
-    identity: { id: 'observe', revision: compiled.buildKey, createdAt: '2000-01-01T00:00:00.000Z' },
+    identity: {
+      id: 'observe',
+      revision: compiled.buildKey,
+      createdAt: '2000-01-01T00:00:00.000Z',
+    },
   });
   if (!opened.ok)
     throw new SourceFailureError(workspaceFailures(opened.diagnostics, product.sourcePath));

@@ -2,15 +2,35 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { resolveWorkspaceImport } from '../../../../../packages/engine-core/src/project/directory/closure';
+import { loadShowcasePropWorkspace } from '../../../../../packages/engine-core/tests/support/propbundle';
 import { prepare, sealObservation } from '../../../src/observe/prepare';
 import { startWorldAssetServer } from '../../../src/observe/worldServer';
 import { runCli, runCliAsync } from './clispawn';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 
+const props = loadShowcasePropWorkspace();
+// Standalone model imports must use normalized ./ paths without parent segments.
+const standalonePropPaths = new Map(
+  props.files.map(({ path: sourcePath }) => [
+    sourcePath,
+    `assets/models/${path.posix.basename(sourcePath)}`,
+  ]),
+);
+assert.equal(new Set(standalonePropPaths.values()).size, props.files.length);
+export const GREENVALE_PROP_FILES = [...standalonePropPaths.values()].map((file) =>
+  path.posix.relative('assets', file),
+);
+const propImports = props.entries.map(({ name, path: entryPath }) => {
+  const relative = path.posix.relative('assets/worlds', standalonePropPaths.get(entryPath)!);
+  return `  import "${relative}" as ${name};`;
+});
+
 const WORLD_FIXTURE = `ashfox 1
 world greenvale {
   import "../structures/tavern.ashfox" as tavern;
+${propImports.join('\n')}
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
   import "../structures/civil/bridge_arch.ashfox" as bridge_arch;
   import "../structures/civil/bridge_timber.ashfox" as bridge_timber;
@@ -109,8 +129,24 @@ world greenvale {
   }
 }`;
 
+const writeGreenvaleProps = (temp: string): void => {
+  for (const file of props.files) {
+    const localPath = standalonePropPaths.get(file.path)!;
+    const destination = path.join(temp, localPath);
+    fs.mkdirSync(path.dirname(destination), { recursive: true });
+    // The standalone snapshot resolves relative imports with no package manifest.
+    const source = file.source.replace(/(\bimport\s+)"([^"]+)"/g, (statement, prefix, spec) => {
+      const target = resolveWorkspaceImport(props.packages, file.path, spec, true);
+      const localTarget = target && standalonePropPaths.get(target);
+      if (!localTarget) return statement;
+      return `${prefix}"./${path.posix.basename(localTarget)}"`;
+    });
+    fs.writeFileSync(destination, source);
+  }
+};
+
 /**
- * Writes the greenvale world, its tavern and the showcase scots_pine it imports under `temp`;
+ * Writes the greenvale world, its tavern and its imported showcase assets under `temp`;
  * returns the world source path.
  */
 export const writeGreenvaleWorkspace = (temp: string): string => {
@@ -141,6 +177,7 @@ export const writeGreenvaleWorkspace = (temp: string): string => {
       kitPath,
     );
   }
+  writeGreenvaleProps(temp);
   return worldPath;
 };
 
@@ -170,7 +207,9 @@ export const verifyWorldServerStructures = async (worldPath: string): Promise<vo
     assert.equal(unauthNull.status, 403);
     assert.equal(unauthNull.headers.get('access-control-allow-origin'), null);
 
-    const viewerManifest = await fetch(server.manifestUrl, { headers: { origin: 'null' } });
+    const viewerManifest = await fetch(server.manifestUrl, {
+      headers: { origin: 'null' },
+    });
     assert.equal(viewerManifest.status, 200);
     assert.equal(viewerManifest.headers.get('access-control-allow-origin'), 'null');
 

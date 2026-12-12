@@ -1,13 +1,8 @@
 import { attachPreviewCameras } from '../camera/views';
-import {
-  validateAssetDeclarations,
-  type AssetDeclarations,
-} from '../../project/directory/declarations';
+import { validateAssetDeclarations } from '../../project/directory/declarations';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
-import type { WorkspaceEntrySelector } from '../../project/workspace';
 import type { WorldSourceUnit } from '../../project/world';
 import type { AshfoxSettingsOverride } from '../../settings';
-import type { WorldProduct } from '../world';
 import type { StructureAuditEvaluator } from '../structure/contract';
 import type { DirectoryEntry } from './checks';
 import {
@@ -23,17 +18,12 @@ import {
   type DirectoryDiagnostic,
   type DomainCompileContext,
   type DomainCompiledOutcome,
-  type EntryProductBase,
   type NonWorldDirectoryProduct,
 } from './registry';
-import { attachDirectoryWorldModels, prepareDirectoryWorld } from './world';
+import { prepareDirectoryWorld, type WorldDirectoryProduct } from './world';
+import { attachSingleWorldPropModels, compileDirectoryModels } from './worldProps';
 
 export { computeDirectoryBuildIdentity };
-
-type WorldDirectoryProduct = EntryProductBase & {
-  readonly kind: 'world';
-  readonly world: WorldProduct;
-};
 
 export type DirectoryProduct = NonWorldDirectoryProduct | WorldDirectoryProduct;
 
@@ -60,6 +50,7 @@ const compileWorldDomain = (
       entry: selector,
       sourcePath,
       world: compiled.world,
+      propModelSources: compiled.propModelSources,
       declarations,
     }),
   };
@@ -67,19 +58,15 @@ const compileWorldDomain = (
 
 const WORLD_EXTENSION: DirectoryWorldExtension<WorldDirectoryProduct> = {
   compiler: { kind: 'world', compile: compileWorldDomain },
-  attachModels: attachDirectoryWorldModels,
+  compileModels: compileDirectoryModels,
 };
 
 type PreparedWorldWorkspace =
-  | {
+  | (WorldDirectoryProduct & {
       readonly ok: true;
       readonly config: DirectoryWorkspace;
-      readonly entry: WorkspaceEntrySelector;
-      readonly sourcePath: string;
-      readonly declarations: AssetDeclarations;
       readonly unit: WorldSourceUnit;
-      readonly world: WorldProduct;
-    }
+    })
   | DirectoryFailure;
 
 export const prepareWorldWorkspaceEntry = (
@@ -105,6 +92,7 @@ export const prepareWorldWorkspaceEntry = (
     if (prepared.unit.id !== target.entry.entryName) {
       throw new Error(`Entry name must match world id: ${target.path}`);
     }
+    const world = attachSingleWorldPropModels(config, filesByPath, target.path, prepared);
     const declarations = attachPreviewCameras(
       validateAssetDeclarations(
         'world',
@@ -112,16 +100,18 @@ export const prepareWorldWorkspaceEntry = (
         prepared.unit.previews,
         target.path,
       ),
-      prepared.world.cameraViews,
+      world.cameraViews,
     );
     return {
       ok: true,
+      kind: 'world',
       config,
       entry: target.entry,
       sourcePath: target.path,
       declarations,
       unit: prepared.unit,
-      world: prepared.world,
+      world,
+      propModelSources: prepared.propModelSources,
     };
   } catch (error) {
     return compileFailure(error);

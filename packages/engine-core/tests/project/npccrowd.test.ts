@@ -26,6 +26,7 @@ import {
   HAMLET_WORLD_PATH,
   hamletFiles,
 } from '../support/hamlet';
+import { loadShowcasePropWorkspace } from '../support/propbundle';
 import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 
 // Showcase townsfolk archetypes bake deterministic 15 fps crowd BATs with the canonical
@@ -211,9 +212,11 @@ const testResolvedModelBucket = (): void => {
   );
 };
 
-/** Two cold world entries in the actual worker pool share the coordinator-owned sidecar bytes. */
-const testParallelWorldBuild = async (): Promise<void> => {
-  const files = hamletFiles();
+const prepareParallelWorldBuild = () => {
+  const props = loadShowcasePropWorkspace();
+  const propModels = props.packages.find((pkg) => pkg.name === 'models');
+  assert.ok(propModels);
+  const files = [...hamletFiles(), ...props.files];
   const secondPath = 'assets/worlds/hamlet_two.ashfox';
   const world = files.find((f) => f.path === HAMLET_WORLD_PATH)!;
   const second = {
@@ -223,40 +226,50 @@ const testParallelWorldBuild = async (): Promise<void> => {
       .replace('../models/npc/', './../models/./npc/'),
   };
   const names = ['hamlet', 'hamlet_two'];
-  const full = readDirectoryWorkspace(
-    JSON.stringify({
-      ...HAMLET_WORKSPACE,
-      packages: HAMLET_WORKSPACE.packages.map((p) =>
-        p.name === 'worlds'
-          ? {
-              ...p,
-              manifest: {
-                ...p.manifest,
-                entries: names.map((name) => ({ name, path: `${name}.ashfox` })),
-              },
-            }
-          : p,
-      ),
-      exports: names.map((name) => ({
-        name,
-        entry: { packageName: 'worlds', entryName: name },
-        format: 'glb',
-        directory: `dist/${name}`,
-      })),
-    }),
-  );
-  // Only these two world entries are planned; imported structures and models are modules.
-  // Both world jobs must therefore occupy distinct workers of the two-worker pool.
+  const packages = HAMLET_WORKSPACE.packages.map((pkg) => {
+    if (pkg.name === 'worlds') {
+      return {
+        ...pkg,
+        manifest: {
+          ...pkg.manifest,
+          entries: names.map((name) => ({ name, path: `${name}.ashfox` })),
+        },
+      };
+    }
+    if (pkg.name === propModels.name) {
+      return {
+        ...pkg,
+        manifest: {
+          ...pkg.manifest,
+          modules: [...pkg.manifest.modules, ...propModels.manifest.modules],
+          dependencies: [...pkg.manifest.dependencies, ...propModels.manifest.dependencies],
+        },
+      };
+    }
+    return pkg;
+  });
+  // The prop sources stay as modules so the two world jobs occupy distinct workers.
   const sliced = sliceWorkspace({
-    config: full,
+    config: HAMLET_WORKSPACE,
+    packagesOverride: [...packages, ...props.packages.filter((pkg) => pkg !== propModels)],
     keepEntryPaths: new Set([HAMLET_WORLD_PATH, secondPath]),
     keepModulePaths: new Set(files.map((f) => f.path)),
     includeUndeclaredDeps: true,
     dropEmptyPackages: true,
-    exports: full.exports,
+    exports: names.map((name) => ({
+      name,
+      entry: { packageName: 'worlds', entryName: name },
+      format: 'glb',
+      directory: `dist/${name}`,
+    })),
   });
-  const configuration = sliced.configJson;
   assert.equal(sliced.packages.flatMap((p) => p.manifest.entries).length, 2);
+  return { configuration: sliced.configJson, files: [...files, second], names };
+};
+
+/** Two cold world entries in the actual worker pool share the coordinator-owned sidecar bytes. */
+const testParallelWorldBuild = async (): Promise<void> => {
+  const { configuration, files, names } = prepareParallelWorldBuild();
   const previous = process.env.ASHFOX_JOBS;
   process.env.ASHFOX_JOBS = '2';
   try {
@@ -267,7 +280,7 @@ const testParallelWorldBuild = async (): Promise<void> => {
         root: '',
         configuration,
         config: readDirectoryWorkspace(configuration),
-        files: resolveStdLibraryFiles([...files, second]),
+        files: resolveStdLibraryFiles(files),
         hash: '',
       },
       'npc-pool-test',

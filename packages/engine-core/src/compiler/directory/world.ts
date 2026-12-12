@@ -1,6 +1,5 @@
 import { createCameraResolver } from '../camera/resolve';
 import { CAMERA_STD_MODULE, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
-import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../model/compiled';
 import { resolveWorkspaceImport } from '../../project/directory/closure';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
@@ -20,6 +19,7 @@ import { resolveLook } from '../look/resolve';
 import { resolveWorldWaterModule } from '../world/waterLook';
 import { isWorldStampKitAlias } from '../../project/world/contract';
 import { failWorldImport } from '../../project/world/parseSpec';
+import type { WorldPropAsset } from '../../project/world/propIds';
 import type { AshfoxSettingsOverride } from '../../settings';
 import type { EvaluatedStructureResult, StructureGrid } from '../structure/contract';
 import { evaluateStructureDesignGrids } from '../structure/designVariants';
@@ -44,6 +44,7 @@ import type { WorldTreeVariant } from '../world/treeVariant';
 import { TREE_SPECIES_IDS, TREE_SPECIES_META, type TreeSpeciesId } from '../world/treeCatalog';
 import { compileWorldPropVariant, compileWorldTreeVariant } from '../world/treeVariant';
 import { resolveStructureImportPath } from './structureCustom';
+import type { EntryProductBase } from './registry';
 import { resolveWorldFloraSprites } from './worldFlora';
 import { assertWorldResidentModels, resolveWorldModelImports } from './worldResidents';
 
@@ -229,6 +230,7 @@ interface DirectoryWorldPrepared {
   readonly unit: WorldSourceUnit;
   readonly world: WorldProduct;
   readonly paths: ReadonlySet<string>;
+  readonly propModelSources: ReadonlyMap<WorldPropAsset, string>;
 }
 
 type WorldStructureImport = WorldSourceUnit['entryImports'][number];
@@ -419,7 +421,7 @@ export const prepareDirectoryWorld = (
     readSource,
     evaluatedGridCache ?? new Map<string, EvaluatedStructureResult>(),
   );
-  const residentModels = resolveWorldModelImports(unit, entryPath, readSource);
+  const modelImports = resolveWorldModelImports(unit, entryPath, readSource);
   const flora = resolveWorldFloraSprites(filesByPath);
   const { look, modulePath } = resolveLook(unit.look, entryPath, readSource);
   const cameraPath = virtualLibraryLogicalPath(CAMERA_STD_MODULE);
@@ -435,7 +437,7 @@ export const prepareDirectoryWorld = (
     waterModulePath,
     ...collectImportDependencyPaths(
       filesByPath,
-      [ambienceModulePath, ...resolved.paths, ...residentModels.paths],
+      [ambienceModulePath, ...resolved.paths, ...modelImports.paths],
       packages,
     ),
     ...flora.paths,
@@ -454,36 +456,12 @@ export const prepareDirectoryWorld = (
     file: entryPath,
     ...(settings ? { settings } : {}),
   });
-  assertWorldResidentModels(unit, world, entryPath, residentModels);
-  return { unit, world, paths };
+  assertWorldResidentModels(unit, world, entryPath, modelImports);
+  return { unit, world, paths, propModelSources: modelImports.byProp };
 };
 
-/** Attaches directory-compiled `.ashfox` models to compiled world products without reparsing. */
-export const attachDirectoryWorldModels = <
-  T extends
-    | {
-        readonly kind: 'model';
-        readonly entry: { readonly entryName: string };
-        readonly model: CompiledModel;
-      }
-    | { readonly kind: 'world'; readonly world: WorldProduct }
-    | { readonly kind: string },
->(
-  products: T[],
-): void => {
-  const modelPairs: [string, CompiledModel][] = [];
-  for (const product of products) {
-    if (product.kind === 'model' && 'model' in product && 'entry' in product) {
-      modelPairs.push([product.entry.entryName, product.model]);
-    }
-  }
-  if (modelPairs.length === 0) return;
-  modelPairs.sort(([a], [b]) => compareText(a, b));
-  const models: ReadonlyMap<string, CompiledModel> = new Map(modelPairs);
-  for (let i = 0; i < products.length; i += 1) {
-    const product = products[i]!;
-    if (product.kind === 'world' && 'world' in product) {
-      products[i] = { ...product, world: { ...product.world, models } };
-    }
-  }
+export type WorldDirectoryProduct = EntryProductBase & {
+  readonly kind: 'world';
+  readonly world: WorldProduct;
+  readonly propModelSources: ReadonlyMap<WorldPropAsset, string>;
 };

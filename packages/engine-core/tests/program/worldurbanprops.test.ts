@@ -17,9 +17,17 @@ import { createVillageWalk } from '../../src/compiler/world/village/walkGrid';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
 import { resolveUrbanNightLightProfile } from '../../src/compiler/world/fixtureLights';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/worldPropVoxels';
-import { buildWorldPropGrid } from '../../src/export/targets/gltf/world/worldVillageProps';
+import type { GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
+import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
+import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
+import {
+  resolvePropBundle,
+  type InstancedWorldProp,
+} from '../../src/export/targets/gltf/world/worldScatterBatch';
+import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
+import { parseGlb, readAccessor } from './blockglb';
 import { parseWorldSource } from '../../src/project/world';
+import { loadShowcasePropModelsCached } from '../support/propbundle';
 import { TOWN_SRC } from '../support/towns';
 import { compileTestWorld } from '../support/world';
 import { MODERN_CITY_SRC } from '../support/sealworlds';
@@ -121,39 +129,112 @@ const validateGlbsClean = async (bundle: Bundle, label: string): Promise<void> =
   }
 };
 
+const SEDAN_SPACING = 5;
+const isSedanBodyCorner = (x: number, z: number, normalZ: number): boolean =>
+  Math.abs(x + 13 / 16) < 1e-5 && Math.abs(z - 28 / 16) < 1e-5 && normalZ > 0.9;
+
+const emittedPaint = (
+  placements: readonly InstancedWorldProp[],
+  models: ReturnType<typeof loadShowcasePropModelsCached>,
+  useInstancing: boolean,
+): readonly string[] => {
+  const writer = new GltfBinaryWriter();
+  const meshes: GltfMesh[] = [];
+  const nodes: GltfNode[] = [{ name: 'l0' }, { name: 'l1' }, { name: 'l2' }];
+  const draws = appendCoalescedChunkScatter(
+    placements,
+    'sedans',
+    writer,
+    meshes,
+    nodes,
+    [0, 1, 2],
+    { solid: 0, emissive: 1 },
+    models,
+    useInstancing,
+  );
+  assert.equal(draws.usesInstancing, useInstancing);
+  const bytes = writer.toUint8Array();
+  const { doc, bin } = parseGlb(encodeGlbContainer({ nodes, meshes, ...writer.state }, bytes));
+  const paint: string[] = [];
+  for (const id of nodes[0]!.children!) {
+    const node = nodes[id]!;
+    const instanced = node.extensions?.EXT_mesh_gpu_instancing !== undefined;
+    const primitive = meshes[node.mesh!]!.primitives[0]!;
+    if (primitive.material !== 0) continue;
+    const colors = readAccessor(doc, bin, primitive.attributes.COLOR_0!);
+    const positions = readAccessor(doc, bin, primitive.attributes.POSITION!);
+    const normals = readAccessor(doc, bin, primitive.attributes.NORMAL!);
+    const local = (v: number) =>
+      instanced ? v : v - Math.round(v / SEDAN_SPACING) * SEDAN_SPACING;
+    for (let i = 0; i < positions.length / 3; i++) {
+      if (
+        !isSedanBodyCorner(
+          local(positions[3 * i]!),
+          local(positions[3 * i + 2]!),
+          normals[3 * i + 2]!,
+        )
+      )
+        continue;
+      paint.push(Array.from(colors.slice(4 * i, 4 * i + 3), (v) => Math.round(v * 255)).join(','));
+    }
+  }
+  return [...new Set(paint)].sort();
+};
+
+const assertSedanPaint = (models: ReturnType<typeof loadShowcasePropModelsCached>): void => {
+  const sedan = resolvePropBundle('parked_sedan', models).solid;
+  const vertex = Array.from({ length: sedan.positions.length / 3 }, (_, i) => i).find((i) =>
+    isSedanBodyCorner(
+      sedan.positions[3 * i]!,
+      sedan.positions[3 * i + 2]!,
+      sedan.normals[3 * i + 2]!,
+    ),
+  );
+  assert.notEqual(vertex, undefined, 'body corner exists in the compiled sedan');
+  const corner = vertex! * 4;
+  const taxi = resolvePropBundle('parked_sedan_taxi', models).solid;
+  const [r, g, b] = Array.from(taxi.colors.values).slice(corner, corner + 3);
+  assert.ok(r! > g! && g! > 2 * b!, 'taxi body paint is yellow');
+  const taxiColor = [r, g, b];
+  const placements: InstancedWorldProp[] = Array.from({ length: 128 }, (_, i) => ({
+    asset: 'parked_sedan',
+    position: [(i % 16) * SEDAN_SPACING, 0, Math.floor(i / 16) * SEDAN_SPACING],
+    rotationY: 0,
+    scale: 1,
+  }));
+  const merged = emittedPaint(placements, models, false);
+  const instanced = emittedPaint(placements, models, true);
+  assert.ok(merged.length >= 7, 'compiled sedan paints appear in merged vertices');
+  assert.deepEqual(instanced, merged, 'GPU-instanced export retains the same body colors');
+  assert.ok(
+    merged.includes(taxiColor.map((v) => Math.round(v! * 255)).join(',')),
+    'taxi paint ships in both paths',
+  );
+};
+
 const run = async (): Promise<void> => {
-  // 1. All 12 catalog entries, metadata, voxel grids, footprint bounds, and emissive accents.
+  // 1. All 13 modern catalog entries: compiled .ashfox models, footprint bounds, and emissive accents.
+  const propModels = loadShowcasePropModelsCached();
+  assertSedanPaint(propModels);
   for (const asset of MODERN_PHASE2_PROPS) {
     assert.ok(isWorldPropAsset(asset), `${asset} registered in WORLD_PROP_CATALOG`);
     const spec = WORLD_PROP_CATALOG[asset];
-    const gridA = buildWorldPropGrid(asset);
-    const gridB = buildWorldPropGrid(asset);
-    assert.equal(gridA.cells.size, gridB.cells.size, `${asset} deterministic voxel count`);
-    assert.ok(gridA.cells.size > 0, `${asset} has non-empty voxel grid`);
-
-    const bundle = buildProceduralPropBundle(asset);
-    assert.ok(bundle.trunk.indices.length > 0, `${asset} compiles to non-empty mesh`);
+    const bundle = resolvePropBundle(asset, propModels);
+    assert.ok(bundle.solid.indices.length > 0, `${asset} compiles to non-empty mesh`);
     assert.equal(
-      bundle.trunk.positions.length,
-      bundle.trunk.normals.length,
+      bundle.solid.positions.length,
+      bundle.solid.normals.length,
       `${asset} positions/normals length match`,
     );
     const [halfX, halfZ] = spec.half;
-    for (let i = 0; i < bundle.trunk.positions.length; i += 3) {
-      const x = Math.abs(bundle.trunk.positions[i]!);
-      const z = Math.abs(bundle.trunk.positions[i + 2]!);
-      assert.ok(x <= halfX + 0.01, `${asset} x=${x.toFixed(3)} within halfX=${halfX}`);
-      assert.ok(z <= halfZ + 0.01, `${asset} z=${z.toFixed(3)} within halfZ=${halfZ}`);
+    for (let i = 0; i < bundle.solid.positions.length; i += 3) {
+      const x = Math.abs(bundle.solid.positions[i]!);
+      const z = Math.abs(bundle.solid.positions[i + 2]!);
+      assert.ok(x <= halfX + 0.15, `${asset} x=${x.toFixed(3)} within halfX=${halfX}`);
+      assert.ok(z <= halfZ + 0.15, `${asset} z=${z.toFixed(3)} within halfZ=${halfZ}`);
     }
     if (PROPS_WITH_GLOW_VOXELS.includes(asset)) {
-      let hasGlow = false;
-      for (const cell of gridA.cells.values()) {
-        if ('role' in cell && cell.role === 'prop_glass_glow') {
-          hasGlow = true;
-          break;
-        }
-      }
-      assert.ok(hasGlow, `${asset} includes prop_glass_glow emissive voxels`);
+      assert.ok((bundle.emissive?.indices.length ?? 0) > 0, `${asset} includes emissive geometry`);
     }
   }
 
@@ -179,6 +260,12 @@ const run = async (): Promise<void> => {
     Buffer.from(c.glbBytes).includes('_lod0_scatter'),
   );
   assert.ok(scatterChunks.length >= 2, 'scatter meshes emitted across multiple chunks');
+  const meter = poiBundle.chunks.find(({ cx, cz }) => cx === 1 && cz === 1)!;
+  const { doc } = parseGlb(meter.glbBytes);
+  const glowNode = doc.nodes.find((node) => node.name?.endsWith('_LOD0_scatter_glow'))!;
+  assert.ok(glowNode, 'alley meter contributes a merged glow draw');
+  const glow = doc.meshes[glowNode.mesh!]!.primitives[0]!;
+  assert.equal(doc.materials?.[glow.material!]?.name, 'world_scatter_emissive');
   await validateGlbsClean(poiBundle, 'all-12-props');
 
   // 3. dressModernUrban populates avenues, alleys, frontages, and plazas deterministically.

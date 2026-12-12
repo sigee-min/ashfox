@@ -27,6 +27,7 @@ const LIT = [
   'neon_sign_horizontal',
   'parked_sedan',
   'parked_van',
+  'alley_pipes',
 ] as const satisfies readonly WorldPropAsset[];
 const UNLIT = [
   'village_well',
@@ -40,7 +41,6 @@ const UNLIT = [
   'utility_wire',
   'shop_awning',
   'ac_outdoor_unit',
-  'alley_pipes',
   'alley_dumpster',
   'delivery_scooter',
 ] as const satisfies readonly WorldPropAsset[];

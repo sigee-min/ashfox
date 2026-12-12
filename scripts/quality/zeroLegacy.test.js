@@ -458,6 +458,31 @@ try {
   } finally {
     fs.rmSync(aliasFixture, { recursive: true, force: true });
   }
+  // 7. #373 TS voxel-prop builders stay deleted: files and retired symbols fail.
+  const propFixture = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-zero-legacy-props-'));
+  try {
+    const wDir = 'packages/engine-core/src/export/targets/gltf/world';
+    const files =
+      'worldPoiProps worldVillageProps worldModernProps worldAlleyProps worldCraftProps worldYardProps worldPropKit worldPropVoxels worldPropGrid'
+        .split(' ')
+        .map((f) => `${wDir}/${f}.ts`);
+    for (const f of files) writeFile(propFixture, f, 'export const old = 1;\n');
+    const syms =
+      'buildProceduralPropBundle buildWorldPropGrid PROP_BUILDERS meshVoxelGrid VoxelGrid PropBox'.split(
+        ' ',
+      );
+    writeFile(propFixture, `${wDir}/revivedProps.ts`, `${syms.join('(); ')}();\n`);
+    assert.deepStrictEqual(
+      retiredFileViolations(propFixture)
+        .map((v) => v.file)
+        .sort(),
+      [...files].sort(),
+    );
+    const foundSyms = retiredTokenViolations(propFixture).map((v) => v.token);
+    for (const s of syms) assert.ok(foundSyms.includes(s), `retired #373 token ${s} is rejected`);
+  } finally {
+    fs.rmSync(propFixture, { recursive: true, force: true });
+  }
 } finally {
   fs.rmSync(fixture, { recursive: true, force: true });
 }

@@ -70,7 +70,13 @@ export interface DirectoryWorldExtension<
   TWorld extends EntryProductBase & { readonly kind: 'world' },
 > {
   readonly compiler: DomainEntryCompiler<'world', NonWorldDirectoryProduct | TWorld>;
-  readonly attachModels: (products: (NonWorldDirectoryProduct | TWorld)[]) => void;
+  readonly compileModels: (
+    config: DirectoryWorkspace,
+    files: readonly DirectoryFile[],
+    filesByPath: Files,
+    output: EntryOutput<NonWorldDirectoryProduct | TWorld>,
+    cache?: DirectoryWorkspaceCache,
+  ) => ReturnType<typeof compileModels>;
 }
 
 export const entryTopKind = (
@@ -259,9 +265,9 @@ export const compileDirectoryCore = <
     worldExtension?.compiler,
   );
   if ('ok' in output) return output;
-  const modelFailure = compileModels(config, effectiveFiles, filesByPath, output, cache);
+  const compileEntryModels = worldExtension?.compileModels ?? compileModels;
+  const modelFailure = compileEntryModels(config, effectiveFiles, filesByPath, output, cache);
   if (modelFailure) return modelFailure;
-  worldExtension?.attachModels(output.products);
   const productsByEntry = new Map(output.products.map((p) => [entryKey(p.entry), p]));
   directoryCompilationExportsCheck(
     config,

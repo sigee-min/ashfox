@@ -17,6 +17,7 @@ import {
 } from '../../src/textures/procedural/leafBlockAtlas';
 import { parseWorldSource } from '../../src/project/world';
 import { ALL_TREE_IMPORTS, NATURAL_PROP_IMPORTS, compileTestWorld } from '../support/world';
+import { loadShowcasePropModelsCached } from '../support/propbundle';
 
 // 1. Zero legacy card/shoot/cylinder exports remain.
 assert.equal('buildTreeFoliageMaterial' in worldScatter, false);
@@ -93,10 +94,19 @@ const testInstances = [
     scale: 1,
   },
 ];
-emitGpuInstancedGroup('village_well', testInstances, lodWriter, lodMeshes, lodNodes, tierChildren, {
-  solid: 0,
-  emissive: -1,
-});
+emitGpuInstancedGroup(
+  'village_well',
+  testInstances,
+  lodWriter,
+  lodMeshes,
+  lodNodes,
+  tierChildren,
+  {
+    solid: 0,
+    emissive: -1,
+  },
+  loadShowcasePropModelsCached(),
+);
 assert.equal(tierChildren[0].length, 1);
 assert.equal(tierChildren[1].length, 1);
 assert.equal(tierChildren[2].length, 1);

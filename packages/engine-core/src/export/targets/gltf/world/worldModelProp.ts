@@ -21,7 +21,11 @@ import {
   rasterizeTexture,
   type CanonicalTextureRaster,
 } from '../../../../textures/textureRecipe/raster';
-import { createVertexColorWriter, type VertexColorWriter } from '../../../../textures/vertexColor';
+import {
+  createVertexColorWriter,
+  type LinearVertexColors,
+  type VertexColorWriter,
+} from '../../../../textures/vertexColor';
 import { compileOpaqueCubeFaceOcclusion } from '../../../occlusion/cube';
 import type { GltfPrimitiveData } from '../data';
 import { GltfBinaryWriter } from '../mesh/binary';
@@ -34,7 +38,14 @@ import { computeWorldMatrices, restTranslation } from '../scene';
 import { propRoleUvRect } from './worldAtlas';
 import type { PropSurfaceRole } from './worldAtlasPbr';
 import { TERRAIN_TILE_PX } from './worldAtlasSpec';
-import type { PropGeometry } from './worldPropVoxels';
+
+export interface PropGeometry {
+  readonly positions: readonly number[];
+  readonly normals: readonly number[];
+  readonly uvs: readonly number[];
+  readonly colors: LinearVertexColors;
+  readonly indices: readonly number[];
+}
 
 /** Axis-aligned bounds in meters with `min[1] === 0` after rest-pose grounding. */
 export interface PropBounds {

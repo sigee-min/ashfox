@@ -5,7 +5,8 @@ import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldG
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { rollWorldEncounter } from '../../src/sdk/encounterRoll';
 import { generateRuntimeSdk } from '../../src/sdk';
-import { STD_LOOK_LIBRARY } from '../support/look';
+import { loadShowcasePropWorkspace } from '../support/propbundle';
+import { loadStdLibsCached } from '../support/showcasecache';
 import { VILLAGE_TREE_IMPORTS, compileTestWorld } from '../support/world';
 
 // Regression (#R4-12/#R4-19/#R4-13/#R4-20/#R4-21): settlement footprints were hand-typed boxes
@@ -159,22 +160,32 @@ const poiChunks = buildWorldGltfBundle(inBounds).chunks.filter((c) => c.meta.poi
 assert.equal(poiChunks.length, 1, 'an in-bounds edge POI lands in exactly one chunk');
 
 // Directory compile resolves the import to the structure's id and declared size.
+const props = loadShowcasePropWorkspace();
 const wsCfg = JSON.stringify({
   format: 'ashfox-workspace',
   version: 2,
   name: 'settle_ws',
   packages: [
+    ...props.packages,
     {
       name: 'settle_ws',
-      root: 'assets',
+      root: 'assets/worlds',
       manifest: {
         format: 'ashfox-package',
         version: 1,
         dependencies: [],
-        entries: [
-          { name: 'settle_probe', path: 'worlds/settle_probe.ashfox' },
-          { name: 'long_hall', path: 'structures/hall.ashfox' },
-        ],
+        entries: [{ name: 'settle_probe', path: 'settle_probe.ashfox' }],
+        modules: [],
+      },
+    },
+    {
+      name: 'structures',
+      root: 'assets/structures',
+      manifest: {
+        format: 'ashfox-package',
+        version: 1,
+        dependencies: [],
+        entries: [{ name: 'long_hall', path: 'hall.ashfox' }],
         modules: [],
       },
     },
@@ -187,6 +198,7 @@ const wsCfg = JSON.stringify({
 const compiled = compileDirectoryWorkspace(
   wsCfg,
   [
+    ...props.files,
     {
       path: 'assets/structures/hall.ashfox',
       source:
@@ -203,7 +215,7 @@ const compiled = compileDirectoryWorkspace(
       ),
     },
   ],
-  STD_LOOK_LIBRARY,
+  loadStdLibsCached(),
 );
 assert.equal(compiled.ok, true, JSON.stringify(compiled.ok ? '' : compiled.diagnostics));
 if (compiled.ok) {

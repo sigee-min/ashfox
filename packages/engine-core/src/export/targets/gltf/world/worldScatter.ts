@@ -1,20 +1,24 @@
 import { SCATTER_WET_PROBE_Y } from '../../../../../../../library/sdk/spec/wetness';
 import type { GltfBinaryWriter } from '../mesh/binary';
-import type { WorldPropAsset } from '../../../../compiler/world/village';
 import type { GltfMaterial, GltfPrimitive } from '../contract';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
 import { CHUNK_ATLAS_TEXTURE_INDICES, type ChunkAtlasTextureIndices } from './worldChunk';
-import type { PropGeometry } from './worldPropVoxels';
+import type { PropGeometry } from './worldModelProp';
 import {
   collectStandingProps,
   isInstancedWorldProp,
-  resolvePropBundle,
-  resolvePropVariant,
+  resolvePlacedPropBundle,
+  type CompiledPropModels,
   type InstancedWorldProp,
 } from './worldScatterBatch';
 
-export { collectStandingProps, isInstancedWorldProp, type InstancedWorldProp };
+export {
+  collectStandingProps,
+  isInstancedWorldProp,
+  type CompiledPropModels,
+  type InstancedWorldProp,
+};
 
 /** Indices of the chunk's opaque `world_scatter` and self-lit `world_scatter_emissive` materials. */
 export interface ScatterMaterialSlots {
@@ -68,33 +72,12 @@ export const instanceScale = (inst: InstancedWorldProp): readonly [number, numbe
 
 type LocalBox = readonly [number, number, number, number, number, number];
 
-const expandPositions = (
-  positions: readonly number[],
-  lo: [number, number, number],
-  hi: [number, number, number],
-): void => {
-  for (let i = 0; i < positions.length; i += 3) {
-    for (let k = 0; k < 3; k += 1) {
-      const v = positions[i + k]!;
-      if (v < lo[k]!) lo[k] = v;
-      if (v > hi[k]!) hi[k] = v;
-    }
-  }
-};
-
-const localBoxCache = new Map<WorldPropAsset, LocalBox>();
-
-export const computeLocalPropBox = (asset: WorldPropAsset): LocalBox => {
-  const cached = localBoxCache.get(asset);
-  if (cached) return cached;
-  const bundle = resolvePropBundle(asset);
-  const lo: [number, number, number] = [Infinity, Infinity, Infinity];
-  const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-  expandPositions(bundle.trunk.positions, lo, hi);
-  expandPositions(bundle.glow.positions, lo, hi);
-  const box: LocalBox = [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]];
-  localBoxCache.set(asset, box);
-  return box;
+export const computeLocalPropBox = (
+  inst: InstancedWorldProp,
+  compiledModels: CompiledPropModels | undefined,
+): LocalBox => {
+  const { min, max } = resolvePlacedPropBundle(inst, compiledModels).bounds;
+  return [min[0], min[1], min[2], max[0], max[1], max[2]];
 };
 
 const expandSingleInstanceBounds = (
@@ -127,9 +110,10 @@ export const expandScatterBounds = (
   instances: readonly InstancedWorldProp[],
   min: [number, number, number],
   max: [number, number, number],
+  compiledModels: CompiledPropModels | undefined,
 ): void => {
   for (const inst of instances) {
-    expandSingleInstanceBounds(inst, computeLocalPropBox(inst.asset), min, max);
+    expandSingleInstanceBounds(inst, computeLocalPropBox(inst, compiledModels), min, max);
   }
 };
 
@@ -157,9 +141,11 @@ const SCATTER_LAMP_GLOW = {
   noon: 0.15,
 } as const;
 
-/** Whether a placed prop carries self-lit `prop_glass_glow` faces. */
-export const hasScatterGlow = (inst: InstancedWorldProp): boolean =>
-  resolvePropBundle(inst.asset, resolvePropVariant(inst)).glow.indices.length > 0;
+/** Whether a placed prop carries self-lit emissive faces. */
+export const hasScatterGlow = (
+  inst: InstancedWorldProp,
+  compiledModels: CompiledPropModels | undefined,
+): boolean => (resolvePlacedPropBundle(inst, compiledModels).emissive?.indices.length ?? 0) > 0;
 
 /**
  * The self-lit twin of `world_scatter`. It reuses the chunk atlas (the base-colour tile doubles

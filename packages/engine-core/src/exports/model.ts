@@ -24,6 +24,7 @@ export {
   CUBE_FACE_DIRECTIONS,
   IDENTITY_TRANSFORM,
   PBR_OCCLUSION_STRENGTH,
+  sealCanonicalTextureRaster,
   buildPrimitivePolygons,
   computeModelColliders,
   cubeGeometryPivot,

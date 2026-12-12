@@ -4,7 +4,7 @@ import type { WorldCompiledLane, WorldCompiledSettlement } from '../contract';
 import { WORLD_TIME_STAGES } from '../../../../../../library/sdk/spec/worldManifest';
 import type { WorldVehicleKind, WorldVehicleLoop } from './lifeTypes';
 
-export const TAXI_YELLOW_COLOR = 0xe6b422;
+const TAXI_YELLOW_COLOR = 0xe6b422;
 
 const URBAN_VEHICLE_COLORS: readonly number[] = [
   0xc4cad2, // silver

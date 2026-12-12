@@ -1,9 +1,13 @@
 import {
   publishReadonly,
   readonlyCache,
+  sealCanonicalTextureRaster,
+  type CompiledModel,
   type ReadonlyInt32Array,
+  type ReadonlyUint8Array,
+  type TextureAsset,
 } from '@ashfox/engine-core/exports/nonWorld';
-import type { WorldProduct } from '@ashfox/engine-core/exports/world';
+import { worldPropAssetOfModel, type WorldProduct } from '@ashfox/engine-core/exports/world';
 import { align4, encodeUtf8 } from '@ashfox/internal-contracts';
 
 interface BufferSliceSpec {
@@ -41,7 +45,33 @@ type SerializedStructureRef = Omit<NonNullable<WorldProduct['structures']>[strin
   readonly grid?: SerializedGrid;
 };
 
-type WorldScalarMeta = Omit<WorldProduct, 'heightfield' | 'structures' | 'landUse'> & {
+type TexturePbrMaterial = NonNullable<TextureAsset['pbr']>;
+type TexturePbrMapRaster = NonNullable<TexturePbrMaterial['baseColor']>;
+
+type SerializedPbrMap = {
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: BufferSliceSpec;
+};
+
+type SerializedPbrMaterial = Omit<
+  TexturePbrMaterial,
+  'baseColor' | 'metallicRoughness' | 'normal'
+> & {
+  readonly baseColor?: SerializedPbrMap;
+  readonly metallicRoughness?: SerializedPbrMap;
+  readonly normal?: SerializedPbrMap;
+};
+
+type SerializedTextureAsset = Omit<TextureAsset, 'pbr'> & {
+  readonly pbr?: SerializedPbrMaterial;
+};
+
+type SerializedCompiledModel = Omit<CompiledModel, 'textures'> & {
+  readonly textures: Readonly<Record<string, SerializedTextureAsset>>;
+};
+
+type WorldScalarMeta = Omit<WorldProduct, 'heightfield' | 'structures' | 'landUse' | 'models'> & {
   readonly landUse: Omit<WorldProduct['landUse'], 'cells'>;
   readonly heightfield: Pick<
     WorldProduct['heightfield'],
@@ -57,10 +87,105 @@ type WorldScalarMeta = Omit<WorldProduct, 'heightfield' | 'structures' | 'landUs
     | 'heightMax'
   >;
   readonly structures?: Readonly<Record<string, SerializedStructureRef>>;
+  readonly models?: readonly (readonly [string, SerializedCompiledModel])[];
 };
 
-type WorldTypedSlice = Float32Array | Uint8Array | ReadonlyInt32Array;
+type WorldTypedSlice = Float32Array | Uint8Array | ReadonlyInt32Array | ReadonlyUint8Array;
 type AllocateSlice = (array: WorldTypedSlice) => BufferSliceSpec;
+
+const serializePbrMap = (map: TexturePbrMapRaster, alloc: AllocateSlice): SerializedPbrMap => ({
+  width: map.width,
+  height: map.height,
+  rgba: alloc(map.rgba),
+});
+
+const serializeTexture = (tex: TextureAsset, alloc: AllocateSlice): SerializedTextureAsset => {
+  if (!tex.pbr) {
+    const { pbr: _pbr, ...rest } = tex;
+    return rest;
+  }
+  const { baseColor, metallicRoughness, normal, ...restPbr } = tex.pbr;
+  return {
+    ...tex,
+    pbr: {
+      ...restPbr,
+      ...(baseColor ? { baseColor: serializePbrMap(baseColor, alloc) } : {}),
+      ...(metallicRoughness
+        ? { metallicRoughness: serializePbrMap(metallicRoughness, alloc) }
+        : {}),
+      ...(normal ? { normal: serializePbrMap(normal, alloc) } : {}),
+    },
+  };
+};
+
+const serializeModels = (
+  models: WorldProduct['models'],
+  alloc: AllocateSlice,
+): readonly (readonly [string, SerializedCompiledModel])[] | undefined => {
+  if (!models || models.size === 0) return undefined;
+  const out: [string, SerializedCompiledModel][] = [];
+  for (const [id, model] of models) {
+    if (!worldPropAssetOfModel(id)) continue;
+    const textures: Record<string, SerializedTextureAsset> = {};
+    for (const [texId, tex] of Object.entries(model.textures)) {
+      textures[texId] = serializeTexture(tex, alloc);
+    }
+    out.push([id, { ...model, textures }]);
+  }
+  return out.length > 0 ? out : undefined;
+};
+
+const restorePbrMap = (
+  buffer: SharedArrayBuffer | ArrayBuffer,
+  map: SerializedPbrMap,
+): TexturePbrMapRaster => ({
+  width: map.width,
+  height: map.height,
+  rgba: publishReadonly(new Uint8Array(buffer, map.rgba.offset, map.rgba.length)),
+});
+
+const restorePbrMaterial = (
+  buffer: SharedArrayBuffer | ArrayBuffer,
+  raw: SerializedPbrMaterial,
+): TexturePbrMaterial => {
+  const { baseColor, metallicRoughness, normal, ...rest } = raw;
+  return {
+    ...rest,
+    ...(baseColor ? { baseColor: restorePbrMap(buffer, baseColor) } : {}),
+    ...(metallicRoughness ? { metallicRoughness: restorePbrMap(buffer, metallicRoughness) } : {}),
+    ...(normal ? { normal: restorePbrMap(buffer, normal) } : {}),
+  };
+};
+
+const restoreTexture = (
+  buffer: SharedArrayBuffer | ArrayBuffer,
+  tex: SerializedTextureAsset,
+): TextureAsset => {
+  const { pbr: rawPbr, ...restTex } = tex;
+  const raster = restTex.raster ? sealCanonicalTextureRaster(restTex.raster) : undefined;
+  const pbr = rawPbr ? restorePbrMaterial(buffer, rawPbr) : undefined;
+  return {
+    ...restTex,
+    ...(raster ? { raster } : {}),
+    ...(pbr ? { pbr } : {}),
+  };
+};
+
+const restoreModels = (
+  buffer: SharedArrayBuffer | ArrayBuffer,
+  models: readonly (readonly [string, SerializedCompiledModel])[] | undefined,
+): WorldProduct['models'] => {
+  if (!models || models.length === 0) return undefined;
+  const out = new Map<string, CompiledModel>();
+  for (const [id, model] of models) {
+    const textures: Record<string, TextureAsset> = {};
+    for (const [texId, tex] of Object.entries(model.textures)) {
+      textures[texId] = restoreTexture(buffer, tex);
+    }
+    out.set(id, { ...model, textures });
+  }
+  return out;
+};
 
 const serializeStructures = (
   structures: WorldProduct['structures'],
@@ -153,6 +278,7 @@ const serializeWorldMeta = (product: WorldProduct, alloc: AllocateSlice): Uint8A
     ...(product.z3Civil ? { z3Civil: product.z3Civil } : {}),
     ...(product.trees ? { trees: product.trees } : {}),
     ...(product.naturalProps ? { naturalProps: product.naturalProps } : {}),
+    ...(product.models ? { models: serializeModels(product.models, alloc) } : {}),
   };
   return encodeUtf8(JSON.stringify(meta));
 };
@@ -176,7 +302,9 @@ const createSliceAllocator = () => {
       for (const { offset, source } of slices) {
         if (source instanceof Float32Array || source instanceof Uint8Array)
           dst.set(new Uint8Array(source.buffer, source.byteOffset, source.byteLength), offset);
-        else new Int32Array(dst.buffer, dst.byteOffset + offset, source.length).set(source);
+        else if (source.byteLength === source.length) {
+          for (let i = 0; i < source.length; i += 1) dst[offset + i] = source[i]!;
+        } else new Int32Array(dst.buffer, dst.byteOffset + offset, source.length).set(source);
       }
     },
   };
@@ -237,12 +365,14 @@ export const unpackWorldFromBuffer = (
   if (cached) return cached;
   const metaJson = utf8Decoder.decode(new Uint8Array(buffer, layout.metaOffset, layout.metaLength));
   const meta = JSON.parse(metaJson) as WorldScalarMeta;
-  const { structures: rawStructures, ...restMeta } = meta;
+  const { structures: rawStructures, models: rawModels, ...restMeta } = meta;
   const structures = restoreStructures(buffer, rawStructures);
+  const models = restoreModels(buffer, rawModels);
   const product: WorldProduct = {
     ...restMeta,
     landUse: { ...meta.landUse, cells: viewUint8(buffer, layout.landUse) },
     ...(structures ? { structures } : {}),
+    ...(models ? { models } : {}),
     heightfield: {
       ...meta.heightfield,
       heights: viewFloat32(buffer, layout.heights),

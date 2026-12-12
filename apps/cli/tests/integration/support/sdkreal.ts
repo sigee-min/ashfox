@@ -7,88 +7,27 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import ts from 'typescript';
+import { materializeShowcaseSlice, type EntryKey } from './showcaseslice';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
-const SHOWCASE = path.join(REPO_ROOT, 'showcase');
 const repoRequire = createRequire(path.join(REPO_ROOT, 'package.json'));
 // The ESM build is the instance GLTFLoader imports; the SDK must share it.
 export const THREE = repoRequire(path.join(REPO_ROOT, 'node_modules/three/build/three.module.js'));
 const { GLTFLoader } = repoRequire('three/examples/jsm/loaders/GLTFLoader.js');
 
-export type Source = readonly [string, string];
-export type PackAsset = { kind: string; id: string; source: string; path: string };
-
-type ShowcasePackage = {
-  name: string;
-  root: string;
-  manifest: { modules: readonly { path: string }[] };
-};
-
-/** Copies the listed `[package, module]` showcase modules under their package's real root. */
-const writeModulePackages = (wsDir: string, modules: readonly Source[]): ShowcasePackage[] => {
-  const showcase = JSON.parse(fs.readFileSync(path.join(SHOWCASE, '.ashfoxworkspace'), 'utf8'));
-  return [...new Set(modules.map(([name]) => name))].map((name) => {
-    const pkg = (showcase.packages as ShowcasePackage[]).find((p) => p.name === name);
-    assert.ok(pkg, `showcase has no package ${name}`);
-    const files = modules.filter(([n]) => n === name).map(([, mod]) => `${mod}.ashfox`);
-    const kept = pkg.manifest.modules.filter((mod) => files.includes(mod.path));
-    assert.equal(kept.length, files.length, `showcase package ${name} lacks one of ${files}`);
-    for (const mod of kept) {
-      const dest = path.join(wsDir, pkg.root, mod.path);
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.copyFileSync(path.join(SHOWCASE, pkg.root, mod.path), dest);
-    }
-    return { ...pkg, manifest: { ...pkg.manifest, modules: kept } };
-  });
-};
+type PackAsset = { kind: string; id: string; source: string; path: string };
 
 const writeWorkspace = (
   wsDir: string,
-  sources: readonly Source[],
-  deps: readonly Source[],
-  modules: readonly Source[],
+  sources: readonly EntryKey[],
   assets: readonly PackAsset[],
+  sourceOverrides?: Readonly<Record<string, string>>,
 ): string => {
-  const all = [...sources, ...deps];
-  const dirs = [...new Set(all.map(([dir]) => dir))];
-  const modulePackages = writeModulePackages(wsDir, modules);
-  const entryPackages = dirs.map((name) => ({
-    name,
-    root: `assets/${name}`,
-    manifest: {
-      format: 'ashfox-package',
-      version: 1,
-      entries: all
-        .filter(([d]) => d === name)
-        .map(([, n]) => ({
-          name: path.basename(n),
-          path: `${n}.ashfox`,
-        })),
-      modules: [],
-      dependencies: modulePackages.map(({ name: dep }) => ({ name: dep })),
-    },
-  }));
-  const packages = [...entryPackages, ...modulePackages];
-  for (const [dir, name] of all) {
-    const dest = path.join(wsDir, 'assets', dir, `${name}.ashfox`);
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.copyFileSync(path.join(SHOWCASE, 'assets', dir, `${name}.ashfox`), dest);
-  }
+  const wsPath = materializeShowcaseSlice(wsDir, sources, true, sourceOverrides);
+  const slice = JSON.parse(fs.readFileSync(wsPath, 'utf8'));
   const config = {
-    format: 'ashfox-workspace',
-    version: 2,
-    name: 'sdk_real',
-    packages,
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: sources.map(([dir, name]) => ({
-      name,
-      entry: { packageName: dir, entryName: name },
-      format: 'glb',
-      directory: `dist/out_${name}`,
-    })),
+    ...slice,
     packs: [
       {
         name: 'game',
@@ -104,7 +43,6 @@ const writeWorkspace = (
     ],
     sdk: ['three', 'unity', 'godot'],
   };
-  const wsPath = path.join(wsDir, '.ashfoxworkspace');
   fs.writeFileSync(wsPath, JSON.stringify(config));
   return wsPath;
 };
@@ -212,21 +150,20 @@ const expectedPackAssetKeys = (
     .map(([, value]) => value);
 };
 
-/** Builds `sources` (plus entry `deps` and showcase `modules`) into one game pack. */
+/** Builds the selected showcase entries and their source closure into one game pack. */
 export const withRealPack = async (
   pack: {
-    readonly sources: readonly Source[];
-    readonly deps: readonly Source[];
-    readonly modules: readonly Source[];
+    readonly sources: readonly EntryKey[];
     readonly assets: readonly PackAsset[];
+    readonly sourceOverrides?: Readonly<Record<string, string>>;
   },
   check: (packDir: string, sdkDir: string, manifest: any) => Promise<void> | void,
 ): Promise<void> => {
-  const { sources, deps, modules, assets } = pack;
+  const { sources, assets } = pack;
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-sdk-real-'));
   try {
     const wsDir = path.join(temp, 'ws');
-    const wsPath = writeWorkspace(wsDir, sources, deps, modules, assets);
+    const wsPath = writeWorkspace(wsDir, sources, assets, pack.sourceOverrides);
     const build = spawnSync(process.execPath, [CLI, 'build', wsPath, '--json'], {
       encoding: 'utf8',
       timeout: 300000,

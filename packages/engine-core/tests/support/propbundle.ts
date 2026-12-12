@@ -1,11 +1,55 @@
 import assert from 'node:assert/strict';
-import { type ModelPropBundle } from '../../src';
+import { WORLD_PROP_IDS, type CompiledModel, type ModelPropBundle } from '../../src';
+import { joinPackagePath } from '../../src/project/directory/closure';
+import { readDirectoryWorkspace } from '../../src/project/directory/read';
 import { compileDirectoryWorkspace } from './camera';
 import {
   loadSlicedShowcaseWorkspace,
   loadStdLibsCached,
+  sliceShowcaseWorkspaceCached,
   type DirectorySuccess,
 } from './showcasecache';
+
+const SHOWCASE_PROP_TARGETS = { models: WORLD_PROP_IDS };
+
+/** Source closure for fixtures that compile catalog models through native workspace inputs. */
+export const loadShowcasePropWorkspace = () => {
+  const { cfg, files } = loadSlicedShowcaseWorkspace(SHOWCASE_PROP_TARGETS);
+  const { packages } = readDirectoryWorkspace(cfg);
+  const entries = packages.flatMap((pkg) =>
+    pkg.manifest.entries.map(({ name, path }) => ({ name, path: joinPackagePath(pkg.root, path) })),
+  );
+  // Declare the models as dependencies so a world fixture emits only its own products.
+  const propPackages = packages.map((pkg) => ({
+    ...pkg,
+    manifest: {
+      ...pkg.manifest,
+      entries: [],
+      modules: [
+        ...pkg.manifest.modules,
+        ...pkg.manifest.entries.map(({ name, path }) => ({ subpath: `./${name}`, path })),
+      ],
+    },
+  }));
+  return { packages: propPackages, entries, files };
+};
+
+let cachedShowcasePropModels: ReadonlyMap<string, CompiledModel> | undefined;
+
+/** All compiled showcase `.ashfox` world prop models, cached per process and CI job. */
+export const loadShowcasePropModelsCached = (): ReadonlyMap<string, CompiledModel> => {
+  if (cachedShowcasePropModels) return cachedShowcasePropModels;
+  const res = sliceShowcaseWorkspaceCached(SHOWCASE_PROP_TARGETS);
+  const map = new Map<string, CompiledModel>();
+  for (const prod of res.products) {
+    if (prod.kind === 'model') map.set(prod.entry.entryName, prod.model);
+  }
+  for (const id of WORLD_PROP_IDS) {
+    assert.ok(map.has(id), `Missing compiled showcase prop model: ${id}`);
+  }
+  cachedShowcasePropModels = map;
+  return map;
+};
 
 type ShowcaseModelProduct = Extract<DirectorySuccess['products'][number], { kind: 'model' }>;
 

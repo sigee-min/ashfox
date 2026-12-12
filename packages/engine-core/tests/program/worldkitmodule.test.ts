@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
 import { compileDirectoryWorkspace } from '../support/camera';
+import { loadShowcasePropWorkspace } from '../support/propbundle';
 import { testTreePackage } from '../support/trees';
 import { VILLAGE_TREE_IMPORTS } from '../support/world';
 
@@ -26,13 +27,17 @@ ${VILLAGE_TREE_IMPORTS}
   settlement s { at = (0, 0); radius = 10; dressing = low; buildings { hall as a { offset = (0, 0, 0); facing = west; } } }
 }`;
 
-const compileKitWorkspace = (moduleIds: readonly string[]) =>
+const compileKitWorkspace = (
+  moduleIds: readonly string[],
+  props?: ReturnType<typeof loadShowcasePropWorkspace>,
+) =>
   compileDirectoryWorkspace(
     JSON.stringify({
       format: 'ashfox-workspace',
       version: 2,
       name: 'kit_ws',
       packages: [
+        ...(props?.packages ?? []),
         {
           name: 'kit_ws',
           root: 'assets/worlds',
@@ -66,12 +71,13 @@ const compileKitWorkspace = (moduleIds: readonly string[]) =>
         source: structureSource(`long_${id}`),
       })),
       ...TREES.files,
+      ...(props?.files ?? []),
       { path: 'assets/worlds/kit_probe.ashfox', source: WORLD_SOURCE },
     ],
     TREES.libs,
   );
 
-const reached = compileKitWorkspace(['hall']);
+const reached = compileKitWorkspace(['hall'], loadShowcasePropWorkspace());
 assert.equal(reached.ok, true, JSON.stringify(reached.ok ? '' : reached.diagnostics));
 if (reached.ok) {
   assert.deepEqual(
@@ -84,6 +90,7 @@ if (reached.ok) {
   assert.equal(world.world.settlements[0]!.placements[0]!.structure, 'long_hall');
 }
 
+// Keep the unreachable-kit probe focused on reachability before model compilation.
 const unreached = compileKitWorkspace(['hall', 'annex']);
 assert.equal(unreached.ok, false, 'a declared structure module no entry reaches fails closed');
 assert.match(JSON.stringify(unreached.diagnostics), /Every declared module must be reachable/);

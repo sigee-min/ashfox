@@ -134,8 +134,8 @@ const testKerbsFrameMainStreets = (w: WorldProduct, s: Settlement): void => {
   }
 };
 
-const heightsOf = (p: WorldVillageProp): readonly number[] =>
-  resolvePropBundle(p.asset as Parameters<typeof propSpecOf>[0]).trunk.positions.filter(
+const heightsOf = (w: WorldProduct, p: WorldVillageProp): readonly number[] =>
+  resolvePropBundle(p.asset as Parameters<typeof propSpecOf>[0], w.models).solid.positions.filter(
     (_, i) => i % 3 === 1,
   );
 
@@ -143,7 +143,7 @@ const testLinesAreTiedToWallsOverhead = (w: WorldProduct, s: Settlement): number
   const entries = entriesOf(w, s);
   const lines = s.village!.props.filter((p) => p.kind === 'bunting' || p.kind === 'alley_laundry');
   for (const p of lines) {
-    const ys = heightsOf(p);
+    const ys = heightsOf(w, p);
     assert.ok(Math.min(...ys) >= 3.6 && Math.max(...ys) <= 4.8, `${p.id} hangs clear of heads`);
     const reach = propSpecOf(p.asset as 'bunting_long').half[0] * p.stretchX!;
     const held = [-1, 1].map((end) => {
@@ -161,7 +161,7 @@ const testLanternsHangUnderEaves = (w: WorldProduct, s: Settlement): void => {
   assert.ok(lamps.length >= s.placements.length * 0.5, `${s.name} hangs ${lamps.length} lanterns`);
   for (const p of lamps) {
     assert.ok(p.emitsLight, `${p.id} is lit`);
-    assert.ok(Math.min(...heightsOf(p)) >= 2.6, `${p.id} clears heads`);
+    assert.ok(Math.min(...heightsOf(w, p)) >= 2.6, `${p.id} clears heads`);
     const wall = placementWorldPoint(p, [0, 0, -0.5]);
     const y = p.position[1] + 3.2;
     assert.ok(
@@ -178,7 +178,7 @@ const testInstancedGroupsAreCapped = (w: WorldProduct): void => {
     .flatMap(({ asset, position }) =>
       isWorldPropAsset(asset) ? [{ asset, position, rotationY: 0, scale: 1 }] : [],
     );
-  const { instancedGroups, coalesced } = partitionScatterByCost(placed);
+  const { instancedGroups, coalesced } = partitionScatterByCost(placed, w.models);
   assert.equal(instancedGroups.length, 10);
   const instanced = instancedGroups.reduce((n, [, group]) => n + group.length, 0);
   assert.equal(instanced + coalesced.length, placed.length, 'every prop is drawn once');
