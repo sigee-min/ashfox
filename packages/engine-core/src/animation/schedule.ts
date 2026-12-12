@@ -1,3 +1,5 @@
+import { ASSET_BUDGET } from '../compiler/program/asset/budgets';
+import { SPRING_SUBSTEP_HZ } from './spring';
 import { cleanZero } from '../math/vec3';
 import type { ClipSpec, JointChannelKind, LayerSpec, MotionPose, RigJoint } from './contract';
 import { collectCombatTransitions, evaluateHitstop, type CombatTransition } from './combat';
@@ -14,7 +16,10 @@ const CHANNEL_PROPS: readonly JointChannelKind[] = ['position', 'rotation', 'sca
 
 const roundBakeTime = (t: number): number => cleanZero(t, BAKE_CLEAN);
 
+export class MotionBakeBudgetError extends Error {}
+
 export interface TransitionSchedule {
+  readonly uniformTimes: readonly number[];
   readonly sampleTimes: readonly number[];
   readonly stepJumpsByChannel: ReadonlyMap<string, readonly number[]>;
   readonly trailingStepChannels: ReadonlySet<string>;
@@ -23,18 +28,40 @@ export interface TransitionSchedule {
 interface ScheduleBuilder {
   readonly duration: number;
   readonly frozenAt: (time: number) => boolean;
+  readonly maxTimes: number;
   readonly times: Set<number>;
   readonly jumpsByChannel: Map<string, Set<number>>;
   readonly trailingStepChannels: Set<string>;
 }
 
 const addScheduleTime = (state: ScheduleBuilder, t: number): void => {
-  if (Number.isFinite(t) && t >= 0 && t <= state.duration) state.times.add(t);
+  if (!Number.isFinite(t) || t < 0 || t > state.duration || state.times.has(t)) return;
+  if (state.times.size >= state.maxTimes) {
+    throw new MotionBakeBudgetError(
+      `Motion bake exceeds ${ASSET_BUDGET.motionJointSamples} joint samples (at most ${state.maxTimes} distinct times for this rig).`,
+    );
+  }
+  state.times.add(t);
+};
+
+// Preserve the spring solver's grid, including repeated rounded times, while charging
+// only distinct frames. Generate incrementally so even a large grid fails early.
+const collectUniformTimes = (state: ScheduleBuilder): number[] => {
+  const { duration } = state;
+  const steps = Math.max(2, Math.round(Math.max(0.05, duration) * SPRING_SUBSTEP_HZ));
+  if (!Number.isFinite(steps)) throw new MotionBakeBudgetError('Motion bake grid is not finite.');
+  const times: number[] = [];
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i === steps ? duration : Math.min(duration, roundBakeTime((i / steps) * duration));
+    addScheduleTime(state, t);
+    times.push(t);
+  }
+  return times;
 };
 
 const addChannelJump = (state: ScheduleBuilder, channelKey: string, t: number): void => {
   if (!Number.isFinite(t) || t <= 0 || t > state.duration) return;
-  state.times.add(t);
+  addScheduleTime(state, t);
   const set = state.jumpsByChannel.get(channelKey) ?? new Set<number>();
   set.add(t);
   state.jumpsByChannel.set(channelKey, set);
@@ -214,15 +241,16 @@ export const buildTransitionSchedule = (
   clip: ClipSpec,
   evaluator: ReturnType<typeof prepareLayerEvaluator>,
   rigIndex: RigJointIndex,
-  uniformTimes: readonly number[],
 ): TransitionSchedule => {
   const state: ScheduleBuilder = {
     duration: clip.duration,
     frozenAt: (time) => evaluateHitstop(clip.combat?.hitstops, time).frozen,
-    times: new Set<number>(uniformTimes),
+    maxTimes: Math.floor(ASSET_BUDGET.motionJointSamples / Math.max(1, clip.rig.joints.length)),
+    times: new Set<number>(),
     jumpsByChannel: new Map<string, Set<number>>(),
     trailingStepChannels: new Set<string>(),
   };
+  const uniformTimes = collectUniformTimes(state);
   collectLayerTransitions(clip, evaluator, state);
   collectCombatSchedule(clip, state);
   propagateIkTransitions(clip, rigIndex, state);
@@ -231,10 +259,11 @@ export const buildTransitionSchedule = (
     const jumps = [...set].sort((a, b) => a - b);
     stepJumpsByChannel.set(key, jumps);
     for (const tJump of jumps) {
-      if (tJump > STEP_PRE_GAP_SEC) state.times.add(roundBakeTime(tJump - STEP_PRE_GAP_SEC));
+      if (tJump > STEP_PRE_GAP_SEC) addScheduleTime(state, roundBakeTime(tJump - STEP_PRE_GAP_SEC));
     }
   }
   return {
+    uniformTimes,
     sampleTimes: [...state.times].sort((a, b) => a - b),
     stepJumpsByChannel,
     trailingStepChannels: state.trailingStepChannels,
