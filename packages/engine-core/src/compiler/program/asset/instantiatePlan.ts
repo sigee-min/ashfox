@@ -288,7 +288,8 @@ const lowerTrackList = (
 ): readonly InstantiatedMotionChannel[] =>
   freeze(
     tracks.map((track) => {
-      const keys: InstantiatedMotionKey[] = track.keyframes.flatMap((key) => {
+      const keys: InstantiatedMotionKey[] = [];
+      for (const key of track.keyframes) {
         session.ledger.use('motionKeys', path, key.span);
         const value = mapMotionVector(rig, skeleton, key.value, track.target, track.property);
         if (value === null) {
@@ -298,9 +299,9 @@ const lowerTrackList = (
             'asset.motion-frame-map',
             `Motion key cannot map semantic joint "${track.target}" into its skeleton frame.`,
           );
-          return [];
+          continue;
         }
-        return [
+        keys.push(
           freeze({
             time: key.time,
             value,
@@ -308,8 +309,8 @@ const lowerTrackList = (
             curve: key.curve,
             span: key.span,
           }),
-        ];
-      });
+        );
+      }
       return freeze({
         id: `${motionSymbol.name}:${track.target}:${track.property}`,
         targetBoneId: track.target,

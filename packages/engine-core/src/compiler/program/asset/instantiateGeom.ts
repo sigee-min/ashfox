@@ -38,11 +38,10 @@ const surfaceOf = (
   block: TypedGeometryBlock,
   bindings: Readonly<Record<string, AssetSymbolId>>,
 ): InstantiatedGeometrySurface | null => {
-  const surfaces = block.statements.filter(
+  const source = block.statements.find(
     (statement) => statement.kind === 'typed-geometry-surface-bind',
   );
-  if (surfaces.length === 0) return null;
-  const source = surfaces[0]!;
+  if (source === undefined) return null;
   const surface = bindings[source.surfacePort];
   if (surface === undefined || session.hir.surfaces[surface.key] === undefined) {
     session.issue(
@@ -146,25 +145,21 @@ const emitMirroredSibling = (
   nodes.push(mirrored);
 };
 
-const optionValueOf = (
-  statement: Extract<TypedGeometryStatement, { readonly kind: 'typed-geometry-block' }>,
-  name: 'axis' | 'slope' | 'placement',
-): string | undefined => {
-  const opt = statement.statements.find(
-    (entry) => entry.kind === 'typed-geometry-option' && entry.name === name,
-  );
-  return opt?.kind === 'typed-geometry-option' ? opt.value : undefined;
-};
-
 const buildGeometryNodeDraft = (
   ctx: GeometryWalkContext,
   statement: Extract<TypedGeometryStatement, { readonly kind: 'typed-geometry-block' }>,
   id: string,
   attachment: string | null,
 ): Omit<InstantiatedGeometryNode, 'children'> => {
-  const axis = optionValueOf(statement, 'axis');
-  const slope = optionValueOf(statement, 'slope');
-  const placement = optionValueOf(statement, 'placement');
+  let axis: string | undefined;
+  let slope: string | undefined;
+  let placement: string | undefined;
+  for (const entry of statement.statements) {
+    if (entry.kind !== 'typed-geometry-option') continue;
+    if (entry.name === 'axis') axis ??= entry.value;
+    if (entry.name === 'slope') slope ??= entry.value;
+    if (entry.name === 'placement') placement ??= entry.value;
+  }
   const expressionVariants = expressionVariantsOf(ctx, statement);
   return {
     kind: statement.keyword,

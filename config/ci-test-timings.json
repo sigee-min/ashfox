@@ -165,6 +165,7 @@
       "packages/engine-core/tests/program/asset/hierarchy.test.ts": 3,
       "packages/engine-core/tests/program/asset/hir.test.ts": 261,
       "packages/engine-core/tests/program/asset/hygiene.test.ts": 159,
+      "packages/engine-core/tests/program/asset/lowering.test.ts": 150,
       "packages/engine-core/tests/program/asset/mirrorprim.test.ts": 55,
       "packages/engine-core/tests/program/asset/mirrorx.test.ts": 125,
       "packages/engine-core/tests/program/asset/modelvalid.test.ts": 125,
