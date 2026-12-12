@@ -2,6 +2,11 @@ import type { IntVec3 } from '../../../project/structure/contract';
 import { DIR_OFFSETS6 } from '../gridQuery';
 import { NEVER, NO_NODE, PathForest } from './pathForest';
 
+export type RemovalCells = number | ReadonlySet<number>;
+
+const includesCell = (cells: RemovalCells, cell: number): boolean =>
+  typeof cells === 'number' ? cell === cells : cells.has(cell);
+
 /** `DIR_OFFSETS6` lists each axis as a positive/negative pair, so flipping the low bit reverses it. */
 const oppositeDir = (dir: number): number => dir ^ 1;
 
@@ -29,7 +34,8 @@ export class SupportTracker {
 
   constructor(
     private readonly grid: { readonly size: IntVec3; readonly voxels: Int32Array },
-    private readonly footprints: readonly (readonly number[])[],
+    private readonly footprints: readonly (number | readonly number[])[],
+    firstStep = 0,
   ) {
     const [w, h, d] = grid.size;
     const total = w * h * d;
@@ -38,7 +44,7 @@ export class SupportTracker {
     this.solid = new Uint8Array(total + 2);
     this.solid[this.ground] = 1;
     this.branches = new Uint8Array(total + 2);
-    this.scheduleFootprints();
+    this.scheduleFootprints(firstStep);
     for (let cell = 0; cell < total; cell += 1) this.sync(cell);
   }
 
@@ -46,13 +52,23 @@ export class SupportTracker {
    * Whether removing `cells`, a solid subset of the footprint of `step`, leaves a non-empty grid in
    * which every solid voxel reaches the ground layer. Steps must be queried in schedule order.
    */
-  canRemove(step: number, cells: ReadonlySet<number>): boolean {
-    for (const cell of this.footprints[step]!) {
-      if (!cells.has(cell)) this.advance(step, cell);
+  canRemove(step: number, cells: RemovalCells): boolean {
+    const footprint = this.footprints[step]!;
+    if (typeof footprint === 'number') {
+      if (!includesCell(cells, footprint)) this.advance(step, footprint);
+    } else {
+      for (const cell of footprint) {
+        if (!includesCell(cells, cell)) this.advance(step, cell);
+      }
     }
+    if (typeof cells === 'number') return this.staysConnected(1, this.ownedBranches(cells, cells));
     let dropped = 0;
     for (const cell of cells) dropped += this.ownedBranches(cell, cells);
-    const remaining = this.solidCount - cells.size;
+    return this.staysConnected(cells.size, dropped);
+  }
+
+  private staysConnected(count: number, dropped: number): boolean {
+    const remaining = this.solidCount - count;
     return remaining > 0 && this.branchCount - dropped === remaining;
   }
 
@@ -75,22 +91,28 @@ export class SupportTracker {
 
   /** Closes `step`, re-keying its footprint to the next step that contains each cell. */
   settle(step: number): void {
-    for (const cell of this.footprints[step]!) this.advance(step, cell);
+    const footprint = this.footprints[step]!;
+    if (typeof footprint === 'number') this.advance(step, footprint);
+    else for (const cell of footprint) this.advance(step, cell);
   }
 
-  private scheduleFootprints(): void {
-    for (let step = 0; step < this.footprints.length; step += 1) {
-      for (const cell of this.footprints[step]!) {
-        if (this.forest.keyOf(cell + 1) === NEVER) {
-          this.forest.setKey(cell + 1, step);
-          continue;
-        }
-        const later = this.laterSteps.get(cell);
-        if (later) later.push(step);
-        else this.laterSteps.set(cell, [step]);
-      }
+  private scheduleFootprints(firstStep: number): void {
+    for (let step = firstStep; step < this.footprints.length; step += 1) {
+      const footprint = this.footprints[step]!;
+      if (typeof footprint === 'number') this.scheduleCell(step, footprint);
+      else for (const cell of footprint) this.scheduleCell(step, cell);
     }
     for (const later of this.laterSteps.values()) later.reverse();
+  }
+
+  private scheduleCell(step: number, cell: number): void {
+    if (this.forest.keyOf(cell + 1) === NEVER) {
+      this.forest.setKey(cell + 1, step);
+      return;
+    }
+    const later = this.laterSteps.get(cell);
+    if (later) later.push(step);
+    else this.laterSteps.set(cell, [step]);
   }
 
   private advance(step: number, cell: number): void {
@@ -101,12 +123,12 @@ export class SupportTracker {
   }
 
   /** Branches touching `cell`, counting a branch shared by two removed cells only once. */
-  private ownedBranches(cell: number, removed: ReadonlySet<number>): number {
+  private ownedBranches(cell: number, removed: RemovalCells): number {
     let count = 0;
     for (let dir = 0; dir < DIR_OFFSETS6.length; dir += 1) {
       if (!this.hasBranch(cell + 1, dir)) continue;
       const other = this.neighbor(cell + 1, dir) - 1;
-      if (other > cell || !removed.has(other)) count += 1;
+      if (other > cell || !includesCell(removed, other)) count += 1;
     }
     return count;
   }

@@ -1,6 +1,7 @@
 import type { IntVec3, WeatheringRule } from '../../../project/structure/contract';
+import { parseBlockState } from '../../../project/structure/state';
 import { voxelAt } from '../gridQuery';
-import { SupportTracker } from './support';
+import { SupportTracker, type RemovalCells } from './support';
 import {
   findExteriorOutward,
   hasAdjacentSolid,
@@ -22,7 +23,7 @@ type ExtraWeatheringRule = Extract<
 type WallBreachRule = Extract<ExtraWeatheringRule, { kind: 'wall_breach' }>;
 type ShatteredGlassRule = Extract<ExtraWeatheringRule, { kind: 'shattered_glass' }>;
 
-type CanRemove = (cells: ReadonlySet<number>) => boolean;
+type CanRemove = (cells: RemovalCells) => boolean;
 
 const cellIndex = ([w, , d]: IntVec3, x: number, y: number, z: number): number =>
   (y * d + z) * w + x;
@@ -30,17 +31,15 @@ const cellIndex = ([w, , d]: IntVec3, x: number, y: number, z: number): number =
 /**
  * Visits removal steps in order, sharing one support tracker between their connectivity checks. The
  * tracker is built by the first check, from the grid and steps left at that point, so a rule that
- * never checks connectivity never pays for it. `footprintOf` lists every cell a step could remove,
- * whichever way it resolves.
+ * never checks connectivity never pays for it. Glass steps are their own footprints.
  */
-const runRemovalSteps = (
+const runRemovalSteps = <T>(
   ctx: IndexedWeatheringContext,
-  steps: readonly IntVec3[],
-  footprintOf: (at: IntVec3) => readonly number[],
-  visit: (tracked: IndexedWeatheringContext, at: IntVec3, canRemove: CanRemove) => void,
+  steps: readonly T[],
+  footprints: (first: number) => readonly (number | readonly number[])[],
+  visit: (tracked: IndexedWeatheringContext, at: T, canRemove: CanRemove) => void,
 ): void => {
   let support: SupportTracker | null = null;
-  let firstTracked = 0;
   const tracked: IndexedWeatheringContext = {
     ...ctx,
     put: (x, y, z, state, assetAlias) => {
@@ -48,15 +47,15 @@ const runRemovalSteps = (
       support?.sync(cellIndex(ctx.size, x, y, z));
     },
   };
-  steps.forEach((at, step) => {
-    visit(tracked, at, (cells) => {
-      if (!support) {
-        support = new SupportTracker(ctx, steps.slice(step).map(footprintOf));
-        firstTracked = step;
-      }
-      return support.canRemove(step - firstTracked, cells);
-    });
-    support?.settle(step - firstTracked);
+  let step = 0;
+  const canRemove: CanRemove = (cells) => {
+    support ??= new SupportTracker(ctx, footprints(step), step);
+    return support.canRemove(step, cells);
+  };
+  steps.forEach((at, index) => {
+    step = index;
+    visit(tracked, at, canRemove);
+    support?.settle(step);
   });
 };
 
@@ -244,8 +243,13 @@ const applyWallBreach = (ctx: IndexedWeatheringContext, rule: WallBreachRule): v
     if (!mayHoldRubble(ctx, x, y, z) && !canBreachCell(ctx, x, y, z, targetState)) return;
     steps.push([x, y, z]);
   });
-  const footprintOf = (at: IntVec3): readonly number[] => breachFootprint(ctx, at, rule);
-  runRemovalSteps(ctx, steps, footprintOf, (tracked, [x, y, z], canRemove) => {
+  const footprints = (first: number): readonly (readonly number[])[] => {
+    const patches: (readonly number[])[] = [];
+    for (let i = first; i < steps.length; i += 1)
+      patches[i] = breachFootprint(ctx, steps[i]!, rule);
+    return patches;
+  };
+  runRemovalSteps(ctx, steps, footprints, (tracked, [x, y, z], canRemove) => {
     if (!canBreachCell(tracked, x, y, z, targetState)) return;
     tryCarveBreachPatch(tracked, x, y, z, targetState, rubbleKey, rule, canRemove);
   });
@@ -268,41 +272,49 @@ const canShatterCell = (
 
 const stepShatterCell = (
   ctx: IndexedWeatheringContext,
-  x: number,
-  y: number,
-  z: number,
+  cell: number,
+  targetState: string | null,
   rule: ShatteredGlassRule,
   canRemove: CanRemove,
 ): void => {
+  const [w, , d] = ctx.size;
+  const x = cell % w;
+  const y = Math.floor(cell / (w * d));
+  const z = Math.floor(cell / w) % d;
+  if (!canShatterCell(ctx, x, y, z, targetState)) return;
   const breaks = shatterRoll(ctx, x, y, z) < rule.rate * 0.7;
-  if (breaks && canRemove(new Set([cellIndex(ctx.size, x, y, z)]))) {
-    ctx.put(x, y, z, 'minecraft:air', null);
-    ctx.recordBreach?.(x, y, z);
-    const outDir = findExteriorOutward(ctx, x, y, z);
-    if (outDir && rule.shard) placeBreachRubble(ctx, x, z, outDir, rule.shard);
-    return;
-  }
-  if (rule.shard) {
-    const current = ctx.states[voxelAt(ctx, x, y, z)]!;
+  if (!breaks || !canRemove(cell)) {
+    if (!rule.shard) return;
     const res = ctx.resolve(rule.shard, ctx.ownerPath, [x, y, z]);
-    ctx.put(x, y, z, replaceWithPreservedProps(current, res.state), res.assetAlias);
+    if (parseBlockState(res.state).name !== 'minecraft:air') {
+      const current = ctx.states[voxelAt(ctx, x, y, z)]!;
+      ctx.put(x, y, z, replaceWithPreservedProps(current, res.state), res.assetAlias);
+      return;
+    }
+    // A failed break already ruled out removing this cell.
+    if (breaks || !canRemove(cell)) return;
   }
+  ctx.put(x, y, z, 'minecraft:air', null);
+  ctx.recordBreach?.(x, y, z);
+  const outDir = findExteriorOutward(ctx, x, y, z);
+  if (outDir && rule.shard) placeBreachRubble(ctx, x, z, outDir, rule.shard);
 };
 
 const applyShatteredGlass = (ctx: IndexedWeatheringContext, rule: ShatteredGlassRule): void => {
   const targetState = rule.target ? ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state : null;
   if (rule.shard) ctx.resolve(rule.shard, ctx.ownerPath, [0, 0, 0]);
-  const steps: IntVec3[] = [];
+  const steps: number[] = [];
   scanCells(ctx.size, 1, ctx.size[1] - 2, 1, 1, (x, y, z) => {
     if (shatterRoll(ctx, x, y, z) >= rule.rate) return;
     if (!mayHoldRubble(ctx, x, y, z) && !canShatterCell(ctx, x, y, z, targetState)) return;
-    steps.push([x, y, z]);
+    steps.push(cellIndex(ctx.size, x, y, z));
   });
-  const footprintOf = ([x, y, z]: IntVec3): readonly number[] => [cellIndex(ctx.size, x, y, z)];
-  runRemovalSteps(ctx, steps, footprintOf, (tracked, [x, y, z], canRemove) => {
-    if (!canShatterCell(tracked, x, y, z, targetState)) return;
-    stepShatterCell(tracked, x, y, z, rule, canRemove);
-  });
+  runRemovalSteps(
+    ctx,
+    steps,
+    () => steps,
+    (tracked, cell, canRemove) => stepShatterCell(tracked, cell, targetState, rule, canRemove),
+  );
 };
 
 const growVineStrand = (
