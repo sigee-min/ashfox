@@ -98,15 +98,14 @@ export const blockCollisionBoxes = (
 
 type PhysicsVoxelGrid = Pick<StructureGrid, 'size'> & { readonly voxels: ArrayLike<number> };
 
-const descAt = (
+const inBoundsBlockAt = (
   grid: PhysicsVoxelGrid,
   descriptors: readonly BlockDescriptor[],
   x: number,
   y: number,
   z: number,
 ): BlockDescriptor | undefined => {
-  const [w, h, d] = grid.size;
-  if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return undefined;
+  const [w, , d] = grid.size;
   const v = grid.voxels[(y * d + z) * w + x]!;
   return v > 0 ? descriptors[v] : undefined;
 };
@@ -140,15 +139,27 @@ export interface GridOccupancyQuery {
   readonly isFloorSupported: (x: number, y: number, z: number) => boolean;
 }
 
-const hasStandSupport = (
-  grid: PhysicsVoxelGrid,
-  descriptors: readonly BlockDescriptor[],
+type CellBlock = BlockDescriptor | undefined;
+
+/** Mutable evaluation grids grow their palette while operations run. */
+export const evaluationBlockAt = (
+  grid: PhysicsVoxelGrid & { readonly states: readonly string[] },
   x: number,
   y: number,
   z: number,
-): boolean => {
-  if (descAt(grid, descriptors, x, y - 1, z)?.standable) return true;
-  return descAt(grid, descriptors, x, y, z)?.climbable === true;
+): CellBlock => {
+  const index = voxelAt(grid, x, y, z);
+  return index > 0 ? describeBlockState(grid.states[index]!) : undefined;
+};
+
+export const hasStandSupport = (below: CellBlock, feet: CellBlock): boolean =>
+  below?.standable === true || feet?.climbable === true;
+
+/** Offset of the first obstruction in a two-block walking body. */
+export const bodyObstruction = (feet: CellBlock, head: CellBlock): 0 | 1 | undefined => {
+  if (feet && !feet.passable) return 0;
+  if (head && !head.passable) return 1;
+  return undefined;
 };
 
 /** Binds voxel collision and stand-surface queries to a voxel grid whose block states are final. */
@@ -175,20 +186,11 @@ export const gridOccupancyQuery = (
       y < h &&
       z >= 0 &&
       z < d &&
-      hasStandSupport(grid, descriptors, x, y, z),
+      hasStandSupport(
+        inBoundsBlockAt(grid, descriptors, x, y - 1, z),
+        inBoundsBlockAt(grid, descriptors, x, y, z),
+      ),
   };
-};
-
-const isBodyClear = (
-  grid: StructureGrid,
-  descriptors: readonly BlockDescriptor[],
-  x: number,
-  y: number,
-  z: number,
-): boolean => {
-  const [w, , d] = grid.size;
-  const v = grid.voxels[(y * d + z) * w + x]!;
-  return v <= 0 || descriptors[v]!.passable;
 };
 
 /** A 1x2x1 body fits in (x, y..y+1, z) and is held there by a standable block or a climbable. */
@@ -201,9 +203,10 @@ export const isStandCell = (
 ): boolean => {
   const [w, h, d] = grid.size;
   if (x < 0 || x >= w || y < 1 || y + 1 >= h || z < 0 || z >= d) return false;
-  if (!isBodyClear(grid, descriptors, x, y, z)) return false;
-  if (!isBodyClear(grid, descriptors, x, y + 1, z)) return false;
-  return hasStandSupport(grid, descriptors, x, y, z);
+  const feet = inBoundsBlockAt(grid, descriptors, x, y, z);
+  if (bodyObstruction(feet, inBoundsBlockAt(grid, descriptors, x, y + 1, z)) !== undefined)
+    return false;
+  return hasStandSupport(inBoundsBlockAt(grid, descriptors, x, y - 1, z), feet);
 };
 
 /** Surface top (1/16 units) of each 4x4 column of a block's collision boxes. */

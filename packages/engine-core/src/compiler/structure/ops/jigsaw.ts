@@ -1,3 +1,4 @@
+import { evaluationBlockAt } from '../meta/blockPhysics';
 import { publishReadonly } from '../../../readonlyBuffer';
 import type { CardinalFacing, IntVec3, StructureOp } from '../../../project/structure/contract';
 import { minecraftStateError } from '../../../project/structure/state';
@@ -150,8 +151,7 @@ export const runFacadeOp = (
 
 export const runStaircaseOp = (
   ownerPath: string,
-  size: IntVec3,
-  voxels: Int32Array,
+  grid: Pick<EvalState, 'size' | 'voxels' | 'states'>,
   op: Extract<StructureOp, { op: 'staircase' }>,
   at: readonly [number, number],
   yFrom: number,
@@ -167,14 +167,13 @@ export const runStaircaseOp = (
   ) => { readonly state: string; readonly assetAlias: string | null },
   fail: (code: string, msg: string) => never,
 ): void => {
-  const [w, _h, d] = size;
   emitStaircase(
     {
       ownerPath,
-      size,
+      size: grid.size,
       room,
       openings,
-      isEmpty: (x, y, z) => voxels[(y * d + z) * w + x]! <= 0,
+      blockAt: (x, y, z) => evaluationBlockAt(grid, x, y, z),
       put,
       carve,
       resolve,
