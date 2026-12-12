@@ -38,6 +38,15 @@ const custom = {
   files: [...snapshot.files, { path: pkg.root + '/' + entry.path, source }],
   config: {
     ...snapshot.config,
+    exports: [
+      ...snapshot.config.exports,
+      {
+        name: entry.name,
+        entry: { packageName: pkg.name, entryName: entry.name },
+        format: 'wav',
+        directory: 'dist/sounds/' + entry.name,
+      },
+    ],
     packages: snapshot.config.packages.map((p) =>
       p === pkg
         ? { ...p, manifest: { ...p.manifest, entries: [...p.manifest.entries, entry] } }
@@ -88,6 +97,14 @@ assert.ok(affected.entries.includes('assets/sounds/custom_cast.ashfox'));
 const { collectAllDomains, compareReports } = require('./products');
 const { resolveDomainBuildEntry } = require('@ashfox/asset-build/entries/table');
 const build = require(resolveDomainBuildEntry('sound'));
+const compiled = await collectAllDomains(build, null, {
+  scope: affected,
+  rawSnapshot: custom,
+  noCache: true,
+});
+const output = compiled.reports.sounds.inputs[0];
+assert.ok(output.assets.some((asset) => asset.id === entry.name));
+assert.ok(output.files.some((file) => file.path.startsWith('assets/custom_cast/')));
 const small = standardProducts(
   select(['docs/showcase/assets/sounds/claw_hit.ashfox']),
   [],
