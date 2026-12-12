@@ -26,6 +26,7 @@ export interface StructureObservationSlice {
 
 export interface StructureObservationPayload {
   readonly id: string;
+  readonly isTree: boolean;
   readonly size: readonly [number, number, number];
   readonly glb: Uint8Array;
   readonly playableMeta: PlayableMeta;
@@ -112,6 +113,7 @@ export const buildStructureScene = async (
     root.add(
       createObservationDiorama(
         payload.size,
+        payload.isTree,
         payload.playableMeta,
         options.twilight ?? false,
         disposables,

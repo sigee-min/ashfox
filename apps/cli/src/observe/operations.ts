@@ -16,6 +16,7 @@ import {
   selectVisibleSettlementStructures,
   spriteInspectSheetPng,
   type CanonicalTextureRaster,
+  type StructureProduct,
 } from '@ashfox/engine-core';
 import {
   resolveWorldObservationLook,
@@ -103,6 +104,16 @@ const buildStructureCutSlices = (
     ),
   }));
 
+export const projectStructurePayload = (structure: StructureProduct, glb: Uint8Array) => ({
+  id: structure.id,
+  size: structure.grid.size,
+  isTree: structure.grid.auditProfile === 'tree',
+  glb,
+  playableMeta: structure.playableMeta,
+  floors: structure.grid.floors,
+  rooms: structure.grid.rooms,
+});
+
 const structurePayload = (
   structure: Extract<NonNullable<Prepared['product']>, { kind: 'structure' }>['structure'],
   v: ViewOptions,
@@ -121,12 +132,10 @@ const structurePayload = (
       : structure;
   return {
     structure: {
-      id: structure.id,
-      size: structure.grid.size,
-      glb: buildStructureGlbBytes(cutStructure, { includeLods: false }),
-      playableMeta: structure.playableMeta,
-      floors: structure.grid.floors,
-      rooms: structure.grid.rooms,
+      ...projectStructurePayload(
+        structure,
+        buildStructureGlbBytes(cutStructure, { includeLods: false }),
+      ),
       ...(v.sheet === 'cutaway' ? { cutSlices: buildStructureCutSlices(structure) } : {}),
     },
   };

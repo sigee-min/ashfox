@@ -8,6 +8,7 @@ import {
   virtualLibrarySpecifierFromPath,
   type CompiledModel,
 } from '@ashfox/engine-core';
+import { projectStructurePayload } from '../../src/observe/operations';
 import { buildStructureScene } from '@ashfox/render-core';
 import {
   isThreeInstancedMesh,
@@ -78,17 +79,9 @@ const runChecks = async (): Promise<void> => {
   const { structure } = prod;
   const glbBytes = buildStructureGlbBytes(structure, { includeLods: false });
 
-  const handle = await buildStructureScene(
-    {
-      id: structure.id,
-      size: structure.grid.size,
-      glb: glbBytes,
-      playableMeta: structure.playableMeta,
-      floors: structure.grid.floors,
-      rooms: structure.grid.rooms,
-    },
-    { dioramaBase: false },
-  );
+  const handle = await buildStructureScene(projectStructurePayload(structure, glbBytes), {
+    dioramaBase: false,
+  });
   try {
     const meshes: THREE.Mesh[] = [];
     handle.root.traverse((obj) => {
@@ -105,17 +98,10 @@ const runChecks = async (): Promise<void> => {
     const emissive = std.filter((m) => m.emissive.r + m.emissive.g + m.emissive.b > 0);
     assert.ok(emissive.length > 0, 'emissive material loads from canonical GLB');
 
-    const twilightHandle = await buildStructureScene(
-      {
-        id: structure.id,
-        size: structure.grid.size,
-        glb: glbBytes,
-        playableMeta: structure.playableMeta,
-        floors: structure.grid.floors,
-        rooms: structure.grid.rooms,
-      },
-      { dioramaBase: false, twilight: true },
-    );
+    const twilightHandle = await buildStructureScene(projectStructurePayload(structure, glbBytes), {
+      dioramaBase: false,
+      twilight: true,
+    });
     try {
       let boosted = false;
       twilightHandle.root.traverse((obj) => {
@@ -186,17 +172,9 @@ const runChecks = async (): Promise<void> => {
     },
     { includeLods: false },
   );
-  const customHandle = await buildStructureScene(
-    {
-      id: structure.id,
-      size: structure.grid.size,
-      glb: customGlb,
-      playableMeta: structure.playableMeta,
-      floors: structure.grid.floors,
-      rooms: structure.grid.rooms,
-    },
-    { dioramaBase: false },
-  );
+  const customHandle = await buildStructureScene(projectStructurePayload(structure, customGlb), {
+    dioramaBase: false,
+  });
   let disposedInstances = 0;
   let expectedInstances = 0;
   try {
@@ -233,17 +211,9 @@ const runChecks = async (): Promise<void> => {
   );
   // Multi-tier structure GLB defaults to LOD0 visible and hides LOD1/LOD2 until a LOD loop runs.
   const lodGlbBytes = buildStructureGlbBytes(structure, { includeLods: true });
-  const lodHandle = await buildStructureScene(
-    {
-      id: structure.id,
-      size: structure.grid.size,
-      glb: lodGlbBytes,
-      playableMeta: structure.playableMeta,
-      floors: structure.grid.floors,
-      rooms: structure.grid.rooms,
-    },
-    { dioramaBase: false },
-  );
+  const lodHandle = await buildStructureScene(projectStructurePayload(structure, lodGlbBytes), {
+    dioramaBase: false,
+  });
   try {
     const lod0 = lodHandle.root.getObjectByName(`${structure.id}_LOD0`);
     const lod1 = lodHandle.root.getObjectByName(`${structure.id}_LOD1`);

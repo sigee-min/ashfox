@@ -171,6 +171,7 @@ const appendEntryPath = (
  */
 export const createObservationDiorama = (
   size: readonly [number, number, number],
+  isTree: boolean,
   playableMeta: PlayableMeta,
   twilight: boolean,
   disposables: (() => void)[],
@@ -181,12 +182,20 @@ export const createObservationDiorama = (
   const margin = Math.max(2.2, Math.min(3.8, Math.max(size[0], size[2]) * 0.18));
   const topW = size[0] + margin * 2;
   const topD = size[2] + margin * 2;
-  const grassMat = createSurfaceMaterial('grass_top', topW / 2, topD / 2, tint, 0.94, disposables);
+  // A grass plinth blends into the canopy under studio lighting and widens its silhouette.
+  const groundMat = createSurfaceMaterial(
+    isTree ? 'dirt' : 'grass_top',
+    topW / 2,
+    topD / 2,
+    tint,
+    0.94,
+    disposables,
+  );
   const soilMat = createSurfaceMaterial('dirt', topW / 2, 1, tint, 0.96, disposables);
   const stoneMat = createSurfaceMaterial('alpine_rock', topW / 2, 1, tint, 0.92, disposables);
   const cobbleMat = createSurfaceMaterial('cobble_road', 2, 2, tint, 0.9, disposables);
   const mossMat = createSurfaceMaterial('moss', 1, 1, tint, 0.92, disposables);
-  addStageBox(group, topW, 0.16, topD, 0, -0.088, 0, grassMat, disposables);
+  addStageBox(group, topW, 0.16, topD, 0, -0.088, 0, groundMat, disposables);
   addStageBox(group, topW - 0.5, 0.29, topD - 0.5, 0, -0.313, 0, soilMat, disposables);
   addStageBox(group, topW - 1.3, 0.39, topD - 1.3, 0, -0.653, 0, stoneMat, disposables);
   for (const apron of collectEntryAprons(size, playableMeta)) {
