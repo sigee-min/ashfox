@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { snapshotAssetProject } from '../../src/export/pipeline/projectSnapshot';
 import { exportProject } from './fixture';
 
-const original = exportProject(undefined, 'immutable-export');
+const original = exportProject(undefined, 'sealed-export');
 const first = snapshotAssetProject(original);
-assert.equal(
+assert.notEqual(
   snapshotAssetProject(original),
   first,
-  'A verified immutable project may reuse its exact export authority snapshot.',
+  'Native PBR views require a fresh snapshot.',
 );
+assert.notEqual(first.document, original.document);
 assert.ok(Object.isFrozen(first.document.scene.nodes));
 
 const mutable = { ...structuredClone(original), build: { ...original.build } };

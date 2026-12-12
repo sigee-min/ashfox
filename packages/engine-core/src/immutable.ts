@@ -27,3 +27,6 @@ export const deepFreeze = <T>(value: T, seen?: WeakSet<object>): T => {
   freezeRecursive(value, seen ?? new WeakSet<object>());
   return value;
 };
+
+/** Only engine-traversed trees without mutable views qualify for identity reuse. */
+export const isFullyFrozen = (value: object): boolean => FROZEN_STATUS.get(value) === true;

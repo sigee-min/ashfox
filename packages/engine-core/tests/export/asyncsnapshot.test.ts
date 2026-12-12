@@ -9,7 +9,9 @@ import { canonicalTextureBytes } from '../../src/export/texture';
 import { BlobResolutionError, type BinaryExportFile } from '../../src/export/contract';
 import { validateResolvedTexture } from '../../src/export/targets/gltf/material/textures';
 import type { AssetProject } from '../../src/project/asset';
-import { exportProject } from './fixture';
+import { snapshotAssetProject } from '../../src/export/pipeline/projectSnapshot';
+import { VALID_ASSET_SOURCE } from '../program/asset/fixture';
+import { binaryFiles, exportProject } from './fixture';
 
 declare global {
   // The engine test harness waits for asynchronous module fixtures.
@@ -25,7 +27,52 @@ const glbJson = (file: BinaryExportFile): Readonly<Record<string, unknown>> => {
   return JSON.parse(text.trim()) as Readonly<Record<string, unknown>>;
 };
 
+const checkSealedSnapshots = async (): Promise<void> => {
+  const immutable = exportProject(VALID_ASSET_SOURCE.replace('grain clustered { seed = 23; }', ''));
+  const cached = snapshotAssetProject(immutable);
+  assert.equal(cached.document, immutable.document);
+  assert.equal(snapshotAssetProject(immutable), cached);
+
+  const project = exportProject(undefined, 'sealed-pbr');
+  const textures = Object.values(project.document.textures);
+  assert.equal(textures.length, 1);
+  const texture = textures[0]!;
+  const raster = texture.pbr?.metallicRoughness;
+  assert.ok(raster && Object.isFrozen(raster) && raster.rgba instanceof Uint8Array);
+  const alias = new Uint8Array(raster.rgba.buffer, raster.rgba.byteOffset, 4);
+  const bytes = canonicalTextureBytes(project.document, texture);
+  const compile = () =>
+    compileProjectBundleResolved(
+      project,
+      { target: 'glb', modelPath: 'sealed_pbr' },
+      {
+        resolveBlob: async () => ({
+          bytes,
+          contentType: texture.source.contentType,
+        }),
+      },
+    );
+
+  const first = await compile();
+  assert.ok(verifyExportBundleForProject(first, project));
+  const pending = compile();
+  alias[1] ^= 255;
+  const second = await pending;
+  assert.ok(binaryFiles(first).length > 0);
+  assert.deepEqual(binaryFiles(second), binaryFiles(first));
+  for (const bundle of [first, second]) {
+    assert.ok(verifyExportBundleLineage(bundle));
+    assert.equal(verifyExportBundleForProject(bundle, project), false);
+  }
+  await assert.rejects(compile(), /document do not agree/);
+  alias[1] ^= 255;
+  assert.ok(verifyExportBundleForProject(first, project));
+  assert.ok(verifyExportBundleForProject(second, project));
+  assert.deepEqual(binaryFiles(await compile()), binaryFiles(first));
+};
+
 const run = async (): Promise<void> => {
+  await checkSealedSnapshots();
   const authority = exportProject(undefined, 'async-export-snapshot');
   const document = structuredClone(authority.document);
   const project: AssetProject = { ...authority, document };

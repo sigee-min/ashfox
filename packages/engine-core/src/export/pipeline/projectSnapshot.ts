@@ -1,5 +1,6 @@
 import { canonicalJsonString } from '../../canonicalJson';
-import { readSealedAssetProjectAuthority } from '../../commands/workspace/open';
+import { isOpenedAssetProject } from '../../commands/workspace/open';
+import { isFullyFrozen } from '../../immutable';
 import type { ProjectDocument } from '../../model';
 import { compileAssetWorkspaceEntry } from '../../compiler/program/asset/compile';
 import { compiledModelToProjectDocument } from '../../project/create';
@@ -78,26 +79,13 @@ const validatedProjectSnapshot = (
   });
 };
 
-const sealedAuthoritySnapshot = (project: AssetProject): AssetProjectSnapshot | undefined => {
-  const sealed = readSealedAssetProjectAuthority(project);
-  if (
-    sealed === undefined ||
-    sealed.project !== project ||
-    !Object.isFrozen(project) ||
-    project.document !== sealed.document ||
-    project.build !== sealed.build
-  ) {
-    return undefined;
-  }
-  const snapshot = Object.freeze({
+const sealedAuthoritySnapshot = (sealed: AssetProject): AssetProjectSnapshot =>
+  Object.freeze({
     document: sealed.document,
     build: sealed.build,
     documentDigest: sha256Digest(canonicalJsonString(sealed.document)),
     buildDigest: sha256Digest(canonicalJsonString(sealed.build)),
   });
-  immutableSnapshots.set(project, snapshot);
-  return snapshot;
-};
 
 /** Copies the exact runtime project authorities before export work begins. */
 export const snapshotAssetProject = (project: AssetProject): AssetProjectSnapshot => {
@@ -106,8 +94,15 @@ export const snapshotAssetProject = (project: AssetProject): AssetProjectSnapsho
   }
   const cached = immutableSnapshots.get(project);
   if (cached !== undefined) return cached;
-  const sealed = sealedAuthoritySnapshot(project);
-  if (sealed !== undefined) return sealed;
+  const opened = isOpenedAssetProject(project);
+  const immutable = opened ? isFullyFrozen(project) : hasImmutableAuthority(project);
+  const snapshot =
+    opened && immutable ? sealedAuthoritySnapshot(project) : copyProjectSnapshot(project);
+  if (immutable) immutableSnapshots.set(project, snapshot);
+  return snapshot;
+};
+
+const hasImmutableAuthority = (project: AssetProject): boolean => {
   const ownAuthority = [
     'id',
     'revision',
@@ -118,7 +113,10 @@ export const snapshotAssetProject = (project: AssetProject): AssetProjectSnapsho
     'build',
     'document',
   ].every((key) => Object.prototype.hasOwnProperty.call(project, key));
-  const immutable = ownAuthority && isImmutableData(project);
+  return ownAuthority && isImmutableData(project);
+};
+
+const copyProjectSnapshot = (project: AssetProject): AssetProjectSnapshot => {
   const build = snapshotExportData(
     project.build,
     'project.build',
@@ -129,7 +127,5 @@ export const snapshotAssetProject = (project: AssetProject): AssetProjectSnapsho
     'project.document',
     'Project export document snapshot failed.',
   );
-  const snapshot = validatedProjectSnapshot(project, document, build);
-  if (immutable) immutableSnapshots.set(project, snapshot);
-  return snapshot;
+  return validatedProjectSnapshot(project, document, build);
 };
