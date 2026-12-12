@@ -5,9 +5,8 @@ import type {
   AshfoxUnit,
 } from '../../project/program/syntax/blockAst';
 import { decodeUnitNumber } from '../../project/program/syntax/blockLowering';
-import { parseAshfoxTokens } from '../../project/program/syntax/blockParser';
+import { parseAshfoxProgram } from '../../project/program/syntax/blockParser';
 import { extractExportedDesignData } from '../../project/program/syntax/designExtract';
-import { lexProgramSource } from '../../project/program/syntax/lex';
 import { failWorld } from '../../project/world/parseSpec';
 
 type NumericLookKind = 'ratio' | 'degree' | 'altitude' | 'density' | 'coverage';
@@ -152,7 +151,7 @@ const checkLookFields = (
 };
 
 const moduleDesigns = (source: string, modulePath: string, fail: LookDesignFail) => {
-  const parsed = parseAshfoxTokens(lexProgramSource(source).tokens, source, modulePath);
+  const parsed = parseAshfoxProgram(source, modulePath);
   const diagnostic = parsed.diagnostics[0];
   if (diagnostic) {
     return failWorld(modulePath, diagnostic.span, 'valid look module source', diagnostic.message);

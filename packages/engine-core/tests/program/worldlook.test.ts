@@ -1,3 +1,5 @@
+import { mock } from 'node:test';
+const sourceLexer: typeof import('../../src/project/source/lexer') = require('../../src/project/source/lexer');
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -200,6 +202,33 @@ assert.equal(falloffs.size, LOOK_PRESET_IDS.length, 'each authored std falloff i
   const implicit = parseWorldSource(world(''), 'implicit.ashfox');
   assert.deepEqual(implicit.look.preset, { kind: 'std', id: 'sunlit_voxel' });
   const look = testWorldLook(implicit);
+  const source = STD_LOOK_SOURCE;
+  const reject = (input: string, message: string, start: number, end: number) => {
+    assert.throws(
+      () => testWorldLook(implicit, 'implicit.ashfox', new Map([[STD_LOOK_PATH, input]])),
+      (error: unknown) => {
+        assert.ok(error instanceof WorldInputError);
+        const diagnostic = error.detail;
+        assert.equal(diagnostic.file, STD_LOOK_PATH);
+        assert.equal(diagnostic.actual, message);
+        const span = diagnostic.span;
+        assert.equal(span?.start.offset, start);
+        assert.equal(span?.end.offset, end);
+        return true;
+      },
+    );
+  };
+
+  const offset = source.length;
+  reject(source + '\u0001\u0002', 'Unexpected character "\u0001".', offset, offset + 1);
+  // The 20,000-code-unit guard normally fires before the parser can see 32,001 tokens.
+  const lengthGuard = mock.getter(sourceLexer, 'sourceLengthDiagnostic', () => () => null);
+  try {
+    const input = ';'.repeat(32_000); // Plus EOF.
+    reject(input, 'Source contains too many tokens.', 0, input.length);
+  } finally {
+    lengthGuard.mock.restore();
+  }
   assert.equal(look.preset, 'sunlit_voxel');
   assert.equal(look.anchorStage, 'noon');
   assert.equal(look.valleyMist, undefined);
