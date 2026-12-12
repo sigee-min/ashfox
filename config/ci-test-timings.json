@@ -52,6 +52,7 @@
       "packages/engine-core/tests/audit/loopclosure.test.ts": 6,
       "packages/engine-core/tests/audit/motion.test.ts": 146,
       "packages/engine-core/tests/audit/motiongates.test.ts": 7724,
+      "packages/engine-core/tests/audit/namerules.test.ts": 15000,
       "packages/engine-core/tests/audit/pngdecode.test.ts": 9019,
       "packages/engine-core/tests/audit/poseobb.test.ts": 8,
       "packages/engine-core/tests/audit/poseobbquat.test.ts": 8,
