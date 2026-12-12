@@ -312,6 +312,7 @@
       "packages/engine-core/tests/program/lodsubblocks.test.ts": 345,
       "packages/engine-core/tests/program/lookcolor.test.ts": 3000,
       "packages/engine-core/tests/program/lookdecimal.test.ts": 3000,
+      "packages/engine-core/tests/program/lookgraph.test.ts": 3000,
       "packages/engine-core/tests/program/lookreuse.test.ts": 3000,
       "packages/engine-core/tests/program/lookstages.test.ts": 3000,
       "packages/engine-core/tests/program/lookwire.test.ts": 3000,
