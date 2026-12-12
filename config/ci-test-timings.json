@@ -4,6 +4,7 @@
     "engine-core": {
       "packages/engine-core/tests/animation/authoring.test.ts": 929,
       "packages/engine-core/tests/animation/channelprep.test.ts": 1003,
+      "packages/engine-core/tests/animation/combatops.test.ts": 100,
       "packages/engine-core/tests/animation/curves.test.ts": 9,
       "packages/engine-core/tests/animation/deathpin.test.ts": 22639,
       "packages/engine-core/tests/animation/deathpinstep.test.ts": 69,

@@ -84,6 +84,7 @@ const buildSquashOp = (
   context: AssemblyContext,
   state: AssemblyState,
   joint: string,
+  at: number,
   map: Map<string, AssetPropertyDecl>,
 ): SquashOp => {
   const duration = evalOptional(context, state, map.get('duration'), ['second']);
@@ -91,7 +92,7 @@ const buildSquashOp = (
   return freeze({
     kind: 'squash',
     jointId: joint,
-    at: evalOptional(context, state, map.get('at'), ['second']) ?? 0,
+    at,
     ...(duration !== undefined ? { duration } : {}),
     axis: axisOr(map.get('axis')) ?? 'y',
     amount: evalOptional(context, state, map.get('amount'), ['ratio']) ?? -0.15,
@@ -103,13 +104,10 @@ const buildSmearOp = (
   context: AssemblyContext,
   state: AssemblyState,
   joint: string,
-  op: AssetCombatOpDecl,
+  start: number,
+  end: number,
   map: Map<string, AssetPropertyDecl>,
 ): SmearOp => {
-  const start = op.timeRange ? (evalScalar(context, state, op.timeRange[0], 'second') ?? 0) : 0;
-  const end = op.timeRange
-    ? (evalScalar(context, state, op.timeRange[1], 'second') ?? start + 0.05)
-    : start + 0.05;
   const axis = axisOr(map.get('axis'));
   return freeze({
     kind: 'smear',
@@ -125,6 +123,7 @@ const buildRecoilOp = (
   context: AssemblyContext,
   state: AssemblyState,
   joint: string,
+  at: number,
   map: Map<string, AssetPropertyDecl>,
 ): RecoilOp => {
   const impProp = map.get('impulse');
@@ -149,7 +148,7 @@ const buildRecoilOp = (
   return freeze({
     kind: 'recoil',
     jointId: joint,
-    at: evalOptional(context, state, map.get('at'), ['second']) ?? 0,
+    at,
     impulseDeg,
     decay: evalOptional(context, state, map.get('decay'), ['second']) ?? 0.18,
   });
@@ -164,9 +163,7 @@ const checkShakeLanding = (
   op: AssetCombatOpDecl,
 ): void => {
   if (joint !== null) {
-    if (rig.joints[joint] !== undefined) {
-      checkJointChannel(context, state, rig, joint, 'position', op.span);
-    }
+    checkJointChannel(context, state, rig, joint, 'position', op.span);
     return;
   }
   const landing = Object.values(rig.joints).filter((j) => j.role === 'root' || j.role === 'pelvis');
@@ -179,24 +176,18 @@ const checkShakeLanding = (
   );
 };
 
-interface CombatBuckets {
-  readonly squashes: SquashOp[];
-  readonly smears: SmearOp[];
-  readonly hitstops: HitstopOp[];
-  readonly recoils: RecoilOp[];
-}
-
 const buildHitstopOp = (
   context: AssemblyContext,
   state: AssemblyState,
   rig: TypedRigContract,
   joint: string | null,
   op: AssetCombatOpDecl,
+  at: number,
   map: Map<string, AssetPropertyDecl>,
 ): HitstopOp => {
   const hitstop: HitstopOp = freeze({
     kind: 'hitstop',
-    at: evalOptional(context, state, map.get('at'), ['second']) ?? 0,
+    at,
     hold: evalOptional(context, state, map.get('hold'), ['second']) ?? 0.06,
     shake: evalOptional(context, state, map.get('shake'), ['unit']) ?? 0.25,
     ...(joint ? { jointId: joint } : {}),
@@ -205,52 +196,119 @@ const buildHitstopOp = (
   return hitstop;
 };
 
-const appendCombatOp = (
-  op: AssetCombatOpDecl,
+type CombatOp = HitstopOp | RecoilOp | SquashOp | SmearOp;
+
+const combatWindow = (
   context: AssemblyContext,
   state: AssemblyState,
+  op: AssetCombatOpDecl,
+  map: ReadonlyMap<string, AssetPropertyDecl>,
+): readonly [number, number] | null => {
+  const at = map.get('at');
+  const range = op.timeRange;
+  if (map.has('range') || (op.kind === 'smear' ? at : range)) {
+    const expected = op.kind === 'smear' ? 'a time range' : 'a scalar at time';
+    context.issue(
+      state.path,
+      op.span,
+      'asset.invalid-motion-key',
+      `${op.kind} requires ${expected} when timed.`,
+    );
+    return null;
+  }
+  if (!range && !at) return [0, op.kind === 'smear' ? 0.05 : 0];
+  const start = evalScalar(context, state, range ? range[0] : at!.value, 'second');
+  const end = range ? evalScalar(context, state, range[1], 'second') : start;
+  if (start === null || end === null) return null;
+  if (!Number.isFinite(start) || !Number.isFinite(end)) {
+    context.issue(state.path, op.span, 'asset.invalid-motion-key', 'Combat times must be finite.');
+    return null;
+  }
+  return [start, end];
+};
+
+const buildCombatOp = (
+  context: AssemblyContext & { readonly invalid: boolean },
+  state: AssemblyState,
   rig: TypedRigContract,
-  buckets: CombatBuckets,
-): void => {
+  duration: number,
+  op: AssetCombatOpDecl,
+): CombatOp | null => {
   const map = new Map(op.properties.map((p) => [p.name, p]));
   const joint = op.target ?? propName(map.get('joint'));
-  const knownJoint = joint !== null && rig.joints[joint] !== undefined;
-  if (joint !== null && !knownJoint) {
+  if (joint !== null && !Object.hasOwn(rig.joints, joint)) {
     context.issue(state.path, op.span, 'asset.motion-target', `Unknown rig joint "${joint}".`);
+    return null;
   }
-  if (op.kind === 'hitstop') {
-    buckets.hitstops.push(buildHitstopOp(context, state, rig, joint, op, map));
-    return;
+  const window = combatWindow(context, state, op, map);
+  if (!window) return null;
+  const [start, end] = window;
+  checkTimeWindow(context, state, op.span, op.kind, start, end, duration);
+  if (context.invalid) return null;
+  if (op.kind === 'hitstop' && (joint !== null || !map.has('joint'))) {
+    return buildHitstopOp(context, state, rig, joint, op, start, map);
   }
-  if (!joint) return;
-  if (knownJoint) {
-    checkJointChannel(
-      context,
-      state,
-      rig,
-      joint,
-      op.kind === 'recoil' ? 'rotation' : 'scale',
-      op.span,
-    );
+  if (joint === null) {
+    context.issue(state.path, op.span, 'asset.motion-target', `${op.kind} requires a joint name.`);
+    return null;
   }
-  if (op.kind === 'squash') buckets.squashes.push(buildSquashOp(context, state, joint, map));
-  else if (op.kind === 'smear') buckets.smears.push(buildSmearOp(context, state, joint, op, map));
-  else if (op.kind === 'recoil') buckets.recoils.push(buildRecoilOp(context, state, joint, map));
+  checkJointChannel(
+    context,
+    state,
+    rig,
+    joint,
+    op.kind === 'recoil' ? 'rotation' : 'scale',
+    op.span,
+  );
+  if (context.invalid) return null;
+  if (op.kind === 'squash') return buildSquashOp(context, state, joint, start, map);
+  if (op.kind === 'smear') return buildSmearOp(context, state, joint, start, end, map);
+  return buildRecoilOp(context, state, joint, start, map);
 };
 
 export const buildCombatOps = (
   context: AssemblyContext,
   state: AssemblyState,
   rig: TypedRigContract,
+  duration: number,
   ops: readonly AssetCombatOpDecl[],
 ): CombatOps => {
-  const buckets: CombatBuckets = { squashes: [], smears: [], hitstops: [], recoils: [] };
-  for (const op of ops) appendCombatOp(op, context, state, rig, buckets);
+  const squashes: SquashOp[] = [];
+  const smears: SmearOp[] = [];
+  const hitstops: HitstopOp[] = [];
+  const recoils: RecoilOp[] = [];
+  const local = {
+    ...context,
+    invalid: false,
+    issue(...args: Parameters<AssemblyContext['issue']>) {
+      local.invalid = true;
+      context.issue(...args);
+    },
+  };
+  for (const op of ops) {
+    local.invalid = false;
+    const effect = buildCombatOp(local, state, rig, duration, op);
+    if (!effect || local.invalid) continue;
+    switch (effect.kind) {
+      case 'hitstop':
+        hitstops.push(effect);
+        break;
+      case 'recoil':
+        recoils.push(effect);
+        break;
+      case 'squash':
+        squashes.push(effect);
+        break;
+      case 'smear':
+        smears.push(effect);
+        break;
+    }
+  }
   return freeze({
-    ...(buckets.squashes.length ? { squashes: freeze(buckets.squashes) } : {}),
-    ...(buckets.smears.length ? { smears: freeze(buckets.smears) } : {}),
-    ...(buckets.hitstops.length ? { hitstops: freeze(buckets.hitstops) } : {}),
-    ...(buckets.recoils.length ? { recoils: freeze(buckets.recoils) } : {}),
+    ...(squashes.length ? { squashes: freeze(squashes) } : {}),
+    ...(smears.length ? { smears: freeze(smears) } : {}),
+    ...(hitstops.length ? { hitstops: freeze(hitstops) } : {}),
+    ...(recoils.length ? { recoils: freeze(recoils) } : {}),
   });
 };
 
