@@ -9,6 +9,7 @@ import type {
   StructureRoomMeta,
   StructureSocketMeta,
 } from '../contract';
+import { reserveCore, type WallCells } from './openingPlan';
 import { applyFacadeTarget } from './facade';
 import { emitRoof } from '../roof/roof';
 import type { RoofVoxelAccess } from '../roof/roofTypes';
@@ -120,7 +121,7 @@ export const buildSocketMeta = (
   };
 };
 
-type OpeningIndex = Map<string, Map<CardinalFacing, StructureOpeningMeta[]>>;
+type OpeningIndex = Map<string, Map<CardinalFacing, WallCells>>;
 
 // Each evaluation owns one ordered output array across all facade operations.
 const openingIndexes = new WeakMap<StructureOpeningMeta[], OpeningIndex>();
@@ -133,17 +134,23 @@ const wallBucket = (index: OpeningIndex, room: string, wall: CardinalFacing) => 
   }
   let bucket = walls.get(wall);
   if (!bucket) {
-    bucket = [];
+    bucket = new Map();
     walls.set(wall, bucket);
   }
   return bucket;
 };
 
-const openingIndex = (openings: StructureOpeningMeta[]): OpeningIndex => {
+const openingIndex = (
+  openings: StructureOpeningMeta[],
+  fail: (code: string, message: string) => never,
+): OpeningIndex => {
   const existing = openingIndexes.get(openings);
   if (existing) return existing;
   const index: OpeningIndex = new Map();
-  for (const opening of openings) wallBucket(index, opening.room, opening.wall).push(opening);
+  for (const opening of openings) {
+    const cells = wallBucket(index, opening.room, opening.wall);
+    reserveCore(cells, cells, opening, fail);
+  }
   openingIndexes.set(openings, index);
   return index;
 };
@@ -162,31 +169,16 @@ export const runFacadeOp = (
   ) => { readonly state: string; readonly assetAlias: string | null },
   fail: (code: string, msg: string) => never,
 ): void => {
-  const index = openingIndex(openings);
+  const index = openingIndex(openings, fail);
   for (const target of op.targets) {
     const room = rooms.get(target.room);
     if (!room) return fail('structure.unknown-room', `Unknown room "${target.room}" in facade`);
-    const wallOpenings = wallBucket(index, room.name, target.wall);
-    const start = wallOpenings.length;
-    try {
-      applyFacadeTarget(
-        {
-          ownerPath,
-          room,
-          wall: target.wall,
-          wallOpenings,
-          put,
-          carve,
-          resolve,
-          fail,
-        },
-        op.openings,
-      );
-    } catch (error) {
-      wallOpenings.length = start;
-      throw error;
-    }
-    for (let i = start; i < wallOpenings.length; i++) openings.push(wallOpenings[i]!);
+    const cells = wallBucket(index, room.name, target.wall);
+    const added = applyFacadeTarget(
+      { ownerPath, room, wall: target.wall, cells, put, carve, resolve, fail },
+      op.openings,
+    );
+    for (const opening of added) openings.push(opening);
   }
 };
 
@@ -396,7 +388,10 @@ export const resolvePaletteEntry = (
   }
   if (entry.kind === 'mix') {
     for (const option of entry.entries) assertCatalogBlock(targetOwner, option.state);
-    return { state: pickWeightedState(entry.entries, state.seed, pos), assetAlias: null };
+    return {
+      state: pickWeightedState(entry.entries, state.seed, pos),
+      assetAlias: null,
+    };
   }
   assertCatalogBlock(targetOwner, entry.fallback);
   state.usedImports.get(targetOwner)?.add(entry.alias);
