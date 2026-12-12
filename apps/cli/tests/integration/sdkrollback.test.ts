@@ -3,47 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { mock } from 'node:test';
 import type { BufferGeometry, DataTexture, Material, Mesh, Object3D, Texture } from 'three';
-import { createFileLoader, fileFetch, loadThreeSdk, THREE, withRealPack } from './support/sdkreal';
-
-// Use the same real showcase buildings and NPCs in a small world with two distinct trades.
-const ROLLBACK_WORLD = `ashfox 1
-world frostspire_basin {
-  import "../structures/tavern.ashfox" as tavern;
-  import "../structures/blacksmith.ashfox" as blacksmith;
-  import "../structures/thatch_cottage.ashfox" as thatch_cottage;
-  import "../structures/trees/english_oak.ashfox" as english_oak;
-  import "../structures/trees/orchard_tree.ashfox" as orchard_tree;
-  import "../structures/trees/blossom_maple.ashfox" as blossom_maple;
-  import "../models/npc/npc_merchant.ashfox" as npc_merchant;
-  import "../models/npc/npc_smith.ashfox" as npc_smith;
-  import "../models/npc/npc_villager.ashfox" as npc_villager;
-  outputs = [glb];
-  terrain {
-    size = 128u; chunk_size = 64u; streaming = true;
-    sea_level = 0; ocean_floor = -16; seed = 77;
-    hydrology { rivers = 0; lakes = false; }
-  }
-  region meadow {
-    landform = continent; at = (0, 0); radius = 60;
-    elevation = 42; climate = temperate; blend = 8; ruggedness = 0;
-  }
-  settlement hamlet {
-    at = (0, 0);
-    radius = 34;
-    flatten { blend = 8; }
-    tier = village;
-    plan = main_street;
-    center = well;
-    dressing = high;
-    infill = false;
-    buildings {
-      tavern as inn;
-      blacksmith as forge;
-      thatch_cottage as cottage;
-    }
-  }
-}
-`;
+import { createFileLoader, fileFetch, loadThreeSdk, THREE } from './support/sdkreal';
+import { withSdkWorld } from './support/sdkworld';
 
 type RollbackResource = BufferGeometry | Material | Texture;
 
@@ -155,24 +116,10 @@ const checkTruncatedNpcRollback = async (packDir: string, sdkDir: string, metaPa
   }
 };
 
-withRealPack(
-  {
-    sources: ['worlds/frostspire_basin'],
-    sourceOverrides: { 'assets/worlds/frostspire_basin.ashfox': ROLLBACK_WORLD },
-    assets: [
-      {
-        kind: 'world',
-        id: 'world.frostspire_basin',
-        source: 'frostspire_basin',
-        path: 'worlds/frostspire',
-      },
-    ],
-  },
-  async (packDir, sdkDir, manifest) => {
-    const worldEntry = manifest.assets.find((a: { kind: string }) => a.kind === 'world');
-    await checkTruncatedNpcRollback(packDir, sdkDir, worldEntry.meta);
-  },
-)
+withSdkWorld(async (packDir, sdkDir, manifest) => {
+  const worldEntry = manifest.assets.find((a: { kind: string }) => a.kind === 'world');
+  await checkTruncatedNpcRollback(packDir, sdkDir, worldEntry.meta);
+})
   .then(() => console.log('ashfox runtime SDK crowd rollback tests ok'))
   .catch((error) => {
     console.error(error);

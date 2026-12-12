@@ -1,7 +1,7 @@
 // Runtime SDKs against REAL exported products (model + VFX half): a CLI build of showcase sources
 // into a game pack, loaded through the generated three.js SDK with the real GLTFLoader, plus the
 // Unity VFX data contract checked against the same assets.json and .vfx.json. The world half is
-// sdkrealworld2.test.ts so each unit stays inside the CI straggler budget.
+// sdkworldruntime.test.ts and sdkworlddata.test.ts so each unit stays inside the CI straggler budget.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
