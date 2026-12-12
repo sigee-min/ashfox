@@ -42,13 +42,9 @@ function forEachSceneTexture(root: THREE.Object3D, visit: (tex: THREE.Texture) =
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
     for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-      for (const value of Object.values(mat)) {
-        if ((value as { isTexture?: boolean } | null)?.isTexture) visit(value as THREE.Texture);
-      }
-      const extraNorm = (
-        mat.userData as { __ashfoxNormalTex?: { isTexture?: boolean } } | undefined
-      )?.__ashfoxNormalTex;
-      if (extraNorm?.isTexture) visit(extraNorm as THREE.Texture);
+      for (const value of Object.values(mat)) if (isLoadedTexture(value)) visit(value);
+      const normal: unknown = mat.userData?.__ashfoxNormalTex;
+      if (isLoadedTexture(normal)) visit(normal);
     }
   });
 }
@@ -241,21 +237,26 @@ function createSharedTextures() {
   const plugin = (parser: ThreeGltfParser): ThreeGltfLoaderPlugin => {
     const claims = new Set<SharedTexture>();
     const store = { byKey, keyOf, bySource, pathQueries, claims };
+    // Geometry and other dependencies can fail before afterRoot runs.
+    const parse = parser.parse.bind(parser);
+    let failed = false;
+    parser.parse = (done, fail) =>
+      parse(done, (error) => {
+        failed = true;
+        releaseClaims(claims);
+        if (!fail) throw error;
+        fail(error);
+      });
     return {
       name: 'ashfox_shared_textures',
       afterRoot: async (result) => {
         const scene = result.scene ?? result.scenes?.[0];
         if (!scene) return releaseClaims(claims);
-        try {
-          reconcileSharedTexClones(scene, { keyOf, bySource, txSig });
-          await attachTerrainNormals(store, parser, scene);
-          owned.set(scene, claims);
-        } catch (error) {
-          releaseClaims(claims);
-          throw error;
-        }
+        reconcileSharedTexClones(scene, { keyOf, bySource, txSig });
+        await attachTerrainNormals(store, parser, scene);
+        owned.set(scene, claims);
       },
-      loadTexture: (index) => loadSharedTexture(store, parser, index),
+      loadTexture: (index) => (failed ? null : loadSharedTexture(store, parser, index)),
     };
   };
   const recordTransforms = (root: THREE.Object3D): void => {

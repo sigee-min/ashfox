@@ -2,19 +2,25 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { registerSharedTextures } from '../../../../library/sdk/three/adapters/v185';
+import { createTemplateCache } from '../../../../library/sdk/three/core/assets';
 
-function terrain(...uris: string[]) {
-  return JSON.stringify({
+function meshDocument(materials: readonly object[]) {
+  return {
     asset: { version: '2.0' },
     scene: 0,
     scenes: [{ nodes: [0] }],
     nodes: [{ mesh: 0 }],
     meshes: [
-      { primitives: uris.map((_, material) => ({ attributes: { POSITION: 0 }, material })) },
+      { primitives: materials.map((_, material) => ({ attributes: { POSITION: 0 }, material })) },
     ],
     accessors: [{ componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [0, 0, 0] }],
-    materials: uris.map((normalUri) => ({ extras: { ashfoxTerrainArray: { normalUri } } })),
-  });
+    materials,
+  };
+}
+
+function terrain(...uris: string[]) {
+  const materials = uris.map((normalUri) => ({ extras: { ashfoxTerrainArray: { normalUri } } }));
+  return JSON.stringify(meshDocument(materials));
 }
 
 class Bitmap {
@@ -200,6 +206,77 @@ async function verifyFailedParse(late: boolean, shared: boolean): Promise<void> 
   }
 }
 
+function texturedMesh(broken: boolean) {
+  const mesh = meshDocument([{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }]);
+  return JSON.stringify({
+    ...mesh,
+    images: [{ uri: 'color.png' }],
+    textures: [{ source: 0, sampler: 0 }],
+    samplers: [{ magFilter: 9729 }],
+    ...(broken && {
+      accessors: [{ ...mesh.accessors[0], bufferView: 0 }],
+      bufferViews: [{ buffer: 0, byteLength: 36 }],
+      buffers: [{ uri: 'data:application/octet-stream;base64,!', byteLength: 36 }],
+    }),
+  });
+}
+
+async function verifyGeometryFailure(): Promise<void> {
+  const manager = new THREE.LoadingManager();
+  const handler = new THREE.Loader();
+  const textures: THREE.Texture[] = [];
+  let disposals = 0;
+  let requests = 0;
+  handler.load = (_url, done) => {
+    const texture = new THREE.Texture();
+    texture.image = new Bitmap();
+    textures.push(texture);
+    texture.addEventListener('dispose', () => disposals++);
+    done(texture);
+  };
+  manager.addHandler(/^color[.]png$/, handler);
+  manager.setURLModifier((url) => {
+    if (url.endsWith('color.png')) requests++;
+    return url;
+  });
+  const loader = new GLTFLoader(manager);
+  let broken = true;
+  loader.loadAsync = (url) => loader.parseAsync(texturedMesh(url === 'second' && broken), '');
+  const cache = createTemplateCache(loader);
+  const self = Object.getOwnPropertyDescriptor(globalThis, 'self');
+  Object.defineProperty(globalThis, 'self', { configurable: true, value: globalThis });
+  try {
+    const first = await cache.acquire('first');
+    const mesh = first.scene.children[0] as THREE.Mesh<
+      THREE.BufferGeometry,
+      THREE.MeshStandardMaterial
+    >;
+    assert.ok(mesh.material.map);
+    const map = mesh.material.map;
+    const before = requests;
+    await assert.rejects(cache.acquire('second'), /Failed to load buffer/);
+    assert.ok(requests > before);
+    assert.equal(textures.length, 1);
+    assert.equal(mesh.material.map, textures[0]);
+    assert.ok(map.image instanceof Bitmap);
+    assert.equal(map.image.width, 2);
+    cache.invalidate();
+    assert.equal(disposals, 0);
+    cache.release(first);
+    assert.equal(disposals, 1);
+    broken = false;
+    const retry = await cache.acquire('second');
+    assert.equal(textures.length, 2);
+    assert.notEqual(textures[1], map);
+    assert.equal(disposals, 1);
+    cache.release(retry);
+  } finally {
+    if (self) Object.defineProperty(globalThis, 'self', self);
+    else Reflect.deleteProperty(globalThis, 'self');
+    cache.dispose();
+  }
+}
+
 async function run(): Promise<void> {
   const before = Object.getOwnPropertyDescriptor(globalThis, 'ImageBitmap');
   Object.defineProperty(globalThis, 'ImageBitmap', { configurable: true, value: Bitmap });
@@ -209,6 +286,7 @@ async function run(): Promise<void> {
     await verifyRetry();
     await verifyOwnedBitmap();
     await verifyImage();
+    await verifyGeometryFailure();
     for (const late of [false, true]) {
       await verifyFailedParse(late, false);
       await verifyFailedParse(late, true);
