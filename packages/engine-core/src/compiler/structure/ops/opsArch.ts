@@ -21,13 +21,32 @@ type ArchOpKind = 'floor' | 'room' | 'staircase' | 'roof' | 'facade' | 'weatheri
 type RoomOp = Extract<StructureOp, { op: 'room' }>;
 type RoomBounds = Pick<StructureRoomMeta, 'from' | 'to'>;
 
+const assertRoomBounds = (ctx: StructureOpContext, name: string, bounds: RoomBounds): void => {
+  const { size } = ctx.state;
+  for (const axis of [0, 1, 2] as const) {
+    const min = bounds.from[axis];
+    const max = bounds.to[axis];
+    if (
+      !Number.isSafeInteger(min) ||
+      !Number.isSafeInteger(max) ||
+      min < 0 ||
+      min > max ||
+      max >= size[axis]
+    ) {
+      ctx.fail('structure.out-of-bounds', `Room "${name}" outside grid (${size.join(', ')})`);
+    }
+  }
+};
+
 const evaluateRoomBounds = (ctx: StructureOpContext, op: RoomOp, floor: StructureFloorMeta) => {
   const [x, z] = ctx.evalVec2(op.from);
   const [w, d] = ctx.evalVec2(op.size);
   if (w < 3 || d < 3) {
     ctx.fail('structure.invalid-room', `Room "${op.name}" size >= 3x3`);
   }
-  return transformRoomBounds(x, z, w, d, floor.y, floor.height, ctx.frame);
+  const bounds = transformRoomBounds(x, z, w, d, floor.y, floor.height, ctx.frame);
+  assertRoomBounds(ctx, op.name, bounds);
+  return bounds;
 };
 
 const planFloorJetty = (
@@ -96,6 +115,7 @@ const emitRoom = (
 ): void => {
   const { state, ownerPath, frame } = ctx;
   const { bounds, edges } = expandRoomForJetty(footprint, envelope, floor.jetty);
+  if (bounds !== footprint) assertRoomBounds(ctx, op.name, bounds);
   const meta = emitRoomShell(
     {
       name: op.name,
