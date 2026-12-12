@@ -29,6 +29,7 @@ const propImports = props.entries.map(({ name, path: entryPath }) => {
 
 const WORLD_FIXTURE = `ashfox 1
 world greenvale {
+  import "../models/livestock/flock_bird.ashfox" as flock_bird;
   import "../structures/tavern.ashfox" as tavern;
 ${propImports.join('\n')}
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
@@ -162,19 +163,15 @@ export const writeGreenvaleWorkspace = (temp: string): string => {
       '  place arch.StoneArchway { at = (1b, 1b, 1b); }\n}\n',
     'utf8',
   );
-  const pinePath = path.join(temp, 'assets/structures/trees/scots_pine.ashfox');
-  fs.mkdirSync(path.dirname(pinePath), { recursive: true });
-  fs.copyFileSync(
-    path.join(REPO_ROOT, 'showcase/assets/structures/trees/scots_pine.ashfox'),
-    pinePath,
-  );
-  for (const kit of ['bridge_arch', 'bridge_timber']) {
-    const kitPath = path.join(temp, `assets/structures/civil/${kit}.ashfox`);
-    fs.mkdirSync(path.dirname(kitPath), { recursive: true });
-    fs.copyFileSync(
-      path.join(REPO_ROOT, `showcase/assets/structures/civil/${kit}.ashfox`),
-      kitPath,
-    );
+  for (const asset of [
+    'models/livestock/flock_bird.ashfox',
+    'structures/trees/scots_pine.ashfox',
+    'structures/civil/bridge_arch.ashfox',
+    'structures/civil/bridge_timber.ashfox',
+  ]) {
+    const target = path.join(temp, 'assets', asset);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(path.join(REPO_ROOT, 'showcase/assets', asset), target);
   }
   writeGreenvaleProps(temp);
   return worldPath;

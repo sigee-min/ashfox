@@ -8,14 +8,16 @@ import * as THREE from 'three';
 import { generateAllRuntimeSdks, generateRuntimeSdk, parseWorldSource } from '../../src';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { rollWorldEncounter } from '../../src/sdk/encounterRoll';
+import { livestockEntries, livestockImports } from '../support/livestock';
+import { realNpcLoader } from '../support/npckit';
 import { compileTestWorld } from '../support/world';
 import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-
 const WORLD_SOURCE = `ashfox 1
 world skyward_vale {
-  import "./tavern.ashfox" as tavern;
+${livestockImports}
+  import "../structures/tavern.ashfox" as tavern;
   terrain {
     size = 128u; chunk_size = 64u; streaming = true;
     sea_level = 0; ocean_floor = -16; seed = 21;
@@ -104,7 +106,7 @@ const runThreeWorldRuntimeTest = async (
   jsCode: string,
   manifest: RuntimeManifestFixture,
 ): Promise<void> => {
-  const product = compileTestWorld(parseWorldSource(WORLD_SOURCE, 'skyward.ashfox'));
+  const product = compileTestWorld(parseWorldSource(WORLD_SOURCE, 'assets/worlds/skyward.ashfox'));
   const bundle = buildWorldGltfBundle(product);
   const mod = { exports: {} as Record<string, unknown> };
   const repoRequire = createRequire(path.join(REPO_ROOT, 'package.json'));
@@ -160,24 +162,23 @@ const runThreeWorldRuntimeTest = async (
     }>;
     dispose: () => void;
   };
-
+  const base = 'assets/skyward/';
+  const npcs = await realNpcLoader(livestockEntries.map(({ name }) => name));
   const mockFiles = new Map<string, Uint8Array | string>([
-    ['assets/skyward/skyward_vale.world.json', bundle.manifestJson],
-    ['assets/skyward/world_horizon.glb', bundle.horizonGlbBytes],
-    ...(bundle.canopyGlbBytes
-      ? [['assets/skyward/world_canopy.glb', bundle.canopyGlbBytes] as const]
-      : []),
+    [`${base}skyward_vale.world.json`, bundle.manifestJson],
+    [`${base}world_horizon.glb`, bundle.horizonGlbBytes],
+    ...(bundle.canopyGlbBytes ? [[`${base}world_canopy.glb`, bundle.canopyGlbBytes] as const] : []),
   ]);
   for (const ch of bundle.chunks) {
-    mockFiles.set(`assets/skyward/${ch.glbPath}`, ch.glbBytes);
-    mockFiles.set(`assets/skyward/${ch.navBinPath}`, ch.navBinBytes);
-    mockFiles.set(`assets/skyward/${ch.heightBinPath}`, ch.heightBinBytes);
+    mockFiles.set(`${base}${ch.glbPath}`, ch.glbBytes);
+    mockFiles.set(`${base}${ch.navBinPath}`, ch.navBinBytes);
+    mockFiles.set(`${base}${ch.heightBinPath}`, ch.heightBinBytes);
   }
-
   const requestedUrls: string[] = [];
   const mockFetch = async (url: string): Promise<Response> => {
     requestedUrls.push(url);
     const clean = url.split('?')[0]!;
+    if (clean.startsWith(`${base}npcs/`)) return npcs.fetchFn(clean.slice(base.length));
     const val = mockFiles.get(clean);
     if (val === undefined) return new Response(null, { status: 404 });
     if (clean.endsWith('c_1_1.nav.bin')) {
@@ -197,6 +198,7 @@ const runThreeWorldRuntimeTest = async (
     loadAsync: async (url: string) => {
       requestedUrls.push(url);
       const clean = url.split('?')[0]!;
+      if (clean.startsWith(`${base}npcs/`)) return npcs.acquire(clean.slice(base.length));
       assert.ok(mockFiles.has(clean), `unexpected glb load: ${url}`);
       const g = new THREE.Group();
       const mkMesh = (suffix: string) => {
@@ -269,7 +271,6 @@ const runThreeWorldRuntimeTest = async (
       return { scene: g, animations: [] };
     },
   };
-
   const scene = new THREE.Scene();
   const runtime = createAshfoxRuntime({
     scene,
@@ -440,7 +441,7 @@ const runThreeWorldRuntimeTest = async (
   assert.equal(scene.children.includes(world.root), false);
 
   // Verify ?v=<hash> query propagates onto horizon, chunks, and .nav.bin/.height.bin sidecars.
-  const versioned = await runtime.loadWorld('assets/skyward/skyward_vale.world.json?v=ver123456');
+  const versioned = await runtime.loadWorld(`${base}skyward_vale.world.json?v=ver123456`);
   await versioned.loadChunk(0, 0);
   const loadedV = requestedUrls.filter((u) => u.includes('?v=ver123456'));
   const sidecars = [

@@ -138,7 +138,9 @@ export const syntheticNpcLoader = (
 };
 
 /** Real production GLB primitives and BAT bytes. Node substitutes only image decoding. */
-export const realNpcKit = async (archetypes: readonly string[]): Promise<AshfoxWorldNpcKit> => {
+export const realNpcLoader = async (
+  archetypes: readonly string[],
+): Promise<AshfoxWorldNpcLoader> => {
   const compiled = sliceShowcaseWorkspaceCached({ models: archetypes });
   const files = new Map<string, Uint8Array>();
   for (const product of compiled.products) {
@@ -158,7 +160,7 @@ export const realNpcKit = async (archetypes: readonly string[]): Promise<AshfoxW
     loadTexture: () => Promise.resolve(new THREE.Texture()),
   }));
   const bytes = (url: string) => new Uint8Array(files.get(url)!);
-  return loadWorldNpcKit(archetypes, {
+  return {
     resolve: (url) => url,
     fetchFn: async (input) => new Response(bytes(String(input))),
     acquire: async (url) => {
@@ -167,5 +169,8 @@ export const realNpcKit = async (archetypes: readonly string[]): Promise<AshfoxW
       return { scene: gltf.scene, animations: gltf.animations };
     },
     release: (template) => disposeGlbTree(template.scene),
-  });
+  };
 };
+
+export const realNpcKit = async (archetypes: readonly string[]): Promise<AshfoxWorldNpcKit> =>
+  loadWorldNpcKit(archetypes, await realNpcLoader(archetypes));

@@ -19,6 +19,7 @@ const DEPENDENCIES = [
   TAVERN,
   SHARED,
   ...GREENVALE_PROP_FILES,
+  'models/livestock/flock_bird.ashfox',
   'structures/trees/scots_pine.ashfox',
   'structures/civil/bridge_arch.ashfox',
   'structures/civil/bridge_timber.ashfox',
