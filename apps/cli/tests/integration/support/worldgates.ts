@@ -24,7 +24,8 @@ import { verifyNpcCloseup, verifyNpcGateBoundaries } from './npcgrade';
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-streets-'));
 process.once('exit', () => fs.rmSync(temp, { recursive: true, force: true }));
-export const streetFile = (world: Street) => writeStreet(temp, world);
+export const streetFile = (world: Street, chunkSize?: 32 | 64) =>
+  writeStreet(temp, world, chunkSize);
 const root = path.resolve(__dirname, '../../../../..');
 const NPC_CLOSEUP = 'npc_closeup';
 /** Minimum visible canopy area in the street crop. */

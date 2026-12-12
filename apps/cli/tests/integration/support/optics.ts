@@ -21,12 +21,7 @@ import { saveWorldCaptureArtifacts, streetFile } from './worldgates';
 type Scene = Parameters<typeof saveWorldCaptureArtifacts>[0];
 const fixture = (world: Scene) => {
   if (world === 'district' || world === 'transit') {
-    const file = streetFile(world);
-    fs.writeFileSync(
-      file,
-      fs.readFileSync(file, 'utf8').replace('chunk_size = 64u', 'chunk_size = 32u'),
-    );
-    return file;
+    return streetFile(world, 32);
   }
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-water-'));
   process.once('exit', () => fs.rmSync(temp, { recursive: true, force: true }));

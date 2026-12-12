@@ -61,12 +61,12 @@ const buildings = Object.entries(trades);
 export const districtFiles = new Map(
   buildings.map(([id, role]) => ['structures/' + id + '.ashfox', building(id, role)]),
 );
-export const districtSource = (plan = 'plaza_ring') => `ashfox 1
+export const districtSource = (plan = 'plaza_ring', chunkSize: 32 | 64 = 64) => `ashfox 1
  world district {
  ${VILLAGE_TREE_IMPORTS}
  import "../structures/nature/shrub_hedge.ashfox" as shrub_hedge;
  ${buildings.map(([id]) => `import "../structures/${id}.ashfox" as ${id};`).join('\n')}
- terrain { size = 192u; chunk_size = 64u; seed = 21; sea_level = 0; edge = landlocked; hydrology { rivers = 0; lakes = false; } }
+ terrain { size = 192u; chunk_size = ${chunkSize}u; seed = 21; sea_level = 0; edge = landlocked; hydrology { rivers = 0; lakes = false; } }
  region plain { landform = continent; at = (0, 0); radius = 90; elevation = 51; climate = temperate; blend = 12; ruggedness = 0.15; }
  settlement millbank {
   at = (0, 0); tier = town; radius = 52; safe_zone = 56; plan = ${plan}; center = fountain; dressing = high;
@@ -96,11 +96,11 @@ export const district = (plan = 'plaza_ring') => {
 };
 
 /** Street trees, parked vehicles and commuter loops share this compact grid. */
-export const transitSource = (radius = 62) => `ashfox 1
+export const transitSource = (radius = 62, chunkSize: 32 | 64 = 64) => `ashfox 1
  world transit {
    ${VILLAGE_TREE_IMPORTS}
    import "../structures/offices.ashfox" as offices;
-   terrain { size = 192u; chunk_size = 64u; seed = 19; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
+   terrain { size = 192u; chunk_size = ${chunkSize}u; seed = 19; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
    region plain { landform = continent; at = (0, 0); radius = 150; elevation = 25; climate = temperate; blend = 0; }
    settlement station {
      at = (0, 0); radius = ${radius}; safe_zone = ${radius + 3};

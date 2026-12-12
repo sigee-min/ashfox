@@ -132,7 +132,7 @@ const streetConfig = (
   return config;
 };
 
-export const writeStreet = (temp: string, name: Street) => {
+export const writeStreet = (temp: string, name: Street, chunkSize?: 32 | 64) => {
   const root = path.join(temp, name);
   const actors =
     name === 'district'
@@ -145,7 +145,10 @@ export const writeStreet = (temp: string, name: Street) => {
     ...Object.values(WORLD_VEHICLE_MODELS),
   ]);
   const buildings = structures(name);
-  const world = name === 'district' ? districtSource() : transitSource();
+  const world =
+    name === 'district'
+      ? districtSource(undefined, chunkSize)
+      : transitSource(undefined, chunkSize);
   const imports = [
     ...people.map((p) => ({ name: p.name, path: 'assets/models/npc/' + p.path })),
     ...models.entries,
