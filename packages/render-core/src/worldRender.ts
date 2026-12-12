@@ -162,7 +162,7 @@ type CaptureStages = Pick<
   'defaultStage' | 'timeStages' | 'urbanStageLighting'
 >;
 
-export function captureWorldState<T extends CaptureStages>(
+function captureWorldState<T extends CaptureStages>(
   state: T,
   look: WorldObservationPayload['resolvedLook'],
 ) {
