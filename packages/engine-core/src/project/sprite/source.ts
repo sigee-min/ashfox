@@ -135,7 +135,7 @@ const addSubblockField = (
       : stmt.name
         ? { mode: stmt.name, ...inner }
         : inner;
-  record[key] = tagged;
+  record[key] = key === 'pattern' ? copySourceSpans(inner, tagged) : tagged;
   noteSourceSpan(record, key, file, stmt.span);
 };
 
