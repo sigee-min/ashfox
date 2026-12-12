@@ -145,7 +145,7 @@ const run = async (): Promise<void> => {
             String(atlasAudit),
             String(withoutRain),
           ]);
-          return { data: png.toString('base64') };
+          return { data: png.toString('base64'), quality: expectedLook.quality };
         },
       },
       { ...shot, withoutLife, withoutRain },

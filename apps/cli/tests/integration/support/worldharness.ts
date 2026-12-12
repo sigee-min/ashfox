@@ -24,9 +24,13 @@ export const renderWorldObservation = async (
   withoutLife = false,
   atlasAudit = false,
   withoutRain = false,
-): Promise<{ readonly mime: 'image/png'; readonly data: string }> => {
+): Promise<{
+  readonly mime: 'image/png';
+  readonly data: string;
+  readonly quality: WorldObservationPayload['look']['quality'];
+}> => {
   renderer ??= new WorldObservationRenderer(width, height);
-  return renderer.capture(payload, width, height, {
+  const frame = await renderer.capture(payload, width, height, {
     onRain: withoutRain
       ? (rain) => {
           rain.visible = false;
@@ -40,6 +44,7 @@ export const renderWorldObservation = async (
             if (atlasAudit) auditWorldAtlas(worldRoot);
           },
   });
+  return { ...frame, quality: payload.look.quality };
 };
 
 const PROBE_WIDTH = 96;

@@ -45,23 +45,33 @@ const opticsShot = (view: WorldShot): WorldShot => {
   return { ...view, withoutLife: true, ...(view.transparent ? {} : { width: 160, height: 100 }) };
 };
 
+const verifyChunkBytes = (bytes: number) => {
+  // Issue #364 specifies decimal KB independently of the area-scaled world budget.
+  assert.ok(
+    bytes > 0 && bytes <= 1_536_000,
+    `Optics chunk size ${bytes} bytes exceeds 1536 KB or is empty`,
+  );
+};
+
 const frames = async (
   world: string,
   names: Names,
   plan: (shot: Capture['shot']) => readonly WorldShot[],
+  expectedQuality?: WorldShot['look']['quality'],
 ) => {
   const file = world + '.ashfox';
   assert.ok(fs.readdirSync(worlds).includes(file), 'Missing showcase world ' + file);
   const capture = await startWorldCapture(path.join(worlds, file), names);
   try {
     const { browser, bundle, assets } = capture;
-    const { gate, maxChunkGlbBytes } = checkWorldChunkByteBudget(bundle);
-    assert.ok(maxChunkGlbBytes > 0 && gate.passed, gate.message);
+    const { maxChunkGlbBytes } = checkWorldChunkByteBudget(bundle);
+    verifyChunkBytes(maxChunkGlbBytes);
     await browser.evaluate(monitor);
     const started = performance.now();
     const buffers: Buffer[] = [];
     const views = plan(capture.shot).map(opticsShot);
     for (const shot of views) {
+      if (expectedQuality) assert.equal(shot.look.quality, expectedQuality);
       buffers.push(await renderShot(browser, shot, assets, false));
       assert.deepEqual(await browser.evaluate('window.checkGraphics()'), []);
     }
@@ -245,23 +255,22 @@ const pair =
     verify: (dry: Grade, wet: Grade) => void,
   ) =>
   async () => {
-    const [first, second] = await frames(world, names, (shot) => {
-      const dry = shot(names[0]),
-        wet = shot(names[1]);
-      assert.equal(dry.stage, 'night');
-      assert.deepEqual(dry.look, resolveWorldObservationLook({}));
-      assert.deepEqual(wet, {
-        ...dry,
-        look: { quality: dry.look.quality, weather: 'rain', wetness, rain },
-      });
-      assert.equal(wet.look.quality, 'high');
-      // Validate the authored high-tier pair above. Compare its weather response
-      // at the mobile tier so both low-resolution stills use the same post stack.
-      return [dry, wet].map((view) => ({
-        ...view,
-        look: { ...view.look, quality: 'mobile' as const },
-      }));
-    });
+    const [first, second] = await frames(
+      world,
+      names,
+      (shot) => {
+        const dry = shot(names[0]),
+          wet = shot(names[1]);
+        assert.equal(dry.stage, 'night');
+        assert.deepEqual(dry.look, resolveWorldObservationLook({}));
+        assert.deepEqual(wet, {
+          ...dry,
+          look: { quality: dry.look.quality, weather: 'rain', wetness, rain },
+        });
+        return [dry, wet];
+      },
+      'high',
+    );
     const dry = measure(first!, undefined, crop),
       wet = measure(second!, first!, crop);
     console.log(names, { dry, wet });
@@ -327,6 +336,8 @@ const particleBoundaries = () => {
 };
 
 const boundaries = async () => {
+  verifyChunkBytes(1_536_000);
+  assert.throws(() => verifyChunkBytes(1_536_001), /1536 KB/);
   particleBoundaries();
   const source = `ashfox 1
 world quartz_delta {

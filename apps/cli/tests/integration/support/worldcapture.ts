@@ -160,6 +160,7 @@ export const renderShot = async (
     `WorldTextureTest.renderWorldObservation(${JSON.stringify(payload)}, ${width}, ${height}, ${withoutLife}, ${atlasAudit}, ${withoutRain})`,
   )) as Awaited<ReturnType<typeof renderWorldObservation>>;
   assert.ok(typeof frame?.data === 'string', 'world render must return PNG data');
+  assert.equal(frame.quality, view.look.quality);
   return Buffer.from(frame.data, 'base64');
 };
 

@@ -77,7 +77,7 @@ world thornhold_basin {
 
   terrain {
     size = 384u;
-    chunk_size = 64u;
+    chunk_size = 32u;
     streaming = true;
     sea_level = 0;
     ocean_floor = -20;
