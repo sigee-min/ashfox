@@ -6,6 +6,7 @@ import {
   type WaterTuningSpec,
 } from '../../spec/water';
 import { LOOK_QUALITY_TIERS, type LookQualityTier, type LookQualitySpec } from '../../spec/look';
+import { WorldParticlePass } from './worldParticlePass';
 import { setReceiverPass } from './worldSsr';
 import { getActiveWorldPostLook } from './worldAtmo';
 import { threeAdapter } from './adapter';
@@ -168,6 +169,7 @@ export function createAshfoxWorldPost(
 class WorldPostPass implements AshfoxWorldPost {
   private readonly quality: LookQualitySpec;
 
+  private readonly particles: WorldParticlePass;
   private readonly effects: WorldPostEffects;
   private sceneRT: THREE.WebGLRenderTarget | null = null;
   private waterRT: THREE.WebGLRenderTarget | null = null;
@@ -185,6 +187,7 @@ class WorldPostPass implements AshfoxWorldPost {
   ) {
     this.quality = LOOK_QUALITY_TIERS[options?.quality ?? 'balanced'];
     const water = options?.waterTuning ?? WORLD_WATER_TUNING;
+    this.particles = new WorldParticlePass(this.quality);
     this.effects = new WorldPostEffects(renderer, this.quality, water);
   }
 
@@ -284,10 +287,12 @@ class WorldPostPass implements AshfoxWorldPost {
     const prevToneMapping = renderer.toneMapping;
     try {
       renderer.toneMapping = THREE.NoToneMapping;
+      this.particles.hide(scene, camera);
       renderWorldScene(renderer, scene, camera, target);
       this.effects.renderVolume(target, camera, look?.volume);
       const composite = waterVisible && reg ? this.renderWaterPass(reg, camera, target) : target;
       camera.layers.mask = prevCamMask;
+      this.particles.draw(renderer, scene, camera, composite, look?.volume, target);
       this.effects.render(
         scene,
         look,
@@ -301,6 +306,7 @@ class WorldPostPass implements AshfoxWorldPost {
       );
     } finally {
       camera.layers.mask = prevCamMask;
+      this.particles.restore();
       renderer.setRenderTarget(prevRT);
       renderer.autoClear = prevAutoClear;
       renderer.toneMapping = prevToneMapping;

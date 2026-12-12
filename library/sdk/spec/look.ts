@@ -58,6 +58,8 @@ export interface LookQualitySpec {
   readonly renderScale: number;
   readonly ambientParticlesMax: number;
   readonly ambientDrawCallsMax: number;
+  readonly ambientSoft: boolean;
+  readonly ambientLit: boolean;
   readonly ambientDistanceM: number;
   readonly dofScale: 0 | 0.25 | 0.5;
   readonly dofTaps: 0 | 16 | 32 | 48;
@@ -102,6 +104,8 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       renderScale: 1,
       ambientParticlesMax: 65536,
       ambientDrawCallsMax: 8,
+      ambientSoft: true,
+      ambientLit: true,
       ambientDistanceM: 128,
       dofScale: 0.5,
       dofTaps: 48,
@@ -139,6 +143,8 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       renderScale: 1,
       ambientParticlesMax: 32768,
       ambientDrawCallsMax: 8,
+      ambientSoft: true,
+      ambientLit: true,
       ambientDistanceM: 96,
       dofScale: 0.5,
       dofTaps: 32,
@@ -176,6 +182,8 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       renderScale: 1,
       ambientParticlesMax: 16384,
       ambientDrawCallsMax: 8,
+      ambientSoft: true,
+      ambientLit: true,
       ambientDistanceM: 72,
       dofScale: 0.25,
       dofTaps: 16,
@@ -213,6 +221,8 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       renderScale: 0.75,
       ambientParticlesMax: 4096,
       ambientDrawCallsMax: 8,
+      ambientSoft: false,
+      ambientLit: false,
       ambientDistanceM: 48,
       dofScale: 0,
       dofTaps: 0,

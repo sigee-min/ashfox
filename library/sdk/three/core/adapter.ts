@@ -62,6 +62,13 @@ export interface ThreeRendererBridge {
   createPointShadowRenderer(): ThreePointShadowRenderer;
   selectHdrSamples(renderer: THREE.WebGLRenderer, requested: number): number;
   createHdrTarget(w: number, h: number, samples?: number): THREE.WebGLRenderTarget;
+  drawResolvedColor(
+    renderer: THREE.WebGLRenderer,
+    target: THREE.WebGLRenderTarget,
+    scene: THREE.Scene,
+    camera: THREE.Camera,
+    sampledDepth: THREE.DepthTexture,
+  ): void;
   blitTargets(
     renderer: THREE.WebGLRenderer,
     src: THREE.WebGLRenderTarget,

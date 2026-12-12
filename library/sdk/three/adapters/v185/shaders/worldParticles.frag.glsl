@@ -1,4 +1,3 @@
-uniform vec3 uSkyTint;
 uniform int uSpriteShape;
 uniform float uIsAdditive;
 
@@ -8,7 +7,22 @@ varying float vAlpha;
 varying float vSeed;
 varying float vPhase;
 varying float vEmissive;
-varying float vLitTint;
+#ifdef ASHFOX_PARTICLE_LIGHTS
+uniform bool uParticlePost;
+uniform highp sampler2D uParticleDepth;
+uniform mat4 uParticleProjectionInverse;
+varying vec2 vParticleDepth;
+
+float particleFade() {
+  float z = texelFetch(uParticleDepth,ivec2(gl_FragCoord.xy),0).r;
+  #ifndef USE_REVERSED_DEPTH_BUFFER
+    z = z * 2.0 - 1.0;
+  #endif
+  vec4 view = uParticleProjectionInverse * vec4(0.0,0.0,z,1.0);
+  float gap = -view.z / view.w - vParticleDepth.x;
+  return vParticleDepth.y > 0.0 ? smoothstep(0.0,vParticleDepth.y,gap) : step(0.0,gap);
+}
+#endif
 
 #include <fog_pars_fragment>
 
@@ -31,6 +45,9 @@ void main() {
   }
 
   float alpha = mask * vAlpha;
+  #ifdef ASHFOX_PARTICLE_LIGHTS
+    if (uParticlePost) alpha *= particleFade();
+  #endif
   if (alpha < 0.004) discard;
 
   vec3 color;
@@ -48,8 +65,7 @@ void main() {
       gl_FragColor.rgb *= 1.0 - clamp(fogFactor, 0.0, 1.0);
     #endif
   } else {
-    vec3 tint = mix(vec3(1.0), uSkyTint, vLitTint);
-    color = vColor * tint * (0.88 + 0.12 * vCorner.y);
+    color = vColor * (0.88 + 0.12 * vCorner.y);
     gl_FragColor = vec4(color, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>

@@ -1039,6 +1039,9 @@ export function createAshfoxWorldAtmosphere(
       get referenceHeight() {
         return aerial.uAerialRefY.value;
       },
+      forEachPointLight(visitor) {
+        if (worldRoot) getWorldLighting(worldRoot)?.forEachPointLight(visitor);
+      },
       forEachLight(visitor) {
         if (worldRoot) getWorldLighting(worldRoot)?.forEachHaloLight(visitor);
       },
