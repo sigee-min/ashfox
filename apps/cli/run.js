@@ -7,7 +7,7 @@ const { fork } = require('node:child_process');
 const { register } = require('../../scripts/tests/tsRegister');
 const { discoverTests, parseShardSpec, selectTests } = require('../../scripts/tests/discovery');
 const { prepareFixtureCompilerHash } = require('../../scripts/tests/fixtureCompiler');
-const { runParallelPool, monitor, detached } = require('../../scripts/tests/pool');
+const { runParallelPool, monitor, serve, detached } = require('../../scripts/tests/pool');
 const { createTimingRecorder, poolSize, timingWeight } = require('../../scripts/tests/unitTimings');
 
 // Tests run in one persistent forked worker pool sized to the CPUs; `npm run typecheck`
@@ -101,71 +101,51 @@ const clearTestRequireCache = (entryFile) => {
   }
 };
 
-const formatError = (err) => (err && err.stack ? err.stack : String(err));
-
-const runWorkerTestFile = (file) => {
-  const envSnapshot = snapshotEnv();
-  const cwdSnapshot = process.cwd();
-  const globalsSnapshot = snapshotGlobals();
-  process.exitCode = 0;
-  let settled = false;
-  let failureError = null;
-  const finish = () => {
-    if (settled) return;
-    settled = true;
-    process.off('beforeExit', finish);
-    process.off('uncaughtException', onError);
-    process.off('unhandledRejection', onError);
-    if (process.channel) process.channel.ref();
-    const code = process.exitCode;
+const runWorkerTestFile = (file) =>
+  new Promise((resolve, reject) => {
+    const envSnapshot = snapshotEnv();
+    const cwdSnapshot = process.cwd();
+    const globalsSnapshot = snapshotGlobals();
     process.exitCode = 0;
-    restoreEnv(envSnapshot);
-    if (process.cwd() !== cwdSnapshot) process.chdir(cwdSnapshot);
-    restoreGlobals(globalsSnapshot);
-    clearTestRequireCache(file);
-    if (failureError) {
-      process.send({
-        type: 'done',
-        file,
-        ok: false,
-        error: formatError(failureError),
-      });
-    } else if (code !== undefined && code !== 0) {
-      process.send({
-        type: 'done',
-        file,
-        ok: false,
-        error: `test set process.exitCode=${code}`,
-      });
-    } else {
-      process.send({ type: 'done', file, ok: true });
+    let settled = false;
+    let failureError = null;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      process.off('beforeExit', finish);
+      process.off('uncaughtException', onError);
+      process.off('unhandledRejection', onError);
+      if (process.channel) process.channel.ref();
+      const code = process.exitCode;
+      process.exitCode = 0;
+      restoreEnv(envSnapshot);
+      if (process.cwd() !== cwdSnapshot) process.chdir(cwdSnapshot);
+      restoreGlobals(globalsSnapshot);
+      clearTestRequireCache(file);
+      if (failureError) reject(failureError);
+      else if (code !== undefined && code !== 0)
+        reject(new Error(`test set process.exitCode=${code}`));
+      else resolve();
+    };
+    const onError = (err) => {
+      if (!failureError) failureError = err;
+      finish();
+    };
+    process.once('beforeExit', finish);
+    process.on('uncaughtException', onError);
+    process.on('unhandledRejection', onError);
+    if (process.channel) process.channel.unref();
+    try {
+      require(file);
+    } catch (err) {
+      onError(err);
     }
-  };
-  const onError = (err) => {
-    if (!failureError) failureError = err;
-    finish();
-  };
-  process.once('beforeExit', finish);
-  process.on('uncaughtException', onError);
-  process.on('unhandledRejection', onError);
-  if (process.channel) process.channel.unref();
-  try {
-    require(file);
-  } catch (err) {
-    onError(err);
-  }
-};
+  });
 
 const runChildWorker = () => {
   process.chdir(__dirname);
   register();
-  process.on('message', (msg) => {
-    if (!msg || msg.type === 'exit') {
-      process.disconnect();
-      return;
-    }
-    if (msg.type === 'run') runWorkerTestFile(msg.file);
-  });
+  serve(runWorkerTestFile);
 };
 
 const createPoolWorker = (state, compileCacheDir) => {
@@ -180,9 +160,6 @@ const createPoolWorker = (state, compileCacheDir) => {
     },
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   });
-  const watch = monitor(child, state.fail);
-  let current = null;
-  let startedAt = 0;
   let output = '';
   const flush = () => {
     if (output) {
@@ -196,47 +173,7 @@ const createPoolWorker = (state, compileCacheDir) => {
   child.stderr.on('data', (chunk) => {
     output += String(chunk);
   });
-  const dispatchNext = () => {
-    if (state.failed || state.queue.length === 0) {
-      current = null;
-      if (child.connected && !state.failed) child.send({ type: 'exit' });
-      return;
-    }
-    current = state.queue.shift();
-    watch(current);
-    if (state.failed) return;
-    startedAt = performance.now();
-    child.send({ type: 'run', file: current });
-  };
-  child.on('message', (msg) => {
-    if (!msg || msg.type !== 'done') return;
-    const finished = current;
-    current = null;
-    flush();
-    if (!msg.ok) {
-      const rel = path.relative(__dirname, msg.file || finished || '');
-      state.fail(new Error(`CLI test failed (${rel}):\n${msg.error}`));
-      return;
-    }
-    state.recorder.unit(finished, performance.now() - startedAt);
-    state.completed += 1;
-    dispatchNext();
-  });
-  child.on('close', (code, signal) => {
-    flush();
-    if (state.failed) return;
-    if (current) {
-      const rel = path.relative(__dirname, current);
-      state.fail(
-        new Error(`CLI test failed (${rel}): exit ${code}${signal ? ` signal ${signal}` : ''}`),
-      );
-    } else if (code !== 0) {
-      state.fail(new Error(`CLI test worker exited with ${code ?? signal}`));
-    } else {
-      state.workerClosed();
-    }
-  });
-  return { child, dispatchNext };
+  return monitor(child, state, flush);
 };
 
 const main = async () => {

@@ -98,3 +98,5 @@ try {
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
+
+await import('../tests/pool.test.mjs');

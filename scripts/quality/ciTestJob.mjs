@@ -162,8 +162,8 @@ const writePhaseInputs = (phases, plan, listDir) => {
     if (limits.some(([, ms]) => !Number.isSafeInteger(ms))) throw new Error('Missing case limit');
     phase.env.ASHFOX_CASE_LIMITS = path.join(listDir, phase.slot + '.limits.json');
     writeFileSync(phase.env.ASHFOX_CASE_LIMITS, JSON.stringify(Object.fromEntries(limits)));
-    // Capture includes startup and shutdown. Pool workers additionally enforce
-    // each individual deadline from dispatch through final worker drain.
+    // Keep the phase backstop inclusive of startup and shutdown. Workers
+    // enforce individual execution deadlines between start and done.
     phase.limit = limits.reduce((total, [, ms]) => total + ms, 0);
     if (phase.files) writeFileSync(phase.env.ASHFOX_TEST_FILES, JSON.stringify(phase.files));
   }
