@@ -16,7 +16,7 @@ import {
   type CollectedUsage,
   type Location,
 } from './texture/usage';
-import { layoutAssetTexture, type SurfaceLayout } from './texturePlan';
+import { layoutAssetTexture, textureOperations, type SurfaceLayout } from './texturePlan';
 
 type AssetTextureBindingResult =
   | Readonly<{
@@ -62,18 +62,13 @@ const assetLocation = (hir: TypedAssetHir, ir: InstantiatedAssetIr): Location =>
   throw new Error('Texture lowering requires a validated asset source span.');
 };
 
-const selectBinding = (
+const registerSurface = (
   binding: InstantiatedSurfaceBinding,
-  hir: TypedAssetHir,
-  usageBySurface: ReadonlyMap<string, readonly CollectedUsage[]>,
+  location: Location,
   selected: Set<string>,
   diagnostics: AssetDiagnostic[],
   seen: Set<string>,
-): SelectedSurface | null => {
-  const location: Location = {
-    path: pathForBinding(hir, binding),
-    span: binding.span,
-  };
+): string | null => {
   const key = binding.surface?.key;
   if (typeof key !== 'string' || key.length === 0) {
     addIssue(
@@ -96,6 +91,23 @@ const selectBinding = (
     return null;
   }
   selected.add(key);
+  return key;
+};
+
+const selectBinding = (
+  binding: InstantiatedSurfaceBinding,
+  hir: TypedAssetHir,
+  usageBySurface: ReadonlyMap<string, readonly CollectedUsage[]>,
+  selected: Set<string>,
+  diagnostics: AssetDiagnostic[],
+  seen: Set<string>,
+): SelectedSurface | null => {
+  const location: Location = {
+    path: pathForBinding(hir, binding),
+    span: binding.span,
+  };
+  const key = registerSurface(binding, location, selected, diagnostics, seen);
+  if (key === null) return null;
   const surface = hir.surfaces[key];
   const contract = surface === undefined ? undefined : hir.surfaceContracts[surface.contract.key];
   if (surface === undefined) {
@@ -223,6 +235,7 @@ const materializeSelectedSurfaces = (
   scene: TextureSceneContext,
   diagnostics: AssetDiagnostic[],
   seen: Set<string>,
+  operations: typeof textureOperations,
 ): Readonly<{
   readonly plans: readonly AssetTexturePlan[];
   readonly resolution: readonly [number, number] | null;
@@ -233,7 +246,7 @@ const materializeSelectedSurfaces = (
   let resolution: readonly [number, number] | null = null;
   for (const { item, layout } of entries) {
     const before = diagnostics.length;
-    const plan = layout.materialize(target);
+    const plan = layout.materialize(target, operations);
     if (plan === null) {
       if (diagnostics.length === before) reportFailure(item, diagnostics, seen);
       continue;
@@ -272,6 +285,7 @@ const reportFailure = (
 export const lowerAssetTextures = (
   hir: TypedAssetHir,
   ir: InstantiatedAssetIr,
+  operations = textureOperations,
 ): AssetTextureBindingResult => {
   const diagnostics: AssetDiagnostic[] = [];
   const seen = new Set<string>();
@@ -303,6 +317,7 @@ export const lowerAssetTextures = (
     scene,
     diagnostics,
     seen,
+    operations,
   );
   if (diagnostics.length > 0) {
     return deepFreeze({

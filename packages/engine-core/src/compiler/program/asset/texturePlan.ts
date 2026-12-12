@@ -108,22 +108,27 @@ const validateSurfaceBinding = (
   return true;
 };
 
+export const textureOperations = freeze({
+  rasterizeTextureSpec,
+  encodeCanonicalPngSummary,
+});
+
 const buildTextureAsset = (
   surface: TypedSurface,
   textureId: string,
-  width: number,
-  height: number,
+  operations: typeof textureOperations,
   prepared: PreparedTexture,
   composed: NonNullable<ReturnType<typeof composeTextureCharts>>,
 ): TextureAsset => {
+  const { width, height } = prepared;
   const rasterSpec: TextureRaster = sealCanonicalTextureRaster({
     background: prepared.background,
     backgroundAlpha: prepared.backgroundAlpha,
     canvasDetails: composed.details,
     alphaMasks: composed.masks,
   });
-  const raster = rasterizeTextureSpec(width, height, rasterSpec);
-  const { byteLength, contentHash } = encodeCanonicalPngSummary(raster);
+  const raster = operations.rasterizeTextureSpec(width, height, rasterSpec);
+  const { byteLength, contentHash } = operations.encodeCanonicalPngSummary(raster);
   return freeze({
     id: textureId as AssetId,
     name: surface.symbol.name,
@@ -153,7 +158,10 @@ export interface SurfaceLayout {
   readonly height: number;
   readonly declaredAtlas: Atlas | null;
   readonly autoPacked: boolean;
-  readonly materialize: (target: Atlas | null) => AssetTexturePlan | null;
+  readonly materialize: (
+    target: Atlas | null,
+    operations: typeof textureOperations,
+  ) => AssetTexturePlan | null;
 }
 
 const withTextureDiagnostics = <T>(report: TextureReporter, run: () => T | null): T | null => {
@@ -178,6 +186,7 @@ const composeSurfacePlan = (
   context: NonNullable<ReturnType<typeof expressionContextFor>>,
   report: TextureReporter,
   scene: TextureSceneContext | undefined,
+  operations: typeof textureOperations,
 ): AssetTexturePlan | null => {
   const textureId = textureIdFor(surface.symbol.key, surface.symbol.name);
   const composed = composeTextureCharts(
@@ -192,7 +201,7 @@ const composeSurfacePlan = (
   const width = prepared.width;
   const height = prepared.height;
   if (width <= 0 || height <= 0 || report.bad) return null;
-  const texture = buildTextureAsset(surface, textureId, width, height, prepared, composed);
+  const texture = buildTextureAsset(surface, textureId, operations, prepared, composed);
   const telemetry = freeze({
     textureId: texture.id,
     tone: prepared.tone,
@@ -205,6 +214,32 @@ const composeSurfacePlan = (
     charts: composed.charts,
     telemetry,
   });
+};
+
+const createSurfaceLayout = (
+  prepare: (target?: Atlas) => PreparedTexture | null,
+  report: TextureReporter,
+  compose: (
+    prepared: PreparedTexture,
+    operations: typeof textureOperations,
+  ) => AssetTexturePlan | null,
+): SurfaceLayout | null => {
+  const initial = prepare();
+  if (initial === null) return null;
+  const { width, height, declaredAtlas, autoPacked } = initial;
+  return {
+    width,
+    height,
+    declaredAtlas,
+    autoPacked,
+    materialize: (target, operations) =>
+      withTextureDiagnostics(report, () => {
+        // A larger bin can change chart placement. Repack before deriving UVs and pixels.
+        const resized = target !== null && (target[0] !== width || target[1] !== height);
+        const prepared = resized ? prepare(target) : initial;
+        return prepared === null ? null : compose(prepared, operations);
+      }),
+  };
 };
 
 /** Defer composition until the binding has chosen the common atlas dimensions. */
@@ -235,29 +270,8 @@ export const layoutAssetTexture = (
         surface.materialProperties,
         target,
       );
-    const initial = prepare();
-    if (initial === null) return null;
-    const { width, height, declaredAtlas, autoPacked } = initial;
-    return {
-      width,
-      height,
-      declaredAtlas,
-      autoPacked,
-      materialize: (target: Atlas | null) =>
-        withTextureDiagnostics(report, () => {
-          // A larger bin can change chart placement. Repack before deriving UVs and pixels.
-          const resized = target !== null && (target[0] !== width || target[1] !== height);
-          const prepared = resized ? prepare(target) : initial;
-          if (prepared === null) return null;
-          return composeSurfacePlan(surface, prepared, context, report, scene);
-        }),
-    };
+    return createSurfaceLayout(prepare, report, (prepared, operations) =>
+      composeSurfacePlan(surface, prepared, context, report, scene, operations),
+    );
   });
-};
-
-export const materializeAssetTexturePlan = (
-  ...args: Parameters<typeof layoutAssetTexture>
-): AssetTexturePlan | null => {
-  const layout = layoutAssetTexture(...args);
-  return layout === null ? null : layout.materialize(null);
 };

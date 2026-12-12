@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
 
+import { buildAssetHir } from '../../../src/compiler/program/asset/hir';
+import { instantiateAsset } from '../../../src/compiler/program/asset/instantiate';
+import { lowerAssetTextures } from '../../../src/compiler/program/asset/textureBinding';
+import { textureOperations } from '../../../src/compiler/program/asset/texturePlan';
+import { resolveWorkspaceEntryCompilation } from '../../../src/project/workspace/graph';
+import { workspaceFixture } from '../../project/workspace/fixtures';
 import { compileDirectoryWorkspace } from '../../support/camera';
 
 const workspaceConfig = (entryName = 'main', path = 'main.ashfox'): string =>
@@ -174,43 +180,39 @@ plane crest {`,
     .replace('skin = coat;', 'skin = coat; border = trim;');
 
 const observeAtlas = (source: string) => {
-  const raster: typeof import('../../../src/textures/textureRecipe/raster') = require('../../../src/textures/textureRecipe/raster');
-  const png: typeof import('../../../src/textures/textureRecipe/png') = require('../../../src/textures/textureRecipe/png');
-  const binding: typeof import('../../../src/compiler/program/asset/textureBinding') = require('../../../src/compiler/program/asset/textureBinding');
-  const { rasterizeTextureSpec } = raster;
-  const { encodeCanonicalPngSummary } = png;
-  const { lowerAssetTextures } = binding;
+  const workspace = workspaceFixture([{ path: 'assets/models/main.ashfox', source }], {
+    root: 'assets/models',
+    packageName: 'demo',
+  });
+  const resolved = resolveWorkspaceEntryCompilation(workspace, {
+    packageName: 'demo',
+    entryName: 'main',
+  });
+  assert.ok(resolved.ok, resolved.ok ? '' : JSON.stringify(resolved.diagnostics));
+  const hir = buildAssetHir(resolved.value.closure);
+  assert.ok(hir.ok, hir.ok ? '' : JSON.stringify(hir.diagnostics));
+  const instantiated = instantiateAsset(hir.hir);
+  assert.ok(instantiated.ok, instantiated.ok ? '' : JSON.stringify(instantiated.diagnostics));
+
   const dimensions: number[][] = [];
   let summaries = 0;
-  const plans: unknown[] = [];
-  try {
-    raster.rasterizeTextureSpec = (...args) => {
-      dimensions.push([args[0], args[1]]);
-      return rasterizeTextureSpec(...args);
-    };
-    png.encodeCanonicalPngSummary = (...args) => {
+  const result = lowerAssetTextures(hir.hir, instantiated.ir, {
+    rasterizeTextureSpec(width, height, spec) {
+      dimensions.push([width, height]);
+      return textureOperations.rasterizeTextureSpec(width, height, spec);
+    },
+    encodeCanonicalPngSummary(raster) {
       summaries++;
-      return encodeCanonicalPngSummary(...args);
-    };
-    binding.lowerAssetTextures = (...args) => {
-      const result = lowerAssetTextures(...args);
-      if (result.ok)
-        for (const plan of result.plans)
-          plans.push([
-            plan.texture.name,
-            plan.texture.source.contentHash,
-            Object.values(plan.charts).map((c) => [c.id, c.origin, c.width, c.height]),
-          ]);
-      return result;
-    };
-    const result = compileSingle(source);
-    assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
-    return { dimensions, summaries, plans };
-  } finally {
-    raster.rasterizeTextureSpec = rasterizeTextureSpec;
-    png.encodeCanonicalPngSummary = encodeCanonicalPngSummary;
-    binding.lowerAssetTextures = lowerAssetTextures;
-  }
+      return textureOperations.encodeCanonicalPngSummary(raster);
+    },
+  });
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+  const plans = result.plans.map((plan) => [
+    plan.texture.name,
+    plan.texture.source.contentHash,
+    Object.values(plan.charts).map((c) => [c.id, c.origin, c.width, c.height]),
+  ]);
+  return { dimensions, summaries, plans };
 };
 assert.deepEqual(observeAtlas(pairedSource(48)), {
   dimensions: [
