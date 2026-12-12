@@ -118,6 +118,7 @@ for (const [tier, variation, fade] of [
   ['mobile', true, 0],
 ] as const) {
   const spec = LOOK_QUALITY_TIERS[tier as LookQualityTier];
+  assert.equal(spec.surfaceClearcoat, tier === 'high' || tier === 'ultra');
   assert.equal(spec.surfaceVariation, variation, `${tier} surfaceVariation`);
   assert.equal(spec.surfaceDetailFadeM, fade, `${tier} surfaceDetailFadeM`);
 }
@@ -125,23 +126,17 @@ for (const [tier, variation, fade] of [
 // 2. Surface class optical table and layer table packing match SURFACE_CLASSES & WORLD_SURFACE_LAYERS.
 {
   assert.equal(ASHFOX_SURFACE_CLASS_UNIFORMS.length, ASHFOX_SURFACE_CLASS_COUNT);
-  const classOrder = [
-    'stone',
-    'brick',
-    'cobble',
-    'plaster',
-    'wood',
-    'metal',
-    'glass',
-    'ceramic_tile',
-    'soil',
-    'foliage',
-  ] as const;
+  const classOrder = Object.keys(SURFACE_CLASSES) as (keyof typeof SURFACE_CLASSES)[];
   classOrder.forEach((id, idx) => {
     assert.equal(terrainSurfaceClassIndex(id), idx);
     const spec = SURFACE_CLASSES[id];
     const p = ASHFOX_SURFACE_CLASS_UNIFORMS[idx]!;
-    assert.deepEqual(p.toArray(), [spec.f0 === 'albedo' ? -1 : spec.f0, spec.microRoughnessAmp]);
+    assert.deepEqual(p.toArray(), [
+      spec.f0 === 'albedo' ? -1 : spec.f0,
+      spec.microRoughnessAmp,
+      spec.clearcoat,
+      spec.clearcoatRoughness,
+    ]);
   });
   for (const [v, mask] of [
     ['none', 0],
@@ -266,18 +261,11 @@ for (const [tier, variation, fade] of [
     );
     const frag = patched.fragmentShader;
     const mainBody = frag.slice(frag.indexOf('void main()'));
-    assert.match(
-      frag,
-      new RegExp(`#define ASHFOX_SURFACE_VARIATION ${spec.surfaceVariation ? 1 : 0}`),
+    assert.ok(frag.includes(`#define ASHFOX_SURFACE_VARIATION ${Number(spec.surfaceVariation)}`));
+    assert.ok(
+      frag.includes(`#define ASHFOX_SURFACE_DETAIL ${Number(spec.surfaceDetailFadeM > 0)}`),
     );
-    assert.match(
-      frag,
-      new RegExp(`#define ASHFOX_SURFACE_DETAIL ${spec.surfaceDetailFadeM > 0 ? 1 : 0}`),
-    );
-    assert.match(
-      frag,
-      new RegExp(`#define ASHFOX_SURFACE_DETAIL_FADE_M ${spec.surfaceDetailFadeM}\\.0`),
-    );
+    assert.ok(frag.includes(`#define ASHFOX_SURFACE_DETAIL_FADE_M ${spec.surfaceDetailFadeM}.0`));
 
     for (const sym of [
       'ashfoxBlockHash(',
@@ -305,6 +293,16 @@ for (const [tier, variation, fade] of [
       frag.split('USE_CLEARCOAT').length,
       THREE.ShaderLib.physical.fragmentShader.split('USE_CLEARCOAT').length,
     );
+    assert.ok(frag.includes(`#define ASHFOX_SURFACE_CLEARCOAT ${Number(spec.surfaceClearcoat)}`));
+    const uncoated = frag.replace(/#if ASHFOX_SURFACE_CLEARCOAT[\s\S]*?#endif/g, '');
+    assert.doesNotMatch(uncoated, /ashfoxCoat|ashfoxTerrainDirect/);
+    const direct = kernelBody(frag, 'ashfoxTerrainDirect');
+    assert.match(direct, /if \(ashfoxCoat\.x > 0\.0\) \{[\s\S]+pow2\(ashfoxCoat\.y\)/);
+    assert.match(direct, /nl > 0\.0 && any\(greaterThan\(incident\.color, vec3\(0\.0\)\)\)/);
+    assert.equal(direct.split('D_GGX(').length, 2);
+    assert.doesNotMatch(direct, /texture|IBL|dFdx|dFdy/);
+    assert.match(mainBody, /ashfoxCoat = ashfoxClassOptics\.zw;/);
+    assert.match(mainBody, /if \(ashfoxCoat\.x > 0\.0\) \{\s+float fresnel = F_Schlick\(0\.04/);
     assert.doesNotMatch(frag, /material\.clearcoat\s*=/);
     assert.match(
       frag,

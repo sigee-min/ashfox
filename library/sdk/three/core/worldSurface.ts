@@ -26,11 +26,16 @@ const SURFACE_CLASS_INDEX: Readonly<Record<AshfoxTerrainSurfaceClassId, number>>
   foliage: 9,
 });
 
-const packClassOptics = (spec: SurfaceClassSpec<number | 'albedo'>): THREE.Vector2 =>
-  new THREE.Vector2(spec.f0 === 'albedo' ? -1 : spec.f0, spec.microRoughnessAmp);
+const packClassOptics = (spec: SurfaceClassSpec<number | 'albedo'>): THREE.Vector4 =>
+  new THREE.Vector4(
+    spec.f0 === 'albedo' ? -1 : spec.f0,
+    spec.microRoughnessAmp,
+    spec.clearcoat,
+    spec.clearcoatRoughness,
+  );
 
-/** Packed per-class optical table uploaded once per program: (f0|-1, microRoughnessAmp). */
-export const ASHFOX_SURFACE_CLASS_UNIFORMS: readonly THREE.Vector2[] = Object.freeze([
+/** Packed per-class optical table uploaded once per program: (f0|-1, microRoughnessAmp, clearcoat, clearcoatRoughness). */
+export const ASHFOX_SURFACE_CLASS_UNIFORMS: readonly THREE.Vector4[] = Object.freeze([
   packClassOptics(SURFACE_CLASSES.stone),
   packClassOptics(SURFACE_CLASSES.brick),
   packClassOptics(SURFACE_CLASSES.cobble),
