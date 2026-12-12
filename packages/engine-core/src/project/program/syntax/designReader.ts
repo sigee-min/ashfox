@@ -1,6 +1,7 @@
 import { readDeclaration } from '@ashfox/internal-contracts';
 import type { AshfoxBlock, AshfoxMapEntry } from './blockAst';
 import type { BlockParserState } from './blockCursor';
+import { extractDesignCheck } from './designExtract';
 import { LANGUAGE_SCHEMAS, type TypedDesign } from './schemas';
 
 export const readTypedDesign = (
@@ -12,14 +13,17 @@ export const readTypedDesign = (
   for (const stmt of block.statements) {
     if (stmt.kind === 'assign' && !stmt.easing)
       entries.push({ key: stmt.path, value: stmt.value, span: stmt.span });
-    else if (stmt.kind !== 'bare' || stmt.stmtKind !== 'check') {
+    else if (!extractDesignCheck(stmt)) {
+      const check = stmt.kind === 'bare' && stmt.stmtKind === 'check';
       state.diagnostics.push({
-        code: 'design.invalid-field',
+        code: check ? 'design.invalid-check' : 'design.invalid-field',
         severity: 'error',
         path: state.path,
         span: stmt.span,
-        message: 'Expected a schema field assignment.',
-        expected: { type: 'assignment' },
+        message: check
+          ? 'Expected "check name = expression;".'
+          : 'Expected a schema field assignment.',
+        expected: { type: check ? 'check' : 'assignment' },
         actual: stmt.kind,
       });
     }

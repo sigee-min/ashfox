@@ -156,6 +156,7 @@ export const readSchemaDesign = (
         });
         throw new BlockAbort();
       },
+      undefined,
       { unitKey: state.path },
     );
   }

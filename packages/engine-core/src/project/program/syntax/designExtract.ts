@@ -40,15 +40,20 @@ const parseDeclaredFieldUnit = (
   return DECLARED_DESIGN_UNITS[typeItem.value.value] ?? null;
 };
 
-const checkName = (
-  stmt: Extract<AshfoxStatement, { kind: 'bare' }>,
-  eq: number,
-  reject: DeclarationFailure | undefined,
-): string => {
-  const first = stmt.items[0];
-  const name = first?.kind === 'expr' && first.value.kind === 'path' ? first.value.value : null;
-  if (eq !== 1 || !name) reject?.(stmt.span, 'named design check', stmt.stmtKind);
-  return name ?? 'check';
+export const extractDesignCheck = (stmt: AshfoxStatement): DesignCheck | null => {
+  if (stmt.kind !== 'bare' || stmt.stmtKind !== 'check' || stmt.block || stmt.items.length !== 3)
+    return null;
+  const [name, equals, value] = stmt.items;
+  if (
+    name?.kind !== 'expr' ||
+    name.value.kind !== 'path' ||
+    name.value.segments.length !== 1 ||
+    equals?.kind !== 'symbol' ||
+    equals.value !== '=' ||
+    value?.kind !== 'expr'
+  )
+    return null;
+  return { name: name.value.value, expr: value.value, span: stmt.span };
 };
 
 const collectStatement = (
@@ -61,17 +66,19 @@ const collectStatement = (
     return [stmt.path, stmt.value];
   }
   if (stmt.kind !== 'bare') return null;
+  if (stmt.stmtKind === 'check') {
+    const check = extractDesignCheck(stmt);
+    if (!check) reject?.(stmt.span, 'named design check', stmt.stmtKind);
+    return check;
+  }
   const { items, stmtKind, span } = stmt;
   const eq = items.findIndex((item) => item.kind === 'symbol' && item.value === '=');
   const value = items[eq + 1];
   if (eq < 0 || value?.kind !== 'expr') return null;
   if (stmt.block || items.length !== eq + 2)
     reject?.(span, 'design field or named check', stmtKind);
-  if (stmtKind !== 'check') {
-    const unit = parseDeclaredFieldUnit(items, eq, reject, span);
-    return [stmtKind, coerceDesignExprUnit(value.value, unit)];
-  }
-  return { name: checkName(stmt, eq, reject), expr: value.value, span };
+  const unit = parseDeclaredFieldUnit(items, eq, reject, span);
+  return [stmtKind, coerceDesignExprUnit(value.value, unit)];
 };
 
 const collectDesignBlock = (

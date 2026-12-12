@@ -42,7 +42,7 @@ import {
   type BlockParserState,
 } from './blockCursor';
 import { parseBlockExpr, parseOptionalEasing } from './blockExpr';
-import { lexProgramSource, type ProgramToken } from './lex';
+import { lexProgramSource, recoverUnitDiagnostics, type ProgramToken } from './lex';
 import { expandStaticForTokens } from './staticFor';
 
 const TOP_KIND_SET: ReadonlySet<string> = new Set(ASHFOX_TOP_KINDS);
@@ -449,6 +449,8 @@ export const parseAshfoxTokens = (
   });
 };
 
+const PROGRAM_TOKEN_LIMIT = 32_000;
+
 export const parseAshfoxProgram = (source: string, path = 'main.ashfox'): AshfoxParseResult => {
   const lexical = lexProgramSource(source);
   if (lexical.diagnostics.length > 0) {
@@ -457,10 +459,16 @@ export const parseAshfoxProgram = (source: string, path = 'main.ashfox'): Ashfox
       source,
       grammar: ASHFOX_GRAMMAR,
       file: null,
-      diagnostics: freeze(lexical.diagnostics.map((entry) => freeze({ ...entry, path }))),
+      diagnostics: freeze(
+        recoverUnitDiagnostics(
+          lexical,
+          PROGRAM_TOKEN_LIMIT,
+          () => parseAshfoxTokens(lexical.tokens, source, path).diagnostics,
+        ).map((entry) => freeze({ ...entry, path })),
+      ),
     });
   }
-  if (lexical.tokens.length > 32_000) {
+  if (lexical.tokens.length > PROGRAM_TOKEN_LIMIT) {
     return freeze({
       path,
       source,
