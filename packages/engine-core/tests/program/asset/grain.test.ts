@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { applyGrainModes } from '../../../src/compiler/program/asset/texture/grain';
 import {
-  createPaintGrid,
+  createPaintGridFactory,
   type PaintTone,
   type TextureRegion,
 } from '../../../src/compiler/program/asset/texture/raster';
@@ -14,26 +14,23 @@ const region: TextureRegion = {
   height: 5,
   pointAt: (x, y) => [x * 3, y * 3, 0],
 };
-const makeGrid = () =>
-  createPaintGrid(
-    5,
-    5,
-    new Map([
-      [
-        'stone',
-        {
-          kind: 'ramp',
-          shadow: '#000000',
-          base: '#888888',
-          light: '#ffffff',
-          tones: ['#000000', '#444444', '#888888', '#cccccc', '#ffffff'],
-        },
-      ],
-    ]),
-  );
+const makeGrid = createPaintGridFactory(
+  new Map([
+    [
+      'stone',
+      {
+        kind: 'ramp',
+        shadow: '#000000',
+        base: '#888888',
+        light: '#ffffff',
+        tones: ['#000000', '#444444', '#888888', '#cccccc', '#ffffff'],
+      },
+    ],
+  ]),
+);
 
 const sample = (first: PaintTone, area: TextureRegion, empty = false) => {
-  const grid = makeGrid();
+  const grid = makeGrid(5, 5);
   grid.tones.fill(2);
   grid.tones[2] = first;
   grid.fixed[0] = 1;
@@ -73,7 +70,7 @@ assert.deepEqual(
   Uint8Array.from([2, 2, 2, 0, 1, 2, 1, 0, 0, 4, 0, 0, 0, 2, 2, 3, 4, 2, 4, 2, 0, 4, 3, 1, 4]),
 );
 
-const rejected = makeGrid();
+const rejected = makeGrid(5, 5);
 rejected.tones.fill(3);
 const codes: string[] = [];
 assert.equal(

@@ -40,7 +40,7 @@ export interface PaintGrid {
   readonly width: number;
   readonly height: number;
   readonly roles: readonly PaletteRole[];
-  readonly roleIds: ReadonlyMap<string, number>;
+  readonly roleIds: Readonly<Pick<ReadonlyMap<string, number>, 'get'>>;
   readonly values: Uint16Array;
   readonly tones: Uint8Array;
   readonly fixed: Uint8Array;
@@ -59,11 +59,11 @@ export const toneColor = (role: PaletteRole, tone: PaintTone): string => {
   return role.tones[tone];
 };
 
-export const createPaintGrid = (
-  width: number,
-  height: number,
+export type PaintGridFactory = (width: number, height: number) => PaintGrid;
+
+export const createPaintGridFactory = (
   palette: ReadonlyMap<string, PaletteRole>,
-): PaintGrid => {
+): PaintGridFactory => {
   const names = [...palette.keys()].sort();
   const roles: PaletteRole[] = [Object.freeze({ kind: 'accent', color: '#000000' })];
   const roleIds = new Map<string, number>();
@@ -71,16 +71,18 @@ export const createPaintGrid = (
     roleIds.set(name, roles.length);
     roles.push(palette.get(name)!);
   }
-  return {
+  const sharedRoles = Object.freeze(roles);
+  const lookup = Object.freeze({ get: (name: string) => roleIds.get(name) });
+  return (width, height) => ({
     width,
     height,
-    roles: Object.freeze(roles),
-    roleIds,
+    roles: sharedRoles,
+    roleIds: lookup,
     values: new Uint16Array(width * height),
     tones: new Uint8Array(width * height),
     fixed: new Uint8Array(width * height),
     ao: new Uint8Array(width * height),
-  };
+  });
 };
 
 export interface TextureSceneContext {
