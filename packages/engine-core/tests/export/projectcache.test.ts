@@ -4,13 +4,30 @@ import { exportProject } from './fixture';
 
 const original = exportProject(undefined, 'sealed-export');
 const first = snapshotAssetProject(original);
-assert.notEqual(
-  snapshotAssetProject(original),
-  first,
-  'Native PBR views require a fresh snapshot.',
-);
 assert.notEqual(first.document, original.document);
 assert.ok(Object.isFrozen(first.document.scene.nodes));
+
+const rasterAlias = (document: typeof original.document) => {
+  const raster = Object.values(document.textures)[0]?.pbr?.metallicRoughness;
+  assert.ok(raster && raster.rgba instanceof Uint8Array);
+  return new Uint8Array(raster.rgba.buffer, raster.rgba.byteOffset, 4);
+};
+const source = rasterAlias(original.document);
+const detached = rasterAlias(first.document);
+assert.notEqual(source.buffer, detached.buffer);
+assert.equal(
+  snapshotAssetProject(original).document,
+  first.document,
+  'Unchanged targets share the detached document used for PNG encoding.',
+);
+source[1] ^= 255;
+assert.throws(() => snapshotAssetProject(original), /document do not agree/);
+source[1] ^= 255;
+detached[1] ^= 255;
+const repaired = snapshotAssetProject(original);
+assert.notEqual(repaired.document, first.document);
+assert.deepEqual(rasterAlias(repaired.document), source);
+assert.equal(repaired.documentDigest, first.documentDigest);
 
 const mutable = { ...structuredClone(original), build: { ...original.build } };
 const invalidHash = `sha256:${'0'.repeat(64)}` as const;

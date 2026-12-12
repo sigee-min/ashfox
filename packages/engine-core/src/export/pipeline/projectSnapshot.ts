@@ -15,7 +15,7 @@ export interface AssetProjectSnapshot {
   readonly buildDigest: string;
 }
 
-const immutableSnapshots = new WeakMap<AssetProject, AssetProjectSnapshot>();
+const projectSnapshots = new WeakMap<AssetProject, AssetProjectSnapshot>();
 
 // A shallow freeze is insufficient: mutable descendants and accessors must
 // continue through authority validation on every export.
@@ -92,13 +92,13 @@ export const snapshotAssetProject = (project: AssetProject): AssetProjectSnapsho
   if (project === null || typeof project !== 'object') {
     throw new TypeError('Asset export requires one project authority.');
   }
-  const cached = immutableSnapshots.get(project);
-  if (cached !== undefined) return cached;
+  const cached = projectSnapshots.get(project);
   const opened = isOpenedAssetProject(project);
+  if (cached && (!opened || isFullyFrozen(project))) return cached;
   const immutable = opened ? isFullyFrozen(project) : hasImmutableAuthority(project);
   const snapshot =
-    opened && immutable ? sealedAuthoritySnapshot(project) : copyProjectSnapshot(project);
-  if (immutable) immutableSnapshots.set(project, snapshot);
+    opened && immutable ? sealedAuthoritySnapshot(project) : copyProjectSnapshot(project, cached);
+  if (opened || immutable) projectSnapshots.set(project, snapshot);
   return snapshot;
 };
 
@@ -116,7 +116,10 @@ const hasImmutableAuthority = (project: AssetProject): boolean => {
   return ownAuthority && isImmutableData(project);
 };
 
-const copyProjectSnapshot = (project: AssetProject): AssetProjectSnapshot => {
+const copyProjectSnapshot = (
+  project: AssetProject,
+  cached: AssetProjectSnapshot | undefined,
+): AssetProjectSnapshot => {
   const build = snapshotExportData(
     project.build,
     'project.build',
@@ -127,5 +130,14 @@ const copyProjectSnapshot = (project: AssetProject): AssetProjectSnapshot => {
     'project.document',
     'Project export document snapshot failed.',
   );
+  // Preserve PNG cache identity only while both detached copies match the validated digest.
+  // A consumer can also write through a native view in the previous snapshot.
+  if (
+    cached &&
+    sha256Digest(canonicalJsonString(document)) === cached.documentDigest &&
+    sha256Digest(canonicalJsonString(cached.document)) === cached.documentDigest
+  ) {
+    return cached;
+  }
   return validatedProjectSnapshot(project, document, build);
 };
