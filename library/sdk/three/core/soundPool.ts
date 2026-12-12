@@ -33,6 +33,7 @@ function createSoundSlots(listener: THREE.AudioListener) {
     if (slot.routed) {
       const { audio } = slot;
       slot.routed = false;
+      audio.position.set(0, 0, 0);
       audio.gain.disconnect();
       audio.gain.gain.cancelScheduledValues(0);
       audio.gain.gain.value = 1;

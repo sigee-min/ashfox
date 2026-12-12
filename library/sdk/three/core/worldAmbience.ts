@@ -17,9 +17,9 @@ type AmbienceClips = Awaited<ReturnType<AmbiencePool['prepare']>>;
 type AmbienceVoice = ReturnType<AmbiencePool['start']> & { choice: AmbienceChoice; end: number };
 const ambienceFade = WORLD_AMBIENCE_TUNING.crossfadeSeconds;
 
-function fadeAmbience(param: AudioParam, value: number, now: number) {
+function fadeAmbience(param: AudioParam, value: number, now: number, end = now + ambienceFade) {
   param.cancelAndHoldAtTime(now);
-  param.linearRampToValueAtTime(value, now + ambienceFade);
+  param.linearRampToValueAtTime(value, Math.max(now, end));
 }
 
 function ambienceReverb(
@@ -105,13 +105,17 @@ function ambienceBuses(
   return { input, prune, transition };
 }
 
-function moveAmbience(voices: Map<number, AmbienceVoice>, point: AmbienceVec3, now: number) {
+function releaseFinished(voices: Map<number, AmbienceVoice>, now: number) {
   for (const [key, v] of voices) {
     if (!v.playing() || now >= v.end) {
       v.release();
       voices.delete(key);
-      continue;
     }
+  }
+}
+
+function moveAmbience(voices: Map<number, AmbienceVoice>, point: AmbienceVec3) {
+  for (const v of voices.values()) {
     const p = ambiencePosition(v.choice.track.source, point);
     v.audio.position.set(...p);
     v.audio.updateMatrixWorld();
@@ -144,22 +148,34 @@ function ambienceVoices(
   const buses = ambienceBuses(pool.listener, wire, clips);
   const voices = new Map<number, AmbienceVoice>();
   const nextShot = new Map<number, number>();
+  const pending: AmbienceChoice[] = [];
+  let deadline = 0;
   function select(choices: AmbienceChoice[], now: number) {
     const selected = chooseAmbience(choices, voices, clips, nextShot, now, limit);
-    for (const [key, v] of voices) {
-      if (selected.has(key) || isFinite(v.end)) continue;
-      fadeAmbience(v.audio.gain.gain, 0, now);
-      v.end = now + ambienceFade;
+    pending.length = 0;
+    deadline = now + ambienceFade;
+    for (const choice of selected.values()) {
+      if (!voices.has(choice.track.key) && voices.size >= limit) pending.push(choice);
+      else play(choice, now);
     }
-    for (const choice of selected.values()) play(choice, now);
+    // Stagger slot swaps through the first half of the fade so the whole mix
+    // never dips to silence. Incoming voices share the original deadline.
+    let swaps = 0;
+    for (const [key, v] of voices) {
+      if (selected.has(key)) continue;
+      const end =
+        swaps < pending.length ? now + (ambienceFade * ++swaps) / (2 * pending.length) : deadline;
+      if (v.end <= end) continue;
+      fadeAmbience(v.audio.gain.gain, 0, now, end);
+      v.end = end;
+    }
     buses.prune(voices.values());
   }
   function play(choice: AmbienceChoice, now: number) {
     const { key, layer } = choice.track;
     let v = voices.get(key);
-    if (!v && voices.size >= limit) return;
-    const input = buses.input(choice);
     if (!v) {
+      const input = buses.input(choice);
       const clip = clips.get(layer.sound)!;
       v = { ...pool.start(clip, input, !layer.intervalS), choice, end: Infinity };
       voices.set(key, v);
@@ -167,24 +183,26 @@ function ambienceVoices(
         const [min, max] = layer.intervalS;
         nextShot.set(key, now + clip.buffer.duration + min + Math.random() * (max - min));
       }
-    } else if (v.end === Infinity) {
-      if (v.choice.gain !== choice.gain) {
-        v.audio.gain.gain.setTargetAtTime(choice.gain, now, ambienceFade);
-        v.choice = choice;
-      }
+    } else if (v.end === Infinity && v.choice.gain === choice.gain) {
+      v.choice = choice;
       return;
     }
     v.choice = choice;
     v.end = Infinity;
-    fadeAmbience(v.audio.gain.gain, choice.gain, now);
+    fadeAmbience(v.audio.gain.gain, choice.gain, now, deadline);
   }
   function dispose() {
     for (const v of voices.values()) v.release();
+    pending.length = 0;
     voices.clear();
     buses.prune([]);
   }
   return {
-    move: (point: AmbienceVec3, now: number) => moveAmbience(voices, point, now),
+    advance(now: number) {
+      releaseFinished(voices, now);
+      while (pending.length && voices.size < limit) play(pending.shift()!, now);
+    },
+    move: (point: AmbienceVec3) => moveAmbience(voices, point),
     transition: buses.transition,
     select,
     dispose,
@@ -227,11 +245,12 @@ export async function createWorldAmbience(
       room = current;
       voices.transition(room);
     }
-    voices.move(point, now);
-    if (now < next) return;
-    next = (now - next >= 1 / 4 ? now : next) + 1 / 4;
-    voices.select(rank(point, stage, rain, wind), now);
-    voices.move(point, now);
+    voices.advance(now);
+    if (now >= next) {
+      next = (now - next >= 1 / 4 ? now : next) + 1 / 4;
+      voices.select(rank(point, stage, rain, wind), now);
+    }
+    voices.move(point);
   }
   function dispose() {
     voices.dispose();

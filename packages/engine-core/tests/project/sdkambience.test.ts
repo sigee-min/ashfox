@@ -13,7 +13,12 @@ import {
   createAmbienceMixer,
 } from '../../../../library/sdk/three/core/worldAmbienceMix';
 import { createWorldAmbience } from '../../../../library/sdk/three/core/worldAmbience';
-import type { AmbiencePool } from '../../../../library/sdk/three/core/soundPool';
+import { createFakeAudio } from '../support/fakeaudio';
+import { GAME_ASSETS_FORMAT, GAME_ASSETS_VERSION } from '../../../../library/sdk/spec/gameManifest';
+import {
+  createSoundService,
+  type AmbiencePool,
+} from '../../../../library/sdk/three/core/soundPool';
 
 const near = (a: number, b: number) =>
   assert.ok(Math.abs(a - b) <= vectors.tolerance, `${a} != ${b}`);
@@ -110,18 +115,79 @@ assert.ok(
   weather([-2, 0, 0], 'noon', 0.5, 1)[0].gain > weather([-2, 0, 0], 'noon', 0.5, 0)[0].gain,
 );
 
+async function anchoredReuse() {
+  const { listener, fetchFn, decodeAudio } = createFakeAudio();
+  const variant = {
+    id: 'a',
+    file: 'test.wav',
+    sampleRate: 48000,
+    channels: 1,
+    frames: 48000,
+    durationSeconds: 1,
+    stream: false,
+    playback: { kind: 'loop', startFrame: 0, endFrame: 48000 },
+  } as const;
+  const service = createSoundService(
+    {
+      scene: new THREE.Scene(),
+      audioListener: listener as unknown as THREE.AudioListener,
+      decodeAudio: decodeAudio as () => Promise<AudioBuffer>,
+    },
+    async () => ({
+      format: GAME_ASSETS_FORMAT,
+      version: GAME_ASSETS_VERSION,
+      assets: [{ id: 'test', kind: 'sound', files: [], variants: [variant] }],
+    }),
+    fetchFn as typeof fetch,
+  );
+  const pool = service.ambience!;
+  const clips = await pool.prepare(new Set(['test']));
+  const voice = pool.start(clips.get('test')!, pool.listener.getInput(), true);
+  voice.audio.position.set(7, 2, -4);
+  voice.release();
+  const anchor = new THREE.Object3D();
+  anchor.position.set(-4, 3, 10);
+  await service.play('test', anchor);
+  assert.equal(anchor.children[0], voice.audio);
+  assert.deepEqual(voice.audio.getWorldPosition(new THREE.Vector3()), anchor.position);
+  service.dispose();
+}
+
+function gainEnvelope(times: number[]) {
+  let start = 0,
+    end = 0,
+    from = 0,
+    to = 0;
+  function at(t: number) {
+    return t >= end ? to : from + (to - from) * ((t - start) / (end - start));
+  }
+  return {
+    at,
+    cancelAndHoldAtTime(t: number) {
+      from = to = at(t);
+      start = end = t;
+    },
+    linearRampToValueAtTime(value: number, t: number) {
+      times.push(t);
+      end = t;
+      to = value;
+    },
+    // An uncancelled ramp endpoint wins over an intermediate target.
+    setTargetAtTime(value: number, t: number) {
+      if (t >= end) to = value;
+    },
+  };
+}
+
 function fakePool() {
   let active = 0,
     filters = 0,
     reverbs = 0;
   const times: number[] = [];
+  const gains: ReturnType<typeof gainEnvelope>[] = [];
+  let peak = 0;
   const node = () => ({ connect() {}, disconnect() {} });
-  const param = () => ({
-    cancelAndHoldAtTime() {},
-    linearRampToValueAtTime(_: number, t: number) {
-      times.push(t);
-    },
-  });
+  const param = () => gainEnvelope(times);
   const context = {
     currentTime: 0,
     createBiquadFilter() {
@@ -139,16 +205,25 @@ function fakePool() {
     listener,
     prepare: async () => new Map([['test', { buffer: {} }]]),
     start() {
-      active++;
+      peak = Math.max(peak, ++active);
+      const gain = param();
+      gains.push(gain);
       const audio = {
         position: new THREE.Vector3(),
-        gain: { gain: param() },
+        gain: { gain },
         updateMatrixWorld() {},
       };
       return { audio, playing: () => true, release: () => active-- };
     },
   } as unknown as AmbiencePool;
-  return { pool, context, times, stats: () => ({ active, filters, reverbs }) };
+  return {
+    pool,
+    context,
+    times,
+    gains,
+    peak: () => peak,
+    stats: () => ({ active, filters, reverbs }),
+  };
 }
 
 async function lifecycle() {
@@ -187,7 +262,63 @@ async function lifecycle() {
   assert.equal(stats().active, 0);
   assert.equal(camera.children.length, 0);
 }
-globalThis.__ashfoxEngineTestPromises?.push(lifecycle());
+async function stageHandoff() {
+  const { pool, context, gains, peak, stats } = fakePool();
+  const limit = LOOK_QUALITY_TIERS.mobile.ambientVoicesMax;
+  const emitters = Array.from({ length: limit }, (_, i) => ({ ...point, seed: String(i) }));
+  const layers = [layer, { ...layer, stageMask: 1, gain: 0.5 }];
+  const player = await createWorldAmbience(
+    pool,
+    { ...wire, emitters, presets: { river_flow: { layers } } },
+    'mobile',
+  );
+  assert.ok(player);
+  player.update(undefined, 'noon', 0, 0);
+  assert.equal(stats().active, limit);
+  const fade = WORLD_AMBIENCE_TUNING.crossfadeSeconds;
+  for (let frame = 0; frame <= 30; frame++) {
+    const now = (context.currentTime = 1 + (fade * frame) / 30);
+    player.update(undefined, 'dawn', 0, 0);
+    assert.ok(
+      gains.some((gain) => gain.at(now) > 0),
+      `silent frame ${frame}`,
+    );
+    if (frame === 15) {
+      assert.ok(gains.slice(limit).some((g) => g.at(now) > 0 && g.at(now) < 0.5));
+    }
+  }
+  assert.equal(peak(), limit);
+  assert.equal(stats().active, limit);
+  assert.equal(gains.length, 2 * limit);
+  for (const gain of gains.slice(0, limit)) near(gain.at(1 + fade), 0);
+  for (const gain of gains.slice(limit)) near(gain.at(1 + fade), 0.5);
+  player.dispose();
+}
+
+async function retargetGain() {
+  const { pool, context, gains } = fakePool();
+  const camera = new THREE.PerspectiveCamera();
+  const player = await createWorldAmbience(pool, wire, 'mobile');
+  assert.ok(player);
+  player.update(camera, 'noon', 0, 0);
+  context.currentTime = 0.25;
+  camera.position.x = 12;
+  const held = gains[0].at(context.currentTime);
+  player.update(camera, 'noon', 0, 0);
+  near(gains[0].at(context.currentTime), held);
+  context.currentTime = 1;
+  player.update(camera, 'noon', 0, 0);
+  const [choice] = createAmbienceMixer(wire)([12, 0, 0], 'noon', 0, 0);
+  near(gains[0].at(context.currentTime), choice.gain);
+  player.dispose();
+}
+
+globalThis.__ashfoxEngineTestPromises?.push(
+  lifecycle(),
+  anchoredReuse(),
+  stageHandoff(),
+  retargetGain(),
+);
 
 // Set ASHFOX_AMBIENCE_PAGE=/tmp/path.html and open the resulting file in Chrome.
 if (process.env.ASHFOX_AMBIENCE_PAGE) {
