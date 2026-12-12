@@ -1,3 +1,7 @@
+import {
+  collectStaticBlockColliders,
+  mergeColliders,
+} from '../../src/compiler/structure/meta/colliders';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import {
@@ -268,3 +272,83 @@ assert.throws(
   () => compileExit('', setExit(9, 6, 'minecraft:torch') + setExit(9, 7, 'minecraft:oak_planks')),
   exitError(/blocked by minecraft:oak_planks/),
 );
+
+// Count distinct full-size collider arrays at emission and sweep input. The first
+// X sweep collapses each slab row, so later sweeps cannot reach this size.
+const denseSlabMerge = (grid: StructureGrid) => {
+  const descriptors = grid.states.map(describeBlockState);
+  const lists = new Set<unknown[]>();
+  const observe = (items: unknown[]) => {
+    const first = items[0];
+    if (items.length === grid.voxels.length && first instanceof Object && 'from' in first) {
+      lists.add(items);
+    }
+  };
+  const { push, map } = Array.prototype;
+  try {
+    Array.prototype.push = new Proxy(push, {
+      apply(target, items, args) {
+        const length = Reflect.apply(target, items, args);
+        observe(items);
+        return length;
+      },
+    });
+    Array.prototype.map = new Proxy(map, {
+      apply(target, items, args) {
+        observe(items);
+        const result = Reflect.apply(target, items, args);
+        observe(result);
+        return result;
+      },
+    });
+    const boxes = mergeColliders(grid, descriptors);
+    return { boxes, listCount: lists.size };
+  } finally {
+    Array.prototype.push = push;
+    Array.prototype.map = map;
+  }
+};
+
+{
+  const g = makeGrid([16, 2, 16]);
+  for (let y = 0; y < 2; y++) {
+    for (let z = 0; z < 16; z++) {
+      for (let x = 0; x < 16; x++) g.put(x, y, z, 'minecraft:oak_slab[type=bottom]');
+    }
+  }
+  const grid = g.grid();
+  for (const originY of [-4, 0]) {
+    const { boxes, listCount } = denseSlabMerge({ ...grid, originY });
+    assert.equal(listCount, 1, `pre-sweep lists at origin ${originY}`);
+    assert.deepEqual(
+      boxes,
+      [originY, originY + 1].map((y) => ({
+        from: [-8, y, -8],
+        to: [8, y + 0.5, 8],
+        material: 'wood',
+      })),
+    );
+  }
+}
+
+{
+  const g = makeGrid([3, 2, 1]);
+  g.put(0, 0, 0, 'minecraft:torch');
+  g.put(1, 0, 0, 'minecraft:stone');
+  g.put(2, 1, 0, STAIR + '[facing=east,half=bottom]');
+  const grid = g.grid();
+  const descriptors = grid.states.map(describeBlockState);
+  for (const merge of [mergeColliders, collectStaticBlockColliders]) {
+    const local = merge(grid, descriptors);
+    assert.ok(local.length >= 3);
+    assert.ok(local.every((box) => box.from[0] >= -0.5));
+    assert.deepEqual(
+      merge({ ...grid, originY: -4 }, descriptors),
+      local.map((box) => ({
+        ...box,
+        from: [box.from[0], box.from[1] - 4, box.from[2]],
+        to: [box.to[0], box.to[1] - 4, box.to[2]],
+      })),
+    );
+  }
+}

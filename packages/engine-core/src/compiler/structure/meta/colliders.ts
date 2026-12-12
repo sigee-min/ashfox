@@ -162,7 +162,7 @@ const sweepAxis = (boxes: readonly PlayableCollider[], ax: 0 | 1 | 2): PlayableC
 };
 
 const sweepMerge = (boxes: readonly PlayableCollider[]): readonly PlayableCollider[] => {
-  let work = [...boxes];
+  let work = boxes;
   for (let pass = 0; pass < 2; pass += 1) {
     for (const ax of [0, 2, 1] as const) work = sweepAxis(work, ax);
   }
@@ -173,6 +173,7 @@ const sweepMerge = (boxes: readonly PlayableCollider[]): readonly PlayableCollid
 const shapedColliders = (
   grid: StructureGrid,
   descriptors: readonly BlockDescriptor[],
+  originY: number,
 ): PlayableCollider[] => {
   const [w, h, d] = grid.size;
   const [hw, hd] = [w / 2, d / 2];
@@ -186,8 +187,12 @@ const shapedColliders = (
     const y = Math.floor(idx / (w * d));
     for (const box of cellCollisionBoxes(grid, descriptors, states, x, y, z)) {
       out.push({
-        from: [x + box.from[0] / 16 - hw, y + box.from[1] / 16, z + box.from[2] / 16 - hd],
-        to: [x + box.to[0] / 16 - hw, y + box.to[1] / 16, z + box.to[2] / 16 - hd],
+        from: [
+          x + box.from[0] / 16 - hw,
+          y + box.from[1] / 16 + originY,
+          z + box.from[2] / 16 - hd,
+        ],
+        to: [x + box.to[0] / 16 - hw, y + box.to[1] / 16 + originY, z + box.to[2] / 16 - hd],
         material: descriptors[v]!.material,
       });
     }
@@ -200,10 +205,10 @@ const collectFullBlockColliders = (
   mats: readonly (ColliderMaterial | null)[],
   visited: Uint8Array,
   exact: boolean,
+  originY: number,
 ): PlayableCollider[] => {
   const [w, _h, d] = grid.size;
   const [hw, hd] = [w / 2, d / 2];
-  const originY = grid.originY ?? 0;
   const colliders: PlayableCollider[] = [];
   for (let idx = 0; idx < visited.length; idx += 1) {
     const v = visited[idx] ? 0 : grid.voxels[idx]!;
@@ -240,17 +245,9 @@ const mergeGridColliders = (
     idx === 0 || desc.passable || desc.shape !== 'full' ? null : desc.material,
   );
   const visited = new Uint8Array(w * h * d);
-  const colliders = collectFullBlockColliders(grid, mats, visited, staticShell);
   const originY = grid.originY ?? 0;
-  const shaped = shapedColliders(grid, palette).map((c) =>
-    originY === 0
-      ? c
-      : {
-          ...c,
-          from: [c.from[0], c.from[1] + originY, c.from[2]] as const,
-          to: [c.to[0], c.to[1] + originY, c.to[2]] as const,
-        },
-  );
+  const colliders = collectFullBlockColliders(grid, mats, visited, staticShell, originY);
+  const shaped = shapedColliders(grid, palette, originY);
   return [...mergeCoplanarColliders(colliders), ...sweepMerge(shaped)];
 };
 
