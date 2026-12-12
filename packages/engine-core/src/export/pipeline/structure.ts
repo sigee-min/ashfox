@@ -4,9 +4,8 @@ import { withCameraExtras } from '../targets/gltf/cameraExtras';
 import { withLookExtras } from '../targets/gltf/lookExtras';
 import { analyzeProjectAnimationCapabilities } from '../../animation/capability/project';
 import type { StructureProduct } from '../../compiler/structure/contract';
-import { encodeCanonicalPng } from '../../textures/textureRecipe/png';
-import { rasterizeTexture } from '../../textures/textureRecipe/raster';
-import { sealCanonicalBoneFrame, type ProjectDocument } from '../../model';
+import { canonicalTextureBytes } from '../texture';
+import { sealCanonicalBoneFrame, type ProjectDocument, type TextureAsset } from '../../model';
 import { createProjectDocument } from '../../project/create';
 import { canonicalJsonString } from '../../canonicalJson';
 import { sha256ByteDigest, sha256Digest } from '../../provenance/digest';
@@ -16,7 +15,7 @@ import type { AssetBuildIdentity } from '../../project/asset';
 import { adaptProjectForExport } from '../adapter';
 import { assertExportBundleMatchesPreset } from '../compatibility/target';
 import { glbBundleContent } from '../targets/gltf/bundle';
-import type { ExportBundle } from '../contract';
+import type { BlobResolver, ExportBundle } from '../contract';
 import { createCompactJsonExportFile } from '../json';
 import { exportGltfResolved } from '../targets/gltf/exporter';
 import { buildGlb } from '../targets/gltf/mesh/glb';
@@ -118,6 +117,47 @@ const exportBakedStructureBundle = async (
   return bundle;
 };
 
+const indexStructureTextures = (document: ProjectDocument) => {
+  const buckets = new Map<string, Map<string, [TextureAsset, ...TextureAsset[]]>>();
+  for (const texture of Object.values(document.textures)) {
+    const { bucket, key } = texture.source;
+    let entries = buckets.get(bucket);
+    if (!entries) {
+      entries = new Map();
+      buckets.set(bucket, entries);
+    }
+    const group = entries.get(key);
+    if (group) group.push(texture);
+    else entries.set(key, [texture]);
+  }
+  return buckets;
+};
+
+const structureBlobResolver = (document: ProjectDocument): BlobResolver => {
+  const buckets = indexStructureTextures(document);
+  // Resolve only after document validation. Aliases must encode the same PNG.
+  const shared = new Map<TextureAsset, Uint8Array>();
+  return async ({ bucket, key }) => {
+    const group = buckets.get(bucket)?.get(key);
+    if (!group) return null;
+    const first = group[0];
+    const cached = shared.get(first);
+    if (cached) return { bytes: cached, contentType: 'image/png' };
+    const bytes = canonicalTextureBytes(document, first);
+    for (let index = 1; index < group.length; index++) {
+      const alias = group[index]!;
+      const other = canonicalTextureBytes(document, alias);
+      if (bytes.length !== other.length || bytes.some((byte, offset) => byte !== other[offset])) {
+        throw new Error(
+          `Conflicting structure textures "${first.id}" and "${alias.id}" at ${bucket}/${key}.`,
+        );
+      }
+    }
+    if (group.length > 1) shared.set(first, bytes);
+    return { bytes, contentType: 'image/png' };
+  };
+};
+
 export async function exportStructureGltfResolved(
   input: StructureProduct | ProjectDocument,
   modelPath: string,
@@ -140,19 +180,10 @@ export async function exportStructureGltfResolved(
     source,
     sha256Digest(canonicalJsonString(snapshot)) as Sha256Digest,
   );
-  const textures = new Map(Object.values(snapshot.textures).map((t) => [t.source.key, t]));
   return exportGltfResolved(adapted, build, {
     includeLods: options.includeLods,
     camera: options.camera,
     look: options.look,
-    resolveBlob: async (ref) => {
-      const texture = textures.get(ref.key);
-      return texture
-        ? {
-            bytes: encodeCanonicalPng(rasterizeTexture(snapshot, texture)),
-            contentType: 'image/png',
-          }
-        : null;
-    },
+    resolveBlob: structureBlobResolver(snapshot),
   });
 }

@@ -117,6 +117,7 @@
       "packages/engine-core/tests/export/runtimeopt.test.ts": 945,
       "packages/engine-core/tests/export/stdspin.test.ts": 803,
       "packages/engine-core/tests/export/streetprops.test.ts": 8098,
+      "packages/engine-core/tests/export/structbucket.test.ts": 1000,
       "packages/engine-core/tests/export/structglb.test.ts": 1049,
       "packages/engine-core/tests/export/structinterior.test.ts": 67602,
       "packages/engine-core/tests/export/structmat.test.ts": 129,
