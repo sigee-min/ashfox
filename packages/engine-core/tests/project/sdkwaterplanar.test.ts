@@ -66,7 +66,8 @@ const run = async (): Promise<void> => {
     /bool ashfoxFarTier = ashfoxDist > ASHFOX_POM_MID_TIER_MAX_M;/,
   );
   assert.match(arrPatched.fragmentShader, /if \(!ashfoxFarTier && uAshfoxHasNormArr > 0\.5\)/);
-  assert.match(arrPatched.fragmentShader, /float numLayers = mix\(2\.0, 3\.0,/);
+  // #694 derives the terrain march stride from the quality tier.
+  assert.match(arrPatched.fragmentShader, /float stride = 1\.0 \/ float\(ASHFOX_POM_STEPS\);/);
   assert.doesNotMatch(arrPatched.fragmentShader, /uniform ivec2 uAshfoxLayerOrientMask;/);
   assert.match(arrPatched.fragmentShader, /textureGrad\(uAshfoxTerrainOrmhArr/);
   assert.doesNotMatch(arrPatched.fragmentShader, /uAshfoxLayerOrient\[/);
