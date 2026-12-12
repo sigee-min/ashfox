@@ -69,7 +69,7 @@ SIGINT·SIGTERM은 진행 작업을 취소하고 이전 선택 빌드를 보존�
 
 ## 미디어 뷰 렌더링
 
-3D 뷰에서는 `--look <preset>`으로 조명 프리셋을, `--quality <tier>`로 렌더링 품질(`ultra`, `high`, `balanced`, `mobile`)을 지정합니다. 각 플래그는 이번 렌더링에만 해당 `preview` 필드보다 우선합니다. 기본 품질은 `high`입니다. 예를 들어 `ashfox render fox.ashfox --look golden_hour --quality balanced --output fox.png`을 실행하세요.
+3D 뷰에서는 `--look <preset>`으로 조명 프리셋을, `--quality <tier>`로 렌더링 품질(`ultra`, `high`, `balanced`, `mobile`)을 지정합니다. 각 플래그는 이번 렌더링에만 해당 `preview` 필드보다 우선합니다. 기본 품질은 `high`입니다. 예를 들어 `ashfox render fox.ashfox --look golden_hour --quality balanced --output fox.png` 명령을 실행하세요.
 
 `render`는 단일 `.ashfox` 소스(파일, `--stdin`, `--input-json`)를 받아 소스에 선언된 `preview <name> { ... }` 뷰(`--view <name>`, 기본 `default`)를 렌더링하며 stdout이나 새 `--output <file>`에 바이트를, stderr에 JSON 오류를 씁니다. 월드 소스에서는 중복되지 않은 `--view <name>`을 여러 번 지정해 한 번에 여러 뷰를 렌더링할 수 있으며, 이 경우 `--output <dir>`가 필수이고 디렉터리에 뷰별 `<view>.png` 파일을 씁니다(기존 파일은 덮어쓰지 않음).
 선언 필드와 메모리 입력 예제는 [렌더링과 확인](observe.md)을 참고하세요.

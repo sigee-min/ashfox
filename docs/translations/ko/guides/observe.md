@@ -26,7 +26,7 @@ CLI를 통합 에셋 컴파일러·렌더러로 사용하세요. `.ashfox` 원�
 
 ## `.ashfox`에 `preview` 뷰 선언하기
 
-모델, 구조물, VFX, 월드의 3D 뷰에는 `ashfox render fox.ashfox --look golden_hour --quality high`처럼 프리셋과 품질을 지정할 수 있습니다. 각 플래그가 해당 `preview` 필드보다 우선합니다. `look`을 생략하면 에셋의 조명을 사용하며 VFX의 기본값은 `moonlit_lantern`입니다. 렌더링 기본 품질은 `high`, 대화형 뷰어의 기본 품질은 `balanced`입니다. `background = transparent`는 하늘을 숨기고 조명은 유지합니다.
+모델, 구조물, VFX, 월드의 3D 뷰에는 `ashfox render fox.ashfox --look golden_hour --quality high`처럼 프리셋과 품질을 지정할 수 있습니다. 각 플래그가 해당 `preview` 필드보다 우선합니다. `--look` 플래그와 `preview`의 `look` 필드를 모두 생략하면 에셋의 조명을 사용하며 VFX의 기본값은 `moonlit_lantern`입니다. 렌더링 기본 품질은 `high`, 대화형 뷰어의 기본 품질은 `balanced`입니다. `background = transparent`는 하늘을 숨기고 조명은 유지합니다.
 
 에셋 진입점 안에 이름 붙은 `preview` 블록을 선언하고 `--view <name>`(기본 `default`)으로 선택합니다.
 
