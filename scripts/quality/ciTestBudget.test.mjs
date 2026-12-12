@@ -1,12 +1,40 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { tmpdir } from 'node:os';
+import { scanRuntimeReads } from './ciRuntimeReads.mjs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, lstatSync } from 'node:fs';
 import { assertTestTimeout } from './ciTestBudget.mjs';
 import { buildTestUnits, planTestRun, packTestJobs } from './ciAssignments.mjs';
 import { matrixFor, CHECK_RECORDS } from './ciContract.mjs';
 import { readCaptureGroups, readPoolSubjects, readVolatileUnits } from './ciInventory.mjs';
-import { mergeTimings, overlayTimings } from './ciTimings.mjs';
-import { jobPhases } from './ciTestJob.mjs';
+import { executionBudgets, mergeTimings, overlayTimings } from './ciTimings.mjs';
+import { jobPhases, withTestWorkspace } from './ciTestJob.mjs';
 import unitTimings from '../tests/unitTimings.js';
+
+const root = mkdtempSync(path.join(tmpdir(), 'test-workspace-'));
+try {
+  const physical = 'packages/library/std/sample.ashfox';
+  const logical = 'library/std/sample.ashfox';
+  mkdirSync(path.dirname(path.join(root, physical)), { recursive: true });
+  writeFileSync(path.join(root, physical), 'sample');
+  const read = scanRuntimeReads(
+    path.join(root, 'fixture.ts'),
+    "import fs from 'node:fs'; fs.readFileSync('library/std/sample.ashfox');",
+    root,
+  );
+  assert.deepEqual(read.roots, new Set([physical]));
+  await assert.rejects(
+    withTestWorkspace(root, async () => {
+      assert.equal(readFileSync(path.join(root, logical), 'utf8'), 'sample');
+      throw new Error('phase failure');
+    }),
+    /phase failure/,
+  );
+  assert.equal(lstatSync(path.join(root, 'library'), { throwIfNoEntry: false }), undefined);
+  assert.equal(readFileSync(path.join(root, physical), 'utf8'), 'sample');
+} finally {
+  rmSync(root, { recursive: true, force: true });
+}
 
 const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
 assertTestTimeout(workflow);
@@ -87,6 +115,37 @@ const inputs = {
   volatileUnits: new Set(),
   flags: { engine: false, cli: false, site: false },
 };
+// Pooled files and standalone captures share the tracked profile and must
+// still fit a full standard plan with the enlarged cold reserve.
+const budgets = executionBudgets('standard');
+for (const [suite, key, elapsed] of [
+  ['engine-core', 'packages/engine-core/tests/program/worldvillage.test.ts', 120007],
+  ['cli', 'apps/cli/tests/integration/showcaseworld5.test.ts', 125300],
+  ['cli', 'apps/cli/tests/integration/capture.test.ts#world-npc-closeup', 125200],
+]) {
+  const id = key.replace(/^.*#/, '#');
+  assert.equal(budgets.cases[id], 2 * manifest.suites[suite][key]);
+  assert.ok(budgets.cases[id] > elapsed);
+}
+assert.equal(Math.min(...Object.values(budgets.cases)), 9000);
+planTestRun(
+  manifest,
+  {
+    ...inputs,
+    tier: 'standard',
+    budgets,
+    changedFiles: null,
+    lists: {
+      engine: Object.keys(manifest.suites['engine-core']),
+      cli: Object.keys(manifest.suites.cli).filter((id) => !id.includes('#')),
+    },
+    captureGroups: readCaptureGroups(),
+    subjects: readPoolSubjects(),
+    volatileUnits: readVolatileUnits(),
+  },
+  assert.fail,
+);
+
 const main = planTestRun(slow, { ...inputs, changedFiles: null }, assert.fail);
 const pr = planTestRun(slow, { ...inputs, changedFiles: ['README.md'] }, assert.fail);
 assert.deepEqual(pr.full, main.jobs);

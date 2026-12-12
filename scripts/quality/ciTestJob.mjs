@@ -1,3 +1,4 @@
+import { testLibrary } from './ciReadSyntax.mjs';
 import deadline from '../tests/deadline.js';
 import { readPlan } from './ciContract.mjs';
 import { startJobTrace } from './ciRuntimeTrace.mjs';
@@ -5,7 +6,7 @@ import { readPoolSubjects } from './ciInventory.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { runBudget, readShardTimings, formatReport } from './ciTimings.mjs';
 import timing from '../tests/unitTimings.js';
-import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -123,6 +124,16 @@ const runIsolated = async (phase) => {
   }
 };
 
+export const withTestWorkspace = async (root, run) => {
+  const link = path.join(root, testLibrary.logical);
+  symlinkSync(path.join(root, testLibrary.physical), link, 'junction');
+  try {
+    return await run();
+  } finally {
+    unlinkSync(link);
+  }
+};
+
 const runPhases = async (phases, shard) => {
   let peak = shardRssKiB();
   const timer = setInterval(() => {
@@ -201,7 +212,7 @@ const main = async () => {
       path.join(path.dirname(listDir), 'ashfox-runtime-trace'),
       prHeadSha,
     );
-  const results = await runPhases(phases, options.job);
+  const results = await withTestWorkspace(ROOT, () => runPhases(phases, options.job));
   for (const result of results) {
     console.log(`${result.ok ? 'ok  ' : 'FAIL'} ${result.slot} (${result.detail})`);
   }
