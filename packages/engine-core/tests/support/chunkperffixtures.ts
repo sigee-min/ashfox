@@ -1,3 +1,9 @@
+import type { GltfMesh } from '../../src/export/targets/gltf/contract';
+import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
+import {
+  hasValidUv1,
+  pushChunkLodMesh,
+} from '../../src/export/targets/gltf/world/worldChunkSurface';
 import {
   makeWorldSnapshot,
   MULTI_CHUNK_WORLD,
@@ -100,17 +106,47 @@ const groups = {
 
 type Group = keyof typeof groups;
 
+const exportedCounts = (lods: ReturnType<typeof buildChunkLods>) => {
+  let indices = 0,
+    positions = 0;
+  const tiers = [lods.lod0, lods.lod1, lods.lod2] as const;
+  for (const tier of [0, 1, 2] as const) {
+    const writer = new GltfBinaryWriter();
+    const meshes: GltfMesh[] = [];
+    const region = tiers[tier];
+    // Write only terrain, using the same attribute selection and welding as chunk export.
+    const mesh = pushChunkLodMesh(
+      writer,
+      meshes,
+      'terrain',
+      tier,
+      region,
+      -1,
+      hasValidUv1(region.terrain),
+      [],
+      new Map(),
+      -1,
+      -1,
+      undefined,
+    );
+    for (const primitive of meshes[mesh.terrain]!.primitives) {
+      indices += writer.state.accessors[primitive.indices!]!.count;
+      positions += writer.state.accessors[primitive.attributes.POSITION!]!.count;
+    }
+  }
+  return { indices, positions };
+};
+
 const buildChunkEvidence = (product: WorldProduct, cx: number, cz: number) => {
   const { size, chunkSize } = product.heightfield;
   const originX = cx * chunkSize - size * 0.5;
   const originZ = cz * chunkSize - size * 0.5;
-  // Light attributes can subdivide greedy rectangles but leave their covered face units unchanged.
-  const lods = buildChunkLods(product, originX, originZ, undefined, false);
-  const tiers = [lods.lod0, lods.lod1, lods.lod2];
-  const quads = tiers.reduce((sum, tier) => sum + tier.terrain.indices.length / 6, 0);
-  const terrainSeal = chunkTerrainSeal(lods);
-  const skirts = terrainSeal.reduce((sum, tier) => sum + tier.skirtQuads, 0);
-  return { cx, cz, glbPath: worldChunkFile(cx, cz, 'glb'), terrainSeal, quads, skirts };
+  const terrainSeal = chunkTerrainSeal(buildChunkLods(product, originX, originZ, undefined, false));
+  const after = exportedCounts(buildChunkLods(product, originX, originZ, undefined, true));
+  const before = exportedCounts(
+    buildChunkLods(product, originX, originZ, undefined, true, { includeSkirts: false }),
+  );
+  return { cx, cz, glbPath: worldChunkFile(cx, cz, 'glb'), terrainSeal, before, after };
 };
 
 export const terrainMetrics = (product: WorldProduct) => {
@@ -119,18 +155,29 @@ export const terrainMetrics = (product: WorldProduct) => {
     buildChunkEvidence(product, i % n, Math.floor(i / n)),
   );
   const gate = checkTerrainWatertightness(product, { chunks });
-  const added = chunks.reduce((sum, chunk) => sum + chunk.skirts, 0);
-  const before = chunks.reduce((sum, chunk) => sum + chunk.quads, 0) - added;
-  return { gate, added, before };
+  const count = (metric: 'indices' | 'positions') => ({
+    before: chunks.reduce((sum, chunk) => sum + chunk.before[metric], 0),
+    after: chunks.reduce((sum, chunk) => sum + chunk.after[metric], 0),
+  });
+  const indices = count('indices'),
+    positions = count('positions');
+  const unlitSkirts = chunks.reduce(
+    (sum, chunk) => sum + chunk.terrainSeal.reduce((total, tier) => total + tier.skirtQuads, 0),
+    0,
+  );
+  return { gate, indices, positions, unlitSkirts };
 };
 
 export const checkTerrainFixtureGroup = (group: Group): readonly string[] => {
   const violations: string[] = [];
   for (const fixture of groups[group]) {
-    const { gate, added, before } = terrainMetrics(fixture.compile());
-    if (!gate.passed) violations.push(`${fixture.id}: ${gate.message}`);
-    if (added * 200 > before)
-      violations.push(`${fixture.id}: ${added} skirt quads on ${before} terrain quads`);
+    const metrics = terrainMetrics(fixture.compile());
+    if (!metrics.gate.passed) violations.push(`${fixture.id}: ${metrics.gate.message}`);
+    for (const metric of ['indices', 'positions'] as const) {
+      const { after, before } = metrics[metric];
+      if ((after - before) * 200 > before)
+        violations.push(`${fixture.id}: ${metric} increased from ${before} to ${after}`);
+    }
   }
   return violations;
 };

@@ -468,6 +468,8 @@ const arch = terrainMetrics(
   compileTestWorld(parseWorldSource(ARCHIPELAGO_WORLD, 'archipelago.ashfox')),
 );
 assert.ok(arch.gate.passed, arch.gate.message);
-// Each added quad contributes two triangles and four vertices before welding.
-assert.deepEqual([arch.before, arch.added], [842834, 498]);
-assert.ok(arch.added * 200 <= arch.before);
+assert.equal(arch.unlitSkirts, 498);
+assert.ok(arch.indices.after > arch.indices.before);
+assert.ok(arch.positions.after > arch.positions.before);
+assert.ok((arch.indices.after - arch.indices.before) * 200 <= arch.indices.before);
+assert.ok((arch.positions.after - arch.positions.before) * 200 <= arch.positions.before);
