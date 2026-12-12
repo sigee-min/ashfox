@@ -11,7 +11,13 @@ import type { Quat } from '../../src/animation/contract';
 import type { Vec3 } from '../../src/model/identity';
 import { normalizeMotionCues, type MotionCue } from '../../src/model/motion';
 import { canonicalTextureBytes } from '../../src/export/texture';
-import { channelOf, compileCreature, diagnosticCodes, onlyClip } from './authorfixture';
+import {
+  channelOf,
+  compileCreature,
+  creatureSource,
+  diagnosticCodes,
+  onlyClip,
+} from './authorfixture';
 
 const hold = (joint: string, deg: number): string =>
   `track ${joint}.rotation { key 0s = (${deg}deg, 0deg, 0deg) linear; key 1s = (${deg}deg, 0deg, 0deg) linear; }`;
@@ -77,7 +83,7 @@ const walk = compileCreature(motionOf(`layer walk : biped_walk { ${GAIT_MAP} }`)
 assert.ok(walk.ok, JSON.stringify(diagnosticCodes(walk)));
 if (walk.ok) {
   const clip = onlyClip(walk.document);
-  for (const joint of ['left_thigh', 'right_thigh', 'arm_l', 'torso']) {
+  for (const joint of ['left_thigh', 'right_thigh', 'arm_l', 'torso', 'pelvis']) {
     const ch = channelOf(clip, joint, 'rotation');
     assert.ok(ch && ch.keys.length > 2, `gait animates mapped joint ${joint}`);
   }
@@ -102,6 +108,55 @@ assert.deepEqual(
   [],
   'roles can be disabled explicitly',
 );
+
+const customWalk = compileCreature(
+  motionOf(`layer walk : biped_walk {
+    ${GAIT_MAP.replace('foot_l = leg_l', 'foot_l = none')}
+    pelvis = none; footstep_sound = "soft_step"; left_foot_anchor = left_foot; right_foot_anchor = "foot_r";
+  }`),
+  ['m'],
+);
+assert.ok(customWalk.ok, JSON.stringify(diagnosticCodes(customWalk)));
+const customClip = onlyClip(customWalk.document);
+assert.equal(channelOf(customClip, 'pelvis', 'rotation'), undefined);
+assert.equal(channelOf(customClip, 'pelvis', 'position'), undefined);
+assert.deepEqual(
+  customClip.cues?.map(({ name, anchor }) => [name, anchor]),
+  [
+    ['soft_step', 'left_foot'],
+    ['soft_step', 'foot_r'],
+  ],
+);
+
+for (const property of [
+  'pelvis = 7',
+  'torso = "torso"',
+  'foot_l = false',
+  'left_foot_anchor = 7',
+  'right_foot_anchor = true',
+  'left_foot_anchor = missing',
+  'right_foot_anchor = none',
+  'footstep_sound = 42',
+  'footstep_sound = none',
+]) {
+  const mapping = property.startsWith('foot_l =')
+    ? GAIT_MAP.replace('foot_l = leg_l;', '')
+    : GAIT_MAP;
+  const motion = motionOf(`layer walk : biped_walk { ${mapping} ${property}; }`);
+  const result = compileCreature(motion, ['m']);
+  assert.ok(!result.ok, property);
+  const start = creatureSource(motion, ['m']).indexOf(property);
+  assert.partialDeepStrictEqual(
+    result.diagnostics,
+    [
+      {
+        code: 'asset.invalid-property',
+        source: { start: { offset: start }, end: { offset: start + property.length } },
+      },
+    ],
+    property,
+  );
+}
 
 // R4-32: combat ops on joints without the written channel are diagnosed, not dropped.
 for (const body of [

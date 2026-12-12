@@ -252,6 +252,7 @@ const leaveGeometryStatement = (ctx: GeometryWalkContext, stack: GeometryFrame[]
 export const instantiateGeometry = (
   session: InstantiationSession,
   component: TypedComponent,
+  jointBindings: ReadonlyMap<string, string>,
   instanceId: string,
   environment: ReadonlyMap<string, AssetValue>,
   surfaceBindings: Readonly<Record<string, AssetSymbolId>>,
@@ -262,9 +263,7 @@ export const instantiateGeometry = (
     instanceId,
     environment,
     surfaceBindings,
-    jointBindings: new Map(
-      component.jointBindings.map((binding) => [binding.geometryBone, binding.rigJoint]),
-    ),
+    jointBindings,
   };
   const rootNodes: InstantiatedGeometryNode[] = [];
   const stack: GeometryFrame[] = [{ nodes: rootNodes, attachment: null, lexicalPath: freeze([]) }];

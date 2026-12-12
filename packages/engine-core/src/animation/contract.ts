@@ -71,7 +71,7 @@ export interface FootLockWindow {
 export interface IkLimbSpec {
   readonly id: string;
   readonly chain: readonly [string, string];
-  readonly endEffectorId?: string;
+  readonly endEffectorId: string;
   readonly pole: Vec3;
   readonly ground?: number;
   readonly mirror?: string;

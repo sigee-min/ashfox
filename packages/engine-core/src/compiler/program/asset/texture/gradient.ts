@@ -14,6 +14,7 @@ import {
   type TextureRegion,
   type TextureSceneContext,
 } from './raster';
+import { readBoundedRatio } from './ratio';
 import { propertyIssue, type TextureReporter } from './report';
 
 type PatternStatement = Extract<ProgramTextureChart['statements'][number], { kind: 'pattern' }>;
@@ -33,34 +34,6 @@ const readNameOption = (
   if (entry.value.kind === 'name' && allowed.has(entry.value.value)) return entry.value.value;
   report.report(entry.value.span, 'asset.texture.invalid-pattern', message);
   return null;
-};
-
-const readRatioProp = (
-  entry: ProgramProperty | undefined,
-  fallback: number,
-  context: TextureExpressionContext,
-  report: TextureReporter,
-): number | null => {
-  if (entry === undefined) return fallback;
-  const value = context.evaluate(entry.value, 'ratio');
-  if (value?.kind !== 'number' || value.value.unit !== 'ratio' || value.value.denominator <= 0n) {
-    report.report(
-      entry.value.span,
-      'asset.texture.invalid-ratio',
-      'Gradient soft requires a ratio.',
-    );
-    return null;
-  }
-  const ratio = Number(value.value.numerator) / Number(value.value.denominator);
-  if (!Number.isFinite(ratio) || ratio < 0 || ratio > 1) {
-    report.report(
-      entry.value.span,
-      'asset.texture.invalid-ratio',
-      'Gradient soft must be between zero and one.',
-    );
-    return null;
-  }
-  return ratio;
 };
 
 const axisIndex = (axis: 'x' | 'y' | 'z'): 0 | 1 | 2 => (axis === 'x' ? 0 : axis === 'y' ? 1 : 2);
@@ -209,7 +182,7 @@ const readGradientSpec = (
     report,
     'Gradient space must be local or model.',
   );
-  const soft = readRatioProp(entries.get('soft'), 0.25, context, report);
+  const soft = readBoundedRatio(entries.get('soft'), 0.25, 'Gradient soft', context, report);
   if (toProp === undefined || axis === null || space === null || soft === null) {
     if (toProp === undefined)
       report.report(

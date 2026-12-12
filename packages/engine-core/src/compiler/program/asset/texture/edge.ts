@@ -4,6 +4,7 @@ import type {
 } from '../../../../project/program/syntax/contract';
 import { properties, readInteger, type TextureExpressionContext } from './expressions';
 import { paint, sampleBudget, type PaintGrid, type PaintTone, type TextureRegion } from './raster';
+import { readBoundedRatio } from './ratio';
 import { propertyIssue, type TextureReporter } from './report';
 
 type PatternStatement = Extract<ProgramTextureChart['statements'][number], { kind: 'pattern' }>;
@@ -34,29 +35,6 @@ const readEdgeWidth = (
     return null;
   }
   return Number(val);
-};
-
-const readEdgeStrength = (
-  entry: ProgramProperty | undefined,
-  context: TextureExpressionContext,
-  report: TextureReporter,
-): number | null => {
-  if (entry === undefined) return 0.75;
-  const val = context.evaluate(entry.value, 'ratio');
-  if (val?.kind !== 'number' || val.value.unit !== 'ratio' || val.value.denominator <= 0n) {
-    report.report(
-      entry.value.span,
-      'asset.texture.invalid-ratio',
-      'Edge strength requires a ratio.',
-    );
-    return null;
-  }
-  const ratio = Number(val.value.numerator) / Number(val.value.denominator);
-  if (ratio < 0 || ratio > 1) {
-    report.report(entry.value.span, 'asset.texture.invalid-ratio', 'Edge strength must be 0..1.');
-    return null;
-  }
-  return ratio;
 };
 
 const readEdgeMode = (
@@ -143,7 +121,13 @@ export const applyEdgePattern = (
   );
   if (entries === null) return false;
   const width = readEdgeWidth(entries.get('width'), context, report);
-  const strength = readEdgeStrength(entries.get('strength'), context, report);
+  const strength = readBoundedRatio(
+    entries.get('strength'),
+    0.75,
+    'Edge strength',
+    context,
+    report,
+  );
   const mode = readEdgeMode(entries.get('mode'), report);
   if (width === null || strength === null || mode === null) return false;
   if (sampleBudget(regions, 2) === null) {

@@ -97,21 +97,13 @@ const bin = (name, tool, args, resolveArgs) => ({
   resolveArgs,
 });
 
+const tsc = (name, args) =>
+  bin('tsc:' + name, 'typescript/bin/tsc', args, resolveTscArgs(args, name + '.tsbuildinfo'));
 const BASE_GROUPS = Object.freeze({
   quality: [
     bin('prettier', 'prettier/bin/prettier.cjs', PRETTIER_ARGS, resolvePrettierArgs(PRETTIER_ARGS)),
-    bin(
-      'tsc:main',
-      'typescript/bin/tsc',
-      TSC_MAIN_ARGS,
-      resolveTscArgs(TSC_MAIN_ARGS, 'main.tsbuildinfo'),
-    ),
-    bin(
-      'tsc:tests',
-      'typescript/bin/tsc',
-      TSC_TESTS_ARGS,
-      resolveTscArgs(TSC_TESTS_ARGS, 'tests.tsbuildinfo'),
-    ),
+    tsc('main', TSC_MAIN_ARGS),
+    tsc('tests', TSC_TESTS_ARGS),
     node('doctest', 'scripts/quality/doctest.js'),
     node('doctest:test', 'scripts/quality/doctest.test.js'),
     node('tests:test', 'scripts/tests/test.js'),
@@ -122,6 +114,7 @@ const BASE_GROUPS = Object.freeze({
     node('manifest', 'scripts/quality/manifest/index.js'),
     node('manifest:test', 'scripts/quality/manifest/test.js'),
     node('check', 'scripts/quality/check.js'),
+    node('vocabulary:test', 'scripts/quality/vocabulary.test.js'),
     node('check:test', 'scripts/quality/check.test.js'),
     node('scriptArch', 'scripts/quality/scriptArchitecture.js'),
     node('scriptArch:test', 'scripts/quality/scriptArchitecture.test.js'),
@@ -163,6 +156,7 @@ const DC_BASE = [
   ...CTX_FILES,
 ];
 const SDK_FILES = q('sdkParity.js sdkParitySources.js sdkParitySpec.js');
+const VOCAB = q('engineVocabulary.js engine-vocabulary-baseline.json');
 const CHECK_FILES = [...q('check.js patterns.js repositoryPolicyGate.js'), ...CTX_FILES];
 const REL_BASE = [...rel('validate.js stable.js instructions.js'), ...M];
 const COMP_BASE = [...q('complexity.js complexity-baseline.json'), ...CTX_FILES];
@@ -192,7 +186,11 @@ const STATIC_INPUTS = Object.freeze({
   'architecture:test': mq('architecture.test.js', ...ARCH_ALL),
   manifest: mf(),
   'manifest:test': mf(...RUNNER_FILES, UNIT_TIMINGS),
-  check: pf([...w('apps/ packages/ library/sdk/three/'), MANIFEST_PREFIX], [...CHECK_FILES, ...M]),
+  check: pf(
+    [...w('apps/ packages/ library/ showcase/'), MANIFEST_PREFIX],
+    [...CHECK_FILES, ...M, ...VOCAB],
+  ),
+  'vocabulary:test': f(...VOCAB, ...q('astCache.js vocabulary.test.js')),
   'check:test': mq('check.test.js fitness.js', ...CHECK_FILES, 'config/prettier.config.js'),
   scriptArch: pf(w('scripts/ apps/'), [...q('scriptArchitecture.js'), ...M]),
   'scriptArch:test': f(...q('scriptArchitecture.js scriptArchitecture.test.js'), ...M),

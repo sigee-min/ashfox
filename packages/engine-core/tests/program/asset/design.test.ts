@@ -82,7 +82,23 @@ expectFailure('design D { a: integer = 4; }', 'asset.value.unit-mismatch', '(D.a
 expectFailure('design D { a: texel = texels(1u / 3, 1); }', 'asset.value.invalid-call');
 expectFailure('design D { a: unit = 1u; }', 'asset.design-axis', '(D.a.x, 4u, 4u)');
 expectFailure('design D { a: vec2<unit> = (1u, 2u); }', 'asset.design-axis', '(D.a.z, 4u, 4u)');
-expectFailure('design Body { a: unit = 1u; }', 'asset.duplicate-symbol');
+// The second declaration owns the error even when design elaboration erases one side.
+const bodyDesign = 'design Body { a: unit = 1u; }';
+for (const [candidate, duplicate] of [
+  [withDesign('component Body { geometry {} }'), 'component Body'],
+  [withDesign(bodyDesign), 'component Body'],
+  [VALID_ASSET_SOURCE.replace('settings {', bodyDesign + '\n  settings {'), bodyDesign],
+] as const) {
+  const result = compile(candidate);
+  assert.equal(result.ok, false);
+  assert.deepEqual(
+    result.diagnostics.map((d) => d.code),
+    ['asset.duplicate-symbol'],
+  );
+  const location = result.diagnostics[0]!.source;
+  assert.equal(location?.path, 'wolf/main.ashfox');
+  assert.equal(location?.start.offset, candidate.lastIndexOf(duplicate));
+}
 
 const strCheck = compile(
   withDesign(

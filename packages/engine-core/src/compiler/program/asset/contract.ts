@@ -72,7 +72,7 @@ export interface TypedRigChain {
 export interface TypedRigIkLimb {
   readonly id: string;
   readonly chain: readonly [string, string];
-  readonly endEffector: string | null;
+  readonly endEffector: string;
   readonly pole: readonly [number, number, number];
   readonly ground: number | null;
   readonly mirror: string | null;

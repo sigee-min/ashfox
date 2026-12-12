@@ -12,6 +12,7 @@ import {
   type TextureRegion,
   type TextureSceneContext,
 } from './raster';
+import { readBoundedRatio } from './ratio';
 import { propertyIssue, type TextureReporter } from './report';
 import { texelSurfaceAndNormal } from './scene';
 
@@ -113,29 +114,6 @@ const aoStepAt = (
   return factor >= 0.2 ? 1 : 0;
 };
 
-const readAoStrength = (
-  entry: ProgramProperty | undefined,
-  context: TextureExpressionContext,
-  report: TextureReporter,
-): number | null => {
-  if (entry === undefined) return 0.8;
-  const val = context.evaluate(entry.value, 'ratio');
-  if (val?.kind !== 'number' || val.value.unit !== 'ratio' || val.value.denominator <= 0n) {
-    report.report(entry.value.span, 'asset.texture.invalid-ratio', 'AO strength requires a ratio.');
-    return null;
-  }
-  const strength = Number(val.value.numerator) / Number(val.value.denominator);
-  if (strength < 0 || strength > 1) {
-    report.report(
-      entry.value.span,
-      'asset.texture.invalid-ratio',
-      'AO strength must be between zero and one.',
-    );
-    return null;
-  }
-  return strength;
-};
-
 const readAoRadius = (
   entry: ProgramProperty | undefined,
   context: TextureExpressionContext,
@@ -176,7 +154,7 @@ const readAoParams = (
     propertyIssue(report),
   );
   if (entries === null) return null;
-  const strength = readAoStrength(entries.get('strength'), context, report);
+  const strength = readBoundedRatio(entries.get('strength'), 0.8, 'AO strength', context, report);
   const radius = readAoRadius(entries.get('radius'), context, report);
   return strength === null || radius === null ? null : { strength, radius };
 };

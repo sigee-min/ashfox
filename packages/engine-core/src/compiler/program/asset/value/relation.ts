@@ -1,5 +1,4 @@
 import {
-  assetExactNumber,
   assetNumberValue,
   assetVectorValue,
   AssetValueNumericLimitError,
@@ -8,7 +7,7 @@ import {
   type AssetValue,
   type AssetVectorValue,
 } from './contract';
-import { assetExactProduct, type AssetOperationResult } from './arithmetic';
+import { assetExactProduct, assetExactSum, type AssetOperationResult } from './arithmetic';
 import { designCallSignature, type DesignCallName, type DesignCallSignature } from './signatures';
 
 type TexelsSignature = Extract<DesignCallSignature, { operation: 'convertTexels' }>;
@@ -61,14 +60,13 @@ const boxOriginAxis = (
   p: AssetExactNumber,
   s: AssetExactNumber,
   a: AssetExactNumber,
-): AssetNumberValue | null => {
-  if (s.numerator <= 0n || a.numerator < 0n || a.numerator > a.denominator) return null;
-  return assetNumberValue(
-    assetExactNumber(
-      p.numerator * s.denominator * a.denominator - s.numerator * a.numerator * p.denominator,
-      p.denominator * s.denominator * a.denominator,
-      'unit',
-    ),
+): AssetOperationResult<AssetExactNumber> => {
+  if (s.numerator <= 0n || a.numerator < 0n || a.numerator > a.denominator)
+    return fail('box_origin requires positive dimensions and alignment ratios in [0, 1].');
+  return assetExactSum(
+    p,
+    { numerator: -s.numerator * a.numerator, denominator: s.denominator * a.denominator },
+    'unit',
   );
 };
 
@@ -103,10 +101,8 @@ const evaluateBoxOrigin = (
       size.values[index]!.value,
       ratio.values[index]!.value,
     );
-    if (entry === null) {
-      return fail('box_origin requires positive dimensions and alignment ratios in [0, 1].');
-    }
-    values.push(entry);
+    if (!entry.ok) return entry;
+    values.push(assetNumberValue(entry.value));
   }
   return Object.freeze({
     ok: true,
@@ -133,15 +129,13 @@ const evaluateMirror = (
       continue;
     }
     const p = point.values[index]!.value;
-    values.push(
-      assetNumberValue(
-        assetExactNumber(
-          2n * plane.numerator * p.denominator - p.numerator * plane.denominator,
-          plane.denominator * p.denominator,
-          'unit',
-        ),
-      ),
+    const reflected = assetExactSum(
+      { numerator: 2n * plane.numerator, denominator: plane.denominator },
+      { numerator: -p.numerator, denominator: p.denominator },
+      'unit',
     );
+    if (!reflected.ok) return reflected;
+    values.push(assetNumberValue(reflected.value));
   }
   return Object.freeze({ ok: true, value: assetVectorValue(values, type) });
 };

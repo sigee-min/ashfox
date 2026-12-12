@@ -7,6 +7,7 @@ import {
   type AssetSymbolId,
   type TypedAssetAssembly,
   type TypedAssetHir,
+  type TypedComponent,
   type TypedRigContract,
   type TypedSkeleton,
 } from './contract';
@@ -20,6 +21,7 @@ import {
   buildMotions,
   collectSelectedSurfaces,
   placeConnections,
+  type ComponentBindingIndex,
   type InstantiationSession,
 } from './instantiatePlan';
 import {
@@ -113,6 +115,30 @@ const buildBones = (
   return freeze({ bones: freeze(ctx.bones), world: ctx.world });
 };
 
+// Every use emits endpoints in declaration order, so one port index serves all instances.
+const indexBindings = (
+  session: InstantiationSession,
+  component: TypedComponent,
+): ComponentBindingIndex => {
+  const key = component.symbol.key;
+  const cached = session.componentBindings.get(key);
+  if (cached) return cached;
+  const contractByPort = new Map<string, AssetSymbolId>();
+  let placementAuthority: ComponentBindingIndex['placementAuthority'] = 'socket';
+  for (const port of component.ports) {
+    if (port.domain === 'socket') contractByPort.set(port.id, port.type);
+    if (port.domain === 'rig' && port.direction === 'requires') placementAuthority = 'rig';
+  }
+  const semanticByBone = new Map<string, string>();
+  for (const joint of component.jointBindings)
+    semanticByBone.set(joint.geometryBone, joint.rigJoint);
+  const endpointByPort = new Map<string, number>();
+  component.socketBindings.forEach((binding, i) => endpointByPort.set(binding.port, i));
+  const index = { placementAuthority, contractByPort, semanticByBone, endpointByPort };
+  session.componentBindings.set(key, index);
+  return index;
+};
+
 const buildInstance = (
   session: InstantiationSession,
   use: TypedAssetAssembly['uses'][number],
@@ -126,21 +152,14 @@ const buildInstance = (
     if (session.hir.surfaces[symbol.key] !== undefined) surfaceBindings[port] = symbol;
   }
   const environment = new Map(Object.entries(use.parameters));
-  const placementAuthority = component.ports.some(
-    (port) => port.direction === 'requires' && port.domain === 'rig',
-  )
-    ? 'rig'
-    : 'socket';
+  const { placementAuthority, contractByPort, semanticByBone } = indexBindings(session, component);
   const socketEndpoints: InstantiatedSocketEndpoint[] = component.socketBindings.map((binding) => {
-    const port = component.ports.find((candidate) => candidate.id === binding.port)!;
-    const semantic = component.jointBindings.find(
-      (candidate) => candidate.geometryBone === binding.geometryBone,
-    )?.rigJoint;
+    const semantic = semanticByBone.get(binding.geometryBone);
     return freeze({
       port: binding.port,
       geometryBoneId: semantic ?? `${use.id}/${binding.geometryBone}`,
       frame: binding.frame,
-      contract: port.type,
+      contract: contractByPort.get(binding.port)!,
       sourcePath: path,
       span: binding.span,
     });
@@ -152,7 +171,14 @@ const buildInstance = (
     placement: identityTypedFrame(),
     parameters: use.parameters,
     socketEndpoints: freeze(socketEndpoints),
-    geometry: instantiateGeometry(session, component, use.id, environment, freeze(surfaceBindings)),
+    geometry: instantiateGeometry(
+      session,
+      component,
+      semanticByBone,
+      use.id,
+      environment,
+      freeze(surfaceBindings),
+    ),
     sourcePath: path,
     span: use.span,
   });
@@ -174,7 +200,15 @@ const createSession = (
     if (ledger !== undefined) ledger.note('diagnostics');
   };
   ledger = new InstantiationLedger(issue);
-  return freeze({ hir, diagnostics, ledger, nodeIds: new Set<string>(), pathFor, issue });
+  return freeze({
+    hir,
+    diagnostics,
+    ledger,
+    componentBindings: new Map<string, ComponentBindingIndex>(),
+    nodeIds: new Set<string>(),
+    pathFor,
+    issue,
+  });
 };
 
 const exactUnit = (n: { readonly numerator: bigint; readonly denominator: bigint }): number =>

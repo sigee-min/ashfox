@@ -1,3 +1,4 @@
+import { createLazyValue } from '../../../../lazy';
 import type {
   ProgramProperty,
   ProgramTextureChart,
@@ -10,7 +11,7 @@ import type {
 import type { PreparedChart } from './chart';
 import { finalizeAtlasOutput, finalizeChartResult, type ComposeContext } from './composePbr';
 import type { AssetTextureChartPlan } from './contract';
-import type { TextureExpressionContext } from './expressions';
+import { readInteger, type TextureExpressionContext } from './expressions';
 import { applyFaceFill, copyMirroredFace, readGrainModeProperty } from './face';
 import { readRole } from './palette';
 import { applyPatternStatement } from './pattern';
@@ -313,6 +314,33 @@ const reportUnusedStamps = (
   return unused;
 };
 
+const readGrainSeed = (
+  prepared: PreparedTexture,
+  context: TextureExpressionContext,
+  report: TextureReporter,
+): number | null => {
+  const seed =
+    prepared.grain.seed === null
+      ? 0n
+      : readInteger(
+          prepared.grain.seed.value,
+          context,
+          'plain',
+          report.path,
+          propertyIssue(report),
+          prepared.grain.seed.span,
+        );
+  if (seed === null || seed < 0n || seed > 0xffffffffn) {
+    report.report(
+      prepared.grain.seed?.value.span ?? prepared.grain.span,
+      'asset.texture.invalid-grain',
+      'Grain seed must be an unsigned 32-bit integer.',
+    );
+    return null;
+  }
+  return Number(seed);
+};
+
 /** Compose all prepared charts into canonical canvas details, masks, and pre-grain telemetry. */
 export const composeTextureCharts = (
   prepared: PreparedTexture,
@@ -340,6 +368,7 @@ export const composeTextureCharts = (
     scene,
     report,
     usedStamps: new Set<string>(),
+    grainSeed: createLazyValue(() => readGrainSeed(prepared, context, report)),
   };
   for (const chart of prepared.charts) {
     const result = applyChart(chart, compose, owner + ':' + chart.chart.id);

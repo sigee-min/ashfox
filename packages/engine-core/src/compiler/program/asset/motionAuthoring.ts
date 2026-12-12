@@ -67,15 +67,7 @@ export const checkTimeWindow = (
   }
 };
 
-/** The limb's end joint: its `end_effector`, else the lower joint's only child. */
-const ikEndJoint = (rig: TypedRigContract, limbId: string): string | null => {
-  const limb = rig.ikLimbs[limbId]!;
-  if (limb.endEffector !== null) return limb.endEffector;
-  const children = Object.values(rig.joints).filter((j) => j.parent === limb.chain[1]);
-  return children.length === 1 ? children[0]!.id : null;
-};
-
-/** Validate a limb a motion opts into IK: it exists, rotates, and has a measurable end joint. */
+/** Validate a limb a motion opts into IK: it exists and rotates. */
 export const checkIkLimb = (
   context: AssemblyContext,
   state: AssemblyState,
@@ -95,14 +87,6 @@ export const checkIkLimb = (
     return;
   }
   for (const joint of limb.chain) checkJointChannel(context, state, rig, joint, 'rotation', span);
-  if (ikEndJoint(rig, limbId) === null) {
-    context.issue(
-      state.path,
-      span,
-      'asset.missing-ik-joint',
-      `IK limb "${limbId}" needs end_effector: joint "${limb.chain[1]}" has no single child to measure the lower bone.`,
-    );
-  }
 };
 
 const nameValue = (expr: ProgramExpr | undefined): string | null =>
@@ -234,9 +218,17 @@ const resolveGaitId = (
   span: SourceSpan,
 ): string | null => {
   const prop = map.get(role);
-  const explicit = prop ? nameValue(prop.value) : null;
-  if (explicit === 'none') return null;
-  const id = explicit ?? GAIT_DEFAULT_IDS[role];
+  const id = prop === undefined ? GAIT_DEFAULT_IDS[role] : nameValue(prop.value);
+  if (id === null) {
+    context.issue(
+      state.path,
+      prop?.span ?? span,
+      'asset.invalid-property',
+      `Gait role ${role} must name a rig ${kind} or none.`,
+    );
+    return null;
+  }
+  if (id === 'none') return null;
   if (known[id] === undefined) {
     const origin = prop ? `maps to` : `defaults to`;
     context.issue(
@@ -283,21 +275,20 @@ export const resolveGaitMapping = (
 };
 
 /** Footstep cue anchors must name a rig anchor or joint. */
-export const checkGaitAnchors = (
+export const checkGaitAnchor = (
   context: AssemblyContext,
   state: AssemblyState,
   rig: TypedRigContract,
-  anchors: { readonly left?: string; readonly right?: string },
+  side: 'left' | 'right',
+  anchor: string | undefined,
   span: SourceSpan,
 ): void => {
-  for (const side of ['left', 'right'] as const) {
-    const id = anchors[side] ?? GAIT_DEFAULT_FOOT_ANCHORS[side];
-    if (rig.anchors[id] !== undefined || rig.joints[id] !== undefined) continue;
-    context.issue(
-      state.path,
-      span,
-      'asset.invalid-property',
-      `Gait ${side}_foot_anchor "${id}" is not a rig anchor or joint.`,
-    );
-  }
+  const id = anchor ?? GAIT_DEFAULT_FOOT_ANCHORS[side];
+  if (rig.anchors[id] !== undefined || rig.joints[id] !== undefined) return;
+  context.issue(
+    state.path,
+    span,
+    'asset.invalid-property',
+    `Gait ${side}_foot_anchor "${id}" is not a rig anchor or joint.`,
+  );
 };

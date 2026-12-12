@@ -1,3 +1,4 @@
+import { createCameraLookup, type DirectoryResources } from './resources';
 import { AUDIO_POLICY } from '@ashfox/audio-core';
 import { compareText } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../canonicalJson';
@@ -75,7 +76,7 @@ export interface DirectoryWorldExtension<
     files: readonly DirectoryFile[],
     filesByPath: Files,
     output: EntryOutput<NonWorldDirectoryProduct | TWorld>,
-    cache?: DirectoryWorkspaceCache,
+    resources: DirectoryResources,
   ) => ReturnType<typeof compileModels>;
 }
 
@@ -98,7 +99,7 @@ const runEntryLoop = <
   packages: DirectoryWorkspace['packages'],
   filesByPath: Files,
   evaluateStructureAudit: StructureAuditEvaluator,
-  cache: DirectoryWorkspaceCache | undefined,
+  resources: DirectoryResources,
   settings: AshfoxSettingsOverride | undefined,
   worldCompiler?: DomainEntryCompiler<'world', TProduct>,
 ): EntryOutput<TProduct> | DirectoryFailure => {
@@ -115,7 +116,7 @@ const runEntryLoop = <
     filesByPath,
     evaluateStructureAudit,
     output.nonModelPaths,
-    cache,
+    resources,
     settings,
   );
   for (const e of entries) {
@@ -236,7 +237,16 @@ export const prepareWorkspaceInputs = (
     cache,
   );
   const failure = checkDirectoryModularity(effectiveFiles);
-  return { failure, config, effectiveSettings, effectiveFiles, filesByPath, entries, cache };
+  return {
+    failure,
+    config,
+    effectiveSettings,
+    effectiveFiles,
+    filesByPath,
+    entries,
+    cache,
+    cameraFor: createCameraLookup(),
+  };
 };
 
 export const compileDirectoryCore = <
@@ -260,13 +270,13 @@ export const compileDirectoryCore = <
     config.packages,
     filesByPath,
     evaluateStructureAudit,
-    cache,
+    prep,
     effectiveSettings,
     worldExtension?.compiler,
   );
   if ('ok' in output) return output;
   const compileEntryModels = worldExtension?.compileModels ?? compileModels;
-  const modelFailure = compileEntryModels(config, effectiveFiles, filesByPath, output, cache);
+  const modelFailure = compileEntryModels(config, effectiveFiles, filesByPath, output, prep);
   if (modelFailure) return modelFailure;
   const productsByEntry = new Map(output.products.map((p) => [entryKey(p.entry), p]));
   directoryCompilationExportsCheck(
