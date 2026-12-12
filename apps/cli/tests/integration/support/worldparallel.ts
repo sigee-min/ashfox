@@ -3,8 +3,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { Snapshot } from '@ashfox/asset-build';
 import { compileWorld, publishReadonly, type WorldGltfBundle } from '@ashfox/engine-core';
+import type { Snapshot } from '../../../../../packages/asset-build/src/bundle/contract';
 import { resolveStdLibraryFiles } from '../../../../../packages/asset-build/src/node/stdlib';
 
 export const PARALLEL_JOBS = String(os.availableParallelism());
@@ -65,9 +65,8 @@ export const readWorldSource = (file: string): string | undefined => {
   if (kit !== undefined) return kit;
   const stub = STRUCTURES.find(({ name }) => file === `assets/structures/${name}.ashfox`);
   if (stub) return stub.source;
-  return file.startsWith('library/std/')
-    ? fs.readFileSync(path.join(REPO_ROOT, file), 'utf8')
-    : undefined;
+  if (!file.startsWith('library/std/')) return undefined;
+  return fs.readFileSync(path.join(REPO_ROOT, file), 'utf8');
 };
 
 export const MULTI_CHUNK_WORLD = `ashfox 1
