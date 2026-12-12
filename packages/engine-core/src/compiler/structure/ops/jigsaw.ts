@@ -391,6 +391,9 @@ export const resolvePaletteEntry = (
   return { state: entry.fallback, assetAlias: `${targetOwner}#${entry.alias}` };
 };
 
+export const isEmptyWrite = (blockState: VoxelWrite) =>
+  blockState === CARVED_AIR || blockState === 'minecraft:air';
+
 export const putVoxel = (
   state: EvalState,
   ownerPath: string,
@@ -407,7 +410,7 @@ export const putVoxel = (
   const index = (y * d + z) * w + x;
   // A carve only reserves space against foliage until the next write.
   state.carvedAir[index] = blockState === CARVED_AIR ? 1 : 0;
-  if (blockState === CARVED_AIR || blockState === 'minecraft:air') {
+  if (isEmptyWrite(blockState)) {
     state.voxels[index] = 0;
     state.customTags[index] = null;
     if (protectAir) state.protectedAir[index] = 1;

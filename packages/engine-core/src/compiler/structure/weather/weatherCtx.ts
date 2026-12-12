@@ -21,6 +21,7 @@ export interface WeatheringContext {
     ownerPath: string,
     pos: IntVec3,
   ) => { readonly state: string; readonly assetAlias: string | null };
+  readonly isEmptyWrite: (state: string) => boolean;
   readonly put: (x: number, y: number, z: number, state: string, assetAlias: string | null) => void;
   readonly recordBreach?: (x: number, y: number, z: number) => void;
 }

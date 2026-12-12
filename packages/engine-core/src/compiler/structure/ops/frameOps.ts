@@ -12,7 +12,7 @@ import {
   type EvalState,
   type FrameTransform,
 } from '../weather/weathering';
-import { buildSocketMeta, putVoxel, resolvePaletteEntry } from './jigsaw';
+import { buildSocketMeta, isEmptyWrite, putVoxel, resolvePaletteEntry } from './jigsaw';
 import { isInsideAnyRoom } from '../gridQuery';
 import { canPlaceRoofCell, emitJettyApronAndCorbels, recordRoofMaxY } from './massing';
 import type { RoofVoxelAccess } from '../roof/roofTypes';
@@ -152,6 +152,7 @@ export const runWeatherAndSocketOp = (
         customTags: state.customTags,
         ownerPath,
         resolve: (k, o, p) => resolvePaletteEntry(state, k, o, p),
+        isEmptyWrite,
         put: (x, y, z, s, a) => putVoxel(state, ownerPath, [x, y, z], s, a),
         recordBreach: (x, y, z) => state.intentionalBreaches.push([x, y, z]),
       },

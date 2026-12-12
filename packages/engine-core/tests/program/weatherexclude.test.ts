@@ -69,6 +69,7 @@ const weather = (
       roofCells: [],
       ownerPath: 'weather.ashfox',
       resolve: (state) => ({ state, assetAlias: null }),
+      isEmptyWrite: (state) => states.indexOf(state) === 0,
       put: (x, y, z, state) => {
         assert.ok(x >= 0 && x < w && y >= 0 && y < h && z >= 0 && z < d);
         if (!states.includes(state)) states.push(state);
