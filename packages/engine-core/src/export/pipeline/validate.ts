@@ -1,6 +1,7 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { ExportFormatProfile } from '../../model/exportFormat';
 import {
+  adaptCanonicalProjectForExport,
   adaptProjectForExport,
   canonicalProjectFromExportAdapter,
   type ExportAdaptedDocument,
@@ -15,12 +16,13 @@ import { ProjectExportError } from '../contract';
 import type { ExportPreset } from '../compatibility';
 import { exportPresetForProfile } from '../compatibility/target';
 import type { ProjectAnimationCapabilityReport } from '../../animation/capability/types';
-import { snapshotExportData } from './dataSnapshot';
+import type { ProjectDocument } from '../../model';
+import { snapshotSealedDocument, snapshotExportData } from './dataSnapshot';
 import { snapshotExportTargetDocument } from './profileSnapshot';
 import { snapshotAssetProject } from './projectSnapshot';
 
-interface ExportTargetValidation {
-  profileId: ExportFormatProfile['id'];
+interface ExportTargetValidation<TProfileId extends ExportFormatProfile['id']> {
+  profileId: TProfileId;
   errorMessage: string;
 }
 
@@ -32,22 +34,14 @@ interface ValidatedExportTarget<TProfileId extends ExportFormatProfile['id']> {
 }
 
 interface AdaptedExportValidationResult extends ValidationReport {
-  snapshot: ExportAdaptedDocument;
   animationCapabilities: ProjectAnimationCapabilityReport;
 }
 
-/**
- * Validate one delivery target without compiling or materializing artifact
- * bytes. The returned report is a read-only preflight for application
- * inspection; exporters still perform their own sealed validation before
- * emitting a bundle.
- */
 const validateAdaptedExportTarget = (
-  adapted: ExportAdaptedDocument,
-  snapshotErrorMessage: string,
+  snapshot: ExportAdaptedDocument,
+  canonical: ProjectDocument,
 ): AdaptedExportValidationResult => {
-  const snapshot = snapshotExportTargetDocument(adapted, snapshotErrorMessage);
-  const canonicalReport = validateProjectDocument(canonicalProjectFromExportAdapter(snapshot));
+  const canonicalReport = validateProjectDocument(canonical);
   const adapterContext = createValidationContext();
   const animationCapabilities = validateFormatProfile(snapshot, adapterContext.add);
   const findings = [...canonicalReport.findings, ...adapterContext.findings].sort(
@@ -56,7 +50,6 @@ const validateAdaptedExportTarget = (
   return {
     valid: !findings.some((finding) => finding.severity === 'error'),
     findings,
-    snapshot,
     animationCapabilities,
   };
 };
@@ -72,10 +65,11 @@ export function validateAssetProjectExportTarget(
     );
   const snapshot = snapshotAssetProject(project);
   const adapted = adaptProjectForExport(snapshot.document, adapter);
-  const report = validateAdaptedExportTarget(
+  const target = snapshotExportTargetDocument(
     adapted,
     'Export target preflight could not snapshot the target contract.',
   );
+  const report = validateAdaptedExportTarget(target, canonicalProjectFromExportAdapter(target));
   return {
     valid: report.valid,
     findings: report.findings,
@@ -84,7 +78,9 @@ export function validateAssetProjectExportTarget(
 
 const validatedTargetPreset = new WeakMap<object, ExportPreset>();
 
-const validationTargetData = (value: ExportTargetValidation): ExportTargetValidation => {
+const validationTargetData = <TProfileId extends ExportFormatProfile['id']>(
+  value: ExportTargetValidation<TProfileId>,
+): ExportTargetValidation<TProfileId> => {
   if (
     typeof value !== 'object' ||
     value === null ||
@@ -113,7 +109,7 @@ const validationTargetData = (value: ExportTargetValidation): ExportTargetValida
   )
     throw new TypeError('Export validation target must contain own enumerable data fields.');
   return Object.freeze({
-    profileId: profileId.value as ExportFormatProfile['id'],
+    profileId: profileId.value as TProfileId,
     errorMessage: errorMessage.value,
   });
 };
@@ -130,11 +126,19 @@ export const assertValidatedExportTargetDocument = (
 
 export const validateExportTarget = <TProfileId extends ExportFormatProfile['id']>(
   document: ExportAdaptedDocument,
-  target: ExportTargetValidation & { profileId: TProfileId },
+  target: ExportTargetValidation<TProfileId>,
 ): ValidatedExportTarget<TProfileId> => {
   const requested = validationTargetData(target);
-  const report = validateAdaptedExportTarget(document, requested.errorMessage);
-  const snapshot = report.snapshot;
+  const snapshot = snapshotExportTargetDocument(document, requested.errorMessage);
+  return validateOwnedTarget(snapshot, canonicalProjectFromExportAdapter(snapshot), requested);
+};
+
+const validateOwnedTarget = <TProfileId extends ExportFormatProfile['id']>(
+  snapshot: ExportAdaptedDocument,
+  canonical: ProjectDocument,
+  requested: ExportTargetValidation<TProfileId>,
+): ValidatedExportTarget<TProfileId> => {
+  const report = validateAdaptedExportTarget(snapshot, canonical);
   const findings = report.findings;
   const valid = report.valid;
   const preset = exportPresetForProfile(snapshot.formatProfile);
@@ -153,4 +157,22 @@ export const validateExportTarget = <TProfileId extends ExportFormatProfile['id'
     findings,
     animationCapabilities,
   };
+};
+
+export const gltfValidationTarget = Object.freeze({
+  profileId: 'gltf.2',
+  errorMessage: 'glTF 2.0 export validation failed.',
+} as const);
+
+/** The GLB view adds only an engine-created profile to the detached canonical graph. */
+export const validateStructureGltfTarget = (input: ProjectDocument, modelPath: string) => {
+  const canonical = snapshotSealedDocument(
+    input,
+    'structure.document',
+    'Structure document snapshot failed.',
+  );
+  const adapted = adaptCanonicalProjectForExport(canonical, { target: 'glb', modelPath });
+  Object.freeze(adapted.formatProfile);
+  const validation = validateOwnedTarget(Object.freeze(adapted), canonical, gltfValidationTarget);
+  return { canonical, validation };
 };
