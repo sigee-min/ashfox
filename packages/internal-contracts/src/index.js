@@ -35,6 +35,7 @@ const {
   skipAshfoxSpace,
 } = require('./lexical');
 const { parseDesignExpr } = require('./designParse');
+const { createDeclarationReader } = require('./declSchema');
 const { crc32 } = require('./crc32');
 const { forEachPixelFontDot } = require('./pixelFont');
 const { MIME_BY_EXT, escapeHtml, mimeTypeForPath } = require('./http');
@@ -339,8 +340,9 @@ const suggestClosest = (input, candidates, maxDistance = 2) => {
 const deterministicZipEntries = (entries, options) =>
   buildDeterministicZipEntries(entries, compareText, options);
 
+const readDeclaration = createDeclarationReader(damerauLevenshtein);
+
 module.exports = {
-  readDeclaration: require('./declSchema').createDeclarationReader(damerauLevenshtein),
   DETERMINISTIC_ZIP_MTIME,
   ASHFOX_LANGUAGE_KEYWORDS,
   ASHFOX_TOP_KINDS,
@@ -406,6 +408,7 @@ module.exports = {
   readAshfoxIdent,
   readAshfoxString,
   readAshfoxUnitSuffix,
+  readDeclaration,
   renderWaveformSvg,
   resolveCrossModuleDesigns,
   resolveDesignFields,
