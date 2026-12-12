@@ -7,6 +7,7 @@ import {
 } from '@ashfox/engine-core/exports/worldSdk';
 import {
   type AshfoxWorldStateMeta,
+  type AshfoxWorldChunkMeta,
   applyWorldInitialLod0,
   attachFloraWindHook,
   bindHorizonTiles,
@@ -35,6 +36,7 @@ const MAX_CHUNKS_PER_FRAME = 2;
 
 /** Render-core view of a manifest validated by the canonical `readWorldManifest` wire schema. */
 interface WorldManifestDoc extends WorldManifestWire {
+  readonly chunks: readonly Pick<AshfoxWorldChunkMeta, 'cx' | 'cz' | 'boxColliders'>[];
   readonly playableBounds?: {
     readonly min: readonly [number, number, number];
     readonly max: readonly [number, number, number];

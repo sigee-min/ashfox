@@ -31,6 +31,7 @@ export interface WorldShot extends Omit<WorldObservationPayload, 'manifestUrl' |
   readonly height: number;
   /** Test-only control frame hides world life while preserving the scene and camera. */
   readonly withoutLife?: boolean;
+  readonly withoutRain?: boolean;
 }
 
 const SHOT_BROWSERS = Math.max(1, Math.floor(os.availableParallelism() / 2));
@@ -149,7 +150,7 @@ export const auditLifeShadow = async (
 /** Renders one shot in a started browser against the shared world and structure servers. */
 export const renderShot = async (
   browser: Pick<ChromeRenderer, 'evaluate'>,
-  { width, height, withoutLife = false, ...view }: WorldShot,
+  { width, height, withoutLife = false, withoutRain = false, ...view }: WorldShot,
   servers: { readonly manifestUrl: string; readonly structures: Record<string, string> },
   lifeShadow: boolean,
   atlasAudit = false,
@@ -157,7 +158,7 @@ export const renderShot = async (
   if (lifeShadow) await auditLifeShadow(browser, servers.manifestUrl);
   const payload: WorldObservationPayload = { ...view, ...servers };
   const frame = (await browser.evaluate(
-    `WorldTextureTest.renderWorldObservation(${JSON.stringify(payload)}, ${width}, ${height}, ${withoutLife}, ${atlasAudit})`,
+    `WorldTextureTest.renderWorldObservation(${JSON.stringify(payload)}, ${width}, ${height}, ${withoutLife}, ${atlasAudit}, ${withoutRain})`,
   )) as { readonly data?: unknown };
   assert.ok(typeof frame?.data === 'string', 'world render must return PNG data');
   return Buffer.from(frame.data, 'base64');
