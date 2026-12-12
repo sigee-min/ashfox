@@ -6,30 +6,26 @@ import type {
 import type { VfxSourceUnit } from '../../project/vfx/contract';
 import { type VfxParamEnv } from '../../project/vfx/expr';
 import type { VfxDeclaration } from '../../project/vfx/keys';
-import { readPaletteBlockWithEnv } from '../../project/vfx/source';
 import type { VfxPalette } from '../../vfx/contract';
 
-/** Cross-module lookup tables of exported VFX designs, palettes, elements, emitters, and recipes. */
-export interface VfxModuleIndex {
-  readonly palettes: Map<string, VfxPalette>;
-  readonly palettesByOwner: Map<string, Map<string, VfxPalette>>;
-  readonly deferredPalettesByOwner: Map<string, Map<string, VfxPalette>>;
-  readonly paramsByAlias: Map<string, Readonly<Record<string, AshfoxExpr>>>;
-  readonly designEnv: Map<string, AshfoxExpr>;
-  readonly designEnvsByOwner: Map<string, ReadonlyMap<string, AshfoxExpr>>;
-  readonly elements: Map<
-    string,
-    { readonly alias: string; readonly ownerPath: string; readonly block: AshfoxNamedBlock }
-  >;
-  readonly emitters: Map<
-    string,
-    { readonly alias: string; readonly ownerPath: string; readonly block: AshfoxNamedBlock }
-  >;
-  readonly recipes: Map<
-    string,
-    { readonly alias: string; readonly ownerPath: string; readonly block: AshfoxNamedBlock }
-  >;
+export interface VfxScope {
+  readonly path: string;
+  readonly unit: VfxSourceUnit;
+  readonly imports: ReadonlyMap<string, string>;
+  readonly designs: VfxParamEnv;
+  readonly palettes: ReadonlyMap<string, VfxPalette>;
 }
+
+export type VfxModuleIndex = ReadonlyMap<string, VfxScope>;
+
+/** A qualified name crosses one import edge in its declaring unit. */
+export const resolveExport = (idx: VfxModuleIndex, owner: string, ref: string) => {
+  const scope = idx.get(owner)!;
+  const dot = ref.indexOf('.');
+  if (dot < 0) return { scope, name: ref };
+  const path = scope.imports.get(ref.slice(0, dot));
+  return path === undefined ? undefined : { scope: idx.get(path)!, name: ref.slice(dot + 1) };
+};
 
 /** Keep both source bodies intact until the domain reader knows the concrete schema. */
 export const inheritVfx = (
@@ -48,19 +44,8 @@ export const inheritVfx = (
 });
 
 /** Builds a parameter environment combining owner design values, module defaults, and overrides. */
-export const envForOwner = (
-  idx: VfxModuleIndex,
-  alias: string,
-  ownerPath: string,
-  extra?: ReadonlyMap<string, AshfoxExpr>,
-): VfxParamEnv => {
-  const merged = new Map<string, AshfoxExpr>();
-  const ownerDesign = idx.designEnvsByOwner.get(ownerPath);
-  if (ownerDesign) for (const [k, v] of ownerDesign) merged.set(k, v);
-  for (const [k, v] of Object.entries(idx.paramsByAlias.get(alias) ?? {})) merged.set(k, v);
-  if (extra) for (const [k, v] of extra) merged.set(k, v);
-  return merged;
-};
+export const envForOwner = (scope: VfxScope, extra: ReadonlyMap<string, AshfoxExpr>): VfxParamEnv =>
+  new Map([...scope.designs, ...Object.entries(scope.unit.params), ...extra]);
 
 /** Replaces qualified design path references in an expression with resolved design values. */
 export const substituteExprDesigns = (
@@ -160,76 +145,4 @@ export const buildDesignPalette = (
     edge: edge.value,
     smoke: smoke?.kind === 'color' ? smoke.value : '#22242c',
   };
-};
-
-const registerDesignPalette = (
-  designName: string,
-  fields: Readonly<Record<string, AshfoxExpr>>,
-  prefix: string,
-  idx: VfxModuleIndex,
-): void => {
-  const key = `${prefix}${designName}`;
-  const pal = buildDesignPalette(fields, key);
-  if (!pal) return;
-  idx.palettes.set(key, pal);
-  if (!idx.palettes.has(designName)) idx.palettes.set(designName, pal);
-};
-
-const indexUnitDesigns = (unit: VfxSourceUnit, idx: VfxModuleIndex, aliasPrefix?: string): void => {
-  const prefix = aliasPrefix ? `${aliasPrefix}.` : '';
-  for (const [designName, fields] of Object.entries(unit.designs ?? {})) {
-    for (const [field, expr] of Object.entries(fields)) {
-      idx.designEnv.set(`${prefix}${designName}.${field}`, expr);
-    }
-    registerDesignPalette(designName, fields, prefix, idx);
-  }
-};
-
-/** Evaluates deferred palette blocks against a resolved design environment and indexes them. */
-export const resolveVfxDeferredPalettes = (
-  unit: VfxSourceUnit,
-  entryPath: string,
-  idx: VfxModuleIndex,
-  aliasPrefix?: string,
-  designEnv: VfxParamEnv = idx.designEnv,
-): void => {
-  const ownerDeferred = idx.deferredPalettesByOwner.get(entryPath) ?? new Map<string, VfxPalette>();
-  idx.deferredPalettesByOwner.set(entryPath, ownerDeferred);
-  for (const [name, block] of Object.entries(unit.paletteBlocks ?? {})) {
-    const pal = readPaletteBlockWithEnv(block, entryPath, designEnv);
-    ownerDeferred.set(name, pal);
-    const key = aliasPrefix ? `${aliasPrefix}.${name}` : name;
-    idx.palettes.set(key, pal);
-    if (!aliasPrefix || !idx.palettes.has(name)) idx.palettes.set(name, pal);
-  }
-};
-
-/** Indexes a VFX source unit's exported params, designs, palettes, elements, emitters, and recipes. */
-export const indexUnitExports = (
-  unit: VfxSourceUnit,
-  idx: VfxModuleIndex,
-  aliasPrefix?: string,
-  ownerPath = '',
-): void => {
-  if (aliasPrefix) idx.paramsByAlias.set(aliasPrefix, unit.params);
-  indexUnitDesigns(unit, idx, aliasPrefix);
-  for (const [name, pal] of Object.entries(unit.palettes)) {
-    const key = aliasPrefix ? `${aliasPrefix}.${name}` : name;
-    idx.palettes.set(key, pal);
-    if (!idx.palettes.has(name)) idx.palettes.set(name, pal);
-  }
-  const register = <T>(
-    map: Map<string, { readonly alias: string; readonly ownerPath: string; readonly block: T }>,
-    items: Readonly<Record<string, T>>,
-  ) => {
-    for (const [name, block] of Object.entries(items)) {
-      const alias = aliasPrefix ?? '';
-      const key = aliasPrefix ? `${aliasPrefix}.${name}` : name;
-      map.set(key, { alias, ownerPath, block });
-      if (!map.has(name)) map.set(name, { alias, ownerPath, block });
-    }
-  };
-  register(idx.elements, unit.elementBlocks);
-  register(idx.emitters, unit.emitterBlocks);
-  register(idx.recipes, unit.recipeBlocks);
 };

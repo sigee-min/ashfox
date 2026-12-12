@@ -5,7 +5,7 @@ import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/desi
 import { isVirtualLibrarySpecifier, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { VfxInputError, type VfxSourceUnit } from '../../project/vfx/contract';
 import { asName, VFX_HEX, type VfxParamEnv } from '../../project/vfx/expr';
-import { parseVfxSource } from '../../project/vfx/source';
+import { parseVfxSource, readPaletteBlockWithEnv } from '../../project/vfx/source';
 import { auditVfx } from '../../vfx/audit';
 import { preflightVfxTextureBudget } from '../../vfx/texBudget';
 import { compileVfxRecipe, findVfxEmitterTimingIssue } from '../../vfx/compile';
@@ -13,12 +13,7 @@ import type { CompiledVfx, VfxPalette, VfxRecipe } from '../../vfx/contract';
 import { VFX_PALETTES } from '../../vfx/presets';
 import { lowerBedrockParticles, type BedrockParticlePack } from '../../vfx/bedrock';
 import { emitVfxRuntimeSpec, type VfxRuntimeSpec } from '../../vfx/specEmit';
-import {
-  buildDesignPalette,
-  indexUnitExports,
-  resolveVfxDeferredPalettes,
-  type VfxModuleIndex,
-} from './vfxIndex';
+import { buildDesignPalette, type VfxScope, resolveExport, type VfxModuleIndex } from './vfxIndex';
 import { assembleVfxRecipeFromGraph } from './vfxResolve';
 
 interface CompiledVfxBundle {
@@ -44,7 +39,7 @@ const resolveImportPath = (ownerPath: string, specifier: string): string => {
 
 const unitDesignEnv = (
   unit: VfxSourceUnit,
-  unitPath: string,
+  imports: ReadonlyMap<string, string>,
   unitsByPath: ReadonlyMap<string, VfxSourceUnit>,
 ): Map<string, AshfoxExpr> => {
   const env = new Map<string, AshfoxExpr>();
@@ -53,98 +48,59 @@ const unitDesignEnv = (
       env.set(`${designName}.${field}`, expr);
     }
   }
-  for (const imp of unit.imports) {
-    const target = unitsByPath.get(resolveImportPath(unitPath, imp.path));
+  for (const [alias, path] of imports) {
+    const target = unitsByPath.get(path);
     for (const [designName, fields] of Object.entries(target?.designs ?? {})) {
       for (const [field, expr] of Object.entries(fields)) {
-        env.set(`${imp.alias}.${designName}.${field}`, expr);
+        env.set(`${alias}.${designName}.${field}`, expr);
       }
     }
   }
   return env;
 };
 
-const registerUnitPalettesInto = (
-  unit: VfxSourceUnit,
-  unitPath: string,
-  prefix: string,
-  out: Map<string, VfxPalette>,
-  deferredByOwner: ReadonlyMap<string, ReadonlyMap<string, VfxPalette>>,
-): void => {
-  for (const [designName, fields] of Object.entries(unit.designs ?? {})) {
-    const key = `${prefix}${designName}`;
-    const pal = buildDesignPalette(fields, key);
-    if (pal) out.set(key, pal);
-  }
-  for (const [name, pal] of Object.entries(unit.palettes)) out.set(`${prefix}${name}`, pal);
-  for (const [name, pal] of deferredByOwner.get(unitPath) ?? []) {
-    out.set(`${prefix}${name}`, pal);
-  }
-};
-
-const populateUnitOwnerPalettes = (
-  unit: VfxSourceUnit,
-  unitPath: string,
-  unitsByPath: ReadonlyMap<string, VfxSourceUnit>,
-  idx: VfxModuleIndex,
-): void => {
-  const out = new Map<string, VfxPalette>();
-  registerUnitPalettesInto(unit, unitPath, '', out, idx.deferredPalettesByOwner);
-  for (const imp of unit.imports) {
-    const targetPath = resolveImportPath(unitPath, imp.path);
-    const target = unitsByPath.get(targetPath);
-    if (!target) continue;
-    registerUnitPalettesInto(target, targetPath, `${imp.alias}.`, out, idx.deferredPalettesByOwner);
-  }
-  idx.palettesByOwner.set(unitPath, out);
-};
-
-interface CollectedVfxEntry {
-  readonly path: string;
-  readonly aliasPrefix?: string;
-}
-
 const collectModules = (
   entryPath: string,
+  unit: VfxSourceUnit,
   files: ReadonlyMap<string, DirectoryFile>,
   paths: Set<string>,
-  seen: Set<string>,
-  unitsByPath: Map<string, VfxSourceUnit>,
-  preOrder: CollectedVfxEntry[],
-  postOrder: CollectedVfxEntry[],
-  parsed: Map<string, VfxSourceUnit> | undefined,
-  aliasPrefix?: string,
-): void => {
-  if (seen.has(entryPath)) return;
-  seen.add(entryPath);
-  paths.add(entryPath);
-  const file = files.get(entryPath);
-  if (!file) {
-    throw new VfxInputError({
-      code: 'vfx.import',
-      file: entryPath,
-      pointer: 'import',
-      expected: 'existing VFX module file',
-      actual: 'missing',
-    });
+  parsed?: Map<string, VfxSourceUnit>,
+) => {
+  const bindings = new Map<string, ReadonlyMap<string, string>>();
+  const units = new Map([[entryPath, unit]]);
+  // Map iteration includes newly discovered paths. Each source is parsed only once.
+  for (const [owner, source] of units) {
+    const imports = new Map<string, string>();
+    for (const imp of source.imports) {
+      if (imports.has(imp.alias)) {
+        throw new VfxInputError({
+          code: 'vfx.import',
+          file: owner,
+          pointer: 'import',
+          expected: 'unique import alias',
+          actual: imp.alias,
+        });
+      }
+      imports.set(imp.alias, resolveImportPath(owner, imp.path));
+    }
+    bindings.set(owner, imports);
+    for (const path of imports.values()) {
+      if (units.has(path)) continue;
+      const file = files.get(path);
+      if (!file) {
+        throw new VfxInputError({
+          code: 'vfx.import',
+          file: path,
+          pointer: 'import',
+          expected: 'existing VFX module file',
+          actual: 'missing',
+        });
+      }
+      paths.add(path);
+      units.set(path, readUnit(parsed, parseVfxSource, file.source, path));
+    }
   }
-  const unit = readUnit(parsed, parseVfxSource, file.source, entryPath);
-  unitsByPath.set(entryPath, unit);
-  preOrder.push({ path: entryPath, aliasPrefix });
-  for (const imp of unit.imports) {
-    collectModules(
-      resolveImportPath(entryPath, imp.path),
-      files,
-      paths,
-      seen,
-      unitsByPath,
-      preOrder,
-      postOrder,
-      parsed,
-      imp.alias,
-    );
-  }
-  postOrder.push({ path: entryPath, aliasPrefix });
+  return { units, bindings };
 };
 
 const resolveVfxGraphDesigns = (unitsByPath: Map<string, VfxSourceUnit>): void => {
@@ -181,47 +137,35 @@ const createModuleIndex = (
   paths: Set<string>,
   parsed?: Map<string, VfxSourceUnit>,
 ): VfxModuleIndex => {
-  const idx: VfxModuleIndex = {
-    palettes: new Map<string, VfxPalette>(Object.entries(VFX_PALETTES)),
-    palettesByOwner: new Map(),
-    deferredPalettesByOwner: new Map(),
-    paramsByAlias: new Map(),
-    designEnv: new Map(),
-    designEnvsByOwner: new Map(),
-    elements: new Map(),
-    emitters: new Map(),
-    recipes: new Map(),
-  };
-  const unitsByPath = new Map<string, VfxSourceUnit>([[entryPath, unit]]);
-  const preOrder: CollectedVfxEntry[] = [{ path: entryPath }];
-  const postOrder: CollectedVfxEntry[] = [];
-  const seen = new Set<string>([entryPath]);
-  for (const imp of unit.imports) {
-    collectModules(
-      resolveImportPath(entryPath, imp.path),
-      files,
-      paths,
-      seen,
-      unitsByPath,
-      preOrder,
-      postOrder,
-      parsed,
-      imp.alias,
-    );
+  const { units, bindings } = collectModules(entryPath, unit, files, paths, parsed);
+  resolveVfxGraphDesigns(units);
+  const scopes = new Map<string, VfxScope>();
+  for (const [path, source] of units) {
+    const imports = bindings.get(path)!;
+    const designs = unitDesignEnv(source, imports, units);
+    const palettes = new Map(Object.entries(source.palettes));
+    for (const [name, block] of Object.entries(source.paletteBlocks ?? {})) {
+      palettes.set(name, readPaletteBlockWithEnv(block, path, designs));
+    }
+    scopes.set(path, { path, unit: source, imports, designs, palettes });
   }
-  postOrder.push({ path: entryPath });
-  resolveVfxGraphDesigns(unitsByPath);
-  for (const { path, aliasPrefix } of preOrder) {
-    indexUnitExports(unitsByPath.get(path)!, idx, aliasPrefix, path);
-  }
-  for (const { path, aliasPrefix } of postOrder) {
-    const resolvedUnit = unitsByPath.get(path)!;
-    const ownerDesignEnv = unitDesignEnv(resolvedUnit, path, unitsByPath);
-    idx.designEnvsByOwner.set(path, ownerDesignEnv);
-    resolveVfxDeferredPalettes(resolvedUnit, path, idx, aliasPrefix, ownerDesignEnv);
-    populateUnitOwnerPalettes(resolvedUnit, path, unitsByPath, idx);
-  }
-  return idx;
+  return scopes;
+};
+
+const presets = new Map(Object.entries(VFX_PALETTES));
+const paletteForOwner = (
+  idx: VfxModuleIndex,
+  owner: string,
+  ref: string,
+): VfxPalette | undefined => {
+  const target = resolveExport(idx, owner, ref);
+  if (!target) return undefined;
+  const { scope, name } = target;
+  const palette = scope.palettes.get(name);
+  if (palette) return palette;
+  const fields = scope.unit.designs?.[name];
+  const design = fields && buildDesignPalette(fields, ref);
+  return design || (!ref.includes('.') ? presets.get(ref) : undefined);
 };
 
 const lookupPalette = (
@@ -243,10 +187,7 @@ const lookupPalette = (
       actual: 'missing',
     });
   }
-  const ownerPalettes = idx.palettesByOwner.get(paletteOwner);
-  const resolved =
-    ownerPalettes?.get(paletteRef) ??
-    (!paletteRef.includes('.') ? idx.palettes.get(paletteRef) : undefined);
+  const resolved = paletteForOwner(idx, paletteOwner, paletteRef);
   if (!resolved) {
     throw new VfxInputError({
       code: 'vfx.palette',
@@ -279,8 +220,7 @@ const defaultVfxFallbackPalette = (
 ): VfxPalette | null => {
   const firstDeferredName = Object.keys(unit.paletteBlocks ?? {})[0];
   const firstDeferredPalette = firstDeferredName
-    ? (idx.palettesByOwner.get(entryPath)?.get(firstDeferredName) ??
-      idx.palettes.get(firstDeferredName))
+    ? idx.get(entryPath)!.palettes.get(firstDeferredName)
     : undefined;
   return unit.recipe?.palette ?? Object.values(unit.palettes)[0] ?? firstDeferredPalette ?? null;
 };
