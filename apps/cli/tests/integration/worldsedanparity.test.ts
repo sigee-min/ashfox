@@ -19,7 +19,7 @@ world sedan_vale {
 ${SEDAN_POIS}
 }`;
 
-assertBundleParity('sedan_vale', WORLD_WITH_SEDAN)
+assertBundleParity('sedan_vale', WORLD_WITH_SEDAN, [])
   .then((artifacts) => {
     const hasSedanGroup = artifacts.some((artifact) => {
       if (!artifact.path.endsWith('.glb')) return false;

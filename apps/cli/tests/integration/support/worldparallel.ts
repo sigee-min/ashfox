@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import {
-  livestockEntries,
   livestockFiles,
   livestockImports,
 } from '../../../../../packages/engine-core/tests/support/livestock';
@@ -218,9 +217,8 @@ export const assertBundlesBitIdentical = (
   }
 };
 
-export const makeWorldSnapshot = (name: string, source: string): Snapshot => {
-  const props = loadShowcasePropWorkspace(livestockEntries.map((e) => e.name));
-  const configuration = JSON.stringify({
+const worldConfiguration = (name: string, props: ReturnType<typeof loadShowcasePropWorkspace>) =>
+  JSON.stringify({
     format: 'ashfox-workspace',
     version: 2,
     name,
@@ -270,6 +268,14 @@ export const makeWorldSnapshot = (name: string, source: string): Snapshot => {
       },
     ],
   });
+
+export const makeWorldSnapshot = (
+  name: string,
+  source: string,
+  extraModels: readonly string[],
+): Snapshot => {
+  const props = loadShowcasePropWorkspace(extraModels);
+  const configuration = worldConfiguration(name, props);
   return {
     input: '.ashfoxworkspace',
     root: os.tmpdir(),
