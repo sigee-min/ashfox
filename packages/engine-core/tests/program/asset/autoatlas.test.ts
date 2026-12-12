@@ -141,3 +141,128 @@ const tooSmall = compileSingle(
   ),
 );
 assert.equal(tooSmall.ok, false);
+
+const pairedSource = (edge: number) =>
+  autoPackedSource('normal')
+    .replace(
+      '  component Body {',
+      `  surface contract Trim {
+  chart panel flat { coverage = opaque; }
+  material = opaque;
+}
+surface trim: Trim {
+  material = opaque;
+  texture trim_tex {
+    background = bg; background_alpha = 255;
+    palette { bg = #101010; stripe = (#402010, #804020, #c06030); }
+    chart panel flat { fill = stripe; }
+    grain clustered { seed = 11; }
+    tone voxel;
+  }
+}
+component Body {`,
+    )
+    .replace(
+      'requires surface skin: Skin;',
+      'requires surface skin: Skin; requires surface border: Trim;',
+    )
+    .replace(
+      'plane crest {',
+      `plane panel { origin = (0u, 10u, 0u); size = (${edge}u, ${edge}u); u_axis = (1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = border.panel; }
+plane crest {`,
+    )
+    .replace('skin = coat;', 'skin = coat; border = trim;');
+
+const observeAtlas = (source: string) => {
+  const raster: typeof import('../../../src/textures/textureRecipe/raster') = require('../../../src/textures/textureRecipe/raster');
+  const png: typeof import('../../../src/textures/textureRecipe/png') = require('../../../src/textures/textureRecipe/png');
+  const binding: typeof import('../../../src/compiler/program/asset/textureBinding') = require('../../../src/compiler/program/asset/textureBinding');
+  const { rasterizeTextureSpec } = raster;
+  const { encodeCanonicalPngSummary } = png;
+  const { lowerAssetTextures } = binding;
+  const dimensions: number[][] = [];
+  let summaries = 0;
+  const plans: unknown[] = [];
+  try {
+    raster.rasterizeTextureSpec = (...args) => {
+      dimensions.push([args[0], args[1]]);
+      return rasterizeTextureSpec(...args);
+    };
+    png.encodeCanonicalPngSummary = (...args) => {
+      summaries++;
+      return encodeCanonicalPngSummary(...args);
+    };
+    binding.lowerAssetTextures = (...args) => {
+      const result = lowerAssetTextures(...args);
+      if (result.ok)
+        for (const plan of result.plans)
+          plans.push([
+            plan.texture.name,
+            plan.texture.source.contentHash,
+            Object.values(plan.charts).map((c) => [c.id, c.origin, c.width, c.height]),
+          ]);
+      return result;
+    };
+    const result = compileSingle(source);
+    assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+    return { dimensions, summaries, plans };
+  } finally {
+    raster.rasterizeTextureSpec = rasterizeTextureSpec;
+    png.encodeCanonicalPngSummary = encodeCanonicalPngSummary;
+    binding.lowerAssetTextures = lowerAssetTextures;
+  }
+};
+assert.deepEqual(observeAtlas(pairedSource(48)), {
+  dimensions: [
+    [64, 64],
+    [64, 64],
+  ],
+  summaries: 2,
+  plans: [
+    [
+      'coat',
+      'sha256:37a422f7892ad0467e1bb6c23785fa774910910f77c6e6974a977b818b43212b',
+      [
+        ['badge', [19, 1], 2, 2],
+        ['body', [1, 1], 16, 10],
+      ],
+    ],
+    [
+      'trim',
+      'sha256:8f7feca6da972c1209440b40c1518c1ca9b154fb80839f793bfc36997f673f9d',
+      [['panel', [1, 1], 48, 48]],
+    ],
+  ],
+});
+assert.deepEqual(observeAtlas(pairedSource(2)), {
+  dimensions: [
+    [32, 16],
+    [32, 16],
+  ],
+  summaries: 2,
+  plans: [
+    [
+      'coat',
+      'sha256:7f16b02655cefb8405b03fad78fd51eca3f70d6360d8db1342c611263c334557',
+      [
+        ['badge', [19, 1], 2, 2],
+        ['body', [1, 1], 16, 10],
+      ],
+    ],
+    [
+      'trim',
+      'sha256:c725ca02074aecadc9988628376633aecd1ee273008abb6e8c5def1cac9c50f5',
+      [['panel', [1, 1], 2, 2]],
+    ],
+  ],
+});
+
+const incompatible = compileSingle(
+  pairedSource(2).replace('texture trim_tex {', 'texture trim_tex { atlas = (16px, 16px);'),
+);
+assert.equal(incompatible.ok, false);
+if (!incompatible.ok)
+  assert.ok(
+    incompatible.diagnostics.some((d) => d.code === 'asset.texture.resolution-mismatch'),
+    JSON.stringify(incompatible.diagnostics),
+  );

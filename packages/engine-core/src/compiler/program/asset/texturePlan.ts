@@ -146,32 +146,39 @@ const buildTextureAsset = (
   });
 };
 
-const compileSurfacePlan = (
+type Atlas = readonly [number, number];
+
+export interface SurfaceLayout {
+  readonly width: number;
+  readonly height: number;
+  readonly declaredAtlas: Atlas | null;
+  readonly autoPacked: boolean;
+  readonly materialize: (target: Atlas | null) => AssetTexturePlan | null;
+}
+
+const withTextureDiagnostics = <T>(report: TextureReporter, run: () => T | null): T | null => {
+  try {
+    return run();
+  } catch (error) {
+    if (report.sinkFailed) throw error;
+    if (!report.bad) {
+      report.report(
+        report.owner,
+        'asset.texture.invalid',
+        'Texture payload is malformed or exceeds the bounded materialization budget.',
+      );
+    }
+    return null;
+  }
+};
+
+const composeSurfacePlan = (
   surface: TypedSurface,
-  contract: TypedSurfaceContract,
-  usages: readonly AssetTextureUsage[],
-  path: string,
-  owner: SourceSpan,
+  prepared: PreparedTexture,
+  context: NonNullable<ReturnType<typeof expressionContextFor>>,
   report: TextureReporter,
-  scene?: TextureSceneContext,
-  targetAtlas?: readonly [number, number],
+  scene: TextureSceneContext | undefined,
 ): AssetTexturePlan | null => {
-  if (!validateSurfaceBinding(surface, contract, owner, report)) return null;
-  if (!Array.isArray(usages) || !validateUsages(usages, contract, report)) return null;
-  const payload = surfacePayload(surface, report);
-  if (payload === null) return null;
-  const context = expressionContextFor(surface, path, report);
-  if (context === null) return null;
-  const prepared = prepareTexture(
-    payload,
-    context,
-    contract,
-    usages,
-    report,
-    surface.materialProperties,
-    targetAtlas,
-  );
-  if (prepared === null) return null;
   const textureId = textureIdFor(surface.symbol.key, surface.symbol.name);
   const composed = composeTextureCharts(
     prepared,
@@ -196,35 +203,61 @@ const compileSurfacePlan = (
     surfaceSymbol: symbolCopy(surface),
     texture,
     charts: composed.charts,
-    declaredAtlas: prepared.declaredAtlas,
-    autoPacked: prepared.autoPacked,
     telemetry,
   });
 };
 
-/** Materialize one surface after exact geometry usage dimensions are known. */
-export const materializeAssetTexturePlan = (
+/** Defer composition until the binding has chosen the common atlas dimensions. */
+export const layoutAssetTexture = (
   surface: TypedSurface,
   contract: TypedSurfaceContract,
   usages: readonly AssetTextureUsage[],
   path: string,
   issue: AssetTextureIssue,
   scene?: TextureSceneContext,
-  targetAtlas?: readonly [number, number],
-): AssetTexturePlan | null => {
+): SurfaceLayout | null => {
   const owner = surface?.span ?? contract?.span;
   const report = createTextureReporter(path, owner, issue);
-  try {
-    return compileSurfacePlan(surface, contract, usages, path, owner, report, scene, targetAtlas);
-  } catch (error) {
-    if (report.sinkFailed) throw error;
-    if (!report.bad) {
-      report.report(
-        owner,
-        'asset.texture.invalid',
-        'Texture payload is malformed or exceeds the bounded materialization budget.',
+  return withTextureDiagnostics(report, () => {
+    if (!validateSurfaceBinding(surface, contract, owner, report)) return null;
+    if (!Array.isArray(usages) || !validateUsages(usages, contract, report)) return null;
+    const payload = surfacePayload(surface, report);
+    if (payload === null) return null;
+    const context = expressionContextFor(surface, path, report);
+    if (context === null) return null;
+    const prepare = (target?: Atlas) =>
+      prepareTexture(
+        payload,
+        context,
+        contract,
+        usages,
+        report,
+        surface.materialProperties,
+        target,
       );
-    }
-    return null;
-  }
+    const initial = prepare();
+    if (initial === null) return null;
+    const { width, height, declaredAtlas, autoPacked } = initial;
+    return {
+      width,
+      height,
+      declaredAtlas,
+      autoPacked,
+      materialize: (target: Atlas | null) =>
+        withTextureDiagnostics(report, () => {
+          // A larger bin can change chart placement. Repack before deriving UVs and pixels.
+          const resized = target !== null && (target[0] !== width || target[1] !== height);
+          const prepared = resized ? prepare(target) : initial;
+          if (prepared === null) return null;
+          return composeSurfacePlan(surface, prepared, context, report, scene);
+        }),
+    };
+  });
+};
+
+export const materializeAssetTexturePlan = (
+  ...args: Parameters<typeof layoutAssetTexture>
+): AssetTexturePlan | null => {
+  const layout = layoutAssetTexture(...args);
+  return layout === null ? null : layout.materialize(null);
 };
