@@ -63,6 +63,17 @@ export const columnSolidIntervals = (
   return intervals;
 };
 
+/** Core cells round outwards; halo and horizon tops round down. */
+export const columnLayerBounds = (
+  [lo, hi]: SolidInterval,
+  minY: number,
+  stepY: number,
+  floorTop: boolean,
+): readonly [number, number] => [
+  Math.floor((lo - minY) / stepY),
+  (floorTop ? Math.floor : Math.ceil)((hi - minY) / stepY),
+];
+
 /** Top-tile `[topCap, midLayer, deepLayer]` atlas indices and fallback cliff tuple. */
 export const STRATA_INDICES: readonly (readonly [number, number, number])[] =
   TERRAIN_ATLAS_TILES.map((tile) => {

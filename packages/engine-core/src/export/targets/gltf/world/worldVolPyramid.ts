@@ -266,6 +266,7 @@ export const downsampleChunkVolume = (
   const out = buildChunkVoxelVolume(product, scratch, vol0.originX, vol0.originZ, n, stepM, 1, {
     minY: vol0.minY,
     maxY,
+    terrainFloorY: vol0.terrainFloorY,
   });
   const hasSub = vol0.subMap.size > 0;
   const stats = new Int32Array(4);

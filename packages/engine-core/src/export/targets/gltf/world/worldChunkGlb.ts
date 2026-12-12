@@ -30,6 +30,7 @@ import { buildFloraMaterial } from './worldFlora';
 import { buildTreeLeafBlockMaterial } from './worldLeafBlocks';
 import { measureChunkBoundsFromLods, worldLodDistances } from './worldLodRing';
 import { buildVoxelRegionMesh, type VoxelRegionMesh } from './worldMesh';
+import type { ChunkTerrainSeal } from './worldSeal';
 import {
   buildScatterEmissiveMaterial,
   buildScatterMaterial,
@@ -138,7 +139,7 @@ const attachChunkLodHierarchy = (
   };
 };
 
-const buildChunkLods = (
+export const buildChunkLods = (
   product: WorldProduct,
   originX: number,
   originZ: number,
@@ -150,6 +151,7 @@ const buildChunkLods = (
   const lod0 = buildVoxelRegionMesh(product, originX, originZ, hf.chunkSize, steps[0], {
     settings,
     lightBake,
+    verifySeal: true,
   });
   const coarse = (k: 1 | 2) =>
     buildVoxelRegionMesh(product, originX, originZ, hf.chunkSize, steps[k], {
@@ -157,6 +159,7 @@ const buildChunkLods = (
       settings,
       lightBake,
       skyExposureSampler: lod0.skyExposureSampler,
+      verifySeal: true,
     });
   return {
     lod0,
@@ -164,6 +167,12 @@ const buildChunkLods = (
     lod2: coarse(2),
     distances: worldLodDistances(hf),
   };
+};
+
+export const chunkTerrainSeal = (lods: ReturnType<typeof buildChunkLods>): ChunkTerrainSeal => {
+  const [fine, mid, coarse] = [lods.lod0.seal, lods.lod1.seal, lods.lod2.seal];
+  if (!fine || !mid || !coarse) throw new Error('Missing emitted chunk terrain seal evidence');
+  return [fine, mid, coarse];
 };
 
 const allocateToneMaterials = (
@@ -427,6 +436,7 @@ export const buildSingleChunkGlb = (
   return {
     glbBytes,
     lodVertices,
+    terrainSeal: chunkTerrainSeal(lods),
     drawCallsLod0,
     boundsMin,
     boundsMax,

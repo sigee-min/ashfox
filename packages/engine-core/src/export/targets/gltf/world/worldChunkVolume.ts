@@ -39,6 +39,8 @@ export interface ChunkVoxelVolume {
   readonly stepM: number;
   readonly stepY: number;
   readonly minY: number;
+  /** The source-driven floor before alignment pads the volume downward. */
+  readonly terrainFloorY: number;
   readonly height: number;
   readonly wordsY: number;
   readonly layers: Uint8Array;
@@ -60,6 +62,8 @@ export interface ChunkVoxelVolume {
 export interface VolumeYRange {
   readonly minY: number;
   readonly maxY: number;
+  /** Set when carrying alignment padding from the source volume. */
+  readonly terrainFloorY?: number;
 }
 
 export const voxelIndex = (vol: ChunkVoxelVolume, px: number, ly: number, pz: number): number =>

@@ -5,6 +5,9 @@ import { lodColumnCentre, lodColumnHeight } from './worldColumns';
 /** Block layers the wall on the outer edge of the world reaches below its column top. */
 const WORLD_RIM_DEPTH = 4;
 
+export const worldRimBottom = (hf: WorldProduct['heightfield'], columnTop: number): number =>
+  Math.min(columnTop - WORLD_RIM_DEPTH, hf.heightMin - 4, hf.seaLevel - 24, hf.oceanFloor - 4);
+
 /** Nominal block size of every exported chunk LOD, finest first: the base step doubled per level. */
 export const chunkLodBlockSizes = (hf: WorldProduct['heightfield']): readonly number[] => {
   const base = computeWorldBaseStep(hf.size, hf.chunkSize, hf.gridSize);
@@ -40,12 +43,7 @@ export const borderWallBottom = (
   const half = hf.size * 0.5;
   const eps = 1e-6;
   if (sign > 0 ? fixed >= half - eps : fixed <= -half + eps) {
-    return Math.min(
-      columnTop - WORLD_RIM_DEPTH,
-      hf.heightMin - 4,
-      hf.seaLevel - 24,
-      hf.oceanFloor - 4,
-    );
+    return worldRimBottom(hf, columnTop);
   }
   const across = fixed + sign * lod0Step * 0.5;
   const first = lodColumnCentre(hf, alongLo + eps, lod0Step);

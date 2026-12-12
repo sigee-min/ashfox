@@ -21,7 +21,8 @@ import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/w
 import { buildWorldPropGrid } from '../../src/export/targets/gltf/world/worldVillageProps';
 import { parseWorldSource } from '../../src/project/world';
 import { TOWN_SRC } from '../support/towns';
-import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
+import { compileTestWorld } from '../support/world';
+import { MODERN_CITY_SRC } from '../support/sealworlds';
 
 const MODERN_PHASE2_PROPS = [
   'traffic_signal',
@@ -71,44 +72,6 @@ const TRAVEL_LANE_CODES: ReadonlySet<number> = new Set([
   URBAN_ROAD_SURFACE_CODES.asphaltLaneDashedX,
   URBAN_ROAD_SURFACE_CODES.manholeCover,
 ]);
-
-const MODERN_CITY_SRC = `ashfox 1
-world urban_phase2_probe {
-${VILLAGE_TREE_IMPORTS}
-  import "../structures/timber_house.ashfox" as timber_house;
-  terrain { size = 384u; chunk_size = 96u; sea_level = 0; seed = 88; hydrology { rivers = 1; lakes = false; } }
-  region plain { landform = continent; at = (0, 0); radius = 180; elevation = 48; climate = temperate; blend = 28; }
-  settlement downtown {
-    at = (-48, 4);
-    radius = 64;
-    tier = metropolis;
-    plan = grid;
-    palette = concrete_glass;
-    fortified = false;
-    dressing = high;
-    buildings {
-      timber_house as metro_hall;
-      timber_house as arcade_a;
-      timber_house as arcade_b;
-      timber_house as office_c;
-      timber_house as shop_d;
-    }
-  }
-  settlement midtown {
-    at = (68, 14);
-    radius = 44;
-    tier = town;
-    plan = grid;
-    palette = modular_alloy;
-    fortified = false;
-    dressing = medium;
-    buildings {
-      timber_house as annex_a;
-      timber_house as annex_b;
-    }
-  }
-  road central_ave { from = downtown; to = midtown; width = 8; max_slope = 0.18; surface = asphalt; }
-}`;
 
 const ALL_PROPS_POI_SRC = `ashfox 1
 world urban_prop_kit_probe {

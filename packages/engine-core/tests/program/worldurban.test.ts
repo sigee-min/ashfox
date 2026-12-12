@@ -21,7 +21,7 @@ import {
 } from '../../src/export/targets/gltf/world/worldAtlas';
 import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import { buildTerrainPbrMaterial } from '../../src/export/targets/gltf/world/worldChunk';
-import type { ChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldChunkVolume';
+import { makeTestChunkVolume } from '../support/chunkvolume';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import {
   TERRAIN_SURFACE_STRATA,
@@ -371,33 +371,8 @@ const overlapProduct = {
   ],
 };
 
-const makeOverlapVol = (originX: number, originZ: number, minY: number): ChunkVoxelVolume => {
-  const n = 36;
-  const stride = n + 2;
-  const height = 24;
-  return {
-    originX,
-    originZ,
-    n,
-    stride,
-    stepM: 1,
-    stepY: 1,
-    minY,
-    height,
-    wordsY: 1,
-    layers: new Uint8Array(stride * stride * height),
-    opaqueBits: new Uint32Array(stride * stride),
-    skyLight: new Uint8Array(stride * stride * height).fill(255),
-    wetCol: new Uint8Array(stride * stride),
-    colTops: new Int32Array(stride * stride),
-    subVoxels: [],
-    subMap: new Map(),
-    haloSubKinds: new Map(),
-    overhangColliders: [],
-    sharedArchitectureVoxels: null,
-    lightEmitters: new Set(),
-  };
-};
+const makeOverlapVol = (originX: number, originZ: number, minY: number) =>
+  makeTestChunkVolume({ originX, originZ, n: 36, minY, height: 24, skyLightFill: 255 });
 
 const overlapVol = makeOverlapVol(
   Math.floor(medBuilding.position[0]) - 8,

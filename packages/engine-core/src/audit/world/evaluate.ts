@@ -17,6 +17,7 @@ import {
 import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
 import { checkChunkDrawBudget } from './drawBudget';
 import {
+  checkCaveMetadata,
   checkTerrainWatertightness,
   checkWorldChunkByteBudget,
   checkWorldQuantAndDraws,
@@ -38,6 +39,7 @@ type WorldAuditGateId =
   | 'chunk_vertex_budget'
   | 'chunk_quantization_meshopt'
   | 'chunk_byte_budget'
+  | 'cave_metadata'
   | 'terrain_watertightness'
   | 'relief_contrast'
   | 'slope_material_contrast'
@@ -70,6 +72,10 @@ export interface WorldAuditReport {
   readonly score: number;
   readonly grade: AuditQualityGrade;
   readonly hardGates: readonly WorldAuditGateResult[];
+  readonly unverifiedGates: readonly {
+    readonly id: WorldAuditGateId;
+    readonly message: string;
+  }[];
   readonly metrics: {
     readonly maxPadClearanceDelta: number;
     readonly maxRoadSlopeRatio: number;
@@ -412,7 +418,8 @@ const collectWorldGates = (product: WorldProduct, bundle?: WorldGltfBundle) => {
     vertexBudget.gate,
     quantDraws.gate,
     byteBudget.gate,
-    checkTerrainWatertightness(product),
+    checkCaveMetadata(product),
+    ...(bundle ? [checkTerrainWatertightness(product, bundle)] : []),
     relief.gate,
     checkSlopeMaterialContrast(product),
     los.gate,
@@ -458,6 +465,14 @@ export const evaluateWorldAudit = (
     score,
     grade: gradeForAudit(passed, score, passed),
     hardGates,
+    unverifiedGates: bundle
+      ? []
+      : [
+          {
+            id: 'terrain_watertightness',
+            message: 'Terrain mesh topology was not verified because no GLTF bundle was supplied.',
+          },
+        ],
     metrics,
   };
 };

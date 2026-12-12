@@ -18,6 +18,7 @@ import {
   type WorldTextureArtifact,
 } from './worldChunk';
 import { buildSingleChunkGlb } from './worldChunkGlb';
+import type { ChunkTerrainSeal } from './worldSeal';
 import { buildChunkBoxColliders } from './worldColliders';
 import { buildWorldHorizonGlb } from './worldHorizon';
 import { encodeChunkSubBin } from './worldSubSidecar';
@@ -42,6 +43,7 @@ export interface WorldChunkArtifact {
   readonly meta: WorldChunkMeta;
   /** Shipped terrain-primitive vertex count of each LOD (finest first), for budget gates. */
   readonly lodVertices: readonly [number, number, number];
+  readonly terrainSeal: ChunkTerrainSeal;
 }
 
 export interface WorldGltfBundle {
@@ -76,17 +78,16 @@ const collectChunkProps = (
 const formatWorldChunkArtifact = (
   cx: number,
   cz: number,
-  glbBytes: Uint8Array,
+  built: ReturnType<typeof buildSingleChunkGlb>,
   hBin: ReturnType<typeof encodeChunkHeightBin>,
   nav: ReturnType<typeof encodeChunkNavBin>,
   meta: ReturnType<typeof collectChunkMeta>,
-  lodVertices: readonly [number, number, number],
   subBin?: { readonly path: string; readonly bytes: Uint8Array },
 ): WorldChunkArtifact => ({
   cx,
   cz,
   glbPath: worldChunkFile(cx, cz, 'glb'),
-  glbBytes,
+  glbBytes: built.glbBytes,
   heightBinPath: worldChunkFile(cx, cz, 'height'),
   heightBinBytes: hBin.bytes,
   navBinPath: worldChunkFile(cx, cz, 'nav'),
@@ -95,7 +96,8 @@ const formatWorldChunkArtifact = (
   metaPath: worldChunkFile(cx, cz, 'meta'),
   metaJson: canonicalJsonString(meta),
   meta,
-  lodVertices,
+  lodVertices: built.lodVertices,
+  terrainSeal: built.terrainSeal,
 });
 
 /** Decode only the ASUB fields needed for the shared roof query, from the very bytes shipped. */
@@ -210,11 +212,10 @@ const buildSubMetaArtifact = (
   return formatWorldChunkArtifact(
     cx,
     cz,
-    built.glbBytes,
+    built,
     hBin,
     nav,
     meta,
-    built.lodVertices,
     subRaw ? { path: subPath, bytes: subRaw.bytes } : undefined,
   );
 };

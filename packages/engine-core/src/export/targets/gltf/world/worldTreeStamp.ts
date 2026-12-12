@@ -86,20 +86,40 @@ const markGroundOccupied = (
   scratch.flags[cz * vol.n + cx] = (scratch.flags[cz * vol.n + cx]! | 8) & 0xff;
 };
 
-/** Places one solid voxel unless it falls outside `vol` or architecture/a sub-voxel owns it. */
+const isInsideWorld = (wx: number, wz: number, half: number): boolean =>
+  wx >= -half && wx < half && wz >= -half && wz < half;
+
+/** Places one solid voxel unless it falls outside the world or `vol`, or architecture/a sub-voxel owns it. */
 const placeBark = (
   vol: ChunkVoxelVolume,
   wx: number,
   wy: number,
   wz: number,
   layer: number,
+  half: number,
 ): boolean => {
+  if (!isInsideWorld(wx, wz, half)) return false;
   const [cx, ly, cz] = localCell(vol, wx, wy, wz);
   if (ly < 0 || ly >= vol.height || cx < -1 || cx > vol.n || cz < -1 || cz > vol.n) return false;
   if (isArchitectureAtlasLayer(getLayerWorld(vol, wx, wy, wz))) return false;
   if (hasSubVoxelLocal(vol, cx, ly, cz)) return false;
   setVoxelLocal(vol, cx, ly, cz, layer);
   return true;
+};
+
+/** Soft-stamps one leaf voxel into air unless it falls outside the world bounds. */
+const placeLeaf = (
+  vol: ChunkVoxelVolume,
+  lv: ChunkLeafVolume,
+  wx: number,
+  wy: number,
+  wz: number,
+  species: LeafBlockSpecies,
+  groundY: number,
+  half: number,
+): void => {
+  if (!isInsideWorld(wx, wz, half)) return;
+  setLeafWorld(vol, lv, wx, wy, wz, species, groundY);
 };
 
 /** Extends a grounded root/trunk cell down through air until it meets solid ground. */
@@ -109,10 +129,11 @@ const groundRootColumn = (
   wy: number,
   wz: number,
   layer: number,
+  half: number,
 ) => {
   for (let d = 1; d <= ROOT_REACH_BLOCKS; d += 1) {
     if (getLayerWorld(vol, wx, wy - d, wz) >= 0) return;
-    if (!placeBark(vol, wx, wy - d, wz, layer)) return;
+    if (!placeBark(vol, wx, wy - d, wz, layer, half)) return;
   }
 };
 
@@ -140,6 +161,7 @@ const stampBlockSolid = (
   vol: ChunkVoxelVolume,
   e: BlockPropEntry,
   plan: BlockStampPlan,
+  half: number,
   scratch?: ChunkColumnScratch,
 ): void => {
   const codes = variantCodes(plan.variant);
@@ -153,8 +175,8 @@ const stampBlockSolid = (
     const ly = cells[i + 1]!;
     const [dx, dz] = placeTreeOffset(plan, cells[i]!, cells[i + 2]!);
     const [wx, wy, wz] = [e.bx + dx, baseY + ly, e.bz + dz];
-    if (placeBark(vol, wx, wy, wz, code.solid) && (ly <= 0 || bases?.has(i))) {
-      groundRootColumn(vol, wx, wy, wz, code.solid);
+    if (placeBark(vol, wx, wy, wz, code.solid, half) && (ly <= 0 || bases?.has(i))) {
+      groundRootColumn(vol, wx, wy, wz, code.solid, half);
     }
   }
   for (let i = 0; i < trunk.length; i += 3) {
@@ -168,6 +190,7 @@ const stampBlockLeaves = (
   lv: ChunkLeafVolume,
   e: BlockPropEntry,
   plan: BlockStampPlan,
+  half: number,
 ): void => {
   const codes = variantCodes(plan.variant);
   const { cells } = plan.variant;
@@ -176,7 +199,7 @@ const stampBlockLeaves = (
     const code = codes[cells[i + 3]!]!;
     if (!('leaf' in code)) continue;
     const [dx, dz] = placeTreeOffset(plan, cells[i]!, cells[i + 2]!);
-    setLeafWorld(vol, lv, e.bx + dx, baseY + cells[i + 1]!, e.bz + dz, code.leaf, e.groundY);
+    placeLeaf(vol, lv, e.bx + dx, baseY + cells[i + 1]!, e.bz + dz, code.leaf, e.groundY, half);
   }
 };
 
@@ -192,8 +215,9 @@ export const stampWorldTrees = (
   const lv = createEmptyLeafVolume(vol);
   const entries = getChunkBlockProps(product, vol.originX, vol.originZ);
   if (entries.length === 0) return lv;
-  for (const e of entries) stampBlockSolid(vol, e, e.stamp, scratch);
-  for (const e of entries) stampBlockLeaves(vol, lv, e, e.stamp);
+  const half = product.heightfield.size * 0.5;
+  for (const e of entries) stampBlockSolid(vol, e, e.stamp, half, scratch);
+  for (const e of entries) stampBlockLeaves(vol, lv, e, e.stamp, half);
   return lv;
 };
 
