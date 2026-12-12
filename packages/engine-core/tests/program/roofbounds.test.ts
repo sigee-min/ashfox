@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import { compileStructureUnits, parseStructureSource } from '../../src/index';
+import { createRoomIndex } from '../../src/compiler/structure/ops/roomIndex';
+import { runRoofOp } from '../../src/compiler/structure/ops/jigsaw';
+import type { IntVec3 } from '../../src/project/structure/contract';
+
+const index = createRoomIndex([24, 32, 24]);
+const add = (name: string, from: IntVec3, to: IntVec3) =>
+  index.registerRoom({
+    name,
+    from,
+    to,
+    kind: 'living',
+    acousticSpace: 'timber_room',
+    enclosed: true,
+  });
+
+const roof = (on?: string, from: IntVec3 | null = null, to: IntVec3 | null = null) =>
+  runRoofOp(
+    'fixture',
+    { op: 'roof', on, style: 'gable', axis: 'x', stair: 'stairs', ridge: 'ridge' },
+    from,
+    to,
+    index,
+    () => {},
+    () => {},
+    (state) => ({ state, assetAlias: null }),
+    (code, message) => {
+      throw new Error(`${code} ${message}`);
+    },
+  );
+
+let scans = 0;
+for (const key of ['values', 'keys', 'entries', 'forEach', Symbol.iterator]) {
+  Object.defineProperty(index.rooms, key, {
+    get() {
+      scans++;
+      return Reflect.get(Map.prototype, key);
+    },
+  });
+}
+
+const check = (from: IntVec3, to: IntVec3) => {
+  const expected = roof(undefined, from, to);
+  assert.ok(expected.roofCells.length);
+  assert.deepEqual(index.roofBounds('all'), { from, to });
+  for (let i = 0; i < 3; i++) assert.deepEqual(roof('all'), expected);
+  assert.equal(scans, 0);
+};
+
+assert.throws(() => roof('all'), /structure\.unknown-room Unknown roof room "all"/);
+add('quartz_nook', [8, 0, 5], [14, 4, 12]);
+check([8, 4, 5], [14, 31, 12]);
+add('east_gallery', [15, 0, 0], [23, 9, 7]);
+check([8, 9, 0], [23, 31, 12]);
+add('west_gallery', [0, 0, 13], [7, 6, 23]);
+check([0, 9, 0], [23, 31, 23]);
+assert.deepEqual(roof('quartz_nook'), roof(undefined, [8, 4, 5], [14, 31, 12]));
+assert.throws(() => roof('missing'), /structure\.unknown-room Unknown roof room "missing"/);
+
+const compile = (target: string) => {
+  const file = 'aurora.ashfox';
+  const source = `ashfox 1
+structure aurora {
+  density = 2; seed = 42; size = (20b, 24b, 16b);
+  palette {
+    stone = "minecraft:stone_bricks";
+    stairs = "minecraft:spruce_stairs";
+    ridge = "minecraft:spruce_slab[type=bottom]";
+  }
+  floor ground {
+    y = 0b; height = 4b;
+    room quartz_nook { from = (2b, 2b); size = (7b, 9b); kind = living; floor = stone; wall = stone; ceiling = stone; }
+    room lunar_annex { from = (10b, 3b); size = (7b, 9b); kind = living; floor = stone; wall = stone; ceiling = stone; }
+  }
+  roof { ${target} style = gable; axis = x; stair = stairs; ridge = ridge; gable = stone; }
+}`;
+  const units = new Map([[file, parseStructureSource(source, file)]]);
+  return compileStructureUnits(file, units, {}, (_, spec) => spec).grid;
+};
+const all = compile('on = all;');
+assert.equal(all.rooms.length, 2);
+const explicit = compile('from = (2b, 4b, 2b); to = (16b, 23b, 11b);');
+assert.deepEqual(all.states, explicit.states);
+assert.deepEqual(all.voxels, explicit.voxels);
