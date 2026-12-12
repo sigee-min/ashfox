@@ -1,12 +1,6 @@
-import type { SoundSourceUnit } from '@ashfox/audio-core';
-import type { VfxSourceUnit } from '../../project/vfx/contract';
-import type { WorldSourceUnit } from '../../project/world';
 import type { CompiledModel } from '../../model/compiled';
 import type { TextureAsset } from '../../model/texture';
-import type { NativeSourceMetadata } from '../../project/directory/source';
-import type { AssetSourceParseResult } from '../../project/program/asset/contract';
-import type { SpriteSourceUnit } from '../../project/sprite/source';
-import type { StructureSourceUnit } from '../../project/structure';
+import type { NativeSourceCache, NativeSourceMetadata } from '../../project/directory/source';
 import type { EvaluatedStructureResult } from '../structure/contract';
 
 export interface CachedCustomModel {
@@ -20,15 +14,8 @@ export interface SpriteModuleLookup {
   readonly exported: Readonly<Record<'masks' | 'materials', readonly Record<string, unknown>[]>>;
 }
 
-export interface DirectoryWorkspaceCache {
-  readonly topKinds: Map<string, string | undefined>;
+export interface DirectoryWorkspaceCache extends NativeSourceCache {
   readonly inspected: Map<string, NativeSourceMetadata>;
-  readonly soundUnits: Map<string, SoundSourceUnit>;
-  readonly vfxUnits: Map<string, VfxSourceUnit>;
-  readonly worldUnits: Map<string, WorldSourceUnit>;
-  readonly structureUnits: Map<string, StructureSourceUnit>;
-  readonly spriteUnits: Map<string, SpriteSourceUnit>;
-  readonly assetUnits: Map<string, AssetSourceParseResult>;
   readonly customModels: Map<string, CachedCustomModel>;
   readonly evaluatedGrids: Map<string, EvaluatedStructureResult>;
   readonly tileTextures: Map<string, TextureAsset>;
@@ -38,6 +25,7 @@ export interface DirectoryWorkspaceCache {
 
 /** Creates per-workspace caches shared across directory compilation stages. */
 export const createDirectoryWorkspaceCache = (): DirectoryWorkspaceCache => ({
+  readUnit,
   topKinds: new Map(),
   inspected: new Map(),
   soundUnits: new Map(),
