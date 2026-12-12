@@ -62,6 +62,8 @@ export interface WorldStreamerDeps {
   readonly root: THREE.Group;
   readonly waterMeshes: Set<THREE.Mesh>;
   readonly planarWater: AshfoxPlanarWaterController;
+  readonly floraEnvironment?: Parameters<typeof bindChunkFloraMeshes>[4];
+  readonly sunElevation?: { value: number };
   readonly floraTimeUniform: { value: number };
   readonly floraSunDirUniform?: { value: THREE.Vector3 };
   readonly floraClones: Map<THREE.Material, THREE.Material>;
@@ -245,7 +247,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       });
       lod.update = (camera: THREE.Camera) => updateChunkLodByBounds(lod, task.meta, root, camera);
     }
-    bindWorldRootPom(chunkRoot, root, { quality: deps.quality });
+    bindWorldRootPom(chunkRoot, root, { quality: deps.quality, sunElevation: deps.sunElevation });
     deduplicateWorldMaterials(chunkRoot, root);
     root.add(chunkRoot);
     bindChunkWaterMeshes(chunkRoot, waterMeshes, null, deps.adoptExportedConfig);
@@ -254,6 +256,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       deps.floraTimeUniform,
       deps.floraClones,
       deps.floraSunDirUniform,
+      deps.floraEnvironment,
     );
     // Atmosphere must patch the final window materials after the lighting controller clones them.
     deps.bindWindowMaterials(chunkRoot);

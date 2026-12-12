@@ -1,3 +1,4 @@
+import { validPomDepth } from '../../../../../../../library/sdk/spec/surface';
 import { createLazyValue } from '../../../../lazy';
 import {
   DEFAULT_ASHFOX_SETTINGS,
@@ -113,7 +114,11 @@ const ATLAS_SLOTS: readonly AtlasSlotEntry[] = [
   ),
 ];
 
-export const ATLAS_POM_DEPTH_M = ATLAS_SLOTS.map((slot) => slot.reliefDepthM);
+export const ATLAS_POM_DEPTH_M = ATLAS_SLOTS.map((slot, index) => {
+  if (!validPomDepth(slot.reliefDepthM))
+    throw new Error(`Invalid terrain pomDepthM at layer ${index}`);
+  return slot.reliefDepthM;
+});
 
 const PROP_SLOT_START = TERRAIN_ALBEDO_SLOTS.length;
 const ARCH_SLOT_START = PROP_SLOT_START + PROP_SURFACE_ROLES.length;

@@ -1,3 +1,4 @@
+import { validPomDepth } from '../../../../../library/sdk/spec/surface';
 import { isClosedContractRecord } from '@ashfox/internal-contracts';
 import { TEXTURE_MAX_RESOLUTION } from '../../textures/limits';
 
@@ -264,12 +265,8 @@ const validateTexturePbr = (value: unknown, path: string, context: ContractConte
   }
   if (hasOwn(pbr, 'pomDepthM')) {
     const depth = pbr.pomDepthM;
-    if (typeof depth !== 'number' || !Number.isFinite(depth) || depth <= 0) {
-      reject(
-        context,
-        childPath(path, 'pomDepthM'),
-        'Expected a positive finite relief depth in metres.',
-      );
+    if (!validPomDepth(depth)) {
+      reject(context, childPath(path, 'pomDepthM'), 'Expected relief depth in (0, 0.05] metres.');
     }
   }
   if (hasOwn(pbr, 'normalScale')) {

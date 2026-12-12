@@ -1,3 +1,4 @@
+import type { LookQualitySpec } from '../../spec/look';
 import * as THREE from 'three';
 import { threeAdapter } from './adapter';
 import {
@@ -180,6 +181,39 @@ const isNoShadowFloraMat = (m?: THREE.Material | null): boolean =>
   Boolean(m && (m.name === 'world_flora_mask' || m.name === 'world_leaf_block'));
 const FLORA_DEPTH_MATS = new WeakMap<{ value: number }, Map<string, THREE.MeshDepthMaterial>>();
 
+export function floraCoverage(quality: LookQualitySpec, samples: number): boolean {
+  return quality.alphaToCoverage && samples >= 2;
+}
+
+interface FloraEnvironment {
+  windSpeed: number;
+  readonly sunColor: { value: THREE.Color };
+  alphaToCoverage: boolean;
+}
+
+const floraAmplitudes = new WeakMap<{ value: number }, Map<number, { value: number }>>();
+
+function floraAmplitude(
+  clock: { value: number },
+  base: number,
+  environment?: FloraEnvironment,
+): { value: number } {
+  let amps = floraAmplitudes.get(clock);
+  if (!amps) {
+    amps = new Map();
+    floraAmplitudes.set(clock, amps);
+  }
+  const existing = amps.get(base);
+  if (existing) return existing;
+  const uniform = {
+    get value() {
+      return THREE.MathUtils.clamp(base * (environment?.windSpeed ?? 1), 0, 0.34);
+    },
+  };
+  amps.set(base, uniform);
+  return uniform;
+}
+
 function readFloraSwayConfig(mat: THREE.Material): {
   readonly windSway: boolean;
   readonly amp: number;
@@ -205,7 +239,7 @@ function readFloraSwayConfig(mat: THREE.Material): {
 
 function getFloraSwayDepthMaterial(
   timeUniform: { value: number },
-  amp: number,
+  base: number,
   freq: number,
 ): THREE.MeshDepthMaterial {
   let byKey = FLORA_DEPTH_MATS.get(timeUniform);
@@ -213,7 +247,7 @@ function getFloraSwayDepthMaterial(
     byKey = new Map();
     FLORA_DEPTH_MATS.set(timeUniform, byKey);
   }
-  const key = `${amp.toFixed(4)}:${freq.toFixed(4)}`;
+  const key = `${base}:${freq}`;
   const cached = byKey.get(key);
   if (cached) return cached;
   const mat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
@@ -221,7 +255,7 @@ function getFloraSwayDepthMaterial(
   threeAdapter().materialHooks.install(mat, {
     compile: (shader) => {
       shader.uniforms.uFloraTime = timeUniform;
-      shader.uniforms.uFloraAmp = { value: amp };
+      shader.uniforms.uFloraAmp = floraAmplitude(timeUniform, base);
       shader.uniforms.uFloraFreq = { value: freq };
       shader.vertexShader = `${floraChunks().vertPars}\n${shader.vertexShader}`.replace(
         '#include <begin_vertex>',
@@ -273,10 +307,11 @@ function patchFloraShader(
   isScatter: boolean,
   windSway: boolean,
   timeUniform: { value: number },
-  amp: number,
+  amp: { value: number },
   freq: number,
   sunDirUniform: { value: THREE.Vector3 },
   sssCfg?: FloraSssSpec,
+  environment?: FloraEnvironment,
 ): void {
   if (!isScatter && typeof shader.fragmentShader === 'string') {
     const sssStrength =
@@ -284,6 +319,7 @@ function patchFloraShader(
     const sssCol = sssCfg?.color ?? [0.58, 0.74, 0.24];
     const sssPow = typeof sssCfg?.power === 'number' ? sssCfg.power : 2.2;
     shader.uniforms.uSunDir = sunDirUniform;
+    shader.uniforms.uFloraSunColor = environment?.sunColor ?? { value: new THREE.Color(1, 1, 1) };
     shader.uniforms.uFloraSssStrength = { value: sssStrength };
     shader.uniforms.uFloraSssColor = { value: new THREE.Vector3(sssCol[0], sssCol[1], sssCol[2]) };
     shader.uniforms.uFloraSssPower = { value: sssPow };
@@ -310,7 +346,7 @@ function patchFloraShader(
   if (vertPars) shader.vertexShader = vertPars + shader.vertexShader;
   if (windSway) {
     shader.uniforms.uFloraTime = timeUniform;
-    shader.uniforms.uFloraAmp = { value: amp };
+    shader.uniforms.uFloraAmp = amp;
     shader.uniforms.uFloraFreq = { value: freq };
     shader.vertexShader = shader.vertexShader.replace(
       '#include <begin_vertex>',
@@ -360,6 +396,7 @@ function installFloraCompileHook(
   isScatter: boolean,
   timeUniform: { value: number },
   sunDirUniform?: { value: THREE.Vector3 },
+  environment?: FloraEnvironment,
 ): { readonly windSway: boolean; readonly timeUniform: { value: number } } {
   const ud = source.userData as {
     ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number; swayFrequency?: number };
@@ -372,6 +409,8 @@ function installFloraCompileHook(
     ({ value: new THREE.Vector3(0.45, 0.78, -0.42).normalize() } as { value: THREE.Vector3 });
   targetUd.__ashfoxFloraSunDir = sunRef;
   const { windSway, amp, freq } = readFloraSwayConfig(source);
+  const amplitude = floraAmplitude(timeUniform, amp, environment);
+  if (!isScatter) target.alphaToCoverage = target.alphaTest > 0 && !!environment?.alphaToCoverage;
   const prevCompile = threeAdapter().materialHooks.read(source).compile;
   const prevKey = threeAdapter().materialHooks.read(source).cacheKey;
   const tag = isScatter
@@ -394,10 +433,11 @@ function installFloraCompileHook(
         isScatter,
         windSway,
         timeUniform,
-        amp,
+        amplitude,
         freq,
         sunRef,
         ud?.ashfoxSss,
+        environment,
       );
     },
   });
@@ -410,6 +450,7 @@ function prepareFloraMaterialClone(
   timeUniform: { value: number },
   clones: Map<THREE.Material, THREE.Material>,
   sunDirUniform?: { value: THREE.Vector3 },
+  environment?: FloraEnvironment,
 ): THREE.Material {
   if (!isFloraMaterial(mat)) return mat;
   if (
@@ -429,6 +470,7 @@ function prepareFloraMaterialClone(
     mat.name === 'world_scatter',
     timeUniform,
     sunDirUniform,
+    environment,
   );
   clones.set(mat, cloned);
   return cloned;
@@ -453,6 +495,7 @@ export function bindChunkFloraMeshes(
   timeUniform: { value: number },
   clones: Map<THREE.Material, THREE.Material>,
   sunDirUniform?: { value: THREE.Vector3 },
+  environment?: FloraEnvironment,
 ): void {
   root.traverse((obj) => {
     const rawMesh = obj as THREE.Mesh;
@@ -465,7 +508,7 @@ export function bindChunkFloraMeshes(
     rawMesh.receiveShadow = true;
     let changed = false;
     const next = mats.map((mat) => {
-      const rep = prepareFloraMaterialClone(mat, timeUniform, clones, sunDirUniform);
+      const rep = prepareFloraMaterialClone(mat, timeUniform, clones, sunDirUniform, environment);
       if (rep !== mat) changed = true;
       return rep;
     });

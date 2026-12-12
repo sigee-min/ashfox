@@ -42,7 +42,7 @@ const ASSET_IDS = ['world.demo'];
   assert.equal(/uAerialRayleighGain/.test(WORLD_WATER_FRAGMENT_GLSL), false);
 }
 
-// 2. Single-pass Terrain Surface Setup, Analytic Voxel TBN, <=3-step POM (5..10m), 0 dihedral math
+// 2. Single-pass Terrain Surface Setup, Analytic Voxel TBN, bounded POM (5..10m), 0 dihedral math
 {
   const arr = patchThreeTerrainArrayShaderSource(
     THREE.ShaderLib.physical.vertexShader,
@@ -67,7 +67,8 @@ const ASSET_IDS = ['world.demo'];
   const normEnd = arr.fragmentShader.indexOf('#include <clearcoat_normal_fragment_begin>');
   const arrFragCore = arr.fragmentShader.slice(setupStart, normEnd);
   assert.equal(/\b(?:cross|inversesqrt)\s*\(/.test(arrFragCore), false);
-  assert.match(arr.fragmentShader, /for \(int i = 0; i < 3; i\+\+\)/);
+  // #694 gives Three.js a tier-bound march. Unity and Godot retain their three-step loops.
+  assert.match(arr.fragmentShader, /for \(int i = 1; i <= ASHFOX_POM_STEPS; \+\+i\)/);
 
   const csTerrain = readRepo(
     'library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',

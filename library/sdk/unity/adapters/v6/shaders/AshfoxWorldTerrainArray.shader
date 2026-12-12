@@ -233,6 +233,40 @@ Shader "Ashfox/WorldTerrainArray"
             float ashfoxMacroValue(float3 worldPos, float2 macroScales) {
               return ashfoxSurfaceMacroSignal(worldPos, macroScales);
             }
+
+            float ashfoxPomShadowStep(float sampleHeight, float rayHeight, float t) {
+              return (sampleHeight - rayHeight) * 2.0 / t;
+            }
+
+            float ashfoxPomTransmissionFloor() {
+              return 0.4;
+            }
+
+            float ashfoxPomTransmission(float obstruction, float fade, float nDotL) {
+              if (nDotL <= 0.0) return 1.0;
+              return lerp(1.0, clamp(1.0 - obstruction, ashfoxPomTransmissionFloor(), 1.0), fade);
+            }
+
+            float ashfoxPomDepth(float depthM, float nDotV) {
+              return depthM * smoothstep(0.10, 0.35, nDotV);
+            }
+
+            // Preserve the complete outer texel, then ease into relief across the next.
+            float ashfoxPomEdgeFade(float3 cell, float3 faceNormal, float tileSize) {
+              float3 localPos = frac(cell);
+              float3 edge = min(localPos, 1.0 - localPos);
+              edge = lerp(edge, float3(0.5, 0.5, 0.5), step(float3(0.9999, 0.9999, 0.9999), abs(faceNormal)));
+              return smoothstep(1.0, 2.0, min(edge.x, min(edge.y, edge.z)) * tileSize);
+            }
+
+            float2 ashfoxPomClamp(float2 origin, float2 offsetUv, float depth, float4 bounds) {
+              float2 limitUv = float2(depth, depth);
+              return clamp(origin + offsetUv, max(origin - limitUv, bounds.xy), min(origin + limitUv, bounds.zw));
+            }
+
+            float ashfoxPomAo(float ao) {
+              return lerp(1.0, ao, 0.55);
+            }
             // @ashfox:generated-end terrainPom
 
             // @ashfox:generated-start aerial

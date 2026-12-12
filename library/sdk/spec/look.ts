@@ -35,6 +35,7 @@ export interface LookQualitySpec {
   readonly shadowFilter: 'pcf' | 'pcss';
   /** Parallax occlusion steps; 0 = off. */
   readonly pomSteps: number;
+  readonly pomShadowSteps: number;
   readonly cloudLayers: 1 | 2 | 3;
   /** GTAO render scale; 0 = off (baked AO only). */
   readonly gtaoScale: 0 | 0.5 | 0.25;
@@ -76,6 +77,7 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       csmMaxFar: 220,
       shadowFilter: 'pcss',
       pomSteps: 16,
+      pomShadowSteps: 8,
       cloudLayers: 3,
       gtaoScale: 0.5,
       volumetricScale: 0.5,
@@ -108,6 +110,7 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       csmMaxFar: 180,
       shadowFilter: 'pcss',
       pomSteps: 8,
+      pomShadowSteps: 6,
       cloudLayers: 2,
       gtaoScale: 0.5,
       volumetricScale: 0.5,
@@ -140,6 +143,7 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       csmMaxFar: 145,
       shadowFilter: 'pcf',
       pomSteps: 4,
+      pomShadowSteps: 0,
       cloudLayers: 2,
       gtaoScale: 0.25,
       volumetricScale: 0.25,
@@ -172,6 +176,7 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       csmMaxFar: 96,
       shadowFilter: 'pcf',
       pomSteps: 0,
+      pomShadowSteps: 0,
       cloudLayers: 1,
       gtaoScale: 0,
       volumetricScale: 0,

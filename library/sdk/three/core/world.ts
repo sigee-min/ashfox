@@ -13,13 +13,15 @@ import {
   type WorldPrecipKind,
 } from '../../spec/wetness';
 import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
-import type { LookQualityTier } from '../../spec/look';
+import { threeAdapter } from './adapter';
+import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
 import { readWorldManifest } from '../../spec/worldManifest';
 import { resolveRelUrl } from './helpers';
 import type { AshfoxManifest } from './types';
 import { createAshfoxWorldAtmosphere } from './worldAtmo';
 import {
   bindChunkWaterMeshes,
+  floraCoverage,
   readMeshWaterConfig,
   registerWaterPostEntries,
   resolveWaterBody,
@@ -286,10 +288,15 @@ function createWorldHandle(
     1,
     ...(manifest.worldState?.weatherPresets.map((w) => w.windSpeed) ?? []),
   );
-  let windSpeed = manifest.worldState?.weatherPresets[0]?.windSpeed ?? 0;
+  const floraEnvironment = {
+    windSpeed: manifest.worldState?.weatherPresets[0]?.windSpeed ?? 0,
+    sunColor: { value: new THREE.Color(1, 1, 1) },
+    alphaToCoverage: false,
+  };
+  const sunElevation = { value: activeTime === 'night' ? 0 : floraSunDirUniform.value.y };
   const windVec = {
-    x: windSpeed * 0.82,
-    z: windSpeed * 0.57,
+    x: floraEnvironment.windSpeed * 0.82,
+    z: floraEnvironment.windSpeed * 0.57,
   };
   let disposed = false;
   let atmosphere: AshfoxWorldAtmosphere | undefined;
@@ -309,6 +316,8 @@ function createWorldHandle(
     syncWaterWetness();
     if (!atmosphere) return;
     floraSunDirUniform.value.copy(atmosphere.getSunDirection());
+    sunElevation.value = activeTime === 'night' ? 0 : floraSunDirUniform.value.y;
+    floraEnvironment.sunColor.value.copy(atmosphere.getSunColor());
     if (ownedWaterMats.size === 0) return;
     const env = atmosphere.getWaterEnv();
     for (const entry of ownedWaterMats.values()) {
@@ -358,6 +367,16 @@ function createWorldHandle(
     if (renderer && !post && worldOpts?.enablePost !== false) {
       post = createAshfoxWorldPost(renderer, scene, { quality });
       post.setEnabled(true);
+      const spec = LOOK_QUALITY_TIERS[quality];
+      floraEnvironment.alphaToCoverage = floraCoverage(
+        spec,
+        threeAdapter().renderer.selectHdrSamples(renderer, spec.msaaSamples),
+      );
+      for (const mat of floraClones.values()) {
+        if (mat.name === 'world_scatter' || mat.alphaTest <= 0) continue;
+        mat.alphaToCoverage = floraEnvironment.alphaToCoverage;
+        mat.needsUpdate = true;
+      }
     }
     syncWaterAtmo();
     return atmosphere;
@@ -410,6 +429,8 @@ function createWorldHandle(
     floraTimeUniform,
     floraSunDirUniform,
     floraClones,
+    floraEnvironment,
+    sunElevation,
     streamSidecars,
     getRenderer: () => initRenderer,
     getAtmosphere: () => atmosphere,
@@ -484,6 +505,7 @@ function createWorldHandle(
       if (!hit) return undefined;
       if (activeTime === stage) return hit;
       activeTime = stage;
+      sunElevation.value = stage === 'night' ? 0 : floraSunDirUniform.value.y;
       lighting.setStage(stage);
       applyAtmo(true);
       return hit;
@@ -494,11 +516,11 @@ function createWorldHandle(
       activeWeather = preset;
       activePrecipKind =
         hit.precipKind ?? (preset === 'rain' ? 'rain' : preset === 'snowstorm' ? 'snow' : 'none');
+      floraEnvironment.windSpeed = hit.windSpeed;
       wetness.setTargetRain(weatherRainTarget(hit.preset, hit.precipIntensity, hit.precipKind));
       wetness.setTargetSnow(weatherSnowTarget(hit.preset, hit.precipIntensity, hit.precipKind));
-      windSpeed = hit.windSpeed;
-      windVec.x = windSpeed * 0.82;
-      windVec.z = windSpeed * 0.57;
+      windVec.x = floraEnvironment.windSpeed * 0.82;
+      windVec.z = floraEnvironment.windSpeed * 0.57;
       atmosphere?.syncWetness();
       applyAtmo();
       syncWaterWetness();
@@ -616,7 +638,7 @@ function createWorldHandle(
         camera ?? worldOpts?.camera ?? runtimeCamera,
         activeTime,
         wetState.rainIntensity,
-        windSpeed / maxWind,
+        floraEnvironment.windSpeed / maxWind,
       );
       if (wetState.surfaceWetness > 0 || wetState.rainIntensity > 0) {
         syncDynamicLifeWetExposure(life.group, handle.queryWetExposureAt);
@@ -721,7 +743,7 @@ function createWorldHandle(
     parent.add(root);
     lighting.attachPointShadows(scene);
     (worldOpts?.camera ?? runtimeCamera)?.layers.enable(ASHFOX_REFL_DETAIL_LAYER);
-    bindWorldRootPom(root, root, { quality });
+    bindWorldRootPom(root, root, { quality, sunElevation });
     bindChunkWaterMeshes(horizon, waterMeshes, null, adoptExportedConfig);
     syncWaterBinding();
     (sceneUd.__ashfoxBeforeRender ??= []).push(beforeRenderHook);

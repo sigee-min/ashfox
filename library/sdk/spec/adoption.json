@@ -21,6 +21,7 @@
         "dustFalloff"
       ],
       "water": [
+        "pomHeightScale",
         "ior",
         "ripplePx",
         "normalScale",
@@ -48,7 +49,7 @@
         "cascadeThicknessM",
         "boilApronMeters"
       ],
-      "look": ["pomSteps", "alphaToCoverage", "ambientVoicesMax"],
+      "look": ["ambientVoicesMax"],
       "ambience": [
         "indoorOutdoorBedAttenDb",
         "indoorOutdoorBedLpfHz",
@@ -165,6 +166,7 @@
         "csmMaxFar",
         "shadowFilter",
         "pomSteps",
+        "pomShadowSteps",
         "cloudLayers",
         "gtaoScale",
         "volumetricScale",
@@ -340,6 +342,7 @@
         "csmMaxFar",
         "shadowFilter",
         "pomSteps",
+        "pomShadowSteps",
         "cloudLayers",
         "gtaoScale",
         "volumetricScale",

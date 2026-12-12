@@ -3,6 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
 import { emptyHooksDocument, generateRuntimeSdk, type HooksDocument } from '../../src';
+import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../../library/sdk/spec/look';
+import { validateTextures } from '../../src/validation/document/textures';
+import {
+  bindWorldRootPom,
+  bindChunkFloraMeshes,
+  floraCoverage,
+} from '../../../../library/sdk/three/adapters/v185';
 import { patchThreeTerrainArrayShaderSource } from '../../src/exports/worldSdk';
 import type { GltfDocument, GltfNode } from '../../src/export/targets/gltf/contract';
 import { appendHooksToGltfDocument } from '../../src/export/targets/gltf/hooksEmit';
@@ -222,10 +229,10 @@ const csTerrainArr = readRepo(
   'library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',
 );
 const gdTerrainArr = readRepo('library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader');
-const threePom = patchThreeTerrainArrayShaderSource(
+const { vertexShader: pomVertex, fragmentShader: threePom } = patchThreeTerrainArrayShaderSource(
   THREE.ShaderLib.standard.vertexShader,
   THREE.ShaderLib.standard.fragmentShader,
-).fragmentShader;
+);
 assert.equal(
   /float\s+_OrientMask\s*\[\s*64\s*\]|orient_mask\s*\[\s*64\s*\]|uOrientMask\s*\[\s*64\s*\]|ashfoxCellDihedral|ashfox_cell_dihedral|uAshfoxLayerOrientMask|_OrientMaskLo/.test(
     csTerrainArr + gdTerrainArr + threePom,
@@ -288,3 +295,201 @@ assert.match(csRuntime, /StampWaterMeshToGrid[\s\S]*mesh\.vertices/);
 assert.equal(csRuntime.includes('StampWaterBoundsToGrid'), false);
 assert.match(gdRuntime, /_stamp_water_mesh[\s\S]*Mesh\.ARRAY_VERTEX/);
 assert.equal(gdRuntime.includes('_stamp_water_aabb'), false);
+
+// #696 and #697 will adopt these functions. Until then only generated blocks may reference them.
+const pomKernel = readRepo('library/sdk/shader-core/terrainPom.core.glsl');
+const pomFunctions = [...pomKernel.matchAll(/(?:float|vec2) (ashfoxPom\w+)\(/g)];
+assert.ok(pomFunctions.length >= 7);
+for (const shader of [csTerrainArr, gdTerrainArr]) {
+  const outside = shader.replace(
+    /\/\/ @ashfox:generated-start terrainPom[\s\S]*?\/\/ @ashfox:generated-end terrainPom/,
+    '',
+  );
+  for (const [, name] of pomFunctions) {
+    assert.ok(shader.includes(name!));
+    assert.ok(!outside.includes(name!), name);
+  }
+}
+
+function compileMaterial(mat: THREE.Material) {
+  const shader = {
+    ...THREE.ShaderLib.standard,
+    uniforms: {},
+  } as THREE.WebGLProgramParametersWithUniforms;
+  mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+  return shader;
+}
+
+function terrainProgram(tier: LookQualityTier, height: boolean, depth = 0.05) {
+  const map = new THREE.DataTexture(new Uint8Array(4 * 4 * 4), 4, 4);
+  const material = new THREE.MeshPhysicalMaterial({ map, roughnessMap: height ? map : null });
+  material.userData.ashfoxTerrainArray = {
+    cols: 2,
+    rows: 2,
+    tilePx: 2,
+    layerCount: 2,
+    pomDepthM: [depth, 0.015],
+  };
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(), material);
+  try {
+    bindWorldRootPom(mesh, mesh, { quality: tier });
+    const shader = compileMaterial(mesh.material);
+    return { key: mesh.material.customProgramCacheKey(), ...shader };
+  } finally {
+    mesh.geometry.dispose();
+    material.dispose();
+    map.dispose();
+  }
+}
+for (const tier of Object.keys(LOOK_QUALITY_TIERS) as LookQualityTier[]) {
+  const spec = LOOK_QUALITY_TIERS[tier];
+  for (const height of [true, false]) {
+    const { key, fragmentShader, uniforms } = terrainProgram(tier, height);
+    const steps = height ? spec.pomSteps : 0;
+    const shadows = height ? spec.pomShadowSteps : 0;
+    assert.ok(fragmentShader.includes(`#define ASHFOX_POM_STEPS ${steps}\n`));
+    assert.ok(fragmentShader.includes(`#define ASHFOX_POM_SHADOW_STEPS ${shadows}\n`));
+    assert.equal(key.includes('|pom:'), steps > 0);
+    if (steps) assert.ok(key.endsWith(`|pom:${steps}:${shadows}`));
+    assert.doesNotMatch(fragmentShader, /\bgl_FragDepth(?:EXT)?\b/);
+    assert.match(fragmentShader, /#if ASHFOX_POM_SHADOW_STEPS > 0\s+float ashfoxPomSun/);
+    assert.deepEqual(
+      Array.from(uniforms.uAshfoxPomDepth!.value.slice(0, 2)),
+      [0.05, 0.015].map(Math.fround),
+    );
+  }
+}
+for (const pomDepthM of [0.05, 0.0501]) {
+  const errors: string[] = [];
+  const input = {
+    id: 'tile',
+    name: 'tile',
+    width: 16,
+    height: 16,
+    visible: true,
+    sampling: 'nearest',
+    colorSpace: 'srgb',
+    renderMode: 'default',
+    renderSides: 'front',
+    source: { bucket: 'textures', key: 'tile', contentType: 'image/png', contentHash: 'hash' },
+    pbr: { roughness: 1, metallic: 0, pomDepthM },
+  };
+  validateTextures({ tile: input }, { valid: true, add: (finding) => errors.push(finding.path!) });
+  assert.deepEqual(errors, pomDepthM > 0.05 ? ['textures.tile.pbr.pomDepthM'] : []);
+}
+assert.throws(() => terrainProgram('high', true, 0.0501), /Invalid terrain layer relief depths/);
+assert.match(
+  THREE.ShaderChunk.lights_fragment_begin,
+  /min\(directLight.color, directionalLights\[0\].color \* ashfoxSunTransmission\)/,
+);
+assert.match(threePom, /light.z <= 0.0 \|\| uAshfoxSunElevation <= 0.0\) return 1.0/);
+assert.match(threePom, /reflectedLight.indirectSpecular \*= ashfoxCrevice/);
+
+// Evaluate scalar kernel expressions directly, including the shadow floor and fade endpoints.
+const scalarPom = pomKernel
+  .slice(pomKernel.indexOf('float ashfoxPomShadowStep'), pomKernel.indexOf('// Preserve'))
+  .replace(/float (\w+)\(/g, 'function $1(')
+  .replaceAll('float ', '');
+const { ashfoxPomTransmission: transmission, ashfoxPomDepth: depthAt } = new Function(
+  'mix',
+  'clamp',
+  'smoothstep',
+  scalarPom + 'return {ashfoxPomTransmission,ashfoxPomDepth};',
+)(
+  (a: number, b: number, t: number) => a + (b - a) * t,
+  (x: number, a: number, b: number) => Math.min(b, Math.max(a, x)),
+  (a: number, b: number, x: number) => {
+    const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  },
+);
+for (const n of [-1, 0]) assert.equal(transmission(2, 1, n), 1);
+assert.equal(transmission(2, 0, 1), 1);
+assert.equal(transmission(2, 1, 1), 0.4);
+assert.equal(depthAt(0.05, 0.1), 0);
+assert.equal(depthAt(0.05, 0.35), 0.05);
+// The bounds and offset are component-wise. Exercise the kernel on each axis.
+const clampExpr = /return (clamp\(origin [^;]+);/.exec(pomKernel)![1]!;
+const clampHit = new Function(
+  'origin',
+  'offsetUv',
+  'limitUv',
+  'bounds',
+  'const {max,min}=Math;const clamp=(v,a,b)=>max(a,min(v,b));return ' + clampExpr,
+);
+assert.match(threePom, /return vec3\(ashfoxPomClamp\(/);
+for (const tile of [-2, 0, 1]) {
+  for (const uv of [0, 0.001, 0.5, 0.999]) {
+    // The center lies halfway along the diagonal of both the merged face and its center unit tile.
+    assert.match(pomVertex, /ashfoxCamVec = cameraPosition - ashfoxArrWp.xyz;/);
+    assert.match(
+      pomVertex,
+      /vAshfoxTView = vec3\(dot\(ashfoxCamVec, ashfoxVoxelT\), dot\(ashfoxCamVec, ashfoxVoxelB\), dot\(ashfoxCamVec, ashfoxWorldN\)\);/,
+    );
+    assert.match(threePom, /ashfoxDist = length\(vAshfoxTView\);/);
+    assert.match(threePom, /smoothstep\(uAshfoxPomFadeStart, uAshfoxPomFadeEnd, ashfoxDist\);/);
+    assert.match(threePom, /ashfoxRotTView.xy = ashfoxUvTransform \* ashfoxRotTView.xy;/);
+    assert.match(threePom, /ashfoxPomDepth\(ashfoxLayerDepth, ashfoxRotTView.z\) \* ashfoxPomFade/);
+    const viewExpr = /vec3 ashfoxRotTView = vAshfoxTView \/ ([^;]+);/.exec(threePom);
+    assert.ok(viewExpr);
+    const divisor = new Function('ashfoxDist', 'max', 'return ' + viewExpr[1]);
+    function centerRelief(side: number, offset: number, height: number) {
+      const corner = (d: number) => new THREE.Vector3(offset - d, -d, height);
+      const view = corner(-side / 2).lerp(corner(side / 2), 0.5);
+      const distance = view.length();
+      view.divideScalar(divisor(distance, Math.max));
+      const fade = 1 - THREE.MathUtils.smoothstep(distance, 5, 10);
+      return { distance, view, depth: depthAt(0.05, view.z) * fade };
+    }
+    for (const [offset, height] of [
+      [0, 0.5],
+      [1, 0.5],
+      [2, 0.125],
+      [0, 7.5],
+    ] as const) {
+      assert.deepEqual(centerRelief(9, offset, height), centerRelief(1, offset, height));
+    }
+    assert.equal(centerRelief(9, 0, 0.5).depth, 0.05);
+    assert.equal(centerRelief(9, 2, 0.125).depth, 0);
+    assert.equal(centerRelief(9, 0, 7.5).depth, 0.025);
+    for (const delta of [-2, -0.02, 0.02, 2]) {
+      const hit = clampHit(tile + uv, delta, 0.05, { xy: tile, zw: tile + 1 - 0.0001 });
+      assert.ok(Math.abs(hit - tile - uv) <= 0.050001);
+      assert.equal(Math.floor(hit), tile);
+    }
+  }
+}
+
+for (const samples of [0, 1, 2, 4]) {
+  const env = {
+    windSpeed: 0,
+    sunColor: { value: new THREE.Color(1, 0.6, 0.25) },
+    alphaToCoverage: floraCoverage(LOOK_QUALITY_TIERS.high, samples),
+  };
+  assert.equal(floraCoverage(LOOK_QUALITY_TIERS.mobile, samples), false);
+  for (const name of ['world_scatter', 'world_leaf_block', 'world_flora_mask']) {
+    const mat = new THREE.MeshStandardMaterial({ alphaTest: 0.5 });
+    mat.name = name;
+    mat.userData.ashfoxFlora = { windSway: true, swayAmplitude: 0.1 };
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), mat);
+    mesh.castShadow = true;
+    bindChunkFloraMeshes(mesh, { value: 0 }, new Map(), undefined, env);
+    const { uniforms } = compileMaterial(mesh.material);
+    assert.equal(mesh.material.alphaToCoverage, name !== 'world_scatter' && samples >= 2);
+    assert.equal(mesh.material.alphaTest, 0.5);
+    if (name === 'world_scatter')
+      assert.equal(
+        compileMaterial(mesh.customDepthMaterial!).uniforms.uFloraAmp,
+        uniforms.uFloraAmp,
+      );
+    else assert.equal(uniforms.uFloraSunColor, env.sunColor);
+    for (const speed of [0, 1, 2, 100]) {
+      env.windSpeed = speed;
+      assert.equal(uniforms.uFloraAmp!.value, Math.min(0.34, 0.1 * speed));
+    }
+    mesh.customDepthMaterial?.dispose();
+    mesh.geometry.dispose();
+    mesh.material.dispose();
+    mat.dispose();
+  }
+}
