@@ -6,7 +6,11 @@ import {
   type IntVec2,
   type IntVec3,
 } from '../../../project/structure/contract';
-import { parseBlockState } from '../../../project/structure/state';
+import {
+  formatBlockState,
+  parseBlockState,
+  type ParsedBlockState,
+} from '../../../project/structure/state';
 import type { DecodedStructureNbt, StructureGrid } from '../contract';
 import { collectJigsawEntities, type JigsawBlockEntity } from '../ops/jigsaw';
 import { javaTreeBlockName } from '../tiles/treeBlocks';
@@ -94,13 +98,18 @@ const wrapGzipStored = (raw: Uint8Array): Uint8Array => {
   return out;
 };
 
+const javaBlockState = (state: string): ParsedBlockState => {
+  const { name, properties } = parseBlockState(state);
+  return { name: javaTreeBlockName(name), properties };
+};
+
 const writePalette = (w: NbtWriter, states: readonly string[]): void => {
   w.named(TAG_LIST, 'palette');
   w.listHeader(TAG_COMPOUND, states.length);
   for (const state of states) {
-    const parsed = parseBlockState(state);
+    const parsed = javaBlockState(state);
     w.named(TAG_STRING, 'Name');
-    w.str(javaTreeBlockName(parsed.name));
+    w.str(parsed.name);
     const propKeys = Object.keys(parsed.properties).sort(compareText);
     if (propKeys.length > 0) {
       w.named(TAG_COMPOUND, 'Properties');
@@ -121,7 +130,7 @@ const writeJigsawCompound = (w: NbtWriter, nbt: JigsawBlockEntity): void => {
     ['name', nbt.name],
     ['target', nbt.target],
     ['pool', nbt.pool],
-    ['final_state', nbt.finalState],
+    ['final_state', formatBlockState(javaBlockState(nbt.finalState))],
     ['joint', nbt.joint],
   ];
   for (const [k, v] of fields) {
