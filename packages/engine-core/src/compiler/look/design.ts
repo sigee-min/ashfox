@@ -1,3 +1,4 @@
+import { readLookColorHex } from '../../project/directory/lookDecl';
 import {
   LOOK_ANCHOR_STAGES,
   type LookAnchorStage,
@@ -15,7 +16,7 @@ import { failWorld } from '../../project/world/parseSpec';
 
 type NumericLookKind = 'ratio' | 'degree' | 'altitude' | 'nonnegativeRatio' | 'coverage';
 type LookFieldKind = 'color' | 'text' | NumericLookKind;
-type LiteralKind = 'color' | 'number' | 'text';
+type LiteralKind = 'number' | 'text';
 
 /** Closed field set of a look design: every std preset and imported user look declares exactly these. */
 const LOOK_DESIGN_FIELDS: Readonly<Record<string, LookFieldKind>> = {
@@ -67,7 +68,6 @@ export interface LookDesignValues {
 type LookDesignFail = (expected: string, actual: string) => never;
 
 const fieldKind = (expr: AshfoxExpr): LiteralKind | null => {
-  if (expr.kind === 'color') return 'color';
   if (expr.kind === 'number') return 'number';
   if (expr.kind === 'string') return 'text';
   return null;
@@ -80,7 +80,6 @@ const exprNumber = (expr: AshfoxExpr): number => {
 };
 
 const exprText = (expr: AshfoxExpr): string => {
-  if (expr.kind === 'color') return expr.value.toLowerCase();
   return expr.kind === 'string' ? expr.value : '';
 };
 
@@ -120,7 +119,13 @@ const checkNumericField = (
   }
 };
 
-const checkLookField = (name: string, expr: AshfoxExpr, designName: string, file: string): void => {
+const checkLookField = (
+  name: string,
+  expr: AshfoxExpr,
+  designName: string,
+  file: string,
+  colors: Map<string, string>,
+): void => {
   const kind = LOOK_DESIGN_FIELDS[name];
   if (!Object.hasOwn(LOOK_DESIGN_FIELDS, name)) {
     failWorld(
@@ -131,7 +136,11 @@ const checkLookField = (name: string, expr: AshfoxExpr, designName: string, file
     );
   }
   const label = `${designName}.${name}`;
-  if (kind === 'color' || kind === 'text') {
+  if (kind === 'color') {
+    colors.set(name, readLookColorHex(expr, file, failWorld));
+    return;
+  }
+  if (kind === 'text') {
     if (fieldKind(expr) !== kind)
       failWorld(file, expr.span, `${label} as a literal ${kind}`, expr.kind);
     return;
@@ -147,11 +156,13 @@ const checkLookFields = (
   designName: string,
   file: string,
   fail: LookDesignFail,
-): void => {
-  for (const [name, expr] of fields) checkLookField(name, expr, designName, file);
+): ReadonlyMap<string, string> => {
+  const colors = new Map<string, string>();
+  for (const [name, expr] of fields) checkLookField(name, expr, designName, file, colors);
   for (const name of Object.keys(LOOK_DESIGN_FIELDS)) {
     if (!fields.has(name)) fail(`${designName}.${name}`, 'missing');
   }
+  return colors;
 };
 
 const moduleDesigns = (source: string, modulePath: string, fail: LookDesignFail) => {
@@ -193,7 +204,12 @@ const selectLookDesign = (
 ): LookDesignValues => {
   const fields = designs.get(designName);
   if (!fields) return fail(`exported look design in ${modulePath}`, designName);
-  checkLookFields(fields, designName, modulePath, fail);
+  const colors = checkLookFields(fields, designName, modulePath, fail);
+  const hex = (name: string): string => {
+    const value = colors.get(name);
+    if (!value) throw new Error(`Unknown look color field ${name}`);
+    return value;
+  };
   const field = (name: string, kind: LiteralKind): AshfoxExpr => {
     const expr = fields.get(name);
     if (!expr || fieldKind(expr) !== kind) throw new Error(`Unknown look ${kind} field ${name}`);
@@ -201,8 +217,8 @@ const selectLookDesign = (
   };
   const anchor = field('anchor_stage', 'text');
   return {
-    hex: (name) => exprText(field(name, 'color')),
-    rgb8: (name) => hexRgb8(exprText(field(name, 'color'))),
+    hex,
+    rgb8: (name) => hexRgb8(hex(name)),
     num: (name) => exprNumber(field(name, 'number')),
     anchorStage: assertClosedChoice(
       exprText(anchor),

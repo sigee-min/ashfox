@@ -1,3 +1,4 @@
+import { checkWireRecord, failWorldWire } from './worldWire.ts';
 import { LOOK_ANCHOR_STAGES, type ResolvedLook } from './look.ts';
 import {
   isWireRecord,
@@ -92,6 +93,15 @@ const checkLookRecord = (
   return isWireRecord(value) ? value : failLookWire(`${label} must be an object`);
 };
 
+export const isLookHex = (value: unknown): value is string =>
+  typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+
+export const readLookHex = (
+  value: unknown,
+  label: string,
+  fail: (message: string) => never = failLookWire,
+): string => (isLookHex(value) ? value : fail(`${label} must be a #RRGGBB color`));
+
 /** Validates that `value` is a 3-tuple of integer sRGB bytes in `0..255`. */
 export const checkLookRgb8 = (
   value: unknown,
@@ -116,7 +126,8 @@ function assertResolvedLook(value: unknown): asserts value is ResolvedLook {
   checkLookRecord(doc.sun, LOOK_SUN_WIRE, 'look.sun');
   const bounce = checkLookRecord(doc.bounce, LOOK_BOUNCE_WIRE, 'look.bounce');
   checkLookRgb8(bounce.groundRgb, 'look.bounce.groundRgb');
-  checkLookRecord(doc.fog, LOOK_FOG_WIRE, 'look.fog');
+  const fog = checkLookRecord(doc.fog, LOOK_FOG_WIRE, 'look.fog');
+  readLookHex(fog.color, 'look.fog.color');
   const clouds = checkLookRecord(doc.clouds, LOOK_CLOUDS_WIRE, 'look.clouds');
   if (Number(clouds.coverage) < 0 || Number(clouds.coverage) > 1) {
     failLookWire('look.clouds.coverage must be in [0, 1]');
@@ -138,4 +149,43 @@ function assertResolvedLook(value: unknown): asserts value is ResolvedLook {
 export const readResolvedLook = (value: unknown): ResolvedLook => {
   assertResolvedLook(value);
   return value;
+};
+
+/**
+ * Closed key set of the manifest `atmosphere` record: the wire projection of
+ * the compiler's resolved look (`ResolvedLook` in `look.ts`). `preset` is the
+ * std look id or `<alias>.<Design>`; `clouds` and `valleyMist` are closed too.
+ */
+const WORLD_ATMOSPHERE_WIRE = {
+  preset: wireRequired('text'),
+  sunElevationDeg: wireRequired('finite'),
+  sunAzimuthDeg: wireRequired('finite'),
+  sunKeyRgb: wireRequired('vec3'),
+  skyBounceRgb: wireRequired('vec3'),
+  groundBounceRgb: wireRequired('vec3'),
+  fogColor: wireRequired('text'),
+  fogDensity: wireRequired('finite'),
+  fogHeightFalloff: wireRequired('nonneg'),
+  clouds: wireRequired('record'),
+  valleyMist: wireOptional('record'),
+  alpenglow: wireRequired('finite'),
+  mieHalo: wireRequired('finite'),
+  exposureEv: wireRequired('finite'),
+  grade: wireRequired('record'),
+  bloom: wireRequired('record'),
+  blockLightRgb: wireRequired('vec3'),
+  nightEmissiveGain: wireRequired('nonneg'),
+} as const satisfies WireTable;
+
+export const checkWorldAtmosphere = (atmosphere: unknown): void => {
+  if (atmosphere === undefined) return;
+  const atmo = checkWireRecord(atmosphere, WORLD_ATMOSPHERE_WIRE, 'atmosphere', true);
+  readLookHex(atmo.fogColor, 'atmosphere.fogColor', failWorldWire);
+  const grade = checkWireRecord(atmo.grade, LOOK_GRADE_WIRE, 'atmosphere.grade', true);
+  checkLookRgb8(grade.warmRgb, 'atmosphere.grade.warmRgb', failWorldWire);
+  checkLookRgb8(grade.coolRgb, 'atmosphere.grade.coolRgb', failWorldWire);
+  checkWireRecord(atmo.bloom, LOOK_BLOOM_WIRE, 'atmosphere.bloom', true);
+  checkWireRecord(atmo.clouds, LOOK_CLOUDS_WIRE, 'atmosphere.clouds', true);
+  if (atmo.valleyMist !== undefined)
+    checkWireRecord(atmo.valleyMist, LOOK_VALLEY_MIST_WIRE, 'atmosphere.valleyMist', true);
 };
