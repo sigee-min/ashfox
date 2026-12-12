@@ -132,7 +132,7 @@ const buildCrossings = (
   medianHalf: number,
   curbOffset: number,
 ): readonly BoulevardCrossing[] =>
-  signals.map(({ station, signalAnchors }) => {
+  signals.map(({ distance: station, signalAnchors }) => {
     const z0 = Math.max(0, station - ZEBRA_WIDTH * 0.5);
     const z1 = Math.min(frame.length, station + ZEBRA_WIDTH * 0.5);
     const leftStopStation = Math.min(frame.length, station + STOP_BAR_OFFSET);

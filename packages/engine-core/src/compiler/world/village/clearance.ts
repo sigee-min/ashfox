@@ -174,7 +174,7 @@ export const createDressingClearance = (
   const blockers = new WorldSpatialBins<PlacedBlocker>(BIN_SPAN_M);
   const trees = new WorldSpatialBins<Xz>(BIN_SPAN_M);
   for (const a of anchors) {
-    if (a.kind !== 'street') continue;
+    if (a.kind !== 'crownPit') continue;
     trees.add(pointBounds(a.at, 0), a.at);
     ground.add(placementBounds(a.pit), a.pit);
   }

@@ -1,3 +1,4 @@
+import { allowsDistrict } from './districts';
 import { hitsGameplayAnchor } from './reservations';
 import type { WorldCompiledParcel } from '../contract';
 import type { WorldCompiledFarmPlot } from '../contractCivil';
@@ -13,6 +14,7 @@ import { SETTLEMENT_TIER_PROFILES } from './profiles';
 import { CIVIL_REGIME_PROFILES } from './regime';
 import { boxHitsCorridor, boxHitsStreet, parcelBox, type SitePlanCtx } from './siteCheck';
 
+const FIELD_DISTRICT = 'outskirts_farmland';
 const CROPS = ['grain', 'greens', 'orchard', 'pasture'] as const;
 const MAX_FIELD_RELIEF = 3.5;
 const OUTFIELD_M = 14;
@@ -64,6 +66,7 @@ export const planFarmPlots = (
   ctx: SitePlanCtx,
   fortified: boolean,
 ): readonly WorldCompiledFarmPlot[] => {
+  if (!allowsDistrict(ctx.zoning, FIELD_DISTRICT)) return [];
   const tier = SETTLEMENT_TIER_PROFILES[ctx.zoning.tier];
   if (!CIVIL_REGIME_PROFILES[ctx.regime].hasFarmland || !tier.hasFarmland) return [];
   const taken: PlacementBox[] = [];
@@ -110,7 +113,7 @@ export const farmPlotParcel = (plot: WorldCompiledFarmPlot): WorldCompiledParcel
     boundary,
     frontageEdge: [boundary[3]!, boundary[2]!],
     elevation: plot.elevation,
-    districtRole: 'outskirts_farmland',
+    districtRole: FIELD_DISTRICT,
     parcelKind: 'farmland_plot',
   };
 };

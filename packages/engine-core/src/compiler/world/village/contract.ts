@@ -31,7 +31,7 @@ export type Xz = readonly [number, number];
 
 export type StreetObstacleShape =
   | {
-      readonly kind: 'street';
+      readonly kind: 'crownPit';
       readonly at: Xz;
       readonly crown: PlacementBox;
       readonly pit: PlacementBox;
@@ -40,7 +40,7 @@ export type StreetObstacleShape =
   | {
       readonly kind: 'fixture';
       readonly box: PlacementBox;
-      readonly lamp: boolean;
+      readonly blocksCrown: boolean;
       readonly ground: boolean;
     };
 

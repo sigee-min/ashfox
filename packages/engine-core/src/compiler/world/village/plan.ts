@@ -26,7 +26,7 @@ import {
   type VillageTerrainEnv,
   type Xz,
 } from './contract';
-import { allowsDistrict, fallbackBuildingDistrict } from './districts';
+import { fallbackBuildingDistrict } from './districts';
 import { farmPlotParcel, planFarmPlots } from './farmland';
 import { compileSettlementInfrastructure } from './infrastructure';
 import { infillStreetFronts } from './lots';
@@ -318,7 +318,7 @@ const planSites = (
       p.file,
       required.span,
       `building district for ${required.alias}`,
-      'outskirts_farmland only',
+      ctx.zoning.allowed?.join(', ') ?? 'no eligible district',
     );
   }
   const unplaced = placeRequestedBuildings(ctx, p.structures, p.file, stage, addSideStreets);
@@ -352,10 +352,7 @@ const buildVillagePlacementsAndInfra = (p: PlanStageInput): PlannedVillage => {
   const sites = planDensestSites(p, plazaElevation, gradeArea);
   const { ctx, placement } = sites;
   const { entries, parcels } = ctx;
-  const farmPlots =
-    isExpandedVillage(p.spec) && allowsDistrict(ctx.zoning, 'outskirts_farmland')
-      ? planFarmPlots(ctx, p.fortified)
-      : [];
+  const farmPlots = isExpandedVillage(p.spec) ? planFarmPlots(ctx, p.fortified) : [];
   ctx.parcels.push(...farmPlots.map(farmPlotParcel));
   const edges = detourGraphEdgesAroundEntries(
     p.env,

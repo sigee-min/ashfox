@@ -34,12 +34,12 @@ module flora {
 }
 `;
 
-const wrapSprite = (id: FloraCellId, body: string): string => {
-  const isDecal = id.startsWith('flowerbed_');
-  const outline = isDecal
-    ? ''
-    : '\n  outline edge { mode = sel_out; strength = 1; inner_rim = true; }';
-  return `ashfox 1\nsprite ${id} {\n  import "std/sprite/tile/flora" as flora;\n  profile = ${isDecal ? 'decal' : 'item'};\n  canvas = (64px, 64px);\n${body}${outline}\n}\n`;
+const wrapSprite = (id: FloraCellId, profile: string, body: string): string => {
+  const outline =
+    profile === 'decal'
+      ? ''
+      : '\n  outline edge { mode = sel_out; strength = 1; inner_rim = true; }';
+  return `ashfox 1\nsprite ${id} {\n  import "std/sprite/tile/flora" as flora;\n  profile = ${profile};\n  canvas = (64px, 64px);\n${body}${outline}\n}\n`;
 };
 
 const blade = (
@@ -262,10 +262,10 @@ export const compileDefaultFloraSprites = (): ReadonlyMap<FloraCellId, SpritePro
   const files = new Map<string, DirectoryFile>([
     [FLORA_STD_MODULE_PATH, { path: FLORA_STD_MODULE_PATH, source: FLORA_STD_MODULE_SOURCE }],
   ]);
-  for (const { id, path } of WORLD_FLORA_SOURCES) {
+  for (const { id, path, profile } of WORLD_FLORA_SOURCES) {
     files.set(path, {
       path,
-      source: wrapSprite(id, FLORA_DEFAULT_BODIES[id].join('\n')),
+      source: wrapSprite(id, profile, FLORA_DEFAULT_BODIES[id].join('\n')),
     });
   }
   const parsed = new Map<string, SpriteSourceUnit>();

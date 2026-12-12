@@ -6,7 +6,7 @@ import type {
 import type { CivilRegime } from '../contract';
 import { sampleBaseHeight, type StreetEdge, type VillageTerrainEnv, type Xz } from './contract';
 
-type BuildingDistrict = Exclude<WorldDistrictRole, 'outskirts_farmland'>;
+type BuildingDistrict = (typeof FALLBACK_DISTRICTS)[number];
 
 const SHORE_WARD_M = 16;
 const HIGH_GROUND_M = 4;
@@ -75,17 +75,17 @@ const candidateDistricts = (
   ];
 };
 
-const FALLBACK_DISTRICTS: readonly BuildingDistrict[] = [
+const FALLBACK_DISTRICTS = [
   'artisan_residential',
   'rural_homestead',
   'market_ward',
   'civic_plaza',
   'harbor_quay',
   'citadel_acropolis',
-];
+] as const satisfies readonly WorldDistrictRole[];
 
 export const allowsDistrict = (z: DistrictZoning, role: WorldDistrictRole): boolean =>
-  z.allowed === undefined || z.allowed.includes(role);
+  z.allowed === undefined || z.allowed.some((district) => district === role);
 
 export const fallbackBuildingDistrict = (z: DistrictZoning): BuildingDistrict | undefined =>
   FALLBACK_DISTRICTS.find((role) => allowsDistrict(z, role));

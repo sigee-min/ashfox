@@ -19,15 +19,18 @@ export const collectGameplayAnchors = (source: WorldSourceUnit): readonly Gamepl
   const cached = anchorsBySource.get(source);
   if (cached) return cached;
   const anchors = [
-    ...source.pois.map(
-      (p) =>
-        streetObstacleShape({
-          asset: p.asset,
-          position: p.at,
-          scale: p.scale,
-          facingDeg: p.facingDeg,
-        }) ?? point([p.at[0], p.at[2]], GENERIC_POI_RADIUS_M),
-    ),
+    ...source.pois.flatMap((p) => {
+      const shape = streetObstacleShape({
+        asset: p.asset,
+        position: p.at,
+        scale: p.scale,
+        facingDeg: p.facingDeg,
+      });
+      // A small fixture still needs the original gameplay approach space.
+      const approach = point([p.at[0], p.at[2]], GENERIC_POI_RADIUS_M);
+      if (!shape) return [approach];
+      return shape.kind === 'fixture' ? [approach, shape] : [shape];
+    }),
     ...source.caves.map((c) => point([c.entrance[0], c.entrance[2]], c.radius + 2)),
     ...source.landmarks.map((l) => point([l.at[0], l.at[2]], 3)),
   ];
@@ -48,7 +51,7 @@ export const reservationIndex = (anchors: readonly GameplayAnchor[]): Reservatio
   const bins = new WorldReachTieredBins<GameplayAnchor>(16);
   for (const a of anchors) {
     if (a.kind === 'fixture') bins.add(a.box.position[0], a.box.position[2], reach(a.box), a);
-    else bins.add(...a.at, a.kind === 'street' ? reach(a.crown) : a.radius, a);
+    else bins.add(...a.at, a.kind === 'crownPit' ? reach(a.crown) : a.radius, a);
   }
   indices.set(anchors, bins);
   return bins;
@@ -59,13 +62,13 @@ export const hitsGameplayAnchor = (
   box: PlacementBox,
 ): boolean =>
   reservationIndex(anchors).someNear(box.position[0], box.position[2], reach(box), (a) => {
-    if (a.kind === 'street') return placementsOverlap(a.crown, box);
+    if (a.kind === 'crownPit') return placementsOverlap(a.crown, box);
     if (a.kind === 'fixture') return placementsOverlap(a.box, box);
     return distToPlacementBox(box, ...a.at) < a.radius;
   });
 
 const protectedAnchorBox = (a: GameplayAnchor): PlacementBox => {
-  if (a.kind === 'street') return a.pit;
+  if (a.kind === 'crownPit') return a.pit;
   if (a.kind === 'fixture') return a.box;
   const span = (a.kind === 'point' ? a.radius : GENERIC_POI_RADIUS_M) * 2;
   return {

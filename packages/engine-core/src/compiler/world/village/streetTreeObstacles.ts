@@ -53,7 +53,7 @@ export const streetObstacleShape = (obs: StreetTreeObstacle): StreetObstacleShap
       return { kind: 'tree', at, radius: TREE_SPECIES_META[id].maxSpreadM / 2 };
     }
     return {
-      kind: 'street',
+      kind: 'crownPit',
       at,
       crown: streetCrownBox(at),
       pit: streetPitBox(at),
@@ -78,7 +78,7 @@ export const streetObstacleShape = (obs: StreetTreeObstacle): StreetObstacleShap
   return {
     kind: 'fixture',
     box,
-    lamp: obs.asset === 'modern_streetlight',
+    blocksCrown: obs.asset === 'modern_streetlight',
     ground: !spec.hangs && !spec.underfoot,
   };
 };
@@ -91,7 +91,7 @@ export const obstacleStreetViolation = (
   shape: StreetObstacleShape | null,
 ): 'neighbouring tree crown' | 'lamp head' | 'ground prop' | null => {
   if (!shape) return null;
-  if (shape.kind === 'street')
+  if (shape.kind === 'crownPit')
     return placementsOverlap(crown, shape.crown) ? 'neighbouring tree crown' : null;
   if (shape.kind === 'tree') {
     const reach = TREE_SCALE_TIERS.street.maxSpreadM / 2 + shape.radius;
@@ -99,7 +99,7 @@ export const obstacleStreetViolation = (
       ? 'neighbouring tree crown'
       : null;
   }
-  if (shape.lamp && placementsOverlap(paddedCrown, shape.box)) return 'lamp head';
+  if (shape.blocksCrown && placementsOverlap(paddedCrown, shape.box)) return 'lamp head';
   if (shape.ground && placementsOverlap(paddedPit, shape.box)) return 'ground prop';
   return null;
 };

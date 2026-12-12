@@ -37,7 +37,10 @@ const BOLLARD_OFFSET_FROM_CROSSING =
   SLOT_CLEARANCE_MARGIN +
   BOLLARD_CLEARANCE_GAP;
 
-export type CrossingSignals = Pick<BoulevardCrossing, 'station' | 'signalAnchors'>;
+export type CrossingSignals = {
+  readonly distance: number;
+  readonly signalAnchors: BoulevardCrossing['signalAnchors'];
+};
 
 const isStationClear = (
   side: BoulevardSide,
@@ -151,7 +154,7 @@ const placeCrossingFurniture = (ctx: SlotContext, name: string): readonly Crossi
       BOLLARD_HALF_LENGTH,
       BOLLARD_HALF_LENGTH,
     );
-    return { station, signalAnchors: [left.position, right.position] };
+    return { distance: station, signalAnchors: [left.position, right.position] };
   });
 
 const placeTransitFurniture = (ctx: SlotContext, seed: number): void => {
