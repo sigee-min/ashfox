@@ -1,6 +1,6 @@
-import { isOpeningCell } from '../openingIndex';
+import { openingsAt, isOpeningCell } from '../openingIndex';
 import type { CardinalFacing } from '../../../project/structure/contract';
-import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
+import type { StructureRoomMeta } from '../contract';
 import { CARDINALS, OPPOSITE } from '../gridQuery';
 import { isInteriorRoomAirCell } from '../interior/roomMask';
 import { emitRuns } from '../mesh/greedyMask';
@@ -115,36 +115,6 @@ export const emitCornerQuoins = (t: TrimCtx): number => {
   return count;
 };
 
-interface FaceOpeningSpan {
-  readonly u0: number;
-  readonly u1: number;
-  readonly y0: number;
-  readonly y1: number;
-}
-
-const collectFaceOpenings = (
-  openings: readonly StructureOpeningMeta[],
-  dir: CardinalFacing,
-  ax: boolean,
-  fixed: number,
-  yStart: number,
-  yEnd: number,
-): readonly FaceOpeningSpan[] => {
-  const out: FaceOpeningSpan[] = [];
-  for (const op of openings) {
-    if (op.wall !== dir) continue;
-    if ((ax ? op.from[2] : op.from[0]) !== fixed) continue;
-    if (op.from[1] > yEnd || op.to[1] < yStart) continue;
-    out.push({
-      u0: ax ? op.from[0] : op.from[2],
-      u1: ax ? op.to[0] : op.to[2],
-      y0: op.from[1],
-      y1: op.to[1],
-    });
-  }
-  return out;
-};
-
 const isFullHeightStudColumn = (
   t: TrimCtx,
   ax: boolean,
@@ -187,6 +157,24 @@ const subdivideBlankBays = (
   });
 };
 
+const collectAdjacentStuds = (
+  studs: Set<number>,
+  t: TrimCtx,
+  ax: boolean,
+  fixed: number,
+  dir: CardinalFacing,
+  yStart: number,
+  yEnd: number,
+  u: number,
+) => {
+  for (const op of openingsAt(t.ctx.grid.openings, ax ? u : fixed, ax ? fixed : u)) {
+    if (op.wall !== dir || op.from[1] > yEnd || op.to[1] < yStart) continue;
+    const axis = ax ? 0 : 2;
+    if (op.from[axis] === u) studs.add(u - 1);
+    if (op.to[axis] === u) studs.add(u + 1);
+  }
+};
+
 const collectWallStudColumns = (
   t: TrimCtx,
   ax: boolean,
@@ -196,19 +184,14 @@ const collectWallStudColumns = (
   uMax: number,
   yStart: number,
   yEnd: number,
-  faceOpenings: readonly FaceOpeningSpan[],
 ): ReadonlySet<number> => {
   const studs = new Set<number>();
-  for (const op of faceOpenings) {
-    for (const cand of [op.u0 - 1, op.u1 + 1]) {
-      if (
-        cand > uMin &&
-        cand < uMax &&
-        isFullHeightStudColumn(t, ax, cand, fixed, dir, yStart, yEnd)
-      ) {
-        studs.add(cand);
-      }
-    }
+  for (let u = uMin; u <= uMax; u++) {
+    collectAdjacentStuds(studs, t, ax, fixed, dir, yStart, yEnd, u);
+  }
+  for (const u of studs) {
+    if (u <= uMin || u >= uMax || !isFullHeightStudColumn(t, ax, u, fixed, dir, yStart, yEnd))
+      studs.delete(u);
   }
   subdivideBlankBays(t, ax, fixed, dir, uMin, uMax, yStart, yEnd, studs);
   return studs;
@@ -255,21 +238,6 @@ const hasCornerPilasterAt = (
   return (
     trimSolid(t, cx, y, cz) && trimAir(t, cx + ox, y, cz + oz) && trimAir(t, cx + px, y, cz + pz)
   );
-};
-
-const isRailCellAt = (
-  t: TrimCtx,
-  ax: boolean,
-  fixed: number,
-  u: number,
-  yRail: number,
-  ox: number,
-  oz: number,
-  faceOpenings: readonly FaceOpeningSpan[],
-): boolean => {
-  const [x, z] = [ax ? u : fixed, ax ? fixed : u];
-  if (!isExposedWall(t, x, yRail, z, ox, oz)) return false;
-  return !faceOpenings.some((op) => u >= op.u0 && u <= op.u1 && yRail >= op.y0 && yRail <= op.y1);
 };
 
 const emitRailRunBox = (
@@ -324,7 +292,6 @@ const emitWallHorizontalRail = (
   yHi16: number,
   dir: CardinalFacing,
   prof: TrimProfile,
-  faceOpenings: readonly FaceOpeningSpan[],
   studs: ReadonlySet<number>,
 ): number => {
   if (yRail <= 0 || yRail >= t.ctx.maxY) return 0;
@@ -332,7 +299,7 @@ const emitWallHorizontalRail = (
   return emitRuns(
     uMin,
     uMax + 1,
-    (u) => isRailCellAt(t, ax, fixed, u, yRail, ox, oz, faceOpenings),
+    (u) => isExposedWall(t, ax ? u : fixed, yRail, ax ? fixed : u, ox, oz),
     (u0, u1) =>
       emitRailRunBox(t, r, ax, fixed, uMin, uMax, yRail, yLo16, yHi16, dir, prof, studs, u0, u1),
   );
@@ -372,8 +339,7 @@ const emitRoomWallBayFraming = (
   const yStart = r.from[1] + 1;
   const yEnd = Math.min(r.to[1] - 1, t.ctx.maxY - 1);
   if (uMax - uMin < 3 || yEnd <= yStart) return 0;
-  const faceOpenings = collectFaceOpenings(t.ctx.grid.openings, dir, ax, fixed, yStart, yEnd);
-  const studs = collectWallStudColumns(t, ax, fixed, dir, uMin, uMax, yStart, yEnd, faceOpenings);
+  const studs = collectWallStudColumns(t, ax, fixed, dir, uMin, uMax, yStart, yEnd);
   let count = emitWallHorizontalRail(
     t,
     r,
@@ -386,7 +352,6 @@ const emitRoomWallBayFraming = (
     16.0,
     dir,
     prof,
-    faceOpenings,
     studs,
   );
   if (yEnd > yStart) {
@@ -402,7 +367,6 @@ const emitRoomWallBayFraming = (
       16.0,
       dir,
       prof,
-      faceOpenings,
       studs,
     );
   }

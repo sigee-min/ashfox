@@ -1,3 +1,5 @@
+import { emitFacadeAccents } from '../../src/compiler/structure/trim/trimAccents';
+import { emitTimberBayFraming } from '../../src/compiler/structure/trim/trimFraming';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { emitTrimBoxes } from '../../src/compiler/structure/trim/trim';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
@@ -501,6 +503,37 @@ for (const state of ['minecraft:oak_stairs[facing=south,half=bottom]', 'minecraf
     emitTrimBoxes(t.ctx, t.emitBox, t.emitStrut, t.profile);
     assert.equal(boxes.length > 0, alias === null, state);
   }
+}
+
+for (const n of [4, 8]) {
+  const grid = bareGrid([n * 6, 5, 5], ['minecraft:oak_planks']);
+  grid.voxels.fill(1);
+  let reads = 0;
+  const rooms = Array.from({ length: n }, (_, i) => ({
+    ...fixture.rooms[0]!,
+    name: String(i),
+    from: [6 * i, 0, 0] as const,
+    to: [6 * i + 4, 4, 4] as const,
+  }));
+  const openings = rooms.map(({ from: [x] }) => ({
+    kind: 'window' as const,
+    room: 'neighbor',
+    wall: 'north' as const,
+    get from() {
+      reads++;
+      return [x + 2, 1, 0] as const;
+    },
+    to: [x + 2, 2, 0] as const,
+  }));
+  const { t, boxes } = trimProbe({ ...grid, rooms, openings });
+  emitTimberBayFraming(t);
+  const rails = boxes.filter((b) => b.from[2] < 0 && b.from[1] === 13 && b.p[1] === 1);
+  assert.equal(rails.length, 2 * n);
+  boxes.length = 0;
+  emitFacadeAccents(t);
+  assert.ok(boxes.length > 0);
+  assert.ok(!boxes.some((b) => b.p[1] === 0 && b.from[2] < 0));
+  assert.ok(reads <= n * 3);
 }
 
 const main = async (): Promise<void> => {
