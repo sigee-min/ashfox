@@ -190,14 +190,11 @@ const placeStringerSupport = (
   );
 };
 
-type StairPlan = Pick<
-  StaircaseInput,
-  'style' | 'at' | 'yFrom' | 'yTo' | 'facing' | 'width' | 'rail'
->;
+type StairPlan = Pick<StaircaseInput, 'style' | 'at' | 'yFrom' | 'yTo' | 'facing' | 'width'>;
 
 interface StairVisitor {
-  readonly step?: (x: number, y: number, z: number, facing: CardinalFacing) => void;
-  readonly landing?: (x: number, y: number, z: number) => void;
+  readonly step: (x: number, y: number, z: number, facing: CardinalFacing) => void;
+  readonly landing: (x: number, y: number, z: number) => void;
   readonly rail?: (cell: IntVec3) => void;
 }
 
@@ -218,7 +215,7 @@ const visitRun = (
     const y = yStart + i;
     const z = sz + fz * i;
     for (let w = 0; w < input.width; w += 1) {
-      visit.step?.(x + rx * w, y, z + rz * w, facing);
+      visit.step(x + rx * w, y, z + rz * w, facing);
     }
     visit.rail?.([x - rx, y, z - rz]);
     visit.rail?.([x - rx, y + 1, z - rz]);
@@ -307,7 +304,7 @@ const visitFlights = (visit: StairVisitor, input: StairPlan): void => {
   const vLimit = t.uTurn ? input.width * 2 : input.width;
   for (let u = 0; u < input.width; u += 1) {
     for (let v = 0; v < vLimit; v += 1)
-      visit.landing?.(t.lx + fx * u + tx * v, t.landY, t.lz + fz * u + tz * v);
+      visit.landing(t.lx + fx * u + tx * v, t.landY, t.lz + fz * u + tz * v);
   }
   visitRun(visit, input, t.s2x, t.s2z, t.landY + 1, t.secondSteps, t.exitFacing);
 };
@@ -423,7 +420,8 @@ const computeFootprint = (input: StairPlan): StairFootprint => {
 const createRailVisitor = (
   plan: StairFootprint,
   placed: IntVec3[],
-  accept: (cell: IntVec3) => boolean,
+  ctx: StairEvalContext,
+  rail: string,
 ) => {
   const blocked = new Set(
     [...plan.stepCells, ...plan.entryCells, ...plan.exitCells].map((cell) => cell.join(',')),
@@ -432,16 +430,8 @@ const createRailVisitor = (
     const key = cell.join(',');
     if (blocked.has(key)) return;
     blocked.add(key);
-    if (accept(cell)) placed.push(cell);
+    if (placeRail(ctx, rail, cell)) placed.push(cell);
   };
-};
-
-export const computeStaircaseGeometry = (input: StairPlan): StaircaseGeometry => {
-  const plan = computeFootprint(input);
-  const railCells: IntVec3[] = [];
-  if (!input.rail || input.style === 'spiral') return { ...plan, railCells };
-  visitFlights({ rail: createRailVisitor(plan, railCells, () => true) }, input);
-  return { ...plan, railCells };
 };
 
 export const emitStaircase = (ctx: StairEvalContext, input: StaircaseInput): StaircaseGeometry => {
@@ -460,9 +450,7 @@ export const emitStaircase = (ctx: StairEvalContext, input: StaircaseInput): Sta
           placeStringerSupport(ctx, input, x, y, z, facing);
         },
         landing: (x, y, z) => placeLanding(ctx, input, x, y, z),
-        rail: rail
-          ? createRailVisitor(plan, railCells, (cell) => placeRail(ctx, rail, cell))
-          : undefined,
+        rail: rail ? createRailVisitor(plan, railCells, ctx, rail) : undefined,
       },
       input,
     );

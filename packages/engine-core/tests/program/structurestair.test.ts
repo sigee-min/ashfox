@@ -5,10 +5,7 @@ import { parseBlockState } from '../../src/project/structure/state';
 import { voxelAt } from '../../src/compiler/structure/gridQuery';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import type { IntVec3 } from '../../src/project/structure/contract';
-import {
-  computeStaircaseGeometry,
-  emitStaircase,
-} from '../../src/compiler/structure/ops/staircase';
+import { emitStaircase } from '../../src/compiler/structure/ops/staircase';
 
 const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
@@ -184,25 +181,20 @@ const testRotatedStairMetadata = (): void => {
   };
   const { grid } = compileStructureUnits(file, new Map([[file, tracked]]), {}, rel);
   assert.equal(evaluations, 1);
-  const placement = {
-    style: 'u_turn',
-    yFrom: 0,
-    yTo: 5,
-    facing: 'east',
-  } as const;
-  const geometry = computeStaircaseGeometry({
-    ...placement,
-    at: [6, 4],
-    width: 2,
-    rail: 'rail',
-  });
-  const railCells = geometry.railCells.filter(
-    (pos) => parseBlockState(grid.states[voxelAt(grid, ...pos)]!).name === 'minecraft:oak_fence',
+  const direct = compileInline(
+    makeTwoStorySrc({
+      stairLine: `staircase {
+        in_room = hall; style = u_turn; at = (6b, 4b); y_from = 0b; y_to = 5b;
+        facing = east; width = 2b; stair = stair; landing = oak; rail = rail;
+      }`,
+    }),
   );
-  assert.equal(railCells.length, 8);
-  assert.deepEqual(grid.stairs, [
-    { id: 'stair_0', inRoom: 'hall', ...placement, ...geometry, railCells },
-  ]);
+  assert.deepEqual(grid.stairs, direct.grid.stairs);
+  const rails = grid.stairs![0]!.railCells;
+  assert.equal(rails.length, 8);
+  for (const pos of rails) {
+    assert.equal(parseBlockState(grid.states[voxelAt(grid, ...pos)]!).name, 'minecraft:oak_fence');
+  }
 };
 
 const testInvalidStairRise = (): void => {
