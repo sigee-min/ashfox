@@ -4,7 +4,7 @@ import {
   wetShelterChunkAt,
   type WetShelterPartition,
   type ShelterColumnGrid,
-} from '../../../library/sdk/spec/wetness';
+} from '../../library/sdk/spec/wetness';
 import { WORLD_WEATHER_PRESETS } from '@ashfox/engine-core/exports/worldSdk';
 import type {
   AshfoxWorldChunkMeta,
