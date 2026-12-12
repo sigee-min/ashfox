@@ -75,6 +75,7 @@ export class WorldPostEffects {
   private readonly up: THREE.ShaderMaterial;
   private readonly grade: THREE.ShaderMaterial;
   private readonly gradeLut = new WorldGradeLut();
+  private cameraId: number | undefined;
   private cameraIntent: ResolvedCamera | undefined;
   private meter: WorldCameraMeter | null = null;
   private dof: WorldCameraDof | null = null;
@@ -214,9 +215,16 @@ export class WorldPostEffects {
     }
   }
 
-  private configureCamera(intent: ResolvedCamera | undefined, width: number, height: number): void {
-    if (this.cameraIntent === intent) return;
+  private configureCamera(
+    cameraId: number,
+    intent: ResolvedCamera | undefined,
+    width: number,
+    height: number,
+  ): void {
+    // Independent capture views share a lens preset but start with fresh exposure and focus.
+    if (this.cameraId === cameraId && this.cameraIntent === intent) return;
     this.resetCamera();
+    this.cameraId = cameraId;
     this.cameraIntent = intent;
     if (intent?.exposure.mode === 'auto') {
       this.meter = new WorldCameraMeter();
@@ -231,6 +239,7 @@ export class WorldPostEffects {
   }
 
   resetCamera(): void {
+    this.cameraId = undefined;
     this.cameraIntent = undefined;
     this.meter?.dispose();
     if (this.dof) {
@@ -274,7 +283,7 @@ export class WorldPostEffects {
     const active = getActiveWorldPostLook(world);
     const grade = active?.atmosphere?.grade;
     const bloom = active?.atmosphere?.bloom;
-    this.configureCamera(intent, source.width, source.height);
+    this.configureCamera(camera.id, intent, source.width, source.height);
     this.drawAo(source, camera);
     this.drawCameraEffects(source, camera, bloom?.threshold ?? 0, subject, dt);
     const uniforms = this.grade.uniforms;
