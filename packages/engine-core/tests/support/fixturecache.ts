@@ -21,7 +21,7 @@ export const fixtureCompilerHash = (): string => {
   // A process-local cache cannot outlive its loaded compiler.
   if (!process.env[FIXTURE_CACHE_DIR_ENV]) return 'process-local';
   const hash = process.env[FIXTURE_COMPILER_HASH_ENV];
-  if (!hash) throw new Error('Shared fixtures require the engine runner compiler hash');
+  if (!hash) throw new Error('Shared fixtures require the test runner compiler hash');
   return hash;
 };
 
