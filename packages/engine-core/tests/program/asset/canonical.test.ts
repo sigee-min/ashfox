@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 
+import { finalizeCompiledModel } from '../../../src/compiler/program/asset/sceneIndex';
 import { canonicalRotatePoint } from '../../../src/model/transform';
 import { boneTransformMatchesCanonicalFrame } from '../../../src/model/scene';
 import { sourceSpan } from '../../../src/project/source/lexer';
@@ -191,6 +192,57 @@ if (valid.ok) {
   assert.equal(Object.isFrozen(clips[0]!.channels), true);
   assert.equal(Object.isFrozen(rotation.keys), true);
   assert.equal(Object.isFrozen(rotation.keys[0]!.value), true);
+}
+
+// Finalization must use the same first occurrence for parent and hitzone lookups.
+{
+  assert.ok(valid.ok);
+  const child = valid.bones.find((node) => node.id === 'child')!;
+  const root = valid.bones.find((node) => node.id === 'root')!;
+  const rig = [
+    { ...child, name: 'wing' },
+    { ...root, name: 'child' },
+  ];
+  const zone = { id: 'body', bone: 'child', shape: 'box', multiplier: 2, tag: 'body' } as const;
+  const named = { ...zone, id: 'tip', bone: 'wing' };
+  const finalize = (
+    hitzones: InstantiatedAssetIr['hitzones'],
+    geometry: Parameters<typeof finalizeCompiledModel>[2] = [],
+  ) =>
+    finalizeCompiledModel({ ...baseIr(), hitzones }, rig, geometry, valid.roots, {}, [], [16, 16], {
+      packageName: 'dragon',
+      path: 'dragon.ashfox',
+      span,
+    });
+
+  for (const zones of [undefined, []]) {
+    const empty = finalize(zones);
+    assert.ok(empty.ok);
+    assert.equal('hitzones' in empty.model, false);
+  }
+  const resolved = finalize([
+    { ...zone, span },
+    { ...named, span },
+  ]);
+  assert.ok(resolved.ok);
+  assert.deepEqual(resolved.model.hitzones, [zone, { ...named, bone: 'child' }]);
+
+  const invalid = finalize(
+    [
+      { ...named, span },
+      { ...zone, bone: 'missing', span },
+    ],
+    [{ ...child, kind: 'locator', name: 'marker', parentId: 'absent' }],
+  );
+  assert.ok(!invalid.ok);
+  assert.deepEqual(
+    invalid.diagnostics.map(({ code, message }) => [code, message]),
+    [
+      ['asset.canonical-node-duplicate', 'Canonical node id "child" is duplicated.'],
+      ['asset.canonical-parent', 'Canonical node "child" requires an existing bone parent.'],
+      ['asset.invalid-hitzone-bone', 'Hitzone "body" references missing bone "missing".'],
+    ],
+  );
 }
 
 const reversed = lowerAssetRigAndMotions({
