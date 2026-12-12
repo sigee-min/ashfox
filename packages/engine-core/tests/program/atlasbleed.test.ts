@@ -162,8 +162,9 @@ model main {
       ['fill = bg;', 'asset.texture.ramp-required'],
     ] as const) {
       const invalid = compileModel(placed.replace('fill = bark;', fill));
+      assert.equal(invalid.ok, false, `Expected ${code}`);
       assert.ok(
-        !invalid.ok && invalid.diagnostics.some((d) => d.code === code),
+        invalid.diagnostics.some((d) => d.code === code),
         JSON.stringify(invalid.diagnostics),
       );
     }

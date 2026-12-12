@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { observe } from '../../audit/namecapture';
-import type { PreparedChart } from '../../../src/compiler/program/asset/texture/chart';
+import {
+  prepareCharts,
+  type PreparedChart,
+} from '../../../src/compiler/program/asset/texture/chart';
 import { composeTextureCharts } from '../../../src/compiler/program/asset/texture/compose';
 import { createTextureExpressionContext } from '../../../src/compiler/program/asset/texture/expressions';
 import { DEFAULT_CHART_PBR } from '../../../src/compiler/program/asset/texture/pbr';
@@ -17,29 +20,63 @@ const span = {
   start: { offset: 0, line: 1, column: 1 },
   end: { offset: 1, line: 1, column: 2 },
 };
-const panel = (x: number, rows: number, width = 1, edgeWear = 0): PreparedChart => ({
-  chart: {
-    id: 'panel' + x,
+const color = '#808080';
+const body: PaletteRole = {
+  kind: 'ramp',
+  shadow: color,
+  base: color,
+  light: color,
+  tones: [color, color, color, color, color],
+};
+const pixels = (value: number) =>
+  ({
+    kind: 'number',
+    numerator: BigInt(value),
+    denominator: 1n,
+    text: String(value),
+    unit: 'texel',
+    rawUnit: 'px',
+    span,
+  }) as const;
+const panel = (x: number, rows: number, width = 1, edgeWear = 0): PreparedChart => {
+  const id = 'panel' + x;
+  const report = createTextureReporter('skin.ashfox', span, (_path, _span, code) =>
+    assert.fail(code),
+  );
+  const chart: PreparedChart['chart'] = {
+    id,
     layout: 'flat',
     kind: 'chart',
     span,
     statements: [
       {
         kind: 'property',
-        name: 'fill',
-        value: { kind: 'name', value: 'body', span },
+        name: 'origin',
+        value: { kind: 'vector', values: [pixels(x), pixels(0)], span },
         span,
       },
+      { kind: 'property', name: 'fill', value: { kind: 'name', value: 'body', span }, span },
     ],
-  },
-  origin: [x, 0],
-  abiWidth: width,
-  abiHeight: rows,
-  autoPacked: false,
-  coverage: null,
-  regions: [{ x: 0, y: 0, width, height: rows, pointAt: (u, v) => [u, v, 0] }],
-  pbr: { ...DEFAULT_CHART_PBR, edgeWear },
-});
+  };
+  const layout = prepareCharts(
+    { kind: 'texture', id: 'skin', statements: [chart], span },
+    {
+      symbol: { modulePath: report.path, name: 'Skin', kind: 'surface', key: 'Skin' },
+      charts: { [id]: { id, layout: 'flat', width: null, height: null, coverage: 'opaque', span } },
+      material: 'opaque',
+      span,
+    },
+    null,
+    1,
+    [{ path: report.path, chart: id, shape: { kind: 'flat', size: [width, rows] }, span }],
+    createTextureExpressionContext(report.path, span, report.issue),
+    new Map([['body', body]]),
+    { ...DEFAULT_CHART_PBR, edgeWear },
+    report,
+  );
+  assert.ok(layout?.charts[0]);
+  return layout.charts[0];
+};
 
 const compose = (charts: readonly PreparedChart[], extraRoles = 0) => {
   const diagnostics: string[] = [];
@@ -47,7 +84,6 @@ const compose = (charts: readonly PreparedChart[], extraRoles = 0) => {
     diagnostics.push(code),
   );
   const context = createTextureExpressionContext(report.path, span, report.issue);
-  const color = '#808080';
   const width = Math.max(64, charts.length);
   const prepared: PreparedTexture = {
     width,
@@ -65,16 +101,7 @@ const compose = (charts: readonly PreparedChart[], extraRoles = 0) => {
         { length: extraRoles },
         (_, i) => ['accent' + (extraRoles - i), { kind: 'accent', color: '#123456' }] as const,
       ),
-      [
-        'body',
-        {
-          kind: 'ramp',
-          shadow: color,
-          base: color,
-          light: color,
-          tones: [color, color, color, color, color],
-        },
-      ],
+      ['body', body],
     ]),
     grain: { kind: 'grain', algorithm: 'none', seed: null, span },
     tone: 'none',
