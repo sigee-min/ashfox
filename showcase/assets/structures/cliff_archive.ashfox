@@ -1,0 +1,98 @@
+ashfox 1
+structure cliff_archive {
+  import "../module/quay/quay.ashfox" as quay;
+  seed = 992; density = 2; role = hall;
+  size = (13b, 24b, 18b);
+  outputs = [java_structure, glb];
+  preview exterior { sheet = exterior; }
+  preview interior { sheet = interior; }
+  preview cutaway { sheet = cutaway; }
+
+  palette {
+    accent = "minecraft:deepslate_bricks";
+    highlight = "minecraft:bookshelf";
+    base = mix("minecraft:stone_bricks" * 82%, "minecraft:cobblestone" * 18%);
+    wall = "minecraft:stone_bricks";
+    boards = "minecraft:spruce_planks";
+    post = "minecraft:spruce_log[axis=y]";
+    beam = "minecraft:spruce_log[axis=x]";
+    pane = "minecraft:glass_pane";
+    ledge = "minecraft:oak_slab[type=top]";
+    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    tiles = "minecraft:deepslate_tile_stairs";
+    lip = "minecraft:dark_oak_stairs";
+    crown = "minecraft:spruce_slab[type=bottom]";
+    lamp = "minecraft:lantern[hanging=false]";
+    rail = "minecraft:spruce_fence";
+    step = "minecraft:cobblestone_stairs[facing=north,half=bottom]";
+  }
+
+  place quay.Beacon { at = (2b, 0b, 16b); rotate = 0; }
+  place quay.Beacon { at = (10b, 0b, 16b); rotate = 0; }
+
+  floor ground {
+    y = 0b; height = 6b;
+    room gallery {
+      from = (2b, 2b); size = (9b, 13b); kind = hall;
+      plinth = base; wall = wall; floor = boards; ceiling = boards; frame = post;
+      interior {
+        dna { arch = gothic; mood = arcane_dusk; }
+        architecture { ceiling = vault; baseboard = trim; }
+        study_nook reading { on = se; }
+        shelving folios { on = west; }
+        shelving maps { on = east; }
+        cabinet scrolls { on = nw; }
+        pendant light { on = center; drop = 0.8; }
+        lighting { contact_ao_strength = 0.41; }
+      }
+    }
+    facade gallery.south {
+      door {
+        at = center; width = 1b; height = 2b; block = door; hinge = left;
+        frame = post; lintel = beam;
+        porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
+      }
+    }
+    facade daylight {
+      on = [gallery.west, gallery.east, gallery.north];
+      window { at = center; width = 3b; height = 2b; y_offset = 1b; glass = pane; sill = ledge; lintel = beam; }
+    }
+  }
+
+  floor mezzanine {
+    y = 6b; height = 4b;
+    room scriptorium {
+      from = (2b, 2b); size = (9b, 13b); kind = hall;
+      floor = boards; wall = wall; frame = post; ceiling = boards;
+      interior {
+        dna { arch = gothic; mood = warm_hearth; }
+        study_nook copying { on = se; }
+        shelving ledgers { on = west; }
+        pendant lamp { on = center; drop = 0.6; }
+      }
+    }
+    facade clerestory {
+      on = [scriptorium.west, scriptorium.east, scriptorium.north, scriptorium.south];
+      window { at = center; width = 5b; height = 2b; y_offset = 1b; glass = pane; sill = ledge; lintel = beam; }
+    }
+  }
+  staircase {
+    in_room = gallery; style = straight; at = (5b, 5b); y_from = 0b; y_to = 6b;
+    facing = south; width = 1b; stair = tiles; landing = boards; rail = rail; headroom = 3b;
+  }
+
+  roof {
+    on = scriptorium; style = gable; axis = z; pitch = steep; overhang = 1b;
+    stair = tiles; trim = lip; ridge = crown; gable = wall; under_eave = true;
+    chimney { room = scriptorium; corner = ne; offset = (0b, 0b); width = 1b; rise = 2b; block = base; cap = true; }
+  }
+
+  box { from = (3b, 0b, 16b); to = (4b, 2b, 16b); block = accent; }
+  box { from = (3b, 1b, 16b); to = (4b, 1b, 16b); block = highlight; }
+  box { from = (3b, 3b, 16b); to = (4b, 3b, 16b); block = ledge; }
+  box { from = (8b, 0b, 16b); to = (9b, 2b, 16b); block = accent; }
+  box { from = (8b, 1b, 16b); to = (9b, 1b, 16b); block = highlight; }
+  box { from = (8b, 3b, 16b); to = (9b, 3b, 16b); block = ledge; }
+  zone book_return : std.courtyard { from = (1b, 0b, 15b); to = (11b, 3b, 17b); enclosure = semi_open; shape = rect; pool = "book_return"; }
+  anchor entrance : std.entry { room = gallery; wall = south; normal = south; pool = "coast:cliff_archive"; target = "landing"; }
+}

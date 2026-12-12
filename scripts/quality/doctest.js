@@ -85,9 +85,9 @@ const MODULE_PROBE_PATH = 'assets/module/entry.ashfox';
 // so the workspace lexer/parser (not only header inspection) must accept it. The probe never
 // imports it, which makes `workspace.module.orphan` the one expected diagnostic.
 const MODULE_PROBE_ENTRY = Object.freeze({
-  name: 'wall_lantern',
+  name: 'tideline_heron',
   path: 'assets/models/probe.ashfox',
-  file: 'showcase/assets/models/wall_lantern.ashfox',
+  file: 'showcase/assets/models/tideline_heron.ashfox',
 });
 
 const singleEntryConfig = (entryName, entryPath, modules = []) =>

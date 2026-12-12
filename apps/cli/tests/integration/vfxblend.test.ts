@@ -23,7 +23,7 @@ const modes = Object.keys(VFX_RUNTIME_BLEND) as VfxBlendMode[];
 const base: VfxRecipe = {
   schema: 'ashfox 1',
   kind: 'vfx',
-  name: 'flame_cleave',
+  name: 'blend_probe',
   durationSeconds: 0.65,
   fps: 30,
   loop: 'once',
@@ -116,7 +116,7 @@ const runChecks = async () => {
   const loop = compileVfxRecipe({
     schema: 'ashfox 1',
     kind: 'vfx',
-    name: 'hearth_embers',
+    name: 'wrap_probe',
     durationSeconds: 1.2,
     fps: 24,
     loop: 'loop',
@@ -161,7 +161,7 @@ const runChecks = async () => {
     };
     const end = loop.durationSeconds;
     const wrapped = loop.particleBursts.flatMap((b) => b.tracks).filter((tr) => tr.deathTime > end);
-    assert.ok(wrapped.length > 0, 'hearth_embers has lives that cross the seam');
+    assert.ok(wrapped.length > 0, 'wrap_probe has lives that cross the seam');
     assert.equal(
       liveJointsAt(1e-3),
       liveJointsAt(end - 1e-3),

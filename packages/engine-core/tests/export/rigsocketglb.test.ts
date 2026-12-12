@@ -20,7 +20,7 @@ import { compileGamePack } from '../../../asset-build/src/packs/game/compile';
 import { readGameAssetManifest } from '../../../asset-build/src/packs/game/read';
 import { digest } from '../../../asset-build/src/shared/digest';
 import type { CatalogAsset } from '../../../asset-build/src/bundle/contract';
-import { loadSlicedShowcaseWorkspace, loadStdLibsCached } from '../support/showcasecache';
+import { compileActors } from '../support/actors';
 
 const validator = require('gltf-validator') as {
   validateBytes(
@@ -85,19 +85,6 @@ const exportModelProductToGlb = async (
   const parsed = parseGlbContainer<GltfDocument>(glbFile.data);
   assert.ok(parsed);
   return { bytes: glbFile.data, gltf: parsed.gltf };
-};
-
-const compileShowcaseModels = async (
-  names: readonly string[],
-): Promise<ReadonlyMap<string, { readonly bytes: Uint8Array; readonly gltf: GltfDocument }>> => {
-  const { cfg, files } = loadSlicedShowcaseWorkspace({ models: names });
-  const compiled = compileDirectoryWorkspace(cfg, files, loadStdLibsCached());
-  if (!compiled.ok) assert.fail(JSON.stringify(compiled.diagnostics));
-  const out = new Map<string, { readonly bytes: Uint8Array; readonly gltf: GltfDocument }>();
-  for (const prod of compiled.products) {
-    if (prod.kind === 'model') out.set(prod.entry.entryName, await exportModelProductToGlb(prod));
-  }
-  return out;
 };
 
 const compileModelToGlb = async (
@@ -217,14 +204,15 @@ model test_piece {
 `;
 
 const main = async (): Promise<void> => {
-  const showcase = await compileShowcaseModels(['sellsword_footman', 'war_horse', 'timber_wolf']);
+  const actors = new Map(compileActors().map((product) => [product.entry.entryName, product]));
+  const exportActor = (name: string) => exportModelProductToGlb(actors.get(name)!);
 
-  // 1. BipedRig (sellsword_footman): all 14 armor_* slots + 4 mount sockets, zero duplicates, valid GLB.
-  const footman = showcase.get('sellsword_footman')!;
+  // 1. BipedRig (bipedskeleton): all 14 armor_* slots + 4 mount sockets, zero duplicates, valid GLB.
+  const footman = await exportActor('bipedskeleton');
   assert.ok(footman);
-  assertNoDuplicateAnchors(footman.gltf, 'sellsword_footman');
+  assertNoDuplicateAnchors(footman.gltf, 'bipedskeleton');
   for (const [slotId, boneId] of Object.entries(BIPED_ARMOR_SLOTS)) {
-    assertBoneParentedAnchor(footman.gltf, slotId, boneId, 'rig.socket', 'sellsword_footman');
+    assertBoneParentedAnchor(footman.gltf, slotId, boneId, 'rig.socket', 'bipedskeleton');
   }
   for (const [slotId, boneId] of [
     ['main_hand', 'weapon'],
@@ -232,18 +220,18 @@ const main = async (): Promise<void> => {
     ['back_mount', 'chest'],
     ['head_mount', 'head'],
   ] as const) {
-    assertBoneParentedAnchor(footman.gltf, slotId, boneId, 'rig.socket', 'sellsword_footman');
+    assertBoneParentedAnchor(footman.gltf, slotId, boneId, 'rig.socket', 'bipedskeleton');
   }
   const footmanRig = footman.gltf.scenes[0]?.extras?.ashfox?.rig;
   assert.equal(footmanRig?.contract, 'BipedRig');
   assert.equal(footmanRig?.slots.length, 18);
   assert.deepEqual(footman.gltf.extras?.ashfox?.rig, footmanRig);
   assert.deepEqual(readGlbAshfoxMeta(footman.bytes).rig, footmanRig);
-  await assertValidGlb(footman.bytes, 'sellsword_footman');
+  await assertValidGlb(footman.bytes, 'bipedskeleton');
 
-  // 2. QuadrupedRig (war_horse & timber_wolf): all 9 barding slots + saddle, zero duplicates, valid GLB.
-  for (const quadName of ['war_horse', 'timber_wolf'] as const) {
-    const quad = showcase.get(quadName)!;
+  // 2. QuadrupedRig (lumber & stride): all 9 barding slots + saddle, zero duplicates, valid GLB.
+  for (const quadName of ['lumber', 'stride'] as const) {
+    const quad = await exportActor(quadName);
     assert.ok(quad);
     assertNoDuplicateAnchors(quad.gltf, quadName);
     for (const [slotId, boneId] of Object.entries(QUADRUPED_ARMOR_SLOTS)) {

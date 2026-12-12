@@ -1,0 +1,78 @@
+ashfox 1
+sprite stitched_panel {
+  export material tint_a { ramp { mode = auto; base = #48283e; preset = warm; } }
+  export material tint_b { ramp { mode = auto; base = #9d4455; preset = warm; } }
+  export material tint_c { ramp { mode = auto; base = #e99c71; preset = warm; } }
+  export material tint_d { ramp { mode = auto; base = #193f53; preset = warm; } }
+  export material tint_e { ramp { mode = auto; base = #fff6c9; preset = warm; } }
+
+  profile = ui_9slice;
+  canvas = (64px, 64px);
+  preview inspect { sheet = inspect; }
+
+  slice = (18px, 18px, 18px, 18px);
+  rect welt_0 {
+    x = 1px; y = 1px; width = 62px; height = 62px; radius = 7px;
+    material = tint_a; shade { form = flat; }
+  }
+  rect welt_1 {
+    x = 3px; y = 3px; width = 58px; height = 58px; radius = 6px;
+    material = tint_b; shade { form = flat; }
+  }
+  rect welt_2 {
+    x = 8px; y = 8px; width = 48px; height = 48px; radius = 4px;
+    material = tint_c; shade { form = flat; }
+  }
+  rect welt_3 {
+    x = 10px; y = 10px; width = 44px; height = 44px; radius = 3px;
+    material = tint_d; shade { form = flat; }
+  }
+  capsule hem_6_13 {
+    from = (6px, 10.5px); to = (6px, 15.5px); radius = 0.75px;
+    material = tint_e; shade { form = flat; }
+  }
+  capsule seam_6_13 {
+    from = (10.5px, 6px); to = (15.5px, 6px); radius = 0.75px;
+    material = tint_e; shade { form = flat; }
+  }
+  capsule hem_6_51 {
+    from = (6px, 48.5px); to = (6px, 53.5px); radius = 0.75px;
+    material = tint_e; shade { form = flat; }
+  }
+  capsule seam_6_51 {
+    from = (48.5px, 6px); to = (53.5px, 6px); radius = 0.75px;
+    material = tint_e; shade { form = flat; }
+  }
+  capsule hem_58_13 {
+    from = (58px, 10.5px); to = (58px, 15.5px); radius = 0.75px;
+    material = tint_e; shade { form = flat; }
+  }
+  capsule seam_58_13 {
+    from = (10.5px, 58px); to = (15.5px, 58px); radius = 0.75px;
+    material = tint_e; shade { form = flat; }
+  }
+  capsule hem_58_51 {
+    from = (58px, 48.5px); to = (58px, 53.5px); radius = 0.75px;
+    material = tint_e; shade { form = flat; }
+  }
+  capsule seam_58_51 {
+    from = (48.5px, 58px); to = (53.5px, 58px); radius = 0.75px;
+    material = tint_e; shade { form = flat; }
+  }
+  ellipse stud_7_7 {
+    cx = 7px; cy = 7px; rx = 2px; ry = 2px;
+    material = tint_c; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  ellipse stud_7_57 {
+    cx = 7px; cy = 57px; rx = 2px; ry = 2px;
+    material = tint_c; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  ellipse stud_57_7 {
+    cx = 57px; cy = 7px; rx = 2px; ry = 2px;
+    material = tint_c; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  ellipse stud_57_57 {
+    cx = 57px; cy = 57px; rx = 2px; ry = 2px;
+    material = tint_c; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+}

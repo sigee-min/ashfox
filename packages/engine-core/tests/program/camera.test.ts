@@ -351,13 +351,13 @@ countResolvers(() => {
 
 const testAssetGlbs = async (): Promise<void> => {
   const { cfg, files } = loadSlicedShowcaseWorkspace({
-    models: ['treasure_chest'],
-    structures: ['dungeon_gate'],
+    models: ['tideline_heron'],
+    structures: ['tidal_observatory'],
   });
   const libraries = loadStdLibsCached();
   const withPreview = files.map((file) => ({
     ...file,
-    source: /(?:model treasure_chest|structure dungeon_gate)\s*\{/.test(file.source)
+    source: /(?:model tideline_heron|structure tidal_observatory)\s*\{/.test(file.source)
       ? file.source.replace(
           /\}\s*$/,
           'preview camera_probe { camera = perspective; camera { fov = 60; } }\n}',

@@ -32,7 +32,7 @@
 
 구조물 자체의 각 `export design`은 변형입니다. 필드(가져온 `alias.Design.field` 값 포함)가 같은 이름의 params를 덮어쓰고 파생 params는 순서대로 다시 계산됩니다. 워크스페이스 컴파일은 각 디자인(예: `young`, `mature` 성장 단계)을 `variants.<design>` 아래 별도의 결정적 구조물 산출물로 제공합니다.
 
-쇼케이스 나무 카탈로그는 수종마다 구조물 하나를 `assets/structures/<structureRef>.ashfox`에 작성합니다(예: `mature`, `spreading`, `grand_oak` 디자인을 가진 `trees/english_oak`). 엔진의 `TreeSpeciesMeta` 레지스트리는 `TREE_SCALE_TIERS` 등급 안에서 각 수종의 디자인 이름과 크기 범위를 관리합니다. 가로수 등급(도시 가로수)은 줄기 단면 1m², 높이 6.2~7.5m, 수관 폭 3~4m, 최소 통과 높이 2.4m입니다. 마당 등급(과수원 나무와 벚나무·단풍나무)은 줄기 단면 1m², 높이 5~8m, 수관 폭 최대 6m, 최소 통과 높이 2.2m입니다. 숲 등급의 수종은 기존의 더 큰 개별 크기 범위를 유지합니다. 디자인은 params만 덮어쓰므로, 수관을 없애는 디자인(예: 잎이 있는 디자인을 가진 수종의 맨 고사목)은 수관을 묻힌 뿌리 목 안의 한 복셀 크기로 접고 뒤따르는 줄기 `limb`가 덮어쓰게 해서 잎 없는 나무로 유지합니다. `blossom_maple`, `savanna_cypress`, `urban_street_tree`처럼 디자인에 따라 수피와 잎 형태가 바뀌는 나무는 각 형태의 연산을 `repeat`으로 묶고 디자인에서 `count`를 정합니다. `count`가 `1`이면 선택한 형태의 연산을 한 번 실행합니다. `0`이면 그 형태의 연산을 모두 건너뛰므로 내보낸 `.nbt`에 해당 형태의 블록이 기록되지 않습니다. 가로수와 마당 나무는 지면 위에 뿌리 돌출부나 버팀뿌리를 두지 않습니다. 가로수 뿌리는 1.4m 그레이트 구덩이 안에 묻습니다.
+나무 카탈로그를 만들려면 수종마다 구조물 하나를 `assets/structures/<structureRef>.ashfox`에 작성합니다(예: `mature`, `spreading`, `grand_oak` 디자인을 가진 `trees/english_oak`). 엔진의 `TreeSpeciesMeta` 레지스트리는 `TREE_SCALE_TIERS` 등급 안에서 각 수종의 디자인 이름과 크기 범위를 관리합니다. 가로수 등급(도시 가로수)은 줄기 단면 1m², 높이 6.2~7.5m, 수관 폭 3~4m, 최소 통과 높이 2.4m입니다. 마당 등급(과수원 나무와 벚나무·단풍나무)은 줄기 단면 1m², 높이 5~8m, 수관 폭 최대 6m, 최소 통과 높이 2.2m입니다. 숲 등급의 수종은 기존의 더 큰 개별 크기 범위를 유지합니다. 디자인은 params만 덮어쓰므로, 수관을 없애는 디자인(예: 잎이 있는 디자인을 가진 수종의 맨 고사목)은 수관을 묻힌 뿌리 목 안의 한 복셀 크기로 접고 뒤따르는 줄기 `limb`가 덮어쓰게 해서 잎 없는 나무로 유지합니다. `blossom_maple`, `savanna_cypress`, `urban_street_tree`처럼 디자인에 따라 수피와 잎 형태가 바뀌는 나무는 각 형태의 연산을 `repeat`으로 묶고 디자인에서 `count`를 정합니다. `count`가 `1`이면 선택한 형태의 연산을 한 번 실행합니다. `0`이면 그 형태의 연산을 모두 건너뛰므로 내보낸 `.nbt`에 해당 형태의 블록이 기록되지 않습니다. 가로수와 마당 나무는 지면 위에 뿌리 돌출부나 버팀뿌리를 두지 않습니다. 가로수 뿌리는 1.4m 그레이트 구덩이 안에 묻습니다.
 
 ```text
 structure oak_sapling {
@@ -50,7 +50,7 @@ structure oak_sapling {
 
 ### 월드 소품과 토목 키트
 
-`role = prop` 구조물에는 월드에 배치할 소품이나 키트 조각의 블록 격자를 작성합니다. 쇼케이스의 `assets/structures/nature/`에는 바위(`natural_boulder`), 쓰러진 나무와 그루터기(`deadfall`), 관목과 생울타리(`shrub_hedge`) 구조물이 있습니다. 각 구조물의 `export design` 이름은 월드에서 배치할 수 있는 에셋 ID입니다. 기존 쓰러진 나무 구조물 이름, 파일 이름, 월드 임포트 별칭은 `deadfall`로 바꾸세요. `oak_log`, `spruce_log`, `mossy_stump` 디자인 이름은 그대로 사용합니다.
+`role = prop` 구조물에는 월드에 배치할 소품이나 키트 조각의 블록 격자를 작성합니다. 예를 들어 `assets/structures/nature/`에 바위(`natural_boulder`), 쓰러진 나무와 그루터기(`deadfall`), 관목과 생울타리(`shrub_hedge`) 구조물을 둘 수 있습니다. 각 구조물의 `export design` 이름은 월드에서 배치할 수 있는 에셋 ID입니다. 기존 쓰러진 나무 구조물 이름, 파일 이름, 월드 임포트 별칭은 `deadfall`로 바꾸세요. `oak_log`, `spruce_log`, `mossy_stump` 디자인 이름은 그대로 사용합니다.
 
 `assets/structures/civil/`의 `fort_bastion_tower`와 `fort_gatehouse`는 각각 하나의 구조물로 배치됩니다. `bridge_arch`, `bridge_timber`, `bridge_girder`, `bridge_ford`는 `deck_slice`, `abutment`, `pier_shaft` 같은 이름의 디자인으로 반복 배치할 조각을 제공합니다. 월드 컴파일러는 가져온 구조물의 격자를 계획된 위치와 방향에 맞춰 배치합니다. 월드 임포트와 배치 방법은 [월드 소품과 키트](worlds.md#world-props-and-kits)를 참고하세요.
 
@@ -118,7 +118,7 @@ structure oak_sapling {
 
 ```sh
 npx --no-install ashfox check showcase/.ashfoxworkspace --json
-npx --no-install ashfox render --view cutaway showcase/assets/structures/tavern.ashfox --output tavern_cutaway.png
+npx --no-install ashfox render --view cutaway showcase/assets/structures/tidal_observatory.ashfox --output observatory_cutaway.png
 npx --no-install ashfox build showcase/.ashfoxworkspace --json
 ```
 

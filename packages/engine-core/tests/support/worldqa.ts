@@ -6,11 +6,11 @@ import { compileTestWorld } from './world';
 export const sha256 = (data: Uint8Array): string =>
   crypto.createHash('sha256').update(data).digest('hex');
 
-export const FROSTSPIRE_WORLD = `ashfox 1
-world frostspire_basin {
+export const CAMERA_BASIN_WORLD = `ashfox 1
+world camera_basin {
   import "../structures/trees/english_oak.ashfox" as english_oak;
-  import "./tavern.ashfox" as tavern;
-  import "./watchtower.ashfox" as watchtower;
+  import "./shelter.ashfox" as shelter;
+  import "./outlook.ashfox" as outlook;
   terrain { size = 256u; chunk_size = 64u; streaming = true; sea_level = 0; ocean_floor = -20; seed = 77; erosion { hydraulic = 0.7; thermal = 0.45; } hydrology { rivers = 4; lakes = true; } }
   look { preset = golden_hour; sun_elevation = 12deg; sun_azimuth = 235deg; clouds { altitude = 92; coverage = 0.42; } valley_mist { altitude = 18; density = 0.35; } }
   region valley_basin { landform = basin; at = (0, 0); radius = 124; elevation = 64; climate = temperate; blend = 24; }
@@ -18,12 +18,12 @@ world frostspire_basin {
   settlement greenvale {
     at = (-56, 46); radius = 22; safe_zone = 26; flatten { blend = 14; }
     plan = main_street; center = none; dressing = low; infill = false;
-    buildings { tavern as north_tavern { offset = (-4, 0, -4); facing = south; } }
+    buildings { shelter as north_shelter { offset = (-4, 0, -4); facing = south; } }
   }
   settlement spire_outpost {
     at = (64, -44); radius = 16; safe_zone = 20; flatten { blend = 10; }
     plan = main_street; center = none; dressing = low; infill = false;
-    buildings { watchtower as gate_tower { offset = (0, 0, 0); facing = south; } }
+    buildings { outlook as gate_tower { offset = (0, 0, 0); facing = south; } }
   }
   road king_road { from = greenvale; through = [(-16, 30), (26, 8)]; to = spire_outpost; width = 5; max_slope = 0.24; surface = cobble; }
   bridge west_arch { on = king_road; at = (-38, 38); span = 12; style = arch; }

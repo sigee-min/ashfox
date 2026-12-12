@@ -11,7 +11,7 @@ import { verifyBundle } from '../../../../packages/asset-build/src/node/verify';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const CLI = path.join(__dirname, '../../dist/ashfox.cjs');
-const IRON_SWORD = path.join(REPO_ROOT, 'showcase/assets/sprites/iron_sword.ashfox');
+const SEED_POUCH = path.join(REPO_ROOT, 'showcase/assets/sprites/seed_pouch.ashfox');
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-reqkey-'));
 
 const WORLD_SOURCE = `ashfox 1
@@ -179,7 +179,7 @@ const writeSpriteWorkspace = (
 ): string => {
   const spriteDir = path.join(dir, 'assets/sprites');
   fs.mkdirSync(spriteDir, { recursive: true });
-  fs.copyFileSync(IRON_SWORD, path.join(spriteDir, 'iron_sword.ashfox'));
+  fs.copyFileSync(SEED_POUCH, path.join(spriteDir, 'seed_pouch.ashfox'));
   const configPath = path.join(dir, '.ashfoxworkspace');
   fs.writeFileSync(
     configPath,
@@ -194,7 +194,7 @@ const writeSpriteWorkspace = (
           manifest: {
             format: 'ashfox-package',
             version: 1,
-            entries: [{ name: 'iron_sword', path: 'iron_sword.ashfox' }],
+            entries: [{ name: 'seed_pouch', path: 'seed_pouch.ashfox' }],
             modules: [],
             dependencies: [],
           },
@@ -205,10 +205,10 @@ const writeSpriteWorkspace = (
       build: { directory: 'dist/build' },
       exports: [
         {
-          name: 'iron_sword',
-          entry: { packageName: 'sprites', entryName: 'iron_sword' },
+          name: 'seed_pouch',
+          entry: { packageName: 'sprites', entryName: 'seed_pouch' },
           format: 'png',
-          directory: 'dist/iron_sword',
+          directory: 'dist/seed_pouch',
         },
       ],
       ...(settings ? { settings } : {}),

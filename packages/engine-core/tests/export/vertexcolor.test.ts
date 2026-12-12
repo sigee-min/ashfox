@@ -5,7 +5,7 @@ import { compileGltfPrimitive } from '../../src/export/targets/gltf/mesh/primiti
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import type { PropGeometry } from '../../src/export/targets/gltf/world/worldModelProp';
 import { resolvePropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
-import { loadShowcasePropModelsCached } from '../support/propbundle';
+import { testPropModels } from '../support/propbundle';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
 import { VOXEL_AO_CURVE, aoQuadFlip, voxelAoLevel } from '../../src/math/voxelAo';
@@ -58,7 +58,7 @@ const vertexRgb = (geom: PropGeometry, v: number) => {
 };
 
 // 3. Compiled .ashfox prop models emit valid in-range linear vertex colors (stride 4, alpha = 1).
-const propModels = loadShowcasePropModelsCached();
+const propModels = testPropModels();
 const benchSolid = resolvePropBundle('village_bench', propModels).solid;
 assert.ok(benchSolid.positions.length > 0, 'compiled prop emits geometry');
 assert.equal(benchSolid.colors.stride, 4);

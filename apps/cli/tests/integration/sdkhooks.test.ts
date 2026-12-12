@@ -11,11 +11,11 @@ import * as hookParser from '../../../../packages/engine-core/src/hooks/parse';
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
 const LANTERN_SOURCE = fs.readFileSync(
-  path.join(REPO_ROOT, 'showcase/assets/models/wall_lantern.ashfox'),
+  path.join(REPO_ROOT, 'showcase/assets/models/tideline_heron.ashfox'),
   'utf8',
 );
-const FIRE_LOOP_SOURCE = fs.readFileSync(
-  path.join(REPO_ROOT, 'showcase/assets/sounds/fire_loop.ashfox'),
+const WIND_TUNNEL_SOURCE = fs.readFileSync(
+  path.join(REPO_ROOT, 'showcase/assets/sounds/wind_tunnel.ashfox'),
   'utf8',
 );
 
@@ -51,7 +51,7 @@ const modelEntrySource = (
   fieldAssign: string,
 ): string =>
   LANTERN_SOURCE.replace(
-    'model wall_lantern {',
+    'model tideline_heron {',
     `model ${name} {\n  import "${importPath}" as rules;`,
   ).replace(
     '\n}',
@@ -64,8 +64,8 @@ const soundEntrySource = (
   schemaName: string,
   fieldAssign: string,
 ): string =>
-  FIRE_LOOP_SOURCE.replace(
-    'sound fire_loop {',
+  WIND_TUNNEL_SOURCE.replace(
+    'sound wind_tunnel {',
     `sound ${name} {\n  import "${importPath}" as rules;`,
   ).replace(
     '\n}',

@@ -34,7 +34,7 @@ Species bark logs are `minecraft:oak_log`, `spruce_log`, `dark_oak_log`, `birch_
 
 Every own `export design` of a structure is a variant: its fields (including imported `alias.Design.field` values) override params of the same name, and derived params are recomputed in order. Workspace compilation exposes each design (for example `young` and `mature` growth stages) as its own deterministic structure product under `variants.<design>`.
 
-The showcase tree catalog authors one structure per species at `assets/structures/<structureRef>.ashfox` (for example `trees/english_oak`, with designs such as `mature`, `spreading` and `grand_oak`). The engine `TreeSpeciesMeta` registry owns each species' design names and scale bounds within its `TREE_SCALE_TIERS` tier. Street trees (urban street tree) have a 1 m² stem, height 6.2–7.5 m, crown spread 3–4 m and clearance of at least 2.4 m. Courtyard trees (orchard tree and blossom maple) have a 1 m² stem, height 5–8 m, crown spread at most 6 m and clearance of at least 2.2 m. Forest species retain their individual, larger scale envelopes. Because designs only override params, a design that drops a canopy (for example a bare snag in a species with a leafy design) folds it into a one-voxel crown inside the buried root collar and lets a later trunk `limb` overwrite it, so the tree stays leafless. Trees whose designs switch bark and leaf forms, such as `blossom_maple`, `savanna_cypress`, and `urban_street_tree`, wrap each form's operations in a `repeat` with a design-controlled `count`. A count of `1` runs the selected form once. A count of `0` skips the form entirely, so it writes no blocks to the exported `.nbt`. Street and courtyard trees have no above-grade root flare or buttress. Street trees bury their roots inside the 1.4 m grate pit.
+A project can author one structure per species at `assets/structures/<structureRef>.ashfox` (for example `trees/english_oak`, with designs such as `mature`, `spreading` and `grand_oak`). The engine `TreeSpeciesMeta` registry owns each species' design names and scale bounds within its `TREE_SCALE_TIERS` tier. Street trees (urban street tree) have a 1 m² stem, height 6.2–7.5 m, crown spread 3–4 m and clearance of at least 2.4 m. Courtyard trees (orchard tree and blossom maple) have a 1 m² stem, height 5–8 m, crown spread at most 6 m and clearance of at least 2.2 m. Forest species retain their individual, larger scale envelopes. Because designs only override params, a design that drops a canopy (for example a bare snag in a species with a leafy design) folds it into a one-voxel crown inside the buried root collar and lets a later trunk `limb` overwrite it, so the tree stays leafless. Trees whose designs switch bark and leaf forms, such as `blossom_maple`, `savanna_cypress`, and `urban_street_tree`, wrap each form's operations in a `repeat` with a design-controlled `count`. A count of `1` runs the selected form once. A count of `0` skips the form entirely, so it writes no blocks to the exported `.nbt`. Street and courtyard trees have no above-grade root flare or buttress. Street trees bury their roots inside the 1.4 m grate pit.
 
 ```text
 structure oak_sapling {
@@ -52,7 +52,7 @@ structure oak_sapling {
 
 ### World props and civil kits
 
-Use `role = prop` to author block grids for props and kit pieces placed in worlds. The showcase catalog in `assets/structures/nature/` contains boulders (`natural_boulder`), fallen timber and stumps (`deadfall`), and shrubs and hedges (`shrub_hedge`). Each structure's `export design` names a placeable world asset. Migrate the former fallen-log structure ID, filename, and world import alias to `deadfall`. Keep the design names `oak_log`, `spruce_log`, and `mossy_stump`.
+Use `role = prop` to author block grids for props and kit pieces placed in worlds. A project can group these under `assets/structures/nature/`, including boulders (`natural_boulder`), fallen timber and stumps (`deadfall`), and shrubs and hedges (`shrub_hedge`). Each structure's `export design` names a placeable world asset. Migrate the former fallen-log structure ID, filename, and world import alias to `deadfall`. Keep the design names `oak_log`, `spruce_log`, and `mossy_stump`.
 
 In `assets/structures/civil/`, `fort_bastion_tower` and `fort_gatehouse` stamp as whole structures. The `bridge_arch`, `bridge_timber`, `bridge_girder`, and `bridge_ford` kits expose named slices such as `deck_slice`, `abutment`, and `pier_shaft` as designs. The world compiler stamps the imported structure grids at the planned positions and orientations. See [world props and kits](worlds.md#world-props-and-kits) for imports and placement.
 
@@ -239,7 +239,7 @@ structure shrine_hut {
 
 ```sh
 npx --no-install ashfox check showcase/.ashfoxworkspace --json
-npx --no-install ashfox render --view cutaway showcase/assets/structures/tavern.ashfox --output tavern_cutaway.png
+npx --no-install ashfox render --view cutaway showcase/assets/structures/tidal_observatory.ashfox --output observatory_cutaway.png
 npx --no-install ashfox build showcase/.ashfoxworkspace --json
 ```
 

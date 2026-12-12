@@ -19,16 +19,16 @@ Its pack declaration is:
 {
   "name": "voxel_game",
   "format": "game_assets",
-  "directory": "dist/game",
+  "directory": "dist/voxel_game",
   "archive": true,
   "audio": "wav",
   "unitsPerMeter": 1,
   "pixelsPerUnit": 16,
   "spriteFilter": "nearest",
   "assets": [
-    { "id": "creature.griffin", "source": "griffin", "path": "models/griffin" },
-    { "id": "item.iron_sword", "source": "iron_sword", "path": "sprites/items" },
-    { "id": "sfx.claw_hit", "source": "claw_hit", "path": "audio/claw_hit" }
+    { "id": "models.tideline_heron", "source": "tideline_heron", "path": "models/tideline_heron" },
+    { "id": "sprites.wayfinder_dial", "source": "wayfinder_dial", "path": "sprites/wayfinder_dial" },
+    { "id": "sounds.glass_chime", "source": "glass_chime", "path": "sounds/glass_chime" }
   ]
 }
 ```
@@ -59,8 +59,8 @@ A GLB export declaration specifies the entry and output directory:
 
 ```json
 {
-  "name": "griffin",
-  "entry": { "packageName": "workbench", "entryName": "griffin" },
+  "name": "tideline_heron",
+  "entry": { "packageName": "models", "entryName": "tideline_heron" },
   "format": "glb",
   "directory": "dist/models"
 }
@@ -93,9 +93,9 @@ The returned pack destination contains:
 ```text
 game-assets/
   assets.json
-  models/griffin/griffin.glb
-  sprites/items/iron_sword.png
-  audio/claw_hit/<variant>.wav
+  models/tideline_heron/tideline_heron.glb
+  sprites/wayfinder_dial/wayfinder_dial.png
+  sounds/glass_chime/<variant>.wav
 voxel_game.zip
 ```
 
@@ -173,10 +173,10 @@ const manifest = await response.json();
 if (manifest.format !== 'ashfox-game-assets' || manifest.version !== 1) {
   throw new Error('Unsupported asset manifest');
 }
-const griffin = manifest.assets.find(asset => asset.id === 'creature.griffin');
-if (!griffin || griffin.kind !== 'model') throw new Error('Missing griffin model');
-const glbUrl = new URL(griffin.model, manifestUrl);
-// Pass glbUrl to your engine's GLB importer; use griffin.clips for animation names.
+const tideline_heron = manifest.assets.find(asset => asset.id === 'models.tideline_heron');
+if (!tideline_heron || tideline_heron.kind !== 'model') throw new Error('Missing tideline_heron model');
+const glbUrl = new URL(tideline_heron.model, manifestUrl);
+// Pass glbUrl to your engine's GLB importer; use tideline_heron.clips for animation names.
 ```
 
 For a complete loader that displays models, plays animation, shows an item and

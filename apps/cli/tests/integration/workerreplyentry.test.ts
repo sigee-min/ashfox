@@ -51,7 +51,9 @@ const assertOwnedTransfers = (): void => {
 
 const showcaseFixture = (name: string, folder: string) => {
   const filePath = `assets/${folder}/${name}.ashfox`;
-  const source = fs.readFileSync(path.join(__dirname, '../../../../showcase', filePath), 'utf8');
+  const source = fs
+    .readFileSync(path.join(__dirname, '../../../../showcase', filePath), 'utf8')
+    .replace(/  (?:import .* as quay;|place quay\.Beacon .*})\n/g, '');
   return fixture(name, filePath, source);
 };
 
@@ -60,12 +62,12 @@ runReplyTest('worker entry replies and owned transfers ok', async (probe) => {
   const entries: readonly WorkerTaskInput[] = [
     {
       kind: 'build-model',
-      ...showcaseFixture('wall_lantern', 'models'),
+      ...showcaseFixture('tideline_heron', 'models'),
       targets: [target, secondTarget],
     },
     {
       kind: 'build-sprite',
-      ...showcaseFixture('iron_sword', 'sprites'),
+      ...showcaseFixture('seed_pouch', 'sprites'),
       targets: [
         { ...target, format: 'png' },
         { ...secondTarget, format: 'png' },
@@ -73,12 +75,12 @@ runReplyTest('worker entry replies and owned transfers ok', async (probe) => {
     },
     {
       kind: 'build-structure',
-      ...showcaseFixture('oak_sapling', 'structures'),
+      ...showcaseFixture('kiln_hall', 'structures'),
       targets: [target, secondTarget],
     },
     {
       kind: 'build-vfx',
-      ...showcaseFixture('hearth_embers', 'vfx'),
+      ...showcaseFixture('spore_bloom', 'vfx'),
       targets: [target, secondTarget],
     },
   ];

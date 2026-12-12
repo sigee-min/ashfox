@@ -1,0 +1,11 @@
+ashfox 1
+module quay {
+  palette {
+    base = "minecraft:stone_bricks";
+    lamp = "minecraft:lantern[hanging=false]";
+  }
+  export prefab Beacon {
+    set { at = (0b, 0b, 0b); block = base; }
+    set { at = (0b, 1b, 0b); block = lamp; }
+  }
+}

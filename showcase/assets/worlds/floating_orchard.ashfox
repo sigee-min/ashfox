@@ -1,0 +1,40 @@
+ashfox 1
+world floating_orchard {
+  import "../structures/trees/pomona.ashfox" as orchard_tree;
+
+  terrain {
+    seed = 532; size = 128u; chunk_size = 64u; streaming = true;
+    sea_level = 0; ocean_floor = -9; edge = ocean;
+    erosion { hydraulic = 0.34; thermal = 0.24; }
+    hydrology { rivers = 0; lakes = false; }
+  }
+  look {
+    preset = sunlit_voxel; sun_elevation = 36deg; sun_azimuth = 152deg;
+    clouds { altitude = 108; coverage = 0.55; }
+    valley_mist { altitude = 9; density = 0.44; }
+  }
+  preview vista { camera = perspective; position = (39, 33, 40); target = (1, 12, 1); camera { fov = 58; } stage = noon; weather = clear; width = 720; height = 432; }
+  preview crossing { camera = perspective; position = (14, 19, 15); target = (3, 21, 3); camera { fov = 62; } stage = noon; weather = clear; width = 720; height = 432; }
+
+  region gardens {
+    landform = island; at = (0, 0); radius = 53; elevation = 48;
+    climate = temperate; blend = 12; ruggedness = 0.13;
+  }
+
+  region pips {
+    landform = archipelago; at = (-39, 29); radius = 21; elevation = 13;
+    climate = tropical; blend = 12; ruggedness = 0.32;
+  }
+
+  road fruit_walk {
+    from = (-25, 5); through = [(-12, -9), (8, -11)]; to = (23, 8);
+    width = 4; max_slope = 0.24; surface = dirt;
+  }
+
+  landmark mother_tree { kind = ancient_tree; at = (0, 2); elevation = 28; }
+
+  scatter pomarium {
+    asset = orchard_tree; biome = any; seed = 2; density = 0.92; min_spacing = 7;
+    avoid = [settlements, roads, water, cliffs];
+  }
+}

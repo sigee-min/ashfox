@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { loadCbdBoulevard } from '../support/cbdboulevard';
+import { boulevardProbe } from '../support/highrise';
 import { compileWorld } from '../../src/compiler/world';
 import {
   planBoulevard,
@@ -219,8 +219,8 @@ ${body('(70, 100)', '(70, -40)')}`,
   for (const sec of prod.boulevards) assertNoSlotOverlaps(sec, 9.0);
 };
 
-const testCbdShowcaseWorld = (): void => {
-  const { unit, options } = loadCbdBoulevard();
+const testBoulevardProbe = (): void => {
+  const { unit, options } = boulevardProbe();
   const previewNames = unit.previews.map((p) => p.name);
   assert.ok(previewNames.includes('boulevard_day_axis'), 'missing boulevard_day_axis preview');
   assert.ok(previewNames.includes('sidewalk_eye'), 'missing sidewalk_eye preview');
@@ -236,15 +236,15 @@ const testCbdShowcaseWorld = (): void => {
   const bollards520 = sec.furnitureSlots.filter(
     (s) => s.kind === 'bollard' && Math.abs(s.station - 520) < 12,
   );
-  assert.equal(signals520.length, 2, 'expected both left and right signal slots at showcase 520');
-  assert.equal(bollards520.length, 2, 'expected both left and right bollard slots at showcase 520');
+  assert.equal(signals520.length, 2, 'expected both left and right signal slots at crossing 520');
+  assert.equal(bollards520.length, 2, 'expected both left and right bollard slots at crossing 520');
   assert.ok(
     signals520.some((s) => s.side === 'left') && signals520.some((s) => s.side === 'right'),
-    'expected left and right signal slots at showcase 520',
+    'expected left and right signal slots at crossing 520',
   );
   assert.ok(
     bollards520.some((s) => s.side === 'left') && bollards520.some((s) => s.side === 'right'),
-    'expected left and right bollard slots at showcase 520',
+    'expected left and right bollard slots at crossing 520',
   );
   let maxSurface = 0;
   for (let i = 0; i < prod.heightfield.roadSurface.length; i += 1) {
@@ -379,7 +379,7 @@ const testBoulevardGradingExclusionsAndEndCapBlend = (): void => {
 testPlannerDeterminismAndSlopes();
 testCrossSectionStampingVariants();
 testMultipleBoulevardsAcrossAxes();
-testCbdShowcaseWorld();
+testBoulevardProbe();
 testCrossing58BothSidesAndAnchorMatch();
 testBoulevardGradingExclusionsAndEndCapBlend();
 console.log('world boulevard tests ok');

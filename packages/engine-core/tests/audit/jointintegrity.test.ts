@@ -1,3 +1,4 @@
+import { compileActors } from '../support/actors';
 import assert from 'node:assert/strict';
 import {
   compileDirectoryWorkspace,
@@ -6,42 +7,28 @@ import {
 } from '../../src';
 import { quatAngleDeg, quatFromEulerXyzDeg } from '../../src/animation/quat';
 import { buildChannelLookup, poseBonesAt } from '../../src/audit/model/poseObb';
-import { loadStdLibsCached, sliceShowcaseWorkspaceCached } from '../support/showcasecache';
+import {
+  loadStdLibsCached,
+  showcaseEntryNames,
+  sliceShowcaseWorkspaceCached,
+} from '../support/showcasecache';
 
 const virtualLibs = loadStdLibsCached();
-const ARTICULATED_QUADRUPEDS = [
-  'red_fox',
-  'fox_scout',
-  'timber_wolf',
-  'war_horse',
-  'brown_bear',
-  'tabby_cat',
-];
+const actors = compileActors();
+const ARTICULATED_QUADRUPEDS = actors.filter((p) =>
+  Object.values(p.model.animations).some((c) => c.name === 'quad_walk'),
+);
+assert.equal(ARTICULATED_QUADRUPEDS.length, 3);
 const NON_ARTICULATED = [
-  'archmage',
-  'hedge_wizard',
-  'wall_lantern',
-  'goblin_shaman',
-  'goblin_raider',
-  'abyssal_colossus',
-  'adventurer_ranger',
-  'knight_paladin',
+  ...actors.filter((p) => !ARTICULATED_QUADRUPEDS.includes(p)),
+  ...sliceShowcaseWorkspaceCached({ models: showcaseEntryNames('models') }).products,
 ];
-const showcaseRes = sliceShowcaseWorkspaceCached({
-  models: [...ARTICULATED_QUADRUPEDS, ...NON_ARTICULATED],
-});
 
-const auditShowcaseEntry = (entryName: string) => {
-  const prod = showcaseRes.products.find(
-    (p) => p.kind === 'model' && p.entry.entryName === entryName,
-  );
-  assert.ok(prod && prod.kind === 'model', `Missing showcase model ${entryName}`);
-  return evaluateAssetQuality({ model: prod.model, telemetry: prod.telemetry });
-};
-
-// 1. All 6 articulated quadruped showcase models pass articulated_joint_integrity and >= 85.
-for (const entryName of ARTICULATED_QUADRUPEDS) {
-  const report = auditShowcaseEntry(entryName);
+// 1. Standard articulated quadrupeds pass articulated_joint_integrity and >= 85.
+for (const product of ARTICULATED_QUADRUPEDS) {
+  assert.equal(product.kind, 'model');
+  const entryName = product.entry.entryName;
+  const report = evaluateAssetQuality(product);
   const gate = report.hardGates.find((g) => g.id === 'articulated_joint_integrity');
   assert.equal(gate?.passed, true, `${entryName} joint gate failed: ${gate?.message}`);
   assert.equal(
@@ -53,8 +40,10 @@ for (const entryName of ARTICULATED_QUADRUPEDS) {
 }
 
 // 2. Non-articulated creatures, bipeds, and props never false-positive.
-for (const entryName of NON_ARTICULATED) {
-  const report = auditShowcaseEntry(entryName);
+for (const product of NON_ARTICULATED) {
+  assert.equal(product.kind, 'model');
+  const entryName = product.entry.entryName;
+  const report = evaluateAssetQuality(product);
   const gate = report.hardGates.find((g) => g.id === 'articulated_joint_integrity');
   assert.equal(gate?.passed, true, `${entryName} false-positived: ${gate?.message}`);
 }
@@ -347,4 +336,6 @@ assert.match(straightGate?.message ?? '', /sculpted angled thigh\/hock/i);
   assert.match(stepGate?.message ?? '', /Limb-torso clip/i);
 }
 
-console.log('jointintegrity: 6 quadrupeds + 8 non-quadrupeds + 6 adversarial checks passed');
+console.log(
+  'jointintegrity: standard quadrupeds + bipeds and gallery models + 6 adversarial checks passed',
+);

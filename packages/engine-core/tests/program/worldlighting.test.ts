@@ -1,10 +1,10 @@
-import { assertLightingRuntime, assertShowcaseWorldLighting } from '../support/worldlighting';
+import { assertLightingRuntime, assertDistrictLighting } from '../support/worldlighting';
 
-// Split by showcase world: each world compiles and lights its chunks in its own unit.
+// Split by district plan: each world compiles and lights its chunks in its own unit.
 const run = async (): Promise<void> => {
   assertLightingRuntime();
-  await assertShowcaseWorldLighting('thornhold_basin');
-  console.log('world lighting thornhold tests ok');
+  await assertDistrictLighting('plaza_ring');
+  console.log('world lighting plaza tests ok');
 };
 const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
   .__ashfoxEngineTestPromises;

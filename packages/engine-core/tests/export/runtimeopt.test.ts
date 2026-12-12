@@ -111,12 +111,12 @@ const accessorBytes = (doc: Doc, bin: Uint8Array, index: number, size: number): 
 
 // 1. Particle bursts collapse into chunked rigid skinned meshes (<= 64 joints per draw call).
 const SHOWCASE_VFX = compileShowcaseVfxRecipesCached();
-const flame = compileVfxRecipe(SHOWCASE_VFX.flame_cleave);
-const flameGlb = emitVfxGlb(flame);
-assert.deepEqual(emitVfxGlb(flame), flameGlb, 'skinned VFX GLB must be byte-stable');
-const { doc, bin } = readGlb(flameGlb);
+const eddy = compileVfxRecipe(SHOWCASE_VFX.sand_eddy);
+const eddyGlb = emitVfxGlb(eddy);
+assert.deepEqual(emitVfxGlb(eddy), eddyGlb, 'skinned VFX GLB must be byte-stable');
+const { doc, bin } = readGlb(eddyGlb);
 const skinNodes = doc.nodes.filter((n) => n.extras?.ashfoxKind === 'vfx_burst_skin');
-const legacyBurstDrawCalls = flame.particleBursts.reduce(
+const legacyBurstDrawCalls = eddy.particleBursts.reduce(
   (sum, b) => sum + b.tracks.length * selectStageColorIndices(b.paletteColors.length).length,
   0,
 );
@@ -151,7 +151,7 @@ for (const node of skinNodes) {
   assert.equal(prim.attributes.NORMAL, undefined, 'unlit skinned particles carry no normals');
 }
 const burstMaterials = new Set(skinNodes.map((n) => doc.meshes[n.mesh!]!.primitives[0]!.material));
-assert.equal(burstMaterials.size, flame.particleBursts.length, 'one material per burst');
+assert.equal(burstMaterials.size, eddy.particleBursts.length, 'one material per burst');
 const animatedPaths = new Map<number, Set<string>>();
 for (const ch of doc.animations[0]!.channels) {
   const set = animatedPaths.get(ch.target.node) ?? new Set<string>();
@@ -170,7 +170,7 @@ const frameSkin = (d: Doc, id: string): Node => {
   assert.equal(d.meshes[nodes[0]!.mesh!]!.primitives[0]!.attributes.NORMAL, undefined);
   return nodes[0]!;
 };
-const slashSkin = frameSkin(doc, 'main_slash');
+const slashSkin = frameSkin(doc, 'curl');
 const slashJoints = doc.skins![slashSkin.skin!]!.joints;
 assert.ok(slashJoints.length >= 2, 'dissolve frames bind one joint each');
 assert.ok(slashJoints.every((j) => doc.nodes[j]!.mesh === undefined));
@@ -219,8 +219,8 @@ const frameAlphas = Array.from({ length: ringFrames }, (_, f) => {
 });
 assert.ok(frameAlphas[0]! > frameAlphas[frameAlphas.length - 1]!, 'vertex alpha fades out');
 assert.equal(inspectGlbPerformance(emitVfxGlb(fade)).drawCalls, 1, 'a fading element is 1 draw');
-const elementDraws = flame.elements.length + skinNodes.length;
-assert.equal(inspectGlbPerformance(flameGlb).drawCalls, elementDraws, 'one draw per element');
+const elementDraws = eddy.elements.length + skinNodes.length;
+assert.equal(inspectGlbPerformance(eddyGlb).drawCalls, elementDraws, 'one draw per element');
 
 // 3. Chunking keeps every particle's stages together and reuses equal chunk meshes.
 const chunkState = createVfxGlbState();

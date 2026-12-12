@@ -87,22 +87,9 @@ Ashfox는 **`+X` 오른쪽**, **`+Y` 위**, **`-Z` 북쪽(앞)**(`+Z` 뒤)의 �
 
 `check`로 클립 이름과 길이를 확인한 뒤, `preview` 블록(`kind = gif; clip = "NAME";` 또는 `clip = "NAME"; time = SECONDS;`)을 선언해 `render --view <name>`으로 재생하세요.
 
-## Griffin의 여섯 클립
+## 왜가리의 두 클립
 
-검증된 Griffin 예제는 `animation` 모듈에서 여섯 이름을 export합니다. 일반 소스 선언이므로 할당 시 모듈 별칭과 함께 사용하세요.
-
-| 클립           | 동작                      |   길이 |
-| -------------- | ------------------------- | -----: |
-| `idle`         | 부드러운 대기             |   `3s` |
-| `look_around`  | 고개를 돌려 양쪽 관찰     |   `4s` |
-| `wing_display` | 날개를 들어 포즈 유지     | `3.6s` |
-| `wing_flap`    | 양쪽 날개를 빠르게 퍼덕임 | `1.6s` |
-| `greeting`     | 고개 끄덕임과 꼬리 흔들기 |   `3s` |
-| `alert`        | 자극에 반응해 방향 전환   | `2.4s` |
-
-`showcase/assets/models/griffin_boss.ashfox`, `showcase/assets/models/goblin_raider.ashfox`, 그리고 내장 표준 라이브러리 모듈(`ashfox library std list model/rig`, `ashfox library std list model/motion`)을 참고하세요. 완전한 번들은 [쇼케이스 프로젝트](/downloads/showcase.zip)에 있습니다.
-
-여섯 동작 모두 정지 공간 기준 상대입니다. 대상은 `head`, `wing_left`, `wing_right`, `tail` 등 의미 있는 리그 관절입니다.
+[쇼케이스 프로젝트](/downloads/showcase.zip)의 `assets/models/tideline_heron.ashfox`에서 `motions = [idle, fish]`를 찾으세요. 3초짜리 대기 동작과 2초짜리 사냥 동작은 같은 골격을 사용합니다. `neck`과 `head`의 회전이 합쳐져 부리 끝이 어떻게 움직이는지 살펴보세요. `portrait`는 0.5초 시점, `movement`는 한 주기 전체를 보여줍니다.
 
 ## 모든 동작 리뷰하기
 

@@ -25,7 +25,7 @@ import { buildVoxelRegionMesh } from '../../../src/export/targets/gltf/world/wor
 import { appendCoalescedChunkScatter } from '../../../src/export/targets/gltf/world/worldScatterMerge';
 import type { GltfMesh, GltfNode } from '../../../src/export/targets/gltf/contract';
 import { parseGlb, readAccessor, readAccessorBytes } from '../../program/blockglb';
-import { loadShowcasePropModelsCached } from '../propbundle';
+import { testPropModels } from '../propbundle';
 import { compileTestWorld } from '../world';
 import { bindStaticScatterWetExposure } from '../../../../../library/sdk/three/core/worldWetExposure';
 import type { AshfoxWorldManifest } from '../../../../../library/sdk/three/core/worldTypes';
@@ -382,7 +382,7 @@ const mixedWater = (query: (x: number, y: number, z: number) => number) => {
     nodes,
     [1, 2, 3],
     { solid: 2, emissive: -1 },
-    loadShowcasePropModelsCached(),
+    testPropModels(),
     true,
     query,
   );

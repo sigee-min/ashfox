@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { entrySourceProductKeys, materializeShowcaseSlice } from './support/showcaseslice';
-
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
+import {
+  assertSlicesPartitionShowcase,
+  showcaseCheckSlices,
+  entrySourceProductKeys,
+  materializeShowcaseSlice,
+} from './support/showcaseslice';
 
 const ordinaryModel = `ashfox 1
 model crate {
@@ -20,60 +23,77 @@ assert.deepEqual(
 );
 
 const multilineVariantModel = `ashfox 1
-model bunting {
+model pennant {
   import "std/model/prop/village" as prop;
-  import "prop_modules/street_skins" as street;
+  import "./finish.ashfox" as street;
   settings { density = 16; forward = north; profile = prop; }
   skeleton = prop.VillagePropSkeleton;
   use prop.Bunting(span = arg_span) as part { skeleton = prop.VillagePropRig; skin = finish; }
-  variant long { arg_span = 140u; part = bunting; finish = street.bunting_fair; }
-  variant short { arg_span = 76u; part = bunting; finish = street.bunting_fair; }
+  variant long { arg_span = 140u; part = pennant; finish = street.fabric; }
+  variant short { arg_span = 76u; part = pennant; finish = street.fabric; }
 }`;
 
 const inlineVariantModel = `ashfox 1
-model bunting {
+model pennant {
   import "std/model/prop/village" as prop;
-  import "prop_modules/street_skins" as street;
+  import "./finish.ashfox" as street;
   settings { density = 16; forward = north; profile = prop; }
   skeleton = prop.VillagePropSkeleton;
-  /* variant commented_out { arg_span = 10u; part = bunting; finish = street.bunting_fair; } */
-  use prop.Bunting(span = arg_span) as part { skeleton = prop.VillagePropRig; skin = finish; } variant long { arg_span = 140u; part = bunting; finish = street.bunting_fair; } variant short { arg_span = 76u; part = bunting; finish = street.bunting_fair; }
+  /* variant commented_out { arg_span = 10u; part = pennant; finish = street.fabric; } */
+  use prop.Bunting(span = arg_span) as part { skeleton = prop.VillagePropRig; skin = finish; } variant long { arg_span = 140u; part = pennant; finish = street.fabric; } variant short { arg_span = 76u; part = pennant; finish = street.fabric; }
 }`;
 
-const expectedBuntingKeys = ['models/bunting_long', 'models/bunting_short'];
+const expectedPennantKeys = ['models/pennant_long', 'models/pennant_short'];
 assert.deepEqual(
-  entrySourceProductKeys('models', 'bunting', multilineVariantModel, 'props/bunting.ashfox'),
-  expectedBuntingKeys,
+  entrySourceProductKeys('models', 'pennant', multilineVariantModel, 'props/pennant.ashfox'),
+  expectedPennantKeys,
   'multiline variant declarations resolve via canonical elaboration',
 );
 assert.deepEqual(
-  entrySourceProductKeys('models', 'bunting', inlineVariantModel, 'props/bunting.ashfox'),
-  expectedBuntingKeys,
+  entrySourceProductKeys('models', 'pennant', inlineVariantModel, 'props/pennant.ashfox'),
+  expectedPennantKeys,
   'same-line variant declarations and block comments resolve identically to multiline formatting',
 );
 
-const realBuntingSource = fs.readFileSync(
-  path.join(REPO_ROOT, 'showcase/assets/models/props/bunting.ashfox'),
-  'utf8',
-);
-assert.deepEqual(
-  entrySourceProductKeys('models', 'bunting', realBuntingSource, 'props/bunting.ashfox'),
-  expectedBuntingKeys,
-);
+const slices = showcaseCheckSlices();
+assertSlicesPartitionShowcase(slices);
+assert.throws(() => assertSlicesPartitionShowcase(slices.slice(1)), /cover/u);
+assert.throws(() => assertSlicesPartitionShowcase([...slices, slices[0]!]), /overlap/u);
 
 const tempDir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-slice-variants-'));
 try {
+  const root = path.join(tempDir, 'fixture');
+  fs.mkdirSync(path.join(root, 'assets'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'assets', 'pennant.ashfox'), multilineVariantModel);
+  fs.writeFileSync(path.join(root, 'assets', 'finish.ashfox'), 'ashfox 1 module finish {}');
+  const manifest = {
+    entries: [{ name: 'pennant', path: 'pennant.ashfox' }],
+    modules: [{ subpath: './finish', path: 'finish.ashfox' }],
+  };
+  fs.writeFileSync(
+    path.join(root, '.ashfoxworkspace'),
+    JSON.stringify({
+      packages: [{ name: 'models', root: 'assets', manifest }],
+      exports: ['pennant_long', 'pennant_short', 'unrelated'].map((name) => ({
+        name,
+        entry: { packageName: 'models', entryName: name },
+      })),
+      packs: [],
+    }),
+  );
   const cfgPath = materializeShowcaseSlice(
     path.join(tempDir, 'showcase'),
-    ['models/bunting'],
+    ['models/pennant'],
     true,
+    undefined,
+    root,
   );
   const sliced = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
     exports: { name: string; entry: { packageName: string; entryName: string } }[];
   };
   assert.deepEqual(
     sliced.exports.map((e) => e.name).sort(),
-    ['bunting_long', 'bunting_short'],
+    ['pennant_long', 'pennant_short'],
     'materialized showcase slice retains variant exports and excludes unrelated exports',
   );
 } finally {

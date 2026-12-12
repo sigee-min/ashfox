@@ -292,9 +292,9 @@ const assertSpriteBitExact = (
 };
 
 const BIT_EXACT_SLICE_TARGETS = {
-  models: ['goblin_raider', 'wall_lantern'],
-  sprites: ['iron_sword', 'ruby_potion'],
-  structures: ['tavern', 'blacksmith'],
+  models: ['gliding_ray', 'tideline_heron'],
+  sprites: ['wayfinder_dial', 'seed_pouch'],
+  structures: ['cliff_archive', 'kiln_hall'],
 };
 
 const verifyShowcaseBitExact = async (): Promise<void> => {
@@ -340,7 +340,7 @@ const verifyEvalAndTileCacheIsolation = (): void => {
   const { files } = loadSlicedShowcaseWorkspace({ structures: BIT_EXACT_SLICE_TARGETS.structures });
   const units = new Map<string, StructureSourceUnit>();
   for (const f of files) {
-    if (f.path.startsWith('assets/structures/')) {
+    if (f.path.startsWith('assets/structures/') || f.path.startsWith('assets/module/quay/')) {
       units.set(f.path, parseStructureSource(f.source, f.path));
     }
   }
@@ -356,34 +356,34 @@ const verifyEvalAndTileCacheIsolation = (): void => {
       : path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
 
   const gridCache = new Map<string, EvaluatedStructureResult>();
-  const tavernPath = 'assets/structures/tavern.ashfox';
-  const smithPath = 'assets/structures/blacksmith.ashfox';
-  const uncachedTavern = evaluateStructure(tavernPath, units, rel);
-  const cachedTavern = evaluateStructure(tavernPath, units, rel, gridCache);
-  evaluateStructure(smithPath, units, rel, gridCache);
-  assert.equal(cachedTavern.prefabUses, uncachedTavern.prefabUses);
-  assert.equal(canonicalJsonString(cachedTavern.grid), canonicalJsonString(uncachedTavern.grid));
-  assert.ok(gridCache.has(tavernPath));
-  assert.ok(gridCache.has(smithPath));
-  const frozenTavern = gridCache.get(tavernPath)!;
-  assert.equal(Object.isFrozen(frozenTavern), true);
-  assert.equal(Object.isFrozen(frozenTavern.grid), true);
-  assert.equal(Object.isFrozen(frozenTavern.grid.states), true);
+  const archivePath = 'assets/structures/cliff_archive.ashfox';
+  const kilnPath = 'assets/structures/kiln_hall.ashfox';
+  const uncachedArchive = evaluateStructure(archivePath, units, rel);
+  const cachedArchive = evaluateStructure(archivePath, units, rel, gridCache);
+  evaluateStructure(kilnPath, units, rel, gridCache);
+  assert.equal(cachedArchive.prefabUses, uncachedArchive.prefabUses);
+  assert.equal(canonicalJsonString(cachedArchive.grid), canonicalJsonString(uncachedArchive.grid));
+  assert.ok(gridCache.has(archivePath));
+  assert.ok(gridCache.has(kilnPath));
+  const frozenArchive = gridCache.get(archivePath)!;
+  assert.equal(Object.isFrozen(frozenArchive), true);
+  assert.equal(Object.isFrozen(frozenArchive.grid), true);
+  assert.equal(Object.isFrozen(frozenArchive.grid.states), true);
 
-  const cachedTavernDirect = evaluateStructure(tavernPath, units, rel, gridCache);
-  assert.equal(cachedTavernDirect, cachedTavern);
-  assert.equal(cachedTavernDirect.grid.voxels, cachedTavern.grid.voxels);
-  const originalGrid = canonicalJsonString(cachedTavern.grid);
-  const changedGrid = ownedCopy(cachedTavern.grid.voxels);
+  const cachedArchiveDirect = evaluateStructure(archivePath, units, rel, gridCache);
+  assert.equal(cachedArchiveDirect, cachedArchive);
+  assert.equal(cachedArchiveDirect.grid.voxels, cachedArchive.grid.voxels);
+  const originalGrid = canonicalJsonString(cachedArchive.grid);
+  const changedGrid = ownedCopy(cachedArchive.grid.voxels);
   changedGrid.fill(0);
   assert.equal(
-    canonicalJsonString(evaluateStructure(tavernPath, units, rel, gridCache).grid),
+    canonicalJsonString(evaluateStructure(archivePath, units, rel, gridCache).grid),
     originalGrid,
   );
   assertMutationDetected(
-    cachedTavern.grid.voxels,
-    () => evaluateStructure(tavernPath, units, rel, gridCache),
-    tavernPath,
+    cachedArchive.grid.voxels,
+    () => evaluateStructure(archivePath, units, rel, gridCache),
+    archivePath,
   );
 
   const tileCache = new Map<string, ReturnType<typeof buildStructureTileTextures>[string]>();

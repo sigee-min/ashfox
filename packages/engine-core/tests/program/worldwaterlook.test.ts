@@ -1,3 +1,4 @@
+import { showcaseEntryNames } from '../support/showcasecache';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,7 +23,7 @@ import { compileWithStdLook, testWorldWater } from '../support/look';
 import { compileShowcaseWorld } from '../support/showworld';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const SHOWCASE_WORLDS_DIR = path.join(REPO_ROOT, 'showcase/assets/worlds');
+
 const STD_WATER_PATH = virtualLibraryLogicalPath(WORLD_WATER_STD_MODULE);
 const STD_WATER_SOURCE = fs.readFileSync(path.join(REPO_ROOT, STD_WATER_PATH), 'utf8');
 
@@ -114,11 +115,7 @@ const testStdWaterPresets = (): void => {
 
 // 2. AC1: Every water body in every showcase world resolves through the rules with no per-world code.
 const testShowcaseWorldWaterResolution = (): void => {
-  const worldIds = fs
-    .readdirSync(SHOWCASE_WORLDS_DIR)
-    .filter((f) => f.endsWith('.ashfox'))
-    .map((f) => f.replace(/\.ashfox$/, ''))
-    .sort();
+  const worldIds = showcaseEntryNames('worlds');
   assert.ok(worldIds.length > 0, 'showcase worlds exist');
 
   let totalBodies = 0;

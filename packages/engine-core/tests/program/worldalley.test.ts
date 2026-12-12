@@ -1,3 +1,4 @@
+import { district } from '../support/district';
 import assert from 'node:assert/strict';
 
 import type {
@@ -18,7 +19,6 @@ import { worldGridIndex } from '../../src/compiler/world/walkability';
 import { resolvePropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { partitionScatterByCost } from '../../src/export/targets/gltf/world/worldScatterInst';
 import { WORLD_ROAD_SURFACES } from '../../src/project/world/contract';
-import { compileShowcaseWorld } from '../support/showworld';
 
 type Settlement = WorldProduct['settlements'][number];
 type Village = NonNullable<Settlement['village']>;
@@ -284,16 +284,10 @@ const testSuspendedPropsKeepAnchors = (s: Settlement): void => {
 
 testAuthoredHairpin();
 
-const VILLAGES = {
-  thornhold_basin: ['thornhold'],
-  aethelgard_openworld: ['crown_market', 'harbor_keep'],
-} as const;
-
 let lines = 0;
-for (const [id, names] of Object.entries(VILLAGES)) {
-  const w = compileShowcaseWorld(id);
-  for (const name of names) {
-    const s = w.settlements.find((x) => x.name === name)!;
+for (const plan of ['plaza_ring', 'crossroads', 'main_street']) {
+  const w = district(plan);
+  for (const s of w.settlements) {
     testStreetsAreIntimateAndPatched(w, s);
     testWallsAreGroundedWithoutClipping(w, s);
     testNobodyIsBlocked(s);
@@ -304,5 +298,5 @@ for (const [id, names] of Object.entries(VILLAGES)) {
   }
   testInstancedGroupsAreCapped(w);
 }
-assert.ok(lines >= 10, `${lines} lines hang across the showcase streets`);
+assert.ok(lines >= 10, `${lines} lines hang across the fixture streets`);
 console.log('worldalley tests ok');

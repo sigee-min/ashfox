@@ -1,0 +1,160 @@
+ashfox 1
+model gliding_ray {
+  import "./finishes/gliding_ray.ashfox" as inks;
+
+  export rig contract Rig {
+    joint root { parent = none; role = root; channels = rotation; }
+    joint port { parent = root; role = wing; channels = rotation; }
+    joint port_tip { parent = port; role = wing; channels = rotation; }
+    joint starboard { parent = root; role = wing; channels = rotation; }
+    joint starboard_tip { parent = starboard; role = wing; channels = rotation; }
+    joint tail { parent = root; role = tail; channels = rotation; }
+    joint whip { parent = tail; role = tail; channels = rotation; }
+  }
+
+  export skeleton Frame implements Rig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind port { parent_origin = (-4u, 3u, 0u); }
+    bind port_tip { parent_origin = (-8u, 0u, 0u); }
+    bind starboard { parent_origin = (4u, 3u, 0u); }
+    bind starboard_tip { parent_origin = (8u, 0u, 0u); }
+    bind tail { parent_origin = (0u, 3u, 7u); }
+    bind whip { parent_origin = (0u, 0u, 8u); }
+  }
+
+  export component Form {
+    requires rig rigging: Rig;
+    requires surface finish: inks.Finish;
+    bind bone root to rigging.root;
+    bind bone port to rigging.port;
+    bind bone port_tip to rigging.port_tip;
+    bind bone starboard to rigging.starboard;
+    bind bone starboard_tip to rigging.starboard_tip;
+    bind bone tail to rigging.tail;
+    bind bone whip to rigging.whip;
+    geometry {
+      bone root {
+        cube keel { origin = (-2u, 0u, -5u); size = (4u, 2u, 12u); surface = finish.keel; }
+        cube mantle { origin = (-5u, 2u, -7u); size = (10u, 3u, 15u); surface = finish.mantle; }
+        cube ridge { origin = (-3u, 5u, -4u); size = (6u, 1u, 9u); surface = finish.ridge; }
+        cube eye { origin = (-5u, 4u, -6u); size = (2u, 2u, 3u); surface = finish.eye; mirror_x = other_eye; }
+        cube spark { origin = (-5u, 4u, -7u); size = (2u, 2u, 1u); surface = finish.spark; mirror_x = other_spark; }
+        cube lobe { origin = (-5u, 1u, -12u); size = (2u, 2u, 6u); surface = finish.lobe; mirror_x = other_lobe; pivot = (-4.0u, 2.0u, -9.0u); rotation = (15deg, 0deg, 0deg); }
+        cube gill { origin = (-3u, 0.5u, -4u); size = (1u, 1u, 4u); surface = finish.gill; mirror_x = other_gill; }
+        bone port {
+          cube port_web { origin = (-12u, 2u, -5u); size = (8u, 2u, 12u); surface = finish.port_web; pivot = (-8u, 3u, 1u); rotation = (0deg, -9deg, 0deg); }
+          cube port_fleck { origin = (-10u, 4u, -3u); size = (3u, 1u, 2u); surface = finish.port_fleck; pivot = (-8.5u, 4.5u, -2u); rotation = (0deg, -9deg, 0deg); }
+          cube port_spot { origin = (-13u, 4u, 2u); size = (2u, 1u, 2u); surface = finish.port_spot; pivot = (-12u, 4.5u, 3u); rotation = (0deg, -9deg, 0deg); }
+          cube port_lip { origin = (-10u, 2u, -6u); size = (5u, 2u, 2u); surface = finish.port_lip; pivot = (-7.5u, 3u, -5u); rotation = (0deg, -9deg, 0deg); }
+          bone port_tip {
+            cube port_blade { origin = (-18u, 2u, -2u); size = (7u, 2u, 9u); surface = finish.port_blade; pivot = (-14.5u, 3u, 2.5u); rotation = (0deg, -16deg, 0deg); }
+            cube port_tip { origin = (-22u, 2u, 1u); size = (5u, 1u, 7u); surface = finish.port_tip; pivot = (-19.5u, 2.5u, 4.5u); rotation = (0deg, -16deg, 0deg); }
+          }
+        }
+        bone starboard {
+          cube starboard_web { origin = (4u, 2u, -5u); size = (8u, 2u, 12u); surface = finish.starboard_web; pivot = (8u, 3u, 1u); rotation = (0deg, 9deg, 0deg); }
+          cube starboard_fleck { origin = (7u, 4u, -3u); size = (3u, 1u, 2u); surface = finish.starboard_fleck; pivot = (8.5u, 4.5u, -2u); rotation = (0deg, 9deg, 0deg); }
+          cube starboard_spot { origin = (11u, 4u, 2u); size = (2u, 1u, 2u); surface = finish.starboard_spot; pivot = (12u, 4.5u, 3u); rotation = (0deg, 9deg, 0deg); }
+          cube starboard_lip { origin = (5u, 2u, -6u); size = (5u, 2u, 2u); surface = finish.starboard_lip; pivot = (7.5u, 3u, -5u); rotation = (0deg, 9deg, 0deg); }
+          bone starboard_tip {
+            cube starboard_blade { origin = (11u, 2u, -2u); size = (7u, 2u, 9u); surface = finish.starboard_blade; pivot = (14.5u, 3u, 2.5u); rotation = (0deg, 16deg, 0deg); }
+            cube starboard_tip { origin = (17u, 2u, 1u); size = (5u, 1u, 7u); surface = finish.starboard_tip; pivot = (19.5u, 2.5u, 4.5u); rotation = (0deg, 16deg, 0deg); }
+          }
+        }
+        bone tail {
+          cube tail { origin = (-1u, 2u, 7u); size = (2u, 2u, 9u); surface = finish.tail; pivot = (0.0u, 3.0u, 11.5u); rotation = (-9deg, 0deg, 0deg); }
+          bone whip {
+            cube tip { origin = (-0.5u, 2.5u, 15u); size = (1u, 1u, 11u); surface = finish.tip; pivot = (0.0u, 3.0u, 20.5u); rotation = (10deg, 0deg, 0deg); }
+          }
+        }
+      }
+    }
+  }
+
+  export motion glide for Rig {
+    duration = 2s; fps = 24; loop = loop;
+    track port.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 0.5s = (0deg, 0deg, -18deg) linear;
+      key 1s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (0deg, 0deg, 18deg) linear;
+      key 2s = (0deg, 0deg, 0deg) linear;
+    }
+    track port_tip.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 0.5s = (6deg, 0deg, -23deg) linear;
+      key 1s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (-6deg, 0deg, 23deg) linear;
+      key 2s = (0deg, 0deg, 0deg) linear;
+    }
+    track starboard.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 0.5s = (0deg, 0deg, 18deg) linear;
+      key 1s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (0deg, 0deg, -18deg) linear;
+      key 2s = (0deg, 0deg, 0deg) linear;
+    }
+    track starboard_tip.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 0.5s = (6deg, 0deg, 23deg) linear;
+      key 1s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (-6deg, 0deg, -23deg) linear;
+      key 2s = (0deg, 0deg, 0deg) linear;
+    }
+    track tail.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 0.5s = (8deg, 14deg, 0deg) linear;
+      key 1s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (-8deg, -14deg, 0deg) linear;
+      key 2s = (0deg, 0deg, 0deg) linear;
+    }
+    track whip.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 0.5s = (-12deg, 13deg, 0deg) linear;
+      key 1s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (12deg, -13deg, 0deg) linear;
+      key 2s = (0deg, 0deg, 0deg) linear;
+    }
+  }
+
+  export motion idle for Rig {
+    duration = 3s; fps = 24; loop = loop;
+    track port.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (0deg, 0deg, -6deg) linear;
+      key 3s = (0deg, 0deg, 0deg) linear;
+    }
+    track port_tip.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (2deg, 0deg, -8deg) linear;
+      key 3s = (0deg, 0deg, 0deg) linear;
+    }
+    track starboard.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (0deg, 0deg, 6deg) linear;
+      key 3s = (0deg, 0deg, 0deg) linear;
+    }
+    track starboard_tip.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (2deg, 0deg, 8deg) linear;
+      key 3s = (0deg, 0deg, 0deg) linear;
+    }
+    track tail.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (3deg, 5deg, 0deg) linear;
+      key 3s = (0deg, 0deg, 0deg) linear;
+    }
+    track whip.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (-4deg, 4deg, 0deg) linear;
+      key 3s = (0deg, 0deg, 0deg) linear;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; crowd = true; }
+  skeleton = Frame;
+  motions = [idle, glide];
+  use Form as body { rigging = Rig; finish = inks.paint; }
+  preview portrait { clip = "glide"; time = 0.5; azimuth = 36; elevation = 18; }
+  preview movement { kind = gif; clip = "glide"; }
+}

@@ -1,0 +1,76 @@
+ashfox 1
+structure kiln_hall {
+  import "../module/quay/quay.ashfox" as quay;
+  seed = 607; density = 2; role = forge;
+  size = (17b, 24b, 14b);
+  outputs = [java_structure, glb];
+  preview exterior { sheet = exterior; }
+  preview interior { sheet = interior; }
+  preview cutaway { sheet = cutaway; }
+
+  palette {
+    accent = "minecraft:terracotta";
+    highlight = "minecraft:red_terracotta";
+    base = mix("minecraft:stone_bricks" * 82%, "minecraft:cobblestone" * 18%);
+    wall = "minecraft:bricks";
+    boards = "minecraft:dark_oak_planks";
+    post = "minecraft:dark_oak_log[axis=y]";
+    beam = "minecraft:dark_oak_log[axis=x]";
+    pane = "minecraft:glass_pane";
+    ledge = "minecraft:oak_slab[type=top]";
+    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    tiles = "minecraft:dark_oak_stairs";
+    lip = "minecraft:dark_oak_stairs";
+    crown = "minecraft:dark_oak_slab[type=bottom]";
+    lamp = "minecraft:lantern[hanging=false]";
+    step = "minecraft:cobblestone_stairs[facing=north,half=bottom]";
+  }
+
+  place quay.Beacon { at = (2b, 0b, 12b); rotate = 0; }
+  place quay.Beacon { at = (14b, 0b, 12b); rotate = 0; }
+
+  floor ground {
+    y = 0b; height = 5b;
+    room gallery {
+      from = (2b, 2b); size = (13b, 9b); kind = forge;
+      plinth = base; wall = wall; floor = boards; ceiling = boards; frame = post;
+      interior {
+        dna { arch = industrial; mood = warm_hearth; }
+        architecture { ceiling = open_truss; baseboard = trim; }
+        fireplace kiln { on = west; }
+        barrel_rack clay { on = ne; }
+        counter glazing { on = east; }
+        cabinet glazes { on = nw; }
+        shelving molds { on = north; }
+        pendant light { on = center; drop = 0.8; }
+        lighting { contact_ao_strength = 0.41; }
+      }
+    }
+    facade gallery.south {
+      door {
+        at = center; width = 1b; height = 2b; block = door; hinge = left;
+        frame = post; lintel = beam;
+        porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
+      }
+    }
+    facade daylight {
+      on = [gallery.west, gallery.east, gallery.north];
+      window { at = center; width = 3b; height = 2b; y_offset = 1b; glass = pane; sill = ledge; lintel = beam; }
+    }
+  }
+
+  roof {
+    on = gallery; style = gable; axis = x; pitch = standard; overhang = 1b;
+    stair = tiles; trim = lip; ridge = crown; gable = wall; under_eave = true;
+    chimney { room = gallery; corner = nw; offset = (0b, 0b); width = 2b; rise = 3b; block = wall; cap = true; }
+  }
+
+  box { from = (3b, 0b, 12b); to = (5b, 0b, 12b); block = base; }
+  box { from = (3b, 1b, 12b); to = (5b, 1b, 12b); block = accent; }
+  set { at = (4b, 2b, 12b); block = highlight; }
+  box { from = (11b, 0b, 12b); to = (13b, 0b, 12b); block = base; }
+  box { from = (11b, 1b, 12b); to = (13b, 1b, 12b); block = accent; }
+  set { at = (12b, 2b, 12b); block = highlight; }
+  zone drying_yard : std.courtyard { from = (1b, 0b, 11b); to = (15b, 3b, 13b); enclosure = semi_open; shape = rect; pool = "drying_yard"; }
+  anchor entrance : std.entry { room = gallery; wall = south; normal = south; pool = "coast:kiln_hall"; target = "landing"; }
+}

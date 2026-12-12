@@ -466,8 +466,8 @@ Inside `model`, `structure`, `vfx`, and `sprite`, static `for <ident> in <start>
 Inside a `model` unit, `variant <name> { key = value; ... }` declarations elaborate into separate compiled entries (`<modelId>_<variant>`) with per-variant bindings substituted into `use` arguments, `surface` slots, and hooks while sharing unchanged modules, geometry, textures, and motions cleanly.
 
 ```text
-model goblin {
-  use kit.GoblinBody(shoulder_scale = body_scale) as body { skeleton = biped.BipedRig; skin = chosen_skin; }
+model traveler {
+  use kit.TravelerBody(shoulder_scale = body_scale) as body { skeleton = biped.BipedRig; skin = chosen_skin; }
   variant frost {
     body_scale = 1.2;
     chosen_skin = skins.frost_skin;

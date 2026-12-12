@@ -148,8 +148,8 @@ const testDevHotReloadDistAndLatest = async (temp: string): Promise<void> => {
   const wsDir = path.join(temp, 'hotreload-ws');
   const modelDir = path.join(wsDir, 'assets/models');
   fs.mkdirSync(modelDir, { recursive: true });
-  const modelPath = path.join(modelDir, 'wall_lantern.ashfox');
-  fs.copyFileSync(path.join(root, 'showcase/assets/models/wall_lantern.ashfox'), modelPath);
+  const modelPath = path.join(modelDir, 'tideline_heron.ashfox');
+  fs.copyFileSync(path.join(root, 'showcase/assets/models/tideline_heron.ashfox'), modelPath);
   const configPath = path.join(wsDir, '.ashfoxworkspace');
   fs.writeFileSync(
     configPath,
@@ -165,7 +165,7 @@ const testDevHotReloadDistAndLatest = async (temp: string): Promise<void> => {
             format: 'ashfox-package',
             version: 1,
             dependencies: [],
-            entries: [{ name: 'wall_lantern', path: 'wall_lantern.ashfox' }],
+            entries: [{ name: 'tideline_heron', path: 'tideline_heron.ashfox' }],
             modules: [],
           },
         },
@@ -176,7 +176,7 @@ const testDevHotReloadDistAndLatest = async (temp: string): Promise<void> => {
       exports: [
         {
           name: 'lantern',
-          entry: { packageName: 'models', entryName: 'wall_lantern' },
+          entry: { packageName: 'models', entryName: 'tideline_heron' },
           format: 'glb',
           directory: 'dist/props',
         },
@@ -228,7 +228,7 @@ const testDevHotReloadDistAndLatest = async (temp: string): Promise<void> => {
       timestamp: number;
     };
     assert.equal(latestBefore.type, 'asset_updated');
-    assert.equal(latestBefore.assetId, 'wall_lantern');
+    assert.equal(latestBefore.assetId, 'tideline_heron');
     assert.equal(latestBefore.kind, 'model');
     assert.equal(latestBefore.url, '/dist/props/lantern.glb');
     const primaryRes = await fetch(`${baseUrl}${latestBefore.url}`);
@@ -289,7 +289,7 @@ const testDevHotReloadDistAndLatest = async (temp: string): Promise<void> => {
     }
     sseAbort.abort();
     assert.ok(sseEvent, 'Expected SSE asset_updated event after edit');
-    assert.equal(sseEvent.assetId, 'wall_lantern');
+    assert.equal(sseEvent.assetId, 'tideline_heron');
     assert.equal(sseEvent.kind, 'model');
     assert.notEqual(sseEvent.hash, latestBefore.hash);
 
@@ -353,7 +353,7 @@ const testDevHotReloadDistAndLatest = async (temp: string): Promise<void> => {
     fs.writeFileSync(
       modelPath,
       `ashfox 1
-model wall_lantern {
+model tideline_heron {
   surface contract Skin { chart body box { coverage = opaque; } material = opaque; }
   surface s: Skin {
     material = opaque;

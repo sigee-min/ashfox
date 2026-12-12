@@ -234,7 +234,7 @@ const testRig: RigSpec = {
 
 const clipSpec: ClipSpec = {
   id: 'clip-cleave',
-  name: 'flame_cleave',
+  name: 'spark_probe',
   duration: 0.8,
   fps: 30,
   loop: 'once',
@@ -288,7 +288,7 @@ const clipSpec: ClipSpec = {
     hitstops: [{ kind: 'hitstop', at: 0.4, hold: 0.06, shake: 0.3 }],
     recoils: [{ kind: 'recoil', jointId: 'torso', at: 0.46, impulseDeg: [-12, 0, 0], decay: 0.16 }],
   },
-  cues: [{ kind: 'vfx', time: 0.38, name: 'flame_cleave', anchor: 'weapon_tip' }],
+  cues: [{ kind: 'vfx', time: 0.38, name: 'spark_probe', anchor: 'weapon_tip' }],
 };
 
 const bakedA = bakeClip(clipSpec);

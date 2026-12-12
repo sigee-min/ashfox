@@ -7,7 +7,6 @@ import {
   evaluateAssetQuality,
   virtualLibrarySpecifierFromPath,
 } from '../../src';
-import { sliceShowcaseWorkspaceCached } from '../support/workspacecache';
 
 const repoRoot = path.resolve(__dirname, '../../../..');
 
@@ -30,40 +29,20 @@ const loadStdLibs = (
 
 const virtualLibs = loadStdLibs();
 
-const workspaceConfig = (
-  entryName = 'main',
-  fileName = 'main.ashfox',
-  withGoblinShared = false,
-): string => {
-  const packages: Record<string, unknown>[] = [
+const workspaceConfig = () => {
+  const packages = [
     {
       name: 'audit-handgrip',
       root: 'assets/models',
       manifest: {
         format: 'ashfox-package',
         version: 1,
-        dependencies: withGoblinShared ? [{ name: 'shared_modules' }] : [],
-        entries: [{ name: entryName, path: fileName }],
+        dependencies: [],
+        entries: [{ name: 'main', path: 'main.ashfox' }],
         modules: [],
       },
     },
   ];
-  if (withGoblinShared) {
-    packages.push({
-      name: 'shared_modules',
-      root: 'assets/module/goblin',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        dependencies: [],
-        entries: [],
-        modules: [
-          { subpath: './goblin_kit', path: 'goblin_kit.ashfox' },
-          { subpath: './goblin_skins', path: 'goblin_skins.ashfox' },
-        ],
-      },
-    });
-  }
   return JSON.stringify({
     format: 'ashfox-workspace',
     version: 2,
@@ -394,22 +373,19 @@ for (const opts of [
   assert.equal(gateResult(makeBipedModel(opts)).passed, false);
 }
 
-// 6. All armed showcase models and standalone weapons pass handheld_grip_alignment
-const showcaseTargets =
-  'adventurer_ranger archmage arcane_staff hedge_wizard knight_paladin sellsword_footman goblin_shaman goblin_war_drummer goblin_sapper goblin_raider goblin_pyromancer'.split(
-    ' ',
-  );
-const showcaseCompiled = sliceShowcaseWorkspaceCached({ models: showcaseTargets });
-for (const name of showcaseTargets) {
-  const prod = showcaseCompiled.products.find(
-    (p) => p.kind === 'model' && p.entry.entryName === name,
-  );
-  assert.ok(prod && prod.kind === 'model', `Missing showcase model ${name}`);
-  const gate = evaluateAssetQuality({
-    model: prod.model,
-    telemetry: prod.telemetry,
-  }).hardGates.find((g) => g.id === 'handheld_grip_alignment');
-  assert.equal(gate?.passed, true, `${name} failed handheld_grip_alignment: ${gate?.message}`);
+// 6. A fixed body mesh should pass on its own skeleton and fail when
+// different arm lengths move the socket away from the same hand geometry.
+for (const [rig, expected] of [
+  ['BipedSkeleton', true],
+  ['DwarfBipedSkeleton', false],
+] as const) {
+  const source = makeBipedModel({
+    weaponBlock: validWeapon,
+    motionBlock: zeroDeltaPosMotion,
+  }).replace('biped.BipedSkeleton', 'biped.' + rig);
+  const gate = gateResult(source);
+  assert.equal(gate.passed, expected, rig + ': ' + gate.message);
+  if (!expected) assert.match(gate.message, /from hand solid/);
 }
 
 console.log('handheld grip and weapon clearance audit checks passed');

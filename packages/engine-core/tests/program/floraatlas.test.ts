@@ -1,3 +1,4 @@
+import { compileDefaultFloraSprites } from '../../src/export/targets/gltf/world/worldFloraDefaults';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,7 +7,6 @@ import {
   decodePngBytesRgba,
   evaluateSpriteQuality,
   formatSpriteGateFailure,
-  readDirectoryWorkspace,
   virtualLibraryLogicalPath,
   type DirectoryFile,
 } from '../../src';
@@ -64,11 +64,22 @@ const verifyAtlasCoverage = (floraImg: DecodedPng): void => {
   );
 };
 
-// Compile all 22 native 64x64 .ashfox flora sprites from showcase/ + std/sprite/tile/flora
-// and verify byte-identical determinism against the default compiled atlas.
-const verifyShowcaseSpritesMatchDefaults = (
-  defaultAtlas: Uint8Array,
-): ReadonlyMap<FloraCellId, SpriteProduct> => {
+// Cover every cell with independently authored overrides, keyed by the engine cell contract.
+const floraFiles: DirectoryFile[] = FLORA_CELL_IDS.map((id, index) => ({
+  path: `assets/sprites/flora/${id}.ashfox`,
+  source: `ashfox 1
+sprite ${id} {
+  import "std/sprite/tile/flora" as flora;
+  profile = item;
+  canvas = (64px, 64px);
+  ellipse crown { cx = 32px; cy = 25px; rx = 19px; ry = 18px; material = flora.biome_leaf; shade { form = round; light = top_left; contrast = 2; } }
+  ellipse glint { cx = ${20 + index}px; cy = 21px; rx = 5px; ry = 8px; material = flora.biome_leaf_tip; shade { form = flat; } }
+  rect stem { x = 29px; y = 36px; width = 6px; height = 23px; material = flora.reed_stem; shade { form = flat; } }
+  outline rim { mode = sel_out; strength = 2; inner_rim = true; }
+}`,
+}));
+
+const verifyCustomSprites = (defaultAtlas: Uint8Array): ReadonlyMap<FloraCellId, SpriteProduct> => {
   const repoRoot = path.resolve(__dirname, '../../../..');
   const floraStdPath = virtualLibraryLogicalPath('std/sprite/tile/flora');
   const spriteFiles = new Map<string, DirectoryFile>([
@@ -80,13 +91,7 @@ const verifyShowcaseSpritesMatchDefaults = (
       },
     ],
   ]);
-  for (const id of FLORA_CELL_IDS) {
-    const logical = `assets/sprites/flora/${id}.ashfox`;
-    spriteFiles.set(logical, {
-      path: logical,
-      source: fs.readFileSync(path.join(repoRoot, 'showcase', logical), 'utf8'),
-    });
-  }
+  for (const file of floraFiles) spriteFiles.set(file.path, file);
   const parsedFlora = new Map<string, SpriteSourceUnit>();
   const compiledFlora = new Map<FloraCellId, SpriteProduct>();
   for (const id of FLORA_CELL_IDS) {
@@ -108,100 +113,32 @@ const verifyShowcaseSpritesMatchDefaults = (
     atlasFromFilesB,
     'flora atlas is byte-identical across compiles',
   );
-  assertBytesEqual(
-    atlasFromFilesA,
-    defaultAtlas,
-    'showcase flora sprites match default compiled flora_base.png byte-for-byte',
-  );
+  assert.notDeepEqual(atlasFromFilesA, defaultAtlas);
   return compiledFlora;
 };
 
-// Verify showcase/.ashfoxworkspace registers all 22 flora sprites as `sprites` targets
-// with no duplicates or orphans and builds byte-identical 64x64 rasters.
-const verifyShowcaseWorkspaceTargets = (
+const verifyWorkspaceFloraCompileParity = (
   expectedFlora: ReadonlyMap<FloraCellId, SpriteProduct>,
 ): void => {
   const repoRoot = path.resolve(__dirname, '../../../..');
-  const showcaseDir = path.join(repoRoot, 'showcase');
-  const floraDir = path.join(showcaseDir, 'assets', 'sprites', 'flora');
-  const diskIds = fs
-    .readdirSync(floraDir)
-    .filter((f) => f.endsWith('.ashfox'))
-    .map((f) => f.slice(0, -'.ashfox'.length))
-    .sort();
-  assert.deepEqual(diskIds, [...FLORA_CELL_IDS].sort(), 'flora files on disk match FLORA_CELL_IDS');
-
-  const config = readDirectoryWorkspace(
-    fs.readFileSync(path.join(showcaseDir, '.ashfoxworkspace'), 'utf8'),
-  );
-  const spritesPkg = config.packages.find((p) => p.name === 'sprites');
-  assert.ok(spritesPkg, 'showcase workspace declares sprites package');
-  const floraEntries = spritesPkg.manifest.entries.filter((e) => e.path.startsWith('flora/'));
-  assert.equal(
-    floraEntries.length,
-    FLORA_CELL_IDS.length,
-    'no duplicate or orphaned flora entries',
-  );
-  const floraEntryByName = new Map(floraEntries.map((e) => [e.name, e]));
-  for (const id of FLORA_CELL_IDS) {
-    assert.equal(floraEntryByName.get(id)?.path, `flora/${id}.ashfox`, `${id} manifest entry path`);
-  }
-
-  const floraExports = config.exports.filter(
-    (t) => t.entry.packageName === 'sprites' && floraEntryByName.has(t.entry.entryName),
-  );
-  assert.equal(
-    floraExports.length,
-    FLORA_CELL_IDS.length,
-    'no duplicate or orphaned flora targets',
-  );
-  for (const id of FLORA_CELL_IDS) {
-    const matches = config.exports.filter(
-      (t) => t.entry.packageName === 'sprites' && t.entry.entryName === id,
-    );
-    assert.equal(matches.length, 1, `flora sprite ${id} must have exactly one sprites target`);
-    const target = matches[0]!;
-    assert.equal(target.name, id, `${id} target name`);
-    assert.equal(target.format, 'png', `${id} target format`);
-    assert.equal(target.directory, `dist/sprites/${id}`, `${id} target directory`);
-  }
-
-  verifyWorkspaceFloraCompileParity(
-    repoRoot,
-    showcaseDir,
-    config,
-    spritesPkg.root,
-    floraEntries,
-    floraExports,
-    expectedFlora,
-  );
-};
-
-const verifyWorkspaceFloraCompileParity = (
-  repoRoot: string,
-  showcaseDir: string,
-  config: ReturnType<typeof readDirectoryWorkspace>,
-  spritesRoot: string,
-  floraEntries: readonly { readonly name: string; readonly path: string }[],
-  floraExports: readonly {
-    readonly name: string;
-    readonly entry: { readonly packageName: string; readonly entryName: string };
-    readonly format: string;
-    readonly directory: string;
-  }[],
-  expectedFlora: ReadonlyMap<FloraCellId, SpriteProduct>,
-): void => {
+  const floraEntries = FLORA_CELL_IDS.map((name) => ({ name, path: `flora/${name}.ashfox` }));
+  const floraExports = floraEntries.map(({ name }) => ({
+    name,
+    entry: { packageName: 'sprites', entryName: name },
+    format: 'png',
+    directory: 'dist/' + name,
+  }));
   const sliceConfig = JSON.stringify({
     format: 'ashfox-workspace',
     version: 2,
-    name: 'ashfox_showcase_flora_slice',
-    include: config.include,
-    ignore: config.ignore,
-    build: config.build,
+    name: 'flora_probe',
+    include: ['assets/**/*.ashfox'],
+    ignore: [],
+    build: { directory: 'dist/build' },
     packages: [
       {
         name: 'sprites',
-        root: spritesRoot,
+        root: 'assets/sprites',
         manifest: {
           format: 'ashfox-package',
           version: 1,
@@ -213,10 +150,6 @@ const verifyWorkspaceFloraCompileParity = (
     ],
     exports: floraExports,
   });
-  const floraFiles: DirectoryFile[] = FLORA_CELL_IDS.map((id) => {
-    const logical = `assets/sprites/flora/${id}.ashfox`;
-    return { path: logical, source: fs.readFileSync(path.join(showcaseDir, logical), 'utf8') };
-  });
   const stdPath = virtualLibraryLogicalPath('std/sprite/tile/flora');
   const stdLibs = new Map([
     ['std/sprite/tile/flora', fs.readFileSync(path.join(repoRoot, stdPath), 'utf8')],
@@ -225,15 +158,14 @@ const verifyWorkspaceFloraCompileParity = (
   assert.equal(
     compiled.ok,
     true,
-    compiled.ok
-      ? ''
-      : `showcase flora workspace slice failed: ${JSON.stringify(compiled.diagnostics)}`,
+    compiled.ok ? '' : `flora probe failed: ${JSON.stringify(compiled.diagnostics)}`,
   );
   const productsByName = new Map(
     compiled.products
       .filter((p) => p.kind === 'sprite' && p.entry.packageName === 'sprites')
       .map((p) => [p.entry.entryName, p]),
   );
+  assert.equal(productsByName.size, FLORA_CELL_IDS.length);
   for (const id of FLORA_CELL_IDS) {
     const product = productsByName.get(id);
     assert.ok(product && product.kind === 'sprite', `workspace compiled flora sprite ${id}`);
@@ -307,7 +239,10 @@ const verifyCellPacking = (floraImg: DecodedPng): void => {
 const defaultAtlas = buildFloraAtlasPng().bytes;
 const floraImg = decodePngRgba(defaultAtlas);
 verifyAtlasCoverage(floraImg);
-const compiledFlora = verifyShowcaseSpritesMatchDefaults(defaultAtlas);
-verifyShowcaseWorkspaceTargets(compiledFlora);
+const defaults = compileDefaultFloraSprites();
+assert.deepEqual([...defaults.keys()], FLORA_CELL_IDS);
+assertBytesEqual(buildFloraAtlasPng(defaults).bytes, defaultAtlas, 'default atlas roundtrip');
+const compiledFlora = verifyCustomSprites(defaultAtlas);
+verifyWorkspaceFloraCompileParity(compiledFlora);
 verifyCellPacking(floraImg);
 console.log('floraatlas: deterministic native 64x64 flora atlas packing and gutters verified');

@@ -1,0 +1,86 @@
+ashfox 1
+structure hillside_greenhouse {
+  import "../module/quay/quay.ashfox" as quay;
+  seed = 651; density = 2; role = farmhouse;
+  size = (13b, 24b, 20b);
+  outputs = [java_structure, glb];
+  preview exterior { sheet = exterior; }
+  preview interior { sheet = interior; }
+  preview cutaway { sheet = cutaway; }
+
+  palette {
+    accent = "minecraft:grass_block";
+    highlight = "minecraft:oak_leaves";
+    base = mix("minecraft:stone_bricks" * 82%, "minecraft:cobblestone" * 18%);
+    wall = "minecraft:glass";
+    boards = "minecraft:oak_planks";
+    post = "minecraft:oak_log[axis=y]";
+    beam = "minecraft:oak_log[axis=x]";
+    pane = "minecraft:glass_pane";
+    ledge = "minecraft:oak_slab[type=top]";
+    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    tiles = "minecraft:birch_stairs";
+    lip = "minecraft:dark_oak_stairs";
+    crown = "minecraft:oak_slab[type=bottom]";
+    lamp = "minecraft:lantern[hanging=false]";
+    step = "minecraft:cobblestone_stairs[facing=north,half=bottom]";
+  }
+
+  place quay.Beacon { at = (2b, 0b, 18b); rotate = 0; }
+  place quay.Beacon { at = (10b, 0b, 18b); rotate = 0; }
+
+  floor ground {
+    y = 0b; height = 5b;
+    room gallery {
+      from = (2b, 2b); size = (9b, 15b); kind = farmhouse;
+      plinth = base; wall = wall; floor = boards; ceiling = boards; frame = post;
+      interior {
+        dna { arch = rustic; mood = zen_daylight; }
+        architecture { ceiling = slatted; baseboard = trim; }
+        shelving starts { on = west; }
+        low_table cuttings { on = east; }
+        sun_shaft { enabled = true; sun_dir = (0.4, -0.8, 0.45); intensity = 0.6; shaft_length = 8; }
+        barrel_rack compost { on = nw; }
+        cabinet seeds { on = ne; }
+        study_nook notes { on = se; }
+        pendant light { on = center; drop = 0.8; }
+        lighting { contact_ao_strength = 0.41; }
+      }
+    }
+    facade gallery.south {
+      door {
+        at = center; width = 1b; height = 2b; block = door; hinge = left;
+        frame = post; lintel = beam;
+        porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
+      }
+    }
+    facade daylight {
+      on = [gallery.west, gallery.east, gallery.north];
+      window { at = center; width = 5b; height = 2b; y_offset = 1b; glass = pane; sill = ledge; lintel = beam; }
+    }
+  }
+
+  roof {
+    on = gallery; style = hip; axis = z; pitch = standard; overhang = 1b;
+    stair = tiles; trim = lip; ridge = crown; gable = wall; under_eave = true;
+  }
+
+  box { from = (1b, 0b, 3b); to = (1b, 0b, 15b); block = accent; }
+  set { at = (1b, 1b, 3b); block = highlight; }
+  set { at = (1b, 1b, 5b); block = highlight; }
+  set { at = (1b, 1b, 7b); block = highlight; }
+  set { at = (1b, 1b, 9b); block = highlight; }
+  set { at = (1b, 1b, 11b); block = highlight; }
+  set { at = (1b, 1b, 13b); block = highlight; }
+  set { at = (1b, 1b, 15b); block = highlight; }
+  box { from = (11b, 0b, 3b); to = (11b, 0b, 15b); block = accent; }
+  set { at = (11b, 1b, 3b); block = highlight; }
+  set { at = (11b, 1b, 5b); block = highlight; }
+  set { at = (11b, 1b, 7b); block = highlight; }
+  set { at = (11b, 1b, 9b); block = highlight; }
+  set { at = (11b, 1b, 11b); block = highlight; }
+  set { at = (11b, 1b, 13b); block = highlight; }
+  set { at = (11b, 1b, 15b); block = highlight; }
+  zone nursery : std.courtyard { from = (1b, 0b, 17b); to = (11b, 3b, 19b); enclosure = semi_open; shape = rect; pool = "nursery"; }
+  anchor entrance : std.entry { room = gallery; wall = south; normal = south; pool = "coast:hillside_greenhouse"; target = "landing"; }
+}

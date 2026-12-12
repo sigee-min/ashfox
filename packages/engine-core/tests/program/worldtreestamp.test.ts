@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import { treeSource, naturalSource } from '../support/stamps';
 import path from 'node:path';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { NATURAL_PROP_META } from '../../src/compiler/world/naturalCatalog';
@@ -114,7 +114,7 @@ for (const id of TREE_SPECIES_IDS) {
 }
 
 // 4. Both stamping catalogs enforce identity, dependency closure and declaration order.
-const SHOWCASE = path.resolve(__dirname, '../../../../showcase/assets');
+
 const ENTRY = 'assets/worlds/probe.ashfox';
 const files = new Map<string, string>();
 for (const [spec, source] of loadStdLibsCached()) files.set(`library/${spec}.ashfox`, source);
@@ -144,7 +144,7 @@ for (const [id, role, name, rel, meta] of [
   ],
 ] as const) {
   assert.equal(rel, path.posix.join('structures', meta.structureRef + '.ashfox'));
-  const source = fs.readFileSync(path.join(SHOWCASE, rel), 'utf8');
+  const source = role === 'tree' ? treeSource(id) : naturalSource(id);
   const line = `import "../${rel}" as ${id};`;
   files.set(`assets/${rel}`, source);
   const ok = resolveImport(line);

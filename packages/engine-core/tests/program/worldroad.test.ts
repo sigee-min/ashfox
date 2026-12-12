@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
+import { RIVER_PROBE_WORLD, PLAYABLE_WORLD } from '../support/sealworlds';
+
 import { compileTestWorld, testWorldStructures, VILLAGE_TREE_IMPORTS } from '../support/world';
 import { createRoadProfile, resolveRoadProfileKind } from '../../src/compiler/world/roadGrade';
 import { applyTerrainErosion } from '../../src/compiler/world/erosion';
@@ -210,9 +210,10 @@ const assertHydrologyBankContainment = (file: string, src: string): void => {
 };
 
 const testHydrologyContinuityAndLakeTermination = (): void => {
-  const showcaseDir = path.resolve(__dirname, '../../../../showcase/assets/worlds');
-  for (const file of ['frostspire_basin.ashfox', 'aethelgard_openworld.ashfox']) {
-    const src = fs.readFileSync(path.join(showcaseDir, file), 'utf8');
+  for (const [file, src] of [
+    ['mountain.ashfox', RIVER_PROBE_WORLD],
+    ['valley.ashfox', PLAYABLE_WORLD],
+  ] as const) {
     const sourcePath = `assets/worlds/${file}`;
     assertHydrologyBankContainment(sourcePath, src);
     const prod = compileTestWorld(parseWorldSource(src, sourcePath));

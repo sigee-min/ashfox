@@ -130,24 +130,23 @@ const assertBounceOcclusion = (): void => {
 };
 
 const baselines: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  tavern: {
-    COLOR_0: 'b10dce84237d836541aaf38eb5fc3966e7d54fd614c52b53c6cfa766824f14f8',
-    NORMAL: 'c0fdad4f05bd878e2d18af4967cc900f331d5248edaac5f013e5774a8f162ecb',
-    POSITION: 'f1bf200e8480acb4bddf6927193166a8fae11fecce3abc1fb6c693caf0d29468',
-    TANGENT: '70cc595b8f67dffc8d388aa9185b55ad76ba420e9cf3bf9359f63bc8d991ef11',
-    TEXCOORD_0: 'a465ea9de46167ef6ed2960910a486ab9678b31393a3b6a1ab949ad759d50368',
-    indices: '117dadf49e90e9c7bbb42ee4b20eff497142fb1abdc8bfd63b0f16944d6c634a',
+  cliff_archive: {
+    COLOR_0: '0e2d89edbc90094090f45836efaf82972e30b5ab7b4b67870219b3b96b613fc9',
+    NORMAL: '6824523765cbab15b9cb49b90e89ed8e1bbcd8185510eb16da4aab6b4709f703',
+    POSITION: 'dfc667ada301dde41b389312cd1ec3256fc6a49a2d11a758371c4707963b779b',
+    TANGENT: '2abcdb35d8798006e80b7c226b55542f5320c59a44829b93f7636a1c4123cb8c',
+    TEXCOORD_0: '9e5b413684b811cf44df109b10faed1a57c84bf1fabfe0f82120510bcf47c18c',
+    indices: '671d78b2c0afb9513aca6f4406b5d36d1466be1698c0c86f5a37fcb65bb6cf08',
   },
-  dungeon_gate: {
-    COLOR_0: '30f779bd4ee2e83f202c975d034ac5a74e3d1c6f0a100b802c370e05256da35c',
-    NORMAL: '3591ff6ad48830d5d794eb9ccc4591d8e2aa8f969a0af53284ec98779e3cbb14',
-    POSITION: '02cc26233cf99a04200d561fa7c332ac81f4f9a3240c774520f277a2e7a8be69',
-    TANGENT: '0b6bfe39854f5138ba17a1eb050dd428cba60ef40ebc5e85d07a3ab9d2bd2050',
-    TEXCOORD_0: 'ae2d6dd3fd449955d0b3223c50b89497256fc4d89cfff753accbe31242bb36e5',
-    indices: 'ee629d63da99ff3a86df28e6df466c37c7d558c559b960ce9dd3c36af0a79b80',
+  kiln_hall: {
+    COLOR_0: '446135a144533ae4d947acfada9088662ce5ea12fa05c1627953edd06c3ad22f',
+    NORMAL: '6d488c579c33b65e28609d41e65e2e5c7d4717afe3ac24cadbb8efe0180a6f46',
+    POSITION: '7c191b7785fb3665528cd0c84b9ed34f7ca187c25f3ee6ac1aff36c26af8522b',
+    TANGENT: 'df32a12c51ebbfc3b53d20e2322dd27c819a35c8704b61c0223ef59375ae86cf',
+    TEXCOORD_0: 'c0baa839b6670042e1a07173de84480df400fb408c64442042108e065b7a52d1',
+    indices: '66109321230223f871beec230afd84de897491912e790dd0683b807cf642b88b',
   },
 };
-
 const streamDigests = (bytes: Uint8Array): Record<string, string> => {
   const { doc, bin } = parseGlb(bytes);
   const hashes = new Map<string, ReturnType<typeof createHash>>();
@@ -188,7 +187,7 @@ const assertInteriorSeeds = (product: StructureProduct): void => {
   const hearth = product.grid.interiors
     ?.flatMap((room) => room.ir.boxes)
     .find((box) => box.tile_id === 'hearth_ember' && box.layer === 'emissive');
-  assert.ok(hearth, 'tavern includes an emissive hearth box');
+  assert.ok(hearth, 'kiln hall includes an emissive hearth box');
   const [x, y, z] = hearth.from_16.map((lo, i) => (lo + hearth.to_16[i]!) / 32);
   const bake = prepareStructureLightBake({
     ...product,
@@ -205,7 +204,7 @@ const run = async (): Promise<void> => {
   assertRoomOcclusion();
   assertDoorOcclusion();
   assertBounceOcclusion();
-  const entries = ['tavern', 'dungeon_gate'];
+  const entries = Object.keys(baselines);
   const showcase = sliceShowcaseWorkspaceCached({ structures: entries });
   for (const name of entries) {
     const entry = showcase.products.find(
@@ -213,7 +212,7 @@ const run = async (): Promise<void> => {
     );
     assert.ok(entry?.kind === 'structure');
     const { structure } = entry;
-    if (name === 'tavern') assertInteriorSeeds(structure);
+    if (name === 'kiln_hall') assertInteriorSeeds(structure);
     const bytes = buildStructureGlbBytes(structure);
     assert.equal(Buffer.compare(bytes, buildStructureGlbBytes(structure)), 0);
     assertBakedStreams(bytes, structure);

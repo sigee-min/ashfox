@@ -106,13 +106,13 @@ const prepare = (value: string) => {
 };
 
 const fixture = loadSlicedShowcaseWorkspace({
-  models: ['treasure_chest'],
-  structures: ['dungeon_gate'],
+  models: ['tideline_heron'],
+  structures: ['kiln_hall'],
 });
 const compile = (value: string, modelValue = value) => {
   const config = JSON.parse(fixture.cfg);
   const sources = fixture.files.map((f) => {
-    const match = f.source.match(/(?:model treasure_chest|structure dungeon_gate)\s*\{/u);
+    const match = f.source.match(/(?:model tideline_heron|structure kiln_hall)\s*\{/u);
     return match
       ? {
           ...f,
@@ -123,6 +123,7 @@ const compile = (value: string, modelValue = value) => {
       : f;
   });
   for (const pkg of config.packages) {
+    if (!pkg.manifest.entries.length) continue;
     const modules = graph(pkg.name === 'models' ? modelValue : value);
     for (const [path, source] of modules) {
       pkg.manifest.modules.push({ subpath: './' + path.split('.')[0], path });

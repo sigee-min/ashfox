@@ -1,0 +1,20 @@
+ashfox 1
+sprite reed_mat {
+  export material tint_a { ramp { mode = auto; base = #d9b86a; preset = warm; } }
+  export material tint_b { ramp { mode = auto; base = #85552c; preset = warm; } }
+  export material tint_c { ramp { mode = auto; base = #956737; preset = warm; } }
+
+  profile = tile;
+  canvas = (64px, 64px);
+  preview inspect { sheet = inspect; }
+
+  fill ground {
+    material = tint_a;
+    pattern plank { height = 4px; joint = 1px; seed = 102; mortar_material = tint_b; }
+    grain clustered { amount = 1; seed = 227; }
+  }
+  pattern vein {
+    material = tint_c; alpha = 0.68;
+    pattern stripe { axis = diag_neg; period = 16px; width = 3px; }
+  }
+}

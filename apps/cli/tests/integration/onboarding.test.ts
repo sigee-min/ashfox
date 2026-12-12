@@ -232,20 +232,20 @@ const main = async (): Promise<void> => {
     /^\*\.ashfox text eol=lf$/m,
     'init keeps sources LF across checkouts',
   );
-  const swordRel = 'assets/assets/sprites/iron_sword.ashfox';
-  const original = fs.readFileSync(path.join(temp, swordRel));
+  const dialRel = 'assets/assets/sprites/wayfinder_dial.ashfox';
+  const original = fs.readFileSync(path.join(temp, dialRel));
   assert.notEqual(run('init', 'assets').status, 0);
-  assert.deepEqual(fs.readFileSync(path.join(temp, swordRel)), original);
-  const built = run('build', swordRel, '--json');
+  assert.deepEqual(fs.readFileSync(path.join(temp, dialRel)), original);
+  const built = run('build', dialRel, '--json');
   assert.equal(built.status, 0, built.stderr);
   const exportsList = JSON.parse(built.stdout).result.exports as Array<{
     id: string;
     directory: string;
   }>;
-  const builtDir = exportsList.find((item) => item.id === 'items_iron_sword')?.directory;
+  const builtDir = exportsList.find((item) => item.id === 'items_wayfinder_dial')?.directory;
   assert.ok(builtDir);
   assert.equal(
-    fs.readFileSync(path.join(builtDir, 'items_iron_sword.png')).subarray(1, 4).toString(),
+    fs.readFileSync(path.join(builtDir, 'items_wayfinder_dial.png')).subarray(1, 4).toString(),
     'PNG',
   );
   assert.notEqual(run('init', 'missing/child').status, 0);
@@ -255,9 +255,9 @@ const main = async (): Promise<void> => {
   fs.symlinkSync(path.join(temp, 'assets'), path.join(temp, 'link'), 'junction');
   for (const target of ['empty', 'file', 'link']) assert.equal(run('init', target).status, 2);
   assert.equal(fs.readFileSync(path.join(temp, 'file'), 'utf8'), 'preserve');
-  assert.deepEqual(fs.readFileSync(path.join(temp, swordRel)), original);
+  assert.deepEqual(fs.readFileSync(path.join(temp, dialRel)), original);
   assert.equal(run('init', 'my assets').status, 0);
-  assert.equal(run('build', 'my assets/assets/sprites/iron_sword.ashfox', '--json').status, 0);
+  assert.equal(run('build', 'my assets/assets/sprites/wayfinder_dial.ashfox', '--json').status, 0);
   for (const args of [
     ['doctor', '--json', '--json'],
     ['doctor', 'extra'],

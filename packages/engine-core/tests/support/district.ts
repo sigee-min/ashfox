@@ -1,0 +1,116 @@
+import { resolveWorldStructures } from '../../src/compiler/directory/world';
+import { parseWorldSource } from '../../src/project/world';
+import { compileWithStdLook } from './look';
+import {
+  compileTestWorld,
+  testWorldNaturalProps,
+  VILLAGE_TREE_IMPORTS,
+  testWorldTrees,
+  testWorldKits,
+} from './world';
+
+const trades = {
+  lodge: 'inn',
+  workshop: 'forge',
+  sanctuary: 'chapel',
+  store: 'shop',
+  terrace: 'row_house',
+  hut: 'dwelling',
+  orchard: 'farmhouse',
+  post: 'watchtower',
+} as const;
+
+// Compact lots with a raised threshold, glazing and a working chimney exercise street dressing.
+const building = (id: string, role: string) => `ashfox 1
+structure ${id} {
+  role = ${role}; size = (9b, 16b, 10b);
+  palette {
+    stone = "minecraft:stone_bricks";
+    timber = "minecraft:spruce_planks";
+    pane = "minecraft:glass_pane";
+    entry = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    slope = "minecraft:spruce_stairs";
+    cap = "minecraft:spruce_slab[type=bottom]";
+  }
+  floor ground {
+    y = 0b; height = 5b;
+    room parlor {
+      from = (1b, 1b); size = (7b, 8b); kind = ${role === 'forge' ? 'forge' : 'common'};
+      plinth = stone; wall = stone; floor = timber; ceiling = timber; frame = stone;
+      interior {
+        fireplace oven { on = west; }
+        pendant lamp { on = center; drop = 0.8; }
+      }
+    }
+    facade parlor.south {
+      door { at = center; width = 1b; height = 2b; block = entry; hinge = left; frame = stone; lintel = timber; }
+    }
+    facade windows {
+      on = [parlor.east, parlor.north];
+      window { at = center; width = 3b; height = 2b; y_offset = 1b; glass = pane; sill = cap; lintel = timber; }
+    }
+  }
+  roof {
+    on = parlor; style = gable; axis = x; pitch = standard; overhang = 1b;
+    stair = slope; trim = slope; ridge = cap; gable = stone; under_eave = true;
+    chimney { room = parlor; corner = nw; offset = (0b, 0b); width = 1b; rise = 2b; block = stone; cap = true; }
+  }
+}`;
+
+const buildings = Object.entries(trades);
+export const districtFiles = new Map(
+  buildings.map(([id, role]) => ['structures/' + id + '.ashfox', building(id, role)]),
+);
+export const districtSource = (plan = 'plaza_ring') => `ashfox 1
+ world district {
+ ${VILLAGE_TREE_IMPORTS}
+ import "../structures/nature/shrub_hedge.ashfox" as shrub_hedge;
+ ${buildings.map(([id]) => `import "../structures/${id}.ashfox" as ${id};`).join('\n')}
+ terrain { size = 192u; chunk_size = 64u; seed = 21; sea_level = 0; edge = landlocked; hydrology { rivers = 0; lakes = false; } }
+ region plain { landform = continent; at = (0, 0); radius = 90; elevation = 51; climate = temperate; blend = 12; ruggedness = 0.15; }
+ settlement millbank {
+  at = (0, 0); tier = town; radius = 52; safe_zone = 56; plan = ${plan}; center = fountain; dressing = high;
+  flatten { elevation = 31; blend = 10; }
+  districts = [civic_plaza, market_ward, artisan_residential, outskirts_farmland];
+  buildings { ${buildings.map(([id]) => id + ' as lot_' + id + ';').join(' ')} }
+ }
+ road approach { from = (-67, 2); to = millbank; width = 4; surface = cobble; max_slope = 0.35; }
+ scatter grove { asset = english_oak; biome = any; density = 0.6; min_spacing = 6; avoid = [settlements, roads, water]; }
+ }`;
+export const district = (plan = 'plaza_ring') => {
+  const file = 'worlds/district.ashfox';
+  const unit = parseWorldSource(districtSource(plan), file);
+  const houses = {
+    ...unit,
+    entryImports: unit.entryImports.filter((i) =>
+      districtFiles.has('structures/' + i.alias + '.ashfox'),
+    ),
+  };
+  const { structures } = resolveWorldStructures(houses, file, (path) => districtFiles.get(path));
+  return compileWithStdLook(unit, {
+    structures: new Map([...testWorldKits(), ...structures]),
+    naturalProps: testWorldNaturalProps(unit),
+    trees: testWorldTrees(unit),
+    file,
+  });
+};
+
+/** Street trees, parked vehicles and commuter loops share this compact grid. */
+export const transitSource = (radius = 62) => `ashfox 1
+ world transit {
+   ${VILLAGE_TREE_IMPORTS}
+   import "../structures/offices.ashfox" as offices;
+   terrain { size = 192u; chunk_size = 64u; seed = 19; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
+   region plain { landform = continent; at = (0, 0); radius = 150; elevation = 25; climate = temperate; blend = 0; }
+   settlement station {
+     at = (0, 0); radius = ${radius}; safe_zone = ${radius + 3};
+     tier = metropolis; plan = grid; palette = concrete_glass; dressing = high;
+     flatten { elevation = 18; blend = 10; }
+     buildings { offices as depot; offices as bank; offices as clinic; }
+   }
+ }`;
+export const transitGrid = (radius = 62) => {
+  const file = 'transit.ashfox';
+  const unit = parseWorldSource(transitSource(radius), file);
+  return compileTestWorld(unit, { offices: [10, 16, 10] }, { offices: 'dwelling' });
+};

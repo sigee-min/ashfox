@@ -1,0 +1,82 @@
+ashfox 1
+sprite enamel_meter {
+  export material tint_a { ramp { mode = auto; base = #334456; preset = warm; } }
+  export material tint_b { ramp { mode = auto; base = #2eb4aa; preset = warm; } }
+  export material tint_c { ramp { mode = auto; base = #fff3cd; preset = warm; } }
+  export material tint_d { ramp { mode = auto; base = #f4b448; preset = warm; } }
+  export material tint_e { ramp { mode = auto; base = #e95135; preset = warm; } }
+
+  profile = icon;
+  canvas = (64px, 64px);
+  preview inspect { sheet = inspect; }
+
+  rect body {
+    x = 5px; y = 11px; width = 54px; height = 43px; radius = 10px;
+    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  rect inset {
+    x = 9px; y = 15px; width = 46px; height = 32px; radius = 7px;
+    material = tint_a; shade { form = flat; }
+  }
+  rect face {
+    x = 11px; y = 17px; width = 42px; height = 28px; radius = 6px;
+    material = tint_c; shade { form = flat; }
+  }
+  capsule marker_0 {
+    from = (18.25px, 34.01px); to = (14.58px, 32.41px); radius = 1px;
+    material = tint_a; shade { form = flat; }
+  }
+  capsule marker_1 {
+    from = (20.54px, 30.33px); to = (17.48px, 27.75px); radius = 1px;
+    material = tint_a; shade { form = flat; }
+  }
+  capsule marker_2 {
+    from = (23.78px, 27.45px); to = (21.59px, 24.11px); radius = 1px;
+    material = tint_a; shade { form = flat; }
+  }
+  capsule marker_3 {
+    from = (27.71px, 25.63px); to = (26.57px, 21.79px); radius = 1px;
+    material = tint_a; shade { form = flat; }
+  }
+  capsule marker_4 {
+    from = (32.0px, 25.0px); to = (32.0px, 21.0px); radius = 1px;
+    material = tint_a; shade { form = flat; }
+  }
+  capsule marker_5 {
+    from = (36.29px, 25.63px); to = (37.43px, 21.79px); radius = 1px;
+    material = tint_a; shade { form = flat; }
+  }
+  capsule marker_6 {
+    from = (40.22px, 27.45px); to = (42.41px, 24.11px); radius = 1px;
+    material = tint_e; shade { form = flat; }
+  }
+  capsule marker_7 {
+    from = (43.46px, 30.33px); to = (46.52px, 27.75px); radius = 1px;
+    material = tint_e; shade { form = flat; }
+  }
+  capsule marker_8 {
+    from = (45.75px, 34.01px); to = (49.42px, 32.41px); radius = 1px;
+    material = tint_e; shade { form = flat; }
+  }
+  polygon pointer {
+    points = [(29px, 39px), (45px, 22px), (35px, 41px)];
+    material = tint_e; shade { form = flat; }
+  }
+  ellipse hub {
+    cx = 32px; cy = 40px; rx = 5px; ry = 5px;
+    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  rect lamp_0 {
+    x = 23px; y = 49px; width = 4px; height = 2px; radius = 1px;
+    material = tint_d; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  rect lamp_1 {
+    x = 30px; y = 49px; width = 4px; height = 2px; radius = 1px;
+    material = tint_d; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  rect lamp_2 {
+    x = 37px; y = 49px; width = 4px; height = 2px; radius = 1px;
+    material = tint_d; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  outline edge { mode = sel_out; strength = 2; inner_rim = true; }
+}

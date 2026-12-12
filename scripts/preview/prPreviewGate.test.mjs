@@ -54,7 +54,7 @@ test('every ineligible trust, relationship and path boundary skips with a reason
       ['package.json'],
       ['packages/audio-core/src/index.ts'],
       ['library/std/sound/hit.ashfox'],
-      ['showcase/assets/sounds/storm.ashfox'],
+      ['showcase/assets/sounds/evening_marsh.ashfox'],
       [],
     ].map((changedFiles) => [{ changedFiles }, 'visual changes']),
   ];

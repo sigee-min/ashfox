@@ -3,16 +3,19 @@ import type { WorldAmbienceWire } from '../../../../library/sdk/spec/ambience';
 import { compileGamePack } from '@ashfox/asset-build';
 import { readGameAssetManifest } from '../../../asset-build/src/packs/game/read';
 import type { Artifact, CatalogAsset } from '../../../asset-build/src/bundle/contract';
-import {
-  assertWorldResidentModels,
-  resolveWorldModelImports,
-} from '../../src/compiler/directory/worldResidents';
 import { WorldInputError } from '../../src/project/world';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { STD_LOOK_LIBRARY } from '../support/look';
 import { compileShowcaseWorld } from '../support/showworld';
+import { showcaseEntryNames } from '../support/showcasecache';
+import { linkedRooms, trafficProbe, streamProbe } from '../support/acoustic';
+import { district } from '../support/district';
+import {
+  assertWorldResidentModels,
+  resolveWorldModelImports,
+} from '../../src/compiler/directory/worldResidents';
 
 const STD_FILES = new Map(
   [...STD_LOOK_LIBRARY].map(([spec, source]) => {
@@ -20,15 +23,6 @@ const STD_FILES = new Map(
     return [path, { path, source }];
   }),
 );
-
-const SHOWCASE_WORLDS = [
-  'thornhold_basin',
-  'frostspire_basin',
-  'aethelgard_openworld',
-  'cbd_towers',
-  'cbd_boulevard',
-  'metro_crossing',
-] as const;
 
 const assertEnclosureAndBedInvariants = (worldId: string, amb: WorldAmbienceWire): void => {
   for (let i = 0; i < amb.enclosures.length; i += 1) {
@@ -53,22 +47,20 @@ const assertEnclosureAndBedInvariants = (worldId: string, amb: WorldAmbienceWire
 };
 
 const assertRoleEnclosures = (amb: WorldAmbienceWire): void => {
-  const byId = new Map(amb.enclosures.map((e) => [e.id, e]));
-  const taproom = byId.get('thornhold/hold_inn/taproom');
-  const snug = byId.get('thornhold/hold_inn/snug');
-  const chapelTower = byId.get('thornhold/chapel/tower_base');
-  const chapelNave = byId.get('thornhold/chapel/nave');
-  const smithy = byId.get('thornhold/hold_forge/smithy');
-  assert.ok(taproom && taproom.space === 'timber_room' && taproom.openness > 0, 'tavern taproom');
-  assert.ok(snug && snug.space === 'small_chamber' && snug.openness > 0, 'tavern snug');
-  assert.ok(
-    chapelTower && chapelTower.space === 'stone_hall' && chapelTower.openness > 0,
-    'chapel',
-  );
-  assert.ok(chapelNave && chapelNave.openness > 0, 'chapel nave');
-  assert.ok(smithy && smithy.space === 'stone_hall' && smithy.openness > 0, 'forge smithy');
-  assert.ok(taproom.adjacent.length > 0, 'tavern rooms link adjacently');
-  assert.ok(smithy.adjacent.length > 0, 'forge rooms link adjacently');
+  for (const [building, space] of [
+    ['guest', 'timber_room'],
+    ['smith', 'stone_hall'],
+    ['shrine', 'stone_hall'],
+  ] as const) {
+    const index = (room: string) =>
+      amb.enclosures.findIndex((e) => e.id === `court/${building}/${room}`);
+    const hall = amb.enclosures[index('reception')];
+    const closet = amb.enclosures[index('closet')];
+    assert.ok(hall && hall.space === space && hall.openness > 0, building);
+    assert.ok(closet && closet.space === 'small_chamber' && closet.openness > 0, building);
+    assert.deepEqual(hall.adjacent, [index('closet')]);
+    assert.deepEqual(closet.adjacent, [index('reception')]);
+  }
 };
 
 const assertMissingStreetwallModel = (
@@ -94,36 +86,38 @@ const assertMissingStreetwallModel = (
 
 // Every showcase world compiles an ambience section from rules alone.
 const testAllShowcaseWorlds = (): {
-  readonly thornhold: ReturnType<typeof compileShowcaseWorld>;
+  readonly chambers: ReturnType<typeof compileShowcaseWorld>;
   readonly manifestJson: string;
   readonly amb: WorldAmbienceWire;
 } => {
   const shapes = { point: 0, box: 0, polyline: 0 };
   const allPresets = new Set<string>();
-  let thornhold!: ReturnType<typeof compileShowcaseWorld>;
-  let manifestJson = '';
-  let thornholdAmb!: WorldAmbienceWire;
-  for (const id of SHOWCASE_WORLDS) {
-    const w = compileShowcaseWorld(id);
-    if (id === 'cbd_boulevard') assertMissingStreetwallModel(w, `${id}.ashfox`);
+  const chambers = linkedRooms();
+  const traffic = trafficProbe();
+  assertMissingStreetwallModel(traffic, 'worlds/avenue.ashfox');
+  const manifestJson = buildWorldManifestJson(chambers, [], false, []);
+  const roomAmb = readWorldManifest(JSON.parse(manifestJson)).ambience!;
+  assertRoleEnclosures(roomAmb);
+  const heroes = showcaseEntryNames('worlds').map(compileShowcaseWorld);
+  for (const w of [...heroes, chambers, traffic, streamProbe(), district()]) {
+    const id = w.id;
     const json = buildWorldManifestJson(w, [], false, []);
     const parsed = readWorldManifest(JSON.parse(json));
     assert.ok(parsed.ambience, `${id} manifest carries ambience`);
     const amb = parsed.ambience;
-    assert.ok(amb.emitters.length > 0 && amb.enclosures.length > 0 && amb.beds.length > 0, id);
-    assert.ok(amb.reverb && Object.keys(amb.reverb).length > 0, `${id} reverb map`);
+    assert.ok(amb.beds.length > 0, id);
+    if (!heroes.includes(w)) assert.ok(amb.emitters.length > 0 && amb.enclosures.length > 0, id);
+    assert.equal(
+      Object.keys(amb.reverb ?? {}).length,
+      new Set(amb.enclosures.map((e) => e.space)).size,
+      `${id} reverb map`,
+    );
     for (const e of amb.emitters) {
       shapes[e.shape] += 1;
       allPresets.add(e.preset);
     }
     for (const b of amb.beds) allPresets.add(b.preset);
     assertEnclosureAndBedInvariants(id, amb);
-    if (id === 'thornhold_basin') {
-      thornhold = w;
-      manifestJson = json;
-      thornholdAmb = amb;
-      assertRoleEnclosures(amb);
-    }
   }
   assert.ok(shapes.point > 0 && shapes.box > 0 && shapes.polyline > 0, 'all 3 emitter shapes');
   for (const required of [
@@ -141,9 +135,9 @@ const testAllShowcaseWorlds = (): {
     'room_tone_timber_room',
     'room_tone_small_chamber',
   ]) {
-    assert.ok(allPresets.has(required), `showcase worlds emit preset ${required}`);
+    assert.ok(allPresets.has(required), `worlds emit preset ${required}`);
   }
-  return { thornhold, manifestJson, amb: thornholdAmb };
+  return { chambers, manifestJson, amb: roomAmb };
 };
 
 const assertClosedWorldAmbience = (manifestJson: string): void => {
@@ -183,16 +177,16 @@ const assertClosedWorldAmbience = (manifestJson: string): void => {
 };
 
 const testWorldManifestAndPack = async (): Promise<void> => {
-  const { thornhold: world, manifestJson, amb } = testAllShowcaseWorlds();
+  const { chambers: world, manifestJson, amb } = testAllShowcaseWorlds();
   assertClosedWorldAmbience(manifestJson);
   // Game pack emits every referenced preset sound layer + reverb IR as kind: 'sound'.
   const manifestBytes = new TextEncoder().encode(manifestJson);
-  const worldMetaPath = 'assets/world.thornhold/thornhold.world.json';
+  const worldMetaPath = 'assets/world.chambers/chambers.world.json';
   const catalog: readonly CatalogAsset[] = [
     {
-      id: 'world.thornhold',
+      id: 'world.chambers',
       kind: 'world',
-      directory: 'assets/world.thornhold',
+      directory: 'assets/world.chambers',
       files: [
         { path: worldMetaPath, sha256: '0'.repeat(64), byteLength: manifestBytes.byteLength },
       ],
@@ -218,7 +212,7 @@ const testWorldManifestAndPack = async (): Promise<void> => {
     spriteFilter: 'nearest',
     audio: 'wav',
     archive: false,
-    assets: [{ id: 'thornhold', source: 'world.thornhold', path: 'thornhold' }],
+    assets: [{ id: 'chambers', source: 'world.chambers', path: 'chambers' }],
   } as const;
   await assert.rejects(compileGamePack(pack, catalog, artifacts), { code: 'pack.ambience-source' });
   const packFiles = await compileGamePack(pack, catalog, artifacts, undefined, {

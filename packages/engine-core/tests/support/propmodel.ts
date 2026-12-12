@@ -1,0 +1,137 @@
+import { WORLD_FAUNA_CLIPS } from '../../../../library/sdk/spec/lifeModels';
+import { isWorldPropAsset, propSpecOf } from '../../src/compiler/world/village/propCatalog';
+
+const heightById: Readonly<Record<string, number>> = {
+  village_lantern: 3.6,
+  modern_streetlight: 5.16,
+  town_signpost: 1.4375,
+  war_banner: 2.5625,
+  alarm_bell: 3.1875,
+};
+const luminous = new Set([
+  'goblin_war_totem',
+  'traffic_signal',
+  'bus_shelter',
+  'parked_sedan',
+  'parked_van',
+  'urban_taxi',
+  'alley_pipes',
+]);
+const units = (metres: number) => Number((metres * 16).toFixed(4));
+const finish = (name: string, lit: boolean) => `texture ${name} {
+ density = 2; background = base; background_alpha = 255;
+ ${lit ? 'render_mode = emissive;' : ''}
+ palette { rim = ramp(#faf1cc, warm); base = ramp(#40283b, warm); coat = ramp(${lit ? '#ffe37a' : '#84cfc8'}, metal); }
+ ${name === 'body' ? 'chart brace box { fill = coat; grain = soft; pattern border { paint = base; width = 1px; edges = bottom; } pattern ao { strength = 0.4; radius = 1u; } } chart post box { fill = base; grain = clustered; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.6u; } }' : ''}
+ chart ${name} box { fill = coat; grain = soft; pattern gradient { to = base; axis = y; soft = 0.2; } pattern border { paint = rim; width = 1px; edges = bottom; } pattern ao { strength = 0.4; radius = 1u; } }
+}`;
+
+export const markerPackage = {
+  name: 'markers',
+  root: 'assets/module/markers',
+  manifest: {
+    format: 'ashfox-package',
+    version: 1,
+    dependencies: [],
+    entries: [],
+    modules: [
+      { subpath: './finish', path: 'finish.ashfox' },
+      { subpath: './marker', path: 'marker.ashfox' },
+    ],
+  },
+} as const;
+export const markerFile = () => {
+  return {
+    path: 'assets/module/markers/marker.ashfox',
+    source: `ashfox 1
+module marker {
+  export rig contract R { joint root { parent = none; role = root; channels = (position, rotation, scale); } }
+  export skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
+  export surface contract Skin {
+    chart body box { coverage = opaque; } chart brace box { coverage = opaque; } chart post box { coverage = opaque; }
+    material = opaque; }
+  export surface contract Tip { chart cap box { coverage = opaque; }
+    material = opaque;
+  }
+  export component Marker(param w: unit, param span: unit, param d: unit, param h: unit, param cap_h: unit, param rail: unit, param inset: unit, param top: unit) {
+    requires rig skeleton: R;
+    requires surface skin: Skin; requires surface tip: Tip;
+    bind bone root to skeleton.root;
+    geometry { bone root {
+      cube foot { origin = vec3(0u - w / 2, 0u, inset - d / 2); size = vec3(w,h / 2,d); surface = skin.body; }
+      cube post { origin = vec3(0u - w / 4,h / 2,inset - d / 4); size = vec3(w / 2,h / 2,d / 2); surface = skin.post; }
+      cube brace { origin = vec3(0u - w / 4 - rail,h / 2,inset - d / 4); size = vec3(rail,h / 2,d / 2); surface = skin.brace; mirror_x = right; pivot = vec3(0u - w / 4,h / 2,inset); rotation = (0deg,0deg,-6deg); }
+      cube cap { origin = vec3(0u - span / 2,top - cap_h,inset - d / 2); size = vec3(span,cap_h,d); surface = tip.cap; }
+    } }
+  }
+}`,
+  };
+};
+export const finishFile = (models: readonly string[]) => {
+  const tips = [...new Set(models.map(isLit))].map(
+    (lit) =>
+      `export surface ${lit ? 'glow' : 'plain'}: shape.Tip { material = opaque; ${finish('cap', lit)} }`,
+  );
+  return {
+    path: 'assets/module/markers/finish.ashfox',
+    source: `ashfox 1
+module finish {
+ import "./marker.ashfox" as shape;
+  export surface paint: shape.Skin {
+    material = opaque;
+    ${finish('body', false)}
+  }
+  ${tips.join('\n')}
+}`,
+  };
+};
+
+const isLit = (id: string) =>
+  !!(isWorldPropAsset(id) && propSpecOf(id).emitsLight) || luminous.has(id);
+// Small source fixtures sized to exercise bounds, mounting and emissive separation.
+export const propSource = (id: string): string => {
+  const spec = isWorldPropAsset(id) ? propSpecOf(id) : undefined;
+  const [x, z] = id === 'war_banner' ? [0.5, 0.2] : (spec?.half ?? [0.25, 0.25]);
+  const mount = spec?.mountHeightM;
+  const h = units(mount ? mount[1] - mount[0] : (heightById[id] ?? spec?.solidM ?? 1));
+  const lit = isLit(id);
+  const clips = Object.entries(WORLD_FAUNA_CLIPS).find(([key]) => key === id)?.[1];
+  const crowd = !!clips;
+
+  // The wire sags in the middle. Only its thin upper strand reaches each insulator.
+  const wire = id === 'utility_wire';
+  const span = 2 * Math.floor(units(x));
+  const split = id === 'modern_streetlight' ? 78 : Math.floor(h * 0.375) * 2;
+  const cap = wire ? 2 : id === 'modern_streetlight' ? 5 : Math.ceil(h - split);
+  return `ashfox 1
+model ${id} {
+  import "markers/marker" as fixture;
+  import "markers/finish" as ink;
+  settings { density = 16; forward = north; profile = prop; ${crowd ? 'crowd = true; crowd_fps = 15;' : ''} }
+  ${
+    crowd
+      ? `${clips
+          .map(
+            (clip) => `motion ${clip} for fixture.R {
+    duration = 1s; fps = 15; loop = loop;
+    track root.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 0.5s = (6deg, 0deg, 0deg) linear;
+      key 1s = (0deg, 0deg, 0deg) linear;
+    }
+  }
+  `,
+          )
+          .join('\n')}
+  motions = [${clips.join(', ')}];`
+      : ''
+  }
+  skeleton = fixture.S;
+  use fixture.Marker(rail = ${Math.max(1, Math.floor(units(x) / 3))}u, inset = ${id === 'wall_lantern' ? 0.5 : 0}u, w = ${wire ? span - 10 : span}u, span = ${span}u, d = ${2 * Math.floor(units(z)) - (id === 'wall_lantern' ? 2 : 0)}u, h = ${split}u, cap_h = ${cap}u, top = ${h}u) as marker {
+    skeleton = fixture.R; skin = ink.paint; tip = ink.${lit ? 'glow' : 'plain'};
+  }
+}`;
+};
+
+export const fixtureModelPath = (id: string) =>
+  `${isWorldPropAsset(id) ? 'props' : 'livestock'}/${id}.ashfox`;

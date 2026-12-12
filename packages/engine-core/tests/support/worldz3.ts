@@ -10,7 +10,6 @@ import type {
 } from '../../src/compiler/world/contract';
 import { navSurfaceY, worldGridIndex } from '../../src/compiler/world/walkability';
 import { resolveColumnSurface } from '../../src/export/targets/gltf/world/worldSurfaceTable';
-import { sliceShowcaseWorkspaceCached } from './showcasecache';
 
 const CARDINAL_DEGS = new Set([0, 90, 180, 270]);
 const VALID_SHAPES = new Set(['full', 'stair', 'slab', 'wall', 'fence', 'lantern']);
@@ -261,12 +260,4 @@ export const assertWorldZ3Civil = (
   assertPavedCarriagewayDiscipline(prod, label);
   assertRoadSlabsAndStairsSafe(prod, label);
   if (checkCatalog) assertEvaluatedStructureCatalog(prod, label);
-};
-
-/** One showcase world through real sliced workspace compilation, with its structure grids. */
-export const assertShowcaseWorldZ3Civil = (name: string): void => {
-  const compiled = sliceShowcaseWorkspaceCached({ worlds: [name] });
-  const entry = compiled.products.find((p) => p.kind === 'world' && p.world.id === name);
-  assert.ok(entry && entry.kind === 'world', `missing compiled showcase world ${name}`);
-  assertWorldZ3Civil(entry.world, name, true);
 };

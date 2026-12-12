@@ -6,7 +6,7 @@ import { prepareDirectoryWorld } from '../../src/compiler/directory/world';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { readDirectoryWorkspace } from '../../src/project/directory/read';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
-import { loadShowcasePropModelsCached } from './propbundle';
+import { testPropModels } from './propbundle';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -41,7 +41,7 @@ export const compileShowcaseWorld = (id: string): WorldProduct => {
     `assets/worlds/${id}.ashfox`,
     showcasePackages(),
   ).world;
-  return { ...world, models: loadShowcasePropModelsCached() };
+  return { ...world, models: testPropModels() };
 };
 
 /** Compiles a showcase structure (relative to `showcase/assets/structures/`) with its module imports. */

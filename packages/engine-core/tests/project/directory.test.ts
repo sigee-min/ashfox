@@ -18,15 +18,15 @@ import {
 const { cfg: configSource, files } = loadShowcaseWorkspaceCached();
 const config = readDirectoryWorkspace(configSource);
 assert.equal(config.version, 2);
-assert.ok(isDirectorySource(config, 'assets/sprites/iron_sword.ashfox'));
-assert.ok(!isDirectorySource(config, 'assets/drafts/iron_sword.ashfox'));
-assert.ok(!isDirectorySource(config, 'build/iron_sword.ashfox'));
-assert.ok(!isDirectorySource(config, 'exports/iron_sword/iron_sword.ashfox'));
+assert.ok(isDirectorySource(config, 'assets/sprites/wayfinder_dial.ashfox'));
+assert.ok(!isDirectorySource(config, 'assets/drafts/wayfinder_dial.ashfox'));
+assert.ok(!isDirectorySource(config, 'build/wayfinder_dial.ashfox'));
+assert.ok(!isDirectorySource(config, 'exports/wayfinder_dial/wayfinder_dial.ashfox'));
 // Every showcase asset file under an entry-bearing package must be declared
 // exactly once as either a manifest entry or a manifest module (partition:
 // entries ∪ modules == on-disk files, entries ∩ modules == ∅).
 const entryPackages = config.packages.filter((p) => p.manifest.entries.length > 0);
-for (const pkg of entryPackages) {
+for (const pkg of config.packages) {
   const prefix = `${pkg.root}/`;
   const onDisk = files
     .filter((f) => f.path.startsWith(prefix))
@@ -44,28 +44,32 @@ for (const pkg of entryPackages) {
     `package ${pkg.name} entries and modules must partition ${pkg.root}`,
   );
 }
-for (const pkgName of ['models', 'sprites', 'sounds', 'worlds']) {
+for (const pkgName of ['models', 'sprites', 'sounds', 'worlds', 'structures', 'vfx']) {
   assert.ok(
     entryPackages.some((p) => p.name === pkgName),
     `showcase package ${pkgName} must declare entries`,
   );
 }
+const names = config.packages.flatMap((pkg) => pkg.manifest.entries.map((entry) => entry.name));
+assert.equal(names.length, 35);
+assert.equal(new Set(names).size, names.length);
+assert.deepEqual(config.exports.map((output) => output.name).sort(), [...names].sort());
 assert.equal(
-  entryPackages.reduce((sum, p) => sum + p.manifest.entries.length + p.manifest.modules.length, 0),
-  entryPackages.reduce(
-    (sum, p) => sum + files.filter((f) => f.path.startsWith(`${p.root}/`)).length,
+  config.packages.reduce(
+    (sum, p) => sum + p.manifest.entries.length + p.manifest.modules.length,
     0,
   ),
+  files.length,
 );
 
 const stdLibs = loadStdLibsCached();
 assert.ok(stdLibs.size > 0 && files.length > 0);
 const sliceTargets = {
-  models: ['goblin_raider'],
-  sprites: ['iron_sword'],
-  structures: ['tavern'],
-  vfx: ['flame_cleave'],
-  sounds: ['claw_hit'],
+  models: ['climbing_gecko'],
+  sprites: ['wayfinder_dial'],
+  structures: ['cliff_archive'],
+  vfx: ['spore_bloom'],
+  sounds: ['glass_chime'],
 };
 const { cfg: sliceConfigSource, files: sliceFiles } = loadSlicedShowcaseWorkspace(sliceTargets, {
   keepExports: true,
@@ -73,8 +77,8 @@ const { cfg: sliceConfigSource, files: sliceFiles } = loadSlicedShowcaseWorkspac
 const sliceConfig = readDirectoryWorkspace(sliceConfigSource);
 const compiled = sliceShowcaseWorkspaceCached(sliceTargets, { keepExports: true });
 assert.ok(compiled.products.length >= 5);
-const swordProduct = compiled.products.find((x) => x.entry.entryName === 'iron_sword')!;
-assert.equal(swordProduct.kind, 'sprite');
+const dialProduct = compiled.products.find((x) => x.entry.entryName === 'wayfinder_dial')!;
+assert.equal(dialProduct.kind, 'sprite');
 
 const sharedSource = `ashfox 1
 module shared {
@@ -262,7 +266,7 @@ assert.equal(
   false,
 );
 const changed = JSON.parse(sliceConfigSource);
-changed.ignore = ['assets/sprites/iron_sword.ashfox'];
+changed.ignore = ['assets/sprites/wayfinder_dial.ashfox'];
 assert.throws(() => readDirectoryWorkspace(JSON.stringify(changed)), /included/);
 changed.ignore = [];
 changed.build.directory = '../outside';
@@ -286,27 +290,30 @@ assert.throws(
   () => readDirectoryWorkspace(configSource.replace('"version": 2', '"version": 1')),
   /version 2/,
 );
-const sword = sliceFiles.find((f) => f.path === 'assets/sprites/iron_sword.ashfox')!;
+const dial = sliceFiles.find((f) => f.path === 'assets/sprites/wayfinder_dial.ashfox')!;
 const invalid = sliceFiles.map((f) =>
-  f === sword
-    ? { ...f, source: f.source.replace('"std/sprite/item/weapon"', '"../../outside.ashfox"') }
-    : f,
-);
-assert.equal(compileDirectoryWorkspace(sliceConfigSource, invalid, stdLibs).ok, false);
-assert.throws(() => parseSpriteSource('\uFEFF' + sword.source, sword.path), /BOM/);
-assert.throws(() => parseSpriteSource(sword.source + '\uD800', sword.path), /surrogate/);
-const badUnit = appleSource.replace('seed = 23;', 'seed = 23px;');
-assert.throws(() => parseSpriteSource(badUnit, sword.path), /unitless/);
-assert.throws(() => parseSpriteSource(JSON.stringify({ id: 'apple' }), 'apple.ashfox'), /ashfox 1/);
-
-const cyclic = sliceFiles.map((f) =>
-  f.path === 'assets/module/goblin/goblin_kit.ashfox'
+  f === dial
     ? {
         ...f,
         source: f.source.replace(
-          'module goblin_kit {',
-          'module goblin_kit { import "./goblin_kit.ashfox" as loop;',
+          'sprite wayfinder_dial {',
+          'sprite wayfinder_dial { import "../../outside.ashfox" as external;',
         ),
+      }
+    : f,
+);
+assert.equal(compileDirectoryWorkspace(sliceConfigSource, invalid, stdLibs).ok, false);
+assert.throws(() => parseSpriteSource('\uFEFF' + dial.source, dial.path), /BOM/);
+assert.throws(() => parseSpriteSource(dial.source + '\uD800', dial.path), /surrogate/);
+const badUnit = appleSource.replace('seed = 23;', 'seed = 23px;');
+assert.throws(() => parseSpriteSource(badUnit, dial.path), /unitless/);
+assert.throws(() => parseSpriteSource(JSON.stringify({ id: 'apple' }), 'apple.ashfox'), /ashfox 1/);
+
+const cyclic = sliceFiles.map((f) =>
+  f.path === 'assets/module/quay/quay.ashfox'
+    ? {
+        ...f,
+        source: f.source.replace('module quay {', 'module quay { import "./quay.ashfox" as loop;'),
       }
     : f,
 );
@@ -370,28 +377,86 @@ assert.equal(
 );
 
 // Variant slice with keepExports retains all emitted variant exports and excludes unrelated ones.
+const probeSource = `ashfox 1
+model planter_probe {
+  import "std/model/prop/village" as pot;
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = pot.VillagePropSkeleton;
+  surface paint: pot.PlanterSurface {
+    material = opaque;
+    texture t {
+      density = 1; atlas = (128px, 128px); background = bg; background_alpha = 255;
+      palette { bg = #111111; clay = (#733433, #9f5048, #cc8051); }
+      chart basin box { fill = clay; }
+      chart soil box { fill = clay; }
+      chart sprig box { fill = clay; }
+      chart bloom box { fill = clay; }
+    }
+  }
+  use pot.Planter(w = span, d = 10u, h = 6u) as container { skeleton = pot.VillagePropRig; skin = paint; }
+  variant long { span = 22u; }
+  variant short { span = 12u; }
+}`;
+const probeWorkspace = {
+  cfg: JSON.stringify({
+    ...sliceConfig,
+    packages: [
+      ...sliceConfig.packages,
+      {
+        name: 'probes',
+        root: 'assets/models/probes',
+        manifest: {
+          format: 'ashfox-package',
+          version: 1,
+          entries: [{ name: 'planter_probe', path: 'probe.ashfox' }],
+          modules: [],
+          dependencies: [],
+        },
+      },
+    ],
+    exports: [
+      ...sliceConfig.exports,
+      ...['planter_probe_long', 'planter_probe_short'].map((name) => ({
+        name,
+        format: 'glb',
+        entry: { packageName: 'probes', entryName: name },
+        directory: 'dist/probes/' + name,
+      })),
+    ],
+  }),
+  files: [...sliceFiles, { path: 'assets/models/probes/probe.ashfox', source: probeSource }],
+};
 const { cfg: variantSliceCfg, files: variantSliceFiles } = loadSlicedShowcaseWorkspace(
-  { models: ['bunting_short'] },
+  { probes: ['planter_probe_short'] },
   { keepExports: true },
+  probeWorkspace,
 );
 const variantSliceConfig = readDirectoryWorkspace(variantSliceCfg);
 const variantExportNames = variantSliceConfig.exports.map((e) => e.name).sort();
 assert.deepEqual(
   variantExportNames,
-  ['bunting_long', 'bunting_short'],
+  ['planter_probe_long', 'planter_probe_short'],
   'variant slice with keepExports must retain all emitted variant exports and exclude unrelated ones',
 );
 assert.deepEqual(
   variantSliceConfig.exports.map((e) => `${e.entry.packageName}:${e.entry.entryName}`).sort(),
-  ['models:bunting_long', 'models:bunting_short'],
+  ['probes:planter_probe_long', 'probes:planter_probe_short'],
 );
-const { cfg: variantNoExportsCfg } = loadSlicedShowcaseWorkspace({ models: ['bunting_short'] });
+const { cfg: variantNoExportsCfg } = loadSlicedShowcaseWorkspace(
+  { probes: ['planter_probe_short'] },
+  {},
+  probeWorkspace,
+);
 assert.deepEqual(readDirectoryWorkspace(variantNoExportsCfg).exports, []);
 const variantCompiled = compileDirectoryWorkspace(variantSliceCfg, variantSliceFiles, stdLibs);
-assert.equal(variantCompiled.ok, true, 'variant slice with retained exports must compile');
+assert.equal(
+  variantCompiled.ok,
+  true,
+  variantCompiled.ok ? '' : JSON.stringify(variantCompiled.diagnostics),
+);
 if (variantCompiled.ok) {
   assert.deepEqual(variantCompiled.products.map((p) => p.entry.entryName).sort(), [
-    'bunting_long',
-    'bunting_short',
+    'planter_probe_long',
+    'planter_probe_short',
   ]);
 }

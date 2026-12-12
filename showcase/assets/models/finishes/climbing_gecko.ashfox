@@ -1,0 +1,88 @@
+ashfox 1
+module climbing_gecko_finish {
+  export surface contract Finish {
+    material = opaque;
+    chart belly box { coverage = opaque; }
+    chart back box { coverage = opaque; }
+    chart band_0 box { coverage = opaque; }
+    chart band_1 box { coverage = opaque; }
+    chart band_2 box { coverage = opaque; }
+    chart skull box { coverage = opaque; }
+    chart jaw box { coverage = opaque; }
+    chart snout box { coverage = opaque; }
+    chart iris box { coverage = opaque; }
+    chart slit box { coverage = opaque; }
+    chart left_fore_thigh box { coverage = opaque; }
+    chart left_fore_wrist box { coverage = opaque; }
+    chart left_fore_pad box { coverage = opaque; }
+    chart left_fore_toe_0 box { coverage = opaque; }
+    chart left_fore_toe_1 box { coverage = opaque; }
+    chart left_hind_thigh box { coverage = opaque; }
+    chart left_hind_wrist box { coverage = opaque; }
+    chart left_hind_pad box { coverage = opaque; }
+    chart left_hind_toe_0 box { coverage = opaque; }
+    chart left_hind_toe_1 box { coverage = opaque; }
+    chart right_fore_thigh box { coverage = opaque; }
+    chart right_fore_wrist box { coverage = opaque; }
+    chart right_fore_pad box { coverage = opaque; }
+    chart right_fore_toe_0 box { coverage = opaque; }
+    chart right_fore_toe_1 box { coverage = opaque; }
+    chart right_hind_thigh box { coverage = opaque; }
+    chart right_hind_wrist box { coverage = opaque; }
+    chart right_hind_pad box { coverage = opaque; }
+    chart right_hind_toe_0 box { coverage = opaque; }
+    chart right_hind_toe_1 box { coverage = opaque; }
+    chart tail box { coverage = opaque; }
+    chart tip box { coverage = opaque; }
+    chart flag box { coverage = opaque; }
+  }
+  export surface paint: Finish {
+    material = opaque;
+    texture atlas {
+      density = 2; background = ink; background_alpha = 255;
+      palette {
+        ink = ramp(#273a43, cool);
+        coat = ramp(#78b242, organic);
+        light = ramp(#fbea92, warm);
+        trim = ramp(#eb9e43, metal);
+        signal = ramp(#d05131, vivid);
+        shade = ramp(#277b67, stone);
+      }
+      chart belly box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
+      chart back box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart band_0 box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart band_1 box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart band_2 box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart skull box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart jaw box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
+      chart snout box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart iris box { fill = trim; grain = soft; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
+      chart slit box { fill = ink; grain = soft; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart left_fore_thigh box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart left_fore_wrist box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart left_fore_pad box { fill = trim; grain = soft; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
+      chart left_fore_toe_0 box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
+      chart left_fore_toe_1 box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
+      chart left_hind_thigh box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart left_hind_wrist box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart left_hind_pad box { fill = trim; grain = soft; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
+      chart left_hind_toe_0 box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
+      chart left_hind_toe_1 box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
+      chart right_fore_thigh box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart right_fore_wrist box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart right_fore_pad box { fill = trim; grain = soft; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
+      chart right_fore_toe_0 box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
+      chart right_fore_toe_1 box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
+      chart right_hind_thigh box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart right_hind_wrist box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart right_hind_pad box { fill = trim; grain = soft; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
+      chart right_hind_toe_0 box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
+      chart right_hind_toe_1 box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
+      chart tail box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart tip box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart flag box { fill = signal; grain = none; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      tone painterly;
+      grain soft { seed = 43; }
+    }
+  }
+}

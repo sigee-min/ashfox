@@ -1,3 +1,5 @@
+import { propSource } from '../support/propmodel';
+import { treeSource } from '../support/stamps';
 import { mock } from 'node:test';
 const sourceLexer: typeof import('../../src/project/source/lexer') = require('../../src/project/source/lexer');
 import assert from 'node:assert/strict';
@@ -358,19 +360,12 @@ structure hall {
   box { from = (0b, 0b, 0b); to = (7b, 0b, 3b); block = stone; }
 }`,
   });
-  for (const assetPath of [
-    'assets/models/livestock/flock_bird.ashfox',
-    'assets/models/props/parked_sedan.ashfox',
-    'assets/models/props/parked_van.ashfox',
-    'assets/models/props/urban_taxi.ashfox',
-    'assets/structures/trees/urban_street_tree.ashfox',
-    virtualLibraryLogicalPath('std/structure/tree/palette'),
-  ]) {
-    const repoPath = assetPath.startsWith('assets/') ? `showcase/${assetPath}` : assetPath;
-    urban.set(assetPath, {
-      path: assetPath,
-      source: fs.readFileSync(path.join(REPO_ROOT, repoPath), 'utf8'),
-    });
+  const tree = 'assets/structures/trees/urban_street_tree.ashfox';
+  urban.set(tree, { path: tree, source: treeSource('urban_street_tree') });
+  for (const id of ['flock_bird', 'parked_sedan', 'parked_van', 'urban_taxi']) {
+    const folder = id === 'flock_bird' ? 'livestock' : 'props';
+    const assetPath = `assets/models/${folder}/${id}.ashfox`;
+    urban.set(assetPath, { path: assetPath, source: propSource(id) });
   }
   urban.set(worldPath, {
     path: worldPath,

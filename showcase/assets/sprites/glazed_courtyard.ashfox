@@ -1,0 +1,64 @@
+ashfox 1
+sprite glazed_courtyard {
+  export material tint_a { ramp { mode = auto; base = #349d9f; preset = warm; } }
+  export material tint_b { ramp { mode = auto; base = #397078; preset = warm; } }
+  export material tint_c { ramp { mode = auto; base = #ffcb73; preset = warm; } }
+
+  profile = tile;
+  canvas = (64px, 64px);
+  preview inspect { sheet = inspect; }
+
+  fill grout { material = tint_b; pattern voronoi { cells = 8; jitter = 0.2; edge_width = 1px; seed = 54; edge_material = tint_a; } }
+  rect block_0_0 {
+    x = 1px; y = 1px; width = 30px; height = 30px; radius = 2px;
+    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  rect block_1_0 {
+    x = 33px; y = 1px; width = 30px; height = 30px; radius = 2px;
+    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  rect block_0_1 {
+    x = 1px; y = 33px; width = 30px; height = 30px; radius = 2px;
+    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  rect block_1_1 {
+    x = 33px; y = 33px; width = 30px; height = 30px; radius = 2px;
+    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  pattern vein {
+    material = tint_c; alpha = 0.4;
+    pattern blotch { scale = 8px; density = 0.65; seed = 229; to_material = tint_a; }
+  }
+  polygon inlay_16_16 {
+    points = [(5px, 16px), (16px, 5px), (27px, 16px), (16px, 27px)];
+    material = tint_c; shade { form = flat; }
+  }
+  ellipse pool_16_16 {
+    cx = 16px; cy = 16px; rx = 5px; ry = 5px;
+    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  polygon inlay_16_48 {
+    points = [(5px, 48px), (16px, 37px), (27px, 48px), (16px, 59px)];
+    material = tint_c; shade { form = flat; }
+  }
+  ellipse pool_16_48 {
+    cx = 16px; cy = 48px; rx = 5px; ry = 5px;
+    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  polygon inlay_48_16 {
+    points = [(37px, 16px), (48px, 5px), (59px, 16px), (48px, 27px)];
+    material = tint_c; shade { form = flat; }
+  }
+  ellipse pool_48_16 {
+    cx = 48px; cy = 16px; rx = 5px; ry = 5px;
+    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  polygon inlay_48_48 {
+    points = [(37px, 48px), (48px, 37px), (59px, 48px), (48px, 59px)];
+    material = tint_c; shade { form = flat; }
+  }
+  ellipse pool_48_48 {
+    cx = 48px; cy = 48px; rx = 5px; ry = 5px;
+    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+}

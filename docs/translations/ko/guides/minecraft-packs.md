@@ -56,14 +56,14 @@ volume은 0 초과 1 이하, pitch는 0 초과 2 이하이며 weight는 양의 �
 
 ## Minecraft에서 사용하기
 
-반환된 `game_pack.zip`을 클라이언트의 `resourcepacks`에 복사하고 활성화합니다. 폴더 방식은 `pack.mcmeta`가 바로 들어 있는 `resource-pack`을 복사합니다. 프로젝트에 설정한 정확한 버전에서 검사하세요. 예제는 철검 외형·돌 모델을 바꾸며 사용자 사운드 이벤트는 게임이나 명령이 실행해야 합니다.
+반환된 `game_pack.zip`을 클라이언트의 `resourcepacks`에 복사하고 활성화합니다. 폴더 방식은 `pack.mcmeta`가 바로 들어 있는 `resource-pack`을 복사합니다. 프로젝트에 설정한 정확한 버전에서 검사하세요. 예제는 나침반 외형·돌 모델을 바꾸며 사용자 사운드 이벤트는 게임이나 명령이 실행해야 합니다.
 
 명령을 허용한 테스트 월드에서 확인하세요.
 
 1. 같은 리소스를 바꾸는 팩보다 위에 활성화합니다. 설치 팩 교체 후 리소스를 다시 로드합니다.
-2. `/give @s minecraft:iron_sword`로 인벤토리·손에 든 모습을 봅니다.
+2. `/give @s minecraft:compass`로 인벤토리·손에 든 모습을 봅니다.
 3. `/give @s minecraft:stone`을 놓고 교체된 marker를 봅니다.
-4. 플레이어 근처에서 `/playsound demo:combat.claw_hit master @s ~ ~ ~ 1 1`을 반복해 변형을 듣습니다. 마스터 음량을 확인합니다.
+4. 플레이어 근처에서 `/playsound demo:harbor.glass_chime master @s ~ ~ ~ 1 1`을 반복해 변형을 듣습니다. 마스터 음량을 확인합니다.
 5. 팩을 끄고 검·돌의 원래 외형과 비교합니다.
 
 이벤트가 없으면 ZIP의 `assets/demo/sounds.json`과 OGG 참조를, 팩이 거부되면 `pack.mcmeta`와 클라이언트 버전을 비교해 설정을 수정·재빌드합니다. 수동 인수 검사이며 CLI 검증이 Minecraft를 실행하지 않습니다.

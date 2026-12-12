@@ -1,0 +1,127 @@
+ashfox 1
+model clockwork_tram {
+  import "./finishes/clockwork_tram.ashfox" as inks;
+
+  export rig contract Rig {
+    joint root { parent = none; role = root; channels = rotation; }
+    joint forward { parent = root; role = prop; channels = rotation; }
+    joint rear { parent = root; role = prop; channels = rotation; }
+    joint pickup { parent = root; role = prop; channels = rotation; }
+    joint return_arm { parent = pickup; role = prop; channels = rotation; }
+  }
+
+  export skeleton Frame implements Rig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind forward { parent_origin = (0u, 2u, -7u); }
+    bind rear { parent_origin = (0u, 2u, 7u); }
+    bind pickup { parent_origin = (0u, 18u, -4u); }
+    bind return_arm { parent_origin = (0u, 3.5u, 9u); }
+  }
+
+  export component Form {
+    requires rig rigging: Rig;
+    requires surface finish: inks.Finish;
+    bind bone root to rigging.root;
+    bind bone forward to rigging.forward;
+    bind bone rear to rigging.rear;
+    bind bone pickup to rigging.pickup;
+    bind bone return_arm to rigging.return_arm;
+    geometry {
+      bone root {
+        cube deck { origin = (-6u, 3u, -11u); size = (12u, 2u, 22u); surface = finish.deck; }
+        cube sill { origin = (-6u, 5u, -10u); size = (12u, 4u, 20u); surface = finish.sill; }
+        cube stripe { origin = (-6u, 9u, -10u); size = (12u, 1u, 20u); surface = finish.stripe; }
+        cube post { origin = (-6u, 10u, -10u); size = (1u, 6u, 1u); surface = finish.post; mirror_x = other_post; }
+        cube aft { origin = (-6u, 10u, 9u); size = (1u, 6u, 1u); surface = finish.aft; mirror_x = other_aft; }
+        cube mid { origin = (-6u, 10u, -1u); size = (1u, 6u, 2u); surface = finish.mid; mirror_x = other_mid; }
+        cube seat { origin = (-5u, 9u, 6u); size = (10u, 3u, 3u); surface = finish.seat; pivot = (0u, 10.5u, 7.5u); rotation = (9deg, 0deg, 0deg); }
+        cube roof { origin = (-7u, 16u, -11u); size = (14u, 1u, 22u); surface = finish.roof; }
+        cube cap { origin = (-6u, 17u, -10u); size = (12u, 1u, 20u); surface = finish.cap; }
+        cube lamp { origin = (-2u, 6u, -11u); size = (4u, 2u, 1u); surface = finish.lamp; pivot = (0u, 7u, -10.5u); rotation = (7deg, 0deg, 0deg); }
+        cube buffer { origin = (-5u, 4u, -12u); size = (10u, 1u, 2u); surface = finish.buffer; pivot = (0u, 4.5u, -11u); rotation = (-10deg, 0deg, 0deg); }
+        cube sign { origin = (-4u, 14u, -11u); size = (8u, 2u, 1u); surface = finish.sign; pivot = (0u, 15u, -10.5u); rotation = (7deg, 0deg, 0deg); }
+        cube route { origin = (-2u, 14u, -12u); size = (4u, 1u, 1u); surface = finish.route; }
+        bone forward {
+          cube forward_wheel { origin = (-6u, 0u, -9u); size = (2u, 4u, 4u); surface = finish.forward_wheel; mirror_x = other_forward_wheel; }
+          cube forward_hub { origin = (-7u, 1u, -8u); size = (1u, 2u, 2u); surface = finish.forward_hub; mirror_x = other_forward_hub; }
+          cube forward_spoke { origin = (-7u, 2u, -9u); size = (1u, 1u, 4u); surface = finish.forward_spoke; mirror_x = other_forward_spoke; pivot = (-6.5u, 2.5u, -7u); rotation = (32deg, 0deg, 0deg); }
+        }
+        bone rear {
+          cube rear_wheel { origin = (-6u, 0u, 5u); size = (2u, 4u, 4u); surface = finish.rear_wheel; mirror_x = other_rear_wheel; }
+          cube rear_hub { origin = (-7u, 1u, 6u); size = (1u, 2u, 2u); surface = finish.rear_hub; mirror_x = other_rear_hub; }
+          cube rear_spoke { origin = (-7u, 2u, 5u); size = (1u, 1u, 4u); surface = finish.rear_spoke; mirror_x = other_rear_spoke; pivot = (-6.5u, 2.5u, 7u); rotation = (32deg, 0deg, 0deg); }
+        }
+        bone pickup {
+          cube armature { origin = (-3u, 19.5u, -4u); size = (1u, 1u, 10u); surface = finish.armature; mirror_x = other_armature; pivot = (-2.5u, 20.0u, 1.0u); rotation = (-23deg, 0deg, 0deg); }
+          bone return_arm {
+            cube bracket { origin = (-3u, 23.0u, -4u); size = (1u, 1u, 10u); surface = finish.bracket; mirror_x = other_bracket; pivot = (-2.5u, 23.5u, 1.0u); rotation = (24deg, 0deg, 0deg); }
+            cube shoe { origin = (-5u, 25.0u, -5u); size = (10u, 1u, 2u); surface = finish.shoe; }
+          }
+        }
+      }
+    }
+  }
+
+  export motion collect for Rig {
+    duration = 2s; fps = 24; loop = loop;
+    track forward.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 0.5s = (24deg, 0deg, 0deg) linear;
+      key 1s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (-24deg, 0deg, 0deg) linear;
+      key 2s = (0deg, 0deg, 0deg) linear;
+    }
+    track rear.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 0.5s = (24deg, 0deg, 0deg) linear;
+      key 1s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (-24deg, 0deg, 0deg) linear;
+      key 2s = (0deg, 0deg, 0deg) linear;
+    }
+    track pickup.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 0.5s = (12deg, 0deg, 0deg) linear;
+      key 1s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (-12deg, 0deg, 0deg) linear;
+      key 2s = (0deg, 0deg, 0deg) linear;
+    }
+    track return_arm.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 0.5s = (-24deg, 0deg, 0deg) linear;
+      key 1s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (24deg, 0deg, 0deg) linear;
+      key 2s = (0deg, 0deg, 0deg) linear;
+    }
+  }
+
+  export motion idle for Rig {
+    duration = 3s; fps = 24; loop = loop;
+    track forward.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (8deg, 0deg, 0deg) linear;
+      key 3s = (0deg, 0deg, 0deg) linear;
+    }
+    track rear.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (8deg, 0deg, 0deg) linear;
+      key 3s = (0deg, 0deg, 0deg) linear;
+    }
+    track pickup.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (4deg, 0deg, 0deg) linear;
+      key 3s = (0deg, 0deg, 0deg) linear;
+    }
+    track return_arm.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (-8deg, 0deg, 0deg) linear;
+      key 3s = (0deg, 0deg, 0deg) linear;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; crowd = true; }
+  skeleton = Frame;
+  motions = [idle, collect];
+  use Form as body { rigging = Rig; finish = inks.paint; }
+  preview portrait { clip = "collect"; time = 0.5; azimuth = 36; elevation = 18; }
+  preview movement { kind = gif; clip = "collect"; }
+}

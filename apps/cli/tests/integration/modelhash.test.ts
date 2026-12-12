@@ -1,3 +1,4 @@
+import { BEDROCK_ACTOR_SOURCE } from './support/actor';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -24,15 +25,15 @@ import { planWorkspaceExecution } from '../../../../packages/asset-build/src/nod
 const ROOT = path.resolve(__dirname, '../../../..');
 const MODELS = [
   {
-    name: 'farm_crate',
-    module: 'yard_farm',
-    parameter: 'prop.YardFarmParams.stave_base',
+    name: 'bedrock_actor',
+    module: 'pedestal',
+    parameter: '#141820',
     color: '#755033',
   },
   {
-    name: 'street_bollard',
-    module: 'modern_urban',
-    parameter: 'prop.ModernUrbanParams.steel_base',
+    name: 'tideline_heron',
+    module: 'plumes',
+    parameter: '#273649',
     color: '#707880',
   },
 ] as const;
@@ -45,10 +46,10 @@ const writeFile = (dir: string, relative: string, source: string): void => {
 
 const fixture = (dir: string): string => {
   for (const { name, module, parameter, color } of MODELS) {
-    const source = fs.readFileSync(
-      path.join(ROOT, `showcase/assets/models/${name}.ashfox`),
-      'utf8',
-    );
+    const source =
+      name === 'bedrock_actor'
+        ? BEDROCK_ACTOR_SOURCE
+        : fs.readFileSync(path.join(ROOT, `showcase/assets/models/${name}.ashfox`), 'utf8');
     assert.ok(source.includes(parameter));
     writeFile(
       dir,
@@ -232,7 +233,7 @@ const assertProjection = (workspace: AuthoredAssetWorkspace): void => {
   assert.equal(missingInterface.diagnostics[0]?.code, 'workspace.lock.interface_missing');
   assert.equal(missingInterface.diagnostics[0]?.source?.packageName, 'shared');
 
-  const missingPath = 'assets/module/shared/yard_farm.ashfox';
+  const missingPath = 'assets/module/shared/pedestal.ashfox';
   filesByPath.delete(missingPath);
   const missingSource = projectLocalWorkspaceLock(manifest, filesByPath, interfacesFor(workspace));
   assert.ok(!missingSource.ok);
@@ -310,7 +311,7 @@ const main = async (): Promise<void> => {
     assertConfigurationIdentity(snapshot, canonical.identity, cache);
 
     // Edit one module in the split shared package to change its ABI and dependency pin.
-    const modPath = 'assets/module/shared/yard_farm.ashfox';
+    const modPath = 'assets/module/shared/pedestal.ashfox';
     const original = fs.readFileSync(path.join(dir, modPath), 'utf8');
     const editedSource = original.replace('tint: color = #755033;', 'tint: color = #815733;');
     assert.notEqual(editedSource, original);

@@ -1,3 +1,4 @@
+import { writeArmorFixture } from './armorfixture';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -32,40 +33,6 @@ type CountChroma = (bytes: Buffer, minChroma?: number) => number;
 
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
-const ARMOR_DIR = path.join(REPO_ROOT, 'showcase/assets/models/armor');
-const FOOTMAN = path.join(REPO_ROOT, 'showcase/assets/models/sellsword_footman.ashfox');
-const WAR_HORSE = path.join(REPO_ROOT, 'showcase/assets/models/war_horse.ashfox');
-
-const armorPath = (name: string): string => path.join(ARMOR_DIR, `${name}.ashfox`);
-
-const KNIGHT_PLATE_SLOTS: Readonly<Record<string, string>> = {
-  armor_head: armorPath('knight_plate_helm'),
-  armor_chest: armorPath('knight_plate_cuirass'),
-  armor_shoulder_l: armorPath('knight_plate_pauldron_l'),
-  armor_shoulder_r: armorPath('knight_plate_pauldron_r'),
-  armor_arm_l: armorPath('knight_plate_vambrace_l'),
-  armor_arm_r: armorPath('knight_plate_vambrace_r'),
-  armor_hand_l: armorPath('knight_plate_gauntlet_l'),
-  armor_hand_r: armorPath('knight_plate_gauntlet_r'),
-  armor_waist: armorPath('knight_plate_tassets'),
-  armor_leg_l: armorPath('knight_plate_greave_l'),
-  armor_leg_r: armorPath('knight_plate_greave_r'),
-  armor_foot_l: armorPath('knight_plate_sabaton_l'),
-  armor_foot_r: armorPath('knight_plate_sabaton_r'),
-};
-
-const WAR_BARDING_SLOTS: Readonly<Record<string, string>> = {
-  armor_head: armorPath('war_barding_chanfron'),
-  armor_neck: armorPath('war_barding_crinet'),
-  armor_chest: armorPath('war_barding_peytral'),
-  armor_torso: armorPath('war_barding_flanchard'),
-  armor_saddle: armorPath('war_barding_saddle'),
-  armor_leg_fl: armorPath('war_barding_leg_fl'),
-  armor_leg_fr: armorPath('war_barding_leg_fr'),
-  armor_leg_bl: armorPath('war_barding_leg_bl'),
-  armor_leg_br: armorPath('war_barding_leg_br'),
-};
-
 const equipArgs = (slots: Readonly<Record<string, string>>): string[] =>
   Object.entries(slots).flatMap(([slot, file]) => ['--equip', `${slot}=${file}`]);
 
@@ -310,21 +277,21 @@ const KNIGHT_CAPTURE_VIEWS: readonly CaptureViewSpec[] = [
     width: 1024,
     height: 1024,
     minDiffPixels: 2000,
-    label: 'knight_plate turnaround',
+    label: 'pair turnaround',
   },
   {
     view: 'walk_flipbook',
     width: 512,
     height: 512,
     minDiffPixels: 500,
-    label: 'knight_plate walk flipbook',
+    label: 'pair walk flipbook',
   },
   {
-    view: 'attack_flipbook',
+    view: 'reach_flipbook',
     width: 512,
     height: 512,
     minDiffPixels: 500,
-    label: 'knight_plate attack flipbook',
+    label: 'pair reach flipbook',
   },
 ];
 
@@ -334,55 +301,52 @@ const BARDING_CAPTURE_VIEWS: readonly CaptureViewSpec[] = [
     width: 1024,
     height: 1024,
     minDiffPixels: 2000,
-    label: 'war_barding turnaround',
+    label: 'herd turnaround',
   },
   {
     view: 'walk_flipbook',
     width: 512,
     height: 512,
     minDiffPixels: 500,
-    label: 'war_barding walk flipbook',
+    label: 'herd walk flipbook',
   },
   {
     view: 'gallop_flipbook',
     width: 512,
     height: 512,
     minDiffPixels: 500,
-    label: 'war_barding gallop flipbook',
+    label: 'herd gallop flipbook',
   },
 ];
 
-const verifyCrossRigNegatives = async (runAsync: RunCli): Promise<void> => {
+const verifyCrossRigNegatives = async (runAsync: RunCli, dir: string): Promise<void> => {
+  const { host: human, slots: biped } = writeArmorFixture(dir, 'BipedRig', 'pair');
+  const { host: horse, slots: quad } = writeArmorFixture(dir, 'QuadrupedRig', 'herd');
   const [negSaddleOnHuman, negGauntletOnHorse, negChanfronOnHuman, negHelmOnHorse] =
     await Promise.all([
-      runAsync(['render', FOOTMAN, '--equip', `armor_saddle=${armorPath('war_barding_saddle')}`]),
-      runAsync([
-        'render',
-        WAR_HORSE,
-        '--equip',
-        `armor_hand_l=${armorPath('knight_plate_gauntlet_l')}`,
-      ]),
-      runAsync(['render', FOOTMAN, '--equip', `armor_head=${armorPath('war_barding_chanfron')}`]),
-      runAsync(['render', WAR_HORSE, '--equip', `armor_head=${armorPath('knight_plate_helm')}`]),
+      runAsync(['render', human, '--equip', `armor_saddle=${quad.armor_saddle}`]),
+      runAsync(['render', horse, '--equip', `armor_hand_l=${biped.armor_hand_l}`]),
+      runAsync(['render', human, '--equip', `armor_head=${quad.armor_head}`]),
+      runAsync(['render', horse, '--equip', `armor_head=${biped.armor_head}`]),
     ]);
   assertFailClosed(
     negSaddleOnHuman,
-    'war_barding_saddle on sellsword_footman',
+    'quad.armor_saddle on biped',
     'AshfoxEquipError: Unknown socket "armor_saddle": the rig declares no anchor or socket with that id.',
   );
   assertFailClosed(
     negGauntletOnHorse,
-    'knight_plate_gauntlet_l on war_horse',
+    'biped.armor_hand_l on quadruped',
     'AshfoxEquipError: Unknown socket "armor_hand_l": the rig declares no anchor or socket with that id.',
   );
   assertFailClosed(
     negChanfronOnHuman,
-    'war_barding_chanfron on sellsword_footman',
+    'quad.armor_head on biped',
     'AshfoxEquipError: Armor rig mismatch on socket "armor_head": piece targets "QuadrupedRig", but host rig is "BipedRig".',
   );
   assertFailClosed(
     negHelmOnHorse,
-    'knight_plate_helm on war_horse',
+    'biped.armor_head on quadruped',
     'AshfoxEquipError: Armor rig mismatch on socket "armor_head": piece targets "BipedRig", but host rig is "QuadrupedRig".',
   );
 };
@@ -405,12 +369,12 @@ const withGlbDir = async (run: (glbDir: string) => Promise<void>): Promise<void>
 /** Renders `views` with the resolved armor set equipped (no rig tracking: that is the turnaround group's). */
 const captureEquippedFlipbooks = async (
   tools: ArmorCaptureTools,
-  hostFile: string,
-  slots: Readonly<Record<string, string>>,
+  rig: 'BipedRig' | 'QuadrupedRig',
   setId: string,
   views: readonly CaptureViewSpec[],
 ): Promise<void> => {
   await withGlbDir(async (glbDir) => {
+    const { host: hostFile, slots } = writeArmorFixture(glbDir, rig, setId);
     const equipment = await resolveRenderEquipment(
       { file: hostFile, equipment: slots },
       CLI,
@@ -434,17 +398,18 @@ const captureEquippedFlipbooks = async (
 export const testKnightArmorCapture = async (tools: ArmorCaptureTools): Promise<void> => {
   verifyFlushClearanceNegative();
   await withGlbDir(async (glbDir) => {
+    const { host: human, slots: biped } = writeArmorFixture(glbDir, 'BipedRig', 'pair');
     const knightGlbs = await verifyRigTracking(
-      FOOTMAN,
-      KNIGHT_PLATE_SLOTS,
+      human,
+      biped,
       'BipedRig',
-      'knight_plate',
-      ['biped_walk', 'slash'],
+      'pair',
+      ['walk', 'reach'],
       glbDir,
     );
     await verifyEquippedViews(
       tools.runAsync,
-      FOOTMAN,
+      human,
       equipArgs(knightGlbs),
       KNIGHT_CAPTURE_VIEWS.slice(0, 1),
       tools.png,
@@ -453,45 +418,34 @@ export const testKnightArmorCapture = async (tools: ArmorCaptureTools): Promise<
   });
 };
 
-/** Capture group `knight-flipbook`: knight plate walk and attack flipbooks on the footman. */
+/** Capture group `knight-flipbook`: knight plate walk and reach flipbooks on the footman. */
 export const testKnightFlipbookCapture = (tools: ArmorCaptureTools): Promise<void> =>
-  captureEquippedFlipbooks(
-    tools,
-    FOOTMAN,
-    KNIGHT_PLATE_SLOTS,
-    'knight_plate',
-    KNIGHT_CAPTURE_VIEWS.slice(1),
-  );
+  captureEquippedFlipbooks(tools, 'BipedRig', 'pair', KNIGHT_CAPTURE_VIEWS.slice(1));
 
 /** Capture group `horse`: war barding rig tracking and turnaround, plus the cross-rig negatives. */
 export const testBardingArmorCapture = async (tools: ArmorCaptureTools): Promise<void> => {
   await withGlbDir(async (glbDir) => {
+    const { host: horse, slots: quad } = writeArmorFixture(glbDir, 'QuadrupedRig', 'herd');
     const bardingGlbs = await verifyRigTracking(
-      WAR_HORSE,
-      WAR_BARDING_SLOTS,
+      horse,
+      quad,
       'QuadrupedRig',
-      'war_barding',
-      ['quad_walk', 'quad_gallop'],
+      'herd',
+      ['walk', 'gallop'],
       glbDir,
     );
     await verifyEquippedViews(
       tools.runAsync,
-      WAR_HORSE,
+      horse,
       equipArgs(bardingGlbs),
       BARDING_CAPTURE_VIEWS.slice(0, 1),
       tools.png,
       tools.countChromaticPixels,
     );
   });
-  await verifyCrossRigNegatives(tools.runAsync);
+  await withGlbDir((dir) => verifyCrossRigNegatives(tools.runAsync, dir));
 };
 
 /** Capture group `horse-flipbook`: war barding walk and gallop flipbooks on the war horse. */
 export const testBardingFlipbookCapture = (tools: ArmorCaptureTools): Promise<void> =>
-  captureEquippedFlipbooks(
-    tools,
-    WAR_HORSE,
-    WAR_BARDING_SLOTS,
-    'war_barding',
-    BARDING_CAPTURE_VIEWS.slice(1),
-  );
+  captureEquippedFlipbooks(tools, 'QuadrupedRig', 'herd', BARDING_CAPTURE_VIEWS.slice(1));

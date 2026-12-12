@@ -27,7 +27,7 @@ import {
 import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
 import { parseGlb, readAccessor } from './blockglb';
 import { parseWorldSource } from '../../src/project/world';
-import { loadShowcasePropModelsCached } from '../support/propbundle';
+import { testPropModels } from '../support/propbundle';
 import { TOWN_SRC } from '../support/towns';
 import { compileTestWorld } from '../support/world';
 import { MODERN_CITY_SRC } from '../support/sealworlds';
@@ -135,7 +135,7 @@ const isSedanBodyCorner = (x: number, z: number, normalZ: number): boolean =>
 
 const emittedPaint = (
   placements: readonly InstancedWorldProp[],
-  models: ReturnType<typeof loadShowcasePropModelsCached>,
+  models: ReturnType<typeof testPropModels>,
   useInstancing: boolean,
 ): readonly string[] => {
   const writer = new GltfBinaryWriter();
@@ -181,7 +181,7 @@ const emittedPaint = (
   return [...new Set(paint)].sort();
 };
 
-const assertSedanPaint = (models: ReturnType<typeof loadShowcasePropModelsCached>): void => {
+const assertSedanPaint = (models: ReturnType<typeof testPropModels>): void => {
   const sedan = resolvePropBundle('parked_sedan', models).solid;
   const vertex = Array.from({ length: sedan.positions.length / 3 }, (_, i) => i).find((i) =>
     isSedanBodyCorner(
@@ -214,7 +214,7 @@ const assertSedanPaint = (models: ReturnType<typeof loadShowcasePropModelsCached
 
 const run = async (): Promise<void> => {
   // 1. All 13 modern catalog entries: compiled .ashfox models, footprint bounds, and emissive accents.
-  const propModels = loadShowcasePropModelsCached();
+  const propModels = testPropModels();
   assertSedanPaint(propModels);
   for (const asset of MODERN_PHASE2_PROPS) {
     assert.ok(isWorldPropAsset(asset), `${asset} registered in WORLD_PROP_CATALOG`);

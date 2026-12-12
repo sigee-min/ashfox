@@ -7,22 +7,20 @@ before running these commands from your asset folder.
 ## 1. Produce an item PNG
 
 ```sh
-npx --no-install ashfox check sword.ashfox
-npx --no-install ashfox build sword.ashfox --json
+npx --no-install ashfox check assets/sprites/wayfinder_dial.ashfox
+npx --no-install ashfox build assets/sprites/wayfinder_dial.ashfox --json
 ```
 
-Open the built PNG in `dist/iron_sword/exports/`. It is a transparent 16×16 item, ready to
+Open the built PNG in `assets/sprites/dist/wayfinder_dial/exports/`. It is a transparent 64×64 item, ready to
 use as an image asset. This step needs no browser or audio encoder.
-
-`sword.ashfox` imports `../module/shared.ashfox`; keep the canonical `assets/` layout together.
 
 ## 2. Look from the angle you want
 
-With Chrome/Chromium installed, declare named `preview` blocks in `fox.ashfox` and render them with `--view`:
+With Chrome/Chromium installed, use the named `preview` blocks in `assets/models/tideline_heron.ashfox` and render them with `--view`:
 
 ```sh
-npx --no-install ashfox render fox.ashfox --view orbit --output fox-angle.png
-npx --no-install ashfox render fox.ashfox --view tail_wag --output tail-wag.gif
+npx --no-install ashfox render assets/models/tideline_heron.ashfox --view portrait --output portrait.png
+npx --no-install ashfox render assets/models/tideline_heron.ashfox --view movement --output fishing.gif
 ```
 
 You have a PNG of the chosen view and an animated GIF. These commands do not
@@ -34,10 +32,10 @@ bytes through a pipe or process API. See [observe an asset](observe.md).
 Ask an agent with file and command access:
 
 ```text
-Make the sword blade lighter while keeping its silhouette and dimensions.
-Read sword.ashfox and its imported shared.ashfox. Edit source only.
+Make the dial rim lighter while keeping its silhouette and dimensions.
+Read assets/sprites/wayfinder_dial.ashfox and inspect its palette. Edit source only.
 Inspect and capture the result at native size and enlarged scale.
-Export a new sword-light.png and tell me what changed.
+Export a new dial-light.png and tell me what changed.
 ```
 
 You can also edit the source in a text editor. Export/capture again with a new

@@ -31,7 +31,7 @@ The stable CLI includes help, version, environment checks and offline starter cr
 npx --no-install ashfox --version
 npx --no-install ashfox doctor
 npx --no-install ashfox init assets
-npx --no-install ashfox build assets/assets/sprites/sword.ashfox --json
+npx --no-install ashfox build assets/assets/sprites/wayfinder_dial.ashfox --json
 ```
 
 Run from the repository where you installed the CLI. `init` creates a new folder
@@ -57,7 +57,7 @@ An explicitly configured executable path takes precedence over discovery.
 ## Build one source
 
 ```sh
-npx --no-install ashfox build assets/assets/sprites/sword.ashfox --json
+npx --no-install ashfox build assets/assets/sprites/wayfinder_dial.ashfox --json
 ```
 
 If an ancestor `.ashfoxworkspace` or `.ashfoxworkspace.mjs` exists, its entire project is built. Selecting

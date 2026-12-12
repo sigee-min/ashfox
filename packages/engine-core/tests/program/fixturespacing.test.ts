@@ -23,12 +23,12 @@ import {
   DEFAULT_BIOME_IDX,
   resolveColumnSurface,
 } from '../../src/export/targets/gltf/world/worldSurfaceTable';
-import { compileShowcaseWorld } from '../support/showworld';
+import { district, transitGrid } from '../support/district';
 
 /** #542 fixture-spacing table, as the issue specifies it (signal to signal is 2 m). */
 const LAMP_TO_LAMP_M = 4.5;
 const LAMP_TO_SIGNAL_M = 3;
-/** `metro_crossing` arterial streetlights per 100 m of arterial lane on `main` before #542. */
+/** Reference arterial streetlights per 100 m of arterial lane on `main` before #542. */
 const MAIN_ARTERIAL_LAMPS_PER_100M = 1.389;
 
 const SIZE = 96;
@@ -314,13 +314,12 @@ const laneLength = (points: readonly (readonly number[])[]): number =>
     0,
   );
 
-const testShowcaseWorlds = (): void => {
-  for (const world of ['metro_crossing', 'thornhold_basin', 'aethelgard_openworld']) {
-    const settlements = compileShowcaseWorld(world).settlements;
+const testDistricts = (): void => {
+  for (const { id: world, settlements } of [transitGrid(72), district(), district('crossroads')]) {
     const fixtures = settlements.reduce((n, s) => n + assertTableHolds(world, s), 0);
     assert.ok(fixtures > 0, `${world} carries pole fixtures`);
-    if (world !== 'metro_crossing') continue;
-    const metro = settlements.find((s) => s.name === 'central_crossing')!;
+    if (world !== 'transit') continue;
+    const metro = settlements.find((s) => s.name === 'station')!;
     const arterial = metro.village!.lanes.filter(
       (l) => l.targetAlias === undefined && (l.rank === 'avenue' || l.rank === 'ring'),
     );
@@ -339,5 +338,5 @@ const testShowcaseWorlds = (): void => {
 testPlacementGateTable();
 testJunctionLampPose();
 testGateLampSpacing();
-testShowcaseWorlds();
+testDistricts();
 console.log('fixturespacing: one pole-fixture spacing table holds at every placement');

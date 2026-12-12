@@ -1,5 +1,5 @@
 import { testCameraResolver } from './camera';
-import { loadShowcasePropModelsCached } from './propbundle';
+import { testPropModels } from './propbundle';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ResolvedLook } from '../../../../library/sdk/spec/look';
@@ -82,7 +82,7 @@ export const testWorldAmbience = (
   extra: ReadonlyMap<string, string> = new Map(),
 ): ResolvedWorldAmbience => resolveWorldAmbience(entryPath, repoSource(extra)).ambience;
 
-/** Compiles a parsed test world with the std environment modules and showcase prop catalog. */
+/** Compiles a parsed test world with the std environment modules and fixture prop catalog. */
 export const compileWithStdLook = (
   unit: WorldSourceUnit,
   inputs: Omit<WorldCompileInputs, 'look' | 'ambient' | 'ambience' | 'cameraResolver' | 'water'> = {
@@ -92,7 +92,7 @@ export const compileWithStdLook = (
 ): WorldProduct =>
   compileWorld(unit, {
     ...inputs,
-    models: inputs.models ?? loadShowcasePropModelsCached(),
+    models: inputs.models ?? testPropModels(),
     look: testWorldLook(unit, inputs.file),
     cameraResolver: testCameraResolver(),
     ambient: testWorldAmbient(inputs.file),

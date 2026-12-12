@@ -1,0 +1,51 @@
+ashfox 1
+sprite seed_pouch {
+  export material tint_a { ramp { mode = auto; base = #964933; preset = warm; } }
+  export material tint_b { ramp { mode = auto; base = #cc8050; preset = warm; } }
+  export material tint_c { ramp { mode = auto; base = #ffd573; preset = warm; } }
+  export material tint_d { ramp { mode = auto; base = #426043; preset = warm; } }
+  export material tint_e { ramp { mode = auto; base = #a8cd60; preset = warm; } }
+  export material tint_f { ramp { mode = auto; base = #fff4b3; preset = warm; } }
+
+  profile = item;
+  canvas = (64px, 64px);
+  preview inspect { sheet = inspect; }
+
+  polygon pleats {
+    points = [(12px, 9px), (25px, 12px), (31px, 6px), (40px, 11px), (51px, 8px), (41px, 24px), (21px, 24px)];
+    material = tint_b; shade { form = flat; }
+  }
+  ellipse bag {
+    cx = 32px; cy = 39px; rx = 23px; ry = 19px;
+    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  ellipse patch {
+    cx = 32px; cy = 39px; rx = 14px; ry = 14px;
+    material = tint_a; shade { form = flat; }
+  }
+  capsule sprout {
+    from = (32px, 48px); to = (32px, 37px); radius = 1px;
+    material = tint_f; shade { form = flat; }
+  }
+  polygon bud {
+    points = [(32px, 42px), (22px, 38px), (21px, 32px), (28px, 34px)];
+    material = tint_e; shade { form = flat; }
+  }
+  polygon leaf {
+    points = [(32px, 41px), (34px, 32px), (44px, 29px), (41px, 36px)];
+    material = tint_e; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  capsule rope {
+    from = (19px, 21px); to = (45px, 21px); radius = 3px;
+    material = tint_c; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  capsule loose {
+    from = (43px, 22px); to = (53px, 32px); radius = 2px;
+    material = tint_d; shade { form = flat; }
+  }
+  ellipse knot {
+    cx = 45px; cy = 22px; rx = 4px; ry = 4px;
+    material = tint_c; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  outline edge { mode = sel_out; strength = 2; inner_rim = true; }
+}

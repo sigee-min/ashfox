@@ -5,12 +5,12 @@ import { readDirectoryWorkspace, isDirectorySource } from '../../src';
 const file = path.resolve(__dirname, '../../../../showcase/.ashfoxworkspace');
 const original = JSON.parse(fs.readFileSync(file, 'utf8'));
 original.exports.push({
-  name: 'wall_lantern_java_block',
-  entry: { packageName: 'models', entryName: 'wall_lantern' },
+  name: 'clockwork_tram_java_block',
+  entry: { packageName: 'models', entryName: 'clockwork_tram' },
   format: 'java_block',
   namespace: 'ashfox',
-  modelPath: 'wall_lantern',
-  directory: 'dist/java_blocks/wall_lantern',
+  modelPath: 'clockwork_tram',
+  directory: 'dist/java_blocks/clockwork_tram',
 });
 original.packs.push({
   name: 'showcase_pack',
@@ -25,16 +25,16 @@ original.packs.push({
   },
   itemDefinitions: 'modern',
   archive: true,
-  icon: 'iron_sword',
-  models: ['wall_lantern_java_block'],
+  icon: 'wayfinder_dial',
+  models: ['clockwork_tram_java_block'],
   items: [
-    { source: 'iron_sword', id: 'ashfox:iron_sword', parent: 'handheld' },
-    { source: 'ruby_potion', id: 'ashfox:ruby_potion', parent: 'generated' },
+    { source: 'wayfinder_dial', id: 'ashfox:wayfinder_dial', parent: 'handheld' },
+    { source: 'seed_pouch', id: 'ashfox:seed_pouch', parent: 'generated' },
   ],
   sounds: [
     {
-      source: 'sword_slash',
-      id: 'ashfox:combat.sword_slash',
+      source: 'ferry_bell',
+      id: 'ashfox:harbor.ferry_bell',
       replace: true,
       subtitle: null,
       volume: 1,
@@ -56,12 +56,12 @@ assert.equal(javaPack.metadata.format, 'range');
 assert.equal(isDirectorySource(accepted, 'dist/pack/accidental.ashfox'), false);
 assert.ok(Object.isFrozen(javaPack.sounds));
 for (const [field, value] of Object.entries({
-  name: 'iron_sword',
-  directory: 'dist/sprites/iron_sword',
+  name: 'wayfinder_dial',
+  directory: 'dist/sprites/wayfinder_dial',
   format: 'bedrock',
   unknown: true,
-  models: ['iron_sword'],
-  icon: 'claw_hit',
+  models: ['wayfinder_dial'],
+  icon: 'leaf_steps',
   itemDefinitions: 'legacy',
   archive: 'yes',
   minecraftVersion: '',
@@ -80,7 +80,7 @@ for (const metadata of [
   assert.throws(() => readDirectoryWorkspace(JSON.stringify(config)));
 }
 for (const [field, value] of Object.entries({
-  source: 'rune_bricks',
+  source: 'moss_brick',
   id: 'demo:../escape',
   volume: 2,
   pitch: 0,

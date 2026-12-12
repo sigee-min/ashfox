@@ -62,7 +62,9 @@ const noCache = { enabled: false, directory: '', fingerprint: 'transient-test' }
 
 const fixture = (folder: string, name: string) => {
   const sourcePath = `assets/${folder}/${name}.ashfox`;
-  const source = fs.readFileSync(path.join(__dirname, '../../../../showcase', sourcePath), 'utf8');
+  const source = fs
+    .readFileSync(path.join(__dirname, '../../../../showcase', sourcePath), 'utf8')
+    .replace(/  (?:import .* as quay;|place quay\.Beacon .*})\n/g, '');
   const files = resolveStdLibraryFiles([{ path: sourcePath, source }]);
   const { configJson } = buildStandaloneWorkspace({
     entries: [{ name, path: sourcePath }],
@@ -328,7 +330,7 @@ const fileHashes = (files: readonly Artifact[]) =>
   files.map((file) => [file.path, createHash('sha256').update(file.bytes).digest('hex')]);
 
 const assertVfxOutput = async () => {
-  const input = fixture('vfx', 'hearth_embers');
+  const input = fixture('vfx', 'spore_bloom');
   const { configuration, files } = input;
   const compiled = compileDirectoryWorkspace(configuration, files);
   assert.ok(compiled.ok);
@@ -371,7 +373,7 @@ const assertVfxOutput = async () => {
 };
 
 const assertModelHash = async () => {
-  const input = fixture('models', 'wall_lantern');
+  const input = fixture('models', 'tideline_heron');
   const { configuration, sourcePath, files } = input;
   assertSnapshot(configuration, files);
   assertSnapshot(configuration, []);
@@ -424,7 +426,7 @@ const assertModelHash = async () => {
   assert.equal(hash([...files].reverse()), expected);
   const broken = files.map((file) =>
     file.path === sourcePath
-      ? { ...file, source: file.source.replace('prop.LanternSkeleton', 'prop.MissingSkeleton') }
+      ? { ...file, source: file.source.replace('skeleton = Frame', 'skeleton = MissingSkeleton') }
       : file,
   );
   const invalid = compileDirectoryWorkspace(configuration, broken);
@@ -435,11 +437,11 @@ const assertModelHash = async () => {
 
 const assertCheckReplies = async () => {
   for (const [kind, folder, name, narrow] of [
-    ['model', 'models', 'wall_lantern', checkModel],
-    ['sound', 'sounds', 'bell_toll', checkSound],
-    ['sprite', 'sprites', 'iron_sword', checkSprite],
-    ['structure', 'structures', 'oak_sapling', checkStructure],
-    ['vfx', 'vfx', 'hearth_embers', checkVfx],
+    ['model', 'models', 'tideline_heron', checkModel],
+    ['sound', 'sounds', 'ferry_bell', checkSound],
+    ['sprite', 'sprites', 'seed_pouch', checkSprite],
+    ['structure', 'structures', 'kiln_hall', checkStructure],
+    ['vfx', 'vfx', 'spore_bloom', checkVfx],
   ] as const) {
     const { configuration, files } = fixture(folder, name);
     const task = { kind: 'check-entry', configuration, files } as const;

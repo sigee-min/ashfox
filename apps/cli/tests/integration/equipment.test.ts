@@ -59,7 +59,7 @@ const main = async (): Promise<void> => {
     for (const slot of slots) assert.deepEqual(resolved[slot], { kind: 'glb', bytes });
     const prepared = prepare(
       sealObservation({
-        file: path.resolve(__dirname, '../../../../showcase/assets/models/street_bollard.ashfox'),
+        file: path.resolve(__dirname, '../../../../showcase/assets/models/tideline_heron.ashfox'),
       }),
     );
     assert.ok(prepared.document);

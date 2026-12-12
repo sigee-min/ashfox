@@ -1,0 +1,118 @@
+import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
+import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
+import { resolveWorldStructures } from '../../src/compiler/directory/world';
+import { parseWorldSource } from '../../src/project/world';
+import { treeSource } from './stamps';
+import { loadStdLibsCached } from './stdlibs';
+import { STUB_SIZES } from './towerproxy';
+
+const palette = `palette {
+ stone = "minecraft:stone_bricks";
+ post = "minecraft:oak_log[axis=y]";
+ beam = "minecraft:oak_planks";
+ pane = "minecraft:glass_pane";
+ sill = "minecraft:oak_slab[type=top]";
+ lamp = "minecraft:lantern[hanging=false]";
+ entry = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+}`;
+
+const floor = (i: number, width: number, depth: number) => `
+ floor deck_${i} {
+   y = ${i * 5}b; height = 4b;
+   room unit_${i} {
+     from = (1b, 1b); size = (${width - 3}b, ${depth - 3}b); kind = common;
+     plinth = stone; wall = stone; floor = beam; ceiling = beam; frame = post;
+     interior {
+       cabinet records { on = nw; }
+       shelving goods { on = east; }
+       counter desk { on = west; }
+       pendant light { on = center; drop = 0.8; }
+     }
+   }
+   facade unit_${i}.south {
+     door { at = center; width = 1b; height = 2b; block = entry; hinge = left; frame = post; lintel = beam; }
+   }
+   facade band_${i} {
+     on = [unit_${i}.east, unit_${i}.west, unit_${i}.north];
+     window { at = center; width = 3b; height = 2b; y_offset = 1b; glass = pane; sill = sill; lintel = beam; }
+   }
+ }`;
+
+export const skyline = {
+  kiosk: [2, 'shop'],
+  deli: [2, 'row_house'],
+  suites: [4, 'row_house'],
+  offices: [6, 'hall'],
+  station: [3, 'hall'],
+} as const;
+
+export const skylineSource = (name: keyof typeof skyline) => {
+  const [count, role] = skyline[name];
+  return `ashfox 1
+ structure ${name} {
+ role = ${role}; size = (12b, ${count * 5}b, 12b);
+ ${palette}
+ set { at = (3b, 1b, 10b); block = lamp; }
+ ${Array.from({ length: count }, (_, i) => floor(i, 12, 12)).join('\n')}
+ }`;
+};
+
+const blocks = new Map(
+  Object.entries(STUB_SIZES).map(([id, [width, height, depth]]) => {
+    const path = 'structures/blocks/' + id + '.ashfox';
+    const source = `ashfox 1
+ structure ${id} {
+ size = (${width}b, ${height}b, ${depth}b);
+ params { offset = 2; }
+ ${
+   id === 'storey'
+     ? `export design inset { offset: int = 3; }
+ export design center { offset: int = 7; }
+ export design outset { offset: int = 12; }`
+     : ''
+ }
+ ${palette}
+ ${floor(0, width - 2, depth - 2)}
+ set { at = (offset, 1b, ${depth - 4}b); block = lamp; }
+ }`;
+    return [path, { path, source }];
+  }),
+);
+
+export const compileBlock = (name: string) =>
+  compileDirectoryStructure(
+    blocks,
+    'structures/blocks/' + name + '.ashfox',
+    evaluateStructureQuality,
+  );
+
+export const readBlock = (logical: string) => {
+  if (logical.startsWith('library/')) return loadStdLibsCached().get(logical.slice(8, -7));
+  if (logical.endsWith('/urban_street_tree.ashfox')) return treeSource('urban_street_tree');
+  return blocks.get(logical.replace(/^assets\//, ''))?.source;
+};
+
+export const boulevardProbe = () => {
+  const file = 'worlds/avenue.ashfox';
+  const unit = parseWorldSource(
+    `ashfox 1
+ world avenue {
+ ${Object.keys(STUB_SIZES)
+   .map((id) => `import "../structures/blocks/${id}.ashfox" as ${id};`)
+   .join('\n')}
+ import "../structures/trees/urban_street_tree.ashfox" as urban_street_tree;
+ terrain { size = 704u; chunk_size = 32u; seed = 5010; hydrology { rivers = 0; lakes = false; } }
+ region plain { landform = continent; at = (0, 0); radius = 340; elevation = 24; climate = temperate; blend = 20; }
+ preview boulevard_day_axis { camera = perspective; azimuth = 180; elevation = 22; zoom = 1; }
+ preview sidewalk_eye { camera = perspective; azimuth = 45; elevation = 8; zoom = 2; }
+ boulevard spine {
+ from = (0, -320); to = (0, 320); lanes = 8; median = planted; sidewalk_width = 5.5;
+ crossings = [120,320,520]; frontage_setback = 1.5;
+ streetwall { podiums = [concourse, foyer]; variants = [storey.inset, storey.center, storey.outset]; crown = attic; floors = (20, 40); }
+ }
+ }`,
+    file,
+  );
+  const { structures, trees } = resolveWorldStructures(unit, file, readBlock);
+  return { unit, options: { structures, trees, file } };
+};

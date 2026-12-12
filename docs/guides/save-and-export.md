@@ -9,9 +9,9 @@ WAV, OGG and ZIP files can be rebuilt and do not replace source backups.
 From the extracted starter folder:
 
 ```sh
-npx --no-install ashfox build assets/models/fox/fox.ashfox --json
-npx --no-install ashfox build assets/sprites/sword.ashfox --json
-npx --no-install ashfox build assets/sounds/claw_hit.ashfox --json
+npx --no-install ashfox build assets/models/tideline_heron.ashfox --json
+npx --no-install ashfox build assets/sprites/wayfinder_dial.ashfox --json
+npx --no-install ashfox build assets/sounds/glass_chime.ashfox --json
 ```
 
 Target formats and adapters are declared in `.ashfox` `outputs { ... }` blocks

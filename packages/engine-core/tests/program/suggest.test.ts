@@ -91,15 +91,15 @@ assert.equal(docsHint('model'), "Hint: run 'ashfox docs model'");
   assert.ok(parsed.diagnostics.some((d) => d.hint === "Hint: run 'ashfox docs rig'"));
 }
 {
-  const lanternPath = path.resolve(
+  const heronPath = path.resolve(
     __dirname,
-    '../../../../showcase/assets/models/wall_lantern.ashfox',
+    '../../../../showcase/assets/models/tideline_heron.ashfox',
   );
-  const baseLantern = fs.readFileSync(lanternPath, 'utf8');
-  const geomBad = baseLantern.replace('cube backplate {', 'cube backplate { miror = true;');
+  const baseHeron = fs.readFileSync(heronPath, 'utf8');
+  const geomBad = baseHeron.replace('cube tailfan {', 'cube tailfan { miror = true;');
   const geomRes = compileDirectoryWorkspace(
-    singleEntryConfig('wall_lantern', 'models', 'wall_lantern.ashfox'),
-    [{ path: 'assets/models/wall_lantern.ashfox', source: geomBad }],
+    singleEntryConfig('tideline_heron', 'models', 'tideline_heron.ashfox'),
+    [{ path: 'assets/models/tideline_heron.ashfox', source: geomBad }],
     stdLibs,
   );
   assert.equal(geomRes.ok, false);
@@ -110,13 +110,10 @@ assert.equal(docsHint('model'), "Hint: run 'ashfox docs model'");
     assert.equal(geomDiag.hint, "Hint: run 'ashfox docs model'");
   }
 
-  const motionBad = baseLantern.replace(
-    'settings {',
-    'motion idle for prop.LanternRig {\n    duration = 1s;\n    fps = 24;\n    loop = looop;\n  }\n  motions = [idle];\n  settings {',
-  );
+  const motionBad = baseHeron.replace('loop = loop;', 'loop = looop;');
   const motionRes = compileDirectoryWorkspace(
-    singleEntryConfig('wall_lantern', 'models', 'wall_lantern.ashfox'),
-    [{ path: 'assets/models/wall_lantern.ashfox', source: motionBad }],
+    singleEntryConfig('tideline_heron', 'models', 'tideline_heron.ashfox'),
+    [{ path: 'assets/models/tideline_heron.ashfox', source: motionBad }],
     stdLibs,
   );
   assert.equal(motionRes.ok, false);
@@ -127,13 +124,13 @@ assert.equal(docsHint('model'), "Hint: run 'ashfox docs model'");
     assert.equal(motionDiag.hint, "Hint: run 'ashfox docs animation'");
   }
 
-  const surfaceBad = baseLantern.replace(
+  const surfaceBad = baseHeron.replace(
     'density = 2;',
     'density = 2;\n      render_mode = emssive;',
   );
   const surfaceRes = compileDirectoryWorkspace(
-    singleEntryConfig('wall_lantern', 'models', 'wall_lantern.ashfox'),
-    [{ path: 'assets/models/wall_lantern.ashfox', source: surfaceBad }],
+    singleEntryConfig('tideline_heron', 'models', 'tideline_heron.ashfox'),
+    [{ path: 'assets/models/tideline_heron.ashfox', source: surfaceBad }],
     stdLibs,
   );
   assert.equal(surfaceRes.ok, false);
@@ -271,15 +268,15 @@ assert.equal(docsHint('model'), "Hint: run 'ashfox docs model'");
   assert.ok(ikBad.diagnostics.some((d) => d.hint === "Hint: run 'ashfox docs animation'"));
 }
 {
-  const lanternPath = path.resolve(
+  const heronPath = path.resolve(
     __dirname,
-    '../../../../showcase/assets/models/wall_lantern.ashfox',
+    '../../../../showcase/assets/models/tideline_heron.ashfox',
   );
-  const baseLantern = fs.readFileSync(lanternPath, 'utf8');
-  const pbrBad = baseLantern.replace('density = 2;', 'density = 2;\n      roughness = 2;');
+  const baseHeron = fs.readFileSync(heronPath, 'utf8');
+  const pbrBad = baseHeron.replace('density = 2;', 'density = 2;\n      roughness = 2;');
   const pbrRes = compileDirectoryWorkspace(
-    singleEntryConfig('wall_lantern', 'models', 'wall_lantern.ashfox'),
-    [{ path: 'assets/models/wall_lantern.ashfox', source: pbrBad }],
+    singleEntryConfig('tideline_heron', 'models', 'tideline_heron.ashfox'),
+    [{ path: 'assets/models/tideline_heron.ashfox', source: pbrBad }],
     stdLibs,
   );
   assert.equal(pbrRes.ok, false);

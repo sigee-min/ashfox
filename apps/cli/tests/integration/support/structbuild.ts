@@ -25,11 +25,11 @@ const assertPackStructures = (zipPath: string, expected: number): void => {
 
 /**
  * Builds round-robin part `index` of `total` of the showcase structures: their structure
- * exports (GLB + NBT) and their voxel_game pack assets, sliced from the showcase manifest.
+ * exports (GLB + NBT) and their coastal_gallery pack assets, sliced from the showcase manifest.
  */
 export const testStructureBuildPart = (index: number, total: number): void => {
   const structures = showcasePackageEntries('structures');
-  assert.ok(structures.includes('structures/tavern'), 'tavern carries the NBT and GLB checks');
+  assert.ok(structures.length >= total);
   const seeds = roundRobinPart(structures, index, total);
   const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-structbuild-cli-'));
   try {
@@ -42,17 +42,27 @@ export const testStructureBuildPart = (index: number, total: number): void => {
 
 const buildStructures = (wsDir: string, seeds: readonly string[]): void => {
   // Build only what this case asserts: the structure exports and the structure assets of the
-  // voxel_game pack. The whole-showcase build belongs to the products oracle and the
+  // coastal_gallery pack. The whole-showcase build belongs to the products oracle and the
   // showcase check to structure.test.ts and its split units.
   const cfgPath = materializeShowcaseSlice(wsDir, seeds);
   const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
-    exports: { name: string; entry: { packageName: string } }[];
+    exports: { name: string; entry: { packageName: string }; format: string; directory: string }[];
     packs: { name: string; assets: { id: string }[] }[];
   };
   cfg.packs = cfg.packs
-    .filter((p) => p.name === 'voxel_game')
-    .map((p) => ({ ...p, assets: p.assets.filter((a) => a.id.startsWith('structure.')) }));
+    .filter((p) => p.name === 'coastal_gallery')
+    .map((p) => ({ ...p, assets: p.assets.filter((a) => a.id.startsWith('structures.')) }));
   cfg.exports = cfg.exports.filter((e) => e.entry.packageName === 'structures');
+  // Exercise the alternative NBT output only in the temporary slice.
+  const structures = [...cfg.exports];
+  cfg.exports.push(
+    ...structures.map((e) => ({
+      ...e,
+      name: e.name + '_nbt',
+      directory: e.directory + '_nbt',
+      format: 'java_structure',
+    })),
+  );
   fs.writeFileSync(cfgPath, `${JSON.stringify(cfg, null, 2)}\n`);
   const built = runJson('build', cfgPath, '--json').result;
   const checkBundle = runCli('check', path.join(wsDir, 'dist/build'));
@@ -65,21 +75,28 @@ const buildStructures = (wsDir: string, seeds: readonly string[]): void => {
   );
 
   const packAssets = cfg.packs.flatMap((p) => p.assets).length;
-  if (packAssets > 0) {
-    const packExp = built.exports.find((e: { id: string }) => e.id === 'voxel_game');
-    assert.ok(packExp);
-    assertPackStructures(path.join(packExp.directory, 'voxel_game.zip'), packAssets);
+  assert.equal(packAssets, seeds.length);
+  const packExp = built.exports.find((e: { id: string }) => e.id === 'coastal_gallery');
+  assert.ok(packExp);
+  assertPackStructures(path.join(packExp.directory, 'coastal_gallery.zip'), packAssets);
+  for (const { name } of structures) {
+    const nbtExp = built.exports.find((e: { id: string }) => e.id === name + '_nbt');
+    const glbExp = built.exports.find((e: { id: string }) => e.id === name);
+    assert.ok(nbtExp && glbExp);
+    assertStructureOutputs(nbtExp, glbExp);
   }
-  if (!seeds.includes('structures/tavern')) return;
-  const nbtExp = built.exports.find((e: { id: string }) => e.id === 'tavern_nbt');
-  const glbExp = built.exports.find((e: { id: string }) => e.id === 'tavern');
-  assert.ok(nbtExp && glbExp);
+};
 
+interface Output {
+  id: string;
+  directory: string;
+}
+const assertStructureOutputs = (nbtExp: Output, glbExp: Output): void => {
   const decoded = decodeStructureNbt(
     fs.readFileSync(path.join(nbtExp.directory, `${nbtExp.id}.nbt`)),
   );
   assert.equal(decoded.dataVersion, 3955);
-  assert.deepEqual(decoded.size, [19, 22, 17]);
+  assert.ok(decoded.size.every((n) => n > 0));
   assert.ok(decoded.palette.some((entry) => entry.Name === 'minecraft:jigsaw'));
   assert.ok(decoded.palette.some((entry) => entry.Name === 'minecraft:lantern'));
 
@@ -92,6 +109,10 @@ const buildStructures = (wsDir: string, seeds: readonly string[]): void => {
     fs.readFileSync(path.join(glbExp.directory, `${glbExp.id}.structure.json`), 'utf8'),
   );
   assert.ok(Array.isArray(playableMeta.colliders) && playableMeta.colliders.length > 0);
-  assert.ok(Array.isArray(playableMeta.zones) && playableMeta.zones.length >= 2);
+  assert.ok(Array.isArray(playableMeta.zones));
+  assert.deepEqual(
+    playableMeta.zones.map((zone: { id: string }) => zone.id),
+    glbExp.id === 'cliff_archive' ? ['gallery', 'scriptorium'] : ['gallery'],
+  );
   assert.ok(Array.isArray(playableMeta.lights) && playableMeta.lights.length > 0);
 };

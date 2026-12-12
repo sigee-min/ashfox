@@ -1,14 +1,43 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { decodePngBytesRgba } from '@ashfox/engine-core';
 
 /* Shared CLI render + frame metrics for the #345 catalog tree capture units. */
 
-const root = path.resolve(__dirname, '../../../../..');
+import type { TreeSpeciesId } from '../../../../../packages/engine-core/src/compiler/world/treeCatalog';
+import { treeSource } from '../../../../../packages/engine-core/tests/support/stamps';
 
-/** A showcase source path by repository-relative path. */
-export const showcasePath = (rel: string): string => path.join(root, 'showcase/assets', rel);
+export const writeTree = (temp: string, id: TreeSpeciesId) => {
+  const file = path.join(temp, id + '.ashfox');
+  fs.writeFileSync(file, treeSource(id));
+  return file;
+};
+
+export const writeGrove = (temp: string, alpine: boolean) => {
+  const species: TreeSpeciesId[] = alpine
+    ? ['norway_spruce']
+    : ['blossom_maple', 'english_oak', 'norway_spruce'];
+  const name = alpine ? 'ridgeline' : 'grove';
+  const file = path.join(temp, name + '.ashfox');
+  for (const id of species) writeTree(temp, id);
+  fs.writeFileSync(
+    file,
+    `ashfox 1
+ world ${name} {
+ ${species.map((id) => `import "./${id}.ashfox" as ${id};`).join('\n')}
+ terrain { size = 128u; chunk_size = 64u; seed = 26; edge = landlocked; sea_level = 0; hydrology { rivers = 0; lakes = false; } }
+ look { preset = sunlit_voxel; sun_elevation = 42deg; sun_azimuth = 220deg; }
+ region hill { landform = continent; at = (0,0); radius = 92; elevation = 14; climate = temperate; blend = 12; ruggedness = 0.04; }
+ ${alpine ? 'region ridge { landform = ridged_spire; at = (-12,-20); radius = 46; elevation = 46; climate = tundra; blend = 20; ruggedness = 0.15; }' : ''}
+ ${species.map((id) => `scatter stand_${id} { asset = ${id}; biome = any; density = ${alpine ? 1 : 0.32}; min_spacing = 8; avoid = [settlements, roads, water]; }`).join('\n')}
+ preview canopy { camera = perspective; position = (0, ${alpine ? 34 : 35}, 48); target = (0, ${alpine ? 44 : 39}, 0); width = 960; height = 600; }
+ }`,
+  );
+  return file;
+};
+
 const cli = path.join(__dirname, '../../../dist/ashfox.cjs');
 const RENDER_TIMEOUT_MS = 120_000;
 

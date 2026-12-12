@@ -47,8 +47,8 @@ const testCliHints = (temp: string): void => {
 const testGaplessOggLoop = async (temp: string): Promise<void> => {
   const loopDir = path.join(temp, 'ogg-loop');
   fs.mkdirSync(loopDir, { recursive: true });
-  const soundPath = path.join(loopDir, 'fire_loop.ashfox');
-  fs.copyFileSync(path.join(root, 'showcase/assets/sounds/fire_loop.ashfox'), soundPath);
+  const soundPath = path.join(loopDir, 'wind_tunnel.ashfox');
+  fs.copyFileSync(path.join(root, 'showcase/assets/sounds/wind_tunnel.ashfox'), soundPath);
   const baseConfig = readSnapshot(soundPath).config;
   const configPath = path.join(loopDir, '.ashfoxworkspace');
   fs.writeFileSync(
@@ -65,7 +65,7 @@ const testGaplessOggLoop = async (temp: string): Promise<void> => {
           unitsPerMeter: 16,
           pixelsPerUnit: 16,
           spriteFilter: 'nearest',
-          assets: [{ id: 'sfx.fire', source: 'fire_loop', path: 'sounds/fire' }],
+          assets: [{ id: 'sfx.fire', source: 'wind_tunnel', path: 'sounds/fire' }],
         },
       ],
     }),
@@ -83,13 +83,13 @@ const testGaplessOggLoop = async (temp: string): Promise<void> => {
     assert.equal(variant.sampleRate, 48000);
     assert.equal(variant.playback.kind, 'loop');
     assert.equal(variant.playback.kind === 'loop' ? variant.playback.startFrame : -1, 0);
-    assert.equal(variant.playback.kind === 'loop' ? variant.playback.endFrame : -1, 111360);
+    assert.equal(variant.playback.kind === 'loop' ? variant.playback.endFrame : -1, 174720);
     const oggBytes = fs.readFileSync(
       path.join(envelope.result.bundlePath, 'assets/game/game-assets', variant.file),
     );
     const comments = readVorbisComments(oggBytes);
     assert.equal(comments.LOOPSTART, '0');
-    assert.equal(comments.LOOPLENGTH, '111360');
+    assert.equal(comments.LOOPLENGTH, '174720');
     const decoded = await decodeVorbis(oggBytes);
     assert.equal(decoded.channels, variant.channels);
     assert.ok(decoded.samples.length > 0);
@@ -121,8 +121,8 @@ const waitForUrl = (child: ReturnType<typeof spawn>): Promise<string> =>
 const testDevWatchAndInspect = async (temp: string): Promise<void> => {
   const devDir = path.join(temp, 'dev-watch');
   fs.mkdirSync(devDir, { recursive: true });
-  const modelPath = path.join(devDir, 'wall_lantern.ashfox');
-  fs.copyFileSync(path.join(root, 'showcase/assets/models/wall_lantern.ashfox'), modelPath);
+  const modelPath = path.join(devDir, 'tideline_heron.ashfox');
+  fs.copyFileSync(path.join(root, 'showcase/assets/models/tideline_heron.ashfox'), modelPath);
   const child = spawn(process.execPath, [cli, 'dev', modelPath, '--port', '0', '--no-open'], {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -157,7 +157,7 @@ const testDevWatchAndInspect = async (temp: string): Promise<void> => {
         dims?: readonly number[];
       }[];
     };
-    assert.ok(inspectJson.refs.some((r) => r.sourceRef.includes('wall_lantern.ashfox:')));
+    assert.ok(inspectJson.refs.some((r) => r.sourceRef.includes('tideline_heron.ashfox:')));
     assert.ok(inspectJson.refs.some((r) => Boolean(r.position && r.dims)));
 
     const sseAbort = new AbortController();
@@ -267,7 +267,7 @@ const readDevAuditScore = async (entry: string): Promise<number | null> => {
       entry: string;
       auditScore: number | null;
     };
-    assert.equal(state.entry, 'wall_lantern');
+    assert.equal(state.entry, 'tideline_heron');
     return state.auditScore;
   } finally {
     await new Promise<void>((resolve) => {
@@ -281,8 +281,8 @@ const testDevSelectedAuditScore = async (temp: string): Promise<void> => {
   const devDir = path.join(temp, 'dev-select');
   fs.mkdirSync(path.join(devDir, 'assets/models'), { recursive: true });
   fs.mkdirSync(path.join(devDir, 'assets/structures'), { recursive: true });
-  const modelPath = path.join(devDir, 'assets/models/wall_lantern.ashfox');
-  fs.copyFileSync(path.join(root, 'showcase/assets/models/wall_lantern.ashfox'), modelPath);
+  const modelPath = path.join(devDir, 'assets/models/tideline_heron.ashfox');
+  fs.copyFileSync(path.join(root, 'showcase/assets/models/tideline_heron.ashfox'), modelPath);
   fs.writeFileSync(
     path.join(devDir, 'assets/structures/stone_pad.ashfox'),
     'ashfox 1\nstructure stone_pad {\n  size = (5b, 3b, 5b);\n  data_version = 3955;\n' +
@@ -306,7 +306,10 @@ const testDevSelectedAuditScore = async (temp: string): Promise<void> => {
       format: 'ashfox-workspace',
       version: 2,
       name: 'dev_select',
-      packages: [pkg('models', 'models', 'wall_lantern'), pkg('builds', 'structures', 'stone_pad')],
+      packages: [
+        pkg('models', 'models', 'tideline_heron'),
+        pkg('builds', 'structures', 'stone_pad'),
+      ],
       include: ['assets/**/*.ashfox'],
       ignore: [],
       build: { directory: 'dist/build' },
@@ -325,7 +328,7 @@ const testDevSelectedAuditScore = async (temp: string): Promise<void> => {
 
   const standaloneDir = path.join(temp, 'dev-standalone');
   fs.mkdirSync(standaloneDir, { recursive: true });
-  const standalonePath = path.join(standaloneDir, 'wall_lantern.ashfox');
+  const standalonePath = path.join(standaloneDir, 'tideline_heron.ashfox');
   fs.copyFileSync(modelPath, standalonePath);
   const expected = await readDevAuditScore(standalonePath);
   assert.equal(typeof expected, 'number');
@@ -341,8 +344,8 @@ const main = async (): Promise<void> => {
     await testGaplessOggLoop(temp);
     await testDevWatchAndInspect(temp);
     Object.assign(globalThis, { ASHFOX_DEV_VIEWER_BUNDLE: '' });
-    const modelPath = path.join(temp, 'wall_lantern.ashfox');
-    fs.copyFileSync(path.join(root, 'showcase/assets/models/wall_lantern.ashfox'), modelPath);
+    const modelPath = path.join(temp, 'tideline_heron.ashfox');
+    fs.copyFileSync(path.join(root, 'showcase/assets/models/tideline_heron.ashfox'), modelPath);
     await testDevBrowserFailure(modelPath, path.join(temp, 'missing-browser'), [], /ENOENT/);
     await testDevBrowserFailure(
       modelPath,

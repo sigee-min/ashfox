@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
+import { skyline, skylineSource } from '../support/highrise';
 
 const gltfValidator = require('gltf-validator') as {
   validateBytes(
@@ -44,17 +43,10 @@ import { testWorldAmbience, testWorldAmbient, testWorldLook } from '../support/l
 import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
 import { parseGlb } from './blockglb';
 
-const STRUCT_DIR = path.resolve(__dirname, '../../../../showcase/assets/structures');
-const MODERN_STRUCTS = [
-  'modern_corner_cafe',
-  'modern_alley_shophouse',
-  'modern_midrise_mixed',
-  'modern_office_tower',
-  'modern_transit_hub',
-] as const;
+const MODERN_STRUCTS = Object.keys(skyline) as (keyof typeof skyline)[];
 
 const run = async (): Promise<void> => {
-  // 1. All 5 modular modern_*.ashfox structures compile deterministically & pass Khronos glTF.
+  // 1. All 5 modular skyline structures compile deterministically & pass Khronos glTF.
   const compiledByName = new Map<
     string,
     {
@@ -63,8 +55,8 @@ const run = async (): Promise<void> => {
     }
   >();
   for (const name of MODERN_STRUCTS) {
-    const file = path.join(STRUCT_DIR, `${name}.ashfox`);
-    const src = fs.readFileSync(file, 'utf8');
+    const file = `${name}.ashfox`;
+    const src = skylineSource(name);
     const ast = parseStructureSource(src, file);
     const resolve = (_owner: string, specifier: string) => specifier;
     const a = compileStructureUnits(file, new Map([[file, ast]]), {}, resolve);
@@ -82,9 +74,9 @@ const run = async (): Promise<void> => {
 
   // Verify stepped height progression across the 5 modular structures.
   const h = (n: (typeof MODERN_STRUCTS)[number]) => compiledByName.get(n)!.product.grid.size[1];
-  assert.ok(h('modern_office_tower') > h('modern_midrise_mixed'), 'tower > midrise');
-  assert.ok(h('modern_midrise_mixed') > h('modern_corner_cafe'), 'midrise > corner cafe');
-  assert.ok(h('modern_midrise_mixed') > h('modern_alley_shophouse'), 'midrise > alley shophouse');
+  assert.ok(h('offices') > h('suites'), 'tower > midrise');
+  assert.ok(h('suites') > h('kiosk'), 'midrise > corner cafe');
+  assert.ok(h('suites') > h('deli'), 'midrise > alley shophouse');
 
   // 2. Mixed skyline zoning & role profiles for modern_urban vs medieval_town.
   const flatEnv = {
@@ -155,11 +147,7 @@ const run = async (): Promise<void> => {
   const urbanWorldSrc = `ashfox 1
 world modern_skyline_probe {
 ${VILLAGE_TREE_IMPORTS}
-  import "../structures/modern_transit_hub.ashfox" as modern_transit_hub;
-  import "../structures/modern_office_tower.ashfox" as modern_office_tower;
-  import "../structures/modern_midrise_mixed.ashfox" as modern_midrise_mixed;
-  import "../structures/modern_corner_cafe.ashfox" as modern_corner_cafe;
-  import "../structures/modern_alley_shophouse.ashfox" as modern_alley_shophouse;
+  ${MODERN_STRUCTS.map((id) => `import "../structures/${id}.ashfox" as ${id};`).join('\n')}
   terrain { size = 128u; chunk_size = 64u; seed = 41; sea_level = 0; ocean_floor = -12; hydrology { rivers = 0; lakes = false; } }
   look { preset = modern_daylight; }
   region downtown { landform = continent; at = (0, 0); radius = 64; elevation = 12; climate = temperate; blend = 8; ruggedness = 0.05; }
@@ -169,11 +157,11 @@ ${VILLAGE_TREE_IMPORTS}
     plan = grid;
     palette = concrete_glass;
     buildings {
-      modern_transit_hub as hub;
-      modern_office_tower as tower_a;
-      modern_midrise_mixed as midrise_a;
-      modern_corner_cafe as cafe_a;
-      modern_alley_shophouse as alley_a;
+      station as hub;
+      offices as tower_a;
+      suites as midrise_a;
+      kiosk as cafe_a;
+      deli as alley_a;
     }
   }
 }`;

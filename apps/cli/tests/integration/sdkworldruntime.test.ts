@@ -16,7 +16,7 @@ const checkWorldRuntime = async (packDir: string, sdkDir: string, manifest: any)
   });
   try {
     // The packed world entry resolves by id and loads its real horizon and chunk sidecars.
-    const world = await runtime.loadWorld('frostspire_basin');
+    const world = await runtime.loadWorld('lantern_harbor');
     const worldEntry = manifest.assets.find((a: { kind: string }) => a.kind === 'world');
     assert.equal(world.manifest.chunks.length, worldEntry.chunkCount);
     assert.equal(world.manifest.size, worldEntry.size);

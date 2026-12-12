@@ -1,0 +1,145 @@
+ashfox 1
+model orchard_automaton {
+  import "./finishes/orchard_automaton.ashfox" as inks;
+
+  export rig contract Rig {
+    joint root { parent = none; role = root; channels = rotation; }
+    joint chassis { parent = root; role = body; channels = rotation; }
+    joint dome { parent = chassis; role = head; channels = rotation; }
+    joint picker { parent = chassis; role = arm; channels = rotation; }
+    joint claw { parent = picker; role = arm; channels = rotation; }
+    joint basket_arm { parent = chassis; role = arm; channels = rotation; }
+  }
+
+  export skeleton Frame implements Rig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind chassis { parent_origin = (0u, 7u, 0u); }
+    bind dome { parent_origin = (0u, 8u, 0u); }
+    bind picker { parent_origin = (-5u, 6u, 0u); }
+    bind claw { parent_origin = (-2u, -6u, 0u); }
+    bind basket_arm { parent_origin = (5u, 6u, 0u); }
+  }
+
+  export component Form {
+    requires rig rigging: Rig;
+    requires surface finish: inks.Finish;
+    bind bone root to rigging.root;
+    bind bone chassis to rigging.chassis;
+    bind bone dome to rigging.dome;
+    bind bone picker to rigging.picker;
+    bind bone claw to rigging.claw;
+    bind bone basket_arm to rigging.basket_arm;
+    geometry {
+      bone root {
+        cube boot { origin = (-5u, 0u, -4u); size = (4u, 3u, 7u); surface = finish.boot; mirror_x = other_boot; pivot = (-3u, 1.5u, -0.5u); rotation = (0deg, 10deg, 0deg); }
+        cube shin { origin = (-4u, 3u, -1u); size = (2u, 4u, 2u); surface = finish.shin; mirror_x = other_shin; pivot = (-3u, 5u, 0u); rotation = (0deg, 0deg, 7deg); }
+        cube belt { origin = (-5u, 6u, -3u); size = (10u, 2u, 6u); surface = finish.belt; }
+        bone chassis {
+          cube tunic { origin = (-5u, 7u, -3u); size = (10u, 8u, 6u); surface = finish.tunic; }
+          cube collar { origin = (-6u, 14u, -4u); size = (12u, 1u, 8u); surface = finish.collar; }
+          cube bib { origin = (-3u, 9u, -4u); size = (6u, 4u, 1u); surface = finish.bib; }
+          cube heart { origin = (-1u, 10u, -5u); size = (2u, 2u, 1u); surface = finish.heart; pivot = (0u, 11u, -4.5u); rotation = (0deg, 0deg, 45deg); }
+          cube hamper { origin = (-5u, 7u, 3u); size = (10u, 5u, 5u); surface = finish.hamper; }
+          cube band { origin = (-6u, 11u, 3u); size = (12u, 1u, 6u); surface = finish.band; }
+          cube apple { origin = (-4u, 12u, 4u); size = (3u, 2u, 3u); surface = finish.apple; mirror_x = other_apple; pivot = (-2.5u, 13u, 5.5u); rotation = (12deg, 14deg, 0deg); }
+          bone dome {
+            cube hood { origin = (-4u, 15u, -3u); size = (8u, 6u, 6u); surface = finish.hood; }
+            cube visor { origin = (-3u, 16u, -4u); size = (6u, 3u, 1u); surface = finish.visor; }
+            cube lens { origin = (-2.5u, 16.5u, -5u); size = (2u, 2u, 1u); surface = finish.lens; mirror_x = other_lens; }
+            cube stalk { origin = (0u, 21u, 0u); size = (1u, 4u, 1u); surface = finish.stalk; pivot = (0.5u, 22.5u, 0.5u); rotation = (-16deg, 0deg, 0deg); }
+            cube leaf { origin = (-4u, 22u, -1u); size = (5u, 1u, 3u); surface = finish.leaf; pivot = (-1.5u, 22.5u, 0.5u); rotation = (24deg, 0deg, 0deg); }
+          }
+          bone picker {
+            cube socket { origin = (-8u, 11u, -2u); size = (4u, 4u, 4u); surface = finish.socket; pivot = (-6u, 13u, 0u); rotation = (0deg, 0deg, 12deg); }
+            cube shaft { origin = (-8u, 6u, -1u); size = (2u, 6u, 2u); surface = finish.shaft; pivot = (-7.0u, 9.0u, 0.0u); rotation = (-15deg, 0deg, 0deg); }
+            bone claw {
+              cube palm { origin = (-9u, 5u, -2u); size = (4u, 2u, 4u); surface = finish.palm; }
+              cube fang { origin = (-9u, 2u, -1u); size = (1u, 4u, 2u); surface = finish.fang; pivot = (-8.5u, 4u, 0u); rotation = (0deg, 0deg, -12deg); }
+              cube thumb { origin = (-6u, 2u, -1u); size = (1u, 4u, 2u); surface = finish.thumb; pivot = (-5.5u, 4u, 0u); rotation = (0deg, 0deg, 12deg); }
+            }
+          }
+          bone basket_arm {
+            cube cuff { origin = (4u, 11u, -2u); size = (4u, 4u, 4u); surface = finish.cuff; pivot = (6u, 13u, 0u); rotation = (0deg, 0deg, -12deg); }
+            cube arm { origin = (6u, 6u, -1u); size = (2u, 6u, 2u); surface = finish.arm; pivot = (7u, 9u, 0u); rotation = (10deg, 0deg, 0deg); }
+            cube mitt { origin = (5u, 4u, -2u); size = (4u, 4u, 4u); surface = finish.mitt; pivot = (7u, 6u, 0u); rotation = (12deg, 0deg, -12deg); }
+          }
+        }
+      }
+    }
+  }
+
+  export motion harvest for Rig {
+    duration = 2s; fps = 24; loop = loop;
+    track chassis.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 0.5s = (-5deg, 12deg, 0deg) linear;
+      key 1s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (5deg, -12deg, 0deg) linear;
+      key 2s = (0deg, 0deg, 0deg) linear;
+    }
+    track dome.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 0.5s = (12deg, -22deg, 0deg) linear;
+      key 1s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (-12deg, 22deg, 0deg) linear;
+      key 2s = (0deg, 0deg, 0deg) linear;
+    }
+    track picker.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 0.5s = (39deg, 0deg, -18deg) linear;
+      key 1s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (-39deg, 0deg, 18deg) linear;
+      key 2s = (0deg, 0deg, 0deg) linear;
+    }
+    track claw.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 0.5s = (22deg, 0deg, 0deg) linear;
+      key 1s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (-22deg, 0deg, 0deg) linear;
+      key 2s = (0deg, 0deg, 0deg) linear;
+    }
+    track basket_arm.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 0.5s = (-15deg, 0deg, 12deg) linear;
+      key 1s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (15deg, 0deg, -12deg) linear;
+      key 2s = (0deg, 0deg, 0deg) linear;
+    }
+  }
+
+  export motion idle for Rig {
+    duration = 3s; fps = 24; loop = loop;
+    track chassis.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (-2deg, 4deg, 0deg) linear;
+      key 3s = (0deg, 0deg, 0deg) linear;
+    }
+    track dome.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (4deg, -7deg, 0deg) linear;
+      key 3s = (0deg, 0deg, 0deg) linear;
+    }
+    track picker.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (13deg, 0deg, -6deg) linear;
+      key 3s = (0deg, 0deg, 0deg) linear;
+    }
+    track claw.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (7deg, 0deg, 0deg) linear;
+      key 3s = (0deg, 0deg, 0deg) linear;
+    }
+    track basket_arm.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (-5deg, 0deg, 4deg) linear;
+      key 3s = (0deg, 0deg, 0deg) linear;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; crowd = true; }
+  skeleton = Frame;
+  motions = [idle, harvest];
+  use Form as body { rigging = Rig; finish = inks.paint; }
+  preview portrait { clip = "harvest"; time = 0.5; azimuth = 36; elevation = 18; }
+  preview movement { kind = gif; clip = "harvest"; }
+}

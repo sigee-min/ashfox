@@ -1,31 +1,15 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
+
 import { evaluateAssetQuality, type AuditReport } from '../../src';
 import { compileDirectoryWorkspace } from '../support/camera';
 import {
   compileDirectoryDiskCached,
   loadStdLibsCached,
   sliceShowcaseWorkspaceCached,
+  showcaseEntryNames,
 } from '../support/showcasecache';
 
-const repoRoot = path.resolve(__dirname, '../../../..');
 const stdLibs = loadStdLibsCached();
-
-const loadWorkspaceFiles = (dir: string, rootDir = dir): { path: string; source: string }[] => {
-  const out: { path: string; source: string }[] = [];
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const abs = path.join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...loadWorkspaceFiles(abs, rootDir));
-    else if (entry.name.endsWith('.ashfox')) {
-      out.push({
-        path: path.relative(rootDir, abs).replace(/\\/g, '/'),
-        source: fs.readFileSync(abs, 'utf8'),
-      });
-    }
-  }
-  return out;
-};
 
 const makeWorkspaceConfig = (
   name: string,
@@ -57,26 +41,6 @@ const makeWorkspaceConfig = (
     exports: [],
   });
 
-const evaluateRepoAsset = (entryRelPath: string, workspaceDir?: string): AuditReport => {
-  const absEntry = path.join(repoRoot, entryRelPath);
-  const absDir = workspaceDir ? path.join(repoRoot, workspaceDir) : path.dirname(absEntry);
-  const entry = path.relative(absDir, absEntry).replace(/\\/g, '/');
-  const rawFiles = workspaceDir
-    ? loadWorkspaceFiles(absDir)
-    : [{ path: entry, source: fs.readFileSync(absEntry, 'utf8') }];
-  const pkgFiles = rawFiles.map((f) => ({ path: `assets/models/${f.path}`, source: f.source }));
-  const entryMatch = rawFiles.find((f) => f.path === entry)?.source.match(/\bmodel\s+(\S+)/u);
-  const assetName = entryMatch?.[1] ?? path.basename(entry, '.ashfox');
-  const compiled = compileDirectoryDiskCached(
-    makeWorkspaceConfig(assetName, entry, rawFiles),
-    pkgFiles,
-    stdLibs,
-  );
-  const product = compiled.products.find((p) => p.kind === 'model');
-  assert.ok(product && product.kind === 'model', `No model product for ${entryRelPath}`);
-  return evaluateAssetQuality({ model: product.model, telemetry: product.telemetry });
-};
-
 const evaluateInline = (source: string): AuditReport => {
   const entryMatch = source.match(/\bmodel\s+(\S+)/u);
   const name = entryMatch?.[1] ?? 'inline';
@@ -103,11 +67,24 @@ const metricScore = (report: AuditReport, id: string) => {
 };
 
 const assertCrateSize = (body: number): void => {
-  const source = fs
-    .readFileSync(path.join(repoRoot, 'showcase/assets/models/farm_crate.ashfox'), 'utf8')
-    .replace('use prop.WoodenCrate as crate', `use prop.WoodenCrate(body = ${body}u) as crate`);
+  const source = `ashfox 1
+model stacked {
+  import "std/model/prop/yard_farm" as prop;
+  surface timber: prop.YardCrateSurface {
+    material = opaque;
+    texture atlas {
+      density = 2; background = bg; background_alpha = 255;
+      palette { bg = #231938; wood = ramp(#784037, warm); brass = ramp(#bf8530, metal); }
+      chart stave box { fill = wood; }
+      chart band box { fill = brass; }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.YardPropSkeleton;
+  use prop.WoodenCrate(body = ${body}u) as crate { skeleton = prop.YardPropRig; skin = timber; }
+}`;
   const compiled = compileDirectoryDiskCached(
-    makeWorkspaceConfig('farm_crate', 'main.ashfox', [{ path: 'main.ashfox' }]),
+    makeWorkspaceConfig('stacked', 'main.ashfox', [{ path: 'main.ashfox' }]),
     [{ path: 'assets/models/main.ashfox', source }],
     stdLibs,
   );
@@ -138,42 +115,13 @@ const assertCrateSize = (body: number): void => {
 
 for (const size of [1, 2, 3, 4, 7, 10]) assertCrateSize(size);
 
-const recoveredProps = sliceShowcaseWorkspaceCached({
-  models: [
-    'farm_crate',
-    'village_crates',
-    'village_barrels',
-    'barrel_stack',
-    'split_firewood',
-    'village_woodpile',
-    'village',
-    'urban_trash_bin',
-    'vending_machine',
-    'knight_plate_gauntlet_l',
-    'knight_plate_gauntlet_r',
-    'war_barding_leg_fl',
-    'war_barding_peytral',
-    'ac_outdoor_unit',
-    'alley_dumpster',
-    'hand_bomb',
-    'knight_plate_cuirass',
-    'knight_plate_sabaton_l',
-    'knight_plate_sabaton_r',
-    'market_signboard',
-    'modern_planter',
-    'raider_shield',
-    'village_bench',
-    'war_barding_leg_bl',
-    'war_barding_leg_br',
-    'war_barding_leg_fr',
-  ],
-});
-for (const product of recoveredProps.products) {
+const gallery = sliceShowcaseWorkspaceCached({ models: showcaseEntryNames('models') });
+const props = new Map<string, AuditReport>();
+for (const product of gallery.products) {
   assert.equal(product.kind, 'model');
-  const report = evaluateAssetQuality({ model: product.model, telemetry: product.telemetry });
-  assert.ok(report.passed, `${product.entry.entryName} scored ${report.score}`);
+  const report = evaluateAssetQuality(product);
+  if (report.profile === 'prop') props.set(product.entry.entryName, report);
 }
-
 const minRig = `  rig contract R {
     handedness = right;
     frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
@@ -304,21 +252,16 @@ const boxyProp = evaluateInline(
 assert.equal(boxyProp.profile, 'prop');
 assert.equal(metricScore(boxyProp, 'form.silhouette').score, 0);
 
-const lantern = evaluateRepoAsset('showcase/assets/models/wall_lantern.ashfox');
-assert.equal(lantern.profile, 'prop');
-assert.equal(lantern.passed, true);
-assert.ok(lantern.score >= 85, `expected lantern >= 85, got ${lantern.score}`);
-
-const chest = evaluateRepoAsset('showcase/assets/models/treasure_chest.ashfox');
-assert.equal(chest.profile, 'prop');
-assert.equal(chest.passed, true);
-assert.ok(chest.score >= 85, `expected treasure_chest >= 85, got ${chest.score}`);
-// The filled rasterizer measures true breakup under the unchanged rubric:
-// compact crafted props receive partial credit, not false interior perimeter.
-const lanternSil = metricScore(lantern, 'form.silhouette');
-const chestSil = metricScore(chest, 'form.silhouette');
-assert.equal(lanternSil.score, 6.04);
-assert.equal(chestSil.score, 4.5);
+// Filled silhouettes receive partial credit for real edges and open space.
+for (const [name, score] of [
+  ['clockwork_tram', 8.21],
+  ['orchard_automaton', 4.8],
+] as const) {
+  const report = props.get(name);
+  assert.ok(report?.passed, name);
+  assert.ok(report.score >= 85, name);
+  assert.equal(metricScore(report, 'form.silhouette').score, score, name);
+}
 
 const asymProp = evaluateInline(asymmetricPropSource);
 assert.equal(asymProp.profile, 'prop');
@@ -343,6 +286,4 @@ assert.ok(
   'over-patterned block (>68% pre-grain delta) should report overly-busy deduction',
 );
 
-console.log(
-  `profiles ok: block=${calmSampleBlock.score} lantern=${lantern.score} chest=${chest.score}`,
-);
+console.log(`profiles ok: block=${calmSampleBlock.score} props=${props.size}`);

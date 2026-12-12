@@ -17,10 +17,10 @@ const world = (id: string) => ({
 
 async function run() {
   const snapshot = makeWorldSnapshot('tiny_isle', SMALL_WORLD, ['urban_taxi']);
-  const taxi = snapshot.files.find((file) => file.path === 'assets/models/props/urban_taxi.ashfox');
+  const taxi = snapshot.files.find((file) => file.path.endsWith('/urban_taxi.ashfox'));
   assert.ok(taxi);
   // Keep the expanded variants under the inline declaration limit while retaining
-  // the showcase geometry, lamps and authored ambient occlusion.
+  // the imported marker geometry and its surface patterns.
   const source = taxi.source
     .replace(
       'model urban_taxi {',

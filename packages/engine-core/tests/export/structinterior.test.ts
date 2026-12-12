@@ -1,3 +1,4 @@
+import { compileTestModels } from '../support/propbundle';
 import assert from 'node:assert/strict';
 import {
   buildStructureGlbBytes,
@@ -16,7 +17,7 @@ import { getLayerLocal } from '../../src/export/targets/gltf/world/worldChunkVol
 import type { WorldStructureRef } from '../../src/compiler/world/contract';
 import { placementWorldPoint } from '../../src/compiler/world/footprint';
 import { makeTestChunkVolume } from '../support/chunkvolume';
-import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
+import { showcaseEntryNames, sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 import { VILLAGE_TREE_IMPORTS, testWorldTrees } from '../support/world';
 import { compileWithStdLook } from '../support/look';
 
@@ -72,13 +73,9 @@ const makeTestVolume = (
 ) => makeTestChunkVolume({ originX, originZ, n, minY, height });
 
 const testOrthogonalShellAndLosslessInteriorSplit = async (): Promise<void> => {
-  const compiled = sliceShowcaseWorkspaceCached({ models: ['palisade_wall', 'wall_lantern'] });
-  const uniqueModel = compiled.products.find(
-    (p) => p.kind === 'model' && p.entry.entryName === 'palisade_wall',
-  );
-  const repeatModel = compiled.products.find(
-    (p) => p.kind === 'model' && p.entry.entryName === 'wall_lantern',
-  );
+  const models = compileTestModels(['village_wall', 'wall_lantern']);
+  const uniqueModel = models.get('village_wall');
+  const repeatModel = models.get('wall_lantern');
   assert.ok(uniqueModel?.kind === 'model' && repeatModel?.kind === 'model');
 
   const src = `ashfox 1
@@ -243,18 +240,7 @@ ${VILLAGE_TREE_IMPORTS}
   );
 };
 
-const INTERIOR_STRUCTURES = [
-  'tavern',
-  'blacksmith',
-  'stone_chapel',
-  'watchtower',
-  'thatch_cottage',
-  'timber_house',
-  'hay_barn',
-  'dungeon_gate',
-  'mercenary_camp',
-];
-
+const INTERIOR_STRUCTURES = showcaseEntryNames('structures');
 const testShowcaseInteriorsInGlb = async (): Promise<void> => {
   const compiled = sliceShowcaseWorkspaceCached({ structures: INTERIOR_STRUCTURES });
   for (const name of INTERIOR_STRUCTURES) {

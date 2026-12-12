@@ -95,26 +95,26 @@ const verifyCreatedProject = async (execute, folder) => {
     ),
   );
   assert.equal(adapted.bundleHash, built.bundleHash);
-  const builtSword = JSON.parse(
-    await execute('build', 'created/assets/sprites/iron_sword.ashfox', '--json'),
+  const builtDial = JSON.parse(
+    await execute('build', 'created/assets/sprites/wayfinder_dial.ashfox', '--json'),
   ).result;
-  const swordExport = builtSword.exports.find((item) => item.id === 'items_iron_sword');
-  assert.ok(swordExport);
-  const png = fs.readFileSync(path.join(swordExport.directory, 'items_iron_sword.png'));
+  const dialExport = builtDial.exports.find((item) => item.id === 'items_wayfinder_dial');
+  assert.ok(dialExport);
+  const png = fs.readFileSync(path.join(dialExport.directory, 'items_wayfinder_dial.png'));
   assert.equal(png.subarray(1, 4).toString(), 'PNG');
-  await assert.rejects(execute('export', 'created/assets/sprites/iron_sword.ashfox'));
-  const checkedSword = JSON.parse(
-    (await execute('check', 'created/assets/sprites/iron_sword.ashfox', '--json')).toString(),
+  await assert.rejects(execute('export', 'created/assets/sprites/wayfinder_dial.ashfox'));
+  const checkedDial = JSON.parse(
+    (await execute('check', 'created/assets/sprites/wayfinder_dial.ashfox', '--json')).toString(),
   );
-  assert.equal(checkedSword.ok, true);
+  assert.equal(checkedDial.ok, true);
   assert.equal(JSON.parse(await execute('doctor', '--json')).ok, true);
 };
 
 const verifyStandaloneBuilds = async (execute) => {
   const cases = [
-    ['assets/models/wall_lantern.ashfox', 'wall_lantern.glb', 'glTF'],
-    ['assets/sprites/iron_sword.ashfox', 'iron_sword.png', '\x89PNG'],
-    ['assets/sounds/claw_hit.ashfox', 'claw_hit/base.wav', 'RIFF'],
+    ['assets/models/tideline_heron.ashfox', 'tideline_heron.glb', 'glTF'],
+    ['assets/sprites/wayfinder_dial.ashfox', 'wayfinder_dial.png', '\x89PNG'],
+    ['assets/sounds/glass_chime.ashfox', 'glass_chime/base.wav', 'RIFF'],
   ];
   for (const [source, artifact, magic] of cases) {
     const standaloneBuilt = JSON.parse(
