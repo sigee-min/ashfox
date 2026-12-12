@@ -2,6 +2,7 @@ import { compareText } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
 import { bakeClip } from '../../../animation/bake';
 import { hasLargeEulerStep } from '../../../animation/layerSample';
+import { MotionBakeBudgetError } from '../../../animation/schedule';
 import { MotionTimingError } from '../../../animation/timing';
 import {
   conjugateQuat,
@@ -302,6 +303,10 @@ export const bakeInstantiatedMotion = (
   try {
     baked = bakeClip(clipSpec);
   } catch (error) {
+    if (error instanceof MotionBakeBudgetError) {
+      addIssue(diagnostics, location, 'asset.motion-joint-sample-limit', error.message);
+      return null;
+    }
     if (!(error instanceof MotionTimingError)) throw error;
     addIssue(diagnostics, location, 'asset.motion-key-precision', error.message);
     return null;

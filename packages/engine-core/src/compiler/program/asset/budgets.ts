@@ -9,6 +9,7 @@ export const ASSET_BUDGET = Object.freeze({
   treeNodes: 16384,
   motionFps: 240,
   motionFrames: 300,
+  motionJointSamples: 65_536,
 });
 
 export const withinFrameBudget = (duration: AssetExactNumber, fps: AssetExactNumber): boolean =>
