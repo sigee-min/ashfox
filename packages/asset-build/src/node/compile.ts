@@ -191,7 +191,7 @@ export const checkNodeSnapshot = async (
 ): Promise<NodeCheckResult> => {
   const effectiveOptions = resolveBuildOptions(snapshot, options);
   const cache = createDiskCache(snapshot.root, 'node-check', effectiveOptions);
-  const plan = planWorkspaceExecution(snapshot, cache);
+  const plan = planWorkspaceExecution(snapshot, cache, [], effectiveOptions.settings);
   const { results, uncached } = partitionCheckEntries(plan.entries, cache);
   await runByWorkerKind(uncached, options, signal, (batch, pool, executor) =>
     batch[0]!.kind === 'sound'
@@ -203,7 +203,7 @@ export const checkNodeSnapshot = async (
           pool,
           executor.executeWorkerTask,
           signal,
-          effectiveOptions?.settings,
+          effectiveOptions.settings,
         ),
   );
   const ordered = [...plan.entries]
@@ -260,7 +260,7 @@ export const compileNodeBundle = async (
     ...(snapshot.config.sdk ?? []),
     ...(options?.sdk ?? []),
   ]);
-  const plan = planWorkspaceExecution(snapshot, cache, effectiveSdk);
+  const plan = planWorkspaceExecution(snapshot, cache, effectiveSdk, effectiveOptions.settings);
   const resolved = await resolvePlannedEntryBuilds(
     plan,
     toTargetSpecs(plan),
@@ -282,7 +282,7 @@ export const compileNodeBundle = async (
     toolchain,
     cache,
     signal,
-    effectiveOptions?.settings,
+    effectiveOptions.settings,
     worldAmbience,
   );
   const finalized = attachNodeBundleExtras(bundle, effectiveSdk, plan.hookSchemas);
