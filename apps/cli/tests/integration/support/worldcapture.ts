@@ -34,8 +34,6 @@ export interface WorldShot extends Omit<WorldObservationPayload, 'manifestUrl' |
   readonly withoutRain?: boolean;
 }
 
-const SHOT_BROWSERS = Math.max(1, Math.floor(os.availableParallelism() / 2));
-
 type Prepared = ReturnType<typeof prepare>;
 export type SharedViews = readonly [string, ...string[]];
 
@@ -233,34 +231,20 @@ export const startWorldCapture = async (file: string, views: SharedViews) => {
   }
 };
 
-/** Shots share the compile, but each lane owns its browser until every lane settles. */
+/** Keep a comparison pair in one WebGL context so the second still reuses the
+ * loaded world, NPC templates, textures and compiled shader programs. */
 const renderPlannedShots = async (
   planned: readonly WorldShot[],
   servers: Parameters<typeof renderShot>[2],
-  browsers: ChromeRenderer[],
+  browser: ChromeRenderer,
   auditLife: boolean,
   atlasAudit: boolean,
 ): Promise<Buffer[]> => {
-  const frames: Buffer[] = new Array(planned.length);
-  const lanes = Math.min(SHOT_BROWSERS, planned.length);
-  const settled = await Promise.allSettled(
-    Array.from({ length: lanes }, async (_, lane) => {
-      const browser = new ChromeRenderer();
-      browsers.push(browser);
-      await browser.start();
-      for (let i = lane; i < planned.length; i += lanes) {
-        frames[i] = await renderShot(
-          browser,
-          planned[i]!,
-          servers,
-          i === 0 && auditLife,
-          atlasAudit,
-        );
-      }
-    }),
-  );
-  const failure = settled.find((result) => result.status === 'rejected');
-  if (failure) throw failure.reason;
+  await browser.start();
+  const frames: Buffer[] = [];
+  for (const shot of planned) {
+    frames.push(await renderShot(browser, shot, servers, auditLife && !frames.length, atlasAudit));
+  }
   return frames;
 };
 
@@ -290,7 +274,7 @@ export const captureWorldFrames = async (
   bundled.catch(() => undefined);
   const globals = globalThis as typeof globalThis & { ASHFOX_OBSERVER_BUNDLE?: string };
   const previousBundle = globals.ASHFOX_OBSERVER_BUNDLE;
-  const browsers: ChromeRenderer[] = [];
+  const browser = new ChromeRenderer();
   const closers: (() => Promise<void>)[] = [];
   try {
     // The world compile builds its GLB bundle, so meshopt must be ready before it starts.
@@ -323,14 +307,14 @@ export const captureWorldFrames = async (
     return await renderPlannedShots(
       shots(prepared),
       servers,
-      browsers,
+      browser,
       options.lifeShadow === true,
       options.atlasAudit === true,
     );
   } finally {
     if (previousBundle === undefined) delete globals.ASHFOX_OBSERVER_BUNDLE;
     else globals.ASHFOX_OBSERVER_BUNDLE = previousBundle;
-    await Promise.all(browsers.map((browser) => browser.close()));
+    await browser.close();
     for (const close of closers) await close();
     await Promise.all(workers.map((worker) => worker.terminate()));
   }

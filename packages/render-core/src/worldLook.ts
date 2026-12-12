@@ -101,10 +101,12 @@ const intersectsRoof = (
 // the lower endpoint and either side of a chunk seam. Reject the whole streak if
 // its lowest point in any column falls under that column's roof.
 export const rainShelter = (world: RainPartition) => {
-  const chunks = new Map(
-    world.chunks.map((chunk) => [`${chunk.cx}_${chunk.cz}`, chunk.boxColliders]),
-  );
+  // Dry captures never need the shelter index.
+  const index = () =>
+    new Map(world.chunks.map((chunk) => [`${chunk.cx}_${chunk.cz}`, chunk.boxColliders]));
+  let chunks: ReturnType<typeof index> | undefined;
   return (x: number, y: number, z: number, dx: number, drop: number): boolean => {
+    chunks ??= index();
     const [first, cz] = wetShelterChunkAt(world, x, z);
     const [last] = wetShelterChunkAt(world, x + dx, z);
     for (let cx = first; cx <= last; cx++) {

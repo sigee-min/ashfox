@@ -141,6 +141,20 @@ interface CaptureHooks {
   readonly onRain?: (rain: THREE.LineSegments) => void;
 }
 
+// Three carries the last explicit material precision into subsequent program
+// lookups. A mediump post pass must not change the next still's world shaders.
+const pinWorldPrecision = (root: THREE.Object3D): void => {
+  const pin = (material: THREE.Material) => {
+    material.precision ??= 'highp';
+  };
+  root.traverse((object) => {
+    if (!('material' in object)) return;
+    const { material } = object;
+    if (Array.isArray(material)) material.forEach(pin);
+    else if (material instanceof THREE.Material) pin(material);
+  });
+};
+
 class ObservationWorld {
   private readonly stage = new ObservationStage();
   private readonly output = new ObservationOutput();
@@ -284,9 +298,10 @@ class ObservationWorld {
     first: boolean,
     onPrepared?: WorldPreparedHook,
   ): void {
-    if (first || onPrepared) this.output.bindRoot(this.root);
-    else if (!this.staticShadows && life.group.children.length > 0)
-      this.output.bindRoot(life.group);
+    const root = first || onPrepared ? this.root : life.group;
+    if (root === life.group && (this.staticShadows || !root.children.length)) return;
+    pinWorldPrecision(root);
+    this.output.bindRoot(root);
   }
 
   private prepareShadows(
