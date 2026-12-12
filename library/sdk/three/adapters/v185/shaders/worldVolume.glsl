@@ -164,6 +164,9 @@ void main() {
   float noise = texelFetch(tBlueNoise, noiseCell, 0).r;
   // Keep the spatial sample stable and cycle a short decorrelated substep.
   float jitter = 0.08 + 0.84 * noise + 0.12 * (fract(noise + uJitterPhase) - 0.5);
-  vec3 radiance = ashfoxVolumeSun(p, ray, len, jitter) + ashfoxVolumeHalos(p, ray, len);
+  // The sky already includes solar scattering. Only march rays that hit scene geometry.
+  float clearDepth = uVolumeReversedDepth ? 0.0 : 1.0;
+  vec3 radiance = ashfoxVolumeHalos(p, ray, len);
+  if (depth != clearDepth) radiance += ashfoxVolumeSun(p, ray, len, jitter);
   gl_FragColor = vec4(radiance, min(-endpoint.z, 65504.0));
 }
