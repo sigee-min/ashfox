@@ -119,6 +119,46 @@ assert.throws(() => describeBlockState('minecraft:bedrock'), /not in the structu
   assert.ok(lg > lr && lg > lb, 'leaves albedo must be green');
 }
 
+// One catalog of means fits. Touching the oldest entry protects it on overflow.
+{
+  const capacity = knownTileIds().length;
+  const stone = (seed: number) => tileMeanSrgb('stone', 300000 + seed);
+  const hot = stone(0);
+  const cold = stone(1);
+  assert.ok(hot && cold);
+  assert.notDeepEqual(hot, cold);
+  const invariant = tileMeanSrgb('smooth_stone', 0);
+  assert.ok(invariant);
+  for (let seed = 2; seed < capacity - 1; seed++) {
+    stone(seed);
+    assert.equal(tileMeanSrgb('smooth_stone', seed), invariant);
+  }
+  assert.throws(() => tileMeanSrgb('unlisted_opaline_tile', 0), /no semantics entry/);
+  assert.equal(stone(0), hot);
+  const late = stone(capacity - 1);
+  assert.equal(stone(capacity - 1), late);
+  assert.equal(stone(0), hot);
+  const rebuilt = stone(1);
+  assert.notEqual(rebuilt, cold);
+  assert.deepEqual(rebuilt, cold);
+  for (let seed = capacity; seed < 2 * capacity; seed++) stone(seed);
+  assert.notEqual(stone(0), hot);
+  assert.deepEqual(stone(0), hot);
+}
+
+// An authored palette name resolves through the same catalog as any other structure.
+{
+  const source = structureWith('    opaline = "minecraft:stone";').replaceAll(
+    '= wall;',
+    '= opaline;',
+  );
+  const grid = compileOne(source).grid;
+  const state = grid.states.find((name) => name === 'minecraft:stone');
+  assert.ok(state);
+  const tile = describeBlockState(state).side;
+  assert.equal(tileMeanSrgb(tile, grid.seed), tileMeanSrgb('stone', grid.seed));
+}
+
 // Colliders and interactables read the descriptor, not the block name.
 {
   const grid = {

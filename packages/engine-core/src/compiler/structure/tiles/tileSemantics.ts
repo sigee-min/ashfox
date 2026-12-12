@@ -163,6 +163,8 @@ export const tileSemantics = (tileId: string): TileSemantics => {
   return hit;
 };
 
+// Keep room for a full catalog while bounding retention across builds with different seeds.
+const ALBEDO_CAPACITY = SEMANTICS.size;
 const ALBEDO_CACHE = new Map<string, Vec3 | null>();
 
 /**
@@ -173,7 +175,12 @@ export const tileMeanSrgb = (tileId: string, seed: number): Vec3 | null => {
   tileSemantics(tileId);
   const effSeed = isSeedInvariantStructureTile(tileId) ? 0 : seed;
   const key = `${tileId}|${effSeed}`;
-  if (ALBEDO_CACHE.has(key)) return ALBEDO_CACHE.get(key)!;
+  const cached = ALBEDO_CACHE.get(key);
+  if (cached !== undefined) {
+    ALBEDO_CACHE.delete(key);
+    ALBEDO_CACHE.set(key, cached);
+    return cached;
+  }
   const surf = cachedProceduralStructureTile(
     tileId,
     DEFAULT_ASHFOX_SETTINGS.blocks.tilePx,
@@ -192,6 +199,9 @@ export const tileMeanSrgb = (tileId: string, seed: number): Vec3 | null => {
     w > 0
       ? [linearChannelToSrgb(lr / w), linearChannelToSrgb(lg / w), linearChannelToSrgb(lb / w)]
       : null;
+  if (ALBEDO_CACHE.size === ALBEDO_CAPACITY) {
+    ALBEDO_CACHE.delete(ALBEDO_CACHE.keys().next().value!);
+  }
   ALBEDO_CACHE.set(key, out);
   return out;
 };
