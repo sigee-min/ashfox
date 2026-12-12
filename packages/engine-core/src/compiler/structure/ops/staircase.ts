@@ -160,20 +160,23 @@ const placeLanding = (
   carveHeadroom(ctx, x, y, z, input.headroom);
 };
 
-const tryPlaceRail = (
+const placeRails = (
   ctx: StairEvalContext,
-  input: StaircaseInput,
-  x: number,
-  y: number,
-  z: number,
-): void => {
-  if (!input.rail) return;
+  rail: string,
+  candidates: readonly IntVec3[],
+): IntVec3[] => {
   const [w, h, d] = ctx.size;
-  if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return;
-  if (ctx.room && isOutsideRoomInterior(ctx.room, x, z)) return;
-  if (ctx.blockAt(x, y, z)) return;
-  const res = ctx.resolve(input.rail, ctx.ownerPath, [x, y, z]);
-  ctx.put(x, y, z, res.state, res.assetAlias);
+  const placed: IntVec3[] = [];
+  for (const cell of candidates) {
+    const [x, y, z] = cell;
+    if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) continue;
+    if (ctx.room && isOutsideRoomInterior(ctx.room, x, z)) continue;
+    if (ctx.blockAt(x, y, z)) continue;
+    const res = ctx.resolve(rail, ctx.ownerPath, cell);
+    ctx.put(x, y, z, res.state, res.assetAlias);
+    placed.push(cell);
+  }
+  return placed;
 };
 
 const placeStringerSupport = (
@@ -203,8 +206,7 @@ const emitRun = (
   yStart: number,
   steps: number,
   facing: CardinalFacing,
-  innerRail = true,
-): readonly [number, number] => {
+): void => {
   const [fx, fz] = DIR[facing];
   const [rx, rz] = DIR[RIGHT_DIR[facing]];
   for (let i = 0; i < steps; i += 1) {
@@ -215,13 +217,7 @@ const emitRun = (
       placeStep(ctx, input, px, y, pz, facing);
       placeStringerSupport(ctx, input, px, y, pz, facing);
     }
-    tryPlaceRail(ctx, input, sx + fx * i - rx, y, sz + fz * i - rz);
-    tryPlaceRail(ctx, input, sx + fx * i - rx, y + 1, sz + fz * i - rz);
-    if (!innerRail) continue;
-    tryPlaceRail(ctx, input, sx + fx * i + rx * input.width, y, sz + fz * i + rz * input.width);
-    tryPlaceRail(ctx, input, sx + fx * i + rx * input.width, y + 1, sz + fz * i + rz * input.width);
   }
-  return [sx + fx * steps, sz + fz * steps];
 };
 
 const SPIRAL_RING: readonly [number, number, CardinalFacing | null][] = [
@@ -292,16 +288,7 @@ const computeTurnedLayout = (
 
 const emitTurnedStaircase = (ctx: StairEvalContext, input: StaircaseInput, rise: number): void => {
   const t = computeTurnedLayout(input, rise);
-  emitRun(
-    ctx,
-    input,
-    input.at[0],
-    input.at[1],
-    input.yFrom + 1,
-    t.firstSteps,
-    input.facing,
-    !t.uTurn,
-  );
+  emitRun(ctx, input, input.at[0], input.at[1], input.yFrom + 1, t.firstSteps, input.facing);
   const [fx, fz] = DIR[input.facing];
   const [tx, tz] = DIR[t.turn];
   const vLimit = t.uTurn ? input.width * 2 : input.width;
@@ -309,7 +296,7 @@ const emitTurnedStaircase = (ctx: StairEvalContext, input: StaircaseInput, rise:
     for (let v = 0; v < vLimit; v += 1)
       placeLanding(ctx, input, t.lx + fx * u + tx * v, t.landY, t.lz + fz * u + tz * v);
   }
-  emitRun(ctx, input, t.s2x, t.s2z, t.landY + 1, t.secondSteps, t.exitFacing, !t.uTurn);
+  emitRun(ctx, input, t.s2x, t.s2z, t.landY + 1, t.secondSteps, t.exitFacing);
 };
 
 const pushRunSpan = (
@@ -353,8 +340,7 @@ const computeSpiralGeometry = (
 
 const collectRunRailCells = (
   out: IntVec3[],
-  seen: Set<string>,
-  blocked: ReadonlySet<string>,
+  blocked: Set<string>,
   [sx, sz, yStart, steps, width]: readonly [number, number, number, number, number],
   facing: CardinalFacing,
   innerRail: boolean,
@@ -363,8 +349,8 @@ const collectRunRailCells = (
   const [rx, rz] = DIR[RIGHT_DIR[facing]];
   const push = (x: number, y: number, z: number): void => {
     const key = `${x},${y},${z}`;
-    if (seen.has(key) || blocked.has(key)) return;
-    seen.add(key);
+    if (blocked.has(key)) return;
+    blocked.add(key);
     out.push([x, y, z]);
   };
   for (let i = 0; i < steps; i += 1) {
@@ -408,10 +394,8 @@ const computeTurnedGeometry = (
     const blocked = new Set(
       [...stepCells, ...entryCells, ...exitCells].map(([x, y, z]) => `${x},${y},${z}`),
     );
-    const seen = new Set<string>();
     collectRunRailCells(
       railCells,
-      seen,
       blocked,
       [sx, sz, input.yFrom + 1, t.firstSteps, input.width],
       input.facing,
@@ -419,7 +403,6 @@ const computeTurnedGeometry = (
     );
     collectRunRailCells(
       railCells,
-      seen,
       blocked,
       [t.s2x, t.s2z, t.landY + 1, t.secondSteps, input.width],
       t.exitFacing,
@@ -467,7 +450,6 @@ export const computeStaircaseGeometry = (
     );
     collectRunRailCells(
       railCells,
-      new Set(),
       blocked,
       [sx, sz, input.yFrom + 1, rise, input.width],
       input.facing,
@@ -492,8 +474,9 @@ export const emitStaircase = (ctx: StairEvalContext, input: StaircaseInput): Sta
   else if (input.style === 'straight') {
     emitRun(ctx, input, input.at[0], input.at[1], input.yFrom + 1, rise, input.facing);
   } else emitTurnedStaircase(ctx, input, rise);
-  const geom = computeStaircaseGeometry(input);
-  assertApproachCellsValid(ctx, input, geom.entryCells, 'entry');
-  assertApproachCellsValid(ctx, input, geom.exitCells, 'exit');
-  return geom;
+  const plan = computeStaircaseGeometry(input);
+  const railCells = input.rail ? placeRails(ctx, input.rail, plan.railCells) : [];
+  assertApproachCellsValid(ctx, input, plan.entryCells, 'entry');
+  assertApproachCellsValid(ctx, input, plan.exitCells, 'exit');
+  return { ...plan, railCells };
 };

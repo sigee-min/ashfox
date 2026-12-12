@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { StructureInputError, compileStructureUnits, parseStructureSource } from '../../src/index';
-import { computeStaircaseGeometry } from '../../src/compiler/structure/ops/staircase';
+import { parseBlockState } from '../../src/project/structure/state';
+import { voxelAt } from '../../src/compiler/structure/gridQuery';
+import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
+import type { IntVec3 } from '../../src/project/structure/contract';
+import {
+  computeStaircaseGeometry,
+  emitStaircase,
+} from '../../src/compiler/structure/ops/staircase';
 
 const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
@@ -96,6 +103,8 @@ const testStairEntryExitCompileErrors = (): void => {
   );
   const wideEntryXs = new Set(wideWestWall.grid.stairs?.[0]?.entryCells.map(([x]) => x));
   assert.deepEqual([...wideEntryXs].sort(), [2, 3]);
+  const rails = wideWestWall.grid.stairs![0]!.railCells;
+  assert.ok(rails && rails.length > 0 && rails.every(([x]) => x === 4));
 };
 
 const testCeilingBeamAndFloorTrimStairCutout = (): void => {
@@ -187,7 +196,13 @@ const testRotatedStairMetadata = (): void => {
     width: 2,
     rail: 'rail',
   });
-  assert.deepEqual(grid.stairs, [{ id: 'stair_0', inRoom: 'hall', ...placement, ...geometry }]);
+  const railCells = geometry.railCells.filter(
+    (pos) => parseBlockState(grid.states[voxelAt(grid, ...pos)]!).name === 'minecraft:oak_fence',
+  );
+  assert.equal(railCells.length, 8);
+  assert.deepEqual(grid.stairs, [
+    { id: 'stair_0', inRoom: 'hall', ...placement, ...geometry, railCells },
+  ]);
 };
 
 const testInvalidStairRise = (): void => {
@@ -201,6 +216,58 @@ const testInvalidStairRise = (): void => {
   );
 };
 
+const checkRailWrites = (
+  style: 'straight' | 'l_turn' | 'u_turn',
+  startX: number,
+  occupied: IntVec3,
+  expectedCount: number,
+): void => {
+  const rail = 'minecraft:oak_fence';
+  const writes: IntVec3[] = [];
+  const blocks = new Map([[occupied.join(','), 'minecraft:stone']]);
+  const { railCells } = emitStaircase(
+    {
+      ownerPath: 'rails.ashfox',
+      size: [12, 8, 12],
+      room: null,
+      openings: [],
+      blockAt: (x, y, z) => {
+        const state = blocks.get([x, y, z].join(','));
+        return state ? describeBlockState(state) : undefined;
+      },
+      put: (x, y, z, state) => {
+        assert.ok(x >= 0 && x < 12 && y >= 0 && y < 8 && z >= 0 && z < 12);
+        blocks.set([x, y, z].join(','), state);
+        if (state === rail) writes.push([x, y, z]);
+      },
+      carve: (x, y, z) => {
+        blocks.delete([x, y, z].join(','));
+      },
+      resolve: (state) => ({ state, assetAlias: null }),
+      fail: (code, message) => assert.fail(code + message),
+    },
+    {
+      style,
+      at: [startX, 7],
+      yFrom: 0,
+      yTo: 4,
+      facing: 'north',
+      width: 1,
+      stair: 'minecraft:oak_stairs',
+      rail,
+      headroom: 2,
+    },
+  );
+  assert.equal(blocks.get(occupied.join(',')), 'minecraft:stone');
+  assert.equal(writes.length, expectedCount);
+  assert.deepEqual(railCells, writes);
+  for (const cell of railCells) assert.equal(blocks.get(cell.join(',')), rail);
+};
+
+checkRailWrites('straight', 0, [1, 2, 7], 7);
+checkRailWrites('straight', 4, [3, 1, 7], 15);
+checkRailWrites('l_turn', 4, [6, 4, 4], 14);
+checkRailWrites('u_turn', 4, [6, 4, 7], 7);
 testInvalidStairRise();
 testRotatedStairMetadata();
 testStairEntryExitCompileErrors();
