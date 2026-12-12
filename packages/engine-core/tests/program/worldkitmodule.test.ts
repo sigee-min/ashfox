@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 import { compileDirectoryWorkspace } from '../support/camera';
 import { loadShowcasePropWorkspace, loadShowcaseModelWorkspace } from '../support/propbundle';
-import { livestockEntries, livestockFiles, livestockImports } from '../support/livestock';
+import { livestockEntries, livestockImports } from '../support/livestock';
 import { testTreePackage } from '../support/trees';
 import { VILLAGE_TREE_IMPORTS } from '../support/world';
 
@@ -31,7 +31,7 @@ ${livestockImports}
 
 const compileKitWorkspace = (
   moduleIds: readonly string[],
-  props?: ReturnType<typeof loadShowcasePropWorkspace>,
+  props = loadShowcaseModelWorkspace(livestockEntries.map((e) => e.name)),
 ) =>
   compileDirectoryWorkspace(
     JSON.stringify({
@@ -39,8 +39,7 @@ const compileKitWorkspace = (
       version: 2,
       name: 'kit_ws',
       packages: [
-        ...(props?.packages ??
-          loadShowcaseModelWorkspace(livestockEntries.map((e) => e.name)).packages),
+        ...props.packages,
         {
           name: 'kit_ws',
           root: 'assets/worlds',
@@ -74,7 +73,7 @@ const compileKitWorkspace = (
         source: structureSource(`long_${id}`),
       })),
       ...TREES.files,
-      ...(props?.files ?? livestockFiles),
+      ...props.files,
       { path: 'assets/worlds/kit_probe.ashfox', source: WORLD_SOURCE },
     ],
     TREES.libs,

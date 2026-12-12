@@ -143,7 +143,9 @@ export const realNpcLoader = async (
 ): Promise<AshfoxWorldNpcLoader> => {
   const compiled = sliceShowcaseWorkspaceCached({ models: archetypes });
   const files = new Map<string, Uint8Array>();
+  const requested = new Set(archetypes);
   for (const product of compiled.products) {
+    if (!requested.has(product.entry.entryName)) continue;
     const name = product.entry.entryName;
     const delivered = await deliverProductTarget({ name, format: 'glb' }, product, {
       buildKey: 'real-npc-test',
