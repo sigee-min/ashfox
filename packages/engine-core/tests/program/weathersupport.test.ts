@@ -154,6 +154,7 @@ const weather = (
       rooms: [],
       roofCells: [],
       chimneyTops: [],
+      groundY: 0,
       ownerPath: 'w.ashfox',
       resolve: (key, _owner, at) => ({ state: resolveState(key, at), assetAlias: null }),
       isEmptyWrite,

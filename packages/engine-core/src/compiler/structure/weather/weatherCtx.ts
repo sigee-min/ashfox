@@ -6,6 +6,7 @@ import { DIR_OFFSETS6, DIRS4, voxelAt } from '../gridQuery';
 import type { WeatheringExclusions } from './exclusions';
 
 export interface WeatheringContext {
+  readonly groundY: number;
   readonly seed: number;
   readonly size: IntVec3;
   readonly voxels: Int32Array;

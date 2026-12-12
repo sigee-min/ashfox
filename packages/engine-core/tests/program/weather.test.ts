@@ -1,3 +1,5 @@
+import { sampleVertexWeather } from '../../src/compiler/structure/weather/vertexWeather';
+import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { applyWeatheringRules } from '../../src/compiler/structure/weather/weathering';
 import type { WeatheringContext } from '../../src/compiler/structure/weather/weatherCtx';
 import assert from 'node:assert/strict';
@@ -223,6 +225,7 @@ const testGrid = (blocks: string[], tags: (string | null)[], width = blocks.leng
     rooms: [],
     roofCells: [],
     chimneyTops: [],
+    groundY: 0,
     ownerPath: 'weather.ashfox',
     seed: 1,
     resolve: (state) => ({ state, assetAlias: null }),
@@ -269,6 +272,39 @@ for (const [target, into, expected] of [
   ]);
   assert.equal(ctx.states[ctx.voxels[1]!], 'minecraft:' + expected);
   if (expected === 'air') assert.equal(ctx.voxels[1], 0);
+}
+
+for (const depth of [0, 2]) {
+  const { grid, lighting } = compileInline(`ashfox 1
+structure below {
+size=(3b,4b,3b); origin_y = ${-depth}b;
+palette {base="minecraft:stone"; moss="minecraft:cobblestone";}
+box {from=(0b,${-depth}b,0b);to=(2b,0b,2b);block=base;}
+weathering {ground_moss {target=base; into=moss; height=0b; rate=100%;}}
+}`);
+  const tint = (y: number) => {
+    const out = { r: 0, g: 0, b: 0, bucket: 0 };
+    sampleVertexWeather(
+      grid,
+      grid.states.map(describeBlockState),
+      lighting,
+      0,
+      y,
+      0,
+      -1,
+      y,
+      0,
+      'west',
+      out,
+    );
+    return out.bucket;
+  };
+  assert.equal(grid.states[grid.voxels[depth * 9]!], 'minecraft:cobblestone');
+  assert.equal(tint(depth), 8);
+  if (depth) {
+    assert.equal(grid.states[grid.voxels[0]!], 'minecraft:stone');
+    assert.equal(tint(0), 0);
+  }
 }
 
 console.log('ashfox genre weathering & structure kit tests ok');

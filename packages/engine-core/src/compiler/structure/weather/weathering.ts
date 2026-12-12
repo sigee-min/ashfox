@@ -39,6 +39,7 @@ export interface EvalState extends RoomIndex {
   readonly units: ReadonlyMap<string, ResolvedStructureUnit>;
   readonly relative: (owner: string, specifier: string) => string;
   readonly evaluatedGridCache?: Map<string, EvaluatedStructureResult>;
+  readonly groundY: number;
   readonly seed: number;
   readonly size: IntVec3;
   readonly voxels: Int32Array;
@@ -132,6 +133,7 @@ export const createEvalState = (
     relative,
     evaluatedGridCache,
     seed: root.seed,
+    groundY: -originY,
     size,
     voxels: new Int32Array(volume).fill(-1),
     customTags: new Array<string | null>(volume).fill(null),
@@ -202,8 +204,9 @@ const tryReplaceVoxel = (
   const cur = ctx.states[v]!;
   if (!matchesBlock(cur, target)) return;
 
-  if (seededNoise(ctx.seed + salt, x, y, z) < prob) {
-    const into = ctx.resolve(intoKey, ctx.ownerPath, [x, y, z]);
+  const worldY = y - ctx.groundY;
+  if (seededNoise(ctx.seed + salt, x, worldY, z) < prob) {
+    const into = ctx.resolve(intoKey, ctx.ownerPath, [x, worldY, z]);
     ctx.put(x, y, z, replaceWithPreservedProps(cur, into.state), into.assetAlias);
   }
 };
@@ -215,9 +218,9 @@ const applyGroundMoss = (
   const [w, h, d] = ctx.size;
   const target = ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state;
   ctx.resolve(rule.into, ctx.ownerPath, [0, 0, 0]);
-  const maxY = Math.min(h - 1, rule.height);
-  for (let y = 0; y <= maxY; y += 1) {
-    const prob = rule.rate * (1 - y / (rule.height + 1));
+  const maxY = Math.min(h - 1, ctx.groundY + rule.height);
+  for (let y = ctx.groundY; y <= maxY; y += 1) {
+    const prob = rule.rate * (1 - (y - ctx.groundY) / (rule.height + 1));
     for (let z = 0; z < d; z += 1) {
       for (let x = 0; x < w; x += 1) {
         tryReplaceVoxel(ctx, x, y, z, target, rule.into, prob, 11);
