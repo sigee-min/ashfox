@@ -2,19 +2,19 @@
 
 [설치](install.md) 후 사용하는 프로젝트에서 `ashfox`를 실행합니다. 예제는 모두 `npx --no-install`로 설치된 로컬 실행 파일을 사용합니다.
 
-| 명령 | 입력 | 결과 |
-| --- | --- | --- |
-| `--help` / `help` | 없음 | 사람이 읽는 명령 안내 |
-| `<command> --help` / `help <command>` | 명령 이름 | 해당 명령의 사용법과 옵션 (종료 코드 0) |
-| `--version` | 없음 | 제품 버전 |
-| `init <new-folder> [--json]` | 새 폴더 | 오프라인 표준 스타터 (`assets/{models,sprites,sounds,structures,module}/`) |
-| `doctor [--json]` | 없음 | 실행 환경 준비 상태·기계 판독 계약 |
-| `check <input> [--json] [--no-cache] [--stdin] [--input-json] [--name <name>]` | `.ashfox` 진입점, `.ashfoxworkspace`, `.ashfoxworkspace.mjs` 또는 빌드 디렉터리 | 원본 검증·선언 검사·품질 감사 또는 빌드 무결성 검사 |
-| `render <input> [--view <name> ...] [--output <file-or-dir>] [--stdin] [--input-json] [--name <name>]` | `.ashfox` 원본 (`--stdin` / `--input-json` 지원) | 선언된 `preview [name]` 블록에서 렌더링한 PNG·GIF 또는 `<view>.png` 디렉터리 |
-| `build <input> [--json] [--no-cache] [--strict] [--sdk three\|unity\|godot] [--set <key=value>]` | `.ashfox` 진입점, `.ashfoxworkspace` 또는 `.ashfoxworkspace.mjs` | `outputs { ... }` 선언 또는 워크스페이스 출력, `<target>.hooks.json` 및 선택적 런타임 SDK·훅 스키마 빌드 |
-| `dev <input> [--port 4173] [--no-open]` | `.ashfox` 진입점, `.ashfoxworkspace` 또는 `.ashfoxworkspace.mjs` | 감시 서버와 Three.js 뷰어 실행: 워크스페이스의 모든 진입점 선택(`?entry=package/entry`), 모델 클립·VFX·사운드 변형 재생, SSE 자동 새로고침과 클릭 검사. 저장할 때마다 바뀐 진입점만 서버 스레드 밖에서 다시 컴파일 |
-| `library <command> [args] [--json]` | `list`, `[ns] search <query> [--domain <d>] [--kind <k>] [--limit <n>]`, `<ns> list [prefix]`, `<ns> show <module>`, `<ns> eject <module> [--to dir] [--force]` | 내장 표준 라이브러리(`std/*`) 검색·목록 조회·원문 확인·`assets/module/`로 꺼내기(eject) |
-| `docs [topic] [--json]` | 선택적 토픽(`agent`, `grammar`, `model`, `rig`, `surface`, `animation`, `vfx`, `sprite`, `sound`, `structure`, `world`, `hooks`, `sdk`) | 오프라인 문서 토픽 목록 또는 단일 원본 Markdown 출력 |
+| 명령                                                                                                                                        | 입력                                                                                                                                                            | 결과                                                                                                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--help` / `help`                                                                                                                           | 없음                                                                                                                                                            | 사람이 읽는 명령 안내                                                                                                                                                                                              |
+| `<command> --help` / `help <command>`                                                                                                       | 명령 이름                                                                                                                                                       | 해당 명령의 사용법과 옵션 (종료 코드 0)                                                                                                                                                                            |
+| `--version`                                                                                                                                 | 없음                                                                                                                                                            | 제품 버전                                                                                                                                                                                                          |
+| `init <new-folder> [--json]`                                                                                                                | 새 폴더                                                                                                                                                         | 오프라인 표준 스타터 (`assets/{models,sprites,sounds,structures,module}/`)                                                                                                                                         |
+| `doctor [--json]`                                                                                                                           | 없음                                                                                                                                                            | 실행 환경 준비 상태·기계 판독 계약                                                                                                                                                                                 |
+| `check <input> [--json] [--no-cache] [--stdin] [--input-json] [--name <name>]`                                                              | `.ashfox` 진입점, `.ashfoxworkspace`, `.ashfoxworkspace.mjs` 또는 빌드 디렉터리                                                                                 | 원본 검증·선언 검사·품질 감사 또는 빌드 무결성 검사                                                                                                                                                                |
+| `render <input> [--view <name> ...] [--look <preset>] [--quality <tier>] [--output <file-or-dir>] [--stdin] [--input-json] [--name <name>]` | `.ashfox` 원본 (`--stdin` / `--input-json` 지원)                                                                                                                | 선언된 `preview [name]` 블록에서 렌더링한 PNG·GIF 또는 `<view>.png` 디렉터리                                                                                                                                       |
+| `build <input> [--json] [--no-cache] [--strict] [--sdk three\|unity\|godot] [--set <key=value>]`                                            | `.ashfox` 진입점, `.ashfoxworkspace` 또는 `.ashfoxworkspace.mjs`                                                                                                | `outputs { ... }` 선언 또는 워크스페이스 출력, `<target>.hooks.json` 및 선택적 런타임 SDK·훅 스키마 빌드                                                                                                           |
+| `dev <input> [--port 4173] [--no-open]`                                                                                                     | `.ashfox` 진입점, `.ashfoxworkspace` 또는 `.ashfoxworkspace.mjs`                                                                                                | 감시 서버와 Three.js 뷰어 실행: 워크스페이스의 모든 진입점 선택(`?entry=package/entry`), 모델 클립·VFX·사운드 변형 재생, SSE 자동 새로고침과 클릭 검사. 저장할 때마다 바뀐 진입점만 서버 스레드 밖에서 다시 컴파일 |
+| `library <command> [args] [--json]`                                                                                                         | `list`, `[ns] search <query> [--domain <d>] [--kind <k>] [--limit <n>]`, `<ns> list [prefix]`, `<ns> show <module>`, `<ns> eject <module> [--to dir] [--force]` | 내장 표준 라이브러리(`std/*`) 검색·목록 조회·원문 확인·`assets/module/`로 꺼내기(eject)                                                                                                                            |
+| `docs [topic] [--json]`                                                                                                                     | 선택적 토픽(`agent`, `grammar`, `model`, `rig`, `surface`, `animation`, `vfx`, `sprite`, `sound`, `structure`, `world`, `hooks`, `sdk`)                         | 오프라인 문서 토픽 목록 또는 단일 원본 Markdown 출력                                                                                                                                                               |
 
 `init`, `doctor`, `check`, `build`, `library`, `docs`는 `--json`으로 `ashfox-cli-result` JSON을 반환합니다(`check`·`build`는 항상 JSON, `library`·`docs`는 기본 텍스트 출력). 사람은 `help`, 에이전트는 `doctor --json`을 사용합니다. 출력·시점 정책은 `.ashfox` 선언(`outputs`, `preview`)이나 `.ashfoxworkspace`에 둡니다. `export`, `clean`, 자동 게임 설치 명령은 없습니다.
 
@@ -48,14 +48,14 @@ CLI를 설치한 저장소에서 실행합니다. `init`은 새 폴더에 표준
 
 성공한 빌드에도 `severity: "warning"` 진단이 있을 수 있습니다. 예를 들어 export 대상이 표시된 출력 검증 결과(`cube.fully_occluded`, `format.texture_missing`)나 큐 연결 경고입니다. `--json` 없이 실행하면 stderr에도 출력됩니다. 다른 큐브를 둘러싼 큐브는 모든 면이 완전히 불투명한 텍셀을 샘플링할 때만 내부 큐브에 `cube.fully_occluded` 경고를 발생시킬 수 있습니다. `--strict`를 주면 경고를 품질 게이트 실패로 취급해 출력을 게시하기 전에 종료 코드 3(`cli.strict`)으로 끝나며, 각 경고는 오류로 보고됩니다.
 
-| 종료 코드 | 의미 |
-| --- | --- |
-| 0 | 성공 |
-| 1 | 원본·컴파일러·선언된 빌드 검증 실패 |
-| 2 | 잘못된 인자·설정 |
-| 3 | I/O·인코더·내부·대상 출력·무결성 실패 |
-| 4 | 다른 작업이 출력 잠금 소유 |
-| 130 | 취소 |
+| 종료 코드 | 의미                                  |
+| --------- | ------------------------------------- |
+| 0         | 성공                                  |
+| 1         | 원본·컴파일러·선언된 빌드 검증 실패   |
+| 2         | 잘못된 인자·설정                      |
+| 3         | I/O·인코더·내부·대상 출력·무결성 실패 |
+| 4         | 다른 작업이 출력 잠금 소유            |
+| 130       | 취소                                  |
 
 0이 아니면 실패로 처리하고 진단에서 해결 방법을 찾으세요. 무작정 재시도하기보다 [문제 해결](troubleshooting.md)을 확인합니다.
 
@@ -69,14 +69,16 @@ SIGINT·SIGTERM은 진행 작업을 취소하고 이전 선택 빌드를 보존�
 
 ## 미디어 뷰 렌더링
 
+3D 뷰에서는 `--look <preset>`으로 조명 프리셋을, `--quality <tier>`로 렌더링 품질(`ultra`, `high`, `balanced`, `mobile`)을 지정합니다. 각 플래그는 이번 렌더링에만 해당 `preview` 필드보다 우선합니다. 기본 품질은 `high`입니다. 예를 들어 `ashfox render fox.ashfox --look golden_hour --quality balanced --output fox.png`을 실행하세요.
+
 `render`는 단일 `.ashfox` 소스(파일, `--stdin`, `--input-json`)를 받아 소스에 선언된 `preview <name> { ... }` 뷰(`--view <name>`, 기본 `default`)를 렌더링하며 stdout이나 새 `--output <file>`에 바이트를, stderr에 JSON 오류를 씁니다. 월드 소스에서는 중복되지 않은 `--view <name>`을 여러 번 지정해 한 번에 여러 뷰를 렌더링할 수 있으며, 이 경우 `--output <dir>`가 필수이고 디렉터리에 뷰별 `<view>.png` 파일을 씁니다(기존 파일은 덮어쓰지 않음).
 선언 필드와 메모리 입력 예제는 [렌더링과 확인](observe.md)을 참고하세요.
 
-| 명령 | 출력 | 오류 채널 |
-| --- | --- | --- |
-| `check` | JSON (`ashfox-cli-result`) | JSON 진단 또는 stderr |
-| `render` | PNG 또는 GIF(`kind = gif;`) 바이트 | stderr JSON |
-| `build` | 불변 번들 + 선언된 출력 | stdout JSON |
+| 명령     | 출력                               | 오류 채널             |
+| -------- | ---------------------------------- | --------------------- |
+| `check`  | JSON (`ashfox-cli-result`)         | JSON 진단 또는 stderr |
+| `render` | PNG 또는 GIF(`kind = gif;`) 바이트 | stderr JSON           |
+| `build`  | 불변 번들 + 선언된 출력            | stdout JSON           |
 
 `render`는 `--json`과 에셋별 개별 플래그(`--camera`, `--gif`, `--cutaway` 등)를 거부합니다. [렌더링과 확인](observe.md)을 참고하세요.
 
@@ -90,29 +92,29 @@ SIGINT·SIGTERM은 진행 작업을 취소하고 이전 선택 빌드를 보존�
 
 `build`는 반복 가능한 `--set <path=value>` 재정의와 아래에 등록된 `ASHFOX_*` 설정 환경 변수를 지원합니다(잘못된 값은 종료 코드 `2`로 즉시 실패). 각 경로는 값을 받는 최하위 설정 키를 지정해야 하며 `world.village.dressing`처럼 중첩된 경로도 가능합니다. 같은 키를 여러 번 지정하면 마지막 값이 적용됩니다. 우선순위는 `기본값 < .ashfoxworkspace settings < ASHFOX_* 환경 변수 < --set`이며 개별 에셋 원본의 명시적 선언이 주입된 설정보다 우선합니다.
 
-| 환경 변수 | `--set` 경로 | 허용 값 |
-| --- | --- | --- |
-| `ASHFOX_BLOCKS_TILE_PX` | `blocks.tilePx` | `16 \| 32 \| 64 \| 128` |
-| `ASHFOX_BLOCKS_MAX_COLORS` | `blocks.maxColors` | `integer in [2, 32]` |
-| `ASHFOX_BLOCKS_NOISE_STRENGTH` | `blocks.noiseStrength` | `number in [0, 1]` |
-| `ASHFOX_BLOCKS_GROUND_CONTRAST_MAX` | `blocks.groundContrastMax` | `number in [0.02, 0.5]` |
-| `ASHFOX_BLOCKS_NORMAL_STRENGTH` | `blocks.normalStrength` | `number in [0, 4]` |
-| `ASHFOX_BLOCKS_SEAM_NORMAL_STRENGTH` | `blocks.seamNormalStrength` | `number in [0, 4]` |
-| `ASHFOX_WATER_FLOW_SPEED` | `water.flowSpeed` | `number in [0, 10]` |
-| `ASHFOX_WATER_CLARITY` | `water.clarity` | `number in [0, 1]` |
-| `ASHFOX_WATER_WAVE_HEIGHT` | `water.waveHeight` | `number in [0, 3]` |
-| `ASHFOX_WATER_REFRACTION` | `water.refraction` | `number in [0, 2]` |
-| `ASHFOX_WATER_FOAM_STRENGTH` | `water.foamStrength` | `number in [0, 2]` |
-| `ASHFOX_WATER_CAUSTICS_STRENGTH` | `water.causticsStrength` | `number in [0, 2]` |
-| `ASHFOX_WATER_GOD_RAY_STRENGTH` | `water.godRayStrength` | `number in [0, 2]` |
-| `ASHFOX_WATER_UNDERWATER_CLARITY` | `water.underwaterClarity` | `number in [0, 1]` |
-| `ASHFOX_AUDIT_MAX_BLOCK_COLORS` | `audit.maxBlockColors` | `integer in [2, 32]` |
-| `ASHFOX_AUDIT_MAX_CONFETTI_RATIO` | `audit.maxConfettiRatio` | `number in [0, 1]` |
-| `ASHFOX_AUDIT_MAX_GROUND_LUMINANCE_SPREAD` | `audit.maxGroundLuminanceSpread` | `number in [1, 5]` |
-| `ASHFOX_AUDIT_MAX_TILE_NOISE_RATE` | `audit.maxTileNoiseRate` | `number in [0, 1]` |
-| `ASHFOX_WORLD_VILLAGE_DRESSING` | `world.village.dressing` | `low \| medium \| high` |
-| `ASHFOX_WORLD_FLORA_DENSITY` | `world.floraDensity` | `number in [0, 2]` |
-| `ASHFOX_WORLD_AO_STRENGTH` | `world.aoStrength` | `number in [0, 1]` |
+| 환경 변수                                  | `--set` 경로                     | 허용 값                 |
+| ------------------------------------------ | -------------------------------- | ----------------------- |
+| `ASHFOX_BLOCKS_TILE_PX`                    | `blocks.tilePx`                  | `16 \| 32 \| 64 \| 128` |
+| `ASHFOX_BLOCKS_MAX_COLORS`                 | `blocks.maxColors`               | `integer in [2, 32]`    |
+| `ASHFOX_BLOCKS_NOISE_STRENGTH`             | `blocks.noiseStrength`           | `number in [0, 1]`      |
+| `ASHFOX_BLOCKS_GROUND_CONTRAST_MAX`        | `blocks.groundContrastMax`       | `number in [0.02, 0.5]` |
+| `ASHFOX_BLOCKS_NORMAL_STRENGTH`            | `blocks.normalStrength`          | `number in [0, 4]`      |
+| `ASHFOX_BLOCKS_SEAM_NORMAL_STRENGTH`       | `blocks.seamNormalStrength`      | `number in [0, 4]`      |
+| `ASHFOX_WATER_FLOW_SPEED`                  | `water.flowSpeed`                | `number in [0, 10]`     |
+| `ASHFOX_WATER_CLARITY`                     | `water.clarity`                  | `number in [0, 1]`      |
+| `ASHFOX_WATER_WAVE_HEIGHT`                 | `water.waveHeight`               | `number in [0, 3]`      |
+| `ASHFOX_WATER_REFRACTION`                  | `water.refraction`               | `number in [0, 2]`      |
+| `ASHFOX_WATER_FOAM_STRENGTH`               | `water.foamStrength`             | `number in [0, 2]`      |
+| `ASHFOX_WATER_CAUSTICS_STRENGTH`           | `water.causticsStrength`         | `number in [0, 2]`      |
+| `ASHFOX_WATER_GOD_RAY_STRENGTH`            | `water.godRayStrength`           | `number in [0, 2]`      |
+| `ASHFOX_WATER_UNDERWATER_CLARITY`          | `water.underwaterClarity`        | `number in [0, 1]`      |
+| `ASHFOX_AUDIT_MAX_BLOCK_COLORS`            | `audit.maxBlockColors`           | `integer in [2, 32]`    |
+| `ASHFOX_AUDIT_MAX_CONFETTI_RATIO`          | `audit.maxConfettiRatio`         | `number in [0, 1]`      |
+| `ASHFOX_AUDIT_MAX_GROUND_LUMINANCE_SPREAD` | `audit.maxGroundLuminanceSpread` | `number in [1, 5]`      |
+| `ASHFOX_AUDIT_MAX_TILE_NOISE_RATE`         | `audit.maxTileNoiseRate`         | `number in [0, 1]`      |
+| `ASHFOX_WORLD_VILLAGE_DRESSING`            | `world.village.dressing`         | `low \| medium \| high` |
+| `ASHFOX_WORLD_FLORA_DENSITY`               | `world.floraDensity`             | `number in [0, 2]`      |
+| `ASHFOX_WORLD_AO_STRENGTH`                 | `world.aoStrength`               | `number in [0, 1]`      |
 
 `integer`는 정수, `number`는 수를 뜻하며 각 수치 범위는 양 끝값을 포함합니다.
 
