@@ -306,22 +306,22 @@ const chimneyBounds = (
   rooms: ReadonlyMap<string, StructureRoomMeta>,
 ): readonly [number, number, number] => {
   const room = c.room ? rooms.get(c.room) : undefined;
-  const bx0 = room ? room.from[0] + 1 : min[0] + 1;
-  const bx1 = room ? room.to[0] - 1 : max[0] - 1;
-  const bz0 = room ? room.from[2] + 1 : min[2] + 1;
-  const bz1 = room ? room.to[2] - 1 : max[2] - 1;
+  const firstX = room ? room.from[0] + 1 : min[0] + 1;
+  const lastX = (room ? room.to[0] : max[0]) - c.width;
+  const firstZ = room ? room.from[2] + 1 : min[2] + 1;
+  const lastZ = (room ? room.to[2] : max[2]) - c.width;
   const cx =
     (c.corner === 'nw' || c.corner === 'sw'
-      ? bx0
+      ? firstX
       : c.corner === 'center'
-        ? Math.floor((bx0 + bx1) / 2)
-        : bx1 - c.width + 1) + c.offset[0];
+        ? Math.floor((firstX + lastX) / 2)
+        : lastX) + c.offset[0];
   const cz =
     (c.corner === 'nw' || c.corner === 'ne'
-      ? bz0
+      ? firstZ
       : c.corner === 'center'
-        ? Math.floor((bz0 + bz1) / 2)
-        : bz1 - c.width + 1) + c.offset[1];
+        ? Math.floor((firstZ + lastZ) / 2)
+        : lastZ) + c.offset[1];
   return [cx, cz, room ? room.from[1] + 1 : min[1]];
 };
 

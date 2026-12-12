@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { compileStructureUnits, parseStructureSource, StructureInputError } from '../../src/index';
+import { voxelAt } from '../../src/compiler/structure/gridQuery';
+import type { StructureGrid } from '../../src/compiler/structure/contract';
+import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
+import { collectAmbientEmitters, type LitBuilding } from '../../src/compiler/world/village/ambient';
+import {
+  WORLD_AMBIENT_STD_MODULE,
+  virtualLibraryLogicalPath,
+} from '../../src/project/stdlib/resolve';
+
+const file = 'opal_kiln.ashfox';
+const compile = (width: number, anchor = 'corner = center;') => {
+  const source = `ashfox 1
+structure opal_kiln {
+  size = (7b, 16b, 7b);
+  palette {
+    step = "minecraft:oak_stairs";
+    crest = "minecraft:oak_planks";
+    opal_flue = "minecraft:bricks";
+  }
+  roof {
+    from = (0b, 3b, 0b); to = (6b, 8b, 6b);
+    style = gable; stair = step; ridge = crest;
+    chimney { ${anchor} width = ${width}b; block = opal_flue; cap = true; }
+  }
+}`;
+  const units = new Map([[file, parseStructureSource(source, file)]]);
+  return compileStructureUnits(file, units, {}, (_owner, spec) => spec).grid;
+};
+
+const { ambient } = resolveWorldAmbient(file, () =>
+  fs.readFileSync(
+    path.resolve(__dirname, '../../../..', virtualLibraryLogicalPath(WORLD_AMBIENT_STD_MODULE)),
+    'utf8',
+  ),
+);
+
+const kilnBuilding = (grid: StructureGrid): LitBuilding => {
+  return {
+    grid,
+    placement: {
+      settlement: 'yard',
+      alias: grid.id,
+      structure: grid.id,
+      role: 'inn',
+      position: [0, 0, 0],
+      facingDeg: 0,
+      padElevation: 0,
+      footprint: [7, 7],
+      maxClearanceDelta: 0,
+    },
+    lights: [
+      {
+        id: 'kiln',
+        kind: 'hearth',
+        position: [0, 1, 0],
+        radius: 3,
+        intensity: 1,
+        color: '#ffffff',
+      },
+    ],
+  };
+};
+const smokePosition = (grid: StructureGrid) => {
+  const building = kilnBuilding(grid);
+  const samples = () => new Float32Array(9);
+  return collectAmbientEmitters({
+    ambient,
+    heightfield: {
+      size: 64,
+      chunkSize: 64,
+      chunksPerAxis: 1,
+      chunkQuads: 2,
+      gridSize: 3,
+      cellSize: 32,
+      seaLevel: -1,
+      oceanFloor: -2,
+      heightMin: 0,
+      heightMax: 0,
+      heights: samples(),
+      normals: new Float32Array(27),
+      temperature: samples(),
+      moisture: samples(),
+      climates: new Uint8Array(9),
+      biomes: new Uint8Array(9),
+      splatmap: new Uint8Array(36),
+      roadMask: samples(),
+      roadSurface: new Uint8Array(9),
+      riverMask: samples(),
+      waterLevel: samples(),
+      cavePortalMask: new Uint8Array(9),
+      skylight: samples(),
+    },
+    settlements: [
+      {
+        name: 'yard',
+        at: [0, 0],
+        radius: 10,
+        safeZone: 10,
+        padElevation: 0,
+        placements: [building.placement],
+      },
+    ],
+    buildingsBySettlement: new Map([['yard', [building]]]),
+    sunlitRooms: [],
+    pois: [],
+    scatters: [],
+  })
+    .filter((e) => e.preset === 'chimney_smoke')
+    .map((e) => e.position);
+};
+
+for (const [width, start, center] of [
+  [1, 3, 0],
+  [2, 2, -0.5],
+  [3, 2, 0],
+  [4, 1, -0.5],
+] as const) {
+  const grid = compile(width);
+  const top = grid.chimneyTops?.[0];
+  assert.ok(top);
+  const y = top[1];
+  for (let z = 0; z < 7; z++) {
+    for (let x = 0; x < 7; x++) {
+      const inside = x >= start && x < start + width && z >= start && z < start + width;
+      assert.equal(
+        grid.states[voxelAt(grid, x, y, z)] === 'minecraft:bricks',
+        inside,
+        `width ${width} at ${x},${z}`,
+      );
+    }
+  }
+  assert.deepEqual(smokePosition(grid), [[center, y + 2.2, center]]);
+}
+const shifted = compile(3, 'corner = center; offset = (1b, -1b);');
+assert.deepEqual(smokePosition(shifted), [[1, shifted.chimneyTops![0]![1] + 2.2, -1]]);
+const corner = compile(3, 'corner = se;');
+assert.deepEqual(smokePosition(corner), [[1, corner.chimneyTops![0]![1] + 2.2, 1]]);
+for (const width of [0, 5]) assert.throws(() => compile(width), StructureInputError);
