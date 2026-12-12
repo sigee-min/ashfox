@@ -71,7 +71,10 @@ const checkPerDomainEntries = async (closures, fullSnap, root, checkWorkers = tr
     assert.equal(typeof mod.readSnapshot, 'function', spec);
     assert.equal(typeof mod.diskCacheBudgetBytes, 'function', spec);
     assert.equal(typeof mod.DISK_CACHE_TOUCH_LOG_ENV, 'string', spec);
-    if (kind !== 'pack') {
+    if (kind === 'pack') {
+      assert.equal(mod.executeWorkerTask, undefined);
+      assert.equal(mod.startPoolWorker, undefined);
+    } else {
       assert.equal(typeof mod.executeWorkerTask, 'function', spec);
       assert.equal(typeof mod.startPoolWorker, 'function', spec);
     }
@@ -164,6 +167,7 @@ const checkPerDomainEntries = async (closures, fullSnap, root, checkWorkers = tr
   );
 
   if (checkWorkers) {
+    await checkNarrowWorkers(fullSnap);
     await checkMixedScopeWorkers(root, fullSnap, closures);
     await checkWorldScopeWorkers(root, fullSnap, closures);
   }
@@ -261,6 +265,89 @@ const offloadedBuild = () => {
         offloadSingleTask: true,
       }),
   };
+};
+
+const checkNarrowWorkers = async (snapshot) => {
+  const { createDiskCache } = require('../../packages/asset-build/src/node/diskCache');
+  const { planWorkspaceExecution } = require('../../packages/asset-build/src/node/entryPlan');
+  const cache = createDiskCache(snapshot.root, 'test', { noCache: true });
+  const { entries } = planWorkspaceExecution(snapshot, cache);
+  const kinds = ['model', 'sprite', 'structure', 'sound', 'vfx'];
+  for (const kind of kinds) {
+    const entry = entries.find((item) => item.kind === kind);
+    const check = { kind: 'check-entry', configuration: entry.subConfigJson, files: entry.files };
+    const build =
+      kind === 'sound'
+        ? {
+            kind: 'build-sound',
+            entryPath: entry.sourcePath,
+            resolvedRecipe: entry.preparedSound.resolvedRecipe,
+            auditTarget: null,
+          }
+        : { ...check, kind: `build-${kind}`, targets: [] };
+    const rejected = [...kinds, 'world', 'world-chunk']
+      .filter((other) => other !== kind)
+      .map((other) => `build-${other}`);
+    rejected.push('constructor');
+    await checkWorkerDispatch(kind, [check, build], rejected);
+  }
+};
+
+const startTestWorker = (spec) => {
+  const { Worker } = require('node:worker_threads');
+  return new Worker(
+    `
+    const { parentPort, workerData } = require('node:worker_threads');
+    require(workerData.register);
+    const post = parentPort.postMessage.bind(parentPort);
+    parentPort.postMessage = (reply, transfers = []) => {
+      const wavs = reply.value?.sounds?.map((sound) => sound.wav.buffer) ?? [];
+      post({ ...reply, transferred: wavs.filter((b) => transfers.includes(b)).length }, transfers);
+    };
+    require(workerData.spec).startPoolWorker();
+  `,
+    { eval: true, workerData: { register: require.resolve('../tests/tsRegister'), spec } },
+  );
+};
+
+const checkWorkerDispatch = async (kind, tasks, rejected) => {
+  const { once } = require('node:events');
+  const narrow = require(resolveDomainBuildEntry(kind));
+  const full = require(DOMAIN_BUILD_ENTRIES.world);
+  const worker = startTestWorker(resolveDomainBuildEntry(kind));
+  let id = 0;
+  const send = async (payload) => {
+    worker.postMessage({ id: ++id, payload });
+    const [reply] = await once(worker, 'message', { signal: AbortSignal.timeout(15000) });
+    assert.equal(reply.id, id);
+    return reply;
+  };
+  try {
+    for (const unsupported of rejected) {
+      const payload = { kind: unsupported };
+      await assert.rejects(narrow.executeWorkerTask(payload), {
+        code: 'build.worker',
+        exitCode: 3,
+      });
+      const failure = await send(payload);
+      assert.equal(failure.ok, false);
+      assert.equal(failure.code, 'build.worker');
+      assert.equal(failure.exitCode, 3);
+    }
+    for (const task of tasks) {
+      const expected = await full.executeWorkerTask(task);
+      assert.deepEqual(await narrow.executeWorkerTask(task), expected);
+      const reply = await send(task);
+      assert.equal(reply.ok, true, reply.message);
+      assert.deepEqual(reply.value, structuredClone(expected));
+      if (task.kind === 'build-sound') {
+        assert.ok(expected.sounds.length > 0);
+        assert.equal(reply.transferred, expected.sounds.length);
+      } else assert.equal(reply.value.productKind, kind);
+    }
+  } finally {
+    await worker.terminate();
+  }
 };
 
 const checkMixedScopeWorkers = async (root, fullSnap, closures) => {

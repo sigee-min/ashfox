@@ -16,6 +16,9 @@ import {
 import './nodeHash';
 import {
   LINEAGE_PLACEHOLDER_KEY,
+  replyNonWorldByteViews,
+  runBuildSoundTask,
+  startEntryPoolWorker,
   type EntryWorkerTaskInput,
   type NonWorldWorkerTaskInput,
   type NonWorldWorkerTaskResult,
@@ -26,7 +29,7 @@ if (!isMainThread) {
   void waitForMeshoptEncoder();
 }
 
-export const runCheckNonWorldTask = (
+const runCheckNonWorldTask = (
   task: Extract<NonWorldWorkerTaskInput, { readonly kind: 'check-entry' }>,
 ): NonWorldWorkerTaskResult => {
   const product = checkNonWorldSnapshot(
@@ -57,7 +60,7 @@ export const runCheckNonWorldTask = (
   };
 };
 
-export const runBuildSpriteTask = async (
+const runBuildSpriteTask = async (
   task: Extract<NonWorldWorkerTaskInput, { readonly kind: 'build-sprite' }>,
 ): Promise<NonWorldWorkerTaskResult> => {
   const product = checkNonWorldSnapshot(makeTransientSnapshot(task.configuration, task.files))
@@ -80,7 +83,7 @@ export const runBuildSpriteTask = async (
   };
 };
 
-export const runBuildStructureTask = async (
+const runBuildStructureTask = async (
   task: Extract<NonWorldWorkerTaskInput, { readonly kind: 'build-structure' }>,
 ): Promise<NonWorldWorkerTaskResult> => {
   const product = checkNonWorldSnapshot(makeTransientSnapshot(task.configuration, task.files))
@@ -143,7 +146,7 @@ const withVariantDamageState = <
   };
 };
 
-export const runBuildModelTask = async (
+const runBuildModelTask = async (
   task: Extract<NonWorldWorkerTaskInput, { readonly kind: 'build-model' }>,
 ): Promise<NonWorldWorkerTaskResult> => {
   const rawProduct = checkNonWorldSnapshot(makeTransientSnapshot(task.configuration, task.files))
@@ -190,31 +193,43 @@ export const runBuildModelTask = async (
   };
 };
 
-type NonWorldTaskHandlerMap = Partial<{
-  readonly [K in NonWorldWorkerTaskInput['kind']]: (
-    task: Extract<NonWorldWorkerTaskInput, { readonly kind: K }>,
-  ) => Promise<NonWorldWorkerTaskResult> | NonWorldWorkerTaskResult;
-}>;
+type BuildKind = Exclude<NonWorldWorkerTaskInput['kind'], 'check-entry'>;
+type BuildTask<K extends BuildKind> = Extract<NonWorldWorkerTaskInput, { readonly kind: K }>;
+type BuildHandler<K extends BuildKind> = (
+  task: BuildTask<K>,
+) => Promise<NonWorldWorkerTaskResult> | NonWorldWorkerTaskResult;
 
-export const executeNonWorldHandlers = async (
-  handlers: NonWorldTaskHandlerMap,
+const bindBuild = <K extends BuildKind>(kind: K, run: BuildHandler<NoInfer<K>>) =>
+  Object.freeze({ kind, run });
+
+export const modelBuild = bindBuild('build-model', runBuildModelTask);
+export const spriteBuild = bindBuild('build-sprite', runBuildSpriteTask);
+export const structureBuild = bindBuild('build-structure', runBuildStructureTask);
+export const soundBuild = bindBuild('build-sound', runBuildSoundTask);
+// Keep the VFX compiler out of every other narrow entry's dependency graph.
+export const bindVfxBuild = (run: BuildHandler<'build-vfx'>) => bindBuild('build-vfx', run);
+
+const matchesBuild = <K extends BuildKind>(
   task: EntryWorkerTaskInput,
-): Promise<NonWorldWorkerTaskResult> => {
-  await waitForMeshoptEncoder();
-  const handler =
-    task.kind === 'build-world'
-      ? undefined
-      : (handlers[task.kind] as
-          | ((
-              input: EntryWorkerTaskInput,
-            ) => Promise<NonWorldWorkerTaskResult> | NonWorldWorkerTaskResult)
-          | undefined);
-  if (!handler) {
+  kind: K,
+): task is BuildTask<K> => task.kind === kind;
+
+export const createNonWorldWorker = <K extends BuildKind>(
+  build: Readonly<{ kind: K; run: BuildHandler<K> }>,
+) => {
+  const executeWorkerTask = async (
+    task: EntryWorkerTaskInput,
+  ): Promise<NonWorldWorkerTaskResult> => {
+    await waitForMeshoptEncoder();
+    if (task.kind === 'check-entry') return runCheckNonWorldTask(task);
+    if (matchesBuild(task, build.kind)) return build.run(task);
     throw new BuildFailure(
       'build.worker',
       `Build entry does not support task kind "${task.kind}"`,
       3,
     );
-  }
-  return handler(task);
+  };
+  const startPoolWorker = (): void =>
+    startEntryPoolWorker(executeWorkerTask, replyNonWorldByteViews);
+  return Object.freeze({ executeWorkerTask, startPoolWorker });
 };

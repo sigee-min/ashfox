@@ -10,7 +10,6 @@ import './nodeHash';
 import {
   registerFullBuildExecutor,
   replyNonWorldByteViews,
-  runBuildSoundTask,
   startEntryPoolWorker,
   type EntryWorkerTaskInput,
   type EntryWorkerTaskResult,
@@ -19,7 +18,13 @@ import {
   type TargetExportSpec,
   type TargetOutput,
 } from './workerCore';
-import { runBuildModelTask, runBuildSpriteTask, runBuildStructureTask } from './workerNonWorld';
+import {
+  modelBuild,
+  spriteBuild,
+  structureBuild,
+  soundBuild,
+  bindVfxBuild,
+} from './workerNonWorld';
 import { registerPoolWorkerPath } from './workerPool';
 import { runBuildVfxTask } from './workerVfx';
 import { runBuildWorldTask } from './workerWorld';
@@ -69,18 +74,19 @@ const runCheckEntryTask = (
   };
 };
 
+const vfxBuild = bindVfxBuild(runBuildVfxTask);
 const TASK_HANDLERS: Record<
   WorkerTaskInput['kind'],
   (t: never) => Promise<WorkerTaskResult> | WorkerTaskResult
 > = {
-  'build-sound': runBuildSoundTask,
+  [soundBuild.kind]: soundBuild.run,
   'check-entry': runCheckEntryTask,
-  'build-sprite': runBuildSpriteTask,
-  'build-structure': runBuildStructureTask,
-  'build-vfx': runBuildVfxTask,
+  [spriteBuild.kind]: spriteBuild.run,
+  [structureBuild.kind]: structureBuild.run,
+  [vfxBuild.kind]: vfxBuild.run,
   'build-world': runBuildWorldTask,
   'build-world-chunk': runBuildWorldChunkTask,
-  'build-model': runBuildModelTask,
+  [modelBuild.kind]: modelBuild.run,
 };
 
 export const executeWorkerTask = async (task: WorkerTaskInput): Promise<WorkerTaskResult> => {
