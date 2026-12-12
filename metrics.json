@@ -1,0 +1,1 @@
+{"gpu":"ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)","high":[{"n":60,"median":3.442208,"p95":3.458666},{"n":60,"median":4.419874,"p95":4.436374}],"ultra":[{"n":60,"median":3.444583,"p95":3.453625},{"n":60,"median":4.967999,"p95":4.984041}],"foliage":[{"n":60,"median":2.206166,"p95":2.216333},{"n":60,"median":2.305249,"p95":2.313166}]}
