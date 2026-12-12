@@ -2,7 +2,7 @@ import type { CardinalFacing, IntVec3 } from '../../project/structure/contract';
 import { formatBlockState, parseBlockState } from '../../project/structure/state';
 import type { StructureOpeningMeta, StructureRoomMeta } from './contract';
 import { OPPOSITE } from './gridQuery';
-import { classifyFootprintCell } from './ops/octagon';
+import { classifyFootprintCell, classifyRoomCell } from './ops/octagon';
 import { describeBlockState, type BlockDescriptor } from './tiles/blocks';
 
 const DIRS: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
@@ -296,14 +296,7 @@ export const resolveOpeningConnections = (
     const py = opening.from[1];
     const pz = Math.floor((opening.from[2] + opening.to[2]) / 2) + dz;
     const other = rooms.find(
-      (r) =>
-        r.name !== opening.room &&
-        px >= r.from[0] &&
-        px <= r.to[0] &&
-        py >= r.from[1] &&
-        py <= r.to[1] &&
-        pz >= r.from[2] &&
-        pz <= r.to[2],
+      (room) => room.name !== opening.room && classifyRoomCell(room, px, py, pz) !== 'outside',
     );
     return other ? { ...opening, connectsRooms: [opening.room, other.name] } : opening;
   });
