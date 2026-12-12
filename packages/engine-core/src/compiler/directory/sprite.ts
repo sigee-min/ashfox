@@ -1,3 +1,4 @@
+import { ImportDepth } from './importDepth';
 import { parseSpriteSource, type SpriteSourceUnit } from '../../project/sprite/source';
 import { SpriteInputError } from '../../project/sprite/contract';
 import { inputFailure, SourceFailureError } from '../../project/source/failure';
@@ -45,7 +46,7 @@ interface SpriteGraph {
   readonly designsByUnit: Map<string, Readonly<Record<string, Readonly<Record<string, unknown>>>>>;
   readonly importTargets: Map<string, ReadonlyMap<string, string>>;
   readonly declIds: Map<string, Readonly<Record<DeclarationKind, ReadonlySet<string>>>>;
-  readonly visiting: Set<string>;
+  readonly depth: ImportDepth;
   readonly usedImports: Map<string, Set<string>>;
   readonly usedDecls: Set<string>;
   readonly cache?: SpriteLookupCache;
@@ -95,21 +96,24 @@ const indexUnitLookups = (graph: SpriteGraph, path: string, unit: SpriteSourceUn
   graph.declIds.set(path, lookup.declIds);
 };
 
+const spriteDepth = () =>
+  new ImportDepth(
+    (path) => new Error('Sprite import cycle: ' + path),
+    (_path, limit) => new Error(`Sprite import depth exceeds ${limit}`),
+  );
+
 const visitUnit = (graph: SpriteGraph, path: string): void => {
-  if (graph.visiting.has(path)) throw new Error('Sprite import cycle: ' + path);
-  if (graph.units.has(path)) return;
-  if (graph.visiting.size >= 32) throw new Error('Sprite import depth exceeds 32');
-  const file = graph.files.get(path);
-  if (!file) throw new Error('Missing or ignored source: ' + path);
-  graph.visiting.add(path);
-  const unit = graph.parsed.get(path) ?? parseSpriteSource(file.source, path);
-  graph.parsed.set(path, unit);
-  if (path !== graph.entry && unit.kind !== 'module')
-    throw new Error('Import must refer to a module: ' + path);
-  for (const dependency of unit.imports) visitUnit(graph, relative(path, dependency.path));
-  graph.units.set(path, unit);
-  indexUnitLookups(graph, path, unit);
-  graph.visiting.delete(path);
+  graph.depth.visit(path, () => {
+    const file = graph.files.get(path);
+    if (!file) throw new Error('Missing or ignored source: ' + path);
+    const unit = graph.parsed.get(path) ?? parseSpriteSource(file.source, path);
+    graph.parsed.set(path, unit);
+    if (path !== graph.entry && unit.kind !== 'module')
+      throw new Error('Import must refer to a module: ' + path);
+    for (const dependency of unit.imports) visitUnit(graph, relative(path, dependency.path));
+    graph.units.set(path, unit);
+    indexUnitLookups(graph, path, unit);
+  });
 };
 
 /** Owner path and local id named by a `local` or `alias.name` reference. */
@@ -334,7 +338,7 @@ const createSpriteGraph = (
   designsByUnit: new Map(),
   importTargets: new Map(),
   declIds: new Map(),
-  visiting: new Set(),
+  depth: spriteDepth(),
   usedImports: new Map(),
   usedDecls: new Set(),
   cache,
