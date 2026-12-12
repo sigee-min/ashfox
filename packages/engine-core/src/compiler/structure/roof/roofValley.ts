@@ -1,3 +1,4 @@
+import type { AbuttingGableEnds } from './roofAbut';
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import {
   formatBlockState,
@@ -387,10 +388,7 @@ export const emitGableRakeSoffits = (
   put: VoxelSetter,
   resolve: StateResolver,
   ownerPath: string,
-  abut: { readonly abutMin: boolean; readonly abutMax: boolean } = {
-    abutMin: false,
-    abutMax: false,
-  },
+  abut: AbuttingGableEnds,
 ): void => {
   if (!op.underEave || op.style !== 'gable' || op.overhang <= 0) return;
   const soffitPut: VoxelSetter = (x, y, z, s, a) => {

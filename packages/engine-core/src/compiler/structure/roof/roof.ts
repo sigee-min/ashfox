@@ -375,6 +375,7 @@ const emitSlopedBody = (
   op: RoofOpInput,
   min: IntVec3,
   max: IntVec3,
+  abut: AbuttingGableEnds,
   roofPut: VoxelSetter,
   gablePut: VoxelSetter,
   resolve: StateResolver,
@@ -406,7 +407,6 @@ const emitSlopedBody = (
     sMax = [max[0] - 1, max[1], max[2] - 1];
   }
   if (op.style === 'gable') {
-    const abut = detectAbuttingGableEnds(op, min, max);
     if (op.axis === 'z')
       emitGableZ(op, sMin, sMax, abut, roofPut, gablePut, resolve, ownerPath, roofCells);
     else emitGableX(op, sMin, sMax, abut, roofPut, gablePut, resolve, ownerPath, roofCells);
@@ -456,7 +456,7 @@ export const emitRoof = (
   };
   const abut = detectAbuttingGableEnds(op, min, max);
   const valley = createValleyRoofSetter(op, roofPut, resolve, ownerPath);
-  emitSlopedBody(op, min, max, valley.put, gablePut, resolve, ownerPath, roofCells);
+  emitSlopedBody(op, min, max, abut, valley.put, gablePut, resolve, ownerPath, roofCells);
   valley.sealValleys(min[1]);
   emitUnderEaves(op, min, max, roofPut, resolve, ownerPath);
   emitGableRakeSoffits(op, min, max, put, resolve, ownerPath, abut);
