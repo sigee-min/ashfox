@@ -65,22 +65,22 @@ const emitTrimBatches = (grid: StructureGrid, lighting: StructureLightingField):
   return ctx.batches;
 };
 
-const compileTavern = () => {
+const compileTrimRoom = () => {
   const dir = path.resolve(__dirname, '../support/interior');
   const files: DirectoryFile[] = [
     {
-      path: 'assets/structures/tavern.ashfox',
-      source: fs.readFileSync(path.join(dir, 'assets/structures/tavern.ashfox'), 'utf8'),
+      path: 'assets/structures/trim_room.ashfox',
+      source: fs.readFileSync(path.join(dir, 'assets/structures/trim_room.ashfox'), 'utf8'),
     },
     {
-      path: 'assets/models/wall_lantern.ashfox',
-      source: fs.readFileSync(path.join(dir, 'assets/models/wall_lantern.ashfox'), 'utf8'),
+      path: 'assets/models/test_plinth.ashfox',
+      source: fs.readFileSync(path.join(dir, 'assets/models/test_plinth.ashfox'), 'utf8'),
     },
   ];
   const cfg = JSON.stringify({
     format: 'ashfox-workspace',
     version: 2,
-    name: 'tavern-trim-check',
+    name: 'room-trim-check',
     packages: [
       {
         name: 'structures',
@@ -88,7 +88,7 @@ const compileTavern = () => {
         manifest: {
           format: 'ashfox-package',
           version: 1,
-          entries: [{ name: 'tavern', path: 'tavern.ashfox' }],
+          entries: [{ name: 'trim_room', path: 'trim_room.ashfox' }],
           modules: [],
           dependencies: [],
         },
@@ -99,7 +99,7 @@ const compileTavern = () => {
         manifest: {
           format: 'ashfox-package',
           version: 1,
-          entries: [{ name: 'wall_lantern', path: 'wall_lantern.ashfox' }],
+          entries: [{ name: 'test_plinth', path: 'test_plinth.ashfox' }],
           modules: [],
           dependencies: [],
         },
@@ -112,12 +112,12 @@ const compileTavern = () => {
   });
   const res = compileDirectoryWorkspace(cfg, files, STD_LIBS);
   if (!res.ok) throw new Error(res.diagnostics.map((d) => d.message).join('\n'));
-  const tavern = res.products.find(
+  const room = res.products.find(
     (p): p is Extract<typeof p, { kind: 'structure' }> =>
-      p.kind === 'structure' && p.entry.entryName === 'tavern',
+      p.kind === 'structure' && p.entry.entryName === 'trim_room',
   );
-  assert.ok(tavern, 'expected compiled tavern structure');
-  return tavern.structure;
+  assert.ok(room, 'expected compiled room structure');
+  return room.structure;
 };
 
 const TWO_STORY_RUSTIC_SRC = `ashfox 1
@@ -294,9 +294,9 @@ const assertBatchUvsOneToOne = (batch: BatchDraft): void => {
   }
 };
 
-const testFlowerBoxFlushOnWallAndTavern = (): void => {
-  const tavern = compileTavern();
-  assertFlowerBoxesFlush(tavern.grid, emitTrimBatches(tavern.grid, tavern.lighting), 'tavern');
+const testFlowerBoxFlushOnWallAndTrimRoom = (): void => {
+  const room = compileTrimRoom();
+  assertFlowerBoxesFlush(room.grid, emitTrimBatches(room.grid, room.lighting), 'trim_room');
 
   const house = compileStructureUnits(
     'house.ashfox',
@@ -409,7 +409,7 @@ const testSubdividedTrimAoContinuity = (): void => {
 };
 
 const main = async (): Promise<void> => {
-  testFlowerBoxFlushOnWallAndTavern();
+  testFlowerBoxFlushOnWallAndTrimRoom();
   testMultiBlockTrimUvAndNoInternalCaps();
   testSubdividedTrimAoContinuity();
   console.log('ashfox trim UV and flower box tests ok');

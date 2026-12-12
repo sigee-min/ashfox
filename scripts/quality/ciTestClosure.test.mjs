@@ -23,13 +23,7 @@ const {
   resolveModuleClosure,
 } = require('./moduleGraph');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const ALL = {
-  engine: true,
-  cli: true,
-  products: true,
-  site: true,
-  sound: true,
-};
+const ALL = { engine: true, cli: true, products: true, site: true, sound: true };
 const NONE = Object.fromEntries(Object.keys(ALL).map((key) => [key, false]));
 const makeUnit = (kind, id) => ({ kind, id, cost: 1, exclusive: false });
 
@@ -371,7 +365,9 @@ try {
   assert.equal(leafPlan.summary.alwaysCounts.capture, 0);
   assert.deepEqual(selected(plan([world]), 'engine'), [b, c, dyn, unknown].sort());
   assert.deepEqual(selected(plan([world]), 'capture'), ['capture']);
-  // Finding 5: CLI build embedded release-data inputs select CLI subprocess units.
+  const moduleOnly = plan(['showcase/assets/models/finishes/climbing_gecko.ashfox']);
+  assert.deepEqual(selected(moduleOnly, 'capture'), ['capture']);
+  assert.deepEqual(selected(moduleOnly, 'cli'), []);
   assert.deepEqual(selected(plan(['scripts/release/stable.json']), 'capture'), ['capture']);
   // CLI build helpers importing scripts/quality/manifest resolve cleanly instead of forcing always.
   assert.deepEqual(selected(plan(['scripts/quality/manifest/index.js']), 'capture'), ['capture']);

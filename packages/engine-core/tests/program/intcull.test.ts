@@ -369,7 +369,7 @@ const testPartitionCulling = (): void => {
   );
 };
 
-const testTavernInteriorReductionBand = (): void => {
+const compileTrimRoom = () => {
   const dir = path.resolve(__dirname, '../support/interior');
   const stdDir = path.resolve(__dirname, '../../../../library/std');
   const stdLibs = new Map<string, string>();
@@ -389,7 +389,7 @@ const testTavernInteriorReductionBand = (): void => {
         manifest: {
           format: 'ashfox-package',
           version: 1,
-          entries: [{ name: 'wall_lantern', path: 'wall_lantern.ashfox' }],
+          entries: [{ name: 'test_plinth', path: 'test_plinth.ashfox' }],
           modules: [],
           dependencies: [],
         },
@@ -400,59 +400,63 @@ const testTavernInteriorReductionBand = (): void => {
         manifest: {
           format: 'ashfox-package',
           version: 1,
-          entries: [{ name: 'tavern', path: 'tavern.ashfox' }],
+          entries: [{ name: 'trim_room', path: 'trim_room.ashfox' }],
           modules: [],
           dependencies: [],
         },
       },
     ],
-    include: ['assets/models/wall_lantern.ashfox', 'assets/structures/tavern.ashfox'],
+    include: ['assets/models/test_plinth.ashfox', 'assets/structures/trim_room.ashfox'],
     ignore: [],
     build: { directory: 'dist/build' },
     exports: [],
   });
-  const sc = compileDirectoryWorkspace(
+  return compileDirectoryWorkspace(
     cfg,
     [
       {
-        path: 'assets/models/wall_lantern.ashfox',
-        source: fs.readFileSync(path.join(dir, 'assets/models/wall_lantern.ashfox'), 'utf8'),
+        path: 'assets/models/test_plinth.ashfox',
+        source: fs.readFileSync(path.join(dir, 'assets/models/test_plinth.ashfox'), 'utf8'),
       },
       {
-        path: 'assets/structures/tavern.ashfox',
-        source: fs.readFileSync(path.join(dir, 'assets/structures/tavern.ashfox'), 'utf8'),
+        path: 'assets/structures/trim_room.ashfox',
+        source: fs.readFileSync(path.join(dir, 'assets/structures/trim_room.ashfox'), 'utf8'),
       },
     ],
     stdLibs,
   );
+};
+
+const testTrimRoomInteriorReductionBand = (): void => {
+  const sc = compileTrimRoom();
   assert.equal(sc.ok, true);
   if (!sc.ok) return;
-  const tavern = sc.products.find((p) => p.kind === 'structure');
-  assert.ok(tavern?.kind === 'structure');
+  const room = sc.products.find((p) => p.kind === 'structure');
+  assert.ok(room?.kind === 'structure');
   const batches = new BatchStore();
   emitInteriorBakedMeshes(
-    tavern.structure.grid,
+    room.structure.grid,
     batches,
-    tavern.structure.customModels,
-    tavern.structure.grid.size[1],
+    room.structure.customModels,
+    room.structure.grid.size[1],
   );
   const unculledBatches = new BatchStore();
   const emptyGrid = {
-    ...tavern.structure.grid,
-    voxels: publishReadonly(new Int32Array(tavern.structure.grid.voxels.length)),
+    ...room.structure.grid,
+    voxels: publishReadonly(new Int32Array(room.structure.grid.voxels.length)),
   };
   emitInteriorBakedMeshes(
     emptyGrid,
     unculledBatches,
-    tavern.structure.customModels,
-    tavern.structure.grid.size[1],
+    room.structure.customModels,
+    room.structure.grid.size[1],
   );
   const unculledTris = countBatchTris(unculledBatches);
   const culledTris = countBatchTris(batches);
   const reductionPct = ((unculledTris - culledTris) / unculledTris) * 100;
   assert.ok(
     reductionPct >= 15 && reductionPct <= 25,
-    `Expected tavern interior reduction in [15%, 25%], got ${reductionPct.toFixed(2)}% (${unculledTris} -> ${culledTris})`,
+    `Expected room interior reduction in [15%, 25%], got ${reductionPct.toFixed(2)}% (${unculledTris} -> ${culledTris})`,
   );
 
   // Also check inline multi-room structure with doorway/window does not over-cull.
@@ -471,5 +475,5 @@ const testTavernInteriorReductionBand = (): void => {
 testFloorWallAndOpeningCulling();
 testFloorPatternCulling();
 testPartitionCulling();
-testTavernInteriorReductionBand();
+testTrimRoomInteriorReductionBand();
 console.log('ashfox interior occluded-face culling tests ok');
