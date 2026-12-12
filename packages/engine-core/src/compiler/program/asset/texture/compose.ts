@@ -19,7 +19,7 @@ import type { ChartPbrGridEntry } from './pbr';
 import type { PreparedTexture } from './prepare';
 import {
   createAtlasLayers,
-  createPaintGrid,
+  createPaintGridFactory,
   fill,
   roleId,
   type PaintGrid,
@@ -242,7 +242,7 @@ const fillChartBase = (
   chart: PreparedChart,
   compose: ComposeContext,
 ): Readonly<{ readonly grid: PaintGrid; readonly baseRoleId: number }> | null => {
-  const grid = createPaintGrid(chart.abiWidth, chart.abiHeight, compose.prepared.palette);
+  const grid = compose.createGrid(chart.abiWidth, chart.abiHeight);
   const fillEntry = chart.chart.statements.find(
     (entry) => entry.kind === 'property' && entry.name === 'fill',
   );
@@ -368,6 +368,7 @@ export const composeTextureCharts = (
     context,
     scene,
     report,
+    createGrid: createPaintGridFactory(prepared.palette),
     usedStamps: new Set<string>(),
     grainSeed: createLazyValue(() => readGrainSeed(prepared, context, report)),
   };
