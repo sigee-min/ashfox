@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
+import { NATURAL_PROP_META } from '../../src/compiler/world/naturalCatalog';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import {
   TREE_PALETTE_ASSET,
@@ -112,18 +113,11 @@ for (const id of TREE_SPECIES_IDS) {
   }
 }
 
-// 4. World import failure paths: species alias, role and id must agree.
+// 4. Both stamping catalogs enforce identity, dependency closure and declaration order.
 const SHOWCASE = path.resolve(__dirname, '../../../../showcase/assets');
+const ENTRY = 'assets/worlds/probe.ashfox';
 const files = new Map<string, string>();
 for (const [spec, source] of loadStdLibsCached()) files.set(`library/${spec}.ashfox`, source);
-for (const id of ['english_oak', 'silver_birch', 'stone_chapel'] as const) {
-  const rel = id === 'stone_chapel' ? `${id}.ashfox` : `trees/${id}.ashfox`;
-  files.set(
-    `assets/structures/${rel}`,
-    fs.readFileSync(path.join(SHOWCASE, 'structures', rel), 'utf8'),
-  );
-}
-const ENTRY = 'assets/worlds/probe.ashfox';
 const resolveImport = (line: string) =>
   resolveWorldStructures(
     parseWorldSource(
@@ -133,19 +127,68 @@ const resolveImport = (line: string) =>
     ENTRY,
     (p) => files.get(p),
   );
-const ok = resolveImport('import "../structures/trees/english_oak.ashfox" as english_oak;');
-assert.equal(ok.structures.size, 0, 'tree imports never become settlement structures');
-assert.deepEqual(Object.keys(ok.trees), ['english_oak']);
-assert.throws(
-  () => resolveImport('import "../structures/trees/silver_birch.ashfox" as english_oak;'),
-  /same catalog species/,
-  'an alias naming another species is rejected',
-);
-assert.throws(
-  () => resolveImport('import "../structures/stone_chapel.ashfox" as english_oak;'),
-  /role = tree/,
-  'a species alias on a non-tree structure is rejected',
-);
+for (const [id, role, name, imports, meta] of [
+  [
+    'english_oak',
+    'tree',
+    'catalog species',
+    'tree structure imports',
+    TREE_SPECIES_META.english_oak,
+  ],
+  ['deadfall', 'prop', 'natural family', 'natural prop imports', NATURAL_PROP_META.deadfall],
+] as const) {
+  const rel = `structures/${meta.structureRef}.ashfox`;
+  const source = fs.readFileSync(path.join(SHOWCASE, rel), 'utf8');
+  const line = `import "../${rel}" as ${id};`;
+  files.set(`assets/${rel}`, source);
+  const ok = resolveImport(line);
+  assert.equal(ok.structures.size, 0);
+  const variants = id === 'english_oak' ? ok.trees[id] : ok.naturalProps[id];
+  assert.deepEqual(
+    variants?.map((v) => v.design),
+    meta.variants,
+  );
+  const rejects = (input: string, expected: string, actual: string) => {
+    files.set(`assets/${rel}`, input);
+    assert.throws(
+      () => resolveImport(line),
+      (err: unknown) => {
+        assert.ok(err instanceof WorldInputError);
+        assert.equal(err.detail.code, 'world.import');
+        assert.equal(err.detail.file, ENTRY);
+        assert.equal(err.detail.expected, expected);
+        assert.equal(err.detail.actual, actual);
+        return true;
+      },
+    );
+  };
+  const identity = `role = ${role} structure whose id and import alias name the same ${name}`;
+  const header = `structure ${id} {`;
+  rejects(source.replace(header, 'structure other {'), identity, `${id} -> other (role ${role})`);
+  rejects(
+    source.replace(`role = ${role};`, 'role = chapel;'),
+    identity,
+    `${id} -> ${id} (role chapel)`,
+  );
+  rejects(
+    source.replace(header, `${header} import "./missing.ashfox" as missing;`),
+    imports,
+    `../${rel}`,
+  );
+  const [first, second, ...rest] = meta.variants;
+  const reordered = source
+    .replace(`export design ${first} `, 'export design tmp ')
+    .replace(`export design ${second} `, `export design ${first} `)
+    .replace('export design tmp ', `export design ${second} `);
+  const designs = `${id} designs ${meta.variants.join(', ')}`;
+  rejects(reordered, designs, [second, first, ...rest].join(', '));
+  rejects(
+    source.replace(/}\s*$/, 'export design extra {} }'),
+    designs,
+    [...meta.variants, 'extra'].join(', '),
+  );
+  files.set(`assets/${rel}`, source);
+}
 assert.throws(
   () => resolveImport('import "../structures/trees/english_oak.ashfox" as big_oak;'),
   /consumed by a settlement building/,
