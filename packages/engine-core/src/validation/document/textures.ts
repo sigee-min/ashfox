@@ -1,6 +1,6 @@
 import { validPomDepth } from '../../../../../library/sdk/spec/surface';
 import { isClosedContractRecord } from '@ashfox/internal-contracts';
-import { TEXTURE_MAX_RESOLUTION } from '../../textures/limits';
+import { exactByteLength, isTextureDimension, TEXTURE_MAX_RESOLUTION } from '../../textures/limits';
 
 import {
   childPath,
@@ -19,10 +19,7 @@ import {
 
 const validateTextureDimension = (value: unknown, path: string, context: ContractContext): void => {
   expectFiniteNumber(value, path, context);
-  if (
-    typeof value === 'number' &&
-    (!Number.isSafeInteger(value) || value < 1 || value > TEXTURE_MAX_RESOLUTION)
-  ) {
+  if (typeof value === 'number' && !isTextureDimension(value)) {
     reject(
       context,
       path,
@@ -221,18 +218,25 @@ const validateTextureMetadata = (value: unknown, path: string, context: Contract
   }
 };
 
-const validatePbrMapRaster = (value: unknown, path: string, context: ContractContext): void => {
+export const PBR_MAP_KEYS = ['baseColor', 'metallicRoughness', 'normal'] as const;
+
+export const validatePbrMapRaster = (
+  value: unknown,
+  path: string,
+  context: ContractContext,
+): void => {
   const map = closedRecord(value, path, ['width', 'height', 'rgba'], [], context);
   if (!map) return;
   validateTextureDimension(map.width, `${path}.width`, context);
   validateTextureDimension(map.height, `${path}.height`, context);
-  if (!(map.rgba instanceof Uint8Array)) {
-    reject(context, `${path}.rgba`, `${path}.rgba must be a Uint8Array.`);
-  } else if (
-    typeof map.width === 'number' &&
-    typeof map.height === 'number' &&
-    map.rgba.length !== map.width * map.height * 4
-  ) {
+  const length = exactByteLength(map.rgba);
+  if (length === null) {
+    reject(context, `${path}.rgba`, `${path}.rgba must be a nonempty Uint8Array.`);
+    return;
+  }
+  if (!isTextureDimension(map.width) || !isTextureDimension(map.height)) return;
+  const expected = map.width * map.height * 4;
+  if (!Number.isSafeInteger(expected) || length !== expected) {
     reject(context, `${path}.rgba`, `${path}.rgba length must equal width * height * 4.`);
   }
 };
@@ -254,13 +258,13 @@ const validateTexturePbr = (value: unknown, path: string, context: ContractConte
     value,
     path,
     ['roughness', 'metallic'],
-    ['baseColor', 'metallicRoughness', 'normal', 'normalScale', 'pomDepthM'],
+    [...PBR_MAP_KEYS, 'normalScale', 'pomDepthM'],
     context,
   );
   if (!pbr) return;
   expectBoundedNumber(pbr.roughness, `${path}.roughness`, 1, context);
   expectBoundedNumber(pbr.metallic, `${path}.metallic`, 1, context);
-  for (const key of ['baseColor', 'metallicRoughness', 'normal'] as const) {
+  for (const key of PBR_MAP_KEYS) {
     if (hasOwn(pbr, key)) validatePbrMapRaster(pbr[key], `${path}.${key}`, context);
   }
   if (hasOwn(pbr, 'pomDepthM')) {
