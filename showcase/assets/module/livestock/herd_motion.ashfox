@@ -1,0 +1,20 @@
+ashfox 1
+module herd_motion {
+  import "std/model/rig/quadruped" as rigging;
+
+  export motion walk for rigging.QuadrupedRig {
+    duration = 1.2s; fps = 15; loop = loop; rest_relative = true;
+    track front_left_upper.rotation { key 0s = (18deg, 0deg, 0deg) smooth; key 0.6s = (-18deg, 0deg, 0deg) smooth; key 1.2s = (18deg, 0deg, 0deg) smooth; }
+    track front_right_upper.rotation { key 0s = (-18deg, 0deg, 0deg) smooth; key 0.6s = (18deg, 0deg, 0deg) smooth; key 1.2s = (-18deg, 0deg, 0deg) smooth; }
+    track back_left_thigh.rotation { key 0s = (-18deg, 0deg, 0deg) smooth; key 0.6s = (18deg, 0deg, 0deg) smooth; key 1.2s = (-18deg, 0deg, 0deg) smooth; }
+    track back_right_thigh.rotation { key 0s = (18deg, 0deg, 0deg) smooth; key 0.6s = (-18deg, 0deg, 0deg) smooth; key 1.2s = (18deg, 0deg, 0deg) smooth; }
+    track head.rotation { key 0s = (-3deg, 0deg, 0deg) smooth; key 0.6s = (3deg, 0deg, 0deg) smooth; key 1.2s = (-3deg, 0deg, 0deg) smooth; }
+  }
+
+  export motion graze for rigging.QuadrupedRig {
+    duration = 2.4s; fps = 15; loop = loop; rest_relative = true;
+    track neck.rotation { key 0s = (-55deg, 0deg, 0deg) smooth; key 1.2s = (-79deg, 0deg, 0deg) smooth; key 2.4s = (-55deg, 0deg, 0deg) smooth; }
+    track head.rotation { key 0s = (-11deg, 0deg, 0deg) smooth; key 1.2s = (-4deg, 0deg, 0deg) smooth; key 2.4s = (-11deg, 0deg, 0deg) smooth; }
+    track tail_base.rotation { key 0s = (-5deg, 0deg, 0deg) smooth; key 1.2s = (16deg, 0deg, 0deg) smooth; key 2.4s = (-5deg, 0deg, 0deg) smooth; }
+  }
+}

@@ -1,3 +1,4 @@
+import { godotLifeModels } from '../lifeModels';
 import {
   resolveSdkMajor,
   type GeneratedSdkFile,
@@ -66,6 +67,7 @@ const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): stri
     'world batch in world_batch.gd',
   );
   let runtime = readSdkCoreFile('godot', 'manifest_and_stream.gd')
+    .replace('# @ashfox:life-models', godotLifeModels())
     .replace('# @ashfox:tuning-consts', buildGodotRuntimeTuningConsts())
     .replace('# @ashfox:shaders', buildGodotShaderConsts(major))
     .replace('# @ashfox:world-batch', worldBatch);

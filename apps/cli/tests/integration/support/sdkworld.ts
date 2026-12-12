@@ -12,6 +12,10 @@ world frostspire_basin {
   import "../models/npc/npc_merchant.ashfox" as npc_merchant;
   import "../models/npc/npc_smith.ashfox" as npc_smith;
   import "../models/npc/npc_villager.ashfox" as npc_villager;
+  import "../models/livestock/chicken.ashfox" as chicken;
+  import "../models/livestock/cow.ashfox" as cow;
+  import "../models/livestock/sheep.ashfox" as sheep;
+  import "../models/livestock/flock_bird.ashfox" as flock_bird;
   outputs = [glb];
   terrain {
     size = 192u; chunk_size = 64u; streaming = true;

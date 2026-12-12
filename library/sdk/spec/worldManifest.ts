@@ -16,6 +16,7 @@
  * wire rule engine and camera reader, ahead of this module.
  */
 
+import { worldLifeModels } from './lifeModels.ts';
 import type { AmbientPresetId } from './ambient.ts';
 import { checkLifeAmbientEmitters } from './ambientWire.ts';
 import { type WorldAmbienceWire } from './ambience.ts';
@@ -419,6 +420,7 @@ const checkWorldLife = (state: unknown): void => {
   checkLifeAmbientEmitters(life);
   checkWireRecord(life, WORLD_LIFE_WIRE, 'worldState.life', true);
   const listed = checkLifeArchetypeList(life.archetypes);
+  worldLifeModels(life);
   const residents: readonly unknown[] = Array.isArray(life.residents) ? life.residents : [];
   const used = new Set<string>();
   residents.forEach((resident, i) => {

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 
 import { compileDirectoryWorkspace } from '../support/camera';
-import { loadShowcasePropWorkspace } from '../support/propbundle';
+import { loadShowcasePropWorkspace, loadShowcaseModelWorkspace } from '../support/propbundle';
+import { livestockEntries, livestockImports } from '../support/livestock';
 import { testTreePackage } from '../support/trees';
 import { VILLAGE_TREE_IMPORTS } from '../support/world';
 
@@ -22,6 +23,7 @@ const WORLD_SOURCE = `ashfox 1
 world kit_probe {
   import "../structures/hall.ashfox" as hall;
 ${VILLAGE_TREE_IMPORTS}
+${livestockImports}
   terrain { size = 128u; chunk_size = 64u; seed = 3; hydrology { rivers = 0; lakes = false; } }
   region core { landform = continent; at = (0, 0); radius = 60; elevation = 30; climate = temperate; blend = 12; }
   settlement s { at = (0, 0); radius = 10; dressing = low; buildings { hall as a { offset = (0, 0, 0); facing = west; } } }
@@ -29,7 +31,7 @@ ${VILLAGE_TREE_IMPORTS}
 
 const compileKitWorkspace = (
   moduleIds: readonly string[],
-  props?: ReturnType<typeof loadShowcasePropWorkspace>,
+  props = loadShowcaseModelWorkspace(livestockEntries.map((e) => e.name)),
 ) =>
   compileDirectoryWorkspace(
     JSON.stringify({
@@ -37,7 +39,7 @@ const compileKitWorkspace = (
       version: 2,
       name: 'kit_ws',
       packages: [
-        ...(props?.packages ?? []),
+        ...props.packages,
         {
           name: 'kit_ws',
           root: 'assets/worlds',
@@ -71,13 +73,16 @@ const compileKitWorkspace = (
         source: structureSource(`long_${id}`),
       })),
       ...TREES.files,
-      ...(props?.files ?? []),
+      ...props.files,
       { path: 'assets/worlds/kit_probe.ashfox', source: WORLD_SOURCE },
     ],
     TREES.libs,
   );
 
-const reached = compileKitWorkspace(['hall'], loadShowcasePropWorkspace());
+const reached = compileKitWorkspace(
+  ['hall'],
+  loadShowcasePropWorkspace(livestockEntries.map((e) => e.name)),
+);
 assert.equal(reached.ok, true, JSON.stringify(reached.ok ? '' : reached.diagnostics));
 if (reached.ok) {
   assert.deepEqual(

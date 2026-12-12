@@ -13,6 +13,7 @@ import {
   type AshfoxWorldNpcKit,
   type AshfoxWorldNpcLoader,
 } from '../../../../library/sdk/three/adapters/v185';
+import { isWorldVehicleModel } from '../../../../library/sdk/spec/lifeModels';
 import { worldNpcFile } from '../../../../library/sdk/spec/worldManifest';
 
 /** BAT rows per clip in the synthetic kit; clip `startRow` is its index times this. */
@@ -67,12 +68,38 @@ export const syntheticNpcKit = (
 ): { readonly kit: AshfoxWorldNpcKit; readonly releases: () => number } => {
   let released = 0;
   const kit: AshfoxWorldNpcKit = {
-    archetypes: new Map(
-      archetypes.map((a) => {
-        const crowd: AshfoxCrowdMeta = { ...npcCrowdMeta(), texture: worldNpcFile(a, 'bat') };
-        const batWords = new Uint16Array(crowd.width * crowd.height * 4);
-        return [a, { template: syntheticNpcTemplate(), crowd, batWords }];
+    vehicles: new Map(
+      archetypes.filter(isWorldVehicleModel).map((id) => {
+        const scene = new THREE.Group();
+        for (const emissiveMap of [null, new THREE.Texture()])
+          scene.add(
+            new THREE.Mesh(
+              new THREE.BoxGeometry(),
+              new THREE.MeshStandardMaterial({ map: new THREE.Texture(), emissiveMap }),
+            ),
+          );
+        return [id, { scene, animations: [] }];
       }),
+    ),
+    archetypes: new Map(
+      archetypes
+        .filter((id) => !isWorldVehicleModel(id))
+        .map((a) => {
+          const base = npcCrowdMeta();
+          const crowd: AshfoxCrowdMeta = {
+            ...base,
+            clips: {
+              ...base.clips,
+              peck: base.clips.idle!,
+              graze: base.clips.idle!,
+              flap: base.clips.walk!,
+              glide: base.clips.idle!,
+            },
+            texture: worldNpcFile(a, 'bat'),
+          };
+          const batWords = new Uint16Array(crowd.width * crowd.height * 4);
+          return [a, { template: syntheticNpcTemplate(), crowd, batWords }];
+        }),
     ),
     release: () => {
       released += 1;
@@ -111,10 +138,14 @@ export const syntheticNpcLoader = (
 };
 
 /** Real production GLB primitives and BAT bytes. Node substitutes only image decoding. */
-export const realNpcKit = async (archetypes: readonly string[]): Promise<AshfoxWorldNpcKit> => {
+export const realNpcLoader = async (
+  archetypes: readonly string[],
+): Promise<AshfoxWorldNpcLoader> => {
   const compiled = sliceShowcaseWorkspaceCached({ models: archetypes });
   const files = new Map<string, Uint8Array>();
+  const requested = new Set(archetypes);
   for (const product of compiled.products) {
+    if (!requested.has(product.entry.entryName)) continue;
     const name = product.entry.entryName;
     const delivered = await deliverProductTarget({ name, format: 'glb' }, product, {
       buildKey: 'real-npc-test',
@@ -131,7 +162,7 @@ export const realNpcKit = async (archetypes: readonly string[]): Promise<AshfoxW
     loadTexture: () => Promise.resolve(new THREE.Texture()),
   }));
   const bytes = (url: string) => new Uint8Array(files.get(url)!);
-  return loadWorldNpcKit(archetypes, {
+  return {
     resolve: (url) => url,
     fetchFn: async (input) => new Response(bytes(String(input))),
     acquire: async (url) => {
@@ -140,5 +171,8 @@ export const realNpcKit = async (archetypes: readonly string[]): Promise<AshfoxW
       return { scene: gltf.scene, animations: gltf.animations };
     },
     release: (template) => disposeGlbTree(template.scene),
-  });
+  };
 };
+
+export const realNpcKit = async (archetypes: readonly string[]): Promise<AshfoxWorldNpcKit> =>
+  loadWorldNpcKit(archetypes, await realNpcLoader(archetypes));

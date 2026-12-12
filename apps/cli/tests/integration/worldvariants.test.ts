@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { parseWorldSource } from '@ashfox/engine-core';
+import { worldNpcFile } from '@ashfox/engine-core/exports/nonWorld';
+import { createWorldNpcCompiler } from '../../../../packages/asset-build/src/node/worldImports';
+import { makeWorldSnapshot, SMALL_WORLD, WORLD_ENTRY } from './support/worldparallel';
+
+const world = (id: string) => ({
+  source: parseWorldSource(
+    SMALL_WORLD.replace(
+      'tiny_isle {',
+      `${id} {
+    import "../models/props/parked.ashfox" as parked;`,
+    ),
+    WORLD_ENTRY,
+  ),
+});
+
+async function run() {
+  const snapshot = makeWorldSnapshot('tiny_isle', SMALL_WORLD, ['urban_taxi']);
+  const taxi = snapshot.files.find((file) => file.path === 'assets/models/props/urban_taxi.ashfox');
+  assert.ok(taxi);
+  // Keep the expanded variants under the inline declaration limit while retaining
+  // the showcase geometry, lamps and authored ambient occlusion.
+  const source = taxi.source
+    .replace(
+      'model urban_taxi {',
+      `model parked {
+    variant sedan {}
+    variant van {}`,
+    )
+    .replaceAll(/pattern (gradient|border) {[^}]*}/g, '');
+  const sources = {
+    sourcePath: WORLD_ENTRY,
+    workspace: snapshot.config,
+    files: [...snapshot.files, { path: 'assets/models/props/parked.ashfox', source }],
+  };
+  const sedan = 'parked_sedan';
+  const van = 'parked_van';
+  const compile = createWorldNpcCompiler();
+  const first = await compile(world('first'), [sedan], sources);
+  const second = await compile(world('second'), [van], sources);
+  assert.deepEqual(
+    first.map((f) => f.path),
+    [worldNpcFile(sedan, 'glb')],
+  );
+  assert.deepEqual(
+    second.map((f) => f.path),
+    [worldNpcFile(van, 'glb')],
+  );
+  for (const file of [...first, ...second]) {
+    assert.equal(Buffer.from(file.bytes.subarray(0, 4)).toString('ascii'), 'glTF');
+  }
+  assert.notDeepEqual(first[0]!.bytes, second[0]!.bytes);
+  const isolatedVan = await createWorldNpcCompiler()(world('isolated'), [van], sources);
+  assert.deepEqual(second, isolatedVan);
+  const both = await createWorldNpcCompiler()(world('both'), [van, sedan, sedan], sources);
+  assert.deepEqual(both, [...first, ...isolatedVan]);
+  await assert.rejects(compile(world('missing'), [sedan, 'urban_taxi'], sources), {
+    code: 'source.import',
+    message: /urban_taxi/,
+  });
+}
+
+run().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

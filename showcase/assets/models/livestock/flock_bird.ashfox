@@ -1,0 +1,109 @@
+ashfox 1
+model flock_bird {
+  import "std/model/rig/winged" as rigging;
+
+  surface contract Pelt {
+    chart leg_left box { coverage = opaque; }
+    chart foot_left box { coverage = opaque; }
+    chart breast box { coverage = opaque; }
+    chart skull box { coverage = opaque; }
+    chart eye box { coverage = opaque; }
+    chart bill box { coverage = opaque; }
+    chart fan box { coverage = opaque; }
+    chart wing_left box { coverage = opaque; }
+    chart tip_left box { coverage = opaque; }
+    material = opaque;
+  }
+  surface fur: Pelt {
+    material = opaque;
+    texture atlas {
+      density = 2; background = void; background_alpha = 255;
+      palette { void = #171519; feathers = (#566475, #788ba3, #8ea4c0); dark = (#231d27, #302836, #392f40); gold = (#ac8645, #efba60, #ffdb71); }
+      chart leg_left box { fill = gold; pattern border { paint = dark; width = 1px; edges = bottom; } roughness = 0.86; grain = soft; pattern ao { strength = 0.32; radius = 0.65u; } }
+      chart foot_left box { fill = gold; pattern border { paint = dark; width = 1px; edges = bottom; } roughness = 0.86; grain = soft; pattern ao { strength = 0.32; radius = 0.65u; } }
+      chart breast box { fill = feathers; pattern border { paint = dark; width = 1px; edges = bottom; } roughness = 0.86; grain = soft; pattern ao { strength = 0.32; radius = 0.65u; } }
+      chart skull box { fill = feathers; pattern border { paint = dark; width = 1px; edges = bottom; } roughness = 0.86; grain = soft; pattern ao { strength = 0.32; radius = 0.65u; } }
+      chart eye box { fill = dark; pattern border { paint = feathers; width = 1px; edges = bottom; } roughness = 0.86; grain = soft; pattern ao { strength = 0.32; radius = 0.65u; } }
+      chart bill box { fill = gold; pattern border { paint = dark; width = 1px; edges = bottom; } roughness = 0.86; grain = soft; pattern ao { strength = 0.32; radius = 0.65u; } }
+      chart fan box { fill = dark; pattern border { paint = feathers; width = 1px; edges = bottom; } roughness = 0.86; grain = soft; pattern ao { strength = 0.32; radius = 0.65u; } }
+      chart wing_left box { fill = feathers; pattern border { paint = dark; width = 1px; edges = bottom; } roughness = 0.86; grain = soft; pattern ao { strength = 0.32; radius = 0.65u; } }
+      chart tip_left box { fill = dark; pattern border { paint = feathers; width = 1px; edges = bottom; } roughness = 0.86; grain = soft; pattern ao { strength = 0.32; radius = 0.65u; } }
+      tone painterly;
+    }
+  }
+
+  component Animal {
+    requires rig skeleton: rigging.WingedRig;
+    requires surface skin: Pelt;
+    bind bone right_leg to skeleton.right_leg;
+    bind bone left_leg to skeleton.left_leg;
+    bind bone root to skeleton.root;
+    bind bone torso to skeleton.torso;
+    bind bone right_wing to skeleton.right_wing;
+    bind bone right_wing_tip to skeleton.right_wing_tip;
+    bind bone left_wing to skeleton.left_wing;
+    bind bone left_wing_tip to skeleton.left_wing_tip;
+    bind bone tail to skeleton.tail;
+    bind bone head to skeleton.head;
+    geometry {
+      bone root {
+        bone torso {
+          cube breast { origin = (-4u, 8u, -5u); size = (8u, 9u, 13u); surface = skin.breast; }
+          bone head {
+            cube skull { origin = (-3u, 14u, -9u); size = (6u, 6u, 7u); surface = skin.skull; }
+            cube eye { origin = (-3.5u, 17u, -8u); size = (7u, 1u, 1u); surface = skin.eye; }
+            cube bill { origin = (-1.5u, 15u, -12u); size = (3u, 2u, 3u); surface = skin.bill; }
+          }
+          bone tail {
+            cube fan { origin = (-3u, 11u, 7u); size = (6u, 3u, 6u); pivot = (-3u, 11u, 7u); rotation = (12deg, 0deg, 0deg); surface = skin.fan; }
+          }
+          bone left_leg {
+            cube leg_left { origin = (-3.5u, 1u, -1u); size = (2u, 7u, 2u); surface = skin.leg_left; }
+            cube foot_left { origin = (-4u, 0u, -4u); size = (3u, 1u, 5u); surface = skin.foot_left; }
+          }
+          bone left_wing {
+            cube wing_left { origin = (-12u, 15u, -5u); size = (8u, 2u, 9u); pivot = (-12u, 15u, -5u); rotation = (12deg, 0deg, 0deg); surface = skin.wing_left; }
+            bone left_wing_tip {
+              cube tip_left { origin = (-19u, 15u, -3u); size = (7u, 1u, 8u); surface = skin.tip_left; }
+            }
+          }
+          bone right_leg {
+            cube leg_right { origin = (1.5u, 1u, -1u); size = (2u, 7u, 2u); surface = skin.leg_left; }
+            cube foot_right { origin = (1u, 0u, -4u); size = (3u, 1u, 5u); surface = skin.foot_left; }
+          }
+          bone right_wing {
+            cube wing_right { origin = (4u, 15u, -5u); size = (8u, 2u, 9u); pivot = (4u, 15u, -5u); rotation = (12deg, 0deg, 0deg); surface = skin.wing_left; }
+            bone right_wing_tip {
+              cube tip_right { origin = (12u, 15u, -3u); size = (7u, 1u, 8u); surface = skin.tip_left; }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  motion glide for rigging.WingedRig {
+    duration = 2s; fps = 15; loop = loop; rest_relative = true;
+    track left_leg.rotation { key 0s = (-78deg, 0deg, 0deg) smooth; key 1.0s = (-82deg, 0deg, 0deg) smooth; key 2s = (-78deg, 0deg, 0deg) smooth; }
+    track right_leg.rotation { key 0s = (-78deg, 0deg, 0deg) smooth; key 1.0s = (-82deg, 0deg, 0deg) smooth; key 2s = (-78deg, 0deg, 0deg) smooth; }
+    track left_wing.rotation { key 0s = (0deg, 0deg, -6deg) smooth; key 1.0s = (0deg, 0deg, -12deg) smooth; key 2s = (0deg, 0deg, -6deg) smooth; }
+    track right_wing.rotation { key 0s = (0deg, 0deg, 6deg) smooth; key 1.0s = (0deg, 0deg, 12deg) smooth; key 2s = (0deg, 0deg, 6deg) smooth; }
+    track tail.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.0s = (6deg, 0deg, 0deg) smooth; key 2s = (0deg, 0deg, 0deg) smooth; }
+  }
+
+  motion flap for rigging.WingedRig {
+    duration = 0.4s; fps = 15; loop = loop; rest_relative = true;
+    track left_leg.rotation { key 0s = (-78deg, 0deg, 0deg) smooth; key 0.2s = (-82deg, 0deg, 0deg) smooth; key 0.4s = (-78deg, 0deg, 0deg) smooth; }
+    track right_leg.rotation { key 0s = (-78deg, 0deg, 0deg) smooth; key 0.2s = (-82deg, 0deg, 0deg) smooth; key 0.4s = (-78deg, 0deg, 0deg) smooth; }
+    track left_wing.rotation { key 0s = (0deg, 0deg, -34deg) smooth; key 0.2s = (0deg, 0deg, 26deg) smooth; key 0.4s = (0deg, 0deg, -34deg) smooth; }
+    track right_wing.rotation { key 0s = (0deg, 0deg, 34deg) smooth; key 0.2s = (0deg, 0deg, -26deg) smooth; key 0.4s = (0deg, 0deg, 34deg) smooth; }
+    track left_wing_tip.rotation { key 0s = (0deg, 0deg, -9deg) smooth; key 0.2s = (0deg, 0deg, 15deg) smooth; key 0.4s = (0deg, 0deg, -9deg) smooth; }
+    track right_wing_tip.rotation { key 0s = (0deg, 0deg, 9deg) smooth; key 0.2s = (0deg, 0deg, -15deg) smooth; key 0.4s = (0deg, 0deg, 9deg) smooth; }
+  }
+
+  settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 15; }
+  skeleton = rigging.WingedSkeleton;
+  motions = [glide, flap];
+  use Animal as body { skeleton = rigging.WingedRig; skin = fur; }
+  preview default { azimuth = 35; elevation = 15; width = 512; height = 512; }
+}

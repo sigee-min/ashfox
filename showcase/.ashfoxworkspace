@@ -511,6 +511,26 @@
             "path": "props/alley_dumpster.ashfox"
           },
           {
+            "name": "chicken",
+            "path": "livestock/chicken.ashfox"
+          },
+          {
+            "name": "cow",
+            "path": "livestock/cow.ashfox"
+          },
+          {
+            "name": "flock_bird",
+            "path": "livestock/flock_bird.ashfox"
+          },
+          {
+            "name": "sheep",
+            "path": "livestock/sheep.ashfox"
+          },
+          {
+            "name": "urban_taxi",
+            "path": "props/urban_taxi.ashfox"
+          },
+          {
             "name": "parked",
             "path": "props/parked_sedan.ashfox"
           },
@@ -645,6 +665,9 @@
           },
           {
             "name": "fox_fur"
+          },
+          {
+            "name": "livestock"
           },
           {
             "name": "prop_modules"
@@ -1352,6 +1375,30 @@
           {
             "subpath": "./scout_coat",
             "path": "scout_coat.ashfox"
+          }
+        ],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "livestock",
+      "root": "assets/module/livestock",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [],
+        "modules": [
+          {
+            "subpath": "./cow_body",
+            "path": "cow_body.ashfox"
+          },
+          {
+            "subpath": "./herd_motion",
+            "path": "herd_motion.ashfox"
+          },
+          {
+            "subpath": "./sheep_body",
+            "path": "sheep_body.ashfox"
           }
         ],
         "dependencies": []
@@ -4134,6 +4181,51 @@
       },
       "format": "glb",
       "directory": "dist/models/alley_dumpster"
+    },
+    {
+      "name": "chicken",
+      "entry": {
+        "packageName": "models",
+        "entryName": "chicken"
+      },
+      "format": "glb",
+      "directory": "dist/models/chicken"
+    },
+    {
+      "name": "cow",
+      "entry": {
+        "packageName": "models",
+        "entryName": "cow"
+      },
+      "format": "glb",
+      "directory": "dist/models/cow"
+    },
+    {
+      "name": "flock_bird",
+      "entry": {
+        "packageName": "models",
+        "entryName": "flock_bird"
+      },
+      "format": "glb",
+      "directory": "dist/models/flock_bird"
+    },
+    {
+      "name": "sheep",
+      "entry": {
+        "packageName": "models",
+        "entryName": "sheep"
+      },
+      "format": "glb",
+      "directory": "dist/models/sheep"
+    },
+    {
+      "name": "urban_taxi",
+      "entry": {
+        "packageName": "models",
+        "entryName": "urban_taxi"
+      },
+      "format": "glb",
+      "directory": "dist/models/urban_taxi"
     },
     {
       "name": "parked_sedan",

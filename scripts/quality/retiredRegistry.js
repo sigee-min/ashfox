@@ -99,6 +99,16 @@ const GLOBAL_LEGACY_TOKENS = Object.freeze([
   'acesExposure',
   'AcesExposureDelta',
   'STAGED_UNITY_POST_EXPOSURE',
+  // #374 compiled world life models
+  'LIFE_BODIES',
+  'buildLifeBody',
+  'SEDAN_BOXES',
+  'TAXI_BOXES',
+  'VAN_BOXES',
+  'VEHICLE_BODIES',
+  'WHEEL_PAIR',
+  'lifeBirdVertex',
+  'lifeBirdFragment',
   // glTF / world / foliage / Z3 retired tokens
   'MSFT_lod',
   'MSFT_screencoverage',

@@ -100,6 +100,13 @@ const verifyNpcProgram = (mesh: THREE.Mesh): void => {
   }
 };
 
+function isParticleBucket(node: THREE.Mesh): boolean {
+  if (node.parent?.name !== 'ashfoxWorldParticles') return false;
+  if (node.castShadow)
+    throw new Error(`${node.name} particle billboards must not cast bind-pose shadows`);
+  return true;
+}
+
 export const auditWorldAtlas = (root: THREE.Object3D): void => {
   const terrainMaterials = new Set<THREE.Material>();
   const tiers = new Set<number>();
@@ -116,27 +123,10 @@ export const auditWorldAtlas = (root: THREE.Object3D): void => {
       npcCrowds += 1;
       verifyNpcProgram(node);
     }
-    if (node.parent?.name === 'ashfoxWorldParticles') {
-      particleBuckets += 1;
-      if (node.castShadow) {
-        throw new Error(`${node.name} particle billboards must not cast bind-pose shadows`);
-      }
-    }
-    if (node.parent?.name === 'ashfoxWorldLife') {
+    if (isParticleBucket(node)) particleBuckets += 1;
+    if (node.parent?.parent?.name === 'ashfoxWorldLife' && node.customDepthMaterial) {
       lifeMeshes.add(node.name);
-      if (node.name === 'ashfoxWorldBirds' && node.castShadow) {
-        throw new Error(`${node.name} shader billboards must not cast bind-pose shadows`);
-      }
-      const materials = Array.isArray(node.material) ? node.material : [node.material];
-      for (const material of materials) {
-        if (
-          (material instanceof THREE.MeshLambertMaterial && material.map) ||
-          (material instanceof THREE.ShaderMaterial &&
-            Object.values(material.uniforms).some(({ value }) => value instanceof THREE.Texture))
-        ) {
-          throw new Error(`${node.name} unexpectedly samples a texture`);
-        }
-      }
+      verifyNpcProgram(node);
     }
     if (node.userData.ashfoxRole === 'horizon' || node.material.name === 'world_horizon') {
       horizon = true;

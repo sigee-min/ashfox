@@ -359,6 +359,10 @@ structure hall {
 }`,
   });
   for (const assetPath of [
+    'assets/models/livestock/flock_bird.ashfox',
+    'assets/models/props/parked_sedan.ashfox',
+    'assets/models/props/parked_van.ashfox',
+    'assets/models/props/urban_taxi.ashfox',
     'assets/structures/trees/urban_street_tree.ashfox',
     virtualLibraryLogicalPath('std/structure/tree/palette'),
   ]) {
@@ -374,6 +378,10 @@ structure hall {
       `  import "../module/mylook.ashfox" as mylook;
   import "../structures/hall.ashfox" as hall;
   import "../structures/trees/urban_street_tree.ashfox" as urban_street_tree;
+  import "../models/livestock/flock_bird.ashfox" as flock_bird;
+  import "../models/props/parked_sedan.ashfox" as parked_sedan;
+  import "../models/props/parked_van.ashfox" as parked_van;
+  import "../models/props/urban_taxi.ashfox" as urban_taxi;
   look { preset = mylook.Dusk; fog_color = #123456; fog_density = 0.0007; }
   settlement metro {
     at = (0, 0); radius = 14; palette = concrete_glass; dressing = low;
@@ -424,30 +432,19 @@ structure hall {
 
 // AC 4: an unknown preset, an unknown field, a removed `atmosphere` block, or an unknown design
 // alias fails closed with a diagnostic on the right line.
-expectWorldError(
-  () => parseWorldSource(world('\n  look { preset = clear_noon; }'), 'p.ashfox'),
-  4,
-  /look preset/,
-);
-expectWorldError(
-  () =>
-    parseWorldSource(
-      world('  look {\n    preset = golden_hour;\n    exposure = 2;\n  }'),
-      'f.ashfox',
-    ),
-  5,
-  /allowed attribute/,
-);
-expectWorldError(
-  () => parseWorldSource(world('  atmosphere{ preset = golden_hour; }'), 'a.ashfox'),
-  3,
-  /./,
-);
-expectWorldError(
-  () => parseWorldSource(world('  look { preset = nolook.Dusk; }'), 'u.ashfox'),
-  3,
-  /imported look module alias/,
-);
+for (const [body, file, line, expected] of [
+  ['\n  look { preset = clear_noon; }', 'p.ashfox', 4, /look preset/],
+  [
+    '  look {\n    preset = golden_hour;\n    exposure = 2;\n  }',
+    'f.ashfox',
+    5,
+    /allowed attribute/,
+  ],
+  ['  atmosphere{ preset = golden_hour; }', 'a.ashfox', 3, /./],
+  ['  look { preset = nolook.Dusk; }', 'u.ashfox', 3, /imported look module alias/],
+] as const) {
+  expectWorldError(() => parseWorldSource(world(body), file), line, expected);
+}
 
 // A selected look import and a consumed structure import cannot share an alias.
 expectWorldError(

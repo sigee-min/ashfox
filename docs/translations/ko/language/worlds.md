@@ -30,7 +30,13 @@ Scatter 규칙에서 `scale = <value>`는 고정 배율을, `scale = (<min>, <ma
 
 월드의 `import` 문은 상대 구조물 원본(`import "../structures/tavern.ashfox" as tavern;`)을 지정하고 정착지 `buildings { ... }`가 소비합니다. 비-상대 경로, 해석 불가, 크기 없는 구조물, 미사용 import, 또는 import를 가리키지 않는 건물 항목은 `world.import`로 실패합니다. 배치 풋프린트는 가져온 구조물이 선언한 `size`(`facing`으로 회전한 가로×깊이)이며 별도로 작성하지 않습니다. 겹치는 배치는 `world.layout`으로 실패합니다. 선언적 정착지는 장르 중립적인 `Street Graph -> Blocks -> Parcels` 도시·농촌 솔버로 컴파일되어 티어(`hamlet`..`metropolis`), 다중 구역(`citadel_acropolis`, `civic_plaza`, `market_ward`, `artisan_residential`, `harbor_quay`, `rural_homestead`, `outskirts_farmland`), 계단식 석조 옹벽과 보행 가능한 `stepped_alley` 돌계단, 망루와 도로 관통 성문이 있는 연속 성벽, 항구 부두·선착장, 석조 기단과 그리디 `Box` 콜라이더를 갖춘 복셀 베이크 구조물 대지, 스카이라인 피라미드 매싱, 출입구-도로 내비게이션 연결을 지원합니다. 모든 작성 좌표는 지형 정사각형 `[-size/2, size/2)` 안에 있어야 하며 벗어나면 `world.bounds`로 실패합니다. 모든 런타임 SDK의 존 `rollEncounter` 헬퍼는 동일한 xorshift32 난수 롤을 공유합니다.
 
-월드는 주민이 입을 휴머노이드 모델도 `assets/models/`에서만, 임의의 별칭으로 가져옵니다: `import "../models/npc/npc_villager.ashfox" as villager;`. 가져온 모델 유닛의 id가 주민 원형을 정합니다(`npc_villager`, `npc_guard`, `npc_merchant`, `npc_smith`, `npc_farmer`, `npc_commuter_casual`, `npc_commuter_coat`, `npc_commuter_suit`). 이 모델은 군중 베이크 모델이어야 합니다. 다른 위치에서 가져온 모델, 모델이 아닌 유닛, 주민·소품 카탈로그에 없는 id, 같은 원형을 두 번 가져오는 import는 `world.import`로 실패하며, 주민에게 필요한 원형을 어떤 import도 제공하지 않는 정착지도 같은 오류로 실패합니다. 이때 메시지에는 월드와 빠진 원형이 나옵니다. 빌드는 가져온 원형마다 한 번만 컴파일해 매니페스트 옆에 `npcs/<archetype>.glb`, `.bat.bin`, `.bat.json`으로 내보내며, 가져온 모델을 고치면 이 파일들이 다시 빌드됩니다.
+정착지에서 사용하는 모델은 `assets/models/`에서 가져옵니다. 예를 들어 선회하는 새는 `import "../models/livestock/flock_bird.ashfox" as flock_bird;`로 가져옵니다. 용도는 모델 ID로 결정되므로 별칭은 자유롭게 지정하세요.
+
+- 주민은 `npc_villager`, `npc_guard`, `npc_merchant`, `npc_smith`, `npc_farmer`, `npc_commuter_casual`, `npc_commuter_coat`, `npc_commuter_suit`를 사용합니다.
+- 가축은 `chicken`(걷기와 쪼기), `cow`와 `sheep`(걷기와 풀 뜯기)을 사용합니다. 새는 `flock_bird`(활공과 날갯짓)를 사용합니다. 이 모델들과 주민 모델에는 베이크한 군중 애니메이션이 필요합니다.
+- 세단, 택시, 승합차 노선에는 각각 `parked_sedan`, `urban_taxi`, `parked_van`을 사용합니다.
+
+필수 모델을 빠뜨리거나 중복 또는 지원하지 않는 모델을 가져오면 `world.import` 오류가 발생합니다. 빌드는 필요한 모델마다 매니페스트 옆에 `npcs/<id>.glb`를 한 번씩 생성합니다. 애니메이션 모델에는 `.bat.bin`과 `.bat.json`도 포함됩니다. 가져온 모델을 수정하면 월드를 다시 빌드하세요. Three.js는 동물 종과 차량 종류별로 한 번의 드로 호출로 렌더링합니다. Godot과 Unity는 같은 파일을 각각 월드 핸들의 `life_models`와 `LifeModels` 컬렉션에 불러옵니다.
 
 월드는 `import "../models/props/village_bench.ashfox" as bench;` 같은 상대 import로 카탈로그 소품 모델을 고를 수 있습니다. 가져온 모델의 컴파일된 id가 어떤 소품을 제공하는지 정하므로 별칭은 자유롭게 쓸 수 있고 배치에서는 그대로 `asset = village_bench`를 씁니다. 명시적 import가 없으면 빌드와 프리뷰는 배치된 각 카탈로그 소품에 대해 워크스페이스의 유일한 제공 소스를 씁니다. 여러 소스가 같은 소품을 제공하면 둘 다 `world.import`를 보고하고 경합하는 경로를 나열합니다.
 

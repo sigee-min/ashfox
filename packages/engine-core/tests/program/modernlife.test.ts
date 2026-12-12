@@ -1,3 +1,4 @@
+import { worldLifeModels } from '../../../../library/sdk/spec/lifeModels';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
@@ -80,7 +81,7 @@ const MODERN_LIFE: AshfoxWorldLifeMeta = {
 const testVehicleAnimationAndHeadlights = (): void => {
   const root = new THREE.Group();
   const life = createWorldLifeController(root, MODERN_LIFE, {
-    npcs: syntheticNpcKit(MODERN_LIFE.archetypes).kit,
+    npcs: syntheticNpcKit(worldLifeModels(MODERN_LIFE)).kit,
   });
   const sedanMesh = life.group.getObjectByName('ashfoxWorldVehicles_sedan');
   const taxiMesh = life.group.getObjectByName('ashfoxWorldVehicles_taxi');
@@ -238,7 +239,9 @@ const OPEN_AND_CLOSED_LIFE: AshfoxWorldLifeMeta = {
 const testOpenTrackEndpointReset = (): void => {
   const viewer = { x: 0, z: 2 };
   const root = new THREE.Group();
-  const life = createWorldLifeController(root, OPEN_AND_CLOSED_LIFE);
+  const life = createWorldLifeController(root, OPEN_AND_CLOSED_LIFE, {
+    npcs: syntheticNpcKit(worldLifeModels(OPEN_AND_CLOSED_LIFE)).kit,
+  });
   const openMesh = life.group.getObjectByName('ashfoxWorldVehicles_sedan') as THREE.InstancedMesh;
   const closedMesh = life.group.getObjectByName('ashfoxWorldVehicles_taxi') as THREE.InstancedMesh;
   let prevOpen: THREE.Vector3 | undefined;

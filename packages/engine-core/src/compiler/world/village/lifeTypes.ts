@@ -1,3 +1,4 @@
+import type { WORLD_LIVESTOCK } from '../../../../../../library/sdk/spec/lifeModels';
 import type { Vec3 } from '../../../model/identity';
 import type { WorldAmbientPresetMap } from '../../../../../../library/sdk/spec/ambient';
 import type {
@@ -54,7 +55,7 @@ export interface WorldAnimal {
   readonly settlement: string;
   /** Building or farm plot whose ground the animal never leaves. */
   readonly yard: string;
-  readonly species: 'chicken' | 'sheep' | 'cow';
+  readonly species: (typeof WORLD_LIVESTOCK)[keyof typeof WORLD_LIVESTOCK];
   readonly loops: readonly WorldLifeLoop[];
 }
 

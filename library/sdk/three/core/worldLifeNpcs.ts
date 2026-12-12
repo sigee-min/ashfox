@@ -1,3 +1,4 @@
+import { WORLD_FAUNA_CLIPS, isWorldVehicleModel } from '../../spec/lifeModels';
 import * as THREE from 'three';
 import { worldNpcFile, type WorldNpcFileKind } from '../../spec/worldManifest';
 import type { AshfoxTemplate } from './assets';
@@ -11,7 +12,7 @@ const NPC_WORK = new Set(['browse', 'chores', 'draw_water', 'forage', 'smith', '
 /** Lantern held in the right hand, in the resident's local frame. */
 const NPC_LANTERN_OFFSET = new THREE.Vector3(0.3, 0.92, 0.18);
 
-/** One loaded showcase humanoid archetype: its template GLB and its baked crowd BAT. */
+/** One loaded animated model: its template GLB and its baked crowd BAT. */
 export interface AshfoxWorldNpcAsset {
   readonly template: AshfoxTemplate;
   readonly crowd: AshfoxCrowdMeta;
@@ -21,6 +22,7 @@ export interface AshfoxWorldNpcAsset {
 /** The archetypes one world references; the life controller that receives it releases it. */
 export interface AshfoxWorldNpcKit {
   readonly archetypes: ReadonlyMap<string, AshfoxWorldNpcAsset>;
+  readonly vehicles: ReadonlyMap<string, AshfoxTemplate>;
   release(): void;
 }
 
@@ -55,7 +57,10 @@ async function loadNpcAsset(
     fetchNpcSidecar(loader, archetype, 'bat'),
   ]);
   const meta = (await metaRes.json()) as Omit<AshfoxCrowdMeta, 'texture' | 'meta'>;
-  const missing = NPC_CLIPS.find((clip) => !meta.clips?.[clip]);
+  const clips = Object.hasOwn(WORLD_FAUNA_CLIPS, archetype)
+    ? WORLD_FAUNA_CLIPS[archetype as keyof typeof WORLD_FAUNA_CLIPS]
+    : NPC_CLIPS;
+  const missing = clips.find((clip) => !meta.clips?.[clip]);
   if (missing) throw new Error(`Ashfox world NPC ${archetype} BAT has no "${missing}" clip`);
   const crowd: AshfoxCrowdMeta = {
     ...meta,
@@ -68,14 +73,20 @@ async function loadNpcAsset(
 }
 
 /**
- * Loads every archetype a world's `worldState.life.archetypes` lists. A missing sidecar or clip
+ * Loads animated models and vehicle templates selected by `worldLifeModels`. A missing sidecar or clip
  * fails the whole load closed, after returning whatever templates were already acquired.
  */
 export async function loadWorldNpcKit(
   archetypes: readonly string[],
   loader: AshfoxWorldNpcLoader,
 ): Promise<AshfoxWorldNpcKit> {
-  const settled = await Promise.allSettled(archetypes.map((a) => loadNpcAsset(loader, a)));
+  const settled = await Promise.allSettled(
+    archetypes.map(async (id) => {
+      if (!isWorldVehicleModel(id)) return { id, ...(await loadNpcAsset(loader, id)) };
+      const url = loader.resolve(worldNpcFile(id, 'glb'));
+      return { id, template: await loader.acquire(url), url };
+    }),
+  );
   const loaded = settled.flatMap((s) => (s.status === 'fulfilled' ? [s.value] : []));
   let isReleased = false;
   const release = (): void => {
@@ -88,7 +99,13 @@ export async function loadWorldNpcKit(
     release();
     throw failure.reason;
   }
-  return { archetypes: new Map(archetypes.map((a, i) => [a, loaded[i]!])), release };
+  const animated = new Map<string, AshfoxWorldNpcAsset>();
+  const vehicles = new Map<string, AshfoxTemplate>();
+  for (const asset of loaded) {
+    if ('crowd' in asset) animated.set(asset.id, asset);
+    else vehicles.set(asset.id, asset.template);
+  }
+  return { archetypes: animated, vehicles, release };
 }
 
 /** BAT clip code for what a resident is doing right now. */
@@ -185,7 +202,7 @@ export class LifeNpcs {
 
   constructor(
     residents: readonly { readonly walker: LifeWalker; readonly archetype: string }[],
-    private readonly kit: AshfoxWorldNpcKit,
+    kit: AshfoxWorldNpcKit,
   ) {
     this.group.name = 'ashfoxWorldLife_npcs';
     const archetypes = [...new Set(residents.map((r) => r.archetype))].sort();
@@ -237,7 +254,6 @@ export class LifeNpcs {
     this.lanterns.geometry.dispose();
     (this.lanterns.material as THREE.Material).dispose();
     this.lanterns.dispose();
-    this.kit.release();
     this.group.removeFromParent();
     this.group.clear();
   }

@@ -796,7 +796,10 @@ class CrowdHandle:
 
 # @ashfox:world-wire
 
+# @ashfox:life-models
+
 class AshfoxWorldHandle:
+	var life_models: Dictionary = {}
 	var manifest: Dictionary = {}
 	var base_dir: String = ""
 	var root: Node3D = null
@@ -1724,6 +1727,7 @@ class AshfoxWorldHandle:
 		if _disposed:
 			return
 		_disposed = true
+		life_models.clear()
 		_dispose_planar_water()
 		_water_meshes.clear()
 		_water_shader_mats.clear()
@@ -1776,6 +1780,11 @@ func load_world_from_dict(data: Dictionary, base_dir: String = "") -> AshfoxWorl
 	if wire_error != "":
 		push_error("World manifest: " + wire_error)
 		return null
+	var models := {}
+	if not AshfoxLifeModels.read(data.get("worldState", {}).get("life", {}), base_dir, models):
+		push_error("World life sidecar missing or invalid")
+		return null
 	var handle := AshfoxWorldHandle.new(data, base_dir, self)
+	handle.life_models = models
 	_worlds.append(handle)
 	return handle

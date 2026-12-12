@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { livestockEntries, livestockFiles, livestockImports } from './livestock';
 import path from 'node:path';
 import type { DirectoryFile, DirectoryWorkspace } from '../../src/project/directory/contract';
 import { readDirectoryWorkspace } from '../../src/project/directory/read';
@@ -14,6 +15,7 @@ const WORLD = (modelImport: string): string => `ashfox 1
 world hamlet {
   import "../structures/cottage.ashfox" as cottage;
 ${VILLAGE_TREE_IMPORTS}
+${livestockImports}
 ${modelImport}
   terrain { size = 128u; chunk_size = 64u; seed = 5; sea_level = 0; hydrology { rivers = 0; lakes = false; } }
   region vale { landform = continent; at = (0, 0); radius = 60; elevation = 48; climate = temperate; blend = 14; }
@@ -158,7 +160,7 @@ export const HAMLET_CONFIGURATION = JSON.stringify({
     pkg(
       'models',
       'assets/models',
-      [{ name: 'npc_villager', path: 'npc/npc_villager.ashfox' }],
+      [...livestockEntries, { name: 'npc_villager', path: 'npc/npc_villager.ashfox' }],
       [],
       ['kit'],
     ),
@@ -182,6 +184,7 @@ export const hamletFiles = (importsVillager = true, tone = '#6a7689, #6f7c91, #7
       ),
     },
     { path: 'assets/structures/cottage.ashfox', source: COTTAGE },
+    ...livestockFiles,
     { path: HAMLET_MODEL_PATH, source: hamletVillager(tone) },
     { path: 'assets/module/kit/motion.ashfox', source: KIT },
     ...VILLAGE_TREE_SPECIES.map((id) => ({

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { livestockEntries, livestockImports } from '../support/livestock';
 import { compileDirectoryWorkspace } from '../../src';
 import { isPointInPlacement } from '../../src/compiler/world/footprint';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
@@ -160,7 +161,7 @@ const poiChunks = buildWorldGltfBundle(inBounds).chunks.filter((c) => c.meta.poi
 assert.equal(poiChunks.length, 1, 'an in-bounds edge POI lands in exactly one chunk');
 
 // Directory compile resolves the import to the structure's id and declared size.
-const props = loadShowcasePropWorkspace();
+const props = loadShowcasePropWorkspace(livestockEntries.map((e) => e.name));
 const wsCfg = JSON.stringify({
   format: 'ashfox-workspace',
   version: 2,
@@ -206,12 +207,13 @@ const compiled = compileDirectoryWorkspace(
         '  palette { stone = "minecraft:stone_bricks"; }\n' +
         '  box { from = (0b, 0b, 0b); to = (11b, 0b, 3b); block = stone; }\n}\n',
     },
+
     {
       path: 'assets/worlds/settle_probe.ashfox',
       source: world(
         'settlement s { at = (0, 0); radius = 10; dressing = low; buildings { hall as a { offset = (0, 0, 0); facing = west; } } }',
         undefined,
-        '',
+        livestockImports,
       ),
     },
   ],

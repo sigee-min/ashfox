@@ -111,17 +111,27 @@ const testHamletCompilesItsNpcs = async (): Promise<void> => {
   const sidecars = await hamletSidecars(files);
   assert.deepEqual(
     sidecars.map((f) => f.path),
-    ['npcs/npc_villager.glb', 'npcs/npc_villager.bat.bin', 'npcs/npc_villager.bat.json'],
+    [
+      'npcs/chicken.glb',
+      'npcs/chicken.bat.bin',
+      'npcs/chicken.bat.json',
+      'npcs/flock_bird.glb',
+      'npcs/flock_bird.bat.bin',
+      'npcs/flock_bird.bat.json',
+      'npcs/npc_villager.glb',
+      'npcs/npc_villager.bat.bin',
+      'npcs/npc_villager.bat.json',
+    ],
   );
   assert.equal(Buffer.from(sidecars[0]!.bytes).toString('utf8', 0, 4), 'glTF');
-  const meta = JSON.parse(Buffer.from(sidecars[2]!.bytes).toString('utf8'));
+  const meta = JSON.parse(Buffer.from(sidecars[8]!.bytes).toString('utf8'));
   assert.deepEqual(Object.keys(meta.clips).sort(), ['idle', 'sit', 'walk', 'work']);
 };
 
 const testHamletWithoutArchetypeFailsClosed = async (): Promise<void> => {
   assert.throws(
     () => compileHamlet(hamletFiles(false)),
-    /resident archetypes for world "hamlet".*missing npc_villager/,
+    /life models for world "hamlet".*missing npc_villager/,
   );
   const world = compileHamlet(hamletFiles());
   const unimported = {
@@ -137,7 +147,7 @@ const testHamletWithoutArchetypeFailsClosed = async (): Promise<void> => {
       files: hamletFiles(),
       workspace: HAMLET_WORKSPACE,
     }),
-    /World "hamlet" residents need archetype "npc_villager" but no model import provides it/,
+    /World "hamlet" settlements need life models "chicken", "flock_bird", "npc_villager" but no model import provides it/,
   );
 };
 
@@ -161,7 +171,7 @@ const testHamletNpcEditsInvalidate = async (): Promise<void> => {
   const before = await hamletSidecars(files);
   const after = await hamletSidecars(hamletFiles(true, '#8a5d3f, #b4835e, #d6a982'));
   assert.notEqual(
-    Buffer.compare(Buffer.from(before[0]!.bytes), Buffer.from(after[0]!.bytes)),
+    Buffer.compare(Buffer.from(before[6]!.bytes), Buffer.from(after[6]!.bytes)),
     0,
     'a repainted archetype rebuilds its sidecars',
   );
@@ -357,7 +367,7 @@ const testStandaloneModelBucket = async (): Promise<void> => {
       workspace: snapshot.config,
       files: snapshot.files,
     });
-    assert.equal(artifacts.length, 3);
+    assert.equal(artifacts.length, 9);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

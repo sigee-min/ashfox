@@ -2,8 +2,12 @@ import assert from 'node:assert/strict';
 import { compileNodeBundle } from '@ashfox/asset-build';
 import { makeWorldSnapshot, PARALLEL_JOBS, sha256 } from './worldparallel';
 
-export const assertBundleParity = async (name: string, source: string) => {
-  const snapshot = makeWorldSnapshot(name, source);
+export const assertBundleParity = async (
+  name: string,
+  source: string,
+  extraModels: readonly string[],
+) => {
+  const snapshot = makeWorldSnapshot(name, source, extraModels);
   const prevJobs = process.env.ASHFOX_JOBS;
   try {
     process.env.ASHFOX_JOBS = '1';

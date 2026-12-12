@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import {
+  livestockFiles,
+  livestockImports,
+} from '../../../../../packages/engine-core/tests/support/livestock';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -61,6 +65,8 @@ const BRIDGE_KITS = new Map(
 
 /** Workspace reads for the world entry: stub structures, the showcase oak and std libraries. */
 export const readWorldSource = (file: string): string | undefined => {
+  const model = livestockFiles.find((entry) => entry.path === file);
+  if (model) return model.source;
   if (file === OAK_PATH) return OAK_SOURCE;
   const kit = BRIDGE_KITS.get(file);
   if (kit !== undefined) return kit;
@@ -72,6 +78,7 @@ export const readWorldSource = (file: string): string | undefined => {
 
 export const MULTI_CHUNK_WORLD = `ashfox 1
 world parallel_vale {
+${livestockImports}
   import "../structures/tavern.ashfox" as tavern;
   import "../structures/blacksmith.ashfox" as blacksmith;
   import "../structures/trees/english_oak.ashfox" as english_oak;
@@ -210,9 +217,8 @@ export const assertBundlesBitIdentical = (
   }
 };
 
-export const makeWorldSnapshot = (name: string, source: string): Snapshot => {
-  const props = loadShowcasePropWorkspace();
-  const configuration = JSON.stringify({
+const worldConfiguration = (name: string, props: ReturnType<typeof loadShowcasePropWorkspace>) =>
+  JSON.stringify({
     format: 'ashfox-workspace',
     version: 2,
     name,
@@ -262,6 +268,14 @@ export const makeWorldSnapshot = (name: string, source: string): Snapshot => {
       },
     ],
   });
+
+export const makeWorldSnapshot = (
+  name: string,
+  source: string,
+  extraModels: readonly string[],
+): Snapshot => {
+  const props = loadShowcasePropWorkspace(extraModels);
+  const configuration = worldConfiguration(name, props);
   return {
     input: '.ashfoxworkspace',
     root: os.tmpdir(),
@@ -274,6 +288,7 @@ export const makeWorldSnapshot = (name: string, source: string): Snapshot => {
         path: `assets/structures/${s.name}.ashfox`,
         source: s.source,
       })),
+
       { path: OAK_PATH, source: OAK_SOURCE },
       ...[...BRIDGE_KITS.entries()].map(([p, s]) => ({ path: p, source: s })),
     ]),

@@ -3,6 +3,11 @@ import type { WorldAmbienceWire } from '../../../../library/sdk/spec/ambience';
 import { compileGamePack } from '@ashfox/asset-build';
 import { readGameAssetManifest } from '../../../asset-build/src/packs/game/read';
 import type { Artifact, CatalogAsset } from '../../../asset-build/src/bundle/contract';
+import {
+  assertWorldResidentModels,
+  resolveWorldModelImports,
+} from '../../src/compiler/directory/worldResidents';
+import { WorldInputError } from '../../src/project/world';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
@@ -66,6 +71,27 @@ const assertRoleEnclosures = (amb: WorldAmbienceWire): void => {
   assert.ok(smithy.adjacent.length > 0, 'forge rooms link adjacently');
 };
 
+const assertMissingStreetwallModel = (
+  w: ReturnType<typeof compileShowcaseWorld>,
+  entryPath: string,
+): void => {
+  // A generated streetwall settlement has no authored settlement block.
+  const wall = w.source.boulevards[0]?.streetwall;
+  assert.ok(wall);
+  const unit = { ...w.source, entryImports: [] };
+  const models = resolveWorldModelImports(unit, entryPath, () => undefined);
+  assert.throws(
+    () => assertWorldResidentModels(unit, w, entryPath, models),
+    (error) => {
+      assert.ok(error instanceof WorldInputError);
+      assert.equal(error.detail.code, 'world.import');
+      assert.match(error.message, /missing flock_bird/);
+      assert.deepEqual(error.detail.span, wall.span);
+      return true;
+    },
+  );
+};
+
 // Every showcase world compiles an ambience section from rules alone.
 const testAllShowcaseWorlds = (): {
   readonly thornhold: ReturnType<typeof compileShowcaseWorld>;
@@ -79,6 +105,7 @@ const testAllShowcaseWorlds = (): {
   let thornholdAmb!: WorldAmbienceWire;
   for (const id of SHOWCASE_WORLDS) {
     const w = compileShowcaseWorld(id);
+    if (id === 'cbd_boulevard') assertMissingStreetwallModel(w, `${id}.ashfox`);
     const json = buildWorldManifestJson(w, [], false, []);
     const parsed = readWorldManifest(JSON.parse(json));
     assert.ok(parsed.ambience, `${id} manifest carries ambience`);

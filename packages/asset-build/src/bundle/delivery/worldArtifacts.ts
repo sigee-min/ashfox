@@ -2,6 +2,8 @@ import {
   readWorldManifest,
   worldChunkFile,
   worldNpcFile,
+  worldLifeModels,
+  worldModelFiles,
   type WorldManifestWire,
 } from '@ashfox/engine-core/exports/nonWorld';
 import { decodeUtf8, isClosedContractRecord } from '@ashfox/internal-contracts';
@@ -24,13 +26,9 @@ const chunkArtifactPaths = (chunk: WorldManifestWire['chunks'][number]): string[
 const npcArtifactPaths = (manifest: WorldManifestWire): string[] => {
   const state = 'worldState' in manifest ? manifest.worldState : undefined;
   if (!isClosedContractRecord(state) || !isClosedContractRecord(state.life)) return [];
-  // readWorldManifest has already checked the complete, sorted archetype list.
-  const archetypes = state.life.archetypes;
-  if (!Array.isArray(archetypes)) throw new Error('Invalid world archetypes');
-  return archetypes.flatMap((id: unknown) => {
-    if (typeof id !== 'string') throw new Error('Invalid world archetype');
-    return (['glb', 'bat', 'batMeta'] as const).map((kind) => worldNpcFile(id, kind));
-  });
+  return worldLifeModels(state.life).flatMap((id) =>
+    worldModelFiles(id).map((kind) => worldNpcFile(id, kind)),
+  );
 };
 
 /** The delivered world manifest owns the shared texture and declared sidecar inventory. */
