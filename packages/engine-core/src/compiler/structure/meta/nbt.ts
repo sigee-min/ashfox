@@ -17,6 +17,7 @@ const TAG_INT = 3;
 const TAG_STRING = 8;
 const TAG_LIST = 9;
 const TAG_COMPOUND = 10;
+const MAX_STRING_BYTES = 0xffff;
 
 class NbtWriter {
   private buf = new Uint8Array(4096);
@@ -38,12 +39,6 @@ class NbtWriter {
     this.buf[this.pos++] = value & 0xff;
   }
 
-  short(value: number): void {
-    this.ensure(2);
-    this.view.setInt16(this.pos, value, false);
-    this.pos += 2;
-  }
-
   int(value: number): void {
     this.ensure(4);
     this.view.setInt32(this.pos, value, false);
@@ -52,8 +47,12 @@ class NbtWriter {
 
   str(value: string): void {
     const bytes = encodeUtf8(value);
-    this.short(bytes.length);
-    this.ensure(bytes.length);
+    if (bytes.length > MAX_STRING_BYTES) {
+      throw new RangeError(`NBT string exceeds ${MAX_STRING_BYTES} UTF-8 bytes`);
+    }
+    this.ensure(2 + bytes.length);
+    this.view.setUint16(this.pos, bytes.length, false);
+    this.pos += 2;
     this.buf.set(bytes, this.pos);
     this.pos += bytes.length;
   }
