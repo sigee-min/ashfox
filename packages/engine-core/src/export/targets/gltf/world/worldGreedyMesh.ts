@@ -22,6 +22,7 @@ const greedyMergeSlice2D = (
   vLen: number,
   maxRun: number,
   emit: (u: number, v: number, w: number, h: number, key: number) => void,
+  projectAo: boolean,
   lightMask?: Int32Array,
 ): void => {
   for (let v = 0; v < vLen; v += 1) {
@@ -32,8 +33,9 @@ const greedyMergeSlice2D = (
         u += 1;
         continue;
       }
-      // Non-affine light cells have unique keys and must remain single quads.
-      const ao = lightMask && lightMask[start]! >= 0 ? faceAoRun(key) : null;
+      // Bounce-only bakes retain the base AO partition. Project AO ramps only to
+      // coalesce the extra cuts from block lighting, never across non-affine cells.
+      const ao = projectAo && lightMask && lightMask[start]! >= 0 ? faceAoRun(key) : null;
       const span = consumeGreedyRectangle(
         mask,
         uLen,
@@ -133,6 +135,7 @@ const emitVerticalBitboardFaces = (
         const zStart = upFace ? n - (v + h) : v;
         emitFaceSliceQuad(vol, product, buf, faceIdx, ly, u, zStart, w, h, key, aoSteps);
       },
+      Boolean(light?.block),
       lightMask,
     );
   }
@@ -211,7 +214,18 @@ const emitLateralSlice = (
     }
   }
   if (!any) return;
-  emitLateralMask(vol, product, buf, mask, s, faceIdx, aoSteps, maxRun, lightMask);
+  emitLateralMask(
+    vol,
+    product,
+    buf,
+    mask,
+    s,
+    faceIdx,
+    aoSteps,
+    maxRun,
+    Boolean(light?.block),
+    lightMask,
+  );
 };
 
 export const emitLateralMask = (
@@ -223,6 +237,7 @@ export const emitLateralMask = (
   faceIdx: 2 | 3 | 4 | 5,
   aoSteps: number,
   maxRun: number,
+  projectAo: boolean,
   lightMask?: Int32Array,
 ): void => {
   const n = vol.n;
@@ -236,6 +251,7 @@ export const emitLateralMask = (
       const worldU = flipU ? n - (uStart + w) : uStart;
       emitFaceSliceQuad(vol, product, buf, faceIdx, s, worldU, vStart, w, h, key, aoSteps);
     },
+    projectAo,
     lightMask,
   );
 };

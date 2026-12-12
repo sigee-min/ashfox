@@ -133,6 +133,7 @@ const emitSlice = (slice: SkirtSlice, product: WorldProduct, buf: TerrainMeshBuf
     face,
     TERRAIN_AO_STEPS,
     terrainMaxRun(vol),
+    Boolean(slice.light?.block),
     lightMask,
   );
   const axis = face < 4 ? 2 : 0;

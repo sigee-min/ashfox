@@ -58,6 +58,8 @@ interface Vent {
 
 const FIRE_SPACING_M = 2;
 const FLUE_CLEARANCE_M = 0.2;
+// Keep regional effects at a stable density as terrain streaming chunks get smaller.
+const MIN_AREA_SIZE_M = 64;
 const SAMPLES_PER_AXIS = 8;
 const MIN_BIOME_SAMPLES = 6;
 const MIN_SHORE_SAMPLES = 4;
@@ -420,15 +422,17 @@ const capPerChunk = (
   hf: WorldHeightfield,
   sorted: readonly WorldAmbientEmitter[],
 ): readonly WorldAmbientEmitter[] => {
-  const counts = new Map<string, number>();
+  const counts = new Map<number, number>();
   const kept: WorldAmbientEmitter[] = [];
   for (const e of sorted) {
     const [x, , z] = emitterAnchor(e);
-    const key = chunkKey(hf, x, z);
+    const key = worldChunkIndex(hf, z) * hf.chunksPerAxis + worldChunkIndex(hf, x);
     const count = counts.get(key) ?? 0;
     if (count >= WORLD_AMBIENT_TUNING.maxEmittersPerChunk) continue;
     counts.set(key, count + 1);
-    kept.push(e);
+    // A chunk and its deterministic local slot uniquely identify an emitter on the wire.
+    const seed = (key * WORLD_AMBIENT_TUNING.maxEmittersPerChunk + count).toString(36);
+    kept.push({ ...e, seed });
   }
   return kept;
 };
@@ -442,14 +446,13 @@ export const collectVisualAmbientEmitters = (
   const ruleByKind = new Map<AmbientAreaKind, AmbientAreaRule>(
     ambient.areaRules.map((r) => [r.kind, r]),
   );
-  collectBiomeAreaEmitters(heightfield, ruleByKind, out);
-  collectSunDustEmitters(
-    heightfield,
-    settlements,
-    sunlitRooms,
-    ruleByKind.get('sunlit_shaft'),
-    out,
+  const chunksPerAxis = Math.max(
+    1,
+    Math.min(heightfield.chunksPerAxis, Math.floor(heightfield.size / MIN_AREA_SIZE_M)),
   );
+  const regions = { ...heightfield, chunksPerAxis, chunkSize: heightfield.size / chunksPerAxis };
+  collectBiomeAreaEmitters(regions, ruleByKind, out);
+  collectSunDustEmitters(regions, settlements, sunlitRooms, ruleByKind.get('sunlit_shaft'), out);
   collectPlacedEffects(ctx, ruleByKind.get('orchard_flower'), out);
   out.sort(compareEmitters);
   return capPerChunk(heightfield, out);

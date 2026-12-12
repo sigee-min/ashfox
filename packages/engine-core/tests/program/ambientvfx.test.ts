@@ -339,6 +339,11 @@ const testShowcaseWorldsAmbient = (): void => {
     assert.ok(emitters.length > 0, `${id} emits WorldAmbientEmitter entries`);
 
     const bytes = Buffer.byteLength(JSON.stringify(emitters), 'utf8');
+    assert.equal(
+      new Set(emitters.map((e) => e.seed)).size,
+      emitters.length,
+      `${id} unique emitter seeds`,
+    );
     assert.ok(bytes <= 16384, `${id} ambientEmitters size ${bytes} B <= 16 KiB`);
     const chunkPeak = maxPerChunk(emitters, w.heightfield.chunkSize, w.heightfield.chunksPerAxis);
     assert.ok(
