@@ -66,12 +66,25 @@ export const buildMotionExpressions = (
   state: AssemblyState,
   duration: AssetNumberValue,
   declaration: AssetMotionDecl,
-): readonly TypedMotionExpression[] =>
-  freeze(
-    (declaration.expressions ?? []).map((exp) => {
-      const entries = exp.entries
-        .map((entry) => compileExprEntry(entry, duration, state, context))
-        .filter((item): item is TypedExpressionEntry => item !== null);
-      return freeze({ slot: exp.slot, entries: freeze(entries), span: exp.span });
-    }),
-  );
+): readonly TypedMotionExpression[] => {
+  if (!declaration.expressions) return freeze([]);
+  const schedules: TypedMotionExpression[] = [];
+  const slots = new Set<string>();
+  for (const exp of declaration.expressions) {
+    if (slots.has(exp.slot)) {
+      context.issue(
+        state.path,
+        exp.span,
+        'asset.duplicate-expression-schedule',
+        `A motion may define only one expression schedule for slot "${exp.slot}".`,
+      );
+      continue;
+    }
+    slots.add(exp.slot);
+    const entries = exp.entries
+      .map((entry) => compileExprEntry(entry, duration, state, context))
+      .filter((item): item is TypedExpressionEntry => item !== null);
+    schedules.push(freeze({ slot: exp.slot, entries: freeze(entries), span: exp.span }));
+  }
+  return freeze(schedules);
+};
