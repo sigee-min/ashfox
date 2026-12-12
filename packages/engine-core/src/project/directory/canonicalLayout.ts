@@ -132,6 +132,21 @@ const collectEntryModuleImporters = (
   }
 };
 
+// Check the path before inspecting its source, then reject misplaced units before
+// advancing to the next file. The planner already has the metadata the compiler parses.
+export const validateLayoutFiles = <T>(
+  files: ReadonlyMap<string, T>,
+  inspect: (file: T, path: string) => LayoutSource,
+): CanonicalLayoutViolation | null => {
+  for (const [path, file] of files) {
+    const rootViolation = sourceRootViolation(path);
+    if (rootViolation) return rootViolation;
+    const modViolation = moduleOnlyViolation(path, inspect(file, path).kind);
+    if (modViolation) return modViolation;
+  }
+  return null;
+};
+
 /** Validates canonical boilerplate layout rules across all inspected files and entry paths. */
 export const validateWorkspaceLayout = (
   config: DirectoryWorkspace,
@@ -139,12 +154,15 @@ export const validateWorkspaceLayout = (
   entryPaths: readonly string[],
 ): CanonicalLayoutViolation | null => {
   if (config.name === 'standalone') return null;
-  for (const [filePath, meta] of metaByPath) {
-    const rootViolation = sourceRootViolation(filePath);
-    if (rootViolation) return rootViolation;
-    const modViolation = moduleOnlyViolation(filePath, meta.kind);
-    if (modViolation) return modViolation;
-  }
+  return (
+    validateLayoutFiles(metaByPath, (meta) => meta) ?? validateLayoutGraph(metaByPath, entryPaths)
+  );
+};
+
+export const validateLayoutGraph = (
+  metaByPath: ReadonlyMap<string, LayoutSource>,
+  entryPaths: readonly string[],
+): CanonicalLayoutViolation | null => {
   const importersByModule = new Map<string, Set<string>>();
   for (const entryPath of new Set(entryPaths)) {
     const meta = metaByPath.get(entryPath);

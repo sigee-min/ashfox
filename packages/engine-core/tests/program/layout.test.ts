@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { createDirectoryWorkspaceCache } from '../../src/compiler/directory/cache';
+import { validateCanonicalLayout } from '../../src/compiler/directory/layout';
 import {
   collectEntryClosure,
   compileDirectoryWorkspace,
@@ -225,6 +227,48 @@ assert.equal(sharedModuleViolation('assets/sprites/m.ashfox', 2)?.code, 'layout.
   assert.equal(
     resolveWorkspaceImport(ws.packages, 'assets/sprites/a.ashfox', 'pkg/shared', false),
     null,
+  );
+}
+
+// File rules run once even on cache hits. Unreferenced modules have no graph reads.
+{
+  const ws = readDirectoryWorkspace(
+    workspace('proj', 'assets', [{ name: 'a', path: 'sprites/a.ashfox' }], []),
+  );
+  const entry = 'assets/sprites/a.ashfox';
+  const cache = createDirectoryWorkspaceCache();
+  const reads: string[] = [];
+  const files = new Map([[entry, { path: entry, source: spriteSource('a') }]]);
+  const modules = ['assets/module/b.ashfox', 'assets/module/c.ashfox'];
+  for (const path of modules) {
+    const meta = inspectNativeSource(sharedSpriteModule, path);
+    files.set(path, { path, source: sharedSpriteModule });
+    cache.inspected.set(path, {
+      ...meta,
+      get kind() {
+        reads.push(path);
+        return meta.kind;
+      },
+    });
+  }
+  validateCanonicalLayout(ws, files, [entry], cache);
+  assert.deepEqual(reads, modules);
+
+  const outside = { path: 'src/bad.ashfox', source: 'invalid' };
+  const misplaced = { path: 'assets/module/a.ashfox', source: spriteSource('a') };
+  const check = (first: typeof outside, second: typeof outside) =>
+    validateCanonicalLayout(
+      ws,
+      new Map([
+        [first.path, first],
+        [second.path, second],
+      ]),
+      [entry],
+    );
+  assert.throws(() => check(outside, misplaced), /^Error: src\/bad\.ashfox: layout\.root:/);
+  assert.throws(
+    () => check(misplaced, outside),
+    /^Error: assets\/module\/a\.ashfox: layout\.module-only:/,
   );
 }
 
