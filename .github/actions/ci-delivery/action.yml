@@ -1,0 +1,118 @@
+name: CI delivery
+description: Check site and documentation outputs with the prepared CLI
+runs:
+  using: composite
+  steps:
+    - name: Restore docs delivery outputs
+      id: docs-delivery-cache
+      if: env.SITE_PLANNED == 'true' || env.DOCS_PLANNED == 'true'
+      uses: actions/cache/restore@v6.1.0
+      with:
+        path: dist/docs-delivery
+        key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-docs-delivery-${{ hashFiles('apps/cli/dist/ashfox.cjs', 'apps/cli/README.md', 'LICENSE', 'package.json', 'package-lock.json', 'showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'showcase/.gitignore', 'scripts/docs/build.js', 'scripts/docs/web-game/**', 'scripts/release/**', 'scripts/shared/**', 'packages/internal-contracts/package.json', 'packages/internal-contracts/src/**') }}
+    - name: Compute per-domain oracle cache keys for site
+      id: site-oracle-keys
+      if: env.SITE_PLANNED == 'true'
+      shell: bash
+      run: node scripts/quality/products.js --cache-keys --github-output "$GITHUB_OUTPUT"
+    - name: Restore models oracle cache for site
+      if: env.SITE_PLANNED == 'true'
+      uses: actions/cache/restore@v6.1.0
+      with:
+        path: showcase/.ashfox-cache-domains/models
+        key: ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-models-${{ steps.site-oracle-keys.outputs.models }}
+        restore-keys: |
+          ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-models-
+    - name: Restore sprites oracle cache for site
+      if: env.SITE_PLANNED == 'true'
+      uses: actions/cache/restore@v6.1.0
+      with:
+        path: showcase/.ashfox-cache-domains/sprites
+        key: ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-sprites-${{ steps.site-oracle-keys.outputs.sprites }}
+        restore-keys: |
+          ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-sprites-
+    - name: Restore vfx oracle cache for site
+      if: env.SITE_PLANNED == 'true'
+      uses: actions/cache/restore@v6.1.0
+      with:
+        path: showcase/.ashfox-cache-domains/vfx
+        key: ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-vfx-${{ steps.site-oracle-keys.outputs.vfx }}
+        restore-keys: |
+          ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-vfx-
+    - name: Restore sounds oracle cache for site
+      if: env.SITE_PLANNED == 'true'
+      uses: actions/cache/restore@v6.1.0
+      with:
+        path: showcase/.ashfox-cache-domains/sounds
+        key: ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-sounds-${{ steps.site-oracle-keys.outputs.sounds }}
+        restore-keys: |
+          ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-sounds-
+    - name: Restore structures oracle cache for site
+      if: env.SITE_PLANNED == 'true'
+      uses: actions/cache/restore@v6.1.0
+      with:
+        path: showcase/.ashfox-cache-domains/structures
+        key: ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-structures-${{ steps.site-oracle-keys.outputs.structures }}
+        restore-keys: |
+          ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-structures-
+    - name: Restore worlds oracle cache for site
+      if: env.SITE_PLANNED == 'true'
+      uses: actions/cache/restore@v6.1.0
+      with:
+        path: showcase/.ashfox-cache-domains/worlds
+        key: ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-worlds-${{ steps.site-oracle-keys.outputs.worlds }}
+        restore-keys: |
+          ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-worlds-
+    - name: Restore packs oracle cache for site
+      if: env.SITE_PLANNED == 'true'
+      uses: actions/cache/restore@v6.1.0
+      with:
+        path: showcase/.ashfox-cache-domains/packs
+        key: ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-packs-${{ steps.site-oracle-keys.outputs.packs }}
+        restore-keys: |
+          ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-packs-
+    - name: Hydrate showcase oracle cache for site
+      if: env.SITE_PLANNED == 'true'
+      shell: bash
+      run: node scripts/quality/products.js --hydrate-cache
+    - name: Restore landing build outputs
+      id: landing-cache
+      if: env.SITE_PLANNED == 'true'
+      uses: actions/cache/restore@v6.1.0
+      with:
+        path: dist/landing
+        key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-landing-dist-${{ hashFiles('package.json', 'package-lock.json', 'showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'packages/render-core/src/**', 'apps/cli/build.js', 'apps/cli/src/**', 'library/**', 'scripts/landing/catalog.js', 'scripts/landing/catalog/**', 'scripts/landing/build.js', 'scripts/landing/build/**', 'scripts/landing/viewer/**', 'scripts/release/**') }}
+        restore-keys: |
+          ${{ runner.os }}-node-${{ env.NODE_VERSION }}-landing-dist-
+    - name: Run site build and checks
+      if: env.SITE_PLANNED == 'true'
+      env:
+        ASHFOX_CLI_PREBUILT: '1'
+        ASHFOX_USE_PREBUILT_LANDING: ${{ steps.landing-cache.outputs.cache-hit == 'true' && '1' || '0' }}
+        ASHFOX_USE_PREBUILT_DOCS: '1'
+        ASHFOX_JOBS: '1'
+        ASHFOX_DOCS_DELIVERY_HIT: ${{ steps.docs-delivery-cache.outputs.cache-hit }}
+      shell: bash
+      run: node scripts/quality/runParallelChecks.js site
+    - name: Run docs delivery test
+      if: env.DOCS_PLANNED == 'true'
+      env:
+        ASHFOX_CLI_PREBUILT: '1'
+        ASHFOX_DOCS_DELIVERY_HIT: ${{ steps.docs-delivery-cache.outputs.cache-hit }}
+      shell: bash
+      run: node scripts/quality/runParallelChecks.js docs
+    - uses: ./.github/actions/live-main
+      if: env.CI_ON_MAIN_PUSH == 'true'
+      id: live
+    - name: Save docs delivery outputs
+      if: env.SITE_PLANNED == 'true' && steps.docs-delivery-cache.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true' && steps.live.outputs.current == 'true'
+      uses: actions/cache/save@v6.1.0
+      with:
+        path: dist/docs-delivery
+        key: ${{ steps.docs-delivery-cache.outputs.cache-primary-key }}
+    - name: Save landing build outputs
+      if: env.SITE_PLANNED == 'true' && steps.landing-cache.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true' && steps.live.outputs.current == 'true'
+      uses: actions/cache/save@v6.1.0
+      with:
+        path: dist/landing
+        key: ${{ steps.landing-cache.outputs.cache-primary-key }}

@@ -73,23 +73,24 @@ for (const file of ['docs/architecture/codebase.md', 'scripts/docs/build.js']) {
   assert.deepEqual(classifyChangedFiles([file]), withFlags({ site: true, docs: true }), file);
 }
 
-// Site-only and landing-only changes trigger site and viewer without engine/cli/products/sound.
+// Site-only and landing-only changes trigger site and viewer without engine/cli/sound.
 for (const file of ['apps/site/scripts/build.mjs', 'scripts/landing/viewer.js']) {
-  assert.deepEqual(classifyChangedFiles([file]), withFlags({ site: true, viewer: true }), file);
+  assert.deepEqual(
+    classifyChangedFiles([file]),
+    withFlags({ products: true, site: true, viewer: true }),
+    file,
+  );
 }
 for (const file of ['assets/brand/logo.svg', 'scripts/public/build.js']) {
   assert.deepEqual(classifyChangedFiles([file]), withFlags({ site: true }), file);
 }
 
-// Engine-core and render-core changes trigger site in addition to engine/CLI checks.
+const RENDER_FULL = withFlags({ products: true, cli: true, site: true, docs: true, viewer: true });
 assert.deepEqual(
   classifyChangedFiles(['packages/engine-core/src/compiler/world/compile.ts']),
   ENGINE_FULL,
 );
-assert.deepEqual(
-  classifyChangedFiles(['packages/render-core/src/worldRender.ts']),
-  withFlags({ cli: true, site: true, docs: true, viewer: true }),
-);
+assert.deepEqual(classifyChangedFiles(['packages/render-core/src/worldRender.ts']), RENDER_FULL);
 
 // Sound-specific engine/library/audio changes trigger sound, engine, cli, products, and site.
 for (const file of [
@@ -168,13 +169,7 @@ assert.deepEqual(
     'docs\\guides\\workspace.md',
     'packages\\render-core\\src\\worldRender.ts',
   ]),
-  {
-    ...EMPTY_CI_FLAGS,
-    cli: true,
-    site: true,
-    docs: true,
-    viewer: true,
-  },
+  RENDER_FULL,
 );
 
 // GitHub output formatting emits deterministic key=value lines.
@@ -248,7 +243,7 @@ const renderOnly = detectCiChanges({ ...pr, files: ['packages/render-core/src/a.
 assert.deepEqual(
   { flags: renderOnly.flags, changedFiles: renderOnly.changedFiles },
   {
-    flags: { ...EMPTY_CI_FLAGS, cli: true, site: true, docs: true, viewer: true },
+    flags: RENDER_FULL,
     changedFiles: ['packages/render-core/src/a.ts'],
   },
   'explicit --files skip the diff read',

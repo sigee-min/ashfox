@@ -18,22 +18,16 @@ import { assertWorkflowGuards, jobBlocks } from './ciWorkflow.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const WORKFLOW_PATH = '.github/workflows/ci.yml';
 
-/**
- * Single source of the PR CI shape (#641): seven plain `tests (k)` jobs, each on a 4-vCPU
- * runner, inside exactly 12 check records per workflow run. Test units are packed into the
- * seven jobs by placing volatile units round-robin, then LPT over risk-adjusted estimates.
- */
+// The workflow matrix and the timing profile must match this plan.
 export const CI_PLAN = Object.freeze({
-  testJobs: 7,
+  testJobs: 3,
   runnerCpus: 4,
   maxSpreadPercent: 15,
 });
 
 /** Every check record a run lists, in workflow order; the control steps live inside these. */
 export const CHECK_RECORDS = Object.freeze([
-  'review-reset',
   'prepare',
-  'static',
   'products',
   ...Array.from({ length: CI_PLAN.testJobs }, (_, index) => `tests (${index + 1})`),
   'quality',
@@ -51,7 +45,7 @@ const QUALITY_TRACK_JOBS = Object.freeze({ products: ['products'] });
 export const readCaptureGroups = (root = ROOT) =>
   JSON.parse(readFileSync(path.join(root, CAPTURE_GROUPS_PATH), 'utf8'));
 
-/** CLI files whose subject is the parallel asset-build pool; at most one per job. */
+/** CLI files whose subject is the parallel asset-build pool; one full-CPU phase per file. */
 export const readPoolSubjects = (root = ROOT) => {
   const source = readFileSync(path.join(root, CLI_RUNNER_PATH), 'utf8');
   const match = /POOL_SUBJECT_TESTS = new Set\(\[([^\]]+)\]\)/.exec(source);
@@ -122,7 +116,7 @@ export const buildTestUnits = (lists, manifest, captureGroups, poolSubjects, pla
     ...lists.cli.map((file) => ({
       kind: 'cli',
       id: file,
-      cost: measured('cli', file) / plan.runnerCpus,
+      cost: measured('cli', file) / (poolSubjects.has(path.basename(file)) ? 1 : plan.runnerCpus),
       exclusive: poolSubjects.has(path.basename(file)),
     })),
     ...Object.entries(captureGroups).map(([group, file]) => ({
@@ -157,55 +151,29 @@ const assertKnownVolatile = (units, volatileUnits) => {
     throw new Error(`${VOLATILE_UNITS_PATH}: unknown units [${unknown.join(', ')}]`);
 };
 
-const addToBucket = (bucket, { unit, weight }, total) => {
-  if (!bucket || (unit.exclusive && bucket.exclusive)) {
-    throw new Error(`Cannot place exclusive test unit ${unitKey(unit)} over ${total} shards.`);
-  }
-  bucket.load += weight;
-  bucket.items.push(unit);
-  if (unit.exclusive) bucket.exclusive = true;
-};
-
-const packFlagged = (buckets, flagged) => {
-  const total = buckets.length;
-  // Each weight-ordered round owns one slot per shard. If an exclusive unit's
-  // slot already holds an exclusive from an earlier round, swap with a free
-  // non-exclusive or empty slot in this round, preserving the per-shard cap.
-  for (let start = 0; start < flagged.length; start += total) {
-    const round = flagged.slice(start, start + total);
-    const targets = [...buckets];
-    round.forEach(({ unit }, rank) => {
-      if (!unit.exclusive || !targets[rank].exclusive) return;
-      const alternate = targets.findIndex(
-        (bucket, index) => !bucket.exclusive && !round[index]?.unit.exclusive,
-      );
-      // If no slot is eligible, addToBucket fails closed below.
-      if (alternate !== -1) {
-        [targets[rank], targets[alternate]] = [targets[alternate], targets[rank]];
-      }
-    });
-    round.forEach((entry, rank) => addToBucket(targets[rank], entry, total));
-  }
+// A volatile round spreads outliers across distinct runners. Pool subjects own
+// sequential phases, so any number can share a runner without oversubscription.
+const place = (buckets, { unit, weight }) => {
+  const target = buckets.reduce((a, b) => (a.load <= b.load ? a : b));
+  target.load += weight;
+  target.items.push(unit);
+  return target;
 };
 
 const packConstrained = (units, volatileUnits, total) => {
   if (!Number.isInteger(total) || total < 1) throw new Error('Expected at least one test shard.');
-  const buckets = Array.from({ length: total }, () => ({ load: 0, items: [], exclusive: false }));
+  const buckets = Array.from({ length: total }, () => ({ load: 0, items: [] }));
   const ordered = units
     .map((unit) => ({ unit, weight: Math.max(1, unit.cost) }))
     .sort((a, b) => b.weight - a.weight || shared.compareText(unitKey(a.unit), unitKey(b.unit)));
   const flagged = ordered.filter(({ unit }) => volatileUnits.has(unitKey(unit)));
-  packFlagged(buckets, flagged);
+  let available = new Set(buckets);
+  for (const entry of flagged) {
+    if (!available.size) available = new Set(buckets);
+    available.delete(place([...available], entry));
+  }
   for (const entry of ordered) {
-    if (volatileUnits.has(unitKey(entry.unit))) continue;
-    const candidates = entry.unit.exclusive
-      ? buckets.filter((bucket) => !bucket.exclusive)
-      : buckets;
-    const target = candidates.reduce(
-      (best, bucket) => (!best || bucket.load < best.load ? bucket : best),
-      undefined,
-    );
-    addToBucket(target, entry, total);
+    if (!volatileUnits.has(unitKey(entry.unit))) place(buckets, entry);
   }
   return buckets;
 };
@@ -224,7 +192,7 @@ export const packTestJobs = (units, flags, volatileUnits, plan = CI_PLAN, affect
 
 const matrixValues = (id, text) => {
   if (!/^ {4}strategy:/m.test(text)) return null;
-  const inline = /^ {6}matrix:\n {8}[A-Za-z0-9_-]+: \[([^\]]*)\]\n/m.exec(text);
+  const inline = /^ {6}matrix:\n {8}shard: \[([^\]]*)\]\n(?! {8})/m.exec(text);
   if (!inline) {
     throw new Error(`${WORKFLOW_PATH} ${id}: the check-record guard expands only inline matrices`);
   }
@@ -247,7 +215,7 @@ export const workflowCheckRecords = (workflow) =>
 
 /** Fails CI unless the workflow lists exactly `CHECK_RECORDS` on every event. */
 export const assertCheckRecords = (workflow, expected = CHECK_RECORDS) => {
-  if (/^ {4}uses: \.\/\.github\/workflows\//m.test(workflow)) {
+  if (/^ {4}uses:/m.test(workflow)) {
     throw new Error(`${WORKFLOW_PATH}: reusable-workflow test jobs are retired`);
   }
   const records = workflowCheckRecords(workflow);
