@@ -27,6 +27,7 @@ import {
   PLAYABLE_WORLD,
   VILLAGE_SRC,
 } from './sealworlds';
+import { livestockEntries } from './livestock';
 import { compileShowcaseWorld } from './showworld';
 import { THROUGH_WORLD } from './subworld';
 import { checkTerrainGapBaselineFixtures } from './terraingap';
@@ -55,7 +56,11 @@ const inline = (
   fixture(id, () => compileTestWorld(parseWorldSource(source, file + '.ashfox'), sizes, roles));
 
 const parallelValley = (): WorldProduct => {
-  const { config, files } = makeWorldSnapshot('parallel_vale', MULTI_CHUNK_WORLD);
+  const { config, files } = makeWorldSnapshot(
+    'parallel_vale',
+    MULTI_CHUNK_WORLD,
+    livestockEntries.map(({ name }) => name),
+  );
   return prepareDirectoryWorld(
     new Map(files.map((file) => [file.path, file])),
     'assets/worlds/parallel_vale.ashfox',
