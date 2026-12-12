@@ -26,7 +26,7 @@ type WorldImportOwner = {
   readonly source: Pick<WorldProduct['source'], 'id' | 'entryImports'>;
 };
 type ImportEntry = {
-  readonly name: string;
+  readonly names: readonly string[];
   readonly sourceName: string;
   readonly path: string;
 };
@@ -54,19 +54,22 @@ const collectWorldImportEntries = (
   filesByPath: ReadonlyMap<string, DirectoryFile>,
 ): ImportEntry[] => {
   const entries: ImportEntry[] = [];
+  const remaining = new Set(needed);
+  const seenPaths = new Set<string>();
   for (const imp of world.source.entryImports) {
     if (imp.kind !== kind) continue;
     const resolved = resolveWorkspaceImport([], ownerPath, imp.path, false);
-    if (!resolved) continue;
+    if (!resolved || seenPaths.has(resolved)) continue;
+    seenPaths.add(resolved);
     const file = filesByPath.get(resolved);
-    if (!file || entries.some((e) => e.path === resolved)) continue;
+    if (!file) continue;
     const unit = inspectNativeSource(file.source, resolved);
     if (unit.kind !== kind) continue;
-    const name = (unit.variantIds ?? [unit.id]).find((id) => needed.has(id));
-    if (name && !entries.some((e) => e.name === name)) {
-      entries.push({ name, sourceName: unit.id, path: resolved });
-    }
+    const names = (unit.variantIds ?? [unit.id]).filter((id) => remaining.delete(id));
+    if (names.length) entries.push({ names, sourceName: unit.id, path: resolved });
+    if (remaining.size === 0) break;
   }
+  assertImportsProvided(world, kind, remaining);
   return entries;
 };
 
@@ -125,12 +128,10 @@ const IMPORT_NEEDS: Readonly<Record<WorldImportKind, string>> = {
 const assertImportsProvided = (
   world: WorldImportOwner,
   kind: WorldImportKind,
-  needed: ReadonlySet<string>,
-  entries: readonly ImportEntry[],
+  missing: ReadonlySet<string>,
 ): void => {
-  const missing = [...needed].filter((id) => !entries.some((e) => e.name === id));
-  if (missing.length === 0) return;
-  const names = missing.map((id) => `"${id}"`).join(', ');
+  if (missing.size === 0) return;
+  const names = [...missing].map((id) => `"${id}"`).join(', ');
   throw new BuildFailure(
     'source.import',
     `World "${world.source.id}" ${IMPORT_NEEDS[kind]} ${names} but no ${kind} import provides it`,
@@ -149,7 +150,6 @@ const resolveWorldImportEntries = (
 ): WorldImportEntries => {
   const filesByPath = effectiveImportFiles(sources);
   const entries = collectWorldImportEntries(world, kind, needed, sources.sourcePath, filesByPath);
-  assertImportsProvided(world, kind, needed, entries);
   return resolveImportClosure(entries, sources, filesByPath);
 };
 
@@ -256,9 +256,34 @@ const deliverNpcSidecars = async (
   });
 };
 
+// A workspace compiles all variants together. Select and deliver only requested products.
+const compileNpcSource = async (
+  config: string,
+  files: readonly DirectoryFile[],
+  key: string,
+  signal?: AbortSignal,
+) => {
+  if (signal) await yieldToEventLoop();
+  assertNotAborted(signal);
+  const compiled = compileDirectoryWorkspace(config, files, loadBundledStdLibrary());
+  if (!compiled.ok) throw new Error(compiled.diagnostics.map((d) => d.message).join('; '));
+  const products = new Map(compiled.products.map((product) => [product.entry.entryName, product]));
+  const deliveries = new Map<string, Promise<readonly Artifact[]>>();
+  return (name: string, path: string) => {
+    const cached = deliveries.get(name);
+    if (cached) return cached;
+    const product = products.get(name);
+    if (product?.kind !== 'model') throw new BuildFailure('export.world-npc', path);
+    const result = deliverNpcSidecars(name, product, `sha256:${key}`);
+    products.delete(name);
+    deliveries.set(name, result);
+    return result;
+  };
+};
+
 /** Build-scoped promise cache: concurrent worlds join the same effective model compilation. */
 export const createWorldNpcCompiler = (signal?: AbortSignal) => {
-  const pending = new Map<string, Promise<readonly Artifact[]>>();
+  const pending = new Map<string, ReturnType<typeof compileNpcSource>>();
   return async (
     world: WorldImportOwner,
     archetypes: readonly string[],
@@ -275,43 +300,31 @@ export const createWorldNpcCompiler = (signal?: AbortSignal) => {
       sources.sourcePath,
       filesByPath,
     );
-    assertImportsProvided(world, 'model', needed, entries);
-    const results = await Promise.all(
-      entries
-        .sort((a, b) => compareText(a.name, b.name))
-        .map(async (entry) => {
-          const resolved = resolveImportClosure([entry], sources, filesByPath);
-          const config = buildWorldImportWorkspace(resolved, sources.workspace);
-          const modelFiles = resolved.files;
-          const key = digest(json([config, modelFiles.map((f) => [f.path, digest(f.source)])]));
-          let result = pending.get(key);
-          if (!result) {
-            result = Promise.resolve().then(async () => {
-              if (signal) await yieldToEventLoop();
-              assertNotAborted(signal);
-              return compileNpcSidecar(entry, config, modelFiles, key);
-            });
-            pending.set(key, result);
-          }
-          return result;
-        }),
+    const grouped = await Promise.all(
+      entries.map(async (entry) => {
+        const resolved = resolveImportClosure([entry], sources, filesByPath);
+        const config = buildWorldImportWorkspace(resolved, sources.workspace);
+        const key = digest(json([config, resolved.files.map((f) => [f.path, digest(f.source)])]));
+        let source = pending.get(key);
+        if (!source) {
+          source = compileNpcSource(config, resolved.files, key, signal);
+          pending.set(key, source);
+        }
+        const deliver = await source;
+        return Promise.all(
+          entry.names.map(async (name) => ({
+            name,
+            files: await deliver(name, entry.path),
+          })),
+        );
+      }),
     );
     assertNotAborted(signal);
-    return results.flat();
+    return grouped
+      .flat()
+      .sort((a, b) => compareText(a.name, b.name))
+      .flatMap(({ files }) => files);
   };
-};
-
-const compileNpcSidecar = async (
-  entry: ImportEntry,
-  config: string,
-  files: readonly DirectoryFile[],
-  key: string,
-): Promise<readonly Artifact[]> => {
-  const compiled = compileDirectoryWorkspace(config, files, loadBundledStdLibrary());
-  if (!compiled.ok) throw new Error(compiled.diagnostics.map((d) => d.message).join('; '));
-  const product = compiled.products.find((p) => p.entry.entryName === entry.name);
-  if (product?.kind !== 'model') throw new BuildFailure('export.world-npc', entry.path);
-  return deliverNpcSidecars(entry.name, product, `sha256:${key}`);
 };
 
 /** Compiles the GLB and BAT sidecars for a single observed world. */

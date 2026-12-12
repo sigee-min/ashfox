@@ -700,6 +700,7 @@
       "apps/cli/tests/integration/worldrewrite.test.ts": 1100,
       "apps/cli/tests/integration/worldseal.test.ts": 12764,
       "apps/cli/tests/integration/worldsedanparity.test.ts": 46000,
+      "apps/cli/tests/integration/worldvariants.test.ts": 3200,
       "apps/cli/tests/integration/worldshot.test.ts": 1930,
       "apps/cli/tests/integration/worldtop.test.ts": 54894,
       "apps/cli/tests/integration/worldtrans.test.ts": 55009,
