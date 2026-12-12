@@ -1,7 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
-import type { AssetDiagnostic } from '../../../project/program/asset/contract';
-import { indexBones, type BoneIndex } from './canonicalBones';
+import type { BoneIndex } from './boneIndex';
 import { createGeometryLayout } from './canonicalLayout';
 import { lowerExpressionSlot, lowerPlane } from './canonicalPlane';
 import { lowerCube, lowerGeometryBone, lowerLocator } from './canonicalShapes';
@@ -410,16 +409,16 @@ const lowerAssetGeometryChecked = (
   });
 };
 
-const lowerGeometry = (
-  getBones: (context: Context) => BoneIndex,
+/** Reuse the validated identities from rig lowering for the entire geometry stage. */
+export const lowerIndexedAssetGeometry = (
   ir: InstantiatedAssetIr,
   plans: readonly AssetTexturePlan[],
+  bones: BoneIndex,
   issue: CanonicalGeometryIssue,
 ): CanonicalGeometryProduct | null => {
   const context: Context = { issue, failed: false };
   try {
-    const bones = getBones(context);
-    return context.failed ? null : lowerAssetGeometryChecked(bones, ir, plans, context);
+    return lowerAssetGeometryChecked(bones, ir, plans, context);
   } catch {
     const span = firstSpan(ir);
     if (span !== undefined) {
@@ -434,31 +433,3 @@ const lowerGeometry = (
     return null;
   }
 };
-
-/** Reuse the validated identities from rig lowering for the entire geometry stage. */
-export const lowerIndexedAssetGeometry = (
-  ir: InstantiatedAssetIr,
-  plans: readonly AssetTexturePlan[],
-  bones: BoneIndex,
-  issue: CanonicalGeometryIssue,
-): CanonicalGeometryProduct | null => lowerGeometry(() => bones, ir, plans, issue);
-
-/** Standalone geometry has no preceding rig stage to validate bone identities. */
-export const lowerAssetGeometry = (
-  ir: InstantiatedAssetIr,
-  plans: readonly AssetTexturePlan[],
-  issue: CanonicalGeometryIssue,
-): CanonicalGeometryProduct | null =>
-  lowerGeometry(
-    (context) => {
-      const diagnostics: AssetDiagnostic[] = [];
-      const bones = indexBones(ir.bones, diagnostics);
-      for (const { path, span, code, message } of diagnostics) {
-        report(context, path, span, code, message);
-      }
-      return bones;
-    },
-    ir,
-    plans,
-    issue,
-  );

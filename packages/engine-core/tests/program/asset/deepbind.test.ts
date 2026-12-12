@@ -4,11 +4,8 @@ import {
   createBoneLayouts,
   createGeometryLayout,
 } from '../../../src/compiler/program/asset/canonicalLayout';
-import { indexBones } from '../../../src/compiler/program/asset/canonicalBones';
-import {
-  lowerAssetGeometry,
-  lowerIndexedAssetGeometry,
-} from '../../../src/compiler/program/asset/canonicalGeometry';
+import { indexBones } from '../../../src/compiler/program/asset/boneIndex';
+import { lowerIndexedAssetGeometry } from '../../../src/compiler/program/asset/canonicalGeometry';
 import { lowerAssetRigAndMotions } from '../../../src/compiler/program/asset/canonicalRig';
 import { instantiateAsset } from '../../../src/compiler/program/asset/instantiate';
 import type { InstantiatedBone } from '../../../src/compiler/program/asset/ir';
@@ -115,22 +112,9 @@ for (const [identity, code] of [
   const rig = lowerAssetRigAndMotions(input);
   assert.ok(!rig.ok);
   assert.deepEqual(
-    rig.diagnostics.map((d) => d.code),
-    [code],
+    rig.diagnostics.map(({ path, span, code }) => ({ path, span, code })),
+    [{ path: duplicate.sourcePath, span: duplicate.span, code }],
   );
-  const issues: object[] = [];
-  const product = lowerAssetGeometry(input, [], (path, span, code, message) =>
-    issues.push({ path, span, code, message }),
-  );
-  assert.equal(product, null);
-  assert.deepEqual(issues, [
-    {
-      path: duplicate.sourcePath,
-      span: duplicate.span,
-      code,
-      message: rig.diagnostics[0]!.message,
-    },
-  ]);
 }
 
 {
@@ -169,9 +153,5 @@ for (const [identity, code] of [
   assert.deepEqual(
     geometry?.nodes.map((node) => node.parentId),
     ['bone1', 'bone2'],
-  );
-  assert.deepEqual(
-    geometry,
-    lowerAssetGeometry(input, [], (_path, _span, code) => assert.fail(code)),
   );
 }

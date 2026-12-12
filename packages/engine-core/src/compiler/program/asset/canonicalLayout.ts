@@ -1,4 +1,4 @@
-import type { BoneIndex } from './canonicalBones';
+import type { BoneIndex } from './boneIndex';
 import type { Vec3 } from '../../../model/identity';
 import { canonicalRotatePoint } from '../../../model/transform';
 import { composeAssetFrames, type AssetExactFrame, type AssetExactUnitVector } from './frame';

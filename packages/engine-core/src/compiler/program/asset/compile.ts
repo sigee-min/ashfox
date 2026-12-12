@@ -19,7 +19,7 @@ import { computeWorkspaceHash } from '../../../project/workspace/hash';
 import { sha256Digest } from '../../../provenance/digest';
 import { decimateQuatSamples, decimateVec3Samples } from '../../../animation/bake';
 import { pinDeathAnimationsToGround } from '../../../animation/deathPin';
-import type { BoneIndex } from './canonicalBones';
+import type { BoneIndex } from './boneIndex';
 import { lowerIndexedAssetGeometry } from './canonicalGeometry';
 import { validateMotionExpressionRefs } from './canonicalExpr';
 import { lowerAssetRigAndMotions } from './canonicalRig';

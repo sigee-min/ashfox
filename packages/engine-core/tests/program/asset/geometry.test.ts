@@ -10,8 +10,8 @@ import type {
   InstantiatedGeometryProperty,
   InstantiatedSocketConnection,
 } from '../../../src/compiler/program/asset/ir';
-import { indexBones } from '../../../src/compiler/program/asset/canonicalBones';
-import { lowerAssetGeometry } from '../../../src/compiler/program/asset/canonicalGeometry';
+import { indexBones } from '../../../src/compiler/program/asset/boneIndex';
+import { lowerIndexedAssetGeometry } from '../../../src/compiler/program/asset/canonicalGeometry';
 import { createGeometryLayout } from '../../../src/compiler/program/asset/canonicalLayout';
 import type { GeometryRecord } from '../../../src/compiler/program/asset/geometrySupport';
 import type { AssetTexturePlan } from '../../../src/compiler/program/asset/texture/contract';
@@ -254,7 +254,10 @@ for (const count of [512, 2048]) {
 
 const issuesFor = (ir: InstantiatedAssetIr, plans: readonly AssetTexturePlan[]) => {
   const diagnostics: string[] = [];
-  const product = lowerAssetGeometry(ir, plans, (_path, _span, code) => diagnostics.push(code));
+  const bones = indexBones(ir.bones, []);
+  const product = lowerIndexedAssetGeometry(ir, plans, bones, (_path, _span, code) =>
+    diagnostics.push(code),
+  );
   return { diagnostics, product };
 };
 
