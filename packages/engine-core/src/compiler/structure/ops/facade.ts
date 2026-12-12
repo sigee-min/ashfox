@@ -6,7 +6,7 @@ import type {
 } from '../../../project/structure/contract';
 import { withBlockFacing, withBlockProperties } from '../../../project/structure/state';
 import type { BayGlazingFootprint, StructureOpeningMeta, StructureRoomMeta } from '../contract';
-import { OPPOSITE } from '../gridQuery';
+import { OPPOSITE, TURN_RIGHT } from '../gridQuery';
 import {
   emitArcadeOpening,
   emitBayWindow,
@@ -218,6 +218,18 @@ const emitShuttersAndFrame = (
   }
 };
 
+const doorHinge = (
+  spec: FacadeOpeningSpec,
+  facing: CardinalFacing,
+  col: number,
+): 'left' | 'right' => {
+  if (spec.width === 1) return spec.hinge ?? 'left';
+  // Columns advance along +X or +Z. Map the outer edge to the leaf's local frame.
+  const [dx, dz] = OUTWARD[TURN_RIGHT[facing]];
+  const rightAdvances = dx > 0 || dz > 0;
+  return col >= spec.width / 2 === rightAdvances ? 'right' : 'left';
+};
+
 const placeDoorCell = (
   ctx: FacadeEvalContext,
   wx: number,
@@ -229,10 +241,10 @@ const placeDoorCell = (
 ): void => {
   const res = ctx.resolve(spec.block ?? 'minecraft:oak_door', ctx.ownerPath, [wx, y, wz]);
   const half = y === y0 ? 'lower' : 'upper';
-  const hinge = spec.width >= 2 && col >= spec.width / 2 ? 'right' : (spec.hinge ?? 'left');
-  const state = withBlockProperties(withBlockFacing(res.state, OPPOSITE[ctx.wall]), {
+  const facing = OPPOSITE[ctx.wall];
+  const state = withBlockProperties(withBlockFacing(res.state, facing), {
     half,
-    hinge,
+    hinge: doorHinge(spec, facing, col),
     open: 'false',
   });
   ctx.put(wx, y, wz, state, res.assetAlias);
