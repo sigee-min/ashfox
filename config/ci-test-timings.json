@@ -315,6 +315,7 @@
       "packages/engine-core/tests/program/scatterclear.test.ts": 1608,
       "packages/engine-core/tests/program/seqref.test.ts": 210,
       "packages/engine-core/tests/program/showcasecues.test.ts": 17,
+      "packages/engine-core/tests/program/spiretier.test.ts": 100,
       "packages/engine-core/tests/program/sprite.test.ts": 745,
       "packages/engine-core/tests/program/spriteauthority.test.ts": 2053,
       "packages/engine-core/tests/program/spritebudget.test.ts": 698,

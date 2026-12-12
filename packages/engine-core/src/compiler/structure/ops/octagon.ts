@@ -353,28 +353,48 @@ const emitSpireTierLayer = (
 ): void => {
   const innerMin: IntVec3 = [boxMin[0] + 1, y, boxMin[2] + 1];
   const innerMax: IntVec3 = [boxMax[0] - 1, y, boxMax[2] - 1];
-  for (let z = boxMin[2]; z <= boxMax[2]; z += 1) {
-    for (let x = boxMin[0]; x <= boxMax[0]; x += 1) {
-      if (isOctagonOutside(x, z, boxMin, boxMax)) continue;
-      const onOuter = isOctagonPerimeter(x, z, boxMin, boxMax);
-      const onInnerSupport =
-        isTop && innerMin[0] <= innerMax[0] && isOctagonPerimeter(x, z, innerMin, innerMax);
-      if (!onOuter && !onInnerSupport) continue;
-      emitSpireTierCell(
-        x,
-        y,
-        z,
-        boxMin,
-        boxMax,
-        isTop && onOuter,
-        stairKey,
-        solidKey,
-        resolve,
-        owner,
-        put,
-        cells,
-      );
+  const emit = (x: number, z: number, outer: boolean): void =>
+    emitSpireTierCell(
+      x,
+      y,
+      z,
+      boxMin,
+      boxMax,
+      isTop && outer,
+      stairKey,
+      solidKey,
+      resolve,
+      owner,
+      put,
+      cells,
+    );
+
+  // Clip support to the strict interior so the outer edges retain precedence and row order.
+  const emitSupport = (z: number, dz: number, left: number, right: number): void => {
+    const inset = rowInset(innerMin, innerMax, 'octagon', dz - 1);
+    const start = innerMin[0] + inset;
+    const end = innerMax[0] - inset;
+    if (dz === 1) {
+      const last = Math.min(right - 1, end);
+      for (let x = Math.max(left + 1, start); x <= last; x += 1) emit(x, z, false);
+      return;
     }
+    if (start > left) emit(start, z, false);
+    if (end < right && end > start) emit(end, z, false);
+  };
+
+  for (let z = boxMin[2]; z <= boxMax[2]; z += 1) {
+    const dz = Math.min(z - boxMin[2], boxMax[2] - z);
+    const inset = rowInset(boxMin, boxMax, 'octagon', dz);
+    const left = boxMin[0] + inset;
+    const right = boxMax[0] - inset;
+    if (dz === 0) {
+      for (let x = left; x <= right; x += 1) emit(x, z, true);
+      continue;
+    }
+    emit(left, z, true);
+    if (isTop && right - left > 1) emitSupport(z, dz, left, right);
+    if (right > left) emit(right, z, true);
   }
 };
 
