@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import unitTimings from '../tests/unitTimings.js';
@@ -85,15 +85,7 @@ export const assertStaticChecks = async (root) => {
     pRun(['scripts/config/prettier.config.js'], 'true').at(-1),
     '{apps,packages,scripts}/**/*.{ts,tsx,js,mjs,cjs}',
   );
-  const tempTs = mkdtempSync(path.join(os.tmpdir(), 'ashfox-tsbi-'));
-  try {
-    const tscArgs = byStatic('tsc:main').resolveArgs({ ASHFOX_TSBUILDINFO_DIR: tempTs });
-    assert.ok(
-      tscArgs.includes('--incremental') && tscArgs.includes(path.join(tempTs, 'main.tsbuildinfo')),
-    );
-  } finally {
-    rmSync(tempTs, { recursive: true, force: true });
-  }
+  assert.deepEqual(byStatic('tsc:build').args, ['scripts/quality/ciTypes.mjs']);
 
   // Fail-closed execution: distinguish explicit skips from runs, validate prerequisites, reject omissions.
   const run = parallelChecks.runTasks;

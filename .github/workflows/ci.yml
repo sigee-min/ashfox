@@ -26,7 +26,6 @@ jobs:
     permissions:
       contents: read
     outputs:
-      tsbuildinfo_key: ${{ steps.static.outputs.key }}
       nm_key: ${{ steps.cache-identity.outputs.nm_key }}
       docs_key: ${{ steps.cache-keys.outputs.docs_key }}
       landing_key: ${{ steps.cache-keys.outputs.landing_key }}
@@ -101,8 +100,9 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - uses: ./.github/actions/ci-static
-        id: static
         env:
+          ASHFOX_CI_PLAN: ci-plan/test-plan.json
+          ASHFOX_CI_PLAN_DIGEST: ${{ steps.plan.outputs.plan_digest }}
           ASHFOX_CI_STATIC_TASKS: ${{ steps.plan.outputs.static_tasks }}
           ASHFOX_CI_CHANGED_FILES: ${{ steps.plan.outputs.changed_files }}
           ASHFOX_CI_PRETTIER_ALL: ${{ steps.plan.outputs.prettier_all }}
@@ -399,12 +399,11 @@ jobs:
           NM_KEY: ${{ needs.prepare.outputs.nm_key }}
           DOCS_KEY: ${{ needs.prepare.outputs.docs_key }}
           LANDING_KEY: ${{ needs.prepare.outputs.landing_key }}
-          TSBUILDINFO_KEY: ${{ needs.prepare.outputs.tsbuildinfo_key }}
           ORACLE_KEYS: ${{ needs.products.outputs.oracle_keys }}
         run: |
           node --input-type=module <<'NODE' >> "$GITHUB_STEP_SUMMARY"
           import { execFileSync } from 'node:child_process';
-          const { REPO, RUN_HEAD, FAMILIES, NM_KEY, DOCS_KEY, LANDING_KEY, TSBUILDINFO_KEY, ORACLE_KEYS } = process.env;
+          const { REPO, RUN_HEAD, FAMILIES, NM_KEY, DOCS_KEY, LANDING_KEY, ORACLE_KEYS } = process.env;
           const gh = args => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
           const live = gh(['api', 'repos/' + REPO + '/git/ref/heads/main', '--jq', '.object.sha']).trim();
           if (live !== RUN_HEAD) process.exit(0);
@@ -413,7 +412,7 @@ jobs:
           const families = Object.entries(JSON.parse(FAMILIES)).map(([family, pattern]) => [family, new RegExp(pattern)]);
           const oracleKeys = JSON.parse(ORACLE_KEYS || '[]');
           if (!Array.isArray(oracleKeys) || oracleKeys.length === 0) throw new Error('Missing per-domain ORACLE_KEYS');
-          const currentKeys = [NM_KEY, DOCS_KEY, LANDING_KEY, TSBUILDINFO_KEY, ...oracleKeys];
+          const currentKeys = [NM_KEY, DOCS_KEY, LANDING_KEY, ...oracleKeys];
           const telemetryFamily = 'ci-test-timings-v2';
           const current = new Map();
           for (const [family, pattern] of families) {

@@ -1,25 +1,15 @@
 name: CI static
 description: Validate the prepared checkout and publish static task timings
-outputs:
-  key:
-    description: TypeScript build info key
-    value: ${{ steps.tsbuildinfo-cache.outputs.cache-primary-key }}
 runs:
   using: composite
   steps:
-    - name: Restore TypeScript build info
-      id: tsbuildinfo-cache
-      uses: actions/cache/restore@v6.1.0
+    - uses: ./.github/actions/type-cache
       with:
-        path: ${{ runner.temp }}/ashfox-tsbuildinfo
-        key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-tsbuildinfo-${{ hashFiles('package-lock.json', 'tsconfig.json', 'scripts/config/tsconfig.tests.json', 'packages/**/*.ts', 'apps/cli/**/*.ts', 'packages/library/sdk/**/*.ts') }}
-        restore-keys: |
-          ${{ runner.os }}-node-${{ env.NODE_VERSION }}-tsbuildinfo-
+        operation: restore
     - name: Run static gates
       env:
         ASHFOX_CLI_PREBUILT: '1'
         ASHFOX_COMMIT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        ASHFOX_TSBUILDINFO_DIR: ${{ runner.temp }}/ashfox-tsbuildinfo
         # The outer static pool already occupies the available CPUs.
         ASHFOX_JOBS: '1'
         ASHFOX_STATIC_TIMINGS_OUT: ${{ runner.temp }}/ashfox-static-timings/static-tasks.json
@@ -36,9 +26,7 @@ runs:
     - uses: ./.github/actions/live-main
       if: env.CI_ON_MAIN_PUSH == 'true'
       id: live
-    - name: Save TypeScript build info
-      if: steps.tsbuildinfo-cache.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true' && steps.live.outputs.current == 'true'
-      uses: actions/cache/save@v6.1.0
+    - uses: ./.github/actions/type-cache
+      if: env.CI_ON_MAIN_PUSH == 'true' && steps.live.outputs.current == 'true'
       with:
-        path: ${{ runner.temp }}/ashfox-tsbuildinfo
-        key: ${{ steps.tsbuildinfo-cache.outputs.cache-primary-key }}
+        operation: save

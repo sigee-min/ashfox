@@ -406,7 +406,11 @@ export const buildChunkMaterials = (
   waterSettings: AshfoxWaterSettings = DEFAULT_ASHFOX_SETTINGS.water,
   aoStrength: number = DEFAULT_ASHFOX_SETTINGS.world.aoStrength,
   includeNormal = true,
-) => {
+): {
+  materials: GltfMaterial[];
+  waterBodyMats: ReturnType<typeof appendWaterMaterialIndices>;
+  water: ReturnType<typeof buildWaterMaterialSlots> | null;
+} => {
   const slots = chunkTextureSlotLayout(includeNormal);
   const materials: GltfMaterial[] = [
     buildTerrainPbrMaterial(aoStrength, true, undefined, slots.aoLut),

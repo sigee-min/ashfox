@@ -1,5 +1,6 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { typeProjects } from './ciProjects.mjs';
 import { assertWorkflowGuards, assertCheckRecords } from './ciWorkflow.mjs';
 import { assertTestTimeout } from './ciTestBudget.mjs';
 import { planTestRun } from './ciAssignments.mjs';
@@ -37,7 +38,7 @@ const assign = (input, inventory, timings, trace) => {
       closureIndex,
     });
   try {
-    return { scope, ...run(scope, indexes) };
+    return { scope, graph: indexes?.[0].graphIndex, ...run(scope, indexes) };
   } catch (error) {
     if (scope.fallback) throw error;
     const fallback = fullScope(input, error.message);
@@ -64,7 +65,12 @@ export const prepare = (input, timings) => {
         /^(?:scripts\/quality\/(?:ci|module|runtimetrace)|\.github\/workflows\/ci\.yml)/.test(file),
       ),
     );
-  const { scope, full, fullSpread, jobs, summary } = assign(input, inventory, timings, trace);
+  const { scope, graph, full, fullSpread, jobs, summary } = assign(
+    input,
+    inventory,
+    timings,
+    trace,
+  );
   verifyJobCoverage(lists, captureGroups, full);
   const matrix = matrixFor(jobs, scope.flags);
   assertCheckRecords(workflow, matrix);
@@ -72,7 +78,13 @@ export const prepare = (input, timings) => {
     Object.entries(families).map(([key, re]) => [key, re.source]),
   );
   const plan = {
-    version: 1,
+    version: 2,
+    projects:
+      scope.staticTasks === 'all'
+        ? typeProjects()
+        : scope.staticTasks.includes('tsc:build')
+          ? typeProjects(scope.changedFiles, graph)
+          : [],
     head: input.head,
     base: input.base,
     event: input.event,

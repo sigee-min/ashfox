@@ -30,11 +30,30 @@ export const matrixFor = (jobs, flags) => ({
 
 export const planDigest = (plan) => createHash('sha256').update(JSON.stringify(plan)).digest('hex');
 
+const validProjects = (projects) => {
+  if (!Array.isArray(projects)) return false;
+  const seen = new Set();
+  for (const { id, key, config } of projects) {
+    if (!/^[\w.-]+-(?:src|tests|fixtures)$/.test(id) || seen.has(id)) return false;
+    if (!key.startsWith('types-' + id + '-') || !/^[0-9a-f]{64}$/.test(key.slice(id.length + 7)))
+      return false;
+    if (
+      !config.compilerOptions.composite ||
+      config.compilerOptions.tsBuildInfoFile !== '../' + id + '/build.tsbuildinfo'
+    )
+      return false;
+    if (config.references.some((ref) => !seen.has(ref.path.slice(2, -5)))) return false;
+    seen.add(id);
+  }
+  return true;
+};
+
 export const validatePlan = (plan, { head, base, digest }) => {
-  if (plan.version !== 1 || !head || plan.head !== head || plan.base !== base)
+  if (plan.version !== 2 || !head || plan.head !== head || plan.base !== base)
     throw new Error('Stale CI execution plan');
   if (!digest || planDigest(plan) !== digest) throw new Error('CI execution plan digest mismatch');
   if (
+    !validProjects(plan.projects) ||
     !isDeepStrictEqual(plan.expectedJobs, CHECK_RECORDS) ||
     plan.jobs.length !== CI_PLAN.testJobs ||
     !isDeepStrictEqual(plan.matrix, matrixFor(plan.jobs, plan.scope.flags)) ||

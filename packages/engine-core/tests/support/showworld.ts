@@ -46,7 +46,9 @@ export const compileShowcaseWorld = (id: string): WorldProduct => {
 };
 
 /** Compiles a showcase structure (relative to `docs/showcase/assets/structures/`) with its module imports. */
-export const compileShowcaseStructure = (relPath: string) => {
+export const compileShowcaseStructure = (
+  relPath: string,
+): ReturnType<typeof compileDirectoryStructure> => {
   sources ??= loadSources();
   return compileDirectoryStructure(
     sources,

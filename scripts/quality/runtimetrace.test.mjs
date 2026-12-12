@@ -334,7 +334,8 @@ const testPlannedTrace = () => {
   const prHeadSha = mergeSha;
   const flags = { site: false, docs: false };
   const execution = {
-    version: 1,
+    version: 2,
+    projects: [],
     head: prHeadSha,
     base: '',
     expectedJobs: CHECK_RECORDS,

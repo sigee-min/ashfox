@@ -200,12 +200,27 @@ function createVfxService(
   };
 }
 
+type SoundService = ReturnType<typeof createSoundService>;
+type VfxService = ReturnType<typeof createVfxService>;
+export type AshfoxServices = {
+  templates: AshfoxTemplateCache;
+  spawnVfx: VfxService['spawnVfx'];
+  updateVfx: VfxService['updateVfx'];
+  retireVfx: VfxService['retireOwner'];
+  ambience: SoundService['ambience'];
+  playSound: SoundService['play'];
+  retireSounds: SoundService['retire'];
+  invalidateSounds: SoundService['invalidate'];
+  invalidateVfx: VfxService['invalidate'];
+  dispose: () => void;
+  stats: () => AshfoxRuntimeStats;
+};
 export function createServices(
   opts: AshfoxRuntimeOptions,
   getManifest: () => Promise<AshfoxManifest>,
   templates: AshfoxTemplateCache,
   fetchFn: typeof fetch | undefined,
-) {
+): AshfoxServices {
   const vfx = createVfxService(opts, getManifest, templates);
   const sound = createSoundService(opts, getManifest, fetchFn);
   return {
@@ -230,5 +245,3 @@ export function createServices(
     }),
   };
 }
-
-export type AshfoxServices = ReturnType<typeof createServices>;

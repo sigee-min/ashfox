@@ -131,7 +131,12 @@ function captureMaterials<T>(surfaces: Map<string, ReturnType<typeof material>>,
   return observe(textures, 'prepareTexture', onPrepare, withCharts);
 }
 
-export function capture() {
+export function capture(): {
+  products: ReturnType<typeof compileModels>;
+  rigs: Map<string, ReturnType<typeof correction>[]>;
+  surfaces: Map<string, ReturnType<typeof material>>;
+  partition: NonNullable<Parameters<typeof sprawl.solveFloorSprawl>[2]>;
+} {
   const rigs = new Map<string, ReturnType<typeof correction>[]>();
   const surfaces = new Map<string, ReturnType<typeof material>>();
   let clips: ReturnType<typeof correction>[] = [];

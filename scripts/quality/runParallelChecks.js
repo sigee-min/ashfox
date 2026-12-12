@@ -66,19 +66,11 @@ const resolvePrettierArgs = (baseArgs) => (env) => {
     ? { skip: 'deleted-only-inputs' }
     : [...baseArgs.slice(0, -1), ...targets];
 };
-const resolveTscArgs = (baseArgs, buildInfoName) => (env) => {
-  const dir = env.ASHFOX_TSBUILDINFO_DIR;
-  if (!dir) return baseArgs;
-  fs.mkdirSync(dir, { recursive: true });
-  return [...baseArgs, '--incremental', '--tsBuildInfoFile', path.join(dir, buildInfoName)];
-};
 const PRETTIER_ARGS = Object.freeze(
   w(
     '--config scripts/config/prettier.config.js --ignore-path scripts/config/.prettierignore --check {apps,packages,scripts}/**/*.{ts,tsx,js,mjs,cjs}',
   ),
 );
-const TSC_MAIN_ARGS = Object.freeze(['-p', 'tsconfig.json', '--noEmit']);
-const TSC_TESTS_ARGS = Object.freeze(['-p', 'scripts/config/tsconfig.tests.json', '--noEmit']);
 // Keep executable paths literal so the deadcode gate can discover runner entrypoints.
 const node = (name, file, extra = {}) => ({ name, cmd: process.execPath, args: [file], ...extra });
 const bin = (name, tool, args, resolveArgs) => ({
@@ -89,13 +81,10 @@ const bin = (name, tool, args, resolveArgs) => ({
   resolveArgs,
 });
 
-const tsc = (name, args) =>
-  bin('tsc:' + name, 'typescript/bin/tsc', args, resolveTscArgs(args, name + '.tsbuildinfo'));
 const BASE_GROUPS = Object.freeze({
   quality: [
     bin('prettier', 'prettier/bin/prettier.cjs', PRETTIER_ARGS, resolvePrettierArgs(PRETTIER_ARGS)),
-    tsc('main', TSC_MAIN_ARGS),
-    tsc('tests', TSC_TESTS_ARGS),
+    node('tsc:build', 'scripts/quality/ciTypes.mjs'),
     node('doctest', 'scripts/quality/doctest.js'),
     node('doctest:test', 'scripts/quality/doctest.test.js'),
     node('tests:test', 'scripts/tests/test.js'),
@@ -169,10 +158,9 @@ const STATIC_INPUTS = Object.freeze({
     },
     files: PRETTIER_SCOPE_FILES,
   },
-  'tsc:main': { patterns: [TS_FILE_RE], files: ['tsconfig.json'] },
-  'tsc:tests': {
-    patterns: [TS_FILE_RE],
-    files: ['tsconfig.json', 'scripts/config/tsconfig.tests.json'],
+  'tsc:build': {
+    patterns: [TS_FILE_RE, /^packages\/library\/sdk\/.+\.json$/],
+    files: ['tsconfig.json'],
   },
   doctest: doc('doctest.js'),
   'doctest:test': doc('doctest.js doctest.test.js'),

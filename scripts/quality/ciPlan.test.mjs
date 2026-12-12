@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import './runtimetrace.test.mjs';
 import './ciTestBudget.test.mjs';
 import './ciRevisions.test.mjs';
+import './ciProjects.test.mjs';
 import './ciTestClosure.test.mjs';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

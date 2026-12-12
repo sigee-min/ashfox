@@ -160,6 +160,7 @@ export const buildTestClosureIndex = (
       baseSources,
     );
   return {
+    graphIndex,
     cliFiles,
     unresolved: new Set(
       [...graphIndex.modules]

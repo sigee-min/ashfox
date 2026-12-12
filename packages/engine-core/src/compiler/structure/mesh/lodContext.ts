@@ -40,7 +40,13 @@ export interface LodCell {
   cols: readonly number[];
 }
 
-export const shOf = (c: LodCtx, p: P3, d: CubeFaceDirection, em: boolean, ao: boolean) =>
+export const shOf = (
+  c: LodCtx,
+  p: P3,
+  d: CubeFaceDirection,
+  em: boolean,
+  ao: boolean,
+): ReturnType<typeof computeFaceShade> =>
   computeFaceShade(c.grid, c.descs, c.light, p[0], p[1], p[2], d, em, c.grid.size[1], ao);
 
 export const faceAxes = (d: CubeFaceDirection): readonly [0 | 1 | 2, 0 | 1 | 2, 0 | 1 | 2] =>

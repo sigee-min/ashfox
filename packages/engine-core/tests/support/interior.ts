@@ -20,10 +20,13 @@ export const structureOf = (room: InteriorRoomInput) =>
 export const shellOf = (
   room: InteriorRoomInput,
   corbels: Parameters<typeof buildInteriorShell>[2] = [],
-) => buildInteriorShell(room, structureOf(room), corbels);
+): ReturnType<typeof buildInteriorShell> => buildInteriorShell(room, structureOf(room), corbels);
 
 /** Solves a hand-written room; `shellBoxes` defaults to an undecorated room. */
-export const solveRoom = (room: InteriorRoomInput, shellBoxes: readonly SubVoxelBoxIR[] = []) =>
+export const solveRoom = (
+  room: InteriorRoomInput,
+  shellBoxes: readonly SubVoxelBoxIR[] = [],
+): ReturnType<typeof solveInteriorLayout> =>
   solveInteriorLayout(room, structureOf(room), shellBoxes);
 
 /** Circulation snapshot of exactly `boxes`, without running the layout solver. */

@@ -62,7 +62,6 @@ assert.deepEqual(Object.keys(families).sort(), [
   'node-landing-dist',
   'node-nm',
   ...ORACLE_DOMAINS.map((domain) => `node-oracle-${domain}`),
-  'node-tsbuildinfo',
 ]);
 assert.equal(families['node-oracle'], undefined, 'aggregate node-oracle family must be retired');
 assert.equal(
@@ -168,8 +167,7 @@ const landingSave = workflow.slice(
 rejects(swap(workflow, landingSave, landingSave + landingSave), /node-landing-dist has 2 savers/);
 rejects(swap(workflow, landingSave, ''), /node-landing-dist has 0 savers/);
 
-// Prepare cache keys stay identical to the restore templates used in parallel test shards,
-// and tsbuildinfo restore-keys match its primary key prefix so PRs hit main's saved cache.
+// Prepare cache keys stay identical to the restore templates used in parallel test shards.
 for (const [envName, stepName] of [
   ['DOCS_KEY', 'Restore docs delivery outputs'],
   ['LANDING_KEY', 'Restore landing build outputs'],
@@ -180,10 +178,6 @@ for (const [envName, stepName] of [
   assert.ok(envLine && keyLine, `${envName} and ${stepName} key must exist`);
   assert.equal(envLine[1], keyLine[1], `${envName} must match ${stepName} cache key`);
 }
-const tsbiBlock = workflow.slice(workflow.indexOf('      - name: Restore TypeScript build info'));
-const tsbiKey = /^ {10}key: (.+)$/m.exec(tsbiBlock)?.[1];
-const tsbiRestore = /^ {10}restore-keys: \|\n {12}(.+)$/m.exec(tsbiBlock)?.[1];
-assert.ok(tsbiKey && tsbiRestore && tsbiKey.startsWith(tsbiRestore), 'tsbuildinfo restore prefix');
 assert.match(workflow, /run: node scripts\/quality\/runParallelChecks\.js site/);
 assert.match(workflow, /run: node scripts\/quality\/runParallelChecks\.js docs/);
 
@@ -385,16 +379,11 @@ const keys = {
   NM_KEY: 'Linux-node-24.22.3-nm-current',
   DOCS_KEY: 'Linux-node-24.22.3-docs-delivery-current',
   LANDING_KEY: 'Linux-node-24.22.3-landing-dist-current',
-  TSBUILDINFO_KEY: 'Linux-node-24.22.3-tsbuildinfo-current',
   ORACLE_KEYS: JSON.stringify(oracleKeys),
 };
-const currentEntries = [
-  keys.NM_KEY,
-  keys.DOCS_KEY,
-  keys.LANDING_KEY,
-  keys.TSBUILDINFO_KEY,
-  ...oracleKeys,
-].map((key, index) => entry(index + 1, key));
+const currentEntries = [keys.NM_KEY, keys.DOCS_KEY, keys.LANDING_KEY, ...oracleKeys].map(
+  (key, index) => entry(index + 1, key),
+);
 const cacheEntries = [
   ...currentEntries,
   entry(20, 'Linux-node-v24.22.3-oracle-sounds-old', main, old, lateAccess),
@@ -421,7 +410,7 @@ withController(({ setState, getState, execute }) => {
   execute(prune, env);
   assert.deepEqual(
     getState().caches.map((cache) => cache.id),
-    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 27, 29],
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 27, 29],
   );
   setState({ live: 'newer', caches: cacheEntries, mutations: [] });
   execute(prune, env);

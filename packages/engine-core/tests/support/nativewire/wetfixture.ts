@@ -245,7 +245,7 @@ export const wetFixture = () => {
   const product = roofProduct();
   const bundle = buildWorldGltfBundle(product);
   const exported = JSON.parse(bundle.manifestJson) as AshfoxWorldManifest;
-  const manifest = {
+  const manifest: AshfoxWorldManifest = {
     ...exported,
     worldState: {
       ...exported.worldState!,

@@ -169,11 +169,7 @@ assert.equal(schema.$defs.engineering.properties.exceptions.maxItems, 0);
 assert.equal(schema.$defs.engineering.properties.exceptions.items, false);
 assert.equal(schema.$defs.engineeringException, undefined);
 assertClosedSchemaObjects(schema);
-assert.match(
-  rootPackage.scripts.typecheck,
-  /scripts\/config\/tsconfig\.tests\.json/,
-  'typecheck must cover test contracts in strict mode',
-);
+assert.equal(rootPackage.scripts.typecheck, 'node scripts/quality/ciTypes.mjs');
 require('./inventory');
 const qualityArgs = GROUPS.quality.map((task) => task.args.join(' '));
 assert.equal(
@@ -181,10 +177,7 @@ assert.equal(
   'node scripts/quality/runParallelChecks.js quality',
 );
 assert.ok(
-  qualityArgs.some((args) => args.includes('tsconfig.json') && args.includes('--noEmit')) &&
-    qualityArgs.some(
-      (args) => args.includes('scripts/config/tsconfig.tests.json') && args.includes('--noEmit'),
-    ),
+  qualityArgs.includes('scripts/quality/ciTypes.mjs'),
   'quality:check must execute strict source and test typechecks',
 );
 assert.ok(
