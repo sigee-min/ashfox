@@ -65,6 +65,7 @@ const painterlySource = (opts?: {
   readonly ao?: boolean;
   readonly stampProtect?: boolean;
   readonly emissive?: boolean;
+  readonly stripe?: { readonly period: number; readonly phase: bigint };
 }): string => `ashfox 1
 model main {
   rig contract R {
@@ -119,7 +120,7 @@ model main {
       chart armor box {
         fill = trim;
         grain = soft;
-        pattern stripe { paint = cream; axis = u; period = 3px; width = 1px; phase = 0; }
+        pattern stripe { paint = cream; axis = u; period = ${opts?.stripe?.period ?? 3}px; width = 1px; phase = ${opts?.stripe?.phase ?? 0n}; }
       }
       grain clustered { seed = 99; }
       tone painterly;
@@ -144,6 +145,31 @@ model main {
     skin = wolf;
   }
 }`;
+
+const compileStripes = (period: number, phase: bigint) =>
+  compileSingle(painterlySource({ stripe: { period, phase } }));
+
+const stripePixels = (period: number, phase: bigint): Uint8Array => {
+  const result = compileStripes(period, phase);
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+  const product = result.products[0]!;
+  assert.equal(product.kind, 'model');
+  const texture = Object.values(product.model.textures)[0]!;
+  return rasterBytes(texture.width, texture.height, texture.raster!);
+};
+
+const largePhase = 9007199254740993n;
+const oddStripes = stripePixels(2, 1n);
+assert.notDeepEqual(oddStripes, stripePixels(2, 0n));
+assert.deepEqual(stripePixels(2, largePhase), oddStripes);
+assert.deepEqual(stripePixels(2, -largePhase), oddStripes);
+// An odd period distinguishes positive and negative residues.
+assert.deepEqual(stripePixels(5, largePhase), stripePixels(5, 3n));
+assert.deepEqual(stripePixels(5, -largePhase), stripePixels(5, 2n));
+
+const zeroPeriod = compileStripes(0, largePhase);
+assert.equal(zeroPeriod.ok, false);
+assert.ok(zeroPeriod.diagnostics.some((d) => d.code === 'asset.texture.invalid-pattern'));
 
 const withoutAo = compileSingle(painterlySource({ ao: false, stampProtect: true }));
 const withAo = compileSingle(painterlySource({ ao: true, stampProtect: true }));

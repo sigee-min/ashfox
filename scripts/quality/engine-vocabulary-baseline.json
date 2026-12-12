@@ -27,7 +27,6 @@
   "packages/engine-core/src/compiler/camera/resolve.ts": {"rule 1 ViewKinds":1},
   "packages/engine-core/src/compiler/directory/models.ts": {"rule 1 WeaponMeta":1,"rule 1 weaponMeta":1},
   "packages/engine-core/src/compiler/directory/sound.ts": {"rule 3 includes":1},
-  "packages/engine-core/src/compiler/program/asset/canonicalExpr.ts": {"rule 3 endsWith":1},
   "packages/engine-core/src/compiler/program/asset/canonicalLayout.ts": {"rule 3 test":1},
   "packages/engine-core/src/compiler/program/asset/design.ts": {"rule 3 includes":1},
   "packages/engine-core/src/compiler/program/asset/hygieneWalk.ts": {"rule 3 includes":1},
