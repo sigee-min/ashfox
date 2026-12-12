@@ -5,22 +5,24 @@ import type {
   WorldHeightfield,
   WorldNavGraph,
   WorldProduct,
-} from '../contract';
-import { placementCorners, placementsOverlap } from '../footprint';
-import { landUseAt } from '../landUse';
-import { sampleVoxelColumnElevation } from '../noise';
-import { isPointWalkable, isWaterCell, worldGridIndex } from '../walkability';
-import { distToSegment2d, doorThresholdOf } from './contract';
-import { isWorldPropAsset, propSpecOf } from './propCatalog';
-import { isUnbuiltGround } from './shell';
-import { skylineInversions } from './skyline';
+} from "../contract";
+import { placementCorners, placementsOverlap } from "../footprint";
+import { landUseAt } from "../landUse";
+import { sampleVoxelColumnElevation } from "../noise";
+import { isPointWalkable, isWaterCell, worldGridIndex } from "../walkability";
+import { distToSegment2d, doorThresholdOf } from "./contract";
+import { isWorldPropAsset, propSpecOf } from "./propCatalog";
+import { isUnbuiltGround } from "./shell";
+import { skylineInversions, standingSkyline } from "./skyline";
 
 export interface SettlementGateAuditResult {
   readonly passed: boolean;
   readonly issues: readonly string[];
 }
 
-const buildAdjacency = (navGraph: WorldNavGraph): ReadonlyMap<string, readonly string[]> => {
+const buildAdjacency = (
+  navGraph: WorldNavGraph,
+): ReadonlyMap<string, readonly string[]> => {
   const adj = new Map<string, string[]>();
   const add = (a: string, b: string) => {
     const list = adj.get(a) ?? [];
@@ -34,7 +36,10 @@ const buildAdjacency = (navGraph: WorldNavGraph): ReadonlyMap<string, readonly s
   return adj;
 };
 
-const reachableFrom = (adj: ReadonlyMap<string, readonly string[]>, start: string): Set<string> => {
+const reachableFrom = (
+  adj: ReadonlyMap<string, readonly string[]>,
+  start: string,
+): Set<string> => {
   const seen = new Set<string>();
   const queue = [start];
   seen.add(start);
@@ -52,7 +57,10 @@ const reachableFrom = (adj: ReadonlyMap<string, readonly string[]>, start: strin
 const isPointWet = (product: WorldProduct, wx: number, wz: number): boolean => {
   const hf = product.heightfield;
   const idx = worldGridIndex(hf, wx, wz);
-  return isWaterCell(hf.heights, hf.waterLevel, hf.seaLevel, idx) || hf.riverMask[idx]! >= 0.22;
+  return (
+    isWaterCell(hf.heights, hf.waterLevel, hf.seaLevel, idx) ||
+    hf.riverMask[idx]! >= 0.22
+  );
 };
 
 const checkBuildingPlinthAndWater = (
@@ -60,9 +68,14 @@ const checkBuildingPlinthAndWater = (
   s: WorldCompiledSettlement,
   bad: Set<string>,
 ): void => {
-  const plinths = new Map((s.village?.plinths ?? []).map((pl) => [pl.alias, pl]));
+  const plinths = new Map(
+    (s.village?.plinths ?? []).map((pl) => [pl.alias, pl]),
+  );
   for (const p of s.placements) {
-    const pts = [[p.position[0], p.position[2]] as const, ...placementCorners(p)];
+    const pts = [
+      [p.position[0], p.position[2]] as const,
+      ...placementCorners(p),
+    ];
     if (pts.some(([x, z]) => isPointWet(product, x, z))) {
       bad.add(`${s.name}.${p.alias}:water`);
     }
@@ -80,7 +93,10 @@ const isBuiltOver = (
   at: readonly [number, number],
 ): boolean => {
   const structureRef = product.structures?.[placement.structure];
-  return !isUnbuiltGround({ placement, ...(structureRef ? { structureRef } : {}) }, at);
+  return !isUnbuiltGround(
+    { placement, ...(structureRef ? { structureRef } : {}) },
+    at,
+  );
 };
 
 const checkVillagePropsClear = (
@@ -97,7 +113,7 @@ const checkVillagePropsClear = (
     }
     if (product.landUse) {
       const lu = landUseAt(product.landUse, px, pz);
-      if (lu === 'water' || lu === 'wild') {
+      if (lu === "water" || lu === "wild") {
         bad.add(`${s.name}.${prop.id}:landuse_${lu}`);
       }
     }
@@ -106,7 +122,7 @@ const checkVillagePropsClear = (
 
 const hasExcessiveLaneStep = (
   hf: WorldHeightfield,
-  points: WorldCompiledLane['points'],
+  points: WorldCompiledLane["points"],
 ): boolean => {
   const { heights, gridSize, size, chunkSize, cellSize } = hf;
   for (let i = 1; i < points.length; i += 1) {
@@ -114,10 +130,25 @@ const hasExcessiveLaneStep = (
     const b = points[i]!;
     const gridSteps = Math.max(
       1,
-      Math.ceil(Math.abs(b[0] - a[0]) / cellSize) + Math.ceil(Math.abs(b[2] - a[2]) / cellSize),
+      Math.ceil(Math.abs(b[0] - a[0]) / cellSize) +
+        Math.ceil(Math.abs(b[2] - a[2]) / cellSize),
     );
-    const ha = sampleVoxelColumnElevation(heights, gridSize, size, chunkSize, a[0], a[2]);
-    const hb = sampleVoxelColumnElevation(heights, gridSize, size, chunkSize, b[0], b[2]);
+    const ha = sampleVoxelColumnElevation(
+      heights,
+      gridSize,
+      size,
+      chunkSize,
+      a[0],
+      a[2],
+    );
+    const hb = sampleVoxelColumnElevation(
+      heights,
+      gridSize,
+      size,
+      chunkSize,
+      b[0],
+      b[2],
+    );
     if (Math.abs(hb - ha) > gridSteps) return true;
   }
   return false;
@@ -130,7 +161,8 @@ const checkLaneSteps = (
 ): void => {
   for (const lane of s.village?.lanes ?? []) {
     if (!lane.targetAlias && !lane.isStepped) continue;
-    if (hasExcessiveLaneStep(product.heightfield, lane.points)) bad.add(`${lane.id}:step`);
+    if (hasExcessiveLaneStep(product.heightfield, lane.points))
+      bad.add(`${lane.id}:step`);
   }
 };
 
@@ -146,7 +178,10 @@ const checkEntranceReachability = (
   for (const p of s.placements) {
     const entId = `entrance:${s.name}:${p.alias}`;
     const node = nodeMap.get(entId);
-    if (!node || !isPointWalkable(product, node.position[0], node.position[2])) {
+    if (
+      !node ||
+      !isPointWalkable(product, node.position[0], node.position[2])
+    ) {
       bad.add(`${entId}:unwalkable`);
       continue;
     }
@@ -155,7 +190,9 @@ const checkEntranceReachability = (
 };
 
 /** Checks declarative village terrain integration, plinths, dressing clearance, and nav connectivity. */
-export const auditVillageSettlements = (product: WorldProduct): SettlementGateAuditResult => {
+export const auditVillageSettlements = (
+  product: WorldProduct,
+): SettlementGateAuditResult => {
   const villages = product.settlements.filter((s) => s.village !== undefined);
   if (villages.length === 0) return { passed: true, issues: [] };
   const adj = buildAdjacency(product.navGraph);
@@ -171,7 +208,9 @@ export const auditVillageSettlements = (product: WorldProduct): SettlementGateAu
 };
 
 /** Hard gate 1: verifies every parcel-placed structure faces & reaches its street frontage edge. */
-export const auditStreetFrontageAlignment = (product: WorldProduct): SettlementGateAuditResult => {
+export const auditStreetFrontageAlignment = (
+  product: WorldProduct,
+): SettlementGateAuditResult => {
   const issues: string[] = [];
   for (const s of product.settlements) {
     const v = s.village;
@@ -184,15 +223,28 @@ export const auditStreetFrontageAlignment = (product: WorldProduct): SettlementG
         issues.push(`${s.name}.${p.alias}:missing_parcel`);
         continue;
       }
-      const door = doorThresholdOf([p.position[0], p.position[2]], p.facingDeg, p.footprint, 1.0);
-      const d = distToSegment2d(door, parcel.frontageEdge[0], parcel.frontageEdge[1]);
-      if (d > parcel.depth + 3.0) issues.push(`${s.name}.${p.alias}:frontage_gap`);
+      const door = doorThresholdOf(
+        [p.position[0], p.position[2]],
+        p.facingDeg,
+        p.footprint,
+        1.0,
+      );
+      const d = distToSegment2d(
+        door,
+        parcel.frontageEdge[0],
+        parcel.frontageEdge[1],
+      );
+      if (d > parcel.depth + 3.0)
+        issues.push(`${s.name}.${p.alias}:frontage_gap`);
     }
   }
   return { passed: issues.length === 0, issues };
 };
 
-const checkSettlementOverlaps = (s: WorldCompiledSettlement, issues: string[]): void => {
+const checkSettlementOverlaps = (
+  s: WorldCompiledSettlement,
+  issues: string[],
+): void => {
   const v = s.village;
   if (!v) return;
   const boxes = s.placements.map((p) => ({
@@ -222,13 +274,16 @@ const checkSettlementOverlaps = (s: WorldCompiledSettlement, issues: string[]): 
         facingDeg: b.streetFacingDeg,
         footprint: [b.width - 0.05, b.depth - 0.05] as const,
       };
-      if (placementsOverlap(boxA, boxB)) issues.push(`${s.name}:parcel_${a.id}<->${b.id}`);
+      if (placementsOverlap(boxA, boxB))
+        issues.push(`${s.name}:parcel_${a.id}<->${b.id}`);
     }
   }
 };
 
 /** Hard gate 2: verifies zero overlap among parcels, buildings, and fortification masonry. */
-export const auditZeroParcelOverlap = (product: WorldProduct): SettlementGateAuditResult => {
+export const auditZeroParcelOverlap = (
+  product: WorldProduct,
+): SettlementGateAuditResult => {
   const issues: string[] = [];
   for (const s of product.settlements) checkSettlementOverlaps(s, issues);
   return { passed: issues.length === 0, issues };
@@ -246,7 +301,10 @@ const checkSettlementGatehouses = (
     if (!isPointWalkable(product, g.pos[0], g.pos[1]))
       issues.push(`${s.name}.${g.id}:blocked_portal`);
     for (const w of fort.wallSegments) {
-      if (distToSegment2d(g.pos, w.start, w.end) < Math.max(1.5, g.portalWidth * 0.45)) {
+      if (
+        distToSegment2d(g.pos, w.start, w.end) <
+        Math.max(1.5, g.portalWidth * 0.45)
+      ) {
         issues.push(`${s.name}.${g.id}:wall_collision_${w.id}`);
       }
     }
@@ -254,9 +312,12 @@ const checkSettlementGatehouses = (
 };
 
 /** Hard gate 3: verifies fortified gatehouses straddle incoming roads with zero road-wall collisions. */
-export const auditGatehouseRoadContinuity = (product: WorldProduct): SettlementGateAuditResult => {
+export const auditGatehouseRoadContinuity = (
+  product: WorldProduct,
+): SettlementGateAuditResult => {
   const issues: string[] = [];
-  for (const s of product.settlements) checkSettlementGatehouses(product, s, issues);
+  for (const s of product.settlements)
+    checkSettlementGatehouses(product, s, issues);
   return { passed: issues.length === 0, issues };
 };
 
@@ -268,7 +329,10 @@ const checkSettlementRetainingAndStairs = (
   const v = s.village;
   if (!v) return;
   for (const lane of v.lanes) {
-    if (lane.isStepped && hasExcessiveLaneStep(product.heightfield, lane.points))
+    if (
+      lane.isStepped &&
+      hasExcessiveLaneStep(product.heightfield, lane.points)
+    )
       issues.push(`${s.name}.${lane.id}:steep_stair`);
   }
   for (const w of v.retainingWalls ?? []) {
@@ -277,9 +341,12 @@ const checkSettlementRetainingAndStairs = (
 };
 
 /** Hard gate 4: verifies terraced staircases & retaining walls meet walkability/support rules. */
-export const auditRetainingWallWalkability = (product: WorldProduct): SettlementGateAuditResult => {
+export const auditRetainingWallWalkability = (
+  product: WorldProduct,
+): SettlementGateAuditResult => {
   const issues: string[] = [];
-  for (const s of product.settlements) checkSettlementRetainingAndStairs(product, s, issues);
+  for (const s of product.settlements)
+    checkSettlementRetainingAndStairs(product, s, issues);
   return { passed: issues.length === 0, issues };
 };
 
@@ -288,20 +355,22 @@ const checkSettlementSkyline = (
   s: WorldCompiledSettlement,
   issues: string[],
 ): void => {
-  const parcelById = new Map((s.village?.parcels ?? []).map((p) => [p.id, p]));
-  const buildings = s.placements.flatMap((p) => {
-    const parcel = p.parcelId ? parcelById.get(p.parcelId) : undefined;
-    if (!parcel) return [];
-    const heightM = product.structures?.[p.structure]?.size[1] ?? 8;
-    return [{ districtRole: parcel.districtRole, heightM }];
-  });
+  const buildings = standingSkyline(
+    s.placements,
+    s.village?.parcels ?? [],
+    product.structures ?? {},
+  );
   if (buildings.length < 3) return;
-  for (const { label } of skylineInversions(buildings)) issues.push(`${s.name}:${label}`);
+  for (const { label } of skylineInversions(buildings))
+    issues.push(`${s.name}:${label}`);
 };
 
 /** Hard gate 5: verifies rising vertical massing from outskirts -> wards -> civic/citadel. */
-export const auditSkylineHierarchy = (product: WorldProduct): SettlementGateAuditResult => {
+export const auditSkylineHierarchy = (
+  product: WorldProduct,
+): SettlementGateAuditResult => {
   const issues: string[] = [];
-  for (const s of product.settlements) checkSettlementSkyline(product, s, issues);
+  for (const s of product.settlements)
+    checkSettlementSkyline(product, s, issues);
   return { passed: issues.length === 0, issues };
 };

@@ -1,16 +1,28 @@
-import type { SourceSpan } from '../../../project/source/contract';
-import type { WorldTowerStackSpec } from '../../../project/world/contract';
-import { WORLD_HEIGHT_LIMIT } from '../../../project/world/limits';
-import { failWorldImport, failWorldLayout } from '../../../project/world/parseSpec';
-import type { WorldCompiledPlacement, WorldStructureCatalog, WorldStructureRef } from '../contract';
-import type { WorldPlacementStackFrame, WorldPlacementStackLevel } from '../contractTowerStack';
-import { placementWorldDirection } from '../footprint';
+import type { SourceSpan } from "../../../project/source/contract";
+import type { WorldTowerStackSpec } from "../../../project/world/contract";
+import { WORLD_HEIGHT_LIMIT } from "../../../project/world/limits";
+import {
+  failWorldImport,
+  failWorldLayout,
+} from "../../../project/world/parseSpec";
+import type {
+  WorldCompiledPlacement,
+  WorldStructureCatalog,
+  WorldStructureRef,
+} from "../contract";
+import type {
+  WorldPlacementStackFrame,
+  WorldPlacementStackLevel,
+} from "../contractTowerStack";
+import { placementWorldDirection } from "../footprint";
 
 /** Voxel rows one above-ground module occupies: its evaluated grid height, else its declared height. */
-const moduleHeight = (ref: WorldStructureRef): number => ref.grid?.size[1] ?? ref.size[1];
+const moduleHeight = (ref: WorldStructureRef): number =>
+  ref.grid?.size[1] ?? ref.size[1];
 
 /** Top Y of a podium relative to its frame (`y = 0`), accounting for subterranean `originY < 0`. */
-const podiumTop = (ref: WorldStructureRef): number => moduleHeight(ref) + (ref.grid?.originY ?? 0);
+const structureTop = (ref: WorldStructureRef): number =>
+  moduleHeight(ref) + (ref.grid?.originY ?? 0);
 
 const resolveModule = (
   name: string,
@@ -19,7 +31,9 @@ const resolveModule = (
   file: string,
 ): WorldStructureRef =>
   structures.get(name) ??
-  failWorldImport(file, tower.span, 'resolved tower module import', name, [...structures.keys()]);
+  failWorldImport(file, tower.span, "resolved tower module import", name, [
+    ...structures.keys(),
+  ]);
 
 const footprintMismatch = (
   file: string,
@@ -58,15 +72,25 @@ const podiumStackFrame = (
   const [pw, , pd] = podium.size;
   const [sw, , sd] = shaft.size;
   if (pd !== sd || pw < sw) {
-    footprintMismatch(file, tower, `podium ${pw}x${pd} containing shaft`, `shaft ${sw}x${sd}`);
+    footprintMismatch(
+      file,
+      tower,
+      `podium ${pw}x${pd} containing shaft`,
+      `shaft ${sw}x${sd}`,
+    );
   }
   const anchor = tower.anchor ?? (pw === sw ? 0 : undefined);
-  if (anchor === undefined || !Number.isInteger(anchor) || anchor < 0 || anchor + sw > pw) {
+  if (
+    anchor === undefined ||
+    !Number.isInteger(anchor) ||
+    anchor < 0 ||
+    anchor + sw > pw
+  ) {
     footprintMismatch(
       file,
       tower,
       `integer tower anchor in 0..${pw - sw} (podium ${pw} wide, shaft ${sw})`,
-      `${anchor ?? 'missing'}`,
+      `${anchor ?? "missing"}`,
     );
   }
   return { offsetX: anchor! + sw / 2 - pw / 2, footprint: [sw, sd] };
@@ -83,7 +107,7 @@ const assertAboveGroundModule = (
   failWorldLayout(
     file,
     tower.span,
-    'above-ground tower module (originY >= 0)',
+    "above-ground tower module (originY >= 0)",
     `${name} originY=${originY}`,
   );
 };
@@ -113,14 +137,14 @@ export const resolveTowerStack = (
   assertAboveGroundModule(tower.shaft, shaft, tower, file);
   assertAboveGroundModule(tower.crown, crown, tower, file);
   const levels: WorldPlacementStackLevel[] = [];
-  let y = podiumTop(podium);
+  let y = structureTop(podium);
   for (let floor = 0; floor < tower.floors; floor += 1) {
     levels.push({ structure: shaft.id, yOffset: y });
     y += moduleHeight(shaft);
   }
-  levels.push({ structure: crown.id, yOffset: y });
-  y += moduleHeight(crown);
-  return { levels, totalHeight: y, frame, file };
+  const top = { structure: crown.id, yOffset: y };
+  levels.push(top);
+  return { levels, totalHeight: levelTop(top, crown), frame, file };
 };
 
 /** Single authority for tower height limits: enforces placed top Y <= `WORLD_HEIGHT_LIMIT`. */
@@ -132,18 +156,38 @@ export const assertTowerHeight = (
 ): void => {
   const topY = placementY + stackTotalHeight;
   if (topY <= WORLD_HEIGHT_LIMIT) return;
-  failWorldLayout(file, span, `tower height <= ${WORLD_HEIGHT_LIMIT}`, `${topY}`);
+  failWorldLayout(
+    file,
+    span,
+    `tower height <= ${WORLD_HEIGHT_LIMIT}`,
+    `${topY}`,
+  );
 };
 
-/** Top Y of a placed tower: its last stacked module's lift plus that module's height. */
-export const towerTopY = (
-  p: WorldCompiledPlacement,
-  structures: Readonly<Record<string, WorldStructureRef>>,
+const levelTop = (
+  level: WorldPlacementStackLevel,
+  ref: WorldStructureRef,
+): number => level.yOffset + moduleHeight(ref);
+
+type Structures = Readonly<Record<string, WorldStructureRef>>;
+
+/** Metres above the placement frame, independent of terrain and authored vertical offsets. */
+export const placementHeight = (
+  p: Pick<WorldCompiledPlacement, "structure" | "stack">,
+  structures: Structures,
 ): number => {
   const top = p.stack?.levels.at(-1);
-  const ref = top ? structures[top.structure] : undefined;
-  return p.position[1] + (top && ref ? top.yOffset + moduleHeight(ref) : 0);
+  if (p.stack && !top) throw new Error("Empty placement stack");
+  const id = top?.structure ?? p.structure;
+  const ref = structures[id];
+  if (!ref) throw new Error(`Missing height for structure ${id}`);
+  return top ? levelTop(top, ref) : structureTop(ref);
 };
+
+export const placementRoofY = (
+  p: WorldCompiledPlacement,
+  structures: Structures,
+): number => p.position[1] + placementHeight(p, structures);
 
 const stackModulePlacement = (
   p: WorldCompiledPlacement,
@@ -157,7 +201,11 @@ const stackModulePlacement = (
     structure: level.structure,
     ...(p.role ? { role: p.role } : {}),
     alias: `${p.alias}/${index + 1}`,
-    position: [p.position[0] + dx, p.position[1] + level.yOffset, p.position[2] + dz],
+    position: [
+      p.position[0] + dx,
+      p.position[1] + level.yOffset,
+      p.position[2] + dz,
+    ],
     facingDeg: p.facingDeg,
     footprint: frame.footprint,
     padElevation: p.padElevation,
@@ -166,7 +214,10 @@ const stackModulePlacement = (
   };
 };
 
-const STACKED = new WeakMap<readonly WorldCompiledPlacement[], readonly WorldCompiledPlacement[]>();
+const STACKED = new WeakMap<
+  readonly WorldCompiledPlacement[],
+  readonly WorldCompiledPlacement[]
+>();
 
 /**
  * Every structure frame a settlement stamps: each placement followed by its tower modules, lifted
@@ -181,7 +232,12 @@ export const stackedPlacements = (
   const out = placements.flatMap((p) => {
     const { stack } = p;
     return stack
-      ? [p, ...stack.levels.map((level, i) => stackModulePlacement(p, stack.frame, level, i))]
+      ? [
+          p,
+          ...stack.levels.map((level, i) =>
+            stackModulePlacement(p, stack.frame, level, i),
+          ),
+        ]
       : [p];
   });
   STACKED.set(placements, out);
