@@ -261,6 +261,16 @@ const walkMotionExtras = (
   }
 };
 
+const walkPoseKeys = (
+  keys: Extract<AssetDeclaration, { readonly kind: 'motion' }>['poseKeys'],
+  refs: FileRefSet,
+): void => {
+  for (const key of keys) {
+    walkExpr(key.time, refs);
+    for (const arg of key.curve.args) walkExpr(arg, refs);
+  }
+};
+
 const walkMotion = (
   decl: Extract<AssetDeclaration, { readonly kind: 'motion' }>,
   refs: FileRefSet,
@@ -270,16 +280,13 @@ const walkMotion = (
   walkMotionTracks(decl.tracks, refs);
   walkMotionWaves(decl.waves, refs);
   for (const p of decl.poses) for (const e of p.entries) walkExpr(e.value, refs);
-  for (const pk of decl.poseKeys) {
-    walkExpr(pk.time, refs);
-    for (const a of pk.curve.args) walkExpr(a, refs);
-  }
+  walkPoseKeys(decl.poseKeys, refs);
   for (const l of decl.layers) {
     walkProps(l.properties, refs);
     walkProps(l.gait?.properties ?? [], refs);
     walkMotionTracks(l.tracks, refs);
     walkMotionWaves(l.waves, refs);
-    for (const pk of l.poseKeys) walkExpr(pk.time, refs);
+    walkPoseKeys(l.poseKeys, refs);
   }
   for (const exp of decl.expressions ?? []) {
     for (const entry of exp.entries) {

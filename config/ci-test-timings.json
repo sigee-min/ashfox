@@ -175,6 +175,7 @@
       "packages/engine-core/tests/program/asset/painterlytex.test.ts": 284,
       "packages/engine-core/tests/program/asset/parents.test.ts": 103,
       "packages/engine-core/tests/program/asset/parser.test.ts": 542,
+      "packages/engine-core/tests/program/asset/posehygiene.test.ts": 150,
       "packages/engine-core/tests/program/asset/primpivot.test.ts": 327,
       "packages/engine-core/tests/program/asset/relations.test.ts": 10,
       "packages/engine-core/tests/program/asset/shapestamp.test.ts": 110,
