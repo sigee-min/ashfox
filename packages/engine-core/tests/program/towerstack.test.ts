@@ -221,10 +221,15 @@ const testDesignModuleReads = (): void => {
   }
   sources.delete(leaf);
   reads.length = 0;
-  const incomplete = resolve();
+  assert.throws(
+    resolve,
+    (error: unknown) =>
+      error instanceof WorldInputError &&
+      error.detail.code === 'world.import' &&
+      error.detail.file === middle &&
+      error.detail.actual === './trim.ashfox',
+  );
   assert.deepEqual(reads, [root, middle, leaf]);
-  assert.deepEqual([...incomplete.keys()], [shaft]);
-  assert.deepEqual(incomplete.get(shaft), { id: shaft, size: [3, 3, 3] });
 };
 
 const testDesignCatalog = (): void => {
