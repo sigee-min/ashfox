@@ -4,7 +4,10 @@ import { compileSpriteDocument } from '../../src/compiler/sprite/compile';
 import assert from 'node:assert/strict';
 import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { sampleMask } from '../../src/textures/shape/mask';
-import { compileWorkspace, rig, root, surface } from './asset/parserfixture';
+import { checkAssetHygiene } from '../../src/compiler/program/asset/hygiene';
+import { buildAssetHir } from '../../src/compiler/program/asset/hir';
+import { resolveWorkspaceEntryCompilation } from '../../src/project/workspace/graph';
+import { compileWorkspace, rig, root, surface, workspaceFor } from './asset/parserfixture';
 
 const parse = (shapes: string) =>
   parseAssetSource(`ashfox 1
@@ -105,18 +108,47 @@ const retired = parseAssetSource(surface.replace('origin = (0px, 0px);', 'covera
 assert.ok(
   retired.diagnostics.some((d) => d.code === 'asset.retired-coverage' && d.hint?.includes('mask')),
 );
-const imported = surface
-  .replace('module surface {', 'module surface { import "./rig.ashfox" as r;')
-  .replace(
-    'export surface contract Skin {',
-    'export surface contract Skin { chart mark flat { coverage = binary; }',
-  )
-  .replace('texture atlas {', 'texture atlas { chart mark flat { mask = r.Crest; }');
-const result = compileWorkspace(root, {
-  surface: imported,
-  rig: rig.replace('module rig {', `module rig { export mask Crest { ${capsule} }`),
-});
-assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+const maskedSurface = (reference: string, declarations: string) =>
+  surface
+    .replace('module surface {', `module surface { ${declarations}`)
+    .replace(
+      'export surface contract Skin {',
+      'export surface contract Skin { chart mark flat { coverage = binary; }',
+    )
+    .replace('texture atlas {', `texture atlas { chart mark flat { mask = ${reference}; }`);
+
+const checkMasks = (source: string) => {
+  const workspace = workspaceFor(root, {
+    surface: source,
+    rig: rig.replace('module rig {', `module rig { export mask Crest { ${capsule} }`),
+  });
+  const resolved = resolveWorkspaceEntryCompilation(workspace, {
+    packageName: 'dragon',
+    entryName: 'boss',
+  });
+  assert.ok(resolved.ok, resolved.ok ? '' : JSON.stringify(resolved.diagnostics));
+  const { closure } = resolved.value;
+  const result = buildAssetHir(closure);
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+  return {
+    hir: result.hir,
+    diagnostics: checkAssetHygiene(closure, result.hir),
+  };
+};
+
+const imported = maskedSurface('r.Crest', 'import "./rig.ashfox" as r;');
+const result = checkMasks(imported);
+assert.deepEqual(result.diagnostics, []);
+const local = checkMasks(maskedSurface('LunarNotch', `mask LunarNotch { ${capsule} }`));
+assert.deepEqual(local.diagnostics, []);
+const shadow = checkMasks(
+  maskedSurface('r.Crest', `import "./rig.ashfox" as r; mask Crest { ${capsule} }`),
+);
+assert.deepEqual(
+  shadow.diagnostics.map((d) => d.code),
+  ['asset.unused-declaration'],
+);
+assert.match(shadow.diagnostics[0]!.message, /"Crest"/);
 const chart = Object.values(result.hir.surfaces)[0]?.textureSource?.payload.statements.find(
   (s) => s.kind === 'chart' && s.id === 'mark',
 );
