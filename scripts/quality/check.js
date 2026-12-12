@@ -4,6 +4,7 @@ const path = require('node:path');
 const { createWorkspaceContext } = require('./workspaceContext');
 const { repositoryPolicyViolations } = require('./repositoryPolicyGate');
 const { assertSourcePatternRegistryMatches, sourcePatternFindings } = require('./patterns');
+const { check: checkVocabulary } = require('./engineVocabulary');
 
 const repoRoot = path.resolve(__dirname, '..', '..');
 
@@ -27,8 +28,10 @@ const runPatternsVisitor = (ctx) => {
 
 const main = () => {
   const findings = runPatternsVisitor(createWorkspaceContext(repoRoot));
-  if (findings.length > 0) {
+  const vocabulary = checkVocabulary();
+  if (findings.length || vocabulary.length) {
     console.error('ashfox quality gate failed. Violations:');
+    for (const error of vocabulary) console.error(error);
     for (const finding of findings) {
       console.error(`- ${finding.rule}: ${finding.file}:${finding.line} :: ` + finding.snippet);
     }
