@@ -165,29 +165,28 @@ const emitHipRing = (
   cells: IntVec3[],
   half: 'bottom' | 'top' = 'bottom',
 ): void => {
-  if (x0 === x1 && z0 === z1) {
-    const r = resolve(ridgeKey, owner, [x0, y, z0]);
-    put(x0, y, z0, r.state, r.assetAlias);
-    cells.push([x0, y, z0]);
+  if (x0 === x1 || z0 === z1) {
+    const ridge = resolve(ridgeKey, owner, [x0, y, z0]);
+    for (let x = x0; x <= x1; x += 1) {
+      for (let z = z0; z <= z1; z += 1) {
+        put(x, y, z, ridge.state, ridge.assetAlias);
+        cells.push([x, y, z]);
+      }
+    }
     return;
   }
   const stair = resolve(stairKey, owner, [x0, y, z0]).state;
-  const ridge = resolve(ridgeKey, owner, [x0, y, z0]).state;
   for (let x = x0; x <= x1; x += 1) {
-    put(x, y, z0, z0 === z1 ? ridge : withStairFacing(stair, 'south', half), null);
+    put(x, y, z0, withStairFacing(stair, 'south', half), null);
     cells.push([x, y, z0]);
-    if (z1 !== z0) {
-      put(x, y, z1, withStairFacing(stair, 'north', half), null);
-      cells.push([x, y, z1]);
-    }
+    put(x, y, z1, withStairFacing(stair, 'north', half), null);
+    cells.push([x, y, z1]);
   }
   for (let z = z0 + 1; z < z1; z += 1) {
     put(x0, y, z, withStairFacing(stair, 'east', half), null);
     cells.push([x0, y, z]);
-    if (x1 !== x0) {
-      put(x1, y, z, withStairFacing(stair, 'west', half), null);
-      cells.push([x1, y, z]);
-    }
+    put(x1, y, z, withStairFacing(stair, 'west', half), null);
+    cells.push([x1, y, z]);
   }
 };
 
