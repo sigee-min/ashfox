@@ -261,6 +261,14 @@ type CueScalar = NonNullable<CueEvent['payload']>[string];
 const compileCueExpression = (expr: ProgramExpr) => {
   const environment = new Map();
   const inferred = compileAssetExpression(expr, environment);
+  // A decimal added to a percentage needs ratio context to match its unit.
+  if (
+    !inferred.ok &&
+    inferred.diagnostics.every(({ code }) => code === 'asset.value.unit-mismatch')
+  ) {
+    const contextual = compileAssetExpression(expr, environment, 'ratio');
+    return contextual.ok ? contextual : inferred;
+  }
   // Plain fractions need a concrete scalar type before evaluation. Division
   // can require that context during compilation, even inside a larger sum.
   const needsContext = inferred.ok
