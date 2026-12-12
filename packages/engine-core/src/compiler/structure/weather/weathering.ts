@@ -404,38 +404,32 @@ const makeStateTransformer = (frame: FrameTransform): ((raw: string) => string) 
 };
 
 type RegionOp = Extract<StructureOp, { op: 'box' | 'hollow' | 'walls' | 'frame' | 'carve' }>;
-type RegionResolve = (
-  key: string,
-  owner: string,
-  pos: IntVec3,
-) => { readonly state: string; readonly assetAlias: string | null };
+export interface PaletteResolution {
+  readonly state: string;
+  readonly assetAlias: string | null;
+}
+export type PreparedPalette = PaletteResolution | ((pos: IntVec3) => PaletteResolution);
 export const CARVED_AIR = Symbol('carved air');
 export type VoxelWrite = string | typeof CARVED_AIR;
 type RegionPut = (pos: IntVec3, state: VoxelWrite, alias: string | null) => void;
 
-const emitRegionCell = (
+const regionWriter = (
   op: RegionOp,
-  worldPos: IntVec3,
-  ownerPath: string,
-  staticRes: {
-    readonly state: string;
-    readonly assetAlias: string | null;
-  } | null,
-  staticState: string,
-  txState: (raw: string) => string,
-  resolve: RegionResolve,
+  frame: FrameTransform,
+  prepare: (key: string) => PreparedPalette,
   put: RegionPut,
-): void => {
-  if (op.op === 'carve') {
-    put(worldPos, CARVED_AIR, null);
-    return;
+): ((pos: IntVec3) => void) => {
+  if (op.op === 'carve') return (pos) => put(pos, CARVED_AIR, null);
+  const material = prepare(op.block);
+  if (typeof material !== 'function') {
+    const transformed = transformBlockState(material.state, frame);
+    return (pos) => put(pos, transformed, material.assetAlias);
   }
-  if (staticRes) {
-    put(worldPos, staticState, staticRes.assetAlias);
-    return;
-  }
-  const res = resolve(op.block, ownerPath, worldPos);
-  put(worldPos, txState(res.state), res.assetAlias);
+  const transform = makeStateTransformer(frame);
+  return (pos) => {
+    const resolved = material(pos);
+    put(pos, transform(resolved.state), resolved.assetAlias);
+  };
 };
 
 export const emitRegionOp = (
@@ -443,10 +437,8 @@ export const emitRegionOp = (
   fMin: IntVec3,
   fMax: IntVec3,
   frame: FrameTransform,
-  ownerPath: string,
-  resolve: RegionResolve,
+  prepare: (key: string) => PreparedPalette,
   put: RegionPut,
-  isStatic?: boolean,
 ): void => {
   const min: IntVec3 = [
     Math.min(fMin[0], fMax[0]),
@@ -458,11 +450,6 @@ export const emitRegionOp = (
     Math.max(fMin[1], fMax[1]),
     Math.max(fMin[2], fMax[2]),
   ];
-  const txState = makeStateTransformer(frame);
-  const staticRes = op.op !== 'carve' && isStatic ? resolve(op.block, ownerPath, min) : null;
-  const staticState = staticRes ? txState(staticRes.state) : '';
-  visitRegion(op.op, min, max, (x, y, z) => {
-    const worldPos = applyFrameScalars(x, y, z, frame);
-    emitRegionCell(op, worldPos, ownerPath, staticRes, staticState, txState, resolve, put);
-  });
+  const write = regionWriter(op, frame, prepare, put);
+  visitRegion(op.op, min, max, (x, y, z) => write(applyFrameScalars(x, y, z, frame)));
 };
