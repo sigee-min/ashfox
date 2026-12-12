@@ -92,13 +92,6 @@ const indexState = (
       );
       throw new AssetBudgetAbort();
     }
-    if (symbols.has(declaration.id))
-      issue(
-        file.identity.path,
-        declaration.span,
-        'asset.duplicate-symbol',
-        `Symbol "${declaration.id}" is declared more than once.`,
-      );
     const entry = freeze({
       symbol: symbolFor(file, declaration),
       declaration,
