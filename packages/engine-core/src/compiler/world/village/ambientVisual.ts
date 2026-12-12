@@ -422,17 +422,15 @@ const capPerChunk = (
   hf: WorldHeightfield,
   sorted: readonly WorldAmbientEmitter[],
 ): readonly WorldAmbientEmitter[] => {
-  const counts = new Map<number, number>();
+  const counts = new Map<string, number>();
   const kept: WorldAmbientEmitter[] = [];
   for (const e of sorted) {
     const [x, , z] = emitterAnchor(e);
-    const key = worldChunkIndex(hf, z) * hf.chunksPerAxis + worldChunkIndex(hf, x);
+    const key = chunkKey(hf, x, z);
     const count = counts.get(key) ?? 0;
     if (count >= WORLD_AMBIENT_TUNING.maxEmittersPerChunk) continue;
     counts.set(key, count + 1);
-    // A chunk and its deterministic local slot uniquely identify an emitter on the wire.
-    const seed = (key * WORLD_AMBIENT_TUNING.maxEmittersPerChunk + count).toString(36);
-    kept.push({ ...e, seed });
+    kept.push(e);
   }
   return kept;
 };
@@ -453,7 +451,7 @@ export const collectVisualAmbientEmitters = (
   const regions = { ...heightfield, chunksPerAxis, chunkSize: heightfield.size / chunksPerAxis };
   collectBiomeAreaEmitters(regions, ruleByKind, out);
   collectSunDustEmitters(regions, settlements, sunlitRooms, ruleByKind.get('sunlit_shaft'), out);
-  collectPlacedEffects(ctx, ruleByKind.get('orchard_flower'), out);
+  collectPlacedEffects({ ...ctx, heightfield: regions }, ruleByKind.get('orchard_flower'), out);
   out.sort(compareEmitters);
   return capPerChunk(heightfield, out);
 };

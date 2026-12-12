@@ -392,7 +392,10 @@ const testShowcaseWorldsAmbient = (): void => {
     assert.equal(counts.ember ?? 0, hearths, `${id} ember count`);
     assert.equal(counts.fountain_mist ?? 0, fountains, `${id} fountain count`);
     assert.equal(counts.splash ?? 0, fountains, `${id} splash count`);
-    const flowerChunks = new Set(
+    // Preserve the original 64u showcase regions across streaming grid changes.
+    const { size } = w.heightfield;
+    const region = (v: number) => Math.floor((v + size / 2) / 64);
+    const flowerRegions = new Set(
       props
         .filter((p) =>
           [
@@ -403,12 +406,14 @@ const testShowcaseWorldsAmbient = (): void => {
             'flower_trough',
           ].includes(p.asset),
         )
-        .map((p) => {
-          const { size, chunkSize } = w.heightfield;
-          return `${Math.floor((p.position[0] + size / 2) / chunkSize)}_${Math.floor((p.position[2] + size / 2) / chunkSize)}`;
-        }),
+        .map((p) => [region(p.position[0]), region(p.position[2])].join()),
     );
-    assert.equal(counts.petal_fall ?? 0, flowerChunks.size, `${id} coarse flower-region count`);
+    const petals = emitters.flatMap((e) =>
+      e.preset === 'petal_fall' && e.shape === 'box'
+        ? [[region(e.min[0]), region(e.min[2])].join()]
+        : [],
+    );
+    assert.deepEqual(petals.sort(), [...flowerRegions].sort(), `${id} flower regions`);
     if (id === 'metro_crossing' || id === 'aethelgard_openworld') {
       assert.ok(
         w.scatters.some((p) => p.asset === 'blossom_maple'),
