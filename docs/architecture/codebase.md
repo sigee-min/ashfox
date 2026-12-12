@@ -273,7 +273,7 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   The `.world.json` wire schema, fail-closed `readWorldManifest` validator and little-endian `decodeWorldHeightBin` live in
   `library/sdk/spec/worldManifest.ts`. Engine-core re-exports them from `export/targets/gltf/world/worldManifest.ts` and `exports/worldSdk`, the Three.js SDK inlines the module, and
   the Godot and Unity generators (`sdk/{godot,unity}/worldWire.ts`) project its rule tables into `AshfoxWorldWire`. Render-core, the site build and every SDK loader validate through it.
-  It re-exports `WORLD_TIME_STAGES` from `library/sdk/spec/timeStages.ts` (ordered by `AMBIENT_STAGE_BITS` from `ambient.ts` and shared by look anchors, the compiler life loops, preview `stage`, the CLI,
+  It re-exports `WORLD_TIME_STAGES` from `library/sdk/spec/timeStages.ts` (shared by ambient masks, look anchors, the compiler life loops, preview `stage`, the CLI,
   render-core and every SDK; Godot and Unity receive it as a projected `TIME_STAGES` table that checks `worldState` stage ids) and owns `worldChunkFile`,
   the single `chunks/c_<cx>_<cz>.*` sidecar path authority shared by the exporter, render-core and the Three.js SDK.
 - **Offhand IK**: `library/sdk/spec/runtime.ts` owns `OFFHAND_IK_CHAINS` (weapon/free sockets, arm bones and actor-local

@@ -282,7 +282,7 @@
   "packages/engine-core/src/vfx/presets.ts": {"rule 1 EmberSolar":3,"rule 1 ArcaneViolet":3},
   "packages/engine-core/src/vfx/primitives.ts": {"rule 1 slash_arc":2},
   "library/sdk/spec/ambience.ts": {"rule 1 river_flow":1,"rule 1 stream_babble":1,"rule 1 waterfall_roar":1,"rule 1 lake_lap":1,"rule 1 ocean_surf":1,"rule 1 fountain_splash":1,"rule 1 hearth_fire":1,"rule 1 forge":1,"rule 1 tavern_murmur":1,"rule 1 chapel_hush":1,"rule 1 plaza_crowd":1,"rule 1 street_traffic":1,"rule 1 cbd_hum":1,"rule 1 farmyard":1,"rule 1 forest_birds":1,"rule 1 meadow_insects":1,"rule 1 night_wind":1,"rule 1 wind_open":1,"rule 1 rain_bed":1,"rule 1 room_tone_stone_hall":1,"rule 1 room_tone_timber_room":1,"rule 1 room_tone_small_chamber":1},
-  "library/sdk/spec/ambient.ts": {"rule 1 hearth_flame":1,"rule 1 ember":1,"rule 1 chimney_smoke":1,"rule 1 firefly":1,"rule 1 sun_dust":1,"rule 1 leaf_fall":1,"rule 1 petal_fall":1,"rule 1 fountain_mist":1,"rule 1 shore_mist":1,"rule 1 splash":1,"rule 1 rain":1,"rule 1 snow":1,"rule 1 golden_hour":1},
+  "library/sdk/spec/ambient.ts": {"rule 1 hearth_flame":1,"rule 1 ember":1,"rule 1 chimney_smoke":1,"rule 1 firefly":1,"rule 1 sun_dust":1,"rule 1 leaf_fall":1,"rule 1 petal_fall":1,"rule 1 fountain_mist":1,"rule 1 shore_mist":1,"rule 1 splash":1,"rule 1 rain":1,"rule 1 snow":1},
   "library/sdk/spec/ambientWire.ts": {"rule 1 chimney_smoke":1},
   "library/sdk/spec/camera.ts": {"rule 1 natural_eye":1,"rule 1 cinematic_vista":1,"rule 1 street_level":1,"rule 1 portrait_subject":1,"rule 1 product_studio":1,"rule 1 fixed_exposure":1},
   "library/sdk/spec/look.ts": {"rule 1 sunlit_voxel":2,"rule 1 golden_hour":1,"rule 1 modern_daylight":1,"rule 1 moonlit_lantern":1,"rule 1 overcast_moody":1},

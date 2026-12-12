@@ -63,10 +63,18 @@ const manifest = (defaultStage: unknown, timeStages: readonly unknown[]) => ({
   worldState: { defaultStage, timeStages },
 });
 
-const anchors: readonly WorldTimeStage[] = LOOK_ANCHOR_STAGES;
-const stages: readonly LookAnchorStage[] = WORLD_TIME_STAGES;
+const expectedStages = ['dawn', 'noon', 'golden_hour', 'night'] as const;
+const anchors: typeof expectedStages = LOOK_ANCHOR_STAGES satisfies readonly WorldTimeStage[];
+const stages: typeof expectedStages = WORLD_TIME_STAGES satisfies readonly LookAnchorStage[];
+const first: 'dawn' = WORLD_TIME_STAGES[0];
+const count: 4 = LOOK_ANCHOR_STAGES.length;
+assert.equal(first, anchors[0]);
+assert.equal(count, stages.length);
 assert.strictEqual(anchors, stages);
-assert.deepEqual(stages, ['dawn', 'noon', 'golden_hour', 'night']);
+assert.deepEqual(stages, expectedStages);
+assert.equal(AMBIENT_STAGE_BITS.day, 3);
+assert.equal(AMBIENT_STAGE_BITS.dusk, 4);
+assert.equal(AMBIENT_STAGE_BITS.all, 15);
 assert.deepEqual(
   stages.map((name) => AMBIENT_STAGE_BITS[name]),
   [1, 2, 4, 8],
