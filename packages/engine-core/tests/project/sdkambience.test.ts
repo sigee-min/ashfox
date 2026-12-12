@@ -115,8 +115,9 @@ assert.ok(
   weather([-2, 0, 0], 'noon', 0.5, 1)[0].gain > weather([-2, 0, 0], 'noon', 0.5, 0)[0].gain,
 );
 
-async function anchoredReuse() {
-  const { listener, fetchFn, decodeAudio } = createFakeAudio();
+async function preparedSound() {
+  const fake = createFakeAudio();
+  const { listener, fetchFn, decodeAudio } = fake;
   const variant = {
     id: 'a',
     file: 'test.wav',
@@ -142,7 +143,54 @@ async function anchoredReuse() {
   );
   const pool = service.ambience!;
   const clips = await pool.prepare(new Set(['test']));
-  const voice = pool.start(clips.get('test')!, pool.listener.getInput(), true);
+  return { service, pool, clip: clips.get('test')!, fake };
+}
+
+async function failedStart() {
+  const { service, pool, clip, fake } = await preparedSound();
+  const bus = pool.listener.getInput();
+  const other = pool.start(clip, bus, true);
+  const before = service.stats().active;
+  const context = fake.listener.context;
+  const createGain = context.createGain;
+  context.createGain = () => {
+    const gain = createGain();
+    const connect = gain.connect;
+    gain.connect = (target) => {
+      if (target === bus) throw new Error('setup failed');
+      return connect(target);
+    };
+    return gain;
+  };
+  assert.throws(() => pool.start(clip, bus, true), /setup failed/);
+  assert.equal(service.stats().active, before);
+  assert.equal(fake.gains.at(-1)!.links.size, 0);
+  context.createGain = createGain;
+
+  const createSource = context.createBufferSource;
+  context.createBufferSource = () => {
+    const source = createSource();
+    source.connect = (target) => {
+      source.links.add(target);
+      throw new Error('play failed');
+    };
+    return source;
+  };
+  assert.throws(() => pool.start(clip, bus, true), /play failed/);
+  assert.equal(service.stats().active, before);
+  const failed = fake.counters.sources.at(-1)!;
+  assert.ok(failed.stopped);
+  assert.equal(failed.onended, null);
+  assert.equal(failed.links.size, 0);
+  assert.equal(fake.gains.at(-1)!.links.size, 0);
+  assert.ok(other.playing());
+  service.dispose();
+  assert.equal(service.stats().active, 0);
+}
+
+async function anchoredReuse() {
+  const { service, pool, clip } = await preparedSound();
+  const voice = pool.start(clip, pool.listener.getInput(), true);
   voice.audio.position.set(7, 2, -4);
   voice.release();
   const anchor = new THREE.Object3D();
@@ -316,6 +364,7 @@ async function retargetGain() {
 globalThis.__ashfoxEngineTestPromises?.push(
   lifecycle(),
   anchoredReuse(),
+  failedStart(),
   stageHandoff(),
   retargetGain(),
 );

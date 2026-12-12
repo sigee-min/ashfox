@@ -82,6 +82,15 @@ function createSoundSlots(listener: THREE.AudioListener) {
   return {
     acquire,
     release,
+    discardAmbience(slot: AshfoxSoundSlot) {
+      // A failed route may not be safe to reconnect to the listener for reuse.
+      if (!active.delete(slot)) return;
+      const { audio } = slot;
+      if (audio.isPlaying) audio.stop();
+      audio.source?.disconnect();
+      audio.panner.disconnect();
+      audio.gain.disconnect();
+    },
     releaseOwner,
     dispose,
     stats: () => ({ created, active: active.size, pooled: free.length + freeMedia.length }),
@@ -123,20 +132,25 @@ function createAmbiencePool(
   };
   function start(clip: AmbienceClip, bus: AudioNode, loop: boolean) {
     const slot = slots.acquire(false, null);
-    slot.routed = true;
     const { audio } = slot;
-    const { playback, sampleRate } = clip.variant;
-    const region = loop && playback.kind === 'loop';
-    audio.setBuffer(clip.buffer);
-    audio.setLoop(loop);
-    audio.setLoopStart(region ? playback.startFrame / sampleRate : 0);
-    audio.setLoopEnd(region ? playback.endFrame / sampleRate : 0);
-    audio.setRolloffFactor(0);
-    audio.panner.panningModel = 'equalpower';
-    audio.gain.disconnect();
-    audio.gain.gain.value = 0;
-    audio.gain.connect(bus);
-    audio.play();
+    try {
+      slot.routed = true;
+      const { playback, sampleRate } = clip.variant;
+      const region = loop && playback.kind === 'loop';
+      audio.setBuffer(clip.buffer);
+      audio.setLoop(loop);
+      audio.setLoopStart(region ? playback.startFrame / sampleRate : 0);
+      audio.setLoopEnd(region ? playback.endFrame / sampleRate : 0);
+      audio.setRolloffFactor(0);
+      audio.panner.panningModel = 'equalpower';
+      audio.gain.disconnect();
+      audio.gain.gain.value = 0;
+      audio.gain.connect(bus);
+      audio.play();
+    } catch (error) {
+      slots.discardAmbience(slot);
+      throw error;
+    }
     const source = audio.source;
     const playing = () => audio.source === source && audio.isPlaying;
     return {
