@@ -181,6 +181,7 @@
       "packages/engine-core/tests/program/asset/texturebinddiag.test.ts": 37,
       "packages/engine-core/tests/program/asset/texturebinding.test.ts": 22,
       "packages/engine-core/tests/program/asset/texturechart.test.ts": 49,
+      "packages/engine-core/tests/program/asset/traversal.test.ts": 10,
       "packages/engine-core/tests/program/asset/value.test.ts": 78,
       "packages/engine-core/tests/program/atlasbleed.test.ts": 69,
       "packages/engine-core/tests/program/atlasdemote.test.ts": 1396,
