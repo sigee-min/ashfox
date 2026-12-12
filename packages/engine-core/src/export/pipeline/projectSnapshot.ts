@@ -35,11 +35,11 @@ const isImmutableData = (value: unknown, seen = new WeakSet<object>()): boolean 
   });
 };
 
-const assertProjectAuthority = (
+const validatedProjectSnapshot = (
   project: AssetProject,
   document: ProjectDocument,
   build: AssetBuildIdentity,
-): void => {
+): AssetProjectSnapshot => {
   const workspace = snapshotExportData(
     project.workspace,
     'project.workspace',
@@ -51,9 +51,10 @@ const assertProjectAuthority = (
     'Asset entry authority snapshot failed.',
   );
   const compiled = compileAssetWorkspaceEntry(workspace, entry);
-  if (!compiled.ok || canonicalJsonString(compiled.build) !== canonicalJsonString(build)) {
-    throw new TypeError('Asset project workspace, entry, and build identity do not agree.');
-  }
+  const buildMismatch = 'Asset project workspace, entry, and build identity do not agree.';
+  if (!compiled.ok) throw new TypeError(buildMismatch);
+  const buildJson = canonicalJsonString(build);
+  if (canonicalJsonString(compiled.build) !== buildJson) throw new TypeError(buildMismatch);
   const { updatedAt } = project;
   if (updatedAt !== document.updatedAt) {
     throw new TypeError('Asset project and document updatedAt values do not agree.');
@@ -65,9 +66,16 @@ const assertProjectAuthority = (
     updatedAt,
     sealBones: false,
   });
-  if (canonicalJsonString(expected) !== canonicalJsonString(document)) {
+  const documentJson = canonicalJsonString(document);
+  if (canonicalJsonString(expected) !== documentJson) {
     throw new TypeError('Asset project workspace, entry, and document do not agree.');
   }
+  return Object.freeze({
+    document,
+    build,
+    documentDigest: sha256Digest(documentJson),
+    buildDigest: sha256Digest(buildJson),
+  });
 };
 
 const sealedAuthoritySnapshot = (project: AssetProject): AssetProjectSnapshot | undefined => {
@@ -121,13 +129,7 @@ export const snapshotAssetProject = (project: AssetProject): AssetProjectSnapsho
     'project.document',
     'Project export document snapshot failed.',
   );
-  assertProjectAuthority(project, document, build);
-  const snapshot = Object.freeze({
-    document,
-    build,
-    documentDigest: sha256Digest(canonicalJsonString(document)),
-    buildDigest: sha256Digest(canonicalJsonString(build)),
-  });
+  const snapshot = validatedProjectSnapshot(project, document, build);
   if (immutable) immutableSnapshots.set(project, snapshot);
   return snapshot;
 };
