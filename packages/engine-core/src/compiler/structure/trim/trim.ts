@@ -42,6 +42,7 @@ import { emitEntryCanopies } from './trimCanopy';
 import { emitRoofCrowns } from './trimRoofCrown';
 import { emitFacadeAccents } from './trimAccents';
 import { emitCornerQuoins, emitTimberBayFraming } from './trimFraming';
+import { indexRoofCandidates } from './trimCandidates';
 import { emitGableWindows } from './trimGable';
 import { packVoxelKey } from '../tiles/voxelKey';
 
@@ -379,6 +380,7 @@ export const emitTrimBoxes = (
   articulatedGables?: Set<string>,
 ): number => {
   const t: TrimCtx = { ctx, emitBox, emitStrut, profile };
+  const roof = indexRoofCandidates(ctx);
   const beltLevels = collectBeltCourseLevels(ctx.grid);
   const beltSet = new Set<number>(beltLevels);
   return (
@@ -389,11 +391,11 @@ export const emitTrimBoxes = (
     emitFloorBeltCourses(t, beltLevels) +
     emitJettyCorbels(t) +
     emitWindowAndDoorTrims(t) +
-    emitGableWindows(t, articulatedGables) +
+    emitGableWindows(t, roof.slopes, articulatedGables) +
     emitEntryCanopies(t) +
-    emitRoofEavesAndBargeboards(t) +
+    emitRoofEavesAndBargeboards(t, roof.stairs) +
     emitRoofCrowns(t) +
-    emitChimneyCaps(t) +
+    emitChimneyCaps(t, roof.bricks) +
     emitFacadeAccents(t)
   );
 };

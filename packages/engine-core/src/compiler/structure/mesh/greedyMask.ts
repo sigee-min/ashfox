@@ -381,19 +381,6 @@ export const samePerpNeighbors = (
   safeOcclusionKey(ctx, x0 + cx, y, z0 + cz) === safeOcclusionKey(ctx, nx + cx, y, nz + cz) &&
   safeOcclusionKey(ctx, x0 - cx, y, z0 - cz) === safeOcclusionKey(ctx, nx - cx, y, nz - cz);
 
-export const layerHasMaskMatch = (
-  voxels: ArrayLike<number>,
-  mask: Uint8Array,
-  start: number,
-  end: number,
-): boolean => {
-  for (let i = start; i < end; i += 1) {
-    const v = voxels[i]!;
-    if (v > 0 && mask[v] === 1) return true;
-  }
-  return false;
-};
-
 export const emitBoxSpecFaces = (
   ctx: MeshCtx,
   targetBatches: BatchStore,
