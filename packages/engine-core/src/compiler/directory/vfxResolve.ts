@@ -8,12 +8,12 @@ import { collectBlockAssigns } from '../../project/program/syntax/blockLowering'
 import type { VfxSourceUnit } from '../../project/vfx/contract';
 import { readVfxEmitter } from '../../project/vfx/emitters';
 import { failVfx, type VfxParamEnv } from '../../project/vfx/expr';
-import { assertUniqueVfxStatements, assertVfxKey, VFX_KEYS } from '../../project/vfx/keys';
+import { assertVfxKey, VFX_KEYS } from '../../project/vfx/keys';
 import { buildVfxRecipe, readVfxElement } from '../../project/vfx/source';
 import type { VfxElementSpec, VfxEmitterSpec, VfxPalette, VfxRecipe } from '../../vfx/contract';
 import {
   envForOwner,
-  mergeBlocks,
+  inheritVfx,
   substituteExprDesigns,
   substituteNamedBlockDesigns,
   substituteOverridesDesigns,
@@ -41,7 +41,6 @@ const readUseOverrides = (
   entryDesignEnv: ReadonlyMap<string, AshfoxExpr>,
 ): Map<string, AshfoxExpr> => {
   if (!stmt.block) return new Map();
-  assertUniqueVfxStatements(stmt.block, file);
   return substituteOverridesDesigns(
     collectBlockAssigns(stmt.block, file, failVfx, false),
     entryDesignEnv,
@@ -153,7 +152,7 @@ const resolveEntryElement = (
   if (!tpl) return failVfx(file, stmt.span, 'exported VFX element', stmt.typeRef);
   const resolvedStmt = substituteNamedBlockDesigns(stmt, entryDesignEnv);
   return readVfxElement(
-    mergeBlocks(tpl.block, resolvedStmt, file),
+    inheritVfx(tpl, resolvedStmt),
     file,
     envForOwner(idx, tpl.alias, tpl.ownerPath, entryParams),
   );
@@ -172,7 +171,7 @@ const resolveEntryEmitter = (
   if (!tpl) return failVfx(file, stmt.span, 'exported VFX emitter', stmt.typeRef);
   const resolvedStmt = substituteNamedBlockDesigns(stmt, entryDesignEnv);
   return readVfxEmitter(
-    mergeBlocks(tpl.block, resolvedStmt, file),
+    inheritVfx(tpl, resolvedStmt),
     file,
     envForOwner(idx, tpl.alias, tpl.ownerPath, entryParams),
   );

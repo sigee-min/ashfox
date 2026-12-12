@@ -4,13 +4,11 @@ import {
   VFX_KIND,
   VFX_SCHEMA_VERSION,
   type VfxBlendMode,
-  type VfxDissolveMode,
   type VfxDissolveSpec,
   type VfxElementSpec,
   type VfxEmitterSpec,
   type VfxPalette,
   type VfxRecipe,
-  type VfxTextureKind,
   type VfxTextureSpec,
 } from '../../vfx/contract';
 import { VFX_PALETTES } from '../../vfx/presets';
@@ -44,22 +42,13 @@ import {
   failVfx,
   type VfxParamEnv,
 } from './expr';
-import { assertVfxKey, readVfxBlock } from './keys';
-
-const TEXTURE_KINDS: readonly VfxTextureKind[] = [
-  'slash_streak',
-  'radial_flare',
-  'starburst',
-  'ring_wave',
-  'magic_circle',
-  'stylized_smoke',
-];
-const DISSOLVE_MODES: readonly VfxDissolveMode[] = [
-  'voronoi',
-  'simplex',
-  'directional_wipe',
-  'radial_noise',
-];
+import {
+  assertVfxKey,
+  readTextureKind,
+  readDissolveMode,
+  readVfxBlock,
+  type VfxDeclaration,
+} from './keys';
 
 const hasPathPaletteColor = (props: ReadonlyMap<string, AshfoxExpr>): boolean =>
   ['core', 'mid', 'edge', 'smoke'].some((k) => props.get(k)?.kind === 'path');
@@ -103,14 +92,7 @@ const readElementTexture = (
   if (!stmt) {
     return { kind: 'slash_streak', width: 64, height: 64, blendMode, seed: 1 };
   }
-  const kind = assertClosedChoice(
-    stmt.name ?? '',
-    TEXTURE_KINDS,
-    file,
-    stmt.span,
-    'texture kind',
-    failVfx,
-  );
+  const kind = readTextureKind(stmt, file);
   const { props } = readVfxBlock(stmt.block, file, ['texture']);
   return {
     kind,
@@ -136,14 +118,7 @@ const readElementDissolve = (
   env?: VfxParamEnv,
 ): VfxDissolveSpec | undefined => {
   if (!stmt) return undefined;
-  const mode = assertClosedChoice(
-    stmt.name ?? '',
-    DISSOLVE_MODES,
-    file,
-    stmt.span,
-    'dissolve mode',
-    failVfx,
-  );
+  const mode = readDissolveMode(stmt, file);
   const { props } = readVfxBlock(stmt.block, file, ['dissolve']);
   return {
     mode,
@@ -160,7 +135,7 @@ const readElementDissolve = (
 };
 
 export const readVfxElement = (
-  stmt: AshfoxNamedBlock,
+  stmt: VfxDeclaration,
   file: string,
   env?: VfxParamEnv,
 ): VfxElementSpec => {

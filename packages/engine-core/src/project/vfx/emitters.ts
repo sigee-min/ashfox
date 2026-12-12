@@ -21,7 +21,7 @@ import {
   failVfx,
   type VfxParamEnv,
 } from './expr';
-import { readVfxBlock } from './keys';
+import { readVfxBlock, type VfxDeclaration } from './keys';
 
 const readSlashArc = (
   props: Map<string, AshfoxExpr>,
@@ -349,7 +349,7 @@ const DEFAULT_SIZE_CURVE = [
 ] as const;
 
 export const readVfxEmitter = (
-  stmt: AshfoxNamedBlock,
+  stmt: VfxDeclaration,
   file: string,
   env?: VfxParamEnv,
 ): VfxEmitterSpec => {
