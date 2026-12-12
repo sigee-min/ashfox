@@ -83,3 +83,42 @@ assert.equal(all.rooms.length, 2);
 const explicit = compile('from = (2b, 4b, 2b); to = (16b, 23b, 11b);');
 assert.deepEqual(all.states, explicit.states);
 assert.deepEqual(all.voxels, explicit.voxels);
+
+import { emitRoof } from '../../src/compiler/structure/roof/roof';
+import type { RoofPitch } from '../../src/project/structure/contract';
+
+function gableWrites(axis: 'x' | 'z', pitch: RoofPitch, span: number) {
+  const writes: unknown[] = [];
+  const alongX = axis === 'x';
+  emitRoof(
+    {
+      style: 'gable',
+      axis,
+      pitch,
+      from: [1, 1, 1],
+      to: alongX ? [6, 15, span] : [span, 15, 6],
+      overhang: 1,
+      stair: 'minecraft:oak_stairs',
+      trim: 'minecraft:spruce_stairs',
+      ridge: 'minecraft:stone',
+      gable: 'minecraft:bricks',
+    },
+    new Map(),
+    (x, y, z, state) =>
+      writes.push(
+        alongX
+          ? [x, y, z, state]
+          : [z, y, x, state.replace('east', 'south').replace('west', 'north')],
+      ),
+    () => {},
+    (state) => ({ state, assetAlias: null }),
+    'fixture',
+  );
+  assert.ok(writes.some((row) => String(row).includes('bricks')));
+  assert.ok(writes.some((row) => String(row).includes('spruce_stairs')));
+  return writes;
+}
+for (const pitch of ['shallow', 'standard', 'steep'] as const) {
+  for (const span of [6, 7])
+    assert.deepEqual(gableWrites('x', pitch, span), gableWrites('z', pitch, span));
+}

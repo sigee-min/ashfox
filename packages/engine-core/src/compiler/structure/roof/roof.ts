@@ -39,46 +39,6 @@ const fillGableSpan = (
   }
 };
 
-const emitGableZCell = (
-  op: RoofOpInput,
-  lx: number,
-  rx: number,
-  y: number,
-  z: number,
-  level: number,
-  bounds: {
-    readonly minZ: number;
-    readonly maxZ: number;
-    readonly maxY: number;
-    readonly abutMin: boolean;
-    readonly abutMax: boolean;
-  },
-  put: VoxelSetter,
-  resolve: StateResolver,
-  owner: string,
-  cells: IntVec3[],
-): void => {
-  const isEnd = (z === bounds.minZ && !bounds.abutMin) || (z === bounds.maxZ && !bounds.abutMax);
-  const k = op.trim && isEnd ? op.trim : op.stair;
-  if (lx === rx) {
-    const r = resolve(op.ridge, owner, [lx, y, z]);
-    put(lx, y, z, r.state, r.assetAlias);
-    cells.push([lx, y, z]);
-    return;
-  }
-  const useSlab = op.pitch === 'shallow' && level % 2 === 1;
-  const lRes = resolve(useSlab ? op.ridge : k, owner, [lx, y, z]);
-  const rRes = resolve(useSlab ? op.ridge : k, owner, [rx, y, z]);
-  put(lx, y, z, useSlab ? lRes.state : withStairFacing(lRes.state, 'east'), null);
-  put(rx, y, z, useSlab ? rRes.state : withStairFacing(rRes.state, 'west'), null);
-  cells.push([lx, y, z], [rx, y, z]);
-  if (op.pitch === 'steep' && y + 1 <= bounds.maxY) {
-    put(lx, y + 1, z, withStairFacing(resolve(k, owner, [lx, y + 1, z]).state, 'east'), null);
-    put(rx, y + 1, z, withStairFacing(resolve(k, owner, [rx, y + 1, z]).state, 'west'), null);
-    cells.push([lx, y + 1, z], [rx, y + 1, z]);
-  }
-};
-
 const gablePlaneBounds = (
   op: RoofOpInput,
   minU: number,
@@ -88,77 +48,76 @@ const gablePlaneBounds = (
   return [Math.min(maxU, minU + off), Math.max(minU, maxU - off)];
 };
 
-const emitGableZ = (
+const emitGablePair = (
   op: RoofOpInput,
-  min: IntVec3,
-  max: IntVec3,
-  abut: AbuttingGableEnds,
-  put: VoxelSetter,
-  gablePut: VoxelSetter,
-  resolve: StateResolver,
-  owner: string,
-  cells: IntVec3[],
-): void => {
-  const half = Math.ceil((max[0] - min[0] + 1) / 2);
-  const bounds = { minZ: min[2], maxZ: max[2], maxY: max[1], ...abut };
-  const [gMinZ, gMaxZ] = gablePlaneBounds(op, min[2], max[2]);
-  for (let level = 0; level < half; level += 1) {
-    const lx = min[0] + level;
-    const rx = max[0] - level;
-    const y = min[1] + pitchStepY(op.pitch, level);
-    if (y > max[1]) break;
-    for (let z = min[2]; z <= max[2]; z += 1) {
-      emitGableZCell(op, lx, rx, y, z, level, bounds, put, resolve, owner, cells);
-      if (z === gMinZ || z === gMaxZ) {
-        fillGableSpan('z', z, y, lx, rx, op.gable, resolve, owner, gablePut);
-        if (op.pitch === 'steep' && y + 1 <= max[1] && lx < rx)
-          fillGableSpan('z', z, y + 1, lx, rx, op.gable, resolve, owner, gablePut);
-      }
-    }
-  }
-};
-
-const emitGableXCell = (
-  op: RoofOpInput,
-  x: number,
+  v: number,
   y: number,
-  nz: number,
-  sz: number,
-  level: number,
-  bounds: {
-    readonly minX: number;
-    readonly maxX: number;
-    readonly maxY: number;
-    readonly abutMin: boolean;
-    readonly abutMax: boolean;
-  },
+  low: number,
+  high: number,
+  key: string,
+  slab: boolean,
   put: VoxelSetter,
   resolve: StateResolver,
   owner: string,
   cells: IntVec3[],
-): void => {
-  const isEnd = (x === bounds.minX && !bounds.abutMin) || (x === bounds.maxX && !bounds.abutMax);
-  const k = op.trim && isEnd ? op.trim : op.stair;
-  if (nz === sz) {
-    const r = resolve(op.ridge, owner, [x, y, nz]);
-    put(x, y, nz, r.state, r.assetAlias);
-    cells.push([x, y, nz]);
+) => {
+  const alongX = op.axis === 'x';
+  const left: IntVec3 = alongX ? [v, y, low] : [low, y, v];
+  if (low === high) {
+    const ridge = resolve(op.ridge, owner, left);
+    put(...left, ridge.state, ridge.assetAlias);
+    cells.push(left);
     return;
   }
-  const useSlab = op.pitch === 'shallow' && level % 2 === 1;
-  const nRes = resolve(useSlab ? op.ridge : k, owner, [x, y, nz]);
-  const sRes = resolve(useSlab ? op.ridge : k, owner, [x, y, sz]);
-  put(x, y, nz, useSlab ? nRes.state : withStairFacing(nRes.state, 'south'), null);
-  put(x, y, sz, useSlab ? sRes.state : withStairFacing(sRes.state, 'north'), null);
-  cells.push([x, y, nz], [x, y, sz]);
-  if (op.pitch === 'steep' && y + 1 <= bounds.maxY) {
-    put(x, y + 1, nz, withStairFacing(resolve(k, owner, [x, y + 1, nz]).state, 'south'), null);
-    put(x, y + 1, sz, withStairFacing(resolve(k, owner, [x, y + 1, sz]).state, 'north'), null);
-    cells.push([x, y + 1, nz], [x, y + 1, sz]);
-  }
+  const right: IntVec3 = alongX ? [v, y, high] : [high, y, v];
+  const material = slab ? op.ridge : key;
+  const a = resolve(material, owner, left).state;
+  const b = resolve(material, owner, right).state;
+  put(...left, slab ? a : withStairFacing(a, alongX ? 'south' : 'east'), null);
+  put(...right, slab ? b : withStairFacing(b, alongX ? 'north' : 'west'), null);
+  cells.push(left, right);
 };
 
-const emitGableX = (
+const gableMaterial = (
+  op: RoofOpInput,
+  abut: AbuttingGableEnds,
+  fixed: number,
+  min: number,
+  max: number,
+) => {
+  const end = (fixed === min && !abut.abutMin) || (fixed === max && !abut.abutMax);
+  return end ? (op.trim ?? op.stair) : op.stair;
+};
+
+const emitGableRow = (
+  op: RoofOpInput,
+  min: IntVec3,
+  max: IntVec3,
+  abut: AbuttingGableEnds,
+  put: VoxelSetter,
+  gablePut: VoxelSetter,
+  resolve: StateResolver,
+  owner: string,
+  cells: IntVec3[],
+  level: number,
+  y: number,
+): void => {
+  const [u, v] = op.axis === 'x' ? ([2, 0] as const) : ([0, 2] as const);
+  const low = min[u] + level,
+    high = max[u] - level;
+  const slab = op.pitch === 'shallow' && level % 2 === 1;
+  const extra = op.pitch === 'steep' && y < max[1] && low < high;
+  const [front, back] = gablePlaneBounds(op, min[v], max[v]);
+  for (let fixed = min[v]; fixed <= max[v]; fixed++) {
+    const key = gableMaterial(op, abut, fixed, min[v], max[v]);
+    emitGablePair(op, fixed, y, low, high, key, slab, put, resolve, owner, cells);
+    if (extra) emitGablePair(op, fixed, y + 1, low, high, key, false, put, resolve, owner, cells);
+    if (fixed !== front && fixed !== back) continue;
+    fillGableSpan(op.axis, fixed, y, low, high, op.gable, resolve, owner, gablePut);
+    if (extra) fillGableSpan(op.axis, fixed, y + 1, low, high, op.gable, resolve, owner, gablePut);
+  }
+};
+const emitGable = (
   op: RoofOpInput,
   min: IntVec3,
   max: IntVec3,
@@ -169,22 +128,11 @@ const emitGableX = (
   owner: string,
   cells: IntVec3[],
 ): void => {
-  const half = Math.ceil((max[2] - min[2] + 1) / 2);
-  const bounds = { minX: min[0], maxX: max[0], maxY: max[1], ...abut };
-  const [gMinX, gMaxX] = gablePlaneBounds(op, min[0], max[0]);
-  for (let level = 0; level < half; level += 1) {
-    const nz = min[2] + level;
-    const sz = max[2] - level;
+  const u = op.axis === 'x' ? 2 : 0;
+  for (let level = 0; min[u] + level <= max[u] - level; level++) {
     const y = min[1] + pitchStepY(op.pitch, level);
     if (y > max[1]) break;
-    for (let x = min[0]; x <= max[0]; x += 1) {
-      emitGableXCell(op, x, y, nz, sz, level, bounds, put, resolve, owner, cells);
-      if (x === gMinX || x === gMaxX) {
-        fillGableSpan('x', x, y, nz, sz, op.gable, resolve, owner, gablePut);
-        if (op.pitch === 'steep' && y + 1 <= max[1] && nz < sz)
-          fillGableSpan('x', x, y + 1, nz, sz, op.gable, resolve, owner, gablePut);
-      }
-    }
+    emitGableRow(op, min, max, abut, put, gablePut, resolve, owner, cells, level, y);
   }
 };
 
@@ -404,9 +352,7 @@ const emitSlopedBody = (
     sMax = [max[0] - 1, max[1], max[2] - 1];
   }
   if (op.style === 'gable') {
-    if (op.axis === 'z')
-      emitGableZ(op, sMin, sMax, abut, roofPut, gablePut, resolve, ownerPath, roofCells);
-    else emitGableX(op, sMin, sMax, abut, roofPut, gablePut, resolve, ownerPath, roofCells);
+    emitGable(op, sMin, sMax, abut, roofPut, gablePut, resolve, ownerPath, roofCells);
     extendAbuttingGables(op, sMin, sMax, abut, roofPut, resolve, ownerPath, roofCells);
   } else
     emitHipPyramid(
