@@ -1,7 +1,6 @@
 import { isMainThread } from 'node:worker_threads';
 import {
   collectModelCueTarget,
-  vfxExportWarnings,
   waitForMeshoptEncoder,
   type ModelDamageStateMeta,
 } from '@ashfox/engine-core/exports/nonWorld';
@@ -13,6 +12,7 @@ import {
   deliverNonWorldTarget,
   prepareNonWorldDelivery,
 } from '../bundle/delivery/nonWorld';
+import { projectCheckReply } from './checkReply';
 import './nodeHash';
 import {
   LINEAGE_PLACEHOLDER_KEY,
@@ -33,28 +33,7 @@ export const runCheckNonWorldTask = (
     makeTransientSnapshot(task.configuration, task.files),
     task.settings,
   ).products[0]!;
-  return {
-    kind: 'check-entry',
-    productKind: product.kind,
-    entry: product.entry,
-    ...(product.kind === 'structure' ? { audit: product.structure.audit } : {}),
-    ...(product.kind === 'vfx' ? { warnings: vfxExportWarnings(product) } : {}),
-    ...(product.kind === 'model'
-      ? {
-          pkgInterfaces: product.workspace.lock.packages.map((p) => ({
-            name: p.name,
-            interfaceHash: p.interfaceHash,
-          })),
-          cueSummary: collectModelCueTarget(
-            product.entry.entryName,
-            product.sourcePath,
-            product.model,
-            product.hooks,
-            product.telemetry?.anchors?.map((a) => a.id),
-          ),
-        }
-      : {}),
-  };
+  return projectCheckReply(product);
 };
 
 export const runBuildSpriteTask = async (
