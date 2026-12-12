@@ -77,8 +77,10 @@ export const cloneAssetValue = (
         return cloneColor(value);
       case 'string':
         return cloneString(value);
-      default:
+      case 'vector':
         return cloneVector(value, seen);
+      default:
+        return null;
     }
   } catch {
     return null;

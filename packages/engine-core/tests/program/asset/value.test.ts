@@ -105,6 +105,24 @@ const expectValue = <T>(result: AssetValueResult<T>): T => {
     };
     const typed = expectValue(compileAssetExpression(expression, new Map()));
     assert.deepEqual(expectValue(evaluateAssetExpression(typed, new Map())), expected);
+    const name = expectValue(
+      compileAssetExpression({ kind: 'name', value: 'v', span: span(8) }, new Map([['v', type]])),
+    );
+    const evaluate = (value: AssetValue) => evaluateAssetExpression(name, new Map([['v', value]]));
+    const cloned = expectValue(evaluate(expected));
+    assert.deepEqual(cloned, expected);
+    assert.notEqual(cloned, expected);
+    // Corrupt only the runtime tag, keeping the type, arity and components valid.
+    const missing = { ...expected };
+    Reflect.deleteProperty(missing, 'kind');
+    const unknown = { ...expected };
+    Reflect.set(unknown, 'kind', 'bogus');
+    for (const invalid of [missing, unknown]) {
+      const result = evaluate(invalid);
+      assert.ok(!result.ok, type);
+      assert.equal(result.diagnostics[0]?.code, 'asset.value.invalid-environment');
+      assert.deepEqual(result.diagnostics[0]?.span, name.span);
+    }
     assert.throws(() => assetVectorValue(values.slice(1), type), /invalid shape/);
     const seconds = assetNumberValue(assetExactNumber(1n, 1n, 'second'));
     assert.throws(() => assetVectorValue([seconds, ...values.slice(1)], type), /invalid component/);
