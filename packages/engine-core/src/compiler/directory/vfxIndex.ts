@@ -5,7 +5,7 @@ import type {
 } from '../../project/program/syntax/blockAst';
 import type { VfxSourceUnit } from '../../project/vfx/contract';
 import { type VfxParamEnv } from '../../project/vfx/expr';
-import { assertUniqueVfxStatements } from '../../project/vfx/keys';
+import type { VfxDeclaration } from '../../project/vfx/keys';
 import { readPaletteBlockWithEnv } from '../../project/vfx/source';
 import type { VfxPalette } from '../../vfx/contract';
 
@@ -31,31 +31,21 @@ export interface VfxModuleIndex {
   >;
 }
 
-/** Merges an override block over a base template block after rejecting duplicate keys. */
-export const mergeBlocks = (
-  base: AshfoxNamedBlock,
+/** Keep both source bodies intact until the domain reader knows the concrete schema. */
+export const inheritVfx = (
+  template: { readonly block: AshfoxNamedBlock; readonly ownerPath: string },
   override: AshfoxNamedBlock,
-  file: string,
-): AshfoxNamedBlock => {
-  // Merging collapses repeats last-wins; reject them first, as direct blocks do.
-  assertUniqueVfxStatements(override.block, file);
-  const mergedAssigns = new Map<string, AshfoxStatement>();
-  const subBlocks = new Map<string, AshfoxNamedBlock>();
-  const pushStmt = (stmt: AshfoxStatement) => {
-    if (stmt.kind === 'assign') mergedAssigns.set(stmt.path, stmt);
-    else if (stmt.kind === 'named-block') subBlocks.set(stmt.blockKind, stmt);
-  };
-  base.block.statements.forEach(pushStmt);
-  override.block.statements.forEach(pushStmt);
-  return {
-    ...base,
-    name: override.name ?? base.name,
-    block: {
-      ...base.block,
-      statements: [...mergedAssigns.values(), ...subBlocks.values()],
-    },
-  };
-};
+): VfxDeclaration => ({
+  name: override.name ?? template.block.name,
+  typeRef: template.block.typeRef,
+  span: template.block.span,
+  block: {
+    kind: 'inherited',
+    base: template.block.block,
+    ownerPath: template.ownerPath,
+    override: override.block,
+  },
+});
 
 /** Builds a parameter environment combining owner design values, module defaults, and overrides. */
 export const envForOwner = (

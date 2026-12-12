@@ -44,7 +44,7 @@ import {
   failVfx,
   type VfxParamEnv,
 } from './expr';
-import { assertVfxKey, readVfxBlock } from './keys';
+import { assertVfxKey, readVfxBlock, type VfxDeclaration } from './keys';
 
 const TEXTURE_KINDS: readonly VfxTextureKind[] = [
   'slash_streak',
@@ -160,7 +160,7 @@ const readElementDissolve = (
 };
 
 export const readVfxElement = (
-  stmt: AshfoxNamedBlock,
+  stmt: VfxDeclaration,
   file: string,
   env?: VfxParamEnv,
 ): VfxElementSpec => {

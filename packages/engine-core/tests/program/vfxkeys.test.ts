@@ -118,6 +118,52 @@ rejectsDir(
   /^texture/,
 );
 rejectsDir(`${pal} use lib.burst() { duration = 1s; duration = 2s; }`, 'vfx.syntax', /^duration/);
+const inheritEmitter = (body: string, override: string) =>
+  compileWith(
+    `${okEl} emitter sparks : lib.dust { ${override} }`,
+    lib.replace(
+      'export recipe burst',
+      `export emitter dust : voxel_burst { ${body} } export recipe burst`,
+    ),
+  ).recipe.emitters[0]!;
+
+const replaceDust = 'count = 24; vortex { strength = 3; }';
+const dustBody = 'count = 8; vortex { strength = 1; }';
+const replaced = inheritEmitter(dustBody, replaceDust);
+assert.equal(replaced.count, 24);
+assert.equal(replaced.vortex?.strength, 3);
+assert.equal(inheritEmitter(dustBody, '').count, 8);
+
+for (const [body, override, file, actual] of [
+  [`${dustBody} count = 12;`, replaceDust, 'module/lib.ashfox', 'count'],
+  [`${dustBody} vortex { strength = 2; }`, replaceDust, 'module/lib.ashfox', 'vortex'],
+  [`${dustBody} use lib.arc();`, replaceDust, 'module/lib.ashfox', 'bare'],
+  [dustBody, 'use lib.arc();', 'vfx/fx.ashfox', 'bare'],
+  ['vortex { strength = 1; strength = 2; }', replaceDust, 'module/lib.ashfox', 'strength'],
+] as const) {
+  assert.throws(
+    () => inheritEmitter(body, override),
+    (err: unknown) =>
+      err instanceof VfxInputError &&
+      err.detail.code === 'vfx.syntax' &&
+      err.detail.file === file &&
+      err.detail.actual.split(' ')[0] === actual,
+    `expected ${actual} in ${file}`,
+  );
+}
+
+assert.throws(
+  () =>
+    compileWith(
+      `${okEl} element a : lib.arc { radius = 4u..8u; }`,
+      lib.replace('radius = 6u..14u;', 'radius = 6u..14u; radius = 2u..4u;'),
+    ),
+  (err: unknown) =>
+    err instanceof VfxInputError &&
+    err.detail.file === 'module/lib.ashfox' &&
+    err.detail.expected === 'unique key',
+);
+
 // A design palette with #rrggbbaa names the bad colour, not a missing palette.
 rejectsDir(
   'duration = 0.6s; fps = 30; loop = once; palette = lib.Hot; element a : lib.arc { } element h : lib.halo { }',
