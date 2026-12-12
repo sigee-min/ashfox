@@ -26,7 +26,7 @@ import type {
   AssetTextureIssue,
   AssetTextureUsage,
 } from '../../../src/compiler/program/asset/texture/contract';
-import { materializeAssetTexturePlan } from '../../../src/compiler/program/asset/texturePlan';
+import { materializeAssetTexturePlan } from './texturefixture';
 import { rasterizeCanonicalTexture } from '../../../src/textures/textureRecipe/raster';
 
 const span = (offset = 1): SourceSpan =>
