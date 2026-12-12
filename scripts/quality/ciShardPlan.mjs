@@ -383,6 +383,7 @@ export const planAffectedJobs = (
   captureGroups,
   closureIndex,
   plan = CI_PLAN,
+  traceEngine = false,
 ) => {
   const selection = selectTestUnits(units, changedFiles, captureGroups, closureIndex);
   // The workflow passes site in --flags and exposes docs only via the classifier.
@@ -391,11 +392,19 @@ export const planAffectedJobs = (
       ? ALL_CI_FLAGS
       : {
           ...flags,
+          engine: traceEngine || flags.engine,
           docs: classifyChangedFiles(changedFiles).docs,
         };
-  const jobs = packTestJobs(units, eligibleFlags, volatileUnits, plan, selection.selectedUnits);
+  // Trace every engine unit once without widening CLI or capture selection.
+  const affected = traceEngine
+    ? [
+        ...units.filter((unit) => unit.kind === 'engine'),
+        ...selection.selectedUnits.filter((unit) => unit.kind !== 'engine'),
+      ]
+    : selection.selectedUnits;
+  const jobs = packTestJobs(units, eligibleFlags, volatileUnits, plan, affected);
   for (const kind of Object.keys(TRACK_OF_KIND)) {
-    const expected = selection.selectedUnits
+    const expected = affected
       .filter((unit) => unit.kind === kind && eligibleFlags[TRACK_OF_KIND[kind]])
       .map((unit) => unit.id);
     assertExactPartition(
@@ -448,6 +457,7 @@ const main = () => {
     captureGroups,
     undefined,
     planConfig,
+    process.env.ASHFOX_CI_TRACE_ENGINE === 'true',
   );
   for (const [kind, cap] of Object.entries(ALWAYS_UNIT_BUDGET)) {
     if (summary.alwaysCounts[kind] > cap)

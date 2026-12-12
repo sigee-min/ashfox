@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertExactPartition } from './ciShardPlan.mjs';
 import preload from './ciRuntimeTracePreload.cjs';
 import { buildTestClosureIndex, findAffectedEffect, selectTestUnits } from './ciTestClosure.mjs';
 
@@ -162,6 +163,8 @@ export const validateRuntimeTrace = (trace, traceSha256, expectedUnits, root = R
     schemaVersion: TRACE_SCHEMA_VERSION,
     shard,
     headSha,
+    mergeSha: trace.mergeSha,
+    prHeadSha: trace.prHeadSha,
     traceSha256,
     runnerExitCode,
     filesChecked: files.length,
@@ -185,7 +188,7 @@ export const validateRuntimeTrace = (trace, traceSha256, expectedUnits, root = R
   };
 };
 
-// The PR-head slice is independent of the merge-ref plan. Feed its exact unit
+// Standalone capture has no CI test plan. Feed its exact unit
 // list to the same installer, then apply the exported environment to the runner.
 export const prepareTraceEnvironment = (root, scratch, expectedUnits, env) => {
   if (env.GITHUB_ACTIONS !== 'true') return env;
@@ -216,6 +219,76 @@ export const prepareTraceEnvironment = (root, scratch, expectedUnits, env) => {
   return { ...env, ...nativeEnv, PATH: [...nativePath, env.PATH].join(path.delimiter) };
 };
 
+const writeTrace = (outDir, traceDir, shard, expectedUnits, runnerExitCode, metadata) => {
+  const headSha = execFileSync('git', ['rev-parse', 'HEAD'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  }).trim();
+  if (metadata.mergeSha && headSha !== metadata.mergeSha)
+    throw new Error('Runtime trace checkout differs from merge SHA');
+  const units = readTraceUnits(traceDir);
+  const trace = {
+    schemaVersion: TRACE_SCHEMA_VERSION,
+    shard,
+    headSha,
+    nodeVersion: process.version,
+    runnerExitCode,
+    ...metadata,
+    unitsExpected: expectedUnits.length,
+    unitsTraced: Object.keys(units).length,
+    units,
+  };
+  const serialized = `${JSON.stringify(trace, null, 2)}\n`;
+  const traceSha256 = createHash('sha256').update(serialized).digest('hex');
+  const validation = validateRuntimeTrace(trace, traceSha256, expectedUnits);
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(path.join(outDir, 'runtime-trace.json'), serialized);
+  writeFileSync(
+    path.join(outDir, 'runtime-trace-validation.json'),
+    `${JSON.stringify(validation, null, 2)}\n`,
+  );
+  return validation;
+};
+
+const plannedUnits = (shard, engineShards) => {
+  assertExactPartition('runtime trace', listEngineUnits(), engineShards);
+  const index = engineShards.findIndex((_, i) => shard === `${i + 1}/${engineShards.length}`);
+  if (!engineShards[index]?.length)
+    throw new Error(`Empty or invalid runtime trace shard ${shard}`);
+  return engineShards[index];
+};
+
+const traceEnvironment = (traceDir) => ({
+  NODE_OPTIONS: [process.env.NODE_OPTIONS, `--require "${PRELOAD}"`].filter(Boolean).join(' '),
+  ASHFOX_RUNTIME_TRACE_DIR: traceDir,
+});
+
+// Capture exactly the engine files in the timing-weighted plan. The standalone
+// runner's --shard partition can differ, so retain the partition for replay.
+export const startJobTrace = (jobs, job, phases, outDir, prHeadSha) => {
+  const engineShards = jobs.map(({ engine }) => engine);
+  const shard = `${job}/${jobs.length}`;
+  const expected = plannedUnits(shard, engineShards);
+  const engine = phases.find((phase) => phase.files === expected);
+  if (!engine) throw new Error('Missing engine phase for runtime trace');
+  const traceDir = mkdtempSync(path.join(tmpdir(), 'ashfox-runtime-trace-'));
+  Object.assign(engine.env, traceEnvironment(traceDir));
+  return (results) => {
+    try {
+      const result = results.find(({ slot }) => slot === engine.slot);
+      const mergeSha = process.env.GITHUB_SHA;
+      const validation = writeTrace(outDir, traceDir, shard, expected, result?.exitCode ?? 1, {
+        mergeSha,
+        prHeadSha,
+        engineShards,
+      });
+      reportValidation(validation);
+    } finally {
+      rmSync(traceDir, { recursive: true, force: true });
+    }
+  };
+};
+
 const captureRuntimeTrace = (outDir, shard) => {
   const expectedUnits = listEngineUnits(shard);
   const scratch = mkdtempSync(path.join(tmpdir(), 'ashfox-runtime-trace-'));
@@ -227,43 +300,17 @@ const captureRuntimeTrace = (outDir, shard) => {
     mkdirSync(fixtureDir);
     writeFileSync(listFile, JSON.stringify(expectedUnits));
     const env = prepareTraceEnvironment(ROOT, scratch, expectedUnits, engineEnvironment());
-    const existingOpts = process.env.NODE_OPTIONS ? `${process.env.NODE_OPTIONS} ` : '';
     const res = spawnSync(process.execPath, [ENGINE_RUNNER], {
       cwd: ROOT,
       stdio: 'inherit',
       env: {
         ...env,
-        NODE_OPTIONS: `${existingOpts}--require ${PRELOAD}`,
-        ASHFOX_RUNTIME_TRACE_DIR: traceDir,
+        ...traceEnvironment(traceDir),
         ASHFOX_FIXTURE_CACHE_DIR: fixtureDir,
         ASHFOX_TEST_FILES: listFile,
       },
     });
-    const headSha = execFileSync('git', ['rev-parse', 'HEAD'], {
-      cwd: ROOT,
-      encoding: 'utf8',
-    }).trim();
-    const units = readTraceUnits(traceDir);
-    const trace = {
-      schemaVersion: TRACE_SCHEMA_VERSION,
-      shard,
-      headSha,
-      nodeVersion: process.version,
-      runnerExitCode: res.status ?? 1,
-      unitsExpected: expectedUnits.length,
-      unitsTraced: Object.keys(units).length,
-      units,
-    };
-    const serialized = `${JSON.stringify(trace, null, 2)}\n`;
-    const traceSha256 = createHash('sha256').update(serialized).digest('hex');
-    const validation = validateRuntimeTrace(trace, traceSha256, expectedUnits);
-    mkdirSync(outDir, { recursive: true });
-    writeFileSync(path.join(outDir, 'runtime-trace.json'), serialized);
-    writeFileSync(
-      path.join(outDir, 'runtime-trace-validation.json'),
-      `${JSON.stringify(validation, null, 2)}\n`,
-    );
-    return validation;
+    return writeTrace(outDir, traceDir, shard, expectedUnits, res.status ?? 1, {});
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
@@ -276,7 +323,10 @@ const revalidateRuntimeTrace = (file) => {
     throw new Error('Runtime trace must identify its engine shard.');
   }
   const traceSha256 = createHash('sha256').update(raw).digest('hex');
-  return validateRuntimeTrace(trace, traceSha256, listEngineUnits(trace.shard));
+  const expected = trace.engineShards
+    ? plannedUnits(trace.shard, trace.engineShards)
+    : listEngineUnits(trace.shard);
+  return validateRuntimeTrace(trace, traceSha256, expected);
 };
 
 const main = () => {
@@ -291,6 +341,12 @@ const main = () => {
       'Usage: ciRuntimeTrace.mjs --shard <index/total> --out-dir <dir> | --validate-only <file>',
     );
   }
+  reportValidation(validation);
+};
+
+const reportValidation = (validation) => {
+  if (validation.mergeSha)
+    console.log(`Runtime trace mergeSha=${validation.mergeSha} prHeadSha=${validation.prHeadSha}`);
   console.log(
     `Runtime trace validation: shard=${validation.shard} sha256=${validation.traceSha256} ` +
       `filesChecked=${validation.filesChecked} units=${validation.unitsTraced}/${validation.unitsExpected} ` +
