@@ -1,3 +1,4 @@
+import { assertRoomProbes } from '../support/roomprobes';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
@@ -429,6 +430,7 @@ const testTrimShapeOutput = (baseGrid: StructureGrid, lighting: StructureLightin
 const testPerRoomTrimProfileCachingAndMultiRoomGeometry = (): void => {
   const built = compileOne(MULTI_ROOM_SOURCE);
   assert.ok(built.grid.interiors && built.grid.interiors.length === 2);
+  assertRoomProbes(built.grid);
   testNonTrimShapesSkipRoomProfileScans(built.grid, built.grid.interiors, built.lighting);
   testTrimShapeOutput(built.grid, built.lighting);
 

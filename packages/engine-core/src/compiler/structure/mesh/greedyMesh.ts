@@ -20,7 +20,12 @@ import {
   isInteriorVoxelDescriptor,
   type BlockDescriptor,
 } from '../tiles/blocks';
-import type { StructureBakedMesh, StructureGrid, StructureLightingField } from '../contract';
+import type {
+  GableCellKey,
+  StructureBakedMesh,
+  StructureGrid,
+  StructureLightingField,
+} from '../contract';
 import {
   buildTileTable,
   copySpanColors,
@@ -442,7 +447,7 @@ export const buildStructureBakedMesh = (
   const baseProfile = resolveStructureTrimProfile(grid, options);
   const fullCounts = greedyMeshFullBlocks(g);
   const nonFullCount = emitNonFullBlocks(g, baseProfile);
-  const articulatedGables = new Set<string>();
+  const articulatedGables = new Set<GableCellKey>();
   const trimCount = emitArchitecturalTrims(g.ctx, g.scratch, baseProfile, articulatedGables);
   const interiorInstances = shiftInstanceOriginY(
     emitInteriorBakedMeshes(grid, g.intBatches, customModels, maxY, lighting),
