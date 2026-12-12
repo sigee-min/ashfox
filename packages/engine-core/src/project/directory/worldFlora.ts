@@ -23,11 +23,11 @@ export const floraCatalog = <T>(
   project: ReadonlyMap<FloraCellId, T>,
 ): ReadonlyMap<FloraCellId, T> => new Map([...defaults, ...project]);
 
-export const standardFloraFiles = (): ReadonlyMap<string, DirectoryFile> => {
-  const path = virtualLibraryLogicalPath(standard.materialModule);
-  return new Map(
-    [...WORLD_FLORA_SOURCES, { path, source: standard.materials }].map((file) => [file.path, file]),
-  );
+export const standardFloraFiles = (
+  readSource: (path: string) => string,
+): ReadonlyMap<string, DirectoryFile> => {
+  const paths = [...standardPaths.values(), virtualLibraryLogicalPath(standard.materialModule)];
+  return new Map(paths.map((path) => [path, { path, source: readSource(path) }]));
 };
 
 const standardPaths = new Map(WORLD_FLORA_SOURCES.map(({ id, path }) => [id, path]));

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { enableCompileCache } = require('node:module');
 const { transformSync } = require('esbuild');
-const { SDK_TEXT_EXTENSIONS, loadSdkLibraryBundle } = require('../shared/sdkLibrary');
+const { SDK_TEXT_EXTENSIONS, loadEmbeddedLibraryBundle } = require('../shared/sdkLibrary');
 
 const REGISTERED_FLAG = Symbol.for('ashfox.tsRegister.installed');
 
@@ -57,7 +57,7 @@ const register = () => {
   }
   if (globalThis.ASHFOX_SDK_LIBRARY === undefined) {
     const repoRoot = path.resolve(__dirname, '../..');
-    globalThis.ASHFOX_SDK_LIBRARY = loadSdkLibraryBundle(repoRoot);
+    globalThis.ASHFOX_SDK_LIBRARY = loadEmbeddedLibraryBundle(repoRoot);
   }
 };
 

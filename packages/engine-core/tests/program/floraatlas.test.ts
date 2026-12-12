@@ -1,7 +1,10 @@
+import { readEmbeddedSource } from '../../src/sdk/library';
 import { compileDefaultFloraSprites } from '../../src/export/targets/gltf/world/worldFloraDefaults';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { mock } from 'node:test';
 import {
   compileDirectoryWorkspace,
   decodePngBytesRgba,
@@ -72,6 +75,31 @@ const verifyAtlasCoverage = (floraImg: DecodedPng): void => {
   );
 };
 
+// Substitute one loaded native file without mutating the checkout or the cached atlas.
+const verifyNativeEdit = (defaultAtlas: Uint8Array): void => {
+  const key = 'assets/sprites/flora/short_grass.ashfox';
+  const library = globalThis.ASHFOX_SDK_LIBRARY;
+  assert.ok(library);
+  const original = readEmbeddedSource(key);
+  assert.equal(original, library[key]);
+  const editedLibrary = { ...library };
+  const compile = () => buildFloraAtlasPng(compileDefaultFloraSprites()).bytes;
+  try {
+    globalThis.ASHFOX_SDK_LIBRARY = editedLibrary;
+    editedLibrary[key] = original.replace(/flora\.biome_leaf\b/g, 'flora.flower_stem');
+    const edited = compile();
+    assert.notEqual(Buffer.compare(edited, defaultAtlas), 0, 'native edit changes atlas pixels');
+    assertBytesEqual(compile(), edited, 'recompiling the edit is deterministic');
+    editedLibrary[key] = '';
+    assert.throws(compile, /Failed to compile flora sprite .*short_grass/);
+    delete editedLibrary[key];
+    assert.throws(compile, /Missing SDK library file .*short_grass/);
+  } finally {
+    globalThis.ASHFOX_SDK_LIBRARY = library;
+  }
+  assertBytesEqual(compile(), defaultAtlas, 'restoring native text restores the atlas');
+};
+
 // Cover every cell with independently authored overrides, keyed by the engine cell contract.
 const floraFiles: DirectoryFile[] = FLORA_CELL_IDS.map((id, index) => ({
   path: `assets/sprites/flora/${id}.ashfox`,
@@ -87,7 +115,9 @@ sprite ${id} {
 }`,
 }));
 
-const verifyCustomSprites = (defaultAtlas: Uint8Array): ReadonlyMap<FloraCellId, SpriteProduct> => {
+const compileSprites = (
+  files: readonly DirectoryFile[],
+): ReadonlyMap<FloraCellId, SpriteProduct> => {
   const repoRoot = path.resolve(__dirname, '../../../..');
   const floraStdPath = virtualLibraryLogicalPath('std/sprite/tile/flora');
   const spriteFiles = new Map<string, DirectoryFile>([
@@ -99,7 +129,7 @@ const verifyCustomSprites = (defaultAtlas: Uint8Array): ReadonlyMap<FloraCellId,
       },
     ],
   ]);
-  for (const file of floraFiles) spriteFiles.set(file.path, file);
+  for (const file of files) spriteFiles.set(file.path, file);
   const parsedFlora = new Map<string, SpriteSourceUnit>();
   const compiledFlora = new Map<FloraCellId, SpriteProduct>();
   for (const id of FLORA_CELL_IDS) {
@@ -114,6 +144,11 @@ const verifyCustomSprites = (defaultAtlas: Uint8Array): ReadonlyMap<FloraCellId,
     assert.equal(product.raster.height, FLORA_CELL_PX, `${id} height is 64px`);
     compiledFlora.set(id, product);
   }
+  return compiledFlora;
+};
+
+const verifyCustomSprites = (defaultAtlas: Uint8Array): ReadonlyMap<FloraCellId, SpriteProduct> => {
+  const compiledFlora = compileSprites(floraFiles);
   const atlasFromFilesA = buildFloraAtlasPng(compiledFlora).bytes;
   const atlasFromFilesB = buildFloraAtlasPng(compiledFlora).bytes;
   assertBytesEqual(
@@ -363,12 +398,55 @@ const verifyProjectSlots = (base: SpriteProduct, second: SpriteProduct): void =>
   assert.throws(() => buildFloraAtlasPng(overflow), /at most 36 cells/);
 };
 
+const verifyEmbeddedFlora = (): void => {
+  const { loadEmbeddedLibraryBundle } = require('../../../../scripts/shared/sdkLibrary');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-flora-'));
+  const modulePath = 'library/std/sprite/tile/flora.ashfox';
+  const sprites = FLORA_CELL_IDS.map((id) => `assets/sprites/flora/${id}.ashfox`);
+  const draft = 'assets/sprites/flora/drafts/unused.ashfox';
+  try {
+    const packages = path.join(root, 'packages');
+    fs.mkdirSync(path.dirname(path.join(packages, modulePath)), { recursive: true });
+    fs.writeFileSync(path.join(packages, modulePath), modulePath);
+    fs.mkdirSync(path.dirname(path.join(packages, 'engine-core', draft)), { recursive: true });
+    for (const file of [...sprites, draft]) {
+      fs.writeFileSync(path.join(packages, 'engine-core', file), file);
+    }
+    // The fixture has no SDK tree, so no directory needs enumeration.
+    const listing = mock.method(fs, 'readdirSync');
+    try {
+      const bundle = loadEmbeddedLibraryBundle(root);
+      assert.equal(listing.mock.callCount(), 0);
+      assert.equal(Object.hasOwn(bundle, draft), false);
+      assert.deepEqual(
+        bundle,
+        Object.fromEntries([modulePath, ...sprites].map((key) => [key, key])),
+      );
+    } finally {
+      listing.mock.restore();
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+};
+
+verifyEmbeddedFlora();
 const defaultAtlas = buildFloraAtlasPng().bytes;
 const floraImg = decodePngRgba(defaultAtlas);
 verifyAtlasCoverage(floraImg);
 const defaults = compileDefaultFloraSprites();
 assert.deepEqual([...defaults.keys()], FLORA_CELL_IDS);
 assertBytesEqual(buildFloraAtlasPng(defaults).bytes, defaultAtlas, 'default atlas roundtrip');
+const nativeFiles = FLORA_CELL_IDS.map((id) => {
+  const file = `assets/sprites/flora/${id}.ashfox`;
+  return { path: file, source: fs.readFileSync(path.resolve(__dirname, '../..', file), 'utf8') };
+});
+assertBytesEqual(
+  buildFloraAtlasPng(compileSprites(nativeFiles)).bytes,
+  defaultAtlas,
+  'native atlas parity',
+);
+verifyNativeEdit(defaultAtlas);
 const compiledFlora = verifyCustomSprites(defaultAtlas);
 verifyWorkspaceFloraCompileParity(compiledFlora);
 verifyCellPacking(floraImg);

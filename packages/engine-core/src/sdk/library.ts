@@ -1,7 +1,7 @@
 import type { SdkMajor, SdkTarget } from './contract';
 
 declare global {
-  // Optional compile-time or test-time embedded SDK file map keyed by "<target>/<major>/<relative>".
+  // SDK sources and native flora files injected by the build or test host.
   var ASHFOX_SDK_LIBRARY: Readonly<Record<string, string>> | undefined;
 }
 
@@ -16,7 +16,7 @@ const readEmbeddedSdkLibrary = (): Readonly<Record<string, string>> => {
   return map;
 };
 
-const readSdkLibraryEntry = (key: string): string => {
+export const readEmbeddedSource = (key: string): string => {
   const source = readEmbeddedSdkLibrary()[key];
   if (typeof source !== 'string') {
     throw new Error(`Missing SDK library file "${key}" in ASHFOX_SDK_LIBRARY.`);
@@ -28,23 +28,23 @@ const normalizeRelative = (relativePath: string): string => relativePath.replace
 
 /** Reads a version-agnostic Layer 2 runtime module under `packages/library/sdk/<target>/core/`. */
 export const readSdkCoreFile = (target: SdkTarget, relativePath: string): string =>
-  readSdkLibraryEntry(`${target}/core/${normalizeRelative(relativePath)}`);
+  readEmbeddedSource(`${target}/core/${normalizeRelative(relativePath)}`);
 
 /** Reads a Layer 3 engine-version adapter file under `packages/library/sdk/<target>/adapters/<major>/`. */
 export const readSdkAdapterFile = <T extends SdkTarget>(
   target: T,
   major: SdkMajor<T>,
   relativePath: string,
-): string => readSdkLibraryEntry(`${target}/adapters/${major}/${normalizeRelative(relativePath)}`);
+): string => readEmbeddedSource(`${target}/adapters/${major}/${normalizeRelative(relativePath)}`);
 
 /** Reads a host-neutral `packages/library/sdk/spec/` module that generators project into every engine SDK. */
 export const readSdkSpecFile = (relativePath: string): string =>
-  readSdkLibraryEntry(`spec/${normalizeRelative(relativePath)}`);
+  readEmbeddedSource(`spec/${normalizeRelative(relativePath)}`);
 
 /** Reads a version-agnostic Three.js runtime module under `packages/library/sdk/three/core/`. */
 export const readThreeCoreFile = (relativePath: string): string =>
-  readSdkLibraryEntry(`three/core/${normalizeRelative(relativePath)}`);
+  readEmbeddedSource(`three/core/${normalizeRelative(relativePath)}`);
 
 /** Reads a Three.js revision bridge file under `packages/library/sdk/three/adapters/<major>/`. */
 export const readThreeAdapterFile = (major: SdkMajor<'three'>, relativePath: string): string =>
-  readSdkLibraryEntry(`three/adapters/${major}/${normalizeRelative(relativePath)}`);
+  readEmbeddedSource(`three/adapters/${major}/${normalizeRelative(relativePath)}`);
