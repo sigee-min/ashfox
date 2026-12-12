@@ -1,5 +1,6 @@
 ashfox 1
 module goblin_skins {
+  import "std/model/face/goblin_patterns" as marks;
   import "std/core/palette/medieval" as med;
   import "std/core/palette/element" as elem;
   import "std/core/material/metal" as metal;
@@ -27,10 +28,10 @@ module goblin_skins {
         pupil = #211a14;
         snarl_red = #d94646;
       }
-      stamp face_neutral_s { pixels = ".ddd..ddd./kgyk..kygk/kkdk..kdkk"; d = skin_dark; y = eye; g = glint; k = pupil; }
-      stamp face_blink_s { pixels = "........../........../kkkk..kkkk"; k = pupil; }
-      stamp face_snarl_s { pixels = ".ddd..ddd./kyyk..kyyk/rrrr..rrrr"; d = skin_dark; y = eye; k = pupil; r = snarl_red; }
-      stamp armor_strap { pixels = "llbb..../..llll../....llbb/......ll"; l = leather_dark; b = brass; }
+      stamp face_neutral_s = marks.face_neutral(skin_dark, pupil, glint, eye);
+      stamp face_blink_s = marks.face_blink(pupil);
+      stamp face_snarl_s = marks.face_snarl(skin_dark, pupil, eye, snarl_red);
+      stamp armor_strap = marks.sash(leather_dark, brass);
 
       chart torso box { fill = leather; roughness = 0.78; metallic = 0.05; grain = soft; pattern gradient { to = leather_dark; axis = y; space = local; soft = 0.2; } pattern ao { strength = 0.45; radius = 0.9u; } face north { stamp armor_strap { at = (1px, 2px); protect = true; } } }
       chart pelvis box { fill = cloth; roughness = 0.88; grain = soft; pattern border { paint = leather_dark; width = 1px; edges = top; } }
@@ -135,10 +136,10 @@ module goblin_skins {
         pupil = #1f1210;
         snarl_red = #ff4528;
       }
-      stamp face_neutral_p { pixels = ".ddd..ddd./kgyk..kygk/kkdk..kdkk"; d = skin_dark; y = eye; g = glint; k = pupil; }
-      stamp face_blink_p { pixels = "........../........../kkkk..kkkk"; k = pupil; }
-      stamp face_snarl_p { pixels = ".ddd..ddd./kyyk..kyyk/rrrr..rrrr"; d = skin_dark; y = eye; k = pupil; r = snarl_red; }
-      stamp rune_sash { pixels = "rrgg..../..rrrr../....rrgg/......rr"; r = robe; g = gold; }
+      stamp face_neutral_p = marks.face_neutral(skin_dark, pupil, glint, eye);
+      stamp face_blink_p = marks.face_blink(pupil);
+      stamp face_snarl_p = marks.face_snarl(skin_dark, pupil, eye, snarl_red);
+      stamp rune_sash = marks.sash(robe, gold);
 
       chart torso box { fill = robe; roughness = 0.86; grain = cloth; pattern gradient { to = char; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.45; radius = 0.9u; } face north { stamp rune_sash { at = (1px, 2px); protect = true; } } }
       chart pelvis box { fill = char; roughness = 0.88; grain = cloth; pattern border { paint = gold; width = 1px; edges = top; } }
@@ -222,10 +223,10 @@ module goblin_skins {
         pupil = #12202e;
         snarl_red = #5ce6ff;
       }
-      stamp face_neutral_f { pixels = ".ddd..ddd./kgyk..kygk/kkdk..kdkk"; d = skin_dark; y = eye; g = glint; k = pupil; }
-      stamp face_blink_f { pixels = "........../........../kkkk..kkkk"; k = pupil; }
-      stamp face_snarl_f { pixels = ".ddd..ddd./kyyk..kyyk/rrrr..rrrr"; d = skin_dark; y = eye; k = pupil; r = snarl_red; }
-      stamp frost_strap { pixels = "llbb..../..llll../....llbb/......ll"; l = leather_dark; b = brass; }
+      stamp face_neutral_f = marks.face_neutral(skin_dark, pupil, glint, eye);
+      stamp face_blink_f = marks.face_blink(pupil);
+      stamp face_snarl_f = marks.face_snarl(skin_dark, pupil, eye, snarl_red);
+      stamp frost_strap = marks.sash(leather_dark, brass);
 
       chart torso box { fill = leather; roughness = 0.72; metallic = 0.12; grain = soft; pattern gradient { to = leather_dark; axis = y; space = local; soft = 0.2; } pattern ao { strength = 0.45; radius = 0.9u; } face north { stamp frost_strap { at = (1px, 2px); protect = true; } } }
       chart pelvis box { fill = cloth; roughness = 0.84; grain = soft; pattern border { paint = leather_dark; width = 1px; edges = top; } }

@@ -21,7 +21,11 @@ model ore_outcrop {
         crystal_gleam = (#965ce0, #c294fa, #e8ccff);
         seam = (#8a6c25, #cfa03c, #f0cf70);
       }
-      stamp vein_fleck { pixels = ".s./sss/.s."; s = seam; }
+      stamp vein_fleck {
+        size = (3px, 3px);
+        rect seam { x = 1px; y = 0px; width = 1px; height = 3px; fill = seam; }
+        dot seam_2 { at = (0px, 1px); mirror = x; fill = seam; }
+      }
       chart base box {
         fill = granite; roughness = 0.86; grain = clustered; edge_wear = 0.30;
         pattern stripe { paint = granite_deep; axis = y; period = 5px; width = 1px; }

@@ -24,7 +24,11 @@ model abyssal_colossus {
         amethyst = (crystal.CrystalParams.amethyst_shadow, crystal.CrystalParams.amethyst_base, crystal.CrystalParams.amethyst_light);
         silver = (#758299, #abbcd9, #dce8ff);
       }
-      stamp rune_eye { pixels = ".aa./aaaa/.aa."; a = amethyst; }
+      stamp rune_eye {
+        size = (4px, 3px);
+        rect amethyst { x = 1px; y = 0px; width = 2px; height = 3px; fill = amethyst; }
+        dot amethyst_2 { at = (0px, 1px); mirror = x; fill = amethyst; }
+      }
       chart armor box { fill = basalt; roughness = 0.48; metallic = 0.28; grain = brushed; pattern border { paint = silver; width = 1px; edges = all; } pattern ao { strength = 0.4; radius = 0.8u; } }
       chart crown box { fill = amethyst; roughness = 0.24; metallic = 0.2; grain = none; pattern border { paint = silver; width = 1px; edges = top; } }
       chart bicep box { fill = basalt; roughness = 0.48; metallic = 0.28; grain = brushed; pattern border { paint = silver; width = 1px; edges = top; } }

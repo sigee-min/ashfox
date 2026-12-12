@@ -1,6 +1,7 @@
 ashfox 1
 // Siege ram surfaces: stitched rawhide roof, oak frame, rust-black iron fittings, brass horns, ember eyes.
 module ram_skins {
+  import "std/model/prop/fasteners" as details;
  import "std/core/material/wood" as wood;
  import "std/core/material/metal" as metal;
 
@@ -32,8 +33,16 @@ module ram_skins {
     rust = (#5a2a14, #8a4220, #b4652f);
     soot = #1c1410;
    }
-   stamp rivet { pixels = "ii/ii"; i = brass; }
-   stamp lacing { pixels = "x.x.x.x.x.x/.x.x.x.x.x."; x = stitch; }
+   stamp rivet = details.stud(brass);
+   stamp lacing {
+     size = (11px, 2px);
+     dot stitch { at = (0px, 0px); mirror = x; fill = stitch; }
+     dot stitch_2 { at = (2px, 0px); mirror = x; fill = stitch; }
+     dot stitch_3 { at = (4px, 0px); mirror = x; fill = stitch; }
+     dot stitch_4 { at = (1px, 1px); mirror = x; fill = stitch; }
+     dot stitch_5 { at = (3px, 1px); mirror = x; fill = stitch; }
+     dot stitch_6 { at = (5px, 1px); fill = stitch; }
+   }
 
    chart tire box { fill = iron; roughness = 0.4; metallic = 0.8; grain = brushed; pattern blotch { paint = rust; scale = (2px, 2px, 2px); density = 0.16; phase = 1; } pattern stripe { paint = brass; axis = x; period = 6px; width = 1px; } pattern ao { strength = 0.3; radius = 0.5u; } }
    chart disc box { fill = oak; roughness = 0.74; grain = wood; pattern stripe { paint = spruce; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.35; radius = 0.6u; } }

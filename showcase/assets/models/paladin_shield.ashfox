@@ -11,7 +11,11 @@ model paladin_shield {
     texture atlas {
       density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
       palette { void = #252b36; steel = (#6c7685, #9aa6b8, #d4dfeb); gold = (metal.MetalParams.gold_shadow, metal.MetalParams.gold_base, metal.MetalParams.gold_light); royal = (#264275, #3b68b2, #7aa4e6); }
-      stamp shield_cross { pixels = "..gg../.gggg./..gg../..gg../..gg.."; g = gold; }
+      stamp shield_cross {
+        size = (6px, 5px);
+        rect gold { x = 2px; y = 0px; width = 2px; height = 5px; fill = gold; }
+        dot gold_2 { at = (1px, 1px); mirror = x; fill = gold; }
+      }
       chart face box  {
         fill = royal;
         roughness = 0.42;

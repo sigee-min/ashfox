@@ -99,7 +99,7 @@ model main {
         eye = #112233;
         patch = (#601010, #a02020, #e04040);
       }
-      stamp dot { pixels = "pp/pp"; p = patch; }
+      stamp dot { size = (2px, 2px); rect patch { x = 0px; y = 0px; width = 2px; height = 2px; fill = patch; } }
       chart bare box {
         fill = coat;
       }

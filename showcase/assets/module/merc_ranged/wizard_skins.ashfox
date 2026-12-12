@@ -20,8 +20,20 @@ ash=(#7d7a74,#aaa69e,#d8d4ca);
 skin=(#9c6c56,#c9967c,#e8bba0);
 brass=(metal.MetalParams.gold_shadow,metal.MetalParams.gold_base,metal.MetalParams.gold_light);
 }
-stamp rune_dot{pixels=".b./b.b/.b.";b=brass;}
-stamp stitch_row{pixels="d.d.d.d.d.d.";d=sage;}
+stamp rune_dot {
+  size = (3px, 3px);
+  dot brass { at = (1px, 0px); mirror = y; fill = brass; }
+  dot brass_2 { at = (0px, 1px); mirror = x; fill = brass; }
+}
+stamp stitch_row {
+  size = (12px, 1px);
+  dot sage { at = (0px, 0px); fill = sage; }
+  dot sage_2 { at = (2px, 0px); fill = sage; }
+  dot sage_3 { at = (4px, 0px); fill = sage; }
+  dot sage_4 { at = (6px, 0px); fill = sage; }
+  dot sage_5 { at = (8px, 0px); fill = sage; }
+  dot sage_6 { at = (10px, 0px); fill = sage; }
+}
 chart pelvis box{fill=moss_deep;roughness=0.88;grain=cloth;pattern ao{strength=0.35;radius=0.6u;}}
 chart belt box{fill=leather;roughness=0.74;grain=clustered;pattern border{paint=russet;width=1px;edges=bottom;}face north{stamp rune_dot{at=(6px,0px);protect=true;}}}
 chart waist box{fill=moss;roughness=0.9;grain=cloth;pattern gradient{to=moss_deep;axis=y;space=local;soft=0.3;}pattern ao{strength=0.35;radius=0.7u;}face north{stamp stitch_row{at=(2px,3px);}}}
@@ -58,8 +70,18 @@ russet=(#4a2a1c,#74432b,#9c6440);
 quill=(#8a8478,#c4bcaa,#f0e8d6);
 brass=(metal.MetalParams.gold_shadow,metal.MetalParams.gold_base,metal.MetalParams.gold_light);
 }
-stamp stitch{pixels="o.o./.o.o";o=ochre;}
-stamp star4{pixels="..b../.bbb./..b..";b=brass;}
+stamp stitch {
+  size = (4px, 2px);
+  dot ochre { at = (0px, 0px); fill = ochre; }
+  dot ochre_2 { at = (2px, 0px); fill = ochre; }
+  dot ochre_3 { at = (1px, 1px); fill = ochre; }
+  dot ochre_4 { at = (3px, 1px); fill = ochre; }
+}
+stamp star4 {
+  size = (5px, 3px);
+  rect brass { x = 2px; y = 0px; width = 1px; height = 3px; fill = brass; }
+  dot brass_2 { at = (1px, 1px); mirror = x; fill = brass; }
+}
 chart brim box{fill=dusk;roughness=0.9;grain=cloth;pattern gradient{to=dusk_deep;axis=y;space=local;soft=0.4;}pattern border{paint=dusk_deep;width=1px;edges=all;}pattern ao{strength=0.35;radius=0.6u;}}
 chart band box{fill=russet;roughness=0.82;grain=cloth;pattern border{paint=ochre;width=1px;edges=top;}face north{stamp star4{at=(8px,0px);protect=true;}}}
 chart cone_low box{fill=dusk;roughness=0.9;grain=cloth;pattern gradient{to=dusk_deep;axis=y;space=local;soft=0.5;}pattern ao{strength=0.35;radius=0.7u;}face east{stamp stitch{at=(4px,4px);}}}
@@ -88,9 +110,31 @@ ash=(#7d7a74,#aaa69e,#d8d4ca);
 ash_dark=(#57544f,#7d7a74,#a39f97);
 brass=(metal.MetalParams.gold_shadow,metal.MetalParams.gold_base,metal.MetalParams.gold_light);
 }
-stamp rune_row{pixels="b.bb.b.bb.b./.b..b.b..b.b";b=brass;}
-stamp lock{pixels=".b./bbb/b.b";b=brass;}
-stamp beard_lines{pixels="d.d.d/.d.d./d.d.d";d=ash_dark;}
+stamp rune_row {
+  size = (12px, 2px);
+  dot brass { at = (0px, 0px); fill = brass; }
+  rect brass_2 { x = 2px; y = 0px; width = 2px; height = 1px; fill = brass; }
+  dot brass_3 { at = (5px, 0px); fill = brass; }
+  rect brass_4 { x = 7px; y = 0px; width = 2px; height = 1px; fill = brass; }
+  dot brass_5 { at = (10px, 0px); fill = brass; }
+  dot brass_6 { at = (1px, 1px); fill = brass; }
+  dot brass_7 { at = (4px, 1px); fill = brass; }
+  dot brass_8 { at = (6px, 1px); fill = brass; }
+  dot brass_9 { at = (9px, 1px); fill = brass; }
+  dot brass_10 { at = (11px, 1px); fill = brass; }
+}
+stamp lock {
+  size = (3px, 3px);
+  rect brass { x = 1px; y = 0px; width = 1px; height = 2px; fill = brass; }
+  rect brass_2 { x = 0px; y = 1px; width = 1px; height = 2px; mirror = x; fill = brass; }
+}
+stamp beard_lines {
+  size = (5px, 3px);
+  dot ash_dark { at = (0px, 0px); mirror = y; fill = ash_dark; }
+  dot ash_dark_2 { at = (2px, 0px); mirror = y; fill = ash_dark; }
+  dot ash_dark_3 { at = (4px, 0px); mirror = y; fill = ash_dark; }
+  dot ash_dark_4 { at = (1px, 1px); mirror = x; fill = ash_dark; }
+}
 chart robe_skirt box{fill=moss;roughness=0.9;grain=cloth;pattern gradient{from=moss;to=moss_deep;axis=y;space=local;soft=0.4;}pattern ao{strength=0.4;radius=0.8u;}face north{stamp rune_row{at=(4px,18px);}}}
 chart robe_hem box{fill=sage;roughness=0.86;grain=cloth;pattern border{paint=brass;width=1px;edges=top;}pattern ao{strength=0.3;radius=0.5u;}}
 chart placket box{fill=russet;roughness=0.84;grain=cloth;pattern stripe{paint=hemp;axis=y;period=4px;width=1px;}}
@@ -125,7 +169,11 @@ bone=(#9a9080,#cfc4ae,#f0e8d6);
 moss=(#33402a,#52633c,#7a8c58);
 iron=(#4f5862,#7c8794,#a9b4c0);
 }
-stamp knotted{pixels=".h./h.h/.h.";h=heart;}
+stamp knotted {
+  size = (3px, 3px);
+  dot heart { at = (1px, 0px); mirror = y; fill = heart; }
+  dot heart_2 { at = (0px, 1px); mirror = x; fill = heart; }
+}
 chart shaft_low box{fill=bark;roughness=0.86;grain=wood;pattern stripe{paint=heart;axis=y;period=7px;width=1px;}pattern ao{strength=0.3;radius=0.5u;}}
 chart shaft_high box{fill=bark;roughness=0.86;grain=wood;pattern gradient{to=moss;axis=y;space=local;soft=0.6;}}
 chart wrap box{fill=hemp;roughness=0.88;grain=clustered;pattern stripe{paint=bark;axis=y;period=3px;width=1px;}}
@@ -147,7 +195,11 @@ core=(#3fd8c0,#8ff0de,#e8fff8);
 arcane=(#1f8f86,#4fe0c8,#c8fff0);
 white=#f0fffa;
 }
-stamp spark{pixels=".w./www/.w.";w=white;}
+stamp spark {
+  size = (3px, 3px);
+  rect white { x = 1px; y = 0px; width = 1px; height = 3px; fill = white; }
+  dot white_2 { at = (0px, 1px); mirror = x; fill = white; }
+}
 chart focus box{fill=arcane;roughness=0.12;grain=soft;pattern gradient{to=core;axis=y;space=local;soft=0.3;}face north{stamp spark{at=(1px,1px);protect=true;}}}
 tone painterly;
 }

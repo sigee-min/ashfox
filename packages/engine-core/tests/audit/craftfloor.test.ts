@@ -201,8 +201,8 @@ model main {
         dark = (#242830, #404854, #606a78);
         eye = #228899;
       }
-      stamp crest { pixels = "gg/gg"; g = gold; }
-      stamp eye_s { pixels = ".ee./eeee/.ee."; e = eye; }
+      stamp crest { size = (2px, 2px); rect gold { x = 0px; y = 0px; width = 2px; height = 2px; fill = gold; } }
+      stamp eye_s { size = (4px, 3px); rect eye { x = 1px; y = 0px; width = 2px; height = 3px; fill = eye; } dot eye_2 { at = (0px, 1px); mirror = x; fill = eye; } }
       chart coat box { fill = gold; roughness = 0.72; grain = soft; pattern gradient { to = dark; axis = y; space = local; soft = 0.2; } pattern ao { strength = 0.4; radius = 0.8u; } }
       chart skull box { fill = gold; roughness = 0.72; grain = soft; pattern ao { strength = 0.35; radius = 0.6u; } }
       chart chest box { fill = ivory; roughness = 0.78; metallic = 0.0; grain = soft; pattern border { paint = gold; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.7u; } face north { stamp crest { at = (2px, 2px); protect = true; } } }

@@ -32,7 +32,7 @@ bound; matching spelling alone does not make distinct contracts equal.
 | `material opaque { roughness = 0.72; metallic = 0.15; }` / `chart body box { fill = coat; roughness = 0.25; metallic = 0.92; roughness_variation = 0.08; }` | Optional PBR parameters: `roughness` (`0..1`, default `0.88`), `metallic` (`0..1`, default `0.0`), `roughness_variation` (`0..0.3`). Uniform surfaces emit scalar glTF factors only; mixed PBR synthesizes one shared MetallicRoughness+AO PNG per atlas (0 extra draw calls) |
 | `grain clustered\|soft\|fur\|wood\|cloth\|brushed\|none { seed = 23; }` | Optional texture-level default grain (`seed` optional; defaults to `none` when omitted) |
 | `tone voxel\|painterly;` | Optional shading mode for unlit `render_mode = emissive` textures (`voxel` directional flat tones or `painterly` gentle form-following contour gradient); lit textures ignore it because the engine shades each face from its normal |
-| `stamp eye { pixels = "ee/e."; e = shade; }` | Reusable pixel symbol |
+| `stamp eye { size = (2px, 2px); rect shade { x = 0px; y = 0px; width = 2px; height = 1px; fill = shade; } dot shade_2 { at = (0px, 1px); fill = shade; } }` | Reusable layered stamp |
 
 Geometry references the required surface port and chart with
 `surface = skin.body;`. A cube or plane requires exactly one such binding.
@@ -97,14 +97,14 @@ as `plumes` and write `mask = plumes.Crest;` inside the chart.
 ## Stamps
 
 Define a stamp once inside the texture recipe. Place it inside a face for a
-box chart, or directly inside a flat chart. A stamp's `pixels` is a quoted string of equal-width rows separated by `/`.
-`.` is transparent; lowercase letters or digits name palette mappings. Every
-used symbol needs exactly one mapping, and unused mappings are rejected.
+box chart, or directly inside a flat chart. Give each stamp a positive integral `size` in px (at most 16,384 texels). Name each shape and set `fill` to a palette role. Shapes use chart mask coordinates and paint in source order. Unpainted texels remain transparent. A `dot` paints one texel at integral `at` coordinates. A subtract layer clears covered texels and an intersect layer keeps existing paint inside its shape.
+
+A module can declare `export stamp glint(ink: color) { size = (1px, 1px); dot light { at = (0px, 0px); fill = ink; } }`. After importing the module as `face`, bind palette roles in parameter order inside the texture with `stamp highlight = face.glint(white);`.
 
 Fragment inside the same texture recipe:
 
 ```text
-stamp eye { pixels = "eee/egg/eee"; e = outline; g = iris; }
+stamp eye { size = (3px, 3px); rect outline { x = 0px; y = 0px; width = 3px; height = 1px; mirror = y; fill = outline; } dot outline_2 { at = (0px, 1px); fill = outline; } rect iris { x = 1px; y = 1px; width = 2px; height = 1px; fill = iris; } }
 chart head box {
   fill = coat;
   grain = none;

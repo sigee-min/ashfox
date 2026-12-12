@@ -20,8 +20,20 @@ stubble=(#3d2c22,#5c4433,#7d604a);
 iron=(#4b5058,#747b86,#a9b0ba);
 brass=(metal.MetalParams.gold_shadow,metal.MetalParams.gold_base,metal.MetalParams.gold_light);
 }
-stamp buckle{pixels="bbb/b.b/bbb";b=brass;}
-stamp quilt_row{pixels="d.d.d.d.d.d.";d=gambeson_deep;}
+stamp buckle {
+  size = (3px, 3px);
+  rect brass { x = 0px; y = 0px; width = 3px; height = 1px; mirror = y; fill = brass; }
+  dot brass_2 { at = (0px, 1px); mirror = x; fill = brass; }
+}
+stamp quilt_row {
+  size = (12px, 1px);
+  dot gambeson_deep { at = (0px, 0px); fill = gambeson_deep; }
+  dot gambeson_deep_2 { at = (2px, 0px); fill = gambeson_deep; }
+  dot gambeson_deep_3 { at = (4px, 0px); fill = gambeson_deep; }
+  dot gambeson_deep_4 { at = (6px, 0px); fill = gambeson_deep; }
+  dot gambeson_deep_5 { at = (8px, 0px); fill = gambeson_deep; }
+  dot gambeson_deep_6 { at = (10px, 0px); fill = gambeson_deep; }
+}
 chart pelvis box{fill=gambeson_deep;roughness=0.86;grain=cloth;pattern border{paint=leather;width=1px;edges=top;}pattern ao{strength=0.35;radius=0.6u;}}
 chart belt box{fill=leather;roughness=0.70;grain=clustered;pattern border{paint=brass;width=1px;edges=bottom;}face north{stamp buckle{at=(6px,0px);protect=true;}}}
 chart waist box{fill=gambeson;roughness=0.88;grain=cloth;pattern gradient{to=gambeson_deep;axis=y;space=local;soft=0.3;}pattern ao{strength=0.35;radius=0.7u;}face north{stamp quilt_row{at=(2px,3px);}}}
@@ -90,7 +102,11 @@ leather_dark=(#2a1c13,#44301f,#634631);
 goose=(#a9a49a,#d8d3c8,#f7f3ea);
 brass=(metal.MetalParams.gold_shadow,metal.MetalParams.gold_base,metal.MetalParams.gold_light);
 }
-stamp quilt{pixels="d...d/...../d...d";d=gambeson_deep;}
+stamp quilt {
+  size = (5px, 3px);
+  dot gambeson_deep { at = (0px, 0px); mirror = y; fill = gambeson_deep; }
+  dot gambeson_deep_2 { at = (4px, 0px); mirror = y; fill = gambeson_deep; }
+}
 chart skirt box{fill=gambeson;roughness=0.88;grain=cloth;pattern gradient{to=gambeson_deep;axis=y;space=local;soft=0.35;}pattern ao{strength=0.4;radius=0.6u;}face north{stamp quilt{at=(2px,3px);}}}
 chart skirt_trim box{fill=madder;roughness=0.82;grain=cloth;pattern border{paint=gambeson_deep;width=1px;edges=bottom;}}
 chart collar box{fill=gambeson_deep;roughness=0.86;grain=cloth;pattern border{paint=madder;width=1px;edges=top;}pattern ao{strength=0.3;radius=0.5u;}}
@@ -120,7 +136,14 @@ oak=(wood.WoodParams.oak_shadow,wood.WoodParams.oak_base,wood.WoodParams.oak_lig
 iron=(#4b5058,#747b86,#a9b0ba);
 leather=(#3f2a1c,#6a4630,#946747);
 }
-stamp chevron{pixels="b.......b/.b.....b./..b...b../...b.b.../....b....";b=bone;}
+stamp chevron {
+  size = (9px, 5px);
+  dot bone { at = (0px, 0px); mirror = x; fill = bone; }
+  dot bone_2 { at = (1px, 1px); mirror = x; fill = bone; }
+  dot bone_3 { at = (2px, 2px); mirror = x; fill = bone; }
+  dot bone_4 { at = (3px, 3px); mirror = x; fill = bone; }
+  dot bone_5 { at = (4px, 4px); fill = bone; }
+}
 chart board box{fill=madder;roughness=0.70;grain=cloth;pattern border{paint=bone;width=1px;edges=top;}pattern ao{strength=0.35;radius=0.7u;}face south{stamp chevron{at=(7px,10px);protect=true;}}}
 chart rim box{fill=iron;roughness=0.36;metallic=0.82;grain=brushed;pattern border{paint=oak;width=1px;edges=all;}}
 chart boss box{fill=iron;roughness=0.32;metallic=0.86;grain=brushed;pattern ao{strength=0.3;radius=0.4u;}}

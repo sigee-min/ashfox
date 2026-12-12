@@ -139,7 +139,9 @@ const textureWalker =
 const TEXTURE_STMT_WALKERS: Readonly<Record<ProgramTextureStatement['kind'], TextureStmtWalker>> = {
   property: textureWalker<'property'>((stmt, refs) => walkExpr(stmt.value, refs)),
   palette: textureWalker<'palette'>((stmt, refs) => walkProps(stmt.properties, refs)),
-  'stamp-decl': textureWalker<'stamp-decl'>((stmt, refs) => walkProps(stmt.properties, refs)),
+  'stamp-decl': textureWalker<'stamp-decl'>((stmt, refs) => {
+    if (stmt.source.kind === 'reference') walkQName(stmt.source.target, refs);
+  }),
   chart: textureWalker<'chart'>((stmt, refs) => walkChartStmts(stmt.statements, refs)),
   grain: textureWalker<'grain'>((stmt, refs) => walkExpr(stmt.seed?.value, refs)),
   tone: noop,
@@ -325,6 +327,7 @@ const DECL_WALKERS: Readonly<Record<AssetDeclaration['kind'], DeclWalker>> = {
   'rig-contract': declWalker<'rig-contract'>(walkRigContract),
   skeleton: declWalker<'skeleton'>(walkSkeleton),
   mask: noop,
+  stamp: noop,
   'surface-contract': declWalker<'surface-contract'>(walkSurfaceContract),
   surface: declWalker<'surface'>(walkSurface),
   motion: declWalker<'motion'>(walkMotion),

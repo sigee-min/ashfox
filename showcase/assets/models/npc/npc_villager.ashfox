@@ -21,8 +21,19 @@ model npc_villager {
         hose = (#4a3626, #6b4f38, #8d6c50); leather = (#3f2518, #69402a, #95633f); leather_dark = (#2a180f, #472a1b, #68412a);
         brass = (#7d5c2c, #b38c48, #e3c47c);
       }
-      stamp buckle { pixels = "bbbbb/b.b.b/bbbbb"; b = brass; }
-      stamp lacing { pixels = "l..l/.ll./l..l/.ll./l..l"; l = linen; }
+      stamp buckle {
+        size = (5px, 3px);
+        rect brass { x = 0px; y = 0px; width = 5px; height = 1px; mirror = y; fill = brass; }
+        dot brass_2 { at = (0px, 1px); mirror = x; fill = brass; }
+        dot brass_3 { at = (2px, 1px); fill = brass; }
+      }
+      stamp lacing {
+        size = (4px, 5px);
+        dot linen { at = (0px, 0px); mirror = y; fill = linen; }
+        dot linen_2 { at = (3px, 0px); mirror = y; fill = linen; }
+        rect linen_3 { x = 1px; y = 1px; width = 2px; height = 1px; mirror = y; fill = linen; }
+        dot linen_4 { at = (0px, 2px); mirror = x; fill = linen; }
+      }
       chart pelvis box { fill = hose; roughness = 0.90; grain = cloth; pattern ao { strength = 0.3; radius = 0.6u; } }
       chart belt box { fill = leather; roughness = 0.74; grain = clustered; pattern border { paint = leather_dark; width = 1px; edges = top; } face north { stamp buckle { at = (6px, 0px); protect = true; } } }
       chart waist box { fill = tunic; roughness = 0.90; grain = cloth; pattern gradient { to = tunic_deep; axis = y; space = local; soft = 0.3; } pattern border { paint = linen; width = 1px; edges = bottom; } pattern ao { strength = 0.32; radius = 0.7u; } }

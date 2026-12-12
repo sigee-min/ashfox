@@ -20,7 +20,11 @@ model npc_farmer {
         hemp = (#7d7258, #a89b7a, #cfc29e); hemp_deep = (#5e5642, #7d7258, #9f9271); breeches = (#4c4030, #6e5d45, #92805f);
         mud = (#3a2c1e, #5a4430, #7a5e44); leather = (#3f2518, #69402a, #95633f); patch = (#5a6a72, #7a8b94, #9fb0b8);
       }
-      stamp patch_square { pixels = "pppp/p..p/pppp"; p = patch; }
+      stamp patch_square {
+        size = (4px, 3px);
+        rect patch { x = 0px; y = 0px; width = 4px; height = 1px; mirror = y; fill = patch; }
+        dot patch_2 { at = (0px, 1px); mirror = x; fill = patch; }
+      }
       chart pelvis box { fill = breeches; roughness = 0.88; grain = cloth; pattern ao { strength = 0.3; radius = 0.6u; } }
       chart belt box { fill = hemp_deep; roughness = 0.88; grain = cloth; pattern border { paint = mud; width = 1px; edges = top; } }
       chart waist box { fill = hemp; roughness = 0.88; grain = cloth; pattern gradient { to = hemp_deep; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.32; radius = 0.7u; } }

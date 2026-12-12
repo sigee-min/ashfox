@@ -2,6 +2,7 @@ ashfox 1
 // Halberdier (Thornhold: Sellswords line reach): landsknecht polearm man in a riveted burgundy
 // brigandine, slashed mustard sleeves and striped hose, plumed sallet, steel gorget and pauldrons.
 model halberdier {
+  import "std/model/face/expressions" as details;
   import "std/model/rig/biped" as biped;
   import "std/model/anatomy/human_body" as body_kit;
   import "std/model/anatomy/limb" as limb;
@@ -26,9 +27,25 @@ model halberdier {
         brass = (#8a6a2c, #c09a4a, #e8cc84); hide = (#3a2416, #5e3b24, #865a3a); hide_dark = (#3a2618, #4f321e, #6a4a30);
         skin = (#a46e55, #cf9878, #ebbd9c); ginger = (#5a2a12, #8a4520, #b86a38); linen = (#8a7d62, #b4a684, #d8cba6);
       }
-      stamp rivet_grid { pixels = "r.r.r.r/......./r.r.r.r/......./r.r.r.r"; r = brass; }
-      stamp slash_puff { pixels = "lbl/lbl"; l = linen; b = brig; }
-      stamp garter_knot { pixels = "bb/b."; b = brig; }
+      stamp rivet_grid {
+        size=(7px, 5px);
+        dot brass { at=(0px, 0px); mirror=y; fill=brass; }
+        dot brass_2 { at=(2px, 0px); mirror=y; fill=brass; }
+        dot brass_3 { at=(4px, 0px); mirror=y; fill=brass; }
+        dot brass_4 { at=(6px, 0px); mirror=y; fill=brass; }
+        dot brass_5 { at=(0px, 2px); mirror=x; fill=brass; }
+        dot brass_6 { at=(2px, 2px); mirror=x; fill=brass; }
+      }
+      stamp slash_puff {
+        size=(3px, 2px);
+        rect linen { x=0px; y=0px; width=1px; height=2px; mirror=x; fill=linen; }
+        rect brig { x=1px; y=0px; width=1px; height=2px; fill=brig; }
+      }
+      stamp garter_knot {
+        size=(2px, 2px);
+        rect brig { x=0px; y=0px; width=2px; height=1px; fill=brig; }
+        dot brig_2 { at=(0px, 1px); fill=brig; }
+      }
       chart pelvis box { fill = brig; roughness = 0.70; grain = clustered; pattern stripe { paint = mustard; axis = x; period = 3px; width = 1px; } pattern border { paint = hide_dark; width = 1px; edges = bottom; } pattern ao { strength = 0.34; radius = 0.6u; } }
       chart belt box { fill = hide; roughness = 0.70; grain = clustered; pattern border { paint = brass; width = 1px; edges = bottom; } pattern ao { strength = 0.24; radius = 0.4u; } }
       chart waist box { fill = brig_deep; roughness = 0.66; grain = clustered; pattern stripe { paint = brass; axis = y; period = 3px; width = 1px; } pattern ao { strength = 0.32; radius = 0.6u; } }
@@ -70,15 +87,49 @@ model halberdier {
     texture atlas {
       density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
       palette { void = #000000; skin = (#a46e55, #cf9878, #ebbd9c); brow = #7a3a18; tache = #93491f; lash = #2a1a10; iris = #5a7a52; white = #ece4d2; lips = #6e3428; tooth = #e8e0cc; }
-      stamp hb_eyes { pixels = "bbb....bbb/.iw....wi."; b = brow; w = white; i = iris; }
-      stamp hb_shut { pixels = "bbb....bbb/.kk....kk."; b = brow; k = lash; }
-      stamp hb_glare { pixels = "bb......bb/.bbi..ibb."; b = brow; i = iris; }
-      stamp hb_wince { pixels = "b........b/.bb....bb./..k....k.."; b = brow; k = lash; }
-      stamp hb_tache { pixels = "tt..tt/.tttt."; t = tache; }
-      stamp hb_lip { pixels = "nn"; n = lips; }
-      stamp hb_grin { pixels = "n..n/.nn."; n = lips; }
-      stamp hb_bark { pixels = "nddn"; n = lips; d = tooth; }
-      stamp hb_gasp { pixels = "n..n/nnnn"; n = lips; }
+      stamp hb_eyes {
+        size=(10px, 2px);
+        rect brow { x=0px; y=0px; width=3px; height=1px; mirror=x; fill=brow; }
+        dot iris { at=(1px, 1px); mirror=x; fill=iris; }
+        dot white { at=(2px, 1px); mirror=x; fill=white; }
+      }
+      stamp hb_shut = details.brow_blink(brow, lash);
+      stamp hb_glare {
+        size=(10px, 2px);
+        rect brow { x=0px; y=0px; width=2px; height=1px; mirror=x; fill=brow; }
+        rect brow_2 { x=1px; y=1px; width=2px; height=1px; mirror=x; fill=brow; }
+        dot iris { at=(3px, 1px); mirror=x; fill=iris; }
+      }
+      stamp hb_wince {
+        size=(10px, 3px);
+        dot brow { at=(0px, 0px); mirror=x; fill=brow; }
+        rect brow_2 { x=1px; y=1px; width=2px; height=1px; mirror=x; fill=brow; }
+        dot lash { at=(2px, 2px); mirror=x; fill=lash; }
+      }
+      stamp hb_tache {
+        size=(6px, 2px);
+        rect tache { x=0px; y=0px; width=2px; height=1px; mirror=x; fill=tache; }
+        rect tache_2 { x=1px; y=1px; width=4px; height=1px; fill=tache; }
+      }
+      stamp hb_lip {
+        size=(2px, 1px);
+        rect lips { x=0px; y=0px; width=2px; height=1px; fill=lips; }
+      }
+      stamp hb_grin {
+        size=(4px, 2px);
+        dot lips { at=(0px, 0px); mirror=x; fill=lips; }
+        rect lips_2 { x=1px; y=1px; width=2px; height=1px; fill=lips; }
+      }
+      stamp hb_bark {
+        size=(4px, 1px);
+        dot lips { at=(0px, 0px); mirror=x; fill=lips; }
+        rect tooth { x=1px; y=0px; width=2px; height=1px; fill=tooth; }
+      }
+      stamp hb_gasp {
+        size=(4px, 2px);
+        rect lips { x=0px; y=0px; width=1px; height=2px; mirror=x; fill=lips; }
+        rect lips_2 { x=1px; y=1px; width=2px; height=1px; fill=lips; }
+      }
       chart neutral flat  {
         mask {
           rect panel1 { mirror = x; x = 1px; y = 0.5px; width = 1px; height = 1px; }

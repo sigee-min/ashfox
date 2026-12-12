@@ -37,10 +37,32 @@ g=#ede6da;
 a=#664226;
 b=#5c3824;
 }
-stamp en{pixels=".bb....bb./kwa....awk/kka....akk/kkk....kkk";k=k;w=g;a=a;b=b;}
-stamp eb{pixels="........../........../........../kkk....kkk";k=k;}
-stamp ea{pixels="bb......bb/kwa....awk/kaa....aak/kkk....kkk";k=k;w=g;a=a;b=b;}
-stamp bt{pixels="t..t/t..t";t=t;}
+stamp en {
+  size = (10px, 4px);
+  rect ink_b { x = 1px; y = 0px; width = 2px; height = 1px; mirror = x; fill = b; }
+  rect ink_k { x = 0px; y = 1px; width = 1px; height = 3px; mirror = x; fill = k; }
+  dot ink_g { at = (1px, 1px); mirror = x; fill = g; }
+  rect ink_a { x = 2px; y = 1px; width = 1px; height = 2px; mirror = x; fill = a; }
+  rect ink_k_2 { x = 1px; y = 2px; width = 1px; height = 2px; mirror = x; fill = k; }
+  dot ink_k_3 { at = (2px, 3px); mirror = x; fill = k; }
+}
+stamp eb {
+  size = (10px, 4px);
+  rect ink_k { x = 0px; y = 3px; width = 3px; height = 1px; mirror = x; fill = k; }
+}
+stamp ea {
+  size = (10px, 4px);
+  rect ink_b { x = 0px; y = 0px; width = 2px; height = 1px; mirror = x; fill = b; }
+  rect ink_k { x = 0px; y = 1px; width = 1px; height = 3px; mirror = x; fill = k; }
+  dot ink_g { at = (1px, 1px); mirror = x; fill = g; }
+  rect ink_a { x = 2px; y = 1px; width = 1px; height = 2px; mirror = x; fill = a; }
+  dot ink_a_2 { at = (1px, 2px); mirror = x; fill = a; }
+  rect ink_k_2 { x = 1px; y = 3px; width = 2px; height = 1px; mirror = x; fill = k; }
+}
+stamp bt {
+  size = (4px, 2px);
+  rect ink_t { x = 0px; y = 0px; width = 1px; height = 2px; mirror = x; fill = t; }
+}
 chart pelvis box{fill=c;roughness=0.88;grain=none;pattern gradient{to=m;axis=y;space=local;soft=0.16;}pattern ao{strength=0.30;radius=0.9u;}}
 chart spine box{fill=c;roughness=0.88;grain=none;pattern gradient{to=m;axis=y;space=local;soft=0.16;}pattern ao{strength=0.30;radius=0.9u;}}
 chart chest box{fill=c;roughness=0.88;grain=none;pattern gradient{to=m;axis=y;space=local;soft=0.16;}pattern ao{strength=0.30;radius=0.9u;}}

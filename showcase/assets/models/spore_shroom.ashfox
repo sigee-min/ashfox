@@ -26,7 +26,10 @@ model spore_shroom {
         cap_red = (#7d2128, #bd353e, #eb656e); cap_deep = (#54151b, #85232b, #b3424a);
         spot_pale = (#b8ae99, #ede4d1, #fffcf5); eye = #241918;
       }
-      stamp shroom_face { pixels = ".ee..ee./.ee..ee."; e = eye; }
+      stamp shroom_face {
+        size = (8px, 2px);
+        rect eye { x = 1px; y = 0px; width = 2px; height = 2px; mirror = x; fill = eye; }
+      }
       chart base box { fill = cream_dark; roughness = 0.86; grain = soft; pattern border { paint = cream; width = 1px; edges = top; } }
       chart toe box { fill = cream_dark; roughness = 0.86; grain = soft; }
       chart collar box { fill = cream; roughness = 0.84; grain = soft; pattern border { paint = cream_dark; width = 1px; edges = bottom; } }

@@ -1,131 +1,39 @@
 import type { ProgramTextureStampDecl } from '../../../../project/program/syntax/contract';
 import { compareText } from '@ashfox/internal-contracts';
-import { readStampPixels } from './expressions';
+import { applyPrimitive, primitiveWork } from '../../../../textures/shape/mask';
+import { MAX_TEXTURE_WORK } from '../../../../textures/limits';
 import { readRole, type PaletteRole } from './palette';
 import type { TextureStamp, TextureStampCell } from './raster';
 import { propertyIssue, type TextureReporter } from './report';
-
-const MAX_STAMP_PIXELS = 16_384;
-
-const readStampRows = (
-  declaration: ProgramTextureStampDecl,
-  report: TextureReporter,
-): readonly string[] | null => {
-  const pixels = readStampPixels(declaration, report.path, propertyIssue(report));
-  if (pixels === null) return null;
-  const rows = pixels.split('/');
-  const width = rows[0]?.length ?? 0;
-  const validRows =
-    width >= 1 &&
-    rows.length >= 1 &&
-    width * rows.length <= MAX_STAMP_PIXELS &&
-    rows.every((row) => row.length === width && /^[.a-z0-9]+$/u.test(row));
-  if (!validRows) {
-    report.report(
-      declaration.span,
-      'asset.texture.invalid-stamp',
-      'Stamp pixels must be bounded equal-width rows using dot or lowercase symbols.',
-    );
-    return null;
-  }
-  return rows;
-};
-
-const readStampMappings = (
-  declaration: ProgramTextureStampDecl,
-  palette: ReadonlyMap<string, PaletteRole>,
-  report: TextureReporter,
-): ReadonlyMap<string, string> | null => {
-  const mappings = new Map<string, string>();
-  let valid = true;
-  for (const entry of declaration.properties) {
-    if (entry.name === 'pixels') continue;
-    if (!/^[a-z0-9]$/u.test(entry.name) || mappings.has(entry.name)) {
-      report.report(
-        entry.span,
-        'asset.texture.invalid-stamp',
-        'Stamp mappings require one unique lowercase symbol.',
-      );
-      valid = false;
-      continue;
-    }
-    const role = readRole(
-      entry.value,
-      palette,
-      false,
-      report.path,
-      propertyIssue(report),
-      declaration.span,
-    );
-    if (role === null) valid = false;
-    else mappings.set(entry.name, role.name);
-  }
-  return valid ? mappings : null;
-};
-
-const validateStampSymbols = (
-  rows: readonly string[],
-  mappings: ReadonlyMap<string, string>,
-  declaration: ProgramTextureStampDecl,
-  report: TextureReporter,
-): boolean => {
-  let valid = true;
-  const symbols = new Set<string>([...rows.join('')].filter((symbol) => symbol !== '.'));
-  for (const symbol of symbols) {
-    if (!mappings.has(symbol)) {
-      report.report(
-        declaration.span,
-        'asset.texture.invalid-stamp',
-        'Stamp symbol "' + symbol + '" has no palette mapping.',
-      );
-      valid = false;
-    }
-  }
-  for (const symbol of mappings.keys()) {
-    if (!symbols.has(symbol)) {
-      report.report(
-        declaration.span,
-        'asset.texture.invalid-stamp',
-        'Stamp mapping "' + symbol + '" is unused.',
-      );
-      valid = false;
-    }
-  }
-  return valid;
-};
-
-const buildStampCells = (
-  rows: readonly string[],
-  mappings: ReadonlyMap<string, string>,
-): readonly (TextureStampCell | null)[] =>
-  Object.freeze(
-    rows.flatMap((row) =>
-      [...row].map((symbol) =>
-        symbol === '.' ? null : Object.freeze({ role: mappings.get(symbol)! }),
-      ),
-    ),
-  );
 
 const prepareStamp = (
   declaration: ProgramTextureStampDecl,
   palette: ReadonlyMap<string, PaletteRole>,
   report: TextureReporter,
 ): TextureStamp | null => {
-  const rows = readStampRows(declaration, report);
-  if (rows === null) return null;
-  const mappings = readStampMappings(declaration, palette, report);
-  if (mappings === null) return null;
-  if (!validateStampSymbols(rows, mappings, declaration, report)) return null;
-  return Object.freeze({
-    id: declaration.id,
-    width: rows[0]!.length,
-    height: rows.length,
-    cells: buildStampCells(rows, mappings),
-    span: declaration.span,
-  });
+  const { source, span, id } = declaration;
+  const invalid = (message: string) => {
+    report.report(span, 'asset.texture.invalid-stamp', message);
+    return null;
+  };
+  if (source.kind !== 'inline') return invalid('Unresolved stamp definition.');
+  const { width, height, layers } = source;
+  const work = layers.reduce((sum, { primitive }) => sum + primitiveWork(primitive), 0);
+  if (width * height * work > MAX_TEXTURE_WORK)
+    return invalid('Stamp exceeds the texture sampling budget.');
+  const cells = Array<TextureStampCell | null>(width * height).fill(null);
+  for (const { primitive, fill } of layers) {
+    const role = readRole(fill, palette, false, report.path, propertyIssue(report), span);
+    if (!role) return null;
+    const cell = Object.freeze({ role: role.name });
+    const hit = applyPrimitive(primitive, cells, cell, null, width, height, 1);
+    if (!hit) return invalid('Stamp layer ' + primitive.id + ' covers no texels.');
+  }
+  if (!cells.some(Boolean)) return invalid('Stamp covers no texels.');
+  return Object.freeze({ id, width, height, cells: Object.freeze(cells), span });
 };
 
-/** Prepare and validate declared texture stamps against palette mappings. */
+/** Prepare and validate declared texture stamps against palette roles. */
 export const prepareStamps = (
   declarations: readonly ProgramTextureStampDecl[],
   palette: ReadonlyMap<string, PaletteRole>,

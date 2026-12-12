@@ -65,7 +65,11 @@ model wall_lantern {
         amber = (#bb7832, #e8a650, #ffd58c);
         flame = (#e8a650, #ffd58c, #fffbe6);
       }
-      stamp flame_heart { pixels = ".ff./ffff/ffff/.ff."; f = flame; }
+      stamp flame_heart {
+        size = (4px, 4px);
+        rect flame { x = 1px; y = 0px; width = 2px; height = 4px; fill = flame; }
+        rect flame_2 { x = 0px; y = 1px; width = 1px; height = 2px; mirror = x; fill = flame; }
+      }
       chart core box {
         fill = amber; roughness = 0.16; metallic = 0.0; grain = soft;
         pattern gradient { from = amber; to = flame; axis = y; space = local; soft = 0.2; }

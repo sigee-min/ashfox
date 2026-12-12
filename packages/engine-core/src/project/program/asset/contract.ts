@@ -317,6 +317,15 @@ export interface AssetDesignDecl {
   readonly span: SourceSpan;
 }
 
+export interface AssetStampDecl {
+  readonly kind: 'stamp';
+  readonly exported: boolean;
+  readonly id: string;
+  readonly parameters: readonly string[];
+  readonly body: import('../syntax/contract').StampBody;
+  readonly span: SourceSpan;
+}
+
 export interface AssetMaskDecl {
   readonly kind: 'mask';
   readonly exported: boolean;
@@ -325,6 +334,7 @@ export interface AssetMaskDecl {
   readonly span: SourceSpan;
 }
 export type AssetDeclaration =
+  | AssetStampDecl
   | AssetMaskDecl
   | AssetDesignDecl
   | AssetSocketContractDecl

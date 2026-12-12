@@ -48,10 +48,31 @@ model sellsword_board {
         brass = (metal.MetalParams.gold_shadow, metal.MetalParams.gold_base, metal.MetalParams.gold_light);
         crest = (medpal.HeraldryBanner.crimson_shadow, medpal.HeraldryBanner.crimson_base, medpal.HeraldryBanner.crimson_light);
       }
-      stamp wax_seal { pixels = ".ww./wddw/wddw/.ww."; w = wax; d = crest; }
-      stamp signature { pixels = "k.kk.k/.k..k."; k = ink; }
-      stamp swords { pixels = "s....s/.s..s./..ss../..ss../.g..g./g....g"; s = iron; g = brass; }
-      stamp coin_slot { pixels = "bbbb/b..b/bbbb"; b = void; }
+      stamp wax_seal {
+        size = (4px, 4px);
+        rect wax { x = 1px; y = 0px; width = 2px; height = 1px; mirror = y; fill = wax; }
+        rect wax_2 { x = 0px; y = 1px; width = 1px; height = 2px; mirror = x; fill = wax; }
+        rect crest { x = 1px; y = 1px; width = 2px; height = 2px; fill = crest; }
+      }
+      stamp signature {
+        size = (6px, 2px);
+        dot ink { at = (0px, 0px); mirror = x; fill = ink; }
+        rect ink_2 { x = 2px; y = 0px; width = 2px; height = 1px; fill = ink; }
+        dot ink_3 { at = (1px, 1px); mirror = x; fill = ink; }
+      }
+      stamp swords {
+        size = (6px, 6px);
+        dot iron { at = (0px, 0px); mirror = x; fill = iron; }
+        dot iron_2 { at = (1px, 1px); mirror = x; fill = iron; }
+        rect iron_3 { x = 2px; y = 2px; width = 2px; height = 2px; fill = iron; }
+        dot brass { at = (1px, 4px); mirror = x; fill = brass; }
+        dot brass_2 { at = (0px, 5px); mirror = x; fill = brass; }
+      }
+      stamp coin_slot {
+        size = (4px, 3px);
+        rect void { x = 0px; y = 0px; width = 4px; height = 1px; mirror = y; fill = void; }
+        dot void_2 { at = (0px, 1px); mirror = x; fill = void; }
+      }
 
       chart post box { fill = oak; roughness = 0.80; grain = wood; pattern gradient { from = walnut; to = oak; axis = y; space = model; soft = 0.3; } pattern stripe { paint = walnut; axis = y; period = 5px; width = 1px; } pattern ao { strength = 0.4; radius = 0.7u; } }
       chart brace box { fill = walnut; roughness = 0.82; grain = wood; pattern border { paint = oak; width = 1px; edges = sides; } pattern ao { strength = 0.35; radius = 0.6u; } }

@@ -1,8 +1,4 @@
-import type {
-  ProgramExpr,
-  ProgramProperty,
-  ProgramTextureStampDecl,
-} from '../../../../project/program/syntax/contract';
+import type { ProgramExpr, ProgramProperty } from '../../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../../project/source/contract';
 import {
   type AssetExpectedType,
@@ -281,23 +277,4 @@ export const readTexelVector = (
     result.push(converted);
   }
   return Object.freeze(result);
-};
-
-export const readStampPixels = (
-  declaration: ProgramTextureStampDecl,
-  path: string,
-  issue: AssetTextureIssue,
-): string | null => {
-  const entries = declaration.properties.filter((entry) => entry.name === 'pixels');
-  if (entries.length !== 1 || entries[0] === undefined || entries[0].value.kind !== 'string') {
-    safeIssue(
-      issue,
-      path,
-      declaration.span,
-      'asset.texture.invalid-string',
-      'Stamp requires exactly one pixels string.',
-    );
-    return null;
-  }
-  return entries[0].value.value;
 };

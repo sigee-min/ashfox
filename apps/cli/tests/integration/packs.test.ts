@@ -30,7 +30,7 @@ model rune_bricks {
     texture atlas {
       density = 1; background = bg; background_alpha = 255;
       palette { bg = #181a1f; base = (#555963, #777c88, #999faa); dark = (#32353d, #484c57, #616673); rune = #48d1ff; }
-      stamp glyph { pixels = ".rr./r..r/r..r/.rr."; r = rune; }
+      stamp glyph { size = (4px, 4px); rect rune { x = 1px; y = 0px; width = 2px; height = 1px; mirror = y; fill = rune; } rect rune_2 { x = 0px; y = 1px; width = 1px; height = 2px; mirror = x; fill = rune; } }
       chart block box { fill = base; roughness = 0.85; grain = soft; pattern gradient { to = dark; axis = y; space = local; soft = 0.25; } pattern border { paint = dark; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 1u; } face north { stamp glyph { at = (6px, 6px); protect = true; } } }
     }
   }

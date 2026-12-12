@@ -1,9 +1,11 @@
+import { readStampBody, readParameters } from '../syntax/stamp';
 import { readMask, readMaskShapes } from '../syntax/mask';
 import type { ProgramTextureDecl, ProgramTextureStatement } from '../syntax/contract';
 import { parseProgramTextureStatement } from '../syntax/texture';
 import type { ProgramTextureReader } from '../syntax/shared';
 import { docsHint, formatDidYouMean } from '../../source/suggest';
 import type {
+  AssetStampDecl,
   AssetMaskDecl,
   AssetChartAbiDecl,
   AssetPropertyDecl,
@@ -27,7 +29,7 @@ const textureReader = (reader: AssetReader): ProgramTextureReader => ({
   mask() {
     return readMask(this);
   },
-  qualified: () => reader.qualified('Expected mask name.'),
+  qualified: () => reader.qualified('Expected texture resource name.'),
   current: () => reader.current(),
   take: () => reader.take(),
   checkWord: (value) => reader.checkWord(value),
@@ -44,6 +46,22 @@ const textureReader = (reader: AssetReader): ProgramTextureReader => ({
   blockEnd: () => reader.blockEnd(),
   property: () => readProperty(reader),
 });
+
+export const parseStamp = (reader: AssetReader, exported: boolean): AssetStampDecl => {
+  const start = reader.take();
+  const id = reader.id('Expected stamp name.');
+  const texture = textureReader(reader);
+  const parameters = readParameters(texture);
+  const body = readStampBody(texture);
+  return Object.freeze({
+    kind: 'stamp',
+    exported,
+    id: id.value,
+    parameters,
+    body,
+    span: join(start.span, reader.blockEnd()),
+  });
+};
 
 export const parseMask = (reader: AssetReader, exported: boolean): AssetMaskDecl => {
   const start = reader.take();

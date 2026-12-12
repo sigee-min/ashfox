@@ -28,10 +28,33 @@ module goblin_archer_skins {
         pupil=#1c1610;
         aim_red=#c8402e;
       }
-      stamp hunter_eyes { pixels="dddd..dddd/.kyk..kyk."; d=skin_dark; k=pupil; y=eye; }
-      stamp hunter_lids { pixels="dddd..dddd/.kkk..kkk."; d=skin_dark; k=pupil; }
-      stamp hunter_aim { pixels="ddd....ddd/.kyk..kyk./..rr..rr.."; d=skin_dark; k=pupil; y=eye; r=aim_red; }
-      stamp fletch_band { pixels="tt..tt../..bb..bb/tt..tt.."; t=teal; b=bone; }
+      stamp hunter_eyes {
+        size = (10px, 2px);
+        rect skin_dark { x = 0px; y = 0px; width = 4px; height = 1px; mirror = x; fill = skin_dark; }
+        dot pupil { at = (1px, 1px); mirror = x; fill = pupil; }
+        dot eye { at = (2px, 1px); mirror = x; fill = eye; }
+        dot pupil_2 { at = (3px, 1px); mirror = x; fill = pupil; }
+      }
+      stamp hunter_lids {
+        size = (10px, 2px);
+        rect skin_dark { x = 0px; y = 0px; width = 4px; height = 1px; mirror = x; fill = skin_dark; }
+        rect pupil { x = 1px; y = 1px; width = 3px; height = 1px; mirror = x; fill = pupil; }
+      }
+      stamp hunter_aim {
+        size = (10px, 3px);
+        rect skin_dark { x = 0px; y = 0px; width = 3px; height = 1px; mirror = x; fill = skin_dark; }
+        dot pupil { at = (1px, 1px); mirror = x; fill = pupil; }
+        dot eye { at = (2px, 1px); mirror = x; fill = eye; }
+        dot pupil_2 { at = (3px, 1px); mirror = x; fill = pupil; }
+        rect aim_red { x = 2px; y = 2px; width = 2px; height = 1px; mirror = x; fill = aim_red; }
+      }
+      stamp fletch_band {
+        size = (8px, 3px);
+        rect teal { x = 0px; y = 0px; width = 2px; height = 1px; mirror = y; fill = teal; }
+        rect teal_2 { x = 4px; y = 0px; width = 2px; height = 1px; mirror = y; fill = teal; }
+        rect bone { x = 2px; y = 1px; width = 2px; height = 1px; fill = bone; }
+        rect bone_2 { x = 6px; y = 1px; width = 2px; height = 1px; fill = bone; }
+      }
       chart torso box { fill=jerkin; roughness=0.82; grain=cloth; pattern gradient { to=jerkin_dark; axis=y; space=local; soft=0.25; } pattern ao { strength=0.5; radius=0.9u; } face north { stamp fletch_band { at=(1px,3px); protect=true; } } }
       chart pelvis box { fill=hide; roughness=0.84; grain=clustered; pattern border { paint=hide_dark; width=1px; edges=top; } pattern ao { strength=0.35; radius=0.6u; } }
       chart head box { fill=skin; roughness=0.76; grain=soft; pattern gradient { to=skin_dark; axis=y; space=local; soft=0.2; } pattern ao { strength=0.42; radius=0.8u; } }
@@ -121,7 +144,12 @@ module goblin_archer_skins {
         teal=(#1f4446,#336c6c,#5aa2a0);
         teal_dark=(#16302f,#244c4c,#3c7272);
       }
-      stamp quiver_tally { pixels="b.b.b/...../b.b.b"; b=bone; }
+      stamp quiver_tally {
+        size = (5px, 3px);
+        dot bone { at = (0px, 0px); mirror = y; fill = bone; }
+        dot bone_2 { at = (2px, 0px); mirror = y; fill = bone; }
+        dot bone_3 { at = (4px, 0px); mirror = y; fill = bone; }
+      }
       chart quiver box { fill=hide; roughness=0.8; grain=clustered; pattern gradient { to=hide_dark; axis=y; space=local; soft=0.3; } pattern ao { strength=0.4; radius=0.6u; } face south { stamp quiver_tally { at=(2px,6px); protect=true; } } }
       chart quiver_rim box { fill=bone; roughness=0.5; grain=none; pattern border { paint=hide_dark; width=1px; edges=all; } }
       chart shaft box { fill=hide_dark; roughness=0.74; grain=wood; }

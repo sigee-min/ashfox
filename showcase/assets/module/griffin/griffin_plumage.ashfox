@@ -1,5 +1,6 @@
 ashfox 1
 module griffin_plumage {
+  import "std/model/face/expressions" as details;
   export surface contract GriffinPlumage {
     chart haunch box { coverage = opaque; }
     chart chest box { coverage = opaque; }
@@ -50,10 +51,30 @@ module griffin_plumage {
         brow = #665848;
         gleam = #58dec8;
       }
-      stamp eye_neutral { pixels = "bbbbbb/bbbbbb/eeeeee/eeggee"; b = brow; e = eye; g = gleam; }
-      stamp eye_blink { pixels = "....../....../....../kkkkkk"; k = eye; }
-      stamp eye_screech { pixels = "bbbbbb/.bbbb./gggggg/eeggee"; b = brow; e = eye; g = gleam; }
-      stamp breast_crest { pixels = "gggggg/.gggg./.mggm./..mm.."; g = gold; m = ivory_mid; }
+      stamp eye_neutral {
+        size = (6px, 4px);
+        rect brow { x = 0px; y = 0px; width = 6px; height = 2px; fill = brow; }
+        rect eye { x = 0px; y = 2px; width = 2px; height = 2px; mirror = x; fill = eye; }
+        rect eye_2 { x = 2px; y = 2px; width = 2px; height = 1px; fill = eye; }
+        rect gleam { x = 2px; y = 3px; width = 2px; height = 1px; fill = gleam; }
+      }
+      stamp eye_blink = details.bird_blink(eye);
+      stamp eye_screech {
+        size = (6px, 4px);
+        rect brow { x = 0px; y = 0px; width = 6px; height = 1px; fill = brow; }
+        rect brow_2 { x = 1px; y = 1px; width = 4px; height = 1px; fill = brow; }
+        rect gleam { x = 0px; y = 2px; width = 6px; height = 1px; fill = gleam; }
+        rect eye { x = 0px; y = 3px; width = 2px; height = 1px; mirror = x; fill = eye; }
+        rect gleam_2 { x = 2px; y = 3px; width = 2px; height = 1px; fill = gleam; }
+      }
+      stamp breast_crest {
+        size = (6px, 4px);
+        rect gold { x = 0px; y = 0px; width = 6px; height = 1px; fill = gold; }
+        rect gold_2 { x = 1px; y = 1px; width = 4px; height = 1px; fill = gold; }
+        dot ivory_mid { at = (1px, 2px); mirror = x; fill = ivory_mid; }
+        rect gold_3 { x = 2px; y = 2px; width = 2px; height = 1px; fill = gold; }
+        rect ivory_mid_2 { x = 2px; y = 3px; width = 2px; height = 1px; fill = ivory_mid; }
+      }
 
       chart haunch box { fill = gold; roughness = 0.72; metallic = 0.12; grain = soft; pattern gradient { from = gold_deep; to = gold; axis = y; space = model; soft = 0.12; } pattern ao { strength = 0.35; radius = 0.7u; } }
       chart chest box { fill = ivory; roughness = 0.78; grain = soft; pattern gradient { from = ivory_mid; to = ivory; axis = y; space = local; soft = 0.12; } pattern border { paint = ivory_mid; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.7u; } }

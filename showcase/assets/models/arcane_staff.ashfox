@@ -21,7 +21,12 @@ model arcane_staff {
         amethyst = (crystal.CrystalParams.amethyst_shadow, crystal.CrystalParams.amethyst_base, crystal.CrystalParams.amethyst_light);
         arcane_glow = (#7c3aed, #a78bfa, #e9d5ff);
       }
-      stamp rune_band { pixels = ".g.g/.ggg/.g.g"; g = gold; }
+      stamp rune_band {
+        size = (4px, 3px);
+        rect gold { x = 1px; y = 0px; width = 1px; height = 3px; fill = gold; }
+        rect gold_2 { x = 3px; y = 0px; width = 1px; height = 3px; fill = gold; }
+        dot gold_3 { at = (2px, 1px); fill = gold; }
+      }
       chart shaft box { fill = ebony; roughness = 0.62; grain = wood; pattern stripe { paint = gold; axis = z; period = 8px; width = 1px; } pattern ao { strength = 0.30; radius = 0.4u; } }
       chart wrap box { fill = amethyst; roughness = 0.72; grain = cloth; pattern border { paint = gold; width = 1px; edges = all; } pattern ao { strength = 0.28; radius = 0.4u; } }
       chart ferrule box { fill = gold; roughness = 0.24; metallic = 0.90; grain = brushed; pattern border { paint = arcane_glow; width = 1px; edges = all; } pattern ao { strength = 0.22; radius = 0.4u; } }

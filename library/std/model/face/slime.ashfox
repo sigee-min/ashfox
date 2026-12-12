@@ -24,26 +24,32 @@ module slime {
         blush = #eb8e9c;
       }
       stamp face_neutral {
-        pixels = "eee....eee/wge....egw/eee....eee/b........b";
-        e = eye;
-        w = glint;
-        g = eye;
-        b = blush;
+        size = (10px, 4px);
+        rect eye { x = 0px; y = 0px; width = 3px; height = 1px; mirror = x; fill = eye; }
+        dot glint { at = (0px, 1px); mirror = x; fill = glint; }
+        rect eye_2 { x = 1px; y = 1px; width = 2px; height = 2px; mirror = x; fill = eye; }
+        dot eye_3 { at = (0px, 2px); mirror = x; fill = eye; }
+        dot blush { at = (0px, 3px); mirror = x; fill = blush; }
       }
       stamp face_blink {
-        pixels = "........../.ee....ee./b........b";
-        e = eye;
-        b = blush;
+        size = (10px, 3px);
+        rect eye { x = 1px; y = 1px; width = 2px; height = 1px; mirror = x; fill = eye; }
+        dot blush { at = (0px, 2px); mirror = x; fill = blush; }
       }
       stamp face_fierce {
-        pixels = "dd......dd/.ew....we./.ee....ee.";
-        d = deep;
-        e = eye;
-        w = glint;
+        size = (10px, 3px);
+        rect deep { x = 0px; y = 0px; width = 2px; height = 1px; mirror = x; fill = deep; }
+        rect eye { x = 1px; y = 1px; width = 1px; height = 2px; mirror = x; fill = eye; }
+        dot glint { at = (2px, 1px); mirror = x; fill = glint; }
+        dot eye_2 { at = (2px, 2px); mirror = x; fill = eye; }
       }
       stamp face_hurt {
-        pixels = ".e.e..e.e./..e....e../.e.e..e.e.";
-        e = eye;
+        size = (10px, 3px);
+        dot eye { at = (1px, 0px); mirror = y; fill = eye; }
+        dot eye_2 { at = (3px, 0px); mirror = y; fill = eye; }
+        dot eye_3 { at = (6px, 0px); mirror = y; fill = eye; }
+        dot eye_4 { at = (8px, 0px); mirror = y; fill = eye; }
+        dot eye_5 { at = (2px, 1px); mirror = x; fill = eye; }
       }
       chart neutral flat {
         mask {

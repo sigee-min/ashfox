@@ -34,10 +34,26 @@ export interface ProgramTextureTone {
   readonly span: SourceSpan;
 }
 
+export interface StampLayer {
+  readonly primitive: import('../../../textures/shape/contract').MaskPrimitive;
+  readonly fill: import('./shared').ProgramNameExpr;
+}
+export interface StampBody {
+  readonly kind: 'inline';
+  readonly width: number;
+  readonly height: number;
+  readonly layers: readonly StampLayer[];
+}
 export interface ProgramTextureStampDecl {
   readonly kind: 'stamp-decl';
   readonly id: string;
-  readonly properties: readonly ProgramProperty[];
+  readonly source:
+    | StampBody
+    | {
+        readonly kind: 'reference';
+        readonly target: import('./shared').AssetQualifiedName;
+        readonly args: readonly import('./shared').ProgramNameExpr[];
+      };
   readonly span: SourceSpan;
 }
 

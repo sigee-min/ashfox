@@ -13,7 +13,11 @@ module merc_skins {
     texture atlas {
       density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
       palette { void = #1c1d20; steel = (#6e7884, metal.MetalParams.iron_base, metal.MetalParams.iron_light); steel_dark = (#555e69, #7d8794, #aab4c0); brass = (#8a6a2c, #c09a4a, #e8cc84); hide = (#3a2416, #5e3b24, #865a3a); }
-      stamp brass_pins { pixels = "p...p...p"; p = brass; }
+      stamp brass_pins {
+        size = (9px, 1px);
+        dot brass { at = (0px, 0px); mirror = x; fill = brass; }
+        dot brass_2 { at = (4px, 0px); fill = brass; }
+      }
       chart dome box { fill = steel; roughness = 0.28; metallic = 0.86; grain = brushed; pattern gradient { to = steel_dark; axis = y; space = local; soft = 0.45; } pattern ao { strength = 0.3; radius = 0.6u; } }
       chart crest box { fill = steel_dark; roughness = 0.30; metallic = 0.84; grain = brushed; pattern ao { strength = 0.24; radius = 0.4u; } }
       chart visor box { fill = steel; roughness = 0.30; metallic = 0.84; grain = brushed; pattern border { paint = brass; width = 1px; edges = bottom; } pattern ao { strength = 0.24; radius = 0.4u; } face north { stamp brass_pins { at = (6px, 1px); protect = true; } } }
@@ -41,7 +45,11 @@ module merc_skins {
     texture atlas {
       density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
       palette { void = #1c1d20; steel = (#6e7884, metal.MetalParams.iron_base, metal.MetalParams.iron_light); mustard = (#7a5a18, #b08a2a, #d8b452); brig = (#4a1520, #7a2433, #a8435a); brass = (#8a6a2c, #c09a4a, #e8cc84); hide = (#3a2416, #5e3b24, #865a3a); }
-      stamp sash_fringe { pixels = "b.b/.b."; b = brass; }
+      stamp sash_fringe {
+        size = (3px, 2px);
+        dot brass { at = (0px, 0px); mirror = x; fill = brass; }
+        dot brass_2 { at = (1px, 1px); fill = brass; }
+      }
       chart gorget box { fill = steel; roughness = 0.28; metallic = 0.86; grain = brushed; pattern border { paint = brass; width = 1px; edges = top; } pattern ao { strength = 0.24; radius = 0.4u; } }
       chart sash box { fill = mustard; roughness = 0.90; grain = cloth; pattern stripe { paint = brig; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.24; radius = 0.4u; } face north { stamp sash_fringe { at = (0px, 0px); protect = true; } } }
       chart fauld box { fill = steel; roughness = 0.30; metallic = 0.84; grain = brushed; pattern stripe { paint = brass; axis = y; period = 2px; width = 1px; } pattern ao { strength = 0.24; radius = 0.4u; } }

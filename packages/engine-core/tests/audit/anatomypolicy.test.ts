@@ -187,7 +187,7 @@ model main {
         trim = (#2c323b, #454d59, #667282);
         eye = #f0d050;
       }
-      stamp eyes { pixels = "ee....ee/ee....ee"; e = eye; }
+      stamp eyes { size = (8px, 2px); rect eye { x = 0px; y = 0px; width = 2px; height = 2px; mirror = x; fill = eye; } }
       chart base box { fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }
       chart skull box { fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }
       ${opts.headExtra ? 'chart muzzle box { fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }' : ''}

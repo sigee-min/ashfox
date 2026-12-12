@@ -27,7 +27,7 @@ const numeric = (
   return Number(value.numerator) / Number(value.denominator);
 };
 
-const pair = (reader: Reader, value: ProgramExpr): Point => {
+export const pair = (reader: Reader, value: ProgramExpr): Point => {
   if (value.kind !== 'vector' || value.values.length !== 2)
     return invalid(reader, 'Expected two mask coordinates in px.');
   return [numeric(reader, value.values[0]!, 'texel'), numeric(reader, value.values[1]!, 'texel')];
@@ -89,19 +89,27 @@ const recordFor = (reader: Reader, kind: string, fields: Map<string, ProgramExpr
   for (const [key, value] of fields) {
     if (!SHAPE_KEYS_BY_KIND[type]?.includes(key))
       invalid(reader, 'Unexpected ' + kind + ' property ' + key);
-    record[key] =
-      key === 'from' || key === 'to' ? pair(reader, value) : fieldValue(reader, key, value);
+    record[key] = ['from', 'to', 'at'].includes(key)
+      ? pair(reader, value)
+      : fieldValue(reader, key, value);
   }
   return normalizeShapeBlock(type, record, (expected, actual) =>
     invalid(reader, 'Expected ' + expected + ', got ' + actual),
   );
 };
 
-const shape = (reader: Reader): MaskPrimitive => {
+export const readPrimitive = (
+  reader: Reader,
+  takeFill?: (fill: ProgramExpr | undefined) => void,
+): MaskPrimitive => {
   const kind = reader.word('Expected a mask primitive.');
   if (!MASK_KINDS.has(kind)) return invalid(reader, 'Unknown mask primitive ' + kind);
   const id = reader.name('Expected a mask shape name.');
   const { fields, count, step } = properties(reader);
+  if (takeFill) {
+    takeFill(fields.get('fill'));
+    fields.delete('fill');
+  }
   const mode = option(reader, fields, 'mode', 'add');
   const mirror = option(reader, fields, 'mirror', '');
   if (mode !== 'add' && mode !== 'subtract' && mode !== 'intersect')
@@ -127,7 +135,7 @@ const shape = (reader: Reader): MaskPrimitive => {
 export const readMaskShapes = (reader: Reader): readonly MaskPrimitive[] => {
   const names = new Set<string>();
   const shapes = reader.block(() => {
-    const entry = shape(reader);
+    const entry = readPrimitive(reader);
     if (names.has(entry.id)) invalid(reader, 'Duplicate mask shape ' + entry.id);
     names.add(entry.id);
     return entry;

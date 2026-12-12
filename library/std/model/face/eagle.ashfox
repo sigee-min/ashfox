@@ -1,5 +1,6 @@
 ashfox 1
 module eagle {
+  import "std/model/face/expressions" as details;
   export surface contract EagleFaceSurface {
     chart neutral flat { coverage = binary; }
     chart blink flat { coverage = binary; }
@@ -25,27 +26,31 @@ module eagle {
         hurt_red = #b8443c;
       }
       stamp eye_neutral {
-        pixels = "bbbbbb/bbbbbb/eeeeee/eeegge";
-        b = brow;
-        e = eye;
-        g = gleam;
+        size = (6px, 4px);
+        rect brow { x = 0px; y = 0px; width = 6px; height = 2px; fill = brow; }
+        rect eye { x = 0px; y = 2px; width = 6px; height = 1px; fill = eye; }
+        rect eye_2 { x = 0px; y = 3px; width = 3px; height = 1px; fill = eye; }
+        rect gleam { x = 3px; y = 3px; width = 2px; height = 1px; fill = gleam; }
+        dot eye_3 { at = (5px, 3px); fill = eye; }
       }
-      stamp eye_blink {
-        pixels = "....../....../....../eeeeee";
-        e = eye;
-      }
+      stamp eye_blink = details.bird_blink(eye);
       stamp eye_fierce {
-        pixels = "bbbb../.bbbbb/ggggge/eeegge";
-        b = brow;
-        e = eye;
-        g = gleam;
+        size = (6px, 4px);
+        rect brow { x = 0px; y = 0px; width = 4px; height = 1px; fill = brow; }
+        rect brow_2 { x = 1px; y = 1px; width = 5px; height = 1px; fill = brow; }
+        rect gleam { x = 0px; y = 2px; width = 5px; height = 1px; fill = gleam; }
+        rect eye { x = 5px; y = 2px; width = 1px; height = 2px; fill = eye; }
+        rect eye_2 { x = 0px; y = 3px; width = 3px; height = 1px; fill = eye; }
+        rect gleam_2 { x = 3px; y = 3px; width = 2px; height = 1px; fill = gleam; }
       }
       stamp eye_hurt {
-        pixels = ".bbbb./bbbbbb/rrerrr/mmmmmm";
-        b = brow;
-        e = eye;
-        r = hurt_red;
-        m = ivory_mid;
+        size = (6px, 4px);
+        rect brow { x = 1px; y = 0px; width = 4px; height = 2px; fill = brow; }
+        dot brow_2 { at = (0px, 1px); mirror = x; fill = brow; }
+        rect hurt_red { x = 0px; y = 2px; width = 2px; height = 1px; mirror = x; fill = hurt_red; }
+        dot eye { at = (2px, 2px); fill = eye; }
+        dot hurt_red_2 { at = (3px, 2px); fill = hurt_red; }
+        rect ivory_mid { x = 0px; y = 3px; width = 6px; height = 1px; fill = ivory_mid; }
       }
       chart neutral flat {
         mask {

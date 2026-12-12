@@ -24,10 +24,31 @@ module goblin_shaman_skins {
         glow=#9cff6a;
         pit=#0e140a;
       }
-      stamp spirit_eyes { pixels="oo....oo/.gg..gg./.pp..pp."; o=ochre; g=glow; p=pit; }
-      stamp spirit_trance { pixels="oo....oo/.oo..oo./.gg..gg."; o=ochre; g=glow; }
-      stamp spirit_howl { pixels="o......o/.gg..gg./..pppp../..p..p.."; o=ochre; g=glow; p=pit; }
-      stamp hand_sigil { pixels="w.w/.w./w.w"; w=bone; }
+      stamp spirit_eyes {
+        size = (8px, 3px);
+        rect ochre { x = 0px; y = 0px; width = 2px; height = 1px; mirror = x; fill = ochre; }
+        rect glow { x = 1px; y = 1px; width = 2px; height = 1px; mirror = x; fill = glow; }
+        rect pit { x = 1px; y = 2px; width = 2px; height = 1px; mirror = x; fill = pit; }
+      }
+      stamp spirit_trance {
+        size = (8px, 3px);
+        rect ochre { x = 0px; y = 0px; width = 2px; height = 1px; mirror = x; fill = ochre; }
+        rect ochre_2 { x = 1px; y = 1px; width = 2px; height = 1px; mirror = x; fill = ochre; }
+        rect glow { x = 1px; y = 2px; width = 2px; height = 1px; mirror = x; fill = glow; }
+      }
+      stamp spirit_howl {
+        size = (8px, 4px);
+        dot ochre { at = (0px, 0px); mirror = x; fill = ochre; }
+        rect glow { x = 1px; y = 1px; width = 2px; height = 1px; mirror = x; fill = glow; }
+        rect pit { x = 2px; y = 2px; width = 4px; height = 1px; fill = pit; }
+        dot pit_2 { at = (2px, 3px); mirror = x; fill = pit; }
+      }
+      stamp hand_sigil {
+        size = (3px, 3px);
+        dot bone { at = (0px, 0px); mirror = y; fill = bone; }
+        dot bone_2 { at = (2px, 0px); mirror = y; fill = bone; }
+        dot bone_3 { at = (1px, 1px); fill = bone; }
+      }
       chart torso box  {
         fill=robe;
         roughness=0.88;
@@ -105,7 +126,12 @@ module goblin_shaman_skins {
         woad=(#2c2448,#4a3c78,#7464aa);
         hide=(wood.WoodParams.oak_shadow,wood.WoodParams.oak_base,wood.WoodParams.oak_light);
       }
-      stamp mask_eye { pixels="w.w/.s./w.w"; w=raven; s=scarlet; }
+      stamp mask_eye {
+        size = (3px, 3px);
+        dot raven { at = (0px, 0px); mirror = y; fill = raven; }
+        dot raven_2 { at = (2px, 0px); mirror = y; fill = raven; }
+        dot scarlet { at = (1px, 1px); fill = scarlet; }
+      }
       chart mask box { fill=bone; roughness=0.5; grain=none; pattern gradient { to=bone_old; axis=y; space=local; soft=0.3; } pattern border { paint=woad; width=1px; edges=bottom; } pattern ao { strength=0.35; radius=0.5u; } face north { stamp mask_eye { at=(7px,0px); protect=true; } } }
       chart cheek box { fill=bone_old; roughness=0.52; grain=none; pattern stripe { paint=scarlet; axis=y; period=3px; width=1px; } }
       chart horn box { fill=bone; roughness=0.46; grain=none; pattern gradient { to=raven; axis=y; space=local; soft=0.45; } }
@@ -133,8 +159,16 @@ module goblin_shaman_skins {
         raven=(#121216,#262632,#444458);
         socket=#120a08;
       }
-      stamp skull_sockets { pixels="ss..ss/ss..ss"; s=socket; }
-      stamp jaw_teeth { pixels="b.b.b."; b=bone; }
+      stamp skull_sockets {
+        size = (6px, 2px);
+        rect socket { x = 0px; y = 0px; width = 2px; height = 2px; mirror = x; fill = socket; }
+      }
+      stamp jaw_teeth {
+        size = (6px, 1px);
+        dot bone { at = (0px, 0px); fill = bone; }
+        dot bone_2 { at = (2px, 0px); fill = bone; }
+        dot bone_3 { at = (4px, 0px); fill = bone; }
+      }
       chart haft box { fill=driftwood; roughness=0.74; grain=wood; pattern stripe { paint=sinew; axis=y; period=7px; width=1px; } }
       chart collar box { fill=sinew; roughness=0.86; grain=cloth; pattern border { paint=bone; width=1px; edges=all; } }
       chart skull box { fill=bone; roughness=0.48; grain=none; pattern gradient { to=bone_old; axis=y; space=local; soft=0.35; } pattern ao { strength=0.4; radius=0.6u; } face north { stamp skull_sockets { at=(1px,1px); protect=true; } } }

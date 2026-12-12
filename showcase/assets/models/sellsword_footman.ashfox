@@ -2,6 +2,7 @@ ashfox 1
 // Sellsword footman (Thornhold: Sellswords line tank): arming sword + planked round shield,
 // mail sleeves and skirt under a faded madder tabard, leather spaulders, blackened kettle hat.
 model sellsword_footman {
+  import "std/model/face/expressions" as details;
   import "std/model/rig/biped" as biped;
   import "std/model/anatomy/human_body" as body_kit;
   import "std/model/armor/helm" as helm;
@@ -27,8 +28,17 @@ model sellsword_footman {
         linen = (#7f7056, #a89676, #cdbd98); skin = (#9a6449, #c48a69, #e2b08e); stubble = (#6d4a3a, #8a604b, #a8806a); hair = (#2e2219, #4a3729, #6b5240);
         bronze = (#7d5c2c, #b38c48, #e3c47c);
       }
-      stamp belt_buckle { pixels = "bbbb/b..b/bbbb"; b = bronze; }
-      stamp coin_badge { pixels = ".bb./bllb/bllb/.bb."; b = bronze; l = linen; }
+      stamp belt_buckle {
+        size=(4px, 3px);
+        rect bronze { x=0px; y=0px; width=4px; height=1px; mirror=y; fill=bronze; }
+        dot bronze_2 { at=(0px, 1px); mirror=x; fill=bronze; }
+      }
+      stamp coin_badge {
+        size=(4px, 4px);
+        rect bronze { x=1px; y=0px; width=2px; height=1px; mirror=y; fill=bronze; }
+        rect bronze_2 { x=0px; y=1px; width=1px; height=2px; mirror=x; fill=bronze; }
+        rect linen { x=1px; y=1px; width=2px; height=2px; fill=linen; }
+      }
       chart pelvis box { fill = mail; roughness = 0.46; metallic = 0.62; grain = clustered; pattern stripe { paint = mail; axis = x; period = 2px; width = 1px; } pattern border { paint = leather_dark; width = 1px; edges = bottom; } pattern ao { strength = 0.32; radius = 0.6u; } }
       chart belt box { fill = leather; roughness = 0.72; grain = clustered; pattern border { paint = leather_dark; width = 1px; edges = top; } face north { stamp belt_buckle { at = (6px, 0px); protect = true; } } }
       chart waist box { fill = madder; roughness = 0.86; grain = cloth; pattern gradient { to = madder_deep; axis = y; space = local; soft = 0.3; } pattern border { paint = linen; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.7u; } }
@@ -58,16 +68,55 @@ model sellsword_footman {
     texture atlas {
       density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
       palette { void = #000000; skin = (#9a6449, #c48a69, #e2b08e); brow = #3a2a1f; lash = #22170f; iris = #4f6a78; white = #e9e2d4; scar = #d79a86; lip = #5e2e26; teeth = #e4dccb; }
-      stamp eyes_neutral { pixels = "bbb....bbb/.wi....iw."; b = brow; w = white; i = iris; }
-      stamp eyes_blink { pixels = "bbb....bbb/.ll....ll."; b = brow; l = lash; }
-      stamp eyes_angry { pixels = "bb......bb/.ibb..bbi."; b = brow; i = iris; }
-      stamp eyes_hurt { pixels = "bb......bb/..l.l..l.l/...l....l."; b = brow; l = lash; }
-      stamp scar_long { pixels = "s/s/s"; s = scar; }
-      stamp scar_short { pixels = "s/s"; s = scar; }
-      stamp mouth_flat { pixels = "mmmm"; m = lip; }
-      stamp mouth_smirk { pixels = "m..m/.mm."; m = lip; }
-      stamp mouth_grit { pixels = "mttm"; m = lip; t = teeth; }
-      stamp mouth_gasp { pixels = "mmmm/m..m"; m = lip; }
+      stamp eyes_neutral {
+        size=(10px, 2px);
+        rect brow { x=0px; y=0px; width=3px; height=1px; mirror=x; fill=brow; }
+        dot white { at=(1px, 1px); mirror=x; fill=white; }
+        dot iris { at=(2px, 1px); mirror=x; fill=iris; }
+      }
+      stamp eyes_blink = details.brow_blink(brow, lash);
+      stamp eyes_angry {
+        size=(10px, 2px);
+        rect brow { x=0px; y=0px; width=2px; height=1px; mirror=x; fill=brow; }
+        dot iris { at=(1px, 1px); mirror=x; fill=iris; }
+        rect brow_2 { x=2px; y=1px; width=2px; height=1px; mirror=x; fill=brow; }
+      }
+      stamp eyes_hurt {
+        size=(10px, 3px);
+        rect brow { x=0px; y=0px; width=2px; height=1px; mirror=x; fill=brow; }
+        dot lash { at=(2px, 1px); mirror=x; fill=lash; }
+        dot lash_2 { at=(4px, 1px); fill=lash; }
+        dot lash_3 { at=(9px, 1px); fill=lash; }
+        dot lash_4 { at=(3px, 2px); fill=lash; }
+        dot lash_5 { at=(8px, 2px); fill=lash; }
+      }
+      stamp scar_long {
+        size=(1px, 3px);
+        rect scar { x=0px; y=0px; width=1px; height=3px; fill=scar; }
+      }
+      stamp scar_short {
+        size=(1px, 2px);
+        rect scar { x=0px; y=0px; width=1px; height=2px; fill=scar; }
+      }
+      stamp mouth_flat {
+        size=(4px, 1px);
+        rect lip { x=0px; y=0px; width=4px; height=1px; fill=lip; }
+      }
+      stamp mouth_smirk {
+        size=(4px, 2px);
+        dot lip { at=(0px, 0px); mirror=x; fill=lip; }
+        rect lip_2 { x=1px; y=1px; width=2px; height=1px; fill=lip; }
+      }
+      stamp mouth_grit {
+        size=(4px, 1px);
+        dot lip { at=(0px, 0px); mirror=x; fill=lip; }
+        rect teeth { x=1px; y=0px; width=2px; height=1px; fill=teeth; }
+      }
+      stamp mouth_gasp {
+        size=(4px, 2px);
+        rect lip { x=0px; y=0px; width=4px; height=1px; fill=lip; }
+        dot lip_2 { at=(0px, 1px); mirror=x; fill=lip; }
+      }
       chart neutral flat  {
         mask {
           rect panel1 { mirror = x; x = 1px; y = 0.5px; width = 1px; height = 1px; }
@@ -143,7 +192,11 @@ model sellsword_footman {
     texture atlas {
       density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
       palette { void = #1c1d20; black_steel = (#3d4248, #646a73, #a2aab3); rust = (#4e2b19, #7c4626, #a86a3e); mail = (#5b6169, #858d96, #b6bec7); mail_dark = (#4a5058, #687079, #8c959e); leather = (#3f2518, #69402a, #95633f); }
-      stamp rivet_row { pixels = "r.r.r.r"; r = rust; }
+      stamp rivet_row {
+        size=(7px, 1px);
+        dot rust { at=(0px, 0px); mirror=x; fill=rust; }
+        dot rust_2 { at=(2px, 0px); mirror=x; fill=rust; }
+      }
       chart dome box { fill = black_steel; roughness = 0.38; metallic = 0.55; grain = brushed; pattern border { paint = rust; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.6u; } }
       chart rim box { fill = black_steel; roughness = 0.40; metallic = 0.55; grain = brushed; pattern border { paint = rust; width = 1px; edges = bottom; } face north { stamp rivet_row { at = (4px, 1px); protect = true; } } }
       chart crest box { fill = black_steel; roughness = 0.34; metallic = 0.55; grain = brushed; pattern border { paint = mail; width = 1px; edges = top; } }
@@ -163,7 +216,11 @@ model sellsword_footman {
         madder = (#4f231d, #803a2c, #b0604a); madder_deep = (#36170f, #5a271c, #7d3d2c); linen = (#7f7056, #a89676, #cdbd98);
         bronze = (#7d5c2c, #b38c48, #e3c47c);
       }
-      stamp stitch_row { pixels = "l.l.l.l"; l = linen; }
+      stamp stitch_row {
+        size=(7px, 1px);
+        dot linen { at=(0px, 0px); mirror=x; fill=linen; }
+        dot linen_2 { at=(2px, 0px); mirror=x; fill=linen; }
+      }
       chart collar box { fill = leather_dark; roughness = 0.76; grain = clustered; pattern border { paint = bronze; width = 1px; edges = top; } pattern ao { strength = 0.3; radius = 0.4u; } }
       chart spaulder box  {
         fill = leather;

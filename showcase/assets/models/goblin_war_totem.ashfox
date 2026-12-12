@@ -72,9 +72,23 @@ model goblin_war_totem {
         bone = (#9c8b68, #d9c79b, #f0e4c8);
         hide = (#4a2f20, #7d5238, #a8754f);
       }
-      stamp warstripe { pixels = "pp..pp/.pppp./..pp.."; p = paint; }
-      stamp fangs { pixels = "b.bb.b/b.bb.b"; b = bone; }
-      stamp rune { pixels = "p.p/.p./p.p"; p = paint; }
+      stamp warstripe {
+        size = (6px, 3px);
+        rect paint { x = 0px; y = 0px; width = 2px; height = 1px; mirror = x; fill = paint; }
+        rect paint_2 { x = 1px; y = 1px; width = 4px; height = 1px; fill = paint; }
+        rect paint_3 { x = 2px; y = 2px; width = 2px; height = 1px; fill = paint; }
+      }
+      stamp fangs {
+        size = (6px, 2px);
+        rect bone { x = 0px; y = 0px; width = 1px; height = 2px; mirror = x; fill = bone; }
+        rect bone_2 { x = 2px; y = 0px; width = 2px; height = 2px; fill = bone; }
+      }
+      stamp rune {
+        size = (3px, 3px);
+        dot paint { at = (0px, 0px); mirror = y; fill = paint; }
+        dot paint_2 { at = (2px, 0px); mirror = y; fill = paint; }
+        dot paint_3 { at = (1px, 1px); fill = paint; }
+      }
 
       chart cairn box { fill = rock; roughness = 0.92; grain = clustered; pattern blotch { paint = moss; scale = (3px, 3px, 3px); density = 0.25; phase = 4; } pattern ao { strength = 0.5; radius = 0.8u; } }
       chart pole box {

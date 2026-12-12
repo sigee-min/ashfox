@@ -50,8 +50,14 @@ model mercenary_weapon_rack {
         crest = (#5e1714, medpal.GuildTimber.wax_seal, #d4564a);
         linen = (fabric.FabricParams.linen_shadow, fabric.FabricParams.linen_base, fabric.FabricParams.linen_light);
       }
-      stamp emblem { pixels = "cc/cc"; c = crest; }
-      stamp eyeslit { pixels = "dddddddd"; d = darksteel; }
+      stamp emblem {
+        size = (2px, 2px);
+        rect crest { x = 0px; y = 0px; width = 2px; height = 2px; fill = crest; }
+      }
+      stamp eyeslit {
+        size = (8px, 1px);
+        rect darksteel { x = 0px; y = 0px; width = 8px; height = 1px; fill = darksteel; }
+      }
 
       chart leg box { fill = timber; roughness = 0.84; grain = wood; pattern stripe { paint = bark; axis = y; period = 6px; width = 1px; } pattern ao { strength = 0.45; radius = 0.8u; } }
       chart top_rail box { fill = timber; roughness = 0.84; grain = wood; pattern stripe { paint = bark; axis = x; period = 8px; width = 1px; } pattern ao { strength = 0.4; radius = 0.7u; } face north { stamp emblem { at = (30px, 1px); protect = false; } } }

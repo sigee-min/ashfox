@@ -63,7 +63,14 @@ model alarm_bell {
         rope = (#6b5a3c, #9c8457, #c9b07c);
         crest = (#5c1f24, #99323a, #cc525a);
       }
-      stamp sigil { pixels = "..vv../.v..v./v.vv.v/.v..v./..vv.."; v = verdigris; }
+      stamp sigil {
+        size = (6px, 5px);
+        rect verdigris { x = 2px; y = 0px; width = 2px; height = 1px; mirror = y; fill = verdigris; }
+        dot verdigris_2 { at = (1px, 1px); mirror = y; fill = verdigris; }
+        dot verdigris_3 { at = (4px, 1px); mirror = y; fill = verdigris; }
+        dot verdigris_4 { at = (0px, 2px); mirror = x; fill = verdigris; }
+        rect verdigris_5 { x = 2px; y = 2px; width = 2px; height = 1px; fill = verdigris; }
+      }
 
       chart deck box { fill = spruce; roughness = 0.84; grain = wood; pattern stripe { paint = oak; axis = x; period = 6px; width = 1px; } pattern ao { strength = 0.5; radius = 0.9u; } }
       chart footing box { fill = stone; roughness = 0.9; grain = clustered; pattern border { paint = stone; width = 1px; edges = top; } pattern ao { strength = 0.45; radius = 0.7u; } }

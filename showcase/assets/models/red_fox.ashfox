@@ -1,5 +1,6 @@
 ashfox 1
 model red_fox{
+  import "std/model/face/expressions" as details;
 import "std/model/rig/quadruped" as quad;
 import "std/model/motion/idle" as idle_kit;
 import "std/model/motion/quadruped" as quad_anim;
@@ -15,12 +16,43 @@ cream=(#dec9a6,#ebd9ba,#f7ebd4);sock=(#33201b,#402922,#4f342b);
 ear_pink=(#bd6f66,#cf8076,#e0948b);nose_tone=(#211615,#2b1d1c,#382625);
 eye_dark=#1f1412;eye_amber=#6b3b1c;eye_iris=#874f28;eye_glint=#f0e8da;brow_soft=#e6d0b2;
 }
-stamp chest_heart{pixels="..cccccccc../.cccccccccc./cccccccccccc/.cccccccccc./..cccccccc../....cccc....";c=cream;}
-stamp cheek_blaze{pixels="................/cc............cc/cccc........cccc/cccccc....cccccc";c=cream;}
-stamp fox_eye_n{pixels="bbb......bbb/kwi......iwk/kka......akk/kkk......kkk";b=brow_soft;k=eye_dark;w=eye_glint;i=eye_iris;a=eye_amber;}
-stamp fox_eye_b{pixels="............/............/............/kkk......kkk";k=eye_dark;}
-stamp fox_eye_a{pixels=".bbb....bbb./kwi......iwk/kaa......aak/kkk......kkk";b=brow_soft;k=eye_dark;w=eye_glint;i=eye_iris;a=eye_amber;}
-stamp toe_pad{pixels="k..k/k..k/....";k=eye_dark;}
+stamp chest_heart {
+  size = (12px, 6px);
+  rect cream { x = 2px; y = 0px; width = 8px; height = 5px; fill = cream; }
+  rect cream_2 { x = 1px; y = 1px; width = 1px; height = 3px; mirror = x; fill = cream; }
+  dot cream_3 { at = (0px, 2px); mirror = x; fill = cream; }
+  rect cream_4 { x = 4px; y = 5px; width = 4px; height = 1px; fill = cream; }
+}
+stamp cheek_blaze {
+  size = (16px, 4px);
+  rect cream { x = 0px; y = 1px; width = 2px; height = 3px; mirror = x; fill = cream; }
+  rect cream_2 { x = 2px; y = 2px; width = 2px; height = 2px; mirror = x; fill = cream; }
+  rect cream_3 { x = 4px; y = 3px; width = 2px; height = 1px; mirror = x; fill = cream; }
+}
+stamp fox_eye_n {
+  size = (12px, 4px);
+  rect brow_soft { x = 0px; y = 0px; width = 3px; height = 1px; mirror = x; fill = brow_soft; }
+  rect eye_dark { x = 0px; y = 1px; width = 1px; height = 3px; mirror = x; fill = eye_dark; }
+  dot eye_glint { at = (1px, 1px); mirror = x; fill = eye_glint; }
+  dot eye_iris { at = (2px, 1px); mirror = x; fill = eye_iris; }
+  rect eye_dark_2 { x = 1px; y = 2px; width = 1px; height = 2px; mirror = x; fill = eye_dark; }
+  dot eye_amber { at = (2px, 2px); mirror = x; fill = eye_amber; }
+  dot eye_dark_3 { at = (2px, 3px); mirror = x; fill = eye_dark; }
+}
+stamp fox_eye_b = details.fox_blink(eye_dark);
+stamp fox_eye_a {
+  size = (12px, 4px);
+  rect brow_soft { x = 1px; y = 0px; width = 3px; height = 1px; mirror = x; fill = brow_soft; }
+  rect eye_dark { x = 0px; y = 1px; width = 1px; height = 3px; mirror = x; fill = eye_dark; }
+  dot eye_glint { at = (1px, 1px); mirror = x; fill = eye_glint; }
+  dot eye_iris { at = (2px, 1px); mirror = x; fill = eye_iris; }
+  rect eye_amber { x = 1px; y = 2px; width = 2px; height = 1px; mirror = x; fill = eye_amber; }
+  rect eye_dark_2 { x = 1px; y = 3px; width = 2px; height = 1px; mirror = x; fill = eye_dark; }
+}
+stamp toe_pad {
+  size = (4px, 3px);
+  rect eye_dark { x = 0px; y = 0px; width = 1px; height = 2px; mirror = x; fill = eye_dark; }
+}
 chart torso box{fill=coat;roughness=0.86;grain=fur;pattern gradient{to=coat_deep;axis=y;space=local;soft=0.16;}pattern ao{strength=0.28;radius=0.8u;}}
 chart pelvis box{fill=coat;roughness=0.86;grain=fur;pattern gradient{to=coat_deep;axis=y;space=local;soft=0.16;}pattern ao{strength=0.28;radius=0.8u;}}
 chart chest box{fill=coat;roughness=0.86;grain=fur;pattern gradient{to=coat_deep;axis=y;space=local;soft=0.16;}pattern ao{strength=0.28;radius=0.8u;}face north{stamp chest_heart{at=(2px,2px);protect=true;}}}

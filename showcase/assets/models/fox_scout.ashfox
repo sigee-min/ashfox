@@ -17,10 +17,27 @@ ear_pink=(#bd6f66,#cf8076,#e0948b);leather=(#4a3424,#694c35,#876347);
 brass=(#9e7328,#d4a13f,#fad575);lens=(#3b8999,#59b6c9,#a6f2ff);
 nose_tone=(#211615,#2b1d1c,#382625);toe_dark=#1f1414;
 }
-stamp chest_blaze{pixels=".cccc./cccccc/.cccc./..cc..";c=cream;}
-stamp cheek_blaze{pixels=".cc..........cc./.cccc......cccc./cccccc....cccccc";c=cream;}
-stamp goggle_lenses{pixels=".llll....llll./.llll....llll.";l=lens;}
-stamp paw_toes{pixels="k..k/k..k/....";k=toe_dark;}
+stamp chest_blaze {
+  size = (6px, 4px);
+  rect cream { x = 1px; y = 0px; width = 4px; height = 3px; fill = cream; }
+  dot cream_2 { at = (0px, 1px); mirror = x; fill = cream; }
+  rect cream_3 { x = 2px; y = 3px; width = 2px; height = 1px; fill = cream; }
+}
+stamp cheek_blaze {
+  size = (16px, 3px);
+  rect cream { x = 1px; y = 0px; width = 2px; height = 3px; mirror = x; fill = cream; }
+  rect cream_2 { x = 3px; y = 1px; width = 2px; height = 2px; mirror = x; fill = cream; }
+  dot cream_3 { at = (0px, 2px); mirror = x; fill = cream; }
+  dot cream_4 { at = (5px, 2px); mirror = x; fill = cream; }
+}
+stamp goggle_lenses {
+  size = (14px, 2px);
+  rect lens { x = 1px; y = 0px; width = 4px; height = 2px; mirror = x; fill = lens; }
+}
+stamp paw_toes {
+  size = (4px, 3px);
+  rect toe_dark { x = 0px; y = 0px; width = 1px; height = 2px; mirror = x; fill = toe_dark; }
+}
 chart pelvis box{fill=coat;roughness=0.84;grain=none;pattern gradient{to=coat_deep;axis=y;space=local;soft=0.16;}pattern ao{strength=0.28;radius=0.8u;}}
 chart torso box{fill=coat;roughness=0.84;grain=none;pattern gradient{to=coat_deep;axis=y;space=local;soft=0.16;}pattern ao{strength=0.28;radius=0.8u;}}
 chart chest box{fill=coat;roughness=0.84;grain=none;pattern gradient{to=coat_deep;axis=y;space=local;soft=0.16;}pattern ao{strength=0.28;radius=0.8u;}}

@@ -250,7 +250,7 @@ model main {
     texture t {
       background = bg; background_alpha = 255;
       palette { bg = #101010; w = #f4f4f4; k = #121212; kramp = (#181a1f, #22252b, #2c3038); }
-      stamp half_chk { pixels = "wkwk/kwkw/wkwk/kwkw"; w = w; k = k; }
+      stamp half_chk { size = (4px, 4px); dot ink_w { at = (0px, 0px); fill = w; } dot ink_k { at = (1px, 0px); fill = k; } dot ink_w_2 { at = (2px, 0px); fill = w; } dot ink_k_2 { at = (3px, 0px); fill = k; } dot ink_k_3 { at = (0px, 1px); fill = k; } dot ink_w_3 { at = (1px, 1px); fill = w; } dot ink_k_4 { at = (2px, 1px); fill = k; } dot ink_w_4 { at = (3px, 1px); fill = w; } dot ink_w_5 { at = (0px, 2px); fill = w; } dot ink_k_5 { at = (1px, 2px); fill = k; } dot ink_w_6 { at = (2px, 2px); fill = w; } dot ink_k_6 { at = (3px, 2px); fill = k; } dot ink_k_7 { at = (0px, 3px); fill = k; } dot ink_w_7 { at = (1px, 3px); fill = w; } dot ink_k_8 { at = (2px, 3px); fill = k; } dot ink_w_8 { at = (3px, 3px); fill = w; } }
       chart body box {
         fill = kramp; grain = none;
         face north { stamp half_chk { at = (1px, 1px); } }
@@ -353,7 +353,7 @@ assert.equal(
 );
 
 // 4. Pinprick 2x1 eyes fail readable_expression_eye_size while crisp 3x3 expressive eyes pass.
-const makeEyeScaleModel = (cov: string, stampRows: string, stampMap: string) =>
+const makeEyeScaleModel = (cov: string, layers: string) =>
   compileModel(`ashfox 1
 model main {
   rig contract R { joint root { parent = none; role = root; channels = rotation; } joint head { parent = root; role = head; channels = rotation; } }
@@ -364,7 +364,7 @@ model main {
     texture t {
       density = 2; atlas = (128px, 128px); background = bg; background_alpha = 0;
       palette { bg = #000000; coat = (#9b3b1e, #d9642c, #f49b56); k = #1f1414; w = #f0e8da; a = #6b3b1c; neon = #00ffff; }
-      stamp e { pixels = "${stampRows}"; ${stampMap} }
+      stamp e { ${layers} }
       chart fur box { fill = coat; pattern ao { strength = 0.28; radius = 0.6u; } }
       chart head_fur box { fill = coat; pattern ao { strength = 0.28; radius = 0.6u; } }
       chart eye_n flat { ${cov} fill = coat; stamp e { at = (1px, 2px); protect = true; } }
@@ -381,47 +381,29 @@ model main {
   use Char as c { skeleton = R; skin = s; }
 }`);
 
-const eyeGatePassed = (cov: string, stampRows: string, stampMap: string, id: string) => {
-  const m = makeEyeScaleModel(cov, stampRows, stampMap);
+const eyeGatePassed = (cov: string, layers: string, id: string) => {
+  const m = makeEyeScaleModel(cov, layers);
   return evaluateAssetQuality({ model: m.model, telemetry: m.telemetry }).hardGates.find(
     (g) => g.id === id,
   )?.passed;
 };
+const boldEye = (iris: string) =>
+  `size = (10px, 3px); rect ink_k { x = 0px; y = 0px; width = 1px; height = 3px; mirror = x; fill = k; } dot ink_w { at = (1px, 0px); mirror = x; fill = w; } rect iris { x = 2px; y = 0px; width = 1px; height = 2px; mirror = x; fill = ${iris}; } dot iris_2 { at = (1px, 1px); mirror = x; fill = ${iris}; } rect ink_k_2 { x = 1px; y = 2px; width = 2px; height = 1px; mirror = x; fill = k; }`;
 const boldCov =
   'mask { rect panel1 { mirror = x; x = 0.5px; y = 1px; width = 1.5px; height = 1.5px; } }';
 const pinCov =
   'mask { rect panel1 { mirror = x; x = 0.5px; y = 1.5px; width = 1px; height = 0.5px; } }';
 assert.equal(
-  eyeGatePassed(pinCov, 'wk......kw', 'k = k; w = w;', 'readable_expression_eye_size'),
-  false,
-);
-assert.equal(
   eyeGatePassed(
-    boldCov,
-    'kwa....awk/kaa....aak/kkk....kkk',
-    'k = k; w = w; a = a;',
+    pinCov,
+    'size = (10px, 1px); dot ink_w { at = (0px, 0px); mirror = x; fill = w; } dot ink_k { at = (1px, 0px); mirror = x; fill = k; }',
     'readable_expression_eye_size',
   ),
-  true,
-);
-assert.equal(
-  eyeGatePassed(
-    boldCov,
-    'kwa....awk/kaa....aak/kkk....kkk',
-    'k = k; w = w; a = a;',
-    'natural_eye_chromaticity',
-  ),
-  true,
-);
-assert.equal(
-  eyeGatePassed(
-    boldCov,
-    'kwa....awk/kaa....aak/kkk....kkk',
-    'k = k; w = w; a = neon;',
-    'natural_eye_chromaticity',
-  ),
   false,
 );
+assert.equal(eyeGatePassed(boldCov, boldEye('a'), 'readable_expression_eye_size'), true);
+assert.equal(eyeGatePassed(boldCov, boldEye('a'), 'natural_eye_chromaticity'), true);
+assert.equal(eyeGatePassed(boldCov, boldEye('neon'), 'natural_eye_chromaticity'), false);
 
 // 5. Compiler-baked 3D proximity contact AO: single-owner overhangs bake into ORM R; shared charts skip owner-specific AO.
 const overhangHeadMinAo = (bodyCubes: string): number => {

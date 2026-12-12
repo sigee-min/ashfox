@@ -26,27 +26,33 @@ module fox {
         hurt_red = #b84238;
       }
       stamp eyes_neutral {
-        pixels = "bbb....bbb/kwa....awk/kka....akk/kkk....kkk";
-        b = brow_soft;
-        k = eye_dark;
-        a = eye_amber;
-        w = eye_glint;
+        size = (10px, 4px);
+        rect brow_soft { x = 0px; y = 0px; width = 3px; height = 1px; mirror = x; fill = brow_soft; }
+        rect eye_dark { x = 0px; y = 1px; width = 1px; height = 3px; mirror = x; fill = eye_dark; }
+        dot eye_glint { at = (1px, 1px); mirror = x; fill = eye_glint; }
+        rect eye_amber { x = 2px; y = 1px; width = 1px; height = 2px; mirror = x; fill = eye_amber; }
+        rect eye_dark_2 { x = 1px; y = 2px; width = 1px; height = 2px; mirror = x; fill = eye_dark; }
+        dot eye_dark_3 { at = (2px, 3px); mirror = x; fill = eye_dark; }
       }
       stamp eyes_blink {
-        pixels = "........../........../........../kkk....kkk";
-        k = eye_dark;
+        size = (10px, 4px);
+        rect eye_dark { x = 0px; y = 3px; width = 3px; height = 1px; mirror = x; fill = eye_dark; }
       }
       stamp eyes_fierce {
-        pixels = ".bb....bb./kwa....awk/kaa....aak/kkk....kkk";
-        b = brow_soft;
-        k = eye_dark;
-        a = eye_amber;
-        w = eye_glint;
+        size = (10px, 4px);
+        rect brow_soft { x = 1px; y = 0px; width = 2px; height = 1px; mirror = x; fill = brow_soft; }
+        rect eye_dark { x = 0px; y = 1px; width = 1px; height = 3px; mirror = x; fill = eye_dark; }
+        dot eye_glint { at = (1px, 1px); mirror = x; fill = eye_glint; }
+        rect eye_amber { x = 2px; y = 1px; width = 1px; height = 2px; mirror = x; fill = eye_amber; }
+        dot eye_amber_2 { at = (1px, 2px); mirror = x; fill = eye_amber; }
+        rect eye_dark_2 { x = 1px; y = 3px; width = 2px; height = 1px; mirror = x; fill = eye_dark; }
       }
       stamp eyes_hurt {
-        pixels = ".k......k./r.k....k.r/k.k....k.k/..........";
-        k = eye_dark;
-        r = hurt_red;
+        size = (10px, 4px);
+        dot eye_dark { at = (1px, 0px); mirror = x; fill = eye_dark; }
+        dot hurt_red { at = (0px, 1px); mirror = x; fill = hurt_red; }
+        rect eye_dark_2 { x = 2px; y = 1px; width = 1px; height = 2px; mirror = x; fill = eye_dark; }
+        dot eye_dark_3 { at = (0px, 2px); mirror = x; fill = eye_dark; }
       }
       chart neutral flat {
         mask {

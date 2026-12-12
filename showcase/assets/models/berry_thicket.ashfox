@@ -24,14 +24,37 @@ model berry_thicket {
         berry_glint = #f04664;
       }
       stamp leaf_pore_tips {
-        pixels = "..ll....ll....../......ll....ll../..ll............/..........ll..../....ll........../........ll....ll/..ll....ll....../................";
-        l = leaf_tip;
+        size = (16px, 8px);
+        rect leaf_tip { x = 2px; y = 0px; width = 2px; height = 1px; fill = leaf_tip; }
+        rect leaf_tip_2 { x = 8px; y = 0px; width = 2px; height = 1px; fill = leaf_tip; }
+        rect leaf_tip_3 { x = 6px; y = 1px; width = 2px; height = 1px; fill = leaf_tip; }
+        rect leaf_tip_4 { x = 12px; y = 1px; width = 2px; height = 1px; fill = leaf_tip; }
+        rect leaf_tip_5 { x = 2px; y = 2px; width = 2px; height = 1px; fill = leaf_tip; }
+        rect leaf_tip_6 { x = 10px; y = 3px; width = 2px; height = 1px; fill = leaf_tip; }
+        rect leaf_tip_7 { x = 4px; y = 4px; width = 2px; height = 1px; fill = leaf_tip; }
+        rect leaf_tip_8 { x = 8px; y = 5px; width = 2px; height = 2px; fill = leaf_tip; }
+        rect leaf_tip_9 { x = 14px; y = 5px; width = 2px; height = 1px; fill = leaf_tip; }
+        rect leaf_tip_10 { x = 2px; y = 6px; width = 2px; height = 1px; fill = leaf_tip; }
       }
       stamp berry_cluster {
-        pixels = "..bb..bb../.bgb..bgb./..bb..bb../....tt..../..bbt.bb../.bgbtbgb../..bbt.bb../....tt....";
-        t = twig;
-        b = berry_lit;
-        g = berry_glint;
+        size = (10px, 8px);
+        rect berry_lit { x = 2px; y = 0px; width = 2px; height = 1px; mirror = x; fill = berry_lit; }
+        dot berry_lit_2 { at = (1px, 1px); mirror = x; fill = berry_lit; }
+        dot berry_glint { at = (2px, 1px); mirror = x; fill = berry_glint; }
+        rect berry_lit_3 { x = 3px; y = 1px; width = 1px; height = 2px; mirror = y; fill = berry_lit; }
+        rect berry_lit_4 { x = 6px; y = 1px; width = 1px; height = 2px; fill = berry_lit; }
+        dot berry_lit_5 { at = (2px, 2px); mirror = x; fill = berry_lit; }
+        rect twig { x = 4px; y = 3px; width = 1px; height = 5px; fill = twig; }
+        dot twig_2 { at = (5px, 3px); fill = twig; }
+        rect berry_lit_6 { x = 2px; y = 4px; width = 2px; height = 1px; mirror = x; fill = berry_lit; }
+        dot berry_lit_7 { at = (1px, 5px); fill = berry_lit; }
+        dot berry_glint_2 { at = (2px, 5px); fill = berry_glint; }
+        dot berry_lit_8 { at = (5px, 5px); fill = berry_lit; }
+        dot berry_glint_3 { at = (6px, 5px); fill = berry_glint; }
+        rect berry_lit_9 { x = 7px; y = 5px; width = 1px; height = 2px; fill = berry_lit; }
+        dot berry_lit_10 { at = (2px, 6px); fill = berry_lit; }
+        dot berry_lit_11 { at = (6px, 6px); fill = berry_lit; }
+        dot twig_3 { at = (5px, 7px); fill = twig; }
       }
       chart stem box {
         fill = stem_bark; roughness = 0.88; grain = wood;

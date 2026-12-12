@@ -1,5 +1,6 @@
 ashfox 1
 module fox_fur {
+  import "std/model/face/expressions" as details;
   export surface contract FoxFur {
     chart torso box { coverage = opaque; }
     chart pelvis box { coverage = opaque; }
@@ -52,35 +53,44 @@ module fox_fur {
       }
 
       stamp chest_heart {
-        pixels = "....cccccccc..../..cccccccccccc../.cccccccccccccc./.cccccccccccccc./..cccccccccccc../...cccccccccc.../.....cccccc...../.......cc.......";
-        c = cream;
+        size = (16px, 8px);
+        rect cream { x = 4px; y = 0px; width = 8px; height = 6px; fill = cream; }
+        rect cream_2 { x = 2px; y = 1px; width = 2px; height = 4px; mirror = x; fill = cream; }
+        rect cream_3 { x = 1px; y = 2px; width = 1px; height = 2px; mirror = x; fill = cream; }
+        dot cream_4 { at = (3px, 5px); mirror = x; fill = cream; }
+        rect cream_5 { x = 5px; y = 6px; width = 6px; height = 1px; fill = cream; }
+        rect cream_6 { x = 7px; y = 7px; width = 2px; height = 1px; fill = cream; }
       }
       stamp cheek_blaze {
-        pixels = "cc............cc/cccc........cccc/ccccc......ccccc/cccccc....cccccc";
-        c = cream;
+        size = (16px, 4px);
+        rect cream { x = 0px; y = 0px; width = 2px; height = 4px; mirror = x; fill = cream; }
+        rect cream_2 { x = 2px; y = 1px; width = 2px; height = 3px; mirror = x; fill = cream; }
+        rect cream_3 { x = 4px; y = 2px; width = 1px; height = 2px; mirror = x; fill = cream; }
+        dot cream_4 { at = (5px, 3px); mirror = x; fill = cream; }
       }
       stamp fox_eyes_n {
-        pixels = "bbb......bbb/kwa......awk/kka......akk/kkk......kkk";
-        b = brow_soft;
-        k = eye_dark;
-        w = eye_glint;
-        a = eye_amber;
+        size = (12px, 4px);
+        rect brow_soft { x = 0px; y = 0px; width = 3px; height = 1px; mirror = x; fill = brow_soft; }
+        rect eye_dark { x = 0px; y = 1px; width = 1px; height = 3px; mirror = x; fill = eye_dark; }
+        dot eye_glint { at = (1px, 1px); mirror = x; fill = eye_glint; }
+        rect eye_amber { x = 2px; y = 1px; width = 1px; height = 2px; mirror = x; fill = eye_amber; }
+        rect eye_dark_2 { x = 1px; y = 2px; width = 1px; height = 2px; mirror = x; fill = eye_dark; }
+        dot eye_dark_3 { at = (2px, 3px); mirror = x; fill = eye_dark; }
       }
-      stamp fox_eyes_b {
-        pixels = "............/............/............/lll......lll";
-        l = eye_dark;
-      }
+      stamp fox_eyes_b = details.fox_blink(eye_dark);
       stamp fox_eyes_a {
-        pixels = ".bbb....bbb./kwa......awk/kaa......aak/kkk......kkk";
-        b = brow_soft;
-        k = eye_dark;
-        w = eye_glint;
-        a = eye_amber;
+        size = (12px, 4px);
+        rect brow_soft { x = 1px; y = 0px; width = 3px; height = 1px; mirror = x; fill = brow_soft; }
+        rect eye_dark { x = 0px; y = 1px; width = 1px; height = 3px; mirror = x; fill = eye_dark; }
+        dot eye_glint { at = (1px, 1px); mirror = x; fill = eye_glint; }
+        rect eye_amber { x = 2px; y = 1px; width = 1px; height = 2px; mirror = x; fill = eye_amber; }
+        dot eye_amber_2 { at = (1px, 2px); mirror = x; fill = eye_amber; }
+        rect eye_dark_2 { x = 1px; y = 3px; width = 2px; height = 1px; mirror = x; fill = eye_dark; }
       }
 
       stamp fox_toes {
-        pixels = "k..k/k..k";
-        k = eye_dark;
+        size = (4px, 2px);
+        rect eye_dark { x = 0px; y = 0px; width = 1px; height = 2px; mirror = x; fill = eye_dark; }
       }
       chart torso box { fill = coat; roughness = 0.84; grain = soft; pattern gradient { to = coat_deep; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.45; radius = 1u; } }
       chart pelvis box { fill = coat; roughness = 0.84; grain = soft; pattern gradient { to = coat_deep; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.45; radius = 1u; } }

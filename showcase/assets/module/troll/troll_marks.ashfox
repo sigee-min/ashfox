@@ -1,0 +1,92 @@
+ashfox 1
+module troll_marks {
+  export stamp scar_slash(scar: color) {
+    size = (5px, 5px);
+    dot scar { at = (0px, 0px); fill = scar; }
+    dot scar_2 { at = (1px, 1px); fill = scar; }
+    dot scar_3 { at = (2px, 2px); fill = scar; }
+    dot scar_4 { at = (3px, 3px); fill = scar; }
+    dot scar_5 { at = (4px, 4px); fill = scar; }
+  }
+
+  export stamp knuckle_scar(scar: color) {
+    size = (3px, 2px);
+    dot scar { at = (0px, 0px); mirror = x; fill = scar; }
+    dot scar_2 { at = (1px, 1px); fill = scar; }
+  }
+
+  export stamp teeth_row(tooth: color) {
+    size = (19px, 1px);
+    dot tooth { at = (0px, 0px); mirror = x; fill = tooth; }
+    dot tooth_2 { at = (2px, 0px); mirror = x; fill = tooth; }
+    dot tooth_3 { at = (4px, 0px); mirror = x; fill = tooth; }
+    dot tooth_4 { at = (6px, 0px); mirror = x; fill = tooth; }
+    dot tooth_5 { at = (8px, 0px); mirror = x; fill = tooth; }
+  }
+
+  export stamp skull_face(claw_tone: color) {
+    size = (5px, 4px);
+    rect claw_tone { x = 1px; y = 0px; width = 3px; height = 1px; fill = claw_tone; }
+    dot claw_tone_2 { at = (0px, 1px); mirror = x; fill = claw_tone; }
+    rect claw_tone_3 { x = 2px; y = 1px; width = 1px; height = 2px; fill = claw_tone; }
+    rect claw_tone_4 { x = 1px; y = 2px; width = 1px; height = 2px; mirror = x; fill = claw_tone; }
+  }
+
+  export stamp moss_drip(moss: color) {
+    size = (14px, 4px);
+    rect moss { x = 0px; y = 0px; width = 14px; height = 1px; fill = moss; }
+    rect moss_2 { x = 0px; y = 1px; width = 1px; height = 2px; fill = moss; }
+    rect moss_3 { x = 2px; y = 1px; width = 2px; height = 1px; fill = moss; }
+    rect moss_4 { x = 5px; y = 1px; width = 3px; height = 1px; fill = moss; }
+    rect moss_5 { x = 9px; y = 1px; width = 2px; height = 1px; fill = moss; }
+    dot moss_6 { at = (12px, 1px); fill = moss; }
+    rect moss_7 { x = 3px; y = 2px; width = 1px; height = 2px; mirror = x; fill = moss; }
+    dot moss_8 { at = (6px, 2px); fill = moss; }
+    dot moss_9 { at = (13px, 2px); fill = moss; }
+  }
+
+  export stamp eyes_neutral(d: color, y: color, k: color) {
+    size = (16px, 6px);
+    rect ink_d { x = 1px; y = 1px; width = 4px; height = 1px; mirror = x; fill = d; }
+    rect ink_y { x = 1px; y = 2px; width = 3px; height = 1px; mirror = x; fill = y; }
+    dot ink_k { at = (4px, 2px); mirror = x; fill = k; }
+    dot ink_d_2 { at = (1px, 3px); mirror = x; fill = d; }
+    rect ink_k_2 { x = 2px; y = 3px; width = 2px; height = 1px; mirror = x; fill = k; }
+  }
+
+  export stamp eyes_blink(d: color, k: color) {
+    size = (16px, 6px);
+    rect ink_d { x = 1px; y = 1px; width = 4px; height = 1px; mirror = x; fill = d; }
+    rect ink_k { x = 1px; y = 2px; width = 4px; height = 1px; mirror = x; fill = k; }
+  }
+
+  export stamp eyes_rage(d: color, y: color, k: color) {
+    size = (16px, 6px);
+    rect ink_d { x = 0px; y = 0px; width = 2px; height = 1px; mirror = x; fill = d; }
+    rect ink_d_2 { x = 1px; y = 1px; width = 3px; height = 1px; mirror = x; fill = d; }
+    dot ink_d_3 { at = (1px, 2px); mirror = x; fill = d; }
+    rect ink_y { x = 2px; y = 2px; width = 3px; height = 1px; mirror = x; fill = y; }
+    dot ink_k { at = (5px, 2px); mirror = x; fill = k; }
+    dot ink_d_4 { at = (2px, 3px); mirror = x; fill = d; }
+    rect ink_k_2 { x = 3px; y = 3px; width = 2px; height = 1px; mirror = x; fill = k; }
+  }
+
+  export stamp eyes_hurt(d: color, k: color, y: color) {
+    size = (16px, 6px);
+    rect ink_d { x = 1px; y = 1px; width = 2px; height = 1px; mirror = x; fill = d; }
+    rect ink_k { x = 1px; y = 2px; width = 1px; height = 2px; mirror = x; fill = k; }
+    dot ink_y { at = (2px, 2px); mirror = x; fill = y; }
+    rect ink_k_2 { x = 3px; y = 2px; width = 1px; height = 2px; mirror = x; fill = k; }
+    dot ink_k_3 { at = (2px, 3px); mirror = x; fill = k; }
+    dot ink_k_4 { at = (4px, 3px); mirror = x; fill = k; }
+  }
+
+  export stamp ring_end(heartwood: color, bark_dark: color) {
+    size = (6px, 6px);
+    rect heartwood { x = 1px; y = 0px; width = 4px; height = 1px; mirror = y; fill = heartwood; }
+    rect heartwood_2 { x = 0px; y = 1px; width = 1px; height = 4px; mirror = x; fill = heartwood; }
+    rect bark_dark { x = 1px; y = 1px; width = 4px; height = 1px; mirror = y; fill = bark_dark; }
+    rect bark_dark_2 { x = 1px; y = 2px; width = 1px; height = 2px; mirror = x; fill = bark_dark; }
+    rect heartwood_3 { x = 2px; y = 2px; width = 2px; height = 2px; fill = heartwood; }
+  }
+}

@@ -7,8 +7,7 @@ const source = (
   placement: string,
   width = 4,
   atlasX = 0,
-  pixels = 'aa/aa',
-  mappings = 'a = eye;',
+  layers = 'size = (2px, 2px); rect eye { x = 0px; y = 0px; width = 2px; height = 2px; fill = eye; }',
   palette = 'eye = #00ff00;',
   height = 4,
 ) =>
@@ -20,7 +19,7 @@ const source = (
     .replace('palette { shadow', `palette { ${palette} shadow`)
     .replace(
       'chart body box { origin = (0px, 0px); fill = body; }',
-      `stamp eyes { pixels = "${pixels}"; ${mappings} }
+      `stamp eyes { ${layers} }
       chart body box { origin = (${atlasX}px, 0px); fill = body;
         face north { stamp eyes { ${placement} } }
       }`,
@@ -46,8 +45,8 @@ const render = (text: string) => {
   return { result, pixel };
 };
 
-const reject = (placement: string, code: string, pixels?: string) => {
-  const result = compile(source(placement, 4, 0, pixels));
+const reject = (placement: string, code: string, layers?: string) => {
+  const result = compile(source(placement, 4, 0, layers));
   assert.equal(result.ok, false);
   if (!result.ok) {
     assert.ok(
@@ -105,12 +104,21 @@ for (const [anchor, x, y] of [
 // Transparent cells inside the explicitly protected rectangle preserve fill.
 {
   const image = render(
-    source('anchor = center; offset = (0px, 0px); protect = 1px;', 4, 0, 'a./.a'),
+    source(
+      'anchor = center; offset = (0px, 0px); protect = 1px;',
+      4,
+      0,
+      'size = (2px, 2px); dot eye { at = (0px, 0px); fill = eye; } dot eye_2 { at = (1px, 1px); fill = eye; }',
+    ),
   );
   assert.deepEqual(image.pixel(6, 5), [168, 58, 31, 255]);
 }
 
-reject('anchor = center; offset = (0px, 0px);', 'asset.texture.stamp-off-grid', 'a');
+reject(
+  'anchor = center; offset = (0px, 0px);',
+  'asset.texture.stamp-off-grid',
+  'size = (1px, 1px); dot eye { at = (0px, 0px); fill = eye; }',
+);
 reject(
   'anchor = top_left; offset = (0px, 0px); protect = 1px;',
   'asset.texture.stamp-out-of-bounds',
@@ -127,8 +135,8 @@ reject('anchor = center; anchor = top; offset = (0px, 0px);', 'asset.texture.dup
 
 // Flip transforms stamp contents inside the same 3 by 2 placement rectangle.
 {
-  const pixels = 'abc/def';
-  const mappings = 'a = a; b = b; c = c; d = d; e = e; f = f;';
+  const layers =
+    'size = (3px, 2px); dot ink_a { at = (0px, 0px); fill = a; } dot ink_b { at = (1px, 0px); fill = b; } dot ink_c { at = (2px, 0px); fill = c; } dot ink_d { at = (0px, 1px); fill = d; } dot ink_e { at = (1px, 1px); fill = e; } dot ink_f { at = (2px, 1px); fill = f; }';
   const palette = 'a = #ff0000; b = #00ff00; c = #0000ff; d = #ffff00; e = #ff00ff; f = #00ffff;';
   const colors: Readonly<Record<string, readonly number[]>> = {
     a: [255, 0, 0, 255],
@@ -150,8 +158,7 @@ reject('anchor = center; anchor = top; offset = (0px, 0px);', 'asset.texture.dup
         `at = (0px, 0px);${flip === undefined ? '' : ` flip = ${flip};`}`,
         4,
         0,
-        pixels,
-        mappings,
+        layers,
         palette,
       ),
     );
@@ -179,8 +186,7 @@ for (const flip of ['horizontal', 'xz', '"x"'] as const) {
       'at = (1px, 1px); flip = xy; protect = 1px;',
       4,
       0,
-      'a./.b',
-      'a = eye; b = mark;',
+      'size = (2px, 2px); dot eye { at = (0px, 0px); fill = eye; } dot mark { at = (1px, 1px); fill = mark; }',
       'eye = #00ff00; mark = #ff0000;',
     ),
   );
@@ -193,12 +199,12 @@ for (const flip of ['horizontal', 'xz', '"x"'] as const) {
 // East and west use the same asymmetric, non-square stamp. East needs an explicit
 // horizontal flip to match the physical reflection of the west face.
 {
-  const pixels = 'ab/cd/ef';
-  const mappings = 'a = a; b = b; c = c; d = d; e = e; f = f;';
+  const layers =
+    'size = (2px, 3px); dot ink_a { at = (0px, 0px); fill = a; } dot ink_b { at = (1px, 0px); fill = b; } dot ink_c { at = (0px, 1px); fill = c; } dot ink_d { at = (1px, 1px); fill = d; } dot ink_e { at = (0px, 2px); fill = e; } dot ink_f { at = (1px, 2px); fill = f; }';
   const palette = 'a = #ff0000; b = #00ff00; c = #0000ff; d = #ffff00; e = #ff00ff; f = #00ffff;';
   const west = 'anchor = top_left; offset = (1px, 2px);';
   const reflected = render(
-    source(west, 4, 0, pixels, mappings, palette, 5).replace(
+    source(west, 4, 0, layers, palette, 5).replace(
       `face north { stamp eyes { ${west} } }`,
       'face west { stamp eyes { ' +
         west +
@@ -213,7 +219,7 @@ for (const flip of ['horizontal', 'xz', '"x"'] as const) {
       );
     }
   const unchanged = render(
-    source(west, 4, 0, pixels, mappings, palette, 5).replace(
+    source(west, 4, 0, layers, palette, 5).replace(
       `face north { stamp eyes { ${west} } }`,
       'face west { stamp eyes { ' +
         west +

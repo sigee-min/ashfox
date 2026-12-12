@@ -396,7 +396,7 @@ model sample {
         gold = (#7a5214, #c98f28, #ffcf5c);
         eye = (#b89e78, #fff2d6, #ffffff);
       }
-      stamp crest { pixels = ".gg./gggg/.gg."; g = gold; }
+      stamp crest { size = (4px, 3px); rect gold { x = 1px; y = 0px; width = 2px; height = 3px; fill = gold; } dot gold_2 { at = (0px, 1px); mirror = x; fill = gold; } }
       chart base box {
         origin = (0px, 0px); fill = stone; grain = clustered;
         pattern border { paint = shade; width = 1px; edges = bottom; }

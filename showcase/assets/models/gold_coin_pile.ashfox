@@ -34,8 +34,19 @@ model gold_coin_pile {
         glint = (#e0ae44, #f5d47a, #fff3c4);
         sapphire = (crystal.CrystalParams.sapphire_shadow, crystal.CrystalParams.sapphire_base, crystal.CrystalParams.sapphire_light);
       }
-      stamp minted { pixels = ".ee./elle/elle/.ee."; e = edge; l = glint; }
-      stamp minted_tilt { pixels = "eee./elle/.eee"; e = edge; l = glint; }
+      stamp minted {
+        size = (4px, 4px);
+        rect edge { x = 1px; y = 0px; width = 2px; height = 1px; mirror = y; fill = edge; }
+        rect edge_2 { x = 0px; y = 1px; width = 1px; height = 2px; mirror = x; fill = edge; }
+        rect glint { x = 1px; y = 1px; width = 2px; height = 2px; fill = glint; }
+      }
+      stamp minted_tilt {
+        size = (4px, 3px);
+        rect edge { x = 0px; y = 0px; width = 3px; height = 1px; fill = edge; }
+        dot edge_2 { at = (0px, 1px); mirror = x; fill = edge; }
+        rect glint { x = 1px; y = 1px; width = 2px; height = 1px; fill = glint; }
+        rect edge_3 { x = 1px; y = 2px; width = 3px; height = 1px; fill = edge; }
+      }
 
       chart heap_a box  {
         fill = gold;

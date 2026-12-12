@@ -153,7 +153,7 @@ ${minRig}
       background = base;
       background_alpha = 255;
       palette { base = (#444444, #666666, #888888); hi = (#555555, #888888, #bbbbbb); }
-      stamp unused_mark { pixels = "h"; h = hi; }
+      stamp unused_mark { size = (1px, 1px); dot hi { at = (0px, 0px); fill = hi; } }
       chart c box {
         fill = base;
         grain = none;

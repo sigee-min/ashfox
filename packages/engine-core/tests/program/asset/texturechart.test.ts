@@ -226,10 +226,24 @@ const build = (
   const stamp: ProgramTextureStampDecl = Object.freeze({
     kind: 'stamp-decl',
     id: 'mark',
-    properties: Object.freeze([
-      property('pixels', Object.freeze({ kind: 'string' as const, value: 'a', span: span() })),
-      property('a', name('accent')),
-    ]),
+    source: {
+      kind: 'inline',
+      width: 1,
+      height: 1,
+      layers: [
+        {
+          primitive: {
+            id: 'accent',
+            shape: { kind: 'rect', x: 0, y: 0, width: 1, height: 1 },
+            count: 1,
+            step: [0, 0],
+            mirror: 'none',
+            mode: 'add',
+          },
+          fill: { kind: 'name', value: 'accent', span: span() },
+        },
+      ],
+    } as const,
     span: span(),
   });
   const boxChart: ProgramTextureChart = Object.freeze({

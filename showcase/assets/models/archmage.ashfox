@@ -30,7 +30,12 @@ model archmage {
         silver = (#aeb6c7, #d0d8e8, #f2f6ff);
         amethyst = (crystal.CrystalParams.amethyst_shadow, crystal.CrystalParams.amethyst_base, crystal.CrystalParams.amethyst_light);
       }
-      stamp sigil { pixels = ".g./gag/.g."; g = gold; a = amethyst; }
+      stamp sigil {
+        size = (3px, 3px);
+        dot gold { at = (1px, 0px); mirror = y; fill = gold; }
+        dot gold_2 { at = (0px, 1px); mirror = x; fill = gold; }
+        dot amethyst { at = (1px, 1px); fill = amethyst; }
+      }
       chart pelvis box { fill = indigo; roughness = 0.84; grain = cloth; pattern gradient { to = indigo_deep; axis = y; space = model; soft = 0.4; } pattern border { paint = gold; width = 1px; edges = top; } }
       chart belt box { fill = leather; roughness = 0.72; grain = clustered; pattern border { paint = gold; width = 1px; edges = bottom; } face north { stamp sigil { at = (6px, 0px); protect = true; } } }
       chart waist box { fill = indigo; roughness = 0.84; grain = cloth; pattern gradient { to = indigo_deep; axis = y; space = model; soft = 0.4; } pattern ao { strength = 0.35; radius = 0.7u; } }
@@ -72,11 +77,43 @@ model archmage {
         cheek = #d48c7d;
         hurt_red = #c94646;
       }
-      stamp eyes_neutral { pixels = "bbb....bbb/wdi....idw/wii....iiw/c........c"; b = brow; d = iris_deep; i = iris; w = glint; c = cheek; }
-      stamp eyes_blink { pixels = "........../........../bbb....bbb/c........c"; b = brow; c = cheek; }
-      stamp eyes_happy { pixels = ".bb....bb./b..b..b..b/........../c........c"; b = brow; c = cheek; }
-      stamp eyes_angry { pixels = "bb......bb/.wdi..idw./.wii..iiw./.........."; b = brow; d = iris_deep; i = iris; w = glint; }
-      stamp eyes_hurt { pixels = ".r.r..r.r./..b....b../.r.r..r.r./.........."; b = brow; r = hurt_red; }
+      stamp eyes_neutral {
+        size = (10px, 4px);
+        rect brow { x = 0px; y = 0px; width = 3px; height = 1px; mirror = x; fill = brow; }
+        rect glint { x = 0px; y = 1px; width = 1px; height = 2px; mirror = x; fill = glint; }
+        dot iris_deep { at = (1px, 1px); mirror = x; fill = iris_deep; }
+        rect iris { x = 2px; y = 1px; width = 1px; height = 2px; mirror = x; fill = iris; }
+        dot iris_2 { at = (1px, 2px); mirror = x; fill = iris; }
+        dot cheek { at = (0px, 3px); mirror = x; fill = cheek; }
+      }
+      stamp eyes_blink {
+        size = (10px, 4px);
+        rect brow { x = 0px; y = 2px; width = 3px; height = 1px; mirror = x; fill = brow; }
+        dot cheek { at = (0px, 3px); mirror = x; fill = cheek; }
+      }
+      stamp eyes_happy {
+        size = (10px, 4px);
+        rect brow { x = 1px; y = 0px; width = 2px; height = 1px; mirror = x; fill = brow; }
+        dot brow_2 { at = (0px, 1px); mirror = x; fill = brow; }
+        dot brow_3 { at = (3px, 1px); mirror = x; fill = brow; }
+        dot cheek { at = (0px, 3px); mirror = x; fill = cheek; }
+      }
+      stamp eyes_angry {
+        size = (10px, 4px);
+        rect brow { x = 0px; y = 0px; width = 2px; height = 1px; mirror = x; fill = brow; }
+        rect glint { x = 1px; y = 1px; width = 1px; height = 2px; mirror = x; fill = glint; }
+        dot iris_deep { at = (2px, 1px); mirror = x; fill = iris_deep; }
+        rect iris { x = 3px; y = 1px; width = 1px; height = 2px; mirror = x; fill = iris; }
+        dot iris_2 { at = (2px, 2px); mirror = x; fill = iris; }
+      }
+      stamp eyes_hurt {
+        size = (10px, 4px);
+        dot hurt_red { at = (1px, 0px); mirror = x; fill = hurt_red; }
+        dot hurt_red_2 { at = (3px, 0px); mirror = x; fill = hurt_red; }
+        dot brow { at = (2px, 1px); mirror = x; fill = brow; }
+        dot hurt_red_3 { at = (1px, 2px); mirror = x; fill = hurt_red; }
+        dot hurt_red_4 { at = (3px, 2px); mirror = x; fill = hurt_red; }
+      }
       chart neutral flat { mask {
           rect panel1 { mirror = x; x = 0.5px; y = 1px; width = 1.5px; height = 1.5px; }
           rect panel2 { mirror = x; x = 0.5px; y = 2.5px; width = 0.5px; height = 0.5px; }

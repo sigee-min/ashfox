@@ -1,5 +1,6 @@
 ashfox 1
 module troll_skins {
+  import "./troll_marks.ashfox" as marks;
   // ---------- Surfaces ----------
   export surface contract TrollHide {
     chart hips box { coverage = opaque; } chart belt box { coverage = opaque; } chart loincloth flat { coverage = binary; }
@@ -48,11 +49,11 @@ module troll_skins {
         scar = (#6b3529, #8c4a3c, #b06a58);
         tooth = (#a89a73, #d8c99d, #f2e7c6);
       }
-      stamp scar_slash { pixels = "s..../.s.../..s../...s./....s"; s = scar; }
-      stamp knuckle_scar { pixels = "s.s/.s."; s = scar; }
-      stamp teeth_row { pixels = "t.t.t.t.t.t.t.t.t.t"; t = tooth; }
-      stamp skull_face { pixels = ".bbb./b.b.b/.bbb./.b.b."; b = claw_tone; }
-      stamp moss_drip { pixels = "mmmmmmmmmmmmmm/m.mm.mmm.mm.m./m..m..m...m..m/...m......m..."; m = moss; }
+      stamp scar_slash = marks.scar_slash(scar);
+      stamp knuckle_scar = marks.knuckle_scar(scar);
+      stamp teeth_row = marks.teeth_row(tooth);
+      stamp skull_face = marks.skull_face(claw_tone);
+      stamp moss_drip = marks.moss_drip(moss);
       chart hips box { fill = leather; roughness = 0.84; grain = clustered; pattern gradient { to = hide_dark; axis = y; space = local; soft = 0.3; } pattern border { paint = bone_tone; width = 1px; edges = top; } pattern ao { strength = 0.4; radius = 1u; } }
       chart belt box { fill = leather; roughness = 0.8; grain = clustered; pattern stripe { paint = bone_tone; axis = x; period = 6px; width = 1px; } pattern border { paint = hide_dark; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 1u; } }
       chart loincloth flat  {
@@ -215,10 +216,10 @@ module troll_skins {
     texture atlas {
       density = 2; background = void; background_alpha = 0; render_mode = emissive;
       palette { void = #000000; d = (#1a2018, #232b20, #2e382a); y = (#e08a1c, #ffb43c, #ffe08a); k = (#3e180a, #5a2410, #7a3418); }
-      stamp eyes_neutral { pixels = "................/.dddd......dddd./.yyyk......kyyy./.dkk........kkd./................/................"; d = d; y = y; k = k; }
-      stamp eyes_blink { pixels = "................/.dddd......dddd./.kkkk......kkkk./................/................/................"; d = d; k = k; }
-      stamp eyes_rage { pixels = "dd............dd/.ddd........ddd./.dyyyk....kyyyd./..dkk......kkd../................/................"; d = d; y = y; k = k; }
-      stamp eyes_hurt { pixels = "................/.dd..........dd./.kyk........kyk./.kkkk......kkkk./................/................"; d = d; y = y; k = k; }
+      stamp eyes_neutral = marks.eyes_neutral(d, y, k);
+      stamp eyes_blink = marks.eyes_blink(d, k);
+      stamp eyes_rage = marks.eyes_rage(d, y, k);
+      stamp eyes_hurt = marks.eyes_hurt(d, k, y);
       chart neutral flat { mask {
           rect panel1{mirror=x;x=0.5px;y=0.5px;width=2px;height=1px;}
           rect panel2{mirror=x;x=1px;y=1.5px;width=1px;height=0.5px;}
@@ -256,7 +257,7 @@ module troll_skins {
         moss = (#3a4a17, #566d20, #6f8a2a);
         wrap = (#4a3424, #6e4f37, #94704f);
       }
-      stamp ring_end { pixels = ".hhhh./hbbbbh/hbhhbh/hbhhbh/hbbbbh/.hhhh."; h = heartwood; b = bark_dark; }
+      stamp ring_end = marks.ring_end(heartwood, bark_dark);
       chart grip box { fill = wrap; roughness = 0.86; grain = cloth; pattern stripe { paint = bark_dark; axis = z; period = 3px; width = 1px; } pattern ao { strength = 0.3; radius = 0.5u; } }
       chart knob box { fill = bark; roughness = 0.88; grain = wood; pattern border { paint = bark_dark; width = 1px; edges = all; } face south { stamp ring_end { anchor = center; offset = (0px, 0px); protect = true; } } }
       chart shaft box { fill = bark; roughness = 0.9; grain = wood; pattern stripe { paint = bark_dark; axis = z; period = 5px; width = 1px; } pattern gradient { from = bark_dark; to = bark; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.35; radius = 1u; } }

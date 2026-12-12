@@ -34,7 +34,11 @@ model sky_harpy {
         gold = (#8f6520, #cfa13a, #f5d376);
         amber = (#784c22, #b87735, #e8aa5e);
       }
-      stamp chest_mark { pixels = ".ii./iiii/.ii."; i = ivory; }
+      stamp chest_mark {
+        size = (4px, 3px);
+        rect ivory { x = 1px; y = 0px; width = 2px; height = 3px; fill = ivory; }
+        dot ivory_2 { at = (0px, 1px); mirror = x; fill = ivory; }
+      }
       chart chest box { fill = slate; roughness = 0.76; grain = soft; pattern gradient { to = ivory; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.35; radius = 0.8u; } }
       chart breast box { fill = ivory; roughness = 0.78; grain = soft; pattern ao { strength = 0.35; radius = 0.7u; } face north { stamp chest_mark { at = (2px, 2px); protect = true; } } }
       chart ruff box { fill = ivory; roughness = 0.78; grain = soft; pattern border { paint = gold; width = 1px; edges = bottom; } }

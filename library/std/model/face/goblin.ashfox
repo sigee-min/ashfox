@@ -25,29 +25,37 @@ module goblin {
         hurt_red = #c44444;
       }
       stamp face_neutral {
-        pixels = ".ddd..ddd./kgyk..kygk/.kdk..kdk.";
-        d = skin_dark;
-        y = eye;
-        g = glint;
-        k = pupil;
+        size = (10px, 3px);
+        rect skin_dark { x = 1px; y = 0px; width = 3px; height = 1px; mirror = x; fill = skin_dark; }
+        dot pupil { at = (0px, 1px); mirror = x; fill = pupil; }
+        dot glint { at = (1px, 1px); mirror = x; fill = glint; }
+        dot eye { at = (2px, 1px); mirror = x; fill = eye; }
+        rect pupil_2 { x = 3px; y = 1px; width = 1px; height = 2px; mirror = x; fill = pupil; }
+        dot pupil_3 { at = (1px, 2px); mirror = x; fill = pupil; }
+        dot skin_dark_2 { at = (2px, 2px); mirror = x; fill = skin_dark; }
       }
       stamp face_blink {
-        pixels = "........../........../.kkk..kkk.";
-        k = pupil;
+        size = (10px, 3px);
+        rect pupil { x = 1px; y = 2px; width = 3px; height = 1px; mirror = x; fill = pupil; }
       }
       stamp face_fierce {
-        pixels = "dd......dd/.kygkkygk./.rrrrrrrk.";
-        d = skin_dark;
-        y = eye;
-        g = glint;
-        k = pupil;
-        r = hurt_red;
+        size = (10px, 3px);
+        rect skin_dark { x = 0px; y = 0px; width = 2px; height = 1px; mirror = x; fill = skin_dark; }
+        dot pupil { at = (1px, 1px); mirror = x; fill = pupil; }
+        dot eye { at = (2px, 1px); fill = eye; }
+        dot glint { at = (3px, 1px); fill = glint; }
+        rect pupil_2 { x = 4px; y = 1px; width = 2px; height = 1px; fill = pupil; }
+        dot eye_2 { at = (6px, 1px); fill = eye; }
+        dot glint_2 { at = (7px, 1px); fill = glint; }
+        rect hurt_red { x = 1px; y = 2px; width = 7px; height = 1px; fill = hurt_red; }
+        dot pupil_3 { at = (8px, 2px); fill = pupil; }
       }
       stamp face_hurt {
-        pixels = ".dd....dd./k..k..k..k/.rr....rr.";
-        d = skin_dark;
-        k = pupil;
-        r = hurt_red;
+        size = (10px, 3px);
+        rect skin_dark { x = 1px; y = 0px; width = 2px; height = 1px; mirror = x; fill = skin_dark; }
+        dot pupil { at = (0px, 1px); mirror = x; fill = pupil; }
+        dot pupil_2 { at = (3px, 1px); mirror = x; fill = pupil; }
+        rect hurt_red { x = 1px; y = 2px; width = 2px; height = 1px; mirror = x; fill = hurt_red; }
       }
       chart neutral flat {
         mask {
