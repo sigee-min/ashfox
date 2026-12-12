@@ -213,9 +213,10 @@ for (const [i, chunk] of chunks.entries()) {
 // Canonical surface layers add terrain material extras to each chunk GLB (#796).
 // Sheltered water now serializes separate cave sky access and above-ground rain exposure.
 // Water materials carry only the resolved body index and flow speed (#1174).
+// Mixed-LOD seam skirts add terrain faces to both chunk GLBs (#1300).
 assert.deepEqual(chunks.map(digestChunk), [
-  'd091fa33cdfee387de37f7daf1a7943659dbf2a9b96903c1cfdde6be731c4f8b',
-  '2dd5186c39c88e1e5e060e9110e72cf46682618f61b8275226ae7474861b1533',
+  'ea1688767e5d99b4d454c9edcd1dd1aba214c758fadd34ade009c161499838d9',
+  'bf8c7476ce451694d927f2b01576314cbbde49e2da2276f8748bb8d0490c2f5b',
 ]);
 
 // A coalesced prop in an emitted subterranean span uses the very ASUB bytes delivered to runtime.
