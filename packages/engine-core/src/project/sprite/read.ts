@@ -29,7 +29,7 @@ import {
   readShade,
   type RecordValue,
 } from './readLayer';
-import { readPattern } from './readPattern';
+import { checkTilePeriod, readPattern } from './readPattern';
 import { readShape } from '../../textures/shape/readShape';
 
 interface SpriteReadContext {
@@ -302,9 +302,14 @@ export const readSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Sprite
     priorClipTargets: new Set(),
   };
   const layerSeen = new Set<string>();
-  const layers = readList(file, itemRaw.layers, '/item/layers', 96).map((layer, idx) =>
-    readLayer(ctx, layer, layerSeen, `/item/layers/${idx}`),
-  );
+  const layers = readList(file, itemRaw.layers, '/item/layers', 96).map((rawLayer, idx) => {
+    const pointer = `/item/layers/${idx}`;
+    const layer = readLayer(ctx, rawLayer, layerSeen, pointer);
+    if (profile === 'tile' && 'pattern' in layer && layer.pattern) {
+      checkTilePeriod(layer.pattern, width, height, file, `${pointer}/pattern`);
+    }
+    return layer;
+  });
   if (layers.length === 0) failSprite(file, '/item/layers', 'at least one layer', 'empty');
   return freezeSpriteDoc({
     masks: [...masks.values()],

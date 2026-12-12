@@ -173,6 +173,33 @@ const readPatternSecond = (
   };
 };
 
+export const checkTilePeriod = (
+  p: SpritePatternSpec,
+  width: number,
+  height: number,
+  file: string,
+  pointer: string,
+): void => {
+  const divides = (key: 'period' | 'width' | 'height', value: number, axis: 'x' | 'y'): void => {
+    const size = axis === 'x' ? width : height;
+    if (size % value !== 0) {
+      failSprite(file, `${pointer}/${key}`, `divisor of tile ${axis} extent (${size}px)`, value);
+    }
+  };
+  if (p.kind === 'stripe') {
+    // Both x+y and x-y advance by a full canvas extent on either translation.
+    if (p.axis !== 'y') divides('period', p.period, 'x');
+    if (p.axis !== 'x') divides('period', p.period, 'y');
+  }
+  if (p.kind === 'brick' || p.kind === 'plank') divides('height', p.height, 'y');
+  if (p.kind === 'brick') {
+    divides('width', p.width, 'x');
+    if (p.stagger !== 0 && (height / p.height) % 2 !== 0) {
+      failSprite(file, `${pointer}/height`, 'even row count for staggered tile bricks', p.height);
+    }
+  }
+};
+
 export const readPattern = (
   file: string,
   raw: unknown,

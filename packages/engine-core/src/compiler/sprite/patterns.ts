@@ -10,7 +10,7 @@ export interface PatternSample {
 }
 
 const wrapCoord = (v: number, size: number, wrap: boolean): number =>
-  wrap ? ((v % size) + size) % size : v;
+  wrap && (v < 0 || v >= size) ? ((v % size) + size) % size : v;
 
 const hash2d = (x: number, y: number, seed: number): number => {
   let v = (Math.imul(x, 0x45d9f3b) ^ Math.imul(y, 0x119de1f3) ^ Math.imul(seed, 0x27d4eb2d)) >>> 0;
@@ -38,8 +38,8 @@ const toroidalNoise = (
   const ty = smoothstep01(fy - y0);
   const x1 = wrap ? (x0 + 1) % freqX : x0 + 1;
   const y1 = wrap ? (y0 + 1) % freqY : y0 + 1;
-  const wx0 = wrap ? ((x0 % freqX) + freqX) % freqX : x0;
-  const wy0 = wrap ? ((y0 % freqY) + freqY) % freqY : y0;
+  const wx0 = wrapCoord(x0, freqX, wrap);
+  const wy0 = wrapCoord(y0, freqY, wrap);
   const a = hash2d(wx0, wy0, seed);
   const b = hash2d(x1, wy0, seed);
   const c = hash2d(wx0, y1, seed);
@@ -76,7 +76,12 @@ const gradientProgress = (
   ly: number,
   bw: number,
   bh: number,
+  wrap: boolean,
 ): number => {
+  if (wrap && axis !== 'radial') {
+    const phase = axis === 'x' ? (lx + 0.5) / bw : (ly + 0.5) / bh;
+    return 1 - Math.abs(2 * phase - 1);
+  }
   if (axis === 'x') return lx / Math.max(1, bw - 1);
   if (axis === 'y') return ly / Math.max(1, bh - 1);
   return Math.min(
@@ -117,13 +122,9 @@ const evalGradient = (
   p: Extract<SpritePatternSpec, { kind: 'gradient' }>,
   x: number,
   y: number,
-  lx: number,
-  ly: number,
-  bw: number,
-  bh: number,
+  t: number,
   baseMaterial: string,
 ): PatternSample => {
-  const t = gradientProgress(p.axis, lx, ly, bw, bh);
   const bayer = (BAYER_4X4[y & 3]![x & 3]! + 0.5) / 16;
   if (p.to_material) return gradientMaterialSample(p.to_material, p.dither, t, bayer, baseMaterial);
   const toneDelta = p.dither
@@ -174,7 +175,6 @@ const evalBrick = (
   x: number,
   y: number,
   w: number,
-  h: number,
   wrap: boolean,
   baseMaterial: string,
 ): PatternSample => {
@@ -191,11 +191,7 @@ const evalBrick = (
       isMortar: true,
     };
   }
-  const cols = Math.max(1, Math.round(w / p.width));
-  const rows = Math.max(1, Math.round(h / p.height));
-  const wCol = wrap ? ((col % cols) + cols) % cols : col;
-  const wRow = wrap ? ((row % rows) + rows) % rows : row;
-  const variation = hash2d(wCol, wRow, p.seed);
+  const variation = hash2d(col, row, p.seed);
   const bevel = ry === p.mortar || rx === p.mortar ? 0.85 : ry === p.height - 1 ? -0.85 : 0;
   const delta = bevel + (variation < 0.25 ? -0.7 : variation > 0.78 ? 0.7 : 0);
   return { active: true, material: baseMaterial, toneDelta: Math.max(-2, Math.min(2, delta)) };
@@ -208,7 +204,7 @@ const plankBevelDelta = (ry: number, height: number, joint: number, endDist: num
 };
 
 const plankBodyDelta = (
-  wRow: number,
+  row: number,
   x: number,
   y: number,
   w: number,
@@ -217,8 +213,9 @@ const plankBodyDelta = (
   jointX: number,
   seed: number,
 ): number => {
-  const plankTint = hash2d(wRow, x < jointX ? 1 : 2, seed + 53);
-  const fiber = toroidalNoise(x, y, w, h, 3, Math.max(4, h), seed + wRow * 31, wrap);
+  // The two sides of a single joint belong to the same plank on a tile.
+  const plankTint = hash2d(row, wrap || x < jointX ? 1 : 2, seed + 53);
+  const fiber = toroidalNoise(x, y, w, h, 3, Math.max(4, h), seed + row * 31, wrap);
   const fiberDelta = fiber < 0.34 ? -0.6 : fiber > 0.72 ? 0.6 : 0;
   const tintDelta = plankTint < 0.25 ? -0.6 : plankTint > 0.75 ? 0.6 : 0;
   return fiberDelta + tintDelta;
@@ -235,9 +232,7 @@ const evalPlank = (
 ): PatternSample => {
   const row = Math.floor(y / p.height);
   const ry = y % p.height;
-  const rows = Math.max(1, Math.round(h / p.height));
-  const wRow = wrap ? ((row % rows) + rows) % rows : row;
-  const jointX = Math.floor((0.2 + 0.6 * hash2d(wRow, 17, p.seed)) * w);
+  const jointX = Math.floor((0.2 + 0.6 * hash2d(row, 17, p.seed)) * w);
   const rawDist = Math.abs(x - jointX);
   const endDist = wrap ? Math.min(rawDist, w - rawDist) : rawDist;
   if (ry < p.joint || endDist < p.joint) {
@@ -249,7 +244,7 @@ const evalPlank = (
     };
   }
   const bevel = plankBevelDelta(ry, p.height, p.joint, endDist);
-  const body = bevel === 0 ? plankBodyDelta(wRow, x, y, w, h, wrap, jointX, p.seed) : 0;
+  const body = bevel === 0 ? plankBodyDelta(row, x, y, w, h, wrap, jointX, p.seed) : 0;
   return {
     active: true,
     material: baseMaterial,
@@ -467,8 +462,8 @@ export const preparePattern = (
 /** Evaluate a prepared Sprite v3 2D procedural pattern at canvas pixel (x, y) and local bounds (lx, ly). */
 export const evaluatePattern = (
   prepared: PreparedPattern,
-  x: number,
-  y: number,
+  canvasX: number,
+  canvasY: number,
   baseMaterial: string,
   lx: number,
   ly: number,
@@ -477,10 +472,17 @@ export const evaluatePattern = (
 ): PatternSample => {
   const { spec: pattern, w, h, wrap } = prepared;
   if (pattern.kind === 'solid') return { active: true, material: baseMaterial, toneDelta: 0 };
-  if (pattern.kind === 'gradient') return evalGradient(pattern, x, y, lx, ly, bw, bh, baseMaterial);
+  const x = wrapCoord(canvasX, w, wrap);
+  const y = wrapCoord(canvasY, h, wrap);
+  if (pattern.kind === 'gradient') {
+    const t = wrap
+      ? gradientProgress(pattern.axis, x, y, w, h, true)
+      : gradientProgress(pattern.axis, lx, ly, bw, bh, false);
+    return evalGradient(pattern, x, y, t, baseMaterial);
+  }
   if (pattern.kind === 'blotch') return evalBlotch(pattern, x, y, w, h, wrap, baseMaterial);
   if (pattern.kind === 'stripe') return evalStripe(pattern, x, y, baseMaterial);
-  if (pattern.kind === 'brick') return evalBrick(pattern, x, y, w, h, wrap, baseMaterial);
+  if (pattern.kind === 'brick') return evalBrick(pattern, x, y, w, wrap, baseMaterial);
   if (pattern.kind === 'plank') return evalPlank(pattern, x, y, w, h, wrap, baseMaterial);
   if (pattern.kind === 'voronoi') return evalVoronoi(pattern, x, y, w, h, wrap, baseMaterial);
   if (pattern.kind === 'crack') return evalCrack(prepared, pattern, x, y, baseMaterial);
