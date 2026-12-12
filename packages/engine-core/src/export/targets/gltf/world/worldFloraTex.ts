@@ -2,7 +2,7 @@ import type { SpriteProduct } from '../../../../compiler/sprite/contract';
 import { FLORA_CELL_IDS, type FloraCellId } from '../../../../compiler/world/flora/contract';
 import { createLazyValue } from '../../../../lazy';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
-import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
+import { sealCanonicalRgba } from '../../../../textures/textureRecipe/raster';
 import { compileDefaultFloraSprites } from './worldFloraDefaults';
 import type { WorldAtlasPng } from './atlasPng';
 
@@ -59,41 +59,46 @@ const averageNeighborRgb = (snap: Uint8Array, x: number, y: number, w: number): 
     : null;
 };
 
-const bleedCellRgb = (rgba: Uint8Array, size: number): void => {
-  const scratch = new Uint8Array(rgba.length);
+const bleedCellRgb = (cell: Uint8Array, scratch: Uint8Array): Uint8Array => {
+  const size = FLORA_CELL_STRIDE_PX;
+  let src = cell;
+  let dst = scratch;
   for (let pass = 0; pass < FLORA_CELL_GUTTER_PX; pass += 1) {
-    scratch.set(rgba);
+    // Fully overwrite the destination so no sample sees its own pass or a previous slot.
     for (let y = 0; y < size; y += 1) {
       for (let x = 0; x < size; x += 1) {
         const off = (y * size + x) * 4;
-        if (scratch[off + 3]! > 0) continue;
-        const rgb = averageNeighborRgb(scratch, x, y, size);
-        if (!rgb) continue;
-        rgba[off] = rgb[0];
-        rgba[off + 1] = rgb[1];
-        rgba[off + 2] = rgb[2];
+        const alpha = src[off + 3]!;
+        const rgb = alpha === 0 ? averageNeighborRgb(src, x, y, size) : null;
+        dst[off] = rgb?.[0] ?? src[off]!;
+        dst[off + 1] = rgb?.[1] ?? src[off + 1]!;
+        dst[off + 2] = rgb?.[2] ?? src[off + 2]!;
+        dst[off + 3] = alpha;
       }
     }
+    [src, dst] = [dst, src];
   }
+  return src;
 };
 
-const blitSpriteProductToCell = (id: FloraCellId, sprite: SpriteProduct): Uint8Array => {
+const blitSpriteProductToCell = (
+  id: FloraCellId,
+  sprite: SpriteProduct,
+  cell: Uint8Array,
+): void => {
   const { width, height, rgba } = sprite.raster;
   if (width !== FLORA_CELL_PX || height !== FLORA_CELL_PX) {
     throw new Error(
       `Flora sprite "${id}" must be ${FLORA_CELL_PX}x${FLORA_CELL_PX}, got ${width}x${height}`,
     );
   }
-  const src = rgba.copy();
-  const cellRgba = new Uint8Array(FLORA_CELL_STRIDE_PX * FLORA_CELL_STRIDE_PX * 4);
+  cell.fill(0);
   const rowBytes = FLORA_CELL_PX * 4;
   for (let y = 0; y < FLORA_CELL_PX; y += 1) {
     const srcOff = y * rowBytes;
     const dstOff = ((FLORA_CELL_GUTTER_PX + y) * FLORA_CELL_STRIDE_PX + FLORA_CELL_GUTTER_PX) * 4;
-    cellRgba.set(src.subarray(srcOff, srcOff + rowBytes), dstOff);
+    for (let i = 0; i < rowBytes; i += 1) cell[dstOff + i] = rgba.at(srcOff + i)!;
   }
-  bleedCellRgb(cellRgba, FLORA_CELL_STRIDE_PX);
-  return cellRgba;
 };
 
 const getDefaultFloraSprites = createLazyValue<ReadonlyMap<FloraCellId, SpriteProduct>>(
@@ -102,18 +107,23 @@ const getDefaultFloraSprites = createLazyValue<ReadonlyMap<FloraCellId, SpritePr
 
 const packFloraAtlasPng = (sprites: ReadonlyMap<FloraCellId, SpriteProduct>): Uint8Array => {
   const rgba = new Uint8Array(FLORA_ATLAS_PX * FLORA_ATLAS_PX * 4);
+  const cell = new Uint8Array(FLORA_CELL_STRIDE_PX ** 2 * 4);
+  const scratch = new Uint8Array(cell.length);
   const defaults = sprites.size < FLORA_CELL_IDS.length ? getDefaultFloraSprites() : null;
   for (const slot of FLORA_SLOTS) {
     const sprite = sprites.get(slot.id) ?? defaults?.get(slot.id);
     if (!sprite) throw new Error(`Missing compiled flora sprite for "${slot.id}"`);
-    const cellRgba = blitSpriteProductToCell(slot.id, sprite);
+    blitSpriteProductToCell(slot.id, sprite, cell);
+    const cellRgba = bleedCellRgb(cell, scratch);
     for (let y = 0; y < FLORA_CELL_STRIDE_PX; y += 1) {
       const srcOff = y * FLORA_CELL_STRIDE_PX * 4;
       const dstOff = ((slot.y + y) * FLORA_ATLAS_PX + slot.x) * 4;
       rgba.set(cellRgba.subarray(srcOff, srcOff + FLORA_CELL_STRIDE_PX * 4), dstOff);
     }
   }
-  return encodeCanonicalPng(createCanonicalTextureRaster(FLORA_ATLAS_PX, FLORA_ATLAS_PX, rgba));
+  return encodeCanonicalPng(
+    Object.freeze({ width: FLORA_ATLAS_PX, height: FLORA_ATLAS_PX, rgba: sealCanonicalRgba(rgba) }),
+  );
 };
 
 const getDefaultFloraAtlasPng = createLazyValue<WorldAtlasPng>(() => ({
