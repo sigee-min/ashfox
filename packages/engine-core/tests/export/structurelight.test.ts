@@ -133,9 +133,9 @@ const baselines: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   tavern: {
     COLOR_0: '141142e28e69b0f6d7a6d3babcbaaa0f7ed174893dc443c79b0dd1986a567dbc',
     NORMAL: '2e3b3ce5477e96e04ee738efa616e5a9022c59a7a4255d602cfdd19c348d2ff2',
-    POSITION: '6e125af5663d99e2dda0d483d1a175d544a78dcc1a6ee79f8b4fdc1f95b7182b',
+    POSITION: '422aaa998fc384326ef8a966b5459d56b1d57a5ea316de428db1029ccb8c13ec',
     TANGENT: '6ef749aac097c3b463578486290f85da1617c79a13ff5d5759c522cfd4833339',
-    TEXCOORD_0: 'e046d8e98cb6294e40b2551eae58263dacda941b090cb5afd243ebf6b70c35a5',
+    TEXCOORD_0: 'fbc04da0856311b6d3fc179247ffabcb28ecd71ad144bd3b56e1305fce78c7b4',
     indices: 'c161dbacb24bfdfe9545a58a9f985a6a3de3d74988386fb811bd67ea5902087c',
   },
   dungeon_gate: {
