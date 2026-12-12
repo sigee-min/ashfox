@@ -127,12 +127,11 @@ const resolveImport = (line: string) =>
     ENTRY,
     (p) => files.get(p),
   );
-for (const [id, role, name, imports, rel, meta] of [
+for (const [id, role, name, rel, meta] of [
   [
     'english_oak',
     'tree',
     'catalog species',
-    'tree structure imports',
     'structures/trees/english_oak.ashfox',
     TREE_SPECIES_META.english_oak,
   ],
@@ -140,7 +139,6 @@ for (const [id, role, name, imports, rel, meta] of [
     'deadfall',
     'prop',
     'natural family',
-    'natural prop imports',
     'structures/nature/deadfall.ashfox',
     NATURAL_PROP_META.deadfall,
   ],
@@ -156,14 +154,14 @@ for (const [id, role, name, imports, rel, meta] of [
     variants?.map((v) => v.design),
     meta.variants,
   );
-  const rejects = (input: string, expected: string, actual: string) => {
+  const rejects = (input: string, expected: string, actual: string, file = ENTRY) => {
     files.set(`assets/${rel}`, input);
     assert.throws(
       () => resolveImport(line),
       (err: unknown) => {
         assert.ok(err instanceof WorldInputError);
         assert.equal(err.detail.code, 'world.import');
-        assert.equal(err.detail.file, ENTRY);
+        assert.equal(err.detail.file, file);
         assert.equal(err.detail.expected, expected);
         assert.equal(err.detail.actual, actual);
         return true;
@@ -180,8 +178,9 @@ for (const [id, role, name, imports, rel, meta] of [
   );
   rejects(
     source.replace(header, `${header} import "./missing.ashfox" as missing;`),
-    imports,
-    `../${rel}`,
+    'structure dependency',
+    './missing.ashfox',
+    `assets/${rel}`,
   );
   const [first, second, ...rest] = meta.variants;
   const reordered = source
