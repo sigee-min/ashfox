@@ -1,3 +1,4 @@
+import { ImportDepth } from './importDepth';
 import {
   applySoundDefaults,
   compileSoundRecipe,
@@ -52,7 +53,7 @@ interface SoundGraphState {
       >
     >
   >;
-  readonly visiting: Set<string>;
+  readonly depth: ImportDepth;
   readonly usedImports: Map<string, Set<string>>;
   readonly usedDecls: Set<string>;
   readonly collectedVoices: Map<string, Record<string, unknown>>;
@@ -66,21 +67,16 @@ const markImportUsed = (state: SoundGraphState, owner: string, alias: string): v
 };
 
 const visitSoundUnit = (state: SoundGraphState, filePath: string): void => {
-  if (state.visiting.has(filePath)) throw new Error(`${filePath}: sound.cycle: Import cycle`);
-  if (state.units.has(filePath)) return;
-  if (state.visiting.size >= 32) {
-    throw new Error(`${filePath}: sound.depth: Import depth exceeds 32`);
-  }
-  const file = state.files.get(filePath);
-  if (!file) throw new Error(`${filePath}: sound.missing: Missing sound source`);
-  state.visiting.add(filePath);
-  const unit = parseSoundUnit(file.source, filePath);
-  if (filePath !== state.entryPath && unit.kind !== 'module') {
-    throw new Error(`${filePath}: sound.expected-module: Import must refer to a sound module`);
-  }
-  for (const dep of unit.imports) visitSoundUnit(state, relativePath(filePath, dep.path));
-  state.units.set(filePath, unit);
-  state.visiting.delete(filePath);
+  state.depth.visit(filePath, () => {
+    const file = state.files.get(filePath);
+    if (!file) throw new Error(`${filePath}: sound.missing: Missing sound source`);
+    const unit = parseSoundUnit(file.source, filePath);
+    if (filePath !== state.entryPath && unit.kind !== 'module') {
+      throw new Error(`${filePath}: sound.expected-module: Import must refer to a sound module`);
+    }
+    for (const dep of unit.imports) visitSoundUnit(state, relativePath(filePath, dep.path));
+    state.units.set(filePath, unit);
+  });
 };
 
 const isRefValue = (v: unknown): v is { readonly $ref: string } =>
@@ -377,7 +373,10 @@ export const prepareDirectorySound = (
     entryPath,
     units: new Map(),
     resolvedDesigns: new Map(),
-    visiting: new Set(),
+    depth: new ImportDepth(
+      (path) => new Error(`${path}: sound.cycle: Import cycle`),
+      (path, limit) => new Error(`${path}: sound.depth: Import depth exceeds ${limit}`),
+    ),
     usedImports: new Map(),
     usedDecls: new Set(),
     collectedVoices: new Map(),

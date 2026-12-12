@@ -1,3 +1,4 @@
+import { ImportDepth } from './importDepth';
 import type { HookFloorFrame, HookRoomBounds, HooksDocument } from '../../hooks/contract';
 import { compileHooksForWorkspaceFile } from '../../hooks/resolve';
 import type { CompiledModel } from '../../model/compiled';
@@ -36,7 +37,7 @@ interface StructureGraphState {
   readonly parsedUnitCache: Map<string, StructureSourceUnit>;
   readonly topKinds: Map<string, string | undefined>;
   readonly assetUnits: Map<string, AssetSourceParseResult>;
-  readonly visiting: Set<string>;
+  readonly depth: ImportDepth;
   readonly customModels: Record<string, CompiledModel>;
   readonly modelCache: Map<string, CachedCustomModel>;
   readonly customModelPaths: Set<string>;
@@ -71,7 +72,6 @@ const visitStructureUnit = (
   alias?: string,
   ownerPath?: string,
 ): void => {
-  if (state.visiting.has(filePath)) throw new Error(`Structure import cycle: ${filePath}`);
   const file = state.filesByPath.get(filePath);
   if (!file) throw new Error(`Missing or ignored source: ${filePath}`);
   if (topKindOf(state, filePath, file.source) === 'model') {
@@ -86,18 +86,16 @@ const visitStructureUnit = (
     );
     return;
   }
-  if (state.units.has(filePath)) return;
-  if (state.visiting.size >= 32) throw new Error('Structure import depth exceeds 32');
-  state.visiting.add(filePath);
-  const unit = parseStructureCached(state, filePath, file.source);
-  if (filePath !== state.entryPath && unit.kind !== 'module') {
-    throw new Error(`Structure import must refer to a module or asset: ${filePath}`);
-  }
-  state.units.set(filePath, unit);
-  for (const dep of unit.imports) {
-    visitStructureUnit(state, relativePath(filePath, dep.path), dep.alias, filePath);
-  }
-  state.visiting.delete(filePath);
+  state.depth.visit(filePath, () => {
+    const unit = parseStructureCached(state, filePath, file.source);
+    if (filePath !== state.entryPath && unit.kind !== 'module') {
+      throw new Error(`Structure import must refer to a module or asset: ${filePath}`);
+    }
+    state.units.set(filePath, unit);
+    for (const dep of unit.imports) {
+      visitStructureUnit(state, relativePath(filePath, dep.path), dep.alias, filePath);
+    }
+  });
 };
 
 const resolveDirectoryStructureHooks = (
@@ -158,7 +156,10 @@ const createStructureGraphState = (
   parsedUnitCache: cache?.structureUnits ?? new Map(),
   topKinds: cache?.topKinds ?? new Map(),
   assetUnits: cache?.assetUnits ?? new Map(),
-  visiting: new Set(),
+  depth: new ImportDepth(
+    (path) => new Error(`Structure import cycle: ${path}`),
+    (_path, limit) => new Error(`Structure import depth exceeds ${limit}`),
+  ),
   customModels: {},
   modelCache: cache?.customModels ?? new Map(),
   customModelPaths: new Set(),
