@@ -13,6 +13,7 @@ import { snapshotExportData } from './dataSnapshot';
 import { parseGlbContainer } from '../targets/gltf/mesh/glb';
 import { takeOwnedPngFile, type MaterializedTextureFile } from '../texture';
 
+const lineagePath = 'ashfox-lineage.json';
 const sealedLineages = new WeakMap<object, ExportBundle['lineage']>();
 const sealedEnvelopes = new WeakMap<object, string>();
 
@@ -109,36 +110,48 @@ const emittedFileLineage = (file: ExportFile) => {
   });
 };
 
-const snapshotExportFile = (file: ExportContentFile): ExportFile => {
+const snapshotExportFile = (file: ExportContentFile, path: string): ExportFile => {
   if (file.kind === 'owned-png') return takeOwnedPngFile(file);
   if (file.kind === 'binary')
     return Object.freeze({
-      ...file,
+      kind: file.kind,
+      role: file.role,
+      path,
+      contentType: file.contentType,
       data: file.data.slice(),
     });
   if (file.kind === 'blob-copy')
     return Object.freeze({
-      ...file,
+      kind: file.kind,
+      role: file.role,
+      path,
+      contentType: file.contentType,
       source: Object.freeze({ ...file.source }),
     });
   return Object.freeze({
     kind: file.kind,
     role: file.role,
-    path: file.path,
+    path,
     contentType: file.contentType,
     text: file.text,
   });
 };
 
-const assertUniqueContentPaths = (files: readonly ExportFile[]): void => {
-  if (
-    files.some((file) => file.path === 'ashfox-lineage.json') ||
-    new Set(files.map((file) => file.path)).size !== files.length
-  ) {
-    throw new TypeError(
-      'Export content paths must be unique and cannot claim the lineage manifest.',
-    );
+const snapshotContentFiles = (files: readonly ExportContentFile[]): ExportFile[] => {
+  // Keep the validated paths in input order before copying bytes or taking single-use PNGs.
+  const byPath = new Map<string, ExportContentFile>();
+  for (const file of files) {
+    const path = file.path;
+    if (path === lineagePath || byPath.has(path)) {
+      throw new TypeError(
+        'Export content paths must be unique and cannot claim the lineage manifest.',
+      );
+    }
+    byPath.set(path, file);
   }
+  const snapshots: ExportFile[] = [];
+  byPath.forEach((file, path) => snapshots.push(snapshotExportFile(file, path)));
+  return snapshots;
 };
 
 const textureCoverageById = (
@@ -236,13 +249,12 @@ export const createExportBundle = (
   content: ExportBundleContent<ExportContentFile>,
   animationCapabilities: ProjectAnimationCapabilityReport,
 ): ExportBundle => {
-  const contentFiles = content.files.map(snapshotExportFile);
-  assertUniqueContentPaths(contentFiles);
+  const contentFiles = snapshotContentFiles(content.files);
   const target = Object.isFrozen(content.target)
     ? content.target
     : Object.freeze({ ...content.target });
   const lineage = buildBundleLineage(document, build, { ...content, files: contentFiles }, target);
-  const lineageFile = createCompactJsonExportFile('manifest', 'ashfox-lineage.json', lineage);
+  const lineageFile = createCompactJsonExportFile('manifest', lineagePath, lineage);
   const files = Object.freeze([...contentFiles, lineageFile]);
   const bundle: ExportBundle = Object.freeze({
     schemaVersion: EXPORT_BUNDLE_SCHEMA_VERSION,
@@ -285,7 +297,7 @@ const hasValidBundleHeader = (bundle: ExportBundle): boolean => {
 };
 
 const hasValidLineageManifest = (bundle: ExportBundle): boolean => {
-  const manifests = bundle.files.filter((file) => file.path === 'ashfox-lineage.json');
+  const manifests = bundle.files.filter((file) => file.path === lineagePath);
   return (
     manifests.length === 1 &&
     manifests[0]?.kind === 'json' &&
@@ -319,7 +331,7 @@ const contentFileMatchesLineage = (
 };
 
 const hasValidContentFiles = (bundle: ExportBundle): boolean => {
-  const contentFiles = bundle.files.filter((file) => file.path !== 'ashfox-lineage.json');
+  const contentFiles = bundle.files.filter((file) => file.path !== lineagePath);
   if (
     contentFiles.length !== bundle.lineage.files.length ||
     new Set(contentFiles.map((file) => file.path)).size !== contentFiles.length
