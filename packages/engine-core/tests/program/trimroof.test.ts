@@ -25,6 +25,7 @@ import {
 import { assertPublicTrimProfile } from '../support/trimregistry';
 import { testStructureSource } from '../support/structuresource';
 
+import { assertMixedRidges } from '../support/crown';
 const validator = require('gltf-validator');
 
 const relPosix = (_owner: string, spec: string): string => spec;
@@ -310,6 +311,7 @@ const validateGlb = async (product: ReturnType<typeof compileOne>, name: string)
 const testNonMedievalRoofSilhouettes = async (): Promise<void> => {
   const flatA = compileOne(makeRoofTestSource('roof_flat', 'flat_parapet', false), 'flat.ashfox');
   const flatB = compileOne(makeRoofTestSource('roof_flat', 'flat_parapet', true), 'flat2.ashfox');
+  assertMixedRidges(flatA.grid);
   for (const built of [flatA, flatB]) {
     const failed = built.audit.hardGates.filter((g) => !g.passed);
     assert.equal(failed.length, 0, JSON.stringify(failed));

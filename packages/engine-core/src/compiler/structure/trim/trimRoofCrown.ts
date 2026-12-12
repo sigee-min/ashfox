@@ -73,8 +73,7 @@ const emitRidgeFinials = (
   emitY: number,
   yBase: number,
   axisX: boolean,
-  u0: number,
-  u1: number,
+  hasEnd: boolean,
   finialTile: string,
 ): number => {
   const [dx, dz] = [axisX ? 1 : 0, axisX ? 0 : 1];
@@ -90,7 +89,7 @@ const emitRidgeFinials = (
       finialTile,
     );
   }
-  if (u1 > u0 && trimVox(t, p1[0] + dx, y, p1[2] + dz) <= 0) {
+  if (hasEnd && trimVox(t, p1[0] + dx, y, p1[2] + dz) <= 0) {
     count += emitRidgeFinial(
       t,
       [p1[0], emitY, p1[2]],
@@ -111,15 +110,11 @@ const emitRidgeRun = (
   fixed: number,
   u0: number,
   u1: number,
-  seen: Set<number>,
+  isSlab: boolean,
+  hasEnd: boolean,
 ): number => {
   const at = (u: number): V3 => [axisX ? u : fixed, y, axisX ? fixed : u];
-  for (let u = u0; u <= u1; u += 1) {
-    const c = at(u);
-    seen.add(packVoxelKey(c[0], y, c[2]));
-  }
   const [p0, p1] = [at(u0), at(u1)];
-  const isSlab = t.ctx.descriptors[trimVox(t, p0[0], y, p0[2])]!.shape === 'slab';
   if (!isSlab && y + 1 >= t.ctx.maxY) return 0;
   const [emitY, yBase] = isSlab ? [y, 8] : [y + 1, 0];
   const mid = at(Math.floor((u0 + u1) / 2));
@@ -133,8 +128,34 @@ const emitRidgeRun = (
   };
   return (
     emitTrimBox(t, [p0[0], emitY, p0[2]], [mid[0], emitY, mid[2]], beamSpec, DIR_BIT.down) +
-    emitRidgeFinials(t, p0, p1, y, emitY, yBase, axisX, u0, u1, crown.finialTile)
+    emitRidgeFinials(t, p0, p1, y, emitY, yBase, axisX, hasEnd, crown.finialTile)
   );
+};
+
+const emitSupportedRidge = (
+  t: TrimCtx,
+  axisX: boolean,
+  y: number,
+  v: number,
+  start: number,
+  end: number,
+  seen: Set<number>,
+) => {
+  let count = 0;
+  let first = start;
+  let slab = false;
+  for (let u = start; u <= end; u++) {
+    const x = axisX ? u : v,
+      z = axisX ? v : u;
+    seen.add(packVoxelKey(x, y, z));
+    const next = t.ctx.descriptors[trimVox(t, x, y, z)]!.shape === 'slab';
+    if (u > start && next !== slab) {
+      count += emitRidgeRun(t, axisX, y, v, first, u - 1, slab, false);
+      first = u;
+    }
+    slab = next;
+  }
+  return count + emitRidgeRun(t, axisX, y, v, first, end, slab, end > start);
 };
 
 const emitRidgeAxisAtY = (
@@ -156,7 +177,7 @@ const emitRidgeAxisAtY = (
         const [cx, cz] = axisX ? [u, v] : [v, u];
         return !seen.has(packVoxelKey(cx, y, cz)) && isRidgeCell(t, cx, y, cz, axisX);
       },
-      (u0, u1) => emitRidgeRun(t, axisX, y, v, u0, u1, seen),
+      (u0, u1) => emitSupportedRidge(t, axisX, y, v, u0, u1, seen),
     );
   }
   return count;
