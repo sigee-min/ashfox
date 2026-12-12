@@ -1,3 +1,5 @@
+import { mock } from 'node:test';
+const sourceLexer: typeof import('../../src/project/source/lexer') = require('../../src/project/source/lexer');
 import {
   compileModelGlbBytes,
   compiledModelToProjectDocument,
@@ -23,7 +25,8 @@ import { inspectNativeSource } from '../../src/project/directory/source';
 import { readDirectoryWorkspace } from '../../src/project/directory/read';
 import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { parseStructureSource } from '../../src/project/structure';
-import { CAMERA_STD_MODULE } from '../../src/project/stdlib/resolve';
+import { SourceFailureError } from '../../src/project/source/failure';
+import { CAMERA_STD_MODULE, virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { validateSinglePreview } from '../../src/project/directory/previewDecl';
 import { compileWithStdLook } from '../support/look';
 import {
@@ -67,6 +70,37 @@ assert.deepEqual(
     [0, 0, 1 / 32],
   ],
 );
+
+{
+  const source = getCameraStdSource();
+  const file = virtualLibraryLogicalPath(CAMERA_STD_MODULE);
+  const reject = (input: string, message: string, start: number, end: number) => {
+    assert.throws(
+      () => createCameraResolver(input),
+      (error: unknown) => {
+        assert.ok(error instanceof SourceFailureError);
+        const diagnostic = error.diagnostics[0];
+        assert.equal(diagnostic.file, file);
+        assert.equal(diagnostic.message, message);
+        const span = diagnostic.location?.span;
+        assert.equal(span?.start.offset, start);
+        assert.equal(span?.end.offset, end);
+        return true;
+      },
+    );
+  };
+
+  const offset = source.length;
+  reject(source + '\u0001\u0002', 'Unexpected character "\u0001".', offset, offset + 1);
+  // The 20,000-code-unit guard normally fires before the parser can see 32,001 tokens.
+  const lengthGuard = mock.getter(sourceLexer, 'sourceLengthDiagnostic', () => () => null);
+  try {
+    const input = ';'.repeat(32_000); // Plus EOF.
+    reject(input, 'Source contains too many tokens.', 0, input.length);
+  } finally {
+    lengthGuard.mock.restore();
+  }
+}
 
 const testCameraValidation = (): void => {
   assert.throws(

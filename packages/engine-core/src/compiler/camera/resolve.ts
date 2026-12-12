@@ -11,9 +11,8 @@ import {
 import { failDecl } from '../../project/directory/declTokens';
 import type { AshfoxExpr } from '../../project/program/syntax/blockAst';
 import { ashfoxScalarExprValue } from '../../project/program/syntax/blockLowering';
-import { parseAshfoxTokens } from '../../project/program/syntax/blockParser';
+import { parseAshfoxProgram } from '../../project/program/syntax/blockParser';
 import { extractExportedDesignData } from '../../project/program/syntax/designExtract';
-import { lexProgramSource } from '../../project/program/syntax/lex';
 import { CAMERA_STD_MODULE, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { deepFreeze } from '../../immutable';
 
@@ -111,7 +110,7 @@ export interface CameraResolver {
 export const createCameraResolver = (source: string | undefined): CameraResolver => {
   const file = virtualLibraryLogicalPath(CAMERA_STD_MODULE);
   if (source === undefined) failDecl(file, 'Missing implicit camera module');
-  const parsed = parseAshfoxTokens(lexProgramSource(source).tokens, source, file);
+  const parsed = parseAshfoxProgram(source, file);
   const top = parsed.file?.top;
   if (!top || top.kind !== 'module' || parsed.diagnostics.length > 0)
     failDecl(
