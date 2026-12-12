@@ -19,23 +19,18 @@ import {
   findFocalAlongRay,
   frontCellsOfRect,
   isWallOrPartitionCell,
-  resolveIndexedFacings,
+  FacingIndex,
   type CellRect,
   type FacingOccupancy,
   type InteriorEnv,
 } from './facingEnv';
 import type { StructuralOccupancy } from './occupancy';
-import { isGridAccessCell, isMounted, overlapsDoorway, propGridConflict } from './occupancyQuery';
+import { isGridAccessCell } from './occupancyQuery';
 import { packCellKey } from '../tiles/voxelKey';
 import { compileInteriorProps } from './props';
 import { buildCirculationSnapshot } from './solverPath';
-import {
-  diningChairPoses,
-  propFitsBounds,
-  propFootprintCoords,
-  type DiningChairPose,
-} from './propFootprint';
-import { isCellBlockedAt, propSpanY, resolveZoneRect } from './zoneRect';
+import { diningChairPoses, type DiningChairPose } from './propFootprint';
+import { isCellBlockedAt } from './zoneRect';
 
 /** Placement-time environment: walls plus the structural solids and keep-clear zones. */
 interface FacingSolveEnv extends InteriorEnv, StructuralOccupancy {
@@ -67,62 +62,10 @@ const isCellOpenForAccess = (
 };
 
 interface CandidateFootprint {
-  readonly spec: InteriorPropSpec;
   readonly facing: CardinalFacing;
   readonly rect: CellRect;
   readonly chairs: readonly DiningChairPose[];
-  readonly coords: readonly (readonly [number, number])[];
 }
-
-const buildCandidateFootprint = (
-  spec: InteriorPropSpec,
-  facing: CardinalFacing,
-  index: FacingOccupancy,
-): CandidateFootprint => {
-  const candidate: InteriorPropSpec = facing === spec.facing ? spec : { ...spec, facing };
-  const rect = index.rectFor(spec, facing);
-  const chairs = diningChairPoses(candidate);
-  const coords = propFootprintCoords(candidate, spec.at[0], spec.at[2], undefined, rect, chairs);
-  return { spec: candidate, facing, rect, chairs, coords };
-};
-
-const mountedBodyBlocked = (
-  candidate: InteriorPropSpec,
-  coords: readonly (readonly [number, number])[],
-  env: FacingSolveEnv,
-  index: FacingOccupancy,
-): boolean => {
-  const span = env.propBodySpan(candidate);
-  return coords.some(([x, z]) =>
-    index.hasBodyAt(packCellKey(x, z), candidate, span, env.propBodySpan),
-  );
-};
-
-const canOccupyWithFacing = (
-  spec: InteriorPropSpec,
-  fp: CandidateFootprint,
-  env: FacingSolveEnv,
-  index: FacingOccupancy,
-): boolean => {
-  if (
-    propGridConflict(env, fp.spec, spec.at[0], spec.at[2], fp) ||
-    overlapsDoorway(env, fp.spec, fp.coords)
-  )
-    return false;
-  const [wB, dB] = spec.size ?? [1, 1];
-  if (wB === dB && spec.kind !== 'dining_set') return true;
-  const bounds = resolveZoneRect(env.room, spec.zone_id);
-  if (!propFitsBounds(fp.spec, spec.at[0], spec.at[2], bounds, fp.rect, fp.chairs)) return false;
-  if (mountedBodyBlocked(fp.spec, fp.coords, env, index)) return false;
-  if (isMounted(spec)) return true;
-  const span = propSpanY(fp.spec);
-  return fp.coords.every(([cx, cz]) => {
-    if (isWallOrPartitionCell(env, cx, cz, spec.at[1], spec.zone_id)) return false;
-    if (index.atCell(cx, cz, spec.at[1], spec.id)) return false;
-    const k = packCellKey(cx, cz);
-    return !isCellBlockedAt(env.solids, k, span) && !isCellBlockedAt(env.stairClear, k, span);
-  });
-};
 
 const roomCenterDot = (rect: CellRect, facing: CardinalFacing, env: FacingSolveEnv): number => {
   const cx = (rect.x0 + rect.x1) * 0.5;
@@ -241,8 +184,6 @@ const scoreDiningSetFacing = (
   return score;
 };
 
-const CANDIDATE_FACINGS: readonly CardinalFacing[] = ['north', 'south', 'east', 'west'];
-
 const scoreCandidateFacing = (
   spec: InteriorPropSpec,
   fp: CandidateFootprint,
@@ -259,31 +200,11 @@ const scoreCandidateFacing = (
   return fp.facing === spec.facing ? 4 : 0;
 };
 
-const pickBestFacing = (
-  spec: InteriorPropSpec,
-  env: FacingSolveEnv,
-  index: FacingOccupancy,
-): CardinalFacing => {
-  let best = spec.facing;
-  let bestScore = Number.NEGATIVE_INFINITY;
-  for (const facing of CANDIDATE_FACINGS) {
-    const fp = buildCandidateFootprint(spec, facing, index);
-    if (!canOccupyWithFacing(spec, fp, env, index)) continue;
-    const s = scoreCandidateFacing(spec, fp, env, index);
-    if (s > bestScore) {
-      bestScore = s;
-      best = facing;
-    }
-  }
-  return best;
-};
-
-/** Pure deterministic post-layout semantic facing solver aware of walls, partitions, and props. */
-export const solvePropFacings = (
+const buildFacingEnv = (
   room: InteriorRoomInput,
   props: readonly InteriorPropSpec[],
   structure: StructuralOccupancy,
-): readonly InteriorPropSpec[] => {
+): FacingSolveEnv => {
   const boxes = compileInteriorProps(props, room.style_dna, room.seed).boxes;
   const initial = buildCirculationSnapshot({ ...room, props: [], stories: [] }, structure, [
     ...structure.shellBoxes,
@@ -297,9 +218,30 @@ export const solvePropFacings = (
     surface_y_b: initial.surface_y_b,
     elevated_reachable: initial.elevated_reachable,
   };
-  return resolveIndexedFacings(props, (spec, index) =>
-    spec.facing_explicit !== false || spec.kind === 'rug' || spec.mount_on === 'ceiling'
-      ? spec.facing
-      : pickBestFacing(spec, env, index),
-  );
+  return env;
+};
+
+/** Only ranks legal poses. Committed positions replace authored hints in the ray index. */
+export const createFacingScorer = (
+  room: InteriorRoomInput,
+  props: readonly InteriorPropSpec[],
+  structure: StructuralOccupancy,
+) => {
+  const index = new FacingIndex(props);
+  const orders = new Map(props.map((prop, order) => [prop, order]));
+  let env: FacingSolveEnv | undefined;
+  return {
+    score(spec: InteriorPropSpec, pose: InteriorPropSpec): number {
+      env ??= buildFacingEnv(room, props, structure);
+      const fp = {
+        facing: pose.facing,
+        rect: index.rectFor(pose),
+        chairs: diningChairPoses(pose),
+      };
+      return scoreCandidateFacing(spec, fp, env, index);
+    },
+    commit(spec: InteriorPropSpec, pose: InteriorPropSpec): void {
+      index.replace(orders.get(spec)!, pose);
+    },
+  };
 };

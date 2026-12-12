@@ -270,7 +270,7 @@ const testLinearOperationScaling = (): void => {
     const anchors = (dim - 1) * (dim - 1);
     assert.equal(sortCalls, 0, `no sort for dim=${dim}`);
     assert.notDeepEqual(result, [mid, mid], `nudged off blocked center for dim=${dim}`);
-    assert.equal(stairCells.gets, anchors + 1, `exact linear anchor visits for dim=${dim}`);
+    assert.equal(stairCells.gets, anchors, `exact linear anchor visits for dim=${dim}`);
     ratios.push(occupied.gets / anchors);
   }
 

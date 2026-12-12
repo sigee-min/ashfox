@@ -10,7 +10,6 @@ import type {
 import { compileRoomSurfaceClutter } from './clutter';
 import { compileAllDraperies } from './drapery';
 import { WALL_BACKED_KINDS } from './facingEnv';
-import { solvePropFacings } from './facingSolver';
 import { compileInteriorProps, type CompiledPropSurfacePose } from './props';
 import { withShellSolids, type StructuralOccupancy } from './occupancy';
 import { isLowMount } from './occupancyQuery';
@@ -146,7 +145,7 @@ const resolveStoryForPlacement = (
 
 const compileStoriesAndClutter = (
   room: InteriorRoomInput,
-  facingSpecs: readonly InteriorPropSpec[],
+  resolvedSpecs: readonly InteriorPropSpec[],
   surfaceYMap: ReadonlyMap<string, number>,
   surfacePoses: ReadonlyMap<string, CompiledPropSurfacePose>,
   boxes: SubVoxelBoxIR[],
@@ -166,7 +165,7 @@ const compileStoriesAndClutter = (
   );
   boxes.push(
     ...compileRoomSurfaceClutter(
-      facingSpecs,
+      resolvedSpecs,
       surfaceYMap,
       room.stories ?? [],
       room.style_dna,
@@ -196,9 +195,8 @@ export const solveInteriorLayout = (
 ): SolvedRoomLayout => {
   const structure = withShellSolids(baseStructure, shellBoxes);
   const { resolvedSpecs, placements } = resolvePropSpecs(room, structure, source);
-  const facingSpecs = solvePropFacings(room, resolvedSpecs, structure);
-  const wallDecorBoxes = buildInteriorWallDecor(room, structure, facingSpecs);
-  const compiledProps = compileInteriorProps(facingSpecs, room.style_dna, room.seed);
+  const wallDecorBoxes = buildInteriorWallDecor(room, structure, resolvedSpecs);
+  const compiledProps = compileInteriorProps(resolvedSpecs, room.style_dna, room.seed);
   const placed_props: ResolvedPropPlacement[] = placements.map((p) => ({
     ...p,
     surface_y_16: compiledProps.surface_poses.get(p.id)?.surface_y_16 ?? 0,
@@ -207,7 +205,7 @@ export const solveInteriorLayout = (
   const hooks: PlayableInteriorHook[] = [...compiledProps.hooks];
   const resolvedStories = compileStoriesAndClutter(
     room,
-    facingSpecs,
+    resolvedSpecs,
     compiledProps.surface_y_map,
     compiledProps.surface_poses,
     boxes,
@@ -221,7 +219,7 @@ export const solveInteriorLayout = (
   const finalBoxes = [...shellBoxes, ...wallDecorBoxes, ...structure.volumeBoxes, ...boxes];
   const resolved_room = {
     ...room,
-    props: facingSpecs,
+    props: resolvedSpecs,
     stories: resolvedStories,
   };
   const circulation = buildCirculationSnapshot(resolved_room, structure, finalBoxes);

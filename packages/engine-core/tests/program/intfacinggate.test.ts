@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type {
   InteriorPropSpec,
+  InteriorRoomInput,
   InteriorVolumeSpec,
 } from '../../src/compiler/structure/interior/contract';
 import {
@@ -11,7 +12,7 @@ import {
 } from '../../src/compiler/structure/interior/facingAccess';
 import { evaluateInteriorSemanticGates } from '../../src/compiler/structure/interior/facingAudit';
 import { facingOccupancyFor, propCellRect } from '../../src/compiler/structure/interior/facingEnv';
-import { solvePropFacings } from '../../src/compiler/structure/interior/facingSolver';
+import { placedProps } from '../support/facing';
 import { compileInteriorProps } from '../../src/compiler/structure/interior/props';
 import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
 import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
@@ -40,7 +41,12 @@ const testWideSeatSemanticGate = (): void => {
     propAt('w0', 3, 4),
     propAt('w1', 3, 5),
   ];
-  const competingInitial = makeRoom(competingProps);
+  // Keep the circulation spine clear of the south blockers during placement.
+  const competingInitial: InteriorRoomInput = {
+    ...makeRoom(competingProps),
+    bounds_to: [10, 5, 14],
+    openings: [{ id: 'door_s', kind: 'door', wall: 'south', from: [5, 1, 14], to: [5, 2, 14] }],
+  };
   const { grid: initialGrid, open: initialOpen } = openGridOf(competingInitial);
   assert.equal(
     hasSeatEntryAccess(propCellRect(wideSeat), 'north', true, initialOpen),
@@ -50,13 +56,18 @@ const testWideSeatSemanticGate = (): void => {
   assert.deepEqual(evaluateInteriorAccess(competingInitial, initialGrid).blocked_seat_ids, [
     'wide_seat',
   ]);
-  const competingSolved = solvePropFacings(
+  const competingSolved = placedProps(
     competingInitial,
     competingProps,
     structureOf(competingInitial),
   );
+  assert.deepEqual(
+    competingSolved.map((prop) => prop.at),
+    competingProps.map((prop) => prop.at),
+    'all blockers must still occupy their intended cells when facing is scored',
+  );
   assert.equal(competingSolved[0]?.facing, 'east');
-  const competingRoom = makeRoom(competingSolved);
+  const competingRoom = { ...competingInitial, props: competingSolved };
   assert.deepEqual(
     evaluateInteriorAccess(competingRoom, openGridOf(competingRoom).grid).blocked_seat_ids,
     [],
@@ -78,7 +89,7 @@ const testWideSeatSemanticGate = (): void => {
 };
 
 const testStationSemanticGates = (): void => {
-  // Full semantic audit gate passes after solvePropFacings on previously divergent rooms.
+  // Full semantic audit gate passes after placedProps on previously divergent rooms.
   for (const [id, kind, blockSides] of [
     ['desk_c', 'counter', true],
     ['rack_b', 'barrel_rack', false],
@@ -92,7 +103,7 @@ const testStationSemanticGates = (): void => {
         : []),
     ];
     const initial = makeRoom(props);
-    const solved = solvePropFacings(initial, props, structureOf(initial));
+    const solved = placedProps(initial, props, structureOf(initial));
     const room = makeRoom(solved);
     const compiled = compileInteriorProps(solved, room.style_dna, room.seed);
     const snapshot = buildCirculationSnapshot(room, structureOf(room), compiled.boxes);
@@ -149,7 +160,7 @@ const testStationSemanticGates = (): void => {
     isWallBackedFrontBlockedWithOpenBack(stove, propCellRect(stove), 'north', stoveOpen),
     true,
   );
-  const stoveSolved = solvePropFacings(stoveInitial, stoveProps, stoveStruct);
+  const stoveSolved = placedProps(stoveInitial, stoveProps, stoveStruct);
   const stoveFacing = stoveSolved[0]?.facing;
   assert.ok(
     stoveFacing === 'east' || stoveFacing === 'west',
