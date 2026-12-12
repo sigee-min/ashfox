@@ -159,12 +159,14 @@ const validatePortBindingTarget = <S extends { readonly path: string }>(
   const target = context.resolve(state, binding.target, bindingKind(port));
   if (target === null) return null;
   if (port.domain === 'rig') {
-    if (target.symbol.key === skeleton.rig.key) return target.symbol;
+    if (target.symbol.key === skeleton.rig.key && target.symbol.key === port.type.key) {
+      return target.symbol;
+    }
     context.issue(
       state.path,
       binding.span,
       'asset.port-binding-mismatch',
-      'A component rig port must bind the selected skeleton rig.',
+      'The bound rig must match both the component port type and the selected skeleton rig.',
     );
     return null;
   }
