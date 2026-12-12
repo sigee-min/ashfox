@@ -96,10 +96,17 @@ const walkPair = (
   walkExpr(pair[1], refs);
 };
 
-const walkQName = (qname: AssetQualifiedName | null | undefined, refs: FileRefSet): void => {
-  if (!qname || qname.segments.length !== 2) return;
+const walkQName = (
+  qname: AssetQualifiedName | null | undefined,
+  refs: FileRefSet,
+): string | undefined => {
+  if (!qname) return;
+  if (qname.segments.length === 1) return refs.localKey;
+  if (qname.segments.length !== 2) return;
   const alias = qname.segments[0]!;
-  if (refs.fileImports.has(alias)) refs.aliases.add(alias);
+  const target = refs.fileImports.get(alias);
+  if (target !== undefined) refs.aliases.add(alias);
+  return target;
 };
 
 const walkProps = (props: readonly ProgramProperty[], refs: FileRefSet): void => {
@@ -125,7 +132,12 @@ const CHART_STMT_WALKERS: Readonly<Record<ProgramChartStatement['kind'], ChartSt
   stamp: chartWalker<'stamp'>((stmt, refs) => walkProps(stmt.properties, refs)),
   face: chartWalker<'face'>((stmt, refs) => walkChartStmts(stmt.statements, refs)),
   mask: chartWalker<'mask'>((stmt, refs) => {
-    if (stmt.source.kind === 'qualified-name') walkQName(stmt.source, refs);
+    if (stmt.source.kind !== 'qualified-name') return;
+    // Surface elaboration inlines the shapes, so only the source retains this edge.
+    const file = walkQName(stmt.source, refs);
+    if (file === undefined) return;
+    const key = refs.symbols.get(file)?.get(stmt.source.segments.at(-1)!);
+    if (key) refs.dependencies.add(key);
   }),
 };
 
