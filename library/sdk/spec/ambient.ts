@@ -8,9 +8,8 @@
  * - Tier-invariant simulation and culling constants live only in
  *   `WORLD_AMBIENT_TUNING`; every engine SDK binds them or stages them in
  *   `library/sdk/spec/adoption.json`.
- *
- * Module has zero imports so Node and every SDK generator load it as-is.
  */
+import { WORLD_TIME_STAGES, type WorldTimeStage } from './timeStages.ts';
 
 /** Shipped `std/core/vfx/ambient` effect preset ids. */
 export const AMBIENT_PRESET_IDS = [
@@ -70,15 +69,19 @@ export interface WorldAmbientPreset {
 /** Map of resolved ambient presets keyed by `AmbientPresetId`. */
 export type WorldAmbientPresetMap = Readonly<Partial<Record<AmbientPresetId, WorldAmbientPreset>>>;
 
-/** Bitmask flags over `WORLD_TIME_STAGES` (`dawn=1`, `noon=2`, `golden_hour=4`, `night=8`). */
+const ambientStageBits = {
+  [WORLD_TIME_STAGES[0]]: 1,
+  [WORLD_TIME_STAGES[1]]: 2,
+  [WORLD_TIME_STAGES[2]]: 4,
+  [WORLD_TIME_STAGES[3]]: 8,
+} as const satisfies Record<WorldTimeStage, number>;
+
+/** Ambient aliases and composite masks are local to emitters. */
 export const AMBIENT_STAGE_BITS = Object.freeze({
-  dawn: 1,
-  noon: 2,
-  golden_hour: 4,
-  night: 8,
-  day: 3,
-  dusk: 4,
-  all: 15,
+  ...ambientStageBits,
+  day: (ambientStageBits.dawn | ambientStageBits.noon) as 3,
+  dusk: ambientStageBits.golden_hour,
+  all: Object.values(ambientStageBits).reduce<number>((mask, bit) => mask | bit, 0) as 15,
 });
 
 /** Tier-invariant constants shared by every ambient runtime and the compiler collector. */

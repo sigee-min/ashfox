@@ -11,11 +11,10 @@
  * an `atmosphere` record outside its closed look schema is rejected before
  * any resource is fetched. Other section payloads
  * (`zones`, ...) are checked as containers here and typed by their consumers.
- *
- * The Three.js bundle inlines the sibling spec modules, including the shared
- * wire rule engine and camera reader, ahead of this module.
+ * The Three.js bundle inlines sibling specs before this module.
  */
 
+import { isWorldTimeStage } from './timeStages.ts';
 import { worldLifeModels } from './lifeModels.ts';
 import type { AmbientPresetId } from './ambient.ts';
 import { checkLifeAmbientEmitters } from './ambientWire.ts';
@@ -38,14 +37,7 @@ export { WORLD_WATER_WIRE, type ResolvedWater } from './waterWire.ts';
 
 export const WORLD_MANIFEST_SCHEMA_VERSION = 2;
 
-/**
- * Canonical world time-stage ids in diurnal order: the compiler's life loops,
- * preview `stage`, CLI checks, every SDK runtime and the `worldState`
- * `defaultStage` / `timeStages[].stage` wire fields all use this one list.
- */
-export const WORLD_TIME_STAGES = ['dawn', 'noon', 'golden_hour', 'night'] as const;
-export type WorldTimeStage = (typeof WORLD_TIME_STAGES)[number];
-
+export { WORLD_TIME_STAGES, type WorldTimeStage } from './timeStages.ts';
 /** Per-chunk wire files, each stored at `chunks/c_<cx>_<cz><suffix>` beside the manifest. */
 const WORLD_CHUNK_FILES = {
   glb: '.glb',
@@ -359,9 +351,6 @@ const checkWorldChunks = (chunks: readonly unknown[], perAxis: number): void => 
     seen.add(key);
   });
 };
-
-const isWorldTimeStage = (value: unknown): value is WorldTimeStage =>
-  (WORLD_TIME_STAGES as readonly unknown[]).includes(value);
 
 const checkWorldStages = (state: unknown): void => {
   if (!isWireRecord(state)) return;

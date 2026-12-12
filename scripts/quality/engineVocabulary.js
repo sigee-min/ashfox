@@ -154,6 +154,21 @@ function inspectNode(node, names, report) {
   if (method) report(3, method);
 }
 
+// The world wire stage shares its spelling with a content design. Only its
+// declaration in the SDK tuple defines the mechanism.
+function isStageDeclaration(file, node) {
+  if (file !== 'library/sdk/spec/timeStages.ts' || !ts.isStringLiteral(node)) return false;
+  if (node.text !== 'golden_hour' || !ts.isArrayLiteralExpression(node.parent)) return false;
+  const assertion = node.parent.parent;
+  if (!ts.isAsExpression(assertion)) return false;
+  const declaration = assertion.parent;
+  return (
+    ts.isVariableDeclaration(declaration) &&
+    ts.isIdentifier(declaration.name) &&
+    declaration.name.text === 'WORLD_TIME_STAGES'
+  );
+}
+
 function scan(root) {
   const names = vocabulary(root);
   const hits = new Map();
@@ -163,6 +178,7 @@ function scan(root) {
       const source = getSourceAst(target, fs.readFileSync(target, 'utf8'));
       const visit = (node) => {
         inspectNode(node, names, (rule, token) => {
+          if (rule === 1 && isStageDeclaration(file, node)) return;
           if (!hits.has(file)) hits.set(file, new Map());
           const tokens = hits.get(file);
           const key = 'rule ' + rule + ' ' + token;
