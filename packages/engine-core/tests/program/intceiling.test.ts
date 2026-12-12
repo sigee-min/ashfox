@@ -1,3 +1,4 @@
+import { compileShowcaseStructure } from '../support/showworld';
 import { showcaseEntryNames } from '../support/showcasecache';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -247,7 +248,7 @@ const testShowcaseInvarianceAndHeadroomGate = (): void => {
 
   for (const relFile of files) {
     const entryKey = `assets/structures/${relFile}`;
-    const prod = compileStructureUnits(entryKey, baseUnits, {}, rel);
+    const prod = compileShowcaseStructure(relFile).structure;
     for (const room of prod.grid.interiors ?? []) {
       roomCount += 1;
       const roomKey = `${relFile.replace(/\.ashfox$/, '')}/${room.room_id}`;

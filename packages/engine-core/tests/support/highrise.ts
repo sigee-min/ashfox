@@ -84,6 +84,7 @@ export const compileBlock = (name: string) =>
     blocks,
     'structures/blocks/' + name + '.ashfox',
     evaluateStructureQuality,
+    [],
   );
 
 export const readBlock = (logical: string) => {
