@@ -1,0 +1,114 @@
+[
+  {
+    "quality": "ultra",
+    "viewport": [
+      1920,
+      1080
+    ],
+    "hdr": [
+      1553,
+      873
+    ],
+    "cameraOnlyBytes": 10828164,
+    "totalBytes": 268288652,
+    "limitMiB": 256
+  },
+  {
+    "quality": "ultra",
+    "viewport": [
+      2560,
+      1440
+    ],
+    "hdr": [
+      1553,
+      873
+    ],
+    "cameraOnlyBytes": 10828164,
+    "totalBytes": 268288652,
+    "limitMiB": 256
+  },
+  {
+    "quality": "high",
+    "viewport": [
+      1920,
+      1080
+    ],
+    "hdr": [
+      984,
+      553
+    ],
+    "cameraOnlyBytes": 4345932,
+    "totalBytes": 167650676,
+    "limitMiB": 160
+  },
+  {
+    "quality": "high",
+    "viewport": [
+      2560,
+      1440
+    ],
+    "hdr": [
+      984,
+      553
+    ],
+    "cameraOnlyBytes": 4345932,
+    "totalBytes": 167650676,
+    "limitMiB": 160
+  },
+  {
+    "quality": "balanced",
+    "viewport": [
+      1920,
+      1080
+    ],
+    "hdr": [
+      1538,
+      865
+    ],
+    "cameraOnlyBytes": 2654556,
+    "totalBytes": 100552636,
+    "limitMiB": 96
+  },
+  {
+    "quality": "balanced",
+    "viewport": [
+      2560,
+      1440
+    ],
+    "hdr": [
+      1538,
+      865
+    ],
+    "cameraOnlyBytes": 2654556,
+    "totalBytes": 100552636,
+    "limitMiB": 96
+  },
+  {
+    "quality": "mobile",
+    "viewport": [
+      1920,
+      1080
+    ],
+    "hdr": [
+      1440,
+      810
+    ],
+    "cameraOnlyBytes": 344,
+    "totalBytes": 46546936,
+    "limitMiB": 48
+  },
+  {
+    "quality": "mobile",
+    "viewport": [
+      2560,
+      1440
+    ],
+    "hdr": [
+      1531,
+      861
+    ],
+    "cameraOnlyBytes": 344,
+    "totalBytes": 50283256,
+    "limitMiB": 48
+  }
+]
