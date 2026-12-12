@@ -19,7 +19,7 @@ import { partitionBoxes } from '../../src/compiler/structure/mesh/partition';
 
 const config = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'surface-test',
   packages: [
     {
