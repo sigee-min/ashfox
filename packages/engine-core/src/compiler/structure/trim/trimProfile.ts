@@ -1,3 +1,4 @@
+import { compareText } from '@ashfox/internal-contracts';
 import { parseHexBytes } from '../../../textures/colorSpace';
 import type { BlockRenderLayer } from '../tiles/blocks';
 import type { StructureGrid } from '../contract';
@@ -227,6 +228,7 @@ export const resolveStructureTrimProfile = (
 };
 
 interface CachedRoomTrim {
+  readonly id: string;
   readonly x0: number;
   readonly y0: number;
   readonly z0: number;
@@ -256,17 +258,11 @@ const buildRoomTrimIndex = (interiors: GridInteriors): RoomTrimIndex => {
     });
     const [x0, y0, z0] = room.input.bounds_from;
     const [x1, y1, z1] = room.input.bounds_to;
-    rooms.push({
-      x0: x0 - 1,
-      y0,
-      z0: z0 - 1,
-      x1: x1 + 1,
-      y1: y1 + 1,
-      z1: z1 + 1,
-      profile,
-    });
+    rooms.push({ id: room.room_id, x0, y0, z0, x1, y1, z1, profile });
     if (!byRoomId.has(room.room_id)) byRoomId.set(room.room_id, profile);
   }
+  // Within either exact or halo matches, the lowest room ID wins.
+  rooms.sort((a, b) => compareText(a.id, b.id));
   return { rooms, byRoomId };
 };
 
@@ -290,6 +286,14 @@ export const resolveRoomTrimProfile = (
   return getRoomTrimIndex(interiors).byRoomId.get(roomName) ?? fallback;
 };
 
+const containsCell = (r: CachedRoomTrim, x: number, y: number, z: number, margin: 0 | 1): boolean =>
+  x >= r.x0 - margin &&
+  x <= r.x1 + margin &&
+  y >= r.y0 &&
+  y <= r.y1 + margin &&
+  z >= r.z0 - margin &&
+  z <= r.z1 + margin;
+
 /** Resolve the TrimProfile at a voxel cell coordinate from enclosing room interior or fallback. */
 export const resolveTrimProfileAt = (
   grid: StructureGrid,
@@ -302,11 +306,11 @@ export const resolveTrimProfileAt = (
   const interiors = grid.interiors;
   if (!interiors || interiors.length === 0) return base;
   const rooms = getRoomTrimIndex(interiors).rooms;
-  for (let i = 0; i < rooms.length; i += 1) {
-    const r = rooms[i]!;
-    if (x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1 && z >= r.z0 && z <= r.z1) {
-      return r.profile;
-    }
+  let halo: TrimProfile | undefined;
+  for (const room of rooms) {
+    if (!containsCell(room, x, y, z, 1)) continue;
+    if (containsCell(room, x, y, z, 0)) return room.profile;
+    halo ??= room.profile;
   }
-  return base;
+  return halo ?? base;
 };
