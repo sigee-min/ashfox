@@ -53,7 +53,7 @@ const RIGHT_DIR: Record<CardinalFacing, CardinalFacing> = {
   west: 'north',
 };
 
-interface StaircaseGeometry {
+export interface StaircaseGeometry {
   readonly exitFacing: CardinalFacing;
   readonly stepCells: readonly IntVec3[];
   readonly entryCells: readonly IntVec3[];
@@ -483,7 +483,7 @@ export const computeStaircaseGeometry = (
   };
 };
 
-export const emitStaircase = (ctx: StairEvalContext, input: StaircaseInput): void => {
+export const emitStaircase = (ctx: StairEvalContext, input: StaircaseInput): StaircaseGeometry => {
   if (input.headroom < 2 || input.yTo <= input.yFrom) {
     ctx.fail('structure.invalid-stair', 'Staircase requires headroom >= 2 and yTo > yFrom');
   }
@@ -495,4 +495,5 @@ export const emitStaircase = (ctx: StairEvalContext, input: StaircaseInput): voi
   const geom = computeStaircaseGeometry(input);
   assertApproachCellsValid(ctx, input, geom.entryCells, 'entry');
   assertApproachCellsValid(ctx, input, geom.exitCells, 'exit');
+  return geom;
 };

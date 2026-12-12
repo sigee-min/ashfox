@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { StructureInputError, compileStructureUnits, parseStructureSource } from '../../src/index';
+import { computeStaircaseGeometry } from '../../src/compiler/structure/ops/staircase';
 
 const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
@@ -145,6 +146,63 @@ const testCeilingBeamAndFloorTrimStairCutout = (): void => {
   }
 };
 
+const testRotatedStairMetadata = (): void => {
+  const file = 'stair_test.ashfox';
+  const source = makeTwoStorySrc({
+    stairLine: `prefab Flight {
+      staircase {
+        in_room = hall; style = u_turn; at = (1b, 2b); y_from = -1b; y_to = 4b;
+        facing = north; width = 2b; stair = stair; landing = oak; rail = rail;
+      }
+    }
+    place Flight { at = (8b, 1b, 3b); rotate = 90; }`,
+  });
+  const unit = parseStructureSource(source, file);
+  const prefab = unit.prefabs[0]!;
+  const stair = prefab.ops[0]!;
+  assert.ok(stair.op === 'staircase');
+  // Count placement evaluations without adding instrumentation to the compiler.
+  let evaluations = 0;
+  const at = new Proxy(stair.at, {
+    get(target, key) {
+      if (key === '0') evaluations += 1;
+      return Reflect.get(target, key);
+    },
+  });
+  const tracked = {
+    ...unit,
+    prefabs: [{ ...prefab, ops: [{ ...stair, at }] }],
+  };
+  const { grid } = compileStructureUnits(file, new Map([[file, tracked]]), {}, rel);
+  assert.equal(evaluations, 1);
+  const placement = {
+    style: 'u_turn',
+    yFrom: 0,
+    yTo: 5,
+    facing: 'east',
+  } as const;
+  const geometry = computeStaircaseGeometry({
+    ...placement,
+    at: [6, 4],
+    width: 2,
+    rail: 'rail',
+  });
+  assert.deepEqual(grid.stairs, [{ id: 'stair_0', inRoom: 'hall', ...placement, ...geometry }]);
+};
+
+const testInvalidStairRise = (): void => {
+  const source = makeTwoStorySrc({
+    stairLine:
+      'staircase { in_room = hall; style = straight; at = (6b, 5b); y_from = 2b; y_to = 2b; facing = east; stair = stair; landing = oak; }',
+  });
+  assert.throws(
+    () => compileInline(source),
+    (e: unknown) => e instanceof StructureInputError && e.detail.code === 'structure.invalid-stair',
+  );
+};
+
+testInvalidStairRise();
+testRotatedStairMetadata();
 testStairEntryExitCompileErrors();
 testCeilingBeamAndFloorTrimStairCutout();
 console.log('ashfox staircase compile and trim cutout tests ok');
