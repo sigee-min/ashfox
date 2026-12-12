@@ -4,6 +4,7 @@ import {
   evaluateStationAccess,
   hasDiningChairEntryAccess,
   hasSeatEntryAccess,
+  isCellReachable,
   isWallBackedFrontBlockedWithOpenBack,
   propAccessY,
 } from './facingAccess';
@@ -39,6 +40,8 @@ import { isCellBlockedAt, propSpanY, resolveZoneRect } from './zoneRect';
 /** Placement-time environment: walls plus the structural solids and keep-clear zones. */
 interface FacingSolveEnv extends InteriorEnv, StructuralOccupancy {
   readonly reachable: ReadonlySet<number>;
+  readonly surface_y_b: Float64Array;
+  readonly elevated_reachable: ReadonlyMap<string, ReadonlySet<number>>;
 }
 
 const isCellOpenForAccess = (
@@ -52,9 +55,9 @@ const isCellOpenForAccess = (
 ): boolean => {
   if (isWallOrPartitionCell(env, x, z, y, zoneId) || !isGridAccessCell(env, x, z, y)) return false;
   if (index.atCell(x, z, y, selfId)) return false;
+  if (!isCellReachable(env, x, z, y, zoneId)) return false;
   if (y <= env.bounds.floorY + 0.8) {
     const k = packCellKey(x, z);
-    if (!env.reachable.has(k)) return false;
     const span = { y0: y, y1: y + 1.5 };
     if (isCellBlockedAt(env.solids, k, span) || isCellBlockedAt(env.stairClear, k, span)) {
       return false;
@@ -291,6 +294,8 @@ export const solvePropFacings = (
     room,
     ...structure,
     reachable: initial.reachable,
+    surface_y_b: initial.surface_y_b,
+    elevated_reachable: initial.elevated_reachable,
   };
   return resolveIndexedFacings(props, (spec, index) =>
     spec.facing_explicit !== false || spec.kind === 'rug' || spec.mount_on === 'ceiling'

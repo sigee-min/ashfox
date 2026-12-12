@@ -1,8 +1,10 @@
 import type { CardinalFacing } from '../../../project/structure/contract';
+import { MAX_STEP_HEIGHT } from '../meta/blockPhysics';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorPropSpec,
   type InteriorRoomInput,
+  type InteriorVolumeSpec,
 } from './contract';
 import {
   FACING_DIR,
@@ -21,7 +23,7 @@ import {
   type FacingOccupancy,
   type InteriorEnv,
 } from './facingEnv';
-import { isGridAccessCell } from './occupancyQuery';
+import { isInsideBounds } from './occupancy';
 import { packCellKey } from '../tiles/voxelKey';
 import { diningChairPoses } from './propFootprint';
 import { DIRS_4, resolveMezzanineYOffset } from './zoneRect';
@@ -43,16 +45,47 @@ const PAIRED_SEAT_STATION_KINDS: ReadonlySet<string> = new Set([
   'console_terminal',
 ]);
 
+const STEP_TOLERANCE_B = MAX_STEP_HEIGHT + 1 / SUBVOXEL_UNITS_PER_BLOCK;
+
 export interface InteriorAccessContext {
   readonly env: InteriorEnv;
   readonly props: readonly InteriorPropSpec[];
   readonly index: FacingOccupancy;
   readonly reachable: ReadonlySet<number>;
+  readonly surface_y_b?: Float64Array;
+  readonly elevated_reachable?: ReadonlyMap<string, ReadonlySet<number>>;
 }
 
 interface InteriorAccessGrid extends Omit<InteriorEnv, 'room'> {
   readonly reachable: ReadonlySet<number>;
+  readonly surface_y_b?: Float64Array;
+  readonly elevated_reachable?: ReadonlyMap<string, ReadonlySet<number>>;
 }
+
+export const elevatedLevelKey = (y: number, zoneId?: string): string =>
+  `${Math.round(y * SUBVOXEL_UNITS_PER_BLOCK)}:${zoneId ?? ''}`;
+
+export const isCellReachable = (
+  grid: Pick<InteriorAccessGrid, 'bounds' | 'reachable' | 'surface_y_b' | 'elevated_reachable'>,
+  x: number,
+  z: number,
+  y: number,
+  zoneId?: string,
+): boolean => {
+  const b = grid.bounds;
+  if (!isInsideBounds(b, x, z)) return false;
+  const key = packCellKey(x, z);
+  if (Math.abs(y - b.floorY) <= STEP_TOLERANCE_B) {
+    if (!grid.reachable.has(key)) return false;
+    if (!grid.surface_y_b) return true;
+    const idx = (z - b.z0) * Math.max(0, b.x1 - b.x0 + 1) + (x - b.x0);
+    return Math.abs(grid.surface_y_b[idx]! - y) <= STEP_TOLERANCE_B;
+  }
+  const elevated =
+    grid.elevated_reachable?.get(elevatedLevelKey(y, zoneId)) ??
+    (zoneId ? grid.elevated_reachable?.get(elevatedLevelKey(y)) : undefined);
+  return elevated?.has(key) ?? false;
+};
 
 export interface InteriorAccessReport {
   readonly blocked_seat_ids: readonly string[];
@@ -60,11 +93,8 @@ export interface InteriorAccessReport {
   readonly blocked_story_ids: readonly string[];
 }
 
-/** Mounted stations are approached from their zone's walking surface, not their anchor height. */
-export const propAccessY = (room: InteriorRoomInput, spec: InteriorPropSpec): number => {
-  if (spec.mount_on !== 'wall' && spec.mount_on !== 'ceiling') return spec.at[1];
+export const walkingSurfaceY = (room: InteriorRoomInput, zone?: InteriorVolumeSpec): number => {
   const floorY = room.bounds_from[1] + 1;
-  const zone = room.volumes.find((v) => v.id === spec.zone_id);
   if (zone?.kind === 'platform' || zone?.kind === 'sunken') {
     return floorY + zone.height_16 / SUBVOXEL_UNITS_PER_BLOCK;
   }
@@ -72,17 +102,40 @@ export const propAccessY = (room: InteriorRoomInput, spec: InteriorPropSpec): nu
   return floorY;
 };
 
+export const storyAccessSurface = (room: InteriorRoomInput, target: string) => {
+  const zone = room.volumes.find((v) => v.id === target);
+  return { y: walkingSurfaceY(room, zone), zoneId: zone?.id };
+};
+
+/** Mounted stations are approached from their zone's walking surface, not their anchor height. */
+export const propAccessY = (room: InteriorRoomInput, spec: InteriorPropSpec): number => {
+  if (spec.mount_on !== 'wall' && spec.mount_on !== 'ceiling') return spec.at[1];
+  return walkingSurfaceY(
+    room,
+    room.volumes.find((v) => v.id === spec.zone_id),
+  );
+};
+
 export const isWalkableForAccess = (
   ctx: InteriorAccessContext,
   x: number,
   z: number,
   y: number,
-  selfId: string,
   zoneId?: string,
 ): boolean => {
   if (isWallOrPartitionCell(ctx.env, x, z, y, zoneId)) return false;
-  if (y <= ctx.env.bounds.floorY + 0.8) return ctx.reachable.has(packCellKey(x, z));
-  return isGridAccessCell(ctx.env, x, z, y) && !ctx.index.atCell(x, z, y, selfId);
+  return isCellReachable(
+    {
+      bounds: ctx.env.bounds,
+      reachable: ctx.reachable,
+      ...(ctx.surface_y_b ? { surface_y_b: ctx.surface_y_b } : {}),
+      ...(ctx.elevated_reachable ? { elevated_reachable: ctx.elevated_reachable } : {}),
+    },
+    x,
+    z,
+    y,
+    zoneId,
+  );
 };
 
 const seatEntryCells = (
@@ -170,7 +223,7 @@ const collectBlockedSeats = (ctx: InteriorAccessContext): readonly string[] => {
   const targets: string[] = [];
   for (const p of ctx.props) {
     const open = (x: number, z: number): boolean =>
-      isWalkableForAccess(ctx, x, z, p.at[1], p.id, p.zone_id);
+      isWalkableForAccess(ctx, x, z, p.at[1], p.zone_id);
     if (p.kind === 'dining_set') {
       diningChairPoses(p).forEach((pose, idx) => {
         const [cx, cz] = [Math.floor(pose.cx), Math.floor(pose.cz)];
@@ -194,7 +247,7 @@ const collectBlockedSeats = (ctx: InteriorAccessContext): readonly string[] => {
 
 const stationHasAccess = (ctx: InteriorAccessContext, p: InteriorPropSpec): boolean =>
   evaluateStationAccess(p, ctx.index.rectFor(p), effectivePropFacing(p), ctx.index, (x, z) =>
-    isWalkableForAccess(ctx, x, z, propAccessY(ctx.env.room, p), p.id, p.zone_id),
+    isWalkableForAccess(ctx, x, z, propAccessY(ctx.env.room, p), p.zone_id),
   ).accessible;
 
 const collectBlockedStoryAccess = (
@@ -207,10 +260,9 @@ const collectBlockedStoryAccess = (
       if (accessible !== undefined) return !accessible;
       const x = Math.floor(story.center_xz_16[0] / SUBVOXEL_UNITS_PER_BLOCK);
       const z = Math.floor(story.center_xz_16[1] / SUBVOXEL_UNITS_PER_BLOCK);
-      return (
-        !ctx.reachable.has(packCellKey(x, z)) &&
-        !DIRS_4.some(([dx, dz]) => ctx.reachable.has(packCellKey(x + dx, z + dz)))
-      );
+      const { y, zoneId } = storyAccessSurface(ctx.env.room, story.on_target);
+      const open = (cx: number, cz: number): boolean => isWalkableForAccess(ctx, cx, cz, y, zoneId);
+      return !open(x, z) && !DIRS_4.some(([dx, dz]) => open(x + dx, z + dz));
     })
     .map((story) => story.id);
 };
@@ -225,6 +277,8 @@ export const evaluateInteriorAccess = (
     props: room.props ?? [],
     index: facingOccupancyFor(room.props),
     reachable: grid.reachable,
+    ...(grid.surface_y_b ? { surface_y_b: grid.surface_y_b } : {}),
+    ...(grid.elevated_reachable ? { elevated_reachable: grid.elevated_reachable } : {}),
   };
   const stationAccess = new Map<string, boolean>();
   const blocked_station_ids: string[] = [];

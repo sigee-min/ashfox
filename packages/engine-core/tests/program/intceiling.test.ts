@@ -225,13 +225,13 @@ const BASELINE_ASSET_HASHES: Readonly<Record<string, string>> = {
   'homestead.ashfox': '8e7e3c9167ef6cc3a89bf7e161082eb2286d385219ca821c8d3bca7e3b8bec9d',
   'loft_cottage.ashfox': '4ee263f44bbc55dc0250838faddff20cbd5dc33da1cfb0fa4fffc313c8524490',
   'modern_corner_cafe.ashfox': '28b9458fa5668d424014194c534463aee00f9705cdfe664231a2bfb688ef1fee',
-  'modern_office_tower.ashfox': 'b8b903e2ba0a673bd1291211fcf5ad865aa23ac1456a74e6ea28c1e5bed51760',
+  'modern_office_tower.ashfox': '4d27269e1c261a0bafe6c7b1dd6940fb49f0056179c0cf7484b0987490fd159a',
   'modern_transit_hub.ashfox': '83afcbe00889c530f488158c68a54d57b3fa2e8bb9bfd0b51ed345cbc254e8c6',
   'narrow_cottage.ashfox': 'f8f90615869f656f6c65619654bb546cc0d19a60d169d9471b70b06941ffa86f',
   'slate_row_house.ashfox': '504ef4fefdb9a663f74ccd2614b3479c2a11bb3c92de99efcfec9c98a5427941',
-  'stone_chapel.ashfox': '8946e8361ac7754d0cf76c4c8af451943ced413dc4018f8cf76c0d296329efeb',
+  'stone_chapel.ashfox': 'c3797cff7bb0f8fbe92324805cfc93bb918bfd172a45b4b182d34187d5e43a37',
   // The tavern's two bay windows emit connected front and side replacement panes.
-  'tavern.ashfox': '9487416ebd3f8673d78d9cd51699ef6a419f01c2a46386e7c70768011c73bd0b',
+  'tavern.ashfox': 'c12e911013b2c3f074837270422dbaa989db0e873fa8d20488e3795fea4e23d6',
   'thatch_cottage.ashfox': 'faab8362b02405d77d8e955262f6d8edcf8a92e49fcd615f23ba3adb372945fd',
   'timber_house.ashfox': 'f01d683baebf8adf762432a7f43be58cdcc6d415ab5ab85a842495eb7d19bb79',
   'watchtower.ashfox': '679223b4244e6547cf5df916580a9f13158e8c8e3904aa8858e1a610c421c2cb',
@@ -269,7 +269,7 @@ const EXPOSED_ROOMS = new Set([
 
 // A mixed asset cannot use the whole-asset hash. Test each room independently instead.
 const MIXED_ROOM_HASHES: Readonly<Record<string, string>> = {
-  'mercenary_camp/command_tent': '7db7e022786d7e03048713e0d75c2fcb7fe87e5d37f7c01129ea60e09dc27708',
+  'mercenary_camp/command_tent': 'c4348ec317f8b7062b69ee0aeec892cf6c3a0fac1b6feeeab9dea82a03bf5c2f',
   'mercenary_camp/barracks_tent':
     'ded564dc822c8ee5aa32462d1411ad56b742a2e4bf0b31020596eb6aac281c71',
   'modern_alley_shophouse/loft_flat':
@@ -300,7 +300,7 @@ const BASELINE_ROOM_METRICS: Readonly<Record<string, readonly number[]>> = {
   'homestead/hearth': [87, 2.38125, 10, 0],
   'loft_cottage/hearth': [86, 2, 11, 0],
   'loft_cottage/chamber': [89, 2.3812499999999996, 12, 0],
-  'mercenary_camp/command_tent': [88, 2.2625, 30, 0.26666666666666666],
+  'mercenary_camp/command_tent': [88, 2.2625, 30, 0.23333333333333334],
   'mercenary_camp/barracks_tent': [86, 2.75, 10, 0.2],
   'mercenary_camp/supply_tent': [84, 2.2625, 9, 0.2222222222222222],
   'modern_alley_shophouse/alley_bar': [84, 2, 26, 0],
@@ -314,7 +314,7 @@ const BASELINE_ROOM_METRICS: Readonly<Record<string, readonly number[]>> = {
   'modern_midrise_mixed/apt_5': [93, 2.5124999999999993, 51, 0],
   'modern_office_tower/lobby': [86, 2, 54, 0.9629629629629629],
   'modern_office_tower/suite_2': [86, 2, 47, 0],
-  'modern_office_tower/penthouse': [88, 2.512500000000003, 28, 0],
+  'modern_office_tower/penthouse': [88, 2.424999999999997, 28, 0],
   'modern_transit_hub/concourse': [87, 2, 80, 0.975],
   'modern_transit_hub/gallery': [85, 2.5124999999999993, 79, 0],
   'narrow_cottage/hearth': [85, 2.38125, 9, 0],
@@ -324,7 +324,7 @@ const BASELINE_ROOM_METRICS: Readonly<Record<string, readonly number[]>> = {
   'stone_chapel/tower_base': [99, 2, 13, 0.9230769230769231],
   'stone_chapel/ringing_chamber': [87, 3, 5, 1],
   'tavern/taproom': [100, 3, 60, 1],
-  'tavern/snug': [99, 3, 9, 1],
+  'tavern/snug': [98, 2.75, 9, 0.8888888888888888],
   'tavern/inn_hall': [89, 2.2624999999999993, 74, 0],
   'tavern/inn_suite': [93, 2, 13, 0.15384615384615385],
   'thatch_cottage/hearth': [91, 2.38125, 22, 0],
