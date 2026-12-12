@@ -8,11 +8,7 @@ import type { LookBlockSpec } from '../../project/directory/lookDecl';
 import { assertClosedChoice } from '../../project/program/syntax/blockLowering';
 import type { SourceSpan } from '../../project/source/contract';
 import { failWorld, failWorldImport } from '../../project/world/parseSpec';
-import {
-  WORLD_LOOK_STD_MODULE,
-  resolveImportPath,
-  virtualLibraryLogicalPath,
-} from '../../project/stdlib/resolve';
+import { WORLD_LOOK_STD_MODULE } from '../../project/stdlib/resolve';
 import { presetDesignName } from '../presetDesignName';
 import { createLookDesignReader, type LookDesignValues } from './design';
 
@@ -78,12 +74,6 @@ const ZERO_SPAN: SourceSpan = Object.freeze({
   end: { offset: 0, line: 1, column: 1 },
 });
 
-/** Workspace path of the module a look preset resolves from (null when unresolvable). */
-const lookModulePath = (spec: LookBlockSpec, entryPath: string): string | null =>
-  spec.preset.kind === 'std'
-    ? virtualLibraryLogicalPath(WORLD_LOOK_STD_MODULE)
-    : resolveImportPath(entryPath, spec.preset.path);
-
 /**
  * Resolves a source `LookBlockSpec` or bare std preset id into a closed `ResolvedLook`
  * (and the module it came from): its preset design (from `std/core/look/presets`, or an
@@ -95,7 +85,7 @@ export const resolveLook = (
   entryPath: string,
   readSource: (path: string) => string | undefined,
   readLookDesign = createLookDesignReader(),
-): { readonly look: ResolvedLook; readonly modulePath: string } => {
+): { readonly look: ResolvedLook; readonly paths: readonly string[] } => {
   const spec: LookBlockSpec =
     typeof specOrPreset === 'string'
       ? {
@@ -114,8 +104,8 @@ export const resolveLook = (
         }
       : specOrPreset;
   const ref = spec.preset;
-  const modulePath = lookModulePath(spec, entryPath);
   const specifier = ref.kind === 'std' ? WORLD_LOOK_STD_MODULE : ref.path;
+  const modulePath = readLookDesign.resolve(entryPath, specifier);
   const source = modulePath === null ? undefined : readSource(modulePath);
   if (modulePath === null || source === undefined) {
     return failWorldImport(entryPath, spec.span, 'workspace look module', specifier);
@@ -123,10 +113,10 @@ export const resolveLook = (
   const fail = (expected: string, actual: string): never =>
     failWorld(entryPath, spec.span, expected, actual);
   const designName = ref.kind === 'std' ? presetDesignName(ref.id) : ref.design;
-  const design = readLookDesign(source, modulePath, designName, fail);
+  const design = readLookDesign(source, modulePath, designName, fail, readSource);
   const preset = ref.kind === 'std' ? ref.id : `${ref.alias}.${ref.design}`;
   return {
     look: readResolvedLook(buildResolvedLook(preset, design, spec)),
-    modulePath,
+    paths: design.paths,
   };
 };

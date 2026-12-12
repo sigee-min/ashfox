@@ -360,14 +360,14 @@ export const prepareDirectoryWorld = (
     inspectCachedSource(source, path, cache),
   );
   const flora = resolveWorldFloraSprites(filesByPath, cache?.spriteUnits);
-  const { look, modulePath } = resolveLook(unit.look, entryPath, readSource);
+  const { look, paths: lookPaths } = resolveLook(unit.look, entryPath, readSource);
   const cameraResolver = cameraFor(readSource(CAMERA_PATH));
   const { ambient, modulePath: ambientModulePath } = resolveWorldAmbient(entryPath, readSource);
   const { water, modulePath: waterModulePath } = resolveWorldWaterModule(entryPath, readSource);
   const { ambience, modulePath: ambienceModulePath } = resolveWorldAmbience(entryPath, readSource);
   const paths: ReadonlySet<string> = new Set([
     entryPath,
-    modulePath,
+    ...lookPaths,
     ambientModulePath,
     CAMERA_PATH,
     waterModulePath,
