@@ -25,24 +25,19 @@ import {
 import { succeed, type AssetOperationResult } from './arithmetic';
 import { evaluateAssetBinary } from './binary';
 import { evaluateAssetCall } from './call';
-import { childrenOf } from './children';
+import { childrenOf, walkExpression, type Branch } from './children';
 import { diagnostic } from './diagnostic';
 import { safeExactQuotient } from './quotient';
 import { cloneAssetValue, exactValueError, lookupAssetValue, valueFromExact } from './runtime';
 import { assetTypeCompatible, assetVectorInfo } from './types';
 
-const MAX_EXPRESSION_NODES = 16384;
 const isBooleanPayload = (value: boolean): boolean => typeof value === 'boolean';
-
-type EvaluateWork = Readonly<{ readonly expression: AssetTypedExpression; readonly exit: boolean }>;
 
 interface EvaluateState {
   readonly environment: AssetExpressionValueEnvironment;
   readonly values: Map<AssetTypedExpression, AssetValue>;
   readonly active: Set<AssetTypedExpression>;
   readonly diagnostics: AssetValueDiagnostic[];
-  readonly pending: EvaluateWork[];
-  visited: number;
 }
 
 const failed = (diagnostics: readonly AssetValueDiagnostic[]): AssetValueResult<never> =>
@@ -154,7 +149,11 @@ const evaluateLeaf = (current: AssetTypedExpression, state: EvaluateState): bool
   return true;
 };
 
-const enterEvaluateNode = (current: AssetTypedExpression, state: EvaluateState): boolean => {
+const enterEvaluateNode = (
+  current: AssetTypedExpression,
+  state: EvaluateState,
+): Branch<AssetTypedExpression> | 'done' | 'stop' => {
+  if (state.values.has(current)) return 'done';
   if (state.active.has(current)) {
     state.diagnostics.push(
       diagnostic(
@@ -163,16 +162,11 @@ const enterEvaluateNode = (current: AssetTypedExpression, state: EvaluateState):
         current.span,
       ),
     );
-    return false;
+    return 'stop';
   }
-  if (evaluateLeaf(current, state)) return true;
+  if (evaluateLeaf(current, state)) return 'done';
   state.active.add(current);
-  state.pending.push({ expression: current, exit: true });
-  const children = childrenOf(current);
-  for (let index = children.length - 1; index >= 0; index -= 1) {
-    state.pending.push({ expression: children[index]!, exit: false });
-  }
-  return true;
+  return { children: childrenOf(current), expectations: undefined };
 };
 
 const evaluateUnaryNode = (
@@ -304,9 +298,13 @@ const evaluateCompoundNode = (
   return null;
 };
 
-const exitEvaluateNode = (current: AssetTypedExpression, state: EvaluateState): void => {
+const exitEvaluateNode = (
+  current: AssetTypedExpression,
+  { children }: Branch<AssetTypedExpression>,
+  state: EvaluateState,
+): void => {
   state.active.delete(current);
-  const childValues = childrenOf(current).map((child) => state.values.get(child));
+  const childValues = children.map((child) => state.values.get(child));
   if (childValues.some((value) => value === undefined)) return;
   const result = evaluateCompoundNode(current, childValues as AssetValue[], state.diagnostics);
   if (result === null) return;
@@ -337,26 +335,12 @@ export const evaluateAssetExpression = (
     values: new Map(),
     active: new Set(),
     diagnostics: [],
-    pending: [{ expression, exit: false }],
-    visited: 0,
   };
-  while (state.pending.length > 0) {
-    const work = state.pending.pop()!;
-    const current = work.expression;
-    if (!work.exit && ++state.visited > MAX_EXPRESSION_NODES) {
-      state.diagnostics.push(
-        diagnostic(
-          'asset.value.expression-limit',
-          'Expression exceeds the compiler node budget.',
-          current.span,
-        ),
-      );
-      break;
-    }
-    if (state.values.has(current)) continue;
-    if (work.exit) exitEvaluateNode(current, state);
-    else if (!enterEvaluateNode(current, state)) break;
-  }
+  walkExpression<AssetTypedExpression>(expression, undefined, {
+    diagnostics: state.diagnostics,
+    enter: (current) => enterEvaluateNode(current, state),
+    exit: (current, _expected, branch) => exitEvaluateNode(current, branch, state),
+  });
   const result = state.values.get(expression);
   if (state.diagnostics.length > 0) return failed(state.diagnostics);
   if (result === undefined) {
