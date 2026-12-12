@@ -38,12 +38,16 @@ assert.equal(workflow.match(/ref: \$\{\{ env\.ASHFOX_CI_HEAD_SHA \}\}/g)?.length
 const jobsById = new Map(jobBlocks(workflow).map((job) => [job.id, job.text]));
 assert.equal(expanded.length, 6);
 assert.match(jobsById.get('prepare'), /runParallelChecks\.js static/);
-for (const id of ['tests', 'products']) assert.match(jobsById.get(id), /^    needs: prepare$/m);
+for (const id of ['tests1', 'tests2', 'tests3', 'products'])
+  assert.match(jobsById.get(id), /^    needs: prepare$/m);
 assert.match(jobsById.get('products'), /^    if: needs.prepare.outputs.products == 'true'$/m);
 const terminal = jobsById.get('quality');
-assert.match(terminal, /needs:\n      - prepare\n      - products\n      - tests\n/);
+assert.match(
+  terminal,
+  /needs:\n      - prepare\n      - products\n      - tests1\n      - tests2\n      - tests3\n/,
+);
 assert.match(terminal, /!cancelled\(\).*github.event_name == 'push'.*runtime_trace/);
-for (const id of ['prepare', 'products', 'tests'])
+for (const id of ['prepare', 'products', 'tests1', 'tests2', 'tests3'])
   assert.ok(terminal.includes('needs.' + id + ".result != 'success'"));
 assert.match(terminal, /needs.products.result != 'skipped'/);
 const ORACLE_DOMAINS = Object.freeze([
@@ -193,13 +197,13 @@ for (const [file, docs] of [
   );
 }
 
-const testsJob = jobsById.get('tests');
+const testsJob = jobsById.get('tests1');
 const testSteps = testsJob.split(/^ {6}- /m).slice(1);
 const cliDownload = testSteps.findIndex(
   (step) => /^uses: actions\/download-artifact@/.test(step) && /^ {10}name: cli-dist$/m.test(step),
 );
 assert.ok(cliDownload >= 0);
-assert.match(testSteps[cliDownload], /^ {8}if: matrix\.cli$/m);
+assert.match(testSteps[cliDownload], /^ {8}if: fromJSON\(env\.ROW\)\.cli$/m);
 assert.doesNotMatch(testsJob, /actions\/cache\/restore/);
 for (const domain of ORACLE_DOMAINS) {
   assert.ok(
@@ -292,7 +296,7 @@ assert.match(
   /^ {8}env:\n(?: {10}.+\n)* {10}TRACE_ARCHIVE: \$\{\{ steps\.trace-archive\.outcome \}\}$/m,
 );
 const successfulNeeds = Object.fromEntries(
-  ['prepare', 'products', 'tests'].map((job) => [job, { result: 'success' }]),
+  ['prepare', 'products', 'tests1', 'tests2', 'tests3'].map((job) => [job, { result: 'success' }]),
 );
 const gate = (execute, needs, skippable = [], expected = 0, traceArchive = 'skipped') =>
   execute(
@@ -307,6 +311,16 @@ const gate = (execute, needs, skippable = [], expected = 0, traceArchive = 'skip
 
 withController(({ execute }) => {
   gate(execute, successfulNeeds);
+  const skipped = ['products', 'tests1', 'tests2', 'tests3'];
+  const empty = Object.fromEntries(
+    Object.keys(successfulNeeds).map((key) => [
+      key,
+      { result: skipped.includes(key) ? 'skipped' : 'success' },
+    ]),
+  );
+  gate(execute, empty, skipped);
+  gate(execute, empty, skipped.slice(0, 3), 5);
+  gate(execute, { ...successfulNeeds, tests1: undefined }, [], 5);
   gate(execute, { ...successfulNeeds, products: { result: 'skipped' } }, ['products']);
   for (const result of ['skipped', 'cancelled', 'failure']) {
     for (const job of Object.keys(successfulNeeds))

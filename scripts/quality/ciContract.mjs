@@ -86,7 +86,10 @@ export const formatPlanOutput = (plan) => {
     matrix,
     test_count: plan.jobs.length,
     products: scope.flags.products,
-    quality_skippable: scope.flags.products ? [] : ['products'],
+    quality_skippable: [
+      ...(scope.flags.products ? [] : ['products']),
+      ...matrix.include.filter((row) => !row.run).map((row) => 'tests' + row.shard),
+    ],
     runtime_trace: plan.trace,
     plan_digest: planDigest(plan),
     build_cli:

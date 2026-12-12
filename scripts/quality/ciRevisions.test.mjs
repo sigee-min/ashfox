@@ -87,6 +87,10 @@ const digest = planDigest(plan);
 const empty = prepare({ ...input, changedFiles: [] }, timings.readTimingManifest());
 assert.ok(empty.matrix.include.every((job) => !job.run));
 assert.equal(empty.scope.flags.products, false);
+assert.match(
+  formatPlanOutput(empty),
+  /^quality_skippable=\["products","tests1","tests2","tests3"\]$/m,
+);
 assert.deepEqual(empty.selection.excluded, plan.selection.included);
 assert.match(formatPlanOutput(empty), /^build_cli=false$/m);
 assert.equal(validatePlan(plan, { ...input, digest }), plan);

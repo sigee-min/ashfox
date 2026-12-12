@@ -216,27 +216,25 @@ export const assertWorkflowGuards = (workflow, action = readAction()) => {
 
 export const assertCheckRecords = (workflow, matrix) => {
   const jobs = jobBlocks(workflow);
-  if (
-    /^ {4}uses:/m.test(workflow) ||
-    jobs.some((job) => job.id !== 'tests' && /^    name:/m.test(job.text))
-  )
-    throw new Error('Unexpected job name or reusable workflow');
-  const records = jobs.flatMap(({ id, text }) => {
-    if (id !== 'tests') {
-      if (/^    strategy:/m.test(text)) throw new Error('Unexpected matrix');
-      return [id];
-    }
+  if (/^ {4}(uses|strategy):/m.test(workflow))
+    throw new Error('Unexpected matrix or reusable workflow');
+  const records = jobs.map(({ id, text }) => {
+    const name = /^    name: (.+)$/m.exec(text)?.[1];
+    if (!id.startsWith('tests')) return name ?? id;
+    const index = Number(id.slice(5)) - 1;
+    const shard = matrix.include[index]?.shard;
+    if (!shard || index !== shard - 1) throw new Error('Unexpected check records');
+    const row = 'fromJSON(needs.prepare.outputs.matrix).include[' + index + ']';
     if (
-      !/^      matrix: \$\{\{ fromJSON\(needs.prepare.outputs.matrix\) \}\}\n(?!        )/m.test(
-        text,
-      ) ||
-      !/^    name: tests \(\$\{\{ matrix.shard \}\}\)$/m.test(text)
+      !text.includes('    if: ' + row + '.run\n') ||
+      !text.includes('toJSON(' + row + ')') ||
+      !text.includes('    SHARD: ' + shard + '\n')
     )
       throw new Error('Invalid test matrix');
-    return matrix.include.map((row) => 'tests (' + row.shard + ')');
+    return name;
   });
   const expected = ['prepare', 'products', 'tests (1)', 'tests (2)', 'tests (3)', 'quality'];
-  if (records.join('|') !== expected.join('|'))
+  if (records.join('|') !== expected.join('|') || matrix.include.length !== records.length - 3)
     throw new Error('Unexpected check records ' + records);
   return records;
 };

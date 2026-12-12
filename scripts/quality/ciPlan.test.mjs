@@ -322,14 +322,14 @@ assert.equal(existsSync(path.join(ROOT, '.github/workflows/ci-tests.yml')), fals
 const qualityNeeds = /^ {2}quality:\n(?: {4}.*\n)*? {4}needs:\n((?: {6}- .*\n)+)/m.exec(workflow);
 assert.ok(qualityNeeds, 'ci.yml quality gate must list needs');
 const needed = qualityNeeds[1].split('\n').map((line) => line.replace(/^ *- /, '').trim());
-assert.deepEqual(needed.filter(Boolean), ['prepare', 'products', 'tests']);
+assert.deepEqual(needed.filter(Boolean), ['prepare', 'products', 'tests1', 'tests2', 'tests3']);
 assert.match(workflow, /ciTestJob\.mjs --plan ci-plan\/test-plan\.json/);
 // The budget reads the whole timings directory so no record hides behind another (#522).
 assert.match(workflow, /ciTimings\.mjs budget "\$RUNNER_TEMP\/ashfox-timings"/);
 assert.doesNotMatch(workflow, /for record in .*ashfox-timings/);
 assert.match(
   workflow,
-  /name: timings-tests-\$\{\{ matrix\.shard \}\}-a\$\{\{ github\.run_attempt \}\}/,
+  /name: timings-tests-\$\{\{ env\.SHARD \}\}-a\$\{\{ github\.run_attempt \}\}/,
 );
 assert.match(workflow, /runParallelChecks\.js static/);
 // Tracked scripts/config/ci-test-timings.json is never a cache restore or save target.
@@ -348,7 +348,7 @@ for (const step of [
   assert.match(qualityBlock.slice(at, at + 160), /if: env\.CI_ON_MAIN_PUSH == 'true'/, step);
 }
 // Every work job reports its /proc/stat utilization.
-for (const job of ['prepare', 'products', '"tests (${{ matrix.shard }})"']) {
+for (const job of ['prepare', 'products', '"tests (${{ env.SHARD }})"']) {
   assert.ok(workflow.includes(`ciCpuMeter.mjs report ${job}`), `${job} reports CPU utilization`);
 }
 

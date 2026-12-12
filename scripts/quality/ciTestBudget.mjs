@@ -10,10 +10,11 @@ const RESERVE_MINUTES = 5;
 const TIMEOUT_MINUTES = 20;
 
 export const assertTestTimeout = (workflow) => {
-  const tests = jobBlocks(workflow).find(({ id }) => id === 'tests');
-  const minutes = /^ {4}timeout-minutes: (\d+)$/m.exec(tests?.text)?.[1];
-  if (Number(minutes) !== TIMEOUT_MINUTES) {
-    throw new Error(`Expected tests timeout-minutes: ${TIMEOUT_MINUTES}`);
+  for (const tests of jobBlocks(workflow).filter(({ id }) => id.startsWith('tests'))) {
+    const minutes = /^ {4}timeout-minutes: (\d+)$/m.exec(tests?.text)?.[1];
+    if (Number(minutes) !== TIMEOUT_MINUTES) {
+      throw new Error(`Expected tests timeout-minutes: ${TIMEOUT_MINUTES}`);
+    }
   }
 };
 
