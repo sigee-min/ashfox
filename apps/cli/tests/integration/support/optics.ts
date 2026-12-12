@@ -8,14 +8,19 @@ import { checkWorldChunkByteBudget } from '../../../../../packages/engine-core/s
 import { resolveWorldObservationLook } from '@ashfox/render-core/observation/contract';
 import { prepareWorldSnapshot } from '@ashfox/asset-build';
 import { sealObservation } from '../../../src/observe/prepare';
-import { declaredWorldShot, renderShot, startWorldCapture, type WorldShot } from './worldcapture';
+import {
+  declaredWorldShot,
+  renderShot,
+  startWorldCapture,
+  type SharedViews,
+  type WorldShot,
+} from './worldcapture';
 import { saveWorldCaptureArtifacts } from './worldgates';
 
 const worlds = path.resolve(__dirname, '../../../../../showcase/assets/worlds');
 
 type Capture = Awaited<ReturnType<typeof startWorldCapture>>;
 type Image = NonNullable<ReturnType<typeof decodePngBytesRgba>>;
-type Names = readonly [string, ...string[]];
 
 // Installed in the isolated capture page before Three creates the renderer.
 const monitor = `(() => {
@@ -55,7 +60,7 @@ const verifyChunkBytes = (bytes: number) => {
 
 const frames = async (
   world: string,
-  names: Names,
+  names: SharedViews,
   plan: (shot: Capture['shot']) => readonly WorldShot[],
   expectedQuality?: WorldShot['look']['quality'],
 ) => {
