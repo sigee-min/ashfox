@@ -4,6 +4,7 @@ import {
   parseBlockState,
   withBlockProperties,
 } from '../../../project/structure/state';
+import { DIRS4, TURN_LEFT, TURN_RIGHT, readFacing } from '../gridQuery';
 import { withStairFacing } from '../ops/octagon';
 import type { RoofOpInput, RoofVoxelAccess, StateResolver, VoxelSetter } from './roofTypes';
 import { solidBlockForStair } from '../tiles/stairSolid';
@@ -11,32 +12,6 @@ import { isStairOrSlab } from './blockShape';
 
 export const pitchStepY = (pitch: RoofOpInput['pitch'], level: number): number =>
   pitch === 'shallow' ? Math.floor(level / 2) : pitch === 'steep' ? level * 2 : level;
-
-const TURN_LEFT: Readonly<Record<CardinalFacing, CardinalFacing>> = {
-  north: 'west',
-  west: 'south',
-  south: 'east',
-  east: 'north',
-};
-
-const TURN_RIGHT: Readonly<Record<CardinalFacing, CardinalFacing>> = {
-  north: 'east',
-  east: 'south',
-  south: 'west',
-  west: 'north',
-};
-
-const CARDINAL_OFFSETS: readonly [number, number][] = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-];
-
-const readFacing = (props: Readonly<Record<string, string>>): CardinalFacing => {
-  const f = props.facing;
-  return f === 'south' || f === 'east' || f === 'west' ? f : 'north';
-};
 
 const isBottomRoofBlock = (state: string): boolean => {
   const parsed = parseBlockState(state);
@@ -183,7 +158,7 @@ const hasAdjacentPriorRoofAt = (
   x: number,
   y: number,
   z: number,
-): boolean => CARDINAL_OFFSETS.some(([dx, dz]) => access.prevRoofMaxY(x + dx, z + dz) >= y);
+): boolean => DIRS4.some(([dx, dz]) => access.prevRoofMaxY(x + dx, z + dz) >= y);
 
 const backCellBelow = (
   access: RoofVoxelAccess,
@@ -215,7 +190,7 @@ const isValleyJunctionCell = (
     return false;
   }
   const f = readFacing(parseBlockState(cur).properties);
-  for (const [dx, dz] of CARDINAL_OFFSETS) {
+  for (const [dx, dz] of DIRS4) {
     const nb = access.readVoxel(x + dx, y, z + dz);
     if (!nb || !parseBlockState(nb).name.endsWith('_stairs')) continue;
     const np = parseBlockState(nb).properties;
@@ -236,7 +211,7 @@ const sealValleyCorners = (
     if (access.prevRoofMaxY(px, pz) >= 0 && isValleyJunctionCell(access, px, py, pz)) {
       backCellBelow(access, backing, px, py, pz, minY);
     }
-    for (const [dx, dz] of CARDINAL_OFFSETS) {
+    for (const [dx, dz] of DIRS4) {
       const nx = px + dx;
       const nz = pz + dz;
       if (access.prevRoofMaxY(nx, nz) >= 0 && isValleyJunctionCell(access, nx, py, nz)) {
