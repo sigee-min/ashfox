@@ -13,7 +13,33 @@ assert.ok(Object.isFrozen(first.document.scene.nodes));
 
 const mutable = { ...structuredClone(original), build: { ...original.build } };
 const invalidHash = `sha256:${'0'.repeat(64)}` as const;
-const mutableFirst = snapshotAssetProject(mutable);
+const checkMutableSnapshot = () => {
+  const canonical: {
+    canonicalJsonString: typeof import('../../src/canonicalJson').canonicalJsonString;
+  } = require('../../src/canonicalJson');
+  const serialize = canonical.canonicalJsonString;
+  const inputs: unknown[] = [];
+  canonical.canonicalJsonString = (value, options) => {
+    inputs.push(value);
+    return serialize(value, options);
+  };
+  try {
+    const snapshot = snapshotAssetProject(mutable);
+    assert.equal(snapshot.buildDigest, first.buildDigest);
+    assert.equal(snapshot.documentDigest, first.documentDigest);
+    for (const key of ['build', 'document'] as const) {
+      assert.equal(
+        inputs.filter((input) => input === snapshot[key]).length,
+        1,
+        `Serialize the supplied ${key} once for both comparison and hashing.`,
+      );
+    }
+    return snapshot;
+  } finally {
+    canonical.canonicalJsonString = serialize;
+  }
+};
+const mutableFirst = checkMutableSnapshot();
 assert.notEqual(
   snapshotAssetProject(mutable),
   mutableFirst,
@@ -21,6 +47,9 @@ assert.notEqual(
 );
 mutable.build.productHash = invalidHash;
 assert.throws(() => snapshotAssetProject(mutable), /build identity do not agree/);
+
+const missingEntry = { ...original, entry: { ...original.entry, entryName: 'missing' } };
+assert.throws(() => snapshotAssetProject(missingEntry), /build identity do not agree/);
 
 const paddedTimestamp = { ...structuredClone(original), updatedAt: ` ${original.updatedAt} ` };
 assert.throws(
