@@ -11,11 +11,17 @@ import type { WorkspaceCompilationFile } from '../../../project/workspace/closur
 import { parseHooksSource } from '../../../hooks/parse';
 import { collectUsedHookAliases } from '../../../hooks/resolve';
 
+export const declarationKey = (
+  fileKey: string,
+  kind: AssetDeclaration['kind'],
+  id: string,
+): string => [fileKey, kind, id].join('\u0000');
+
 interface FileRefSet {
   readonly aliases: Set<string>;
-  readonly decls: Set<string>;
-  readonly remoteDecls: Set<string>;
-  readonly localDecls: ReadonlySet<string>;
+  readonly dependencies: Set<string>;
+  readonly localKey: string;
+  readonly symbols: ReadonlyMap<string, ReadonlyMap<string, string>>;
   readonly fileImports: ReadonlyMap<string, string>;
 }
 
@@ -30,16 +36,12 @@ const dottedName = (expr: ProgramExpr): string | null => {
 
 const recordDottedRef = (name: string, refs: FileRefSet): void => {
   if (!name.includes('.')) return;
-  const segments = name.split('.');
-  const head = segments[0]!;
-  if (refs.fileImports.has(head)) {
-    refs.aliases.add(head);
-    const targetKey = refs.fileImports.get(head);
-    if (targetKey !== undefined && segments[1])
-      refs.remoteDecls.add(`${targetKey}\u0000${segments[1]}`);
-    return;
-  }
-  if (refs.localDecls.has(head)) refs.decls.add(head);
+  const [head = '', member] = name.split('.', 2);
+  const target = refs.fileImports.get(head);
+  if (target !== undefined) refs.aliases.add(head);
+  const id = target === undefined ? head : member;
+  const key = id && refs.symbols.get(target ?? refs.localKey)?.get(id);
+  if (key) refs.dependencies.add(key);
 };
 
 type ExprWalker = (expr: ProgramExpr, refs: FileRefSet) => void;
@@ -335,44 +337,37 @@ const DECL_WALKERS: Readonly<Record<AssetDeclaration['kind'], DeclWalker>> = {
   component: declWalker<'component'>(walkComponent),
 };
 
-const walkDeclaration = (decl: AssetDeclaration, refs: FileRefSet): void => {
-  DECL_WALKERS[decl.kind](decl, refs);
-};
-
-export const collectDeclRefs = (
-  decl: AssetDeclaration,
-  fileImports: ReadonlyMap<string, string>,
-  localDecls: ReadonlySet<string>,
-): FileRefSet => {
-  const refs: FileRefSet = {
-    aliases: new Set<string>(),
-    decls: new Set<string>(),
-    remoteDecls: new Set<string>(),
-    localDecls,
-    fileImports,
-  };
-  walkDeclaration(decl, refs);
-  return refs;
-};
-
-export const collectFileAliasRefs = (
+export const collectFileRefs = (
   file: WorkspaceCompilationFile,
   fileImports: ReadonlyMap<string, string>,
+  symbols: FileRefSet['symbols'],
+  dependencies: Map<string, ReadonlySet<string>>,
 ): ReadonlySet<string> => {
-  const localDecls = new Set(file.unit.declarations.map((d) => d.id));
-  const refs: FileRefSet = {
-    aliases: new Set<string>(),
-    decls: new Set<string>(),
-    remoteDecls: new Set<string>(),
-    localDecls,
-    fileImports,
-  };
-  for (const decl of file.unit.declarations) walkDeclaration(decl, refs);
+  const localKey = file.identity.key;
+  const aliases = new Set<string>();
+  for (const decl of file.unit.declarations) {
+    const refs: FileRefSet = {
+      aliases,
+      dependencies: new Set(),
+      localKey,
+      symbols,
+      fileImports,
+    };
+    DECL_WALKERS[decl.kind](decl, refs);
+    if (refs.dependencies.size) {
+      dependencies.set(declarationKey(localKey, decl.kind, decl.id), refs.dependencies);
+    }
+  }
+  if (file.unit.kind === 'asset' && file.unit.look.preset.kind === 'design') {
+    aliases.add(file.unit.look.preset.alias);
+  }
   const hookAliases = collectUsedHookAliases(
-    parseHooksSource(file.source, file.identity.path, { allowHostStatements: true }).unit,
+    parseHooksSource(file.source, file.identity.path, {
+      allowHostStatements: true,
+    }).unit,
   );
   for (const alias of hookAliases) {
-    if (fileImports.has(alias)) refs.aliases.add(alias);
+    if (fileImports.has(alias)) aliases.add(alias);
   }
-  return refs.aliases;
+  return aliases;
 };
