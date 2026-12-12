@@ -154,6 +154,7 @@
       "packages/engine-core/tests/program/asset/geomvisit.test.ts": 3,
       "packages/engine-core/tests/program/asset/guide.test.ts": 100,
       "packages/engine-core/tests/program/asset/guidesnips.test.ts": 2047,
+      "packages/engine-core/tests/program/asset/hierarchy.test.ts": 3,
       "packages/engine-core/tests/program/asset/hir.test.ts": 261,
       "packages/engine-core/tests/program/asset/hygiene.test.ts": 159,
       "packages/engine-core/tests/program/asset/mirrorprim.test.ts": 55,
