@@ -708,6 +708,7 @@
       "apps/cli/tests/integration/worldbuild2.test.ts": 39525,
       "apps/cli/tests/integration/worldparallel.test.ts": 66006,
       "apps/cli/tests/integration/worldparallel2.test.ts": 78000,
+      "apps/cli/tests/integration/worldquality.test.ts": 30000,
       "apps/cli/tests/integration/worldrender.test.ts": 60791,
       "apps/cli/tests/integration/worldreuse.test.ts": 40000,
       "apps/cli/tests/integration/worldrewrite.test.ts": 1100,

@@ -1,3 +1,4 @@
+import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../../../library/sdk/spec/look';
 import { type CameraOverrides, type ResolvedCamera } from '../../../../../library/sdk/spec/camera';
 import type { ProgramToken } from '../program/syntax/lex';
 import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
@@ -42,6 +43,7 @@ export interface DeclaredPreviewSpec {
   readonly position?: readonly [number, number, number];
   readonly target?: readonly [number, number, number];
   readonly resolvedCamera?: ResolvedCamera;
+  readonly quality?: LookQualityTier;
   readonly weather?: 'clear' | 'rain' | 'snowstorm' | 'ashfall';
   readonly wetness?: number;
   readonly rain?: number;
@@ -63,6 +65,7 @@ const PREVIEW_ENUMS = {
   background: ['environment', 'transparent', 'checker', 'light', 'dark'],
   sheet: ['turnaround', 'inspect', 'exterior', 'cutaway', 'interior', 'flipbook'],
   mode: ['motion', 'turntable', 'build'],
+  quality: Object.keys(LOOK_QUALITY_TIERS),
   weather: ['clear', 'rain', 'snowstorm', 'ashfall'],
 } as const;
 
@@ -81,8 +84,8 @@ const PREVIEW_NUMERIC_RANGES: Readonly<Record<string, readonly [number, number, 
   rain: [0, 1, false],
 };
 
-/** World-only weather look keys; any other asset kind fails closed. */
-const WORLD_WEATHER_KEYS = new Set(['weather', 'wetness', 'rain']);
+/** World-only look keys; any other asset kind fails closed. */
+const WORLD_LOOK_KEYS = new Set(['quality', 'weather', 'wetness', 'rain']);
 
 const MODEL_STRUCTURE_PREVIEW_KEYS = new Set([
   'camera',
@@ -124,9 +127,7 @@ const KNOWN_PREVIEW_KEYS = new Set([
   'cutaway',
   'position',
   'target',
-  'weather',
-  'wetness',
-  'rain',
+  ...WORLD_LOOK_KEYS,
 ]);
 
 const assertPreviewKey = (key: string, file: string, span?: SourceSpan): void => {
@@ -286,7 +287,7 @@ const validatePreviewField = (
   if (key === 'position' || key === 'target') {
     return validateWorldCameraKey(kind, key, val, file, span);
   }
-  if (WORLD_WEATHER_KEYS.has(key) && kind !== 'world') {
+  if (WORLD_LOOK_KEYS.has(key) && kind !== 'world') {
     failDecl(file, `${key} requires world asset`, span);
   }
   if (

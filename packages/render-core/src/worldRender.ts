@@ -19,16 +19,11 @@ import {
   type AshfoxWorldStateMeta,
 } from '../../../library/sdk/three/adapters/v185';
 import { disposeGlbTree } from './glbLoad';
-import {
-  resolveWorldObservationLook,
-  type WorldObservationLook,
-  type WorldObservationPayload,
-} from './observation/contract';
+import type { WorldObservationLook, WorldObservationPayload } from './observation/contract';
 import { loadWorldFromManifestUrl } from './worldLoader';
 import { ObservationStage, createRainStreaks } from './worldLook';
 import { ObservationOutput, drawTransparentWorld } from './worldOutput';
 
-const OBSERVATION_QUALITY = 'high';
 const loadGlb = (loader: GLTFLoader, url: string): Promise<{ readonly scene: THREE.Group }> =>
   new Promise((resolve, reject) => {
     loader.load(
@@ -134,6 +129,7 @@ const disposeObservationWorld = (root: THREE.Object3D): void => {
 };
 
 interface WorldRenderHost {
+  readonly quality: WorldObservationLook['quality'];
   readonly scene: THREE.Scene;
   readonly renderer: THREE.WebGLRenderer;
   readonly atmo: Atmosphere;
@@ -203,7 +199,7 @@ class ObservationWorld {
   render(payload: WorldObservationPayload, aspect: number, onPrepared?: WorldPreparedHook): void {
     const { scene, renderer, atmo } = this.host;
     if (!this.attached) scene.add(this.root);
-    const look = resolveWorldObservationLook(payload.look);
+    const { look } = payload;
     const camera = buildObservationCamera(this.root, payload, aspect);
     const life = this.acquireLife();
     try {
@@ -263,7 +259,7 @@ class ObservationWorld {
     if (first) {
       atmo.attach(this.root, camera);
       if (this.waterMeshes.length > 0)
-        this.water = mountAshfoxWorldWater(this.root, { quality: OBSERVATION_QUALITY });
+        this.water = mountAshfoxWorldWater(this.root, { quality: this.host.quality });
       this.attached = true;
     } else if (!this.staticShadows && life.group.children.length > 0) {
       atmo.prepareRoot(life.group);
@@ -341,20 +337,32 @@ class ObservationWorld {
 const structureKey = (payload: WorldObservationPayload): string =>
   JSON.stringify(Object.entries(payload.structures ?? {}).sort(([a], [b]) => a.localeCompare(b)));
 
-/** Owns WebGL resources for consecutive captures; the manifest and structure URLs identify a scope. */
+/** Owns WebGL resources for consecutive captures; the tier and asset URLs identify a scope. */
 export class WorldObservationRenderer {
   private readonly canvas = document.createElement('canvas');
   private readonly loader = createWorldGlbLoader();
-  private readonly host: WorldRenderHost;
+  private readonly renderer: THREE.WebGLRenderer;
+  private host?: WorldRenderHost;
   private world?: ObservationWorld;
 
   constructor(width: number, height: number) {
+    this.renderer = createWorldRenderer(this.canvas, width, height);
+  }
+
+  private acquireHost(quality: WorldObservationLook['quality']): WorldRenderHost {
+    if (this.host?.quality === quality) return this.host;
+    this.releaseHost();
     const scene = new THREE.Scene();
-    const renderer = createWorldRenderer(this.canvas, width, height);
-    const quality = OBSERVATION_QUALITY;
+    const renderer = this.renderer;
     const atmo = createAshfoxWorldAtmosphere(scene, renderer, { quality });
-    const post = createAshfoxWorldPost(renderer, scene, { quality });
-    this.host = { scene, renderer, atmo, post };
+    try {
+      const post = createAshfoxWorldPost(renderer, scene, { quality });
+      this.host = { quality, scene, renderer, atmo, post };
+      return this.host;
+    } catch (error) {
+      atmo.dispose();
+      throw error;
+    }
   }
 
   async capture(
@@ -364,37 +372,45 @@ export class WorldObservationRenderer {
     options?: { readonly onPrepared?: WorldPreparedHook },
   ): Promise<{ readonly mime: 'image/png'; readonly data: string }> {
     try {
+      if (this.canvas.width !== width || this.canvas.height !== height)
+        this.renderer.setSize(width, height, false);
+      const host = this.acquireHost(payload.look.quality);
       if (
         this.world?.manifestUrl !== payload.manifestUrl ||
         this.world.structuresKey !== structureKey(payload)
       ) {
         this.releaseWorld();
-        this.world = await ObservationWorld.load(this.loader, this.host, payload);
+        this.world = await ObservationWorld.load(this.loader, host, payload);
       }
-      if (this.canvas.width !== width || this.canvas.height !== height)
-        this.host.renderer.setSize(width, height, false);
       this.world.render(payload, width / height, options?.onPrepared);
       return {
         mime: 'image/png',
         data: this.canvas.toDataURL('image/png').split(',')[1]!,
       };
     } catch (error) {
-      this.releaseWorld();
+      this.releaseHost();
       throw error;
     }
   }
 
   private releaseWorld(): void {
+    if (!this.host || !this.world) return;
     this.host.atmo.detach();
-    this.world?.dispose();
+    this.world.dispose();
     this.world = undefined;
     this.host.scene.userData = {};
   }
 
-  dispose(): void {
+  private releaseHost(): void {
+    if (!this.host) return;
     this.releaseWorld();
     this.host.post.dispose();
     this.host.atmo.dispose();
-    this.host.renderer.dispose();
+    this.host = undefined;
+  }
+
+  dispose(): void {
+    this.releaseHost();
+    this.renderer.dispose();
   }
 }
