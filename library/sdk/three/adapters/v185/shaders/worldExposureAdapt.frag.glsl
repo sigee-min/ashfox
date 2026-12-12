@@ -40,11 +40,15 @@ void main() {
     }
   }
   const float LOG_MIDDLE_GRAY = -2.47393119; // log2(0.18)
-  float target = clamp(LOG_MIDDLE_GRAY - sum.x / sum.y, uEvRange.x, uEvRange.y);
+  // Correct one stop per four stops of scene contrast. Full normalization
+  // would bring authored night scenes up to the same key as daylight.
+  const float METER_RESPONSE = 0.25;
+  float correction = METER_RESPONSE * (LOG_MIDDLE_GRAY - sum.x / sum.y);
+  float target = clamp(correction, uEvRange.x, uEvRange.y);
   vec2 history = texelFetch(tPreviousEv, ivec2(0), 0).rg;
   float ev = uHasHistory
     ? ashfoxAdaptExposure(history.x + history.y, target, uEvSpeed.x, uEvSpeed.y, uDelta)
-    : target;
+    : clamp(0.0, uEvRange.x, uEvRange.y);
   // Preserve sub-step precision across writes to the two half-float channels.
   float highPart = unpackHalf2x16(packHalf2x16(vec2(ev, 0.0))).x;
   gl_FragColor = vec4(highPart, ev - highPart, 0.0, 1.0);
