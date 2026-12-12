@@ -1,28 +1,21 @@
-import { round2 } from "@ashfox/internal-contracts";
+import { round2 } from '@ashfox/internal-contracts';
 import {
   AMBIENT_PRESET_IDS,
   type AmbientPresetId,
   type WorldAmbientPreset,
   type WorldAmbientPresetMap,
-} from "../../../../../../library/sdk/spec/ambient";
-import type { WorldAmbientEmitter } from "../../../../../../library/sdk/spec/worldManifest";
-import type { ResolvedWorldAmbient } from "../ambientDesign";
-import type {
-  WorldCompiledSettlement,
-  WorldCompiledPoi,
-  WorldScatterInstance,
-} from "../contract";
-import type {
-  WorldLightEnclosure,
-  WorldWeatherPresetSpec,
-} from "../contractWorldEnv";
-import type { WorldWalkContext } from "../walkability";
-import { collectAmbientEmitters, type LitBuilding } from "./ambient";
-import { planAnimals } from "./fauna";
-import type { WorldBirdFlock, WorldLifeState } from "./lifeTypes";
-import { planResidents } from "./residents";
-import { planVehicles } from "./vehicles";
-import { createVillageWalk } from "./walkGrid";
+} from '../../../../../../library/sdk/spec/ambient';
+import type { WorldAmbientEmitter } from '../../../../../../library/sdk/spec/worldManifest';
+import type { ResolvedWorldAmbient } from '../ambientDesign';
+import type { WorldCompiledSettlement, WorldCompiledPoi, WorldScatterInstance } from '../contract';
+import type { WorldLightEnclosure, WorldWeatherPresetSpec } from '../contractWorldEnv';
+import type { WorldWalkContext } from '../walkability';
+import { collectAmbientEmitters, type LitBuilding } from './ambient';
+import { planAnimals } from './fauna';
+import type { WorldBirdFlock, WorldLifeState } from './lifeTypes';
+import { planResidents } from './residents';
+import { planVehicles } from './vehicles';
+import { createVillageWalk } from './walkGrid';
 
 export interface RoofedBuilding extends LitBuilding {
   readonly roofY: number;
@@ -48,7 +41,7 @@ const birdsOver = (
       center: [round2(x), round2(tallest.roofY + FLOCK_CLEARANCE_M), round2(z)],
       radius: round2(Math.min(26, Math.max(10, s.radius * 0.4))),
       count: Math.min(14, 5 + Math.floor(buildings.length / 2)),
-      stages: ["dawn", "noon", "golden_hour"],
+      stages: ['dawn', 'noon', 'golden_hour'],
     },
   ];
 };
@@ -64,11 +57,11 @@ export const pickWorldAmbientPresets = (
     if (w.precipIntensity <= 0) continue;
     const mapped = ambient.weatherRules[w.preset];
     if (mapped) used.add(mapped);
-    if (w.precipKind === "rain") {
-      used.add("rain");
-      used.add("splash");
-    } else if (w.precipKind === "snow") {
-      used.add("snow");
+    if (w.precipKind === 'rain') {
+      used.add('rain');
+      used.add('splash');
+    } else if (w.precipKind === 'snow') {
+      used.add('snow');
     }
   }
   const out: Partial<Record<AmbientPresetId, WorldAmbientPreset>> = {};
@@ -131,11 +124,7 @@ export const compileWorldLife = (
     scatters,
     sunlitRooms,
   });
-  const ambientPresets = pickWorldAmbientPresets(
-    ambient,
-    ambientEmitters,
-    weatherPresets,
-  );
+  const ambientPresets = pickWorldAmbientPresets(ambient, ambientEmitters, weatherPresets);
   if (
     parts.length === 0 &&
     ambientEmitters.length === 0 &&

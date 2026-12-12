@@ -1,10 +1,6 @@
-import type {
-  WorldCompiledPlacement,
-  WorldCompiledParcel,
-  WorldStructureRef,
-} from "../contract";
-import { placementHeight } from "./towerStack";
-import type { WorldDistrictRole } from "../../../project/world/contract";
+import type { WorldCompiledPlacement, WorldCompiledParcel, WorldStructureRef } from '../contract';
+import { placementHeight } from './towerStack';
+import type { WorldDistrictRole } from '../../../project/world/contract';
 
 /** One building's contribution to the skyline: the district its lot lies in and its height. */
 export interface SkylineBuilding {
@@ -32,13 +28,10 @@ export const standingSkyline = (
   });
 };
 
-const SKYLINE_TIERS: readonly (readonly [
-  string,
-  ReadonlySet<WorldDistrictRole>,
-])[] = [
-  ["core", new Set(["citadel_acropolis", "civic_plaza"])],
-  ["ward", new Set(["market_ward", "artisan_residential"])],
-  ["outer", new Set(["rural_homestead", "outskirts_farmland"])],
+const SKYLINE_TIERS: readonly (readonly [string, ReadonlySet<WorldDistrictRole>])[] = [
+  ['core', new Set(['citadel_acropolis', 'civic_plaza'])],
+  ['ward', new Set(['market_ward', 'artisan_residential'])],
+  ['outer', new Set(['rural_homestead', 'outskirts_farmland'])],
 ];
 
 const SLACK_M = 0.1;

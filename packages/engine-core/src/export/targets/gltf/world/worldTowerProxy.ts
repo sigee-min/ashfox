@@ -1,15 +1,12 @@
-import type { WorldProduct } from "../../../../compiler/world/contract";
-import { placementBounds } from "../../../../compiler/world/footprint";
-import {
-  stackedPlacements,
-  placementRoofY,
-} from "../../../../compiler/world/village/towerStack";
-import { encodeCanonicalPng } from "../../../../textures/textureRecipe/png";
-import { createCanonicalTextureRaster } from "../../../../textures/textureRecipe/raster";
-import type { GltfMaterial } from "../contract";
-import type { GltfBinaryWriter } from "../mesh/binary";
-import { compileGltfPrimitive } from "../mesh/primitive";
-import { scheduledWindowGlow } from "./worldWindowLod";
+import type { WorldProduct } from '../../../../compiler/world/contract';
+import { placementBounds } from '../../../../compiler/world/footprint';
+import { stackedPlacements, placementRoofY } from '../../../../compiler/world/village/towerStack';
+import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
+import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
+import type { GltfMaterial } from '../contract';
+import type { GltfBinaryWriter } from '../mesh/binary';
+import { compileGltfPrimitive } from '../mesh/primitive';
+import { scheduledWindowGlow } from './worldWindowLod';
 
 /** Upper bound on far-field tower proxies per world; past it the export fails loudly. */
 const MAX_TOWER_PROXIES = 2048;
@@ -42,21 +39,17 @@ export interface TowerProxyMesh {
   readonly indices: readonly number[];
 }
 
-type XzBox = Pick<TowerProxy, "minX" | "maxX" | "minZ" | "maxZ">;
+type XzBox = Pick<TowerProxy, 'minX' | 'maxX' | 'minZ' | 'maxZ'>;
 
 /**
  * Confines a proxy to the chunk footprint holding its centre: the runtime drops horizon triangles
  * per loaded chunk and rejects any that cross a chunk border, so a proxy vanishes exactly when the
  * chunk streaming its real tower is inside the LOD rings.
  */
-const clampToCentreChunk = (
-  box: XzBox,
-  hf: WorldProduct["heightfield"],
-): XzBox => {
+const clampToCentreChunk = (box: XzBox, hf: WorldProduct['heightfield']): XzBox => {
   const origin = -hf.size * 0.5;
   const cs = hf.chunkSize;
-  const cell = (lo: number, hi: number) =>
-    origin + Math.floor(((lo + hi) / 2 - origin) / cs) * cs;
+  const cell = (lo: number, hi: number) => origin + Math.floor(((lo + hi) / 2 - origin) / cs) * cs;
   const x0 = cell(box.minX, box.maxX);
   const z0 = cell(box.minZ, box.maxZ);
   return {
@@ -80,8 +73,7 @@ const collectTowerProxies = (product: WorldProduct): readonly TowerProxy[] => {
       if (!p.stack) return;
       const topY = placementRoofY(p, structures);
       const { levels } = p.stack;
-      const band =
-        levels.length > 1 ? levels[1]!.yOffset - levels[0]!.yOffset : 1;
+      const band = levels.length > 1 ? levels[1]!.yOffset - levels[0]!.yOffset : 1;
       const box = clampToCentreChunk(
         placementBounds(expanded[i + levels.length]!),
         product.heightfield,
@@ -90,9 +82,7 @@ const collectTowerProxies = (product: WorldProduct): readonly TowerProxy[] => {
     });
   }
   if (out.length > MAX_TOWER_PROXIES) {
-    throw new Error(
-      `world tower proxies ${out.length} exceed ${MAX_TOWER_PROXIES}`,
-    );
+    throw new Error(`world tower proxies ${out.length} exceed ${MAX_TOWER_PROXIES}`);
   }
   return out;
 };
@@ -110,13 +100,7 @@ type V3 = readonly [number, number, number];
  * Corners arrive `[a@y0, a@y1, b@y1, b@y0]` and counter-clockwise seen from outside, so the
  * single-sided material keeps every exterior face; V follows height only (the window bands).
  */
-const pushQuad = (
-  dst: Buffers,
-  corners: readonly V3[],
-  n: V3,
-  v0: number,
-  v1: number,
-) => {
+const pushQuad = (dst: Buffers, corners: readonly V3[], n: V3, v0: number, v1: number) => {
   const base = dst.positions.length / 3;
   const uv = [0, v0, 0, v1, 1, v1, 1, v0];
   corners.forEach((c, i) => {
@@ -130,37 +114,36 @@ const pushQuad = (
 type BoxBounds = readonly [number, number, number, number];
 
 /** Side faces as `[x, z]` corner picks into `[x0, x1]`/`[z0, z1]` (bottom-left first) and normal. */
-const SIDES: readonly (readonly [readonly (readonly [0 | 1, 0 | 1])[], V3])[] =
+const SIDES: readonly (readonly [readonly (readonly [0 | 1, 0 | 1])[], V3])[] = [
   [
     [
-      [
-        [0, 0],
-        [1, 0],
-      ],
-      [0, 0, -1],
+      [0, 0],
+      [1, 0],
     ],
+    [0, 0, -1],
+  ],
+  [
     [
-      [
-        [1, 1],
-        [0, 1],
-      ],
-      [0, 0, 1],
+      [1, 1],
+      [0, 1],
     ],
+    [0, 0, 1],
+  ],
+  [
     [
-      [
-        [0, 1],
-        [0, 0],
-      ],
-      [-1, 0, 0],
+      [0, 1],
+      [0, 0],
     ],
+    [-1, 0, 0],
+  ],
+  [
     [
-      [
-        [1, 0],
-        [1, 1],
-      ],
-      [1, 0, 0],
+      [1, 0],
+      [1, 1],
     ],
-  ];
+    [1, 0, 0],
+  ],
+];
 
 const pushBox = (
   dst: Buffers,
@@ -196,13 +179,7 @@ const appendSilhouette = (dst: Buffers, t: TowerProxy): void => {
   const ix = (t.maxX - t.minX) * 0.5 * SETBACK_INSET;
   const iz = (t.maxZ - t.minZ) * 0.5 * SETBACK_INSET;
   pushBox(dst, [t.minX, t.maxX, t.minZ, t.maxZ], t.baseY, midY, band);
-  pushBox(
-    dst,
-    [t.minX + ix, t.maxX - ix, t.minZ + iz, t.maxZ - iz],
-    midY,
-    t.topY,
-    band,
-  );
+  pushBox(dst, [t.minX + ix, t.maxX - ix, t.minZ + iz, t.maxZ - iz], midY, t.topY, band);
 };
 
 /**
@@ -213,9 +190,7 @@ const appendSilhouette = (dst: Buffers, t: TowerProxy): void => {
 export const hasTowerProxies = (product: WorldProduct): boolean =>
   collectTowerProxies(product).length > 0;
 
-export const buildTowerProxyMesh = (
-  product: WorldProduct,
-): TowerProxyMesh | null => {
+export const buildTowerProxyMesh = (product: WorldProduct): TowerProxyMesh | null => {
   const towers = collectTowerProxies(product);
   if (towers.length === 0) return null;
   const dst: Buffers = { positions: [], normals: [], uvs: [], indices: [] };
@@ -258,7 +233,7 @@ export const compileTowerProxy = (
   ),
   imageBufferView: writer.addBufferView(encodeBandPng()),
   material: {
-    name: "world_tower_proxy",
+    name: 'world_tower_proxy',
     pbrMetallicRoughness: {
       baseColorFactor: [0.42, 0.5, 0.58, 1],
       metallicFactor: 0,

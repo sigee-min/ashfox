@@ -1,12 +1,12 @@
-import { round2 } from "@ashfox/internal-contracts";
-import type { WorldAmbienceWire } from "../../../../../library/sdk/spec/ambience";
-import type { ResolvedLook } from "../../../../../library/sdk/spec/look";
-import { computeStructureLighting } from "../structure/mesh/lighting";
-import { describeBlockState } from "../structure/tiles/blocks";
-import type { ResolvedWorldAmbience } from "./ambienceDesign";
-import type { ResolvedWorldAmbient } from "./ambientDesign";
-import { climateAt } from "./biome";
-import { deriveTimeStages } from "./atmoLook";
+import { round2 } from '@ashfox/internal-contracts';
+import type { WorldAmbienceWire } from '../../../../../library/sdk/spec/ambience';
+import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
+import { computeStructureLighting } from '../structure/mesh/lighting';
+import { describeBlockState } from '../structure/tiles/blocks';
+import type { ResolvedWorldAmbience } from './ambienceDesign';
+import type { ResolvedWorldAmbient } from './ambientDesign';
+import { climateAt } from './biome';
+import { deriveTimeStages } from './atmoLook';
 import type {
   WorldCompiledCave,
   WorldCompiledLandmark,
@@ -19,63 +19,46 @@ import type {
   WorldStructureRef,
   WorldScatterInstance,
   WorldWaterfall,
-} from "./contract";
-import type { WorldLightEnclosure } from "./contractWorldEnv";
+} from './contract';
+import type { WorldLightEnclosure } from './contractWorldEnv';
 import {
   buildPropGlowLight,
   buildUrbanNightLight,
   resolveUrbanNightLightProfile,
-} from "./fixtureLights";
-import { placementWorldPoint } from "./footprint";
-import {
-  lightEnclosure,
-  placedBox,
-  roomFrameBox,
-  type StructureGrid,
-} from "./lightEnclosure";
-import { collectCaveSubterraneanLights } from "./subExtras";
-import { placementRoofY } from "./village/towerStack";
-import { compileWorldLife, type RoofedBuilding } from "./village/life";
-import { isWorldPropAsset, propSpecOf } from "./village/propCatalog";
-import { collectWorldAmbience, type LitBuilding } from "./village/ambient";
-import type { BoulevardSection } from "./village/boulevard/contract";
-import type { ShoreMasks } from "./village/shorePaths";
-import type { WorldWalkContext } from "./walkability";
-import { WORLD_WEATHER_PRESETS } from "./weather";
+} from './fixtureLights';
+import { placementWorldPoint } from './footprint';
+import { lightEnclosure, placedBox, roomFrameBox, type StructureGrid } from './lightEnclosure';
+import { collectCaveSubterraneanLights } from './subExtras';
+import { placementRoofY } from './village/towerStack';
+import { compileWorldLife, type RoofedBuilding } from './village/life';
+import { isWorldPropAsset, propSpecOf } from './village/propCatalog';
+import { collectWorldAmbience, type LitBuilding } from './village/ambient';
+import type { BoulevardSection } from './village/boulevard/contract';
+import type { ShoreMasks } from './village/shorePaths';
+import type { WorldWalkContext } from './walkability';
+import { WORLD_WEATHER_PRESETS } from './weather';
 
-const appendSettlementLights = (
-  s: WorldCompiledSettlement,
-  lights: WorldNightLight[],
-): void => {
+const appendSettlementLights = (s: WorldCompiledSettlement, lights: WorldNightLight[]): void => {
   for (const prop of s.village?.props ?? []) {
     if (!prop.emitsLight) continue;
     const id = `light_${s.name}_${prop.id}`;
-    const urban = resolveUrbanNightLightProfile(
-      prop.asset,
-      prop.kind,
-      prop.position,
-      prop.id,
-    );
-    lights.push(
-      urban
-        ? buildUrbanNightLight(id, prop, urban)
-        : buildPropGlowLight(id, prop),
-    );
+    const urban = resolveUrbanNightLightProfile(prop.asset, prop.kind, prop.position, prop.id);
+    lights.push(urban ? buildUrbanNightLight(id, prop, urban) : buildPropGlowLight(id, prop));
   }
 };
 
 const POI_LIGHT_ASSETS: ReadonlySet<string> = new Set([
-  "lantern",
-  "brazier",
-  "siege_brazier",
-  "torch",
-  "fireplace",
-  "watch_beacon",
-  "modern_streetlight",
-  "modern_bollard",
-  "neon_sign_vertical",
-  "neon_sign_horizontal",
-  "vending_machine",
+  'lantern',
+  'brazier',
+  'siege_brazier',
+  'torch',
+  'fireplace',
+  'watch_beacon',
+  'modern_streetlight',
+  'modern_bollard',
+  'neon_sign_vertical',
+  'neon_sign_horizontal',
+  'vending_machine',
 ]);
 
 const appendLandmarkAndPoiLights = (
@@ -88,42 +71,29 @@ const appendLandmarkAndPoiLights = (
       ? propSpecOf(poi.asset).emitsLight
       : POI_LIGHT_ASSETS.has(poi.asset);
     if (!emitsLight) continue;
-    const urban = resolveUrbanNightLightProfile(
-      poi.asset,
-      poi.asset,
-      poi.position,
-      poi.name,
-    );
+    const urban = resolveUrbanNightLightProfile(poi.asset, poi.asset, poi.position, poi.name);
     if (urban) {
       lights.push(buildUrbanNightLight(`light_poi_${poi.name}`, poi, urban));
       continue;
     }
     lights.push({
       id: `light_poi_${poi.name}`,
-      sourceKind: "poi",
-      fixture: "accent",
-      position: [
-        round2(poi.position[0]),
-        round2(poi.position[1] + 2.2),
-        round2(poi.position[2]),
-      ],
-      color: "#ffd28a",
+      sourceKind: 'poi',
+      fixture: 'accent',
+      position: [round2(poi.position[0]), round2(poi.position[1] + 2.2), round2(poi.position[2])],
+      color: '#ffd28a',
       radius: 10,
       intensity: 1.1,
     });
   }
   for (const lm of landmarks) {
-    if (lm.kind !== "lighthouse") continue;
+    if (lm.kind !== 'lighthouse') continue;
     lights.push({
       id: `light_lm_${lm.name}`,
-      sourceKind: "landmark",
-      fixture: "beacon",
-      position: [
-        round2(lm.position[0]),
-        round2(lm.peakY),
-        round2(lm.position[2]),
-      ],
-      color: "#ffe09c",
+      sourceKind: 'landmark',
+      fixture: 'beacon',
+      position: [round2(lm.position[0]), round2(lm.peakY), round2(lm.position[2])],
+      color: '#ffe09c',
       radius: 42,
       intensity: 2.8,
     });
@@ -154,12 +124,9 @@ const appendSunlitRooms = (
   }
 };
 
-const localStructureLights = (
-  ref: WorldStructureRef,
-): LitBuilding["lights"] => {
+const localStructureLights = (ref: WorldStructureRef): LitBuilding['lights'] => {
   if (!ref.grid) return [];
-  const blocks =
-    ref.blockDescriptors ?? ref.grid.states.map(describeBlockState);
+  const blocks = ref.blockDescriptors ?? ref.grid.states.map(describeBlockState);
   return computeStructureLighting(ref.grid, blocks).lights;
 };
 
@@ -177,15 +144,13 @@ const placeStructureLights = (
   modernUrban: boolean,
 ): void => {
   for (const light of descriptors) {
-    const key = light.kind === "hearth";
+    const key = light.kind === 'hearth';
     const enclosure = lightEnclosure(grid, placement, light.position);
-    const flicker = modernUrban
-      ? 0
-      : (STRUCTURE_LIGHT_FLICKER[light.kind] ?? 0);
+    const flicker = modernUrban ? 0 : (STRUCTURE_LIGHT_FLICKER[light.kind] ?? 0);
     out.push({
       id: `${prefix}/${light.id}`,
-      sourceKind: "building",
-      fixture: "interior",
+      sourceKind: 'building',
+      fixture: 'interior',
       position: placementWorldPoint(placement, light.position),
       color: light.color,
       intensity: light.intensity,
@@ -202,7 +167,7 @@ const createBuildingIndex = (
   settlements: readonly WorldCompiledSettlement[],
   structures: Readonly<Record<string, WorldStructureRef>> | undefined,
 ): ReadonlyMap<string, readonly RoofedBuilding[]> => {
-  const localLights = new Map<WorldStructureRef, LitBuilding["lights"]>();
+  const localLights = new Map<WorldStructureRef, LitBuilding['lights']>();
   return new Map(
     settlements.map((s) => [
       s.name,
@@ -234,7 +199,7 @@ const collectStructureLighting = (
   const interiorLights: WorldNightLight[] = [];
   const sunlitRooms: WorldLightEnclosure[] = [];
   for (const settlement of settlements) {
-    const modernUrban = settlement.regime === "modern_urban";
+    const modernUrban = settlement.regime === 'modern_urban';
     for (const building of buildingsBySettlement.get(settlement.name) ?? []) {
       const prefix = `${settlement.name}/${building.placement.alias}`;
       placeStructureLights(prefix, building, interiorLights, modernUrban);
@@ -249,6 +214,11 @@ const presentClimates = (climates: Uint8Array): ReadonlySet<string> => {
   for (const idx of new Set(climates)) seen.add(climateAt(idx));
   return seen;
 };
+
+const weatherPresetsForClimates = (present: ReadonlySet<string>) =>
+  Object.values(WORLD_WEATHER_PRESETS).filter((preset) =>
+    preset.climates.some((climate) => present.has(climate)),
+  );
 
 interface WorldAmbienceFeatures {
   readonly rivers: readonly WorldRiver[];
@@ -282,9 +252,7 @@ export const compileLivingWorldState = (
   const { settlements, heightfield } = walk;
   const present = presentClimates(heightfield.climates);
   const buildingsBySettlement = createBuildingIndex(settlements, structures);
-  const weatherPresets = Object.values(WORLD_WEATHER_PRESETS).filter((w) =>
-    w.climates.some((c) => present.has(c)),
-  );
+  const weatherPresets = weatherPresetsForClimates(present);
   const { interiorLights, sunlitRooms } = collectStructureLighting(
     settlements,
     buildingsBySettlement,
@@ -314,7 +282,7 @@ export const compileLivingWorldState = (
     weatherPresets,
   });
   const subterraneanLights = collectCaveSubterraneanLights(caves);
-  const isModernUrban = settlements.some((s) => s.regime === "modern_urban");
+  const isModernUrban = settlements.some((s) => s.regime === 'modern_urban');
   const worldState: WorldLivingState = {
     defaultStage: look.anchorStage,
     timeStages: deriveTimeStages(look, isModernUrban),
@@ -322,9 +290,7 @@ export const compileLivingWorldState = (
     nightLights: collectDeclaredNightLights(settlements, pois, landmarks),
     ...(interiorLights.length ? { interiorLights } : {}),
     ...(subterraneanLights.length > 0 ? { subterraneanLights } : {}),
-    ...(isModernUrban
-      ? { atmosphereProfile: "modern_urban" as const, maxPointLights: 24 }
-      : {}),
+    ...(isModernUrban ? { atmosphereProfile: 'modern_urban' as const, maxPointLights: 24 } : {}),
     ...(life ? { life } : {}),
   };
   return { worldState, ambience };
