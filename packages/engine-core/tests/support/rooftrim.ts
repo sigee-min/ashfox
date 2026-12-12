@@ -76,8 +76,10 @@ const sparseRoof = (base: MeshCtx['grid'], n: number) => {
   return roofSample({
     ...base,
     size: [n, 8, n],
+    rooms: [],
     states,
     voxels: publishReadonly(cells),
+    customTags: Array<null>(cells.length).fill(null),
   });
 };
 
@@ -109,7 +111,14 @@ export function assertSparseRoof(grid: MeshCtx['grid']) {
     [grid.states[0]!, 'minecraft:stone'],
     [grid.states[0]!, 'minecraft:stone', 'minecraft:bricks', 'minecraft:oak_stairs'],
   ]) {
-    const flat = roofSample({ ...grid, size: [32, 32, 32], states, voxels });
+    const flat = roofSample({
+      ...grid,
+      size: [32, 32, 32],
+      rooms: [],
+      states,
+      voxels,
+      customTags: Array<null>(voxels.length).fill(null),
+    });
     assert.deepEqual(flat.candidates, [0, 0, 0]);
     assert.deepEqual(flat.counts, [0, 0, 0]);
     assert.equal(flat.probes, 0);
