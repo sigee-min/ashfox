@@ -378,7 +378,11 @@ interface PreparedMaskEntry {
   readonly mode: 'add' | 'subtract';
 }
 
-/** Prepares an immutable per-placement evaluator for a compound analytical SDF mask. */
+/** A part occupies its declared local canvas, even when mirrored shapes overhang it. */
+export const maskCanvasBounds = (mask: SpriteMask, x: number, y: number, scale: number) =>
+  [x, y, x + mask.width * scale, y + mask.height * scale] as const;
+
+/** Compose and intersect in local units before converting the distance to output pixels. */
 export const prepareMaskSdf = (
   mask: SpriteMask,
   atX: number,
@@ -390,8 +394,9 @@ export const prepareMaskSdf = (
   const entries: readonly PreparedMaskEntry[] = mask.shapes.map((entry) =>
     Object.freeze({ evalShape: getPreparedShape(entry.shape), mode: entry.mode }),
   );
-  const maskW = mask.width;
-  const maskH = mask.height;
+  const [, , maskW, maskH] = maskCanvasBounds(mask, 0, 0, 1);
+  const hx = maskW * 0.5;
+  const hy = maskH * 0.5;
   return (px, py) => {
     const lx = (px - atX) / scale;
     const ly = (py - atY) / scale;
@@ -400,15 +405,15 @@ export const prepareMaskSdf = (
     for (let i = 0; i < entries.length; i += 1) {
       const entry = entries[i]!;
       const sample = evalMirrored(entry.evalShape, lx, ly, maskW, maskH, effectiveMirror);
-      const scaledDist = sample.dist * scale;
       if (entry.mode === 'subtract') {
-        acc = Math.max(acc, -scaledDist);
-      } else if (scaledDist < acc) {
-        acc = scaledDist;
-        bestSample = { ...sample, dist: acc };
+        acc = Math.max(acc, -sample.dist);
+      } else if (sample.dist < acc) {
+        acc = sample.dist;
+        bestSample = sample;
       }
     }
-    return { ...bestSample, dist: acc };
+    const canvas = sdRoundedBox(lx - hx, ly - hy, hx, hy);
+    return { ...bestSample, dist: Math.max(acc, canvas) * scale };
   };
 };
 

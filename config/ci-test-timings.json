@@ -322,6 +322,7 @@
       "packages/engine-core/tests/program/spritegeometry.test.ts": 250,
       "packages/engine-core/tests/program/spritehash.test.ts": 384,
       "packages/engine-core/tests/program/spritereceipt.test.ts": 1237,
+      "packages/engine-core/tests/program/spritepart.test.ts": 200,
       "packages/engine-core/tests/program/spritesdf.test.ts": 118,
       "packages/engine-core/tests/program/spritesdfclip.test.ts": 117,
       "packages/engine-core/tests/program/spritesdfshading.test.ts": 149,
