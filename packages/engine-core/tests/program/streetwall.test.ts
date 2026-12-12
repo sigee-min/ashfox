@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
+import { loadCbdBoulevard } from '../support/cbdboulevard';
 import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
-import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import type {
   WorldCompiledSettlement,
   WorldProduct,
@@ -24,8 +22,6 @@ import { compileWithStdLook } from '../support/look';
 
 // #503: a boulevard `streetwall` lines both frontages with stacked towers on 16b and 32b podiums.
 
-const ASSETS = path.resolve(__dirname, '../../../../showcase/assets');
-const SHOWCASE = 'worlds/cbd_boulevard.ashfox';
 const MODULES = ['cbd_podium_lobby', 'cbd_slab_podium', 'cbd_curtain_shaft', 'cbd_crown'];
 const STUB_SIZES = {
   cbd_podium_lobby: [16, 9, 16],
@@ -36,11 +32,6 @@ const STUB_SIZES = {
 
 const failsWith = (code: string) => (error: unknown) =>
   error instanceof WorldInputError && error.detail.code === code;
-
-const readAsset = (logical: string): string | undefined => {
-  const file = path.join(ASSETS, logical.replace(/^\.\.\//, ''));
-  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
-};
 
 const world = (boulevard: string, wall: string): string =>
   `ashfox 1
@@ -102,10 +93,9 @@ const assertClearOfSection = (section: BoulevardSection, wall: WorldCompiledSett
 };
 
 const testShowcaseStreetwall = (): WorldProduct => {
-  const unit = parseWorldSource(readAsset(SHOWCASE)!, SHOWCASE);
-  const { structures, trees } = resolveWorldStructures(unit, SHOWCASE, readAsset);
-  const product = compileWithStdLook(unit, { structures, trees, file: SHOWCASE });
-  const again = compileWithStdLook(unit, { structures, trees, file: SHOWCASE });
+  const { unit, options } = loadCbdBoulevard();
+  const product = compileWithStdLook(unit, options);
+  const again = compileWithStdLook(unit, options);
   assert.equal(JSON.stringify(wallOf(product)), JSON.stringify(wallOf(again)), 'deterministic');
   const section = product.boulevards[0]!;
   assert.ok(section.length >= 640, '640 m+ boulevard');

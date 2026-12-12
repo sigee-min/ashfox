@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { resolveWorldStructures } from '../../src/compiler/directory/world';
+import { loadCbdBoulevard } from '../support/cbdboulevard';
 import { compileWorld } from '../../src/compiler/world';
 import {
   planBoulevard,
@@ -17,8 +15,6 @@ import {
 import { parseWorldSource } from '../../src/project/world';
 import { makeWorldSource } from './boulevardsrc';
 import { compileWithStdLook } from '../support/look';
-
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
 const assertNoSlotOverlaps = (section: BoulevardSection, treePitch: number): void => {
   const curbOffset = section.sidewalks[0].curbOffset;
@@ -224,18 +220,11 @@ ${body('(70, 100)', '(70, -40)')}`,
 };
 
 const testCbdShowcaseWorld = (): void => {
-  const assetsDir = path.join(REPO_ROOT, 'showcase', 'assets');
-  const logical = 'worlds/cbd_boulevard.ashfox';
-  const readAsset = (target: string): string | undefined => {
-    const file = path.join(assetsDir, target.replace(/^\.\.\//, ''));
-    return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
-  };
-  const unit = parseWorldSource(readAsset(logical)!, logical);
+  const { unit, options } = loadCbdBoulevard();
   const previewNames = unit.previews.map((p) => p.name);
   assert.ok(previewNames.includes('boulevard_day_axis'), 'missing boulevard_day_axis preview');
   assert.ok(previewNames.includes('sidewalk_eye'), 'missing sidewalk_eye preview');
-  const { structures, trees } = resolveWorldStructures(unit, logical, readAsset);
-  const prod = compileWithStdLook(unit, { structures, trees, file: logical });
+  const prod = compileWithStdLook(unit, options);
   assert.equal(prod.boulevards.length, 1);
   const sec = prod.boulevards[0]!;
   assert.ok(sec.length >= 640, `expected >= 640m boulevard, got ${sec.length}`);

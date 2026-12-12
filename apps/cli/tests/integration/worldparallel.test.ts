@@ -28,7 +28,7 @@ import {
 process.env.ASHFOX_JOBS = PARALLEL_JOBS;
 
 const runTests = async (): Promise<void> => {
-  const unit = parseWorldSource(MULTI_CHUNK_WORLD, 'parallel_vale.ashfox');
+  const unit = parseWorldSource(MULTI_CHUNK_WORLD, WORLD_ENTRY);
   const resolved = resolveWorldStructures(unit, WORLD_ENTRY, readWorldSource);
   const product = compileWorld(unit, {
     look: resolveLook(unit.look, WORLD_ENTRY, readWorldSource).look,
@@ -39,7 +39,7 @@ const runTests = async (): Promise<void> => {
     structures: resolved.structures,
     trees: resolved.trees,
     models: loadShowcasePropModelsCached(),
-    file: 'parallel_vale.ashfox',
+    file: WORLD_ENTRY,
   });
   assert.ok(product.trees?.english_oak, 'imported oak species reaches the product');
   assert.equal(product.heightfield.chunksPerAxis, 4);
