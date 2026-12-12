@@ -36,19 +36,11 @@ type OpenAssetProjectResult =
   | Readonly<{ readonly ok: true; readonly project: AssetProject }>
   | Readonly<{ readonly ok: false; readonly diagnostics: readonly WorkspaceDiagnostic[] }>;
 
-interface SealedAssetProjectAuthority {
-  readonly project: AssetProject;
-  readonly document: ProjectDocument;
-  readonly build: AssetBuildIdentity;
-}
-
 const identityKeys = new Set(['id', 'revision', 'createdAt']);
 const identityKeysWithUpdate = new Set([...identityKeys, 'updatedAt']);
-const sealedAssetProjects = new WeakMap<AssetProject, SealedAssetProjectAuthority>();
+const openedProjects = new WeakSet<AssetProject>();
 
-export const readSealedAssetProjectAuthority = (
-  project: AssetProject,
-): SealedAssetProjectAuthority | undefined => sealedAssetProjects.get(project);
+export const isOpenedAssetProject = (project: AssetProject): boolean => openedProjects.has(project);
 
 const rootSourceRef = (
   workspace: AuthoredAssetWorkspace,
@@ -78,14 +70,7 @@ const documentValidationDiagnostics = (
 
 const sealOpenedAssetProject = (project: AssetProject): OpenAssetProjectResult => {
   const result = deepFreeze({ ok: true as const, project });
-  sealedAssetProjects.set(
-    project,
-    Object.freeze({
-      project,
-      document: project.document,
-      build: project.build,
-    }),
-  );
+  openedProjects.add(project);
   return result;
 };
 
