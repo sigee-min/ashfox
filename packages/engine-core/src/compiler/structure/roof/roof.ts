@@ -368,6 +368,15 @@ const emitSlopedBody = (
     );
 };
 
+const roofWriters = (op: RoofOpInput, put: VoxelSetter) => {
+  const writer =
+    (kind: 'roof' | 'gable' | 'soffit'): VoxelSetter =>
+    (x, y, z, state, alias) => {
+      if (kind === 'soffit' && (op.access ? !op.access.inBounds(x, y, z) : y < 0)) return;
+      if (!op.access || op.access.canPlace(x, y, z, kind)) put(x, y, z, state, alias);
+    };
+  return { roofPut: writer('roof'), gablePut: writer('gable'), soffitPut: writer('soffit') };
+};
 export const emitRoof = (
   op: RoofOpInput,
   rooms: ReadonlyMap<string, StructureRoomMeta>,
@@ -391,18 +400,13 @@ export const emitRoof = (
     Math.max(op.from[2], op.to[2]) + op.overhang,
   ];
   const roofCells: IntVec3[] = [];
-  const roofPut: VoxelSetter = (x, y, z, s, a) => {
-    if (!op.canPlace || op.canPlace(x, y, z, 'roof')) put(x, y, z, s, a);
-  };
-  const gablePut: VoxelSetter = (x, y, z, s, a) => {
-    if (!op.canPlace || op.canPlace(x, y, z, 'gable')) put(x, y, z, s, a);
-  };
+  const { roofPut, gablePut, soffitPut } = roofWriters(op, put);
   const abut = detectAbuttingGableEnds(op, min, max);
   const valley = createValleyRoofSetter(op, roofPut, resolve, ownerPath);
   emitSlopedBody(op, min, max, abut, valley.put, gablePut, resolve, ownerPath, roofCells);
   valley.sealValleys(min[1]);
-  emitUnderEaves(op, min, max, roofPut, resolve, ownerPath);
-  emitGableRakeSoffits(op, min, max, put, resolve, ownerPath, abut);
+  emitUnderEaves(op, min, max, soffitPut, resolve, ownerPath);
+  emitGableRakeSoffits(op, min, max, soffitPut, resolve, ownerPath, abut);
   for (const d of op.dormers ?? [])
     emitDormer(d, op, min, max, put, carve, resolve, ownerPath, valley.sealDormerCell);
   const peakY = maxCellY(roofCells, min[1]);

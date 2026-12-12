@@ -263,7 +263,6 @@ export const getRoofGuard = (
       ),
   };
   return {
-    canPlace,
     access,
     record: (cells: readonly IntVec3[]): void => recordRoofMaxY(roofMaxY!, state.size, cells),
   };

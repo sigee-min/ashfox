@@ -379,12 +379,6 @@ const emitRakeSlice = (
   }
 };
 
-const canPlaceRakeSoffit = (op: RoofOpInput, x: number, y: number, z: number): boolean => {
-  if (y < 0) return false;
-  if (!op.access) return true;
-  return op.access.inBounds(x, y, z) && op.access.canPlace(x, y, z, 'soffit');
-};
-
 /** Emits inverted half=top soffit stairs under sloped gable overhangs. */
 export const emitGableRakeSoffits = (
   op: RoofOpInput,
@@ -396,9 +390,6 @@ export const emitGableRakeSoffits = (
   abut: AbuttingGableEnds,
 ): void => {
   if (!op.underEave || op.style !== 'gable' || op.overhang <= 0) return;
-  const soffitPut: VoxelSetter = (x, y, z, s, a) => {
-    if (canPlaceRakeSoffit(op, x, y, z)) put(x, y, z, s, a);
-  };
   const gableOffset = op.battlement ? Math.max(0, op.overhang - 1) : op.overhang;
   const alongX = op.axis === 'x';
   const [minU, maxU] = alongX ? [min[0], max[0]] : [min[2], max[2]];
@@ -412,7 +403,7 @@ export const emitGableRakeSoffits = (
     const isLeftOverhang = u < leftGable && !abut.abutMin;
     const isRightOverhang = u > rightGable && !abut.abutMax;
     if (isLeftOverhang || isRightOverhang) {
-      emitRakeSlice(u, min[1], max[1], minV, maxV, half, op, stairState, topRidge, soffitPut);
+      emitRakeSlice(u, min[1], max[1], minV, maxV, half, op, stairState, topRidge, put);
     }
   }
 };

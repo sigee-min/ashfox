@@ -122,3 +122,48 @@ for (const pitch of ['shallow', 'standard', 'steep'] as const) {
   for (const span of [6, 7])
     assert.deepEqual(gableWrites('x', pitch, span), gableWrites('z', pitch, span));
 }
+
+import { createEvalState } from '../../src/compiler/structure/weather/weathering';
+import { getRoofGuard } from '../../src/compiler/structure/ops/frameOps';
+function roofState() {
+  const file = 'roof.ashfox';
+  const unit = parseStructureSource(
+    'ashfox 1\nstructure shelter { density = 2; seed = 1; size = (9b, 12b, 9b); palette { stone = "minecraft:stone"; } set { at = (0b, 0b, 0b); block = stone; } }',
+    file,
+  );
+  return createEvalState(file, new Map([[file, unit]]), (_, s) => s);
+}
+function checkSoffits() {
+  const state = roofState();
+  state.registerRoom({ ...all.rooms[0]!, from: [2, 0, 1], to: [5, 4, 4] });
+  state.voxels[(1 * 9 + 2) * 9 + 1] = 1;
+  const { access } = getRoofGuard(state, 'fixture', true, {
+    rotate: 0,
+    offset: [0, 0, 0],
+    mirrorX: false,
+  });
+  const eaves: number[] = [];
+  emitRoof(
+    {
+      style: 'gable',
+      axis: 'x',
+      pitch: 'standard',
+      from: [1, 2, 2],
+      to: [6, 6, 6],
+      overhang: 0,
+      stair: 'minecraft:oak_stairs',
+      ridge: 'minecraft:stone',
+      access,
+      underEave: true,
+    },
+    state.rooms,
+    (x, y, z) => {
+      if (y === 1 && z === 2) eaves.push(x);
+    },
+    () => {},
+    (state) => ({ state, assetAlias: null }),
+    'fixture',
+  );
+  assert.deepEqual(eaves, [2, 5, 6]);
+}
+checkSoffits();
