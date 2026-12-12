@@ -21,6 +21,7 @@ try {
     'library/std/a/module.ashfox',
     `module sample {
     export design CrimsonSky {}
+    export design GoldenHour {}
     export surface contract LunarTint {}
     export palette IndigoWash {}
     export component Box {}
@@ -91,6 +92,17 @@ try {
     ].map((entry) => engine + ':' + entry),
   );
   write(engine, '');
+  const owner = 'library/sdk/spec/timeStages.ts';
+  const tuple = "export const WORLD_TIME_STAGES = ['golden_hour', 'chair'] as const;";
+  write(owner, tuple + "\nconst other = 'golden_hour';");
+  write(sdk, tuple);
+  assert.deepEqual(check(root, baseline), [
+    sdk + ':1: rule 1 golden_hour',
+    sdk + ':1: rule 1 chair',
+    owner + ':1: rule 1 chair',
+    owner + ':2: rule 1 golden_hour',
+  ]);
+  write(owner, '');
   write(sdk, "const ids = ['lagoon','curious_friend','crimson_sky','IndigoWash','LunarTint'];");
   assert.deepEqual(
     check(root, baseline, true),

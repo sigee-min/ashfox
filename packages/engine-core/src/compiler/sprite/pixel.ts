@@ -135,6 +135,6 @@ export const evaluateCellSample = (
     specBoost,
     rawGrainDelta,
     grainTone,
-    usedPattern: input.pattern !== undefined && input.pattern.spec.kind !== 'solid',
+    usedPattern: pat.active && input.pattern !== undefined && input.pattern.spec.kind !== 'solid',
   };
 };

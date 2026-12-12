@@ -8,10 +8,7 @@ import { expectTok, failDecl, readScalarToken } from './declTokens';
 import { assertNewCameraBlock, lowerCameraFromBlock, parseCameraTokens } from './cameraDecl';
 import { formatDidYouMean } from '../source/suggest';
 import { validateModelBuildPreview } from './buildPreview';
-import {
-  WORLD_TIME_STAGES,
-  type WorldTimeStage,
-} from '../../../../../library/sdk/spec/worldManifest';
+import { isWorldTimeStage, type WorldTimeStage } from '../../../../../library/sdk/spec/timeStages';
 
 export type DeclaredAssetKind = 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
 
@@ -244,7 +241,7 @@ const validateStageValue = (
     return val;
   }
   if (kind === 'world') {
-    if (typeof val !== 'string' || !(WORLD_TIME_STAGES as readonly string[]).includes(val)) {
+    if (!isWorldTimeStage(val)) {
       failDecl(file, `Invalid stage "${String(val)}"`, span);
     }
     return val;

@@ -14,6 +14,7 @@ import {
 
 interface TerrainSeal {
   readonly missingFaces: number;
+  readonly skirtQuads: number;
   readonly invalidMesh: boolean;
   readonly openRim: boolean;
   readonly step: number;
@@ -44,9 +45,14 @@ export const collectTerrainSeal = (
   product: WorldProduct,
   columns: ChunkColumnScratch,
 ): TerrainSeal => {
-  const { missingFaces, invalidMesh, edges } = collectTerrainFaceCoverage(vol, mesh, includeDown);
+  const { missingFaces, invalidMesh, edges, skirtQuads } = collectTerrainFaceCoverage(
+    vol,
+    mesh,
+    includeDown,
+  );
   return {
     missingFaces,
+    skirtQuads,
     invalidMesh,
     openRim: TERRAIN_SIDES.some((side) => !rimSideSeals(product, columns, vol, side, edges[side]!)),
     step: vol.stepM,

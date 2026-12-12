@@ -1,4 +1,5 @@
 import type { CardinalFacing } from '../../../project/structure/contract';
+import { hasRoofSlopeFlank, type Span, orderedRows, type RoofCandidates } from './trimCandidates';
 import { CARDINALS, OPPOSITE } from '../gridQuery';
 import { emitRuns } from '../mesh/greedyMask';
 import { OUTWARD } from '../mesh/subvoxelTrim';
@@ -52,31 +53,6 @@ const isOpeningCell = (t: TrimCtx, x: number, y: number, z: number): boolean => 
   );
 };
 
-const isSlopeAt = (t: TrimCtx, x: number, y: number, z: number): boolean => {
-  const [w, h, d] = t.ctx.grid.size;
-  if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return false;
-  const st = trimVox(t, x, y, z);
-  if (st <= 0) return false;
-  const shape = t.ctx.descriptors[st]?.shape;
-  return shape === 'stair' || shape === 'slab';
-};
-
-const hasRoofSlopeFlank = (
-  t: TrimCtx,
-  ax: boolean,
-  v: number,
-  ov: number,
-  u: number,
-  y: number,
-): boolean => {
-  const x = ax ? u : v;
-  const z = ax ? v : u;
-  if (isSlopeAt(t, x, y, z) || isSlopeAt(t, x, y + 1, z)) return true;
-  const ox = ax ? u : v + ov;
-  const oz = ax ? v + ov : u;
-  return isSlopeAt(t, ox, y, oz) || isSlopeAt(t, ox, y + 1, oz);
-};
-
 const isWallTileMasonry = (t: TrimCtx, x: number, y: number, z: number): boolean => {
   const st = trimVox(t, x, y, z);
   if (st <= 0) return false;
@@ -107,7 +83,7 @@ const collectSliceGableRows = (
   dir: CardinalFacing,
   ax: boolean,
   v: number,
-  uLen: number,
+  span: Span,
   y: number,
 ): RawGableRow[] => {
   const [ox, oz] = OUTWARD[dir];
@@ -120,7 +96,7 @@ const collectSliceGableRows = (
       (trimVox(t, x + ox, y, z + oz) <= 0 && isOpeningCell(t, x, y, z))
     );
   };
-  emitRuns(0, uLen, isRunCell, (u0, u1) => {
+  emitRuns(span.min, span.max + 1, isRunCell, (u0, u1) => {
     const flanked =
       hasRoofSlopeFlank(t, ax, v, ov, u0 - 1, y) && hasRoofSlopeFlank(t, ax, v, ov, u1 + 1, y);
     const row = flanked ? classifyGableRow(t, ax, v, ox, oz, y, u0, u1) : null;
@@ -204,16 +180,16 @@ const scanSliceGables = (
   t: TrimCtx,
   dir: CardinalFacing,
   v: number,
-  uLen: number,
+  rows: readonly [number, Span][],
 ): readonly { readonly tri: GableTriangle; readonly hasOpening: boolean }[] => {
   const ax = dir === 'north' || dir === 'south';
   const rowsByY: RawGableRow[][] = [];
-  for (let y = 1; y < t.ctx.maxY - 1; y += 1) {
-    rowsByY[y] = collectSliceGableRows(t, dir, ax, v, uLen, y);
+  for (const [y, span] of rows) {
+    rowsByY[y] = collectSliceGableRows(t, dir, ax, v, span, y);
   }
   const used = new Set<string>();
   const found: { readonly tri: GableTriangle; readonly hasOpening: boolean }[] = [];
-  for (let y = 1; y < t.ctx.maxY - 1; y += 1) {
+  for (const [y] of rows) {
     for (const start of rowsByY[y] ?? []) {
       const key = `${y}:${start.u0}:${start.u1}`;
       if (used.has(key) || start.u1 - start.u0 + 1 < 3) continue;
@@ -356,7 +332,11 @@ const emitGableLouverVent = (
 const pickGableFeatureCell = (
   t: TrimCtx,
   g: GableTriangle,
-): { readonly row: GableRow; readonly uMid: number; readonly useWindow: boolean } | null => {
+): {
+  readonly row: GableRow;
+  readonly uMid: number;
+  readonly useWindow: boolean;
+} | null => {
   const [ox, oz] = OUTWARD[g.dir];
   const targetIdx = Math.min(g.rows.length - 1, Math.max(0, Math.floor(g.rows.length * 0.35)));
   const candidates = [g.rows[targetIdx]!, ...g.rows];
@@ -447,7 +427,12 @@ const emitSingleGable = (
   const feature = hasOpening || openings.length > 0 ? null : pickGableFeatureCell(t, g);
   const exclusions = [...openings];
   if (feature) {
-    openings.push({ u0: feature.uMid, u1: feature.uMid, y0: feature.row.y, y1: feature.row.y });
+    openings.push({
+      u0: feature.uMid,
+      u1: feature.uMid,
+      y0: feature.row.y,
+      y1: feature.row.y,
+    });
     const pad = feature.useWindow && prof.family === 'medieval' ? 1 : 0;
     exclusions.push({
       u0: feature.uMid - pad,
@@ -479,15 +464,19 @@ const emitSingleGable = (
  * Emit king-post/collar-tie/diagonal truss framing plus centered attic windows or louver vents
  * across every pitched roof gable triangle on all exterior elevations.
  */
-export const emitGableWindows = (t: TrimCtx, articulatedGables?: Set<string>): number => {
-  const [w, _h, d] = t.ctx.grid.size;
+export const emitGableWindows = (
+  t: TrimCtx,
+  slopes: RoofCandidates['slopes'],
+  articulatedGables?: Set<string>,
+): number => {
   let count = 0;
   for (const dir of CARDINALS) {
-    const ax = dir === 'north' || dir === 'south';
-    const vLen = ax ? d : w;
-    const uLen = ax ? w : d;
-    for (let v = 0; v < vLen; v += 1) {
-      for (const item of scanSliceGables(t, dir, v, uLen)) {
+    const slices = slopes.get(dir);
+    if (!slices) continue;
+    for (const [v, rows] of orderedRows(slices)) {
+      const eligible = orderedRows(rows).filter(([, span]) => span.max - span.min >= 2);
+      if (eligible.length < 2) continue;
+      for (const item of scanSliceGables(t, dir, v, eligible)) {
         count += emitSingleGable(t, item.tri, item.hasOpening, articulatedGables);
       }
     }
