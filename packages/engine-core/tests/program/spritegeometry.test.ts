@@ -4,6 +4,8 @@ import { canonicalJsonString } from '../../src/canonicalJson';
 import { compileSpriteDocument, readSpriteDocument } from '../../src/index';
 import { sha256ByteDigest } from '../../src/provenance/digest';
 import type { SpriteDocument, SpriteLayer } from '../../src/project/sprite/contract';
+import { DISABLED_GRAIN } from '../../src/project/sprite/contract';
+import { finishTelemetry } from '../../src/compiler/sprite/track';
 import { paintSdfRegion, SILHOUETTE_RGB, type Canvas } from '../../src/compiler/sprite/canvas';
 import { applySmoothOutline } from '../../src/compiler/sprite/outline';
 import { rasterizePartMaskSdf } from '../../src/compiler/sprite/partMask';
@@ -80,7 +82,7 @@ const allOpsRaw = {
         scale: 1,
         material: 'dark',
         shade: { form: 'flat' },
-        grain: { mode: 'none', amount: 0, seed: 0 },
+        grain: DISABLED_GRAIN,
         mirror: 'none',
       },
       {
@@ -147,10 +149,7 @@ const instrumentDocForSdfCounts = (doc: SpriteDocument) => {
     return layer;
   });
   const masks = doc.masks.map((mask) => countReads(mask, 'shapes', 'part'));
-  return {
-    counts,
-    doc: { ...doc, masks, item: { ...doc.item, layers } },
-  };
+  return { counts, doc: { ...doc, masks, item: { ...doc.item, layers } } };
 };
 
 const measureSinglePassExpectedCounts = (doc: SpriteDocument) => {
@@ -325,7 +324,6 @@ assert.ok(Object.isFrozen(staged.final.telemetry));
 assert.ok(Object.isFrozen(staged.final.evidence));
 assert.ok(Object.isFrozen(staged.stages));
 
-// Verify stage outputs are distinct and well-formed.
 const silBytes = staged.stages.silhouette.rgba.copy();
 const shadeBytes = staged.stages.shade.rgba.copy();
 const grainBytes = staged.stages.grain.rgba.copy();
@@ -337,13 +335,40 @@ for (let i = 0; i < silBytes.length; i += 4) {
     assert.equal(silBytes[i + 2], SILHOUETTE_RGB[2]);
   }
 }
+const draft = [...canvases].find((canvas) => canvas.stage === 'final')!.telemetry!;
+assert.deepEqual(finishTelemetry(draft, allOpsDoc, finalBytes, null), staged.final.telemetry);
 assert.notDeepEqual(shadeBytes, grainBytes);
 assert.notDeepEqual(grainBytes, finalBytes);
+
+// Pattern telemetry follows visible owners, including inactive stripes and alpha ties.
+const pattern = { kind: 'stripe', axis: 'x', period: 2, width: 1, offset: 0 } as const;
+const fill = { id: 'a', op: 'fill', material: 'steel', pattern, grain: DISABLED_GRAIN } as const;
+const solid = { ...fill, id: 'b', material: 'gold', pattern: { kind: 'solid' } } as const;
+const erase = (width: number): SpriteLayer => ({
+  id: 'cut',
+  op: 'erase',
+  mirror: 'none',
+  shape: { kind: 'rect', x: -2, y: -2, width, height: 68 },
+});
+const coverage = (...layers: SpriteLayer[]) => {
+  const doc = { ...allOpsDoc, item: { ...allOpsDoc.item, layers } };
+  const t = paintSpriteStages(doc, ramps).final.telemetry;
+  return [t.authoredPatternPixels, t.materialCount, t.opaquePixels];
+};
+assert.deepEqual(coverage(fill, { ...fill, id: 'again' }), [2048, 1, 4096]);
+assert.deepEqual(coverage(fill, { ...solid, alpha: 0.24 }), [2048, 1, 4096]);
+assert.deepEqual(coverage(fill, { ...solid, alpha: 0.25 }), [0, 1, 4096]);
+assert.deepEqual(coverage(fill, solid), [0, 1, 4096]);
+const twoMaterials = { ...fill, pattern: { ...pattern, to_material: 'gold' } };
+assert.deepEqual(coverage(twoMaterials), [2048, 2, 4096]);
+assert.deepEqual(coverage(fill, erase(34)), [1024, 1, 2048]);
+assert.deepEqual(coverage(fill, erase(68)), [0, 0, 0]);
+assert.deepEqual(coverage({ ...fill, alpha: 0.0015 }), [0, 0, 0]);
 
 // 2. Pin deterministic stage hashes for allOpsRaw (updated for #1220 material shader form relief
 //    and blade ridge width). `sheen` and `occupied_speck` are overlay patterns that shade from the
 //    preceding layer's tone, so all four rasters depend on each stage tracking base tones correctly.
-const PRE_REFACTOR = {
+const expectedProduct = {
   final: 'sha256:6865ed5cd298c4268fc9b09af5369d195ade8435a14b5f909a156b86b22cd519',
   silhouette: 'sha256:ef0e5effcba8f3984f33e5674eec9d9c0ebee5c59aa347dad02c920f95b20b5e',
   shade: 'sha256:ff2bb4b4efa132158aa5278af67c704667d3e3763f900ec6a523a7dfdcb898dd',
@@ -355,7 +380,7 @@ const PRE_REFACTOR = {
     profile: 'item',
     opaquePixels: 1419,
     layerCount: 7,
-    authoredPatternPixels: 823,
+    authoredPatternPixels: 635,
     outlinePixels: 164,
     materialCount: 3,
     hasRimHighlight: true,
@@ -376,7 +401,7 @@ assert.deepEqual(
     evidence: sha256ByteDigest(encodeUtf8(canonicalJsonString(product.evidence))),
     telemetry: product.telemetry,
   },
-  PRE_REFACTOR,
+  expectedProduct,
 );
 
 // 3. Preserve the eight-neighbor chamfer outline, not a Euclidean disk. Sample the
@@ -388,11 +413,7 @@ const isolatedOutlineAlpha = (size: number, x: number, y: number) => {
     width: size,
     height: size,
     stage: 'shade',
-    pixelCtx: {
-      shadeOnly: true,
-      silhouetteRgb: null,
-      ramps: new Map(),
-    },
+    pixelCtx: { shadeOnly: true, silhouetteRgb: null, ramps: new Map() },
     rgba,
     evidence: null,
     baseTones: null,
@@ -462,25 +483,15 @@ const runIsolated = (stage: 'silhouette' | 'shade') => {
       ramps,
     },
   };
+  const { material, shade, grain } = bodyLayer;
   return paintWithTrackingCounts(() =>
-    paintSdfRegion(
-      [c],
-      bodyRegion,
-      bodyLayer.material,
-      bodyLayer.shade,
-      bodyLayer.grain,
-      undefined,
-      null,
-    ),
+    paintSdfRegion([c], bodyRegion, material, shade, grain, undefined, null),
   ).evals;
 };
 const sil = runIsolated('silhouette');
-assert.equal(
-  (sil.get('evaluateMaterialShade') ?? 0) +
-    (sil.get('grainDelta') ?? 0) +
-    (sil.get('resolvePixelRgb') ?? 0),
-  0,
-);
+for (const fn of ['evaluateMaterialShade', 'grainDelta', 'resolvePixelRgb']) {
+  assert.equal(sil.get(fn) ?? 0, 0);
+}
 const shd = runIsolated('shade');
 assert.equal(shd.get('grainDelta'), undefined);
 assert.ok((shd.get('evaluateMaterialShade') ?? 0) > 0 && (shd.get('resolvePixelRgb') ?? 0) > 0);
