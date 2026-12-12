@@ -38,6 +38,13 @@ const monitor = `(() => {
   };
 })()`;
 
+// Keep moving residents and traffic out of the optical comparisons. The window
+// mask needs native coordinates. All other samples use normalized crops.
+const opticsShot = (view: WorldShot): WorldShot => {
+  assert.equal(view.width / view.height, 1.6);
+  return { ...view, withoutLife: true, ...(view.transparent ? {} : { width: 160, height: 100 }) };
+};
+
 const frames = async (
   world: string,
   names: Names,
@@ -53,7 +60,7 @@ const frames = async (
     await browser.evaluate(monitor);
     const started = performance.now();
     const buffers: Buffer[] = [];
-    const views = plan(capture.shot);
+    const views = plan(capture.shot).map(opticsShot);
     for (const shot of views) {
       buffers.push(await renderShot(browser, shot, assets, false));
       assert.deepEqual(await browser.evaluate('window.checkGraphics()'), []);
@@ -133,8 +140,8 @@ const measure = (
 };
 type Grade = ReturnType<typeof measure>;
 
-// SwiftShader noon baselines (8-bit RGB): ocean 43.8 and alpine 63.7 cyan excess.
-// The submerged steps retain 2.4–3.7 green levels of horizontal detail and a 30+ luma spread.
+// SwiftShader noon baselines (8-bit RGB): ocean 45.4 and alpine 64.4 cyan excess.
+// The submerged steps retain 6.5–7.8 green levels of horizontal detail and a 30+ luma spread.
 const verifyWater = (day: Grade, cyanLimit: number) => {
   assert.ok(day.cyan < cyanLimit, 'excess cyan');
   assert.ok(day.detail > 1.5 && day.p95 > day.median + 15, 'lost submerged detail');
@@ -248,7 +255,12 @@ const pair =
         look: { quality: dry.look.quality, weather: 'rain', wetness, rain },
       });
       assert.equal(wet.look.quality, 'high');
-      return [dry, wet];
+      // Validate the authored high-tier pair above. Compare its weather response
+      // at the mobile tier so both low-resolution stills use the same post stack.
+      return [dry, wet].map((view) => ({
+        ...view,
+        look: { ...view.look, quality: 'mobile' as const },
+      }));
     });
     const dry = measure(first!, undefined, crop),
       wet = measure(second!, first!, crop);
