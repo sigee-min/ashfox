@@ -307,4 +307,36 @@ weathering {ground_moss {target=base; into=moss; height=0b; rate=100%;}}
   }
 }
 
+{
+  const base = testGrid(Array(64).fill('minecraft:stone'), Array(64).fill(null), 4);
+  const ctx: WeatheringContext = {
+    ...base,
+    size: [4, 4, 4],
+    chimneyTops: [[2, 2, 2]],
+    voxels: new Proxy(base.voxels, {
+      get() {
+        throw Error('unexpected read');
+      },
+    }),
+    resolve: (key) => {
+      if (key === 'missing') throw Error('unknown key');
+      return { state: key, assetAlias: null };
+    },
+    put: () => assert.fail('unexpected write'),
+  };
+  for (const rule of [
+    { kind: 'ground_moss', target: 'stone', into: 'moss', height: 1, rate: 0 },
+    { kind: 'chimney_soot', radius: 1, rate: 0 },
+    { kind: 'wall_breach', height: 2, maxWidth: 2, rate: 0, rubble: 'stone' },
+    { kind: 'vine_overgrowth', height: 2, rate: 0, into: 'leaves' },
+    { kind: 'rust_streak', length: 2, rate: 0, into: 'rust' },
+    { kind: 'shattered_glass', rate: 0, shard: 'glass' },
+  ] as const) {
+    applyWeatheringRules(ctx, [rule]);
+    if (rule.kind === 'chimney_soot') continue;
+    const key = 'into' in rule ? 'into' : 'rubble' in rule ? 'rubble' : 'shard';
+    assert.throws(() => applyWeatheringRules(ctx, [{ ...rule, [key]: 'missing' }]), /unknown key/);
+  }
+}
+
 console.log('ashfox genre weathering & structure kit tests ok');

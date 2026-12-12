@@ -138,6 +138,7 @@ const applyRustStreak = (
   const targetState = rule.target ? ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state : null;
   const intoKey = rule.into ?? 'minecraft:exposed_copper';
   ctx.resolve(intoKey, ctx.ownerPath, [0, 0, 0]);
+  if (rule.rate === 0) return;
   for (let z = 0; z < d; z += 1) {
     for (let x = 0; x < w; x += 1) applyRustColumn(ctx, x, z, targetState, intoKey, rule);
   }
@@ -244,6 +245,7 @@ const applyWallBreach = (ctx: IndexedWeatheringContext, rule: WallBreachRule): v
   const targetState = rule.target ? ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state : null;
   const rubbleKey = rule.rubble ?? 'minecraft:cobblestone_slab[type=bottom]';
   ctx.resolve(rubbleKey, ctx.ownerPath, [0, 0, 0]);
+  if (rule.rate === 0) return;
   const steps: IntVec3[] = [];
   scanCells(ctx.size, 1, ctx.size[1] - 2, 2, 2, (x, y, z) => {
     if (seededNoise(ctx.seed + 61, x, y, z) >= rule.rate * 0.35) return;
@@ -310,6 +312,7 @@ const stepShatterCell = (
 const applyShatteredGlass = (ctx: IndexedWeatheringContext, rule: ShatteredGlassRule): void => {
   const targetState = rule.target ? ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state : null;
   if (rule.shard) ctx.resolve(rule.shard, ctx.ownerPath, [0, 0, 0]);
+  if (rule.rate === 0) return;
   const steps = removalSchedules.glass();
   scanCells(ctx.size, 1, ctx.size[1] - 2, 1, 1, (x, y, z) => {
     if (shatterRoll(ctx, x, y, z) >= rule.rate) return;
@@ -368,6 +371,7 @@ const applyVineOvergrowth = (
   const targetState = rule.target ? ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state : null;
   const intoKey = rule.into ?? 'minecraft:oak_leaves[persistent=true]';
   ctx.resolve(intoKey, ctx.ownerPath, [0, 0, 0]);
+  if (rule.rate === 0) return;
   scanCells(ctx.size, 2, ctx.size[1] - 2, 1, 1, (x, y, z) =>
     stepVineCell(ctx, x, y, z, targetState, intoKey, rule),
   );

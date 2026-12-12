@@ -218,6 +218,7 @@ const applyGroundMoss = (
   const [w, h, d] = ctx.size;
   const target = ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state;
   ctx.resolve(rule.into, ctx.ownerPath, [0, 0, 0]);
+  if (rule.rate === 0) return;
   const maxY = Math.min(h - 1, ctx.groundY + rule.height);
   for (let y = ctx.groundY; y <= maxY; y += 1) {
     const prob = rule.rate * (1 - (y - ctx.groundY) / (rule.height + 1));
@@ -269,6 +270,7 @@ const applyChimneySoot = (
   ctx: WeatheringContext,
   rule: Extract<WeatheringRule, { kind: 'chimney_soot' }>,
 ): void => {
+  if (rule.rate === 0) return;
   for (const [tx, ty, tz] of ctx.chimneyTops) {
     for (let dy = -rule.radius; dy <= 1; dy += 1) {
       for (let dz = -rule.radius; dz <= rule.radius; dz += 1) {
