@@ -1,5 +1,4 @@
-import { createCameraResolver } from '../camera/resolve';
-import { CAMERA_STD_MODULE, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
+import { CAMERA_PATH, createCameraLookup } from './resources';
 import type { CompiledModel } from '../../model/compiled';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { readUnit, type DirectoryWorkspaceCache } from './cache';
@@ -344,6 +343,7 @@ export const prepareDirectoryWorld = (
   settings?: AshfoxSettingsOverride,
   cache?: DirectoryWorkspaceCache,
   models?: ReadonlyMap<string, CompiledModel>,
+  cameraFor = createCameraLookup(),
 ): DirectoryWorldPrepared => {
   const file = filesByPath.get(entryPath);
   if (!file) throw new Error(`Missing world entry file: ${entryPath}`);
@@ -361,8 +361,7 @@ export const prepareDirectoryWorld = (
   );
   const flora = resolveWorldFloraSprites(filesByPath, cache?.spriteUnits);
   const { look, modulePath } = resolveLook(unit.look, entryPath, readSource);
-  const cameraPath = virtualLibraryLogicalPath(CAMERA_STD_MODULE);
-  const cameraResolver = createCameraResolver(readSource(cameraPath));
+  const cameraResolver = cameraFor(readSource(CAMERA_PATH));
   const { ambient, modulePath: ambientModulePath } = resolveWorldAmbient(entryPath, readSource);
   const { water, modulePath: waterModulePath } = resolveWorldWaterModule(entryPath, readSource);
   const { ambience, modulePath: ambienceModulePath } = resolveWorldAmbience(entryPath, readSource);
@@ -370,7 +369,7 @@ export const prepareDirectoryWorld = (
     entryPath,
     modulePath,
     ambientModulePath,
-    cameraPath,
+    CAMERA_PATH,
     waterModulePath,
     ...collectImportDependencyPaths(
       filesByPath,
