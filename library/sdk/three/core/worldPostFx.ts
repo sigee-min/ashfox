@@ -103,6 +103,7 @@ export class WorldPostEffects {
     private readonly renderer: THREE.WebGLRenderer,
     private readonly tier: LookQualitySpec,
     water: WaterTuningSpec,
+    coverage: boolean,
   ) {
     this.ssr = tier.ssrScale ? new WorldSsr(tier) : null;
     const shaders = threeAdapter().shaders;
@@ -136,6 +137,7 @@ export class WorldPostEffects {
     this.down.precision = this.up.precision = 'mediump';
     this.ao = tier.gtaoScale ? this.createAo(shaders.worldGtaoFrag) : null;
     this.grade = this.createGrade(water, reflection, ssrDefines);
+    setPostDefine(this.grade, 'ASHFOX_POST_COVERAGE', coverage);
     this.grade.precision = 'mediump';
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute(

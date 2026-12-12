@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createStudioIbl } from './viewer/ibl.js';
+import { landingLook } from './viewer/ibl.js';
 import { createStudioStage } from './viewer/scene.js';
 import { createStudioControls, createMotionController } from './viewer/controls.js';
 import { createLodController } from '../../packages/render-core/src/lodController.ts';
@@ -63,7 +63,6 @@ const createStudioController = (host, initialOptions = {}) => {
   let worldTime = '';
   let worldWind = { x: 0, z: 0 };
   let renderedFrames = 0;
-  let ibl = null;
   let stage = null;
   let studioControls = null;
   const lod = createLodController();
@@ -121,12 +120,10 @@ const createStudioController = (host, initialOptions = {}) => {
     },
     onContextLost: () => {
       contextLost = true;
-      ibl.invalidate();
       emitState();
     },
     onContextRestored: () => {
       contextLost = false;
-      ibl.rebake();
       stage.rebakeAtmosphere();
       emitState();
     },
@@ -134,7 +131,6 @@ const createStudioController = (host, initialOptions = {}) => {
 
   const renderer = vp.renderer;
   try {
-    ibl = createStudioIbl(renderer, scene);
     stage = createStudioStage(scene, renderer, host);
     studioControls = createStudioControls(host, host, reducedQuery, () => emitState());
     section = createSectionCut(renderer);
@@ -142,7 +138,6 @@ const createStudioController = (host, initialOptions = {}) => {
     vp.dispose();
     studioControls?.dispose();
     stage?.dispose();
-    ibl?.dispose();
     throw error;
   }
 
@@ -252,7 +247,6 @@ const createStudioController = (host, initialOptions = {}) => {
       currentModel = gltf.scene;
       scene.add(currentModel);
 
-      ibl.syncDomain(domain);
       const bounds = stage.computeBounds(currentModel, domain);
       studioControls.frameBounds(bounds, {
         domain,
@@ -263,7 +257,13 @@ const createStudioController = (host, initialOptions = {}) => {
         worldMeta: currentModel.userData?.worldMeta,
       });
       const dims = studioControls.resize();
-      stage.attachModel(currentModel, domain, studioControls.camera, bounds);
+      stage.attachModel(
+        currentModel,
+        domain,
+        studioControls.camera,
+        bounds,
+        domain === 'world' ? null : landingLook(gltf, domain),
+      );
       stage.resize(dims.w, dims.h);
       vp.setLocalClipping(domain === 'structure');
       if (domain === 'structure') section.attach(currentModel, bounds);
@@ -368,7 +368,6 @@ const createStudioController = (host, initialOptions = {}) => {
       clearCurrentModel();
       stage.dispose();
       studioControls.dispose();
-      ibl.dispose();
       const poster = host.querySelector('img');
       if (poster) poster.hidden = false;
       delete host.dataset.ready;

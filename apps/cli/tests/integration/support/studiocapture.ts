@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import fs from 'node:fs';
+import { decodePngBytesRgba, waitForMeshoptEncoder } from '@ashfox/engine-core';
+import type { ChromeRenderer } from '../../../src/observe/chrome';
+import { renderMedia } from '../../../src/observe/operations';
+import { prepare, sealObservation } from '../../../src/observe/prepare';
+
+const stonePad = `ashfox 1
+structure stone_pad {
+ size = (5b, 3b, 5b); data_version = 3955;
+ palette { stone = "minecraft:stone_bricks"; }
+ box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = stone; }
+ box { from = (1b, 1b, 1b); to = (2b, 2b, 2b); block = stone; }
+}`;
+
+async function studioFrame(
+  browser: ChromeRenderer,
+  fixture: { name: string; source: string },
+  view: 'sample' | 'peak',
+) {
+  const asset = prepare(sealObservation(fixture), { previewViews: [view] });
+  const media = await renderMedia(asset, view, browser, new AbortController().signal);
+  const image = decodePngBytesRgba(media.bytes);
+  assert.ok(image);
+  const { width, height } = image;
+  const pixels = Buffer.from(image.rgba);
+  const darkBackground = Buffer.from([36, 39, 45, 255]);
+  for (const x of [0, width - 1]) {
+    for (const y of [0, height - 1]) {
+      const offset = (y * width + x) * 4;
+      const corner = pixels.subarray(offset, offset + 4);
+      if (view === 'sample') assert.equal(corner[3], 0, fixture.name);
+      else assert.deepEqual(corner, darkBackground, fixture.name);
+    }
+  }
+  checkForeground(pixels, view === 'peak' ? darkBackground : undefined);
+  return pixels;
+}
+
+function checkForeground(pixels: Buffer, background: Buffer | undefined) {
+  let bright = 0,
+    dark = 255,
+    visible = 0;
+  for (let i = 0; i < pixels.length; i += 4) {
+    if (pixels[i + 3]! < 128 || (background && pixels.compare(background, 0, 4, i, i + 4) === 0))
+      continue;
+    visible++;
+    const value = pixels[i]! + pixels[i + 1]! + pixels[i + 2]!;
+    bright = Math.max(bright, value / 3);
+    dark = Math.min(dark, value / 3);
+  }
+  assert.ok(visible > 100 && bright - dark > 10, 'visible, nonuniform foreground');
+}
+
+export const inlineBoxSource = `ashfox 1
+model box_demo {
+  rig contract Rig { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton Skel implements Rig { bind root { parent_origin = (0u, 0u, 0u); } }
+  surface contract Surf { chart body box { coverage = opaque; } material = opaque; }
+  surface coat: Surf {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = bg; background_alpha = 255;
+      palette { bg = #101014; tone = (#7a5230, #9a6e44, #bc8e60); }
+      chart body box { fill = tone; }
+    }
+  }
+  component Box {
+    requires rig skeleton: Rig;
+    requires surface skin: Surf;
+    bind bone root to skeleton.root;
+    geometry { bone root { cube body { origin = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; } } }
+  }
+  motion idle for Rig {
+    duration = 10s; fps = 30; loop = loop; rest_relative = true;
+    track root.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 5s = (0deg, 180deg, 0deg) linear; key 10s = (0deg, 360deg, 0deg) linear; }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = Skel;
+  motions = [idle];
+  use Box as model { skeleton = Rig; skin = coat; }
+}
+`;
+
+export const studioSources = [
+  ['box_demo', inlineBoxSource],
+  ['stone_pad', stonePad],
+] as const;
+export const studioPresets = ['sunlit_voxel', 'golden_hour', 'moonlit_lantern'] as const;
+
+export const studioFixture = (
+  name: string,
+  source: string,
+  preset: (typeof studioPresets)[number],
+) => {
+  const block = `look { preset = ${preset}; }
+ preview sample { width = 192; height = 160; background = transparent; }`;
+  return {
+    name: name + '.ashfox',
+    source: source.replace('{', '{' + block),
+    files: {},
+  };
+};
+
+function checkLighting(frame: Buffer, prior: Buffer, name: string, preset: string) {
+  let different = 0;
+  for (let i = 0; i < frame.length; i += 4) {
+    if (frame[i + 3]! > 128 && prior[i + 3]! > 128 && Math.abs(frame[i]! - prior[i]!) > 3)
+      different++;
+  }
+  assert.ok(different > 50, `${name} ${preset} must change foreground lighting`);
+}
+
+export async function testStudioLooks(root: string, browser: ChromeRenderer) {
+  await waitForMeshoptEncoder();
+  for (const [name, source] of studioSources) {
+    const frames: Buffer[] = [];
+    for (const preset of studioPresets) {
+      const frame = await studioFrame(browser, studioFixture(name, source, preset), 'sample');
+      for (const prior of frames) checkLighting(frame, prior, name, preset);
+      frames.push(frame);
+    }
+  }
+  const name = 'gold_burst.ashfox';
+  const source = fs.readFileSync(path.join(root, 'showcase/assets/vfx', name), 'utf8');
+  await studioFrame(browser, { name, source }, 'peak');
+}

@@ -16,6 +16,7 @@ import {
   selectVisibleSettlementStructures,
   spriteInspectSheetPng,
   type CanonicalTextureRaster,
+  type StructureProduct,
 } from '@ashfox/engine-core';
 import {
   resolveWorldObservationLook,
@@ -24,6 +25,7 @@ import {
 import { assertObservationActive } from './cancellation';
 import type { ChromeRenderer } from './chrome';
 import type { Media, Prepared, WorldViewPrepared } from './contract';
+import { captureStudio, presetLook } from './studioLook';
 import { traceRender } from './trace';
 import { resolveValidatedPreviewView } from './viewValidation';
 import { startWorldAssetServer } from './worldServer';
@@ -102,6 +104,16 @@ const buildStructureCutSlices = (
     ),
   }));
 
+export const projectStructurePayload = (structure: StructureProduct, glb: Uint8Array) => ({
+  id: structure.id,
+  size: structure.grid.size,
+  isTree: structure.grid.auditProfile === 'tree',
+  glb,
+  playableMeta: structure.playableMeta,
+  floors: structure.grid.floors,
+  rooms: structure.grid.rooms,
+});
+
 const structurePayload = (
   structure: Extract<NonNullable<Prepared['product']>, { kind: 'structure' }>['structure'],
   v: ViewOptions,
@@ -120,12 +132,10 @@ const structurePayload = (
       : structure;
   return {
     structure: {
-      id: structure.id,
-      size: structure.grid.size,
-      glb: buildStructureGlbBytes(cutStructure, { includeLods: false }),
-      playableMeta: structure.playableMeta,
-      floors: structure.grid.floors,
-      rooms: structure.grid.rooms,
+      ...projectStructurePayload(
+        structure,
+        buildStructureGlbBytes(cutStructure, { includeLods: false }),
+      ),
       ...(v.sheet === 'cutaway' ? { cutSlices: buildStructureCutSlices(structure) } : {}),
     },
   };
@@ -135,6 +145,7 @@ const structurePayload = (
 export const extractModelGlbMeta = (asset: Prepared) =>
   asset.product?.kind === 'model'
     ? {
+        look: asset.product.look,
         hooks: asset.product.hooks,
         rigContract: asset.product.telemetry?.rigContract,
         rigSockets: asset.product.telemetry?.rigSockets,
@@ -146,17 +157,21 @@ export const projectVfxPayload = (
   product: Extract<NonNullable<Prepared['product']>, { kind: 'vfx' }>,
 ) =>
   ({
+    look: presetLook('night'),
     glb: product.glb,
     durationSeconds: product.vfx.durationSeconds,
     loop: product.vfx.loop,
     flipbookManifest: product.vfx.flipbookManifest,
   }) as const;
 
-const modelMediaPayload = (asset: Prepared): unknown => {
+const modelMediaPayload = (asset: Prepared, v: ViewOptions) => {
   const glbMeta = extractModelGlbMeta(asset);
+  if (!glbMeta)
+    throw new BuildFailure('observe.kind', 'Model observation requires a compiled model', 2);
   return {
+    studio: captureStudio(v, glbMeta.look),
     document: asset.document,
-    ...(glbMeta ? { glbMeta } : {}),
+    glbMeta,
     ...(asset.equipment ? { equipment: asset.equipment } : {}),
   };
 };
@@ -165,9 +180,13 @@ const mediaPayload = (asset: Prepared, v: ViewOptions): unknown => {
   if (asset.document) {
     if (v.texture) return { png: resolveTexture(asset.document, v.texture) };
     if (asset.product?.kind === 'structure') {
-      return structurePayload(asset.product.structure, v);
+      return {
+        ...structurePayload(asset.product.structure, v),
+        studio: captureStudio(v, asset.product.look),
+        ...(v.sheet === 'exterior' ? { twilight: presetLook('evening') } : {}),
+      };
     }
-    return modelMediaPayload(asset);
+    return modelMediaPayload(asset, v);
   }
   if (asset.kind === 'sprite') {
     if (asset.sprite?.kind !== 'stage' || asset.sprite.stage !== v.stage)
@@ -175,7 +194,10 @@ const mediaPayload = (asset: Prepared, v: ViewOptions): unknown => {
     return { png: Buffer.from(asset.sprite.png).toString('base64') };
   }
   if (asset.product?.kind === 'sound') return soundWavePayload(asset, v);
-  if (asset.product?.kind === 'vfx') return { vfx: projectVfxPayload(asset.product) };
+  if (asset.product?.kind === 'vfx') {
+    const vfx = projectVfxPayload(asset.product);
+    return { vfx, studio: captureStudio(v, vfx.look) };
+  }
   throw new BuildFailure('observe.kind', 'Unsupported asset', 2);
 };
 

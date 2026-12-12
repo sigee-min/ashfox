@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { computeRenderedSceneBounds } from '../../../library/sdk/three/adapters/v185/index.ts';
 import { computePlayableWorldBounds } from '../../../library/sdk/three/adapters/v185/index.ts';
-import { createAshfoxWorldAtmosphere } from '../../../library/sdk/three/adapters/v185/index.ts';
 import { createAshfoxWorldPost } from '../../../library/sdk/three/adapters/v185/index.ts';
 import { disposeGlbTree as disposeObjectResources } from '../../../packages/render-core/src/glbLoad.ts';
 import {
-  STUDIO_LIGHTING_PROFILE,
-  addViewportLighting,
+  createStudioEnvironment,
+  createViewportAtmosphere,
+  fitDirectionalShadowBounds,
 } from '../../../packages/render-core/src/viewportEnvironment.ts';
 
 export { disposeObjectResources };
@@ -14,19 +14,16 @@ export { disposeObjectResources };
 const BACKDROP_CONFIG = Object.freeze({
   obsidian: {
     background: null,
-    fogColor: null,
     gridMain: 0x3b4352,
     gridSub: 0x252b36,
   },
   slate: {
     background: '#1e2531',
-    fogColor: '#1e2531',
     gridMain: 0x4c586b,
     gridSub: 0x2f3847,
   },
   light: {
     background: '#e3e8f0',
-    fogColor: '#e3e8f0',
     gridMain: 0x8e99aa,
     gridSub: 0xc2cbd8,
   },
@@ -53,24 +50,10 @@ const createRadialContactTexture = () => {
 };
 
 export const createStudioStage = (scene, renderer, host) => {
-  const lp = STUDIO_LIGHTING_PROFILE;
-  // The rig and its profile come from render-core; the landing only reframes
-  // positions and the key shadow around the active bounds.
-  const { hemisphere: hemi, key, fill, rim } = addViewportLighting(scene);
-  key.shadow.mapSize.set(1024, 1024);
-  key.shadow.bias = -0.0005;
-  key.shadow.normalBias = 0.02;
-
-  scene.add(key.target, fill.target, rim.target);
-  const atmosphere = createAshfoxWorldAtmosphere(scene, renderer);
-  const post = createAshfoxWorldPost(renderer, scene);
-  const setStudioLights = (on) => {
-    hemi.visible = on;
-    key.visible = on;
-    fill.visible = on;
-    rim.visible = on;
-  };
-
+  let studio = null;
+  let atmosphere = null;
+  let worldBackdrop = null;
+  let post = null;
   let groundGroup = null;
   let gridHelper = null;
   let activeBounds = null;
@@ -87,26 +70,11 @@ export const createStudioStage = (scene, renderer, host) => {
     const cfg = BACKDROP_CONFIG[next];
     host.dataset.viewerBackdrop = next;
 
-    const outdoor = cfg.background === null && activeDomain === 'world' && atmosphere.isAttached();
-    atmosphere.setEnabled(outdoor);
-    setStudioLights(!outdoor);
-    if (outdoor) {
-      // The world atmosphere owns sky, fog and environment light.
-    } else if (cfg.background === null) {
-      scene.background = null;
-      scene.fog = null;
-      renderer.setClearColor(0x000000, 0);
-    } else {
-      const radius = activeBounds
-        ? Math.max(1, activeBounds.getSize(new THREE.Vector3()).length() * 0.5)
-        : 4;
-      scene.background = new THREE.Color(cfg.background);
-      renderer.setClearColor(cfg.background, 1);
-      scene.fog =
-        activeDomain === 'world'
-          ? new THREE.Fog(cfg.fogColor, radius * 1.15, radius * 3.6)
-          : new THREE.Fog(cfg.fogColor, radius * 10, radius * 28);
-    }
+    const setBackdrop = studio?.setBackdrop ?? worldBackdrop;
+    setBackdrop?.(
+      cfg.background === null ? 'sky' : 'neutral',
+      cfg.background ? new THREE.Color(cfg.background) : undefined,
+    );
     rebuildGrid();
     return activeBackdrop;
   };
@@ -204,35 +172,6 @@ export const createStudioStage = (scene, renderer, host) => {
     return wireframeEnabled;
   };
 
-  const calibrateLighting = (bounds) => {
-    const center = bounds.getCenter(new THREE.Vector3());
-    const radius = Math.max(0.25, bounds.getSize(new THREE.Vector3()).length() * 0.5);
-    const span = Math.max(radius * 1.45, 1.5);
-
-    key.position.set(center.x + span * 0.85, center.y + span * 1.4, center.z - span * 0.95);
-    key.target.position.copy(center);
-    key.target.updateMatrixWorld();
-    key.shadow.camera.left = -span;
-    key.shadow.camera.right = span;
-    key.shadow.camera.top = span;
-    key.shadow.camera.bottom = -span;
-    key.shadow.camera.near = Math.max(0.05, span * 0.1);
-    key.shadow.camera.far = Math.max(12, span * 5);
-    key.shadow.camera.updateProjectionMatrix();
-
-    fill.position.set(center.x - span * 1.1, center.y + span * 0.7, center.z - span * 0.65);
-    fill.target.position.copy(center);
-    fill.target.updateMatrixWorld();
-
-    rim.position.set(center.x - span * 0.75, center.y + span * 1.1, center.z + span * 1.15);
-    rim.target.position.copy(center);
-    rim.target.updateMatrixWorld();
-
-    const isWorld = activeDomain === 'world';
-    hemi.intensity = isWorld ? Math.max(lp.hemisphereIntensity, 1.35) : lp.hemisphereIntensity;
-    rim.intensity = isWorld ? Math.max(lp.rimIntensity, 1.1) : lp.rimIntensity;
-  };
-
   const computeBounds = (modelRoot, domain = 'model') => {
     modelRoot.updateMatrixWorld(true);
     const bounds =
@@ -244,26 +183,36 @@ export const createStudioStage = (scene, renderer, host) => {
       : bounds;
   };
 
-  const attachModel = (modelRoot, domain = 'model', camera = undefined, precomputedBounds) => {
+  const attachModel = (
+    modelRoot,
+    domain = 'model',
+    camera = undefined,
+    precomputedBounds,
+    look,
+  ) => {
     activeModelRoot = modelRoot;
     activeDomain = domain || 'model';
-    const isVfx = activeDomain === 'vfx';
     const isWorld = activeDomain === 'world';
 
     modelRoot.updateMatrixWorld(true);
-    modelRoot.traverse((obj) => {
-      if (!obj.isMesh) return;
-      const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
-      const isAdditive = mats.some((m) => m.blending === THREE.AdditiveBlending);
-      obj.castShadow = !isVfx && !isWorld && !isAdditive;
-      obj.receiveShadow = !isVfx && !isWorld && !isAdditive;
-    });
-
     activeBounds = precomputedBounds ?? computeBounds(modelRoot, activeDomain);
 
-    if (isWorld) atmosphere.attach(modelRoot, camera);
-    else atmosphere.detach();
-    calibrateLighting(activeBounds);
+    if (isWorld) {
+      const sky = createViewportAtmosphere(scene, renderer, 'balanced');
+      atmosphere = sky.atmosphere;
+      worldBackdrop = sky.setBackdrop;
+      post = createAshfoxWorldPost(renderer, scene);
+      atmosphere.attach(modelRoot, camera);
+      atmosphere.setEnabled(true);
+    } else {
+      studio = createStudioEnvironment(renderer, scene, camera, {
+        look,
+        quality: 'balanced',
+        backdrop: 'sky',
+      });
+      studio.prepare(modelRoot);
+      fitDirectionalShadowBounds(scene, activeBounds);
+    }
     rebuildGround(activeBounds);
     applyBackdrop(activeBackdrop);
     applyWireframe(wireframeEnabled);
@@ -279,8 +228,13 @@ export const createStudioStage = (scene, renderer, host) => {
   const disposeModel = (root) => {
     if (root === activeModelRoot) {
       activeModelRoot = null;
-      atmosphere.detach();
-      setStudioLights(true);
+      atmosphere?.dispose();
+      atmosphere = null;
+      worldBackdrop = null;
+      post?.dispose();
+      post = null;
+      studio?.dispose();
+      studio = null;
     }
     disposeObjectResources(root);
   };
@@ -294,15 +248,20 @@ export const createStudioStage = (scene, renderer, host) => {
     setBackdrop: applyBackdrop,
     setGrid,
     setWireframe: applyWireframe,
-    update: (camera, delta) => atmosphere.update(camera, delta),
-    rebakeAtmosphere: () => atmosphere.rebake(),
-    /** Draws through the outdoor post chain; false means the caller renders plainly. */
+    update: (camera, delta) => atmosphere?.update(camera, delta),
+    rebakeAtmosphere: () => (studio ? studio.rebake() : atmosphere?.rebake()),
+    /** Draw studio assets and outdoor worlds through the SDK post chain. */
     render: (camera) => {
+      if (studio) {
+        studio.render(camera);
+        return true;
+      }
+      if (!post) return false;
       post.setEnabled(atmosphere.isActive() && !wireframeEnabled);
       return post.render(camera);
     },
-    getWaterEnv: () => atmosphere.getWaterEnv(),
-    resize: (w, h) => post.setSize(w, h),
+    getWaterEnv: () => atmosphere?.getWaterEnv(),
+    resize: (w, h) => post?.setSize(w, h),
     getState: () => ({
       backdrop: activeBackdrop,
       grid: gridVisible,
@@ -319,8 +278,10 @@ export const createStudioStage = (scene, renderer, host) => {
         disposeObjectResources(gridHelper);
         gridHelper = null;
       }
-      atmosphere.dispose();
-      post.dispose();
+      studio?.dispose();
+      studio = null;
+      atmosphere?.dispose();
+      post?.dispose();
       activeModelRoot = null;
       activeBounds = null;
     },

@@ -10,6 +10,7 @@ import {
 } from '../../../library/sdk/three/adapters/v185';
 
 export interface VfxObservationPayload {
+  readonly look: import('../../../library/sdk/spec/look').ResolvedLook;
   readonly glb: Uint8Array;
   readonly durationSeconds: number;
   readonly loop: CompiledVfx['loop'];

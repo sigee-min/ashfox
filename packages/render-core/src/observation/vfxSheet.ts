@@ -4,14 +4,9 @@ import { vfxFlipbookFrameTime, type ProjectDocument } from '@ashfox/engine-core'
 import { GifFrameRecorder } from '../capture/gifRecorder';
 import { createCaptureSurface, disposeCaptureSurface } from '../captureSurface';
 import { planReplayFrames, replayClipTime } from '../capture/replayTiming';
-import {
-  loadModelGlbScene,
-  type GlbModelHandle,
-  type ModelEquipmentInput,
-  type ModelGlbMetaOptions,
-} from '../glbModel';
+import type { GlbModelHandle } from '../glbModel';
 import { loadVfxGlbScene, type VfxGlbHandle, type VfxObservationPayload } from '../glbVfx';
-import type { ViewOptions } from './contract';
+import type { StudioView, ViewOptions } from './contract';
 import {
   computeTargetFraming,
   createCanvas2d,
@@ -82,16 +77,20 @@ const setupVfxCamera = (
       ).multiplyScalar(dist),
     );
   surface.camera.lookAt(target);
-  surface.scene.fog = null;
-  if (v.background !== 'environment') {
-    surface.scene.background = null;
-    surface.renderer.setClearColor(0x000000, 0);
-  }
 };
+
+const loadVfxOnSurface = (
+  surface: ReturnType<typeof createCaptureSurface>,
+  vfx: VfxObservationPayload,
+) =>
+  loadVfxGlbScene(vfx.glb).catch((error) => {
+    disposeCaptureSurface(surface);
+    throw error;
+  });
 
 const captureVfxFlipbook = async (
   vfx: VfxObservationPayload,
-  v: ViewOptions,
+  v: StudioView,
 ): Promise<{ mime: string; data: string }> => {
   const cols = Math.max(1, vfx.flipbookManifest.columns);
   const rows = Math.max(1, vfx.flipbookManifest.rows);
@@ -108,18 +107,19 @@ const captureVfxFlipbook = async (
     width: tileW,
     height: tileH,
     cameraMode: 'perspective',
-    environment: v.environment === 'studio' ? 'night' : v.environment,
+    studio: v.studio,
     forward: 'north',
   });
-  const state = await loadVfxGlbScene(vfx.glb);
+  const state = await loadVfxOnSurface(surface, vfx);
   try {
     surface.scene.add(state.root);
+    surface.environment.prepare(state.root);
     const bounds = sampleVfxBounds(vfx, state, v.time, true);
     setupVfxCamera(surface, bounds, v);
     const total = vfx.flipbookManifest.frameCount;
     for (let i = 0; i < total; i += 1) {
       state.poseAt(vfxFlipbookFrameTime(vfx.flipbookManifest, i));
-      surface.renderer.render(surface.scene, surface.camera);
+      surface.environment.render(surface.camera);
       const col = i % cols;
       const row = Math.floor(i / cols);
       sheet.context.drawImage(surface.renderCanvas, col * tileW, row * tileH);
@@ -146,7 +146,7 @@ const encodeVfxGifFrames = (
   const recorder = new GifFrameRecorder({ width: v.width, height: v.height });
   for (let i = 0; i < plan.frames; i += 1) {
     state.poseAt(replayClipTime(vfx, plan, i));
-    surface.renderer.render(surface.scene, surface.camera);
+    surface.environment.render(surface.camera);
     fillBackground(output.context, v.width, v.height, bg);
     output.context.drawImage(surface.renderCanvas, 0, 0);
     recorder.addFrame(output.context, plan.delaysMs[i]!);
@@ -156,7 +156,7 @@ const encodeVfxGifFrames = (
 
 export const captureVfxMedia = async (
   vfx: VfxObservationPayload,
-  v: ViewOptions,
+  v: StudioView,
   replay: boolean,
 ): Promise<{ mime: string; data: string }> => {
   if (!replay && v.sheet === 'flipbook') return captureVfxFlipbook(vfx, v);
@@ -164,19 +164,20 @@ export const captureVfxMedia = async (
     width: v.width,
     height: v.height,
     cameraMode: 'perspective',
-    environment: v.environment === 'studio' ? 'night' : v.environment,
+    studio: v.studio,
     forward: 'north',
   });
-  const state = await loadVfxGlbScene(vfx.glb);
+  const state = await loadVfxOnSurface(surface, vfx);
   const output = createCanvas2d(v.width, v.height);
   try {
     surface.scene.add(state.root);
+    surface.environment.prepare(state.root);
     const bounds = sampleVfxBounds(vfx, state, v.time, replay);
     setupVfxCamera(surface, bounds, v);
     const bg = v.background === 'environment' ? 'dark' : v.background;
     if (!replay) {
       state.poseAt(v.time);
-      surface.renderer.render(surface.scene, surface.camera);
+      surface.environment.render(surface.camera);
       fillBackground(output.context, v.width, v.height, bg);
       output.context.drawImage(surface.renderCanvas, 0, 0);
       return { mime: 'image/png', data: output.canvas.toDataURL('image/png').split(',')[1]! };
@@ -205,44 +206,28 @@ const renderFlipbookTiles = (
   const tileView: ViewOptions = { ...v, width: tileW, height: tileH, sheet: undefined };
   for (let i = 0; i < 16; i += 1) {
     const t = (dur * i) / 16;
-    paintModelFrames(modelHandle, surface, tile.context, { ...tileView, time: t }, clip, framing);
+    if (i === 0 || clip)
+      paintModelFrames(modelHandle, surface, tile.context, { ...tileView, time: t }, clip, framing);
     sheet.context.drawImage(tile.canvas, (i % 4) * tileW, Math.floor(i / 4) * tileH);
   }
 };
 
-export const captureModelFlipbook = async (
+export const captureModelFlipbook = (
   model: ProjectDocument,
-  v: ViewOptions,
+  v: StudioView,
   clip: ProjectDocument['animations'][string] | undefined,
-  equipment?: Readonly<Record<string, ModelEquipmentInput>>,
-  glbMeta?: ModelGlbMetaOptions,
-): Promise<{ mime: string; data: string }> => {
-  const tileW = Math.max(16, Math.floor(v.width / 4));
-  const tileH = Math.max(16, Math.floor(v.height / 4));
+  modelHandle: GlbModelHandle,
+  surface: ReturnType<typeof createCaptureSurface>,
+): { mime: string; data: string } => {
+  const { width: tileW, height: tileH } = surface;
   const sheet = createCanvas2d(tileW * 4, tileH * 4);
   const bg = v.background === 'environment' ? 'transparent' : v.background;
   fillBackground(sheet.context, sheet.canvas.width, sheet.canvas.height, bg);
-  const modelHandle = await loadModelGlbScene(model, {
-    showSkeleton: v.skeleton,
-    showTextures: v.textures,
-    showWireframe: v.wireframe,
-    glbMeta,
-    equipment,
-  });
-  const surface = createCaptureSurface({
-    width: tileW,
-    height: tileH,
-    cameraMode: 'perspective',
-    environment: v.environment,
-    forward: model.settings.forward,
-  });
   try {
     surface.scene.add(modelHandle.root);
     renderFlipbookTiles(model, modelHandle, surface, sheet, v, clip, tileW, tileH);
     return { mime: 'image/png', data: sheet.canvas.toDataURL('image/png').split(',')[1]! };
   } finally {
     surface.scene.remove(modelHandle.root);
-    modelHandle.dispose();
-    disposeCaptureSurface(surface);
   }
 };
