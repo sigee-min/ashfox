@@ -5,6 +5,7 @@ import type {
   ProgramTexturePalette,
   ProgramTextureStampDecl,
 } from '../../../../project/program/syntax/contract';
+import { PBR_KEYS } from '../../../../project/program/syntax/contract';
 import { docsHint, formatDidYouMean } from '../../../../project/source/suggest';
 import { TEXTURE_MAX_RESOLUTION } from '../../../../textures/limits';
 import type { TypedSurfaceContract } from '../contract';
@@ -17,7 +18,12 @@ import {
   type TextureExpressionContext,
 } from './expressions';
 import { readPalette, readRole, type PaletteRole } from './palette';
-import { DEFAULT_CHART_PBR, readPbrProperties, type ChartPbrSettings } from './pbr';
+import {
+  DEFAULT_CHART_PBR,
+  hasExplicitPbrKey,
+  readPbrProperties,
+  type ChartPbrSettings,
+} from './pbr';
 import type { TextureStamp } from './raster';
 import { prepareStamps } from './stamps';
 import { propertyIssue, type TextureReporter } from './report';
@@ -31,16 +37,14 @@ const ALLOWED_TOP_STATEMENTS = new Set([
   'stamp-decl',
 ]);
 
-const PBR_HEADER_KEYS = [
-  'roughness',
-  'metallic',
-  'roughness_variation',
-  'normal_strength',
-  'edge_wear',
-] as const;
-
-const hasExplicitPbrKey = (entries: ReadonlyMap<string, ProgramProperty>): boolean =>
-  PBR_HEADER_KEYS.some((key) => entries.has(key));
+const TEXTURE_PROPERTY_KEYS = Object.freeze([
+  'atlas',
+  'background',
+  'background_alpha',
+  'density',
+  'render_mode',
+  ...PBR_KEYS,
+]);
 
 const textureProperties = (
   payload: ProgramTextureDecl,
@@ -51,18 +55,7 @@ const textureProperties = (
   );
   return properties(
     entries,
-    [
-      'atlas',
-      'background',
-      'background_alpha',
-      'density',
-      'render_mode',
-      'roughness',
-      'metallic',
-      'roughness_variation',
-      'normal_strength',
-      'edge_wear',
-    ],
+    TEXTURE_PROPERTY_KEYS,
     payload.span,
     report.path,
     propertyIssue(report),

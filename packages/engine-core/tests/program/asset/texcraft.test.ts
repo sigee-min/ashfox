@@ -101,6 +101,57 @@ for (const mode of ['fur', 'wood', 'cloth', 'brushed']) {
   }
 }
 
+// A steel chart infers metallic texels only when all three scopes omit PBR properties.
+const steel = buildModel('none', false).replace(/\bbody\b/g, 'steel');
+const metallicPeak = (source: string): number => {
+  const result = compileSingle(source);
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+  const product = result.products[0];
+  assert.ok(product?.kind === 'model');
+  const pbr = Object.values(product.model.textures)[0]!.pbr;
+  const rgba = pbr?.metallicRoughness?.rgba;
+  if (!rgba) return pbr?.metallic ?? 0;
+  let peak = 0;
+  for (let i = 2; i < rgba.length; i += 4) peak = Math.max(peak, rgba[i]!);
+  return peak / 255;
+};
+
+assert.ok(metallicPeak(steel) > 0);
+for (const [scope, diagnostic] of [
+  ['material', 'asset.invalid-property'],
+  ['header', 'asset.texture.unknown-property'],
+  ['chart', 'asset.invalid-property'],
+] as const) {
+  const withProperty = (setting: string) => {
+    if (scope === 'material')
+      return steel.replace(
+        'material = opaque;\n    texture',
+        `material opaque { ${setting} }\n    texture`,
+      );
+    const start = scope === 'header' ? 'texture tex {' : 'fill = coat;';
+    return steel.replace(start, `${start} ${setting}`);
+  };
+  for (const key of [
+    'roughness',
+    'metallic',
+    'roughness_variation',
+    'normal_strength',
+    'edge_wear',
+  ]) {
+    assert.equal(metallicPeak(withProperty(`${key} = 0;`)), 0, `${scope} ${key}`);
+    const invalid = compileSingle(withProperty(`${key} = 1.1;`));
+    assert.ok(
+      !invalid.ok && invalid.diagnostics.some((d) => d.code === 'asset.texture.invalid-pbr'),
+      `${scope} ${key}`,
+    );
+  }
+  const unknown = compileSingle(withProperty('metalness = 0;'));
+  assert.ok(
+    !unknown.ok && unknown.diagnostics.some((d) => d.code === diagnostic),
+    JSON.stringify(unknown.ok ? scope : unknown.diagnostics),
+  );
+}
+
 // 3. Verify determinism: same source builds byte-identical raster, edge changes pixels vs no-edge.
 const edgeOn = compileSingle(buildModel('none', true));
 const edgeOff = compileSingle(buildModel('none', false));

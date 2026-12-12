@@ -10,6 +10,7 @@ import type {
   AssetSurfaceContractDecl,
   AssetSurfaceDecl,
 } from './contract';
+import { PBR_KEYS } from '../syntax/contract';
 import {
   checkClosedProperties,
   isOneOf,
@@ -153,12 +154,7 @@ const readMaterial = (
       assignMaterialMode(reader, state, mode.value, mode.span);
     }
     const props = readProperties(reader, 'surface material');
-    checkClosedProperties(
-      reader,
-      props,
-      ['roughness', 'metallic', 'roughness_variation', 'normal_strength', 'edge_wear'],
-      'surface material',
-    );
+    checkClosedProperties(reader, props, PBR_KEYS, 'surface material');
     state.materialProperties = [...props];
     return;
   }
