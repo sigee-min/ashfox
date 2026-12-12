@@ -9,6 +9,7 @@ import {
   createAshfoxWorldPost,
   createWorldLifeController,
   isWorldWaterMesh,
+  worldLifeModels,
   loadWorldNpcKit,
   mountAshfoxWorldWater,
   prepareAshfoxTemplate,
@@ -47,8 +48,8 @@ const loadObservationNpcs = async (
   manifestUrl: string,
   life: AshfoxWorldLifeMeta | undefined,
 ): Promise<AshfoxWorldNpcKit | undefined> =>
-  life?.residents.length
-    ? loadWorldNpcKit(life.archetypes, {
+  life
+    ? loadWorldNpcKit(worldLifeModels(life), {
         resolve: (path) => resolveRelUrl(path, manifestUrl),
         fetchFn: fetch,
         acquire: async (url) => ({
@@ -240,6 +241,7 @@ class ObservationWorld {
   private acquireLife(): ReturnType<typeof createWorldLifeController> {
     const npcs = this.npcs && {
       archetypes: this.npcs.archetypes,
+      vehicles: this.npcs.vehicles,
       release() {},
     };
     if (!this.staticShadows)

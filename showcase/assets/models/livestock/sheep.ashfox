@@ -1,0 +1,14 @@
+ashfox 1
+model sheep {
+  import "std/model/rig/quadruped" as rigging;
+
+  import "livestock/herd_motion" as herd;
+
+  import "livestock/sheep_body" as herd_body;
+
+  settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 15; }
+  skeleton = rigging.QuadrupedSkeleton;
+  motions = [herd.walk, herd.graze];
+  use herd_body.Animal as body { skeleton = rigging.QuadrupedRig; skin = herd_body.fur; }
+  preview default { azimuth = 35; elevation = 15; width = 512; height = 512; }
+}

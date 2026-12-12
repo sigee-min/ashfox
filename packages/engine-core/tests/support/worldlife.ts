@@ -1,3 +1,4 @@
+import { worldLifeModels } from '../../../../library/sdk/spec/lifeModels';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -124,7 +125,7 @@ export const lifeOf = (
 ): ReturnType<typeof createWorldLifeController> =>
   createWorldLifeController(root, life, {
     ...options,
-    npcs: syntheticNpcKit(life.archetypes).kit,
+    npcs: syntheticNpcKit(worldLifeModels(life)).kit,
   });
 export const run = (
   life: ReturnType<typeof createWorldLifeController>,

@@ -1,3 +1,4 @@
+import { unityLifeModels } from '../lifeModels';
 import {
   resolveSdkMajor,
   type GeneratedSdkFile,
@@ -94,7 +95,10 @@ const composeUnityRuntime = (
   const adapterFile = adapterFileName(major);
   const adapterSrc = readSdkAdapterFile('unity', major, adapterFile);
   let runtime = injectMarker(
-    readSdkCoreFile('unity', 'ManifestAndStream.cs'),
+    readSdkCoreFile('unity', 'ManifestAndStream.cs').replace(
+      '// @ashfox:life-models',
+      unityLifeModels(),
+    ),
     '    // @ashfox:tuning-types',
     buildUnityRuntimeTuningBlock(crowdShader, terrainArrayShader),
   );

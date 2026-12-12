@@ -1,3 +1,4 @@
+import { worldLifeModels } from '../../../../library/sdk/spec/lifeModels';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createWorldLifeController } from '../../../../library/sdk/three/adapters/v185';
@@ -168,7 +169,7 @@ const testResidentClipsFollowActivity = (): void => {
 };
 
 const testProxiesAreOptionalAndCulled = (): void => {
-  const { kit, releases } = syntheticNpcKit(LIFE.archetypes);
+  const { kit, releases } = syntheticNpcKit(worldLifeModels(LIFE));
   const quiet = createWorldLifeController(new THREE.Group(), LIFE, {
     proxies: false,
     npcs: kit,
@@ -193,7 +194,7 @@ const testProxiesAreOptionalAndCulled = (): void => {
 
 const testDisposeLeavesNothing = (): void => {
   const root = new THREE.Group();
-  const { kit, releases } = syntheticNpcKit(LIFE.archetypes);
+  const { kit, releases } = syntheticNpcKit(worldLifeModels(LIFE));
   const life = createWorldLifeController(root, LIFE, { npcs: kit });
   assert.equal(life.group.parent, root);
   const freed: string[] = [];
@@ -268,27 +269,20 @@ const testResetRestoresInitialState = (): void => {
   });
   staticLife.update(1, 'noon', { x: 1, z: 0 }, { x: 0, z: 0 }, undefined, undefined, 'clear');
   const smoke = uniformsOf(meshOf(staticLife.group, 'ashfoxWorldParticles_puff_alpha'));
-  const birds = uniformsOf(meshOf(staticLife.group, 'ashfoxWorldBirds'));
+  const birds = meshOf(staticLife.group, 'ashfoxWorldBirds') as THREE.InstancedMesh;
   const initialSmoke = [
     smoke.uTime!.value,
     smoke.uStage!.value.toArray(),
     smoke.uWind!.value.toArray(),
   ];
-  const initialBirds = [
-    birds.uTime!.value,
-    birds.uStage!.value.toArray(),
-    birds.uWind!.value.toArray(),
-  ];
+  const initialBirds = birds.instanceMatrix.array.slice();
 
   staticLife.update(5, 'night', { x: 4, z: 2 }, { x: 0, z: 0 }, undefined, undefined, 'rain');
   assert.notDeepEqual(
     [smoke.uTime!.value, smoke.uStage!.value.toArray(), smoke.uWind!.value.toArray()],
     initialSmoke,
   );
-  assert.notDeepEqual(
-    [birds.uTime!.value, birds.uStage!.value.toArray(), birds.uWind!.value.toArray()],
-    initialBirds,
-  );
+  assert.notDeepEqual(birds.instanceMatrix.array.slice(), initialBirds);
 
   staticLife.reset();
   staticLife.update(1, 'noon', { x: 1, z: 0 }, { x: 0, z: 0 }, undefined, undefined, 'clear');
@@ -296,10 +290,7 @@ const testResetRestoresInitialState = (): void => {
     [smoke.uTime!.value, smoke.uStage!.value.toArray(), smoke.uWind!.value.toArray()],
     initialSmoke,
   );
-  assert.deepEqual(
-    [birds.uTime!.value, birds.uStage!.value.toArray(), birds.uWind!.value.toArray()],
-    initialBirds,
-  );
+  assert.deepEqual(birds.instanceMatrix.array.slice(), initialBirds);
   staticLife.dispose();
 };
 

@@ -16,6 +16,7 @@ export {
   worldChunkFile,
   type WorldManifestWire,
 } from '../export/targets/gltf/world/worldManifest';
+export { worldLifeModels, worldModelFiles } from '../../../../library/sdk/spec/lifeModels';
 export { worldNpcFile, type WorldNpcFileKind } from '../../../../library/sdk/spec/worldManifest';
 
 export const compileNonWorldDirectory = (

@@ -275,6 +275,7 @@
       "packages/engine-core/tests/program/lampdensity.test.ts": 12391,
       "packages/engine-core/tests/program/layout.test.ts": 168,
       "packages/engine-core/tests/program/lightpool.test.ts": 44,
+      "packages/engine-core/tests/program/livingmodels.test.ts": 3500,
       "packages/engine-core/tests/program/lod.test.ts": 10778,
       "packages/engine-core/tests/program/lodparts.test.ts": 2380,
       "packages/engine-core/tests/program/lodstair.test.ts": 1280,

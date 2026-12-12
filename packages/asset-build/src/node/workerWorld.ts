@@ -1,5 +1,9 @@
 import { markAsUntransferable } from 'node:worker_threads';
-import type { AshfoxSettingsOverride, DirectoryFile } from '@ashfox/engine-core/exports/nonWorld';
+import {
+  worldLifeModels,
+  type AshfoxSettingsOverride,
+  type DirectoryFile,
+} from '@ashfox/engine-core/exports/nonWorld';
 import { evaluateWorldAudit, prepareWorldWorkspaceEntry } from '@ashfox/engine-core/exports/world';
 import { failureFromDiagnostics } from '../bundle/failure';
 import type { Artifact, MetadataByKind } from '../bundle/contract';
@@ -78,7 +82,7 @@ export const runBuildWorldTask = async (task: {
   );
   return {
     kind: 'build-world',
-    archetypes: product.world.worldState.life?.archetypes ?? [],
+    archetypes: worldLifeModels(product.world.worldState.life),
     productKind: 'world',
     metadata: PRODUCT_DELIVERY_REGISTRY.world.buildMetadata(product),
     targets,

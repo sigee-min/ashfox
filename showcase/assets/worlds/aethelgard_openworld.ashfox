@@ -30,6 +30,10 @@ world aethelgard_openworld {
   import "../structures/civil/bridge_girder.ashfox" as bridge_girder;
   import "../structures/civil/bridge_ford.ashfox" as bridge_ford;
   // Resident archetypes: the townsfolk models this world's residents render as.
+  import "../models/livestock/flock_bird.ashfox" as flock_bird;
+  import "../models/livestock/chicken.ashfox" as chicken;
+  import "../models/livestock/cow.ashfox" as cow;
+  import "../models/livestock/sheep.ashfox" as sheep;
   import "../models/npc/npc_farmer.ashfox" as npc_farmer;
   import "../models/npc/npc_guard.ashfox" as npc_guard;
   import "../models/npc/npc_merchant.ashfox" as npc_merchant;

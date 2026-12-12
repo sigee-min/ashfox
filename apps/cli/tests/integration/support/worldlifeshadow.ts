@@ -9,8 +9,6 @@ import {
   resolveRelUrl,
   type AshfoxWorldManifest,
   type AshfoxWorldLifeMeta,
-  LifeCast,
-  LifeWalker,
 } from '../../../../../library/sdk/three/adapters/v185';
 
 const SIDE = 96;
@@ -34,26 +32,48 @@ const readSilhouette = (
 const difference = (a: Uint8Array, b: Uint8Array): number =>
   a.reduce((sum, pixel, i) => sum + Number(pixel !== b[i]), 0);
 
-/** Compare the actual rasterized animal silhouette with its directional shadow caster. */
-const auditAnimalShadow = (): void => {
-  const walker = new LifeWalker('capture_cow', 'cow', [
-    {
-      stages: ['noon'],
-      points: [
-        [0, 0, 0],
-        [0, 0, 0.2],
-        [0, 0, 0],
-      ],
-      stops: [{ at: 0, activity: 'forage', facingDeg: 90, dwellS: 300 }],
-    },
-  ]);
-  walker.step({ dt: 0, stage: 'noon', snap: true });
-  if (walker.activity !== 'forage') throw new Error('Shadow fixture is not foraging');
+function animalShadowFixture(species: string, bird: boolean): AshfoxWorldLifeMeta {
+  return {
+    archetypes: [],
+    residents: [],
+    ambientEmitters: [],
+    animals: bird
+      ? []
+      : [
+          {
+            id: 'capture_animal',
+            species,
+            loops: [
+              {
+                stages: ['noon'],
+                points: [
+                  [0, 0, 0],
+                  [0, 0, 0.2],
+                  [0, 0, 0],
+                ],
+                stops: [{ at: 0, activity: 'forage', facingDeg: 90, dwellS: 300 }],
+              },
+            ],
+          },
+        ],
+    flocks: bird
+      ? [{ id: 'capture_flock', center: [0, 0, 0], radius: 10, count: 1, stages: ['noon'] }]
+      : [],
+  };
+}
 
-  const cast = new LifeCast([walker]);
-  const body = cast.meshes[0]!;
+/** Compare the actual rasterized animal silhouette with its directional shadow caster. */
+const auditAnimalShadow = async (manifestUrl: string, species: string): Promise<void> => {
+  const kit = await loadResidentKit(manifestUrl, [species]);
   const scene = new THREE.Scene();
-  scene.add(body, new THREE.AmbientLight(0xffffff, 1));
+  scene.add(new THREE.AmbientLight(0xffffff, 1));
+  const bird = species === 'flock_bird';
+  const life = createWorldLifeController(scene, animalShadowFixture(species, bird), { npcs: kit });
+  const body = life.group.getObjectByName(bird ? 'ashfoxWorldBirds' : 'ashfoxWorldLife_' + species);
+  if (!(body instanceof THREE.InstancedMesh) || !body.customDepthMaterial) {
+    life.dispose();
+    throw new Error('Missing BAT shadow caster');
+  }
   const renderer = new THREE.WebGLRenderer({ alpha: true });
   const target = new THREE.WebGLRenderTarget(SIDE, SIDE);
   renderer.setClearColor(0, 0);
@@ -63,7 +83,16 @@ const auditAnimalShadow = (): void => {
   camera.lookAt(0, 0.6, 0);
 
   const frame = (elapsed: number): Uint8Array => {
-    cast.draw(elapsed, undefined, 20);
+    life.update(elapsed, 'noon');
+    if (bird) {
+      const matrix = new THREE.Matrix4();
+      body.getMatrixAt(0, matrix);
+      const center = new THREE.Vector3().setFromMatrixPosition(matrix);
+      camera.position.copy(center).add(new THREE.Vector3(3, 2, 5));
+      camera.lookAt(center);
+      camera.zoom = 2;
+      camera.updateProjectionMatrix();
+    }
     const visible = readSilhouette(renderer, target, scene, camera, null);
     const shadow = readSilhouette(renderer, target, scene, camera, body.customDepthMaterial!);
     if (difference(visible, shadow) > 3) throw new Error('Visible and shadow silhouettes differ');
@@ -73,12 +102,13 @@ const auditAnimalShadow = (): void => {
 
   try {
     const head = frame(0);
-    const grazing = frame(Math.PI / 10);
-    if (difference(head, grazing) < 4) throw new Error('Foraging lean is absent from the shadow');
+    const grazing = frame(0.55);
+    if (difference(head, grazing) < 4)
+      throw new Error('Animated animal pose is absent from the shadow');
   } finally {
     renderer.setRenderTarget(null);
     target.dispose();
-    cast.dispose();
+    life.dispose();
     renderer.dispose();
   }
 };
@@ -148,6 +178,8 @@ const auditResidentShadows = async (manifestUrl: string): Promise<void> => {
   const manifest = (await (await fetch(manifestUrl)).json()) as AshfoxWorldManifest;
   const archetypes = manifest.worldState?.life?.archetypes ?? [];
   if (archetypes.length < 2) throw new Error('Expected multiple real resident archetypes');
+  const species = manifest.worldState?.life?.animals[0]?.species ?? 'flock_bird';
+  await auditAnimalShadow(manifestUrl, species);
   const kit = await loadResidentKit(manifestUrl, archetypes);
   const residents = residentShadowFixture(archetypes);
   const scene = new THREE.Scene();
@@ -191,6 +223,5 @@ const auditResidentShadows = async (manifestUrl: string): Promise<void> => {
 
 /** Actual browser depth silhouette parity for animated animals and compiled NPC sidecars. */
 export const auditLifeShadow = async (manifestUrl: string): Promise<void> => {
-  auditAnimalShadow();
   await auditResidentShadows(manifestUrl);
 };

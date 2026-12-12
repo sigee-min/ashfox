@@ -8,6 +8,10 @@ world cbd_towers {
   import "../structures/cbd/cbd_crown.ashfox" as cbd_crown;
   import "../structures/trees/urban_street_tree.ashfox" as urban_street_tree;
   // Resident archetypes: the townsfolk models this world's residents render as.
+  import "../models/livestock/flock_bird.ashfox" as flock_bird;
+  import "../models/props/parked_sedan.ashfox" as parked_sedan;
+  import "../models/props/parked_van.ashfox" as parked_van;
+  import "../models/props/urban_taxi.ashfox" as urban_taxi;
   import "../models/npc/npc_commuter_casual.ashfox" as npc_commuter_casual;
   import "../models/npc/npc_commuter_coat.ashfox" as npc_commuter_coat;
   import "../models/npc/npc_commuter_suit.ashfox" as npc_commuter_suit;

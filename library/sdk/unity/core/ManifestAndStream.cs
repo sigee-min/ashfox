@@ -116,7 +116,8 @@ namespace Ashfox.Runtime
     [Serializable] public struct AshfoxWetnessState { public float rainIntensity; public float surfaceWetness; public float puddleCoverage; public string reflectionTier; }
     [Serializable] public sealed class AshfoxWorldWeatherPreset { public string preset = "clear"; public string[] climates = Array.Empty<string>(); public float fogMultiplier = 1f; public float windSpeed; public float precipIntensity; }
     [Serializable] public sealed class AshfoxWorldNightLight { public string id = ""; public string sourceKind = ""; public float[] position = Array.Empty<float>(); public string color = ""; public float radius = 10f; public float intensity = 1f; }
-    [Serializable] public sealed class AshfoxWorldState { public string defaultStage = ""; public AshfoxWorldTimeStage[] timeStages = Array.Empty<AshfoxWorldTimeStage>(); public AshfoxWorldWeatherPreset[] weatherPresets = Array.Empty<AshfoxWorldWeatherPreset>(); public AshfoxWorldNightLight[] nightLights = Array.Empty<AshfoxWorldNightLight>(); public AshfoxWorldNightLight[] subterraneanLights = Array.Empty<AshfoxWorldNightLight>(); }
+    // @ashfox:life-models
+    [Serializable] public sealed class AshfoxWorldState { public AshfoxWorldLife life; public string defaultStage = ""; public AshfoxWorldTimeStage[] timeStages = Array.Empty<AshfoxWorldTimeStage>(); public AshfoxWorldWeatherPreset[] weatherPresets = Array.Empty<AshfoxWorldWeatherPreset>(); public AshfoxWorldNightLight[] nightLights = Array.Empty<AshfoxWorldNightLight>(); public AshfoxWorldNightLight[] subterraneanLights = Array.Empty<AshfoxWorldNightLight>(); }
     [Serializable] public sealed class AshfoxWorldBoxCollider { public float[] min = Array.Empty<float>(); public float[] max = Array.Empty<float>(); public string kind = ""; }
     [Serializable] public sealed class AshfoxWorldHeightBinFormat { public string layout = "column_top_u16"; public int samplesPerAxis; public float spacing = 1f; public float decodeMin; public float decodeMax; }
     public sealed class AshfoxNodeMeta : MonoBehaviour
@@ -951,6 +952,8 @@ namespace Ashfox.Runtime
         private bool _uwFogSaved; private bool _savedFogEnabled; private FogMode _savedFogMode; private Color _savedFogColor; private float _savedFogDensity;
         public const string AshfoxWorldTerrainArrayShader = AshfoxSdkShaders.TerrainArray;
         public const string AshfoxWorldTerrainPomShader = AshfoxWorldTerrainArrayShader;
+        private readonly Dictionary<string, AshfoxLifeModel> _lifeModels;
+        public IReadOnlyDictionary<string, AshfoxLifeModel> LifeModels => _lifeModels;
         public AshfoxWorldManifest Manifest { get; }
         public bool IsDisposed => _disposed;
         public string BaseDir { get; }
@@ -960,6 +963,7 @@ namespace Ashfox.Runtime
         internal AshfoxWorldHandle(AshfoxWorldManifest manifest, string baseDir, Transform parent, Action onDispose)
         {
             Manifest = manifest; BaseDir = baseDir ?? ""; _onDispose = onDispose;
+            _lifeModels = AshfoxLifeModel.Load(manifest.worldState?.life, BaseDir);
             if (manifest.chunks != null) foreach (var cm in manifest.chunks) _chunkMetaByKey[(cm.cx, cm.cz)] = cm;
             ActiveTimeStage = manifest.worldState?.defaultStage ?? "";
             ActiveWeather = manifest.worldState?.weatherPresets != null && manifest.worldState.weatherPresets.Length > 0 ? manifest.worldState.weatherPresets[0].preset : "clear";
@@ -1605,6 +1609,7 @@ namespace Ashfox.Runtime
         public void Dispose()
         {
             if (_disposed) return; _disposed = true;
+            _lifeModels.Clear();
             DisposePlanarWater();
             _waterRenderers.Clear(); _waterMaterials.Clear(); _waterMatSet.Clear(); _floraRenderers.Clear(); _floraMaterials.Clear(); _floraMatSet.Clear(); _scatterMaterials.Clear(); _terrainArrayMatSet.Clear(); _chunkCachedRenderers.Clear();
             _ownedChunkMaterials.Release(mat => { if (mat != null) UnityEngine.Object.Destroy(mat); });

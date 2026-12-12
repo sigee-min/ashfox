@@ -23,6 +23,7 @@ import {
   resolveWaterBody,
   unregisterWaterPostEntries,
 } from './worldFlora';
+import { worldLifeModels } from '../../spec/lifeModels';
 import { createWorldLifeController } from './worldLife';
 import { createWorldParticleBudget } from './worldParticles';
 import { WorldFrameClock } from './worldFrame';
@@ -750,7 +751,7 @@ function createWorldHandle(
   }
 }
 
-/** Loads the `npcs/<archetype>.*` sidecars the world's residents render as, failing closed. */
+/** Loads the `npcs/<archetype>.*` sidecars for residents, animals and vehicles, failing closed. */
 async function loadWorldNpcs(
   manifest: AshfoxWorldManifest,
   worldUrl: string | undefined,
@@ -758,9 +759,10 @@ async function loadWorldNpcs(
   fetchFn: typeof fetch | undefined,
 ): Promise<AshfoxWorldNpcKit | undefined> {
   const life = manifest.worldState?.life;
-  if (!life?.residents.length) return undefined;
+  const ids = worldLifeModels(life);
+  if (!ids.length) return undefined;
   if (!fetchFn) throw new Error('Missing fetchFn to load world NPC sidecars');
-  return loadWorldNpcKit(life.archetypes, {
+  return loadWorldNpcKit(ids, {
     resolve: (path) => resolveRelUrl(path, worldUrl),
     fetchFn,
     acquire: (url) => templates.acquire(url),

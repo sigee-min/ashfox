@@ -1,3 +1,7 @@
+import { WORLD_VEHICLE_MODELS } from '../../spec/lifeModels';
+import { isSecondaryLod, type AshfoxTemplate } from './assets';
+import type { AshfoxWorldNpcKit } from './worldLifeNpcs';
+import { ensureInstancedWetExposureAttr } from './worldWetExposure';
 import * as THREE from 'three';
 import { threeAdapter } from './adapter';
 import { markPointCasterDynamic } from './shadowCasters';
@@ -13,137 +17,123 @@ export interface AshfoxWorldVehicleLoop {
   readonly stages: readonly string[];
 }
 
-/** `[size, center, hex, lightKind]` where lightKind: 0 = fixed, 1 = body dye, 2 = headlight, 3 = taillight. */
-type VehicleBox = readonly [
-  size: LifeVector,
-  center: LifeVector,
-  hex: number,
-  mode?: 0 | 1 | 2 | 3,
-];
-
-const TIRE_HEX = 0x22252a;
-const BUMPER_HEX = 0x2e333b;
-const GLASS_HEX = 0x5c7f99;
-const HEAD_HEX = 0xf4f2e8;
-const TAIL_HEX = 0xc92622;
-
-const WHEEL_PAIR = (hw: number, z: number): readonly VehicleBox[] => [
-  [[0.22, 0.44, 0.56], [hw, 0.22, z], TIRE_HEX, 0],
-  [[0.22, 0.44, 0.56], [-hw, 0.22, z], TIRE_HEX, 0],
-];
-
-const SEDAN_BOXES: readonly VehicleBox[] = [
-  ...WHEEL_PAIR(0.84, 1.15),
-  ...WHEEL_PAIR(0.84, -1.15),
-  [[1.72, 0.58, 3.6], [0, 0.58, 0], 0xffffff, 1],
-  [[1.76, 0.22, 0.16], [0, 0.42, 1.84], BUMPER_HEX, 0],
-  [[1.76, 0.22, 0.16], [0, 0.42, -1.84], BUMPER_HEX, 0],
-  [[1.46, 0.52, 1.66], [0, 1.12, -0.1], GLASS_HEX, 0],
-  [[1.48, 0.1, 1.44], [0, 1.41, -0.14], 0xffffff, 1],
-  [[0.34, 0.16, 0.08], [0.56, 0.64, 1.82], HEAD_HEX, 2],
-  [[0.34, 0.16, 0.08], [-0.56, 0.64, 1.82], HEAD_HEX, 2],
-  [[0.36, 0.16, 0.08], [0.56, 0.64, -1.82], TAIL_HEX, 3],
-  [[0.36, 0.16, 0.08], [-0.56, 0.64, -1.82], TAIL_HEX, 3],
-];
-
-const TAXI_BOXES: readonly VehicleBox[] = [
-  ...SEDAN_BOXES,
-  [[0.52, 0.16, 0.24], [0, 1.54, -0.05], HEAD_HEX, 2],
-];
-
-const VAN_BOXES: readonly VehicleBox[] = [
-  ...WHEEL_PAIR(0.92, 1.35),
-  ...WHEEL_PAIR(0.92, -1.35),
-  [[1.9, 1.5, 3.2], [0, 1.04, -0.45], 0xffffff, 1],
-  [[1.9, 0.72, 1.1], [0, 0.65, 1.65], 0xffffff, 1],
-  [[1.72, 0.64, 0.7], [0, 1.32, 1.45], GLASS_HEX, 0],
-  [[1.88, 0.16, 0.7], [0, 1.72, 1.38], 0xffffff, 1],
-  [[1.94, 0.24, 0.16], [0, 0.44, 2.22], BUMPER_HEX, 0],
-  [[1.94, 0.24, 0.16], [0, 0.44, -2.08], BUMPER_HEX, 0],
-  [[0.36, 0.18, 0.08], [0.64, 0.7, 2.21], HEAD_HEX, 2],
-  [[0.36, 0.18, 0.08], [-0.64, 0.7, 2.21], HEAD_HEX, 2],
-  [[0.32, 0.28, 0.08], [0.68, 0.78, -2.06], TAIL_HEX, 3],
-  [[0.32, 0.28, 0.08], [-0.68, 0.78, -2.06], TAIL_HEX, 3],
-];
-
-const VEHICLE_BODIES: Readonly<Record<AshfoxWorldVehicleLoop['kind'], readonly VehicleBox[]>> = {
-  sedan: SEDAN_BOXES,
-  taxi: TAXI_BOXES,
-  van: VAN_BOXES,
-};
-
-function buildVehicleGeometry(boxes: readonly VehicleBox[]): THREE.BufferGeometry {
-  const position: number[] = [];
-  const normal: number[] = [];
-  const color: number[] = [];
-  const modeAttr: number[] = [];
-  const index: number[] = [];
-  const tint = new THREE.Color();
-  for (const [size, center, hex, mode = 0] of boxes) {
-    const geom = new THREE.BoxGeometry(...size);
-    const base = position.length / 3;
-    const at = geom.attributes.position!;
-    const facing = geom.attributes.normal!;
-    tint.set(hex);
-    for (let i = 0; i < at.count; i += 1) {
-      position.push(at.getX(i) + center[0], at.getY(i) + center[1], at.getZ(i) + center[2]);
-      normal.push(facing.getX(i), facing.getY(i), facing.getZ(i));
-      color.push(tint.r, tint.g, tint.b);
-      modeAttr.push(mode);
-    }
-    for (const i of geom.index!.array) index.push(base + i);
-    geom.dispose();
-  }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-  out.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
-  out.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
-  out.setAttribute('aVehMode', new THREE.Float32BufferAttribute(modeAttr, 1));
-  out.setIndex(index);
-  return out;
-}
-
-interface VehicleMaterialState {
+interface VehicleSurface {
+  readonly geometry: THREE.BufferGeometry;
+  readonly transform: THREE.Matrix4;
   readonly material: THREE.MeshStandardMaterial;
-  readonly lights: { value: number };
 }
 
-function createVehicleMaterial(): VehicleMaterialState {
-  const lights = { value: 0 };
+/** Keep the authored atlases and flatten the two primary GLB primitives into one draw. */
+function vehicleSurfaces(template: AshfoxTemplate) {
+  const surfaces: VehicleSurface[] = [];
+  template.scene.updateWorldMatrix(true, true);
+  const inverse = template.scene.matrixWorld.clone().invert();
+  template.scene.traverseVisible((obj) => {
+    const mesh = obj as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+    if (!mesh.isMesh || isSecondaryLod(obj, template.scene)) return;
+    if (!mesh.material.isMeshStandardMaterial) throw new Error('Invalid vehicle surface');
+    surfaces.push({
+      geometry: mesh.geometry,
+      transform: inverse.clone().multiply(obj.matrixWorld),
+      material: mesh.material,
+    });
+  });
+  const frame = surfaces.find((s) => !s.material.emissiveMap);
+  const lamps = surfaces.find((s) => s.material.emissiveMap);
+  if (surfaces.length !== 2 || !frame?.material.map || !lamps?.material.emissiveMap)
+    throw new Error('Vehicle needs a painted frame and emissive lamps');
+  return { frame, lamps };
+}
+
+function vehicleGeometry(frame: VehicleSurface, lamps: VehicleSurface) {
+  const positions: number[] = [],
+    normals: number[] = [],
+    uvs: number[] = [],
+    modes: number[] = [],
+    indices: number[] = [];
+  const v = new THREE.Vector3();
+  for (const { geometry, transform, material } of [frame, lamps]) {
+    const normalMatrix = new THREE.Matrix3().getNormalMatrix(transform);
+    const position = geometry.getAttribute('position'),
+      normal = geometry.getAttribute('normal'),
+      uv = geometry.getAttribute('uv');
+    const offset = modes.length;
+    for (let i = 0; i < position.count; i++) {
+      v.fromBufferAttribute(position, i).applyMatrix4(transform);
+      positions.push(v.x, v.y, v.z);
+      v.fromBufferAttribute(normal, i).applyNormalMatrix(normalMatrix);
+      normals.push(v.x, v.y, v.z);
+      uvs.push(uv.getX(i), uv.getY(i));
+      modes.push(material.emissiveMap ? 1 : 0);
+    }
+    for (let i = 0; i < (geometry.index?.count ?? position.count); i++)
+      indices.push(offset + (geometry.index?.getX(i) ?? i));
+  }
+  const result = new THREE.BufferGeometry();
+  result.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  result.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  result.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  result.setAttribute('aVehLamp', new THREE.Float32BufferAttribute(modes, 1));
+  result.setIndex(indices);
+  return result;
+}
+
+function createVehicleMaterial(
+  frame: VehicleSurface,
+  lamps: VehicleSurface,
+  lights: { value: number },
+) {
   const material = new THREE.MeshStandardMaterial({
-    vertexColors: true,
+    map: frame.material.map,
     roughness: 0.42,
     metalness: 0.25,
   });
   material.name = 'ashfox_life_vehicle';
   threeAdapter().materialHooks.install(material, {
-    cacheKey: () => 'ashfox-life-vehicle-v2',
-    compile: (shader) => {
+    cacheKey: () => 'ashfox-life-traffic',
+    compile(shader) {
       shader.uniforms.uVehLights = lights;
+      shader.uniforms.uVehLamps = { value: lamps.material.emissiveMap };
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
-          `#include <common>\nattribute float aVehMode;\nattribute vec3 aVehDye;\nvarying float vVehMode;`,
+          `#include <common>
+ attribute float aVehLamp;
+ varying float vVehLamp;`,
         )
         .replace(
-          '#include <color_vertex>',
-          `#include <color_vertex>\nvVehMode = aVehMode;\nif (aVehMode > 0.5 && aVehMode < 1.5) vColor.rgb *= aVehDye;`,
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+ vVehLamp=aVehLamp;`,
         );
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
-          `#include <common>\nuniform float uVehLights;\nvarying float vVehMode;`,
+          `#include <common>
+ varying float vVehLamp;
+ uniform float uVehLights;
+ uniform sampler2D uVehLamps;`,
+        )
+        .replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+ vec3 lampColor=texture2D(uVehLamps,vMapUv).rgb;
+ float paint=max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b));
+ diffuseColor.rgb=mix(diffuseColor.rgb,vec3(paint),0.82);`,
+        )
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+ diffuseColor.rgb=mix(diffuseColor.rgb,lampColor,vVehLamp);`,
         )
         .replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
-        float isHead = step(1.5, vVehMode) * (1.0 - step(2.5, vVehMode));
-        float isTail = step(2.5, vVehMode);
-        totalEmissiveRadiance += (vec3(3.1, 3.0, 2.55) * isHead + vec3(2.9, 0.22, 0.16) * isTail) * uVehLights;`,
+ totalEmissiveRadiance+=lampColor*vVehLamp*uVehLights*3.0;`,
         );
     },
   });
-  return { material, lights };
+  return material;
 }
 
 interface VehicleTrack {
@@ -211,18 +201,24 @@ class VehicleFleet {
 
   constructor(
     kind: AshfoxWorldVehicleLoop['kind'],
-    material: THREE.Material,
+    kit: AshfoxWorldNpcKit | undefined,
+    lights: { value: number },
     loops: readonly AshfoxWorldVehicleLoop[],
   ) {
-    const geom = buildVehicleGeometry(VEHICLE_BODIES[kind]);
-    const dyes = loops.flatMap((v) => new THREE.Color(v.color).toArray());
-    geom.setAttribute('aVehDye', new THREE.InstancedBufferAttribute(new Float32Array(dyes), 3));
+    const template = kit?.vehicles.get(WORLD_VEHICLE_MODELS[kind]);
+    if (!template) throw new Error('Missing compiled vehicle ' + kind);
+    const { frame, lamps } = vehicleSurfaces(template);
+    const geom = vehicleGeometry(frame, lamps);
+    const material = createVehicleMaterial(frame, lamps, lights);
     this.tracks = loops.map(createVehicleTrack);
     this.mesh = new THREE.InstancedMesh(geom, material, loops.length);
+    loops.forEach((v, i) => this.mesh.setColorAt(i, new THREE.Color(v.color)));
+    ensureInstancedWetExposureAttr(this.mesh);
     this.mesh.name = `ashfoxWorldVehicles_${kind}`;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = true;
+    this.mesh.userData.ashfoxCastShadow = true;
     this.mesh.receiveShadow = true;
     markPointCasterDynamic(this.mesh);
     this.mesh.raycast = () => {};
@@ -247,7 +243,7 @@ class VehicleFleet {
         !viewer || (this.pos.x - viewer.x) ** 2 + (this.pos.z - viewer.z) ** 2 <= reach2;
       const s = active && isNear ? openTrackScale(tr) : 0;
       if (s > 0) anyVisible = true;
-      this.euler.set(0, Math.atan2(b[0] - a[0], b[2] - a[2]), 0);
+      this.euler.set(0, Math.atan2(a[0] - b[0], a[2] - b[2]), 0);
       this.turn.setFromEuler(this.euler);
       this.scale.setScalar(s);
       this.matrix.compose(this.pos, this.turn, this.scale);
@@ -259,23 +255,31 @@ class VehicleFleet {
 
   dispose(): void {
     this.mesh.geometry.dispose();
+    (this.mesh.material as THREE.Material).dispose();
     this.mesh.dispose();
   }
 }
 
-/** Instanced voxel traffic controller with automatic night/dusk headlights and taillights. */
+/** Instanced GLB traffic controller with automatic night/dusk headlights and taillights. */
 export class LifeVehicles {
   readonly meshes: readonly THREE.InstancedMesh[];
   private readonly fleets: readonly VehicleFleet[];
-  private readonly matState = createVehicleMaterial();
+  private readonly lights = { value: 0 };
 
-  constructor(loops: readonly AshfoxWorldVehicleLoop[]) {
+  constructor(loops: readonly AshfoxWorldVehicleLoop[], kit: AshfoxWorldNpcKit | undefined) {
     const valid = loops.filter((v) => v.points.length >= 2);
     const kinds: readonly AshfoxWorldVehicleLoop['kind'][] = ['sedan', 'taxi', 'van'];
-    this.fleets = kinds
-      .map((kind) => ({ kind, members: valid.filter((v) => v.kind === kind) }))
-      .filter(({ members }) => members.length > 0)
-      .map(({ kind, members }) => new VehicleFleet(kind, this.matState.material, members));
+    const fleets: VehicleFleet[] = [];
+    try {
+      for (const kind of kinds) {
+        const members = valid.filter((v) => v.kind === kind);
+        if (members.length) fleets.push(new VehicleFleet(kind, kit, this.lights, members));
+      }
+    } catch (error) {
+      for (const fleet of fleets) fleet.dispose();
+      throw error;
+    }
+    this.fleets = fleets;
     this.meshes = this.fleets.map((f) => f.mesh);
   }
 
@@ -286,7 +290,7 @@ export class LifeVehicles {
     reach: number,
     headlightLevel: number,
   ): void {
-    this.matState.lights.value = headlightLevel;
+    this.lights.value = headlightLevel;
     for (let i = 0; i < this.fleets.length; i += 1) {
       this.fleets[i]!.draw(dt, timeStage, viewer, reach);
     }
@@ -294,6 +298,5 @@ export class LifeVehicles {
 
   dispose(): void {
     for (const fleet of this.fleets) fleet.dispose();
-    this.matState.material.dispose();
   }
 }

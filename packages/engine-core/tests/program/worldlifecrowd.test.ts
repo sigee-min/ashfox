@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { WORLD_NPC_ARCHETYPES } from '../../../../library/sdk/spec/worldManifest';
 import {
   createWorldLifeController,
+  worldLifeModels,
   loadWorldNpcKit,
 } from '../../../../library/sdk/three/adapters/v185';
 import { realNpcKit, syntheticNpcLoader } from '../support/npckit';
@@ -28,7 +29,7 @@ const drawCallsOf = (group: THREE.Object3D): number => {
 const testNpcSidecarsFailClosed = async (): Promise<void> => {
   const broken = syntheticNpcLoader(new Set(['npcs/npc_guard.bat.json']));
   await assert.rejects(
-    loadWorldNpcKit(['npc_farmer', 'npc_guard'], broken.loader),
+    loadWorldNpcKit(['npc_farmer', 'parked_sedan', 'npc_guard'], broken.loader),
     /npcs\/npc_guard\.bat\.json is missing/,
   );
   assert.equal(broken.held(), 0, 'templates loaded before the failure are released');
@@ -157,7 +158,7 @@ const testNoBoxManResidue = (): void => {
 /** The compiled contract drives the runtime as it is, with no adapter between them. */
 const testCompiledVillageMoves = async (): Promise<void> => {
   const { life: compiled, timeStages } = compileShowcaseWorld('thornhold_basin').worldState;
-  const kit = await realNpcKit(compiled!.archetypes);
+  const kit = await realNpcKit(worldLifeModels(compiled));
   const life = createWorldLifeController(new THREE.Group(), compiled, {
     npcs: kit,
   });

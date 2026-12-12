@@ -1,0 +1,122 @@
+ashfox 1
+module sheep_body {
+  import "std/model/rig/quadruped" as rigging;
+
+  export surface contract Pelt {
+    chart barrel box { coverage = opaque; }
+    chart mark box { coverage = opaque; }
+    chart tail box { coverage = opaque; }
+    chart back_left box { coverage = opaque; }
+    chart back_left_shin box { coverage = opaque; }
+    chart back_left_hoof box { coverage = opaque; }
+    chart throat box { coverage = opaque; }
+    chart skull box { coverage = opaque; }
+    chart eye box { coverage = opaque; }
+    chart muzzle box { coverage = opaque; }
+    chart ears box { coverage = opaque; }
+    material = opaque;
+  }
+  export surface fur: Pelt {
+    material = opaque;
+    texture atlas {
+      density = 2; background = void; background_alpha = 255;
+      palette { void = #171519; wool = (#b8b09e, #fff4db, #ffffff); dark = (#231d27, #302836, #392f40); gold = (#a79984, #e8d5b7, #fffbd8); }
+      chart barrel box { fill = wool; pattern border { paint = dark; width = 1px; edges = bottom; } roughness = 0.86; grain = soft; pattern ao { strength = 0.32; radius = 0.65u; } }
+      chart mark box { fill = gold; pattern border { paint = dark; width = 1px; edges = bottom; } roughness = 0.86; grain = soft; pattern ao { strength = 0.32; radius = 0.65u; } }
+      chart tail box { fill = dark; pattern border { paint = wool; width = 1px; edges = bottom; } roughness = 0.86; grain = soft; pattern ao { strength = 0.32; radius = 0.65u; } }
+      chart back_left box { fill = wool; pattern border { paint = dark; width = 1px; edges = bottom; } roughness = 0.86; grain = soft; pattern ao { strength = 0.32; radius = 0.65u; } }
+      chart back_left_shin box { fill = wool; pattern border { paint = dark; width = 1px; edges = bottom; } roughness = 0.86; grain = soft; pattern ao { strength = 0.32; radius = 0.65u; } }
+      chart back_left_hoof box { fill = dark; pattern border { paint = wool; width = 1px; edges = bottom; } roughness = 0.86; grain = soft; pattern ao { strength = 0.32; radius = 0.65u; } }
+      chart throat box { fill = wool; pattern border { paint = dark; width = 1px; edges = bottom; } roughness = 0.86; grain = soft; pattern ao { strength = 0.32; radius = 0.65u; } }
+      chart skull box { fill = wool; pattern border { paint = dark; width = 1px; edges = bottom; } roughness = 0.86; grain = soft; pattern ao { strength = 0.32; radius = 0.65u; } }
+      chart eye box { fill = dark; pattern border { paint = wool; width = 1px; edges = bottom; } roughness = 0.86; grain = soft; pattern ao { strength = 0.32; radius = 0.65u; } }
+      chart muzzle box { fill = dark; pattern border { paint = wool; width = 1px; edges = bottom; } roughness = 0.86; grain = soft; pattern ao { strength = 0.32; radius = 0.65u; } }
+      chart ears box { fill = dark; pattern border { paint = wool; width = 1px; edges = bottom; } roughness = 0.86; grain = soft; pattern ao { strength = 0.32; radius = 0.65u; } }
+      tone painterly;
+    }
+  }
+
+  export component Animal {
+    requires rig skeleton: rigging.QuadrupedRig;
+    requires surface skin: Pelt;
+    bind bone root to skeleton.root;
+    bind bone pelvis to skeleton.pelvis;
+    bind bone spine to skeleton.spine;
+    bind bone chest to skeleton.chest;
+    bind bone neck to skeleton.neck;
+    bind bone head to skeleton.head;
+    bind bone front_right_upper to skeleton.front_right_upper;
+    bind bone front_right_lower to skeleton.front_right_lower;
+    bind bone front_right_paw to skeleton.front_right_paw;
+    bind bone front_left_upper to skeleton.front_left_upper;
+    bind bone front_left_lower to skeleton.front_left_lower;
+    bind bone front_left_paw to skeleton.front_left_paw;
+    bind bone back_right_thigh to skeleton.back_right_thigh;
+    bind bone back_right_hock to skeleton.back_right_hock;
+    bind bone back_right_paw to skeleton.back_right_paw;
+    bind bone back_left_thigh to skeleton.back_left_thigh;
+    bind bone back_left_hock to skeleton.back_left_hock;
+    bind bone back_left_paw to skeleton.back_left_paw;
+    bind bone tail_base to skeleton.tail_base;
+    geometry {
+      bone root {
+        bone pelvis {
+          cube barrel { origin = (-5u, 7.55u, -8u); size = (10u, 10u, 17u); surface = skin.barrel; }
+          cube mark { origin = (-5.5u, 10u, -4u); size = (11u, 6u, 6u); surface = skin.mark; }
+          bone tail_base {
+            cube tail { origin = (-1u, 6u, 9u); size = (2u, 7u, 2u); pivot = (-1u, 6u, 9u); rotation = (-16deg, 0deg, 0deg); surface = skin.tail; }
+          }
+          bone back_left_thigh {
+            cube back_left { origin = (-4u, 5u, 4u); size = (3u, 3u, 3u); surface = skin.back_left; }
+            bone back_left_hock {
+              cube back_left_shin { origin = (-4u, 1u, 4u); size = (3u, 4u, 3u); pivot = (0u, 3u, 5.5u); rotation = (12deg, 0deg, 0deg); surface = skin.back_left_shin; }
+              bone back_left_paw {
+                cube back_left_hoof { origin = (-4u, 0u, 3u); size = (3u, 1u, 4u); surface = skin.back_left_hoof; }
+              }
+            }
+          }
+          bone back_right_thigh {
+            cube back_right { origin = (1u, 5u, 4u); size = (3u, 3u, 3u); surface = skin.back_left; }
+            bone back_right_hock {
+              cube back_right_shin { origin = (1u, 1u, 4u); size = (3u, 4u, 3u); pivot = (0u, 3u, 5.5u); rotation = (12deg, 0deg, 0deg); surface = skin.back_left_shin; }
+              bone back_right_paw {
+                cube back_right_hoof { origin = (1u, 0u, 3u); size = (3u, 1u, 4u); surface = skin.back_left_hoof; }
+              }
+            }
+          }
+          bone spine {
+            bone chest {
+              bone front_left_upper {
+                cube front_left { origin = (-4u, 5u, -7u); size = (3u, 3u, 3u); surface = skin.back_left; }
+                bone front_left_lower {
+                  cube front_left_shin { origin = (-4u, 1u, -7u); size = (3u, 4u, 3u); surface = skin.back_left_shin; }
+                  bone front_left_paw {
+                    cube front_left_hoof { origin = (-4u, 0u, -8u); size = (3u, 1u, 4u); surface = skin.back_left_hoof; }
+                  }
+                }
+              }
+              bone front_right_upper {
+                cube front_right { origin = (1u, 5u, -7u); size = (3u, 3u, 3u); surface = skin.back_left; }
+                bone front_right_lower {
+                  cube front_right_shin { origin = (1u, 1u, -7u); size = (3u, 4u, 3u); surface = skin.back_left_shin; }
+                  bone front_right_paw {
+                    cube front_right_hoof { origin = (1u, 0u, -8u); size = (3u, 1u, 4u); surface = skin.back_left_hoof; }
+                  }
+                }
+              }
+              bone neck {
+                cube throat { origin = (-3u, 10u, -11u); size = (6u, 6u, 5u); surface = skin.throat; }
+                bone head {
+                  cube skull { origin = (-3u, 14u, -15u); size = (6u, 6u, 7u); surface = skin.skull; }
+                  cube eye { origin = (-3.5u, 17u, -14u); size = (7u, 1u, 1u); surface = skin.eye; }
+                  cube muzzle { origin = (-3u, 13u, -17u); size = (6u, 3u, 4u); pivot = (-3u, 13u, -17u); rotation = (12deg, 0deg, 0deg); surface = skin.muzzle; }
+                  cube ears { origin = (-5u, 18u, -12u); size = (10u, 1u, 2u); pivot = (-5u, 18u, -12u); rotation = (12deg, 0deg, 0deg); surface = skin.ears; }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { syntheticNpcKit } from '../support/npckit';
 import {
   createWetShelterSampler,
   queryChunkWetExposure,
@@ -40,19 +41,22 @@ import { samplePropSkyExposure } from '../../src/export/targets/gltf/world/world
     scatterGeo,
     new THREE.MeshStandardMaterial({ name: 'world_scatter' }),
   );
-  const vehicles = new LifeVehicles([
-    {
-      id: 'v1',
-      kind: 'sedan',
-      color: 0xcc3322,
-      speedMps: 6,
-      points: [
-        [0, 0, 0],
-        [20, 0, 0],
-      ],
-      stages: ['noon'],
-    },
-  ]);
+  const vehicles = new LifeVehicles(
+    [
+      {
+        id: 'v1',
+        kind: 'sedan',
+        color: 0xcc3322,
+        speedMps: 6,
+        points: [
+          [0, 0, 0],
+          [20, 0, 0],
+        ],
+        stages: ['noon'],
+      },
+    ],
+    syntheticNpcKit(['parked_sedan']).kit,
+  );
   const vehicleMesh = vehicles.meshes[0]!;
   assert.ok(
     (vehicleMesh.material as THREE.MeshStandardMaterial).isMeshStandardMaterial,

@@ -38,6 +38,7 @@ const THREE_SPEC_MODULES: readonly string[] = [
   'ambientWire.ts',
   'ambienceWire.ts',
   'waterWire.ts',
+  'lifeModels.ts',
   'worldManifest.ts',
   'gameManifest.ts',
   'spriteAtlas.ts',

@@ -13,6 +13,7 @@ import {
   type AshfoxWorldNpcKit,
   type AshfoxWorldNpcLoader,
 } from '../../../../library/sdk/three/adapters/v185';
+import { isWorldVehicleModel } from '../../../../library/sdk/spec/lifeModels';
 import { worldNpcFile } from '../../../../library/sdk/spec/worldManifest';
 
 /** BAT rows per clip in the synthetic kit; clip `startRow` is its index times this. */
@@ -67,12 +68,38 @@ export const syntheticNpcKit = (
 ): { readonly kit: AshfoxWorldNpcKit; readonly releases: () => number } => {
   let released = 0;
   const kit: AshfoxWorldNpcKit = {
-    archetypes: new Map(
-      archetypes.map((a) => {
-        const crowd: AshfoxCrowdMeta = { ...npcCrowdMeta(), texture: worldNpcFile(a, 'bat') };
-        const batWords = new Uint16Array(crowd.width * crowd.height * 4);
-        return [a, { template: syntheticNpcTemplate(), crowd, batWords }];
+    vehicles: new Map(
+      archetypes.filter(isWorldVehicleModel).map((id) => {
+        const scene = new THREE.Group();
+        for (const emissiveMap of [null, new THREE.Texture()])
+          scene.add(
+            new THREE.Mesh(
+              new THREE.BoxGeometry(),
+              new THREE.MeshStandardMaterial({ map: new THREE.Texture(), emissiveMap }),
+            ),
+          );
+        return [id, { scene, animations: [] }];
       }),
+    ),
+    archetypes: new Map(
+      archetypes
+        .filter((id) => !isWorldVehicleModel(id))
+        .map((a) => {
+          const base = npcCrowdMeta();
+          const crowd: AshfoxCrowdMeta = {
+            ...base,
+            clips: {
+              ...base.clips,
+              peck: base.clips.idle!,
+              graze: base.clips.idle!,
+              flap: base.clips.walk!,
+              glide: base.clips.idle!,
+            },
+            texture: worldNpcFile(a, 'bat'),
+          };
+          const batWords = new Uint16Array(crowd.width * crowd.height * 4);
+          return [a, { template: syntheticNpcTemplate(), crowd, batWords }];
+        }),
     ),
     release: () => {
       released += 1;
