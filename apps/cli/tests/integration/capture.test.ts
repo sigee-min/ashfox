@@ -280,6 +280,13 @@ async function testModelSheetEncodes(browser: ChromeRenderer) {
         const prototype = HTMLCanvasElement.prototype;
         const toDataURL = prototype.toDataURL;
         const pngSizes = [];
+        const getContext = prototype.getContext;
+        const contexts = new Set();
+        prototype.getContext = function (type, ...options) {
+          const context = getContext.call(this, type, ...options);
+          if (type === 'webgl2' && context) contexts.add(context);
+          return context;
+        };
         prototype.toDataURL = function (type, ...options) {
           const data = toDataURL.call(this, type, ...options);
           if (data.startsWith('data:image/png;')) pngSizes.push([this.width, this.height]);
@@ -287,11 +294,13 @@ async function testModelSheetEncodes(browser: ChromeRenderer) {
         };
         try {
           const media = await AshfoxObserver.capture(${JSON.stringify(view)}, false);
-          return { ...media, pngSizes };
+          return { ...media, pngSizes, contexts: contexts.size };
         } finally {
+          prototype.getContext = getContext;
           prototype.toDataURL = toDataURL;
         }
-      })()`)) as { mime: string; data: string; pngSizes: number[][] };
+      })()`)) as { mime: string; data: string; pngSizes: number[][]; contexts: number };
+    assert.equal(reply.contexts, sheet === 'flipbook' ? 1 : 0, 'reuse the loaded model renderer');
     assert.deepEqual(reply.pngSizes, [[view.width, view.height]], sheet);
     assert.equal(reply.mime, 'image/png');
     png(Buffer.from(reply.data, 'base64'), view.width, view.height);

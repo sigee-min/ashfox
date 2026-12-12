@@ -5,7 +5,7 @@ import { applyCameraPreset, applySignedProjectViewPreset } from '../cameraPreset
 import { replayClipTime, STILL_FRAME_PLAN, type ReplayFramePlan } from '../capture/replayTiming';
 import { type createCaptureSurface } from '../captureSurface';
 import type { GlbModelHandle } from '../glbModel';
-import { createGroundContactShadow, fitDirectionalShadowBounds } from '../viewportEnvironment';
+import { fitDirectionalShadowBounds } from '../viewportEnvironment';
 import type { ViewOptions } from './contract';
 
 type ModelPoseTarget = Pick<GlbModelHandle, 'root' | 'poseAt'>;
@@ -137,13 +137,14 @@ export const paintModelFrames = (
 ): void => {
   const plan = replay?.plan ?? STILL_FRAME_PLAN;
   const bg = v.background === 'environment' ? 'transparent' : v.background;
-  let groundShadow: ReturnType<typeof createGroundContactShadow> | null = null;
+  let ground: THREE.Group | undefined;
   if (shouldAttachGroundShadow(v)) {
     modelHandle.poseAt(clip?.id ?? null, v.time);
-    groundShadow = createGroundContactShadow(computeRenderedSceneBounds(modelHandle.root), {
-      studioStage: v.background === 'environment',
-    });
-    surface.scene.add(groundShadow.object);
+    ground = surface.ground.place(
+      computeRenderedSceneBounds(modelHandle.root),
+      v.background === 'environment',
+    );
+    surface.scene.add(ground);
   }
   try {
     for (let i = 0; i < plan.frames; i++) {
@@ -164,9 +165,6 @@ export const paintModelFrames = (
       replay?.onFrame(plan.delaysMs[i]!);
     }
   } finally {
-    if (groundShadow) {
-      surface.scene.remove(groundShadow.object);
-      groundShadow.dispose();
-    }
+    if (ground) surface.scene.remove(ground);
   }
 };

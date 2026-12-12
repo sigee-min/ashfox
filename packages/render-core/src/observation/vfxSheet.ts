@@ -4,12 +4,7 @@ import { vfxFlipbookFrameTime, type ProjectDocument } from '@ashfox/engine-core'
 import { GifFrameRecorder } from '../capture/gifRecorder';
 import { createCaptureSurface, disposeCaptureSurface } from '../captureSurface';
 import { planReplayFrames, replayClipTime } from '../capture/replayTiming';
-import {
-  loadModelGlbScene,
-  type GlbModelHandle,
-  type ModelEquipmentInput,
-  type ModelGlbMetaOptions,
-} from '../glbModel';
+import type { GlbModelHandle } from '../glbModel';
 import { loadVfxGlbScene, type VfxGlbHandle, type VfxObservationPayload } from '../glbVfx';
 import type { StudioView, ViewOptions } from './contract';
 import {
@@ -211,44 +206,28 @@ const renderFlipbookTiles = (
   const tileView: ViewOptions = { ...v, width: tileW, height: tileH, sheet: undefined };
   for (let i = 0; i < 16; i += 1) {
     const t = (dur * i) / 16;
-    paintModelFrames(modelHandle, surface, tile.context, { ...tileView, time: t }, clip, framing);
+    if (i === 0 || clip)
+      paintModelFrames(modelHandle, surface, tile.context, { ...tileView, time: t }, clip, framing);
     sheet.context.drawImage(tile.canvas, (i % 4) * tileW, Math.floor(i / 4) * tileH);
   }
 };
 
-export const captureModelFlipbook = async (
+export const captureModelFlipbook = (
   model: ProjectDocument,
   v: StudioView,
   clip: ProjectDocument['animations'][string] | undefined,
-  equipment?: Readonly<Record<string, ModelEquipmentInput>>,
-  glbMeta?: ModelGlbMetaOptions,
-): Promise<{ mime: string; data: string }> => {
-  const tileW = Math.max(16, Math.floor(v.width / 4));
-  const tileH = Math.max(16, Math.floor(v.height / 4));
+  modelHandle: GlbModelHandle,
+  surface: ReturnType<typeof createCaptureSurface>,
+): { mime: string; data: string } => {
+  const { width: tileW, height: tileH } = surface;
   const sheet = createCanvas2d(tileW * 4, tileH * 4);
   const bg = v.background === 'environment' ? 'transparent' : v.background;
   fillBackground(sheet.context, sheet.canvas.width, sheet.canvas.height, bg);
-  const modelHandle = await loadModelGlbScene(model, {
-    showSkeleton: v.skeleton,
-    showTextures: v.textures,
-    showWireframe: v.wireframe,
-    glbMeta,
-    equipment,
-  });
-  const surface = createCaptureSurface({
-    width: tileW,
-    height: tileH,
-    cameraMode: 'perspective',
-    studio: v.studio,
-    forward: model.settings.forward,
-  });
   try {
     surface.scene.add(modelHandle.root);
     renderFlipbookTiles(model, modelHandle, surface, sheet, v, clip, tileW, tileH);
     return { mime: 'image/png', data: sheet.canvas.toDataURL('image/png').split(',')[1]! };
   } finally {
     surface.scene.remove(modelHandle.root);
-    modelHandle.dispose();
-    disposeCaptureSurface(surface);
   }
 };

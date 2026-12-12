@@ -7,7 +7,12 @@ import {
   type DeclaredAssetKind,
   type ProjectDocument,
 } from '@ashfox/engine-core';
-import { createCaptureSurface, disposeCaptureSurface } from '../captureSurface';
+import {
+  type CaptureDimensions,
+  createCaptureSurface,
+  disposeCaptureSurface,
+  resetCaptureView,
+} from '../captureSurface';
 import { GifFrameRecorder } from '../capture/gifRecorder';
 import { renderBuildGif } from '../capture/renderBuildGif';
 import {
@@ -15,7 +20,12 @@ import {
   requestedReplayFrameCount,
   STILL_FRAME_PLAN,
 } from '../capture/replayTiming';
-import { loadModelGlbScene, type ModelEquipmentInput, type ModelGlbMetaOptions } from '../glbModel';
+import {
+  compileModelGlbScene,
+  type GlbModelHandle,
+  type ModelEquipmentInput,
+  type ModelGlbMetaOptions,
+} from '../glbModel';
 import type { StructureObservationPayload } from '../glbStruct';
 import type { VfxObservationPayload } from '../glbVfx';
 import { WorldObservationRenderer } from '../worldRender';
@@ -48,6 +58,8 @@ export const load = (payload: Payload): void => {
     worldRenderer?.dispose();
     worldRenderer = undefined;
   }
+  idleModel?.dispose();
+  idleModel = undefined;
   loaded = payload;
 };
 
@@ -162,15 +174,93 @@ const drawTileBadge = (
   ctx.fillText(label, x + 6 + padX, y + 15);
 };
 
+const createModelSession = async (
+  model: ProjectDocument,
+  v: StudioView,
+  size: CaptureDimensions,
+  payload: Payload,
+) => {
+  const load = await compileModelGlbScene(model, { glbMeta: payload.glbMeta });
+  const surface = createCaptureSurface({
+    ...size,
+    cameraMode: 'perspective',
+    studio: v.studio,
+    forward: model.settings.forward,
+  });
+  const models = new Map<string, GlbModelHandle>();
+  return {
+    surface,
+    async acquire(view: StudioView) {
+      const key = JSON.stringify([view.skeleton, view.textures, view.wireframe]);
+      const hit = models.get(key);
+      if (hit) return hit;
+      const handle = await load({
+        showSkeleton: view.skeleton,
+        showTextures: view.textures,
+        showWireframe: view.wireframe,
+        equipment: payload.equipment,
+      });
+      models.set(key, handle);
+      return handle;
+    },
+    dispose() {
+      for (const handle of models.values()) handle.dispose();
+      disposeCaptureSurface(surface);
+    },
+  };
+};
+
+type ModelSession = Awaited<ReturnType<typeof createModelSession>>;
+let idleModel: ModelSession | undefined;
+
+// One idle session belongs to the current payload. Concurrent captures borrow
+// independent surfaces and a stale or failed capture never returns to the cache.
+const withModelSession = async (
+  model: ProjectDocument,
+  v: StudioView,
+  size: CaptureDimensions,
+  render: (session: ModelSession) => Promise<{ mime: string; data: string }>,
+) => {
+  const payload = loaded;
+  const cached = idleModel;
+  idleModel = undefined;
+  const session = cached ?? (await createModelSession(model, v, size, payload));
+  try {
+    if (cached) resetCaptureView(session.surface, size);
+    const result = await render(session);
+    if (payload === loaded && !idleModel) idleModel = session;
+    return result;
+  } finally {
+    if (idleModel !== session) session.dispose();
+  }
+};
+
+const captureModelSheet = (
+  model: ProjectDocument,
+  v: StudioView,
+  clip: ProjectDocument['animations'][string] | undefined,
+) => {
+  const count = v.sheet === 'flipbook' ? 4 : 2;
+  const size = {
+    width: Math.max(16, Math.floor(v.width / count)),
+    height: Math.max(16, Math.floor(v.height / count)),
+  };
+  return withModelSession(model, v, size, async (session) =>
+    v.sheet === 'flipbook'
+      ? captureModelFlipbook(model, v, clip, await session.acquire(v), session.surface)
+      : captureSheet(model, v, clip, session),
+  );
+};
+
 const renderSheetTile = async (
   model: ProjectDocument,
   v: StudioView,
   clip: ProjectDocument['animations'][string] | undefined,
-  surface: ReturnType<typeof createCaptureSurface>,
   tileCanvas: ReturnType<typeof createCanvas2d>,
   spec: SheetTileSpec,
-  equipment?: Readonly<Record<string, ModelEquipmentInput>>,
+  models: ModelSession,
 ): Promise<void> => {
+  const { surface } = models;
   const tv: StudioView = {
     ...v,
     width: tileCanvas.canvas.width,
@@ -182,20 +272,13 @@ const renderSheetTile = async (
     skeleton: spec.skeleton ?? v.skeleton,
     sheet: undefined,
   };
-  const modelHandle = await loadModelGlbScene(model, {
-    showSkeleton: tv.skeleton,
-    showTextures: tv.textures,
-    showWireframe: tv.wireframe,
-    glbMeta: loaded.glbMeta,
-    equipment,
-  });
+  const modelHandle = await models.acquire(tv);
   surface.scene.add(modelHandle.root);
   try {
     const framing = computeTargetFraming(model, modelHandle, surface, tv, false, clip);
     paintModelFrames(modelHandle, surface, tileCanvas.context, tv, clip, framing);
   } finally {
     surface.scene.remove(modelHandle.root);
-    modelHandle.dispose();
   }
 };
 
@@ -203,10 +286,10 @@ const captureSheet = async (
   model: ProjectDocument,
   v: StudioView,
   clip: ProjectDocument['animations'][string] | undefined,
-  equipment?: Readonly<Record<string, ModelEquipmentInput>>,
+  models: ModelSession,
 ): Promise<{ mime: string; data: string }> => {
-  const tileW = Math.max(16, Math.floor(v.width / 2));
-  const tileH = Math.max(16, Math.floor(v.height / 2));
+  const { surface } = models;
+  const { width: tileW, height: tileH } = surface;
   const sheetCanvas = createCanvas2d(v.width, v.height);
   fillBackground(
     sheetCanvas.context,
@@ -214,33 +297,22 @@ const captureSheet = async (
     v.height,
     v.background === 'environment' ? 'transparent' : v.background,
   );
-  const surface = createCaptureSurface({
-    width: tileW,
-    height: tileH,
-    cameraMode: 'perspective',
-    studio: v.studio,
-    forward: model.settings.forward,
-  });
   const tileCanvas = createCanvas2d(tileW, tileH);
-  try {
-    const sheetTiles =
-      v.sheet === 'turnaround' || v.sheet === 'inspect'
-        ? SHEET_TILES[v.sheet]
-        : SHEET_TILES.turnaround;
-    for (const [idx, spec] of sheetTiles.entries()) {
-      await renderSheetTile(model, v, clip, surface, tileCanvas, spec, equipment);
-      const dx = (idx % 2) * tileW;
-      const dy = Math.floor(idx / 2) * tileH;
-      sheetCanvas.context.drawImage(tileCanvas.canvas, dx, dy);
-      drawTileBadge(sheetCanvas.context, dx, dy, spec.label);
-    }
-    sheetCanvas.context.fillStyle = '#16191f';
-    sheetCanvas.context.fillRect(tileW - 1, 0, 2, v.height);
-    sheetCanvas.context.fillRect(0, tileH - 1, v.width, 2);
-    return { mime: 'image/png', data: sheetCanvas.canvas.toDataURL('image/png').split(',')[1] };
-  } finally {
-    disposeCaptureSurface(surface);
+  const sheetTiles =
+    v.sheet === 'turnaround' || v.sheet === 'inspect'
+      ? SHEET_TILES[v.sheet]
+      : SHEET_TILES.turnaround;
+  for (const [idx, spec] of sheetTiles.entries()) {
+    await renderSheetTile(model, v, clip, tileCanvas, spec, models);
+    const dx = (idx % 2) * tileW;
+    const dy = Math.floor(idx / 2) * tileH;
+    sheetCanvas.context.drawImage(tileCanvas.canvas, dx, dy);
+    drawTileBadge(sheetCanvas.context, dx, dy, spec.label);
   }
+  sheetCanvas.context.fillStyle = '#16191f';
+  sheetCanvas.context.fillRect(tileW - 1, 0, 2, v.height);
+  sheetCanvas.context.fillRect(0, tileH - 1, v.width, 2);
+  return { mime: 'image/png', data: sheetCanvas.canvas.toDataURL('image/png').split(',')[1] };
 };
 
 const resolveValidatedClip = (
@@ -260,7 +332,6 @@ const captureModelMedia = async (
   model: NonNullable<typeof loaded.document>,
   v: StudioView,
   replay: boolean,
-  equipment?: Readonly<Record<string, ModelEquipmentInput>>,
 ): Promise<{ mime: string; data: string }> => {
   if (v.mode === 'build') {
     if (!replay) {
@@ -270,9 +341,7 @@ const captureModelMedia = async (
     return captureBuildReplay(model, v);
   }
   const clip = resolveValidatedClip(model, v);
-  if (!replay && v.sheet === 'flipbook')
-    return captureModelFlipbook(model, v, clip, equipment, loaded.glbMeta);
-  if (!replay && v.sheet !== undefined) return captureSheet(model, v, clip, equipment);
+  if (!replay && v.sheet !== undefined) return captureModelSheet(model, v, clip);
   const durationSeconds = v.duration ?? clip?.durationSeconds ?? 3;
   const frames = replay
     ? requestedReplayFrameCount(durationSeconds, v.fps)
@@ -280,38 +349,27 @@ const captureModelMedia = async (
   if (frames > 300 || frames * v.width * v.height > 100000000)
     throw new Error('Replay exceeds 300 frames or 100 million pixels');
   const plan = replay ? planReplayFrames(durationSeconds, v.fps) : undefined;
-  const modelHandle = await loadModelGlbScene(model, {
-    showSkeleton: v.skeleton,
-    showTextures: v.textures,
-    showWireframe: v.wireframe,
-    glbMeta: loaded.glbMeta,
-    equipment,
-  });
-  const surface = createCaptureSurface({
-    width: v.width,
-    height: v.height,
-    cameraMode: 'perspective',
-    studio: v.studio,
-    forward: model.settings.forward,
-  });
-  const output = createCanvas2d(v.width, v.height);
-  try {
-    surface.scene.add(modelHandle.root);
-    const framing = computeTargetFraming(model, modelHandle, surface, v, replay, clip);
-    if (plan) {
-      const recorder = new GifFrameRecorder({ width: v.width, height: v.height });
-      paintModelFrames(modelHandle, surface, output.context, v, clip, framing, {
-        plan,
-        onFrame: (delayMs) => recorder.addFrame(output.context, delayMs),
-      });
-      return { mime: 'image/gif', data: encodeBase64Bytes(recorder.finish()) };
+  return withModelSession(model, v, { width: v.width, height: v.height }, async (session) => {
+    const modelHandle = await session.acquire(v);
+    const { surface } = session;
+    const output = createCanvas2d(v.width, v.height);
+    try {
+      surface.scene.add(modelHandle.root);
+      const framing = computeTargetFraming(model, modelHandle, surface, v, replay, clip);
+      if (plan) {
+        const recorder = new GifFrameRecorder({ width: v.width, height: v.height });
+        paintModelFrames(modelHandle, surface, output.context, v, clip, framing, {
+          plan,
+          onFrame: (delayMs) => recorder.addFrame(output.context, delayMs),
+        });
+        return { mime: 'image/gif', data: encodeBase64Bytes(recorder.finish()) };
+      }
+      paintModelFrames(modelHandle, surface, output.context, v, clip, framing);
+      return { mime: 'image/png', data: output.canvas.toDataURL('image/png').split(',')[1] };
+    } finally {
+      surface.scene.remove(modelHandle.root);
     }
-    paintModelFrames(modelHandle, surface, output.context, v, clip, framing);
-    return { mime: 'image/png', data: output.canvas.toDataURL('image/png').split(',')[1] };
-  } finally {
-    modelHandle.dispose();
-    disposeCaptureSurface(surface);
-  }
+  });
 };
 
 const loadedAssetKind = (): DeclaredAssetKind => {
@@ -343,5 +401,5 @@ export const capture = async (
       : captureStructureObservation(loaded.structure, view);
   }
   if (loaded.vfx) return captureVfxMedia(loaded.vfx, view, replay);
-  return captureModelMedia(loaded.document!, view, replay, loaded.equipment);
+  return captureModelMedia(loaded.document!, view, replay);
 };

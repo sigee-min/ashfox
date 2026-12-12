@@ -6,6 +6,7 @@ import type { CameraMode } from './cameraPresets';
 import { applyCameraPreset } from './cameraPresets';
 import {
   createStudioEnvironment,
+  createGroundContactShadow,
   type StudioOptions,
   type StudioEnvironment,
 } from './viewportEnvironment';
@@ -36,6 +37,7 @@ export interface CaptureSurface extends CaptureDimensions {
   camera: THREE.PerspectiveCamera;
   renderCanvas: HTMLCanvasElement;
   environment: StudioEnvironment;
+  readonly ground: ReturnType<typeof createCaptureGround>;
   forward: ProjectForwardDirection;
 }
 
@@ -55,14 +57,56 @@ const createRenderer = (
   return renderer;
 };
 
+const captureCamera = (options: Omit<CaptureSurfaceOptions, 'studio'>) => {
+  const camera = new THREE.PerspectiveCamera(42, options.width / options.height, 0.05, 300);
+  const forward = options.forward ?? 'north';
+  applyCameraPreset(camera, options.cameraMode, undefined, forward);
+
+  return camera;
+};
+
+// A fresh camera resets focus and exposure while retaining the mounted look.
+export const resetCaptureView = (surface: CaptureSurface, dimensions: CaptureDimensions) => {
+  const { width, height } = dimensions;
+  if (surface.width !== width || surface.height !== height) {
+    surface.renderer.setSize(width, height, false);
+    surface.width = width;
+    surface.height = height;
+  }
+  surface.camera = captureCamera({
+    ...dimensions,
+    forward: surface.forward,
+    cameraMode: 'perspective',
+  });
+};
+
+const createCaptureGround = () => {
+  let shadow: ReturnType<typeof createGroundContactShadow> | undefined;
+  let stage: boolean | undefined;
+  return {
+    place(bounds: THREE.Box3, studioStage: boolean) {
+      if (!shadow || stage !== studioStage) {
+        shadow?.dispose();
+        shadow = createGroundContactShadow(bounds, { studioStage });
+        stage = studioStage;
+      } else {
+        shadow.update(bounds);
+      }
+      return shadow.object;
+    },
+    dispose() {
+      shadow?.dispose();
+    },
+  };
+};
+
 export const createCaptureSurface = (options: CaptureSurfaceOptions): CaptureSurface => {
   const renderCanvas = window.document.createElement('canvas');
   const renderer = createRenderer(renderCanvas, options);
   const scene = new THREE.Scene();
 
-  const camera = new THREE.PerspectiveCamera(42, options.width / options.height, 0.05, 300);
+  const camera = captureCamera(options);
   const forward = options.forward ?? 'north';
-  applyCameraPreset(camera, options.cameraMode, undefined, forward);
 
   let environment: StudioEnvironment;
   try {
@@ -78,6 +122,7 @@ export const createCaptureSurface = (options: CaptureSurfaceOptions): CaptureSur
     renderCanvas,
     forward,
     environment,
+    ground: createCaptureGround(),
     width: options.width,
     height: options.height,
   };
@@ -105,6 +150,7 @@ export const renderCaptureSurface = (surface: CaptureSurface): void => {
 };
 
 export const disposeCaptureSurface = (surface: CaptureSurface): void => {
+  surface.ground.dispose();
   surface.environment.dispose();
   surface.renderer.dispose();
 };

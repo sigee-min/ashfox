@@ -187,87 +187,93 @@ const createRadialDiscTexture = (stops: readonly (readonly [number, string])[]):
   return texture;
 };
 
-const addRadialDiscMesh = (
-  group: THREE.Group,
-  disposables: { dispose: () => void }[],
-  radius: number,
-  y: number,
-  cx: number,
-  cz: number,
-  stops: readonly (readonly [number, string])[],
-): void => {
-  const texture = createRadialDiscTexture(stops);
-  const geometry = new THREE.CircleGeometry(radius, 48);
-  const material = new THREE.MeshBasicMaterial({
-    map: texture,
+const radialDiscMaterial = (stops: readonly (readonly [number, string])[]) =>
+  new THREE.MeshBasicMaterial({
+    map: createRadialDiscTexture(stops),
     transparent: true,
     depthWrite: false,
     toneMapped: false,
   });
-  const mesh = new THREE.Mesh(geometry, material);
+
+const groundLayer = (
+  group: THREE.Group,
+  material: THREE.MeshBasicMaterial | THREE.ShadowMaterial,
+  geometry: (footprint: number) => THREE.BufferGeometry,
+  offset: number,
+) => {
+  const mesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
   mesh.rotation.x = -Math.PI / 2;
-  mesh.position.set(cx, y, cz);
-  mesh.castShadow = false;
-  mesh.receiveShadow = false;
+  mesh.receiveShadow = material instanceof THREE.ShadowMaterial;
   group.add(mesh);
-  disposables.push(texture, geometry, material);
+  let previous = 0;
+  return {
+    update(center: THREE.Vector3, y: number, footprint: number) {
+      mesh.position.set(center.x, y + offset, center.z);
+      // Keep the original vertex rounding. Scaling a unit mesh changes edge pixels.
+      if (previous === footprint) return;
+      mesh.geometry.dispose();
+      mesh.geometry = geometry(footprint);
+      previous = footprint;
+    },
+    dispose() {
+      mesh.geometry.dispose();
+      if (material instanceof THREE.MeshBasicMaterial) material.map?.dispose();
+      material.dispose();
+    },
+  };
 };
 
-interface GroundContactShadow {
-  readonly object: THREE.Group;
-  readonly dispose: () => void;
-}
-
-const createShadowReceiver = (center: THREE.Vector3, groundY: number, footprint: number) => {
-  const shadowGeometry = new THREE.PlaneGeometry(footprint * 3.2, footprint * 3.2);
-  const shadowMaterial = new THREE.ShadowMaterial({
-    color: '#05080d',
-    opacity: 0.36,
-    depthWrite: false,
-  });
-  const shadowMesh = new THREE.Mesh(shadowGeometry, shadowMaterial);
-  shadowMesh.rotation.x = -Math.PI / 2;
-  shadowMesh.position.set(center.x, groundY, center.z);
-  shadowMesh.receiveShadow = true;
-  shadowMesh.castShadow = false;
-  return shadowMesh;
-};
-
-/** Creates a subtle contact shadow receiver + optional studio floor disc beneath bounds.min.y. */
-export const createGroundContactShadow = (
-  bounds: THREE.Box3,
-  options?: { readonly studioStage?: boolean },
-): GroundContactShadow => {
-  const object = new THREE.Group();
-  object.name = 'ashfoxGroundContactShadow';
-  if (bounds.isEmpty()) return { object, dispose: () => {} };
-  const center = bounds.getCenter(new THREE.Vector3());
-  const size = bounds.getSize(new THREE.Vector3());
-  const footprint = Math.max(size.x, size.z, 1.5);
-  const groundY = bounds.min.y >= -0.08 && bounds.min.y <= 0.08 ? -0.002 : bounds.min.y - 0.003;
-  const disposables: { dispose: () => void }[] = [];
-
-  if (options?.studioStage) {
-    addRadialDiscMesh(object, disposables, footprint * 1.6, groundY - 0.001, center.x, center.z, [
+const groundLayers = (group: THREE.Group, stage: boolean) => {
+  const layers = [];
+  if (stage) {
+    const floor = radialDiscMaterial([
       [0, 'rgba(46, 54, 68, 0.55)'],
       [0.55, 'rgba(34, 41, 52, 0.24)'],
       [1, 'rgba(23, 27, 32, 0)'],
     ]);
+    layers.push(
+      groundLayer(group, floor, (size) => new THREE.CircleGeometry(size * 1.6, 48), -0.001),
+    );
   }
-  addRadialDiscMesh(object, disposables, footprint * 0.72, groundY + 0.001, center.x, center.z, [
+  const contact = radialDiscMaterial([
     [0, 'rgba(5, 8, 13, 0.34)'],
     [0.55, 'rgba(5, 8, 13, 0.14)'],
     [1, 'rgba(5, 8, 13, 0)'],
   ]);
+  layers.push(
+    groundLayer(group, contact, (size) => new THREE.CircleGeometry(size * 0.72, 48), 0.001),
+  );
+  const receiver = new THREE.ShadowMaterial({ color: '#05080d', opacity: 0.36, depthWrite: false });
+  layers.push(
+    groundLayer(group, receiver, (size) => new THREE.PlaneGeometry(size * 3.2, size * 3.2), 0),
+  );
+  return layers;
+};
 
-  const shadowMesh = createShadowReceiver(center, groundY, footprint);
-  object.add(shadowMesh);
-  disposables.push(shadowMesh.geometry, shadowMesh.material);
-
+/** Keep shadow programs and radial textures alive as the subject changes pose. */
+export const createGroundContactShadow = (
+  bounds: THREE.Box3,
+  options?: { readonly studioStage?: boolean },
+) => {
+  const object = new THREE.Group();
+  object.name = 'ashfoxGroundContactShadow';
+  let layers: ReturnType<typeof groundLayers> | undefined;
+  const update = (box: THREE.Box3) => {
+    object.visible = !box.isEmpty();
+    if (!object.visible) return;
+    layers ??= groundLayers(object, options?.studioStage ?? false);
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const footprint = Math.max(size.x, size.z, 1.5);
+    const y = box.min.y >= -0.08 && box.min.y <= 0.08 ? -0.002 : box.min.y - 0.003;
+    for (const layer of layers) layer.update(center, y, footprint);
+  };
+  update(bounds);
   return {
     object,
-    dispose: () => {
-      for (const item of disposables) item.dispose();
+    update,
+    dispose() {
+      for (const layer of layers ?? []) layer.dispose();
     },
   };
 };
