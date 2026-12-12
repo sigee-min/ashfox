@@ -1,5 +1,6 @@
 import { canonicalJsonString } from '../../canonicalJson';
-import { readSealedAssetProjectAuthority } from '../../commands/workspace/open';
+import { isOpenedAssetProject } from '../../commands/workspace/open';
+import { isFullyFrozen } from '../../immutable';
 import type { ProjectDocument } from '../../model';
 import { compileAssetWorkspaceEntry } from '../../compiler/program/asset/compile';
 import { compiledModelToProjectDocument } from '../../project/create';
@@ -14,7 +15,7 @@ export interface AssetProjectSnapshot {
   readonly buildDigest: string;
 }
 
-const immutableSnapshots = new WeakMap<AssetProject, AssetProjectSnapshot>();
+const projectSnapshots = new WeakMap<AssetProject, AssetProjectSnapshot>();
 
 // A shallow freeze is insufficient: mutable descendants and accessors must
 // continue through authority validation on every export.
@@ -78,36 +79,30 @@ const validatedProjectSnapshot = (
   });
 };
 
-const sealedAuthoritySnapshot = (project: AssetProject): AssetProjectSnapshot | undefined => {
-  const sealed = readSealedAssetProjectAuthority(project);
-  if (
-    sealed === undefined ||
-    sealed.project !== project ||
-    !Object.isFrozen(project) ||
-    project.document !== sealed.document ||
-    project.build !== sealed.build
-  ) {
-    return undefined;
-  }
-  const snapshot = Object.freeze({
+const sealedAuthoritySnapshot = (sealed: AssetProject): AssetProjectSnapshot =>
+  Object.freeze({
     document: sealed.document,
     build: sealed.build,
     documentDigest: sha256Digest(canonicalJsonString(sealed.document)),
     buildDigest: sha256Digest(canonicalJsonString(sealed.build)),
   });
-  immutableSnapshots.set(project, snapshot);
-  return snapshot;
-};
 
 /** Copies the exact runtime project authorities before export work begins. */
 export const snapshotAssetProject = (project: AssetProject): AssetProjectSnapshot => {
   if (project === null || typeof project !== 'object') {
     throw new TypeError('Asset export requires one project authority.');
   }
-  const cached = immutableSnapshots.get(project);
-  if (cached !== undefined) return cached;
-  const sealed = sealedAuthoritySnapshot(project);
-  if (sealed !== undefined) return sealed;
+  const cached = projectSnapshots.get(project);
+  const opened = isOpenedAssetProject(project);
+  if (cached && (!opened || isFullyFrozen(project))) return cached;
+  const immutable = opened ? isFullyFrozen(project) : hasImmutableAuthority(project);
+  const snapshot =
+    opened && immutable ? sealedAuthoritySnapshot(project) : copyProjectSnapshot(project, cached);
+  if (opened || immutable) projectSnapshots.set(project, snapshot);
+  return snapshot;
+};
+
+const hasImmutableAuthority = (project: AssetProject): boolean => {
   const ownAuthority = [
     'id',
     'revision',
@@ -118,7 +113,13 @@ export const snapshotAssetProject = (project: AssetProject): AssetProjectSnapsho
     'build',
     'document',
   ].every((key) => Object.prototype.hasOwnProperty.call(project, key));
-  const immutable = ownAuthority && isImmutableData(project);
+  return ownAuthority && isImmutableData(project);
+};
+
+const copyProjectSnapshot = (
+  project: AssetProject,
+  cached: AssetProjectSnapshot | undefined,
+): AssetProjectSnapshot => {
   const build = snapshotExportData(
     project.build,
     'project.build',
@@ -129,7 +130,14 @@ export const snapshotAssetProject = (project: AssetProject): AssetProjectSnapsho
     'project.document',
     'Project export document snapshot failed.',
   );
-  const snapshot = validatedProjectSnapshot(project, document, build);
-  if (immutable) immutableSnapshots.set(project, snapshot);
-  return snapshot;
+  // Preserve PNG cache identity only while both detached copies match the validated digest.
+  // A consumer can also write through a native view in the previous snapshot.
+  if (
+    cached &&
+    sha256Digest(canonicalJsonString(document)) === cached.documentDigest &&
+    sha256Digest(canonicalJsonString(cached.document)) === cached.documentDigest
+  ) {
+    return cached;
+  }
+  return validatedProjectSnapshot(project, document, build);
 };
