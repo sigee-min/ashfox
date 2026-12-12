@@ -15,7 +15,9 @@
 {"asset":"bunting_short","grip":{"frame":null,"alignment":[],"baked":[]}}
 {"asset":"bus_shelter","grip":{"frame":null,"alignment":[],"baked":[]}}
 {"asset":"cafe_table_set","grip":{"frame":null,"alignment":[],"baked":[]}}
+{"asset":"chicken","grip":{"frame":null,"alignment":[],"baked":[]}}
 {"asset":"coin_pouch","grip":{"frame":null,"alignment":[],"baked":[]}}
+{"asset":"cow","grip":{"frame":null,"alignment":[],"baked":[]}}
 {"asset":"crop_grain","grip":{"frame":null,"alignment":[],"baked":[]}}
 {"asset":"crop_greens","grip":{"frame":null,"alignment":[],"baked":[]}}
 {"asset":"crossbow_mercenary","grip":{"frame":{"rule":"weapon","id":"weapon","primary":false,"stance":["crossbow_idle","biped_idle","crossbow_aim"],"axis":[0,0,-1],"origin":[5.5,10.5,-0.5],"jointRotation":[0,0,0,1],"frame":null,"ports":[]},"alignment":[],"baked":[]}}
@@ -25,6 +27,7 @@
 {"asset":"dwarf_bombardier","grip":{"frame":{"rule":"weapon","id":"weapon","primary":false,"stance":["biped_idle"],"axis":[0,0,-1],"origin":[8.6,5.75,-1.1],"jointRotation":[0,0,0,1],"frame":null,"ports":[]},"alignment":[],"baked":[]}}
 {"asset":"eave_lantern","grip":{"frame":null,"alignment":[],"baked":[]}}
 {"asset":"farm_crate","grip":{"frame":null,"alignment":[],"baked":[]}}
+{"asset":"flock_bird","grip":{"frame":null,"alignment":[],"baked":[]}}
 {"asset":"flower_trough","grip":{"frame":null,"alignment":[],"baked":[]}}
 {"asset":"fox_scout","grip":{"frame":null,"alignment":[],"baked":[]}}
 {"asset":"gelatin_slime","grip":{"frame":null,"alignment":[],"baked":[]}}
@@ -108,6 +111,7 @@
 {"asset":"satchel_bomb","grip":{"frame":{"rule":"grip","id":"root","primary":false,"stance":[],"axis":null,"origin":[0,0,0],"jointRotation":[0,0,0,1],"ports":[]},"alignment":[],"baked":[]}}
 {"asset":"sellsword_board","grip":{"frame":null,"alignment":[],"baked":[]}}
 {"asset":"sellsword_footman","grip":{"frame":{"rule":"weapon","id":"weapon","primary":false,"stance":["biped_guard_break","idle"],"axis":[0,0,-1],"origin":[5.5,10.5,-0.5],"jointRotation":[0,0,0,1],"frame":null,"ports":[]},"alignment":[],"baked":[]}}
+{"asset":"sheep","grip":{"frame":null,"alignment":[],"baked":[]}}
 {"asset":"shop_awning","grip":{"frame":null,"alignment":[],"baked":[]}}
 {"asset":"short_bow","grip":{"frame":{"rule":"HandGrip","id":"root","primary":false,"stance":[],"axis":null,"origin":[0,0,0],"jointRotation":[0,0,0,1],"frame":{"id":"grip","contract":"HandGrip","jointId":"root","origin":[0,0,0],"xAxis":[1,0,0],"upAxis":[0,1,0],"zAxis":[0,0,1]},"ports":[]},"alignment":[],"baked":[]}}
 {"asset":"siege_brazier","grip":{"frame":null,"alignment":[],"baked":[]}}
@@ -131,6 +135,7 @@
 {"asset":"traffic_signal","grip":{"frame":null,"alignment":[],"baked":[]}}
 {"asset":"treasure_chest","grip":{"frame":null,"alignment":[],"baked":[]}}
 {"asset":"trunk_club","grip":{"frame":{"rule":"grip","id":"root","primary":true,"stance":[],"axis":[0,0,-1],"origin":[0,0,0],"jointRotation":[0,0,0,1],"ports":[]},"alignment":[],"baked":[]}}
+{"asset":"urban_taxi","grip":{"frame":null,"alignment":[],"baked":[]}}
 {"asset":"urban_trash_bin","grip":{"frame":null,"alignment":[],"baked":[]}}
 {"asset":"utility_pole","grip":{"frame":null,"alignment":[],"baked":[]}}
 {"asset":"utility_wire","grip":{"frame":null,"alignment":[],"baked":[]}}
