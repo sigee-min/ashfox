@@ -10,7 +10,7 @@ import {
   unpackWorldFromBuffer,
 } from '../../../../packages/asset-build/src/node/worldShared';
 import { resolveWorldStructures } from '../../../../packages/engine-core/src/compiler/directory/world';
-import { resolveLook } from '../../../../packages/engine-core/src/compiler/world/atmoLook';
+import { resolveLook } from '../../../../packages/engine-core/src/compiler/look/resolve';
 import {
   assertBundlesBitIdentical,
   MULTI_CHUNK_WORLD,

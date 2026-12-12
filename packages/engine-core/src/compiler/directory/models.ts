@@ -2,7 +2,7 @@ import type { ResolvedCamera } from '../../../../../library/sdk/spec/camera';
 import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
 import { createCameraResolver, type CameraResolver } from '../camera/resolve';
 import { attachPreviewCameras, resolveCameraViews } from '../camera/views';
-import { resolveLook } from '../world/atmoLook';
+import { resolveLook } from '../look/resolve';
 import { CAMERA_STD_MODULE, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import {

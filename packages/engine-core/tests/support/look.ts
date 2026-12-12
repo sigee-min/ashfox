@@ -11,7 +11,7 @@ import {
   resolveWorldAmbient,
   type ResolvedWorldAmbient,
 } from '../../src/compiler/world/ambientDesign';
-import { resolveLook } from '../../src/compiler/world/atmoLook';
+import { resolveLook } from '../../src/compiler/look/resolve';
 import {
   resolveWorldWaterModule,
   type ResolvedWorldWaterLibrary,

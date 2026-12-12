@@ -16,7 +16,7 @@ import type { CardinalFacing, StructureSourceUnit } from '../../project/structur
 import { parseWorldSource, type WorldSourceUnit } from '../../project/world';
 import { resolveWorldAmbience } from '../world/ambienceDesign';
 import { resolveWorldAmbient } from '../world/ambientDesign';
-import { resolveLook } from '../world/atmoLook';
+import { resolveLook } from '../look/resolve';
 import { resolveWorldWaterModule } from '../world/waterLook';
 import { isWorldStampKitAlias } from '../../project/world/contract';
 import { failWorldImport } from '../../project/world/parseSpec';

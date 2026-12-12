@@ -13,7 +13,7 @@ import {
   compiledModelToProjectDocument,
   parseGlbContainer,
 } from '../../src';
-import { resolveLook } from '../../src/compiler/world/atmoLook';
+import { resolveLook } from '../../src/compiler/look/resolve';
 import type { GltfDocument } from '../../src/export/targets/gltf/contract';
 import { withLookExtras } from '../../src/export/targets/gltf/lookExtras';
 import { parseAssetSource } from '../../src/project/program/asset/parse';
@@ -312,7 +312,7 @@ const testSingleParserAndResolver = (): void => {
     if (/\bresolveWorldLook\b/u.test(text)) legacy.push(rel);
   }
   assert.deepEqual(parsers, ['project/directory/lookDecl.ts']);
-  assert.deepEqual(resolvers, ['compiler/world/atmoLook.ts']);
+  assert.deepEqual(resolvers, ['compiler/look/resolve.ts']);
   assert.deepEqual(legacy, []);
 };
 
