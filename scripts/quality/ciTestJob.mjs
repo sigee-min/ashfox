@@ -2,7 +2,9 @@ import { readPlan } from './ciContract.mjs';
 import { startJobTrace } from './ciRuntimeTrace.mjs';
 import { readPoolSubjects } from './ciInventory.mjs';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { readShardTimings, formatReport } from './ciTimings.mjs';
+import timing from '../tests/unitTimings.js';
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -132,23 +134,15 @@ const runPhases = async (phases, shard) => {
   return results;
 };
 
-const parseArgs = (argv) => {
-  const options = { plan: '', job: 0, timingsDir: '' };
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-    if (arg === '--plan') options.plan = argv[++i] ?? '';
-    else if (arg === '--job') options.job = Number(argv[++i]);
-    else if (arg === '--timings-dir') options.timingsDir = argv[++i] ?? '';
-    else throw new Error(`Unexpected argument: ${arg}`);
-  }
-  if (!options.plan || !Number.isInteger(options.job) || options.job < 1 || !options.timingsDir) {
-    throw new Error('Usage: ciTestJob.mjs --plan <test-plan.json> --job <k> --timings-dir <dir>');
-  }
-  return options;
-};
-
 const main = async () => {
-  const options = parseArgs(process.argv.slice(2));
+  const { SHARD, RUNNER_TEMP, ASHFOX_CI_PLAN } = process.env;
+  if (process.argv.length !== 2 || !ASHFOX_CI_PLAN || !RUNNER_TEMP || !/^\d+$/.test(SHARD))
+    throw new Error('Missing planned test environment');
+  const options = {
+    plan: ASHFOX_CI_PLAN,
+    job: Number(SHARD),
+    timingsDir: path.join(RUNNER_TEMP, 'ashfox-timings'),
+  };
   const plan = readPlan(options.plan);
   const job = plan.jobs[options.job - 1];
   if (!job) throw new Error(`${options.plan}: no tests job ${options.job}`);
@@ -181,6 +175,14 @@ const main = async () => {
     console.log(`${result.ok ? 'ok  ' : 'FAIL'} ${result.slot} (${result.detail})`);
   }
   if (finishTrace) finishTrace(results);
+  if (process.env.GITHUB_STEP_SUMMARY && plan.tier === 'standard') {
+    const report = formatReport(
+      readShardTimings(options.timingsDir),
+      plan.jobs,
+      timing.readTimingManifest(process.env.ASHFOX_CI_TIMINGS),
+    );
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, report);
+  }
   if (results.some((result) => !result.ok)) process.exitCode = 1;
 };
 

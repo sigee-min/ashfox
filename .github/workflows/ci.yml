@@ -131,6 +131,7 @@ jobs:
     timeout-minutes: 20
     env:
       SHARD: 1
+      ASHFOX_CI_PLAN: ci-plan/test-plan.json
       ROW: ${{ toJSON(fromJSON(needs.prepare.outputs.matrix).include[0]) }}
       ASHFOX_CI_PLAN_DIGEST: ${{ needs.prepare.outputs.plan_digest }}
     steps: &test-steps
@@ -171,9 +172,7 @@ jobs:
           ASHFOX_CI_TIMINGS: ${{ github.workspace }}/ci-plan/ci-test-timings.json
           ASHFOX_TRACE_PR_HEAD: ${{ needs.prepare.outputs.runtime_trace == 'true' && github.event.pull_request.head.sha || '' }}
         if: fromJSON(env.ROW).tests
-        run: |
-          node scripts/quality/ciTestJob.mjs --plan ci-plan/test-plan.json \
-            --job ${{ env.SHARD }} --timings-dir "$RUNNER_TEMP/ashfox-timings"
+        run: node scripts/quality/ciTestJob.mjs
       # Check every timing record against the unit budget before failing (#516, #522).
       - name: Enforce test unit budget
         if: fromJSON(env.ROW).tests
@@ -196,11 +195,6 @@ jobs:
         run: |
           node scripts/quality/ciTimings.mjs merge "$RUNNER_TEMP/ashfox-timings" \
             --base ci-plan/ci-test-timings.json --out "$RUNNER_TEMP/ashfox-telemetry/telemetry.json"
-      - name: Report predicted and observed test load
-        if: fromJSON(env.ROW).tests
-        run: |
-          node scripts/quality/ciTimings.mjs report "$RUNNER_TEMP/ashfox-timings" \
-            --plan ci-plan/test-plan.json >> "$GITHUB_STEP_SUMMARY"
       - name: Upload shard telemetry
         if: env.CI_ON_MAIN_PUSH == 'true'
         uses: actions/upload-artifact@v7.0.1
@@ -211,8 +205,6 @@ jobs:
           retention-days: 14
       - uses: ./.github/actions/ci-delivery
         if: fromJSON(env.ROW).site || fromJSON(env.ROW).docs
-        env:
-          ASHFOX_CI_PLAN: ci-plan/test-plan.json
       - if: ${{ !cancelled() }}
         run: node scripts/quality/ciCpuMeter.mjs report "tests (${{ env.SHARD }})"
 
@@ -234,6 +226,7 @@ jobs:
     timeout-minutes: 20
     env:
       SHARD: 2
+      ASHFOX_CI_PLAN: ci-plan/test-plan.json
       ROW: ${{ toJSON(fromJSON(needs.prepare.outputs.matrix).include[1]) }}
       ASHFOX_CI_PLAN_DIGEST: ${{ needs.prepare.outputs.plan_digest }}
     steps: *test-steps
@@ -246,6 +239,7 @@ jobs:
     timeout-minutes: 20
     env:
       SHARD: 3
+      ASHFOX_CI_PLAN: ci-plan/test-plan.json
       ROW: ${{ toJSON(fromJSON(needs.prepare.outputs.matrix).include[2]) }}
       ASHFOX_CI_PLAN_DIGEST: ${{ needs.prepare.outputs.plan_digest }}
     steps: *test-steps
@@ -273,7 +267,7 @@ jobs:
     steps:
       - name: Bundle the validated runtime trace slices
         id: trace-archive
-        if: ${{ !cancelled() && needs.prepare.outputs.runtime_trace == 'true' }}
+        if: ${{ !cancelled() && needs.tests1.result == 'success' && needs.tests2.result == 'success' && needs.tests3.result == 'success' && needs.prepare.outputs.runtime_trace == 'true' }}
         uses: actions/upload-artifact/merge@v7.0.1
         with:
           name: ci-runtime-trace-full-${{ github.sha }}-a${{ github.run_attempt }}

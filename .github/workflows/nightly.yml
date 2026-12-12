@@ -49,8 +49,10 @@ jobs:
       - run: npm run build:cli
       - run: bash .github/scripts/native-wire.sh "${{ matrix.shard }}"
       - run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
-      - run: node scripts/quality/ciTestJob.mjs --plan ci-plan/test-plan.json --job ${{ matrix.shard }} --timings-dir "$RUNNER_TEMP/ashfox-timings"
+      - run: node scripts/quality/ciTestJob.mjs
         env:
+          ASHFOX_CI_PLAN: ci-plan/test-plan.json
+          SHARD: ${{ matrix.shard }}
           ASHFOX_CI_HEAD_SHA: ${{ github.sha }}
           ASHFOX_CI_PLAN_DIGEST: ${{ needs.inventory.outputs.digest }}
 

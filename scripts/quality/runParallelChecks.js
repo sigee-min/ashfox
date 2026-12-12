@@ -52,7 +52,14 @@ const doc = (s) => ({
   prefixes: ['docs/skills/ashfox/'],
   files: [...q(s), TS_REGISTER],
 });
-const sdk = (s = '') => ({ tracks: ['engine'], files: [...SDK_FILES, ...(s ? q(s) : [])] });
+const sdk = (s = '') => ({
+  prefixes: [
+    'packages/library/sdk/',
+    'packages/engine-core/src/sdk/',
+    'packages/engine-core/src/export/targets/gltf/',
+  ],
+  files: [...SDK_FILES, ...(s ? q(s) : [])],
+});
 const resolvePrettierArgs = (baseArgs) => (env) => {
   const raw = env.ASHFOX_CI_STATIC_TASKS;
   if (!raw || raw === 'all' || env.ASHFOX_CI_PRETTIER_ALL === 'true') return baseArgs;
@@ -249,20 +256,17 @@ const SITE_CHECKS = [
   node('public:test', 'scripts/public/test.js', { needs: ['public:build'] }),
 ].map((task) => ({ ...task, needs: ['site:build', ...(task.needs ?? [])], inputs: t('site') }));
 
-/** Site build and checks; runs in parallel test shard 1 when the `site` track is active. */
 const SITE = Object.freeze([
   DOCS_BUILD_TASK,
   node('site:build', 'apps/site/scripts/build.mjs', { needs: ['docs:build'], inputs: t('site') }),
   ...SITE_CHECKS,
 ]);
 
-/** Docs delivery verification; runs in parallel test shard 2 when the `docs` track is active. */
 const DOCS = Object.freeze([
   DOCS_BUILD_TASK,
   node('docs:test', 'scripts/docs/test.js', { needs: ['docs:build'], inputs: t('docs') }),
 ]);
 
-/** Fast static gates in one pool; site and docs delivery run in parallel test shards. */
 const STATIC = Object.freeze(
   [
     ...BASE_GROUPS.deadcode,

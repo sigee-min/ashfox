@@ -323,7 +323,7 @@ const qualityNeeds = /^ {2}quality:\n(?: {4}.*\n)*? {4}needs:\n((?: {6}- .*\n)+)
 assert.ok(qualityNeeds, 'ci.yml quality gate must list needs');
 const needed = qualityNeeds[1].split('\n').map((line) => line.replace(/^ *- /, '').trim());
 assert.deepEqual(needed.filter(Boolean), ['prepare', 'products', 'tests1', 'tests2', 'tests3']);
-assert.match(workflow, /ciTestJob\.mjs --plan ci-plan\/test-plan\.json/);
+assert.match(workflow, /run: node scripts\/quality\/ciTestJob\.mjs/);
 // The budget reads the whole timings directory so no record hides behind another (#522).
 assert.match(workflow, /ciTimings\.mjs budget "\$RUNNER_TEMP\/ashfox-timings"/);
 assert.doesNotMatch(workflow, /for record in .*ashfox-timings/);

@@ -32,6 +32,8 @@ const FULL_FALLBACK_PREFIXES = Object.freeze([
   '.github/',
   'scripts/config/',
   'scripts/tests/',
+  'packages/asset-build/src/entries/',
+  'packages/asset-build/src/node/domainEntries.ts',
   'scripts/quality/ci',
   'scripts/quality/module',
   'scripts/quality/classifyCiChanges',
@@ -49,6 +51,7 @@ const PRODUCTS_QUALITY_FILES = new Set([
   'scripts/quality/products.js',
   'scripts/quality/products.test.js',
   'scripts/quality/productSubset.js',
+  'scripts/quality/productSlice.js',
   'scripts/quality/gltfGate.js',
   'scripts/quality/moduleGraph.js',
   'scripts/tests/tsRegister.js',
@@ -234,6 +237,21 @@ const matchesTaskInputs = (task, normalized, flags) => {
   return (inputs.patterns ?? []).some((pattern) => normalized.some((file) => pattern.test(file)));
 };
 
+export const selectStaticTasks = (normalized, flags) => {
+  const byName = new Map(GROUPS.static.map((task) => [task.name, task]));
+  const selected = new Set(
+    GROUPS.static
+      .filter((task) => matchesTaskInputs(task, normalized, flags))
+      .map((task) => task.name),
+  );
+  for (const name of selected) {
+    for (const need of byName.get(name)?.needs ?? []) selected.add(need);
+  }
+  const staticTasks = GROUPS.static
+    .filter((task) => selected.has(task.name))
+    .map((task) => task.name);
+  return staticTasks;
+};
 const classifyNormalized = (normalized) => {
   if (normalized.some((file) => !file)) {
     return { flags: { ...ALL_CI_FLAGS }, staticTasks: 'all', prettierAll: true };
@@ -254,17 +272,7 @@ const classifyNormalized = (normalized) => {
     }
   }
   const byName = new Map(GROUPS.static.map((task) => [task.name, task]));
-  const selected = new Set(
-    GROUPS.static
-      .filter((task) => matchesTaskInputs(task, normalized, flags))
-      .map((task) => task.name),
-  );
-  for (const name of selected) {
-    for (const need of byName.get(name)?.needs ?? []) selected.add(need);
-  }
-  const staticTasks = GROUPS.static
-    .filter((task) => selected.has(task.name))
-    .map((task) => task.name);
+  const staticTasks = selectStaticTasks(normalized, flags);
   // Prettier's exact inputs change its configuration, so they require full formatting.
   const prettierAll = normalized.some((file) => byName.get('prettier').inputs.files.includes(file));
   return { flags, staticTasks, prettierAll };

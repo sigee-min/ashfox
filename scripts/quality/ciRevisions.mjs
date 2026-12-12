@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { buildTestClosureIndex } from './ciTestClosure.mjs';
-import { classifyStaticTasks, ALL_CI_FLAGS } from './classifyCiChanges.mjs';
+import { selectStaticTasks, classifyStaticTasks, ALL_CI_FLAGS } from './classifyCiChanges.mjs';
 
 const git = (args, root) =>
   execFileSync('git', args, {
@@ -39,23 +39,27 @@ const baseOverlay = ({ changedFiles, base }, root) => {
   const files = changedFiles.filter((f) =>
     /\.(?:[cm]?[jt]sx?|ashfox|ashfoxworkspace|json|glsl)$/.test(f),
   );
-  if (!files.length) return new Map();
   const existing = new Set(git(['ls-tree', '-r', '-z', '--name-only', base], root).split('\0'));
-  return new Map(
+  const overlay = new Map(
     files.map((file) => [
       path.resolve(root, file),
       existing.has(file) ? git(['show', base + ':' + file], root) : null,
     ]),
   );
+  return { overlay, repoFiles: [...existing].filter(Boolean) };
 };
 
 export const revisionGraphs = (input, root) => {
-  const overlay = baseOverlay(input, root);
+  const { overlay, repoFiles } = baseOverlay(input, root);
   const head = buildTestClosureIndex(root);
   const indexes = [head];
-  if (overlay.size) indexes.push({ ...buildTestClosureIndex(root, new Map(), overlay), overlay });
+  indexes.push({
+    ...(overlay.size ? buildTestClosureIndex(root, new Map(), overlay) : head),
+    overlay,
+    repoFiles,
+  });
   for (const index of indexes) {
-    const unresolved = input.changedFiles.find((file) => index.unresolved.has(file));
+    const unresolved = index.unresolved.values().next().value;
     if (unresolved) throw new Error('Unresolved dependency in ' + unresolved);
   }
   return indexes;
@@ -80,7 +84,8 @@ export const resolveScope = (input, graph, productScope) => {
     return { scope: fullScope(input, 'global or unknown input') };
   try {
     const { flags } = classified;
-    const indexes = flags.engine || flags.cli ? graph() : undefined;
+    const indexes =
+      flags.engine || flags.cli || flags.products || flags.sound ? graph() : undefined;
     const bundled = indexes?.some((index) => changedFiles.some((file) => index.cliFiles.has(file)));
     const products = flags.products ? productScope(changedFiles, indexes) : null;
     if (products?.reason === 'unprovable-closure') throw new Error('Unresolved product graph');
@@ -90,6 +95,7 @@ export const resolveScope = (input, graph, productScope) => {
       flags.docs = false;
       flags.site = false;
     }
+    classified.staticTasks = selectStaticTasks(changedFiles, flags);
     const reason = changedFiles.length
       ? 'changed inputs and reverse dependencies'
       : 'verified empty diff';

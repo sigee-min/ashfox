@@ -37,7 +37,6 @@ const USAGE = [
   '  budget <timings-dir|record.json...>          check units using ASHFOX_CI_EVENT and ASHFOX_CI_CHANGED_FILES',
   '  merge <timings-dir> [--base <f>] [--out <f>] refresh the timing manifest from main shard timings',
   '  overlay <telemetry.json> --out <file>        overlay cached telemetry onto tracked seed timings',
-  '  report <timings-dir> --plan <file>           predictions, per-unit deviations, test wall and CPU',
 ].join('\n');
 
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
@@ -368,13 +367,6 @@ const main = (argv) => {
       // The tests job has already downloaded the overlaid manifest used by the merge command.
       manifest: readTimingManifest(),
     });
-  }
-  if (command === 'report' && target) {
-    const { plan } = parseFlags(rest);
-    if (!plan) throw new Error(USAGE);
-    return process.stdout.write(
-      formatReport(readShardTimings(target), readJson(plan).jobs, readTimingManifest()),
-    );
   }
   if (command === 'merge' && target) return mergeCommand(target, parseFlags(rest));
   if (command === 'overlay' && target) {

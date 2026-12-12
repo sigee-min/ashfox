@@ -162,6 +162,10 @@ export const planAffectedJobs = (
         ...selection.selectedUnits.filter((unit) => unit.kind !== 'engine'),
       ]
     : selection.selectedUnits;
+  // A resolved consumer across owners takes precedence over a coarse track hint.
+  if (changedFiles !== null && closureIndex) {
+    for (const unit of affected) eligibleFlags[TRACK_OF_KIND[unit.kind]] = true;
+  }
   const jobs = packTestJobs(units, eligibleFlags, volatileUnits, plan, affected);
   for (const kind of Object.keys(TRACK_OF_KIND)) {
     const expected = affected

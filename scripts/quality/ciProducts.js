@@ -29,7 +29,8 @@ const previousSnapshot = (snapshot, overlay) => {
   const files = new Map(snapshot.files.map((file) => [file.path, file]));
   for (const [absolute, source] of overlay) {
     const rel = path.relative(ROOT, absolute).replaceAll(path.sep, '/');
-    if (!rel.endsWith('.ashfox')) continue;
+    if (!rel.endsWith('.ashfox') || !/^(docs\/showcase|packages\/library\/std)\//.test(rel))
+      continue;
     const logical = rel.startsWith('packages/library/std/')
       ? rel.slice('packages/'.length)
       : rel.slice('docs/showcase/'.length);
@@ -87,6 +88,7 @@ const productInputs = (indexes, snapshot = readProductSnapshot()) => {
         root: ROOT,
         snapshot: previousSnapshot(snapshot, base.overlay),
         runtime: base.graphIndex.runtime,
+        repoFiles: base.repoFiles,
       });
       scope = unionProducts(current, selectProductScope(changed, previous), closures);
     }

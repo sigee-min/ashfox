@@ -80,14 +80,7 @@ export const buildTestClosureIndex = (
 ) => {
   const cfg = ts.readConfigFile(path.join(root, 'tsconfig.json'), ts.sys.readFile);
   const compilerOptions = ts.parseJsonConfigFileContent(cfg.config, ts.sys, root).options;
-  const dirs = [
-    'packages',
-    'apps',
-    'scripts/shared',
-    'scripts/tests',
-    'scripts/release',
-    'scripts/quality/manifest',
-  ].map((d) => path.join(root, d));
+  const dirs = ['packages', 'apps', 'scripts'].map((d) => path.join(root, d));
   const graphIndex = loadModuleClosureIndex(dirs, root, compilerOptions, overlay);
   const { sources } = graphIndex;
   const loadModule = (fromFile, specifier) => {

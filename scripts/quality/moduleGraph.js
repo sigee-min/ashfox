@@ -27,7 +27,7 @@ const importSpecifiers = (source, file = 'module.ts', includeTypes = false) => {
 
 const resolveImport = (fromFile, specifier, knownFiles, compilerOptions, cache) => {
   if (specifier.startsWith('.')) {
-    const base = path.resolve(path.dirname(fromFile), specifier);
+    const base = path.resolve(path.dirname(fromFile), specifier.split(/[?#]/)[0]);
     const local = [
       base,
       `${base}.ts`,
@@ -76,6 +76,10 @@ const dependencyGraph = (
         const runtime = runtimeTarget(file, specifier);
         if (sourceSet.has(runtime)) targets.add(runtime);
         else if (!knownFiles.has(runtime)) graph.unresolved.add(file);
+      }
+      if (specifier === '@ashfox/cli/dist/ashfox.cjs') {
+        const entry = path.join(rootDir, 'apps/cli/src/main.ts');
+        return knownFiles.has(entry) ? entry : null;
       }
       const result = resolveImport(file, specifier, knownFiles, compilerOptions, cache);
       const target = result && path.resolve(result.resolvedFileName);
@@ -154,6 +158,10 @@ const createModuleClosureIndex = ({
   const knownFiles = new Set([...files, ...assetFiles]);
   const cache = ts.createModuleResolutionCache(rootDir, (fileName) => fileName, compilerOptions);
   const resolveSource = (file, specifier) => {
+    if (specifier === '@ashfox/cli/dist/ashfox.cjs') {
+      const entry = path.join(rootDir, 'apps/cli/src/main.ts');
+      return knownFiles.has(entry) ? entry : null;
+    }
     const result = resolveImport(file, specifier, knownFiles, compilerOptions, cache);
     const target = result && path.resolve(result.resolvedFileName);
     return knownFiles.has(target) ? target : null;
@@ -315,12 +323,14 @@ const affectedEffectfulModules = (index, changedFiles, baseSources = new Map()) 
 const loadModuleClosureIndex = (roots, rootDir, compilerOptions, overlay = new Map()) => {
   const options = {
     extensions: ['.ts', '.tsx', '.glsl', '.json', '.js', '.mjs', '.cjs'],
-    ignoredDirs: ['dist', 'node_modules', 'build', '.ashfox', '.ashfox-cache'],
+    ignoredDirs: ['dist', 'node_modules', '.ashfox', '.ashfox-cache'],
   };
   const assetFiles = roots.flatMap((root) =>
     fs.existsSync(root) ? collectDirectoryFiles(root, options).map((entry) => entry.fullPath) : [],
   );
   const inventory = new Set(assetFiles);
+  const manifest = path.join(rootDir, 'package.json');
+  if (fs.existsSync(manifest)) inventory.add(manifest);
   for (const [file, source] of overlay) {
     if (source === null) inventory.delete(file);
     else inventory.add(file);

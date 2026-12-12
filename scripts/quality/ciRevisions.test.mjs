@@ -70,8 +70,18 @@ try {
     assert.equal(selected.reasons['engine:' + a], 'base ' + old);
     assert.equal(selected.reasons['engine:' + b], 'head ' + next);
   }
+  rmSync(path.join(root, next));
+  const removed = commit();
+  assert.throws(
+    () => revisionGraphs({ base: head, head: removed, changedFiles: [next] }, root),
+    /Unresolved dependency in packages\/example\/b.test/,
+  );
   assert.throws(() => revisions({ ...env, ASHFOX_CI_HEAD_SHA: base }, root), /Stale/);
-  assert.equal(revisions({ ...env, ASHFOX_CI_BASE_SHA: '0'.repeat(40) }, root).changedFiles, null);
+  assert.equal(
+    revisions({ ...env, ASHFOX_CI_HEAD_SHA: removed, ASHFOX_CI_BASE_SHA: '0'.repeat(40) }, root)
+      .changedFiles,
+    null,
+  );
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

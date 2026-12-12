@@ -89,7 +89,7 @@ const testWorkflow = () => {
   assertWorkflowGuards(workflow);
   const jobs = new Map(jobBlocks(workflow).map(({ id, text }) => [id, text]));
   assert.equal(jobs.has('static'), false);
-  const tests = jobs.get('tests');
+  const tests = jobs.get('tests1');
   assert.equal(tests.match(/uses: actions\/checkout@/g)?.length, 1);
   assert.doesNotMatch(tests, /trace-head|npm ci|ciRuntimeTrace\.mjs --shard/);
   assert.match(jobs.get('prepare'), /runtime_trace: .*steps\.plan\.outputs\.runtime_trace/);
@@ -98,10 +98,11 @@ const testWorkflow = () => {
     /ASHFOX_TRACE_PR_HEAD: .*runtime_trace == 'true'.*github\.event\.pull_request\.head\.sha/,
   );
   assert.match(tests, /steps\.units\.outcome == 'failure'/);
-  assert.match(tests, /name: ci-runtime-trace-part-.*github\.sha.*matrix\.shard/);
+  assert.match(tests, /name: ci-runtime-trace-part-.*github\.sha.*env\.SHARD/);
   assert.match(tests, /overwrite: true\n +if-no-files-found: error/);
   const quality = jobs.get('quality');
-  assert.match(quality, /needs\.tests\.result == 'success'/);
+  for (const n of [1, 2, 3])
+    assert.ok(quality.includes('needs.tests' + n + ".result == 'success'"));
   assert.match(quality, /name: ci-runtime-trace-full-.*github\.sha.*github\.run_attempt/);
   assert.match(quality, /pattern: ci-runtime-trace-part-.*github\.sha.*-\*/);
   assert.match(quality, /separate-directories: true/);
@@ -351,30 +352,21 @@ const testPlannedTrace = () => {
     selection: { included: jobs.flatMap((job) => job.engine.map((id) => 'engine:' + id)).sort() },
   };
   writeFileSync(plan, JSON.stringify(execution));
-  const output = execFileSync(
-    process.execPath,
-    [
-      'scripts/quality/ciTestJob.mjs',
-      '--plan',
-      plan,
-      '--job',
-      '1',
-      '--timings-dir',
-      path.join(scratch, 'timings'),
-    ],
-    {
-      cwd: root,
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        GITHUB_SHA: mergeSha,
-        ASHFOX_TRACE_PR_HEAD: prHeadSha,
-        ASHFOX_CI_HEAD_SHA: prHeadSha,
-        ASHFOX_CI_BASE_SHA: '',
-        ASHFOX_CI_PLAN_DIGEST: planDigest(execution),
-      },
+  const output = execFileSync(process.execPath, ['scripts/quality/ciTestJob.mjs'], {
+    cwd: root,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      ASHFOX_CI_PLAN: plan,
+      SHARD: '1',
+      RUNNER_TEMP: scratch,
+      GITHUB_SHA: mergeSha,
+      ASHFOX_TRACE_PR_HEAD: prHeadSha,
+      ASHFOX_CI_HEAD_SHA: prHeadSha,
+      ASHFOX_CI_BASE_SHA: '',
+      ASHFOX_CI_PLAN_DIGEST: planDigest(execution),
     },
-  );
+  });
   assert.equal(output.match(/engine-core tests ok/g)?.length, 1);
   const dir = path.join(scratch, 'ashfox-runtime-trace');
   const traceFile = path.join(dir, 'runtime-trace.json');

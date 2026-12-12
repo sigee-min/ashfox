@@ -375,7 +375,7 @@ try {
     selected(plan([`${engine}/package.json`]), 'engine'),
     [a, b, dyn, unknown].sort(),
   );
-  assert.deepEqual(selected(plan([leaf], { ...NONE, engine: true }), 'cli'), []);
+  assert.deepEqual(selected(plan([leaf], { ...NONE, engine: true }), 'cli'), [cliDirect]);
   assert.deepEqual(plan(null, NONE).summary.selectedByKind, { engine: 6, cli: 1, capture: 1 });
   // Literal require.resolve() is a dependency when used as a subprocess preload.
   const subprocess = test('subprocess');
