@@ -1,6 +1,7 @@
-import { readMaskShapes } from '../syntax/mask';
+import { readMask, readMaskShapes } from '../syntax/mask';
 import type { ProgramTextureDecl, ProgramTextureStatement } from '../syntax/contract';
-import { parseProgramTextureStatement, type ProgramTextureReader } from '../syntax/texture';
+import { parseProgramTextureStatement } from '../syntax/texture';
+import type { ProgramTextureReader } from '../syntax/shared';
 import { docsHint, formatDidYouMean } from '../../source/suggest';
 import type {
   AssetMaskDecl,
@@ -23,6 +24,9 @@ import {
 } from './parserSupport';
 
 const textureReader = (reader: AssetReader): ProgramTextureReader => ({
+  mask() {
+    return readMask(this);
+  },
   qualified: () => reader.qualified('Expected mask name.'),
   current: () => reader.current(),
   take: () => reader.take(),

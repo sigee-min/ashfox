@@ -1,10 +1,9 @@
-import { readMask } from './mask';
+import type { ProgramTextureReader } from './shared';
 import { freeze } from '../../../immutable';
 import { docsHint, formatDidYouMean } from '../../source/suggest';
 import type { SourceSpan } from '../../source/contract';
 import type {
   ProgramChartStatement,
-  ProgramExpr,
   ProgramProperty,
   ProgramTextureChart,
   ProgramTextureChartFace,
@@ -25,24 +24,6 @@ type ChartScope = 'chart' | 'face';
 
 const join = (left: SourceSpan, right: SourceSpan): SourceSpan =>
   Object.freeze({ start: left.start, end: right.end });
-
-export interface ProgramTextureReader {
-  readonly qualified: () => import('../asset/baseTypes').AssetQualifiedName;
-  readonly current: () => Token;
-  readonly take: () => Token;
-  readonly checkWord: (value: string) => boolean;
-  readonly expect: (value: string, message: string) => Token;
-  readonly fail: (code: string, message: string, token?: Token, hint?: string) => void;
-  readonly abort: () => never;
-  readonly name: (message?: string) => string;
-  readonly word: (message: string) => string;
-  readonly expression: () => ProgramExpr;
-  readonly finish: () => void;
-  readonly finishEnd: () => SourceSpan;
-  readonly block: <T>(read: () => T) => T[];
-  readonly blockEnd: () => SourceSpan;
-  readonly property: (scope: string) => ProgramProperty;
-}
 
 const invalidProperty = (
   reader: ProgramTextureReader,
@@ -400,7 +381,7 @@ const chartStatement = (
   }
   if (reader.checkWord('mask')) {
     if (scope === 'face') reader.fail('program.invalid-scope', 'Masks belong to flat charts.');
-    return readMask(reader);
+    return reader.mask();
   }
   return chartProperty(reader, scope);
 };

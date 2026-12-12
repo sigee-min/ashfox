@@ -8,8 +8,7 @@ import { freeze, deepFreeze } from '../../../immutable';
 import type { MaskPrimitive, Point } from '../../../textures/shape/contract';
 import { readShape } from '../../../textures/shape/readShape';
 import { SpriteInputError } from '../../sprite/contract';
-import type { ProgramExpr, ProgramTextureMask } from './contract';
-import type { ProgramTextureReader as Reader } from './texture';
+import type { ProgramExpr, ProgramTextureMask, ProgramTextureReader as Reader } from './shared';
 
 const invalid = (reader: Reader, message: string): never => {
   reader.fail('program.invalid-mask', message);
