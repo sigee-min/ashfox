@@ -271,6 +271,7 @@
       "packages/engine-core/tests/program/lodstructures1.test.ts": 74416,
       "packages/engine-core/tests/program/lodstructures2.test.ts": 83010,
       "packages/engine-core/tests/program/lodsubblocks.test.ts": 345,
+      "packages/engine-core/tests/program/lookdecimal.test.ts": 3000,
       "packages/engine-core/tests/program/lookwire.test.ts": 3000,
       "packages/engine-core/tests/program/math.test.ts": 9,
       "packages/engine-core/tests/program/meshorigin.test.ts": 1415,
