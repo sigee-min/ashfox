@@ -119,71 +119,78 @@ export const lowerCurveSpec = (
   return params.length > 0 ? freeze({ kind, params: freeze(params) }) : freeze({ kind });
 };
 
-const pickWaveArg = (
-  named: Map<string, ProgramExpr>,
-  positional: readonly ProgramExpr[],
-  name: string,
-  idx: number,
-): ProgramExpr | undefined => named.get(name) ?? positional[idx];
+const WAVE_PARAMETERS = {
+  breath: ['period', 'inhale'],
+  flap: ['period', 'down_ratio', 'com_lift'],
+  simplex: ['freq', 'amp', 'seed', 'period'],
+} as const satisfies Record<WaveKind, readonly string[]>;
 
-const buildBreathFlapWave = (
+type WaveParameter = (typeof WAVE_PARAMETERS)[WaveKind][number];
+
+const bindWaveArgs = (
   context: AssemblyContext,
   state: AssemblyState,
-  kind: 'breath' | 'flap',
-  named: Map<string, ProgramExpr>,
-  positional: readonly ProgramExpr[],
+  kind: WaveKind,
+  args: AssetWaveBindingDecl['args'],
+): ReadonlyMap<WaveParameter, ProgramExpr> | null => {
+  const parameters: readonly WaveParameter[] = WAVE_PARAMETERS[kind];
+  const bound = new Map<WaveParameter, ProgramExpr>();
+  let positional = 0;
+  for (const arg of args) {
+    const name =
+      arg.name === null
+        ? parameters[positional++]
+        : parameters.find((parameter) => parameter === arg.name);
+    if (name === undefined) {
+      const message =
+        arg.name === null
+          ? `Too many positional arguments for ${kind}. Expected at most ${parameters.length}.`
+          : `Unknown ${kind} argument "${arg.name}". Expected one of ${parameters.join(', ')}.`;
+      context.issue(state.path, arg.span, 'asset.invalid-property', message);
+    } else if (bound.has(name)) {
+      context.issue(
+        state.path,
+        arg.span,
+        'asset.duplicate-property',
+        `Duplicate ${kind} argument "${name}".`,
+      );
+    } else {
+      bound.set(name, arg.value);
+    }
+  }
+  return bound.size === args.length ? bound : null;
+};
+
+const lowerWave = (
+  context: AssemblyContext,
+  state: AssemblyState,
+  kind: WaveKind,
+  property: AssetWaveBindingDecl['property'],
+  args: ReadonlyMap<WaveParameter, ProgramExpr>,
 ): WaveSpec => {
+  const scalar = (name: WaveParameter, type: AssetValueType) => {
+    const expr = args.get(name);
+    return expr && evalScalar(context, state, expr, type);
+  };
+  const period = scalar('period', 'second');
   if (kind === 'breath') {
-    const periodExpr = pickWaveArg(named, positional, 'period', 0);
-    const inhaleExpr = pickWaveArg(named, positional, 'inhale', 1);
+    return freeze({ kind, period: period ?? 2.5, inhale: scalar('inhale', 'ratio') ?? 0.42 });
+  }
+  if (kind === 'flap') {
+    const comLiftAmp = scalar('com_lift', 'unit');
     return freeze({
-      kind: 'breath',
-      period: periodExpr ? (evalScalar(context, state, periodExpr, 'second') ?? 2.5) : 2.5,
-      inhale: inhaleExpr ? (evalScalar(context, state, inhaleExpr, 'ratio') ?? 0.42) : 0.42,
+      kind,
+      period: period ?? 0.42,
+      downRatio: scalar('down_ratio', 'ratio') ?? 0.38,
+      ...(comLiftAmp != null ? { comLiftAmp } : {}),
     });
   }
-  const periodExpr = pickWaveArg(named, positional, 'period', 0);
-  const downExpr = pickWaveArg(named, positional, 'down_ratio', 1);
-  const liftExpr = pickWaveArg(named, positional, 'com_lift', 2);
-  const comLiftAmp = liftExpr
-    ? (evalScalar(context, state, liftExpr, 'unit') ?? undefined)
-    : undefined;
   return freeze({
-    kind: 'flap',
-    period: periodExpr ? (evalScalar(context, state, periodExpr, 'second') ?? 0.42) : 0.42,
-    downRatio: downExpr ? (evalScalar(context, state, downExpr, 'ratio') ?? 0.38) : 0.38,
-    ...(comLiftAmp !== undefined ? { comLiftAmp } : {}),
-  });
-};
-
-const collectWaveArgs = (args: AssetWaveBindingDecl['args']) => {
-  const named = new Map<string, ProgramExpr>();
-  const positional: ProgramExpr[] = [];
-  for (const arg of args) {
-    if (arg.name !== null) named.set(arg.name, arg.value);
-    else positional.push(arg.value);
-  }
-  return { named, positional };
-};
-
-const buildSimplexWave = (
-  context: AssemblyContext,
-  state: AssemblyState,
-  property: AssetWaveBindingDecl['property'],
-  named: Map<string, ProgramExpr>,
-  positional: readonly ProgramExpr[],
-): WaveSpec => {
-  const freqExpr = pickWaveArg(named, positional, 'freq', 0);
-  const ampExpr = pickWaveArg(named, positional, 'amp', 1);
-  const seedExpr = pickWaveArg(named, positional, 'seed', 2);
-  const periodExpr = pickWaveArg(named, positional, 'period', 3);
-  const ampType: AssetValueType = property === 'position' ? 'unit' : 'degree';
-  return freeze({
-    kind: 'simplex',
-    period: periodExpr ? (evalScalar(context, state, periodExpr, 'second') ?? 1) : 1,
-    freq: freqExpr ? (evalScalar(context, state, freqExpr, 'ratio') ?? 1.5) : 1.5,
-    amp: ampExpr ? (evalScalar(context, state, ampExpr, ampType) ?? 1) : 1,
-    seed: seedExpr ? (evalScalar(context, state, seedExpr, 'integer') ?? 1) : 1,
+    kind,
+    period: period ?? 1,
+    freq: scalar('freq', 'ratio') ?? 1.5,
+    amp: scalar('amp', property === 'position' ? 'unit' : 'degree') ?? 1,
+    seed: scalar('seed', 'integer') ?? 1,
   });
 };
 
@@ -204,11 +211,9 @@ const buildWaveSpec = (
     return null;
   }
   const kind = rawKind as WaveKind;
-  const { named, positional } = collectWaveArgs(decl.args);
-  const spec =
-    kind === 'breath' || kind === 'flap'
-      ? buildBreathFlapWave(context, state, kind, named, positional)
-      : buildSimplexWave(context, state, decl.property, named, positional);
+  const args = bindWaveArgs(context, state, kind, decl.args);
+  if (!args) return null;
+  const spec = lowerWave(context, state, kind, decl.property, args);
   return { spec, scale: scaleFallback };
 };
 
