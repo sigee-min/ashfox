@@ -104,12 +104,8 @@ const readCompilerOptions = (repoRoot, configName = 'tsconfig.json') => {
   return ts.parseJsonConfigFileContent(read.config, ts.sys, path.dirname(configPath)).options;
 };
 
-const loadModuleGraph = (roots, repoRoot, sharedFiles = []) => {
-  const compilerOptions = readCompilerOptions(repoRoot);
-  const files = collectTypeScriptFiles(roots);
-  const sources = new Map(files.map((file) => [file, fs.readFileSync(file, 'utf8')]));
-  return dependencyGraph(files, sources, compilerOptions, sharedFiles);
-};
+const loadModuleGraph = (roots, repoRoot) =>
+  loadModuleClosureIndex(roots, repoRoot, readCompilerOptions(repoRoot)).runtime;
 
 /** Returns all files reachable from `entryFiles` in `graph`, or `null` when any reached dependency is unprovable. */
 const reachableFiles = (graph, entryFiles) => {
@@ -119,7 +115,7 @@ const reachableFiles = (graph, entryFiles) => {
   const stack = [...entries];
   while (stack.length > 0) {
     const current = stack.pop();
-    if (graph.unresolved.has(current)) return null;
+    if (!graph.has(current) || graph.unresolved.has(current)) return null;
     for (const next of graph.get(current)) {
       if (visited.has(next)) continue;
       visited.add(next);
@@ -163,25 +159,39 @@ const createModuleClosureIndex = ({
     return knownFiles.has(target) ? target : null;
   };
   const modules = new Map();
+  // Product entries bind their own workers. Type-only and late-bound worker edges
+  // still belong to the test graph, but do not pull world code into every bundle.
+  const runtime = Object.assign(new Map(), { unresolved: new Set() });
   for (const file of files) {
     const source = sources.get(file);
     if (typeof source !== 'string') continue;
     let unresolved = false;
     let canLaunchDescendant = false;
-    const resolve = (specifier) => {
+    const targets = new Set();
+    const resolve = (specifier, staticLoad = true) => {
       canLaunchDescendant ||= /^(?:node:)?(?:child_process|worker_threads)$/.test(specifier);
       const target = resolveSource(file, specifier);
       if (!target && (specifier.startsWith('.') || specifier.startsWith('@ashfox/')))
         unresolved = true;
+      if (staticLoad && target && sources.has(target)) targets.add(target);
       return target;
     };
     const info = analyzeModule(file, source, resolve, domainLoadSpecifiers(rootDir, file));
+    runtime.set(file, [...targets]);
+    if (unresolved) runtime.unresolved.add(file);
     info.unresolved = unresolved;
     info.unknown ||= unresolved;
     info.canLaunchDescendant = canLaunchDescendant;
     modules.set(file, info);
   }
-  return { knownFiles, modules, sources, resolveSource, exportNames: exportNames(modules) };
+  return {
+    runtime,
+    knownFiles,
+    modules,
+    sources,
+    resolveSource,
+    exportNames: exportNames(modules),
+  };
 };
 const reExports = (info) =>
   [...info.stars, ...[...info.named.values()].map((entry) => entry.target)].filter(Boolean);

@@ -72,6 +72,14 @@ not required for this product path.
 | Function size and complexity ratchet | `node scripts/quality/complexity.js` |
 | Complete release gate | `npm run quality` |
 
+Run `npm run typecheck` from the repository root to check source and test contracts.
+The build derives composite TypeScript projects from imports. CLI and engine tests
+share one fixture project because both suites import each other's helpers.
+Generated project references, declarations, and build information stay under
+`.cache/types/`. CI restores a project only when the input key matches and all
+expected outputs pass their integrity check. A current main push can publish
+these outputs after the static gates pass.
+
 `quality:products` compiles every showcase domain and standard library module twice in memory to verify deterministic output without committed hash baselines. Every built GLB (including GLBs inside pack zips) must pass the Khronos glTF validator with no errors or warnings outside `KNOWN_ISSUES` in `scripts/quality/gltfGate.js`. Each entry records its exact count, so a grown or fixed known issue fails until the entry is updated.
 
 Complexity gates limit function lines, control nesting and cognitive

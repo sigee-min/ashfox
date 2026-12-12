@@ -82,7 +82,7 @@ export const buildTestClosureIndex = (
   const compilerOptions = ts.parseJsonConfigFileContent(cfg.config, ts.sys, root).options;
   const dirs = [
     'packages',
-    'apps/cli',
+    'apps',
     'scripts/shared',
     'scripts/tests',
     'scripts/release',

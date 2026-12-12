@@ -174,17 +174,21 @@ const buildPackageClosure = (ctx, domain, pkg, root) => {
   ]);
 };
 
-const buildDomainClosures = ({ root, snapshot, engineEntries = DOMAIN_ENGINE_ENTRIES }) => {
+const buildDomainClosures = ({
+  root,
+  snapshot,
+  runtime,
+  engineEntries = DOMAIN_ENGINE_ENTRIES,
+}) => {
   const { elaborateModelVariants, inspectNativeSource, joinPackagePath } = nonWorldEngine();
   const repoFiles = repositoryFiles(root);
   const sharedFiles = repoFiles.filter(isGlobalProductInput);
-  const graph = loadModuleGraph(
-    MODULE_GRAPH_ROOTS.map((dir) => path.join(root, dir)),
-    root,
-    sharedFiles
-      .filter((file) => fs.existsSync(path.join(root, file)))
-      .map((file) => path.join(root, file)),
-  );
+  const graph =
+    runtime ??
+    loadModuleGraph(
+      MODULE_GRAPH_ROOTS.map((dir) => path.join(root, dir)),
+      root,
+    );
   const metaByPath = new Map(
     snapshot.files.map((file) => [file.path, inspectNativeSource(file.source, file.path)]),
   );

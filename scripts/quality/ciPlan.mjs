@@ -25,7 +25,7 @@ import {
 import { UNIT_BUDGET_MS } from './ciTimings.mjs';
 const root = path.resolve(import.meta.dirname, '../..');
 const require = createRequire(import.meta.url);
-const products = (files) => require('./products.js').affectedProducts(files);
+const products = (files, indexes) => require('./ciProducts.js').productInputs(indexes)(files);
 
 const assign = (input, inventory, timings, trace) => {
   const { scope, indexes } = resolveScope(input, () => revisionGraphs(input, root), products);
@@ -72,6 +72,8 @@ export const prepare = (input, timings) => {
     trace,
   );
   verifyJobCoverage(lists, captureGroups, full);
+  if ((scope.flags.products || scope.flags.site) && !scope.products)
+    scope.products = products(null);
   const matrix = matrixFor(jobs, scope.flags);
   assertCheckRecords(workflow, matrix);
   const cacheInputs = Object.fromEntries(

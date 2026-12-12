@@ -164,7 +164,7 @@ jobs:
           name: ci-timing-manifest
           path: scripts/config
       - uses: actions/download-artifact@v8.0.1
-        if: env.TEST_PLANNED == 'true'
+        if: env.PLANNED == 'true'
         with:
           name: ci-plan
           path: ci-plan
@@ -230,6 +230,7 @@ jobs:
       - uses: ./.github/actions/ci-delivery
         if: env.SITE_PLANNED == 'true' || env.DOCS_PLANNED == 'true'
         env:
+          ASHFOX_CI_PLAN: ci-plan/test-plan.json
           WORKSPACE_NODE: ${{ steps.workspace.outputs.node-version }}
       - if: ${{ !cancelled() && env.PLANNED == 'true' }}
         run: node scripts/quality/ciCpuMeter.mjs report "tests (${{ matrix.shard }})"

@@ -11,66 +11,59 @@ runs:
       uses: ./.github/actions/setup-workspace
       with:
         node-version: ${{ env.NODE_VERSION }}
-    - name: Compute per-domain oracle cache keys
+    - name: Read planned per-domain oracle cache keys
       id: oracle-keys
       shell: bash
-      run: node scripts/quality/products.js --cache-keys --github-output "$GITHUB_OUTPUT"
+      run: node scripts/quality/ciProducts.js
     - name: Restore models oracle cache
       id: oracle-models
+      if: steps.oracle-keys.outputs.models != ''
       uses: actions/cache/restore@v6.1.0
       with:
         path: docs/showcase/.ashfox-cache-domains/models
         key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-models-${{ steps.oracle-keys.outputs.models }}
-        restore-keys: |
-          ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-models-
     - name: Restore sprites oracle cache
       id: oracle-sprites
+      if: steps.oracle-keys.outputs.sprites != ''
       uses: actions/cache/restore@v6.1.0
       with:
         path: docs/showcase/.ashfox-cache-domains/sprites
         key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-sprites-${{ steps.oracle-keys.outputs.sprites }}
-        restore-keys: |
-          ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-sprites-
     - name: Restore vfx oracle cache
       id: oracle-vfx
+      if: steps.oracle-keys.outputs.vfx != ''
       uses: actions/cache/restore@v6.1.0
       with:
         path: docs/showcase/.ashfox-cache-domains/vfx
         key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-vfx-${{ steps.oracle-keys.outputs.vfx }}
-        restore-keys: |
-          ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-vfx-
     - name: Restore sounds oracle cache
       id: oracle-sounds
+      if: steps.oracle-keys.outputs.sounds != ''
       uses: actions/cache/restore@v6.1.0
       with:
         path: docs/showcase/.ashfox-cache-domains/sounds
         key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-sounds-${{ steps.oracle-keys.outputs.sounds }}
-        restore-keys: |
-          ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-sounds-
     - name: Restore structures oracle cache
       id: oracle-structures
+      if: steps.oracle-keys.outputs.structures != ''
       uses: actions/cache/restore@v6.1.0
       with:
         path: docs/showcase/.ashfox-cache-domains/structures
         key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-structures-${{ steps.oracle-keys.outputs.structures }}
-        restore-keys: |
-          ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-structures-
     - name: Restore worlds oracle cache
       id: oracle-worlds
+      if: steps.oracle-keys.outputs.worlds != ''
       uses: actions/cache/restore@v6.1.0
       with:
         path: docs/showcase/.ashfox-cache-domains/worlds
         key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-worlds-${{ steps.oracle-keys.outputs.worlds }}
-        restore-keys: |
-          ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-worlds-
     - name: Restore packs oracle cache
       id: oracle-packs
+      if: steps.oracle-keys.outputs.packs != ''
       uses: actions/cache/restore@v6.1.0
       with:
         path: docs/showcase/.ashfox-cache-domains/packs
         key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-packs-${{ steps.oracle-keys.outputs.packs }}
-        restore-keys: |
-          ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-packs-
     - name: Publish per-domain oracle cache keys
       id: oracle-key-set
       env:

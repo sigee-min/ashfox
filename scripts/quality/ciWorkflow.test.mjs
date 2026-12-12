@@ -121,6 +121,17 @@ rejects(
 );
 
 // Cache writes: CI_ON_MAIN_PUSH is the single switch, with one saver per family.
+const typeSteps = jobsById
+  .get('prepare')
+  .split(/^ {6}- /m)
+  .filter((step) => step.startsWith('uses: ./.github/actions/type-cache'));
+assert.equal(typeSteps.length, 2);
+assert.match(typeSteps[0], /operation: restore/);
+assert.match(typeSteps[1], /operation: save/);
+assert.match(
+  typeSteps[1],
+  /if: env\.CI_ON_MAIN_PUSH == 'true' && steps\.live\.outputs\.current == 'true'/,
+);
 const cacheHitGuard = "if: steps.oracle-models.outputs.cache-hit != 'true'";
 rejects(
   swap(workflow, `${cacheHitGuard} && env.CI_ON_MAIN_PUSH == 'true'`, cacheHitGuard),
@@ -219,6 +230,9 @@ assert.match(
   /^ {8}if: env\.SITE_PLANNED == 'true' \|\| env\.DOCS_PLANNED == 'true'$/m,
 );
 for (const domain of ORACLE_DOMAINS) {
+  assert.ok(
+    jobsById.get('products').includes('if: steps.oracle-keys.outputs.' + domain + " != ''"),
+  );
   assert.match(testsJob, new RegExp(`Restore ${domain} oracle cache for site`));
   assert.doesNotMatch(testsJob, new RegExp(`uses: actions/cache/save@[\\s\\S]*oracle-${domain}`));
 }

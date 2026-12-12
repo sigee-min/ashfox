@@ -36,7 +36,9 @@ export const revisions = (env, root) => {
 };
 
 const baseOverlay = ({ changedFiles, base }, root) => {
-  const files = changedFiles.filter((f) => /\.[cm]?[jt]sx?$/.test(f));
+  const files = changedFiles.filter((f) =>
+    /\.(?:[cm]?[jt]sx?|ashfox|ashfoxworkspace|json|glsl)$/.test(f),
+  );
   if (!files.length) return new Map();
   const existing = new Set(git(['ls-tree', '-r', '-z', '--name-only', base], root).split('\0'));
   return new Map(
@@ -51,7 +53,7 @@ export const revisionGraphs = (input, root) => {
   const overlay = baseOverlay(input, root);
   const head = buildTestClosureIndex(root);
   const indexes = [head];
-  if (overlay.size) indexes.push(buildTestClosureIndex(root, new Map(), overlay));
+  if (overlay.size) indexes.push({ ...buildTestClosureIndex(root, new Map(), overlay), overlay });
   for (const index of indexes) {
     const unresolved = input.changedFiles.find((file) => index.unresolved.has(file));
     if (unresolved) throw new Error('Unresolved dependency in ' + unresolved);
@@ -80,7 +82,7 @@ export const resolveScope = (input, graph, productScope) => {
     const { flags } = classified;
     const indexes = flags.engine || flags.cli ? graph() : undefined;
     const bundled = indexes?.some((index) => changedFiles.some((file) => index.cliFiles.has(file)));
-    const products = flags.products ? productScope(changedFiles) : null;
+    const products = flags.products ? productScope(changedFiles, indexes) : null;
     if (products?.reason === 'unprovable-closure') throw new Error('Unresolved product graph');
     if (products) flags.products = products.domains.length > 0;
     if (bundled) Object.assign(flags, { cli: true, docs: true, site: true });

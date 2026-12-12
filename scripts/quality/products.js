@@ -4,23 +4,18 @@
 // through gltf-validator, with no committed hash seals.
 const fs = require('node:fs');
 const path = require('node:path');
-const { register } = require('../tests/tsRegister');
-const { parseShardSpec } = require('../tests/discovery');
+const { TOOLCHAIN, productInputs, readProductSnapshot, readOraclePlan } = require('./ciProducts');
 const { compareText, sha256 } = require('../shared');
 const {
   DOMAINS,
-  DOMAIN_ENGINE_ENTRIES,
   SHOWCASE_DOMAINS,
   assertBundleCoverage,
-  buildDomainClosures,
   narrowSnapshotToDomains,
-  selectProductScope,
 } = require('./productSubset');
 const {
   diskCacheFiles,
   finishOracleSeed,
   formatDomainSummary,
-  hashDomainClosures,
   hydrateDomainCaches,
   listCacheEntries,
   logDiskCacheReuse,
@@ -41,7 +36,6 @@ const {
 } = require('@ashfox/asset-build/entries/table');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const TOOLCHAIN = 'ashfox-product-oracle:2';
 const SHOWCASE_CACHE_DIR = path.join(ROOT, 'docs/showcase', '.ashfox-cache');
 const DOMAIN_CACHE_DIR = path.join(ROOT, 'docs/showcase', '.ashfox-cache-domains');
 const KIND_TO_DOMAIN = Object.freeze(
@@ -273,34 +267,6 @@ const compareReports = (expected, actual) => {
   return differences;
 };
 
-const ORACLE_USAGE =
-  'Usage: node products.js [--cache-keys] [--hydrate-cache] [--github-output <path>] [--glb-shard <i/n> | --determinism-only]';
-
-const parseOracleArgs = (argv) => {
-  const options = {
-    glbShard: null,
-    glb: true,
-    determinism: true,
-    cacheKeys: false,
-    hydrateCache: false,
-    githubOutput: '',
-  };
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-    if (arg === '--determinism-only') options.glb = false;
-    else if (arg === '--cache-keys') options.cacheKeys = true;
-    else if (arg === '--hydrate-cache') options.hydrateCache = true;
-    else if (arg === '--github-output') options.githubOutput = argv[++i] ?? '';
-    else if (arg === '--glb-shard') {
-      options.glbShard = parseShardSpec(argv[++i] ?? '');
-      options.determinism = false;
-    } else throw new Error(`${ORACLE_USAGE}; unexpected argument: ${arg}`);
-  }
-  if (!options.glb && !options.determinism)
-    throw new Error(`${ORACLE_USAGE}; --glb-shard and --determinism-only are exclusive`);
-  return options;
-};
-
 const filterDomainArtifacts = (artifacts, domainMap, selectedDomains) => {
   const selected = new Set(selectedDomains);
   return artifacts.filter(
@@ -352,13 +318,6 @@ const runDeterminism = (pass1, pass2, domains = DOMAINS) => {
   }
   console.log(`ashfox product oracle ok: ${domains.length} domains deterministic`);
   return true;
-};
-
-const emitCacheKeys = (closures, githubOutput) => {
-  const hashes = hashDomainClosures(closures, SHOWCASE_DOMAINS, TOOLCHAIN, ROOT);
-  const lines = `${SHOWCASE_DOMAINS.map((domain) => `${domain}=${hashes[domain]}`).join('\n')}\n`;
-  if (githubOutput) fs.appendFileSync(githubOutput, lines, 'utf8');
-  process.stdout.write(lines);
 };
 
 const writeScopeSummary = (scope) => {
@@ -413,45 +372,12 @@ const runOraclePasses = async (build, engine, rawSnapshot, scope, options) => {
   return runDeterminism(pass1, pass2, scope.domains);
 };
 
-const selectBundleBuildKind = (scope, closures) => {
-  const domains = scope.domains.filter((domain) => domain !== 'std');
-  const [worldEntry] = DOMAIN_ENGINE_ENTRIES.worlds;
-  if (
-    domains.includes('worlds') ||
-    scope.packs.some((name) => closures.packs[name].fileSet.has(worldEntry))
-  ) {
-    return 'world';
-  }
-  return domains.length === 1 ? DOMAIN_NAME_TO_KIND[domains[0]] : 'pack';
-};
-
-const readProductInputs = () => {
-  register();
-  const { readSnapshot } = require(resolveDomainBuildEntry('pack'));
-  const rawSnapshot = readSnapshot(path.join(ROOT, 'docs/showcase', '.ashfoxworkspace'));
-  const closures = buildDomainClosures({ root: ROOT, snapshot: rawSnapshot });
-  return { rawSnapshot, closures };
-};
-
-const affectedProducts = (files) => selectProductScope(files, readProductInputs().closures);
-
-const plannedProducts = (closures) => {
-  const plan = process.env.ASHFOX_CI_PLAN
-    ? require('./ciContract.mjs').readPlan(process.env.ASHFOX_CI_PLAN)
-    : null;
-  return plan?.scope.products ?? selectProductScope(null, closures);
-};
-
 const main = async () => {
-  const options = parseOracleArgs(process.argv.slice(2));
-  if (options.hydrateCache) {
-    const count = hydrateDomainCaches(DOMAIN_CACHE_DIR, SHOWCASE_CACHE_DIR, SHOWCASE_DOMAINS);
-    console.log(`ashfox product oracle: hydrated ${count} domain cache files`);
-    return;
-  }
-  const { rawSnapshot, closures } = readProductInputs();
-  if (options.cacheKeys) return emitCacheKeys(closures, options.githubOutput);
-  const scope = plannedProducts(closures);
+  if (process.argv.length > 2) throw new Error('Unexpected product oracle arguments');
+  const rawSnapshot = readProductSnapshot();
+  const scope = process.env.ASHFOX_CI_PLAN
+    ? readOraclePlan()
+    : productInputs(undefined, rawSnapshot)(null);
   writeScopeSummary(scope);
   if (scope.domains.length === 0) return;
   if (scope.domains.some((domain) => domain !== 'std')) {
@@ -459,8 +385,15 @@ const main = async () => {
     await waitForMeshoptEncoder();
   }
   const engine = scope.domains.includes('std') ? require(resolveDomainBuildEntry('std')) : null;
-  const build = require(resolveDomainBuildEntry(selectBundleBuildKind(scope, closures)));
-  if (!(await runOraclePasses(build, engine, rawSnapshot, scope, options))) process.exitCode = 1;
+  const build = require(resolveDomainBuildEntry(scope.kind));
+  if (
+    !(await runOraclePasses(build, engine, rawSnapshot, scope, {
+      glb: true,
+      determinism: true,
+      glbShard: null,
+    }))
+  )
+    process.exitCode = 1;
 };
 
 if (require.main === module) {
@@ -472,8 +405,6 @@ if (require.main === module) {
 
 module.exports = Object.freeze({
   DOMAINS,
-  affectedProducts,
-  plannedProducts,
   canonical,
   classifyReceiptFile,
   collectAllDomains,
