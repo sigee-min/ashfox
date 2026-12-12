@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { readLookDesign } from '../../src/compiler/look/design';
+import { createLookDesignReader } from '../../src/compiler/look/design';
 import { WORLD_LOOK_STD_MODULE, virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { WorldInputError } from '../../src/project/world';
 import { STD_LOOK_LIBRARY } from '../support/look';
 
+const readLook = createLookDesignReader();
 const file = virtualLibraryLogicalPath(WORLD_LOOK_STD_MODULE);
 const source = STD_LOOK_LIBRARY.get(WORLD_LOOK_STD_MODULE)!;
 
@@ -12,7 +13,7 @@ const coverage = (literal: string): number => {
     'cloud_coverage: ratio = 0.32;',
     `cloud_coverage: ratio = ${literal};`,
   );
-  return readLookDesign(moduleSource, file, 'SunlitVoxel', (expected, actual) =>
+  return readLook(moduleSource, file, 'SunlitVoxel', (expected, actual) =>
     assert.fail(`Expected ${expected}, got ${actual}`),
   ).num('cloud_coverage');
 };

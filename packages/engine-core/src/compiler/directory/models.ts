@@ -2,6 +2,7 @@ import type { ResolvedCamera } from '../../../../../library/sdk/spec/camera';
 import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
 import { createCameraResolver, type CameraResolver } from '../camera/resolve';
 import { attachPreviewCameras, resolveCameraViews } from '../camera/views';
+import { createLookDesignReader } from '../look/design';
 import { resolveLook } from '../look/resolve';
 import { CAMERA_STD_MODULE, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
@@ -202,6 +203,7 @@ const pushModelProducts = (
   const { modelEntries, filesByPath, originPaths, damageStates } = expanded;
   const modelSources = new Map(modelEntries.map((e) => [entryKey(e.entry), e.path]));
   const wsFiles = new Map(checkedProducts.workspace.files.map((f) => [f.path, f.source]));
+  const readLookDesign = createLookDesignReader();
   const readLook = (p: string) => wsFiles.get(p) ?? filesByPath.get(p)?.source;
   for (const result of checkedProducts.products) {
     const key = entryKey(result.entry);
@@ -225,7 +227,7 @@ const pushModelProducts = (
     const hooks = mergeModelHooks(model, framed.hooks, result.telemetry, damageState);
     const telemetry = attachWeaponMetaTelemetry(result.telemetry, hooks);
     const cameraViews = resolveCameraViews(cameraResolver, 'model', 0, result.previews, sourcePath);
-    const { look } = resolveLook(result.look, sourcePath, readLook);
+    const { look } = resolveLook(result.look, sourcePath, readLook, readLookDesign);
     const declarations = attachPreviewCameras(
       validateAssetDeclarations('model', result.outputs, result.previews, sourcePath),
       cameraViews,
