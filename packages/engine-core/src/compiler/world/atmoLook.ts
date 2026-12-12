@@ -1,5 +1,6 @@
 import { round2 } from '@ashfox/internal-contracts';
 import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
+import { WORLD_TIME_STAGES } from '../../../../../library/sdk/spec/timeStages';
 import type { WorldTimeStageSpec } from './contract';
 
 type Rgb = readonly [number, number, number];
@@ -17,9 +18,8 @@ const roundDensity = (v: number): number => Math.round(v * 1e6) / 1e6;
  * Canonical diurnal cycle: each stage's own sun, sky, fog and ambient. A world's look replaces
  * its anchor stage; the other stages are offset from these by the authored sun and fog.
  */
-const CANONICAL_STAGES: readonly WorldTimeStageSpec[] = [
-  {
-    stage: 'dawn',
+const CANONICAL_STAGES: Readonly<Record<TimeStage, Omit<WorldTimeStageSpec, 'stage'>>> = {
+  dawn: {
     sunElevationDeg: 10,
     sunAzimuthDeg: 95,
     skyColor: '#6f87b2',
@@ -28,8 +28,7 @@ const CANONICAL_STAGES: readonly WorldTimeStageSpec[] = [
     fogDensity: 0.0024,
     ambientRgb: [0.68, 0.62, 0.72],
   },
-  {
-    stage: 'noon',
+  noon: {
     sunElevationDeg: 52,
     sunAzimuthDeg: 210,
     skyColor: '#4880ca',
@@ -38,8 +37,7 @@ const CANONICAL_STAGES: readonly WorldTimeStageSpec[] = [
     fogDensity: 0.0012,
     ambientRgb: [0.88, 0.91, 0.96],
   },
-  {
-    stage: 'golden_hour',
+  golden_hour: {
     sunElevationDeg: 22,
     sunAzimuthDeg: 235,
     skyColor: '#485c8c',
@@ -48,8 +46,7 @@ const CANONICAL_STAGES: readonly WorldTimeStageSpec[] = [
     fogDensity: 0.0022,
     ambientRgb: [0.82, 0.72, 0.62],
   },
-  {
-    stage: 'night',
+  night: {
     sunElevationDeg: -14,
     sunAzimuthDeg: 315,
     skyColor: '#12182b',
@@ -58,7 +55,7 @@ const CANONICAL_STAGES: readonly WorldTimeStageSpec[] = [
     fogDensity: 0.0028,
     ambientRgb: [0.24, 0.3, 0.46],
   },
-];
+};
 
 /** The anchor stage a look describes: its sun, sky, fog and ambient. */
 const lookStage = (stage: TimeStage, look: ResolvedLook): WorldTimeStageSpec => ({
@@ -112,17 +109,19 @@ export const deriveTimeStages = (
   look: ResolvedLook,
   urban = false,
 ): readonly WorldTimeStageSpec[] => {
-  const anchor = CANONICAL_STAGES.find((s) => s.stage === look.anchorStage)!;
+  const anchor = CANONICAL_STAGES[look.anchorStage];
   const azDelta = look.sun.azimuthDeg - anchor.sunAzimuthDeg;
   const fogScale = look.fog.density / anchor.fogDensity;
-  return CANONICAL_STAGES.map((s) => {
-    if (s.stage === look.anchorStage) return lookStage(s.stage, look);
+  return WORLD_TIME_STAGES.map((stage) => {
+    if (stage === look.anchorStage) return lookStage(stage, look);
+    const s = CANONICAL_STAGES[stage];
     const base = {
+      stage,
       ...s,
       sunAzimuthDeg: wrapDeg(s.sunAzimuthDeg + azDelta),
       fogDensity: roundDensity(s.fogDensity * fogScale),
     };
-    const urbanLook = urban ? URBAN_STAGE_OVERRIDES[s.stage] : undefined;
+    const urbanLook = urban ? URBAN_STAGE_OVERRIDES[stage] : undefined;
     if (!urbanLook) return base;
     return {
       ...base,

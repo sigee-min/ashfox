@@ -8,9 +8,8 @@
  *   a preset plus a source's overrides.
  * - Quality tiers (how much a runtime spends) live only in
  *   `LOOK_QUALITY_TIERS`; any value that differs between tiers lives here.
- *
- * Module has zero imports so Node and every SDK generator load it as-is.
  */
+import { WORLD_TIME_STAGES, type WorldTimeStage } from './timeStages.ts';
 
 /** Shipped `std/core/look/presets` design ids; a bare `look { preset = <id>; }` resolves here. */
 export const LOOK_PRESET_IDS = [
@@ -243,8 +242,8 @@ export type LookRgb = readonly [number, number, number];
 export type LookRgb8 = readonly [number, number, number];
 
 /** Diurnal stage a look describes; the other stages are derived from it. */
-export const LOOK_ANCHOR_STAGES = ['dawn', 'noon', 'golden_hour', 'night'] as const;
-export type LookAnchorStage = (typeof LOOK_ANCHOR_STAGES)[number];
+export const LOOK_ANCHOR_STAGES = WORLD_TIME_STAGES;
+export type LookAnchorStage = WorldTimeStage;
 
 /** A preset design resolved with a source's overrides: the one object every look reader reads. */
 export interface ResolvedLook {
