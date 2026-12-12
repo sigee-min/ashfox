@@ -83,3 +83,35 @@ assert.equal(
   computeBentAoForChart(chartKey, Number.MAX_SAFE_INTEGER, 20, regions, oneMoreNeighbor),
   undefined,
 );
+
+const bentAoAcrossGap = (gap: number) => {
+  const panel: SceneObb = { ...owner, origin: [0, 0, -1] };
+  const left = panel.aabbMax[0] + gap;
+  const neighbor: SceneObb = {
+    ...panel,
+    id: 'parallel',
+    chartKey: null,
+    origin: [left, 0, -1],
+    center: [left + 25, 10, 0],
+    aabbMin: [left, 0, -1],
+    aabbMax: [left + 50, 20, 1],
+  };
+  const face: TextureRegion = {
+    ...region(0),
+    direction: 'east',
+    boxSize: panel.size,
+    width: 2,
+  };
+  return computeBentAoForChart(chartKey, 2, 20, [face], {
+    ...makeScene(0),
+    obbs: [panel, neighbor],
+    byChart: new Map([[chartKey, [panel]]]),
+    boundsMax: neighbor.aabbMax,
+  });
+};
+
+// The probe advances 0.2 toward the parallel face before measuring the 1.6 radius.
+const aligned = bentAoAcrossGap(1.7);
+assert.ok(aligned);
+assert.ok(aligned.every((value) => value === 0.0625));
+assert.equal(bentAoAcrossGap(1.81), undefined);

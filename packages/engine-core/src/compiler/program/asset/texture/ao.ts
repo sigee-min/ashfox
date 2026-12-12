@@ -18,6 +18,9 @@ import { texelSurfaceAndNormal } from './scene';
 
 type PatternStatement = Extract<ProgramTextureChart['statements'][number], { kind: 'pattern' }>;
 
+const CONTACT_PROBE_OFFSET = 0.08;
+const BENT_PROBE_OFFSET = 0.2;
+
 const distanceToObb = (
   px: number,
   py: number,
@@ -57,8 +60,9 @@ function* nearbyObbs(
   owner: SceneObb,
   obbs: readonly SceneObb[],
   radius: number,
+  probeOffset: number,
 ): IterableIterator<SceneObb> {
-  const pad = radius + 0.08;
+  const pad = radius + probeOffset;
   const minX = owner.aabbMin[0] - pad;
   const minY = owner.aabbMin[1] - pad;
   const minZ = owner.aabbMin[2] - pad;
@@ -90,9 +94,9 @@ const aoStepAt = (
   const px = surface.point[0];
   const py = surface.point[1];
   const pz = surface.point[2];
-  const nx = surface.normal[0] * 0.08;
-  const ny = surface.normal[1] * 0.08;
-  const nz = surface.normal[2] * 0.08;
+  const nx = surface.normal[0] * CONTACT_PROBE_OFFSET;
+  const ny = surface.normal[1] * CONTACT_PROBE_OFFSET;
+  const nz = surface.normal[2] * CONTACT_PROBE_OFFSET;
   const fx = px + nx;
   const fy = py + ny;
   const fz = pz + nz;
@@ -199,7 +203,7 @@ export const applyAoPattern = (
   }
   const owner = scene?.byChart.get(chartKey)?.[0];
   if (owner === undefined || scene === undefined) return true;
-  const nearby = [...nearbyObbs(owner, scene.obbs, params.radius)];
+  const nearby = [...nearbyObbs(owner, scene.obbs, params.radius, CONTACT_PROBE_OFFSET)];
   if (nearby.length === 0) return true;
   for (const region of regions)
     applyAoRegion(grid, region, owner, nearby, params.radius, params.strength);
@@ -211,10 +215,9 @@ const bentAoAtTexel = (
   nearby: readonly SceneObb[],
   radius: number,
 ): number => {
-  const step = 0.2;
-  const px = surface.point[0] + surface.normal[0] * step;
-  const py = surface.point[1] + surface.normal[1] * step;
-  const pz = surface.point[2] + surface.normal[2] * step;
+  const px = surface.point[0] + surface.normal[0] * BENT_PROBE_OFFSET;
+  const py = surface.point[1] + surface.normal[1] * BENT_PROBE_OFFSET;
+  const pz = surface.point[2] + surface.normal[2] * BENT_PROBE_OFFSET;
   let nearest = Infinity;
   for (const other of nearby) {
     const d = distanceToObb(px, py, pz, other, radius);
@@ -239,7 +242,7 @@ const collectBentAoNeighbors = (
   if (maxNeighbors < 1) return undefined;
 
   const nearby: SceneObb[] = [];
-  for (const other of nearbyObbs(owner, obbs, radius)) {
+  for (const other of nearbyObbs(owner, obbs, radius, BENT_PROBE_OFFSET)) {
     if (nearby.length === maxNeighbors) return undefined;
     nearby.push(other);
   }
