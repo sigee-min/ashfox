@@ -23,13 +23,7 @@ import { type WorldAmbienceWire } from './ambience.ts';
 import { checkWorldAmbience } from './ambienceWire.ts';
 import { readResolvedCamera, type ResolvedCamera } from './camera.ts';
 import type { ResolvedLook } from './look.ts';
-import {
-  LOOK_BLOOM_WIRE,
-  LOOK_CLOUDS_WIRE,
-  LOOK_GRADE_WIRE,
-  LOOK_VALLEY_MIST_WIRE,
-  checkLookRgb8,
-} from './lookWire.ts';
+import { checkWorldAtmosphere, readLookHex } from './lookWire.ts';
 import { isWireRecord, wireOptional, wireRequired, type WireTable } from './wire.ts';
 import { checkWireRecord, failWorldWire } from './worldWire.ts';
 import { checkWorldWater, type ResolvedWater } from './waterWire.ts';
@@ -183,32 +177,6 @@ export const WORLD_HEIGHT_BIN_WIRE = {
 export const WORLD_CHUNK_WIRE = {
   cx: wireRequired('index'),
   cz: wireRequired('index'),
-} as const satisfies WireTable;
-
-/**
- * Closed key set of the manifest `atmosphere` record: the wire projection of
- * the compiler's resolved look (`ResolvedLook` in `look.ts`). `preset` is the
- * std look id or `<alias>.<Design>`; `clouds` and `valleyMist` are closed too.
- */
-const WORLD_ATMOSPHERE_WIRE = {
-  preset: wireRequired('text'),
-  sunElevationDeg: wireRequired('finite'),
-  sunAzimuthDeg: wireRequired('finite'),
-  sunKeyRgb: wireRequired('vec3'),
-  skyBounceRgb: wireRequired('vec3'),
-  groundBounceRgb: wireRequired('vec3'),
-  fogColor: wireRequired('text'),
-  fogDensity: wireRequired('finite'),
-  fogHeightFalloff: wireRequired('nonneg'),
-  clouds: wireRequired('record'),
-  valleyMist: wireOptional('record'),
-  alpenglow: wireRequired('finite'),
-  mieHalo: wireRequired('finite'),
-  exposureEv: wireRequired('finite'),
-  grade: wireRequired('record'),
-  bloom: wireRequired('record'),
-  blockLightRgb: wireRequired('vec3'),
-  nightEmissiveGain: wireRequired('nonneg'),
 } as const satisfies WireTable;
 
 /** Common simulation controls shared by every ambient emitter. */
@@ -371,20 +339,12 @@ const checkWorldStages = (state: unknown): void => {
   if (!Array.isArray(state.timeStages)) failWorldWire('worldState.timeStages must be a list');
   (state.timeStages as readonly unknown[]).forEach((entry, i) => {
     if (!isWireRecord(entry) || !isWorldTimeStage(entry.stage))
-      failWorldWire(`worldState.timeStages[${i}].stage is not a time stage`);
+      return failWorldWire(`worldState.timeStages[${i}].stage is not a time stage`);
+    for (const key of ['skyColor', 'horizonColor', 'fogColor']) {
+      if (key in entry)
+        readLookHex(entry[key], `worldState.timeStages[${i}].${key}`, failWorldWire);
+    }
   });
-};
-
-const checkWorldAtmosphere = (atmosphere: unknown): void => {
-  if (atmosphere === undefined) return;
-  const atmo = checkWireRecord(atmosphere, WORLD_ATMOSPHERE_WIRE, 'atmosphere', true);
-  const grade = checkWireRecord(atmo.grade, LOOK_GRADE_WIRE, 'atmosphere.grade', true);
-  checkLookRgb8(grade.warmRgb, 'atmosphere.grade.warmRgb', failWorldWire);
-  checkLookRgb8(grade.coolRgb, 'atmosphere.grade.coolRgb', failWorldWire);
-  checkWireRecord(atmo.bloom, LOOK_BLOOM_WIRE, 'atmosphere.bloom', true);
-  checkWireRecord(atmo.clouds, LOOK_CLOUDS_WIRE, 'atmosphere.clouds', true);
-  if (atmo.valleyMist !== undefined)
-    checkWireRecord(atmo.valleyMist, LOOK_VALLEY_MIST_WIRE, 'atmosphere.valleyMist', true);
 };
 
 const isNpcArchetype = (value: unknown): value is WorldNpcArchetype =>
