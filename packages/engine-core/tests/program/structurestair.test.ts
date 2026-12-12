@@ -239,6 +239,9 @@ const checkRailWrites = (
         assert.ok(x >= 0 && x < 12 && y >= 0 && y < 8 && z >= 0 && z < 12);
         blocks.set([x, y, z].join(','), state);
         if (state === rail) writes.push([x, y, z]);
+        if (y === 2 && state.includes('half=bottom')) {
+          assert.ok(writes.length > 0, 'first tread rails precede the second tread');
+        }
       },
       carve: (x, y, z) => {
         blocks.delete([x, y, z].join(','));
