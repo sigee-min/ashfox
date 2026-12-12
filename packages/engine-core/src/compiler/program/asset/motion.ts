@@ -33,6 +33,7 @@ import {
   collectMotionTracks,
   lowerCurveSpec,
 } from './motionPass';
+import { exactLess, toFloat } from './motionValues';
 import { buildCombatOps, buildCues } from './motionCombat';
 
 const properties = (
@@ -91,12 +92,6 @@ const value = (
   );
 };
 
-const exactLess = (left: AssetNumberValue, right: AssetNumberValue): boolean =>
-  left.value.numerator * right.value.denominator < right.value.numerator * left.value.denominator;
-
-const exactGreater = (left: AssetNumberValue, right: AssetNumberValue): boolean =>
-  left.value.numerator * right.value.denominator > right.value.numerator * left.value.denominator;
-
 const positive = (number: AssetNumberValue | null): number is AssetNumberValue =>
   number !== null && number.value.numerator > 0n;
 
@@ -108,7 +103,7 @@ const validateKeyframeOrder = (
   duration: AssetNumberValue,
   previous: AssetNumberValue | null,
 ): void => {
-  if (time.value.numerator < 0n || exactGreater(time, duration)) {
+  if (time.value.numerator < 0n || exactLess(duration.value, time.value)) {
     context.issue(
       state.path,
       span,
@@ -116,7 +111,7 @@ const validateKeyframeOrder = (
       'Motion key time must lie within the declared duration.',
     );
   }
-  if (previous !== null && !exactLess(previous, time)) {
+  if (previous !== null && !exactLess(previous.value, time.value)) {
     context.issue(
       state.path,
       span,
@@ -358,14 +353,8 @@ export const buildMotion = (
     poseKeys: buildPoseKeys(context, state, poseIds, header.duration, declaration.poseKeys),
     iks: buildMotionIks(context, state, rig, header.duration, declaration.iks),
     secondaries: buildSecondaries(context, state, rig, declaration.secondaries),
-    combat: buildCombatOps(context, state, rig, declaration.combatOps),
-    cues: buildCues(
-      context,
-      state,
-      rig,
-      Number(header.duration.value.numerator) / Number(header.duration.value.denominator),
-      declaration.cues,
-    ),
+    combat: buildCombatOps(context, state, rig, header.duration, declaration.combatOps),
+    cues: buildCues(context, state, rig, toFloat(header.duration), declaration.cues),
     ...(expressions.length > 0 ? { expressions } : {}),
     span: declaration.span,
   });

@@ -17,13 +17,13 @@ import type {
   AssetCueDecl,
   AssetMotionLayerDecl,
   AssetPropertyDecl,
-  AssetValueType,
 } from '../../../project/program/asset/contract';
-import { evalOptionalScalar as evalOptional, type ScalarCandidates } from './hirValues';
-import type { ProgramExpr } from '../../../project/program/syntax/contract';
+import {
+  evalOptionalScalar as evalOptional,
+  compileAndEvaluateHirExpression,
+  type ScalarCandidates,
+} from './hirValues';
 import type { AssemblyContext, AssemblyState } from './assembly';
-import { compileAndEvaluateHirExpression } from './hirValues';
-import type { AssetValue } from './value/contract';
 import type { TypedRigContract } from './contract';
 import {
   checkGaitAnchor,
@@ -32,26 +32,16 @@ import {
   resolveGaitMapping,
 } from './motionAuthoring';
 import { GAIT_FOOT_ROLES, GAIT_JOINT_ROLES } from '../../../animation/contract';
-
-const toFloat = (value: Extract<AssetValue, { readonly kind: 'number' }>): number =>
-  Number(value.value.numerator) / Number(value.value.denominator);
-
-const evalScalar = (
-  context: AssemblyContext,
-  state: AssemblyState,
-  expr: ProgramExpr,
-  expectedType: AssetValueType,
-): number | null => {
-  const val = compileAndEvaluateHirExpression(
-    expr,
-    expectedType,
-    new Map(),
-    new Map(),
-    state.path,
-    context.issue,
-  );
-  return val?.kind === 'number' ? toFloat(val) : null;
-};
+import type { AssetNumberValue } from './value/contract';
+import {
+  type Fraction,
+  exactLess,
+  fractionToFloat,
+  evalNumber,
+  toFloat,
+  evalScalar,
+  buildCuePayload,
+} from './motionValues';
 
 const propName = (prop: AssetPropertyDecl | undefined): string | null =>
   prop?.value.kind === 'name' ? prop.value.value : null;
@@ -65,6 +55,7 @@ const buildSquashOp = (
   context: AssemblyContext,
   state: AssemblyState,
   joint: string,
+  at: number,
   map: Map<string, AssetPropertyDecl>,
 ): SquashOp => {
   const duration = evalOptional(context, state, map.get('duration'), ['second']);
@@ -72,7 +63,7 @@ const buildSquashOp = (
   return freeze({
     kind: 'squash',
     jointId: joint,
-    at: evalOptional(context, state, map.get('at'), ['second']) ?? 0,
+    at,
     ...(duration !== undefined ? { duration } : {}),
     axis: axisOr(map.get('axis')) ?? 'y',
     amount: evalOptional(context, state, map.get('amount'), ['ratio']) ?? -0.15,
@@ -84,13 +75,10 @@ const buildSmearOp = (
   context: AssemblyContext,
   state: AssemblyState,
   joint: string,
-  op: AssetCombatOpDecl,
+  start: number,
+  end: number,
   map: Map<string, AssetPropertyDecl>,
 ): SmearOp => {
-  const start = op.timeRange ? (evalScalar(context, state, op.timeRange[0], 'second') ?? 0) : 0;
-  const end = op.timeRange
-    ? (evalScalar(context, state, op.timeRange[1], 'second') ?? start + 0.05)
-    : start + 0.05;
   const axis = axisOr(map.get('axis'));
   return freeze({
     kind: 'smear',
@@ -106,6 +94,7 @@ const buildRecoilOp = (
   context: AssemblyContext,
   state: AssemblyState,
   joint: string,
+  at: number,
   map: Map<string, AssetPropertyDecl>,
 ): RecoilOp => {
   const impProp = map.get('impulse');
@@ -130,7 +119,7 @@ const buildRecoilOp = (
   return freeze({
     kind: 'recoil',
     jointId: joint,
-    at: evalOptional(context, state, map.get('at'), ['second']) ?? 0,
+    at,
     impulseDeg,
     decay: evalOptional(context, state, map.get('decay'), ['second']) ?? 0.18,
   });
@@ -145,9 +134,7 @@ const checkShakeLanding = (
   op: AssetCombatOpDecl,
 ): void => {
   if (joint !== null) {
-    if (rig.joints[joint] !== undefined) {
-      checkJointChannel(context, state, rig, joint, 'position', op.span);
-    }
+    checkJointChannel(context, state, rig, joint, 'position', op.span);
     return;
   }
   const landing = Object.values(rig.joints).filter((j) => j.role === 'root' || j.role === 'pelvis');
@@ -160,24 +147,18 @@ const checkShakeLanding = (
   );
 };
 
-interface CombatBuckets {
-  readonly squashes: SquashOp[];
-  readonly smears: SmearOp[];
-  readonly hitstops: HitstopOp[];
-  readonly recoils: RecoilOp[];
-}
-
 const buildHitstopOp = (
   context: AssemblyContext,
   state: AssemblyState,
   rig: TypedRigContract,
   joint: string | null,
   op: AssetCombatOpDecl,
+  at: number,
   map: Map<string, AssetPropertyDecl>,
 ): HitstopOp => {
   const hitstop: HitstopOp = freeze({
     kind: 'hitstop',
-    at: evalOptional(context, state, map.get('at'), ['second']) ?? 0,
+    at,
     hold: evalOptional(context, state, map.get('hold'), ['second']) ?? 0.06,
     shake: evalOptional(context, state, map.get('shake'), ['unit']) ?? 0.25,
     ...(joint ? { jointId: joint } : {}),
@@ -186,86 +167,141 @@ const buildHitstopOp = (
   return hitstop;
 };
 
-const appendCombatOp = (
-  op: AssetCombatOpDecl,
+type CombatOp = HitstopOp | RecoilOp | SquashOp | SmearOp;
+
+const zero = { numerator: 0n, denominator: 1n };
+const defaultSmearEnd = { numerator: 1n, denominator: 20n };
+
+const withinDuration = (start: Fraction, end: Fraction, duration: Fraction): boolean =>
+  !exactLess(start, zero) && !exactLess(end, start) && !exactLess(duration, end);
+
+const combatWindow = (
   context: AssemblyContext,
   state: AssemblyState,
+  duration: AssetNumberValue,
+  op: AssetCombatOpDecl,
+  map: ReadonlyMap<string, AssetPropertyDecl>,
+): readonly [number, number] | null => {
+  const at = map.get('at');
+  const range = op.timeRange;
+  if (map.has('range') || (op.kind === 'smear' ? at : range)) {
+    const expected = op.kind === 'smear' ? 'a time range' : 'a scalar at time';
+    context.issue(
+      state.path,
+      op.span,
+      'asset.invalid-motion-key',
+      `${op.kind} requires ${expected} when timed.`,
+    );
+    return null;
+  }
+  const first = range?.[0] ?? at?.value;
+  const startTime = first ? evalNumber(context, state, first, 'second')?.value : zero;
+  const endTime = range
+    ? evalNumber(context, state, range[1], 'second')?.value
+    : op.kind === 'smear'
+      ? defaultSmearEnd
+      : startTime;
+  if (!startTime || !endTime) return null;
+  if (!withinDuration(startTime, endTime, duration.value)) {
+    context.issue(
+      state.path,
+      op.span,
+      'asset.invalid-motion-key',
+      `${op.kind} times must be ordered and within the motion duration.`,
+    );
+    return null;
+  }
+  const start = fractionToFloat(startTime);
+  const end = fractionToFloat(endTime);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) {
+    context.issue(state.path, op.span, 'asset.invalid-motion-key', 'Combat times must be finite.');
+    return null;
+  }
+  return [start, end];
+};
+
+const buildCombatOp = (
+  context: AssemblyContext & { readonly invalid: boolean },
+  state: AssemblyState,
   rig: TypedRigContract,
-  buckets: CombatBuckets,
-): void => {
+  duration: AssetNumberValue,
+  op: AssetCombatOpDecl,
+): CombatOp | null => {
   const map = new Map(op.properties.map((p) => [p.name, p]));
   const joint = op.target ?? propName(map.get('joint'));
-  const knownJoint = joint !== null && rig.joints[joint] !== undefined;
-  if (joint !== null && !knownJoint) {
+  if (joint !== null && !Object.hasOwn(rig.joints, joint)) {
     context.issue(state.path, op.span, 'asset.motion-target', `Unknown rig joint "${joint}".`);
+    return null;
   }
-  if (op.kind === 'hitstop') {
-    buckets.hitstops.push(buildHitstopOp(context, state, rig, joint, op, map));
-    return;
+  const window = combatWindow(context, state, duration, op, map);
+  if (!window) return null;
+  const [start, end] = window;
+  if (context.invalid) return null;
+  if (op.kind === 'hitstop' && (joint !== null || !map.has('joint'))) {
+    return buildHitstopOp(context, state, rig, joint, op, start, map);
   }
-  if (!joint) return;
-  if (knownJoint) {
-    checkJointChannel(
-      context,
-      state,
-      rig,
-      joint,
-      op.kind === 'recoil' ? 'rotation' : 'scale',
-      op.span,
-    );
+  if (joint === null) {
+    context.issue(state.path, op.span, 'asset.motion-target', `${op.kind} requires a joint name.`);
+    return null;
   }
-  if (op.kind === 'squash') buckets.squashes.push(buildSquashOp(context, state, joint, map));
-  else if (op.kind === 'smear') buckets.smears.push(buildSmearOp(context, state, joint, op, map));
-  else if (op.kind === 'recoil') buckets.recoils.push(buildRecoilOp(context, state, joint, map));
+  checkJointChannel(
+    context,
+    state,
+    rig,
+    joint,
+    op.kind === 'recoil' ? 'rotation' : 'scale',
+    op.span,
+  );
+  if (context.invalid) return null;
+  if (op.kind === 'squash') return buildSquashOp(context, state, joint, start, map);
+  if (op.kind === 'smear') return buildSmearOp(context, state, joint, start, end, map);
+  return buildRecoilOp(context, state, joint, start, map);
 };
 
 export const buildCombatOps = (
   context: AssemblyContext,
   state: AssemblyState,
   rig: TypedRigContract,
+  duration: AssetNumberValue,
   ops: readonly AssetCombatOpDecl[],
 ): CombatOps => {
-  const buckets: CombatBuckets = { squashes: [], smears: [], hitstops: [], recoils: [] };
-  for (const op of ops) appendCombatOp(op, context, state, rig, buckets);
-  return freeze({
-    ...(buckets.squashes.length ? { squashes: freeze(buckets.squashes) } : {}),
-    ...(buckets.smears.length ? { smears: freeze(buckets.smears) } : {}),
-    ...(buckets.hitstops.length ? { hitstops: freeze(buckets.hitstops) } : {}),
-    ...(buckets.recoils.length ? { recoils: freeze(buckets.recoils) } : {}),
-  });
-};
-
-const evalCueProp = (
-  state: AssemblyState,
-  prop: AssetPropertyDecl,
-): string | number | boolean | null => {
-  const expr = prop.value;
-  if (expr.kind === 'string' || expr.kind === 'boolean' || expr.kind === 'name') return expr.value;
-  if (expr.kind === 'number') return Number(expr.numerator) / Number(expr.denominator);
-  const val = compileAndEvaluateHirExpression(
-    expr,
-    'ratio',
-    new Map(),
-    new Map(),
-    state.path,
-    () => {},
-  );
-  if (val?.kind === 'number') return toFloat(val);
-  if (val?.kind === 'boolean') return val.value;
-  if (val?.kind === 'color') return val.value;
-  return null;
-};
-
-const buildCuePayload = (
-  state: AssemblyState,
-  props: readonly AssetPropertyDecl[],
-): Record<string, string | number | boolean> => {
-  const entries: Record<string, string | number | boolean> = {};
-  for (const prop of props) {
-    const converted = evalCueProp(state, prop);
-    if (converted !== null) entries[prop.name] = converted;
+  const squashes: SquashOp[] = [];
+  const smears: SmearOp[] = [];
+  const hitstops: HitstopOp[] = [];
+  const recoils: RecoilOp[] = [];
+  const local = {
+    ...context,
+    invalid: false,
+    issue(...args: Parameters<AssemblyContext['issue']>) {
+      local.invalid = true;
+      context.issue(...args);
+    },
+  };
+  for (const op of ops) {
+    local.invalid = false;
+    const effect = buildCombatOp(local, state, rig, duration, op);
+    if (!effect || local.invalid) continue;
+    switch (effect.kind) {
+      case 'hitstop':
+        hitstops.push(effect);
+        break;
+      case 'recoil':
+        recoils.push(effect);
+        break;
+      case 'squash':
+        squashes.push(effect);
+        break;
+      case 'smear':
+        smears.push(effect);
+        break;
+    }
   }
-  return entries;
+  return freeze({
+    ...(squashes.length ? { squashes: freeze(squashes) } : {}),
+    ...(smears.length ? { smears: freeze(smears) } : {}),
+    ...(hitstops.length ? { hitstops: freeze(hitstops) } : {}),
+    ...(recoils.length ? { recoils: freeze(recoils) } : {}),
+  });
 };
 
 const buildSingleCue = (
@@ -293,14 +329,14 @@ const buildSingleCue = (
       `Unknown cue anchor or joint "${cue.anchor}".${formatDidYouMean(cue.anchor, candidates, 3)}`,
     );
   }
-  const payload = buildCuePayload(state, cue.payload);
+  const payload = buildCuePayload(context, state, cue.payload);
   return freeze({
     kind: cue.cueKind,
     time,
     ...(endTime !== undefined ? { endTime } : {}),
     name: cue.name,
     ...(cue.anchor !== null ? { anchor: cue.anchor } : {}),
-    ...(Object.keys(payload).length > 0 ? { payload: freeze(payload) } : {}),
+    ...(payload ? { payload } : {}),
   });
 };
 
@@ -312,7 +348,6 @@ export const buildCues = (
   cues: readonly AssetCueDecl[],
 ): readonly CueEvent[] =>
   freeze(cues.map((cue) => buildSingleCue(cue, context, state, rig, duration)));
-
 const GAIT_SCALARS: ReadonlyArray<readonly [string, string, ScalarCandidates]> = [
   ['stride', 'stride', ['unit', 'ratio']],
   ['lift', 'lift', ['unit', 'ratio']],

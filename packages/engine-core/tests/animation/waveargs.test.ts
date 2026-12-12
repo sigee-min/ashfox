@@ -1,15 +1,31 @@
 import assert from 'node:assert/strict';
 import { buildAssetHir } from '../../src/compiler/program/asset/hir';
+import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { resolveWorkspaceEntryCompilation } from '../../src/project/workspace/graph';
 import { workspaceFixture } from '../project/workspace/fixtures';
 import { creatureSource } from './authorfixture';
 
 const path = 'creature/main.ashfox';
-const compileWave = (call: string, target = 'torso.rotation.x') => {
-  const source = creatureSource(
+const waveSource = (call: string, target = 'torso.rotation.x') =>
+  creatureSource(
     `motion m for Rig { duration = 1s; fps = 20; loop = once; wave ${target} = ${call}; }`,
     ['m'],
   );
+
+for (const rhs of ['0deg', '1deg + 2deg', '(2deg)', 'breath', 'unknown(1s)', '']) {
+  const source = waveSource(rhs);
+  const parsed = parseAssetSource(source, path);
+  const start = source.indexOf(`${rhs};`, source.indexOf('wave torso.rotation.x'));
+  assert.equal(parsed.unit, null, rhs);
+  assert.deepEqual(
+    parsed.diagnostics.map((d) => [d.path, d.code, d.span.start.offset, d.span.end.offset]),
+    [[path, 'asset.invalid-property', start, start + (rhs.length || 1)]],
+    rhs,
+  );
+}
+
+const compileWave = (call: string, target?: string) => {
+  const source = waveSource(call, target);
   const workspace = workspaceFixture([{ path, source }], {
     root: 'creature',
     packageName: 'creature',
@@ -42,11 +58,16 @@ for (const [call, offending, code] of [
   );
 }
 
-const spec = (call: string, target?: string) => {
+const binding = (call: string, target?: string) => {
   const { result } = compileWave(call, target);
   assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
-  return Object.values(result.hir.motions)[0]!.waves[0]!.spec;
+  return Object.values(result.hir.motions)[0]!.waves[0]!;
 };
+
+const spec = (call: string, target?: string) => binding(call, target).spec;
+const scaled = binding('breath(0.8s, inhale = 0.5) * 3deg');
+assert.deepEqual(scaled.spec, { kind: 'breath', period: 0.8, inhale: 0.5 });
+assert.equal(scaled.scale, 3);
 
 assert.deepEqual(spec('breath()'), { kind: 'breath', period: 2.5, inhale: 0.42 });
 assert.deepEqual(spec('flap()'), { kind: 'flap', period: 0.42, downRatio: 0.38 });
