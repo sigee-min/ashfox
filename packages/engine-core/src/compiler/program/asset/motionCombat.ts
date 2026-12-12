@@ -19,6 +19,7 @@ import type {
   AssetPropertyDecl,
   AssetValueType,
 } from '../../../project/program/asset/contract';
+import { evalOptionalScalar as evalOptional, type ScalarCandidates } from './hirValues';
 import type { ProgramExpr } from '../../../project/program/syntax/contract';
 import type { AssemblyContext, AssemblyState } from './assembly';
 import { compileAndEvaluateHirExpression } from './hirValues';
@@ -50,26 +51,6 @@ const evalScalar = (
     context.issue,
   );
   return val?.kind === 'number' ? toFloat(val) : null;
-};
-
-const evalOptional = (
-  context: AssemblyContext,
-  state: AssemblyState,
-  prop: AssetPropertyDecl | undefined,
-  types: readonly AssetValueType[],
-): number | undefined => {
-  if (!prop) return undefined;
-  const val = compileAndEvaluateHirExpression(
-    prop.value,
-    types[0]!,
-    new Map(),
-    new Map(),
-    state.path,
-    () => {},
-  );
-  if (val?.kind === 'number') return toFloat(val);
-  if (types.length > 1) return evalScalar(context, state, prop.value, types[1]!) ?? undefined;
-  return evalScalar(context, state, prop.value, types[0]!) ?? undefined;
 };
 
 const propName = (prop: AssetPropertyDecl | undefined): string | null =>
@@ -332,7 +313,7 @@ export const buildCues = (
 ): readonly CueEvent[] =>
   freeze(cues.map((cue) => buildSingleCue(cue, context, state, rig, duration)));
 
-const GAIT_SCALARS: ReadonlyArray<readonly [string, string, readonly AssetValueType[]]> = [
+const GAIT_SCALARS: ReadonlyArray<readonly [string, string, ScalarCandidates]> = [
   ['stride', 'stride', ['unit', 'ratio']],
   ['lift', 'lift', ['unit', 'ratio']],
   ['bounce', 'bounce', ['unit', 'ratio']],

@@ -1,13 +1,14 @@
 import { freeze } from '../../../immutable';
 import type { ProgramExpr } from '../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../project/source/contract';
-import type { AssetValueType } from '../../../project/program/asset/contract';
+import type { AssetPropertyDecl, AssetValueType } from '../../../project/program/asset/contract';
 import {
   assetExactNumber,
   type AssetExpressionTypeEnvironment,
   type AssetExpressionValueEnvironment,
   type AssetExpectedType,
   type AssetValue,
+  type AssetScalarValueType,
   type AssetTypedExpression,
   type AssetValueDiagnostic,
 } from './value/contract';
@@ -70,6 +71,38 @@ export const compileAndEvaluateHirExpression = (
 ): AssetValue | null => {
   const typed = compileHirExpression(expression, expected, types, path, issue);
   return typed === null ? null : evaluateHirExpression(typed, values, path, issue);
+};
+
+export type ScalarCandidates = readonly [AssetScalarValueType, ...AssetScalarValueType[]];
+
+export const evalOptionalScalar = (
+  context: { readonly issue: HirIssue },
+  state: { readonly path: string },
+  prop: AssetPropertyDecl | undefined,
+  types: ScalarCandidates,
+): number | undefined => {
+  if (!prop) return undefined;
+  const environment = new Map<string, never>();
+  let firstFailure: Parameters<HirIssue> | undefined;
+  const capture: HirIssue = (...args) => {
+    firstFailure ??= args;
+  };
+  // Candidate order sets diagnostic priority only when every candidate fails.
+  for (const type of types) {
+    const result = compileAndEvaluateHirExpression(
+      prop.value,
+      type,
+      environment,
+      environment,
+      state.path,
+      capture,
+    );
+    if (result?.kind === 'number') {
+      return Number(result.value.numerator) / Number(result.value.denominator);
+    }
+  }
+  if (firstFailure) context.issue(...firstFailure);
+  return undefined;
 };
 
 export const exactUnitVector = (value: AssetValue): AssetExactUnitVector | null => {
