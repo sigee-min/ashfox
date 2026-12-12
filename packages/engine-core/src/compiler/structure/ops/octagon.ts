@@ -175,17 +175,17 @@ const emitHipRing = (
     }
     return;
   }
-  const stair = resolve(stairKey, owner, [x0, y, z0]).state;
+  const { state: stair, assetAlias } = resolve(stairKey, owner, [x0, y, z0]);
   for (let x = x0; x <= x1; x += 1) {
-    put(x, y, z0, withStairFacing(stair, 'south', half), null);
+    put(x, y, z0, withStairFacing(stair, 'south', half), assetAlias);
     cells.push([x, y, z0]);
-    put(x, y, z1, withStairFacing(stair, 'north', half), null);
+    put(x, y, z1, withStairFacing(stair, 'north', half), assetAlias);
     cells.push([x, y, z1]);
   }
   for (let z = z0 + 1; z < z1; z += 1) {
-    put(x0, y, z, withStairFacing(stair, 'east', half), null);
+    put(x0, y, z, withStairFacing(stair, 'east', half), assetAlias);
     cells.push([x0, y, z]);
-    put(x1, y, z, withStairFacing(stair, 'west', half), null);
+    put(x1, y, z, withStairFacing(stair, 'west', half), assetAlias);
     cells.push([x1, y, z]);
   }
 };
@@ -330,8 +330,8 @@ const emitSpireTierCell = (
 ): void => {
   const facing = isTop ? spireInwardFacing(x, z, boxMin[0], boxMax[0], boxMin[2], boxMax[2]) : null;
   if (facing) {
-    const stair = resolve(stairKey, owner, [x, y, z]).state;
-    put(x, y, z, withStairFacing(stair, facing), null);
+    const { state: stair, assetAlias } = resolve(stairKey, owner, [x, y, z]);
+    put(x, y, z, withStairFacing(stair, facing), assetAlias);
   } else {
     const res = resolve(solidKey, owner, [x, y, z]);
     put(x, y, z, res.state, res.assetAlias);
