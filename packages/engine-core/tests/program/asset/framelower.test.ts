@@ -4,6 +4,7 @@ import type { Vec3 } from '../../../src/model/identity';
 import { canonicalQuaternionFromEuler } from '../../../src/model/transform';
 import { lowerAssetFrameToBoneTransform } from '../../../src/compiler/program/asset/frameLower';
 import { assetExactNumber } from '../../../src/compiler/program/asset/value/contract';
+import { toAssetCanonicalNumber } from '../../../src/compiler/program/asset/value/evaluate';
 import type { AssetExactFrame, AssetSignedAxis } from '../../../src/compiler/program/asset/frame';
 
 const axis = (x: -1 | 0 | 1, y: -1 | 0 | 1, z: -1 | 0 | 1): AssetSignedAxis =>
@@ -147,14 +148,42 @@ const placedLowering = lowerAssetFrameToBoneTransform(placed);
 assert.deepEqual(placedLowering?.pivot, [1.5, -7, 2.5]);
 assert.deepEqual(placedLowering, lowerAssetFrameToBoneTransform(placed));
 
-const unsafeInteger = frame(
-  origin(1n << 60n, 0n, 0n),
-  axis(1, 0, 0),
-  axis(0, 1, 0),
-  axis(0, 0, 1),
-  1,
-);
-assert.equal(lowerAssetFrameToBoneTransform(unsafeInteger), null);
+const limit = BigInt(Number.MAX_SAFE_INTEGER);
+const boundary = {
+  minimum: Number.MIN_SAFE_INTEGER,
+  maximum: Number.MAX_SAFE_INTEGER,
+  integral: false,
+};
+const span = {
+  start: { offset: 2, line: 1, column: 3 },
+  end: { offset: 3, line: 1, column: 4 },
+};
+for (const [numerator, denominator, expected] of [
+  [limit, 1n, Number.MAX_SAFE_INTEGER],
+  [-limit, 1n, Number.MIN_SAFE_INTEGER],
+  [-1n, limit, -1 / Number.MAX_SAFE_INTEGER],
+  [limit, 2n, Number.MAX_SAFE_INTEGER / 2],
+  [limit + 1n, 3n, null],
+  [-limit - 1n, 1n, null],
+  [1n, limit + 1n, null],
+] as const) {
+  const coordinate = assetExactNumber(numerator, denominator, 'unit');
+  const candidate: AssetExactFrame = {
+    ...quarterZ,
+    origin: [identity.origin[0], coordinate, identity.origin[2]],
+  };
+  const transform = lowerAssetFrameToBoneTransform(candidate);
+  const canonical = toAssetCanonicalNumber(coordinate, boundary, span);
+  if (expected === null) {
+    assert.equal(transform, null);
+    assert.ok(!canonical.ok);
+    assert.equal(canonical.diagnostics[0]?.code, 'asset.value.unsafe-number');
+    assert.deepEqual(canonical.diagnostics[0]?.span, span);
+  } else {
+    assert.deepEqual(transform?.pivot, [0, expected, 0]);
+    assert.deepEqual(canonical, { ok: true, value: expected });
+  }
+}
 const malformed = {
   ...identity,
   origin: [
