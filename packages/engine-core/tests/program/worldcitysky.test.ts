@@ -53,7 +53,66 @@ const MODERN_STRUCTS = [
   'modern_transit_hub',
 ] as const;
 
+const districtWorld = (seed: number, districts?: string, required = false) =>
+  parseWorldSource(
+    `ashfox 1
+world district_probe {
+${VILLAGE_TREE_IMPORTS}
+  import "../structures/house.ashfox" as house;
+  terrain { size = 128u; chunk_size = 64u; seed = ${seed}; sea_level = 0; ocean_floor = -12; hydrology { rivers = 0; lakes = false; } }
+  region plain { landform = continent; at = (0, 0); radius = 64; elevation = 12; climate = temperate; blend = 8; ruggedness = 0.01; }
+  settlement fields {
+    at = (0, 0);
+    radius = 42;
+    tier = village;
+    plan = main_street;
+    ${districts === undefined ? '' : `districts = [${districts}];`}
+    ${required ? 'buildings { house as home; }' : ''}
+  }
+  settlement neighbor { at = (44, 44); radius = 14; infill = false; buildings { house as cottage; } }
+}`,
+    'district_probe.ashfox',
+  );
+
+const checkDistricts = (): void => {
+  for (const seed of [41, 73]) {
+    assert.throws(() => districtWorld(seed, ''), /non-empty district/);
+    const plan = (districts?: string, required = false) =>
+      compileTestWorld(
+        districtWorld(seed, districts, required),
+        { house: [6, 5, 6] },
+        { house: 'row_house' },
+      ).settlements[0]!;
+    assert.throws(() => plan('outskirts_farmland', true), /building district.*home/);
+    for (const [allowed, buildings, farms] of [
+      [undefined, true, true],
+      ['outskirts_farmland', false, true],
+      ['harbor_quay', true, false],
+      ['market_ward, outskirts_farmland', true, true],
+    ] as const) {
+      const settlement = plan(allowed, buildings && allowed !== undefined);
+      const village = settlement.village!;
+      const parcels = village.parcels!;
+      assert.equal(settlement.placements.length > 0, buildings);
+      assert.equal(
+        parcels.some((p) => p.parcelKind !== 'farmland_plot'),
+        buildings,
+      );
+      assert.equal((village.farmPlots?.length ?? 0) > 0, farms);
+      assert.equal(
+        parcels.some((p) => p.parcelKind === 'farmland_plot'),
+        farms,
+      );
+      if (allowed) {
+        const roles = allowed.split(', ');
+        for (const parcel of parcels) assert.ok(roles.includes(parcel.districtRole));
+      }
+    }
+  }
+};
+
 const run = async (): Promise<void> => {
+  checkDistricts();
   // 1. All 5 modular modern_*.ashfox structures compile deterministically & pass Khronos glTF.
   const compiledByName = new Map<
     string,
@@ -107,6 +166,16 @@ const run = async (): Promise<void> => {
   assert.equal(districtAt(urbanZoning, [30, 0], 'avenue'), 'citadel_acropolis');
   assert.equal(districtAt(urbanZoning, [50, 0], 'alley'), 'market_ward');
   assert.equal(districtAt(urbanZoning, [55, 0], 'secondary'), 'artisan_residential');
+
+  const restricted: DistrictZoning = {
+    ...urbanZoning,
+    allowed: ['market_ward', 'artisan_residential'],
+  };
+  assert.equal(districtAt(restricted, [8, 0], 'avenue'), 'market_ward');
+  assert.equal(
+    districtAt({ ...urbanZoning, allowed: ['harbor_quay'] }, [8, 0], 'avenue'),
+    'harbor_quay',
+  );
 
   assert.equal(districtPenalty('hall', 'citadel_acropolis', 'modern_urban'), 0);
   assert.equal(districtPenalty('row_house', 'artisan_residential', 'modern_urban'), 0);

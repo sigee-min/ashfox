@@ -423,6 +423,7 @@ export const readSettlementPalette = (expr: AshfoxExpr, file: string): WorldSett
 
 export const readDistrictList = (expr: AshfoxExpr, file: string): readonly WorldDistrictRole[] => {
   const items = expr.kind === 'list' ? expr.elements : [expr];
+  if (!items.length) return failWorld(file, expr.span, 'non-empty district list', '[]');
   return items.map((el) =>
     assertClosedChoice(
       readIdent(el, file, 'district role'),

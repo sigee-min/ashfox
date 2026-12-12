@@ -10,6 +10,7 @@ import type {
   WorldSourceUnit,
   WorldVillageSpec,
 } from '../../../project/world/contract';
+import { failWorldLayout } from '../../../project/world/parseSpec';
 import { isPointInPlacement } from '../footprint';
 import { blockCentre } from '../siteGeometry';
 import { TREE_SCALE_TIERS, TREE_SPECIES_META, resolveTreeAsset } from '../treeCatalog';
@@ -26,6 +27,7 @@ import {
   type VillageTerrainEnv,
   type Xz,
 } from './contract';
+import { allowsDistrict, fallbackBuildingDistrict } from './districts';
 import { farmPlotParcel, planFarmPlots } from './farmland';
 import { compileSettlementInfrastructure } from './infrastructure';
 import { infillStreetFronts } from './lots';
@@ -329,11 +331,22 @@ const planSites = (
     entries,
   );
   const ctx = siteContext(p, graph, entries, plazaElevation, gradeAt);
+  const canBuild = fallbackBuildingDistrict(ctx.zoning) !== undefined;
+  const required = p.spec.buildings[0];
+  if (!canBuild && required) {
+    return failWorldLayout(
+      p.file,
+      required.span,
+      `building district for ${required.alias}`,
+      'outskirts_farmland only',
+    );
+  }
   const unplaced = placeRequestedBuildings(ctx, p.structures, p.file, stage, addSideStreets);
   if (unplaced) return unplaced;
-  const placement = isExpandedVillage(p.spec)
-    ? infillStreetFronts(ctx, p.structures)
-    : { infillCandidates: 0, vacantLots: [] };
+  const placement =
+    canBuild && isExpandedVillage(p.spec)
+      ? infillStreetFronts(ctx, p.structures)
+      : { infillCandidates: 0, vacantLots: [] };
   return { ctx, graph, placement };
 };
 
@@ -359,7 +372,10 @@ const buildVillagePlacementsAndInfra = (p: PlanStageInput): PlannedVillage => {
   const sites = planDensestSites(p, plazaElevation, gradeArea);
   const { ctx, placement } = sites;
   const { entries, parcels } = ctx;
-  const farmPlots = isExpandedVillage(p.spec) ? planFarmPlots(ctx, p.fortified) : [];
+  const farmPlots =
+    isExpandedVillage(p.spec) && allowsDistrict(ctx.zoning, 'outskirts_farmland')
+      ? planFarmPlots(ctx, p.fortified)
+      : [];
   ctx.parcels.push(...farmPlots.map(farmPlotParcel));
   const edges = detourGraphEdgesAroundEntries(
     p.env,
