@@ -13,7 +13,7 @@ import {
   type WorkspaceCueModelTarget,
 } from '../../project/workspace';
 import { sha256Digest } from '../../provenance/digest';
-import { resolveSettings, type AshfoxSettingsOverride } from '../../settings';
+import { resolveSettings, type AshfoxSettings, type AshfoxSettingsOverride } from '../../settings';
 import type { StructureAuditEvaluator } from '../structure/contract';
 import { createDirectoryWorkspaceCache, type DirectoryWorkspaceCache } from './cache';
 import {
@@ -194,6 +194,7 @@ const evaluateCueLinks = (
 export const computeDirectoryBuildIdentity = (
   config: DirectoryWorkspace,
   effectiveFiles: readonly DirectoryFile[],
+  world: AshfoxSettings['world'] | undefined,
 ): { readonly sourceHash: string; readonly buildKey: string } => {
   const sourceHash = sha256Digest(
     canonicalJsonString({
@@ -206,16 +207,11 @@ export const computeDirectoryBuildIdentity = (
       SPRITE_POLICY +
       AUDIO_POLICY +
       ASHFOX_WORKSPACE_COMPILER_FINGERPRINT +
-      ':directory-v2',
+      ':directory-v2' +
+      (world ? canonicalJsonString(world) : ''),
   );
   return { sourceHash, buildKey };
 };
-
-const resolveWorkspaceSettings = (
-  config: DirectoryWorkspace,
-  settings?: AshfoxSettingsOverride,
-): AshfoxSettingsOverride | undefined =>
-  config.settings || settings ? resolveSettings(config.settings, settings) : undefined;
 
 export const prepareWorkspaceInputs = (
   configuration: string,
@@ -225,7 +221,7 @@ export const prepareWorkspaceInputs = (
   settings?: AshfoxSettingsOverride,
 ) => {
   const config = readDirectoryWorkspace(configuration);
-  const effectiveSettings = resolveWorkspaceSettings(config, settings);
+  const effectiveSettings = resolveSettings(config.settings, settings);
   const filesByPath = declaredFiles(config, files, virtualLibraries);
   const effectiveFiles = [...filesByPath.values()];
   const entries = declaredEntries(config);
@@ -291,7 +287,11 @@ export const compileDirectoryCore = <
   const products = sortDirectoryProducts(output.products);
   const cueCheck = evaluateCueLinks(config, products);
   if (!cueCheck.ok) return cueCheck;
-  const { sourceHash, buildKey } = computeDirectoryBuildIdentity(config, effectiveFiles);
+  const { sourceHash, buildKey } = computeDirectoryBuildIdentity(
+    config,
+    effectiveFiles,
+    products.some((p) => p.kind === 'world') ? effectiveSettings.world : undefined,
+  );
   const warnings = [
     ...cueCheck.warnings,
     ...products.flatMap((p) => (p.kind === 'vfx' ? vfxExportWarnings(p) : [])),

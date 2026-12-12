@@ -188,16 +188,25 @@ export const mergeSettingsOverrides = (
   return out as AshfoxSettingsOverride;
 };
 
+// Only frozen outputs of this resolver may skip validation when passed between compiler stages.
+const resolvedSettings = new WeakSet<AshfoxSettingsOverride>([DEFAULT_ASHFOX_SETTINGS]);
+
 /** Resolves `DEFAULT_ASHFOX_SETTINGS` overridden by validated layers from lowest to highest precedence. */
 export const resolveSettings = (
   ...layers: readonly (AshfoxSettingsOverride | undefined)[]
 ): AshfoxSettings => {
+  if (layers.every((layer) => layer === undefined)) return DEFAULT_ASHFOX_SETTINGS;
+  const [single] = layers;
+  if (layers.length === 1 && single && resolvedSettings.has(single))
+    return single as AshfoxSettings;
   const validated = layers.map((raw, i) =>
     raw ? validateSettingsLayer(raw, `settings[${i}]`) : undefined,
   );
-  return deepFreeze(
+  const settings = deepFreeze(
     mergeSettingsOverrides(DEFAULT_ASHFOX_SETTINGS, ...validated),
   ) as AshfoxSettings;
+  resolvedSettings.add(settings);
+  return settings;
 };
 
 /** Resolves a scalar where an explicit per-asset value wins over injected settings. */
