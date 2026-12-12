@@ -283,40 +283,19 @@ model equipped {
 `;
 };
 
-const validEquipBiped = compileWithStd('equipped.ashfox', [
-  { path: 'plate_piece.ashfox', source: armorModule('BipedRig', 'armor_chest') },
-  { path: 'equipped.ashfox', source: equippedHost('biped', 'armor_chest') },
-]);
-assert.equal(
-  validEquipBiped.ok,
-  true,
-  JSON.stringify(validEquipBiped.ok ? [] : validEquipBiped.diagnostics),
-);
-
-const validEquipQuad = compileWithStd('equipped.ashfox', [
-  { path: 'plate_piece.ashfox', source: armorModule('QuadrupedRig', 'armor_saddle') },
-  { path: 'equipped.ashfox', source: equippedHost('quadruped', 'armor_saddle') },
-]);
-assert.equal(
-  validEquipQuad.ok,
-  true,
-  JSON.stringify(validEquipQuad.ok ? [] : validEquipQuad.diagnostics),
-);
-
-// Unsupported armor slot in connect statement on both rigs.
-const badConnectBiped = compileWithStd('equipped.ashfox', [
-  { path: 'plate_piece.ashfox', source: armorModule('BipedRig', 'armor_chest') },
-  { path: 'equipped.ashfox', source: equippedHost('biped', 'armor_saddle') },
-]);
-assert.equal(badConnectBiped.ok, false);
-assert.ok(diagCodes(badConnectBiped).includes('armor.unsupported-slot'));
-
-const badConnectQuad = compileWithStd('equipped.ashfox', [
-  { path: 'plate_piece.ashfox', source: armorModule('QuadrupedRig', 'armor_chest') },
-  { path: 'equipped.ashfox', source: equippedHost('quadruped', 'armor_hand_l') },
-]);
-assert.equal(badConnectQuad.ok, false);
-assert.ok(diagCodes(badConnectQuad).includes('armor.unsupported-slot'));
+for (const [module, rig, slot, invalid] of [
+  ['biped', 'BipedRig', 'armor_chest', 'armor_saddle'],
+  ['quadruped', 'QuadrupedRig', 'armor_saddle', 'armor_hand_l'],
+] as const) {
+  const equip = (socket: string, pieceSlot: string) =>
+    compileWithStd('equipped.ashfox', [
+      { path: 'plate_piece.ashfox', source: armorModule(rig, pieceSlot) },
+      { path: 'equipped.ashfox', source: equippedHost(module, socket) },
+    ]);
+  const valid = equip(slot, slot);
+  assert.equal(valid.ok, true, JSON.stringify(valid.ok ? [] : valid.diagnostics));
+  assert.ok(diagCodes(equip(invalid, 'armor_chest')).includes('armor.unsupported-slot'));
+}
 
 // Rig mismatch in compile-time connect (QuadrupedRig piece on BipedRig host & vice versa).
 const mismatchQuadOnBiped = compileWithStd('equipped.ashfox', [
@@ -411,6 +390,83 @@ const localUntargetedRes = compileWithStd('local_equipped.ashfox', [
 ]);
 assert.equal(localUntargetedRes.ok, false);
 assert.ok(diagCodes(localUntargetedRes).includes('armor.unsupported-slot'));
+
+// Two nominal Guard contracts with disjoint sockets, in both module orders.
+const guardModule = (name: string, slot: string) => ({
+  path: `${name}.ashfox`,
+  source: `ashfox 1
+module ${name} {
+  import "std/model/armor/slots" as armor;
+  export rig contract Guard {
+    joint root { parent = none; role = root; channels = rotation; }
+    socket ${slot}: armor.ArmorSlot {
+      joint = root; capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+  }
+  export skeleton GuardSkeleton implements Guard {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+}`,
+});
+
+const first = guardModule('first', 'armor_chest');
+const second = guardModule('second', 'armor_head');
+for (const guards of [[first, second], [second, first], [first]]) {
+  const imports = guards
+    .map((g) => `import "./${g.path}" as ${g === first ? 'a' : 'b'};`)
+    .join('\n');
+  const refs = guards
+    .map((g) => {
+      const id = g === first ? 'a' : 'b';
+      return `export skeleton Ref_${id} implements ${id}.Guard { bind root { parent_origin = (0u, 0u, 0u); } }`;
+    })
+    .join('\n');
+  const host = equippedHost('biped', 'armor_chest')
+    .replace('std/model/rig/biped', './first.ashfox')
+    .replaceAll('BipedRig', 'Guard')
+    .replace('BipedSkeleton', 'GuardSkeleton');
+  const plate = armorModule('Guard', 'armor_chest').replace(
+    'export surface',
+    imports + refs + 'export surface',
+  );
+  const equip = (source: string) =>
+    compileWithStd('equipped.ashfox', [
+      ...guards,
+      { path: 'plate_piece.ashfox', source: plate },
+      { path: 'equipped.ashfox', source },
+    ]);
+  const equipped = equip(host);
+  assert.equal(equipped.ok, true, JSON.stringify(equipped.ok ? [] : equipped.diagnostics));
+
+  const badHost = host.replace(
+    'connect skeleton.',
+    'meta bad : std.ArmorPieceMeta { rig = "Guard"; slot = "armor_head"; clearance_u = 0.5; } connect skeleton.',
+  );
+  const rejected = equip(badHost);
+  assert.deepEqual(diagCodes(rejected), ['armor.unsupported-slot']);
+
+  const source = standalonePiece('Guard', 'armor_chest', '0.25')
+    .replace(SURFACE_DEF, 'import "./skin.ashfox" as s;')
+    .replace('skin: PieceSurface', 'skin: s.PieceSurface')
+    .replace('skin = plate_skin', 'skin = s.plate_skin');
+  const skin = SURFACE_DEF.replaceAll('  surface ', '  export surface ');
+  const result = compileWithStd('piece.ashfox', [
+    ...guards,
+    { path: 'piece.ashfox', source },
+    {
+      path: 'skin.ashfox',
+      source: `ashfox 1\nmodule skin { ${imports} ${refs} ${skin} }`,
+    },
+  ]);
+  assert.equal(result.ok, guards.length === 1, JSON.stringify(result.ok ? [] : result.diagnostics));
+  if (!result.ok)
+    assert.ok(
+      result.diagnostics.some(
+        (d) => d.code === 'armor.unsupported-slot' && /ambiguous/.test(d.message),
+      ),
+    );
+}
 
 // 7. Standalone hooks unit validation enforces closed schema + armor rules.
 const hooksClosed = validateHooksUnit(
