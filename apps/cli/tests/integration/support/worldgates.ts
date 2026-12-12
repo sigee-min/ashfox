@@ -129,6 +129,7 @@ const verifyStreetMetrics = (world: string, day: Buffer, night: Buffer): void =>
 
 interface CapturePair {
   readonly names: readonly [string, string];
+  readonly sameFraming?: boolean;
   readonly plan: (prepared: ReturnType<typeof prepare>) => readonly [WorldShot, WorldShot];
   readonly verify: (first: Buffer, second: Buffer) => void;
 }
@@ -137,6 +138,7 @@ const streetPair = (gate: CaptureGate): CapturePair => {
   verifyNightGateBoundaries();
   return {
     names: [gate.day, gate.night],
+    sameFraming: gate.sameFraming,
     plan: (prepared) => planStreetShots(gate, prepared),
     verify: (day, night) => verifyStreetMetrics(gate.world, day, night),
   };
@@ -158,27 +160,22 @@ const npcPair = (gate: CaptureGate): CapturePair => {
 /** Each comparison pair shares one compiled world and real WebGL capture. */
 const testWorldCapture = async (
   world: string,
-  pairs: readonly CapturePair[],
+  pair: CapturePair,
   lifeShadow: boolean,
 ): Promise<void> => {
   const source = path.join(root, 'showcase/assets/worlds', `${world}.ashfox`);
-  const names = pairs.flatMap((pair) => pair.names);
-  const frames = await captureWorldFrames(
-    source,
-    (prepared) => pairs.flatMap((pair) => pair.plan(prepared)),
-    { lifeShadow },
-  );
-  saveWorldCaptureArtifacts(world, names, frames);
+  const frames = await captureWorldFrames(source, pair.plan, {
+    lifeShadow,
+    sharedViews: pair.sameFraming ? pair.names : undefined,
+  });
+  saveWorldCaptureArtifacts(world, pair.names, frames);
   for (const frame of frames) {
     assert.equal(frame.readUInt32BE(16), 960);
     assert.equal(frame.readUInt32BE(20), 600);
   }
-  pairs.forEach((pair, index) => {
-    const first = frames[index * 2];
-    const second = frames[index * 2 + 1];
-    assert.ok(first && second);
-    pair.verify(first, second);
-  });
+  const [first, second] = frames;
+  assert.ok(first && second);
+  pair.verify(first, second);
 };
 
 const THORNHOLD_GATE: CaptureGate = {
@@ -209,13 +206,13 @@ export const testThornholdLifeShadow = async (): Promise<void> => {
 };
 
 export const testThornholdPlaza = (): Promise<void> =>
-  testWorldCapture(THORNHOLD_GATE.world, [streetPair(THORNHOLD_GATE)], false);
+  testWorldCapture(THORNHOLD_GATE.world, streetPair(THORNHOLD_GATE), false);
 
 export const testThornholdNpc = (): Promise<void> =>
-  testWorldCapture(THORNHOLD_GATE.world, [npcPair(THORNHOLD_GATE)], false);
+  testWorldCapture(THORNHOLD_GATE.world, npcPair(THORNHOLD_GATE), false);
 
 export const testMetroNightCaptures = (): Promise<void> =>
-  testWorldCapture(METRO_GATE.world, [streetPair(METRO_GATE)], false);
+  testWorldCapture(METRO_GATE.world, streetPair(METRO_GATE), false);
 
 export const testMetroNpc = (): Promise<void> =>
-  testWorldCapture(METRO_GATE.world, [npcPair(METRO_GATE)], true);
+  testWorldCapture(METRO_GATE.world, npcPair(METRO_GATE), true);
