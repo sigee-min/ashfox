@@ -331,7 +331,7 @@ const testWorldRainCycle = async (): Promise<void> => {
     precipIntensity,
   });
   const manifest = {
-    schemaVersion: 2,
+    schemaVersion: 1,
     id: 'wet_test',
     size: 64,
     chunkSize: 32,

@@ -134,7 +134,7 @@ const compileWallLanternFixture = (): CompiledModel => {
   const modelRes = compileDirectoryWorkspace(
     JSON.stringify({
       format: 'ashfox-workspace',
-      version: 2,
+      version: 1,
       name: 'p',
       packages: [
         {

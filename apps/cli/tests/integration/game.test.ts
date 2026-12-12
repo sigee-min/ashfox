@@ -37,7 +37,7 @@ fs.copyFileSync(
 );
 const original: Record<string, any> = {
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'game-assets-test',
   packages: [
     {

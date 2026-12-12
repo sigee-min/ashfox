@@ -36,7 +36,7 @@ const compileKitWorkspace = (
   compileDirectoryWorkspace(
     JSON.stringify({
       format: 'ashfox-workspace',
-      version: 2,
+      version: 1,
       name: 'kit_ws',
       packages: [
         ...props.packages,

@@ -139,7 +139,7 @@ for (const [layer, ptr] of invalidLayers) {
 const makeWorkspaceJson = (settings: unknown): string =>
   JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'settings-test',
     packages: [
       {

@@ -28,7 +28,7 @@ const writeWorkspace = (dir: string): string => {
     config,
     JSON.stringify({
       format: 'ashfox-workspace',
-      version: 2,
+      version: 1,
       name: 'devmetadata',
       packages: packages.map(({ name, entry, file }) => ({
         name,

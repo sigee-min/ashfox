@@ -22,7 +22,7 @@ import { optimizeGltfAnimationSamples } from '../../src/export/targets/gltf/anim
 const makePipeWs = (name: string, entryName: string, entryPath: string): string =>
   JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name,
     packages: [
       {

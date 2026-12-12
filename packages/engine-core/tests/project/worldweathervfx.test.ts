@@ -167,7 +167,7 @@ const runWorldIntegration = async (): Promise<void> => {
     } as never,
   });
   const manifest = {
-    schemaVersion: 2,
+    schemaVersion: 1,
     id: 'weather_vfx_test',
     size: 64,
     chunkSize: 32,

@@ -98,7 +98,7 @@ const writeWorkspace = (dir: string): string => {
     cfg,
     JSON.stringify({
       format: 'ashfox-workspace',
-      version: 2,
+      version: 1,
       name: 'exportwarn',
       packages: [
         {

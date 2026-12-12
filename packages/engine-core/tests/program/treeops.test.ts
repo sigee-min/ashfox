@@ -397,7 +397,7 @@ assert.ok(willow.grid.states.includes('minecraft:willow_log[axis=y]'), 'grid kee
 // 14. Workspace compilation exposes design variants under stable design keys.
 const workspaceConfig = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'tree-variants',
   packages: [
     {

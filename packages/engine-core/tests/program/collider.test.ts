@@ -4,7 +4,7 @@ import { compileDirectoryWorkspace } from '../support/camera';
 
 const wsConfig = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'collider_demo',
   packages: [
     {

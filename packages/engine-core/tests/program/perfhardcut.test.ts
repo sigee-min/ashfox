@@ -282,7 +282,7 @@ const runSdkStreamingCheck = async (): Promise<void> => {
       }
     }
     const worldManifest = {
-      schemaVersion: 2,
+      schemaVersion: 1,
       id: 'vale',
       streaming: true,
       size: 96,

@@ -220,7 +220,7 @@ const verifyBatAccuracy = (
   );
   const archerWs = JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'archer_crowd_test',
     packages: [
       {

@@ -31,7 +31,7 @@ const modules = ['kit', 'colors'].map((name) => ({
 }));
 const config = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'unit_cache',
   packages: [
     {

@@ -31,7 +31,7 @@ const F = 'frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }';
 const M = 'frame { x = (-1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }';
 const wsConfig = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'mirror_demo',
   packages: [
     {

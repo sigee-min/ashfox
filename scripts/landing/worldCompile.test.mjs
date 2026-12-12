@@ -41,7 +41,7 @@ const writeWorldFixture = (root, { id, size, coords, omitOptional }) => {
   const dir = path.join(root, id);
   fs.mkdirSync(dir, { recursive: true });
   const manifest = {
-    schemaVersion: 2,
+    schemaVersion: 1,
     id,
     size,
     chunkSize: 64,

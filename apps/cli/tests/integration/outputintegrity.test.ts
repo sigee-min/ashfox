@@ -25,7 +25,7 @@ const failureCode = (result: ReturnType<typeof runCli>): string =>
 const workspace = (): string =>
   JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'output_integrity',
     packages: [
       {

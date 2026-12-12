@@ -149,7 +149,7 @@ export const HAMLET_MODEL_PATH = 'assets/models/npc/npc_villager.ashfox';
 /** Workspace configuration of the hamlet: its world, cottage, archetype model and motion kit. */
 export const HAMLET_CONFIGURATION = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'hamlet',
   packages: [
     pkg('worlds', 'assets/worlds', [{ name: 'hamlet', path: 'hamlet.ashfox' }]),

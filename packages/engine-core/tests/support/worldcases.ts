@@ -3,7 +3,7 @@ import type { ManifestCase } from './gamecases';
 type Doc = Record<string, unknown>;
 
 const baseWorld = {
-  schemaVersion: 2,
+  schemaVersion: 1,
   id: 'ambience_wire',
   size: 64,
   chunkSize: 32,
@@ -79,6 +79,7 @@ const asCase = (label: string, doc: Doc, diagnostic?: RegExp): ManifestCase => (
 const withAmbience = (patch: Doc): Doc => withField('ambience', { ...base, ...patch });
 const legacyField = ['sound', 'Zones'].join('');
 export const ambienceManifestCases: readonly ManifestCase[] = [
+  asCase('wrong world version', withField('schemaVersion', 2), /schemaVersion/),
   asCase('valid world without ambience', baseWorld),
   asCase(
     'valid shoreline and enclosure',

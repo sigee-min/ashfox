@@ -46,7 +46,7 @@ const compileSingleModel = (
   const res = compileDirectoryWorkspace(
     JSON.stringify({
       format: 'ashfox-workspace',
-      version: 2,
+      version: 1,
       name: 'standalone',
       packages: [
         {
@@ -87,7 +87,7 @@ const testMixedStructureAndSharedPropWorkspace = (): void => {
   ];
   const config = JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'mixed-props',
     packages: [
       {

@@ -43,7 +43,7 @@ const groups = [
 
 export default {
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'game-assets',
   packages: groups.map((group) => ({
     name: group.name,

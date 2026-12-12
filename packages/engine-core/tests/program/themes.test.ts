@@ -43,7 +43,7 @@ const THEME_SPECS = [['std/core/theme/test_kingdom', 'gable', 'timber_room']] as
 const buildFiveDomainWorkspace = (themeSpec: string) => {
   const cfg = JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'theme_five_domain',
     packages: [
       {
@@ -189,7 +189,7 @@ for (const [spec, expectedRoof] of THEME_SPECS) {
 // Regression checks for prefab design resolution and deferred VFX local palettes.
 const edgeCfg = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'theme_edge_cases',
   packages: [
     {

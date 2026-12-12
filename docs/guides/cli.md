@@ -143,7 +143,7 @@ See [Render and check one asset](observe.md) for preview block declarations, mem
 ## Executable project configuration
 
 `check` and `build` accept `.ashfoxworkspace.mjs`, including ancestor discovery
-for source builds. This is trusted Node ESM, evaluated to the existing version-2
+for source builds. This is trusted Node ESM, evaluated to the existing version-1
 workspace contract. `init <new-folder>` creates canonical `assets/{models,sprites,sounds,structures,module}/` sources,
 this configuration, a game adapter, a `.gitignore` for root `build/`, and a `.gitattributes`.
 See the [complete convention](repository-layout.md), including evaluation limits,

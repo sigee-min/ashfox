@@ -74,7 +74,7 @@ const assembleWorkspaceSlice = (
   };
 };
 
-/** Builds a standalone single-package workspace slice (v2) with optional std package. */
+/** Builds a standalone single-package workspace slice with optional std package. */
 export const buildStandaloneWorkspace = (
   options: StandaloneWorkspaceOptions,
 ): WorkspaceSliceResult => {
@@ -168,7 +168,7 @@ const slicePackage = (
   };
 };
 
-/** Slices a directory workspace onto selected entry and module paths using v2 manifests. */
+/** Slices a directory workspace onto selected entry and module paths. */
 export const sliceWorkspace = (options: SliceWorkspaceOptions): WorkspaceSliceResult => {
   const sourcePackages = options.packagesOverride ?? options.config.packages;
   const sliced = sourcePackages

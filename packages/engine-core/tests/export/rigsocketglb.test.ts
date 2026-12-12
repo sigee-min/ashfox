@@ -107,7 +107,7 @@ const compileModelToGlb = async (
 ): Promise<{ readonly bytes: Uint8Array; readonly gltf: GltfDocument }> => {
   const cfg = JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'rig_socket_glb_test',
     packages: [
       {

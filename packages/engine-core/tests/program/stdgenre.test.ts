@@ -35,7 +35,7 @@ const assertOk = (spec: string, entryName: string, entryPath: string, source: st
   const res = compileDirectoryWorkspace(
     JSON.stringify({
       format: 'ashfox-workspace',
-      version: 2,
+      version: 1,
       name: 'stdgenre_verify',
       packages: [
         {

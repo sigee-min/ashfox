@@ -40,7 +40,7 @@ const loadStdLibs = (): Map<string, string> => {
 
 const wsConfig = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'normalmap_demo',
   packages: [
     {

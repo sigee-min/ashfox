@@ -175,7 +175,7 @@ structure citadel_gate {
   const res = compileDirectoryWorkspace(
     JSON.stringify({
       format: 'ashfox-workspace',
-      version: 2,
+      version: 1,
       name: 'genre_kit_verify',
       packages: [
         {

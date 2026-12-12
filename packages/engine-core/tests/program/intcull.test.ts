@@ -380,7 +380,7 @@ const testShowcaseInteriorReductionBand = (): void => {
   }
   const cfg = JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'cull_bench',
     packages: [
       {

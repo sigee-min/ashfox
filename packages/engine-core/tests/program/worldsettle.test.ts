@@ -164,7 +164,7 @@ assert.equal(poiChunks.length, 1, 'an in-bounds edge POI lands in exactly one ch
 const props = loadShowcasePropWorkspace(livestockEntries.map((e) => e.name));
 const wsCfg = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'settle_ws',
   packages: [
     ...props.packages,

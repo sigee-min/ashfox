@@ -9,7 +9,7 @@ const ws = (
 ): string =>
   JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'decl-test',
     packages: [
       {

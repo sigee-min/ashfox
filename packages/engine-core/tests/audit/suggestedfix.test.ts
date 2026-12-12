@@ -39,7 +39,7 @@ const virtualLibs = loadStdLibs();
 
 const compileModel = (source: string) => {
   const cfg =
-    '{"format":"ashfox-workspace","version":2,"name":"suggested-fix-test","packages":[{"name":"suggested-fix-test","root":"assets/models","manifest":{"format":"ashfox-package","version":1,"dependencies":[],"entries":[{"name":"main","path":"main.ashfox"}],"modules":[]}}],"include":["assets/**/*.ashfox"],"ignore":[],"build":{"directory":"dist/build"},"exports":[]}';
+    '{"format":"ashfox-workspace","version":1,"name":"suggested-fix-test","packages":[{"name":"suggested-fix-test","root":"assets/models","manifest":{"format":"ashfox-package","version":1,"dependencies":[],"entries":[{"name":"main","path":"main.ashfox"}],"modules":[]}}],"include":["assets/**/*.ashfox"],"ignore":[],"build":{"directory":"dist/build"},"exports":[]}';
   const res = compileDirectoryWorkspace(
     cfg,
     [{ path: 'assets/models/main.ashfox', source }],

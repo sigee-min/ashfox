@@ -84,7 +84,7 @@ SIGINT·SIGTERM은 진행 작업을 취소하고 이전 선택 빌드를 보존�
 
 ## 코드형 프로젝트 설정
 
-`check`·`build`는 `.ashfoxworkspace.mjs`와 소스 빌드의 상위 탐색을 지원합니다. 신뢰된 Node ESM을 기존 버전 2 계약으로 평가합니다. 새 `init <new-folder>`는 표준 `assets/{models,sprites,sounds,structures,module}/`, 이 설정, 게임 어댑터, 루트 `build/`용 `.gitignore`, `.gitattributes`를 만듭니다. 평가 제한, 출력 식별자, JSON 설정 이전을 포함한 [전체 컨벤션](repository-layout.md)을 참고하세요.
+`check`·`build`는 `.ashfoxworkspace.mjs`와 소스 빌드의 상위 탐색을 지원합니다. 신뢰된 Node ESM을 기존 버전 1 계약으로 평가합니다. 새 `init <new-folder>`는 표준 `assets/{models,sprites,sounds,structures,module}/`, 이 설정, 게임 어댑터, 루트 `build/`용 `.gitignore`, `.gitattributes`를 만듭니다. 평가 제한, 출력 식별자, JSON 설정 이전을 포함한 [전체 컨벤션](repository-layout.md)을 참고하세요.
 
 ## 설정 재정의 (`--set` 및 `ASHFOX_*`)
 

@@ -66,7 +66,7 @@ const workspaceConfig = (
   }
   return JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'audit-handgrip',
     packages,
     include: ['assets/**/*.ashfox'],

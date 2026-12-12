@@ -133,7 +133,7 @@ const makeWorkspaceConfig = (reverseOrder: boolean): string => {
   return JSON.stringify(
     {
       format: 'ashfox-workspace',
-      version: 2,
+      version: 1,
       name: 'sdk_hooks_conflict_test',
       packages,
       include: ['assets/**/*.ashfox'],

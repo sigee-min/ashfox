@@ -170,7 +170,7 @@ assert.deepEqual(scratchA.keys, scratchB.keys, 'terrain column merge keys ignore
 // 5. Lit textures: no directional tone in base colour, and contact AO never tilts normals.
 const workspace = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'gate',
   packages: [
     {

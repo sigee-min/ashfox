@@ -1,6 +1,6 @@
 export declare const PROJECT_DOCUMENT_SCHEMA_VERSION: 1;
 export declare const EXPORT_BUNDLE_SCHEMA_VERSION: 1;
-export declare const SKILL_RELEASE_DESCRIPTOR_SCHEMA_VERSION: 2;
+export declare const SKILL_RELEASE_DESCRIPTOR_SCHEMA_VERSION: 1;
 export declare const DEFAULT_AUDIT_THRESHOLD: 75;
 
 export type AuditQualityGrade = 'fail' | 'needs_work' | 'pass' | 'excellent';

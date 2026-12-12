@@ -16,7 +16,7 @@ const SOURCES = [
 
 const configuration = () => ({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'game-wire-conformance',
   packages: [...new Set(SOURCES.map((s) => s.kind))].map((kind) => ({
     name: kind,

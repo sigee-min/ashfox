@@ -5,7 +5,7 @@ import { compileDirectoryWorkspace } from '../support/camera';
 
 const wsCfg = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'craft-floor-test',
   packages: [
     {

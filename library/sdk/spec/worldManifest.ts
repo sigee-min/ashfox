@@ -36,7 +36,7 @@ import { checkWorldWater, type ResolvedWater } from './waterWire.ts';
 
 export { WORLD_WATER_WIRE, type ResolvedWater } from './waterWire.ts';
 
-export const WORLD_MANIFEST_SCHEMA_VERSION = 2;
+export const WORLD_MANIFEST_SCHEMA_VERSION = 1;
 
 /**
  * Canonical world time-stage ids in diurnal order: the compiler's life loops,

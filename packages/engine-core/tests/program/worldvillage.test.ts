@@ -359,7 +359,7 @@ const VILLAGE_TREES = testTreePackage();
 const showcaseProps = loadShowcasePropWorkspace(['cow']);
 const dirConfig = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'village-settings-dir',
   packages: [
     {

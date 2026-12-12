@@ -6,7 +6,7 @@ import { getWorldLighting } from '../../../../library/sdk/three/core/worldLights
 import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
 
 const MANIFEST = {
-  schemaVersion: 2,
+  schemaVersion: 1,
   id: 'commit_world',
   size: 128,
   chunkSize: 64,

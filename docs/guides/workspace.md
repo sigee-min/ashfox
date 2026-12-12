@@ -2,7 +2,7 @@
 
 The [repository convention](repository-layout.md) defines the recommended
 `assets/` → root `build/` layout (`assets/{models,sprites,sounds,structures,vfx,worlds,module}/`). Current source also supports executable
-`.ashfoxworkspace.mjs` configuration exporting the same version-2 object; this
+`.ashfoxworkspace.mjs` configuration exporting the same version-1 object; this
 ships with the next CLI release. Keep one configuration form per root.
 
 Native `.ashfox` files are the durable asset sources. A workspace is optional:
@@ -59,7 +59,7 @@ time. Generated `build/` and `exports/` folders are excluded from Git in this ex
 ```json
 {
   "format": "ashfox-workspace",
-  "version": 2,
+  "version": 1,
   "name": "my-items",
   "packages": [
     {
@@ -155,7 +155,7 @@ imports; it does not install remote packages. Sprite imports use relative paths.
 
 ## Predictable builds
 
-The native CLI accepts configuration version 2 and external `.ashfox` sources.
+The native CLI accepts configuration version 1 and external `.ashfox` sources.
 Save content in source files and settings in the root configuration. Unknown
 keys and source-embedded workspace objects are rejected.
 
