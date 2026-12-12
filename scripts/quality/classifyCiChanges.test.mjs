@@ -36,6 +36,21 @@ assert.ok(
     throw new Error('broken');
   }).fallback,
 );
+assert.equal(
+  classify(['apps/cli/tests/integration/new.test.ts']).staticTasks.includes('test:skill'),
+  false,
+);
+assert.ok(classify(['docs/skills/ashfox/SKILL.md']).staticTasks.includes('test:skill'));
+for (const file of [
+  'packages/library/sdk/spec/vfx.ts',
+  'packages/engine-core/src/sdk/library.ts',
+]) {
+  const tasks = classify([file]).staticTasks;
+  assert.deepEqual(
+    tasks.filter((id) => id.startsWith('sdkParity')),
+    ['sdkParity', 'sdkParity:test', 'sdkParityEmitted:test'],
+  );
+}
 assert.ok(classify(['scripts/preview/prPreviewGate.mjs']).staticTasks.includes('previewGate:test'));
 for (const file of [
   'packages/render-core/src/worldRender.ts',

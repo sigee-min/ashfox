@@ -40,7 +40,7 @@ const assign = (input, inventory, timings, trace) => {
     planTestRun(timings, {
       ...inventory,
       flags: selection.flags,
-      changedFiles: selection.fallback ? null : selection.changedFiles,
+      changedFiles: selection.fallback ? null : closureIndex ? selection.changedFiles : [],
       traceEngine: trace,
       closureIndex,
     });

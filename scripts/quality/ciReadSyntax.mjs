@@ -25,10 +25,6 @@ export const toRepoRel = (abs, root) => {
   const rel = normRel(path.relative(root, abs));
   return !rel || rel.startsWith('..') || path.isAbsolute(rel) ? null : rel;
 };
-const normRoot = (rel) =>
-  ['docs/showcase', 'packages/library/std', 'packages/library/sdk'].find(
-    (r) => rel === r || rel.startsWith(`${r}/`),
-  ) ?? rel;
 const modKind = (m) =>
   ({ fs: 'fs', path: 'path', os: 'os' })[m.replace(/^node:|\/(?:promises|posix)$/g, '')];
 export const unwrap = (e) => (e && WRAPS.has(e.kind) ? unwrap(e.expression) : e);
@@ -267,7 +263,7 @@ export const recordPaths = (values, repoRoot, roots) => {
     if (atom === 'T') continue;
     const rel = toRepoRel(path.resolve(repoRoot, atom.slice(2)), repoRoot);
     if (!rel) unresolved = true;
-    else roots.add(normRoot(rel));
+    else roots.add(rel);
   }
   return unresolved;
 };

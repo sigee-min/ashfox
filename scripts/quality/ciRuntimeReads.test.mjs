@@ -38,7 +38,7 @@ assert.deepEqual(
   scan(
     "import fs from 'fs'; const catalog = [{ file: 'packages/library/std/a.ashfox' }]; for (const entry of catalog) fs.readFileSync(entry.file);",
   ),
-  { roots: new Set(['packages/library/std']), spawnsCli: false, always: false },
+  { roots: new Set(['packages/library/std/a.ashfox']), spawnsCli: false, always: false },
 );
 for (const mutated of [
   "import fs from 'fs'; const catalog = [{ file: 'packages/library/std/a.ashfox' }]; catalog[0].file = 'docs/showcase/a.ashfox'; for (const entry of catalog) fs.readFileSync(entry.file);",

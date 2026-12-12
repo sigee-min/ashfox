@@ -233,7 +233,7 @@ const STATIC_INPUTS = Object.freeze({
   'release:validate:test': mf(...REL_BASE, ...rel('validate.test.js')),
   'release:publish:test': mf(...REL_BASE, ...rel('publish.js publish.test.js artifacts.js')),
   'release:stable:test': mf(...REL_BASE, ...rel('stable.test.js promote.js artifacts.js')),
-  'test:skill': { tracks: ['cli'], prefixes: w('scripts/skill/ docs/skills/') },
+  'test:skill': { prefixes: w('scripts/skill/ docs/skills/') },
   'pr-check': { alwaysOnPr: true, ...mq('prCheck.js commitConvention.js') },
 });
 

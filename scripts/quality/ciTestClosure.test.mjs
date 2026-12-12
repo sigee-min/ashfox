@@ -227,7 +227,7 @@ assert.deepEqual(
   scan(
     "import { readFileSync } from 'node:fs'; readFileSync('docs/showcase/assets/worlds/village.ashfox');",
   ).roots,
-  new Set(['docs/showcase']),
+  new Set(['docs/showcase/assets/worlds/village.ashfox']),
 );
 // Finding 4: unknown path segments must fail closed unless statically confined to the inferred root.
 assert.equal(
@@ -287,7 +287,7 @@ assert.deepEqual(
   scan(
     "import fs from 'fs'; const { readFileSync: read } = fs; read('packages/library/std/a.ashfox');",
   ).roots,
-  new Set(['packages/library/std']),
+  new Set(['packages/library/std/a.ashfox']),
 );
 
 const makeFixtureTree = (root, sources) => {
@@ -355,6 +355,24 @@ try {
     planAffectedJobs(units, flags, new Set(), files, groups, ix);
   const selected = (result, kind) => result.jobs.flatMap((job) => job[kind]).sort();
   const leafPlan = plan([leaf]);
+  const other = 'docs/showcase/assets/worlds/other.ashfox';
+  assert.deepEqual(selected(plan([other]), 'engine'), [dyn, unknown].sort());
+  const mixed = plan([leaf, world]);
+  assert.deepEqual(mixed, plan([world, leaf, world]));
+  assert.deepEqual(mixed.summary.excluded, ['engine:' + reader]);
+  assert.deepEqual(
+    mixed.summary.included,
+    units
+      .filter((unit) => unit.id !== reader)
+      .map((unit) => unit.kind + ':' + unit.id)
+      .sort(),
+  );
+  const testOnly = plan([cliDirect]);
+  assert.deepEqual(testOnly.summary.included, ['cli:' + cliDirect]);
+  assert.deepEqual(
+    testOnly.jobs.flatMap((job) => job.cli),
+    [cliDirect],
+  );
   assert.deepEqual(selected(leafPlan, 'engine'), [a, dyn, unknown].sort());
   assert.deepEqual(selected(leafPlan, 'cli'), [cliDirect]);
   assert.deepEqual(selected(leafPlan, 'capture'), []);
