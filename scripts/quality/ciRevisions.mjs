@@ -1,0 +1,98 @@
+import { execFileSync } from 'node:child_process';
+import path from 'node:path';
+import { buildTestClosureIndex } from './ciTestClosure.mjs';
+import { classifyStaticTasks, ALL_CI_FLAGS } from './classifyCiChanges.mjs';
+
+const git = (args, root) =>
+  execFileSync('git', args, {
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 ** 2,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+const sha = /^[a-f0-9]{40}$/;
+
+export const revisions = (env, root) => {
+  const head = git(['rev-parse', 'HEAD'], root).trim();
+  if (env.ASHFOX_CI_HEAD_SHA && head !== env.ASHFOX_CI_HEAD_SHA)
+    throw new Error('Stale CI checkout');
+  const event = env.GITHUB_EVENT_NAME || 'pull_request';
+  const base = env.ASHFOX_CI_BASE_SHA || '';
+  const input = { event, head, base, changedFiles: null };
+  if (event !== 'pull_request' || !sha.test(base)) return input;
+  try {
+    // Disabling rename detection gives both names as independent deletion and addition records.
+    const raw = git(
+      ['diff', '--no-ext-diff', '--no-renames', '--name-only', '-z', base, head, '--'],
+      root,
+    );
+    if (raw && (!raw.endsWith('\0') || raw.includes('\uFFFD'))) return input;
+    const files = raw.split('\0').filter(Boolean);
+    if (files.some((file) => file.trim() !== file || file.includes('\\'))) return input;
+    return { ...input, changedFiles: [...new Set(files)].sort() };
+  } catch {
+    return input;
+  }
+};
+
+const baseOverlay = ({ changedFiles, base }, root) => {
+  const files = changedFiles.filter((f) => /\.[cm]?[jt]sx?$/.test(f));
+  if (!files.length) return new Map();
+  const existing = new Set(git(['ls-tree', '-r', '-z', '--name-only', base], root).split('\0'));
+  return new Map(
+    files.map((file) => [
+      path.resolve(root, file),
+      existing.has(file) ? git(['show', base + ':' + file], root) : null,
+    ]),
+  );
+};
+
+export const revisionGraphs = (input, root) => {
+  const overlay = baseOverlay(input, root);
+  const head = buildTestClosureIndex(root);
+  const indexes = [head];
+  if (overlay.size) indexes.push(buildTestClosureIndex(root, new Map(), overlay));
+  for (const index of indexes) {
+    const unresolved = input.changedFiles.find((file) => index.unresolved.has(file));
+    if (unresolved) throw new Error('Unresolved dependency in ' + unresolved);
+  }
+  return indexes;
+};
+
+export const fullScope = (input, reason) => ({
+  changedFiles: input.changedFiles,
+  flags: { ...ALL_CI_FLAGS },
+  staticTasks: 'all',
+  prettierAll: true,
+  fallback: reason,
+  products: null,
+});
+
+export const resolveScope = (input, graph, productScope) => {
+  const { event } = input;
+  const changedFiles = input.changedFiles && [...new Set(input.changedFiles)].sort();
+  if (event !== 'pull_request') return { scope: fullScope(input, event) };
+  if (!changedFiles) return { scope: fullScope(input, 'missing or incomplete diff') };
+  const classified = classifyStaticTasks(changedFiles);
+  if (classified.staticTasks === 'all')
+    return { scope: fullScope(input, 'global or unknown input') };
+  try {
+    const { flags } = classified;
+    const indexes = flags.engine || flags.cli ? graph() : undefined;
+    const bundled = indexes?.some((index) => changedFiles.some((file) => index.cliFiles.has(file)));
+    const products = flags.products ? productScope(changedFiles) : null;
+    if (products?.reason === 'unprovable-closure') throw new Error('Unresolved product graph');
+    if (products) flags.products = products.domains.length > 0;
+    if (bundled) Object.assign(flags, { cli: true, docs: true, site: true });
+    if (indexes && !bundled && changedFiles.every((f) => /^packages\/engine-core\/src\//.test(f))) {
+      flags.docs = false;
+      flags.site = false;
+    }
+    const reason = changedFiles.length
+      ? 'changed inputs and reverse dependencies'
+      : 'verified empty diff';
+    return { scope: { ...classified, products, changedFiles, fallback: null, reason }, indexes };
+  } catch (error) {
+    return { scope: fullScope(input, error.message) };
+  }
+};

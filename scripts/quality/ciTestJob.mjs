@@ -1,14 +1,15 @@
+import { readPlan } from './ciContract.mjs';
 import { startJobTrace } from './ciRuntimeTrace.mjs';
-import { readPoolSubjects } from './ciShardPlan.mjs';
+import { readPoolSubjects } from './ciInventory.mjs';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 /**
- * Runs one `tests (k)` job of the plan `ciShardPlan.mjs` packed. Phases run one after another
+ * Runs one `tests (k)` job of the plan `ciPlan.mjs` packed. Phases run one after another
  * so exactly one worker pool owns the runner at a time: the engine-core pool, then the CLI
  * core pool, then each capture group alone (a capture render fans out across every core).
  */
@@ -148,7 +149,7 @@ const parseArgs = (argv) => {
 
 const main = async () => {
   const options = parseArgs(process.argv.slice(2));
-  const plan = JSON.parse(readFileSync(options.plan, 'utf8'));
+  const plan = readPlan(options.plan);
   const job = plan.jobs[options.job - 1];
   if (!job) throw new Error(`${options.plan}: no tests job ${options.job}`);
   // Outside the timings dir: `ciTimings.mjs` reads every JSON file under it as a record.

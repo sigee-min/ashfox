@@ -176,6 +176,7 @@ const createModuleClosureIndex = ({
       return target;
     };
     const info = analyzeModule(file, source, resolve, domainLoadSpecifiers(rootDir, file));
+    info.unresolved = unresolved;
     info.unknown ||= unresolved;
     info.canLaunchDescendant = canLaunchDescendant;
     modules.set(file, info);
@@ -301,7 +302,7 @@ const affectedEffectfulModules = (index, changedFiles, baseSources = new Map()) 
   }
   return out;
 };
-const loadModuleClosureIndex = (roots, rootDir, compilerOptions) => {
+const loadModuleClosureIndex = (roots, rootDir, compilerOptions, overlay = new Map()) => {
   const options = {
     extensions: ['.ts', '.tsx', '.glsl', '.json', '.js', '.mjs', '.cjs'],
     ignoredDirs: ['dist', 'node_modules', 'build', '.ashfox', '.ashfox-cache'],
@@ -309,9 +310,22 @@ const loadModuleClosureIndex = (roots, rootDir, compilerOptions) => {
   const assetFiles = roots.flatMap((root) =>
     fs.existsSync(root) ? collectDirectoryFiles(root, options).map((entry) => entry.fullPath) : [],
   );
-  const files = assetFiles.filter((file) => /\.[cm]?[jt]sx?$/.test(file));
-  const sources = new Map(files.map((file) => [file, fs.readFileSync(file, 'utf8')]));
-  return createModuleClosureIndex({ files, sources, compilerOptions, rootDir, assetFiles });
+  const inventory = new Set(assetFiles);
+  for (const [file, source] of overlay) {
+    if (source === null) inventory.delete(file);
+    else inventory.add(file);
+  }
+  const files = [...inventory].filter((file) => /\.[cm]?[jt]sx?$/.test(file));
+  const sources = new Map(
+    files.map((file) => [file, overlay.get(file) ?? fs.readFileSync(file, 'utf8')]),
+  );
+  return createModuleClosureIndex({
+    files,
+    sources,
+    compilerOptions,
+    rootDir,
+    assetFiles: inventory,
+  });
 };
 
 module.exports = {

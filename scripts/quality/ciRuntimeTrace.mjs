@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertExactPartition } from './ciShardPlan.mjs';
+import { assertExactPartition } from './ciAssignments.mjs';
 import preload from './ciRuntimeTracePreload.cjs';
 import { buildTestClosureIndex, findAffectedEffect, selectTestUnits } from './ciTestClosure.mjs';
 
@@ -224,8 +224,8 @@ const writeTrace = (outDir, traceDir, shard, expectedUnits, runnerExitCode, meta
     cwd: ROOT,
     encoding: 'utf8',
   }).trim();
-  if (metadata.mergeSha && headSha !== metadata.mergeSha)
-    throw new Error('Runtime trace checkout differs from merge SHA');
+  if (metadata.prHeadSha && headSha !== metadata.prHeadSha)
+    throw new Error('Runtime trace checkout differs from PR head SHA');
   const units = readTraceUnits(traceDir);
   const trace = {
     schemaVersion: TRACE_SCHEMA_VERSION,

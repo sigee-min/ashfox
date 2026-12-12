@@ -213,3 +213,30 @@ export const assertWorkflowGuards = (workflow, action = readAction()) => {
   assertNodeModulesKey(workflow, action);
   return liveCacheFamilies(expandWorkSteps(workflow), action);
 };
+
+export const assertCheckRecords = (workflow, matrix) => {
+  const jobs = jobBlocks(workflow);
+  if (
+    /^ {4}uses:/m.test(workflow) ||
+    jobs.some((job) => job.id !== 'tests' && /^    name:/m.test(job.text))
+  )
+    throw new Error('Unexpected job name or reusable workflow');
+  const records = jobs.flatMap(({ id, text }) => {
+    if (id !== 'tests') {
+      if (/^    strategy:/m.test(text)) throw new Error('Unexpected matrix');
+      return [id];
+    }
+    if (
+      !/^      matrix: \$\{\{ fromJSON\(needs.prepare.outputs.matrix\) \}\}\n(?!        )/m.test(
+        text,
+      ) ||
+      !/^    name: tests \(\$\{\{ matrix.shard \}\}\)$/m.test(text)
+    )
+      throw new Error('Invalid test matrix');
+    return matrix.include.map((row) => 'tests (' + row.shard + ')');
+  });
+  const expected = ['prepare', 'products', 'tests (1)', 'tests (2)', 'tests (3)', 'quality'];
+  if (records.join('|') !== expected.join('|'))
+    throw new Error('Unexpected check records ' + records);
+  return records;
+};

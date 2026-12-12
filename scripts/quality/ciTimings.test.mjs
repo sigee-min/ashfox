@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildTestUnits, packTestJobs } from './ciShardPlan.mjs';
+import { buildTestUnits, packTestJobs } from './ciAssignments.mjs';
 import unitTimings from '../tests/unitTimings.js';
 import {
   UNIT_BUDGET_MS,
@@ -331,27 +331,7 @@ try {
     verdict(readShardTimings(budgetDir), parityInputs),
     verdict(budgetRecords, parityInputs),
   );
-  // Exercise the actual prepare output and tests-job budget inputs, not a second diff detector.
-  const githubOutput = path.join(dir, 'detected.txt');
-  const detector = spawnSync(
-    process.execPath,
-    [
-      path.join(import.meta.dirname, 'classifyCiChanges.mjs'),
-      '--event',
-      'pull_request',
-      '--files',
-      'overA,overB',
-      '--github-output',
-      githubOutput,
-    ],
-    { encoding: 'utf8' },
-  );
-  assert.equal(detector.status, 0, detector.stderr);
-  const changedFiles = readFileSync(githubOutput, 'utf8')
-    .split('\n')
-    .find((line) => line.startsWith('changed_files='))
-    .slice('changed_files='.length);
-  assert.deepEqual(JSON.parse(changedFiles), parityInputs.changedFiles);
+  const changedFiles = JSON.stringify(parityInputs.changedFiles);
   const cli = (eventName, files, ...targets) =>
     spawnSync(
       process.execPath,

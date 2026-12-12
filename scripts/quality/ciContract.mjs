@@ -1,0 +1,86 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
+import { CI_PLAN, DELIVERY_TRACKS } from './ciTestBudget.mjs';
+import { UNIT_BUDGET_MS } from './ciTimings.mjs';
+
+export const CHECK_RECORDS = [
+  'prepare',
+  'products',
+  ...Array.from({ length: CI_PLAN.testJobs }, (_, i) => 'tests (' + (i + 1) + ')'),
+  'quality',
+];
+const kinds = ['engine', 'cli', 'capture'];
+
+export const matrixFor = (jobs, flags) => ({
+  include: jobs.map((job, i) => {
+    const tests = kinds.some((kind) => job[kind].length > 0);
+    const site = Boolean(flags.site) && DELIVERY_TRACKS[i] === 'site';
+    const docs = Boolean(flags.docs) && DELIVERY_TRACKS[i] === 'docs';
+    return {
+      shard: i + 1,
+      tests,
+      site,
+      docs,
+      run: tests || site || docs,
+      cli: site || docs || job.cli.length > 0 || job.capture.length > 0,
+    };
+  }),
+});
+
+export const planDigest = (plan) => createHash('sha256').update(JSON.stringify(plan)).digest('hex');
+
+export const validatePlan = (plan, { head, base, digest }) => {
+  if (plan.version !== 1 || !head || plan.head !== head || plan.base !== base)
+    throw new Error('Stale CI execution plan');
+  if (!digest || planDigest(plan) !== digest) throw new Error('CI execution plan digest mismatch');
+  if (
+    !isDeepStrictEqual(plan.expectedJobs, CHECK_RECORDS) ||
+    plan.jobs.length !== CI_PLAN.testJobs ||
+    !isDeepStrictEqual(plan.matrix, matrixFor(plan.jobs, plan.scope.flags)) ||
+    !isDeepStrictEqual(plan.budgets, UNIT_BUDGET_MS)
+  )
+    throw new Error('Invalid CI execution plan');
+  const assigned = plan.jobs
+    .flatMap((job) => kinds.flatMap((kind) => job[kind].map((id) => kind + ':' + id)))
+    .sort();
+  if (
+    !isDeepStrictEqual(assigned, plan.selection.included) ||
+    new Set(assigned).size !== assigned.length
+  )
+    throw new Error('Inconsistent planned unit coverage');
+  return plan;
+};
+
+export const readPlan = (file, env = process.env) =>
+  validatePlan(JSON.parse(readFileSync(file, 'utf8')), {
+    head: env.ASHFOX_CI_HEAD_SHA,
+    base: env.ASHFOX_CI_BASE_SHA || '',
+    digest: env.ASHFOX_CI_PLAN_DIGEST,
+  });
+
+export const formatPlanOutput = (plan) => {
+  const { scope, matrix } = plan;
+  const outputs = {
+    matrix,
+    test_count: plan.jobs.length,
+    products: scope.flags.products,
+    quality_skippable: scope.flags.products ? [] : ['products'],
+    runtime_trace: plan.trace,
+    plan_digest: planDigest(plan),
+    build_cli:
+      matrix.include.some((row) => row.cli) ||
+      scope.staticTasks === 'all' ||
+      scope.staticTasks.includes('release:validate'),
+    static_tasks: scope.staticTasks,
+    changed_files: scope.changedFiles ?? [],
+    prettier_all: scope.prettierAll,
+    cache_families: plan.cacheInputs,
+  };
+  return Object.entries(outputs)
+    .map(
+      ([key, value]) =>
+        key + '=' + (typeof value === 'string' ? value : JSON.stringify(value)) + '\n',
+    )
+    .join('');
+};

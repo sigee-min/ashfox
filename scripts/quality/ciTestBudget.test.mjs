@@ -1,15 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { assertTestTimeout } from './ciTestBudget.mjs';
-import {
-  buildTestUnits,
-  CHECK_RECORDS,
-  planTestRun,
-  packTestJobs,
-  readCaptureGroups,
-  readPoolSubjects,
-  readVolatileUnits,
-} from './ciShardPlan.mjs';
+import { buildTestUnits, planTestRun, packTestJobs } from './ciAssignments.mjs';
+import { CHECK_RECORDS } from './ciContract.mjs';
+import { readCaptureGroups, readPoolSubjects, readVolatileUnits } from './ciInventory.mjs';
 import { mergeTimings, overlayTimings } from './ciTimings.mjs';
 import { jobPhases } from './ciTestJob.mjs';
 import unitTimings from '../tests/unitTimings.js';

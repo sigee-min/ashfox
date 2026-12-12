@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
+import path from 'node:path';
+import { tmpdir } from 'node:os';
+import { revisions, revisionGraphs } from './ciRevisions.mjs';
+import { planDigest, validatePlan, formatPlanOutput } from './ciContract.mjs';
+import { prepare } from './ciPlan.mjs';
+import { selectTestUnits } from './ciTestClosure.mjs';
+import timings from '../tests/unitTimings.js';
+
+const root = mkdtempSync(path.join(tmpdir(), 'ci-revisions-'));
+const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+const write = (file, data) => {
+  mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+  writeFileSync(path.join(root, file), data);
+};
+const commit = () => {
+  git('add', '.');
+  git(
+    '-c',
+    'user.name=sigee-min',
+    '-c',
+    'user.email=MinShiGee@gmail.com',
+    'commit',
+    '-qm',
+    'test: snapshot fixture inputs',
+  );
+  return git('rev-parse', 'HEAD');
+};
+try {
+  git('init', '-q');
+  write('package.json', '{"workspaces":[]}');
+  write('tsconfig.json', '{}');
+  const old = 'packages/example/source.ts';
+  const next = 'packages/other/new.ts';
+  write(old, 'export const sample = 1;');
+  write('packages/example/left.ts', "import './source';");
+  write('packages/example/right.ts', "import './source';");
+  const a = 'packages/example/a.test.ts';
+  const b = 'packages/example/b.test.ts';
+  const c = 'packages/example/c.test.ts';
+  write(a, "import './left';import './right';");
+  write(b, 'export {};');
+  write(c, 'export {};');
+  const base = commit();
+  mkdirSync(path.join(root, 'packages/other'));
+  renameSync(path.join(root, old), path.join(root, next));
+  write('packages/example/left.ts', 'export {};');
+  write('packages/example/right.ts', 'export {};');
+  write(b, "import '../other/new';");
+  const head = commit();
+  const env = { ASHFOX_CI_BASE_SHA: base, ASHFOX_CI_HEAD_SHA: head };
+  const input = revisions(env, root);
+  assert.deepEqual(input.changedFiles, [
+    b,
+    'packages/example/left.ts',
+    'packages/example/right.ts',
+    old,
+    next,
+  ]);
+  const indexes = revisionGraphs(input, root);
+  const units = [a, b, c].map((id) => ({ kind: 'engine', id }));
+  for (const files of [
+    [old, next],
+    [next, old, old],
+  ]) {
+    const selected = selectTestUnits(units, files, {}, indexes);
+    assert.deepEqual(selected.selectedUnits, units.slice(0, 2));
+    assert.equal(selected.reasons['engine:' + a], 'base ' + old);
+    assert.equal(selected.reasons['engine:' + b], 'head ' + next);
+  }
+  assert.throws(() => revisions({ ...env, ASHFOX_CI_HEAD_SHA: base }, root), /Stale/);
+  assert.equal(revisions({ ...env, ASHFOX_CI_BASE_SHA: '0'.repeat(40) }, root).changedFiles, null);
+} finally {
+  rmSync(root, { recursive: true, force: true });
+}
+
+const input = {
+  event: 'pull_request',
+  base: 'b'.repeat(40),
+  head: 'a'.repeat(40),
+  changedFiles: ['.github/workflows/ci.yml'],
+};
+const plan = prepare(input, timings.readTimingManifest());
+const digest = planDigest(plan);
+const empty = prepare({ ...input, changedFiles: [] }, timings.readTimingManifest());
+assert.ok(empty.matrix.include.every((job) => !job.run));
+assert.equal(empty.scope.flags.products, false);
+assert.deepEqual(empty.selection.excluded, plan.selection.included);
+assert.match(formatPlanOutput(empty), /^build_cli=false$/m);
+assert.equal(validatePlan(plan, { ...input, digest }), plan);
+assert.throws(() => validatePlan(plan, { ...input, base: 'bad', digest }), /Stale/);
+assert.throws(() => validatePlan(plan, { ...input, head: 'bad', digest }), /Stale/);
+assert.throws(() => validatePlan({ ...plan, jobs: [] }, { ...input, digest }), /digest/);
+assert.deepEqual(plan.selection.excluded, []);
+assert.equal(plan.trace, true);
+assert.equal(plan.expectedJobs.length, 6);
+assert.equal(
+  plan.matrix.include.filter((row) => row.run).length + Number(plan.scope.flags.products),
+  4,
+);
+assert.match(formatPlanOutput(plan), /^matrix=/m);
+console.log(
+  'Full standard planning replay',
+  plan.selection.selectedByKind,
+  plan.jobs.map((job) => job.load),
+);

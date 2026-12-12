@@ -6,6 +6,7 @@ const {
   classifyReceiptFile,
   compareReports,
   productDigest,
+  plannedProducts,
   runOraclePasses,
   showcaseInputs,
 } = require('./products');
@@ -17,11 +18,7 @@ const {
   narrowSnapshotToDomains,
   selectProductScope,
 } = require('./productSubset');
-const {
-  formatDomainSummary,
-  hashDomainClosures,
-  parseChangedFilesEnv,
-} = require('./oracleCacheSeed');
+const { formatDomainSummary, hashDomainClosures } = require('./oracleCacheSeed');
 const {
   KNOWN_ISSUES,
   formatGateReport,
@@ -265,12 +262,7 @@ const checkDeterminism = async (build, engine, snapshot, closures, chimeScope) =
 
     // Full-scope run checks pass-2 non-preferred coverage using the self-contained std fixture.
     process.env.ASHFOX_CI_EVENT = 'push';
-    const mainEnv = {
-      ASHFOX_CI_EVENT: 'push',
-      ASHFOX_CI_CHANGED_FILES: '["docs/showcase/assets/sounds/ferry_bell.ashfox"]',
-    };
-    const mainScope = selectProductScope(parseChangedFilesEnv(mainEnv), closures);
-    assert.equal(selectProductScope(parseChangedFilesEnv({}), closures).reason, 'full-scope');
+    const mainScope = selectProductScope(null, closures);
     assert.equal(mainScope.reason, 'full-scope');
     assert.deepEqual(mainScope.domains, [...DOMAINS]);
     const mainSnaps = [];
@@ -437,7 +429,7 @@ const main = async () => {
   assert.deepEqual(scopeOf(['README.md']).domains, []);
   checkClosedWorkspace(fullSnap);
   checkJavaPack(root, fullSnap, engine);
-  const activeScope = selectProductScope(parseChangedFilesEnv(process.env), closures);
+  const activeScope = plannedProducts(closures);
   await checkPerDomainEntries(closures, fullSnap, root, activeScope.domains.includes('models'));
   await checkDeterminism(build, engine, snapshot, probes, chimeScope);
 

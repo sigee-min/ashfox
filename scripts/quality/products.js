@@ -24,7 +24,6 @@ const {
   hydrateDomainCaches,
   listCacheEntries,
   logDiskCacheReuse,
-  parseChangedFilesEnv,
   startTouchLog,
 } = require('./oracleCacheSeed');
 const {
@@ -436,6 +435,13 @@ const readProductInputs = () => {
 
 const affectedProducts = (files) => selectProductScope(files, readProductInputs().closures);
 
+const plannedProducts = (closures) => {
+  const plan = process.env.ASHFOX_CI_PLAN
+    ? require('./ciContract.mjs').readPlan(process.env.ASHFOX_CI_PLAN)
+    : null;
+  return plan?.scope.products ?? selectProductScope(null, closures);
+};
+
 const main = async () => {
   const options = parseOracleArgs(process.argv.slice(2));
   if (options.hydrateCache) {
@@ -445,7 +451,7 @@ const main = async () => {
   }
   const { rawSnapshot, closures } = readProductInputs();
   if (options.cacheKeys) return emitCacheKeys(closures, options.githubOutput);
-  const scope = selectProductScope(parseChangedFilesEnv(process.env), closures);
+  const scope = plannedProducts(closures);
   writeScopeSummary(scope);
   if (scope.domains.length === 0) return;
   if (scope.domains.some((domain) => domain !== 'std')) {
@@ -467,6 +473,7 @@ if (require.main === module) {
 module.exports = Object.freeze({
   DOMAINS,
   affectedProducts,
+  plannedProducts,
   canonical,
   classifyReceiptFile,
   collectAllDomains,

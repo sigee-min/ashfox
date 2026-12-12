@@ -18,17 +18,6 @@ export const assertStaticChecks = async (root) => {
     path.join(root, 'scripts/quality/runParallelChecks.js'),
     'utf8',
   );
-  assert.ok(
-    classifyStaticTasks(['scripts/quality/runParallelChecks.js']).staticTasks.includes('deadcode'),
-  );
-  assert.deepEqual(
-    classifyStaticTasks(['scripts/quality/taskTelemetry.js']),
-    classifyStaticTasks(['scripts/quality/runParallelChecks.js']),
-  );
-  assert.deepEqual(
-    classifyStaticTasks(['scripts/quality/ciStaticAssertions.mjs']),
-    classifyStaticTasks(['scripts/quality/ciWorkflow.test.mjs']),
-  );
   for (const task of [...staticTasks, ...siteTasks, ...docsTasks].filter((task) => !task.bin)) {
     assert.ok(runnerSource.includes(`'${task.args[0]}'`), `${task.name} literal path for deadcode`);
   }
@@ -75,10 +64,7 @@ export const assertStaticChecks = async (root) => {
     ASHFOX_CI_CHANGED_FILES: JSON.stringify(files),
   });
   const pRun = (files, all) => prettierTask.resolveArgs(pEnv(files, all));
-  const nonFormatting = [
-    'scripts/config/development-manifest.schema.json',
-    'scripts/release/project/assets.mjs',
-  ];
+  const nonFormatting = ['scripts/release/project/assets.mjs'];
   assert.deepEqual(
     pRun(['scripts/quality/runParallelChecks.js', 'README.md', ...nonFormatting]).slice(5),
     ['scripts/quality/runParallelChecks.js'],

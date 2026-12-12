@@ -8,7 +8,7 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
 /**
  * Measured per-unit test durations (ms), refreshed from `main` push runs by the ci.yml
- * `quality` job's timing steps. It is the only balancing input: `scripts/quality/ciShardPlan.mjs` packs
+ * `quality` job's timing steps. It is the only balancing input: `scripts/quality/ciPlan.mjs` packs
  * CI units into the `tests (k)` jobs by LPT over these durations (an unmeasured unit fails
  * the plan), and runners order their pool longest first; locally, a unit without an entry
  * weighs the suite median.

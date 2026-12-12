@@ -4,29 +4,22 @@ import ts from 'typescript';
 import { createRequire } from 'node:module';
 import './runtimetrace.test.mjs';
 import './ciTestBudget.test.mjs';
+import './ciRevisions.test.mjs';
 import './ciTestClosure.test.mjs';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CHECK_RECORDS, matrixFor } from './ciContract.mjs';
+import { CI_PLAN, assertBalanced, spreadPercent } from './ciTestBudget.mjs';
+import { assertCheckRecords } from './ciWorkflow.mjs';
 import {
-  CHECK_RECORDS,
-  CI_PLAN,
-  assertBalanced,
-  assertCheckRecords,
   assertExactPartition,
   buildTestUnits,
-  formatPlanOutput,
   packTestJobs,
-  parseFlags,
   planAffectedJobs,
-  qualitySkippableJobs,
-  readCaptureGroups,
-  readPoolSubjects,
-  readVolatileUnits,
-  spreadPercent,
-  workflowCheckRecords,
-} from './ciShardPlan.mjs';
+} from './ciAssignments.mjs';
+import { readCaptureGroups, readPoolSubjects, readVolatileUnits } from './ciInventory.mjs';
 import { jobPhases } from './ciTestJob.mjs';
 import unitTimings from '../tests/unitTimings.js';
 
@@ -184,7 +177,7 @@ assert.throws(
 const scratch = mkdtempSync(path.join(tmpdir(), 'ashfox-volatile-'));
 try {
   const file = path.join(scratch, 'scripts/config/ci-test-volatile.json');
-  mkdirSync(path.dirname(file));
+  mkdirSync(path.dirname(file), { recursive: true });
   const fixtureKeys = ['cli:c/x.test.ts', 'capture:tree'];
   writeFileSync(file, JSON.stringify(fixtureKeys));
   const fromFile = readVolatileUnits(scratch);
@@ -290,30 +283,11 @@ assert.equal(spreadPercent([100, 85]), 15);
 assert.equal(assertBalanced([{ load: 100 }, { load: 85 }]), 15);
 assert.throws(() => assertBalanced([{ load: 100 }, { load: 84 }]), /exceeds 15%/);
 
-// Skippable quality jobs follow the classifier; outputs publish whether each job runs.
-assert.deepEqual(qualitySkippableJobs({ products: true }), []);
-assert.deepEqual(qualitySkippableJobs(NONE), ['products']);
-const output = formatPlanOutput(NONE, packTestJobs(units, NONE, noVolatile));
-assert.match(output, /^test_1_run=false$/m);
-assert.match(output, /^quality_skippable=\["products"\]$/m);
-assert.match(formatPlanOutput(TESTS, packed), /^test_3_run=true$/m);
-
 // Partition self-check fails closed on duplicate, unassigned or unknown files.
 assert.equal(assertExactPartition('t', ['a', 'b', 'c'], [['a'], ['c', 'b']]), 3);
 assert.throws(() => assertExactPartition('t', ['a', 'b'], [['a'], ['a', 'b']]), /runs in shards 1/);
 assert.throws(() => assertExactPartition('t', ['a', 'b'], [['a'], []]), /unassigned=\[b\]/);
 assert.throws(() => assertExactPartition('t', ['a'], [['a'], ['z']]), /extra=\[z\]/);
-
-assert.deepEqual(parseFlags('engine=true,cli=false,products=true,site=false,sound=false'), {
-  ...NONE,
-  engine: true,
-  products: true,
-});
-assert.throws(() => parseFlags('engine=true'), /Missing CI flags/);
-assert.throws(
-  () => parseFlags('engine=yes,cli=true,products=true,site=true,sound=true'),
-  /Invalid/,
-);
 
 // A tests job runs one pool at a time: engine, then CLI core, then each capture group.
 const phases = jobPhases(
@@ -338,51 +312,14 @@ assert.equal(phases[3].env.ASHFOX_TEST_TIMINGS_OUT, '/t/tests-2-capture-tree.jso
 assert.ok(phases.every((phase) => phase.env.ASHFOX_FIXTURE_CACHE_DIR === '/f'));
 assert.deepEqual(jobPhases({ engine: [], cli: [], capture: [] }, 1, '/t', '/l', '/f'), []);
 
-// The check-record guard expands matrices and counts event-gated jobs as skipped records.
-const sample = [
-  'jobs:',
-  '  prepare:',
-  '    runs-on: x',
-  '  only-pr:',
-  "    if: github.event_name == 'pull_request'",
-  '    runs-on: x',
-  '  tests:',
-  '    strategy:',
-  '      matrix:',
-  '        shard: [1, 2]',
-  '    runs-on: x',
-  '',
-].join('\n');
-const sampleRecords = ['prepare', 'only-pr', 'tests (1)', 'tests (2)'];
-assert.deepEqual(workflowCheckRecords(sample), sampleRecords);
-assert.deepEqual(assertCheckRecords(sample, sampleRecords), sampleRecords);
-assert.throws(
-  () => assertCheckRecords(sample.replace('[1, 2]', '[1, 2, 3]'), sampleRecords),
-  /must be exactly \[prepare, only-pr, tests \(1\), tests \(2\)\] \(4 records\)/,
-);
-assert.throws(
-  () => assertCheckRecords(`${sample}  extra:\n    runs-on: x\n`, sampleRecords),
-  /check records \[prepare, only-pr, tests \(1\), tests \(2\), extra\]/,
-);
-assert.throws(
-  () => assertCheckRecords(`${sample}  q:\n    uses: ./.github/workflows/ci-tests.yml\n`),
-  /reusable-workflow test jobs are retired/,
-);
-
 // The real workflow lists exactly the six records on every event, no reusable test quarters.
 const workflow = expandWorkSteps(readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8'));
-assert.deepEqual(assertCheckRecords(workflow), CHECK_RECORDS);
+assert.deepEqual(assertCheckRecords(workflow, matrixFor(packed, TESTS)), CHECK_RECORDS);
 assert.equal(existsSync(path.join(ROOT, '.github/workflows/ci-tests.yml')), false);
 const qualityNeeds = /^ {2}quality:\n(?: {4}.*\n)*? {4}needs:\n((?: {6}- .*\n)+)/m.exec(workflow);
 assert.ok(qualityNeeds, 'ci.yml quality gate must list needs');
 const needed = qualityNeeds[1].split('\n').map((line) => line.replace(/^ *- /, '').trim());
 assert.deepEqual(needed.filter(Boolean), ['prepare', 'products', 'tests']);
-for (const k of [1, 2, 3]) {
-  assert.match(
-    workflow,
-    new RegExp(`^ {6}test_${k}_run: \\$\\{\\{ steps\\.plan\\.outputs\\.test_${k}_run \\}\\}$`, 'm'),
-  );
-}
 assert.match(workflow, /ciTestJob\.mjs --plan ci-plan\/test-plan\.json/);
 // The budget reads the whole timings directory so no record hides behind another (#522).
 assert.match(workflow, /ciTimings\.mjs budget "\$RUNNER_TEMP\/ashfox-timings"/);
@@ -497,4 +434,4 @@ const unusedHelper = getSourceAst(
    process.env.ASHFOX_JOBS = serial;`,
 );
 assert.equal(setsParallelJobs(unusedHelper), false, 'only the assigned CPU count qualifies');
-console.log('ciShardPlan tests ok');
+console.log('ciPlan tests ok');

@@ -1,0 +1,213 @@
+import {
+  CI_PLAN,
+  assertBalanced,
+  assertTestBudget,
+  timingCost,
+  deliveryLoads,
+  planWithFallback,
+} from './ciTestBudget.mjs';
+import path from 'node:path';
+import shared from '../shared/index.js';
+import unitTimings from '../tests/unitTimings.js';
+import { ALL_CI_FLAGS } from './classifyCiChanges.mjs';
+import { selectTestUnits } from './ciTestClosure.mjs';
+const CAPTURE_DIR = 'apps/cli/tests/integration';
+/** Throws unless the shard lists cover `all` exactly once, with no unassigned or extra file. */
+export const assertExactPartition = (label, all, shards) => {
+  const owner = new Map();
+  shards.forEach((files, index) => {
+    for (const file of files) {
+      if (owner.has(file)) {
+        throw new Error(`${label}: ${file} runs in shards ${owner.get(file)} and ${index + 1}`);
+      }
+      owner.set(file, index + 1);
+    }
+  });
+  const expected = new Set(all);
+  const unassigned = all.filter((file) => !owner.has(file));
+  const extra = [...owner.keys()].filter((file) => !expected.has(file));
+  if (unassigned.length || extra.length || expected.size !== all.length) {
+    throw new Error(
+      `${label}: shard partition mismatch; unassigned=[${unassigned.join(', ')}] ` +
+        `extra=[${extra.join(', ')}] duplicates in full list=${all.length - expected.size}`,
+    );
+  }
+  return all.length;
+};
+
+/**
+ * Every unit is weighted by its estimate plus median absolute deviation. Pooled
+ * engine-core and CLI core files occupy one of `runnerCpus` workers, so they cost ms/cpus;
+ * a capture group runs alone and fans its render out across every core, so it costs its ms.
+ * A unit without a measured timing fails the plan: seed it from a measured run instead.
+ */
+export const buildTestUnits = (lists, manifest, captureGroups, poolSubjects, plan = CI_PLAN) => {
+  const missing = [];
+  const measured = (suite, key, divisor = 1) => {
+    const ms = manifest.suites[suite]?.[key];
+    if (typeof ms !== 'number') missing.push(`${suite}:${key}`);
+    return timingCost(ms ?? 0, manifest.history?.[suite]?.[key], divisor);
+  };
+  const units = [
+    ...lists.engine.map((file) => ({
+      kind: 'engine',
+      id: file,
+      ...measured('engine-core', file, plan.runnerCpus),
+      exclusive: false,
+    })),
+    ...lists.cli.map((file) => ({
+      kind: 'cli',
+      id: file,
+      ...measured('cli', file, poolSubjects.has(path.basename(file)) ? 1 : plan.runnerCpus),
+      exclusive: poolSubjects.has(path.basename(file)),
+    })),
+    ...Object.entries(captureGroups).map(([group, file]) => ({
+      kind: 'capture',
+      id: group,
+      ...measured('cli', `${CAPTURE_DIR}/${file}#${group}`),
+      exclusive: false,
+    })),
+  ];
+  if (missing.length) {
+    throw new Error(
+      `${unitTimings.TIMING_MANIFEST}: no measured timing for [${missing.join(', ')}]; ` +
+        'seed each unit from a measured run (`ciTimings.mjs merge <timings-dir>`) before planning',
+    );
+  }
+  return units;
+};
+
+const TRACK_OF_KIND = Object.freeze({ engine: 'engine', cli: 'cli', capture: 'cli' });
+
+const unitKey = (unit) => `${unit.kind}:${unit.id}`;
+
+const assertKnownVolatile = (units, volatileUnits) => {
+  const known = new Set(units.map(unitKey));
+  const unknown = [...volatileUnits].filter((key) => !known.has(key));
+  if (unknown.length)
+    throw new Error(`${unitTimings.TIMING_MANIFEST}: unknown units [${unknown.join(', ')}]`);
+};
+
+// A volatile round spreads outliers across distinct runners. Pool subjects own
+// sequential phases, so any number can share a runner without oversubscription.
+const place = (buckets, { unit, weight }) => {
+  const target = buckets.reduce((a, b) => (a.load <= b.load ? a : b));
+  target.load += weight;
+  target.items.push(unit);
+  return target;
+};
+
+const packConstrained = (units, volatileUnits, total, loads) => {
+  if (!Number.isInteger(total) || total < 1) throw new Error('Expected at least one test shard.');
+  const buckets = Array.from({ length: total }, (_, i) => ({
+    load: loads[i]?.cost ?? 0,
+    items: [],
+  }));
+  const ordered = units
+    .map((unit) => ({ unit, weight: Math.max(1, unit.cost) }))
+    .sort((a, b) => b.weight - a.weight || shared.compareText(unitKey(a.unit), unitKey(b.unit)));
+  const flagged = ordered.filter(({ unit }) => volatileUnits.has(unitKey(unit)));
+  let available = new Set(buckets);
+  for (const entry of flagged) {
+    if (!available.size) available = new Set(buckets);
+    available.delete(place([...available], entry));
+  }
+  for (const entry of ordered) {
+    if (!volatileUnits.has(unitKey(entry.unit))) place(buckets, entry);
+  }
+  return buckets;
+};
+
+/** Round-robin the volatile units first, then LPT-pack the affected tracks. */
+export const packTestJobs = (units, flags, volatileUnits, plan = CI_PLAN, affected = units) => {
+  assertKnownVolatile(units, volatileUnits);
+  const selected = affected.filter((unit) => flags[TRACK_OF_KIND[unit.kind]]);
+  const loads = deliveryLoads(flags, plan);
+  const buckets = packConstrained(selected, volatileUnits, plan.testJobs, loads);
+  assertTestBudget(buckets, plan.runnerCpus, loads);
+  return buckets.map(({ load, items }) => {
+    const job = { load: Math.round(load), engine: [], cli: [], capture: [] };
+    for (const unit of items) job[unit.kind].push(unit.id);
+    for (const kind of ['engine', 'cli', 'capture']) job[kind].sort();
+    return job;
+  });
+};
+
+export const planAffectedJobs = (
+  units,
+  flags,
+  volatileUnits,
+  changedFiles,
+  captureGroups,
+  closureIndex,
+  plan = CI_PLAN,
+  traceEngine = false,
+) => {
+  const selection = selectTestUnits(units, changedFiles, captureGroups, closureIndex);
+  const eligibleFlags =
+    changedFiles === null
+      ? ALL_CI_FLAGS
+      : {
+          ...flags,
+          engine: traceEngine || flags.engine,
+          docs: flags.docs,
+        };
+  // Trace every engine unit once without widening CLI or capture selection.
+  const affected = traceEngine
+    ? [
+        ...units.filter((unit) => unit.kind === 'engine'),
+        ...selection.selectedUnits.filter((unit) => unit.kind !== 'engine'),
+      ]
+    : selection.selectedUnits;
+  const jobs = packTestJobs(units, eligibleFlags, volatileUnits, plan, affected);
+  for (const kind of Object.keys(TRACK_OF_KIND)) {
+    const expected = affected
+      .filter((unit) => unit.kind === kind && eligibleFlags[TRACK_OF_KIND[kind]])
+      .map((unit) => unit.id);
+    assertExactPartition(
+      kind,
+      expected,
+      jobs.map((job) => job[kind]),
+    );
+    selection.selectedByKind[kind] = expected.length;
+  }
+  const { selectedUnits: _selectedUnits, ...summary } = selection;
+  const selected = new Set(
+    affected.filter((unit) => eligibleFlags[TRACK_OF_KIND[unit.kind]]).map(unitKey),
+  );
+  summary.excluded = units
+    .map(unitKey)
+    .filter((key) => !selected.has(key))
+    .sort();
+  summary.included = [...selected].sort();
+  summary.reasons = Object.fromEntries(
+    summary.included.map((key) => [key, summary.reasons[key] ?? 'runtime trace']),
+  );
+  return { jobs, summary };
+};
+
+export const planTestRun = (
+  timings,
+  { lists, captureGroups, subjects, volatileUnits, flags, changedFiles, traceEngine, closureIndex },
+  warn,
+) =>
+  planWithFallback(
+    timings,
+    (manifest, planConfig) => {
+      const units = buildTestUnits(lists, manifest, captureGroups, subjects);
+      const full = packTestJobs(units, ALL_CI_FLAGS, volatileUnits, planConfig);
+      const fullSpread = assertBalanced(full);
+      const affected = planAffectedJobs(
+        units,
+        flags,
+        volatileUnits,
+        changedFiles,
+        captureGroups,
+        closureIndex,
+        planConfig,
+        traceEngine,
+      );
+      return { full, fullSpread, ...affected };
+    },
+    warn,
+  );

@@ -4,17 +4,37 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertCheckRecords, CI_PLAN, formatPlanOutput, packTestJobs } from './ciShardPlan.mjs';
+import { assertCheckRecords } from './ciWorkflow.mjs';
+import { matrixFor } from './ciContract.mjs';
+import { packTestJobs } from './ciAssignments.mjs';
 import { assertWorkflowGuards, expandWorkSteps, cacheFamily, jobBlocks } from './ciWorkflow.mjs';
-import { detectCiChanges, classifyChangedFiles, ALL_CI_FLAGS } from './classifyCiChanges.mjs';
-import { assertStaticChecks } from './ciStaticAssertions.mjs';
+import { classifyChangedFiles, ALL_CI_FLAGS } from './classifyCiChanges.mjs';
+import { assertStaticChecks } from './static.test.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const workflow = expandWorkSteps(readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8'));
 const action = readFileSync(path.join(ROOT, '.github/actions/setup-workspace/action.yml'), 'utf8');
 
 // Expand the real matrix, then prove the only possible parallel wave.
-const expanded = assertCheckRecords(workflow);
+const matrix = matrixFor(packTestJobs([], ALL_CI_FLAGS, new Set()), ALL_CI_FLAGS);
+const expanded = assertCheckRecords(workflow, matrix);
+assert.deepEqual(expanded, [
+  'prepare',
+  'products',
+  'tests (1)',
+  'tests (2)',
+  'tests (3)',
+  'quality',
+]);
+assert.throws(
+  () => assertCheckRecords(workflow, { include: matrix.include.slice(1) }),
+  /Unexpected check records/,
+);
+assert.throws(
+  () => assertCheckRecords(workflow.replace('fromJSON', 'broken'), matrix),
+  /Invalid test matrix/,
+);
+assert.equal(workflow.match(/ref: \$\{\{ env\.ASHFOX_CI_HEAD_SHA \}\}/g)?.length, 3);
 const jobsById = new Map(jobBlocks(workflow).map((job) => [job.id, job.text]));
 assert.equal(expanded.length, 6);
 assert.match(jobsById.get('prepare'), /runParallelChecks\.js static/);
@@ -26,44 +46,6 @@ assert.match(terminal, /!cancelled\(\).*github.event_name == 'push'.*runtime_tra
 for (const id of ['prepare', 'products', 'tests'])
   assert.ok(terminal.includes('needs.' + id + ".result != 'success'"));
 assert.match(terminal, /needs.products.result != 'skipped'/);
-assert.throws(
-  () =>
-    assertCheckRecords(
-      workflow.replace('shard: [1, 2, 3]', 'shard: [1, 2, 3]\n        os: [linux, mac]'),
-    ),
-  /inline matrices/,
-);
-const pull = { eventName: 'pull_request', baseSha: 'base', files: null };
-const classify = (files, graph) => detectCiChanges(pull, () => files, graph);
-const wave = (result) =>
-  expanded.filter(
-    (name) => name.startsWith('tests (') || (name === 'products' && result.flags.products),
-  );
-const unrelated = classify(['scripts/preview/prPreviewGate.mjs']);
-assert.equal(wave(unrelated).length, 3);
-assert.ok(unrelated.staticTasks.includes('previewGate:test'));
-const custom = 'docs/showcase/assets/models/sundial_493.ashfox';
-for (const paths of [
-  [custom],
-  ['README.md', custom],
-  [custom, 'README.md'],
-  ['apps/site/src/page.js'],
-  ['apps/cli/build.js'],
-  ['packages/render-core/src/devViewer.ts'],
-  ['scripts/quality/products.js'],
-  ['tsconfig.json'],
-  ['unknown.xyz'],
-  [],
-]) {
-  assert.equal(wave(classify(paths)).length, 4, paths.join(','));
-}
-const helper = ['scripts/quality/taskTelemetry.js'];
-assert.equal(classify(helper).flags.products, true);
-assert.deepEqual(classify(helper, () => ({ full: true, domains: [] })).flags, ALL_CI_FLAGS);
-assert.equal(classify(helper, () => ({ full: false, domains: ['models'] })).flags.products, true);
-assert.deepEqual(detectCiChanges({ ...pull, eventName: 'push' }).flags, ALL_CI_FLAGS);
-assert.ok(jobsById.get('prepare').includes('--base "${{ github.event.pull_request.base.sha }}"'));
-
 const ORACLE_DOMAINS = Object.freeze([
   'models',
   'packs',
@@ -219,24 +201,15 @@ for (const [file, docs] of [
   const flags = classifyChangedFiles([file]);
   assert.deepEqual([flags.site, flags.docs, flags.engine, flags.cli], [true, docs, false, false]);
   const jobs = packTestJobs(units, flags, new Set());
-  const output = formatPlanOutput(flags, jobs).trim().split('\n');
+  const rows = matrixFor(jobs, flags).include;
+  assert.ok(rows.every((row) => !row.tests));
   assert.deepEqual(
-    output.filter((line) => /^test_\d+_run=/.test(line)),
-    Array.from({ length: CI_PLAN.testJobs }, (_, index) => `test_${index + 1}_run=false`),
+    rows.map((row) => row.run),
+    [true, docs, false],
   );
 }
 
-// Lock in the workflow's actual delivery-only path: either delivery flag activates PLANNED,
-// and that broader condition downloads the same CLI bytes used in prepare's docs cache key.
-const testsJob = jobBlocks(workflow).find(({ id }) => id === 'tests').text;
-for (const envLine of [
-  "TEST_PLANNED: ${{ needs.prepare.outputs[format('test_{0}_run', matrix.shard)] }}",
-  "SITE_PLANNED: ${{ matrix.shard == 1 && needs.prepare.outputs.site == 'true' }}",
-  "DOCS_PLANNED: ${{ matrix.shard == 2 && needs.prepare.outputs.docs == 'true' }}",
-  "PLANNED: ${{ needs.prepare.outputs[format('test_{0}_run', matrix.shard)] == 'true' || (matrix.shard == 1 && needs.prepare.outputs.site == 'true') || (matrix.shard == 2 && needs.prepare.outputs.docs == 'true') }}",
-]) {
-  assert.ok(testsJob.includes(`      ${envLine}\n`), envLine);
-}
+const testsJob = jobsById.get('tests');
 const testSteps = testsJob.split(/^ {6}- /m).slice(1);
 const cliDownload = testSteps.findIndex(
   (step) => /^uses: actions\/download-artifact@/.test(step) && /^ {10}name: cli-dist$/m.test(step),
@@ -245,7 +218,7 @@ const docsRestore = testSteps.findIndex((step) =>
   /^name: Restore docs delivery outputs$/m.test(step),
 );
 assert.ok(cliDownload >= 0 && cliDownload < docsRestore, 'download CLI before docs cache restore');
-assert.match(testSteps[cliDownload], /^ {8}if: env\.PLANNED == 'true'$/m);
+assert.match(testSteps[cliDownload], /^ {8}if: matrix\.cli$/m);
 assert.match(testSteps[cliDownload], /^ {10}path: apps\/cli\/dist$/m);
 assert.match(
   testSteps[docsRestore],

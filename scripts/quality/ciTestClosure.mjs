@@ -3,7 +3,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import fs from 'node:fs';
-import { execFileSync } from 'node:child_process';
 import { normRel, toRepoRel, scanRuntimeReads } from './ciRuntimeReads.mjs';
 
 const require = createRequire(import.meta.url);
@@ -33,7 +32,9 @@ const CLI_ROOTS = [
   'scripts/release/project.js',
   'scripts/release/starter.js',
   'scripts/release/project',
-  'docs',
+  'docs/public.json',
+  'docs/guides',
+  'docs/translations',
   'packages/library/std',
   'packages/library/sdk',
   ...starterPaths().map((file) => path.posix.join('docs/showcase', file)),
@@ -44,35 +45,6 @@ export const ALWAYS_UNIT_BUDGET = Object.freeze({
   cli: 73,
   capture: 16,
 });
-// Only changed paths can have a different base AST. The merge base matches the classifier's three-dot diff.
-const readChangedBaseSources = (
-  root,
-  files,
-  baseRef = process.env.ASHFOX_CI_BASE_SHA ?? (process.env.GITHUB_ACTIONS ? '' : 'HEAD'),
-) => {
-  const candidates = (files ?? []).filter((file) => /\.[cm]?[jt]sx?$/.test(file));
-  if (!candidates.length) return new Map();
-  if (baseRef !== 'HEAD' && !/^[a-f0-9]{40,64}$/i.test(baseRef ?? '')) return null;
-  const run = (args) =>
-    execFileSync('git', args, {
-      cwd: root,
-      encoding: 'utf8',
-      maxBuffer: 32 * 1024 * 1024,
-      stdio: ['ignore', 'pipe', 'ignore'],
-      env: { ...process.env, GIT_LITERAL_PATHSPECS: '1' },
-    });
-  try {
-    const base = run(['merge-base', baseRef, 'HEAD']).trim();
-    const present = run(['ls-tree', '-r', '--name-only', '-z', base, '--', ...candidates])
-      .split('\0')
-      .filter(Boolean);
-    return new Map(
-      present.map((file) => [path.resolve(root, file), run(['show', `${base}:${file}`])]),
-    );
-  } catch {
-    return null;
-  }
-};
 const entryTargets = (value) =>
   typeof value === 'string' ? [value] : Object.values(value ?? {}).flatMap(entryTargets);
 const readWorkspaceEntries = (root) => {
@@ -101,7 +73,11 @@ const hasDescendantLauncher = (modules, eager) => {
   return false;
 };
 
-export const buildTestClosureIndex = (root = ROOT, baseSources = new Map()) => {
+export const buildTestClosureIndex = (
+  root = ROOT,
+  baseSources = new Map(),
+  overlay = new Map(),
+) => {
   const cfg = ts.readConfigFile(path.join(root, 'tsconfig.json'), ts.sys.readFile);
   const compilerOptions = ts.parseJsonConfigFileContent(cfg.config, ts.sys, root).options;
   const dirs = [
@@ -112,7 +88,7 @@ export const buildTestClosureIndex = (root = ROOT, baseSources = new Map()) => {
     'scripts/release',
     'scripts/quality/manifest',
   ].map((d) => path.join(root, d));
-  const graphIndex = loadModuleClosureIndex(dirs, root, compilerOptions);
+  const graphIndex = loadModuleClosureIndex(dirs, root, compilerOptions, overlay);
   const { sources } = graphIndex;
   const loadModule = (fromFile, specifier) => {
     const target = graphIndex.resolveSource(fromFile, specifier);
@@ -184,6 +160,12 @@ export const buildTestClosureIndex = (root = ROOT, baseSources = new Map()) => {
       baseSources,
     );
   return {
+    cliFiles,
+    unresolved: new Set(
+      [...graphIndex.modules]
+        .filter(([, m]) => m.unresolved)
+        .map(([file]) => toRepoRel(file, root)),
+    ),
     packageEntries: readWorkspaceEntries(root),
     resolveUnit,
     affectedEffects,
@@ -199,53 +181,88 @@ export const findAffectedEffect = (effects, entry, loaded) => {
   return undefined;
 };
 
-export const selectTestUnits = (units, changedFiles, captureGroups, closureIndex) => {
-  const startedAt = Date.now();
-  closureIndex ??= buildTestClosureIndex(ROOT, readChangedBaseSources(ROOT, changedFiles));
-  const alwaysCounts = { engine: 0, cli: 0, capture: 0 };
-  const totalByKind = { ...alwaysCounts };
-  const selectedByKind = { ...alwaysCounts };
-  const selectedUnits = [];
-  const normalized = (changedFiles ?? []).map(normRel);
-  const effective = new Set(normalized);
-  const effects = normalized.length ? closureIndex.affectedEffects(normalized) : new Set();
-  for (const [pkg, entries] of closureIndex.packageEntries) {
-    if (effective.has(`${pkg}/package.json`) || entries.some((entry) => effective.has(entry))) {
-      entries.forEach((entry) => effective.add(entry));
-    }
-  }
-  const allEngine = normalized.some(
-    (file) => file.startsWith('scripts/tests/') || file === 'packages/engine-core/run.js',
-  );
-  const allCli = normalized.some(
-    (file) =>
-      file.startsWith('scripts/tests/') ||
-      /^apps\/cli\/(?:run\.js|build\.js|package\.json)$/.test(file),
-  );
-  for (const unit of units) {
-    totalByKind[unit.kind] += 1;
-    const info = closureIndex.resolveUnit(unit, captureGroups);
-    if (info.always) alwaysCounts[unit.kind] += 1;
-    if (
-      !normalized.length ||
-      info.always ||
-      (unit.kind === 'engine' ? allEngine : allCli) ||
-      [...effective].some((file) => info.files.has(file)) ||
-      effects === null ||
-      findAffectedEffect(effects, info.entry, info.eager) ||
-      normalized.some((file) =>
-        [...info.dataRoots].some((root) => file === root || file.startsWith(`${root}/`)),
-      )
-    ) {
-      selectedUnits.push(unit);
-      selectedByKind[unit.kind] += 1;
-    }
-  }
+const counts = () => ({ engine: 0, cli: 0, capture: 0 });
+const unitKey = (unit) => unit.kind + ':' + unit.id;
+
+const selection = (units, reasons, alwaysCounts = counts()) => {
+  const totalByKind = counts();
+  const selectedByKind = counts();
+  const selectedUnits = units.filter((unit) => {
+    totalByKind[unit.kind]++;
+    if (!reasons.has(unitKey(unit))) return false;
+    selectedByKind[unit.kind]++;
+    return true;
+  });
   return {
-    selectedUnits,
-    alwaysCounts,
     totalByKind,
     selectedByKind,
-    closureMs: Date.now() - startedAt,
+    selectedUnits,
+    alwaysCounts,
+    reasons: Object.fromEntries([...reasons].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
   };
+};
+
+const affectedInputs = (normalized, index) => {
+  const effective = new Set(normalized);
+  for (const [pkg, entries] of index.packageEntries) {
+    if (effective.has(pkg + '/package.json') || entries.some((entry) => effective.has(entry)))
+      entries.forEach((entry) => effective.add(entry));
+  }
+  const shared = effective.size && normalized.some((file) => file.startsWith('scripts/tests/'));
+  return {
+    effective: [...effective].sort(),
+    normalized,
+    effects: index.affectedEffects(normalized),
+    engine: shared || effective.has('packages/engine-core/run.js'),
+    cli:
+      shared ||
+      normalized.some((file) => /^apps\/cli\/(?:run\.js|build\.js|package\.json)$/.test(file)),
+    testOnly: normalized.every((file) => file.endsWith('.test.ts')),
+  };
+};
+
+const reasonFor = (unit, info, inputs) => {
+  const { effective, normalized, effects } = inputs;
+  if (unit.kind === 'engine' ? inputs.engine : inputs.cli) return 'shared test harness';
+  const dependency = effective.find((file) => info.files.has(file));
+  if (dependency) return dependency;
+  if (effects === null) return 'unresolved side effects';
+  if (findAffectedEffect(effects, info.entry, info.eager)) return 'transitive initialization';
+  const data = normalized.find((file) =>
+    [...info.dataRoots].some((root) => file === root || file.startsWith(root + '/')),
+  );
+  if (data) return data;
+  return info.always && !inputs.testOnly ? 'dynamic dependency' : null;
+};
+
+const unionSelections = (units, changedFiles, captureGroups, indexes) => {
+  const reasons = new Map();
+  const results = indexes.map((index) =>
+    selectTestUnits(units, changedFiles, captureGroups, index),
+  );
+  for (const [i, result] of results.entries()) {
+    for (const [key, value] of Object.entries(result.reasons)) {
+      if (!reasons.has(key)) reasons.set(key, (i ? 'base ' : 'head ') + value);
+    }
+  }
+  return selection(units, reasons, results[0].alwaysCounts);
+};
+
+export const selectTestUnits = (units, changedFiles, captureGroups, closureIndex) => {
+  if (!changedFiles)
+    return selection(units, new Map(units.map((unit) => [unitKey(unit), 'full scope'])));
+  if (!changedFiles.length) return selection(units, new Map());
+  if (Array.isArray(closureIndex))
+    return unionSelections(units, changedFiles, captureGroups, closureIndex);
+  const index = closureIndex ?? buildTestClosureIndex();
+  const inputs = affectedInputs(changedFiles.map(normRel).sort(), index);
+  const reasons = new Map();
+  const alwaysCounts = counts();
+  for (const unit of units) {
+    const info = index.resolveUnit(unit, captureGroups);
+    if (info.always) alwaysCounts[unit.kind]++;
+    const reason = reasonFor(unit, info, inputs);
+    if (reason) reasons.set(unitKey(unit), reason);
+  }
+  return selection(units, reasons, alwaysCounts);
 };

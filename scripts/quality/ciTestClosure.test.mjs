@@ -8,12 +8,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ALWAYS_UNIT_BUDGET, buildTestClosureIndex, selectTestUnits } from './ciTestClosure.mjs';
 import { scanRuntimeReads } from './ciRuntimeReads.mjs';
-import {
-  assertExactPartition,
-  planAffectedJobs,
-  readCaptureGroups,
-  readChangedFiles,
-} from './ciShardPlan.mjs';
+import { assertExactPartition, planAffectedJobs } from './ciAssignments.mjs';
+import { readCaptureGroups } from './ciInventory.mjs';
 const require = createRequire(import.meta.url);
 const {
   affectedEffectfulModules,
@@ -380,16 +376,7 @@ try {
     [a, b, dyn, unknown].sort(),
   );
   assert.deepEqual(selected(plan([leaf], { ...NONE, engine: true }), 'cli'), []);
-  for (const raw of ['null', '[]', '', '{broken', '[null]']) {
-    const full = plan(readChangedFiles('pull_request', raw), NONE);
-    assert.equal(full.summary.selectedByKind.engine, 6);
-    assert.equal(full.summary.selectedByKind.cli, 1);
-    assert.equal(full.summary.selectedByKind.capture, 1);
-  }
-  assert.deepEqual(
-    plan(readChangedFiles('push', JSON.stringify([leaf])), NONE).summary.selectedByKind,
-    { engine: 6, cli: 1, capture: 1 },
-  );
+  assert.deepEqual(plan(null, NONE).summary.selectedByKind, { engine: 6, cli: 1, capture: 1 });
   // Literal require.resolve() is a dependency when used as a subprocess preload.
   const subprocess = test('subprocess');
   writeFileSync(

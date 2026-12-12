@@ -28,6 +28,11 @@ const prettierConfig = require('../../scripts/config/prettier.config');
 
 // Prettier owns formatting; its options must stay derived from the manifest style.
 assert.equal(manifest.engineering.style.formatter, 'prettier');
+assert.equal(prettierConfig.useTabs, false);
+assert.equal(prettierConfig.jsxSingleQuote, false);
+assert.equal(prettierConfig.trailingComma, 'all');
+assert.equal(prettierConfig.arrowParens, 'always');
+assert.equal(prettierConfig.endOfLine, 'lf');
 assert.equal(prettierConfig.printWidth, manifest.engineering.style.printWidth);
 assert.equal(prettierConfig.tabWidth, manifest.engineering.style.indentSpaces);
 assert.equal(prettierConfig.singleQuote, manifest.engineering.style.quotes === 'single');

@@ -1,3 +1,5 @@
+import { CHECK_RECORDS, matrixFor, planDigest } from './ciContract.mjs';
+import { UNIT_BUDGET_MS } from './ciTimings.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
@@ -20,7 +22,8 @@ import {
   prepareTraceEnvironment,
   validateRuntimeTrace,
 } from './ciRuntimeTrace.mjs';
-import { assertExactPartition, CI_PLAN, planAffectedJobs } from './ciShardPlan.mjs';
+import { assertExactPartition, planAffectedJobs } from './ciAssignments.mjs';
+import { CI_PLAN } from './ciTestBudget.mjs';
 import { scanRuntimeReads } from './ciRuntimeReads.mjs';
 import { buildTestClosureIndex, selectTestUnits } from './ciTestClosure.mjs';
 import { assertWorkflowGuards, jobBlocks } from './ciWorkflow.mjs';
@@ -88,7 +91,7 @@ const testWorkflow = () => {
   const tests = jobs.get('tests');
   assert.equal(tests.match(/uses: actions\/checkout@/g)?.length, 1);
   assert.doesNotMatch(tests, /trace-head|npm ci|ciRuntimeTrace\.mjs --shard/);
-  assert.match(jobs.get('prepare'), /ASHFOX_CI_TRACE_ENGINE: .*steps\.trace\.outputs\.enabled/);
+  assert.match(jobs.get('prepare'), /runtime_trace: .*steps\.plan\.outputs\.runtime_trace/);
   assert.match(
     tests,
     /ASHFOX_TRACE_PR_HEAD: .*runtime_trace == 'true'.*github\.event\.pull_request\.head\.sha/,
@@ -323,12 +326,25 @@ const testPlannedTrace = () => {
     capture: [],
   }));
   const plan = path.join(scratch, 'plan.json');
-  writeFileSync(plan, JSON.stringify({ jobs }));
+
   const mergeSha = execFileSync('git', ['rev-parse', 'HEAD'], {
     cwd: root,
     encoding: 'utf8',
   }).trim();
-  const prHeadSha = 'a'.repeat(40);
+  const prHeadSha = mergeSha;
+  const flags = { site: false, docs: false };
+  const execution = {
+    version: 1,
+    head: prHeadSha,
+    base: '',
+    expectedJobs: CHECK_RECORDS,
+    jobs,
+    scope: { flags },
+    matrix: matrixFor(jobs, flags),
+    budgets: UNIT_BUDGET_MS,
+    selection: { included: jobs.flatMap((job) => job.engine.map((id) => 'engine:' + id)).sort() },
+  };
+  writeFileSync(plan, JSON.stringify(execution));
   const output = execFileSync(
     process.execPath,
     [
@@ -343,7 +359,14 @@ const testPlannedTrace = () => {
     {
       cwd: root,
       encoding: 'utf8',
-      env: { ...process.env, GITHUB_SHA: mergeSha, ASHFOX_TRACE_PR_HEAD: prHeadSha },
+      env: {
+        ...process.env,
+        GITHUB_SHA: mergeSha,
+        ASHFOX_TRACE_PR_HEAD: prHeadSha,
+        ASHFOX_CI_HEAD_SHA: prHeadSha,
+        ASHFOX_CI_BASE_SHA: '',
+        ASHFOX_CI_PLAN_DIGEST: planDigest(execution),
+      },
     },
   );
   assert.equal(output.match(/engine-core tests ok/g)?.length, 1);

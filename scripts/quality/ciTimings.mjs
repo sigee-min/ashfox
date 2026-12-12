@@ -3,7 +3,7 @@ import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import unitTimings from '../tests/unitTimings.js';
-import { CI_PLAN, spreadPercent } from './ciShardPlan.mjs';
+import { CI_PLAN, spreadPercent } from './ciTestBudget.mjs';
 
 const { TIMING_MANIFEST, readTimingManifest } = unitTimings;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');

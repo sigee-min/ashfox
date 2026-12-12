@@ -23,11 +23,11 @@ export const timingCost = (ms, history, divisor = 1) => ({
   observed: history?.count > 0,
 });
 
-// ci.yml pins site and docs to shards 1 and 2. Reserve their whole delivery
-// steps before placing even the first volatile unit.
+// The matrix and LPT planner use this same ordered assignment.
+export const DELIVERY_TRACKS = Object.freeze(['site', 'docs']);
 export const deliveryLoads = (flags, plan) => {
   const timings = plan.delivery ?? unitTimings.readTimingManifest().suites.delivery;
-  return ['site', 'docs'].map((track) => {
+  return DELIVERY_TRACKS.map((track) => {
     if (!flags[track]) return null;
     const key = `.github/actions/ci-delivery/action.yml#${track}`;
     const ms = timings?.[key];

@@ -77,7 +77,6 @@ const workspacePackagesIn = (scope) =>
 
 const workspacePackages = architecturePolicy.workspaceSourceScopes.flatMap(workspacePackagesIn);
 const ownerWorkspaces = architecturePolicy.workspaceSourceScopes.flatMap(workspaceOwnersIn);
-const sourceRoots = workspacePackages.map(({ sourceRoot }) => sourceRoot);
 const maxFileLines = qualityPolicy.maxSourceFileLines;
 const maxFileStemLength = qualityPolicy.maxCodeFileStemLength;
 const maxFunctionLines = qualityPolicy.maxFunctionLines;

@@ -116,7 +116,7 @@ const BASE_GROUPS = Object.freeze({
     node('ciClassify:test', 'scripts/quality/classifyCiChanges.test.mjs'),
     node('previewGate:test', 'scripts/preview/prPreviewGate.test.mjs'),
     node('previewPublish:test', 'scripts/preview/prPreviewPublish.test.mjs'),
-    node('ciShardPlan:test', 'scripts/quality/ciShardPlan.test.mjs'),
+    node('ciPlan:test', 'scripts/quality/ciPlan.test.mjs'),
     node('ciTimings:test', 'scripts/quality/ciTimings.test.mjs'),
     node('ciWorkflow:test', 'scripts/quality/ciWorkflow.test.mjs'),
     node('ciCpuMeter:test', 'scripts/quality/ciCpuMeter.test.mjs'),
@@ -203,14 +203,14 @@ const STATIC_INPUTS = Object.freeze({
     ...q('classifyCiChanges.mjs'),
   ),
   'previewPublish:test': f(...pre('prPreviewPublish.mjs prPreviewPublish.test.mjs')),
-  'ciShardPlan:test': qu(
-    'ciShardPlan.mjs ciShardPlan.test.mjs ciTestJob.mjs ciWorkflow.mjs',
+  'ciPlan:test': qu(
+    'ciPlan.mjs ciRevisions.mjs ciInventory.mjs ciAssignments.mjs ciContract.mjs ciPlan.test.mjs ciTestJob.mjs ciWorkflow.mjs',
     ...q('ciRuntimeTrace.mjs runtimetrace.test.mjs ciRuntimeTracePreload.cjs'),
     ...RUNNER_FILES,
   ),
   'ciTimings:test': qu('ciTimings.mjs ciTimings.test.mjs classifyCiChanges.mjs'),
   'ciWorkflow:test': qu(
-    'ciWorkflow.mjs ciWorkflow.test.mjs ciStaticAssertions.mjs classifyCiChanges.mjs ciShardPlan.mjs',
+    'ciWorkflow.mjs ciWorkflow.test.mjs static.test.mjs classifyCiChanges.mjs ciPlan.mjs ciRevisions.mjs ciInventory.mjs ciAssignments.mjs ciContract.mjs',
     ...RUNNER_FILES,
   ),
   'ciCpuMeter:test': qu('ciCpuMeter.mjs ciCpuMeter.test.mjs', ...RUNNER_FILES),

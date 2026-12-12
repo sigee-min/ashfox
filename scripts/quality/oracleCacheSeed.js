@@ -350,18 +350,6 @@ const hashDomainClosures = (closures, domains, toolchain, root) => {
   return hashes;
 };
 
-const parseChangedFilesEnv = (env = process.env) => {
-  if (env.ASHFOX_CI_EVENT !== 'pull_request') return null;
-  const raw = env.ASHFOX_CI_CHANGED_FILES;
-  if (!raw || raw === 'null') return null;
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
-};
-
 const formatDomainSummary = (scope, domains) => {
   const selected = new Set(scope.domains);
   const rows = domains.map(
@@ -388,7 +376,6 @@ module.exports = Object.freeze({
   hydrateDomainCaches,
   listCacheEntries,
   logDiskCacheReuse,
-  parseChangedFilesEnv,
   readTouchedEntries,
   repositoryFiles,
   stageDomainCaches,

@@ -158,7 +158,7 @@ class RuntimeReadScanner {
     }
     if (m === 'fs:realpathSync' && a0) return this.evalExpr(a0, env, d + 1);
     if (!ts.isIdentifier(expr.expression)) return null;
-    if (expr.expression.text === 'virtualLibraryLogicalPath') return ['P:packages/library/std'];
+    if (expr.expression.text === 'virtualLibraryLogicalPath') return ['P:library/std'];
     return this.fns.has(expr.expression.text) && d < 10
       ? this.invokeFn(expr.expression.text, expr.arguments, env, d + 1)
       : null;
