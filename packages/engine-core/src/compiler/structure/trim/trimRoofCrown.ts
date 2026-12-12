@@ -1,3 +1,4 @@
+import { nativeVoxelAt } from '../gridQuery';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { CARDINALS } from '../gridQuery';
 import { isInteriorRoomAirCell } from '../interior/roomMask';
@@ -17,7 +18,7 @@ const isEmissiveCrownTile = (tileId: string): boolean =>
   tileId === 'soul_lantern';
 
 const ridgeTop = (t: TrimCtx, x: number, y: number, z: number) => {
-  const v = trimVox(t, x, y, z);
+  const v = nativeVoxelAt(t.ctx.grid, x, y, z);
   if (v <= 0 || trimVox(t, x, y + 1, z) > 0) return null;
   const shape = t.ctx.descriptors[v]!.shape;
   if (shape === 'full') return y + 1;
@@ -216,7 +217,7 @@ const isParapetCandidate = (t: TrimCtx, x: number, y: number, z: number): TrimPr
   const desc = t.ctx.descriptors[trimVox(t, x, y, z)]!;
   if (isChimneyBrickTile(desc.top)) return null;
   for (const dir of CARDINALS) {
-    const nv = trimVox(t, x + OUTWARD[dir][0], y, z + OUTWARD[dir][1]);
+    const nv = nativeVoxelAt(t.ctx.grid, x + OUTWARD[dir][0], y, z + OUTWARD[dir][1]);
     if (nv > 0 && t.ctx.descriptors[nv]!.shape === 'stair') return null;
   }
   const prof = resolveTrimProfileAt(t.ctx.grid, x, y, z, t.profile);

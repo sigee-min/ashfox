@@ -492,6 +492,17 @@ for (const tiles of [
   }
 }
 
+for (const state of ['minecraft:oak_stairs[facing=south,half=bottom]', 'minecraft:bricks']) {
+  for (const alias of [null, 'unseen']) {
+    const grid = bareGrid([1, 6, 1], [state]);
+    grid.voxels.fill(1, 1, 4);
+    grid.customTags.fill(alias);
+    const { t, boxes } = trimProbe(grid);
+    emitTrimBoxes(t.ctx, t.emitBox, t.emitStrut, t.profile);
+    assert.equal(boxes.length > 0, alias === null, state);
+  }
+}
+
 const main = async (): Promise<void> => {
   testRoomProbes();
   testAllTwelveCraftSlotProfiles();

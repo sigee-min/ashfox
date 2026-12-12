@@ -1,3 +1,4 @@
+import { nativeVoxelAt } from '../gridQuery';
 import { CUBE_FACE_FRAMES, mapCubeFaces } from '../../../model/scene';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { CARDINALS, DIRS6, OPPOSITE, voxelAt } from '../gridQuery';
@@ -422,13 +423,17 @@ export const emitRoofEavesAndBargeboards = (
 const emitChimneyCell = (t: TrimCtx, x: number, y: number, z: number): number => {
   const v = trimVox(t, x, y, z);
   const desc = t.ctx.descriptors[v]!;
-  if (trimVox(t, x, y - 1, z) !== v || trimVox(t, x, y - 2, z) !== v) return 0;
+  if (nativeVoxelAt(t.ctx.grid, x, y - 1, z) !== v || nativeVoxelAt(t.ctx.grid, x, y - 2, z) !== v)
+    return 0;
   let openSides = 0;
   for (const c of CARDINALS)
     if (trimVox(t, x + OUTWARD[c][0], y, z + OUTWARD[c][1]) <= 0) openSides += 1;
   if (openSides < 3) return 0;
   const ab = trimVox(t, x, y + 1, z);
-  const onSlab = ab > 0 && t.ctx.descriptors[ab]!.shape === 'slab' && trimVox(t, x, y + 2, z) <= 0;
+  const onSlab =
+    nativeVoxelAt(t.ctx.grid, x, y + 1, z) > 0 &&
+    t.ctx.descriptors[ab]!.shape === 'slab' &&
+    trimVox(t, x, y + 2, z) <= 0;
   if (ab > 0 && !onSlab) return 0;
   const specs = chimneyCapSpecs(desc.top, onSlab);
   return emitTrimSpecs(t, [x, y + 1, z], specs, DIR_BIT.down, [x, onSlab ? y + 2 : y + 1, z]);

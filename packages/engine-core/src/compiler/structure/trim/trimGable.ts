@@ -2,7 +2,7 @@ import { collectGableChains } from './gableChains';
 import { gableCellKey } from '../gableCoverage';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { hasRoofSlopeFlank, type Span, orderedRows, type RoofCandidates } from './trimCandidates';
-import { CARDINALS, OPPOSITE } from '../gridQuery';
+import { CARDINALS, nativeVoxelAt, OPPOSITE } from '../gridQuery';
 import { emitRuns } from '../mesh/greedyMask';
 import { OUTWARD } from '../mesh/subvoxelTrim';
 import { DIR_BIT, emitOutwardBox, trimSolid, trimVox, type TrimCtx, type V3 } from './trimEaves';
@@ -41,7 +41,7 @@ const MASONRY_SURFACES = new Set([
 ]);
 
 const isOpeningCell = (t: TrimCtx, x: number, y: number, z: number): boolean => {
-  const st = trimVox(t, x, y, z);
+  const st = nativeVoxelAt(t.ctx.grid, x, y, z);
   if (st <= 0) return false;
   const desc = t.ctx.descriptors[st];
   if (!desc) return false;
@@ -56,7 +56,7 @@ const isOpeningCell = (t: TrimCtx, x: number, y: number, z: number): boolean => 
 };
 
 const isWallTileMasonry = (t: TrimCtx, x: number, y: number, z: number): boolean => {
-  const st = trimVox(t, x, y, z);
+  const st = nativeVoxelAt(t.ctx.grid, x, y, z);
   if (st <= 0) return false;
   const side = t.ctx.descriptors[st]?.side;
   return side !== undefined && MASONRY_SURFACES.has(side);

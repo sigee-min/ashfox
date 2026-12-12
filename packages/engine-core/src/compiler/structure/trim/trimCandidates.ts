@@ -1,5 +1,5 @@
 import type { CardinalFacing } from '../../../project/structure/contract';
-import { CARDINALS, OPPOSITE, voxelAt } from '../gridQuery';
+import { CARDINALS, OPPOSITE, nativeVoxelAt } from '../gridQuery';
 import { buildBottomStairMask, buildMaskByPredicate } from '../mesh/greedyMask';
 import { OUTWARD, isChimneyBrickTile } from '../mesh/subvoxelTrim';
 import type { BlockDescriptor } from '../tiles/blocks';
@@ -86,7 +86,7 @@ export function indexRoofCandidates(ctx: TrimCtx['ctx']): RoofCandidates {
   // Preserve ascending y,z,x for bargeboards, chimney caps and each stair run.
   for (let i = plane; i < limit * plane; i++) {
     const state = grid.voxels[i]!;
-    if (!slopes[state] && !bricks[state]) continue;
+    if (grid.customTags[i] !== null || (!slopes[state] && !bricks[state])) continue;
     const y = Math.floor(i / plane);
     const x = i % w;
     const z = Math.floor(i / w) % d;
@@ -98,7 +98,7 @@ export function indexRoofCandidates(ctx: TrimCtx['ctx']): RoofCandidates {
 }
 
 const isSlopeAt = (t: TrimCtx, x: number, y: number, z: number): boolean => {
-  const st = voxelAt(t.ctx.grid, x, y, z);
+  const st = nativeVoxelAt(t.ctx.grid, x, y, z);
   if (st <= 0) return false;
   const shape = t.ctx.descriptors[st]?.shape;
   return shape !== undefined && isSlope(shape);

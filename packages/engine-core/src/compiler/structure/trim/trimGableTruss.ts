@@ -1,3 +1,4 @@
+import { nativeVoxelAt } from '../gridQuery';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { OPPOSITE } from '../gridQuery';
@@ -46,7 +47,7 @@ export const hasClearGableFace = (
   !isInteriorRoomAirCell(t.ctx.grid, x + ox, y, z + oz);
 
 const isWallFramingCell = (t: TrimCtx, x: number, y: number, z: number): boolean => {
-  const v = trimVox(t, x, y, z);
+  const v = nativeVoxelAt(t.ctx.grid, x, y, z);
   return v > 0 && Boolean(t.ctx.descriptors[v]?.framing);
 };
 

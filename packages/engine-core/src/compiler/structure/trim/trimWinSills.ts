@@ -1,4 +1,4 @@
-import { OPPOSITE, voxelAt } from '../gridQuery';
+import { OPPOSITE, nativeVoxelAt } from '../gridQuery';
 import type { StructureOpeningMeta } from '../contract';
 import { emitRuns } from '../mesh/greedyMask';
 import { OUTWARD, openingSpan, windowMullionSpecs } from '../mesh/subvoxelTrim';
@@ -29,7 +29,7 @@ const emitVerticalMullions = (
       y0,
       yMax + 1,
       (y) => {
-        const v = voxelAt(t.ctx.grid, cx, y, cz);
+        const v = nativeVoxelAt(t.ctx.grid, cx, y, cz);
         return v > 0 && t.ctx.descriptors[v]!.shape !== 'pane';
       },
       (ya, yb) =>
@@ -63,7 +63,7 @@ const emitWindowMullions = (
       0,
       len,
       (u) => {
-        const v = voxelAt(t.ctx.grid, op.from[0] + u * tx, y, op.from[2] + u * tz);
+        const v = nativeVoxelAt(t.ctx.grid, op.from[0] + u * tx, y, op.from[2] + u * tz);
         return v > 0 && t.ctx.descriptors[v]!.shape !== 'pane';
       },
       (ua, ub) => {

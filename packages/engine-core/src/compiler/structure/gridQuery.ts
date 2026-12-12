@@ -1,5 +1,6 @@
 import { CUBE_FACE_DIRECTIONS, CUBE_FACE_FRAMES } from '../../model/scene';
 import type { BlockRotation, CardinalFacing, IntVec3 } from '../../project/structure/contract';
+import type { StructureGrid } from './contract';
 
 /** Six axis-aligned cube face directions in canonical mesh order. */
 export const DIRS6 = CUBE_FACE_DIRECTIONS;
@@ -75,4 +76,13 @@ export const voxelAt = (
   const [w, h, d] = grid.size;
   if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return -1;
   return grid.voxels[(y * d + z) * w + x]!;
+};
+
+
+/** Native feature probes exclude asset fallbacks. Occupancy still uses voxelAt. */
+export const nativeVoxelAt = (grid: StructureGrid, x: number, y: number, z: number): number => {
+  const v = voxelAt(grid, x, y, z);
+  if (v <= 0) return v;
+  const [w, , d] = grid.size;
+  return grid.customTags[(y * d + z) * w + x] === null ? v : 0;
 };

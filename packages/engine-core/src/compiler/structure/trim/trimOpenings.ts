@@ -1,3 +1,4 @@
+import { nativeVoxelAt } from '../gridQuery';
 import { headerSection } from './header';
 import { OPPOSITE } from '../gridQuery';
 import type { StructureOpeningMeta } from '../contract';
@@ -95,7 +96,8 @@ const emitRecessCell = (
 ): number => {
   const [ox, oz] = OUTWARD[op.wall];
   const v = trimVox(t, cx, y, cz);
-  const isPaneOrAir = v <= 0 || t.ctx.descriptors[v]!.shape === 'pane';
+  const isPaneOrAir =
+    v <= 0 || (nativeVoxelAt(t.ctx.grid, cx, y, cz) > 0 && t.ctx.descriptors[v]!.shape === 'pane');
   if (!isPaneOrAir || trimVox(t, cx + ox, y, cz + oz) > 0) return 0;
   const o = prof.slots.opening;
   const alongX = op.wall === 'north' || op.wall === 'south';
