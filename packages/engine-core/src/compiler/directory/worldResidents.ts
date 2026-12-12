@@ -69,6 +69,7 @@ export const resolveWorldModelImports = (
   unit: WorldSourceUnit,
   entryPath: string,
   readSource: (path: string) => string | undefined,
+  inspect: typeof inspectNativeSource = inspectNativeSource,
 ): WorldModelImports => {
   const byProp = new Map<WorldPropAsset, string>();
   const byArchetype = new Map<string, string>();
@@ -83,7 +84,7 @@ export const resolveWorldModelImports = (
     if (source === undefined) {
       return failWorldImport(entryPath, imp.span, 'workspace model source', imp.path);
     }
-    const meta = inspectNativeSource(source, path);
+    const meta = inspect(source, path);
     paths.add(path);
     if (!bindModelSource(meta, path, entryPath, imp.span, byProp, byArchetype)) {
       return failWorldImport(
