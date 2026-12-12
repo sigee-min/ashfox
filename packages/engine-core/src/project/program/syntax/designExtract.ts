@@ -1,9 +1,11 @@
+import type { TypedDesign } from './schemas';
 import {
   DECLARED_DESIGN_UNITS,
   coerceDesignExprUnit,
   resolveDesignFields,
   verifyDesignChecks,
   type DesignAstExpr,
+  type DesignEvalContext,
   type DesignValue,
 } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
@@ -72,14 +74,20 @@ const collectDesignBlock = (
   return { fields: freeze(fields), checks };
 };
 
+const hasDesignChecks = (declaration: AshfoxNamedBlock) =>
+  declaration.block.statements.some((item) => item.kind === 'bare' && item.stmtKind === 'check');
+
 /** Extracts exported `design` AST fields and `check` constraints from an `ashfox 1` module AST. */
 export const extractExportedDesignData = (
   statements: readonly AshfoxStatement[],
   onFailure?: DesignCheckFailure,
+  context?: DesignEvalContext,
 ): {
   readonly designs: ExportedDesignMap;
+  readonly typedDesigns: ReadonlyMap<string, TypedDesign>;
   readonly checks: Readonly<Record<string, readonly DesignCheck[]>>;
 } => {
+  const typedDesigns = new Map<string, TypedDesign>();
   const out = new Map<string, ReadonlyMap<string, DesignAstExpr>>();
   const checksByDesign: Array<{
     readonly designName: string;
@@ -98,6 +106,10 @@ export const extractExportedDesignData = (
     ) {
       continue;
     }
+    if (stmt.declaration.typedDesign) {
+      typedDesigns.set(stmt.declaration.name, stmt.declaration.typedDesign);
+      if (!hasDesignChecks(stmt.declaration)) continue;
+    }
     const { fields, checks } = collectDesignBlock(stmt.declaration);
     out.set(stmt.declaration.name, fields as ReadonlyMap<string, DesignAstExpr>);
     if (checks.length > 0) {
@@ -114,7 +126,11 @@ export const extractExportedDesignData = (
   }
   const cache = new Map<string, DesignValue | null>();
   const active = new Set<string>();
-  verifyDesignChecks(out, checksByDesign, cache, active, onFailure);
+  verifyDesignChecks(out, checksByDesign, cache, active, onFailure, context);
   resolveDesignFields(out, cache, active);
-  return { designs: freeze(out) as ExportedDesignMap, checks: checksRecord };
+  return {
+    typedDesigns: freeze(typedDesigns),
+    designs: freeze(out) as ExportedDesignMap,
+    checks: checksRecord,
+  };
 };

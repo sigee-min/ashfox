@@ -1,3 +1,4 @@
+import type { DiagnosticDetails } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
 import { docsHint } from '../../source/suggest';
 import { toSnakeCaseTrap } from '@ashfox/internal-contracts';
@@ -11,6 +12,7 @@ export class BlockAbort extends Error {}
 const SNAKE_CASE_RE = /^[a-z][a-z0-9_]*$/;
 
 export interface BlockParserState {
+  readonly imports: Set<string>;
   readonly tokens: readonly ProgramToken[];
   readonly path: string;
   readonly diagnostics: AshfoxParseDiagnostic[];
@@ -48,10 +50,12 @@ export const failAt = (
   message: string,
   tok = currentTok(s),
   hint?: string,
+  details?: DiagnosticDetails,
 ): void => {
   s.diagnostics.push(
     freeze({
       severity: 'error' as const,
+      ...details,
       code,
       message,
       path: s.path,
@@ -141,7 +145,11 @@ export const readDottedPath = (
   s: BlockParserState,
   requireSnake: boolean,
   message = 'Expected a name.',
-): { readonly segments: readonly string[]; readonly value: string; readonly span: SourceSpan } => {
+): {
+  readonly segments: readonly string[];
+  readonly value: string;
+  readonly span: SourceSpan;
+} => {
   const first = expectIdent(s, message);
   if (requireSnake) validateSnakeKey(s, first);
   const segments = [first.value];

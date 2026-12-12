@@ -1,3 +1,4 @@
+import type { DiagnosticDetails } from '@ashfox/internal-contracts';
 import { SoundSyntaxError } from '@ashfox/audio-core';
 import type { WorkspaceDiagnostic } from '../workspace/diagnostic';
 import type { SourceDiagnostic, SourcePosition, SourceSpan } from './contract';
@@ -11,7 +12,7 @@ export interface SourceLocation {
 }
 
 /** One source-owned failure: the closed shape every domain parser and compiler reports. */
-export interface SourceFailure {
+export interface SourceFailure extends DiagnosticDetails {
   readonly code: string;
   readonly file: string;
   readonly message: string;
@@ -87,7 +88,11 @@ const soundFailure = (error: SoundSyntaxError): SourceFailure => {
     file: error.file,
     message: code ? error.detail.slice(SOUND_CODE.exec(error.detail)![0].length) : error.detail,
     ...(error.hint !== undefined ? { hint: error.hint } : {}),
-    location: Object.freeze({ file: error.file, line: error.line, column: error.column }),
+    location: Object.freeze({
+      file: error.file,
+      line: error.line,
+      column: error.column,
+    }),
   });
 };
 
@@ -113,6 +118,10 @@ export const parseFailureError = (
       code: d.code,
       file,
       message: d.message,
+      ...(d.expected && { expected: d.expected }),
+      ...(d.actual !== undefined && { actual: d.actual }),
+      ...(d.suggestions && { suggestions: d.suggestions }),
+      ...(d.fix && { fix: d.fix }),
       ...(d.hint !== undefined ? { hint: d.hint } : {}),
       ...(location ? { location } : {}),
     });
@@ -120,7 +129,13 @@ export const parseFailureError = (
   return new SourceFailureError(
     failures.length > 0
       ? failures
-      : [{ code: 'source.parse', file, message: 'Source has no recognized ashfox 1 unit' }],
+      : [
+          {
+            code: 'source.parse',
+            file,
+            message: 'Source has no recognized ashfox 1 unit',
+          },
+        ],
   );
 };
 
