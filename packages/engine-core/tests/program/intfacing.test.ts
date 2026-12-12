@@ -9,9 +9,10 @@ import {
   facingOccupancyFor,
   findFocalAlongRay,
   propCellRect,
-  resolveIndexedFacings,
+  FacingIndex,
 } from '../../src/compiler/structure/interior/facingEnv';
-import { solvePropFacings } from '../../src/compiler/structure/interior/facingSolver';
+import { createFacingScorer } from '../../src/compiler/structure/interior/facingSolver';
+import { placedProps } from '../support/facing';
 import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
 import {
   compileStructureUnits,
@@ -68,7 +69,7 @@ const testFacingSolverAndExplicitPreservation = (): void => {
     },
     { id: 'explicit_bad', kind: 'chair', at: [9, 1, 5], facing: 'east', facing_explicit: true },
   ]);
-  const solved = solvePropFacings(room, room.props!, structureOf(room));
+  const solved = placedProps(room, room.props!, structureOf(room));
   const byId = new Map(solved.map((p) => [p.id, p]));
   assert.equal(
     byId.get('auto_chair')?.facing,
@@ -107,7 +108,7 @@ const testFacingSolverAndExplicitPreservation = (): void => {
       },
     ],
   );
-  const partSolved = solvePropFacings(partRoom, partRoom.props!, structureOf(partRoom));
+  const partSolved = placedProps(partRoom, partRoom.props!, structureOf(partRoom));
   assert.notEqual(partSolved[0]?.facing, 'north', 'Auto chair must avoid facing solid partition');
 };
 
@@ -205,7 +206,7 @@ const testFocalOcclusion = (): void => {
   const auto: InteriorPropSpec = { ...wide, facing: 'south', facing_explicit: false };
   const solve = (props: readonly InteriorPropSpec[]) => {
     const room = makeRoom([auto, ...props]);
-    return solvePropFacings(room, room.props!, structureOf(room))[0]?.facing;
+    return placedProps(room, room.props!, structureOf(room))[0]?.facing;
   };
   assert.equal(solve([table]), 'north');
   assert.equal(solve([focalBlocker, table]), 'south');
@@ -380,7 +381,7 @@ structure cp_test {
       facing_explicit: false,
     },
   ]);
-  const rotSolved = solvePropFacings(rotRoom, rotRoom.props!, structureOf(rotRoom));
+  const rotSolved = placedProps(rotRoom, rotRoom.props!, structureOf(rotRoom));
   const rotChair = rotSolved.find((p) => p.id === 'rot_chair')!;
   const rotFacing = rotChair.facing;
   assert.notEqual(
@@ -436,18 +437,13 @@ const testCommittedFootprint = (): void => {
   const turning = { ...focalTable, size: [2, 1] } as const;
   const overlap = { ...focalBlocker, at: [4, 1, 3] } as const;
   const props = [turning, overlap];
-  const resolved = resolveIndexedFacings(props, (p, index) => {
-    if (p === turning) {
-      assert.equal(index.atCell(5, 2, 1, ''), turning);
-      assert.equal(index.atCell(4, 3, 1, ''), overlap);
-      return 'east';
-    }
-    assert.equal(index.atCell(5, 2, 1, ''), undefined, 'Old cell is removed before the next pick');
-    assert.equal(index.atCell(4, 3, 1, '')?.id, turning.id, 'New cell retains source precedence');
-    return p.facing;
-  });
-  const index = facingOccupancyFor(resolved);
-  assert.equal(index.atCell(4, 3, 1, ''), resolved[0]);
+  const index = new FacingIndex(props);
+  assert.equal(index.atCell(5, 2, 1, ''), turning);
+  assert.equal(index.atCell(4, 3, 1, ''), overlap);
+  const rotated = { ...turning, facing: 'east' } as const;
+  index.replace(0, rotated);
+  assert.equal(index.atCell(5, 2, 1, ''), undefined);
+  assert.equal(index.atCell(4, 3, 1, ''), rotated);
   assert.equal(index.atCell(4, 3, 1, turning.id), overlap);
   assert.equal(facingOccupancyFor(props).atCell(5, 2, 1, ''), turning);
 };
@@ -478,7 +474,8 @@ const measureFacingMisses = (side: number): number => {
   assert.deepEqual([hits, misses], [props.length, 0]);
   const room = { ...makeRoom(props), bounds_to: [4 * side + 1, 5, 4 * side + 1] as const };
   const structure = structureOf(room);
-  assert.equal(solvePropFacings(room, props, structure).length, props.length);
+  const scorer = createFacingScorer(room, props, structure);
+  for (const prop of props) assert.ok(Number.isFinite(scorer.score(prop, prop)));
   const snapshot = buildCirculationSnapshot(room, structure, []);
   const gate = evaluateInteriorSemanticGates(room, snapshot).find(
     (g) => g.id === 'unpaired_seat_misaligned',

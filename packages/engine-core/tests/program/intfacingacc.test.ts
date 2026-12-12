@@ -20,7 +20,7 @@ import {
   propCellRect,
   sideCellsOfRect,
 } from '../../src/compiler/structure/interior/facingEnv';
-import { solvePropFacings } from '../../src/compiler/structure/interior/facingSolver';
+import { placedProps } from '../support/facing';
 import { makeRoom, openGridOf, propAt } from '../support/facing';
 import { structureOf } from '../support/interior';
 
@@ -91,7 +91,7 @@ const testWideSeatPartialFrontParity = (): void => {
     facing_explicit: false,
   };
   const room = makeRoom([seat, propAt('b0', 4, 3), propAt('b1', 5, 3)]);
-  const solved = solvePropFacings(room, room.props!, structureOf(room));
+  const solved = placedProps(room, room.props!, structureOf(room));
   assert.notEqual(solved[0]?.facing, 'north');
   const solvedRoom = makeRoom(solved);
   assert.deepEqual(
@@ -143,7 +143,7 @@ const testPairedSeatDeskCounterExceptions = (): void => {
         assert.equal(res.accessible, expectedAccess, `${kind}/${facing}/${name} policy`);
         assert.equal(auditOk, expectedAccess, `${kind}/${facing}/${name} audit`);
 
-        const solved = solvePropFacings(room, props, structure);
+        const solved = placedProps(room, props, structure);
         const next = solved[0]!.facing;
         if (expectedAccess) assert.equal(next, facing, `${kind}/${facing}/${name} keeps facing`);
         else if (blockSides)
@@ -225,7 +225,7 @@ const testNonQualifyingFrontAccessProps = (): void => {
       );
       assert.ok(evaluateInteriorAccess(room, grid).blocked_station_ids.includes(prop.id));
 
-      const solved = solvePropFacings(room, props, structure);
+      const solved = placedProps(room, props, structure);
       assert.notEqual(solved[0]?.facing, facing, `${kind}/${facing} avoids seat-blocked front`);
       const solvedRoom = makeRoom(solved);
       assert.deepEqual(
@@ -373,7 +373,7 @@ const testPerimeterRotationDiningAndAuditParity = (): void => {
     propAt('side_s', 4, 5),
   ];
   const rotRoom = makeRoom(rotProps);
-  const rotSolved = solvePropFacings(rotRoom, rotProps, structureOf(rotRoom));
+  const rotSolved = placedProps(rotRoom, rotProps, structureOf(rotRoom));
   assert.equal(rotSolved[0]?.facing, 'south');
   const rotDone = makeRoom(rotSolved);
   assert.deepEqual(

@@ -11,7 +11,7 @@ import {
 } from '../../src/compiler/structure/interior/facingAccess';
 import { evaluateInteriorSemanticGates } from '../../src/compiler/structure/interior/facingAudit';
 import { facingOccupancyFor, propCellRect } from '../../src/compiler/structure/interior/facingEnv';
-import { solvePropFacings } from '../../src/compiler/structure/interior/facingSolver';
+import { placedProps } from '../support/facing';
 import { compileInteriorProps } from '../../src/compiler/structure/interior/props';
 import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
 import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
@@ -50,7 +50,7 @@ const testWideSeatSemanticGate = (): void => {
   assert.deepEqual(evaluateInteriorAccess(competingInitial, initialGrid).blocked_seat_ids, [
     'wide_seat',
   ]);
-  const competingSolved = solvePropFacings(
+  const competingSolved = placedProps(
     competingInitial,
     competingProps,
     structureOf(competingInitial),
@@ -78,7 +78,7 @@ const testWideSeatSemanticGate = (): void => {
 };
 
 const testStationSemanticGates = (): void => {
-  // Full semantic audit gate passes after solvePropFacings on previously divergent rooms.
+  // Full semantic audit gate passes after placedProps on previously divergent rooms.
   for (const [id, kind, blockSides] of [
     ['desk_c', 'counter', true],
     ['rack_b', 'barrel_rack', false],
@@ -92,7 +92,7 @@ const testStationSemanticGates = (): void => {
         : []),
     ];
     const initial = makeRoom(props);
-    const solved = solvePropFacings(initial, props, structureOf(initial));
+    const solved = placedProps(initial, props, structureOf(initial));
     const room = makeRoom(solved);
     const compiled = compileInteriorProps(solved, room.style_dna, room.seed);
     const snapshot = buildCirculationSnapshot(room, structureOf(room), compiled.boxes);
@@ -149,7 +149,7 @@ const testStationSemanticGates = (): void => {
     isWallBackedFrontBlockedWithOpenBack(stove, propCellRect(stove), 'north', stoveOpen),
     true,
   );
-  const stoveSolved = solvePropFacings(stoveInitial, stoveProps, stoveStruct);
+  const stoveSolved = placedProps(stoveInitial, stoveProps, stoveStruct);
   const stoveFacing = stoveSolved[0]?.facing;
   assert.ok(
     stoveFacing === 'east' || stoveFacing === 'west',

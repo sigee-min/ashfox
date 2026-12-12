@@ -6,6 +6,7 @@ import type {
   InteriorPropSpec,
   InteriorRoomInput,
 } from '../../src/compiler/structure/interior/contract';
+import { createFacingScorer } from '../../src/compiler/structure/interior/facingSolver';
 import { WALL_BACKED_KINDS } from '../../src/compiler/structure/interior/facingEnv';
 import { hashSeed01 } from '../../src/compiler/structure/interior/propsGeo';
 import {
@@ -55,6 +56,7 @@ const makeSearch = (
   structure: { ...testStructure(room, []), stairClear },
   occupied: { clearance, bodies: new Map() },
   reservedFront: new Map(),
+  facing: createFacingScorer(room, [], testStructure(room, [])),
   spine: EMPTY_SPINE,
 });
 
@@ -270,7 +272,7 @@ const testLinearOperationScaling = (): void => {
     const anchors = (dim - 1) * (dim - 1);
     assert.equal(sortCalls, 0, `no sort for dim=${dim}`);
     assert.notDeepEqual(result, [mid, mid], `nudged off blocked center for dim=${dim}`);
-    assert.equal(stairCells.gets, anchors + 1, `exact linear anchor visits for dim=${dim}`);
+    assert.equal(stairCells.gets, anchors, `exact linear anchor visits for dim=${dim}`);
     ratios.push(occupied.gets / anchors);
   }
 

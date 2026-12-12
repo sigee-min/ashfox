@@ -3,6 +3,7 @@ import type {
   InteriorPropSpec,
   InteriorRoomInput,
 } from '../../src/compiler/structure/interior/contract';
+import { propFootprintCoords } from '../../src/compiler/structure/interior/propFootprint';
 import { planPropPlacements } from '../../src/compiler/structure/interior/solverPlace';
 import { solveRoom, structureOf } from '../support/interior';
 
@@ -121,3 +122,86 @@ const testGroupPrunesEquivalentReservations = (): void => {
 testFinalMountClearsDoorway();
 testGroupKeepsDistinctReservations();
 testGroupPrunesEquivalentReservations();
+
+const wardrobe: InteriorPropSpec = {
+  id: 'wardrobe',
+  kind: 'wardrobe',
+  at: [1, 1, 2],
+  size: [2, 1],
+  facing: 'south',
+  facing_explicit: false,
+};
+
+const assertTurn = (room: InteriorRoomInput, turns: boolean): void => {
+  const props = solveRoom(room).resolved_room.props!;
+  const pose = props.find(({ id }) => id === wardrobe.id)!;
+  assert.deepEqual(pose.at, wardrobe.at);
+  assert.equal(pose.facing === 'east', turns);
+  assert.deepEqual(
+    propFootprintCoords(pose, pose.at[0], pose.at[2]),
+    turns
+      ? [
+          [1, 2],
+          [1, 3],
+        ]
+      : [
+          [1, 2],
+          [2, 2],
+        ],
+  );
+};
+
+const windowRoom: InteriorRoomInput = {
+  ...makeRoom(8, 8),
+  props: [wardrobe],
+  openings: [
+    {
+      id: 'entry',
+      kind: 'door',
+      wall: 'south',
+      from: [5, 1, 8],
+      to: [5, 2, 8],
+    },
+  ],
+};
+assertTurn(windowRoom, true);
+assertTurn(
+  {
+    ...windowRoom,
+    openings: [
+      ...windowRoom.openings,
+      {
+        id: 'west',
+        kind: 'window',
+        wall: 'west',
+        from: [0, 1, 3],
+        to: [0, 2, 3],
+      },
+    ],
+  },
+  false,
+);
+
+// A cabinet reserves (1,3) for its own group. A different group must keep that front clear.
+const cabinet: InteriorPropSpec = {
+  id: 'cabinet',
+  kind: 'cabinet',
+  at: [1, 1, 4],
+  size: [1, 1],
+  facing: 'north',
+  facing_explicit: true,
+  group_id: 'storage',
+};
+for (const group_id of ['storage', 'other']) {
+  const companion: InteriorPropSpec = {
+    id: 'pair',
+    kind: 'chair',
+    at: [3, 1, 2],
+    facing: 'north',
+    group_id,
+  };
+  assertTurn(
+    { ...windowRoom, props: [cabinet, { ...wardrobe, group_id }, companion] },
+    group_id === 'storage',
+  );
+}

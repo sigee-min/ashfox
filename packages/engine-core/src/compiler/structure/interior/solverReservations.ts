@@ -1,4 +1,5 @@
 import type { InteriorPropSpec, InteriorRoomInput } from './contract';
+import type { createFacingScorer } from './facingSolver';
 import type { StructuralOccupancy } from './occupancy';
 import { isLowMount, isMounted, propClearanceSpan } from './occupancyQuery';
 import type { BodySpan } from './propBody';
@@ -31,6 +32,7 @@ export interface PlacementSearch {
   readonly structure: StructuralOccupancy;
   readonly occupied: PlacementReservations;
   readonly reservedFront: FrontMap;
+  readonly facing: ReturnType<typeof createFacingScorer>;
   readonly spine: CirculationSpine;
 }
 

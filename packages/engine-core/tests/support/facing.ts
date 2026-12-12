@@ -6,6 +6,7 @@ import type {
 } from '../../src/compiler/structure/interior/contract';
 import { facingOccupancyFor } from '../../src/compiler/structure/interior/facingEnv';
 import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
+import { planPropPlacements } from '../../src/compiler/structure/interior/solverPlace';
 import { structureOf } from './interior';
 
 export const makeRoom = (
@@ -67,4 +68,14 @@ export const openGridOf = (room: InteriorRoomInput) => {
     },
     open,
   };
+};
+
+export const placedProps = (
+  room: InteriorRoomInput,
+  props: readonly InteriorPropSpec[],
+  structure: ReturnType<typeof structureOf>,
+): readonly InteriorPropSpec[] => {
+  const plan = planPropPlacements(props, room, structure);
+  if (plan.kind !== 'placed') throw new Error(plan.prop.id);
+  return props.map((prop) => plan.specs.get(prop)!);
 };
