@@ -10,7 +10,7 @@ import {
   unpackWorldFromBuffer,
 } from '../../../../packages/asset-build/src/node/worldShared';
 import { resolveWorldStructures } from '../../../../packages/engine-core/src/compiler/directory/world';
-import { resolveWorldLook } from '../../../../packages/engine-core/src/compiler/world/atmoLook';
+import { resolveLook } from '../../../../packages/engine-core/src/compiler/world/atmoLook';
 import {
   assertBundlesBitIdentical,
   MULTI_CHUNK_WORLD,
@@ -30,7 +30,7 @@ const runTests = async (): Promise<void> => {
   const unit = parseWorldSource(MULTI_CHUNK_WORLD, 'parallel_vale.ashfox');
   const resolved = resolveWorldStructures(unit, WORLD_ENTRY, readWorldSource);
   const product = compileWorld(unit, {
-    look: resolveWorldLook(unit, WORLD_ENTRY, readWorldSource).look,
+    look: resolveLook(unit.look, WORLD_ENTRY, readWorldSource).look,
     cameraResolver: testCameraResolver(),
     ambient: resolveWorldAmbient(WORLD_ENTRY, readWorldSource).ambient,
     water: resolveWorldWaterModule(WORLD_ENTRY, readWorldSource).water,
@@ -122,7 +122,7 @@ const runTests = async (): Promise<void> => {
 
   const smallUnit = parseWorldSource(SMALL_WORLD, 'tiny_isle.ashfox');
   const smallProduct = compileWorld(smallUnit, {
-    look: resolveWorldLook(smallUnit, 'tiny_isle.ashfox', readWorldSource).look,
+    look: resolveLook(smallUnit.look, 'tiny_isle.ashfox', readWorldSource).look,
     cameraResolver: testCameraResolver(),
     ambient: resolveWorldAmbient('tiny_isle.ashfox', readWorldSource).ambient,
     water: resolveWorldWaterModule('tiny_isle.ashfox', readWorldSource).water,

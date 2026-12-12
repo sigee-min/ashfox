@@ -22,7 +22,14 @@ import { type WorldAmbienceWire } from './ambience.ts';
 import { checkWorldAmbience } from './ambienceWire.ts';
 import { readResolvedCamera, type ResolvedCamera } from './camera.ts';
 import type { ResolvedLook } from './look.ts';
-import { isWireRecord, isWireWhole, wireOptional, wireRequired, type WireTable } from './wire.ts';
+import {
+  LOOK_BLOOM_WIRE,
+  LOOK_CLOUDS_WIRE,
+  LOOK_GRADE_WIRE,
+  LOOK_VALLEY_MIST_WIRE,
+  checkLookRgb8,
+} from './lookWire.ts';
+import { isWireRecord, wireOptional, wireRequired, type WireTable } from './wire.ts';
 import { checkWireRecord, failWorldWire } from './worldWire.ts';
 import { checkWorldWater, type ResolvedWater } from './waterWire.ts';
 
@@ -203,28 +210,6 @@ const WORLD_ATMOSPHERE_WIRE = {
   nightEmissiveGain: wireRequired('nonneg'),
 } as const satisfies WireTable;
 
-const WORLD_ATMOSPHERE_GRADE_WIRE = {
-  warmRgb: wireRequired('vec3'),
-  coolRgb: wireRequired('vec3'),
-  contrast: wireRequired('finite'),
-  saturation: wireRequired('finite'),
-} as const satisfies WireTable;
-
-const WORLD_ATMOSPHERE_BLOOM_WIRE = {
-  threshold: wireRequired('finite'),
-  intensity: wireRequired('finite'),
-} as const satisfies WireTable;
-
-const WORLD_ATMOSPHERE_CLOUDS_WIRE = {
-  altitude: wireRequired('finite'),
-  coverage: wireRequired('finite'),
-} as const satisfies WireTable;
-
-const WORLD_ATMOSPHERE_MIST_WIRE = {
-  altitude: wireRequired('finite'),
-  density: wireRequired('finite'),
-} as const satisfies WireTable;
-
 /** Common simulation controls shared by every ambient emitter. */
 interface AmbientEmitterBase {
   readonly rateScale: number;
@@ -384,21 +369,13 @@ const checkWorldStages = (state: unknown): void => {
 const checkWorldAtmosphere = (atmosphere: unknown): void => {
   if (atmosphere === undefined) return;
   const atmo = checkWireRecord(atmosphere, WORLD_ATMOSPHERE_WIRE, 'atmosphere', true);
-  const grade = checkWireRecord(atmo.grade, WORLD_ATMOSPHERE_GRADE_WIRE, 'atmosphere.grade', true);
-  for (const key of ['warmRgb', 'coolRgb'] as const) {
-    const tint = grade[key];
-    if (
-      !Array.isArray(tint) ||
-      !Array.from(tint).every(
-        (v: unknown) => typeof v === 'number' && isWireWhole(v, 0) && v <= 255,
-      )
-    )
-      failWorldWire(`atmosphere.grade.${key} must contain three sRGB bytes`);
-  }
-  checkWireRecord(atmo.bloom, WORLD_ATMOSPHERE_BLOOM_WIRE, 'atmosphere.bloom', true);
-  checkWireRecord(atmo.clouds, WORLD_ATMOSPHERE_CLOUDS_WIRE, 'atmosphere.clouds', true);
+  const grade = checkWireRecord(atmo.grade, LOOK_GRADE_WIRE, 'atmosphere.grade', true);
+  checkLookRgb8(grade.warmRgb, 'atmosphere.grade.warmRgb', failWorldWire);
+  checkLookRgb8(grade.coolRgb, 'atmosphere.grade.coolRgb', failWorldWire);
+  checkWireRecord(atmo.bloom, LOOK_BLOOM_WIRE, 'atmosphere.bloom', true);
+  checkWireRecord(atmo.clouds, LOOK_CLOUDS_WIRE, 'atmosphere.clouds', true);
   if (atmo.valleyMist !== undefined)
-    checkWireRecord(atmo.valleyMist, WORLD_ATMOSPHERE_MIST_WIRE, 'atmosphere.valleyMist', true);
+    checkWireRecord(atmo.valleyMist, LOOK_VALLEY_MIST_WIRE, 'atmosphere.valleyMist', true);
 };
 
 const isNpcArchetype = (value: unknown): value is WorldNpcArchetype =>

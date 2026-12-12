@@ -11,7 +11,7 @@ import {
   resolveWorldAmbient,
   type ResolvedWorldAmbient,
 } from '../../src/compiler/world/ambientDesign';
-import { resolveWorldLook } from '../../src/compiler/world/atmoLook';
+import { resolveLook } from '../../src/compiler/world/atmoLook';
 import {
   resolveWorldWaterModule,
   type ResolvedWorldWaterLibrary,
@@ -61,7 +61,7 @@ export const testWorldLook = (
   unit: WorldSourceUnit,
   entryPath = `${unit.id}.ashfox`,
   extra: ReadonlyMap<string, string> = new Map(),
-): ResolvedLook => resolveWorldLook(unit, entryPath, repoSource(extra)).look;
+): ResolvedLook => resolveLook(unit.look, entryPath, repoSource(extra)).look;
 
 /** Resolves the repository std ambient presets and rules for test worlds. */
 export const testWorldAmbient = (

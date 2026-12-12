@@ -83,6 +83,24 @@ const enqueueDesignDeps = (
   }
 };
 
+const enqueueRootLookDesign = (
+  closure: WorkspaceCompilationClosure,
+  importsByFile: ReadonlyMap<string, ReadonlyMap<string, string>>,
+  symByModuleDecl: ReadonlyMap<string, string>,
+  seen: Set<string>,
+  queue: string[],
+): void => {
+  const rootUnit = closure.root.unit;
+  if (rootUnit.kind !== 'asset' || rootUnit.look.preset.kind !== 'design') return;
+  const targetKey = importsByFile.get(closure.root.identity.key)?.get(rootUnit.look.preset.alias);
+  const lookSym = targetKey
+    ? symByModuleDecl.get(`${targetKey}\u0000${rootUnit.look.preset.design}`)
+    : undefined;
+  if (!lookSym || seen.has(lookSym)) return;
+  seen.add(lookSym);
+  queue.push(lookSym);
+};
+
 const collectReachableSymbols = (
   closure: WorkspaceCompilationClosure,
   hir: TypedAssetHir,
@@ -107,6 +125,7 @@ const collectReachableSymbols = (
     seen.add(key);
     queue.push(key);
   }
+  enqueueRootLookDesign(closure, importsByFile, symByModuleDecl, seen, queue);
   const enqueueSym = (sym: AssetSymbolId | undefined): void => {
     if (sym && !seen.has(sym.key)) {
       seen.add(sym.key);
@@ -131,8 +150,12 @@ const checkUnusedImports = (
   for (const file of closure.files) {
     const fileImports = importsByFile.get(file.identity.key) ?? new Map<string, string>();
     const used = collectFileAliasRefs(file, fileImports);
+    const lookAlias =
+      file.unit.kind === 'asset' && file.unit.look.preset.kind === 'design'
+        ? file.unit.look.preset.alias
+        : null;
     for (const imp of file.unit.imports) {
-      if (used.has(imp.alias)) continue;
+      if (used.has(imp.alias) || imp.alias === lookAlias) continue;
       out.push(
         diagnostic(
           file.identity.path,

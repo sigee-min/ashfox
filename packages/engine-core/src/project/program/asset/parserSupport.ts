@@ -4,6 +4,7 @@ import type { SourceSpan } from '../../source/contract';
 import { docsHint, formatDidYouMean } from '../../source/suggest';
 import { compareText, toSnakeCaseTrap } from '@ashfox/internal-contracts';
 import { parseOutputsTokens, type RawDeclaredOutput } from '../../directory/declarations';
+import type { LookBlockSpec } from '../../directory/lookDecl';
 import { parsePreviewTokens, type RawDeclaredPreview } from '../../directory/previewDecl';
 import {
   ASHFOX_ASSET_GRAMMAR,
@@ -385,6 +386,7 @@ export const freezeUnitDecl = (
   declarations: readonly AssetDeclaration[],
   outputs: readonly RawDeclaredOutput[],
   previews: readonly RawDeclaredPreview[],
+  look: LookBlockSpec | null,
   span: SourceSpan,
 ): AssetSourceUnit =>
   Object.freeze({
@@ -393,7 +395,11 @@ export const freezeUnitDecl = (
     imports: Object.freeze([...imports]),
     declarations: Object.freeze([...declarations]),
     ...(kind === 'asset'
-      ? { outputs: Object.freeze([...outputs]), previews: Object.freeze([...previews]) }
+      ? {
+          outputs: Object.freeze([...outputs]),
+          previews: Object.freeze([...previews]),
+          look,
+        }
       : {}),
     span,
   }) as AssetSourceUnit;

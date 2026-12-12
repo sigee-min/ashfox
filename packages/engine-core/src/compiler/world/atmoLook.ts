@@ -1,7 +1,15 @@
 import { round2 } from '@ashfox/internal-contracts';
-import type { LookAnchorStage, ResolvedLook } from '../../../../../library/sdk/spec/look';
+import {
+  LOOK_PRESET_IDS,
+  type LookAnchorStage,
+  type LookPresetId,
+  type ResolvedLook,
+} from '../../../../../library/sdk/spec/look';
+import { readResolvedLook } from '../../../../../library/sdk/spec/lookWire';
 import { WORLD_TIME_STAGES } from '../../../../../library/sdk/spec/worldManifest';
-import type { WorldLookSpec, WorldSourceUnit } from '../../project/world/contract';
+import type { LookBlockSpec } from '../../project/directory/lookDecl';
+import { assertClosedChoice } from '../../project/program/syntax/blockLowering';
+import type { SourceSpan } from '../../project/source/contract';
 import { failWorld, failWorldImport } from '../../project/world/parseSpec';
 import {
   WORLD_LOOK_STD_MODULE,
@@ -34,11 +42,11 @@ const designTriple = (design: LookDesignValues, prefix: string): Rgb => [
   design.num(`${prefix}_b`),
 ];
 
-/** Applies a world's look overrides to an evaluated preset design. */
+/** Applies a source's look overrides to an evaluated preset design. */
 const buildResolvedLook = (
   preset: string,
   design: LookDesignValues,
-  spec: WorldLookSpec,
+  spec: LookBlockSpec,
   anchorStage: LookAnchorStage,
 ): ResolvedLook => ({
   preset,
@@ -84,37 +92,59 @@ const buildResolvedLook = (
   anchorStage,
 });
 
-/** Workspace path of the module a world's look preset resolves from (null when unresolvable). */
-const worldLookModulePath = (unit: WorldSourceUnit, entryPath: string): string | null =>
-  unit.look.preset.kind === 'std'
+const ZERO_SPAN: SourceSpan = Object.freeze({
+  start: { offset: 0, line: 1, column: 1 },
+  end: { offset: 0, line: 1, column: 1 },
+});
+
+/** Workspace path of the module a look preset resolves from (null when unresolvable). */
+const lookModulePath = (spec: LookBlockSpec, entryPath: string): string | null =>
+  spec.preset.kind === 'std'
     ? virtualLibraryLogicalPath(WORLD_LOOK_STD_MODULE)
-    : resolveImportPath(entryPath, unit.look.preset.path);
+    : resolveImportPath(entryPath, spec.preset.path);
 
 /**
- * Resolves a world's `ResolvedLook` (and the module it came from): its preset design (a bare id from the std
- * `std/core/look/presets` module, or an imported `alias.Design`) plus the world's overrides.
- * Every look reader (time stages, QA shading, the manifest) reads only this object.
+ * Resolves a source `LookBlockSpec` or bare std preset id into a closed `ResolvedLook`
+ * (and the module it came from): its preset design (from `std/core/look/presets`, or an
+ * imported `alias.Design`) plus any authored overrides. The single look resolver for
+ * worlds, structures, models and callers with no source block.
  */
-export const resolveWorldLook = (
-  unit: WorldSourceUnit,
+export const resolveLook = (
+  specOrPreset: LookBlockSpec | LookPresetId,
   entryPath: string,
   readSource: (path: string) => string | undefined,
 ): { readonly look: ResolvedLook; readonly modulePath: string } => {
-  const { look } = unit;
-  const ref = look.preset;
-  const modulePath = worldLookModulePath(unit, entryPath);
+  const spec: LookBlockSpec =
+    typeof specOrPreset === 'string'
+      ? {
+          preset: {
+            kind: 'std',
+            id: assertClosedChoice(
+              specOrPreset,
+              LOOK_PRESET_IDS,
+              entryPath,
+              ZERO_SPAN,
+              'look preset',
+              failWorld,
+            ),
+          },
+          span: ZERO_SPAN,
+        }
+      : specOrPreset;
+  const ref = spec.preset;
+  const modulePath = lookModulePath(spec, entryPath);
   const specifier = ref.kind === 'std' ? WORLD_LOOK_STD_MODULE : ref.path;
   const source = modulePath === null ? undefined : readSource(modulePath);
   if (modulePath === null || source === undefined) {
-    return failWorldImport(entryPath, look.span, 'workspace look module', specifier);
+    return failWorldImport(entryPath, spec.span, 'workspace look module', specifier);
   }
   const fail = (expected: string, actual: string): never =>
-    failWorld(entryPath, look.span, expected, actual);
+    failWorld(entryPath, spec.span, expected, actual);
   const designName = ref.kind === 'std' ? stdLookDesignName(ref.id) : ref.design;
   const design = readLookDesign(source, modulePath, designName, fail);
   const preset = ref.kind === 'std' ? ref.id : `${ref.alias}.${ref.design}`;
   return {
-    look: buildResolvedLook(preset, design, look, readAnchorStage(design, fail)),
+    look: readResolvedLook(buildResolvedLook(preset, design, spec, readAnchorStage(design, fail))),
     modulePath,
   };
 };

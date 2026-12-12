@@ -1,5 +1,6 @@
 import { deepFreeze } from '../../immutable';
 import { lowerOutputsStmt, type RawDeclaredOutput } from '../directory/declarations';
+import { bindLookBlock, parseLookBlock, type ParsedLookBlock } from '../directory/lookDecl';
 import { lowerPreviewFromBlock, type RawDeclaredPreview } from '../directory/previewDecl';
 import { parseHooksSource } from '../../hooks/parse';
 import { collectUsedHookAliases } from '../../hooks/resolve';
@@ -49,6 +50,7 @@ interface StructureDraft {
   readonly aliases: Set<string>;
   readonly outputs: RawDeclaredOutput[];
   readonly previews: RawDeclaredPreview[];
+  look: ParsedLookBlock | null;
   readonly params: Record<string, StructureParamValue>;
   readonly paramSources: Record<string, StructureScalarExpr>;
   readonly designs: Record<string, Record<string, StructureParamValue>>;
@@ -291,6 +293,11 @@ const readNamedDecl = (stmt: AshfoxNamedBlock, exported: boolean, draft: Structu
     draft.previews.push(lowerPreviewFromBlock(stmt, draft.file));
     return;
   }
+  if (stmt.blockKind === 'look') {
+    if (draft.look) failAst(draft.file, stmt.span, 'single look block', 'duplicate');
+    draft.look = parseLookBlock(stmt, draft.file, failAst);
+    return;
+  }
   if (STRUCTURE_OP_KINDS.has(stmt.blockKind)) {
     draft.ops.push(parseSingleOp(stmt, draft.file, 0));
     return;
@@ -301,6 +308,7 @@ const readNamedDecl = (stmt: AshfoxNamedBlock, exported: boolean, draft: Structu
     'palette',
     'outputs',
     'preview',
+    'look',
     ...STRUCTURE_OP_KINDS,
   ]);
 };
@@ -364,6 +372,7 @@ const createStructureDraft = (file: string, kind: 'structure' | 'module'): Struc
   aliases: new Set(),
   outputs: [],
   previews: [],
+  look: null,
   params: {},
   paramSources: {},
   designs: {},
@@ -380,6 +389,44 @@ const createStructureDraft = (file: string, kind: 'structure' | 'module'): Struc
   originY: null,
   dataVersion: null,
 });
+
+const nonEmptyRecord = <T>(record: Record<string, T>): Record<string, T> | undefined =>
+  Object.keys(record).length > 0 ? record : undefined;
+
+const buildStructureUnit = (
+  draft: StructureDraft,
+  id: string,
+  hookAliases: readonly string[],
+  look: StructureSourceUnit['look'],
+): StructureSourceUnit => {
+  const paramSources = nonEmptyRecord(draft.paramSources);
+  const designs = nonEmptyRecord(draft.designs);
+  const rawDesigns = nonEmptyRecord(draft.rawDesigns);
+  const designChecks = nonEmptyRecord(draft.designChecks);
+  return deepFreeze({
+    kind: draft.kind,
+    id,
+    imports: draft.imports,
+    ...(hookAliases.length > 0 ? { hookAliases } : {}),
+    outputs: draft.outputs,
+    previews: draft.previews,
+    ...(look ? { look } : {}),
+    params: draft.params,
+    ...(paramSources ? { paramSources } : {}),
+    ...(designs ? { designs } : {}),
+    ...(rawDesigns ? { rawDesigns } : {}),
+    ...(designChecks ? { designChecks } : {}),
+    density: draft.density ?? DEFAULT_STRUCTURE_DENSITY,
+    seed: draft.seed ?? 1,
+    size: draft.size,
+    ...(draft.role !== null ? { role: draft.role } : {}),
+    ...(draft.originY !== null && draft.originY < 0 ? { originY: draft.originY } : {}),
+    dataVersion: draft.dataVersion ?? DEFAULT_DATA_VERSION,
+    palette: draft.palette,
+    prefabs: draft.prefabs,
+    ops: draft.ops,
+  });
+};
 
 export const parseStructureSource = (source: string, file: string): StructureSourceUnit => {
   const top = parseAshfoxTop(
@@ -403,29 +450,12 @@ export const parseStructureSource = (source: string, file: string): StructureSou
   if (draft.kind === 'structure' && (draft.size === null || draft.ops.length === 0)) {
     failAst(file, top.span, 'size and structure operations', 'missing');
   }
+  const look =
+    draft.kind === 'structure'
+      ? bindLookBlock(draft.look, draft.imports, top.span, file, failAst)
+      : undefined;
   const hookAliases = [
     ...collectUsedHookAliases(parseHooksSource(source, file, { allowHostStatements: true }).unit),
   ];
-  return deepFreeze({
-    kind: draft.kind,
-    id: top.name,
-    imports: draft.imports,
-    ...(hookAliases.length > 0 ? { hookAliases } : {}),
-    outputs: draft.outputs,
-    previews: draft.previews,
-    params: draft.params,
-    ...(Object.keys(draft.paramSources).length > 0 ? { paramSources: draft.paramSources } : {}),
-    ...(Object.keys(draft.designs).length > 0 ? { designs: draft.designs } : {}),
-    ...(Object.keys(draft.rawDesigns).length > 0 ? { rawDesigns: draft.rawDesigns } : {}),
-    ...(Object.keys(draft.designChecks).length > 0 ? { designChecks: draft.designChecks } : {}),
-    density: draft.density ?? DEFAULT_STRUCTURE_DENSITY,
-    seed: draft.seed ?? 1,
-    size: draft.size,
-    ...(draft.role !== null ? { role: draft.role } : {}),
-    ...(draft.originY !== null && draft.originY < 0 ? { originY: draft.originY } : {}),
-    dataVersion: draft.dataVersion ?? DEFAULT_DATA_VERSION,
-    palette: draft.palette,
-    prefabs: draft.prefabs,
-    ops: draft.ops,
-  });
+  return buildStructureUnit(draft, top.name, hookAliases, look);
 };

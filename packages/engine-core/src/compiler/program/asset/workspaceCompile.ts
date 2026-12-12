@@ -1,6 +1,7 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
 import type { RawDeclaredOutput } from '../../../project/directory/declarations';
+import { defaultLookBlock, type LookBlockSpec } from '../../../project/directory/lookDecl';
 import type { RawDeclaredPreview } from '../../../project/directory/previewDecl';
 import type { AuthoredAssetWorkspace, Sha256Digest } from '../../../project/workspace/contract';
 import {
@@ -28,6 +29,7 @@ type CandidateProduct = Extract<CompileAssetWorkspaceDetailedResult, { readonly 
   readonly entry: WorkspaceEntrySelector;
   readonly outputs: readonly RawDeclaredOutput[];
   readonly previews: readonly RawDeclaredPreview[];
+  readonly look: LookBlockSpec;
 };
 type CompileWorkspaceCandidateResult =
   | Readonly<{
@@ -114,6 +116,7 @@ const compiledProduct = (
     ...compiled,
     outputs: rootUnit.kind === 'asset' ? rootUnit.outputs : [],
     previews: rootUnit.kind === 'asset' ? rootUnit.previews : [],
+    look: rootUnit.kind === 'asset' ? rootUnit.look : defaultLookBlock(rootUnit.span),
   };
 };
 

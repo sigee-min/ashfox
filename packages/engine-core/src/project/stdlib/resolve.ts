@@ -24,11 +24,11 @@ export const WORLD_IMPLICIT_STD_MODULES: readonly string[] = Object.freeze([
   WORLD_WATER_STD_MODULE,
   WORLD_AMBIENCE_STD_MODULE,
 ]);
-const CAMERA_IMPLICIT_STD_MODULES = Object.freeze([CAMERA_STD_MODULE]);
+const CAMERA_AND_LOOK_STD_MODULES = Object.freeze([CAMERA_STD_MODULE, WORLD_LOOK_STD_MODULE]);
 const IMPLICIT_STD_MODULES: Readonly<Record<string, readonly string[]>> = Object.freeze({
   world: WORLD_IMPLICIT_STD_MODULES,
-  model: CAMERA_IMPLICIT_STD_MODULES,
-  structure: CAMERA_IMPLICIT_STD_MODULES,
+  model: CAMERA_AND_LOOK_STD_MODULES,
+  structure: CAMERA_AND_LOOK_STD_MODULES,
 });
 export const implicitStdModules = (kind: string): readonly string[] =>
   Object.hasOwn(IMPLICIT_STD_MODULES, kind) ? IMPLICIT_STD_MODULES[kind]! : [];

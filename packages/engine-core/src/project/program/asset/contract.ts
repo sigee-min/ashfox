@@ -3,6 +3,7 @@ import type { SourceSpan } from '../../source/contract';
 import type { AssetQualityProfile } from '../../../model/compiled';
 import type { HitZoneShape } from '../../../model/hitzone';
 import type { RawDeclaredOutput } from '../../directory/declarations';
+import type { LookBlockSpec } from '../../directory/lookDecl';
 import type { RawDeclaredPreview } from '../../directory/previewDecl';
 import type {
   ASHFOX_ASSET_GRAMMAR,
@@ -342,6 +343,7 @@ interface AssetRootUnit {
   readonly declarations: readonly AssetDeclaration[];
   readonly outputs: readonly RawDeclaredOutput[];
   readonly previews: readonly RawDeclaredPreview[];
+  readonly look: LookBlockSpec;
   readonly span: SourceSpan;
 }
 

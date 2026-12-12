@@ -16,7 +16,7 @@ import type { CardinalFacing, StructureSourceUnit } from '../../project/structur
 import { parseWorldSource, type WorldSourceUnit } from '../../project/world';
 import { resolveWorldAmbience } from '../world/ambienceDesign';
 import { resolveWorldAmbient } from '../world/ambientDesign';
-import { resolveWorldLook } from '../world/atmoLook';
+import { resolveLook } from '../world/atmoLook';
 import { resolveWorldWaterModule } from '../world/waterLook';
 import { isWorldStampKitAlias } from '../../project/world/contract';
 import { failWorldImport } from '../../project/world/parseSpec';
@@ -431,7 +431,7 @@ export const prepareDirectoryWorld = (
   );
   const residentModels = resolveWorldModelImports(unit, entryPath, readSource);
   const flora = resolveWorldFloraSprites(filesByPath);
-  const { look, modulePath } = resolveWorldLook(unit, entryPath, readSource);
+  const { look, modulePath } = resolveLook(unit.look, entryPath, readSource);
   const cameraPath = virtualLibraryLogicalPath(CAMERA_STD_MODULE);
   const cameraResolver = createCameraResolver(readSource(cameraPath));
   const { ambient, modulePath: ambientModulePath } = resolveWorldAmbient(entryPath, readSource);

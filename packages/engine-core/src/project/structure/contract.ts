@@ -3,6 +3,7 @@ import type { AshfoxExpr } from '../program/syntax/blockAst';
 import type { DesignCheck } from '../program/syntax/designExtract';
 import type { ProgramToken } from '../program/syntax/lex';
 import type { RawDeclaredOutput } from '../directory/declarations';
+import type { LookBlockSpec } from '../directory/lookDecl';
 import type { RawDeclaredPreview } from '../directory/previewDecl';
 import type { InteriorRoomOp } from './interiorDef';
 
@@ -310,6 +311,7 @@ export interface StructureSourceUnit {
   readonly hookAliases?: readonly string[];
   readonly outputs: readonly RawDeclaredOutput[];
   readonly previews: readonly RawDeclaredPreview[];
+  readonly look?: LookBlockSpec;
   readonly params: Readonly<Record<string, StructureParamValue>>;
   /** Source expression of every scalar param, re-evaluated in order for `designs` variants. */
   readonly paramSources?: Readonly<Record<string, StructureScalarExpr>>;

@@ -1,6 +1,8 @@
 import type { ResolvedCamera } from '../../../../../library/sdk/spec/camera';
+import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
 import { createCameraResolver } from '../camera/resolve';
 import { attachPreviewCameras, resolveCameraViews, type CameraViews } from '../camera/views';
+import { resolveLook } from '../world/atmoLook';
 import { CAMERA_STD_MODULE, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { compareText } from '@ashfox/internal-contracts';
 import type { SoundProduct } from '@ashfox/audio-core';
@@ -49,6 +51,7 @@ export type NonWorldDirectoryProduct = EntryProductBase &
         readonly kind: 'structure';
         readonly structure: StructureProduct;
         readonly camera: ResolvedCamera;
+        readonly look: ResolvedLook;
         /** Compiled own `export design` variants keyed by stable design name (declaration order). */
         readonly variants: Readonly<Record<string, StructureProduct>>;
         /** Content identity of the structure's own source closure (entry, imports, hooks, custom models). */
@@ -252,8 +255,14 @@ const compileStructureDomain = (
     result.rootUnit.previews,
     entry.path,
   );
+  const { look, modulePath: lookPath } = resolveLook(
+    result.rootUnit.look!,
+    entry.path,
+    (path) => ctx.filesByPath.get(path)?.source,
+  );
   const closureHash = structureClosureHash(ctx.filesByPath, entry.path, [
     cameraPath,
+    lookPath,
     ...result.structurePaths,
     ...result.customPaths,
   ]);
@@ -271,6 +280,7 @@ const compileStructureDomain = (
       sourcePath,
       structure: result.structure,
       camera: cameraViews.camera,
+      look,
       variants: result.variants,
       closureHash,
       declarations,

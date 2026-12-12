@@ -50,8 +50,8 @@ module presets {
     alpenglow: ratio = 0.85;
     mie_halo: ratio = 0.72;
     sun_key_r: ratio = 1.08;
-    sun_key_g: ratio = 184 / 255 * 1.16;
-    sun_key_b: ratio = 108 / 255 * 1.06;
+    sun_key_g: ratio = 184 * 116% / 255;
+    sun_key_b: ratio = 108 * 106% / 255;
     sun_elevation: degree = 22deg;
     sun_azimuth: degree = 235deg;
     sky_bounce_r: ratio = 0.26;
