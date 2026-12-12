@@ -1,4 +1,5 @@
 import { WORLD_LIGHT_BAKE } from '../../../../library/sdk/spec/worldManifest';
+import { cornerPacking } from './cornerPacking';
 
 type Vec3 = readonly [number, number, number];
 
@@ -55,31 +56,6 @@ const BOUNCE_GAIN = 3;
 const NO_ALBEDO: Vec3 = [0, 0, 0];
 
 const BLOCK_SUBDIVISIONS = WORLD_LIGHT_BAKE.blockLightSubdivisions;
-const TINT_TOP = WORLD_LIGHT_BAKE.tintLevels - 1;
-
-const BYTE_TOP = WORLD_LIGHT_BAKE.blockLightLevels * WORLD_LIGHT_BAKE.blockLightSubdivisions;
-
-/** Bit offset of the block-light byte in a corner sample. */
-const SAMPLE_BYTE_SHIFT = 5;
-
-/** Number of distinct corner samples (`10` bits). */
-const SAMPLES = 1 << (SAMPLE_BYTE_SHIFT + 5);
-
-const BYTES = new Uint8Array(SAMPLES * 4);
-for (let c = 0; c < SAMPLES; c += 1) {
-  const steps = WORLD_LIGHT_BAKE.tintLevels;
-  const rgb = c & 31;
-  const channels = [
-    Math.floor(rgb / (steps * steps)),
-    Math.floor(rgb / steps) % steps,
-    rgb % steps,
-    c >>> SAMPLE_BYTE_SHIFT,
-  ];
-  if (rgb >= steps ** 3 || channels[3]! > BYTE_TOP) continue;
-  for (let ch = 0; ch < 4; ch += 1) {
-    BYTES[c * 4 + ch] = channels[ch]!;
-  }
-}
 
 /** Value of a `LightScratch.gain` slot not resolved for the current field. */
 const UNRESOLVED = -2;
@@ -260,7 +236,7 @@ const accumulateCell = (
 
 /** Nearest `WORLD_LIGHT_BAKE` tint step index of a linear tint (`>= 1`). */
 const quantTint = (v: number): number =>
-  Math.min(TINT_TOP, Math.round((v - 1) / WORLD_LIGHT_BAKE.tintStep));
+  Math.min(cornerPacking.tintTop, Math.round((v - 1) / WORLD_LIGHT_BAKE.tintStep));
 
 /** Quantised corner sample of the air cells in the `lo..hi` box seen past receiving slot `skip`. */
 const sampleBox = (f: SampleField, lo: Int32Array, hi: Int32Array, skip: number): number => {
@@ -275,9 +251,12 @@ const sampleBox = (f: SampleField, lo: Int32Array, hi: Int32Array, skip: number)
     }
   }
   if (count === 0) return 0;
-  const rgb =
-    quantTint(acc[0]! / count) * 9 + quantTint(acc[1]! / count) * 3 + quantTint(acc[2]! / count);
-  return rgb | (Math.round((acc[3]! / count) * BLOCK_SUBDIVISIONS) << SAMPLE_BYTE_SHIFT);
+  return cornerPacking.encode(
+    quantTint(acc[0]! / count),
+    quantTint(acc[1]! / count),
+    quantTint(acc[2]! / count),
+    Math.round((acc[3]! / count) * BLOCK_SUBDIVISIONS),
+  );
 };
 
 /** Normal axis (`0` x, `1` y, `2` z) of the faces whose receiving slot is `slot`. */
@@ -336,11 +315,6 @@ const AXIS_UV: readonly (readonly [number, number])[] = [
   [0, 1],
 ];
 
-const cornerRgba = (sample: number): number => {
-  const o = sample * 4;
-  return BYTES[o]! | (BYTES[o + 1]! << 8) | (BYTES[o + 2]! << 16) | (BYTES[o + 3]! << 24);
-};
-
 const vertexRgba = (
   f: SampleField,
   vertex: ArrayLike<number>,
@@ -358,7 +332,7 @@ const vertexRgba = (
     lo[c] = Math.floor((w - spread - frame.origin[c]!) / step) + frame.padding[c]!;
     hi[c] = Math.floor((w + spread - frame.origin[c]!) / step) + frame.padding[c]!;
   }
-  return cornerRgba(cornerSample(f, lo, hi, skip));
+  return cornerPacking.decode(cornerSample(f, lo, hi, skip));
 };
 
 export const appendLightRgba = (rgba: number, out: number[]): void => {
@@ -382,7 +356,7 @@ export const bakeVoxelBounce = (
   return {
     latticeRgba: (x, y, z, slot) => {
       assertCurrent();
-      return cornerRgba(latticeSample(field, x, y, z, slot));
+      return cornerPacking.decode(latticeSample(field, x, y, z, slot));
     },
     vertexRgba: (vertices, at, normal, frame) => {
       assertCurrent();
