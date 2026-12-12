@@ -2,7 +2,8 @@ import type { CardinalFacing, IntVec3 } from '../../../project/structure/contrac
 import { withStairFacing } from '../ops/octagon';
 import { isStairOrSlab } from './blockShape';
 import type { RoofOpInput, RoofVoxelAccess, StateResolver, VoxelSetter } from './roofTypes';
-import { pitchStepY, resolveSolidRoofBacking } from './roofValley';
+import { pitchStepY } from './roofPitch';
+import { resolveSolidRoofBacking } from './roofValley';
 
 export interface AbuttingGableEnds {
   readonly abutMin: boolean;

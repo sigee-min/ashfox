@@ -1,6 +1,7 @@
-import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
+import type { CardinalFacing, IntVec3, RoofPitch } from '../../../project/structure/contract';
 import { formatBlockState, parseBlockState } from '../../../project/structure/state';
 import type { StructureRoomMeta } from '../contract';
+import { pitchStepY } from '../roof/roofPitch';
 
 export type VoxelPut = (
   x: number,
@@ -191,7 +192,7 @@ const emitHipRing = (
 };
 
 const emitHipLevel = (
-  pitch: 'shallow' | 'standard' | 'steep',
+  pitch: RoofPitch,
   stairKey: string,
   ridgeKey: string,
   y: number,
@@ -215,7 +216,7 @@ const emitHipLevel = (
 };
 
 export const emitHipPyramid = (
-  pitch: 'shallow' | 'standard' | 'steep',
+  pitch: RoofPitch,
   stairKey: string,
   ridgeKey: string,
   min: IntVec3,
@@ -225,11 +226,9 @@ export const emitHipPyramid = (
   owner: string,
   cells: IntVec3[],
 ): void => {
-  const stepY = (lvl: number) =>
-    pitch === 'shallow' ? Math.floor(lvl / 2) : pitch === 'steep' ? lvl * 2 : lvl;
   const half = Math.min(Math.ceil((max[0] - min[0] + 1) / 2), Math.ceil((max[2] - min[2] + 1) / 2));
   for (let level = 0; level < half; level += 1) {
-    const y = min[1] + stepY(level);
+    const y = min[1] + pitchStepY(pitch, level);
     const x0 = min[0] + level;
     const x1 = max[0] - level;
     const z0 = min[2] + level;
