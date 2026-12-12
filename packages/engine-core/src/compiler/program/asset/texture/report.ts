@@ -1,5 +1,6 @@
 import type { ProgramTextureDecl } from '../../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../../project/source/contract';
+import { TEXTURE_MAX_RESOLUTION } from '../../../../textures/limits';
 import type { AssetTexelValue, TypedSurface } from '../contract';
 import type { AssetTextureIssue } from './contract';
 import {
@@ -73,7 +74,7 @@ export const integerContract = (
     return null;
   }
   const converted = toSafeNumber(exact.numerator);
-  if (converted === null || converted <= 0 || converted > 4096) {
+  if (converted === null || converted <= 0 || converted > TEXTURE_MAX_RESOLUTION) {
     report.report(span, 'asset.texture.invalid-contract', label + ' is outside the atlas limit.');
     return null;
   }

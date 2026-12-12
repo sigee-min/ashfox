@@ -1,5 +1,6 @@
 import { AUTO_ATLAS_GUTTER_PX } from '../../../../textures/atlas/contract';
 import { packMaxRectsAtlas } from '../../../../textures/atlas/maxRects';
+import { TEXTURE_MAX_RESOLUTION } from '../../../../textures/limits';
 
 interface PackRectInput {
   readonly id: string;
@@ -25,7 +26,7 @@ export const packCharts = (
     gutterPx: pad * 2,
     borderMarginPx: pad,
     minDim: 16,
-    maxDim: 4096,
+    maxDim: TEXTURE_MAX_RESOLUTION,
     explicitSize: explicitAtlas,
   });
   if (!packed) return null;
