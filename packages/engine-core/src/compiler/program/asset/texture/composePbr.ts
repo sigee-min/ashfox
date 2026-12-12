@@ -12,7 +12,7 @@ import { computeBentAoForChart } from './ao';
 import type { PreparedChart } from './chart';
 import { buildGutterAlphaMasks, extrudeOpaqueChartEdgeDetails, isCutoutChart } from './bleed';
 import type { AssetTextureChartPlan } from './contract';
-import { readInteger, type TextureExpressionContext } from './expressions';
+import type { TextureExpressionContext } from './expressions';
 import { applyGrainModes, applyVoxelTone } from './grain';
 import { synthesizeAtlasPbr, type ChartPbrGridEntry } from './pbr';
 import type { PreparedTexture } from './prepare';
@@ -36,6 +36,7 @@ export interface ComposeContext {
   readonly scene: TextureSceneContext | undefined;
   readonly report: TextureReporter;
   readonly usedStamps: Set<string>;
+  readonly grainSeed: () => number | null;
 }
 
 const applyChartCoverage = (grid: PaintGrid, coverage: string): void => {
@@ -46,33 +47,6 @@ const applyChartCoverage = (grid: PaintGrid, coverage: string): void => {
       grid.tones[index] = 0;
     }
   }
-};
-
-const readGrainSeed = (
-  prepared: PreparedTexture,
-  context: TextureExpressionContext,
-  report: TextureReporter,
-): number | null => {
-  const seed =
-    prepared.grain.seed === null
-      ? 0n
-      : readInteger(
-          prepared.grain.seed.value,
-          context,
-          'plain',
-          report.path,
-          propertyIssue(report),
-          prepared.grain.seed.span,
-        );
-  if (seed === null || seed < 0n || seed > 0xffffffffn) {
-    report.report(
-      prepared.grain.seed?.value.span ?? prepared.grain.span,
-      'asset.texture.invalid-grain',
-      'Grain seed must be an unsigned 32-bit integer.',
-    );
-    return null;
-  }
-  return Number(seed);
 };
 
 const applyToneAndGrain = (
@@ -89,7 +63,7 @@ const applyToneAndGrain = (
     else if (compose.prepared.tone === 'painterly') applyPainterlyTone(grid, chart.regions);
     applyAoToGrid(grid);
   }
-  const seed = readGrainSeed(compose.prepared, compose.context, compose.report);
+  const seed = compose.grainSeed();
   if (seed === null) return null;
   const ok = applyGrainModes(
     grid,
