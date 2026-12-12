@@ -99,7 +99,7 @@ export function assertSparseRoof(grid: MeshCtx['grid']) {
   const small = sparseRoof(grid, 8);
   assert.deepEqual(small.candidates, [16, 3, 2]);
   assert.deepEqual(small.counts, [0, 6, 3]);
-  assert.equal(small.digest, '99be0d94aa1d714793c2c845db6559047bfc5f423711705f84fc201b88376017');
+  assert.equal(small.digest, '2d65004e519264984adfca6066db0410a932779a274689b611d8d29ea6a73367');
   const { faceReads, ...large } = sparseRoof(grid, 64);
   const { faceReads: smallReads, ...reference } = small;
   assert.ok(faceReads <= smallReads);

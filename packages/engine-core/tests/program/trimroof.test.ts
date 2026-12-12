@@ -3,6 +3,7 @@ import { publishReadonly } from '../../src/readonlyBuffer';
 import { cacheBlockState } from '../../src/compiler/structure/mesh/faceTexture';
 import { indexRoofCandidates } from '../../src/compiler/structure/trim/trimCandidates';
 import {
+  DIR_BIT,
   emitRoofEavesAndBargeboards,
   type TrimCtx,
 } from '../../src/compiler/structure/trim/trimEaves';
@@ -18,6 +19,7 @@ import { tileSemantics } from '../../src/compiler/structure/tiles/tileSemantics'
 import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/atlas';
 import { synthesizeProceduralStructureTile } from '../../src/textures/procedural/structure';
 import {
+  createTrimProfileResolver,
   inferArchFromGridStates,
   resolveTrimProfile,
 } from '../../src/compiler/structure/trim/trimProfile';
@@ -128,6 +130,44 @@ structure ${id} {
   }
 }`;
 
+const assertCrownBoards = (
+  ctx: TrimCtx['ctx'],
+  profile: TrimCtx['profile'],
+  tile: string,
+  depth: number,
+  height: number,
+): void => {
+  const boards: number[][] = [];
+  const brackets: number[][] = [];
+  const { stairs } = indexRoofCandidates(ctx);
+  emitRoofEavesAndBargeboards(
+    {
+      ctx,
+      profile,
+      emitStrut: () => 0,
+      emitBox: (_pos, _sample, spec, material, skip) => {
+        const size = spec.to.map((v, i) => Number((v - spec.from[i]!).toFixed(4)));
+        if (material === tile && Math.max(size[0]!, size[2]!) >= 16) boards.push(size);
+        if (size[0] === 5) {
+          assert.equal(material, profile.slots.crown.bracketTile);
+          brackets.push([...spec.from, ...spec.to, skip]);
+        }
+        return 1;
+      },
+    },
+    stairs,
+  );
+  assert.deepEqual(boards, [
+    [depth, height, 32],
+    [16, height, depth],
+    [16, height, depth],
+  ]);
+  assert.deepEqual(brackets, [
+    [5.5, 0, -2.8, 10.5, 2.6, -0, DIR_BIT.south],
+    [5.5, 0, 16, 10.5, 2.6, 18.8, DIR_BIT.north],
+  ]);
+};
+
 const testCrownBoards = (base: ReturnType<typeof compileOne>['grid']): void => {
   const states = ['minecraft:air', 'minecraft:oak_stairs[facing=east,half=bottom]'];
   const voxels = new Int32Array(4 * 4 * 4);
@@ -138,7 +178,17 @@ const testCrownBoards = (base: ReturnType<typeof compileOne>['grid']): void => {
     descriptors: states.map(describeBlockState),
     parsedStates: states.map(cacheBlockState),
   };
-  const { stairs } = indexRoofCandidates(ctx);
+  const baseProfile = resolveTrimProfile('medieval');
+  const resolveCustom = createTrimProfileResolver({
+    harbor: {
+      ...baseProfile,
+      slots: {
+        ...baseProfile.slots,
+        crown: { ...baseProfile.slots.crown, eaveStyle: 'sleek_fascia', eaveTile: 'harbor_copper' },
+      },
+    },
+  });
+  assertCrownBoards(ctx, resolveCustom('harbor'), 'harbor_copper', 2.2, 2.8);
   for (const [arch, preset, depth, height] of [
     ['medieval', 'dark_oak_planks', 1.8, 2],
     ['gothic', 'deepslate_tiles', 2, 2.5],
@@ -148,31 +198,7 @@ const testCrownBoards = (base: ReturnType<typeof compileOne>['grid']): void => {
   ] as const) {
     for (const trimTile of [undefined, 'polished_andesite']) {
       const profile = resolveTrimProfile(arch, { trimTile });
-      const boards: number[][] = [];
-      const tile = trimTile ?? preset;
-      assert.equal(profile.slots.crown.eaveTile, tile);
-      emitRoofEavesAndBargeboards(
-        {
-          ctx,
-          profile,
-          emitStrut: () => 0,
-          emitBox: (_pos, _sample, spec, material) => {
-            const [x, y, z] = spec.to.map((v, i) => Number((v - spec.from[i]!).toFixed(4)));
-            if (material === tile && Math.max(x!, z!) >= 16) boards.push([x!, y!, z!]);
-            return 1;
-          },
-        },
-        stairs,
-      );
-      assert.deepEqual(
-        boards,
-        [
-          [depth, height, 32],
-          [16, height, depth],
-          [16, height, depth],
-        ],
-        arch,
-      );
+      assertCrownBoards(ctx, profile, trimTile ?? preset, depth, height);
     }
   }
 };

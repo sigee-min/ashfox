@@ -121,30 +121,38 @@ const isAmberHex = (hex: string | undefined): boolean => {
   return bytes !== null && bytes[0] > bytes[2] + 40;
 };
 
-/** Resolve a calibrated TrimProfile from DNA arch and optional explicit trim/accent overrides. */
-export const resolveTrimProfile = (
-  arch: TrimArchKind,
-  options?: { readonly trimTile?: string; readonly accentHex?: string },
-): TrimProfile => {
-  const base = PROFILE_BY_ARCH[arch];
-  const explicit = options?.trimTile;
-  const ledOverride =
-    base.family === 'scifi' && isAmberHex(options?.accentHex) ? 'scifi_led_amber' : base.accentTile;
-  if (!explicit && ledOverride === base.accentTile) return base;
-  return Object.freeze({
-    ...base,
-    ...(explicit
-      ? {
-          primaryTile: explicit,
-          corbelTile: explicit,
-          beltTile: explicit,
-          mullionTile: explicit,
-        }
-      : {}),
-    accentTile: ledOverride,
-    slots: applySlotOverrides(base.slots, explicit, ledOverride, base.family === 'scifi'),
-  });
-};
+interface TrimOverrides {
+  readonly trimTile?: string;
+  readonly accentHex?: string;
+}
+
+/** Bind named profiles to a caller without mutating global presets. */
+export const createTrimProfileResolver =
+  <Id extends string>(profiles: Readonly<Record<Id, TrimProfile>>) =>
+  (id: Id, options?: TrimOverrides): TrimProfile => {
+    const base = profiles[id];
+    const explicit = options?.trimTile;
+    const ledOverride =
+      base.family === 'scifi' && isAmberHex(options?.accentHex)
+        ? 'scifi_led_amber'
+        : base.accentTile;
+    if (!explicit && ledOverride === base.accentTile) return base;
+    return Object.freeze({
+      ...base,
+      ...(explicit
+        ? {
+            primaryTile: explicit,
+            corbelTile: explicit,
+            beltTile: explicit,
+            mullionTile: explicit,
+          }
+        : {}),
+      accentTile: ledOverride,
+      slots: applySlotOverrides(base.slots, explicit, ledOverride, base.family === 'scifi'),
+    });
+  };
+
+export const resolveTrimProfile = createTrimProfileResolver(PROFILE_BY_ARCH);
 
 const hasStateToken = (states: readonly string[], token: string): boolean =>
   states.some((s) => s.includes(token));

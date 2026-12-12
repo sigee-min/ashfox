@@ -367,15 +367,7 @@ const emitBargeboardCell = (t: TrimCtx, x: number, y: number, z: number): number
         occSkip,
       ]);
       if (trimVox(t, x, y - 1, z) <= 0) {
-        count += emitTrimStrip(t, [x, y, z], perp, [
-          2.8,
-          5.5,
-          10.5,
-          0,
-          2.6,
-          crown.bracketTile,
-          DIR_BIT.up,
-        ]);
+        count += emitTrimStrip(t, [x, y, z], perp, [2.8, 5.5, 10.5, 0, 2.6, crown.bracketTile]);
       }
     }
   }
