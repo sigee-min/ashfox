@@ -216,6 +216,7 @@
       "packages/engine-core/tests/program/dslhardcut.test.ts": 81,
       "packages/engine-core/tests/program/exprcore.test.ts": 7,
       "packages/engine-core/tests/program/exprplace.test.ts": 516,
+      "packages/engine-core/tests/program/facadeindex.test.ts": 100,
       "packages/engine-core/tests/program/fixturespacing.test.ts": 35650,
       "packages/engine-core/tests/program/floorjetty.test.ts": 28,
       "packages/engine-core/tests/program/floraatlas.test.ts": 6134,

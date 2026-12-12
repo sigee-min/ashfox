@@ -114,6 +114,34 @@ export const buildSocketMeta = (
   };
 };
 
+type OpeningIndex = Map<string, Map<CardinalFacing, StructureOpeningMeta[]>>;
+
+// Each evaluation owns one ordered output array across all facade operations.
+const openingIndexes = new WeakMap<StructureOpeningMeta[], OpeningIndex>();
+
+const wallBucket = (index: OpeningIndex, room: string, wall: CardinalFacing) => {
+  let walls = index.get(room);
+  if (!walls) {
+    walls = new Map();
+    index.set(room, walls);
+  }
+  let bucket = walls.get(wall);
+  if (!bucket) {
+    bucket = [];
+    walls.set(wall, bucket);
+  }
+  return bucket;
+};
+
+const openingIndex = (openings: StructureOpeningMeta[]): OpeningIndex => {
+  const existing = openingIndexes.get(openings);
+  if (existing) return existing;
+  const index: OpeningIndex = new Map();
+  for (const opening of openings) wallBucket(index, opening.room, opening.wall).push(opening);
+  openingIndexes.set(openings, index);
+  return index;
+};
+
 export const runFacadeOp = (
   ownerPath: string,
   op: Extract<StructureOp, { op: 'facade' }>,
@@ -128,24 +156,31 @@ export const runFacadeOp = (
   ) => { readonly state: string; readonly assetAlias: string | null },
   fail: (code: string, msg: string) => never,
 ): void => {
+  const index = openingIndex(openings);
   for (const target of op.targets) {
     const room = rooms.get(target.room);
-    if (!room) fail('structure.unknown-room', `Unknown room "${target.room}" in facade`);
-    openings.push(
-      ...applyFacadeTarget(
+    if (!room) return fail('structure.unknown-room', `Unknown room "${target.room}" in facade`);
+    const wallOpenings = wallBucket(index, room.name, target.wall);
+    const start = wallOpenings.length;
+    try {
+      applyFacadeTarget(
         {
           ownerPath,
-          room: room!,
+          room,
           wall: target.wall,
-          existingOpenings: openings,
+          wallOpenings,
           put,
           carve,
           resolve,
           fail,
         },
         op.openings,
-      ),
-    );
+      );
+    } catch (error) {
+      wallOpenings.length = start;
+      throw error;
+    }
+    for (let i = start; i < wallOpenings.length; i++) openings.push(wallOpenings[i]!);
   }
 };
 
