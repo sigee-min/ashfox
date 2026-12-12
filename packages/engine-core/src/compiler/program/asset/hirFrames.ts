@@ -123,18 +123,6 @@ const origin = (
         })());
 };
 
-const determinant = (x: AssetSignedAxis, y: AssetSignedAxis, z: AssetSignedAxis): -1 | 1 | null => {
-  const cross: AssetSignedAxis = freeze([
-    x[1] * y[2] - x[2] * y[1],
-    x[2] * y[0] - x[0] * y[2],
-    x[0] * y[1] - x[1] * y[0],
-  ]) as AssetSignedAxis;
-  const matches = cross.every((value, index) => value === z[index]);
-  if (matches) return 1;
-  if (cross.every((value, index) => value === -z[index])) return -1;
-  return null;
-};
-
 const defaultTypedFrame = (
   path: string,
   explicitOrigin: ProgramExpr | null,
@@ -179,9 +167,14 @@ export const buildTypedFrame = (
   const frameOrigin = explicitOrigin ?? properties.get('origin')?.value;
   const o = origin(frameOrigin, path, issue);
   if (x === null || y === null || z === null || o === null) return null;
-  const sign = determinant(x, y, z);
-  const expected = handedness === 'right' ? 1 : -1;
-  if (sign === null || sign !== expected) {
+  const frame: AssetExactFrame = freeze({
+    origin: o,
+    xAxis: x,
+    yAxis: y,
+    zAxis: z,
+    determinant: handedness === 'right' ? 1 : -1,
+  });
+  if (!isAssetExactFrame(frame)) {
     issue(
       path,
       declaration.span,
@@ -190,12 +183,5 @@ export const buildTypedFrame = (
     );
     return null;
   }
-  const frame: AssetExactFrame = freeze({
-    origin: freeze([...o]) as AssetExactUnitVector,
-    xAxis: x,
-    yAxis: y,
-    zAxis: z,
-    determinant: sign,
-  });
-  return isAssetExactFrame(frame) ? frame : null;
+  return frame;
 };
