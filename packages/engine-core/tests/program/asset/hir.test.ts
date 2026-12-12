@@ -196,6 +196,30 @@ parserCode(
   'asset.duplicate-property',
 );
 
+const twoRigs = rig.replace(
+  'export skeleton Adult',
+  `export rig contract OtherRig {
+    handedness = right; ${frame}
+    joint root { parent = none; role = root; ${frame} channels = (rotation, scale); mirror = none; }
+  }
+  export skeleton Adult`,
+);
+const otherBody = body.replace('r.DragonRig', 'r.OtherRig');
+const otherTarget = root.replace('r.DragonRig', 'r.OtherRig');
+assert.equal(compileWorkspace(workspaceFor(root, { rig: twoRigs })).ok, true);
+expectCode(
+  compileWorkspace(workspaceFor(root, { rig: twoRigs, body: otherBody })),
+  'asset.port-binding-mismatch',
+);
+expectCode(
+  compileWorkspace(workspaceFor(otherTarget, { rig: twoRigs, body: otherBody })),
+  'asset.port-binding-mismatch',
+);
+expectCode(
+  compileWorkspace(workspaceFor(otherTarget, { rig: twoRigs })),
+  'asset.port-binding-mismatch',
+);
+
 const nonzeroSocketContract = rig.replace(
   socketFrame,
   'frame { origin = (1u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }',
