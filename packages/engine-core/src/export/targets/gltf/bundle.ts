@@ -7,7 +7,7 @@ import { createExportBundle } from '../../pipeline/bundle';
 import type { BinaryExportFile, ExportBundle, ExportFile } from '../../contract';
 import type { BakedCrowdBat } from './animation/crowdBat';
 import type { CompiledGltf } from './build';
-import { buildGlb } from './mesh/glb';
+import { encodeOwnedGlb } from '../../owned';
 import { exportTargetDescriptorForPreset } from '../../compatibility';
 import { assertValidatedExportTargetDocument } from '../../pipeline/validate';
 
@@ -30,22 +30,23 @@ const buildCrowdBatFiles = (
 
 export const glbBundleContent = (
   modelPath: string,
-  data: Uint8Array,
+  compiled: CompiledGltf,
   sidecars: readonly ExportFile[],
 ) => {
   const { target, artifact } = exportTargetDescriptorForPreset('glb');
-  const modelFile: BinaryExportFile = {
-    kind: artifact.primaryKind,
-    role: artifact.primaryRole,
-    path: modelPath + artifact.primarySuffix,
-    contentType: artifact.primaryContentType,
-    data,
-  };
+  const modelFile = encodeOwnedGlb(
+    {
+      role: artifact.primaryRole,
+      path: modelPath + artifact.primarySuffix,
+      contentType: artifact.primaryContentType,
+    },
+    compiled,
+  );
   return {
     target,
     rootPath: artifact.rootPath,
     entrypoints: [modelFile.path],
-    files: [modelFile, ...sidecars],
+    files: [modelFile, ...sidecars] as const,
   };
 };
 
@@ -69,7 +70,7 @@ export const createGltfBundle = (
     document,
     build,
     findings,
-    glbBundleContent(profile.modelPath, buildGlb(compiled.document, compiled.binary), crowdFiles),
+    glbBundleContent(profile.modelPath, compiled, crowdFiles),
     animationCapabilities,
   );
 };

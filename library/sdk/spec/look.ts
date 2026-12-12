@@ -65,6 +65,8 @@ export interface LookQualitySpec {
   readonly exposureMeterScale: number;
   readonly ambientVoicesMax: number;
   readonly surfaceVariation: boolean;
+  /** Apply class clearcoat to direct lighting using the shaded terrain normal. */
+  readonly surfaceClearcoat: boolean;
   /** Distance in metres where surface detail normal and micro-roughness fade to zero; 0 = off. */
   readonly surfaceDetailFadeM: number;
   readonly waterCausticOctaves: 1 | 2;
@@ -111,6 +113,7 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       exposureMeterScale: 1 / 16,
       surfaceVariation: true,
       surfaceDetailFadeM: 24,
+      surfaceClearcoat: true,
       ambientVoicesMax: 48,
       waterCausticOctaves: 2,
       weatherParticlesMax: 16384,
@@ -150,6 +153,7 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       exposureMeterScale: 1 / 16,
       surfaceVariation: true,
       surfaceDetailFadeM: 16,
+      surfaceClearcoat: true,
       ambientVoicesMax: 32,
       waterCausticOctaves: 2,
       weatherParticlesMax: 8192,
@@ -189,6 +193,7 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       exposureMeterScale: 1 / 32,
       surfaceVariation: true,
       surfaceDetailFadeM: 8,
+      surfaceClearcoat: false,
       ambientVoicesMax: 24,
       waterCausticOctaves: 1,
       weatherParticlesMax: 4096,
@@ -228,6 +233,7 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       exposureMeterScale: 1 / 32,
       surfaceVariation: true,
       surfaceDetailFadeM: 0,
+      surfaceClearcoat: false,
       ambientVoicesMax: 12,
       waterCausticOctaves: 1,
       weatherParticlesMax: 1024,

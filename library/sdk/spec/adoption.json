@@ -28,7 +28,7 @@
   },
   "pending": {
     "three": {
-      "surfaceClassProperties": ["clearcoat", "clearcoatRoughness", "weatheringClass"],
+      "surfaceClassProperties": ["weatheringClass"],
       "surfaceTuning": [
         "bevelWidthM",
         "bevelHighlightGain",
@@ -214,6 +214,7 @@
         "ambientVoicesMax",
         "surfaceVariation",
         "surfaceDetailFadeM",
+        "surfaceClearcoat",
         "waterCausticOctaves",
         "weatherParticlesMax",
         "weatherSplashes"
@@ -395,6 +396,7 @@
         "ambientVoicesMax",
         "surfaceVariation",
         "surfaceDetailFadeM",
+        "surfaceClearcoat",
         "waterCausticOctaves",
         "weatherParticlesMax",
         "weatherSplashes"

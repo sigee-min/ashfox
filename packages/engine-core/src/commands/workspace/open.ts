@@ -11,6 +11,8 @@ import {
 } from '../../compiler/directory/models';
 import type { CompiledModel } from '../../model/compiled';
 import { compileAssetWorkspaceEntryFromSnapshot } from '../../compiler/program/asset/compile';
+import { canonicalJsonString } from '../../canonicalJson';
+import { sha256Digest } from '../../provenance/digest';
 import { deepFreeze } from '../../immutable';
 import { compiledModelToProjectDocument } from '../../project/create';
 import { validateProjectDocument } from '../../validation/project/validate';
@@ -36,19 +38,12 @@ type OpenAssetProjectResult =
   | Readonly<{ readonly ok: true; readonly project: AssetProject }>
   | Readonly<{ readonly ok: false; readonly diagnostics: readonly WorkspaceDiagnostic[] }>;
 
-interface SealedAssetProjectAuthority {
-  readonly project: AssetProject;
-  readonly document: ProjectDocument;
-  readonly build: AssetBuildIdentity;
-}
-
 const identityKeys = new Set(['id', 'revision', 'createdAt']);
 const identityKeysWithUpdate = new Set([...identityKeys, 'updatedAt']);
-const sealedAssetProjects = new WeakMap<AssetProject, SealedAssetProjectAuthority>();
+const openedProjects = new WeakMap<AssetProject, string>();
 
-export const readSealedAssetProjectAuthority = (
-  project: AssetProject,
-): SealedAssetProjectAuthority | undefined => sealedAssetProjects.get(project);
+export const openedDocumentDigest = (project: AssetProject): string | undefined =>
+  openedProjects.get(project);
 
 const rootSourceRef = (
   workspace: AuthoredAssetWorkspace,
@@ -78,14 +73,8 @@ const documentValidationDiagnostics = (
 
 const sealOpenedAssetProject = (project: AssetProject): OpenAssetProjectResult => {
   const result = deepFreeze({ ok: true as const, project });
-  sealedAssetProjects.set(
-    project,
-    Object.freeze({
-      project,
-      document: project.document,
-      build: project.build,
-    }),
-  );
+  // Bind mutable native pixel views to their validated contents before publication.
+  openedProjects.set(project, sha256Digest(canonicalJsonString(project.document)));
   return result;
 };
 

@@ -4,6 +4,7 @@ import {
   sealCanonicalBoneFrame,
   type ProjectDocument,
 } from '../../model';
+import { PBR_MAP_KEYS, validatePbrMapRaster } from '../../validation/document/textures';
 import { ProjectExportError } from '../contract';
 
 const formatPath = (prefix: string, segment: string | number): string => `${prefix}.${segment}`;
@@ -122,6 +123,68 @@ const assignRecordField = (copy: Record<string, unknown>, key: string, snapped: 
   }
 };
 
+// Records with pixel views stay private and mutable until every map has passed
+// validation. Only the captured data descriptors are consulted during admission.
+class DocumentCopies extends WeakMap<object, unknown> {
+  readonly pending = new Map<Record<string, unknown>, Uint8Array>();
+
+  finish(record: Record<string, unknown>): Record<string, unknown> {
+    if (!Object.hasOwn(record, 'rgba') || !(record.rgba instanceof Uint8Array))
+      return Object.freeze(record);
+    this.pending.set(record, record.rgba);
+    return record;
+  }
+}
+
+const detachRasters = (
+  document: ProjectDocument,
+  copies: DocumentCopies,
+  path: string,
+  errorMessage: string,
+): void => {
+  if (!document.textures)
+    return snapshotError(errorMessage, path, 'textures', 'Missing texture records.');
+  const admitted = new Set<object>();
+  for (const [id, texture] of Object.entries(document.textures)) {
+    if (!texture || !Object.hasOwn(texture, 'pbr')) continue;
+    const pbr = texture.pbr;
+    if (!pbr) continue;
+    for (const key of PBR_MAP_KEYS) {
+      if (!Object.hasOwn(pbr, key)) continue;
+      const map = pbr[key];
+      validatePbrMapRaster(map, `${path}.textures.${id}.pbr.${key}`, {
+        valid: true,
+        add(finding) {
+          throw new ProjectExportError(errorMessage, [finding]);
+        },
+      });
+      admitted.add(map!);
+    }
+  }
+  copyAdmittedRasters(copies, admitted, path, errorMessage);
+};
+
+const copyAdmittedRasters = (
+  copies: DocumentCopies,
+  admitted: ReadonlySet<object>,
+  path: string,
+  errorMessage: string,
+): void => {
+  for (const record of copies.pending.keys()) {
+    if (!admitted.has(record))
+      snapshotError(errorMessage, path, null, 'Unexpected pixel data outside a PBR map.');
+  }
+  for (const [record, source] of copies.pending) {
+    let copy = copies.get(source);
+    if (copy === undefined) {
+      copy = new Uint8Array(source);
+      copies.set(source, copy);
+    }
+    record.rgba = copy;
+    Object.freeze(record);
+  }
+};
+
 const snapshotRecord = (
   value: object,
   prefix: string,
@@ -144,9 +207,7 @@ const snapshotRecord = (
   const copy: Record<string, unknown> = {};
   copies.set(value, copy);
   visiting.add(value);
-  const keys = Reflect.ownKeys(value);
-  for (let index = 0; index < keys.length; index += 1) {
-    const key = keys[index];
+  for (const key of Reflect.ownKeys(value)) {
     if (typeof key !== 'string') {
       return snapshotError(
         errorMessage,
@@ -179,7 +240,7 @@ const snapshotRecord = (
     assignRecordField(copy, key, snapped);
   }
   visiting.delete(value);
-  return Object.freeze(copy);
+  return copies instanceof DocumentCopies ? copies.finish(copy) : Object.freeze(copy);
 };
 
 const isPrimitiveData = (value: unknown): boolean =>
@@ -243,6 +304,28 @@ const snapshotTextureRaster = (
   return snapped;
 };
 
+const snapshotBytes = (
+  value: Uint8Array,
+  prefix: string,
+  segment: string | number | null,
+  errorMessage: string,
+  copies: WeakMap<object, unknown>,
+): Uint8Array => {
+  if (copies instanceof DocumentCopies) {
+    if (segment !== 'rgba')
+      return snapshotError(
+        errorMessage,
+        prefix,
+        segment,
+        'Unexpected byte view outside a PBR map.',
+      );
+    return value;
+  }
+  const copy = new Uint8Array(value);
+  copies.set(value, copy);
+  return copy;
+};
+
 const snapshotData = (
   value: unknown,
   prefix: string,
@@ -272,9 +355,7 @@ const snapshotData = (
   }
   if (value instanceof Uint8Array && Object.getPrototypeOf(value) === Uint8Array.prototype) {
     if (state !== undefined) state.hasMutableOrSharedRef = true;
-    const copy = new Uint8Array(value);
-    copies.set(value, copy);
-    return copy;
+    return snapshotBytes(value, prefix, segment, errorMessage, copies);
   }
   return Array.isArray(value)
     ? snapshotArray(value, prefix, segment, errorMessage, copies, visiting, state)
@@ -291,15 +372,17 @@ export const snapshotSealedDocument = <T extends ProjectDocument>(
   path: string,
   errorMessage: string,
 ): T => {
+  const copies = new DocumentCopies();
   const snapshot = snapshotData(
     document,
     path,
     null,
     errorMessage,
-    new WeakMap(),
+    copies,
     new WeakSet(),
     'document',
   ) as T;
+  detachRasters(snapshot, copies, path, errorMessage);
   for (const node of Object.values(snapshot.scene.nodes)) {
     if (node.kind === 'bone') sealCanonicalBoneFrame(node);
   }

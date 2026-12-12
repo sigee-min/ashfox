@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 import { paintBorders } from '../../../src/compiler/program/asset/texture/decor';
 import {
-  createPaintGrid,
+  createPaintGridFactory,
   type TextureRegion,
 } from '../../../src/compiler/program/asset/texture/raster';
 import { MAX_TEXTURE_WORK } from '../../../src/textures/limits';
@@ -182,11 +182,9 @@ const regionAt = (width: number, height: number): TextureRegion => ({
 });
 
 const countedGrid = (width: number, height: number) => {
-  const grid = createPaintGrid(
-    width,
-    height,
+  const grid = createPaintGridFactory(
     new Map([['lichen_glow', { kind: 'accent', color: '#abcd12' }]]),
-  );
+  )(width, height);
   let writes = 0;
   return {
     grid: {

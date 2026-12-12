@@ -1,0 +1,143 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import {
+  buildStructureGlbBytes,
+  compileStructureUnits,
+  exportStructureGltfResolved,
+  parseStructureSource,
+} from '../../src';
+import { analyzeProjectAnimationCapabilities } from '../../src/animation/capability/project';
+import { adaptProjectForExport } from '../../src/export/adapter';
+import type { ExportBundle } from '../../src/export/contract';
+import { createExportBundle, verifyExportBundleLineage } from '../../src/export/pipeline/bundle';
+import { validateExportTarget } from '../../src/export/pipeline/validate';
+import { createGltfBundle, glbBundleContent } from '../../src/export/targets/gltf/bundle';
+import { buildGltf } from '../../src/export/targets/gltf/exporter';
+import { buildGlb } from '../../src/export/targets/gltf/mesh/glb';
+import { testStructureSource } from '../support/structuresource';
+import { binaryFiles, exportProject } from './fixture';
+
+const digest = (bytes: Uint8Array) => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
+
+// Count direct allocations and species-created slices, excluding borrowed BIN views.
+const checkTransfer = async (
+  expected: Uint8Array,
+  run: () => ExportBundle | Promise<ExportBundle>,
+) => {
+  const original = Uint8Array;
+  const slice = original.prototype.slice;
+  const allocations = new Set<Uint8Array>();
+  const record = (bytes: Uint8Array) => {
+    if (bytes.length === expected.length) allocations.add(bytes);
+  };
+  globalThis.Uint8Array = new Proxy(original, {
+    construct(target, args) {
+      const bytes: Uint8Array = Reflect.construct(target, args);
+      if (!(args[0] instanceof ArrayBuffer)) record(bytes);
+      return bytes;
+    },
+  });
+  original.prototype.slice = function (start, end) {
+    const bytes = slice.call(this, start, end);
+    record(bytes);
+    return bytes;
+  };
+  let bundle: ExportBundle;
+  try {
+    bundle = await run();
+  } finally {
+    original.prototype.slice = slice;
+    globalThis.Uint8Array = original;
+  }
+  const model = binaryFiles(bundle)[0]!;
+  assert.equal(allocations.size, 1);
+  assert.ok(allocations.has(model.data));
+  assert.deepEqual(model.data, expected);
+  assert.equal(bundle.lineage.files[0]!.sha256, digest(expected));
+  assert.equal(bundle.lineage.files[0]!.byteLength, expected.length);
+  return bundle;
+};
+
+const project = exportProject();
+const { document } = validateExportTarget(
+  adaptProjectForExport(project.document, { target: 'glb', modelPath: 'wolf' }),
+  { profileId: 'gltf.2', errorMessage: 'invalid model' },
+);
+const capabilities = analyzeProjectAnimationCapabilities(document, document.formatProfile.id);
+const compiled = buildGltf(document);
+const expected = buildGlb(compiled.document, compiled.binary);
+const content = glbBundleContent('wolf', compiled, []);
+const assemble = (files: Parameters<typeof createExportBundle>[3]['files']) =>
+  createExportBundle(document, project.build, [], { ...content, files }, capabilities);
+
+const owned = content.files[0];
+assert.equal('data' in owned, false);
+assert.throws(
+  () =>
+    Reflect.construct(owned.constructor, [
+      Symbol(),
+      owned.kind,
+      owned.path,
+      owned.role,
+      owned.contentType,
+      expected,
+    ]),
+  /Only encoders/,
+);
+assert.throws(() => assemble([owned, owned]), /unique/);
+assert.throws(() => assemble([Object.assign({}, owned)]), TypeError);
+const published = binaryFiles(assemble([owned]))[0]!;
+assert.deepEqual(published.data, expected);
+assert.throws(() => assemble([owned]), /already been transferred/);
+assert.throws(() => owned.digest(), /already been transferred/);
+
+for (const bytes of [
+  expected.slice(),
+  new Uint8Array(expected.length + 2).subarray(1, -1),
+  Buffer.alloc(expected.length + 2).subarray(1, -1),
+]) {
+  bytes.set(expected);
+  const bundle = assemble([{ ...published, data: bytes }]);
+  bytes.fill(0);
+  assert.deepEqual(binaryFiles(bundle)[0]!.data, expected);
+  assert.ok(verifyExportBundleLineage(bundle));
+}
+
+const run = async () => {
+  const large = new Uint8Array(1024 * 1024 + 1);
+  large.set(compiled.binary);
+  for (const binary of [compiled.binary, large]) {
+    const gltf = { ...compiled.document, buffers: [{ byteLength: binary.length }] };
+    const bytes = buildGlb(gltf, binary);
+    const bundle = await checkTransfer(bytes, () =>
+      createGltfBundle(document, project.build, { document: gltf, binary }, [], capabilities),
+    );
+    assert.ok(verifyExportBundleLineage(bundle));
+  }
+
+  const path = 'keep.ashfox';
+  const unit = parseStructureSource(
+    `ashfox 1
+structure keep {
+  size = (6b, 6b, 6b);
+  palette { stone = "minecraft:stone_bricks"; }
+  box { from = (0b, 0b, 0b); to = (5b, 0b, 5b); block = stone; }
+}`,
+    path,
+  );
+  const structure = compileStructureUnits(path, new Map([[path, unit]]), {}, (_, spec) => spec);
+  for (const includeLods of [true, false]) {
+    const bytes = buildStructureGlbBytes(structure, { includeLods });
+    const bundle = await checkTransfer(bytes, () =>
+      exportStructureGltfResolved(structure, 'keep', testStructureSource('keep'), { includeLods }),
+    );
+    assert.equal(bundle.lineage.productHash, digest(bytes));
+    // Without LODs the baseline atlas has an unmatched texture entry. Check both byte digests above.
+    if (includeLods) assert.ok(verifyExportBundleLineage(bundle));
+  }
+};
+
+const pending = run();
+(globalThis as { __ashfoxEngineTestPromises?: Promise<void>[] }).__ashfoxEngineTestPromises?.push(
+  pending,
+);

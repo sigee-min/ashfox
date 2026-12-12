@@ -253,14 +253,14 @@ const compileStructureDomain = (
     result.rootUnit.previews,
     entry.path,
   );
-  const { look, modulePath: lookPath } = resolveLook(
+  const { look, paths: lookPaths } = resolveLook(
     result.rootUnit.look!,
     entry.path,
     (path) => ctx.filesByPath.get(path)?.source,
   );
   const closureHash = structureClosureHash(ctx.filesByPath, entry.path, [
     CAMERA_PATH,
-    lookPath,
+    ...lookPaths,
     ...result.structurePaths,
     ...result.customPaths,
   ]);

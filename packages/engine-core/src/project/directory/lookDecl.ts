@@ -1,3 +1,4 @@
+import { isLookHex } from '../../../../../library/sdk/spec/lookWire';
 import {
   DEFAULT_LOOK_PRESET,
   LOOK_PRESET_IDS,
@@ -150,12 +151,13 @@ const readLookNum = (
   return res.value;
 };
 
-const readLookColorHex = (expr: AshfoxExpr, file: string, fail: FailLookSyntax): string => {
-  if (expr.kind === 'color') return expr.value;
-  if (expr.kind === 'string' && /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(expr.value)) {
-    return expr.value;
-  }
-  return fail(file, expr.span, '#RRGGBB color literal', expr.kind);
+export const readLookColorHex = (expr: AshfoxExpr, file: string, fail: FailLookSyntax): string => {
+  const expected = 'opaque #RRGGBB or #RRGGBBFF color';
+  if (expr.kind !== 'color' && expr.kind !== 'string')
+    return fail(file, expr.span, expected, expr.kind);
+  const hex = expr.value.toLowerCase();
+  const rgb = hex.length === 9 && hex.endsWith('ff') ? hex.slice(0, 7) : hex;
+  return isLookHex(rgb) ? rgb : fail(file, expr.span, expected, expr.value);
 };
 
 const readLookIdent = (expr: AshfoxExpr, file: string, fail: FailLookSyntax): string => {
