@@ -315,6 +315,34 @@ const emitEaveRunDetail = (
   return sub;
 };
 
+export const splitTrimRun = (
+  t: TrimCtx,
+  at: (u: number) => V3,
+  start: number,
+  end: number,
+  slot: 'frame' | 'crown',
+  emit: (lo: number, hi: number, prof: TrimProfile) => number,
+): number => {
+  const profileAt = (u: number) => resolveTrimProfileAt(t.ctx.grid, ...at(u), t.profile);
+  let count = 0,
+    lo = start,
+    profile = profileAt(start);
+  for (let u = start + 1; u <= end; u++) {
+    const next = profileAt(u);
+    const current = profile.slots[slot];
+    const candidate = next.slots[slot];
+    if (
+      current === candidate ||
+      Object.keys(current).every((key) => Reflect.get(current, key) === Reflect.get(candidate, key))
+    )
+      continue;
+    count += emit(lo, u - 1, profile);
+    profile = next;
+    lo = u;
+  }
+  return count + emit(lo, end, profile);
+};
+
 const emitEaveRow = (
   t: TrimCtx,
   dir: CardinalFacing,
@@ -338,9 +366,9 @@ const emitEaveRow = (
       i++;
       end++;
     }
-    const mid = at(Math.floor((start + end) / 2));
-    const prof = resolveTrimProfileAt(t.ctx.grid, mid[0], y, mid[2], t.profile);
-    count += emitEaveRunDetail(t, dir, at, start, end, prof);
+    count += splitTrimRun(t, at, start, end, 'crown', (lo, hi, prof) =>
+      emitEaveRunDetail(t, dir, at, lo, hi, prof),
+    );
   }
   return count;
 };

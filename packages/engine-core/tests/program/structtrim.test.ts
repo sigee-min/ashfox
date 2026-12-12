@@ -449,6 +449,49 @@ const bareGrid = (size: V3, states: string[]) => {
   assert.ok(!boxes.some((b) => b.from[1] === 9 && b.to[1] === 16 && b.p[1] === 1 && b.p[0] === 0));
 }
 
+for (const tiles of [
+  ['stone', 'bricks'],
+  ['bricks', 'stone'],
+]) {
+  const grid = bareGrid(
+    [6, 5, 1],
+    ['minecraft:stone', 'minecraft:oak_stairs[facing=south,half=bottom]'],
+  );
+  grid.voxels.fill(1, 12, 18);
+  grid.voxels.fill(2, 24);
+  const room = fixture.interiors![0]!;
+  const interiors = tiles.map((trim_tile, i) => ({
+    ...room,
+    room_id: String(i),
+    input: {
+      ...room.input,
+      bounds_from: [3 * i, 0, 0] as const,
+      bounds_to: [3 * i + 2, 4, 0] as const,
+      architecture: { ...room.input.architecture, trim_tile },
+    },
+  }));
+  const { t, boxes } = trimProbe({
+    ...grid,
+    interiors,
+    floors: [
+      { name: 'base', y: 0, height: 2 },
+      { name: 'top', y: 2, height: 2 },
+    ],
+  });
+  emitTrimBoxes(t.ctx, t.emitBox, t.emitStrut, t.profile);
+  for (const y of [2, 4]) {
+    const runs = boxes.filter(
+      (b) => b.p[1] === y && b.from[2] < 0 && b.to[0] - b.from[0] >= 48 && tiles.includes(b.tile),
+    );
+    assert.deepEqual(
+      runs.map((b) => b.tile),
+      tiles,
+    );
+    assert.equal(runs[0]!.to[0], 48);
+    assert.equal(runs[1]!.from[0], 0);
+  }
+}
+
 const main = async (): Promise<void> => {
   testRoomProbes();
   testAllTwelveCraftSlotProfiles();

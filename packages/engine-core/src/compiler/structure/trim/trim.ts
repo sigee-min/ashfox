@@ -25,6 +25,7 @@ import {
   emitTrimSpecs,
   emitTrimStrip,
   scanTrimDirRows,
+  splitTrimRun,
   trimAir,
   trimSolid,
   trimVox,
@@ -259,40 +260,41 @@ const emitBeltRun = (
 ) => {
   const [ox, oz] = OUTWARD[dir];
   const at = (u: number): V3 => [ax ? u : fixed, y, ax ? fixed : u];
+  const section = (u0: number, u1: number, prof: TrimProfile) => {
+    const m = at(Math.floor((u0 + u1) / 2));
+
+    const f = prof.slots.frame;
+    const smp: V3 = [m[0] + ox, y, m[2] + oz];
+    const wrapStart = ax && trimAir(t, u0 - 1, y, fixed) && trimAir(t, u0 - 1, y, fixed + oz);
+    const wrapEnd = ax && trimAir(t, u1 + 1, y, fixed) && trimAir(t, u1 + 1, y, fixed + oz);
+    const uStart = wrapStart ? -f.beltDepth : 0;
+    const uEnd = (u1 - u0 + 1) * 16 + (wrapEnd ? f.beltDepth : 0);
+    const main = emitTrimStrip(
+      t,
+      at(u0),
+      dir,
+      [f.beltDepth, uStart, uEnd, 0, f.beltHeight, f.beltTile],
+      smp,
+    );
+    if (f.accentStyle === 'conduit_seam' && f.accentTile) {
+      return (
+        main +
+        emitTrimStrip(
+          t,
+          at(u0),
+          dir,
+          [f.beltDepth + 0.3, uStart, uEnd, 1.2, 2.2, f.accentTile, 0, f.accentLayer],
+          smp,
+        )
+      );
+    }
+    return main;
+  };
   return emitRuns(
     0,
     uMax,
     (u) => trimSolid(t, at(u)[0], y, at(u)[2]) && trimAir(t, at(u)[0] + ox, y, at(u)[2] + oz),
-    (u0, u1) => {
-      const m = at(Math.floor((u0 + u1) / 2));
-      const prof = resolveTrimProfileAt(t.ctx.grid, m[0], y, m[2], t.profile);
-      const f = prof.slots.frame;
-      const smp: V3 = [m[0] + ox, y, m[2] + oz];
-      const wrapStart = ax && trimAir(t, u0 - 1, y, fixed) && trimAir(t, u0 - 1, y, fixed + oz);
-      const wrapEnd = ax && trimAir(t, u1 + 1, y, fixed) && trimAir(t, u1 + 1, y, fixed + oz);
-      const uStart = wrapStart ? -f.beltDepth : 0;
-      const uEnd = (u1 - u0 + 1) * 16 + (wrapEnd ? f.beltDepth : 0);
-      const main = emitTrimStrip(
-        t,
-        at(u0),
-        dir,
-        [f.beltDepth, uStart, uEnd, 0, f.beltHeight, f.beltTile],
-        smp,
-      );
-      if (f.accentStyle === 'conduit_seam' && f.accentTile) {
-        return (
-          main +
-          emitTrimStrip(
-            t,
-            at(u0),
-            dir,
-            [f.beltDepth + 0.3, uStart, uEnd, 1.2, 2.2, f.accentTile, 0, f.accentLayer],
-            smp,
-          )
-        );
-      }
-      return main;
-    },
+    (start, end) => splitTrimRun(t, at, start, end, 'frame', section),
   );
 };
 
