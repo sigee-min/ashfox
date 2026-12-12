@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import {
-  ASHFOX_REFL_DETAIL_LAYER,
   readWorldManifest,
   worldChunkFile,
   type WorldHeightField,
@@ -9,7 +8,6 @@ import {
 import {
   type AshfoxWorldStateMeta,
   applyWorldInitialLod0,
-  assignLoaderReflectionLayers,
   attachFloraWindHook,
   bindHorizonTiles,
   bindWorldRootPom,
@@ -29,6 +27,7 @@ import {
   type SettlementPlacement,
 } from './worldSettle';
 
+const WORLD_DETAIL_LAYER = 1;
 const WORLD_VIEW_RADIUS_M = 152;
 const MAX_CONCURRENT_DECODES = 4;
 const FRAME_COMMIT_BUDGET_MS = 2.5;
@@ -166,25 +165,30 @@ const selectInitialChunks = (
 const prepareWorldPart = (
   part: { readonly name: string; readonly scene: THREE.Object3D },
   floraUniforms: Set<{ value: number }>,
+  camera: THREE.Camera | undefined,
 ): void => {
   part.scene.name = part.name;
   applyWorldInitialLod0(part.scene);
-  attachFloraWindHook(part.scene, floraUniforms);
-  assignLoaderReflectionLayers(part.scene);
+  attachFloraWindHook(
+    part.scene,
+    floraUniforms,
+    undefined,
+    camera ? WORLD_DETAIL_LAYER : undefined,
+  );
 };
 
 const commitSinglePart = (
   part: { readonly name: string; readonly scene: THREE.Object3D },
   root: THREE.Group,
   floraUniforms: Set<{ value: number }>,
-  renderer?: THREE.WebGLRenderer,
+  opts: LoadWorldOptions,
 ): void => {
   root.add(part.scene);
   bindWorldRootPom(part.scene, root);
   if (part.name.startsWith('c_')) deduplicateWorldMaterials(part.scene, root);
   getWorldLighting(root)?.bindWindows(part.scene);
-  prepareWorldPart(part, floraUniforms);
-  initPartTextures(part.scene, renderer, root);
+  prepareWorldPart(part, floraUniforms, opts.camera);
+  initPartTextures(part.scene, opts.renderer, root);
   const ud = root.userData as { __ashfoxLodEpoch?: number };
   ud.__ashfoxLodEpoch = (ud.__ashfoxLodEpoch ?? 0) + 1;
 };
@@ -204,12 +208,7 @@ const commitPartsWithBudget = async (
     readonly entry: ChunkStreamEntry;
     readonly scene: THREE.Object3D;
   }) => {
-    commitSinglePart(
-      { name: item.entry.name, scene: item.scene },
-      root,
-      floraUniforms,
-      opts.renderer,
-    );
+    commitSinglePart({ name: item.entry.name, scene: item.scene }, root, floraUniforms, opts);
     item.entry.state = 'loaded';
     item.entry.scene = item.scene;
     activeKeys.add(item.entry.key);
@@ -304,7 +303,7 @@ const loadWorldManifestParts = async (
   );
   opts.onProgress?.(0.08);
   const baseParts = await Promise.all(baseItems.map(loadBasePart(opts, reportPart)));
-  for (const part of baseParts) commitSinglePart(part, root, floraUniforms, opts.renderer);
+  for (const part of baseParts) commitSinglePart(part, root, floraUniforms, opts);
   const horizonTiles = bindWorldHorizonTiles(root, manifest);
   if (horizonTiles) root.userData.__ashfoxHorizonTiles = horizonTiles;
   if (baseParts.length > 0) opts.onPartialMount?.(root);
@@ -334,7 +333,7 @@ const loadWorldManifestParts = async (
     signal: opts.signal,
     now: opts.now,
     loadGlb: opts.loadGlb,
-    commitPart: (part) => commitSinglePart(part, root, floraUniforms, opts.renderer),
+    commitPart: (part) => commitSinglePart(part, root, floraUniforms, opts),
     refreshHorizon,
   });
   return { heightBins, structures };
@@ -350,7 +349,7 @@ export const loadWorldFromManifestUrl = async (
   // Sections beyond the wire envelope are typed by the render-core view, not re-validated here.
   const manifest = readWorldManifest(await res.json()) as WorldManifestDoc;
   if (opts.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  opts.camera?.layers.enable(ASHFOX_REFL_DETAIL_LAYER);
+  opts.camera?.layers.enable(WORLD_DETAIL_LAYER);
   const root = createBaseWorldRoot(manifest);
   const lighting = createWorldLighting(root, manifest.worldState);
   const floraUniforms = new Set<{ value: number }>();

@@ -9,14 +9,12 @@ const fail = (message: string): never => {
   throw new BuildFailure('observe.option', message, 2);
 };
 
-/** Fail-closed world-only weather look options: `weather`, `wetness`, `rain`, `reflections`. */
+/** Fail-closed world-only weather look options: `weather`, `wetness`, `rain`. */
 export const assertWorldWeatherOptions = (kind: Prepared['kind'], v: ViewOptions): void => {
-  if ([v.weather, v.wetness, v.rain, v.reflections].every((x) => x === undefined)) return;
-  if (kind !== 'world') fail('weather, wetness, rain, and reflections require a world source');
+  if ([v.weather, v.wetness, v.rain].every((x) => x === undefined)) return;
+  if (kind !== 'world') fail('weather, wetness, and rain require a world source');
   if (v.camera === 'top')
-    fail(
-      'world preview with camera = "top" does not support weather, wetness, rain, or reflections',
-    );
+    fail('world preview with camera = "top" does not support weather, wetness, or rain');
   try {
     resolveWorldObservationLook(v);
   } catch (error) {

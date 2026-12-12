@@ -1,16 +1,11 @@
 import type { LookQualitySpec } from '../../spec/look';
 import * as THREE from 'three';
 import { threeAdapter } from './adapter';
-import {
-  ASHFOX_REFL_DETAIL_LAYER,
-  ASHFOX_WATER_COMPOSITE_LAYER,
-  WORLD_WATER_TUNING,
-} from '../../spec/water';
+import { ASHFOX_WATER_COMPOSITE_LAYER } from '../../spec/water';
 import type { ResolvedWater } from '../../spec/worldManifest';
 import type { AshfoxExportedWaterConfig } from './worldTypes';
 
 const floraChunks = () => threeAdapter().shaders.flora;
-const WORLD_MICRO_PROP_RADIUS_M = WORLD_WATER_TUNING.reflMicroPropRadiusM;
 
 interface AshfoxObjectMeta {
   readonly ashfoxRole?: unknown;
@@ -361,33 +356,6 @@ function patchFloraShader(
   }
 }
 
-function assignMeshReflLayer(mesh: THREE.Mesh, microPropRadiusM = WORLD_MICRO_PROP_RADIUS_M): void {
-  if (isWorldWaterMesh(mesh as THREE.Object3D)) {
-    mesh.layers.enable(0);
-    mesh.layers.enable(ASHFOX_WATER_COMPOSITE_LAYER);
-    return;
-  }
-  const role = readAshfoxRole(mesh);
-  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  const isGroundFlora = role === 'flora_ground' || mats.some((m) => m?.name === 'world_flora_mask');
-  if (isGroundFlora) {
-    mesh.layers.set(ASHFOX_REFL_DETAIL_LAYER);
-    return;
-  }
-  const isProp =
-    role === 'scatter_solid' ||
-    role === 'leaf_shell' ||
-    role === 'structure_shell' ||
-    mats.some((m) => m?.name === 'world_scatter');
-  if (!isProp || !mesh.geometry) return;
-  if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
-  const r = mesh.geometry.boundingSphere?.radius ?? Infinity;
-  const maxScale =
-    Math.max(Math.abs(mesh.scale.x), Math.abs(mesh.scale.y), Math.abs(mesh.scale.z)) || 1;
-  const effR = (mesh as THREE.InstancedMesh).isInstancedMesh ? r : r * maxScale;
-  if (effR < microPropRadiusM) mesh.layers.set(ASHFOX_REFL_DETAIL_LAYER);
-}
-
 function installFloraCompileHook(
   target: THREE.Material,
   source: THREE.Material,
@@ -500,7 +468,6 @@ export function bindChunkFloraMeshes(
   root.traverse((obj) => {
     const rawMesh = obj as THREE.Mesh;
     if (!rawMesh.isMesh) return;
-    assignMeshReflLayer(rawMesh);
     if (!isWorldFloraMesh(obj)) return;
     const mats = Array.isArray(rawMesh.material) ? rawMesh.material : [rawMesh.material];
     const skipShadow = hasNoShadowRole(rawMesh) || mats.some(isNoShadowFloraMat);
@@ -517,15 +484,38 @@ export function bindChunkFloraMeshes(
   });
 }
 
+const MICRO_PROP_RADIUS_M = 1.25;
+
+function isViewerDetail(mesh: THREE.Mesh, mats: readonly THREE.Material[]): boolean {
+  const role = readAshfoxRole(mesh);
+  if (role === 'flora_ground' || mats.some((mat) => mat.name === 'world_flora_mask')) return true;
+  if (
+    role !== 'scatter_solid' &&
+    role !== 'leaf_shell' &&
+    role !== 'structure_shell' &&
+    !mats.some((mat) => mat.name === 'world_scatter')
+  )
+    return false;
+  if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+  const radius = mesh.geometry.boundingSphere?.radius ?? Infinity;
+  const scale =
+    mesh instanceof THREE.InstancedMesh
+      ? 1
+      : Math.max(Math.abs(mesh.scale.x), Math.abs(mesh.scale.y), Math.abs(mesh.scale.z));
+  return radius * scale < MICRO_PROP_RADIUS_M;
+}
+
 export function attachFloraWindHook(
   root: THREE.Object3D,
   floraUniforms: Set<{ value: number }>,
   sunDirUniform?: { value: THREE.Vector3 },
+  detailLayer?: number,
 ): void {
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    if (detailLayer !== undefined && isViewerDetail(mesh, mats)) mesh.layers.set(detailLayer);
     if (hasNoShadowRole(mesh) || mats.some(isNoShadowFloraMat)) mesh.castShadow = false;
     for (const mat of mats) {
       if (!isFloraMaterial(mat)) continue;
@@ -560,16 +550,6 @@ export function attachFloraWindHook(
       (m) =>
         (m.userData as { __ashfoxFloraTime?: { value: number } } | undefined)?.__ashfoxFloraTime,
     );
-  });
-}
-
-export function assignLoaderReflectionLayers(
-  root: THREE.Object3D,
-  microPropRadiusM = WORLD_MICRO_PROP_RADIUS_M,
-): void {
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (mesh.isMesh) assignMeshReflLayer(mesh, microPropRadiusM);
   });
 }
 

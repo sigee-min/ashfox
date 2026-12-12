@@ -52,6 +52,7 @@ export class WorldCameraDof {
   constructor(
     private readonly tier: LookQualitySpec,
     private readonly intent: ResolvedCamera,
+    reflection: THREE.IUniform,
   ) {
     const shaders = threeAdapter().shaders;
     this.focus =
@@ -72,7 +73,8 @@ export class WorldCameraDof {
     this.setup = createPostMaterial(
       'AshfoxDofSetup',
       shaders.worldDofDepth + shaders.worldDofLens + shaders.worldDofSetup,
-      { ...this.depth, ...this.lens, tDofSource: { value: null } },
+      { ...this.depth, ...this.lens, tDofSource: { value: null }, tReflection: reflection },
+      tier.ssrScale ? { ASHFOX_POST_SSR: 1 } : {},
     );
     this.gather = createPostMaterial(
       'AshfoxDofGather',

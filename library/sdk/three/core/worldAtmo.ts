@@ -1,4 +1,5 @@
 import type { ResolvedCamera } from '../../spec/camera';
+import { bindReceiverMask } from './worldSsr';
 import * as THREE from 'three';
 import { WORLD_ATMO_TUNING, type AtmoTuningSpec } from '../../spec/atmo';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
@@ -8,7 +9,6 @@ import {
   WETNESS_DYNAMICS,
   WETNESS_TUNING,
   WetnessController,
-  reflectionTierIndex,
   type AshfoxWetnessState,
   type WetnessTuningSpec,
 } from '../../spec/wetness';
@@ -69,6 +69,7 @@ const SHADOW_CAST_ROLES = new Set([
 const CSM_FAR_MOVE_THRESHOLD_M = 0.75;
 const CSM_FAR_MOVE_THRESHOLD_SQ = CSM_FAR_MOVE_THRESHOLD_M * CSM_FAR_MOVE_THRESHOLD_M;
 interface ActivePostLook {
+  readonly receiverPass: { value: boolean };
   readonly atmosphere: WorldAtmosphereWire | undefined;
   readonly camera: ResolvedCamera | undefined;
   readonly volume: WorldVolumeLighting;
@@ -95,6 +96,7 @@ export interface AshfoxAtmoOptions {
 }
 
 interface AshfoxAerialUniforms {
+  readonly uAshfoxReceiverPass: { value: boolean };
   readonly uAerialZenith: { value: THREE.Color };
   readonly uAerialHorizon: { value: THREE.Color };
   readonly uAerialSunDir: { value: THREE.Vector3 };
@@ -168,6 +170,7 @@ export function resolveAerialPerspectiveProfile(
 
 function createAerialUniforms(t: AtmoTuningSpec): AshfoxAerialUniforms {
   return {
+    uAshfoxReceiverPass: { value: false },
     uAerialZenith: { value: new THREE.Color(t.fallbackSkyColor) },
     uAerialHorizon: { value: new THREE.Color(t.fallbackHorizonColor) },
     uAerialSunDir: { value: new THREE.Vector3(0.45, 0.78, -0.42).normalize() },
@@ -303,9 +306,6 @@ function createWetnessUniforms(
     uAshfoxSurfaceWetness: { value: 0 },
     uAshfoxPuddleCoverage: { value: 0 },
     uAshfoxRippleTime: { value: 0 },
-    uAshfoxReflectionTier: {
-      value: reflectionTierIndex(DEFAULT_WETNESS_STATE.reflectionTier),
-    },
     uAshfoxShoreMap: { value: emptyShoreTex },
     uAshfoxShoreBounds: { value: new THREE.Vector4(0, 0, 0, 0) },
     uAshfoxShoreRange: { value: new THREE.Vector4(0, 1, 0, 0) },
@@ -334,7 +334,6 @@ function syncWetnessUniforms(wu: AshfoxWetnessUniforms, ctrl: WetnessController)
   wu.uAshfoxSurfaceWetness.value = st.surfaceWetness;
   wu.uAshfoxPuddleCoverage.value = st.puddleCoverage;
   wu.uAshfoxRippleTime.value = ctrl.getRippleTime();
-  wu.uAshfoxReflectionTier.value = reflectionTierIndex(st.reflectionTier);
 }
 
 type WetExposureMode = 'none' | 'attr' | 'scatter' | 'inst' | 'dyn';
@@ -973,6 +972,7 @@ export function createAshfoxWorldAtmosphere(
   scene.add(group);
 
   const aerial = createAerialUniforms(tuning);
+  skyMat.uniforms.uAshfoxReceiverPass = aerial.uAshfoxReceiverPass;
   const wetnessTuning = options?.wetnessTuning ?? WETNESS_TUNING;
   const wetness =
     options?.wetnessController ?? new WetnessController(DEFAULT_WETNESS_STATE, WETNESS_DYNAMICS);
@@ -1008,6 +1008,7 @@ export function createAshfoxWorldAtmosphere(
   let savedExposure: number | null = null;
   const focusSubject = new THREE.Vector3();
   const postLook: ActivePostLook = {
+    receiverPass: aerial.uAshfoxReceiverPass,
     get atmosphere() {
       return readWorldAtmoMeta(worldRoot)?.atmosphere;
     },
@@ -1129,6 +1130,8 @@ export function createAshfoxWorldAtmosphere(
       for (const m of mats) {
         if (!m) continue;
         const std = m as THREE.MeshStandardMaterial;
+        if (!std.isMeshStandardMaterial || m.transparent || m.blending === THREE.AdditiveBlending)
+          bindReceiverMask(m);
         if ('envMapIntensity' in std) {
           std.envMapIntensity = /terrain|road/i.test(std.name) ? ENV_MAP_TERRAIN : ENV_MAP_DEFAULT;
         }

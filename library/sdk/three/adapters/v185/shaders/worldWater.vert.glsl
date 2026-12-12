@@ -19,7 +19,6 @@ uniform vec3 uSkyColor;
 uniform vec3 uHorizonColor;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
-uniform mat4 uReflMatrix;
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
 varying vec2 vUv;
@@ -29,7 +28,6 @@ varying vec3 vCascade;
 varying float vViewZ;
 varying float vWaveCrest;
 varying float vMarine;
-varying vec4 vReflCoord;
 varying float vSkyAccess;
 varying float vSkyExposure;
 varying vec4 vAshfoxAerial;
@@ -125,6 +123,5 @@ void main() {
   vAshfoxAerial = vec4(scatterCol, clamp(max(rayleighT, expFog), 0.0, 0.96));
   vec4 viewPos = viewMatrix * wp;
   vViewZ = max(-viewPos.z, 0.001);
-  vReflCoord = uReflMatrix * wp;
   gl_Position = projectionMatrix * viewPos;
 }

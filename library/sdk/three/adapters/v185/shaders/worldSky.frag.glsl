@@ -1,3 +1,4 @@
+uniform bool uAshfoxReceiverPass;
 uniform vec3 uHaze;
 uniform vec3 uGround;
 uniform vec3 uSunDir;
@@ -233,7 +234,7 @@ void main() {
   col = col * (1.0 - vCloud.a) + vCloud.rgb;
 
   col += ashfoxEvalSunDisc(dir, uSunDir, uSunColor);
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(col, uAshfoxReceiverPass ? 0.0 : 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }

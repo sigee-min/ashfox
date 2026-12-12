@@ -45,7 +45,6 @@ export interface DeclaredPreviewSpec {
   readonly weather?: 'clear' | 'rain' | 'snowstorm' | 'ashfall';
   readonly wetness?: number;
   readonly rain?: number;
-  readonly reflections?: 'off' | 'puddle_env' | 'ssr';
 }
 
 export interface RawDeclaredPreview {
@@ -65,7 +64,6 @@ const PREVIEW_ENUMS = {
   sheet: ['turnaround', 'inspect', 'exterior', 'cutaway', 'interior', 'flipbook'],
   mode: ['motion', 'turntable', 'build'],
   weather: ['clear', 'rain', 'snowstorm', 'ashfall'],
-  reflections: ['off', 'puddle_env', 'ssr'],
 } as const;
 
 const PREVIEW_NUMERIC_RANGES: Readonly<Record<string, readonly [number, number, boolean]>> = {
@@ -84,7 +82,7 @@ const PREVIEW_NUMERIC_RANGES: Readonly<Record<string, readonly [number, number, 
 };
 
 /** World-only weather look keys; any other asset kind fails closed. */
-const WORLD_WEATHER_KEYS = new Set(['weather', 'wetness', 'rain', 'reflections']);
+const WORLD_WEATHER_KEYS = new Set(['weather', 'wetness', 'rain']);
 
 const MODEL_STRUCTURE_PREVIEW_KEYS = new Set([
   'camera',
@@ -129,7 +127,6 @@ const KNOWN_PREVIEW_KEYS = new Set([
   'weather',
   'wetness',
   'rain',
-  'reflections',
 ]);
 
 const assertPreviewKey = (key: string, file: string, span?: SourceSpan): void => {

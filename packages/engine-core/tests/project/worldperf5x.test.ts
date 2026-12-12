@@ -5,10 +5,9 @@ import path from 'node:path';
 import * as THREE from 'three';
 import { generateRuntimeSdk } from '../../src';
 import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
-import { WORLD_GRADE_FRAGMENT_GLSL, WORLD_WATER_TUNING } from '../../src/exports/worldSdk';
+import { WORLD_GRADE_FRAGMENT_GLSL } from '../../src/exports/worldSdk';
 import {
   buildChunkLodGroup,
-  createAshfoxPlanarWaterController,
   createAshfoxWorldAtmosphere,
   createAshfoxWorldPost,
   mountAshfoxWorldWater as mountWorldWater,
@@ -38,7 +37,6 @@ const assertTuningAndZeroComposer = (): void => {
   assert.equal(LOOK_QUALITY_TIERS.ultra.csmMapSize, 2048);
   assert.equal(LOOK_QUALITY_TIERS.ultra.csmMaxFar, 220);
   assert.equal(LOOK_QUALITY_TIERS.ultra.shadowFilter, 'pcss');
-  assert.equal(WORLD_WATER_TUNING.reflMaxResolutionPx, 512);
 
   const worldPostSrc = fs.readFileSync(
     path.join(REPO_ROOT, 'library/sdk/three/core/worldPost.ts'),
@@ -130,7 +128,11 @@ const assertDirectFboAndFrustumGate = (): void => {
   cam.updateMatrixWorld(true);
   assert.equal(post.render(cam), true);
   assert.equal(blits, 0, '0 water in frustum skips blitFramebuffer 100%');
-  assert.deepEqual(triVertexCounts, Array(10).fill(3), '3-vertex fullscreen triangle rendered');
+  assert.deepEqual(
+    triVertexCounts,
+    Array(11 + LOOK_QUALITY_TIERS.balanced.ssrHizLevels).fill(3),
+    '3-vertex fullscreen triangle rendered',
+  );
   // Looking at water: blit + water pass execute
   cam.lookAt(0, 0, 0);
   cam.updateMatrixWorld(true);
@@ -207,70 +209,6 @@ const assertCsmTexelSnapAndDeclarativeShadow = (): void => {
     m.geometry.dispose();
     (m.material as THREE.Material).dispose();
   });
-};
-
-const assertPlanarReflLodBias = (): void => {
-  const scene = new THREE.Scene();
-  const chunk = new THREE.Group();
-  chunk.name = 'c_0_0';
-  const lod0 = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshBasicMaterial());
-  lod0.name = 'c_0_0_LOD0';
-  lod0.userData.ashfoxTier = 0;
-  const lod1 = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial());
-  lod1.name = 'c_0_0_LOD1';
-  lod1.userData.ashfoxTier = 1;
-  lod1.visible = false;
-  chunk.add(lod0, lod1);
-  const waterMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(32, 32).rotateX(-Math.PI / 2),
-    new THREE.ShaderMaterial({
-      uniforms: {
-        uPlanarReflMap: { value: null },
-        uHasPlanarRefl: { value: 0 },
-        uReflMatrix: { value: new THREE.Matrix4() },
-        uWaterY: { value: 0 },
-      },
-    }),
-  );
-  scene.add(chunk, waterMesh);
-  const ctrl = createAshfoxPlanarWaterController();
-  ctrl.refreshMeshes(new Set([waterMesh]), 0);
-  const cam = new THREE.PerspectiveCamera(46, 1, 0.25, 1000);
-  cam.position.set(0, 6, 12);
-  cam.lookAt(0, 0, 0);
-  cam.updateMatrixWorld(true);
-  let lod0During = true;
-  let lod1During = false;
-  const renderer = {
-    capabilities: { isWebGL2: true },
-    xr: { enabled: false },
-    shadowMap: { autoUpdate: true },
-    getPixelRatio: () => 2,
-    getSize: (v: THREE.Vector2) => v.set(1920, 1080),
-    getRenderTarget: () => null,
-    setRenderTarget: () => undefined,
-    clear: () => undefined,
-    render: () => {
-      lod0During = lod0.visible;
-      lod1During = lod1.visible;
-    },
-  } as unknown as THREE.WebGLRenderer;
-  ctrl.renderReflection(
-    renderer,
-    scene,
-    cam,
-    new Set([waterMesh.material as THREE.ShaderMaterial]),
-    new Set([waterMesh]),
-  );
-  assert.equal(lod0During, false, 'planar reflection hides LOD0');
-  assert.equal(lod1During, true, 'planar reflection biases to LOD1/2');
-  assert.equal(lod0.visible, true, 'LOD0 restored in finally');
-  assert.equal(lod1.visible, false, 'LOD1 restored in finally');
-  ctrl.dispose(scene);
-  [lod0.geometry, lod1.geometry, waterMesh.geometry].forEach((g) => g.dispose());
-  [lod0.material, lod1.material, waterMesh.material].forEach((m) =>
-    (m as THREE.Material).dispose(),
-  );
 };
 
 const assertRadiusStreamingAndInstancing = async (): Promise<void> => {
@@ -477,7 +415,6 @@ const run = async (): Promise<void> => {
   assertVolumetricPost();
   assertDirectFboAndFrustumGate();
   assertCsmTexelSnapAndDeclarativeShadow();
-  assertPlanarReflLodBias();
   await assertRadiusStreamingAndInstancing();
 };
 

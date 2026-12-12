@@ -12,7 +12,6 @@ export interface AshfoxWetnessUniforms {
   readonly uAshfoxSurfaceWetness: { value: number };
   readonly uAshfoxPuddleCoverage: { value: number };
   readonly uAshfoxRippleTime: { value: number };
-  readonly uAshfoxReflectionTier: { value: number };
   readonly uAshfoxShoreMap: { value: THREE.DataTexture };
   readonly uAshfoxShoreBounds: { value: THREE.Vector4 };
   readonly uAshfoxShoreRange: { value: THREE.Vector4 };

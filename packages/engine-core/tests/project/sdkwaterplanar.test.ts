@@ -7,13 +7,8 @@ import ts from 'typescript';
 import * as THREE from 'three';
 import { generateAllRuntimeSdks } from '../../src';
 import {
-  ASHFOX_POM_ENABLE_UNIFORM,
-  ASHFOX_REFL_DETAIL_LAYER,
   WORLD_WATER_FRAGMENT_GLSL,
   WORLD_WATER_TUNING,
-  WORLD_WATER_VERTEX_GLSL,
-  applyObliqueClipToProjArray,
-  computeReflectedCameraPose,
   computeUnderwaterBlend,
   patchThreeTerrainArrayShaderSource,
 } from '../../src/exports/worldSdk';
@@ -28,22 +23,7 @@ const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const ASSET_IDS = ['world.lake'];
 
 const run = async (): Promise<void> => {
-  // 1. Pure math: mirrored camera pose across y = waterY
-  const pose = computeReflectedCameraPose([10, 6, -4], [0, -0.25, -0.75], [0, 1, 0], 2.0);
-  assert.deepEqual(pose.position, [10, -2, -4]);
-  assert.deepEqual(pose.target, [10, -1.75, -4.75]);
-  assert.deepEqual(pose.up, [0, -1, 0]);
-
-  // 2. Pure math: oblique near clip matrix modification & degenerate guard
   const cam = new THREE.PerspectiveCamera(46, 1.5, 0.25, 1000);
-  cam.updateProjectionMatrix();
-  const projArr = [...cam.projectionMatrix.elements];
-  assert.equal(applyObliqueClipToProjArray(projArr, [0.2, 0.8, -0.6, -5.0]), true);
-  assert.notEqual(projArr[2], cam.projectionMatrix.elements[2]);
-  assert.notEqual(projArr[6], cam.projectionMatrix.elements[6]);
-  assert.notEqual(projArr[10], cam.projectionMatrix.elements[10]);
-  assert.equal(applyObliqueClipToProjArray(new Array(16).fill(0), [0, 1, 0, -1]), false);
-
   // 3. Pure math: smooth underwater transition across waterline
   assert.equal(computeUnderwaterBlend(0.5, 2.0, false), 0);
   assert.equal(computeUnderwaterBlend(2.5, 2.0, true), 0);
@@ -147,14 +127,6 @@ const run = async (): Promise<void> => {
     );
     assert.match(src, /refract\(/, `${name} underwater Snell refraction`);
   }
-  assert.match(WORLD_WATER_VERTEX_GLSL, /uReflMatrix/);
-  assert.match(WORLD_WATER_FRAGMENT_GLSL, /uPlanarReflMap/);
-  assert.match(threeTs, /ASHFOX_REFL_DETAIL_LAYER = 1/);
-  assert.match(threeTs, /reflMaxFarM:\s*220/);
-  assert.match(threeTs, /reflMaxResolutionPx:\s*512/);
-  assert.match(threeTs, /ASHFOX_POM_ENABLE_UNIFORM/);
-  assert.match(threeTs, /Math\.min\(pCam\.far,\s*tuning\.reflMaxFarM\)/);
-  assert.match(threeTs, /waterTuning\.reflMaxResolutionPx\s*\/\s*Math\.max/);
   assert.match(csRuntime, /ConfigurePlanarReflection/);
   assert.match(csRuntime, /AshfoxReflDetailLayer = 1/);
   assert.match(csRuntime, /ReflMaxFarM = 220f/);
@@ -192,8 +164,8 @@ const run = async (): Promise<void> => {
   assert.match(gdWater, /reflection_tex/);
   assert.match(gdWater, /underwater_factor/);
 
-  // 6. Runtime Three.js SDK & render-core planar reflection + underwater fog transitions
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-sdk-planar-'));
+  // 6. Runtime Three.js SDK & render-core underwater fog transitions
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-sdk-water-'));
   try {
     const transpiled = ts.transpileModule(threeTs, {
       compilerOptions: {
@@ -240,110 +212,11 @@ const run = async (): Promise<void> => {
     scene.add(worldRoot);
 
     const mounted = mountWorldWater(worldRoot);
-    assert.equal(floraMesh.layers.mask, 1 << ASHFOX_REFL_DETAIL_LAYER);
-    assert.equal(microProp.layers.mask, 1 << ASHFOX_REFL_DETAIL_LAYER);
-    assert.equal(macroProp.layers.mask, 1, 'macro props remain visible in planar reflections');
-
-    const mockSize = new THREE.Vector2(3840, 2160);
-    let renderedTargets = 0;
-    let clears = 0;
-    let setTargets = 0;
-    let lastRt: THREE.WebGLRenderTarget | null = null;
-    let lastReflCamFar = 0;
-    let lastReflCamMask = -1;
-    let pomDuringRender = -1;
-    const fakeRenderer = {
-      getSize: (v: THREE.Vector2) => v.copy(mockSize),
-      getPixelRatio: () => 2,
-      getRenderTarget: () => null,
-      setRenderTarget: (rt: THREE.WebGLRenderTarget | null) => {
-        setTargets += 1;
-        if (rt) lastRt = rt;
-      },
-      clear: () => {
-        clears += 1;
-      },
-      render: (_s: THREE.Scene, rCam: THREE.PerspectiveCamera) => {
-        renderedTargets += 1;
-        lastReflCamFar = rCam.far;
-        lastReflCamMask = rCam.layers.mask;
-        pomDuringRender = ASHFOX_POM_ENABLE_UNIFORM.value;
-      },
-      xr: { enabled: false },
-      shadowMap: { autoUpdate: true },
-      capabilities: { isWebGL2: true },
-    } as unknown as THREE.WebGLRenderer;
-
-    // Above water in view: planar reflection renders with RT <= 512px, far <= 220, Layer 1 masked, POM off
-    cam.layers.enable(ASHFOX_REFL_DETAIL_LAYER);
-    cam.position.set(0, 6, 10);
-    cam.lookAt(0, 2, 0);
-    cam.updateMatrixWorld(true);
-    mounted.renderReflection(fakeRenderer, scene, cam);
     const wMat = waterMesh.material as unknown as THREE.ShaderMaterial;
-    assert.equal(renderedTargets, 1);
-    assert.equal(wMat.uniforms.uHasPlanarRefl!.value, 1);
-    assert.equal(wMat.uniforms.uIsUnderwater!.value, 0);
-    assert.equal(scene.fog, surfaceFog);
-    assert.equal(lastReflCamFar, 220);
-    assert.equal(lastReflCamMask, cam.layers.mask & ~(1 << ASHFOX_REFL_DETAIL_LAYER));
-    assert.equal(lastRt!.width, 512);
-    assert.equal(lastRt!.height, 288);
-    assert.equal(pomDuringRender, 0, 'reflection pass must execute 0 POM steps');
-    assert.equal(ASHFOX_POM_ENABLE_UNIFORM.value, 1, 'POM restored after reflection pass');
-
-    // Off-frustum camera looking away from water: 0 draw calls, 0 clears, 0 RT switches
-    const prevRenders = renderedTargets;
-    const prevClears = clears;
-    const prevSetTargets = setTargets;
-    cam.position.set(0, 6, 30);
-    cam.lookAt(0, 6, 60);
-    cam.updateMatrixWorld(true);
-    mounted.renderReflection(fakeRenderer, scene, cam);
-    assert.equal(renderedTargets, prevRenders, 'off-frustum water triggers 0 reflection draws');
-    assert.equal(clears, prevClears, 'off-frustum water triggers 0 RT clears');
-    assert.equal(setTargets, prevSetTargets, 'off-frustum water triggers 0 RT state changes');
-    assert.equal(wMat.uniforms.uHasPlanarRefl!.value, 0);
-
-    // Off-screen elevated pool behind camera must NOT hijack waterY
-    const highBehindGeo = new THREE.PlaneGeometry(40, 40);
-    highBehindGeo.rotateX(-Math.PI / 2);
-    const highBehindMesh = new THREE.Mesh(
-      highBehindGeo,
-      new THREE.MeshStandardMaterial({ name: 'world_water' }),
-    );
-    highBehindMesh.name = 'high_pool_water';
-    highBehindMesh.position.set(0, 12, 80);
-    const frontWaterMesh = new THREE.Mesh(
-      waterGeo,
-      new THREE.MeshStandardMaterial({ name: 'world_water' }),
-    );
-    frontWaterMesh.name = 'front_water';
-    frontWaterMesh.position.y = 2.0;
-    const highRoot = new THREE.Group();
-    highRoot.add(frontWaterMesh, highBehindMesh);
-    scene.add(highRoot);
-    const highMounted = mountWorldWater(highRoot);
-    cam.position.set(0, 14, 15);
-    cam.lookAt(0, 2, -5);
-    cam.updateMatrixWorld(true);
-    highMounted.renderReflection(fakeRenderer, scene, cam);
-    const highMat = frontWaterMesh.material as unknown as THREE.ShaderMaterial;
-    assert.ok(
-      Math.abs(Number(highMat.uniforms.uWaterY!.value) - 2) < 1e-4,
-      'off-screen elevated pool must not hijack waterY',
-    );
-    highMounted.dispose();
-    scene.remove(highRoot);
-
-    // Underwater: planar reflection skips cleanly, uIsUnderwater = 1, underwater fog applies
-    const rendersBeforeUw = renderedTargets;
     cam.position.set(0, 0.5, 0);
     cam.lookAt(0, 2, -2);
     cam.updateMatrixWorld(true);
-    mounted.renderReflection(fakeRenderer, scene, cam);
-    assert.equal(renderedTargets, rendersBeforeUw, 'underwater skips planar reflection pass');
-    assert.equal(wMat.uniforms.uHasPlanarRefl!.value, 0);
+    mounted.prepareCamera(scene, cam);
     assert.equal(wMat.uniforms.uIsUnderwater!.value, 1);
     assert.notEqual(scene.fog, surfaceFog, 'underwater fog replaces surface fog');
 
@@ -351,28 +224,14 @@ const run = async (): Promise<void> => {
     cam.position.set(0, 6, 10);
     cam.lookAt(0, 2, 0);
     cam.updateMatrixWorld(true);
-    mounted.renderReflection(fakeRenderer, scene, cam);
+    mounted.prepareCamera(scene, cam);
     assert.equal(scene.fog, surfaceFog, 'surface fog restored when exiting water');
 
-    // Pillar 2: Planar reflection caching skips static-camera renders (<2 frames)
-    const rendersBeforeStatic = renderedTargets;
-    mounted.renderReflection(fakeRenderer, scene, cam);
-    mounted.renderReflection(fakeRenderer, scene, cam);
-    assert.equal(renderedTargets, rendersBeforeStatic, 'static camera skips <2 frames');
-    mounted.renderReflection(fakeRenderer, scene, cam);
-    assert.equal(renderedTargets, rendersBeforeStatic + 1, 'refreshes after 2 skipped frames');
-    cam.position.x += 0.05;
-    cam.updateMatrixWorld(true);
-    mounted.renderReflection(fakeRenderer, scene, cam);
-    assert.equal(renderedTargets, rendersBeforeStatic + 2, 'camera move >=0.02m refreshes');
-
-    // AAA shader parity checks: elevation-gated planarValid, SSR depth gate, contact foam, bloom cap
     for (const [name, src] of [
       ['three', WORLD_WATER_FRAGMENT_GLSL],
       ['unity', csWater],
       ['godot', gdWater],
     ] as const) {
-      assert.ok(src.includes('0.15') && src.includes('0.55'), `${name} planarValid bounds`);
       assert.ok(
         src.includes(String(WORLD_WATER_TUNING.contactFoamDepthM)),
         `${name} 0.38m contact foam`,
@@ -389,19 +248,9 @@ const run = async (): Promise<void> => {
     );
     assert.match(WORLD_WATER_FRAGMENT_GLSL, /uSceneColorMap/, 'Three opaque scene color map');
     assert.match(WORLD_WATER_FRAGMENT_GLSL, /uSceneDepthMap/, 'Three hardware scene depth map');
-    const smoothstep = (e0: number, e1: number, x: number) => {
-      const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
-      return t * t * (3 - 2 * t);
-    };
-    const evalPlanarValid = (dy: number, fallMask: number) =>
-      (1 - smoothstep(WORLD_WATER_TUNING.planarValidMinM, WORLD_WATER_TUNING.planarValidMaxM, dy)) *
-      (1 - fallMask);
-    assert.equal(evalPlanarValid(0.65, 0), 0, 'planarValid == 0 when |y - uWaterY| > 0.6m');
-    assert.equal(evalPlanarValid(0.0, 1), 0, 'planarValid == 0 on vertical waterfall faces');
 
     mounted.dispose();
     waterGeo.dispose();
-    highBehindGeo.dispose();
     floraMesh.geometry.dispose();
     microProp.geometry.dispose();
     macroProp.geometry.dispose();

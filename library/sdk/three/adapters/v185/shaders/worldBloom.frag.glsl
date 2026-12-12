@@ -2,10 +2,13 @@ uniform highp sampler2D tBloomSource;
 varying vec2 vUv;
 
 #ifdef ASHFOX_BLOOM_PREFILTER
+#ifdef ASHFOX_POST_SSR
+uniform sampler2D tReflection;
+#endif
 uniform vec2 uBloomSize;
 uniform float uBloomThreshold;
 
-vec4 ashfoxBloomPrefilter(highp sampler2D source, vec2 pixel, vec2 size, float threshold) {
+vec4 ashfoxBloomPrefilter(highp sampler2D source, vec2 pixel, vec2 size, float threshold, vec3 reflection) {
   vec2 sourceSize = vec2(textureSize(source, 0));
   // Partition the source into texel footprints, including edges at odd sizes.
   vec2 start = floor(pixel * sourceSize / size);
@@ -21,7 +24,8 @@ vec4 ashfoxBloomPrefilter(highp sampler2D source, vec2 pixel, vec2 size, float t
 #endif
   for (float y = start.y; y < end.y; y++) {
     for (float x = start.x; x < end.x; x++) {
-      vec3 color = texelFetch(source, ivec2(x, y), 0).rgb;
+      vec4 tap = texelFetch(source, ivec2(x, y), 0);
+      vec3 color = tap.rgb + tap.a * reflection;
 #ifdef ASHFOX_POST_DOF
       color = ashfoxDofResolve(color, dofNear, dofFar, farMix);
 #endif
@@ -45,7 +49,11 @@ vec4 ashfoxBloomPrefilter(highp sampler2D source, vec2 pixel, vec2 size, float t
 
 void main() {
 #ifdef ASHFOX_BLOOM_PREFILTER
-  gl_FragColor = ashfoxBloomPrefilter(tBloomSource, floor(gl_FragCoord.xy), uBloomSize, uBloomThreshold);
+  vec3 reflection = vec3(0.0);
+#ifdef ASHFOX_POST_SSR
+  reflection = texture2D(tReflection, vUv).rgb;
+#endif
+  gl_FragColor = ashfoxBloomPrefilter(tBloomSource, floor(gl_FragCoord.xy), uBloomSize, uBloomThreshold, reflection);
 #else
   gl_FragColor = vec4(texture2D(tBloomSource, vUv).rgb, 0.0);
 #endif

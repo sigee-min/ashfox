@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
-import type { LookQualityTier } from '../../../../library/sdk/spec/look';
+import {
+  LOOK_QUALITY_TIERS,
+  type LookQualitySpec,
+  type LookQualityTier,
+} from '../../../../library/sdk/spec/look';
 import {
   createAshfoxWorldAtmosphere,
   createAshfoxWorldPost,
@@ -43,6 +47,29 @@ function renderPostFixture(
   return { ...mock, post, camera, draws };
 }
 
+function checkSsrGraph(
+  draws: ReturnType<typeof renderPostFixture>['draws'],
+  source: THREE.WebGLRenderTarget,
+  { ssrScale: scale, ssrHizLevels }: LookQualitySpec,
+) {
+  const hiz = draws.filter((d) => d.name === 'AshfoxHiZ');
+  const reflection = draws.find((d) => d.name === 'AshfoxSsr')?.target;
+  assert.equal(hiz.length, ssrHizLevels);
+  for (const [index, { target }] of hiz.entries()) {
+    assert.equal(target?.texture.internalFormat, 'R32F');
+    assert.deepEqual(
+      [target?.width, target?.height],
+      [Math.ceil(source.width / 2 ** (index + 1)), Math.ceil(source.height / 2 ** (index + 1))],
+    );
+  }
+  if (scale)
+    assert.deepEqual(
+      [reflection?.width, reflection?.height],
+      [Math.floor(source.width * scale), Math.floor(source.height * scale)],
+    );
+  else assert.equal(reflection, undefined);
+  return hiz;
+}
 function testTierGraphs(): void {
   for (const [quality, samples, aoScale, levels, limit] of tiers) {
     for (const [width, height] of [
@@ -51,9 +78,15 @@ function testTierGraphs(): void {
     ] as const) {
       const { post, draws, targets, camera } = renderPostFixture(quality, width, height);
       const source = draws[0]!.target!;
+      assert.equal(
+        [...targets].filter((target) => target.depthTexture).length,
+        1,
+        'no water target',
+      );
       assert.equal(source.samples, samples);
       assert.equal(source.texture.type, THREE.HalfFloatType);
       assert.ok(source.depthTexture instanceof THREE.DepthTexture);
+      const hiz = checkSsrGraph(draws, source, LOOK_QUALITY_TIERS[quality]);
       const ao = draws.find(({ name }) => name === 'AshfoxWorldGtao')?.target;
       if (aoScale) {
         assert.deepEqual(
@@ -65,6 +98,8 @@ function testTierGraphs(): void {
         draws.map(({ name }) => name),
         [
           'scene',
+          ...Array(hiz.length).fill('AshfoxHiZ'),
+          ...(aoScale ? ['AshfoxSsr'] : []),
           ...(aoScale ? ['AshfoxWorldGtao'] : []),
           'AshfoxBloomPrefilter',
           ...Array(levels - 1).fill('AshfoxBloomDownsample'),
@@ -79,12 +114,12 @@ function testTierGraphs(): void {
         assert.equal(target?.height, Math.floor(source.height / 2 ** (level + 2)));
         assert.equal(target?.depthBuffer, false);
       });
-      assert.equal(targets.size, 1 + levels + Number(aoScale > 0));
+      assert.equal(targets.size, 1 + levels + hiz.length + 2 * Number(aoScale > 0));
       assert.ok(
         [...targets].reduce((sum, target) => sum + targetBytes(target), 0) < limit * 1024 ** 2,
       );
       post.render(camera);
-      assert.equal(targets.size, 1 + levels + Number(aoScale > 0));
+      assert.equal(targets.size, 1 + levels + hiz.length + 2 * Number(aoScale > 0));
       post.dispose();
       assert.equal(targets.size, 0);
     }
@@ -140,7 +175,9 @@ function mockResolvedPixels(renderer: THREE.WebGLRenderer) {
   return {
     textures,
     attachment(target: THREE.WebGLRenderTarget): ScenePixels {
-      const props = renderer.properties.get(target) as { __webglFramebuffer: WebGLFramebuffer };
+      const props = renderer.properties.get(target) as {
+        __webglFramebuffer: WebGLFramebuffer;
+      };
       const pixels = buffer(props.__webglFramebuffer);
       textures.set(target.texture, pixels);
       return pixels;
@@ -164,7 +201,10 @@ function testExplicitResolveWaterPixels(): void {
   const water = new THREE.Mesh(
     new THREE.PlaneGeometry(),
     new THREE.ShaderMaterial({
-      uniforms: { uSceneColorMap: { value: null }, uSceneDepthMap: { value: null } },
+      uniforms: {
+        uSceneColorMap: { value: null },
+        uSceneDepthMap: { value: null },
+      },
     }),
   );
   water.position.z = -2;
@@ -187,6 +227,8 @@ function testExplicitResolveWaterPixels(): void {
         resolved.color = [...opaqueColor];
         resolved.depth = [...opaqueDepth];
       } else {
+        assert.equal(water.material.depthWrite, true);
+        assert.equal(water.material.blending, THREE.NoBlending);
         const refraction = textures.get(water.material.uniforms.uSceneColorMap!.value);
         assert.deepEqual(refraction?.color, opaqueColor);
         drawWaterPixels(resolved, target.samples);
@@ -201,7 +243,11 @@ function testExplicitResolveWaterPixels(): void {
   const post = createAshfoxWorldPost(renderer, scene, { quality: 'high' });
   post.setEnabled(true);
   assert.equal(post.render(new THREE.PerspectiveCamera()), true);
-  assert.deepEqual(graded, { color: [0.25, 0.5, 0.75], depth: [0.6, 0.3, 0.5] });
+  assert.equal(water.material.blending, THREE.NormalBlending);
+  assert.deepEqual(graded, {
+    color: [0.25, 0.5, 0.75],
+    depth: [0.6, 0.3, 0.5],
+  });
   post.dispose();
   water.geometry.dispose();
   water.material.dispose();
@@ -249,7 +295,12 @@ function testRenderFailure(): void {
 function authoredAtmosphere(threshold: number, contrast: number, saturation: number, ev: number) {
   return baseAtmosphere({
     bloom: { threshold, intensity: 0.3 },
-    grade: { warmRgb: [255, 230, 180], coolRgb: [190, 200, 255], contrast, saturation },
+    grade: {
+      warmRgb: [255, 230, 180],
+      coolRgb: [190, 200, 255],
+      contrast,
+      saturation,
+    },
     exposureEv: ev,
   });
 }
@@ -270,7 +321,7 @@ function bloomFixturePixels(
     evaluateKernel(
       noCamera,
       'ashfoxBloomPrefilter',
-      [0, [x, 0], size, uniforms.uBloomThreshold!.value],
+      [0, [x, 0], size, uniforms.uBloomThreshold!.value, [2, 2, 2]],
       {
         vec4: (rgb, alpha) => [...(rgb as number[]), Number(alpha)],
         textureSize: () => [sourceSize.width, sourceSize.height],
@@ -281,7 +332,7 @@ function bloomFixturePixels(
           assert.ok(sx! >= 0 && sx! < width && sy! >= 0 && sy! < height);
           assert.equal(lod, 0);
           const light = sx! < 4 ? 0.8 : sx === width - 1 && sy === height - 1 ? 2 : 0;
-          return [light, light, light, 1];
+          return [light, light, light, sx === 4 && sy === 0 ? 0.5 : 0];
         },
       },
     ),
@@ -300,19 +351,26 @@ function testBloomPixels(): void {
     atmo.attach(root);
     atmo.setEnabled(true);
     const { renderer } = mockRenderer(scene, width, height);
-    const post = createAshfoxWorldPost(renderer, scene, { quality: 'balanced' });
+    const post = createAshfoxWorldPost(renderer, scene, {
+      quality: 'balanced',
+    });
     let output: readonly GlslValue[] | undefined;
     renderer.render = (s) => {
       const mesh = s.children[0];
       if (!(mesh instanceof THREE.Mesh) || mesh.material.name !== 'AshfoxBloomPrefilter') return;
+      assert.ok(mesh.material.uniforms.tReflection.value instanceof THREE.Texture);
       output = bloomFixturePixels(mesh.material, width, height);
     };
     post.setEnabled(true);
     assert.equal(post.render(new THREE.PerspectiveCamera()), true);
     assert.ok(output);
     assert.deepEqual(output[0], [0, 0, 0, 0], 'below-threshold white wall');
-    const lantern = (2 - 0.88) / footprintArea;
-    assert.deepEqual(output[1], [lantern, lantern, lantern, 0], 'one-pixel HDR lantern');
+    const lantern = (2 - 0.88 + (1 - 0.88)) / footprintArea;
+    assert.deepEqual(
+      output[1],
+      [lantern, lantern, lantern, 0],
+      'one-pixel HDR lantern and reflected light',
+    );
     post.dispose();
     atmo.dispose();
   }
@@ -382,10 +440,28 @@ function testRetiredTuning(): void {
     fs.readFileSync(path.join(repo, 'library/sdk/spec/adoption.json'), 'utf8'),
   );
   const staged = {
-    unity: { issue: 696, prefix: 'STAGED_UNITY_POST_' },
-    godot: { issue: 697, prefix: 'STAGED_GODOT_POST_' },
+    unity: [
+      { issue: 696, prefix: 'STAGED_UNITY_POST_' },
+      { issue: 1177, prefix: 'STAGED_UNITY_PLANAR_' },
+      { issue: 1177, prefix: 'STAGED_PLANAR' },
+    ],
+    godot: [
+      { issue: 697, prefix: 'STAGED_GODOT_POST_' },
+      { issue: 1178, prefix: 'STAGED_PLANAR' },
+    ],
   };
   assert.deepEqual(adoption.stagedEmitterConstants, staged);
+  const sdk = path.join(repo, 'packages/engine-core/src/sdk');
+  const owners = new Map<string, Set<string>>([
+    ['STAGED_PLANAR', new Set([path.join(sdk, 'planar.ts')])],
+  ]);
+  for (const [engine, registrations] of Object.entries(staged)) {
+    for (const { prefix } of registrations) {
+      const files = owners.get(prefix) ?? new Set<string>();
+      files.add(path.join(sdk, engine, 'tuning.ts'));
+      owners.set(prefix, files);
+    }
+  }
   const retired =
     /\b(?:bloomStrength|bloomRadius|bloomThreshold|gradeVibrance|gradeContrast|gradeShadowTint|gradeHighlightTint|gradeVignette|acesExposure|WORLD_GRADE_SHADER_SPEC)\b/;
   for (const base of ['library/sdk', 'packages/engine-core/src']) {
@@ -397,9 +473,8 @@ function testRetiredTuning(): void {
       const file = path.join(entry.parentPath, entry.name);
       const source = fs.readFileSync(file, 'utf8');
       assert.doesNotMatch(source, retired, path.relative(repo, file));
-      for (const [engine, { prefix }] of Object.entries(staged)) {
-        const owner = path.join(repo, 'packages/engine-core/src/sdk', engine, 'tuning.ts');
-        assert.equal(source.includes(prefix), file === owner, path.relative(repo, file));
+      for (const [prefix, files] of owners) {
+        assert.equal(source.includes(prefix), files.has(file), path.relative(repo, file));
       }
     }
   }

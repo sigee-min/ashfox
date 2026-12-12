@@ -37,6 +37,11 @@ export interface LookQualitySpec {
   readonly pomSteps: number;
   readonly pomShadowSteps: number;
   readonly cloudLayers: 1 | 2 | 3;
+  /** Screen-space reflection resolution and traversal limits. */
+  readonly ssrScale: 0 | 0.25 | 0.5;
+  readonly ssrHizLevels: number;
+  readonly ssrMaxIterations: number;
+  readonly ssrRefineSteps: number;
   /** GTAO render scale; 0 = off (baked AO only). */
   readonly gtaoScale: 0 | 0.5 | 0.25;
   readonly volumetricScale: 0 | 0.25 | 0.5;
@@ -79,6 +84,10 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       pomSteps: 16,
       pomShadowSteps: 8,
       cloudLayers: 3,
+      ssrScale: 0.5,
+      ssrHizLevels: 5,
+      ssrMaxIterations: 48,
+      ssrRefineSteps: 4,
       gtaoScale: 0.5,
       volumetricScale: 0.5,
       volumetricSteps: 24,
@@ -112,6 +121,10 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       pomSteps: 8,
       pomShadowSteps: 6,
       cloudLayers: 2,
+      ssrScale: 0.5,
+      ssrHizLevels: 5,
+      ssrMaxIterations: 28,
+      ssrRefineSteps: 3,
       gtaoScale: 0.5,
       volumetricScale: 0.5,
       volumetricSteps: 24,
@@ -145,6 +158,10 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       pomSteps: 4,
       pomShadowSteps: 0,
       cloudLayers: 2,
+      ssrScale: 0.25,
+      ssrHizLevels: 3,
+      ssrMaxIterations: 12,
+      ssrRefineSteps: 2,
       gtaoScale: 0.25,
       volumetricScale: 0.25,
       volumetricSteps: 12,
@@ -178,6 +195,10 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       pomSteps: 0,
       pomShadowSteps: 0,
       cloudLayers: 1,
+      ssrScale: 0,
+      ssrHizLevels: 0,
+      ssrMaxIterations: 0,
+      ssrRefineSteps: 0,
       gtaoScale: 0,
       volumetricScale: 0,
       volumetricSteps: 0,

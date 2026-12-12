@@ -17,6 +17,9 @@ import crowdSkinGlsl from './shaders/crowdSkin.glsl';
 import worldAerialGlsl from './shaders/worldAerial.glsl';
 import worldFloraGlsl from './shaders/worldFlora.glsl';
 import worldGradeFragGlsl from './shaders/worldGrade.frag.glsl';
+import ssrCore from './shaders/worldSsrCore.glsl';
+import ssrDepth from './shaders/worldSsrDepth.glsl';
+import ssrTrace from './shaders/worldSsrTrace.glsl';
 import worldGtaoFragGlsl from './shaders/worldGtao.frag.glsl';
 import worldExposureMeterGlsl from './shaders/worldExposureMeter.frag.glsl';
 import worldExposureAdaptGlsl from './shaders/worldExposureAdapt.frag.glsl';
@@ -66,9 +69,6 @@ function buildWaterTuningHeader(water: WaterTuningSpec, atmo: AtmoTuningSpec): s
     ['ASHFOX_TOKSVIG_FAR_M', fmtFloat(water.toksvigDistMeters * 5.0)],
     ['ASHFOX_WATER_UV_METRES', fmtFloat(water.uvMetres)],
     ['ASHFOX_DEFAULT_CAUSTICS_STRENGTH', fmtFloat(water.defaultCausticsStrength)],
-    ['ASHFOX_PLANAR_VALID_MIN_M', fmtFloat(water.planarValidMinM)],
-    ['ASHFOX_PLANAR_VALID_MAX_M', fmtFloat(water.planarValidMaxM)],
-    ['ASHFOX_PLANAR_REFL_DISTORT', fmtFloat(water.planarReflDistort)],
     ['ASHFOX_FRESNEL_F0', fmtFloat(water.fresnelF0)],
     ['ASHFOX_FRESNEL_MAX', fmtFloat(water.fresnelMax)],
     ['ASHFOX_WATER_MIN_ALPHA', fmtFloat(water.minSurfaceAlpha)],
@@ -161,7 +161,7 @@ const SHADOW_BAKE_SECTIONS = parseGlslSections(worldShadowBakeGlsl);
 const SHARED_NOISE = AERIAL_SECTIONS.noise!;
 export const WORLD_AERIAL_VERT_PARS = `${SHARED_NOISE}\n${AERIAL_SECTIONS.vert_pars!}`;
 export const WORLD_AERIAL_VERT_BODY = AERIAL_SECTIONS.vert_body!;
-export const WORLD_AERIAL_FRAG_PARS = AERIAL_SECTIONS.frag_pars!;
+export const WORLD_AERIAL_FRAG_PARS = ssrCore + AERIAL_SECTIONS.frag_pars!;
 export const WORLD_AERIAL_WETNESS_BODY = AERIAL_SECTIONS.wetness_body!;
 export const WORLD_AERIAL_LIGHTS_BODY = AERIAL_SECTIONS.lights_body!;
 export const WORLD_AERIAL_FRAG_BODY = AERIAL_SECTIONS.frag_body!;
@@ -206,6 +206,8 @@ export function patchThreeTerrainArrayShaderSource(
 /** r185 GLSL program wrappers around the shader-core generated blocks, plus their tuning headers. */
 export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
   crowdSkin: crowdSkinGlsl,
+  ssrDepth,
+  ssrTrace: ssrCore + ssrTrace,
   worldGradeVert: worldGradeVertGlsl,
   worldGradeFrag: worldGradeFragGlsl,
   worldGtaoFrag: worldGtaoFragGlsl,
@@ -227,7 +229,7 @@ export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
   worldSkyVert: worldSkyVertGlsl,
   worldSkyFrag: worldSkyFragGlsl,
   worldWaterVert: worldWaterVertGlsl,
-  worldWaterFrag: worldWaterFragGlsl,
+  worldWaterFrag: ssrCore + worldWaterFragGlsl,
   worldParticlesVert: worldParticlesVertGlsl,
   worldParticlesFrag: worldParticlesFragGlsl,
   worldWeatherVert: worldWeatherVertGlsl,

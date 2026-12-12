@@ -20,7 +20,7 @@ const DIALECTS: readonly ShaderCoreDialect[] = ['glsl', 'gdshader', 'hlsl'];
 
 // 1. All kernels exist and emit deterministically in every dialect.
 const EXPECTED_MODULES =
-  'noise sky aerial waterOptics waterSurface waterCausticsV1 wetness surface terrainPom particles camera'.split(
+  'ssr noise sky aerial waterOptics waterSurface waterCausticsV1 wetness surface terrainPom particles camera'.split(
     ' ',
   );
 assert.deepEqual([...SHADER_CORE_MODULES], EXPECTED_MODULES);

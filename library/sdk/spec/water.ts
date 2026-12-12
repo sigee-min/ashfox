@@ -54,17 +54,12 @@ export interface WaterTuningSpec {
   readonly shallowScatter: LinearRgb;
   readonly deepScatter: LinearRgb;
   readonly sssTint: LinearRgb;
-  readonly planarReflDistort: number;
-  readonly planarValidMinM: number;
-  readonly planarValidMaxM: number;
-  readonly planarPlaneToleranceM: number;
   readonly contactFoamDepthM: number;
   readonly cascadeThicknessM: number;
   readonly boilApronMeters: number;
   readonly cascadeCoreAlphaMin: number;
   readonly cascadeCoreAlphaMax: number;
   readonly bloomSafeMaxLum: number;
-  readonly planarClipBiasM: number;
   readonly snellCritCos: number;
   readonly underwaterExtinction: readonly [number, number, number];
   readonly underwaterTint: readonly [number, number, number];
@@ -74,9 +69,6 @@ export interface WaterTuningSpec {
   readonly pomFadeEndM: number;
   readonly pomMidTierMaxM: number;
   readonly pomHeightScale: number;
-  readonly reflMaxFarM: number;
-  readonly reflMaxResolutionPx: number;
-  readonly reflMicroPropRadiusM: number;
 }
 
 /** Schlick normal-incidence reflectance of an air/water interface (IOR 1.33). */
@@ -122,9 +114,6 @@ export type WaterBodyKind = (typeof WATER_BODY_KINDS)[number];
 /** Closed foam surface styles carried on `ResolvedWater`. */
 export const WATER_FOAM_STYLES = ['none', 'contact', 'surf', 'rapids'] as const;
 export type WaterFoamStyle = (typeof WATER_FOAM_STYLES)[number];
-
-/** Three.js / Unity / Godot layer index excluded from planar reflection passes (`1 << 1`). */
-export const ASHFOX_REFL_DETAIL_LAYER = 1;
 
 /** Three.js layer index dedicated to water composite rendering (`1 << 2`). */
 export const ASHFOX_WATER_COMPOSITE_LAYER = 2;
@@ -186,17 +175,12 @@ export const WORLD_WATER_TUNING: WaterTuningSpec = Object.freeze({
   shallowScatter: Object.freeze([0.06, 0.052, 0.03] as const),
   deepScatter: Object.freeze([0.004, 0.012, 0.03] as const),
   sssTint: Object.freeze([0.05, 0.085, 0.075] as const),
-  planarReflDistort: 0.042,
-  planarValidMinM: 0.15,
-  planarValidMaxM: 0.55,
-  planarPlaneToleranceM: 0.55,
   contactFoamDepthM: 0.38,
   cascadeThicknessM: 0.18,
   boilApronMeters: 0.9,
   cascadeCoreAlphaMin: 0.54,
   cascadeCoreAlphaMax: 0.66,
   bloomSafeMaxLum: 1.18,
-  planarClipBiasM: 0.03,
   snellCritCos: 0.6614,
   underwaterExtinction: Object.freeze([0.22, 0.065, 0.038] as const),
   underwaterTint: Object.freeze([0.025, 0.19, 0.27] as const),
@@ -206,9 +190,6 @@ export const WORLD_WATER_TUNING: WaterTuningSpec = Object.freeze({
   pomFadeEndM: 10.0,
   pomMidTierMaxM: 120.0,
   pomHeightScale: 0.035,
-  reflMaxFarM: 220,
-  reflMaxResolutionPx: 512,
-  reflMicroPropRadiusM: 1.25,
 });
 
 /** Default per-world water look settings derived from {@link WORLD_WATER_TUNING}. */

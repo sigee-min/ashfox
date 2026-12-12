@@ -89,13 +89,39 @@ function renderRecorder(world: THREE.Scene) {
   return { renderer, draws, sceneDraws, size };
 }
 
+function checkReflectionPasses(
+  { draws, sceneDraws }: ReturnType<typeof renderRecorder>,
+  quality: LookQualityTier,
+): number {
+  const tier = LOOK_QUALITY_TIERS[quality];
+  const expected = tier.ssrScale
+    ? [...Array(tier.ssrHizLevels).fill('AshfoxHiZ'), 'AshfoxSsr']
+    : [];
+  const start = sceneDraws[1]!.postDrawCount;
+  const passes = draws.slice(start, start + expected.length);
+  assert.deepEqual(
+    passes.map(({ material }) => material.name),
+    expected,
+  );
+  if (tier.ssrScale) {
+    const water = sceneDraws[1]!.target;
+    const trace = passes.at(-1)!;
+    assert.equal(trace.material.uniforms.tDepth!.value, water.depthTexture);
+    assert.equal(trace.material.uniforms.tScene!.value, water.texture);
+    assert.ok(trace.target);
+    assert.equal(draws.at(-1)!.material.uniforms.tReflection!.value, trace.target.texture);
+  }
+  return expected.length;
+}
+
 function checkVolumetricTargets(
   { draws, sceneDraws }: ReturnType<typeof renderRecorder>,
   quality: Exclude<LookQualityTier, 'mobile'>,
+  reflections: number,
 ): THREE.WebGLRenderTarget {
   const tier = LOOK_QUALITY_TIERS[quality];
   const { material: volume, target: reduced } = draws[0]!;
-  assert.equal(draws[1]!.material.name, 'AshfoxWorldGtao');
+  assert.equal(draws[1 + reflections]!.material.name, 'AshfoxWorldGtao');
   const grade = draws.at(-1)!.material;
   const resolved = grade.uniforms.tDiffuse!.value.image;
   if (quality === 'high') assert.ok(resolved.width >= 1020 && resolved.height >= 573);
@@ -118,7 +144,7 @@ function checkVolumetricTargets(
       Math.floor(resolved.height * tier.volumetricScale),
     ],
   );
-  const bytes = { ultra: 806 * 453 * 8, high: 511 * 287 * 8, balanced: 390 * 219 * 8 };
+  const bytes = { ultra: 800 * 450 * 8, high: 517 * 291 * 8, balanced: 392 * 220 * 8 };
   assert.equal(reduced.width * reduced.height * 8, bytes[quality]);
   assert.equal(grade.uniforms.tVolumeColor!.value, reduced.texture);
   assert.deepEqual(
@@ -132,8 +158,9 @@ function checkVolumetricTargets(
   assert.equal(volume.uniforms.tVolumeDepth!.value, opaque.depthTexture);
   assert.equal(grade.uniforms.tVolumeDepth!.value, opaque.depthTexture);
   assert.equal(grade.uniforms.tDiffuse!.value, water.texture);
-  assert.equal(draws[2]!.material.name, 'AshfoxBloomPrefilter');
-  assert.equal(draws[2]!.material.uniforms.tBloomSource!.value, grade.uniforms.tDiffuse!.value);
+  const prefilter = draws[2 + reflections]!.material;
+  assert.equal(prefilter.name, 'AshfoxBloomPrefilter');
+  assert.equal(prefilter.uniforms.tBloomSource!.value, grade.uniforms.tDiffuse!.value);
   return reduced;
 }
 
@@ -158,13 +185,14 @@ export function assertVolumetricPost(): void {
     const tier = LOOK_QUALITY_TIERS[quality];
     assert.equal(tier.volumetricSteps, { ultra: 24, high: 24, balanced: 12, mobile: 0 }[quality]);
     const ao = tier.gtaoScale ? 2 : 0;
-    const added = quality === 'mobile' ? 0 : 1;
-    assert.equal(draws.length, 2 * tier.bloomMips + ao + added);
+    const reflections = checkReflectionPasses(recorder, quality);
+    const volume = quality === 'mobile' ? 0 : 1;
+    assert.equal(draws.length, 2 * tier.bloomMips + ao + volume + reflections);
     const targets = new Set(draws.map((draw) => draw.target).filter(Boolean));
-    assert.equal(targets.size, tier.bloomMips + ao / 2 + added);
-    assert.equal(draws.filter((draw) => draw.material.name === 'AshfoxVolumetrics').length, added);
+    assert.equal(targets.size, tier.bloomMips + ao / 2 + volume + reflections);
+    assert.equal(draws.filter((draw) => draw.material.name === 'AshfoxVolumetrics').length, volume);
     if (quality !== 'mobile') {
-      const target = checkVolumetricTargets(recorder, quality);
+      const target = checkVolumetricTargets(recorder, quality, reflections);
       let disposed = 0;
       target.addEventListener('dispose', () => {
         disposed++;

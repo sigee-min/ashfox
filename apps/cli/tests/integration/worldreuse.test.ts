@@ -65,23 +65,8 @@ const checkWaterElevation = async (browser: ChromeRenderer): Promise<void> => {
   const result = (await browser.evaluate(
     'WorldTextureTest.verifyNearbyWaterElevationParity()',
   )) as {
-    readonly waterYA: number;
-    readonly waterYBReused: number;
-    readonly waterYBFresh: number;
     readonly maxChannelDelta: number;
   };
-  assert.ok(
-    Math.abs(result.waterYA - 0) < 1e-4,
-    `expected first water plane at 0.0, got ${result.waterYA}`,
-  );
-  assert.ok(
-    Math.abs(result.waterYBFresh - 0.1) < 1e-4,
-    `expected second water plane at 0.1, got ${result.waterYBFresh}`,
-  );
-  assert.ok(
-    Math.abs(result.waterYBReused - result.waterYBFresh) < 1e-5,
-    `invalidateReflection retained stale lastWaterY: reused=${result.waterYBReused}, fresh=${result.waterYBFresh}`,
-  );
   assert.equal(
     result.maxChannelDelta,
     0,
@@ -151,8 +136,17 @@ describe('world render reuse', () => {
     }
   });
 
+  it('renders opaque sky pixels directly and on all four post tiers', async () => {
+    assert.equal(await capture!.browser.evaluate('WorldTextureTest.verifySkyPixels()'), 5);
+  });
+
+  it('writes opaque canvas alpha on every world post tier', async () => {
+    const counts = await capture!.browser.evaluate('WorldTextureTest.countNonOpaqueWorldPixels()');
+    assert.deepEqual(counts, [0, 0, 0, 0]);
+  });
+
   it('matches native sRGB for transparent rain with fog', () => checkFoggedRain(capture!.browser));
-  it('invalidates reflections between nearby water elevations', () =>
+  it('preserves frame parity between nearby water elevations', () =>
     checkWaterElevation(capture!.browser));
   it('preserves PNG parity and disposes ripple textures on scope change', () =>
     checkWaterScope(capture!));

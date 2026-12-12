@@ -55,7 +55,6 @@ uniform highp sampler2DArray uAshfoxTerrainOrmhArr;
 uniform highp sampler2DArray uAshfoxTerrainNormArr;
 uniform float uAshfoxHasOrmhArr;
 uniform float uAshfoxHasNormArr;
-uniform float uAshfoxPomEnable;
 uniform vec4 uAshfoxPomDepth[ASHFOX_SURFACE_LAYER_CAPACITY / 4];
 uniform float uAshfoxSunElevation;
 uniform float uAshfoxPomFadeStart;
@@ -223,7 +222,7 @@ float ashfoxTileSize = float(textureSize(uAshfoxTerrainBaseArr, 0).x);
 ashfoxPomFade *= ashfoxPomEdgeFade(vAshfoxWorldPos, normalize(vAshfoxWorldNormal), ashfoxTileSize);
 float ashfoxLayerDepth = uAshfoxPomDepth[ashfoxLayerIdx / 4][ashfoxLayerIdx % 4];
 float ashfoxPomScale = ashfoxPomDepth(ashfoxLayerDepth, ashfoxRotTView.z) * ashfoxPomFade;
-if (uAshfoxPomEnable >= 0.5 && ashfoxPomScale > 0.0) {
+if (ashfoxPomScale > 0.0) {
   vec3 hit = ashfoxTerrainPomUv(ashfoxStochUv, ashfoxUvGradX, ashfoxUvGradY, ashfoxRotTView, ashfoxArrLayer, ashfoxPomScale, ashfoxVaries);
   ashfoxSampleUv = hit.xy;
   #if ASHFOX_POM_SHADOW_STEPS > 0 && NUM_DIR_LIGHTS > 0

@@ -1,5 +1,4 @@
 import {
-  ASHFOX_REFL_DETAIL_LAYER,
   DEFAULT_ASHFOX_SETTINGS,
   WORLD_ATMO_TUNING,
   WORLD_WATER_TUNING,
@@ -15,6 +14,9 @@ import {
   OFFHAND_IK_CHAINS,
   OFFHAND_IK_GRIP_ANCHOR,
 } from '../../../../../library/sdk/spec/runtime';
+import { STAGED_PLANAR } from '../planar';
+
+const STAGED_UNITY_PLANAR_CLIP_BIAS_M = 0.03;
 
 const T = WORLD_WATER_TUNING;
 const A = WORLD_ATMO_TUNING;
@@ -54,9 +56,9 @@ export const buildUnityWaterHlslDefines = (): string =>
     ['ASHFOX_WATER_SHALLOW_SCATTER_RGB', T.shallowScatter.map(f).join(', ')],
     ['ASHFOX_WATER_DEEP_SCATTER_RGB', T.deepScatter.map(f).join(', ')],
     ['ASHFOX_WATER_SSS_TINT_RGB', T.sssTint.map(f).join(', ')],
-    ['ASHFOX_PLANAR_VALID_MIN_M', f(T.planarValidMinM)],
-    ['ASHFOX_PLANAR_VALID_MAX_M', f(T.planarValidMaxM)],
-    ['ASHFOX_PLANAR_REFL_DISTORT', f(T.planarReflDistort)],
+    ['ASHFOX_PLANAR_VALID_MIN_M', f(STAGED_PLANAR.validMinM)],
+    ['ASHFOX_PLANAR_VALID_MAX_M', f(STAGED_PLANAR.validMaxM)],
+    ['ASHFOX_PLANAR_REFL_DISTORT', f(STAGED_PLANAR.distort)],
     ['ASHFOX_DEFAULT_CLARITY', f(T.defaultClarity)],
     ['ASHFOX_TOKSVIG_ROUGHNESS_GAIN', f(T.toksvigRoughnessGain)],
     ['ASHFOX_STREAK_ALONG_FREQ', f(T.streakAlongFreq)],
@@ -117,11 +119,11 @@ const buildVfxSwitchArms = (): string =>
 const cFloat = (v: number): string => `${v}f`;
 
 const unityWaterConstLines = (): readonly string[] => [
-  `        public const int AshfoxReflDetailLayer = ${ASHFOX_REFL_DETAIL_LAYER};`,
-  `        public const float ReflMaxFarM = ${cFloat(T.reflMaxFarM)};`,
-  `        public const int ReflMaxResPx = ${T.reflMaxResolutionPx};`,
-  `        public const float ReflMicroPropRadiusM = ${cFloat(T.reflMicroPropRadiusM)};`,
-  `        public const float PlanarClipBiasM = ${cFloat(T.planarClipBiasM)};`,
+  `        public const int AshfoxReflDetailLayer = ${STAGED_PLANAR.detailLayer};`,
+  `        public const float ReflMaxFarM = ${cFloat(STAGED_PLANAR.maxFarM)};`,
+  `        public const int ReflMaxResPx = ${STAGED_PLANAR.maxResPx};`,
+  `        public const float ReflMicroPropRadiusM = ${cFloat(STAGED_PLANAR.microPropRadiusM)};`,
+  `        public const float PlanarClipBiasM = ${cFloat(STAGED_UNITY_PLANAR_CLIP_BIAS_M)};`,
   `        public const float PomHeightScale = ${cFloat(T.pomHeightScale)};`,
   `        public const float PomFadeEndM = ${cFloat(T.pomFadeEndM)};`,
   `        public const float DefaultWaterAnimSpeed = ${cFloat(0.08 * DEFAULT_ASHFOX_SETTINGS.water.flowSpeed)};`,

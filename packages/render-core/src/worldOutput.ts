@@ -84,7 +84,7 @@ export const drawTransparentWorld = (
   water: ReturnType<typeof mountAshfoxWorldWater> | undefined,
   output: ObservationOutput,
 ): void => {
-  water?.renderReflection(renderer, scene, camera);
+  water?.prepareCamera(scene, camera);
   const sky = scene.getObjectByName('ashfoxWorldSky');
   if (sky) sky.visible = false;
   // Only the background is transparent. Foreground materials still need USE_FOG.

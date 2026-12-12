@@ -55,9 +55,46 @@ vec3 ashfoxUpsampleVolume() {
 }
 #endif
 
+#ifdef ASHFOX_POST_SSR
+uniform highp sampler2D tDepth;
+uniform sampler2D tReflection;
+uniform highp mat4 uInverse;
+uniform bool uReverse;
+
+vec3 ashfoxSsrUpsample(highp vec2 uv) {
+  highp float depth = texture2D(tDepth, uv).r;
+  highp vec4 p = uInverse * vec4(uv * 2.0 - 1.0, uReverse ? depth : depth * 2.0 - 1.0, 1.0);
+  highp float viewDepth = -p.z / p.w;
+  // A flat footprint has equal bilateral range weights. Hardware filtering
+  // handles it with one fetch; resolve depth discontinuities tap by tap.
+  vec4 linear = texture2D(tReflection, uv);
+  if (abs(linear.a - viewDepth) < max(0.004, viewDepth * 0.002)) {
+    return linear.rgb;
+  }
+  ivec2 size = textureSize(tReflection, 0);
+  highp vec2 pos = uv * vec2(size) - 0.5;
+  vec3 sum = vec3(0.0);
+  float total = 0.0;
+  for (int y = 0; y < 2; ++y) {
+    for (int x = 0; x < 2; ++x) {
+      ivec2 at = clamp(ivec2(floor(pos)) + ivec2(x, y), ivec2(0), size - 1);
+      vec4 sampleValue = texelFetch(tReflection, at, 0);
+      vec2 w = 1.0 - abs(vec2(x, y) - fract(pos));
+      float weight = w.x * w.y * exp2(-abs(sampleValue.a - viewDepth) * 80.0 / max(1.0, viewDepth));
+      sum += sampleValue.rgb * weight;
+      total += weight;
+    }
+  }
+  return sum / max(total, 0.0001);
+}
+#endif
+
 void main() {
   vec4 src = texture2D(tDiffuse, vUv);
   vec4 effects = texture2D(tPostEffects, vUv);
+#ifdef ASHFOX_POST_SSR
+  if (src.a > 0.0) src.rgb += src.a * ashfoxSsrUpsample(vUv);
+#endif
   vec3 c = max(src.rgb, 0.0);
 #ifdef ASHFOX_POST_DOF
   c = ashfoxDofBlend(c, vUv);
@@ -91,5 +128,5 @@ void main() {
     c = mix(c, uwColor, clamp(uUnderwater, 0.0, 1.0));
 #endif
 
-  gl_FragColor = vec4(ashfoxLinearToSrgb(clamp(c, 0.0, 1.0)), src.a);
+  gl_FragColor = vec4(ashfoxLinearToSrgb(clamp(c, 0.0, 1.0)), 1.0);
 }

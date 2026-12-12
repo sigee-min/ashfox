@@ -14,6 +14,7 @@ import { SURFACE_TUNING } from '../spec/surface.ts';
 export type ShaderCoreDialect = 'glsl' | 'gdshader' | 'hlsl' | 'wgsl';
 
 export type ShaderCoreModule =
+  | 'ssr'
   | 'noise'
   | 'sky'
   | 'aerial'
@@ -27,6 +28,7 @@ export type ShaderCoreModule =
   | 'camera';
 
 const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[]>> = {
+  ssr: [],
   noise: [],
   sky: ['noise'],
   aerial: [],

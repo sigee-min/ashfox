@@ -16,8 +16,6 @@ uniform float uHasRippleMap;
 uniform sampler2D uRippleMap;
 uniform float uHasEnvMap;
 uniform sampler2D uEnvMap;
-uniform float uHasPlanarRefl;
-uniform sampler2D uPlanarReflMap;
 uniform float uHasSceneDepth;
 uniform sampler2D uSceneColorMap;
 uniform sampler2D uSceneDepthMap;
@@ -25,7 +23,6 @@ uniform mat4 uSceneProjectionInverse;
 uniform float uCameraNear;
 uniform float uCameraFar;
 uniform vec2 uResolution;
-uniform float uWaterY;
 uniform float uIsUnderwater;
 uniform float uHasDepth;
 uniform float uCameraSubterraneanFactor;
@@ -55,7 +52,6 @@ varying vec3 vCascade;
 varying float vViewZ;
 varying float vWaveCrest;
 varying float vMarine;
-varying vec4 vReflCoord;
 varying float vSkyAccess;
 varying float vSkyExposure;
 varying vec4 vAshfoxAerial;
@@ -584,17 +580,7 @@ void main() {
   vec3 R = reflect(-V, N);
   R.y = max(R.y, 0.03);
   vec3 envRefl = sampleEnvReflection(R, L);
-  float planarValid = (1.0 - smoothstep(ASHFOX_PLANAR_VALID_MIN_M, ASHFOX_PLANAR_VALID_MAX_M, abs(vWorldPos.y - uWaterY))) * (1.0 - fallMask) * reflAccess;
-  float planarW = 0.0;
   vec3 refl = envRefl * reflAccess;
-  if (uHasPlanarRefl > 0.5 && vReflCoord.w > 0.001 && planarValid > 0.005) {
-    vec2 pUv = vReflCoord.xy / vReflCoord.w + N.xz * ASHFOX_PLANAR_REFL_DISTORT;
-    vec2 inBounds = step(vec2(0.01), pUv) * step(pUv, vec2(0.99));
-    float edgeFade = smoothstep(0.0, 0.08, pUv.x) * smoothstep(1.0, 0.92, pUv.x) * smoothstep(0.0, 0.08, pUv.y) * smoothstep(1.0, 0.92, pUv.y);
-    vec3 pSample = texture2D(uPlanarReflMap, clamp(pUv, 0.002, 0.998)).rgb;
-    planarW = edgeFade * inBounds.x * inBounds.y * planarValid * 0.88;
-    refl = mix(envRefl, pSample, planarW) * reflAccess;
-  }
 
   float fresnel = ashfoxSchlickFresnel(dot(N, V), ASHFOX_FRESNEL_F0, ASHFOX_FRESNEL_MAX);
   float reflWeight = fresnel * reflAccess;
@@ -633,7 +619,12 @@ void main() {
     col = mix(col, vAshfoxAerial.rgb, vAshfoxAerial.a);
   }
 
-  gl_FragColor = vec4(softShoulderCap(col), alpha);
+  col = softShoulderCap(col);
+  if (uHasSceneDepth > 0.5) {
+    col = ashfoxWaterSceneComposite(col, texture2D(uSceneColorMap, screenUv).rgb, alpha);
+    alpha = ashfoxSsrReceiverWeight(ASHFOX_WATER_ROUGHNESS, N.y);
+  }
+  gl_FragColor = vec4(col, alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }

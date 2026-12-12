@@ -16,37 +16,25 @@ const testLookResolution = (): void => {
     weather: 'clear',
     wetness: 0,
     rain: 0,
-    reflections: 'off',
   });
   assert.deepEqual(resolveWorldObservationLook({ weather: 'rain' }), {
     weather: 'rain',
     wetness: WORLD_WEATHER_PRESETS.rain.precipIntensity,
     rain: WORLD_WEATHER_PRESETS.rain.precipIntensity,
-    reflections: 'puddle_env',
   });
   assert.deepEqual(
     resolveWorldObservationLook({
       weather: 'clear',
       wetness: 0.5,
       rain: 0,
-      reflections: 'off',
     }),
-    { weather: 'clear', wetness: 0.5, rain: 0, reflections: 'off' },
+    { weather: 'clear', wetness: 0.5, rain: 0 },
   );
   assert.deepEqual(resolveWorldObservationLook({ weather: 'snowstorm' }), {
     weather: 'snowstorm',
     wetness: 0,
     rain: 0,
-    reflections: 'off',
   });
-  assert.throws(
-    () => resolveWorldObservationLook({ wetness: 1, reflections: 'ssr' }),
-    /does not support reflections = "ssr"/,
-  );
-  assert.throws(
-    () => resolveWorldObservationLook({ weather: 'rain', wetness: 0, reflections: 'puddle_env' }),
-    /requires positive wetness/,
-  );
 };
 
 const testWeatherValidation = (): void => {
@@ -57,14 +45,12 @@ const testWeatherValidation = (): void => {
       weather: 'rain',
       wetness: 0.6,
       rain: 0.8,
-      reflections: 'puddle_env',
     }),
   );
   const topRejectCases: readonly Partial<ViewOptions>[] = [
     { weather: 'rain' },
     { wetness: 0.4 },
     { rain: 0.5 },
-    { reflections: 'off' },
   ];
   for (const overrides of topRejectCases) {
     assert.throws(
@@ -100,11 +86,7 @@ const rejectSingleView = (worldPath: string, view: string, diagnostic: RegExp): 
 };
 
 const rejectViews = (worldPath: string): void => {
-  const cases = [
-    ['top_rain', /does not support weather, wetness, rain, or reflections/],
-    ['wet_ssr', /does not support reflections = "ssr"/],
-    ['dry_puddle', /requires positive wetness/],
-  ] as const;
+  const cases = [['top_rain', /does not support weather, wetness, or rain/]] as const;
   const out = path.join(path.dirname(worldPath), 'views');
   const viewArgs = cases.flatMap(([view]) => ['--view', view]);
   const result = runCli('render', worldPath, ...viewArgs, '--output', out);
@@ -114,10 +96,7 @@ const rejectViews = (worldPath: string): void => {
   assert.match(reply.error.message, cases[0][1]);
   assert.ok(!fs.existsSync(out), 'invalid weather batch must not emit a partial frame');
 
-  // The batch stops at `top_rain`; verify each remaining invalid view through a single-view CLI
-  // invocation so exit code, diagnostic, and no-output guarantees are checked end-to-end.
-  rejectSingleView(worldPath, 'wet_ssr', cases[1][1]);
-  rejectSingleView(worldPath, 'dry_puddle', cases[2][1]);
+  rejectSingleView(worldPath, 'top_rain', cases[0][1]);
 };
 
 const runTests = async (): Promise<void> => {

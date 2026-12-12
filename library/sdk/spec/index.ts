@@ -66,7 +66,6 @@ export {
   type PointShadowFaceJob,
 } from './pointShadows.ts';
 export {
-  ASHFOX_REFL_DETAIL_LAYER,
   ASHFOX_WATER_COMPOSITE_LAYER,
   WATER_BODY_KINDS,
   WATER_FOAM_STYLES,
@@ -87,11 +86,9 @@ export {
   WetnessController,
   normalizeWetnessState,
   queryChunkOccluderTop,
-  reflectionTierIndex,
   stepWetnessState,
   weatherRainTarget,
   weatherSnowTarget,
-  type AshfoxReflectionTier,
   type AshfoxWetnessState,
   type WetnessDynamicsSpec,
   type WetnessTuningSpec,

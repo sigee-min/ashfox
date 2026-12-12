@@ -47,7 +47,6 @@ export {
 } from '../export/targets/gltf/world/worldManifest';
 
 export {
-  ASHFOX_REFL_DETAIL_LAYER,
   ASHFOX_WATER_COMPOSITE_LAYER,
   DEFAULT_ASHFOX_SETTINGS,
   WORLD_ATMO_TUNING,
@@ -63,16 +62,12 @@ export {
   type WorldAtmoStateInput,
 } from '../../../../library/sdk/three/core/worldAtmoMath';
 export {
-  ASHFOX_POM_ENABLE_UNIFORM,
   MAX_ASHFOX_EMISSIVE_LAYERS,
-  applyObliqueClipToProjArray,
-  computeReflectedCameraPose,
   computeUnderwaterBlend,
   packTerrainEmissiveUniforms,
   sliceAtlasToArrayBuffer,
   type AshfoxTerrainArrayMeta,
   type AshfoxTerrainEmissiveLayer,
-  type PlanarReflPose,
 } from '../../../../library/sdk/three/core/worldWaterMath';
 
 export {

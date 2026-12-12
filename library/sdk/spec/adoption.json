@@ -1,8 +1,30 @@
 {
   "description": "Staged adoption manifest for check:sdk-parity: spec symbols each engine SDK has not adopted yet. Remove entries as Phases adopt them; the gate fails on stale entries.",
   "stagedEmitterConstants": {
-    "unity": { "issue": 696, "prefix": "STAGED_UNITY_POST_" },
-    "godot": { "issue": 697, "prefix": "STAGED_GODOT_POST_" }
+    "unity": [
+      {
+        "issue": 696,
+        "prefix": "STAGED_UNITY_POST_"
+      },
+      {
+        "issue": 1177,
+        "prefix": "STAGED_UNITY_PLANAR_"
+      },
+      {
+        "issue": 1177,
+        "prefix": "STAGED_PLANAR"
+      }
+    ],
+    "godot": [
+      {
+        "issue": 697,
+        "prefix": "STAGED_GODOT_POST_"
+      },
+      {
+        "issue": 1178,
+        "prefix": "STAGED_PLANAR"
+      }
+    ]
   },
   "pending": {
     "three": {
@@ -45,7 +67,6 @@
         "flowAcrossFreq",
         "streakAlongFreq",
         "streakAcrossFreq",
-        "planarPlaneToleranceM",
         "cascadeThicknessM",
         "boilApronMeters"
       ],
@@ -154,10 +175,8 @@
         "fallStreakWeight",
         "peakFoamOpacity",
         "foamAlphaBoostMax",
-        "planarPlaneToleranceM",
         "cascadeThicknessM",
-        "boilApronMeters",
-        "planarClipBiasM"
+        "boilApronMeters"
       ],
       "volumetric": ["anisotropy", "extinctionScale", "jitterSequenceLength", "haloRadiusMaxM"],
       "look": [
@@ -168,6 +187,10 @@
         "pomSteps",
         "pomShadowSteps",
         "cloudLayers",
+        "ssrScale",
+        "ssrHizLevels",
+        "ssrMaxIterations",
+        "ssrRefineSteps",
         "gtaoScale",
         "volumetricScale",
         "volumetricSteps",
@@ -330,7 +353,6 @@
         "fallStreakWeight",
         "peakFoamOpacity",
         "foamAlphaBoostMax",
-        "planarPlaneToleranceM",
         "cascadeThicknessM",
         "boilApronMeters",
         "pomFadeStartM"
@@ -344,6 +366,10 @@
         "pomSteps",
         "pomShadowSteps",
         "cloudLayers",
+        "ssrScale",
+        "ssrHizLevels",
+        "ssrMaxIterations",
+        "ssrRefineSteps",
         "gtaoScale",
         "volumetricScale",
         "volumetricSteps",
