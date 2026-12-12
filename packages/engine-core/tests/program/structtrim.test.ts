@@ -366,7 +366,7 @@ structure spaced {
       emitBox: () => 1,
       emitStrut: () => 0,
     });
-    assert.equal(boxes, 15 * count);
+    assert.equal(boxes, 12 * count);
     assert.equal(reads, 2 * count);
     const first = tracked[0]!;
     const adjacent = { ...tracked[1]!, from: [5, 0, 1], to: [9, 4, 5] } as const;
@@ -540,7 +540,8 @@ for (const n of [4, 8]) {
 
 const baseProbe = (n: number, offset = 0, hole = false, oct = false) => {
   const grid = bareGrid([n + offset, 2, n], ['minecraft:stone']);
-  grid.voxels.fill(1);
+  for (let z = 0; z < n; z++)
+    grid.voxels.fill(1, z * (n + offset) + offset, (z + 1) * (n + offset));
   if (hole) grid.voxels[Math.floor((n * n) / 2)] = 0;
   if (oct) for (const i of [0, n - 1, n * n - n, n * n - 1]) grid.voxels[i] = 0;
   const room = {
@@ -563,6 +564,27 @@ for (const [n, hole, oct] of [
   for (const dir of CARDINALS)
     for (const row of exposedBaseRows(grid, grid.rooms[0]!, dir).values()) visits += row.size;
   assert.equal(visits, n * 4 + (hole ? 4 : 0));
+}
+
+for (const offset of [0, 1]) {
+  const { t, boxes } = baseProbe(5, offset);
+  assert.equal(emitPlinthCourses(t), 12);
+  const d = t.profile.slots.plinth.depth;
+  const spans = boxes
+    .filter((b) => b.from[1] === 0 && b.to[1] === t.profile.slots.plinth.height)
+    .map(({ p, from, to }) => [p[0] - offset, p[2], from[0], from[2], to[0], to[2]].join(','))
+    .sort();
+  assert.deepEqual(
+    spans,
+    [
+      [0, 0, 0, -d, 80, 0],
+      [0, 4, 0, 16, 80, 16 + d],
+      [0, 0, -d, -d, 0, 80 + d],
+      [4, 0, 16, -d, 16 + d, 80 + d],
+    ]
+      .map((a) => a.join(','))
+      .sort(),
+  );
 }
 
 const main = async (): Promise<void> => {
