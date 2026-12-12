@@ -94,6 +94,34 @@ derived `scripts/config/prettier.config.js`. Run
 `git config blame.ignoreRevsFile .git-blame-ignore-revs` to skip formatting
 commits in `git blame`.
 
+## Replaying CI
+
+Run `node scripts/quality/ciPlan.test.mjs` for discovery, revision, cache,
+timeout and compiled product fixtures. To reproduce selection from the repository
+root, set `ASHFOX_CI_BASE_SHA` to the base commit and run
+`node scripts/quality/ciPlan.mjs`. Inspect `.cache/ci-plan/test-plan.json`
+for scope, fallback reasons, assigned units and exclusions. Setting
+`GITHUB_EVENT_NAME=schedule` plans the complete inventory. Compare the moved
+trees with `ASHFOX_COMMIT_BASE=$(git rev-parse origin/main) node scripts/quality/manifest/inventory.js`.
+
+The revision and module graph feed `ciPlan.mjs`. Its discovery, tier and
+assignment modules replace the monolithic shard planner. Static checks,
+project caches, product validation and test execution read the same
+revision-bound plan. Only the current main push can publish cache entries
+and merged timing samples. Quality assembles trace slices on instrumented
+pull requests. Preview runs separately and retains its own trust boundary.
+
+Register each new unit in `scripts/config/ci-tiers.json` and seed its time in
+`scripts/config/ci-test-timings.json`. Each Nightly-only unit needs a standard
+test exercising the same assertion. Scheduled discovery runs both tiers plus
+the full product and browser checks. Standard deadlines use 9 seconds for
+seeds up to 1 second, 45 seconds through 10 seconds and 120 seconds beyond.
+Site and documentation contracts each have 9 seconds. Each product command
+has 120 seconds. Shard estimates use pooled timings, exclusive captures,
+delivery work and an allowance for one cold outlier. Five minutes of each
+job timeout cover setup and transfers. Use observed workflow and artifact
+timings for end-to-end comparisons.
+
 ## Pull request workflow
 
 Changes to `main` land through scoped pull requests rather than direct commits:
