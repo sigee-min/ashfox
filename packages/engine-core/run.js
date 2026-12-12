@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { register } = require('../../scripts/tests/tsRegister');
 const { discoverTests, parseShardSpec, selectTests } = require('../../scripts/tests/discovery');
+const { prepareFixtureCompilerHash } = require('../../scripts/tests/fixtureCompiler');
 const { runParallelPool } = require('../../scripts/tests/pool');
 const { createTimingRecorder, poolSize, timingWeight } = require('../../scripts/tests/unitTimings');
 
@@ -210,6 +211,7 @@ const main = async () => {
     return;
   }
   assertRegisteredAsync(selected);
+  prepareFixtureCompilerHash();
   // One pool per runner sized to the CPUs; `--jobs 1` is the in-process debugging mode.
   const jobs = Math.min(options.jobs, selected.length);
   const recorder = createTimingRecorder('engine-core');

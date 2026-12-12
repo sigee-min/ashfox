@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { WORLD_PROP_IDS, type CompiledModel, type ModelPropBundle } from '../../src';
+import type { ModelPropBundle } from '../../src/export/targets/gltf/world/worldModelProp';
+import type { CompiledModel } from '../../src/model/compiled';
+import { WORLD_PROP_IDS } from '../../src/project/world/propIds';
 import { joinPackagePath } from '../../src/project/directory/closure';
 import { readDirectoryWorkspace } from '../../src/project/directory/read';
 import { compileDirectoryWorkspace } from './camera';

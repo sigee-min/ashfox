@@ -6,7 +6,7 @@ const path = require('node:path');
 const { fork } = require('node:child_process');
 const { register } = require('../../scripts/tests/tsRegister');
 const { discoverTests, parseShardSpec, selectTests } = require('../../scripts/tests/discovery');
-
+const { prepareFixtureCompilerHash } = require('../../scripts/tests/fixtureCompiler');
 const { runParallelPool } = require('../../scripts/tests/pool');
 const { createTimingRecorder, poolSize, timingWeight } = require('../../scripts/tests/unitTimings');
 
@@ -293,6 +293,7 @@ const main = async () => {
   // A capture group runs one capture file, so its unit is `<file>#<group>`.
   const recorder = createTimingRecorder('cli', group ? `#${group}` : '');
   if (tests.length > 0) {
+    prepareFixtureCompilerHash();
     await runParallelPool({
       tests,
       workerCount: options.jobs,

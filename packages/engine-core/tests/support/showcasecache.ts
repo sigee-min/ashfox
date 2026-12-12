@@ -9,59 +9,19 @@ import { loadStdLibsCached } from './stdlibs';
 import type { VfxRecipe } from '../../src/vfx/contract';
 import { deepFreeze } from '../../src/immutable';
 import { elaborateModelVariants } from '../../src/project/program/asset/variants';
-import { fixtureKey, sharedFixture } from './fixturecache';
+import { fixtureCompilerHash, fixtureKey, sharedFixture } from './fixturecache';
 import { DIRECTORY_CODEC } from './directorycodec';
 
 const repoRoot = (): string => path.resolve(__dirname, '../../../..');
-const CACHE_SCHEMA_VERSION = 'v3';
 
 export type DirectorySuccess = Extract<ReturnType<typeof compileDirectoryWorkspace>, { ok: true }>;
 
-let cachedCompilerHash: string | null = null;
 let cachedShowcaseInput: {
   readonly cfg: string;
   readonly files: readonly DirectoryFile[];
 } | null = null;
 let memoryCache: Map<string, DirectorySuccess> | null = null;
 const getMemoryCache = (): Map<string, DirectorySuccess> => (memoryCache ??= new Map());
-
-const hashDirectoryTree = (dir: string, relBase: string, hash: crypto.Hash): void => {
-  if (!fs.existsSync(dir)) return;
-  const entries = fs
-    .readdirSync(dir, { withFileTypes: true })
-    .sort((a, b) => a.name.localeCompare(b.name));
-  for (const entry of entries) {
-    if (entry.name === 'dist' || entry.name === 'node_modules') continue;
-    const rel = relBase ? `${relBase}/${entry.name}` : entry.name;
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      hashDirectoryTree(full, rel, hash);
-    } else if (entry.isFile() && /\.(?:[cm]?js|tsx?|ashfox)$/.test(entry.name)) {
-      hash.update(rel);
-      hash.update('\0');
-      hash.update(fs.readFileSync(full));
-      hash.update('\0');
-    }
-  }
-};
-
-export const getCompilerSourceHash = (): string => {
-  if (cachedCompilerHash) return cachedCompilerHash;
-  const hash = crypto.createHash('sha256');
-  hash.update(CACHE_SCHEMA_VERSION);
-  hash.update('\0');
-  const root = repoRoot();
-  for (const rel of [
-    'packages/engine-core/src',
-    'packages/audio-core/src',
-    'packages/internal-contracts/src',
-    'library/std',
-  ]) {
-    hashDirectoryTree(path.join(root, rel), rel, hash);
-  }
-  cachedCompilerHash = hash.digest('hex');
-  return cachedCompilerHash;
-};
 
 export { loadStdLibsCached };
 
@@ -140,7 +100,7 @@ export const compileDirectoryDiskCached = (
 ): DirectorySuccess => {
   const key = fixtureKey({
     content: computeContentDigest(configText, files, stdLibs),
-    compiler: getCompilerSourceHash(),
+    compiler: fixtureCompilerHash(),
     flags: { compile: 'compileDirectoryWorkspace', settings: null },
   });
   const cache = getMemoryCache();

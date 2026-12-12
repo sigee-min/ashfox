@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   FIXTURE_CACHE_DIR_ENV,
+  fixtureCompilerHash,
   fixtureKey,
   sharedFixture,
   type FixtureCodec,
@@ -18,6 +19,13 @@ const JSON_CODEC: FixtureCodec<{ readonly n: number }> = {
   encode: (value) => Buffer.from(JSON.stringify(value)),
   decode: (bytes) => JSON.parse(bytes.toString('utf8')) as { readonly n: number },
 };
+
+// Both pooled workers and in-process runs inherit the runner's toolchain identity.
+if (process.env[FIXTURE_CACHE_DIR_ENV]) {
+  assert.match(fixtureCompilerHash(), /^[a-f0-9]{64}$/);
+} else {
+  assert.equal(fixtureCompilerHash(), 'process-local');
+}
 
 // Key scope: content, compiler and flags each change the key; flag order does not.
 const base = { content: 'c', compiler: 't', flags: { a: 1, b: [2] } } as const;
