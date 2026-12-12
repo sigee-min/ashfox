@@ -281,14 +281,19 @@ for (const conflict of ['model.bin', 'ashfox-lineage.json']) {
   });
   const png = createTextureCopy(document, Object.values(document.textures)[0]!);
   assert.equal(png.kind, 'owned-png');
-  let slices = 0;
+  let payloadReads = 0;
   const binary = (path: string): BinaryExportFile => {
     const data = new Uint8Array(256 * 1024);
-    data.slice = (start, end) => {
-      slices++;
-      return Uint8Array.prototype.slice.call(data, start, end);
+    return {
+      kind: 'binary',
+      role: 'buffer',
+      contentType: 'application/octet-stream',
+      path,
+      get data() {
+        payloadReads++;
+        return data;
+      },
     };
-    return { kind: 'binary', role: 'buffer', contentType: 'application/octet-stream', path, data };
   };
   const model = binary('model.bin');
   const extra = binary(conflict);
@@ -296,18 +301,17 @@ for (const conflict of ['model.bin', 'ashfox-lineage.json']) {
     () => assemble(document, [model, png, extra]),
     /Export content paths must be unique/u,
   );
-  assert.equal(slices, 0);
+  assert.equal(payloadReads, 0);
 
   let reads = 0;
-  const corrected = {
-    ...extra,
-    get path() {
+  const corrected = Object.defineProperty(extra, 'path', {
+    get() {
       return ++reads === 1 ? 'extra.bin' : conflict;
     },
-  };
+  });
   const retry = assemble(document, [model, png, corrected]);
   assert.equal(reads, 1);
-  assert.equal(slices, 2);
+  assert.equal(payloadReads, 2);
   assert.deepEqual(
     retry.lineage.files.map((file) => file.path),
     ['model.bin', png.path, 'extra.bin'],

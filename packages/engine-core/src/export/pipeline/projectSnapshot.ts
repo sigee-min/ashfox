@@ -1,5 +1,5 @@
 import { canonicalJsonString } from '../../canonicalJson';
-import { isOpenedAssetProject } from '../../commands/workspace/open';
+import { openedDocumentDigest } from '../../commands/workspace/open';
 import { isFullyFrozen } from '../../immutable';
 import type { ProjectDocument } from '../../model';
 import { compileAssetWorkspaceEntry } from '../../compiler/program/asset/compile';
@@ -79,13 +79,26 @@ const validatedProjectSnapshot = (
   });
 };
 
-const sealedAuthoritySnapshot = (sealed: AssetProject): AssetProjectSnapshot =>
-  Object.freeze({
-    document: sealed.document,
-    build: sealed.build,
-    documentDigest: sha256Digest(canonicalJsonString(sealed.document)),
-    buildDigest: sha256Digest(canonicalJsonString(sealed.build)),
+const openedProjectSnapshot = (
+  project: AssetProject,
+  documentDigest: string,
+  cached: AssetProjectSnapshot | undefined,
+): AssetProjectSnapshot => {
+  const immutable = isFullyFrozen(project);
+  if (immutable && cached) return cached;
+  const document = immutable ? project.document : copyDocument(project);
+  if (!immutable && sha256Digest(canonicalJsonString(document)) !== documentDigest) {
+    throw new TypeError('Asset project workspace, entry, and document do not agree.');
+  }
+  if (cached && sha256Digest(canonicalJsonString(cached.document)) === documentDigest)
+    return cached;
+  return Object.freeze({
+    document,
+    build: project.build,
+    documentDigest,
+    buildDigest: sha256Digest(canonicalJsonString(project.build)),
   });
+};
 
 /** Copies the exact runtime project authorities before export work begins. */
 export const snapshotAssetProject = (project: AssetProject): AssetProjectSnapshot => {
@@ -93,12 +106,16 @@ export const snapshotAssetProject = (project: AssetProject): AssetProjectSnapsho
     throw new TypeError('Asset export requires one project authority.');
   }
   const cached = projectSnapshots.get(project);
-  const opened = isOpenedAssetProject(project);
-  if (cached && (!opened || isFullyFrozen(project))) return cached;
-  const immutable = opened ? isFullyFrozen(project) : hasImmutableAuthority(project);
-  const snapshot =
-    opened && immutable ? sealedAuthoritySnapshot(project) : copyProjectSnapshot(project, cached);
-  if (opened || immutable) projectSnapshots.set(project, snapshot);
+  const digest = openedDocumentDigest(project);
+  if (digest !== undefined) {
+    const snapshot = openedProjectSnapshot(project, digest, cached);
+    projectSnapshots.set(project, snapshot);
+    return snapshot;
+  }
+  if (cached) return cached;
+  const immutable = hasImmutableAuthority(project);
+  const snapshot = copyProjectSnapshot(project);
+  if (immutable) projectSnapshots.set(project, snapshot);
   return snapshot;
 };
 
@@ -116,28 +133,18 @@ const hasImmutableAuthority = (project: AssetProject): boolean => {
   return ownAuthority && isImmutableData(project);
 };
 
-const copyProjectSnapshot = (
-  project: AssetProject,
-  cached: AssetProjectSnapshot | undefined,
-): AssetProjectSnapshot => {
+const copyDocument = (project: AssetProject): ProjectDocument =>
+  snapshotSealedDocument(
+    project.document,
+    'project.document',
+    'Project export document snapshot failed.',
+  );
+
+const copyProjectSnapshot = (project: AssetProject): AssetProjectSnapshot => {
   const build = snapshotExportData(
     project.build,
     'project.build',
     'Asset build identity snapshot failed.',
   );
-  const document = snapshotSealedDocument(
-    project.document,
-    'project.document',
-    'Project export document snapshot failed.',
-  );
-  // Preserve PNG cache identity only while both detached copies match the validated digest.
-  // A consumer can also write through a native view in the previous snapshot.
-  if (
-    cached &&
-    sha256Digest(canonicalJsonString(document)) === cached.documentDigest &&
-    sha256Digest(canonicalJsonString(cached.document)) === cached.documentDigest
-  ) {
-    return cached;
-  }
-  return validatedProjectSnapshot(project, document, build);
+  return validatedProjectSnapshot(project, copyDocument(project), build);
 };

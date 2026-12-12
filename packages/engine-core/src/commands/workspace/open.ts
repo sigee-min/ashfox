@@ -11,6 +11,8 @@ import {
 } from '../../compiler/directory/models';
 import type { CompiledModel } from '../../model/compiled';
 import { compileAssetWorkspaceEntryFromSnapshot } from '../../compiler/program/asset/compile';
+import { canonicalJsonString } from '../../canonicalJson';
+import { sha256Digest } from '../../provenance/digest';
 import { deepFreeze } from '../../immutable';
 import { compiledModelToProjectDocument } from '../../project/create';
 import { validateProjectDocument } from '../../validation/project/validate';
@@ -38,9 +40,10 @@ type OpenAssetProjectResult =
 
 const identityKeys = new Set(['id', 'revision', 'createdAt']);
 const identityKeysWithUpdate = new Set([...identityKeys, 'updatedAt']);
-const openedProjects = new WeakSet<AssetProject>();
+const openedProjects = new WeakMap<AssetProject, string>();
 
-export const isOpenedAssetProject = (project: AssetProject): boolean => openedProjects.has(project);
+export const openedDocumentDigest = (project: AssetProject): string | undefined =>
+  openedProjects.get(project);
 
 const rootSourceRef = (
   workspace: AuthoredAssetWorkspace,
@@ -70,7 +73,8 @@ const documentValidationDiagnostics = (
 
 const sealOpenedAssetProject = (project: AssetProject): OpenAssetProjectResult => {
   const result = deepFreeze({ ok: true as const, project });
-  openedProjects.add(project);
+  // Bind mutable native pixel views to their validated contents before publication.
+  openedProjects.set(project, sha256Digest(canonicalJsonString(project.document)));
   return result;
 };
 
