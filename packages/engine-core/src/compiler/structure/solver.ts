@@ -226,6 +226,18 @@ const resolveConnectionState = (
   return formatBlockState({ name: entry.name, properties: { ...properties, up } });
 };
 
+type SolverShape = 'stair' | ConnectionShape;
+
+const solverShape = (entry: SolverPaletteEntry | null): SolverShape | null => {
+  if (!entry) return null;
+  const { shape } = entry.descriptor;
+  if (shape === 'stair') {
+    const current = entry.properties.shape;
+    return current && current !== 'straight' ? null : shape;
+  }
+  return shape === 'fence' || shape === 'wall' || shape === 'pane' ? shape : null;
+};
+
 const resolvePostVoxelState = (
   voxels: Int32Array,
   palette: readonly (SolverPaletteEntry | null)[],
@@ -234,11 +246,9 @@ const resolvePostVoxelState = (
   y: number,
   z: number,
   entry: SolverPaletteEntry,
-): string | null => {
-  const { shape } = entry.descriptor;
+  shape: SolverShape,
+): string => {
   if (shape === 'stair') {
-    const curShape = entry.properties.shape;
-    if (curShape && curShape !== 'straight') return null;
     const stairShape = resolveStairShape(voxels, palette, size, x, y, z, entry.facing, entry.half);
     return formatBlockState({
       name: entry.name,
@@ -250,9 +260,7 @@ const resolvePostVoxelState = (
       },
     });
   }
-  return shape === 'fence' || shape === 'wall' || shape === 'pane'
-    ? resolveConnectionState(voxels, palette, size, x, y, z, entry, shape)
-    : null;
+  return resolveConnectionState(voxels, palette, size, x, y, z, entry, shape);
 };
 
 export const solveBlockConnections = (
@@ -261,9 +269,10 @@ export const solveBlockConnections = (
   stateToIdx: Map<string, number>,
   size: IntVec3,
 ): void => {
+  const palette = buildPaletteTable(states);
+  if (!palette.some(solverShape)) return;
   const [w, _h, d] = size;
   const origVoxels = voxels.slice();
-  const palette = buildPaletteTable(states);
   const ensureIdx = (s: string): number => {
     const existing = stateToIdx.get(s);
     if (existing !== undefined) return existing;
@@ -275,12 +284,13 @@ export const solveBlockConnections = (
   for (let idx = 0; idx < origVoxels.length; idx += 1) {
     const v = origVoxels[idx]!;
     const entry = v > 0 ? palette[v]! : null;
-    if (!entry) continue;
+    const shape = solverShape(entry);
+    if (!entry || !shape) continue;
     const x = idx % w;
     const z = Math.floor(idx / w) % d;
     const y = Math.floor(idx / (w * d));
-    const next = resolvePostVoxelState(origVoxels, palette, size, x, y, z, entry);
-    if (next) voxels[idx] = ensureIdx(next);
+    const next = resolvePostVoxelState(origVoxels, palette, size, x, y, z, entry, shape);
+    voxels[idx] = ensureIdx(next);
   }
 };
 

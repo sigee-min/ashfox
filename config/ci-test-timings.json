@@ -194,6 +194,7 @@
       "packages/engine-core/tests/program/collider.test.ts": 60,
       "packages/engine-core/tests/program/collidermerge.test.ts": 508,
       "packages/engine-core/tests/program/collideropt.test.ts": 4362,
+      "packages/engine-core/tests/program/connections.test.ts": 50,
       "packages/engine-core/tests/program/cragfracture.test.ts": 2908,
       "packages/engine-core/tests/program/crc32.test.ts": 3,
       "packages/engine-core/tests/program/crossdesign.test.ts": 560,
