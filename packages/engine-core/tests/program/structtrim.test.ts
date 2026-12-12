@@ -7,6 +7,12 @@ import {
 import { cacheBlockState } from '../../src/compiler/structure/mesh/faceTexture';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { isKnownTile } from '../../src/compiler/structure/tiles/tileSemantics';
+import { isInteriorRoomAirCell } from '../../src/compiler/structure/interior/roomMask';
+import {
+  isInsideEnclosedRoom,
+  isNearEnclosedRoom,
+} from '../../src/compiler/structure/weather/vertexWeather';
+import { emitPlinthCourses } from '../../src/compiler/structure/trim/trimPlinth';
 import { emitArchitecturalTrims } from '../../src/compiler/structure/trim/trim';
 import { resolveTrimProfile } from '../../src/compiler/structure/trim/trimProfile';
 import type { TrimArchKind } from '../../src/compiler/structure/trim/trimSlotPresets';
@@ -204,7 +210,58 @@ const testGothicTrim = async (): Promise<void> => {
   await validateGlb(gothic, 'gothic_craft');
 };
 
+const testRoomProbes = (): void => {
+  for (const count of [4, 8]) {
+    const rooms = Array.from(
+      { length: count },
+      (_, i) =>
+        `room r${i} { from = (${1 + 7 * i}b, 1b); size = (5b, 5b); kind = living;
+        plinth = stone; wall = stone; floor = stone; ceiling = stone; }`,
+    );
+    const product = compileOne(`ashfox 1
+structure spaced {
+  density = 2; seed = 42; size = (${7 * count}b, 7b, 7b);
+  palette { stone = "minecraft:stone_bricks"; }
+  floor ground { y = 0b; height = 4b; ${rooms.join(' ')} }
+}`);
+    let reads = 0;
+    const tracked = product.grid.rooms.map((room) => ({
+      ...room,
+      get enclosed() {
+        reads++;
+        return room.enclosed;
+      },
+    }));
+    const grid = { ...product.grid, rooms: tracked };
+    const descriptors = grid.states.map(describeBlockState);
+    const parsedStates = grid.states.map(cacheBlockState);
+    const boxes = emitPlinthCourses({
+      ctx: { grid, descriptors, parsedStates, maxY: 2 },
+      profile: resolveTrimProfile('medieval'),
+      emitBox: () => 1,
+      emitStrut: () => 0,
+    });
+    assert.equal(boxes, 15 * count);
+    assert.equal(reads, 2 * count);
+    const first = tracked[0]!;
+    const adjacent = { ...tracked[1]!, from: [5, 0, 1], to: [9, 4, 5] } as const;
+    const shared = { ...grid, rooms: [first, adjacent] };
+    assert.ok(isInteriorRoomAirCell(shared, 4, 2, 3));
+    assert.ok(isInteriorRoomAirCell(shared, 6, 2, 3));
+    assert.equal(isInteriorRoomAirCell(shared, 5, 2, 3), false);
+    assert.ok(isInsideEnclosedRoom(shared, 5, 2, 3));
+    assert.equal(isInteriorRoomAirCell(shared, 3, 0, 3), false);
+    assert.equal(isInteriorRoomAirCell(shared, 3, 4, 3), false);
+    assert.ok(isNearEnclosedRoom(shared, 0, 2, 3));
+    assert.equal(isInsideEnclosedRoom(shared, 0, 2, 3), false);
+    assert.equal(isInteriorRoomAirCell(shared, -1, 2, 3), false);
+    const open = { ...grid, rooms: [{ ...first, enclosed: false }] };
+    assert.equal(isInteriorRoomAirCell(open, 3, 2, 3), false);
+  }
+};
+
 const main = async (): Promise<void> => {
+  testRoomProbes();
   testAllTwelveCraftSlotProfiles();
   await testRusticTrim();
   await testModernTrim();
