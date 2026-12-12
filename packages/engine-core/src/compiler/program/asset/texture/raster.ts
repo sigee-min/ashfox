@@ -330,11 +330,9 @@ export const gridDetails = (
   owner: string,
   originX: number,
   originY: number,
-  path: string,
-  span: SourceSpan,
-  issue: AssetTextureIssue,
-): readonly TextureCanvasDetail[] | null => {
-  const result: TextureCanvasDetail[] = [];
+  emit: EmitDetail,
+): boolean => {
+  let ordinal = 0;
   const colorCache = new Array<string | undefined>(grid.roles.length * 5);
   for (let row = 0; row < grid.height; row += 1) {
     let column = 0;
@@ -354,30 +352,25 @@ export const gridDetails = (
         grid.tones[rowBase + end] === tone
       )
         end += 1;
-      if (result.length >= PRESERVE_RASTER_MAX_DETAILS) {
-        issue(
-          path,
-          span,
-          'asset.texture-budget',
-          'Texture paint exceeds the bounded detail budget.',
-        );
-        return null;
-      }
-      result.push(
-        Object.freeze({
-          id: owner + ':paint:' + result.length,
-          color: cachedToneColor(grid, colorCache, selected, tone as PaintTone),
-          alpha: 255,
-          x: originX + column,
-          y: originY + row,
-          width: end - column,
-          height: 1,
-        }),
-      );
+      if (
+        !emit(
+          Object.freeze({
+            id: owner + ':paint:' + ordinal,
+            color: cachedToneColor(grid, colorCache, selected, tone as PaintTone),
+            alpha: 255,
+            x: originX + column,
+            y: originY + row,
+            width: end - column,
+            height: 1,
+          }),
+        )
+      )
+        return false;
+      ordinal += 1;
       column = end;
     }
   }
-  return Object.freeze(result);
+  return true;
 };
 
 export const maskFor = (
@@ -388,25 +381,32 @@ export const maskFor = (
   bits: string,
 ): TextureAlphaMask => Object.freeze({ id, x: origin[0], y: origin[1], width, height, bits });
 
-export const detailBudgetAllows = (
-  details: readonly TextureCanvasDetail[],
-  masks: readonly TextureAlphaMask[],
-  path: string,
-  span: SourceSpan,
-  issue: AssetTextureIssue,
-): boolean => {
-  if (
-    details.length > PRESERVE_RASTER_MAX_DETAILS ||
-    masks.length > PRESERVE_RASTER_MAX_DETAILS ||
-    details.length + masks.length > PRESERVE_RASTER_MAX_TOTAL_DETAILS
-  ) {
-    issue(
-      path,
-      span,
-      'asset.texture-budget',
-      'Texture raster layers exceed the bounded detail budget.',
-    );
-    return false;
-  }
-  return true;
+export type EmitDetail = (detail: TextureCanvasDetail) => boolean;
+
+export interface AtlasLayers {
+  readonly details: readonly TextureCanvasDetail[];
+  readonly masks: readonly TextureAlphaMask[];
+  readonly emitDetail: EmitDetail;
+  readonly emitMask: (mask: TextureAlphaMask) => boolean;
+}
+
+/** Only final runs consume capacity. A curvature split replaces its source run. */
+export const createAtlasLayers = (): AtlasLayers => {
+  const details: TextureCanvasDetail[] = [];
+  const masks: TextureAlphaMask[] = [];
+  const append = <T>(layer: T[], value: T): boolean => {
+    if (
+      layer.length >= PRESERVE_RASTER_MAX_DETAILS ||
+      details.length + masks.length >= PRESERVE_RASTER_MAX_TOTAL_DETAILS
+    )
+      return false;
+    layer.push(value);
+    return true;
+  };
+  return {
+    details,
+    masks,
+    emitDetail: (detail) => append(details, detail),
+    emitMask: (mask) => append(masks, mask),
+  };
 };

@@ -142,6 +142,7 @@
       "packages/engine-core/tests/program/ashfox1.test.ts": 41,
       "packages/engine-core/tests/program/asset/anchors.test.ts": 528,
       "packages/engine-core/tests/program/asset/armorslots.test.ts": 1967,
+      "packages/engine-core/tests/program/asset/atlasbudget.test.ts": 450,
       "packages/engine-core/tests/program/asset/atlaslimit.test.ts": 134,
       "packages/engine-core/tests/program/asset/autoatlas.test.ts": 87,
       "packages/engine-core/tests/program/asset/bentao.test.ts": 17,

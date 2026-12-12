@@ -10,7 +10,7 @@ import {
 } from '../../../../textures/curvature';
 import { computeBentAoForChart } from './ao';
 import type { PreparedChart } from './chart';
-import { buildGutterAlphaMasks, extrudeOpaqueChartEdgeDetails, isCutoutChart } from './bleed';
+import { emitGutterAlphaMasks, extrudeOpaqueChartEdgeDetails, isCutoutChart } from './bleed';
 import type { AssetTextureChartPlan } from './contract';
 import type { TextureExpressionContext } from './expressions';
 import { applyGrainModes, applyVoxelTone } from './grain';
@@ -18,7 +18,8 @@ import { synthesizeAtlasPbr, type ChartPbrGridEntry } from './pbr';
 import type { PreparedTexture } from './prepare';
 import {
   applyAoToGrid,
-  detailBudgetAllows,
+  type AtlasLayers,
+  type EmitDetail,
   gridDetails,
   type PaintGrid,
   type TextureRegion,
@@ -30,6 +31,7 @@ import type { ChartAuthoringTelemetry, GrainMode } from '../../../../model/telem
 import { applyPainterlyTone } from './tone';
 
 export interface ComposeContext {
+  readonly layers: AtlasLayers;
   readonly surfaceKey: string;
   readonly prepared: PreparedTexture;
   readonly context: TextureExpressionContext;
@@ -105,8 +107,8 @@ const splitDetailWithCurvature = (
   grid: PaintGrid,
   curvature: ChartCurvatureMask,
   edgeWear: number,
-  out: TextureCanvasDetail[],
-): void => {
+  emit: EmitDetail,
+): boolean => {
   const lx0 = detail.x - origin[0];
   const ly = detail.y - origin[1];
   let runStart = 0;
@@ -125,20 +127,23 @@ const splitDetailWithCurvature = (
     if (dx === 0) {
       runColor = color;
     } else if (color !== runColor) {
-      out.push(
-        Object.freeze({
-          ...detail,
-          id: `${detail.id}:${runStart}`,
-          color: runColor,
-          x: detail.x + runStart,
-          width: dx - runStart,
-        }),
-      );
+      if (
+        !emit(
+          Object.freeze({
+            ...detail,
+            id: `${detail.id}:${runStart}`,
+            color: runColor,
+            x: detail.x + runStart,
+            width: dx - runStart,
+          }),
+        )
+      )
+        return false;
       runStart = dx;
       runColor = color;
     }
   }
-  out.push(
+  return emit(
     Object.freeze({
       ...detail,
       id: runStart === 0 ? detail.id : `${detail.id}:${runStart}`,
@@ -147,22 +152,6 @@ const splitDetailWithCurvature = (
       width: detail.width - runStart,
     }),
   );
-};
-
-const applyCurvatureToDetails = (
-  details: readonly TextureCanvasDetail[],
-  origin: readonly [number, number],
-  chartWidth: number,
-  grid: PaintGrid,
-  curvature: ChartCurvatureMask | undefined,
-  edgeWear: number,
-): readonly TextureCanvasDetail[] => {
-  if (edgeWear <= 0 || curvature === undefined) return details;
-  const out: TextureCanvasDetail[] = [];
-  for (const detail of details) {
-    splitDetailWithCurvature(detail, origin, chartWidth, grid, curvature, edgeWear, out);
-  }
-  return Object.freeze(out);
 };
 
 const buildChartCurvature = (
@@ -199,21 +188,9 @@ const composeChartDetailsAndMask = (
   grid: PaintGrid,
   compose: ComposeContext,
   owner: string,
-): Readonly<{
-  readonly details: readonly TextureCanvasDetail[];
-  readonly masks: readonly TextureAlphaMask[];
-  readonly curvature: ChartCurvatureMask | undefined;
-}> | null => {
-  const rawDetails = gridDetails(
-    grid,
-    owner,
-    chart.origin[0],
-    chart.origin[1],
-    compose.report.path,
-    chart.chart.span,
-    propertyIssue(compose.report),
-  );
-  if (rawDetails === null) return null;
+): ChartCurvatureMask | undefined | null => {
+  const { layers, prepared } = compose;
+  const start = layers.details.length;
   const chartKey = `${compose.surfaceKey}\u0000${chart.chart.id}`;
   const curvature = buildChartCurvature(
     chartKey,
@@ -222,32 +199,44 @@ const composeChartDetailsAndMask = (
     compose.scene,
     compose.prepared.renderMode,
   );
-  const curvedDetails = applyCurvatureToDetails(
-    rawDetails,
-    chart.origin,
-    chart.abiWidth,
-    grid,
-    curvature,
-    chart.pbr.edgeWear,
-  );
-  const cutout = isCutoutChart(chart, compose.prepared.backgroundAlpha);
-  const details = cutout
-    ? curvedDetails
-    : extrudeOpaqueChartEdgeDetails(
-        curvedDetails,
-        chart,
-        compose.prepared.width,
-        compose.prepared.height,
-        owner,
-      );
-  const masks = buildGutterAlphaMasks(
+  const wear = chart.pbr.edgeWear;
+  const emit: EmitDetail =
+    curvature && wear > 0
+      ? (detail) =>
+          splitDetailWithCurvature(
+            detail,
+            chart.origin,
+            chart.abiWidth,
+            grid,
+            curvature,
+            wear,
+            layers.emitDetail,
+          )
+      : layers.emitDetail;
+  if (!gridDetails(grid, owner, chart.origin[0], chart.origin[1], emit)) return null;
+  if (
+    !isCutoutChart(chart, prepared.backgroundAlpha) &&
+    !extrudeOpaqueChartEdgeDetails(
+      layers.details,
+      start,
+      chart,
+      prepared.width,
+      prepared.height,
+      owner,
+      layers.emitDetail,
+    )
+  )
+    return null;
+  return emitGutterAlphaMasks(
     `${owner}:coverage`,
     chart,
-    compose.prepared.width,
-    compose.prepared.height,
-    compose.prepared.backgroundAlpha,
-  );
-  return { details, masks, curvature };
+    prepared.width,
+    prepared.height,
+    prepared.backgroundAlpha,
+    layers.emitMask,
+  )
+    ? curvature
+    : null;
 };
 
 /** Apply coverage, pre-grain telemetry snapshot, tone/grain passes, curvature, details, mask, and PBR grid. */
@@ -260,8 +249,6 @@ export const finalizeChartResult = (
   compose: ComposeContext,
   owner: string,
 ): Readonly<{
-  readonly details: readonly TextureCanvasDetail[];
-  readonly masks: readonly TextureAlphaMask[];
   readonly telemetry: ChartAuthoringTelemetry;
   readonly pbrGrid: ChartPbrGridEntry;
 }> | null => {
@@ -279,11 +266,16 @@ export const finalizeChartResult = (
   const hasRelief = hasChartReliefSignal(chart, grid);
   const seed = applyToneAndGrain(grid, chart, modeFor, compose, owner);
   if (seed === null) return null;
-  const composed = composeChartDetailsAndMask(chart, grid, compose, owner);
-  if (composed === null) return null;
+  const curvature = composeChartDetailsAndMask(chart, grid, compose, owner);
+  if (curvature === null) {
+    compose.report.report(
+      chart.chart.span,
+      'asset.texture-budget',
+      'Texture raster layers exceed the bounded detail budget.',
+    );
+    return null;
+  }
   return Object.freeze({
-    details: composed.details,
-    masks: composed.masks,
     telemetry,
     pbrGrid: {
       origin: chart.origin,
@@ -298,12 +290,12 @@ export const finalizeChartResult = (
       hasRelief,
       autoPacked: chart.autoPacked,
       isCutout: isCutoutChart(chart, compose.prepared.backgroundAlpha),
-      ...(composed.curvature ? { curvature: composed.curvature } : {}),
+      ...(curvature ? { curvature } : {}),
     },
   });
 };
 
-/** Enforce detail budget and synthesize the atlas PBR material output. */
+/** Synthesize the atlas PBR material output. */
 export const finalizeAtlasOutput = (
   prepared: PreparedTexture,
   details: readonly TextureCanvasDetail[],
@@ -311,7 +303,6 @@ export const finalizeAtlasOutput = (
   charts: Readonly<Record<string, AssetTextureChartPlan>>,
   chartTelemetry: readonly ChartAuthoringTelemetry[],
   pbrGrids: readonly ChartPbrGridEntry[],
-  report: TextureReporter,
 ): Readonly<{
   readonly details: readonly TextureCanvasDetail[];
   readonly masks: readonly TextureAlphaMask[];
@@ -319,8 +310,6 @@ export const finalizeAtlasOutput = (
   readonly chartTelemetry: readonly ChartAuthoringTelemetry[];
   readonly pbr?: TexturePbrMaterial;
 }> | null => {
-  if (!detailBudgetAllows(details, masks, report.path, report.owner, propertyIssue(report)))
-    return null;
   const pbr = synthesizeAtlasPbr(
     prepared.width,
     prepared.height,
