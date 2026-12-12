@@ -688,6 +688,9 @@
       "apps/cli/tests/integration/worldweatheralpha.test.ts": 49589,
       "apps/cli/tests/integration/worldweatherwet.test.ts": 45003
     },
+    "quality": {
+      "scripts/quality/domainEntries.test.js": 32000
+    },
     "preview": {
       "scripts/preview/prPreviewGate.test.mjs": 34,
       "scripts/preview/prPreviewPublish.test.mjs": 4127
