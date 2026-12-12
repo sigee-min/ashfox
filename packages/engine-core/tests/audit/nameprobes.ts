@@ -126,7 +126,14 @@ const box = (id: string, parent: string, x = 0) =>
   );
 function sockets(model: CompiledModel) {
   const scene = analyzeSceneGeometry(model.scene, model.textures);
-  function check(parent: string, from: string, to: string, body: string, handle: string) {
+  function check(
+    parent: string,
+    from: string,
+    to: string,
+    body: string,
+    handle: string,
+    bodyParent: string | null = null,
+  ) {
     const item = {
       ...bone('item', parent),
       tags: ['socket:' + from + '->' + to],
@@ -135,7 +142,8 @@ function sockets(model: CompiledModel) {
       ...model.scene.nodes,
       [parent]: bone(parent),
       item,
-      [body]: bone(body),
+      ...(bodyParent ? { [bodyParent]: bone(bodyParent) } : {}),
+      [body]: bone(body, bodyParent),
     };
     const subject = {
       ...model,
@@ -143,11 +151,9 @@ function sockets(model: CompiledModel) {
       animations: {},
     };
     const obbs = [box('solid', 'item'), box(handle, 'item', 4), box('body', body)];
-    const gate = evaluateHandheldGripGate(subject, {
-      ...scene,
-      obbs,
-      boneParents: new Map([['item', parent]]),
-    });
+    const boneParents = new Map([['item', parent]]);
+    if (bodyParent) boneParents.set(body, bodyParent);
+    const gate = evaluateHandheldGripGate(subject, { ...scene, obbs, boneParents });
     return [parent, from, to, body, handle, gate.targets];
   }
   const ports = ['grip', 'mount', 'off_hand', 'other'].map((to) =>
@@ -156,9 +162,13 @@ function sockets(model: CompiledModel) {
   const from = ['staff', 'head_hand', 'slot'].map((name) =>
     check('joint', name, 'grip', 'chest', 'solid2'),
   );
-  const bodies = ['pelvis', 'chest_left_arm', 'other', 'mag', 'bolt'].map((id) =>
+  const bodies = ['pelvis', 'chest_left_arm', 'other'].map((id) =>
     check('right_hand', 'hand', 'mount', id, 'solid2'),
   );
+  const ancestry = ['mag', 'bolt', 'neutral'].map((id) => [
+    id,
+    check('right_hand', 'hand', 'mount', 'chest', 'solid2', id),
+  ]);
   const baked = ['left_hand', 'weapon', 'right_forearm', 'other'].flatMap((id) =>
     ['sword', 'plain'].map((name) => [
       id,
@@ -169,7 +179,7 @@ function sockets(model: CompiledModel) {
       }).targets,
     ]),
   );
-  return { ports, from, bodies, baked };
+  return { ports, from, bodies, ancestry, baked };
 }
 
 function aim(model: CompiledModel) {
@@ -210,29 +220,29 @@ function primaryKinds(prop: CompiledModel) {
 function axes(model: CompiledModel) {
   const prop = { ...model, profile: 'prop' as const };
   const meta = primaryKinds(prop);
-  const anchor = (id: string) => ({
+  const anchor = (id: string, z: number) => ({
     id,
     jointId: 'root',
-    offset: [0, 0, 4] as Vec3,
+    offset: [0, 0, z] as Vec3,
   });
   const ports = ['grip', 'other'].map((toPort) => [
     toPort,
     isPrimaryAxisMainHandWeapon(prop, [{ bone: bone('item'), fromPort: 'slot', toPort }], {
       textures: {},
-      anchors: [anchor('tip')],
+      anchors: [anchor('tip', 4)],
     }),
   ]);
-  const anchors = ['muzzle', 'tip', 'other'].map((id) => [
-    id,
-    checkStandaloneWeaponAxis(prop, [], [box('a', 'root')], new Map(), {
+  const anchors = ['muzzle', 'tip', 'other'].map((id) => {
+    const telemetry = {
       textures: {},
-      anchors: [anchor(id), anchor('grip')],
-    })?.message,
-    isPrimaryAxisMainHandWeapon(prop, [], {
-      textures: {},
-      anchors: [anchor(id), anchor('grip')],
-    }),
-  ]);
+      anchors: [anchor(id, 4), anchor('grip', -4)],
+    };
+    return [
+      id,
+      checkStandaloneWeaponAxis(prop, [], [box('a', 'root')], new Map(), telemetry)?.message,
+      isPrimaryAxisMainHandWeapon(prop, [], telemetry),
+    ];
+  });
   const rig = ['grip', 'alt', 'other'].map((id) => {
     const telemetry = {
       textures: {},
