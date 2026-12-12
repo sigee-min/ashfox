@@ -15,7 +15,13 @@ import type { RoofVoxelAccess } from '../roof/roofTypes';
 import { emitStaircase, type StaircaseGeometry } from './staircase';
 import { assertCatalogBlock } from '../tiles/blockCheck';
 import { packVoxelKey } from '../tiles/voxelKey';
-import { failEval, pickWeightedState, type EvalState } from '../weather/weathering';
+import {
+  CARVED_AIR,
+  failEval,
+  pickWeightedState,
+  type EvalState,
+  type VoxelWrite,
+} from '../weather/weathering';
 
 export interface JigsawBlockEntity {
   readonly pos: IntVec3;
@@ -401,7 +407,7 @@ export const putVoxel = (
   state: EvalState,
   ownerPath: string,
   pos: IntVec3,
-  blockState: string,
+  blockState: VoxelWrite,
   assetAlias: string | null,
   protectAir = false,
 ): void => {
@@ -411,7 +417,9 @@ export const putVoxel = (
     failEval(ownerPath, 'structure.out-of-bounds', `(${x}, ${y}, ${z}) outside (${w}, ${h}, ${d})`);
   }
   const index = (y * d + z) * w + x;
-  if (blockState === 'minecraft:air') {
+  // A carve only reserves space against foliage until the next write.
+  state.carvedAir[index] = blockState === CARVED_AIR ? 1 : 0;
+  if (blockState === CARVED_AIR || blockState === 'minecraft:air') {
     state.voxels[index] = 0;
     state.customTags[index] = null;
     if (protectAir) state.protectedAir[index] = 1;

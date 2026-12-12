@@ -37,6 +37,7 @@ export interface EvalState {
   readonly size: IntVec3;
   readonly voxels: Int32Array;
   readonly customTags: (string | null)[];
+  readonly carvedAir: Uint8Array;
   readonly protectedAir: Uint8Array;
   readonly stateToIdx: Map<string, number>;
   readonly states: string[];
@@ -129,6 +130,7 @@ export const createEvalState = (
     size,
     voxels: new Int32Array(volume).fill(-1),
     customTags: new Array<string | null>(volume).fill(null),
+    carvedAir: new Uint8Array(volume),
     protectedAir: new Uint8Array(volume),
     stateToIdx: new Map([['minecraft:air', 0]]),
     states: ['minecraft:air'],
@@ -399,7 +401,9 @@ type RegionResolve = (
   owner: string,
   pos: IntVec3,
 ) => { readonly state: string; readonly assetAlias: string | null };
-type RegionPut = (pos: IntVec3, state: string, alias: string | null) => void;
+export const CARVED_AIR = Symbol('carved air');
+export type VoxelWrite = string | typeof CARVED_AIR;
+type RegionPut = (pos: IntVec3, state: VoxelWrite, alias: string | null) => void;
 
 const emitRegionCell = (
   op: RegionOp,
@@ -415,7 +419,7 @@ const emitRegionCell = (
   put: RegionPut,
 ): void => {
   if (op.op === 'carve') {
-    put(worldPos, 'minecraft:air', null);
+    put(worldPos, CARVED_AIR, null);
     return;
   }
   if (staticRes) {

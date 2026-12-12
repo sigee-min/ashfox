@@ -268,7 +268,8 @@ const writeCanopyCell = (ctx: StructureOpContext, block: string, pos: IntVec3): 
   const [x, y, z] = pos;
   if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return;
   const index = (y * d + z) * w + x;
-  if (ctx.state.voxels[index]! > 0 || ctx.state.protectedAir[index]) return;
+  const { voxels, protectedAir, carvedAir } = ctx.state;
+  if (voxels[index]! > 0 || protectedAir[index] || carvedAir[index]) return;
   const res = ctx.resolvePalette(block, pos);
   ctx.putVoxel(pos, transformBlockState(res.state, ctx.frame), res.assetAlias);
 };
