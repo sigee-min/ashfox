@@ -3,6 +3,12 @@ import { deepFreeze } from '../../immutable';
 import { lowerOutputsStmt, type RawDeclaredOutput } from '../directory/declarations';
 import { lowerPreviewFromBlock, type RawDeclaredPreview } from '../directory/previewDecl';
 import { lowerCameraFromBlock } from '../directory/cameraDecl';
+import {
+  bindLookBlock,
+  parseLookBlock,
+  type LookBlockSpec,
+  type ParsedLookBlock,
+} from '../directory/lookDecl';
 import type { AshfoxNamedBlock, AshfoxTopDecl } from '../program/syntax/blockAst';
 import { parseAshfoxTokens } from '../program/syntax/blockParser';
 import { lexProgramSource } from '../program/syntax/lex';
@@ -13,7 +19,6 @@ import type {
   WorldCaveSpec,
   WorldLandmarkSpec,
   WorldLandform,
-  WorldLookSpec,
   WorldPoiSpec,
   WorldRegionSpec,
   WorldRoadSpec,
@@ -27,13 +32,7 @@ import type {
 } from './contract';
 import type { WorldZoneSpec } from './zone/contract';
 import { WORLD_MAX_REGIONS } from './limits';
-import {
-  defaultLookBlock,
-  parseLookBlock,
-  type ParsedLookBlock,
-  parseTerrainBlock,
-  type ParsedTerrainBlock,
-} from './parseBlocks';
+import { parseTerrainBlock, type ParsedTerrainBlock } from './parseBlocks';
 import {
   parseRegionBlock,
   parseRoadBlock,
@@ -123,7 +122,7 @@ const NAMED_BLOCK_HANDLERS: Readonly<
   },
   look: (stmt, draft) => {
     if (draft.look) failWorld(draft.file, stmt.span, 'single look block', 'duplicate');
-    draft.look = parseLookBlock(stmt, draft.file);
+    draft.look = parseLookBlock(stmt, draft.file, failWorld);
   },
   water: (stmt, draft) => applyWaterBlock(stmt, draft.water, draft.file),
   region: (stmt, draft) => {
@@ -363,25 +362,15 @@ const resolveWorldEdge = (
 const bindWorldLook = (
   draft: WorldDraft,
   headerSpan: SourceSpan,
-): { readonly look: WorldLookSpec; readonly entryImports: WorldEntryImport[] } => {
-  const parsed = draft.look ?? defaultLookBlock(headerSpan);
-  const ref = parsed.preset;
-  if (ref.kind === 'std') {
-    return { look: { ...parsed, preset: ref }, entryImports: draft.entryImports };
+): { readonly look: LookBlockSpec; readonly entryImports: WorldEntryImport[] } => {
+  const look = bindLookBlock(draft.look, draft.entryImports, headerSpan, draft.file, failWorld);
+  if (look.preset.kind === 'std') {
+    return { look, entryImports: draft.entryImports };
   }
-  const imp = draft.entryImports.find((i) => i.alias === ref.alias);
-  if (!imp) {
-    return failWorld(
-      draft.file,
-      parsed.span,
-      'imported look module alias',
-      ref.alias,
-      draft.entryImports.map((i) => i.alias),
-    );
-  }
+  const alias = look.preset.alias;
   return {
-    look: { ...parsed, preset: { ...ref, path: imp.path } },
-    entryImports: draft.entryImports.filter((i) => i !== imp),
+    look,
+    entryImports: draft.entryImports.filter((i) => i.alias !== alias),
   };
 };
 

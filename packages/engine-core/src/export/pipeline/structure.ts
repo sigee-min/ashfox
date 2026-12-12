@@ -1,5 +1,7 @@
 import type { ResolvedCamera } from '../../../../../library/sdk/spec/camera';
+import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
 import { withCameraExtras } from '../targets/gltf/cameraExtras';
+import { withLookExtras } from '../targets/gltf/lookExtras';
 import { analyzeProjectAnimationCapabilities } from '../../animation/capability/project';
 import type { StructureProduct } from '../../compiler/structure/contract';
 import { encodeCanonicalPng } from '../../textures/textureRecipe/png';
@@ -24,6 +26,7 @@ import { snapshotExportData } from './dataSnapshot';
 interface StructureGltfOptions {
   readonly includeLods?: boolean;
   readonly camera?: ResolvedCamera;
+  readonly look?: ResolvedLook;
 }
 
 export const buildStructureGlbBytes = (
@@ -34,7 +37,10 @@ export const buildStructureGlbBytes = (
     includeLods: options.includeLods,
   });
   const compressed = compressGltfWithMeshoptSync(compiled);
-  return buildGlb(withCameraExtras(compressed.document, options.camera), compressed.binary);
+  return buildGlb(
+    withLookExtras(withCameraExtras(compressed.document, options.camera), options.look),
+    compressed.binary,
+  );
 };
 
 const isStructureProduct = (value: StructureProduct | ProjectDocument): value is StructureProduct =>
@@ -90,7 +96,10 @@ const exportBakedStructureBundle = async (
   );
   const adapted = adaptProjectForExport(snapshot, { target: 'glb', modelPath });
   const glbPath = `${modelPath}.glb`;
-  const glbBytes = buildGlb(withCameraExtras(finalGltf.document, options.camera), finalGltf.binary);
+  const glbBytes = buildGlb(
+    withLookExtras(withCameraExtras(finalGltf.document, options.camera), options.look),
+    finalGltf.binary,
+  );
   const build = structureBuildIdentity(source, sha256ByteDigest(glbBytes) as Sha256Digest);
   const glbFile: BinaryExportFile = {
     kind: 'binary',
@@ -144,6 +153,7 @@ export async function exportStructureGltfResolved(
   return exportGltfResolved(adapted, build, {
     includeLods: options.includeLods,
     camera: options.camera,
+    look: options.look,
     resolveBlob: async (ref) => {
       const texture = textures.get(ref.key);
       return texture

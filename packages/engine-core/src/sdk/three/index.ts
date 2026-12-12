@@ -32,6 +32,7 @@ const THREE_SPEC_MODULES: readonly string[] = [
   'runtime.ts',
   'wire.ts',
   'camera.ts',
+  'lookWire.ts',
   'playback.ts',
   'worldWire.ts',
   'ambientWire.ts',

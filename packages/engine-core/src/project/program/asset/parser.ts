@@ -30,6 +30,12 @@ import {
 import { parseRigContract, parseSkeleton, parseSocketContract } from './rig';
 import { parseSurface, parseSurfaceContract } from './surface';
 import type { RawDeclaredOutput } from '../../directory/declarations';
+import {
+  bindLookBlock,
+  parseLookTokens,
+  type LookBlockSpec,
+  type ParsedLookBlock,
+} from '../../directory/lookDecl';
 import type { RawDeclaredPreview } from '../../directory/previewDecl';
 
 export class Parser extends ParserCursor {
@@ -139,11 +145,50 @@ export class Parser extends ParserCursor {
     return parseSurface(this.reader(), exported);
   }
 
+  private failDeclError(error: unknown): never {
+    const failure = sourceFailures(error)?.[0];
+    this.failSpan(
+      'asset.invalid-declaration',
+      failure?.message ?? (error instanceof Error ? error.message : 'Invalid block.'),
+      failure?.location?.span ?? this.current().span,
+    );
+    throw new ParserAbort();
+  }
+
+  private unitLookBlock(
+    kind: AssetSourceUnit['kind'],
+    decls: { look: ParsedLookBlock | null },
+  ): boolean {
+    if (!this.checkWord('look')) return false;
+    if (kind !== 'asset') {
+      this.fail('asset.invalid-declaration', 'outputs, preview, and look apply only to models.');
+    }
+    if (decls.look !== null) {
+      this.failSpan(
+        'asset.invalid-declaration',
+        'expected single look block; got duplicate',
+        this.current().span,
+      );
+    }
+    try {
+      const res = parseLookTokens(this.tokens, this.index, this.source, this.path);
+      decls.look = res.look;
+      this.index = res.nextIndex;
+    } catch (error) {
+      this.failDeclError(error);
+    }
+    return true;
+  }
+
   private unitDeclarationBlock(
     kind: AssetSourceUnit['kind'],
-    outputs: RawDeclaredOutput[],
-    previews: RawDeclaredPreview[],
+    decls: {
+      outputs: RawDeclaredOutput[];
+      previews: RawDeclaredPreview[];
+      look: ParsedLookBlock | null;
+    },
   ): boolean {
+    if (this.unitLookBlock(kind, decls)) return true;
     const isOutputs = this.matchWord('outputs');
     if (!isOutputs && !this.matchWord('preview')) return false;
     if (kind !== 'asset') {
@@ -155,16 +200,11 @@ export class Parser extends ParserCursor {
         this.index,
         this.path,
         isOutputs,
-        outputs,
-        previews,
+        decls.outputs,
+        decls.previews,
       );
     } catch (error) {
-      this.failSpan(
-        'asset.invalid-declaration',
-        error instanceof Error ? error.message : 'Invalid block.',
-        sourceFailures(error)?.[0]?.location?.span ?? this.current().span,
-      );
-      throw new ParserAbort();
+      this.failDeclError(error);
     }
     return true;
   }
@@ -193,8 +233,11 @@ export class Parser extends ParserCursor {
 
   private unitBody(
     kind: AssetSourceUnit['kind'],
-    outputs: RawDeclaredOutput[],
-    previews: RawDeclaredPreview[],
+    decls: {
+      outputs: RawDeclaredOutput[];
+      previews: RawDeclaredPreview[];
+      look: ParsedLookBlock | null;
+    },
     imports: AssetImportDecl[],
     declarations: AssetDeclaration[],
     assembly: ReturnType<typeof createAssemblyState> | null,
@@ -202,13 +245,25 @@ export class Parser extends ParserCursor {
     while (!this.check('}') && !this.end()) {
       if (this.kebabAssignment()) this.failKebabKey();
       else if (this.checkWord('import')) imports.push(this.importDecl());
-      else if (this.unitDeclarationBlock(kind, outputs, previews)) continue;
+      else if (this.unitDeclarationBlock(kind, decls)) continue;
       else if (assembly !== null && this.isAssemblyStatement())
         readAssemblyEntry(this.reader(), assembly);
       else {
         const declaration = this.declaration(this.matchWord('export'));
         if (declaration !== null) declarations.push(declaration);
       }
+    }
+  }
+
+  private bindAssetLook(
+    parsed: ParsedLookBlock | null,
+    imports: readonly AssetImportDecl[],
+    span: SourceSpan,
+  ): LookBlockSpec {
+    try {
+      return bindLookBlock(parsed, imports, span, this.path);
+    } catch (error) {
+      return this.failDeclError(error);
     }
   }
 
@@ -219,18 +274,31 @@ export class Parser extends ParserCursor {
     this.enter();
     const imports: AssetImportDecl[] = [];
     const declarations: AssetDeclaration[] = [];
-    const outputs: RawDeclaredOutput[] = [];
-    const previews: RawDeclaredPreview[] = [];
+    const decls: {
+      outputs: RawDeclaredOutput[];
+      previews: RawDeclaredPreview[];
+      look: ParsedLookBlock | null;
+    } = { outputs: [], previews: [], look: null };
     const assembly = kind === 'asset' ? createAssemblyState() : null;
     try {
-      this.unitBody(kind, outputs, previews, imports, declarations, assembly);
+      this.unitBody(kind, decls, imports, declarations, assembly);
       const close = this.expect('}', 'Expected } to close a source unit.');
       const span = join(start.span, close.span);
       if (assembly !== null) {
         this.count();
         declarations.push(buildAssemblyDecl(id.value, true, assembly, span));
       }
-      return freezeUnitDecl(kind, id.value, imports, declarations, outputs, previews, span);
+      const look = kind === 'asset' ? this.bindAssetLook(decls.look, imports, span) : null;
+      return freezeUnitDecl(
+        kind,
+        id.value,
+        imports,
+        declarations,
+        decls.outputs,
+        decls.previews,
+        look,
+        span,
+      );
     } finally {
       this.leave();
     }

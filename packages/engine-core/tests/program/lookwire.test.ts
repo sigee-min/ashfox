@@ -1,0 +1,322 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  DEFAULT_LOOK_PRESET,
+  type LookPresetId,
+  type ResolvedLook,
+} from '../../../../library/sdk/spec/look';
+import { readResolvedLook } from '../../../../library/sdk/spec/lookWire';
+import {
+  buildStructureGlbBytes,
+  compileModelGlbBytes,
+  compiledModelToProjectDocument,
+  parseGlbContainer,
+} from '../../src';
+import { resolveLook } from '../../src/compiler/look/resolve';
+import type { GltfDocument } from '../../src/export/targets/gltf/contract';
+import { withLookExtras } from '../../src/export/targets/gltf/lookExtras';
+import { parseAssetSource } from '../../src/project/program/asset/parse';
+import { parseStructureSource } from '../../src/project/structure';
+import { parseWorldSource } from '../../src/project/world';
+import { WORLD_LOOK_STD_MODULE, virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
+import { compileDirectoryWorkspace } from '../support/camera';
+import { testWorldLook } from '../support/look';
+import { loadSlicedShowcaseWorkspace, loadStdLibsCached } from '../support/showcasecache';
+
+const REPO_ROOT = path.resolve(__dirname, '../../../..');
+const STD_LOOK_SOURCE = fs.readFileSync(
+  path.join(REPO_ROOT, virtualLibraryLogicalPath(WORLD_LOOK_STD_MODULE)),
+  'utf8',
+);
+
+const buildCustomLookModule = (): string => {
+  const dusk = STD_LOOK_SOURCE.slice(STD_LOOK_SOURCE.indexOf('  export design GoldenHour'))
+    .split('\n  }\n')[0]!
+    .replace('GoldenHour', 'StudioLook')
+    .replace('zenith: color = #485c8c;', 'zenith: color = #20304a;')
+    .replace('exposure_ev: ratio = 0;', 'exposure_ev: ratio = 0.75;');
+  return `ashfox 1\nmodule custom_look {\n${dusk}\n  }\n}\n`;
+};
+
+const WORLD_TEMPLATE = (body: string, importLine = ''): string => `ashfox 1
+world look_probe {
+  ${importLine}
+  terrain { size = 64u; chunk_size = 64u; seed = 2; }
+  region core { landform = continent; at = (0, 0); radius = 24; elevation = 12; climate = temperate; }
+  ${body}
+}`;
+
+const STRUCTURE_TEMPLATE = (body: string): string => `ashfox 1
+structure look_probe {
+  ${body}
+  box base { size = (2u, 2u, 2u); }
+}`;
+
+const MODEL_TEMPLATE = (body: string): string => `ashfox 1
+model look_probe {
+  ${body}
+  box base { size = (2u, 2u, 2u); }
+}`;
+
+const normalizeError = (message: string): string =>
+  message.replace(/^[^\s:]+:\d+:\d+:\s*/u, '').replace(/\s+Hint:\s+run\s+'ashfox docs \w+'$/u, '');
+
+const captureError = (fn: () => unknown): string => {
+  try {
+    fn();
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+  assert.fail('Expected function to throw.');
+};
+
+const readRepoOrExtra =
+  (extra: ReadonlyMap<string, string>) =>
+  (logicalPath: string): string | undefined => {
+    const own = extra.get(logicalPath);
+    if (own !== undefined) return own;
+    if (!logicalPath.startsWith('library/std/')) return undefined;
+    const file = path.join(REPO_ROOT, logicalPath);
+    return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
+  };
+
+const stripLookFromGltf = (doc: GltfDocument): GltfDocument => {
+  const clone = JSON.parse(JSON.stringify(doc)) as {
+    extras?: { ashfox?: Record<string, unknown> };
+  };
+  if (clone.extras?.ashfox) delete clone.extras.ashfox.look;
+  return clone as GltfDocument;
+};
+
+const assertGlbLookAndInvariance = (
+  withLookBytes: Uint8Array,
+  withoutLookBytes: Uint8Array,
+  expectedLook: ResolvedLook,
+): void => {
+  const withLook = parseGlbContainer<GltfDocument>(withLookBytes);
+  const withoutLook = parseGlbContainer<GltfDocument>(withoutLookBytes);
+  assert.ok(withLook && withoutLook);
+  const decoded = readResolvedLook(withLook.gltf.extras?.ashfox?.look);
+  assert.deepEqual(decoded, expectedLook);
+  assert.deepEqual(stripLookFromGltf(withLook.gltf), withoutLook.gltf);
+  assert.equal(Buffer.compare(withLook.binChunk, withoutLook.binChunk), 0);
+};
+
+const testDefaultLookAndGlbInvariance = async (): Promise<void> => {
+  const { cfg, files } = loadSlicedShowcaseWorkspace({
+    models: ['treasure_chest'],
+    structures: ['dungeon_gate'],
+  });
+  const compiled = compileDirectoryWorkspace(cfg, files, loadStdLibsCached());
+  assert.ok(compiled.ok, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
+  const model = compiled.products.find((p) => p.kind === 'model');
+  const structure = compiled.products.find((p) => p.kind === 'structure');
+  assert.ok(model?.kind === 'model' && structure?.kind === 'structure');
+  assert.equal(model.look.preset, DEFAULT_LOOK_PRESET);
+  assert.equal(structure.look.preset, DEFAULT_LOOK_PRESET);
+
+  const modelDoc = compiledModelToProjectDocument(model.model);
+  const modelWithLook = await compileModelGlbBytes(modelDoc, {
+    camera: model.camera,
+    look: model.look,
+  });
+  const modelWithoutLook = await compileModelGlbBytes(modelDoc, { camera: model.camera });
+  assertGlbLookAndInvariance(modelWithLook, modelWithoutLook, model.look);
+
+  const structureWithLook = buildStructureGlbBytes(structure.structure, {
+    camera: structure.camera,
+    look: structure.look,
+  });
+  const structureWithoutLook = buildStructureGlbBytes(structure.structure, {
+    camera: structure.camera,
+  });
+  assertGlbLookAndInvariance(structureWithLook, structureWithoutLook, structure.look);
+};
+
+const injectIntoAsset = (
+  files: readonly { readonly path: string; readonly source: string }[],
+  body: string,
+  importLine = '',
+): { readonly path: string; readonly source: string }[] =>
+  files.map((file) => {
+    const match = file.source.match(/((?:model treasure_chest|structure dungeon_gate)\s*\{)/u);
+    if (!match) return file;
+    const withImport = importLine
+      ? file.source.replace(match[1]!, `${match[1]!}\n  ${importLine}`)
+      : file.source;
+    return { ...file, source: withImport.replace(/\}\s*$/u, `${body}\n}`) };
+  });
+
+const testEqualLookAcrossKinds = (): void => {
+  const lookBlock = `look {
+    preset = golden_hour;
+    sun_elevation = 24deg;
+    sun_azimuth = 145deg;
+    fog_color = #d0bfa4;
+    fog_density = 0.011;
+    clouds { altitude = 210; coverage = 0.42; }
+    valley_mist { altitude = 22; density = 0.028; }
+  }`;
+  const worldUnit = parseWorldSource(WORLD_TEMPLATE(lookBlock), 'probe.ashfox');
+  const worldLook = testWorldLook(worldUnit, 'probe.ashfox');
+
+  const { cfg, files } = loadSlicedShowcaseWorkspace({
+    models: ['treasure_chest'],
+    structures: ['dungeon_gate'],
+  });
+  const libraries = loadStdLibsCached();
+  const compiled = compileDirectoryWorkspace(cfg, injectIntoAsset(files, lookBlock), libraries);
+  assert.ok(compiled.ok, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
+  const model = compiled.products.find((p) => p.kind === 'model');
+  const structure = compiled.products.find((p) => p.kind === 'structure');
+  assert.ok(model?.kind === 'model' && structure?.kind === 'structure');
+  assert.deepEqual(model.look, worldLook);
+  assert.deepEqual(structure.look, worldLook);
+
+  // Bare std preset id resolves identically to `look { preset = golden_hour; }`.
+  const bareWorld = parseWorldSource(
+    WORLD_TEMPLATE('look { preset = golden_hour; }'),
+    'bare.ashfox',
+  );
+  const bareFromBlock = testWorldLook(bareWorld, 'bare.ashfox');
+  const bareFromId = resolveLook('golden_hour', 'bare.ashfox', readRepoOrExtra(new Map())).look;
+  assert.deepEqual(bareFromId, bareFromBlock);
+
+  // Imported user design preset resolves identically across world, structure, and model.
+  const customModule = buildCustomLookModule();
+  const customImport = 'import "./custom_look.ashfox" as custom;';
+  const customLookBlock = 'look { preset = custom.StudioLook; sun_elevation = 35deg; }';
+  const worldCustom = parseWorldSource(
+    WORLD_TEMPLATE(customLookBlock, customImport),
+    'probe.ashfox',
+  );
+  const worldCustomLook = testWorldLook(
+    worldCustom,
+    'probe.ashfox',
+    new Map([['custom_look.ashfox', customModule]]),
+  );
+  const parsedCfg = JSON.parse(cfg) as {
+    packages: Array<{
+      root: string;
+      manifest: { modules: Array<{ subpath: string; path: string }> };
+    }>;
+  };
+  const customCfg = JSON.stringify({
+    ...parsedCfg,
+    packages: parsedCfg.packages.map((pkg) => ({
+      ...pkg,
+      manifest: {
+        ...pkg.manifest,
+        modules: [
+          ...pkg.manifest.modules,
+          { subpath: './custom_look', path: 'custom_look.ashfox' },
+        ],
+      },
+    })),
+  });
+  const customFiles = [
+    ...injectIntoAsset(files, customLookBlock, customImport),
+    ...parsedCfg.packages.map((pkg) => ({
+      path: path.posix.join(pkg.root, 'custom_look.ashfox'),
+      source: customModule,
+    })),
+  ];
+  const compiledCustom = compileDirectoryWorkspace(customCfg, customFiles, libraries);
+  assert.ok(compiledCustom.ok, compiledCustom.ok ? '' : JSON.stringify(compiledCustom.diagnostics));
+  const customModel = compiledCustom.products.find((p) => p.kind === 'model');
+  const customStructure = compiledCustom.products.find((p) => p.kind === 'structure');
+  assert.ok(customModel?.kind === 'model' && customStructure?.kind === 'structure');
+  assert.deepEqual(customModel.look, worldCustomLook);
+  assert.deepEqual(customStructure.look, worldCustomLook);
+};
+
+const captureAssetError = (source: string, file: string): string => {
+  const parsed = parseAssetSource(source, file);
+  assert.equal(parsed.unit, null);
+  assert.ok(parsed.diagnostics.length > 0, 'Expected asset parse diagnostic.');
+  return parsed.diagnostics[0]!.message;
+};
+
+const testErrorParity = (): void => {
+  const badPresetBlock = 'look { preset = no_such_preset; }';
+  const worldPresetErr = normalizeError(
+    captureError(() => parseWorldSource(WORLD_TEMPLATE(badPresetBlock), 'w.ashfox')),
+  );
+  const structPresetErr = normalizeError(
+    captureError(() => parseStructureSource(STRUCTURE_TEMPLATE(badPresetBlock), 's.ashfox')),
+  );
+  const modelPresetErr = normalizeError(
+    captureAssetError(MODEL_TEMPLATE(badPresetBlock), 'm.ashfox'),
+  );
+  assert.equal(structPresetErr, worldPresetErr);
+  assert.equal(modelPresetErr, worldPresetErr);
+
+  const bareErr = normalizeError(
+    captureError(() =>
+      resolveLook('no_such_preset' as LookPresetId, 'b.ashfox', readRepoOrExtra(new Map())),
+    ),
+  );
+  assert.equal(bareErr, worldPresetErr);
+
+  const badKeyBlock = 'look { preset = sunlit_voxel; bogus_override = 1; }';
+  const worldKeyErr = normalizeError(
+    captureError(() => parseWorldSource(WORLD_TEMPLATE(badKeyBlock), 'w.ashfox')),
+  );
+  const structKeyErr = normalizeError(
+    captureError(() => parseStructureSource(STRUCTURE_TEMPLATE(badKeyBlock), 's.ashfox')),
+  );
+  const modelKeyErr = normalizeError(captureAssetError(MODEL_TEMPLATE(badKeyBlock), 'm.ashfox'));
+  assert.equal(structKeyErr, worldKeyErr);
+  assert.equal(modelKeyErr, worldKeyErr);
+
+  const validLook = resolveLook(DEFAULT_LOOK_PRESET, 'v.ashfox', readRepoOrExtra(new Map())).look;
+  assert.throws(() => readResolvedLook({ ...validLook, backdrop: 'studio' }), /unknown field/);
+  assert.throws(() => readResolvedLook({ ...validLook, bogus: 1 }), /unknown field/);
+  assert.throws(
+    () => readResolvedLook({ ...validLook, fog: { ...validLook.fog, extra: 1 } }),
+    /unknown field/,
+  );
+  assert.throws(() => readResolvedLook({ ...validLook, preset: '' }), /preset/);
+  assert.throws(() => readResolvedLook({ ...validLook, anchorStage: 'bogus' }), /anchorStage/);
+  assert.throws(
+    () =>
+      withLookExtras(
+        { asset: { version: '2.0', generator: 'test' }, scene: 0, scenes: [], nodes: [] },
+        { ...validLook, backdrop: 1 } as never,
+      ),
+    /unknown field/,
+  );
+};
+
+const walkTsFiles = (dir: string, out: string[] = []): string[] => {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) walkTsFiles(full, out);
+    else if (entry.name.endsWith('.ts')) out.push(full);
+  }
+  return out;
+};
+
+const testSingleParserAndResolver = (): void => {
+  const srcRoot = path.resolve(__dirname, '../../src');
+  const files = walkTsFiles(srcRoot);
+  const parsers: string[] = [];
+  const resolvers: string[] = [];
+  const legacy: string[] = [];
+  for (const file of files) {
+    const text = fs.readFileSync(file, 'utf8');
+    const rel = path.relative(srcRoot, file).replace(/\\/gu, '/');
+    if (/\bexport const parseLookBlock\b/u.test(text)) parsers.push(rel);
+    if (/\bexport const resolveLook\b/u.test(text)) resolvers.push(rel);
+    if (/\bresolveWorldLook\b/u.test(text)) legacy.push(rel);
+  }
+  assert.deepEqual(parsers, ['project/directory/lookDecl.ts']);
+  assert.deepEqual(resolvers, ['compiler/look/resolve.ts']);
+  assert.deepEqual(legacy, []);
+};
+
+testEqualLookAcrossKinds();
+testErrorParity();
+testSingleParserAndResolver();
+globalThis.__ashfoxEngineTestPromises?.push(testDefaultLookAndGlbInvariance());

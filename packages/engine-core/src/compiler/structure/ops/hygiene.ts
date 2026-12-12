@@ -158,6 +158,7 @@ const checkStructureUnitHygiene = (
 ): void => {
   const imports = new Set(usedImports.get(filePath));
   for (const alias of unit.hookAliases ?? []) imports.add(alias);
+  if (unit.look?.preset.kind === 'design') imports.add(unit.look.preset.alias);
   const paletteKeys = new Set(usedPaletteKeys.get(filePath));
   if (filePath !== rootPath) collectExportedModuleRefs(unit, paletteKeys, imports);
   const badImport = unit.imports.find((imp) => !imports.has(imp.alias));

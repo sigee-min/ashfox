@@ -403,11 +403,11 @@ const main = async () => {
   assert.deepEqual([slashScope.domains, slashScope.packs], [['sounds', 'packs'], ['voxel_game']]);
   const unboundScope = scopeOf(['showcase/assets/sounds/arcane_cast.ashfox']);
   assert.deepEqual([unboundScope.domains, unboundScope.packs], [['sounds'], []]);
-  assert.deepEqual(scopeOf(['library/std/core/look/presets.ashfox']).domains, ['worlds', 'std']);
-  assert.deepEqual(scopeOf(['library/std/core/theme/medieval_kingdom.ashfox']).domains, [
-    'sounds',
-    'std',
-  ]);
+  // #1313 shares the std look resolver across models, structures, and worlds.
+  const lookScope = scopeOf(['library/std/core/look/presets.ashfox']);
+  assert.deepEqual(lookScope.domains, ['models', 'structures', 'worlds', 'packs', 'std']);
+  const themeScope = scopeOf(['library/std/core/theme/medieval_kingdom.ashfox']);
+  assert.deepEqual(themeScope.domains, ['sounds', 'std']);
   assert.deepEqual(scopeOf(['packages/engine-core/src/compiler/world/compile.ts']).domains, [
     'worlds',
   ]);

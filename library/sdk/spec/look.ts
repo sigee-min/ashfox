@@ -192,7 +192,8 @@ export type LookRgb = readonly [number, number, number];
 export type LookRgb8 = readonly [number, number, number];
 
 /** Diurnal stage a look describes; the other stages are derived from it. */
-export type LookAnchorStage = 'dawn' | 'noon' | 'golden_hour' | 'night';
+export const LOOK_ANCHOR_STAGES = ['dawn', 'noon', 'golden_hour', 'night'] as const;
+export type LookAnchorStage = (typeof LOOK_ANCHOR_STAGES)[number];
 
 /** A preset design resolved with a source's overrides: the one object every look reader reads. */
 export interface ResolvedLook {

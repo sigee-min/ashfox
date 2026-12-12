@@ -1,4 +1,5 @@
 import type { ResolvedCamera } from '../../../../../../../library/sdk/spec/camera';
+import type { ResolvedLook } from '../../../../../../../library/sdk/spec/look';
 import type { HooksDocument } from '../../../../hooks/contract';
 import type { ModelCompileProduct } from '../../../../compiler/directory/models';
 import type { AssetId, ProjectDocument, TextureAsset } from '../../../../model';
@@ -15,6 +16,7 @@ import { compareText } from '@ashfox/internal-contracts';
 export interface GltfExportMetadata {
   readonly hooks?: HooksDocument;
   readonly camera?: ResolvedCamera;
+  readonly look?: ResolvedLook;
   readonly rigContract?: string;
   readonly rigSockets?: readonly RigSocketAuthoringTelemetry[];
 }

@@ -279,7 +279,7 @@ const assertStructureDelivery = async (
         path: product.sourcePath,
         closureHash: product.closureHash,
       },
-      { camera: product.camera },
+      { camera: product.camera, look: product.look },
     );
     const glb = await structureDeliveryStrategy.compileArtifacts(
       { name, format: 'glb' },

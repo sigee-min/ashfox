@@ -1,27 +1,17 @@
 import type { AshfoxBlock, AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
-import { assertClosedChoice, assertClosedProps } from '../program/syntax/blockLowering';
+import { assertClosedProps } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
-import {
-  DEFAULT_LOOK_PRESET,
-  LOOK_PRESET_IDS,
-  type LookPresetId,
-} from '../../../../../library/sdk/spec/look';
 import type {
   WorldErosionSpec,
-  WorldLookSpec,
   WorldHydrologySpec,
   WorldTerrainEdge,
   WorldTerrainSpec,
 } from './contract';
 import { WORLD_MAX_TERRAIN_COLUMNS } from './limits';
-import { parseCloudsBlock, parseValleyMistBlock, splitBlockSubBlocks } from './parseExtra';
 import {
   collectWorldProps,
   failWorld,
-  readAngleDeg,
   readBool,
-  readColorHex,
-  readIdent,
   readNum,
   readPositiveNum,
   readTerrainEdge,
@@ -48,69 +38,6 @@ export interface ParsedTerrainBlock extends Omit<WorldTerrainSpec, 'edge'> {
 
 const EROSION_KEYS = new Set(['hydraulic', 'thermal']);
 const HYDROLOGY_KEYS = new Set(['rivers', 'lakes']);
-const LOOK_KEYS = new Set(['preset', 'sun_elevation', 'sun_azimuth', 'fog_color', 'fog_density']);
-
-/** Look preset reference before the world's imports bind a design alias to its module. */
-export type ParsedLookPresetRef =
-  | { readonly kind: 'std'; readonly id: LookPresetId }
-  | { readonly kind: 'design'; readonly alias: string; readonly design: string };
-
-/** Parsed `look` block; `parse.ts` binds a design preset to its import. */
-export interface ParsedLookBlock extends Omit<WorldLookSpec, 'preset'> {
-  readonly preset: ParsedLookPresetRef;
-}
-
-const readLookPreset = (expr: AshfoxExpr, file: string): ParsedLookPresetRef => {
-  if (expr.kind === 'path' && expr.segments.length === 2) {
-    return { kind: 'design', alias: expr.segments[0]!, design: expr.segments[1]! };
-  }
-  const id = assertClosedChoice(
-    readIdent(expr, file, 'look preset'),
-    LOOK_PRESET_IDS,
-    file,
-    expr.span,
-    'look preset',
-    failWorld,
-  );
-  return { kind: 'std', id };
-};
-
-/** The look of a world without a `look` block: the default std preset, no overrides. */
-export const defaultLookBlock = (span: SourceSpan): ParsedLookBlock => ({
-  preset: { kind: 'std', id: DEFAULT_LOOK_PRESET },
-  span,
-});
-
-/** Parses a `world` look block: a preset plus sun, fog, clouds and valley-mist overrides. */
-export const parseLookBlock = (stmt: AshfoxNamedBlock, file: string): ParsedLookBlock => {
-  const { exprs, subs } = splitBlockSubBlocks(
-    stmt.block,
-    LOOK_KEYS,
-    ['clouds', 'valley_mist'],
-    file,
-  );
-  const fogExpr = exprs.get('fog_density');
-  const fogDensity = fogExpr ? readNum(fogExpr, file) : undefined;
-  if (fogDensity !== undefined && (!Number.isFinite(fogDensity) || fogDensity < 0)) {
-    return failWorld(file, fogExpr!.span, 'fog_density >= 0', String(fogDensity));
-  }
-  const elevation = exprs.get('sun_elevation');
-  const azimuth = exprs.get('sun_azimuth');
-  const fogColor = exprs.get('fog_color');
-  const clouds = subs.get('clouds');
-  const mist = subs.get('valley_mist');
-  const overrides = {
-    ...(elevation ? { sunElevationDeg: readAngleDeg(elevation, file) } : {}),
-    ...(azimuth ? { sunAzimuthDeg: readAngleDeg(azimuth, file) } : {}),
-    ...(fogColor ? { fogColor: readColorHex(fogColor, file) } : {}),
-    ...(fogDensity !== undefined ? { fogDensity } : {}),
-    ...(clouds ? { clouds: parseCloudsBlock(clouds, file) } : {}),
-    ...(mist ? { valleyMist: parseValleyMistBlock(mist, file) } : {}),
-  };
-  const presetExpr = exprs.get('preset');
-  if (!presetExpr) return failWorld(file, stmt.span, 'look preset', 'missing');
-  return { preset: readLookPreset(presetExpr, file), span: presetExpr.span, ...overrides };
-};
 
 const readNonNegFactor = (
   exprs: Map<string, AshfoxExpr>,

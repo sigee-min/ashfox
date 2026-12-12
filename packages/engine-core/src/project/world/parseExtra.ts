@@ -8,10 +8,8 @@ import type {
   WorldCaveLighting,
   WorldCaveProfile,
   WorldCaveSpec,
-  WorldCloudsSpec,
   WorldPoiSpec,
   WorldScatterClusterSpec,
-  WorldValleyMistSpec,
 } from './contract';
 import {
   collectWorldProps,
@@ -48,8 +46,6 @@ const CHAMBER_KEYS = new Set(['at', 'size', 'skylight', 'pillars']);
 const BRANCH_KEYS = new Set(['from', 'exit', 'path', 'radius', 'height']);
 const BRIDGE_KEYS = new Set(['on', 'at', 'span', 'width', 'style']);
 const POI_KEYS = new Set(['asset', 'at', 'facing', 'scale']);
-const CLOUDS_KEYS = new Set(['altitude', 'coverage']);
-const MIST_KEYS = new Set(['altitude', 'density']);
 
 export const parseClusterBlock = (
   block: AshfoxBlock | null,
@@ -75,26 +71,6 @@ export const parseClusterBlock = (
     );
   }
   return { radius, count, spacing };
-};
-
-export const parseCloudsBlock = (block: AshfoxBlock, file: string): WorldCloudsSpec => {
-  const { exprs } = collectWorldProps(block, file, CLOUDS_KEYS);
-  const altitude = exprs.has('altitude') ? readNum(exprs.get('altitude')!, file) : 95;
-  const coverage = exprs.has('coverage') ? readNum(exprs.get('coverage')!, file) : 0.45;
-  if (!Number.isFinite(coverage) || coverage < 0 || coverage > 1) {
-    failWorld(file, block.span, 'clouds.coverage in [0, 1]', String(coverage));
-  }
-  return { altitude, coverage };
-};
-
-export const parseValleyMistBlock = (block: AshfoxBlock, file: string): WorldValleyMistSpec => {
-  const { exprs } = collectWorldProps(block, file, MIST_KEYS);
-  const altitude = exprs.has('altitude') ? readNum(exprs.get('altitude')!, file) : 14;
-  const density = exprs.has('density') ? readNum(exprs.get('density')!, file) : 0.35;
-  if (!Number.isFinite(density) || density < 0 || density > 1) {
-    failWorld(file, block.span, 'valley_mist.density in [0, 1]', String(density));
-  }
-  return { altitude, density };
 };
 
 export const splitBlockSubBlocks = (

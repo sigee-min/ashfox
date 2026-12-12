@@ -44,7 +44,7 @@ const compileStructureArtifacts = async (
       path: product.sourcePath,
       closureHash: product.closureHash,
     },
-    { camera: product.camera },
+    { camera: product.camera, look: product.look },
   );
   const { files, lineageTemplate, diagnostics } = collectBundleArtifacts(
     bundle,

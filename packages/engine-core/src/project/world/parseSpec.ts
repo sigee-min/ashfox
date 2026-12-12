@@ -123,17 +123,6 @@ export const readNum = (
   return res.value;
 };
 
-export const readAngleDeg = (expr: AshfoxExpr, file: string): number =>
-  readNum(expr, file, ANGLE_UNITS);
-
-export const readColorHex = (expr: AshfoxExpr, file: string): string => {
-  if (expr.kind === 'color') return expr.value;
-  if (expr.kind === 'string' && /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(expr.value)) {
-    return expr.value;
-  }
-  return failWorld(file, expr.span, '#RRGGBB color literal', expr.kind);
-};
-
 export const readPositiveNum = (expr: AshfoxExpr, file: string, label: string): number => {
   const value = readNum(expr, file);
   if (!Number.isFinite(value) || value <= 0) {

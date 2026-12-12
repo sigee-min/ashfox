@@ -1,4 +1,5 @@
 import { withCameraExtras } from './cameraExtras';
+import { withLookExtras } from './lookExtras';
 import { hasHooksContent } from '../../../hooks/resolve';
 import type { ProjectDocument } from '../../../model';
 import type { AssetBuildIdentity } from '../../../project/asset';
@@ -95,6 +96,7 @@ const exportMetadata = (options: GltfResolvedExportOptions): GltfExportMetadata 
   if (product === undefined) return options;
   return {
     camera: product.camera,
+    look: product.look,
     ...(hasHooksContent(product.hooks) ? { hooks: product.hooks } : {}),
     rigContract: product.telemetry?.rigContract,
     rigSockets: product.telemetry?.rigSockets,
@@ -126,13 +128,16 @@ export const exportGltfResolved = async (
   const metadata = exportMetadata(options);
   const withHooks: CompiledGltf = {
     ...withLod,
-    document: withCameraExtras(
-      appendHooksToGltfDocument(withLod.document, metadata.hooks, {
-        unitScale: GLTF_UNIT_SCALE,
-        ...(metadata.rigContract !== undefined ? { rigContract: metadata.rigContract } : {}),
-        ...(metadata.rigSockets !== undefined ? { rigSockets: metadata.rigSockets } : {}),
-      }),
-      metadata.camera,
+    document: withLookExtras(
+      withCameraExtras(
+        appendHooksToGltfDocument(withLod.document, metadata.hooks, {
+          unitScale: GLTF_UNIT_SCALE,
+          ...(metadata.rigContract !== undefined ? { rigContract: metadata.rigContract } : {}),
+          ...(metadata.rigSockets !== undefined ? { rigSockets: metadata.rigSockets } : {}),
+        }),
+        metadata.camera,
+      ),
+      metadata.look,
     ),
   };
   const crowdBat = bakeModelCrowdBat(validatedDocument, withHooks);
@@ -181,6 +186,7 @@ export const compileModelGlbBytes = async (
     preservePartNodes: options.preservePartNodes,
     hooks: options.hooks,
     camera: options.camera,
+    look: options.look,
     rigContract: options.rigContract,
     rigSockets: options.rigSockets,
     resolveBlob: async (ref) => {

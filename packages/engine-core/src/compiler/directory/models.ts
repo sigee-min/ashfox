@@ -1,6 +1,8 @@
 import type { ResolvedCamera } from '../../../../../library/sdk/spec/camera';
+import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
 import { createCameraResolver, type CameraResolver } from '../camera/resolve';
 import { attachPreviewCameras, resolveCameraViews } from '../camera/views';
+import { resolveLook } from '../look/resolve';
 import { CAMERA_STD_MODULE, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import {
@@ -66,6 +68,7 @@ export interface ModelCompileProduct {
   readonly workspace: AuthoredAssetWorkspace;
   readonly declarations: AssetDeclarations;
   readonly camera: ResolvedCamera;
+  readonly look: ResolvedLook;
   readonly hooks?: HooksDocument;
   readonly telemetry?: AssetAuthoringTelemetry;
 }
@@ -145,17 +148,6 @@ const joinPath = (root: string, path: string): string => [root, path].filter(Boo
 const entryKey = (entry: WorkspaceEntrySelector): string =>
   JSON.stringify([entry.packageName, entry.entryName]);
 
-const modelManifest = (
-  config: DirectoryWorkspace,
-  output: ModelWorkspaceSelection,
-  sources: readonly DirectoryFile[],
-) =>
-  sliceWorkspace({
-    config,
-    keepEntryPaths: new Set(output.modelEntries.map((e) => e.path)),
-    keepModulePaths: new Set(sources.map((f) => f.path)),
-  }).manifest;
-
 const mergeModelHooks = (
   model: CompiledModel,
   resolved: HooksDocument | undefined,
@@ -189,22 +181,33 @@ const attachWeaponMetaTelemetry = (
   };
 };
 
+const duplicateRigFrameFailure = (duplicate: string, file: string): ModelCompileFailure => ({
+  ok: false,
+  diagnostics: [
+    {
+      code: 'hooks.duplicate-rig-frame',
+      file,
+      message: `Hook anchor "${duplicate}" reuses a rig anchor/socket id; rename the hook anchor.`,
+    },
+  ],
+});
+
 const pushModelProducts = (
   checkedProducts: ReturnType<typeof compileWorkspaceCandidate> & { readonly ok: true },
-  modelEntries: readonly ModelCompileEntry[],
-  filesByPath: Files,
+  expanded: ExpandedVariantModels,
   moduleAliases: ReadonlyMap<string, string>,
   output: ModelCompileOutput,
   cameraResolver: CameraResolver,
-  originPaths?: ReadonlyMap<string, string>,
-  damageStates?: ReadonlyMap<string, ModelDamageStateMeta>,
 ): ModelCompileFailure | null => {
+  const { modelEntries, filesByPath, originPaths, damageStates } = expanded;
   const modelSources = new Map(modelEntries.map((e) => [entryKey(e.entry), e.path]));
+  const wsFiles = new Map(checkedProducts.workspace.files.map((f) => [f.path, f.source]));
+  const readLook = (p: string) => wsFiles.get(p) ?? filesByPath.get(p)?.source;
   for (const result of checkedProducts.products) {
     const key = entryKey(result.entry);
     const virtualPath = modelSources.get(key)!;
-    const sourcePath = originPaths?.get(key) ?? virtualPath;
-    const damageState = damageStates?.get(key);
+    const sourcePath = originPaths.get(key) ?? virtualPath;
+    const damageState = damageStates.get(key);
     const model = damageState ? Object.freeze({ ...result.model, damageState }) : result.model;
     const boneContext = buildHooksBoneContext(model.scene.nodes);
     const resolvedHooks = resolveDirectoryHooks(
@@ -217,34 +220,34 @@ const pushModelProducts = (
     if (resolvedHooks.failure) return resolvedHooks.failure;
     const framed = mergeRigFrames(model.name, resolvedHooks.hooks, result.telemetry, boneContext);
     if (framed.duplicate !== undefined) {
-      const message = `Hook anchor "${framed.duplicate}" reuses a rig anchor/socket id; rename the hook anchor.`;
-      return {
-        ok: false,
-        diagnostics: [{ code: 'hooks.duplicate-rig-frame', file: sourcePath, message }],
-      };
+      return duplicateRigFrameFailure(framed.duplicate, sourcePath);
     }
     const hooks = mergeModelHooks(model, framed.hooks, result.telemetry, damageState);
     const telemetry = attachWeaponMetaTelemetry(result.telemetry, hooks);
     const cameraViews = resolveCameraViews(cameraResolver, 'model', 0, result.previews, sourcePath);
-    const product = sealModelProduct(
-      {
-        kind: 'model',
-        entry: result.entry,
-        sourcePath,
-        model,
-        workspace: checkedProducts.workspace,
-        camera: cameraViews.camera,
-        declarations: attachPreviewCameras(
-          validateAssetDeclarations('model', result.outputs, result.previews, sourcePath),
-          cameraViews,
-        ),
-        ...(hooks ? { hooks } : {}),
-        ...(telemetry !== undefined ? { telemetry } : {}),
-      },
-      result.build,
-      result.model,
+    const { look } = resolveLook(result.look, sourcePath, readLook);
+    const declarations = attachPreviewCameras(
+      validateAssetDeclarations('model', result.outputs, result.previews, sourcePath),
+      cameraViews,
     );
-    output.products.push(product);
+    output.products.push(
+      sealModelProduct(
+        {
+          kind: 'model',
+          entry: result.entry,
+          sourcePath,
+          model,
+          workspace: checkedProducts.workspace,
+          camera: cameraViews.camera,
+          look,
+          declarations,
+          ...(hooks ? { hooks } : {}),
+          ...(telemetry !== undefined ? { telemetry } : {}),
+        },
+        result.build,
+        result.model,
+      ),
+    );
   }
   return null;
 };
@@ -393,7 +396,11 @@ const buildModelWorkspace = (
       (!excludedCustom.has(f.path) || modelReachable.has(f.path)) &&
       (!isStdLibraryLogicalPath(f.path) || modelReachable.has(f.path)),
   );
-  const manifest = modelManifest(expanded.config, effectiveOutput, sources);
+  const { manifest } = sliceWorkspace({
+    config: expanded.config,
+    keepEntryPaths: new Set(effectiveOutput.modelEntries.map((e) => e.path)),
+    keepModulePaths: new Set(sources.map((f) => f.path)),
+  });
   const lock = {
     format: ASHFOX_LOCK_FORMAT,
     version: ASHFOX_LOCK_VERSION,
@@ -482,12 +489,9 @@ export const compileModels = (
   const cameraSource = checked.workspace.files.find((file) => file.path === cameraPath)?.source;
   return pushModelProducts(
     checked,
-    expanded.modelEntries,
-    expanded.filesByPath,
+    expanded,
     moduleAliases,
     output,
     createCameraResolver(cameraSource),
-    expanded.originPaths,
-    expanded.damageStates,
   );
 };
