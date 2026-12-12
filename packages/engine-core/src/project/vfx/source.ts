@@ -268,6 +268,8 @@ const collectExportedVfxDecl = (decl: AshfoxNamedBlock, file: string, acc: Colle
   } else if (decl.blockKind === 'emitter') {
     setUniqueEntry(acc.emitterBlocks, id, decl, file, decl.span, 'unique exported emitter name');
   } else if (decl.blockKind === 'recipe') {
+    // Check each recipe before inheritance can mask duplicates. Named elements may repeat.
+    collectBlockAssigns(decl.block, file, failVfx, true);
     setUniqueEntry(acc.recipeBlocks, id, decl, file, decl.span, 'unique exported recipe name');
   } else {
     failVfx(file, decl.span, 'exported palette, element, emitter, or recipe', decl.blockKind);
