@@ -129,3 +129,7 @@ assert.ok(mixed.codes.length);
 assert.equal(mixed.combat.hitstops?.length, 1);
 assert.equal(mixed.combat.squashes?.length, 1);
 assert.equal(mixed.combat.recoils, undefined);
+
+const tick = '1s / 100000000000000000';
+reject(`hitstop { at = 1s + ${tick}; }`, 'asset.invalid-motion-key');
+reject(`smear root { range = 1s..(1s - ${tick}); }`, 'asset.invalid-motion-key');

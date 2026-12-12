@@ -6,17 +6,24 @@ import type { AssemblyContext, AssemblyState } from './assembly';
 import { compileAndEvaluateHirExpression } from './hirValues';
 import { compileAssetExpression } from './value/compile';
 import { evaluateAssetExpression } from './value/evaluate';
-import type { AssetValue } from './value/contract';
+import type { AssetNumberValue } from './value/contract';
 
-export const toFloat = (value: Extract<AssetValue, { readonly kind: 'number' }>): number =>
-  Number(value.value.numerator) / Number(value.value.denominator);
+export type Fraction = Pick<AssetNumberValue['value'], 'numerator' | 'denominator'>;
 
-export const evalScalar = (
+export const exactLess = (left: Fraction, right: Fraction): boolean =>
+  left.numerator * right.denominator < right.numerator * left.denominator;
+
+export const fractionToFloat = (value: Fraction): number =>
+  Number(value.numerator) / Number(value.denominator);
+
+export const toFloat = (value: AssetNumberValue): number => fractionToFloat(value.value);
+
+export const evalNumber = (
   context: AssemblyContext,
   state: AssemblyState,
   expr: ProgramExpr,
   expectedType: AssetValueType,
-): number | null => {
+): AssetNumberValue | null => {
   const val = compileAndEvaluateHirExpression(
     expr,
     expectedType,
@@ -25,28 +32,34 @@ export const evalScalar = (
     state.path,
     context.issue,
   );
-  return val?.kind === 'number' ? toFloat(val) : null;
+  return val?.kind === 'number' ? val : null;
+};
+
+export const evalScalar = (
+  context: AssemblyContext,
+  state: AssemblyState,
+  expr: ProgramExpr,
+  expectedType: AssetValueType,
+): number | null => {
+  const value = evalNumber(context, state, expr, expectedType);
+  return value ? toFloat(value) : null;
 };
 
 type CueScalar = NonNullable<CueEvent['payload']>[string];
 
+const isRatioContextDiagnostic = (code: string): boolean =>
+  code === 'asset.value.unit-mismatch' || code === 'asset.value.invalid-type';
+
 const compileCueExpression = (expr: ProgramExpr) => {
   const environment = new Map();
   const inferred = compileAssetExpression(expr, environment);
-  // A decimal added to a percentage needs ratio context to match its unit.
-  if (
-    !inferred.ok &&
-    inferred.diagnostics.every(({ code }) => code === 'asset.value.unit-mismatch')
-  ) {
-    const contextual = compileAssetExpression(expr, environment, 'ratio');
-    return contextual.ok ? contextual : inferred;
-  }
-  // Plain fractions need a concrete scalar type before evaluation. Division
-  // can require that context during compilation, even inside a larger sum.
-  const needsContext = inferred.ok
+  // Percentage sums and plain divisions can each require ratio context in the same expression.
+  const needsRatio = inferred.ok
     ? inferred.value.type === 'plain'
-    : inferred.diagnostics.every(({ code }) => code === 'asset.value.invalid-type');
-  return needsContext ? compileAssetExpression(expr, environment, 'ratio') : inferred;
+    : inferred.diagnostics.every(({ code }) => isRatioContextDiagnostic(code));
+  if (!needsRatio) return inferred;
+  const contextual = compileAssetExpression(expr, environment, 'ratio');
+  return contextual.ok || inferred.ok ? contextual : inferred;
 };
 
 const evalCueProp = (

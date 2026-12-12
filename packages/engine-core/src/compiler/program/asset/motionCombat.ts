@@ -32,7 +32,16 @@ import {
   resolveGaitMapping,
 } from './motionAuthoring';
 import { GAIT_FOOT_ROLES, GAIT_JOINT_ROLES } from '../../../animation/contract';
-import { toFloat, evalScalar, buildCuePayload } from './motionValues';
+import type { AssetNumberValue } from './value/contract';
+import {
+  type Fraction,
+  exactLess,
+  fractionToFloat,
+  evalNumber,
+  toFloat,
+  evalScalar,
+  buildCuePayload,
+} from './motionValues';
 
 const propName = (prop: AssetPropertyDecl | undefined): string | null =>
   prop?.value.kind === 'name' ? prop.value.value : null;
@@ -160,9 +169,16 @@ const buildHitstopOp = (
 
 type CombatOp = HitstopOp | RecoilOp | SquashOp | SmearOp;
 
+const zero = { numerator: 0n, denominator: 1n };
+const defaultSmearEnd = { numerator: 1n, denominator: 20n };
+
+const withinDuration = (start: Fraction, end: Fraction, duration: Fraction): boolean =>
+  !exactLess(start, zero) && !exactLess(end, start) && !exactLess(duration, end);
+
 const combatWindow = (
   context: AssemblyContext,
   state: AssemblyState,
+  duration: AssetNumberValue,
   op: AssetCombatOpDecl,
   map: ReadonlyMap<string, AssetPropertyDecl>,
 ): readonly [number, number] | null => {
@@ -178,10 +194,25 @@ const combatWindow = (
     );
     return null;
   }
-  if (!range && !at) return [0, op.kind === 'smear' ? 0.05 : 0];
-  const start = evalScalar(context, state, range ? range[0] : at!.value, 'second');
-  const end = range ? evalScalar(context, state, range[1], 'second') : start;
-  if (start === null || end === null) return null;
+  const first = range?.[0] ?? at?.value;
+  const startTime = first ? evalNumber(context, state, first, 'second')?.value : zero;
+  const endTime = range
+    ? evalNumber(context, state, range[1], 'second')?.value
+    : op.kind === 'smear'
+      ? defaultSmearEnd
+      : startTime;
+  if (!startTime || !endTime) return null;
+  if (!withinDuration(startTime, endTime, duration.value)) {
+    context.issue(
+      state.path,
+      op.span,
+      'asset.invalid-motion-key',
+      `${op.kind} times must be ordered and within the motion duration.`,
+    );
+    return null;
+  }
+  const start = fractionToFloat(startTime);
+  const end = fractionToFloat(endTime);
   if (!Number.isFinite(start) || !Number.isFinite(end)) {
     context.issue(state.path, op.span, 'asset.invalid-motion-key', 'Combat times must be finite.');
     return null;
@@ -193,7 +224,7 @@ const buildCombatOp = (
   context: AssemblyContext & { readonly invalid: boolean },
   state: AssemblyState,
   rig: TypedRigContract,
-  duration: number,
+  duration: AssetNumberValue,
   op: AssetCombatOpDecl,
 ): CombatOp | null => {
   const map = new Map(op.properties.map((p) => [p.name, p]));
@@ -202,10 +233,9 @@ const buildCombatOp = (
     context.issue(state.path, op.span, 'asset.motion-target', `Unknown rig joint "${joint}".`);
     return null;
   }
-  const window = combatWindow(context, state, op, map);
+  const window = combatWindow(context, state, duration, op, map);
   if (!window) return null;
   const [start, end] = window;
-  checkTimeWindow(context, state, op.span, op.kind, start, end, duration);
   if (context.invalid) return null;
   if (op.kind === 'hitstop' && (joint !== null || !map.has('joint'))) {
     return buildHitstopOp(context, state, rig, joint, op, start, map);
@@ -232,7 +262,7 @@ export const buildCombatOps = (
   context: AssemblyContext,
   state: AssemblyState,
   rig: TypedRigContract,
-  duration: number,
+  duration: AssetNumberValue,
   ops: readonly AssetCombatOpDecl[],
 ): CombatOps => {
   const squashes: SquashOp[] = [];
