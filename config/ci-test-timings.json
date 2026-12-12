@@ -622,6 +622,7 @@
       "apps/cli/tests/integration/gameaudio.test.ts": 1870,
       "apps/cli/tests/integration/gifdispose.test.ts": 422,
       "apps/cli/tests/integration/glbstage.test.ts": 250,
+      "apps/cli/tests/integration/gtao.test.ts": 5100,
       "apps/cli/tests/integration/hooks.test.ts": 9769,
       "apps/cli/tests/integration/hotreload.test.ts": 13300,
       "apps/cli/tests/integration/interiorplan.test.ts": 326,
