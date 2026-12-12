@@ -53,6 +53,8 @@ const other: Target = { room: '1', wall: 'north' };
 {
   const { output, place } = fixture(2);
   assert.throws(() => place([north, other, east, north], 0), /structure\.opening-overlap/);
+  assert.equal(output.length, 0);
+  place([north, other, east], 0);
   place([north], 1, 4);
   assert.deepEqual(
     output.map(({ room, wall, from }) => [room, wall, from]),
