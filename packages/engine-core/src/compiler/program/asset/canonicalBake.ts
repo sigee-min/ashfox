@@ -148,16 +148,18 @@ const lowerBakedChannel = (
  * Minecraft, preview) reads the same keys regardless of unrelated tracks.  A
  * step segment holds its key, so Euler winding never matters for it.
  */
-const isStepOnly = (channel: InstantiatedMotionChannel): boolean =>
-  channel.keys.every((key) => key.interpolation === 'step');
-
 const needsBakedSampling = (channel: InstantiatedMotionChannel): boolean => {
-  if (new Set(channel.keys.map((key) => key.interpolation)).size > 1) return true;
-  if (channel.property !== 'rotation' || isStepOnly(channel)) return false;
+  const { keys } = channel;
+  if (keys.length === 0) return false;
+  const mode = keys[0]!.interpolation;
+  for (let index = 1; index < keys.length; index += 1) {
+    if (keys[index]!.interpolation !== mode) return true;
+  }
+  if (channel.property !== 'rotation' || mode === 'step') return false;
   const scratch: AssetDiagnostic[] = [];
   const location: Location = { path: '', span: channel.span };
   return hasLargeEulerStep(
-    channel.keys.map((key) => ({ value: toVec3(key.value, 'degree', location, scratch) })),
+    keys.map((key) => ({ value: toVec3(key.value, 'degree', location, scratch) })),
   );
 };
 

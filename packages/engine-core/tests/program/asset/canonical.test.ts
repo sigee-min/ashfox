@@ -199,6 +199,51 @@ const reversed = lowerAssetRigAndMotions({
 });
 assert.deepEqual(reversed, valid);
 
+// A final mode change requires sampling even when the rotation itself is small.
+const lowerRotation = (keys: readonly InstantiatedMotionKey[]) =>
+  lowerAssetRigAndMotions(
+    baseIr([motion('rotation\u0000motion\u0000idle', [channel('root', 'rotation', keys)])]),
+  );
+
+const firstStep = key(0n, vector([0n, 0n, 0n], 'vec3<degree>'), 'step');
+const endRotation = vector([10n, 0n, 0n], 'vec3<degree>');
+const mixed = lowerRotation([firstStep, key(1n, endRotation, 'linear')]);
+assert.ok(mixed.ok, mixed.ok ? '' : JSON.stringify(mixed.diagnostics));
+const sampled = Object.values(Object.values(mixed.animations)[0]!.channels)[0]!.keys;
+assert.deepEqual(
+  sampled.map((item) => item.timeSeconds),
+  [0, 1],
+);
+assert.ok(sampled.every((item) => item.quaternion !== undefined));
+
+let modeReads = 0;
+const uniform = lowerRotation([
+  firstStep,
+  {
+    ...key(1n, endRotation, 'step'),
+    get interpolation() {
+      modeReads += 1;
+      return 'step' as const;
+    },
+  },
+]);
+assert.ok(uniform.ok);
+// One read for selection and one for validation and copying.
+assert.equal(modeReads, 2);
+const preserved = Object.values(Object.values(uniform.animations)[0]!.channels)[0]!.keys;
+assert.ok(preserved.every((item) => item.quaternion === undefined));
+assert.deepEqual(
+  preserved.map((item) => item.interpolation),
+  ['step', 'step'],
+);
+
+const empty = lowerRotation([]);
+assert.ok(!empty.ok);
+assert.deepEqual(
+  empty.diagnostics.map((item) => item.code),
+  ['asset.motion-keys'],
+);
+
 const duplicateClip = lowerAssetRigAndMotions(baseIr([validMotionA, validMotionA]));
 assert.equal(duplicateClip.ok, false);
 if (!duplicateClip.ok)

@@ -89,7 +89,8 @@ const lowerMotionKey = (
   const keyOwner = `${channelOwner}\u0000${index}`;
   const keyId = hashId('key', keyOwner);
   if (!registerId(seenIds, keyId, keyOwner, keyLocation, 'key', diagnostics)) return null;
-  if (!isInterpolation(key.interpolation)) {
+  const { interpolation } = key;
+  if (!isInterpolation(interpolation)) {
     addIssue(
       diagnostics,
       keyLocation,
@@ -97,7 +98,7 @@ const lowerMotionKey = (
       'Motion key interpolation must be linear, step, or catmullrom.',
     );
   }
-  return freeze({ id: keyId, timeSeconds: time, value, interpolation: key.interpolation });
+  return freeze({ id: keyId, timeSeconds: time, value, interpolation });
 };
 
 const validateChannelMeta = (
@@ -185,11 +186,6 @@ const lowerChannel = (
       diagnostics,
     );
     if (lowered !== null) keys.push(lowered);
-  }
-  if (new Set(keys.map((key) => key.interpolation)).size > 1) {
-    throw new Error(
-      `Static motion channel "${meta.channelId}" mixes interpolation (bake owns it).`,
-    );
   }
   return freeze({
     id: meta.channelId,
