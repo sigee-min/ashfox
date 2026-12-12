@@ -1,7 +1,6 @@
 import { freeze } from '../../../immutable';
 import {
   CURVE_KINDS,
-  WAVE_KINDS,
   type CurveKind,
   type CurveSpec,
   type SecondarySpec,
@@ -194,29 +193,6 @@ const lowerWave = (
   });
 };
 
-const buildWaveSpec = (
-  context: AssemblyContext,
-  state: AssemblyState,
-  decl: AssetWaveBindingDecl,
-  scaleFallback: number,
-): { readonly spec: WaveSpec; readonly scale: number } | null => {
-  const rawKind = decl.waveKind ?? 'breath';
-  if (!(WAVE_KINDS as readonly string[]).includes(rawKind)) {
-    context.issue(
-      state.path,
-      decl.span,
-      'asset.invalid-property',
-      `Unknown wave kind "${rawKind}".`,
-    );
-    return null;
-  }
-  const kind = rawKind as WaveKind;
-  const args = bindWaveArgs(context, state, kind, decl.args);
-  if (!args) return null;
-  const spec = lowerWave(context, state, kind, decl.property, args);
-  return { spec, scale: scaleFallback };
-};
-
 export const buildWaves = (
   context: AssemblyContext,
   state: AssemblyState,
@@ -229,15 +205,15 @@ export const buildWaves = (
     const scaleType: AssetValueType =
       decl.property === 'position' ? 'unit' : decl.property === 'rotation' ? 'degree' : 'ratio';
     const scale = decl.scale ? (evalScalar(context, state, decl.scale, scaleType) ?? 1) : 1;
-    const built = buildWaveSpec(context, state, decl, scale);
-    if (built === null) continue;
+    const args = bindWaveArgs(context, state, decl.waveKind, decl.args);
+    if (!args) continue;
     result.push(
       freeze({
         target: decl.target,
         property: decl.property,
         axis: decl.axis,
-        spec: built.spec,
-        scale: built.scale,
+        spec: lowerWave(context, state, decl.waveKind, decl.property, args),
+        scale,
         span: decl.span,
       }),
     );

@@ -222,7 +222,6 @@ const walkMotionWaves = (
   refs: FileRefSet,
 ): void => {
   for (const w of waves) {
-    walkExpr(w.expression, refs);
     walkExpr(w.scale, refs);
     for (const a of w.args) walkExpr(a.value, refs);
   }
