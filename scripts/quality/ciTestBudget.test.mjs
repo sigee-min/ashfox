@@ -1,40 +1,41 @@
 import assert from 'node:assert/strict';
-import path from 'node:path';
-import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { scanRuntimeReads } from './ciRuntimeReads.mjs';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, lstatSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { assertTestTimeout } from './ciTestBudget.mjs';
 import { buildTestUnits, planTestRun, packTestJobs } from './ciAssignments.mjs';
 import { matrixFor, CHECK_RECORDS } from './ciContract.mjs';
 import { readCaptureGroups, readPoolSubjects, readVolatileUnits } from './ciInventory.mjs';
 import { executionBudgets, mergeTimings, overlayTimings } from './ciTimings.mjs';
-import { jobPhases, withTestWorkspace } from './ciTestJob.mjs';
+import { jobPhases, runPhase } from './ciTestJob.mjs';
 import unitTimings from '../tests/unitTimings.js';
 
-const root = mkdtempSync(path.join(tmpdir(), 'test-workspace-'));
-try {
-  const physical = 'packages/library/std/sample.ashfox';
-  const logical = 'library/std/sample.ashfox';
-  mkdirSync(path.dirname(path.join(root, physical)), { recursive: true });
-  writeFileSync(path.join(root, physical), 'sample');
-  const read = scanRuntimeReads(
-    path.join(root, 'fixture.ts'),
-    "import fs from 'node:fs'; fs.readFileSync('library/std/sample.ashfox');",
-    root,
-  );
-  assert.deepEqual(read.roots, new Set([physical]));
-  await assert.rejects(
-    withTestWorkspace(root, async () => {
-      assert.equal(readFileSync(path.join(root, logical), 'utf8'), 'sample');
-      throw new Error('phase failure');
-    }),
-    /phase failure/,
-  );
-  assert.equal(lstatSync(path.join(root, 'library'), { throwIfNoEntry: false }), undefined);
-  assert.equal(readFileSync(path.join(root, physical), 'utf8'), 'sample');
-} finally {
-  rmSync(root, { recursive: true, force: true });
-}
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const read = scanRuntimeReads(
+  fileURLToPath(import.meta.url),
+  `import fs from 'node:fs';
+   import path from 'node:path';
+   fs.readFileSync(path.join('packages', virtualLibraryLogicalPath(specifier)));`,
+  root,
+);
+assert.deepEqual(read.roots, new Set(['packages/library/std']));
+
+const probe = await runPhase({
+  slot: 'library-checkout',
+  args: [
+    '--input-type=module',
+    '-e',
+    `
+    import assert from 'node:assert/strict';
+    import { lstatSync } from 'node:fs';
+    assert.equal(lstatSync('library', { throwIfNoEntry: false }), undefined);
+    assert.ok(lstatSync('packages/library/std').isDirectory());
+  `,
+  ],
+  env: {},
+  limit: 10000,
+});
+assert.ok(probe.ok, probe.detail);
 
 const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
 assertTestTimeout(workflow);

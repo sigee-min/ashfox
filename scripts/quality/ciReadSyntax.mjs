@@ -276,23 +276,13 @@ export const resolveExportedDecl = (sub, exported) => {
   return null;
 };
 
-// The test workspace exposes the logical asset path. Change selection must
-// follow the tracked files behind that same link.
-export const testLibrary = Object.freeze({ logical: 'library', physical: 'packages/library' });
-const physicalRoot = (rel) => {
-  const { logical, physical } = testLibrary;
-  return rel === logical || rel.startsWith(logical + '/')
-    ? physical + rel.slice(logical.length)
-    : rel;
-};
-
 export const recordPaths = (values, repoRoot, roots) => {
   let unresolved = !values;
   for (const atom of values ?? []) {
     if (atom === 'T') continue;
     const rel = toRepoRel(path.resolve(repoRoot, atom.slice(2)), repoRoot);
     if (!rel) unresolved = true;
-    else roots.add(physicalRoot(rel));
+    else roots.add(rel);
   }
   return unresolved;
 };

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   BuildFailure,
+  loadBundledStdLibrary,
   readSnapshot,
   validateDeclaredSnapshotFiles,
   type Snapshot,
@@ -12,6 +13,7 @@ import {
   declaredFiles,
   readDirectoryWorkspace,
   sourceFailures,
+  virtualLibraryLogicalPath,
   virtualLibrarySpecifierFromPath,
   type DirectoryFile,
   type SourceFailure,
@@ -238,8 +240,10 @@ const assertPhysicalScan = (snapshot: Snapshot): void => {
 };
 
 const assertPhysicalProvenance = (snapshot: Snapshot): void => {
-  const stdPath = 'library/std/core/ambience/presets.ashfox';
-  const bundled = fs.readFileSync(path.resolve(__dirname, '../../../..', stdPath), 'utf8');
+  const specifier = 'std/core/ambience/presets';
+  const stdPath = virtualLibraryLogicalPath(specifier);
+  const bundled = loadBundledStdLibrary().get(specifier);
+  assert.ok(bundled);
   const workspace = JSON.parse(snapshot.configuration);
   workspace.include.push(stdPath);
   fs.writeFileSync(snapshot.input, JSON.stringify(workspace));

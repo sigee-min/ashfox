@@ -28,7 +28,7 @@ import type { WorldSourceUnit } from '../../src/project/world/contract';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
-/** Reads `library/std/**` from the repository; `extra` workspace sources win. */
+/** Reads `packages/library/std/**` from the repository; `extra` workspace sources win. */
 const repoSource =
   (extra: ReadonlyMap<string, string>) =>
   (logicalPath: string): string | undefined => {
