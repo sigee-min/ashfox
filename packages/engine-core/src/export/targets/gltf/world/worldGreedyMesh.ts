@@ -12,6 +12,10 @@ import {
 } from './worldGreedyFace';
 import type { LightBakeField } from './worldLightBake';
 
+export const terrainMaxRun = (vol: ChunkVoxelVolume): number =>
+  Math.max(1, Math.floor(255 / vol.stepM));
+export const TERRAIN_AO_STEPS = 8;
+
 const greedyMergeSlice2D = (
   mask: Int32Array,
   uLen: number,
@@ -207,6 +211,22 @@ const emitLateralSlice = (
     }
   }
   if (!any) return;
+  emitLateralMask(vol, product, buf, mask, s, faceIdx, aoSteps, maxRun, lightMask);
+};
+
+export const emitLateralMask = (
+  vol: ChunkVoxelVolume,
+  product: WorldProduct,
+  buf: TerrainMeshBuffers,
+  mask: Int32Array,
+  s: number,
+  faceIdx: 2 | 3 | 4 | 5,
+  aoSteps: number,
+  maxRun: number,
+  lightMask?: Int32Array,
+): void => {
+  const n = vol.n;
+  const flipU = faceIdx === 3 || faceIdx === 4;
   greedyMergeSlice2D(
     mask,
     n,
@@ -251,7 +271,7 @@ export const emitBitboardGreedyMesh = (
   light?: LightBakeField,
 ): void => {
   const clampedAo = Math.max(2, Math.min(8, aoSteps));
-  const maxRun = Math.max(1, Math.floor(255 / vol.stepM));
+  const maxRun = terrainMaxRun(vol);
   emitVerticalBitboardFaces(vol, product, buf, clampedAo, true, maxRun, field, light);
   if (isLod0 || product.caves.length > 0) {
     emitVerticalBitboardFaces(vol, product, buf, clampedAo, false, maxRun, field, light);

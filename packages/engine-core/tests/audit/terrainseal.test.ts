@@ -1,13 +1,9 @@
+import { terrainMetrics } from '../support/chunkperffixtures';
+import { ARCHIPELAGO_WORLD } from '../support/sealworlds';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import {
-  checkTerrainWatertightness,
-  terrainBaselineKey,
-  type TerrainGapBaseline,
-} from '../../src/audit/world/chunkPerf';
-import { checkTerrainGapBaselineFixtures } from '../support/terraingap';
+import { emitTerrainSkirts } from '../../src/export/targets/gltf/world/worldSkirts';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
-import { TERRAIN_GAP_BASELINE } from '../../src/audit/world/terrainGapBaseline';
 import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
 import { worldRimBottom } from '../../src/export/targets/gltf/world/worldBorder';
 import {
@@ -294,14 +290,7 @@ for (let i = 0; i < caveBundle.chunks.length; i += 1) {
 const isolated = buildWorldChunkArtifact(compileFixture(true), 1, 1);
 assert.equal(sha256(isolated.glbBytes), sha256(caveBundle.chunks[3]!.glbBytes));
 
-// Cave crossing x = 0 exposes real mixed-LOD seam gaps until #1300 skirts land.
-const caveGate = gate(caveReport, 'terrain_watertightness');
-assert.equal(caveGate.passed, false);
-assert.ok(caveGate.targets.length > 0);
-assert.ok(
-  caveGate.targets.every((t) => t.startsWith('seam_gap:c_0_1:c_1_1:')),
-  caveGate.message,
-);
+assert.ok(gate(caveReport, 'terrain_watertightness').passed);
 
 const worldWithoutCave = compileFixture(false);
 const bundle = buildWorldGltfBundle(worldWithoutCave);
@@ -350,71 +339,75 @@ assert.equal(brokenSeam.passed, false);
 assert.ok(brokenSeam.targets.length > 0);
 assert.ok(brokenSeam.targets.every((t) => t.startsWith('seam_gap:c_0_1:c_1_1:')));
 
-// Ratcheting known-gap baseline: exact spans pass, new spans fail, and stale entries fail.
-const exactWorldKeys = Object.keys(TERRAIN_GAP_BASELINE.worlds);
-assert.equal(TERRAIN_GAP_BASELINE.ownerIssue, '#1300');
-assert.ok(exactWorldKeys.some((k) => k.startsWith('frostspire_basin@256x64#')));
-assert.ok(exactWorldKeys.some((k) => k.startsWith('shattered_realms@512x128#')));
-const caveSpans = collectTerrainSeamGaps(
-  caveBundle.chunks[2]!.terrainSeal,
-  caveBundle.chunks[3]!.terrainSeal,
-  1,
+// The same left mesh must close every pairing, even when the right has a real
+// coplanar wall. Compare projected depth looking from +X towards the seam.
+const rightTiers = ([1, 2, 4] as const).map((step) =>
+  meshFixture(0, step, (x, y) => x >= 0 && y < (step === 1 ? 12 : 4)),
 );
-assert.equal(caveSpans.aligned, true);
-assert.ok(caveSpans.spans.length > 0);
-const byPairing: Record<string, string[]> = {};
-for (const span of caveSpans.spans) {
-  const key = `${span.lodA}:${span.lodB}`;
-  (byPairing[key] ??= []).push(formatSeamGapRect(span));
+const leftTier = (step: number) => {
+  const { vol, mesh, scratch } = meshFixture(-8, step, (_, y) => y < 12);
+  const start = mesh.positions.length;
+  emitTerrainSkirts(
+    vol,
+    world,
+    mesh,
+    new Map([[4, rightTiers.map((t) => t.vol)]]),
+    bakeSkyExposureField(vol, world),
+  );
+  const seal = collectTerrainSeal(vol, mesh, true, world, scratch);
+  assert.equal(seal.invalidMesh, false);
+  assert.equal(seal.missingFaces, 0);
+  assert.ok(mesh.positions.length > start);
+  for (let i = start; i < mesh.positions.length; i += 3) {
+    assert.equal(mesh.positions[i], -1 / 64);
+    assert.equal(mesh.normals[i], 1);
+    assert.ok(mesh.positions[i + 1]! >= 4 && mesh.positions[i + 1]! <= 12);
+  }
+  const inward = { ...mesh, positions: [...mesh.positions] };
+  for (let i = start; i < start + 3; i++) {
+    [inward.positions[i + 3], inward.positions[i + 9]] = [
+      inward.positions[i + 9]!,
+      inward.positions[i + 3]!,
+    ];
+  }
+  assert.ok(collectTerrainSeal(vol, inward, true, world, scratch).invalidMesh);
+  const tooDeep = {
+    ...mesh,
+    positions: mesh.positions.map((p, i) => (i >= start && i % 3 === 0 ? -1 / 32 : p)),
+  };
+  assert.ok(collectTerrainSeal(vol, tooDeep, true, world, scratch).invalidMesh);
+  return { seal, mesh, start };
+};
+const leftTiers = [leftTier(1), leftTier(2), leftTier(4)] as const;
+const [r0, r1, r2] = rightTiers;
+assert.ok(
+  seamSeals(
+    [leftTiers[0].seal, leftTiers[1].seal, leftTiers[2].seal],
+    [r0!.seal, r1!.seal, r2!.seal],
+    1,
+  ),
+);
+
+const depthAt = (mesh: TerrainMeshBuffers, start: number, normal: number, y: number, z: number) => {
+  let depth = Infinity;
+  for (let i = start; i < mesh.positions.length; i += 12) {
+    if (mesh.normals[i] !== normal) continue;
+    const p = mesh.positions;
+    if (y < p[i + 1]! || y >= p[i + 7]!) continue;
+    if (z < Math.min(p[i + 2]!, p[i + 8]!) || z >= Math.max(p[i + 2]!, p[i + 8]!)) continue;
+    depth = Math.min(depth, 8 - p[i]!);
+  }
+  return depth;
+};
+for (const left of leftTiers) {
+  for (let y = 4.5; y < 12; y++)
+    for (let z = -7.5; z < 0; z++) {
+      const wall = depthAt(r0!.mesh, 0, -1, y, z);
+      const skirt = depthAt(left.mesh, left.start, 1, y, z);
+      assert.equal(wall, 8);
+      assert.equal(skirt - wall, 1 / 64);
+    }
 }
-const testWorldKey = terrainBaselineKey(world);
-const matchingBaseline: TerrainGapBaseline = {
-  ownerIssue: '#1300',
-  description: 'test baseline',
-  worlds: { [testWorldKey]: { 'c_0_1:c_1_1': byPairing } },
-};
-const matchedGate = checkTerrainWatertightness(world, caveBundle, matchingBaseline);
-assert.equal(matchedGate.passed, true, matchedGate.message);
-assert.match(matchedGate.message, /#1300/);
-
-const readCaveChunk = (_: typeof world, x: number, z: number) =>
-  caveBundle.chunks[z * world.heightfield.chunksPerAxis + x]!;
-assert.deepEqual(checkTerrainGapBaselineFixtures([world], readCaveChunk, matchingBaseline), []);
-// Removing the authored cave closes the seam and retires its fingerprint.
-assert.ok(checkTerrainWatertightness(worldWithoutCave, bundle, matchingBaseline).passed);
-assert.deepEqual(
-  checkTerrainGapBaselineFixtures([worldWithoutCave], readCaveChunk, matchingBaseline),
-  [`stale_baseline_world:${testWorldKey}`],
-);
-
-const staleBaseline: TerrainGapBaseline = {
-  ownerIssue: '#1300',
-  description: 'stale baseline',
-  worlds: {
-    [testWorldKey]: {
-      'c_0_1:c_1_1': { ...byPairing, '2:2': ['0..1:0..1'] },
-    },
-  },
-};
-const staleGate = checkTerrainWatertightness(world, caveBundle, staleBaseline);
-assert.equal(staleGate.passed, false);
-assert.deepEqual(staleGate.targets, ['stale_baseline:c_0_1:c_1_1:2:2:0..1:0..1']);
-assert.deepEqual(checkTerrainGapBaselineFixtures([world], readCaveChunk, staleBaseline), [
-  `${testWorldKey}:stale_baseline:c_0_1:c_1_1:2:2:0..1:0..1`,
-]);
-const missingEntryKey = Object.keys(byPairing)[0]!;
-const partialBaseline: TerrainGapBaseline = {
-  ownerIssue: '#1300',
-  description: 'partial baseline',
-  worlds: {
-    [testWorldKey]: {
-      'c_0_1:c_1_1': { ...byPairing, [missingEntryKey]: byPairing[missingEntryKey]!.slice(1) },
-    },
-  },
-};
-const newGapGate = checkTerrainWatertightness(world, caveBundle, partialBaseline);
-assert.equal(newGapGate.passed, false);
-assert.ok(newGapGate.targets.every((t) => t.startsWith('seam_gap:c_0_1:c_1_1:')));
 
 // Tree stamped on the -X world border: out-of-bounds halo voxels are dropped, in-bounds kept.
 const borderTreeWorld = {
@@ -470,3 +463,11 @@ const borderAudit = gate(
   'terrain_watertightness',
 );
 assert.equal(borderAudit.passed, true, borderAudit.message);
+
+const arch = terrainMetrics(
+  compileTestWorld(parseWorldSource(ARCHIPELAGO_WORLD, 'archipelago.ashfox')),
+);
+assert.ok(arch.gate.passed, arch.gate.message);
+// Each added quad contributes two triangles and four vertices before welding.
+assert.deepEqual([arch.before, arch.added], [842834, 498]);
+assert.ok(arch.added * 200 <= arch.before);

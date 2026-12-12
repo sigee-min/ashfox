@@ -1,4 +1,3 @@
-import { TERRAIN_GAP_BASELINE } from '../../src/audit/world/terrainGapBaseline';
 import {
   makeWorldSnapshot,
   MULTI_CHUNK_WORLD,
@@ -20,7 +19,6 @@ import {
   villagePlanSource,
 } from './sealvillages';
 import {
-  ARCHIPELAGO_WORLD,
   FROSTSPIRE_WORLD,
   MODERN_CITY_SRC,
   PERF_VILLAGE_SIZES,
@@ -30,7 +28,7 @@ import {
 import { livestockEntries } from './livestock';
 import { compileShowcaseWorld } from './showworld';
 import { THROUGH_WORLD } from './subworld';
-import { checkTerrainGapBaselineFixtures } from './terraingap';
+import { checkTerrainWatertightness } from '../../src/audit/world/chunkPerf';
 import { compileWalledCity } from './towns';
 import { compileTestWorld } from './world';
 
@@ -72,9 +70,10 @@ const groups = {
   openworld: [
     showcase('aethelgard_openworld'),
     inline('eldermere', 'eldermere', PLAYABLE_WORLD),
-    inline('shattered_realms', 'archipelago', ARCHIPELAGO_WORLD),
+    showcase('metro_crossing'),
+    showcase('cbd_towers'),
   ],
-  city: [showcase('cbd_boulevard'), showcase('cbd_towers'), showcase('metro_crossing')],
+  city: [showcase('cbd_boulevard')],
   basin: [
     showcase('frostspire_basin'),
     inline('frostspire_basin', 'frostspire', FROSTSPIRE_WORLD),
@@ -101,35 +100,37 @@ const groups = {
 
 type Group = keyof typeof groups;
 
-const ownerByWorld = new Map(
-  Object.entries(groups).flatMap(([group, fixtures]) =>
-    fixtures.map(({ id }) => [id, group] as const),
-  ),
-);
-
-function* compileFixtures(fixtures: readonly TerrainFixture[]): Iterable<WorldProduct> {
-  for (const { compile } of fixtures) yield compile();
-}
-
 const buildChunkEvidence = (product: WorldProduct, cx: number, cz: number) => {
   const { size, chunkSize } = product.heightfield;
   const originX = cx * chunkSize - size * 0.5;
   const originZ = cz * chunkSize - size * 0.5;
   // Light attributes can subdivide greedy rectangles but leave their covered face units unchanged.
   const lods = buildChunkLods(product, originX, originZ, undefined, false);
-  return { cx, cz, glbPath: worldChunkFile(cx, cz, 'glb'), terrainSeal: chunkTerrainSeal(lods) };
+  const tiers = [lods.lod0, lods.lod1, lods.lod2];
+  const quads = tiers.reduce((sum, tier) => sum + tier.terrain.indices.length / 6, 0);
+  const terrainSeal = chunkTerrainSeal(lods);
+  const skirts = terrainSeal.reduce((sum, tier) => sum + tier.skirtQuads, 0);
+  return { cx, cz, glbPath: worldChunkFile(cx, cz, 'glb'), terrainSeal, quads, skirts };
+};
+
+export const terrainMetrics = (product: WorldProduct) => {
+  const n = product.heightfield.chunksPerAxis;
+  const chunks = Array.from({ length: n * n }, (_, i) =>
+    buildChunkEvidence(product, i % n, Math.floor(i / n)),
+  );
+  const gate = checkTerrainWatertightness(product, { chunks });
+  const added = chunks.reduce((sum, chunk) => sum + chunk.skirts, 0);
+  const before = chunks.reduce((sum, chunk) => sum + chunk.quads, 0) - added;
+  return { gate, added, before };
 };
 
 export const checkTerrainFixtureGroup = (group: Group): readonly string[] => {
-  const worlds = Object.fromEntries(
-    Object.entries(TERRAIN_GAP_BASELINE.worlds).filter(([key]) => {
-      const id = key.split('@', 1)[0]!;
-      // Route unknown IDs to one group so orphaned baseline entries still fail.
-      return (ownerByWorld.get(id) ?? 'openworld') === group;
-    }),
-  );
-  return checkTerrainGapBaselineFixtures(compileFixtures(groups[group]), buildChunkEvidence, {
-    ...TERRAIN_GAP_BASELINE,
-    worlds,
-  });
+  const violations: string[] = [];
+  for (const fixture of groups[group]) {
+    const { gate, added, before } = terrainMetrics(fixture.compile());
+    if (!gate.passed) violations.push(`${fixture.id}: ${gate.message}`);
+    if (added * 200 > before)
+      violations.push(`${fixture.id}: ${added} skirt quads on ${before} terrain quads`);
+  }
+  return violations;
 };

@@ -29,7 +29,14 @@ import { MODERN_WINDOW_TONES, worldWindowNight } from './worldWindowLod';
 import { buildFloraMaterial } from './worldFlora';
 import { buildTreeLeafBlockMaterial } from './worldLeafBlocks';
 import { measureChunkBoundsFromLods, worldLodDistances } from './worldLodRing';
-import { buildVoxelRegionMesh, type VoxelRegionMesh } from './worldMesh';
+import { preparedRegion } from './worldRegionCache';
+import { skirtNeighbours } from './worldSkirts';
+import {
+  buildVoxelRegionMesh,
+  finePipeline,
+  coarsePipeline,
+  type VoxelRegionMesh,
+} from './worldMesh';
 import type { ChunkTerrainSeal } from './worldSeal';
 import {
   buildScatterEmissiveMaterial,
@@ -148,18 +155,32 @@ export const buildChunkLods = (
 ) => {
   const hf = product.heightfield;
   const [blocks, steps] = [chunkLodBlockSizes(hf), chunkLodSteps(hf)];
+  const downsample = (k: 1 | 2) => ({
+    mode: 'ceilMax' as const,
+    layerM: blocks[k],
+    baseStepM: blocks[0],
+  });
+  const cells = (k: number) => Math.round(hf.chunkSize / steps[k]!);
+  const pipelines = [
+    finePipeline(product, cells(0), steps[0]!),
+    coarsePipeline(product, cells(1), steps[1]!, downsample(1)),
+    coarsePipeline(product, cells(2), steps[2]!, downsample(2)),
+  ];
+  const neighbours = skirtNeighbours(product, originX, originZ, (x, z) =>
+    pipelines.map((pipeline) => preparedRegion(product, pipeline, x, z).vol),
+  );
   const lod0 = buildVoxelRegionMesh(product, originX, originZ, hf.chunkSize, steps[0], {
     settings,
     lightBake,
-    verifySeal: true,
+    skirtNeighbours: neighbours,
   });
   const coarse = (k: 1 | 2) =>
     buildVoxelRegionMesh(product, originX, originZ, hf.chunkSize, steps[k], {
-      downsample: { mode: 'ceilMax', layerM: blocks[k], baseStepM: blocks[0] },
+      downsample: downsample(k),
       settings,
       lightBake,
       skyExposureSampler: lod0.skyExposureSampler,
-      verifySeal: true,
+      skirtNeighbours: neighbours,
     });
   return {
     lod0,

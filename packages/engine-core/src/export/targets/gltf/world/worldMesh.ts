@@ -27,7 +27,8 @@ import {
   type ChunkColumnScratch,
 } from './worldColumns';
 import { buildChunkFloraMesh, type FloraMeshBuffer } from './worldFlora';
-import { emitBitboardGreedyMesh } from './worldGreedyMesh';
+import { emitTerrainSkirts, type SkirtNeighbours } from './worldSkirts';
+import { emitBitboardGreedyMesh, TERRAIN_AO_STEPS } from './worldGreedyMesh';
 import { collectTerrainSeal, type ChunkTerrainSeal } from './worldSeal';
 import {
   attenuateSkyLightUnderLeaves,
@@ -80,17 +81,17 @@ interface VoxelRegionOptions {
   readonly downsample?: RegionDownsample;
   readonly settings?: AshfoxSettingsOverride;
   readonly lightBake?: boolean;
-  readonly verifySeal?: boolean;
+  readonly skirtNeighbours?: SkirtNeighbours;
   readonly skyExposureSampler?: PointExposureSampler;
 }
 
 /** Coarse LOD pipeline: column samples, staged coarse features, canopy-attenuated sky light. */
-const coarsePipeline = (
+export const coarsePipeline = (
   product: WorldProduct,
   n: number,
   stepM: number,
   downsample: RegionDownsample,
-  sampling: CoarseFeatureSampling,
+  sampling: CoarseFeatureSampling = resolveCoarseFeatureSampling(downsample, stepM, n),
 ): RegionPipeline => ({
   key: `coarse:${n}:${stepM}:${downsample.mode}:${downsample.layerM}:${downsample.baseStepM}`,
   spanM: n * stepM,
@@ -115,7 +116,7 @@ const coarsePipeline = (
 });
 
 /** LOD0 pipeline: the chunk stamps (`stampFineVolume`), propagated sky light, canopy shade. */
-const finePipeline = (product: WorldProduct, n: number, step: number): RegionPipeline => ({
+export const finePipeline = (product: WorldProduct, n: number, step: number): RegionPipeline => ({
   key: `fine:${n}:${step}`,
   spanM: n * step,
   lightRadius: blockOwnerRadius(n, step),
@@ -170,7 +171,7 @@ const finishTerrainMesh = (
   includeDown: boolean,
   opts: VoxelRegionOptions,
 ): VoxelRegionMesh['seal'] =>
-  opts.verifySeal
+  opts.skirtNeighbours
     ? collectTerrainSeal(region.vol, terrain, includeDown, product, region.scratch)
     : null;
 
@@ -200,12 +201,14 @@ const emitLodVolumeMesh = (
   const { vol, leaves, scratch } = region;
   const field = bakeSkyExposureField(vol, product);
   if (!leaves) {
-    emitBitboardGreedyMesh(vol, product, terrain, 8, false, field);
+    emitBitboardGreedyMesh(vol, product, terrain, TERRAIN_AO_STEPS, false, field);
     return { scratch, leaves: null, seal: null };
   }
   const light =
     options.lightBake === false ? undefined : attachLightBake(product, pipeline, region, terrain);
-  emitBitboardGreedyMesh(vol, product, terrain, 8, false, field, light);
+  emitBitboardGreedyMesh(vol, product, terrain, TERRAIN_AO_STEPS, false, field, light);
+  if (options.skirtNeighbours)
+    emitTerrainSkirts(vol, product, terrain, options.skirtNeighbours, field, light);
   const seal = finishTerrainMesh(product, region, terrain, product.caves.length > 0, options);
   emitDistantWindows(product, vol, windows, windowTones);
   return {
@@ -341,7 +344,9 @@ const emitFineVolumeMesh = (
   const skyExposure = bakeSkyExposureField(vol, product, ring);
   const light =
     options.lightBake === false ? undefined : attachLightBake(product, pipeline, region, terrain);
-  emitBitboardGreedyMesh(vol, product, terrain, 8, true, skyExposure, light);
+  emitBitboardGreedyMesh(vol, product, terrain, TERRAIN_AO_STEPS, true, skyExposure, light);
+  if (options.skirtNeighbours)
+    emitTerrainSkirts(vol, product, terrain, options.skirtNeighbours, skyExposure, light);
   const seal = finishTerrainMesh(product, region, terrain, true, options);
   const trimCount = emitFineTerrainDetails(
     product,
