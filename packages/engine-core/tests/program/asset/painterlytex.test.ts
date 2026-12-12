@@ -405,3 +405,23 @@ if (
     ]);
   }
 }
+
+for (const [properties, expectedCode, invalidToken] of [
+  ['to = coat;', 'asset.texture.missing-property'],
+  ['axis = y;', 'asset.texture.missing-property'],
+  ['from = cream;', 'asset.texture.missing-property'],
+  ['to = coat; axis = sideways;', 'asset.texture.invalid-pattern', 'sideways'],
+] as const) {
+  const pattern = `pattern gradient { ${properties} }`;
+  const source = painterlySource().replace(/pattern gradient \{[^}]*\}/, pattern);
+  const result = compileSingle(source);
+  assert.equal(result.ok, false);
+  assert.deepEqual(
+    result.diagnostics.map(({ code, location }) => {
+      const span = location?.span;
+      assert.ok(span);
+      return [code, source.slice(span.start.offset, span.end.offset)];
+    }),
+    [[expectedCode, invalidToken ?? pattern]],
+  );
+}
