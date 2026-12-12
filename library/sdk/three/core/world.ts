@@ -63,6 +63,8 @@ import {
 } from './worldWater';
 import { createAshfoxPlanarWaterController, type AshfoxWaterHeightBins } from './worldWaterPlanar';
 import { bindWorldRootPom } from './worldWaterPom';
+import { createWorldAmbience } from './worldAmbience';
+import type { AmbiencePool } from './soundPool';
 
 const ENTITY_WORLD_OWNERS = new WeakMap<THREE.Object3D, AshfoxWorldHandle>();
 
@@ -90,6 +92,7 @@ function computeWeatherHeightRange(manifest: AshfoxWorldManifest): readonly [num
 }
 
 function createWorldHandle(
+  ambience: Awaited<ReturnType<typeof createWorldAmbience>>,
   manifest: AshfoxWorldManifest,
   worldBaseUrl: string | undefined,
   templates: AshfoxTemplateCache,
@@ -279,10 +282,14 @@ function createWorldHandle(
   let activePrecipKind: WorldPrecipKind =
     manifest.worldState?.weatherPresets[0]?.precipKind ??
     (activeWeather === 'rain' ? 'rain' : activeWeather === 'snowstorm' ? 'snow' : 'none');
-  const initWindSpeed = manifest.worldState?.weatherPresets[0]?.windSpeed ?? 0;
+  const maxWind = Math.max(
+    1,
+    ...(manifest.worldState?.weatherPresets.map((w) => w.windSpeed) ?? []),
+  );
+  let windSpeed = manifest.worldState?.weatherPresets[0]?.windSpeed ?? 0;
   const windVec = {
-    x: initWindSpeed * 0.82,
-    z: initWindSpeed * 0.57,
+    x: windSpeed * 0.82,
+    z: windSpeed * 0.57,
   };
   let disposed = false;
   let atmosphere: AshfoxWorldAtmosphere | undefined;
@@ -487,10 +494,11 @@ function createWorldHandle(
       activeWeather = preset;
       activePrecipKind =
         hit.precipKind ?? (preset === 'rain' ? 'rain' : preset === 'snowstorm' ? 'snow' : 'none');
-      windVec.x = hit.windSpeed * 0.82;
-      windVec.z = hit.windSpeed * 0.57;
       wetness.setTargetRain(weatherRainTarget(hit.preset, hit.precipIntensity, hit.precipKind));
       wetness.setTargetSnow(weatherSnowTarget(hit.preset, hit.precipIntensity, hit.precipKind));
+      windSpeed = hit.windSpeed;
+      windVec.x = windSpeed * 0.82;
+      windVec.z = windSpeed * 0.57;
       atmosphere?.syncWetness();
       applyAtmo();
       syncWaterWetness();
@@ -604,6 +612,12 @@ function createWorldHandle(
       );
       syncWaterWetness();
       const wetState = wetness.getState();
+      ambience?.update(
+        camera ?? worldOpts?.camera ?? runtimeCamera,
+        activeTime,
+        wetState.rainIntensity,
+        windSpeed / maxWind,
+      );
       if (wetState.surfaceWetness > 0 || wetState.rainIntensity > 0) {
         syncDynamicLifeWetExposure(life.group, handle.queryWetExposureAt);
       }
@@ -643,6 +657,7 @@ function createWorldHandle(
     dispose() {
       if (disposed) return;
       disposed = true;
+      ambience?.dispose();
       streamer.dispose();
       lighting.dispose();
       weatherVfx.dispose();
@@ -742,6 +757,7 @@ async function loadWorldNpcs(
 }
 
 export function createWorldLoader(
+  pool: AmbiencePool | undefined,
   opts: {
     readonly scene: THREE.Scene;
     readonly manifest?: AshfoxManifest;
@@ -806,8 +822,15 @@ export function createWorldLoader(
     try {
       if (canopyUrl) canopyTpl = await templates.acquire(canopyUrl);
       npcs = await loadWorldNpcs(worldManifest, worldUrl, templates, fetchFn);
+      const ambience = await createWorldAmbience(
+        pool,
+        worldManifest.ambience,
+        worldOpts?.quality ?? opts.quality ?? 'balanced',
+      );
+      if (ambience) rollback.push(ambience.dispose);
       if (isDisposed()) throw new Error('Ashfox runtime disposed');
       handle = createWorldHandle(
+        ambience,
         worldManifest,
         worldUrl,
         templates,
