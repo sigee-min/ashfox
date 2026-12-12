@@ -271,3 +271,47 @@ const largeTexture = (base: TextureAsset): TextureAsset => {
   }
   assert.ok(verifyExportBundleLineage(bundle));
 }
+
+// 7. A late path conflict must leave every payload available for a corrected batch.
+for (const conflict of ['model.bin', 'ashfox-lineage.json']) {
+  const document = adaptProjectForExport(project.document, {
+    target: 'java_block',
+    namespace: 'ashfox',
+    modelPath: 'wolf',
+  });
+  const png = createTextureCopy(document, Object.values(document.textures)[0]!);
+  assert.equal(png.kind, 'owned-png');
+  let slices = 0;
+  const binary = (path: string): BinaryExportFile => {
+    const data = new Uint8Array(256 * 1024);
+    data.slice = (start, end) => {
+      slices++;
+      return Uint8Array.prototype.slice.call(data, start, end);
+    };
+    return { kind: 'binary', role: 'buffer', contentType: 'application/octet-stream', path, data };
+  };
+  const model = binary('model.bin');
+  const extra = binary(conflict);
+  assert.throws(
+    () => assemble(document, [model, png, extra]),
+    /Export content paths must be unique/u,
+  );
+  assert.equal(slices, 0);
+
+  let reads = 0;
+  const corrected = {
+    ...extra,
+    get path() {
+      return ++reads === 1 ? 'extra.bin' : conflict;
+    },
+  };
+  const retry = assemble(document, [model, png, corrected]);
+  assert.equal(reads, 1);
+  assert.equal(slices, 2);
+  assert.deepEqual(
+    retry.lineage.files.map((file) => file.path),
+    ['model.bin', png.path, 'extra.bin'],
+  );
+  assert.ok(verifyExportBundleLineage(retry));
+  assert.throws(() => assemble(document, [png]), /already been transferred/u);
+}
