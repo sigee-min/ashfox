@@ -34,12 +34,7 @@ const packingBounds = (spec: WorldLightBakeSpec) => {
   return { tintTop, blockTop, tintBits, blockBits };
 };
 
-export const createCornerPacking = (spec: WorldLightBakeSpec) => {
-  const { tintTop, blockTop, tintBits, blockBits } = packingBounds(spec);
-  const radix = spec.tintLevels;
-  const encode = (r: number, g: number, b: number, block: number): number =>
-    ((r * radix + g) * radix + b) | (block << FIELD_BITS);
-
+const buildRgbaTable = (radix: number, blockTop: number): Uint32Array => {
   const rgba = new Uint32Array(FIELD_SIZE * FIELD_SIZE);
   for (let block = 0; block <= blockTop; block += 1) {
     for (let rgb = 0; rgb < radix ** 3; rgb += 1) {
@@ -49,7 +44,16 @@ export const createCornerPacking = (spec: WorldLightBakeSpec) => {
       rgba[(block << FIELD_BITS) | rgb] = r | (g << 8) | (b << 16) | (block << 24);
     }
   }
+  return rgba;
+};
 
+export const createCornerPacking = (spec: WorldLightBakeSpec) => {
+  const { tintTop, blockTop, tintBits, blockBits } = packingBounds(spec);
+  const radix = spec.tintLevels;
+  const encode = (r: number, g: number, b: number, block: number): number =>
+    ((r * radix + g) * radix + b) | (block << FIELD_BITS);
+
+  const rgba = buildRgbaTable(radix, blockTop);
   const slopes = (w00: number, w10: number, w11: number, w01: number, slot: number): number => {
     let key = 0;
     for (let shift = 0; shift <= 24; shift += 8) {
