@@ -248,7 +248,9 @@ const mergeGridColliders = (
   const originY = grid.originY ?? 0;
   const colliders = collectFullBlockColliders(grid, mats, visited, staticShell, originY);
   const shaped = shapedColliders(grid, palette, originY);
-  return [...mergeCoplanarColliders(colliders), ...sweepMerge(shaped)];
+  const full = mergeCoplanarColliders(colliders);
+  // A stair tread can share its entire face with a solid block of the same material.
+  return shaped.length === 0 ? full : sweepMerge([...full, ...shaped]);
 };
 
 export const mergeColliders = (

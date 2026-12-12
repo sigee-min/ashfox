@@ -33,7 +33,6 @@ const pointInBoxCollider = (pt: readonly [number, number, number], c: ModelColli
 
 // 1. Solid 3x3x3 voxel grid merges into 1 single collider (6-face-occluded interior voxel skipped).
 {
-  const voxels = new Int32Array(27).fill(1);
   const grid: StructureGrid = {
     id: 'solid3',
     dataVersion: 3955,
@@ -41,7 +40,7 @@ const pointInBoxCollider = (pt: readonly [number, number, number], c: ModelColli
     seed: 1,
     size: [3, 3, 3],
     states: ['minecraft:air', 'minecraft:stone_bricks'],
-    voxels: publishReadonly(voxels),
+    voxels: publishReadonly(new Int32Array(27).fill(1)),
     customTags: new Array(27).fill(null),
     customPlacements: [],
     floors: [],
@@ -62,6 +61,13 @@ const pointInBoxCollider = (pt: readonly [number, number, number], c: ModelColli
   };
   const meta = buildPlayableStructureMeta(grid, [], grid.states.map(describeBlockState));
   assert.equal(meta.colliders.length, 1, '3x3x3 solid cube should merge into 1 collider');
+
+  // Merge the top stair tread into the matching solid block directly above it.
+  const states = [...grid.states, 'minecraft:stone_brick_stairs[facing=north,half=top]'];
+  const cells = new Int32Array(27).fill(2, 0, 1).fill(1, 9, 10);
+  const pair = { ...grid, states, voxels: publishReadonly(cells) };
+  const { colliders } = buildPlayableStructureMeta(pair, [], states.map(describeBlockState));
+  assert.ok(colliders.some((box) => box.from[1] === 0.75 && box.to[1] === 2));
 }
 
 // 2. Decorative planes do not collide, the hollow frame and doorway stay clear.

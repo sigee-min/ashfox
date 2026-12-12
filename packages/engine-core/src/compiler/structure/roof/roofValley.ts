@@ -315,6 +315,28 @@ const emitRakeColumnPair = (
   return false;
 };
 
+const visitEaveEdges = (
+  op: RoofOpInput,
+  min: IntVec3,
+  max: IntVec3,
+  place: (x: number, z: number, facing: CardinalFacing) => void,
+): void => {
+  if (op.style !== 'gable' || op.axis === 'z') {
+    // The north and south edges own shared corners. A soffit cannot overwrite another.
+    const inset = op.style === 'gable' ? 0 : 1;
+    for (let z = min[2] + inset; z <= max[2] - inset; z += 1) {
+      place(min[0], z, 'east');
+      place(max[0], z, 'west');
+    }
+  }
+  if (op.style !== 'gable' || op.axis === 'x') {
+    for (let x = min[0]; x <= max[0]; x += 1) {
+      place(x, min[2], 'south');
+      place(x, max[2], 'north');
+    }
+  }
+};
+
 /** Orient stair soffits inward and preserve other under-eave materials. */
 export const emitUnderEaves = (
   op: RoofOpInput,
@@ -334,18 +356,7 @@ export const emitUnderEaves = (
       describeBlockState(state).shape === 'stair' ? withStairFacing(state, facing, 'top') : state;
     put(x, ey, z, soffit, null);
   };
-  if (op.style !== 'gable' || op.axis === 'z') {
-    for (let z = min[2]; z <= max[2]; z += 1) {
-      place(min[0], z, 'east');
-      place(max[0], z, 'west');
-    }
-  }
-  if (op.style !== 'gable' || op.axis === 'x') {
-    for (let x = min[0]; x <= max[0]; x += 1) {
-      place(x, min[2], 'south');
-      place(x, max[2], 'north');
-    }
-  }
+  visitEaveEdges(op, min, max, place);
 };
 
 const emitRakeSlice = (
