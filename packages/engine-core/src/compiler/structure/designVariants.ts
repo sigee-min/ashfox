@@ -6,7 +6,12 @@ import { evaluateResolvedStructure } from './eval';
 import { resolveStructureUnitDesigns, type ResolvedStructureDesigns } from './designResolve';
 import type { TextureAsset } from '../../model/texture';
 import type { HooksDocument } from '../../hooks/contract';
-import type { StructureAuditEvaluator, StructureGrid, StructureProduct } from './contract';
+import type {
+  EvaluatedStructureResult,
+  StructureAuditEvaluator,
+  StructureGrid,
+  StructureProduct,
+} from './contract';
 import { failEval } from './weather/weathering';
 
 /** Own `export design` names of a structure entry, in declaration order. */
@@ -119,19 +124,15 @@ export const compileStructureDesignVariants = (
   return out;
 };
 
-/**
- * Evaluates only the voxel grid of every own `designs` variant (no audit, mesh or hooks),
- * keyed by design name in declaration order; consumers that stamp the blocks elsewhere (world
- * tree stamping) need nothing more.
- */
-export const evaluateStructureDesignGrids = (
+/** Pair each resolved design with its own grid, bypassing the path-only base cache. */
+export const evaluateStructureDesigns = (
   rootPath: string,
   units: ReadonlyMap<string, StructureSourceUnit>,
   relative: (owner: string, specifier: string) => string,
-): ReadonlyMap<string, StructureGrid> => {
-  const grids = new Map<string, StructureGrid>();
+): ReadonlyMap<string, EvaluatedStructureResult> => {
+  const results = new Map<string, EvaluatedStructureResult>();
   for (const [name, variant] of designVariants(rootPath, units, relative)) {
-    grids.set(name, evaluateResolvedStructure(rootPath, variant, relative).grid);
+    results.set(name, evaluateResolvedStructure(rootPath, variant, relative));
   }
-  return grids;
+  return results;
 };

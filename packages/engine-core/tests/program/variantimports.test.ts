@@ -1,3 +1,5 @@
+import { resolveWorldStructures } from '../../src/compiler/directory/world';
+import { parseWorldSource } from '../../src/project/world';
 import assert from 'node:assert/strict';
 import {
   compileStructureDesignVariants,
@@ -5,7 +7,7 @@ import {
   parseStructureSource,
 } from '../../src/index';
 import { StructureInputError } from '../../src/project/structure/contract';
-import { evaluateStructureDesignGrids } from '../../src/compiler/structure/designVariants';
+import { evaluateStructureDesigns } from '../../src/compiler/structure/designVariants';
 
 const file = 'oak.ashfox';
 const relative = (_owner: string, spec: string) => spec;
@@ -42,14 +44,14 @@ structure oak {
 const units = unitsFor('rules.Tree.height');
 const base = compileStructureUnits(file, units, {}, relative);
 const products = compileStructureDesignVariants(file, units, {}, relative);
-const grids = evaluateStructureDesignGrids(file, units, relative);
+const evaluations = evaluateStructureDesigns(file, units, relative);
 assert.deepEqual([...products.keys()], ['young', 'same']);
-assert.deepEqual([...grids.keys()], ['young', 'same']);
+assert.deepEqual([...evaluations.keys()], ['young', 'same']);
 for (const [name, product] of products) {
-  assert.deepEqual(grids.get(name), product.grid);
+  assert.deepEqual(evaluations.get(name)!.grid, product.grid);
 }
-assert.deepEqual(grids.get('same')!.voxels, base.grid.voxels);
-assert.notDeepEqual(grids.get('young')!.voxels, base.grid.voxels);
+assert.deepEqual(evaluations.get('same')!.grid.voxels, base.grid.voxels);
+assert.notDeepEqual(evaluations.get('young')!.grid.voxels, base.grid.voxels);
 
 const unused = unitsFor('6');
 const error = (e: unknown) =>
@@ -58,4 +60,68 @@ const error = (e: unknown) =>
   e.detail.file === file &&
   e.detail.actual === 'Unused import "rules"';
 assert.throws(() => compileStructureDesignVariants(file, unused, {}, relative), error);
-assert.throws(() => evaluateStructureDesignGrids(file, unused, relative), error);
+assert.throws(() => evaluateStructureDesigns(file, unused, relative), error);
+
+const entry = 'worlds/probe.ashfox';
+const world = parseWorldSource(
+  `ashfox 1
+world probe {
+  import "../structures/moonvault.ashfox" as moonvault;
+  terrain { size = 64u; chunk_size = 64u; }
+  settlement town { at = (0, 0); radius = 16; buildings { moonvault as home; } }
+}`,
+  entry,
+);
+
+const catalog = (level: number, designs: string) => {
+  const source = `ashfox 1
+structure moonvault {
+  role = hall;
+  size = (9b, 12b, 9b);
+  params { level = ${level}; elevation = level - 5; }
+  ${designs}
+  palette {
+    oak = "minecraft:oak_planks";
+    gate = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+  }
+  floor tier {
+    y = elevation; height = 5b;
+    room gallery {
+      from = (1b, 1b); size = (7b, 7b); kind = living;
+      floor = oak; wall = oak; ceiling = oak;
+    }
+    facade gallery.south { door { at = center; width = 1b; height = 2b; block = gate; } }
+  }
+  anchor portal : std.entry { at = (4b, elevation, 7b); facing = south; }
+}`;
+  return resolveWorldStructures(world, entry, () => source, new Map()).structures;
+};
+
+const lower = 'export design lower { level: int = 1; }';
+const upper = 'export design upper { level: int = 7; }';
+const standalone = (level: number) => catalog(level, '').get('moonvault')!;
+for (const designs of [lower + upper, upper + lower]) {
+  const refs = catalog(3, designs);
+  const original = refs.get('moonvault')!;
+  assert.equal(original.doorThresholds?.length, 1);
+  assert.equal(original.subterraneanVolumes?.[0]?.min[1], -2);
+  assert.equal(original.subterraneanSockets?.[0]?.position[1], -2);
+  for (const [name, level] of [
+    ['lower', 1],
+    ['upper', 7],
+  ] as const) {
+    const id = `moonvault.${name}`;
+    const ref = refs.get(id)!;
+    const direct = standalone(level);
+    assert.equal(ref.id, id);
+    assert.deepEqual(ref.grid!.floors, direct.grid!.floors);
+    assert.deepEqual(ref.subterraneanVolumes, direct.subterraneanVolumes);
+    assert.deepEqual(ref.subterraneanSockets, direct.subterraneanSockets);
+    assert.deepEqual(ref.doorThresholds, direct.doorThresholds);
+  }
+  const raised = refs.get('moonvault.upper')!;
+  assert.equal(raised.doorThresholds, undefined);
+  assert.equal(raised.subterraneanVolumes, undefined);
+  assert.equal(raised.subterraneanSockets, undefined);
+}
+assert.throws(() => catalog(3, 'export design invalid { ghost: int = 2; }'), StructureInputError);

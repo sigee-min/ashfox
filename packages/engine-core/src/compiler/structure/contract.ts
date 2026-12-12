@@ -12,6 +12,7 @@ import type {
   CardinalFacing,
   IntVec3,
   StructureDensity,
+  StructureSourceUnit,
 } from '../../project/structure/contract';
 import type { InteriorAuditReport, PlayableInteriorMeta } from './interior/contract';
 import type { CompiledInteriorRoom } from './interior/types';
@@ -315,6 +316,7 @@ export type StructureAuditEvaluator = (
 ) => StructureAuditReport;
 
 export interface EvaluatedStructureResult {
+  readonly unit: StructureSourceUnit;
   readonly grid: StructureGrid;
   readonly prefabUses: number;
 }

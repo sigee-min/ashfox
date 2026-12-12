@@ -20,7 +20,7 @@ import { failWorldImport } from '../../project/world/parseSpec';
 import type { WorldPropAsset } from '../../project/world/propIds';
 import type { AshfoxSettingsOverride } from '../../settings';
 import type { EvaluatedStructureResult, StructureGrid } from '../structure/contract';
-import { evaluateStructureDesignGrids } from '../structure/designVariants';
+import { evaluateStructureDesigns } from '../structure/designVariants';
 import { evaluateStructure } from '../structure/eval';
 import { describeBlockState } from '../structure/tiles/blocks';
 import {
@@ -158,10 +158,17 @@ const extractInteriorProps = (grid: StructureGrid): readonly WorldStructureInter
   return out;
 };
 
-const withEvaluatedGrid = (declared: WorldStructureRef, grid: StructureGrid): WorldStructureRef => {
+const worldStructureRef = (
+  path: string,
+  { unit, grid }: EvaluatedStructureResult,
+  design?: string,
+): WorldStructureRef => {
   const doorThresholds = extractDoorThresholds(grid);
   return {
-    ...declared,
+    id: design === undefined ? unit.id : `${unit.id}.${design}`,
+    size: unit.size!,
+    ...(unit.role ? { role: unit.role } : {}),
+    ...extractStructureSubterraneanMeta(unit, path),
     grid,
     blockDescriptors: grid.states.map(describeBlockState),
     ...(doorThresholds.length > 0 ? { doorThresholds } : {}),
@@ -174,26 +181,17 @@ const addWorldStructureRefs = (
   structures: Map<string, WorldStructureRef>,
   alias: string,
   path: string,
-  structure: StructureSourceUnit,
   units: StructureUnits,
   evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
 ): void => {
-  const declared = {
-    id: structure.id,
-    size: structure.size!,
-    ...(structure.role ? { role: structure.role } : {}),
-    ...extractStructureSubterraneanMeta(structure, path),
-  };
-  const { grid } = evaluateStructure(path, units, resolveStructureImportPath, evaluatedGridCache);
-  const base = withEvaluatedGrid(declared, grid);
-  structures.set(alias, base);
-  for (const [design, variant] of evaluateStructureDesignGrids(
+  const base = evaluateStructure(path, units, resolveStructureImportPath, evaluatedGridCache);
+  structures.set(alias, worldStructureRef(path, base));
+  for (const [design, variant] of evaluateStructureDesigns(
     path,
     units,
     resolveStructureImportPath,
   )) {
-    const ref = withEvaluatedGrid({ ...base, id: `${base.id}.${design}` }, variant);
-    structures.set(`${alias}.${design}`, ref);
+    structures.set(`${alias}.${design}`, worldStructureRef(path, variant, design));
   }
 };
 
@@ -249,8 +247,8 @@ const readStamp = <Id extends string>(
     );
   }
   const units = collectStructureUnits(path, structure, sources);
-  const grids = evaluateStructureDesignGrids(path, units, resolveStructureImportPath);
-  const designs = [...grids.keys()];
+  const variants = evaluateStructureDesigns(path, units, resolveStructureImportPath);
+  const designs = [...variants.keys()];
   const expected = catalog.entries[id].variants;
   if (designs.length !== expected.length || designs.some((name, i) => name !== expected[i])) {
     return failWorldImport(
@@ -260,7 +258,7 @@ const readStamp = <Id extends string>(
       designs.join(', '),
     );
   }
-  return [id, Array.from(grids, ([design, grid]) => catalog.compile(design, grid))];
+  return [id, Array.from(variants, ([design, { grid }]) => catalog.compile(design, grid))];
 };
 
 /** A fort or bridge kit alias must import the `role = prop` kit structure of that same id. */
@@ -330,7 +328,7 @@ export const resolveWorldStructures = (
     }
     assertKitImport(entryPath, imp, structure);
     const closure = collectStructureUnits(path, structure, sources);
-    addWorldStructureRefs(structures, imp.alias, path, structure, closure, evaluatedGridCache);
+    addWorldStructureRefs(structures, imp.alias, path, closure, evaluatedGridCache);
   }
   return { structures, trees, naturalProps, paths };
 };
