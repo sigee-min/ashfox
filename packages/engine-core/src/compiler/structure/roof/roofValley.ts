@@ -7,7 +7,13 @@ import {
 import { DIRS4, TURN_LEFT, TURN_RIGHT, readFacing } from '../gridQuery';
 import { describeBlockState } from '../tiles/blocks';
 import { withStairFacing } from '../ops/octagon';
-import type { RoofOpInput, RoofVoxelAccess, StateResolver, VoxelSetter } from './roofTypes';
+import type {
+  AbuttingGableEnds,
+  RoofOpInput,
+  RoofVoxelAccess,
+  StateResolver,
+  VoxelSetter,
+} from './roofTypes';
 import { solidBlockForStair } from '../tiles/stairSolid';
 import { isStairOrSlab } from './blockShape';
 import { pitchStepY } from './roofPitch';
@@ -387,10 +393,7 @@ export const emitGableRakeSoffits = (
   put: VoxelSetter,
   resolve: StateResolver,
   ownerPath: string,
-  abut: { readonly abutMin: boolean; readonly abutMax: boolean } = {
-    abutMin: false,
-    abutMax: false,
-  },
+  abut: AbuttingGableEnds,
 ): void => {
   if (!op.underEave || op.style !== 'gable' || op.overhang <= 0) return;
   const soffitPut: VoxelSetter = (x, y, z, s, a) => {

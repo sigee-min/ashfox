@@ -67,6 +67,11 @@ export interface RoofOpInput {
   readonly chimneys?: readonly RoofChimneySpec[];
 }
 
+export interface AbuttingGableEnds {
+  readonly abutMin: boolean;
+  readonly abutMax: boolean;
+}
+
 export interface RoofEmitResult {
   readonly min: IntVec3;
   readonly max: IntVec3;
