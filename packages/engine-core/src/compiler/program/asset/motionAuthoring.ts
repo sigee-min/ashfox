@@ -67,15 +67,7 @@ export const checkTimeWindow = (
   }
 };
 
-/** The limb's end joint: its `end_effector`, else the lower joint's only child. */
-const ikEndJoint = (rig: TypedRigContract, limbId: string): string | null => {
-  const limb = rig.ikLimbs[limbId]!;
-  if (limb.endEffector !== null) return limb.endEffector;
-  const children = Object.values(rig.joints).filter((j) => j.parent === limb.chain[1]);
-  return children.length === 1 ? children[0]!.id : null;
-};
-
-/** Validate a limb a motion opts into IK: it exists, rotates, and has a measurable end joint. */
+/** Validate a limb a motion opts into IK: it exists and rotates. */
 export const checkIkLimb = (
   context: AssemblyContext,
   state: AssemblyState,
@@ -95,14 +87,6 @@ export const checkIkLimb = (
     return;
   }
   for (const joint of limb.chain) checkJointChannel(context, state, rig, joint, 'rotation', span);
-  if (ikEndJoint(rig, limbId) === null) {
-    context.issue(
-      state.path,
-      span,
-      'asset.missing-ik-joint',
-      `IK limb "${limbId}" needs end_effector: joint "${limb.chain[1]}" has no single child to measure the lower bone.`,
-    );
-  }
 };
 
 const nameValue = (expr: ProgramExpr | undefined): string | null =>
