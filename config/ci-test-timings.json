@@ -432,6 +432,7 @@
       "packages/engine-core/tests/program/worldsettle.test.ts": 6381,
       "packages/engine-core/tests/program/worldskyexp.test.ts": 14191,
       "packages/engine-core/tests/program/worldstream.test.ts": 4856,
+      "packages/engine-core/tests/program/worldstruct.test.ts": 20,
       "packages/engine-core/tests/program/worldsubterranean.test.ts": 32614,
       "packages/engine-core/tests/program/worldsurfaceaethel.test.ts": 40000,
       "packages/engine-core/tests/program/worldsurfacebasins.test.ts": 50000,

@@ -5,6 +5,7 @@ import { resolveWorkspaceImport } from '../../project/directory/closure';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { inspectNativeSource } from '../../project/directory/source';
 import { lexProgramSource } from '../../project/program/syntax/lex';
+import { sourceSpan } from '../../project/source/lexer';
 import { parseStructureSource } from '../../project/structure';
 import {
   evaluateExprVec2,
@@ -123,11 +124,13 @@ const extractStructureSubterraneanMeta = (structure: StructureSourceUnit, path: 
   };
 };
 
+type StructureUnits = ReadonlyMap<string, StructureSourceUnit>;
+
 const collectStructureUnits = (
   entryPath: string,
   rootUnit: StructureSourceUnit,
   readSource: (path: string) => string | undefined,
-): ReadonlyMap<string, StructureSourceUnit> | null => {
+): StructureUnits => {
   const units = new Map<string, StructureSourceUnit>([[entryPath, rootUnit]]);
   const queue: {
     readonly owner: string;
@@ -139,7 +142,10 @@ const collectStructureUnits = (
       const depPath = resolveStructureImportPath(owner, imp.path);
       if (units.has(depPath)) continue;
       const depSource = readSource(depPath);
-      if (depSource === undefined) return null;
+      if (depSource === undefined) {
+        // Structure imports retain the specifier but no statement span.
+        return failWorldImport(owner, sourceSpan('', 0, 0), 'structure dependency', imp.path);
+      }
       if (lexProgramSource(depSource).tokens[2]?.value === 'model') continue;
       const parsed = parseStructureSource(depSource, depPath);
       units.set(depPath, parsed);
@@ -198,7 +204,7 @@ const addWorldStructureRefs = (
   alias: string,
   path: string,
   structure: StructureSourceUnit,
-  readSource: (path: string) => string | undefined,
+  units: StructureUnits,
   evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
 ): void => {
   const declared = {
@@ -207,11 +213,6 @@ const addWorldStructureRefs = (
     ...(structure.role ? { role: structure.role } : {}),
     ...extractStructureSubterraneanMeta(structure, path),
   };
-  const units = collectStructureUnits(path, structure, readSource);
-  if (!units) {
-    structures.set(alias, declared);
-    return;
-  }
   const { grid } = evaluateStructure(path, units, resolveStructureImportPath, evaluatedGridCache);
   const base = withEvaluatedGrid(declared, grid);
   structures.set(alias, base);
@@ -237,7 +238,6 @@ type WorldStructureImport = WorldSourceUnit['entryImports'][number];
 interface StampCatalog<Id extends string> {
   readonly role: 'tree' | 'prop';
   readonly name: string;
-  readonly imports: string;
   readonly entries: Readonly<Record<Id, { readonly variants: readonly string[] }>>;
   readonly compile: (design: string, grid: StructureGrid) => WorldTreeVariant;
 }
@@ -245,7 +245,6 @@ interface StampCatalog<Id extends string> {
 const TREES: StampCatalog<TreeSpeciesId> = {
   role: 'tree',
   name: 'catalog species',
-  imports: 'tree structure imports',
   entries: TREE_SPECIES_META,
   compile: compileWorldTreeVariant,
 };
@@ -253,7 +252,6 @@ const TREES: StampCatalog<TreeSpeciesId> = {
 const NATURALS: StampCatalog<NaturalPropFamily> = {
   role: 'prop',
   name: 'natural family',
-  imports: 'natural prop imports',
   entries: NATURAL_PROP_META,
   compile: compileWorldPropVariant,
 };
@@ -280,7 +278,6 @@ const readStamp = <Id extends string>(
     );
   }
   const units = collectStructureUnits(path, structure, readSource);
-  if (!units) return failWorldImport(entryPath, imp.span, catalog.imports, imp.path);
   const grids = evaluateStructureDesignGrids(path, units, resolveStructureImportPath);
   const designs = [...grids.keys()];
   const expected = catalog.entries[id].variants;
@@ -359,7 +356,8 @@ export const resolveWorldStructures = (
       continue;
     }
     assertKitImport(entryPath, imp, structure);
-    addWorldStructureRefs(structures, imp.alias, path, structure, readSource, evaluatedGridCache);
+    const units = collectStructureUnits(path, structure, readSource);
+    addWorldStructureRefs(structures, imp.alias, path, structure, units, evaluatedGridCache);
   }
   return { structures, trees, naturalProps, paths };
 };
