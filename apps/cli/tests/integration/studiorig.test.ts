@@ -33,7 +33,10 @@ const night = presetLook('night');
 const mist = { altitude: 22, density: 0.028 };
 const dry = atmosphereFromLook(noon);
 assert.ok(!Object.hasOwn(dry, 'valleyMist'));
-assert.deepEqual(atmosphereFromLook({ ...noon, valleyMist: mist }), { ...dry, valleyMist: mist });
+assert.deepEqual(atmosphereFromLook({ ...noon, valleyMist: mist }), {
+  ...dry,
+  valleyMist: mist,
+});
 assert.equal(dry.sunElevationDeg, noon.sun.elevationDeg);
 assert.deepEqual(dry.skyBounceRgb, noon.bounce.skyRgb);
 assert.equal(captureStudio(DEFAULT_VIEW, evening).look, evening);
@@ -46,7 +49,10 @@ for (const environment of ['day', 'evening', 'night'] as const) {
   );
 }
 assert.throws(
-  () => glbLook({ userData: { ashfox: { look: { ...noon, backdrop: 'neutral' } } } }),
+  () =>
+    glbLook({
+      userData: { ashfox: { look: { ...noon, backdrop: 'neutral' } } },
+    }),
   /unknown field/,
 );
 
@@ -81,7 +87,20 @@ function inspectStudio(options: StudioOptions) {
     assert.equal(sky.visible, false);
     assert.equal(scene.environment, environment);
     assert.deepEqual(lighting(), before);
+    const draw = renderer.render.bind(renderer);
+    let graded = false;
+    renderer.render = (object, view) => {
+      if (object === scene) assert.equal(getActiveWorldPostLook(scene)?.receiverPass.value, false);
+      const material = (object.children[0] as THREE.Mesh | undefined)?.material;
+      if (material instanceof THREE.ShaderMaterial && material.name === 'AshfoxWorldGradeShader') {
+        assert.equal(material.defines.ASHFOX_POST_COVERAGE, 1);
+        assert.equal(material.defines.ASHFOX_POST_SSR, undefined);
+        graded = true;
+      }
+      draw(object, view);
+    };
     studio.render(camera);
+    assert.ok(graded);
     assert.ok(targets.size > 0);
     assert.deepEqual(getActiveWorldPostLook(scene)?.atmosphere, atmosphereFromLook(options.look));
     return before;

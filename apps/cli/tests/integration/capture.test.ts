@@ -233,7 +233,7 @@ const boxInputJson = (body: string) =>
     files: {},
   });
 
-async function testModelSheetEncodes() {
+async function withObserver(test: (browser: ChromeRenderer) => Promise<void>) {
   const { SDK_TEXT_LOADERS } = require('../../../../scripts/shared/sdkLibrary') as {
     readonly SDK_TEXT_LOADERS: BuildOptions['loader'];
   };
@@ -246,20 +246,37 @@ async function testModelSheetEncodes() {
     loader: SDK_TEXT_LOADERS,
     write: false,
   });
-  const prepared = prepare(sealObservation({ source: inlineBoxSource, name: 'box_demo.ashfox' }));
-  assert.ok(prepared.document && prepared.product?.kind === 'model');
-  const globals = globalThis as typeof globalThis & { ASHFOX_OBSERVER_BUNDLE?: string };
+  const globals = globalThis as typeof globalThis & {
+    ASHFOX_OBSERVER_BUNDLE?: string;
+  };
   const previousBundle = globals.ASHFOX_OBSERVER_BUNDLE;
   const browser = new ChromeRenderer();
   globals.ASHFOX_OBSERVER_BUNDLE = bundle.outputFiles[0]!.text;
   try {
     await browser.start();
-    await browser.evaluate(
-      `AshfoxObserver.load(${encodeTransportJson({ document: prepared.document, studio: captureStudio(DEFAULT_VIEW, prepared.product.look) })})`,
-    );
-    for (const sheet of ['flipbook', 'turnaround', 'inspect'] as const) {
-      const view = { ...DEFAULT_VIEW, width: 128, height: 96, clip: 'idle', sheet };
-      const reply = (await browser.evaluate(`(async () => {
+    await test(browser);
+  } finally {
+    if (previousBundle === undefined) delete globals.ASHFOX_OBSERVER_BUNDLE;
+    else globals.ASHFOX_OBSERVER_BUNDLE = previousBundle;
+    await browser.close();
+  }
+}
+
+async function testModelSheetEncodes(browser: ChromeRenderer) {
+  const prepared = prepare(sealObservation({ source: inlineBoxSource, name: 'box_demo.ashfox' }));
+  assert.ok(prepared.document && prepared.product?.kind === 'model');
+  await browser.evaluate(
+    `AshfoxObserver.load(${encodeTransportJson({ document: prepared.document, studio: captureStudio(DEFAULT_VIEW, prepared.product.look) })})`,
+  );
+  for (const sheet of ['flipbook', 'turnaround', 'inspect'] as const) {
+    const view = {
+      ...DEFAULT_VIEW,
+      width: 128,
+      height: 96,
+      clip: 'idle',
+      sheet,
+    };
+    const reply = (await browser.evaluate(`(async () => {
         const prototype = HTMLCanvasElement.prototype;
         const toDataURL = prototype.toDataURL;
         const pngSizes = [];
@@ -275,19 +292,13 @@ async function testModelSheetEncodes() {
           prototype.toDataURL = toDataURL;
         }
       })()`)) as { mime: string; data: string; pngSizes: number[][] };
-      assert.deepEqual(reply.pngSizes, [[view.width, view.height]], sheet);
-      assert.equal(reply.mime, 'image/png');
-      png(Buffer.from(reply.data, 'base64'), view.width, view.height);
-    }
-  } finally {
-    if (previousBundle === undefined) delete globals.ASHFOX_OBSERVER_BUNDLE;
-    else globals.ASHFOX_OBSERVER_BUNDLE = previousBundle;
-    await browser.close();
+    assert.deepEqual(reply.pngSizes, [[view.width, view.height]], sheet);
+    assert.equal(reply.mime, 'image/png');
+    png(Buffer.from(reply.data, 'base64'), view.width, view.height);
   }
 }
 
-async function testCliRenders() {
-  // Single minimal CDP pipe smoke + pure-Node CLI validation checks in parallel.
+async function testGifRender() {
   const gifResult = await runAsync(['render', '--input-json', '--view', 'v'], {
     input: boxInputJson(
       'kind = gif; mode = turntable; width = 64; height = 64; duration = 0.5; fps = 2;',
@@ -298,7 +309,21 @@ async function testCliRenders() {
   assert.match(gifResult.stdout.subarray(0, 6).toString(), /^GIF8[79]a$/);
   assert.equal(gifResult.stdout.readUInt16LE(6), 64);
   assert.equal(gifResult.stdout.readUInt16LE(8), 64);
+}
 
+function checkBoxRender(bytes: Buffer) {
+  png(bytes, 160, 128);
+  const checker = decodePngBytesRgba(bytes);
+  assert.ok(checker);
+  assert.deepEqual(Array.from(checker.rgba.slice(0, 4)), [222, 222, 222, 255]);
+  assert.deepEqual(Array.from(checker.rgba.slice(64, 68)), [188, 188, 188, 255]);
+  assert.ok(
+    countChromaticPixels(bytes, 35) > 200,
+    'inline model render must display embedded GLB albedo textures, not monochrome clay',
+  );
+}
+
+async function testCliRenders() {
   const retiredCases = [
     ['render', fox, '--camera', 'left'],
     ['render', fox, '--gif'],
@@ -312,7 +337,7 @@ async function testCliRenders() {
   const [smokeResult, berryResult, tavernResult, retiredResults, badClip, noBrowser] =
     await Promise.all([
       runAsync(['render', '--input-json', '--view', 'v'], {
-        input: boxInputJson('camera = left; width = 160; height = 128;'),
+        input: boxInputJson('camera = left; width = 160; height = 128; background = checker;'),
       }),
       runAsync(['render', berryThicket]),
       runAsync(['render', cottage]),
@@ -327,11 +352,7 @@ async function testCliRenders() {
 
   assert.equal(smokeResult.status, 0, smokeResult.stderr.toString());
   assert.equal(smokeResult.stderr.length, 0);
-  png(smokeResult.stdout, 160, 128);
-  assert.ok(
-    countChromaticPixels(smokeResult.stdout, 35) > 200,
-    'inline model render must display embedded GLB albedo textures, not monochrome clay',
-  );
+  checkBoxRender(smokeResult.stdout);
 
   assert.equal(berryResult.status, 0, berryResult.stderr.toString());
   assert.ok(
@@ -381,6 +402,7 @@ const CAPTURE_GROUPS = Object.entries(CAPTURE_GROUP_FILES)
 const armorTools = { runAsync, png, countChromaticPixels };
 const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
   cli: async () => {
+    await testGifRender();
     await testCliRenders();
     await testCliCancellation();
   },
@@ -388,8 +410,8 @@ const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
   'knight-flipbook': () => testKnightFlipbookCapture(armorTools),
   horse: () => testBardingArmorCapture(armorTools),
   'horse-flipbook': () => testBardingFlipbookCapture(armorTools),
-  'model-sheet-encodes': testModelSheetEncodes,
-  'studio-looks': () => testStudioLooks(root, runAsync),
+  'model-sheet-encodes': () => withObserver(testModelSheetEncodes),
+  'studio-looks': () => withObserver((browser) => testStudioLooks(root, browser)),
   'world-road': () => testWorldTextures('road'),
   'world-barn': () => testWorldTextures('barn'),
   'world-tavern': () => testWorldTextures('tavern'),

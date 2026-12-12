@@ -66,13 +66,16 @@ export const createViewportAtmosphere = (
     atmosphere.dispose();
     throw new Error('Missing SDK sky');
   }
+  const clearBackdrop = () => {
+    if (!sky.visible) renderer.setClearColor(0, 0);
+  };
   const setBackdrop: StudioEnvironment['setBackdrop'] = (mode, color) => {
     sky.visible = mode === 'sky';
     scene.background = sky.visible ? null : (color ?? null);
-    if (!sky.visible) renderer.setClearColor(0, 0);
+    clearBackdrop();
   };
   const applyBounce = (look: ResolvedLook) => applyStudioBounce(group, look);
-  return { atmosphere, setBackdrop, applyBounce };
+  return { atmosphere, setBackdrop, applyBounce, clearBackdrop };
 };
 
 // Isolated subjects have no surrounding geometry or baked world light. Keep the SDK
@@ -98,12 +101,15 @@ export const createStudioEnvironment = (
   { quality, look, backdrop }: StudioOptions,
 ): StudioEnvironment => {
   configureStudioRenderer(renderer);
-  const { atmosphere, setBackdrop, applyBounce } = createViewportAtmosphere(
+  const { atmosphere, setBackdrop, applyBounce, clearBackdrop } = createViewportAtmosphere(
     scene,
     renderer,
     quality,
   );
-  const post = createAshfoxWorldPost(renderer, scene, { quality });
+  const post = createAshfoxWorldPost(renderer, scene, {
+    quality,
+    alpha: 'coverage',
+  });
   const dispose = () => {
     post.dispose();
     atmosphere.dispose();
@@ -130,6 +136,7 @@ export const createStudioEnvironment = (
         const background = scene.background;
         atmosphere.rebake();
         scene.background = background;
+        clearBackdrop();
       },
       dispose,
     };

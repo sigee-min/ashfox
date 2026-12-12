@@ -17,6 +17,8 @@ export interface AshfoxWorldPostOptions {
   readonly quality?: LookQualityTier;
   /** Explicit resolved camera, for example a GLB model or named preview view. */
   readonly camera?: ResolvedCamera;
+  /** Isolated subjects need the scene alpha for canvas compositing instead of SSR weights. */
+  readonly alpha?: 'coverage' | 'receiver';
   readonly waterTuning?: WaterTuningSpec;
 }
 
@@ -136,10 +138,15 @@ function renderWorldScene(
   scene: THREE.Scene,
   camera: THREE.Camera,
   target: THREE.WebGLRenderTarget,
+  coverage: boolean,
 ): void {
   camera.layers.disable(WATER_COMPOSITE_LAYER);
   renderer.setRenderTarget(target);
   renderer.autoClear = true;
+  if (coverage) {
+    renderer.render(scene, camera);
+    return;
+  }
   const pass = getActiveWorldPostLook(scene)?.receiverPass;
   setReceiverPass(scene, true);
   if (pass) pass.value = true;
@@ -175,6 +182,7 @@ class WorldPostPass implements AshfoxWorldPost {
   private waterRT: THREE.WebGLRenderTarget | null = null;
   private enabled = false;
   private readonly frameTimer = new THREE.Timer();
+  private readonly coverage: boolean;
   private readonly size = new THREE.Vector2();
   private readonly frustum = new THREE.Frustum();
   private readonly projScreenMatrix = new THREE.Matrix4();
@@ -185,10 +193,12 @@ class WorldPostPass implements AshfoxWorldPost {
     private readonly scene: THREE.Scene,
     private readonly options?: AshfoxWorldPostOptions,
   ) {
-    this.quality = LOOK_QUALITY_TIERS[options?.quality ?? 'balanced'];
+    this.coverage = options?.alpha === 'coverage';
+    const tier = LOOK_QUALITY_TIERS[options?.quality ?? 'balanced'];
+    this.quality = this.coverage ? { ...tier, ssrScale: 0, ssrHizLevels: 0 } : tier;
     const water = options?.waterTuning ?? WORLD_WATER_TUNING;
     this.particles = new WorldParticlePass(this.quality);
-    this.effects = new WorldPostEffects(renderer, this.quality, water);
+    this.effects = new WorldPostEffects(renderer, this.quality, water, this.coverage);
   }
 
   private ensureSceneRT(w: number, h: number): THREE.WebGLRenderTarget {
@@ -288,7 +298,7 @@ class WorldPostPass implements AshfoxWorldPost {
     try {
       renderer.toneMapping = THREE.NoToneMapping;
       this.particles.hide(scene, camera);
-      renderWorldScene(renderer, scene, camera, target);
+      renderWorldScene(renderer, scene, camera, target, this.coverage);
       this.effects.renderVolume(target, camera, look?.volume);
       const composite = waterVisible && reg ? this.renderWaterPass(reg, camera, target) : target;
       camera.layers.mask = prevCamMask;
