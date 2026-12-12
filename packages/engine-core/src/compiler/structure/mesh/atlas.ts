@@ -56,7 +56,7 @@ export const structureTileTextureId = (layer: AtlasBatchLayer, tileId: string): 
 const structureAtlasTextureId = (layer: BlockRenderLayer, prefix = 'struct_atlas'): string =>
   `${prefix}_${layer}`;
 
-const TILE_TEX_CACHE = new Map<string, TextureAsset>();
+const TILE_TEXTURE_CACHE_BYTES = 48 * 1024 * 1024;
 const PACKED_ATLAS_CACHE_BYTES = 64 * 1024 * 1024;
 
 const textureViews = (asset: TextureAsset) =>
@@ -64,7 +64,7 @@ const textureViews = (asset: TextureAsset) =>
     (view) => view !== undefined,
   );
 
-const tileCacheBoundary = readonlyCache(TILE_TEX_CACHE, textureViews);
+const tileCacheBoundary = readonlyByteCache(TILE_TEXTURE_CACHE_BYTES, textureViews);
 const packedCacheBoundary = readonlyByteCache<{
   readonly asset: TextureAsset;
   readonly rects: readonly (readonly [string, AtlasSubRect])[];
@@ -162,7 +162,7 @@ const buildSingleTileTexture = (
   );
   sheet.blit(surface, 0, 0, 0);
   const asset = sheet.encode(textureId, layer, false);
-  if (TILE_TEX_CACHE.size < 256) tileCacheBoundary.set(cacheKey, asset);
+  tileCacheBoundary.set(cacheKey, asset);
   return cloneTex(asset);
 };
 

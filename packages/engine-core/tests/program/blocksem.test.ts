@@ -21,7 +21,13 @@ import {
 import { solidBlockForStair } from '../../src/compiler/structure/tiles/stairSolid';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
 import { buildPlayableStructureMeta } from '../../src/compiler/structure/meta/playableMeta';
-import { STRUCTURE_TILE_IDS } from '../../src/textures/procedural/structure';
+import { mock } from 'node:test';
+import { buildStructureTileTextures } from '../../src/compiler/structure/mesh/atlas';
+import { STRUCTURE_TILE_SPECS } from '../../src/textures/procedural/structureSpecs';
+import {
+  cachedProceduralStructureTile,
+  STRUCTURE_TILE_IDS,
+} from '../../src/textures/procedural/structure';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -241,6 +247,58 @@ structure probe {
       String(err.detail.actual).includes('Did you mean "rusted_iron"'),
   );
   assert.ok(compileOne(src.replace('rusted_iro"', 'rusted_iron"')).grid.states.length > 1);
+}
+
+// A 128px surface retains 33 bytes per pixel across all seven planes.
+{
+  const surface = (seed: number) => cachedProceduralStructureTile('stone', 128, 100000 + seed);
+  const capacity = Math.floor((64 * 1024 * 1024) / (128 * 128 * 33));
+  const first = surface(0);
+  const second = surface(1);
+  for (let i = 2; i < capacity; i++) surface(i);
+  assert.equal(surface(0), first);
+  const late = surface(capacity);
+  assert.equal(surface(capacity), late);
+  assert.equal(surface(0), first);
+  const rebuilt = surface(1);
+  assert.notEqual(rebuilt, second);
+  assert.deepEqual(rebuilt, second);
+}
+
+// Exercise the internal caches without a caller map. Three RGBA planes fill 48 MiB at 256 tiles.
+{
+  const tile = (seed: number) =>
+    buildStructureTileTextures([{ layer: 'opaque', tileId: 'stone' }], 2, 200000 + seed)
+      .struct_opaque_stone!;
+  const first = tile(0);
+  const second = tile(1);
+  for (let i = 2; i < 256; i++) tile(i);
+  assert.equal(tile(0).pbr, first.pbr);
+  tile(256);
+  assert.equal(tile(0).pbr, first.pbr);
+  assert.notEqual(tile(1).pbr, second.pbr);
+  for (let i = 257; i <= 512; i++) tile(i);
+
+  const raster = mock.method(STRUCTURE_TILE_SPECS.stone!, 'sample');
+  try {
+    raster.mock.mockImplementationOnce(() => {
+      throw new Error('stone raster failed');
+    });
+    assert.throws(() => tile(513), /stone raster failed/);
+    raster.mock.resetCalls();
+    const late = tile(513);
+    assert.equal(raster.mock.callCount(), 128 * 128);
+    assert.equal(tile(513).pbr, late.pbr);
+    const surface = cachedProceduralStructureTile('stone', 128, 200513);
+    assert.equal(cachedProceduralStructureTile('stone', 128, 200513), surface);
+    assert.equal(raster.mock.callCount(), 128 * 128);
+    const rebuilt = tile(1);
+    assert.equal(raster.mock.callCount(), 2 * 128 * 128);
+    assert.notEqual(rebuilt.pbr, second.pbr);
+    assert.deepEqual(rebuilt, second);
+  } finally {
+    raster.mock.restore();
+  }
 }
 
 console.log('block semantics authority tests ok');
