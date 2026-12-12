@@ -17,6 +17,9 @@ import path from 'node:path';
 import { CAMERA_PRESET_IDS, readResolvedCamera } from '../../../../library/sdk/spec/camera';
 import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
 import { readWorldManifest } from '../../../../library/sdk/spec/worldManifest';
+import { createCameraLookup } from '../../src/compiler/directory/resources';
+import { compileDirectoryWorkspace as compileRaw } from '../../src/exports/workspace';
+import { ASHFOX_WORKSPACE_FORMAT, ASHFOX_WORKSPACE_VERSION } from '../../src/project/workspace';
 import { createCameraResolver } from '../../src/compiler/camera/resolve';
 import { resolveCameraViews } from '../../src/compiler/camera/views';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
@@ -227,6 +230,125 @@ const testShowcaseViews = (): void => {
 };
 testShowcaseViews();
 
+const cameraModule: typeof import('../../src/compiler/camera/resolve') = require('../../src/compiler/camera/resolve');
+
+const countResolvers = <T>(run: () => T, expected: number): T => {
+  const create = cameraModule.createCameraResolver;
+  let calls = 0;
+  const spy = mock.getter(
+    cameraModule,
+    'createCameraResolver',
+    () => (source: string | undefined) => {
+      calls++;
+      return create(source);
+    },
+  );
+  try {
+    const result = run();
+    assert.equal(calls, expected, 'camera resolver constructions');
+    return result;
+  } finally {
+    spy.mock.restore();
+  }
+};
+
+const compileEntries = (
+  entries: readonly { name: string; folder: string; source: string }[],
+  libraries: ReadonlyMap<string, string>,
+) => {
+  const files = entries.map(({ name, folder, source }) => ({
+    path: `assets/${folder}/${name}.ashfox`,
+    source,
+  }));
+  const cfg = JSON.stringify({
+    format: ASHFOX_WORKSPACE_FORMAT,
+    version: ASHFOX_WORKSPACE_VERSION,
+    name: 'camera_test',
+    packages: [
+      {
+        name: 'assets',
+        root: 'assets',
+        manifest: {
+          format: 'ashfox-package',
+          version: 1,
+          dependencies: [],
+          modules: [],
+          entries: entries.map(({ name, folder }) => ({ name, path: `${folder}/${name}.ashfox` })),
+        },
+      },
+    ],
+    include: ['assets/**/*.ashfox'],
+    ignore: [],
+    build: { directory: 'dist/build' },
+    exports: [],
+  });
+  return compileRaw(cfg, files, libraries);
+};
+
+const testDirectoryCameras = () => {
+  const structures = ['hall', 'shed'].map((name) => ({
+    name,
+    folder: 'structures',
+    source: `ashfox 1
+structure ${name} {
+  size = (8b, 6b, 4b);
+  data_version = 3955;
+  palette { stone = "minecraft:stone_bricks"; }
+  box { from = (0b, 0b, 0b); to = (7b, 0b, 3b); block = stone; }
+}`,
+  }));
+  const worlds = ['isle', 'vale'].map((name) => ({
+    name,
+    folder: 'worlds',
+    source: world('').replace('camera_probe', name),
+  }));
+  const libraries = new Map(loadStdLibsCached());
+  const entries = [...structures, ...worlds];
+  const compiled = countResolvers(() => compileEntries(entries, libraries), 1);
+  assert.ok(compiled.ok, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
+  assert.equal(compiled.products.length, 4);
+  libraries.set(CAMERA_STD_MODULE, getCameraStdSource() + '\n');
+  const edited = countResolvers(() => compileEntries(structures, libraries), 1);
+  assert.ok(edited.ok, edited.ok ? '' : JSON.stringify(edited.diagnostics));
+  const byPath = new Map(compiled.products.map((entry) => [entry.sourcePath, entry]));
+  for (const product of edited.products) {
+    const previous = byPath.get(product.sourcePath);
+    assert.ok(previous?.kind === 'structure' && product.kind === 'structure');
+    assert.notEqual(product.closureHash, previous.closureHash);
+    assert.deepEqual(product.camera, previous.camera);
+  }
+  libraries.delete(CAMERA_STD_MODULE);
+  const missing = compileEntries(structures, libraries);
+  assert.ok(!missing.ok);
+  assert.equal(missing.diagnostics[0]!.file, virtualLibraryLogicalPath(CAMERA_STD_MODULE));
+  assert.match(missing.diagnostics[0]!.message, /Missing implicit camera module/);
+  const sprite = {
+    name: 'grass',
+    folder: 'sprites',
+    source: `ashfox 1
+sprite grass {
+  export material leaf { ramp { mode = auto; base = #509a44; preset = organic; } }
+  profile = tile; canvas = (64px, 64px);
+  export material grass { ramp { mode = auto; base = #419a4a; preset = organic; } }
+  fill base { material = grass; pattern dither { mode = bayer; density = 0.5; to_material = leaf; } }
+}`,
+  };
+  const noCamera = countResolvers(() => compileEntries([sprite], libraries), 0);
+  assert.ok(noCamera.ok, noCamera.ok ? '' : JSON.stringify(noCamera.diagnostics));
+};
+testDirectoryCameras();
+
+countResolvers(() => {
+  const lookup = createCameraLookup();
+  const original = getCameraStdSource();
+  const changed = original.replace('max_coc_px: ratio = 0;', 'max_coc_px: ratio = 12;');
+  const first = lookup(original);
+  assert.equal(first.resolve('world_spawn', 0).maxCocPx, 0);
+  assert.equal(lookup(changed).resolve('world_spawn', 0).maxCocPx, 12);
+  assert.equal(lookup(original), first);
+  assert.notEqual(createCameraLookup()(original), first);
+}, 3);
+
 const testAssetGlbs = async (): Promise<void> => {
   const { cfg, files } = loadSlicedShowcaseWorkspace({
     models: ['treasure_chest'],
@@ -242,7 +364,7 @@ const testAssetGlbs = async (): Promise<void> => {
         )
       : file.source,
   }));
-  const compiled = compileDirectoryWorkspace(cfg, withPreview, libraries);
+  const compiled = countResolvers(() => compileDirectoryWorkspace(cfg, withPreview, libraries), 1);
   assert.ok(compiled.ok, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
   const invalid = compileDirectoryWorkspace(
     cfg,
