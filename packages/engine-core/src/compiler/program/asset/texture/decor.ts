@@ -22,26 +22,6 @@ type StripeAxis = 'u' | 'v' | 'x' | 'y' | 'z';
 const EDGE_SET = new Set<string>(['all', 'top', 'bottom', 'sides']);
 const AXIS_SET = new Set<string>(['u', 'v', 'x', 'y', 'z']);
 
-const onBorder = (
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  width: number,
-  edges: BorderEdges,
-): boolean => {
-  const allowSides = w > width * 2;
-  const allowCaps = edges === 'all' ? h > width * 2 : h > width;
-  const left = allowSides && x < width;
-  const right = allowSides && x >= w - width;
-  const top = allowCaps && y < width;
-  const bottom = allowCaps && y >= h - width;
-  if (edges === 'top') return top;
-  if (edges === 'bottom') return bottom;
-  if (edges === 'sides') return left || right;
-  return left || right || top || bottom;
-};
-
 const readTexelInt = (
   entry: ProgramProperty | undefined,
   fallback: number,
@@ -96,20 +76,51 @@ const shouldSkipBorderRegion = (
   boxChartScope: boolean,
 ): boolean => boxChartScope && isHorizontalCap(region) && edges !== 'all';
 
-const paintBorderRegion = (
+type BorderBand = Pick<TextureRegion, 'x' | 'y' | 'width' | 'height'>;
+
+const borderBands = (
+  { x, y, width, height }: TextureRegion,
+  trim: number,
+  edges: BorderEdges,
+): BorderBand[] => {
+  const bands: BorderBand[] = [];
+  const caps = height > (edges === 'all' ? 2 * trim : trim);
+  if (caps && (edges === 'all' || edges === 'top')) {
+    bands.push({ x, y, width, height: trim });
+  }
+  if (caps && (edges === 'all' || edges === 'bottom')) {
+    bands.push({ x, y: y + height - trim, width, height: trim });
+  }
+  if (width > 2 * trim && (edges === 'all' || edges === 'sides')) {
+    // Full-width caps own the corners. Suppressed caps leave the entire side available.
+    const inset = edges === 'all' && caps ? trim : 0;
+    const side = { y: y + inset, width: trim, height: height - 2 * inset };
+    bands.push({ x, ...side }, { x: x + width - trim, ...side });
+  }
+  return bands;
+};
+
+export const paintBorders = (
   grid: PaintGrid,
-  region: TextureRegion,
-  roleIdValue: number,
+  regions: readonly TextureRegion[],
+  id: number,
   width: number,
   edges: BorderEdges,
-): void => {
-  for (let y = 0; y < region.height; y += 1) {
-    for (let x = 0; x < region.width; x += 1) {
-      if (onBorder(x, y, region.width, region.height, width, edges)) {
-        paint(grid, region.x + x, region.y + y, roleIdValue, 2);
+): boolean => {
+  const bands = regions.flatMap((region) =>
+    shouldSkipBorderRegion(region, edges, regions.length > 1)
+      ? []
+      : borderBands(region, width, edges),
+  );
+  if (sampleBudget(bands, 1) === null) return false;
+  for (const band of bands) {
+    for (let y = band.y; y < band.y + band.height; y += 1) {
+      for (let x = band.x; x < band.x + band.width; x += 1) {
+        paint(grid, x, y, id, 2);
       }
     }
   }
+  return true;
 };
 
 /** Paint crisp edge trim or framing borders along region boundaries. */
@@ -150,11 +161,13 @@ export const applyBorderPattern = (
   const width = readTexelInt(entries.get('width'), 1, 1, 16, context, report, 'Border width');
   const edges = readBorderEdges(entries.get('edges'), report);
   if (id === null || width === null || edges === null) return false;
-  const boxChartScope = regions.length > 1;
-  for (const region of regions) {
-    if (!shouldSkipBorderRegion(region, edges, boxChartScope)) {
-      paintBorderRegion(grid, region, id, width, edges);
-    }
+  if (!paintBorders(grid, regions, id, width, edges)) {
+    report.report(
+      statement.span,
+      'asset.texture-budget',
+      'Border pattern exceeds the bounded work budget.',
+    );
+    return false;
   }
   return true;
 };

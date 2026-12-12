@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
 
+import { paintBorders } from '../../../src/compiler/program/asset/texture/decor';
+import {
+  createPaintGrid,
+  type TextureRegion,
+} from '../../../src/compiler/program/asset/texture/raster';
+import { MAX_TEXTURE_WORK } from '../../../src/textures/limits';
 import { rasterizeCanonicalTexture } from '../../../src';
 import { compileDirectoryWorkspace } from '../../support/camera';
 
@@ -153,9 +159,9 @@ const countColorInRect = (
   const { prod, tex, rgba } = compileTex(
     `chart plate box { coverage = opaque; }`,
     `chart plate box { fill = fill_c; pattern border { paint = trim_c; width = 1px; edges = all; } }`,
-    `cube plate { origin = (-2u, 0u, 0u); size = (4u, 8u, 1u); surface = skin.plate; }`,
+    `cube quartz_lamella { origin = (-2u, 0u, 0u); size = (4u, 8u, 1u); surface = skin.plate; }`,
   );
-  const node = prod.model.scene.nodes['body/root/plate']!;
+  const node = prod.model.scene.nodes['body/root/quartz_lamella']!;
   assert.equal(node.kind, 'cube');
   if (node.kind === 'cube') {
     // East/West are 2x16px, Up/Down are 8x2px: interior fill texels must remain untouched.
@@ -165,6 +171,105 @@ const countColorInRect = (
     assert.ok(countColorInRect(rgba, tex.width, node.faces.north.uv!, '#f0c020') > 0);
     assert.ok(countColorInRect(rgba, tex.width, node.faces.north.uv!, '#304050') > 0);
   }
+}
+
+const regionAt = (width: number, height: number): TextureRegion => ({
+  x: 2,
+  y: 1,
+  width,
+  height,
+  pointAt: (x, y) => [x, y, 0],
+});
+
+const countedGrid = (width: number, height: number) => {
+  const grid = createPaintGrid(
+    width,
+    height,
+    new Map([['lichen_glow', { kind: 'accent', color: '#abcd12' }]]),
+  );
+  let writes = 0;
+  return {
+    grid: {
+      ...grid,
+      get values() {
+        writes += 1;
+        return grid.values;
+      },
+    },
+    writes: () => writes,
+    pixels: grid.values,
+  };
+};
+
+const checkBorder = (
+  w: number,
+  h: number,
+  trim: number,
+  edges: Parameters<typeof paintBorders>[4],
+) => {
+  const { grid, writes, pixels } = countedGrid(w + 4, h + 2);
+  const region = regionAt(w, h);
+  assert.ok(paintBorders(grid, [region], 1, trim, edges));
+  const expected = new Uint16Array(pixels.length);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const side = w > 2 * trim && Math.min(x, w - 1 - x) < trim;
+      const cap = h > 2 * trim && Math.min(y, h - 1 - y) < trim;
+      const selected = {
+        all: side || cap,
+        sides: side,
+        top: h > trim && y < trim,
+        bottom: h > trim && h - 1 - y < trim,
+      };
+      if (selected[edges]) expected[(region.y + y) * grid.width + region.x + x] = 1;
+    }
+  }
+  assert.deepEqual(pixels, expected);
+  assert.equal(
+    writes(),
+    expected.reduce((sum, value) => sum + value, 0),
+  );
+};
+
+for (const edges of ['all', 'top', 'bottom', 'sides'] as const) {
+  for (const trim of [1, 2, 16]) {
+    const sizes = [1, trim, trim + 1, 2 * trim, 2 * trim + 1];
+    for (const w of sizes) for (const h of sizes) checkBorder(w, h, trim, edges);
+  }
+}
+
+// Count dimension reads too, since the old area scan only wrote selected pixels.
+{
+  const { grid, writes } = countedGrid(4096, 4096);
+  let reads = 0;
+  const region = {
+    ...regionAt(4096, 4096),
+    x: 0,
+    y: 0,
+    get width() {
+      reads += 1;
+      return 4096;
+    },
+    get height() {
+      reads += 1;
+      return 4096;
+    },
+  };
+  for (let i = 0; i < 100; i += 1) {
+    assert.ok(paintBorders(grid, [region], 1, 1, 'top'));
+  }
+  assert.equal(writes(), 409600);
+  assert.ok(reads < 1000);
+}
+
+// Reject the entire operation before touching even the first region.
+{
+  const { grid, writes } = countedGrid(1004, 20);
+  const regions = Array.from({ length: MAX_TEXTURE_WORK / 16000 }, () => regionAt(1000, 17));
+  assert.equal(paintBorders(grid, [...regions, regionAt(1, 17)], 1, 16, 'top'), false);
+  assert.equal(writes(), 0);
+  assert.ok(paintBorders(grid, regions, 1, 16, 'top'));
+  assert.equal(writes(), MAX_TEXTURE_WORK);
 }
 
 console.log('texture border cap and narrow face regression tests ok');
