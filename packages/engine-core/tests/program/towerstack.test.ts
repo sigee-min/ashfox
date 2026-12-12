@@ -158,21 +158,95 @@ const testAuthoredModules = (): void => {
   assert.equal(new Set(digests).size, 3, 'every shaft design has its own voxel digest');
 };
 
+const designModuleProbe = () => {
+  const file = 'worlds/tower_probe.ashfox';
+  const unit = parseWorldSource(world(tower(2)), file);
+  const shaft = 'cbd_curtain_shaft';
+  const probe = {
+    ...unit,
+    entryImports: unit.entryImports.filter((imp) => imp.alias === shaft),
+  };
+  const root = 'structures/cbd/cbd_curtain_shaft.ashfox';
+  const middle = 'structures/cbd/frame.ashfox';
+  const leaf = 'structures/cbd/trim.ashfox';
+  const sources = new Map([
+    [
+      root,
+      `ashfox 1
+structure cbd_curtain_shaft {
+  import "./frame.ashfox" as frame;
+  size = (3b, 3b, 3b);
+  params { x = 0; }
+  export design right { x: int = 2; }
+  place frame.Panel { at = (x, 0b, 0b); rotate = 0; }
+}`,
+    ],
+    [
+      middle,
+      `ashfox 1
+module frame {
+  import "./trim.ashfox" as trim;
+  export prefab Panel { place trim.Edge { at = (0b, 0b, 0b); rotate = 0; } }
+}`,
+    ],
+    [
+      leaf,
+      `ashfox 1
+module trim {
+  palette { stone = "minecraft:stone"; }
+  export prefab Edge { set { at = (0b, 0b, 0b); block = stone; } }
+}`,
+    ],
+  ]);
+  return { probe, file, sources, root, middle, leaf, shaft };
+};
+
+const testDesignModuleReads = (): void => {
+  const { probe, file, sources, root, middle, leaf, shaft } = designModuleProbe();
+  const reads: string[] = [];
+  const resolve = () =>
+    resolveWorldStructures(probe, file, (key) => {
+      reads.push(key);
+      return sources.get(key);
+    }).structures;
+  const catalog = resolve();
+  assert.deepEqual(reads, [root, middle, leaf]);
+  for (const [alias, x] of [
+    [shaft, 0],
+    [shaft + '.right', 2],
+  ] as const) {
+    const grid = catalog.get(alias)?.grid;
+    assert.ok(grid);
+    assert.equal(grid.states[grid.voxels[x]!], 'minecraft:stone');
+  }
+  sources.delete(leaf);
+  reads.length = 0;
+  const incomplete = resolve();
+  assert.deepEqual(reads, [root, middle, leaf]);
+  assert.deepEqual([...incomplete.keys()], [shaft]);
+  assert.deepEqual(incomplete.get(shaft), { id: shaft, size: [3, 3, 3] });
+};
+
 const testDesignCatalog = (): void => {
   const src = world(tower(20, 'cbd_curtain_shaft.bronze'));
-  const unit = parseWorldSource(src, 'worlds/tower_probe.ashfox');
+  const unit = parseWorldSource(src, 'assets/worlds/tower_probe.ashfox');
   const { structures, trees } = resolveWorldStructures(
     unit,
-    'worlds/tower_probe.ashfox',
+    'assets/worlds/tower_probe.ashfox',
     readAsset,
   );
+  const { structure, variants } = compileShowcaseStructure('cbd/cbd_curtain_shaft.ashfox');
+  assert.deepEqual(structures.get('cbd_curtain_shaft')?.grid, structure.grid);
+  for (const [name, variant] of Object.entries(variants)) {
+    assert.deepEqual(structures.get(`cbd_curtain_shaft.${name}`)?.grid, variant.grid);
+  }
   const bronze = structures.get('cbd_curtain_shaft.bronze');
   assert.equal(bronze?.id, 'cbd_curtain_shaft.bronze');
   assert.ok(bronze?.grid, 'design variants carry their evaluated grid');
   const product = compileWithStdLook(unit, {
     structures,
     trees,
-    file: 'worlds/tower_probe.ashfox',
+    file: 'assets/worlds/tower_probe.ashfox',
   });
   const podium = towerPlacement(product);
   assert.equal(podium.stack?.levels[0]?.structure, 'cbd_curtain_shaft.bronze');
@@ -373,6 +447,7 @@ const testUpperShaftWindowTone = (): void => {
 
 const run = async (): Promise<void> => {
   await waitForMeshoptEncoder();
+  testDesignModuleReads();
   testGrammar();
   testStubComposition();
   testAuthoredModules();
