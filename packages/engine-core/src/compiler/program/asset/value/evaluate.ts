@@ -25,6 +25,7 @@ import {
 import { succeed, type AssetOperationResult } from './arithmetic';
 import { evaluateAssetBinary } from './binary';
 import { evaluateAssetCall } from './call';
+import { childrenOf } from './children';
 import { diagnostic } from './diagnostic';
 import { safeExactQuotient } from './quotient';
 import { cloneAssetValue, exactValueError, lookupAssetValue, valueFromExact } from './runtime';
@@ -52,23 +53,6 @@ const failed = (diagnostics: readonly AssetValueDiagnostic[]): AssetValueResult<
 
 const succeeded = (value: AssetValue): AssetExpressionEvaluationResult =>
   freeze({ ok: true, value });
-
-const childrenOf = (expression: AssetTypedExpression): readonly AssetTypedExpression[] => {
-  switch (expression.kind) {
-    case 'unary':
-      return [expression.operand];
-    case 'binary':
-      return [expression.left, expression.right];
-    case 'member':
-      return [expression.object];
-    case 'vector':
-      return Array.isArray(expression.values) ? expression.values : [];
-    case 'call':
-      return Array.isArray(expression.args) ? expression.args : [];
-    default:
-      return [];
-  }
-};
 
 const fits = (actual: AssetExpressionType, expected: AssetExpressionType): boolean =>
   assetTypeCompatible(actual, expected);

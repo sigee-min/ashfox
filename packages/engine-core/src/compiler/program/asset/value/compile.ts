@@ -12,6 +12,7 @@ import {
   type AssetVectorComponentType,
   isAssetColorLiteral,
 } from './contract';
+import { childrenOf } from './children';
 import { diagnostic, fitsExpected, immutableSpan } from './diagnostic';
 import { designCallSignature, isDesignCall } from './signatures';
 import { typedBinary } from './typeBinary';
@@ -74,23 +75,6 @@ const vectorArity = (expression: ProgramExpr): number | null => {
 
 const vectorComponent = (unit: AssetScalarUnit): AssetVectorComponentType | null =>
   unit === 'unit' || unit === 'texel' || unit === 'degree' || unit === 'ratio' ? unit : null;
-
-const childrenOf = (expression: ProgramExpr): readonly ProgramExpr[] => {
-  switch (expression.kind) {
-    case 'unary':
-      return [expression.operand];
-    case 'binary':
-      return [expression.left, expression.right];
-    case 'member':
-      return [expression.object];
-    case 'vector':
-      return Array.isArray(expression.values) ? expression.values : [];
-    case 'call':
-      return Array.isArray(expression.args) ? expression.args : [];
-    default:
-      return [];
-  }
-};
 
 const expectedMemberChildren = (
   object: ProgramExpr,
