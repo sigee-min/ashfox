@@ -3,6 +3,7 @@ import type { SourceSpan } from '../../../../project/source/contract';
 import {
   type AssetExpectedType,
   type AssetExpressionType,
+  type AssetExpressionEvaluationResult,
   type AssetValue,
   type AssetValueDiagnostic,
 } from '../value/contract';
@@ -11,7 +12,14 @@ import { evaluateAssetExpression } from '../value/evaluate';
 import { docsHint, formatDidYouMean } from '../../../../project/source/suggest';
 import type { AssetTextureIssue } from './contract';
 
+type ExpressionChoices = readonly ['ratio', undefined] | readonly ['bool', 'texel'];
+
 export interface TextureExpressionContext {
+  /** The property reader owns the single diagnostic when neither type succeeds. */
+  readonly evaluateChoice: (
+    expression: ProgramExpr,
+    ...choices: ExpressionChoices
+  ) => AssetValue | null;
   readonly ownerSpan: SourceSpan;
   readonly types: ReadonlyMap<string, AssetExpressionType>;
   readonly values: ReadonlyMap<string, AssetValue>;
@@ -66,41 +74,17 @@ const reportDiagnostics = (
   return null;
 };
 
-const tryCompile = (
-  scope: ExpressionScope,
-  expression: ProgramExpr,
-  expected: AssetExpectedType | undefined,
-): ReturnType<typeof compileAssetExpression> | null => {
-  try {
-    return compileAssetExpression(expression, scope.types, expected);
-  } catch {
-    return reportMalformed(scope);
-  }
-};
-
-const tryEvaluate = (
-  scope: ExpressionScope,
-  compiled: Parameters<typeof evaluateAssetExpression>[0],
-): ReturnType<typeof evaluateAssetExpression> | null => {
-  try {
-    return evaluateAssetExpression(compiled, scope.values);
-  } catch {
-    return reportMalformed(scope);
-  }
-};
-
-const evaluateInScope = (
+const attempt = (
   scope: ExpressionScope,
   expression: ProgramExpr,
   expected?: AssetExpectedType,
-): AssetValue | null => {
-  const compiled = tryCompile(scope, expression, expected);
-  if (compiled === null) return null;
-  if (!compiled.ok) return reportDiagnostics(scope, compiled.diagnostics);
-  const evaluated = tryEvaluate(scope, compiled.value);
-  if (evaluated === null) return null;
-  if (!evaluated.ok) return reportDiagnostics(scope, evaluated.diagnostics);
-  return evaluated.value;
+): AssetExpressionEvaluationResult | null => {
+  try {
+    const compiled = compileAssetExpression(expression, scope.types, expected);
+    return compiled.ok ? evaluateAssetExpression(compiled.value, scope.values) : compiled;
+  } catch {
+    return null;
+  }
 };
 
 /** Create the expression evaluation context for a surface texture recipe. */
@@ -112,9 +96,19 @@ export const createTextureExpressionContext = (
   const types = new Map<string, AssetExpressionType>();
   const values = new Map<string, AssetValue>();
   const scope: ExpressionScope = { types, values, path, ownerSpan, issue };
-  const evaluate = (expression: ProgramExpr, expected?: AssetExpectedType): AssetValue | null =>
-    evaluateInScope(scope, expression, expected);
-  return Object.freeze({ ownerSpan, types, values, evaluate });
+  const evaluate: TextureExpressionContext['evaluate'] = (expression, expected) => {
+    const result = attempt(scope, expression, expected);
+    if (result === null) return reportMalformed(scope);
+    return result.ok ? result.value : reportDiagnostics(scope, result.diagnostics);
+  };
+  const evaluateChoice: TextureExpressionContext['evaluateChoice'] = (expression, ...choices) => {
+    for (const expected of choices) {
+      const result = attempt(scope, expression, expected);
+      if (result?.ok) return result.value;
+    }
+    return null;
+  };
+  return Object.freeze({ ownerSpan, types, values, evaluate, evaluateChoice });
 };
 
 const acceptProperty = (
@@ -192,16 +186,6 @@ export const properties = (
   return valid ? result : null;
 };
 
-const numberFrom = (
-  value: AssetValue | null,
-  expectedUnit: 'plain' | 'texel' | 'ratio',
-  integral: boolean,
-): bigint | null => {
-  if (value?.kind !== 'number' || value.value.unit !== expectedUnit) return null;
-  if (integral && value.value.denominator !== 1n) return null;
-  return (value.value.numerator * 1n) / value.value.denominator;
-};
-
 export const readInteger = (
   expression: ProgramExpr,
   context: TextureExpressionContext,
@@ -212,16 +196,30 @@ export const readInteger = (
 ): bigint | null => {
   const expected: AssetExpectedType = expectedUnit === 'plain' ? 'integer' : 'texel';
   const value = context.evaluate(expression, expected);
-  const result = numberFrom(value, expectedUnit, true);
-  if (result === null)
-    safeIssue(
-      issue,
-      path,
-      expression.span ?? fallback,
-      'asset.texture.invalid-integer',
-      'Texture value requires an integral ' + expectedUnit + ' number.',
-    );
-  return result;
+  return readIntegerValue(value, expectedUnit, path, issue, expression.span ?? fallback);
+};
+
+export const readIntegerValue = (
+  value: AssetValue | null,
+  expectedUnit: 'plain' | 'texel',
+  path: string,
+  issue: AssetTextureIssue,
+  span: SourceSpan,
+): bigint | null => {
+  if (
+    value?.kind === 'number' &&
+    value.value.unit === expectedUnit &&
+    value.value.denominator === 1n
+  )
+    return value.value.numerator;
+  safeIssue(
+    issue,
+    path,
+    span,
+    'asset.texture.invalid-integer',
+    'Texture value requires an integral ' + expectedUnit + ' number.',
+  );
+  return null;
 };
 
 export const toSafeNumber = (value: bigint): number | null => {
