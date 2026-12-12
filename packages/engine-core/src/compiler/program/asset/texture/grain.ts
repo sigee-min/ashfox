@@ -106,7 +106,6 @@ const relaxPass = (
   height: number,
   preserveBoundary: boolean,
 ): void => {
-  next.set(current);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       next[y * width + x] = relaxCell(current, mask, width, height, x, y, preserveBoundary);
@@ -135,7 +134,7 @@ const relax = (
 const grainRegion = (region: TextureRegion, grid: PaintGrid, seed: number): void => {
   const size = region.width * region.height;
   const raw = new Uint8Array(size);
-  const anchors = new Uint8Array(size);
+  let firstAnchor: PaintTone | undefined;
   const mask = new Uint8Array(size);
   for (let y = 0; y < region.height; y += 1) {
     for (let x = 0; x < region.width; x += 1) {
@@ -144,14 +143,15 @@ const grainRegion = (region: TextureRegion, grid: PaintGrid, seed: number): void
       if (grid.fixed[index] !== 0 || !eligible(grid.roles[grid.values[index]!])) continue;
       mask[local] = 1;
       const anchor = grid.tones[index] as PaintTone;
-      anchors[local] = anchor;
+      firstAnchor ??= anchor;
       raw[local] = rawToneAt(region.pointAt(x, y), seed, anchor);
     }
   }
-  const preserveBoundary = region.direction !== undefined;
-  const first = mask.findIndex((value) => value !== 0);
-  const neutral = first >= 0 && anchors[first] === 2;
-  const values = neutral ? relax(raw, mask, region.width, region.height, preserveBoundary) : raw;
+  if (firstAnchor === undefined) return;
+  const values =
+    firstAnchor === 2
+      ? relax(raw, mask, region.width, region.height, region.direction !== undefined)
+      : raw;
   for (let y = 0; y < region.height; y += 1) {
     for (let x = 0; x < region.width; x += 1) {
       const local = y * region.width + x;

@@ -159,6 +159,7 @@
       "packages/engine-core/tests/program/asset/framelower.test.ts": 14,
       "packages/engine-core/tests/program/asset/geometry.test.ts": 141,
       "packages/engine-core/tests/program/asset/geomvisit.test.ts": 3,
+      "packages/engine-core/tests/program/asset/grain.test.ts": 5,
       "packages/engine-core/tests/program/asset/guide.test.ts": 100,
       "packages/engine-core/tests/program/asset/guidesnips.test.ts": 2047,
       "packages/engine-core/tests/program/asset/hierarchy.test.ts": 3,
