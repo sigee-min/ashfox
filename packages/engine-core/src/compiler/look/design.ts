@@ -161,14 +161,32 @@ const moduleDesigns = (source: string, modulePath: string, fail: LookDesignFail)
   return extractExportedDesignData(top.block.statements).designs;
 };
 
-/** Evaluates exported design `designName` of a look module and checks its closed field set. */
-export const readLookDesign = (
-  source: string,
+type Designs = ReturnType<typeof moduleDesigns>;
+
+/** Share only evaluated modules. Selection and diagnostics belong to each caller. */
+export const createLookDesignReader = () => {
+  const modules = new Map<string, { readonly source: string; readonly designs: Designs }>();
+  return (
+    source: string,
+    modulePath: string,
+    designName: string,
+    fail: LookDesignFail,
+  ): LookDesignValues => {
+    let entry = modules.get(modulePath);
+    if (entry?.source !== source) {
+      entry = { source, designs: moduleDesigns(source, modulePath, fail) };
+      modules.set(modulePath, entry);
+    }
+    return selectLookDesign(entry.designs, modulePath, designName, fail);
+  };
+};
+
+const selectLookDesign = (
+  designs: Designs,
   modulePath: string,
   designName: string,
   fail: LookDesignFail,
 ): LookDesignValues => {
-  const designs = moduleDesigns(source, modulePath, fail);
   const fields = designs.get(designName);
   if (!fields) return fail(`exported look design in ${modulePath}`, designName);
   checkLookFields(fields, designName, modulePath, fail);

@@ -16,7 +16,7 @@ import {
   virtualLibraryLogicalPath,
 } from '../../project/stdlib/resolve';
 import { presetDesignName } from '../presetDesignName';
-import { readLookDesign, type LookDesignValues } from './design';
+import { createLookDesignReader, type LookDesignValues } from './design';
 
 type Rgb = readonly [number, number, number];
 
@@ -104,6 +104,7 @@ export const resolveLook = (
   specOrPreset: LookBlockSpec | LookPresetId,
   entryPath: string,
   readSource: (path: string) => string | undefined,
+  readLookDesign = createLookDesignReader(),
 ): { readonly look: ResolvedLook; readonly modulePath: string } => {
   const spec: LookBlockSpec =
     typeof specOrPreset === 'string'
