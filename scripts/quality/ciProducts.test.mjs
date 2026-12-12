@@ -80,4 +80,32 @@ const affected = standardProducts(
   custom,
 );
 assert.ok(affected.entries.includes('assets/sounds/custom_cast.ashfox'));
+// Exercise the production compiler and oracle at both scales. The same
+// authored duration change must alter emitted bytes with either inventory.
+const { collectAllDomains, compareReports } = require('./products');
+const { resolveDomainBuildEntry } = require('@ashfox/asset-build/entries/table');
+const build = require(resolveDomainBuildEntry('sound'));
+const small = standardProducts(
+  select(['docs/showcase/assets/sounds/claw_hit.ashfox']),
+  [],
+  snapshot,
+);
+const pair = [...small.entries, 'assets/sounds/arcane_cast.ashfox'];
+const fixture = narrowSnapshotToDomains(snapshot, ['sounds'], [], pair).snapshot;
+const changed = {
+  ...fixture,
+  files: fixture.files.map((file) =>
+    file.path.endsWith('/claw_hit.ashfox')
+      ? { ...file, source: file.source.replace('duration = 0.58s;', 'duration = 0.59s;') }
+      : file,
+  ),
+};
+for (const entries of [small.entries, undefined]) {
+  const scope = { domains: ['sounds'], packs: [], entries };
+  const compile = async (rawSnapshot) =>
+    (await collectAllDomains(build, null, { scope, rawSnapshot, noCache: true })).reports.sounds;
+  const first = await compile(fixture);
+  assert.deepEqual(compareReports(first, await compile(fixture)), []);
+  assert.match(compareReports(first, await compile(changed))[0], /output changed .*claw_hit/);
+}
 console.log('CI product planning fixtures passed');

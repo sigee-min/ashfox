@@ -59,6 +59,7 @@ const discover = (input) => {
   const inventory = {
     lists,
     tier: tierOf(input.event),
+    budgets: executionBudgets(tierOf(input.event)),
     captureGroups,
     subjects: readPoolSubjects(),
     volatileUnits: readVolatileUnits(),
@@ -117,7 +118,7 @@ export const prepare = (input, timings) => {
     scope,
     trace,
     expectedJobs: CHECK_RECORDS,
-    budgets: executionBudgets(inventory.tier),
+    budgets: inventory.budgets,
     cacheInputs,
     spread: Number(fullSpread.toFixed(2)),
     selection: summary,

@@ -8,8 +8,24 @@ import { checkInventory, tierInventory } from './ciTiers.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { runPhase } from './ciTestJob.mjs';
+import tiers from '../config/ci-tiers.json' with { type: 'json' };
+import { readFileSync } from 'node:fs';
 import { runUnit } from './ciUnit.mjs';
-import products from './products.js';
+
+// A shared fixture family must call the same assertion in both tiers.
+const assertions = (file) => {
+  const source = readFileSync(new URL('../../' + file, import.meta.url), 'utf8');
+  return [...source.matchAll(/\b((?:check|test|assert)[A-Z]\w*)\s*\(/g)].map((m) => m[1]);
+};
+for (const [source, targets] of Object.entries(tiers.nightly)) {
+  if (source.startsWith('#')) continue;
+  const checks = assertions(source);
+  for (const target of targets)
+    assert.ok(
+      assertions(target).some((name) => checks.includes(name)),
+      source + ' has no shared assertion with ' + target,
+    );
+}
 
 const units = ['fast', 'soak'].map((id) => ({ kind: 'engine', id }));
 const mapping = { soak: ['fast'] };
@@ -35,14 +51,6 @@ for (const nightly of [false, true]) {
     reasons: { 'engine:soak': 'edit' },
   });
   assert.deepEqual(selected.selectedUnits, [units[Number(nightly)]]);
-  const report = (sha256) => ({
-    inputs: Array.from({ length: nightly ? 20 : 1 }, (_, i) => ({
-      input: String(i),
-      files: [{ path: 'model.glb', sha256 }],
-    })),
-  });
-  assert.deepEqual(products.compareReports(report('original'), report('original')), []);
-  assert.match(products.compareReports(report('original'), report('regression'))[0], /model.glb/);
 }
 
 const dir = mkdtempSync(path.join(tmpdir(), 'deadline-'));

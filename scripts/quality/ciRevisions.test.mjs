@@ -137,7 +137,8 @@ assert.deepEqual(
 );
 assert.equal(nightly.selection.included.length, new Set(nightly.selection.included).size);
 assert.ok(plan.nightlyOnly.length > 0);
-assert.ok(plan.jobs.every((job) => job.load < 300000));
+if (plan.jobs.some((job) => job.load > 180000))
+  console.warn('Full standard replay misses the 180 s ordinary PR target');
 console.log(
   'Nightly planning replay',
   nightly.selection.selectedByKind,

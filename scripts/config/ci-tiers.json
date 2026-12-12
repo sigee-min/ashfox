@@ -2,7 +2,17 @@
   "standard": [
     "#cli",
     "#forest",
+    "#horse",
+    "#horse-flipbook",
+    "#knight",
+    "#metro",
+    "#metro-night",
+    "#metro-npc-closeup",
+    "#model-sheet-encodes",
     "#tree",
+    "#world-atmo-day",
+    "#world-atmo-night",
+    "#world-life-shadow",
     "#world-road",
     "apps/cli/tests/integration/armorequip.test.ts",
     "apps/cli/tests/integration/audit.test.ts",
@@ -57,6 +67,7 @@
     "apps/cli/tests/integration/packbudget.test.ts",
     "apps/cli/tests/integration/packs.test.ts",
     "apps/cli/tests/integration/pathpolicy.test.ts",
+    "apps/cli/tests/integration/perfcaching.test.ts",
     "apps/cli/tests/integration/readbudget.test.ts",
     "apps/cli/tests/integration/replaytime.test.ts",
     "apps/cli/tests/integration/requestkey.test.ts",
@@ -67,7 +78,10 @@
     "apps/cli/tests/integration/sdkworlddata.test.ts",
     "apps/cli/tests/integration/sdkworldruntime.test.ts",
     "apps/cli/tests/integration/settings.test.ts",
+    "apps/cli/tests/integration/showcasecheck.test.ts",
+    "apps/cli/tests/integration/showcasecheck2.test.ts",
     "apps/cli/tests/integration/showcaseslice.test.ts",
+    "apps/cli/tests/integration/showcaseworld2.test.ts",
     "apps/cli/tests/integration/shutdown.test.ts",
     "apps/cli/tests/integration/sound.test.ts",
     "apps/cli/tests/integration/soundwave.test.ts",
@@ -77,7 +91,10 @@
     "apps/cli/tests/integration/spritecache.test.ts",
     "apps/cli/tests/integration/standalone.test.ts",
     "apps/cli/tests/integration/stdoverrides.test.ts",
+    "apps/cli/tests/integration/structbuild1.test.ts",
+    "apps/cli/tests/integration/structcheck1.test.ts",
     "apps/cli/tests/integration/structmat.test.ts",
+    "apps/cli/tests/integration/structperf.test.ts",
     "apps/cli/tests/integration/structure.test.ts",
     "apps/cli/tests/integration/studiorig.test.ts",
     "apps/cli/tests/integration/transientsnapshot.test.ts",
@@ -91,13 +108,26 @@
     "apps/cli/tests/integration/workerreplysound.test.ts",
     "apps/cli/tests/integration/workerreplyterrain.test.ts",
     "apps/cli/tests/integration/workerreplyworld.test.ts",
+    "apps/cli/tests/integration/world.test.ts",
+    "apps/cli/tests/integration/worldambpack.test.ts",
     "apps/cli/tests/integration/worldatlas.test.ts",
     "apps/cli/tests/integration/worldatlasreal.test.ts",
+    "apps/cli/tests/integration/worldbuild.test.ts",
+    "apps/cli/tests/integration/worldbuild2.test.ts",
+    "apps/cli/tests/integration/worldparallel.test.ts",
+    "apps/cli/tests/integration/worldquality.test.ts",
+    "apps/cli/tests/integration/worldrender.test.ts",
+    "apps/cli/tests/integration/worldreuse.test.ts",
     "apps/cli/tests/integration/worldrewrite.test.ts",
     "apps/cli/tests/integration/worldseal.test.ts",
+    "apps/cli/tests/integration/worldsedanparity.test.ts",
     "apps/cli/tests/integration/worldshot.test.ts",
+    "apps/cli/tests/integration/worldtop.test.ts",
+    "apps/cli/tests/integration/worldtrans.test.ts",
     "apps/cli/tests/integration/worldvariants.test.ts",
     "apps/cli/tests/integration/worldweather.test.ts",
+    "apps/cli/tests/integration/worldweatheralpha.test.ts",
+    "apps/cli/tests/integration/worldweatherwet.test.ts",
     "packages/engine-core/tests/animation/authoring.test.ts",
     "packages/engine-core/tests/animation/channelprep.test.ts",
     "packages/engine-core/tests/animation/curves.test.ts",
@@ -125,11 +155,13 @@
     "packages/engine-core/tests/audit/blankwall.test.ts",
     "packages/engine-core/tests/audit/broadphase.test.ts",
     "packages/engine-core/tests/audit/calibration.test.ts",
+    "packages/engine-core/tests/audit/chunkperfwalled.test.ts",
     "packages/engine-core/tests/audit/circdoors.test.ts",
     "packages/engine-core/tests/audit/circulation.test.ts",
     "packages/engine-core/tests/audit/civilqueries.test.ts",
     "packages/engine-core/tests/audit/connectivity.test.ts",
     "packages/engine-core/tests/audit/craftfloor.test.ts",
+    "packages/engine-core/tests/audit/envelope.test.ts",
     "packages/engine-core/tests/audit/facadeopenings.test.ts",
     "packages/engine-core/tests/audit/facenoise.test.ts",
     "packages/engine-core/tests/audit/farmdressing.test.ts",
@@ -161,6 +193,7 @@
     "packages/engine-core/tests/audit/structure.test.ts",
     "packages/engine-core/tests/audit/structurescore.test.ts",
     "packages/engine-core/tests/audit/suggestedfix.test.ts",
+    "packages/engine-core/tests/audit/terrainseal.test.ts",
     "packages/engine-core/tests/audit/terraintiles.test.ts",
     "packages/engine-core/tests/audit/threshold.test.ts",
     "packages/engine-core/tests/audit/uvdensity.test.ts",
@@ -182,6 +215,7 @@
     "packages/engine-core/tests/export/cubecoverscale.test.ts",
     "packages/engine-core/tests/export/cubeocclusion.test.ts",
     "packages/engine-core/tests/export/datasnapshot.test.ts",
+    "packages/engine-core/tests/export/drawcallopt.test.ts",
     "packages/engine-core/tests/export/faceuvparity.test.ts",
     "packages/engine-core/tests/export/gamewire.test.ts",
     "packages/engine-core/tests/export/glbenvelope.test.ts",
@@ -211,6 +245,7 @@
     "packages/engine-core/tests/export/streetprops.test.ts",
     "packages/engine-core/tests/export/structbucket.test.ts",
     "packages/engine-core/tests/export/structglb.test.ts",
+    "packages/engine-core/tests/export/structinterior.test.ts",
     "packages/engine-core/tests/export/structmat.test.ts",
     "packages/engine-core/tests/export/structurelight.test.ts",
     "packages/engine-core/tests/export/subcuts.test.ts",
@@ -318,6 +353,7 @@
     "packages/engine-core/tests/program/exprcore.test.ts",
     "packages/engine-core/tests/program/exprplace.test.ts",
     "packages/engine-core/tests/program/facadeindex.test.ts",
+    "packages/engine-core/tests/program/fixturespacing.test.ts",
     "packages/engine-core/tests/program/floorjetty.test.ts",
     "packages/engine-core/tests/program/floraatlas.test.ts",
     "packages/engine-core/tests/program/floramap.test.ts",
@@ -339,6 +375,7 @@
     "packages/engine-core/tests/program/intacoustic.test.ts",
     "packages/engine-core/tests/program/intalcove.test.ts",
     "packages/engine-core/tests/program/intanchorwall.test.ts",
+    "packages/engine-core/tests/program/intceiling.test.ts",
     "packages/engine-core/tests/program/intceilingmask.test.ts",
     "packages/engine-core/tests/program/intclearance.test.ts",
     "packages/engine-core/tests/program/intcraft.test.ts",
@@ -354,6 +391,7 @@
     "packages/engine-core/tests/program/intfootprint.test.ts",
     "packages/engine-core/tests/program/intgrid.test.ts",
     "packages/engine-core/tests/program/inthooks.test.ts",
+    "packages/engine-core/tests/program/intmaster.test.ts",
     "packages/engine-core/tests/program/intnbtsparse.test.ts",
     "packages/engine-core/tests/program/intopeningmill.test.ts",
     "packages/engine-core/tests/program/intpartition.test.ts",
@@ -384,6 +422,7 @@
     "packages/engine-core/tests/program/lod.test.ts",
     "packages/engine-core/tests/program/lodparts.test.ts",
     "packages/engine-core/tests/program/lodstair.test.ts",
+    "packages/engine-core/tests/program/lodstructures1.test.ts",
     "packages/engine-core/tests/program/lodsubblocks.test.ts",
     "packages/engine-core/tests/program/lookdecimal.test.ts",
     "packages/engine-core/tests/program/lookreuse.test.ts",
@@ -401,7 +440,9 @@
     "packages/engine-core/tests/program/particlepass.test.ts",
     "packages/engine-core/tests/program/pbrprim.test.ts",
     "packages/engine-core/tests/program/perfbudget.test.ts",
+    "packages/engine-core/tests/program/perfcache.test.ts",
     "packages/engine-core/tests/program/perfhardcut.test.ts",
+    "packages/engine-core/tests/program/perfhotloop.test.ts",
     "packages/engine-core/tests/program/pitchrise.test.ts",
     "packages/engine-core/tests/program/plazagrade.test.ts",
     "packages/engine-core/tests/program/presetnames.test.ts",
@@ -427,21 +468,28 @@
     "packages/engine-core/tests/program/spritesurface.test.ts",
     "packages/engine-core/tests/program/stackeddoors.test.ts",
     "packages/engine-core/tests/program/stdcoverage.test.ts",
+    "packages/engine-core/tests/program/stdexport/compile.test.ts",
     "packages/engine-core/tests/program/stdexport/names.test.ts",
     "packages/engine-core/tests/program/stdgenre.test.ts",
     "packages/engine-core/tests/program/stdlib.test.ts",
     "packages/engine-core/tests/program/stdlibcraft.test.ts",
     "packages/engine-core/tests/program/stdlibsearch.test.ts",
     "packages/engine-core/tests/program/streetpit.test.ts",
+    "packages/engine-core/tests/program/streetwall.test.ts",
     "packages/engine-core/tests/program/structphys.test.ts",
     "packages/engine-core/tests/program/structsubvol.test.ts",
     "packages/engine-core/tests/program/structtrim.test.ts",
     "packages/engine-core/tests/program/structtrimmesh.test.ts",
+    "packages/engine-core/tests/program/structure.test.ts",
     "packages/engine-core/tests/program/structurefix.test.ts",
     "packages/engine-core/tests/program/structurestair.test.ts",
     "packages/engine-core/tests/program/suggest.test.ts",
     "packages/engine-core/tests/program/themes.test.ts",
+    "packages/engine-core/tests/program/towerproxy.test.ts",
+    "packages/engine-core/tests/program/towerproxy2.test.ts",
     "packages/engine-core/tests/program/towersky.test.ts",
+    "packages/engine-core/tests/program/towerstack.test.ts",
+    "packages/engine-core/tests/program/treecatalog.test.ts",
     "packages/engine-core/tests/program/treeops.test.ts",
     "packages/engine-core/tests/program/treeops/carve.test.ts",
     "packages/engine-core/tests/program/treeops/repeat.test.ts",
@@ -462,6 +510,7 @@
     "packages/engine-core/tests/program/vfxunits.test.ts",
     "packages/engine-core/tests/program/villagealias.test.ts",
     "packages/engine-core/tests/program/villageshore.test.ts",
+    "packages/engine-core/tests/program/villagetrees.test.ts",
     "packages/engine-core/tests/program/voxelkey.test.ts",
     "packages/engine-core/tests/program/wainscotclip.test.ts",
     "packages/engine-core/tests/program/weather.test.ts",
@@ -469,14 +518,22 @@
     "packages/engine-core/tests/program/weathersupport.test.ts",
     "packages/engine-core/tests/program/windowcoverage.test.ts",
     "packages/engine-core/tests/program/world.test.ts",
+    "packages/engine-core/tests/program/worldalley.test.ts",
+    "packages/engine-core/tests/program/worldambience.test.ts",
+    "packages/engine-core/tests/program/worldambient.test.ts",
     "packages/engine-core/tests/program/worldambrules.test.ts",
     "packages/engine-core/tests/program/worldatlas64.test.ts",
     "packages/engine-core/tests/program/worldatlasrepeat.test.ts",
     "packages/engine-core/tests/program/worldatmo.test.ts",
+    "packages/engine-core/tests/program/worldblock.test.ts",
     "packages/engine-core/tests/program/worldblockstep.test.ts",
+    "packages/engine-core/tests/program/worldblockstrata.test.ts",
     "packages/engine-core/tests/program/worldboulevard.test.ts",
     "packages/engine-core/tests/program/worldcavebounds.test.ts",
     "packages/engine-core/tests/program/worldcitylights.test.ts",
+    "packages/engine-core/tests/program/worldcitysky.test.ts",
+    "packages/engine-core/tests/program/worldcivil.test.ts",
+    "packages/engine-core/tests/program/worldcivil2.test.ts",
     "packages/engine-core/tests/program/worldcluster.test.ts",
     "packages/engine-core/tests/program/worldcoarselod.test.ts",
     "packages/engine-core/tests/program/worldcraft.test.ts",
@@ -489,6 +546,8 @@
     "packages/engine-core/tests/program/worldflowfield.test.ts",
     "packages/engine-core/tests/program/worldgeo.test.ts",
     "packages/engine-core/tests/program/worldglb5x.test.ts",
+    "packages/engine-core/tests/program/worldgltf.test.ts",
+    "packages/engine-core/tests/program/worldgltf2.test.ts",
     "packages/engine-core/tests/program/worldgltfextent.test.ts",
     "packages/engine-core/tests/program/worldground.test.ts",
     "packages/engine-core/tests/program/worldimport.test.ts",
@@ -496,9 +555,11 @@
     "packages/engine-core/tests/program/worldkitmodule.test.ts",
     "packages/engine-core/tests/program/worldkits.test.ts",
     "packages/engine-core/tests/program/worldlanduse.test.ts",
+    "packages/engine-core/tests/program/worldlife.test.ts",
     "packages/engine-core/tests/program/worldlifecrowd.test.ts",
     "packages/engine-core/tests/program/worldlifepaths.test.ts",
     "packages/engine-core/tests/program/worldlifesdk.test.ts",
+    "packages/engine-core/tests/program/worldlifethorn.test.ts",
     "packages/engine-core/tests/program/worldlightbake.test.ts",
     "packages/engine-core/tests/program/worldlightbakeglb.test.ts",
     "packages/engine-core/tests/program/worldlighting.test.ts",
@@ -509,6 +570,7 @@
     "packages/engine-core/tests/program/worldnav.test.ts",
     "packages/engine-core/tests/program/worldnavbins.test.ts",
     "packages/engine-core/tests/program/worldpad.test.ts",
+    "packages/engine-core/tests/program/worldparcels.test.ts",
     "packages/engine-core/tests/program/worldparticleperf.test.ts",
     "packages/engine-core/tests/program/worldparticles.test.ts",
     "packages/engine-core/tests/program/worldparticleview.test.ts",
@@ -519,7 +581,10 @@
     "packages/engine-core/tests/program/worldproplod.test.ts",
     "packages/engine-core/tests/program/worldpyramid.test.ts",
     "packages/engine-core/tests/program/worldqa.test.ts",
+    "packages/engine-core/tests/program/worldregions.test.ts",
     "packages/engine-core/tests/program/worldreview.test.ts",
+    "packages/engine-core/tests/program/worldroad.test.ts",
+    "packages/engine-core/tests/program/worldrough.test.ts",
     "packages/engine-core/tests/program/worldscatterscale.test.ts",
     "packages/engine-core/tests/program/worldscattertex.test.ts",
     "packages/engine-core/tests/program/worldscatterwet.test.ts",
@@ -528,11 +593,16 @@
     "packages/engine-core/tests/program/worldskyexp.test.ts",
     "packages/engine-core/tests/program/worldstream.test.ts",
     "packages/engine-core/tests/program/worldstruct.test.ts",
+    "packages/engine-core/tests/program/worldsubterranean.test.ts",
+    "packages/engine-core/tests/program/worldsurfacemetro.test.ts",
     "packages/engine-core/tests/program/worldtreeimport.test.ts",
     "packages/engine-core/tests/program/worldtreeseam.test.ts",
     "packages/engine-core/tests/program/worldtreestamp.test.ts",
+    "packages/engine-core/tests/program/worldurban.test.ts",
     "packages/engine-core/tests/program/worldurbanclear.test.ts",
+    "packages/engine-core/tests/program/worldurbanprops.test.ts",
     "packages/engine-core/tests/program/worldviewscope.test.ts",
+    "packages/engine-core/tests/program/worldvillage.test.ts",
     "packages/engine-core/tests/program/worldvolumerange.test.ts",
     "packages/engine-core/tests/program/worldwater.test.ts",
     "packages/engine-core/tests/program/worldwaterbind.test.ts",
@@ -540,7 +610,10 @@
     "packages/engine-core/tests/program/worldwaterlook.test.ts",
     "packages/engine-core/tests/program/worldwatermode.test.ts",
     "packages/engine-core/tests/program/worldwaterriver.test.ts",
+    "packages/engine-core/tests/program/worldz3civil.test.ts",
     "packages/engine-core/tests/program/worldz3integration.test.ts",
+    "packages/engine-core/tests/program/worldz3trees.test.ts",
+    "packages/engine-core/tests/program/worldzoning.test.ts",
     "packages/engine-core/tests/project/blockstate.test.ts",
     "packages/engine-core/tests/project/buildpreview.test.ts",
     "packages/engine-core/tests/project/context.test.ts",
@@ -644,367 +717,86 @@
     "packages/engine-core/tests/textures/seamtiling.test.ts"
   ],
   "nightly": {
-    "#horse": [
-      "#cli",
-      "apps/cli/tests/integration/gifdispose.test.ts"
-    ],
-    "#horse-flipbook": [
-      "#cli",
-      "apps/cli/tests/integration/gifdispose.test.ts"
-    ],
-    "#knight": [
-      "#cli",
-      "apps/cli/tests/integration/gifdispose.test.ts"
-    ],
     "#knight-flipbook": [
-      "#cli",
-      "apps/cli/tests/integration/gifdispose.test.ts"
-    ],
-    "#metro": [
-      "#world-road",
-      "apps/cli/tests/integration/worldshot.test.ts"
-    ],
-    "#metro-night": [
-      "#world-road",
-      "apps/cli/tests/integration/worldshot.test.ts"
-    ],
-    "#metro-npc-closeup": [
-      "#world-road",
-      "apps/cli/tests/integration/worldshot.test.ts"
-    ],
-    "#model-sheet-encodes": [
-      "#cli",
-      "apps/cli/tests/integration/gifdispose.test.ts"
-    ],
-    "#world-atmo-day": [
-      "#world-road",
-      "apps/cli/tests/integration/worldshot.test.ts"
-    ],
-    "#world-atmo-night": [
-      "#world-road",
-      "apps/cli/tests/integration/worldshot.test.ts"
+      "#horse-flipbook"
     ],
     "#world-barn": [
-      "#world-road",
-      "apps/cli/tests/integration/worldshot.test.ts"
-    ],
-    "#world-life-shadow": [
-      "#world-road",
-      "apps/cli/tests/integration/worldshot.test.ts"
+      "#world-road"
     ],
     "#world-npc-closeup": [
-      "#world-road",
-      "apps/cli/tests/integration/worldshot.test.ts"
+      "#metro-npc-closeup"
     ],
     "#world-tavern": [
-      "#world-road",
-      "apps/cli/tests/integration/worldshot.test.ts"
-    ],
-    "apps/cli/tests/integration/perfcaching.test.ts": [
-      "apps/cli/tests/integration/workerreplyworld.test.ts",
-      "apps/cli/tests/integration/workerpool.test.ts",
-      "apps/cli/tests/integration/build.test.ts"
-    ],
-    "apps/cli/tests/integration/showcasecheck.test.ts": [
-      "apps/cli/tests/integration/showcaseslice.test.ts",
-      "apps/cli/tests/integration/audit.test.ts"
-    ],
-    "apps/cli/tests/integration/showcasecheck2.test.ts": [
-      "apps/cli/tests/integration/showcaseslice.test.ts",
-      "apps/cli/tests/integration/audit.test.ts"
+      "#world-road"
     ],
     "apps/cli/tests/integration/showcaseworld1.test.ts": [
-      "apps/cli/tests/integration/worldvariants.test.ts",
-      "apps/cli/tests/integration/worldseal.test.ts"
-    ],
-    "apps/cli/tests/integration/showcaseworld2.test.ts": [
-      "apps/cli/tests/integration/worldvariants.test.ts",
-      "apps/cli/tests/integration/worldseal.test.ts"
+      "apps/cli/tests/integration/showcaseworld2.test.ts"
     ],
     "apps/cli/tests/integration/showcaseworld3.test.ts": [
-      "apps/cli/tests/integration/worldvariants.test.ts",
-      "apps/cli/tests/integration/worldseal.test.ts"
+      "apps/cli/tests/integration/showcaseworld2.test.ts"
     ],
     "apps/cli/tests/integration/showcaseworld4.test.ts": [
-      "apps/cli/tests/integration/worldvariants.test.ts",
-      "apps/cli/tests/integration/worldseal.test.ts"
+      "apps/cli/tests/integration/showcaseworld2.test.ts"
     ],
     "apps/cli/tests/integration/showcaseworld5.test.ts": [
-      "apps/cli/tests/integration/worldvariants.test.ts",
-      "apps/cli/tests/integration/worldseal.test.ts"
-    ],
-    "apps/cli/tests/integration/structbuild1.test.ts": [
-      "apps/cli/tests/integration/structure.test.ts",
-      "apps/cli/tests/integration/interiorplan.test.ts"
+      "apps/cli/tests/integration/showcaseworld2.test.ts"
     ],
     "apps/cli/tests/integration/structbuild2.test.ts": [
-      "apps/cli/tests/integration/structure.test.ts",
-      "apps/cli/tests/integration/interiorplan.test.ts"
+      "apps/cli/tests/integration/structbuild1.test.ts"
     ],
     "apps/cli/tests/integration/structbuild3.test.ts": [
-      "apps/cli/tests/integration/structure.test.ts",
-      "apps/cli/tests/integration/interiorplan.test.ts"
-    ],
-    "apps/cli/tests/integration/structcheck1.test.ts": [
-      "apps/cli/tests/integration/structure.test.ts",
-      "apps/cli/tests/integration/interiorplan.test.ts"
+      "apps/cli/tests/integration/structbuild1.test.ts"
     ],
     "apps/cli/tests/integration/structcheck2.test.ts": [
-      "apps/cli/tests/integration/structure.test.ts",
-      "apps/cli/tests/integration/interiorplan.test.ts"
-    ],
-    "apps/cli/tests/integration/structperf.test.ts": [
-      "apps/cli/tests/integration/structure.test.ts",
-      "apps/cli/tests/integration/interiorplan.test.ts"
-    ],
-    "apps/cli/tests/integration/world.test.ts": [
-      "apps/cli/tests/integration/worldvariants.test.ts",
-      "apps/cli/tests/integration/worldseal.test.ts"
-    ],
-    "apps/cli/tests/integration/worldambpack.test.ts": [
-      "apps/cli/tests/integration/worldvariants.test.ts",
-      "apps/cli/tests/integration/game.test.ts"
-    ],
-    "apps/cli/tests/integration/worldbuild.test.ts": [
-      "apps/cli/tests/integration/worldvariants.test.ts",
-      "apps/cli/tests/integration/worldseal.test.ts"
-    ],
-    "apps/cli/tests/integration/worldbuild2.test.ts": [
-      "apps/cli/tests/integration/worldvariants.test.ts",
-      "apps/cli/tests/integration/worldseal.test.ts"
-    ],
-    "apps/cli/tests/integration/worldparallel.test.ts": [
-      "apps/cli/tests/integration/workerreplyworld.test.ts",
-      "apps/cli/tests/integration/workerpool.test.ts",
-      "apps/cli/tests/integration/build.test.ts"
+      "apps/cli/tests/integration/structcheck1.test.ts"
     ],
     "apps/cli/tests/integration/worldparallel2.test.ts": [
-      "apps/cli/tests/integration/workerreplyworld.test.ts",
-      "apps/cli/tests/integration/workerpool.test.ts",
-      "apps/cli/tests/integration/build.test.ts"
-    ],
-    "apps/cli/tests/integration/worldquality.test.ts": [
-      "apps/cli/tests/integration/worldweather.test.ts",
-      "apps/cli/tests/integration/worldshot.test.ts"
-    ],
-    "apps/cli/tests/integration/worldrender.test.ts": [
-      "apps/cli/tests/integration/worldweather.test.ts",
-      "apps/cli/tests/integration/worldshot.test.ts"
-    ],
-    "apps/cli/tests/integration/worldreuse.test.ts": [
-      "apps/cli/tests/integration/workerreplyworld.test.ts",
-      "apps/cli/tests/integration/workerpool.test.ts",
-      "apps/cli/tests/integration/build.test.ts"
-    ],
-    "apps/cli/tests/integration/worldsedanparity.test.ts": [
-      "apps/cli/tests/integration/workerreplyworld.test.ts",
-      "apps/cli/tests/integration/workerpool.test.ts",
-      "apps/cli/tests/integration/build.test.ts"
-    ],
-    "apps/cli/tests/integration/worldtop.test.ts": [
-      "apps/cli/tests/integration/worldweather.test.ts",
-      "apps/cli/tests/integration/worldshot.test.ts"
-    ],
-    "apps/cli/tests/integration/worldtrans.test.ts": [
-      "apps/cli/tests/integration/worldweather.test.ts",
-      "apps/cli/tests/integration/worldshot.test.ts"
+      "apps/cli/tests/integration/worldsedanparity.test.ts"
     ],
     "apps/cli/tests/integration/worldviews.test.ts": [
-      "apps/cli/tests/integration/worldweather.test.ts",
-      "apps/cli/tests/integration/worldshot.test.ts"
-    ],
-    "apps/cli/tests/integration/worldweatheralpha.test.ts": [
-      "apps/cli/tests/integration/worldweather.test.ts",
-      "apps/cli/tests/integration/worldshot.test.ts"
-    ],
-    "apps/cli/tests/integration/worldweatherwet.test.ts": [
-      "apps/cli/tests/integration/worldweather.test.ts",
-      "apps/cli/tests/integration/worldshot.test.ts"
+      "apps/cli/tests/integration/worldrender.test.ts"
     ],
     "packages/engine-core/tests/audit/chunkperf.test.ts": [
-      "packages/engine-core/tests/project/worldperf5x.test.ts",
-      "packages/engine-core/tests/program/worldqa.test.ts"
+      "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
     ],
     "packages/engine-core/tests/audit/chunkperfbasin.test.ts": [
-      "packages/engine-core/tests/project/worldperf5x.test.ts",
-      "packages/engine-core/tests/program/worldqa.test.ts"
+      "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
     ],
     "packages/engine-core/tests/audit/chunkperfcity.test.ts": [
-      "packages/engine-core/tests/project/worldperf5x.test.ts",
-      "packages/engine-core/tests/program/worldqa.test.ts"
+      "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
     ],
     "packages/engine-core/tests/audit/chunkperfinline.test.ts": [
-      "packages/engine-core/tests/project/worldperf5x.test.ts",
-      "packages/engine-core/tests/program/worldqa.test.ts"
+      "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
     ],
     "packages/engine-core/tests/audit/chunkperflayouts.test.ts": [
-      "packages/engine-core/tests/project/worldperf5x.test.ts",
-      "packages/engine-core/tests/program/worldqa.test.ts"
+      "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
     ],
     "packages/engine-core/tests/audit/chunkperfmetro.test.ts": [
-      "packages/engine-core/tests/project/worldperf5x.test.ts",
-      "packages/engine-core/tests/program/worldqa.test.ts"
+      "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
     ],
     "packages/engine-core/tests/audit/chunkperfplans.test.ts": [
-      "packages/engine-core/tests/project/worldperf5x.test.ts",
-      "packages/engine-core/tests/program/worldqa.test.ts"
+      "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
     ],
     "packages/engine-core/tests/audit/chunkperfthornhold.test.ts": [
-      "packages/engine-core/tests/project/worldperf5x.test.ts",
-      "packages/engine-core/tests/program/worldqa.test.ts"
+      "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
     ],
     "packages/engine-core/tests/audit/chunkperftowers.test.ts": [
-      "packages/engine-core/tests/project/worldperf5x.test.ts",
-      "packages/engine-core/tests/program/worldqa.test.ts"
+      "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
     ],
     "packages/engine-core/tests/audit/chunkperftown.test.ts": [
-      "packages/engine-core/tests/project/worldperf5x.test.ts",
-      "packages/engine-core/tests/program/worldqa.test.ts"
-    ],
-    "packages/engine-core/tests/audit/chunkperfwalled.test.ts": [
-      "packages/engine-core/tests/project/worldperf5x.test.ts",
-      "packages/engine-core/tests/program/worldqa.test.ts"
-    ],
-    "packages/engine-core/tests/audit/envelope.test.ts": [
-      "packages/engine-core/tests/export/glbenvelope.test.ts",
-      "packages/engine-core/tests/program/glbbudget.test.ts"
-    ],
-    "packages/engine-core/tests/audit/terrainseal.test.ts": [
-      "packages/engine-core/tests/program/worldglb5x.test.ts",
-      "packages/engine-core/tests/program/worldgltfextent.test.ts"
-    ],
-    "packages/engine-core/tests/export/drawcallopt.test.ts": [
-      "packages/engine-core/tests/program/lod.test.ts",
-      "packages/engine-core/tests/program/lodparts.test.ts"
-    ],
-    "packages/engine-core/tests/export/structinterior.test.ts": [
-      "packages/engine-core/tests/program/intsnapshot.test.ts",
-      "packages/engine-core/tests/program/intwire.test.ts"
-    ],
-    "packages/engine-core/tests/program/fixturespacing.test.ts": [
-      "packages/engine-core/tests/program/intsnapshot.test.ts",
-      "packages/engine-core/tests/program/intwire.test.ts"
-    ],
-    "packages/engine-core/tests/program/intceiling.test.ts": [
-      "packages/engine-core/tests/program/intsnapshot.test.ts",
-      "packages/engine-core/tests/program/intwire.test.ts"
-    ],
-    "packages/engine-core/tests/program/intmaster.test.ts": [
-      "packages/engine-core/tests/program/intsnapshot.test.ts",
-      "packages/engine-core/tests/program/intwire.test.ts"
-    ],
-    "packages/engine-core/tests/program/lodstructures1.test.ts": [
-      "packages/engine-core/tests/program/lod.test.ts",
-      "packages/engine-core/tests/program/lodparts.test.ts"
+      "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
     ],
     "packages/engine-core/tests/program/lodstructures2.test.ts": [
-      "packages/engine-core/tests/program/lod.test.ts",
-      "packages/engine-core/tests/program/lodparts.test.ts"
-    ],
-    "packages/engine-core/tests/program/perfcache.test.ts": [
-      "packages/engine-core/tests/project/fixturecache.test.ts",
-      "packages/engine-core/tests/project/unitcache.test.ts"
-    ],
-    "packages/engine-core/tests/program/perfhotloop.test.ts": [
-      "packages/engine-core/tests/project/worldperf5x.test.ts",
-      "packages/engine-core/tests/program/worldqa.test.ts"
-    ],
-    "packages/engine-core/tests/program/stdexport/compile.test.ts": [
-      "packages/engine-core/tests/program/stdlib.test.ts",
-      "packages/engine-core/tests/program/stdcoverage.test.ts"
-    ],
-    "packages/engine-core/tests/program/streetwall.test.ts": [
-      "packages/engine-core/tests/export/streetprops.test.ts",
-      "packages/engine-core/tests/program/treeops.test.ts"
-    ],
-    "packages/engine-core/tests/program/structure.test.ts": [
-      "packages/engine-core/tests/export/structglb.test.ts",
-      "packages/engine-core/tests/program/structtrim.test.ts"
-    ],
-    "packages/engine-core/tests/program/towerproxy.test.ts": [
-      "packages/engine-core/tests/program/lod.test.ts",
-      "packages/engine-core/tests/program/lodparts.test.ts"
-    ],
-    "packages/engine-core/tests/program/towerproxy2.test.ts": [
-      "packages/engine-core/tests/program/lod.test.ts",
-      "packages/engine-core/tests/program/lodparts.test.ts"
-    ],
-    "packages/engine-core/tests/program/towerstack.test.ts": [
-      "packages/engine-core/tests/program/lod.test.ts",
-      "packages/engine-core/tests/program/lodparts.test.ts"
-    ],
-    "packages/engine-core/tests/program/treecatalog.test.ts": [
-      "packages/engine-core/tests/export/streetprops.test.ts",
-      "packages/engine-core/tests/program/treeops.test.ts"
-    ],
-    "packages/engine-core/tests/program/villagetrees.test.ts": [
-      "packages/engine-core/tests/export/streetprops.test.ts",
-      "packages/engine-core/tests/program/treeops.test.ts"
+      "packages/engine-core/tests/program/lodstructures1.test.ts"
     ],
     "packages/engine-core/tests/program/villagetrees2.test.ts": [
-      "packages/engine-core/tests/export/streetprops.test.ts",
-      "packages/engine-core/tests/program/treeops.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldalley.test.ts": [
-      "packages/engine-core/tests/program/worldplay.test.ts",
-      "packages/engine-core/tests/program/worldsettle.test.ts",
-      "packages/engine-core/tests/audit/civilqueries.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldambience.test.ts": [
-      "packages/engine-core/tests/program/worldambrules.test.ts",
-      "packages/engine-core/tests/program/worldlightbakeglb.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldambient.test.ts": [
-      "packages/engine-core/tests/program/worldambrules.test.ts",
-      "packages/engine-core/tests/program/worldlightbakeglb.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldblock.test.ts": [
-      "packages/engine-core/tests/program/worldplay.test.ts",
-      "packages/engine-core/tests/program/worldsettle.test.ts",
-      "packages/engine-core/tests/audit/civilqueries.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldblockstrata.test.ts": [
-      "packages/engine-core/tests/program/worldplay.test.ts",
-      "packages/engine-core/tests/program/worldsettle.test.ts",
-      "packages/engine-core/tests/audit/civilqueries.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldcitysky.test.ts": [
-      "packages/engine-core/tests/program/worldambrules.test.ts",
-      "packages/engine-core/tests/program/worldlightbakeglb.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldcivil.test.ts": [
-      "packages/engine-core/tests/program/worldplay.test.ts",
-      "packages/engine-core/tests/program/worldsettle.test.ts",
-      "packages/engine-core/tests/audit/civilqueries.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldcivil2.test.ts": [
-      "packages/engine-core/tests/program/worldplay.test.ts",
-      "packages/engine-core/tests/program/worldsettle.test.ts",
-      "packages/engine-core/tests/audit/civilqueries.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldgltf.test.ts": [
-      "packages/engine-core/tests/program/worldglb5x.test.ts",
-      "packages/engine-core/tests/program/worldgltfextent.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldgltf2.test.ts": [
-      "packages/engine-core/tests/program/worldglb5x.test.ts",
-      "packages/engine-core/tests/program/worldgltfextent.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldlife.test.ts": [
-      "packages/engine-core/tests/program/worldlifecrowd.test.ts",
-      "packages/engine-core/tests/program/worldlifepaths.test.ts"
+      "packages/engine-core/tests/program/villagetrees.test.ts"
     ],
     "packages/engine-core/tests/program/worldlifeaethel.test.ts": [
-      "packages/engine-core/tests/program/worldlifecrowd.test.ts",
-      "packages/engine-core/tests/program/worldlifepaths.test.ts"
+      "packages/engine-core/tests/program/worldlifethorn.test.ts"
     ],
     "packages/engine-core/tests/program/worldlifecities.test.ts": [
-      "packages/engine-core/tests/program/worldlifecrowd.test.ts",
-      "packages/engine-core/tests/program/worldlifepaths.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldlifethorn.test.ts": [
-      "packages/engine-core/tests/program/worldlifecrowd.test.ts",
-      "packages/engine-core/tests/program/worldlifepaths.test.ts"
+      "packages/engine-core/tests/program/worldlife.test.ts"
     ],
     "packages/engine-core/tests/program/worldlightaethel.test.ts": [
       "packages/engine-core/tests/program/worldlighting.test.ts"
@@ -1012,73 +804,17 @@
     "packages/engine-core/tests/program/worldlightfrost.test.ts": [
       "packages/engine-core/tests/program/worldlighting.test.ts"
     ],
-    "packages/engine-core/tests/program/worldparcels.test.ts": [
-      "packages/engine-core/tests/program/worldz3integration.test.ts",
-      "packages/engine-core/tests/program/worldlanduse.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldregions.test.ts": [
-      "packages/engine-core/tests/program/worldz3integration.test.ts",
-      "packages/engine-core/tests/program/worldlanduse.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldroad.test.ts": [
-      "packages/engine-core/tests/program/worldplay.test.ts",
-      "packages/engine-core/tests/program/worldsettle.test.ts",
-      "packages/engine-core/tests/audit/civilqueries.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldrough.test.ts": [
-      "packages/engine-core/tests/program/worldglb5x.test.ts",
-      "packages/engine-core/tests/program/worldgltfextent.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldsubterranean.test.ts": [
-      "packages/engine-core/tests/program/worldplay.test.ts",
-      "packages/engine-core/tests/program/worldsettle.test.ts",
-      "packages/engine-core/tests/audit/civilqueries.test.ts"
-    ],
     "packages/engine-core/tests/program/worldsurfaceaethel.test.ts": [
-      "packages/engine-core/tests/program/worldglb5x.test.ts",
-      "packages/engine-core/tests/program/worldgltfextent.test.ts"
+      "packages/engine-core/tests/program/worldsurfacemetro.test.ts"
     ],
     "packages/engine-core/tests/program/worldsurfacebasins.test.ts": [
-      "packages/engine-core/tests/program/worldglb5x.test.ts",
-      "packages/engine-core/tests/program/worldgltfextent.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldsurfacemetro.test.ts": [
-      "packages/engine-core/tests/program/worldglb5x.test.ts",
-      "packages/engine-core/tests/program/worldgltfextent.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldurban.test.ts": [
-      "packages/engine-core/tests/program/worldz3integration.test.ts",
-      "packages/engine-core/tests/program/worldlanduse.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldurbanprops.test.ts": [
-      "packages/engine-core/tests/program/worldplay.test.ts",
-      "packages/engine-core/tests/program/worldsettle.test.ts",
-      "packages/engine-core/tests/audit/civilqueries.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldvillage.test.ts": [
-      "packages/engine-core/tests/program/worldplay.test.ts",
-      "packages/engine-core/tests/program/worldsettle.test.ts",
-      "packages/engine-core/tests/audit/civilqueries.test.ts"
+      "packages/engine-core/tests/program/worldsurfacemetro.test.ts"
     ],
     "packages/engine-core/tests/program/worldz3aethel.test.ts": [
-      "packages/engine-core/tests/program/worldz3integration.test.ts",
-      "packages/engine-core/tests/program/worldlanduse.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldz3civil.test.ts": [
-      "packages/engine-core/tests/program/worldz3integration.test.ts",
-      "packages/engine-core/tests/program/worldlanduse.test.ts"
+      "packages/engine-core/tests/program/worldz3civil.test.ts"
     ],
     "packages/engine-core/tests/program/worldz3thorn.test.ts": [
-      "packages/engine-core/tests/program/worldz3integration.test.ts",
-      "packages/engine-core/tests/program/worldlanduse.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldz3trees.test.ts": [
-      "packages/engine-core/tests/program/worldz3integration.test.ts",
-      "packages/engine-core/tests/program/worldlanduse.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldzoning.test.ts": [
-      "packages/engine-core/tests/program/worldz3integration.test.ts",
-      "packages/engine-core/tests/program/worldlanduse.test.ts"
+      "packages/engine-core/tests/program/worldz3civil.test.ts"
     ]
   }
 }

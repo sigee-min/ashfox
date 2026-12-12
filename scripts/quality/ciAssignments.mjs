@@ -224,6 +224,7 @@ export const planTestRun = (
     traceEngine,
     closureIndex,
     tier,
+    budgets,
   },
   warn,
 ) =>
@@ -239,6 +240,9 @@ export const planTestRun = (
       } = tierInventory(discovery, nightly, tier ? undefined : {});
       assertKnownVolatile(discovery, volatileUnits);
       const active = new Set(units.map(unitKey).filter((key) => volatileUnits.has(key)));
+      if (budgets)
+        for (const unit of units)
+          unit.limit = budgets.cases[unit.kind === 'capture' ? '#' + unit.id : unit.id];
       const config = { ...planConfig, nightly, project, discovery };
 
       const full = packTestJobs(units, ALL_CI_FLAGS, active, config);

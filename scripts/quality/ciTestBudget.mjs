@@ -38,7 +38,19 @@ export const deliveryLoads = (flags, plan) => {
   });
 };
 
-const wallCost = ({ cost, observed }) => cost * (observed ? 1 : CONTENTION);
+// Seeds are measured under parallel load. Model a single cold outlier per
+// runner at 3x, bounded by its enforced deadline. Simultaneously multiplying
+// every elapsed measurement double counts load already present in the profile.
+const coldReserve = (items, cpus) =>
+  Math.max(
+    0,
+    ...items.map((unit) => {
+      if (unit.observed) return 0;
+      const ms = unit.cost * (unit.kind === 'capture' || unit.exclusive ? 1 : cpus);
+      const cap = unit.limit ?? Infinity;
+      return Math.min(ms * (CONTENTION - 1), Math.max(0, cap - ms));
+    }),
+  );
 
 // The runner dispatches longest first by raw timing. A file starts no later
 // than the average work of all earlier files. Count ties as earlier, then
@@ -49,8 +61,8 @@ const poolTail = (items, kind, cpus) => {
   for (const unit of pooled) {
     const rank = unit.rank ?? 0;
     const group = byRank.get(rank) ?? { longest: 0, sum: 0 };
-    group.longest = Math.max(group.longest, wallCost(unit));
-    group.sum += wallCost(unit);
+    group.longest = Math.max(group.longest, unit.cost);
+    group.sum += unit.cost;
     byRank.set(rank, group);
   }
   let later = 0;
@@ -66,12 +78,12 @@ export const assertTestBudget = (buckets, cpus, delivery, nightly = false) => {
   const budget = ((nightly ? 75 : TIMEOUT_MINUTES) - RESERVE_MINUTES) * 60_000;
   buckets.forEach(({ items }, index) => {
     const tail = poolTail(items, 'engine', cpus) + poolTail(items, 'cli', cpus);
-    const fixed = delivery[index] ? wallCost(delivery[index]) : 0;
-    const load = items.reduce((sum, unit) => sum + wallCost(unit), fixed);
-    const estimate = Math.ceil(load + tail);
+    const fixed = delivery[index] ? delivery[index].cost * CONTENTION : 0;
+    const load = items.reduce((sum, unit) => sum + unit.cost, fixed);
+    const estimate = Math.ceil(load + tail + coldReserve(items, cpus));
     if (!Number.isFinite(estimate) || estimate > budget) {
       throw new TestBudgetError(
-        `tests (${index + 1}) needs ${estimate} ms with ${CONTENTION}x contention on seeds, ` +
+        `tests (${index + 1}) needs ${estimate} ms with ${CONTENTION}x contention on the slowest cold case, ` +
           `exceeding ${budget} ms with ${RESERVE_MINUTES} minutes reserved`,
       );
     }
