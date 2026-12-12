@@ -156,29 +156,30 @@ output identities, and migration from existing JSON workspaces.
 
 `build` accepts repeatable `--set <path=value>` overrides and the registered `ASHFOX_*` settings environment variables below (validated fail-fast with exit code `2`). Each path must name a settings leaf, including nested paths such as `world.village.dressing`. If a leaf is repeated, its last value wins. Precedence is `defaults < .ashfoxworkspace settings < ASHFOX_* env < --set` (and explicit per-asset source declarations win over injected settings).
 
-| Environment variable                       | `--set` path                     | Allowed values          |
-| ------------------------------------------ | -------------------------------- | ----------------------- |
-| `ASHFOX_BLOCKS_TILE_PX`                    | `blocks.tilePx`                  | `16 \| 32 \| 64 \| 128` |
-| `ASHFOX_BLOCKS_MAX_COLORS`                 | `blocks.maxColors`               | `integer in [2, 32]`    |
-| `ASHFOX_BLOCKS_NOISE_STRENGTH`             | `blocks.noiseStrength`           | `number in [0, 1]`      |
-| `ASHFOX_BLOCKS_GROUND_CONTRAST_MAX`        | `blocks.groundContrastMax`       | `number in [0.02, 0.5]` |
-| `ASHFOX_BLOCKS_NORMAL_STRENGTH`            | `blocks.normalStrength`          | `number in [0, 4]`      |
-| `ASHFOX_BLOCKS_SEAM_NORMAL_STRENGTH`       | `blocks.seamNormalStrength`      | `number in [0, 4]`      |
-| `ASHFOX_WATER_FLOW_SPEED`                  | `water.flowSpeed`                | `number in [0, 10]`     |
-| `ASHFOX_WATER_CLARITY`                     | `water.clarity`                  | `number in [0, 1]`      |
-| `ASHFOX_WATER_WAVE_HEIGHT`                 | `water.waveHeight`               | `number in [0, 3]`      |
-| `ASHFOX_WATER_REFRACTION`                  | `water.refraction`               | `number in [0, 2]`      |
-| `ASHFOX_WATER_FOAM_STRENGTH`               | `water.foamStrength`             | `number in [0, 2]`      |
-| `ASHFOX_WATER_CAUSTICS_STRENGTH`           | `water.causticsStrength`         | `number in [0, 2]`      |
-| `ASHFOX_WATER_GOD_RAY_STRENGTH`            | `water.godRayStrength`           | `number in [0, 2]`      |
-| `ASHFOX_WATER_UNDERWATER_CLARITY`          | `water.underwaterClarity`        | `number in [0, 1]`      |
-| `ASHFOX_AUDIT_MAX_BLOCK_COLORS`            | `audit.maxBlockColors`           | `integer in [2, 32]`    |
-| `ASHFOX_AUDIT_MAX_CONFETTI_RATIO`          | `audit.maxConfettiRatio`         | `number in [0, 1]`      |
-| `ASHFOX_AUDIT_MAX_GROUND_LUMINANCE_SPREAD` | `audit.maxGroundLuminanceSpread` | `number in [1, 5]`      |
-| `ASHFOX_AUDIT_MAX_TILE_NOISE_RATE`         | `audit.maxTileNoiseRate`         | `number in [0, 1]`      |
-| `ASHFOX_WORLD_VILLAGE_DRESSING`            | `world.village.dressing`         | `low \| medium \| high` |
-| `ASHFOX_WORLD_FLORA_DENSITY`               | `world.floraDensity`             | `number in [0, 2]`      |
-| `ASHFOX_WORLD_AO_STRENGTH`                 | `world.aoStrength`               | `number in [0, 1]`      |
+<!-- prettier-ignore -->
+| Environment variable | `--set` path | Allowed values |
+| --- | --- | --- |
+| `ASHFOX_BLOCKS_TILE_PX` | `blocks.tilePx` | `16 \| 32 \| 64 \| 128` |
+| `ASHFOX_BLOCKS_MAX_COLORS` | `blocks.maxColors` | `integer in [2, 32]` |
+| `ASHFOX_BLOCKS_NOISE_STRENGTH` | `blocks.noiseStrength` | `number in [0, 1]` |
+| `ASHFOX_BLOCKS_GROUND_CONTRAST_MAX` | `blocks.groundContrastMax` | `number in [0.02, 0.5]` |
+| `ASHFOX_BLOCKS_NORMAL_STRENGTH` | `blocks.normalStrength` | `number in [0, 4]` |
+| `ASHFOX_BLOCKS_SEAM_NORMAL_STRENGTH` | `blocks.seamNormalStrength` | `number in [0, 4]` |
+| `ASHFOX_WATER_FLOW_SPEED` | `water.flowSpeed` | `number in [0, 10]` |
+| `ASHFOX_WATER_CLARITY` | `water.clarity` | `number in [0, 1]` |
+| `ASHFOX_WATER_WAVE_HEIGHT` | `water.waveHeight` | `number in [0, 3]` |
+| `ASHFOX_WATER_REFRACTION` | `water.refraction` | `number in [0, 2]` |
+| `ASHFOX_WATER_FOAM_STRENGTH` | `water.foamStrength` | `number in [0, 2]` |
+| `ASHFOX_WATER_CAUSTICS_STRENGTH` | `water.causticsStrength` | `number in [0, 2]` |
+| `ASHFOX_WATER_GOD_RAY_STRENGTH` | `water.godRayStrength` | `number in [0, 2]` |
+| `ASHFOX_WATER_UNDERWATER_CLARITY` | `water.underwaterClarity` | `number in [0, 1]` |
+| `ASHFOX_AUDIT_MAX_BLOCK_COLORS` | `audit.maxBlockColors` | `integer in [2, 32]` |
+| `ASHFOX_AUDIT_MAX_CONFETTI_RATIO` | `audit.maxConfettiRatio` | `number in [0, 1]` |
+| `ASHFOX_AUDIT_MAX_GROUND_LUMINANCE_SPREAD` | `audit.maxGroundLuminanceSpread` | `number in [1, 5]` |
+| `ASHFOX_AUDIT_MAX_TILE_NOISE_RATE` | `audit.maxTileNoiseRate` | `number in [0, 1]` |
+| `ASHFOX_WORLD_VILLAGE_DRESSING` | `world.village.dressing` | `low \| medium \| high` |
+| `ASHFOX_WORLD_FLORA_DENSITY` | `world.floraDensity` | `number in [0, 2]` |
+| `ASHFOX_WORLD_AO_STRENGTH` | `world.aoStrength` | `number in [0, 1]` |
 
 Both endpoints of each numeric range are inclusive.
 
