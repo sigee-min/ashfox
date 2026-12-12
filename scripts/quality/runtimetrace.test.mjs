@@ -153,25 +153,35 @@ const testDescendantFallback = () => {
   write('package.json', '{"workspaces":[]}');
   write('tsconfig.json', '{}');
   write(descendantModule, 'export const descendant = true;');
-  const names = ['child', 'worker', 'plain'];
+  const names = ['child', 'namedbarrel', 'worker', 'plain'];
   const units = names.map((name) => ({
     kind: 'engine',
     id: `packages/engine-core/tests/program/${name}.test.ts`,
   }));
+  const launcher = 'packages/engine-core/tests/program/launch-child.ts';
   write(units[0].id, "import './launch-child';");
   write(
-    'packages/engine-core/tests/program/launch-child.ts',
-    "require('child_process').execFileSync(process.execPath, ['-e', '/* dynamic entry */']);",
+    launcher,
+    `require('child_process').execFileSync(process.execPath, ['-e', "require('./${descendantModule}')"]); export const unused = true;`,
   );
   write(
-    units[1].id,
+    'packages/engine-core/tests/program/barrel.ts',
+    "export { used } from './used'; export { unused } from './launch-child';",
+  );
+  write('packages/engine-core/tests/program/used.ts', 'export const used = true;');
+  write(units[1].id, "import { used } from './barrel'; if (!used) throw Error('missing used');");
+  write(
+    units[2].id,
     "import { Worker } from 'node:worker_threads'; new Worker('/* dynamic entry */', { eval: true });",
   );
-  write(units[2].id, 'export {};');
+  write(units[3].id, 'export {};');
   const index = buildTestClosureIndex(fixtureRoot);
+  const barrelClosure = index.resolveUnit(units[1], {});
+  assert.ok(!barrelClosure.files.has(launcher));
+  assert.ok(barrelClosure.eager.has(path.join(fixtureRoot, launcher)));
   const result = selectTestUnits(units, [descendantModule], {}, index);
-  assert.deepEqual(result.selectedUnits, units.slice(0, 2));
-  assert.equal(result.alwaysCounts.engine, 2);
+  assert.deepEqual(result.selectedUnits, units.slice(0, 3));
+  assert.equal(result.alwaysCounts.engine, 3);
 };
 
 const testShardValidation = () => {
@@ -232,7 +242,7 @@ const testEffectAndReadValidation = () => {
   const record = {
     loaded: [math, barrel, leaf, descendantModule],
     reads: [[leaf, 'leaf']],
-    namespaceReads: [leaf],
+    namespaceReads: [],
   };
   const validate = (unit) =>
     validateRuntimeTrace(
@@ -247,9 +257,17 @@ const testEffectAndReadValidation = () => {
       fixtureRoot,
     );
   assert.equal(validate(record).ok, true, 'ignore the test entry and unread eager modules');
-  const missingRead = validate({ ...record, namespaceReads: [descendantModule] });
+  const missingRead = validate({
+    ...record,
+    reads: [...record.reads, [descendantModule, 'color']],
+  });
   assert.equal(missingRead.ok, false);
   assert.deepEqual(missingRead.exportReadViolations, [{ file: descendantModule, unit: math }]);
+  const missingNamespaceLeaf = validate({ ...record, namespaceReads: [barrel] });
+  assert.equal(missingNamespaceLeaf.ok, false);
+  assert.deepEqual(missingNamespaceLeaf.exportReadViolations, [
+    { file: descendantModule, unit: math },
+  ]);
   const missingEffect = validate({ ...record, loaded: [...record.loaded, helper] });
   assert.equal(missingEffect.ok, false);
   assert.deepEqual(missingEffect.effectfulLoadViolations, [

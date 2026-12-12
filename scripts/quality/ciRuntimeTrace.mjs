@@ -78,6 +78,8 @@ const buildUnitTraceIndex = (trace, root) => {
   const index = new Map();
   for (const [unitId, rec] of Object.entries(trace.units)) {
     const readModules = new Set([...rec.reads.map(([mod]) => mod), ...rec.namespaceReads]);
+    // A namespace enumeration cannot identify the defining modules of its exports.
+    if (rec.namespaceReads.length) rec.loaded.forEach((file) => readModules.add(file));
     const loadedSet = new Set(rec.loaded.map((file) => path.resolve(root, file)));
     index.set(unitId, { entry: path.resolve(root, unitId), readModules, loadedSet });
   }

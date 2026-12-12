@@ -98,6 +98,13 @@ const readWorkspaceEntries = (root) => {
   );
 };
 
+const hasDescendantLauncher = (modules, eager) => {
+  for (const file of eager) {
+    if (modules.get(file)?.canLaunchDescendant) return true;
+  }
+  return false;
+};
+
 export const buildTestClosureIndex = (root = ROOT, baseSources = new Map()) => {
   const cfg = ts.readConfigFile(path.join(root, 'tsconfig.json'), ts.sys.readFile);
   const compilerOptions = ts.parseJsonConfigFileContent(cfg.config, ts.sys, root).options;
@@ -148,14 +155,13 @@ export const buildTestClosureIndex = (root = ROOT, baseSources = new Map()) => {
     const relFiles = new Set(unit.kind === 'capture' ? [`${CAPTURE_DIR}/captureGroups.json`] : []);
     const dataRoots = new Set();
     let spawnsCli = false;
-    let always = closure.hasDynamicSpecifier;
+    let always =
+      closure.hasDynamicSpecifier ||
+      (unit.kind === 'engine' && hasDescendantLauncher(graphIndex.modules, eager));
     for (const absDep of closure.files) {
       const rel = toRepoRel(absDep, root);
       if (!rel) continue;
       relFiles.add(rel);
-      if (unit.kind === 'engine' && graphIndex.modules.get(absDep)?.canLaunchDescendant) {
-        always = true;
-      }
       if (rel === 'packages/engine-core/src/sdk/library.ts') dataRoots.add('library/sdk');
       if (rel === 'packages/asset-build/src/node/stdlib.ts') dataRoots.add('library/std');
       const scan = /^(?:packages\/engine-core|apps\/cli)\/tests\//.test(rel)
