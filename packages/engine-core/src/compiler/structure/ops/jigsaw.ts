@@ -235,41 +235,12 @@ export const runStaircaseOp = (
   );
 };
 
-const resolveRoofBounds = (
-  on: string | undefined,
-  size: IntVec3,
-  explicitFrom: IntVec3 | null,
-  explicitTo: IntVec3 | null,
-  rooms: ReadonlyMap<string, StructureRoomMeta>,
-  fail: (code: string, msg: string) => never,
-): { readonly from: IntVec3; readonly to: IntVec3 } => {
-  if (!on) return { from: explicitFrom!, to: explicitTo! };
-  const targets =
-    on === 'all'
-      ? [...rooms.values()]
-      : [rooms.get(on)].filter((r): r is StructureRoomMeta => Boolean(r));
-  if (targets.length === 0) fail('structure.unknown-room', `Unknown roof room "${on}"`);
-  return {
-    from: [
-      Math.min(...targets.map((r) => r.from[0])),
-      Math.max(...targets.map((r) => r.to[1])),
-      Math.min(...targets.map((r) => r.from[2])),
-    ],
-    to: [
-      Math.max(...targets.map((r) => r.to[0])),
-      size[1] - 1,
-      Math.max(...targets.map((r) => r.to[2])),
-    ],
-  };
-};
-
 export const runRoofOp = (
   ownerPath: string,
-  size: IntVec3,
   op: Extract<StructureOp, { op: 'roof' }>,
   explicitFrom: IntVec3 | null,
   explicitTo: IntVec3 | null,
-  rooms: ReadonlyMap<string, StructureRoomMeta>,
+  { rooms, roofBounds }: Pick<EvalState, 'rooms' | 'roofBounds'>,
   put: (x: number, y: number, z: number, state: string, alias: string | null) => void,
   carve: (x: number, y: number, z: number) => void,
   resolve: (
@@ -281,7 +252,9 @@ export const runRoofOp = (
   canPlace?: (x: number, y: number, z: number, kind: 'roof' | 'gable' | 'soffit') => boolean,
   access?: RoofVoxelAccess,
 ) => {
-  const { from, to } = resolveRoofBounds(op.on, size, explicitFrom, explicitTo, rooms, fail);
+  const target = op.on ? roofBounds(op.on) : { from: explicitFrom!, to: explicitTo! };
+  if (!target) return fail('structure.unknown-room', `Unknown roof room "${op.on}"`);
+  const { from, to } = target;
   return emitRoof(
     {
       style: op.style,

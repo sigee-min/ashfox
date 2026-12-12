@@ -137,7 +137,7 @@ const emitRoom = (
     (c, m) => ctx.fail(c, m),
   );
   if (Object.keys(edges).length > 0) emitRoomJetty(state, ownerPath, op, bounds, edges);
-  state.rooms.set(op.name, meta);
+  state.registerRoom(meta);
   state.stats.roomCount += 1;
   if (op.interior)
     state.interiorSpecs.push({ ownerPath, op: { ...op.interior, room: op.name }, frame });
@@ -206,11 +206,10 @@ const handleRoofOp = (ctx: StructureOpContext, op: Extract<StructureOp, { op: 'r
   const toW = (c: IntVec3): IntVec3 => (worldPlaced ? c : applyFrame(c, frame));
   const res = runRoofOp(
     ownerPath,
-    state.size,
     buildFrameRoofOp(op, frame),
     op.from ? ctx.evalVec3(op.from) : null,
     op.to ? ctx.evalVec3(op.to) : null,
-    state.rooms,
+    state,
     (x, y, z, b, a) =>
       ctx.putVoxel(toW([x, y, z]), worldPlaced ? b : transformBlockState(b, frame), a),
     (x, y, z) => ctx.putVoxel(toW([x, y, z]), 'minecraft:air', null),

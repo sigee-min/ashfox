@@ -1,3 +1,4 @@
+import { createRoomIndex, type RoomIndex } from '../ops/roomIndex';
 import {
   STRUCTURE_BOUNDS_EXPECTED,
   StructureInputError,
@@ -21,14 +22,13 @@ import type {
   EvaluatedStructureResult,
   StructureFloorMeta,
   StructureOpeningMeta,
-  StructureRoomMeta,
   StructureSocketMeta,
 } from '../contract';
 import { buildWeatheringExclusions } from './exclusions';
 import { seededNoise, type IndexedWeatheringContext, type WeatheringContext } from './weatherCtx';
 import { applyExtraWeatheringRule } from './weatherRules';
 
-export interface EvalState {
+export interface EvalState extends RoomIndex {
   readonly rootPath: string;
   readonly units: ReadonlyMap<string, StructureSourceUnit>;
   readonly relative: (owner: string, specifier: string) => string;
@@ -46,7 +46,6 @@ export interface EvalState {
   readonly usedPrefabs: Map<string, Set<string>>;
   readonly floors: StructureFloorMeta[];
   readonly floorNames: Set<string>;
-  readonly rooms: Map<string, StructureRoomMeta>;
   readonly openings: StructureOpeningMeta[];
   readonly sockets: StructureSocketMeta[];
   readonly socketIds: Set<string>;
@@ -139,7 +138,7 @@ export const createEvalState = (
     usedPrefabs: new Map([...units.keys()].map((k) => [k, new Set<string>()])),
     floors: [],
     floorNames: new Set(),
-    rooms: new Map(),
+    ...createRoomIndex(size),
     openings: [],
     sockets: [],
     socketIds: new Set(),
