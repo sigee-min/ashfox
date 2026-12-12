@@ -1,5 +1,5 @@
 import type { CardinalFacing } from '../../project/structure/contract';
-import type { StructureGrid } from '../../compiler/structure/contract';
+import type { GableCellKey, StructureGrid } from '../../compiler/structure/contract';
 import { collectBeltCourseLevels } from '../../compiler/structure/mesh/subvoxelTrim';
 import { detectBlankGable } from './blankGable';
 import {
@@ -143,7 +143,7 @@ interface BlankScanCtx {
   readonly paletteMeta: readonly PaletteStateMeta[];
   readonly outdoorMask: Uint8Array;
   readonly hasTrimArticulation: boolean;
-  readonly articulatedSet: ReadonlySet<string>;
+  readonly articulatedSet: ReadonlySet<GableCellKey>;
   readonly beltYSet: ReadonlySet<number>;
 }
 
@@ -236,7 +236,7 @@ export const analyzeBlankExteriorWalls = (
   paletteMeta: readonly PaletteStateMeta[],
   outdoorMask: Uint8Array,
   trimCount = 0,
-  articulatedGables?: readonly string[],
+  articulatedGables?: readonly GableCellKey[],
 ): BlankWallSummary => {
   const hasTrimArticulation = trimCount >= 20;
   const articulatedSet = new Set(articulatedGables ?? []);

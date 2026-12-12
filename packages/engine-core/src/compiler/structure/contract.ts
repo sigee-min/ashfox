@@ -196,6 +196,9 @@ export interface StructurePropInstance {
   readonly rotation: BlockRotation;
 }
 
+/** Outward direction, wall plane, row height and horizontal offset. */
+export type GableCellKey = `${CardinalFacing}:${number}:${number}:${number}`;
+
 export interface StructureBakedMesh {
   readonly batches: readonly StructureBakedBatch[];
   readonly textures: Readonly<Record<string, TextureAsset>>;
@@ -203,7 +206,7 @@ export interface StructureBakedMesh {
   readonly rawFaceCount: number;
   readonly mergedQuadCount: number;
   readonly trimCount?: number;
-  readonly articulatedGables?: readonly string[];
+  readonly articulatedGables?: readonly GableCellKey[];
 }
 
 export interface StructureLodLevels {

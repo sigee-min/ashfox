@@ -1,6 +1,7 @@
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import {
+  buildStructureBakedMesh,
   evaluateStructureQuality,
   type StructureGrid,
   type StructureProduct,
@@ -238,7 +239,7 @@ const testBlankUnarticulatedGableTriangleFails = (): void => {
     {
       ...emptyMesh,
       trimCount: 32,
-      articulatedGables: ['north:1', 'south:6'],
+      articulatedGables: ['north:1:5:5', 'south:6:5:5'],
     },
     [],
   );
@@ -395,6 +396,46 @@ const testWideFlatWallLinearScaling = (): void => {
   assert.ok(elapsedMs < 500, `Expected wide 94x24 blankWall scan < 500ms, got ${elapsedMs}ms`);
 };
 
+// Disconnected, identically oriented gables share both wall planes.
+const testMixedGableCoverage = (): void => {
+  const g = makeGrid([23, 10, 8]);
+  for (const center of [5, 17]) {
+    for (let row = 0; row < 4; row++) {
+      const left = center - 4 + row;
+      const right = center + 4 - row;
+      const y = 4 + row;
+      for (let z = 1; z <= 6; z++) {
+        g.set(left, y, z, 'minecraft:spruce_stairs[facing=east]');
+        g.set(right, y, z, 'minecraft:spruce_stairs[facing=west]');
+        if (z === 1 || z === 6)
+          fillBox(g.set, [left + 1, y, z], [right - 1, y, z], 'minecraft:white_terracotta');
+      }
+    }
+  }
+  const gate = (articulatedGables: StructureBakedMesh['articulatedGables']) =>
+    gateById(
+      evaluateStructureQuality(
+        g.grid,
+        0,
+        emptyLighting([23, 10, 8]),
+        { ...emptyMesh, trimCount: 32, articulatedGables },
+        [],
+      ),
+      'max_blank_exterior_wall',
+    );
+  const { articulatedGables } = buildStructureBakedMesh(g.grid, emptyLighting(g.grid.size), {});
+  assert.ok(articulatedGables);
+  const first = articulatedGables.filter((key) => Number(key.split(':')[3]) < 11);
+  const second = articulatedGables.filter((key) => Number(key.split(':')[3]) > 11);
+  assert.ok(first.length && second.length);
+  for (const covered of [first, second]) {
+    const mixed = gate(covered);
+    assert.equal(mixed.passed, false);
+    assert.match(mixed.message, /gable/i);
+  }
+  assert.equal(gate([...first, ...second]).passed, true);
+};
+testMixedGableCoverage();
 testMaxBlankExteriorWallGate();
 testSteppedComponentFindsQualifyingRect();
 testCheckerboardElevationBoundedPerformance();

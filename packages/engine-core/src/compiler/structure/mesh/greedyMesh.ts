@@ -20,7 +20,12 @@ import {
   isInteriorVoxelDescriptor,
   type BlockDescriptor,
 } from '../tiles/blocks';
-import type { StructureBakedMesh, StructureGrid, StructureLightingField } from '../contract';
+import type {
+  GableCellKey,
+  StructureBakedMesh,
+  StructureGrid,
+  StructureLightingField,
+} from '../contract';
 import {
   buildTileTable,
   copySpanColors,
@@ -49,7 +54,11 @@ import {
 } from './shapes';
 import { DIRS6 } from '../gridQuery';
 import { emitArchitecturalTrims } from '../trim/trim';
-import { resolveStructureTrimProfile, resolveTrimProfileAt } from '../trim/trimProfile';
+import {
+  resolveStructureTrimProfile,
+  resolveTrimProfileAt,
+  type StructureTrimOptions,
+} from '../trim/trimProfile';
 import { emitInteriorBakedMeshes } from '../interior/mesh';
 import { buildWindowCoverage } from '../interior/windowCoverage';
 import { isNearEnclosedRoom } from '../weather/vertexWeather';
@@ -400,6 +409,7 @@ const packGreedyMesh = (
   g: GreedyState,
   grid: StructureGrid,
   tileTextureCache?: Map<string, TextureAsset>,
+  profiles?: StructureTrimOptions['trimProfiles'],
 ) => {
   const shell = packStructureBatches(
     g.fullBatches.batches,
@@ -409,6 +419,7 @@ const packGreedyMesh = (
     tileTextureCache,
     'struct_atlas',
     'shell',
+    profiles,
   );
   const interior = packStructureBatches(
     g.intFullBatches.batches,
@@ -429,10 +440,9 @@ export const buildStructureBakedMesh = (
   grid: StructureGrid,
   lighting: StructureLightingField,
   customModels: Readonly<Record<string, CompiledModel>>,
-  options?: {
+  options?: StructureTrimOptions & {
     readonly cutawayY?: number;
     readonly descriptors?: readonly BlockDescriptor[];
-    readonly trimTile?: string;
     readonly tileTextureCache?: Map<string, TextureAsset>;
   },
 ): StructureBakedMesh => {
@@ -442,13 +452,13 @@ export const buildStructureBakedMesh = (
   const baseProfile = resolveStructureTrimProfile(grid, options);
   const fullCounts = greedyMeshFullBlocks(g);
   const nonFullCount = emitNonFullBlocks(g, baseProfile);
-  const articulatedGables = new Set<string>();
+  const articulatedGables = new Set<GableCellKey>();
   const trimCount = emitArchitecturalTrims(g.ctx, g.scratch, baseProfile, articulatedGables);
   const interiorInstances = shiftInstanceOriginY(
     emitInteriorBakedMeshes(grid, g.intBatches, customModels, maxY, lighting),
     grid.originY ?? 0,
   );
-  const packed = packGreedyMesh(g, grid, options?.tileTextureCache);
+  const packed = packGreedyMesh(g, grid, options?.tileTextureCache, options?.trimProfiles);
   return {
     batches: packed.batches,
     textures: packed.textures,

@@ -11,6 +11,7 @@ import {
 } from '../../../textures/procedural/structure';
 import { STRUCTURE_TILE_SPECS } from '../../../textures/procedural/structureSpecs';
 import type { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
+import type { TrimProfileRegistry } from '../trim/trimProfile';
 import type { BlockRenderLayer } from '../tiles/blocks';
 import type { StructureBakedBatch, StructureGrid } from '../contract';
 import {
@@ -312,16 +313,18 @@ const buildAtlasBatches = (
   repeatingReqs: { readonly layer: AtlasBatchLayer; readonly tileId: string }[],
   tileTextureCache?: Map<string, TextureAsset>,
   atlasPrefix = 'struct_atlas',
+  profiles?: TrimProfileRegistry,
 ) => {
+  const source = (entry: AtlasTileEntry) => profiles?.tileSource(entry.tileId) ?? entry.tileId;
   const atlas = buildPackedStructureAtlases(
-    atlasEntries.map((entry) => ({ layer: entry.layer, tileId: entry.tileId })),
+    atlasEntries.map((entry) => ({ layer: entry.layer, tileId: source(entry) })),
     grid.density,
     grid.seed,
     atlasPrefix,
   );
   const atlasByLayer = new Map<BlockRenderLayer, AtlasBatchDraft>();
   for (const entry of atlasEntries) {
-    const rect = atlas.rects.get(tileLayerKey(entry.layer, entry.tileId))!;
+    const rect = atlas.rects.get(tileLayerKey(entry.layer, source(entry)))!;
     const dst =
       atlasByLayer.get(entry.layer) ??
       makeDraft(entry.layer, structureAtlasTextureId(entry.layer, atlasPrefix));
@@ -352,6 +355,7 @@ export const packStructureBatches = (
   tileTextureCache?: Map<string, TextureAsset>,
   atlasPrefix = 'struct_atlas',
   role: 'shell' | 'interior' = 'shell',
+  profiles?: TrimProfileRegistry,
 ): {
   readonly batches: readonly StructureBakedBatch[];
   readonly textures: Readonly<Record<string, TextureAsset>>;
@@ -367,6 +371,7 @@ export const packStructureBatches = (
     plan.repeatingReqs,
     tileTextureCache,
     atlasPrefix,
+    profiles,
   );
   const originY = grid.originY ?? 0;
   const batches = [...atlasBatches, ...plan.repeatingBatches, ...plan.activeSpecial]

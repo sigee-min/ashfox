@@ -72,6 +72,19 @@ interface CanopySlotSpec {
   readonly accentLayer: BlockRenderLayer;
 }
 
+interface EaveBoard {
+  readonly depth: number;
+  readonly bottom: number;
+  readonly top: number;
+}
+
+export const EAVE_BOARDS: Readonly<Record<EaveCrownStyle, EaveBoard>> = {
+  sleek_fascia: { depth: 2.2, bottom: 3, top: 5.8 },
+  dentil_course: { depth: 2, bottom: 3.5, top: 6 },
+  armored_eave: { depth: 2, bottom: 2.8, top: 5.5 },
+  rafter_tails: { depth: 1.8, bottom: 3.5, top: 5.5 },
+};
+
 interface CrownSlotSpec {
   readonly eaveStyle: EaveCrownStyle;
   readonly ridgeBeamTile: string;

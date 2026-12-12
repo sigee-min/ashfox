@@ -1,4 +1,12 @@
 import assert from 'node:assert/strict';
+import { publishReadonly } from '../../src/readonlyBuffer';
+import { cacheBlockState } from '../../src/compiler/structure/mesh/faceTexture';
+import { indexRoofCandidates } from '../../src/compiler/structure/trim/trimCandidates';
+import {
+  DIR_BIT,
+  emitRoofEavesAndBargeboards,
+  type TrimCtx,
+} from '../../src/compiler/structure/trim/trimEaves';
 import {
   buildStructureBakedMesh,
   compileStructureUnits,
@@ -14,6 +22,7 @@ import {
   inferArchFromGridStates,
   resolveTrimProfile,
 } from '../../src/compiler/structure/trim/trimProfile';
+import { assertPublicTrimProfile } from '../support/trimregistry';
 import { testStructureSource } from '../support/structuresource';
 
 const validator = require('gltf-validator');
@@ -25,25 +34,12 @@ const compileOne = (src: string, file = 'test.ashfox') => {
   return compileStructureUnits(file, units, {}, relPosix);
 };
 
-const atlasTileIds = (
-  textures: Readonly<
-    Record<
-      string,
-      { readonly raster?: { readonly canvasDetails: readonly { readonly id: string }[] } }
-    >
-  >,
-  layer: 'opaque' | 'emissive' | 'cutout',
-): readonly string[] => {
-  const tex = textures[`struct_atlas_${layer}`];
-  return (tex?.raster?.canvasDetails ?? []).map((d) => d.id);
-};
-
 const testTrimProfilesAcrossGenres = (): void => {
   const med = resolveTrimProfile('medieval');
   assert.equal(med.family, 'medieval');
   assert.equal(med.primaryTile, 'timber_trim');
   assert.equal(med.bracketTile, 'iron_flue');
-  assert.equal(med.eaveTile, 'dark_oak_planks');
+  assert.equal(med.slots.crown.eaveTile, 'dark_oak_planks');
 
   const fan = resolveTrimProfile('fantasy');
   assert.equal(fan.primaryTile, 'timber_trim');
@@ -60,7 +56,7 @@ const testTrimProfilesAcrossGenres = (): void => {
 
   const mod = resolveTrimProfile('modern');
   assert.equal(mod.primaryTile, 'anodized_mullion');
-  assert.equal(mod.eaveTile, 'concrete_coping');
+  assert.equal(mod.slots.crown.eaveTile, 'concrete_coping');
 
   const dun = resolveTrimProfile('dungeon');
   assert.equal(dun.corbelTile, 'weathered_stone');
@@ -121,6 +117,68 @@ structure ${id} {
   }
 }`;
 
+const assertCrownBoards = (
+  ctx: TrimCtx['ctx'],
+  profile: TrimCtx['profile'],
+  tile: string,
+  depth: number,
+  height: number,
+): void => {
+  const boards: number[][] = [];
+  const brackets: number[][] = [];
+  const { stairs } = indexRoofCandidates(ctx);
+  emitRoofEavesAndBargeboards(
+    {
+      ctx,
+      profile,
+      emitStrut: () => 0,
+      emitBox: (_pos, _sample, spec, material, skip) => {
+        const size = spec.to.map((v, i) => Number((v - spec.from[i]!).toFixed(4)));
+        if (material === tile && Math.max(size[0]!, size[2]!) >= 16) boards.push(size);
+        if (size[0] === 5) {
+          assert.equal(material, profile.slots.crown.bracketTile);
+          brackets.push([...spec.from, ...spec.to, skip]);
+        }
+        return 1;
+      },
+    },
+    stairs,
+  );
+  assert.deepEqual(boards, [
+    [depth, height, 32],
+    [16, height, depth],
+    [16, height, depth],
+  ]);
+  assert.deepEqual(brackets, [
+    [5.5, 0, -2.8, 10.5, 2.6, -0, DIR_BIT.south],
+    [5.5, 0, 16, 10.5, 2.6, 18.8, DIR_BIT.north],
+  ]);
+};
+
+const testCrownBoards = (base: ReturnType<typeof compileOne>['grid']): void => {
+  const states = ['minecraft:air', 'minecraft:oak_stairs[facing=east,half=bottom]'];
+  const voxels = new Int32Array(4 * 4 * 4);
+  for (const z of [1, 2]) voxels[(2 * 4 + z) * 4 + 2] = 1;
+  const ctx: TrimCtx['ctx'] = {
+    grid: { ...base, size: [4, 4, 4], states, voxels: publishReadonly(voxels), interiors: [] },
+    maxY: 4,
+    descriptors: states.map(describeBlockState),
+    parsedStates: states.map(cacheBlockState),
+  };
+  for (const [arch, preset, depth, height] of [
+    ['medieval', 'dark_oak_planks', 1.8, 2],
+    ['gothic', 'deepslate_tiles', 2, 2.5],
+    ['desert', 'terracotta', 2, 2.5],
+    ['modern', 'concrete_coping', 2.2, 2.8],
+    ['industrial', 'riveted_iron', 2, 2.7],
+  ] as const) {
+    for (const trimTile of [undefined, 'polished_andesite']) {
+      const profile = resolveTrimProfile(arch, { trimTile });
+      assertCrownBoards(ctx, profile, trimTile ?? preset, depth, height);
+    }
+  }
+};
+
 const testDnaTrimEmissionInCompiledStructures = (): void => {
   const scifi = compileOne(
     makeGenreRoomSource(
@@ -131,6 +189,7 @@ const testDnaTrimEmissionInCompiledStructures = (): void => {
     ),
     'sci.ashfox',
   );
+  testCrownBoards(scifi.grid);
   assert.ok((scifi.bakedMesh.trimCount ?? 0) > 0);
   assert.ok(scifi.bakedMesh.batches.some((b) => b.layer === 'emissive'));
   assert.ok(scifi.bakedMesh.textures['struct_atlas_opaque']?.pbr?.baseColor);
@@ -356,6 +415,7 @@ const testArchitecturalPbrClasses = (): void => {
 
 const main = async (): Promise<void> => {
   testTrimProfilesAcrossGenres();
+  assertPublicTrimProfile();
   testDnaTrimEmissionInCompiledStructures();
   await testNonMedievalRoofSilhouettes();
   testArchitecturalPbrClasses();

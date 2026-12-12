@@ -1,5 +1,5 @@
 import { ramp, round4 } from '@ashfox/internal-contracts';
-import type { StructureGrid } from '../../compiler/structure/contract';
+import type { GableCellKey, StructureGrid } from '../../compiler/structure/contract';
 import { CARDINALS } from '../../compiler/structure/gridQuery';
 import { OUTWARD } from '../../compiler/structure/mesh/subvoxelTrim';
 import { analyzeBlankExteriorWalls, type BlankWallSummary } from './blankWall';
@@ -114,7 +114,7 @@ export const analyzeFacade = (
   paletteMeta: readonly PaletteStateMeta[],
   enclosure: EnclosureResult,
   trimCount = 0,
-  articulatedGables?: readonly string[],
+  articulatedGables?: readonly GableCellKey[],
 ): FacadeStats => {
   const w = grid.size[0];
   const h = grid.size[1];
