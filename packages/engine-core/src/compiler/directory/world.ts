@@ -4,8 +4,6 @@ import type { CompiledModel } from '../../model/compiled';
 import { resolveWorkspaceImport } from '../../project/directory/closure';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { inspectNativeSource } from '../../project/directory/source';
-import { lexProgramSource } from '../../project/program/syntax/lex';
-import { sourceSpan } from '../../project/source/lexer';
 import { parseStructureSource } from '../../project/structure';
 import {
   evaluateExprVec2,
@@ -45,6 +43,7 @@ import { TREE_SPECIES_META, type TreeSpeciesId } from '../world/treeCatalog';
 import { compileWorldPropVariant, compileWorldTreeVariant } from '../world/treeVariant';
 import { resolveStructureImportPath } from './structureCustom';
 import type { EntryProductBase } from './registry';
+import { collectStructureUnits, type StructureUnits } from './worldDependencies';
 import { resolveWorldFloraSprites } from './worldFlora';
 import { assertWorldResidentModels, resolveWorldModelImports } from './worldResidents';
 
@@ -122,37 +121,6 @@ const extractStructureSubterraneanMeta = (structure: StructureSourceUnit, path: 
     ...(vols.length > 0 ? { subterraneanVolumes: vols } : {}),
     ...(sockets.length > 0 ? { subterraneanSockets: sockets } : {}),
   };
-};
-
-type StructureUnits = ReadonlyMap<string, StructureSourceUnit>;
-
-const collectStructureUnits = (
-  entryPath: string,
-  rootUnit: StructureSourceUnit,
-  readSource: (path: string) => string | undefined,
-): StructureUnits => {
-  const units = new Map<string, StructureSourceUnit>([[entryPath, rootUnit]]);
-  const queue: {
-    readonly owner: string;
-    readonly unit: StructureSourceUnit;
-  }[] = [{ owner: entryPath, unit: rootUnit }];
-  while (queue.length > 0) {
-    const { owner, unit } = queue.pop()!;
-    for (const imp of unit.imports) {
-      const depPath = resolveStructureImportPath(owner, imp.path);
-      if (units.has(depPath)) continue;
-      const depSource = readSource(depPath);
-      if (depSource === undefined) {
-        // Structure imports retain the specifier but no statement span.
-        return failWorldImport(owner, sourceSpan('', 0, 0), 'structure dependency', imp.path);
-      }
-      if (lexProgramSource(depSource).tokens[2]?.value === 'model') continue;
-      const parsed = parseStructureSource(depSource, depPath);
-      units.set(depPath, parsed);
-      queue.push({ owner: depPath, unit: parsed });
-    }
-  }
-  return units;
 };
 
 const extractDoorThresholds = (grid: StructureGrid): readonly WorldStructureDoorThreshold[] => {
