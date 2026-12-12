@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { WorldObservationPayload } from '@ashfox/render-core/observation/contract';
 import {
+  createAshfoxWorldPost,
   isWorldWaterMesh,
   mountAshfoxWorldWater,
 } from '../../../../../library/sdk/three/adapters/v185';
@@ -53,6 +54,28 @@ const readProbePixels = (renderer: THREE.WebGLRenderer): Uint8Array => {
   gl.readPixels(0, 0, PROBE_WIDTH, PROBE_HEIGHT, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
   return pixels;
 };
+
+export function countNonOpaqueWorldPixels(): number[] {
+  const probe = createProbeRenderer();
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera();
+  probe.setClearColor(0x334455, 0);
+  try {
+    return (['ultra', 'high', 'balanced', 'mobile'] as const).map((quality) => {
+      const post = createAshfoxWorldPost(probe, scene, { quality });
+      try {
+        post.setEnabled(true);
+        probe.clear();
+        post.render(camera);
+        return readProbePixels(probe).filter((value, i) => i % 4 === 3 && value !== 255).length;
+      } finally {
+        post.dispose();
+      }
+    });
+  } finally {
+    probe.dispose();
+  }
+}
 
 /**
  * Compares a fogged transparent rainy draw through ObservationOutput against a native-sRGB
@@ -169,14 +192,7 @@ const createWaterProbeCamera = (x: number, y: number): THREE.PerspectiveCamera =
   return camera;
 };
 
-/**
- * Verifies that invalidating planar water reflections resets `lastWaterY` hysteresis so
- * independent stills over nearby distinct water elevations (< 0.15 m apart) match a fresh mount.
- */
 export const verifyNearbyWaterElevationParity = (): {
-  readonly waterYA: number;
-  readonly waterYBReused: number;
-  readonly waterYBFresh: number;
   readonly maxChannelDelta: number;
 } => {
   const glRenderer = createProbeRenderer();
@@ -188,34 +204,23 @@ export const verifyNearbyWaterElevationParity = (): {
   const freshWater = mountAshfoxWorldWater(fresh.root);
   try {
     reusedWater.update(1.2);
-    reusedWater.renderReflection(glRenderer, reused.scene, camA);
+    reusedWater.prepareCamera(reused.scene, camA);
     glRenderer.render(reused.scene, camA);
-    const waterYA = Number(
-      (reused.waterA.material as THREE.ShaderMaterial).uniforms.uWaterY?.value ?? NaN,
-    );
-
-    reusedWater.invalidateReflection();
     reusedWater.update(0);
-    reusedWater.renderReflection(glRenderer, reused.scene, camB);
+    reusedWater.prepareCamera(reused.scene, camB);
     glRenderer.render(reused.scene, camB);
-    const waterYBReused = Number(
-      (reused.waterB.material as THREE.ShaderMaterial).uniforms.uWaterY?.value ?? NaN,
-    );
     const pixelsReused = readProbePixels(glRenderer);
 
     freshWater.update(1.2);
-    freshWater.renderReflection(glRenderer, fresh.scene, camB);
+    freshWater.prepareCamera(fresh.scene, camB);
     glRenderer.render(fresh.scene, camB);
-    const waterYBFresh = Number(
-      (fresh.waterB.material as THREE.ShaderMaterial).uniforms.uWaterY?.value ?? NaN,
-    );
     const pixelsFresh = readProbePixels(glRenderer);
 
     let maxChannelDelta = 0;
     for (let i = 0; i < pixelsFresh.length; i++) {
       maxChannelDelta = Math.max(maxChannelDelta, Math.abs(pixelsReused[i]! - pixelsFresh[i]!));
     }
-    return { waterYA, waterYBReused, waterYBFresh, maxChannelDelta };
+    return { maxChannelDelta };
   } finally {
     reusedWater.dispose();
     freshWater.dispose();

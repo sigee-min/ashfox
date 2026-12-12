@@ -148,18 +148,12 @@ const normalized = normalizeWetnessState({
   rainIntensity: 4,
   surfaceWetness: -1,
   puddleCoverage: Number.POSITIVE_INFINITY,
-  reflectionTier: 'ssr',
 });
 assert.deepEqual(normalized, {
   rainIntensity: 1,
   surfaceWetness: 0,
   puddleCoverage: 0,
-  reflectionTier: 'ssr',
 });
-const invalidTier = {
-  reflectionTier: 'raytraced',
-} as unknown as Partial<AshfoxWetnessState>;
-assert.equal(normalizeWetnessState(invalidTier, normalized).reflectionTier, 'ssr');
 assert.deepEqual(
   Object.values(WETNESS_UNIFORMS).filter((n) => !n.startsWith('uAshfox')),
   [],

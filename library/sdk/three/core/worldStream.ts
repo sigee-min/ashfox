@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { LookQualityTier } from '../../spec/look';
-import { ASHFOX_REFL_DETAIL_LAYER } from '../../spec/water';
 import {
   createWetShelterSampler,
   queryChunkOccluderTop,
@@ -36,7 +35,7 @@ import type {
   AshfoxWorldChunkMeta,
   AshfoxWorldManifest,
 } from './worldTypes';
-import type { AshfoxPlanarWaterController } from './worldWaterPlanar';
+import type { AshfoxUnderwaterController } from './worldUnderwater';
 import { bindWorldRootPom } from './worldWaterPom';
 import { bindStaticScatterWetExposure, forEachStaticScatter } from './worldWetExposure';
 
@@ -61,7 +60,7 @@ export interface WorldStreamerDeps {
   readonly scene?: THREE.Scene;
   readonly root: THREE.Group;
   readonly waterMeshes: Set<THREE.Mesh>;
-  readonly planarWater: AshfoxPlanarWaterController;
+  readonly underwater: AshfoxUnderwaterController;
   readonly floraEnvironment?: Parameters<typeof bindChunkFloraMeshes>[4];
   readonly sunElevation?: { value: number };
   readonly floraTimeUniform: { value: number };
@@ -79,7 +78,7 @@ export interface WorldStreamerDeps {
 }
 
 export function createWorldStreamer(deps: WorldStreamerDeps) {
-  const { manifest, worldBaseUrl, templates, fetchFn, root, waterMeshes, planarWater } = deps;
+  const { manifest, worldBaseUrl, templates, fetchFn, root, waterMeshes, underwater } = deps;
   const loaded = new Map<string, LoadedChunkRecord>();
   const chunkByKey = new Map(manifest.chunks.map((meta) => [`${meta.cx}_${meta.cz}`, meta]));
   const hasSubSidecars = manifest.chunks.some((meta) => !!meta.subBinPath);
@@ -439,7 +438,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     const entry = loaded.get(key);
     if (!entry) return false;
     unbindChunkWaterMeshes(entry.handle.root, waterMeshes, deps.scene);
-    planarWater.refreshMeshes(
+    underwater.refreshMeshes(
       waterMeshes,
       manifest.seaLevel,
       (root.userData as { heightBins?: never }).heightBins,
@@ -471,7 +470,6 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       !Array.isArray(cameraOrPos) &&
       typeof (cameraOrPos as { getWorldDirection?: unknown }).getWorldDirection === 'function'
     ) {
-      (cameraOrPos as THREE.Camera).layers.enable(ASHFOX_REFL_DETAIL_LAYER);
       (cameraOrPos as THREE.Camera).getWorldDirection(WORLD_FWD_SCRATCH);
       const fl = Math.hypot(WORLD_FWD_SCRATCH.x, WORLD_FWD_SCRATCH.z);
       if (fl > 1e-4) {

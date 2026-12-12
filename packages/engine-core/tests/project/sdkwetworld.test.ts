@@ -107,7 +107,6 @@ import { samplePropSkyExposure } from '../../src/export/targets/gltf/world/world
       'uAshfoxSurfaceWetness',
       'uAshfoxPuddleCoverage',
       'uAshfoxRippleTime',
-      'uAshfoxReflectionTier',
     ] as const) {
       assert.equal(s.uniforms[k], sharedUniforms[k]);
     }
@@ -388,8 +387,8 @@ const testWorldRainCycle = async (): Promise<void> => {
   assert.equal(waterUniforms.uRainIntensity!.value, raining.rainIntensity);
   assert.equal(waterUniforms.uWetness!.value, raining.surfaceWetness);
   assert.equal(world.atmosphere!.getWetnessUniforms().uAshfoxShoreRange.value.z, 1);
-  world.setWetness({ surfaceWetness: 0.95, puddleCoverage: 0.7, reflectionTier: 'ssr' });
-  assert.equal(world.getWetness().reflectionTier, 'ssr');
+  world.setWetness({ surfaceWetness: 0.95, puddleCoverage: 0.7 });
+  assert.equal(world.getWetness().surfaceWetness, 0.95);
   world.setWeather('clear');
   world.update(45);
   assert.ok(world.getWetness().rainIntensity < 0.01 && world.getWetness().surfaceWetness < 0.9);

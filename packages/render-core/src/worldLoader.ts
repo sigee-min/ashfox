@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import {
-  ASHFOX_REFL_DETAIL_LAYER,
   readWorldManifest,
   worldChunkFile,
   type WorldHeightField,
@@ -9,7 +8,6 @@ import {
 import {
   type AshfoxWorldStateMeta,
   applyWorldInitialLod0,
-  assignLoaderReflectionLayers,
   attachFloraWindHook,
   bindHorizonTiles,
   bindWorldRootPom,
@@ -170,7 +168,6 @@ const prepareWorldPart = (
   part.scene.name = part.name;
   applyWorldInitialLod0(part.scene);
   attachFloraWindHook(part.scene, floraUniforms);
-  assignLoaderReflectionLayers(part.scene);
 };
 
 const commitSinglePart = (
@@ -350,7 +347,6 @@ export const loadWorldFromManifestUrl = async (
   // Sections beyond the wire envelope are typed by the render-core view, not re-validated here.
   const manifest = readWorldManifest(await res.json()) as WorldManifestDoc;
   if (opts.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  opts.camera?.layers.enable(ASHFOX_REFL_DETAIL_LAYER);
   const root = createBaseWorldRoot(manifest);
   const lighting = createWorldLighting(root, manifest.worldState);
   const floraUniforms = new Set<{ value: number }>();

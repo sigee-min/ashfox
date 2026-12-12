@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { ASHFOX_REFL_DETAIL_LAYER, ASHFOX_WATER_COMPOSITE_LAYER } from '../../src/exports/worldSdk';
+import { ASHFOX_WATER_COMPOSITE_LAYER } from '../../src/exports/worldSdk';
 import {
-  ASHFOX_POM_ENABLE_UNIFORM,
   bindWorldRootPom,
   buildWaterElevationGrid,
-  createAshfoxPlanarWaterController,
   createAshfoxWorldAtmosphere,
   createAshfoxWorldPost as createWorldPost,
   deduplicateWorldMaterials,
@@ -55,7 +53,7 @@ export const assertSinglePassWorldPost = (): void => {
   postScene.add(postTerrain);
   const mountedPost = mountWorldWater(postScene);
   assert.equal(postWater.layers.mask, (1 << 0) | (1 << ASHFOX_WATER_COMPOSITE_LAYER));
-  assert.equal(postFlora.layers.mask, 1 << ASHFOX_REFL_DETAIL_LAYER);
+  assert.equal(postFlora.layers.mask, 1);
   const plainCam = new THREE.PerspectiveCamera(46, 1, 0.25, 1000);
   const plainDrawn: string[] = [];
   collectDrawn(postScene, plainCam, plainDrawn);
@@ -111,7 +109,6 @@ export const assertSinglePassWorldPost = (): void => {
   postCam.position.set(0, 0, 8);
   postCam.lookAt(0, 0, 0);
   postCam.updateMatrixWorld(true);
-  postCam.layers.enable(ASHFOX_REFL_DETAIL_LAYER);
   const maskBefore = postCam.layers.mask;
   const postChain = createWorldPost(postRenderer, postScene);
   postChain.setEnabled(true);
@@ -147,7 +144,7 @@ export const assertSinglePassWorldPost = (): void => {
   assert.equal(postChain.render(postCam), true);
   assert.equal(blitCalls.length, blitsBeforeOff, 'off-frustum skips blit');
   const offPasses = passCalls.slice(passesBeforeOff);
-  assert.equal(offPasses.length, 9, 'off-frustum runs opaque and post effects without water');
+  assert.equal(offPasses.length, 13, 'off-frustum runs opaque and post effects without water');
   assert.equal(offPasses.filter((p) => p.kind === 'uber_post').length, 1);
   assert.equal(
     offPasses.some((p) => p.drawn.includes('c_0_0_lod0_water')),
@@ -404,7 +401,7 @@ const runAtmoAttachAndHorizonTest = (): void => {
   [terrainMesh.geometry, hzMesh.geometry, boundMat, terrainMat, hzMat].forEach((d) => d.dispose());
 };
 
-const runOrientMaskAndReflPomTest = (): void => {
+const runOrientMaskTest = (): void => {
   const root = new THREE.Group();
   const arrMat = new THREE.MeshStandardMaterial({
     name: 'world_terrain',
@@ -434,48 +431,12 @@ const runOrientMaskAndReflPomTest = (): void => {
   assert.ok(Array.isArray(fakeShader.uniforms.uAshfoxSurfaceClasses?.value));
   assert.equal(fakeShader.uniforms.uAshfoxPomFadeStart?.value, 5);
   assert.equal(fakeShader.uniforms.uAshfoxPomFadeEnd?.value, 10);
-  let pomDuringRefl = 1;
-  const planar = createAshfoxPlanarWaterController();
-  const scene = new THREE.Scene();
-  const cam = new THREE.PerspectiveCamera(45, 1, 0.25, 1000);
-  cam.position.set(0, 6, 12);
-  cam.lookAt(0, 0, 0);
-  const wMat = new THREE.ShaderMaterial({
-    uniforms: {
-      uPlanarReflMap: { value: null },
-      uHasPlanarRefl: { value: 0 },
-      uReflMatrix: { value: new THREE.Matrix4() },
-      uWaterY: { value: 0 },
-    },
-  });
-  const waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(32, 32).rotateX(-Math.PI / 2), wMat);
-  planar.refreshMeshes(new Set([waterMesh]), 0);
-  const fakeRenderer = {
-    capabilities: { isWebGL2: true },
-    xr: { enabled: false },
-    shadowMap: { autoUpdate: false },
-    getPixelRatio: () => 1,
-    getSize: (v: THREE.Vector2) => v.set(64, 64),
-    getRenderTarget: () => null,
-    setRenderTarget: () => {},
-    clear: () => {},
-    render: () => {
-      pomDuringRefl = ASHFOX_POM_ENABLE_UNIFORM.value;
-    },
-  } as unknown as THREE.WebGLRenderer;
-  planar.renderReflection(fakeRenderer, scene, cam, new Set([wMat]), new Set([waterMesh]));
-  assert.equal(pomDuringRefl, 0, 'ASHFOX_POM_ENABLE_UNIFORM gated to 0 during planar reflection');
-  assert.equal(ASHFOX_POM_ENABLE_UNIFORM.value, 1, 'ASHFOX_POM_ENABLE_UNIFORM restored after refl');
-  planar.dispose(scene);
-  [arrMat.map, arrMat, bundle.base, waterMesh.geometry, wMat].forEach((d) => d?.dispose());
+  [arrMat.map, arrMat, bundle.base].forEach((d) => d?.dispose());
 };
 
-[
-  assertSinglePassWorldPost,
-  runGridTests,
-  runAtmoAttachAndHorizonTest,
-  runOrientMaskAndReflPomTest,
-].forEach((fn) => fn());
+[assertSinglePassWorldPost, runGridTests, runAtmoAttachAndHorizonTest, runOrientMaskTest].forEach(
+  (fn) => fn(),
+);
 const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
   .__ashfoxEngineTestPromises;
 const pending = runMultiChunkDedupTest();

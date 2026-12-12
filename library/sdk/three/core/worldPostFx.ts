@@ -1,3 +1,4 @@
+import { WorldSsr } from './worldSsr';
 import * as THREE from 'three';
 import type { ResolvedCamera } from '../../spec/camera';
 import type { LookQualitySpec } from '../../spec/look';
@@ -33,6 +34,9 @@ function postBytesPerPixel(tier: LookQualitySpec, intent: ResolvedCamera | undef
     sceneAndRefraction +
     POST_HDR_BYTES_PER_PIXEL * (tier.gtaoScale ** 2 + bloomArea) +
     volumetricBytesPerPixel(tier) +
+    (tier.ssrScale
+      ? POST_HDR_BYTES_PER_PIXEL * tier.ssrScale ** 2 + (4 / 3) * (1 - 4 ** -tier.ssrHizLevels)
+      : 0) +
     (dofEnabled(tier, intent) ? dofBytesPerPixel(tier.dofScale) : 0) +
     (intent?.exposure.mode === 'auto' ? exposureBytesPerPixel(tier.exposureMeterScale) : 0)
   );
@@ -42,7 +46,6 @@ export function fitWorldPostSize(
   width: number,
   height: number,
   tier: LookQualitySpec,
-  water: WaterTuningSpec,
   maxTextureSize: number,
   out: THREE.Vector2,
   intent: ResolvedCamera | undefined,
@@ -50,17 +53,20 @@ export function fitWorldPostSize(
   const cascades = tier.csmCascades * tier.csmMapSize ** 2;
   const pointFaces = tier.shadowedPointLights * 2 * POINT_SHADOW_FACE_COUNT;
   const shadowBytes = 8 * (cascades + pointFaces * POINT_SHADOW_MAP_SIZE ** 2);
-  const reflectionBytes = 12 * water.reflMaxResolutionPx ** 2;
   const environmentBytes = 8 * 768 * 1024;
   const smallMipPadding = 8 * (tier.bloomMips + 1);
   const exposurePadding =
     intent?.exposure.mode === 'auto' ? EXPOSURE_FIXED_BYTES + exposureBytesPerPixel(1) : 0;
   const dofPadding = dofEnabled(tier, intent) ? DOF_FIXED_BYTES + dofBytesPerPixel(1) : 0;
+  // Each R32F Hi-Z level rounds both axes up. Bound the extra edge texels.
+  const hizPadding = tier.ssrScale
+    ? 4 * ((width + height) * tier.renderScale + tier.ssrHizLevels)
+    : 0;
   const available =
     tier.postBudgetMiB * 1024 ** 2 -
     shadowBytes -
-    reflectionBytes -
     environmentBytes -
+    hizPadding -
     smallMipPadding -
     exposurePadding -
     dofPadding;
@@ -74,6 +80,7 @@ export function fitWorldPostSize(
 
 /** Owns fullscreen programs and transient targets following the resolved scene/water pass. */
 export class WorldPostEffects {
+  private readonly ssr: WorldSsr | null;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly triangle: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
@@ -97,17 +104,22 @@ export class WorldPostEffects {
     private readonly tier: LookQualitySpec,
     water: WaterTuningSpec,
   ) {
+    this.ssr = tier.ssrScale ? new WorldSsr(tier) : null;
     const shaders = threeAdapter().shaders;
     this.volumetric = tier.volumetricScale ? new WorldVolumetrics(tier) : null;
+    const reflection = { value: null };
+    const ssrDefines: Record<string, number> = this.ssr ? { ASHFOX_POST_SSR: 1 } : {};
     this.prefilter = createPostMaterial(
       'AshfoxBloomPrefilter',
       shaders.worldDofComposite + shaders.worldBloomFrag,
       {
+        tReflection: reflection,
         tBloomSource: { value: null },
         uBloomSize: { value: new THREE.Vector2() },
         uBloomThreshold: { value: 0 },
       },
       {
+        ...ssrDefines,
         ASHFOX_BLOOM_PREFILTER: 1,
       },
     );
@@ -123,7 +135,7 @@ export class WorldPostEffects {
     this.up.blendDst = THREE.OneFactor;
     this.down.precision = this.up.precision = 'mediump';
     this.ao = tier.gtaoScale ? this.createAo(shaders.worldGtaoFrag) : null;
-    this.grade = this.createGrade(water);
+    this.grade = this.createGrade(water, reflection, ssrDefines);
     this.grade.precision = 'mediump';
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute(
@@ -136,7 +148,11 @@ export class WorldPostEffects {
     this.scene.add(this.triangle);
   }
 
-  private createGrade(water: WaterTuningSpec): THREE.ShaderMaterial {
+  private createGrade(
+    water: WaterTuningSpec,
+    reflection: THREE.IUniform<THREE.Texture | null>,
+    ssrDefines: Record<string, number>,
+  ): THREE.ShaderMaterial {
     const shaders = threeAdapter().shaders;
     return createPostMaterial(
       'AshfoxWorldGradeShader',
@@ -146,6 +162,10 @@ export class WorldPostEffects {
         tVolumeDepth: { value: null },
         uVolumeProjectionInverse: { value: null },
         uVolumeReversedDepth: { value: false },
+        tReflection: reflection,
+        tDepth: { value: null },
+        uInverse: { value: null },
+        uReverse: { value: false },
         tDiffuse: { value: null },
         tPostEffects: { value: null },
         uBloomIntensity: { value: 0 },
@@ -156,6 +176,7 @@ export class WorldPostEffects {
         uUnderwaterTime: { value: 0 },
       },
       {
+        ...ssrDefines,
         ...WORLD_GRADE_LUT_DEFINES,
         ...(this.ao ? { ASHFOX_POST_GTAO: 1 } : {}),
       },
@@ -185,6 +206,7 @@ export class WorldPostEffects {
       this.dof.bindComposite(this.prefilter);
       this.dof.bindComposite(this.grade);
     }
+    this.ssr?.setSize(width, height);
     if (this.ao) this.aoTarget = postTarget(width, height, this.tier.gtaoScale);
     for (let level = 0; level < this.tier.bloomMips; level++) {
       this.mips.push(postTarget(width, height, 1 / 2 ** (level + 2)));
@@ -250,7 +272,7 @@ export class WorldPostEffects {
       this.meter.setSize(width, height, this.tier.exposureMeterScale);
     }
     if (dofEnabled(this.tier, intent)) {
-      this.dof = new WorldCameraDof(this.tier, intent);
+      this.dof = new WorldCameraDof(this.tier, intent, this.grade.uniforms.tReflection!);
       this.dof.setSize(width, height);
       this.dof.bindComposite(this.prefilter);
       this.dof.bindComposite(this.grade);
@@ -305,6 +327,7 @@ export class WorldPostEffects {
   }
 
   render(
+    world: THREE.Scene,
     active: ReturnType<typeof getActiveWorldPostLook>,
     source: THREE.WebGLRenderTarget,
     camera: THREE.Camera,
@@ -317,9 +340,15 @@ export class WorldPostEffects {
     const grade = active?.atmosphere?.grade;
     const bloom = active?.atmosphere?.bloom;
     this.configureCamera(camera.id, intent, source.width, source.height);
+    const uniforms = this.grade.uniforms;
+    if (this.ssr) {
+      uniforms.tReflection!.value = this.ssr.render(this.drawPost, world, camera, source);
+      uniforms.tDepth!.value = source.depthTexture;
+      uniforms.uInverse!.value = camera.projectionMatrixInverse;
+      uniforms.uReverse!.value = camera.reversedDepth;
+    }
     this.drawAo(source, camera);
     this.drawCameraEffects(source, camera, bloom?.threshold ?? 0, subject, dt);
-    const uniforms = this.grade.uniforms;
     uniforms.tDiffuse!.value = source.texture;
     uniforms.tPostEffects!.value = (this.aoTarget ?? this.mips[0]!).texture;
     uniforms.uBloomIntensity!.value = (bloom?.intensity ?? 0) / this.mips.length;
@@ -341,6 +370,7 @@ export class WorldPostEffects {
   dispose(): void {
     this.resetCamera();
     this.releaseTargets();
+    this.ssr?.dispose();
     this.triangle.geometry.dispose();
     this.ao?.dispose();
     this.volumetric?.dispose();

@@ -83,7 +83,6 @@ ${propImports.join('\n')}
     weather = rain;
     wetness = 0.6;
     rain = 0.8;
-    reflections = puddle_env;
   }
   region valley {
     landform = alpine_valley;

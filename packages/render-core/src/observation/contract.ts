@@ -28,19 +28,16 @@ export interface ViewOptions {
   readonly weather?: DeclaredPreviewSpec['weather'];
   readonly wetness?: number;
   readonly rain?: number;
-  readonly reflections?: DeclaredPreviewSpec['reflections'];
   readonly mode: 'motion' | 'turntable' | 'build';
   readonly sheet?: 'turnaround' | 'inspect' | 'exterior' | 'cutaway' | 'interior' | 'flipbook';
 }
 
 export type WorldObservationWeather = NonNullable<ViewOptions['weather']>;
-export type WorldObservationReflections = Exclude<NonNullable<ViewOptions['reflections']>, 'ssr'>;
 
 export interface WorldObservationLook {
   readonly weather: WorldObservationWeather;
   readonly wetness: number;
   readonly rain: number;
-  readonly reflections: WorldObservationReflections;
 }
 
 export interface WorldObservationPayload {
@@ -57,23 +54,18 @@ export interface WorldObservationPayload {
 const isUnitFraction = (value: number | undefined): boolean =>
   value === undefined || (Number.isFinite(value) && value >= 0 && value <= 1);
 
-/** Single authority for resolving declared world weather, wetness, rain, and reflection controls. */
+/** Single authority for resolving declared world weather, wetness, and rain controls. */
 export const resolveWorldObservationLook = (
-  v: Pick<ViewOptions, 'weather' | 'wetness' | 'rain' | 'reflections'>,
+  v: Pick<ViewOptions, 'weather' | 'wetness' | 'rain'>,
 ): WorldObservationLook => {
   const weather: WorldObservationWeather = v.weather ?? 'clear';
   if (!Object.hasOwn(WORLD_WEATHER_PRESETS, weather))
     throw new Error(`world preview does not support weather = "${weather}"`);
-  if (v.reflections !== undefined && v.reflections !== 'off' && v.reflections !== 'puddle_env')
-    throw new Error(`world preview does not support reflections = "${v.reflections}"`);
   if (!isUnitFraction(v.wetness) || !isUnitFraction(v.rain))
     throw new Error('world preview wetness and rain must be in [0, 1]');
   const rain = v.rain ?? (weather === 'rain' ? WORLD_WEATHER_PRESETS.rain.precipIntensity : 0);
   const wetness = v.wetness ?? rain;
-  if (wetness === 0 && v.reflections === 'puddle_env')
-    throw new Error('world preview reflections = "puddle_env" requires positive wetness');
-  const reflections = v.reflections ?? (wetness > 0 ? 'puddle_env' : 'off');
-  return { weather, wetness, rain, reflections };
+  return { weather, wetness, rain };
 };
 
 export const DEFAULT_VIEW: ViewOptions = {

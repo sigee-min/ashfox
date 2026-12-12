@@ -396,7 +396,7 @@ const testWorldStreamGeneration = async (sdk: ReturnType<typeof loadThreeSdk>): 
     fetchFn: undefined,
     root,
     waterMeshes: new Set(),
-    planarWater: { refreshMeshes: () => {} },
+    underwater: { refreshMeshes: () => {} },
     floraTimeUniform: { value: 0 },
     floraClones: new Map(),
     streamSidecars: false,

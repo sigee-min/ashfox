@@ -60,25 +60,25 @@ npx --no-install ashfox render fox.ashfox --view wag --output wag.gif
 
 Use new filenames when repeating these commands. Sound checking returns compiled variant metadata plus a quantitative `audit` report; declaring `preview inspect { sheet = inspect; }` renders a pure-CPU 800×520 4-panel sheet without Chrome, while single-variant `render` captures a peak-envelope waveform. Sprite checking returns the receipt, pixel ownership evidence, and a quantitative `audit` report; declaring `preview inspect { sheet = inspect; }` renders a pure-CPU 512×512 4-panel sheet without Chrome. Use `build` to produce playable WAV files and final PNG/GLB/NBT outputs.
 
-| Preview field | Accepted values and asset compatibility |
-| --- | --- |
-| `kind` | `still` (default PNG) or `gif` (animated GIF) |
-| `camera` | `perspective`, `native`, `front`, `back`, `left`, `right`, `top`, `bottom` (model/structure) |
-| `sheet` | `turnaround` (`FRONT`, `3/4`, `SIDE`, `BACK` for model/structure) or `inspect` (pure-CPU `1x/zoom/silhouette/luma/palette` for sprites/tiles; pure-CPU `waveform/spectrogram/6-band/variants` for sounds) |
-| `azimuth`, `elevation`, `zoom` | Orbit angles (`-360..360`, `-89..89`) and zoom (`0.1..10`) (model/structure) |
-| `width`, `height` | Integer `16..2048` (defaults `640x360` for model/structure/waveform) |
-| `environment`, `background` | `studio`/`day`/`evening`/`night`; `environment`/`transparent`/`checker`/`light`/`dark` |
-| `clip`, `time` | Clip ID/name and seconds (model) |
-| `mode`, `fps`, `duration` | GIF mode (`motion`, `turntable`, `build`), `fps` (`1..30`), `duration` (`0.01..30`) |
-| `wireframe`, `skeleton`, `textures` | Booleans controlling model overlays |
-| `texture` | Render one model texture atlas as PNG |
-| `scale` | Integer `1..32` nearest-neighbor scaling (sprites and texture atlases) |
-| `stage` | Sprite `final`, `silhouette`, `shade`, `grain` |
-| `variant` | Sound variant ID (defaults to first compiled variant) |
-| `cutaway` | Structure horizontal slice height Y (`1..64`) |
-| `weather`, `wetness`, `rain`, `reflections` | World perspective rendering only: `weather` is `clear`, `rain`, `snowstorm`, or `ashfall`; `wetness` and `rain` are `0..1`; `reflections` supports `off` and `puddle_env`. Other asset kinds, out-of-range values, and `ssr` are rejected by `render` |
+| Preview field                       | Accepted values and asset compatibility                                                                                                                                                                   |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kind`                              | `still` (default PNG) or `gif` (animated GIF)                                                                                                                                                             |
+| `camera`                            | `perspective`, `native`, `front`, `back`, `left`, `right`, `top`, `bottom` (model/structure)                                                                                                              |
+| `sheet`                             | `turnaround` (`FRONT`, `3/4`, `SIDE`, `BACK` for model/structure) or `inspect` (pure-CPU `1x/zoom/silhouette/luma/palette` for sprites/tiles; pure-CPU `waveform/spectrogram/6-band/variants` for sounds) |
+| `azimuth`, `elevation`, `zoom`      | Orbit angles (`-360..360`, `-89..89`) and zoom (`0.1..10`) (model/structure)                                                                                                                              |
+| `width`, `height`                   | Integer `16..2048` (defaults `640x360` for model/structure/waveform)                                                                                                                                      |
+| `environment`, `background`         | `studio`/`day`/`evening`/`night`; `environment`/`transparent`/`checker`/`light`/`dark`                                                                                                                    |
+| `clip`, `time`                      | Clip ID/name and seconds (model)                                                                                                                                                                          |
+| `mode`, `fps`, `duration`           | GIF mode (`motion`, `turntable`, `build`), `fps` (`1..30`), `duration` (`0.01..30`)                                                                                                                       |
+| `wireframe`, `skeleton`, `textures` | Booleans controlling model overlays                                                                                                                                                                       |
+| `texture`                           | Render one model texture atlas as PNG                                                                                                                                                                     |
+| `scale`                             | Integer `1..32` nearest-neighbor scaling (sprites and texture atlases)                                                                                                                                    |
+| `stage`                             | Sprite `final`, `silhouette`, `shade`, `grain`                                                                                                                                                            |
+| `variant`                           | Sound variant ID (defaults to first compiled variant)                                                                                                                                                     |
+| `cutaway`                           | Structure horizontal slice height Y (`1..64`)                                                                                                                                                             |
+| `weather`, `wetness`, `rain`        | World perspective views accept `clear`, `rain`, `snowstorm`, or `ashfall`. Wetness and rain range from 0 to 1.                                                                                            |
 
-World `camera = top` uses a CPU diagnostic map, not the atmospheric WebGL renderer, and rejects all four weather fields. Perspective views retain weather haze on terrain even when `background = transparent` hides the sky. Weather defaults to `clear`; `rain` defaults to the compiler's rain preset intensity for `weather = rain` and to zero otherwise. `wetness` defaults to the resolved rain intensity. Wet surfaces darken and become smoother with either reflection mode: `off` attenuates their environment-map lighting (to zero at full wetness), while `puddle_env` strengthens it using the atmosphere's prefiltered sky map. These are wet-surface environment reflections, not screen-space reflections or controls for the separate open-water shader. With zero wetness, `off` is the default and explicit `puddle_env` is rejected; with positive wetness, `puddle_env` is the default. Screen-space reflections (`ssr`) are not implemented in observation captures and are rejected rather than approximated.
+Top views use a CPU map and reject all three weather fields. Perspective views default to clear weather. Rain defaults to the rain preset intensity in rainy weather and zero otherwise. Wetness defaults to the rain intensity. Wet surfaces darken and become smoother. Opaque captures use the high quality tier for screen-space reflections on smooth surfaces, including water and wet pavement. Reflections fade into sky lighting near screen edges. Transparent views retain haze but skip post-processing.
 
 Limits are 300 frames and 100 million rendered pixels per GIF. Build replay uses fixed `640x360` and targets `10` fps. Idle motion uses GIF centisecond timing to preserve the clip duration to the format’s precision.
 

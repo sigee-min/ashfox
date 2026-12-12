@@ -1,7 +1,9 @@
+import { puddleTargetFor } from '../../../library/sdk/spec/wetness';
 import * as THREE from 'three';
 import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
+  bindReceiverMask,
   computeWorldFrustumPlanes,
   createAshfoxWorldAtmosphere,
   createAshfoxWorldPost,
@@ -22,9 +24,10 @@ import {
   type WorldObservationPayload,
 } from './observation/contract';
 import { loadWorldFromManifestUrl } from './worldLoader';
-import { ObservationStage, applyWorldObservationWetness, createRainStreaks } from './worldLook';
+import { ObservationStage, createRainStreaks } from './worldLook';
 import { ObservationOutput, drawTransparentWorld } from './worldOutput';
 
+const OBSERVATION_QUALITY = 'high';
 const loadGlb = (loader: GLTFLoader, url: string): Promise<{ readonly scene: THREE.Group }> =>
   new Promise((resolve, reject) => {
     loader.load(
@@ -140,7 +143,6 @@ interface WorldRenderHost {
 class ObservationWorld {
   private readonly stage = new ObservationStage();
   private readonly output = new ObservationOutput();
-  // Keep the rain shader alive when consecutive wet views change only reflections.
   private readonly rainMaterial = new THREE.LineBasicMaterial({
     color: 0xd8e4f0,
     transparent: true,
@@ -215,6 +217,11 @@ class ObservationWorld {
         life,
         camera,
       );
+      atmo.setWetness({
+        surfaceWetness: look.wetness,
+        rainIntensity: look.rain,
+        puddleCoverage: puddleTargetFor(look.wetness),
+      });
       this.updateWater(first);
       onPrepared?.({ worldRoot: this.root, lifeGroup: life.group });
       this.bindOutput(life, first, onPrepared);
@@ -254,7 +261,8 @@ class ObservationWorld {
     const { atmo } = this.host;
     if (first) {
       atmo.attach(this.root, camera);
-      if (this.waterMeshes.length > 0) this.water = mountAshfoxWorldWater(this.root);
+      if (this.waterMeshes.length > 0)
+        this.water = mountAshfoxWorldWater(this.root, { quality: OBSERVATION_QUALITY });
       this.attached = true;
     } else if (!this.staticShadows && life.group.children.length > 0) {
       atmo.prepareRoot(life.group);
@@ -263,7 +271,6 @@ class ObservationWorld {
 
   private updateWater(first: boolean): void {
     if (!this.water) return;
-    if (!first) this.water.invalidateReflection();
     this.water.update(first ? 1.2 : 0, this.host.atmo.getWaterEnv());
   }
 
@@ -299,9 +306,9 @@ class ObservationWorld {
     windSpeed: number,
   ): void {
     const { scene, renderer, post } = this.host;
-    const restoreWetness = applyWorldObservationWetness(this.root, look, scene);
     const rain = createRainStreaks(camera, look.rain, windSpeed, this.rainMaterial);
     if (rain) {
+      bindReceiverMask(this.rainMaterial);
       this.output.bind(this.rainMaterial);
       scene.add(rain);
     }
@@ -315,7 +322,6 @@ class ObservationWorld {
         rain.removeFromParent();
         rain.geometry.dispose();
       }
-      restoreWetness();
     }
   }
 
@@ -344,8 +350,9 @@ export class WorldObservationRenderer {
   constructor(width: number, height: number) {
     const scene = new THREE.Scene();
     const renderer = createWorldRenderer(this.canvas, width, height);
-    const atmo = createAshfoxWorldAtmosphere(scene, renderer);
-    const post = createAshfoxWorldPost(renderer, scene);
+    const quality = OBSERVATION_QUALITY;
+    const atmo = createAshfoxWorldAtmosphere(scene, renderer, { quality });
+    const post = createAshfoxWorldPost(renderer, scene, { quality });
     this.host = { scene, renderer, atmo, post };
   }
 

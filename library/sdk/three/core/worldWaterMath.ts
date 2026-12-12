@@ -1,9 +1,3 @@
-export interface PlanarReflPose {
-  readonly position: readonly [number, number, number];
-  readonly target: readonly [number, number, number];
-  readonly up: readonly [number, number, number];
-}
-
 export interface AshfoxTerrainEmissiveLayer {
   readonly layer: number;
   readonly role: string;
@@ -94,52 +88,9 @@ interface AshfoxWaterCameraSample {
   readonly hasBelow: boolean;
 }
 
-export const ASHFOX_POM_ENABLE_UNIFORM = { value: 1 };
-
 export const WATER_GRID_CELL_M = 4;
 export const WATER_GRID_MAX_DIM = 256;
 export const WATER_SKIRT_SPAN_M = 1024;
-
-export function computeReflectedCameraPose(
-  camPos: readonly [number, number, number],
-  camForward: readonly [number, number, number],
-  camUp: readonly [number, number, number],
-  waterY: number,
-): PlanarReflPose {
-  const py = 2 * waterY - camPos[1];
-  const tx = camPos[0] + camForward[0];
-  const ty = 2 * waterY - (camPos[1] + camForward[1]);
-  const tz = camPos[2] + camForward[2];
-  return {
-    position: [camPos[0], py, camPos[2]],
-    target: [tx, ty, tz],
-    up: [camUp[0], -camUp[1], camUp[2]],
-  };
-}
-
-export function applyObliqueClipToProjArray(
-  m: number[] | Float32Array,
-  viewPlane: readonly [number, number, number, number],
-  clipBias = 0,
-): boolean {
-  const [cx, cy, cz, cw] = viewPlane;
-  const p0 = m[0]!;
-  const p5 = m[5]!;
-  const p14 = m[14]!;
-  if (Math.abs(p0) < 1e-8 || Math.abs(p5) < 1e-8 || Math.abs(p14) < 1e-8) return false;
-  const qx = (Math.sign(cx) + m[8]!) / p0;
-  const qy = (Math.sign(cy) + m[9]!) / p5;
-  const qz = -1;
-  const qw = (1 + m[10]!) / p14;
-  const dot = cx * qx + cy * qy + cz * qz + cw * qw;
-  if (!Number.isFinite(dot) || Math.abs(dot) < 1e-5) return false;
-  const scale = 2.0 / dot;
-  m[2] = cx * scale;
-  m[6] = cy * scale;
-  m[10] = cz * scale + 1.0 - clipBias;
-  m[14] = cw * scale;
-  return true;
-}
 
 export function computeUnderwaterBlend(
   camY: number,
@@ -424,35 +375,11 @@ export interface Vec3Like {
   readonly z: number;
 }
 
-export interface QuatLike {
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
-  readonly w: number;
-}
-
-export function quatMaxDelta(a: QuatLike, b: QuatLike): number {
-  const dPos = Math.max(
-    Math.abs(a.x - b.x),
-    Math.abs(a.y - b.y),
-    Math.abs(a.z - b.z),
-    Math.abs(a.w - b.w),
-  );
-  const dNeg = Math.max(
-    Math.abs(a.x + b.x),
-    Math.abs(a.y + b.y),
-    Math.abs(a.z + b.z),
-    Math.abs(a.w + b.w),
-  );
-  return Math.min(dPos, dNeg);
-}
-
 export function resolveCameraWaterSample(
   grid: AshfoxWaterElevationGrid,
   camPos: Vec3Like,
   lookDir: Vec3Like,
   fallbackY: number,
-  prevReflY?: number,
   target: { -readonly [K in keyof AshfoxWaterCameraSample]: AshfoxWaterCameraSample[K] } = {
     waterY: 0,
     submerged: false,
@@ -482,9 +409,6 @@ export function resolveCameraWaterSample(
   if (!hasBelow && grid.skirtY > -Infinity && grid.skirtY < camPos.y - 0.05) {
     hasBelow = true;
     bestY = grid.skirtY;
-  }
-  if (hasBelow && prevReflY !== undefined && Math.abs(bestY - prevReflY) <= 0.15) {
-    bestY = prevReflY;
   }
   target.waterY = submerged ? uwY : bestY;
   target.submerged = submerged;

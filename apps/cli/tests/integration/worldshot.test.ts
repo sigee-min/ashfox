@@ -32,13 +32,13 @@ const cases: readonly {
 }[] = [
   {
     preview: { ...declaredFraming, name: 'npc_closeup', stage: 'noon' },
-    expectedLook: { weather: 'clear', wetness: 0, rain: 0, reflections: 'off' },
+    expectedLook: { weather: 'clear', wetness: 0, rain: 0 },
     withoutLife: true,
     atlasAudit: false,
   },
   {
     preview: { ...declaredFraming, name: 'night', stage: 'night' },
-    expectedLook: { weather: 'clear', wetness: 0, rain: 0, reflections: 'off' },
+    expectedLook: { weather: 'clear', wetness: 0, rain: 0 },
     withoutLife: false,
     atlasAudit: true,
   },
@@ -50,9 +50,8 @@ const cases: readonly {
       weather: 'rain',
       wetness: 0.8,
       rain: 0.65,
-      reflections: 'puddle_env',
     },
-    expectedLook: { weather: 'rain', wetness: 0.8, rain: 0.65, reflections: 'puddle_env' },
+    expectedLook: { weather: 'rain', wetness: 0.8, rain: 0.65 },
     withoutLife: false,
     atlasAudit: false,
   },

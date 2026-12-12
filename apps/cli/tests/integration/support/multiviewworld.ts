@@ -17,7 +17,6 @@ world multiview_probe {
     height = 64;
     weather = rain;
     wetness = 1;
-    reflections = puddle_env;
     background = transparent;
   }
   preview east {
@@ -65,7 +64,6 @@ world multiview_probe {
     camera = perspective;
     weather = rain;
     wetness = 0;
-    reflections = puddle_env;
   }
   region valley {
     landform = continent;

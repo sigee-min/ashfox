@@ -1,19 +1,14 @@
-/** Reflection quality tier a host may grant to wet surfaces and puddles. */
-export type AshfoxReflectionTier = 'off' | 'puddle_env' | 'ssr';
-
 /** Global rain wetness state shared by every engine SDK; all scalars are in [0, 1]. */
 export interface AshfoxWetnessState {
   readonly rainIntensity: number;
   readonly surfaceWetness: number;
   readonly puddleCoverage: number;
-  readonly reflectionTier: AshfoxReflectionTier;
 }
 
 export const DEFAULT_WETNESS_STATE: AshfoxWetnessState = Object.freeze({
   rainIntensity: 0,
   surfaceWetness: 0,
   puddleCoverage: 0,
-  reflectionTier: 'puddle_env',
 });
 
 /**
@@ -62,16 +57,7 @@ export const WETNESS_UNIFORMS = Object.freeze({
   surfaceWetness: 'uAshfoxSurfaceWetness',
   puddleCoverage: 'uAshfoxPuddleCoverage',
   rippleTime: 'uAshfoxRippleTime',
-  reflectionTier: 'uAshfoxReflectionTier',
 });
-
-const REFLECTION_TIERS: readonly AshfoxReflectionTier[] = ['off', 'puddle_env', 'ssr'];
-
-/** Maps a reflection tier to its shader uniform scalar (`0 = off`, `1 = puddle_env`, `2 = ssr`). */
-export const reflectionTierIndex = (tier: AshfoxReflectionTier): number => {
-  const idx = REFLECTION_TIERS.indexOf(tier);
-  return idx >= 0 ? idx : 1;
-};
 
 const toUnit = (value: unknown, fallback: number): number => {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
@@ -135,7 +121,10 @@ const approachAsymmetric = (
   fallSec: number,
 ): number => approachMoving(y0, g0, g1, dt, (g0 + g1) / 2 > y0 ? riseSec : fallSec);
 
-const puddleTargetFor = (wetness: number, t: WetnessDynamicsSpec): number =>
+export const puddleTargetFor = (
+  wetness: number,
+  t: WetnessDynamicsSpec = WETNESS_DYNAMICS,
+): number =>
   (Math.max(0, wetness - t.puddleThreshold) / (1 - t.puddleThreshold)) * t.puddleMaxCoverage;
 
 /**
@@ -172,13 +161,10 @@ export const normalizeWetnessState = (
   partial: Partial<AshfoxWetnessState>,
   base: AshfoxWetnessState = DEFAULT_WETNESS_STATE,
 ): AshfoxWetnessState => {
-  const tier = partial.reflectionTier;
   return Object.freeze({
     rainIntensity: toUnit(partial.rainIntensity, base.rainIntensity),
     surfaceWetness: toUnit(partial.surfaceWetness, base.surfaceWetness),
     puddleCoverage: toUnit(partial.puddleCoverage, base.puddleCoverage),
-    reflectionTier:
-      tier !== undefined && REFLECTION_TIERS.includes(tier) ? tier : base.reflectionTier,
   });
 };
 
@@ -226,7 +212,6 @@ export const stepWetnessState = (
     rainIntensity: rainAt(dt),
     surfaceWetness: Math.min(1, Math.max(0, wetness)),
     puddleCoverage: Math.min(1, Math.max(0, puddles)),
-    reflectionTier: current.reflectionTier,
   });
 };
 

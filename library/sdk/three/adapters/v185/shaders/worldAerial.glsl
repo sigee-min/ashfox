@@ -545,6 +545,7 @@ vAshfoxAerial = vec4(0.0);
 #endif
 
 // @section frag_pars
+uniform bool uAshfoxReceiverPass;
 varying float vAshfoxSkyAccess;
 varying float vAshfoxSkyExposure;
 varying vec3 vAshfoxWetPos;
@@ -554,7 +555,6 @@ uniform float uAshfoxRainIntensity;
 uniform float uAshfoxSurfaceWetness;
 uniform float uAshfoxPuddleCoverage;
 uniform float uAshfoxRippleTime;
-uniform float uAshfoxReflectionTier;
 uniform sampler2D uAshfoxShoreMap;
 uniform vec4 uAshfoxShoreBounds;
 uniform vec4 uAshfoxShoreRange;
@@ -704,11 +704,9 @@ if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreRange.z > 0.5) {
     material.diffuseColor = ashfoxWetAlbedo;
     material.diffuseContribution = ashfoxWetAlbedo * (1.0 - material.metalness);
     material.roughness = clamp(ashfoxWetRough - ashfoxSheen * 0.25, uAshfoxWetTuning.z, 1.0);
-    if (uAshfoxReflectionTier > 0.5) {
-      float ashfoxSpecBoost = clamp(max(ashfoxPuddleMask, ashfoxSheen), 0.0, 1.0);
-      material.specularColor = mix(material.specularColor, vec3(0.06), ashfoxSpecBoost);
-      material.specularColorBlended = mix(material.specularColor, material.diffuseColor, material.metalness);
-    }
+    float ashfoxSpecBoost = clamp(max(ashfoxPuddleMask, ashfoxSheen), 0.0, 1.0);
+    material.specularColor = mix(material.specularColor, vec3(0.06), ashfoxSpecBoost);
+    material.specularColorBlended = mix(material.specularColor, material.diffuseColor, material.metalness);
     if (ashfoxPuddleMask > 0.001) {
       vec3 ashfoxWetViewN = normalize((viewMatrix * vec4(ashfoxWetN, 0.0)).xyz);
       normal = normalize(mix(normal, ashfoxWetViewN, clamp(ashfoxPuddleMask * uAshfoxWetTuning.w, 0.0, 1.0)));
@@ -723,6 +721,9 @@ reflectedLight.indirectDiffuse *= ashfoxSkyAtten;
 reflectedLight.indirectSpecular *= ashfoxSkyAtten;
 
 // @section frag_body
+#ifdef OPAQUE
+  if (uAshfoxReceiverPass) gl_FragColor.a = ashfoxSsrReceiverWeight(material.roughness, (vec4(normal, 0.0) * viewMatrix).y);
+#endif
 #ifdef USE_FOG
   gl_FragColor.rgb = mix(gl_FragColor.rgb, vAshfoxAerial.rgb, vAshfoxAerial.a);
 #endif

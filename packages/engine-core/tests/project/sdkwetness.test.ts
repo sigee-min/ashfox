@@ -11,7 +11,6 @@ import {
 import {
   DEFAULT_WETNESS_STATE,
   WetnessController,
-  reflectionTierIndex,
   weatherRainTarget,
   weatherSnowTarget,
 } from '../../../../library/sdk/spec';
@@ -62,10 +61,6 @@ const CORE_SOURCES = new Map<ShaderCoreModule, string>(
   assert.equal(weatherSnowTarget('snowstorm', 0), 0);
   const nonRain = ['clear', 'snowstorm', 'ashfall'].map((p) => weatherRainTarget(p, 0.7));
   assert.deepEqual(nonRain, [0, 0, 0]);
-  assert.deepEqual(
-    ['off', 'puddle_env', 'ssr'].map((t) => reflectionTierIndex(t as never)),
-    [0, 1, 2],
-  );
 
   const ctrl = new WetnessController();
   assert.deepEqual(ctrl.getState(), DEFAULT_WETNESS_STATE);
@@ -85,11 +80,10 @@ const CORE_SOURCES = new Map<ShaderCoreModule, string>(
     rainIntensity: 9,
     surfaceWetness: -4,
     puddleCoverage: NaN,
-    reflectionTier: 'ssr',
   });
   assert.deepEqual(
-    [cl.rainIntensity, cl.surfaceWetness, cl.puddleCoverage, cl.reflectionTier],
-    [1, 0, drying.puddleCoverage, 'ssr'],
+    [cl.rainIntensity, cl.surfaceWetness, cl.puddleCoverage],
+    [1, 0, drying.puddleCoverage],
   );
 }
 

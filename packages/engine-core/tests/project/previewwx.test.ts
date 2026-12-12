@@ -8,17 +8,15 @@ const accepted = preview('world', {
   weather: 'rain',
   wetness: 0.6,
   rain: 1,
-  reflections: 'puddle_env',
 });
 assert.equal(accepted.weather, 'rain');
 assert.equal(accepted.wetness, 0.6);
 assert.equal(accepted.rain, 1);
-assert.equal(accepted.reflections, 'puddle_env');
 for (const weather of ['clear', 'rain', 'snowstorm', 'ashfall']) {
   assert.equal(preview('world', { weather }).weather, weather);
 }
 for (const reflections of ['off', 'puddle_env', 'ssr']) {
-  assert.equal(preview('world', { reflections }).reflections, reflections);
+  assert.throws(() => preview('world', { reflections }), /Unknown preview field "reflections"/);
 }
 assert.equal(preview('world', { wetness: 0, rain: 0 }).wetness, 0);
 
@@ -27,13 +25,11 @@ for (const kind of ['model', 'structure'] as const) {
     ['weather', 'rain'],
     ['wetness', 0.5],
     ['rain', 0.5],
-    ['reflections', 'ssr'],
   ] as const) {
     assert.throws(() => preview(kind, { [key]: value }), new RegExp(`${key} requires world asset`));
   }
 }
 assert.throws(() => preview('world', { weather: 'hail' }), /Invalid weather "hail"/);
-assert.throws(() => preview('world', { reflections: 'mirror' }), /Invalid reflections "mirror"/);
 assert.throws(() => preview('world', { wetness: 1.01 }), /Preview field wetness out of range/);
 assert.throws(() => preview('world', { rain: -0.1 }), /Preview field rain out of range/);
 assert.throws(() => preview('world', { rain: 'heavy' }), /Preview field rain out of range/);

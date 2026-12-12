@@ -9,7 +9,6 @@ import {
   type AshfoxTerrainSurfaceLayerMeta,
 } from './worldSurface';
 import {
-  ASHFOX_POM_ENABLE_UNIFORM,
   MAX_ASHFOX_EMISSIVE_LAYERS,
   packTerrainEmissiveUniforms,
   sliceAtlasToArrayBuffer,
@@ -226,7 +225,6 @@ export function injectAshfoxTerrainArrayShader(
     uAshfoxTerrainNormArr: { value: bundle.normal ?? bundle.base },
     uAshfoxHasOrmhArr: { value: bundle.ormh ? 1 : 0 },
     uAshfoxHasNormArr: { value: bundle.normal ? 1 : 0 },
-    uAshfoxPomEnable: ASHFOX_POM_ENABLE_UNIFORM,
     uAshfoxPomDepth: { value: depth },
     uAshfoxSunElevation: sunElevation,
     uAshfoxPomFadeStart: { value: waterTuning.pomFadeStartM },

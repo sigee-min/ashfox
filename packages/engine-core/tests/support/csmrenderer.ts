@@ -243,7 +243,8 @@ export function targetBytes(target: THREE.WebGLRenderTarget): number {
     const channels =
       texture.format === THREE.RedFormat ? 1 : texture.format === THREE.RGFormat ? 2 : 4;
     if (channels === 4) assert.equal(texture.format, THREE.RGBAFormat);
-    const perChannel = texture.type === THREE.HalfFloatType ? 2 : 1;
+    const perChannel =
+      texture.type === THREE.FloatType ? 4 : texture.type === THREE.HalfFloatType ? 2 : 1;
     if (perChannel === 1) assert.equal(texture.type, THREE.UnsignedByteType);
     return bytes + channels * perChannel;
   }, 0);

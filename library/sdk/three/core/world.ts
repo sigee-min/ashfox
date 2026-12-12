@@ -1,9 +1,5 @@
 import * as THREE from 'three';
-import {
-  ASHFOX_REFL_DETAIL_LAYER,
-  ASHFOX_WATER_COMPOSITE_LAYER,
-  WORLD_WATER_DEFAULT_SETTINGS,
-} from '../../spec/water';
+import { ASHFOX_WATER_COMPOSITE_LAYER, WORLD_WATER_DEFAULT_SETTINGS } from '../../spec/water';
 import {
   DEFAULT_WETNESS_STATE,
   WETNESS_DYNAMICS,
@@ -63,7 +59,7 @@ import {
   waterMaterialForGeometry,
   extractWaterRippleMap,
 } from './worldWater';
-import { createAshfoxPlanarWaterController, type AshfoxWaterHeightBins } from './worldWaterPlanar';
+import { createAshfoxUnderwaterController, type AshfoxWaterHeightBins } from './worldUnderwater';
 import { bindWorldRootPom } from './worldWaterPom';
 import { createWorldAmbience } from './worldAmbience';
 import type { AmbiencePool } from './soundPool';
@@ -189,8 +185,8 @@ function createWorldHandle(
   let customWaterMat: THREE.Material | null = null;
   const waterTime = new WorldFrameClock();
   const dynamicEntities = new Set<THREE.Object3D>();
-  const planarWater = createAshfoxPlanarWaterController();
-  rollback.push(() => planarWater.dispose(scene));
+  const underwater = createAshfoxUnderwaterController();
+  rollback.push(() => underwater.dispose(scene));
   const activeWaterMats = new Set<THREE.ShaderMaterial>();
   const floraTimeUniform = new WorldFrameClock();
   const floraSunDirUniform = {
@@ -210,13 +206,13 @@ function createWorldHandle(
       activeWaterMats.clear();
       if (
         (customWaterMat as THREE.ShaderMaterial).isShaderMaterial &&
-        (customWaterMat as THREE.ShaderMaterial).uniforms?.uHasPlanarRefl
+        (customWaterMat as THREE.ShaderMaterial).uniforms?.uIsUnderwater
       ) {
         activeWaterMats.add(customWaterMat as THREE.ShaderMaterial);
       }
       registerWaterPostEntries(scene, waterMeshes, activeWaterMats);
       const heightBins = (root.userData as { heightBins?: AshfoxWaterHeightBins }).heightBins;
-      planarWater.refreshMeshes(waterMeshes, manifest.seaLevel, heightBins);
+      underwater.refreshMeshes(waterMeshes, manifest.seaLevel, heightBins);
       return;
     }
     const groups = new Map<
@@ -275,8 +271,8 @@ function createWorldHandle(
     }
     registerWaterPostEntries(scene, waterMeshes, activeWaterMats);
     const heightBins = (root.userData as { heightBins?: AshfoxWaterHeightBins }).heightBins;
-    planarWater.refreshMeshes(waterMeshes, manifest.seaLevel, heightBins);
-    atmosphere?.setShoreGrid(waterMeshes.size > 0 ? planarWater.getWaterGrid() : null);
+    underwater.refreshMeshes(waterMeshes, manifest.seaLevel, heightBins);
+    atmosphere?.setShoreGrid(waterMeshes.size > 0 ? underwater.getWaterGrid() : null);
   };
 
   let activeTime = manifest.worldState?.defaultStage ?? '';
@@ -339,7 +335,6 @@ function createWorldHandle(
     camera?: THREE.Camera,
   ): AshfoxWorldAtmosphere => {
     if (renderer) initRenderer = renderer;
-    if (camera) camera.layers.enable(ASHFOX_REFL_DETAIL_LAYER);
     if (!atmosphere) {
       atmosphere = createAshfoxWorldAtmosphere(scene, renderer, {
         quality,
@@ -347,7 +342,7 @@ function createWorldHandle(
       });
       atmosphere.attach(root, camera);
       atmosphere.setEnabled(true);
-      atmosphere.setShoreGrid(waterMeshes.size > 0 ? planarWater.getWaterGrid() : null);
+      atmosphere.setShoreGrid(waterMeshes.size > 0 ? underwater.getWaterGrid() : null);
       for (const entity of dynamicEntities) {
         prepareDynamicEntityWetExposure(entity);
         atmosphere.prepareRoot(entity);
@@ -384,14 +379,13 @@ function createWorldHandle(
   const beforeRenderHook = (r: THREE.WebGLRenderer, s: THREE.Scene, c: THREE.Camera): void => {
     if (disposed) return;
     lighting.renderPointShadows(r, s, c);
-    const uw = planarWater.updateUnderwater(s, c, activeWaterMats, underwaterClarity);
+    const uw = underwater.updateUnderwater(s, c, activeWaterMats, underwaterClarity);
     const ud = s.userData as {
       __ashfoxUnderwater?: number;
       __ashfoxUnderwaterTime?: number;
     };
     ud.__ashfoxUnderwater = uw;
     ud.__ashfoxUnderwaterTime = waterTime.value;
-    planarWater.renderReflection(r, s, c, activeWaterMats, waterMeshes);
   };
   const sceneUd = scene.userData as {
     __ashfoxBeforeRender?: Array<(r: THREE.WebGLRenderer, s: THREE.Scene, c: THREE.Camera) => void>;
@@ -425,7 +419,7 @@ function createWorldHandle(
     scene,
     root,
     waterMeshes,
-    planarWater,
+    underwater,
     floraTimeUniform,
     floraSunDirUniform,
     floraClones,
@@ -582,7 +576,7 @@ function createWorldHandle(
     update(dt, camera) {
       if (disposed) return;
       updateWater(dt);
-      const uw = planarWater.updateUnderwater(scene, camera, activeWaterMats, underwaterClarity);
+      const uw = underwater.updateUnderwater(scene, camera, activeWaterMats, underwaterClarity);
       const ud = scene.userData as { __ashfoxUnderwater?: number };
       ud.__ashfoxUnderwater = uw;
       if (camera) {
@@ -690,7 +684,7 @@ function createWorldHandle(
         const idx = hooks.indexOf(beforeRenderHook);
         if (idx >= 0) hooks.splice(idx, 1);
       }
-      planarWater.dispose(scene);
+      underwater.dispose(scene);
       unregisterWaterPostEntries(scene, waterMeshes, activeWaterMats);
       activeWaterMats.clear();
       const arrCache = (root.userData as { __ashfoxArrCache?: Map<string, THREE.Texture> })
@@ -742,7 +736,6 @@ function createWorldHandle(
   try {
     parent.add(root);
     lighting.attachPointShadows(scene);
-    (worldOpts?.camera ?? runtimeCamera)?.layers.enable(ASHFOX_REFL_DETAIL_LAYER);
     bindWorldRootPom(root, root, { quality, sunElevation });
     bindChunkWaterMeshes(horizon, waterMeshes, null, adoptExportedConfig);
     syncWaterBinding();

@@ -2,19 +2,13 @@ import { assertForegroundDifference, captureViews, withWeatherWorld } from './su
 
 const runTests = (): Promise<void> =>
   withWeatherWorld(async (worldPath) => {
-    // The dry frame also supplies the opaque-terrain mask for both comparisons.
-    const [dry, wet, off] = await captureViews(worldPath, [
-      'clear_transparent',
-      'wet_view',
-      'wet_off',
-    ]);
+    const [dry, wet] = await captureViews(worldPath, ['clear_transparent', 'wet_view']);
     assertForegroundDifference(dry, wet, dry, 'dry vs wet');
-    assertForegroundDifference(off, wet, dry, 'reflections only: off vs puddle_env');
   });
 
 runTests()
   .then(() => {
-    console.log('world weather wetness and reflections capture test ok');
+    console.log('world weather wetness capture test ok');
   })
   .catch((error) => {
     console.error(error);

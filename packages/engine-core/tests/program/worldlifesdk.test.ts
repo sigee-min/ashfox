@@ -23,7 +23,6 @@ const testObservationLife = (): void => {
     weather: 'clear',
     rain: 0,
     wetness: 0,
-    reflections: 'off',
   });
   const weather = WORLD_WEATHER_PRESETS[look.weather];
   const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 100);

@@ -1,6 +1,6 @@
 import type { AtmoTuningSpec } from './atmo.ts';
 import type { ResolvedWater } from './worldManifest.ts';
-import type { AshfoxReflectionTier, AshfoxWetnessState } from './wetness.ts';
+import type { AshfoxWetnessState } from './wetness.ts';
 
 /** Shader dialects the shader-core emitter can target. */
 export type AshfoxShaderDialect = 'glsl' | 'gdshader' | 'hlsl' | 'wgsl';
@@ -11,7 +11,6 @@ export type AshfoxUniformValue = number | readonly number[];
 /** Minimal engine renderer surface the Layer 2 engine adapters implement. */
 export interface AshfoxRendererAdapter {
   readonly dialect: AshfoxShaderDialect;
-  readonly maxReflectionTier: AshfoxReflectionTier;
   setGlobalUniform(name: string, value: AshfoxUniformValue): void;
 }
 

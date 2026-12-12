@@ -1,13 +1,8 @@
 import * as THREE from 'three';
 import type { LookQualityTier } from '../../spec/look';
-import {
-  ASHFOX_REFL_DETAIL_LAYER,
-  ASHFOX_WATER_COMPOSITE_LAYER,
-  WORLD_WATER_DEFAULT_SETTINGS,
-} from '../../spec/water';
+import { ASHFOX_WATER_COMPOSITE_LAYER, WORLD_WATER_DEFAULT_SETTINGS } from '../../spec/water';
 import type { ResolvedWater, WorldManifestWire } from '../../spec/worldManifest';
 import {
-  assignLoaderReflectionLayers,
   isWorldWaterMesh,
   readMeshWaterConfig,
   registerWaterPostEntries,
@@ -21,10 +16,10 @@ import {
   createAshfoxWaterMaterial,
 } from './worldWater';
 import {
-  createAshfoxPlanarWaterController,
-  type AshfoxPlanarWaterController,
+  createAshfoxUnderwaterController,
+  type AshfoxUnderwaterController,
   type AshfoxWaterHeightBinsInput,
-} from './worldWaterPlanar';
+} from './worldUnderwater';
 
 type BeforeRenderHook = (
   renderer: THREE.WebGLRenderer,
@@ -39,8 +34,7 @@ export interface AshfoxMountedWorldWater {
       readonly envMap?: THREE.Texture | null;
     },
   ): void;
-  renderReflection(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): void;
-  invalidateReflection(): void;
+  prepareCamera(scene: THREE.Scene, camera: THREE.Camera): void;
   dispose(): void;
 }
 
@@ -60,7 +54,7 @@ interface WaterMountState {
   readonly meshes: Set<THREE.Mesh>;
   readonly mats: Set<THREE.ShaderMaterial>;
   readonly bodyMats: Map<number, WaterBodyMatPair>;
-  readonly planar: AshfoxPlanarWaterController;
+  readonly underwater: AshfoxUnderwaterController;
   readonly seaLevel: number;
   readonly waterBodies: readonly ResolvedWater[] | undefined;
   readonly quality: LookQualityTier | undefined;
@@ -222,7 +216,7 @@ function mountStreamedWaterChunk(
   if (found.length === 0) return;
   s.exportedWater ??= found.find((f) => f.exportedWater)?.exportedWater;
   bindCollectedWaterMeshes(s, found);
-  s.planar.refreshMeshes(
+  s.underwater.refreshMeshes(
     s.meshes,
     s.seaLevel,
     (s.root?.userData as WaterRootUserData | undefined)?.heightBins ?? s.heightBins,
@@ -231,12 +225,11 @@ function mountStreamedWaterChunk(
   else s.hookScene = syncMountScene(s.hookScene, s.root, runBeforeRender, s.meshes, s.mats);
 }
 
-/** Mounts AAA WorldWaterShader onto `*_water` meshes with planar reflections and Snell/Rayleigh optics. */
+/** Mounts AAA WorldWaterShader onto `*_water` meshes with Snell/Rayleigh optics. */
 export function mountAshfoxWorldWater(
   root?: THREE.Object3D,
   opts?: { readonly quality?: LookQualityTier },
 ): AshfoxMountedWorldWater {
-  if (root) assignLoaderReflectionLayers(root);
   const meshes = new Set<THREE.Mesh>();
   const found = collectWaterMeshes(root);
   const mats = new Set<THREE.ShaderMaterial>();
@@ -249,7 +242,7 @@ export function mountAshfoxWorldWater(
     meshes,
     mats,
     bodyMats,
-    planar: createAshfoxPlanarWaterController(),
+    underwater: createAshfoxUnderwaterController(),
     seaLevel: udRoot?.worldMeta?.seaLevel ?? 0,
     waterBodies,
     quality: opts?.quality,
@@ -262,20 +255,20 @@ export function mountAshfoxWorldWater(
     lastEnv: undefined,
   };
   if (found.length > 0) bindCollectedWaterMeshes(s, found);
-  s.planar.refreshMeshes(s.meshes, s.seaLevel, s.heightBins);
-  const runBeforeRender: BeforeRenderHook = (renderer, scene, camera) => {
+  s.underwater.refreshMeshes(s.meshes, s.seaLevel, s.heightBins);
+  const prepareCamera: AshfoxMountedWorldWater['prepareCamera'] = (scene, camera) => {
     if (s.disposed) return;
-    camera.layers.enable(ASHFOX_REFL_DETAIL_LAYER);
     if (s.mats.size === 0) return;
     const uwClarity =
       s.waterBodies?.[0]?.underwaterClarity ??
       s.exportedWater?.underwaterClarity ??
       WORLD_WATER_DEFAULT_SETTINGS.underwaterClarity;
     const ud = scene.userData as { __ashfoxUnderwater?: number; __ashfoxUnderwaterTime?: number };
-    ud.__ashfoxUnderwater = s.planar.updateUnderwater(scene, camera, s.mats, uwClarity);
+    ud.__ashfoxUnderwater = s.underwater.updateUnderwater(scene, camera, s.mats, uwClarity);
     ud.__ashfoxUnderwaterTime = s.elapsed;
-    s.planar.renderReflection(renderer, scene, camera, s.mats, s.meshes);
   };
+  const runBeforeRender: BeforeRenderHook = (_renderer, scene, camera) =>
+    prepareCamera(scene, camera);
   const mountChunk = (chunkRoot: THREE.Object3D) =>
     mountStreamedWaterChunk(s, chunkRoot, runBeforeRender);
   if (udRoot) udRoot.__ashfoxWaterMountChunk = mountChunk;
@@ -291,15 +284,14 @@ export function mountAshfoxWorldWater(
       }
       s.hookScene = syncMountScene(s.hookScene, s.root, runBeforeRender, s.meshes, s.mats);
     },
-    renderReflection: (renderer, scene, camera) => runBeforeRender(renderer, scene, camera),
-    invalidateReflection: () => s.planar.invalidateReflection(),
+    prepareCamera,
     dispose() {
       if (s.disposed) return;
       s.disposed = true;
       if (udRoot?.__ashfoxWaterMountChunk === mountChunk) delete udRoot.__ashfoxWaterMountChunk;
       unregisterSceneHook(s.hookScene, runBeforeRender);
       unregisterWaterPostEntries(s.hookScene, s.meshes, s.mats);
-      if (s.hookScene) s.planar.dispose(s.hookScene);
+      if (s.hookScene) s.underwater.dispose(s.hookScene);
       s.meshes.clear();
       for (const pair of s.bodyMats.values()) {
         pair.surface.dispose();

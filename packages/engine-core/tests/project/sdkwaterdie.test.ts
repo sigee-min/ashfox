@@ -267,8 +267,6 @@ const run = async (): Promise<void> => {
   ] as const) {
     for (const val of [
       WORLD_WATER_TUNING.contactFoamDepthM,
-      WORLD_WATER_TUNING.planarValidMinM,
-      WORLD_WATER_TUNING.planarValidMaxM,
       WORLD_WATER_TUNING.bloomSafeMaxLum,
       WORLD_WATER_TUNING.rapidsSlopeMin,
       WORLD_WATER_TUNING.rapidsFlowMin,

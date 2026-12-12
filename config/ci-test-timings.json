@@ -536,6 +536,7 @@
       "packages/engine-core/tests/project/worldlookibl.test.ts": 80,
       "packages/engine-core/tests/project/worldperf5x.test.ts": 347,
       "packages/engine-core/tests/project/worldpostfx.test.ts": 291,
+      "packages/engine-core/tests/project/worldssr.test.ts": 120,
       "packages/engine-core/tests/project/worldweatherfix.test.ts": 150,
       "packages/engine-core/tests/project/worldweatherr3.test.ts": 150,
       "packages/engine-core/tests/project/worldweathervfx.test.ts": 150,

@@ -32,10 +32,7 @@ world weather_probe {
     sea_level = -40;
     hydrology { rivers = 0; lakes = false; }
   }
-  ${perspective('wet_view', `${WET_LOOK} background = transparent; reflections = puddle_env;`)}
-  ${perspective('wet_off', `${WET_LOOK} background = transparent; reflections = off;`)}
-  ${perspective('wet_ssr', `${WET_LOOK} reflections = ssr;`)}
-  ${perspective('dry_puddle', `${DRY_LOOK} reflections = puddle_env;`)}
+  ${perspective('wet_view', `${WET_LOOK} background = transparent;`)}
   ${perspective('clear_transparent', `${TRANSPARENT_DRY} weather = clear;`)}
   ${perspective('snow_transparent', `${TRANSPARENT_DRY} weather = snowstorm;`)}
   preview top_rain {

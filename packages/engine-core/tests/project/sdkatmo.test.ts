@@ -79,7 +79,7 @@ const run = async (): Promise<void> => {
   );
   const gdAtmo = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
   assert.ok(gdAtmo.includes(String(LOOK_QUALITY_TIERS.balanced.csmMaxFar)));
-  assert.ok(gdAtmo.includes(String(WORLD_WATER_TUNING.reflMaxResolutionPx)));
+  assert.ok(gdAtmo.includes('ASHFOX_REFL_MAX_RES_PX: int = 512'));
   assert.ok(csRuntime.includes(`${LOOK_QUALITY_TIERS.balanced.csmMaxFar}f`));
   assert.ok(csRuntime.includes(String(WORLD_WATER_TUNING.pomMidTierMaxM)));
 

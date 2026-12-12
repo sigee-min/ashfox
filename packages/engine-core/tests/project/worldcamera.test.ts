@@ -11,7 +11,6 @@ import {
   POINT_SHADOW_FACE_COUNT,
   POINT_SHADOW_MAP_SIZE,
 } from '../../../../library/sdk/spec/pointShadows';
-import { WORLD_WATER_TUNING } from '../../../../library/sdk/spec/water';
 import { createAshfoxWorldPost } from '../../../../library/sdk/three/adapters/v185';
 import { mockRenderer, targetBytes } from '../support/csmrenderer';
 import { evaluateKernel } from '../support/glslkernel';
@@ -94,6 +93,7 @@ function postFixture(quality: LookQualityTier, width: number, height: number, ma
     name: string;
     target: THREE.WebGLRenderTarget | null;
     input?: unknown;
+    reflection?: THREE.Texture;
     bias?: number;
     meter?: number[];
     tile?: number;
@@ -111,6 +111,7 @@ function postFixture(quality: LookQualityTier, width: number, height: number, ma
         uniforms?.tPreviousEv?.value ??
         uniforms?.tQuarterBloom?.value ??
         uniforms?.tAdaptedExposure?.value,
+      reflection: uniforms?.tReflection?.value,
       bias: uniforms?.uExposureBias?.value,
       meter: uniforms?.uMeterSize?.value.toArray(),
       tile: material?.defines.ASHFOX_METER_TILE,
@@ -157,7 +158,7 @@ function reservedBytes(tier: LookQualitySpec, source: THREE.WebGLRenderTarget): 
   const cascades = tier.csmCascades * tier.csmMapSize ** 2;
   const pointShadowFaces = tier.shadowedPointLights * 2 * POINT_SHADOW_FACE_COUNT;
   const shadows = 8 * (cascades + pointShadowFaces * POINT_SHADOW_MAP_SIZE ** 2);
-  const water = 12 * (WORLD_WATER_TUNING.reflMaxResolutionPx ** 2 + source.width * source.height);
+  const water = 12 * source.width * source.height;
   return shadows + water + 8 * 768 * 1024;
 }
 
@@ -166,6 +167,8 @@ function assertGraph(quality: LookQualityTier, width: number, height: number): v
   const { draws, post, targets } = postFixture(quality, width, height);
   const graph = [
     'scene',
+    ...Array(tier.ssrHizLevels).fill('AshfoxHiZ'),
+    ...(tier.ssrScale ? ['AshfoxSsr'] : []),
     ...(tier.gtaoScale ? ['AshfoxWorldGtao'] : []),
     ...(tier.dofScale ? ['AshfoxDofFocus', 'AshfoxDofSetup', 'AshfoxDofGather'] : []),
     'AshfoxBloomPrefilter',
@@ -180,6 +183,12 @@ function assertGraph(quality: LookQualityTier, width: number, height: number): v
     [...graph, ...graph],
   );
   const find = (name: string) => draws.find((call) => call.name === name)?.target;
+  const reflection = find('AshfoxSsr')?.texture;
+  for (const draw of draws) {
+    if (['AshfoxDofSetup', 'AshfoxBloomPrefilter', 'AshfoxWorldGradeShader'].includes(draw.name)) {
+      assert.equal(draw.reflection ?? undefined, reflection, draw.name);
+    }
+  }
   const source = find('scene')!;
   const firstMip = find('AshfoxBloomPrefilter')!;
   const meter = find('AshfoxExposureMeter')!;
@@ -214,7 +223,9 @@ function assertGraph(quality: LookQualityTier, width: number, height: number): v
   }
   assert.equal(adaptation[1]?.input, adaptation[0]?.target?.texture);
   const live = [...targets].reduce((sum, target) => sum + targetBytes(target), 0);
-  assert.ok(live + reservedBytes(tier, source) <= tier.postBudgetMiB * 1024 ** 2);
+  const totalMiB = (live + reservedBytes(tier, source)) / 1024 ** 2;
+  console.log(`${quality} ${width}x${height} camera with reserves: ${totalMiB.toFixed(2)} MiB`);
+  assert.ok(totalMiB <= tier.postBudgetMiB);
   post.dispose();
   assert.equal(targets.size, 0);
 }

@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { WORLD_WEATHER_PRESETS } from '@ashfox/engine-core/exports/worldSdk';
-import { WETNESS_TUNING } from '../../../library/sdk/spec/wetness';
 import type {
   AshfoxWorldStateMeta,
   createAshfoxWorldAtmosphere,
@@ -58,74 +57,6 @@ export class ObservationStage {
     return { stageName, windSpeed: weather.windSpeed };
   }
 }
-
-const applyMaterialWetness = (
-  mat: THREE.Material,
-  look: WorldObservationLook,
-  scene: THREE.Scene,
-  seen: Set<THREE.Material>,
-): (() => void) | undefined => {
-  const std = mat as THREE.MeshStandardMaterial;
-  if (
-    !std.isMeshStandardMaterial ||
-    std.blending === THREE.AdditiveBlending ||
-    std.name === 'world_water' ||
-    std.name === 'world_water_cascade' ||
-    seen.has(mat)
-  ) {
-    return;
-  }
-  seen.add(mat);
-  const color = std.color.clone();
-  const roughness = std.roughness;
-  const envMap = std.envMap;
-  const envRotation = std.envMapRotation.clone();
-  const envIntensity = std.envMapIntensity;
-  std.color.multiplyScalar(1 - WETNESS_TUNING.porosityDarkening * look.wetness);
-  std.roughness = Math.max(
-    std.roughness * (1 - WETNESS_TUNING.roughnessDrop * look.wetness),
-    WETNESS_TUNING.minWetRoughness,
-  );
-  // Three uses scene.environmentIntensity for inherited maps. Bind the atmosphere's
-  // borrowed PMREM explicitly so this wet material's intensity drives the actual shader.
-  const hadEnv = Boolean(envMap || scene.environment);
-  if (!std.envMap) {
-    std.envMap = scene.environment;
-    std.envMapRotation.copy(scene.environmentRotation);
-    std.envMapIntensity = scene.environmentIntensity;
-  }
-  const wetEnvironmentScale = look.reflections === 'off' ? -1 : 1.25;
-  std.envMapIntensity *= 1 + wetEnvironmentScale * look.wetness;
-  const envChanged = hadEnv !== Boolean(std.envMap || scene.environment);
-  if (envChanged) std.needsUpdate = true;
-  return () => {
-    std.color.copy(color);
-    std.roughness = roughness;
-    std.envMap = envMap;
-    std.envMapRotation.copy(envRotation);
-    std.envMapIntensity = envIntensity;
-    if (envChanged) std.needsUpdate = true;
-  };
-};
-
-export const applyWorldObservationWetness = (
-  root: THREE.Object3D,
-  look: WorldObservationLook,
-  scene: THREE.Scene,
-): (() => void) => {
-  const restore: (() => void)[] = [];
-  if (look.wetness <= 0) return () => {};
-  const seen = new Set<THREE.Material>();
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-      const reset = mat && applyMaterialWetness(mat, look, scene, seen);
-      if (reset) restore.push(reset);
-    }
-  });
-  return () => restore.forEach((reset) => reset());
-};
 
 const hashUnit = (seed: number): number => {
   const x = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b);

@@ -6,9 +6,10 @@ import {
   type WaterTuningSpec,
 } from '../../spec/water';
 import { LOOK_QUALITY_TIERS, type LookQualityTier, type LookQualitySpec } from '../../spec/look';
+import { setReceiverPass } from './worldSsr';
+import { getActiveWorldPostLook } from './worldAtmo';
 import { threeAdapter } from './adapter';
 import { fitWorldPostSize, WorldPostEffects } from './worldPostFx';
-import { getActiveWorldPostLook } from './worldAtmo';
 import type { AshfoxWorldPost } from './worldTypes';
 
 export interface AshfoxWorldPostOptions {
@@ -138,7 +139,15 @@ function renderWorldScene(
   camera.layers.disable(WATER_COMPOSITE_LAYER);
   renderer.setRenderTarget(target);
   renderer.autoClear = true;
-  renderer.render(scene, camera);
+  const pass = getActiveWorldPostLook(scene)?.receiverPass;
+  setReceiverPass(scene, true);
+  if (pass) pass.value = true;
+  try {
+    renderer.render(scene, camera);
+  } finally {
+    setReceiverPass(scene, false);
+    if (pass) pass.value = false;
+  }
 }
 
 export function createAshfoxWorldPost(
@@ -158,7 +167,7 @@ export function createAshfoxWorldPost(
 
 class WorldPostPass implements AshfoxWorldPost {
   private readonly quality: LookQualitySpec;
-  private readonly water: WaterTuningSpec;
+
   private readonly effects: WorldPostEffects;
   private sceneRT: THREE.WebGLRenderTarget | null = null;
   private waterRT: THREE.WebGLRenderTarget | null = null;
@@ -175,8 +184,8 @@ class WorldPostPass implements AshfoxWorldPost {
     private readonly options?: AshfoxWorldPostOptions,
   ) {
     this.quality = LOOK_QUALITY_TIERS[options?.quality ?? 'balanced'];
-    this.water = options?.waterTuning ?? WORLD_WATER_TUNING;
-    this.effects = new WorldPostEffects(renderer, this.quality, this.water);
+    const water = options?.waterTuning ?? WORLD_WATER_TUNING;
+    this.effects = new WorldPostEffects(renderer, this.quality, water);
   }
 
   private ensureSceneRT(w: number, h: number): THREE.WebGLRenderTarget {
@@ -209,9 +218,12 @@ class WorldPostPass implements AshfoxWorldPost {
     const prevBg = scene.background;
     const depthWrites = Array.from(
       reg.mats,
-      (material) => [material, material.depthWrite] as const,
+      (material) => [material, material.depthWrite, material.blending] as const,
     );
-    for (const [material] of depthWrites) material.depthWrite = true;
+    for (const [material] of depthWrites) {
+      material.depthWrite = true;
+      material.blending = THREE.NoBlending;
+    }
     const shadowMap = renderer.shadowMap;
     const prevShadowAuto = shadowMap?.autoUpdate;
     scene.background = null;
@@ -227,7 +239,10 @@ class WorldPostPass implements AshfoxWorldPost {
     } finally {
       if (shadowMap && prevShadowAuto !== undefined) shadowMap.autoUpdate = prevShadowAuto;
       scene.background = prevBg;
-      for (const [material, depthWrite] of depthWrites) material.depthWrite = depthWrite;
+      for (const [material, depthWrite, blending] of depthWrites) {
+        material.depthWrite = depthWrite;
+        material.blending = blending;
+      }
     }
     return target;
   }
@@ -240,7 +255,6 @@ class WorldPostPass implements AshfoxWorldPost {
       Math.max(1, size.x * pr),
       Math.max(1, size.y * pr),
       this.quality,
-      this.water,
       renderer.capabilities?.maxTextureSize ?? Infinity,
       size,
       intent,
@@ -275,6 +289,7 @@ class WorldPostPass implements AshfoxWorldPost {
       const composite = waterVisible && reg ? this.renderWaterPass(reg, camera, target) : target;
       camera.layers.mask = prevCamMask;
       this.effects.render(
+        scene,
         look,
         composite,
         camera,

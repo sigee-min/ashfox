@@ -1,3 +1,4 @@
+import { bindReceiverMask } from './worldSsr';
 import * as THREE from 'three';
 import {
   WORLD_AMBIENT_TUNING,
@@ -445,6 +446,7 @@ function createParticleBucket(
     depthTest: true,
     blending: isAdditive ? THREE.AdditiveBlending : THREE.NormalBlending,
   });
+  bindReceiverMask(material);
   material.uniforms.uTime = uniforms.time;
   material.uniforms.uStage = uniforms.stage;
   material.uniforms.uWind = uniforms.wind;

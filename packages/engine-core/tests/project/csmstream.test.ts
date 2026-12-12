@@ -7,7 +7,6 @@ import {
   createAshfoxRuntime,
   createAshfoxWorldAtmosphere,
   createAshfoxWorldPost,
-  createAshfoxPlanarWaterController,
   createWorldLighting,
 } from '../../../../library/sdk/three/adapters/v185';
 import type { ThreeCsm } from '../../../../library/sdk/three/core/adapter';
@@ -355,10 +354,6 @@ function assertTierMemoryAndDraws(): void {
             uSceneColorMap: { value: null },
             uSceneDepthMap: { value: null },
             uHasSceneDepth: { value: 0 },
-            uPlanarReflMap: { value: null },
-            uHasPlanarRefl: { value: 0 },
-            uReflMatrix: { value: new THREE.Matrix4() },
-            uWaterY: { value: 0 },
           },
         }),
       );
@@ -367,8 +362,6 @@ function assertTierMemoryAndDraws(): void {
       const meshes = new Set([water]);
       const mats = new Set([water.material]);
       scene.userData.__ashfoxWaterPostRegistry = { meshes, mats };
-      const planar = createAshfoxPlanarWaterController();
-      planar.refreshMeshes(meshes, 0);
       const { renderer, targets, draws, cubeClears, depthBlits, pointDraws } = mockRenderer(
         scene,
         width!,
@@ -394,7 +387,6 @@ function assertTierMemoryAndDraws(): void {
         assert.equal(cubeClears.length, 6 * spec.shadowedPointLights + faceBudget);
         assert.equal(depthBlits.length, faceBudget);
         assert.equal(pointDraws(), casters.length * faceBudget);
-        planar.renderReflection(renderer, scene, camera, mats, meshes);
         post.setEnabled(true);
         assert.equal(post.render(camera), true);
         // #806 adds one reduced-resolution integration draw on tiers with volumetrics.
@@ -403,17 +395,26 @@ function assertTierMemoryAndDraws(): void {
           1 +
           2 * Number(spec.gtaoScale > 0) +
           Number(spec.volumetricScale > 0);
+        const ssrDraws =
+          [...targets].filter(
+            (rt) => rt.texture.format === THREE.RedFormat && rt.texture.type === THREE.FloatType,
+          ).length + (spec.ssrScale ? 1 : 0);
         assert.equal(
-          draws() - bakedDraws - shadowDraws,
-          8 + extraDraws,
-          'full fixture scene, water, reflection and composite',
+          draws() - bakedDraws - shadowDraws - ssrDraws,
+          5 + extraDraws,
+          'full fixture scene, water and composite',
         );
         // main has two CSM cascades and two point-shadow slots. The fixture has
-        // two scene casters, sky, water, reflection and fullscreen composite.
+        // two scene casters, sky, water and fullscreen composite.
         const mainDraws = casters.length * (2 + 6 * 2) + 8 + extraDraws;
-        assert.ok(draws() - bakedDraws <= mainDraws + casters.length * (spec.csmCascades - 2));
+        assert.ok(
+          draws() - bakedDraws - ssrDraws <= mainDraws + casters.length * (spec.csmCascades - 2),
+        );
         const totalBytes = [...targets].reduce((sum, rt) => sum + targetBytes(rt), 0);
-        assert.ok(totalBytes <= budgets[tier] * mib, `${tier} target budget (#686)`);
+        assert.ok(
+          totalBytes <= budgets[tier] * mib,
+          `${tier} target budget (#686): ${totalBytes / mib} MiB`,
+        );
         console.log(
           `${tier} ${width}x${height}: ${(totalBytes / mib).toFixed(2)} MiB, ${draws() - bakedDraws} draws (${shadowDraws} shadow)`,
         );
@@ -459,7 +460,6 @@ function assertTierMemoryAndDraws(): void {
         assert.equal(movedBytes, totalBytes);
       } finally {
         post.dispose();
-        planar.dispose(scene);
         atmo.dispose();
         lighting.dispose();
         for (const obj of [...casters, water]) {
