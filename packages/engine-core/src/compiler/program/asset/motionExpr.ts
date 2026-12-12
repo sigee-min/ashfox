@@ -1,12 +1,10 @@
+import { evalNumber } from './hirValues';
 import { freeze } from '../../../immutable';
 import type { AssetMotionDecl } from '../../../project/program/asset/contract';
 import type { AssetNumberValue } from './value/contract';
 import type { TypedExpressionEntry, TypedMotionExpression } from './contract';
 import type { AssemblyContext, AssemblyState } from './assembly';
-import { compileAndEvaluateHirExpression } from './hirValues';
-
-const exactLess = (left: AssetNumberValue, right: AssetNumberValue): boolean =>
-  left.value.numerator * right.value.denominator < right.value.numerator * left.value.denominator;
+import { exactLess, withinDuration } from './motionValues';
 
 const compileExprTime = (
   expr: AssetMotionDecl['tracks'][number]['keyframes'][number]['time'],
@@ -14,16 +12,8 @@ const compileExprTime = (
   state: AssemblyState,
   context: AssemblyContext,
 ): AssetNumberValue | null => {
-  const tv = compileAndEvaluateHirExpression(
-    expr,
-    'second',
-    new Map(),
-    new Map(),
-    state.path,
-    context.issue,
-  );
-  const sec = tv?.kind === 'number' && tv.type === 'second' ? tv : null;
-  if (sec !== null && (sec.value.numerator < 0n || exactLess(duration, sec))) {
+  const sec = evalNumber(context, state, expr, 'second');
+  if (sec !== null && !withinDuration(sec.value, sec.value, duration.value)) {
     context.issue(
       state.path,
       expr.span,
@@ -43,7 +33,7 @@ const compileExprEntry = (
   const startTime = compileExprTime(entry.startTime, duration, state, context);
   const endTime = entry.endTime ? compileExprTime(entry.endTime, duration, state, context) : null;
   if (startTime === null || (entry.endTime !== null && endTime === null)) return null;
-  if (endTime !== null && !exactLess(startTime, endTime)) {
+  if (endTime !== null && !exactLess(startTime.value, endTime.value)) {
     context.issue(
       state.path,
       entry.span,

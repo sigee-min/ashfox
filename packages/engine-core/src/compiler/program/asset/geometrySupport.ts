@@ -1,3 +1,4 @@
+import { geometryKinds } from './geometryKinds';
 import { freeze } from '../../../immutable';
 import type { SourceSpan } from '../../../project/source/contract';
 import { docsHint, formatDidYouMean } from '../../../project/source/suggest';
@@ -71,14 +72,23 @@ export const report = (
 
 export const propertyMap = (
   node: InstantiatedGeometryNode,
-  allowed: ReadonlySet<string>,
-  required: readonly string[],
   context: Context,
 ): ReadonlyMap<string, PropertyEntry> => {
   const result = new Map<string, PropertyEntry>();
+  if (!Object.hasOwn(geometryKinds, node.kind)) {
+    report(
+      context,
+      node.sourcePath,
+      node.span,
+      'asset.invalid-geometry-scope',
+      `Unknown geometry kind "${node.kind}".`,
+    );
+    return result;
+  }
+  const { fields, required } = geometryKinds[node.kind];
   for (const property of node.properties) {
-    if (!allowed.has(property.name)) {
-      const suggestion = formatDidYouMean(property.name, [...allowed]);
+    if (!Object.hasOwn(fields, property.name)) {
+      const suggestion = formatDidYouMean(property.name, Object.keys(fields));
       report(
         context,
         node.sourcePath,

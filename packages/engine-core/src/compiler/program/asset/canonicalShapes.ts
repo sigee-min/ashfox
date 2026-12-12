@@ -32,8 +32,6 @@ import {
   type SurfacePlan,
 } from './geometrySupport';
 
-const FACE_ALLOWED = new Set(['enabled', 'rotation']);
-
 const lowerFaceRotation = (
   node: InstantiatedGeometryNode,
   properties: ReadonlyMap<string, PropertyEntry>,
@@ -132,9 +130,7 @@ const buildCubeFace = (
 ): CubeFace => {
   const child = faceByDirection.get(direction);
   const childProperties =
-    child === undefined
-      ? new Map<string, PropertyEntry>()
-      : propertyMap(child, FACE_ALLOWED, [], context);
+    child === undefined ? new Map<string, PropertyEntry>() : propertyMap(child, context);
   if (child !== undefined && child.surface !== null) {
     report(
       context,
@@ -219,7 +215,7 @@ export const lowerLocator = (
   context: Context,
 ): SceneNode | null => {
   const node = record.node;
-  const properties = propertyMap(node, new Set(['position', 'rotation', 'visible']), [], context);
+  const properties = propertyMap(node, context);
   if (node.surface !== null || node.children.length > 0) {
     report(
       context,
@@ -248,12 +244,7 @@ const lowerPrivateBone = (
   context: Context,
 ): SceneNode | null => {
   const node = record.node;
-  const properties = propertyMap(
-    node,
-    new Set(['position', 'rotation', 'pivot', 'visible']),
-    [],
-    context,
-  );
+  const properties = propertyMap(node, context);
   if (node.surface !== null) {
     report(
       context,

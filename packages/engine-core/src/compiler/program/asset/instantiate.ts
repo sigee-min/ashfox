@@ -301,11 +301,9 @@ export const instantiateAsset = (hir: TypedAssetHir): AssetInstantiationResult =
     const rawInstances = asset.uses.flatMap((use) => buildInstance(session, use) ?? []);
     const placed = placeConnections(session, asset, rawInstances, bonePlan.world);
     const surfaces = collectSelectedSurfaces(hir, asset);
+    const ir = buildAssetIr(session, asset, rig, skeleton, bonePlan, placed, surfaces);
     if (diagnostics.length > 0) throw new AssetBudgetAbort();
-    return freeze({
-      ok: true,
-      ir: buildAssetIr(session, asset, rig, skeleton, bonePlan, placed, surfaces),
-    });
+    return freeze({ ok: true, ir });
   } catch (error) {
     if (!(error instanceof AssetBudgetAbort)) throw error;
     return freeze({ ok: false, diagnostics: freeze([...diagnostics].sort(compareDiagnostics)) });

@@ -1,3 +1,5 @@
+import * as expressions from '../../../src/compiler/program/asset/value/compile';
+import { observe } from '../../audit/namecapture';
 import assert from 'node:assert/strict';
 import { compileAssetWorkspaceEntry } from '../../../src';
 import { creatureSource } from '../../animation/authorfixture';
@@ -28,6 +30,9 @@ const compileCue = (payload: string) => {
 };
 
 for (const [expression, code] of [
+  ['9007199254740992 + 1', 'asset.value.unsafe-number'],
+  ['-9007199254740992', 'asset.value.unsafe-number'],
+  ['2u * 0.5s', 'asset.value.invalid-operator'],
   ['1u + 2s', 'asset.value.unit-mismatch'],
   ['1 / 0', 'asset.value.division-by-zero'],
   ['[1u, 2u, 3u]', 'asset.invalid-property'],
@@ -45,7 +50,8 @@ for (const [expression, code] of [
 
 const { result } = compileCue(`
   literal = 0.5; fraction = 1 / 2; product = 2 * 3; zero = 0;
-  amount = 2 * 3 + 1; distance = 1u + 2u;
+  modulo = (4u / 2u) % 2; added = (5 % 2) + 1; quotient = (4u / 2u) + 1;
+  remainder = (2 * 3) % 4; amount = 2 * 3 + 1; distance = 1u + 2u;
   nested = 1 / 2 + 1 / 2; negative = -(1 / 2); half = 6u / 2;
   scaled = 0.5 + 1; weight = 50% + 0.25; mixed = (50% + 0.25) + (1 / 8);
   enabled = false; matches = 2 > 1; tag = impact; label = "heavy";
@@ -58,6 +64,10 @@ assert.deepEqual(clip.cues[0]!.payload, {
   literal: 0.5,
   fraction: 0.5,
   product: 6,
+  modulo: 0,
+  added: 2,
+  quotient: 3,
+  remainder: 2,
   amount: 7,
   distance: 3,
   nested: 1,
@@ -87,3 +97,45 @@ assert.ok(empty.ok);
 const emptyCue = Object.values(empty.model.animations)[0]!.cues?.[0];
 assert.ok(emptyCue);
 assert.ok(!Object.hasOwn(emptyCue, 'payload'));
+
+for (const first of ['1', '2', '1 / 0']) {
+  const { source, result } = compileCue(`damage = ${first}; damage = 2; other = 1u + 1s;`);
+  assert.ok(!result.ok);
+  const duplicate = result.diagnostics.find((d) => d.code === 'asset.duplicate-property');
+  assert.equal(duplicate?.source?.start.offset, source.lastIndexOf('damage'));
+  assert.ok(result.diagnostics.some((d) => d.code === 'asset.value.unit-mismatch'));
+  assert.equal(
+    result.diagnostics.some((d) => d.code === 'asset.value.division-by-zero'),
+    first === '1 / 0',
+  );
+}
+
+const fields =
+  'gain.left = 2 * 0.5; gain.right = 0.5 * 2; nested = (0.5 * 50%) / (1 / 2); id = 9007199254740991; distance = 2u * 0.5;';
+const offsets: number[] = [];
+const products = observe(
+  expressions,
+  'compileAssetExpression',
+  (original) =>
+    (...args) => {
+      offsets.push(args[0].span.start.offset);
+      return original(...args);
+    },
+  () => compileCue(fields),
+);
+assert.ok(
+  products.result.ok,
+  products.result.ok ? '' : JSON.stringify(products.result.diagnostics),
+);
+const start = products.source.indexOf(fields);
+assert.equal(
+  offsets.filter((offset) => offset >= start && offset < start + fields.length).length,
+  5,
+);
+assert.deepEqual(Object.values(products.result.model.animations)[0]!.cues?.[0]?.payload, {
+  'gain.left': 1,
+  'gain.right': 1,
+  nested: 0.5,
+  id: Number.MAX_SAFE_INTEGER,
+  distance: 1,
+});

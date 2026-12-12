@@ -1,6 +1,7 @@
 import { freeze } from '../../../../immutable';
 import type { ProgramExpr } from '../../../../project/program/syntax/contract';
 import {
+  assetExactNumber,
   type AssetExpressionCompileResult,
   type AssetExpressionScalarType,
   type AssetExpressionType,
@@ -20,6 +21,7 @@ import { assetScalarInfo, assetVectorInfo, assetVectorType, isAssetExpressionTyp
 import { numberNode, typedCall, typedMember, typedVector } from './typing';
 
 interface CompileState {
+  readonly literalUnit: 'plain' | 'ratio';
   readonly environment: AssetExpressionTypeEnvironment;
   readonly values: Map<ProgramExpr, Map<string, AssetTypedExpression>>;
   readonly failedNodes: Map<ProgramExpr, Set<string>>;
@@ -105,7 +107,11 @@ const expectedVectorScaleChildren = (
 const expectedBinaryChildren = (
   expression: Extract<ProgramExpr, { readonly kind: 'binary' }>,
   expected: AssetExpressionType | undefined,
+  literalUnit: CompileState['literalUnit'],
 ): Expectations => {
+  // A remainder and its operand subtrees still require plain integers.
+  if (literalUnit === 'ratio' && (expression.operator === '%' || expected === 'integer'))
+    return 'integer';
   if (expression.operator === '+' || expression.operator === '-') return expected;
   if (expression.operator === '/') {
     const info = expected === undefined ? null : assetScalarInfo(expected);
@@ -117,6 +123,7 @@ const expectedBinaryChildren = (
 const expectedChildren = (
   expression: ProgramExpr,
   expected: AssetExpressionType | undefined,
+  literalUnit: CompileState['literalUnit'],
 ): Expectations => {
   switch (expression.kind) {
     case 'unary':
@@ -128,7 +135,7 @@ const expectedChildren = (
     case 'call':
       return expectedCallChildren(expression, expected);
     case 'binary':
-      return expectedBinaryChildren(expression, expected);
+      return expectedBinaryChildren(expression, expected, literalUnit);
     default:
       return undefined;
   }
@@ -247,14 +254,27 @@ const compileNameNode = (
   });
 };
 
+const numberExpectation = (
+  current: Extract<ProgramExpr, { kind: 'number' }>,
+  expected: AssetExpressionType | undefined,
+  state: CompileState,
+) => {
+  // Explicit dimensions may cancel in a quotient inside an integer operand.
+  if (state.literalUnit === 'ratio' && expected === 'integer' && current.unit !== 'plain')
+    return undefined;
+  if (expected !== undefined || current.unit !== 'plain') return expected;
+  return state.literalUnit === 'ratio' ? 'ratio' : undefined;
+};
+
 const compileLeafNode = (
   current: ProgramExpr,
   expected: AssetExpressionType | undefined,
   state: CompileState,
 ): boolean => {
   let value: AssetTypedExpression | null;
-  if (current.kind === 'number') value = numberNode(current, expected, state.diagnostics);
-  else if (current.kind === 'boolean') {
+  if (current.kind === 'number') {
+    value = numberNode(current, numberExpectation(current, expected, state), state.diagnostics);
+  } else if (current.kind === 'boolean') {
     value = fitsExpected('bool', expected, current.span, state.diagnostics)
       ? freeze({
           kind: 'boolean',
@@ -354,8 +374,21 @@ const enterCompileNode = (
   state.active.set(current, activeKeys);
   return {
     children: childrenOf(current),
-    expectations: expectedChildren(current, expected),
+    expectations: expectedChildren(current, expected, state.literalUnit),
   };
+};
+
+// Remainder and same-unit division produce integers even in a ratio context.
+// Promote the result with exact multiplication by 100% after checking its operands.
+const promoteInteger = (left: AssetTypedExpression): AssetTypedExpression => {
+  const { span } = left;
+  const right: AssetTypedExpression = freeze({
+    kind: 'number',
+    type: 'ratio',
+    value: assetExactNumber(1n, 1n, 'ratio'),
+    span,
+  });
+  return freeze({ kind: 'binary', type: 'ratio', operator: '*', left, right, span });
 };
 
 const exitCompileNode = (
@@ -381,6 +414,8 @@ const exitCompileNode = (
     state.diagnostics,
   );
   if (value === null) addFailed(state.failedNodes, current, key);
+  else if (state.literalUnit === 'ratio' && expected === undefined && value.type === 'integer')
+    setTyped(state.values, current, expected, promoteInteger(value));
   else setTyped(state.values, current, expected, value);
 };
 
@@ -389,9 +424,11 @@ export const compileAssetExpression = (
   expression: ProgramExpr,
   environment: AssetExpressionTypeEnvironment,
   expected?: AssetExpectedType,
+  literalUnit: 'plain' | 'ratio' = 'plain',
 ): AssetExpressionCompileResult => {
   const state: CompileState = {
     environment,
+    literalUnit,
     values: new Map(),
     failedNodes: new Map(),
     active: new Map(),
