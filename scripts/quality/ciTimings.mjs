@@ -132,7 +132,7 @@ export const fixtureLines = (record) =>
         `wait ${seconds(f.waitMs)}, load ${seconds(f.loadMs)} of ${seconds(record.units[unit] ?? 0)}`,
     );
 
-export const shardLoads = (records, jobs) => {
+const shardLoads = (records, jobs) => {
   const groups = Map.groupBy(records, ({ slot }) => /^tests-(\d+)-/.exec(slot)?.[1]);
   return [...groups]
     .map(([shard, phases]) => {
