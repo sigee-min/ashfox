@@ -1,3 +1,4 @@
+import { ASSET_BUDGET } from './budgets';
 import type { SourceSpan } from '../../../project/source/contract';
 import { freeze } from '../../../immutable';
 import type { Vec3 } from '../../../model/identity';
@@ -13,8 +14,6 @@ import { toAssetCanonicalNumber } from './value/evaluate';
 import type { InstantiatedMotionKey } from './ir';
 
 export const MAX_SAFE = Number.MAX_SAFE_INTEGER;
-const MAX_MOTION_FPS = 240;
-export const MAX_MOTION_FRAMES = 300;
 
 type CanonicalBoundary = Readonly<{ minimum: number; maximum: number; integral: boolean }>;
 
@@ -32,7 +31,7 @@ export const INTEGER_BOUNDARY: CanonicalBoundary = Object.freeze({
 
 export const MOTION_FPS_BOUNDARY: CanonicalBoundary = Object.freeze({
   minimum: 1,
-  maximum: MAX_MOTION_FPS,
+  maximum: ASSET_BUDGET.motionFps,
   integral: true,
 });
 
@@ -79,7 +78,8 @@ export const addIssue = (
   code: string,
   message: string,
 ): void => {
-  if (diagnostics.length < 256) diagnostics.push(diagnostic(location, code, message));
+  if (diagnostics.length < ASSET_BUDGET.diagnostics)
+    diagnostics.push(diagnostic(location, code, message));
 };
 
 const isExactUnitNumber = (

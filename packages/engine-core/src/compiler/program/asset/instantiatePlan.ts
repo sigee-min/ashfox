@@ -13,7 +13,7 @@ import {
   type TypedSkeleton,
   type TypedWaveBinding,
 } from './contract';
-import { AssetBudgetAbort } from './budgets';
+import { ASSET_BUDGET, AssetBudgetAbort } from './budgets';
 import { composeAssetFrames, connectAssetFrames, type AssetExactFrame } from './frame';
 import {
   type AssetBudgetDimension,
@@ -44,7 +44,7 @@ export const INSTANTIATION_LIMITS: Readonly<Record<AssetBudgetDimension, number>
   nodes: 16384,
   faces: 65536,
   motionKeys: 65536,
-  diagnostics: 256,
+  diagnostics: ASSET_BUDGET.diagnostics,
 });
 
 export class InstantiationLedger {

@@ -24,7 +24,7 @@ import type {
 import { buildMotionExpressions as buildExpressions } from './motionExpr';
 import type { AssemblyContext, AssemblyEntry, AssemblyState } from './assembly';
 import { compileAndEvaluateHirExpression } from './hirValues';
-import { ASSET_BUDGET } from './budgets';
+import { ASSET_BUDGET, withinFrameBudget } from './budgets';
 import {
   buildLayers,
   buildMotionIks,
@@ -123,10 +123,6 @@ const positiveScale = (
   value: AssetUnitVectorValue | AssetDegreeVectorValue | AssetRatioVectorValue,
 ): boolean =>
   value.type === 'vec3<ratio>' && value.values.every((component) => component.value.numerator > 0n);
-
-const withinFrameBudget = (duration: AssetNumberValue, fps: AssetNumberValue): boolean =>
-  duration.value.numerator * fps.value.numerator <=
-  BigInt(ASSET_BUDGET.motionFrames) * duration.value.denominator * fps.value.denominator;
 
 const validateKeyframeOrder = (
   context: AssemblyContext,
@@ -306,12 +302,16 @@ const validateMotionScalars = (
       'Motion duration must be positive.',
     );
   }
-  if (!positive(fps) || fps.value.denominator !== 1n || fps.value.numerator > 240n) {
+  if (
+    !positive(fps) ||
+    fps.value.denominator !== 1n ||
+    fps.value.numerator > BigInt(ASSET_BUDGET.motionFps)
+  ) {
     context.issue(
       state.path,
       declaration.span,
       'asset.invalid-motion-fps',
-      'Motion fps must be an integer from 1 through 240.',
+      `Motion fps must be an integer from 1 through ${ASSET_BUDGET.motionFps}.`,
     );
   }
   if (restRelative?.value !== true) {
@@ -344,7 +344,7 @@ const validateMotionHeader = (
   validateMotionScalars(context, state, declaration, duration, fps, restRelative);
   const loop = readMotionLoop(context, state, declaration, fields);
   if (duration === null || fps === null || restRelative === null || loop === null) return null;
-  if (!withinFrameBudget(duration, fps)) {
+  if (!withinFrameBudget(duration.value, fps.value)) {
     context.issue(
       state.path,
       fields.get('duration')?.span ?? declaration.span,
