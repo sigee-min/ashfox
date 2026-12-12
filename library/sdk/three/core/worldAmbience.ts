@@ -46,22 +46,23 @@ function ambienceReverb(
   };
 }
 
+type AmbienceBus = { filter: BiquadFilterNode; gain: GainNode; cutoff: number; ir?: string };
+
 function ambienceBuses(
   listener: THREE.AudioListener,
   wire: WorldAmbienceWire,
   clips: AmbienceClips,
 ) {
   const context = listener.context;
-  const buses = new Map<
-    number,
-    { filter: BiquadFilterNode; gain: GainNode; cutoff: number; ir?: string }
-  >();
+  const buses = new Map<number, AmbienceBus>();
   const reverbs = new Map<string, ConvolverNode>();
   const connectRoom = ambienceReverb(listener, wire, clips, reverbs);
-  function input({ bus, occlusion }: AmbienceChoice) {
-    const { lowPassHz } = occlusion;
+  let room = -1;
+  function input(bus: number) {
     let entry = buses.get(bus);
     if (!entry) {
+      const occlusion = ambienceBusOcclusion(wire, room, bus);
+      const { lowPassHz } = occlusion;
       const filter = context.createBiquadFilter();
       filter.type = 'lowpass';
       filter.frequency.value = lowPassHz;
@@ -93,7 +94,9 @@ function ambienceBuses(
       reverbs.delete(id);
     }
   }
-  function transition(room: number) {
+  function transition(current: number) {
+    if (current === room) return;
+    room = current;
     for (const [bus, entry] of buses) {
       const { gain, lowPassHz } = ambienceBusOcclusion(wire, room, bus);
       if (entry.cutoff === lowPassHz) continue;
@@ -175,7 +178,7 @@ function ambienceVoices(
     const { key, layer } = choice.track;
     let v = voices.get(key);
     if (!v) {
-      const input = buses.input(choice);
+      const input = buses.input(choice.bus);
       const clip = clips.get(layer.sound)!;
       v = { ...pool.start(clip, input, !layer.intervalS), choice, end: Infinity };
       voices.set(key, v);
@@ -226,7 +229,6 @@ export async function createWorldAmbience(
   const { listener } = pool;
   const position = new THREE.Vector3();
   let attached: THREE.Camera | undefined;
-  let room = -1;
   let next = 0;
   function update(camera: THREE.Camera | undefined, stage: string, rain: number, wind: number) {
     if (
@@ -240,11 +242,7 @@ export async function createWorldAmbience(
     listener.getWorldPosition(position);
     const point: AmbienceVec3 = [position.x, position.y, position.z];
     const now = listener.context.currentTime;
-    const current = rank.roomAt(point);
-    if (current !== room) {
-      room = current;
-      voices.transition(room);
-    }
+    voices.transition(rank.roomAt(point));
     voices.advance(now);
     if (now >= next) {
       next = (now - next >= 1 / 4 ? now : next) + 1 / 4;

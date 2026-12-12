@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import vectors from '../../../../library/sdk/spec/ambience.vectors.json';
 import {
   WORLD_AMBIENCE_TUNING,
+  outdoorBedOcclusion,
   ambienceVoicePriority,
   type WorldAmbienceWire,
   type AmbienceVec3,
@@ -211,6 +212,9 @@ function gainEnvelope(times: number[]) {
   }
   return {
     at,
+    set value(value: number) {
+      from = to = value;
+    },
     cancelAndHoldAtTime(t: number) {
       from = to = at(t);
       start = end = t;
@@ -236,13 +240,21 @@ function fakePool() {
   let peak = 0;
   const node = () => ({ connect() {}, disconnect() {} });
   const param = () => gainEnvelope(times);
+  const busGains: typeof gains = [];
+  const frequencies: typeof gains = [];
   const context = {
     currentTime: 0,
     createBiquadFilter() {
       filters++;
-      return { ...node(), frequency: param(), Q: {} };
+      const frequency = param();
+      frequencies.push(frequency);
+      return { ...node(), frequency, Q: {} };
     },
-    createGain: () => ({ ...node(), gain: param() }),
+    createGain() {
+      const gain = param();
+      busGains.push(gain);
+      return { ...node(), gain };
+    },
     createConvolver() {
       reverbs++;
       return node();
@@ -269,6 +281,8 @@ function fakePool() {
     context,
     times,
     gains,
+    busGains,
+    frequencies,
     peak: () => peak,
     stats: () => ({ active, filters, reverbs }),
   };
@@ -343,6 +357,39 @@ async function stageHandoff() {
   player.dispose();
 }
 
+async function deferredBed() {
+  const { pool, context, busGains, frequencies, stats } = fakePool();
+  const camera = new THREE.PerspectiveCamera();
+  const limit = LOOK_QUALITY_TIERS.mobile.ambientVoicesMax;
+  const emitters = Array.from({ length: limit }, (_, i) => ({ ...point, seed: String(i) }));
+  const beds = [{ ...bed, max: room.max, preset: 'rain_bed' as const, stageMask: 1 }];
+  const presets = { ...wire.presets, rain_bed: { layers: [{ ...layer, stageMask: 1 }] } };
+  const player = await createWorldAmbience(
+    pool,
+    { ...wire, emitters, beds, presets, enclosures: [room] },
+    'mobile',
+  );
+  assert.ok(player);
+  camera.position.x = -2;
+  player.update(camera, 'noon', 0, 0);
+  assert.equal(stats().active, limit);
+  context.currentTime = 1;
+  player.update(camera, 'dawn', 1, 0);
+  camera.position.x = 0;
+  context.currentTime = 1.1;
+  player.update(camera, 'dawn', 1, 0);
+  assert.equal(stats().filters, 1);
+  context.currentTime = 1 + WORLD_AMBIENCE_TUNING.crossfadeSeconds / 2;
+  player.update(camera, 'dawn', 1, 0);
+  assert.equal(stats().filters, 2);
+  context.currentTime = 1.25;
+  player.update(camera, 'dawn', 1, 0);
+  const expected = outdoorBedOcclusion(room.openness);
+  near(busGains[1].at(context.currentTime), expected.gain);
+  near(frequencies[1].at(context.currentTime), expected.lowPassHz);
+  player.dispose();
+}
+
 async function retargetGain() {
   const { pool, context, gains } = fakePool();
   const camera = new THREE.PerspectiveCamera();
@@ -366,6 +413,7 @@ globalThis.__ashfoxEngineTestPromises?.push(
   anchoredReuse(),
   failedStart(),
   stageHandoff(),
+  deferredBed(),
   retargetGain(),
 );
 
