@@ -71,6 +71,8 @@ const THREE_CORE_MODULES: readonly string[] = [
   'armIk.ts',
   'assets.ts',
   'soundPool.ts',
+  'worldAmbienceMix.ts',
+  'worldAmbience.ts',
   'shadowCasters.ts',
   'crowd.ts',
   'hotReload.ts',

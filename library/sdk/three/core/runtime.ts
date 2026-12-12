@@ -186,6 +186,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
 
   const { loadSprite, loadSpriteAtlas } = createSpriteHandlers(opts, getManifest, fetchFn);
   const rawLoadWorld = createWorldLoader(
+    services.ambience,
     opts,
     getManifest,
     templates,

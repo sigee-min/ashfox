@@ -477,6 +477,7 @@
       "packages/engine-core/tests/project/roofbool.test.ts": 120,
       "packages/engine-core/tests/project/sceneocclusion.test.ts": 454,
       "packages/engine-core/tests/project/sdk.test.ts": 6879,
+      "packages/engine-core/tests/project/sdkambience.test.ts": 300,
       "packages/engine-core/tests/project/sdkanimlod.test.ts": 1074,
       "packages/engine-core/tests/project/sdkarmor.test.ts": 1956,
       "packages/engine-core/tests/project/sdkarmoratomic.test.ts": 1488,

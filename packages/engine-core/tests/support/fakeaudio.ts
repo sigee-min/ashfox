@@ -8,6 +8,7 @@ export const createFakeAudio = () => {
   };
   const param = () => ({
     value: 0,
+    cancelScheduledValues() {},
     setTargetAtTime() {},
     setValueAtTime() {},
     linearRampToValueAtTime() {},

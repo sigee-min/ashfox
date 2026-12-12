@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { resolveRelUrl } from './helpers';
-import type { AshfoxManifest, AshfoxRuntimeOptions } from './types';
+import type { AshfoxManifest, AshfoxRuntimeOptions, AshfoxSoundVariant } from './types';
 
 interface AshfoxSoundSlot {
   readonly audio: THREE.PositionalAudio;
   readonly media: boolean;
+  routed: boolean;
   element: HTMLMediaElement | null;
   owner: object | null;
 }
@@ -29,6 +30,17 @@ function createSoundSlots(listener: THREE.AudioListener) {
     } else if (slot.audio.isPlaying) {
       slot.audio.stop();
     }
+    if (slot.routed) {
+      const { audio } = slot;
+      slot.routed = false;
+      audio.position.set(0, 0, 0);
+      audio.gain.disconnect();
+      audio.gain.gain.cancelScheduledValues(0);
+      audio.gain.gain.value = 1;
+      audio.gain.connect(listener.getInput());
+      audio.panner.panningModel = 'HRTF';
+      audio.setRolloffFactor(1);
+    }
     if (slot.owner) owned.get(slot.owner)?.delete(slot);
     slot.owner = null;
     slot.audio.removeFromParent();
@@ -39,7 +51,7 @@ function createSoundSlots(listener: THREE.AudioListener) {
     if (!slot) {
       const audio = new THREE.PositionalAudio(listener);
       created += 1;
-      const fresh: AshfoxSoundSlot = { audio, media, element: null, owner: null };
+      const fresh: AshfoxSoundSlot = { audio, media, routed: false, element: null, owner: null };
       audio.onEnded = (): void => {
         THREE.Audio.prototype.onEnded.call(audio);
         release(fresh);
@@ -70,6 +82,15 @@ function createSoundSlots(listener: THREE.AudioListener) {
   return {
     acquire,
     release,
+    discardAmbience(slot: AshfoxSoundSlot) {
+      // A failed route may not be safe to reconnect to the listener for reuse.
+      if (!active.delete(slot)) return;
+      const { audio } = slot;
+      if (audio.isPlaying) audio.stop();
+      audio.source?.disconnect();
+      audio.panner.disconnect();
+      audio.gain.disconnect();
+    },
     releaseOwner,
     dispose,
     stats: () => ({ created, active: active.size, pooled: free.length + freeMedia.length }),
@@ -77,6 +98,72 @@ function createSoundSlots(listener: THREE.AudioListener) {
 }
 
 type AshfoxSoundSlots = ReturnType<typeof createSoundSlots>;
+
+interface AmbienceClip {
+  readonly buffer: AudioBuffer;
+  readonly variant: AshfoxSoundVariant;
+}
+
+function createAmbiencePool(
+  listener: THREE.AudioListener,
+  slots: AshfoxSoundSlots,
+  getManifest: () => Promise<AshfoxManifest>,
+  loadBuffer: (url: string, cache: boolean) => Promise<AudioBuffer | undefined>,
+  manifestUrl: string | undefined,
+  live: (owner: object | null) => boolean,
+) {
+  const prepare = async (ids: Set<string>) => {
+    const manifest = await getManifest();
+    const clips = new Map<string, AmbienceClip>();
+    await Promise.all(
+      manifest.assets
+        .filter((a) => ids.has(a.id))
+        .map(async (asset) => {
+          const variant = asset.variants?.[0];
+          if (!variant || !live(null)) return;
+          const buffer = await loadBuffer(
+            resolveRelUrl(variant.file, manifest.baseUrl ?? manifestUrl),
+            true,
+          );
+          if (buffer) clips.set(asset.id, { buffer, variant });
+        }),
+    );
+    return clips;
+  };
+  function start(clip: AmbienceClip, bus: AudioNode, loop: boolean) {
+    const slot = slots.acquire(false, null);
+    const { audio } = slot;
+    try {
+      slot.routed = true;
+      const { playback, sampleRate } = clip.variant;
+      const region = loop && playback.kind === 'loop';
+      audio.setBuffer(clip.buffer);
+      audio.setLoop(loop);
+      audio.setLoopStart(region ? playback.startFrame / sampleRate : 0);
+      audio.setLoopEnd(region ? playback.endFrame / sampleRate : 0);
+      audio.setRolloffFactor(0);
+      audio.panner.panningModel = 'equalpower';
+      audio.gain.disconnect();
+      audio.gain.gain.value = 0;
+      audio.gain.connect(bus);
+      audio.play();
+    } catch (error) {
+      slots.discardAmbience(slot);
+      throw error;
+    }
+    const source = audio.source;
+    const playing = () => audio.source === source && audio.isPlaying;
+    return {
+      audio,
+      playing,
+      release: () => {
+        if (playing()) slots.release(slot);
+      },
+    };
+  }
+  return { listener, prepare, start };
+}
+export type AmbiencePool = ReturnType<typeof createAmbiencePool>;
 
 export function createSoundService(
   opts: AshfoxRuntimeOptions,
@@ -189,6 +276,10 @@ export function createSoundService(
     if (buf && live(owner)) startBuffer(slots, buf, anchor, owner, loop, loopStart, loopEnd);
   };
   return {
+    ambience:
+      listener && slots
+        ? createAmbiencePool(listener, slots, getManifest, loadBuffer, opts.manifestUrl, live)
+        : undefined,
     play,
     retire: (owner: object): void => {
       retired.add(owner);

@@ -57,7 +57,6 @@
         "crossEnclosureLpfHz",
         "indirectEnclosureAttenDb",
         "indirectEnclosureLpfHz",
-        "crossfadeSeconds",
         "distanceRolloffPower",
         "audibleGainFloor",
         "enclosurePriorityBonus",

@@ -213,6 +213,7 @@ export function createServices(
     spawnVfx: vfx.spawnVfx,
     updateVfx: vfx.updateVfx,
     retireVfx: vfx.retireOwner,
+    ambience: sound.ambience,
     playSound: sound.play,
     retireSounds: sound.retire,
     invalidateSounds: sound.invalidate,
