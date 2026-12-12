@@ -24,14 +24,13 @@ import type {
   AssetMotionLayerDecl,
   AssetPoseDecl,
   AssetPoseKeyDecl,
-  AssetPropertyDecl,
   AssetSecondaryDecl,
   AssetValueType,
   AssetWaveBindingDecl,
 } from '../../../project/program/asset/contract';
 import type { ProgramExpr } from '../../../project/program/syntax/contract';
 import type { AssemblyContext, AssemblyState } from './assembly';
-import { compileAndEvaluateHirExpression } from './hirValues';
+import { compileAndEvaluateHirExpression, evalOptionalScalar } from './hirValues';
 import type { AssetNumberValue } from './value/contract';
 import type {
   AssetDegreeVectorValue,
@@ -71,35 +70,6 @@ const evalScalar = (
     context.issue,
   );
   return val?.kind === 'number' ? toFloat(val) : null;
-};
-
-const evalOptionalScalar = (
-  context: AssemblyContext,
-  state: AssemblyState,
-  prop: AssetPropertyDecl | undefined,
-  types: readonly AssetValueType[],
-): number | undefined => {
-  if (prop === undefined) return undefined;
-  for (const type of types) {
-    const res = compileAndEvaluateHirExpression(
-      prop.value,
-      type,
-      new Map(),
-      new Map(),
-      state.path,
-      () => {},
-    );
-    if (res?.kind === 'number') return toFloat(res);
-  }
-  const first = compileAndEvaluateHirExpression(
-    prop.value,
-    types[0]!,
-    new Map(),
-    new Map(),
-    state.path,
-    context.issue,
-  );
-  return first?.kind === 'number' ? toFloat(first) : undefined;
 };
 
 export const lowerCurveSpec = (
