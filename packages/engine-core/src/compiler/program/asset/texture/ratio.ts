@@ -1,4 +1,5 @@
 import type { ProgramProperty } from '../../../../project/program/syntax/contract';
+import { PBR_PROPERTY } from '../../../../project/program/syntax/contract';
 import { docsHint } from '../../../../project/source/suggest';
 import type { TextureExpressionContext } from './expressions';
 import type { TextureReporter } from './report';
@@ -33,7 +34,7 @@ export const readBoundedRatio = <T extends number | undefined>(
     return invalid('requires a ratio.');
   }
   const { numerator, denominator } = value.value;
-  const variation = entry.name === 'roughness_variation';
+  const variation = entry.name === PBR_PROPERTY.roughnessVariation;
   const exceedsLimit = variation ? numerator * 10n > denominator * 3n : numerator > denominator;
   if (numerator < 0n || exceedsLimit) {
     return invalid(`must be between 0 and ${variation ? '0.3' : '1'}.`);

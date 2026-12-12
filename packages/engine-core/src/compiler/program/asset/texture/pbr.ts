@@ -2,6 +2,7 @@ import { clampByte } from '@ashfox/internal-contracts';
 import { publishReadonly } from '../../../../readonlyBuffer';
 import type { TexturePbrMapRaster, TexturePbrMaterial } from '../../../../model/texture';
 import type { ProgramProperty } from '../../../../project/program/syntax/contract';
+import { PBR_KEYS, PBR_PROPERTY } from '../../../../project/program/syntax/contract';
 import { readBoundedRatio } from './ratio';
 import { srgbLuma } from '../../../../textures/color';
 import { parseHexBytes } from '../../../../textures/colorSpace';
@@ -64,6 +65,9 @@ const GRAIN_NORMAL_DEFAULT: Readonly<Record<GrainMode, number>> = {
   none: 0,
 };
 
+export const hasExplicitPbrKey = (entries: ReadonlyMap<string, ProgramProperty>): boolean =>
+  PBR_KEYS.some((key) => entries.has(key));
+
 /** Read optional PBR properties from a property map, inheriting defaults when omitted. */
 export const readPbrProperties = (
   entries: ReadonlyMap<string, ProgramProperty>,
@@ -71,13 +75,13 @@ export const readPbrProperties = (
   context: TextureExpressionContext,
   report: TextureReporter,
 ): ChartPbrSettings | null => {
-  const scalar = <T extends number | undefined>(key: string, defaultValue: T) =>
+  const scalar = <T extends number | undefined>(key: (typeof PBR_KEYS)[number], defaultValue: T) =>
     readBoundedRatio(entries.get(key), defaultValue, 'PBR', context, report);
-  const roughness = scalar('roughness', defaults.roughness);
-  const metallic = scalar('metallic', defaults.metallic);
-  const roughnessVariation = scalar('roughness_variation', defaults.roughnessVariation);
-  const edgeWear = scalar('edge_wear', defaults.edgeWear);
-  const normalStrength = scalar('normal_strength', defaults.normalStrength);
+  const roughness = scalar(PBR_PROPERTY.roughness, defaults.roughness);
+  const metallic = scalar(PBR_PROPERTY.metallic, defaults.metallic);
+  const roughnessVariation = scalar(PBR_PROPERTY.roughnessVariation, defaults.roughnessVariation);
+  const edgeWear = scalar(PBR_PROPERTY.edgeWear, defaults.edgeWear);
+  const normalStrength = scalar(PBR_PROPERTY.normalStrength, defaults.normalStrength);
   if (
     roughness === null ||
     metallic === null ||
@@ -93,7 +97,7 @@ export const readPbrProperties = (
     roughnessVariation,
     edgeWear,
     ...(normalStrength !== undefined ? { normalStrength } : {}),
-    ...(defaults.autoMetallic && !entries.has('metallic') ? { autoMetallic: true } : {}),
+    ...(defaults.autoMetallic && !entries.has(PBR_PROPERTY.metallic) ? { autoMetallic: true } : {}),
   });
 };
 

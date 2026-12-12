@@ -3,13 +3,14 @@ import type {
   ProgramProperty,
   ProgramTextureChart,
 } from '../../../../project/program/syntax/contract';
+import { CHART_PROPERTY_KEYS } from '../../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../../project/source/contract';
 import type { GrainMode } from '../../../../model/telemetry';
 import type { TypedSurfaceContract } from '../contract';
 import type { AssetTextureUsage } from './contract';
 import { properties, readTexelVector, type TextureExpressionContext } from './expressions';
 import { readRole, type PaletteRole } from './palette';
-import { readPbrProperties, type ChartPbrSettings } from './pbr';
+import { hasExplicitPbrKey, readPbrProperties, type ChartPbrSettings } from './pbr';
 import { boxRegions, type TextureRegion } from './raster';
 import { integerContract, propertyIssue, type TextureReporter } from './report';
 import { resolveRolePbrDefaults } from './rolePbr';
@@ -217,16 +218,6 @@ const resolveChartGrainMode = (
     : fallback;
 };
 
-const PBR_KEYS = [
-  'roughness',
-  'metallic',
-  'roughness_variation',
-  'normal_strength',
-  'edge_wear',
-] as const;
-
-const CHART_PROPERTY_KEYS = ['origin', 'fill', 'grain', ...PBR_KEYS] as const;
-
 const resolveChartPbrFallback = (
   entries: ReadonlyMap<string, ProgramProperty>,
   chart: ProgramTextureChart,
@@ -234,7 +225,7 @@ const resolveChartPbrFallback = (
   defaultPbr: ChartPbrSettings,
   hasExplicitHeaderPbr: boolean,
 ): ChartPbrSettings => {
-  if (PBR_KEYS.some((key) => entries.has(key))) return defaultPbr;
+  if (hasExplicitPbrKey(entries)) return defaultPbr;
   const grain = resolveChartGrainMode(entries.get('grain'), defaultGrain);
   return resolveRolePbrDefaults(chart.id, chart.layout, grain, defaultPbr, hasExplicitHeaderPbr);
 };

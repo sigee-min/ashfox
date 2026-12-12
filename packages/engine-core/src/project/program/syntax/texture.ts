@@ -15,6 +15,7 @@ import type {
   ProgramTextureTone,
   ProgramTextureStatement,
 } from './contract';
+import { CHART_PROPERTY_KEYS } from './contract';
 import type { ProgramToken } from './lex';
 
 type Token = ProgramToken;
@@ -118,18 +119,7 @@ const chartProperty = (reader: ProgramTextureReader, scope: ChartScope): Program
   return invalidProperty(
     reader,
     reader.property(scope === 'face' ? 'chart-face' : 'chart'),
-    scope === 'face'
-      ? ['fill', 'mirror', 'grain']
-      : [
-          'origin',
-          'fill',
-          'grain',
-          'roughness',
-          'metallic',
-          'roughness_variation',
-          'normal_strength',
-          'edge_wear',
-        ],
+    scope === 'face' ? ['fill', 'mirror', 'grain'] : CHART_PROPERTY_KEYS,
     scope === 'face' ? 'chart face' : 'chart',
     start,
   );
