@@ -127,17 +127,25 @@ const resolveImport = (line: string) =>
     ENTRY,
     (p) => files.get(p),
   );
-for (const [id, role, name, imports, meta] of [
+for (const [id, role, name, imports, rel, meta] of [
   [
     'english_oak',
     'tree',
     'catalog species',
     'tree structure imports',
+    'structures/trees/english_oak.ashfox',
     TREE_SPECIES_META.english_oak,
   ],
-  ['deadfall', 'prop', 'natural family', 'natural prop imports', NATURAL_PROP_META.deadfall],
+  [
+    'deadfall',
+    'prop',
+    'natural family',
+    'natural prop imports',
+    'structures/nature/deadfall.ashfox',
+    NATURAL_PROP_META.deadfall,
+  ],
 ] as const) {
-  const rel = `structures/${meta.structureRef}.ashfox`;
+  assert.equal(rel, path.posix.join('structures', meta.structureRef + '.ashfox'));
   const source = fs.readFileSync(path.join(SHOWCASE, rel), 'utf8');
   const line = `import "../${rel}" as ${id};`;
   files.set(`assets/${rel}`, source);
