@@ -25,7 +25,12 @@ import type {
   StructureSocketMeta,
 } from '../contract';
 import { buildWeatheringExclusions } from './exclusions';
-import { seededNoise, type IndexedWeatheringContext, type WeatheringContext } from './weatherCtx';
+import {
+  isCustomTagged,
+  seededNoise,
+  type IndexedWeatheringContext,
+  type WeatheringContext,
+} from './weatherCtx';
 import { applyExtraWeatheringRule } from './weatherRules';
 
 export interface EvalState extends RoomIndex {
@@ -187,14 +192,6 @@ const replacePreservingProps = (actualState: string, intoState: string): string 
   return formatBlockState({ name: b.name, properties: a.properties });
 };
 
-const MOSSABLE_PLINTH_BLOCKS: ReadonlySet<string> = new Set([
-  'minecraft:cobblestone',
-  'minecraft:stone_bricks',
-  'minecraft:cracked_stone_bricks',
-  'minecraft:stone',
-  'minecraft:deepslate_bricks',
-]);
-
 const tryReplaceVoxel = (
   ctx: WeatheringContext,
   x: number,
@@ -207,10 +204,10 @@ const tryReplaceVoxel = (
 ): void => {
   const [w, _h, d] = ctx.size;
   const v = ctx.voxels[(y * d + z) * w + x]!;
-  if (v <= 0) return;
+  if (v <= 0 || isCustomTagged(ctx, x, y, z)) return;
   const cur = ctx.states[v]!;
   if (!matchesBlock(cur, target)) return;
-  if (!MOSSABLE_PLINTH_BLOCKS.has(parseBlockState(cur).name)) return;
+
   if (seededNoise(ctx.seed + salt, x, y, z) < prob) {
     const into = ctx.resolve(intoKey, ctx.ownerPath, [x, y, z]);
     ctx.put(x, y, z, replacePreservingProps(cur, into.state), into.assetAlias);

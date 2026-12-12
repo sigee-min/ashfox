@@ -1,3 +1,5 @@
+import { applyWeatheringRules } from '../../src/compiler/structure/weather/weathering';
+import type { WeatheringContext } from '../../src/compiler/structure/weather/weatherCtx';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -210,4 +212,40 @@ testRustStreakDeterministic();
 testWallBreachPreservesGates();
 testShatteredGlassAndVineOvergrowth();
 testDungeonAndGenreStdKitsHooks();
+const testGrid = (blocks: string[], tags: (string | null)[]) => {
+  const states = ['minecraft:air', ...blocks];
+  const voxels = Int32Array.from(blocks, (block) => states.indexOf(block));
+  const ctx: WeatheringContext = {
+    size: [blocks.length, 1, 1],
+    voxels,
+    states,
+    customTags: tags,
+    rooms: [],
+    roofCells: [],
+    chimneyTops: [],
+    ownerPath: 'weather.ashfox',
+    seed: 1,
+    resolve: (state) => ({ state, assetAlias: null }),
+    isEmptyWrite: (state) => state === states[0],
+    put: (x, y, z, state, alias) => {
+      const i = (y * ctx.size[2] + z) * ctx.size[0] + x;
+      if (!states.includes(state)) states.push(state);
+      voxels[i] = states.indexOf(state);
+      tags[i] = alias;
+    },
+  };
+  return ctx;
+};
+{
+  const target = 'minecraft:oak_planks',
+    into = 'minecraft:moss_block';
+  const ctx = testGrid([target, 'minecraft:stone', target], [null, null, 'unseen']);
+  applyWeatheringRules(ctx, [{ kind: 'ground_moss', target, into, height: 0, rate: 1 }]);
+  assert.deepEqual(
+    Array.from(ctx.voxels, (i) => ctx.states[i]),
+    [into, 'minecraft:stone', target],
+  );
+  assert.equal(ctx.customTags?.[2], 'unseen');
+}
+
 console.log('ashfox genre weathering & structure kit tests ok');
