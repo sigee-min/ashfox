@@ -6,7 +6,7 @@ import {
   type SpriteShade,
 } from '../../project/sprite/contract';
 import { canonicalRgbaBackingBuffer } from '../../textures/textureRecipe/raster';
-import { floatRgbaToCanonicalRaster, isVisibleSpriteAlphaByte } from './alpha';
+import { floatRgbaToCanonicalRaster } from './alpha';
 import { clearRgbaCell, paintSdfRegion, SILHOUETTE_RGB, type Canvas, type Stage } from './canvas';
 import type { SpritePixelEvidence } from './contract';
 import { applySmoothOutline } from './outline';
@@ -286,25 +286,11 @@ const createStageCanvas = (
   };
 };
 
-const finalizeEvidence = (rgba: Uint8Array, slots: (SpritePixelEvidence | null)[]) => {
-  let opaquePixels = 0;
-  for (let i = 0; i < slots.length; i += 1) {
-    const entry = slots[i];
-    if (isVisibleSpriteAlphaByte(rgba[i * 4 + 3]!)) {
-      opaquePixels += 1;
-      if (entry && !Object.isFrozen(entry)) Object.freeze(entry);
-    } else if (entry) {
-      slots[i] = null;
-    }
-  }
-  return { evidence: Object.freeze(slots), opaquePixels };
-};
-
 const finalizeFinalStage = (canvas: Canvas, doc: SpriteDocument) => {
   const raster = floatRgbaToCanonicalRaster(canvas.rgba, canvas.width, canvas.height);
   const rgba = canonicalRgbaBackingBuffer(raster.rgba) ?? raster.rgba.copy();
-  const { evidence, opaquePixels } = finalizeEvidence(rgba, canvas.evidence!);
-  return { raster, evidence, telemetry: finishTelemetry(canvas.telemetry!, doc, opaquePixels) };
+  const telemetry = finishTelemetry(canvas.telemetry!, doc, rgba, canvas.evidence);
+  return { raster, evidence: Object.freeze(canvas.evidence!), telemetry };
 };
 
 /**

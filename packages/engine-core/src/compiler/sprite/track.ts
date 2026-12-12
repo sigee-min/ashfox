@@ -1,23 +1,23 @@
 import type { SpriteDocument, SpriteLayer } from '../../project/sprite/contract';
+import { isVisibleSpriteAlphaByte } from './alpha';
 import type { SpriteAuthoringTelemetry, SpritePixelEvidence } from './contract';
 
 /** Mutable telemetry counters. Only the final stage owns a draft; raster-only stages hold null. */
 export interface TelemetryDraft {
-  authoredPatternPixels: number;
+  /** Undefined for unowned cells, null for material-free outline owners. */
+  readonly cells: ({ material: string; usedPattern: boolean } | null | undefined)[];
   outlinePixels: number;
   hasRimHighlight: boolean;
   clipLayerCount: number;
   clipOverflowCount: number;
-  readonly materialsUsed: Set<string>;
 }
 
 export const createTelemetryDraft = (): TelemetryDraft => ({
-  authoredPatternPixels: 0,
+  cells: [],
   outlinePixels: 0,
   hasRimHighlight: false,
   clipLayerCount: 0,
   clipOverflowCount: 0,
-  materialsUsed: new Set(),
 });
 
 /** Creates base per-pixel provenance metadata for a sprite layer. */
@@ -48,11 +48,17 @@ export const createPixelEvidence = (
 
 export const recordShadedPixel = (
   draft: TelemetryDraft,
+  index: number,
   material: string,
   usedPattern: boolean,
 ): void => {
-  if (usedPattern) draft.authoredPatternPixels += 1;
-  draft.materialsUsed.add(material);
+  const cell = draft.cells[index];
+  if (cell) {
+    cell.material = material;
+    cell.usedPattern = usedPattern;
+  } else {
+    draft.cells[index] = { material, usedPattern };
+  }
 };
 
 export const SDF_EDGE_BAND = 1.5;
@@ -80,18 +86,34 @@ export const beginClipLayer = (
 export const finishTelemetry = (
   draft: TelemetryDraft,
   doc: SpriteDocument,
-  opaquePixels: number,
+  rgba: Uint8Array,
+  evidence: (SpritePixelEvidence | null)[] | null,
 ): SpriteAuthoringTelemetry => {
   const [width, height] = doc.item.canvas;
+  const materials = new Set<string>();
+  let opaquePixels = 0;
+  let authoredPatternPixels = 0;
+  for (let i = 0; i < width * height; i += 1) {
+    if (!isVisibleSpriteAlphaByte(rgba[i * 4 + 3]!)) {
+      if (evidence) evidence[i] = null;
+      continue;
+    }
+    opaquePixels += 1;
+    const cell = draft.cells[i];
+    if (cell) materials.add(cell.material);
+    if (cell?.usedPattern) authoredPatternPixels += 1;
+    const entry = evidence?.[i];
+    if (entry && !Object.isFrozen(entry)) Object.freeze(entry);
+  }
   return Object.freeze({
     width,
     height,
     profile: doc.item.profile,
     opaquePixels,
     layerCount: doc.item.layers.length,
-    authoredPatternPixels: draft.authoredPatternPixels,
+    authoredPatternPixels,
     outlinePixels: draft.outlinePixels,
-    materialCount: draft.materialsUsed.size,
+    materialCount: materials.size,
     hasRimHighlight: draft.hasRimHighlight,
     clipLayerCount: draft.clipLayerCount,
     clipOverflowCount: draft.clipOverflowCount,
