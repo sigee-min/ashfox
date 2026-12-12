@@ -79,19 +79,16 @@ export const visitRoomPerimeter = (
   { from, to, shape }: RoomFootprint,
   visit: (x: number, z: number) => void,
 ): void => {
-  for (let z = from[2]; z <= to[2]; z += 1) {
-    const dz = Math.min(z - from[2], to[2] - z);
-    const inset = rowInset(from, to, shape, dz);
-    const x0 = from[0] + inset;
-    const x1 = to[0] - inset;
-    if (x0 > x1) continue;
-    if (dz === 0) {
-      for (let x = x0; x <= x1; x += 1) visit(x, z);
-    } else {
-      visit(x0, z);
-      if (x1 !== x0) visit(x1, z);
+  visitFootprintBoxes({ from, to, shape }, ([x0, , start], [x1, , end]) => {
+    for (let z = start; z <= end; z++) {
+      if (z === from[2] || z === to[2]) {
+        for (let x = x0; x <= x1; x++) visit(x, z);
+      } else {
+        visit(x0, z);
+        if (x1 !== x0) visit(x1, z);
+      }
     }
-  }
+  });
 };
 
 /** Floors and ceilings bound the room volume; only its open vertical span is interior. */
