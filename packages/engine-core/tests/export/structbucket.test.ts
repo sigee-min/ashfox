@@ -119,7 +119,11 @@ const checkDetachedMaps = async (): Promise<void> => {
   normal.rgba = publishReadonly(rgba.subarray(1));
   await assert.rejects(
     exportStructureGltfResolved(input, 'bucket', testStructureSource('bucket')),
-    /validation failed/,
+    {
+      name: 'ProjectExportError',
+      message:
+        /^Structure document snapshot failed\..*\.pbr\.normal\.rgba length must equal width \* height \* 4\./,
+    },
   );
 };
 
