@@ -18,7 +18,7 @@ import { resolveTrimProfile } from '../../src/compiler/structure/trim/trimProfil
 import type { TrimArchKind } from '../../src/compiler/structure/trim/trimSlotPresets';
 import { compileOne, makeBuildingSource, validateGlb } from '../support/trimfixture';
 
-import { trimFixture, type Grid } from '../support/crown';
+import { assertCrownCandidates, trimFixture, type Grid } from '../support/crown';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import {
   emitGableTrussFraming,
@@ -240,6 +240,7 @@ const testRusticTrim = async (): Promise<void> => {
   assertStrutSpans(rustic.grid);
   assertSeparateGables(rustic.grid);
   assertJambLimits(rustic.grid);
+  assertCrownCandidates(rustic.grid);
   const rusticTiles = emittedTrimTileKeys(rustic);
   assert.ok(rusticTiles.has('opaque:flower_box'), 'rustic should emit flower_box window accent');
   assert.ok(rusticTiles.has('opaque:cobblestone'), 'rustic should emit cobblestone plinth');
