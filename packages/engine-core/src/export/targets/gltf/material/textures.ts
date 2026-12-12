@@ -1,3 +1,4 @@
+import { exactByteLength } from '../../../../textures/limits';
 import type { ResolvedCamera } from '../../../../../../../library/sdk/spec/camera';
 import type { ResolvedLook } from '../../../../../../../library/sdk/spec/look';
 import type { HooksDocument } from '../../../../hooks/contract';
@@ -33,14 +34,7 @@ export type GltfResolvedExportOptions = {
     } & { readonly [K in keyof GltfExportMetadata]?: never })
 );
 
-const BUILTIN_UINT8_ARRAY_PROTOTYPE = Uint8Array.prototype;
-const TYPED_ARRAY_PROTOTYPE = Object.getPrototypeOf(BUILTIN_UINT8_ARRAY_PROTOTYPE);
-const typedArrayTag = Object.getOwnPropertyDescriptor(
-  TYPED_ARRAY_PROTOTYPE,
-  Symbol.toStringTag,
-)!.get!;
-const typedArrayLength = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTOTYPE, 'length')!.get!;
-const setBytes = BUILTIN_UINT8_ARRAY_PROTOTYPE.set;
+const setBytes = Uint8Array.prototype.set;
 
 /**
  * Largest encoded texture: a 4096x4096 RGBA8 raster (64 MiB) whose every byte takes a 9-bit
@@ -54,24 +48,6 @@ const MAX_EXPORT_TEXTURE_BYTES = 256 * 1024 * 1024;
 interface TextureByteBudget {
   remainingBytes: number;
 }
-
-/**
- * Reads the intrinsic length of a genuine Uint8Array in constant time. Own string keys are never
- * enumerated: that costs one key per byte, and the detached snapshot drops any extra field.
- * Detached buffers report zero length, and no encoded image is empty, so zero is rejected.
- */
-const exactByteLength = (value: unknown): number | null => {
-  if (
-    !ArrayBuffer.isView(value) ||
-    Object.getPrototypeOf(value) !== BUILTIN_UINT8_ARRAY_PROTOTYPE ||
-    typedArrayTag.call(value) !== 'Uint8Array' ||
-    Object.getOwnPropertySymbols(value).length !== 0
-  ) {
-    return null;
-  }
-  const length: number = typedArrayLength.call(value);
-  return length === 0 ? null : length;
-};
 
 export const orderedTextures = (document: ProjectDocument): TextureAsset[] =>
   Object.values(document.textures).sort((left, right) => compareText(left.id, right.id));

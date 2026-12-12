@@ -112,6 +112,7 @@
       "packages/engine-core/tests/export/meshopt.test.ts": 87,
       "packages/engine-core/tests/export/mirrorbake.test.ts": 264,
       "packages/engine-core/tests/export/mirrorscale.test.ts": 1091,
+      "packages/engine-core/tests/export/pbrsnapshot.test.ts": 100,
       "packages/engine-core/tests/export/profilesnapshot.test.ts": 48,
       "packages/engine-core/tests/export/projectcache.test.ts": 127,
       "packages/engine-core/tests/export/registry.test.ts": 8,
