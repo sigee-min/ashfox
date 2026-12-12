@@ -172,6 +172,25 @@ export const isRead = (node, ns, direct) => {
 };
 
 // File descriptor 0 is the subprocess's stdin, not a repository path.
+// The slice reader follows declared workspace entries and imports in a
+// temporary copy. Keep unknown expressions outside that contract conservative.
+export const sliceRead = (scanner, input) => {
+  if (
+    toRepoRel(scanner.file, scanner.repoRoot) !==
+    'apps/cli/tests/integration/support/showcaseslice.ts'
+  )
+    return false;
+  if (
+    !/^(?:file|dir|f|path\.join\((?:root|SHOWCASE), pkg\.root, entry\.path\)|path\.join\(root, '\.ashfoxworkspace'\))$/.test(
+      input?.getText(scanner.sf),
+    )
+  )
+    return false;
+  scanner.roots.add('docs/showcase');
+  scanner.roots.add('packages/library/std');
+  return true;
+};
+
 export const isStdinRead = (node, input, ns, direct) => {
   const method = callMember(node, ns, direct);
   return (

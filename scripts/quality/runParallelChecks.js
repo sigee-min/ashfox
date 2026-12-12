@@ -142,7 +142,9 @@ const DC_BASE = [
   ...q('deadcode.js deadcodeAst.js deadcodeReach.js deadcodeScope.js'),
   ...CTX_FILES,
 ];
-const SDK_FILES = q('sdkParity.js sdkParitySources.js sdkParitySpec.js');
+const SDK_FILES = q(
+  'sdkParity.js sdkParitySources.js sdkParitySpec.js sdkParityBindings.js sdkParityInterface.js',
+);
 const VOCAB = q('engineVocabulary.js engine-vocabulary-baseline.json');
 const CHECK_FILES = [...q('check.js patterns.js repositoryPolicyGate.js'), ...CTX_FILES];
 const REL_BASE = [...rel('validate.js stable.js instructions.js'), ...M];
@@ -150,9 +152,7 @@ const COMP_BASE = [...q('complexity.js complexity-baseline.json'), ...CTX_FILES]
 const COMP_ROOTS = w(
   'apps/cli/src/ packages/asset-build/src/ packages/audio-core/src/ packages/engine-core/src/ packages/render-core/src/',
 );
-const ZL_ROOTS = w(
-  'apps/ packages/ packages/library/ docs/showcase/ docs/ docs/skills/ashfox/ scripts/landing/',
-);
+const ZL_ROOTS = w('apps/ packages/ docs/ scripts/landing/');
 const ARCH_ALL = [...ARCH_FILES, ...CTX_FILES];
 const RUNNER_FILES = q('runParallelChecks.js taskTelemetry.js');
 
@@ -173,15 +173,12 @@ const STATIC_INPUTS = Object.freeze({
   'tests:test': { prefixes: ['scripts/tests/'] },
   complexity: pf([...COMP_ROOTS, MANIFEST_PREFIX], [...COMP_BASE, ...M]),
   'complexity:test': mq('complexity.test.js', ...COMP_BASE),
-  architecture: pf(w('apps/ packages/ scripts/ packages/library/ docs/showcase/'), [
-    ...ARCH_ALL,
-    ...M,
-  ]),
+  architecture: pf(w('apps/ packages/ scripts/ docs/showcase/'), [...ARCH_ALL, ...M]),
   'architecture:test': mq('architecture.test.js', ...ARCH_ALL),
   manifest: mf(),
   'manifest:test': mf(...RUNNER_FILES, UNIT_TIMINGS),
   check: pf(
-    [...w('apps/ packages/ packages/library/ docs/showcase/'), MANIFEST_PREFIX],
+    [...w('apps/ packages/ docs/showcase/'), MANIFEST_PREFIX],
     [...CHECK_FILES, ...M, ...VOCAB],
   ),
   'vocabulary:test': f(...VOCAB, ...q('astCache.js vocabulary.test.js')),
@@ -217,11 +214,7 @@ const STATIC_INPUTS = Object.freeze({
   sdkParity: sdk(),
   'sdkParity:test': sdk('sdkParity.test.js'),
   'sdkParityEmitted:test': sdk('sdkParityEmitted.test.js'),
-  deadcode: pf(w('apps/ packages/ packages/library/sdk/ scripts/'), [
-    ...DC_BASE,
-    ...M,
-    ...RUNNER_FILES,
-  ]),
+  deadcode: pf(w('apps/ packages/ scripts/'), [...DC_BASE, ...M, ...RUNNER_FILES]),
   'deadcode:test': mq('deadcode.test.js', ...DC_BASE),
   audit: {
     files: ['package.json', 'package-lock.json', ...q('audit.js')],

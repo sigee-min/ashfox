@@ -12,6 +12,7 @@ const {
   buildEntryLookup,
   traceEntryPaths,
   sourceMetadata,
+  snapshotPathToRepo,
 } = require('./productSubset');
 const { hashDomainClosures } = require('./oracleCacheSeed');
 const {
@@ -78,6 +79,22 @@ const unionProducts = (head, base, closures) => {
   };
 };
 
+// Expand native edits for test readers using the same source resolver as the
+// oracle. An entry in either revision may import a changed module indirectly.
+const fixtureConsumers = (snapshot, changed) => {
+  if (!changed?.some((file) => file.endsWith('.ashfox'))) return [];
+  const inputs = new Set(changed);
+  const meta = sourceMetadata(snapshot);
+  const { joinPackagePath } = require('@ashfox/engine-core/exports/nonWorld');
+  const files = [];
+  for (const seed of allEntries(snapshot.config)) {
+    const closure = traceEntryPaths(snapshot.config, meta, [seed]);
+    if ([...closure].some((file) => inputs.has(snapshotPathToRepo(file))))
+      files.push(snapshotPathToRepo(joinPackagePath(seed.pkg.root, seed.entry.path)));
+  }
+  return files;
+};
+
 const productInputs = (indexes, snapshot = readProductSnapshot()) => {
   const [head, base] = indexes ?? [];
   const closures = buildDomainClosures({ root: ROOT, snapshot, runtime: head?.graphIndex.runtime });
@@ -85,17 +102,23 @@ const productInputs = (indexes, snapshot = readProductSnapshot()) => {
   return (changed) => {
     const current = selectProductScope(changed, closures);
     let scope = current;
-    if (base && !current.full) {
+    const fixtures = new Set(fixtureConsumers(snapshot, changed));
+    if (
+      base &&
+      (!current.full || fixtures.size || changed?.some((file) => file.endsWith('.ashfox')))
+    ) {
+      const old = previousSnapshot(snapshot, base.overlay);
+      for (const file of fixtureConsumers(old, changed)) fixtures.add(file);
       const previous = buildDomainClosures({
         root: ROOT,
-        snapshot: previousSnapshot(snapshot, base.overlay),
+        snapshot: old,
         runtime: base.graphIndex.runtime,
         repoFiles: base.repoFiles,
       });
       scope = unionProducts(current, selectProductScope(changed, previous), closures);
     }
 
-    return { ...scope, kind: bundleKind(scope, closures), keys };
+    return { ...scope, kind: bundleKind(scope, closures), keys, fixtures: [...fixtures].sort() };
   };
 };
 

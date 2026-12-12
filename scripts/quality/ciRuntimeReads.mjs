@@ -9,6 +9,7 @@ import {
   collectReads,
   evalPropOnNode,
   isRead,
+  sliceRead,
   isStdinRead,
   isSafeRelLiteral,
   ITER_METHODS,
@@ -107,7 +108,7 @@ class RuntimeReadScanner {
 
   recordRead(node, env, depth) {
     const input = unwrap(node.arguments[0]);
-    if (isStdinRead(node, input, this.ns, this.direct)) return;
+    if (sliceRead(this, input) || isStdinRead(node, input, this.ns, this.direct)) return;
     this.always =
       recordPaths(this.evalExpr(input, env, depth), this.repoRoot, this.roots) || this.always;
   }
@@ -158,7 +159,7 @@ class RuntimeReadScanner {
     }
     if (m === 'fs:realpathSync' && a0) return this.evalExpr(a0, env, d + 1);
     if (!ts.isIdentifier(expr.expression)) return null;
-    if (expr.expression.text === 'virtualLibraryLogicalPath') return ['P:library/std'];
+    if (expr.expression.text === 'virtualLibraryLogicalPath') return ['P:packages/library/std'];
     return this.fns.has(expr.expression.text) && d < 10
       ? this.invokeFn(expr.expression.text, expr.arguments, env, d + 1)
       : null;
