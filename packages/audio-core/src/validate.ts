@@ -99,8 +99,15 @@ export const list = (value: unknown, min: number, max: number, path: string): un
   return value;
 };
 
+export const SOUND_ID_MAX_LENGTH = 32;
+
 export const id = (value: unknown, path: string, ids?: Set<string>): string => {
-  if (typeof value !== 'string' || !/^[a-z][a-z0-9_]{0,31}$/u.test(value) || ids?.has(value))
+  if (
+    typeof value !== 'string' ||
+    value.length > SOUND_ID_MAX_LENGTH ||
+    !/^[a-z][a-z0-9_]*$/u.test(value) ||
+    ids?.has(value)
+  )
     return fail(path, `invalid or duplicate identifier ${String(value)}`);
   ids?.add(value);
   return value;

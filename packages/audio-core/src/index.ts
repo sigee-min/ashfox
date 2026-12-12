@@ -40,7 +40,7 @@ export { AUDIO_POLICY } from './random';
 export { SOUND_SOURCE_KINDS } from './readSource';
 export { MIN_BAKED_LOOP_FRAMES, readBakedPlayback, SOUND_PROFILES } from './contract';
 export { evaluateSoundQuality, formatSoundGateFailure } from './audit';
-export { SoundSyntaxError } from './validate';
+export { SOUND_ID_MAX_LENGTH, SoundSyntaxError } from './validate';
 export { renderSoundInspectSheet } from './sheet';
 export type { SoundBudget } from './plan';
 export const soundRecipeBudget = (rawRecipe: unknown) => readRecipeWithBudget(rawRecipe).budget;

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { compileDirectoryWorkspace } from '../../src';
+import { prepareDirectorySound } from '../../src/compiler/directory/sound';
 
 const entryPath = 'assets/sounds/click.ashfox';
 const kitPath = 'assets/module/kit.ashfox';
@@ -93,3 +94,53 @@ for (const [result, file, line, column] of [
   );
   assert.match(result.diagnostics[0]!.message, /fx\.hit\.typo/u);
 }
+
+const collisionRecipe = (name: string, alias: string, occupied: readonly string[]) => {
+  const locals = [name, ...occupied];
+  const imported = `${alias}.${name}`;
+  const source = `ashfox 1
+sound click {
+  import "../module/kit.ashfox" as ${alias};
+  profile = ui; duration = 100ms; seed = 7;
+  ${locals
+    .map(
+      (id) => `voice ${id} : noise {
+    color = pink;
+    gain { env = ad; attack = 0ms; peak = 0.4; }
+  }`,
+    )
+    .join('\n')}
+  seq main {
+    ${[...locals, imported, imported]
+      .map((id, i) => `step s${i} { voice = ${id}; at = 0s; duration = 60ms; }`)
+      .join('\n')}
+  }
+  master { peak = -2db; }
+}`;
+  const files = new Map([
+    [entryPath, { path: entryPath, source }],
+    [kitPath, { path: kitPath, source: kit.replaceAll(/\bhit\b/gu, name) }],
+  ]);
+  return prepareDirectorySound(files, entryPath).resolvedRecipe;
+};
+
+const longest = 'a'.repeat(32);
+for (const [name, alias, occupied, expected] of [
+  ['hit', 'fx', ['fx_hit', 'fx_hit_2'], 'fx_hit_3'],
+  [longest, 'fx', [], `fx_${longest.slice(0, 29)}`],
+  [longest, longest, [], `${longest.slice(0, 30)}_2`],
+  ['hit', '_FX', [], 'v_fx_hit'],
+] as const) {
+  const recipe = collisionRecipe(name, alias, occupied);
+  const voices = recipe.voices as { id: string }[];
+  const sequences = recipe.sequences as { steps: { voice: string }[] }[];
+  assert.deepEqual(
+    voices.map(({ id }) => id),
+    [name, ...occupied, expected],
+  );
+  assert.deepEqual(
+    sequences[0]!.steps.map(({ voice }) => voice),
+    [name, ...occupied, expected, expected],
+  );
+}
+assert.throws(() => collisionRecipe(longest + 'a', 'fx', []), /invalid or duplicate identifier/u);
