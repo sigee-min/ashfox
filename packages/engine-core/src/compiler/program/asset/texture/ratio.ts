@@ -15,8 +15,10 @@ export const readBoundedRatio = <T extends number | undefined>(
   report: TextureReporter,
 ): number | T | null => {
   if (entry === undefined) return defaultValue;
-  const value = context.evaluate(entry.value, 'ratio');
   const pbr = use === 'PBR';
+  const value = pbr
+    ? context.evaluateChoice(entry.value, 'ratio', undefined)
+    : context.evaluate(entry.value, 'ratio');
   const invalid = (reason: string): null => {
     if (pbr) {
       report.report(
@@ -30,7 +32,11 @@ export const readBoundedRatio = <T extends number | undefined>(
     }
     return null;
   };
-  if (value?.kind !== 'number' || value.value.unit !== 'ratio' || value.value.denominator <= 0n) {
+  if (
+    value?.kind !== 'number' ||
+    (value.value.unit !== 'ratio' && !(pbr && value.value.unit === 'plain')) ||
+    value.value.denominator <= 0n
+  ) {
     return invalid('requires a ratio.');
   }
   const { numerator, denominator } = value.value;

@@ -5,7 +5,7 @@ import type {
 import type { SourceSpan } from '../../../../project/source/contract';
 import {
   properties,
-  readInteger,
+  readIntegerValue,
   readTexelVector,
   type TextureExpressionContext,
 } from './expressions';
@@ -100,17 +100,16 @@ const readProtectPolicy = (
   fallback: SourceSpan,
 ): ProtectPolicy | null => {
   if (protect === undefined) return { padding: 0, protectCells: true, freezeRect: false };
-  const evaluated = context.evaluate(protect.value);
+  const evaluated = context.evaluateChoice(protect.value, 'bool', 'texel');
   if (evaluated?.kind === 'boolean') {
     return { padding: 0, protectCells: evaluated.value, freezeRect: false };
   }
-  const margin = readInteger(
-    protect.value,
-    context,
+  const margin = readIntegerValue(
+    evaluated,
     'texel',
     report.path,
     propertyIssue(report),
-    protect.span,
+    protect.value.span ?? protect.span,
   );
   if (margin === null) return null;
   if (margin < 0n || margin > BigInt(Math.max(region.width, region.height))) {
