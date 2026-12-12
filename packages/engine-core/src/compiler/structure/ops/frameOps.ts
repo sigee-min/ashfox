@@ -111,8 +111,6 @@ export const buildFrameRoofOp = (
   };
 };
 
-const SOCKET_SCHEMAS = new Set(['std.entry', 'std.road', 'std.wall_join', 'std.courtyard']);
-
 export const runWeatherAndSocketOp = (
   state: EvalState,
   ownerPath: string,
@@ -122,7 +120,6 @@ export const runWeatherAndSocketOp = (
 ): boolean => {
   if (op.op === 'hook_decl') return true;
   if (op.op === 'anchor') {
-    if (!SOCKET_SCHEMAS.has(op.schema)) return true;
     if (state.socketIds.has(op.name))
       failEval(ownerPath, 'structure.duplicate-socket', `Duplicate anchor "${op.name}"`);
     state.socketIds.add(op.name);
