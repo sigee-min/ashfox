@@ -1,5 +1,6 @@
 import { CHECK_RECORDS, matrixFor, planDigest } from './ciContract.mjs';
-import { UNIT_BUDGET_MS } from './ciTimings.mjs';
+import { isStandard } from './ciTiers.mjs';
+import { executionBudgets } from './ciTimings.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
@@ -319,7 +320,9 @@ const testTracePlanning = () => {
 };
 
 const testPlannedTrace = () => {
-  const rest = listEngineUnits().filter((file) => file !== math);
+  const rest = listEngineUnits()
+    .filter(isStandard)
+    .filter((file) => file !== math);
   const jobs = [[math], rest.slice(0, 1), rest.slice(1)].map((engine) => ({
     engine,
     cli: [],
@@ -342,7 +345,9 @@ const testPlannedTrace = () => {
     jobs,
     scope: { flags },
     matrix: matrixFor(jobs, flags),
-    budgets: UNIT_BUDGET_MS,
+    budgets: executionBudgets('standard'),
+    tier: 'standard',
+    event: 'pull_request',
     selection: { included: jobs.flatMap((job) => job.engine.map((id) => 'engine:' + id)).sort() },
   };
   writeFileSync(plan, JSON.stringify(execution));

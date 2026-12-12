@@ -4,6 +4,7 @@ import ts from 'typescript';
 import { createRequire } from 'node:module';
 import './runtimetrace.test.mjs';
 import './ciTestBudget.test.mjs';
+import './ciTiers.test.mjs';
 import './ciRevisions.test.mjs';
 import './ciProjects.test.mjs';
 import './ciProducts.test.mjs';
@@ -231,7 +232,7 @@ const assertVolatilePlan = (entries) => {
     .sort((a, b) => b.cost - a.cost || (`${a.kind}:${a.id}` < `${b.kind}:${b.id}` ? -1 : 1));
   assert.ok(ranked.length >= CI_PLAN.testJobs);
   assert.equal(ranked.length, volatile.size);
-  const jobs = packTestJobs(entries, TESTS, volatile);
+  const jobs = packTestJobs(entries, TESTS, volatile, { ...CI_PLAN, nightly: true });
   const placements = ranked.map((unit) =>
     jobs.findIndex((job) => job[unit.kind].includes(unit.id)),
   );
@@ -303,7 +304,7 @@ assert.deepEqual(
   phases.map((phase) => [phase.slot, phase.args.slice(1).join(' ')]),
   [
     ['tests-2-engine', ''],
-    ['tests-2-cli', 'core'],
+    ['tests-2-cli', 'default'],
     ['tests-2-capture-knight', 'capture'],
     ['tests-2-capture-tree', 'capture'],
   ],

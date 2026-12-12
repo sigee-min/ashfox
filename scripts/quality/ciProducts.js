@@ -7,8 +7,11 @@ const {
   SHOWCASE_DOMAINS,
   buildDomainClosures,
   selectProductScope,
+  allEntries,
+  traceEntryPaths,
+  sourceMetadata,
 } = require('./productSubset');
-const { hashDomainClosures, hydrateDomainCaches } = require('./oracleCacheSeed');
+const { hashDomainClosures } = require('./oracleCacheSeed');
 const {
   DOMAIN_NAME_TO_KIND,
   resolveDomainBuildEntry,
@@ -92,6 +95,34 @@ const productInputs = (indexes, snapshot = readProductSnapshot()) => {
   };
 };
 
+// Use one real, exported entry per domain plus every edited source consumer.
+const representatives = [
+  'red_fox',
+  'iron_sword',
+  'hearth_embers',
+  'claw_hit',
+  'blacksmith',
+  'cbd_towers',
+];
+const standardProducts = (scope, changed = [], snapshot = readProductSnapshot()) => {
+  const { joinPackagePath } = require('@ashfox/engine-core/exports/nonWorld');
+  const meta = sourceMetadata(snapshot);
+  const paths = new Set(
+    changed
+      ?.filter((file) => file.startsWith('docs/showcase/'))
+      .map((file) => file.slice('docs/showcase/'.length)),
+  );
+  const entries = [];
+  for (const seed of allEntries(snapshot.config)) {
+    const { pkg, entry } = seed;
+    if (!scope.domains.includes(pkg.name)) continue;
+    const files = traceEntryPaths(snapshot.config, meta, [seed]);
+    if (representatives.includes(entry.name) || [...files].some((file) => paths.has(file)))
+      entries.push(joinPackagePath(pkg.root, entry.path));
+  }
+  return { ...scope, entries: entries.sort() };
+};
+
 const readOraclePlan = () => {
   const { readPlan } = require('./ciContract.mjs');
   const { scope } = readPlan(process.env.ASHFOX_CI_PLAN);
@@ -99,21 +130,17 @@ const readOraclePlan = () => {
   return scope.products;
 };
 
-const hydrateSite = () => {
-  const showcase = path.join(ROOT, 'docs/showcase');
-  return hydrateDomainCaches(
-    path.join(showcase, '.ashfox-cache-domains'),
-    path.join(showcase, '.ashfox-cache'),
-    SHOWCASE_DOMAINS,
-  );
-};
-
 if (require.main === module) {
   const { keys, domains } = readOraclePlan();
-  const selected = process.env.SITE_PLANNED === 'true' ? SHOWCASE_DOMAINS : domains;
-  const lines = SHOWCASE_DOMAINS.filter((domain) => selected.includes(domain)).map(
+  const lines = SHOWCASE_DOMAINS.filter((domain) => domains.includes(domain)).map(
     (domain) => domain + '=' + keys[domain] + '\n',
   );
   fs.appendFileSync(process.env.GITHUB_OUTPUT, lines.join(''));
 }
-module.exports = { hydrateSite, TOOLCHAIN, readOraclePlan, productInputs, readProductSnapshot };
+module.exports = {
+  standardProducts,
+  TOOLCHAIN,
+  readOraclePlan,
+  productInputs,
+  readProductSnapshot,
+};

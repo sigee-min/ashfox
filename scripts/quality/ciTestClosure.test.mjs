@@ -465,7 +465,7 @@ const list = (runner, args) =>
 const realGroups = readCaptureGroups();
 const realUnits = [
   ...list('packages/engine-core/run.js', []).map((id) => makeUnit('engine', id)),
-  ...list('apps/cli/run.js', ['core']).map((id) => makeUnit('cli', id)),
+  ...list('apps/cli/run.js', ['default']).map((id) => makeUnit('cli', id)),
   ...Object.keys(realGroups).map((id) => makeUnit('capture', id)),
 ];
 const leaf = 'packages/engine-core/src/animation/playback.ts';

@@ -33,7 +33,7 @@ export const jobPhases = (job, k, timingsDir, listDir, fixtureDir) => {
     files,
   });
   const isolated = (file, index) => {
-    const entry = listed('pool-' + index, 'apps/cli/run.js', ['core'], [file]);
+    const entry = listed('pool-' + index, 'apps/cli/run.js', ['default'], [file]);
     const dir = path.join(listDir, entry.slot);
     return {
       ...entry,
@@ -50,7 +50,7 @@ export const jobPhases = (job, k, timingsDir, listDir, fixtureDir) => {
   const core = job.cli.filter((file) => !isSubject(file));
   return [
     ...(job.engine.length ? [listed('engine', 'packages/engine-core/run.js', [], job.engine)] : []),
-    ...(core.length ? [listed('cli', 'apps/cli/run.js', ['core'], core)] : []),
+    ...(core.length ? [listed('cli', 'apps/cli/run.js', ['default'], core)] : []),
     ...job.cli.filter(isSubject).map(isolated),
     ...job.capture.map((group) =>
       phase(`tests-${k}-capture-${group}`, 'apps/cli/run.js', ['capture'], {
@@ -163,6 +163,7 @@ const main = async () => {
   // Every phase runs even after a failure, so one red run reports each failing unit.
   const phases = jobPhases(job, options.job, options.timingsDir, listDir, fixtureDir);
   for (const phase of phases) {
+    phase.env.ASHFOX_CASE_LIMITS = JSON.stringify(plan.budgets.cases);
     if (phase.files) writeFileSync(phase.env.ASHFOX_TEST_FILES, JSON.stringify(phase.files));
   }
   const prHeadSha = process.env.ASHFOX_TRACE_PR_HEAD;

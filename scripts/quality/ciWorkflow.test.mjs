@@ -58,8 +58,6 @@ const ORACLE_DOMAINS = Object.freeze([
 const families = assertWorkflowGuards(workflow, action);
 assert.deepEqual(Object.keys(families).sort(), [
   'ci-test-timings-v2',
-  'node-docs-delivery',
-  'node-landing-dist',
   'node-nm',
   ...ORACLE_DOMAINS.map((domain) => `node-oracle-${domain}`),
 ]);
@@ -171,27 +169,8 @@ rejects(
   ),
   /nm_key must match/,
 );
-const landingSave = workflow.slice(
-  workflow.indexOf('      - name: Save landing build outputs'),
-  workflow.indexOf('  # Required aggregate gate'),
-);
-rejects(swap(workflow, landingSave, landingSave + landingSave), /node-landing-dist has 2 savers/);
-rejects(swap(workflow, landingSave, ''), /node-landing-dist has 0 savers/);
-
-// Prepare cache keys stay identical to the restore templates used in parallel test shards.
-for (const [envName, stepName] of [
-  ['DOCS_KEY', 'Restore docs delivery outputs'],
-  ['LANDING_KEY', 'Restore landing build outputs'],
-]) {
-  const envLine = new RegExp(`^ {10}${envName}: (.+)$`, 'm').exec(workflow);
-  const restoreBlock = workflow.slice(workflow.indexOf(`      - name: ${stepName}`));
-  const keyLine = /^ {10}key: (.+)$/m.exec(restoreBlock);
-  assert.ok(envLine && keyLine, `${envName} and ${stepName} key must exist`);
-  assert.equal(envLine[1], keyLine[1], `${envName} must match ${stepName} cache key`);
-}
-assert.match(workflow, /run: node scripts\/quality\/runParallelChecks\.js site/);
-assert.match(workflow, /run: node scripts\/quality\/runParallelChecks\.js docs/);
-
+assert.match(workflow, /ciUnit\.mjs site/);
+assert.match(workflow, /ciUnit\.mjs docs/);
 // Docs and site changes can require delivery even when no engine, CLI, or capture units run.
 const units = ['engine', 'cli', 'capture'].map((kind) => ({
   kind,
@@ -219,21 +198,13 @@ const testSteps = testsJob.split(/^ {6}- /m).slice(1);
 const cliDownload = testSteps.findIndex(
   (step) => /^uses: actions\/download-artifact@/.test(step) && /^ {10}name: cli-dist$/m.test(step),
 );
-const docsRestore = testSteps.findIndex((step) =>
-  /^name: Restore docs delivery outputs$/m.test(step),
-);
-assert.ok(cliDownload >= 0 && cliDownload < docsRestore, 'download CLI before docs cache restore');
+assert.ok(cliDownload >= 0);
 assert.match(testSteps[cliDownload], /^ {8}if: matrix\.cli$/m);
-assert.match(testSteps[cliDownload], /^ {10}path: apps\/cli\/dist$/m);
-assert.match(
-  testSteps[docsRestore],
-  /^ {8}if: env\.SITE_PLANNED == 'true' \|\| env\.DOCS_PLANNED == 'true'$/m,
-);
+assert.doesNotMatch(testsJob, /actions\/cache\/restore/);
 for (const domain of ORACLE_DOMAINS) {
   assert.ok(
     jobsById.get('products').includes('if: steps.oracle-keys.outputs.' + domain + " != ''"),
   );
-  assert.match(testsJob, new RegExp(`Restore ${domain} oracle cache for site`));
   assert.doesNotMatch(testsJob, new RegExp(`uses: actions/cache/save@[\\s\\S]*oracle-${domain}`));
 }
 
@@ -391,13 +362,9 @@ const entry = (id, key, ref = main, created_at = fresh, last_accessed_at = creat
 const oracleKeys = ORACLE_DOMAINS.map((domain) => `Linux-node-v24.22.3-oracle-${domain}-current`);
 const keys = {
   NM_KEY: 'Linux-node-24.22.3-nm-current',
-  DOCS_KEY: 'Linux-node-24.22.3-docs-delivery-current',
-  LANDING_KEY: 'Linux-node-24.22.3-landing-dist-current',
   ORACLE_KEYS: JSON.stringify(oracleKeys),
 };
-const currentEntries = [keys.NM_KEY, keys.DOCS_KEY, keys.LANDING_KEY, ...oracleKeys].map(
-  (key, index) => entry(index + 1, key),
-);
+const currentEntries = [keys.NM_KEY, ...oracleKeys].map((key, index) => entry(index + 1, key));
 const cacheEntries = [
   ...currentEntries,
   entry(20, 'Linux-node-v24.22.3-oracle-sounds-old', main, old, lateAccess),
@@ -424,7 +391,7 @@ withController(({ setState, getState, execute }) => {
   execute(prune, env);
   assert.deepEqual(
     getState().caches.map((cache) => cache.id),
-    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 27, 29],
+    [1, 2, 3, 4, 5, 6, 7, 8, 27, 29],
   );
   setState({ live: 'newer', caches: cacheEntries, mutations: [] });
   execute(prune, env);

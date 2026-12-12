@@ -11,33 +11,48 @@ env:
   ASHFOX_FULL_DETERMINISM: '1'
 
 jobs:
-  engine-bench:
+  inventory:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      digest: ${{ steps.plan.outputs.plan_digest }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-workspace
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - id: plan
+        run: node scripts/quality/ciPlan.mjs
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: nightly-plan
+          path: ci-plan/test-plan.json
+          if-no-files-found: error
+          retention-days: 1
+
+  full-tests:
+    needs: inventory
     strategy:
       fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
+      matrix: ${{ fromJSON(needs.inventory.outputs.matrix) }}
     runs-on: ubuntu-latest
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.0.0
+      - uses: ./.github/actions/setup-workspace
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-      - run: npm ci
-      - run: npm --workspace @ashfox/engine-core run test -- --shard ${{ matrix.shard }}/4
+      - uses: actions/download-artifact@v8.0.1
+        with:
+          name: nightly-plan
+          path: ci-plan
+      - run: npm run build:cli
+      - run: bash .github/scripts/native-wire.sh "${{ matrix.shard }}"
+      - run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
+      - run: node scripts/quality/ciTestJob.mjs --plan ci-plan/test-plan.json --job ${{ matrix.shard }} --timings-dir "$RUNNER_TEMP/ashfox-timings"
         env:
-          ASHFOX_FULL_BENCH: '1'
-
-  cli-perf:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.0.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-      - run: npm ci
-      - run: npm --workspace @ashfox/cli run test -- perf
+          ASHFOX_CI_HEAD_SHA: ${{ github.sha }}
+          ASHFOX_CI_PLAN_DIGEST: ${{ needs.inventory.outputs.digest }}
 
   sound-platforms:
     strategy:
@@ -64,7 +79,12 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
       - run: npm run build:cli
-      - run: npm --workspace @ashfox/site run build
+      - run: node scripts/quality/runParallelChecks.js site
+        env:
+          ASHFOX_CLI_PREBUILT: '1'
+          ASHFOX_USE_PREBUILT_DOCS: '1'
+      - run: node scripts/docs/test.js
+      - run: node apps/site/scripts/runTests.mjs
         env:
           ASHFOX_CLI_PREBUILT: '1'
       - run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"

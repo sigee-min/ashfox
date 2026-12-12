@@ -1,3 +1,4 @@
+import { isStandard } from './ciTiers.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -57,27 +58,29 @@ export const discoverUnits = (captureGroups) => {
   const uncovered = capture.filter((file) => !covered.has(file));
   if (uncovered.length)
     throw new Error(`capture: uncovered capture files [${uncovered.join(', ')}]`);
-  return { engine: runList(ENGINE_RUNNER, []), cli: runList(CLI_RUNNER, ['core']) };
+  return { engine: runList(ENGINE_RUNNER, []), cli: runList(CLI_RUNNER, ['default']) };
 };
 
 /**
  * Union-equals-unsharded proof: the packed jobs cover every unit exactly once, and each
  * runner selects exactly its job's listed files when handed them through ASHFOX_TEST_FILES.
  */
-export const verifyJobCoverage = (lists, captureGroups, jobs) => {
+export const verifyJobCoverage = (lists, captureGroups, jobs, tier) => {
+  const include = (id) => tier === 'nightly' || isStandard(id);
+
   assertExactPartition(
     'engine-core',
-    lists.engine,
+    lists.engine.filter(include),
     jobs.map((job) => job.engine),
   );
   assertExactPartition(
     'CLI core',
-    lists.cli,
+    lists.cli.filter(include),
     jobs.map((job) => job.cli),
   );
   assertExactPartition(
     'capture',
-    Object.keys(captureGroups),
+    Object.keys(captureGroups).filter((group) => include('#' + group)),
     jobs.map((job) => job.capture),
   );
   const scratch = mkdtempSync(path.join(tmpdir(), 'ashfox-ci-plan-'));
@@ -85,7 +88,7 @@ export const verifyJobCoverage = (lists, captureGroups, jobs) => {
     jobs.forEach((job, index) => {
       for (const { kind, runner, args } of [
         { kind: 'engine', runner: ENGINE_RUNNER, args: [] },
-        { kind: 'cli', runner: CLI_RUNNER, args: ['core'] },
+        { kind: 'cli', runner: CLI_RUNNER, args: ['default'] },
       ]) {
         if (job[kind].length === 0) continue;
         const listFile = path.join(scratch, `${index + 1}-${kind}.json`);

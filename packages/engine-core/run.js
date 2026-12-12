@@ -4,7 +4,7 @@ const path = require('node:path');
 const { register } = require('../../scripts/tests/tsRegister');
 const { discoverTests, parseShardSpec, selectTests } = require('../../scripts/tests/discovery');
 const { prepareFixtureCompilerHash } = require('../../scripts/tests/fixtureCompiler');
-const { runParallelPool } = require('../../scripts/tests/pool');
+const { runParallelPool, monitor, detached } = require('../../scripts/tests/pool');
 const { createTimingRecorder, poolSize, timingWeight } = require('../../scripts/tests/unitTimings');
 
 const parseRunnerArgs = (argv) => {
@@ -122,10 +122,12 @@ const runInProcess = async (selected) => {
 
 const createPoolWorker = (state) => {
   const child = fork(__filename, [], {
+    detached,
     env: { ...process.env, ASHFOX_ENGINE_WORKER: '1' },
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   });
   const ran = [];
+  const watch = monitor(child, state.fail);
   let current = null;
   let startedAt = 0;
   let out = '';
@@ -145,12 +147,14 @@ const createPoolWorker = (state) => {
   const dispatchNext = () => {
     if (state.failed || state.queue.length === 0) {
       current = null;
-      if (child.connected) child.send({ type: 'exit' });
+      if (child.connected && !state.failed) child.send({ type: 'exit' });
       return;
     }
     current = state.queue.shift();
     ran.push(current);
     flush();
+    watch(current);
+    if (state.failed) return;
     startedAt = performance.now();
     child.send({ type: 'run', file: current });
   };
@@ -215,7 +219,7 @@ const main = async () => {
   // One pool per runner sized to the CPUs; `--jobs 1` is the in-process debugging mode.
   const jobs = Math.min(options.jobs, selected.length);
   const recorder = createTimingRecorder('engine-core');
-  if (options.jobs === 1) await runInProcess(selected);
+  if (options.jobs === 1 && !process.env.ASHFOX_CASE_LIMITS) await runInProcess(selected);
   else {
     await runParallelPool({
       tests: selected,

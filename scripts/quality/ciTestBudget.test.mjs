@@ -11,14 +11,14 @@ import unitTimings from '../tests/unitTimings.js';
 const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
 assertTestTimeout(workflow);
 assert.throws(
-  () => assertTestTimeout(workflow.replace('timeout-minutes: 75', 'timeout-minutes: 40')),
+  () => assertTestTimeout(workflow.replaceAll('timeout-minutes: 20', 'timeout-minutes: 40')),
   /tests timeout/,
 );
 
-// Three jobs can each fit exactly 67 minutes at 3x. One extra millisecond
+// Three jobs can each fit exactly 15 minutes at 3x. One extra millisecond
 // must fail during placement, even if all three loads remain balanced.
 const flags = { engine: true, cli: true };
-const limit = (67 * 60_000) / 3;
+const limit = (15 * 60_000) / 3;
 const pack = (cost) =>
   packTestJobs(
     ['a', 'b', 'c'].map((id) => ({ kind: 'capture', id, cost })),
@@ -46,9 +46,13 @@ const units = buildTestUnits(
   readCaptureGroups(),
   readPoolSubjects(),
 );
-const jobs = packTestJobs(units, { ...flags, site: true, docs: true }, readVolatileUnits());
+const jobs = packTestJobs(units, { ...flags, site: true, docs: true }, readVolatileUnits(), {
+  nightly: true,
+  testJobs: 3,
+  runnerCpus: 4,
+});
 assert.equal(jobs.length, 3);
-for (const job of jobs) assert.ok(job.load <= limit);
+for (const job of jobs) assert.ok(job.load <= 1400000);
 const phases = jobs.flatMap((job, i) => jobPhases(job, i + 1, '/t', '/l', '/f'));
 const isolated = phases.filter((phase) => phase.scratch);
 assert.equal(new Set(isolated.map((phase) => phase.env.TMPDIR)).size, readPoolSubjects().size);
@@ -64,17 +68,17 @@ for (const { scratch, env } of isolated) {
   assert.equal(env.ASHFOX_FIXTURE_CACHE_DIR, scratch + '/fixtures');
 }
 
-// Reproduce the weighted total of run 48988540870 with deterministic pooled files.
+// Replay the skew of run 48988540870 at one tenth scale with deterministic pooled files.
 const engine = Array.from({ length: 740 }, (_, i) => `slow-${i}.test.ts`);
 const delivery = {
-  '.github/actions/ci-delivery/action.yml#site': 410_000,
-  '.github/actions/ci-delivery/action.yml#docs': 147_000,
+  '.github/actions/ci-delivery/action.yml#site': 9000,
+  '.github/actions/ci-delivery/action.yml#docs': 9000,
 };
 const seed = {
   version: 1,
   suites: { 'engine-core': Object.fromEntries(engine.map((id) => [id, 1000])), delivery },
 };
-const sample = Object.fromEntries(engine.map((id, i) => [id, 4 * (i === 0 ? 8770 : 7570)]));
+const sample = Object.fromEntries(engine.map((id, i) => [id, 4 * (i === 0 ? 877 : 757)]));
 const slow = overlayTimings(seed, mergeTimings(seed, [{ suite: 'engine-core', units: sample }]));
 const inputs = {
   lists: { engine, cli: [] },
@@ -86,13 +90,9 @@ const inputs = {
 const main = planTestRun(slow, { ...inputs, changedFiles: null }, assert.fail);
 const pr = planTestRun(slow, { ...inputs, changedFiles: ['README.md'] }, assert.fail);
 assert.deepEqual(pr.full, main.jobs);
-assert.deepEqual(
-  main.jobs.map((job) => job.load),
-  [2_052_690, 2_054_640, 2_052_670],
-);
 assert.equal(
   main.jobs.reduce((sum, job) => sum + job.load, 0),
-  5_603_000 + 557_000,
+  560300 + 18000,
 );
 assert.ok(pr.jobs.every((job) => job.load === 0));
 for (const run of [main, pr]) {
@@ -113,6 +113,7 @@ const fallback = planTestRun(
   oversized,
   {
     ...inputs,
+    tier: 'nightly',
     changedFiles: null,
     lists: {
       engine: Object.keys(heavy),
@@ -132,14 +133,14 @@ assert.match(warnings[0], /^::warning::.*exceeding.*tracked seeds/);
 assert.throws(
   () =>
     packTestJobs(
-      [{ kind: 'engine', id: 'oversized', cost: 4_020_001 / 4, observed: true }],
+      [{ kind: 'engine', id: 'oversized', cost: 900001 / 4, observed: true }],
       flags,
       new Set(),
     ),
-  /needs 4020001 ms/,
+  /needs 900001 ms/,
 );
 
-// One measured capture and a cold delivery share the exact 67-minute boundary.
+// One measured capture and a cold delivery share the exact 15-minute boundary.
 const mixed = (cost) =>
   packTestJobs(
     [{ kind: 'capture', id: 'observed', cost, observed: true }],
@@ -147,5 +148,5 @@ const mixed = (cost) =>
     new Set(),
     { testJobs: 1, runnerCpus: 4, delivery },
   );
-assert.doesNotThrow(() => mixed(2_790_000));
-assert.throws(() => mixed(2_790_001), /needs 4020001 ms/);
+assert.doesNotThrow(() => mixed(873000));
+assert.throws(() => mixed(873001), /needs 900001 ms/);

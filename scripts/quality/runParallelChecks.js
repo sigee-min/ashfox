@@ -1,4 +1,5 @@
 'use strict';
+const { supervise, detached } = require('../tests/deadline');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -347,6 +348,7 @@ const runTask = (task, env = process.env) =>
     }
     const spawnArgs = task.bin ? [require.resolve(task.bin), ...args] : args;
     const child = spawn(task.cmd, spawnArgs, {
+      detached,
       cwd: REPO_ROOT,
       env,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -364,6 +366,10 @@ const runTask = (task, env = process.env) =>
           stderr: `${stderr}${extraErr}`,
         }),
       );
+    if (env.ASHFOX_CI_PLAN) {
+      const { budgets } = require('./ciContract.mjs').readPlan(env.ASHFOX_CI_PLAN, env);
+      supervise(child, task.name, budgets.block, (error) => done(1, 'SIGKILL', error.message));
+    }
     child.on('error', (err) => done(1, undefined, `${err.message}\n`));
     child.on('close', (code, signal) => done(code ?? (signal ? 1 : 0), signal));
   });

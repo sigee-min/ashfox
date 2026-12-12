@@ -1,3 +1,4 @@
+import { isStandard } from './ciTiers.mjs';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -251,7 +252,7 @@ const writeTrace = (outDir, traceDir, shard, expectedUnits, runnerExitCode, meta
 };
 
 const plannedUnits = (shard, engineShards) => {
-  assertExactPartition('runtime trace', listEngineUnits(), engineShards);
+  assertExactPartition('runtime trace', listEngineUnits().filter(isStandard), engineShards);
   const index = engineShards.findIndex((_, i) => shard === `${i + 1}/${engineShards.length}`);
   if (!engineShards[index]?.length)
     throw new Error(`Empty or invalid runtime trace shard ${shard}`);

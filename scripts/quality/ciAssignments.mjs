@@ -6,6 +6,7 @@ import {
   deliveryLoads,
   planWithFallback,
 } from './ciTestBudget.mjs';
+import { tierInventory } from './ciTiers.mjs';
 import path from 'node:path';
 import shared from '../shared/index.js';
 import unitTimings from '../tests/unitTimings.js';
@@ -124,7 +125,7 @@ export const packTestJobs = (units, flags, volatileUnits, plan = CI_PLAN, affect
   const selected = affected.filter((unit) => flags[TRACK_OF_KIND[unit.kind]]);
   const loads = deliveryLoads(flags, plan);
   const buckets = packConstrained(selected, volatileUnits, plan.testJobs, loads);
-  assertTestBudget(buckets, plan.runnerCpus, loads);
+  assertTestBudget(buckets, plan.runnerCpus, loads, plan.nightly);
   return buckets.map(({ load, items }) => {
     const job = { load: Math.round(load), engine: [], cli: [], capture: [] };
     for (const unit of items) job[unit.kind].push(unit.id);
@@ -143,7 +144,9 @@ export const planAffectedJobs = (
   plan = CI_PLAN,
   traceEngine = false,
 ) => {
-  const selection = selectTestUnits(units, changedFiles, captureGroups, closureIndex);
+  const selection = plan.project
+    ? plan.project(selectTestUnits(plan.discovery, changedFiles, captureGroups, closureIndex))
+    : selectTestUnits(units, changedFiles, captureGroups, closureIndex);
   const eligibleFlags =
     changedFiles === null
       ? ALL_CI_FLAGS
@@ -188,26 +191,46 @@ export const planAffectedJobs = (
 
 export const planTestRun = (
   timings,
-  { lists, captureGroups, subjects, volatileUnits, flags, changedFiles, traceEngine, closureIndex },
+  {
+    lists,
+    captureGroups,
+    subjects,
+    volatileUnits,
+    flags,
+    changedFiles,
+    traceEngine,
+    closureIndex,
+    tier,
+  },
   warn,
 ) =>
   planWithFallback(
     timings,
     (manifest, planConfig) => {
-      const units = buildTestUnits(lists, manifest, captureGroups, subjects);
-      const full = packTestJobs(units, ALL_CI_FLAGS, volatileUnits, planConfig);
+      const discovery = buildTestUnits(lists, manifest, captureGroups, subjects);
+      const nightly = tier === 'nightly';
+      const {
+        selected: units,
+        project,
+        nightlyOnly,
+      } = tierInventory(discovery, nightly, tier ? undefined : {});
+      assertKnownVolatile(discovery, volatileUnits);
+      const active = new Set(units.map(unitKey).filter((key) => volatileUnits.has(key)));
+      const config = { ...planConfig, nightly, project, discovery };
+
+      const full = packTestJobs(units, ALL_CI_FLAGS, active, config);
       const fullSpread = assertBalanced(full);
       const affected = planAffectedJobs(
         units,
         flags,
-        volatileUnits,
+        active,
         changedFiles,
         captureGroups,
         closureIndex,
-        planConfig,
+        config,
         traceEngine,
       );
-      return { full, fullSpread, ...affected };
+      return { full, fullSpread, nightlyOnly, ...affected };
     },
     warn,
   );

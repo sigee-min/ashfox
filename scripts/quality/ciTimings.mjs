@@ -11,6 +11,27 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 /** Straggler rule (#516): target 90 s, block at over 120 s when attributable. */
 export const UNIT_BUDGET_MS = Object.freeze({ target: 90_000, block: 120_000 });
 
+// Fixed bands from the tracked cold profile. Never derive a deadline from live
+// telemetry, retries, or user-provided runner options.
+export const executionBudgets = (tier) => {
+  const { suites } = readTimingManifest();
+  const cases = {};
+  for (const suite of ['engine-core', 'cli']) {
+    for (const [file, seed] of Object.entries(suites[suite])) {
+      const id = file.includes('#') ? file.slice(file.indexOf('#')) : file;
+      cases[id] =
+        tier === 'nightly'
+          ? 900000
+          : seed <= 1000
+            ? 9000
+            : seed <= 10000
+              ? 45000
+              : UNIT_BUDGET_MS.block;
+    }
+  }
+  return { ...UNIT_BUDGET_MS, cases, delivery: 9000 };
+};
+
 const USAGE = [
   'Usage: node scripts/quality/ciTimings.mjs <command>',
   '  budget <timings-dir|record.json...>          check units using ASHFOX_CI_EVENT and ASHFOX_CI_CHANGED_FILES',

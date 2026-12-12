@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { CI_PLAN, DELIVERY_TRACKS } from './ciTestBudget.mjs';
-import { UNIT_BUDGET_MS } from './ciTimings.mjs';
+import { tierOf } from './ciTiers.mjs';
+import { executionBudgets } from './ciTimings.mjs';
 
 export const CHECK_RECORDS = [
   'prepare',
@@ -23,7 +24,7 @@ export const matrixFor = (jobs, flags) => ({
       site,
       docs,
       run: tests || site || docs,
-      cli: site || docs || job.cli.length > 0 || job.capture.length > 0,
+      cli: job.cli.length > 0 || job.capture.length > 0,
     };
   }),
 });
@@ -57,7 +58,8 @@ export const validatePlan = (plan, { head, base, digest }) => {
     !isDeepStrictEqual(plan.expectedJobs, CHECK_RECORDS) ||
     plan.jobs.length !== CI_PLAN.testJobs ||
     !isDeepStrictEqual(plan.matrix, matrixFor(plan.jobs, plan.scope.flags)) ||
-    !isDeepStrictEqual(plan.budgets, UNIT_BUDGET_MS)
+    plan.tier !== tierOf(plan.event) ||
+    !isDeepStrictEqual(plan.budgets, executionBudgets(plan.tier))
   )
     throw new Error('Invalid CI execution plan');
   const assigned = plan.jobs

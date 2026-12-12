@@ -86,7 +86,7 @@ runs:
         ASHFOX_CI_EVENT: ${{ github.event_name }}
         ASHFOX_ORACLE_SEED_CACHE: ${{ env.CI_ON_MAIN_PUSH == 'true' && '1' || '' }}
       shell: bash
-      run: node scripts/quality/products.test.js && node scripts/quality/products.js
+      run: node scripts/quality/ciUnit.mjs oracle && node scripts/quality/ciUnit.mjs products
     - if: ${{ !cancelled() }}
       shell: bash
       run: node scripts/quality/ciCpuMeter.mjs report products

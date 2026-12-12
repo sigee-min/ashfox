@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { buildTestClosureIndex } from './ciTestClosure.mjs';
 import path from 'node:path';
 const require = createRequire(import.meta.url);
-const { productInputs, readProductSnapshot } = require('./ciProducts.js');
+const { productInputs, standardProducts, readProductSnapshot } = require('./ciProducts.js');
 const root = path.resolve(import.meta.dirname, '../..');
 const index = buildTestClosureIndex(root);
 const select = productInputs([index]);
@@ -46,4 +46,17 @@ const authored = productInputs([index], custom)(['docs/showcase/assets/sounds/cu
 assert.deepEqual(authored.domains, ['sounds']);
 assert.deepEqual(authored.packs, []);
 assert.equal(authored.kind, 'sound');
+const { narrowSnapshotToDomains } = require('./productSubset');
+const all = standardProducts(select(null), [], snapshot);
+const reduced = narrowSnapshotToDomains(snapshot, all.domains, all.packs, all.entries).snapshot;
+assert.ok(reduced.files.length < snapshot.files.length);
+assert.ok(reduced.config.exports.some((exp) => exp.format === 'glb'));
+assert.ok(reduced.config.exports.some((exp) => exp.name === 'cbd_towers'));
+assert.deepEqual(reduced.config.packs, snapshot.config.packs);
+const affected = standardProducts(
+  authored,
+  ['docs/showcase/assets/sounds/custom_cast.ashfox'],
+  custom,
+);
+assert.ok(affected.entries.includes('assets/sounds/custom_cast.ashfox'));
 console.log('CI product planning fixtures passed');

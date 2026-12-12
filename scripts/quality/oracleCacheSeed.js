@@ -285,9 +285,14 @@ const GLOBAL_PRODUCT_EXACT = new Set([
   'package.json',
   'package-lock.json',
   'tsconfig.json',
-  ...['products.js', 'products.test.js', 'productSubset.js', 'gltfGate.js', 'moduleGraph.js'].map(
-    (f) => `scripts/quality/${f}`,
-  ),
+  ...[
+    'products.js',
+    'products.test.js',
+    'productSubset.js',
+    'productSlice.js',
+    'gltfGate.js',
+    'moduleGraph.js',
+  ].map((f) => `scripts/quality/${f}`),
   'scripts/quality/ciProducts.js',
   'scripts/quality/domainEntries.test.js',
   'scripts/quality/oracleCacheSeed.js',

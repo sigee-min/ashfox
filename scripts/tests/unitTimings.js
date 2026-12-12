@@ -35,7 +35,7 @@ const median = (values) => {
 };
 
 /** LPT weight for one suite's test files: measured ms, or the suite median when unmeasured. */
-const timingWeight = (suite, manifest = readTimingManifest()) => {
+const timingWeight = (suite, manifest = readTimingManifest(process.env.ASHFOX_CI_TIMINGS)) => {
   const units = manifest.suites[suite];
   if (!units) throw new Error(`${TIMING_MANIFEST}: missing suite "${suite}"`);
   const fallback = median(Object.values(units));

@@ -146,7 +146,7 @@ const buildShowcaseDomainReports = async (build, { scope, rawSnapshot, noCache =
   const baseSnapshot = rawSnapshot ?? build.readSnapshot(path.join(ROOT, input));
   const selected = scope ? scope.domains : DOMAINS;
   const narrowed = scope
-    ? narrowSnapshotToDomains(baseSnapshot, selected, scope.packs)
+    ? narrowSnapshotToDomains(baseSnapshot, selected, scope.packs, scope.entries)
     : { snapshot: baseSnapshot };
   if (!narrowed.snapshot) return { reports: {}, artifacts: [], domainMap: new Map() };
   const snapshot = narrowed.snapshot;

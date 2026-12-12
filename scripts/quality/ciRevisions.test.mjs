@@ -94,6 +94,22 @@ assert.throws(() => validatePlan(plan, { ...input, base: 'bad', digest }), /Stal
 assert.throws(() => validatePlan(plan, { ...input, head: 'bad', digest }), /Stale/);
 assert.throws(() => validatePlan({ ...plan, jobs: [] }, { ...input, digest }), /digest/);
 assert.deepEqual(plan.selection.excluded, []);
+const nightly = prepare(
+  { ...input, event: 'schedule', changedFiles: [] },
+  timings.readTimingManifest(),
+);
+assert.deepEqual(
+  nightly.selection.included,
+  [...plan.selection.included, ...plan.nightlyOnly].sort(),
+);
+assert.equal(nightly.selection.included.length, new Set(nightly.selection.included).size);
+assert.ok(plan.nightlyOnly.length > 0);
+assert.ok(plan.jobs.every((job) => job.load < 300000));
+console.log(
+  'Nightly planning replay',
+  nightly.selection.selectedByKind,
+  nightly.jobs.map((j) => j.load),
+);
 assert.equal(plan.trace, true);
 assert.equal(plan.expectedJobs.length, 6);
 assert.equal(

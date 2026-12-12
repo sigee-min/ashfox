@@ -27,8 +27,6 @@ jobs:
       contents: read
     outputs:
       nm_key: ${{ steps.cache-identity.outputs.nm_key }}
-      docs_key: ${{ steps.cache-keys.outputs.docs_key }}
-      landing_key: ${{ steps.cache-keys.outputs.landing_key }}
       cache_families: ${{ steps.plan.outputs.cache_families }}
       test_count: ${{ steps.plan.outputs.test_count }}
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -84,13 +82,6 @@ jobs:
           retention-days: 1
       - if: steps.plan.outputs.build_cli == 'true'
         run: npm run build:cli
-      - id: cache-keys
-        env:
-          DOCS_KEY: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-docs-delivery-${{ hashFiles('apps/cli/dist/ashfox.cjs', 'apps/cli/README.md', 'LICENSE', 'package.json', 'package-lock.json', 'docs/showcase/**/*.ashfox', 'docs/showcase/**/.ashfoxworkspace', 'docs/showcase/.gitignore', 'scripts/docs/build.js', 'scripts/docs/web-game/**', 'scripts/release/**', 'scripts/shared/**', 'packages/internal-contracts/package.json', 'packages/internal-contracts/src/**') }}
-          LANDING_KEY: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-landing-dist-${{ hashFiles('package.json', 'package-lock.json', 'docs/showcase/**/*.ashfox', 'docs/showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'packages/render-core/src/**', 'apps/cli/build.js', 'apps/cli/src/**', 'packages/library/**', 'scripts/landing/catalog.js', 'scripts/landing/catalog/**', 'scripts/landing/build.js', 'scripts/landing/build/**', 'scripts/landing/viewer/**', 'scripts/release/**') }}
-        run: |
-          echo "docs_key=$DOCS_KEY" >> "$GITHUB_OUTPUT"
-          echo "landing_key=$LANDING_KEY" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7.0.1
         if: steps.plan.outputs.build_cli == 'true'
         with:
@@ -136,7 +127,7 @@ jobs:
     needs: prepare
     runs-on: ubuntu-latest
     # ciTestBudget.mjs reserves setup time and charges 3x for runner contention.
-    timeout-minutes: 75
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
@@ -162,13 +153,12 @@ jobs:
         if: env.TEST_PLANNED == 'true'
         with:
           name: ci-timing-manifest
-          path: scripts/config
+          path: ci-plan
       - uses: actions/download-artifact@v8.0.1
         if: env.PLANNED == 'true'
         with:
           name: ci-plan
           path: ci-plan
-      # Delivery-only shards also need the prepared CLI before hashing the docs cache inputs.
       - uses: actions/download-artifact@v8.0.1
         if: matrix.cli
         with:
@@ -187,6 +177,7 @@ jobs:
       - name: Run tests (${{ matrix.shard }}) units
         id: units
         env:
+          ASHFOX_CI_TIMINGS: ${{ github.workspace }}/ci-plan/ci-test-timings.json
           ASHFOX_TRACE_PR_HEAD: ${{ needs.prepare.outputs.runtime_trace == 'true' && github.event.pull_request.head.sha || '' }}
         if: env.TEST_PLANNED == 'true'
         run: |
@@ -213,7 +204,7 @@ jobs:
         if: env.CI_ON_MAIN_PUSH == 'true'
         run: |
           node scripts/quality/ciTimings.mjs merge "$RUNNER_TEMP/ashfox-timings" \
-            --base scripts/config/ci-test-timings.json --out "$RUNNER_TEMP/ashfox-telemetry/telemetry.json"
+            --base ci-plan/ci-test-timings.json --out "$RUNNER_TEMP/ashfox-telemetry/telemetry.json"
       - name: Report predicted and observed test load
         if: env.TEST_PLANNED == 'true'
         run: |
@@ -231,7 +222,6 @@ jobs:
         if: env.SITE_PLANNED == 'true' || env.DOCS_PLANNED == 'true'
         env:
           ASHFOX_CI_PLAN: ci-plan/test-plan.json
-          WORKSPACE_NODE: ${{ steps.workspace.outputs.node-version }}
       - if: ${{ !cancelled() && env.PLANNED == 'true' }}
         run: node scripts/quality/ciCpuMeter.mjs report "tests (${{ matrix.shard }})"
 
@@ -398,13 +388,11 @@ jobs:
           RUN_HEAD: ${{ github.sha }}
           FAMILIES: ${{ needs.prepare.outputs.cache_families }}
           NM_KEY: ${{ needs.prepare.outputs.nm_key }}
-          DOCS_KEY: ${{ needs.prepare.outputs.docs_key }}
-          LANDING_KEY: ${{ needs.prepare.outputs.landing_key }}
           ORACLE_KEYS: ${{ needs.products.outputs.oracle_keys }}
         run: |
           node --input-type=module <<'NODE' >> "$GITHUB_STEP_SUMMARY"
           import { execFileSync } from 'node:child_process';
-          const { REPO, RUN_HEAD, FAMILIES, NM_KEY, DOCS_KEY, LANDING_KEY, ORACLE_KEYS } = process.env;
+          const { REPO, RUN_HEAD, FAMILIES, NM_KEY, ORACLE_KEYS } = process.env;
           const gh = args => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
           const live = gh(['api', 'repos/' + REPO + '/git/ref/heads/main', '--jq', '.object.sha']).trim();
           if (live !== RUN_HEAD) process.exit(0);
@@ -413,7 +401,7 @@ jobs:
           const families = Object.entries(JSON.parse(FAMILIES)).map(([family, pattern]) => [family, new RegExp(pattern)]);
           const oracleKeys = JSON.parse(ORACLE_KEYS || '[]');
           if (!Array.isArray(oracleKeys) || oracleKeys.length === 0) throw new Error('Missing per-domain ORACLE_KEYS');
-          const currentKeys = [NM_KEY, DOCS_KEY, LANDING_KEY, ...oracleKeys];
+          const currentKeys = [NM_KEY, ...oracleKeys];
           const telemetryFamily = 'ci-test-timings-v2';
           const current = new Map();
           for (const [family, pattern] of families) {

@@ -7,12 +7,11 @@ const { fork } = require('node:child_process');
 const { register } = require('../../scripts/tests/tsRegister');
 const { discoverTests, parseShardSpec, selectTests } = require('../../scripts/tests/discovery');
 const { prepareFixtureCompilerHash } = require('../../scripts/tests/fixtureCompiler');
-const { runParallelPool } = require('../../scripts/tests/pool');
+const { runParallelPool, monitor, detached } = require('../../scripts/tests/pool');
 const { createTimingRecorder, poolSize, timingWeight } = require('../../scripts/tests/unitTimings');
 
 // Tests run in one persistent forked worker pool sized to the CPUs; `npm run typecheck`
 // owns type checking.
-const TIMEOUT_MS = 900_000;
 const TESTS_PREFIX = path.join(__dirname, 'tests') + path.sep;
 // Test workers build assets single-threaded (ASHFOX_JOBS=1) so the forked pool is the only
 // fan-out. Files whose subject is the parallel asset-build pool set ASHFOX_JOBS to
@@ -34,8 +33,6 @@ const isCapture = (file) => CAPTURE_TESTS.has(path.basename(file));
 
 const profiles = {
   default: (file) => !isCapture(file),
-  core: (file) => !isCapture(file) && path.basename(file) !== 'perfcaching.test.ts',
-  perf: (file) => path.basename(file) === 'perfcaching.test.ts',
   packs: (file) => ['packs.test.ts', 'packaudio.test.ts'].includes(path.basename(file)),
   capture: isCapture,
 };
@@ -61,7 +58,7 @@ const parseArgs = (argv) => {
     else if (Object.hasOwn(profiles, arg)) profile = arg;
     else if (arg !== '--') {
       throw new Error(
-        'Usage: node run.js [default|core|perf|packs|capture] [--shard i/n] [--jobs n] [--list]',
+        'Usage: node run.js [default|packs|capture] [--shard i/n] [--jobs n] [--list]',
       );
     }
   }
@@ -173,6 +170,7 @@ const runChildWorker = () => {
 
 const createPoolWorker = (state, compileCacheDir) => {
   const child = fork(__filename, [], {
+    detached,
     cwd: __dirname,
     env: {
       ...process.env,
@@ -182,10 +180,10 @@ const createPoolWorker = (state, compileCacheDir) => {
     },
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   });
+  const watch = monitor(child, state.fail);
   let current = null;
   let startedAt = 0;
   let output = '';
-  let timer = null;
   const flush = () => {
     if (output) {
       process.stdout.write(output);
@@ -201,28 +199,17 @@ const createPoolWorker = (state, compileCacheDir) => {
   const dispatchNext = () => {
     if (state.failed || state.queue.length === 0) {
       current = null;
-      if (child.connected) child.send({ type: 'exit' });
+      if (child.connected && !state.failed) child.send({ type: 'exit' });
       return;
     }
     current = state.queue.shift();
-    timer = setTimeout(() => {
-      if (current) {
-        const timedOut = current;
-        current = null;
-        flush();
-        child.kill('SIGKILL');
-        state.fail(new Error(`CLI test timed out (${path.relative(__dirname, timedOut)})`));
-      }
-    }, TIMEOUT_MS);
+    watch(current);
+    if (state.failed) return;
     startedAt = performance.now();
     child.send({ type: 'run', file: current });
   };
   child.on('message', (msg) => {
     if (!msg || msg.type !== 'done') return;
-    if (timer) {
-      clearTimeout(timer);
-      timer = null;
-    }
     const finished = current;
     current = null;
     flush();
@@ -236,10 +223,6 @@ const createPoolWorker = (state, compileCacheDir) => {
     dispatchNext();
   });
   child.on('close', (code, signal) => {
-    if (timer) {
-      clearTimeout(timer);
-      timer = null;
-    }
     flush();
     if (state.failed) return;
     if (current) {

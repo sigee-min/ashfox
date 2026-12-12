@@ -1,8 +1,7 @@
 'use strict';
 
-const fs = require('node:fs');
 const path = require('node:path');
-const { collectDirectoryFiles, compareText } = require('../shared');
+const { compareText } = require('../shared');
 const { register } = require('../tests/tsRegister');
 const { loadModuleGraph, reachableFiles } = require('./moduleGraph');
 const { isProductInput } = require('./classifyCiChanges.mjs');
@@ -57,14 +56,6 @@ const DOMAIN_ENGINE_ENTRIES = resolveDomainEngineEntries();
 const toRepoRel = (root, filePath) => path.relative(root, filePath).replace(/\\/g, '/');
 const snapshotPathToRepo = (snapPath) =>
   snapPath.startsWith('library/') ? `packages/${snapPath}` : `docs/showcase/${snapPath}`;
-
-const collectDirRelFiles = (root, relDir) => {
-  const fullDir = path.join(root, relDir);
-  if (!fs.existsSync(fullDir)) return [];
-  return collectDirectoryFiles(fullDir, { extensions: ['.ashfox'] }).map((entry) =>
-    toRepoRel(root, entry.fullPath),
-  );
-};
 
 const packRefs = (pack) =>
   require('../../packages/asset-build/src/node/packCache').packInputRefs(pack);
@@ -161,7 +152,7 @@ const resolveDomainEngineResult = (graph, root, engineEntries, domain) => {
   return { files, proven: !unmapped && !missing && files !== null };
 };
 
-const buildPackageClosure = (ctx, domain, pkg, root) => {
+const buildPackageClosure = (ctx, domain, pkg) => {
   const seeds = (pkg?.manifest.entries ?? []).map((entry) => ({ pkg, entry }));
   const traced = traceScopedEntries(ctx, seeds, DOMAIN_NAME_TO_KIND[domain]);
   const common = [...ctx.sharedFiles, ...traced.files];
@@ -170,7 +161,9 @@ const buildPackageClosure = (ctx, domain, pkg, root) => {
     ...common,
     ...(domain === 'worlds' ? ctx.worldCompilerFiles : []),
     'docs/showcase/.ashfoxworkspace',
-    ...collectDirRelFiles(root, `docs/showcase/${pkg.root}`),
+    ...ctx.repoFiles.filter(
+      (file) => file.startsWith('docs/showcase/' + pkg.root + '/') && file.endsWith('.ashfox'),
+    ),
   ]);
 };
 
@@ -178,10 +171,11 @@ const buildDomainClosures = ({
   root,
   snapshot,
   runtime,
+  repoFiles = repositoryFiles(root),
   engineEntries = DOMAIN_ENGINE_ENTRIES,
 }) => {
   const { elaborateModelVariants, inspectNativeSource, joinPackagePath } = nonWorldEngine();
-  const repoFiles = repositoryFiles(root);
+
   const sharedFiles = repoFiles.filter(isGlobalProductInput);
   const graph =
     runtime ??
@@ -208,18 +202,28 @@ const buildDomainClosures = ({
   );
   // World compiler sources remain world-owned inputs even when reached only by types.
   const worldCompilerFiles = repoFiles.filter((file) => file.startsWith(WORLD_COMPILER_PREFIX));
-  const ctx = { snapshot, metaByPath, sharedFiles, workerByKind, entryPaths, worldCompilerFiles };
+  const ctx = {
+    repoFiles,
+    snapshot,
+    metaByPath,
+    sharedFiles,
+    workerByKind,
+    entryPaths,
+    worldCompilerFiles,
+  };
   const domains = Object.fromEntries(
     PACKAGE_DOMAINS.map((domain) => [
       domain,
-      buildPackageClosure(ctx, domain, pkgByName.get(domain), root),
+      buildPackageClosure(ctx, domain, pkgByName.get(domain)),
     ]),
   );
   const packsEngine = resolveDomainEngineResult(graph, root, engineEntries, 'packs');
   const packResult = buildPackClosures(ctx, packsEngine, entryLookup);
   domains.packs = packResult.domain;
   const stdEngine = resolveDomainEngineResult(graph, root, engineEntries, 'std');
-  const stdData = collectDirRelFiles(root, 'packages/library/std');
+  const stdData = repoFiles.filter(
+    (file) => file.startsWith('packages/library/std/') && file.endsWith('.ashfox'),
+  );
   domains.std = makeClosureRecord(stdEngine.proven && stdData.length > 0, [
     ...(stdEngine.files ?? []),
     ...sharedFiles,
@@ -346,58 +350,7 @@ const selectProductScope = (changedFiles, closures) => {
   };
 };
 
-const sliceSnapshotByVisited = (snapshot, kept, selectedPackages, allowedPacks, packExports) => {
-  const { keptEntries, keptModules, visitedFiles } = kept;
-  const rawPkgs = snapshot.config.packages
-    .map((pkg) => {
-      const entries = pkg.manifest.entries.filter((e) => keptEntries.has(`${pkg.name}:${e.name}`));
-      const modules = (pkg.manifest.modules || []).filter((m) =>
-        keptModules.has(`${pkg.name}:${m.subpath}`),
-      );
-      if (entries.length === 0 && modules.length === 0) return null;
-      return { ...pkg, manifest: { ...pkg.manifest, entries, modules } };
-    })
-    .filter(Boolean);
-  const keptPkgNames = new Set(rawPkgs.map((pkg) => pkg.name));
-  const packages = rawPkgs.map((pkg) => ({
-    ...pkg,
-    manifest: {
-      ...pkg.manifest,
-      dependencies: (pkg.manifest.dependencies || []).filter((d) => keptPkgNames.has(d.name)),
-    },
-  }));
-  // Retained dependencies still compile. Only selected packages and pack bindings need delivery.
-  const exports = snapshot.config.exports.filter(
-    (exp) => selectedPackages.has(exp.entry.packageName) || packExports.has(exp.name),
-  );
-  const packs = (snapshot.config.packs || []).filter((pack) => allowedPacks.has(pack.name));
-  const nextConfig = { ...snapshot.config, packages, exports, packs };
-  return {
-    ...snapshot,
-    config: nextConfig,
-    configuration: JSON.stringify(nextConfig),
-    files: snapshot.files.filter((file) => visitedFiles.has(file.path)),
-  };
-};
-
-const collectKeptFromVisited = (config, visitedFiles, joinPackagePath) => {
-  const keptEntries = new Set();
-  const keptModules = new Set();
-  for (const pkg of config.packages) {
-    for (const entry of pkg.manifest.entries) {
-      if (visitedFiles.has(joinPackagePath(pkg.root, entry.path))) {
-        keptEntries.add(`${pkg.name}:${entry.name}`);
-      }
-    }
-    for (const mod of pkg.manifest.modules || []) {
-      if (visitedFiles.has(joinPackagePath(pkg.root, mod.path))) {
-        keptModules.add(`${pkg.name}:${mod.subpath}`);
-      }
-    }
-  }
-  return { keptEntries, keptModules };
-};
-
+const { sliceSnapshotByVisited, collectKeptFromVisited } = require('./productSlice');
 const allEntries = (config) =>
   config.packages.flatMap((pkg) => pkg.manifest.entries.map((entry) => ({ pkg, entry })));
 
@@ -429,11 +382,27 @@ const assertCompleteClosure = (snapshot, metaByPath) => {
   assertAllSourcesReachable(snapshot.files, visitedFiles);
 };
 
-const narrowSnapshotToDomains = (snapshot, selectedDomains, selectedPacks = null) => {
+const restrictExports = (seeds, exportByName, entryLookup, selectedPackages, packExports) => {
+  const included = new Set(seeds.map(({ entry }) => entry));
+  for (const [name, exp] of exportByName) {
+    if (
+      included.has(boundEntry(name, exportByName, entryLookup)?.entry) &&
+      selectedPackages.has(exp.entry.packageName)
+    )
+      packExports.add(name);
+  }
+  selectedPackages.clear();
+};
+
+const narrowSnapshotToDomains = (snapshot, selectedDomains, selectedPacks = null, entries) => {
   const showcaseSet = new Set(selectedDomains.filter((d) => SHOWCASE_DOMAINS.includes(d)));
   const allPackNames = (snapshot.config.packs || []).map((pack) => pack.name);
   const packSet = showcaseSet.has('packs') ? new Set(selectedPacks ?? allPackNames) : new Set();
-  if (showcaseSet.size === SHOWCASE_DOMAINS.length && packSet.size === allPackNames.length) {
+  if (
+    !entries &&
+    showcaseSet.size === SHOWCASE_DOMAINS.length &&
+    packSet.size === allPackNames.length
+  ) {
     return { snapshot, narrowed: false };
   }
   const metaByPath = sourceMetadata(snapshot);
@@ -451,7 +420,10 @@ const narrowSnapshotToDomains = (snapshot, selectedDomains, selectedPacks = null
   const packExports = new Set();
   for (const domain of selectedPackages) {
     const pkg = pkgByName.get(domain);
-    for (const entry of pkg?.manifest.entries || []) seeds.push({ pkg, entry });
+    for (const entry of pkg?.manifest.entries || []) {
+      if (!entries || entries.includes(joinPackagePath(pkg.root, entry.path)))
+        seeds.push({ pkg, entry });
+    }
   }
   for (const pack of snapshot.config.packs || []) {
     if (!packSet.has(pack.name)) continue;
@@ -462,6 +434,7 @@ const narrowSnapshotToDomains = (snapshot, selectedDomains, selectedPacks = null
       packExports.add(ref);
     }
   }
+  if (entries) restrictExports(seeds, exportByName, entryLookup, selectedPackages, packExports);
   const visitedFiles = traceEntryPaths(snapshot.config, metaByPath, seeds);
   const kept = {
     ...collectKeptFromVisited(snapshot.config, visitedFiles, joinPackagePath),
@@ -493,6 +466,9 @@ module.exports = Object.freeze({
   assertBundleCoverage,
   assertDomainClosures,
   buildDomainClosures,
+  allEntries,
+  traceEntryPaths,
+  sourceMetadata,
   narrowSnapshotToDomains,
   resolveDomainEngineEntries,
   selectProductScope,

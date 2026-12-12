@@ -4,10 +4,10 @@ import { jobBlocks } from './ciWorkflow.mjs';
 class TestBudgetError extends Error {}
 
 // Run 48983802837 saw untouched units take 2–3 times their seed on shared runners.
-// Leave eight minutes for checkout, toolchains, worker startup and artifact transfers.
+// Leave five minutes for checkout, toolchains, worker startup and artifact transfers.
 const CONTENTION = 3;
-const RESERVE_MINUTES = 8;
-const TIMEOUT_MINUTES = 75;
+const RESERVE_MINUTES = 5;
+const TIMEOUT_MINUTES = 20;
 
 export const assertTestTimeout = (workflow) => {
   const tests = jobBlocks(workflow).find(({ id }) => id === 'tests');
@@ -47,8 +47,8 @@ const poolTail = (items, kind, cpus) => {
   return (cpus - 1) * Math.max(0, ...pooled.map(wallCost));
 };
 
-export const assertTestBudget = (buckets, cpus, delivery) => {
-  const budget = (TIMEOUT_MINUTES - RESERVE_MINUTES) * 60_000;
+export const assertTestBudget = (buckets, cpus, delivery, nightly = false) => {
+  const budget = ((nightly ? 75 : TIMEOUT_MINUTES) - RESERVE_MINUTES) * 60_000;
   buckets.forEach(({ items }, index) => {
     const tail = poolTail(items, 'engine', cpus) + poolTail(items, 'cli', cpus);
     const fixed = delivery[index] ? wallCost(delivery[index]) : 0;

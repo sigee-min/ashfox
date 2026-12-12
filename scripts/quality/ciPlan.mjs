@@ -1,5 +1,6 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { tierOf } from './ciTiers.mjs';
 import { typeProjects } from './ciProjects.mjs';
 import { assertWorkflowGuards, assertCheckRecords } from './ciWorkflow.mjs';
 import { assertTestTimeout } from './ciTestBudget.mjs';
@@ -22,7 +23,7 @@ import {
   planDigest,
   validatePlan,
 } from './ciContract.mjs';
-import { UNIT_BUDGET_MS } from './ciTimings.mjs';
+import { executionBudgets } from './ciTimings.mjs';
 const root = path.resolve(import.meta.dirname, '../..');
 const require = createRequire(import.meta.url);
 const products = (files, indexes) => require('./ciProducts.js').productInputs(indexes)(files);
@@ -46,14 +47,12 @@ const assign = (input, inventory, timings, trace) => {
   }
 };
 
-export const prepare = (input, timings) => {
-  const workflow = readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8');
-  assertTestTimeout(workflow);
-  const families = assertWorkflowGuards(workflow);
+const discover = (input) => {
   const captureGroups = readCaptureGroups();
   const lists = discoverUnits(captureGroups);
   const inventory = {
     lists,
+    tier: tierOf(input.event),
     captureGroups,
     subjects: readPoolSubjects(),
     volatileUnits: readVolatileUnits(),
@@ -65,15 +64,28 @@ export const prepare = (input, timings) => {
         /^(?:scripts\/quality\/(?:ci|module|runtimetrace)|\.github\/workflows\/ci\.yml)/.test(file),
       ),
     );
-  const { scope, graph, full, fullSpread, jobs, summary } = assign(
+  return { inventory, trace };
+};
+export const prepare = (input, timings) => {
+  const workflow = readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8');
+  assertTestTimeout(workflow);
+  const families = assertWorkflowGuards(workflow);
+  const { inventory, trace } = discover(input);
+  const { lists, captureGroups } = inventory;
+  const { scope, graph, full, fullSpread, jobs, summary, nightlyOnly } = assign(
     input,
     inventory,
     timings,
     trace,
   );
-  verifyJobCoverage(lists, captureGroups, full);
-  if ((scope.flags.products || scope.flags.site) && !scope.products)
-    scope.products = products(null);
+  verifyJobCoverage(lists, captureGroups, full, inventory.tier);
+  if (scope.flags.products && !scope.products) scope.products = products(null);
+  if (scope.flags.products && inventory.tier === 'standard') {
+    scope.products = require('./ciProducts.js').standardProducts(
+      scope.products,
+      scope.fallback ? [] : input.changedFiles,
+    );
+  }
   const matrix = matrixFor(jobs, scope.flags);
   assertCheckRecords(workflow, matrix);
   const cacheInputs = Object.fromEntries(
@@ -90,11 +102,12 @@ export const prepare = (input, timings) => {
     head: input.head,
     base: input.base,
     event: input.event,
-    tier: input.event === 'schedule' ? 'nightly' : 'standard',
+    tier: inventory.tier,
+    nightlyOnly,
     scope,
     trace,
     expectedJobs: CHECK_RECORDS,
-    budgets: UNIT_BUDGET_MS,
+    budgets: executionBudgets(inventory.tier),
     cacheInputs,
     spread: Number(fullSpread.toFixed(2)),
     selection: summary,
@@ -108,7 +121,9 @@ const main = () => {
   const input = revisions(process.env, root);
   const dir = path.join(root, process.env.GITHUB_ACTIONS ? 'ci-plan' : '.cache/ci-plan');
   const timings = unitTimings.readTimingManifest(
-    process.env.GITHUB_ACTIONS ? path.join(dir, 'ci-test-timings.json') : undefined,
+    process.env.GITHUB_ACTIONS && tierOf(input.event) === 'standard'
+      ? path.join(dir, 'ci-test-timings.json')
+      : undefined,
   );
   const plan = prepare(input, timings);
   mkdirSync(dir, { recursive: true });
