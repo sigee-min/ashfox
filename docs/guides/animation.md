@@ -149,6 +149,10 @@ export motion stride for CreatureRig {
 }
 ```
 
+A `wave` requires a `breath(...)`, `flap(...)`, or `simplex(...)` call. You can
+multiply the call by a scale expression. A number or arithmetic expression
+alone cannot define a wave.
+
 `ik <limb>` opts one rig `ik_limb` into the solve: `foot_lock` windows are clip
 seconds inside `0s..duration`, and outside them the authored leg rotation is
 kept. A `layer` takes only `mode = base | override | additive;`, `weight`

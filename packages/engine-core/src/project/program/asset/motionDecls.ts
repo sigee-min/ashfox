@@ -1,3 +1,4 @@
+import type { WaveKind } from '../../../animation/contract';
 import type { ProgramExpr } from '../syntax/contract';
 import type { SourceSpan } from '../../source/contract';
 import type {
@@ -35,10 +36,9 @@ export interface AssetWaveBindingDecl {
   readonly target: string;
   readonly property: AssetMotionChannel;
   readonly axis: 'x' | 'y' | 'z';
-  readonly waveKind: string | null;
+  readonly waveKind: WaveKind;
   readonly args: readonly AssetWaveArgDecl[];
   readonly scale: ProgramExpr | null;
-  readonly expression: ProgramExpr | null;
   readonly span: SourceSpan;
 }
 
