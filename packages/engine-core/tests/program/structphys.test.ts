@@ -17,6 +17,10 @@ import {
   stepRise,
 } from '../../src/compiler/structure/meta/blockPhysics';
 import { buildPlayableStructureMeta } from '../../src/compiler/structure/meta/playableMeta';
+import {
+  buildCustomPlacementsFromTags,
+  parseFacingOf,
+} from '../../src/compiler/structure/ops/hygiene';
 import { emitStaircase } from '../../src/compiler/structure/ops/staircase';
 import { describeBlockState, knownBlockNames } from '../../src/compiler/structure/tiles/blocks';
 
@@ -62,6 +66,29 @@ const makeGrid = (size: IntVec3) => {
   const live = { size, states, voxels };
   return { put, at, grid, index, live };
 };
+
+for (const [raw, expected] of [
+  ['north', 'north'],
+  ['south', 'south'],
+  ['east', 'east'],
+  ['west', 'west'],
+  [undefined, 'north'],
+  ['up', 'north'],
+] as const) {
+  const door = raw === undefined ? 'minecraft:oak_door' : `minecraft:oak_door[facing=${raw}]`;
+  const { put, live, grid } = makeGrid([1, 2, 1]);
+  put(0, 0, 0, door);
+  const placements = buildCustomPlacementsFromTags(
+    live.size,
+    live.voxels,
+    live.states,
+    ['custom', null],
+    parseFacingOf,
+  );
+  assert.equal(physicsStates([door])[0]!.facing, expected, door);
+  assert.equal(buildPlayableStructureMeta(grid(), []).interactables[0]!.facing, expected, door);
+  assert.equal(placements[0]!.facing, expected, door);
+}
 
 const stairCase = (style: StairStyle, width: number, rise: number) => {
   const size: IntVec3 = [24, rise + 6, 24];

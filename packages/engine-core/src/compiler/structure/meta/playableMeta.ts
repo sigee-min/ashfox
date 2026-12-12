@@ -11,6 +11,7 @@ import type {
   StructureSocketMeta,
 } from '../contract';
 import { describeBlockState, type BlockDescriptor } from '../tiles/blocks';
+import { readFacing } from '../gridQuery';
 import { packVoxelKey } from '../tiles/voxelKey';
 import { doorHingeCorner } from '../mesh/subvoxel';
 import { isStandCell } from './blockPhysics';
@@ -69,9 +70,7 @@ const buildInteractablePalette = (
     const parsed = parseBlockState(s);
     const kind = interactableKindFor(descriptors[idx]!, parsed.properties);
     if (!kind) return null;
-    const rawF = parsed.properties.facing;
-    const facing: CardinalFacing =
-      rawF === 'south' || rawF === 'east' || rawF === 'west' ? rawF : 'north';
+    const facing = readFacing(parsed.properties);
     return { kind, facing, hinge: parsed.properties.hinge };
   });
 
