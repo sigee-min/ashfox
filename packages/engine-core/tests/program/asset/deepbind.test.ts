@@ -4,6 +4,12 @@ import {
   createBoneLayouts,
   createGeometryLayout,
 } from '../../../src/compiler/program/asset/canonicalLayout';
+import { indexBones } from '../../../src/compiler/program/asset/canonicalBones';
+import {
+  lowerAssetGeometry,
+  lowerIndexedAssetGeometry,
+} from '../../../src/compiler/program/asset/canonicalGeometry';
+import { lowerAssetRigAndMotions } from '../../../src/compiler/program/asset/canonicalRig';
 import { instantiateAsset } from '../../../src/compiler/program/asset/instantiate';
 import type { InstantiatedBone } from '../../../src/compiler/program/asset/ir';
 import { compileWorkspace, root } from './parserfixture';
@@ -27,7 +33,7 @@ const chain = (depth: number): InstantiatedBone[] =>
   }));
 
 const layoutFor = (bones: readonly InstantiatedBone[]) =>
-  createGeometryLayout({ ...ir, bones }, [], new Map(), (record) => record.parentNodeId, {
+  createGeometryLayout(indexBones(bones, []), [], new Map(), (record) => record.parentNodeId, {
     failed: false,
     issue: (_path, _span, code) => assert.fail(code),
   });
@@ -84,4 +90,88 @@ for (const parentId of ['joint1', 'joint129', 'missing']) {
   for (const targetBoneId of ['joint129', 'bone64', 'bone1']) {
     assert.equal(layout.connectionFrame({ ...connection, targetBoneId }), null);
   }
+}
+
+for (const [identity, code] of [
+  [{ id: 'bone1' }, 'asset.duplicate-bone-id'],
+  [{ id: 'a', semanticJoint: 'joint1' }, 'asset.duplicate-semantic-joint'],
+  [{ id: '' }, 'asset.invalid-bone-id'],
+  [{ semanticJoint: '' }, 'asset.invalid-bone-id'],
+] as const) {
+  const [first, second] = chain(2);
+  const duplicate = {
+    ...second!,
+    ...identity,
+    parentId: null,
+    sourcePath: 'second.ashfox',
+  };
+  const input = {
+    ...ir,
+    bones: [first!, duplicate],
+    instances: [],
+    connections: [],
+    motions: [],
+  };
+  const rig = lowerAssetRigAndMotions(input);
+  assert.ok(!rig.ok);
+  assert.deepEqual(
+    rig.diagnostics.map((d) => d.code),
+    [code],
+  );
+  const issues: object[] = [];
+  const product = lowerAssetGeometry(input, [], (path, span, code, message) =>
+    issues.push({ path, span, code, message }),
+  );
+  assert.equal(product, null);
+  assert.deepEqual(issues, [
+    {
+      path: duplicate.sourcePath,
+      span: duplicate.span,
+      code,
+      message: rig.diagnostics[0]!.message,
+    },
+  ]);
+}
+
+{
+  const attachments = ['bone1', 'joint2'].map((attachmentBoneId) => ({
+    ...cube,
+    kind: 'bone' as const,
+    id: 'mount/' + attachmentBoneId,
+    attachmentBoneId,
+    properties: [],
+    children: [],
+    surface: null,
+  }));
+  const input = {
+    ...ir,
+    bones: chain(2),
+    instances: [{ ...body, geometry: attachments }],
+    connections: [],
+    motions: [],
+  };
+  const rig = lowerAssetRigAndMotions(input);
+  assert.ok(rig.ok);
+  assert.equal(rig.boneIndex.semanticToId.get('joint2'), 'bone2');
+  assert.equal(rig.boneIndex.byId.get('bone1'), input.bones[0]);
+  const indexedInput = {
+    ...input,
+    get bones(): readonly InstantiatedBone[] {
+      return assert.fail('Geometry must reuse the rig index');
+    },
+  };
+  const geometry = lowerIndexedAssetGeometry(
+    indexedInput,
+    [],
+    rig.boneIndex,
+    (_path, _span, code) => assert.fail(code),
+  );
+  assert.deepEqual(
+    geometry?.nodes.map((node) => node.parentId),
+    ['bone1', 'bone2'],
+  );
+  assert.deepEqual(
+    geometry,
+    lowerAssetGeometry(input, [], (_path, _span, code) => assert.fail(code)),
+  );
 }

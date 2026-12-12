@@ -19,7 +19,8 @@ import { computeWorkspaceHash } from '../../../project/workspace/hash';
 import { sha256Digest } from '../../../provenance/digest';
 import { decimateQuatSamples, decimateVec3Samples } from '../../../animation/bake';
 import { pinDeathAnimationsToGround } from '../../../animation/deathPin';
-import { lowerAssetGeometry } from './canonicalGeometry';
+import type { BoneIndex } from './canonicalBones';
+import { lowerIndexedAssetGeometry } from './canonicalGeometry';
 import { validateMotionExpressionRefs } from './canonicalExpr';
 import { lowerAssetRigAndMotions } from './canonicalRig';
 import {
@@ -63,19 +64,20 @@ type LoweringResult =
     }>
   | Readonly<{ readonly ok: false; readonly result: CompileAssetWorkspaceFailure }>;
 
-type GeometryNodes = NonNullable<ReturnType<typeof lowerAssetGeometry>>['nodes'];
+type GeometryNodes = NonNullable<ReturnType<typeof lowerIndexedAssetGeometry>>['nodes'];
 
 type GeometryResult =
   | Readonly<{ readonly ok: true; readonly nodes: GeometryNodes }>
   | Readonly<{ readonly ok: false; readonly diagnostics: readonly AssetDiagnostic[] }>;
 
 const lowerGeometryStage = (
+  bones: BoneIndex,
   ir: InstantiatedAssetIr,
-  plans: Parameters<typeof lowerAssetGeometry>[1],
+  plans: Parameters<typeof lowerIndexedAssetGeometry>[1],
   location: RootLocation,
 ): GeometryResult => {
   const geometryIssues: AssetDiagnostic[] = [];
-  const geometry = lowerAssetGeometry(ir, plans, (path, span, code, message) =>
+  const geometry = lowerIndexedAssetGeometry(ir, plans, bones, (path, span, code, message) =>
     geometryIssues.push(Object.freeze({ severity: 'error', path, span, code, message })),
   );
   if (geometryIssues.length > 0) return { ok: false, diagnostics: geometryIssues };
@@ -84,7 +86,7 @@ const lowerGeometryStage = (
 };
 
 const collectAuthoringTelemetry = (
-  plans: Parameters<typeof lowerAssetGeometry>[1],
+  plans: Parameters<typeof lowerIndexedAssetGeometry>[1],
   ir: InstantiatedAssetIr,
 ): AssetAuthoringTelemetry => {
   const textureTelemetry: Record<string, TextureAuthoringTelemetry> = Object.create(null);
@@ -139,7 +141,7 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
   if (!textures.ok) return failWith(textures.diagnostics);
   const rig = lowerAssetRigAndMotions(instantiated.ir);
   if (!rig.ok) return failWith(rig.diagnostics);
-  const geometry = lowerGeometryStage(instantiated.ir, textures.plans, location);
+  const geometry = lowerGeometryStage(rig.boneIndex, instantiated.ir, textures.plans, location);
   if (!geometry.ok) return failWith(geometry.diagnostics);
   const exprDiagnostics = validateMotionExpressionRefs(instantiated.ir, geometry.nodes);
   if (exprDiagnostics.length > 0) return failWith(exprDiagnostics);

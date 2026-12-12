@@ -1,5 +1,7 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
+import type { AssetDiagnostic } from '../../../project/program/asset/contract';
+import { indexBones, type BoneIndex } from './canonicalBones';
 import { createGeometryLayout } from './canonicalLayout';
 import { lowerExpressionSlot, lowerPlane } from './canonicalPlane';
 import { lowerCube, lowerGeometryBone, lowerLocator } from './canonicalShapes';
@@ -8,7 +10,6 @@ import type { SourceSpan } from '../../../project/source/contract';
 import type { SceneNode } from '../../../model/scene';
 import type {
   InstantiatedAssetIr,
-  InstantiatedBone,
   InstantiatedComponentInstance,
   InstantiatedSocketConnection,
 } from './ir';
@@ -141,37 +142,6 @@ const indexPlans = (
   return planMap;
 };
 
-interface BoneIndex {
-  readonly skeleton: Map<string, InstantiatedBone>;
-  readonly semantic: Map<string, string>;
-}
-
-const indexSkeletonBones = (bones: readonly InstantiatedBone[], context: Context): BoneIndex => {
-  const skeleton = new Map<string, InstantiatedBone>();
-  const semantic = new Map<string, string>();
-  for (const bone of [...bones].sort((left, right) => compareText(left.id, right.id))) {
-    if (skeleton.has(bone.id)) {
-      report(
-        context,
-        bone.sourcePath,
-        bone.span,
-        'asset.duplicate-bone-id',
-        `Bone identifier "${bone.id}" is duplicated.`,
-      );
-    } else skeleton.set(bone.id, bone);
-    if (semantic.has(bone.semanticJoint)) {
-      report(
-        context,
-        bone.sourcePath,
-        bone.span,
-        'asset.duplicate-semantic-joint',
-        `Semantic joint "${bone.semanticJoint}" is ambiguous.`,
-      );
-    } else semantic.set(bone.semanticJoint, bone.id);
-  }
-  return { skeleton, semantic };
-};
-
 const verifyUniqueRecordIds = (
   records: readonly GeometryRecord[],
   bones: BoneIndex,
@@ -180,7 +150,7 @@ const verifyUniqueRecordIds = (
   const byId = new Map<string, GeometryRecord>();
   for (const record of records) {
     const duplicate = byId.has(record.node.id);
-    if (duplicate || bones.skeleton.has(record.node.id) || bones.semantic.has(record.node.id)) {
+    if (duplicate || bones.byId.has(record.node.id) || bones.semanticToId.has(record.node.id)) {
       report(
         context,
         record.node.sourcePath,
@@ -299,9 +269,9 @@ const resolveGeometryParent = (record: GeometryRecord, lookup: ParentLookup): st
     lookup.cache.set(record.node.id, null);
     return null;
   }
-  const parent = lookup.bones.skeleton.has(requested)
+  const parent = lookup.bones.byId.has(requested)
     ? requested
-    : (lookup.bones.semantic.get(requested) ??
+    : (lookup.bones.semanticToId.get(requested) ??
       (lookup.geometryBones.has(requested) ? requested : undefined));
   if (parent === undefined || parent === record.node.id) {
     report(
@@ -401,12 +371,12 @@ const lowerRecordNodes = (
 };
 
 const lowerAssetGeometryChecked = (
+  bones: BoneIndex,
   ir: InstantiatedAssetIr,
   plans: readonly AssetTexturePlan[],
   context: Context,
 ): CanonicalGeometryProduct | null => {
   const planMap = indexPlans(plans, ir, context);
-  const bones = indexSkeletonBones(ir.bones, context);
   const records = flatten(ir.instances, context);
   validateStructure(records, context);
   verifyUniqueRecordIds(records, bones, context);
@@ -417,7 +387,7 @@ const lowerAssetGeometryChecked = (
     resolveGeometryParent(record, lookup);
   checkGeometryBoneCycles(geometryBones, parentFor, context);
   if (context.failed) return null;
-  const layout = createGeometryLayout(ir, records, connections, parentFor, context);
+  const layout = createGeometryLayout(bones, records, connections, parentFor, context);
   const surfaces = groupSurfaces(ir);
   const sorted = records
     .filter((c) => c.node.kind !== 'face')
@@ -440,15 +410,16 @@ const lowerAssetGeometryChecked = (
   });
 };
 
-/** Lower instantiated geometry while keeping exact values outside the canonical boundary. */
-export const lowerAssetGeometry = (
+const lowerGeometry = (
+  getBones: (context: Context) => BoneIndex,
   ir: InstantiatedAssetIr,
   plans: readonly AssetTexturePlan[],
   issue: CanonicalGeometryIssue,
 ): CanonicalGeometryProduct | null => {
   const context: Context = { issue, failed: false };
   try {
-    return lowerAssetGeometryChecked(ir, plans, context);
+    const bones = getBones(context);
+    return context.failed ? null : lowerAssetGeometryChecked(bones, ir, plans, context);
   } catch {
     const span = firstSpan(ir);
     if (span !== undefined) {
@@ -463,3 +434,31 @@ export const lowerAssetGeometry = (
     return null;
   }
 };
+
+/** Reuse the validated identities from rig lowering for the entire geometry stage. */
+export const lowerIndexedAssetGeometry = (
+  ir: InstantiatedAssetIr,
+  plans: readonly AssetTexturePlan[],
+  bones: BoneIndex,
+  issue: CanonicalGeometryIssue,
+): CanonicalGeometryProduct | null => lowerGeometry(() => bones, ir, plans, issue);
+
+/** Standalone geometry has no preceding rig stage to validate bone identities. */
+export const lowerAssetGeometry = (
+  ir: InstantiatedAssetIr,
+  plans: readonly AssetTexturePlan[],
+  issue: CanonicalGeometryIssue,
+): CanonicalGeometryProduct | null =>
+  lowerGeometry(
+    (context) => {
+      const diagnostics: AssetDiagnostic[] = [];
+      const bones = indexBones(ir.bones, diagnostics);
+      for (const { path, span, code, message } of diagnostics) {
+        report(context, path, span, code, message);
+      }
+      return bones;
+    },
+    ir,
+    plans,
+    issue,
+  );

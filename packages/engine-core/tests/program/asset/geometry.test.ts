@@ -10,6 +10,7 @@ import type {
   InstantiatedGeometryProperty,
   InstantiatedSocketConnection,
 } from '../../../src/compiler/program/asset/ir';
+import { indexBones } from '../../../src/compiler/program/asset/canonicalBones';
 import { lowerAssetGeometry } from '../../../src/compiler/program/asset/canonicalGeometry';
 import { createGeometryLayout } from '../../../src/compiler/program/asset/canonicalLayout';
 import type { GeometryRecord } from '../../../src/compiler/program/asset/geometrySupport';
@@ -226,7 +227,8 @@ for (const count of [512, 2048]) {
     parentReads++;
     return record.parentNodeId;
   };
-  const layout = createGeometryLayout(ir, records, new Map([['side', connection]]), parentFor, {
+  const bones = indexBones(ir.bones, []);
+  const layout = createGeometryLayout(bones, records, new Map([['side', connection]]), parentFor, {
     failed: false,
     issue: (_path, _span, code) => assert.fail(code),
   });
