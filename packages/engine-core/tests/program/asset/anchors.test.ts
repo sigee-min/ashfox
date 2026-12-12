@@ -228,3 +228,37 @@ for (const flip of ['horizontal', 'xz', '"x"'] as const) {
   );
   assert.notDeepEqual(unchanged.pixel(1, 6), unchanged.pixel(10, 6));
 }
+
+const protectedStamp = (protect: string) =>
+  source(`at = (2px, 2px); protect = ${protect};`, 6, 0, undefined, undefined, 6);
+const roughSurface = (roughness: string) =>
+  VALID_ASSET_SOURCE.replace('fill = body;', `fill = body; roughness = ${roughness};`);
+
+assert.deepEqual(
+  render(roughSurface('1 * 1')).result.model,
+  render(roughSurface('1')).result.model,
+);
+assert.deepEqual(
+  render(protectedStamp('1px + 1')).result.model,
+  render(protectedStamp('2px')).result.model,
+);
+for (const flag of ['true', 'false']) render(protectedStamp(flag));
+
+for (const [text, code] of [
+  [roughSurface('1px'), 'invalid-pbr'],
+  [roughSurface('2 * 1'), 'invalid-pbr'],
+  [roughSurface('1 / 0'), 'invalid-pbr'],
+  [protectedStamp('1u'), 'invalid-integer'],
+  [protectedStamp('0.5px'), 'invalid-integer'],
+  [protectedStamp('1px + 2'), 'stamp-out-of-bounds'],
+] as const) {
+  const result = compile(text);
+  assert.equal(result.ok, false);
+  if (!result.ok) {
+    assert.deepEqual(
+      result.diagnostics.map((entry) => entry.code),
+      [`asset.texture.${code}`],
+    );
+    assert.ok(result.diagnostics[0]?.source);
+  }
+}

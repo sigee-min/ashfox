@@ -6,6 +6,9 @@ import type { TextureReporter } from './report';
 
 type RatioUse = 'Edge strength' | 'Gradient soft' | 'AO strength' | 'PBR';
 
+const acceptsRatioUnit = (unit: string, pbr: boolean): boolean =>
+  unit === 'ratio' || (pbr && unit === 'plain');
+
 /** Keep the authored fraction exact until both inclusive bounds are established. */
 export const readBoundedRatio = <T extends number | undefined>(
   entry: ProgramProperty | undefined,
@@ -15,8 +18,10 @@ export const readBoundedRatio = <T extends number | undefined>(
   report: TextureReporter,
 ): number | T | null => {
   if (entry === undefined) return defaultValue;
-  const value = context.evaluate(entry.value, 'ratio');
   const pbr = use === 'PBR';
+  const value = pbr
+    ? context.evaluateChoice(entry.value, 'ratio', undefined)
+    : context.evaluate(entry.value, 'ratio');
   const invalid = (reason: string): null => {
     if (pbr) {
       report.report(
@@ -30,7 +35,11 @@ export const readBoundedRatio = <T extends number | undefined>(
     }
     return null;
   };
-  if (value?.kind !== 'number' || value.value.unit !== 'ratio' || value.value.denominator <= 0n) {
+  if (
+    value?.kind !== 'number' ||
+    !acceptsRatioUnit(value.value.unit, pbr) ||
+    value.value.denominator <= 0n
+  ) {
     return invalid('requires a ratio.');
   }
   const { numerator, denominator } = value.value;
