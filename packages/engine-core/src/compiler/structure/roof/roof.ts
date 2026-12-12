@@ -9,6 +9,7 @@ import { emitBattlementRing, emitHipPyramid, emitSpireRoof, withStairFacing } fr
 import { emitArmoredBulkheadRoof, emitCantileverRoof, emitFlatParapetRoof } from './roofDeck';
 import { pitchStepY } from './roofPitch';
 import type {
+  AbuttingGableEnds,
   RoofEmitResult,
   RoofOpInput,
   StateResolver,
@@ -16,12 +17,7 @@ import type {
   VoxelSetter,
 } from './roofTypes';
 import { createValleyRoofSetter, emitGableRakeSoffits, emitUnderEaves } from './roofValley';
-import {
-  detectAbuttingGableEnds,
-  extendAbuttingGables,
-  extendDormerInward,
-  type AbuttingGableEnds,
-} from './roofAbut';
+import { detectAbuttingGableEnds, extendAbuttingGables, extendDormerInward } from './roofAbut';
 
 const fillGableSpan = (
   axis: 'x' | 'z',
