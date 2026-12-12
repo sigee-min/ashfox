@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { optics } from './support/optics';
 import { spawn } from 'node:child_process';
 import { decodePngBytesRgba } from '@ashfox/engine-core';
 import { encodeTransportJson } from '@ashfox/internal-contracts';
@@ -410,11 +409,6 @@ const CAPTURE_GROUPS = Object.entries(CAPTURE_GROUP_FILES)
   .filter(([, file]) => file === path.basename(__filename))
   .map(([group]) => group);
 const armorTools = { runAsync, png, countChromaticPixels };
-const withOptics = (capture: () => Promise<void>, check: () => Promise<void>) => async () => {
-  await capture();
-  await check();
-};
-
 const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
   cli: async () => {
     await testGifRender();
@@ -430,15 +424,15 @@ const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
       await testModelSheetEncodes(browser);
       await testStudioLooks(root, browser);
     }),
-  'world-road': withOptics(() => testWorldTextures('road'), optics.harbor),
-  'world-barn': withOptics(() => testWorldTextures('barn'), optics.shelter),
-  'world-tavern': withOptics(() => testWorldTextures('tavern'), optics.tavern),
-  'world-atmo-day': withOptics(() => testThornholdPlaza('day'), optics.alpine),
-  'world-atmo-night': withOptics(() => testThornholdPlaza('night'), optics.plaza),
-  'world-life-shadow': withOptics(testThornholdLifeShadow, optics.metrics),
+  'world-road': () => testWorldTextures('road'),
+  'world-barn': () => testWorldTextures('barn'),
+  'world-tavern': () => testWorldTextures('tavern'),
+  'world-atmo-day': () => testThornholdPlaza('day'),
+  'world-atmo-night': () => testThornholdPlaza('night'),
+  'world-life-shadow': testThornholdLifeShadow,
   'world-npc-closeup': testThornholdNpc,
-  metro: withOptics(testMetroCrossingCliCaptures, optics.avenue),
-  'metro-night': withOptics(testMetroNightCaptures, optics.neon),
+  metro: testMetroCrossingCliCaptures,
+  'metro-night': testMetroNightCaptures,
   'metro-npc-closeup': testMetroNpc,
 };
 

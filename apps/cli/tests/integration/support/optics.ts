@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { LineBasicMaterial, PerspectiveCamera } from 'three';
 import { createRainStreaks, rainShelter } from '../../../../../packages/render-core/src/worldLook';
 import { decodePngBytesRgba } from '@ashfox/engine-core';
@@ -8,7 +10,8 @@ import { prepareWorldSnapshot } from '@ashfox/asset-build';
 import { sealObservation } from '../../../src/observe/prepare';
 import { declaredWorldShot, renderShot, startWorldCapture, type WorldShot } from './worldcapture';
 import { saveWorldCaptureArtifacts } from './worldgates';
-import { showcasePath } from './treeframes';
+
+const worlds = path.resolve(__dirname, '../../../../../showcase/assets/worlds');
 
 type Capture = Awaited<ReturnType<typeof startWorldCapture>>;
 type Image = NonNullable<ReturnType<typeof decodePngBytesRgba>>;
@@ -40,7 +43,9 @@ const frames = async (
   names: Names,
   plan: (shot: Capture['shot']) => readonly WorldShot[],
 ) => {
-  const capture = await startWorldCapture(showcasePath('worlds/' + world + '.ashfox'), names);
+  const file = world + '.ashfox';
+  assert.ok(fs.readdirSync(worlds).includes(file), 'Missing showcase world ' + file);
+  const capture = await startWorldCapture(path.join(worlds, file), names);
   try {
     const { browser, bundle, assets } = capture;
     const { gate, maxChunkGlbBytes } = checkWorldChunkByteBudget(bundle);

@@ -1,3 +1,4 @@
+import type { renderWorldObservation } from './worldharness';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
@@ -157,7 +158,7 @@ export const renderShot = async (
   const payload: WorldObservationPayload = { ...view, ...servers };
   const frame = (await browser.evaluate(
     `WorldTextureTest.renderWorldObservation(${JSON.stringify(payload)}, ${width}, ${height}, ${withoutLife}, ${atlasAudit}, ${withoutRain})`,
-  )) as { readonly data?: unknown };
+  )) as Awaited<ReturnType<typeof renderWorldObservation>>;
   assert.ok(typeof frame?.data === 'string', 'world render must return PNG data');
   return Buffer.from(frame.data, 'base64');
 };

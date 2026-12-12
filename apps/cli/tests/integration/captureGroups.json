@@ -16,5 +16,13 @@
   "metro-night": "capture.test.ts",
   "metro-npc-closeup": "capture.test.ts",
   "tree": "treecapture.test.ts",
-  "forest": "forestcapture.test.ts"
+  "forest": "forestcapture.test.ts",
+  "optics-harbor": "optics.test.ts",
+  "optics-alpine": "optics.test.ts",
+  "optics-avenue": "optics.test.ts",
+  "optics-neon": "optics.test.ts",
+  "optics-plaza": "optics.test.ts",
+  "optics-shelter": "optics.test.ts",
+  "optics-tavern": "optics.test.ts",
+  "optics-metrics": "optics.test.ts"
 }

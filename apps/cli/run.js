@@ -29,7 +29,7 @@ const isPoolSubject = (file) => POOL_SUBJECT_TESTS.has(path.basename(file));
 
 /** Headless WebGL capture units: they need Chrome and run only in the `capture` profile. */
 const CAPTURE_GROUP_FILES = require('./tests/integration/captureGroups.json');
-const CAPTURE_TESTS = new Set(['capture.test.ts', 'treecapture.test.ts', 'forestcapture.test.ts']);
+const CAPTURE_TESTS = new Set(Object.values(CAPTURE_GROUP_FILES));
 const isCapture = (file) => CAPTURE_TESTS.has(path.basename(file));
 
 const profiles = {
