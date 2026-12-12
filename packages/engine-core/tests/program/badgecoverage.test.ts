@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { compileSpriteDocument } from '../../src/compiler/sprite/compile';
+import { paintSpriteStages } from '../../src/compiler/sprite/paint';
+import { buildMaterialRamps } from '../../src/compiler/sprite/ramp';
+import { readSpriteDocument } from '../../src/project/sprite/read';
 import { evalShapeSdf } from '../../src/textures/shape/sdf';
 import { shapeBounds } from '../../src/compiler/sprite/shapeBounds';
 import {
@@ -113,7 +116,7 @@ const clipCoverage = (bounds: typeof clipBounds): Buffer => {
 };
 assert.equal(Buffer.compare(clipCoverage(clipBounds), clipCoverage(canvasBounds)), 0);
 
-// Zero-inset patterns read the retained field directly through rasterizeFullCanvasSdf.
+// Zero-inset patterns must preserve the tip of a thin retained glyph.
 const patternClipBadge: Badge = {
   kind: 'badge',
   variant: 'glyph',
@@ -135,7 +138,8 @@ const patternClipCoverage = (bounds: typeof patternClipBounds): Float32Array => 
 };
 const boundedPatternCov = patternClipCoverage(patternClipBounds);
 const fullPatternCov = patternClipCoverage(canvasBounds);
-assert.ok(fullPatternCov[40 * 96 + 61]! > 0);
+assert.ok(fullPatternCov[40 * 96 + 55]! > 0);
+assert.equal(fullPatternCov[40 * 96 + 61], 0);
 assert.equal(
   Buffer.compare(Buffer.from(boundedPatternCov.buffer), Buffer.from(fullPatternCov.buffer)),
   0,
@@ -190,7 +194,7 @@ const compilePatternClipSprite = (withPattern: boolean) => {
 };
 const withoutPattern = compilePatternClipSprite(false);
 const withPattern = compilePatternClipSprite(true);
-const tipOffset = (40 * 64 + 61) * 4;
+const tipOffset = (40 * 64 + 55) * 4;
 assert.ok(withPattern[tipOffset]! > withoutPattern[tipOffset]!);
 
 // Default stroke and the coverage halo must also scale with the axes.
@@ -206,3 +210,63 @@ for (const variant of BADGE_VARIANTS) {
     rotation: 13,
   });
 }
+
+const material = 'lichen';
+const solid = { kind: 'solid' };
+const shade = { form: 'flat' };
+const canvasRect = { kind: 'rect', x: 0, y: 0, width: 64, height: 64 };
+const fill = { id: 'paper', op: 'fill', material, pattern: solid };
+const curved = {
+  id: 'dew',
+  op: 'shape',
+  material,
+  shade,
+  shape: { kind: 'ellipse', cx: 12.25, cy: 10.75, rx: 18, ry: 14 },
+};
+
+const renderAlpha = (layers: readonly unknown[]) => {
+  const doc = readSpriteDocument({
+    masks: [],
+    materials: [{ id: material, ramp: { mode: 'auto', base: '#507541', preset: 'cool' } }],
+    item: { id: 'lichen_window', canvas: [64, 64], profile: 'item', layers },
+  });
+  const { raster } = paintSpriteStages(doc, buildMaterialRamps(doc.materials)).final;
+  return raster.rgba.copy().filter((_, i) => i % 4 === 3);
+};
+
+const compareClips = (target: typeof fill | typeof curved, inset: number) => {
+  const mask = { ...target, alpha: 0 };
+  const clip = { id: 'window', clip_to: target.id, inset };
+  const shape = renderAlpha([mask, { ...clip, op: 'shape', material, shade, shape: canvasRect }]);
+  const pattern = renderAlpha([mask, { ...clip, op: 'pattern', material, pattern: solid }]);
+  const erased = renderAlpha([
+    { ...fill, id: 'backing' },
+    mask,
+    { ...clip, op: 'erase', shape: canvasRect },
+  ]);
+  assert.deepEqual(pattern, shape, target.id + ' inset ' + inset);
+  assert.deepEqual(
+    erased,
+    shape.map((alpha) => 255 - alpha),
+  );
+  return shape;
+};
+
+for (const inset of [-0.375, 0, 0.3125]) {
+  const alpha = compareClips(curved, inset);
+  assert.ok(alpha.some((byte) => byte > 0 && byte < 255));
+}
+const border = compareClips(fill, 0.625);
+assert.ok(border[0]! > 0 && border[0]! < 255);
+assert.equal(border[0], border[4095]);
+assert.ok(compareClips(curved, 32).every((byte) => byte === 0));
+
+// A constant field cancels the inset exactly at every subpixel, including the lone corner.
+const scratch = createSdfScratchBuffers(1, 1);
+const field = Float32Array.of(-0.375);
+const clipped = rasterizeFullCanvasSdf(1, 1, field, 0.375, scratch, true);
+assert.equal(clipped.coverage[0], 0.5);
+assert.equal(clipped.sdf[0], 0);
+assert.equal(rasterizeFullCanvasSdf(1, 1, null, 0, scratch, false).coverage[0], 1);
+assert.equal(clipped.sdf[0], 0);
+assert.throws(() => rasterizeFullCanvasSdf(2, 1, field, 0, scratch, false), RangeError);
