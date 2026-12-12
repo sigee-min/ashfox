@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../../library/sdk/spec/worldManifest';
+import { cornerPacking, createCornerPacking } from '../../src/lighting/cornerPacking';
+import {
+  WORLD_LIGHT_BAKE,
+  WORLD_LIGHT_BAKE_ATTRIBUTE,
+} from '../../../../library/sdk/spec/worldManifest';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { chunkLodBlockSizes, chunkLodSteps } from '../../src/export/targets/gltf/world/worldBorder';
 import {
@@ -19,6 +23,61 @@ import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
 import { compileShowcaseWorld } from '../support/showworld';
 import { parseGlb, readAccessorBytes } from './blockglb';
+
+const testCornerPacking = (): void => {
+  const { encode, decode, mergeKey } = cornerPacking;
+  const flat = mergeKey(0, 0, 0, 0, 0);
+  assert.equal(flat, (0o222222 << 12) | (30 << 6) | 30);
+  const keys = new Set<number>();
+  for (let block = 0; block <= 30; block += 1) {
+    for (let rgb = 0; rgb < 27; rgb += 1) {
+      const r = Math.floor(rgb / 9);
+      const g = Math.floor(rgb / 3) % 3;
+      const b = rgb % 3;
+      const sample = encode(r, g, b, block);
+      assert.equal(sample, block * 32 + rgb);
+      const word = decode(sample);
+      assert.equal(word, r | (g << 8) | (b << 16) | (block << 24));
+      assert.equal(mergeKey(word, word, word, word, 9), flat);
+      keys.add(mergeKey(0, word, word, 0, 0));
+      keys.add(mergeKey(word, 0, 0, word, 0));
+    }
+  }
+  assert.equal(keys.size, 837 * 2 - 1);
+  const step = decode(encode(1, 1, 1, 15));
+  assert.equal(mergeKey(0, step, step, 0, 0), mergeKey(step, 2 * step, 2 * step, step, 1));
+  assert.notEqual(mergeKey(0, step, step, 0, 0), mergeKey(0, 0, step, step, 0));
+  for (const shift of [0, 8, 16, 24]) {
+    assert.equal(mergeKey(0, 0, 1 << shift, 0, 7), -8);
+  }
+};
+
+const testPackingBounds = (): void => {
+  const alternate = createCornerPacking({
+    ...WORLD_LIGHT_BAKE,
+    tintLevels: 2,
+    blockLightLevels: 31,
+    blockLightSubdivisions: 1,
+  });
+  assert.equal(alternate.encode(1, 1, 1, 31), 31 * 32 + 7);
+  assert.equal(alternate.decode(31 * 32 + 7), 0x1f010101);
+  assert.equal(alternate.mergeKey(0, 0, 0, 0, 0), (0x555 << 12) | (31 << 6) | 31);
+  for (const change of [
+    { tintLevels: 4 },
+    { tintLevels: 0 },
+    { tintLevels: 2.5 },
+    { blockLightLevels: 16 },
+    { blockLightSubdivisions: 3 },
+    { blockLightSubdivisions: 0 },
+    { blockLightLevels: NaN },
+    { tintStep: Infinity },
+  ]) {
+    assert.throws(() => createCornerPacking({ ...WORLD_LIGHT_BAKE, ...change }), RangeError);
+  }
+};
+
+testCornerPacking();
+testPackingBounds();
 
 const gltfValidator = createRequire(__filename)('gltf-validator') as {
   validateBytes(

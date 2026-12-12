@@ -9,7 +9,7 @@ import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
 import { getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
 import { computePointSkyAccess } from './worldSkyLight';
 import { airCellSkyExposure, SKY_EXPOSURE_MAX, type SkyExposureField } from './worldSkyExposure';
-import { WORLD_LIGHT_BAKE } from '../../../../../../../library/sdk/spec/worldManifest';
+import { cornerPacking } from '../../../../lighting/cornerPacking';
 import { sampleLatticeLightRgba, type LightBakeField } from './worldLightBake';
 import { aoQuadUv1 } from './worldTerrainAo';
 
@@ -99,10 +99,6 @@ const cornerSkyMod = (
   return sum / count;
 };
 
-const LIGHT_BYTE_TOP = WORLD_LIGHT_BAKE.blockLightLevels * WORLD_LIGHT_BAKE.blockLightSubdivisions;
-const ZERO_SLOPE_LIGHT_KEY =
-  ((((2 << 3) | 2) << 12) | (((2 << 3) | 2) << 6) | ((2 << 3) | 2)) * 4096 +
-  ((LIGHT_BYTE_TOP << 6) | LIGHT_BYTE_TOP);
 const FACE_LIGHT_BASE: readonly (readonly [number, number, number])[] = [
   [1, 1, 2],
   [1, -1, 1],
@@ -112,29 +108,7 @@ const FACE_LIGHT_BASE: readonly (readonly [number, number, number])[] = [
   [0, 0, 1],
 ];
 
-const packAffineLightKey = (
-  w00: number,
-  w10: number,
-  w11: number,
-  w01: number,
-  slot: number,
-): number => {
-  if (w00 === w10 && w00 === w11 && w00 === w01) return ZERO_SLOPE_LIGHT_KEY;
-  let key = 0;
-  for (let shift = 0; shift < 24; shift += 8) {
-    const a = (w00 >>> shift) & 255;
-    const b = (w10 >>> shift) & 255;
-    const c = (w11 >>> shift) & 255;
-    const d = (w01 >>> shift) & 255;
-    if (a + c !== b + d) return -(slot + 1);
-    key = (key << 6) | ((b - a + 2) << 3) | (d - a + 2);
-  }
-  const [a0, a1, a2, a3] = [w00 >>> 24, w10 >>> 24, w11 >>> 24, w01 >>> 24];
-  if (a0 + a2 !== a1 + a3) return -(slot + 1);
-  return (key << 12) | ((a1 - a0 + LIGHT_BYTE_TOP) << 6) | (a3 - a0 + LIGHT_BYTE_TOP);
-};
-
-/** Exact-affine `_LIGHT_BAKE` merge key (30-bit `(du, dv)` or `-(slot + 1)` if non-affine). */
+/** Exact-affine `_LIGHT_BAKE` merge key (`(du, dv)` or `-(slot + 1)` if non-affine). */
 export const packFaceLightMergeKey = (
   f: LightBakeField,
   cx: number,
@@ -146,7 +120,7 @@ export const packFaceLightMergeKey = (
   const [bx, by, bz] = FACE_LIGHT_BASE[faceIdx]!;
   const { uAxis: u, vAxis: v } = FACE_SPECS[faceIdx]!;
   const [x0, y0, z0, skip] = [cx + bx, ly + by, cz + bz, faceIdx ^ 1];
-  return packAffineLightKey(
+  return cornerPacking.mergeKey(
     sampleLatticeLightRgba(f, x0, y0, z0, skip),
     sampleLatticeLightRgba(f, x0 + u[0], y0 + u[1], z0 + u[2], skip),
     sampleLatticeLightRgba(f, x0 + u[0] + v[0], y0 + u[1] + v[1], z0 + u[2] + v[2], skip),
