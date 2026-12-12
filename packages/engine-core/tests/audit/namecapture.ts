@@ -3,6 +3,7 @@ import * as rig from '../../src/compiler/program/asset/canonicalRig';
 import * as retarget from '../../src/animation/retarget';
 import * as sprawl from '../../src/animation/deathSprawl';
 import * as charts from '../../src/compiler/program/asset/texture/compose';
+import * as textures from '../../src/compiler/program/asset/texture/prepare';
 import * as roles from '../../src/compiler/program/asset/texture/rolePbr';
 import { readGrainModeProperty } from '../../src/compiler/program/asset/texture/face';
 import {
@@ -66,7 +67,10 @@ function roleName(resolve: Defaults, args: Parameters<Defaults>, result: ReturnT
   return 'rolePbr:' + role;
 }
 
-function material([prepared, , owner, report]: Parameters<Compose>, matches: Map<string, string>) {
+function material(
+  [prepared, , owner, report]: Parameters<Compose>,
+  matches: ReadonlyMap<string, string>,
+) {
   return {
     owner,
     charts: prepared.charts.map(({ chart, pbr }) => [
@@ -92,10 +96,47 @@ function compileModels() {
   return result.products;
 }
 
+const recordDefaults =
+  (matches: Map<string, string>) =>
+  (resolve: Defaults): Defaults =>
+  (...args) => {
+    const result = resolve(...args);
+    matches.set(args[0], roleName(resolve, args, result));
+    return result;
+  };
+
+type Prepare = typeof textures.prepareTexture;
+
+// Multiple surfaces can be prepared before any is composed. A repack also creates
+// a new prepared texture, so follow the exact layout chosen for composition.
+function captureMaterials<T>(surfaces: Map<string, ReturnType<typeof material>>, run: () => T) {
+  const byTexture = new WeakMap<textures.PreparedTexture, ReadonlyMap<string, string>>();
+  const onPrepare =
+    (prepare: Prepare): Prepare =>
+    (...args) => {
+      const matches = new Map<string, string>();
+      const prepared = observe(roles, 'resolveRolePbrDefaults', recordDefaults(matches), () =>
+        prepare(...args),
+      );
+      if (prepared) byTexture.set(prepared, matches);
+      return prepared;
+    };
+  const onSurface =
+    (compose: Compose): Compose =>
+    (...args) => {
+      const matches = byTexture.get(args[0]);
+      assert.ok(matches, args[2]);
+      const row = material(args, matches);
+      surfaces.set(row.owner, row);
+      return compose(...args);
+    };
+  const withCharts = () => observe(charts, 'composeTextureCharts', onSurface, run);
+  return observe(textures, 'prepareTexture', onPrepare, withCharts);
+}
+
 export function capture() {
   const rigs = new Map<string, ReturnType<typeof correction>[]>();
   const surfaces = new Map<string, ReturnType<typeof material>>();
-  const matches = new Map<string, string>();
   let clips: ReturnType<typeof correction>[] = [];
   let partition: Parameters<typeof sprawl.solveFloorSprawl>[2] | undefined;
   const onRig =
@@ -112,21 +153,6 @@ export function capture() {
       clips.push(correction(args, result));
       return result;
     };
-  const onDefaults =
-    (resolve: Defaults): Defaults =>
-    (...args) => {
-      const result = resolve(...args);
-      matches.set(args[0], roleName(resolve, args, result));
-      return result;
-    };
-  const onSurface =
-    (compose: Compose): Compose =>
-    (...args) => {
-      const row = material(args, matches);
-      surfaces.set(row.owner, row);
-      matches.clear();
-      return compose(...args);
-    };
   const onSprawl =
     (solve: typeof sprawl.solveFloorSprawl): typeof solve =>
     (...args) => {
@@ -136,8 +162,7 @@ export function capture() {
   const withSprawl = () => observe(sprawl, 'solveFloorSprawl', onSprawl, compileModels);
   const withClips = () => observe(retarget, 'retargetHumanoidClip', onClip, withSprawl);
   const withRig = () => observe(rig, 'lowerAssetRigAndMotions', onRig, withClips);
-  const withCharts = () => observe(charts, 'composeTextureCharts', onSurface, withRig);
-  const products = observe(roles, 'resolveRolePbrDefaults', onDefaults, withCharts);
+  const products = captureMaterials(surfaces, withRig);
   assert.ok(partition);
   return { products, rigs, surfaces, partition };
 }
