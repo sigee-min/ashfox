@@ -2,6 +2,7 @@ import { freeze } from '../../../immutable';
 import type { AssetId, TextureAsset } from '../../../model';
 import { sealCanonicalTextureRaster, type TextureRaster } from '../../../model/texture';
 import { sha256Digest } from '../../../provenance/digest';
+import { TEXTURE_MAX_RESOLUTION } from '../../../textures/limits';
 import { encodeCanonicalPngSummary } from '../../../textures/textureRecipe/png';
 import { rasterizeTextureSpec } from '../../../textures/textureRecipe/raster';
 import type { SourceSpan } from '../../../project/source/contract';
@@ -47,7 +48,9 @@ const validUsage = (usage: AssetTextureUsage): boolean => {
   return (
     ((usage.shape.kind === 'box' && values.length === 3) ||
       (usage.shape.kind === 'flat' && values.length === 2)) &&
-    values.every((value) => Number.isSafeInteger(value) && value > 0 && value <= 4096)
+    values.every(
+      (value) => Number.isSafeInteger(value) && value > 0 && value <= TEXTURE_MAX_RESOLUTION,
+    )
   );
 };
 

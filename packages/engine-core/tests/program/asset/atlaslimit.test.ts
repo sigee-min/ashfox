@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { compileAssetWorkspaceEntry } from '../../../src';
+import { AUTO_ATLAS_GUTTER_PX } from '../../../src/textures/atlas/contract';
 import { TEXTURE_MAX_RESOLUTION } from '../../../src/textures/limits';
 import { VALID_ASSET_SOURCE, validAssetWorkspace } from './fixture';
 
@@ -38,3 +39,43 @@ for (const [width, height] of [
   assert.equal(texture.width, width);
   assert.equal(texture.height, height);
 }
+
+const compileRibbon = (width: number, origin: number | null, contractWidth = width) => {
+  const source = VALID_ASSET_SOURCE.replaceAll('chart body box', 'chart ribbon flat')
+    .replace('width = 16px;', `width = ${contractWidth}px;`)
+    .replace('atlas = (16px, 8px);', origin === null ? '' : `atlas = (${max}px, 8px);`)
+    .replace('origin = (0px, 0px);', origin === null ? '' : `origin = (${origin}px, 0px);`)
+    .replace('cube torso', 'plane auroraRibbon')
+    .replace(
+      'size = (4u, 4u, 4u);',
+      `size = (${width}u, 8u); u_axis = (1u, 0u, 0u); v_axis = (0u, 1u, 0u);`,
+    )
+    .replace('skin.body', 'skin.ribbon');
+  return compileAssetWorkspaceEntry(validAssetWorkspace(source), {
+    packageName: 'wolf',
+    entryName: 'wolf',
+  });
+};
+
+const paddedWidth = max - 2 * Math.ceil(AUTO_ATLAS_GUTTER_PX / 2);
+for (const [width, origin] of [
+  [max, 0],
+  [paddedWidth, null],
+] as const) {
+  const result = compileRibbon(width, origin);
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+  assert.equal(Object.values(result.model.textures)[0]!.width, max);
+}
+
+const assertRibbonError = (result: ReturnType<typeof compileRibbon>, code: string) => {
+  assert.ok(!result.ok);
+  assert.ok(
+    result.diagnostics.some((entry) => entry.code === code),
+    JSON.stringify(result.diagnostics),
+  );
+};
+
+assertRibbonError(compileRibbon(max, 1), 'asset.texture.out-of-bounds');
+assertRibbonError(compileRibbon(paddedWidth + 1, null), 'asset.texture.out-of-bounds');
+assertRibbonError(compileRibbon(max + 1, 0, max), 'asset.value.out-of-range');
+assertRibbonError(compileRibbon(max, 0, max + 1), 'asset.texture.invalid-contract');

@@ -3,6 +3,7 @@ import { freeze } from '../../../../immutable';
 import { cylinderChartBox } from '../../../../model/cylinderLayout';
 import type { AssetDiagnostic } from '../../../../project/program/asset/contract';
 import type { SourceSpan } from '../../../../project/source/contract';
+import { TEXTURE_MAX_RESOLUTION } from '../../../../textures/limits';
 import { compareText } from '@ashfox/internal-contracts';
 import { geometrySizeMessage, positiveIntegral } from '../geometrySupport';
 import { visitGeometry } from '../geometryVisit';
@@ -11,12 +12,11 @@ import { isAssetNumberValueShape, type AssetNumberValue, type AssetValue } from 
 import { toAssetCanonicalNumber } from '../value/evaluate';
 import type { AssetTextureUsage } from './contract';
 
-const MAX_SIZE = 4096;
 export const MAX_DIAGNOSTICS = ASSET_BUDGET.diagnostics;
 
 const TEXTURE_SIZE_BOUNDARY = Object.freeze({
   minimum: 1,
-  maximum: MAX_SIZE,
+  maximum: TEXTURE_MAX_RESOLUTION,
   integral: true,
 });
 
@@ -144,7 +144,7 @@ const cylinderDim = (
   }
   const num = toAssetCanonicalNumber(
     (value as AssetNumberValue).value,
-    { minimum, maximum: MAX_SIZE, integral: false },
+    { minimum, maximum: TEXTURE_MAX_RESOLUTION, integral: false },
     location.span,
   );
   if (!num.ok) {
@@ -193,13 +193,13 @@ const cylinderUsage = (
     return null;
   }
   const size = cylinderChartBox(radius, radiusTop, height);
-  if (size.some((value) => value > MAX_SIZE)) {
+  if (size.some((value) => value > TEXTURE_MAX_RESOLUTION)) {
     addIssue(
       diagnostics,
       seen,
       location,
       'asset.texture.geometry-size',
-      `Cylinder chart box exceeds ${MAX_SIZE} units.`,
+      `Cylinder chart box exceeds ${TEXTURE_MAX_RESOLUTION} units.`,
     );
     return null;
   }
