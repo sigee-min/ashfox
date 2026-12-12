@@ -181,3 +181,28 @@ for (const style of ['gable', 'flat_parapet']) {
     assert.equal(soot({ ...grid, chimneyTops: undefined, chimneyCount: 0 }, ...top), 0);
   }
 }
+
+for (const count of [8, 512]) {
+  let reads = 0;
+  const chimneyTops = Array.from(
+    { length: count },
+    (_, i) =>
+      new Proxy([3 + 5 * i, 6, 3] as const, {
+        get(target, key) {
+          reads++;
+          return Reflect.get(target, key);
+        },
+      }),
+  );
+  const grid = { ...shifted, chimneyTops: [...chimneyTops, [3, 8, 3] as const] };
+  assert.equal(soot(grid, 3, 6, 3), 2);
+  const initial = reads;
+  for (let y = 3; y <= 10; y++) {
+    for (let dx = 0; dx <= 2; dx++) {
+      const strong = dx <= 1 && y >= 5 && y <= 9;
+      assert.equal(soot(grid, 3 + dx, y, 3), strong ? 2 : y >= 4 && y <= 9 ? 1 : 0);
+    }
+    assert.equal(soot(grid, 3, y, 6), 0);
+  }
+  assert.equal(reads, initial);
+}

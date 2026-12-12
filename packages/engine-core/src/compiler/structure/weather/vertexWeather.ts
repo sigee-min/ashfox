@@ -1,3 +1,4 @@
+import { packVoxelKey } from '../tiles/voxelKey';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { VOXEL_AO_CURVE, voxelAoLevel } from '../../../math/voxelAo';
 import type { CubeFaceDirection } from '../../../model/scene';
@@ -41,17 +42,39 @@ const isExteriorSample = (
   return !isInsideEnclosedRoom(grid, sx, sy, sz);
 };
 
-const chimneySootLevel = (grid: StructureGrid, x: number, y: number, z: number): 0 | 1 | 2 => {
-  if (!grid.chimneyTops) return 0;
-  let best: 0 | 1 | 2 = 0;
-  for (const [tx, ty, tz] of grid.chimneyTops) {
-    if (y < ty - 2 || y > ty + 1) continue;
-    const dist = Math.max(Math.abs(x - tx), Math.abs(z - tz));
-    if (dist <= 1 && y >= ty - 1) return 2;
-    if (dist <= 2) best = 1;
+type Soot = 0 | 1 | 2;
+const sootCache = new WeakMap<StructureGrid, ReadonlyMap<number, Soot>>();
+
+// Project each top onto the four elevations it can shade. Stacked chimneys
+// share the strongest level, so each sample needs at most 25 column probes.
+function sootIndex(grid: StructureGrid, tops: readonly IntVec3[]) {
+  const cached = sootCache.get(grid);
+  if (cached) return cached;
+  const levels = new Map<number, Soot>();
+  for (const [x, y, z] of tops) {
+    for (let dy = -2; dy <= 1; dy++) {
+      const key = packVoxelKey(x, y + dy, z);
+      if (dy !== -2 || !levels.has(key)) levels.set(key, dy === -2 ? 1 : 2);
+    }
+  }
+  sootCache.set(grid, levels);
+  return levels;
+}
+
+function chimneySootLevel(grid: StructureGrid, x: number, y: number, z: number): Soot {
+  if (!grid.chimneyTops?.length) return 0;
+  const levels = sootIndex(grid, grid.chimneyTops);
+  let best: Soot = 0;
+  for (let dx = -2; dx <= 2; dx++) {
+    for (let dz = -2; dz <= 2; dz++) {
+      const level = levels.get(packVoxelKey(x + dx, y, z + dz));
+      if (!level) continue;
+      if (level === 2 && Math.abs(dx) <= 1 && Math.abs(dz) <= 1) return 2;
+      best = 1;
+    }
   }
   return best;
-};
+}
 
 const blendMul = (
   out: VertexWeatherSample,
