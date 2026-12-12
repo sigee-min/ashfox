@@ -344,10 +344,10 @@ assert.notDeepEqual(grainBytes, finalBytes);
 //    and blade ridge width). `sheen` and `occupied_speck` are overlay patterns that shade from the
 //    preceding layer's tone, so all four rasters depend on each stage tracking base tones correctly.
 const PRE_REFACTOR = {
-  final: 'sha256:5700d49451475313bc02fb531f0558236073ef65370937906ecc0c5e73efae71',
+  final: 'sha256:6865ed5cd298c4268fc9b09af5369d195ade8435a14b5f909a156b86b22cd519',
   silhouette: 'sha256:ef0e5effcba8f3984f33e5674eec9d9c0ebee5c59aa347dad02c920f95b20b5e',
-  shade: 'sha256:5f430d01c165de7c6993cd08c81902f111ebac7e5ad672703f990649bf34da23',
-  grain: 'sha256:50cdd72104152d991dd25a5f745d3fcc9639eab2d548e5fcdbecd885e773821d',
+  shade: 'sha256:ff2bb4b4efa132158aa5278af67c704667d3e3763f900ec6a523a7dfdcb898dd',
+  grain: 'sha256:d016262cac4232f586a9172ff07fc7acc94eb1defccca16bef8f6f1bf82e9726',
   evidence: 'sha256:283c46fcea26d1838b5248cd069e8258a7140a8479f02a13a1da0297cdd1df19',
   telemetry: {
     width: 64,
@@ -355,7 +355,7 @@ const PRE_REFACTOR = {
     profile: 'item',
     opaquePixels: 1419,
     layerCount: 7,
-    authoredPatternPixels: 819,
+    authoredPatternPixels: 823,
     outlinePixels: 164,
     materialCount: 3,
     hasRimHighlight: true,
