@@ -176,6 +176,7 @@ const finalizeEvalResult = (
   );
   const grid = attachGridExtras(baseGrid, stairs, state, originY, root);
   return {
+    unit: root,
     grid,
     prefabUses: state.prefabUses,
   };
