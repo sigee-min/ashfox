@@ -1,9 +1,18 @@
 import assert from 'node:assert/strict';
-import { computeBentAoForChart } from '../../../src/compiler/program/asset/texture/ao';
+import { compileAssetWorkspaceEntry } from '../../../src';
+import { span } from './chartfixture';
+import { VALID_ASSET_SOURCE, validAssetWorkspace } from './fixture';
+import { createTextureReporter } from '../../../src/compiler/program/asset/texture/report';
+import { createTextureExpressionContext } from '../../../src/compiler/program/asset/texture/expressions';
+import {
+  applyAoPattern,
+  computeBentAoForChart,
+} from '../../../src/compiler/program/asset/texture/ao';
 import type { SceneObb } from '../../../src/compiler/program/asset/texture/contract';
-import type {
-  TextureRegion,
-  TextureSceneContext,
+import {
+  createPaintGrid,
+  type TextureRegion,
+  type TextureSceneContext,
 } from '../../../src/compiler/program/asset/texture/raster';
 
 const chartKey = 'panel';
@@ -36,15 +45,19 @@ const distant: SceneObb = {
   aabbMax: [550, 20, 1],
 };
 
-const makeScene = (count: number): TextureSceneContext => {
+const makeScene = (
+  count: number,
+  target: SceneObb = owner,
+  neighbor: SceneObb = owner,
+): TextureSceneContext => {
   const neighbors = Array.from({ length: count }, (_, i) => ({
-    ...owner,
+    ...neighbor,
     id: `neighbor-${i}`,
     chartKey: null,
   }));
   return {
-    obbs: [owner, distant, ...neighbors],
-    byChart: new Map([[chartKey, [owner]]]),
+    obbs: [target, distant, ...neighbors],
+    byChart: new Map([[chartKey, [target]]]),
     boundsMin: owner.aabbMin,
     boundsMax: distant.aabbMax,
     worldPointFor: () => zero,
@@ -115,3 +128,63 @@ const aligned = bentAoAcrossGap(1.7);
 assert.ok(aligned);
 assert.ok(aligned.every((value) => value === 0.0625));
 assert.equal(bentAoAcrossGap(1.81), undefined);
+
+const plane: SceneObb = {
+  ...owner,
+  planeBasis: { u: owner.ax, v: owner.ay, normal: owner.az },
+};
+// Leave a positive gap so every probe visits every candidate.
+const below: SceneObb = {
+  ...owner,
+  center: [25, 10, -1.25],
+  aabbMin: [0, 0, -2.25],
+  aabbMax: [50, 20, -0.25],
+};
+const pattern = { kind: 'pattern', algorithm: 'ao', properties: [], span: span(7) } as const;
+
+const checkContact = (
+  target: SceneObb,
+  count: number,
+  areas: readonly TextureRegion[],
+  accepted: boolean,
+) => {
+  const grid = createPaintGrid(101, 20, new Map());
+  grid.ao[100] = 1;
+  const before = structuredClone(grid);
+  const codes: string[] = [];
+  const report = createTextureReporter('veil.ashfox', span(), (_, location, code) => {
+    assert.deepEqual(location, pattern.span);
+    codes.push(code);
+  });
+  const context = createTextureExpressionContext(report.path, report.owner, report.issue);
+  const scene = makeScene(count, target, below);
+  assert.equal(applyAoPattern(pattern, chartKey, areas, context, grid, scene, report), accepted);
+  assert.deepEqual(codes, accepted ? [] : ['asset.texture-budget']);
+  if (!accepted) {
+    assert.deepEqual(grid, before);
+    return;
+  }
+  assert.equal(grid.ao[0], 2);
+  assert.equal(grid.ao[99], 2);
+  assert.equal(grid.ao[100], 1);
+};
+
+// The same 1,994 probes fit 1,994 boxes or 997 two-sided plane neighbors per texel.
+for (const [target, count] of [
+  [owner, 1_994],
+  [plane, 997],
+] as const) {
+  checkContact(target, count, regions, true);
+  checkContact(target, count + 1, regions, false);
+  checkContact(target, count, [...regions, oneMoreTexel], false);
+}
+
+const customSource = VALID_ASSET_SOURCE.replace('cube torso', 'cube mistveil').replace(
+  'fill = body;',
+  'fill = body; pattern ao { radius = 1u; }',
+);
+const custom = compileAssetWorkspaceEntry(validAssetWorkspace(customSource), {
+  packageName: 'wolf',
+  entryName: 'wolf',
+});
+assert.equal(custom.ok, true, custom.ok ? '' : JSON.stringify(custom.diagnostics));
