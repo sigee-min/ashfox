@@ -44,22 +44,24 @@ const computeHeightNormals = (
   cellSize: number,
 ): Float32Array => {
   const normals = new Float32Array(gridSize * gridSize * 3);
-  const twoCell = 2 * cellSize;
+
   for (let z = 0; z < gridSize; z += 1) {
-    const zm = z > 0 ? z - 1 : 0;
-    const zp = z + 1 < gridSize ? z + 1 : gridSize - 1;
+    const zm = Math.max(0, z - 1);
+    const zp = Math.min(gridSize - 1, z + 1);
+    const spanZ = (zp - zm) * cellSize;
     const row = z * gridSize;
     const rowM = zm * gridSize;
     const rowP = zp * gridSize;
     for (let x = 0; x < gridSize; x += 1) {
-      const xm = x > 0 ? x - 1 : 0;
-      const xp = x + 1 < gridSize ? x + 1 : gridSize - 1;
-      const hx = heights[row + xm]! - heights[row + xp]!;
-      const hz = heights[rowM + x]! - heights[rowP + x]!;
-      const len = Math.hypot(hx, twoCell, hz) || 1;
+      const xm = Math.max(0, x - 1);
+      const xp = Math.min(gridSize - 1, x + 1);
+      const spanX = (xp - xm) * cellSize;
+      const hx = spanX > 0 ? (heights[row + xm]! - heights[row + xp]!) / spanX : 0;
+      const hz = spanZ > 0 ? (heights[rowM + x]! - heights[rowP + x]!) / spanZ : 0;
+      const len = Math.hypot(hx, 1, hz);
       const base = (row + x) * 3;
       normals[base] = hx / len;
-      normals[base + 1] = twoCell / len;
+      normals[base + 1] = 1 / len;
       normals[base + 2] = hz / len;
     }
   }
@@ -86,7 +88,6 @@ const isSnowPeakCell = (
   h: number,
   seaLevel: number,
   steepDrop: number,
-  _soilDepth: number,
   temp: number,
   climate: WorldClimate,
 ): boolean => {
@@ -123,7 +124,7 @@ const classifyCellBiome = (
   if (soilDepth <= 0.06) {
     return climate === 'volcanic' ? BIOME_VOLCANIC_BASALT : BIOME_ALPINE_ROCK;
   }
-  if (isSnowPeakCell(h, seaLevel, steepDrop, soilDepth, temp, climate)) return BIOME_SNOW_PEAK;
+  if (isSnowPeakCell(h, seaLevel, steepDrop, temp, climate)) return BIOME_SNOW_PEAK;
   return classifyByClimateIdx(climate, temp, moist, sediment);
 };
 
@@ -135,8 +136,8 @@ const writeSplatWeights = (
 ): void => {
   const isSnow = biomeIdx === BIOME_SNOW_PEAK;
   const isRock = biomeIdx === BIOME_ALPINE_ROCK || biomeIdx === BIOME_VOLCANIC_BASALT;
-  let rock = isRock ? 1 : clamp01(1 - soilDepth / 0.3);
-  let snow = isSnow ? clamp01(soilDepth / 0.22) : 0;
+  const rock = isRock ? 1 : clamp01(1 - soilDepth / 0.3);
+  const snow = isSnow ? clamp01(soilDepth / 0.22) : 0;
   const sand =
     biomeIdx === BIOME_BEACH_SAND ||
     biomeIdx === BIOME_DESERT_SAND ||
@@ -152,11 +153,6 @@ const writeSplatWeights = (
     biomeIdx === BIOME_TUNDRA
       ? 1 - rock * 0.65
       : 0;
-  if (isSnow && soilDepth >= 0.22) snow = Math.max(snow, 0.92);
-  if (isRock) {
-    rock = 1;
-    snow = 0;
-  }
   const total = rock + snow + grass + sand || 1;
   const r = Math.floor((rock / total) * 255);
   const g = Math.floor((snow / total) * 255);

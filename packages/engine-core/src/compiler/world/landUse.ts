@@ -14,7 +14,7 @@ import {
 } from './footprint';
 import { gridWorldCoord } from './noise';
 import { blockCentre } from './siteGeometry';
-import { WorldSpatialBins, type WorldXzBounds } from './spatialBins';
+import { WorldReachTieredBins, WorldSpatialBins, type WorldXzBounds } from './spatialBins';
 import { resolveTreeAsset, TREE_SPECIES_META, treeCrownRadiusM } from './treeCatalog';
 import { isWaterCell } from './walkability';
 
@@ -201,20 +201,7 @@ const shapeIntersectsCircle = (
 interface SettlementGeometry {
   readonly landUseShapes: readonly SettlementShape[];
   readonly footprintShapes: readonly SettlementShape[];
-  readonly footprintBounds: WorldXzBounds | null;
 }
-
-const unionShapeBounds = (shapes: readonly SettlementShape[]): WorldXzBounds | null => {
-  if (shapes.length === 0) return null;
-  let [minX, maxX, minZ, maxZ] = [Infinity, -Infinity, Infinity, -Infinity];
-  for (const { bounds } of shapes) {
-    minX = Math.min(minX, bounds.minX);
-    maxX = Math.max(maxX, bounds.maxX);
-    minZ = Math.min(minZ, bounds.minZ);
-    maxZ = Math.max(maxZ, bounds.maxZ);
-  }
-  return { minX, maxX, minZ, maxZ };
-};
 
 const pushIf = (out: SettlementShape[], shape: SettlementShape | null): void => {
   if (shape) out.push(shape);
@@ -257,7 +244,6 @@ const buildSettlementGeometry = (settlement: WorldCompiledSettlement): Settlemen
   return {
     landUseShapes,
     footprintShapes,
-    footprintBounds: unionShapeBounds(footprintShapes),
   };
 };
 
@@ -274,6 +260,26 @@ const settlementGeometry = (s: WorldCompiledSettlement): SettlementGeometry => {
 const inExpandedBounds = (wx: number, wz: number, b: WorldXzBounds, pad: number): boolean =>
   wx >= b.minX - pad && wx <= b.maxX + pad && wz >= b.minZ - pad && wz <= b.maxZ + pad;
 
+const FOOTPRINTS = new WeakMap<
+  readonly WorldCompiledSettlement[],
+  WorldReachTieredBins<SettlementShape>
+>();
+
+const footprintIndex = (settlements: readonly WorldCompiledSettlement[]) => {
+  const cached = FOOTPRINTS.get(settlements);
+  if (cached) return cached;
+  const bins = new WorldReachTieredBins<SettlementShape>(GEOMETRY_BIN_SIZE_M);
+  for (const site of settlements) {
+    for (const shape of settlementGeometry(site).footprintShapes) {
+      const { minX, maxX, minZ, maxZ } = shape.bounds;
+      const reach = Math.max(maxX - minX, maxZ - minZ) * 0.5 + FEATURE_BOUNDS_PAD_M;
+      bins.add((minX + maxX) * 0.5, (minZ + maxZ) * 0.5, reach, shape);
+    }
+  }
+  FOOTPRINTS.set(settlements, bins);
+  return bins;
+};
+
 /** A circular crown must clear the complete settlement land-use geometry, not just its stem site. */
 export const hitsSettlementFootprint = (
   wx: number,
@@ -281,15 +287,14 @@ export const hitsSettlementFootprint = (
   radius: number,
   settlements: readonly WorldCompiledSettlement[],
 ): boolean =>
-  settlements.some((s) => {
-    const { footprintShapes, footprintBounds } = settlementGeometry(s);
-    if (!footprintBounds || !inExpandedBounds(wx, wz, footprintBounds, radius)) return false;
-    return footprintShapes.some(
-      (shape) =>
-        inExpandedBounds(wx, wz, shape.bounds, radius) &&
-        shapeIntersectsCircle(shape, wx, wz, radius),
-    );
-  });
+  footprintIndex(settlements).someNear(
+    wx,
+    wz,
+    radius,
+    (shape) =>
+      inExpandedBounds(wx, wz, shape.bounds, radius) &&
+      shapeIntersectsCircle(shape, wx, wz, radius),
+  );
 
 export const forestCrownIntersectsSettlement = (
   asset: string,

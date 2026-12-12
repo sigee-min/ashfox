@@ -214,9 +214,10 @@ for (const [i, chunk] of chunks.entries()) {
 // Sheltered water now serializes separate cave sky access and above-ground rain exposure.
 // Water materials carry only the resolved body index and flow speed (#1174).
 // Mixed-LOD seam skirts add terrain faces to both chunk GLBs (#1300).
+// One-sided boundary normals change the terrain in both chunks.
 assert.deepEqual(chunks.map(digestChunk), [
-  'ea1688767e5d99b4d454c9edcd1dd1aba214c758fadd34ade009c161499838d9',
-  'bf8c7476ce451694d927f2b01576314cbbde49e2da2276f8748bb8d0490c2f5b',
+  '6596b217afb00ca44ea5887df40b7f3fd99aff31bd37d95b09fe3e2725889be4',
+  'd4b86fb8f6b1afed60f1b3cb71a267ff629c37c5400d1cfc089c0bd4ac329925',
 ]);
 
 // A coalesced prop in an emitted subterranean span uses the very ASUB bytes delivered to runtime.

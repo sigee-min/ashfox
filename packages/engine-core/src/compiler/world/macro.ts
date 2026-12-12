@@ -1,6 +1,6 @@
 import { clamp01, smoothstep } from '@ashfox/internal-contracts';
 import type { WorldSourceUnit } from '../../project/world/contract';
-import { generatePhysicalFields } from './fields';
+import { createPhysicalSampler } from './fields';
 import { fbm2d, gridWorldCoord, ridgedMultifractal2d } from './noise';
 import {
   ALPINE_EROSION_SPLINE,
@@ -50,16 +50,19 @@ const evalGeomorphHeight = (
   wx: number,
   wz: number,
   seed: number,
-  c: number,
-  e: number,
-  pv: number,
-  pvGain: number,
-  strata: number,
-  elevScale: number,
+  fields: ReturnType<ReturnType<typeof createPhysicalSampler>>,
   seaLevel: number,
   oceanFloor: number,
   highRelief: boolean,
 ): number => {
+  const {
+    continentalness: c,
+    erosion: e,
+    peaksValleys: pv,
+    pvGain,
+    strataMask: strata,
+    elevScale,
+  } = fields;
   const cVal = evalSpline(CONTINENTALNESS_SPLINE, c);
   if (cVal <= 0) {
     return seaLevel + cVal * (seaLevel - oceanFloor);
@@ -84,19 +87,13 @@ export const generateMacroTerrain = (
   source: WorldSourceUnit,
   highRelief: boolean,
 ): MacroTerrainField => {
-  const { size, seaLevel, oceanFloor, seed } = source.terrain;
-  const fields = generatePhysicalFields(source, highRelief);
-  const {
-    gridSize,
-    cellSize,
-    continentalness,
-    erosion,
-    peaksValleys,
-    pvGain,
-    strataMask,
-    elevScale,
-  } = fields;
+  const { size, seaLevel, oceanFloor, seed, chunkSize, chunkQuads } = source.terrain;
+  const sample = createPhysicalSampler(source, highRelief);
+  const gridSize = Math.round(size / chunkSize) * chunkQuads + 1;
+  const cellSize = size / (gridSize - 1);
   const count = gridSize * gridSize;
+  const climates = new Uint8Array(count);
+  const erosionField = new Float32Array(count);
   const heights = new Float32Array(count);
   const temperature = new Float32Array(count);
   const moisture = new Float32Array(count);
@@ -107,25 +104,15 @@ export const generateMacroTerrain = (
     for (let gx = 0; gx < gridSize; gx += 1) {
       const wx = gridWorldCoord(gx, gridSize, size);
       const idx = rowBase + gx;
-      const h = evalGeomorphHeight(
-        wx,
-        wz,
-        seed,
-        continentalness[idx]!,
-        erosion[idx]!,
-        peaksValleys[idx]!,
-        pvGain[idx]!,
-        strataMask[idx]!,
-        elevScale[idx]!,
-        seaLevel,
-        oceanFloor,
-        highRelief,
-      );
+      const fields = sample(wx, wz);
+      climates[idx] = fields.climateIdx;
+      erosionField[idx] = fields.erosion;
+      const h = evalGeomorphHeight(wx, wz, seed, fields, seaLevel, oceanFloor, highRelief);
       heights[idx] = h;
       const alt = Math.max(0, h - seaLevel);
       const noiseM = fbm2d(wx * 0.004, wz * 0.004, seed + 401, 3) * 0.14;
-      temperature[idx] = clamp01(fields.temperatureBase[idx]! - alt * 0.0048);
-      moisture[idx] = clamp01(fields.moistureBase[idx]! + noiseM + (alt < 12 ? 0.1 : -alt * 0.001));
+      temperature[idx] = clamp01(fields.temperatureBase - alt * 0.0048);
+      moisture[idx] = clamp01(fields.moistureBase + noiseM + (alt < 12 ? 0.1 : -alt * 0.001));
     }
   }
 
@@ -133,9 +120,9 @@ export const generateMacroTerrain = (
     gridSize,
     cellSize,
     heights,
-    erosionField: erosion,
+    erosionField,
     temperature,
     moisture,
-    climates: fields.climates,
+    climates,
   };
 };

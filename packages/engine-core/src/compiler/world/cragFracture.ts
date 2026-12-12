@@ -100,17 +100,23 @@ const applySlopeCragFracture = (
   seed: number,
   mask: CragProtectMask,
 ): void => {
-  const snap = Float32Array.from(heights);
+  // The warp is at most 1.5 cells. Bilinear reads can reach two rows
+  // back, so commit that row only after finishing the current row.
+  const delay = 2;
+  const pending = Array.from({ length: delay + 1 }, () => new Float32Array(gridSize));
+  const commit = (row: number) => heights.set(pending[row % pending.length]!, row * gridSize);
   const [inv2Cell, invCell] = [0.5 / Math.max(1, cellSize), 1 / Math.max(1, cellSize)];
   const minFloor = mask.seaLevel + 3;
   for (let z = 1; z < gridSize - 1; z += 1) {
     const rowBase = z * gridSize;
+    const output = pending[z % pending.length]!;
+    output.set(heights.subarray(rowBase, rowBase + gridSize));
     const wz = z * cellSize;
     for (let x = 1; x < gridSize - 1; x += 1) {
       const idx = rowBase + x;
-      if (isProtectedCragCell(x, z, gridSize, idx, snap[idx]!, mask)) continue;
-      const gx = (snap[idx + 1]! - snap[idx - 1]!) * inv2Cell;
-      const gz = (snap[idx + gridSize]! - snap[idx - gridSize]!) * inv2Cell;
+      if (isProtectedCragCell(x, z, gridSize, idx, heights[idx]!, mask)) continue;
+      const gx = (heights[idx + 1]! - heights[idx - 1]!) * inv2Cell;
+      const gz = (heights[idx + gridSize]! - heights[idx - gridSize]!) * inv2Cell;
       const slope = Math.hypot(gx, gz);
       if (slope <= 0.55) continue;
       const t = Math.min(1, (slope - 0.55) / 1.45);
@@ -118,11 +124,13 @@ const applySlopeCragFracture = (
       const wx = x * cellSize;
       const dwX = fbm2d(wx * 0.18, wz * 0.18, seed + 511, 3) * 1.5 * weight;
       const dwZ = fbm2d(wx * 0.18, wz * 0.18, seed + 577, 3) * 1.5 * weight;
-      const warped = sampleSnapBilinear(snap, gridSize, x + dwX * invCell, z + dwZ * invCell);
+      const warped = sampleSnapBilinear(heights, gridSize, x + dwX * invCell, z + dwZ * invCell);
       const ridge = Math.abs(fbm2d((wx + dwX) * 0.34, (wz + dwZ) * 0.34, seed + 613, 3));
       const fracture = (1 - ridge * 2) * 0.65 + (hash2d(x, z, seed + 887) - 0.5) * 0.12;
       const nextH = Math.max(minFloor, warped + fracture * weight);
-      heights[idx] = Math.max(-511, Math.min(511, nextH));
+      output[x] = Math.max(-511, Math.min(511, nextH));
     }
+    if (z > delay) commit(z - delay);
   }
+  for (let z = gridSize - 1 - delay; z < gridSize - 1; z += 1) commit(z);
 };

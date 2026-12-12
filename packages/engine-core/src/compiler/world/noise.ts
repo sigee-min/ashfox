@@ -91,6 +91,31 @@ export const warpedRidged2d = (
   return ridgedMultifractal2d((wx + dx) * freq, (wz + dz) * freq, seed + 911, octaves);
 };
 
+/** Grid coordinates in [0, gridSize - 1], with at least two samples per axis. */
+export const sampleCellBilinear = (
+  heights: Float32Array,
+  gridSize: number,
+  x: number,
+  z: number,
+  gradient?: Float64Array,
+): number => {
+  const ix = Math.min(gridSize - 2, Math.floor(x));
+  const iz = Math.min(gridSize - 2, Math.floor(z));
+  const u = x - ix;
+  const v = z - iz;
+  const row0 = iz * gridSize;
+  const row1 = row0 + gridSize;
+  const h00 = heights[row0 + ix]!;
+  const h10 = heights[row0 + ix + 1]!;
+  const h01 = heights[row1 + ix]!;
+  const h11 = heights[row1 + ix + 1]!;
+  if (gradient) {
+    gradient[0] = (h10 - h00) * (1 - v) + (h11 - h01) * v;
+    gradient[1] = (h01 - h00) * (1 - u) + (h11 - h10) * u;
+  }
+  return h00 * (1 - u) * (1 - v) + h10 * u * (1 - v) + h01 * (1 - u) * v + h11 * u * v;
+};
+
 export const sampleGridBilinear = (
   grid: Float32Array,
   gridSize: number,
@@ -98,21 +123,13 @@ export const sampleGridBilinear = (
   wx: number,
   wz: number,
 ): number => {
+  if (gridSize === 1) return grid[0]!;
   const half = size * 0.5;
-  const cellSize = size / (gridSize - 1);
-  const gx = Math.max(0, Math.min(gridSize - 1.0001, (wx + half) / cellSize));
-  const gz = Math.max(0, Math.min(gridSize - 1.0001, (wz + half) / cellSize));
-  const x0 = Math.floor(gx);
-  const z0 = Math.floor(gz);
-  const fx = gx - x0;
-  const fz = gz - z0;
-  const row0 = z0 * gridSize;
-  const row1 = (z0 + 1) * gridSize;
-  const h00 = grid[row0 + x0]!;
-  const h10 = grid[row0 + x0 + 1]!;
-  const h01 = grid[row1 + x0]!;
-  const h11 = grid[row1 + x0 + 1]!;
-  return h00 * (1 - fx) * (1 - fz) + h10 * fx * (1 - fz) + h01 * (1 - fx) * fz + h11 * fx * fz;
+  const last = gridSize - 1;
+  const cellSize = size / last;
+  const gx = wx >= half ? last : Math.max(0, (wx + half) / cellSize);
+  const gz = wz >= half ? last : Math.max(0, (wz + half) / cellSize);
+  return sampleCellBilinear(grid, gridSize, gx, gz);
 };
 
 export const gridWorldCoord = (index: number, gridSize: number, size: number): number =>

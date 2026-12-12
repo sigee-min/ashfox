@@ -1,4 +1,5 @@
 import type { WorldErosionSpec } from '../../project/world/contract';
+import { sampleCellBilinear } from './noise';
 import { createMulberry32 } from '../../math/rng';
 
 interface DropletBrush {
@@ -6,7 +7,7 @@ interface DropletBrush {
   readonly weights: Float64Array;
 }
 
-const GRAD_SCRATCH = new Float64Array(3);
+const GRAD_SCRATCH = new Float64Array(2);
 
 const buildErosionBrush = (gridSize: number, radius = 2): DropletBrush => {
   const maxEntries = (radius * 2 + 1) * (radius * 2 + 1);
@@ -31,46 +32,6 @@ const buildErosionBrush = (gridSize: number, radius = 2): DropletBrush => {
     for (let i = 0; i < count; i += 1) weights[i] = weights[i]! / sum;
   }
   return { offsets, weights };
-};
-
-const sampleHeightAndGrad = (
-  heights: Float32Array,
-  gridSize: number,
-  x: number,
-  z: number,
-): void => {
-  const ix = Math.floor(x);
-  const iz = Math.floor(z);
-  const u = x - ix;
-  const v = z - iz;
-  const row0 = iz * gridSize;
-  const row1 = row0 + gridSize;
-  const h00 = heights[row0 + ix]!;
-  const h10 = heights[row0 + ix + 1]!;
-  const h01 = heights[row1 + ix]!;
-  const h11 = heights[row1 + ix + 1]!;
-  GRAD_SCRATCH[0] = h00 * (1 - u) * (1 - v) + h10 * u * (1 - v) + h01 * (1 - u) * v + h11 * u * v;
-  GRAD_SCRATCH[1] = (h10 - h00) * (1 - v) + (h11 - h01) * v;
-  GRAD_SCRATCH[2] = (h01 - h00) * (1 - u) + (h11 - h10) * u;
-};
-
-const sampleHeightOnly = (
-  heights: Float32Array,
-  gridSize: number,
-  x: number,
-  z: number,
-): number => {
-  const ix = Math.floor(x);
-  const iz = Math.floor(z);
-  const u = x - ix;
-  const v = z - iz;
-  const row0 = iz * gridSize;
-  const row1 = row0 + gridSize;
-  const h00 = heights[row0 + ix]!;
-  const h10 = heights[row0 + ix + 1]!;
-  const h01 = heights[row1 + ix]!;
-  const h11 = heights[row1 + ix + 1]!;
-  return h00 * (1 - u) * (1 - v) + h10 * u * (1 - v) + h01 * (1 - u) * v + h11 * u * v;
 };
 
 const applyBrushDelta = (
@@ -140,10 +101,9 @@ const stepSingleDroplet = (
     const ix = Math.floor(x);
     const iz = Math.floor(z);
     if (ix < 2 || iz < 2 || ix >= limit || iz >= limit) break;
-    sampleHeightAndGrad(heights, gridSize, x, z);
-    const oldH = GRAD_SCRATCH[0]!;
-    dirX = dirX * cfg.inertia - GRAD_SCRATCH[1]! * cfg.gradWeight;
-    dirZ = dirZ * cfg.inertia - GRAD_SCRATCH[2]! * cfg.gradWeight;
+    const oldH = sampleCellBilinear(heights, gridSize, x, z, GRAD_SCRATCH);
+    dirX = dirX * cfg.inertia - GRAD_SCRATCH[0]! * cfg.gradWeight;
+    dirZ = dirZ * cfg.inertia - GRAD_SCRATCH[1]! * cfg.gradWeight;
     const len = Math.hypot(dirX, dirZ);
     if (len < 1e-6) break;
     dirX /= len;
@@ -151,7 +111,7 @@ const stepSingleDroplet = (
     const nx = x + dirX;
     const nz = z + dirZ;
     if (nx < 2 || nz < 2 || nx >= limit || nz >= limit) break;
-    const dh = sampleHeightOnly(heights, gridSize, nx, nz) - oldH;
+    const dh = sampleCellBilinear(heights, gridSize, nx, nz) - oldH;
     const cap = Math.max(-dh, 0.02) * speed * water * cfg.capFactor;
     const delta =
       sediment > cap || dh > 0

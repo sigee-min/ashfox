@@ -8,7 +8,11 @@ import type {
   WorldVillageExclusionMask,
 } from '../../src/compiler/world/contract';
 import type { WorldCompiledFortification } from '../../src/compiler/world/contractCivil';
-import { buildWorldLandUseMask, landUseAt } from '../../src/compiler/world/landUse';
+import {
+  buildWorldLandUseMask,
+  landUseAt,
+  hitsSettlementFootprint,
+} from '../../src/compiler/world/landUse';
 
 const placement = (x: number, z: number): WorldCompiledPlacement => ({
   settlement: 'town',
@@ -193,4 +197,37 @@ try {
   assert.ok(checks < 1000, `expected local distance checks, got ${checks}`);
 } finally {
   Math.hypot = hypot;
+}
+
+// Empty sites keep their core circle even when absent from the land-use raster.
+const sites: WorldCompiledSettlement[] = Array.from({ length: 128 }, (_, i) => ({
+  ...nearby,
+  at: [i * 64 - 16, 16],
+  placements: [],
+  safeZone: i % 2 ? 10 : 6,
+}));
+let reads = 0;
+const trackedSites = new Proxy(sites, {
+  get(target, key) {
+    if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+    return Reflect.get(target, key);
+  },
+});
+assert.equal(hitsSettlementFootprint(-16, 16, 0, trackedSites), true);
+reads = 0;
+for (const radius of [0, 2, 5.5]) {
+  for (const site of sites) {
+    for (const delta of [-0.001, 0, 0.001, 20]) {
+      const x = site.at[0] + Math.max(site.radius, site.safeZone) + radius + delta;
+      const hit = sites.some(
+        (s) => Math.hypot(x - s.at[0], 16 - s.at[1]) <= Math.max(s.radius, s.safeZone) + radius,
+      );
+      assert.equal(hitsSettlementFootprint(x, 16, radius, trackedSites), hit);
+    }
+  }
+}
+assert.equal(reads, 0, 'queries reuse the index without visiting distant settlements');
+for (const [x, z, kind] of cases) {
+  if (kind !== 'water')
+    assert.equal(hitsSettlementFootprint(x, z, 0, inputs.settlements), kind !== 'wild');
 }
