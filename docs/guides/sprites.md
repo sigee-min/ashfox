@@ -76,13 +76,22 @@ See [observation controls](observe.md) for `stage` (`final`, `silhouette`, `shad
 
 ## Register world flora cells
 
-Add an import-only module at `assets/sprites/flora/catalog.ashfox`. For example, save a 64×64 sprite as `frond.ashfox` beside it and register it with the following module.
+Save this 64×64 sprite as `assets/sprites/flora/frond.ashfox`.
 
-```text
+```ashfox
 ashfox 1
-module catalog {
-  import "./frond.ashfox" as quartz_sedge;
+sprite frond {
+  profile = item;
+  canvas = (64px, 64px);
+  export material jade { ramp { mode = auto; base = #509a44; preset = organic; } }
+  capsule leaf {
+    from = (32px, 54px); to = (22px, 12px); radius = 8px;
+    material = jade;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
 }
 ```
+
+In the same directory, create `catalog.ashfox` with `ashfox 1` on the first line and `module catalog { import "./frond.ashfox" as quartz_sedge; }` on the second.
 
 Each alias names a new cell in the world flora atlas. Cells follow the standard slots in import order, up to 36 cells total. To replace a standard sprite, supply `assets/sprites/flora/<standard_id>.ashfox` directly. Other sprites stay outside the atlas unless registered. Registration allocates a texture slot and leaves biome placement unchanged.

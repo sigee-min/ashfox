@@ -28,8 +28,9 @@ import {
   FLORA_CELL_STRIDE_PX,
   buildFloraAtlasPng,
   floraCellUvRect,
-  floraSpriteUvs,
 } from '../../src/export/targets/gltf/world/worldFloraTex';
+
+const atlasCols = 6;
 
 type DecodedPng = NonNullable<ReturnType<typeof decodePngBytesRgba>>;
 
@@ -202,7 +203,6 @@ const verifyCellPacking = (floraImg: DecodedPng): void => {
     );
   }
   const expectedUvSpan = FLORA_CELL_PX / FLORA_ATLAS_PX;
-  const atlasCols = 6;
   for (let idx = 0; idx < FLORA_CELL_IDS.length; idx += 1) {
     const id = FLORA_CELL_IDS[idx]!;
     const slotX = (idx % atlasCols) * FLORA_CELL_STRIDE_PX;
@@ -338,21 +338,22 @@ sprite frond {
   assert.throws(() => register(declaration + declaration));
 };
 
-const verifyProjectSlots = (base: SpriteProduct): void => {
-  const ids = ['quartz_sedge', 'amber_moss'];
-  const project = new Map(ids.map((id) => [id, base]));
-  const uvs = floraSpriteUvs(project);
+const verifyProjectSlots = (base: SpriteProduct, second: SpriteProduct): void => {
+  const project = new Map([
+    ['quartz_sedge', base],
+    ['amber_moss', second],
+  ]);
   const image = decodePngRgba(buildFloraAtlasPng(project).bytes);
-  assert.deepEqual([...uvs.keys()], [...FLORA_CELL_IDS, ...ids]);
-  for (const id of ids) {
-    const [u, v] = uvs.get(id)!;
-    const x = Math.floor(u * image.width),
-      y = Math.floor(v * image.height);
+  let slot = FLORA_CELL_IDS.length;
+  for (const sprite of project.values()) {
+    const x = (slot % atlasCols) * FLORA_CELL_STRIDE_PX + FLORA_CELL_GUTTER_PX;
+    const y = Math.floor(slot / atlasCols) * FLORA_CELL_STRIDE_PX + FLORA_CELL_GUTTER_PX;
+    slot++;
     for (let row = 0; row < FLORA_CELL_PX; row++) {
       const offset = ((y + row) * image.width + x) * 4;
       for (let col = 0; col < FLORA_CELL_PX; col++) {
         const pixel = (row * FLORA_CELL_PX + col) * 4;
-        assert.equal(image.rgba[offset + col * 4 + 3], base.raster.rgba.at(pixel + 3));
+        assert.equal(image.rgba[offset + col * 4 + 3], sprite.raster.rgba.at(pixel + 3));
       }
     }
   }
@@ -372,6 +373,6 @@ const compiledFlora = verifyCustomSprites(defaultAtlas);
 verifyWorkspaceFloraCompileParity(compiledFlora);
 verifyCellPacking(floraImg);
 verifyRegistration();
-verifyProjectSlots(compiledFlora.get(FLORA_CELL_IDS[0]!)!);
+verifyProjectSlots(compiledFlora.get(FLORA_CELL_IDS[0]!)!, compiledFlora.get(FLORA_CELL_IDS[1]!)!);
 verifyCustomPacking(compiledFlora.get(FLORA_CELL_IDS[0]!)!, floraImg);
 console.log('floraatlas: deterministic native 64x64 flora atlas packing and gutters verified');

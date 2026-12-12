@@ -146,23 +146,18 @@ export const buildFloraAtlasPng = (
 
 const UV_EPS = 0.125 / FLORA_ATLAS_PX;
 
-const floraUvs = (ids: readonly FloraCellId[]) =>
-  new Map(
-    floraSlots(ids).map((slot) => [
-      slot.id,
-      [
-        (slot.x + FLORA_CELL_GUTTER_PX) / FLORA_ATLAS_PX + UV_EPS,
-        (slot.y + FLORA_CELL_GUTTER_PX) / FLORA_ATLAS_PX + UV_EPS,
-        (slot.x + FLORA_CELL_GUTTER_PX + FLORA_CELL_PX) / FLORA_ATLAS_PX - UV_EPS,
-        (slot.y + FLORA_CELL_GUTTER_PX + FLORA_CELL_PX) / FLORA_ATLAS_PX - UV_EPS,
-      ] as const,
-    ]),
-  );
+const standardUvs = new Map(
+  floraSlots(FLORA_CELL_IDS).map((slot) => [
+    slot.id,
+    [
+      (slot.x + FLORA_CELL_GUTTER_PX) / FLORA_ATLAS_PX + UV_EPS,
+      (slot.y + FLORA_CELL_GUTTER_PX) / FLORA_ATLAS_PX + UV_EPS,
+      (slot.x + FLORA_CELL_GUTTER_PX + FLORA_CELL_PX) / FLORA_ATLAS_PX - UV_EPS,
+      (slot.y + FLORA_CELL_GUTTER_PX + FLORA_CELL_PX) / FLORA_ATLAS_PX - UV_EPS,
+    ] as const,
+  ]),
+);
 
-/** Uses the same resolved slot order as packing, including any project-only cells. */
-export const floraSpriteUvs = (sprites: ReadonlyMap<FloraCellId, SpriteProduct>) =>
-  floraUvs([...floraCatalog(getDefaultFloraSprites(), sprites).keys()]);
-const standardUvs = floraUvs(FLORA_CELL_IDS);
 export const floraCellUvRect = (id: FloraCellId): readonly [number, number, number, number] => {
   const uv = standardUvs.get(id);
   if (!uv) throw new Error(`Unknown flora cell ${id}`);
