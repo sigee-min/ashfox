@@ -221,7 +221,7 @@ export const assertBundlesBitIdentical = (
 const worldConfiguration = (name: string, props: ReturnType<typeof testPropWorkspace>) =>
   JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name,
     packages: [
       ...props.packages,

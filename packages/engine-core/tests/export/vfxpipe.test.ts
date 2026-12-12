@@ -26,7 +26,7 @@ assert.equal(softPng[0], 0x89);
 // 2. Verify ashfox 1 vfx DSL -> directory compile -> GLB (KHR_materials_unlit) + specs
 const config = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'vfx_pipe',
   packages: [
     {

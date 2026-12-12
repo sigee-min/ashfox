@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  SpriteInputError,
   readDirectoryWorkspace,
   isDirectorySource,
   sliceWorkspace,
@@ -17,7 +18,7 @@ import {
 
 const { cfg: configSource, files } = loadShowcaseWorkspaceCached();
 const config = readDirectoryWorkspace(configSource);
-assert.equal(config.version, 2);
+assert.equal(config.version, 1);
 assert.ok(isDirectorySource(config, 'assets/sprites/wayfinder_dial.ashfox'));
 assert.ok(!isDirectorySource(config, 'assets/drafts/wayfinder_dial.ashfox'));
 assert.ok(!isDirectorySource(config, 'build/wayfinder_dial.ashfox'));
@@ -119,7 +120,7 @@ sprite apple {
 
 const parityConfig = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'sprite-parity',
   packages: [
     {
@@ -283,12 +284,15 @@ changed.exports = [{ ...changed.exports[0], format: 'png' }];
 changed.packs = [];
 assert.equal(compileDirectoryWorkspace(JSON.stringify(changed), sliceFiles, stdLibs).ok, false);
 assert.throws(
-  () => readDirectoryWorkspace(configSource.replace('"version": 2', '"version": 2, "version": 2')),
+  () => readDirectoryWorkspace(configSource.replace('"version": 1', '"version": 1, "version": 1')),
   /unique keys/,
 );
 assert.throws(
-  () => readDirectoryWorkspace(configSource.replace('"version": 2', '"version": 1')),
-  /version 2/,
+  () => readDirectoryWorkspace(JSON.stringify({ ...config, version: 2 })),
+  (error: unknown) =>
+    error instanceof SpriteInputError &&
+    error.detail.code === 'workspace.config' &&
+    error.detail.pointer === '/version',
 );
 const dial = sliceFiles.find((f) => f.path === 'assets/sprites/wayfinder_dial.ashfox')!;
 const invalid = sliceFiles.map((f) =>

@@ -30,7 +30,7 @@ const virtualLibs = loadStd(path.join(repoRoot, 'packages/library/std'));
 const compileSkeletonModel = (skeletonName: string): CompiledModel => {
   const cfg = JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'retarget-test',
     packages: [
       {

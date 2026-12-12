@@ -112,7 +112,7 @@ const entries = treePackage.manifest.modules.map(({ path, subpath }) => ({
 }));
 const cfg = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'trees',
   packages: [{ ...treePackage, manifest: { ...treePackage.manifest, modules: [], entries } }],
   include: ['assets/**/*.ashfox'],

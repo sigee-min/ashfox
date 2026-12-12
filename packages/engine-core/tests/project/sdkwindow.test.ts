@@ -10,7 +10,7 @@ import { disposeGlbTree } from '../../../render-core/src/glbLoad';
 import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
 
 const manifest: AshfoxWorldManifest = {
-  schemaVersion: 2,
+  schemaVersion: 1,
   id: 'lit_world',
   streaming: true,
   size: 128,

@@ -295,7 +295,7 @@ const verifySpriteTargetCache = async (
 
 const SPLIT_STD_WORKSPACE = {
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'split-std-probe',
   packages: [
     {

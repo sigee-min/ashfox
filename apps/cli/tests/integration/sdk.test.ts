@@ -37,7 +37,7 @@ const makeWorkspaceConfig = (sdk?: readonly string[]): string =>
   JSON.stringify(
     {
       format: 'ashfox-workspace',
-      version: 2,
+      version: 1,
       name: 'sdk_cli_test',
       packages: [
         {

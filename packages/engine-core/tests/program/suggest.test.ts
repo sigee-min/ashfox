@@ -35,7 +35,7 @@ import { parseVfxSource } from '../../src/project/vfx/source';
 const singleEntryConfig = (name: string, folder: string, file: string): string =>
   JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'demo',
     packages: [
       {

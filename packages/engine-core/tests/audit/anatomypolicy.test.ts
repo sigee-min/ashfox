@@ -8,7 +8,7 @@ import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
 const workspaceConfig = (): string =>
   JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'anatomy-policy-test',
     packages: [
       {

@@ -314,7 +314,7 @@ const run = async (): Promise<void> => {
       },
     };
     const worldManifest = {
-      schemaVersion: 2,
+      schemaVersion: 1,
       id: 'valley',
       streaming: false,
       size: 64,

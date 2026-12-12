@@ -3,7 +3,12 @@ import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { AUDIO_POLICY, SOUND_PROFILES, SOUND_SOURCE_KINDS } from '@ashfox/audio-core';
 import { BuildFailure, WORKER_JOB_TIMEOUT_SECONDS } from '@ashfox/asset-build';
-import { SDK_TARGETS, SPRITE_PROFILES, SPRITE_SIZES } from '@ashfox/engine-core';
+import {
+  ASHFOX_WORKSPACE_VERSION,
+  SDK_TARGETS,
+  SPRITE_PROFILES,
+  SPRITE_SIZES,
+} from '@ashfox/engine-core';
 import { CLI_VERBS, commandList, formatVerbHelp, isCliVerb, usageSummary } from '../commands/usage';
 import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
 import { CHROME_COMMAND_TIMEOUT_SECONDS } from '../observe/chrome';
@@ -168,7 +173,7 @@ const doctorPayload = (capture: boolean, chrome: string | null) => ({
   workspace: {
     file: '.ashfoxworkspace',
     executableFile: '.ashfoxworkspace.mjs',
-    version: 2,
+    version: ASHFOX_WORKSPACE_VERSION,
     required: false,
   },
   sound: SOUND_CAPABILITIES,

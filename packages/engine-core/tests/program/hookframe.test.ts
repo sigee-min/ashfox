@@ -95,7 +95,7 @@ const pkg = (name: string, root: string, entry: string) => ({
 
 const config = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'hook-frame',
   packages: [
     pkg('structures', 'assets/structures', 'hut'),

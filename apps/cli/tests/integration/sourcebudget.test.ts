@@ -46,7 +46,7 @@ sprite sprite_${i} {
 const workspaceJson = (count: number): string =>
   JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'source_budget',
     packages: [
       {

@@ -55,7 +55,7 @@ const writeSpriteWorkspace = (
     configPath,
     JSON.stringify({
       format: 'ashfox-workspace',
-      version: 2,
+      version: 1,
       name: 'request-key-sprite',
       packages: [
         {

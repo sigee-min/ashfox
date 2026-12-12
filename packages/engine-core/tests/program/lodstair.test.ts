@@ -24,7 +24,7 @@ interface WedgeSpan {
 
 const PROP_WS_CONFIG = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'lod_stair_prop',
   packages: [
     {

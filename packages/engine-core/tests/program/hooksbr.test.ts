@@ -194,7 +194,7 @@ const brPkg = (
 const makeBrWorkspace = (): string =>
   JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'br-cross-domain',
     packages: [
       brPkg(
@@ -417,7 +417,7 @@ const main = async (): Promise<void> => {
 
   const dupWs = JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'dup-check',
     packages: [
       brPkg('dup', 'assets', [

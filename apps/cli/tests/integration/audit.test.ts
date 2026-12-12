@@ -238,7 +238,7 @@ function verifyDeliveryGates() {
       wsFile,
       JSON.stringify({
         format: 'ashfox-workspace',
-        version: 2,
+        version: 1,
         name: 'gate-test',
         packages: [
           {

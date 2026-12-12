@@ -25,7 +25,7 @@ export const testModelWorkspace = (models: readonly string[], asEntries = false)
   const packages = [{ name: 'models', root, manifest }, markerPackage];
   const cfg = JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'prop_fixture',
     packages,
     include: ['assets/**/*.ashfox'],
@@ -96,7 +96,7 @@ export const sedanModels = (): ReadonlyMap<string, CompiledModel> => {
   const source = readFileSync(join(__dirname, 'parked.ashfox'), 'utf8');
   const cfg = JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'sedan_fixture',
     packages: [
       {

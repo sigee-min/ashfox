@@ -6,7 +6,7 @@ export const compileFiles = (entry: string, files: readonly { path: string; sour
   const entryName = entryMatch?.[1] ?? 'hygiene';
   const cfg = JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'hygiene',
     packages: [
       {

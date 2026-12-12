@@ -142,7 +142,7 @@ const makePackage = (name: string, root: string, ids: readonly string[]) => ({
 
 const worldWorkspaceConfig = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'world_models_lookup',
   packages: [
     makePackage('models', 'assets/models/props', ['wall_lantern']),

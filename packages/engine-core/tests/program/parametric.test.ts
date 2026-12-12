@@ -15,7 +15,7 @@ import { parseAshfoxProgram } from '../../src/project/program/syntax/blockParser
 const compileSingleModelWs = (kitSource: string, modelSource: string, entryName = 'hero') => {
   const cfg = JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'parametric_test',
     packages: [
       {
@@ -269,7 +269,7 @@ vfx multi_burst {
   const vfxWs = compileDirectoryWorkspace(
     JSON.stringify({
       format: 'ashfox-workspace',
-      version: 2,
+      version: 1,
       name: 'vfx_loop',
       packages: [
         {
@@ -316,7 +316,7 @@ sprite rune_bars {
   const spriteWs = compileDirectoryWorkspace(
     JSON.stringify({
       format: 'ashfox-workspace',
-      version: 2,
+      version: 1,
       name: 'sprite_loop',
       packages: [
         {
@@ -425,7 +425,7 @@ model crate {
 
   const wsCfg = JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'variant_ws',
     packages: [
       {

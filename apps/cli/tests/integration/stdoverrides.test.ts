@@ -95,7 +95,7 @@ const writeWorkspace = (
     input,
     JSON.stringify({
       format: 'ashfox-workspace',
-      version: 2,
+      version: 1,
       name: 'std_probe',
       packages: [
         {
