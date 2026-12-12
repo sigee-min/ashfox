@@ -19,7 +19,12 @@ import { propSpecOf } from '../../src/compiler/world/village/propCatalog';
 import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
 import { isStreetTreeAsset } from '../../src/compiler/world/village/streetTreeObstacles';
 import { villageTreeSpaceOf } from '../../src/compiler/world/village/villageTrees';
-import { WorldInputError } from '../../src/project/world';
+import { parseWorldSource } from '../../src/project/world';
+import {
+  collectGameplayAnchors,
+  hitsGameplayAnchor,
+} from '../../src/compiler/world/village/reservations';
+import { streetTreeSiteViolation } from '../../src/compiler/world/village/streetTreeSite';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { getChunkBlockProps } from '../../src/export/targets/gltf/world/worldTreeIndex';
 
@@ -190,6 +195,22 @@ const assertStreetTreeStamp = (
   }
 };
 
+const assertLaneClearance = (
+  lanes: readonly Pick<WorldProduct['roads'][number], 'points' | 'width'>[],
+  crown: PlacementBox,
+  id: string,
+): void => {
+  for (const lane of lanes) {
+    for (let k = 1; k < lane.points.length; k += 1) {
+      const [a, b] = [lane.points[k - 1]!, lane.points[k]!];
+      assert.ok(
+        distSegmentToPlacementBox(crown, [a[0], a[2]], [b[0], b[2]]) >= lane.width / 2,
+        `${id} clears carriageway`,
+      );
+    }
+  }
+};
+
 /** Audits every street tree (village, POI, scatter) against all trees, lamps, lanes, facades and stamps. */
 export const auditStreetCrowns = (product: WorldProduct): void => {
   assertSettlementTreeTiers(product);
@@ -245,38 +266,59 @@ export const auditStreetCrowns = (product: WorldProduct): void => {
       lamps.every((lamp) => !placementsOverlap(crown, lamp)),
       `${t.id} clears lamp heads`,
     );
-    for (const lane of lanes) {
-      for (let k = 1; k < lane.points.length; k += 1) {
-        const [a, b] = [lane.points[k - 1]!, lane.points[k]!];
-        assert.ok(
-          distSegmentToPlacementBox(crown, [a[0], a[2]], [b[0], b[2]]) >= lane.width / 2,
-          `${t.id} clears carriageway`,
-        );
-      }
-    }
+    assertLaneClearance(lanes, crown, t.id);
     assertStreetTreeStamp(product, t.id, t.asset, cx, cz);
   }
 };
 
-/** Fixed orchard/lamp POIs must clear generated street trees, even without an authored street POI. */
+export const assertCrownCorners = (
+  base: string,
+  settlement: WorldProduct['settlements'][number],
+): void => {
+  const source = parseWorldSource(
+    base.replace(
+      '  scatter stray_street',
+      '  poi corner { asset = urban_street_tree; at = (15.99, -0.01); }\n  scatter stray_street',
+    ),
+    'corner.ashfox',
+  );
+  const anchors = collectGameplayAnchors(source);
+  const original = settlement.placements[0]!;
+  for (const [x, blocked] of [
+    [17.25, true],
+    [17.5, false],
+  ] as const) {
+    const building = {
+      ...original,
+      position: [x + 1, 0, 2.25] as const,
+      footprint: [2, 2] as const,
+      facingDeg: 0 as const,
+    };
+    assert.ok(Math.hypot(x - 15.5, 1.75) > 2);
+    assert.equal(hitsGameplayAnchor(anchors, building), blocked);
+    const result = streetTreeSiteViolation([15.99, -0.01], {
+      settlements: [{ ...settlement, village: undefined, placements: [building] }],
+      roads: [],
+    });
+    assert.equal(result, blocked ? 'building facade' : null);
+  }
+};
+
+/** Fixed orchard/lamp POIs own their sites before generated street trees are placed. */
 export const assertGeneratedStreetPoiClearance = (compile: (poi: string) => WorldProduct): void => {
   // The urban fixture plants tree_plaza_2 at (-7.5, 5.5). Three metres clears the
   // generic anchor and pit, but not the orchard crown or the scaled, rotated lamp.
   const orchard = 'poi fixed_orchard { asset = orchard_tree; at = (-4.5, 5.5); }';
   const lamp =
     'poi fixed_lamp { asset = modern_streetlight; at = (-4.5, 5.5); facing = 90; scale = 2; }';
-  for (const [poi, violation] of [
-    [orchard, /poi fixed_orchard .*neighbouring tree crown/],
-    [lamp, /poi fixed_lamp .*lamp head/],
-  ] as const) {
-    assert.throws(
-      () => compile(poi),
-      (err: unknown) =>
-        err instanceof WorldInputError &&
-        err.detail.code === 'world.layout' &&
-        violation.test(err.message),
+  for (const poi of [orchard, lamp]) {
+    const world = compile(poi);
+    assert.equal(world.pois.length, 1);
+    assert.ok(
+      !villageTrees(world).some(({ p }) => p.position[0] === -7.5 && p.position[2] === 5.5),
       poi,
     );
+    auditStreetCrowns(world);
   }
   // At the orchard boundary, and with the lamp turned away or at unit scale,
   // the same generated street tree must still fit and the entire world audit must pass.

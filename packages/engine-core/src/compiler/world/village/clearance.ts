@@ -6,16 +6,17 @@ import {
   placementsOverlap,
   type PlacementBox,
 } from '../footprint';
-import { growPlacementBox, pathHalfClearance } from '../siteGeometry';
+import { PROP_GAP_M, growPlacementBox, pathHalfClearance } from '../siteGeometry';
 import { WorldSpatialBins, type WorldXzBounds } from '../spatialBins';
-import type { PlannedVillage, VillageTerrainEnv, Xz } from './contract';
+import type { GameplayAnchor, PlannedVillage, VillageTerrainEnv, Xz } from './contract';
 import {
   TREE_SCALE_TIERS,
   TREE_SPECIES_META,
   type StreetOrCourtyardSpeciesId,
 } from '../treeCatalog';
 import { isWorldPropAsset, propSpecOf } from './propCatalog';
-import { streetPitBox } from './streetTreeObstacles';
+import { obstacleStreetViolation, streetCrownBox, streetPitBox } from './streetTreeObstacles';
+import { nearbyProtectedBoxes, reservationIndex } from './reservations';
 
 const BIN_SPAN_M = 16;
 
@@ -159,7 +160,7 @@ export const createDressingClearance = (
   lanes: readonly WorldCompiledLane[],
   queryRoads: RouteQuery,
   keepClear: readonly PlacementBox[],
-  reservedTrees: readonly Xz[] = [],
+  anchors: readonly GameplayAnchor[] = [],
 ) => {
   const routes = new RouteIndex();
   for (const lane of lanes) indexRoute(routes, lane, lane.targetAlias !== undefined);
@@ -168,13 +169,14 @@ export const createDressingClearance = (
   const walls = binsOf(village.fortification?.wallSegments ?? [], wallBounds);
   const retaining = binsOf(village.retainingWalls, wallBounds);
   const protectedBoxes = binsOf(keepClear, placementBounds);
+  const reservations = reservationIndex(anchors);
   const ground = new WorldSpatialBins<PlacementBox>(BIN_SPAN_M);
   const blockers = new WorldSpatialBins<PlacedBlocker>(BIN_SPAN_M);
   const trees = new WorldSpatialBins<Xz>(BIN_SPAN_M);
-  for (const at of reservedTrees) {
-    trees.add(pointBounds(at, 0), at);
-    const pit = streetPitBox(at);
-    ground.add(placementBounds(pit), pit);
+  for (const a of anchors) {
+    if (a.kind !== 'street') continue;
+    trees.add(pointBounds(a.at, 0), a.at);
+    ground.add(placementBounds(a.pit), a.pit);
   }
   const props: WorldVillageProp[] = [];
   const record = (prop: WorldVillageProp): void => {
@@ -189,12 +191,14 @@ export const createDressingClearance = (
   return {
     props: props as readonly WorldVillageProp[],
     clearance: {
+      reservations,
       routes: (bounds: WorldXzBounds) => routes.query(bounds).concat(queryRoads(bounds)),
       buildings: (bounds: WorldXzBounds) => buildings.query(bounds),
       towers: (bounds: WorldXzBounds) => towers.query(bounds),
       walls: (bounds: WorldXzBounds) => walls.query(bounds),
       retaining: (bounds: WorldXzBounds) => retaining.query(bounds),
-      protectedBoxes: (box: PlacementBox) => protectedBoxes.query(placementBounds(box)),
+      protectedBoxes: (box: PlacementBox) =>
+        protectedBoxes.query(placementBounds(box)).concat(nearbyProtectedBoxes(reservations, box)),
       ground: (box: PlacementBox) => ground.query(placementBounds(box)),
       blockers: (box: PlacementBox) => blockers.query(placementBounds(box)),
       trees: (bounds: WorldXzBounds) => trees.query(bounds),
@@ -222,25 +226,26 @@ export const boxHitsPath = (
         distSegmentToPlacementBox(box, start, end) < margin,
     );
 
-const crownBoxAt = ([x, z]: Xz, spread: number): PlacementBox => ({
-  position: [x, 0, z],
-  facingDeg: 0,
-  footprint: [spread, spread],
-});
-
 /** Reciprocal clearance for a streetlight placed after a street tree. */
 export const lampCrowdsTree = (clearance: Clearance, lamp: PlacementBox, gap: number): boolean => {
   const spread = TREE_SCALE_TIERS.street.maxSpreadM;
   return clearance
     .trees(expandBounds(placementBounds(lamp), spread / 2 + gap))
-    .some((at) => placementsOverlap(growPlacementBox(crownBoxAt(at, spread), gap), lamp));
+    .some((at) => placementsOverlap(growPlacementBox(streetCrownBox(at), gap), lamp));
 };
 
 const streetCrownBlocked = (clearance: Clearance, at: Xz, spread: number, gap: number): boolean => {
-  const crown = crownBoxAt(at, spread);
+  const crown = streetCrownBox(at);
   const padded = growPlacementBox(crown, gap);
+  const paddedPit = growPlacementBox(streetPitBox(at), PROP_GAP_M);
   return (
     boxHitsPath(clearance, crown, false) ||
+    clearance.reservations.someNear(
+      ...at,
+      spread / 2 + gap,
+      (a) =>
+        a.kind !== 'point' && obstacleStreetViolation(at, crown, padded, paddedPit, a) !== null,
+    ) ||
     clearance
       .buildings(placementBounds(crown))
       .some((e) => placementsOverlap(crown, e.placement)) ||
@@ -249,7 +254,7 @@ const streetCrownBlocked = (clearance: Clearance, at: Xz, spread: number, gap: n
       .some((b) => b.prop.asset === 'modern_streetlight' && placementsOverlap(padded, b.box)) ||
     clearance
       .trees(pointBounds(at, spread))
-      .some((other) => placementsOverlap(crown, crownBoxAt(other, spread)))
+      .some((other) => placementsOverlap(crown, streetCrownBox(other)))
   );
 };
 

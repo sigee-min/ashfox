@@ -1,11 +1,7 @@
+import { hitsGameplayAnchor } from './reservations';
 import type { WorldCompiledParcel } from '../contract';
 import type { WorldCompiledFarmPlot } from '../contractCivil';
-import {
-  distToPlacementBox,
-  placementCorners,
-  placementsOverlap,
-  type PlacementBox,
-} from '../footprint';
+import { placementCorners, placementsOverlap, type PlacementBox } from '../footprint';
 import {
   clampAboveNeighborWater,
   gridCellIndex,
@@ -32,7 +28,7 @@ const isFieldFree = (ctx: SitePlanCtx, box: PlacementBox, outfield: readonly Pla
     [...ctx.entries.map((e) => e.placement), ...ctx.prior].some((p) =>
       placementsOverlap(wide, p),
     ) ||
-    ctx.anchors.some((a) => distToPlacementBox(box, a.at[0], a.at[1]) < a.radius) ||
+    hitsGameplayAnchor(ctx.anchors, box) ||
     boxHitsStreet(box, ctx.edges, 1) ||
     boxHitsCorridor(box, ctx.corridors) ||
     ctx.keepouts.some((k) =>
