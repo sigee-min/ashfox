@@ -201,17 +201,9 @@ const readStripePhase = (
   entry: ProgramProperty | undefined,
   context: TextureExpressionContext,
   report: TextureReporter,
-): number | null => {
-  if (entry === undefined) return 0;
-  const val = readInteger(
-    entry.value,
-    context,
-    'plain',
-    report.path,
-    propertyIssue(report),
-    entry.span,
-  );
-  return val === null ? null : Number(val);
+): bigint | null => {
+  if (entry === undefined) return 0n;
+  return readInteger(entry.value, context, 'plain', report.path, propertyIssue(report), entry.span);
 };
 
 const readStripeConfig = (
@@ -263,7 +255,10 @@ const readStripeConfig = (
     );
     return null;
   }
-  return { roleId: id, axis, period, width, phase };
+  // Reduce before narrowing so adding a texel coordinate cannot lose low bits.
+  const modulus = BigInt(period);
+  const offset = Number(((phase % modulus) + modulus) % modulus);
+  return { roleId: id, axis, period, width, phase: offset };
 };
 
 /** Paint periodic stripes across feathers, ribs, fur markings, or planks. */
