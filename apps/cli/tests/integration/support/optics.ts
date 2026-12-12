@@ -350,11 +350,11 @@ world quartz_delta {
   assert.throws(() => verifyTime(dry, dusk, dry), /darker/);
 };
 
-export const opticsGroups = {
-  'optics-harbor': harbor,
-  'optics-alpine': alpine,
-  'optics-avenue': avenue,
-  'optics-neon': pair(
+export const optics = {
+  harbor,
+  alpine,
+  avenue,
+  neon: pair(
     'metro_crossing',
     ['night_neon', 'night_neon_rain'],
     0.9,
@@ -362,7 +362,7 @@ export const opticsGroups = {
     [0.5, 0.65, 0.75],
     verifyStreet,
   ),
-  'optics-plaza': pair(
+  plaza: pair(
     'thornhold_basin',
     ['plaza_night', 'plaza_night_rain'],
     0.9,
@@ -370,8 +370,8 @@ export const opticsGroups = {
     foreground,
     verifyStreet,
   ),
-  'optics-shelter': shelter,
-  'optics-tavern': pair(
+  shelter,
+  tavern: pair(
     'thornhold_basin',
     ['tavern_interior_dry', 'tavern_interior_rain'],
     1,
@@ -379,5 +379,5 @@ export const opticsGroups = {
     [0, 1, 0],
     verifyRoom,
   ),
-  'optics-metrics': boundaries,
+  metrics: boundaries,
 };
