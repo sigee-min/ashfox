@@ -6,12 +6,19 @@ import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { mock } from 'node:test';
 import { readSingleSnapshot, readSnapshot } from '@ashfox/asset-build';
+import {
+  implicitStdModules,
+  virtualLibraryLogicalPath,
+} from '../../../../packages/engine-core/src/project/stdlib/resolve';
 
 const root = path.resolve(__dirname, '../../../..');
-const cameraPresetPath = 'library/std/core/camera/presets.ashfox';
-const cameraPresetSource = fs
-  .readFileSync(path.join(root, cameraPresetPath), 'utf8')
-  .replace(/\r\n/g, '\n');
+const implicitPaths = implicitStdModules('model').map(virtualLibraryLogicalPath);
+const implicitSources = Object.fromEntries(
+  implicitPaths.map((file) => [
+    file,
+    fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n'),
+  ]),
+);
 
 const writeSources = (directory: string, sources: Readonly<Record<string, string>>): void => {
   for (const [relative, source] of Object.entries(sources)) {
@@ -40,10 +47,10 @@ const verifyDiamondSnapshots = (directory: string): void => {
   const inspectGetter = mock.getter(engine, 'inspectNativeSource', () => inspect);
   const open = mock.method(fs, 'openSync');
   const expected = Object.keys(diamondSources).sort();
-  const expectedInspected = [...expected, cameraPresetPath].sort();
+  const expectedInspected = [...expected, ...implicitPaths].sort();
   const expectedSources: Readonly<Record<string, string>> = {
     ...diamondSources,
-    [cameraPresetPath]: cameraPresetSource,
+    ...implicitSources,
   };
   const assertSingleReadAndParse = (): void => {
     const opened = open.mock.calls
@@ -64,8 +71,8 @@ const verifyDiamondSnapshots = (directory: string): void => {
   };
   try {
     const before = readSnapshot(entry);
-    // Canonical configuration and source bytes including implicit std/core/camera/presets.
-    assert.equal(before.hash, '26cee300367e5c6260dff3dd0c200ab8f13cc4a4d7ada4187c713b746aeebf71');
+    // Canonical configuration and source bytes including implicit camera and look presets.
+    assert.equal(before.hash, '2894ab08ee12bb988c2e82b6e42bb0863fb4ae028b8545dddde4d1671baaef28');
     assert.deepEqual(
       before.files,
       expectedInspected.map((file) => ({
@@ -146,10 +153,17 @@ const verifyCachedDepthLimit = (directory: string): void => {
     });
   }
   const entry = path.join(directory, 'entry.ashfox');
-  // A revisit at depth 32 is allowed (33 local files + implicit camera presets); depth 33 is not.
+  // The cached shared module may be revisited at depth 32, but not at depth 33.
   const depth32Files = readSingleSnapshot(entry).files;
-  assert.equal(depth32Files.length, 34);
-  assert.ok(depth32Files.some((file) => file.path === cameraPresetPath));
+  assert.deepEqual(
+    depth32Files.map((file) => file.path).sort(),
+    [
+      'entry.ashfox',
+      'shared.ashfox',
+      ...Array.from({ length: 31 }, (_, index) => `layer${index}.ashfox`),
+      ...implicitPaths,
+    ].sort(),
+  );
   writeSources(directory, {
     'layer30.ashfox': 'ashfox 1\nmodule layer30 { import "./layer31.ashfox" as next; }\n',
   });
