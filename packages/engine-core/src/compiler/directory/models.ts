@@ -3,6 +3,7 @@ import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
 import type { CameraResolver } from '../camera/resolve';
 import { CAMERA_PATH, type DirectoryResources } from './resources';
 import { attachPreviewCameras, resolveCameraViews } from '../camera/views';
+import { resolveWorkspaceImport } from '../../project/directory/closure';
 import { createLookDesignReader } from '../look/design';
 import { resolveLook } from '../look/resolve';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
@@ -203,7 +204,9 @@ const pushModelProducts = (
   const { modelEntries, filesByPath, originPaths, damageStates } = expanded;
   const modelSources = new Map(modelEntries.map((e) => [entryKey(e.entry), e.path]));
   const wsFiles = new Map(checkedProducts.workspace.files.map((f) => [f.path, f.source]));
-  const readLookDesign = createLookDesignReader();
+  const readLookDesign = createLookDesignReader((owner, spec) =>
+    resolveWorkspaceImport(expanded.config.packages, owner, spec, true),
+  );
   const readLook = (p: string) => wsFiles.get(p) ?? filesByPath.get(p)?.source;
   for (const result of checkedProducts.products) {
     const key = entryKey(result.entry);
