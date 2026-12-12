@@ -2,7 +2,6 @@ ashfox 1
 // Halberdier (Thornhold: Sellswords line reach): landsknecht polearm man in a riveted burgundy
 // brigandine, slashed mustard sleeves and striped hose, plumed sallet, steel gorget and pauldrons.
 model halberdier {
-  import "std/model/face/expressions" as details;
   import "std/model/rig/biped" as biped;
   import "std/model/anatomy/human_body" as body_kit;
   import "std/model/anatomy/limb" as limb;
@@ -15,191 +14,7 @@ model halberdier {
   import "merc_melee/halberd_motion" as halb;
   import "merc_melee/merc_react" as react;
   import "merc_melee/merc_skins" as skins;
-
-  surface halberdier_body_skin: body_kit.HumanBodySurface {
-    material = double;
-    texture atlas {
-      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
-      palette {
-        void = #000000;
-        brig = (#5a1a28, #84283a, #b44c64); brig_deep = (#42141d, #5e1d2a, #7c2c3e);
-        mustard = (#7a5a18, #b08a2a, #d8b452); ochre = (#5e4012, #8a6420, #b48a3c);
-        brass = (#8a6a2c, #c09a4a, #e8cc84); hide = (#3a2416, #5e3b24, #865a3a); hide_dark = (#3a2618, #4f321e, #6a4a30);
-        skin = (#a46e55, #cf9878, #ebbd9c); ginger = (#5a2a12, #8a4520, #b86a38); linen = (#8a7d62, #b4a684, #d8cba6);
-      }
-      stamp rivet_grid {
-        size=(7px, 5px);
-        dot brass { at=(0px, 0px); mirror=y; fill=brass; }
-        dot brass_2 { at=(2px, 0px); mirror=y; fill=brass; }
-        dot brass_3 { at=(4px, 0px); mirror=y; fill=brass; }
-        dot brass_4 { at=(6px, 0px); mirror=y; fill=brass; }
-        dot brass_5 { at=(0px, 2px); mirror=x; fill=brass; }
-        dot brass_6 { at=(2px, 2px); mirror=x; fill=brass; }
-      }
-      stamp slash_puff {
-        size=(3px, 2px);
-        rect linen { x=0px; y=0px; width=1px; height=2px; mirror=x; fill=linen; }
-        rect brig { x=1px; y=0px; width=1px; height=2px; fill=brig; }
-      }
-      stamp garter_knot {
-        size=(2px, 2px);
-        rect brig { x=0px; y=0px; width=2px; height=1px; fill=brig; }
-        dot brig_2 { at=(0px, 1px); fill=brig; }
-      }
-      chart pelvis box { fill = brig; roughness = 0.70; grain = clustered; pattern stripe { paint = mustard; axis = x; period = 3px; width = 1px; } pattern border { paint = hide_dark; width = 1px; edges = bottom; } pattern ao { strength = 0.34; radius = 0.6u; } }
-      chart belt box { fill = hide; roughness = 0.70; grain = clustered; pattern border { paint = brass; width = 1px; edges = bottom; } pattern ao { strength = 0.24; radius = 0.4u; } }
-      chart waist box { fill = brig_deep; roughness = 0.66; grain = clustered; pattern stripe { paint = brass; axis = y; period = 3px; width = 1px; } pattern ao { strength = 0.32; radius = 0.6u; } }
-      chart chest box { fill = brig; roughness = 0.62; grain = clustered; pattern gradient { to = brig_deep; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.36; radius = 0.8u; } face north { stamp rivet_grid { at = (4px, 2px); protect = true; } } }
-      chart chest_detail box { fill = brig_deep; roughness = 0.60; grain = clustered; pattern border { paint = brass; width = 1px; edges = all; } pattern ao { strength = 0.24; radius = 0.4u; } }
-      chart shoulder box { fill = mustard; roughness = 0.84; grain = cloth; pattern stripe { paint = brig; axis = y; period = 3px; width = 1px; } pattern ao { strength = 0.24; radius = 0.4u; } }
-      chart neck box { fill = skin; roughness = 0.74; grain = soft; pattern border { paint = ginger; width = 1px; edges = top; } pattern ao { strength = 0.3; radius = 0.4u; } }
-      chart head box { fill = skin; roughness = 0.74; grain = soft; pattern gradient { to = skin; axis = y; space = local; soft = 0.5; } pattern ao { strength = 0.28; radius = 0.7u; } }
-      chart jaw box { fill = skin; roughness = 0.76; grain = soft; pattern border { paint = ginger; width = 1px; edges = bottom; } pattern ao { strength = 0.24; radius = 0.4u; } }
-      chart brow box { fill = ginger; roughness = 0.82; grain = clustered; pattern border { paint = skin; width = 1px; edges = bottom; } pattern ao { strength = 0.24; radius = 0.4u; } }
-      chart ear box { fill = skin; roughness = 0.74; grain = soft; pattern border { paint = ginger; width = 1px; edges = top; } pattern ao { strength = 0.22; radius = 0.4u; } }
-      chart upper_arm box  {
-        fill = mustard;
-        roughness = 0.84;
-        grain = cloth;
-        pattern stripe  { paint = ochre; axis = x; period = 4px; width = 1px; }
-        pattern ao  { strength = 0.24; radius = 0.4u; }
-        face north  {
-          stamp slash_puff  { at = (1px, 2px); protect = true; }
-        }
-        face south  {
-          stamp slash_puff  { at = (1px, 2px); protect = true; }
-        }
-      }
-      chart forearm box { fill = ochre; roughness = 0.82; grain = cloth; pattern stripe { paint = brig; axis = y; period = 4px; width = 1px; } pattern border { paint = linen; width = 1px; edges = bottom; } pattern ao { strength = 0.24; radius = 0.4u; } }
-      chart hand box { fill = hide; roughness = 0.76; grain = clustered; pattern gradient { to = hide_dark; axis = y; space = local; soft = 0.35; } pattern ao { strength = 0.24; radius = 0.4u; } }
-      chart thumb box { fill = hide; roughness = 0.76; grain = clustered; pattern border { paint = hide_dark; width = 1px; edges = bottom; } pattern ao { strength = 0.24; radius = 0.4u; } }
-      chart thigh box { fill = mustard; roughness = 0.86; grain = cloth; pattern stripe { paint = brig; axis = x; period = 2px; width = 1px; } pattern ao { strength = 0.34; radius = 0.7u; } face north { stamp garter_knot { at = (1px, 6px); protect = true; } } }
-      chart shin box { fill = brig; roughness = 0.84; grain = cloth; pattern stripe { paint = brig_deep; axis = y; period = 3px; width = 1px; } pattern ao { strength = 0.24; radius = 0.4u; } }
-      chart boot_cuff box { fill = hide; roughness = 0.72; grain = clustered; pattern border { paint = brass; width = 1px; edges = top; } pattern ao { strength = 0.24; radius = 0.4u; } }
-      chart boot box { fill = hide_dark; roughness = 0.76; grain = clustered; pattern gradient { to = hide; axis = y; space = local; soft = 0.35; } pattern ao { strength = 0.28; radius = 0.5u; } }
-      chart sole box { fill = hide_dark; roughness = 0.88; grain = soft; pattern border { paint = brass; width = 1px; edges = top; } pattern ao { strength = 0.24; radius = 0.4u; } }
-      tone painterly;
-    }
-  }
-
-  surface halberdier_face_skin: body_kit.HumanFaceSurface {
-    material = cutout;
-    texture atlas {
-      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
-      palette { void = #000000; skin = (#a46e55, #cf9878, #ebbd9c); brow = #7a3a18; tache = #93491f; lash = #2a1a10; iris = #5a7a52; white = #ece4d2; lips = #6e3428; tooth = #e8e0cc; }
-      stamp hb_eyes {
-        size=(10px, 2px);
-        rect brow { x=0px; y=0px; width=3px; height=1px; mirror=x; fill=brow; }
-        dot iris { at=(1px, 1px); mirror=x; fill=iris; }
-        dot white { at=(2px, 1px); mirror=x; fill=white; }
-      }
-      stamp hb_shut = details.brow_blink(brow, lash);
-      stamp hb_glare {
-        size=(10px, 2px);
-        rect brow { x=0px; y=0px; width=2px; height=1px; mirror=x; fill=brow; }
-        rect brow_2 { x=1px; y=1px; width=2px; height=1px; mirror=x; fill=brow; }
-        dot iris { at=(3px, 1px); mirror=x; fill=iris; }
-      }
-      stamp hb_wince {
-        size=(10px, 3px);
-        dot brow { at=(0px, 0px); mirror=x; fill=brow; }
-        rect brow_2 { x=1px; y=1px; width=2px; height=1px; mirror=x; fill=brow; }
-        dot lash { at=(2px, 2px); mirror=x; fill=lash; }
-      }
-      stamp hb_tache {
-        size=(6px, 2px);
-        rect tache { x=0px; y=0px; width=2px; height=1px; mirror=x; fill=tache; }
-        rect tache_2 { x=1px; y=1px; width=4px; height=1px; fill=tache; }
-      }
-      stamp hb_lip {
-        size=(2px, 1px);
-        rect lips { x=0px; y=0px; width=2px; height=1px; fill=lips; }
-      }
-      stamp hb_grin {
-        size=(4px, 2px);
-        dot lips { at=(0px, 0px); mirror=x; fill=lips; }
-        rect lips_2 { x=1px; y=1px; width=2px; height=1px; fill=lips; }
-      }
-      stamp hb_bark {
-        size=(4px, 1px);
-        dot lips { at=(0px, 0px); mirror=x; fill=lips; }
-        rect tooth { x=1px; y=0px; width=2px; height=1px; fill=tooth; }
-      }
-      stamp hb_gasp {
-        size=(4px, 2px);
-        rect lips { x=0px; y=0px; width=1px; height=2px; mirror=x; fill=lips; }
-        rect lips_2 { x=1px; y=1px; width=2px; height=1px; fill=lips; }
-      }
-      chart neutral flat  {
-        mask {
-          rect panel1 { mirror = x; x = 1px; y = 0.5px; width = 1px; height = 1px; }
-          rect panel2 { mirror = x; x = 1.5px; y = 2px; width = 1px; height = 0.5px; }
-          rect panel3 { x = 2px; y = 2.5px; width = 2px; height = 0.5px; }
-          rect panel4 { mirror = x; x = 0.5px; y = 0.5px; width = 0.5px; height = 0.5px; }
-          rect panel5 { x = 2.5px; y = 3px; width = 1px; height = 0.5px; }
-        }
-        fill = skin;
-        stamp hb_eyes  { at = (1px, 1px); protect = true; }
-        stamp hb_tache  { at = (3px, 4px); protect = true; }
-        stamp hb_lip  { at = (5px, 6px); protect = true; }
-      }
-      chart blink flat  {
-        mask {
-          rect panel1 { mirror = x; x = 1px; y = 0.5px; width = 1px; height = 1px; }
-          rect panel2 { mirror = x; x = 1.5px; y = 2px; width = 1px; height = 0.5px; }
-          rect panel3 { x = 2px; y = 2.5px; width = 2px; height = 0.5px; }
-          rect panel4 { mirror = x; x = 0.5px; y = 0.5px; width = 0.5px; height = 0.5px; }
-          rect panel5 { x = 2.5px; y = 3px; width = 1px; height = 0.5px; }
-        }
-        fill = skin;
-        stamp hb_shut  { at = (1px, 1px); protect = true; }
-        stamp hb_tache  { at = (3px, 4px); protect = true; }
-        stamp hb_lip  { at = (5px, 6px); protect = true; }
-      }
-      chart happy flat  {
-        mask {
-          rect panel1 { mirror = x; x = 1px; y = 0.5px; width = 1px; height = 1px; }
-          rect panel2 { mirror = x; x = 2px; y = 2px; width = 0.5px; height = 1.5px; }
-          rect panel3 { mirror = x; x = 0.5px; y = 0.5px; width = 0.5px; height = 0.5px; }
-          rect panel4 { mirror = x; x = 1.5px; y = 2px; width = 0.5px; height = 0.5px; }
-          rect panel5 { x = 2.5px; y = 2.5px; width = 1px; height = 0.5px; }
-          rect panel6 { x = 2.5px; y = 3.5px; width = 1px; height = 0.5px; }
-        }
-        fill = skin;
-        stamp hb_eyes  { at = (1px, 1px); protect = true; }
-        stamp hb_tache  { at = (3px, 4px); protect = true; }
-        stamp hb_grin  { at = (4px, 6px); protect = true; }
-      }
-      chart angry flat  {
-        mask {
-          rect panel1 { x = 2px; y = 2.5px; width = 2px; height = 1px; }
-          rect panel2 { mirror = x; x = 1px; y = 1px; width = 1.5px; height = 0.5px; }
-          rect panel3 { mirror = x; x = 0.5px; y = 0.5px; width = 1px; height = 0.5px; }
-          rect panel4 { mirror = x; x = 1.5px; y = 2px; width = 1px; height = 0.5px; }
-        }
-        fill = skin;
-        stamp hb_glare  { at = (1px, 1px); protect = true; }
-        stamp hb_tache  { at = (3px, 4px); protect = true; }
-        stamp hb_bark  { at = (4px, 6px); protect = true; }
-      }
-      chart hurt flat  {
-        mask {
-          rect panel1 { mirror = x; x = 2px; y = 2px; width = 0.5px; height = 2px; }
-          rect panel2 { mirror = x; x = 1.5px; y = 1px; width = 0.5px; height = 1.5px; }
-          rect panel3 { mirror = x; x = 0.5px; y = 0.5px; width = 0.5px; height = 0.5px; }
-          rect panel4 { mirror = x; x = 1px; y = 1px; width = 0.5px; height = 0.5px; }
-          rect panel5 { x = 2.5px; y = 2.5px; width = 1px; height = 0.5px; }
-          rect panel6 { x = 2.5px; y = 3.5px; width = 1px; height = 0.5px; }
-        }
-        fill = skin;
-        stamp hb_wince  { at = (1px, 1px); protect = true; }
-        stamp hb_tache  { at = (3px, 4px); protect = true; }
-        stamp hb_gasp  { at = (4px, 6px); protect = true; }
-      }
-      grain soft { seed = 9203; }
-      tone painterly;
-    }
-  }
+  import "merc_melee/halberd_skins" as uniform;
 
   // Ready stance: halberd grounded upright by the right foot, both hands on the haft (IK-solved).
   motion idle for biped.BipedRig {
@@ -230,7 +45,7 @@ model halberdier {
   skeleton = biped.BipedSkeleton;
   motions = [idle, merc.polearm_march, merc.polearm_run, merc.polearm_brace, halb.halberd_thrust, halb.halberd_sweep, halb.halberd_chop, react.biped_point_command, react.hit_light, react.hit_heavy, life.biped_death_front, life.biped_death_back];
 
-  use body_kit.HumanBody(build_width = 1.0, leg_ratio = 1.0, head_scale = 1.0) as body { skeleton = biped.BipedRig; skin = halberdier_body_skin; face_surf = halberdier_face_skin; }
+  use body_kit.HumanBody(build_width = 1.0, leg_ratio = 1.0, head_scale = 1.0) as body { skeleton = biped.BipedRig; skin = uniform.halberdier_body_skin; face_surf = uniform.halberdier_face_skin; }
   use gear.PlumedSallet as sallet { skin = skins.landsknecht_sallet_skin; plume = skins.landsknecht_plume_skin; }
   use gear.BrigandineHarness as harness { trim = skins.brigandine_trim_skin; }
   use limb.SculptedPauldronLeft as paul_l { skin = skins.steel_pauldron_skin; }

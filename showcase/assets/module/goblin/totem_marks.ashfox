@@ -1,0 +1,22 @@
+ashfox 1
+module totem_marks {
+  export stamp warstripe(paint: color) {
+    size = (6px, 3px);
+    rect paint { x = 0px; y = 0px; width = 2px; height = 1px; mirror = x; fill = paint; }
+    rect paint_2 { x = 1px; y = 1px; width = 4px; height = 1px; fill = paint; }
+    rect paint_3 { x = 2px; y = 2px; width = 2px; height = 1px; fill = paint; }
+  }
+
+  export stamp fangs(bone: color) {
+    size = (6px, 2px);
+    rect bone { x = 0px; y = 0px; width = 1px; height = 2px; mirror = x; fill = bone; }
+    rect bone_2 { x = 2px; y = 0px; width = 2px; height = 2px; fill = bone; }
+  }
+
+  export stamp rune(paint: color) {
+    size = (3px, 3px);
+    dot paint { at = (0px, 0px); mirror = y; fill = paint; }
+    dot paint_2 { at = (2px, 0px); mirror = y; fill = paint; }
+    dot paint_3 { at = (1px, 1px); fill = paint; }
+  }
+}

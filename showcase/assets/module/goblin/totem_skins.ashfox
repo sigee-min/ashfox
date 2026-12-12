@@ -1,0 +1,111 @@
+ashfox 1
+module totem_skins {
+  import "std/core/material/wood" as wood;
+  import "std/core/material/stone" as stone;
+  import "std/core/palette/element" as elem;
+  import "./totem_marks.ashfox" as marks;
+
+  export surface contract TotemCarving {
+    chart cairn box { coverage = opaque; }
+    chart pole box { coverage = opaque; }
+    chart mask box { coverage = opaque; }
+    chart brow box { coverage = opaque; }
+    chart nose box { coverage = opaque; }
+    chart ear box { coverage = opaque; }
+    chart tusk box { coverage = opaque; }
+    chart crossbar box { coverage = opaque; }
+    chart cord box { coverage = opaque; }
+    chart fetish box { coverage = opaque; }
+    chart tatter box { coverage = opaque; }
+    chart skull box { coverage = opaque; }
+    chart snout box { coverage = opaque; }
+    chart horn box { coverage = opaque; }
+    chart horn_tip box { coverage = opaque; }
+    chart spike box { coverage = opaque; }
+    chart feather box { coverage = opaque; }
+    chart minor_skull box { coverage = opaque; }
+    material = double;
+  }
+
+  export surface contract TotemGlow {
+    chart eye box { coverage = opaque; }
+    chart socket box { coverage = opaque; }
+    chart witchfire box { coverage = opaque; }
+    chart flame box { coverage = opaque; }
+    chart flame_tip box { coverage = opaque; }
+    material = opaque;
+  }
+
+  export surface warpaint_carving: TotemCarving {
+    material = double;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = #3a2a1f;
+        log = (wood.WoodParams.spruce_shadow, wood.WoodParams.spruce_base, wood.WoodParams.spruce_light);
+        char = (#3a2a1f, #5a4230, #7a5a40);
+        rock = (stone.StoneParams.cobble_shadow, stone.StoneParams.cobble_base, stone.StoneParams.cobble_light);
+        moss = (#2c441a, #50752b, #7ea644);
+        goblin = (#2c4418, #557a2c, #86ad48);
+        paint = (#5a1410, #a82a1e, #e0533a);
+        bone = (#9c8b68, #d9c79b, #f0e4c8);
+        hide = (#4a2f20, #7d5238, #a8754f);
+      }
+      stamp warstripe = marks.warstripe(paint);
+      stamp fangs = marks.fangs(bone);
+      stamp rune = marks.rune(paint);
+
+      chart cairn box { fill = rock; roughness = 0.92; grain = clustered; pattern blotch { paint = moss; scale = (3px, 3px, 3px); density = 0.25; phase = 4; } pattern ao { strength = 0.5; radius = 0.8u; } }
+      chart pole box {
+        fill = log; roughness = 0.86; grain = wood;
+        pattern stripe { paint = char; axis = y; period = 7px; width = 1px; }
+        pattern gradient { from = char; to = log; axis = y; space = model; soft = 0.35; }
+        pattern ao { strength = 0.45; radius = 0.8u; }
+        face north { stamp rune { at = (3px, 2px); protect = true; } stamp rune { at = (3px, 60px); protect = true; } }
+      }
+      chart mask box {
+        fill = goblin; roughness = 0.8; grain = wood;
+        pattern gradient { to = moss; axis = y; space = local; soft = 0.3; }
+        pattern border { paint = char; width = 1px; edges = all; }
+        face north { stamp warstripe { at = (4px, 3px); protect = true; } stamp fangs { at = (4px, 12px); protect = true; } }
+      }
+      chart brow box { fill = moss; roughness = 0.82; grain = wood; pattern border { paint = char; width = 1px; edges = bottom; } }
+      chart nose box { fill = goblin; roughness = 0.8; grain = wood; pattern gradient { to = moss; axis = y; space = local; soft = 0.3; } }
+      chart ear box { fill = goblin; roughness = 0.8; grain = wood; pattern gradient { from = moss; to = goblin; axis = x; space = local; soft = 0.3; } pattern border { paint = paint; width = 1px; edges = top; } }
+      chart tusk box { fill = bone; roughness = 0.6; grain = soft; pattern gradient { to = bone; axis = y; space = local; soft = 0.3; } }
+      chart crossbar box { fill = log; roughness = 0.86; grain = wood; pattern stripe { paint = paint; axis = x; period = 8px; width = 2px; } pattern ao { strength = 0.4; radius = 0.7u; } }
+      chart cord box { fill = hide; roughness = 0.92; grain = cloth; pattern stripe { paint = char; axis = y; period = 2px; width = 1px; } }
+      chart fetish box { fill = bone; roughness = 0.6; grain = soft; pattern border { paint = char; width = 1px; edges = all; } pattern ao { strength = 0.3; radius = 0.5u; } }
+      chart tatter box { fill = paint; roughness = 0.9; grain = cloth; pattern gradient { to = char; axis = y; space = local; soft = 0.4; } pattern border { paint = hide; width = 1px; edges = sides; } }
+      chart skull box { fill = bone; roughness = 0.62; grain = soft; pattern gradient { from = hide; to = bone; axis = y; space = model; soft = 0.4; } pattern ao { strength = 0.45; radius = 0.7u; } face up { stamp warstripe { at = (5px, 6px); protect = true; } } }
+      chart snout box { fill = bone; roughness = 0.62; grain = soft; pattern border { paint = hide; width = 1px; edges = bottom; } face north { stamp fangs { at = (3px, 5px); protect = true; } } }
+      chart horn box { fill = bone; roughness = 0.55; grain = brushed; pattern stripe { paint = hide; axis = x; period = 3px; width = 1px; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart horn_tip box { fill = bone; roughness = 0.5; grain = brushed; pattern gradient { to = char; axis = x; space = local; soft = 0.35; } }
+      chart spike box { fill = bone; roughness = 0.55; grain = brushed; pattern gradient { from = hide; to = bone; axis = y; space = local; soft = 0.35; } }
+      chart feather box { fill = char; roughness = 0.85; grain = soft; pattern gradient { from = char; to = paint; axis = y; space = local; soft = 0.4; } pattern border { paint = bone; width = 1px; edges = top; } }
+      chart minor_skull box { fill = bone; roughness = 0.62; grain = soft; pattern ao { strength = 0.5; radius = 0.6u; } pattern border { paint = char; width = 1px; edges = bottom; } }
+      tone painterly;
+    }
+  }
+
+  export surface witchfire_glow: TotemGlow {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      render_mode = emissive;
+      background = core; background_alpha = 255;
+      palette {
+        core = #e4ff4a;
+        fel = (#8cc41e, #d4f53a, #f8ffa8);
+        flame = (elem.FlamePalette.flame_mid, #e8ff52, #fdffdc);
+      }
+      chart eye box { fill = fel; grain = none; pattern gradient { to = fel; axis = y; space = local; soft = 0.2; } }
+      chart socket box { fill = fel; grain = none; pattern border { paint = flame; width = 1px; edges = all; } }
+      chart witchfire box { fill = flame; grain = soft; pattern gradient { from = fel; to = flame; axis = y; space = local; soft = 0.3; } }
+      chart flame box { fill = flame; grain = soft; pattern gradient { from = fel; to = flame; axis = y; space = local; soft = 0.3; } }
+      chart flame_tip box { fill = flame; grain = none; pattern gradient { from = flame; to = flame; axis = y; space = local; soft = 0.2; } }
+      tone painterly;
+    }
+  }
+}

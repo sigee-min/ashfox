@@ -1316,6 +1316,14 @@
           {
             "subpath": "./goblin_shaman_skins",
             "path": "goblin_shaman_skins.ashfox"
+          },
+          {
+            "subpath": "./totem_marks",
+            "path": "totem_marks.ashfox"
+          },
+          {
+            "subpath": "./totem_skins",
+            "path": "totem_skins.ashfox"
           }
         ],
         "dependencies": []
@@ -1352,6 +1360,14 @@
           {
             "subpath": "./scout_coat",
             "path": "scout_coat.ashfox"
+          },
+          {
+            "subpath": "./red_fox_marks",
+            "path": "red_fox_marks.ashfox"
+          },
+          {
+            "subpath": "./red_fox_skins",
+            "path": "red_fox_skins.ashfox"
           }
         ],
         "dependencies": []
@@ -1500,6 +1516,14 @@
           {
             "subpath": "./archmage_kit",
             "path": "archmage_kit.ashfox"
+          },
+          {
+            "subpath": "./ranger_marks",
+            "path": "ranger_marks.ashfox"
+          },
+          {
+            "subpath": "./ranger_skins",
+            "path": "ranger_skins.ashfox"
           }
         ],
         "dependencies": []
@@ -1540,6 +1564,14 @@
           {
             "subpath": "./halberd_motion",
             "path": "halberd_motion.ashfox"
+          },
+          {
+            "subpath": "./halberd_marks",
+            "path": "halberd_marks.ashfox"
+          },
+          {
+            "subpath": "./halberd_skins",
+            "path": "halberd_skins.ashfox"
           }
         ],
         "dependencies": []

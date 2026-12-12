@@ -1,0 +1,43 @@
+ashfox 1
+module red_fox_marks {
+  export stamp chest_heart(cream: color) {
+    size = (12px, 6px);
+    rect cream { x = 2px; y = 0px; width = 8px; height = 5px; fill = cream; }
+    rect cream_2 { x = 1px; y = 1px; width = 1px; height = 3px; mirror = x; fill = cream; }
+    dot cream_3 { at = (0px, 2px); mirror = x; fill = cream; }
+    rect cream_4 { x = 4px; y = 5px; width = 4px; height = 1px; fill = cream; }
+  }
+
+  export stamp cheek_blaze(cream: color) {
+    size = (16px, 4px);
+    rect cream { x = 0px; y = 1px; width = 2px; height = 3px; mirror = x; fill = cream; }
+    rect cream_2 { x = 2px; y = 2px; width = 2px; height = 2px; mirror = x; fill = cream; }
+    rect cream_3 { x = 4px; y = 3px; width = 2px; height = 1px; mirror = x; fill = cream; }
+  }
+
+  export stamp fox_eye_n(brow_soft: color, eye_dark: color, eye_glint: color, eye_iris: color, eye_amber: color) {
+    size = (12px, 4px);
+    rect brow_soft { x = 0px; y = 0px; width = 3px; height = 1px; mirror = x; fill = brow_soft; }
+    rect eye_dark { x = 0px; y = 1px; width = 1px; height = 3px; mirror = x; fill = eye_dark; }
+    dot eye_glint { at = (1px, 1px); mirror = x; fill = eye_glint; }
+    dot eye_iris { at = (2px, 1px); mirror = x; fill = eye_iris; }
+    rect eye_dark_2 { x = 1px; y = 2px; width = 1px; height = 2px; mirror = x; fill = eye_dark; }
+    dot eye_amber { at = (2px, 2px); mirror = x; fill = eye_amber; }
+    dot eye_dark_3 { at = (2px, 3px); mirror = x; fill = eye_dark; }
+  }
+
+  export stamp fox_eye_a(brow_soft: color, eye_dark: color, eye_glint: color, eye_iris: color, eye_amber: color) {
+    size = (12px, 4px);
+    rect brow_soft { x = 1px; y = 0px; width = 3px; height = 1px; mirror = x; fill = brow_soft; }
+    rect eye_dark { x = 0px; y = 1px; width = 1px; height = 3px; mirror = x; fill = eye_dark; }
+    dot eye_glint { at = (1px, 1px); mirror = x; fill = eye_glint; }
+    dot eye_iris { at = (2px, 1px); mirror = x; fill = eye_iris; }
+    rect eye_amber { x = 1px; y = 2px; width = 2px; height = 1px; mirror = x; fill = eye_amber; }
+    rect eye_dark_2 { x = 1px; y = 3px; width = 2px; height = 1px; mirror = x; fill = eye_dark; }
+  }
+
+  export stamp toe_pad(eye_dark: color) {
+    size = (4px, 3px);
+    rect eye_dark { x = 0px; y = 0px; width = 1px; height = 2px; mirror = x; fill = eye_dark; }
+  }
+}

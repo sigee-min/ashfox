@@ -1,0 +1,51 @@
+ashfox 1
+module ranger_marks {
+  export stamp belt_buckle(brass: color, emerald: color) {
+    size = (4px, 3px);
+    rect brass { x = 1px; y = 0px; width = 2px; height = 1px; mirror = y; fill = brass; }
+    dot brass_2 { at = (0px, 1px); mirror = x; fill = brass; }
+    rect emerald { x = 1px; y = 1px; width = 2px; height = 1px; fill = emerald; }
+  }
+
+  export stamp eyes_neutral(lash: color, glint: color, iris_deep: color, iris: color, cheek: color) {
+    size = (10px, 4px);
+    rect lash { x = 0px; y = 0px; width = 3px; height = 1px; mirror = x; fill = lash; }
+    rect glint { x = 0px; y = 1px; width = 1px; height = 2px; mirror = x; fill = glint; }
+    dot iris_deep { at = (1px, 1px); mirror = x; fill = iris_deep; }
+    rect iris { x = 2px; y = 1px; width = 1px; height = 2px; mirror = x; fill = iris; }
+    dot iris_2 { at = (1px, 2px); mirror = x; fill = iris; }
+    dot cheek { at = (0px, 3px); mirror = x; fill = cheek; }
+  }
+
+  export stamp eyes_blink(lash: color, cheek: color) {
+    size = (10px, 4px);
+    rect lash { x = 0px; y = 2px; width = 3px; height = 1px; mirror = x; fill = lash; }
+    dot cheek { at = (0px, 3px); mirror = x; fill = cheek; }
+  }
+
+  export stamp eyes_happy(lash: color, cheek: color) {
+    size = (10px, 4px);
+    rect lash { x = 1px; y = 0px; width = 2px; height = 1px; mirror = x; fill = lash; }
+    dot lash_2 { at = (0px, 1px); mirror = x; fill = lash; }
+    dot lash_3 { at = (3px, 1px); mirror = x; fill = lash; }
+    dot cheek { at = (0px, 3px); mirror = x; fill = cheek; }
+  }
+
+  export stamp eyes_angry(lash: color, glint: color, iris_deep: color, iris: color) {
+    size = (10px, 4px);
+    rect lash { x = 0px; y = 0px; width = 2px; height = 1px; mirror = x; fill = lash; }
+    rect glint { x = 1px; y = 1px; width = 1px; height = 2px; mirror = x; fill = glint; }
+    dot iris_deep { at = (2px, 1px); mirror = x; fill = iris_deep; }
+    rect iris { x = 3px; y = 1px; width = 1px; height = 2px; mirror = x; fill = iris; }
+    dot iris_2 { at = (2px, 2px); mirror = x; fill = iris; }
+  }
+
+  export stamp eyes_hurt(hurt_red: color, lash: color) {
+    size = (10px, 4px);
+    dot hurt_red { at = (1px, 0px); mirror = x; fill = hurt_red; }
+    dot hurt_red_2 { at = (3px, 0px); mirror = x; fill = hurt_red; }
+    dot lash { at = (2px, 1px); mirror = x; fill = lash; }
+    dot hurt_red_3 { at = (1px, 2px); mirror = x; fill = hurt_red; }
+    dot hurt_red_4 { at = (3px, 2px); mirror = x; fill = hurt_red; }
+  }
+}
