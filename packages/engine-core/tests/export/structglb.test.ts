@@ -3,11 +3,14 @@ import path from 'node:path';
 import {
   buildStructureGlbBytes,
   compileStructureUnits,
+  exportStructureGltfResolved,
   parseStructureSource,
   type StructureProduct,
 } from '../../src/index';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { buildStructureGltf } from '../../src/export/targets/gltf/structure/structureGltf';
+import { testCameraResolver } from '../support/camera';
+import { testStructureSource } from '../support/structuresource';
 
 const relativePosix = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
@@ -127,3 +130,55 @@ assert.equal(emptyRun.stats.writerCount, 1);
 assert.equal(emptyRun.stats.totalCalls, 1);
 assert.equal(emptyRun.value.compiled.binary.byteLength, 0);
 assert.equal(emptyRun.value.compiled.document.buffers, undefined);
+
+const verifyBakedSnapshot = async () => {
+  const source = { ...testStructureSource('keep') };
+  const resolved = testCameraResolver().resolve('structure', 1, {});
+  const camera = { ...resolved, exposure: { ...resolved.exposure } };
+  const options = { camera, includeLods: true };
+  const product = {
+    ...structure,
+    document: { ...structure.document },
+    playableMeta: {
+      ...structure.playableMeta,
+      navigation: { ...structure.playableMeta.navigation },
+    },
+  };
+  const expected = await exportStructureGltfResolved(product, 'keep', source, options);
+  const pending = exportStructureGltfResolved(product, 'keep', source, options);
+  // Mutate in the same turn, before the compression continuation can resume.
+  Object.assign(source, testStructureSource('replacement'), {
+    packageName: 'other',
+  });
+  camera.exposure.exposureEv = 2;
+  options.camera = { ...camera, fov: camera.fov + 1 };
+  product.document.revision = 'later';
+  product.playableMeta.navigation.walkableCellCount += 1;
+  const actual = await pending;
+  assert.equal(actual.lineage.closureHash, expected.lineage.closureHash);
+  assert.deepEqual(actual, expected);
+};
+
+const verifyDigestBoundary = async () => {
+  const guarded = {
+    ...structure,
+    get bakedMesh(): StructureProduct['bakedMesh'] {
+      throw new Error('Geometry accessed before digest validation');
+    },
+  };
+  for (const closureHash of ['sha256:abc', 'sha256:' + 'A'.repeat(64)]) {
+    const source = {
+      ...testStructureSource('keep'),
+      closureHash: closureHash as `sha256:${string}`,
+    };
+    await assert.rejects(
+      exportStructureGltfResolved(guarded, 'keep', source),
+      /Structure closureHash/,
+    );
+  }
+};
+
+const pending = Promise.all([verifyBakedSnapshot(), verifyDigestBoundary()]);
+const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
+  .__ashfoxEngineTestPromises;
+bucket?.push(pending);

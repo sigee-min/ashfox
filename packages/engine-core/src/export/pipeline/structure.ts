@@ -55,35 +55,38 @@ export interface StructureBuildSource {
   readonly closureHash: Sha256Digest;
 }
 
-const structureBuildIdentity = (
-  source: StructureBuildSource,
-  productHash: Sha256Digest,
-): AssetBuildIdentity => {
-  if (!/^sha256:[0-9a-f]{64}$/u.test(source.closureHash)) {
-    throw new Error(`Structure closureHash must be a sha256 digest: ${source.closureHash}`);
+const captureStructureIdentity = ({
+  packageName,
+  entryName,
+  path,
+  closureHash,
+}: StructureBuildSource): Omit<AssetBuildIdentity, 'productHash'> => {
+  if (typeof closureHash !== 'string' || !/^sha256:[0-9a-f]{64}$/u.test(closureHash)) {
+    throw new Error(`Structure closureHash must be a sha256 digest: ${closureHash}`);
   }
   return {
-    packageName: source.packageName,
-    entryName: source.entryName,
-    path: source.path,
-    workspaceHash: source.closureHash,
-    closureHash: source.closureHash,
-    buildKey: computeEntryBuildKey(source.closureHash),
+    packageName,
+    entryName,
+    path,
+    workspaceHash: closureHash,
+    closureHash,
+    buildKey: computeEntryBuildKey(closureHash),
     compilerFingerprint: ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
-    productHash,
   };
 };
 
 const exportBakedStructureBundle = async (
   product: StructureProduct,
   modelPath: string,
-  source: StructureBuildSource,
+  identity: Omit<AssetBuildIdentity, 'productHash'>,
   options: StructureGltfOptions,
 ): Promise<ExportBundle> => {
-  const { compiled, textures } = buildStructureGltf(product, {
-    includeLods: options.includeLods,
-  });
-  const finalGltf = await compressGltfWithMeshopt(compiled);
+  const { camera, look } = snapshotExportData(
+    { camera: options.camera, look: options.look },
+    'structure.options',
+    'Structure options snapshot failed.',
+  );
+  const { compiled, textures } = buildStructureGltf(product, { includeLods: options.includeLods });
   const docStub = createProjectDocument({
     id: product.id,
     name: product.id,
@@ -96,16 +99,20 @@ const exportBakedStructureBundle = async (
     'Structure document snapshot failed.',
   );
   const adapted = adaptProjectForExport(snapshot, { target: 'glb', modelPath });
-  const glbBytes = buildGlb(
-    withLookExtras(withCameraExtras(finalGltf.document, options.camera), options.look),
-    finalGltf.binary,
-  );
-  const build = structureBuildIdentity(source, sha256ByteDigest(glbBytes) as Sha256Digest);
   const metaFile = createCompactJsonExportFile(
     'manifest',
     `${modelPath}.structure.json`,
     product.playableMeta,
   );
+  const finalGltf = await compressGltfWithMeshopt(compiled);
+  const glbBytes = buildGlb(
+    withLookExtras(withCameraExtras(finalGltf.document, camera), look),
+    finalGltf.binary,
+  );
+  const build = {
+    ...identity,
+    productHash: sha256ByteDigest(glbBytes) as Sha256Digest,
+  };
   const bundle = createExportBundle(
     adapted,
     build,
@@ -164,8 +171,9 @@ export async function exportStructureGltfResolved(
   source: StructureBuildSource,
   options: StructureGltfOptions = {},
 ): Promise<ExportBundle> {
+  const identity = captureStructureIdentity(source);
   if (isStructureProduct(input)) {
-    return exportBakedStructureBundle(input, modelPath, source, options);
+    return exportBakedStructureBundle(input, modelPath, identity, options);
   }
   const snapshot = snapshotExportData(
     input,
@@ -176,10 +184,10 @@ export async function exportStructureGltfResolved(
     if (node.kind === 'bone') sealCanonicalBoneFrame(node);
   }
   const adapted = adaptProjectForExport(snapshot, { target: 'glb', modelPath });
-  const build = structureBuildIdentity(
-    source,
-    sha256Digest(canonicalJsonString(snapshot)) as Sha256Digest,
-  );
+  const build = {
+    ...identity,
+    productHash: sha256Digest(canonicalJsonString(snapshot)) as Sha256Digest,
+  };
   return exportGltfResolved(adapted, build, {
     includeLods: options.includeLods,
     camera: options.camera,
