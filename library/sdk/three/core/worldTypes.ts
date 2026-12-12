@@ -59,7 +59,6 @@ export interface AshfoxWorldAtmosphere {
   rebake(): void;
   isAttached(): boolean;
   isActive(): boolean;
-  setSkyExposure(exposure: number): void;
   setSubterraneanFactor(factor: number): void;
   setWetness(partial: Partial<AshfoxWetnessState>): AshfoxWetnessState;
   getWetness(): AshfoxWetnessState;
@@ -76,7 +75,8 @@ export interface AshfoxWorldAtmosphere {
 }
 
 export interface AshfoxWorldPost {
-  render(camera: THREE.Camera): boolean;
+  /** Render one frame. Supply elapsed seconds for deterministic playback. */
+  render(camera: THREE.Camera, dt?: number, focusSubject?: THREE.Vector3): boolean;
   setSize(w: number, h: number): void;
   setEnabled(next: boolean): void;
   isEnabled(): boolean;
@@ -249,18 +249,11 @@ export interface AshfoxWorldPlayableBounds {
   readonly max: readonly [number, number, number];
 }
 
-export interface AshfoxWorldCameraSpawn {
-  readonly position: readonly [number, number, number];
-  readonly target: readonly [number, number, number];
-  readonly fovDeg: number;
-  readonly minDistance: number;
-  readonly maxDistance: number;
-}
+export type AshfoxWorldCameraSpawn = NonNullable<WorldManifestWire['cameraSpawn']>;
 
 /** Typed SDK view of a world manifest validated by `readWorldManifest` (`spec/worldManifest.ts`). */
 export interface AshfoxWorldManifest extends WorldManifestWire {
   readonly playableBounds?: AshfoxWorldPlayableBounds;
-  readonly cameraSpawn?: AshfoxWorldCameraSpawn;
   readonly worldState?: AshfoxWorldStateMeta;
   readonly navGraph?: AshfoxWorldNavGraph;
   readonly caves?: readonly AshfoxWorldCaveMeta[];

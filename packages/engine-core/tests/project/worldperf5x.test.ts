@@ -1,3 +1,4 @@
+import { testCamera } from '../support/worldatmo';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -117,7 +118,7 @@ const assertDirectFboAndFrustumGate = (): void => {
       }
     },
   } as unknown as THREE.WebGLRenderer;
-  const post = createAshfoxWorldPost(renderer, scene);
+  const post = createAshfoxWorldPost(renderer, scene, { camera: testCamera().camera });
   post.setEnabled(true);
   const cam = new THREE.PerspectiveCamera(46, 1, 0.25, 1000);
   // Looking away from water: no refraction blits.
@@ -126,7 +127,7 @@ const assertDirectFboAndFrustumGate = (): void => {
   cam.updateMatrixWorld(true);
   assert.equal(post.render(cam), true);
   assert.equal(blits, 0, '0 water in frustum skips blitFramebuffer 100%');
-  assert.deepEqual(triVertexCounts, Array(8).fill(3), '3-vertex fullscreen triangle rendered');
+  assert.deepEqual(triVertexCounts, Array(10).fill(3), '3-vertex fullscreen triangle rendered');
   // Looking at water: blit + water pass execute
   cam.lookAt(0, 0, 0);
   cam.updateMatrixWorld(true);

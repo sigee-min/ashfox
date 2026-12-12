@@ -1,3 +1,4 @@
+import type { ResolvedCamera } from '../../spec/camera';
 import * as THREE from 'three';
 import { WORLD_ATMO_TUNING, type AtmoTuningSpec } from '../../spec/atmo';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
@@ -24,7 +25,6 @@ import {
   DEFAULT_MIE_HALO,
   HEMI_DAY_BASE,
   computeCsmSplits,
-  computeExposureFromEv,
   computeStageEmissiveGain,
   computeWorldFogDensity,
   computeWorldSunParams,
@@ -35,6 +35,7 @@ import {
 import type {
   AshfoxWetnessUniforms,
   AshfoxWorldAtmosphere,
+  AshfoxWorldCameraSpawn,
   AshfoxWorldStateMeta,
   AshfoxWorldTimeStage,
 } from './worldTypes';
@@ -69,7 +70,8 @@ const CSM_FAR_MOVE_THRESHOLD_M = 0.75;
 const CSM_FAR_MOVE_THRESHOLD_SQ = CSM_FAR_MOVE_THRESHOLD_M * CSM_FAR_MOVE_THRESHOLD_M;
 interface ActivePostLook {
   readonly atmosphere: WorldAtmosphereWire | undefined;
-  readonly exposure: number;
+  readonly camera: ResolvedCamera | undefined;
+  readonly focusSubject: THREE.Vector3 | undefined;
 }
 
 const activePostLooks = new WeakMap<THREE.Scene, ActivePostLook>();
@@ -936,6 +938,7 @@ interface WorldAtmoMeta {
   readonly size?: number;
   readonly seaLevel?: number;
   readonly atmosphere?: WorldAtmosphereWire;
+  readonly cameraSpawn?: AshfoxWorldCameraSpawn;
   readonly worldState?: AshfoxWorldStateMeta;
 }
 
@@ -1002,14 +1005,19 @@ export function createAshfoxWorldAtmosphere(
   let savedBg: THREE.Scene['background'] = null;
   let savedFog: THREE.Scene['fog'] = null;
   let savedExposure: number | null = null;
-  let customExposure: number | null = null;
-  let currentExposure = computeExposureFromEv(0);
+  const focusSubject = new THREE.Vector3();
   const postLook = {
     get atmosphere() {
       return readWorldAtmoMeta(worldRoot)?.atmosphere;
     },
-    get exposure() {
-      return currentExposure;
+    get camera() {
+      return readWorldAtmoMeta(worldRoot)?.cameraSpawn?.camera;
+    },
+    get focusSubject() {
+      const target = readWorldAtmoMeta(worldRoot)?.cameraSpawn?.target;
+      return target && worldRoot
+        ? worldRoot.localToWorld(focusSubject.fromArray(target))
+        : undefined;
     },
   };
   let sunShafts: ReturnType<typeof createWorldSunShafts> | undefined;
@@ -1228,11 +1236,7 @@ export function createAshfoxWorldAtmosphere(
       (0.75 + 0.25 * sun.bounceScale) *
       (1 + tuning.twilightEnvBoost * twilightness) *
       sun.stageLightScale;
-    currentExposure = customExposure ?? computeExposureFromEv(resolved.exposureEv);
-    if (attached && enabled) {
-      if (envRT) scene.environmentIntensity = environmentIntensity;
-      if (renderer) renderer.toneMappingExposure = currentExposure;
-    }
+    if (attached && enabled && envRT) scene.environmentIntensity = environmentIntensity;
     if (csm) {
       csm.lightDirection.copy(lightDir).negate();
       csm.lights.forEach((l, idx) => {
@@ -1324,10 +1328,9 @@ export function createAshfoxWorldAtmosphere(
       }
       scene.background = null;
       scene.fog = fog;
-      if (renderer) {
-        renderer.toneMappingExposure = currentExposure;
-        if (fog) renderer.setClearColor(fog.color, 1);
-      }
+      if (renderer && postLook.camera)
+        renderer.toneMappingExposure = 2 ** postLook.camera.exposure.targetEv;
+      if (renderer && fog) renderer.setClearColor(fog.color, 1);
     } else if (stateSaved) {
       if (activePostLooks.get(scene) === postLook) activePostLooks.delete(scene);
       scene.environment = savedEnv;
@@ -1448,11 +1451,6 @@ export function createAshfoxWorldAtmosphere(
     },
     isAttached: () => attached,
     isActive: () => attached && enabled,
-    setSkyExposure: (exposure) => {
-      customExposure = exposure;
-      currentExposure = exposure;
-      if (renderer) renderer.toneMappingExposure = exposure;
-    },
     setSubterraneanFactor: (factor) => {
       aerial.uCameraSubterraneanFactor.value = factor < 0 ? 0 : factor > 1 ? 1 : factor;
     },

@@ -67,7 +67,6 @@ export interface ThreeRendererBridge {
     src: THREE.WebGLRenderTarget,
     dst: THREE.WebGLRenderTarget,
   ): void;
-  applyFilmicToneMapping(renderer: THREE.WebGLRenderer, exposure: number): void;
   setColorSpace(texture: THREE.Texture, srgb: boolean): void;
 }
 
@@ -132,6 +131,14 @@ export interface ThreeShaderBridge {
   readonly worldGradeFrag: string;
   readonly worldGtaoFrag: string;
   readonly worldBloomFrag: string;
+  readonly worldExposureMeter: string;
+  readonly worldExposureAdapt: string;
+  readonly worldDofDepth: string;
+  readonly worldDofFocus: string;
+  readonly worldDofLens: string;
+  readonly worldDofSetup: string;
+  readonly worldDofGather: string;
+  readonly worldDofComposite: string;
   readonly worldSkyVert: string;
   readonly worldSkyFrag: string;
   readonly worldWaterVert: string;

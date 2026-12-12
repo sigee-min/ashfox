@@ -23,7 +23,8 @@ export type ShaderCoreModule =
   | 'wetness'
   | 'surface'
   | 'terrainPom'
-  | 'particles';
+  | 'particles'
+  | 'camera';
 
 const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[]>> = {
   noise: [],
@@ -36,6 +37,7 @@ const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[
   surface: ['noise'],
   terrainPom: ['surface'],
   particles: ['noise'],
+  camera: [],
 };
 
 export const SHADER_CORE_MODULES = Object.freeze(

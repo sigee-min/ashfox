@@ -18,6 +18,14 @@ import worldAerialGlsl from './shaders/worldAerial.glsl';
 import worldFloraGlsl from './shaders/worldFlora.glsl';
 import worldGradeFragGlsl from './shaders/worldGrade.frag.glsl';
 import worldGtaoFragGlsl from './shaders/worldGtao.frag.glsl';
+import worldExposureMeterGlsl from './shaders/worldExposureMeter.frag.glsl';
+import worldExposureAdaptGlsl from './shaders/worldExposureAdapt.frag.glsl';
+import worldDofFocusGlsl from './shaders/worldDofFocus.frag.glsl';
+import worldDofSetupGlsl from './shaders/worldDofSetup.frag.glsl';
+import worldDofGatherGlsl from './shaders/worldDofGather.frag.glsl';
+import worldDofDepthGlsl from './shaders/worldDofDepth.glsl';
+import worldDofLensGlsl from './shaders/worldDofLens.glsl';
+import worldDofBlendGlsl from './shaders/worldDofBlend.glsl';
 import worldBloomFragGlsl from './shaders/worldBloom.frag.glsl';
 import worldGradeVertGlsl from './shaders/worldGrade.vert.glsl';
 import worldParticlesFragGlsl from './shaders/worldParticles.frag.glsl';
@@ -197,6 +205,19 @@ export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
   worldGradeFrag: worldGradeFragGlsl,
   worldGtaoFrag: worldGtaoFragGlsl,
   worldBloomFrag: worldBloomFragGlsl,
+  worldExposureMeter: worldExposureMeterGlsl,
+  worldExposureAdapt: worldExposureAdaptGlsl,
+  worldDofFocus: worldDofFocusGlsl,
+  worldDofDepth: worldDofDepthGlsl,
+  worldDofLens: worldDofLensGlsl,
+  worldDofSetup: worldDofSetupGlsl,
+  worldDofGather: worldDofGatherGlsl,
+  worldDofComposite:
+    '#ifdef ASHFOX_POST_DOF\n' +
+    worldDofDepthGlsl +
+    worldDofLensGlsl +
+    worldDofBlendGlsl +
+    '#endif\n',
   worldSkyVert: worldSkyVertGlsl,
   worldSkyFrag: worldSkyFragGlsl,
   worldWaterVert: worldWaterVertGlsl,

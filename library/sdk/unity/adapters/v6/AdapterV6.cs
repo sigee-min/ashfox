@@ -233,7 +233,7 @@
                 if (modeEnum != null) SetParamValue(c, "mode", Enum.Parse(modeEnum, "ACES"));
             });
             SetUrpOverride(profile, "UnityEngine.Rendering.Universal.Bloom", c => { SetParamValue(c, "intensity", AshfoxSdkTuning.BloomStrength); SetParamValue(c, "threshold", AshfoxSdkTuning.BloomThreshold); SetParamValue(c, "scatter", AshfoxSdkTuning.BloomRadius); });
-            SetUrpOverride(profile, "UnityEngine.Rendering.Universal.ColorAdjustments", c => { SetParamValue(c, "contrast", AshfoxSdkTuning.GradeContrastDelta); SetParamValue(c, "saturation", AshfoxSdkTuning.GradeVibranceDelta); SetParamValue(c, "postExposure", AshfoxSdkTuning.AcesExposureDelta); });
+            SetUrpOverride(profile, "UnityEngine.Rendering.Universal.ColorAdjustments", c => { SetParamValue(c, "contrast", AshfoxSdkTuning.GradeContrastDelta); SetParamValue(c, "saturation", AshfoxSdkTuning.GradeVibranceDelta); });
             SetUrpOverride(profile, "UnityEngine.Rendering.Universal.Vignette", c => { SetParamValue(c, "intensity", AshfoxSdkTuning.GradeVignette); });
         }
         private static (Color zenith, Color horizon) ReadAtmosphereSkyColors(AshfoxWorldTimeStage stage) =>

@@ -1,3 +1,7 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { CameraOverrides } from '../../../../library/sdk/spec/camera';
+import { createCameraResolver } from '../../src/compiler/camera/resolve';
 import type { WorldAtmosphereWire } from '../../../../library/sdk/spec/worldManifest';
 import type { AshfoxWorldTimeStage } from '../../../../library/sdk/three/core/worldTypes';
 
@@ -56,3 +60,22 @@ export const baseAtmosphere = (
   nightEmissiveGain: 1,
   ...overrides,
 });
+
+const resolveCamera = createCameraResolver(
+  fs.readFileSync(
+    path.resolve(__dirname, '../../../../library/std/core/camera/presets.ashfox'),
+    'utf8',
+  ),
+);
+
+export const testCamera = (ev = 0, overrides?: CameraOverrides) => {
+  const camera = resolveCamera.resolve('world_spawn', ev, overrides);
+  return {
+    position: [0, 0, 0] as const,
+    target: [0, 0, -4] as const,
+    fovDeg: camera.fov,
+    minDistance: 0.25,
+    maxDistance: 100,
+    camera,
+  };
+};

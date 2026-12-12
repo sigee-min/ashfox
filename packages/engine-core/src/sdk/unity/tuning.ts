@@ -25,7 +25,6 @@ const f = formatShaderFloat;
 const STAGED_UNITY_POST_BLOOM_STRENGTH = 0.14;
 const STAGED_UNITY_POST_BLOOM_RADIUS = 0.38;
 const STAGED_UNITY_POST_BLOOM_THRESHOLD = 1.25;
-const STAGED_UNITY_POST_EXPOSURE = 0.98;
 const STAGED_UNITY_POST_VIBRANCE = 0.08;
 const STAGED_UNITY_POST_CONTRAST = 1.08;
 const STAGED_UNITY_POST_VIGNETTE = 0.18;
@@ -149,7 +148,6 @@ const unityAtmoConstLines = (): readonly string[] => [
   `        public const float BloomStrength = ${cFloat(STAGED_UNITY_POST_BLOOM_STRENGTH)};`,
   `        public const float BloomRadius = ${cFloat(STAGED_UNITY_POST_BLOOM_RADIUS)};`,
   `        public const float BloomThreshold = ${cFloat(STAGED_UNITY_POST_BLOOM_THRESHOLD)};`,
-  `        public const float AcesExposureDelta = ${cFloat(STAGED_UNITY_POST_EXPOSURE - 1.0)};`,
   `        public const float GradeVibranceDelta = ${cFloat(STAGED_UNITY_POST_VIBRANCE * 42.0)};`,
   `        public const float GradeContrastDelta = ${cFloat((STAGED_UNITY_POST_CONTRAST - 1.0) * 100.0)};`,
   `        public const float GradeVignette = ${cFloat(STAGED_UNITY_POST_VIGNETTE)};`,

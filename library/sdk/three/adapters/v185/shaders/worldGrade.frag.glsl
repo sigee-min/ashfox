@@ -4,7 +4,10 @@ uniform sampler3D tGradeLut;
 uniform float uBloomIntensity;
 uniform float uUnderwater;
 uniform float uUnderwaterTime;
-uniform float uExposure;
+uniform highp float uExposureBias;
+#ifdef ASHFOX_POST_AUTO_EXPOSURE
+uniform highp sampler2D tAdaptedExposure;
+#endif
 varying vec2 vUv;
 
 const vec3 ASHFOX_POST_LUMA = vec3(0.2126, 0.7152, 0.0722);
@@ -20,13 +23,21 @@ void main() {
   vec4 src = texture2D(tDiffuse, vUv);
   vec4 effects = texture2D(tPostEffects, vUv);
   vec3 c = max(src.rgb, 0.0);
+#ifdef ASHFOX_POST_DOF
+  c = ashfoxDofBlend(c, vUv);
+#endif
 #ifdef ASHFOX_POST_GTAO
   float luma = dot(c, ASHFOX_POST_LUMA);
   // Keep channel ratios and trust the baked lighting for bright HDR surfaces.
   c *= 1.0 - (1.0 - effects.a) * max(0.65 - 0.5 * luma, 0.0);
 #endif
   c += effects.rgb * uBloomIntensity;
-  vec3 hdr = min(c * (uExposure / 0.6), ASHFOX_GRADE_HDR_LIMIT);
+  highp float ev = uExposureBias;
+#ifdef ASHFOX_POST_AUTO_EXPOSURE
+  highp vec2 adapted = texelFetch(tAdaptedExposure, ivec2(0), 0).rg;
+  ev += adapted.x + adapted.y;
+#endif
+  vec3 hdr = min(c * (exp2(ev) / 0.6), ASHFOX_GRADE_HDR_LIMIT);
   vec3 lutUv = log2(hdr + ASHFOX_GRADE_SHADOW_OFFSET) * ASHFOX_GRADE_UV_SCALE + ASHFOX_GRADE_UV_OFFSET;
   c = texture(tGradeLut, lutUv).rgb;
 

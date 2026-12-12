@@ -1,0 +1,19 @@
+// @ashfox:generated-start camera
+// Generated from library/sdk/shader-core/camera.core.glsl (gdshader); do not edit.
+// Signed radius: foreground is negative, background positive. Lengths share one unit.
+float ashfoxCircleOfConfusion(float depth, float focus, float focal, float fNumber, float pixelsPerMeter) {
+  float diameter = focal * focal * (depth - focus)
+    / (fNumber * max(focus - focal, 0.0001) * max(depth, 0.0001));
+  return 0.5 * pixelsPerMeter * diameter;
+}
+
+float ashfoxMeterWeight(vec2 uv, float centerWeighted) {
+  vec2 offset = 2.0 * uv - 1.0;
+  float center = max(0.0, 1.0 - dot(offset, offset));
+  return mix(1.0, 0.25 + 0.75 * center * center, centerWeighted);
+}
+
+float ashfoxAdaptExposure(float previous, float target, float brighten, float darken, float dt) {
+  return previous + clamp(target - previous, -darken * dt, brighten * dt);
+}
+// @ashfox:generated-end camera

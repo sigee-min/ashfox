@@ -187,7 +187,7 @@ export function mockRenderer(
       if (s !== scene && target === null) {
         assert.equal(target, null);
         const mesh = s.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
-        exposures.push(Number(mesh.material.uniforms.uExposure!.value));
+        exposures.push(2 ** Number(mesh.material.uniforms.uExposureBias!.value));
       }
     },
     renderBufferDirect: () => {
@@ -239,11 +239,14 @@ export function renderShadowDraws(
 }
 
 export function targetBytes(target: THREE.WebGLRenderTarget): number {
-  const channels = target.texture.format === THREE.RedFormat ? 1 : 4;
-  if (channels === 4) assert.equal(target.texture.format, THREE.RGBAFormat);
-  const perChannel = target.texture.type === THREE.HalfFloatType ? 2 : 1;
-  if (perChannel === 1) assert.equal(target.texture.type, THREE.UnsignedByteType);
-  const color = channels * perChannel;
+  const color = target.textures.reduce((bytes, texture) => {
+    const channels =
+      texture.format === THREE.RedFormat ? 1 : texture.format === THREE.RGFormat ? 2 : 4;
+    if (channels === 4) assert.equal(texture.format, THREE.RGBAFormat);
+    const perChannel = texture.type === THREE.HalfFloatType ? 2 : 1;
+    if (perChannel === 1) assert.equal(texture.type, THREE.UnsignedByteType);
+    return bytes + channels * perChannel;
+  }, 0);
   const depth = target.depthBuffer ? 4 : 0;
   const faces = (target.texture as THREE.CubeTexture).isCubeTexture ? 6 : 1;
   return target.width * target.height * (color + depth) * faces * (1 + target.samples);

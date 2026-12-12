@@ -9,7 +9,7 @@ import {
 } from '../../../../library/sdk/three/adapters/v185';
 import { mockRenderer, targetBytes } from '../support/csmrenderer';
 import { evaluateKernel, type GlslValue } from '../support/glslkernel';
-import { baseAtmosphere } from '../support/worldatmo';
+import { baseAtmosphere, testCamera } from '../support/worldatmo';
 
 // Epic #686 limits at the two reference display sizes.
 const tiers = [
@@ -260,14 +260,19 @@ function bloomFixturePixels(
   height: number,
 ): readonly GlslValue[] {
   const { fragmentShader, uniforms } = material;
+  const noCamera = fragmentShader.replace(
+    /#ifdef ASHFOX_(?:POST_DOF|BLOOM_METER)\n[\s\S]*?(?:#else\n([\s\S]*?))?#endif\n/g,
+    '$1',
+  );
   const sourceSize = uniforms.tBloomSource!.value.image;
   const size = uniforms.uBloomSize!.value.toArray();
   return [0, 1].map((x) =>
     evaluateKernel(
-      fragmentShader,
+      noCamera,
       'ashfoxBloomPrefilter',
       [0, [x, 0], size, uniforms.uBloomThreshold!.value],
       {
+        vec4: (rgb, alpha) => [...(rgb as number[]), Number(alpha)],
         textureSize: () => [sourceSize.width, sourceSize.height],
         ivec2: (...coords) => coords.map(Number).map(Math.trunc),
         texelFetch: (_source, coords, lod) => {
@@ -305,9 +310,9 @@ function testBloomPixels(): void {
     post.setEnabled(true);
     assert.equal(post.render(new THREE.PerspectiveCamera()), true);
     assert.ok(output);
-    assert.deepEqual(output[0], [0, 0, 0], 'below-threshold white wall');
+    assert.deepEqual(output[0], [0, 0, 0, 0], 'below-threshold white wall');
     const lantern = (2 - 0.88) / footprintArea;
-    assert.deepEqual(output[1], [lantern, lantern, lantern], 'one-pixel HDR lantern');
+    assert.deepEqual(output[1], [lantern, lantern, lantern, 0], 'one-pixel HDR lantern');
     post.dispose();
     atmo.dispose();
   }
@@ -336,7 +341,7 @@ function testAuthoredLook(): void {
         assert.ok(texture instanceof THREE.Data3DTexture);
         lut ??= texture;
         assert.equal(texture, lut);
-        exposures.push(uniforms.uExposure.value);
+        exposures.push(uniforms.uExposureBias.value);
         midpoints.push(readGradeMidpoint(texture));
         versions.push(texture.version);
       }
@@ -350,6 +355,7 @@ function testAuthoredLook(): void {
   ] as const) {
     root.userData.worldMeta = {
       atmosphere: authoredAtmosphere(threshold, contrast, saturation, ev),
+      cameraSpawn: testCamera(ev, { preset: 'fixed_exposure' }),
     };
     atmo.attach(root);
     atmo.setEnabled(true);
@@ -357,7 +363,7 @@ function testAuthoredLook(): void {
     post.render(camera);
   }
   assert.deepEqual(thresholds, [0.62, 0.62, 2, 2]);
-  assert.deepEqual(exposures, [0.5, 0.5, 2, 2]);
+  assert.deepEqual(exposures, [-1, -1, 1, 1]);
   assert.deepEqual(versions, [1, 1, 2, 2]);
   assert.equal(midpoints[0], midpoints[1]);
   assert.equal(midpoints[2], midpoints[3]);

@@ -82,17 +82,13 @@ function blitTargets(
   }
 }
 
-/** r185 WebGL renderer bridge: ACES tone mapping, sRGB encoding, half-float and depth targets. */
+/** r185 WebGL renderer bridge: sRGB encoding, half-float and depth targets. */
 export const THREE_V185_RENDERER: ThreeRendererBridge = Object.freeze({
   createPointShadowRenderer,
   halfFloatType: THREE.HalfFloatType,
   selectHdrSamples,
   createHdrTarget,
   blitTargets,
-  applyFilmicToneMapping(renderer: THREE.WebGLRenderer, exposure: number): void {
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = exposure;
-  },
   setColorSpace(texture: THREE.Texture, srgb: boolean): void {
     texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   },
