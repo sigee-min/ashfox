@@ -16,6 +16,9 @@ import { emitStaircase, type StaircaseGeometry } from './staircase';
 import { assertCatalogBlock } from '../tiles/blockCheck';
 import { packVoxelKey } from '../tiles/voxelKey';
 import {
+  applyFrame,
+  applyLinear,
+  type FrameTransform,
   CARVED_AIR,
   failEval,
   pickWeightedState,
@@ -93,27 +96,39 @@ const roomWallCenter = (room: StructureRoomMeta, wall: CardinalFacing): IntVec3 
   return wall === 'west' ? [room.from[0], y, cz] : [room.to[0], y, cz];
 };
 
+const roomAnchorPosition = (
+  room: StructureRoomMeta,
+  offset: IntVec3,
+  frame: FrameTransform,
+): IntVec3 => {
+  // A reversed axis puts the authored minimum at the opposite grid corner.
+  const [sx, , sz] = applyLinear([1, 0, 1], frame);
+  const [dx, dy, dz] = applyLinear(offset, frame);
+  return [
+    (sx < 0 ? room.to[0] : room.from[0]) + dx,
+    room.from[1] + dy,
+    (sz < 0 ? room.to[2] : room.from[2]) + dz,
+  ];
+};
+
 export const buildSocketMeta = (
-  name: string,
-  schema: string,
-  atPos: IntVec3 | null,
-  room: StructureRoomMeta | undefined,
-  wall: CardinalFacing | undefined,
-  facing: CardinalFacing | undefined,
-  pool: string | undefined,
-  target: string | undefined,
+  { name, schema, room: roomName, pool, target }: Extract<StructureOp, { op: 'anchor' }>,
+  at: IntVec3 | null,
+  rooms: ReadonlyMap<string, StructureRoomMeta>,
+  frame: FrameTransform,
+  direction: CardinalFacing | undefined,
   fail: (code: string, msg: string) => never,
 ): StructureSocketMeta => {
-  if (!atPos && !room) fail('structure.unknown-room', `Unknown room in anchor "${name}"`);
-  const resolvedPos: IntVec3 = atPos
-    ? room
-      ? [room.from[0] + atPos[0], room.from[1] + atPos[1], room.from[2] + atPos[2]]
-      : atPos
-    : roomWallCenter(room!, facing ?? wall!);
+  const room = roomName === undefined ? undefined : rooms.get(roomName);
+  let position: IntVec3;
+  if (room && at) position = roomAnchorPosition(room, at, frame);
+  else if (room && direction) position = roomWallCenter(room, direction);
+  else if (roomName === undefined && at) position = applyFrame(at, frame);
+  else return fail('structure.unknown-room', `Unknown room in anchor "${name}"`);
   return {
     id: name,
-    position: resolvedPos,
-    normal: facing ?? wall ?? 'south',
+    position,
+    normal: direction ?? 'south',
     schema,
     ...(pool ? { pool } : {}),
     ...(target ? { target } : {}),

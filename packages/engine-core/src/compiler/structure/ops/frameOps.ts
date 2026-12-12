@@ -123,16 +123,14 @@ export const runWeatherAndSocketOp = (
     if (state.socketIds.has(op.name))
       failEval(ownerPath, 'structure.duplicate-socket', `Duplicate anchor "${op.name}"`);
     state.socketIds.add(op.name);
+    const direction = op.facing ?? op.wall;
     state.sockets.push(
       buildSocketMeta(
-        op.name,
-        op.schema,
-        op.at ? applyFrame(evalV3(op.at), frame) : null,
-        op.room ? state.rooms.get(op.room) : undefined,
-        op.wall ? transformFacing(op.wall, frame) : undefined,
-        op.facing ? transformFacing(op.facing, frame) : undefined,
-        op.pool,
-        op.target,
+        op,
+        op.at ? evalV3(op.at) : null,
+        state.rooms,
+        frame,
+        direction ? transformFacing(direction, frame) : undefined,
         (c, m) => failEval(ownerPath, c, m),
       ),
     );
