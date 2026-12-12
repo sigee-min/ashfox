@@ -3,16 +3,16 @@ import { jobBlocks } from './ciWorkflow.mjs';
 
 class TestBudgetError extends Error {}
 
-// Run 48983802837 saw untouched units take 2–3 times their seed on shared runners.
-// Leave five minutes for checkout, toolchains, worker startup and artifact transfers.
+// Allow three minutes for checkout, toolchains and transfers. Worker startup
+// is included in the cold outlier below, alongside runner contention.
 const CONTENTION = 3;
-const RESERVE_MINUTES = 5;
+const RESERVE_MINUTES = 3;
 const TIMEOUT_MINUTES = 20;
 
-// Run 49026276777 exhausted 19 s even on a sub-second seed. Allow a
-// contended 10 s worker startup and bound any one overrun to 100 s so
-// the three full shards still fit alongside delivery and the setup reserve.
-export const standardDeadline = (seed) => Math.min(seed + 100_000, CONTENTION * (seed + 10_000));
+// Run 49031202366 exhausted 31 s on a 371 ms seed and 168 s on a 68 s
+// seed. Keep the startup allowance independent of proportional headroom.
+const STARTUP_MS = 60_000;
+export const standardDeadline = (seed) => Math.ceil(seed * CONTENTION + STARTUP_MS);
 
 export const assertTestTimeout = (workflow) => {
   for (const tests of jobBlocks(workflow).filter(({ id }) => id.startsWith('tests'))) {
@@ -48,7 +48,7 @@ export const deliveryLoads = (flags, plan) => {
 // every elapsed measurement double counts load already present in the profile.
 const coldExtra = (unit, ms) => {
   if (unit.observed) return 0;
-  return Math.max(0, (unit.limit ?? ms * CONTENTION) - ms);
+  return Math.max(0, (unit.limit ?? standardDeadline(ms)) - ms);
 };
 
 const serialReserve = (items) =>
@@ -89,17 +89,21 @@ const poolOverhead = (items, kind, cpus) => {
   return { tail, reserve: Math.max(averageExtra, coldTail - tail) };
 };
 
+// Placement and the final guard must use the same worker tail, delivery
+// estimate and single cold deadline, including for partially filled pools.
+export const shardEstimate = (items, cpus, delivery) => {
+  const engine = poolOverhead(items, 'engine', cpus);
+  const cli = poolOverhead(items, 'cli', cpus);
+  const reserve = Math.max(engine.reserve, cli.reserve, serialReserve(items));
+  const fixed = delivery ? delivery.cost * (delivery.observed ? 1 : CONTENTION) : 0;
+  const load = items.reduce((sum, unit) => sum + unit.cost, fixed);
+  return Math.ceil(load + engine.tail + cli.tail + reserve);
+};
+
 export const assertTestBudget = (buckets, cpus, delivery, nightly = false) => {
   const budget = ((nightly ? 75 : TIMEOUT_MINUTES) - RESERVE_MINUTES) * 60_000;
   buckets.forEach(({ items }, index) => {
-    const engine = poolOverhead(items, 'engine', cpus);
-    const cli = poolOverhead(items, 'cli', cpus);
-    const reserve = Math.max(engine.reserve, cli.reserve, serialReserve(items));
-    const fixed = delivery[index]
-      ? delivery[index].cost * (delivery[index].observed ? 1 : CONTENTION)
-      : 0;
-    const load = items.reduce((sum, unit) => sum + unit.cost, fixed);
-    const estimate = Math.ceil(load + engine.tail + cli.tail + reserve);
+    const estimate = shardEstimate(items, cpus, delivery[index]);
     if (!Number.isFinite(estimate) || estimate > budget) {
       throw new TestBudgetError(
         `tests (${index + 1}) needs ${estimate} ms with ${CONTENTION}x contention on the slowest cold case, ` +

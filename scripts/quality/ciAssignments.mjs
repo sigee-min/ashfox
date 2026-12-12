@@ -3,6 +3,7 @@ import {
   assertBalanced,
   assertTestBudget,
   timingCost,
+  shardEstimate,
   deliveryLoads,
   planWithFallback,
 } from './ciTestBudget.mjs';
@@ -91,30 +92,40 @@ const assertKnownVolatile = (units, volatileUnits) => {
 
 // A volatile round spreads outliers across distinct runners. Pool subjects own
 // sequential phases, so any number can share a runner without oversubscription.
-const place = (buckets, { unit, weight }) => {
-  const target = buckets.reduce((a, b) => (a.load <= b.load ? a : b));
+const place = (buckets, { unit, weight }, cpus) => {
+  // A timing-only replay has no execution limits. In a revision-bound
+  // plan, compare the actual wall estimates after adding the candidate.
+  const projected = (bucket) =>
+    unit.limit === undefined
+      ? bucket.load + weight
+      : shardEstimate([...bucket.items, unit], cpus, bucket.delivery);
+  const target = buckets.reduce((a, b) => (projected(a) <= projected(b) ? a : b));
   target.load += weight;
   target.items.push(unit);
   return target;
 };
 
-const packConstrained = (units, volatileUnits, total, loads) => {
+const packConstrained = (units, volatileUnits, total, loads, cpus) => {
   if (!Number.isInteger(total) || total < 1) throw new Error('Expected at least one test shard.');
   const buckets = Array.from({ length: total }, (_, i) => ({
     load: loads[i]?.cost ?? 0,
+    delivery: loads[i],
     items: [],
   }));
   const ordered = units
-    .map((unit) => ({ unit, weight: Math.max(1, unit.cost) }))
+    .map((unit) => ({
+      unit,
+      weight: Math.max(1, unit.cost),
+    }))
     .sort((a, b) => b.weight - a.weight || shared.compareText(unitKey(a.unit), unitKey(b.unit)));
   const flagged = ordered.filter(({ unit }) => volatileUnits.has(unitKey(unit)));
   let available = new Set(buckets);
   for (const entry of flagged) {
     if (!available.size) available = new Set(buckets);
-    available.delete(place([...available], entry));
+    available.delete(place([...available], entry, cpus));
   }
   for (const entry of ordered) {
-    if (!volatileUnits.has(unitKey(entry.unit))) place(buckets, entry);
+    if (!volatileUnits.has(unitKey(entry.unit))) place(buckets, entry, cpus);
   }
   return buckets;
 };
@@ -135,7 +146,13 @@ export const packTestJobs = (units, flags, volatileUnits, plan = CI_PLAN, affect
       delivery,
     ) <= 90000;
   if (compact) loads = [{ cost: delivery, observed: false }];
-  const buckets = packConstrained(selected, volatileUnits, compact ? 1 : plan.testJobs, loads);
+  const buckets = packConstrained(
+    selected,
+    volatileUnits,
+    compact ? 1 : plan.testJobs,
+    loads,
+    plan.runnerCpus,
+  );
   while (buckets.length < plan.testJobs) buckets.push({ load: 0, items: [] });
   assertTestBudget(buckets, plan.runnerCpus, loads, plan.nightly);
   return buckets.map(({ load, items }, index) => {

@@ -231,6 +231,7 @@
     "packages/engine-core/tests/export/gltfweld.test.ts",
     "packages/engine-core/tests/export/hashisolation.test.ts",
     "packages/engine-core/tests/export/hooksnoop.test.ts",
+    "packages/engine-core/tests/export/interiortavern.test.ts",
     "packages/engine-core/tests/export/javablock.test.ts",
     "packages/engine-core/tests/export/javaplane.test.ts",
     "packages/engine-core/tests/export/jsonbundle.test.ts",
@@ -252,7 +253,6 @@
     "packages/engine-core/tests/export/streetprops.test.ts",
     "packages/engine-core/tests/export/structbucket.test.ts",
     "packages/engine-core/tests/export/structglb.test.ts",
-    "packages/engine-core/tests/export/structinterior.test.ts",
     "packages/engine-core/tests/export/structmat.test.ts",
     "packages/engine-core/tests/export/structurelight.test.ts",
     "packages/engine-core/tests/export/subcuts.test.ts",
@@ -505,7 +505,6 @@
     "packages/engine-core/tests/program/suggest.test.ts",
     "packages/engine-core/tests/program/themes.test.ts",
     "packages/engine-core/tests/program/tilecache.test.ts",
-    "packages/engine-core/tests/program/towerproxy.test.ts",
     "packages/engine-core/tests/program/towerproxy2.test.ts",
     "packages/engine-core/tests/program/towersky.test.ts",
     "packages/engine-core/tests/program/towerstack.test.ts",
@@ -552,7 +551,6 @@
     "packages/engine-core/tests/program/worldcavebounds.test.ts",
     "packages/engine-core/tests/program/worldcitylights.test.ts",
     "packages/engine-core/tests/program/worldcitysky.test.ts",
-    "packages/engine-core/tests/program/worldcivil.test.ts",
     "packages/engine-core/tests/program/worldcivil2.test.ts",
     "packages/engine-core/tests/program/worldcluster.test.ts",
     "packages/engine-core/tests/program/worldcoarselod.test.ts",
@@ -805,11 +803,20 @@
     "packages/engine-core/tests/audit/chunkperftown.test.ts": [
       "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
     ],
+    "packages/engine-core/tests/export/structinterior.test.ts": [
+      "packages/engine-core/tests/export/interiortavern.test.ts"
+    ],
     "packages/engine-core/tests/program/lodstructures2.test.ts": [
       "packages/engine-core/tests/program/lodstructures1.test.ts"
     ],
+    "packages/engine-core/tests/program/towerproxy.test.ts": [
+      "packages/engine-core/tests/program/towerproxy2.test.ts"
+    ],
     "packages/engine-core/tests/program/villagetrees2.test.ts": [
       "packages/engine-core/tests/program/villagetrees.test.ts"
+    ],
+    "packages/engine-core/tests/program/worldcivil.test.ts": [
+      "packages/engine-core/tests/program/worldcivil2.test.ts"
     ],
     "packages/engine-core/tests/program/worldlifeaethel.test.ts": [
       "packages/engine-core/tests/program/worldlifethorn.test.ts"

@@ -108,6 +108,7 @@
       "packages/engine-core/tests/export/gltfweld.test.ts": 152,
       "packages/engine-core/tests/export/hashisolation.test.ts": 1508,
       "packages/engine-core/tests/export/hooksnoop.test.ts": 337,
+      "packages/engine-core/tests/export/interiortavern.test.ts": 3783,
       "packages/engine-core/tests/export/javablock.test.ts": 96,
       "packages/engine-core/tests/export/javaplane.test.ts": 68,
       "packages/engine-core/tests/export/jsonbundle.test.ts": 174,

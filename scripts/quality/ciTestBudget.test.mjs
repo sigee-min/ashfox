@@ -44,10 +44,10 @@ assert.throws(
   /tests timeout/,
 );
 
-// Three jobs can each fit exactly 15 minutes at 3x. One extra millisecond
+// Three jobs can each fit exactly 17 minutes with startup and contention. One extra millisecond
 // must fail during placement, even if all three loads remain balanced.
 const flags = { engine: true, cli: true };
-const limit = (15 * 60_000) / 3;
+const limit = 320_000;
 const pack = (cost) =>
   packTestJobs(
     ['a', 'b', 'c'].map((id) => ({ kind: 'capture', id, cost })),
@@ -59,15 +59,32 @@ assert.deepEqual(
   [limit, limit, limit],
 );
 assert.throws(() => pack(limit + 1), /tests \(1\).*3x contention/);
+// The lighter shard already carries a larger cold deadline. Adding the
+// observed case to it would exceed the wall bound despite a lower raw load.
+const constrained = packTestJobs(
+  [
+    { kind: 'capture', id: 'warm', cost: 500000, observed: true, limit: 600000 },
+    { kind: 'capture', id: 'cold', cost: 300000, limit: standardDeadline(300000) },
+    { kind: 'capture', id: 'last', cost: 100000, observed: true, limit: 130000 },
+  ],
+  flags,
+  new Set(),
+  { testJobs: 2, runnerCpus: 4 },
+);
+assert.deepEqual(
+  constrained.map((job) => job.capture),
+  [['last', 'warm'], ['cold']],
+);
+
 // A single pooled file still occupies the whole phase for its full duration.
 assert.throws(
   () => packTestJobs([{ kind: 'engine', id: 'slow', cost: limit / 4 + 1 }], flags, new Set()),
   /3x contention/,
 );
 
-// Four workers can overlap a 100 s cold file (300 s under contention)
+// Four workers can overlap a 100 s cold file (360 s under contention)
 // with twelve later 80 s files. The bound is 265 s average + 60 s tail
-// + 50 s extra average work, leaving 525 s for serial work.
+// + 65 s extra average work, leaving 630 s for serial work.
 const pooled = (serial) =>
   packTestJobs(
     [
@@ -85,8 +102,8 @@ const pooled = (serial) =>
     new Set(),
     { testJobs: 1, runnerCpus: 4 },
   );
-assert.doesNotThrow(() => pooled(525000));
-assert.throws(() => pooled(525001), /needs 900001 ms/);
+assert.doesNotThrow(() => pooled(630000));
+assert.throws(() => pooled(630001), /needs 1020001 ms/);
 
 const manifest = unitTimings.readTimingManifest();
 const units = buildTestUnits(
@@ -163,10 +180,20 @@ for (const [file, elapsed] of [
 ]) {
   assert.ok(budgets.cases[file] > elapsed);
 }
-assert.ok(budgets.cases['apps/cli/tests/integration/worldatlas.test.ts'] > 19000);
-assert.ok(budgets.cases['packages/engine-core/tests/program/towerproxy.test.ts'] > 132000);
+// Run 49031202366 hit both the startup floor and the old additive cap.
+for (const [file, elapsed] of [
+  ['apps/cli/tests/integration/worldatlas.test.ts', 31117],
+  ['apps/cli/tests/integration/worldseal.test.ts', 68293],
+  ['packages/engine-core/tests/program/worldcivil.test.ts', 160407],
+  ['packages/engine-core/tests/program/towerproxy.test.ts', 151161],
+  ['packages/engine-core/tests/export/structinterior.test.ts', 167609],
+]) {
+  assert.ok(budgets.cases[file] > elapsed);
+}
+assert.equal(standardDeadline(371), 61113);
+assert.equal(standardDeadline(67602), 262806);
 assert.ok(budgets.cases['#metro-night'] > 124500);
-planTestRun(
+const standard = planTestRun(
   manifest,
   {
     ...inputs,
@@ -183,6 +210,17 @@ planTestRun(
   },
   assert.fail,
 );
+
+for (const [scale, contract] of [
+  ['program/worldcivil', 'program/worldcivil2'],
+  ['program/towerproxy', 'program/towerproxy2'],
+  ['export/structinterior', 'export/interiortavern'],
+]) {
+  const file = (name) => 'packages/engine-core/tests/' + name + '.test.ts';
+  assert.ok(standard.nightlyOnly.includes('engine:' + file(scale)));
+  assert.ok(standard.jobs.some((job) => job.engine.includes(file(contract))));
+  assert.ok(jobs.some((job) => job.engine.includes(file(scale))));
+}
 
 const main = planTestRun(slow, { ...inputs, changedFiles: null }, assert.fail);
 const pr = planTestRun(slow, { ...inputs, changedFiles: ['README.md'] }, assert.fail);
@@ -231,14 +269,14 @@ assert.match(warnings[0], /^::warning::.*exceeding.*tracked seeds/);
 assert.throws(
   () =>
     packTestJobs(
-      [{ kind: 'engine', id: 'oversized', cost: 900001 / 4, observed: true }],
+      [{ kind: 'engine', id: 'oversized', cost: 1020001 / 4, observed: true }],
       flags,
       new Set(),
     ),
-  /needs 900001 ms/,
+  /needs 1020001 ms/,
 );
 
-// One measured capture and a cold delivery share the exact 15-minute boundary.
+// One measured capture and a cold delivery share the exact 17-minute boundary.
 const mixed = (cost) =>
   packTestJobs(
     [{ kind: 'capture', id: 'observed', cost, observed: true }],
@@ -246,8 +284,8 @@ const mixed = (cost) =>
     new Set(),
     { testJobs: 1, runnerCpus: 4, delivery },
   );
-assert.doesNotThrow(() => mixed(873000));
-assert.throws(() => mixed(873001), /needs 900001 ms/);
+assert.doesNotThrow(() => mixed(993000));
+assert.throws(() => mixed(993001), /needs 1020001 ms/);
 
 const local = { ...flags, docs: true, site: true };
 const small = packTestJobs(units.slice(0, 3), local, new Set(), {
