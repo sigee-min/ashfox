@@ -74,7 +74,6 @@ const checkBoundBoneProperties = (
   statement: TypedGeometryBlockNode,
   context: GeometryHierarchyContext,
 ): void => {
-  if (!context.boundBones.has(statement.id) && context.anchorBone !== statement.id) return;
   for (const child of statement.statements) {
     if (child.kind === 'typed-geometry-property' && COMPETING_BONE_PROPERTIES.has(child.name)) {
       context.issue(
@@ -89,8 +88,7 @@ const checkBoundBoneProperties = (
 
 const walkHierarchy = (
   nodes: readonly TypedGeometryStatement[],
-  ancestors: readonly string[],
-  anchored: boolean,
+  isRoot: boolean,
   bones: Set<string>,
   context: GeometryHierarchyContext,
 ): void => {
@@ -98,10 +96,9 @@ const walkHierarchy = (
     context.budget(statement.span);
     if (statement.kind !== 'typed-geometry-block') continue;
     const semantic = statement.keyword === 'bone';
-    const isAnchored =
-      anchored ||
-      (semantic && (context.boundBones.has(statement.id) || context.anchorBone === statement.id));
-    if (ancestors.length === 0 && !isAnchored) {
+    const isBound =
+      semantic && (context.boundBones.has(statement.id) || context.anchorBone === statement.id);
+    if (isRoot && !isBound) {
       context.issue(
         context.path,
         statement.span,
@@ -119,9 +116,9 @@ const walkHierarchy = (
         );
       }
       bones.add(statement.id);
-      checkBoundBoneProperties(statement, context);
     }
-    walkHierarchy(statement.statements, [...ancestors, statement.id], isAnchored, bones, context);
+    if (isBound) checkBoundBoneProperties(statement, context);
+    walkHierarchy(statement.statements, false, bones, context);
   }
 };
 
@@ -131,7 +128,7 @@ export const validateGeometryHierarchy = (
   context: GeometryHierarchyContext,
 ): ReadonlySet<string> => {
   const bones = new Set<string>();
-  walkHierarchy(statements, [], false, bones, context);
+  walkHierarchy(statements, true, bones, context);
   return bones;
 };
 
