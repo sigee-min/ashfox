@@ -106,3 +106,90 @@ checkMissingProvider();
 const invalid = compileWorkspace(root, { body: addSockets(body, 'private', 1) });
 assert.ok(!invalid.ok);
 assert.ok(invalid.diagnostics.some((d) => d.code === 'asset.socket-placement-authority'));
+
+const checkDependencyOrder = () => {
+  const result = compileWorkspace(assembly(1, 100), {
+    body: addSockets(body.replaceAll('bone root', 'bone base'), 'base', 1),
+    mount: addSockets(mount, 'anchor', 1),
+  });
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+  const { hir } = result;
+  const asset = Object.values(hir.assets)[0]!;
+  const build = (connections: typeof asset.connections) =>
+    instantiateAsset({
+      ...hir,
+      assets: { [asset.symbol.key]: { ...asset, connections } },
+    });
+
+  const run = (edges: typeof asset.connections) => {
+    const attempts = edges.map(() => 0);
+    const built = build(
+      edges.map((edge, index) => ({
+        ...edge,
+        get toPort() {
+          attempts[index]++;
+          return edge.toPort;
+        },
+      })),
+    );
+    assert.ok(built.ok, built.ok ? '' : JSON.stringify(built.diagnostics));
+    assert.equal(built.ir.connections.length, 100);
+    assert.ok(
+      attempts.every((count) => count === 1),
+      'Resolve each target port once',
+    );
+    return built.ir;
+  };
+  const forward = run(asset.connections);
+  const reversed = run([...asset.connections].reverse());
+  assert.deepEqual(forward.connections, reversed.connections);
+  assert.deepEqual(forward.instances, reversed.instances);
+
+  // An unresolved root blocks its descendants without evaluating their ports.
+  let downstreamReads = 0;
+  const broken = build(
+    asset.connections.map((edge) =>
+      edge.fromInstance === 'body'
+        ? { ...edge, fromPort: 'missing' }
+        : {
+            ...edge,
+            get toPort() {
+              downstreamReads++;
+              return edge.toPort;
+            },
+          },
+    ),
+  );
+  assert.ok(!broken.ok);
+  assert.equal(downstreamReads, 0);
+  assert.deepEqual(
+    broken.diagnostics.map((d) => d.code),
+    Array(100).fill('asset.connection-order'),
+  );
+};
+
+checkDependencyOrder();
+
+const checkSkeletonAlias = () => {
+  const result = compileWorkspace(root.replace('use b.Body as body', 'use b.Body as skeleton'));
+  assert.ok(result.ok);
+  const { hir } = result;
+  const asset = Object.values(hir.assets)[0]!;
+  let targetReads = 0;
+  const connections = asset.connections.map((edge) => ({
+    ...edge,
+    get toPort() {
+      targetReads++;
+      return edge.toPort;
+    },
+  }));
+  const built = instantiateAsset({
+    ...hir,
+    assets: { [asset.symbol.key]: { ...asset, connections } },
+  });
+  assert.ok(built.ok);
+  assert.equal(targetReads, 1);
+  assert.equal(built.ir.connections.length, 1);
+};
+
+checkSkeletonAlias();

@@ -116,7 +116,6 @@ const resolveProviderPlacement = (
   rig: TypedRigContract,
   skeletonWorld: ReadonlyMap<string, AssetExactFrame>,
   placements: ReadonlyMap<string, AssetExactFrame>,
-  placed: ReadonlySet<string>,
 ): ProviderPlacement | null => {
   if (connection.fromInstance === 'skeleton') {
     const socket = rig.sockets[connection.fromPort];
@@ -132,7 +131,7 @@ const resolveProviderPlacement = (
   const placement = provider === undefined ? undefined : placements.get(provider.id);
   const semanticWorld = provided === null ? undefined : skeletonWorld.get(provided.geometryBoneId);
   const ownerWorld = semanticWorld ?? placement;
-  if (provided === null || ownerWorld === undefined || !placed.has(provider!.id)) return null;
+  if (provided === null || ownerWorld === undefined) return null;
   const providerWorld = composeAssetFrames(ownerWorld, provided.frame);
   return providerWorld === null
     ? null
@@ -146,11 +145,12 @@ const tryPlaceConnection = (
   rig: TypedRigContract,
   skeletonWorld: ReadonlyMap<string, AssetExactFrame>,
   placements: Map<string, AssetExactFrame>,
-  placed: Set<string>,
+  ready: string[],
   connections: InstantiatedSocketConnection[],
 ): boolean => {
-  const target = byId.get(connection.toInstance);
-  const required = target === undefined ? null : endpoint(session, target, connection.toPort);
+  const { toInstance, toPort } = connection;
+  const target = byId.get(toInstance);
+  const required = target === undefined ? null : endpoint(session, target, toPort);
   const provider = resolveProviderPlacement(
     session,
     connection,
@@ -158,7 +158,6 @@ const tryPlaceConnection = (
     rig,
     skeletonWorld,
     placements,
-    placed,
   );
   if (provider === null || required === null) return false;
   const parentPlacement = connectAssetFrames(provider.providerLocal, required.frame);
@@ -172,15 +171,15 @@ const tryPlaceConnection = (
     );
     return true;
   }
-  placements.set(target!.id, placement);
-  placed.add(target!.id);
+  if (!placements.has(toInstance)) ready.push(toInstance);
+  placements.set(toInstance, placement);
   connections.push(
     freeze({
-      id: `${connection.fromInstance}.${connection.fromPort}->${connection.toInstance}.${connection.toPort}`,
+      id: `${connection.fromInstance}.${connection.fromPort}->${toInstance}.${toPort}`,
       fromInstance: connection.fromInstance,
       fromPort: connection.fromPort,
-      toInstance: connection.toInstance,
-      toPort: connection.toPort,
+      toInstance,
+      toPort,
       targetBoneId: required.geometryBoneId,
       parentBoneId: provider.parentBoneId,
       parentPlacement,
@@ -207,27 +206,24 @@ export const placeConnections = (
       .filter((instance) => instance.placementAuthority === 'rig')
       .map((instance) => [instance.id, instance.placement]),
   );
-  const placed = new Set(placements.keys());
-  const pending = [...asset.connections];
+  const outgoing = new Map<string, TypedAssetAssembly['connections'][number][]>();
+  for (const edge of asset.connections) {
+    const bucket = outgoing.get(edge.fromInstance);
+    if (bucket) bucket.push(edge);
+    else outgoing.set(edge.fromInstance, [edge]);
+  }
+  const pending = new Set(asset.connections);
   const connections: InstantiatedSocketConnection[] = [];
-  let progressed = true;
-  while (pending.length > 0 && progressed) {
-    progressed = false;
-    for (let index = pending.length - 1; index >= 0; index -= 1) {
+  const ready = ['skeleton', ...placements.keys()];
+  for (const provider of ready) {
+    const edges = outgoing.get(provider);
+    if (!edges) continue;
+    outgoing.delete(provider);
+    for (const edge of edges) {
       if (
-        tryPlaceConnection(
-          session,
-          pending[index]!,
-          byId,
-          rig,
-          skeletonWorld,
-          placements,
-          placed,
-          connections,
-        )
+        tryPlaceConnection(session, edge, byId, rig, skeletonWorld, placements, ready, connections)
       ) {
-        pending.splice(index, 1);
-        progressed = true;
+        pending.delete(edge);
       }
     }
   }
