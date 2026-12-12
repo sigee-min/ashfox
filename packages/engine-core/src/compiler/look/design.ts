@@ -1,15 +1,19 @@
-import type { LookRgb8 } from '../../../../../library/sdk/spec/look';
+import {
+  LOOK_ANCHOR_STAGES,
+  type LookAnchorStage,
+  type LookRgb8,
+} from '../../../../../library/sdk/spec/look';
 import type {
   AshfoxExpr,
   AshfoxNumberExpr,
   AshfoxUnit,
 } from '../../project/program/syntax/blockAst';
-import { decodeUnitNumber } from '../../project/program/syntax/blockLowering';
+import { assertClosedChoice, decodeUnitNumber } from '../../project/program/syntax/blockLowering';
 import { parseAshfoxProgram } from '../../project/program/syntax/blockParser';
 import { extractExportedDesignData } from '../../project/program/syntax/designExtract';
 import { failWorld } from '../../project/world/parseSpec';
 
-type NumericLookKind = 'ratio' | 'degree' | 'altitude' | 'density' | 'coverage';
+type NumericLookKind = 'ratio' | 'degree' | 'altitude' | 'nonnegativeRatio' | 'coverage';
 type LookFieldKind = 'color' | 'text' | NumericLookKind;
 type LiteralKind = 'color' | 'number' | 'text';
 
@@ -34,9 +38,9 @@ const LOOK_DESIGN_FIELDS: Readonly<Record<string, LookFieldKind>> = {
   ambient_g: 'ratio',
   ambient_b: 'ratio',
   fog_color: 'color',
-  fog_density: 'density',
+  fog_density: 'nonnegativeRatio',
   fog_warm_mix: 'ratio',
-  fog_height_falloff: 'ratio',
+  fog_height_falloff: 'nonnegativeRatio',
   cloud_altitude: 'altitude',
   cloud_coverage: 'coverage',
   exposure_ev: 'ratio',
@@ -47,7 +51,7 @@ const LOOK_DESIGN_FIELDS: Readonly<Record<string, LookFieldKind>> = {
   bloom_threshold: 'ratio',
   bloom_intensity: 'ratio',
   block_light: 'color',
-  night_emissive_gain: 'ratio',
+  night_emissive_gain: 'nonnegativeRatio',
   anchor_stage: 'text',
 };
 
@@ -56,7 +60,7 @@ export interface LookDesignValues {
   readonly hex: (name: string) => string;
   readonly rgb8: (name: string) => LookRgb8;
   readonly num: (name: string) => number;
-  readonly text: (name: string) => string;
+  readonly anchorStage: LookAnchorStage;
 }
 
 /** Reports a look design that cannot resolve: what was expected and what was found. */
@@ -92,7 +96,7 @@ const LOOK_NUMERIC_UNITS: Readonly<Record<NumericLookKind, readonly AshfoxUnit[]
   ratio: RATIO_UNITS,
   degree: ['plain', 'degree'],
   altitude: ['plain', 'unit', 'block'],
-  density: RATIO_UNITS,
+  nonnegativeRatio: RATIO_UNITS,
   coverage: RATIO_UNITS,
 };
 
@@ -108,7 +112,7 @@ const checkNumericField = (
   }
   const value = exprNumber(expr);
   if (!Number.isFinite(value)) failWorld(file, expr.span, `${label} finite number`, String(value));
-  if (kind === 'density' && value < 0) {
+  if (kind === 'nonnegativeRatio' && value < 0) {
     failWorld(file, expr.span, `${label} >= 0`, String(value));
   }
   if (kind === 'coverage' && (value < 0 || value > 1)) {
@@ -177,10 +181,18 @@ export const readLookDesign = (
     if (!expr || fieldKind(expr) !== kind) throw new Error(`Unknown look ${kind} field ${name}`);
     return expr;
   };
+  const anchor = field('anchor_stage', 'text');
   return {
     hex: (name) => exprText(field(name, 'color')),
     rgb8: (name) => hexRgb8(exprText(field(name, 'color'))),
     num: (name) => exprNumber(field(name, 'number')),
-    text: (name) => exprText(field(name, 'text')),
+    anchorStage: assertClosedChoice(
+      exprText(anchor),
+      LOOK_ANCHOR_STAGES,
+      modulePath,
+      anchor.span,
+      `${designName}.anchor_stage`,
+      failWorld,
+    ),
   };
 };

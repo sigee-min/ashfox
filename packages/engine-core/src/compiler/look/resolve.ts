@@ -1,11 +1,9 @@
 import {
   LOOK_PRESET_IDS,
-  type LookAnchorStage,
   type LookPresetId,
   type ResolvedLook,
 } from '../../../../../library/sdk/spec/look';
 import { readResolvedLook } from '../../../../../library/sdk/spec/lookWire';
-import { WORLD_TIME_STAGES } from '../../../../../library/sdk/spec/worldManifest';
 import type { LookBlockSpec } from '../../project/directory/lookDecl';
 import { assertClosedChoice } from '../../project/program/syntax/blockLowering';
 import type { SourceSpan } from '../../project/source/contract';
@@ -20,13 +18,6 @@ import { readLookDesign, type LookDesignValues } from './design';
 
 type Rgb = readonly [number, number, number];
 
-const readAnchorStage = (design: LookDesignValues, fail: (e: string, a: string) => never) => {
-  const stage = design.text('anchor_stage');
-  return (WORLD_TIME_STAGES as readonly string[]).includes(stage)
-    ? (stage as LookAnchorStage)
-    : fail(`anchor_stage in ${WORLD_TIME_STAGES.join(', ')}`, stage);
-};
-
 const designTriple = (design: LookDesignValues, prefix: string): Rgb => [
   design.num(`${prefix}_r`),
   design.num(`${prefix}_g`),
@@ -38,7 +29,6 @@ const buildResolvedLook = (
   preset: string,
   design: LookDesignValues,
   spec: LookBlockSpec,
-  anchorStage: LookAnchorStage,
 ): ResolvedLook => ({
   preset,
   sky: {
@@ -80,7 +70,7 @@ const buildResolvedLook = (
   bloom: { threshold: design.num('bloom_threshold'), intensity: design.num('bloom_intensity') },
   blockLightRgb: design.rgb8('block_light'),
   nightEmissiveGain: design.num('night_emissive_gain'),
-  anchorStage,
+  anchorStage: design.anchorStage,
 });
 
 const ZERO_SPAN: SourceSpan = Object.freeze({
@@ -135,7 +125,7 @@ export const resolveLook = (
   const design = readLookDesign(source, modulePath, designName, fail);
   const preset = ref.kind === 'std' ? ref.id : `${ref.alias}.${ref.design}`;
   return {
-    look: readResolvedLook(buildResolvedLook(preset, design, spec, readAnchorStage(design, fail))),
+    look: readResolvedLook(buildResolvedLook(preset, design, spec)),
     modulePath,
   };
 };

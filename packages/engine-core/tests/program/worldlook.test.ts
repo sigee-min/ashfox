@@ -309,8 +309,27 @@ assert.equal(falloffs.size, LOOK_PRESET_IDS.length, 'each authored std falloff i
   });
   expectWorldError(() => prepareDirectoryWorld(partial, worldPath, []), 4, /^Dusk\.horizon$/);
 
+  const prepareLook = (source: string) => {
+    const inputs = new Map(files);
+    inputs.set(modulePath, { path: modulePath, source });
+    return prepareDirectoryWorld(inputs, worldPath, []).world.look;
+  };
+  for (const stage of WORLD_TIME_STAGES) {
+    const source = moduleSource
+      .replace('fog_height_falloff: ratio = 0.023;', 'fog_height_falloff: ratio = 0;')
+      .replace('night_emissive_gain: ratio = 1;', 'night_emissive_gain: ratio = 0;')
+      .replace('"golden_hour"', JSON.stringify(stage));
+    const look = prepareLook(source);
+    assert.equal(look.anchorStage, stage);
+    assert.equal(look.fog.heightFalloff, 0);
+    assert.equal(look.nightEmissiveGain, 0);
+  }
+
   // Validate the entire imported design, even when a world override replaces the bad value.
   for (const [field, value, expected] of [
+    ['fog_height_falloff', '-1', /Dusk\.fog_height_falloff >= 0/],
+    ['night_emissive_gain', '-1', /Dusk\.night_emissive_gain >= 0/],
+    ['anchor_stage', '"bogus"', /Dusk\.anchor_stage/],
     ['fog_density', '-0.001', /Dusk\.fog_density >= 0/],
     ['cloud_coverage', '1.01', /Dusk\.cloud_coverage in \[0, 1\]/],
     ['cloud_coverage', '-0.01', /Dusk\.cloud_coverage in \[0, 1\]/],
@@ -321,17 +340,8 @@ assert.equal(falloffs.size, LOOK_PRESET_IDS.length, 'each authored std falloff i
     ['exposure_ev', '9'.repeat(310), /Dusk\.exposure_ev finite number/],
   ] as const) {
     const line = moduleSource.split('\n').findIndex((row) => row.includes(`${field}:`)) + 1;
-    const invalid = new Map(files);
-    invalid.set(modulePath, {
-      path: modulePath,
-      source: moduleSource.replace(new RegExp(`(${field}: [^=]+ = )[^;]+;`), `$1${value};`),
-    });
-    expectWorldError(
-      () => prepareDirectoryWorld(invalid, worldPath, []),
-      line,
-      expected,
-      modulePath,
-    );
+    const source = moduleSource.replace(new RegExp(`(${field}: [^=]+ = )[^;]+;`), `$1${value};`);
+    expectWorldError(() => prepareLook(source), line, expected, modulePath);
   }
 
   // Imported anchor stage values stay authoritative in modern urban worlds, including a fog
