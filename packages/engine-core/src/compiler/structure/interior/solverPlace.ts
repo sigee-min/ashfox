@@ -216,8 +216,13 @@ const scorePose = (
   );
 };
 
-const anchorOptions = (spec: InteriorPropSpec): readonly InteriorPropSpec[] =>
-  spec.mount_on === 'wall' ? [spec, ...poseOptions(spec).filter((p) => p !== spec)] : [spec];
+// Generated floor groups keep their layout orientation while searching offsets.
+// At authored positions and wall mounts, try the hinted pose before other turns.
+const anchorOptions = (spec: InteriorPropSpec): readonly InteriorPropSpec[] => {
+  if (!spec.at_explicit && spec.mount_on !== 'wall') return [spec];
+  const options = poseOptions(spec);
+  return options[0] === spec ? options : [spec, ...options.filter((pose) => pose !== spec)];
+};
 
 const moveProp = (spec: InteriorPropSpec, x: number, z: number): InteriorPropSpec =>
   x === spec.at[0] && z === spec.at[2] ? spec : { ...spec, at: [x, spec.at[1], z] };
@@ -253,7 +258,7 @@ export const findCandidatePlacement = (
 ): PlacementOutcome<InteriorPropSpec> => {
   const bounds = resolveZoneRect(search.room, spec.zone_id);
   // A tentative front must not nudge away the seat or blocker that determines its turn.
-  // Try supported turns at the requested mount point before sliding along a wall.
+  // Try supported turns at the requested position before translating.
   const anchors = [];
   for (const pose of anchorOptions(spec)) {
     const score = scorePose(pose, bounds, search, 'anchor');
@@ -301,14 +306,15 @@ const scoreGroupMembers = (
   const { spec, bounds } = member;
   const [x, z] = [spec.at[0] + dx, spec.at[2] + dz];
   const options = anchorOptions(moveProp(spec, x, z));
-  const tried = options.length > 1 ? new Set<string | undefined>() : undefined;
+  const tried = options.length > 1 ? new Set<string>() : undefined;
   for (const pose of options) {
     const score = scorePose(pose, bounds, search);
     if (score === undefined) continue;
     const reservations = propReservations(pose, search, bounds);
-    // At this member and offset, identical writes leave the same search state for the suffix.
-    if (tried) {
-      const signature = JSON.stringify(reservations);
+    // Fronts never block members of the same group.
+    if (tried && reservations) {
+      const { cells, body, clearance } = reservations;
+      const signature = JSON.stringify([cells, body, clearance]);
       if (tried.has(signature)) continue;
       tried.add(signature);
     }
@@ -417,7 +423,7 @@ const findAuthoredCollision = (
     const cell = propGridConflict(structure, prop);
     if (
       cell &&
-      poseOptions(prop).every((pose) => pose === prop || propGridConflict(structure, pose))
+      anchorOptions(prop).every((pose) => pose === prop || propGridConflict(structure, pose))
     )
       return { kind: 'collision', prop, cell };
   }

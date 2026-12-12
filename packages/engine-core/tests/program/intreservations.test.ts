@@ -205,3 +205,34 @@ for (const group_id of ['storage', 'other']) {
     group_id === 'storage',
   );
 }
+
+// The east wall blocks the authored width. The only supported footprint runs south.
+const anchored: InteriorPropSpec = {
+  ...wardrobe,
+  at: [1, 1, 1],
+  at_explicit: true,
+  group_id: 'storage',
+};
+const assertAnchoredTurn = (room: InteriorRoomInput, props: readonly InteriorPropSpec[]): void => {
+  const result = planPropPlacements(props, room, structureOf(room));
+  assert.equal(result.kind, 'placed');
+  const pose = result.specs.get(anchored)!;
+  assert.deepEqual(pose.at, anchored.at);
+  assert.equal(pose.facing, 'east');
+  assert.deepEqual(propFootprintCoords(pose, pose.at[0], pose.at[2]), [
+    [1, 1],
+    [1, 2],
+  ]);
+};
+
+assertAnchoredTurn(makeRoom(2, 3), [anchored]);
+
+// South fits initially, but the next member needs the eastern cell.
+const seat: InteriorPropSpec = {
+  id: 'seat',
+  kind: 'chair',
+  at: [2, 1, 1],
+  facing: 'south',
+  group_id: anchored.group_id,
+};
+assertAnchoredTurn(makeRoom(3, 3), [anchored, seat]);
