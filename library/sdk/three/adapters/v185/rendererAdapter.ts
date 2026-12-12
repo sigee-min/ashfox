@@ -2,6 +2,17 @@ import * as THREE from 'three';
 import type { ThreeRendererBridge } from '../../core/adapter';
 import { createPointShadowRenderer } from './pointShadowFace';
 
+interface MultisampleTextureExtension {
+  framebufferTexture2DMultisampleEXT(
+    target: number,
+    attachment: number,
+    type: number,
+    texture: WebGLTexture,
+    level: number,
+    samples: number,
+  ): void;
+}
+
 interface HdrTargetProperties {
   readonly __webglFramebuffer?: WebGLFramebuffer;
 }
@@ -82,6 +93,63 @@ function blitTargets(
   }
 }
 
+// The opaque pass already resolved MSAA. Bind only its single-sample colour attachment
+// while sampling depth, otherwise WebGL sees a feedback loop even with depth writes off.
+function drawResolvedColor(
+  renderer: THREE.WebGLRenderer,
+  target: THREE.WebGLRenderTarget,
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+  sampledDepth: THREE.DepthTexture,
+): void {
+  const gl = renderer.getContext();
+  const depth = renderer.properties.get(sampledDepth) as { __webglTexture: WebGLTexture };
+  const samples = target.samples;
+  const msrt =
+    samples && renderer.extensions.has('WEBGL_multisampled_render_to_texture')
+      ? (renderer.extensions.get(
+          'WEBGL_multisampled_render_to_texture',
+        ) as MultisampleTextureExtension)
+      : null;
+  const auto = renderer.autoClear;
+  try {
+    target.samples = 0;
+    renderer.setRenderTarget(target);
+    renderer.autoClear = false;
+    // A water composite has a distinct depth attachment. Retain its hardware occlusion.
+    if (sampledDepth !== target.depthTexture) {
+      renderer.render(scene, camera);
+      return;
+    }
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, null, 0);
+    try {
+      renderer.render(scene, camera);
+    } finally {
+      if (msrt) {
+        msrt.framebufferTexture2DMultisampleEXT(
+          gl.FRAMEBUFFER,
+          gl.DEPTH_ATTACHMENT,
+          gl.TEXTURE_2D,
+          depth.__webglTexture,
+          0,
+          samples,
+        );
+      } else {
+        gl.framebufferTexture2D(
+          gl.FRAMEBUFFER,
+          gl.DEPTH_ATTACHMENT,
+          gl.TEXTURE_2D,
+          depth.__webglTexture,
+          0,
+        );
+      }
+    }
+  } finally {
+    target.samples = samples;
+    renderer.autoClear = auto;
+  }
+}
+
 /** r185 WebGL renderer bridge: sRGB encoding, half-float and depth targets. */
 export const THREE_V185_RENDERER: ThreeRendererBridge = Object.freeze({
   createPointShadowRenderer,
@@ -89,6 +157,7 @@ export const THREE_V185_RENDERER: ThreeRendererBridge = Object.freeze({
   selectHdrSamples,
   createHdrTarget,
   blitTargets,
+  drawResolvedColor,
   setColorSpace(texture: THREE.Texture, srgb: boolean): void {
     texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   },

@@ -294,6 +294,7 @@
       "packages/engine-core/tests/program/nonfulltrim.test.ts": 1500,
       "packages/engine-core/tests/program/openinglinks.test.ts": 150,
       "packages/engine-core/tests/program/parametric.test.ts": 563,
+      "packages/engine-core/tests/program/particlepass.test.ts": 500,
       "packages/engine-core/tests/program/pbrprim.test.ts": 1223,
       "packages/engine-core/tests/program/packambience.test.ts": 250,
       "packages/engine-core/tests/program/perfbudget.test.ts": 201,

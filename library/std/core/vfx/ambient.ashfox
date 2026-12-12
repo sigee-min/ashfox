@@ -101,7 +101,7 @@ module ambient {
     drag: ratio = 1.1;
     wind_coupling: ratio = 0.1;
     curl_strength: ratio = 0.4;
-    lit: bool = false;
+    lit: bool = true;
     emissive_gain: ratio = 0.6;
     soft_fade: ratio = 0.5;
     stage_mask: string = "day,dusk";

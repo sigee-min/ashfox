@@ -13,7 +13,75 @@ varying float vAlpha;
 varying float vSeed;
 varying float vPhase;
 varying float vEmissive;
-varying float vLitTint;
+uniform vec3 uSkyTint;
+#ifdef ASHFOX_PARTICLE_LIGHTS
+uniform bool uParticlePost;
+uniform vec3 uParticleSun;
+uniform vec4 uParticleLights[ASHFOX_PARTICLE_LIGHTS];
+uniform vec4 uParticlePowers[ASHFOX_PARTICLE_LIGHTS];
+uniform int uParticleLightCount;
+uniform int uShadowCount;
+uniform mat4 uShadowMatrix[ASHFOX_PARTICLE_CASCADES];
+uniform float uShadowEnd[ASHFOX_PARTICLE_CASCADES];
+uniform float uShadowBias[ASHFOX_PARTICLE_CASCADES];
+#ifdef ASHFOX_SHADOW_COMPARE
+uniform highp sampler2DShadow tSunDepth[ASHFOX_PARTICLE_CASCADES];
+float particleShadow(highp sampler2DShadow tex, vec3 p) {
+  return texture(tex,p);
+}
+#else
+uniform highp sampler2D tSunDepth[ASHFOX_PARTICLE_CASCADES];
+float particleShadow(highp sampler2D tex, vec3 p) {
+  float stored = texture2D(tex,p.xy).r;
+  #ifdef USE_REVERSED_DEPTH_BUFFER
+    return step(stored,p.z);
+  #else
+    return step(p.z,stored);
+  #endif
+}
+#endif
+varying vec2 vParticleDepth;
+
+float particleVisibility(vec3 center) {
+  if (uShadowCount == 0) return 1.0;
+  int i = 0;
+  for (int j = 0; j < ASHFOX_PARTICLE_CASCADES; ++j) {
+    if (j >= uShadowCount || -center.z <= uShadowEnd[j]) break;
+    i++;
+  }
+  if (i >= uShadowCount) return 1.0;
+  vec3 p = (uShadowMatrix[i] * vec4(center,1.0)).xyz;
+  p.z += uShadowBias[i];
+  if (any(lessThan(p,vec3(0.0))) || any(greaterThan(p,vec3(1.0)))) return 1.0;
+  // WebGL requires constant sampler indices.
+  if (i == 0) return particleShadow(tSunDepth[0],p);
+  #if ASHFOX_PARTICLE_CASCADES > 1
+    if (i == 1) return particleShadow(tSunDepth[1],p);
+  #endif
+  #if ASHFOX_PARTICLE_CASCADES > 2
+    if (i == 2) return particleShadow(tSunDepth[2],p);
+  #endif
+  #if ASHFOX_PARTICLE_CASCADES > 3
+    if (i == 3) return particleShadow(tSunDepth[3],p);
+  #endif
+  return 1.0;
+}
+
+vec3 particleLight(vec3 center) {
+  vec3 light = uSkyTint * 0.08 + uParticleSun * particleVisibility(center);
+  for (int i = 0; i < ASHFOX_PARTICLE_LIGHTS; i++) {
+    if (i >= uParticleLightCount) break;
+    vec3 delta = uParticleLights[i].xyz - center;
+    float range = uParticleLights[i].w;
+    float d2 = dot(delta,delta);
+    if (range > 0.0 && d2 >= range * range) continue;
+    float ratio = range > 0.0 ? d2 / (range * range) : 0.0;
+    float fade = 1.0 - ratio * ratio;
+    light += uParticlePowers[i].rgb * fade * fade / pow(max(d2,0.25),0.5*uParticlePowers[i].w);
+  }
+  return light;
+}
+#endif
 
 #include <fog_pars_vertex>
 
@@ -216,7 +284,11 @@ void main() {
   vSeed = h.w;
   vPhase = phase;
   vEmissive = t3.w;
-  vLitTint = t7.w;
+  bool lit = t7.w >= 0.0;
+  #ifdef ASHFOX_PARTICLE_LIGHTS
+    vParticleDepth = vec2(viewDepth,lit ? t7.w : -1.0 - t7.w);
+    if (lit && uParticlePost) vColor *= particleLight(mvPosition.xyz);
+  #endif
 
   float turn = h.w * 6.2831853 + phase * (h.z - 0.5) * 3.5;
   vec2 localQuad = position.xy;

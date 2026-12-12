@@ -523,6 +523,9 @@ export function createWorldLighting(
   let initial = true;
   const controller = {
     addInteriorLights: index.addInteriorLights,
+    forEachPointLight(visitor: (light: THREE.PointLight) => void): void {
+      for (const slot of slots) if (slot.source && slot.light.visible) visitor(slot.light);
+    },
     forEachHaloLight(visitor: (light: THREE.PointLight) => void): void {
       for (const { source, light } of slots) {
         if (!source || !light.visible) continue;

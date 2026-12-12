@@ -5,6 +5,7 @@ import { threeAdapter, type ThreeCsm } from './adapter';
 import {
   createPostMaterial,
   postTarget,
+  setPostDefine,
   POST_HDR_BYTES_PER_PIXEL,
   type DrawWorldPost,
 } from './worldPostDraw';
@@ -17,6 +18,7 @@ export interface WorldVolumeLighting {
   readonly sunColor: THREE.Color;
   readonly lightDir: THREE.Vector3;
   readonly sunPower: number;
+  forEachPointLight(visitor: (light: THREE.PointLight) => void): void;
   forEachLight(visitor: (light: THREE.PointLight) => void): void;
 }
 
@@ -119,62 +121,33 @@ function createVolumeBlueNoise(): THREE.DataTexture {
   return texture;
 }
 
-export class WorldVolumetrics {
-  private readonly integrate: THREE.ShaderMaterial;
-  private readonly blueNoise = createVolumeBlueNoise();
-  private readonly halos: VolumeHaloRanking;
+/** View-space CSM inputs shared by particle vertices and volumetric integration. */
+export class WorldSunCascades {
   private readonly shadowMatrices: THREE.Matrix4[];
   private readonly shadowMaps: (THREE.DepthTexture | null)[];
   private readonly shadowEnd: Float32Array;
   private readonly shadowBias: Float32Array;
-  private readonly sunDir = new THREE.Vector3();
-  private readonly sunRadiance = new THREE.Color();
-  private lastCameraId: number | undefined;
-  private frame = 0;
-  private compare = false;
-  private volume: THREE.WebGLRenderTarget | null = null;
-  private readonly sourceSize = new THREE.Vector2();
+  readonly uniforms;
 
-  constructor(private readonly tier: LookQualitySpec) {
-    this.halos = new VolumeHaloRanking(tier.haloLightsMax);
+  constructor(tier: LookQualitySpec) {
     this.shadowMatrices = Array.from({ length: tier.csmCascades }, () => new THREE.Matrix4());
     this.shadowMaps = Array.from({ length: tier.csmCascades }, () => null);
     this.shadowEnd = new Float32Array(tier.csmCascades);
     this.shadowBias = new Float32Array(tier.csmCascades);
-    const shaders = threeAdapter().shaders;
-    this.integrate = createPostMaterial(
-      'AshfoxVolumetrics',
-      shaders.worldVolumeFrag,
-      {
-        tVolumeDepth: { value: null },
-        tBlueNoise: { value: this.blueNoise },
-        tSunDepth: { value: this.shadowMaps },
-        uVolumeProjectionInverse: { value: null },
-        uVolumeReversedDepth: { value: false },
-        uVolumeCameraHeight: { value: new THREE.Vector4() },
-        uExtinction: { value: 0 },
-        uHeightFalloff: { value: 0 },
-        uSunDirection: { value: this.sunDir },
-        uSunRadiance: { value: this.sunRadiance },
-        uShadowCount: { value: 0 },
-        uShadowMatrix: { value: this.shadowMatrices },
-        uShadowEnd: { value: this.shadowEnd },
-        uShadowBias: { value: this.shadowBias },
-        uJitterPhase: { value: 0 },
-        uHaloCount: { value: 0 },
-        uHaloSphere: { value: this.halos.getPositions() },
-        uHaloRadiance: { value: this.halos.getRadiances() },
-      },
-      {
-        ASHFOX_VOLUME_CASCADES: tier.csmCascades,
-        ASHFOX_VOLUME_STEPS: tier.volumetricSteps,
-        ASHFOX_VOLUME_HALOS: tier.haloLightsMax,
-        ASHFOX_VOLUME_ANISOTROPY: VOLUMETRIC.anisotropy,
-      },
-    );
+    this.uniforms = {
+      tSunDepth: { value: this.shadowMaps },
+      uShadowMatrix: { value: this.shadowMatrices },
+      uShadowEnd: { value: this.shadowEnd },
+      uShadowBias: { value: this.shadowBias },
+      uShadowCount: { value: 0 },
+    };
   }
 
-  private syncShadows(csm: ThreeCsm | null, camera: THREE.Camera): number {
+  get compare(): boolean {
+    return this.shadowMaps[0]?.compareFunction != null;
+  }
+
+  sync(csm: ThreeCsm | null, camera: THREE.Camera): number {
     const view = camera as THREE.PerspectiveCamera | THREE.OrthographicCamera;
     const extent = csm ? Math.min(csm.maxFar, view.far) - view.near : 0;
     const count = Math.min(csm?.lights.length ?? 0, this.shadowMaps.length);
@@ -191,19 +164,56 @@ export class WorldVolumetrics {
       this.shadowBias[i] = camera.reversedDepth && !compare ? -shadow.bias : shadow.bias;
       ready++;
     }
-    this.setCompare(this.shadowMaps[0]?.compareFunction != null);
+    this.uniforms.uShadowCount.value = ready;
     return ready;
   }
+}
 
-  private setCompare(enabled: boolean): void {
-    if (this.compare === enabled) return;
-    this.compare = enabled;
-    if (enabled) this.integrate.defines.ASHFOX_SHADOW_COMPARE = 1;
-    else delete this.integrate.defines.ASHFOX_SHADOW_COMPARE;
-    this.integrate.needsUpdate = true;
+export class WorldVolumetrics {
+  private readonly integrate: THREE.ShaderMaterial;
+  private readonly blueNoise = createVolumeBlueNoise();
+  private readonly halos: VolumeHaloRanking;
+  private readonly cascades: WorldSunCascades;
+  private readonly sunDir = new THREE.Vector3();
+  private readonly sunRadiance = new THREE.Color();
+  private lastCameraId: number | undefined;
+  private frame = 0;
+  private volume: THREE.WebGLRenderTarget | null = null;
+  private readonly sourceSize = new THREE.Vector2();
+
+  constructor(private readonly tier: LookQualitySpec) {
+    this.halos = new VolumeHaloRanking(tier.haloLightsMax);
+    this.cascades = new WorldSunCascades(tier);
+    const shaders = threeAdapter().shaders;
+    this.integrate = createPostMaterial(
+      'AshfoxVolumetrics',
+      shaders.worldVolumeFrag,
+      {
+        tVolumeDepth: { value: null },
+        tBlueNoise: { value: this.blueNoise },
+        ...this.cascades.uniforms,
+        uVolumeProjectionInverse: { value: null },
+        uVolumeReversedDepth: { value: false },
+        uVolumeCameraHeight: { value: new THREE.Vector4() },
+        uExtinction: { value: 0 },
+        uHeightFalloff: { value: 0 },
+        uSunDirection: { value: this.sunDir },
+        uSunRadiance: { value: this.sunRadiance },
+        uJitterPhase: { value: 0 },
+        uHaloCount: { value: 0 },
+        uHaloSphere: { value: this.halos.getPositions() },
+        uHaloRadiance: { value: this.halos.getRadiances() },
+      },
+      {
+        ASHFOX_VOLUME_CASCADES: tier.csmCascades,
+        ASHFOX_VOLUME_STEPS: tier.volumetricSteps,
+        ASHFOX_VOLUME_HALOS: tier.haloLightsMax,
+        ASHFOX_VOLUME_ANISOTROPY: VOLUMETRIC.anisotropy,
+      },
+    );
   }
 
-  private syncInputs(camera: THREE.Camera, lighting: WorldVolumeLighting, shadows: number): void {
+  private syncInputs(camera: THREE.Camera, lighting: WorldVolumeLighting): void {
     const u = this.integrate.uniforms;
     this.sunDir.copy(lighting.lightDir).transformDirection(camera.matrixWorldInverse);
     this.sunRadiance.copy(lighting.sunColor).multiplyScalar(lighting.sunPower);
@@ -211,7 +221,6 @@ export class WorldVolumetrics {
     u.uVolumeCameraHeight!.value.set(m[1], m[5], m[9], m[13] - lighting.referenceHeight);
     u.uExtinction!.value = lighting.fogDensity * VOLUMETRIC.extinctionScale;
     u.uHeightFalloff!.value = lighting.heightFalloff;
-    u.uShadowCount!.value = shadows;
     u.uHaloCount!.value = this.halos.size;
     if (this.lastCameraId !== camera.id) {
       this.lastCameraId = camera.id;
@@ -237,13 +246,14 @@ export class WorldVolumetrics {
   ): THREE.Texture | undefined {
     if (!source.depthTexture || !lighting || lighting.fogDensity <= 0) return;
     this.halos.select(camera, lighting);
-    const shadows = this.syncShadows(
+    const shadows = this.cascades.sync(
       lighting.sunPower > 0 && renderer.shadowMap?.enabled ? lighting.csm : null,
       camera,
     );
+    setPostDefine(this.integrate, 'ASHFOX_SHADOW_COMPARE', this.cascades.compare);
     if (!shadows && !this.halos.size) return;
     this.ensureTarget(source.width, source.height);
-    this.syncInputs(camera, lighting, shadows);
+    this.syncInputs(camera, lighting);
     const uniforms = this.integrate.uniforms;
     uniforms.tVolumeDepth!.value = source.depthTexture;
     uniforms.uVolumeProjectionInverse!.value = camera.projectionMatrixInverse;
