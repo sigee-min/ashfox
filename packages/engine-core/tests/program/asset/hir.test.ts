@@ -238,6 +238,40 @@ expectCode(
   'asset.duplicate-frame-origin',
 );
 
+const withRootBind = (basis: string): string =>
+  rig.replace(`parent_origin = (0u, 0u, 0u); ${frame}`, `parent_origin = (0u, 0u, 0u); ${basis}`);
+
+const expectInvalidFrame = (source: string, basis: string): void => {
+  const result = compileWorkspace(workspaceFor(root, { rig: source }));
+  assert.equal(result.ok, false);
+  const diagnostics = result.diagnostics.filter((item) => item.code === 'asset.invalid-frame');
+  assert.equal(diagnostics.length, 1);
+  const { path, span } = diagnostics[0]!;
+  assert.equal(path, 'dragon/rig.ashfox');
+  assert.equal(source.slice(span.start.offset, span.end.offset), basis);
+};
+
+const shear = frame.replace('(1, 0, 0)', '(1, 1, 0)');
+expectInvalidFrame(withRootBind(shear), shear);
+const shearedLeaf = twoRigs.replace(
+  'export rig contract OtherRig {',
+  `export rig contract OtherRig {
+    joint leaf { parent = root; role = leaf; ${shear} channels = rotation; mirror = none; }`,
+);
+expectInvalidFrame(shearedLeaf, shear);
+const reflected = frame.replace('(0, 0, 1)', '(0, 0, -1)');
+expectInvalidFrame(withRootBind(reflected), reflected);
+
+const rotated = 'frame { x = (0, 1, 0); y = (-1, 0, 0); z = (0, 0, 1); }';
+const rotatedResult = compileWorkspace(workspaceFor(root, { rig: withRootBind(rotated) }));
+assert.equal(rotatedResult.ok, true);
+assert.equal(baseline.ok, true);
+assert.deepEqual(Object.values(rotatedResult.hir.skeletons)[0]!.binds.root, {
+  ...Object.values(baseline.hir.skeletons)[0]!.binds.root,
+  xAxis: [0, 1, 0],
+  yAxis: [-1, 0, 0],
+});
+
 const mirrored = rig
   .replace('mirror = none; }\n    joint chest', 'mirror = chest; }\n    joint chest')
   .replace('channels = rotation; mirror = none;', 'channels = rotation; mirror = root;');
