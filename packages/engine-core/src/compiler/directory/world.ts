@@ -1,9 +1,9 @@
 import { createCameraResolver } from '../camera/resolve';
 import { CAMERA_STD_MODULE, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import type { CompiledModel } from '../../model/compiled';
-import { resolveWorkspaceImport } from '../../project/directory/closure';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
-import { inspectNativeSource } from '../../project/directory/source';
+import { readUnit, type DirectoryWorkspaceCache } from './cache';
+import { collectImportDependencyPaths } from './layout';
 import { parseStructureSource } from '../../project/structure';
 import {
   evaluateExprVec2,
@@ -43,7 +43,11 @@ import { TREE_SPECIES_META, type TreeSpeciesId } from '../world/treeCatalog';
 import { compileWorldPropVariant, compileWorldTreeVariant } from '../world/treeVariant';
 import { resolveStructureImportPath } from './structureCustom';
 import type { EntryProductBase } from './registry';
-import { collectStructureUnits, type StructureUnits } from './worldDependencies';
+import {
+  collectStructureUnits,
+  type StructureSources,
+  type StructureUnits,
+} from './worldDependencies';
 import { resolveWorldFloraSprites } from './worldFlora';
 import { assertWorldResidentModels, resolveWorldModelImports } from './worldResidents';
 
@@ -234,7 +238,7 @@ const readStamp = <Id extends string>(
   imp: WorldStructureImport,
   path: string,
   structure: StructureSourceUnit,
-  readSource: (path: string) => string | undefined,
+  sources: StructureSources,
 ): readonly [Id, readonly WorldTreeVariant[]] => {
   const id = imp.alias;
   if (!hasStampAlias(catalog, id) || structure.role !== catalog.role || structure.id !== id) {
@@ -245,7 +249,7 @@ const readStamp = <Id extends string>(
       `${imp.alias} -> ${structure.id} (role ${structure.role ?? 'none'})`,
     );
   }
-  const units = collectStructureUnits(path, structure, readSource);
+  const units = collectStructureUnits(path, structure, sources);
   const grids = evaluateStructureDesignGrids(path, units, resolveStructureImportPath);
   const designs = [...grids.keys()];
   const expected = catalog.entries[id].variants;
@@ -287,12 +291,14 @@ export const resolveWorldStructures = (
   entryPath: string,
   readSource: (path: string) => string | undefined,
   evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
+  units?: Map<string, StructureSourceUnit>,
 ): {
   readonly structures: WorldStructureCatalog;
   readonly trees: WorldTreeCatalog;
   readonly naturalProps: WorldNaturalCatalog;
   readonly paths: readonly string[];
 } => {
+  const sources = { readSource, units };
   const structures = new Map<string, WorldStructureRef>();
   const trees: Partial<Record<TreeSpeciesId, readonly WorldTreeVariant[]>> = {};
   const naturalProps: Partial<Record<NaturalPropFamily, readonly WorldTreeVariant[]>> = {};
@@ -308,47 +314,26 @@ export const resolveWorldStructures = (
     if (source === undefined) {
       return failWorldImport(entryPath, imp.span, 'workspace structure source', imp.path);
     }
-    const structure = parseStructureSource(source, path);
+    const structure = readUnit(units, parseStructureSource, source, path);
     if (structure.kind !== 'structure' || structure.size === null) {
       return failWorldImport(entryPath, imp.span, 'structure with a declared size', imp.path);
     }
     paths.push(path);
     if (structure.role === 'tree' || hasStampAlias(TREES, imp.alias)) {
-      const [id, variants] = readStamp(TREES, entryPath, imp, path, structure, readSource);
+      const [id, variants] = readStamp(TREES, entryPath, imp, path, structure, sources);
       trees[id] = variants;
       continue;
     }
     if (hasStampAlias(NATURALS, imp.alias)) {
-      const [id, variants] = readStamp(NATURALS, entryPath, imp, path, structure, readSource);
+      const [id, variants] = readStamp(NATURALS, entryPath, imp, path, structure, sources);
       naturalProps[id] = variants;
       continue;
     }
     assertKitImport(entryPath, imp, structure);
-    const units = collectStructureUnits(path, structure, readSource);
-    addWorldStructureRefs(structures, imp.alias, path, structure, units, evaluatedGridCache);
+    const closure = collectStructureUnits(path, structure, sources);
+    addWorldStructureRefs(structures, imp.alias, path, structure, closure, evaluatedGridCache);
   }
   return { structures, trees, naturalProps, paths };
-};
-
-/** Files the world's imports reach; package imports resolve inside imported model closures. */
-const collectImportDependencyPaths = (
-  filesByPath: ReadonlyMap<string, DirectoryFile>,
-  roots: readonly string[],
-  packages: DirectoryWorkspace['packages'],
-): Set<string> => {
-  const seen = new Set<string>();
-  const queue = [...roots];
-  while (queue.length > 0) {
-    const cur = queue.pop()!;
-    const file = seen.has(cur) ? undefined : filesByPath.get(cur);
-    if (!file) continue;
-    seen.add(cur);
-    for (const spec of inspectNativeSource(file.source, cur).imports) {
-      const target = resolveWorkspaceImport(packages, cur, spec, true);
-      if (target && !seen.has(target)) queue.push(target);
-    }
-  }
-  return seen;
 };
 
 /** Parses and compiles a directory-workspace `world` entry without building GLB chunk artifacts. */
@@ -357,18 +342,19 @@ export const prepareDirectoryWorld = (
   entryPath: string,
   packages: DirectoryWorkspace['packages'],
   settings?: AshfoxSettingsOverride,
-  evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
+  cache?: DirectoryWorkspaceCache,
   models?: ReadonlyMap<string, CompiledModel>,
 ): DirectoryWorldPrepared => {
   const file = filesByPath.get(entryPath);
   if (!file) throw new Error(`Missing world entry file: ${entryPath}`);
-  const unit = parseWorldSource(file.source, entryPath);
+  const unit = readUnit(cache?.worldUnits, parseWorldSource, file.source, entryPath);
   const readSource = (path: string): string | undefined => filesByPath.get(path)?.source;
   const resolved = resolveWorldStructures(
     unit,
     entryPath,
     readSource,
-    evaluatedGridCache ?? new Map<string, EvaluatedStructureResult>(),
+    new Map(),
+    cache?.structureUnits,
   );
   const modelImports = resolveWorldModelImports(unit, entryPath, readSource);
   const flora = resolveWorldFloraSprites(filesByPath);
@@ -388,6 +374,7 @@ export const prepareDirectoryWorld = (
       filesByPath,
       [ambienceModulePath, ...resolved.paths, ...modelImports.paths],
       packages,
+      cache,
     ),
     ...flora.paths,
   ]);

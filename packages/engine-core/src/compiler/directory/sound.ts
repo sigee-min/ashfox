@@ -1,4 +1,5 @@
 import { ImportDepth } from './importDepth';
+import { readUnit } from './cache';
 import {
   applySoundDefaults,
   compileSoundRecipe,
@@ -41,6 +42,7 @@ const relativePath = (owner: string, target: string): string => {
 interface SoundGraphState {
   readonly files: Pick<ReadonlyMap<string, DirectoryFile>, 'get'>;
   readonly entryPath: string;
+  readonly parsed: Map<string, SoundSourceUnit> | undefined;
   readonly units: Map<string, SoundSourceUnit>;
   readonly resolvedDesigns: Map<
     string,
@@ -70,7 +72,7 @@ const visitSoundUnit = (state: SoundGraphState, filePath: string): void => {
   state.depth.visit(filePath, () => {
     const file = state.files.get(filePath);
     if (!file) throw new Error(`${filePath}: sound.missing: Missing sound source`);
-    const unit = parseSoundUnit(file.source, filePath);
+    const unit = readUnit(state.parsed, parseSoundUnit, file.source, filePath);
     if (filePath !== state.entryPath && unit.kind !== 'module') {
       throw new Error(`${filePath}: sound.expected-module: Import must refer to a sound module`);
     }
@@ -359,7 +361,8 @@ interface CompiledDirectorySound {
   readonly soundPaths: readonly string[];
 }
 
-export const prepareDirectorySound = (
+export const prepareSoundGraph = (
+  parsed: SoundGraphState['parsed'],
   files: SoundGraphState['files'],
   entryPath: string,
 ): {
@@ -370,6 +373,7 @@ export const prepareDirectorySound = (
 } => {
   const state: SoundGraphState = {
     files,
+    parsed,
     entryPath,
     units: new Map(),
     resolvedDesigns: new Map(),
@@ -404,6 +408,8 @@ export const prepareDirectorySound = (
     soundPaths: [...state.units.keys()],
   };
 };
+
+export const prepareDirectorySound = prepareSoundGraph.bind(null, undefined);
 
 export const compilePreparedSound = (
   prepared: ReturnType<typeof prepareDirectorySound>,
