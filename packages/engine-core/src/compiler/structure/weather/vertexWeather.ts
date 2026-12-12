@@ -13,96 +13,6 @@ export interface VertexWeatherSample {
   bucket: number;
 }
 
-interface ChimneyStackInfo {
-  readonly upperRoofY: number;
-  readonly tops: readonly IntVec3[];
-}
-
-const CHIMNEY_CACHE = new WeakMap<StructureGrid, ChimneyStackInfo>();
-
-const isChimneyMasonry = (desc: BlockDescriptor): boolean =>
-  desc.shape === 'full' &&
-  (desc.top === 'bricks' ||
-    desc.top === 'deepslate_bricks' ||
-    desc.top === 'deepslate_tiles' ||
-    desc.top === 'stone_bricks' ||
-    desc.top === 'cobblestone');
-
-const isTopCapOrAir = (
-  grid: StructureGrid,
-  descs: readonly BlockDescriptor[],
-  x: number,
-  y: number,
-  z: number,
-): boolean => {
-  const [w, h, d] = grid.size;
-  if (y >= h) return true;
-  const v = grid.voxels[(y * d + z) * w + x]!;
-  if (v <= 0) return true;
-  const shape = descs[v]!.shape;
-  return shape === 'slab' || shape === 'campfire';
-};
-
-const findUpperRoofY = (grid: StructureGrid, descs: readonly BlockDescriptor[]): number => {
-  const [w, h, d] = grid.size;
-  let upperRoofY = 0;
-  for (let i = 0; i < w * h * d; i += 1) {
-    const v = grid.voxels[i]!;
-    if (v <= 0 || descs[v]!.shape !== 'stair') continue;
-    const y = Math.floor(i / (w * d));
-    if (y > upperRoofY) upperRoofY = y;
-  }
-  return upperRoofY;
-};
-
-const findColumnChimneyTop = (
-  grid: StructureGrid,
-  descs: readonly BlockDescriptor[],
-  x: number,
-  z: number,
-  upperRoofY: number,
-): IntVec3 | null => {
-  const [w, h, d] = grid.size;
-  for (let y = h - 1; y >= upperRoofY; y -= 1) {
-    const v = grid.voxels[(y * d + z) * w + x]!;
-    if (v <= 0) continue;
-    if (isChimneyMasonry(descs[v]!) && isTopCapOrAir(grid, descs, x, y + 1, z)) {
-      return [x, y, z];
-    }
-    return null;
-  }
-  return null;
-};
-
-const scanRoofAndChimneys = (
-  grid: StructureGrid,
-  descs: readonly BlockDescriptor[],
-): ChimneyStackInfo => {
-  const upperRoofY = findUpperRoofY(grid, descs);
-  if (upperRoofY < 3) return { upperRoofY, tops: [] };
-  const [w, _h, d] = grid.size;
-  const tops: IntVec3[] = [];
-  for (let z = 0; z < d; z += 1) {
-    for (let x = 0; x < w; x += 1) {
-      const top = findColumnChimneyTop(grid, descs, x, z, upperRoofY);
-      if (top) tops.push(top);
-    }
-  }
-  return { upperRoofY, tops };
-};
-
-const chimneyInfoFor = (
-  grid: StructureGrid,
-  descs: readonly BlockDescriptor[],
-): ChimneyStackInfo => {
-  let cached = CHIMNEY_CACHE.get(grid);
-  if (!cached) {
-    cached = scanRoofAndChimneys(grid, descs);
-    CHIMNEY_CACHE.set(grid, cached);
-  }
-  return cached;
-};
-
 export const isInsideEnclosedRoom = (
   grid: StructureGrid,
   x: number,
@@ -131,17 +41,10 @@ const isExteriorSample = (
   return !isInsideEnclosedRoom(grid, sx, sy, sz);
 };
 
-const chimneySootLevel = (
-  grid: StructureGrid,
-  descs: readonly BlockDescriptor[],
-  x: number,
-  y: number,
-  z: number,
-): 0 | 1 | 2 => {
-  const info = chimneyInfoFor(grid, descs);
-  if (info.tops.length === 0 || y < info.upperRoofY - 1) return 0;
+const chimneySootLevel = (grid: StructureGrid, x: number, y: number, z: number): 0 | 1 | 2 => {
+  if (!grid.chimneyTops) return 0;
   let best: 0 | 1 | 2 = 0;
-  for (const [tx, ty, tz] of info.tops) {
+  for (const [tx, ty, tz] of grid.chimneyTops) {
     if (y < ty - 2 || y > ty + 1) continue;
     const dist = Math.max(Math.abs(x - tx), Math.abs(z - tz));
     if (dist <= 1 && y >= ty - 1) return 2;
@@ -168,7 +71,6 @@ const blendMul = (
  */
 export const sampleVertexWeather = (
   grid: StructureGrid,
-  descs: readonly BlockDescriptor[],
   lighting: StructureLightingField,
   x: number,
   y: number,
@@ -185,7 +87,7 @@ export const sampleVertexWeather = (
   out.bucket = 0;
   if (!isExteriorSample(grid, lighting, sx, sy, sz)) return;
   const moss: 0 | 1 | 2 = dir === 'down' || y > 1 ? 0 : y === 0 ? 2 : 1;
-  const soot = chimneySootLevel(grid, descs, x, y, z);
+  const soot = chimneySootLevel(grid, x, y, z);
   if (moss > 0) blendMul(out, 0.89, 0.94, 0.86, moss === 2 ? 1 : 0.5);
   if (soot > 0) blendMul(out, 0.74, 0.73, 0.75, soot === 2 ? 1 : 0.55);
   out.bucket = (moss << 2) | soot;

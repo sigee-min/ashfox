@@ -109,7 +109,6 @@
   "packages/engine-core/src/compiler/structure/trim/trimRoofCrown.ts": {"rule 1 lantern":1},
   "packages/engine-core/src/compiler/structure/trim/trimSlotPresets.ts": {"rule 1 medieval":1,"rule 1 fantasy":1,"rule 1 desert":1,"rule 1 gothic":1,"rule 1 accent":5,"rule 1 lantern":2},
   "packages/engine-core/src/compiler/structure/trim/trimSlots.ts": {"rule 1 accent":9,"rule 1 medieval":1,"rule 1 fantasy":1,"rule 1 cobblestone":3,"rule 1 desert":1,"rule 1 gothic":1},
-  "packages/engine-core/src/compiler/structure/weather/vertexWeather.ts": {"rule 1 cobblestone":1},
   "packages/engine-core/src/compiler/structure/weather/weatherRules.ts": {"rule 3 includes":5},
   "packages/engine-core/src/compiler/structure/weather/weathering.ts": {"rule 3 includes":2,"rule 1 cobblestone":1},
   "packages/engine-core/src/compiler/world/ambienceAssets.ts": {"rule 3 replace":1},

@@ -359,7 +359,7 @@ export const computeFaceShade = (
   const sky = useSampleCell
     ? sampleSkyVisibility(lighting, sx, sy, sz)
     : sampleSkyVisibility(lighting, x, y, z);
-  sampleVertexWeather(grid, descs, lighting, x, y, z, sx, sy, sz, dir, WEATHER_SCRATCH);
+  sampleVertexWeather(grid, lighting, x, y, z, sx, sy, sz, dir, WEATHER_SCRATCH);
   const fr = sky * WEATHER_SCRATCH.r;
   const fg = sky * WEATHER_SCRATCH.g;
   const fb = sky * WEATHER_SCRATCH.b;
