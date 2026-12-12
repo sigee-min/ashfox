@@ -4,83 +4,27 @@ on:
   push:
     branches: ['main']
   pull_request:
-    types: [opened, edited, reopened, synchronize, ready_for_review, converted_to_draft]
+    types: [opened, reopened, synchronize]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
   NODE_VERSION: '24.22.3'
   CI_ON_MAIN_PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
-# #641: exactly 12 records: review-reset, prepare, static, products, tests (1)-(7)
-# (with site on shard 1 and docs delivery on shard 2), and quality. Only the two
-# control jobs hold write permissions; all checkout, local actions and repository
-# scripts live in read-only jobs. The required checks remain quality and tests (1)-(4).
-# Prepare publishes the classifier, plan, cache keys and CLI artifact; quality
-# aggregates all jobs and consumes main-only data for cache pruning.
 jobs:
-  review-reset:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      pull-requests: write
-    steps:
-      # Reset prior-head verdicts before gates; a rerun preserves same-event grants.
-      - name: Reset review labels for the new head
-        if: >-
-          github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name == github.repository &&
-          github.event.pull_request.user.login == 'sigee-min'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-          EVENT_ACTION: ${{ github.event.action }}
-          EVENT_AT: ${{ github.event.pull_request.updated_at }}
-          RUN_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          [ "$EVENT_ACTION" != edited ] || exit 0
-          IFS=$'\t' read -r state live < <(
-            gh api "repos/$REPO/pulls/$PR" --jq '[.state, .head.sha] | @tsv'
-          )
-          [ "$state" = open ] && [ "$live" = "$RUN_HEAD" ] || exit 0
-          labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')
-          err_file=$(mktemp)
-          trap 'rm -f "$err_file"' EXIT
-          for label in ready-for-review lgtm-ready changes-requested; do
-            grep -qxF "$label" <<<"$labels" || continue
-            if [ "$RUN_ATTEMPT" != 1 ]; then
-              granted=$(gh api --paginate "repos/$REPO/issues/$PR/events" \
-                --jq ".[] | select(.event == \"labeled\" and .label.name == \"$label\") | .created_at" |
-                tail -n 1)
-              if [ -n "$granted" ] && [[ "$granted" > "$EVENT_AT" || "$granted" == "$EVENT_AT" ]]; then
-                echo "Attempt $RUN_ATTEMPT keeps $label granted at $granted (event at $EVENT_AT)"
-                continue
-              fi
-            fi
-            if gh api -i -X DELETE "repos/$REPO/issues/$PR/labels/$label" >"$err_file" 2>&1; then
-              echo "Removed $label"
-            elif grep -Eq '^HTTP/[0-9.]+ 404( |$)' < <(head -n 1 "$err_file"); then
-              echo "$label already removed (HTTP 404)"
-            else
-              cat "$err_file" >&2
-              exit 1
-            fi
-          done
   prepare:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    needs: review-reset
+    timeout-minutes: 40
     permissions:
       contents: read
     outputs:
+      tsbuildinfo_key: ${{ steps.static.outputs.key }}
       nm_key: ${{ steps.cache-identity.outputs.nm_key }}
       docs_key: ${{ steps.cache-keys.outputs.docs_key }}
       landing_key: ${{ steps.cache-keys.outputs.landing_key }}
@@ -93,15 +37,9 @@ jobs:
       sound: ${{ steps.detect.outputs.sound }}
       docs: ${{ steps.detect.outputs.docs }}
       changed_files: ${{ steps.detect.outputs.changed_files }}
-      static_tasks: ${{ steps.detect.outputs.static_tasks }}
-      prettier_all: ${{ steps.detect.outputs.prettier_all }}
       test_1_run: ${{ steps.plan.outputs.test_1_run }}
       test_2_run: ${{ steps.plan.outputs.test_2_run }}
       test_3_run: ${{ steps.plan.outputs.test_3_run }}
-      test_4_run: ${{ steps.plan.outputs.test_4_run }}
-      test_5_run: ${{ steps.plan.outputs.test_5_run }}
-      test_6_run: ${{ steps.plan.outputs.test_6_run }}
-      test_7_run: ${{ steps.plan.outputs.test_7_run }}
       quality_skippable: ${{ steps.plan.outputs.quality_skippable }}
       runtime_trace: >-
         ${{
@@ -127,6 +65,10 @@ jobs:
         env:
           NM_KEY: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-nm-${{ hashFiles('package-lock.json') }}
         run: echo "nm_key=$NM_KEY" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup-workspace
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          save-cache: ${{ env.CI_ON_MAIN_PUSH }}
       - id: detect
         shell: bash
         run: |
@@ -134,10 +76,6 @@ jobs:
             --event "${{ github.event_name }}" \
             --base "${{ github.event.pull_request.base.sha }}" \
             --github-output "$GITHUB_OUTPUT"
-      - uses: ./.github/actions/setup-workspace
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          save-cache: ${{ env.CI_ON_MAIN_PUSH }}
       - run: node scripts/quality/ciCpuMeter.mjs start
       # Overlay the newest main telemetry without overwriting tracked seeds.
       - name: Restore timing telemetry
@@ -192,64 +130,14 @@ jobs:
           path: apps/cli/dist
           if-no-files-found: error
           retention-days: 1
+      - uses: ./.github/actions/ci-static
+        id: static
+        env:
+          ASHFOX_CI_STATIC_TASKS: ${{ steps.detect.outputs.static_tasks }}
+          ASHFOX_CI_CHANGED_FILES: ${{ steps.detect.outputs.changed_files }}
+          ASHFOX_CI_PRETTIER_ALL: ${{ steps.detect.outputs.prettier_all }}
       - if: ${{ !cancelled() }}
         run: node scripts/quality/ciCpuMeter.mjs report prepare
-  # Fast static gates in one read-only pool; site and docs delivery run in parallel test shards.
-  static:
-    needs: prepare
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    outputs:
-      tsbuildinfo_key: ${{ steps.tsbuildinfo-cache.outputs.cache-primary-key }}
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: ./.github/actions/setup-workspace
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - uses: actions/download-artifact@v8.0.1
-        with:
-          name: cli-dist
-          path: apps/cli/dist
-      - name: Restore TypeScript build info
-        id: tsbuildinfo-cache
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: ${{ runner.temp }}/ashfox-tsbuildinfo
-          key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-tsbuildinfo-${{ hashFiles('package-lock.json', 'tsconfig.json', 'config/tsconfig.tests.json', 'packages/**/*.ts', 'apps/cli/**/*.ts', 'library/sdk/**/*.ts') }}
-          restore-keys: |
-            ${{ runner.os }}-node-${{ env.NODE_VERSION }}-tsbuildinfo-
-      - run: node scripts/quality/ciCpuMeter.mjs start
-      - name: Run static gates
-        env:
-          ASHFOX_CLI_PREBUILT: '1'
-          ASHFOX_COMMIT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          ASHFOX_CI_STATIC_TASKS: ${{ needs.prepare.outputs.static_tasks }}
-          ASHFOX_CI_CHANGED_FILES: ${{ needs.prepare.outputs.changed_files }}
-          ASHFOX_CI_PRETTIER_ALL: ${{ needs.prepare.outputs.prettier_all }}
-          ASHFOX_TSBUILDINFO_DIR: ${{ runner.temp }}/ashfox-tsbuildinfo
-          # The outer static pool already occupies the available CPUs.
-          ASHFOX_JOBS: '1'
-          ASHFOX_STATIC_TIMINGS_OUT: ${{ runner.temp }}/ashfox-static-timings/static-tasks.json
-        run: node scripts/quality/runParallelChecks.js static
-      - if: ${{ !cancelled() }}
-        run: node scripts/quality/ciCpuMeter.mjs report static
-      - name: Upload static task timings
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7.0.1
-        with:
-          name: timings-static-a${{ github.run_attempt }}
-          path: ${{ runner.temp }}/ashfox-static-timings/static-tasks.json
-          if-no-files-found: ${{ job.status == 'success' && 'error' || 'warn' }}
-          retention-days: 14
-      - name: Save TypeScript build info
-        if: steps.tsbuildinfo-cache.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: ${{ runner.temp }}/ashfox-tsbuildinfo
-          key: ${{ steps.tsbuildinfo-cache.outputs.cache-primary-key }}
 
   # Determinism and glTF validation share per-domain showcase caches; use the exact Node version.
   products:
@@ -263,157 +151,25 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - id: workspace
-        uses: ./.github/actions/setup-workspace
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - name: Compute per-domain oracle cache keys
-        id: oracle-keys
-        run: node scripts/quality/products.js --cache-keys --github-output "$GITHUB_OUTPUT"
-      - name: Restore models oracle cache
-        id: oracle-models
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: showcase/.ashfox-cache-domains/models
-          key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-models-${{ steps.oracle-keys.outputs.models }}
-          restore-keys: |
-            ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-models-
-      - name: Restore sprites oracle cache
-        id: oracle-sprites
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: showcase/.ashfox-cache-domains/sprites
-          key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-sprites-${{ steps.oracle-keys.outputs.sprites }}
-          restore-keys: |
-            ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-sprites-
-      - name: Restore vfx oracle cache
-        id: oracle-vfx
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: showcase/.ashfox-cache-domains/vfx
-          key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-vfx-${{ steps.oracle-keys.outputs.vfx }}
-          restore-keys: |
-            ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-vfx-
-      - name: Restore sounds oracle cache
-        id: oracle-sounds
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: showcase/.ashfox-cache-domains/sounds
-          key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-sounds-${{ steps.oracle-keys.outputs.sounds }}
-          restore-keys: |
-            ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-sounds-
-      - name: Restore structures oracle cache
-        id: oracle-structures
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: showcase/.ashfox-cache-domains/structures
-          key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-structures-${{ steps.oracle-keys.outputs.structures }}
-          restore-keys: |
-            ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-structures-
-      - name: Restore worlds oracle cache
-        id: oracle-worlds
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: showcase/.ashfox-cache-domains/worlds
-          key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-worlds-${{ steps.oracle-keys.outputs.worlds }}
-          restore-keys: |
-            ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-worlds-
-      - name: Restore packs oracle cache
-        id: oracle-packs
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: showcase/.ashfox-cache-domains/packs
-          key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-packs-${{ steps.oracle-keys.outputs.packs }}
-          restore-keys: |
-            ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-packs-
-      - name: Publish per-domain oracle cache keys
+      - uses: ./.github/actions/ci-products
         id: oracle-key-set
         env:
-          ORACLE_MODELS_KEY: ${{ steps.oracle-models.outputs.cache-primary-key }}
-          ORACLE_SPRITES_KEY: ${{ steps.oracle-sprites.outputs.cache-primary-key }}
-          ORACLE_VFX_KEY: ${{ steps.oracle-vfx.outputs.cache-primary-key }}
-          ORACLE_SOUNDS_KEY: ${{ steps.oracle-sounds.outputs.cache-primary-key }}
-          ORACLE_STRUCTURES_KEY: ${{ steps.oracle-structures.outputs.cache-primary-key }}
-          ORACLE_WORLDS_KEY: ${{ steps.oracle-worlds.outputs.cache-primary-key }}
-          ORACLE_PACKS_KEY: ${{ steps.oracle-packs.outputs.cache-primary-key }}
-        run: |
-          node -e 'const ks = ["MODELS","SPRITES","VFX","SOUNDS","STRUCTURES","WORLDS","PACKS"].map(d => process.env["ORACLE_" + d + "_KEY"]); console.log("keys=" + JSON.stringify(ks));' >> "$GITHUB_OUTPUT"
-      - run: &start-meter-with-pool |
-          node scripts/quality/ciCpuMeter.mjs start
-          node -p "'ASHFOX_JOBS=' + require('node:os').availableParallelism()" >> "$GITHUB_ENV"
-      - name: Test product oracle, check determinism, then validate every GLB
-        env:
-          ASHFOX_CI_EVENT: ${{ github.event_name }}
           ASHFOX_CI_CHANGED_FILES: ${{ needs.prepare.outputs.changed_files }}
-          ASHFOX_ORACLE_SEED_CACHE: ${{ env.CI_ON_MAIN_PUSH == 'true' && '1' || '' }}
-        run: node scripts/quality/products.test.js && node scripts/quality/products.js
-      - if: ${{ !cancelled() }}
-        run: node scripts/quality/ciCpuMeter.mjs report products
-      - name: Save models oracle cache
-        if: steps.oracle-models.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: showcase/.ashfox-cache-domains/models
-          key: ${{ steps.oracle-models.outputs.cache-primary-key }}
-      - name: Save sprites oracle cache
-        if: steps.oracle-sprites.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: showcase/.ashfox-cache-domains/sprites
-          key: ${{ steps.oracle-sprites.outputs.cache-primary-key }}
-      - name: Save vfx oracle cache
-        if: steps.oracle-vfx.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: showcase/.ashfox-cache-domains/vfx
-          key: ${{ steps.oracle-vfx.outputs.cache-primary-key }}
-      - name: Save sounds oracle cache
-        if: steps.oracle-sounds.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: showcase/.ashfox-cache-domains/sounds
-          key: ${{ steps.oracle-sounds.outputs.cache-primary-key }}
-      - name: Save structures oracle cache
-        if: steps.oracle-structures.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: showcase/.ashfox-cache-domains/structures
-          key: ${{ steps.oracle-structures.outputs.cache-primary-key }}
-      - name: Save worlds oracle cache
-        if: steps.oracle-worlds.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: showcase/.ashfox-cache-domains/worlds
-          key: ${{ steps.oracle-worlds.outputs.cache-primary-key }}
-      - name: Save packs oracle cache
-        if: steps.oracle-packs.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: showcase/.ashfox-cache-domains/packs
-          key: ${{ steps.oracle-packs.outputs.cache-primary-key }}
 
-  # Seven matrix jobs from the prepare plan; an empty shard passes, failed prepare fails all.
   tests:
     needs: prepare
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ needs.prepare.outputs.runtime_trace == 'true' && 45 || 20 }}
+    timeout-minutes: ${{ needs.prepare.outputs.runtime_trace == 'true' && 60 || 40 }}
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7]
+        shard: [1, 2, 3]
     env:
       TEST_PLANNED: ${{ needs.prepare.outputs[format('test_{0}_run', matrix.shard)] }}
       SITE_PLANNED: ${{ matrix.shard == 1 && needs.prepare.outputs.site == 'true' }}
       DOCS_PLANNED: ${{ matrix.shard == 2 && needs.prepare.outputs.docs == 'true' }}
       PLANNED: ${{ needs.prepare.outputs[format('test_{0}_run', matrix.shard)] == 'true' || (matrix.shard == 1 && needs.prepare.outputs.site == 'true') || (matrix.shard == 2 && needs.prepare.outputs.docs == 'true') }}
     steps:
-      - name: Require a successful plan
-        env:
-          PREPARE: ${{ needs.prepare.result }}
-        run: |
-          echo "prepare=$PREPARE planned=$PLANNED test=$TEST_PLANNED site=$SITE_PLANNED docs=$DOCS_PLANNED"
-          [ "$PREPARE" = success ]
       - uses: actions/checkout@v7.0.1
         if: env.PLANNED == 'true'
         with:
@@ -446,7 +202,9 @@ jobs:
         if: env.TEST_PLANNED == 'true'
         run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
       - if: env.PLANNED == 'true'
-        run: *start-meter-with-pool
+        run: |
+          node scripts/quality/ciCpuMeter.mjs start
+          node -p "'ASHFOX_JOBS=' + require('node:os').availableParallelism()" >> "$GITHUB_ENV"
       - name: Run tests (${{ matrix.shard }}) units
         if: env.TEST_PLANNED == 'true'
         run: |
@@ -487,114 +245,12 @@ jobs:
           path: ${{ runner.temp }}/ashfox-telemetry/telemetry.json
           if-no-files-found: error
           retention-days: 14
-      - name: Restore docs delivery outputs
-        id: docs-delivery-cache
+      - uses: ./.github/actions/ci-delivery
         if: env.SITE_PLANNED == 'true' || env.DOCS_PLANNED == 'true'
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: dist/docs-delivery
-          key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-docs-delivery-${{ hashFiles('apps/cli/dist/ashfox.cjs', 'apps/cli/README.md', 'LICENSE', 'package.json', 'package-lock.json', 'showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'showcase/.gitignore', 'scripts/docs/build.js', 'scripts/docs/web-game/**', 'scripts/release/**', 'scripts/shared/**', 'packages/internal-contracts/package.json', 'packages/internal-contracts/src/**') }}
-      - name: Compute per-domain oracle cache keys for site
-        id: site-oracle-keys
-        if: env.SITE_PLANNED == 'true'
-        run: node scripts/quality/products.js --cache-keys --github-output "$GITHUB_OUTPUT"
-      - name: Restore models oracle cache for site
-        if: env.SITE_PLANNED == 'true'
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: showcase/.ashfox-cache-domains/models
-          key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-models-${{ steps.site-oracle-keys.outputs.models }}
-          restore-keys: |
-            ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-models-
-      - name: Restore sprites oracle cache for site
-        if: env.SITE_PLANNED == 'true'
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: showcase/.ashfox-cache-domains/sprites
-          key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-sprites-${{ steps.site-oracle-keys.outputs.sprites }}
-          restore-keys: |
-            ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-sprites-
-      - name: Restore vfx oracle cache for site
-        if: env.SITE_PLANNED == 'true'
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: showcase/.ashfox-cache-domains/vfx
-          key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-vfx-${{ steps.site-oracle-keys.outputs.vfx }}
-          restore-keys: |
-            ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-vfx-
-      - name: Restore sounds oracle cache for site
-        if: env.SITE_PLANNED == 'true'
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: showcase/.ashfox-cache-domains/sounds
-          key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-sounds-${{ steps.site-oracle-keys.outputs.sounds }}
-          restore-keys: |
-            ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-sounds-
-      - name: Restore structures oracle cache for site
-        if: env.SITE_PLANNED == 'true'
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: showcase/.ashfox-cache-domains/structures
-          key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-structures-${{ steps.site-oracle-keys.outputs.structures }}
-          restore-keys: |
-            ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-structures-
-      - name: Restore worlds oracle cache for site
-        if: env.SITE_PLANNED == 'true'
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: showcase/.ashfox-cache-domains/worlds
-          key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-worlds-${{ steps.site-oracle-keys.outputs.worlds }}
-          restore-keys: |
-            ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-worlds-
-      - name: Restore packs oracle cache for site
-        if: env.SITE_PLANNED == 'true'
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: showcase/.ashfox-cache-domains/packs
-          key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-packs-${{ steps.site-oracle-keys.outputs.packs }}
-          restore-keys: |
-            ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-packs-
-      - name: Hydrate showcase oracle cache for site
-        if: env.SITE_PLANNED == 'true'
-        run: node scripts/quality/products.js --hydrate-cache
-      - name: Restore landing build outputs
-        id: landing-cache
-        if: env.SITE_PLANNED == 'true'
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: dist/landing
-          key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-landing-dist-${{ hashFiles('package.json', 'package-lock.json', 'showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'packages/render-core/src/**', 'apps/cli/build.js', 'apps/cli/src/**', 'library/**', 'scripts/landing/catalog.js', 'scripts/landing/catalog/**', 'scripts/landing/build.js', 'scripts/landing/build/**', 'scripts/landing/viewer/**', 'scripts/release/**') }}
-          restore-keys: |
-            ${{ runner.os }}-node-${{ env.NODE_VERSION }}-landing-dist-
-      - name: Run site build and checks
-        if: env.SITE_PLANNED == 'true'
         env:
-          ASHFOX_CLI_PREBUILT: '1'
-          ASHFOX_USE_PREBUILT_LANDING: ${{ steps.landing-cache.outputs.cache-hit == 'true' && '1' || '0' }}
-          ASHFOX_USE_PREBUILT_DOCS: '1'
-          ASHFOX_JOBS: '1'
-          ASHFOX_DOCS_DELIVERY_HIT: ${{ steps.docs-delivery-cache.outputs.cache-hit }}
-        run: node scripts/quality/runParallelChecks.js site
-      - name: Run docs delivery test
-        if: env.DOCS_PLANNED == 'true'
-        env:
-          ASHFOX_CLI_PREBUILT: '1'
-          ASHFOX_DOCS_DELIVERY_HIT: ${{ steps.docs-delivery-cache.outputs.cache-hit }}
-        run: node scripts/quality/runParallelChecks.js docs
+          WORKSPACE_NODE: ${{ steps.workspace.outputs.node-version }}
       - if: ${{ !cancelled() && env.PLANNED == 'true' }}
         run: node scripts/quality/ciCpuMeter.mjs report "tests (${{ matrix.shard }})"
-      - name: Save docs delivery outputs
-        if: env.SITE_PLANNED == 'true' && steps.docs-delivery-cache.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: dist/docs-delivery
-          key: ${{ steps.docs-delivery-cache.outputs.cache-primary-key }}
-      - name: Save landing build outputs
-        if: env.SITE_PLANNED == 'true' && steps.landing-cache.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: dist/landing
-          key: ${{ steps.landing-cache.outputs.cache-primary-key }}
 
       # Trace a disjoint engine slice at the PR head, independent of the merge-ref test plan.
       - name: Check out the PR head for runtime tracing
@@ -610,6 +266,7 @@ jobs:
         if: ${{ !cancelled() && steps.trace-head.outcome == 'success' }}
         with:
           node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
       - name: Trace and validate the PR-head engine slice
         id: runtime-trace
         if: ${{ !cancelled() && steps.trace-node.outcome == 'success' }}
@@ -631,19 +288,20 @@ jobs:
 
   # Required aggregate gate: inline control and main-only data, no checkout or repo code.
   quality:
-    if: always()
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'push' || needs.prepare.outputs.runtime_trace == 'true' ||
+      needs.prepare.result != 'success' || needs.tests.result != 'success' ||
+      (needs.products.result != 'success' && (needs.products.result != 'skipped' ||
+      needs.prepare.outputs.quality_skippable != '["products"]'))) }}
     needs:
-      - review-reset
       - prepare
-      - static
       - products
       - tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       actions: write
-      contents: write
-      pull-requests: write
+      contents: read
     steps:
       - name: Bundle the validated runtime trace slices
         id: trace-archive
@@ -655,7 +313,6 @@ jobs:
           separate-directories: true
           retention-days: 14
       - name: Aggregate quality jobs and every test shard
-        id: aggregate
         if: ${{ !cancelled() }}
         env:
           NEEDS: ${{ toJSON(needs) }}
@@ -675,67 +332,6 @@ jobs:
                 | select(.value.result != "skipped" or ($skippable | index($job)) == null)
                 | "\(.key)=\(.value.result)"]
             | if length > 0 then error("quality gate failed: " + join(", ")) else "quality gate ok" end'
-      # Complete the review lifecycle on the same live head; green reruns are idempotent.
-      - name: Complete review signal
-        if: >-
-          !cancelled() && github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name == github.repository &&
-          github.event.pull_request.user.login == 'sigee-min'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-          RUN_HEAD: ${{ github.event.pull_request.head.sha }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-          EVENT_ACTION: ${{ github.event.action }}
-          GATE: ${{ steps.aggregate.outcome }}
-        run: |
-          set -euo pipefail
-          read_live() {
-            IFS=$'\t' read -r state live draft < <(
-              gh api "repos/$REPO/pulls/$PR" --jq '[.state, .head.sha, (.draft | tostring)] | @tsv'
-            )
-          }
-          read_live
-          if [ "$state" != open ] || [ "$live" != "$RUN_HEAD" ]; then
-            echo "PR changed state or head; no review signal for $RUN_HEAD"
-            exit 0
-          fi
-          if [ "$GATE" != success ]; then
-            if [ "$GATE" != failure ] || [ "$EVENT_ACTION" = edited ] || [ "$RUN_ATTEMPT" = 1 ]; then
-              exit 0
-            fi
-            labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')
-            grep -qx 'ready-for-review' <<<"$labels" || exit 0
-            err_file=$(mktemp)
-            trap 'rm -f "$err_file"' EXIT
-            if gh api -i -X DELETE "repos/$REPO/issues/$PR/labels/ready-for-review" >"$err_file" 2>&1; then
-              echo "Removed ready-for-review after red re-run of $RUN_HEAD"
-            elif grep -Eq '^HTTP/[0-9.]+ 404( |$)' < <(head -n 1 "$err_file"); then
-              echo "ready-for-review already removed (HTTP 404)"
-            else
-              cat "$err_file" >&2
-              exit 1
-            fi
-            exit 0
-          fi
-          if [ "$draft" = true ]; then
-            if ! gh pr ready "$PR" --repo "$REPO"; then
-              read_live
-              if [ "$state" != open ] || [ "$live" != "$RUN_HEAD" ]; then exit 0; fi
-              if [ "$draft" = true ]; then
-                echo "::error::Could not mark PR #$PR ready for review."
-                exit 1
-              fi
-            fi
-          fi
-          read_live
-          [ "$state" = open ] && [ "$live" = "$RUN_HEAD" ] || exit 0
-          labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')
-          if ! grep -qx 'ready-for-review' <<<"$labels"; then
-            gh api -X POST "repos/$REPO/issues/$PR/labels" -f 'labels[]=ready-for-review' > /dev/null
-            echo "Added ready-for-review for $RUN_HEAD"
-          fi
       - name: Check live main
         id: main
         if: env.CI_ON_MAIN_PUSH == 'true'
@@ -743,7 +339,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_HEAD: ${{ github.sha }}
-        run: |
+        run: &check-main |
           set -euo pipefail
           live=$(gh api "repos/$REPO/git/ref/heads/main" --jq '.object.sha')
           echo "live=$([ "$live" = "$RUN_HEAD" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
@@ -751,6 +347,7 @@ jobs:
         if: env.CI_ON_MAIN_PUSH == 'true' && steps.main.outputs.live == 'true'
         with:
           node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
       - uses: actions/download-artifact@v8.0.1
         if: env.CI_ON_MAIN_PUSH == 'true' && steps.main.outputs.live == 'true'
         with:
@@ -820,8 +417,16 @@ jobs:
           }
           writeFileSync(path.join(out, 'telemetry.json'), JSON.stringify(combined, null, 2) + '\n');
           NODE
+      - name: Recheck main before publishing
+        id: publish
+        if: env.CI_ON_MAIN_PUSH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_HEAD: ${{ github.sha }}
+        run: *check-main
       - name: Save timing telemetry
-        if: env.CI_ON_MAIN_PUSH == 'true' && steps.main.outputs.live == 'true'
+        if: env.CI_ON_MAIN_PUSH == 'true' && steps.publish.outputs.live == 'true'
         uses: actions/cache/save@v6.1.0
         with:
           path: ${{ runner.temp }}/ashfox-ci-timings/telemetry.json
@@ -836,7 +441,7 @@ jobs:
           NM_KEY: ${{ needs.prepare.outputs.nm_key }}
           DOCS_KEY: ${{ needs.prepare.outputs.docs_key }}
           LANDING_KEY: ${{ needs.prepare.outputs.landing_key }}
-          TSBUILDINFO_KEY: ${{ needs.static.outputs.tsbuildinfo_key }}
+          TSBUILDINFO_KEY: ${{ needs.prepare.outputs.tsbuildinfo_key }}
           ORACLE_KEYS: ${{ needs.products.outputs.oracle_keys }}
         run: |
           node --input-type=module <<'NODE' >> "$GITHUB_STEP_SUMMARY"

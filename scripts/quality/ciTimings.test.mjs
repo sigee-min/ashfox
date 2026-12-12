@@ -179,6 +179,22 @@ assert.deepEqual(
   [['a'], ['b']],
 );
 assert.deepEqual(pack(ties), pack(ties.toReversed()));
+// Replay skewed histories through the production estimator and packer, including
+// a cold unit with a conservative seed and an outlier in the bounded window.
+const durations = [643, 339, 250, 210, 180, 145, 123, 110, 90, 70, 50, 45, 35, 30, 25, 20, 16, 10];
+const engine = durations.map((_, i) => 'unit-' + i);
+const series = (delta) =>
+  Object.fromEntries(engine.map((id, i) => [id, (durations[i] + delta) * 100]));
+let timing = { version: 1, suites: { 'engine-core': { ...series(0), cold: 9000 } } };
+for (const delta of [0, 2, 4, 80])
+  timing = mergeTimings(timing, [{ suite: 'engine-core', units: series(delta) }]);
+const replayUnits = buildTestUnits({ engine: [...engine, 'cold'], cli: [] }, timing, {}, new Set());
+const replayJobs = pack(replayUnits);
+assert.deepEqual(replayJobs, pack(replayUnits.toReversed()));
+assert.deepEqual(replayJobs.flatMap((job) => job.engine).sort(), [...engine, 'cold'].sort());
+assert.equal(replayJobs.length, 3);
+const loads = replayJobs.map((job) => job.load);
+assert.ok(Math.max(...loads) - Math.min(...loads) < 500);
 // PR target and limit are both strictly greater-than comparisons.
 const boundary = verdict(
   [{ suite: 's', units: { a: 90_000, b: 90_001, c: 120_000, d: 120_001 } }],
@@ -196,15 +212,15 @@ assert.match(
 assert.match(verdict(samples, budgetInputs('', [], seeds)).error, /requires ASHFOX_CI_EVENT/);
 
 // Parity (#522): every record meets the same 120 s gate; a blocked record checked first
-// never hides an over-budget unit in a later one (tests-4-cli once masked tests-4-engine).
+// never hides an over-budget unit in a later one (tests-3-cli once masked tests-3-engine).
 const parityLog = [];
 assert.throws(
   () =>
     runBudget(
       [
-        { slot: 'tests-4-cli', units: { first: 132_746 } },
-        { slot: 'tests-4-engine', units: { later: 145_139, ok: 1_000 } },
-        { slot: 'tests-4-capture', units: { fine: 2_000 } },
+        { slot: 'tests-3-cli', units: { first: 132_746 } },
+        { slot: 'tests-3-engine', units: { later: 145_139, ok: 1_000 } },
+        { slot: 'tests-3-capture', units: { fine: 2_000 } },
       ],
       budgetInputs('pull_request', ['first', 'later']),
       (line) => parityLog.push(line),
@@ -218,7 +234,7 @@ assert.deepEqual(
     'later took 145.1 s (seed unavailable, limit 120 s)',
   ],
 );
-assert.ok(parityLog.includes('unit budget ok: 1 units in tests-4-capture'));
+assert.ok(parityLog.includes('unit budget ok: 1 units in tests-3-capture'));
 assert.doesNotThrow(() =>
   runBudget([{ slot: 'x', units: { a: 120_000 } }], budgetInputs('pull_request', ['a']), () => {}),
 );

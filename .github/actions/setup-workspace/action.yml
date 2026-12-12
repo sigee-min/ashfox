@@ -20,6 +20,7 @@ runs:
       uses: actions/setup-node@v7.0.0
       with:
         node-version: ${{ inputs.node-version }}
+        package-manager-cache: ${{ github.workflow != 'ci' }}
     - name: Configure Node compile cache
       shell: bash
       run: echo "NODE_COMPILE_CACHE=${RUNNER_TEMP}/v8-compile-cache" >> "$GITHUB_ENV"
@@ -36,9 +37,12 @@ runs:
       if: steps.nm-cache.outputs.cache-hit != 'true'
       shell: bash
       run: npm ci --prefer-offline --no-audit --no-fund
+    - uses: ./.github/actions/live-main
+      id: live
+      if: inputs.save-cache == 'true'
     - name: Save node_modules
       if: >-
-        inputs.save-cache == 'true' && steps.nm-cache.outputs.cache-hit != 'true'
+        inputs.save-cache == 'true' && steps.live.outputs.current == 'true' && steps.nm-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6.1.0
       with:
         path: |

@@ -37,7 +37,7 @@ const run = (...args) =>
     env: {
       ...process.env,
       ASHFOX_TEST_FILES: path.join(scratch, 'unused-shard-list.json'),
-      ASHFOX_TEST_SHARD: '2/7',
+      ASHFOX_TEST_SHARD: '2/3',
     },
   });
 
@@ -84,7 +84,7 @@ const testWorkflow = () => {
   const workflow = readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8');
   assertWorkflowGuards(workflow);
   const jobs = new Map(jobBlocks(workflow).map(({ id, text }) => [id, text]));
-  assert.doesNotMatch(jobs.get('static'), /ciRuntimeTrace|runtime-trace/);
+  assert.equal(jobs.has('static'), false);
   const tests = jobs.get('tests');
   assert.match(tests, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
   assert.match(tests, /needs\.prepare\.outputs\.runtime_trace == 'true'/);

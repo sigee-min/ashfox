@@ -1,3 +1,4 @@
+import { expandWorkSteps } from './ciWorkflow.mjs';
 import assert from 'node:assert/strict';
 import ts from 'typescript';
 import { createRequire } from 'node:module';
@@ -66,20 +67,14 @@ assert.equal(analyzeDomainLoader(unboundedDomainLoader).unknown, true);
 const ALL = { engine: true, cli: true, products: true, site: true, sound: true };
 const NONE = { engine: false, cli: false, products: false, site: false, sound: false };
 
-// #641: seven plain tests jobs on 4-vCPU runners inside exactly 12 check records per run.
-assert.deepEqual(CI_PLAN, { testJobs: 7, runnerCpus: 4, maxSpreadPercent: 15 });
+// #641: three plain tests jobs on 4-vCPU runners inside exactly six check records per run.
+assert.deepEqual(CI_PLAN, { testJobs: 3, runnerCpus: 4, maxSpreadPercent: 15 });
 assert.deepEqual(CHECK_RECORDS, [
-  'review-reset',
   'prepare',
-  'static',
   'products',
   'tests (1)',
   'tests (2)',
   'tests (3)',
-  'tests (4)',
-  'tests (5)',
-  'tests (6)',
-  'tests (7)',
   'quality',
 ]);
 
@@ -103,7 +98,7 @@ assert.deepEqual(
   [
     ['engine', 'e/a.test.ts', 1000, false],
     ['engine', 'e/b.test.ts', 2000, false],
-    ['cli', 'c/build.test.ts', 1000, true],
+    ['cli', 'c/build.test.ts', 4000, true],
     ['cli', 'c/x.test.ts', 500, false],
     ['capture', 'knight', 3000, false],
     ['capture', 'tree', 1000, false],
@@ -136,30 +131,30 @@ assertExactPartition(
 );
 assert.deepEqual(
   packed.map((job) => job.load),
-  [3000, 2000, 1000, 1000, 1000, 500, 0],
+  [4000, 4000, 3500],
 );
 assert.ok(
   packTestJobs(units, { ...NONE, engine: true }, noVolatile).every((job) => !job.cli.length),
 );
 assert.ok(packTestJobs(units, NONE, noVolatile).every((job) => job.load === 0));
-// At most one parallel-pool subject per job.
-const exclusive = units.map((unit) => ({ ...unit, exclusive: true }));
-const extra = ['y', 'z'].map((id) => ({ ...exclusive[0], id }));
-assert.throws(() => packTestJobs([...exclusive, ...extra], ALL, noVolatile), /exclusive/);
-assert.throws(
-  () =>
-    packTestJobs(
-      [...exclusive, ...extra],
-      ALL,
-      new Set([...exclusive, ...extra].map((unit) => `${unit.kind}:${unit.id}`)),
-    ),
-  /exclusive/,
+const subjects = [...readPoolSubjects()];
+const mixed = jobPhases(
+  { engine: [], cli: ['other.test.ts', ...subjects], capture: [] },
+  1,
+  '/t',
+  '/l',
+  '/f',
 );
+assert.ok(subjects.length > CI_PLAN.testJobs);
+assert.deepEqual(
+  mixed.map((p) => p.files),
+  [['other.test.ts'], ...subjects.map((f) => [f])],
+);
+assert.equal(new Set(mixed.map((p) => p.env.ASHFOX_TEST_TIMINGS_OUT)).size, mixed.length);
 assert.throws(
   () => packTestJobs(units, ALL, noVolatile, { ...CI_PLAN, testJobs: 0 }),
   /at least one test shard/,
 );
-
 // The variance list comes from configuration rather than planner constants.
 const scratch = mkdtempSync(path.join(tmpdir(), 'ashfox-volatile-'));
 try {
@@ -179,8 +174,8 @@ try {
 }
 assert.throws(() => packTestJobs(units, ALL, new Set(['cli:missing'])), /unknown units/);
 
-// Every consecutive seven flagged units are placed in distinct jobs, even when a
-// pool subject is flagged. No job gets over ceil(flagged / jobs) or two pool subjects.
+// Every consecutive three flagged units are placed in distinct jobs, even when a
+// pool subject is flagged. No job gets over ceil(flagged / jobs).
 const volatile = readVolatileUnits();
 assert.deepEqual(
   [...volatile],
@@ -235,9 +230,6 @@ const assertVolatilePlan = (entries) => {
       jobs.map((job) => job[kind]),
     );
   }
-  const exclusiveKeys = new Set(
-    entries.filter((unit) => unit.exclusive).map((unit) => `${unit.kind}:${unit.id}`),
-  );
   for (const job of jobs) {
     const keys = ['engine', 'cli', 'capture'].flatMap((kind) =>
       job[kind].map((id) => `${kind}:${id}`),
@@ -245,7 +237,6 @@ const assertVolatilePlan = (entries) => {
     assert.ok(
       keys.filter((key) => volatile.has(key)).length <= Math.ceil(volatile.size / CI_PLAN.testJobs),
     );
-    assert.ok(keys.filter((key) => exclusiveKeys.has(key)).length <= 1);
   }
 };
 assertVolatilePlan(flaggedAndExclusiveUnits);
@@ -281,7 +272,7 @@ assert.deepEqual(qualitySkippableJobs(NONE), ['products']);
 const output = formatPlanOutput(NONE, packTestJobs(units, NONE, noVolatile));
 assert.match(output, /^test_1_run=false$/m);
 assert.match(output, /^quality_skippable=\["products"\]$/m);
-assert.match(formatPlanOutput(ALL, packed), /^test_4_run=true$/m);
+assert.match(formatPlanOutput(ALL, packed), /^test_3_run=true$/m);
 
 // Partition self-check fails closed on duplicate, unassigned or unknown files.
 assert.equal(assertExactPartition('t', ['a', 'b', 'c'], [['a'], ['c', 'b']]), 3);
@@ -354,21 +345,15 @@ assert.throws(
   /reusable-workflow test jobs are retired/,
 );
 
-// The real workflow lists exactly the 12 records on every event, no reusable test quarters.
-const workflow = readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+// The real workflow lists exactly the six records on every event, no reusable test quarters.
+const workflow = expandWorkSteps(readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8'));
 assert.deepEqual(assertCheckRecords(workflow), CHECK_RECORDS);
 assert.equal(existsSync(path.join(ROOT, '.github/workflows/ci-tests.yml')), false);
 const qualityNeeds = /^ {2}quality:\n(?: {4}.*\n)*? {4}needs:\n((?: {6}- .*\n)+)/m.exec(workflow);
 assert.ok(qualityNeeds, 'ci.yml quality gate must list needs');
 const needed = qualityNeeds[1].split('\n').map((line) => line.replace(/^ *- /, '').trim());
-assert.deepEqual(needed.filter(Boolean), [
-  'review-reset',
-  'prepare',
-  'static',
-  'products',
-  'tests',
-]);
-for (const k of [1, 2, 3, 4, 5, 6, 7]) {
+assert.deepEqual(needed.filter(Boolean), ['prepare', 'products', 'tests']);
+for (const k of [1, 2, 3]) {
   assert.match(
     workflow,
     new RegExp(`^ {6}test_${k}_run: \\$\\{\\{ steps\\.plan\\.outputs\\.test_${k}_run \\}\\}$`, 'm'),
@@ -399,7 +384,7 @@ for (const step of [
   assert.match(qualityBlock.slice(at, at + 160), /if: env\.CI_ON_MAIN_PUSH == 'true'/, step);
 }
 // Every work job reports its /proc/stat utilization.
-for (const job of ['prepare', 'static', 'products', '"tests (${{ matrix.shard }})"']) {
+for (const job of ['prepare', 'products', '"tests (${{ matrix.shard }})"']) {
   assert.ok(workflow.includes(`ciCpuMeter.mjs report ${job}`), `${job} reports CPU utilization`);
 }
 

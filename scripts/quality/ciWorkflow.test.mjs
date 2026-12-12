@@ -4,14 +4,65 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CI_PLAN, formatPlanOutput, packTestJobs } from './ciShardPlan.mjs';
-import { assertWorkflowGuards, cacheFamily, jobBlocks } from './ciWorkflow.mjs';
-import { classifyChangedFiles } from './classifyCiChanges.mjs';
+import { assertCheckRecords, CI_PLAN, formatPlanOutput, packTestJobs } from './ciShardPlan.mjs';
+import { assertWorkflowGuards, expandWorkSteps, cacheFamily, jobBlocks } from './ciWorkflow.mjs';
+import { detectCiChanges, classifyChangedFiles, ALL_CI_FLAGS } from './classifyCiChanges.mjs';
 import { assertStaticChecks } from './ciStaticAssertions.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const workflow = readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+const workflow = expandWorkSteps(readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8'));
 const action = readFileSync(path.join(ROOT, '.github/actions/setup-workspace/action.yml'), 'utf8');
+
+// Expand the real matrix, then prove the only possible parallel wave.
+const expanded = assertCheckRecords(workflow);
+const jobsById = new Map(jobBlocks(workflow).map((job) => [job.id, job.text]));
+assert.equal(expanded.length, 6);
+assert.match(jobsById.get('prepare'), /runParallelChecks\.js static/);
+for (const id of ['tests', 'products']) assert.match(jobsById.get(id), /^    needs: prepare$/m);
+assert.match(jobsById.get('products'), /^    if: needs.prepare.outputs.products == 'true'$/m);
+const terminal = jobsById.get('quality');
+assert.match(terminal, /needs:\n      - prepare\n      - products\n      - tests\n/);
+assert.match(terminal, /!cancelled\(\).*github.event_name == 'push'.*runtime_trace/);
+for (const id of ['prepare', 'products', 'tests'])
+  assert.ok(terminal.includes('needs.' + id + ".result != 'success'"));
+assert.match(terminal, /needs.products.result != 'skipped'/);
+assert.throws(
+  () =>
+    assertCheckRecords(
+      workflow.replace('shard: [1, 2, 3]', 'shard: [1, 2, 3]\n        os: [linux, mac]'),
+    ),
+  /inline matrices/,
+);
+const pull = { eventName: 'pull_request', baseSha: 'base', files: null };
+const classify = (files, graph) => detectCiChanges(pull, () => files, graph);
+const wave = (result) =>
+  expanded.filter(
+    (name) => name.startsWith('tests (') || (name === 'products' && result.flags.products),
+  );
+const unrelated = classify(['scripts/preview/prPreviewGate.mjs']);
+assert.equal(wave(unrelated).length, 3);
+assert.ok(unrelated.staticTasks.includes('previewGate:test'));
+const custom = 'showcase/assets/models/sundial_493.ashfox';
+for (const paths of [
+  [custom],
+  ['README.md', custom],
+  [custom, 'README.md'],
+  ['apps/site/src/page.js'],
+  ['apps/cli/build.js'],
+  ['packages/render-core/src/devViewer.ts'],
+  ['scripts/quality/products.js'],
+  ['tsconfig.json'],
+  ['unknown.xyz'],
+  [],
+]) {
+  assert.equal(wave(classify(paths)).length, 4, paths.join(','));
+}
+const helper = ['scripts/quality/taskTelemetry.js'];
+assert.equal(classify(helper).flags.products, true);
+assert.deepEqual(classify(helper, () => ({ full: true, domains: [] })).flags, ALL_CI_FLAGS);
+assert.equal(classify(helper, () => ({ full: false, domains: ['models'] })).flags.products, true);
+assert.deepEqual(detectCiChanges({ ...pull, eventName: 'push' }).flags, ALL_CI_FLAGS);
+assert.deepEqual(detectCiChanges({ ...pull, baseSha: '' }).flags, ALL_CI_FLAGS);
 
 const ORACLE_DOMAINS = Object.freeze([
   'models',
@@ -46,7 +97,7 @@ const rejects = (mutated, pattern, mutatedAction = action) =>
 
 // A write-capable job cannot check out anything, use a local action or run repository scripts,
 // even when its steps are conditional, and read-only jobs cannot acquire write permission.
-for (const job of ['review-reset', 'quality']) {
+for (const job of ['quality']) {
   const from = workflow.indexOf('    steps:\n', workflow.indexOf('  ' + job + ':'));
   const inject = (step) =>
     workflow.slice(0, from) + '    steps:\n' + step + workflow.slice(from + 11);
@@ -62,7 +113,7 @@ for (const job of ['review-reset', 'quality']) {
     /privileged job cannot execute repo scripts/,
   );
 }
-const staticAnchor = '  static:\n    needs: prepare\n';
+const productAnchor = '  products:\n    needs: prepare\n';
 rejects(
   swap(
     workflow,
@@ -72,19 +123,19 @@ rejects(
   /prepare must hold no write permission/,
 );
 rejects(
-  swap(workflow, staticAnchor, `${staticAnchor}    permissions:\n      issues: write\n`),
-  /static must hold no write permission/,
+  swap(workflow, productAnchor, `${productAnchor}    permissions:\n      issues: write\n`),
+  /products must hold no write permission/,
 );
 rejects(
-  swap(workflow, staticAnchor, `${staticAnchor}    permissions: write-all\n`),
-  /static must hold no write permission/,
+  swap(workflow, productAnchor, `${productAnchor}    permissions: write-all\n`),
+  /products must hold no write permission/,
 );
 rejects(
   swap(workflow, 'permissions:\n  contents: read\n', 'permissions:\n  contents: write\n'),
   /workflow-level write/,
 );
 rejects(
-  swap(workflow, 'timeout-minutes: 30\n', 'timeout-minutes: 30\n    continue-on-error: true\n'),
+  swap(workflow, 'timeout-minutes: 40\n', 'timeout-minutes: 40\n    continue-on-error: true\n'),
   /continue-on-error/,
 );
 
@@ -233,12 +284,7 @@ const state = JSON.parse(fs.readFileSync(file, 'utf8'));
 const write = () => fs.writeFileSync(file, JSON.stringify(state));
 const endpoint = args.find(arg => arg.startsWith('repos/')) || '';
 const method = args[args.indexOf('-X') + 1];
-const jq = args[args.indexOf('--jq') + 1];
-if (args[0] === 'pr' && args[1] === 'ready') {
-  state.draft = false;
-  state.mutations.push('ready');
-  write();
-} else if (endpoint.endsWith('/git/ref/heads/main')) {
+if (endpoint.endsWith('/git/ref/heads/main')) {
   console.log(state.live);
 } else if (endpoint.includes('/actions/caches?')) {
   for (const cache of state.caches) console.log(JSON.stringify(cache));
@@ -246,24 +292,6 @@ if (args[0] === 'pr' && args[1] === 'ready') {
   const id = Number(endpoint.split('/').at(-1));
   state.mutations.push(id);
   state.caches = state.caches.filter(cache => cache.id !== id);
-  write();
-} else if (endpoint.includes('/pulls/')) {
-  console.log([state.state, state.live, ...(jq.includes('.draft') ? [state.draft] : [])].join('\t'));
-} else if (endpoint.endsWith('/events')) {
-  const label = /label.name == "([^"]+)"/.exec(jq)[1];
-  if (state.granted[label]) console.log(state.granted[label]);
-} else if (endpoint.endsWith('/labels') && method === 'POST') {
-  assert.ok(args.includes('labels[]=ready-for-review'));
-  state.labels.push('ready-for-review');
-  state.mutations.push('add:ready-for-review');
-  write();
-} else if (endpoint.endsWith('/labels')) {
-  console.log(state.labels.join('\n'));
-} else if (endpoint.includes('/labels/') && method === 'DELETE') {
-  const label = endpoint.split('/').at(-1);
-  assert.ok(state.labels.includes(label));
-  state.labels = state.labels.filter(value => value !== label);
-  state.mutations.push('remove:' + label);
   write();
 } else {
   throw new Error('Unexpected gh call: ' + args.join(' '));
@@ -283,11 +311,7 @@ const withController = (run) => {
       GITHUB_STEP_SUMMARY: path.join(temp, 'summary'),
       FAKE_GITHUB: statePath,
       REPO: 'owner/repo',
-      PR: '12',
       RUN_HEAD: 'current',
-      RUN_ATTEMPT: '1',
-      EVENT_ACTION: 'synchronize',
-      EVENT_AT: '2026-12-10T01:00:00Z',
     };
     const setState = (state) => writeFileSync(statePath, JSON.stringify(state));
     const getState = () => JSON.parse(readFileSync(statePath, 'utf8'));
@@ -302,29 +326,21 @@ const withController = (run) => {
   }
 };
 
-const reviewLabels = ['ready-for-review', 'lgtm-ready', 'changes-requested'];
-const reviewState = (patch = {}) => ({
-  state: 'open',
-  live: 'current',
-  draft: true,
-  labels: [...reviewLabels],
-  granted: {},
-  mutations: [],
-  ...patch,
-});
-const RESET = 'Reset review labels for the new head';
-const COMPLETE = 'Complete review signal';
+assert.doesNotMatch(
+  workflow,
+  /review-reset|ready-for-review|gh pr ready|issues: write|pull-requests: write|contents: write/,
+);
+assert.match(
+  workflow,
+  /group: ci-\$\{\{ github.event.pull_request.number \|\| github.ref \}\}\n  cancel-in-progress: true/,
+);
 const AGGREGATE = 'Aggregate quality jobs and every test shard';
 assert.match(
   workflowStep(AGGREGATE),
   /^ {8}env:\n(?: {10}.+\n)* {10}TRACE_ARCHIVE: \$\{\{ steps\.trace-archive\.outcome \}\}$/m,
 );
-assert.match(workflow, /GATE: \$\{\{ steps\.aggregate\.outcome \}\}/);
 const successfulNeeds = Object.fromEntries(
-  ['review-reset', 'prepare', 'static', 'products', 'tests'].map((job) => [
-    job,
-    { result: 'success' },
-  ]),
+  ['prepare', 'products', 'tests'].map((job) => [job, { result: 'success' }]),
 );
 const gate = (execute, needs, skippable = [], expected = 0, traceArchive = 'skipped') =>
   execute(
@@ -337,59 +353,44 @@ const gate = (execute, needs, skippable = [], expected = 0, traceArchive = 'skip
     expected,
   );
 
-withController(({ setState, getState, execute }) => {
-  // Attempt one resets prior-head verdicts, then green aggregate hands off this exact live head.
-  setState(reviewState());
-  execute(RESET);
-  assert.deepEqual(getState().labels, []);
-  assert.deepEqual(
-    getState().mutations,
-    reviewLabels.map((label) => 'remove:' + label),
-  );
-  const green = gate(execute, successfulNeeds, [], 0, 'success');
-  execute(COMPLETE, { GATE: green === 0 ? 'success' : 'failure' });
-  assert.equal(getState().draft, false);
-  assert.deepEqual(getState().labels, ['ready-for-review']);
-  assert.deepEqual(getState().mutations.slice(-2), ['ready', 'add:ready-for-review']);
-
-  // A rerun preserves labels granted for this event and never re-adds an existing signal.
-  const granted = Object.fromEntries(reviewLabels.map((label) => [label, '2026-12-10T01:01:00Z']));
-  setState(reviewState({ draft: false, granted }));
-  execute(RESET, { RUN_ATTEMPT: '2' });
+withController(({ execute }) => {
   gate(execute, successfulNeeds);
-  execute(COMPLETE, { RUN_ATTEMPT: '2', GATE: 'success' });
-  assert.deepEqual(getState().labels, reviewLabels);
-  assert.deepEqual(getState().mutations, []);
-
-  // Red rerun revokes readiness only, including failure of the aggregated seven-shard gate.
-  const red = gate(execute, { ...successfulNeeds, tests: { result: 'failure' } }, [], 5);
-  execute(COMPLETE, { RUN_ATTEMPT: '2', GATE: red === 0 ? 'success' : 'failure' });
-  assert.deepEqual(getState().labels, ['lgtm-ready', 'changes-requested']);
-  assert.deepEqual(getState().mutations, ['remove:ready-for-review']);
-
-  // A verdict granted before the rerun event is stale, and metadata-only events don't reset.
-  setState(reviewState({ granted: { 'lgtm-ready': '2026-12-10T00:59:00Z' } }));
-  execute(RESET, { RUN_ATTEMPT: '3' });
-  assert.deepEqual(getState().labels, []);
-  setState(reviewState());
-  execute(RESET, { EVENT_ACTION: 'edited' });
-  execute(COMPLETE, { EVENT_ACTION: 'edited', RUN_ATTEMPT: '2', GATE: 'failure' });
-  assert.deepEqual(getState().mutations, []);
-
-  for (const patch of [{ live: 'newer' }, { state: 'closed' }]) {
-    setState(reviewState(patch));
-    execute(RESET);
-    execute(COMPLETE, { GATE: 'success' });
-    execute(COMPLETE, { RUN_ATTEMPT: '2', GATE: 'failure' });
-    assert.deepEqual(getState().mutations, []);
-  }
-
   gate(execute, { ...successfulNeeds, products: { result: 'skipped' } }, ['products']);
   for (const result of ['skipped', 'cancelled', 'failure']) {
-    gate(execute, { ...successfulNeeds, static: { result } }, ['products'], 5);
+    for (const job of Object.keys(successfulNeeds))
+      gate(execute, { ...successfulNeeds, [job]: { result } }, [], 5);
   }
   gate(execute, successfulNeeds, ['tests'], 5);
   gate(execute, successfulNeeds, [], 5, 'failure');
+});
+
+// Exercise the same live-head check used by each read-only cache publisher.
+withController(({ setState, temp }) => {
+  const actionText = readFileSync(path.join(ROOT, '.github/actions/live-main/action.yml'), 'utf8');
+  const script = actionText.split('      run: |\n')[1];
+  for (const [event, sha, expected] of [
+    ['push', 'current', true],
+    ['push', 'stale', false],
+    ['pull_request', 'current', false],
+  ]) {
+    setState({ live: 'current' });
+    const output = path.join(temp, 'output');
+    writeFileSync(output, '');
+    const check = spawnSync('bash', ['-e', '-c', script], {
+      env: {
+        ...process.env,
+        PATH: temp + path.delimiter + process.env.PATH,
+        FAKE_GITHUB: path.join(temp, 'state.json'),
+        GITHUB_EVENT_NAME: event,
+        GITHUB_REF: 'refs/heads/main',
+        GITHUB_SHA: sha,
+        GITHUB_REPOSITORY: 'owner/repo',
+        GITHUB_OUTPUT: output,
+      },
+    });
+    assert.equal(check.status, 0, check.stderr.toString());
+    assert.equal(readFileSync(output, 'utf8').trim(), expected ? 'current=true' : '');
+  }
 });
 
 // Exact current main keys win even when older keys and competing refs were accessed later.

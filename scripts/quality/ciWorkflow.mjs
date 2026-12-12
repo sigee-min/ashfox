@@ -7,7 +7,7 @@ const WORKFLOW_PATH = '.github/workflows/ci.yml';
 const ACTION_PATH = '.github/actions/setup-workspace/action.yml';
 
 /** Privileged controllers cannot check out a repository or execute its code. */
-const WRITE_JOBS = Object.freeze(['review-reset', 'quality']);
+const WRITE_JOBS = Object.freeze(['quality']);
 const CONTROL_ACTIONS =
   /^actions\/(?:setup-node|download-artifact|upload-artifact\/merge|cache\/save)@/;
 const MAIN_PUSH = /env\.CI_ON_MAIN_PUSH == 'true'/;
@@ -112,7 +112,14 @@ const cacheSavers = (jobs, action) => {
     const steps = stepBlocks(text, 6);
     for (const step of steps) {
       if (/uses: actions\/cache\/save@/.test(step)) {
-        if (!MAIN_PUSH.test(stepIf(step))) {
+        if (
+          !MAIN_PUSH.test(stepIf(step)) ||
+          !stepIf(step).includes(
+            id === 'quality'
+              ? "steps.publish.outputs.live == 'true'"
+              : "steps.live.outputs.current == 'true'",
+          )
+        ) {
           throw new Error(`${WORKFLOW_PATH}: ${id} saves a cache off CI_ON_MAIN_PUSH`);
         }
         savers.push(saveTemplate(step, steps));
@@ -134,7 +141,11 @@ const actionSavers = (action) => {
     .filter((step) => /uses: actions\/cache\/save@/.test(step))
     .map((step) => {
       const condition = stepIf(step);
-      if (!/inputs\.save-cache == 'true'/.test(condition) || /github\./.test(condition)) {
+      if (
+        !condition.includes("steps.live.outputs.current == 'true'") ||
+        !/inputs\.save-cache == 'true'/.test(condition) ||
+        /github\./.test(condition)
+      ) {
         throw new Error(`${ACTION_PATH}: save must be gated by the save-cache input alone`);
       }
       return saveTemplate(step, steps);
@@ -166,6 +177,21 @@ const liveCacheFamilies = (workflow, action) => {
   return Object.fromEntries(families);
 };
 
+// Composite steps run on their caller's VM. Inspect their cache keys and
+// permissions alongside the calling job without adding any check records.
+export const expandWorkSteps = (workflow) =>
+  workflow.replace(
+    /^      - uses: \.\/\.github\/actions\/ci-(static|products|delivery)\n(?:        .*\n)*/gm,
+    (_, name) => {
+      const action = readFileSync(
+        path.join(ROOT, '.github/actions', 'ci-' + name, 'action.yml'),
+        'utf8',
+      );
+      const steps = action.split('  steps:\n')[1];
+      return steps.replace(/^    /gm, '      ');
+    },
+  );
+
 const readAction = () => readFileSync(path.join(ROOT, ACTION_PATH), 'utf8');
 
 /**
@@ -185,5 +211,5 @@ export const assertWorkflowGuards = (workflow, action = readAction()) => {
   const jobs = jobBlocks(workflow);
   assertPermissions(workflow, jobs);
   assertNodeModulesKey(workflow, action);
-  return liveCacheFamilies(workflow, action);
+  return liveCacheFamilies(expandWorkSteps(workflow), action);
 };
