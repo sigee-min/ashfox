@@ -1,19 +1,16 @@
-import * as THREE from "three";
+import * as THREE from 'three';
 import {
   createAshfoxWorldAtmosphere,
   createAshfoxWorldPost,
-} from "../../../library/sdk/three/adapters/v185";
-import type {
-  LookQualityTier,
-  ResolvedLook,
-} from "../../../library/sdk/spec/look";
-import { atmosphereFromLook } from "../../../library/sdk/spec/lookAtmosphere";
-import { readResolvedLook } from "../../../library/sdk/spec/lookWire";
-import { deriveTimeStages } from "../../engine-core/src/compiler/world/atmoLook";
+} from '../../../library/sdk/three/adapters/v185';
+import type { LookQualityTier, ResolvedLook } from '../../../library/sdk/spec/look';
+import { atmosphereFromLook } from '../../../library/sdk/spec/lookAtmosphere';
+import { readResolvedLook } from '../../../library/sdk/spec/lookWire';
+import { deriveTimeStages } from '../../engine-core/src/compiler/world/atmoLook';
 
 export interface StudioOptions {
   readonly quality: LookQualityTier;
-  readonly backdrop: "sky" | "neutral";
+  readonly backdrop: 'sky' | 'neutral';
   readonly look: ResolvedLook;
 }
 
@@ -25,9 +22,7 @@ export const glbLook = (gltf: {
   return look === undefined ? undefined : readResolvedLook(look);
 };
 
-export const configureStudioRenderer = (
-  renderer: THREE.WebGLRenderer,
-): void => {
+export const configureStudioRenderer = (renderer: THREE.WebGLRenderer): void => {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.toneMappingExposure = 1;
@@ -51,10 +46,7 @@ const studioRoot = (look: ResolvedLook) => {
 export interface StudioEnvironment {
   readonly prepare: (object: THREE.Object3D) => void;
   readonly render: (camera: THREE.Camera, delta?: number) => void;
-  readonly setBackdrop: (
-    backdrop: StudioOptions["backdrop"],
-    color?: THREE.Color,
-  ) => void;
+  readonly setBackdrop: (backdrop: StudioOptions['backdrop'], color?: THREE.Color) => void;
   readonly rebake: () => void;
   readonly dispose: () => void;
 }
@@ -72,10 +64,10 @@ export const createViewportAtmosphere = (
   const sky = group?.children.find((child) => child instanceof THREE.Mesh);
   if (!group || !sky) {
     atmosphere.dispose();
-    throw new Error("Missing SDK sky");
+    throw new Error('Missing SDK sky');
   }
-  const setBackdrop: StudioEnvironment["setBackdrop"] = (mode, color) => {
-    sky.visible = mode === "sky";
+  const setBackdrop: StudioEnvironment['setBackdrop'] = (mode, color) => {
+    sky.visible = mode === 'sky';
     scene.background = sky.visible ? null : (color ?? null);
     if (!sky.visible) renderer.setClearColor(0, 0);
   };
@@ -87,10 +79,8 @@ export const createViewportAtmosphere = (
 // sky fill at least as bright as the authored bounce before the grade clips shadows.
 // Three's Lambert diffuse response divides incident irradiance by pi.
 const applyStudioBounce = (group: THREE.Object3D, look: ResolvedLook): void => {
-  const fill = group.children.find(
-    (child) => child instanceof THREE.HemisphereLight,
-  );
-  if (!fill) throw new Error("Missing SDK sky fill");
+  const fill = group.children.find((child) => child instanceof THREE.HemisphereLight);
+  if (!fill) throw new Error('Missing SDK sky fill');
   const [r, g, b] = look.bounce.skyRgb;
   const scale = (Math.PI * 2 ** look.exposureEv) / fill.intensity;
   fill.color.setRGB(
@@ -149,19 +139,12 @@ export const createStudioEnvironment = (
   }
 };
 
-export const fitDirectionalShadowBounds = (
-  scene: THREE.Scene,
-  bounds: THREE.Box3,
-): void => {
+export const fitDirectionalShadowBounds = (scene: THREE.Scene, bounds: THREE.Box3): void => {
   if (bounds.isEmpty()) return;
   const target = bounds.getCenter(new THREE.Vector3());
-  const span = Math.max(
-    bounds.getSize(new THREE.Vector3()).length() * 0.85,
-    3.5,
-  );
+  const span = Math.max(bounds.getSize(new THREE.Vector3()).length() * 0.85, 3.5);
   for (const child of scene.children) {
-    if (!(child instanceof THREE.DirectionalLight && child.castShadow))
-      continue;
+    if (!(child instanceof THREE.DirectionalLight && child.castShadow)) continue;
     child.shadow.camera.left = -span;
     child.shadow.camera.right = span;
     child.shadow.camera.top = span;
@@ -171,22 +154,18 @@ export const fitDirectionalShadowBounds = (
     child.shadow.bias = -0.0005;
     child.shadow.normalBias = 0.018;
     child.shadow.camera.updateProjectionMatrix();
-    child.position
-      .copy(target)
-      .add(new THREE.Vector3(span * 0.56, span * 1.04, -span * 0.72));
+    child.position.copy(target).add(new THREE.Vector3(span * 0.56, span * 1.04, -span * 0.72));
     child.target.position.copy(target);
     child.target.updateMatrixWorld();
   }
 };
 
-const createRadialDiscTexture = (
-  stops: readonly (readonly [number, string])[],
-): THREE.Texture => {
-  const canvas = window.document.createElement("canvas");
+const createRadialDiscTexture = (stops: readonly (readonly [number, string])[]): THREE.Texture => {
+  const canvas = window.document.createElement('canvas');
   canvas.width = 128;
   canvas.height = 128;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Contact shadow canvas is unavailable.");
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Contact shadow canvas is unavailable.');
   const gradient = context.createRadialGradient(64, 64, 0, 64, 64, 64);
   for (const [offset, color] of stops) gradient.addColorStop(offset, color);
   context.fillStyle = gradient;
@@ -230,58 +209,10 @@ interface GroundContactShadow {
   readonly dispose: () => void;
 }
 
-/** Creates a subtle contact shadow receiver + optional studio floor disc beneath bounds.min.y. */
-export const createGroundContactShadow = (
-  bounds: THREE.Box3,
-  options?: { readonly studioStage?: boolean },
-): GroundContactShadow => {
-  const object = new THREE.Group();
-  object.name = "ashfoxGroundContactShadow";
-  if (bounds.isEmpty()) return { object, dispose: () => {} };
-  const center = bounds.getCenter(new THREE.Vector3());
-  const size = bounds.getSize(new THREE.Vector3());
-  const footprint = Math.max(size.x, size.z, 1.5);
-  const groundY =
-    bounds.min.y >= -0.08 && bounds.min.y <= 0.08
-      ? -0.002
-      : bounds.min.y - 0.003;
-  const disposables: { dispose: () => void }[] = [];
-
-  if (options?.studioStage) {
-    addRadialDiscMesh(
-      object,
-      disposables,
-      footprint * 1.6,
-      groundY - 0.001,
-      center.x,
-      center.z,
-      [
-        [0, "rgba(46, 54, 68, 0.55)"],
-        [0.55, "rgba(34, 41, 52, 0.24)"],
-        [1, "rgba(23, 27, 32, 0)"],
-      ],
-    );
-  }
-  addRadialDiscMesh(
-    object,
-    disposables,
-    footprint * 0.72,
-    groundY + 0.001,
-    center.x,
-    center.z,
-    [
-      [0, "rgba(5, 8, 13, 0.34)"],
-      [0.55, "rgba(5, 8, 13, 0.14)"],
-      [1, "rgba(5, 8, 13, 0)"],
-    ],
-  );
-
-  const shadowGeometry = new THREE.PlaneGeometry(
-    footprint * 3.2,
-    footprint * 3.2,
-  );
+const createShadowReceiver = (center: THREE.Vector3, groundY: number, footprint: number) => {
+  const shadowGeometry = new THREE.PlaneGeometry(footprint * 3.2, footprint * 3.2);
   const shadowMaterial = new THREE.ShadowMaterial({
-    color: "#05080d",
+    color: '#05080d',
     opacity: 0.36,
     depthWrite: false,
   });
@@ -290,8 +221,39 @@ export const createGroundContactShadow = (
   shadowMesh.position.set(center.x, groundY, center.z);
   shadowMesh.receiveShadow = true;
   shadowMesh.castShadow = false;
+  return shadowMesh;
+};
+
+/** Creates a subtle contact shadow receiver + optional studio floor disc beneath bounds.min.y. */
+export const createGroundContactShadow = (
+  bounds: THREE.Box3,
+  options?: { readonly studioStage?: boolean },
+): GroundContactShadow => {
+  const object = new THREE.Group();
+  object.name = 'ashfoxGroundContactShadow';
+  if (bounds.isEmpty()) return { object, dispose: () => {} };
+  const center = bounds.getCenter(new THREE.Vector3());
+  const size = bounds.getSize(new THREE.Vector3());
+  const footprint = Math.max(size.x, size.z, 1.5);
+  const groundY = bounds.min.y >= -0.08 && bounds.min.y <= 0.08 ? -0.002 : bounds.min.y - 0.003;
+  const disposables: { dispose: () => void }[] = [];
+
+  if (options?.studioStage) {
+    addRadialDiscMesh(object, disposables, footprint * 1.6, groundY - 0.001, center.x, center.z, [
+      [0, 'rgba(46, 54, 68, 0.55)'],
+      [0.55, 'rgba(34, 41, 52, 0.24)'],
+      [1, 'rgba(23, 27, 32, 0)'],
+    ]);
+  }
+  addRadialDiscMesh(object, disposables, footprint * 0.72, groundY + 0.001, center.x, center.z, [
+    [0, 'rgba(5, 8, 13, 0.34)'],
+    [0.55, 'rgba(5, 8, 13, 0.14)'],
+    [1, 'rgba(5, 8, 13, 0)'],
+  ]);
+
+  const shadowMesh = createShadowReceiver(center, groundY, footprint);
   object.add(shadowMesh);
-  disposables.push(shadowGeometry, shadowMaterial);
+  disposables.push(shadowMesh.geometry, shadowMesh.material);
 
   return {
     object,
