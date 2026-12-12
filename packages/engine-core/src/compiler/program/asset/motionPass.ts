@@ -34,9 +34,6 @@ import type { AssemblyContext, AssemblyState } from './assembly';
 import { compileAndEvaluateHirExpression } from './hirValues';
 import type { AssetNumberValue } from './value/contract';
 import type {
-  AssetDegreeVectorValue,
-  AssetRatioVectorValue,
-  AssetUnitVectorValue,
   TypedMotionIk,
   TypedMotionLayer,
   TypedMotionTrack,
@@ -47,10 +44,38 @@ import type {
   TypedWaveBinding,
 } from './contract';
 
-export const channelValueType = (property: AssetMotionChannel): AssetValueType => {
-  if (property === 'position') return 'vec3<unit>';
-  if (property === 'rotation') return 'vec3<degree>';
-  return 'vec3<ratio>';
+const channelTypes = {
+  position: 'vec3<unit>',
+  rotation: 'vec3<degree>',
+  scale: 'vec3<ratio>',
+} as const satisfies Record<AssetMotionChannel, TypedPoseEntry['value']['type']>;
+
+export const evaluateChannelValue = (
+  context: AssemblyContext,
+  state: AssemblyState,
+  property: AssetMotionChannel,
+  expression: ProgramExpr,
+): TypedPoseEntry['value'] | null => {
+  const expected = channelTypes[property];
+  const value = compileAndEvaluateHirExpression(
+    expression,
+    expected,
+    new Map(),
+    new Map(),
+    state.path,
+    context.issue,
+  );
+  if (value?.kind !== 'vector' || value.type !== expected) return null;
+  if (property === 'scale' && value.values.some((component) => component.value.numerator <= 0n)) {
+    context.issue(
+      state.path,
+      expression.span,
+      'asset.invalid-motion-scale',
+      'Motion scale values require strictly positive ratio components.',
+    );
+    return null;
+  }
+  return value as TypedPoseEntry['value'];
 };
 
 const toFloat = (number: AssetNumberValue): number =>
@@ -307,22 +332,10 @@ export const buildPoses = (
       if (!claimChannel(entry)) continue;
       if (!checkJointChannel(context, state, rig, entry.target, entry.property, entry.span))
         continue;
-      const val = compileAndEvaluateHirExpression(
-        entry.value,
-        channelValueType(entry.property),
-        new Map(),
-        new Map(),
-        state.path,
-        context.issue,
-      );
-      if (val?.kind === 'vector') {
+      const value = evaluateChannelValue(context, state, entry.property, entry.value);
+      if (value !== null) {
         entries.push(
-          freeze({
-            target: entry.target,
-            property: entry.property,
-            value: val as AssetUnitVectorValue | AssetDegreeVectorValue | AssetRatioVectorValue,
-            span: entry.span,
-          }),
+          freeze({ target: entry.target, property: entry.property, value, span: entry.span }),
         );
       }
     }
