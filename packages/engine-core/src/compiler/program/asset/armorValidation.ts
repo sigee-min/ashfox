@@ -79,7 +79,7 @@ const extractArmorPieceMetas = (
 
 const validateArmorMetaEntry = (
   meta: ParsedArmorPieceMeta,
-  rigsByName: ReadonlyMap<string, TypedRigContract>,
+  pendingCustom: Set<ParsedArmorPieceMeta>,
   out: AssetDiagnostic[],
 ): void => {
   if (meta.clearanceU !== undefined) {
@@ -98,18 +98,15 @@ const validateArmorMetaEntry = (
     }
     return;
   }
-  const customRig = rigsByName.get(meta.rig);
-  if (customRig === undefined) {
-    out.push(
-      armorDiagnostic(
-        meta.filePath,
-        meta.span,
-        'armor.unsupported-slot',
-        `ArmorPieceMeta references unknown rig contract "${meta.rig}" for slot "${meta.slot}".`,
-      ),
-    );
-    return;
-  }
+  pendingCustom.add(meta);
+};
+
+const validateCustomSlot = (
+  meta: ParsedArmorPieceMeta,
+  customRig: TypedRigContract,
+  out: AssetDiagnostic[],
+): void => {
+  if (meta.slot === undefined || meta.rig !== customRig.symbol.name) return;
   if (customRig.sockets[meta.slot] === undefined) {
     out.push(
       armorDiagnostic(
@@ -121,6 +118,42 @@ const validateArmorMetaEntry = (
     );
   }
 };
+
+const checkStandaloneSlots = (
+  pendingCustom: ReadonlySet<ParsedArmorPieceMeta>,
+  hir: TypedAssetHir,
+  out: AssetDiagnostic[],
+): void => {
+  if (pendingCustom.size === 0) return;
+  const unique = new Map<string, TypedRigContract | null>();
+  for (const rig of Object.values(hir.rigs)) {
+    const name = rig.symbol.name;
+    unique.set(name, unique.has(name) ? null : rig);
+  }
+  for (const meta of pendingCustom) {
+    if (meta.rig === undefined) continue;
+    const rig = unique.get(meta.rig);
+    if (rig) {
+      validateCustomSlot(meta, rig, out);
+      continue;
+    }
+    const reason = rig === null ? 'ambiguous' : 'unknown';
+    out.push(
+      armorDiagnostic(
+        meta.filePath,
+        meta.span,
+        'armor.unsupported-slot',
+        `ArmorPieceMeta references ${reason} rig contract "${meta.rig}" for slot "${meta.slot}".`,
+      ),
+    );
+  }
+};
+
+interface ArmorChecks {
+  readonly metas: readonly ParsedArmorPieceMeta[];
+  readonly pendingCustom: Set<ParsedArmorPieceMeta>;
+  readonly out: AssetDiagnostic[];
+}
 
 const matchesConnectedComponent = (
   meta: ParsedArmorPieceMeta,
@@ -147,12 +180,14 @@ const reportComponentArmorMismatches = (
   fromPort: string,
   span: SourceSpan,
   component: TypedComponent,
-  hostRigName: string,
-  metas: readonly ParsedArmorPieceMeta[],
-  out: AssetDiagnostic[],
+  hostRig: TypedRigContract,
+  checks: ArmorChecks,
 ): void => {
+  const hostRigName = hostRig.symbol.name;
+  const { metas, pendingCustom, out } = checks;
   for (const meta of metas) {
     if (!matchesConnectedComponent(meta, rootKey, instanceId, component)) continue;
+    if (pendingCustom.delete(meta)) validateCustomSlot(meta, hostRig, out);
     if (meta.rig !== undefined && meta.rig !== hostRigName) {
       out.push(
         armorDiagnostic(
@@ -180,9 +215,8 @@ const checkAssemblyConnections = (
   closure: WorkspaceCompilationClosure,
   hir: TypedAssetHir,
   asset: TypedAssetAssembly,
-  hostRigName: string,
-  metas: readonly ParsedArmorPieceMeta[],
-  out: AssetDiagnostic[],
+  hostRig: TypedRigContract,
+  checks: ArmorChecks,
 ): void => {
   const rootKey = closure.root.identity.key;
   const rootPath = closure.root.identity.path;
@@ -199,22 +233,23 @@ const checkAssemblyConnections = (
       conn.fromPort,
       conn.span,
       component,
-      hostRigName,
-      metas,
-      out,
+      hostRig,
+      checks,
     );
   }
 };
 
 const checkRootArmorMetas = (
   rootKey: string,
-  hostRigName: string,
-  metas: readonly ParsedArmorPieceMeta[],
-  out: AssetDiagnostic[],
+  hostRig: TypedRigContract,
+  checks: ArmorChecks,
 ): void => {
-  if (hostRigName === ARMOR_PIECE_RIG_NAME) return;
+  if (hostRig.symbol.name === ARMOR_PIECE_RIG_NAME) return;
+  const hostRigName = hostRig.symbol.name;
+  const { metas, pendingCustom, out } = checks;
   for (const meta of metas) {
     if (meta.fileKey !== rootKey || meta.target !== undefined) continue;
+    if (pendingCustom.delete(meta)) validateCustomSlot(meta, hostRig, out);
     if (meta.rig === undefined || meta.rig === hostRigName) continue;
     out.push(
       armorDiagnostic(
@@ -230,17 +265,15 @@ const checkRootArmorMetas = (
 const checkAssemblyArmorRigs = (
   closure: WorkspaceCompilationClosure,
   hir: TypedAssetHir,
-  metas: readonly ParsedArmorPieceMeta[],
-  out: AssetDiagnostic[],
+  checks: ArmorChecks,
 ): void => {
   const rootKey = closure.root.identity.key;
   for (const asset of Object.values(hir.assets)) {
     const skeleton = hir.skeletons[asset.skeleton.key];
     const hostRig = skeleton === undefined ? undefined : hir.rigs[skeleton.rig.key];
     if (hostRig === undefined) continue;
-    const hostRigName = hostRig.symbol.name;
-    checkRootArmorMetas(rootKey, hostRigName, metas, out);
-    checkAssemblyConnections(closure, hir, asset, hostRigName, metas, out);
+    checkRootArmorMetas(rootKey, hostRig, checks);
+    checkAssemblyConnections(closure, hir, asset, hostRig, checks);
   }
 };
 
@@ -252,9 +285,9 @@ export const checkArmorContracts = (
 ): void => {
   const metas = extractArmorPieceMetas(closure);
   if (metas.length === 0) return;
-  const rigsByName = new Map<string, TypedRigContract>(
-    Object.values(hir.rigs).map((rig) => [rig.symbol.name, rig]),
-  );
-  for (const meta of metas) validateArmorMetaEntry(meta, rigsByName, out);
-  checkAssemblyArmorRigs(closure, hir, metas, out);
+  // Root and component matches consume each custom slot once. Only unbound pieces need a name lookup.
+  const pendingCustom = new Set<ParsedArmorPieceMeta>();
+  for (const meta of metas) validateArmorMetaEntry(meta, pendingCustom, out);
+  checkAssemblyArmorRigs(closure, hir, { metas, pendingCustom, out });
+  checkStandaloneSlots(pendingCustom, hir, out);
 };
