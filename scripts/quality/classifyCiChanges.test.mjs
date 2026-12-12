@@ -214,7 +214,11 @@ assert.deepEqual(failed.result, {
   prettierAll: true,
 });
 assert.match(failed.warnings[0], /classification failed \(fatal: bad revision\); running full/);
-assert.deepEqual(quiet(() => detectCiChanges({ ...pr, baseSha: '' })).result, {
+const missingBase = quiet(() => detectCiChanges({ ...pr, baseSha: '' }));
+assert.deepEqual(missingBase.warnings, [
+  '::warning::CI change classification failed (no PR base sha); running full',
+]);
+assert.deepEqual(missingBase.result, {
   flags: ALL_CI_FLAGS,
   changedFiles: null,
   staticTasks: 'all',

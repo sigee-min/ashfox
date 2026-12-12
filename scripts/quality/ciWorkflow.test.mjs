@@ -62,7 +62,7 @@ assert.equal(classify(helper).flags.products, true);
 assert.deepEqual(classify(helper, () => ({ full: true, domains: [] })).flags, ALL_CI_FLAGS);
 assert.equal(classify(helper, () => ({ full: false, domains: ['models'] })).flags.products, true);
 assert.deepEqual(detectCiChanges({ ...pull, eventName: 'push' }).flags, ALL_CI_FLAGS);
-assert.deepEqual(detectCiChanges({ ...pull, baseSha: '' }).flags, ALL_CI_FLAGS);
+assert.ok(jobsById.get('prepare').includes('--base "${{ github.event.pull_request.base.sha }}"'));
 
 const ORACLE_DOMAINS = Object.freeze([
   'models',
