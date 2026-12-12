@@ -1,3 +1,7 @@
+import { publishReadonly } from '../../src/readonlyBuffer';
+import { emitTrimBoxes } from '../../src/compiler/structure/trim/trim';
+import type { StructureGrid } from '../../src/compiler/structure/contract';
+import type { TrimCtx, V3 } from '../../src/compiler/structure/trim/context';
 import { headerSection } from '../../src/compiler/structure/trim/header';
 import assert from 'node:assert/strict';
 import {
@@ -391,6 +395,58 @@ for (const arch of ALL_ARCHES) {
             { timber_lintel: 0.7, cornice_hood: 1, keystone_arch: 0.5 }[slot.headerStyle],
     );
   }
+}
+
+const fixture = compileOne(
+  makeBuildingSource('probe', 'rustic', 'gable', 'minecraft:stone', 'minecraft:oak_log[axis=y]'),
+).grid;
+const trimProbe = (draft: Omit<StructureGrid, 'voxels'> & { voxels: Int32Array }) => {
+  const grid = { ...draft, voxels: publishReadonly(draft.voxels) };
+  const boxes: { p: V3; from: V3; to: V3; tile: string }[] = [];
+  const t: TrimCtx = {
+    ctx: {
+      grid,
+      descriptors: grid.states.map(describeBlockState),
+      parsedStates: grid.states.map(cacheBlockState),
+      maxY: grid.size[1],
+    },
+    profile: resolveTrimProfile('medieval'),
+    emitStrut: () => 0,
+    emitBox: (p, _, spec, tile) => {
+      boxes.push({ p, from: [...spec.from], to: [...spec.to], tile });
+      return 1;
+    },
+  };
+  return { t, boxes };
+};
+const bareGrid = (size: V3, states: string[]) => {
+  const length = size[0] * size[1] * size[2];
+  return {
+    ...fixture,
+    size,
+    states: ['minecraft:air', ...states],
+    voxels: new Int32Array(length),
+    customTags: new Array<string | null>(length).fill(null),
+    rooms: [],
+    interiors: [],
+    openings: [],
+    floors: [],
+  };
+};
+{
+  const grid = bareGrid([7, 4, 1], ['minecraft:stone']);
+  for (const x of [0, 3]) {
+    grid.voxels[14 + x] = 1;
+    grid.voxels[8 + x] = 1;
+  }
+  const { t, boxes } = trimProbe({
+    ...grid,
+    floors: [{ name: 'upper', y: 2, height: 2 }],
+    openings: [{ kind: 'arch', room: 'a', wall: 'north', from: [0, 1, 0], to: [0, 1, 0] }],
+  });
+  emitTrimBoxes(t.ctx, t.emitBox, t.emitStrut, t.profile);
+  assert.ok(boxes.some((b) => b.from[1] === 9 && b.to[1] === 16 && b.p[1] === 1 && b.p[0] === 3));
+  assert.ok(!boxes.some((b) => b.from[1] === 9 && b.to[1] === 16 && b.p[1] === 1 && b.p[0] === 0));
 }
 
 const main = async (): Promise<void> => {

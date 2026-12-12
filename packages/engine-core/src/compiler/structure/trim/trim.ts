@@ -1,3 +1,4 @@
+import { isOpeningCell } from '../openingIndex';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { pushOrientedQuad, type MeshCtx, type NonFullScratch } from '../mesh/batch';
 import { computeFaceShade, SHARED_FACE_SHADE } from '../mesh/lighting';
@@ -308,7 +309,8 @@ const emitFloorBeltCourses = (t: TrimCtx, beltLevels: readonly number[]): number
 const emitCorbelCell = (t: TrimCtx, x: number, y: number, z: number): number => {
   const vy = y - 1;
   if ((x + z) % 3 !== 0 || !trimSolid(t, x, y, z) || trimVox(t, x, vy, z) > 0) return 0;
-  if (isInteriorRoomAirCell(t.ctx.grid, x, vy, z)) return 0;
+  if (isInteriorRoomAirCell(t.ctx.grid, x, vy, z) || isOpeningCell(t.ctx.grid.openings, x, vy, z))
+    return 0;
   const dir = CARDINALS.find((c) => trimSolid(t, x - OUTWARD[c][0], vy, z - OUTWARD[c][1]));
   if (!dir) return 0;
   const prof = resolveTrimProfileAt(t.ctx.grid, x, y, z, t.profile);

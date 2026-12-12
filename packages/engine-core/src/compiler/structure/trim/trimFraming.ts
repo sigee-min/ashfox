@@ -1,3 +1,4 @@
+import { isOpeningCell } from '../openingIndex';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
 import { CARDINALS, OPPOSITE } from '../gridQuery';
@@ -15,22 +16,6 @@ import {
   type V3,
 } from './trimEaves';
 import { resolveRoomTrimProfile, type TrimProfile } from './trimProfile';
-
-const isOpeningCell = (
-  openings: readonly StructureOpeningMeta[],
-  x: number,
-  y: number,
-  z: number,
-): boolean =>
-  openings.some(
-    (op) =>
-      x >= op.from[0] &&
-      x <= op.to[0] &&
-      y >= op.from[1] &&
-      y <= op.to[1] &&
-      z >= op.from[2] &&
-      z <= op.to[2],
-  );
 
 const isExposedWall = (
   t: TrimCtx,
