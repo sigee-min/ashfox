@@ -1,6 +1,6 @@
 import { add3, cross3, dot3, length3, mul3, normalize3, scale3, sub3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
-import type { ClipSpec, FootLockWindow, IkLimbSpec, Quat, RigJoint } from './contract';
+import type { ClipSpec, FootLockWindow, IkLimbSpec, Quat } from './contract';
 import type { LimbConstraint } from './layers';
 import {
   clampCos,
@@ -358,18 +358,11 @@ const solveLimbLocalRotations = (
   return solveNonUniformUpperLimb(geo, sample, deltaLocal, poleLocal, upperLocalVec, lowerVec);
 };
 
-/** The limb's end joint: its declared end effector, else the lower joint's only child. */
-const resolveEndJoint = (rigIndex: RigJointIndex, limb: IkLimbSpec): RigJoint | undefined => {
-  if (limb.endEffectorId) return rigIndex.byId.get(limb.endEffectorId);
-  const children = rigIndex.childrenByParent.get(limb.chain[1]);
-  return children?.length === 1 ? children[0] : undefined;
-};
-
 /** Resolve the limb's joints; segment lengths and axes are measured per sampled pose. */
 const resolveLimbJoints = (rigIndex: RigJointIndex, limb: IkLimbSpec) => {
   const upperJoint = rigIndex.byId.get(limb.chain[0]);
   const lowerJoint = rigIndex.byId.get(limb.chain[1]);
-  const endJoint = resolveEndJoint(rigIndex, limb);
+  const endJoint = rigIndex.byId.get(limb.endEffectorId);
   if (!upperJoint || !lowerJoint || !endJoint) return null;
   if (length3(lowerJoint.restPosition) <= EPS || length3(endJoint.restPosition) <= EPS) return null;
   return { upperJoint, lowerJoint, endJoint };

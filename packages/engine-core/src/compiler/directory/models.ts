@@ -1,10 +1,10 @@
 import type { ResolvedCamera } from '../../../../../library/sdk/spec/camera';
 import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
-import { createCameraResolver, type CameraResolver } from '../camera/resolve';
+import type { CameraResolver } from '../camera/resolve';
+import { CAMERA_PATH, type DirectoryResources } from './resources';
 import { attachPreviewCameras, resolveCameraViews } from '../camera/views';
 import { createLookDesignReader } from '../look/design';
 import { resolveLook } from '../look/resolve';
-import { CAMERA_STD_MODULE, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import {
   validateAssetDeclarations,
@@ -465,7 +465,7 @@ export const compileModels = (
   files: readonly DirectoryFile[],
   filesByPath: Files,
   output: ModelCompileOutput,
-  cache?: DirectoryWorkspaceCache,
+  { cache, cameraFor }: DirectoryResources,
 ): ModelCompileFailure | null => {
   if (!output.modelEntries.length) {
     const orphan = files.some(
@@ -487,13 +487,6 @@ export const compileModels = (
   if (!sealed.ok) return mapModelDiagnostics(sealed.diagnostics);
   const checked = compileWorkspaceCandidate(sealed.value, {}, true);
   if (!checked.ok) return mapModelDiagnostics(checked.diagnostics);
-  const cameraPath = virtualLibraryLogicalPath(CAMERA_STD_MODULE);
-  const cameraSource = checked.workspace.files.find((file) => file.path === cameraPath)?.source;
-  return pushModelProducts(
-    checked,
-    expanded,
-    moduleAliases,
-    output,
-    createCameraResolver(cameraSource),
-  );
+  const source = checked.workspace.files.find((file) => file.path === CAMERA_PATH)?.source;
+  return pushModelProducts(checked, expanded, moduleAliases, output, cameraFor(source));
 };

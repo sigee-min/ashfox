@@ -25,7 +25,7 @@ import { compileAndEvaluateHirExpression } from './hirValues';
 import type { AssetValue } from './value/contract';
 import type { TypedRigContract } from './contract';
 import {
-  checkGaitAnchors,
+  checkGaitAnchor,
   checkJointChannel,
   checkTimeWindow,
   resolveGaitMapping,
@@ -342,11 +342,11 @@ const GAIT_SCALARS: ReadonlyArray<readonly [string, string, readonly AssetValueT
   ['arm_swing', 'armSwing', ['degree', 'ratio']],
 ];
 
-const GAIT_STRINGS: ReadonlyArray<readonly [string, string]> = [
-  ['footstep_sound', 'footstepSound'],
-  ['left_foot_anchor', 'leftFootAnchor'],
-  ['right_foot_anchor', 'rightFootAnchor'],
-];
+const GAIT_STRINGS = [
+  ['footstep_sound', 'footstepSound', null],
+  ['left_foot_anchor', 'leftFootAnchor', 'left'],
+  ['right_foot_anchor', 'rightFootAnchor', 'right'],
+] as const;
 
 const GAIT_PROPS: readonly string[] = [
   ...GAIT_SCALARS.map(([name]) => name),
@@ -355,19 +355,44 @@ const GAIT_PROPS: readonly string[] = [
   ...GAIT_FOOT_ROLES,
 ];
 
+const readGaitText = (
+  context: AssemblyContext,
+  state: AssemblyState,
+  prop: AssetPropertyDecl,
+): string | null => {
+  const { value } = prop;
+  if (value.kind === 'string' || (value.kind === 'name' && value.value !== 'none')) {
+    return value.value;
+  }
+  context.issue(
+    state.path,
+    prop.span,
+    'asset.invalid-property',
+    `Gait ${prop.name} requires a name or string. Only joint and limb roles support none.`,
+  );
+  return null;
+};
+
 const readGaitFields = (
   context: AssemblyContext,
   state: AssemblyState,
-  map: Map<string, AssetPropertyDecl>,
+  map: ReadonlyMap<string, AssetPropertyDecl>,
+  rig: TypedRigContract,
+  gait: NonNullable<AssetMotionLayerDecl['gait']>,
 ): Record<string, string | number> => {
   const fields: Record<string, string | number> = {};
   for (const [propKey, outKey, types] of GAIT_SCALARS) {
     const val = evalOptional(context, state, map.get(propKey), types);
     if (val !== undefined) fields[outKey] = val;
   }
-  for (const [propKey, outKey] of GAIT_STRINGS) {
-    const val = map.get(propKey)?.value;
-    if (val?.kind === 'name' || val?.kind === 'string') fields[outKey] = val.value;
+  for (const [propKey, outKey, side] of GAIT_STRINGS) {
+    const prop = map.get(propKey);
+    const text = prop === undefined ? undefined : readGaitText(context, state, prop);
+    if (text === null) continue;
+    if (text !== undefined) fields[outKey] = text;
+    if (side !== null && (prop || gait.kind !== 'avian_glide')) {
+      checkGaitAnchor(context, state, rig, side, text, prop?.span ?? gait.span);
+    }
   }
   return fields;
 };
@@ -398,14 +423,7 @@ export const buildGaitSpec = (
   }
   const map = new Map(gait.properties.map((p) => [p.name, p]));
   const mapping = resolveGaitMapping(context, state, rig, map, gait.span);
-  const fields = readGaitFields(context, state, map);
-  if (gait.kind !== 'avian_glide') {
-    const anchors = {
-      ...(typeof fields.leftFootAnchor === 'string' ? { left: fields.leftFootAnchor } : {}),
-      ...(typeof fields.rightFootAnchor === 'string' ? { right: fields.rightFootAnchor } : {}),
-    };
-    checkGaitAnchors(context, state, rig, anchors, gait.span);
-  }
+  const fields = readGaitFields(context, state, map, rig, gait);
   return freeze({
     kind: gait.kind as GaitKind,
     ...fields,

@@ -130,3 +130,46 @@ const badPreset = compileSingle(
   buildModel('fur', false).replace('ramp(#c46234, warm)', 'ramp(#c46234, bogus)'),
 );
 assert.equal(badPreset.ok, false);
+
+// Exact source bounds must be checked before conversion or PBR quantization.
+const compileRatio = (setting: string) =>
+  compileSingle(buildModel('none', false).replace('fill = coat;', `fill = coat; ${setting}`));
+
+const unitOverflow = '1.0000000000000001';
+const variationOverflow = '0.30000000000000001';
+for (const [setting, limit, overflow, code] of [
+  ['pattern edge { strength = VALUE; }', '1', unitOverflow, 'invalid-ratio'],
+  [
+    'pattern gradient { from = coat; to = oak; axis = u; soft = VALUE; }',
+    '1',
+    unitOverflow,
+    'invalid-ratio',
+  ],
+  ['pattern ao { strength = VALUE; radius = 2u; }', '1', unitOverflow, 'invalid-ratio'],
+  [
+    'pattern blotch { paint = oak; scale = (1px, 1px, 1px); density = VALUE; phase = 2; }',
+    '1',
+    unitOverflow,
+    'invalid-pattern',
+  ],
+  ['roughness = VALUE;', '1', unitOverflow, 'invalid-pbr'],
+  ['metallic = VALUE;', '1', unitOverflow, 'invalid-pbr'],
+  ['normal_strength = VALUE;', '1', unitOverflow, 'invalid-pbr'],
+  ['edge_wear = VALUE;', '1', unitOverflow, 'invalid-pbr'],
+  ['roughness_variation = VALUE;', '0.3', variationOverflow, 'invalid-pbr'],
+] as const) {
+  assert.equal(Number(overflow), Number(limit));
+  for (const value of ['0', limit]) {
+    const valid = compileRatio(setting.replace('VALUE', value));
+    assert.ok(valid.ok, valid.ok ? '' : JSON.stringify(valid.diagnostics));
+  }
+  for (const value of [overflow, '-0.0000000000000001']) {
+    const source = setting.replace('VALUE', value);
+    const invalid = compileRatio(source);
+    assert.ok(!invalid.ok, source);
+    assert.ok(
+      invalid.diagnostics.some((d) => d.code === `asset.texture.${code}`),
+      JSON.stringify(invalid.diagnostics),
+    );
+  }
+}

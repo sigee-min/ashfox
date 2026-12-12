@@ -20,25 +20,55 @@ export interface NativeSourceMetadata {
   readonly variantIds?: readonly string[];
 }
 
-const parseAnyModule = (source: string, file: string): NativeSourceMetadata | null => {
-  for (const attempt of [
-    () => parseSpriteSource(source, file),
-    () => parseStructureSource(source, file),
-    () => parseSoundUnit(source, file),
-    () => parseVfxSource(source, file),
-  ]) {
+type Parser<T> = (source: string, file: string) => T;
+
+export interface NativeSourceCache {
+  readonly topKinds: Map<string, string | undefined>;
+  readonly assetUnits: Map<string, ReturnType<typeof parseAssetSource>>;
+  readonly soundUnits: Map<string, ReturnType<typeof parseSoundUnit>>;
+  readonly spriteUnits: Map<string, ReturnType<typeof parseSpriteSource>>;
+  readonly structureUnits: Map<string, ReturnType<typeof parseStructureSource>>;
+  readonly vfxUnits: Map<string, ReturnType<typeof parseVfxSource>>;
+  readonly worldUnits: Map<string, ReturnType<typeof parseWorldSource>>;
+  readonly readUnit: <T extends object>(
+    units: Map<string, T> | undefined,
+    parse: Parser<T>,
+    source: string,
+    file: string,
+  ) => T;
+}
+
+interface SourceInput {
+  readonly source: string;
+  readonly file: string;
+  readonly cache?: NativeSourceCache;
+}
+
+const read = <T extends object>(
+  { source, file, cache }: SourceInput,
+  parse: Parser<T>,
+  units: Map<string, T> | undefined,
+): T => (cache ? cache.readUnit(units, parse, source, file) : parse(source, file));
+
+const sprite = (input: SourceInput) => read(input, parseSpriteSource, input.cache?.spriteUnits);
+const structure = (input: SourceInput) =>
+  read(input, parseStructureSource, input.cache?.structureUnits);
+const sound = (input: SourceInput) => read(input, parseSoundUnit, input.cache?.soundUnits);
+const vfx = (input: SourceInput) => read(input, parseVfxSource, input.cache?.vfxUnits);
+
+const moduleReaders = [sprite, structure, sound, vfx] as const;
+
+const parseAnyModule = (input: SourceInput): NativeSourceMetadata | null => {
+  for (const attempt of moduleReaders) {
+    let unit;
     try {
-      const unit = attempt();
-      if (unit.kind === 'module') {
-        return Object.freeze({
-          kind: 'module',
-          id: unit.id,
-          imports: Object.freeze(unit.imports.map((i) => i.path)),
-          outputs: Object.freeze([]),
-        });
-      }
+      unit = attempt(input);
     } catch {
-      // Try next grammar variant for module headers.
+      // A module header alone does not identify its grammar.
+      continue;
+    }
+    if (unit.kind === 'module') {
+      return freezeMeta('module', { id: unit.id, imports: unit.imports, outputs: [] });
     }
   }
   return null;
@@ -54,28 +84,24 @@ const freezeMeta = (kind: NativeSourceMetadata['kind'], unit: UnitWithMeta): Nat
   Object.freeze({
     kind,
     id: unit.id,
-    imports: Object.freeze([
-      ...(unit.imports?.map((i) => i.path) ?? []),
-      ...(kind === 'world' ? [] : implicitStdModules(kind)),
-    ]),
+    imports: Object.freeze(unit.imports?.map((i) => i.path) ?? []),
     outputs: Object.freeze([...unit.outputs]) as NativeSourceMetadata['outputs'],
   });
 
 const inspectFixedKind = (
   kind: string | undefined,
-  source: string,
-  file: string,
+  input: SourceInput,
 ): NativeSourceMetadata | null => {
   if (kind === 'sound') {
-    const sound = parseSoundUnit(source, file);
-    if (sound.kind !== 'sound') throw new Error(`${file}: expected sound declaration`);
-    return freezeMeta('sound', sound);
+    const unit = sound(input);
+    if (unit.kind !== 'sound') throw new Error(`${input.file}: expected sound declaration`);
+    return freezeMeta('sound', unit);
   }
-  if (kind === 'sprite') return freezeMeta('sprite', parseSpriteSource(source, file));
-  if (kind === 'structure') return freezeMeta('structure', parseStructureSource(source, file));
-  if (kind === 'vfx') return freezeMeta('vfx', parseVfxSource(source, file));
+  if (kind === 'sprite') return freezeMeta('sprite', sprite(input));
+  if (kind === 'structure') return freezeMeta('structure', structure(input));
+  if (kind === 'vfx') return freezeMeta('vfx', vfx(input));
   if (kind === 'world') {
-    const world = parseWorldSource(source, file);
+    const world = read(input, parseWorldSource, input.cache?.worldUnits);
     return freezeMeta('world', {
       id: world.id,
       imports: worldSourceImports(world),
@@ -85,7 +111,7 @@ const inspectFixedKind = (
   return null;
 };
 
-export const withModelVariants = (
+const withModelVariants = (
   base: NativeSourceMetadata,
   unit: AssetSourceUnit,
 ): NativeSourceMetadata => {
@@ -96,13 +122,20 @@ export const withModelVariants = (
   return Object.freeze({ ...base, variantIds });
 };
 
-/** Parser-owned source discovery for hosts; never scan import text with regexes. */
-export const inspectNativeSource = (source: string, file: string): NativeSourceMetadata => {
+// World imports already include the world presets in both projections.
+export const inspectLayoutSource = (
+  source: string,
+  file: string,
+  cache?: NativeSourceCache,
+): NativeSourceMetadata => {
   assertWellFormedSourceText(source);
   const kind = lexProgramSource(source).tokens[2]?.value;
-  const fixed = inspectFixedKind(kind, source, file);
+  cache?.topKinds.set(file, kind);
+  const input = { source, file, cache };
+  const fixed = inspectFixedKind(kind, input);
   if (fixed) return fixed;
   const model = parseAssetSource(source, file);
+  cache?.assetUnits.set(file, model);
   if (model.unit && !model.diagnostics.length) {
     const base = freezeMeta(model.unit.kind === 'asset' ? 'model' : 'module', {
       id: model.unit.id,
@@ -111,9 +144,16 @@ export const inspectNativeSource = (source: string, file: string): NativeSourceM
     });
     return withModelVariants(base, model.unit);
   }
-  if (kind === 'module') {
-    const mod = parseAnyModule(source, file);
-    if (mod) return mod;
-  }
+  const mod = kind === 'module' ? parseAnyModule(input) : null;
+  if (mod) return mod;
   throw parseFailureError(file, model.diagnostics);
+};
+
+/** Project discovery also follows implicit standard-library dependencies. */
+export const inspectNativeSource = (source: string, file: string): NativeSourceMetadata => {
+  const meta = inspectLayoutSource(source, file);
+  if (meta.kind === 'world') return meta;
+  const implicit = implicitStdModules(meta.kind);
+  if (!implicit.length) return meta;
+  return Object.freeze({ ...meta, imports: Object.freeze([...meta.imports, ...implicit]) });
 };

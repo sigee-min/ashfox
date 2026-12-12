@@ -15,6 +15,7 @@ import type { DirectoryEntry } from './checks';
 import { buildModuleAliasMap, collectHookModuleClosure } from './hooks';
 import { inspectCachedSource } from './layout';
 import { compileModels, type ModelCompileProduct } from './models';
+import type { DirectoryResources } from './resources';
 import type { EntryOutput, NonWorldDirectoryProduct } from './registry';
 import type { WorldDirectoryProduct } from './world';
 
@@ -154,7 +155,7 @@ const compileSelectedPropModules = (
   modules: ReadonlyMap<string, PropModule>,
   selections: readonly SelectedPaths[],
   products: ModelCompileProduct[],
-  cache?: DirectoryWorkspaceCache,
+  resources: DirectoryResources,
 ): ReturnType<typeof compileModels> => {
   const paths = new Set(selections.flatMap((selected) => [...selected.values()]));
   const moduleAliases = buildModuleAliasMap(config);
@@ -175,7 +176,7 @@ const compileSelectedPropModules = (
         structureCustomPaths: new Set(),
         modelEntries: [mod],
       },
-      cache,
+      resources,
     );
     if (failure) return failure;
   }
@@ -187,14 +188,19 @@ export const compileDirectoryModels = (
   files: readonly DirectoryFile[],
   filesByPath: ReadonlyMap<string, DirectoryFile>,
   output: EntryOutput<NonWorldDirectoryProduct | WorldDirectoryProduct>,
-  cache?: DirectoryWorkspaceCache,
+  resources: DirectoryResources,
 ): ReturnType<typeof compileModels> => {
   const worlds = output.products.flatMap((product, index) =>
     product.kind === 'world' ? [{ product, index }] : [],
   );
-  if (worlds.length === 0) return compileModels(config, files, filesByPath, output, cache);
+  if (worlds.length === 0) return compileModels(config, files, filesByPath, output, resources);
 
-  const { providers, modules } = indexPropSources(config, filesByPath, output.modelEntries, cache);
+  const { providers, modules } = indexPropSources(
+    config,
+    filesByPath,
+    output.modelEntries,
+    resources.cache,
+  );
   const selections = worlds.map(({ product }) =>
     resolveWorldPropPaths(product, product.sourcePath, providers),
   );
@@ -209,7 +215,7 @@ export const compileDirectoryModels = (
     files,
     filesByPath,
     { ...output, nonModelPaths: new Set([...output.nonModelPaths, ...privatePaths]) },
-    cache,
+    resources,
   );
   if (failure) return failure;
   const products = output.products.filter((product) => product.kind === 'model');
@@ -219,7 +225,7 @@ export const compileDirectoryModels = (
     modules,
     selections,
     products,
-    cache,
+    resources,
   );
   if (propFailure) return propFailure;
   const compiled = indexCompiledModels(products);
@@ -236,11 +242,19 @@ export const attachSingleWorldPropModels = (
   filesByPath: ReadonlyMap<string, DirectoryFile>,
   sourcePath: string,
   target: WorldModelTarget,
+  resources: DirectoryResources,
 ): WorldProduct => {
   const { providers, modules } = indexPropSources(config, filesByPath);
   const selection = resolveWorldPropPaths(target, sourcePath, providers);
   const products: ModelCompileProduct[] = [];
-  const failure = compileSelectedPropModules(config, filesByPath, modules, [selection], products);
+  const failure = compileSelectedPropModules(
+    config,
+    filesByPath,
+    modules,
+    [selection],
+    products,
+    resources,
+  );
   if (failure) throw new SourceFailureError(failure.diagnostics);
   return bindWorldPropModels(target.world, selection, indexCompiledModels(products));
 };

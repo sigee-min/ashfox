@@ -156,7 +156,7 @@ const buildIkLimbSpec = (
 ) => ({
   id: ik.id,
   chain: ik.chain,
-  ...(ik.endEffector ? { endEffectorId: ik.endEffector } : {}),
+  endEffectorId: ik.endEffector,
   pole: ik.pole,
   ...(ik.ground !== null ? { ground: ik.ground } : {}),
   ...(ik.mirror ? { mirror: ik.mirror } : {}),

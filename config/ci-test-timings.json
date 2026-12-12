@@ -9,6 +9,7 @@
       "packages/engine-core/tests/animation/deathpinstep.test.ts": 69,
       "packages/engine-core/tests/animation/edgehold.test.ts": 1891,
       "packages/engine-core/tests/animation/ik2bone.test.ts": 16720,
+      "packages/engine-core/tests/animation/ikchain.test.ts": 450,
       "packages/engine-core/tests/animation/iklock.test.ts": 173,
       "packages/engine-core/tests/animation/pipeline.test.ts": 575,
       "packages/engine-core/tests/animation/preview.test.ts": 12,
@@ -21,6 +22,7 @@
       "packages/engine-core/tests/animation/solvers.test.ts": 113,
       "packages/engine-core/tests/animation/stepbake.test.ts": 300,
       "packages/engine-core/tests/animation/steptransition.test.ts": 250,
+      "packages/engine-core/tests/animation/waveargs.test.ts": 150,
       "packages/engine-core/tests/audit/adversarial.test.ts": 1589,
       "packages/engine-core/tests/audit/anatomypbrgates.test.ts": 579,
       "packages/engine-core/tests/audit/anatomypolicy.test.ts": 486,
@@ -172,12 +174,14 @@
       "packages/engine-core/tests/program/asset/primpivot.test.ts": 327,
       "packages/engine-core/tests/program/asset/relations.test.ts": 10,
       "packages/engine-core/tests/program/asset/singleentries.test.ts": 6,
+      "packages/engine-core/tests/program/asset/socketindex.test.ts": 500,
       "packages/engine-core/tests/program/asset/style.test.ts": 23,
       "packages/engine-core/tests/program/asset/texcraft.test.ts": 145,
       "packages/engine-core/tests/program/asset/texture.test.ts": 23,
       "packages/engine-core/tests/program/asset/texturebinddiag.test.ts": 37,
       "packages/engine-core/tests/program/asset/texturebinding.test.ts": 22,
       "packages/engine-core/tests/program/asset/texturechart.test.ts": 49,
+      "packages/engine-core/tests/program/asset/traversal.test.ts": 10,
       "packages/engine-core/tests/program/asset/value.test.ts": 78,
       "packages/engine-core/tests/program/atlasbleed.test.ts": 69,
       "packages/engine-core/tests/program/atlasdemote.test.ts": 1396,
@@ -707,7 +711,8 @@
       "apps/cli/tests/integration/worldweatherwet.test.ts": 45003
     },
     "quality": {
-      "scripts/quality/domainEntries.test.js": 32000
+      "scripts/quality/domainEntries.test.js": 32000,
+      "scripts/quality/vocabulary.test.js": 200
     },
     "preview": {
       "scripts/preview/prPreviewGate.test.mjs": 34,

@@ -84,31 +84,50 @@ export const buildRigChains = (
   return freeze(chains);
 };
 
+// Keep only unambiguous children. A second child permanently rules out inference.
+const indexOnlyChildren = (
+  joints: TypedRigContract['joints'],
+): ReadonlyMap<string, string | null> => {
+  const children = new Map<string, string | null>();
+  for (const { id, parent } of Object.values(joints)) {
+    if (parent !== null) children.set(parent, children.has(parent) ? null : id);
+  }
+  return children;
+};
+
 const buildOneIkLimb = (
   context: AssemblyContext,
   state: AssemblyState,
   ik: AssetRigContractDecl['ikLimbs'][number],
   joints: TypedRigContract['joints'],
+  onlyChildren: ReadonlyMap<string, string | null>,
 ): TypedRigIkLimb | null => {
   const upper = ik.chain[0].segments[0] ?? '';
   const lower = ik.chain[1].segments[0] ?? '';
-  if (joints[upper] === undefined || joints[lower] === undefined) {
+  if (upper === lower || !joints[upper] || joints[lower]?.parent !== upper) {
     context.issue(
       state.path,
       ik.span,
       'asset.missing-ik-joint',
-      `IK limb "${ik.id}" must reference two local joints.`,
+      `IK limb "${ik.id}" requires "${lower}" to be a direct child of "${upper}".`,
     );
     return null;
   }
-  const endEffector = ik.endEffector?.segments[0] ?? null;
-  if (endEffector !== null && joints[endEffector] === undefined) {
+  const endEffector =
+    ik.endEffector === null ? onlyChildren.get(lower) : ik.endEffector.segments[0];
+  if (
+    !endEffector ||
+    endEffector === upper ||
+    endEffector === lower ||
+    joints[endEffector]?.parent !== lower
+  ) {
     context.issue(
       state.path,
-      ik.endEffector!.span,
+      ik.span,
       'asset.missing-ik-joint',
-      `IK limb "${ik.id}" end_effector "${endEffector}" missing.`,
+      `IK limb "${ik.id}" requires a distinct end_effector directly under "${lower}". Specify it unless that joint has exactly one child.`,
     );
+    return null;
   }
   return freeze({
     id: ik.id,
@@ -130,6 +149,8 @@ export const buildRigIkLimbs = (
   joints: TypedRigContract['joints'],
 ): Readonly<Record<string, TypedRigIkLimb>> => {
   const limbs = nullRecord<TypedRigIkLimb>();
+  if (!declaration.ikLimbs.length) return freeze(limbs);
+  const onlyChildren = indexOnlyChildren(joints);
   for (const ik of declaration.ikLimbs) {
     if (limbs[ik.id] !== undefined) {
       context.issue(
@@ -139,7 +160,7 @@ export const buildRigIkLimbs = (
         `Rig ik_limb "${ik.id}" is declared more than once.`,
       );
     }
-    const limb = buildOneIkLimb(context, state, ik, joints);
+    const limb = buildOneIkLimb(context, state, ik, joints, onlyChildren);
     if (limb) limbs[ik.id] = limb;
   }
   return freeze(limbs);

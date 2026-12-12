@@ -16,7 +16,7 @@ import {
   type CollectedUsage,
   type Location,
 } from './texture/usage';
-import { materializeAssetTexturePlan } from './texturePlan';
+import { layoutAssetTexture, textureOperations, type SurfaceLayout } from './texturePlan';
 
 type AssetTextureBindingResult =
   | Readonly<{
@@ -62,15 +62,13 @@ const assetLocation = (hir: TypedAssetHir, ir: InstantiatedAssetIr): Location =>
   throw new Error('Texture lowering requires a validated asset source span.');
 };
 
-const selectBinding = (
+const registerSurface = (
   binding: InstantiatedSurfaceBinding,
-  hir: TypedAssetHir,
-  usageBySurface: ReadonlyMap<string, readonly CollectedUsage[]>,
+  location: Location,
   selected: Set<string>,
   diagnostics: AssetDiagnostic[],
   seen: Set<string>,
-): SelectedSurface | null => {
-  const location: Location = { path: pathForBinding(hir, binding), span: binding.span };
+): string | null => {
   const key = binding.surface?.key;
   if (typeof key !== 'string' || key.length === 0) {
     addIssue(
@@ -93,6 +91,23 @@ const selectBinding = (
     return null;
   }
   selected.add(key);
+  return key;
+};
+
+const selectBinding = (
+  binding: InstantiatedSurfaceBinding,
+  hir: TypedAssetHir,
+  usageBySurface: ReadonlyMap<string, readonly CollectedUsage[]>,
+  selected: Set<string>,
+  diagnostics: AssetDiagnostic[],
+  seen: Set<string>,
+): SelectedSurface | null => {
+  const location: Location = {
+    path: pathForBinding(hir, binding),
+    span: binding.span,
+  };
+  const key = registerSurface(binding, location, selected, diagnostics, seen);
+  if (key === null) return null;
   const surface = hir.surfaces[key];
   const contract = surface === undefined ? undefined : hir.surfaceContracts[surface.contract.key];
   if (surface === undefined) {
@@ -116,7 +131,12 @@ const selectBinding = (
     return null;
   }
   const surfaceUsages = usageBySurface.get(key) ?? [];
-  return { binding, surface, contract, path: pathForSurface(hir, surface, surfaceUsages) };
+  return {
+    binding,
+    surface,
+    contract,
+    path: pathForSurface(hir, surface, surfaceUsages),
+  };
 };
 
 const selectedSurfaces = (
@@ -153,82 +173,84 @@ const selectedSurfaces = (
 };
 
 const sameDeclaredAtlas = (
-  left: readonly [number, number] | null | undefined,
-  right: readonly [number, number] | null | undefined,
+  left: readonly [number, number] | null,
+  right: readonly [number, number] | null,
 ): boolean => {
   if (!left && !right) return true;
   if (!left || !right) return false;
   return left[0] === right[0] && left[1] === right[1];
 };
 
-const materializeOneSurface = (
-  item: SelectedSurface,
+interface LayoutEntry {
+  readonly item: SelectedSurface;
+  readonly layout: SurfaceLayout;
+}
+
+const sharedAtlas = (entries: readonly LayoutEntry[]): readonly [number, number] | null => {
+  if (entries.length < 2) return null;
+  const declared = entries[0]!.layout.declaredAtlas;
+  let width = 0;
+  let height = 0;
+  for (const { layout } of entries) {
+    if (!layout.autoPacked || !sameDeclaredAtlas(layout.declaredAtlas, declared)) return null;
+    width = Math.max(width, layout.width);
+    height = Math.max(height, layout.height);
+  }
+  return [width, height];
+};
+
+const layoutSelectedSurfaces = (
+  selected: readonly SelectedSurface[],
   bySurface: ReadonlyMap<string, readonly CollectedUsage[]>,
   scene: TextureSceneContext,
   diagnostics: AssetDiagnostic[],
   seen: Set<string>,
-  targetAtlas?: readonly [number, number],
-): AssetTexturePlan | null => {
-  const surfaceUsages = [...(bySurface.get(item.surface.symbol.key) ?? [])]
-    .sort(compareUsage)
-    .map((entry) => entry.usage);
-  const before = diagnostics.length;
-  const plan = materializeAssetTexturePlan(
-    item.surface,
-    item.contract,
-    surfaceUsages,
-    item.path,
-    (path, span, code, message, hint) =>
-      addIssue(diagnostics, seen, { path, span }, code, message, hint),
-    scene,
-    targetAtlas,
-  );
-  if (plan === null && diagnostics.length === before) {
-    addIssue(
-      diagnostics,
-      seen,
-      { path: item.path, span: item.binding.span },
-      'asset.texture.materialization',
-      'Selected surface texture could not be materialized.',
+): readonly LayoutEntry[] => {
+  const entries: LayoutEntry[] = [];
+  for (const item of selected) {
+    if (diagnostics.length >= MAX_DIAGNOSTICS) break;
+    const surfaceUsages = [...(bySurface.get(item.surface.symbol.key) ?? [])]
+      .sort(compareUsage)
+      .map((entry) => entry.usage);
+    const before = diagnostics.length;
+    const layout = layoutAssetTexture(
+      item.surface,
+      item.contract,
+      surfaceUsages,
+      item.path,
+      (path, span, code, message, hint) =>
+        addIssue(diagnostics, seen, { path, span }, code, message, hint),
+      scene,
     );
+
+    if (layout !== null) entries.push({ item, layout });
+    else if (diagnostics.length === before) reportFailure(item, diagnostics, seen);
   }
-  return plan;
+  return entries;
 };
 
-const harmonizeSurfacePlans = (
-  entries: { readonly item: SelectedSurface; plan: AssetTexturePlan }[],
+const materializeSelectedSurfaces = (
+  selected: readonly SelectedSurface[],
   bySurface: ReadonlyMap<string, readonly CollectedUsage[]>,
   scene: TextureSceneContext,
   diagnostics: AssetDiagnostic[],
   seen: Set<string>,
-): void => {
-  if (entries.length < 2) return;
-  const firstDeclared = entries[0]!.plan.declaredAtlas;
-  const allCompatible = entries.every(
-    ({ plan }) => plan.autoPacked === true && sameDeclaredAtlas(plan.declaredAtlas, firstDeclared),
-  );
-  if (!allCompatible) return;
-  const maxW = Math.max(...entries.map(({ plan }) => plan.texture.width));
-  const maxH = Math.max(...entries.map(({ plan }) => plan.texture.height));
-  const target: readonly [number, number] = [maxW, maxH];
-  for (const entry of entries) {
-    if (entry.plan.texture.width === maxW && entry.plan.texture.height === maxH) continue;
-    const repacked = materializeOneSurface(entry.item, bySurface, scene, diagnostics, seen, target);
-    if (repacked !== null) entry.plan = repacked;
-  }
-};
-
-const collectConsistentPlans = (
-  entries: readonly Readonly<{ readonly item: SelectedSurface; readonly plan: AssetTexturePlan }>[],
-  diagnostics: AssetDiagnostic[],
-  seen: Set<string>,
+  operations: typeof textureOperations,
 ): Readonly<{
   readonly plans: readonly AssetTexturePlan[];
   readonly resolution: readonly [number, number] | null;
 }> => {
+  const entries = layoutSelectedSurfaces(selected, bySurface, scene, diagnostics, seen);
+  const target = sharedAtlas(entries);
   const plans: AssetTexturePlan[] = [];
   let resolution: readonly [number, number] | null = null;
-  for (const { item, plan } of entries) {
+  for (const { item, layout } of entries) {
+    const before = diagnostics.length;
+    const plan = layout.materialize(target, operations);
+    if (plan === null) {
+      if (diagnostics.length === before) reportFailure(item, diagnostics, seen);
+      continue;
+    }
     if (resolution === null) resolution = freeze([plan.texture.width, plan.texture.height]);
     else if (resolution[0] !== plan.texture.width || resolution[1] !== plan.texture.height) {
       addIssue(
@@ -245,30 +267,25 @@ const collectConsistentPlans = (
   return { plans, resolution };
 };
 
-const materializeSelectedSurfaces = (
-  selected: readonly SelectedSurface[],
-  bySurface: ReadonlyMap<string, readonly CollectedUsage[]>,
-  scene: TextureSceneContext,
+const reportFailure = (
+  item: SelectedSurface,
   diagnostics: AssetDiagnostic[],
   seen: Set<string>,
-): Readonly<{
-  readonly plans: readonly AssetTexturePlan[];
-  readonly resolution: readonly [number, number] | null;
-}> => {
-  const raw: { readonly item: SelectedSurface; plan: AssetTexturePlan }[] = [];
-  for (const item of selected) {
-    if (diagnostics.length >= MAX_DIAGNOSTICS) break;
-    const plan = materializeOneSurface(item, bySurface, scene, diagnostics, seen);
-    if (plan !== null) raw.push({ item, plan });
-  }
-  harmonizeSurfacePlans(raw, bySurface, scene, diagnostics, seen);
-  return collectConsistentPlans(raw, diagnostics, seen);
+): void => {
+  addIssue(
+    diagnostics,
+    seen,
+    { path: item.path, span: item.binding.span },
+    'asset.texture.materialization',
+    'Selected surface texture could not be materialized.',
+  );
 };
 
 /** Collect exact geometry chart usages and materialize every selected surface. */
 export const lowerAssetTextures = (
   hir: TypedAssetHir,
   ir: InstantiatedAssetIr,
+  operations = textureOperations,
 ): AssetTextureBindingResult => {
   const diagnostics: AssetDiagnostic[] = [];
   const seen = new Set<string>();
@@ -276,7 +293,10 @@ export const lowerAssetTextures = (
   // A usage dropped for invalid geometry would cascade into false chart verdicts
   // (unused chart, size mismatch); report the geometry cause alone.
   if (diagnostics.length > 0) {
-    return deepFreeze({ ok: false, diagnostics: [...diagnostics].sort(compareDiagnostics) });
+    return deepFreeze({
+      ok: false,
+      diagnostics: [...diagnostics].sort(compareDiagnostics),
+    });
   }
   const bySurface = groupUsagesBySurface(usages);
   const selected = selectedSurfaces(hir, ir, bySurface, usages, diagnostics, seen);
@@ -297,9 +317,13 @@ export const lowerAssetTextures = (
     scene,
     diagnostics,
     seen,
+    operations,
   );
   if (diagnostics.length > 0) {
-    return deepFreeze({ ok: false, diagnostics: [...diagnostics].sort(compareDiagnostics) });
+    return deepFreeze({
+      ok: false,
+      diagnostics: [...diagnostics].sort(compareDiagnostics),
+    });
   }
   return deepFreeze({ ok: true, plans, resolution: resolution! });
 };

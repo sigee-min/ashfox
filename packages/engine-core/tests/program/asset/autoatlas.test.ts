@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
 
+import { buildAssetHir } from '../../../src/compiler/program/asset/hir';
+import { instantiateAsset } from '../../../src/compiler/program/asset/instantiate';
+import { lowerAssetTextures } from '../../../src/compiler/program/asset/textureBinding';
+import { textureOperations } from '../../../src/compiler/program/asset/texturePlan';
+import { resolveWorkspaceEntryCompilation } from '../../../src/project/workspace/graph';
+import { workspaceFixture } from '../../project/workspace/fixtures';
 import { compileDirectoryWorkspace } from '../../support/camera';
 
 const workspaceConfig = (entryName = 'main', path = 'main.ashfox'): string =>
@@ -141,3 +147,124 @@ const tooSmall = compileSingle(
   ),
 );
 assert.equal(tooSmall.ok, false);
+
+const pairedSource = (edge: number) =>
+  autoPackedSource('normal')
+    .replace(
+      '  component Body {',
+      `  surface contract Trim {
+  chart panel flat { coverage = opaque; }
+  material = opaque;
+}
+surface trim: Trim {
+  material = opaque;
+  texture trim_tex {
+    background = bg; background_alpha = 255;
+    palette { bg = #101010; stripe = (#402010, #804020, #c06030); }
+    chart panel flat { fill = stripe; }
+    grain clustered { seed = 11; }
+    tone voxel;
+  }
+}
+component Body {`,
+    )
+    .replace(
+      'requires surface skin: Skin;',
+      'requires surface skin: Skin; requires surface border: Trim;',
+    )
+    .replace(
+      'plane crest {',
+      `plane panel { origin = (0u, 10u, 0u); size = (${edge}u, ${edge}u); u_axis = (1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = border.panel; }
+plane crest {`,
+    )
+    .replace('skin = coat;', 'skin = coat; border = trim;');
+
+const observeAtlas = (source: string) => {
+  const workspace = workspaceFixture([{ path: 'assets/models/main.ashfox', source }], {
+    root: 'assets/models',
+    packageName: 'demo',
+  });
+  const resolved = resolveWorkspaceEntryCompilation(workspace, {
+    packageName: 'demo',
+    entryName: 'main',
+  });
+  assert.ok(resolved.ok, resolved.ok ? '' : JSON.stringify(resolved.diagnostics));
+  const hir = buildAssetHir(resolved.value.closure);
+  assert.ok(hir.ok, hir.ok ? '' : JSON.stringify(hir.diagnostics));
+  const instantiated = instantiateAsset(hir.hir);
+  assert.ok(instantiated.ok, instantiated.ok ? '' : JSON.stringify(instantiated.diagnostics));
+
+  const dimensions: number[][] = [];
+  let summaries = 0;
+  const result = lowerAssetTextures(hir.hir, instantiated.ir, {
+    rasterizeTextureSpec(width, height, spec) {
+      dimensions.push([width, height]);
+      return textureOperations.rasterizeTextureSpec(width, height, spec);
+    },
+    encodeCanonicalPngSummary(raster) {
+      summaries++;
+      return textureOperations.encodeCanonicalPngSummary(raster);
+    },
+  });
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+  const plans = result.plans.map((plan) => [
+    plan.texture.name,
+    plan.texture.source.contentHash,
+    Object.values(plan.charts).map((c) => [c.id, c.origin, c.width, c.height]),
+  ]);
+  return { dimensions, summaries, plans };
+};
+assert.deepEqual(observeAtlas(pairedSource(48)), {
+  dimensions: [
+    [64, 64],
+    [64, 64],
+  ],
+  summaries: 2,
+  plans: [
+    [
+      'coat',
+      'sha256:37a422f7892ad0467e1bb6c23785fa774910910f77c6e6974a977b818b43212b',
+      [
+        ['badge', [19, 1], 2, 2],
+        ['body', [1, 1], 16, 10],
+      ],
+    ],
+    [
+      'trim',
+      'sha256:8f7feca6da972c1209440b40c1518c1ca9b154fb80839f793bfc36997f673f9d',
+      [['panel', [1, 1], 48, 48]],
+    ],
+  ],
+});
+assert.deepEqual(observeAtlas(pairedSource(2)), {
+  dimensions: [
+    [32, 16],
+    [32, 16],
+  ],
+  summaries: 2,
+  plans: [
+    [
+      'coat',
+      'sha256:7f16b02655cefb8405b03fad78fd51eca3f70d6360d8db1342c611263c334557',
+      [
+        ['badge', [19, 1], 2, 2],
+        ['body', [1, 1], 16, 10],
+      ],
+    ],
+    [
+      'trim',
+      'sha256:c725ca02074aecadc9988628376633aecd1ee273008abb6e8c5def1cac9c50f5',
+      [['panel', [1, 1], 2, 2]],
+    ],
+  ],
+});
+
+const incompatible = compileSingle(
+  pairedSource(2).replace('texture trim_tex {', 'texture trim_tex { atlas = (16px, 16px);'),
+);
+assert.equal(incompatible.ok, false);
+if (!incompatible.ok)
+  assert.ok(
+    incompatible.diagnostics.some((d) => d.code === 'asset.texture.resolution-mismatch'),
+    JSON.stringify(incompatible.diagnostics),
+  );

@@ -11,7 +11,7 @@ import { sha256Digest } from '../../provenance/digest';
 import { countNonEmptySourceLines } from '../sourceLines';
 import { compileSpriteDocument } from '../sprite/compile';
 import type { SpriteProduct } from '../sprite/contract';
-import type { SpriteModuleLookup } from './cache';
+import type { DirectoryWorkspaceCache, SpriteModuleLookup } from './cache';
 
 const relative = (owner: string, target: string): string => {
   if (isVirtualLibrarySpecifier(target)) return virtualLibraryLogicalPath(target);
@@ -33,23 +33,23 @@ const relative = (owner: string, target: string): string => {
 
 type DeclarationKind = 'masks' | 'materials';
 
-export interface SpriteLookupCache {
-  readonly spriteLookups: Map<string, SpriteModuleLookup>;
-  readonly spriteSymbols: Map<string, string>;
-}
+export type SpriteLookupCache = Pick<DirectoryWorkspaceCache, 'spriteLookups' | 'spriteSymbols'>;
 
-interface SpriteGraph {
+/** Keep lookup lifetime local to a compile or batch when there is no workspace cache. */
+export const createSpriteLookupCache = (): SpriteLookupCache => ({
+  spriteLookups: new Map(),
+  spriteSymbols: new Map(),
+});
+
+interface SpriteGraph extends SpriteLookupCache {
   readonly files: ReadonlyMap<string, DirectoryFile>;
   readonly entry: string;
   readonly parsed: Map<string, SpriteSourceUnit>;
   readonly units: Map<string, SpriteSourceUnit>;
   readonly designsByUnit: Map<string, Readonly<Record<string, Readonly<Record<string, unknown>>>>>;
-  readonly importTargets: Map<string, ReadonlyMap<string, string>>;
-  readonly declIds: Map<string, Readonly<Record<DeclarationKind, ReadonlySet<string>>>>;
   readonly depth: ImportDepth;
   readonly usedImports: Map<string, Set<string>>;
   readonly usedDecls: Set<string>;
-  readonly cache?: SpriteLookupCache;
 }
 
 const spriteSyntaxError = (code: string, file: string, expected: string, actual: string) =>
@@ -61,19 +61,19 @@ const markSpriteImportUsed = (graph: SpriteGraph, path: string, alias: string): 
   graph.usedImports.set(path, used);
 };
 
-const symbol = (path: string, id: unknown, cache?: Map<string, string>): string => {
+const symbol = (path: string, id: unknown, cache: Map<string, string>): string => {
   const key = `${path}\u0000${String(id)}`;
-  const cached = cache?.get(key);
+  const cached = cache.get(key);
   if (cached) return cached;
   const computed = 's' + sha256Digest(path + ':' + String(id)).slice(-32);
-  cache?.set(key, computed);
+  cache.set(key, computed);
   return computed;
 };
 
 const buildUnitLookup = (
   path: string,
   unit: SpriteSourceUnit,
-  symCache?: Map<string, string>,
+  symCache: Map<string, string>,
 ): SpriteModuleLookup => ({
   importTargets: new Map(unit.imports.map((imp) => [imp.alias, relative(path, imp.path)])),
   declIds: {
@@ -87,13 +87,9 @@ const buildUnitLookup = (
 });
 
 const indexUnitLookups = (graph: SpriteGraph, path: string, unit: SpriteSourceUnit): void => {
-  let lookup = graph.cache?.spriteLookups.get(path);
-  if (!lookup) {
-    lookup = buildUnitLookup(path, unit, graph.cache?.spriteSymbols);
-    graph.cache?.spriteLookups.set(path, lookup);
+  if (!graph.spriteLookups.has(path)) {
+    graph.spriteLookups.set(path, buildUnitLookup(path, unit, graph.spriteSymbols));
   }
-  graph.importTargets.set(path, lookup.importTargets);
-  graph.declIds.set(path, lookup.declIds);
 };
 
 const spriteDepth = () =>
@@ -121,7 +117,7 @@ const referenceTarget = (graph: SpriteGraph, path: string, reference: string): [
   const parts = reference.split('.');
   if (parts.length === 1) return [path, parts[0]!];
   if (parts.length !== 2) throw new Error('Expected local or alias.name reference');
-  const targetPath = graph.importTargets.get(path)!.get(parts[0]!);
+  const targetPath = graph.spriteLookups.get(path)!.importTargets.get(parts[0]!);
   if (!targetPath) throw new Error('Unknown import alias ' + parts[0]);
   markSpriteImportUsed(graph, path, parts[0]!);
   return [targetPath, parts[1]!];
@@ -135,10 +131,10 @@ const resolve = (
 ): string => {
   if (typeof reference !== 'string') throw new Error('Expected source reference');
   const [owner, id] = referenceTarget(graph, path, reference);
-  if (!graph.declIds.get(owner)![kind].has(id))
+  if (!graph.spriteLookups.get(owner)!.declIds[kind].has(id))
     throw new Error(`Missing ${kind} declaration ${reference}`);
   graph.usedDecls.add(`${owner}\u0000${kind}\u0000${id}`);
-  return symbol(owner, id, graph.cache?.spriteSymbols);
+  return symbol(owner, id, graph.spriteSymbols);
 };
 
 const PATTERN_MAT_KEYS = [
@@ -172,8 +168,7 @@ type SpriteDesignLookup = ReadonlyMap<
 
 const unitDesignLookup = (graph: SpriteGraph, unitPath: string): SpriteDesignLookup => {
   const map = new Map<string, Readonly<Record<string, Readonly<Record<string, unknown>>>>>();
-  const targets = graph.importTargets.get(unitPath);
-  if (!targets) return map;
+  const targets = graph.spriteLookups.get(unitPath)!.importTargets;
   for (const [alias, targetPath] of targets) {
     const designs = graph.designsByUnit.get(targetPath) ?? graph.units.get(targetPath)?.designs;
     if (designs) map.set(alias, designs);
@@ -247,10 +242,8 @@ const resolveDeclListDesigns = (
   graph: SpriteGraph,
   kind: DeclarationKind,
 ): Record<string, unknown>[] =>
-  [...graph.units].flatMap(([p, u]) => {
-    const base =
-      graph.cache?.spriteLookups.get(p)?.exported[kind] ??
-      u[kind].map((m) => ({ ...m, id: symbol(p, m.id, graph.cache?.spriteSymbols) }));
+  [...graph.units.keys()].flatMap((p) => {
+    const base = graph.spriteLookups.get(p)!.exported[kind];
     const designs = unitDesignLookup(graph, p);
     return designs.size === 0
       ? base
@@ -329,19 +322,18 @@ const createSpriteGraph = (
   files: ReadonlyMap<string, DirectoryFile>,
   entry: string,
   parsed: Map<string, SpriteSourceUnit>,
-  cache?: SpriteLookupCache,
+  cache: SpriteLookupCache = createSpriteLookupCache(),
 ): SpriteGraph => ({
   files,
   entry,
   parsed,
   units: new Map(),
   designsByUnit: new Map(),
-  importTargets: new Map(),
-  declIds: new Map(),
+  spriteLookups: cache.spriteLookups,
+  spriteSymbols: cache.spriteSymbols,
   depth: spriteDepth(),
   usedImports: new Map(),
   usedDecls: new Set(),
-  cache,
 });
 
 const resolveSpriteGraph = (graph: SpriteGraph): void => {
