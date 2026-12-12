@@ -1,4 +1,4 @@
-import { describeBlockState, type BlockShapeKind } from '../tiles/blocks';
+import { describeBlockState } from '../tiles/blocks';
 import type { IntVec3 } from '../../../project/structure/contract';
 import { formatBlockState, parseBlockState } from '../../../project/structure/state';
 import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
@@ -93,18 +93,19 @@ export const matchesOptionalTarget = (
   return fallbackCheck(name);
 };
 
-const connections = ['north', 'south', 'east', 'west', 'waterlogged'];
-const transferable: Partial<Record<BlockShapeKind, readonly string[]>> = {
-  pane: connections,
-  fence: connections,
-  wall: [...connections, 'up'],
-  stair: ['facing', 'half', 'shape', 'waterlogged'],
-  slab: ['type', 'waterlogged'],
-  door: ['facing', 'half', 'hinge', 'open', 'powered'],
-  trapdoor: ['facing', 'half', 'open', 'powered', 'waterlogged'],
-  ladder: ['facing', 'waterlogged'],
-  chest: ['type', 'facing', 'waterlogged'],
-  campfire: ['lit', 'facing', 'signal_fire', 'waterlogged'],
+const compatibleKeys = (
+  actual: ReturnType<typeof parseBlockState>,
+  name: string,
+): readonly string[] => {
+  if (actual.name === name) return Object.keys(actual.properties);
+  const source = describeBlockState(actual.name);
+  const dest = describeBlockState(name);
+  if (source.shape !== dest.shape) return [];
+  // Full cubes share geometry across unrelated states. Only shared traits carry properties.
+  if (dest.pillar && source.pillar) return ['axis'];
+  if (dest.interact === 'furnace' && source.interact === 'furnace') return ['facing', 'lit'];
+  if (dest.shape === 'full' || (dest.shape === 'slab' && dest.furniture)) return [];
+  return Object.keys(actual.properties);
 };
 
 export const replaceWithPreservedProps = (actualState: string, intoState: string): string => {
@@ -112,24 +113,8 @@ export const replaceWithPreservedProps = (actualState: string, intoState: string
   if (into.name === 'minecraft:air') return into.name;
   if (!actualState.includes('[')) return intoState;
   const actual = parseBlockState(actualState);
-  if (actual.name === into.name)
-    return formatBlockState({
-      name: into.name,
-      properties: { ...actual.properties, ...into.properties },
-    });
-  const dest = describeBlockState(into.name);
-  const source = describeBlockState(actual.name);
-  if (dest.shape !== source.shape) return intoState;
-  if (dest.shape === 'slab' && dest.furniture) return intoState;
-  const keys =
-    dest.pillar && source.pillar
-      ? ['axis']
-      : dest.interact === 'furnace' && source.interact === 'furnace'
-        ? ['facing', 'lit']
-        : transferable[dest.shape];
-  if (!keys) return intoState;
   const properties: Record<string, string> = { ...into.properties };
-  for (const key of keys) {
+  for (const key of compatibleKeys(actual, into.name)) {
     const value = actual.properties[key];
     if (value !== undefined) properties[key] ??= value;
   }

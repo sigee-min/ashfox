@@ -255,6 +255,10 @@ const testGrid = (blocks: string[], tags: (string | null)[], width = blocks.leng
 for (const [target, into, expected] of [
   ['oak_stairs[facing=east]', 'exposed_copper', 'exposed_copper'],
   ['oak_stairs[facing=east]', 'air', 'air'],
+  ['anvil[facing=east]', 'chipped_anvil', 'chipped_anvil[facing=east]'],
+  ['anvil[facing=east]', 'chipped_anvil[facing=west]', 'chipped_anvil[facing=west]'],
+  ['oak_log[axis=x]', 'stone', 'stone'],
+  ['oak_log[axis=x]', 'birch_log', 'birch_log[axis=x]'],
   [
     'glass_pane[east=true,north=true]',
     'cyan_stained_glass_pane[east=false]',
