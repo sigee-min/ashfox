@@ -3,15 +3,19 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { registerSharedTextures } from '../../../../library/sdk/three/adapters/v185';
 
-const terrain = JSON.stringify({
-  asset: { version: '2.0' },
-  scene: 0,
-  scenes: [{ nodes: [0] }],
-  nodes: [{ mesh: 0 }],
-  meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
-  accessors: [{ componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [0, 0, 0] }],
-  materials: [{ extras: { ashfoxTerrainArray: { normalUri: 'normal.png' } } }],
-});
+function terrain(...uris: string[]) {
+  return JSON.stringify({
+    asset: { version: '2.0' },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0 }],
+    meshes: [
+      { primitives: uris.map((_, material) => ({ attributes: { POSITION: 0 }, material })) },
+    ],
+    accessors: [{ componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [0, 0, 0] }],
+    materials: uris.map((normalUri) => ({ extras: { ashfoxTerrainArray: { normalUri } } })),
+  });
+}
 
 class Bitmap {
   readonly width = 2;
@@ -29,16 +33,18 @@ function fixture(handler?: THREE.Loader) {
     handler ? url.replace('tiles/', 'cdn/') : 'data:image/png;base64,AA==',
   );
   const loader = registerSharedTextures(new GLTFLoader(manager));
-  return async () => {
-    const { scene } = await loader.parseAsync(terrain, 'tiles/');
-    const mesh = scene.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
-    assert.ok(mesh.isMesh);
-    const normal = mesh.material.userData.__ashfoxNormalTex;
-    assert.ok(normal instanceof THREE.Texture);
-    mesh.geometry.dispose();
-    mesh.material.dispose();
-    return normal;
-  };
+  return () => loadNormal(loader, 'tiles/');
+}
+
+async function loadNormal(loader: GLTFLoader, base: string) {
+  const { scene } = await loader.parseAsync(terrain('normal.png'), base);
+  const mesh = scene.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  assert.ok(mesh.isMesh);
+  const normal = mesh.material.userData.__ashfoxNormalTex;
+  assert.ok(normal instanceof THREE.Texture);
+  mesh.geometry.dispose();
+  mesh.material.dispose();
+  return normal;
 }
 
 async function verifySharing(asTexture: boolean): Promise<void> {
@@ -134,6 +140,66 @@ async function verifyOwnedBitmap(): Promise<void> {
   }
 }
 
+async function verifyFailedParse(late: boolean, shared: boolean): Promise<void> {
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'createImageBitmap');
+  const image = new Bitmap();
+  let finish!: () => void;
+  let fail!: () => void;
+  let decodes = 0;
+  const started = new Promise<void>((resolve) => {
+    Object.defineProperty(globalThis, 'createImageBitmap', {
+      configurable: true,
+      value: () =>
+        new Promise<Bitmap>((done) => {
+          if (++decodes > 1) return done(new Bitmap());
+          finish = () => done(image);
+          resolve();
+        }),
+    });
+  });
+  try {
+    const manager = new THREE.LoadingManager();
+    const handler = new THREE.Loader();
+    handler.load = (_url, _done, _progress, reject) => {
+      fail = () => reject?.(new Error('bad normal'));
+    };
+    manager.addHandler(/^bad[.]png$/, handler);
+    manager.setURLModifier((url) =>
+      url.endsWith('normal.png') ? 'data:image/png;base64,AQ==' : url,
+    );
+    const loader = registerSharedTextures(new GLTFLoader(manager));
+    const load = () => loadNormal(loader, '');
+    const rejected = assert.rejects(
+      loader.parseAsync(terrain('normal.png', 'bad.png'), ''),
+      /bad normal/,
+    );
+    const survivor = shared ? load() : undefined;
+    await started;
+    if (!late) finish();
+    await new Promise((resolve) => setImmediate(resolve));
+    fail();
+    await rejected;
+    if (late) finish();
+    await new Promise((resolve) => setImmediate(resolve));
+    if (survivor) {
+      const normal = await survivor;
+      assert.equal(normal.image, image);
+      assert.equal(image.closes, 0);
+      assert.equal(await load(), normal);
+      normal.dispose();
+    }
+    assert.equal(image.closes, 1);
+    const retry = await load();
+    assert.notEqual(retry.image, image);
+    assert.equal(decodes, 2);
+    retry.dispose();
+    assert.equal(image.closes, 1);
+  } finally {
+    if (before) Object.defineProperty(globalThis, 'createImageBitmap', before);
+    else Reflect.deleteProperty(globalThis, 'createImageBitmap');
+  }
+}
+
 async function run(): Promise<void> {
   const before = Object.getOwnPropertyDescriptor(globalThis, 'ImageBitmap');
   Object.defineProperty(globalThis, 'ImageBitmap', { configurable: true, value: Bitmap });
@@ -143,6 +209,10 @@ async function run(): Promise<void> {
     await verifyRetry();
     await verifyOwnedBitmap();
     await verifyImage();
+    for (const late of [false, true]) {
+      await verifyFailedParse(late, false);
+      await verifyFailedParse(late, true);
+    }
   } finally {
     if (before) Object.defineProperty(globalThis, 'ImageBitmap', before);
     else Reflect.deleteProperty(globalThis, 'ImageBitmap');
