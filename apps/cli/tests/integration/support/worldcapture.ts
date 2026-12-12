@@ -1,3 +1,4 @@
+import type { renderWorldObservation } from './worldharness';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,9 +32,8 @@ export interface WorldShot extends Omit<WorldObservationPayload, 'manifestUrl' |
   readonly height: number;
   /** Test-only control frame hides world life while preserving the scene and camera. */
   readonly withoutLife?: boolean;
+  readonly withoutRain?: boolean;
 }
-
-const SHOT_BROWSERS = Math.max(1, Math.floor(os.availableParallelism() / 2));
 
 type Prepared = ReturnType<typeof prepare>;
 export type SharedViews = readonly [string, ...string[]];
@@ -149,7 +149,7 @@ export const auditLifeShadow = async (
 /** Renders one shot in a started browser against the shared world and structure servers. */
 export const renderShot = async (
   browser: Pick<ChromeRenderer, 'evaluate'>,
-  { width, height, withoutLife = false, ...view }: WorldShot,
+  { width, height, withoutLife = false, withoutRain = false, ...view }: WorldShot,
   servers: { readonly manifestUrl: string; readonly structures: Record<string, string> },
   lifeShadow: boolean,
   atlasAudit = false,
@@ -157,9 +157,10 @@ export const renderShot = async (
   if (lifeShadow) await auditLifeShadow(browser, servers.manifestUrl);
   const payload: WorldObservationPayload = { ...view, ...servers };
   const frame = (await browser.evaluate(
-    `WorldTextureTest.renderWorldObservation(${JSON.stringify(payload)}, ${width}, ${height}, ${withoutLife}, ${atlasAudit})`,
-  )) as { readonly data?: unknown };
+    `WorldTextureTest.renderWorldObservation(${JSON.stringify(payload)}, ${width}, ${height}, ${withoutLife}, ${atlasAudit}, ${withoutRain})`,
+  )) as Awaited<ReturnType<typeof renderWorldObservation>>;
   assert.ok(typeof frame?.data === 'string', 'world render must return PNG data');
+  assert.equal(frame.quality, view.look.quality);
   return Buffer.from(frame.data, 'base64');
 };
 
@@ -199,6 +200,7 @@ export const startWorldCapture = async (file: string, views: SharedViews) => {
     await browser.start();
     return {
       browser,
+      bundle,
       assets: { manifestUrl: server.manifestUrl, structures: server.structures },
       shot: (name: string): WorldShot => {
         const { view, gif } = resolveValidatedPreviewView(
@@ -231,34 +233,20 @@ export const startWorldCapture = async (file: string, views: SharedViews) => {
   }
 };
 
-/** Shots share the compile, but each lane owns its browser until every lane settles. */
+/** Keep a comparison pair in one WebGL context so the second still reuses the
+ * loaded world, NPC templates, textures and compiled shader programs. */
 const renderPlannedShots = async (
   planned: readonly WorldShot[],
   servers: Parameters<typeof renderShot>[2],
-  browsers: ChromeRenderer[],
+  browser: ChromeRenderer,
   auditLife: boolean,
   atlasAudit: boolean,
 ): Promise<Buffer[]> => {
-  const frames: Buffer[] = new Array(planned.length);
-  const lanes = Math.min(SHOT_BROWSERS, planned.length);
-  const settled = await Promise.allSettled(
-    Array.from({ length: lanes }, async (_, lane) => {
-      const browser = new ChromeRenderer();
-      browsers.push(browser);
-      await browser.start();
-      for (let i = lane; i < planned.length; i += lanes) {
-        frames[i] = await renderShot(
-          browser,
-          planned[i]!,
-          servers,
-          i === 0 && auditLife,
-          atlasAudit,
-        );
-      }
-    }),
-  );
-  const failure = settled.find((result) => result.status === 'rejected');
-  if (failure) throw failure.reason;
+  await browser.start();
+  const frames: Buffer[] = [];
+  for (const shot of planned) {
+    frames.push(await renderShot(browser, shot, servers, auditLife && !frames.length, atlasAudit));
+  }
   return frames;
 };
 
@@ -288,7 +276,7 @@ export const captureWorldFrames = async (
   bundled.catch(() => undefined);
   const globals = globalThis as typeof globalThis & { ASHFOX_OBSERVER_BUNDLE?: string };
   const previousBundle = globals.ASHFOX_OBSERVER_BUNDLE;
-  const browsers: ChromeRenderer[] = [];
+  const browser = new ChromeRenderer();
   const closers: (() => Promise<void>)[] = [];
   try {
     // The world compile builds its GLB bundle, so meshopt must be ready before it starts.
@@ -321,14 +309,14 @@ export const captureWorldFrames = async (
     return await renderPlannedShots(
       shots(prepared),
       servers,
-      browsers,
+      browser,
       options.lifeShadow === true,
       options.atlasAudit === true,
     );
   } finally {
     if (previousBundle === undefined) delete globals.ASHFOX_OBSERVER_BUNDLE;
     else globals.ASHFOX_OBSERVER_BUNDLE = previousBundle;
-    await Promise.all(browsers.map((browser) => browser.close()));
+    await browser.close();
     for (const close of closers) await close();
     await Promise.all(workers.map((worker) => worker.terminate()));
   }

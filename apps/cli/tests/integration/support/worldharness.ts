@@ -23,15 +23,28 @@ export const renderWorldObservation = async (
   height: number,
   withoutLife = false,
   atlasAudit = false,
-): Promise<{ readonly mime: 'image/png'; readonly data: string }> => {
+  withoutRain = false,
+): Promise<{
+  readonly mime: 'image/png';
+  readonly data: string;
+  readonly quality: WorldObservationPayload['look']['quality'];
+}> => {
   renderer ??= new WorldObservationRenderer(width, height);
-  if (!withoutLife && !atlasAudit) return renderer.capture(payload, width, height);
-  return renderer.capture(payload, width, height, {
-    onPrepared: ({ worldRoot, lifeGroup }) => {
-      if (withoutLife) lifeGroup.visible = false;
-      if (atlasAudit) auditWorldAtlas(worldRoot);
-    },
+  const frame = await renderer.capture(payload, width, height, {
+    onRain: withoutRain
+      ? (rain) => {
+          rain.visible = false;
+        }
+      : undefined,
+    onPrepared:
+      !withoutLife && !atlasAudit
+        ? undefined
+        : ({ worldRoot, lifeGroup }) => {
+            if (withoutLife) lifeGroup.visible = false;
+            if (atlasAudit) auditWorldAtlas(worldRoot);
+          },
   });
+  return { ...frame, quality: payload.look.quality };
 };
 
 const PROBE_WIDTH = 96;
@@ -126,7 +139,7 @@ export const verifyFoggedRainTransparentSrgb = (): {
     transparent: true,
     depthWrite: false,
   });
-  const rain = createRainStreaks(camera, 0.85, 5, material);
+  const rain = createRainStreaks(camera, 0.85, 5, material, () => false);
   if (!rain) throw new Error('expected rain streaks');
   scene.add(rain);
 

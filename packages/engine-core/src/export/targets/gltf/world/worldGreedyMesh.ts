@@ -10,11 +10,21 @@ import {
   packFaceLightMergeKey,
   packFaceMergeKey,
 } from './worldGreedyFace';
+import { blockLightReaches } from './worldBlockLight';
 import type { LightBakeField } from './worldLightBake';
 
 export const terrainMaxRun = (vol: ChunkVoxelVolume): number =>
   Math.max(1, Math.floor(255 / vol.stepM));
 export const TERRAIN_AO_STEPS = 8;
+
+// Baked faces can merge along affine AO ramps. Match that partition in the
+// unbaked mesh outside block-light reach, where only bounce can split it.
+export const projectTerrainAo = (
+  vol: ChunkVoxelVolume,
+  product: WorldProduct,
+  light?: LightBakeField,
+): boolean =>
+  Boolean(light) || !blockLightReaches(product, vol.originX, vol.originZ, vol.n, vol.stepM);
 
 const greedyMergeSlice2D = (
   mask: Int32Array,
@@ -22,6 +32,7 @@ const greedyMergeSlice2D = (
   vLen: number,
   maxRun: number,
   emit: (u: number, v: number, w: number, h: number, key: number) => void,
+  projectAo: boolean,
   lightMask?: Int32Array,
 ): void => {
   for (let v = 0; v < vLen; v += 1) {
@@ -33,7 +44,7 @@ const greedyMergeSlice2D = (
         continue;
       }
       // Non-affine light cells have unique keys and must remain single quads.
-      const ao = lightMask && lightMask[start]! >= 0 ? faceAoRun(key) : null;
+      const ao = projectAo && (!lightMask || lightMask[start]! >= 0) ? faceAoRun(key) : null;
       const span = consumeGreedyRectangle(
         mask,
         uLen,
@@ -111,6 +122,7 @@ const emitVerticalBitboardFaces = (
   aoSteps: number,
   upFace: boolean,
   maxRun: number,
+  projectAo: boolean,
   field: SkyExposureField,
   light?: LightBakeField,
 ): void => {
@@ -133,6 +145,7 @@ const emitVerticalBitboardFaces = (
         const zStart = upFace ? n - (v + h) : v;
         emitFaceSliceQuad(vol, product, buf, faceIdx, ly, u, zStart, w, h, key, aoSteps);
       },
+      projectAo,
       lightMask,
     );
   }
@@ -181,6 +194,7 @@ const emitLateralSlice = (
   faceIdx: 2 | 3 | 4 | 5,
   aoSteps: number,
   maxRun: number,
+  projectAo: boolean,
   field: SkyExposureField,
   light?: LightBakeField,
   lightMask?: Int32Array,
@@ -211,7 +225,7 @@ const emitLateralSlice = (
     }
   }
   if (!any) return;
-  emitLateralMask(vol, product, buf, mask, s, faceIdx, aoSteps, maxRun, lightMask);
+  emitLateralMask(vol, product, buf, mask, s, faceIdx, aoSteps, maxRun, projectAo, lightMask);
 };
 
 export const emitLateralMask = (
@@ -223,6 +237,7 @@ export const emitLateralMask = (
   faceIdx: 2 | 3 | 4 | 5,
   aoSteps: number,
   maxRun: number,
+  projectAo: boolean,
   lightMask?: Int32Array,
 ): void => {
   const n = vol.n;
@@ -236,6 +251,7 @@ export const emitLateralMask = (
       const worldU = flipU ? n - (uStart + w) : uStart;
       emitFaceSliceQuad(vol, product, buf, faceIdx, s, worldU, vStart, w, h, key, aoSteps);
     },
+    projectAo,
     lightMask,
   );
 };
@@ -247,13 +263,27 @@ const emitLateralBitboardFaces = (
   aoSteps: number,
   faceIdx: 2 | 3 | 4 | 5,
   maxRun: number,
+  projectAo: boolean,
   field: SkyExposureField,
   light?: LightBakeField,
 ): void => {
   const mask = new Int32Array(vol.n * vol.height);
   const lightMask = light ? new Int32Array(vol.n * vol.height) : undefined;
   for (let s = 0; s < vol.n; s += 1) {
-    emitLateralSlice(vol, product, buf, mask, s, faceIdx, aoSteps, maxRun, field, light, lightMask);
+    emitLateralSlice(
+      vol,
+      product,
+      buf,
+      mask,
+      s,
+      faceIdx,
+      aoSteps,
+      maxRun,
+      projectAo,
+      field,
+      light,
+      lightMask,
+    );
   }
 };
 
@@ -270,13 +300,24 @@ export const emitBitboardGreedyMesh = (
   field: SkyExposureField,
   light?: LightBakeField,
 ): void => {
+  const projectAo = projectTerrainAo(vol, product, light);
   const clampedAo = Math.max(2, Math.min(8, aoSteps));
   const maxRun = terrainMaxRun(vol);
-  emitVerticalBitboardFaces(vol, product, buf, clampedAo, true, maxRun, field, light);
+  emitVerticalBitboardFaces(vol, product, buf, clampedAo, true, maxRun, projectAo, field, light);
   if (isLod0 || product.caves.length > 0) {
-    emitVerticalBitboardFaces(vol, product, buf, clampedAo, false, maxRun, field, light);
+    emitVerticalBitboardFaces(vol, product, buf, clampedAo, false, maxRun, projectAo, field, light);
   }
   for (const faceIdx of [2, 3, 4, 5] as const) {
-    emitLateralBitboardFaces(vol, product, buf, clampedAo, faceIdx, maxRun, field, light);
+    emitLateralBitboardFaces(
+      vol,
+      product,
+      buf,
+      clampedAo,
+      faceIdx,
+      maxRun,
+      projectAo,
+      field,
+      light,
+    );
   }
 };

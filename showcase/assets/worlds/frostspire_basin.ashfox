@@ -34,7 +34,7 @@ world frostspire_basin {
 
   terrain {
     size = 384u;
-    chunk_size = 64u;
+    chunk_size = 32u;
     streaming = true;
     sea_level = 0;
     ocean_floor = -20;
@@ -259,5 +259,15 @@ world frostspire_basin {
     density = 0.04;
     min_spacing = 14;
     avoid = [settlements, roads, routes, water, cliffs];
+  }
+
+  preview alpine_lake_shore {
+    camera = perspective;
+    stage = noon;
+    position = (149, 55, 42);
+    target = (141, 51, 42);
+    camera { fov = 60; }
+    width = 640;
+    height = 400;
   }
 }

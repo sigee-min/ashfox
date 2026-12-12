@@ -2,7 +2,12 @@ import type { WorldProduct } from '../../../../compiler/world/contract';
 import type { TerrainMeshBuffers } from './worldBuffer';
 import { bitColOffset, getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
 import { FACE_SPECS, packFaceLightMergeKey, packFaceMergeKey } from './worldGreedyFace';
-import { emitLateralMask, terrainMaxRun, TERRAIN_AO_STEPS } from './worldGreedyMesh';
+import {
+  projectTerrainAo,
+  emitLateralMask,
+  terrainMaxRun,
+  TERRAIN_AO_STEPS,
+} from './worldGreedyMesh';
 import type { LightBakeField } from './worldLightBake';
 import type { SkyExposureField } from './worldSkyExposure';
 import { opaqueAt } from './terrainFaceCoverage';
@@ -83,6 +88,7 @@ interface SkirtSlice {
   readonly face: LateralFace;
   readonly fixed: number;
   readonly flip: boolean;
+  readonly projectAo: boolean;
 }
 
 const fillColumn = (
@@ -133,6 +139,7 @@ const emitSlice = (slice: SkirtSlice, product: WorldProduct, buf: TerrainMeshBuf
     face,
     TERRAIN_AO_STEPS,
     terrainMaxRun(vol),
+    slice.projectAo,
     lightMask,
   );
   const axis = face < 4 ? 2 : 0;
@@ -150,12 +157,13 @@ export const emitTerrainSkirts = (
   light?: LightBakeField,
 ) => {
   const first = buf.positions.length / 3;
+  const projectAo = projectTerrainAo(vol, product, light);
   const mask = new Int32Array(vol.n * vol.height);
   const lightMask = light ? new Int32Array(mask.length) : undefined;
   for (const [face, tiers] of neighbours) {
     const fixed = face % 2 === 0 ? vol.n - 1 : 0;
     const flip = face === 3 || face === 4;
-    const slice = { vol, field, light, mask, lightMask, face, fixed, flip };
+    const slice = { vol, field, light, mask, lightMask, face, fixed, flip, projectAo };
     mask.fill(0);
     for (let u = 0; u < vol.n; u++) fillColumn(slice, u, tiers);
     emitSlice(slice, product, buf);

@@ -6,6 +6,7 @@ import {
   WORLD_LIGHT_BAKE_ATTRIBUTE,
 } from '../../../../library/sdk/spec/worldManifest';
 import type { WorldProduct } from '../../src/compiler/world/contract';
+import { worldChunkIndex, worldChunkOrigin } from '../../src/compiler/world/walkability';
 import { chunkLodBlockSizes, chunkLodSteps } from '../../src/export/targets/gltf/world/worldBorder';
 import {
   blockLightReaches,
@@ -147,26 +148,31 @@ const compareChunkStreams = (disabled: Uint8Array, enabled: Uint8Array): void =>
         compareAccessor(a, b, idx, attrs[k]!, `mesh ${m}/${i} ${k}`);
     });
   });
-  assert.ok(baked >= 3 && splitTris >= baseTris);
+  assert.ok(
+    baked >= 3 && splitTris >= baseTris,
+    `${baked} baked primitives, ${baseTris} -> ${splitTris} triangles`,
+  );
   const growth = (splitTris - baseTris) / Math.max(1, baseTris);
   assert.ok(growth <= 0.12, `quad growth <= 12%: ${baseTris} -> ${splitTris}`);
 };
 
-/** Real camera-containing showcase chunks exercise welding and the final meshopt streams. */
+/** Exercise the final meshopt streams both inside and beyond block-light reach. */
 const testShowcasePartition = (): void => {
-  for (const [id, cx, cz] of [
-    ['metro_crossing', 2, 3],
-    ['thornhold_basin', 2, 2],
-  ] as const) {
-    const product = compileShowcaseWorld(id);
+  const compare = (product: WorldProduct, cx: number, cz: number): void => {
     const hf = product.heightfield;
-    const [x, z] = [cx, cz].map((c) => c * hf.chunkSize - hf.size / 2) as [number, number];
+    const x = worldChunkOrigin(hf, cx);
+    const z = worldChunkOrigin(hf, cz);
     const heights = encodeChunkHeightBin(product, x, z);
     const build = (bake: boolean) =>
       buildSingleChunkGlb(product, cx, cz, x, z, heights.min, heights.max, [], undefined, bake)
         .glbBytes;
     compareChunkStreams(build(false), build(true));
-  }
+  };
+  compare(compileShowcaseWorld('metro_crossing'), 2, 3);
+  const basin = compileShowcaseWorld('thornhold_basin');
+  compare(basin, 2, 2);
+  const hf = basin.heightfield;
+  compare(basin, worldChunkIndex(hf, -34), worldChunkIndex(hf, -25.5)); // Plaza camera
 };
 
 /** A legal 8m-chunk world, flattened to isolate light travel from terrain relief. */
