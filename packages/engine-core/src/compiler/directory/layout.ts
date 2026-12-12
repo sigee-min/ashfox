@@ -1,12 +1,7 @@
 import { parseSoundUnit } from '@ashfox/audio-core';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { type NativeSourceMetadata } from '../../project/directory/source';
-import {
-  moduleOnlyViolation,
-  sourceRootViolation,
-  validateWorkspaceLayout,
-  type CanonicalLayoutViolation,
-} from '../../project/directory/canonicalLayout';
+import { validateLayoutFiles, validateLayoutGraph } from '../../project/directory/canonicalLayout';
 import { parseAssetSource } from '../../project/program/asset/parse';
 import { lexProgramSource } from '../../project/program/syntax/lex';
 import { parseSpriteSource } from '../../project/sprite/source';
@@ -16,8 +11,6 @@ import { parseWorldSource, worldSourceImports } from '../../project/world';
 import { assertWellFormedSourceText } from '../../project/workspace/path';
 import { parseFailureError } from '../../project/source/failure';
 import type { DirectoryWorkspaceCache } from './cache';
-
-type InspectedMap = ReadonlyMap<string, NativeSourceMetadata>;
 
 const toModuleMeta = (
   id: string,
@@ -151,24 +144,6 @@ const inspectCachedSource = (
   return meta;
 };
 
-const throwLayoutViolation = (violation: CanonicalLayoutViolation | null): void => {
-  if (violation) throw new Error(`${violation.path}: ${violation.code}: ${violation.message}`);
-};
-
-const inspectWorkspaceFiles = (
-  filesByPath: ReadonlyMap<string, DirectoryFile>,
-  cache?: DirectoryWorkspaceCache,
-): InspectedMap => {
-  const inspected = new Map<string, NativeSourceMetadata>();
-  for (const [filePath, file] of filesByPath) {
-    throwLayoutViolation(sourceRootViolation(filePath));
-    const meta = inspectCachedSource(file.source, filePath, cache);
-    inspected.set(filePath, meta);
-    throwLayoutViolation(moduleOnlyViolation(filePath, meta.kind));
-  }
-  return inspected;
-};
-
 /** Enforces canonical boilerplate directory layout at compile time for multi-asset workspaces. */
 export const validateCanonicalLayout = (
   config: DirectoryWorkspace,
@@ -177,6 +152,12 @@ export const validateCanonicalLayout = (
   cache?: DirectoryWorkspaceCache,
 ): void => {
   if (config.name === 'standalone') return;
-  const inspected = inspectWorkspaceFiles(filesByPath, cache);
-  throwLayoutViolation(validateWorkspaceLayout(config, inspected, entryPaths));
+  const inspected = new Map<string, NativeSourceMetadata>();
+  const fileViolation = validateLayoutFiles(filesByPath, (file, path) => {
+    const meta = inspectCachedSource(file.source, path, cache);
+    inspected.set(path, meta);
+    return meta;
+  });
+  const violation = fileViolation ?? validateLayoutGraph(inspected, entryPaths);
+  if (violation) throw new Error(`${violation.path}: ${violation.code}: ${violation.message}`);
 };
