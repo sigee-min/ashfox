@@ -22,7 +22,7 @@ const handleRegionOp = (ctx: StructureOpContext, op: RegionOp): void => {
     ctx.frame,
     ctx.ownerPath,
     (k, o, p) => ctx.resolvePalette(k, p, o),
-    (p, s, a) => ctx.putVoxel(p, s, a),
+    ctx.putVoxel,
   );
 };
 

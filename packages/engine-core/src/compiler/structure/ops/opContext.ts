@@ -13,7 +13,12 @@ import {
   evaluateScalarInt,
 } from '../../../project/structure/expr';
 import { putUnprotected, putVoxel, resolvePaletteEntry } from './jigsaw';
-import { failEval, type EvalState, type FrameTransform } from '../weather/weathering';
+import {
+  failEval,
+  type EvalState,
+  type FrameTransform,
+  type VoxelWrite,
+} from '../weather/weathering';
 
 interface PaletteResolution {
   readonly state: string;
@@ -34,7 +39,7 @@ export interface StructureOpContext {
   ) => PaletteResolution;
   readonly putVoxel: (
     pos: IntVec3,
-    blockState: string,
+    blockState: VoxelWrite,
     assetAlias: string | null,
     protectAir?: boolean,
   ) => void;
