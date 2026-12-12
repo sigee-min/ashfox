@@ -1,3 +1,4 @@
+import { failEval } from '../weather/weathering';
 import type {
   CardinalFacing,
   IntVec3,
@@ -385,10 +386,6 @@ export const emitRoof = (
   resolve: StateResolver,
   ownerPath: string,
 ): RoofEmitResult => {
-  resolve(op.stair, ownerPath, op.from);
-  resolve(op.ridge, ownerPath, op.from);
-  if (op.trim) resolve(op.trim, ownerPath, op.from);
-  if (op.gable) resolve(op.gable, ownerPath, op.from);
   const min: IntVec3 = [
     Math.min(op.from[0], op.to[0]) - op.overhang,
     Math.min(op.from[1], op.to[1]),
@@ -399,6 +396,18 @@ export const emitRoof = (
     Math.max(op.from[1], op.to[1]),
     Math.max(op.from[2], op.to[2]) + op.overhang,
   ];
+  // A frame only permutes and reflects XZ, so opposite corners bound the entire footprint.
+  if (op.access && (!op.access.inBounds(...min) || !op.access.inBounds(max[0], min[1], max[2]))) {
+    failEval(
+      ownerPath,
+      'structure.out-of-bounds',
+      `Roof footprint (${min}) to (${max}) outside grid`,
+    );
+  }
+  resolve(op.stair, ownerPath, op.from);
+  resolve(op.ridge, ownerPath, op.from);
+  if (op.trim) resolve(op.trim, ownerPath, op.from);
+  if (op.gable) resolve(op.gable, ownerPath, op.from);
   const roofCells: IntVec3[] = [];
   const { roofPut, gablePut, soffitPut } = roofWriters(op, put);
   const abut = detectAbuttingGableEnds(op, min, max);

@@ -172,3 +172,43 @@ function checkSoffits() {
   assert.deepEqual(eaves, [2, 5, 6]);
 }
 checkSoffits();
+
+import { StructureInputError } from '../../src/index';
+function translatedRoof(offset: number, last: number, overhang = 0) {
+  const state = roofState();
+  const { access } = getRoofGuard(state, 'fixture', false, {
+    rotate: 0,
+    offset: [0, offset, 0],
+    mirrorX: false,
+  });
+  const writes: string[] = [];
+  let calls = 0;
+  emitRoof(
+    {
+      style: 'gable',
+      axis: 'x',
+      pitch: 'standard',
+      from: [0, 2 - offset, 0],
+      to: [last, 6 - offset, 2],
+      overhang,
+      stair: 'minecraft:oak_stairs',
+      ridge: 'minecraft:stone',
+      access,
+      underEave: true,
+    },
+    state.rooms,
+    (x, y, z, s) => writes.push([x, y + offset, z, s].join(',')),
+    () => {},
+    (state) => {
+      assert.ok(++calls < 32);
+      return { state, assetAlias: null };
+    },
+    'fixture',
+  );
+  return writes;
+}
+const world = translatedRoof(0, 2);
+assert.ok(world.some((w) => w.startsWith('0,2,0,')));
+assert.deepEqual(translatedRoof(5, 2), world);
+assert.throws(() => translatedRoof(5, 999999), StructureInputError);
+assert.throws(() => translatedRoof(5, 2, 1), StructureInputError);

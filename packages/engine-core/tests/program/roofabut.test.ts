@@ -30,7 +30,7 @@ const emit = (axis: 'x' | 'z', last: number, hit: number | null) => {
           // The first slope column ends the centerline probes and starts valley work.
           if (v === -1) probing = false;
           if (probing) probes.push(u);
-          return u === hit && v === Math.ceil(last / 2) ? 2 : -1;
+          return u === hit && v === Math.ceil(last / 2) ? 2 : -Infinity;
         },
       },
     },

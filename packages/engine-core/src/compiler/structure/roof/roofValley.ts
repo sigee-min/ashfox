@@ -144,7 +144,7 @@ const putValleyAware = (
     placed.push([x, y, z]);
     return;
   }
-  if (prevMax >= 0 && prevMax < y) {
+  if (Number.isFinite(prevMax) && prevMax < y) {
     roofPut(x, y, z, state, alias);
     placed.push([x, y, z]);
     sealBuriedLower(access, x, prevMax, z, backing);
@@ -173,7 +173,7 @@ const backCellBelow = (
   z: number,
   minY: number,
 ): void => {
-  if (y < 1 || access.isInsideRoom(x, y - 1, z)) return;
+  if (!access.inBounds(x, y - 1, z) || access.isInsideRoom(x, y - 1, z)) return;
   const below = access.readVoxel(x, y - 1, z);
   if (y - 1 < minY) {
     if (below === null && hasAdjacentPriorRoofAt(access, x, y - 1, z)) {
@@ -213,13 +213,16 @@ const sealValleyCorners = (
 ): void => {
   for (const [vx, vy, vz] of valleyMiters) backCellBelow(access, backing, vx, vy, vz, minY);
   for (const [px, py, pz] of placed) {
-    if (access.prevRoofMaxY(px, pz) >= 0 && isValleyJunctionCell(access, px, py, pz)) {
+    if (Number.isFinite(access.prevRoofMaxY(px, pz)) && isValleyJunctionCell(access, px, py, pz)) {
       backCellBelow(access, backing, px, py, pz, minY);
     }
     for (const [dx, dz] of DIRS4) {
       const nx = px + dx;
       const nz = pz + dz;
-      if (access.prevRoofMaxY(nx, nz) >= 0 && isValleyJunctionCell(access, nx, py, nz)) {
+      if (
+        Number.isFinite(access.prevRoofMaxY(nx, nz)) &&
+        isValleyJunctionCell(access, nx, py, nz)
+      ) {
         backCellBelow(access, backing, nx, py, nz, minY);
       }
     }
@@ -321,7 +324,7 @@ export const emitUnderEaves = (
   resolve: StateResolver,
   owner: string,
 ): void => {
-  if (!op.underEave || min[1] < 1 || op.style === 'flat_parapet') return;
+  if (!op.underEave || op.style === 'flat_parapet') return;
   if (op.style === 'cantilever' && op.overhang === 0) return;
   const ey = min[1] - 1;
   const key = op.trim ?? op.stair;
