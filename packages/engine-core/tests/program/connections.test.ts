@@ -117,3 +117,47 @@ for (const [facing, front, left, right] of [
   assert.equal(roofMiter(center, top), null);
   assert.equal(solvedStair(center, top, front), prefix + 'straight]');
 }
+
+// Only the center stair is unsolved. Each snapshot cell also gets one traversal read.
+const probeStair = (front: number, back: number, blocker?: number, covered = false) => {
+  const palette = [
+    air,
+    stair + '[facing=north]',
+    stair + '[facing=west,shape=inner_left]',
+    stair + '[facing=east,shape=inner_right]',
+    stair + '[facing=north,shape=inner_left]',
+    'minecraft:oak_slab',
+  ];
+  const cells = new Int32Array(18);
+  cells[4] = 1;
+  cells[7] = front;
+  cells[1] = back;
+  if (blocker !== undefined) {
+    cells[blocker] = 4;
+    if (covered) cells[blocker + 9] = 5;
+  }
+  let frontReads = 0;
+  let backReads = 0;
+  const snapshot = new Proxy(cells.slice(), {
+    get(target, key) {
+      if (key === '7') frontReads++;
+      if (key === '1') backReads++;
+      return Reflect.get(target, key, target);
+    },
+  });
+  const tracked = new Proxy(cells, {
+    get(target, key) {
+      return key === 'slice' ? () => snapshot : Reflect.get(target, key, target);
+    },
+  });
+  solveBlockConnections(tracked, palette, indices(palette), [3, 2, 3]);
+  assert.equal(frontReads, 2, 'one traversal read and one opposite stair probe');
+  return [palette[cells[4]!]!, backReads - 1];
+};
+
+const north = stair + '[facing=north,half=bottom,shape=';
+assert.deepEqual(probeStair(0, 0), [north + 'straight]', 1]);
+assert.deepEqual(probeStair(4, 2), [north + 'outer_left]', 1]);
+assert.deepEqual(probeStair(2, 2, 3), [north + 'straight]', 0]);
+assert.deepEqual(probeStair(3, 3, 5), [north + 'straight]', 0]);
+assert.deepEqual(probeStair(2, 2, 3, true), [north + 'inner_left]', 0]);
