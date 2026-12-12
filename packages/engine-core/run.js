@@ -1,10 +1,50 @@
 const { fork } = require('node:child_process');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { register } = require('../../scripts/tests/tsRegister');
 const { discoverTests, parseShardSpec, selectTests } = require('../../scripts/tests/discovery');
 const { runParallelPool } = require('../../scripts/tests/pool');
 const { createTimingRecorder, poolSize, timingWeight } = require('../../scripts/tests/unitTimings');
+
+const CACHE_SCHEMA_VERSION = 'v3';
+
+// Fingerprint the toolchain once before forking. Hashing it inside a fixture makes
+// every compiler file a runtime data dependency of every test using that fixture.
+const hashDirectoryTree = (dir, relBase, hash) => {
+  if (!fs.existsSync(dir)) return;
+  const entries = fs
+    .readdirSync(dir, { withFileTypes: true })
+    .sort((a, b) => a.name.localeCompare(b.name));
+  for (const entry of entries) {
+    if (entry.name === 'dist' || entry.name === 'node_modules') continue;
+    const rel = relBase ? `${relBase}/${entry.name}` : entry.name;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      hashDirectoryTree(full, rel, hash);
+    } else if (entry.isFile() && /\.(?:[cm]?js|tsx?|ashfox)$/.test(entry.name)) {
+      hash.update(rel);
+      hash.update('\0');
+      hash.update(fs.readFileSync(full));
+      hash.update('\0');
+    }
+  }
+};
+
+const compilerSourceHash = (root) => {
+  const hash = crypto.createHash('sha256');
+  hash.update(CACHE_SCHEMA_VERSION);
+  hash.update('\0');
+  for (const rel of [
+    'packages/engine-core/src',
+    'packages/audio-core/src',
+    'packages/internal-contracts/src',
+    'library/std',
+  ]) {
+    hashDirectoryTree(path.join(root, rel), rel, hash);
+  }
+  return hash.digest('hex');
+};
 
 const parseRunnerArgs = (argv) => {
   let shard = process.env.ASHFOX_TEST_SHARD || '';
@@ -210,6 +250,13 @@ const main = async () => {
     return;
   }
   assertRegisteredAsync(selected);
+  const {
+    FIXTURE_CACHE_DIR_ENV,
+    FIXTURE_COMPILER_HASH_ENV,
+  } = require('./tests/support/fixturecache');
+  if (process.env[FIXTURE_CACHE_DIR_ENV]) {
+    process.env[FIXTURE_COMPILER_HASH_ENV] = compilerSourceHash(options.repoRoot);
+  }
   // One pool per runner sized to the CPUs; `--jobs 1` is the in-process debugging mode.
   const jobs = Math.min(options.jobs, selected.length);
   const recorder = createTimingRecorder('engine-core');

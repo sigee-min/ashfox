@@ -15,6 +15,16 @@ import path from 'node:path';
  */
 export const FIXTURE_CACHE_DIR_ENV = 'ASHFOX_FIXTURE_CACHE_DIR';
 
+export const FIXTURE_COMPILER_HASH_ENV = 'ASHFOX_FIXTURE_COMPILER_HASH';
+
+export const fixtureCompilerHash = (): string => {
+  // A process-local cache cannot outlive its loaded compiler.
+  if (!process.env[FIXTURE_CACHE_DIR_ENV]) return 'process-local';
+  const hash = process.env[FIXTURE_COMPILER_HASH_ENV];
+  if (!hash) throw new Error('Shared fixtures require the engine runner compiler hash');
+  return hash;
+};
+
 const FIXTURE_CACHE_SCHEMA = 'fixture-cache-v1';
 const WAIT_POLL_MS = 25;
 const EMPTY_LOCK_GRACE_MS = 2_000;
