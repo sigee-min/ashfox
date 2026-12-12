@@ -193,6 +193,7 @@
       "packages/engine-core/tests/program/crowdbat.test.ts": 9682,
       "packages/engine-core/tests/program/crowdlang.test.ts": 263,
       "packages/engine-core/tests/program/cubefaceframes.test.ts": 195,
+      "packages/engine-core/tests/program/customreach.test.ts": 100,
       "packages/engine-core/tests/program/declarations.test.ts": 1359,
       "packages/engine-core/tests/program/deepnest.test.ts": 1543,
       "packages/engine-core/tests/program/draperyframe.test.ts": 317,
