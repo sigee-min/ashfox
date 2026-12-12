@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { mock } from 'node:test';
+
 import { StructureInputError, parseStructureSource } from '../../src/index';
 import { evaluateStructure } from '../../src/compiler/structure/eval';
 
@@ -64,3 +66,44 @@ assert.throws(
   (error: unknown) =>
     error instanceof StructureInputError && error.diagnostics[0]?.code === 'structure.budget',
 );
+
+const bare = (from: string, size: string) => `room hall { from = (${from}); size = (${size}); }`;
+const ground = (child: string) => `floor ground { y = 0b; height = 4b; ${child} }`;
+
+const footprint: typeof import('../../src/compiler/structure/ops/octagon') = require('../../src/compiler/structure/ops/octagon');
+const classify = footprint.classifyFootprintCell;
+let visits = 0;
+const counter = mock.getter(
+  footprint,
+  'classifyFootprintCell',
+  () =>
+    (...args: Parameters<typeof classify>) => {
+      visits += 1;
+      assert.ok(visits <= 32, 'unexpected footprint traversal');
+      return classify(...args);
+    },
+);
+try {
+  evaluate(ground(room('edge', '17b, 9b', '3b, 3b')));
+  assert.ok(visits >= 9);
+  visits = 0;
+  for (const source of [
+    ground(bare('0b, 0b', '1000000000b, 3b')),
+    ground(bare('17b, 10b', '3b, 3b')),
+    `prefab wing { ${bare('0b, 0b', '3b, 4b')} }
+     ${ground('place wing { at = (2b, 0b, 0b); rotate = 90; }')}`,
+    floor(bare('16b, 1b', '3b, 3b')),
+    floor(bare('0b, 1b', '3b, 3b')),
+  ]) {
+    assert.throws(
+      () => evaluate(source),
+      (error: unknown) =>
+        error instanceof StructureInputError &&
+        error.diagnostics[0]?.code === 'structure.out-of-bounds',
+      source,
+    );
+    assert.equal(visits, 0, source);
+  }
+} finally {
+  counter.mock.restore();
+}
