@@ -1,3 +1,4 @@
+import type { FixtureCatalog } from './propCatalog';
 import type { SourceSpan } from '../../../project/source/contract';
 import type {
   WorldSettlementPalette,
@@ -45,6 +46,7 @@ export type StreetObstacleShape =
     };
 
 export interface VillageTerrainEnv {
+  readonly fixtures?: FixtureCatalog;
   readonly heights: Float32Array;
   readonly baseHeights: Float32Array;
   readonly riverMask: Float32Array;

@@ -1,3 +1,4 @@
+import { STANDARD_FIXTURES } from './village/propCatalog';
 import type { SourceSpan } from '../../project/source/contract';
 import {
   WORLD_BIOME_IDS,
@@ -188,6 +189,7 @@ const streetTreePoiViolation = (
     settlements,
     roads,
     extraObstacles: otherPois,
+    fixtures: terrain.fixtures,
     ...(inSettlement ? { terrain } : {}),
     ...(poi.hasExplicitY ? { groundY: poi.at[1] } : {}),
   });
@@ -245,7 +247,11 @@ export const assertTreePoiClearance = (
       const otherPois = pois.filter((_, j) => j !== i);
       assertStreetTreePoiClearance(p, otherPois, settlements, roads, terrain, file);
     } else {
-      const violation = firstStreetTreeObstacleViolation(generatedStreetTrees, pois[i]!);
+      const violation = firstStreetTreeObstacleViolation(
+        generatedStreetTrees,
+        pois[i]!,
+        terrain.fixtures ?? STANDARD_FIXTURES,
+      );
       if (violation) {
         failWorldLayout(
           file,

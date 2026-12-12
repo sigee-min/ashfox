@@ -1,3 +1,4 @@
+import { TREE_SCALE_TIERS } from '../treeCatalog';
 import { isWorldPropAsset, type WorldPropAsset } from '../../../project/world/propIds';
 
 interface PropSpec {
@@ -7,6 +8,7 @@ interface PropSpec {
   readonly emitsLight?: true;
   /** The elevated fixture envelope also occupies street-tree crown height. */
   readonly blocksCrown?: true;
+  readonly fixtureHeightM?: number;
   /** Height that stops a walker, for pieces that stand alone in open paving. */
   readonly solidM?: number;
   /** Fixed to a wall above head height; it needs no ground of its own. */
@@ -134,3 +136,13 @@ export const WORLD_PROP_CATALOG = {
 export { isWorldPropAsset, type WorldPropAsset };
 
 export const propSpecOf = (asset: WorldPropAsset): PropSpec => WORLD_PROP_CATALOG[asset];
+
+export type FixtureCatalog = typeof WORLD_PROP_CATALOG & Readonly<Record<string, PropSpec>>;
+export const STANDARD_FIXTURES: FixtureCatalog = WORLD_PROP_CATALOG;
+
+export const fixtureSpecOf = (fixtures: FixtureCatalog, asset: string): PropSpec | undefined =>
+  Object.hasOwn(fixtures, asset) ? fixtures[asset] : undefined;
+
+export const blocksStreetCrown = (spec: PropSpec, scale: number): boolean =>
+  spec.blocksCrown === true ||
+  (spec.fixtureHeightM ?? 0) * scale > TREE_SCALE_TIERS.street.minClearanceM;

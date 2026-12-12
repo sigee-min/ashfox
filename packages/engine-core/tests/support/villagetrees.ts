@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
 import { collectCivilAuditGates, createCivilPathQueries } from '../../src/audit/world/civilAudit';
 import {
@@ -17,15 +18,11 @@ import {
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { propSpecOf } from '../../src/compiler/world/village/propCatalog';
 import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
-import {
-  createDressingClearance,
-  treeCrownBlocked,
-} from '../../src/compiler/world/village/clearance';
-import {
-  lookupFixture,
-  firstStreetTreeObstacleViolation,
-  isStreetTreeAsset,
-} from '../../src/compiler/world/village/streetTreeObstacles';
+import { prepareDirectoryWorld, resolveWorldStructures } from '../../src/compiler/directory/world';
+import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
+import { testTreePackage } from './trees';
+import { compileWithStdLook } from './look';
+import { isStreetTreeAsset } from '../../src/compiler/world/village/streetTreeObstacles';
 import { villageTreeSpaceOf } from '../../src/compiler/world/village/villageTrees';
 import { parseWorldSource } from '../../src/project/world';
 import {
@@ -350,39 +347,111 @@ export const assertGeneratedStreetPoiClearance = (compile: (poi: string) => Worl
   }
 };
 
-export const assertCustomFixtureClearance = (): void => {
-  const asset = 'quartz_path_beacon';
-  const at = [0.5, 0.5] as const;
-  const fixture = { ...propSpecOf('modern_streetlight'), half: [0.2, 0.85] as const };
-  assert.equal(lookupFixture(asset), null);
-  const lookup = (id: string) => (id === asset ? fixture : lookupFixture(id));
-  const edge = at[0] + TREE_SCALE_TIERS.street.maxSpreadM / 2 + PROP_GAP_M + fixture.half[1];
-  for (const [x, facingDeg, blocked] of [
-    [edge - 0.01, 90, true],
-    [edge + 0.01, 90, false],
-    [edge - 0.01, 0, false],
-  ] as const) {
-    const prop = {
-      id: 'probe',
-      asset,
-      kind: fixture.kind,
-      position: [x, 0, at[1]] as const,
-      facingDeg,
-      scale: 1,
-    };
+const beaconImport = 'import "../structures/beacon.ashfox" as quartz_path_beacon;';
+
+const createBeaconWorld = () => {
+  const tree = testTreePackage(['urban_street_tree']);
+  const files = new Map(
+    Array.from(tree.libs, ([spec, source]) => {
+      const path = virtualLibraryLogicalPath(spec);
+      return [path, { path, source }] as const;
+    }),
+  );
+  for (const file of tree.files) files.set(file.path, file);
+  const path = 'assets/structures/beacon.ashfox';
+  files.set(path, {
+    path,
+    source: `ashfox 1
+structure beacon {
+  role = prop;
+  size = (1b, 5b, 2b);
+  data_version = 3955;
+  palette { stone = "minecraft:stone_bricks"; }
+  box { from = (0b, 0b, 0b); to = (0b, 4b, 0b); block = stone; }
+  box { from = (0b, 4b, 1b); to = (0b, 4b, 1b); block = stone; }
+}`,
+  });
+  const tavern = 'assets/structures/tavern.ashfox';
+  files.set(tavern, {
+    path: tavern,
+    source: `ashfox 1
+structure tavern {
+  size = (8b, 8b, 8b);
+  data_version = 3955;
+  palette { stone = "minecraft:stone_bricks"; }
+  box { from = (0b, 0b, 0b); to = (7b, 0b, 7b); block = stone; }
+}`,
+  });
+  return files;
+};
+
+const entry = 'assets/worlds/quartz.ashfox';
+
+const compileBeacon = (files: ReturnType<typeof createBeaconWorld>, x: number, facing: number) => {
+  files.set(entry, {
+    path: entry,
+    source: `ashfox 1
+world quartz {
+  import "../structures/trees/urban_street_tree.ashfox" as urban_street_tree;
+  ${beaconImport}
+  terrain { size = 64u; chunk_size = 64u; seed = 5; hydrology { rivers = 0; lakes = false; } }
+  region core { landform = continent; at = (0, 0); radius = 24; elevation = 12; climate = temperate; }
+  scatter trees { asset = urban_street_tree; biome = any; density = 0.4; min_spacing = 2; avoid = []; }
+  scatter lights { asset = quartz_path_beacon; biome = any; density = 0.4; min_spacing = 2; avoid = []; }
+  poi tree { asset = urban_street_tree; at = (0.5, 0.5); }
+  poi beacon { asset = quartz_path_beacon; at = (${x}, 0.5); facing = ${facing}; }
+}`,
+  });
+  return prepareDirectoryWorld(files, entry, []).world;
+};
+
+const assertBeaconScatter = (world: WorldProduct): void => {
+  const gate = (scatters: WorldProduct['scatters']) =>
+    evaluateWorldAudit({ ...world, scatters }).hardGates.find((g) => g.id === 'scatter_avoidance')!;
+  const tree = world.scatters.find((s) => s.scatterName === 'trees');
+  const beacon = world.scatters.find((s) => s.scatterName === 'lights');
+  assert.ok(tree && beacon);
+  assert.equal(gate(world.scatters).passed, true);
+  // Cross a spatial bin boundary. Only the rotated elevated end overlaps the crown.
+  const planted = { ...tree, position: [15.5, 12, 0.5] as const };
+  const fixture = {
+    ...beacon,
+    position: [18.5, 12, 0.5] as const,
+    scale: 1,
+    rotationY: Math.PI / 2,
+  };
+  const overlap = gate([fixture, planted]);
+  assert.equal(overlap.passed, false);
+  assert.match(overlap.message, /inter-scatter street crown clearance/);
+  assert.deepEqual([...overlap.targets].sort(), ['lights', 'trees']);
+  assert.equal(gate([planted, { ...fixture, rotationY: 0 }]).passed, true);
+};
+
+export const assertCustomFixtureClearance = (base: string): void => {
+  const files = createBeaconWorld();
+  const edge = 0.5 + TREE_SCALE_TIERS.street.maxSpreadM / 2 + PROP_GAP_M + 1;
+  assert.throws(() => compileBeacon(files, edge - 0.01, 90), /lamp head/);
+  const nearMiss = compileBeacon(files, edge + 0.01, 90);
+  assert.equal(nearMiss.pois[1]?.asset, 'quartz_path_beacon');
+  assertBeaconScatter(nearMiss);
+  assert.equal(compileBeacon(files, edge - 0.01, 0).pois.length, 2);
+  for (const facing of [90, 0]) {
+    const unit = parseWorldSource(
+      base.replace('  terrain {', `  ${beaconImport}\n  terrain {`).replace(
+        '  scatter stray_street',
+        `    poi beacon { asset = quartz_path_beacon; at = (-4.5, 5.5); facing = ${facing}; }
+    scatter stray_street`,
+      ),
+    );
+    const { structures, trees } = resolveWorldStructures(
+      unit,
+      entry,
+      (path) => files.get(path)?.source,
+    );
+    const world = compileWithStdLook(unit, { structures, trees, file: entry });
     assert.equal(
-      firstStreetTreeObstacleViolation([at], prop, lookup),
-      blocked ? 'lamp head' : null,
+      villageTrees(world).some(({ p }) => p.position[0] === -7.5 && p.position[2] === 5.5),
+      facing === 0,
     );
-    const { clearance } = createDressingClearance(
-      { entries: [], retainingWalls: [] },
-      [],
-      () => [],
-      [],
-      [],
-      lookup,
-    );
-    clearance.recordMount(prop);
-    assert.equal(treeCrownBlocked(clearance, at, 'urban_street_tree', PROP_GAP_M), blocked);
   }
 };

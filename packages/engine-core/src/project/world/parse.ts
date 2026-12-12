@@ -413,7 +413,7 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
   validateWorldRoutes(draft, regions, file);
   validateWorldImportAliases(draft.entryImports, file);
   const { look, entryImports } = bindWorldLook(draft, top.span);
-  validateEntryImports(entryImports, draft.settlements, draft.boulevards, file);
+  validateEntryImports(entryImports, draft, file);
   const fallbackSpan = top.span;
   validateWorldBounds(
     { ...draft, terrain, regions, look, water: draft.water.world ?? undefined },

@@ -278,7 +278,7 @@ const siteContext = (
     .filter((s) => s.name !== p.spec.name)
     .map((s) => ({ at: s.at, radius: s.radius })),
   corridors: collectSourceRoadCorridors(p.source, p.spec),
-  anchors: collectGameplayAnchors(p.source),
+  anchors: collectGameplayAnchors(p.source, p.env.fixtures),
 });
 
 interface SitePlan {

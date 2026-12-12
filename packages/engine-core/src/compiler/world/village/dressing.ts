@@ -110,6 +110,7 @@ const createDressingContext = (
       dressingRoads(env, roads),
       yards.map(doorwayBox),
       village.anchors,
+      env.fixtures,
     ),
     masks,
     tally: new Map(),

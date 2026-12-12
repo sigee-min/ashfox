@@ -14,11 +14,14 @@ import {
   TREE_SPECIES_META,
   type StreetOrCourtyardSpeciesId,
 } from '../treeCatalog';
-import type { propSpecOf } from './propCatalog';
+import {
+  STANDARD_FIXTURES,
+  fixtureSpecOf,
+  type FixtureCatalog,
+  type propSpecOf,
+} from './propCatalog';
 import {
   fixtureShape,
-  lookupFixture,
-  type FixtureLookup,
   obstacleStreetViolation,
   streetCrownBox,
   streetPitBox,
@@ -144,8 +147,8 @@ interface PlacedBlocker {
   readonly spec: ReturnType<typeof propSpecOf>;
 }
 
-const blockerOf = (prop: WorldVillageProp, lookup: FixtureLookup): PlacedBlocker | null => {
-  const spec = lookup(prop.asset);
+const blockerOf = (prop: WorldVillageProp, fixtures: FixtureCatalog): PlacedBlocker | null => {
+  const spec = fixtureSpecOf(fixtures, prop.asset);
   return spec ? { prop, spec, ...fixtureShape(prop, spec) } : null;
 };
 
@@ -159,7 +162,7 @@ export const createDressingClearance = (
   queryRoads: RouteQuery,
   keepClear: readonly PlacementBox[],
   anchors: readonly GameplayAnchor[] = [],
-  lookup: FixtureLookup = lookupFixture,
+  fixtures: FixtureCatalog = STANDARD_FIXTURES,
 ) => {
   const routes = new RouteIndex();
   for (const lane of lanes) indexRoute(routes, lane, lane.targetAlias !== undefined);
@@ -179,7 +182,7 @@ export const createDressingClearance = (
   }
   const props: WorldVillageProp[] = [];
   const record = (prop: WorldVillageProp): void => {
-    const blocker = blockerOf(prop, lookup);
+    const blocker = blockerOf(prop, fixtures);
     if (blocker) blockers.add(placementBounds(blocker.box), blocker);
     if (prop.kind === 'tree') {
       const at: Xz = [prop.position[0], prop.position[2]];
@@ -190,6 +193,7 @@ export const createDressingClearance = (
   return {
     props: props as readonly WorldVillageProp[],
     clearance: {
+      fixtures,
       reservations,
       routes: (bounds: WorldXzBounds) => routes.query(bounds).concat(queryRoads(bounds)),
       buildings: (bounds: WorldXzBounds) => buildings.query(bounds),

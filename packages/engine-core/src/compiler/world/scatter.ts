@@ -1,3 +1,4 @@
+import { STANDARD_FIXTURES, type FixtureCatalog } from './village/propCatalog';
 import { createMulberry32 } from '../../math/rng';
 import type { WorldScatterSpec, WorldSourceUnit } from '../../project/world/contract';
 import { climateAt } from './biome';
@@ -262,6 +263,7 @@ export const generateWorldScatter = (
   cavePortalMask: Uint8Array,
   treeSpecies: readonly TreeSpeciesId[] = [],
   pois: readonly Pick<WorldCompiledPoi, 'asset' | 'position' | 'facingDeg' | 'scale'>[] = [],
+  fixtures: FixtureCatalog = STANDARD_FIXTURES,
 ): readonly WorldScatterInstance[] => {
   const env: ScatterEnvironment = {
     settlements,
@@ -269,6 +271,7 @@ export const generateWorldScatter = (
     landUse,
     caves,
     pois,
+    fixtures,
     heightfield: {
       size: source.terrain.size,
       gridSize,
@@ -282,7 +285,7 @@ export const generateWorldScatter = (
     },
   };
   const policyFor = createScatterPolicies(env);
-  const streetObstacles = createStreetTreeObstacleIndex();
+  const streetObstacles = createStreetTreeObstacleIndex(fixtures);
   return source.scatters.flatMap((rule) =>
     scatterSingleRule({
       ...env,

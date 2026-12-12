@@ -16,6 +16,7 @@ import type {
   WorldVillageDressing,
   WorldVillagePlan,
 } from '../../project/world/contract';
+import type { FixtureCatalog } from './village/propCatalog';
 import type { CompiledModel } from '../../model/compiled';
 import type { StructureRole } from '../../project/structure/contract';
 import type { StructureCustomPlacement, StructureGrid } from '../structure/contract';
@@ -392,6 +393,7 @@ export interface WorldScatterInstance {
 }
 
 export interface WorldProduct extends WorldFloraProduct {
+  readonly fixtures: FixtureCatalog;
   readonly kind: 'world';
   readonly id: string;
   readonly source: WorldSourceUnit;

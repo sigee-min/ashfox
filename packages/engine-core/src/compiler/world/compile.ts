@@ -1,3 +1,4 @@
+import type { FixtureCatalog } from './village/propCatalog';
 import { resolveWorldCameraViews } from '../camera/views';
 import { WORLD_CLIMATES, type WorldSourceUnit } from '../../project/world/contract';
 import { DEFAULT_ASHFOX_SETTINGS, resolveSettings } from '../../settings';
@@ -30,7 +31,7 @@ import { assertWorldNaturalImports } from './naturalImports';
 import { failWorldBounds, failWorldImport } from '../../project/world/parseSpec';
 import { attachBridgeKits } from './bridgeKit';
 import { attachFortKits, kitLookup } from './kitStamp';
-import { serializeWorldCatalogs, type WorldCompileInputs } from './compileCatalogs';
+import { serializeWorldCatalogs, worldFixtures, type WorldCompileInputs } from './compileCatalogs';
 
 const buildHeightfield = (
   source: WorldSourceUnit,
@@ -78,6 +79,7 @@ const compileBiomesAndScatter = (
   >,
   roadMask: Float32Array,
   trees: WorldTreeCatalog,
+  fixtures: FixtureCatalog,
 ) => {
   const { settlements, roads, caves, cavePortalMask, pois } = feat;
   const bio = compileBiomesAndSplatmap(
@@ -119,6 +121,7 @@ const compileBiomesAndScatter = (
     cavePortalMask,
     TREE_SPECIES_IDS.filter((id) => trees[id] !== undefined),
     pois,
+    fixtures,
   );
   return { bio, landUse, scatters };
 };
@@ -171,15 +174,17 @@ const createVillageEnv = (
   hydro: WorldHydrologyResult,
   floodFloor: Float32Array,
   lockedPads: Uint8Array,
+  inputs: WorldCompileInputs,
 ): {
-  env: VillageTerrainEnv;
+  env: VillageTerrainEnv & { readonly fixtures: FixtureCatalog };
   roadMask: Float32Array;
   roadSurface: Uint8Array;
 } => {
   const { gridSize, cellSize, heights } = macro;
   const roadMask = new Float32Array(gridSize * gridSize);
   const roadSurface = new Uint8Array(gridSize * gridSize);
-  const env: VillageTerrainEnv = {
+  const env = {
+    fixtures: worldFixtures(source, inputs.structures, inputs.file),
     heights,
     baseHeights:
       source.settlements.length || source.roads.length || source.boulevards.length
@@ -214,7 +219,7 @@ const compileSettlementAndRoadPass = (
   inputs: WorldCompileInputs,
 ) => {
   const { gridSize, cellSize, heights } = macro;
-  const terrain = createVillageEnv(source, macro, hydro, floodFloor, lockedPads);
+  const terrain = createVillageEnv(source, macro, hydro, floodFloor, lockedPads, inputs);
   const { env, roadMask, roadSurface } = terrain;
   const defaultDressing = inputs.settings
     ? resolveSettings(inputs.settings).world.village.dressing
@@ -365,11 +370,13 @@ const compileTerrainLayout = (
     feat,
     pass.roadMask,
     inputs.trees ?? {},
+    pass.env.fixtures,
   );
   const civil = compileLayoutCivilBlocks(source, inputs, macro, hydro, pass, feat);
   return {
     settlements: feat.settlements,
     boulevards: pass.boulevards,
+    fixtures: pass.env.fixtures,
     hydro,
     roadMask: pass.roadMask,
     roadSurface: pass.roadSurface,
@@ -416,6 +423,7 @@ export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs
   const { worldState, ambience } = compileWorldLivingState(inputs, compiled, play, structures);
   return {
     kind: 'world',
+    fixtures: compiled.fixtures,
     id: source.id,
     source,
     look: inputs.look,

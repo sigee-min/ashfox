@@ -2,10 +2,14 @@ import type { WorldSourceUnit } from '../../../project/world/contract';
 import { distToPlacementBox, placementsOverlap, type PlacementBox } from '../footprint';
 import { WorldReachTieredBins } from '../spatialBins';
 import type { GameplayAnchor, Xz } from './contract';
+import { STANDARD_FIXTURES, type FixtureCatalog } from './propCatalog';
 import { streetObstacleShape } from './streetTreeObstacles';
 
 const GENERIC_POI_RADIUS_M = 1.5;
-const anchorsBySource = new WeakMap<WorldSourceUnit, readonly GameplayAnchor[]>();
+const anchorsBySource = new WeakMap<
+  WorldSourceUnit,
+  { fixtures: FixtureCatalog; anchors: readonly GameplayAnchor[] }
+>();
 const indices = new WeakMap<readonly GameplayAnchor[], WorldReachTieredBins<GameplayAnchor>>();
 
 const point = (at: Xz, radius: number): GameplayAnchor => ({
@@ -15,17 +19,23 @@ const point = (at: Xz, radius: number): GameplayAnchor => ({
 });
 
 /** POI elevation is sampled after planning. All horizontal transforms are already final. */
-export const collectGameplayAnchors = (source: WorldSourceUnit): readonly GameplayAnchor[] => {
+export const collectGameplayAnchors = (
+  source: WorldSourceUnit,
+  fixtures: FixtureCatalog = STANDARD_FIXTURES,
+): readonly GameplayAnchor[] => {
   const cached = anchorsBySource.get(source);
-  if (cached) return cached;
+  if (cached?.fixtures === fixtures) return cached.anchors;
   const anchors = [
     ...source.pois.flatMap((p) => {
-      const shape = streetObstacleShape({
-        asset: p.asset,
-        position: p.at,
-        scale: p.scale,
-        facingDeg: p.facingDeg,
-      });
+      const shape = streetObstacleShape(
+        {
+          asset: p.asset,
+          position: p.at,
+          scale: p.scale,
+          facingDeg: p.facingDeg,
+        },
+        fixtures,
+      );
       // A small fixture still needs the original gameplay approach space.
       const approach = point([p.at[0], p.at[2]], GENERIC_POI_RADIUS_M);
       if (!shape) return [approach];
@@ -34,7 +44,7 @@ export const collectGameplayAnchors = (source: WorldSourceUnit): readonly Gamepl
     ...source.caves.map((c) => point([c.entrance[0], c.entrance[2]], c.radius + 2)),
     ...source.landmarks.map((l) => point([l.at[0], l.at[2]], 3)),
   ];
-  anchorsBySource.set(source, anchors);
+  anchorsBySource.set(source, { fixtures, anchors });
   return anchors;
 };
 

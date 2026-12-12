@@ -180,7 +180,7 @@ const checkScatterAvoidance = (product: WorldProduct) => {
   const reasons = new Set<string>();
   const policyFor = createScatterPolicies(product);
   const policies = new Map(product.source.scatters.map((rule) => [rule.name, policyFor(rule)]));
-  const streetObstacles = createStreetTreeObstacleIndex();
+  const streetObstacles = createStreetTreeObstacleIndex(product.fixtures);
   const obstacles = product.scatters.map((inst) => scatterStreetObstacle(inst));
   for (let i = 0; i < obstacles.length; i += 1) {
     streetObstacles.add(obstacles[i]!, i);
