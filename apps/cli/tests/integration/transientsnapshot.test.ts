@@ -20,6 +20,12 @@ import {
   type DeclaredOutputSpec,
   type DeliveryTargetOptions,
 } from '@ashfox/engine-core';
+import { executeWorkerTask as checkModel } from '@ashfox/asset-build/entries/model';
+import { executeWorkerTask as checkSound } from '@ashfox/asset-build/entries/sound';
+import { executeWorkerTask as checkSprite } from '@ashfox/asset-build/entries/sprite';
+import { executeWorkerTask as checkStructure } from '@ashfox/asset-build/entries/structure';
+import { executeWorkerTask as checkVfx } from '@ashfox/asset-build/entries/vfx';
+import { worldReplyTask } from './support/worldreply';
 import { compileDirectoryWorkspace } from '../../../../packages/engine-core/tests/support/camera';
 import { makeTransientSnapshot } from '../../../../packages/asset-build/src/bundle/compile';
 import { BuildFailure, type Artifact } from '../../../../packages/asset-build/src/bundle/contract';
@@ -427,7 +433,43 @@ const assertModelHash = async () => {
   assert.equal(hash(files), expected, 'failure cannot affect the next successful probe');
 };
 
+const assertCheckReplies = async () => {
+  for (const [kind, folder, name, narrow] of [
+    ['model', 'models', 'wall_lantern', checkModel],
+    ['sound', 'sounds', 'bell_toll', checkSound],
+    ['sprite', 'sprites', 'iron_sword', checkSprite],
+    ['structure', 'structures', 'oak_sapling', checkStructure],
+    ['vfx', 'vfx', 'hearth_embers', checkVfx],
+  ] as const) {
+    const { configuration, files } = fixture(folder, name);
+    const task = { kind: 'check-entry', configuration, files } as const;
+    const full = await executeWorkerTask(task);
+    assert.equal(full.kind, 'check-entry');
+    assert.equal(full.productKind, kind);
+    assert.deepEqual(await narrow(task), full, kind);
+    const compiled = compileDirectoryWorkspace(configuration, files);
+    assert.ok(compiled.ok);
+    const product = compiled.products[0]!;
+    const base = { kind: 'check-entry', productKind: kind, entry: product.entry };
+    if (product.kind === 'structure')
+      assert.deepEqual(full, { ...base, audit: product.structure.audit });
+    if (product.kind === 'vfx')
+      assert.deepEqual(full, { ...base, warnings: vfxExportWarnings(product) });
+    if (kind === 'sprite' || kind === 'sound') assert.deepEqual(full, base);
+    await assert.rejects(narrow({ ...task, files: [] }), BuildFailure);
+  }
+  const { configuration, files } = worldReplyTask();
+  const task = { kind: 'check-entry', configuration, files } as const;
+  assert.deepEqual(await executeWorkerTask(task), {
+    kind: 'check-entry',
+    productKind: 'world',
+    entry: { packageName: 'standalone', entryName: 'reply_world' },
+  });
+  await assert.rejects(checkModel(task), BuildFailure);
+};
+
 const main = async () => {
+  await assertCheckReplies();
   assertCompatibilityMatrix();
   assertOptionBoundaries();
   await waitForMeshoptEncoder();
