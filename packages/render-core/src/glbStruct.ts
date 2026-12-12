@@ -8,6 +8,7 @@ import {
 } from '../../../library/sdk/three/adapters/v185';
 import { createObservationDiorama } from './diorama';
 import { disposeGlbTree, parseGlbBytes } from './glbLoad';
+import { glbLook } from './viewportEnvironment';
 import { appendWarmPointLights } from './structStage';
 import { isThreeMesh, isThreeStandardMaterial } from './threeGuards';
 
@@ -25,6 +26,7 @@ export interface StructureObservationSlice {
 
 export interface StructureObservationPayload {
   readonly id: string;
+  readonly isTree: boolean;
   readonly size: readonly [number, number, number];
   readonly glb: Uint8Array;
   readonly playableMeta: PlayableMeta;
@@ -42,6 +44,7 @@ export interface StructureSceneBuildOptions {
 }
 
 export interface StructureSceneHandle {
+  readonly look: import('../../../library/sdk/spec/look').ResolvedLook | undefined;
   readonly root: THREE.Group;
   readonly bounds: THREE.Box3;
   readonly dispose: () => void;
@@ -110,6 +113,7 @@ export const buildStructureScene = async (
     root.add(
       createObservationDiorama(
         payload.size,
+        payload.isTree,
         payload.playableMeta,
         options.twilight ?? false,
         disposables,
@@ -118,6 +122,7 @@ export const buildStructureScene = async (
   }
   root.updateMatrixWorld(true);
   return {
+    look: glbLook(gltf),
     root,
     bounds,
     dispose: () => {

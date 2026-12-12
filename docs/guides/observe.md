@@ -41,6 +41,8 @@ Model renders accept repeated `--equip <slot>=<path-or-id>` bindings and an `equ
 
 ## Declare `preview` views in `.ashfox`
 
+Model and structure previews use the asset's compiled `look` when `environment = studio`. The `day`, `evening`, and `night` settings select `sunlit_voxel`, `golden_hour`, and `moonlit_lantern`. Exterior sheets default to day with a golden-hour twilight panel. VFX default to night. Setting `background = transparent` hides the sky while keeping its lighting.
+
 Instead of asset-specific CLI flags, declare one or more named `preview` blocks inside any `model`, `sprite`, `sound`, or `structure` entry and select one with `--view <name>` (defaulting to `default`):
 
 ```text
@@ -76,7 +78,7 @@ Use new filenames when repeating these commands. Sound checking returns compiled
 | `stage`                             | Sprite `final`, `silhouette`, `shade`, `grain`                                                                                                                                                            |
 | `variant`                           | Sound variant ID (defaults to first compiled variant)                                                                                                                                                     |
 | `cutaway`                           | Structure horizontal slice height Y (`1..64`)                                                                                                                                                             |
-| `quality` | World WebGL views accept SDK tiers `ultra`, `high` (default), `balanced`, and `mobile`. The tier controls water, atmosphere, and post-processing. CPU top views reject this field. |
+| `quality`                           | World WebGL views accept SDK tiers `ultra`, `high` (default), `balanced`, and `mobile`. The tier controls water, atmosphere, and post-processing. CPU top views reject this field.                        |
 | `weather`, `wetness`, `rain`        | World perspective views accept `clear`, `rain`, `snowstorm`, or `ashfall`. Wetness and rain range from 0 to 1.                                                                                            |
 
 Top views use a CPU map and reject all three weather fields. Perspective views default to clear weather. Rain defaults to the rain preset intensity in rainy weather and zero otherwise. Wetness defaults to the rain intensity. Wet surfaces darken and become smoother. Opaque captures use the high quality tier for screen-space reflections on smooth surfaces, including water and wet pavement. Reflections fade into sky lighting near screen edges. Transparent views retain haze but skip post-processing.

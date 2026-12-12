@@ -18,9 +18,7 @@ import {
 } from '../../../packages/render-core/src/expressionPose.ts';
 import { loadGlbFromCache } from '../../../packages/render-core/src/glbCache.ts';
 import {
-  applyStudioEnvironment,
-  addViewportLighting,
-  configureStudioRendererTone,
+  createStudioEnvironment,
   fitDirectionalShadowBounds,
 } from '../../../packages/render-core/src/viewportEnvironment.ts';
 import { loadWorldFromManifestUrl } from '../../../packages/render-core/src/worldLoader.ts';
@@ -30,23 +28,7 @@ import { normalizeThumbSpec, parseThumbSpec, thumbSpecKey } from './thumbSpec.js
 const THUMB_WIDTH = 640;
 const THUMB_HEIGHT = 480;
 
-const createBackdropTexture = () => {
-  const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  const grad = ctx.createRadialGradient(32, 28, 4, 32, 32, 46);
-  grad.addColorStop(0, '#1e242d');
-  grad.addColorStop(0.65, '#12161c');
-  grad.addColorStop(1, '#090b0f');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 64, 64);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-};
-
+import { landingLook } from './ibl.js';
 const applyThumbUrl = (img, url) => {
   img.src = url;
   img.dataset.thumbReady = 'true';
@@ -107,14 +89,9 @@ const createSharedThumbContext = () => {
         preserveDrawingBuffer: true,
         alpha: false,
       });
-      configureStudioRendererTone(renderer);
       renderer.setPixelRatio(1);
       renderer.setSize(THUMB_WIDTH, THUMB_HEIGHT, false);
       const studioScene = new THREE.Scene();
-      const backdrop = createBackdropTexture();
-      if (backdrop) studioScene.background = backdrop;
-      applyStudioEnvironment(renderer, studioScene);
-      addViewportLighting(studioScene);
       const camera = new THREE.PerspectiveCamera(34, THUMB_WIDTH / THUMB_HEIGHT, 0.05, 500);
       state = { canvas, renderer, studioScene, camera };
       return state;
@@ -129,6 +106,7 @@ const renderGlbAsset = async (ctx, spec, asDataUrl) => {
   const { canvas, renderer, studioScene, camera } = ctx;
   const gltf = await loadGlbFromCache(spec.src);
   let mixer = null;
+  let studio = null;
   try {
     studioScene.add(gltf.scene);
     applyWorldInitialLod0(gltf.scene);
@@ -140,13 +118,20 @@ const renderGlbAsset = async (ctx, spec, asDataUrl) => {
       elevation: spec.domain === 'structure' ? 0.42 : 0.34,
       padding: spec.domain === 'vfx' ? 1.16 : 1.14,
     });
-    configureStudioRendererTone(renderer);
+    studio = createStudioEnvironment(renderer, studioScene, camera, {
+      quality: 'high',
+      backdrop: 'neutral',
+      look: landingLook(gltf, spec.domain),
+    });
+    studio.prepare(gltf.scene);
+    studio.setBackdrop('neutral', new THREE.Color('#151a21'));
     renderer.setRenderTarget(null);
     renderer.setViewport(0, 0, THUMB_WIDTH, THUMB_HEIGHT);
     renderer.setScissorTest(false);
-    renderer.render(studioScene, camera);
+    studio.render(camera);
     return await snapCanvasOutput(canvas, asDataUrl);
   } finally {
+    studio?.dispose();
     mixer?.stopAllAction();
     mixer?.uncacheRoot(gltf.scene);
     studioScene.remove(gltf.scene);

@@ -95,6 +95,13 @@ void main() {
 #ifdef ASHFOX_POST_SSR
   if (src.a > 0.0) src.rgb += src.a * ashfoxSsrUpsample(vUv);
 #endif
+#ifdef ASHFOX_POST_COVERAGE
+  // Grade straight color, then premultiply for the WebGL canvas.
+  float coverage = clamp(src.a, 0.0, 1.0);
+  src.rgb /= max(coverage, 0.0001);
+#else
+  const float coverage = 1.0;
+#endif
   vec3 c = max(src.rgb, 0.0);
 #ifdef ASHFOX_POST_DOF
   c = ashfoxDofBlend(c, vUv);
@@ -128,5 +135,5 @@ void main() {
     c = mix(c, uwColor, clamp(uUnderwater, 0.0, 1.0));
 #endif
 
-  gl_FragColor = vec4(ashfoxLinearToSrgb(clamp(c, 0.0, 1.0)), 1.0);
+  gl_FragColor = vec4(ashfoxLinearToSrgb(clamp(c, 0.0, 1.0)) * coverage, coverage);
 }

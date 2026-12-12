@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { configureStudioRendererTone, createStudioEnvironmentMap } from './viewportEnvironment';
+import { createStudioEnvironment } from './viewportEnvironment';
 import type { DevViewerState, ViewerContext } from './devViewer/contract';
 import { createViewerDom } from './devViewer/dom';
 import { subscribeDevViewerState } from './devViewer/events';
@@ -36,11 +36,10 @@ const fetchDevViewerState = async (): Promise<DevViewerState | null> => {
 const createInitialContext = (
   dom: ReturnType<typeof createViewerDom>,
   renderer: THREE.WebGLRenderer,
-  environmentTarget: THREE.WebGLRenderTarget,
 ): ViewerContext => ({
   dom,
   renderer,
-  environmentTarget,
+  createStudioEnvironment,
   camera: new THREE.PerspectiveCamera(42, 1, 0.1, 1000),
   orbit: { theta: 0.7, phi: 1.05, radius: 24, target: new THREE.Vector3() },
   activeRefs: [],
@@ -48,7 +47,7 @@ const createInitialContext = (
   highlight: null,
   activeScene: new THREE.Scene(),
   disposeActive: () => {},
-  disposeSceneLighting: () => {},
+  environment: null,
   loadToken: 0,
   disposed: false,
   tick: null,
@@ -56,19 +55,16 @@ const createInitialContext = (
 
 export const mountDevViewer = (): void => {
   const dom = createViewerDom();
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
-  configureStudioRendererTone(renderer);
+  const renderer = new THREE.WebGLRenderer({ antialias: false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   dom.viewport.appendChild(renderer.domElement);
-  const environmentTarget = createStudioEnvironmentMap(renderer);
-  const ctx = createInitialContext(dom, renderer, environmentTarget);
+  const ctx = createInitialContext(dom, renderer);
   let rafId: number | null = null;
   const events = new EventSource('/events');
   window.addEventListener('beforeunload', () => {
     events.close();
     if (rafId !== null) window.cancelAnimationFrame(rafId);
     disposeDevViewer(ctx);
-    environmentTarget.dispose();
     renderer.dispose();
   });
   window.addEventListener('resize', () => resizeViewport(ctx));
@@ -89,7 +85,7 @@ export const mountDevViewer = (): void => {
     if (ctx.disposed) return;
     if (ctx.tick) {
       ctx.tick(ms / 1000);
-      ctx.renderer.render(ctx.activeScene, ctx.camera);
+      ctx.environment?.render(ctx.camera);
     }
     rafId = window.requestAnimationFrame(frame);
   };

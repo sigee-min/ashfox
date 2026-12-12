@@ -28,6 +28,7 @@ import {
   resolveSocketMount,
   validateEquipBinding,
 } from '../../../library/sdk/three/adapters/v185';
+import { glbLook } from './viewportEnvironment';
 import { decorateAshfoxSceneOverlay } from './sceneOverlay';
 
 const VOXEL_UNITS_PER_METER = 16;
@@ -42,7 +43,7 @@ export type ModelEquipmentInput =
 
 export type ModelGlbMetaOptions = Pick<
   CompileModelGlbOptions,
-  'hooks' | 'rigContract' | 'rigSockets'
+  'hooks' | 'rigContract' | 'rigSockets' | 'look'
 >;
 
 interface ModelGlbCompileOptions {
@@ -62,6 +63,7 @@ interface ModelGlbSceneOptions {
 type LoadModelGlbOptions = ModelGlbCompileOptions & ModelGlbSceneOptions;
 
 export interface GlbModelHandle {
+  readonly look: import('../../../library/sdk/spec/look').ResolvedLook | undefined;
   readonly root: THREE.Group;
   readonly gltfRoot: THREE.Group;
   readonly selectable: THREE.Object3D[];
@@ -268,6 +270,7 @@ const loadCompiledModelScene = async (
   return {
     root,
     gltfRoot: gltf.scene,
+    look: glbLook(gltf),
     selectable: overlay.selectable,
     objectsByAshfoxId,
     clips: gltf.animations,

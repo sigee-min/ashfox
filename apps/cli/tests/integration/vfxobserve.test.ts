@@ -1,3 +1,5 @@
+import { presetLook, captureStudio } from '../../src/observe/studioLook';
+import { resolveValidatedPreviewView } from '../../src/observe/viewValidation';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,7 +32,16 @@ const verifyCapture = async (
   const mime = fixture.gif ? 'image/gif' : 'image/png';
   const expectedLoad =
     'AshfoxObserver.load(JSON.parse(' +
-    JSON.stringify(encodeTransportJson({ vfx: payload })) +
+    JSON.stringify(
+      encodeTransportJson({
+        vfx: payload,
+        studio: captureStudio(
+          resolveValidatedPreviewView(prepared.kind, prepared.declarations, fixture.view, false)
+            .view,
+          payload.look,
+        ),
+      }),
+    ) +
     '))';
   const failure = new Error('renderer failure');
   let failCapture = false;
@@ -80,6 +91,7 @@ const verifyFixture = async (fixture: Fixture): Promise<void> => {
     assert.equal(product.vfx.loop, fixture.loop);
     assert.equal(product.vfx.durationSeconds, fixture.duration);
     const payload = {
+      look: presetLook('night'),
       glb: product.glb,
       durationSeconds: fixture.duration,
       loop: fixture.loop,
@@ -98,6 +110,7 @@ const verifyFixture = async (fixture: Fixture): Promise<void> => {
     assert.equal(dev.auditScore, null);
     assert.deepEqual(dev.diagnostics, []);
     assert.ok(dev.vfx);
+    assert.equal(dev.vfx.look.preset, 'moonlit_lantern');
     assert.ok(dev.vfx.glb === emit.mock.calls[1]!.result, 'dev reuses the emitted GLB instance');
     assert.equal(Buffer.compare(dev.vfx.glb, product.glb), 0);
     assert.equal(dev.vfx.durationSeconds, payload.durationSeconds);

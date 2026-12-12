@@ -1,6 +1,6 @@
 import type { SpriteProduct } from '../../../../compiler/sprite/contract';
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import type { ResolvedLook } from '../../../../../../../library/sdk/spec/look';
+import { atmosphereFromLook } from '../../../../../../../library/sdk/spec/lookAtmosphere';
 import { SURFACE_TUNING } from '../../../../../../../library/sdk/spec/surface';
 import { WORLD_SURFACE_LAYERS } from './worldSurfaceLayers';
 import type { FloraCellId } from '../../../../compiler/world/flora/contract';
@@ -47,7 +47,6 @@ import { worldLodDistances } from './worldLodRing';
 import {
   WORLD_HEIGHT_BIN_LAYOUT,
   WORLD_MANIFEST_SCHEMA_VERSION,
-  type WorldAtmosphereWire,
   type WorldHeightBinFormat,
 } from './worldManifest';
 import { computeWorldPlayableBounds, resolveWorldCameraSpawn } from './worldQaCam';
@@ -231,28 +230,6 @@ const manifestNetworkFields = (product: WorldProduct) => ({
   ),
 });
 
-/** Projects the resolved look onto the closed manifest `atmosphere` record. */
-const worldAtmosphereRecord = (look: ResolvedLook): WorldAtmosphereWire => ({
-  preset: look.preset,
-  sunElevationDeg: look.sun.elevationDeg,
-  sunAzimuthDeg: look.sun.azimuthDeg,
-  sunKeyRgb: look.sun.keyRgb,
-  skyBounceRgb: look.bounce.skyRgb,
-  groundBounceRgb: look.bounce.groundRgb,
-  fogColor: look.fog.color,
-  fogDensity: look.fog.density,
-  fogHeightFalloff: look.fog.heightFalloff,
-  clouds: look.clouds,
-  ...(look.valleyMist ? { valleyMist: look.valleyMist } : {}),
-  alpenglow: look.sky.alpenglow,
-  mieHalo: look.sky.mieHalo,
-  exposureEv: look.exposureEv,
-  grade: look.grade,
-  bloom: look.bloom,
-  blockLightRgb: look.blockLightRgb,
-  nightEmissiveGain: look.nightEmissiveGain,
-});
-
 /** Serializes the deterministic `.world.json` world manifest (wire schema in `worldManifest.ts`). */
 export const buildWorldManifestJson = (
   product: WorldProduct,
@@ -287,7 +264,7 @@ export const buildWorldManifestJson = (
     oceanFloor: hf.oceanFloor,
     heightMin: hf.heightMin,
     heightMax: hf.heightMax,
-    atmosphere: worldAtmosphereRecord(product.look),
+    atmosphere: atmosphereFromLook(product.look),
     worldState: product.worldState,
     ambience: product.ambience,
     regions: product.source.regions,

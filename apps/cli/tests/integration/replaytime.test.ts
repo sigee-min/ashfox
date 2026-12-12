@@ -1,3 +1,5 @@
+import { presetLook } from '../../src/observe/studioLook';
+const studio = { look: presetLook('day'), quality: 'high', backdrop: 'sky' } as const;
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -114,7 +116,7 @@ const runReplayWiring = async () => {
     scene: new THREE.Scene(),
     camera: new THREE.PerspectiveCamera(),
     renderCanvas: {},
-    renderer: { render: () => poses.push(posedNode.getWorldPosition(worldPos).y) },
+    environment: { render: () => poses.push(posedNode.getWorldPosition(worldPos).y) },
   } as unknown as Parameters<typeof paintModelFrames>[1];
   const context = new Proxy(
     {
@@ -289,8 +291,9 @@ test('VFX stills, flipbooks, and replays use the declared camera presets and ove
     scene: new THREE.Scene(),
     camera: new THREE.PerspectiveCamera(),
     renderCanvas: {},
-    renderer: {
-      render: (_scene: THREE.Scene, camera: THREE.PerspectiveCamera) =>
+    environment: {
+      prepare() {},
+      render: (camera: THREE.PerspectiveCamera) =>
         directions.push(camera.getWorldDirection(new THREE.Vector3())),
     },
   }));
@@ -309,7 +312,7 @@ test('VFX stills, flipbooks, and replays use the declared camera presets and ove
   const compiled = compileVfxRecipe(vfxFixtures[0]!);
   const { durationSeconds, loop, flipbookManifest } = compiled;
   const glb = emitVfxGlb(compiled);
-  const payload = { glb, durationSeconds, loop, flipbookManifest };
+  const payload = { look: studio.look, glb, durationSeconds, loop, flipbookManifest };
   const framesByMode = {
     still: 1,
     flipbook: flipbookManifest.frameCount,
@@ -325,7 +328,7 @@ test('VFX stills, flipbooks, and replays use the declared camera presets and ove
     };
     const assertCamera = async (options: ViewOptions, azimuth: number, elevation: number) => {
       directions.length = 0;
-      await captureVfxMedia(payload, options, mode === 'replay');
+      await captureVfxMedia(payload, { ...options, studio }, mode === 'replay');
       const label = `${mode}/${options.camera} (${azimuth}°, ${elevation}°)`;
       assert.equal(directions.length, framesByMode[mode], `${label}: captured frames`);
       for (const { x, y, z } of directions) {
@@ -345,7 +348,7 @@ test('VFX stills, flipbooks, and replays use the declared camera presets and ove
 
 // The timing grid calls Math.floor for every frame boundary.
 const assertModelReplayPreflight = async (document: ProjectDocument): Promise<void> => {
-  load({ document });
+  load({ document, studio });
   const view = { ...DEFAULT_VIEW, clip: 'idle' };
   try {
     for (const options of [view, { ...view, fps: 9, height: 640 }]) {
@@ -382,7 +385,7 @@ const expectBuildReplayTiming = (document: ProjectDocument): void => {
       forward: document.settings.forward,
       width: 640,
       height: 360,
-      renderer: { render: () => samples.push(poseSeconds) },
+      environment: { prepare() {}, render: () => samples.push(poseSeconds) },
       renderCanvas: {},
       recorder: new GifFrameRecorder({ width: 1, height: 1 }),
       outputContext,
@@ -394,6 +397,7 @@ const expectBuildReplayTiming = (document: ProjectDocument): void => {
       const root = new THREE.Group();
       return {
         root,
+        look: studio.look,
         gltfRoot: root,
         selectable: [],
         objectsByAshfoxId: new Map(),
@@ -406,7 +410,7 @@ const expectBuildReplayTiming = (document: ProjectDocument): void => {
       };
     });
 
-    const result = await renderBuildGif({ document, cameraMode: 'front', environment: 'studio' });
+    const result = await renderBuildGif({ document, cameraMode: 'front', studio });
     const planned = planReplayFrames(FRACTIONAL_IDLE_SECONDS, BUILD_CAPTURE_FPS);
     assert.equal(planned.frames, 11);
     const startAndRevealFrames = 7;

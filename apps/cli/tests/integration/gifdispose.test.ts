@@ -1,3 +1,5 @@
+import { presetLook } from '../../src/observe/studioLook';
+const studio = { look: presetLook('day'), quality: 'high', backdrop: 'sky' } as const;
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
@@ -34,7 +36,7 @@ const loadRenderer = (
     [
       surfacePath,
       {
-        createGifCaptureSurface: () => surface,
+        createGifCaptureSurface: () => Object.assign(surface, { environment: { prepare() {} } }),
         disposeGifCaptureSurface: (disposed: typeof surface) => {
           assert.equal(disposed, surface);
           surface.dispose();
@@ -94,6 +96,7 @@ const verifyPartialLoad = async (texturedFails: boolean, failureFirst: boolean) 
   let surfaceDisposals = 0;
   const handle: GlbModelHandle = {
     root,
+    look: studio.look,
     gltfRoot: root,
     selectable: [],
     objectsByAshfoxId: new Map(),
@@ -109,7 +112,7 @@ const verifyPartialLoad = async (texturedFails: boolean, failureFirst: boolean) 
     renderBuildGif({
       document: exportProject().document,
       cameraMode: 'front',
-      environment: 'studio',
+      studio,
     }),
     (reason: unknown) => reason === error,
   );
@@ -209,7 +212,7 @@ test('build GIF compiles once and reveals independent clay and textured parts', 
       if (states.at(-1) !== state) states.push(state);
     },
   );
-  const result = await render({ document, cameraMode: 'front', environment: 'studio' });
+  const result = await render({ document, cameraMode: 'front', studio });
   assert.equal(result.frameCount, 24);
   assert.equal(compileCount, 1);
   assert.deepEqual(states, ['00|00', '10|00', '11|00', '01|10', '00|11']);

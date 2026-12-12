@@ -1,3 +1,5 @@
+import { stubStudio } from './support/devstudio';
+import { presetLook } from '../../src/observe/studioLook';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import * as THREE from 'three';
@@ -71,7 +73,7 @@ const createStubContext = (): ViewerContext => {
   return {
     dom,
     renderer,
-    environmentTarget: new THREE.WebGLRenderTarget(2, 2),
+    createStudioEnvironment: stubStudio,
     camera,
     orbit: { theta: 0, phi: Math.PI / 2, radius: 10, target: new THREE.Vector3() },
     activeRefs: [],
@@ -79,7 +81,7 @@ const createStubContext = (): ViewerContext => {
     highlight: null,
     activeScene: new THREE.Scene(),
     disposeActive: () => {},
-    disposeSceneLighting: () => {},
+    environment: null,
     loadToken: 0,
     disposed: false,
     tick: null,
@@ -90,6 +92,7 @@ const makeStubModel = (): GlbModelHandle => {
   const root = new THREE.Group();
   return {
     root,
+    look: presetLook('day'),
     gltfRoot: root,
     selectable: [],
     objectsByAshfoxId: new Map(),
@@ -301,7 +304,6 @@ const verifyDevSoundPlaybackLifecycle = async (document: ProjectDocument): Promi
     assertReleasedAudio(overlay, audio.slice(2));
     assertReleasedAudio(overlay, audio.slice(0, 2));
   });
-  ctx.environmentTarget.dispose();
 };
 
 const verifyCliBuildPreviewRejection = async (
