@@ -7,6 +7,7 @@ import type {
 import type { StructureRoomMeta } from '../contract';
 import { emitBattlementRing, emitHipPyramid, emitSpireRoof, withStairFacing } from '../ops/octagon';
 import { emitArmoredBulkheadRoof, emitCantileverRoof, emitFlatParapetRoof } from './roofDeck';
+import { pitchStepY } from './roofPitch';
 import type {
   RoofEmitResult,
   RoofOpInput,
@@ -14,12 +15,7 @@ import type {
   VoxelCarver,
   VoxelSetter,
 } from './roofTypes';
-import {
-  createValleyRoofSetter,
-  emitGableRakeSoffits,
-  emitUnderEaves,
-  pitchStepY,
-} from './roofValley';
+import { createValleyRoofSetter, emitGableRakeSoffits, emitUnderEaves } from './roofValley';
 import {
   detectAbuttingGableEnds,
   extendAbuttingGables,

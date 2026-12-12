@@ -9,9 +9,7 @@ import { withStairFacing } from '../ops/octagon';
 import type { RoofOpInput, RoofVoxelAccess, StateResolver, VoxelSetter } from './roofTypes';
 import { solidBlockForStair } from '../tiles/stairSolid';
 import { isStairOrSlab } from './blockShape';
-
-export const pitchStepY = (pitch: RoofOpInput['pitch'], level: number): number =>
-  pitch === 'shallow' ? Math.floor(level / 2) : pitch === 'steep' ? level * 2 : level;
+import { pitchStepY } from './roofPitch';
 
 const isBottomRoofBlock = (state: string): boolean => {
   const parsed = parseBlockState(state);
