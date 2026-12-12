@@ -190,7 +190,8 @@ const testRotatedStairMetadata = (): void => {
     }),
   );
   assert.deepEqual(grid.stairs, direct.grid.stairs);
-  const rails = grid.stairs![0]!.railCells;
+  const rails = grid.stairs?.[0]?.railCells;
+  assert.ok(rails, 'expected rail metadata for the rotated staircase');
   assert.equal(rails.length, 8);
   for (const pos of rails) {
     assert.equal(parseBlockState(grid.states[voxelAt(grid, ...pos)]!).name, 'minecraft:oak_fence');
