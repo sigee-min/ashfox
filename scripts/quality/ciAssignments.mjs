@@ -123,11 +123,24 @@ const packConstrained = (units, volatileUnits, total, loads) => {
 export const packTestJobs = (units, flags, volatileUnits, plan = CI_PLAN, affected = units) => {
   assertKnownVolatile(units, volatileUnits);
   const selected = affected.filter((unit) => flags[TRACK_OF_KIND[unit.kind]]);
-  const loads = deliveryLoads(flags, plan);
-  const buckets = packConstrained(selected, volatileUnits, plan.testJobs, loads);
+  let loads = deliveryLoads(flags, plan);
+  // Keep a small affected run on one VM. Use serial file weights as a
+  // conservative bound even if a pool has only one item or one free worker.
+  const delivery = loads.filter(Boolean).reduce((ms, unit) => ms + unit.cost, 0);
+  const compact =
+    plan.compact &&
+    selected.reduce(
+      (ms, unit) =>
+        ms + unit.cost * (unit.kind === 'capture' || unit.exclusive ? 1 : plan.runnerCpus),
+      delivery,
+    ) <= 90000;
+  if (compact) loads = [{ cost: delivery, observed: false }];
+  const buckets = packConstrained(selected, volatileUnits, compact ? 1 : plan.testJobs, loads);
+  while (buckets.length < plan.testJobs) buckets.push({ load: 0, items: [] });
   assertTestBudget(buckets, plan.runnerCpus, loads, plan.nightly);
-  return buckets.map(({ load, items }) => {
+  return buckets.map(({ load, items }, index) => {
     const job = { load: Math.round(load), engine: [], cli: [], capture: [] };
+    if (compact && index === 0) job.compact = true;
     for (const unit of items) job[unit.kind].push(unit.id);
     for (const kind of ['engine', 'cli', 'capture']) job[kind].sort();
     return job;
@@ -166,7 +179,13 @@ export const planAffectedJobs = (
   if (changedFiles !== null && closureIndex) {
     for (const unit of affected) eligibleFlags[TRACK_OF_KIND[unit.kind]] = true;
   }
-  const jobs = packTestJobs(units, eligibleFlags, volatileUnits, plan, affected);
+  const jobs = packTestJobs(
+    units,
+    eligibleFlags,
+    volatileUnits,
+    { ...plan, compact: changedFiles !== null && !traceEngine },
+    affected,
+  );
   for (const kind of Object.keys(TRACK_OF_KIND)) {
     const expected = affected
       .filter((unit) => unit.kind === kind && eligibleFlags[TRACK_OF_KIND[kind]])

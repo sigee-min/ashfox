@@ -17,10 +17,11 @@ export const matrixFor = (jobs, flags) => ({
   include: jobs.map((job, i) => {
     const tests = kinds.some((kind) => job[kind].length > 0);
     const site = Boolean(flags.site) && DELIVERY_TRACKS[i] === 'site';
-    const docs = Boolean(flags.docs) && DELIVERY_TRACKS[i] === 'docs';
+    const docs = Boolean(flags.docs) && (jobs[0].compact ? i === 0 : DELIVERY_TRACKS[i] === 'docs');
     return {
       shard: i + 1,
       tests,
+      engine: job.engine.length > 0,
       site,
       docs,
       run: tests || site || docs,

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { assertTestTimeout } from './ciTestBudget.mjs';
 import { buildTestUnits, planTestRun, packTestJobs } from './ciAssignments.mjs';
-import { CHECK_RECORDS } from './ciContract.mjs';
+import { matrixFor, CHECK_RECORDS } from './ciContract.mjs';
 import { readCaptureGroups, readPoolSubjects, readVolatileUnits } from './ciInventory.mjs';
 import { mergeTimings, overlayTimings } from './ciTimings.mjs';
 import { jobPhases } from './ciTestJob.mjs';
@@ -151,3 +151,22 @@ const mixed = (cost) =>
   );
 assert.doesNotThrow(() => mixed(873000));
 assert.throws(() => mixed(873001), /needs 900001 ms/);
+
+const local = { ...flags, docs: true, site: true };
+const small = packTestJobs(units.slice(0, 3), local, new Set(), {
+  testJobs: 3,
+  runnerCpus: 4,
+  compact: true,
+});
+assert.equal(matrixFor(small, local).include.filter((row) => row.run).length, 1);
+assert.deepEqual(
+  small[0].engine,
+  units
+    .slice(0, 3)
+    .map((unit) => unit.id)
+    .sort(),
+);
+assert.equal(
+  small[0].load,
+  Math.round(18000 + units.slice(0, 3).reduce((ms, unit) => ms + Math.max(1, unit.cost), 0)),
+);

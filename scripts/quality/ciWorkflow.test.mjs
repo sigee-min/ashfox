@@ -298,6 +298,7 @@ assert.match(
 const successfulNeeds = Object.fromEntries(
   ['prepare', 'products', 'tests1', 'tests2', 'tests3'].map((job) => [job, { result: 'success' }]),
 );
+successfulNeeds.prepare.outputs = { plan_digest: 'a'.repeat(64) };
 const gate = (execute, needs, skippable = [], expected = 0, traceArchive = 'skipped') =>
   execute(
     AGGREGATE,
@@ -305,12 +306,32 @@ const gate = (execute, needs, skippable = [], expected = 0, traceArchive = 'skip
       NEEDS: JSON.stringify(needs),
       SKIPPABLE: JSON.stringify(skippable),
       TRACE_ARCHIVE: traceArchive,
+      TRACE_REQUIRED: String(Boolean(needs.prepare?.outputs?.runtime_trace)),
     },
     expected,
   );
 
 withController(({ execute }) => {
   gate(execute, successfulNeeds);
+  for (const plan_digest of [undefined, 'invalid']) {
+    gate(
+      execute,
+      { ...successfulNeeds, prepare: { result: 'success', outputs: { plan_digest } } },
+      [],
+      5,
+    );
+  }
+  const partial = {
+    ...successfulNeeds,
+    prepare: {
+      result: 'success',
+      outputs: { ...successfulNeeds.prepare.outputs, runtime_trace: true },
+    },
+    tests3: { result: 'skipped' },
+  };
+  gate(execute, partial, ['tests3'], 5);
+  gate(execute, partial, ['tests3'], 0, 'success');
+  gate(execute, partial, ['tests3', 'tests3'], 5, 'success');
   const skipped = ['products', 'tests1', 'tests2', 'tests3'];
   const empty = Object.fromEntries(
     Object.keys(successfulNeeds).map((key) => [
@@ -318,6 +339,7 @@ withController(({ execute }) => {
       { result: skipped.includes(key) ? 'skipped' : 'success' },
     ]),
   );
+  empty.prepare = successfulNeeds.prepare;
   gate(execute, empty, skipped);
   gate(execute, empty, skipped.slice(0, 3), 5);
   gate(execute, { ...successfulNeeds, tests1: undefined }, [], 5);

@@ -170,7 +170,7 @@ jobs:
         id: units
         env:
           ASHFOX_CI_TIMINGS: ${{ github.workspace }}/ci-plan/ci-test-timings.json
-          ASHFOX_TRACE_PR_HEAD: ${{ needs.prepare.outputs.runtime_trace == 'true' && github.event.pull_request.head.sha || '' }}
+          ASHFOX_TRACE_PR_HEAD: ${{ needs.prepare.outputs.runtime_trace == 'true' && fromJSON(env.ROW).engine && github.event.pull_request.head.sha || '' }}
         if: fromJSON(env.ROW).tests
         run: node scripts/quality/ciTestJob.mjs
       # Check every timing record against the unit budget before failing (#516, #522).
@@ -209,7 +209,7 @@ jobs:
         run: node scripts/quality/ciCpuMeter.mjs report "tests (${{ env.SHARD }})"
 
       - name: Upload runtime trace and per-file validation for the slice
-        if: ${{ !cancelled() && needs.prepare.outputs.runtime_trace == 'true' && (steps.units.outcome == 'success' || steps.units.outcome == 'failure') }}
+        if: ${{ !cancelled() && needs.prepare.outputs.runtime_trace == 'true' && fromJSON(env.ROW).engine && (steps.units.outcome == 'success' || steps.units.outcome == 'failure') }}
         uses: actions/upload-artifact@v7.0.1
         with:
           name: ci-runtime-trace-part-${{ github.sha }}-${{ env.SHARD }}
@@ -248,7 +248,7 @@ jobs:
   quality:
     if: >-
       ${{ !cancelled() && (github.event_name == 'push' || needs.prepare.outputs.runtime_trace == 'true' ||
-      needs.prepare.result != 'success' ||
+      needs.prepare.result != 'success' || !needs.prepare.outputs.plan_digest || !needs.prepare.outputs.quality_skippable ||
       (needs.products.result != 'success' && (needs.products.result != 'skipped' || !contains(fromJSON(needs.prepare.outputs.quality_skippable || '[]'), 'products'))) ||
       (needs.tests1.result != 'success' && (needs.tests1.result != 'skipped' || !contains(fromJSON(needs.prepare.outputs.quality_skippable || '[]'), 'tests1'))) ||
       (needs.tests2.result != 'success' && (needs.tests2.result != 'skipped' || !contains(fromJSON(needs.prepare.outputs.quality_skippable || '[]'), 'tests2'))) ||
@@ -267,7 +267,7 @@ jobs:
     steps:
       - name: Bundle the validated runtime trace slices
         id: trace-archive
-        if: ${{ !cancelled() && needs.tests1.result == 'success' && needs.tests2.result == 'success' && needs.tests3.result == 'success' && needs.prepare.outputs.runtime_trace == 'true' }}
+        if: ${{ !cancelled() && (needs.tests1.result == 'success' || needs.tests1.result == 'skipped') && (needs.tests2.result == 'success' || needs.tests2.result == 'skipped') && (needs.tests3.result == 'success' || needs.tests3.result == 'skipped') && needs.prepare.outputs.runtime_trace == 'true' }}
         uses: actions/upload-artifact/merge@v7.0.1
         with:
           name: ci-runtime-trace-full-${{ github.sha }}-a${{ github.run_attempt }}
@@ -279,16 +279,18 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           SKIPPABLE: ${{ needs.prepare.outputs.quality_skippable }}
+          TRACE_REQUIRED: ${{ needs.prepare.outputs.runtime_trace }}
           TRACE_ARCHIVE: ${{ steps.trace-archive.outcome }}
         run: |
           set -euo pipefail
-          if [ "$TRACE_ARCHIVE" = failure ]; then
+          if [ "$TRACE_ARCHIVE" = failure ] || { [ "$TRACE_REQUIRED" = true ] && [ "$TRACE_ARCHIVE" != success ]; }; then
             echo "::error::Could not bundle the runtime trace slices."
             exit 5
           fi
           jq -rn --argjson needs "$NEEDS" --argjson skippable "${SKIPPABLE:-null}" '
-            if ($needs | keys) != ["prepare","products","tests1","tests2","tests3"] or
-               ($skippable | type) != "array" or ($skippable - ["products","tests1","tests2","tests3"]) != [] then error("prepare published invalid skippable list") else . end
+            if (($needs.prepare.outputs.plan_digest // "") | test("^[0-9a-f]{64}$") | not) then error("Missing or invalid execution plan") else . end
+            | if ($needs | keys) != ["prepare","products","tests1","tests2","tests3"] or
+               ($skippable | type) != "array" or ($skippable|unique|length) != ($skippable|length) or ($skippable - ["products","tests1","tests2","tests3"]) != [] then error("prepare published invalid skippable list") else . end
             | [$needs | to_entries[]
                 | .key as $job
                 | select(.value.result != (if ($skippable | index($job)) == null then "success" else "skipped" end))
