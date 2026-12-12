@@ -187,7 +187,13 @@ for url in ["http://ashfox.io/x", "https://ashfox.io.evil/x", "https://other.tes
 
 print("ashfox skill sync simulation ok")
 
-for field, replacement in [("schemaVersion", 1), ("documentationUrl", "https://example.com/docs/"), ("workbenchUrl", "https://ashfox.io/workbench/")]:
+for field, replacement in [
+    ("schemaVersion", 2),
+    ("schemaVersion", True),
+    ("schemaVersion", 1.0),
+    ("documentationUrl", "https://example.com/docs/"),
+    ("workbenchUrl", "https://ashfox.io/workbench/"),
+]:
     retired = json.loads(descriptor_bytes)
     retired[field] = replacement
     try:
