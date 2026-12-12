@@ -1,3 +1,5 @@
+import { collectGableChains } from './gableChains';
+import { gableCellKey } from '../gableCoverage';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { hasRoofSlopeFlank, type Span, orderedRows, type RoofCandidates } from './trimCandidates';
 import { CARDINALS, OPPOSITE } from '../gridQuery';
@@ -153,29 +155,6 @@ const buildTriangleFromRows = (
   hasOpening: rows.some((r) => r.hasOpening),
 });
 
-const extendGableChain = (
-  rowsByY: readonly RawGableRow[][],
-  maxY: number,
-  start: RawGableRow,
-  used: Set<string>,
-): RawGableRow[] => {
-  const chain: RawGableRow[] = [start];
-  let prev = start;
-  for (let ny = start.y + 1; ny < maxY - 1; ny += 1) {
-    const match = (rowsByY[ny] ?? []).find(
-      (cand) =>
-        !used.has(`${ny}:${cand.u0}:${cand.u1}`) &&
-        Math.min(prev.u1, cand.u1) >= Math.max(prev.u0, cand.u0) &&
-        cand.u1 - cand.u0 <= prev.u1 - prev.u0 + 1,
-    );
-    if (!match) break;
-    used.add(`${ny}:${match.u0}:${match.u1}`);
-    chain.push(match);
-    prev = match;
-  }
-  return chain;
-};
-
 const scanSliceGables = (
   t: TrimCtx,
   dir: CardinalFacing,
@@ -183,25 +162,13 @@ const scanSliceGables = (
   rows: readonly [number, Span][],
 ): readonly { readonly tri: GableTriangle; readonly hasOpening: boolean }[] => {
   const ax = dir === 'north' || dir === 'south';
-  const rowsByY: RawGableRow[][] = [];
+  const rowsByY = new Map<number, RawGableRow[]>();
   for (const [y, span] of rows) {
-    rowsByY[y] = collectSliceGableRows(t, dir, ax, v, span, y);
+    rowsByY.set(y, collectSliceGableRows(t, dir, ax, v, span, y));
   }
-  const used = new Set<string>();
-  const found: { readonly tri: GableTriangle; readonly hasOpening: boolean }[] = [];
-  for (const [y] of rows) {
-    for (const start of rowsByY[y] ?? []) {
-      const key = `${y}:${start.u0}:${start.u1}`;
-      if (used.has(key) || start.u1 - start.u0 + 1 < 3) continue;
-      used.add(key);
-      const chain = extendGableChain(rowsByY, t.ctx.maxY, start, used);
-      const topSpan = chain[chain.length - 1]!;
-      if (chain.length >= 2 && topSpan.u1 - topSpan.u0 <= start.u1 - start.u0) {
-        found.push(buildTriangleFromRows(t, dir, ax, v, chain));
-      }
-    }
-  }
-  return found;
+  return collectGableChains(rowsByY, t.ctx.maxY).map((chain) =>
+    buildTriangleFromRows(t, dir, ax, v, chain),
+  );
 };
 
 const emitGablePaneAndMullions = (
@@ -413,6 +380,14 @@ const collectGableOpenings = (t: TrimCtx, g: GableTriangle): readonly GableOpeni
 const isRectMatch = (rects: readonly GableOpeningRect[], u: number, y: number): boolean =>
   rects.some((r) => u >= r.u0 && u <= r.u1 && y >= r.y0 && y <= r.y1);
 
+const recordCoverage = (g: GableTriangle, articulatedGables: Set<string>): void => {
+  for (const row of g.rows) {
+    for (let u = row.u0; u <= row.u1; u++) {
+      articulatedGables.add(gableCellKey(g.dir, g.v, row.y, u));
+    }
+  }
+};
+
 const emitSingleGable = (
   t: TrimCtx,
   g: GableTriangle,
@@ -456,7 +431,7 @@ const emitSingleGable = (
         )
       : emitGableLouverVent(t, g.ax, g.v, feature.row.y, feature.uMid, g.dir, prof);
   }
-  if (count > 0 && articulatedGables) articulatedGables.add(`${g.dir}:${g.v}`);
+  if (count > 0 && articulatedGables) recordCoverage(g, articulatedGables);
   return count;
 };
 

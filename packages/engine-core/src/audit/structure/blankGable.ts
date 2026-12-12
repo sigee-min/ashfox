@@ -1,5 +1,6 @@
+import { gableCellKey } from '../../compiler/structure/gableCoverage';
 import type { CardinalFacing } from '../../project/structure/contract';
-import type { StructureGrid } from '../../compiler/structure/contract';
+import type { GableCellKey, StructureGrid } from '../../compiler/structure/contract';
 import type { PaletteStateMeta } from './paletteMeta';
 
 interface GableWallDir {
@@ -98,11 +99,9 @@ export const detectBlankGable = (
   minY: number,
   maxY: number,
   cells: readonly number[],
-  articulatedSet: ReadonlySet<string>,
+  articulatedSet: ReadonlySet<GableCellKey>,
 ): BlankGableStats | null => {
-  if (cells.length < 6 || maxY - minY + 1 < 2 || articulatedSet.has(`${axis.dir}:${v}`)) {
-    return null;
-  }
+  if (cells.length < 6 || maxY - minY + 1 < 2) return null;
   const hSpan = maxY - minY + 1;
   const { minUs, maxUs, counts } = collectRowBounds(cells, uLen, minY, hSpan);
   let [gableArea, gableRows, maxRowW, lastRowW] = [0, 0, 0, 0];
@@ -120,7 +119,13 @@ export const detectBlankGable = (
     lastRowW = u1 - u0 + 1;
     maxRowW = Math.max(maxRowW, lastRowW);
   }
-  return gableRows >= 2 && gableArea >= 9 && lastRowW < maxRowW
-    ? { area: gableArea, w: maxRowW, h: gableRows }
-    : null;
+  if (gableRows < 2 || gableArea < 9 || lastRowW >= maxRowW) return null;
+  if (
+    articulatedSet.size > 0 &&
+    cells.some((idx) =>
+      articulatedSet.has(gableCellKey(axis.dir, v, Math.floor(idx / uLen), idx % uLen)),
+    )
+  )
+    return null;
+  return { area: gableArea, w: maxRowW, h: gableRows };
 };

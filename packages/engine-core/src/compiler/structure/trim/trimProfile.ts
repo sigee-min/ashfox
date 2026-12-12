@@ -12,18 +12,13 @@ export interface TrimProfile {
   readonly family: TrimFamily;
   readonly primaryTile: string;
   readonly bracketTile: string;
-  readonly eaveTile: string;
   readonly corbelTile: string;
   readonly archTile: string;
   readonly beltTile: string;
   readonly accentTile: string | null;
   readonly accentLayer: BlockRenderLayer;
   readonly mullionTile: string;
-  readonly pilasterDepth: number;
-  readonly beltDepth: number;
-  readonly beltHeight: number;
   readonly showFlowerBox: boolean;
-  readonly alwaysCornerPilasters: boolean;
   readonly slots: FacadeCraftSlots;
 }
 
@@ -32,18 +27,13 @@ const MEDIEVAL_PROFILE: TrimProfile = Object.freeze({
   family: 'medieval',
   primaryTile: 'timber_trim',
   bracketTile: 'iron_flue',
-  eaveTile: 'dark_oak_planks',
   corbelTile: 'timber_trim',
   archTile: 'stone_bricks',
   beltTile: 'timber_trim',
   accentTile: 'iron_flue',
   accentLayer: 'opaque',
   mullionTile: 'timber_trim',
-  pilasterDepth: 2,
-  beltDepth: 2.5,
-  beltHeight: 3.5,
   showFlowerBox: true,
-  alwaysCornerPilasters: false,
   slots: SLOTS_BY_ARCH.medieval,
 });
 
@@ -52,18 +42,13 @@ const SCIFI_PROFILE: TrimProfile = Object.freeze({
   family: 'scifi',
   primaryTile: 'scifi_rib',
   bracketTile: 'scifi_rib',
-  eaveTile: 'scifi_rib',
   corbelTile: 'scifi_rib',
   archTile: 'scifi_rib',
   beltTile: 'scifi_rib',
   accentTile: 'scifi_led_cyan',
   accentLayer: 'emissive',
   mullionTile: 'scifi_rib',
-  pilasterDepth: 2,
-  beltDepth: 2.5,
-  beltHeight: 3.5,
   showFlowerBox: false,
-  alwaysCornerPilasters: true,
   slots: SLOTS_BY_ARCH.scifi,
 });
 
@@ -72,18 +57,13 @@ const MODERN_PROFILE: TrimProfile = Object.freeze({
   family: 'modern',
   primaryTile: 'anodized_mullion',
   bracketTile: 'anodized_mullion',
-  eaveTile: 'concrete_coping',
   corbelTile: 'concrete_coping',
   archTile: 'concrete_coping',
   beltTile: 'concrete_coping',
   accentTile: 'anodized_mullion',
   accentLayer: 'opaque',
   mullionTile: 'anodized_mullion',
-  pilasterDepth: 1.5,
-  beltDepth: 2.0,
-  beltHeight: 2.5,
   showFlowerBox: false,
-  alwaysCornerPilasters: true,
   slots: SLOTS_BY_ARCH.modern,
 });
 
@@ -92,18 +72,13 @@ const INDUSTRIAL_PROFILE: TrimProfile = Object.freeze({
   family: 'industrial',
   primaryTile: 'riveted_iron',
   bracketTile: 'riveted_iron',
-  eaveTile: 'riveted_iron',
   corbelTile: 'weathered_stone',
   archTile: 'weathered_stone',
   beltTile: 'riveted_iron',
   accentTile: 'weathered_stone',
   accentLayer: 'opaque',
   mullionTile: 'riveted_iron',
-  pilasterDepth: 2,
-  beltDepth: 2.5,
-  beltHeight: 3.5,
   showFlowerBox: false,
-  alwaysCornerPilasters: true,
   slots: SLOTS_BY_ARCH.industrial,
 });
 
@@ -114,8 +89,8 @@ const PROFILE_BY_ARCH: Readonly<Record<TrimArchKind, TrimProfile>> = {
   medieval: MEDIEVAL_PROFILE,
   fantasy: withSlots('fantasy', MEDIEVAL_PROFILE),
   rustic: withSlots('rustic', MEDIEVAL_PROFILE),
-  japanese: withSlots('japanese', { ...MEDIEVAL_PROFILE, eaveTile: 'spruce_planks' }),
-  nordic: withSlots('nordic', { ...MEDIEVAL_PROFILE, eaveTile: 'spruce_planks' }),
+  japanese: withSlots('japanese', MEDIEVAL_PROFILE),
+  nordic: withSlots('nordic', MEDIEVAL_PROFILE),
   desert: withSlots('desert', { ...MEDIEVAL_PROFILE, archTile: 'terracotta' }),
   scifi: SCIFI_PROFILE,
   modern: MODERN_PROFILE,
@@ -136,7 +111,6 @@ const PROFILE_BY_ARCH: Readonly<Record<TrimArchKind, TrimProfile>> = {
     ...INDUSTRIAL_PROFILE,
     primaryTile: 'rusted_iron',
     bracketTile: 'rusted_iron',
-    eaveTile: 'rusted_iron',
     beltTile: 'rusted_iron',
     mullionTile: 'rusted_iron',
   }),
@@ -162,7 +136,6 @@ export const resolveTrimProfile = (
     ...(explicit
       ? {
           primaryTile: explicit,
-          eaveTile: explicit,
           corbelTile: explicit,
           beltTile: explicit,
           mullionTile: explicit,
@@ -229,23 +202,39 @@ export const resolveStructureTrimProfile = (
 
 interface CachedRoomTrim {
   readonly id: string;
-  readonly x0: number;
-  readonly y0: number;
-  readonly z0: number;
-  readonly x1: number;
-  readonly y1: number;
-  readonly z1: number;
+  readonly from: readonly [number, number, number];
+  readonly to: readonly [number, number, number];
   readonly profile: TrimProfile;
 }
 
 interface RoomTrimIndex {
-  readonly rooms: readonly CachedRoomTrim[];
+  readonly buckets: ReadonlyMap<string, readonly CachedRoomTrim[]>;
   readonly byRoomId: ReadonlyMap<string, TrimProfile>;
 }
 
 type GridInteriors = NonNullable<StructureGrid['interiors']>;
 
 const ROOM_TRIM_CACHE = new WeakMap<GridInteriors, RoomTrimIndex>();
+
+// Index coarse voxel blocks so large rooms need no per-cell entries.
+const block = (coordinate: number): number => Math.floor(coordinate / 8);
+const blockKey = (x: number, y: number, z: number) => `${x}:${y}:${z}`;
+
+const indexRoom = (buckets: Map<string, CachedRoomTrim[]>, room: CachedRoomTrim): void => {
+  const [x0, y0, z0] = room.from;
+  const [x1, y1, z1] = room.to;
+  // The one-cell halo extends above the room but never below its floor.
+  for (let y = block(y0); y <= block(y1 + 1); y++) {
+    for (let z = block(z0 - 1); z <= block(z1 + 1); z++) {
+      for (let x = block(x0 - 1); x <= block(x1 + 1); x++) {
+        const key = blockKey(x, y, z);
+        const bucket = buckets.get(key);
+        if (bucket) bucket.push(room);
+        else buckets.set(key, [room]);
+      }
+    }
+  }
+};
 
 const buildRoomTrimIndex = (interiors: GridInteriors): RoomTrimIndex => {
   const rooms: CachedRoomTrim[] = [];
@@ -256,14 +245,19 @@ const buildRoomTrimIndex = (interiors: GridInteriors): RoomTrimIndex => {
       trimTile: archSpec.trim_tile,
       accentHex: archSpec.strip_light_color ?? archSpec.accent_color,
     });
-    const [x0, y0, z0] = room.input.bounds_from;
-    const [x1, y1, z1] = room.input.bounds_to;
-    rooms.push({ id: room.room_id, x0, y0, z0, x1, y1, z1, profile });
+    rooms.push({
+      id: room.room_id,
+      from: room.input.bounds_from,
+      to: room.input.bounds_to,
+      profile,
+    });
     if (!byRoomId.has(room.room_id)) byRoomId.set(room.room_id, profile);
   }
   // Within either exact or halo matches, the lowest room ID wins.
   rooms.sort((a, b) => compareText(a.id, b.id));
-  return { rooms, byRoomId };
+  const buckets = new Map<string, CachedRoomTrim[]>();
+  for (const room of rooms) indexRoom(buckets, room);
+  return { buckets, byRoomId };
 };
 
 const getRoomTrimIndex = (interiors: GridInteriors): RoomTrimIndex => {
@@ -287,12 +281,12 @@ export const resolveRoomTrimProfile = (
 };
 
 const containsCell = (r: CachedRoomTrim, x: number, y: number, z: number, margin: 0 | 1): boolean =>
-  x >= r.x0 - margin &&
-  x <= r.x1 + margin &&
-  y >= r.y0 &&
-  y <= r.y1 + margin &&
-  z >= r.z0 - margin &&
-  z <= r.z1 + margin;
+  x >= r.from[0] - margin &&
+  x <= r.to[0] + margin &&
+  y >= r.from[1] &&
+  y <= r.to[1] + margin &&
+  z >= r.from[2] - margin &&
+  z <= r.to[2] + margin;
 
 /** Resolve the TrimProfile at a voxel cell coordinate from enclosing room interior or fallback. */
 export const resolveTrimProfileAt = (
@@ -305,7 +299,8 @@ export const resolveTrimProfileAt = (
   const base = fallback ?? resolveStructureTrimProfile(grid);
   const interiors = grid.interiors;
   if (!interiors || interiors.length === 0) return base;
-  const rooms = getRoomTrimIndex(interiors).rooms;
+  const rooms = getRoomTrimIndex(interiors).buckets.get(blockKey(block(x), block(y), block(z)));
+  if (!rooms) return base;
   let halo: TrimProfile | undefined;
   for (const room of rooms) {
     if (!containsCell(room, x, y, z, 1)) continue;
