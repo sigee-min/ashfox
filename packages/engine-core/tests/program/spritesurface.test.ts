@@ -5,7 +5,12 @@ import {
   readSpriteDocument,
   SpriteInputError,
 } from '../../src/index';
-import { compileExportedModuleTile } from '../../src/compiler/directory/sprite';
+import type { SpriteSourceUnit } from '../../src/project/sprite/source';
+import {
+  compileDirectorySprite,
+  compileExportedModuleTile,
+  type SpriteLookupCache,
+} from '../../src/compiler/directory/sprite';
 import { buildRampLut, sampleRampLut } from '../../src/compiler/sprite/ramp';
 import { grainDelta } from '../../src/compiler/sprite/shade';
 import { DISABLED_GRAIN } from '../../src/project/sprite/contract';
@@ -68,6 +73,57 @@ assert.equal(tile.product.raster.height, 64);
 assert.equal(tile.roughness, 0.72);
 assert.equal(tile.metallic, 0.15);
 assert.equal(tile.normalStrength, 0.85);
+
+// Alternate roots against the same parsed module, including failed traversals.
+const checkSpriteGraphIsolation = () => {
+  const sprite = `ashfox 1
+sprite orb {
+  import "./blocks.ashfox" as blocks;
+  profile = item;
+  circle body {
+    cx = 64px; cy = 64px; radius = 32px; material = blocks.stone;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+}`;
+  const files = new Map([
+    ['blocks.ashfox', { path: 'blocks.ashfox', source: tileModule }],
+    ['orb.ashfox', { path: 'orb.ashfox', source: sprite }],
+    [
+      'broken.ashfox',
+      {
+        path: 'broken.ashfox',
+        source: `ashfox 1
+sprite broken {
+  import "./blocks.ashfox" as blocks;
+  import "./missing.ashfox" as missing;
+  profile = item;
+}`,
+      },
+    ],
+  ]);
+  const parsed = new Map<string, SpriteSourceUnit>();
+  const cache: SpriteLookupCache = { spriteLookups: new Map(), spriteSymbols: new Map() };
+  const buildTile = (id: string) =>
+    compileExportedModuleTile(files, 'blocks.ashfox', id, parsed, cache);
+  const first = compileDirectorySprite(files, 'orb.ashfox', parsed, cache);
+  assert.ok(first.result.ok);
+  assert.deepEqual(first.paths, ['blocks.ashfox', 'orb.ashfox']);
+  const blocks = parsed.get('blocks.ashfox');
+  assert.ok(blocks);
+  assert.deepEqual(buildTile('slab').product.png, tile.product.png);
+  assert.equal(parsed.get('blocks.ashfox'), blocks);
+  assert.throws(() => buildTile('absent'), /Missing exported tile "absent" in blocks\.ashfox/);
+
+  const failed = compileDirectorySprite(files, 'broken.ashfox', parsed, cache);
+  assert.ok(!failed.result.ok);
+  assert.equal(failed.result.diagnostics[0]!.actual, 'Missing or ignored source: missing.ashfox');
+  assert.deepEqual(failed.paths, ['blocks.ashfox']);
+  const again = compileDirectorySprite(files, 'orb.ashfox', parsed, cache);
+  assert.ok(again.result.ok);
+  assert.deepEqual(again.paths, first.paths);
+  assert.deepEqual(again.result.products[0]!.png, first.result.products[0]!.png);
+};
+checkSpriteGraphIsolation();
 
 const duplicateTileFile = 'tiles.ashfox';
 for (const [key, first, second] of [
