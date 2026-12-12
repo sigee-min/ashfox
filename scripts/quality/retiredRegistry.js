@@ -207,6 +207,15 @@ const GLOBAL_LEGACY_TOKENS = Object.freeze([
   'berry_shrub',
   'village_hedge',
   'basalt_boulder',
+  // Retired stamp symbol and row readers
+  'stampMapping',
+  'stampRows',
+  'readStampPixels',
+  'readStampRows',
+  'readStampMappings',
+  'validateStampSymbols',
+  'buildStampCells',
+  'MAX_STAMP_PIXELS',
   // #01-#90 DSL, core, exporter, SDK, viewer & site hard-cut tokens
   'parseTopPlaceStmt',
   'parsePlacementStmt',
@@ -358,6 +367,7 @@ const RETIRED_CAPTURE_MODE_TERMS = Object.freeze([
 
 /** Enforced across ALL domains (model, sprite, sound, structure, vfx, world) and ALL docs. */
 const RETIRED_UNIVERSAL_STATEMENT_SYNTAX = Object.freeze([
+  /\bpixels\s*=\s*"/u,
   /(^|\n)[ \t]*use\s*\{/u,
   /(^|\n)[ \t]*usage\s*=/u,
   /(^|\n)[ \t]*symmetry\s*=/u,

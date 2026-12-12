@@ -1,3 +1,4 @@
+import { stampDeclaration } from './stamp';
 import type { ProgramTextureReader } from './shared';
 import { freeze } from '../../../immutable';
 import { docsHint, formatDidYouMean } from '../../source/suggest';
@@ -10,7 +11,6 @@ import type {
   ProgramTextureGrain,
   ProgramTexturePalette,
   ProgramTexturePattern,
-  ProgramTextureStampDecl,
   ProgramTextureStampUse,
   ProgramTextureTone,
   ProgramTextureStatement,
@@ -198,108 +198,6 @@ const stampUse = (reader: ProgramTextureReader): ProgramTextureStampUse => {
     properties: freeze(properties),
     span: join(start.span, reader.blockEnd()),
   });
-};
-
-const stampMapping = (reader: ProgramTextureReader): ProgramProperty => {
-  const start = reader.current();
-  if (start.kind !== 'identifier' && start.kind !== 'number') {
-    reader.fail(
-      'program.invalid-stamp',
-      'Stamp mappings require one lowercase letter or digit.',
-      start,
-    );
-  }
-  const symbol = reader.take();
-  if (!/^[a-z0-9]$/u.test(symbol.value))
-    reader.fail(
-      'program.invalid-stamp',
-      'Stamp mappings require one lowercase letter or digit.',
-      symbol,
-    );
-  reader.expect('=', 'Stamp mappings require symbol = palette-role.');
-  const value = reader.expression();
-  reader.finish();
-  if (value.kind !== 'name')
-    reader.fail('program.invalid-stamp', 'Stamp mappings must name a palette role.', start);
-  return freeze({
-    kind: 'property',
-    name: symbol.value,
-    value,
-    span: join(start.span, value.span),
-  });
-};
-
-/** Reads the stamp pixel rows, or reports why they are unusable. */
-const stampRows = (
-  reader: ProgramTextureReader,
-  properties: readonly ProgramProperty[],
-  start: Token,
-): readonly string[] | null => {
-  const pixels = properties.filter((property) => property.name === 'pixels');
-  if (pixels.length !== 1 || pixels[0]!.value.kind !== 'string') {
-    reader.fail('program.invalid-stamp', 'Stamp requires exactly one pixels string.', start);
-    return null;
-  }
-  const rows = pixels[0]!.value.value.split('/');
-  const width = rows[0]?.length ?? 0;
-  if (width === 0 || rows.some((row) => row.length !== width || !/^[.a-z0-9]+$/u.test(row))) {
-    reader.fail(
-      'program.invalid-stamp',
-      'Stamp pixels must be nonempty equal-width rows using . or lowercase symbols.',
-      start,
-    );
-    return null;
-  }
-  return rows;
-};
-
-const validateStamp = (
-  reader: ProgramTextureReader,
-  properties: readonly ProgramProperty[],
-  span: SourceSpan,
-  start: Token,
-): void => {
-  const rows = stampRows(reader, properties, start);
-  if (rows === null) return;
-  const mappings = properties.filter((property) => property.name !== 'pixels');
-  const seen = new Set<string>();
-  for (const mapping of mappings) {
-    if (seen.has(mapping.name))
-      reader.fail(
-        'program.duplicate-stamp-symbol',
-        'Stamp symbol "' + mapping.name + '" is mapped more than once.',
-        start,
-      );
-    seen.add(mapping.name);
-  }
-  const symbols = new Set(rows.join('').replace(/\./gu, '').split('').filter(Boolean));
-  for (const symbol of symbols)
-    if (!seen.has(symbol))
-      reader.fail(
-        'program.invalid-stamp',
-        'Stamp symbol "' + symbol + '" has no palette-role mapping.',
-        start,
-      );
-  for (const mapping of mappings)
-    if (!symbols.has(mapping.name))
-      reader.fail(
-        'program.invalid-stamp',
-        'Stamp mapping "' + mapping.name + '" is unused.',
-        start,
-      );
-  if (span.start.offset > span.end.offset)
-    reader.fail('program.invalid-stamp', 'Stamp span is invalid.', start);
-};
-
-const stampDeclaration = (reader: ProgramTextureReader): ProgramTextureStampDecl => {
-  const start = reader.take();
-  const id = reader.name('Expected a stamp name.');
-  const properties = reader.block(() =>
-    reader.checkWord('pixels') ? reader.property('stamp') : stampMapping(reader),
-  );
-  const span = join(start.span, reader.blockEnd());
-  validateStamp(reader, properties, span, start);
-  return freeze({ kind: 'stamp-decl', id, properties: freeze(properties), span });
 };
 
 const chartFace = (

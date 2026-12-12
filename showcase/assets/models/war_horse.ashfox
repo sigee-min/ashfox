@@ -105,10 +105,31 @@ k=#1a1514;
 e=#66381c;
 w=#ede6da;
 }
-stamp en{pixels="..../.kkk/.wke/.kke";k=k;w=w;e=e;}
-stamp eb{pixels="..../..../..../.kkk";k=k;}
-stamp ea{pixels="..../.eee/.wke/.kkk";k=k;w=w;e=e;}
-stamp bz{pixels="..bb../..bb../..bb../..bb../..bb../..bb..";b=b;}
+stamp en {
+  size = (4px, 4px);
+  rect ink_k { x = 1px; y = 1px; width = 3px; height = 1px; fill = k; }
+  dot ink_w { at = (1px, 2px); fill = w; }
+  rect ink_k_2 { x = 2px; y = 2px; width = 1px; height = 2px; fill = k; }
+  rect ink_e { x = 3px; y = 2px; width = 1px; height = 2px; fill = e; }
+  dot ink_k_3 { at = (1px, 3px); fill = k; }
+}
+stamp eb {
+  size = (4px, 4px);
+  rect ink_k { x = 1px; y = 3px; width = 3px; height = 1px; fill = k; }
+}
+stamp ea {
+  size = (4px, 4px);
+  rect ink_e { x = 1px; y = 1px; width = 3px; height = 1px; fill = e; }
+  dot ink_w { at = (1px, 2px); fill = w; }
+  rect ink_k { x = 2px; y = 2px; width = 1px; height = 2px; fill = k; }
+  dot ink_e_2 { at = (3px, 2px); fill = e; }
+  dot ink_k_2 { at = (1px, 3px); fill = k; }
+  dot ink_k_3 { at = (3px, 3px); fill = k; }
+}
+stamp bz {
+  size = (6px, 6px);
+  rect ink_b { x = 2px; y = 0px; width = 2px; height = 6px; fill = b; }
+}
 chart pelvis box{fill=c;roughness=0.68;grain=none;pattern gradient{from=d;to=c;axis=y;space=local;soft=0.16;}pattern ao{strength=0.28;radius=0.9u;}}
 chart spine box{fill=c;roughness=0.68;grain=none;pattern gradient{from=d;to=c;axis=y;space=local;soft=0.16;}pattern ao{strength=0.28;radius=0.9u;}}
 chart chest box{fill=c;roughness=0.68;grain=none;pattern gradient{from=d;to=c;axis=y;space=local;soft=0.16;}pattern ao{strength=0.28;radius=0.9u;}}

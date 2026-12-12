@@ -280,7 +280,7 @@ const testZeroOverheadAndActiveNormalGltf = async (): Promise<void> => {
         density = 2;
         background = bg; background_alpha = 255;
         palette { bg = #222222; steel = (#505860, #78828c, #a0aab4); brass = (#75531d, #bd8b34, #ebbf63); }
-        stamp rivet { pixels = "bb/bb"; b = brass; }
+        stamp rivet { size = (2px, 2px); rect brass { x = 0px; y = 0px; width = 2px; height = 2px; fill = brass; } }
         chart plate box {
           fill = steel; grain = brushed;
           pattern border { paint = brass; width = 1px; edges = all; }

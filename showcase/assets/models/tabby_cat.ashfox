@@ -27,10 +27,34 @@ model tabby_cat {
     texture atlas {
       density = 2; background = v; background_alpha = 0;
       palette { v=#000000; c=(#b3622b,#de8743,#f2af6d); s=(#5e2f16,#85431f,#a65b2e); b=(#bda388,#e6d1ba,#f2e8dc); n=(#8c4a4e,#c47278,#e0999e); k=#18211b; g=#6ec255; w=#f2f5eb; }
-      stamp en { pixels="kkk....kkk/kwg....gwk/kgg....ggk/kkk....kkk"; k=k; w=w; g=g; }
-      stamp eb { pixels="........../........../.k......k./kkk....kkk"; k=k; }
-      stamp ea { pixels="kkk....kkk/kwk....kwk/kgg....ggk/kkk....kkk"; k=k; w=w; g=g; }
-      stamp pt { pixels="s..s/s..s"; s=s; }
+      stamp en {
+        size = (10px, 4px);
+        rect ink_k { x = 0px; y = 0px; width = 1px; height = 4px; mirror = x; fill = k; }
+        rect ink_k_2 { x = 1px; y = 0px; width = 2px; height = 1px; mirror = y; fill = k; }
+        rect ink_k_3 { x = 7px; y = 0px; width = 2px; height = 1px; mirror = y; fill = k; }
+        dot ink_w { at = (1px, 1px); mirror = x; fill = w; }
+        rect ink_g { x = 2px; y = 1px; width = 1px; height = 2px; mirror = x; fill = g; }
+        dot ink_g_2 { at = (1px, 2px); mirror = x; fill = g; }
+      }
+      stamp eb {
+        size = (10px, 4px);
+        rect ink_k { x = 1px; y = 2px; width = 1px; height = 2px; mirror = x; fill = k; }
+        dot ink_k_2 { at = (0px, 3px); mirror = x; fill = k; }
+        dot ink_k_3 { at = (2px, 3px); mirror = x; fill = k; }
+      }
+      stamp ea {
+        size = (10px, 4px);
+        rect ink_k { x = 0px; y = 0px; width = 1px; height = 4px; mirror = x; fill = k; }
+        rect ink_k_2 { x = 1px; y = 0px; width = 2px; height = 1px; mirror = y; fill = k; }
+        rect ink_k_3 { x = 7px; y = 0px; width = 2px; height = 1px; mirror = y; fill = k; }
+        dot ink_w { at = (1px, 1px); mirror = x; fill = w; }
+        dot ink_k_4 { at = (2px, 1px); mirror = x; fill = k; }
+        rect ink_g { x = 1px; y = 2px; width = 2px; height = 1px; mirror = x; fill = g; }
+      }
+      stamp pt {
+        size = (4px, 2px);
+        rect ink_s { x = 0px; y = 0px; width = 1px; height = 2px; mirror = x; fill = s; }
+      }
       chart pelvis box { fill=c; roughness=0.84; grain=soft; pattern stripe{paint=s;axis=z;period=4px;width=1px;} }
       chart spine box { fill=c; roughness=0.84; grain=soft; pattern stripe{paint=s;axis=z;period=4px;width=1px;} }
       chart chest box { fill=c; roughness=0.82; grain=soft; pattern gradient{to=b;axis=y;space=local;soft=0.3;} }

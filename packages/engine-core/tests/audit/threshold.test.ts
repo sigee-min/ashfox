@@ -59,7 +59,7 @@ model threshold_block {
         trim = (#3f444c, #5f6670, #c2c8d1);
         ${detailed ? 'moss = (#3a592b, #5b8242, #87b563);' : ''}
       }
-      ${detailed ? 'stamp crest { pixels = ".mm./mmmm/.mm."; m = moss; }' : ''}
+      ${detailed ? 'stamp crest { size = (4px, 3px); rect moss { x = 1px; y = 0px; width = 2px; height = 3px; fill = moss; } dot moss_2 { at = (0px, 1px); mirror = x; fill = moss; } }' : ''}
       chart body box {
         fill = base;
         grain = clustered;

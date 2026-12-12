@@ -1339,6 +1339,14 @@
           {
             "subpath": "./goblin_shaman_skins",
             "path": "goblin_shaman_skins.ashfox"
+          },
+          {
+            "subpath": "./totem_marks",
+            "path": "totem_marks.ashfox"
+          },
+          {
+            "subpath": "./totem_skins",
+            "path": "totem_skins.ashfox"
           }
         ],
         "dependencies": []
@@ -1547,6 +1555,14 @@
           {
             "subpath": "./archmage_kit",
             "path": "archmage_kit.ashfox"
+          },
+          {
+            "subpath": "./ranger_marks",
+            "path": "ranger_marks.ashfox"
+          },
+          {
+            "subpath": "./ranger_skins",
+            "path": "ranger_skins.ashfox"
           }
         ],
         "dependencies": []
@@ -1587,6 +1603,14 @@
           {
             "subpath": "./halberd_motion",
             "path": "halberd_motion.ashfox"
+          },
+          {
+            "subpath": "./halberd_marks",
+            "path": "halberd_marks.ashfox"
+          },
+          {
+            "subpath": "./halberd_skins",
+            "path": "halberd_skins.ashfox"
           }
         ],
         "dependencies": []
@@ -1649,6 +1673,10 @@
             "path": "warlord_kit.ashfox"
           },
           {
+            "subpath": "./warlord_marks",
+            "path": "warlord_marks.ashfox"
+          },
+          {
             "subpath": "./warlord_skins",
             "path": "warlord_skins.ashfox"
           },
@@ -1675,6 +1703,10 @@
           {
             "subpath": "./troll_body",
             "path": "troll_body.ashfox"
+          },
+          {
+            "subpath": "./troll_marks",
+            "path": "troll_marks.ashfox"
           },
           {
             "subpath": "./troll_skins",

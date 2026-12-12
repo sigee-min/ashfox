@@ -88,7 +88,7 @@ model study {
         cream = (#7d4b28, #d29a62, #ffe1a8);
         eye = #090707;
       }
-      stamp eye { pixels = "e"; e = eye; }
+      stamp eye { size = (1px, 1px); dot eye { at = (0px, 0px); fill = eye; } }
       chart snout box {
         origin = (0px, 16px); fill = muzzle; grain = clustered;
         pattern ao { strength = 0.4; radius = 0.7u; }
@@ -166,7 +166,7 @@ transparent cells, and the protection rectangle keep their original bounds.
 For example, an 8-pixel-deep head with an asymmetric 3×3 eye can use:
 
 ```text
-stamp eye { pixels = "eee/egg/eee"; e = outline; g = iris; }
+stamp eye { size = (3px, 3px); rect outline { x = 0px; y = 0px; width = 3px; height = 1px; mirror = y; fill = outline; } dot outline_2 { at = (0px, 1px); fill = outline; } rect iris { x = 1px; y = 1px; width = 2px; height = 1px; fill = iris; } }
 chart head box {
   origin = (0px, 0px); fill = coat;
   face west { stamp eye { anchor = top_left; offset = (1px, 2px); } }

@@ -1,0 +1,119 @@
+ashfox 1
+module warlord_marks {
+  export stamp skull_face(socket_dark: color, bone_tone: color) {
+    size = (8px, 4px);
+    rect socket_dark { x = 1px; y = 0px; width = 2px; height = 2px; mirror = x; fill = socket_dark; }
+    rect socket_dark_2 { x = 3px; y = 2px; width = 2px; height = 1px; fill = socket_dark; }
+    dot bone_tone { at = (1px, 3px); mirror = x; fill = bone_tone; }
+    rect bone_tone_2 { x = 3px; y = 3px; width = 2px; height = 1px; fill = bone_tone; }
+  }
+
+  export stamp small_skull(socket_dark: color, bone_tone: color) {
+    size = (6px, 4px);
+    rect socket_dark { x = 0px; y = 0px; width = 2px; height = 2px; mirror = x; fill = socket_dark; }
+    rect socket_dark_2 { x = 2px; y = 2px; width = 2px; height = 1px; fill = socket_dark; }
+    dot bone_tone { at = (0px, 3px); mirror = x; fill = bone_tone; }
+    rect bone_tone_2 { x = 2px; y = 3px; width = 2px; height = 1px; fill = bone_tone; }
+  }
+
+  export stamp scar(scar_tone: color) {
+    size = (6px, 5px);
+    dot scar_tone { at = (0px, 0px); mirror = y; fill = scar_tone; }
+    dot scar_tone_2 { at = (5px, 0px); mirror = y; fill = scar_tone; }
+    dot scar_tone_3 { at = (1px, 1px); mirror = y; fill = scar_tone; }
+    dot scar_tone_4 { at = (4px, 1px); mirror = y; fill = scar_tone; }
+    rect scar_tone_5 { x = 2px; y = 2px; width = 2px; height = 1px; fill = scar_tone; }
+  }
+
+  export stamp war_paint(paint: color) {
+    size = (5px, 4px);
+    rect paint { x = 0px; y = 0px; width = 1px; height = 2px; mirror = x; fill = paint; }
+    rect paint_2 { x = 2px; y = 0px; width = 1px; height = 2px; fill = paint; }
+    rect paint_3 { x = 1px; y = 2px; width = 1px; height = 2px; mirror = x; fill = paint; }
+  }
+
+  export stamp chest_sigil(gold: color, paint: color) {
+    size = (8px, 6px);
+    dot gold { at = (0px, 0px); mirror = x; fill = gold; }
+    dot gold_2 { at = (1px, 1px); mirror = x; fill = gold; }
+    rect gold_3 { x = 3px; y = 1px; width = 2px; height = 1px; fill = gold; }
+    dot gold_4 { at = (2px, 2px); mirror = x; fill = gold; }
+    rect paint { x = 3px; y = 2px; width = 2px; height = 1px; fill = paint; }
+    dot gold_5 { at = (1px, 3px); mirror = x; fill = gold; }
+    dot paint_2 { at = (2px, 3px); mirror = x; fill = paint; }
+    rect gold_6 { x = 3px; y = 3px; width = 2px; height = 1px; fill = gold; }
+    dot gold_7 { at = (2px, 4px); mirror = x; fill = gold; }
+    dot gold_8 { at = (1px, 5px); mirror = x; fill = gold; }
+  }
+
+  export stamp rivet_row(gold: color) {
+    size = (7px, 1px);
+    dot gold { at = (0px, 0px); mirror = x; fill = gold; }
+    dot gold_2 { at = (3px, 0px); fill = gold; }
+  }
+
+  export stamp face_neutral(skin_dark: color, pupil: color, eye: color, glint: color) {
+    size = (10px, 3px);
+    rect skin_dark { x = 0px; y = 0px; width = 3px; height = 1px; mirror = x; fill = skin_dark; }
+    dot pupil { at = (1px, 1px); mirror = x; fill = pupil; }
+    dot eye { at = (2px, 1px); mirror = x; fill = eye; }
+    dot glint { at = (3px, 1px); mirror = x; fill = glint; }
+    rect pupil_2 { x = 2px; y = 2px; width = 2px; height = 1px; mirror = x; fill = pupil; }
+  }
+
+  export stamp face_blink(skin_dark: color, pupil: color) {
+    size = (10px, 3px);
+    rect skin_dark { x = 0px; y = 0px; width = 3px; height = 1px; mirror = x; fill = skin_dark; }
+    rect pupil { x = 1px; y = 2px; width = 3px; height = 1px; mirror = x; fill = pupil; }
+  }
+
+  export stamp face_fierce(skin_dark: color, eye: color, glint: color, pupil: color, hurt_red: color) {
+    size = (10px, 3px);
+    rect skin_dark { x = 0px; y = 0px; width = 3px; height = 1px; mirror = x; fill = skin_dark; }
+    rect skin_dark_2 { x = 4px; y = 0px; width = 2px; height = 2px; fill = skin_dark; }
+    dot skin_dark_3 { at = (1px, 1px); mirror = x; fill = skin_dark; }
+    dot eye { at = (2px, 1px); mirror = x; fill = eye; }
+    dot glint { at = (3px, 1px); mirror = x; fill = glint; }
+    dot pupil { at = (1px, 2px); mirror = x; fill = pupil; }
+    rect hurt_red { x = 3px; y = 2px; width = 4px; height = 1px; fill = hurt_red; }
+  }
+
+  export stamp face_hurt(skin_dark: color, pupil: color, hurt_red: color) {
+    size = (10px, 3px);
+    rect skin_dark { x = 2px; y = 0px; width = 2px; height = 1px; mirror = x; fill = skin_dark; }
+    dot pupil { at = (1px, 1px); mirror = x; fill = pupil; }
+    dot pupil_2 { at = (3px, 1px); mirror = x; fill = pupil; }
+    rect hurt_red { x = 2px; y = 2px; width = 2px; height = 1px; mirror = x; fill = hurt_red; }
+  }
+
+  export stamp hang_hole(socket_dark: color) {
+    size = (4px, 4px);
+    rect socket_dark { x = 1px; y = 0px; width = 2px; height = 4px; fill = socket_dark; }
+    rect socket_dark_2 { x = 0px; y = 1px; width = 1px; height = 2px; mirror = x; fill = socket_dark; }
+  }
+
+  export stamp pommel_face(socket_dark: color, bone_tone: color) {
+    size = (4px, 3px);
+    dot socket_dark { at = (0px, 0px); mirror = x; fill = socket_dark; }
+    rect socket_dark_2 { x = 1px; y = 1px; width = 2px; height = 1px; fill = socket_dark; }
+    dot bone_tone { at = (0px, 2px); mirror = x; fill = bone_tone; }
+  }
+
+  export stamp claw_sigil(sigil: color) {
+    size = (13px, 14px);
+    rect sigil { x = 0px; y = 0px; width = 1px; height = 2px; mirror = x; fill = sigil; }
+    rect sigil_2 { x = 6px; y = 0px; width = 1px; height = 14px; fill = sigil; }
+    rect sigil_3 { x = 1px; y = 2px; width = 1px; height = 2px; mirror = x; fill = sigil; }
+    dot sigil_4 { at = (2px, 4px); mirror = y; fill = sigil; }
+    dot sigil_5 { at = (10px, 4px); mirror = y; fill = sigil; }
+    dot sigil_6 { at = (3px, 5px); mirror = y; fill = sigil; }
+    dot sigil_7 { at = (9px, 5px); mirror = y; fill = sigil; }
+    rect sigil_8 { x = 4px; y = 6px; width = 2px; height = 3px; mirror = x; fill = sigil; }
+    dot sigil_9 { at = (3px, 7px); mirror = x; fill = sigil; }
+    dot sigil_10 { at = (2px, 8px); mirror = x; fill = sigil; }
+    rect sigil_11 { x = 3px; y = 9px; width = 1px; height = 3px; mirror = x; fill = sigil; }
+    rect sigil_12 { x = 5px; y = 9px; width = 1px; height = 3px; mirror = x; fill = sigil; }
+    dot sigil_13 { at = (2px, 10px); mirror = x; fill = sigil; }
+    rect sigil_14 { x = 4px; y = 10px; width = 1px; height = 4px; mirror = x; fill = sigil; }
+  }
+}

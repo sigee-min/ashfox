@@ -1,0 +1,37 @@
+ashfox 1
+module goblin_patterns {
+  export stamp face_neutral(skin_dark: color, pupil: color, glint: color, eye: color) {
+    size = (10px, 3px);
+    rect skin_dark { x = 1px; y = 0px; width = 3px; height = 1px; mirror = x; fill = skin_dark; }
+    rect pupil { x = 0px; y = 1px; width = 1px; height = 2px; mirror = x; fill = pupil; }
+    dot glint { at = (1px, 1px); mirror = x; fill = glint; }
+    dot eye { at = (2px, 1px); mirror = x; fill = eye; }
+    rect pupil_2 { x = 3px; y = 1px; width = 1px; height = 2px; mirror = x; fill = pupil; }
+    dot pupil_3 { at = (1px, 2px); mirror = x; fill = pupil; }
+    dot skin_dark_2 { at = (2px, 2px); mirror = x; fill = skin_dark; }
+  }
+
+  export stamp face_blink(pupil: color) {
+    size = (10px, 3px);
+    rect pupil { x = 0px; y = 2px; width = 4px; height = 1px; mirror = x; fill = pupil; }
+  }
+
+  export stamp face_snarl(skin_dark: color, pupil: color, eye: color, snarl_red: color) {
+    size = (10px, 3px);
+    rect skin_dark { x = 1px; y = 0px; width = 3px; height = 1px; mirror = x; fill = skin_dark; }
+    dot pupil { at = (0px, 1px); mirror = x; fill = pupil; }
+    rect eye { x = 1px; y = 1px; width = 2px; height = 1px; mirror = x; fill = eye; }
+    dot pupil_2 { at = (3px, 1px); mirror = x; fill = pupil; }
+    rect snarl_red { x = 0px; y = 2px; width = 4px; height = 1px; mirror = x; fill = snarl_red; }
+  }
+
+  export stamp sash(band: color, trim: color) {
+    size = (8px, 4px);
+    rect band { x = 0px; y = 0px; width = 2px; height = 1px; fill = band; }
+    rect trim { x = 2px; y = 0px; width = 2px; height = 1px; fill = trim; }
+    rect band_2 { x = 2px; y = 1px; width = 4px; height = 1px; fill = band; }
+    rect band_3 { x = 4px; y = 2px; width = 2px; height = 1px; fill = band; }
+    rect trim_2 { x = 6px; y = 2px; width = 2px; height = 1px; fill = trim; }
+    rect band_4 { x = 6px; y = 3px; width = 2px; height = 1px; fill = band; }
+  }
+}

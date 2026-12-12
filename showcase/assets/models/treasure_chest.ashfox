@@ -1,5 +1,6 @@
 ashfox 1
 model treasure_chest {
+  import "std/model/prop/fasteners" as details;
   import "std/model/prop/container" as prop;
   import "std/core/material/wood" as wood;
   import "std/core/material/metal" as metal;
@@ -38,8 +39,12 @@ model treasure_chest {
         brass = (metal.MetalParams.gold_shadow, metal.MetalParams.gold_base, metal.MetalParams.gold_light);
         ruby = (#8f1d2c, #d9384d, #ff8593);
       }
-      stamp nail_stud { pixels = "bb/bb"; b = brass; }
-      stamp keyhole { pixels = ".dd./dddd/.dd."; d = void; }
+      stamp nail_stud = details.square_stud(brass);
+      stamp keyhole {
+        size = (4px, 3px);
+        rect void { x = 1px; y = 0px; width = 2px; height = 3px; fill = void; }
+        dot void_2 { at = (0px, 1px); mirror = x; fill = void; }
+      }
 
       chart base box { fill = iron; roughness = 0.34; metallic = 0.86; grain = brushed; pattern border { paint = brass; width = 1px; edges = top; } pattern ao { strength = 0.35; radius = 0.6u; } }
       chart wall box  {

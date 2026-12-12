@@ -12,14 +12,50 @@ module npc_heads {
     texture atlas {
       density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
       palette { void = #000000; skin = (#a8775c, #d3a080, #efc4a4); brow = #5a4030; lash = #2a1d16; iris = #5d7a8c; lip = #7a3d36; teeth = #e6dfcf; white = #ece5d8; }
-      stamp eyes_neutral { pixels = ".bb....bb./.wi....iw."; b = brow; w = white; i = iris; }
-      stamp eyes_blink { pixels = ".bb....bb./.ll....ll."; b = brow; l = lash; }
-      stamp eyes_angry { pixels = "b........b/.bib..bib."; b = brow; i = iris; }
-      stamp eyes_hurt { pixels = "b.b....b.b/.l......l."; b = brow; l = lash; }
-      stamp mouth_flat { pixels = "mmm"; m = lip; }
-      stamp mouth_smile { pixels = "m...m/.mmm."; m = lip; }
-      stamp mouth_grit { pixels = "mttm/.mm."; m = lip; t = teeth; }
-      stamp mouth_gasp { pixels = ".mm./m..m/.mm."; m = lip; }
+      stamp eyes_neutral {
+        size = (10px, 2px);
+        rect brow { x = 1px; y = 0px; width = 2px; height = 1px; mirror = x; fill = brow; }
+        dot white { at = (1px, 1px); mirror = x; fill = white; }
+        dot iris { at = (2px, 1px); mirror = x; fill = iris; }
+      }
+      stamp eyes_blink {
+        size = (10px, 2px);
+        rect brow { x = 1px; y = 0px; width = 2px; height = 1px; mirror = x; fill = brow; }
+        rect lash { x = 1px; y = 1px; width = 2px; height = 1px; mirror = x; fill = lash; }
+      }
+      stamp eyes_angry {
+        size = (10px, 2px);
+        dot brow { at = (0px, 0px); mirror = x; fill = brow; }
+        dot brow_2 { at = (1px, 1px); mirror = x; fill = brow; }
+        dot iris { at = (2px, 1px); mirror = x; fill = iris; }
+        dot brow_3 { at = (3px, 1px); mirror = x; fill = brow; }
+      }
+      stamp eyes_hurt {
+        size = (10px, 2px);
+        dot brow { at = (0px, 0px); mirror = x; fill = brow; }
+        dot brow_2 { at = (2px, 0px); mirror = x; fill = brow; }
+        dot lash { at = (1px, 1px); mirror = x; fill = lash; }
+      }
+      stamp mouth_flat {
+        size = (3px, 1px);
+        rect lip { x = 0px; y = 0px; width = 3px; height = 1px; fill = lip; }
+      }
+      stamp mouth_smile {
+        size = (5px, 2px);
+        dot lip { at = (0px, 0px); mirror = x; fill = lip; }
+        rect lip_2 { x = 1px; y = 1px; width = 3px; height = 1px; fill = lip; }
+      }
+      stamp mouth_grit {
+        size = (4px, 2px);
+        dot lip { at = (0px, 0px); mirror = x; fill = lip; }
+        rect teeth { x = 1px; y = 0px; width = 2px; height = 1px; fill = teeth; }
+        rect lip_2 { x = 1px; y = 1px; width = 2px; height = 1px; fill = lip; }
+      }
+      stamp mouth_gasp {
+        size = (4px, 3px);
+        rect lip { x = 1px; y = 0px; width = 2px; height = 1px; mirror = y; fill = lip; }
+        dot lip_2 { at = (0px, 1px); mirror = x; fill = lip; }
+      }
       chart neutral flat { mask {
           rect panel1 { mirror = x; x = 1px; y = 0.5px; width = 1px; height = 1px; }
           rect panel2 { x = 2px; y = 3px; width = 1.5px; height = 0.5px; }
@@ -58,14 +94,49 @@ module npc_heads {
     texture atlas {
       density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
       palette { void = #000000; skin = (#8a5d3f, #b4835e, #d6a982); brow = #2e2018; lash = #1e140e; iris = #6b5a32; lip = #683028; teeth = #e6dfcf; }
-      stamp eyes_neutral { pixels = "bbb....bbb/.ii....ii."; b = brow; i = iris; }
-      stamp eyes_blink { pixels = "bbb....bbb/.l.l..l.l."; b = brow; l = lash; }
-      stamp eyes_angry { pixels = "bb......bb/..bi..ib.."; b = brow; i = iris; }
-      stamp eyes_hurt { pixels = "bb......bb/.l.l..l.l./..l....l.."; b = brow; l = lash; }
-      stamp mouth_flat { pixels = "mmmmm"; m = lip; }
-      stamp mouth_smile { pixels = "m....m/.mmmm."; m = lip; }
-      stamp mouth_grit { pixels = "mtttm"; m = lip; t = teeth; }
-      stamp mouth_gasp { pixels = "mmm/m.m/mmm"; m = lip; }
+      stamp eyes_neutral {
+        size = (10px, 2px);
+        rect brow { x = 0px; y = 0px; width = 3px; height = 1px; mirror = x; fill = brow; }
+        rect iris { x = 1px; y = 1px; width = 2px; height = 1px; mirror = x; fill = iris; }
+      }
+      stamp eyes_blink {
+        size = (10px, 2px);
+        rect brow { x = 0px; y = 0px; width = 3px; height = 1px; mirror = x; fill = brow; }
+        dot lash { at = (1px, 1px); mirror = x; fill = lash; }
+        dot lash_2 { at = (3px, 1px); mirror = x; fill = lash; }
+      }
+      stamp eyes_angry {
+        size = (10px, 2px);
+        rect brow { x = 0px; y = 0px; width = 2px; height = 1px; mirror = x; fill = brow; }
+        dot brow_2 { at = (2px, 1px); mirror = x; fill = brow; }
+        dot iris { at = (3px, 1px); mirror = x; fill = iris; }
+      }
+      stamp eyes_hurt {
+        size = (10px, 3px);
+        rect brow { x = 0px; y = 0px; width = 2px; height = 1px; mirror = x; fill = brow; }
+        dot lash { at = (1px, 1px); mirror = x; fill = lash; }
+        dot lash_2 { at = (3px, 1px); mirror = x; fill = lash; }
+        dot lash_3 { at = (2px, 2px); mirror = x; fill = lash; }
+      }
+      stamp mouth_flat {
+        size = (5px, 1px);
+        rect lip { x = 0px; y = 0px; width = 5px; height = 1px; fill = lip; }
+      }
+      stamp mouth_smile {
+        size = (6px, 2px);
+        dot lip { at = (0px, 0px); mirror = x; fill = lip; }
+        rect lip_2 { x = 1px; y = 1px; width = 4px; height = 1px; fill = lip; }
+      }
+      stamp mouth_grit {
+        size = (5px, 1px);
+        dot lip { at = (0px, 0px); mirror = x; fill = lip; }
+        rect teeth { x = 1px; y = 0px; width = 3px; height = 1px; fill = teeth; }
+      }
+      stamp mouth_gasp {
+        size = (3px, 3px);
+        rect lip { x = 0px; y = 0px; width = 3px; height = 1px; mirror = y; fill = lip; }
+        dot lip_2 { at = (0px, 1px); mirror = x; fill = lip; }
+      }
       chart neutral flat { mask {
           rect panel1 { mirror = x; x = 1px; y = 0.5px; width = 1px; height = 1px; }
           rect panel2 { x = 1.5px; y = 3px; width = 2.5px; height = 0.5px; }
@@ -108,14 +179,47 @@ module npc_heads {
     texture atlas {
       density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
       palette { void = #000000; skin = (#4e3022, #6f4631, #93644a); brow = #1a120d; lash = #120b08; iris = #3a2618; lip = #3f1f1a; teeth = #e6dfcf; white = #ece5d8; }
-      stamp eyes_neutral { pixels = "bbbb..bbbb/.wii..iiw."; b = brow; w = white; i = iris; }
-      stamp eyes_blink { pixels = "bbbb..bbbb/.lll..lll."; b = brow; l = lash; }
-      stamp eyes_angry { pixels = "bbb....bbb/..bi..ib.."; b = brow; i = iris; }
-      stamp eyes_hurt { pixels = "b.b....b.b/..l....l.."; b = brow; l = lash; }
-      stamp mouth_flat { pixels = ".mmmm."; m = lip; }
-      stamp mouth_smile { pixels = "m....m/mmmmmm"; m = lip; }
-      stamp mouth_grit { pixels = "mtm"; m = lip; t = teeth; }
-      stamp mouth_gasp { pixels = "mm/mm"; m = lip; }
+      stamp eyes_neutral {
+        size = (10px, 2px);
+        rect brow { x = 0px; y = 0px; width = 4px; height = 1px; mirror = x; fill = brow; }
+        dot white { at = (1px, 1px); mirror = x; fill = white; }
+        rect iris { x = 2px; y = 1px; width = 2px; height = 1px; mirror = x; fill = iris; }
+      }
+      stamp eyes_blink {
+        size = (10px, 2px);
+        rect brow { x = 0px; y = 0px; width = 4px; height = 1px; mirror = x; fill = brow; }
+        rect lash { x = 1px; y = 1px; width = 3px; height = 1px; mirror = x; fill = lash; }
+      }
+      stamp eyes_angry {
+        size = (10px, 2px);
+        rect brow { x = 0px; y = 0px; width = 3px; height = 1px; mirror = x; fill = brow; }
+        dot brow_2 { at = (2px, 1px); mirror = x; fill = brow; }
+        dot iris { at = (3px, 1px); mirror = x; fill = iris; }
+      }
+      stamp eyes_hurt {
+        size = (10px, 2px);
+        dot brow { at = (0px, 0px); mirror = x; fill = brow; }
+        dot brow_2 { at = (2px, 0px); mirror = x; fill = brow; }
+        dot lash { at = (2px, 1px); mirror = x; fill = lash; }
+      }
+      stamp mouth_flat {
+        size = (6px, 1px);
+        rect lip { x = 1px; y = 0px; width = 4px; height = 1px; fill = lip; }
+      }
+      stamp mouth_smile {
+        size = (6px, 2px);
+        rect lip { x = 0px; y = 0px; width = 1px; height = 2px; mirror = x; fill = lip; }
+        rect lip_2 { x = 1px; y = 1px; width = 4px; height = 1px; fill = lip; }
+      }
+      stamp mouth_grit {
+        size = (3px, 1px);
+        dot lip { at = (0px, 0px); mirror = x; fill = lip; }
+        dot teeth { at = (1px, 0px); fill = teeth; }
+      }
+      stamp mouth_gasp {
+        size = (2px, 2px);
+        rect lip { x = 0px; y = 0px; width = 2px; height = 2px; fill = lip; }
+      }
       chart neutral flat { mask {
           rect panel1 { mirror = x; x = 1px; y = 0.5px; width = 1.5px; height = 1px; }
           rect panel2 { x = 2px; y = 3px; width = 2px; height = 0.5px; }

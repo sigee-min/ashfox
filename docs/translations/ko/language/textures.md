@@ -27,7 +27,7 @@
 | `material opaque { roughness = 0.72; metallic = 0.15; }` / `chart body box { fill = coat; roughness = 0.25; metallic = 0.92; roughness_variation = 0.08; }` | 선택적 PBR 파라미터: `roughness` (`0..1`, 기본 `0.88`), `metallic` (`0..1`, 기본 `0.0`), `roughness_variation` (`0..0.3`). 균일 표면은 스칼라 glTF 계수만 출력하며 혼합 PBR은 아틀라스당 공용 MetallicRoughness+AO PNG 하나를 합성(추가 드로우 콜 0) |
 | `grain clustered\|soft\|fur\|wood\|cloth\|brushed\|none { seed = 23; }` | 선택적 텍스처 기본 grain (`seed` 선택; 생략 시 `none`) |
 | `tone voxel\|painterly;` | 조명을 받지 않는 `render_mode = emissive` 텍스처용 선택적 셰이딩 모드(`voxel` 방향성 플랫 톤 또는 `painterly` 형태 추종 그라디언트). 조명을 받는 텍스처는 엔진이 면 법선으로 음영을 처리하므로 무시합니다 |
-| `stamp eye { pixels = "ee/e."; e = shade; }` | 재사용 픽셀 기호 |
+| `stamp eye { size = (2px, 2px); rect shade { x = 0px; y = 0px; width = 2px; height = 1px; fill = shade; } dot shade_2 { at = (0px, 1px); fill = shade; } }` | 재사용 도형 스탬프 |
 
 형상은 `surface = skin.body;`로 required surface 포트와 chart를 참조합니다. 큐브·평면마다 정확히 하나가 필요합니다. 계약에 차트 크기를 명시한 경우 `(w, h, d)` 박스는 `(2*w + 2*d, h + d)`와 일치해야 하며, 크기와 원점을 생략하면 컴파일러가 정확한 전개도를 추론해 결정적으로 패킹합니다.
 
@@ -63,7 +63,9 @@ flat 차트는 `mask { … }`로 픽셀을 선택합니다. 계약이 `binary`�
 
 ## 스탬프
 
-레시피에서 한 번 정의하고 box의 face 안이나 flat chart에 직접 배치합니다. `pixels`는 `/`로 나눈 같은 너비 행의 문자열입니다. `.`은 투명, 소문자·숫자는 팔레트 매핑입니다. 쓰인 기호마다 정확히 한 매핑이 필요하고 사용하지 않는 매핑은 거부합니다.
+레시피에서 한 번 정의하고 box의 face 안이나 flat chart에 직접 배치합니다. `size`는 양의 정수 px 쌍이며 최대 16,384텍셀입니다. 도형마다 이름과 팔레트 역할인 `fill`을 지정합니다. 차트 마스크와 같은 좌표계를 사용하며 선언 순서대로 칠합니다. 칠하지 않은 텍셀은 투명합니다. `dot`은 `at`에 지정한 정수 좌표의 텍셀 하나를 칠합니다. `subtract`는 도형 안의 색을 지우고 `intersect`는 도형 안에 있는 기존 색만 남깁니다.
+
+모듈에서 `export stamp glint(ink: color) { size = (1px, 1px); dot light { at = (0px, 0px); fill = ink; } }`를 선언할 수 있습니다. 모듈을 `face`로 가져온 뒤 텍스처에서 `stamp highlight = face.glint(white);`처럼 매개변수 순서대로 팔레트 역할을 전달합니다.
 
 같은 레시피 안의 조각입니다.
 

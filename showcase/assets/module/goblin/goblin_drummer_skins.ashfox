@@ -25,10 +25,36 @@ module goblin_drummer_skins {
         eye=#ffb030;
         black=#140e0a;
       }
-      stamp beat_eyes { pixels="r.r..r.r/rk.yy.kr/..k..k.."; r=warpaint; k=black; y=eye; }
-      stamp beat_squint { pixels="r.r..r.r/rkk..kkr"; r=warpaint; k=black; }
-      stamp beat_roar { pixels="r.r..r.r/rk.yy.kr/..kkkk../..kbbk.."; r=warpaint; k=black; y=eye; b=bone; }
-      stamp claw_mark { pixels="r.r.r/r.r.r/.r.r."; r=warpaint; }
+      stamp beat_eyes {
+        size = (8px, 3px);
+        rect warpaint { x = 0px; y = 0px; width = 1px; height = 2px; mirror = x; fill = warpaint; }
+        dot warpaint_2 { at = (2px, 0px); mirror = x; fill = warpaint; }
+        dot black { at = (1px, 1px); mirror = x; fill = black; }
+        rect eye { x = 3px; y = 1px; width = 2px; height = 1px; fill = eye; }
+        dot black_2 { at = (2px, 2px); mirror = x; fill = black; }
+      }
+      stamp beat_squint {
+        size = (8px, 2px);
+        rect warpaint { x = 0px; y = 0px; width = 1px; height = 2px; mirror = x; fill = warpaint; }
+        dot warpaint_2 { at = (2px, 0px); mirror = x; fill = warpaint; }
+        rect black { x = 1px; y = 1px; width = 2px; height = 1px; mirror = x; fill = black; }
+      }
+      stamp beat_roar {
+        size = (8px, 4px);
+        rect warpaint { x = 0px; y = 0px; width = 1px; height = 2px; mirror = x; fill = warpaint; }
+        dot warpaint_2 { at = (2px, 0px); mirror = x; fill = warpaint; }
+        dot black { at = (1px, 1px); mirror = x; fill = black; }
+        rect eye { x = 3px; y = 1px; width = 2px; height = 1px; fill = eye; }
+        rect black_2 { x = 2px; y = 2px; width = 4px; height = 1px; fill = black; }
+        dot black_3 { at = (2px, 3px); mirror = x; fill = black; }
+        rect bone { x = 3px; y = 3px; width = 2px; height = 1px; fill = bone; }
+      }
+      stamp claw_mark {
+        size = (5px, 3px);
+        rect warpaint { x = 0px; y = 0px; width = 1px; height = 2px; mirror = x; fill = warpaint; }
+        rect warpaint_2 { x = 2px; y = 0px; width = 1px; height = 2px; fill = warpaint; }
+        dot warpaint_3 { at = (1px, 2px); mirror = x; fill = warpaint; }
+      }
       chart torso box { fill=furs; roughness=0.9; grain=clustered; pattern gradient { to=furs_dark; axis=y; space=local; soft=0.28; } pattern ao { strength=0.5; radius=0.9u; } face north { stamp claw_mark { at=(2px,2px); protect=true; } } }
       chart pelvis box { fill=furs_dark; roughness=0.88; grain=clustered; pattern stripe { paint=iron; axis=x; period=6px; width=1px; } pattern ao { strength=0.4; radius=0.6u; } }
       chart head box { fill=olive; roughness=0.76; grain=soft; pattern gradient { to=olive_dark; axis=y; space=local; soft=0.2; } pattern border { paint=warpaint; width=1px; edges=bottom; } pattern ao { strength=0.42; radius=0.8u; } }
@@ -100,7 +126,21 @@ module goblin_drummer_skins {
       chart lug box { fill=bone; roughness=0.48; grain=none; pattern border { paint=darkwood; width=1px; edges=all; } }
       chart lacing box { fill=darkwood; roughness=0.84; grain=clustered; pattern stripe { paint=vellum; axis=x; period=2px; width=1px; } }
       chart sling box { fill=darkwood; roughness=0.82; grain=clustered; pattern stripe { paint=iron; axis=y; period=4px; width=1px; } }
-      stamp skull_sigil { pixels="..rrrr../.rrrrrr./rrbbbbrr/rbkbbkbr/rbbbbbbr/rrbkkbrr/.rbbbbr./..rrrr.."; r=warpaint; b=bone; k=black; }
+      stamp skull_sigil {
+        size = (8px, 8px);
+        rect warpaint { x = 2px; y = 0px; width = 4px; height = 2px; fill = warpaint; }
+        rect warpaint_2 { x = 1px; y = 1px; width = 1px; height = 2px; mirror = y; fill = warpaint; }
+        rect warpaint_3 { x = 6px; y = 1px; width = 1px; height = 2px; mirror = y; fill = warpaint; }
+        rect warpaint_4 { x = 0px; y = 2px; width = 1px; height = 4px; mirror = x; fill = warpaint; }
+        rect bone { x = 2px; y = 2px; width = 4px; height = 1px; fill = bone; }
+        rect bone_2 { x = 1px; y = 3px; width = 1px; height = 2px; mirror = x; fill = bone; }
+        dot black { at = (2px, 3px); mirror = x; fill = black; }
+        rect bone_3 { x = 3px; y = 3px; width = 2px; height = 2px; fill = bone; }
+        rect bone_4 { x = 2px; y = 4px; width = 1px; height = 3px; mirror = x; fill = bone; }
+        rect black_2 { x = 3px; y = 5px; width = 2px; height = 1px; fill = black; }
+        rect bone_5 { x = 3px; y = 6px; width = 2px; height = 1px; fill = bone; }
+        rect warpaint_5 { x = 2px; y = 7px; width = 4px; height = 1px; fill = warpaint; }
+      }
       chart sigil flat { mask {
           rect panel1 { mirror = y; x = 0.5px; y = 0.5px; width = 3px; height = 1.5px; }
           rect panel2 { mirror = x; x = 0px; y = 1px; width = 0.5px; height = 2px; }

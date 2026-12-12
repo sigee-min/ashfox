@@ -12,6 +12,7 @@ const readPairPoint = (val: unknown, fail: ShapeFailure): readonly [number, numb
 };
 
 export const SHAPE_KEYS_BY_KIND: Readonly<Record<string, readonly string[]>> = {
+  dot: ['at'],
   polygon: ['points', 'radius'],
   rect: ['x', 'y', 'width', 'height', 'radius', 'chamfer', 'rotation'],
   ellipse: ['cx', 'cy', 'rx', 'ry', 'rotation'],
@@ -31,6 +32,12 @@ export const normalizeShapeBlock = (
   body: Record<string, unknown>,
   fail: ShapeFailure,
 ): Record<string, unknown> => {
+  if (kind === 'dot') {
+    const [x, y] = readPairPoint(body.at, fail);
+    if (!Number.isInteger(x) || !Number.isInteger(y))
+      return fail('integral dot coordinates', String(body.at));
+    return { kind: 'rect', x, y, width: 1, height: 1 };
+  }
   if (kind === 'circle') {
     const out: Record<string, unknown> = { kind: 'ellipse', cx: body.cx, cy: body.cy };
     if (body.radius !== undefined) {

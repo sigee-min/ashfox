@@ -18,7 +18,12 @@ model town_signpost {
         brass = (#8c6c2b, #bd923a, #ebbf63);
         crest = (medpal.HeraldryBanner.crimson_shadow, medpal.HeraldryBanner.crimson_base, medpal.HeraldryBanner.crimson_light);
       }
-      stamp direction_glyph { pixels = "..gg./ggggg/..gg."; g = brass; }
+      stamp direction_glyph {
+        size = (5px, 3px);
+        rect brass { x = 2px; y = 0px; width = 2px; height = 3px; fill = brass; }
+        rect brass_2 { x = 0px; y = 1px; width = 2px; height = 1px; fill = brass; }
+        dot brass_3 { at = (4px, 1px); fill = brass; }
+      }
       chart plinth box { fill = plinth; roughness = 0.84; grain = clustered; pattern ao { strength = 0.45; radius = 0.8u; } pattern border { paint = oak; width = 1px; edges = top; } }
       chart post box { fill = oak; roughness = 0.76; grain = wood; pattern stripe { paint = spruce; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.38; radius = 0.7u; } }
       chart board box { fill = spruce; roughness = 0.72; grain = wood; pattern border { paint = oak; width = 1px; edges = all; } face north { stamp direction_glyph { at = (2px, 2px); protect = true; } } }

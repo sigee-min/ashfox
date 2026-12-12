@@ -1,3 +1,4 @@
+import type { ProgramTextureStampDecl } from '../../../project/program/syntax/contract';
 import { freeze } from '../../../immutable';
 import type {
   AssetSurfaceContractDecl,
@@ -147,12 +148,41 @@ const mapChanged = <T>(entries: readonly T[], resolve: (entry: T) => T): readonl
   return changed ? freeze(changed) : entries;
 };
 
-const resolveMasks = (
+const resolveStamp = (
+  stamp: ProgramTextureStampDecl,
+  context: AssemblyContext,
+  state: AssemblyState,
+): ProgramTextureStampDecl => {
+  if (stamp.source.kind === 'inline') return stamp;
+  const { target, args } = stamp.source;
+  const template = context.resolve(state, target, 'stamp')?.declaration;
+  if (template?.kind !== 'stamp') return stamp;
+  if (args.length !== template.parameters.length) {
+    context.issue(
+      state.path,
+      stamp.span,
+      'asset.stamp-arity',
+      'Expected ' + template.parameters.length + ' stamp color arguments.',
+    );
+    return stamp;
+  }
+  const roles = new Map(template.parameters.map((key, i) => [key, args[i]!]));
+  const layers = template.body.layers.map((layer) =>
+    freeze({
+      ...layer,
+      fill: roles.get(layer.fill.value) ?? freeze({ ...layer.fill, span: target.span }),
+    }),
+  );
+  return freeze({ ...stamp, source: freeze({ ...template.body, layers: freeze(layers) }) });
+};
+
+const resolveTextureResources = (
   texture: AssetUnloweredTextureSource['payload'],
   context: AssemblyContext,
   state: AssemblyState,
 ): AssetUnloweredTextureSource['payload'] => {
   const statements = mapChanged(texture.statements, (chart) => {
+    if (chart.kind === 'stamp-decl') return resolveStamp(chart, context, state);
     if (chart.kind !== 'chart') return chart;
     const children = mapChanged(chart.statements, (stmt) => {
       if (stmt.kind !== 'mask' || stmt.source.kind === 'inline') return stmt;
@@ -197,7 +227,7 @@ export const buildSurface = (
       ? null
       : freeze({
           kind: 'unlowered-texture-source',
-          payload: resolveMasks(declaration.texture, context, state),
+          payload: resolveTextureResources(declaration.texture, context, state),
           span: declaration.texture.span,
         });
   validateConcreteSurfaceCharts(

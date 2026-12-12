@@ -224,7 +224,12 @@ const countConcerns = (decls: readonly AssetDeclaration[]) => {
       decl.kind === 'socket-contract'
     )
       hasRig = true;
-    else if (decl.kind === 'surface' || decl.kind === 'surface-contract' || decl.kind === 'mask')
+    else if (
+      decl.kind === 'surface' ||
+      decl.kind === 'surface-contract' ||
+      decl.kind === 'mask' ||
+      decl.kind === 'stamp'
+    )
       hasSurface = true;
     else if (decl.kind === 'component') {
       hasComponent = true;

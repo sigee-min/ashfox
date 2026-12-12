@@ -19,7 +19,11 @@ model knight_sword {
         leather = (fabric.FabricParams.leather_shadow, fabric.FabricParams.leather_base, fabric.FabricParams.leather_light);
         crimson = (medpal.HeraldryBanner.crimson_shadow, medpal.HeraldryBanner.crimson_base, medpal.HeraldryBanner.crimson_light);
       }
-      stamp blade_rune { pixels = ".b./bbb/.b."; b = brass; }
+      stamp blade_rune {
+        size = (3px, 3px);
+        rect brass { x = 1px; y = 0px; width = 1px; height = 3px; fill = brass; }
+        dot brass_2 { at = (0px, 1px); mirror = x; fill = brass; }
+      }
       chart pommel box { fill = brass; roughness = 0.24; metallic = 0.88; grain = brushed; pattern border { paint = steel; width = 1px; edges = bottom; } pattern ao { strength = 0.30; radius = 0.6u; } }
       chart grip box { fill = leather; roughness = 0.80; grain = cloth; pattern stripe { paint = crimson; axis = y; period = 3px; width = 1px; } pattern ao { strength = 0.35; radius = 0.6u; } }
       chart guard box { fill = brass; roughness = 0.24; metallic = 0.88; grain = brushed; pattern ao { strength = 0.35; radius = 0.6u; } }

@@ -1,0 +1,74 @@
+ashfox 1
+module halberd_marks {
+  export stamp rivet_grid(brass: color) {
+    size=(7px, 5px);
+    dot brass { at=(0px, 0px); mirror=y; fill=brass; }
+    dot brass_2 { at=(2px, 0px); mirror=y; fill=brass; }
+    dot brass_3 { at=(4px, 0px); mirror=y; fill=brass; }
+    dot brass_4 { at=(6px, 0px); mirror=y; fill=brass; }
+    dot brass_5 { at=(0px, 2px); mirror=x; fill=brass; }
+    dot brass_6 { at=(2px, 2px); mirror=x; fill=brass; }
+  }
+
+  export stamp slash_puff(linen: color, brig: color) {
+    size=(3px, 2px);
+    rect linen { x=0px; y=0px; width=1px; height=2px; mirror=x; fill=linen; }
+    rect brig { x=1px; y=0px; width=1px; height=2px; fill=brig; }
+  }
+
+  export stamp garter_knot(brig: color) {
+    size=(2px, 2px);
+    rect brig { x=0px; y=0px; width=2px; height=1px; fill=brig; }
+    dot brig_2 { at=(0px, 1px); fill=brig; }
+  }
+
+  export stamp hb_eyes(brow: color, iris: color, white: color) {
+    size=(10px, 2px);
+    rect brow { x=0px; y=0px; width=3px; height=1px; mirror=x; fill=brow; }
+    dot iris { at=(1px, 1px); mirror=x; fill=iris; }
+    dot white { at=(2px, 1px); mirror=x; fill=white; }
+  }
+
+  export stamp hb_glare(brow: color, iris: color) {
+    size=(10px, 2px);
+    rect brow { x=0px; y=0px; width=2px; height=1px; mirror=x; fill=brow; }
+    rect brow_2 { x=1px; y=1px; width=2px; height=1px; mirror=x; fill=brow; }
+    dot iris { at=(3px, 1px); mirror=x; fill=iris; }
+  }
+
+  export stamp hb_wince(brow: color, lash: color) {
+    size=(10px, 3px);
+    dot brow { at=(0px, 0px); mirror=x; fill=brow; }
+    rect brow_2 { x=1px; y=1px; width=2px; height=1px; mirror=x; fill=brow; }
+    dot lash { at=(2px, 2px); mirror=x; fill=lash; }
+  }
+
+  export stamp hb_tache(tache: color) {
+    size=(6px, 2px);
+    rect tache { x=0px; y=0px; width=2px; height=1px; mirror=x; fill=tache; }
+    rect tache_2 { x=1px; y=1px; width=4px; height=1px; fill=tache; }
+  }
+
+  export stamp hb_lip(lips: color) {
+    size=(2px, 1px);
+    rect lips { x=0px; y=0px; width=2px; height=1px; fill=lips; }
+  }
+
+  export stamp hb_grin(lips: color) {
+    size=(4px, 2px);
+    dot lips { at=(0px, 0px); mirror=x; fill=lips; }
+    rect lips_2 { x=1px; y=1px; width=2px; height=1px; fill=lips; }
+  }
+
+  export stamp hb_bark(lips: color, tooth: color) {
+    size=(4px, 1px);
+    dot lips { at=(0px, 0px); mirror=x; fill=lips; }
+    rect tooth { x=1px; y=0px; width=2px; height=1px; fill=tooth; }
+  }
+
+  export stamp hb_gasp(lips: color) {
+    size=(4px, 2px);
+    rect lips { x=0px; y=0px; width=1px; height=2px; mirror=x; fill=lips; }
+    rect lips_2 { x=1px; y=1px; width=2px; height=1px; fill=lips; }
+  }
+}

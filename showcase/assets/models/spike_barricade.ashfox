@@ -41,8 +41,20 @@ model spike_barricade {
         moss = (nature.WoodlandFoliage.fern_shadow, nature.WoodlandFoliage.fern_base, nature.WoodlandFoliage.fern_light);
         loam = (nature.TerrainSoil.loam_shadow, nature.TerrainSoil.loam_base, nature.TerrainSoil.loam_light);
       }
-      stamp rings { pixels = ".hhhh./hcccch/hchhch/hcccch/.hhhh."; h = heart; c = char; }
-      stamp gore { pixels = "b.b/.bb/b.."; b = blood; }
+      stamp rings {
+        size = (6px, 5px);
+        rect heart { x = 1px; y = 0px; width = 4px; height = 1px; mirror = y; fill = heart; }
+        rect heart_2 { x = 0px; y = 1px; width = 1px; height = 3px; mirror = x; fill = heart; }
+        rect char { x = 1px; y = 1px; width = 4px; height = 1px; mirror = y; fill = char; }
+        dot char_2 { at = (1px, 2px); mirror = x; fill = char; }
+        rect heart_3 { x = 2px; y = 2px; width = 2px; height = 1px; fill = heart; }
+      }
+      stamp gore {
+        size = (3px, 3px);
+        dot blood { at = (0px, 0px); mirror = y; fill = blood; }
+        rect blood_2 { x = 2px; y = 0px; width = 1px; height = 2px; fill = blood; }
+        dot blood_3 { at = (1px, 1px); fill = blood; }
+      }
 
       chart log box  {
         fill = bark;

@@ -31,7 +31,11 @@ model knight_paladin {
         ivory=(#9c988c,#d4cfc0,#f0ece0);
         sapphire=(crystal.CrystalParams.sapphire_shadow,crystal.CrystalParams.sapphire_base,crystal.CrystalParams.sapphire_light);
       }
-      stamp cross_emblem{pixels="..gg../gggggg/..gg../..gg..";g=gold;}
+      stamp cross_emblem {
+        size = (6px, 4px);
+        rect gold { x = 2px; y = 0px; width = 2px; height = 4px; fill = gold; }
+        rect gold_2 { x = 0px; y = 1px; width = 2px; height = 1px; mirror = x; fill = gold; }
+      }
       chart tasset box{fill=royal;roughness=0.78;grain=cloth;pattern border{paint=gold;width=1px;edges=bottom;} pattern ao{strength=0.35;radius=0.7u;} face north{stamp cross_emblem{at=(2px,1px);protect=true;}}}
       chart belt box{fill=steel_dark;roughness=0.32;metallic=0.86;grain=brushed;pattern border{paint=gold;width=1px;edges=all;}}
       chart tabard flat{mask {
@@ -60,7 +64,11 @@ model knight_paladin {
     texture atlas {
       density=2;atlas=(128px,128px);background=void;background_alpha=255;
       palette{void=#252b36;steel=(#6c7685,#9aa6b8,#d4dfeb);gold=(metal.MetalParams.gold_shadow,metal.MetalParams.gold_base,metal.MetalParams.gold_light);leather=(#4f3424,#7d533a,#ab7859);}
-      stamp sun_crest{pixels=".gg./gggg/.gg.";g=gold;}
+      stamp sun_crest {
+        size = (4px, 3px);
+        rect gold { x = 1px; y = 0px; width = 2px; height = 3px; fill = gold; }
+        dot gold_2 { at = (0px, 1px); mirror = x; fill = gold; }
+      }
       chart breastplate box{fill=steel;roughness=0.26;metallic=0.88;grain=brushed;pattern border{paint=gold;width=1px;edges=all;} pattern ao{strength=0.35;radius=0.7u;} face north{stamp sun_crest{at=(5px,4px);protect=true;}}}
       chart trim box{fill=gold;roughness=0.24;metallic=0.90;grain=none;pattern border{paint=steel;width=1px;edges=all;}}
       chart strap box{fill=leather;roughness=0.78;grain=clustered;pattern border{paint=gold;width=1px;edges=top;}}

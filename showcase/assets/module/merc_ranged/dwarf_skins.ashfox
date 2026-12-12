@@ -21,8 +21,20 @@ copper=(#6a2e14,#a24e22,#d07a3e);
 steel=(#5a636e,#8a94a0,#bcc4ce);
 brass=(metal.MetalParams.gold_shadow,metal.MetalParams.gold_base,metal.MetalParams.gold_light);
 }
-stamp buckle{pixels="bbbb/b..b/bbbb";b=brass;}
-stamp stitch_row{pixels="d.d.d.d.d.d.";d=wool_deep;}
+stamp buckle {
+  size = (4px, 3px);
+  rect brass { x = 0px; y = 0px; width = 4px; height = 1px; mirror = y; fill = brass; }
+  dot brass_2 { at = (0px, 1px); mirror = x; fill = brass; }
+}
+stamp stitch_row {
+  size = (12px, 1px);
+  dot wool_deep { at = (0px, 0px); fill = wool_deep; }
+  dot wool_deep_2 { at = (2px, 0px); fill = wool_deep; }
+  dot wool_deep_3 { at = (4px, 0px); fill = wool_deep; }
+  dot wool_deep_4 { at = (6px, 0px); fill = wool_deep; }
+  dot wool_deep_5 { at = (8px, 0px); fill = wool_deep; }
+  dot wool_deep_6 { at = (10px, 0px); fill = wool_deep; }
+}
 chart pelvis box{fill=wool_deep;roughness=0.88;grain=cloth;pattern ao{strength=0.35;radius=0.6u;}}
 chart belt box{fill=leather;roughness=0.72;grain=clustered;pattern border{paint=brass;width=1px;edges=bottom;}face north{stamp buckle{at=(9px,0px);protect=true;}}}
 chart waist box{fill=wool;roughness=0.88;grain=cloth;pattern gradient{to=wool_deep;axis=y;space=local;soft=0.3;}pattern ao{strength=0.35;radius=0.7u;}face north{stamp stitch_row{at=(4px,3px);}}}
@@ -59,7 +71,12 @@ leather=(#3e2618,#643e26,#8c5c3a);
 glass=(#1e5a5a,#3a9a92,#a8e8dc);
 brass=(metal.MetalParams.gold_shadow,metal.MetalParams.gold_base,metal.MetalParams.gold_light);
 }
-stamp rune{pixels="b.b/.b./b.b";b=brass;}
+stamp rune {
+  size = (3px, 3px);
+  dot brass { at = (0px, 0px); mirror = y; fill = brass; }
+  dot brass_2 { at = (2px, 0px); mirror = y; fill = brass; }
+  dot brass_3 { at = (1px, 1px); fill = brass; }
+}
 chart dome box{fill=steel;roughness=0.34;metallic=0.82;grain=brushed;pattern gradient{from=soot;to=steel;axis=y;space=local;soft=0.5;}pattern ao{strength=0.3;radius=0.6u;}face north{stamp rune{at=(8px,2px);}}}
 chart rim box{fill=brass;roughness=0.3;metallic=0.86;grain=brushed;pattern border{paint=leather;width=1px;edges=bottom;}}
 chart crest box{fill=brass;roughness=0.3;metallic=0.86;grain=brushed;pattern border{paint=soot;width=1px;edges=bottom;}}
@@ -90,9 +107,23 @@ ember=(#7a2a12,#b8481c,#e87a34);
 steel=(#5a636e,#8a94a0,#bcc4ce);
 brass=(metal.MetalParams.gold_shadow,metal.MetalParams.gold_base,metal.MetalParams.gold_light);
 }
-stamp braid_weave{pixels="d./.d";d=copper_dark;}
-stamp skull_mark{pixels=".ee./e..e/.ee.";e=ember;}
-stamp scorch{pixels="s.s./.s.s/s.s.";s=soot;}
+stamp braid_weave {
+  size = (2px, 2px);
+  dot copper_dark { at = (0px, 0px); fill = copper_dark; }
+  dot copper_dark_2 { at = (1px, 1px); fill = copper_dark; }
+}
+stamp skull_mark {
+  size = (4px, 3px);
+  rect ember { x = 1px; y = 0px; width = 2px; height = 1px; mirror = y; fill = ember; }
+  dot ember_2 { at = (0px, 1px); mirror = x; fill = ember; }
+}
+stamp scorch {
+  size = (4px, 3px);
+  dot soot { at = (0px, 0px); mirror = y; fill = soot; }
+  dot soot_2 { at = (2px, 0px); mirror = y; fill = soot; }
+  dot soot_3 { at = (1px, 1px); fill = soot; }
+  dot soot_4 { at = (3px, 1px); fill = soot; }
+}
 chart beard box{fill=copper;roughness=0.9;grain=soft;pattern gradient{from=copper;to=copper_dark;axis=y;space=local;soft=0.5;}pattern stripe{paint=copper_dark;axis=x;period=3px;width=1px;}}
 chart beard_upper box{fill=copper;roughness=0.9;grain=soft;pattern border{paint=copper_dark;width=1px;edges=bottom;}}
 chart moustache box{fill=copper;roughness=0.9;grain=soft;pattern gradient{to=copper_dark;axis=x;space=local;soft=0.5;}}
@@ -127,7 +158,11 @@ leather=(#3e2618,#643e26,#8c5c3a);
 ember=(#7a2a12,#b8481c,#e87a34);
 void_bore=(#0c0c0e,#141416,#1e1f22);
 }
-stamp wrap{pixels="l./.l";l=leather;}
+stamp wrap {
+  size = (2px, 2px);
+  dot leather { at = (0px, 0px); fill = leather; }
+  dot leather_2 { at = (1px, 1px); fill = leather; }
+}
 chart handle box{fill=oak;roughness=0.74;grain=wood;pattern border{paint=leather;width=1px;edges=bottom;}face north{stamp wrap{at=(1px,2px);}}}
 chart breech box{fill=steel;roughness=0.46;metallic=0.55;grain=brushed;pattern border{paint=bronze;width=1px;edges=all;}pattern ao{strength=0.2;radius=0.4u;}}
 chart barrel box{fill=bronze;roughness=0.5;metallic=0.3;grain=brushed;pattern stripe{paint=soot;axis=z;period=6px;width=1px;}pattern ao{strength=0.25;radius=0.4u;}}

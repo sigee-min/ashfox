@@ -8,162 +8,11 @@ import "std/model/motion/humanoid/lifecycle" as life;
 import "std/model/motion/humanoid/onehand_melee" as combat;
 import "std/model/motion/humanoid/bow" as bow_anim;
 import "std/core/hook/combat" as combat_hook;
-surface ranger_body_skin:body_kit.HumanBodySurface{
-material=double;
-texture atlas{
-density=2;atlas=(128px,128px);background=void;background_alpha=0;
-palette{
-void=#000000;
-tunic=(#366642,#468054,#599c68);
-tunic_deep=(#25472e,#315c3c,#40734d);
-leather=(#634029,#784f34,#8f6041);
-leather_dark=(#3d2618,#4d311f,#5e3d28);
-skin=(#e6b395,#ebba9d,#f0c1a5);
-skin_shade=(#d4997a,#d99f80,#e0a788);
-hair=(#452b1b,#573723,#6b452d);
-brass=(#9e7328,#d4a13f,#fad575);
-emerald=#52e090;
-}
-stamp belt_buckle{pixels=".bb./beeb/.bb.";b=brass;e=emerald;}
-chart pelvis box{fill=leather_dark;roughness=0.84;grain=clustered;pattern border{paint=leather;width=1px;edges=top;}}
-chart belt box{fill=leather;roughness=0.72;grain=clustered;pattern border{paint=brass;width=1px;edges=bottom;}face north{stamp belt_buckle{at=(6px,0px);protect=true;}}}
-chart waist box{fill=tunic_deep;roughness=0.84;grain=cloth;pattern ao{strength=0.35;radius=0.7u;}}
-chart chest box{fill=tunic;roughness=0.84;grain=cloth;pattern gradient{to=tunic_deep;axis=y;space=local;soft=0.35;}pattern ao{strength=0.38;radius=0.8u;}}
-chart chest_detail box{fill=leather;roughness=0.74;grain=clustered;pattern border{paint=brass;width=1px;edges=all;}}
-chart shoulder box{fill=leather;roughness=0.72;grain=clustered;pattern border{paint=brass;width=1px;edges=bottom;}}
-chart neck box{fill=skin_shade;roughness=0.76;grain=none;pattern ao{strength=0.25;radius=0.5u;}}
-chart head box{fill=skin;roughness=0.76;grain=none;pattern ao{strength=0.22;radius=0.6u;}}
-chart jaw box{fill=skin_shade;roughness=0.76;grain=none;pattern ao{strength=0.22;radius=0.5u;}}
-chart brow box{fill=hair;roughness=0.78;grain=soft;pattern border{paint=leather_dark;width=1px;edges=bottom;}}
-chart ear box{fill=skin_shade;roughness=0.76;grain=none;pattern ao{strength=0.20;radius=0.4u;}}
-chart upper_arm box{fill=tunic;roughness=0.84;grain=cloth;pattern gradient{to=tunic_deep;axis=y;space=local;soft=0.3;}pattern ao{strength=0.30;radius=0.6u;}}
-chart forearm box{fill=leather;roughness=0.76;grain=clustered;pattern border{paint=brass;width=1px;edges=top;}pattern ao{strength=0.28;radius=0.5u;}}
-chart hand box{fill=skin;roughness=0.76;grain=none;pattern border{paint=skin_shade;width=1px;edges=top;}pattern ao{strength=0.20;radius=0.5u;}}
-chart thumb box{fill=skin_shade;roughness=0.76;grain=none;}
-chart thigh box{fill=leather_dark;roughness=0.84;grain=cloth;pattern ao{strength=0.35;radius=0.7u;}}
-chart shin box{fill=leather;roughness=0.80;grain=soft;pattern gradient{to=leather_dark;axis=y;space=local;soft=0.3;}pattern ao{strength=0.30;radius=0.6u;}}
-chart boot_cuff box{fill=leather;roughness=0.72;grain=clustered;pattern border{paint=brass;width=1px;edges=top;}}
-chart boot box{fill=leather_dark;roughness=0.78;grain=clustered;pattern border{paint=leather;width=1px;edges=top;}}
-chart sole box{fill=leather_dark;roughness=0.88;grain=clustered;pattern border{paint=leather;width=1px;edges=top;}}
-tone painterly;
-}
-}
-surface ranger_face_skin:body_kit.HumanFaceSurface{
-material=cutout;
-texture atlas{
-density=2;atlas=(128px,128px);background=void;background_alpha=0;
-palette{
-void=#000000;
-skin=(#e6b395,#ebba9d,#f0c1a5);
-lash=#291e1a;
-iris=#355442;
-iris_deep=#1e3328;
-glint=#efe8dc;
-cheek=#de9180;
-hurt_red=#c94646;
-}
-stamp eyes_neutral{pixels="lll....lll/wdi....idw/wii....iiw/c........c";l=lash;d=iris_deep;i=iris;w=glint;c=cheek;}
-stamp eyes_blink{pixels="........../........../lll....lll/c........c";l=lash;c=cheek;}
-stamp eyes_happy{pixels=".ll....ll./l..l..l..l/........../c........c";l=lash;c=cheek;}
-stamp eyes_angry{pixels="ll......ll/.wdi..idw./.wii..iiw./..........";l=lash;d=iris_deep;i=iris;w=glint;}
-stamp eyes_hurt{pixels=".r.r..r.r./..l....l../.r.r..r.r./..........";l=lash;r=hurt_red;}
-chart neutral flat{
-mask {
-  rect panel1 { mirror = x; x = 0.5px; y = 1px; width = 1.5px; height = 1.5px; }
-  rect panel2 { mirror = x; x = 0.5px; y = 2.5px; width = 0.5px; height = 0.5px; }
-}
-fill=skin;
-grain=none;
-stamp eyes_neutral{at=(1px,2px);protect=true;}
-}
-chart blink flat{
-mask {
-  rect panel1 { mirror = x; x = 0.5px; y = 2px; width = 1.5px; height = 0.5px; }
-  rect panel2 { mirror = x; x = 0.5px; y = 2.5px; width = 0.5px; height = 0.5px; }
-}
-fill=skin;
-grain=none;
-stamp eyes_blink{at=(1px,2px);protect=true;}
-}
-chart happy flat{
-mask {
-  rect panel1 { mirror = x; x = 1px; y = 1px; width = 1px; height = 0.5px; }
-  rect panel2 { mirror = x; x = 0.5px; y = 1.5px; width = 0.5px; height = 0.5px; }
-  rect panel3 { mirror = x; x = 0.5px; y = 2.5px; width = 0.5px; height = 0.5px; }
-  rect panel4 { mirror = x; x = 2px; y = 1.5px; width = 0.5px; height = 0.5px; }
-}
-fill=skin;
-grain=none;
-stamp eyes_happy{at=(1px,2px);protect=true;}
-}
-chart angry flat{
-mask {
-  rect panel1 { mirror = x; x = 1px; y = 1.5px; width = 1.5px; height = 1px; }
-  rect panel2 { mirror = x; x = 0.5px; y = 1px; width = 1px; height = 0.5px; }
-}
-fill=skin;
-grain=none;
-stamp eyes_angry{at=(1px,2px);protect=true;}
-}
-chart hurt flat{
-mask {
-  rect panel1 { mirror = x; x = 1px; y = 1px; width = 0.5px; height = 0.5px; }
-  rect panel2 { mirror = x; x = 1px; y = 2px; width = 0.5px; height = 0.5px; }
-  rect panel3 { mirror = x; x = 1.5px; y = 1.5px; width = 0.5px; height = 0.5px; }
-  rect panel4 { mirror = x; x = 2px; y = 1px; width = 0.5px; height = 0.5px; }
-  rect panel5 { mirror = x; x = 2px; y = 2px; width = 0.5px; height = 0.5px; }
-}
-fill=skin;
-grain=none;
-stamp eyes_hurt{at=(1px,2px);protect=true;}
-}
-grain none;
-tone painterly;
-}
-}
-surface cloak_skin:cape.CapeSurface{
-material=double;
-texture atlas{
-density=2;atlas=(128px,128px);background=void;background_alpha=255;
-palette{void=#1a291f;forest=(#366642,#468054,#599c68);deep=(#25472e,#315c3c,#40734d);brass=(#9e7328,#d4a13f,#fad575);}
-chart collar box{fill=forest;roughness=0.84;grain=cloth;pattern border{paint=brass;width=1px;edges=all;}}
-chart clasp box{fill=brass;roughness=0.24;metallic=0.90;grain=brushed;}
-chart mantle box{fill=forest;roughness=0.86;grain=cloth;pattern gradient{to=deep;axis=y;space=local;soft=0.3;}}
-chart drape box{fill=forest;roughness=0.88;grain=cloth;pattern gradient{to=deep;axis=y;space=local;soft=0.3;}}
-chart hem box{fill=deep;roughness=0.84;grain=cloth;pattern border{paint=brass;width=1px;edges=top;}}
-tone painterly;
-}
-}
-surface contract HoodSurface{
-chart crown box{coverage=opaque;}
-chart peak box{coverage=opaque;}
-chart cowl_back box{coverage=opaque;}
-chart cowl_side box{coverage=opaque;}
-chart brim box{coverage=opaque;}
-chart tail box{coverage=opaque;}
-chart hair_bang box{coverage=opaque;}
-chart sideburn box{coverage=opaque;}
-material=double;
-}
-surface hood_skin:HoodSurface{
-material=double;
-texture atlas{
-density=2;atlas=(128px,128px);background=void;background_alpha=255;
-palette{void=#1a291f;forest=(#366642,#468054,#599c68);deep=(#25472e,#315c3c,#40734d);brass=(#9e7328,#d4a13f,#fad575);hair=(#472c1a,#6b4429,#8f5e3b);}
-chart crown box{fill=forest;roughness=0.84;grain=cloth;pattern gradient{to=deep;axis=y;space=local;soft=0.3;}}
-chart peak box{fill=forest;roughness=0.84;grain=cloth;pattern border{paint=deep;width=1px;edges=all;}}
-chart cowl_back box{fill=forest;roughness=0.86;grain=cloth;pattern gradient{to=deep;axis=y;space=local;soft=0.3;}}
-chart cowl_side box{fill=deep;roughness=0.84;grain=cloth;pattern border{paint=brass;width=1px;edges=bottom;}}
-chart brim box{fill=deep;roughness=0.82;grain=cloth;pattern border{paint=brass;width=1px;edges=bottom;}}
-chart tail box{fill=forest;roughness=0.86;grain=cloth;pattern border{paint=deep;width=1px;edges=all;}}
-chart hair_bang box{fill=hair;roughness=0.78;grain=soft;pattern ao{strength=0.25;radius=0.4u;}}
-chart sideburn box{fill=hair;roughness=0.78;grain=soft;pattern ao{strength=0.25;radius=0.4u;}}
-tone painterly;
-}
-}
+import "merc_ranged_modules/ranger_skins" as skins;
+
 component RangerHood{
 requires socket mount:biped.HeadMount;
-requires surface skin:HoodSurface;
+requires surface skin:skins.HoodSurface;
 bind socket mount to bone root{frame{origin=(0u,0u,0u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
 geometry{
 bone root{
@@ -197,9 +46,9 @@ motions = [
   bow_anim.biped_bow_release, loco.biped_dodge_roll, life.biped_hit_light, life.biped_hit_heavy,
   life.biped_death_front, life.biped_death_back
 ];
-use body_kit.HumanBody(build_width=1.0,leg_ratio=1.0,head_scale=1.0)as body{skeleton=biped.BipedRig;skin=ranger_body_skin;face_surf=ranger_face_skin;}
-use cape.ClothCape as cloak{skin=cloak_skin;}
-use RangerHood as hood{skin=hood_skin;}
+use body_kit.HumanBody(build_width=1.0,leg_ratio=1.0,head_scale=1.0)as body{skeleton=biped.BipedRig;skin=skins.ranger_body_skin;face_surf=skins.ranger_face_skin;}
+use cape.ClothCape as cloak{skin=skins.cloak_skin;}
+use RangerHood as hood{skin=skins.hood_skin;}
 connect body.back_cape -> cloak.mount;
 connect body.head_wear -> hood.mount;
 hitzone head{bone=head;shape=box;multiplier=2.5;tag=headshot;}

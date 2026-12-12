@@ -24,7 +24,11 @@ model gelatin_slime {
         void = #000000; jelly = (#2f8a57, #52c47d, #98f0b3); deep = (#1f5c3a, #378f5d, #68c78d);
         nucleus = (#1c475c, #3288ad, #8ae8ff); rim = (#4fb376, #82e0a5, #c9ffe0);
       }
-      stamp bubble_cluster { pixels = ".rr./rrrr/.rr."; r = rim; }
+      stamp bubble_cluster {
+        size = (4px, 3px);
+        rect rim { x = 1px; y = 0px; width = 2px; height = 3px; fill = rim; }
+        dot rim_2 { at = (0px, 1px); mirror = x; fill = rim; }
+      }
       chart puddle box { fill = deep; roughness = 0.22; metallic = 0.05; grain = soft; pattern gradient { to = jelly; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.35; radius = 0.7u; } }
       chart drip box { fill = deep; roughness = 0.22; metallic = 0.05; grain = soft; pattern border { paint = rim; width = 1px; edges = top; } }
       chart fin flat { mask {

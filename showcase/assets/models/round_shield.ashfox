@@ -11,7 +11,11 @@ model round_shield {
     texture atlas {
       density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
       palette { void = #1c1d20; plank = (#4a3322, #6e4d33, #977050); madder = (#4f231d, #803a2c, #b0604a); iron = (#5a6068, metal.MetalParams.iron_base, metal.MetalParams.iron_light); leather = (#2a180f, #472a1b, #68412a); bronze = (#7d5c2c, #b38c48, #e3c47c); }
-      stamp nail_row { pixels = "n..n..n..n"; n = iron; }
+      stamp nail_row {
+        size = (10px, 1px);
+        dot iron { at = (0px, 0px); mirror = x; fill = iron; }
+        dot iron_2 { at = (3px, 0px); mirror = x; fill = iron; }
+      }
       chart face box { fill = plank; roughness = 0.80; grain = wood; pattern stripe { paint = madder; axis = z; period = 6px; width = 3px; } pattern ao { strength = 0.35; radius = 0.7u; } face west { stamp nail_row { at = (8px, 1px); protect = true; } } }
       chart tip box { fill = plank; roughness = 0.80; grain = wood; pattern stripe { paint = madder; axis = z; period = 6px; width = 3px; } pattern border { paint = iron; width = 1px; edges = all; } }
       chart rim box { fill = iron; roughness = 0.44; metallic = 0.72; grain = brushed; pattern border { paint = bronze; width = 1px; edges = top; } }

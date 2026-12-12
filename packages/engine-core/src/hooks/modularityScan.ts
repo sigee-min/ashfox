@@ -201,7 +201,7 @@ const scanBlockStmt = (
   const kind = tokens[kwIdx]!.value;
   const slice = tokens.slice(kwIdx, blockEnd + 1);
   const isStampCall =
-    kind === 'stamp' && !slice.some((t) => t.kind === 'identifier' && t.value === 'pixels');
+    kind === 'stamp' && !slice.some((t) => t.kind === 'identifier' && t.value === 'size');
   if (!isStampCall) addBlock(f, kind, tokens[kwIdx + 1]!.value, slice, 1);
   if (CONTAINER_BLOCKS.has(kind)) {
     const open = slice.findIndex((t) => isSymbol(t, '{'));

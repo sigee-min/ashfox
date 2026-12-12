@@ -248,7 +248,7 @@ model main {
         dark = (#32221b, #4a3126, #694536);
         eye = #242630;
       }
-      ${highCraft ? 'stamp eye_dot { pixels = "eee/eee/eee"; e = eye; }' : ''}
+      ${highCraft ? 'stamp eye_dot { size = (3px, 3px); rect eye { x = 0px; y = 0px; width = 3px; height = 3px; fill = eye; } }' : ''}
       ${allBoxIds.map(boxChartRule).join('\n      ')}
       ${lv4 ? 'chart fin flat { fill = coat; mask { rect panel1 { x = 0px; y = 1px; width = 2px; height = 1.5px; } rect panel2 { x = 0px; y = 2.5px; width = 1px; height = 1px; } rect panel3 { x = 1px; y = 0px; width = 1px; height = 1px; } rect panel4 { x = 0.5px; y = 0.5px; width = 0.5px; height = 0.5px; } rect panel5 { x = 1px; y = 2.5px; width = 0.5px; height = 0.5px; } } grain = soft; pattern gradient { to = belly; axis = y; space = model; soft = 0.2; } }' : ''}
       grain clustered { seed = 42; }

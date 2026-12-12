@@ -44,8 +44,16 @@ module scout_coat {
         lens = (#2e6b78, #59b6c9, #a6f2ff);
         nose_tone = (#261918, #3d2725, #5e3e3a);
       }
-      stamp chest_blaze { pixels = "..cc../cccccc/.cccc./..cc.."; c = cream; }
-      stamp paw_toes { pixels = "c..c/c..c"; c = cream; }
+      stamp chest_blaze {
+        size = (6px, 4px);
+        rect cream { x = 2px; y = 0px; width = 2px; height = 4px; fill = cream; }
+        rect cream_2 { x = 0px; y = 1px; width = 2px; height = 1px; mirror = x; fill = cream; }
+        dot cream_3 { at = (1px, 2px); mirror = x; fill = cream; }
+      }
+      stamp paw_toes {
+        size = (4px, 2px);
+        rect cream { x = 0px; y = 0px; width = 1px; height = 2px; mirror = x; fill = cream; }
+      }
       chart pelvis box { fill = coat; roughness = 0.84; grain = soft; pattern gradient { to = coat_deep; axis = y; space = local; soft = 0.25; } }
       chart torso box { fill = coat; roughness = 0.84; grain = soft; pattern gradient { to = coat_deep; axis = y; space = local; soft = 0.25; } }
       chart chest box { fill = coat; roughness = 0.84; grain = soft; pattern ao { strength = 0.4; radius = 0.8u; } face north { stamp chest_blaze { at = (5px, 3px); protect = true; } } }

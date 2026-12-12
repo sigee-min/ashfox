@@ -5,69 +5,7 @@ import "std/model/motion/idle" as idle_kit;
 import "std/model/motion/quadruped" as quad_anim;
 import "std/core/hook/world" as world_hook;
 import "fox_fur/fur" as fur;
-surface clean_fox_fur:fur.FoxFur{
-material=double;
-texture atlas{
-density=2;atlas=(128px,128px);background=void;background_alpha=0;
-palette{
-void=#000000;coat=(#ca5a24,#d9642c,#e6733b);coat_deep=(#9e3e19,#b0481e,#c45427);
-cream=(#dec9a6,#ebd9ba,#f7ebd4);sock=(#33201b,#402922,#4f342b);
-ear_pink=(#bd6f66,#cf8076,#e0948b);nose_tone=(#211615,#2b1d1c,#382625);
-eye_dark=#1f1412;eye_amber=#6b3b1c;eye_iris=#874f28;eye_glint=#f0e8da;brow_soft=#e6d0b2;
-}
-stamp chest_heart{pixels="..cccccccc../.cccccccccc./cccccccccccc/.cccccccccc./..cccccccc../....cccc....";c=cream;}
-stamp cheek_blaze{pixels="................/cc............cc/cccc........cccc/cccccc....cccccc";c=cream;}
-stamp fox_eye_n{pixels="bbb......bbb/kwi......iwk/kka......akk/kkk......kkk";b=brow_soft;k=eye_dark;w=eye_glint;i=eye_iris;a=eye_amber;}
-stamp fox_eye_b{pixels="............/............/............/kkk......kkk";k=eye_dark;}
-stamp fox_eye_a{pixels=".bbb....bbb./kwi......iwk/kaa......aak/kkk......kkk";b=brow_soft;k=eye_dark;w=eye_glint;i=eye_iris;a=eye_amber;}
-stamp toe_pad{pixels="k..k/k..k/....";k=eye_dark;}
-chart torso box{fill=coat;roughness=0.86;grain=fur;pattern gradient{to=coat_deep;axis=y;space=local;soft=0.16;}pattern ao{strength=0.28;radius=0.8u;}}
-chart pelvis box{fill=coat;roughness=0.86;grain=fur;pattern gradient{to=coat_deep;axis=y;space=local;soft=0.16;}pattern ao{strength=0.28;radius=0.8u;}}
-chart chest box{fill=coat;roughness=0.86;grain=fur;pattern gradient{to=coat_deep;axis=y;space=local;soft=0.16;}pattern ao{strength=0.28;radius=0.8u;}face north{stamp chest_heart{at=(2px,2px);protect=true;}}}
-chart ruff box{fill=cream;roughness=0.88;grain=fur;pattern ao{strength=0.22;radius=0.6u;}}
-chart head box{fill=coat;roughness=0.84;grain=none;pattern gradient{to=coat_deep;axis=y;space=local;soft=0.14;}pattern ao{strength=0.22;radius=0.6u;}face north{stamp cheek_blaze{at=(0px,10px);protect=true;}}}
-chart muzzle box{fill=cream;roughness=0.86;grain=none;pattern ao{strength=0.20;radius=0.5u;}}
-chart nose box{fill=nose_tone;roughness=0.22;metallic=0.05;grain=none;}
-chart ear_base box{fill=coat;roughness=0.84;grain=fur;pattern ao{strength=0.22;radius=0.5u;}}
-chart ear_tip box{fill=sock;roughness=0.86;grain=none;}
-chart ear_inner box{fill=ear_pink;roughness=0.84;grain=none;}
-chart cheek_tuft flat{mask {
-    rect panel1 { x = 0.5px; y = 1px; width = 2px; height = 1.5px; }
-    rect panel2 { x = 0px; y = 0.5px; width = 1.5px; height = 0.5px; }
-    rect panel3 { mirror = y; x = 0px; y = 1px; width = 0.5px; height = 0.5px; }
-    rect panel4 { x = 1px; y = 2.5px; width = 1px; height = 0.5px; }
-  }fill=cream;roughness=0.88;grain=none;}
-chart front_shoulder box{fill=coat;roughness=0.86;grain=fur;pattern gradient{to=coat_deep;axis=y;space=local;soft=0.14;}}
-chart front_leg box{fill=sock;roughness=0.86;grain=none;pattern ao{strength=0.22;radius=0.5u;}}
-chart front_paw box{fill=sock;roughness=0.86;grain=none;pattern border{paint=cream;width=1px;edges=top;}face north{stamp toe_pad{at=(0px,1px);protect=true;}}}
-chart back_leg box{fill=coat;roughness=0.86;grain=fur;pattern gradient{to=coat_deep;axis=y;space=local;soft=0.14;}}
-chart back_shin box{fill=coat_deep;roughness=0.86;grain=fur;pattern ao{strength=0.22;radius=0.5u;}}
-chart back_hock box{fill=sock;roughness=0.86;grain=none;pattern ao{strength=0.20;radius=0.4u;}}
-chart back_paw box{fill=sock;roughness=0.86;grain=none;pattern border{paint=cream;width=1px;edges=top;}face north{stamp toe_pad{at=(0px,1px);protect=true;}}}
-chart tail_base box{fill=coat_deep;roughness=0.86;grain=fur;pattern ao{strength=0.25;radius=0.6u;}}
-chart tail_main box{fill=coat;roughness=0.86;grain=fur;pattern gradient{to=coat_deep;axis=y;space=local;soft=0.16;}pattern ao{strength=0.25;radius=0.6u;}}
-chart tail_tip box{fill=cream;roughness=0.88;grain=fur;pattern ao{strength=0.20;radius=0.5u;}}
-chart tail_tip_fine box{fill=cream;roughness=0.88;grain=none;}
-chart tail_plume flat{mask {
-    rect panel1 { mirror = x; x = 0px; y = 0.5px; width = 1px; height = 1.5px; }
-    rect panel2 { x = 1px; y = 0px; width = 1px; height = 1px; }
-    rect panel3 { x = 2px; y = 1.5px; width = 1px; height = 1px; }
-    rect panel4 { mirror = x; x = 1px; y = 1px; width = 0.5px; height = 0.5px; }
-    rect panel5 { x = 2px; y = 0px; width = 0.5px; height = 0.5px; }
-  }fill=coat;roughness=0.88;grain=none;}
-chart face_neutral flat{mask {
-    rect panel1 { mirror = x; x = 0.5px; y = 1.5px; width = 1.5px; height = 2px; }
-  }fill=coat;grain=none;stamp fox_eye_n{at=(1px,3px);protect=true;}}
-chart face_blink flat{mask {
-    rect panel1 { mirror = x; x = 0.5px; y = 3px; width = 1.5px; height = 0.5px; }
-  }fill=coat;grain=none;stamp fox_eye_b{at=(1px,3px);protect=true;}}
-chart face_alert flat{mask {
-    rect panel1 { mirror = x; x = 0.5px; y = 2px; width = 1.5px; height = 1.5px; }
-    rect panel2 { mirror = x; x = 1px; y = 1.5px; width = 1.5px; height = 0.5px; }
-  }fill=coat;grain=none;stamp fox_eye_a{at=(1px,3px);protect=true;}}
-tone painterly;
-}
-}
+
 component RedFoxBody{
 requires rig skeleton:quad.QuadrupedRig;
 requires surface skin:fur.FoxFur;
@@ -182,7 +120,7 @@ expression face{at 0s=neutral;at 1.88s..2.00s=blink;}
 settings{density=16;forward=north;profile=creature;}
 skeleton=quad.QuadrupedSkeleton;
 motions=[idle_kit.quad_idle,quad_anim.quad_walk,quad_anim.quad_trot,quad_anim.quad_gallop,quad_anim.quad_bite,tail_wag];
-use RedFoxBody as fox{skeleton=quad.QuadrupedRig;skin=clean_fox_fur;}
+use RedFoxBody as fox{skeleton=quad.QuadrupedRig;skin=fur.clean_fox_fur;}
 anchor woodland_spawn:world_hook.SpawnPoint{bone=root;kind=creature;radius=8.0;tag="red_fox";}
 
   preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }

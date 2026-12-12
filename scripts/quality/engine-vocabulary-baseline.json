@@ -37,7 +37,6 @@
   "packages/engine-core/src/compiler/program/asset/texture/palette.ts": {"rule 1 accent":2},
   "packages/engine-core/src/compiler/program/asset/texture/raster.ts": {"rule 1 accent":2},
   "packages/engine-core/src/compiler/program/asset/texture/rolePbr.ts": {"rule 1 steel":1,"rule 1 bronze":1,"rule 3 test":8},
-  "packages/engine-core/src/compiler/program/asset/texture/stamps.ts": {"rule 3 test":1},
   "packages/engine-core/src/compiler/structure/contract.ts": {"rule 1 lantern":1,"rule 1 hearth":1,"rule 1 anvil":1,"rule 1 bed":1},
   "packages/engine-core/src/compiler/structure/interior/audit.ts": {"rule 3 startsWith":1},
   "packages/engine-core/src/compiler/structure/interior/clutter.ts": {"rule 1 table":2,"rule 1 dining_set":2,"rule 1 low_table":2,"rule 1 counter":2,"rule 1 nightstand":3,"rule 1 cabinet":2,"rule 1 fireplace":2,"rule 1 console_terminal":2,"rule 1 shelving":2,"rule 1 desk":2,"rule 1 anvil":1,"rule 1 bench":1,"rule 1 kitchen":2,"rule 1 shop":2,"rule 1 workshop":2,"rule 1 smithy":2,"rule 3 test":2,"rule 1 study":1,"rule 1 command":1,"rule 3 includes":1,"rule 1 gothic":1,"rule 1 desert":1,"rule 1 living":1},

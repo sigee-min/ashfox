@@ -202,7 +202,7 @@ ${minRig}
         trim = (#3f444c, #5f6670, #c2c8d1);
         moss = (#3a592b, #5b8242, #87b563);
       }
-      stamp crest { pixels = ".mm./mmmm/.mm."; m = moss; }
+      stamp crest { size = (4px, 3px); rect moss { x = 1px; y = 0px; width = 2px; height = 3px; fill = moss; } dot moss_2 { at = (0px, 1px); mirror = x; fill = moss; } }
       chart block box {
         fill = base;
         grain = clustered;

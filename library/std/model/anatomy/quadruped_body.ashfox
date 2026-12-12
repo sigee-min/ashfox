@@ -66,11 +66,36 @@ module quadruped_body {
         w = #ede6da;
         a = #785026;
       }
-      stamp en { pixels = "kwa....awk/kaa....aak/kkk....kkk"; k = k; w = w; a = a; }
-      stamp eb { pixels = "........../........../kkk....kkk"; k = k; }
-      stamp ea { pixels = "kkk....kkk/awa....awa/kkk....kkk"; k = k; a = a; w = w; }
-      stamp rf { pixels = ".bbbb./bbbbbb/bbbbbb/.bbbb./..bb.."; b = b; }
-      stamp wt { pixels = "n..n/n..n"; n = n; }
+      stamp en {
+        size = (10px, 3px);
+        rect ink_k { x = 0px; y = 0px; width = 1px; height = 3px; mirror = x; fill = k; }
+        dot ink_w { at = (1px, 0px); mirror = x; fill = w; }
+        rect ink_a { x = 2px; y = 0px; width = 1px; height = 2px; mirror = x; fill = a; }
+        dot ink_a_2 { at = (1px, 1px); mirror = x; fill = a; }
+        rect ink_k_2 { x = 1px; y = 2px; width = 2px; height = 1px; mirror = x; fill = k; }
+      }
+      stamp eb {
+        size = (10px, 3px);
+        rect ink_k { x = 0px; y = 2px; width = 3px; height = 1px; mirror = x; fill = k; }
+      }
+      stamp ea {
+        size = (10px, 3px);
+        rect ink_k { x = 0px; y = 0px; width = 3px; height = 1px; mirror = y; fill = k; }
+        rect ink_k_2 { x = 7px; y = 0px; width = 3px; height = 1px; mirror = y; fill = k; }
+        dot ink_a { at = (0px, 1px); mirror = x; fill = a; }
+        dot ink_w { at = (1px, 1px); mirror = x; fill = w; }
+        dot ink_a_2 { at = (2px, 1px); mirror = x; fill = a; }
+      }
+      stamp rf {
+        size = (6px, 5px);
+        rect ink_b { x = 1px; y = 0px; width = 4px; height = 4px; fill = b; }
+        rect ink_b_2 { x = 0px; y = 1px; width = 1px; height = 2px; mirror = x; fill = b; }
+        rect ink_b_3 { x = 2px; y = 4px; width = 2px; height = 1px; fill = b; }
+      }
+      stamp wt {
+        size = (4px, 2px);
+        rect ink_n { x = 0px; y = 0px; width = 1px; height = 2px; mirror = x; fill = n; }
+      }
       chart pelvis box {
         fill = c;
         pattern gradient { to = m; axis = y; soft = 0.18; }

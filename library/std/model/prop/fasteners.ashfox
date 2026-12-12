@@ -1,0 +1,7 @@
+ashfox 1
+module fasteners {
+  export stamp square_stud(brass: color) {
+    size = (2px, 2px);
+    rect brass { x = 0px; y = 0px; width = 2px; height = 2px; fill = brass; }
+  }
+}

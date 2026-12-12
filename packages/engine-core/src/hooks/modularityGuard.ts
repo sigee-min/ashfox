@@ -66,11 +66,11 @@ const addOcc = (
 const inferStdDomain = (file: string, blockKind: string): string => {
   if (
     file.includes('/models/') ||
-    /^(?:surface|component|bone|motion|rig|skeleton)$/u.test(blockKind)
+    /^(?:surface|component|bone|motion|rig|skeleton|stamp)$/u.test(blockKind)
   ) {
     return 'model';
   }
-  if (file.includes('/sprites/') || /^(?:mask|material|stamp)$/u.test(blockKind)) return 'sprite';
+  if (file.includes('/sprites/') || /^(?:mask|material)$/u.test(blockKind)) return 'sprite';
   if (file.includes('/sounds/') || /^(?:voice|seq|sequence)$/u.test(blockKind)) return 'sound';
   if (file.includes('/structures/') || /^(?:prefab|floor|room|facade)$/u.test(blockKind)) {
     return 'structure';

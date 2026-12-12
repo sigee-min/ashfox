@@ -1,5 +1,6 @@
 ashfox 1
 module merc_faces{
+import "std/model/face/expressions" as expressions;
 import "std/model/anatomy/human_body" as body_kit;
 // Shared HumanFaceSurface packs for the merc_ranged family. One expression
 // layout (neutral/blink/happy/angry/hurt on a 6u x 4u slot) re-tinted per
@@ -17,12 +18,12 @@ glint=#ffffff;
 mouth=#6b3430;
 hurt_red=#c23c3c;
 }
-stamp eyes_neutral{pixels="ll......ll/lgi....igl/.wi....iw.";l=lash;i=iris;g=glint;w=glint;}
-stamp eyes_blink{pixels="........../lll....lll/.l......l.";l=lash;}
-stamp eyes_happy{pixels="..l....l../.l.l..l.l./..mmmmmm..";l=lash;m=mouth;}
-stamp eyes_angry{pixels="l........l/.lgi..igl./...mmmm...";l=lash;i=iris;g=glint;m=mouth;}
-stamp eyes_hurt{pixels="l.l....l.l/.l......l./..mmmmmm..";l=lash;m=hurt_red;}
-stamp mouth_neutral{pixels="mmmmm";m=mouth;}
+stamp eyes_neutral = expressions.eyes_neutral(lash, iris, glint);
+stamp eyes_blink = expressions.eyes_blink(lash);
+stamp eyes_happy = expressions.eyes_happy(lash, mouth);
+stamp eyes_angry = expressions.eyes_angry(lash, iris, glint, mouth);
+stamp eyes_hurt = expressions.eyes_hurt(lash, hurt_red);
+stamp mouth_neutral = expressions.mouth_neutral(mouth);
 chart neutral flat{
 mask {
   rect panel1 { mirror = x; x = 1px; y = 1px; width = 1px; height = 1.5px; }
@@ -89,12 +90,12 @@ glint=#ffffff;
 mouth=#6b3430;
 hurt_red=#c23c3c;
 }
-stamp eyes_neutral{pixels="ll......ll/lgi....igl/.wi....iw.";l=lash;i=iris;g=glint;w=glint;}
-stamp eyes_blink{pixels="........../lll....lll/.l......l.";l=lash;}
-stamp eyes_happy{pixels="..l....l../.l.l..l.l./..mmmmmm..";l=lash;m=mouth;}
-stamp eyes_angry{pixels="l........l/.lgi..igl./...mmmm...";l=lash;i=iris;g=glint;m=mouth;}
-stamp eyes_hurt{pixels="l.l....l.l/.l......l./..mmmmmm..";l=lash;m=hurt_red;}
-stamp mouth_neutral{pixels="mmmmm";m=mouth;}
+stamp eyes_neutral = expressions.eyes_neutral(lash, iris, glint);
+stamp eyes_blink = expressions.eyes_blink(lash);
+stamp eyes_happy = expressions.eyes_happy(lash, mouth);
+stamp eyes_angry = expressions.eyes_angry(lash, iris, glint, mouth);
+stamp eyes_hurt = expressions.eyes_hurt(lash, hurt_red);
+stamp mouth_neutral = expressions.mouth_neutral(mouth);
 chart neutral flat{
 mask {
   rect panel1 { mirror = x; x = 1px; y = 1px; width = 1px; height = 1.5px; }
@@ -161,12 +162,12 @@ glint=#ffffff;
 mouth=#6b3430;
 hurt_red=#c23c3c;
 }
-stamp eyes_neutral{pixels="ll......ll/lgi....igl/.wi....iw.";l=lash;i=iris;g=glint;w=glint;}
-stamp eyes_blink{pixels="........../lll....lll/.l......l.";l=lash;}
-stamp eyes_happy{pixels="..l....l../.l.l..l.l./..mmmmmm..";l=lash;m=mouth;}
-stamp eyes_angry{pixels="l........l/.lgi..igl./...mmmm...";l=lash;i=iris;g=glint;m=mouth;}
-stamp eyes_hurt{pixels="l.l....l.l/.l......l./..mmmmmm..";l=lash;m=hurt_red;}
-stamp mouth_neutral{pixels="mmmmm";m=mouth;}
+stamp eyes_neutral = expressions.eyes_neutral(lash, iris, glint);
+stamp eyes_blink = expressions.eyes_blink(lash);
+stamp eyes_happy = expressions.eyes_happy(lash, mouth);
+stamp eyes_angry = expressions.eyes_angry(lash, iris, glint, mouth);
+stamp eyes_hurt = expressions.eyes_hurt(lash, hurt_red);
+stamp mouth_neutral = expressions.mouth_neutral(mouth);
 chart neutral flat{
 mask {
   rect panel1 { mirror = x; x = 1px; y = 1px; width = 1px; height = 1.5px; }

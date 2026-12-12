@@ -360,6 +360,7 @@ const UNIT_SCOPE_DECLS = [
   'rig',
   'skeleton',
   'mask',
+  'stamp',
   'surface',
   'component',
   'motion',

@@ -1,0 +1,62 @@
+ashfox 1
+module expressions {
+  export stamp eyes_neutral(lash: color, iris: color, glint: color) {
+    size = (10px, 3px);
+    rect lash { x = 0px; y = 0px; width = 2px; height = 1px; mirror = x; fill = lash; }
+    dot lash_2 { at = (0px, 1px); mirror = x; fill = lash; }
+    rect glint { x = 1px; y = 1px; width = 1px; height = 2px; mirror = x; fill = glint; }
+    rect iris { x = 2px; y = 1px; width = 1px; height = 2px; mirror = x; fill = iris; }
+  }
+
+  export stamp eyes_blink(lash: color) {
+    size = (10px, 3px);
+    rect lash { x = 0px; y = 1px; width = 3px; height = 1px; mirror = x; fill = lash; }
+    dot lash_2 { at = (1px, 2px); mirror = x; fill = lash; }
+  }
+
+  export stamp eyes_happy(lash: color, mouth: color) {
+    size = (10px, 3px);
+    dot lash { at = (2px, 0px); mirror = x; fill = lash; }
+    dot lash_2 { at = (1px, 1px); mirror = x; fill = lash; }
+    dot lash_3 { at = (3px, 1px); mirror = x; fill = lash; }
+    rect mouth { x = 2px; y = 2px; width = 6px; height = 1px; fill = mouth; }
+  }
+
+  export stamp eyes_angry(lash: color, iris: color, glint: color, mouth: color) {
+    size = (10px, 3px);
+    dot lash { at = (0px, 0px); mirror = x; fill = lash; }
+    dot lash_2 { at = (1px, 1px); mirror = x; fill = lash; }
+    dot glint { at = (2px, 1px); mirror = x; fill = glint; }
+    dot iris { at = (3px, 1px); mirror = x; fill = iris; }
+    rect mouth { x = 3px; y = 2px; width = 4px; height = 1px; fill = mouth; }
+  }
+
+  export stamp eyes_hurt(lash: color, hurt_red: color) {
+    size = (10px, 3px);
+    dot lash { at = (0px, 0px); mirror = x; fill = lash; }
+    dot lash_2 { at = (2px, 0px); mirror = x; fill = lash; }
+    dot lash_3 { at = (1px, 1px); mirror = x; fill = lash; }
+    rect hurt_red { x = 2px; y = 2px; width = 6px; height = 1px; fill = hurt_red; }
+  }
+
+  export stamp mouth_neutral(mouth: color) {
+    size = (5px, 1px);
+    rect mouth { x = 0px; y = 0px; width = 5px; height = 1px; fill = mouth; }
+  }
+
+  export stamp bird_blink(eye: color) {
+    size = (6px, 4px);
+    rect eye { x = 0px; y = 3px; width = 6px; height = 1px; fill = eye; }
+  }
+
+  export stamp fox_blink(eye_dark: color) {
+    size = (12px, 4px);
+    rect eye_dark { x = 0px; y = 3px; width = 3px; height = 1px; mirror = x; fill = eye_dark; }
+  }
+
+  export stamp brow_blink(brow: color, lash: color) {
+    size = (10px, 2px);
+    rect brow { x = 0px; y = 0px; width = 3px; height = 1px; mirror = x; fill = brow; }
+    rect lash { x = 1px; y = 1px; width = 2px; height = 1px; mirror = x; fill = lash; }
+  }
+}

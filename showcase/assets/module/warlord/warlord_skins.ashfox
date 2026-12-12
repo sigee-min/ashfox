@@ -1,6 +1,7 @@
 ashfox 1
 // Goblin Warlord concrete surfaces: olive hide, gilded black iron, crimson heraldry, bone trophies.
 module warlord_skins {
+  import "./warlord_marks.ashfox" as marks;
   import "./warlord_kit.ashfox" as kit;
   import "std/model/face/goblin" as gface;
   import "std/model/cosmetic/cape" as cape;
@@ -27,10 +28,10 @@ module warlord_skins {
         scar_tone = #c98a72;
         mohawk = (#6e1a1c, #a8322c, #d9574a);
       }
-      stamp skull_face { pixels = ".kk..kk./.kk..kk./...kk.../.t.tt.t."; k = socket_dark; t = bone_tone; }
-      stamp small_skull { pixels = "kk..kk/kk..kk/..kk../t.tt.t"; k = socket_dark; t = bone_tone; }
-      stamp scar { pixels = "s....s/.s..s./..ss../.s..s./s....s"; s = scar_tone; }
-      stamp war_paint { pixels = "p.p.p/p.p.p/.p.p./.p.p."; p = paint; }
+      stamp skull_face = marks.skull_face(socket_dark, bone_tone);
+      stamp small_skull = marks.small_skull(socket_dark, bone_tone);
+      stamp scar = marks.scar(scar_tone);
+      stamp war_paint = marks.war_paint(paint);
       chart hips box { fill = leather; roughness = 0.78; grain = clustered; pattern ao { strength = 0.4; radius = 0.8u; } }
       chart belt box { fill = leather; roughness = 0.72; grain = clustered; pattern border { paint = gold; width = 1px; edges = all; } }
       chart loin flat  {
@@ -98,8 +99,8 @@ module warlord_skins {
         paint = #a3262b;
         mohawk = (#6e1a1c, #a8322c, #d9574a);
       }
-      stamp chest_sigil { pixels = "g......g/.g.gg.g./..gkkg../.gkggkg./..g..g../.g....g."; g = gold; k = paint; }
-      stamp rivet_row { pixels = "r..r..r"; r = gold; }
+      stamp chest_sigil = marks.chest_sigil(gold, paint);
+      stamp rivet_row = marks.rivet_row(gold);
       chart tasset box  {
         fill = black_iron;
         roughness = 0.5;
@@ -134,10 +135,10 @@ module warlord_skins {
     texture atlas {
       render_mode = emissive; density = 2; atlas = (256px, 256px); background = void; background_alpha = 0;
       palette { void = #000000; skin = (#355a1f, #588a30, #8abb4c); skin_dark = (#2a4719, #436a29, #65913b); eye = #ff7a1f; glint = #fff2c2; pupil = #1c120c; hurt_red = #d94646; }
-      stamp face_neutral { pixels = "ddd....ddd/.kyg..gyk./..kk..kk.."; d = skin_dark; y = eye; g = glint; k = pupil; }
-      stamp face_blink { pixels = "ddd....ddd/........../.kkk..kkk."; d = skin_dark; k = pupil; }
-      stamp face_fierce { pixels = "ddd.dd.ddd/.dygddgyd./.k.rrrr.k."; d = skin_dark; y = eye; g = glint; k = pupil; r = hurt_red; }
-      stamp face_hurt { pixels = "..dd..dd../.k.k..k.k./..rr..rr.."; d = skin_dark; k = pupil; r = hurt_red; }
+      stamp face_neutral = marks.face_neutral(skin_dark, pupil, eye, glint);
+      stamp face_blink = marks.face_blink(skin_dark, pupil);
+      stamp face_fierce = marks.face_fierce(skin_dark, eye, glint, pupil, hurt_red);
+      stamp face_hurt = marks.face_hurt(skin_dark, pupil, hurt_red);
       chart neutral flat { mask {
           rect panel1 { mirror = x; x = 1px; y = 1px; width = 1px; height = 1px; }
           rect panel2 { mirror = x; x = 1.5px; y = 2px; width = 1px; height = 0.5px; }
@@ -181,8 +182,8 @@ module warlord_skins {
         socket_dark = #2a2219;
         gold = (#6e4f1c, #b88d40, #e4c274);
       }
-      stamp hang_hole { pixels = ".kk./kkkk/kkkk/.kk."; k = socket_dark; }
-      stamp pommel_face { pixels = "k..k/.kk./t..t"; k = socket_dark; t = bone_tone; }
+      stamp hang_hole = marks.hang_hole(socket_dark);
+      stamp pommel_face = marks.pommel_face(socket_dark, bone_tone);
       chart handle box { fill = leather; roughness = 0.76; grain = clustered; pattern stripe { paint = gold; axis = z; period = 4px; width = 1px; } }
       chart pommel box { fill = bone_tone; roughness = 0.55; grain = soft; face south { stamp pommel_face { at = (1px, 1px); protect = true; } } }
       chart guard box { fill = black_iron; roughness = 0.4; metallic = 0.45; grain = brushed; pattern border { paint = gold; width = 1px; edges = all; } }
@@ -212,9 +213,9 @@ module warlord_skins {
         bone_tone = (#8a7a60, #c9b593, #ebdfc6);
         socket_dark = #2a2219;
       }
-      stamp skull_face { pixels = ".kk..kk./.kk..kk./...kk.../.t.tt.t."; k = socket_dark; t = bone_tone; }
-      stamp small_skull { pixels = "kk..kk/kk..kk/..kk../t.tt.t"; k = socket_dark; t = bone_tone; }
-      stamp claw_sigil { pixels = "s.....s.....s/s.....s.....s/.s....s....s./.s....s....s./..s...s...s../...s..s..s.../....sssss..../...sssssss.../..sssssssss../..ss.sss.ss../..sssssssss../...sssssss.../....s.s.s..../....s.s.s...."; s = sigil; }
+      stamp skull_face = marks.skull_face(socket_dark, bone_tone);
+      stamp small_skull = marks.small_skull(socket_dark, bone_tone);
+      stamp claw_sigil = marks.claw_sigil(sigil);
       chart pole box { fill = wood; roughness = 0.8; grain = wood; pattern stripe { paint = black_iron; axis = y; period = 12px; width = 2px; } }
       chart crossbar box { fill = wood; roughness = 0.8; grain = wood; pattern border { paint = black_iron; width = 1px; edges = sides; } }
       chart cloth flat  {

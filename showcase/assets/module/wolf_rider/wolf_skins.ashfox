@@ -19,8 +19,20 @@ module wolf_skins {
         nose_k = (#141210, #1f1c19, #2b2723);
         k = #121010;
       }
-      stamp scar_x { pixels = "s...s/.s.s./..s../.s.s./s...s"; s = scar; }
-      stamp claw_marks { pixels = "s.s.s/s.s.s/s.s.s/.s.s."; s = scar; }
+      stamp scar_x {
+        size = (5px, 5px);
+        dot scar { at = (0px, 0px); mirror = y; fill = scar; }
+        dot scar_2 { at = (4px, 0px); mirror = y; fill = scar; }
+        dot scar_3 { at = (1px, 1px); mirror = y; fill = scar; }
+        dot scar_4 { at = (3px, 1px); mirror = y; fill = scar; }
+        dot scar_5 { at = (2px, 2px); fill = scar; }
+      }
+      stamp claw_marks {
+        size = (5px, 4px);
+        rect scar { x = 0px; y = 0px; width = 1px; height = 3px; mirror = x; fill = scar; }
+        rect scar_2 { x = 2px; y = 0px; width = 1px; height = 3px; fill = scar; }
+        dot scar_3 { at = (1px, 3px); mirror = x; fill = scar; }
+      }
       chart haunch box  {
         fill = fur;
         roughness = 0.88;
@@ -87,9 +99,26 @@ module wolf_skins {
     texture atlas {
       density = 2; background = v; background_alpha = 0; render_mode = emissive;
       palette { v = #000000; b = (#1f1c1a, #2c2825, #3d3733); y = (#c9461a, #ff6a2a, #ffb36b); k = (#120808, #200c0a, #301210); }
-      stamp eyes_neutral { pixels = "................/.bbb........bbb./.kyy........yyk./..kk........kk../................/................"; b = b; y = y; k = k; }
-      stamp eyes_blink { pixels = "................/................/.bbbb......bbbb./.kkkk......kkkk./................/................"; b = b; k = k; }
-      stamp eyes_snarl { pixels = "b..............b/.bbb........bbb./..kyy......yyk../...kk......kk.../................/................"; b = b; y = y; k = k; }
+      stamp eyes_neutral {
+        size = (16px, 6px);
+        rect ink_b { x = 1px; y = 1px; width = 3px; height = 1px; mirror = x; fill = b; }
+        dot ink_k { at = (1px, 2px); mirror = x; fill = k; }
+        rect ink_y { x = 2px; y = 2px; width = 2px; height = 1px; mirror = x; fill = y; }
+        rect ink_k_2 { x = 2px; y = 3px; width = 2px; height = 1px; mirror = x; fill = k; }
+      }
+      stamp eyes_blink {
+        size = (16px, 6px);
+        rect ink_b { x = 1px; y = 2px; width = 4px; height = 1px; mirror = x; fill = b; }
+        rect ink_k { x = 1px; y = 3px; width = 4px; height = 1px; mirror = x; fill = k; }
+      }
+      stamp eyes_snarl {
+        size = (16px, 6px);
+        dot ink_b { at = (0px, 0px); mirror = x; fill = b; }
+        rect ink_b_2 { x = 1px; y = 1px; width = 3px; height = 1px; mirror = x; fill = b; }
+        dot ink_k { at = (2px, 2px); mirror = x; fill = k; }
+        rect ink_y { x = 3px; y = 2px; width = 2px; height = 1px; mirror = x; fill = y; }
+        rect ink_k_2 { x = 3px; y = 3px; width = 2px; height = 1px; mirror = x; fill = k; }
+      }
       chart neutral flat { mask {
           rect panel1 { mirror = x; x = 0.5px; y = 0.5px; width = 1.5px; height = 1px; }
           rect panel2 { mirror = x; x = 1px; y = 1.5px; width = 1px; height = 0.5px; }
@@ -124,8 +153,20 @@ module wolf_skins {
         wood = (#3d2a1a, #5c4029, #7d5a3c);
         k = #141210;
       }
-      stamp eye_sigil { pixels = "..kkk../.k...k./k..k..k/.k...k./..kkk.."; k = k; }
-      stamp skull_mark { pixels = "bbb/bkb/.b."; b = bone; k = k; }
+      stamp eye_sigil {
+        size = (7px, 5px);
+        rect ink_k { x = 2px; y = 0px; width = 3px; height = 1px; mirror = y; fill = k; }
+        dot ink_k_2 { at = (1px, 1px); mirror = y; fill = k; }
+        dot ink_k_3 { at = (5px, 1px); mirror = y; fill = k; }
+        dot ink_k_4 { at = (0px, 2px); mirror = x; fill = k; }
+        dot ink_k_5 { at = (3px, 2px); fill = k; }
+      }
+      stamp skull_mark {
+        size = (3px, 3px);
+        rect bone { x = 0px; y = 0px; width = 1px; height = 2px; mirror = x; fill = bone; }
+        dot bone_2 { at = (1px, 0px); mirror = y; fill = bone; }
+        dot ink_k { at = (1px, 1px); fill = k; }
+      }
       chart blanket box { fill = red; roughness = 0.86; grain = cloth; pattern border { paint = bone; width = 1px; edges = bottom; } pattern stripe { paint = leather; axis = z; period = 5px; width = 1px; } }
       chart seat box { fill = leather; roughness = 0.74; grain = clustered; pattern ao { strength = 0.35; radius = 0.5u; } }
       chart saddle_rim box { fill = leather; roughness = 0.74; grain = clustered; pattern border { paint = iron; width = 1px; edges = top; } }
@@ -186,7 +227,16 @@ module wolf_skins {
     texture atlas {
       density = 2; background = void; background_alpha = 255;
       palette { void = #212b17; skin = (#3c5c22, #6f9c3b, #a7cf5e); skin_dark = (#2c441a, #50752b, #7ea644); tooth = (#9c8b68, #d9c79b, #f0e4c8); red = (#5c1915, #8f2a22, #c2453a); eye = #ffcf3a; pupil = #211a14; }
-      stamp war_face { pixels = "pp......pp/.ppp..ppp./kyyk..kyyk/.kk....kk./..pppppp.."; p = red; y = eye; k = pupil; }
+      stamp war_face {
+        size = (10px, 5px);
+        rect red { x = 0px; y = 0px; width = 2px; height = 1px; mirror = x; fill = red; }
+        rect red_2 { x = 1px; y = 1px; width = 3px; height = 1px; mirror = x; fill = red; }
+        dot pupil { at = (0px, 2px); mirror = x; fill = pupil; }
+        rect eye { x = 1px; y = 2px; width = 2px; height = 1px; mirror = x; fill = eye; }
+        dot pupil_2 { at = (3px, 2px); mirror = x; fill = pupil; }
+        rect pupil_3 { x = 1px; y = 3px; width = 2px; height = 1px; mirror = x; fill = pupil; }
+        rect red_3 { x = 2px; y = 4px; width = 6px; height = 1px; fill = red; }
+      }
       chart skull box { fill = skin; roughness = 0.8; grain = soft; pattern gradient { from = skin_dark; to = skin; axis = y; space = local; soft = 0.35; } pattern ao { strength = 0.35; radius = 1u; } face north { stamp war_face { at = (3px, 5px); protect = true; } } }
       chart jaw box { fill = skin_dark; roughness = 0.8; grain = soft; }
       chart tusk box { fill = tooth; roughness = 0.45; grain = none; }

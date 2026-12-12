@@ -22,9 +22,14 @@ const covers = (
   return false;
 };
 
-const applyPrimitive = (
+export const primitiveWork = (entry: MaskPrimitive): number =>
+  entry.count * (entry.mirror === 'none' ? 1 : 2);
+
+export const applyPrimitive = <T>(
   entry: MaskPrimitive,
-  buffer: Uint8Array,
+  buffer: { [index: number]: T },
+  paint: T,
+  empty: T,
   width: number,
   height: number,
   density: number,
@@ -41,8 +46,9 @@ const applyPrimitive = (
       );
       hit ||= inside;
       const index = y * width + x;
-      if (entry.mode === 'intersect') buffer[index] &= Number(inside);
-      else if (inside) buffer[index] = Number(entry.mode === 'add');
+      if (entry.mode === 'intersect') {
+        if (!inside) buffer[index] = empty;
+      } else if (inside) buffer[index] = entry.mode === 'add' ? paint : empty;
     }
   }
   return hit;
@@ -56,15 +62,12 @@ export const sampleMask = (
   height: number,
   density: 1 | 2 | 4,
 ): MaskResult => {
-  const work = shapes.reduce(
-    (sum, entry) => sum + entry.count * (entry.mirror === 'none' ? 1 : 2),
-    0,
-  );
+  const work = shapes.reduce((sum, entry) => sum + primitiveWork(entry), 0);
   if (width * height * work > MAX_TEXTURE_WORK)
     return { ok: false, message: 'Mask exceeds the texture sampling budget.' };
   const buffer = new Uint8Array(width * height);
   for (const entry of shapes) {
-    const hit = applyPrimitive(entry, buffer, width, height, density);
+    const hit = applyPrimitive(entry, buffer, 1, 0, width, height, density);
     if (!hit) return { ok: false, message: 'Shape ' + entry.id + ' covers no chart texels.' };
   }
   if (!buffer.includes(1)) return { ok: false, message: 'The mask covers no chart texels.' };

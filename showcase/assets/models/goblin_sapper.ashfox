@@ -36,7 +36,17 @@ model goblin_sapper {
         brass = (#8c6422, #d4a13f, #fad575);
         cloth = (#5c241b, #963b2b, #cf5b44);
       }
-      stamp caution_stripe { pixels = "bbdd/ddbb/bbdd/ddbb"; b = brass; d = leather; }
+      stamp caution_stripe {
+        size = (4px, 4px);
+        rect brass { x = 0px; y = 0px; width = 2px; height = 1px; fill = brass; }
+        rect leather { x = 2px; y = 0px; width = 2px; height = 1px; fill = leather; }
+        rect leather_2 { x = 0px; y = 1px; width = 2px; height = 1px; fill = leather; }
+        rect brass_2 { x = 2px; y = 1px; width = 2px; height = 1px; fill = brass; }
+        rect brass_3 { x = 0px; y = 2px; width = 2px; height = 1px; fill = brass; }
+        rect leather_3 { x = 2px; y = 2px; width = 2px; height = 1px; fill = leather; }
+        rect leather_4 { x = 0px; y = 3px; width = 2px; height = 1px; fill = leather; }
+        rect brass_4 { x = 2px; y = 3px; width = 2px; height = 1px; fill = brass; }
+      }
       chart hips box { fill = cloth; roughness = 0.86; grain = cloth; pattern border { paint = leather; width = 1px; edges = top; } }
       chart belt box { fill = leather; roughness = 0.78; grain = clustered; pattern border { paint = brass; width = 1px; edges = all; } }
       chart apron flat { mask {
