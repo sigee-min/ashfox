@@ -241,7 +241,8 @@ const applyCornerQuoin = (
     visitRoomCorners(room, (cx, cz) => {
       for (let y = room.from[1]; y <= room.to[1]; y += 2) {
         const v = ctx.voxels[(y * d + cz) * w + cx]!;
-        if (v <= 0 || !matchesBlock(ctx.states[v]!, target)) continue;
+        if (v <= 0 || isCustomTagged(ctx, cx, y, cz) || !matchesBlock(ctx.states[v]!, target))
+          continue;
         const rep = ctx.resolve(rule.corners, ctx.ownerPath, [cx, y, cz]);
         ctx.put(cx, y, cz, rep.state, rep.assetAlias);
       }
@@ -259,7 +260,7 @@ const trySootCell = (
   const [w, h, d] = ctx.size;
   if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return;
   const v = ctx.voxels[(y * d + z) * w + x]!;
-  if (v <= 0) return;
+  if (v <= 0 || isCustomTagged(ctx, x, y, z)) return;
   const name = parseBlockState(ctx.states[v]!).name;
   if (!name.includes('bricks') && !name.includes('cobblestone')) return;
   if (seededNoise(ctx.seed + 37, x, y, z) < rate)

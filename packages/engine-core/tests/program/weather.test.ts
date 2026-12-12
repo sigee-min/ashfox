@@ -1,3 +1,4 @@
+import { buildCustomPlacementsFromTags } from '../../src/compiler/structure/ops/hygiene';
 import { sampleVertexWeather } from '../../src/compiler/structure/weather/vertexWeather';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { applyWeatheringRules } from '../../src/compiler/structure/weather/weathering';
@@ -336,6 +337,41 @@ weathering {ground_moss {target=base; into=moss; height=0b; rate=100%;}}
     if (rule.kind === 'chimney_soot') continue;
     const key = 'into' in rule ? 'into' : 'rubble' in rule ? 'rubble' : 'shard';
     assert.throws(() => applyWeatheringRules(ctx, [{ ...rule, [key]: 'missing' }]), /unknown key/);
+  }
+}
+
+{
+  const target = 'minecraft:stone_bricks',
+    into = 'minecraft:deepslate_bricks';
+  for (const rule of [
+    { kind: 'ground_moss', target, into, height: 0, rate: 1 },
+    { kind: 'corner_quoin', target, corners: into },
+    { kind: 'chimney_soot', radius: 1, rate: 1 },
+  ] as const) {
+    const tags = ['unseen', null];
+    const ctx = testGrid([target, target], tags);
+    applyWeatheringRules(
+      {
+        ...ctx,
+        rooms: [
+          {
+            name: 'test',
+            kind: 'hall',
+            acousticSpace: 'stone_hall',
+            enclosed: true,
+            from: [0, 0, 0],
+            to: [1, 0, 0],
+          },
+        ],
+        chimneyTops: [[0, 0, 0]],
+      },
+      [rule],
+    );
+    assert.equal(ctx.states[ctx.voxels[1]!], into);
+    assert.deepEqual(
+      buildCustomPlacementsFromTags(ctx.size, ctx.voxels, ctx.states, tags, () => 'north'),
+      [{ x: 0, y: 0, z: 0, facing: 'north', assetAlias: 'unseen', fallbackState: target }],
+    );
   }
 }
 
