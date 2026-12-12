@@ -366,21 +366,30 @@ export const mirrorFrame = (axis: MirrorAxis, center: number): FrameTransform =>
     ? { offset: [center * 2, 0, 0], rotate: 0, mirrorX: true }
     : { offset: [0, 0, center * 2], rotate: 180, mirrorX: true };
 
-const regionAccepts = (
-  kind: string,
-  x: number,
-  y: number,
-  z: number,
-  min: IntVec3,
-  max: IntVec3,
-): boolean => {
-  if (kind === 'box' || kind === 'carve') return true;
-  const onX = x === min[0] || x === max[0];
-  const onY = y === min[1] || y === max[1];
-  const onZ = z === min[2] || z === max[2];
-  if (kind === 'hollow') return onX || onY || onZ;
-  if (kind === 'walls') return onX || onZ;
-  return (onX && onY) || (onY && onZ) || (onX && onZ);
+const regionLayer = (kind: RegionOp['op'], end: boolean): 'solid' | 'perimeter' | 'corners' => {
+  if (kind === 'frame') return end ? 'perimeter' : 'corners';
+  if (kind === 'walls' || (kind === 'hollow' && !end)) return 'perimeter';
+  return 'solid';
+};
+
+const visitRegion = (
+  kind: RegionOp['op'],
+  [x0, y0, z0]: IntVec3,
+  [x1, y1, z1]: IntVec3,
+  visit: (x: number, y: number, z: number) => void,
+): void => {
+  // Endpoint strides visit coincident faces once and keep Y/Z/X write order.
+  const xEnds = Math.max(1, x1 - x0);
+  const zEnds = Math.max(1, z1 - z0);
+  for (let y = y0; y <= y1; y++) {
+    const layer = regionLayer(kind, y === y0 || y === y1);
+    const dz = layer === 'corners' ? zEnds : 1;
+    for (let z = z0; z <= z1; z += dz) {
+      const fullRow = layer === 'solid' || (layer === 'perimeter' && (z === z0 || z === z1));
+      const dx = fullRow ? 1 : xEnds;
+      for (let x = x0; x <= x1; x += dx) visit(x, y, z);
+    }
+  }
 };
 
 const makeStateTransformer = (frame: FrameTransform): ((raw: string) => string) => {
@@ -453,13 +462,8 @@ export const emitRegionOp = (
   const txState = makeStateTransformer(frame);
   const staticRes = op.op !== 'carve' && isStatic ? resolve(op.block, ownerPath, min) : null;
   const staticState = staticRes ? txState(staticRes.state) : '';
-  for (let y = min[1]; y <= max[1]; y += 1) {
-    for (let z = min[2]; z <= max[2]; z += 1) {
-      for (let x = min[0]; x <= max[0]; x += 1) {
-        if (!regionAccepts(op.op, x, y, z, min, max)) continue;
-        const worldPos = applyFrameScalars(x, y, z, frame);
-        emitRegionCell(op, worldPos, ownerPath, staticRes, staticState, txState, resolve, put);
-      }
-    }
-  }
+  visitRegion(op.op, min, max, (x, y, z) => {
+    const worldPos = applyFrameScalars(x, y, z, frame);
+    emitRegionCell(op, worldPos, ownerPath, staticRes, staticState, txState, resolve, put);
+  });
 };

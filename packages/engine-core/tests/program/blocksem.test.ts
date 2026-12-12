@@ -6,7 +6,12 @@ import {
   parseStructureSource,
   type StructureSourceUnit,
 } from '../../src/index';
-import { StructureInputError } from '../../src/project/structure/contract';
+import {
+  applyFrame,
+  emitRegionOp,
+  type FrameTransform,
+} from '../../src/compiler/structure/weather/weathering';
+import { StructureInputError, type IntVec3 } from '../../src/project/structure/contract';
 import {
   describeBlockState,
   isKnownBlockState,
@@ -51,6 +56,117 @@ ${palette}
     room hall { from = (0b, 0b); size = (5b, 5b); kind = living; plinth = wall; floor = wall; wall = wall; ceiling = wall; }
   }
 }`;
+
+type Shell = 'frame' | 'walls' | 'hollow';
+
+const shellReference = (kind: Shell, [xMax, yMax, zMax]: IntVec3, frame: FrameTransform) => {
+  const cells: IntVec3[] = [];
+  for (let y = 0; y <= yMax; y++) {
+    for (let z = 0; z <= zMax; z++) {
+      for (let x = 0; x <= xMax; x++) {
+        const sides = Number(x === 0 || x === xMax) + Number(z === 0 || z === zMax);
+        const ends = Number(kind !== 'walls' && (y === 0 || y === yMax));
+        if (sides + ends >= (kind === 'frame' ? 2 : 1)) cells.push(applyFrame([x, y, z], frame));
+      }
+    }
+  }
+  return cells;
+};
+
+const checkShell = (kind: Shell, max: IntVec3, frame: FrameTransform) => {
+  const expected = shellReference(kind, max, frame);
+  const min: IntVec3 = [0, 0, 0];
+  const resolved: IntVec3[] = [];
+  const written: IntVec3[] = [];
+  // Count shape lookups to catch rejected volume candidates even when writes match.
+  let lookups = 0;
+  emitRegionOp(
+    {
+      get op() {
+        lookups++;
+        return kind;
+      },
+      block: 'opal_lattice',
+      from: max,
+      to: min,
+    },
+    max,
+    min,
+    frame,
+    'opal.ashfox',
+    (key, _owner, pos) => {
+      assert.equal(key, 'opal_lattice');
+      resolved.push(pos);
+      return { state: 'minecraft:stone', assetAlias: key };
+    },
+    (pos, state, alias) => {
+      assert.equal(state, 'minecraft:stone');
+      assert.equal(alias, 'opal_lattice');
+      written.push(pos);
+    },
+  );
+  assert.deepEqual(resolved, expected);
+  assert.deepEqual(written, expected);
+  assert.ok(
+    lookups <= 2 * expected.length + 2,
+    `${kind}: ${lookups} lookups for ${expected.length} cells`,
+  );
+};
+
+for (const kind of ['frame', 'walls', 'hollow'] as const) {
+  checkShell(kind, [63, 31, 63], {
+    offset: [0, 0, 0],
+    rotate: 0,
+    mirrorX: false,
+  });
+  for (const rotate of [0, 90, 180, 270] as const) {
+    for (const max of [
+      [5, 3, 4],
+      [0, 4, 5],
+      [4, 0, 3],
+      [3, 4, 0],
+      [0, 0, 4],
+      [0, 0, 0],
+    ] as const) {
+      checkShell(kind, max, { offset: [7, -2, 9], rotate, mirrorX: true });
+    }
+  }
+}
+
+{
+  const from: IntVec3 = [0, 0, 0];
+  const to: IntVec3 = [4, 3, 2];
+  let writes = 0;
+  assert.throws(
+    () =>
+      emitRegionOp(
+        { op: 'frame', from, to, block: 'opal_lattice' },
+        from,
+        to,
+        { offset: from, rotate: 0, mirrorX: false },
+        'opal.ashfox',
+        () => {
+          if (writes === 3) throw new Error('palette failure');
+          return { state: 'minecraft:stone', assetAlias: null };
+        },
+        () => {
+          writes++;
+        },
+      ),
+    /palette failure/,
+  );
+  assert.equal(writes, 3);
+}
+
+{
+  const { grid } = compileOne(`ashfox 1
+structure opal_court {
+  size = (5b, 4b, 5b);
+  palette { opal_lattice = "minecraft:tuff"; }
+  frame { from = (4b, 3b, 4b); to = (0b, 0b, 0b); block = opal_lattice; }
+}`);
+  assert.equal(grid.voxels.filter((id) => grid.states[id] === 'minecraft:tuff').length, 40);
+}
 
 // Every minecraft: block the std library and showcase author must resolve directly.
 {
