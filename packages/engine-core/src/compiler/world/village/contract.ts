@@ -1,3 +1,4 @@
+import type { StreetObstacleShape } from './streetTreeObstacles';
 import type { SourceSpan } from '../../../project/source/contract';
 import type {
   WorldSettlementPalette,
@@ -91,11 +92,8 @@ export interface PlannedPlacementEntry {
   readonly parcelId?: string;
 }
 
-export interface GameplayAnchor {
-  readonly at: Xz;
-  readonly radius: number;
-  readonly streetTree?: true;
-}
+export type GameplayAnchor =
+  StreetObstacleShape | { readonly kind: 'point'; readonly at: Xz; readonly radius: number };
 
 export interface PlannedVillage {
   readonly name: string;

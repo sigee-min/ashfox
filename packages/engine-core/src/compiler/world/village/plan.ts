@@ -11,8 +11,7 @@ import type {
   WorldVillageSpec,
 } from '../../../project/world/contract';
 import { isPointInPlacement } from '../footprint';
-import { blockCentre } from '../siteGeometry';
-import { TREE_SCALE_TIERS, TREE_SPECIES_META, resolveTreeAsset } from '../treeCatalog';
+import { collectGameplayAnchors } from './reservations';
 import {
   clampAboveNeighborWater,
   doorThresholdOf,
@@ -202,25 +201,6 @@ const collectSourceRoadCorridors = (
   }
   return out;
 };
-
-const collectGameplayAnchors = (source: WorldSourceUnit): readonly GameplayAnchor[] => [
-  ...source.pois.map((p): GameplayAnchor => {
-    const id = resolveTreeAsset(p.asset);
-    if (id !== null && TREE_SPECIES_META[id].tier === 'street') {
-      return {
-        at: blockCentre([p.at[0], p.at[2]]),
-        radius: TREE_SCALE_TIERS.street.maxSpreadM * 0.5,
-        streetTree: true,
-      };
-    }
-    return { at: [p.at[0], p.at[2]], radius: 1.5 };
-  }),
-  ...source.caves.map((c) => ({
-    at: [c.entrance[0], c.entrance[2]] as const,
-    radius: c.radius + 2,
-  })),
-  ...source.landmarks.map((l) => ({ at: [l.at[0], l.at[2]] as const, radius: 3 })),
-];
 
 interface PlanStageInput {
   readonly source: WorldSourceUnit;
