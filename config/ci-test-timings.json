@@ -283,6 +283,7 @@
       "packages/engine-core/tests/program/perfhardcut.test.ts": 10912,
       "packages/engine-core/tests/program/perfhotloop.test.ts": 26212,
       "packages/engine-core/tests/program/plazagrade.test.ts": 702,
+      "packages/engine-core/tests/program/presetnames.test.ts": 300,
       "packages/engine-core/tests/program/roofwatertight.test.ts": 4814,
       "packages/engine-core/tests/program/scatterbins.test.ts": 206,
       "packages/engine-core/tests/program/scatterclear.test.ts": 1608,
