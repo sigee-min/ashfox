@@ -250,7 +250,8 @@ const mergeGridColliders = (
   const shaped = shapedColliders(grid, palette, originY);
   const full = mergeCoplanarColliders(colliders);
   // A stair tread can share its entire face with a solid block of the same material.
-  return shaped.length === 0 ? full : sweepMerge([...full, ...shaped]);
+  if (shaped.length === 0) return full;
+  return sweepMerge(full.length === 0 ? shaped : [...full, ...shaped]);
 };
 
 export const mergeColliders = (
