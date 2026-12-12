@@ -33,7 +33,10 @@ export interface WorldShot extends Omit<WorldObservationPayload, 'manifestUrl' |
   readonly withoutLife?: boolean;
 }
 
+const SHOT_BROWSERS = Math.max(1, Math.floor(os.availableParallelism() / 2));
+
 type Prepared = ReturnType<typeof prepare>;
+export type SharedViews = readonly [string, ...string[]];
 
 /** The camera `ashfox render <world> --view <name>` resolves for a declared perspective view. */
 export const declaredWorldShot = (
@@ -160,7 +163,7 @@ export const renderShot = async (
   return Buffer.from(frame.data, 'base64');
 };
 
-const prepareSharedViews = async (snapshot: Snapshot, views: readonly [string, ...string[]]) => {
+const prepareSharedViews = async (snapshot: Snapshot, views: SharedViews) => {
   const prepared = await prepareObservation(snapshot, { previewViews: views });
   assert.ok(prepared.worldView, 'fixture must prepare a world');
   const { world, bundles, sourcePath, workspace } = prepared.worldView;
@@ -173,7 +176,7 @@ const prepareSharedViews = async (snapshot: Snapshot, views: readonly [string, .
 };
 
 /** Starts one browser and serves one shared chunk bundle for a small named-view fixture. */
-export const startWorldCapture = async (file: string, views: readonly [string, ...string[]]) => {
+export const startWorldCapture = async (file: string, views: SharedViews) => {
   const observer = await bundleWorldRender();
   const { prepared, world, bundle, sourcePath, workspace } = await prepareSharedViews(
     sealObservation({ file }),
@@ -228,25 +231,38 @@ export const startWorldCapture = async (file: string, views: readonly [string, .
   }
 };
 
-/** Keep comparison frames on one loaded world so stage changes reuse GLBs and shaders. */
+/** Shots share the compile, but each lane owns its browser until every lane settles. */
 const renderPlannedShots = async (
   planned: readonly WorldShot[],
   servers: Parameters<typeof renderShot>[2],
-  browser: ChromeRenderer,
+  browsers: ChromeRenderer[],
   auditLife: boolean,
   atlasAudit: boolean,
 ): Promise<Buffer[]> => {
-  const frames: Buffer[] = [];
-  await browser.start();
-  for (const shot of planned) {
-    frames.push(
-      await renderShot(browser, shot, servers, frames.length === 0 && auditLife, atlasAudit),
-    );
-  }
+  const frames: Buffer[] = new Array(planned.length);
+  const lanes = Math.min(SHOT_BROWSERS, planned.length);
+  const settled = await Promise.allSettled(
+    Array.from({ length: lanes }, async (_, lane) => {
+      const browser = new ChromeRenderer();
+      browsers.push(browser);
+      await browser.start();
+      for (let i = lane; i < planned.length; i += lanes) {
+        frames[i] = await renderShot(
+          browser,
+          planned[i]!,
+          servers,
+          i === 0 && auditLife,
+          atlasAudit,
+        );
+      }
+    }),
+  );
+  const failure = settled.find((result) => result.status === 'rejected');
+  if (failure) throw failure.reason;
   return frames;
 };
 
-const prepareCapture = async (snapshot: Snapshot, views?: readonly [string, string]) => {
+const prepareCapture = async (snapshot: Snapshot, views?: SharedViews) => {
   if (views) return prepareSharedViews(snapshot, views);
   const prepared = prepare(snapshot);
   assert.equal(prepared.product?.kind, 'world');
@@ -254,14 +270,14 @@ const prepareCapture = async (snapshot: Snapshot, views?: readonly [string, stri
   return { prepared, world, bundle, sourcePath };
 };
 
-/** Compile once and render in plan order, optionally auditing shadows before the first frame. */
+/** Compile once and return frames in plan order, optionally auditing shadows before the first frame. */
 export const captureWorldFrames = async (
   file: string,
   shots: (prepared: Prepared) => readonly WorldShot[],
   options: {
     readonly atlasAudit?: boolean;
     readonly lifeShadow?: boolean;
-    readonly sharedViews?: readonly [string, string];
+    readonly sharedViews?: SharedViews;
   } = {},
 ): Promise<Buffer[]> => {
   const workers = Array.from(
@@ -272,7 +288,7 @@ export const captureWorldFrames = async (
   bundled.catch(() => undefined);
   const globals = globalThis as typeof globalThis & { ASHFOX_OBSERVER_BUNDLE?: string };
   const previousBundle = globals.ASHFOX_OBSERVER_BUNDLE;
-  const browser = new ChromeRenderer();
+  const browsers: ChromeRenderer[] = [];
   const closers: (() => Promise<void>)[] = [];
   try {
     // The world compile builds its GLB bundle, so meshopt must be ready before it starts.
@@ -305,14 +321,14 @@ export const captureWorldFrames = async (
     return await renderPlannedShots(
       shots(prepared),
       servers,
-      browser,
+      browsers,
       options.lifeShadow === true,
       options.atlasAudit === true,
     );
   } finally {
     if (previousBundle === undefined) delete globals.ASHFOX_OBSERVER_BUNDLE;
     else globals.ASHFOX_OBSERVER_BUNDLE = previousBundle;
-    await browser.close();
+    await Promise.all(browsers.map((browser) => browser.close()));
     for (const close of closers) await close();
     await Promise.all(workers.map((worker) => worker.terminate()));
   }

@@ -10,6 +10,7 @@ import {
   startWorldCapture,
   captureWorldFrames,
   declaredWorldShot,
+  type SharedViews,
   type WorldShot,
 } from './worldcapture';
 import {
@@ -109,8 +110,8 @@ const planNpcShots = (
 ): readonly [WorldShot, WorldShot] => {
   const closeup = declaredWorldShot(prepared, NPC_CLOSEUP);
   assert.equal(closeup.stage, 'noon');
-  assert.equal(prepared.product?.kind, 'world');
-  verifyCloseupStop(prepared.product.world, closeup, gate.resident);
+  assert.ok(prepared.worldView);
+  verifyCloseupStop(prepared.worldView.world, closeup, gate.resident);
   return [closeup, { ...closeup, withoutLife: true }];
 };
 
@@ -133,6 +134,7 @@ const verifyStreetMetrics = (world: string, day: Buffer, night: Buffer): void =>
 };
 
 interface CapturePair {
+  readonly sharedViews?: SharedViews;
   readonly names: readonly [string, string];
   readonly plan: (prepared: ReturnType<typeof prepare>) => readonly [WorldShot, WorldShot];
   readonly verify: (first: Buffer, second: Buffer) => void;
@@ -157,6 +159,8 @@ const npcPair = (gate: CaptureGate): CapturePair => {
     /PERSON_BOXES/,
   );
   return {
+    // The no-life control changes visibility only. Both frames use the same camera and chunks.
+    sharedViews: [NPC_CLOSEUP],
     names: [NPC_CLOSEUP, 'npc_background'],
     plan: (prepared) => planNpcShots(gate, prepared),
     verify: (closeup, background) => verifyNpcCloseup(closeup, background, gate.world),
@@ -185,7 +189,10 @@ const testWorldCapture = async (
   pair: CapturePair,
   lifeShadow: boolean,
 ): Promise<void> => {
-  const frames = await captureGate(world, pair.names, pair.plan, { lifeShadow });
+  const frames = await captureGate(world, pair.names, pair.plan, {
+    lifeShadow,
+    sharedViews: pair.sharedViews,
+  });
   const [first, second] = frames;
   assert.ok(first && second);
   pair.verify(first, second);
