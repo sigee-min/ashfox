@@ -117,7 +117,7 @@ const exportBakedStructureBundle = async (
   return bundle;
 };
 
-const structureBlobResolver = (document: ProjectDocument): BlobResolver => {
+const indexStructureTextures = (document: ProjectDocument) => {
   const buckets = new Map<string, Map<string, [TextureAsset, ...TextureAsset[]]>>();
   for (const texture of Object.values(document.textures)) {
     const { bucket, key } = texture.source;
@@ -130,7 +130,11 @@ const structureBlobResolver = (document: ProjectDocument): BlobResolver => {
     if (group) group.push(texture);
     else entries.set(key, [texture]);
   }
+  return buckets;
+};
 
+const structureBlobResolver = (document: ProjectDocument): BlobResolver => {
+  const buckets = indexStructureTextures(document);
   // Resolve only after document validation. Aliases must encode the same PNG.
   const shared = new Map<TextureAsset, Uint8Array>();
   return async ({ bucket, key }) => {
