@@ -138,7 +138,7 @@ export const validateExportTarget = <TProfileId extends ExportFormatProfile['id'
   const findings = report.findings;
   const valid = report.valid;
   const preset = exportPresetForProfile(snapshot.formatProfile);
-  if (!valid || snapshot.formatProfile.id !== requested.profileId || preset === null) {
+  if (!valid || snapshot.formatProfile.id !== requested.profileId) {
     throw new ProjectExportError(requested.errorMessage, findings);
   }
   const animationCapabilities = snapshotExportData(
