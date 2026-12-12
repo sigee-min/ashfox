@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { withSha256Hashers } from '../export/hashguard';
+import { resolveWorldFloraSprites } from '../../src/compiler/directory/worldFlora';
 import {
   compileSpriteDocument,
   parseSpriteSource,
@@ -9,7 +12,7 @@ import type { SpriteSourceUnit } from '../../src/project/sprite/source';
 import {
   compileDirectorySprite,
   compileExportedModuleTile,
-  type SpriteLookupCache,
+  createSpriteLookupCache,
 } from '../../src/compiler/directory/sprite';
 import { buildRampLut, sampleRampLut } from '../../src/compiler/sprite/ramp';
 import { grainDelta } from '../../src/compiler/sprite/shade';
@@ -102,7 +105,7 @@ sprite broken {
     ],
   ]);
   const parsed = new Map<string, SpriteSourceUnit>();
-  const cache: SpriteLookupCache = { spriteLookups: new Map(), spriteSymbols: new Map() };
+  const cache = createSpriteLookupCache();
   const buildTile = (id: string) =>
     compileExportedModuleTile(files, 'blocks.ashfox', id, parsed, cache);
   const first = compileDirectorySprite(files, 'orb.ashfox', parsed, cache);
@@ -124,6 +127,101 @@ sprite broken {
   assert.deepEqual(again.result.products[0]!.png, first.result.products[0]!.png);
 };
 checkSpriteGraphIsolation();
+
+const countSymbolHashes = <T>(path: string, run: () => T) => {
+  const hashes: string[] = [];
+  const result = withSha256Hashers(
+    null,
+    (text) => {
+      if (text.startsWith(path + ':')) hashes.push(text.slice(path.length + 1));
+      return {
+        hex: createHash('sha256').update(text).digest('hex'),
+        byteLength: Buffer.byteLength(text),
+      };
+    },
+    run,
+  );
+  return { result, hashes: hashes.sort() };
+};
+
+{
+  const path = 'blocks.ashfox';
+  const files = new Map([[path, { path, source: tileModule }]]);
+  const { result, hashes } = countSymbolHashes(path, () =>
+    compileExportedModuleTile(files, path, 'slab'),
+  );
+  assert.deepEqual(hashes, ['stone']);
+  assert.deepEqual(result.product.raster.rgba.copy(), tile.product.raster.rgba.copy());
+  assert.throws(() => compileExportedModuleTile(files, path, 'absent'), /Missing exported tile/);
+}
+
+{
+  const folder = 'assets/sprites/flora';
+  const path = `${folder}/shared.ashfox`;
+  const source = `ashfox 1
+module shared {
+  export material leaf { ramp { mode = auto; base = #509448; preset = warm; } }
+  export mask blade {
+    width = 16px; height = 16px;
+    ellipse shape { cx = 8px; cy = 8px; rx = 5px; ry = 7px; }
+  }
+}`;
+  const files = new Map([[path, { path, source }]]);
+  const ids = ['short_grass', 'tall_grass'] as const;
+  for (const [i, id] of ids.entries()) {
+    const entry = `${folder}/${id}.ashfox`;
+    files.set(entry, {
+      path: entry,
+      source: `ashfox 1
+sprite ${id} {
+  import "./shared.ashfox" as shared;
+  profile = item;
+  canvas = (64px, 64px);
+  part stem {
+    mask = shared.blade; material = shared.leaf; at = (${20 + i * 8}px, 20px);
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+}`,
+    });
+  }
+  // Enumerating a source record marks a spread even if its symbol was memoized.
+  const shared = parseSpriteSource(source, path);
+  const copies: string[] = [];
+  const trackCopies = (declaration: Record<string, unknown>) =>
+    new Proxy(declaration, {
+      ownKeys(target) {
+        copies.push(String(target.id));
+        return Reflect.ownKeys(target);
+      },
+    });
+  const tracked = {
+    ...shared,
+    masks: shared.masks.map(trackCopies),
+    materials: shared.materials.map(trackCopies),
+  };
+  const { result, hashes } = countSymbolHashes(path, () =>
+    resolveWorldFloraSprites(files, new Map([[path, tracked]])),
+  );
+  assert.deepEqual(copies.sort(), ['blade', 'leaf']);
+  assert.deepEqual(hashes, ['blade', 'leaf']);
+  const cache = createSpriteLookupCache();
+  const parsed = new Map<string, SpriteSourceUnit>();
+  for (const id of ids) {
+    const entry = `${folder}/${id}.ashfox`;
+    const cached = compileDirectorySprite(files, entry, parsed, cache).result;
+    assert.ok(cached.ok);
+    const pixels = cached.products[0]!.raster.rgba.copy();
+    assert.deepEqual(result.floraSprites.get(id)!.raster.rgba.copy(), pixels);
+    const uncached = countSymbolHashes(
+      path,
+      () => compileDirectorySprite(files, entry, parsed).result,
+    );
+    assert.deepEqual(uncached.hashes, ['blade', 'leaf']);
+    assert.ok(uncached.result.ok);
+    assert.deepEqual(uncached.result.products[0]!.raster.rgba.copy(), pixels);
+  }
+  assert.notDeepEqual(result.floraSprites.get(ids[0])!.png, result.floraSprites.get(ids[1])!.png);
+}
 
 const duplicateTileFile = 'tiles.ashfox';
 for (const [key, first, second] of [
