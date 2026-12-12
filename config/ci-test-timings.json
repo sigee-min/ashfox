@@ -529,6 +529,7 @@
       "packages/engine-core/tests/project/sourcebudget.test.ts": 3588,
       "packages/engine-core/tests/project/sourcelines.test.ts": 491,
       "packages/engine-core/tests/project/structuresingle.test.ts": 11,
+      "packages/engine-core/tests/project/unitcache.test.ts": 150,
       "packages/engine-core/tests/project/visibility.test.ts": 9,
       "packages/engine-core/tests/project/wateropticsv2.test.ts": 1159,
       "packages/engine-core/tests/project/wateropticsv2paths.test.ts": 110,

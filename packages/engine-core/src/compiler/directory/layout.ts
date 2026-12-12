@@ -1,6 +1,7 @@
+import { resolveWorkspaceImport } from '../../project/directory/closure';
 import { parseSoundUnit } from '@ashfox/audio-core';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
-import { type NativeSourceMetadata } from '../../project/directory/source';
+import { withModelVariants, type NativeSourceMetadata } from '../../project/directory/source';
 import { validateLayoutFiles, validateLayoutGraph } from '../../project/directory/canonicalLayout';
 import { parseAssetSource } from '../../project/program/asset/parse';
 import { lexProgramSource } from '../../project/program/syntax/lex';
@@ -10,7 +11,7 @@ import { parseVfxSource } from '../../project/vfx/source';
 import { parseWorldSource, worldSourceImports } from '../../project/world';
 import { assertWellFormedSourceText } from '../../project/workspace/path';
 import { parseFailureError } from '../../project/source/failure';
-import type { DirectoryWorkspaceCache } from './cache';
+import { readUnit, type DirectoryWorkspaceCache } from './cache';
 
 const toModuleMeta = (
   id: string,
@@ -31,12 +32,10 @@ const tryParseModule = <
   },
 >(
   parse: () => T,
-  onModule?: (unit: T) => void,
 ): NativeSourceMetadata | null => {
   try {
     const unit = parse();
     if (unit.kind !== 'module') return null;
-    onModule?.(unit);
     return toModuleMeta(unit.id, unit.imports);
   } catch {
     return null;
@@ -48,16 +47,10 @@ const parseModuleMetadata = (
   filePath: string,
   cache?: DirectoryWorkspaceCache,
 ): NativeSourceMetadata | null =>
-  tryParseModule(
-    () => parseSpriteSource(source, filePath),
-    (sp) => cache?.spriteUnits.set(filePath, sp),
-  ) ??
-  tryParseModule(
-    () => parseStructureSource(source, filePath),
-    (st) => cache?.structureUnits.set(filePath, st),
-  ) ??
-  tryParseModule(() => parseSoundUnit(source, filePath)) ??
-  tryParseModule(() => parseVfxSource(source, filePath));
+  tryParseModule(() => readUnit(cache?.spriteUnits, parseSpriteSource, source, filePath)) ??
+  tryParseModule(() => readUnit(cache?.structureUnits, parseStructureSource, source, filePath)) ??
+  tryParseModule(() => readUnit(cache?.soundUnits, parseSoundUnit, source, filePath)) ??
+  tryParseModule(() => readUnit(cache?.vfxUnits, parseVfxSource, source, filePath));
 
 const freezeUnitMeta = (
   kind: NativeSourceMetadata['kind'],
@@ -81,23 +74,22 @@ const inspectKnownUnit = (
   cache?: DirectoryWorkspaceCache,
 ): NativeSourceMetadata | null => {
   if (kind === 'sound') {
-    const sound = parseSoundUnit(source, filePath);
+    const sound = readUnit(cache?.soundUnits, parseSoundUnit, source, filePath);
     if (sound.kind !== 'sound') throw new Error(`${filePath}: expected sound declaration`);
     return freezeUnitMeta('sound', sound);
   }
   if (kind === 'sprite') {
-    const sprite = parseSpriteSource(source, filePath);
-    cache?.spriteUnits.set(filePath, sprite);
+    const sprite = readUnit(cache?.spriteUnits, parseSpriteSource, source, filePath);
     return freezeUnitMeta('sprite', sprite);
   }
   if (kind === 'structure') {
-    const structure = parseStructureSource(source, filePath);
-    cache?.structureUnits.set(filePath, structure);
+    const structure = readUnit(cache?.structureUnits, parseStructureSource, source, filePath);
     return freezeUnitMeta('structure', structure);
   }
-  if (kind === 'vfx') return freezeUnitMeta('vfx', parseVfxSource(source, filePath));
+  if (kind === 'vfx')
+    return freezeUnitMeta('vfx', readUnit(cache?.vfxUnits, parseVfxSource, source, filePath));
   if (kind === 'world') {
-    const world = parseWorldSource(source, filePath);
+    const world = readUnit(cache?.worldUnits, parseWorldSource, source, filePath);
     return freezeUnitMeta('world', {
       id: world.id,
       imports: worldSourceImports(world),
@@ -118,18 +110,19 @@ const inspectUnitMetadata = (
   const model = parseAssetSource(source, filePath);
   cache?.assetUnits.set(filePath, model);
   if (model.unit && !model.diagnostics.length) {
-    return freezeUnitMeta(model.unit.kind === 'asset' ? 'model' : 'module', {
+    const base = freezeUnitMeta(model.unit.kind === 'asset' ? 'model' : 'module', {
       id: model.unit.id,
       imports: model.unit.imports,
       outputs: model.unit.kind === 'asset' ? model.unit.outputs : [],
     });
+    return withModelVariants(base, model.unit);
   }
   const mod = kind === 'module' ? parseModuleMetadata(source, filePath, cache) : null;
   if (mod) return mod;
   throw parseFailureError(filePath, model.diagnostics);
 };
 
-const inspectCachedSource = (
+export const inspectCachedSource = (
   source: string,
   filePath: string,
   cache?: DirectoryWorkspaceCache,
@@ -160,4 +153,26 @@ export const validateCanonicalLayout = (
   });
   const violation = fileViolation ?? validateLayoutGraph(inspected, entryPaths);
   if (violation) throw new Error(`${violation.path}: ${violation.code}: ${violation.message}`);
+};
+
+/** Files the world's imports reach; package imports resolve inside imported model closures. */
+export const collectImportDependencyPaths = (
+  filesByPath: ReadonlyMap<string, DirectoryFile>,
+  roots: readonly string[],
+  packages: DirectoryWorkspace['packages'],
+  cache?: DirectoryWorkspaceCache,
+): Set<string> => {
+  const seen = new Set<string>();
+  const queue = [...roots];
+  while (queue.length > 0) {
+    const cur = queue.pop()!;
+    const file = seen.has(cur) ? undefined : filesByPath.get(cur);
+    if (!file) continue;
+    seen.add(cur);
+    for (const spec of inspectCachedSource(file.source, cur, cache).imports) {
+      const target = resolveWorkspaceImport(packages, cur, spec, true);
+      if (target && !seen.has(target)) queue.push(target);
+    }
+  }
+  return seen;
 };

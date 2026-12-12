@@ -1,3 +1,6 @@
+import type { SoundSourceUnit } from '@ashfox/audio-core';
+import type { VfxSourceUnit } from '../../project/vfx/contract';
+import type { WorldSourceUnit } from '../../project/world';
 import type { CompiledModel } from '../../model/compiled';
 import type { TextureAsset } from '../../model/texture';
 import type { NativeSourceMetadata } from '../../project/directory/source';
@@ -20,6 +23,9 @@ export interface SpriteModuleLookup {
 export interface DirectoryWorkspaceCache {
   readonly topKinds: Map<string, string | undefined>;
   readonly inspected: Map<string, NativeSourceMetadata>;
+  readonly soundUnits: Map<string, SoundSourceUnit>;
+  readonly vfxUnits: Map<string, VfxSourceUnit>;
+  readonly worldUnits: Map<string, WorldSourceUnit>;
   readonly structureUnits: Map<string, StructureSourceUnit>;
   readonly spriteUnits: Map<string, SpriteSourceUnit>;
   readonly assetUnits: Map<string, AssetSourceParseResult>;
@@ -34,6 +40,9 @@ export interface DirectoryWorkspaceCache {
 export const createDirectoryWorkspaceCache = (): DirectoryWorkspaceCache => ({
   topKinds: new Map(),
   inspected: new Map(),
+  soundUnits: new Map(),
+  vfxUnits: new Map(),
+  worldUnits: new Map(),
   structureUnits: new Map(),
   spriteUnits: new Map(),
   assetUnits: new Map(),
@@ -43,3 +52,17 @@ export const createDirectoryWorkspaceCache = (): DirectoryWorkspaceCache => ({
   spriteLookups: new Map(),
   spriteSymbols: new Map(),
 });
+
+/** Only successful parses belong to the workspace. Resolution stays local to each entry. */
+export const readUnit = <T extends object>(
+  units: Map<string, T> | undefined,
+  parse: (source: string, path: string) => T,
+  source: string,
+  path: string,
+): T => {
+  const cached = units?.get(path);
+  if (cached) return cached;
+  const unit = parse(source, path);
+  units?.set(path, unit);
+  return unit;
+};

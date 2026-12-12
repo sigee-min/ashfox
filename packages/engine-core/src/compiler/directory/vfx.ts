@@ -1,3 +1,4 @@
+import { readUnit } from './cache';
 import type { DirectoryFile } from '../../project/directory/contract';
 import type { AshfoxExpr } from '../../project/program/syntax/blockAst';
 import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/designResolve';
@@ -21,6 +22,7 @@ import {
 import { assembleVfxRecipeFromGraph } from './vfxResolve';
 
 interface CompiledVfxBundle {
+  readonly unit: VfxSourceUnit;
   readonly recipe: VfxRecipe;
   readonly compiled: CompiledVfx;
   readonly spec: VfxRuntimeSpec;
@@ -110,6 +112,7 @@ const collectModules = (
   unitsByPath: Map<string, VfxSourceUnit>,
   preOrder: CollectedVfxEntry[],
   postOrder: CollectedVfxEntry[],
+  parsed: Map<string, VfxSourceUnit> | undefined,
   aliasPrefix?: string,
 ): void => {
   if (seen.has(entryPath)) return;
@@ -125,7 +128,7 @@ const collectModules = (
       actual: 'missing',
     });
   }
-  const unit = parseVfxSource(file.source, entryPath);
+  const unit = readUnit(parsed, parseVfxSource, file.source, entryPath);
   unitsByPath.set(entryPath, unit);
   preOrder.push({ path: entryPath, aliasPrefix });
   for (const imp of unit.imports) {
@@ -137,6 +140,7 @@ const collectModules = (
       unitsByPath,
       preOrder,
       postOrder,
+      parsed,
       imp.alias,
     );
   }
@@ -175,6 +179,7 @@ const createModuleIndex = (
   entryPath: string,
   files: ReadonlyMap<string, DirectoryFile>,
   paths: Set<string>,
+  parsed?: Map<string, VfxSourceUnit>,
 ): VfxModuleIndex => {
   const idx: VfxModuleIndex = {
     palettes: new Map<string, VfxPalette>(Object.entries(VFX_PALETTES)),
@@ -200,6 +205,7 @@ const createModuleIndex = (
       unitsByPath,
       preOrder,
       postOrder,
+      parsed,
       imp.alias,
     );
   }
@@ -333,6 +339,7 @@ const compileGatedVfx = (recipe: VfxRecipe, entryPath: string): CompiledVfx => {
 export const compileDirectoryVfx = (
   files: ReadonlyMap<string, DirectoryFile>,
   entryPath: string,
+  parsed?: Map<string, VfxSourceUnit>,
 ): CompiledVfxBundle => {
   const entry = files.get(entryPath);
   if (!entry) {
@@ -344,7 +351,7 @@ export const compileDirectoryVfx = (
       actual: 'missing',
     });
   }
-  const unit = parseVfxSource(entry.source, entryPath);
+  const unit = readUnit(parsed, parseVfxSource, entry.source, entryPath);
   if (unit.kind !== 'vfx') {
     throw new VfxInputError({
       code: 'vfx.entry',
@@ -355,12 +362,12 @@ export const compileDirectoryVfx = (
     });
   }
   const paths = new Set<string>([entryPath]);
-  const idx = createModuleIndex(unit, entryPath, files, paths);
+  const idx = createModuleIndex(unit, entryPath, files, paths, parsed);
   const recipe = resolveDirectoryVfxRecipe(unit, entryPath, idx);
   const compiled = compileGatedVfx(recipe, entryPath);
   const spec = emitVfxRuntimeSpec(compiled);
   const bedrock = lowerBedrockParticles(recipe);
-  return { recipe, compiled, spec, bedrock, paths };
+  return { unit, recipe, compiled, spec, bedrock, paths };
 };
 
 /**

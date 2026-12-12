@@ -37,7 +37,13 @@ const compileWorldDomain = (
   entry: DirectoryEntry,
   ctx: DomainCompileContext,
 ): DomainCompiledOutcome<DirectoryProduct> => {
-  const compiled = prepareDirectoryWorld(ctx.filesByPath, entry.path, ctx.packages, ctx.settings);
+  const compiled = prepareDirectoryWorld(
+    ctx.filesByPath,
+    entry.path,
+    ctx.packages,
+    ctx.settings,
+    ctx.cache,
+  );
   return {
     ok: true,
     id: compiled.world.id,

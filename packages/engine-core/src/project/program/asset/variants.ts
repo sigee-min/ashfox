@@ -251,6 +251,8 @@ const substituteForVariant = (
   return out;
 };
 
+export const modelVariantId = (base: string, variant: string): string => `${base}_${variant}`;
+
 /** Expands `variant` matrix blocks inside an asset model into concrete model sources. */
 export const elaborateModelVariants = (
   source: string,
@@ -269,7 +271,7 @@ export const elaborateModelVariants = (
   const baseModelId = parsed.unit.id;
   return Object.freeze(
     extracted.variants.map((variant) => {
-      const modelId = `${baseModelId}_${variant.id}`;
+      const modelId = modelVariantId(baseModelId, variant.id);
       const tokens = substituteForVariant(
         extracted.baseTokens,
         extracted.modelNameIndex,

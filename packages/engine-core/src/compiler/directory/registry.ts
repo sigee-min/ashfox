@@ -18,7 +18,6 @@ import type { RawDeclaredPreview } from '../../project/directory/previewDecl';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import type { SpriteSourceUnit } from '../../project/sprite/source';
 import { inputFailure, sourceFailures, type SourceFailure } from '../../project/source/failure';
-import { parseVfxSource } from '../../project/vfx/source';
 import type { Sha256Digest, WorkspaceEntrySelector } from '../../project/workspace';
 import type { CompiledVfx, VfxRecipe } from '../../vfx/contract';
 import type { BedrockParticlePack } from '../../vfx/bedrock';
@@ -30,7 +29,7 @@ import type { DirectoryWorkspaceCache } from './cache';
 import type { DirectoryEntry } from './checks';
 import type { ModelCompileProduct } from './models';
 import { assertSoundWorkspaceBudget, resolveDirectoryHooks, type DirectoryFailure } from './hooks';
-import { compilePreparedSound, prepareDirectorySound } from './sound';
+import { compilePreparedSound, prepareSoundGraph } from './sound';
 import { compileDirectorySprite } from './sprite';
 import { compileDirectoryStructure } from './structure';
 import { compileDirectoryVfx } from './vfx';
@@ -79,7 +78,7 @@ export type NonWorldDomainKind = 'sprite' | 'sound' | 'structure' | 'vfx';
 export type DomainEntryKind = NonWorldDomainKind | 'world';
 
 type Files = ReadonlyMap<string, DirectoryFile>;
-type PreparedSound = ReturnType<typeof prepareDirectorySound>;
+type PreparedSound = ReturnType<typeof prepareSoundGraph>;
 
 export interface DomainCompileContext {
   readonly packages: DirectoryWorkspace['packages'];
@@ -132,12 +131,13 @@ const prepareSoundEntries = (
   entries: readonly DirectoryEntry[],
   kinds: ReadonlyMap<string, string | undefined>,
   filesByPath: Files,
+  cache?: DirectoryWorkspaceCache,
 ): ReadonlyMap<string, PreparedSound> => {
   const prepared = new Map<string, PreparedSound>();
   const total = { outputFrames: 0, eventFrames: 0, weightedFrames: 0 };
   for (const e of entries) {
     if (kinds.get(e.path) !== 'sound') continue;
-    const item = prepareDirectorySound(filesByPath, e.path);
+    const item = prepareSoundGraph(cache?.soundUnits, filesByPath, e.path);
     prepared.set(e.path, item);
     total.outputFrames += item.budget.outputFrames;
     total.eventFrames += item.budget.eventFrames;
@@ -161,7 +161,7 @@ export const createDomainCompileContext = (
   filesByPath,
   cache,
   evaluateStructureAudit,
-  preparedSounds: prepareSoundEntries(entries, kinds, filesByPath),
+  preparedSounds: prepareSoundEntries(entries, kinds, filesByPath, cache),
   nonModelPaths,
   settings,
 });
@@ -292,8 +292,8 @@ const compileVfxDomain = (
   entry: DirectoryEntry,
   ctx: DomainCompileContext,
 ): DomainCompiledOutcome => {
-  const unit = parseVfxSource(ctx.filesByPath.get(entry.path)!.source, entry.path);
-  const bundle = compileDirectoryVfx(ctx.filesByPath, entry.path);
+  const bundle = compileDirectoryVfx(ctx.filesByPath, entry.path, ctx.cache?.vfxUnits);
+  const { unit } = bundle;
   return {
     ok: true,
     id: bundle.compiled.name,
