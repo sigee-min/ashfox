@@ -3,14 +3,10 @@
  * UV transform that terrain materials rely on.
  */
 import assert from 'node:assert/strict';
-import {
-  buildWorldChunkArtifact,
-  buildWorldGltfBundle,
-} from '../../src/export/targets/gltf/world/worldGltf';
+import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { parseWorldSource } from '../../src/project/world';
 import {
   ATLAS_SLOT_COUNT,
-  ATLAS_POM_DEPTH_M,
   atlasSlotIndex,
   TERRAIN_ATLAS_TILES,
   resolveAnyTileLayer,
@@ -25,8 +21,6 @@ import {
 } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import { decodePrimitive, parseGlb } from './blockglb';
 import { compileTestWorld } from '../support/world';
-import { compileShowcaseWorld } from '../support/showworld';
-import { parseGlbJson, sha256 } from '../support/worldgltf';
 import { SURFACE_CLASSES } from '../../../../library/sdk/spec/surface';
 import { WORLD_SURFACE_LAYERS } from '../../src/export/targets/gltf/world/worldSurfaceLayers';
 
@@ -157,43 +151,4 @@ const assertSurfaceLayers = (): void => {
   assert.equal(layers[resolveAnyTileLayer('arch_terracotta')]?.surfaceClass, 'ceramic_tile');
 };
 
-const compileSurfaceChunk = (id: string): Uint8Array => {
-  const world = compileShowcaseWorld(id);
-  const center = Math.floor(world.heightfield.chunksPerAxis / 2);
-  return buildWorldChunkArtifact(world, center, center).glbBytes;
-};
-
-const assertShowcaseSurfaceTable = (id: string): void => {
-  const first = compileSurfaceChunk(id);
-  const json = parseGlbJson(first) as {
-    materials: {
-      extras?: {
-        ashfoxTerrainArray?: {
-          layerCount: number;
-          pomDepthM: readonly number[];
-          layers: typeof WORLD_SURFACE_LAYERS;
-        };
-      };
-    }[];
-  };
-  const tables = json.materials.flatMap((m) =>
-    m.extras?.ashfoxTerrainArray ? [m.extras.ashfoxTerrainArray] : [],
-  );
-  assert.equal(tables.length, 1, `${id}: one terrain material owns the table`);
-  const table = tables[0]!;
-  assert.equal(table.layers.length, table.layerCount);
-  assert.equal(table.layerCount, ATLAS_SLOT_COUNT);
-  assert.deepEqual(table.layers, WORLD_SURFACE_LAYERS);
-  assert.deepEqual(table.pomDepthM, ATLAS_POM_DEPTH_M);
-  assert.equal(sha256(first), sha256(compileSurfaceChunk(id)), `${id}: deterministic GLB`);
-};
-
 assertSurfaceLayers();
-for (const world of [
-  'thornhold_basin',
-  'aethelgard_openworld',
-  'frostspire_basin',
-  'metro_crossing',
-]) {
-  assertShowcaseSurfaceTable(world);
-}

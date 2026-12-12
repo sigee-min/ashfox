@@ -494,7 +494,6 @@ assert.throws(
   /Missing compiled \.ashfox prop model "village_well"/,
   'resolvePropBundle must fail closed when a referenced WorldPropAsset is missing',
 );
-
 console.log(
   `worldmodelprop: 5 POI models, 4 std/model/prop/* props, WorldProduct.models, ${MEDIEVAL_PROPS.length} medieval props and ${catalogAssets.length}/${catalogAssets.length} catalog props passed`,
 );

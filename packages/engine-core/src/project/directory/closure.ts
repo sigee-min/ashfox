@@ -101,7 +101,7 @@ const enqueueClosureImports = (
 };
 
 /** A model source can provide a catalog prop directly or through an elaborated variant. */
-export const isWorldPropModel = (meta: NativeSourceMetadata): boolean =>
+const isWorldPropModel = (meta: NativeSourceMetadata): boolean =>
   meta.kind === 'model' && (meta.variantIds ?? [meta.id]).some(worldPropAssetOfModel);
 
 const enqueueWorldPropModels = (
