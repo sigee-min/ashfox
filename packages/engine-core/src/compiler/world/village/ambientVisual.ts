@@ -23,7 +23,7 @@ import {
   type WorldScatterInstance,
   type WorldStructureRef,
 } from '../contract';
-import type { WorldSunShaft } from '../contractWorldEnv';
+import type { WorldLightEnclosure } from '../contractWorldEnv';
 import { placementWorldPoint } from '../footprint';
 import { resolveTreeAsset } from '../treeCatalog';
 import { worldChunkIndex, worldChunkOrigin, worldGridIndex } from '../walkability';
@@ -43,7 +43,7 @@ export interface AmbientCollectContext {
   readonly pois: readonly WorldCompiledPoi[];
   readonly scatters: readonly WorldScatterInstance[];
   readonly buildingsBySettlement: ReadonlyMap<string, readonly LitBuilding[]>;
-  readonly sunShafts: readonly WorldSunShaft[];
+  readonly sunlitRooms: readonly WorldLightEnclosure[];
 }
 
 type Grid = NonNullable<WorldStructureRef['grid']>;
@@ -278,7 +278,7 @@ const collectBiomeAreaEmitters = (
 const collectSunDustEmitters = (
   hf: WorldHeightfield,
   settlements: readonly WorldCompiledSettlement[],
-  sunShafts: readonly WorldSunShaft[],
+  sunlitRooms: readonly WorldLightEnclosure[],
   rule: AmbientAreaRule | undefined,
   out: WorldAmbientEmitter[],
 ): void => {
@@ -289,7 +289,7 @@ const collectSunDustEmitters = (
     addBoundsPoint(byChunk, key, ...min);
     addBoundsPoint(byChunk, key, ...max);
   };
-  for (const shaft of sunShafts) addBox(shaft.roomMin, shaft.roomMax);
+  for (const room of sunlitRooms) addBox(room.min, room.max);
   for (const s of settlements) {
     const v = s.village;
     if (!v) continue;
@@ -437,13 +437,19 @@ const capPerChunk = (
 export const collectVisualAmbientEmitters = (
   ctx: AmbientCollectContext,
 ): readonly WorldAmbientEmitter[] => {
-  const { ambient, heightfield, settlements, sunShafts } = ctx;
+  const { ambient, heightfield, settlements, sunlitRooms } = ctx;
   const out: WorldAmbientEmitter[] = [];
   const ruleByKind = new Map<AmbientAreaKind, AmbientAreaRule>(
     ambient.areaRules.map((r) => [r.kind, r]),
   );
   collectBiomeAreaEmitters(heightfield, ruleByKind, out);
-  collectSunDustEmitters(heightfield, settlements, sunShafts, ruleByKind.get('sunlit_shaft'), out);
+  collectSunDustEmitters(
+    heightfield,
+    settlements,
+    sunlitRooms,
+    ruleByKind.get('sunlit_shaft'),
+    out,
+  );
   collectPlacedEffects(ctx, ruleByKind.get('orchard_flower'), out);
   out.sort(compareEmitters);
   return capPerChunk(heightfield, out);

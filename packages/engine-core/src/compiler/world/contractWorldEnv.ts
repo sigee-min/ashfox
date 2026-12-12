@@ -1,5 +1,4 @@
 import type { WorldTimeStage } from '../../../../../library/sdk/spec/worldManifest';
-import type { Vec3 } from '../../model/identity';
 import type { CardinalFacing } from '../../project/structure/contract';
 import type {
   WorldCaveLighting,
@@ -60,12 +59,6 @@ export interface WorldNightLight {
   readonly shadow?: boolean;
   /** Interior and cave lights only: a light pool reserves them for a viewer inside this box. */
   readonly enclosure?: WorldLightEnclosure;
-}
-
-/** Bounds for the compiler’s sun-dust emitter collection. */
-export interface WorldSunShaft {
-  readonly roomMin: Vec3;
-  readonly roomMax: Vec3;
 }
 
 export interface WorldLivingState {

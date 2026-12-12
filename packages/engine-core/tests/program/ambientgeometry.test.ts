@@ -162,7 +162,7 @@ const testChunkCoordinates = (hf: ReturnType<typeof testTerrainOnly>): void => {
     heightfield,
     settlements: [],
     buildingsBySettlement: new Map(),
-    sunShafts: [],
+    sunlitRooms: [],
     pois: [],
     scatters: [],
   };
@@ -184,7 +184,19 @@ const testChunkCoordinates = (hf: ReturnType<typeof testTerrainOnly>): void => {
       biome: 'savanna' as const,
     },
   ];
-  const area = collectAmbientEmitters({ ...context, scatters });
+  const sunlitRooms = [
+    { min: [-95, 21, 35], max: [-90, 25, 40] },
+    { min: [90, 22, -40], max: [95, 27, -35] },
+  ] as const;
+  const area = collectAmbientEmitters({ ...context, scatters, sunlitRooms });
+  const dust = area.filter((e) => e.preset === 'sun_dust');
+  assert.equal(dust.length, sunlitRooms.length);
+  for (const room of sunlitRooms) {
+    const emitter = dust.find((e) => e.shape === 'box' && e.min[0] === room.min[0]);
+    assert.ok(emitter?.shape === 'box');
+    assert.deepEqual(emitter.min, room.min);
+    assert.deepEqual(emitter.max, room.max);
+  }
   for (const preset of ['rain', 'snow'] as const) {
     assert.equal(
       area.find((e) => e.preset === preset),
@@ -337,7 +349,7 @@ const testSmokeRenderValues = (heightfield: WorldHeightfield): void => {
     heightfield,
     settlements: [settlement],
     buildingsBySettlement: new Map([[settlement.name, buildings]]),
-    sunShafts: [],
+    sunlitRooms: [],
     pois: [],
     scatters: [],
   });
@@ -417,7 +429,7 @@ const testSmokeRenderValues = (heightfield: WorldHeightfield): void => {
     heightfield,
     settlements: [plazaSettlement],
     buildingsBySettlement: new Map([[settlement.name, buildings]]),
-    sunShafts: [],
+    sunlitRooms: [],
     pois: [
       {
         name: 'authored_hearth',

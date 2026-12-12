@@ -20,7 +20,7 @@ import type {
   WorldScatterInstance,
   WorldWaterfall,
 } from './contract';
-import type { WorldSunShaft } from './contractWorldEnv';
+import type { WorldLightEnclosure } from './contractWorldEnv';
 import {
   buildPropGlowLight,
   buildUrbanNightLight,
@@ -112,14 +112,14 @@ const collectDeclaredNightLights = (
 
 // Dust uses the bounds of rooms with lit openings. No draw geometry is serialized.
 const appendSunlitRooms = (
-  bounds: WorldSunShaft[],
+  bounds: WorldLightEnclosure[],
   placement: WorldCompiledPlacement,
   grid: StructureGrid,
 ): void => {
   for (const room of grid.interiors ?? []) {
     if (room.sun_shafts.length === 0) continue;
     const { min, max } = placedBox(placement, roomFrameBox(grid, room));
-    bounds.push({ roomMin: [min[0], min[1] + 1, min[2]], roomMax: max });
+    bounds.push({ min: [min[0], min[1] + 1, min[2]], max });
   }
 };
 
@@ -186,10 +186,10 @@ const collectStructureLighting = (
   buildingsBySettlement: ReturnType<typeof createBuildingIndex>,
 ): {
   readonly interiorLights: readonly WorldNightLight[];
-  readonly sunlitRooms: readonly WorldSunShaft[];
+  readonly sunlitRooms: readonly WorldLightEnclosure[];
 } => {
   const interiorLights: WorldNightLight[] = [];
-  const sunlitRooms: WorldSunShaft[] = [];
+  const sunlitRooms: WorldLightEnclosure[] = [];
   for (const settlement of settlements) {
     const modernUrban = settlement.regime === 'modern_urban';
     for (const building of buildingsBySettlement.get(settlement.name) ?? []) {
@@ -214,6 +214,11 @@ interface WorldAmbienceFeatures {
   readonly boulevards: readonly BoulevardSection[];
 }
 
+interface LivingWorldResult {
+  readonly worldState: WorldLivingState;
+  readonly ambience: WorldAmbienceWire;
+}
+
 /**
  * Emits day/night time stages derived from the authored atmosphere, the weather presets
  * whose climates occur in the compiled world, declared-only night lights, the life of its
@@ -230,7 +235,7 @@ export const compileLivingWorldState = (
   features: WorldAmbienceFeatures,
   caves: readonly WorldCompiledCave[] = [],
   structures?: Readonly<Record<string, WorldStructureRef>>,
-): { readonly worldState: WorldLivingState; readonly ambience: WorldAmbienceWire } => {
+): LivingWorldResult => {
   const { settlements, heightfield } = walk;
   const present = presentClimates(heightfield.climates);
   const buildingsBySettlement = createBuildingIndex(settlements, structures);

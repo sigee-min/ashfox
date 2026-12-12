@@ -8,7 +8,7 @@ import {
 import type { WorldAmbientEmitter } from '../../../../../../library/sdk/spec/worldManifest';
 import type { ResolvedWorldAmbient } from '../ambientDesign';
 import type { WorldCompiledSettlement, WorldCompiledPoi, WorldScatterInstance } from '../contract';
-import type { WorldSunShaft, WorldWeatherPresetSpec } from '../contractWorldEnv';
+import type { WorldLightEnclosure, WorldWeatherPresetSpec } from '../contractWorldEnv';
 import type { WorldWalkContext } from '../walkability';
 import { collectAmbientEmitters, type LitBuilding } from './ambient';
 import { planAnimals } from './fauna';
@@ -99,7 +99,7 @@ export const compileWorldLife = (
   ambient: ResolvedWorldAmbient,
   pois: readonly WorldCompiledPoi[],
   scatters: readonly WorldScatterInstance[],
-  sunShafts: readonly WorldSunShaft[] = [],
+  sunlitRooms: readonly WorldLightEnclosure[] = [],
   weatherPresets: readonly WorldWeatherPresetSpec[] = [],
 ): WorldLifeState | undefined => {
   const parts = walkCtx.settlements.map((s) => {
@@ -120,7 +120,7 @@ export const compileWorldLife = (
     buildingsBySettlement,
     pois,
     scatters,
-    sunShafts,
+    sunlitRooms,
   });
   const ambientPresets = pickWorldAmbientPresets(ambient, ambientEmitters, weatherPresets);
   if (
