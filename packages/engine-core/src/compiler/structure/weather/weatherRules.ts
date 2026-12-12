@@ -229,7 +229,7 @@ const tryCarveBreachPatch = (
   rule: WallBreachRule,
   canRemove: CanRemove,
 ): void => {
-  const outDir = findExteriorOutward(ctx, x, y, z);
+  const outDir = findExteriorOutward(ctx, x, y, z, 'exposure');
   if (!outDir) return;
   const cells = breachPatchCells(ctx, x, y, z, outDir[0] === 0, rule);
   if (!cells.every(([cx, cy, cz]) => canBreachCell(ctx, cx, cy, cz, targetState))) return;
@@ -305,7 +305,7 @@ const stepShatterCell = (
   }
   ctx.put(x, y, z, 'minecraft:air', null);
   ctx.recordBreach?.(x, y, z);
-  const outDir = findExteriorOutward(ctx, x, y, z);
+  const outDir = findExteriorOutward(ctx, x, y, z, 'exposure');
   if (outDir && rule.shard) placeBreachRubble(ctx, x, z, outDir, rule.shard);
 };
 
@@ -358,7 +358,7 @@ const stepVineCell = (
   if (v <= 0 || isCustomTagged(ctx, x, y, z)) return;
   if (!matchesOptionalTarget(ctx.states[v]!, targetState, isBreachableWallName)) return;
   if (seededNoise(ctx.seed + 83, x, y, z) >= rule.rate * 0.45) return;
-  const outDir = findExteriorOutward(ctx, x, y, z);
+  const outDir = findExteriorOutward(ctx, x, y, z, 'growth');
   if (!outDir) return;
   const len = 1 + Math.floor(seededNoise(ctx.seed + 89, x, y, z) * rule.height);
   growVineStrand(ctx, x + outDir[0], y, z + outDir[1], intoKey, len);

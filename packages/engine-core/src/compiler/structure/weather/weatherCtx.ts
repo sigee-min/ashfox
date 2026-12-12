@@ -141,10 +141,13 @@ export const findExteriorOutward = (
   x: number,
   y: number,
   z: number,
+  purpose: 'growth' | 'exposure',
 ): readonly [number, number] | null => {
   for (const [dx, dz] of DIRS4) {
     const nx = x + dx;
     const nz = z + dz;
+    if (purpose === 'growth' && (nx < 0 || nz < 0 || nx >= ctx.size[0] || nz >= ctx.size[2]))
+      continue;
     if (voxelAt(ctx, nx, y, nz) <= 0 && !ctx.exclusions().isRoomInterior(nx, y, nz)) {
       return [dx, dz];
     }

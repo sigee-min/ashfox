@@ -257,4 +257,29 @@ for (const shape of ['octagon', undefined] as const) {
   }
 }
 
+{
+  const vines = [{ kind: 'vine_overgrowth', height: 1, rate: 1 }] as const;
+  assert.deepEqual(weather([1, 4, 1], 2, [], [], () => 1, vines).states, [AIR, STONE, GLASS]);
+  for (const [x, z] of [
+    [0, 1],
+    [2, 1],
+    [1, 0],
+    [1, 2],
+  ] as const) {
+    let grew = false;
+    for (let seed = 0; seed < 32 && !grew; seed++) {
+      const result = weather(
+        [3, 4, 3],
+        seed,
+        [],
+        [],
+        (a, _, b) => (a === 1 && b === 1 ? 0 : a === x && b === z ? 1 : 2),
+        [{ ...vines[0], target: STONE }],
+      );
+      grew = result.states[result.voxels[22]!] === VINES;
+    }
+    assert.ok(grew);
+  }
+}
+
 console.log('weathering exclusion index tests ok');
