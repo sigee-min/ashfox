@@ -665,6 +665,10 @@
             "path": "components/paladin_armor.ashfox"
           },
           {
+            "subpath": "./sapper_body",
+            "path": "components/sapper_body.ashfox"
+          },
+          {
             "subpath": "./scout_body",
             "path": "components/scout_body.ashfox"
           }
