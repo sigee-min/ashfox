@@ -258,22 +258,14 @@ const validateSocketAuthorities = (
   context: AssemblyContext,
   state: AssemblyState,
   socketBindings: readonly TypedSocketBinding[],
-  jointBindings: readonly TypedJointBinding[],
+  boundBones: ReadonlySet<string>,
   rigBound: boolean,
-  socketAnchored: boolean,
-  requiredSocketId: string | undefined,
+  anchorBone: string | null,
 ): void => {
-  const anchorBinding =
-    requiredSocketId === undefined
-      ? null
-      : (socketBindings.find((binding) => binding.port === requiredSocketId) ?? null);
   for (const binding of socketBindings) {
-    const rigBone = jointBindings.some((joint) => joint.geometryBone === binding.geometryBone);
     const validAuthority = rigBound
-      ? rigBone
-      : socketAnchored &&
-        anchorBinding !== null &&
-        binding.geometryBone === anchorBinding.geometryBone;
+      ? boundBones.has(binding.geometryBone)
+      : binding.geometryBone === anchorBone;
     if (!validAuthority) {
       context.issue(
         state.path,
@@ -406,18 +398,10 @@ const buildComponentBindings = (
     socketContracts,
   );
   const requiredSocketId = requiredSocket[0]?.id;
-  validateSocketAuthorities(
-    context,
-    state,
-    socketBindings,
-    jointBindings,
-    rigBound,
-    socketAnchored,
-    requiredSocketId,
-  );
   const anchorBone = socketAnchored
     ? (socketBindings.find((binding) => binding.port === requiredSocketId)?.geometryBone ?? null)
     : null;
+  validateSocketAuthorities(context, state, socketBindings, boundBones, rigBound, anchorBone);
   return { jointBindings, socketBindings, boundBones, anchorBone };
 };
 
