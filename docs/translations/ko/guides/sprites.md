@@ -17,7 +17,7 @@
 - **직접 SDF 도형과 `part`**: 4×4 슈퍼샘플링 `rect`(선택 `radius` 또는 `chamfer`), `ellipse`, `circle`, `capsule`, `polygon`, `line`, `blade`, `arc`, `ring`, `star`, `bezier`, `badge` 도형 블록이나 재사용 합성 `part` 마스크로 실루엣을 구성하고 `flat`, `round`, `bevel`, `cylinder`, `facet` 명암과 물리 기반 `model` 셰이더(`metal`, `blade`, `glass`, `gem`, `emboss`, `gold`, `ui_9slice`)를 적용합니다.
 - **OKLCH 램프**: `ramp { mode = auto; base = #...; preset = ...; }`는 10개 프리셋(`warm`, `cool`, `metal`, `gem`, `wood`, `stone`, `organic`, `cloth`, `emissive`, `vivid`)으로 하이라이트는 따뜻하게, 그림자는 차갑게 색조가 이동하는 5단 램프를 만듭니다.
 - **`sel_out` & `inner_rim`**: `outline` 레이어가 검은 테두리 대신 주변 색조와 밝기를 따르는 셀 아웃라인과 좌상단 내측 림 하이라이트를 그려줍니다.
-- **심리스 타일 (`profile = tile`)**: `fill`·`pattern` 레이어(`brick`, `plank`, `voronoi`, `blotch`, `stripe`, `gradient`, `dither`, `crack`)는 캔버스 경계를 토로이달 래핑하여 이음새 없이 타일링됩니다.
+- **심리스 타일 (`profile = tile`)**: `fill`·`pattern` 레이어(`brick`, `plank`, `voronoi`, `blotch`, `stripe`, `gradient`, `dither`, `crack`)는 캔버스 경계를 토로이달 래핑하여 이음새 없이 타일링됩니다. 줄무늬 주기는 해당 축의 캔버스 길이를 나누어떨어지게 해야 합니다(대각선은 두 축 모두). 캔버스 너비는 벽돌 너비의 배수여야 하며 캔버스 높이는 벽돌이나 판자 높이의 배수여야 합니다. 벽돌을 엇갈려 배치할 때는 행 수가 짝수여야 합니다. 선형 타일 그라디언트는 중앙까지 증가한 뒤 반대쪽 가장자리에서 시작값으로 돌아옵니다.
 
 `showcase/assets/sprites/iron_sword.ashfox`, `ruby_potion.ashfox`, `oak_planks.ashfox`, `ui_inventory_panel.ashfox`(`ui_9slice` + `slice = (6px, 6px, 6px, 6px)`), `quest_minimap.ashfox`(`icon`)와 내장 표준 라이브러리(`ashfox library std list sprite`: `std/sprite/ui/*`, `std/sprite/decal/*` 포함)에서 전체 예제를 확인할 수 있습니다. 워크스페이스에서 여러 스프라이트가 공유하는 프로젝트 모듈은 `assets/module/` 아래에 둡니다.
 

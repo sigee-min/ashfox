@@ -579,7 +579,8 @@
       "packages/engine-core/tests/textures/pngcompact.test.ts": 105,
       "packages/engine-core/tests/textures/pngdeflate.test.ts": 61,
       "packages/engine-core/tests/textures/raster.test.ts": 26,
-      "packages/engine-core/tests/textures/seamtiling.test.ts": 947
+      "packages/engine-core/tests/textures/seamtiling.test.ts": 947,
+      "packages/engine-core/tests/textures/tileperiod.test.ts": 50
     },
     "cli": {
       "apps/cli/tests/integration/armorequip.test.ts": 7548,
