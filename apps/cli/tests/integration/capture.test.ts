@@ -410,8 +410,11 @@ const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
   'knight-flipbook': () => testKnightFlipbookCapture(armorTools),
   horse: () => testBardingArmorCapture(armorTools),
   'horse-flipbook': () => testBardingFlipbookCapture(armorTools),
-  'model-sheet-encodes': () => withObserver(testModelSheetEncodes),
-  'studio-looks': () => withObserver((browser) => testStudioLooks(root, browser)),
+  'model-sheet-encodes': () =>
+    withObserver(async (browser) => {
+      await testModelSheetEncodes(browser);
+      await testStudioLooks(root, browser);
+    }),
   'world-road': () => testWorldTextures('road'),
   'world-barn': () => testWorldTextures('barn'),
   'world-tavern': () => testWorldTextures('tavern'),
