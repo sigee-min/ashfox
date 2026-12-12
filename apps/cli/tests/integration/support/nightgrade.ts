@@ -57,7 +57,11 @@ export const measureFrame = (bytes: Buffer): FrameMetrics => {
   };
 };
 
-export const verifyNightGrade = (day: FrameMetrics, night: FrameMetrics, label: string): void => {
+export const verifyNightGrade = (
+  day: Pick<FrameMetrics, 'meanLum'>,
+  night: FrameMetrics,
+  label: string,
+): void => {
   assert.ok(
     night.meanLum < day.meanLum * 0.72,
     `${label}: night luminance (${night.meanLum.toFixed(2)}) must be below 72% of day (${day.meanLum.toFixed(2)})`,
@@ -66,6 +70,21 @@ export const verifyNightGrade = (day: FrameMetrics, night: FrameMetrics, label: 
   assert.ok(
     night.lampHeadPx > 120,
     `${label}: expected >120 emissive lamp-head pixels (got ${night.lampHeadPx})`,
+  );
+};
+
+// SwiftShader measured 141.35 at noon and 96.47 at night. Separate jobs cannot
+// share frames. A common floor guarantees night < 72% of the actual noon frame.
+const PLAZA_DAY_FLOOR = 138;
+
+export const verifyPlazaGrade = (period: 'day' | 'night', frame: FrameMetrics): void => {
+  if (period === 'night') {
+    verifyNightGrade({ meanLum: PLAZA_DAY_FLOOR }, frame, 'plaza_night');
+    return;
+  }
+  assert.ok(
+    frame.meanLum >= PLAZA_DAY_FLOOR,
+    `plaza_day: luminance ${frame.meanLum.toFixed(2)} must be at least ${PLAZA_DAY_FLOOR}`,
   );
 };
 
@@ -99,6 +118,16 @@ export const verifyNightGateBoundaries = (): void => {
     neonPx: 0,
     leafPx: 0,
   };
+  verifyPlazaGrade('day', { ...day, meanLum: PLAZA_DAY_FLOOR });
+  assert.throws(
+    () => verifyPlazaGrade('day', { ...day, meanLum: PLAZA_DAY_FLOOR - 0.01 }),
+    /plaza_day/,
+  );
+  verifyPlazaGrade('night', night);
+  assert.throws(
+    () => verifyPlazaGrade('night', { ...night, meanLum: PLAZA_DAY_FLOOR * 0.72 }),
+    /72%/,
+  );
   verifyNightGrade(day, night, 'boundary');
   assert.throws(() => verifyNightGrade(day, { ...night, meanLum: 72 }, 'daylight'), /72%/);
   assert.throws(

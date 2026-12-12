@@ -26,7 +26,7 @@ const read = (rel) => readFile(path.join(repoRoot, rel), 'utf8');
 
 for (const rel of ['scripts/landing/viewer/ibl.js']) {
   const text = await read(rel);
-  assert.match(text, /applyStudioEnvironment/, `${rel} uses the shared studio IBL`);
+  assert.match(text, /glbLook/, `${rel} uses the shared studio IBL`);
   assert.doesNotMatch(
     text,
     /PMREMGenerator|RoomEnvironment|EquirectangularReflectionMapping/,
@@ -36,7 +36,7 @@ for (const rel of ['scripts/landing/viewer/ibl.js']) {
 
 for (const rel of ['scripts/landing/viewer/scene.js']) {
   const text = await read(rel);
-  assert.match(text, /addViewportLighting\(scene\)/, `${rel} uses the shared studio rig`);
+  assert.match(text, /createStudioEnvironment/, `${rel} uses the shared studio rig`);
   assert.doesNotMatch(
     text,
     /new THREE\.(HemisphereLight|DirectionalLight)\(/,

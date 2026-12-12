@@ -24,9 +24,8 @@ export const runViewerLeaseTests = async () => {
       THREE,
       createViewportHost,
       getActiveWebGlContextCount,
-      createStudioIbl,
-      applyStudioEnvironment,
-      resetStudioEnvironmentCache,
+      createStudioEnvironment,
+      defaultLook,
       readWorldManifest,
       WORLD_WIRE_FIXTURE,
     } = mod;
@@ -111,49 +110,25 @@ export const runViewerLeaseTests = async () => {
     vpHero.dispose();
     vpA.dispose();
 
-    // 3. Lazy domain-scoped Studio IBL + single PMREMGenerator reuse + context-loss envRT invalidation
-    pmremMetrics.pmremCount = 0;
-    pmremMetrics.pmremFromSceneCount = 0;
-    const iblRenderer = new THREE.WebGLRenderer();
-    const iblScene = new THREE.Scene();
-    const ibl = createStudioIbl(iblRenderer, iblScene);
-    assert.equal(pmremMetrics.pmremCount, 0, 'createStudioIbl must not bake eagerly');
-    ibl.syncDomain('world');
-    assert.equal(pmremMetrics.pmremCount, 0, 'world domain must never bake studio IBL');
-    assert.equal(iblScene.environment, null);
-    ibl.syncDomain('model');
-    assert.equal(pmremMetrics.pmremCount, 1, 'model domain lazily allocates 1 PMREMGenerator');
-    assert.equal(pmremMetrics.pmremFromSceneCount, 1);
-    ibl.syncDomain('structure');
-    assert.equal(
-      pmremMetrics.pmremFromSceneCount,
-      1,
-      'reuses baked envRT across non-world domains',
-    );
-    const firstIblTex = iblScene.environment;
-    ibl.syncDomain('world');
-    ibl.invalidate();
-    assert.equal(ibl.rebake(), null, 'rebake stays skipped while world domain is active');
-    ibl.syncDomain('model');
-    assert.equal(
-      pmremMetrics.pmremFromSceneCount,
-      2,
-      'context loss invalidates envRT across world->model',
-    );
-    assert.notEqual(
-      iblScene.environment,
-      firstIblTex,
-      're-baked environment replaces invalidated target',
-    );
-    applyStudioEnvironment(iblRenderer, new THREE.Scene());
-    assert.equal(
-      pmremMetrics.pmremCount,
-      2,
-      'WeakMap reuses single PMREMGenerator per live context',
-    );
-    assert.equal(pmremMetrics.pmremFromSceneCount, 3);
-    ibl.dispose();
-    resetStudioEnvironmentCache(iblRenderer);
+    const renderer = new THREE.WebGLRenderer();
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera();
+    const studio = createStudioEnvironment(renderer, scene, camera, {
+      look: defaultLook,
+      quality: 'balanced',
+      backdrop: 'sky',
+    });
+    const first = scene.environment;
+    assert.ok(first);
+    studio.setBackdrop('neutral');
+    assert.equal(scene.environment, first);
+    assert.equal(pmremMetrics.pmremFromCubemapCount, 1);
+    studio.rebake();
+    assert.notEqual(scene.environment, first);
+    assert.equal(pmremMetrics.pmremFromCubemapCount, 2);
+    studio.dispose();
+    assert.equal(scene.environment, null);
+    assert.equal(pmremMetrics.pmremDisposeCount, 2);
 
     // 4. Viewer mount: world DPR capped at 1.5, zero studio IBL on world, zero stationary dataset thrash
     pmremMetrics.pmremCount = 0;

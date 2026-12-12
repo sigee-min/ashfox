@@ -345,11 +345,8 @@ export const buildLeaseBundle = async (tempDir) => {
           createViewportHost,
           getActiveWebGlContextCount,
         } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/viewportHost.js'))};
-        export { createStudioIbl } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/ibl.js'))};
-        export {
-          applyStudioEnvironment,
-          resetStudioEnvironmentCache,
-        } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/viewportEnvironment.ts'))};
+        export { createStudioEnvironment } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/viewportEnvironment.ts'))};
+        export const defaultLook=ASHFOX_DEFAULT_LOOK;
         export { readWorldManifest } from ${JSON.stringify(path.join(repoRoot, 'library/sdk/spec/worldManifest.ts'))};
         export { WORLD_WIRE_FIXTURE } from ${JSON.stringify(path.join(repoRoot, 'packages/engine-core/tests/project/worldwirefix.ts'))};
         import ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer.js'))};
@@ -364,6 +361,7 @@ export const buildLeaseBundle = async (tempDir) => {
     target: 'node24',
     absWorkingDir: repoRoot,
     loader: SDK_TEXT_LOADERS,
+    define: require('./build/inspect.js').landingLookDefines(),
     plugins: [threeProxyPlugin],
   });
   return import(pathToFileURL(outfile).href);

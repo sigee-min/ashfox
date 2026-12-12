@@ -279,13 +279,13 @@ function testRenderFailure(): void {
   };
   const restoreTarget = new THREE.WebGLRenderTarget();
   renderer.setRenderTarget(restoreTarget);
-  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMapping = THREE.ReinhardToneMapping;
   renderer.autoClear = false;
   post.setEnabled(true);
   assert.throws(() => post.render(camera), /GTAO draw failed/);
   assert.equal(renderer.getRenderTarget(), restoreTarget);
   assert.equal(renderer.autoClear, false);
-  assert.equal(renderer.toneMapping, THREE.NeutralToneMapping);
+  assert.equal(renderer.toneMapping, THREE.ReinhardToneMapping);
   assert.equal(camera.layers.mask, 1);
   post.dispose();
   restoreTarget.dispose();

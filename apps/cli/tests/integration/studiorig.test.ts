@@ -6,74 +6,140 @@ import { exportProject } from '../../../../packages/engine-core/tests/export/fix
 import { loadModelGlbScene } from '../../../../packages/render-core/src/glbModel';
 import { isThreeMesh } from '../../../../packages/render-core/src/threeGuards';
 import {
-  STRUCTURE_LIGHTING_PROFILES,
-  STUDIO_LIGHTING_PROFILE,
-  addViewportLighting,
+  createStudioEnvironment,
+  glbLook,
+  type StudioOptions,
 } from '../../../../packages/render-core/src/viewportEnvironment';
-import { frameStructureShadows } from '../../../../packages/render-core/src/structStage';
+import { mockRenderer } from '../../../../packages/engine-core/tests/support/csmrenderer';
+import { atmosphereFromLook } from '../../../../library/sdk/spec/lookAtmosphere';
+import { getActiveWorldPostLook } from '../../../../library/sdk/three/core/worldAtmo';
+import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
+import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
+import { captureStudio, presetLook } from '../../src/observe/studioLook';
 
-// Studio light parity (sweep #13, #14): capture, structure sheets, the dev
-// viewer and landing all light through one rig and one profile owner.
-const named = <T extends THREE.Light>(
-  scene: THREE.Scene,
-  name: string,
-  kind: new (...args: never[]) => T,
-): T => {
-  const light = scene.getObjectByName(name);
-  assert.ok(light instanceof kind, `rig has ${name}`);
-  return light;
-};
-type StudioLightingProfile = typeof STUDIO_LIGHTING_PROFILE;
-// Rig object names are the contract the profile applier finds lights by.
-const STUDIO_LIGHT_NAMES = {
-  hemisphere: 'ashfoxStudioHemisphere',
-  key: 'ashfoxStudioKey',
-  fill: 'ashfoxStudioFill',
-  rim: 'ashfoxStudioRim',
-} as const;
-const hex = (color: THREE.Color): string => `#${color.getHexString()}`;
-const expectProfile = (scene: THREE.Scene, p: StudioLightingProfile, label: string): void => {
-  const hemi = named(scene, STUDIO_LIGHT_NAMES.hemisphere, THREE.HemisphereLight);
-  const key = named(scene, STUDIO_LIGHT_NAMES.key, THREE.DirectionalLight);
-  const fill = named(scene, STUDIO_LIGHT_NAMES.fill, THREE.DirectionalLight);
-  const rim = named(scene, STUDIO_LIGHT_NAMES.rim, THREE.DirectionalLight);
-  assert.equal(hex(hemi.color), p.hemisphereSky, `${label}: hemisphere sky`);
-  assert.equal(hex(hemi.groundColor), p.hemisphereGround, `${label}: ground`);
-  assert.equal(hemi.intensity, p.hemisphereIntensity, `${label}: hemisphere intensity`);
-  assert.equal(hex(key.color), p.keyColor, `${label}: key colour`);
-  assert.equal(key.intensity, p.keyIntensity, `${label}: key intensity`);
-  assert.equal(hex(fill.color), p.fillColor, `${label}: fill colour`);
-  assert.equal(fill.intensity, p.fillIntensity, `${label}: fill intensity`);
-  assert.deepEqual(fill.position.toArray(), [...p.fillPosition], `${label}: fill position`);
-  assert.equal(hex(rim.color), p.rimColor, `${label}: rim keeps its own colour`);
-  assert.equal(rim.intensity, p.rimIntensity, `${label}: rim intensity`);
-  assert.deepEqual(rim.position.toArray(), [...p.rimPosition], `${label}: rim position`);
-};
+import { studioSources, studioFixture, studioPresets } from './support/studiocapture';
+import { prepare, sealObservation } from '../../src/observe/prepare';
 
-assert.equal(STRUCTURE_LIGHTING_PROFILES.day, STUDIO_LIGHTING_PROFILE, 'day is the studio profile');
+for (const [name, source] of studioSources) {
+  for (const preset of studioPresets) {
+    const { product } = prepare(sealObservation(studioFixture(name, source, preset)));
+    assert.ok(product?.kind === 'model' || product?.kind === 'structure');
+    assert.equal(product.look.preset, preset);
+  }
+}
+const noon = presetLook('day');
+const evening = presetLook('evening');
+const night = presetLook('night');
+const mist = { altitude: 22, density: 0.028 };
+const dry = atmosphereFromLook(noon);
+assert.ok(!Object.hasOwn(dry, 'valleyMist'));
+assert.deepEqual(atmosphereFromLook({ ...noon, valleyMist: mist }), {
+  ...dry,
+  valleyMist: mist,
+});
+assert.equal(dry.sunElevationDeg, noon.sun.elevationDeg);
+assert.deepEqual(dry.skyBounceRgb, noon.bounce.skyRgb);
+assert.equal(captureStudio(DEFAULT_VIEW, evening).look, evening);
 
-const scene = new THREE.Scene();
-const rig = addViewportLighting(scene);
-assert.equal(rig.hemisphere.name, STUDIO_LIGHT_NAMES.hemisphere);
-assert.equal(rig.key.name, STUDIO_LIGHT_NAMES.key);
-assert.equal(rig.fill.name, STUDIO_LIGHT_NAMES.fill);
-assert.equal(rig.rim.name, STUDIO_LIGHT_NAMES.rim);
-assert.ok(rig.key.castShadow && !rig.fill.castShadow && !rig.rim.castShadow, 'only key casts');
-expectProfile(scene, STUDIO_LIGHTING_PROFILE, 'capture rig');
-
-const bounds = new THREE.Box3(new THREE.Vector3(-6, 0, -6), new THREE.Vector3(6, 9, 6));
-frameStructureShadows(scene, bounds, false);
-expectProfile(scene, STUDIO_LIGHTING_PROFILE, 'structure day');
-frameStructureShadows(scene, bounds, true);
-expectProfile(scene, STRUCTURE_LIGHTING_PROFILES.twilight, 'structure twilight');
-frameStructureShadows(scene, bounds, false);
-expectProfile(scene, STUDIO_LIGHTING_PROFILE, 'structure day after twilight on a reused surface');
-
+assert.deepEqual(captureStudio({ ...DEFAULT_VIEW, sheet: 'exterior' }, night).look, noon);
+for (const environment of ['day', 'evening', 'night'] as const) {
+  assert.deepEqual(
+    captureStudio({ ...DEFAULT_VIEW, environment }, noon).look,
+    presetLook(environment),
+  );
+}
 assert.throws(
-  () => frameStructureShadows(new THREE.Scene(), bounds, false),
-  /Studio light rig is missing/,
-  'structure lighting fails closed without the studio rig',
+  () =>
+    glbLook({
+      userData: { ashfox: { look: { ...noon, backdrop: 'neutral' } } },
+    }),
+  /unknown field/,
 );
+
+function inspectStudio(options: StudioOptions) {
+  const scene = new THREE.Scene();
+  const { renderer, targets } = mockRenderer(scene, 160, 120);
+  const camera = new THREE.PerspectiveCamera(40, 4 / 3, 0.1, 100);
+  const studio = createStudioEnvironment(renderer, scene, camera, options);
+  const subject = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+  scene.add(subject);
+  studio.prepare(subject);
+  studio.prepare(subject);
+  assert.equal(
+    subject.material.defines?.ASHFOX_CSM_PCSS !== undefined,
+    LOOK_QUALITY_TIERS[options.quality].shadowFilter === 'pcss',
+  );
+  try {
+    const environment = scene.environment;
+    assert.ok(environment);
+    const sky = scene.getObjectByName('ashfoxWorldSky');
+    assert.ok(sky);
+    assert.equal(sky.visible, options.backdrop === 'sky');
+    const sun = scene.getObjectsByProperty('isDirectionalLight', true) as THREE.DirectionalLight[];
+    assert.equal(sun.length, LOOK_QUALITY_TIERS[options.quality].csmCascades);
+    const lighting = () =>
+      sun.map((light) => {
+        assert.ok(light.isDirectionalLight);
+        return [light.intensity, ...light.color.toArray()];
+      });
+    const before = lighting();
+    studio.setBackdrop('neutral');
+    assert.equal(sky.visible, false);
+    assert.equal(scene.environment, environment);
+    assert.deepEqual(lighting(), before);
+    const draw = renderer.render.bind(renderer);
+    let graded = false;
+    renderer.render = (object, view) => {
+      if (object === scene) assert.equal(getActiveWorldPostLook(scene)?.receiverPass.value, false);
+      const material = (object.children[0] as THREE.Mesh | undefined)?.material;
+      if (material instanceof THREE.ShaderMaterial && material.name === 'AshfoxWorldGradeShader') {
+        assert.equal(material.defines.ASHFOX_POST_COVERAGE, 1);
+        assert.equal(material.defines.ASHFOX_POST_SSR, undefined);
+        graded = true;
+      }
+      draw(object, view);
+    };
+    studio.render(camera);
+    assert.ok(graded);
+    assert.ok(targets.size > 0);
+    assert.deepEqual(getActiveWorldPostLook(scene)?.atmosphere, atmosphereFromLook(options.look));
+    return before;
+  } finally {
+    studio.dispose();
+    assert.equal(targets.size, 0);
+    assert.equal(scene.environment, null);
+    subject.removeFromParent();
+    subject.geometry.dispose();
+    subject.material.dispose();
+    assert.equal(scene.children.length, 0);
+  }
+}
+
+function checkStudio() {
+  const bake = THREE.PMREMGenerator.prototype.fromCubemap;
+  const update = THREE.CubeCamera.prototype.update;
+  THREE.PMREMGenerator.prototype.fromCubemap = () => new THREE.WebGLRenderTarget(1, 1);
+  THREE.CubeCamera.prototype.update = () => {};
+  try {
+    for (const quality of ['high', 'balanced'] as const) {
+      const capture = { ...captureStudio(DEFAULT_VIEW, noon), quality };
+      const dev = { look: noon, quality, backdrop: 'sky' } as const;
+      const landing = {
+        look: glbLook({ userData: { ashfox: { look: noon } } })!,
+        quality,
+        backdrop: 'neutral',
+      } as const;
+      const expected = inspectStudio(capture);
+      assert.deepEqual(inspectStudio(dev), expected);
+      assert.deepEqual(inspectStudio(landing), expected);
+      assert.notDeepEqual(inspectStudio({ ...capture, look: night }), expected);
+    }
+  } finally {
+    THREE.PMREMGenerator.prototype.fromCubemap = bake;
+    THREE.CubeCamera.prototype.update = update;
+  }
+}
+checkStudio();
 
 const devSceneSrc = fs.readFileSync(
   path.resolve(__dirname, '../../../../packages/render-core/src/devViewer/scene.ts'),
@@ -87,6 +153,14 @@ assert.match(
 
 const runPartNodeCheck = async (): Promise<void> => {
   const doc = exportProject().document;
+  for (const look of [noon, evening, night]) {
+    const model = await loadModelGlbScene(doc, { glbMeta: { look } });
+    try {
+      assert.deepEqual(model.look, look);
+    } finally {
+      model.dispose();
+    }
+  }
   const partModel = await loadModelGlbScene(doc, {
     showSkeleton: true,
     showTextures: false,
