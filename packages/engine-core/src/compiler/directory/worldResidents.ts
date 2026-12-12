@@ -26,16 +26,24 @@ interface WorldModelImports {
   readonly paths: readonly string[];
 }
 
-const bindPropSource = (
+const bindModelSource = (
   meta: NativeSourceMetadata,
   path: string,
   entryPath: string,
   span: WorldSourceUnit['entryImports'][number]['span'],
   byProp: Map<WorldPropAsset, string>,
+  byArchetype: Map<string, string>,
 ): boolean => {
   if (meta.kind !== 'model') return false;
   let bound = false;
   for (const id of meta.variantIds ?? [meta.id]) {
+    if (ARCHETYPE_IDS.has(id)) {
+      if (byArchetype.has(id)) {
+        return failWorldImport(entryPath, span, 'one model import per archetype', id);
+      }
+      byArchetype.set(id, path);
+      bound = true;
+    }
     const asset = worldPropAssetOfModel(id);
     if (!asset) continue;
     const existing = byProp.get(asset);
@@ -77,23 +85,14 @@ export const resolveWorldModelImports = (
     }
     const meta = inspectNativeSource(source, path);
     paths.add(path);
-    const prop = bindPropSource(meta, path, entryPath, imp.span, byProp);
-    const ids = meta.kind === 'model' ? (meta.variantIds ?? [meta.id]) : [];
-    const life = ids.filter((id) => ARCHETYPE_IDS.has(id));
-    if (!prop && !life.length) {
+    if (!bindModelSource(meta, path, entryPath, imp.span, byProp, byArchetype)) {
       return failWorldImport(
         entryPath,
         imp.span,
-        'model providing a life model or a catalog prop',
+        'model providing a life archetype or a catalog prop',
         imp.path,
         [...ARCHETYPE_IDS],
       );
-    }
-    for (const id of life) {
-      if (byArchetype.has(id)) {
-        return failWorldImport(entryPath, imp.span, 'one model import per archetype', id);
-      }
-      byArchetype.set(id, path);
     }
   }
   return { byProp, byArchetype, paths: [...paths] };
