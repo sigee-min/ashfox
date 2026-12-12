@@ -1,6 +1,11 @@
 import { evaluationBlockAt } from '../meta/blockPhysics';
 import { publishReadonly } from '../../../readonlyBuffer';
-import type { CardinalFacing, IntVec3, StructureOp } from '../../../project/structure/contract';
+import type {
+  CardinalFacing,
+  IntVec3,
+  StructureOp,
+  StructurePaletteEntry,
+} from '../../../project/structure/contract';
 import { minecraftStateError } from '../../../project/structure/state';
 import type {
   StructureFloorMeta,
@@ -24,6 +29,8 @@ import {
   pickWeightedState,
   type EvalState,
   type VoxelWrite,
+  type PaletteResolution,
+  type PreparedPalette,
 } from '../weather/weathering';
 
 export interface JigsawBlockEntity {
@@ -361,7 +368,16 @@ export const resolvePaletteEntry = (
   keyOrState: string,
   ownerPath: string,
   pos: IntVec3 = [0, 0, 0],
-): { readonly state: string; readonly assetAlias: string | null } => {
+): PaletteResolution => {
+  const material = preparePaletteEntry(state, keyOrState, ownerPath);
+  return typeof material === 'function' ? material(pos) : material;
+};
+
+export const preparePaletteEntry = (
+  state: EvalState,
+  keyOrState: string,
+  ownerPath: string,
+): PreparedPalette => {
   if (keyOrState.includes(':')) {
     const error = minecraftStateError(keyOrState);
     if (error !== null) {
@@ -378,6 +394,16 @@ export const resolvePaletteEntry = (
     return failEval(ownerPath, 'structure.unknown-block', `Unknown palette key "${keyOrState}"`);
   }
   state.usedPaletteKeys.get(targetOwner)?.add(keyOrState);
+  if (entry.kind === 'mix') return (pos) => resolveNamedEntry(state, targetOwner, entry, pos);
+  return resolveNamedEntry(state, targetOwner, entry, [0, 0, 0]);
+};
+
+const resolveNamedEntry = (
+  state: EvalState,
+  targetOwner: string,
+  entry: StructurePaletteEntry,
+  pos: IntVec3,
+): PaletteResolution => {
   if (entry.kind === 'block') {
     assertCatalogBlock(targetOwner, entry.state);
     return { state: entry.state, assetAlias: null };

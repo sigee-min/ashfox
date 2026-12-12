@@ -17,13 +17,9 @@ import {
   failEval,
   type EvalState,
   type FrameTransform,
+  type PaletteResolution,
   type VoxelWrite,
 } from '../weather/weathering';
-
-interface PaletteResolution {
-  readonly state: string;
-  readonly assetAlias: string | null;
-}
 
 export interface StructureOpContext {
   readonly state: EvalState;

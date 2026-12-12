@@ -1,3 +1,4 @@
+import { preparePaletteEntry } from './jigsaw';
 import type { StructureOp } from '../../../project/structure/contract';
 import { withBlockFacing } from '../../../project/structure/state';
 import { defineOpHandler, type StructureOpContext, type StructureOpHandler } from './opContext';
@@ -20,8 +21,7 @@ const handleRegionOp = (ctx: StructureOpContext, op: RegionOp): void => {
     ctx.evalVec3(op.from),
     ctx.evalVec3(op.to),
     ctx.frame,
-    ctx.ownerPath,
-    (k, o, p) => ctx.resolvePalette(k, p, o),
+    (key) => preparePaletteEntry(ctx.state, key, ctx.ownerPath),
     ctx.putVoxel,
   );
 };

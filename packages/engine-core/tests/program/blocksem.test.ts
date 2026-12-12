@@ -8,6 +8,8 @@ import {
 } from '../../src/index';
 import {
   applyFrame,
+  CARVED_AIR,
+  pickWeightedState,
   emitRegionOp,
   type FrameTransform,
 } from '../../src/compiler/structure/weather/weathering';
@@ -57,6 +59,70 @@ ${palette}
   }
 }`;
 
+for (const alias of [null, 'opal.ashfox#prop']) {
+  const from: IntVec3 = [0, 0, 0];
+  const to: IntVec3 = [63, 31, 63];
+  const frame: FrameTransform = { offset: from, rotate: 90, mirrorX: true };
+  let resolutions = 0;
+  let writes = 0;
+  emitRegionOp(
+    { op: 'box', from, to, block: 'timber' },
+    from,
+    to,
+    frame,
+    (key) => {
+      assert.equal(key, 'timber');
+      resolutions++;
+      return { state: 'minecraft:oak_log[axis=x]', assetAlias: alias };
+    },
+    (_pos, state, asset) => {
+      assert.equal(state, 'minecraft:oak_log[axis=z]');
+      assert.equal(asset, alias);
+      writes++;
+    },
+  );
+  assert.equal(resolutions, 1);
+  assert.equal(writes, 131072);
+}
+{
+  const from: IntVec3 = [0, 0, 0];
+  const to: IntVec3 = [2, 1, 1];
+  const frame: FrameTransform = { offset: from, rotate: 90, mirrorX: true };
+  let carved = 0;
+  emitRegionOp(
+    { op: 'carve', from, to },
+    from,
+    to,
+    frame,
+    () => assert.fail(),
+    (_pos, state, alias) => {
+      assert.equal(state, CARVED_AIR);
+      assert.equal(alias, null);
+      carved++;
+    },
+  );
+  assert.equal(carved, 12);
+}
+{
+  const { grid } = compileOne(`ashfox 1
+structure mixed {
+  size = (8b, 2b, 2b); seed = 404;
+  palette { wall = mix("minecraft:stone" * 50%, "minecraft:tuff" * 50%); }
+  box { from = (0b, 0b, 0b); to = (7b, 1b, 1b); block = wall; }
+}`);
+  const options = ['minecraft:stone', 'minecraft:tuff'].map((state) => ({ state, weight: 0.5 }));
+  const seen = new Set<string>();
+  for (let i = 0; i < 32; i++) {
+    const expected = pickWeightedState(options, 404, [
+      i % 8,
+      Math.floor(i / 16),
+      Math.floor(i / 8) % 2,
+    ]);
+    assert.equal(grid.states[grid.voxels[i]!], expected);
+    seen.add(expected);
+  }
+  assert.equal(seen.size, 2);
+}
 type Shell = 'frame' | 'walls' | 'hollow';
 
 const shellReference = (kind: Shell, [xMax, yMax, zMax]: IntVec3, frame: FrameTransform) => {
@@ -93,8 +159,7 @@ const checkShell = (kind: Shell, max: IntVec3, frame: FrameTransform) => {
     max,
     min,
     frame,
-    'opal.ashfox',
-    (key, _owner, pos) => {
+    (key) => (pos) => {
       assert.equal(key, 'opal_lattice');
       resolved.push(pos);
       return { state: 'minecraft:stone', assetAlias: key };
@@ -144,8 +209,7 @@ for (const kind of ['frame', 'walls', 'hollow'] as const) {
         from,
         to,
         { offset: from, rotate: 0, mirrorX: false },
-        'opal.ashfox',
-        () => {
+        () => () => {
           if (writes === 3) throw new Error('palette failure');
           return { state: 'minecraft:stone', assetAlias: null };
         },
