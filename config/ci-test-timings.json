@@ -706,6 +706,7 @@
       "apps/cli/tests/integration/worldatlasreal.test.ts": 1828,
       "apps/cli/tests/integration/worldbuild.test.ts": 39000,
       "apps/cli/tests/integration/worldbuild2.test.ts": 39525,
+      "apps/cli/tests/integration/worldidentity.test.ts": 18000,
       "apps/cli/tests/integration/worldparallel.test.ts": 66006,
       "apps/cli/tests/integration/worldparallel2.test.ts": 78000,
       "apps/cli/tests/integration/worldrender.test.ts": 60791,

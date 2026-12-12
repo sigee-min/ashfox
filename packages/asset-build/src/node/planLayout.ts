@@ -3,7 +3,6 @@ import {
   collectEntryClosure,
   declaredFiles,
   elaborateModelVariants,
-  hasSettingsOverride,
   inspectNativeSource,
   joinPackagePath,
   readDirectoryWorkspace,
@@ -11,7 +10,6 @@ import {
   sliceWorkspace,
   validateDirectoryModelGraph,
   type AshfoxSettings,
-  type AshfoxSettingsOverride,
   type DeclaredAssetKind,
   type DirectoryFile,
   type DirectoryWorkspace,
@@ -40,30 +38,18 @@ export const entrySelectorKey = (entry: WorkspaceEntrySelector): string =>
 
 const DEFAULT_SETTINGS_JSON = json(DEFAULT_ASHFOX_SETTINGS);
 
-/** Returns canonical resolved settings when they differ from built-in defaults, else undefined. */
-export const canonicalEffectiveSettings = (
-  ...layers: readonly (AshfoxSettingsOverride | undefined)[]
-): AshfoxSettings | undefined => {
-  if (!layers.some(hasSettingsOverride)) return undefined;
-  const resolved = resolveSettings(...layers);
-  return json(resolved) === DEFAULT_SETTINGS_JSON ? undefined : resolved;
-};
-
-/** Resolves defaults, workspace settings, and external overrides before cache and worker dispatch. */
+// Keep explicit resets when a worker will reapply the workspace layer.
 export const resolveBuildOptions = (
   snapshot: Snapshot,
   options?: NodeBuildOptions,
-): NodeBuildOptions | undefined => {
-  const settings = canonicalEffectiveSettings(snapshot.config.settings, options?.settings);
-  if (!settings) {
-    if (!options || options.settings === undefined) return options;
-    const { settings: _ignored, ...rest } = options;
-    return rest;
-  }
-  return {
-    ...(options ?? {}),
-    settings,
-  };
+): Omit<NodeBuildOptions, 'settings'> & {
+  readonly settings?: AshfoxSettings;
+} => {
+  const { settings, ...rest } = options ?? {};
+  if (!snapshot.config.settings && !settings) return rest;
+  const effective = resolveSettings(snapshot.config.settings, settings);
+  if (!snapshot.config.settings && json(effective) === DEFAULT_SETTINGS_JSON) return rest;
+  return { ...rest, settings: effective };
 };
 
 /**

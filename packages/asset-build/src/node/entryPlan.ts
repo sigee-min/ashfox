@@ -4,6 +4,8 @@ import {
   checkWorkspaceModularity,
   computeDirectoryBuildIdentity,
   readDirectoryWorkspace,
+  resolveSettings,
+  type AshfoxSettings,
   supportsDeliveryFormat,
   validateWorkspaceLayout,
   type DirectoryFile,
@@ -332,12 +334,14 @@ const resolveBuildIdentityCached = (
   config: DirectoryWorkspace,
   files: readonly DirectoryFile[],
   filesDigest: string,
+  world: AshfoxSettings['world'] | undefined,
   cache: DiskCacheContext,
 ): { readonly sourceHash: string; readonly buildKey: string } => {
-  const key = `buildid-${digest(configuration)}-${filesDigest}-${cache.fingerprint}`;
+  const inputs = world ? json([configuration, world]) : configuration;
+  const key = `buildid-${digest(inputs)}-${filesDigest}-${cache.fingerprint}`;
   const hit = readCacheJson(cache, key, cacheJson.buildIdentity);
   if (hit) return hit;
-  const identity = computeDirectoryBuildIdentity(config, files);
+  const identity = computeDirectoryBuildIdentity(config, files, world);
   writeCacheJson(cache, key, identity);
   return identity;
 };
@@ -367,6 +371,7 @@ export const planWorkspaceExecution = (
   snapshot: Snapshot,
   cache: DiskCacheContext,
   sdk: readonly SdkTarget[] = [],
+  settings: AshfoxSettings = resolveSettings(snapshot.config.settings),
 ): WorkspaceExecutionPlan => {
   const config = readDirectoryWorkspace(snapshot.configuration);
   // The sealed snapshot owns the complete import closure, including absent sources.
@@ -403,11 +408,12 @@ export const planWorkspaceExecution = (
   const byEntry = new Map(resolved.planned.map((e) => [entrySelectorKey(e.entry), e]));
   assertPlanExportsAndPacks(config, byEntry);
   const hookSchemas = sdk.length > 0 ? hooks.collectSchemas() : [];
-  const { sourceHash, buildKey } = resolveBuildIdentityCached(
+  const identity = resolveBuildIdentityCached(
     snapshot.configuration,
     config,
     files,
     filesDigest,
+    resolved.planned.some((e) => e.kind === 'world') ? settings.world : undefined,
     cache,
   );
   hooks.commit();
@@ -415,8 +421,7 @@ export const planWorkspaceExecution = (
     ok: true,
     config,
     files,
-    sourceHash,
-    buildKey,
+    ...identity,
     entries: resolved.planned,
     fileHashByPath,
     hookSchemas,
