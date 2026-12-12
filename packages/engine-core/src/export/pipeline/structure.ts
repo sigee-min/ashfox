@@ -8,7 +8,7 @@ import { canonicalTextureBytes } from '../texture';
 import { sealCanonicalBoneFrame, type ProjectDocument, type TextureAsset } from '../../model';
 import { createProjectDocument } from '../../project/create';
 import { canonicalJsonString } from '../../canonicalJson';
-import { sha256ByteDigest, sha256Digest } from '../../provenance/digest';
+import { sha256Digest } from '../../provenance/digest';
 import { ASHFOX_WORKSPACE_COMPILER_FINGERPRINT, type Sha256Digest } from '../../project/workspace';
 import { computeEntryBuildKey } from '../../project/workspace/hash';
 import type { AssetBuildIdentity } from '../../project/asset';
@@ -34,9 +34,7 @@ export const buildStructureGlbBytes = (
   product: StructureProduct,
   options: StructureGltfOptions = {},
 ): Uint8Array => {
-  const { compiled } = buildStructureGltf(product, {
-    includeLods: options.includeLods,
-  });
+  const { compiled } = buildStructureGltf(product, { includeLods: options.includeLods });
   const compressed = compressGltfWithMeshoptSync(compiled);
   return buildGlb(
     withLookExtras(withCameraExtras(compressed.document, options.camera), options.look),
@@ -105,19 +103,23 @@ const exportBakedStructureBundle = async (
     product.playableMeta,
   );
   const finalGltf = await compressGltfWithMeshopt(compiled);
-  const glbBytes = buildGlb(
-    withLookExtras(withCameraExtras(finalGltf.document, camera), look),
-    finalGltf.binary,
+  const content = glbBundleContent(
+    modelPath,
+    {
+      document: withLookExtras(withCameraExtras(finalGltf.document, camera), look),
+      binary: finalGltf.binary,
+    },
+    [metaFile],
   );
   const build = {
     ...identity,
-    productHash: sha256ByteDigest(glbBytes) as Sha256Digest,
+    productHash: content.files[0].digest() as Sha256Digest,
   };
   const bundle = createExportBundle(
     adapted,
     build,
     [],
-    glbBundleContent(modelPath, glbBytes, [metaFile]),
+    content,
     analyzeProjectAnimationCapabilities(adapted, adapted.formatProfile.id),
   );
   assertExportBundleMatchesPreset('glb', bundle);

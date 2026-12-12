@@ -11,7 +11,7 @@ import { EXPORT_BUNDLE_SCHEMA_VERSION } from '../contract';
 import { sha256ByteDigest, sha256Utf8Summary } from '../../provenance/digest';
 import { snapshotExportData } from './dataSnapshot';
 import { parseGlbContainer } from '../targets/gltf/mesh/glb';
-import { takeOwnedPngFile, type MaterializedTextureFile } from '../texture';
+import { takeOwnedFile, type OwnedExportFile } from '../owned';
 
 const lineagePath = 'ashfox-lineage.json';
 const sealedLineages = new WeakMap<object, ExportBundle['lineage']>();
@@ -77,7 +77,7 @@ const embeddedGlbImageDigests = (file: ExportFile | undefined): readonly string[
   }
 };
 
-type ExportContentFile = ExportFile | MaterializedTextureFile;
+type ExportContentFile = ExportFile | OwnedExportFile;
 
 interface ExportBundleContent<File = ExportFile> {
   target: { id: ExportTargetId; version: string };
@@ -111,14 +111,14 @@ const emittedFileLineage = (file: ExportFile) => {
 };
 
 const snapshotExportFile = (file: ExportContentFile, path: string): ExportFile => {
-  if (file.kind === 'owned-png') return takeOwnedPngFile(file);
+  if (file.kind === 'owned-png' || file.kind === 'owned-glb') return takeOwnedFile(file);
   if (file.kind === 'binary')
     return Object.freeze({
       kind: file.kind,
       role: file.role,
       path,
       contentType: file.contentType,
-      data: file.data.slice(),
+      data: new Uint8Array(file.data),
     });
   if (file.kind === 'blob-copy')
     return Object.freeze({
@@ -138,7 +138,7 @@ const snapshotExportFile = (file: ExportContentFile, path: string): ExportFile =
 };
 
 const snapshotContentFiles = (files: readonly ExportContentFile[]): ExportFile[] => {
-  // Keep the validated paths in input order before copying bytes or taking single-use PNGs.
+  // Keep the validated paths in input order before copying bytes or taking single-use encoder outputs.
   const byPath = new Map<string, ExportContentFile>();
   for (const file of files) {
     const path = file.path;
