@@ -161,7 +161,7 @@ const selectedSurfaces = (
       addIssue(
         diagnostics,
         seen,
-        { path: usage.path, span: usage.usage.span },
+        usage,
         'asset.texture.unselected-surface',
         `Geometry selects surface "${usage.surfaceKey}" without an asset surface binding.`,
       );
@@ -209,9 +209,7 @@ const layoutSelectedSurfaces = (
   const entries: LayoutEntry[] = [];
   for (const item of selected) {
     if (diagnostics.length >= MAX_DIAGNOSTICS) break;
-    const surfaceUsages = [...(bySurface.get(item.surface.symbol.key) ?? [])]
-      .sort(compareUsage)
-      .map((entry) => entry.usage);
+    const surfaceUsages = [...(bySurface.get(item.surface.symbol.key) ?? [])].sort(compareUsage);
     const before = diagnostics.length;
     const layout = layoutAssetTexture(
       item.surface,

@@ -34,6 +34,7 @@ const validUsage = (usage: AssetTextureUsage): boolean => {
   if (
     usage === null ||
     typeof usage !== 'object' ||
+    typeof usage.path !== 'string' ||
     typeof usage.chart !== 'string' ||
     usage.span === undefined ||
     usage.shape === null ||
@@ -66,7 +67,8 @@ const validateUsages = (
       );
       valid = false;
     } else if (!known.has(usage.chart)) {
-      report.report(
+      report.issue(
+        usage.path,
         usage.span,
         'asset.texture.unknown-chart',
         'Texture geometry usage names a chart outside the surface contract.',

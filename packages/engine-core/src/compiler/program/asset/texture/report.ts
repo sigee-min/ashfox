@@ -22,15 +22,21 @@ export const createTextureReporter = (
   owner: SourceSpan,
   issue: AssetTextureIssue,
 ): TextureReporter => {
-  const result = { path, owner, issue, bad: false, sinkFailed: false } as TextureReporter;
-  result.report = (span, code, message, hint): void => {
-    result.bad = true;
-    try {
-      issue(path, span, code, message, hint);
-    } catch (error) {
-      result.sinkFailed = true;
-      throw error;
-    }
+  const result: TextureReporter = {
+    path,
+    owner,
+    bad: false,
+    sinkFailed: false,
+    report: (span, code, message, hint) => result.issue(path, span, code, message, hint),
+    issue: (sourcePath, span, code, message, hint) => {
+      result.bad = true;
+      try {
+        issue(sourcePath, span, code, message, hint);
+      } catch (error) {
+        result.sinkFailed = true;
+        throw error;
+      }
+    },
   };
   return result;
 };
