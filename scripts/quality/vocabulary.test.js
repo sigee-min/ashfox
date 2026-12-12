@@ -55,6 +55,13 @@ try {
     asset.tags.includes('x');
     other.includes('x');
     const dynamic = \`std/\${key}\`;
+    asset.id["includes"]("x");
+    /x/["test"](asset.role);
+    value.match("^gargoyle_lamp$");
+    value.search("^gargoyle_lamp$");
+    value["matchAll"]("^chair$");
+    value["includes"]("^chair$");
+    value[method]("^chair$");
   `,
   );
   const errors = check(root, baseline, false);
@@ -64,15 +71,20 @@ try {
       '2: rule 1 gargoyle_lamp',
       '3: rule 1 gargoyle_lamp',
       '4: rule 1 gargoyle_lamp',
+      '18: rule 1 gargoyle_lamp',
+      '19: rule 1 gargoyle_lamp',
       '3: rule 1 chair',
       '5: rule 1 chair',
+      '20: rule 1 chair',
       '5: rule 1 desk',
       '6: rule 2 std/core/look/presets',
       '7: rule 3 includes',
       '13: rule 3 includes',
+      '16: rule 3 includes',
       '8: rule 3 startsWith',
       '9: rule 3 endsWith',
       '10: rule 3 test',
+      '17: rule 3 test',
       '11: rule 3 RegExp',
       '12: rule 3 exec',
       '15: rule 2 std/',

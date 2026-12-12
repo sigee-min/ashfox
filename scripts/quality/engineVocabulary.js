@@ -73,6 +73,15 @@ function vocabulary(root) {
   return names;
 }
 
+const REGEX_METHODS = new Set(['match', 'matchAll', 'search']);
+
+function staticMethod(callee) {
+  if (ts.isPropertyAccessExpression(callee))
+    return { receiver: callee.expression, method: callee.name.text };
+  if (ts.isElementAccessExpression(callee) && ts.isStringLiteralLike(callee.argumentExpression))
+    return { receiver: callee.expression, method: callee.argumentExpression.text };
+}
+
 function identity(expr) {
   if (!expr) return false;
   if (ts.isPropertyAccessExpression(expr)) return identity(expr.name);
@@ -82,8 +91,7 @@ function identity(expr) {
         /^(id|name|role|tags?)$/u.test(expr.argumentExpression.text)) ||
       identity(expr.expression)
     );
-  if (ts.isCallExpression(expr) && ts.isPropertyAccessExpression(expr.expression))
-    return identity(expr.expression.expression);
+  if (ts.isCallExpression(expr)) return identity(staticMethod(expr.expression)?.receiver);
   if (ts.isParenthesizedExpression(expr) || ts.isNonNullExpression(expr) || ts.isAsExpression(expr))
     return identity(expr.expression);
   if (!ts.isIdentifier(expr)) return false;
@@ -95,12 +103,12 @@ function inspection(node) {
   const callee = node.expression;
   const arg = node.arguments?.[0];
   if (ts.isIdentifier(callee) && callee.text === 'RegExp' && identity(arg)) return 'RegExp';
-  if (!ts.isPropertyAccessExpression(callee)) return;
-  const method = callee.name.text;
-  if (['test', 'exec'].includes(method) && identity(arg)) return method;
-  if (method === 'includes' && identity(arg)) return method;
-  if (!identity(callee.expression)) return;
-  if (['includes', 'startsWith', 'endsWith', 'match', 'matchAll', 'search'].includes(method))
+  const access = staticMethod(callee);
+  if (!access) return;
+  const { method, receiver } = access;
+  if (['test', 'exec', 'includes'].includes(method) && identity(arg)) return method;
+  if (!identity(receiver)) return;
+  if (REGEX_METHODS.has(method) || ['includes', 'startsWith', 'endsWith'].includes(method))
     return method;
   if (['replace', 'replaceAll', 'split'].includes(method) && arg && !ts.isStringLiteralLike(arg))
     return method;
@@ -113,11 +121,10 @@ function patternTokens(text, check) {
 function regexArgument(node) {
   const parent = node.parent;
   if (!ts.isNewExpression(parent) && !ts.isCallExpression(parent)) return false;
-  return (
-    parent.arguments?.[0] === node &&
-    ts.isIdentifier(parent.expression) &&
-    parent.expression.text === 'RegExp'
-  );
+  if (parent.arguments?.[0] !== node) return false;
+  const callee = parent.expression;
+  if (ts.isIdentifier(callee)) return callee.text === 'RegExp';
+  return ts.isCallExpression(parent) && REGEX_METHODS.has(staticMethod(callee)?.method);
 }
 
 function isKey(node) {
