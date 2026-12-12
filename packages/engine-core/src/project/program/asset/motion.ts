@@ -1,3 +1,4 @@
+import { WAVE_KINDS } from '../../../animation/contract';
 import type { SourceSpan } from '../../source/contract';
 import type { ProgramExpr } from '../syntax/contract';
 import type {
@@ -127,7 +128,6 @@ const readTrack = (reader: AssetReader): AssetTrackDecl => {
 
 const readWaveArgs = (reader: AssetReader): AssetWaveArgDecl[] => {
   const args: AssetWaveArgDecl[] = [];
-  if (!reader.match('(')) return args;
   if (!reader.check(')')) {
     do {
       if (reader.assignment()) {
@@ -143,6 +143,20 @@ const readWaveArgs = (reader: AssetReader): AssetWaveArgDecl[] => {
   }
   reader.expect(')', 'Expected ) to close wave arguments.');
   return args;
+};
+
+const invalidWaveCall = (reader: AssetReader, start: SourceSpan): never => {
+  let end = start;
+  while (!reader.end() && !reader.check(';') && !reader.check('}')) {
+    end = reader.take().span;
+  }
+  reader.failSpan(
+    'asset.invalid-property',
+    `Expected a wave call to one of ${WAVE_KINDS.join(', ')}.`,
+    join(start, end),
+    docsHint('animation'),
+  );
+  return reader.abort();
 };
 
 const readWaveBinding = (reader: AssetReader): AssetWaveBindingDecl => {
@@ -165,43 +179,23 @@ const readWaveBinding = (reader: AssetReader): AssetWaveBindingDecl => {
   }
   reader.expect('=', 'Expected = in wave declaration.');
   const first = reader.current();
-  let waveKind: string | null = null;
-  let args: AssetWaveArgDecl[] = [];
-  let scale: ProgramExpr | null = null;
-  let expression: ProgramExpr | null = null;
-  let endSpan = first.span;
-  if (first.kind === 'identifier') {
-    const kindTok = reader.take();
-    if (reader.check('(')) {
-      waveKind = kindTok.value;
-      args = readWaveArgs(reader);
-      endSpan = reader.prevSpan();
-      if (reader.match('*')) {
-        scale = reader.expression();
-        endSpan = scale.span;
-      }
-    } else {
-      reader.fail(
-        'asset.invalid-property',
-        `Wave expression "${kindTok.value}" requires (...).`,
-        kindTok,
-        docsHint('animation'),
-      );
-    }
-  } else {
-    expression = reader.expression();
-    endSpan = expression.span;
+  if (first.kind !== 'identifier' || !isOneOf(WAVE_KINDS, first.value)) {
+    return invalidWaveCall(reader, first.span);
   }
+  reader.take();
+  if (!reader.match('(')) return invalidWaveCall(reader, first.span);
+  const args = readWaveArgs(reader);
+  const scale = reader.match('*') ? reader.expression() : null;
+  const endSpan = scale?.span ?? reader.prevSpan();
   reader.finish();
   return Object.freeze({
     kind: 'wave-binding',
     target,
     property,
     axis,
-    waveKind,
+    waveKind: first.value,
     args: Object.freeze(args),
     scale,
-    expression,
     span: join(start.span, endSpan),
   });
 };

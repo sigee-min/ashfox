@@ -55,6 +55,8 @@ Ashfox는 **`+X` 오른쪽**, **`+Y` 위**, **`-Z` 북쪽(앞)**(`+Z` 뒤)의 �
 
 {{source-code:3}}
 
+`wave`를 정의하려면 `breath(...)`, `flap(...)`, `simplex(...)` 중 하나를 호출해야 합니다. 호출 결과에 배율을 나타내는 식을 곱할 수 있습니다. 숫자나 산술식만으로는 파동을 정의할 수 없습니다.
+
 `ik <limb>`는 리그의 `ik_limb` 하나를 IK 계산에 참여시킵니다. `foot_lock` 구간은 `0s..duration` 안의 클립 초 단위이며, 구간 밖에서는 작성한 다리 회전을 그대로 유지합니다. `layer`는 `mode = base | override | additive;`, `weight`(`0..1`), `mask = [관절, ...]`(리그 관절), `mirror = antiphase | sync;`만 받으며, `base`와 `override` 레이어는 자신이 애니메이션하는 관절 채널만 대체합니다. `gait` 레이어는 `pelvis`, `torso`, `thigh_l`, `shin_l`, `thigh_r`, `shin_r`, `arm_l`, `arm_r`로 역할을 리그 관절에 연결하고(`= none`이면 끔), `foot_l` / `foot_r`로 발을 리그 `ik_limb`에 연결합니다. 큐 시간은 클립 안에 있어야 하고 `시작..끝` 범위는 순서대로여야 합니다. 이름 있는 `pose` / `at <t> pose <name>` 키, 표정 스왑 `expression <slot> { at 0.00s = neutral; at 1.45s..1.58s = blink; }` (`expression_slot`과 결합해 추가 드로우 콜 없이 베이크), 전투 타이밍 연산(`squash`, `smear`, `hitstop`, `recoil`), 그리고 `gltf.animations[i].extras.ashfoxCues`로 출력되는 타임라인 `cue`(`sound`, `vfx`, `event`)를 활용할 수 있습니다. Bedrock과 GeckoLib 출력은 `sound`와 `vfx` 큐를 `sound_effects`와 `particle_effects`로 내보내며, `event` 큐와 담을 수 없는 큐 앵커는 출력 조정으로 보고합니다.
 
 한 모션에서 같은 슬롯의 모든 `at` 항목은 하나의 `expression` 블록에 작성하세요. 시간 범위가 겹치지 않아도 같은 슬롯의 블록을 두 번 선언하면 컴파일에 실패합니다.
@@ -65,10 +67,10 @@ Ashfox는 **`+X` 오른쪽**, **`+Y` 위**, **`-Z` 북쪽(앞)**(`+Z` 뒤)의 �
 
 허용되는 반복값 세 가지 중 선택합니다.
 
-| 원본 값 | 재생 동작 |
-| --- | --- |
-| `once` | 길이 끝까지 재생 후 정지 |
-| `loop` | 처음으로 돌아가 반복 |
+| 원본 값              | 재생 동작                       |
+| -------------------- | ------------------------------- |
+| `once`               | 길이 끝까지 재생 후 정지        |
+| `loop`               | 처음으로 돌아가 반복            |
 | `hold_on_last_frame` | 끝까지 재생 후 마지막 포즈 유지 |
 
 첫·마지막 키를 의도적으로 정하세요. 반복 idle은 시작·끝 포즈를 맞추면 연결이 자연스럽습니다.
@@ -89,14 +91,14 @@ Ashfox는 **`+X` 오른쪽**, **`+Y` 위**, **`-Z` 북쪽(앞)**(`+Z` 뒤)의 �
 
 검증된 Griffin 예제는 `animation` 모듈에서 여섯 이름을 export합니다. 일반 소스 선언이므로 할당 시 모듈 별칭과 함께 사용하세요.
 
-| 클립 | 동작 | 길이 |
-| --- | --- | ---: |
-| `idle` | 부드러운 대기 | `3s` |
-| `look_around` | 고개를 돌려 양쪽 관찰 | `4s` |
-| `wing_display` | 날개를 들어 포즈 유지 | `3.6s` |
-| `wing_flap` | 양쪽 날개를 빠르게 퍼덕임 | `1.6s` |
-| `greeting` | 고개 끄덕임과 꼬리 흔들기 | `3s` |
-| `alert` | 자극에 반응해 방향 전환 | `2.4s` |
+| 클립           | 동작                      |   길이 |
+| -------------- | ------------------------- | -----: |
+| `idle`         | 부드러운 대기             |   `3s` |
+| `look_around`  | 고개를 돌려 양쪽 관찰     |   `4s` |
+| `wing_display` | 날개를 들어 포즈 유지     | `3.6s` |
+| `wing_flap`    | 양쪽 날개를 빠르게 퍼덕임 | `1.6s` |
+| `greeting`     | 고개 끄덕임과 꼬리 흔들기 |   `3s` |
+| `alert`        | 자극에 반응해 방향 전환   | `2.4s` |
 
 `showcase/assets/models/griffin_boss.ashfox`, `showcase/assets/models/goblin_raider.ashfox`, 그리고 내장 표준 라이브러리 모듈(`ashfox library std list model/rig`, `ashfox library std list model/motion`)을 참고하세요. 완전한 번들은 [쇼케이스 프로젝트](/downloads/showcase.zip)에 있습니다.
 

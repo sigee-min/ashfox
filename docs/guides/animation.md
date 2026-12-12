@@ -149,6 +149,10 @@ export motion stride for CreatureRig {
 }
 ```
 
+A `wave` requires a `breath(...)`, `flap(...)`, or `simplex(...)` call. You can
+multiply the call by a scale expression. A number or arithmetic expression
+alone cannot define a wave.
+
 `ik <limb>` opts one rig `ik_limb` into the solve: `foot_lock` windows are clip
 seconds inside `0s..duration`, and outside them the authored leg rotation is
 kept. A `layer` takes only `mode = base | override | additive;`, `weight`
@@ -179,10 +183,10 @@ or emitting an invalid time accessor.
 
 Choose one of the three accepted loop values:
 
-| Source value | Playback behavior |
-| --- | --- |
-| `once` | play through the duration and stop |
-| `loop` | wrap back to the beginning and repeat |
+| Source value         | Playback behavior                                 |
+| -------------------- | ------------------------------------------------- |
+| `once`               | play through the duration and stop                |
+| `loop`               | wrap back to the beginning and repeat             |
 | `hold_on_last_frame` | play through the duration and hold the final pose |
 
 Keep the first and last keys intentional: for a looping idle, matching the opening and
@@ -226,14 +230,14 @@ The checked Griffin example exports these six motion names from its
 `animation` module. They are ordinary source declarations, so copy the names
 with the module alias when assigning them:
 
-| Clip | Movement | Duration |
-| --- | --- | ---: |
-| `idle` | Gentle resting movement | `3s` |
-| `look_around` | Turn the head to inspect both sides | `4s` |
-| `wing_display` | Raise the wings and hold the pose | `3.6s` |
-| `wing_flap` | Quick paired wing beats | `1.6s` |
-| `greeting` | Nod the head and wag the tail | `3s` |
-| `alert` | React and turn toward a disturbance | `2.4s` |
+| Clip           | Movement                            | Duration |
+| -------------- | ----------------------------------- | -------: |
+| `idle`         | Gentle resting movement             |     `3s` |
+| `look_around`  | Turn the head to inspect both sides |     `4s` |
+| `wing_display` | Raise the wings and hold the pose   |   `3.6s` |
+| `wing_flap`    | Quick paired wing beats             |   `1.6s` |
+| `greeting`     | Nod the head and wag the tail       |     `3s` |
+| `alert`        | React and turn toward a disturbance |   `2.4s` |
 
 Inspect `showcase/assets/models/griffin_boss.ashfox`, `showcase/assets/models/goblin_raider.ashfox`,
 and the built-in standard-library modules (`ashfox library std list model/rig` and `ashfox library std list model/motion`).
