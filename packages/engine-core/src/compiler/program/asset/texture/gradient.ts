@@ -18,20 +18,22 @@ import { readBoundedRatio } from './ratio';
 import { propertyIssue, type TextureReporter } from './report';
 
 type PatternStatement = Extract<ProgramTextureChart['statements'][number], { kind: 'pattern' }>;
-type GradientAxis = 'u' | 'v' | 'x' | 'y' | 'z';
-type GradientSpace = 'local' | 'model';
+const AXES = ['u', 'v', 'x', 'y', 'z'] as const;
+const SPACES = ['local', 'model'] as const;
+type GradientAxis = (typeof AXES)[number];
+type GradientSpace = (typeof SPACES)[number];
 
-const AXES = new Set<GradientAxis>(['u', 'v', 'x', 'y', 'z']);
-
-const readNameOption = (
-  entry: ProgramProperty | undefined,
-  allowed: ReadonlySet<string>,
-  fallback: string | null,
+const readNameOption = <T extends string>(
+  entry: ProgramProperty,
+  allowed: readonly T[],
   report: TextureReporter,
   message: string,
-): string | null => {
-  if (entry === undefined) return fallback;
-  if (entry.value.kind === 'name' && allowed.has(entry.value.value)) return entry.value.value;
+): T | null => {
+  const value = entry.value;
+  if (value.kind === 'name') {
+    const option = allowed.find((name) => name === value.value);
+    if (option !== undefined) return option;
+  }
   report.report(entry.value.span, 'asset.texture.invalid-pattern', message);
   return null;
 };
@@ -168,33 +170,26 @@ const readGradientSpec = (
   );
   if (entries === null) return null;
   const toProp = entries.get('to');
-  const axis = readNameOption(
-    entries.get('axis'),
-    AXES,
-    null,
-    report,
-    'Gradient axis must be u, v, x, y, or z.',
-  );
-  const space = readNameOption(
-    entries.get('space'),
-    new Set(['local', 'model']),
-    'local',
-    report,
-    'Gradient space must be local or model.',
-  );
-  const soft = readBoundedRatio(entries.get('soft'), 0.25, 'Gradient soft', context, report);
-  if (toProp === undefined || axis === null || space === null || soft === null) {
-    if (toProp === undefined)
-      report.report(
-        statement.span,
-        'asset.texture.missing-property',
-        'Gradient pattern requires to and axis properties.',
-      );
+  const axisProp = entries.get('axis');
+  if (toProp === undefined || axisProp === undefined) {
+    report.report(
+      statement.span,
+      'asset.texture.missing-property',
+      'Gradient pattern requires to and axis properties.',
+    );
     return null;
   }
+  const axis = readNameOption(axisProp, AXES, report, 'Gradient axis must be u, v, x, y, or z.');
+  const spaceProp = entries.get('space');
+  const space =
+    spaceProp === undefined
+      ? 'local'
+      : readNameOption(spaceProp, SPACES, report, 'Gradient space must be local or model.');
+  const soft = readBoundedRatio(entries.get('soft'), 0.25, 'Gradient soft', context, report);
+  if (axis === null || space === null || soft === null) return null;
   const roles = resolveRoleIds(grid, entries.get('from'), toProp, prepared, report);
   if (roles === null) return null;
-  return { ...roles, axis: axis as GradientAxis, space: space as GradientSpace, soft };
+  return { ...roles, axis, space, soft };
 };
 
 /** Apply ordered-dithered gradient transitions along face or 3D axes. */
