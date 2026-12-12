@@ -74,14 +74,27 @@ const readTraceUnits = (traceDir) => {
   );
 };
 
+const collectExportReads = (rec) => {
+  const reads = new Map();
+  for (const [file, name] of rec.reads) {
+    if (!reads.has(file)) reads.set(file, new Set());
+    reads.get(file).add(name);
+  }
+  // An enumeration makes every loaded module a possible source of reads.
+  if (rec.namespaceReads.length) {
+    for (const file of [...rec.namespaceReads, ...rec.loaded]) {
+      if (!reads.has(file)) reads.set(file, new Set(['*']));
+    }
+  }
+  return reads;
+};
+
 const buildUnitTraceIndex = (trace, root) => {
   const index = new Map();
   for (const [unitId, rec] of Object.entries(trace.units)) {
-    const readModules = new Set([...rec.reads.map(([mod]) => mod), ...rec.namespaceReads]);
-    // A namespace enumeration cannot identify the defining modules of its exports.
-    if (rec.namespaceReads.length) rec.loaded.forEach((file) => readModules.add(file));
+    const reads = collectExportReads(rec);
     const loadedSet = new Set(rec.loaded.map((file) => path.resolve(root, file)));
-    index.set(unitId, { entry: path.resolve(root, unitId), readModules, loadedSet });
+    index.set(unitId, { entry: path.resolve(root, unitId), reads, loadedSet });
   }
   return index;
 };
@@ -96,10 +109,10 @@ const validateSourceFiles = (root, closureIndex, unitObjects, traceIndex) => {
     const selection = selectTestUnits(unitObjects, [file], {}, closureIndex);
     const selected = new Set(selection.selectedUnits.map((u) => u.id));
     const effects = closureIndex.affectedEffects([file]);
-    for (const [unitId, { entry, readModules, loadedSet }] of traceIndex) {
+    for (const [unitId, { entry, reads, loadedSet }] of traceIndex) {
       if (selected.has(unitId)) continue;
-      if (readModules.has(file)) {
-        exportReadViolations.push({ file, unit: unitId });
+      for (const name of reads.get(file) ?? []) {
+        exportReadViolations.push({ file, unit: unitId, export: name });
       }
       const effect = findAffectedEffect(effects, entry, loadedSet);
       if (effect) {
@@ -287,6 +300,12 @@ const main = () => {
       `exportReadViolations=${validation.exportReadViolations.length} ` +
       `effectfulLoadViolations=${validation.effectfulLoadViolations.length} ok=${validation.ok}`,
   );
+  for (const violation of validation.exportReadViolations)
+    console.error('Export read violation', JSON.stringify(violation));
+  for (const violation of validation.effectfulLoadViolations)
+    console.error('Effectful load violation', JSON.stringify(violation));
+  for (const unit of validation.descendantFallbackViolations)
+    console.error('Descendant fallback violation', unit);
   if (!validation.ok) process.exitCode = 1;
 };
 

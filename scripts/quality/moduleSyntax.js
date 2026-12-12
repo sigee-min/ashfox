@@ -90,7 +90,7 @@ const addImport = (stmt, resolve, info) => {
   const bindings = clause?.namedBindings;
   if (!clause || (bindings && ts.isNamespaceImport(bindings))) {
     info.imports.push({ target, names: null, sideEffect: !clause });
-    if (bindings && ts.isNamespaceImport(bindings)) info.namespaceNames.add(bindings.name.text);
+    if (bindings && ts.isNamespaceImport(bindings)) info.opaqueReads = true;
     return;
   }
   const names = new Set(clause.name ? ['default'] : []);
@@ -199,18 +199,16 @@ const addDynamicLoads = (sf, resolve, info, resolveDynamic) => {
     ts.forEachChild(node, visit);
   };
   visit(sf);
-  info.opaqueReads = enumeratesNamespace(
-    info.namespaceNames,
-    namespaceCalls,
-    declarations,
-    enumerations,
-  );
+  // CommonJS interop may enumerate a namespace on import, even for a
+  // property access. Cover the entire eager load set in that case.
+  info.opaqueReads ||= enumeratesNamespace(namespaceCalls, declarations, enumerations);
 };
 
 // Track only namespace-valued bindings and simple local factories, not symbol
 // usage. Unrelated Object.keys(data) must not widen a test's module closure.
-const enumeratesNamespace = (names, calls, declarations, enumerations) => {
-  if (!enumerations.length || (!names.size && !calls.size)) return false;
+const enumeratesNamespace = (calls, declarations, enumerations) => {
+  if (!enumerations.length || !calls.size) return false;
+  const names = new Set();
   const factories = new Set();
   const value = (raw) => {
     const expr = unwrap(raw);
@@ -250,7 +248,6 @@ const analyzeModule = (file, source, resolve, resolveDynamic) => {
     stars: [],
     local: new Set(),
     mixed: false,
-    namespaceNames: new Set(),
     opaqueReads: false,
     unknown: sf.parseDiagnostics.length > 0,
     effectful: moduleHasEffects(sf),
@@ -270,7 +267,7 @@ const analyzeModule = (file, source, resolve, resolveDynamic) => {
         const target = resolve(ref.expression.text);
         if (target) {
           info.imports.push({ target, names: null });
-          info.namespaceNames.add(stmt.name.text);
+          info.opaqueReads = true;
         }
       } else info.mixed = true;
     } else if (!ts.isEmptyStatement(stmt)) info.mixed = true;

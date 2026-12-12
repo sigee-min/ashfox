@@ -8,8 +8,9 @@ const workerThreads = require('node:worker_threads');
 
 const OWN_NAMES_KEY = Symbol.for('ashfox.ciRuntimeTrace.ownNames');
 const originalOwnNames = Object.getOwnPropertyNames;
+// Mixed barrels emit __export between __hasOwnProp and __copyProps.
 const cjsCopyHelper =
-  /^(var __defProp\d* = Object\.defineProperty;\nvar __getOwnPropDesc\d* = Object\.getOwnPropertyDescriptor;\nvar __getOwnPropNames\d* = )Object\.getOwnPropertyNames(?=;\nvar __hasOwnProp\d* = Object\.prototype\.hasOwnProperty;\nvar __copyProps\d* = )/m;
+  /^(var __defProp\d* = Object\.defineProperty;\nvar __getOwnPropDesc\d* = Object\.getOwnPropertyDescriptor;\nvar __getOwnPropNames\d* = )Object\.getOwnPropertyNames(?=;\nvar __hasOwnProp\d* = Object\.prototype\.hasOwnProperty;\nvar __(?:copyProps|export)\d* = )/m;
 
 const watchDescendantLaunches = (onLaunch) => {
   const watchCall = (owner, name) => {

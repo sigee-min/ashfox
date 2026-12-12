@@ -129,7 +129,15 @@ const runPreloadFixture = (name, source) => {
   write(descendantModule, 'exports.color = true;');
   write(
     'packages/engine-core/src/barrel.ts',
-    transformSync("export * from './textures/colorSpace.ts';", { format: 'cjs' }).code,
+    transformSync("export * from './textures/colorSpace.ts';", {
+      format: 'cjs',
+    }).code,
+  );
+  write(
+    'packages/engine-core/src/mixed.ts',
+    transformSync("export * from './textures/colorSpace.ts'; export const local = 1;", {
+      format: 'cjs',
+    }).code,
   );
   const fixture = `
     const { createRequire } = require('node:module');
@@ -259,20 +267,28 @@ const testEffectAndReadValidation = () => {
   assert.equal(validate(record).ok, true, 'ignore the test entry and unread eager modules');
   const missingRead = validate({
     ...record,
-    reads: [...record.reads, [descendantModule, 'color']],
+    reads: [...record.reads, [descendantModule, 'color'], [descendantModule, 'shade']],
   });
   assert.equal(missingRead.ok, false);
-  assert.deepEqual(missingRead.exportReadViolations, [{ file: descendantModule, unit: math }]);
+  assert.deepEqual(missingRead.exportReadViolations, [
+    { file: descendantModule, unit: math, export: 'color' },
+    { file: descendantModule, unit: math, export: 'shade' },
+  ]);
   const missingNamespaceLeaf = validate({ ...record, namespaceReads: [barrel] });
   assert.equal(missingNamespaceLeaf.ok, false);
   assert.deepEqual(missingNamespaceLeaf.exportReadViolations, [
-    { file: descendantModule, unit: math },
+    { file: descendantModule, unit: math, export: '*' },
   ]);
   const missingEffect = validate({ ...record, loaded: [...record.loaded, helper] });
   assert.equal(missingEffect.ok, false);
   assert.deepEqual(missingEffect.effectfulLoadViolations, [
     { file: descendantModule, effectfulModule: helper, unit: math },
   ]);
+  write(
+    math,
+    "import { leaf } from '../../src'; import * as ns from '../../src/leaf'; console.log(ns, leaf);",
+  );
+  assert.equal(validate({ ...record, namespaceReads: [leaf] }).ok, true);
 };
 
 const testNativeTraceEnvironment = () => {
@@ -325,6 +341,18 @@ try {
   assert.ok(barrel.loaded.includes(descendantModule));
   assert.ok(!barrel.loaded.includes('scripts/quality/ciRuntimeTracePreload.cjs'));
   assert.deepEqual(barrel.namespaceReads, [], 'CommonJS export wiring does not read the namespace');
+
+  const mixed = runPreloadFixture(
+    'mixed',
+    "require(target.replace('textures/colorSpace', 'mixed'));",
+  );
+  assert.ok(mixed.loaded.includes(descendantModule));
+  assert.deepEqual(mixed.namespaceReads, []);
+  const explicit = runPreloadFixture(
+    'explicit',
+    "Object.getOwnPropertyNames(require(target.replace('textures/colorSpace', 'mixed')));",
+  );
+  assert.deepEqual(explicit.namespaceReads, ['packages/engine-core/src/mixed.ts']);
 
   const code = `
     const code = 'require(' + JSON.stringify(target) + ');';
