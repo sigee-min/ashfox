@@ -5,6 +5,8 @@ import {
   parseStructureSource,
   type StructureSourceUnit,
 } from '../../src/index';
+import { emitHipPyramid } from '../../src/compiler/structure/ops/octagon';
+import type { IntVec3 } from '../../src/project/structure/contract';
 import { stairBoxes } from '../../src/compiler/structure/mesh/subvoxel';
 import { assertGlbWindingMatchesNormals } from '../support/winding';
 import { testStructureSource } from '../support/structuresource';
@@ -309,10 +311,56 @@ structure translated_prefab {
   );
 };
 
+const testHipRidgeSpans = (): void => {
+  const ridge = 'minecraft:stone';
+  const stair = 'minecraft:oak_stairs';
+  const check = (width: number, depth: number, crest: IntVec3[], maxY = 2): void => {
+    const cells: IntVec3[] = [];
+    const writes: IntVec3[] = [];
+    const ridges: IntVec3[] = [];
+    emitHipPyramid(
+      'standard',
+      stair,
+      ridge,
+      [0, 0, 0],
+      [width - 1, maxY, depth - 1],
+      (x, y, z, state) => {
+        writes.push([x, y, z]);
+        if (state === ridge) ridges.push([x, y, z]);
+        else assert.ok(state.startsWith(stair));
+      },
+      (state) => ({ state, assetAlias: null }),
+      'hip.ashfox',
+      cells,
+    );
+    assert.deepEqual(cells, writes);
+    const backing = crest.map(([x, y, z]) => [x, y - 1, z]);
+    assert.deepEqual(ridges, [...backing, ...crest], `${width}x${depth} ridge and backing`);
+    assert.deepEqual(
+      writes.filter(([, y]) => y === 2),
+      crest,
+    );
+  };
+  check(7, 5, [
+    [2, 2, 2],
+    [3, 2, 2],
+    [4, 2, 2],
+  ]);
+  check(5, 7, [
+    [2, 2, 2],
+    [2, 2, 3],
+    [2, 2, 4],
+  ]);
+  check(5, 5, [[2, 2, 2]]);
+  check(4, 7, []);
+  check(5, 7, [], 1);
+};
+
 const main = async (): Promise<void> => {
   testStairBoxesNoDegenerateAndWatertight();
   await testIntersectingValleysAndRakeSoffits();
   testHipOuterCornersRemainIntact();
+  testHipRidgeSpans();
   testTrimDoesNotPolluteValley();
   testNarrowDormerAndQuartzBacking();
   testShallowBottomRakeAndParallelOuterCorner();
