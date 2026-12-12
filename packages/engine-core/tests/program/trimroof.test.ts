@@ -19,10 +19,10 @@ import { tileSemantics } from '../../src/compiler/structure/tiles/tileSemantics'
 import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/atlas';
 import { synthesizeProceduralStructureTile } from '../../src/textures/procedural/structure';
 import {
-  createTrimProfileResolver,
   inferArchFromGridStates,
   resolveTrimProfile,
 } from '../../src/compiler/structure/trim/trimProfile';
+import { assertPublicTrimProfile } from '../support/trimregistry';
 import { testStructureSource } from '../support/structuresource';
 
 const validator = require('gltf-validator');
@@ -32,19 +32,6 @@ const relPosix = (_owner: string, spec: string): string => spec;
 const compileOne = (src: string, file = 'test.ashfox') => {
   const units = new Map<string, StructureSourceUnit>([[file, parseStructureSource(src, file)]]);
   return compileStructureUnits(file, units, {}, relPosix);
-};
-
-const atlasTileIds = (
-  textures: Readonly<
-    Record<
-      string,
-      { readonly raster?: { readonly canvasDetails: readonly { readonly id: string }[] } }
-    >
-  >,
-  layer: 'opaque' | 'emissive' | 'cutout',
-): readonly string[] => {
-  const tex = textures[`struct_atlas_${layer}`];
-  return (tex?.raster?.canvasDetails ?? []).map((d) => d.id);
 };
 
 const testTrimProfilesAcrossGenres = (): void => {
@@ -178,17 +165,6 @@ const testCrownBoards = (base: ReturnType<typeof compileOne>['grid']): void => {
     descriptors: states.map(describeBlockState),
     parsedStates: states.map(cacheBlockState),
   };
-  const baseProfile = resolveTrimProfile('medieval');
-  const resolveCustom = createTrimProfileResolver({
-    harbor: {
-      ...baseProfile,
-      slots: {
-        ...baseProfile.slots,
-        crown: { ...baseProfile.slots.crown, eaveStyle: 'sleek_fascia', eaveTile: 'harbor_copper' },
-      },
-    },
-  });
-  assertCrownBoards(ctx, resolveCustom('harbor'), 'harbor_copper', 2.2, 2.8);
   for (const [arch, preset, depth, height] of [
     ['medieval', 'dark_oak_planks', 1.8, 2],
     ['gothic', 'deepslate_tiles', 2, 2.5],
@@ -439,6 +415,7 @@ const testArchitecturalPbrClasses = (): void => {
 
 const main = async (): Promise<void> => {
   testTrimProfilesAcrossGenres();
+  assertPublicTrimProfile();
   testDnaTrimEmissionInCompiledStructures();
   await testNonMedievalRoofSilhouettes();
   testArchitecturalPbrClasses();

@@ -54,6 +54,13 @@ export {
 export { evaluateStructureQuality } from '../audit/structure/evaluate';
 export type { StructureAuditReport } from '../compiler/structure/contract';
 export {
+  TrimProfileRegistry,
+  resolveStructureTrimProfile,
+  resolveTrimProfile,
+  type TrimProfile,
+  type StructureTrimOptions,
+} from '../compiler/structure/trim/trimProfile';
+export {
   buildStructureBakedMesh,
   collectStructureCutBands,
   decodeStructureNbt,

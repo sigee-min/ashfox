@@ -1,5 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { parseHexBytes } from '../../../textures/colorSpace';
+import { isKnownTile } from '../tiles/tileSemantics';
 import type { BlockRenderLayer } from '../tiles/blocks';
 import type { StructureGrid } from '../contract';
 import { type FacadeCraftSlots, type TrimArchKind } from './trimSlotPresets';
@@ -8,7 +9,7 @@ import { SLOTS_BY_ARCH, applySlotOverrides } from './trimSlots';
 type TrimFamily = 'medieval' | 'scifi' | 'modern' | 'industrial';
 
 export interface TrimProfile {
-  readonly arch: TrimArchKind;
+  readonly arch: string;
   readonly family: TrimFamily;
   readonly primaryTile: string;
   readonly bracketTile: string;
@@ -85,7 +86,7 @@ const INDUSTRIAL_PROFILE: TrimProfile = Object.freeze({
 const withSlots = (arch: TrimArchKind, base: TrimProfile): TrimProfile =>
   Object.freeze({ ...base, arch, slots: SLOTS_BY_ARCH[arch] });
 
-const PROFILE_BY_ARCH: Readonly<Record<TrimArchKind, TrimProfile>> = {
+const BUILTIN_PROFILES = {
   medieval: MEDIEVAL_PROFILE,
   fantasy: withSlots('fantasy', MEDIEVAL_PROFILE),
   rustic: withSlots('rustic', MEDIEVAL_PROFILE),
@@ -114,7 +115,7 @@ const PROFILE_BY_ARCH: Readonly<Record<TrimArchKind, TrimProfile>> = {
     beltTile: 'rusted_iron',
     mullionTile: 'rusted_iron',
   }),
-};
+} satisfies Record<TrimArchKind, TrimProfile>;
 
 const isAmberHex = (hex: string | undefined): boolean => {
   const bytes = parseHexBytes(hex);
@@ -122,37 +123,90 @@ const isAmberHex = (hex: string | undefined): boolean => {
 };
 
 interface TrimOverrides {
+  readonly trimProfiles?: TrimProfileRegistry;
   readonly trimTile?: string;
   readonly accentHex?: string;
 }
 
-/** Bind named profiles to a caller without mutating global presets. */
-export const createTrimProfileResolver =
-  <Id extends string>(profiles: Readonly<Record<Id, TrimProfile>>) =>
-  (id: Id, options?: TrimOverrides): TrimProfile => {
-    const base = profiles[id];
-    const explicit = options?.trimTile;
-    const ledOverride =
-      base.family === 'scifi' && isAmberHex(options?.accentHex)
-        ? 'scifi_led_amber'
-        : base.accentTile;
-    if (!explicit && ledOverride === base.accentTile) return base;
-    return Object.freeze({
-      ...base,
-      ...(explicit
-        ? {
-            primaryTile: explicit,
-            corbelTile: explicit,
-            beltTile: explicit,
-            mullionTile: explicit,
-          }
-        : {}),
-      accentTile: ledOverride,
-      slots: applySlotOverrides(base.slots, explicit, ledOverride, base.family === 'scifi'),
-    });
-  };
+const snapshotProfile = (profile: TrimProfile): TrimProfile => {
+  const { plinth, frame, opening, canopy, crown, accent } = profile.slots;
+  const slots = Object.freeze({
+    plinth: Object.freeze({ ...plinth }),
+    frame: Object.freeze({ ...frame }),
+    opening: Object.freeze({ ...opening }),
+    canopy: Object.freeze({ ...canopy }),
+    crown: Object.freeze({ ...crown }),
+    accent: Object.freeze({ ...accent }),
+  });
+  return Object.freeze({ ...profile, slots });
+};
 
-export const resolveTrimProfile = createTrimProfileResolver(PROFILE_BY_ARCH);
+/** A caller-owned registry. Additional profiles register under their own arch IDs. */
+export class TrimProfileRegistry {
+  readonly #profiles = new Map<string, TrimProfile>(Object.entries(BUILTIN_PROFILES));
+
+  readonly #tileSources = new Map<string, string>();
+
+  /** Bind custom material names to procedural surfaces for this registry only. */
+  constructor(
+    profiles: readonly TrimProfile[],
+    tileSources: Readonly<Record<string, string>> = {},
+  ) {
+    for (const [name, source] of Object.entries(tileSources)) {
+      if (!name.trim() || isKnownTile(name) || !isKnownTile(source))
+        throw new Error(`Invalid trim tile: ${name} -> ${source}`);
+      this.#tileSources.set(name, source);
+    }
+    for (const profile of profiles) {
+      const id = profile.arch;
+      if (!id.trim() || this.#profiles.has(id))
+        throw new Error(`Invalid or duplicate trim profile: ${id}`);
+      const tile = profile.slots.crown.eaveTile;
+      if (!isKnownTile(this.tileSource(tile))) throw new Error(`Unknown crown tile: ${tile}`);
+      this.#profiles.set(id, snapshotProfile(profile));
+    }
+  }
+
+  tileSource(tile: string): string {
+    return this.#tileSources.get(tile) ?? tile;
+  }
+
+  get(id: string): TrimProfile {
+    const profile = this.#profiles.get(id);
+    if (!profile) throw new Error(`Unknown trim profile: ${id}`);
+    return profile;
+  }
+}
+
+const DEFAULT_PROFILES = new TrimProfileRegistry([]);
+
+/** Select a structure-wide default by arch. Room-specific DNA still takes precedence locally. */
+export interface StructureTrimOptions {
+  readonly arch?: string;
+  readonly trimProfiles?: TrimProfileRegistry;
+  readonly trimTile?: string;
+}
+
+export const resolveTrimProfile = (id: string, options?: TrimOverrides): TrimProfile => {
+  const base = (options?.trimProfiles ?? DEFAULT_PROFILES).get(id);
+  const explicit = options?.trimTile;
+  const ledOverride =
+    base.family === 'scifi' && isAmberHex(options?.accentHex) ? 'scifi_led_amber' : base.accentTile;
+  if (!explicit && ledOverride === base.accentTile) return base;
+  return Object.freeze({
+    ...base,
+    ...(explicit
+      ? {
+          primaryTile: explicit,
+          corbelTile: explicit,
+          beltTile: explicit,
+          mullionTile: explicit,
+        }
+      : {}),
+    accentTile: ledOverride,
+    slots: applySlotOverrides(base.slots, explicit, ledOverride, base.family === 'scifi'),
+  });
+};
 
 const hasStateToken = (states: readonly string[], token: string): boolean =>
   states.some((s) => s.includes(token));
@@ -189,22 +243,15 @@ export const inferArchFromGridStates = (states: readonly string[]): TrimArchKind
 /** Resolve the primary structure-level TrimProfile from grid interiors or inferred states. */
 export const resolveStructureTrimProfile = (
   grid: StructureGrid,
-  override?: { readonly arch?: TrimArchKind; readonly trimTile?: string },
+  override?: StructureTrimOptions,
 ): TrimProfile => {
-  if (override?.arch) {
-    return resolveTrimProfile(override.arch, { trimTile: override.trimTile });
-  }
-  const firstInterior = grid.interiors?.[0];
-  if (firstInterior) {
-    const arch = firstInterior.input.style_dna.arch;
-    const archSpec = firstInterior.input.architecture;
-    return resolveTrimProfile(arch, {
-      trimTile: override?.trimTile ?? archSpec.trim_tile,
-      accentHex: archSpec.strip_light_color ?? archSpec.accent_color,
-    });
-  }
-  return resolveTrimProfile(inferArchFromGridStates(grid.states), {
-    trimTile: override?.trimTile,
+  const interior = override?.arch === undefined ? grid.interiors?.[0]?.input : undefined;
+  const spec = interior?.architecture;
+  const arch = override?.arch ?? interior?.style_dna.arch ?? inferArchFromGridStates(grid.states);
+  return resolveTrimProfile(arch, {
+    trimProfiles: override?.trimProfiles,
+    trimTile: override?.trimTile ?? spec?.trim_tile,
+    accentHex: spec?.strip_light_color ?? spec?.accent_color,
   });
 };
 
