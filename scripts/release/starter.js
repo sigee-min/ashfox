@@ -11,7 +11,7 @@ const starterFiles = (root) =>
   Object.fromEntries(
     starterPaths().map((name) => [
       name,
-      fs.readFileSync(path.join(root, 'showcase', name), 'utf8'),
+      fs.readFileSync(path.join(root, 'docs/showcase', name), 'utf8'),
     ]),
   );
 module.exports = { starterFiles, starterPaths };

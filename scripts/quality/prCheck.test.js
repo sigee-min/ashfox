@@ -18,7 +18,7 @@ const {
 
 const repoRoot = path.resolve(__dirname, '..', '..');
 const policy = JSON.parse(
-  fs.readFileSync(path.join(repoRoot, 'config/development-manifest.json'), 'utf8'),
+  fs.readFileSync(path.join(repoRoot, 'scripts/config/development-manifest.json'), 'utf8'),
 ).workflow.commits;
 
 const validBody = [

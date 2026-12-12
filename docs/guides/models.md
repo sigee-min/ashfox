@@ -6,7 +6,7 @@ general GLB or an appropriate Minecraft exporter.
 
 ## Start from a static prop
 
-Start from `showcase/assets/models/tideline_heron.ashfox`, `showcase/assets/models/climbing_gecko.ashfox`, or the [starter download](/downloads/starter.zip).
+Start from `docs/showcase/assets/models/tideline_heron.ashfox`, `docs/showcase/assets/models/climbing_gecko.ashfox`, or the [starter download](/downloads/starter.zip).
 Inspect built-in standard-library modules with `ashfox library std list model` or `ashfox library std list core`.
 From your asset folder:
 
@@ -41,11 +41,11 @@ for shared design variables and exact resize relationships.
 
 | Profile     | Example                                              | What it demonstrates                                                                                                                     |
 | ----------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `creature` | `showcase/assets/models/tideline_heron.ashfox` | Paired idle and fishing clips on one skeleton |
-| `creature` | `showcase/assets/models/climbing_gecko.ashfox` | Separate finish module and mirrored limbs |
-| `creature` | `showcase/assets/models/gliding_ray.ashfox` | Fin motion around local pivots |
-| `prop` | `showcase/assets/models/orchard_automaton.ashfox` | Articulated harvesting mechanism |
-| `prop` | `showcase/assets/models/clockwork_tram.ashfox` | Movement above a rigid carriage |
+| `creature` | `docs/showcase/assets/models/tideline_heron.ashfox` | Paired idle and fishing clips on one skeleton |
+| `creature` | `docs/showcase/assets/models/climbing_gecko.ashfox` | Separate finish module and mirrored limbs |
+| `creature` | `docs/showcase/assets/models/gliding_ray.ashfox` | Fin motion around local pivots |
+| `prop` | `docs/showcase/assets/models/orchard_automaton.ashfox` | Articulated harvesting mechanism |
+| `prop` | `docs/showcase/assets/models/clockwork_tram.ashfox` | Movement above a rigid carriage |
 
 Standard library kits under `std/model/` also provide `rig/{biped,quadruped,winged,winged_quadruped,slime,mushroom}`, `motion/{humanoid/*,quadruped,winged,monster_cute,nature}`, `armor/{helm,cuirass,shield}`, `weapon/{sword,axe,bow,staff,shield,polearm,dagger}`, and `nature/{foliage,rock}` — inspect them via `ashfox library std list model`.
 

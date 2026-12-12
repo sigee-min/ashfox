@@ -5,8 +5,8 @@ import {
   DEFAULT_LOOK_PRESET,
   type LookPresetId,
   type ResolvedLook,
-} from '../../../../library/sdk/spec/look';
-import { readResolvedLook } from '../../../../library/sdk/spec/lookWire';
+} from '../../../../packages/library/sdk/spec/look';
+import { readResolvedLook } from '../../../../packages/library/sdk/spec/lookWire';
 import {
   buildStructureGlbBytes,
   compileModelGlbBytes,
@@ -26,7 +26,7 @@ import { loadSlicedShowcaseWorkspace, loadStdLibsCached } from '../support/showc
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const STD_LOOK_SOURCE = fs.readFileSync(
-  path.join(REPO_ROOT, virtualLibraryLogicalPath(WORLD_LOOK_STD_MODULE)),
+  path.join(REPO_ROOT, 'packages', virtualLibraryLogicalPath(WORLD_LOOK_STD_MODULE)),
   'utf8',
 );
 
@@ -77,7 +77,7 @@ const readRepoOrExtra =
     const own = extra.get(logicalPath);
     if (own !== undefined) return own;
     if (!logicalPath.startsWith('library/std/')) return undefined;
-    const file = path.join(REPO_ROOT, logicalPath);
+    const file = path.join(REPO_ROOT, 'packages', logicalPath);
     return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
   };
 

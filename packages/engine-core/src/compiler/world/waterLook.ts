@@ -7,8 +7,8 @@ import {
   type WaterBodyKind,
   type WaterFoamStyle,
   type WaterPresetId,
-} from '../../../../../library/sdk/spec/water';
-import type { ResolvedWater } from '../../../../../library/sdk/spec/worldManifest';
+} from '../../../../../packages/library/sdk/spec/water';
+import type { ResolvedWater } from '../../../../../packages/library/sdk/spec/worldManifest';
 import type { AshfoxExpr } from '../../project/program/syntax/blockAst';
 import { decodeUnitNumber } from '../../project/program/syntax/blockLowering';
 import { parseAshfoxTokens } from '../../project/program/syntax/blockParser';

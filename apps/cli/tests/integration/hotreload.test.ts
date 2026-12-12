@@ -149,7 +149,7 @@ const testDevHotReloadDistAndLatest = async (temp: string): Promise<void> => {
   const modelDir = path.join(wsDir, 'assets/models');
   fs.mkdirSync(modelDir, { recursive: true });
   const modelPath = path.join(modelDir, 'tideline_heron.ashfox');
-  fs.copyFileSync(path.join(root, 'showcase/assets/models/tideline_heron.ashfox'), modelPath);
+  fs.copyFileSync(path.join(root, 'docs/showcase/assets/models/tideline_heron.ashfox'), modelPath);
   const configPath = path.join(wsDir, '.ashfoxworkspace');
   fs.writeFileSync(
     configPath,

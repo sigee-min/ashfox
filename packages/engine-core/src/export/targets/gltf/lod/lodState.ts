@@ -1,4 +1,4 @@
-import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../../../../../library/sdk/spec/worldManifest';
+import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../../../../../packages/library/sdk/spec/worldManifest';
 import type { TextureAsset } from '../../../../model/texture';
 import type { CompiledGltf } from '../build';
 import type {

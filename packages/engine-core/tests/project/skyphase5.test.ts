@@ -302,7 +302,7 @@ const hemisphereMeanLum = (sunDir: Vec3, sunCol: Vec3, zTint: Vec3, hTint: Vec3)
 
 // 1. Source sync guard against shader-core kernels.
 {
-  const coreDir = path.resolve(__dirname, '../../../../library/sdk/shader-core');
+  const coreDir = path.resolve(__dirname, '../../../../packages/library/sdk/shader-core');
   const skySrc = fs.readFileSync(path.join(coreDir, 'sky.core.glsl'), 'utf8');
   const aerialSrc = fs.readFileSync(path.join(coreDir, 'aerial.core.glsl'), 'utf8');
   assert.match(skySrc, /vec3\(0\.005802, 0\.013558, 0\.0331\)/);

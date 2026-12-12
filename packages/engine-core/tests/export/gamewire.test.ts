@@ -8,7 +8,7 @@ import { buildGodotWire } from '../../src/sdk/godot/worldWire';
 import { buildUnityWire } from '../../src/sdk/unity/worldWire';
 import { readGameAssetsManifest, readSpriteAtlas } from '../../src/sdk/gameManifest';
 import { readGameAssetManifest } from '../../../asset-build/src/packs/game/read';
-import { createAshfoxRuntime } from '../../../../library/sdk/three/adapters/v185';
+import { createAshfoxRuntime } from '../../../../packages/library/sdk/three/adapters/v185';
 import { VALID, manifestCases, type ManifestCase } from '../support/gamecases';
 import { godotValidator } from '../support/nativewire/godot';
 import { unityValidator } from '../support/nativewire/csharp';
@@ -16,8 +16,11 @@ import { compiledManifests } from '../support/compiledwire';
 import { checkNativeWire, checkNativeWetBinding } from '../support/nativewire/native';
 import { ambienceManifestCases } from '../support/worldcases';
 import type { ManifestValidator } from '../support/nativewire/source';
-import type { AshfoxSoundVariant } from '../../../../library/sdk/three/core/types';
-import { GAME_WIRE_LIMITS, type GameSoundVariant } from '../../../../library/sdk/spec/gameManifest';
+import type { AshfoxSoundVariant } from '../../../../packages/library/sdk/three/core/types';
+import {
+  GAME_WIRE_LIMITS,
+  type GameSoundVariant,
+} from '../../../../packages/library/sdk/spec/gameManifest';
 
 type Doc = Record<string, unknown>;
 const MANIFEST_URL = 'https://fixture.invalid/assets.json';

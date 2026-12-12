@@ -8,7 +8,7 @@ const { check } = require('./engineVocabulary');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-vocabulary-'));
 const engine = 'packages/engine-core/src/fixture.ts';
-const sdk = 'library/sdk/spec/sample.ts';
+const sdk = 'packages/library/sdk/spec/sample.ts';
 const baseline = path.join(root, 'baseline.json');
 function write(file, source) {
   const target = path.join(root, file);
@@ -18,7 +18,7 @@ function write(file, source) {
 
 try {
   write(
-    'library/std/a/module.ashfox',
+    'packages/library/std/a/module.ashfox',
     `module sample {
     export design CrimsonSky {}
     export design GoldenHour {}
@@ -29,10 +29,10 @@ try {
     /* export design Invented {} */
   }`,
   );
-  write('showcase/world.ashfox', 'world lagoon { cue 1s sound "ping" at body; }');
-  write('showcase/models/friend.ashfox', 'model curious_friend {}');
+  write('docs/showcase/world.ashfox', 'world lagoon { cue 1s sound "ping" at body; }');
+  write('docs/showcase/models/friend.ashfox', 'model curious_friend {}');
   for (const name of ['wall', 'floor', 'roof', 'arc'])
-    write('showcase/' + name + '.ashfox', 'model ' + name + ' {}');
+    write('docs/showcase/' + name + '.ashfox', 'model ' + name + ' {}');
   write(engine.replace('.ts', '.test.ts'), "const bad = 'gargoyle_lamp';");
   write('baseline.json', '{}');
   write(
@@ -92,7 +92,7 @@ try {
     ].map((entry) => engine + ':' + entry),
   );
   write(engine, '');
-  const owner = 'library/sdk/spec/timeStages.ts';
+  const owner = 'packages/library/sdk/spec/timeStages.ts';
   const tuple = "export const WORLD_TIME_STAGES = ['golden_hour', 'chair'] as const;";
   write(owner, tuple + "\nconst other = 'golden_hour';");
   write(sdk, tuple);

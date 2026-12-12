@@ -1,4 +1,4 @@
-import type { WorldTimeStage } from '../../../../../library/sdk/spec/worldManifest';
+import type { WorldTimeStage } from '../../../../../packages/library/sdk/spec/worldManifest';
 import type { CardinalFacing } from '../../project/structure/contract';
 import type {
   WorldCaveLighting,

@@ -6,18 +6,18 @@ import {
   LOOK_QUALITY_TIERS,
   type LookQualitySpec,
   type LookQualityTier,
-} from '../../../../library/sdk/spec/look';
+} from '../../../../packages/library/sdk/spec/look';
 import {
   POINT_SHADOW_FACE_COUNT,
   POINT_SHADOW_MAP_SIZE,
-} from '../../../../library/sdk/spec/pointShadows';
-import { createAshfoxWorldPost } from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/spec/pointShadows';
+import { createAshfoxWorldPost } from '../../../../packages/library/sdk/three/adapters/v185';
 import { mockRenderer, targetBytes } from '../support/csmrenderer';
 import { evaluateKernel } from '../support/glslkernel';
 import { testCamera } from '../support/worldatmo';
 
 const kernel = fs.readFileSync(
-  path.resolve(__dirname, '../../../../library/sdk/shader-core/camera.core.glsl'),
+  path.resolve(__dirname, '../../../../packages/library/sdk/shader-core/camera.core.glsl'),
   'utf8',
 );
 

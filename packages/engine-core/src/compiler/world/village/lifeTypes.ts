@@ -1,11 +1,11 @@
-import type { WORLD_LIVESTOCK } from '../../../../../../library/sdk/spec/lifeModels';
+import type { WORLD_LIVESTOCK } from '../../../../../../packages/library/sdk/spec/lifeModels';
 import type { Vec3 } from '../../../model/identity';
-import type { WorldAmbientPresetMap } from '../../../../../../library/sdk/spec/ambient';
+import type { WorldAmbientPresetMap } from '../../../../../../packages/library/sdk/spec/ambient';
 import type {
   WorldAmbientEmitter,
   WorldNpcArchetype,
   WorldTimeStage,
-} from '../../../../../../library/sdk/spec/worldManifest';
+} from '../../../../../../packages/library/sdk/spec/worldManifest';
 
 export type WorldLifeActivity =
   | 'door'

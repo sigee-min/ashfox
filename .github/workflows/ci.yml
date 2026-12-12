@@ -124,8 +124,8 @@ jobs:
       - run: npm run build:cli
       - id: cache-keys
         env:
-          DOCS_KEY: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-docs-delivery-${{ hashFiles('apps/cli/dist/ashfox.cjs', 'apps/cli/README.md', 'LICENSE', 'package.json', 'package-lock.json', 'showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'showcase/.gitignore', 'scripts/docs/build.js', 'scripts/docs/web-game/**', 'scripts/release/**', 'scripts/shared/**', 'packages/internal-contracts/package.json', 'packages/internal-contracts/src/**') }}
-          LANDING_KEY: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-landing-dist-${{ hashFiles('package.json', 'package-lock.json', 'showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'packages/render-core/src/**', 'apps/cli/build.js', 'apps/cli/src/**', 'library/**', 'scripts/landing/catalog.js', 'scripts/landing/catalog/**', 'scripts/landing/build.js', 'scripts/landing/build/**', 'scripts/landing/viewer/**', 'scripts/release/**') }}
+          DOCS_KEY: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-docs-delivery-${{ hashFiles('apps/cli/dist/ashfox.cjs', 'apps/cli/README.md', 'LICENSE', 'package.json', 'package-lock.json', 'docs/showcase/**/*.ashfox', 'docs/showcase/**/.ashfoxworkspace', 'docs/showcase/.gitignore', 'scripts/docs/build.js', 'scripts/docs/web-game/**', 'scripts/release/**', 'scripts/shared/**', 'packages/internal-contracts/package.json', 'packages/internal-contracts/src/**') }}
+          LANDING_KEY: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-landing-dist-${{ hashFiles('package.json', 'package-lock.json', 'docs/showcase/**/*.ashfox', 'docs/showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'packages/render-core/src/**', 'apps/cli/build.js', 'apps/cli/src/**', 'packages/library/**', 'scripts/landing/catalog.js', 'scripts/landing/catalog/**', 'scripts/landing/build.js', 'scripts/landing/build/**', 'scripts/landing/viewer/**', 'scripts/release/**') }}
         run: |
           echo "docs_key=$DOCS_KEY" >> "$GITHUB_OUTPUT"
           echo "landing_key=$LANDING_KEY" >> "$GITHUB_OUTPUT"
@@ -190,7 +190,7 @@ jobs:
         if: env.TEST_PLANNED == 'true'
         with:
           name: ci-timing-manifest
-          path: config
+          path: scripts/config
       - uses: actions/download-artifact@v8.0.1
         if: env.TEST_PLANNED == 'true'
         with:
@@ -241,7 +241,7 @@ jobs:
         if: env.CI_ON_MAIN_PUSH == 'true'
         run: |
           node scripts/quality/ciTimings.mjs merge "$RUNNER_TEMP/ashfox-timings" \
-            --base config/ci-test-timings.json --out "$RUNNER_TEMP/ashfox-telemetry/telemetry.json"
+            --base scripts/config/ci-test-timings.json --out "$RUNNER_TEMP/ashfox-telemetry/telemetry.json"
       - name: Report predicted and observed test load
         if: env.TEST_PLANNED == 'true'
         run: |

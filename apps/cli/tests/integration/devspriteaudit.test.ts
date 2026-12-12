@@ -20,12 +20,12 @@ const root = path.resolve(__dirname, '../../../..');
 const FIXTURES = [
   {
     name: 'seed_pouch',
-    file: path.join(root, 'showcase/assets/sprites/seed_pouch.ashfox'),
+    file: path.join(root, 'docs/showcase/assets/sprites/seed_pouch.ashfox'),
     profile: 'item',
   },
   {
     name: 'moss_brick',
-    file: path.join(root, 'showcase/assets/sprites/moss_brick.ashfox'),
+    file: path.join(root, 'docs/showcase/assets/sprites/moss_brick.ashfox'),
     profile: 'tile',
   },
 ] as const;

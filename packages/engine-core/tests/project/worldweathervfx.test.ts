@@ -1,20 +1,23 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../../library/sdk/spec/look';
+import {
+  LOOK_QUALITY_TIERS,
+  type LookQualityTier,
+} from '../../../../packages/library/sdk/spec/look';
 import {
   WetnessController,
   queryChunkOccluderTop,
   weatherRainTarget,
   weatherSnowTarget,
   type WetShelterChunk,
-} from '../../../../library/sdk/spec/wetness';
+} from '../../../../packages/library/sdk/spec/wetness';
 import {
   WeatherOcclusionMap,
   createAshfoxRuntime,
   createWorldWeatherController,
   type AshfoxWorldManifest,
-} from '../../../../library/sdk/three/adapters/v185';
-import { THREE_V185_SHADERS } from '../../../../library/sdk/three/adapters/v185/shaderAdapter';
+} from '../../../../packages/library/sdk/three/adapters/v185';
+import { THREE_V185_SHADERS } from '../../../../packages/library/sdk/three/adapters/v185/shaderAdapter';
 import { WORLD_WEATHER_PRESETS } from '../../src/compiler/world/weather';
 
 const TIERS: readonly LookQualityTier[] = ['ultra', 'high', 'balanced', 'mobile'];

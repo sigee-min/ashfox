@@ -42,7 +42,10 @@ const FULL_FALLBACK_PREFIXES = Object.freeze([
 ]);
 
 /** Input-owner table for non-source config and quality files (anything unlisted falls back full). */
-const PLANNER_ONLY_FILES = new Set(['config/ci-test-timings.json', 'config/ci-test-volatile.json']);
+const PLANNER_ONLY_FILES = new Set([
+  'scripts/config/ci-test-timings.json',
+  'scripts/config/ci-test-volatile.json',
+]);
 
 const PRODUCTS_QUALITY_FILES = new Set([
   'scripts/quality/products.js',
@@ -61,7 +64,7 @@ const KNOWN_SCOPED_FILES = new Set([
   ...PLANNER_ONLY_FILES,
   ...GROUPS.static
     .flatMap((task) => task.inputs.files ?? [])
-    .filter((file) => file.startsWith('config/') || file.startsWith('scripts/quality/')),
+    .filter((file) => file.startsWith('scripts/config/') || file.startsWith('scripts/quality/')),
 ]);
 
 const KNOWN_QUALITY_PREFIXES = Object.freeze(['scripts/quality/manifest/']);
@@ -81,15 +84,15 @@ const SOUND_EXACT = new Set(['packages/engine-core/src/compiler/directory/sound.
 
 const SOUND_PREFIXES = Object.freeze([
   'packages/audio-core/',
-  'library/std/sound/',
+  'packages/library/std/sound/',
   'packages/engine-core/src/project/sound/',
 ]);
 
 const VISUAL_PREFIXES = Object.freeze([
   'packages/render-core/',
   'packages/engine-core/',
-  'library/',
-  'showcase/',
+  'packages/library/',
+  'docs/showcase/',
   'packages/asset-build/',
   'apps/cli/src/observe/',
 ]);
@@ -102,10 +105,10 @@ const DOCS_DELIVERY_PREFIXES = Object.freeze([
   'packages/render-core/',
   'packages/asset-build/',
   'packages/audio-core/',
-  'library/',
+  'packages/library/',
   'docs/',
   'scripts/docs/',
-  'showcase/',
+  'docs/showcase/',
   'scripts/release/',
 ]);
 
@@ -144,7 +147,7 @@ export const classifyPreviewScope = (files) => ({
         !isEngineLeafTest(file) &&
         !SOUND_EXACT.has(file) &&
         !matchesPrefix(file, SOUND_PREFIXES) &&
-        !file.startsWith('showcase/assets/sounds/') &&
+        !file.startsWith('docs/showcase/assets/sounds/') &&
         matchesPrefix(file, VISUAL_PREFIXES),
     ),
 });
@@ -169,13 +172,17 @@ const classifySingleFile = (file) => {
   if (SOUND_EXACT.has(file) || matchesPrefix(file, SOUND_PREFIXES)) {
     return { engine: true, cli: true, sound: true, products: true, site: true };
   }
-  if (file === 'LICENSE' || file.startsWith('docs/') || file.startsWith('scripts/docs/')) {
+  if (
+    file === 'LICENSE' ||
+    (file.startsWith('docs/') && !matchesPrefix(file, ['docs/showcase/', 'docs/skills/'])) ||
+    file.startsWith('scripts/docs/')
+  ) {
     return { site: true };
   }
   if (file.startsWith('apps/site/') || file.startsWith('scripts/landing/')) {
     return { products: true, site: true, viewer: true };
   }
-  if (file.startsWith('scripts/public/') || file.startsWith('assets/')) {
+  if (file.startsWith('scripts/public/')) {
     return { site: true };
   }
   if (file.startsWith('packages/render-core/')) {
@@ -184,13 +191,13 @@ const classifySingleFile = (file) => {
   if (isEngineLeafTest(file)) {
     return { engine: true };
   }
-  if (file.startsWith('packages/engine-core/') || file.startsWith('library/')) {
+  if (file.startsWith('packages/engine-core/') || file.startsWith('packages/library/')) {
     return { engine: true, cli: true, products: true, site: true, viewer: true };
   }
-  if (file.startsWith('showcase/assets/sounds/')) {
+  if (file.startsWith('docs/showcase/assets/sounds/')) {
     return { engine: true, cli: true, sound: true, products: true, site: true, viewer: true };
   }
-  if (file.startsWith('showcase/')) {
+  if (file.startsWith('docs/showcase/')) {
     return { engine: true, cli: true, products: true, site: true, viewer: true };
   }
   if (file.startsWith('packages/asset-build/')) {
@@ -205,7 +212,7 @@ const classifySingleFile = (file) => {
   if (file.startsWith('scripts/release/')) {
     return { products: true, cli: true, site: true };
   }
-  if (file.startsWith('scripts/skill/') || file.startsWith('skills/')) {
+  if (file.startsWith('scripts/skill/') || file.startsWith('docs/skills/')) {
     return { cli: true, site: true };
   }
   if (file.startsWith('scripts/preview/')) return EMPTY_CI_FLAGS;

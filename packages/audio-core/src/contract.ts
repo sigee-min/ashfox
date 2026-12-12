@@ -1,9 +1,9 @@
-import type { SoundPlayback } from '../../../library/sdk/spec/playback';
+import type { SoundPlayback } from '../../../packages/library/sdk/spec/playback';
 export {
   isBakedLoopFrameCount,
   MIN_BAKED_LOOP_FRAMES,
   readBakedPlayback,
-} from '../../../library/sdk/spec/playback';
+} from '../../../packages/library/sdk/spec/playback';
 
 export type CurveEasing = 'linear' | 'smooth' | 'ease_in' | 'ease_out' | 'ease_in_out' | 'snap';
 

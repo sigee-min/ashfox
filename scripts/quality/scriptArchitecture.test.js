@@ -82,8 +82,8 @@ try {
     fixtureRoot,
     'packages/engine-core/src/compiler/world/waterLook.ts',
   );
-  const badPresets = path.join(fixtureRoot, 'library/std/core/water/presets.ashfox');
-  const fixtureWorld = path.join(fixtureRoot, 'showcase/assets/worlds/demo_valley.ashfox');
+  const badPresets = path.join(fixtureRoot, 'packages/library/std/core/water/presets.ashfox');
+  const fixtureWorld = path.join(fixtureRoot, 'docs/showcase/assets/worlds/demo_valley.ashfox');
   fs.mkdirSync(path.dirname(badWaterMod), { recursive: true });
   fs.mkdirSync(path.dirname(badPresets), { recursive: true });
   fs.mkdirSync(path.dirname(fixtureWorld), { recursive: true });

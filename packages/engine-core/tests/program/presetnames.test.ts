@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { CAMERA_PRESET_IDS, type CameraPresetId } from '../../../../library/sdk/spec/camera';
-import { LOOK_PRESET_IDS, type LookPresetId } from '../../../../library/sdk/spec/look';
+import {
+  CAMERA_PRESET_IDS,
+  type CameraPresetId,
+} from '../../../../packages/library/sdk/spec/camera';
+import { LOOK_PRESET_IDS, type LookPresetId } from '../../../../packages/library/sdk/spec/look';
 import { createCameraResolver } from '../../src/compiler/camera/resolve';
 import { resolveLook } from '../../src/compiler/look/resolve';
 import { presetDesignName } from '../../src/compiler/presetDesignName';
@@ -40,7 +43,10 @@ for (const [id, expected] of [
 }
 
 const readModule = (moduleId: string) =>
-  readFileSync(resolve(__dirname, '../../../..', virtualLibraryLogicalPath(moduleId)), 'utf8');
+  readFileSync(
+    resolve(__dirname, '../../../..', 'packages', virtualLibraryLogicalPath(moduleId)),
+    'utf8',
+  );
 
 const camera = readModule(CAMERA_STD_MODULE);
 const resolver = createCameraResolver(camera);

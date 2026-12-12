@@ -112,10 +112,10 @@ const run = async (): Promise<void> => {
       WORLD_PATH,
       'ashfox 1\nworld gusts { terrain { size = 64u; chunk_size = 64u; seed = 7; } }',
     );
-    write(SPRITE_PATH, fs.readFileSync(path.join(repo, 'showcase', SPRITE_PATH), 'utf8'));
-    const presets = fs.readFileSync(path.join(repo, PRESET_PATH), 'utf8');
+    write(SPRITE_PATH, fs.readFileSync(path.join(repo, 'docs/showcase', SPRITE_PATH), 'utf8'));
+    const presets = fs.readFileSync(path.join(repo, 'packages', PRESET_PATH), 'utf8');
     write(PRESET_PATH, presets.replace(' as wind;', ' as gusts;').replaceAll('wind.', 'gusts.'));
-    const wind = fs.readFileSync(path.join(repo, WIND_PATH), 'utf8');
+    const wind = fs.readFileSync(path.join(repo, 'packages', WIND_PATH), 'utf8');
     write(WIND_PATH, wind.replace('gust_peak = 420hz;', 'gust_peak = 650hz;'));
     const first = inspectPack(await build());
     assert.deepEqual(inspectPack(await build()), first, 'warm pack preserves effective ambience');

@@ -4,8 +4,8 @@ This guide is for people changing Ashfox itself: its implementation, documentati
 translations and releases. To create assets or integrate Ashfox into a game, use
 [the user documentation](../docs/README.md).
 
-The [development manifest](../config/development-manifest.json) and its
-[closed schema](../config/development-manifest.schema.json) are the versioned repository
+The [development manifest](../scripts/config/development-manifest.json) and its
+[closed schema](../scripts/config/development-manifest.schema.json) are the versioned repository
 rule authority (including `hard-cut-replacement`, `ssot-elevation-no-smuggling`,
 `type-sealed-encapsulation`, and `engineering.testing.antiIllusionGates` with
 `multiPartitionMinimum: 2`). Read them before changing code, then use the
@@ -19,10 +19,10 @@ builds and exports them. Projects configure grouped inputs and deterministic
 delivery through `.ashfoxworkspace` or `.ashfoxworkspace.mjs`.
 The website publishes documentation, examples and read-only model previews.
 
-Asset agents use the [Ashfox skill](../skills/ashfox/SKILL.md), public guides and the
+Asset agents use the [Ashfox skill](../docs/skills/ashfox/SKILL.md), public guides and the
 installed CLI contract. Repository contributors use this guide, the development
 manifest, and the repository PR skills in `.agents/skills/` (`open-pr`, `review-pr`).
-The published `skills/ashfox/` skill is an asset workflow guide, not a repository bootstrap.
+The published `docs/skills/ashfox/` skill is an asset workflow guide, not a repository bootstrap.
 
 ## Project areas
 
@@ -82,7 +82,7 @@ which may only shrink: after reducing a function, run
 
 Prettier formats TypeScript and JavaScript code. Its options derive from
 `engineering.style` in the development manifest; change the manifest, not the
-derived `config/prettier.config.js`. Run
+derived `scripts/config/prettier.config.js`. Run
 `git config blame.ignoreRevsFile .git-blame-ignore-revs` to skip formatting
 commits in `git blame`.
 
@@ -115,7 +115,7 @@ Compilation and regular CLI checks do not require a browser UI session.
 
 ## Showcase and site builds
 
-`showcase/` owns native showcase `.ashfox` sources and `library/std/` owns the standard library.
+`docs/showcase/` owns native showcase `.ashfox` sources and `packages/library/std/` owns the standard library.
 `npm run build:public` compiles all showcase assets and packs purely from source into the site output without committing binary artifacts or hash seals to Git. Ephemeral headless WebGL renders during development should write only to `/tmp` or gitignored paths.
 
 ## Documentation and releases

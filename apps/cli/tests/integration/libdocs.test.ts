@@ -5,10 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import type { inspectNativeSource } from '@ashfox/engine-core';
-
 const root = path.resolve(__dirname, '../../../..');
 const cli = path.join(root, 'apps/cli/dist/ashfox.cjs');
-
 const runCli = (args: string[], cwd = root, nodeArgs: string[] = []) =>
   spawnSync(process.execPath, [...nodeArgs, cli, ...args], {
     cwd,
@@ -16,7 +14,6 @@ const runCli = (args: string[], cwd = root, nodeArgs: string[] = []) =>
     timeout: 60000,
     maxBuffer: 16 * 1024 * 1024,
   });
-
 const CANONICAL_TOPICS = [
   'agent',
   'grammar',
@@ -32,7 +29,6 @@ const CANONICAL_TOPICS = [
   'hooks',
   'sdk',
 ] as const;
-
 const testDocsCommand = (): void => {
   const textIndex = runCli(['docs']);
   assert.equal(textIndex.status, 0, textIndex.stderr);
@@ -103,7 +99,6 @@ const testDocsCommand = (): void => {
   assert.equal(legacyMotion.status, 2);
   assert.match(legacyMotion.stderr, /Hint: run 'ashfox docs'/);
 };
-
 const testLibraryAndStandaloneStd = (temp: string): void => {
   const nsText = runCli(['library', 'list'], temp);
   assert.equal(nsText.status, 0, nsText.stderr);
@@ -275,7 +270,7 @@ const testLibraryAndStandaloneStd = (temp: string): void => {
   assert.ok(catStandaloneParsed.result.modules.every((m) => m.usedBy.length === 0 && m.source));
 
   const catalogShowcase = runCli(
-    ['library', 'std', 'catalog', '--workspace', 'showcase/.ashfoxworkspace', '--json'],
+    ['library', 'std', 'catalog', '--workspace', 'docs/showcase/.ashfoxworkspace', '--json'],
     root,
   );
   assert.equal(catalogShowcase.status, 0, catalogShowcase.stderr);
@@ -297,7 +292,8 @@ const testLibraryAndStandaloneStd = (temp: string): void => {
   assert.deepEqual(bipedEntry.usedBy, []);
 
   assert.equal(
-    runCli(['library', 'std', 'list', '--workspace', 'showcase/.ashfoxworkspace'], root).status,
+    runCli(['library', 'std', 'list', '--workspace', 'docs/showcase/.ashfoxworkspace'], root)
+      .status,
     2,
   );
   assert.equal(
@@ -350,10 +346,10 @@ const assertCatalogConfigFailure = (
 };
 
 const writeCatalogOverrideFixture = (temp: string) => {
-  // Local workspace overrides under library/std/ take precedence over bundled std modules.
+  // Local workspace overrides under packages/library/std/ take precedence over bundled std modules.
   const overrideDir = path.join(temp, 'std-override');
   fs.mkdirSync(path.join(overrideDir, 'assets/models'), { recursive: true });
-  fs.mkdirSync(path.join(overrideDir, 'library/std/model/anatomy'), { recursive: true });
+  fs.mkdirSync(path.join(overrideDir, 'packages/library/std/model/anatomy'), { recursive: true });
   const overrideWsPath = path.join(overrideDir, '.ashfoxworkspace');
   const configuration = JSON.stringify({
     format: 'ashfox-workspace',
@@ -383,7 +379,7 @@ const writeCatalogOverrideFixture = (temp: string) => {
     'ashfox 1\nmodel probe {\n  import "std/model/anatomy/human_body" as body;\n}\n',
   );
   fs.writeFileSync(
-    path.join(overrideDir, 'library/std/model/anatomy/human_body.ashfox'),
+    path.join(overrideDir, 'packages/library/std/model/anatomy/human_body.ashfox'),
     'ashfox 1\nmodule human_body {\n  import "std/model/rig/quadruped" as q;\n}\n',
   );
   return { overrideWsPath, configuration };
@@ -429,8 +425,13 @@ const testCatalogWorkspaceFormats = (temp: string): void => {
 const testAtomicEject = (temp: string): void => {
   const dir = path.join(temp, 'atomic-eject');
   const target = path.join(dir, 'bow.ashfox');
-  const source = fs.readFileSync(path.join(root, 'library/std/model/weapon/bow.ashfox'), 'utf8');
-  const winner = fs.readFileSync(path.join(root, 'library/std/model/motion/humanoid/bow.ashfox'));
+  const source = fs.readFileSync(
+    path.join(root, 'packages/library/std/model/weapon/bow.ashfox'),
+    'utf8',
+  );
+  const winner = fs.readFileSync(
+    path.join(root, 'packages/library/std/model/motion/humanoid/bow.ashfox'),
+  );
   const args = ['library', 'std', 'eject', 'model/weapon/bow', '--to', dir, '--json'];
   const preload = path.join(temp, 'eject-injection.cjs');
   const req = ['--require', preload];

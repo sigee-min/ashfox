@@ -299,7 +299,9 @@ const GLOBAL_PRODUCT_EXACT = new Set([
   'scripts/tests/tsRegister.js',
 ]);
 const GLOBAL_PRODUCT_PREFIXES = Object.freeze(
-  '.github/ scripts/shared/ packages/internal-contracts/ library/sdk/ apps/cli/'.split(' '),
+  '.github/ scripts/shared/ packages/internal-contracts/ packages/library/sdk/ apps/cli/'.split(
+    ' ',
+  ),
 );
 const isGlobalProductInput = (file) =>
   GLOBAL_PRODUCT_EXACT.has(file) ||

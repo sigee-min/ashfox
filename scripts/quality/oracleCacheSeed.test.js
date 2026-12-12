@@ -250,7 +250,7 @@ const checkCacheIdentity = (closures, unprovable, repoRoot) => {
       'package-lock.json',
       'packages/asset-build/package.json',
       'packages/asset-build/README.md',
-      'library/sdk/spec/adoption.json',
+      'packages/library/sdk/spec/adoption.json',
       'scripts/tests/tsRegister.js',
     ]) {
       const target = path.join(root, file);
@@ -263,7 +263,7 @@ const checkCacheIdentity = (closures, unprovable, repoRoot) => {
     }
     const packedSound = closures.domains.sounds.files.find(
       (file) =>
-        file.startsWith('showcase/assets/sounds/') && closures.domains.packs.fileSet.has(file),
+        file.startsWith('docs/showcase/assets/sounds/') && closures.domains.packs.fileSet.has(file),
     );
     assert.ok(packedSound);
     const sound = path.join(root, packedSound);

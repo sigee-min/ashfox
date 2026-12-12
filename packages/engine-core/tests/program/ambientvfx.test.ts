@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { AMBIENT_PRESET_IDS, WORLD_AMBIENT_TUNING } from '../../../../library/sdk/spec/ambient';
-import type { WorldAmbientEmitter } from '../../../../library/sdk/spec/worldManifest';
+import {
+  AMBIENT_PRESET_IDS,
+  WORLD_AMBIENT_TUNING,
+} from '../../../../packages/library/sdk/spec/ambient';
+import type { WorldAmbientEmitter } from '../../../../packages/library/sdk/spec/worldManifest';
 import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
 import { pickWorldAmbientPresets } from '../../src/compiler/world/village/life';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
@@ -26,7 +29,10 @@ import {
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const STD_AMBIENT_PATH = virtualLibraryLogicalPath(WORLD_AMBIENT_STD_MODULE);
-const STD_AMBIENT_SOURCE = fs.readFileSync(path.join(REPO_ROOT, STD_AMBIENT_PATH), 'utf8');
+const STD_AMBIENT_SOURCE = fs.readFileSync(
+  path.join(REPO_ROOT, 'packages', STD_AMBIENT_PATH),
+  'utf8',
+);
 
 const countByPreset = (
   emitters: readonly WorldAmbientEmitter[],

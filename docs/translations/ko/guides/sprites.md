@@ -19,7 +19,7 @@
 - **`sel_out` & `inner_rim`**: `outline` 레이어가 검은 테두리 대신 주변 색조와 밝기를 따르는 셀 아웃라인과 좌상단 내측 림 하이라이트를 그려줍니다.
 - **심리스 타일 (`profile = tile`)**: `fill`·`pattern` 레이어(`brick`, `plank`, `voronoi`, `blotch`, `stripe`, `gradient`, `dither`, `crack`)는 캔버스 경계를 토로이달 래핑하여 이음새 없이 타일링됩니다.
 
-`showcase/assets/sprites/wayfinder_dial.ashfox`, `seed_pouch.ashfox`, `reed_mat.ashfox`, `stitched_panel.ashfox`(`ui_9slice` + `slice = (18px, 18px, 18px, 18px)`), `shell_badge.ashfox`(`icon`)와 내장 표준 라이브러리(`ashfox library std list sprite`: `std/sprite/ui/*`, `std/sprite/decal/*` 포함)에서 전체 예제를 확인할 수 있습니다. 워크스페이스에서 여러 스프라이트가 공유하는 프로젝트 모듈은 `assets/module/` 아래에 둡니다.
+`docs/showcase/assets/sprites/wayfinder_dial.ashfox`, `seed_pouch.ashfox`, `reed_mat.ashfox`, `stitched_panel.ashfox`(`ui_9slice` + `slice = (18px, 18px, 18px, 18px)`), `shell_badge.ashfox`(`icon`)와 내장 표준 라이브러리(`ashfox library std list sprite`: `std/sprite/ui/*`, `std/sprite/decal/*` 포함)에서 전체 예제를 확인할 수 있습니다. 워크스페이스에서 여러 스프라이트가 공유하는 프로젝트 모듈은 `assets/module/` 아래에 둡니다.
 
 기본 `standard` 모델은 `form = flat`일 때 조명 없이 중간색을 렌더링하며(조명 없는 평면 셰이딩에서는 `light`, `contrast`, `specular`를 생략해야 하고 지정하면 거부됩니다), `contrast = 0`일 때도 중간색을 렌더링합니다. 조명이 적용되는 표면(`flat`이 아닌 `standard` 또는 다른 재질 모델의 모든 `form`)에서는 `light`로 조명 방향을, `contrast`(0–3)로 명암 차이를, 선택 `specular`(0–2, 기본값 0)로 하이라이트 강도를 조절합니다. 재질 셰이더는 가장 낮은 설정에서도 재질 고유의 반사를 유지하며, `form`이 재질 조명에 굴곡을 더하고 `flat`은 재질 조명만 적용합니다.
 

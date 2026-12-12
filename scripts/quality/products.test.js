@@ -1,5 +1,4 @@
 'use strict';
-
 const assert = require('node:assert/strict');
 const {
   DOMAINS,
@@ -37,7 +36,6 @@ const path = require('node:path');
 const { zipSync } = require('fflate');
 const { register } = require('../tests/tsRegister');
 const { checkPerDomainEntries } = require('./domainEntries.test');
-
 const report = (inputs) => ({ format: 'ashfox-product-oracle', version: 1, inputs });
 const built = (input, sha) => ({ input, ok: true, files: [{ path: 'assets/a.png', sha256: sha }] });
 assert.deepEqual(canonical({ b: 1, a: [new Uint8Array([1])] }), {
@@ -60,7 +58,7 @@ for (const [left, right, expected] of [
   assert.deepEqual(compareReports(report(left), report(right)), expected);
 }
 
-assert.deepEqual(showcaseInputs(), ['showcase/.ashfoxworkspace']);
+assert.deepEqual(showcaseInputs(), ['docs/showcase/.ashfoxworkspace']);
 assert.deepEqual(DOMAINS, 'models sprites vfx sounds structures worlds packs std'.split(' '));
 
 // Regression (#R2-22): every receipt file and product kind has exactly one domain; no default bucket.
@@ -176,7 +174,9 @@ const checkJavaPack = (root, snapshot, engine) => {
     ' ',
   ))
     assert.ok(
-      selectProductScope([`showcase/assets/${file}.ashfox`], closures).packs.includes('java_pack'),
+      selectProductScope([`docs/showcase/assets/${file}.ashfox`], closures).packs.includes(
+        'java_pack',
+      ),
       file,
     );
   const sliced = narrowSnapshotToDomains(java, ['packs'], ['java_pack']).snapshot.config;
@@ -267,7 +267,7 @@ const checkDeterminism = async (build, engine, snapshot, closures, chimeScope) =
     process.env.ASHFOX_CI_EVENT = 'push';
     const mainEnv = {
       ASHFOX_CI_EVENT: 'push',
-      ASHFOX_CI_CHANGED_FILES: '["showcase/assets/sounds/ferry_bell.ashfox"]',
+      ASHFOX_CI_CHANGED_FILES: '["docs/showcase/assets/sounds/ferry_bell.ashfox"]',
     };
     const mainScope = selectProductScope(parseChangedFilesEnv(mainEnv), closures);
     assert.equal(selectProductScope(parseChangedFilesEnv({}), closures).reason, 'full-scope');
@@ -277,7 +277,7 @@ const checkDeterminism = async (build, engine, snapshot, closures, chimeScope) =
     const okMain = await runPair(passes[0], passes[1], mainScope, (snap) => mainSnaps.push(snap));
     assert.equal(okMain, true);
     assert.equal(mainSnaps.length, 2);
-    assert.deepEqual([...new Set(seenStd)], ['library/std/core/fixture.ashfox']);
+    assert.deepEqual([...new Set(seenStd)], ['packages/library/std/core/fixture.ashfox']);
     const pass2Entries = mainSnaps[1].config.packages[0].manifest.entries.map((e) => e.name).sort();
     assert.deepEqual(pass2Entries, [...names].sort());
     assert.equal(await runPair(passes[0], mutateFile(passes[1], 'leaf_steps'), mainScope), false);
@@ -300,7 +300,7 @@ const runScopedDomainCases = (activeDomains, cases) => {
 };
 
 const DOMAIN_CASE_SPECS = [
-  ['worlds', ['lantern_harbor', 'floating_orchard'], false, 'library/std/core/look/presets.ashfox'],
+  ['worlds', ['lantern_harbor', 'floating_orchard'], false, 'packages/library/std/core/look/presets.ashfox'],
   ['sounds', ['ferry_bell', 'leaf_steps'], true, null],
   ['sprites', ['shell_badge'], true, null],
   ['vfx', ['spore_bloom'], true, null],
@@ -382,7 +382,7 @@ const main = async () => {
   const build = require('@ashfox/asset-build');
   const engine = require('@ashfox/engine-core');
   const root = path.resolve(__dirname, '../..');
-  const fullSnap = build.readSnapshot(path.join(root, 'showcase/.ashfoxworkspace'));
+  const fullSnap = build.readSnapshot(path.join(root, 'docs/showcase/.ashfoxworkspace'));
   const closures = buildDomainClosures({ root, snapshot: fullSnap });
   assertDomainClosures(closures, fullSnap);
 
@@ -390,7 +390,7 @@ const main = async () => {
   const scopeOf = (files) => selectProductScope(files, closures);
   const sounds = fullSnap.config.packages.find((p) => p.name === 'sounds');
   for (const { name, path } of sounds.manifest.entries) {
-    const scope = scopeOf([`showcase/${sounds.root}/${path}`]);
+    const scope = scopeOf([`docs/showcase/${sounds.root}/${path}`]);
     const bound = fullSnap.config.packs.filter((p) => p.assets.some((a) => a.source === name));
     assert.deepEqual(scope.domains, ['sounds', 'packs'], name);
     assert.deepEqual(scope.packs, bound.map((p) => p.name).sort(), name);
@@ -402,22 +402,22 @@ const main = async () => {
       pack.assets = pack.assets.filter((a) => !['glass_chime', 'leaf_steps'].includes(a.source));
   const snapshot = { ...fullSnap, config, configuration: JSON.stringify(config) };
   const probes = buildDomainClosures({ root, snapshot });
-  const probeScope = (id) => selectProductScope([`showcase/assets/sounds/${id}.ashfox`], probes);
+  const probeScope = (id) => selectProductScope([`docs/showcase/assets/sounds/${id}.ashfox`], probes);
   const chimeScope = probeScope('glass_chime');
   assert.deepEqual([chimeScope.domains, chimeScope.packs], [['sounds', 'packs'], ['voxel_game']]);
   const unboundScope = probeScope('leaf_steps');
   assert.deepEqual([unboundScope.domains, unboundScope.packs], [['sounds'], []]);
   // #1313 shares the std look resolver across models, structures, and worlds.
-  const lookScope = scopeOf(['library/std/core/look/presets.ashfox']);
+  const lookScope = scopeOf(['packages/library/std/core/look/presets.ashfox']);
   assert.deepEqual(lookScope.domains, ['models', 'structures', 'worlds', 'packs', 'std']);
-  const theme = 'library/std/core/theme/medieval_kingdom.ashfox';
+  const theme = 'packages/library/std/core/theme/medieval_kingdom.ashfox';
   assert.deepEqual(scopeOf([theme]).domains, ['std']);
   assert.deepEqual(scopeOf(['packages/engine-core/src/compiler/world/compile.ts']).domains, [
     'worlds',
   ]);
   for (const fullFile of [
-    'library/sdk/spec/adoption.json',
-    'library/sdk/spec/worldManifest.ts',
+    'packages/library/sdk/spec/adoption.json',
+    'packages/library/sdk/spec/worldManifest.ts',
     'packages/internal-contracts/src/index.js',
     'packages/asset-build/package.json',
     'unknown-product-input.toml',
@@ -431,7 +431,7 @@ const main = async () => {
   });
   assert.equal(unprovable.unprovable, true);
   assert.deepEqual(
-    selectProductScope(['showcase/assets/sounds/leaf_steps.ashfox'], unprovable).domains,
+    selectProductScope(['docs/showcase/assets/sounds/leaf_steps.ashfox'], unprovable).domains,
     [...DOMAINS],
   );
   assert.deepEqual(scopeOf(['README.md']).domains, []);
@@ -449,7 +449,7 @@ const main = async () => {
     return { ...closures, [group]: { ...closures[group], [key]: { ...entry, fileSet } } };
   };
   const badDomain = dropFile('domains', 'sounds', DOMAIN_ENGINE_ENTRIES.sounds[0]);
-  const badPack = dropFile('packs', 'coastal_audio', 'showcase/assets/sounds/ferry_bell.ashfox');
+  const badPack = dropFile('packs', 'coastal_audio', 'docs/showcase/assets/sounds/ferry_bell.ashfox');
   assert.throws(
     () => assertDomainClosures(badDomain, fullSnap),
     /Domain "sounds" closure is missing engine entry/,

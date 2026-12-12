@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { compileDirectoryWorkspace, virtualLibrarySpecifierFromPath } from '../../src';
 
-const STD_DIR = path.join(path.resolve(__dirname, '../../../..'), 'library', 'std');
+const STD_DIR = path.join(path.resolve(__dirname, '../../../..'), 'packages/library/std');
 
 const walkStdDisk = (
   dir: string,

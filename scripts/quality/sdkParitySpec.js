@@ -2,8 +2,8 @@
 
 /**
  * Spec contract of the SDK parity gate: every tuning key and uniform group
- * declared in `library/sdk/spec/` that each engine SDK must bind or stage in
- * `library/sdk/spec/adoption.json`.
+ * declared in `packages/library/sdk/spec/` that each engine SDK must bind or stage in
+ * `packages/library/sdk/spec/adoption.json`.
  */
 
 const path = require('node:path');
@@ -27,46 +27,51 @@ const keySpec = (source, specType, specFile, obj) => ({
 });
 
 const loadSpecContract = () => {
-  const { WORLD_AMBIENCE_TUNING } = loadTs('library/sdk/spec/ambience.ts');
-  const { VOLUMETRIC, WORLD_AMBIENT_TUNING } = loadTs('library/sdk/spec/ambient.ts');
-  const { WORLD_ATMO_TUNING } = loadTs('library/sdk/spec/atmo.ts');
-  const { WORLD_WATER_TUNING } = loadTs('library/sdk/spec/water.ts');
-  const { WETNESS_TUNING, WETNESS_UNIFORMS } = loadTs('library/sdk/spec/wetness.ts');
-  const { LOOK_QUALITY_TIERS } = loadTs('library/sdk/spec/look.ts');
-  const { SURFACE_CLASSES, SURFACE_TUNING } = loadTs('library/sdk/spec/surface.ts');
+  const { WORLD_AMBIENCE_TUNING } = loadTs('packages/library/sdk/spec/ambience.ts');
+  const { VOLUMETRIC, WORLD_AMBIENT_TUNING } = loadTs('packages/library/sdk/spec/ambient.ts');
+  const { WORLD_ATMO_TUNING } = loadTs('packages/library/sdk/spec/atmo.ts');
+  const { WORLD_WATER_TUNING } = loadTs('packages/library/sdk/spec/water.ts');
+  const { WETNESS_TUNING, WETNESS_UNIFORMS } = loadTs('packages/library/sdk/spec/wetness.ts');
+  const { LOOK_QUALITY_TIERS } = loadTs('packages/library/sdk/spec/look.ts');
+  const { SURFACE_CLASSES, SURFACE_TUNING } = loadTs('packages/library/sdk/spec/surface.ts');
   const { WORLD_LIGHT_BAKE, WORLD_WATER_WIRE } = requireViaTsRegister(
-    path.join(REPO_ROOT, 'library/sdk/spec/worldManifest.ts'),
+    path.join(REPO_ROOT, 'packages/library/sdk/spec/worldManifest.ts'),
   );
   return {
     ambience: keySpec(
       'WORLD_AMBIENCE_TUNING',
       'AmbienceTuningSpec',
-      'library/sdk/spec/ambience.ts',
+      'packages/library/sdk/spec/ambience.ts',
       WORLD_AMBIENCE_TUNING,
     ),
     ambient: keySpec(
       'WORLD_AMBIENT_TUNING',
       'AmbientTuningSpec',
-      'library/sdk/spec/ambient.ts',
+      'packages/library/sdk/spec/ambient.ts',
       WORLD_AMBIENT_TUNING,
     ),
-    volumetric: keySpec('VOLUMETRIC', 'VolumetricSpec', 'library/sdk/spec/ambient.ts', VOLUMETRIC),
+    volumetric: keySpec(
+      'VOLUMETRIC',
+      'VolumetricSpec',
+      'packages/library/sdk/spec/ambient.ts',
+      VOLUMETRIC,
+    ),
     atmo: keySpec(
       'WORLD_ATMO_TUNING',
       'AtmoTuningSpec',
-      'library/sdk/spec/atmo.ts',
+      'packages/library/sdk/spec/atmo.ts',
       WORLD_ATMO_TUNING,
     ),
     water: keySpec(
       'WORLD_WATER_TUNING',
       'WaterTuningSpec',
-      'library/sdk/spec/water.ts',
+      'packages/library/sdk/spec/water.ts',
       WORLD_WATER_TUNING,
     ),
     wetness: keySpec(
       'WETNESS_TUNING',
       'WetnessTuningSpec',
-      'library/sdk/spec/wetness.ts',
+      'packages/library/sdk/spec/wetness.ts',
       WETNESS_TUNING,
     ),
     wetnessUniforms: {
@@ -77,37 +82,37 @@ const loadSpecContract = () => {
     look: keySpec(
       'LOOK_QUALITY_TIERS',
       'LookQualitySpec',
-      'library/sdk/spec/look.ts',
+      'packages/library/sdk/spec/look.ts',
       LOOK_QUALITY_TIERS.balanced,
     ),
     surfaceClasses: keySpec(
       'SURFACE_CLASSES',
       'SurfaceClassesSpec',
-      'library/sdk/spec/surface.ts',
+      'packages/library/sdk/spec/surface.ts',
       SURFACE_CLASSES,
     ),
     surfaceClassProperties: keySpec(
       'SURFACE_CLASSES',
       'SurfaceClassSpec',
-      'library/sdk/spec/surface.ts',
+      'packages/library/sdk/spec/surface.ts',
       SURFACE_CLASSES.stone,
     ),
     surfaceTuning: keySpec(
       'SURFACE_TUNING',
       'SurfaceTuningSpec',
-      'library/sdk/spec/surface.ts',
+      'packages/library/sdk/spec/surface.ts',
       SURFACE_TUNING,
     ),
     lightBake: keySpec(
       'WORLD_LIGHT_BAKE',
       'WorldLightBakeSpec',
-      'library/sdk/spec/worldManifest.ts',
+      'packages/library/sdk/spec/worldManifest.ts',
       WORLD_LIGHT_BAKE,
     ),
     resolvedWater: keySpec(
       'WORLD_WATER_WIRE',
       'ResolvedWater',
-      'library/sdk/spec/waterWire.ts',
+      'packages/library/sdk/spec/waterWire.ts',
       WORLD_WATER_WIRE,
     ),
   };

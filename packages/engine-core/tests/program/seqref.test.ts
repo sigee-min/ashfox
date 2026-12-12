@@ -10,7 +10,10 @@ const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const virtualLibs = new Map([
   [
     'std/sound/weapon/reload',
-    fs.readFileSync(path.join(REPO_ROOT, 'library/std/sound/weapon/reload.ashfox'), 'utf8'),
+    fs.readFileSync(
+      path.join(REPO_ROOT, 'packages/library/std/sound/weapon/reload.ashfox'),
+      'utf8',
+    ),
   ],
 ]);
 

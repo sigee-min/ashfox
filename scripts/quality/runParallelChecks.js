@@ -1,17 +1,15 @@
 'use strict';
-
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { poolSize } = require('../tests/unitTimings');
 const { formatTaskSummary, writeTaskTelemetry } = require('./taskTelemetry');
-
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const PRETTIER_IGNORE = 'config/.prettierignore';
+const PRETTIER_IGNORE = 'scripts/config/.prettierignore';
 const PRETTIER_SCOPE_FILES = Object.freeze([
-  'config/prettier.config.js',
+  'scripts/config/prettier.config.js',
   PRETTIER_IGNORE,
-  'config/development-manifest.json',
+  'scripts/config/development-manifest.json',
   'package.json',
   'package-lock.json',
 ]);
@@ -28,10 +26,7 @@ const prettierFilePattern = () => {
       return (match[1] ?? match[2]).replaceAll('.', '\\.');
     });
   const excluded = dirs.length ? `(?!(?:.*/)?(?:${dirs.join('|')})/)` : '';
-  return new RegExp(
-    `^${excluded}(?:apps|packages|scripts|config)/.+\\.(?:ts|tsx|js|mjs|cjs)$`,
-    'u',
-  );
+  return new RegExp(`^${excluded}(?:apps|packages|scripts)/.+\\.(?:ts|tsx|js|mjs|cjs)$`, 'u');
 };
 const TS_FILE_RE = /\.(?:ts|mts|cts|tsx)$/u;
 const w = (s) => s.split(' ');
@@ -40,7 +35,7 @@ const f = (...files) => ({ files });
 const qf = (s) => ({ files: q(s) });
 const t = (...tracks) => ({ tracks });
 const M = Object.freeze(
-  w('config/development-manifest.json config/development-manifest.schema.json'),
+  w('scripts/config/development-manifest.json scripts/config/development-manifest.schema.json'),
 );
 const MANIFEST_PREFIX = 'scripts/quality/manifest/';
 const UNIT_TIMINGS = 'scripts/tests/unitTimings.js';
@@ -53,11 +48,10 @@ const pre = (s) => w(s).map((name) => `scripts/preview/${name}`);
 const rel = (s) => w(s).map((name) => `scripts/release/${name}`);
 const doc = (s) => ({
   tracks: ['docs'],
-  prefixes: ['skills/ashfox/'],
+  prefixes: ['docs/skills/ashfox/'],
   files: [...q(s), TS_REGISTER],
 });
 const sdk = (s = '') => ({ tracks: ['engine'], files: [...SDK_FILES, ...(s ? q(s) : [])] });
-
 const resolvePrettierArgs = (baseArgs) => (env) => {
   const raw = env.ASHFOX_CI_STATIC_TASKS;
   if (!raw || raw === 'all' || env.ASHFOX_CI_PRETTIER_ALL === 'true') return baseArgs;
@@ -72,21 +66,19 @@ const resolvePrettierArgs = (baseArgs) => (env) => {
     ? { skip: 'deleted-only-inputs' }
     : [...baseArgs.slice(0, -1), ...targets];
 };
-
 const resolveTscArgs = (baseArgs, buildInfoName) => (env) => {
   const dir = env.ASHFOX_TSBUILDINFO_DIR;
   if (!dir) return baseArgs;
   fs.mkdirSync(dir, { recursive: true });
   return [...baseArgs, '--incremental', '--tsBuildInfoFile', path.join(dir, buildInfoName)];
 };
-
 const PRETTIER_ARGS = Object.freeze(
   w(
-    '--config config/prettier.config.js --ignore-path config/.prettierignore --check {apps,packages,scripts,config}/**/*.{ts,tsx,js,mjs,cjs}',
+    '--config scripts/config/prettier.config.js --ignore-path scripts/config/.prettierignore --check {apps,packages,scripts}/**/*.{ts,tsx,js,mjs,cjs}',
   ),
 );
 const TSC_MAIN_ARGS = Object.freeze(['-p', 'tsconfig.json', '--noEmit']);
-const TSC_TESTS_ARGS = Object.freeze(['-p', 'config/tsconfig.tests.json', '--noEmit']);
+const TSC_TESTS_ARGS = Object.freeze(['-p', 'scripts/config/tsconfig.tests.json', '--noEmit']);
 // Keep executable paths literal so the deadcode gate can discover runner entrypoints.
 const node = (name, file, extra = {}) => ({ name, cmd: process.execPath, args: [file], ...extra });
 const bin = (name, tool, args, resolveArgs) => ({
@@ -151,7 +143,7 @@ const ARCH_FILES = q(
 );
 const CTX_FILES = q('workspaceContext.js astCache.js moduleGraph.js');
 const DC_BASE = [
-  'config/tsconfig.deadcode.json',
+  'scripts/config/tsconfig.deadcode.json',
   ...q('deadcode.js deadcodeAst.js deadcodeReach.js deadcodeScope.js'),
   ...CTX_FILES,
 ];
@@ -163,7 +155,9 @@ const COMP_BASE = [...q('complexity.js complexity-baseline.json'), ...CTX_FILES]
 const COMP_ROOTS = w(
   'apps/cli/src/ packages/asset-build/src/ packages/audio-core/src/ packages/engine-core/src/ packages/render-core/src/',
 );
-const ZL_ROOTS = w('apps/ packages/ library/ showcase/ docs/ skills/ashfox/ scripts/landing/');
+const ZL_ROOTS = w(
+  'apps/ packages/ packages/library/ docs/showcase/ docs/ docs/skills/ashfox/ scripts/landing/',
+);
 const ARCH_ALL = [...ARCH_FILES, ...CTX_FILES];
 const RUNNER_FILES = q('runParallelChecks.js taskTelemetry.js');
 
@@ -175,23 +169,29 @@ const STATIC_INPUTS = Object.freeze({
     },
     files: PRETTIER_SCOPE_FILES,
   },
-  'tsc:main': { patterns: [TS_FILE_RE], files: ['tsconfig.json', 'config/tsconfig.json'] },
-  'tsc:tests': { patterns: [TS_FILE_RE], files: ['tsconfig.json', 'config/tsconfig.tests.json'] },
+  'tsc:main': { patterns: [TS_FILE_RE], files: ['tsconfig.json'] },
+  'tsc:tests': {
+    patterns: [TS_FILE_RE],
+    files: ['tsconfig.json', 'scripts/config/tsconfig.tests.json'],
+  },
   doctest: doc('doctest.js'),
   'doctest:test': doc('doctest.js doctest.test.js'),
   'tests:test': { prefixes: ['scripts/tests/'] },
   complexity: pf([...COMP_ROOTS, MANIFEST_PREFIX], [...COMP_BASE, ...M]),
   'complexity:test': mq('complexity.test.js', ...COMP_BASE),
-  architecture: pf(w('apps/ packages/ scripts/ library/ showcase/'), [...ARCH_ALL, ...M]),
+  architecture: pf(w('apps/ packages/ scripts/ packages/library/ docs/showcase/'), [
+    ...ARCH_ALL,
+    ...M,
+  ]),
   'architecture:test': mq('architecture.test.js', ...ARCH_ALL),
   manifest: mf(),
   'manifest:test': mf(...RUNNER_FILES, UNIT_TIMINGS),
   check: pf(
-    [...w('apps/ packages/ library/ showcase/'), MANIFEST_PREFIX],
+    [...w('apps/ packages/ packages/library/ docs/showcase/'), MANIFEST_PREFIX],
     [...CHECK_FILES, ...M, ...VOCAB],
   ),
   'vocabulary:test': f(...VOCAB, ...q('astCache.js vocabulary.test.js')),
-  'check:test': mq('check.test.js fitness.js', ...CHECK_FILES, 'config/prettier.config.js'),
+  'check:test': mq('check.test.js fitness.js', ...CHECK_FILES, 'scripts/config/prettier.config.js'),
   scriptArch: pf(w('scripts/ apps/'), [...q('scriptArchitecture.js'), ...M]),
   'scriptArch:test': f(...q('scriptArchitecture.js scriptArchitecture.test.js'), ...M),
   commit: { alwaysOnPr: true, ...mq('commitConvention.js') },
@@ -223,7 +223,11 @@ const STATIC_INPUTS = Object.freeze({
   sdkParity: sdk(),
   'sdkParity:test': sdk('sdkParity.test.js'),
   'sdkParityEmitted:test': sdk('sdkParityEmitted.test.js'),
-  deadcode: pf(w('apps/ packages/ library/sdk/ scripts/'), [...DC_BASE, ...M, ...RUNNER_FILES]),
+  deadcode: pf(w('apps/ packages/ packages/library/sdk/ scripts/'), [
+    ...DC_BASE,
+    ...M,
+    ...RUNNER_FILES,
+  ]),
   'deadcode:test': mq('deadcode.test.js', ...DC_BASE),
   audit: {
     files: ['package.json', 'package-lock.json', ...q('audit.js')],
@@ -233,7 +237,7 @@ const STATIC_INPUTS = Object.freeze({
   'release:validate:test': mf(...REL_BASE, ...rel('validate.test.js')),
   'release:publish:test': mf(...REL_BASE, ...rel('publish.js publish.test.js artifacts.js')),
   'release:stable:test': mf(...REL_BASE, ...rel('stable.test.js promote.js artifacts.js')),
-  'test:skill': { tracks: ['cli'], prefixes: w('scripts/skill/ skills/') },
+  'test:skill': { tracks: ['cli'], prefixes: w('scripts/skill/ docs/skills/') },
   'pr-check': { alwaysOnPr: true, ...mq('prCheck.js commitConvention.js') },
 });
 

@@ -37,14 +37,13 @@ const walkAshfox = (dir: string, rel = '', out: DirectoryFile[] = []): Directory
     if (entry.isDirectory()) walkAshfox(full, next, out);
     else if (entry.isFile() && entry.name.endsWith('.ashfox')) {
       out.push({
-        path: `library/std/${next}`,
+        path: `packages/library/std/${next}`,
         source: fs.readFileSync(full, 'utf8'),
       });
     }
   }
   return out;
 };
-
 const STD_FILES = walkAshfox(STD_ROOT);
 
 const compileFixtureModels = (names: readonly string[]): ReadonlyMap<string, CompiledModel> =>
@@ -436,7 +435,11 @@ for (const name of MEDIEVAL_PROPS) {
 
 const fixtureWorldPropIds = (): ReadonlySet<WorldPropAsset> => {
   const ids = new Set<WorldPropAsset>();
-  for (const root of ['packages/engine-core/tests', 'apps/cli/tests', 'showcase/assets/worlds']) {
+  for (const root of [
+    'packages/engine-core/tests',
+    'apps/cli/tests',
+    'docs/showcase/assets/worlds',
+  ]) {
     const dir = path.join(REPO_ROOT, root);
     for (const file of fs.readdirSync(dir, {
       recursive: true,

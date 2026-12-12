@@ -16,7 +16,7 @@ network lookup, automatic version selection, or authoring of generated files.
 ## Configuration
 
 Download and extract [the showcase project](/downloads/showcase.zip), or inspect
-`showcase/.ashfoxworkspace` for source exports. Add your own `marker` block export before using this pack.
+`docs/showcase/.ashfoxworkspace` for source exports. Add your own `marker` block export before using this pack.
 It declares the sources and exports, then uses this pack declaration:
 
 ```json

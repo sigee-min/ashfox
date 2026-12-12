@@ -5,11 +5,11 @@ import {
   WORLD_FAUNA_CLIPS,
   worldLifeModels,
   worldModelFiles,
-} from '../../../../library/sdk/spec/lifeModels';
+} from '../../../../packages/library/sdk/spec/lifeModels';
 import {
   createWorldLifeController,
   type AshfoxWorldLifeMeta,
-} from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import { realNpcKit } from '../support/npckit';
 import { LIFE } from '../support/worldlife';
 

@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../../library/sdk/spec/look';
-import { createAshfoxWaterMaterial } from '../../../../library/sdk/three/adapters/v185';
+import {
+  LOOK_QUALITY_TIERS,
+  type LookQualityTier,
+} from '../../../../packages/library/sdk/spec/look';
+import { createAshfoxWaterMaterial } from '../../../../packages/library/sdk/three/adapters/v185';
 import { parseWorldSource } from '../../src/project/world';
 import { evaluateKernel, type GlslValue } from '../support/glslkernel';
 import { testWorldLook, testWorldWater } from '../support/look';
@@ -10,16 +13,16 @@ import { testWorldLook, testWorldWater } from '../support/look';
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const readRepo = (rel: string): string => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
 
-const FRAG = readRepo('library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl');
+const FRAG = readRepo('packages/library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl');
 const AUTHORED_FRAG = FRAG.replace(
   /\/\/ @ashfox:generated-start (\w+)[\s\S]*?\/\/ @ashfox:generated-end \1/g,
   '',
 );
 
 const KERNEL_SRC = [
-  readRepo('library/sdk/shader-core/noise.core.glsl'),
-  readRepo('library/sdk/shader-core/waterOptics.core.glsl'),
-  readRepo('library/sdk/shader-core/waterSurface.core.glsl'),
+  readRepo('packages/library/sdk/shader-core/noise.core.glsl'),
+  readRepo('packages/library/sdk/shader-core/waterOptics.core.glsl'),
+  readRepo('packages/library/sdk/shader-core/waterSurface.core.glsl'),
 ].join('\n');
 
 const vec = (v: GlslValue): readonly number[] => v as readonly number[];
@@ -203,7 +206,7 @@ const testProceduralFoamAndTombstones = (): void => {
   assert.ok(evalFoam(5.0, 0.9, 2) > 0, 'surf style couples wave crests to foam');
 
   // AC 4: tombstones — no legacy foam or caustic code remains in worldWater.frag.glsl.
-  const optics = readRepo('library/sdk/shader-core/waterOptics.core.glsl');
+  const optics = readRepo('packages/library/sdk/shader-core/waterOptics.core.glsl');
   for (const legacy of [
     /\bashfoxWaterCaustics\b/,
     /\bashfoxWaterFoamScale\b/,

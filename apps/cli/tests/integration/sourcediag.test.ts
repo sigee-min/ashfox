@@ -23,7 +23,7 @@ interface Diagnostic {
 
 try {
   const assets = path.join(temp, 'assets');
-  fs.cpSync(path.join(root, 'showcase/assets'), assets, { recursive: true });
+  fs.cpSync(path.join(root, 'docs/showcase/assets'), assets, { recursive: true });
   for (const [rel, domain] of [
     ['models/tideline_heron.ashfox', 'model'],
     ['sprites/column_basalt.ashfox', 'sprite'],

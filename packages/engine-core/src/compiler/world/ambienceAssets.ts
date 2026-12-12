@@ -5,7 +5,7 @@ import {
   type AmbiencePresetId,
   type AmbienceReverbSpace,
   type WorldAmbienceWire,
-} from '../../../../../library/sdk/spec/ambience';
+} from '../../../../../packages/library/sdk/spec/ambience';
 import type { DirectoryFile } from '../../project/directory/contract';
 import { compilePreparedSound, prepareDirectorySound } from '../directory/sound';
 import type { AmbienceLayerSpec, ResolvedWorldAmbience } from './ambienceDesign';

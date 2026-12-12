@@ -3,7 +3,7 @@ import {
   type WorldBiomeId,
   type WorldProduct,
 } from '../../../../compiler/world/contract';
-import type { ResolvedLook } from '../../../../../../../library/sdk/spec/look';
+import type { ResolvedLook } from '../../../../../../../packages/library/sdk/spec/look';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';

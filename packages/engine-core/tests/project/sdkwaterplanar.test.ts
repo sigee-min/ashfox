@@ -16,7 +16,7 @@ import {
   bindWorldRootPom,
   resolveAshfoxTerrainArray,
   mountAshfoxWorldWater as mountWorldWater,
-} from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/three/adapters/v185';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 

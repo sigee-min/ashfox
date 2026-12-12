@@ -75,7 +75,7 @@ const verifyCapture = async (
 const verifyFixture = async (fixture: Fixture): Promise<void> => {
   const name = fixture.name + '.ashfox';
   const source = fs
-    .readFileSync(path.resolve(__dirname, '../../../../showcase/assets/vfx', name), 'utf8')
+    .readFileSync(path.resolve(__dirname, '../../../../docs/showcase/assets/vfx', name), 'utf8')
     .replace('loop = once;', `loop = ${fixture.loop};`)
     .replace('  preview peak {', '  preview animation { kind = gif; fps = 8; }\n  preview peak {');
   const snapshot = sealObservation({ source, name });

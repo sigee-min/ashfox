@@ -10,7 +10,7 @@ import {
 const repoRoot = path.resolve(__dirname, '../../../..');
 
 const loadStdLibs = (): Map<string, string> => {
-  const stdDir = path.join(repoRoot, 'library/std');
+  const stdDir = path.join(repoRoot, 'packages/library/std');
   const out = new Map<string, string>();
   for (const rel of fs.readdirSync(stdDir, { recursive: true }) as string[]) {
     if (!rel.endsWith('.ashfox')) continue;

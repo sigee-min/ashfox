@@ -7,8 +7,8 @@ const { getSourceAst } = require('./astCache');
 
 const BASELINE = path.join(__dirname, 'engine-vocabulary-baseline.json');
 const ROOT = path.resolve(__dirname, '../..');
-const CONTENT = ['library/std', 'showcase'];
-const SOURCE = ['packages/engine-core/src', 'library/sdk/spec'];
+const CONTENT = ['packages/library/std', 'docs/showcase'];
+const SOURCE = ['packages/engine-core/src', 'packages/library/sdk/spec'];
 
 const MECHANISMS = {
   box: 'Geometry primitive.',
@@ -157,7 +157,7 @@ function inspectNode(node, names, report) {
 // The world wire stage shares its spelling with a content design. Only its
 // declaration in the SDK tuple defines the mechanism.
 function isStageDeclaration(file, node) {
-  if (file !== 'library/sdk/spec/timeStages.ts' || !ts.isStringLiteral(node)) return false;
+  if (file !== 'packages/library/sdk/spec/timeStages.ts' || !ts.isStringLiteral(node)) return false;
   if (node.text !== 'golden_hour' || !ts.isArrayLiteralExpression(node.parent)) return false;
   const assertion = node.parent.parent;
   if (!ts.isAsExpression(assertion)) return false;

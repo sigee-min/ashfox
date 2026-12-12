@@ -4,7 +4,7 @@ import {
   type AshfoxCrowdMeta,
   createAshfoxWorldAtmosphere,
   createCrowdGroup,
-} from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/three/adapters/v185';
 
 // BAT crowd shadow casters, authored/aerial shader-hook chaining, bounded per-instance
 // tinting and leak-free disposal for createCrowdGroup.

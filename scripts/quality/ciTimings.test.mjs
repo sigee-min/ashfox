@@ -465,7 +465,7 @@ try {
   save(2, { a: 70 });
   assert.match(combine().stderr, /Overlapping shard telemetry/);
 
-  // CLI overlay writes to --out without mutating tracked config/ci-test-timings.json.
+  // CLI overlay writes to --out without mutating tracked scripts/config/ci-test-timings.json.
   const overlayOut = path.join(dir, 'overlaid.json');
   const overlayRes = spawnSync(
     process.execPath,

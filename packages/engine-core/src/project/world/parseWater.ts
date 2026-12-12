@@ -5,7 +5,7 @@ import {
   WATER_PRESET_IDS,
   type WaterFoamStyle,
   type WaterPresetId,
-} from '../../../../../library/sdk/spec/water';
+} from '../../../../../packages/library/sdk/spec/water';
 import type { WorldWaterBodyOverrideSpec, WorldWaterOverrideSpec } from './contract';
 import { collectWorldProps, failWorld, readIdent, readNum } from './parseSpec';
 

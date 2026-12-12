@@ -9,7 +9,7 @@ const {
   listShowcaseWorkspaces,
 } = require('../workspaces.js');
 const { inspectGlbMeta } = require('./inspect');
-const { worldChunkFile } = require('../../../library/sdk/spec/worldManifest.ts');
+const { worldChunkFile } = require('../../../packages/library/sdk/spec/worldManifest.ts');
 
 const GLB_DOMAINS = new Set(['model', 'structure', 'vfx']);
 const catalogFileStem = (id) => id.replaceAll('_', '-');
@@ -145,8 +145,8 @@ const buildCompiledRecord = (entry, built) => {
 
 const compileAllAssets = async (root, temp) => {
   ensureCliBuilt(root);
-  const showcaseRoot = path.join(root, 'showcase');
-  fs.cpSync(showcaseRoot, path.join(temp, 'showcase'), {
+  const showcaseRoot = path.join(root, 'docs/showcase');
+  fs.cpSync(showcaseRoot, path.join(temp, 'docs/showcase'), {
     recursive: true,
     filter: (src) => {
       const rel = path.relative(showcaseRoot, src).replace(/\\/g, '/');

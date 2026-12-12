@@ -8,8 +8,8 @@ import { compareText } from '@ashfox/internal-contracts';
 const execFileAsync = promisify(execFile);
 
 const listShowcaseWorkspaces = async (repoRoot) => {
-  const workspaces = ['showcase/.ashfoxworkspace'];
-  const packsDir = path.join(repoRoot, 'showcase', 'packs');
+  const workspaces = ['docs/showcase/.ashfoxworkspace'];
+  const packsDir = path.join(repoRoot, 'docs/showcase', 'packs');
   if (!existsSync(packsDir)) return workspaces;
   const dirents = await readdir(packsDir, { withFileTypes: true });
   const packPaths = dirents
@@ -17,7 +17,7 @@ const listShowcaseWorkspaces = async (repoRoot) => {
       (dirent) =>
         dirent.isDirectory() && existsSync(path.join(packsDir, dirent.name, '.ashfoxworkspace')),
     )
-    .map((dirent) => path.posix.join('showcase/packs', dirent.name, '.ashfoxworkspace'))
+    .map((dirent) => path.posix.join('docs/showcase/packs', dirent.name, '.ashfoxworkspace'))
     .sort(compareText);
   return [...workspaces, ...packPaths];
 };

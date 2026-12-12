@@ -14,9 +14,12 @@ import {
 } from '../support/showcasecache';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { CAMERA_PRESET_IDS, readResolvedCamera } from '../../../../library/sdk/spec/camera';
-import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
-import { readWorldManifest } from '../../../../library/sdk/spec/worldManifest';
+import {
+  CAMERA_PRESET_IDS,
+  readResolvedCamera,
+} from '../../../../packages/library/sdk/spec/camera';
+import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
+import { readWorldManifest } from '../../../../packages/library/sdk/spec/worldManifest';
 import { createCameraLookup } from '../../src/compiler/directory/resources';
 import { compileDirectoryWorkspace as compileRaw } from '../../src/exports/workspace';
 import { ASHFOX_WORKSPACE_FORMAT, ASHFOX_WORKSPACE_VERSION } from '../../src/project/workspace';

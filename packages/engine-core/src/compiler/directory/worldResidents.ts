@@ -3,8 +3,8 @@ import {
   WORLD_FLOCK_MODEL,
   WORLD_VEHICLE_MODELS,
   worldLifeModels,
-} from '../../../../../library/sdk/spec/lifeModels';
-import { WORLD_NPC_ARCHETYPES } from '../../../../../library/sdk/spec/worldManifest';
+} from '../../../../../packages/library/sdk/spec/lifeModels';
+import { WORLD_NPC_ARCHETYPES } from '../../../../../packages/library/sdk/spec/worldManifest';
 import { entryBucketViolation } from '../../project/directory/canonicalLayout';
 import { worldPropAssetOfModel, type WorldPropAsset } from '../../project/world/propIds';
 import { inspectNativeSource, type NativeSourceMetadata } from '../../project/directory/source';

@@ -39,7 +39,7 @@ export const checkHeroAndWorkspaces = async ({
   }
   if (
     !/data-stage-model="\/media\/catalog\/tideline-heron\.glb\?v=[a-f0-9]{12}"/.test(landingHtml) ||
-    !landingHtml.includes('/blob/main/showcase/assets/models/tideline_heron.ashfox"')
+    !landingHtml.includes('/blob/main/docs/showcase/assets/models/tideline_heron.ashfox"')
   ) {
     failures.push('Landing must offer the actual model and example source');
   }
@@ -48,8 +48,8 @@ export const checkHeroAndWorkspaces = async ({
 export const checkReadmeShowcase = async (repositoryRoot, failures) => {
   const rootReadme = await readFile(path.join(repositoryRoot, 'README.md'), 'utf8');
   for (const requiredReadmeReference of [
-    'showcase/assets/models/tideline_heron.ashfox',
-    'showcase/',
+    'docs/showcase/assets/models/tideline_heron.ashfox',
+    'docs/showcase/',
     'https://ashfox.io/assets/',
     'https://ashfox.io/docs/guides/cli/',
   ]) {
@@ -58,7 +58,7 @@ export const checkReadmeShowcase = async (repositoryRoot, failures) => {
     }
   }
   for (const forbidden of [
-    'assets/showcase/',
+    'assets/docs/showcase/',
     'assets/exports/',
     'assets/docs/',
     'assets/readme/',

@@ -3,7 +3,7 @@ import type {
   AmbienceAcousticSpace,
   WorldAmbienceBed,
   WorldAmbienceEnclosure,
-} from '../../../../../../library/sdk/spec/ambience';
+} from '../../../../../../packages/library/sdk/spec/ambience';
 import type { Vec3 } from '../../../model/identity';
 import type {
   StructureGrid,

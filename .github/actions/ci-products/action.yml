@@ -19,7 +19,7 @@ runs:
       id: oracle-models
       uses: actions/cache/restore@v6.1.0
       with:
-        path: showcase/.ashfox-cache-domains/models
+        path: docs/showcase/.ashfox-cache-domains/models
         key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-models-${{ steps.oracle-keys.outputs.models }}
         restore-keys: |
           ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-models-
@@ -27,7 +27,7 @@ runs:
       id: oracle-sprites
       uses: actions/cache/restore@v6.1.0
       with:
-        path: showcase/.ashfox-cache-domains/sprites
+        path: docs/showcase/.ashfox-cache-domains/sprites
         key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-sprites-${{ steps.oracle-keys.outputs.sprites }}
         restore-keys: |
           ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-sprites-
@@ -35,7 +35,7 @@ runs:
       id: oracle-vfx
       uses: actions/cache/restore@v6.1.0
       with:
-        path: showcase/.ashfox-cache-domains/vfx
+        path: docs/showcase/.ashfox-cache-domains/vfx
         key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-vfx-${{ steps.oracle-keys.outputs.vfx }}
         restore-keys: |
           ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-vfx-
@@ -43,7 +43,7 @@ runs:
       id: oracle-sounds
       uses: actions/cache/restore@v6.1.0
       with:
-        path: showcase/.ashfox-cache-domains/sounds
+        path: docs/showcase/.ashfox-cache-domains/sounds
         key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-sounds-${{ steps.oracle-keys.outputs.sounds }}
         restore-keys: |
           ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-sounds-
@@ -51,7 +51,7 @@ runs:
       id: oracle-structures
       uses: actions/cache/restore@v6.1.0
       with:
-        path: showcase/.ashfox-cache-domains/structures
+        path: docs/showcase/.ashfox-cache-domains/structures
         key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-structures-${{ steps.oracle-keys.outputs.structures }}
         restore-keys: |
           ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-structures-
@@ -59,7 +59,7 @@ runs:
       id: oracle-worlds
       uses: actions/cache/restore@v6.1.0
       with:
-        path: showcase/.ashfox-cache-domains/worlds
+        path: docs/showcase/.ashfox-cache-domains/worlds
         key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-worlds-${{ steps.oracle-keys.outputs.worlds }}
         restore-keys: |
           ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-worlds-
@@ -67,7 +67,7 @@ runs:
       id: oracle-packs
       uses: actions/cache/restore@v6.1.0
       with:
-        path: showcase/.ashfox-cache-domains/packs
+        path: docs/showcase/.ashfox-cache-domains/packs
         key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-packs-${{ steps.oracle-keys.outputs.packs }}
         restore-keys: |
           ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-packs-
@@ -104,41 +104,41 @@ runs:
       if: steps.oracle-models.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true' && steps.live.outputs.current == 'true'
       uses: actions/cache/save@v6.1.0
       with:
-        path: showcase/.ashfox-cache-domains/models
+        path: docs/showcase/.ashfox-cache-domains/models
         key: ${{ steps.oracle-models.outputs.cache-primary-key }}
     - name: Save sprites oracle cache
       if: steps.oracle-sprites.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true' && steps.live.outputs.current == 'true'
       uses: actions/cache/save@v6.1.0
       with:
-        path: showcase/.ashfox-cache-domains/sprites
+        path: docs/showcase/.ashfox-cache-domains/sprites
         key: ${{ steps.oracle-sprites.outputs.cache-primary-key }}
     - name: Save vfx oracle cache
       if: steps.oracle-vfx.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true' && steps.live.outputs.current == 'true'
       uses: actions/cache/save@v6.1.0
       with:
-        path: showcase/.ashfox-cache-domains/vfx
+        path: docs/showcase/.ashfox-cache-domains/vfx
         key: ${{ steps.oracle-vfx.outputs.cache-primary-key }}
     - name: Save sounds oracle cache
       if: steps.oracle-sounds.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true' && steps.live.outputs.current == 'true'
       uses: actions/cache/save@v6.1.0
       with:
-        path: showcase/.ashfox-cache-domains/sounds
+        path: docs/showcase/.ashfox-cache-domains/sounds
         key: ${{ steps.oracle-sounds.outputs.cache-primary-key }}
     - name: Save structures oracle cache
       if: steps.oracle-structures.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true' && steps.live.outputs.current == 'true'
       uses: actions/cache/save@v6.1.0
       with:
-        path: showcase/.ashfox-cache-domains/structures
+        path: docs/showcase/.ashfox-cache-domains/structures
         key: ${{ steps.oracle-structures.outputs.cache-primary-key }}
     - name: Save worlds oracle cache
       if: steps.oracle-worlds.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true' && steps.live.outputs.current == 'true'
       uses: actions/cache/save@v6.1.0
       with:
-        path: showcase/.ashfox-cache-domains/worlds
+        path: docs/showcase/.ashfox-cache-domains/worlds
         key: ${{ steps.oracle-worlds.outputs.cache-primary-key }}
     - name: Save packs oracle cache
       if: steps.oracle-packs.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true' && steps.live.outputs.current == 'true'
       uses: actions/cache/save@v6.1.0
       with:
-        path: showcase/.ashfox-cache-domains/packs
+        path: docs/showcase/.ashfox-cache-domains/packs
         key: ${{ steps.oracle-packs.outputs.cache-primary-key }}

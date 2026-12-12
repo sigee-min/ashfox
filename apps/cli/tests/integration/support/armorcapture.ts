@@ -13,7 +13,7 @@ import {
 import {
   collectAnchors,
   readAshfoxArmorMeta,
-} from '../../../../../library/sdk/three/adapters/v185';
+} from '../../../../../packages/library/sdk/three/adapters/v185';
 import { resolveRenderEquipment } from '../../../src/observe/equipment';
 import { prepare, sealObservation } from '../../../src/observe/prepare';
 import { assertMountedPoseClearance, verifyFlushClearanceNegative } from './armorclearance';

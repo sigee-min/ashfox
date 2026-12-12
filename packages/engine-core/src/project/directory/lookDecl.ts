@@ -3,7 +3,7 @@ import {
   DEFAULT_LOOK_PRESET,
   LOOK_PRESET_IDS,
   type LookPresetId,
-} from '../../../../../library/sdk/spec/look';
+} from '../../../../../packages/library/sdk/spec/look';
 import type {
   AshfoxBlock,
   AshfoxExpr,

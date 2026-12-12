@@ -46,23 +46,23 @@ const testCallbackCatalogs = () => {
     scanRuntimeReads(path.join(root, math), `import fs from 'node:fs'; ${body}`, root);
   for (const [catalog, callback, read] of [
     [
-      "[{ file: 'library/std/a.ashfox' }]",
-      "catalog.forEach((_entry, i, entries) => { entries[i].file = 'showcase/a.ashfox'; });",
+      "[{ file: 'packages/library/std/a.ashfox' }]",
+      "catalog.forEach((_entry, i, entries) => { entries[i].file = 'docs/showcase/a.ashfox'; });",
       'fs.readFileSync(entry.file);',
     ],
     [
-      "[{ file: 'library/std/a.ashfox' }]",
-      "catalog.map((entry) => { const alias = entry; alias.file = 'showcase/a.ashfox'; });",
+      "[{ file: 'packages/library/std/a.ashfox' }]",
+      "catalog.map((entry) => { const alias = entry; alias.file = 'docs/showcase/a.ashfox'; });",
       'fs.readFileSync(entry.file);',
     ],
     [
-      "['library/std/a.ashfox']",
-      "catalog.reduce((_result, _entry, i, entries) => { entries[i] = 'showcase/a.ashfox'; }, null);",
+      "['packages/library/std/a.ashfox']",
+      "catalog.reduce((_result, _entry, i, entries) => { entries[i] = 'docs/showcase/a.ashfox'; }, null);",
       'fs.readFileSync(entry);',
     ],
     [
-      "['library/std/a.ashfox']",
-      "catalog.forEach(function () { arguments[2][0] = 'showcase/a.ashfox'; });",
+      "['packages/library/std/a.ashfox']",
+      "catalog.forEach(function () { arguments[2][0] = 'docs/showcase/a.ashfox'; });",
       'fs.readFileSync(entry);',
     ],
   ]) {
@@ -74,9 +74,9 @@ const testCallbackCatalogs = () => {
   }
   assert.deepEqual(
     scan(
-      "const catalog = ['library/std/a.ashfox']; catalog.forEach((entry) => fs.readFileSync(entry));",
+      "const catalog = ['packages/library/std/a.ashfox']; catalog.forEach((entry) => fs.readFileSync(entry));",
     ),
-    { roots: new Set(['library/std']), spawnsCli: false, always: false },
+    { roots: new Set(['packages/library/std']), spawnsCli: false, always: false },
   );
 };
 

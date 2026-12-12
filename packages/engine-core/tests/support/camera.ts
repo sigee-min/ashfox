@@ -14,14 +14,19 @@ export const CAMERA_STD_PATH = virtualLibraryLogicalPath(CAMERA_STD_MODULE);
 let cachedCameraStdSource: string | undefined;
 export const getCameraStdSource = (): string =>
   (cachedCameraStdSource ??= fs.readFileSync(
-    path.resolve(__dirname, '../../../..', CAMERA_STD_PATH),
+    path.resolve(__dirname, '../../../..', 'packages', CAMERA_STD_PATH),
     'utf8',
   ));
 export const testCameraResolver = () => createCameraResolver(getCameraStdSource());
 let cachedLookStdSource: string | undefined;
 const getLookStdSource = (): string =>
   (cachedLookStdSource ??= fs.readFileSync(
-    path.resolve(__dirname, '../../../..', virtualLibraryLogicalPath(WORLD_LOOK_STD_MODULE)),
+    path.resolve(
+      __dirname,
+      '../../../..',
+      'packages',
+      virtualLibraryLogicalPath(WORLD_LOOK_STD_MODULE),
+    ),
     'utf8',
   ));
 

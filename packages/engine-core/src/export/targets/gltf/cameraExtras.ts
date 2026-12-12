@@ -1,4 +1,7 @@
-import { readResolvedCamera, type ResolvedCamera } from '../../../../../../library/sdk/spec/camera';
+import {
+  readResolvedCamera,
+  type ResolvedCamera,
+} from '../../../../../../packages/library/sdk/spec/camera';
 import type { GltfDocument } from './contract';
 
 /** Writes the compiler-owned record without replacing other Ashfox extras. */

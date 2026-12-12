@@ -1,4 +1,4 @@
-import { validPomDepth } from '../../../../../library/sdk/spec/surface';
+import { validPomDepth } from '../../../../../packages/library/sdk/spec/surface';
 import { isClosedContractRecord } from '@ashfox/internal-contracts';
 import { exactByteLength, isTextureDimension, TEXTURE_MAX_RESOLUTION } from '../../textures/limits';
 

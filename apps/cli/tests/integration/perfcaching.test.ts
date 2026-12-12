@@ -44,7 +44,7 @@ const assertBundlesIdentical = (
 
 const copyShowcaseProbe = (dest: string): string => {
   // Exercise the cache with real models, sprites, audio and a pack on every cold build.
-  const source = path.join(REPO_ROOT, 'showcase');
+  const source = path.join(REPO_ROOT, 'docs/showcase');
   const configPath = path.join(dest, '.ashfoxworkspace');
   const snapshot = readSnapshot(path.join(source, '.ashfoxworkspace'));
   const { config } = snapshot;
@@ -115,7 +115,7 @@ interface BenchRow {
 }
 
 const verifyWorkspaceDeterminismAndBench = async (tempRoot: string): Promise<BenchRow> => {
-  const wsDir = path.join(tempRoot, 'showcase');
+  const wsDir = path.join(tempRoot, 'docs/showcase');
   const cfgPath = copyShowcaseProbe(wsDir);
   const snap = readSnapshot(cfgPath);
 
@@ -352,7 +352,7 @@ const verifySplitSharedStdProbe = async (tempRoot: string): Promise<void> => {
   fs.mkdirSync(path.join(dir, 'assets/models'), { recursive: true });
   const cfgPath = path.join(dir, '.ashfoxworkspace');
   fs.writeFileSync(cfgPath, JSON.stringify(SPLIT_STD_WORKSPACE, null, 2));
-  const models = path.join(REPO_ROOT, 'showcase/assets/models');
+  const models = path.join(REPO_ROOT, 'docs/showcase/assets/models');
   for (const [name, finish] of [
     ['gliding_ray', 'ray'],
     ['climbing_gecko', 'gecko'],
@@ -448,7 +448,7 @@ const main = async (): Promise<void> => {
   try {
     const { singleColdMs, parallelColdMs, warmMs, warmCheckMs } =
       await verifyWorkspaceDeterminismAndBench(tempRoot);
-    const cachedShowcaseDir = path.join(tempRoot, 'showcase');
+    const cachedShowcaseDir = path.join(tempRoot, 'docs/showcase');
     await verifySingleFileEditIncremental(tempRoot, cachedShowcaseDir);
     verifyCliFlagsAndDeterminism(tempRoot);
     await verifySpriteTargetCache(tempRoot, cachedShowcaseDir);

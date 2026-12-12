@@ -40,7 +40,7 @@ export const CHECK_RECORDS = Object.freeze([
 const CAPTURE_GROUPS_PATH = 'apps/cli/tests/integration/captureGroups.json';
 const CAPTURE_DIR = 'apps/cli/tests/integration';
 const CLI_RUNNER_PATH = 'apps/cli/run.js';
-const VOLATILE_UNITS_PATH = 'config/ci-test-volatile.json';
+const VOLATILE_UNITS_PATH = 'scripts/config/ci-test-volatile.json';
 
 /** Quality jobs a required gate may accept as `skipped`, keyed by the track that skips them. */
 const QUALITY_TRACK_JOBS = Object.freeze({ products: ['products'] });

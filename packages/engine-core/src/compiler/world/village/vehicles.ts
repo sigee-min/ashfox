@@ -1,7 +1,7 @@
 import { round2 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
 import type { WorldCompiledLane, WorldCompiledSettlement } from '../contract';
-import { WORLD_TIME_STAGES } from '../../../../../../library/sdk/spec/worldManifest';
+import { WORLD_TIME_STAGES } from '../../../../../../packages/library/sdk/spec/worldManifest';
 import type { WorldVehicleKind, WorldVehicleLoop } from './lifeTypes';
 
 const TAXI_YELLOW_COLOR = 0xe6b422;

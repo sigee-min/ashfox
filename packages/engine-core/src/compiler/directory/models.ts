@@ -1,5 +1,5 @@
-import type { ResolvedCamera } from '../../../../../library/sdk/spec/camera';
-import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
+import type { ResolvedCamera } from '../../../../../packages/library/sdk/spec/camera';
+import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
 import type { CameraResolver } from '../camera/resolve';
 import { CAMERA_PATH, type DirectoryResources } from './resources';
 import { attachPreviewCameras, resolveCameraViews } from '../camera/views';

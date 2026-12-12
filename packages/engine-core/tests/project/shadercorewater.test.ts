@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ShaderCoreModule } from '../../../../library/sdk/shader-core/emit';
+import type { ShaderCoreModule } from '../../../../packages/library/sdk/shader-core/emit';
 import { testWorldWater } from '../support/look';
 import { evaluateKernel, type GlslValue } from '../support/glslkernel';
 
-const CORE_DIR = path.resolve(__dirname, '../../../../library/sdk/shader-core');
+const CORE_DIR = path.resolve(__dirname, '../../../../packages/library/sdk/shader-core');
 const source = (module: ShaderCoreModule): string =>
   fs.readFileSync(path.join(CORE_DIR, `${module}.core.glsl`), 'utf8');
 const vec = (value: GlslValue): readonly number[] => value as readonly number[];

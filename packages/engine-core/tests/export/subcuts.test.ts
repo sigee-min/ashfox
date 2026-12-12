@@ -20,8 +20,11 @@ import {
 import { parseWorldSource } from '../../src/project/world';
 import { DEFAULT_ASHFOX_SETTINGS } from '../../src/settings';
 import { compileTestWorld } from '../support/world';
-import { queryChunkWetExposure, SCATTER_WET_PROBE_Y } from '../../../../library/sdk/spec/wetness';
-import { decodeAshfoxSubSpans } from '../../../../library/sdk/three/core/worldSubQuery';
+import {
+  queryChunkWetExposure,
+  SCATTER_WET_PROBE_Y,
+} from '../../../../packages/library/sdk/spec/wetness';
+import { decodeAshfoxSubSpans } from '../../../../packages/library/sdk/three/core/worldSubQuery';
 import { parseGlb, readAccessor } from '../program/blockglb';
 
 const segment = (x: number, y: number, z: number, radius: number): WorldCaveSegment => ({

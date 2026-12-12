@@ -9,7 +9,7 @@ import {
   resolveRelUrl,
   type AshfoxWorldManifest,
   type AshfoxWorldLifeMeta,
-} from '../../../../../library/sdk/three/adapters/v185';
+} from '../../../../../packages/library/sdk/three/adapters/v185';
 
 const SIDE = 96;
 

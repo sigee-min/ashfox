@@ -7,21 +7,21 @@ import {
   emitShaderCore,
   spliceGeneratedBlocks,
   type ShaderCoreModule,
-} from '../../../../library/sdk/shader-core/emit';
-import { WATER_PRESET_IDS, WORLD_WATER_TUNING } from '../../../../library/sdk/spec';
+} from '../../../../packages/library/sdk/shader-core/emit';
+import { WATER_PRESET_IDS, WORLD_WATER_TUNING } from '../../../../packages/library/sdk/spec';
 import { testWorldWater } from '../support/look';
-import { createAshfoxWaterMaterial } from '../../../../library/sdk/three/adapters/v185';
+import { createAshfoxWaterMaterial } from '../../../../packages/library/sdk/three/adapters/v185';
 
 // #361: write-once water optics adopted by Three.js, Godot 4 and Unity 6 water shaders.
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const readRepo = (rel: string): string => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
 const coreSource = (module: ShaderCoreModule): string =>
-  readRepo(`library/sdk/shader-core/${module}.core.glsl`);
+  readRepo(`packages/library/sdk/shader-core/${module}.core.glsl`);
 
 const WATER_SHADERS = [
-  ['library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl', 'glsl'],
-  ['library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader', 'gdshader'],
-  ['library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader', 'hlsl'],
+  ['packages/library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl', 'glsl'],
+  ['packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader', 'gdshader'],
+  ['packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader', 'hlsl'],
 ] as const;
 
 const LEGACY_CYAN_LITERALS: readonly RegExp[] = [
@@ -113,7 +113,7 @@ for (const [rel, dialect] of WATER_SHADERS) {
 
 // 2. Three.js removes the 0.38 alpha floor, 0.72 Fresnel cap, night glow floor and Blinn-Phong.
 {
-  const frag = readRepo('library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl');
+  const frag = readRepo('packages/library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl');
   assert.doesNotMatch(frag, /0\.38, 0\.97/);
   assert.doesNotMatch(frag, /fresnel \* 0\.72/);
   assert.doesNotMatch(frag, /0\.02, 0\.94\)/);
@@ -221,7 +221,7 @@ for (const [rel, dialect] of WATER_SHADERS) {
       /\/\/ @ashfox:generated-start (\w+)[\s\S]*?\/\/ @ashfox:generated-end \1/g,
       '',
     );
-  const three = authoredOf('library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl');
+  const three = authoredOf('packages/library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl');
   assert.match(
     three,
     /body = ashfoxBeerLambertBody\(texture2D\(uSceneColorMap, safeRefrUv\)\.rgb, inScatter, transmit\);/,
@@ -236,7 +236,9 @@ for (const [rel, dialect] of WATER_SHADERS) {
   );
   assert.doesNotMatch(three, /mix\(body, refl, reflWeight\)/);
 
-  const gd = authoredOf('library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader');
+  const gd = authoredOf(
+    'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader',
+  );
   assert.match(gd, /const float ASHFOX_WATER_HAS_SCENE_COLOR = 1\.0;/);
   assert.match(gd, /vec3 scene_bg = texture\(screen_texture, safe_refr_uv\)\.rgb;/);
   assert.match(gd, /vec3 body = ashfoxBeerLambertBody\(scene_bg, in_scatter, transmit\);/);
@@ -253,7 +255,9 @@ for (const [rel, dialect] of WATER_SHADERS) {
     /float eff_ndotv = mix\(dot\(n_world, view_dir\), max\(dot\(n_world, view_dir\), 0\.42\), is_vert\);/,
   );
 
-  const unity = authoredOf('library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader');
+  const unity = authoredOf(
+    'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader',
+  );
   assert.match(unity, /_HasOpaqueTex \("Use Camera Opaque Color", Float\) = 0/);
   assert.match(unity, /safeRefrUv = validRefr \? refrUv : screenUv;/);
   assert.match(

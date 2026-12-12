@@ -14,7 +14,6 @@ import {
   readCaptureGroups,
   readChangedFiles,
 } from './ciShardPlan.mjs';
-
 const require = createRequire(import.meta.url);
 const {
   affectedEffectfulModules,
@@ -230,50 +229,50 @@ const scan = (source) =>
   scanRuntimeReads(path.join(ROOT, 'packages/engine-core/tests/fixture.test.ts'), source, ROOT);
 assert.deepEqual(
   scan(
-    "import { readFileSync } from 'node:fs'; readFileSync('showcase/assets/worlds/village.ashfox');",
+    "import { readFileSync } from 'node:fs'; readFileSync('docs/showcase/assets/worlds/village.ashfox');",
   ).roots,
-  new Set(['showcase']),
+  new Set(['docs/showcase']),
 );
 // Finding 4: unknown path segments must fail closed unless statically confined to the inferred root.
 assert.equal(
   scan(
-    "import fs from 'fs'; import path from 'path'; fs.readdirSync(path.join('library/std', name));",
+    "import fs from 'fs'; import path from 'path'; fs.readdirSync(path.join('packages/library/std', name));",
   ).always,
   true,
 );
 assert.equal(
   scan(
-    "import fs from 'fs'; import path from 'path'; fs.readFileSync(path.resolve('library/std', suppliedPath));",
+    "import fs from 'fs'; import path from 'path'; fs.readFileSync(path.resolve('packages/library/std', suppliedPath));",
   ).always,
   true,
 );
 assert.equal(
   scan(
-    "import fs from 'fs'; import path from 'path'; fs.readFileSync(path.resolve('library/std', '/abs/showcase/a.ashfox'));",
+    "import fs from 'fs'; import path from 'path'; fs.readFileSync(path.resolve('packages/library/std', '/abs/showcase/a.ashfox'));",
   ).always,
   true,
 );
 assert.equal(
   scan(
-    "import fs from 'fs'; import path from 'path'; fs.readFileSync(path.join('library/std', `../${suppliedPath}`));",
+    "import fs from 'fs'; import path from 'path'; fs.readFileSync(path.join('packages/library/std', `../${suppliedPath}`));",
   ).always,
   true,
 );
 assert.deepEqual(
   scan(
-    "import fs from 'fs'; import path from 'path'; const dir = 'library/std'; for (const e of fs.readdirSync(dir)) fs.readFileSync(path.join(dir, e));",
+    "import fs from 'fs'; import path from 'path'; const dir = 'packages/library/std'; for (const e of fs.readdirSync(dir)) fs.readFileSync(path.join(dir, e));",
   ),
-  { roots: new Set(['library/std']), spawnsCli: false, always: false },
+  { roots: new Set(['packages/library/std']), spawnsCli: false, always: false },
 );
 assert.equal(scan("import { readFileSync as read } from 'fs'; read(getPath());").always, true);
 assert.equal(scan("const { readFileSync: read } = require('fs'); read(getPath());").always, true);
 assert.equal(
-  scan("import fs from 'fs'; let file = 'showcase/a'; file = dynamic; fs.readFileSync(file);")
+  scan("import fs from 'fs'; let file = 'docs/showcase/a'; file = dynamic; fs.readFileSync(file);")
     .always,
   true,
 );
 assert.equal(
-  scan("import fs from 'fs'; fs.readFileSync('library/std/example.ashfox');").always,
+  scan("import fs from 'fs'; fs.readFileSync('packages/library/std/example.ashfox');").always,
   false,
 );
 
@@ -289,9 +288,10 @@ assert.deepEqual(scan("import { readFileSync } from 'node:fs'; readFileSync(0, '
 });
 assert.equal(scan("import fs from 'node:fs'; fs.readFileSync(3, 'utf8');").always, true);
 assert.deepEqual(
-  scan("import fs from 'fs'; const { readFileSync: read } = fs; read('library/std/a.ashfox');")
-    .roots,
-  new Set(['library/std']),
+  scan(
+    "import fs from 'fs'; const { readFileSync: read } = fs; read('packages/library/std/a.ashfox');",
+  ).roots,
+  new Set(['packages/library/std']),
 );
 
 const makeFixtureTree = (root, sources) => {
@@ -335,7 +335,7 @@ try {
     [b]: "import { world } from '../src/index';",
     [c]: "import { world } from '../src/compiler/world/compile';",
     [reader]:
-      "import { readFileSync } from 'node:fs'; readFileSync('showcase/assets/worlds/example.ashfox');",
+      "import { readFileSync } from 'node:fs'; readFileSync('docs/showcase/assets/worlds/example.ashfox');",
     [unknown]: "import { readFileSync } from 'node:fs'; readFileSync(pathFromEnvironment);",
     [dyn]: 'import(pathFromEnvironment);',
     [`${cli}/src/main.ts`]: "import { world } from '@ashfox/engine-core';",
@@ -372,7 +372,7 @@ try {
   // CLI build helpers importing scripts/quality/manifest resolve cleanly instead of forcing always.
   assert.deepEqual(selected(plan(['scripts/quality/manifest/index.js']), 'capture'), ['capture']);
   assert.deepEqual(
-    selected(plan(['showcase/assets/worlds/example.ashfox']), 'engine'),
+    selected(plan(['docs/showcase/assets/worlds/example.ashfox']), 'engine'),
     [dyn, reader, unknown].sort(),
   );
   assert.deepEqual(
@@ -437,16 +437,16 @@ try {
   const mutatedCatalogTest = test('mutatedcatalog');
   makeFixtureTree(scratch, {
     [`${engine}/tests/cycleA.ts`]:
-      "import { B } from './cycleB'; export const A = false ? B : 'library/std/a.ashfox';",
+      "import { B } from './cycleB'; export const A = false ? B : 'packages/library/std/a.ashfox';",
     [`${engine}/tests/cycleB.ts`]:
-      "import { A } from './cycleA'; export const B = false ? A : 'library/std/b.ashfox';",
+      "import { A } from './cycleA'; export const B = false ? A : 'packages/library/std/b.ashfox';",
     [cyclicTest]: "import fs from 'node:fs'; import { A } from './cycleA'; fs.readFileSync(A);",
     [mutatedCatalogTest]:
-      "import fs from 'node:fs'; const catalog = [{ file: 'library/std/a.ashfox' }]; catalog[0].file = 'showcase/a.ashfox'; for (const entry of catalog) fs.readFileSync(entry.file);",
+      "import fs from 'node:fs'; const catalog = [{ file: 'packages/library/std/a.ashfox' }]; catalog[0].file = 'docs/showcase/a.ashfox'; for (const entry of catalog) fs.readFileSync(entry.file);",
   });
   const round2Sel = selectTestUnits(
     [makeUnit('engine', cyclicTest), makeUnit('engine', mutatedCatalogTest)],
-    ['showcase/a.ashfox'],
+    ['docs/showcase/a.ashfox'],
     groups,
     buildTestClosureIndex(scratch),
   );

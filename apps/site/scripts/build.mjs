@@ -32,7 +32,7 @@ const { buildSkillRelease } = require('../../../scripts/skill/build.js');
 const siteRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = path.resolve(siteRoot, '..', '..');
 const docsRoot = path.join(repoRoot, 'docs');
-const brandRoot = path.join(repoRoot, 'assets', 'brand');
+const brandRoot = path.join(repoRoot, 'apps/site/assets/brand');
 const sourceRoot = path.join(siteRoot, 'src');
 const publicRoot = path.join(siteRoot, 'public');
 const outputRoot = path.join(siteRoot, 'dist');
@@ -122,7 +122,7 @@ const main = async () => {
     buildBaseStaticAssets({ sourceRoot, outputRoot }),
     loadAllDocumentation(docsRoot),
     readFile(path.join(docsRoot, agentGuidePath), 'utf8'),
-    copyNativeSources(repoRoot, outputRoot, 'showcase'),
+    copyNativeSources(path.join(repoRoot, 'docs'), outputRoot, 'showcase'),
   ]);
   const agentGuide = stableRelease.interpolateStableDocPlaceholders(agentRaw, config.stable);
 

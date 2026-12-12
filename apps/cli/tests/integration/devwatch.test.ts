@@ -57,8 +57,8 @@ const writeWorkspace = (dir: string) => {
   fs.mkdirSync(path.join(dir, 'build'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'generated/sprites/seed_pouch'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'scratch'), { recursive: true });
-  fs.copyFileSync(path.join(root, 'showcase/assets/sprites/seed_pouch.ashfox'), buildSprite);
-  fs.copyFileSync(path.join(root, 'showcase/assets/vfx/prismatic_ripple.ashfox'), distVfx);
+  fs.copyFileSync(path.join(root, 'docs/showcase/assets/sprites/seed_pouch.ashfox'), buildSprite);
+  fs.copyFileSync(path.join(root, 'docs/showcase/assets/vfx/prismatic_ripple.ashfox'), distVfx);
   const config = path.join(dir, '.ashfoxworkspace');
   fs.writeFileSync(
     config,
@@ -129,7 +129,7 @@ const verifyConfigAndNewDirWatch = async (
 
   const extraSprite = path.join(extraDir, 'shell_badge.ashfox');
   const template = fs.readFileSync(
-    path.join(root, 'showcase/assets/sprites/shell_badge.ashfox'),
+    path.join(root, 'docs/showcase/assets/sprites/shell_badge.ashfox'),
     'utf8',
   );
   const beforeNewFileCompiles = session.stats().bundleCompiles;

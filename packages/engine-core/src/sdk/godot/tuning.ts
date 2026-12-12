@@ -5,15 +5,18 @@ import {
   formatShaderFloat,
 } from '../../settings';
 import { VFX_BURST_MATERIAL_PREFIX, VFX_ELEMENT_MATERIAL_PREFIX } from '../../vfx/blendRuntime';
-import { VFX_RUNTIME_BLEND } from '../../../../../library/sdk/spec/vfx';
-import { SCATTER_WET_PROBE_Y, WETNESS_TUNING } from '../../../../../library/sdk/spec/wetness';
+import { VFX_RUNTIME_BLEND } from '../../../../../packages/library/sdk/spec/vfx';
+import {
+  SCATTER_WET_PROBE_Y,
+  WETNESS_TUNING,
+} from '../../../../../packages/library/sdk/spec/wetness';
 import {
   ENCOUNTER_SEED_MIX,
   ENCOUNTER_XORSHIFT,
   EQUIP_ALIGNMENT_ANCHORS,
   OFFHAND_IK_CHAINS,
   OFFHAND_IK_GRIP_ANCHOR,
-} from '../../../../../library/sdk/spec/runtime';
+} from '../../../../../packages/library/sdk/spec/runtime';
 import { STAGED_PLANAR } from '../planar';
 
 const T = WORLD_WATER_TUNING;

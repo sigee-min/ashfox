@@ -11,7 +11,7 @@ import {
 } from '../../src';
 import { decodePrimitive, parseGlb } from './blockglb';
 
-const STD_DIR = path.join(path.resolve(__dirname, '../../../..'), 'library', 'std');
+const STD_DIR = path.join(path.resolve(__dirname, '../../../..'), 'packages/library/std');
 
 const loadStd = (dir: string, rel = '', out = new Map<string, string>()): Map<string, string> => {
   for (const entry of fs
@@ -21,7 +21,7 @@ const loadStd = (dir: string, rel = '', out = new Map<string, string>()): Map<st
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) loadStd(full, nextRel, out);
     else if (entry.isFile() && entry.name.endsWith('.ashfox')) {
-      const spec = virtualLibrarySpecifierFromPath(`library/std/${nextRel}`);
+      const spec = virtualLibrarySpecifierFromPath(`packages/library/std/${nextRel}`);
       if (spec) out.set(spec, fs.readFileSync(full, 'utf8'));
     }
   }

@@ -43,8 +43,8 @@ const {
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const TOOLCHAIN = 'ashfox-product-oracle:2';
-const SHOWCASE_CACHE_DIR = path.join(ROOT, 'showcase', '.ashfox-cache');
-const DOMAIN_CACHE_DIR = path.join(ROOT, 'showcase', '.ashfox-cache-domains');
+const SHOWCASE_CACHE_DIR = path.join(ROOT, 'docs/showcase', '.ashfox-cache');
+const DOMAIN_CACHE_DIR = path.join(ROOT, 'docs/showcase', '.ashfox-cache-domains');
 const KIND_TO_DOMAIN = Object.freeze(
   Object.fromEntries(
     Object.entries(DOMAIN_NAME_TO_KIND)
@@ -83,7 +83,9 @@ const digestValue = (value) => sha256(JSON.stringify(canonical(value)));
 const digestWorldValue = (value) => sha256(JSON.stringify(canonicalize(value, true)));
 
 const showcaseInputs = (root = ROOT) =>
-  fs.existsSync(path.join(root, 'showcase/.ashfoxworkspace')) ? ['showcase/.ashfoxworkspace'] : [];
+  fs.existsSync(path.join(root, 'docs/showcase/.ashfoxworkspace'))
+    ? ['docs/showcase/.ashfoxworkspace']
+    : [];
 
 const walkAshfoxFiles = (dir, rel = '', out = []) => {
   for (const entry of fs
@@ -147,7 +149,7 @@ const classifyReceiptFile = (filePath, domainMap) => {
 };
 
 const buildShowcaseDomainReports = async (build, { scope, rawSnapshot, noCache = false } = {}) => {
-  const input = 'showcase/.ashfoxworkspace';
+  const input = 'docs/showcase/.ashfoxworkspace';
   const baseSnapshot = rawSnapshot ?? build.readSnapshot(path.join(ROOT, input));
   const selected = scope ? scope.domains : DOMAINS;
   const narrowed = scope
@@ -203,7 +205,7 @@ const buildShowcaseDomainReports = async (build, { scope, rawSnapshot, noCache =
   return { reports, artifacts: bundle.artifacts, domainMap };
 };
 
-const buildStdDomainReport = (engine, stdDir = path.join(ROOT, 'library', 'std')) => {
+const buildStdDomainReport = (engine, stdDir = path.join(ROOT, 'packages/library/std')) => {
   const modules = [];
   const modInputs = [];
   for (const rel of walkAshfoxFiles(stdDir)) {
@@ -231,7 +233,7 @@ const buildStdDomainReport = (engine, stdDir = path.join(ROOT, 'library', 'std')
     toolchain: TOOLCHAIN,
     inputs: [
       {
-        input: 'library/std',
+        input: 'packages/library/std',
         ok: true,
         sourceHash: digestValue(modules.map((m) => [m.path, m.sha256])),
         modules,
@@ -427,7 +429,7 @@ const selectBundleBuildKind = (scope, closures) => {
 const readProductInputs = () => {
   register();
   const { readSnapshot } = require(resolveDomainBuildEntry('pack'));
-  const rawSnapshot = readSnapshot(path.join(ROOT, 'showcase', '.ashfoxworkspace'));
+  const rawSnapshot = readSnapshot(path.join(ROOT, 'docs/showcase', '.ashfoxworkspace'));
   const closures = buildDomainClosures({ root: ROOT, snapshot: rawSnapshot });
   return { rawSnapshot, closures };
 };

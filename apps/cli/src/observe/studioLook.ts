@@ -1,7 +1,7 @@
 import { loadBundledStdLibrary } from '@ashfox/asset-build';
 import { virtualLibrarySpecifierFromPath } from '@ashfox/engine-core/exports/std';
 import { resolveLook } from '../../../../packages/engine-core/src/compiler/look/resolve';
-import type { LookPresetId, ResolvedLook } from '../../../../library/sdk/spec/look';
+import type { LookPresetId, ResolvedLook } from '../../../../packages/library/sdk/spec/look';
 import type { StudioView, ViewOptions } from '@ashfox/render-core/observation/contract';
 
 type Environment = ViewOptions['environment'];

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
-import { alignEquipNodeToMount } from '../../../../library/sdk/three/core/armor';
+import { alignEquipNodeToMount } from '../../../../packages/library/sdk/three/core/armor';
 import {
   DEFAULT_WETNESS_STATE,
   EQUIP_ALIGNMENT_ANCHORS,
@@ -16,7 +16,7 @@ import {
   normalizeWetnessState,
   stepWetnessState,
   type AshfoxWetnessState,
-} from '../../../../library/sdk/spec';
+} from '../../../../packages/library/sdk/spec';
 import { generateRuntimeSdk } from '../../src';
 import { WORLD_ATMO_TUNING, WORLD_WATER_TUNING } from '../../src/settings';
 import { testWorldWater } from '../support/look';
@@ -206,7 +206,7 @@ assert.ok(
 const threeSdk = sdkFile('three@v185', 'ashfox-three.ts');
 assert.ok(threeSdk.includes('for (const chain of OFFHAND_IK_CHAINS)'));
 for (const rel of ['godot/core/actor_core.gd', 'unity/core/ActorCore.cs', 'three/core/armIk.ts']) {
-  const template = fs.readFileSync(path.join(REPO_ROOT, 'library/sdk', rel), 'utf8');
+  const template = fs.readFileSync(path.join(REPO_ROOT, 'packages/library/sdk', rel), 'utf8');
   assert.doesNotMatch(
     template,
     /0\.35,\s*0\.72|"offhand_grip"|'offhand_grip'|"left_forearm"|'left_forearm'/,
@@ -240,8 +240,14 @@ assert.ok(
   'Unity Equip must validate armor rig/slot before destroying existing slot occupant',
 );
 assert.ok(csActor.includes('foreach (var key in AshfoxSdkTuning.EquipAlignmentAnchors)'));
-const gdTpl = fs.readFileSync(path.join(REPO_ROOT, 'library/sdk/godot/core/actor_core.gd'), 'utf8');
-const csTpl = fs.readFileSync(path.join(REPO_ROOT, 'library/sdk/unity/core/ActorCore.cs'), 'utf8');
+const gdTpl = fs.readFileSync(
+  path.join(REPO_ROOT, 'packages/library/sdk/godot/core/actor_core.gd'),
+  'utf8',
+);
+const csTpl = fs.readFileSync(
+  path.join(REPO_ROOT, 'packages/library/sdk/unity/core/ActorCore.cs'),
+  'utf8',
+);
 const gdAlign = gdTpl.slice(
   gdTpl.indexOf('func _align_grip_to_mount'),
   gdTpl.indexOf('func _apply_equipped_offhand_ik'),

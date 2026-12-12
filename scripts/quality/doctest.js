@@ -2,7 +2,7 @@
 
 /**
  * CI Doc-Test gate: scans every fenced ```ashfox block in docs/**\/*.md and
- * skills/ashfox/**\/*.md and compiles it against the live compiler + library/std/.
+ * docs/skills/ashfox/**\/*.md and compiles it against the live compiler + packages/library/std/.
  * Blocks explicitly tagged ```ashfox invalid must fail parsing or compilation.
  */
 const fs = require('node:fs');
@@ -11,7 +11,7 @@ const { register } = require('../tests/tsRegister');
 const { compareText } = require('../shared');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const DOC_SCOPES = Object.freeze(['docs', 'skills/ashfox']);
+const DOC_SCOPES = Object.freeze(['docs']);
 const FENCE_PATTERN = /^(`{3,})ashfox(?:[ \t]+([^\r\n]*))?\r?\n([\s\S]*?)^\1[ \t]*$/gm;
 
 const walkMarkdownFiles = (root = ROOT, scopes = DOC_SCOPES) => {
@@ -49,7 +49,7 @@ const extractAshfoxBlocks = (markdown, fileLabel) => {
 };
 
 const loadStdFilesFromDisk = (root = ROOT) => {
-  const stdRoot = path.join(root, 'library', 'std');
+  const stdRoot = path.join(root, 'packages/library/std');
   const files = [];
   const visit = (directory) => {
     if (!fs.existsSync(directory)) return;
@@ -87,7 +87,7 @@ const MODULE_PROBE_PATH = 'assets/module/entry.ashfox';
 const MODULE_PROBE_ENTRY = Object.freeze({
   name: 'tideline_heron',
   path: 'assets/models/probe.ashfox',
-  file: 'showcase/assets/models/tideline_heron.ashfox',
+  file: 'docs/showcase/assets/models/tideline_heron.ashfox',
 });
 
 const singleEntryConfig = (entryName, entryPath, modules = []) =>

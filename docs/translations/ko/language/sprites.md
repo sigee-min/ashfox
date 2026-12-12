@@ -59,4 +59,4 @@
 
 {{source-code:2}}
 
-추가 재질과 타일·아이템 예제는 `showcase/assets/sprites/`(`wayfinder_dial.ashfox`, `seed_pouch.ashfox`, `reed_mat.ashfox`)와 내장 `"std/sprite/..."` 모듈(`ashfox library std list sprite`), 여러 개를 묶어 출력하려면 [워크스페이스 설정](../guides/workspace.md)을 참고하세요.
+추가 재질과 타일·아이템 예제는 `docs/showcase/assets/sprites/`(`wayfinder_dial.ashfox`, `seed_pouch.ashfox`, `reed_mat.ashfox`)와 내장 `"std/sprite/..."` 모듈(`ashfox library std list sprite`), 여러 개를 묶어 출력하려면 [워크스페이스 설정](../guides/workspace.md)을 참고하세요.

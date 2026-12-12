@@ -24,7 +24,7 @@ const { assertSourcePatternRegistryMatches, sourcePatternFindings } = require('.
 
 const repoRoot = path.resolve(__dirname, '..', '..');
 const manifest = readDevelopmentManifest(repoRoot);
-const prettierConfig = require('../../config/prettier.config');
+const prettierConfig = require('../../scripts/config/prettier.config');
 
 // Prettier owns formatting; its options must stay derived from the manifest style.
 assert.equal(manifest.engineering.style.formatter, 'prettier');
@@ -215,15 +215,15 @@ assert.equal(vertexColorRules('apps/site/src/example.ts', vertexColorViolations[
 const ctxFixture = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-ctx-test-'));
 try {
   fs.mkdirSync(path.join(ctxFixture, 'scripts'), { recursive: true });
-  fs.mkdirSync(path.join(ctxFixture, 'showcase/dist'), { recursive: true });
+  fs.mkdirSync(path.join(ctxFixture, 'docs/showcase/dist'), { recursive: true });
   fs.writeFileSync(path.join(ctxFixture, 'scripts/bad.js'), `function ${'lexFast'}() {}\n`);
   fs.writeFileSync(path.join(ctxFixture, 'scripts/badGlb.js'), `const m = ${'0x46546c' + '67'};\n`);
-  fs.writeFileSync(path.join(ctxFixture, 'showcase/a.ashfox'), 'model "a" {}\n');
-  fs.writeFileSync(path.join(ctxFixture, 'showcase/dist/ignored.ashfox'), 'ignored\n');
+  fs.writeFileSync(path.join(ctxFixture, 'docs/showcase/a.ashfox'), 'model "a" {}\n');
+  fs.writeFileSync(path.join(ctxFixture, 'docs/showcase/dist/ignored.ashfox'), 'ignored\n');
   assert.deepStrictEqual(shadowAshfoxLexerViolations(ctxFixture), [{ file: 'scripts/bad.js' }]);
   assert.deepStrictEqual(rawGlbMagicViolations(ctxFixture), [{ file: 'scripts/badGlb.js' }]);
   assert.deepStrictEqual(
-    collectDirectoryFiles(path.join(ctxFixture, 'showcase'), { extensions: ['.ashfox'] }).map(
+    collectDirectoryFiles(path.join(ctxFixture, 'docs/showcase'), { extensions: ['.ashfox'] }).map(
       (e) => e.relative,
     ),
     ['a.ashfox'],

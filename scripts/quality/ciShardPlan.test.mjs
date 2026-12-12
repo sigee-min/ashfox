@@ -183,7 +183,7 @@ assert.throws(
 // The variance list comes from configuration rather than planner constants.
 const scratch = mkdtempSync(path.join(tmpdir(), 'ashfox-volatile-'));
 try {
-  const file = path.join(scratch, 'config/ci-test-volatile.json');
+  const file = path.join(scratch, 'scripts/config/ci-test-volatile.json');
   mkdirSync(path.dirname(file));
   const fixtureKeys = ['cli:c/x.test.ts', 'capture:tree'];
   writeFileSync(file, JSON.stringify(fixtureKeys));
@@ -204,7 +204,7 @@ assert.throws(() => packTestJobs(units, TESTS, new Set(['cli:missing'])), /unkno
 const volatile = readVolatileUnits();
 assert.deepEqual(
   [...volatile],
-  JSON.parse(readFileSync(path.join(ROOT, 'config/ci-test-volatile.json'), 'utf8')),
+  JSON.parse(readFileSync(path.join(ROOT, 'scripts/config/ci-test-volatile.json'), 'utf8')),
 );
 const allPoolSubjects = readPoolSubjects();
 const flaggedLists = {
@@ -392,8 +392,8 @@ assert.match(
   /name: timings-tests-\$\{\{ matrix\.shard \}\}-a\$\{\{ github\.run_attempt \}\}/,
 );
 assert.match(workflow, /runParallelChecks\.js static/);
-// Tracked config/ci-test-timings.json is never a cache restore or save target.
-assert.doesNotMatch(workflow, /path:\s*config\/ci-test-timings\.json/);
+// Tracked scripts/config/ci-test-timings.json is never a cache restore or save target.
+assert.doesNotMatch(workflow, /path:\s*scripts\/config\/ci-test-timings\.json/);
 assert.match(workflow, /path:\s*\$\{\{\s*runner\.temp\s*\}\}\/ashfox-ci-timings\/telemetry\.json/);
 // Telemetry refresh and cache pruning are quality steps gated to a main push, after the gate.
 const qualityBlock = workflow.slice(workflow.indexOf('  quality:'));

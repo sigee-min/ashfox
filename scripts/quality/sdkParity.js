@@ -4,11 +4,11 @@
  * Cross-engine SDK parity gate.
  *
  * 1. Re-emits every `// @ashfox:generated-start <module>` block found under
- *    `library/sdk/{three,godot,unity}/` from `library/sdk/shader-core/` and fails
+ *    `packages/library/sdk/{three,godot,unity}/` from `packages/library/sdk/shader-core/` and fails
  *    on any byte drift (`--write` regenerates the blocks in place).
  * 2. Verifies that every tuning key and uniform symbol declared in
- *    `library/sdk/spec/` is bound by each engine SDK, or is explicitly staged
- *    in `library/sdk/spec/adoption.json` until its Phase adopts it. A tuning
+ *    `packages/library/sdk/spec/` is bound by each engine SDK, or is explicitly staged
+ *    in `packages/library/sdk/spec/adoption.json` until its Phase adopts it. A tuning
  *    key is bound only by a member access on the spec constant (or an alias
  *    assigned from it) in the engine generator, or by a library template the
  *    generator projects the constant onto. A uniform is bound only by a shader
@@ -42,7 +42,7 @@ const { REQUIRED_INTERFACE_METHODS, checkInterfaceMethods } = require('./sdkPari
 const { REPO_ROOT, loadSpecContract, loadTs } = require('./sdkParitySpec');
 
 const MARKER_PROBE = '@ashfox:generated-';
-const ADOPTION_PATH = 'library/sdk/spec/adoption.json';
+const ADOPTION_PATH = 'packages/library/sdk/spec/adoption.json';
 
 /**
  * Shader targets whose generated blocks are mandatory (#356 sky & terrain-array,
@@ -50,17 +50,17 @@ const ADOPTION_PATH = 'library/sdk/spec/adoption.json';
  * fails the gate instead of silently dropping the file from byte-parity enforcement.
  */
 const REQUIRED_SHADER_BLOCKS = Object.freeze({
-  'library/sdk/three/adapters/v185/shaders/worldExposureMeter.frag.glsl': ['camera'],
-  'library/sdk/three/adapters/v185/shaders/worldExposureAdapt.frag.glsl': ['camera'],
-  'library/sdk/three/adapters/v185/shaders/worldDofLens.glsl': ['camera'],
-  'library/sdk/unity/adapters/v6/shaders/AshfoxCamera.hlsl': ['camera'],
-  'library/sdk/godot/adapters/v4/shaders/ashfox_camera.gdshaderinc': ['camera'],
+  'packages/library/sdk/three/adapters/v185/shaders/worldExposureMeter.frag.glsl': ['camera'],
+  'packages/library/sdk/three/adapters/v185/shaders/worldExposureAdapt.frag.glsl': ['camera'],
+  'packages/library/sdk/three/adapters/v185/shaders/worldDofLens.glsl': ['camera'],
+  'packages/library/sdk/unity/adapters/v6/shaders/AshfoxCamera.hlsl': ['camera'],
+  'packages/library/sdk/godot/adapters/v4/shaders/ashfox_camera.gdshaderinc': ['camera'],
 
-  'library/sdk/three/adapters/v185/shaders/worldSky.frag.glsl': ['noise', 'sky'],
-  'library/sdk/three/adapters/v185/shaders/worldSky.vert.glsl': ['noise', 'sky'],
-  'library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader': ['noise', 'sky'],
-  'library/sdk/unity/adapters/v6/shaders/AshfoxWorldSky.shader': ['noise', 'sky'],
-  'library/sdk/three/adapters/v185/shaders/worldAerial.glsl': [
+  'packages/library/sdk/three/adapters/v185/shaders/worldSky.frag.glsl': ['noise', 'sky'],
+  'packages/library/sdk/three/adapters/v185/shaders/worldSky.vert.glsl': ['noise', 'sky'],
+  'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader': ['noise', 'sky'],
+  'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldSky.shader': ['noise', 'sky'],
+  'packages/library/sdk/three/adapters/v185/shaders/worldAerial.glsl': [
     'noise',
     'surface',
     'terrainPom',
@@ -68,41 +68,56 @@ const REQUIRED_SHADER_BLOCKS = Object.freeze({
     'aerial',
     'wetness',
   ],
-  'library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader': [
+  'packages/library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader': [
     'noise',
     'surface',
     'terrainPom',
     'aerial',
     'wetness',
   ],
-  'library/sdk/godot/adapters/v4/shaders/ashfox_world_scatter.gdshader': ['noise', 'wetness'],
-  'library/sdk/godot/adapters/v4/shaders/ashfox_world_foliage.gdshader': ['noise', 'wetness'],
-  'library/sdk/godot/adapters/v4/shaders/ashfox_crowd_skin.gdshader': ['noise', 'wetness'],
-  'library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader': [
+  'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_scatter.gdshader': [
+    'noise',
+    'wetness',
+  ],
+  'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_foliage.gdshader': [
+    'noise',
+    'wetness',
+  ],
+  'packages/library/sdk/godot/adapters/v4/shaders/ashfox_crowd_skin.gdshader': ['noise', 'wetness'],
+  'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader': [
     'noise',
     'surface',
     'terrainPom',
     'aerial',
     'wetness',
   ],
-  'library/sdk/unity/adapters/v6/shaders/AshfoxWorldFoliageMask.shader': ['noise', 'wetness'],
-  'library/sdk/unity/adapters/v6/shaders/AshfoxWorldLeafBlock.shader': ['noise', 'wetness'],
-  'library/sdk/unity/adapters/v6/shaders/AshfoxCrowdSkin.shader': ['noise', 'wetness'],
-  'library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl': [
+  'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldFoliageMask.shader': [
+    'noise',
+    'wetness',
+  ],
+  'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldLeafBlock.shader': [
+    'noise',
+    'wetness',
+  ],
+  'packages/library/sdk/unity/adapters/v6/shaders/AshfoxCrowdSkin.shader': ['noise', 'wetness'],
+  'packages/library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl': [
     'noise',
     'waterOptics',
     'waterSurface',
     'wetness',
   ],
-  'library/sdk/three/adapters/v185/shaders/worldParticles.vert.glsl': ['noise', 'particles'],
-  'library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader': [
+  'packages/library/sdk/three/adapters/v185/shaders/worldParticles.vert.glsl': [
+    'noise',
+    'particles',
+  ],
+  'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader': [
     'noise',
     'waterOptics',
     'waterSurface',
     'waterCausticsV1',
     'wetness',
   ],
-  'library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader': [
+  'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader': [
     'noise',
     'waterOptics',
     'waterSurface',
@@ -117,7 +132,7 @@ const createKernelEmitter = (root, emitter, dialect) => {
   const cache = new Map();
   return (module) => {
     if (!cache.has(module)) {
-      const file = path.join(root, 'library/sdk/shader-core', `${module}.core.glsl`);
+      const file = path.join(root, 'packages/library/sdk/shader-core', `${module}.core.glsl`);
       cache.set(module, emitter.emitShaderCore(module, fs.readFileSync(file, 'utf8'), dialect));
     }
     return cache.get(module);
@@ -130,7 +145,7 @@ const checkGeneratedBlocks = ({ root, write, emitter }) => {
   let blockFiles = 0;
   for (const [engine, { dialect }] of Object.entries(ENGINES)) {
     const emit = createKernelEmitter(root, emitter, dialect);
-    for (const file of walkFiles(path.join(root, 'library/sdk', engine))) {
+    for (const file of walkFiles(path.join(root, 'packages/library/sdk', engine))) {
       const text = fs.readFileSync(file, 'utf8');
       if (!text.includes(MARKER_PROBE)) continue;
       blockFiles += 1;
@@ -241,7 +256,7 @@ const checkSpecContract = ({ root, contract, adoption, read, output, requiredInt
 /** Runs both parity checks; `sourceReads` counts distinct engine files scanned for bindings. */
 const runSdkParity = (options = {}) => {
   const root = options.root ?? REPO_ROOT;
-  const emitter = options.emitter ?? loadTs('library/sdk/shader-core/emit.ts');
+  const emitter = options.emitter ?? loadTs('packages/library/sdk/shader-core/emit.ts');
   const contract = options.contract ?? loadSpecContract();
   const adoption = readAdoption(root);
   const blocks = checkGeneratedBlocks({

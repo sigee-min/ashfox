@@ -19,7 +19,7 @@ import {
 import {
   buildChunkLodGroup,
   updateChunkLodByBounds,
-} from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/three/adapters/v185';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const readRepo = (rel: string): string => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
@@ -71,7 +71,7 @@ const ASSET_IDS = ['world.demo'];
   assert.match(arr.fragmentShader, /for \(int i = 1; i <= ASHFOX_POM_STEPS; \+\+i\)/);
 
   const csTerrain = readRepo(
-    'library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',
+    'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',
   );
   const csFrag = csTerrain.slice(csTerrain.indexOf('fixed4 frag('));
   assert.match(csTerrain.slice(0, csTerrain.indexOf('fixed4 frag(')), /vAshfoxMacroVal\s*=/);
@@ -82,7 +82,9 @@ const ASSET_IDS = ['world.demo'];
   assert.match(csTerrain, /for \(int k = 0; k < 3; k\+\+\)/);
   assert.match(csTerrain, /Pass[\s\S]*"LightMode"="ShadowCaster"/);
 
-  const gdTerrain = readRepo('library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader');
+  const gdTerrain = readRepo(
+    'packages/library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader',
+  );
   const gdVert = gdTerrain.slice(
     gdTerrain.indexOf('void vertex()'),
     gdTerrain.indexOf('vec2 ashfox_pom_arr_uv'),
@@ -101,7 +103,7 @@ const ASSET_IDS = ['world.demo'];
 // Execute the emitted UV transform: all quarter turns, mirror and identity,
 // and the same linear transform on derivatives without the UV pivot.
 {
-  const core = readRepo('library/sdk/shader-core/surface.core.glsl');
+  const core = readRepo('packages/library/sdk/shader-core/surface.core.glsl');
   const body = /vec2 ashfoxUvLinear\([^)]*\) \{([\s\S]*?)\n\}/.exec(core)?.[1];
   assert.ok(body);
   const js = body
@@ -136,15 +138,21 @@ const ASSET_IDS = ['world.demo'];
   assert.match(WORLD_FLORA_FADE_VERT_BODY, /smoothstep\(95\.0,\s*130\.0,/);
   assert.equal(/smoothstep\(26\.0,\s*36\.0,/.test(WORLD_FLORA_FADE_VERT_BODY), false);
   assert.equal(/ashfoxDither|sin\(/.test(WORLD_FLORA_FADE_FRAG_BODY), false);
-  const csFoliage = readRepo('library/sdk/unity/adapters/v6/shaders/AshfoxWorldFoliageMask.shader');
+  const csFoliage = readRepo(
+    'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldFoliageMask.shader',
+  );
   assert.match(csFoliage, /smoothstep\(95\.0,\s*130\.0,\s*camDist\)/);
   assert.equal(/smoothstep\(26\.0,\s*36\.0,/.test(csFoliage), false);
   assert.match(csFoliage, /vAshfoxAerial\s*=/);
-  const gdFoliage = readRepo('library/sdk/godot/adapters/v4/shaders/ashfox_world_foliage.gdshader');
+  const gdFoliage = readRepo(
+    'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_foliage.gdshader',
+  );
   assert.match(gdFoliage, /flora_freq > 1\.3[\s\S]*smoothstep\(95\.0,\s*130\.0,\s*cam_dist\)/);
   assert.equal(/smoothstep\(26\.0,\s*36\.0,/.test(gdFoliage), false);
   assert.match(gdFoliage, /vAshfoxAerial\s*=/);
-  const gdScatter = readRepo('library/sdk/godot/adapters/v4/shaders/ashfox_world_scatter.gdshader');
+  const gdScatter = readRepo(
+    'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_scatter.gdshader',
+  );
   assert.match(gdScatter, /vAshfoxAerial\s*=/);
 
   // Three runtime chunk LOD keeps sibling ground flora visible at 80m & 120m and culls past 132m
@@ -192,7 +200,9 @@ const ASSET_IDS = ['world.demo'];
 
 // 4. Procedural sky layers replace the Three.js LUT; retain far-plane z=1.0 LEQUAL.
 {
-  assert.ok(!fs.existsSync(path.join(REPO_ROOT, 'library/sdk/three/core/worldCloudLut.ts')));
+  assert.ok(
+    !fs.existsSync(path.join(REPO_ROOT, 'packages/library/sdk/three/core/worldCloudLut.ts')),
+  );
   assert.doesNotMatch(WORLD_SKY_FRAGMENT_GLSL, /sampler2D|texture(?:2D)?\(/);
   assert.doesNotMatch(WORLD_SKY_VERTEX_GLSL, /sampler2D|texture(?:2D)?\(/);
   assert.match(WORLD_SKY_VERTEX_GLSL, /vSkyScatter = ashfoxEvalPhysicalSky\(/);
@@ -203,7 +213,7 @@ const ASSET_IDS = ['world.demo'];
     /CloudLut|CLOUD_LUT|uCloudLut/,
   );
   assert.match(WORLD_SKY_VERTEX_GLSL, /gl_Position\s*=\s*pos\.xyww;/);
-  const threeAtmo = readRepo('library/sdk/three/core/worldAtmo.ts');
+  const threeAtmo = readRepo('packages/library/sdk/three/core/worldAtmo.ts');
   assert.match(threeAtmo, /uCloudLayers:\s*\{\s*value:\s*cloudLayers\s*\}/);
   assert.match(threeAtmo, /uCloudAltitude:/);
   assert.match(threeAtmo, /uMieHalo:/);
@@ -213,8 +223,10 @@ const ASSET_IDS = ['world.demo'];
   assert.match(threeAtmo, /depthFunc:\s*THREE\.LessEqualDepth/);
   assert.match(threeAtmo, /sky\.renderOrder\s*=\s*900/);
 
-  const csSky = readRepo('library/sdk/unity/adapters/v6/shaders/AshfoxWorldSky.shader');
-  const gdSky = readRepo('library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader');
+  const csSky = readRepo('packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldSky.shader');
+  const gdSky = readRepo(
+    'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader',
+  );
   assert.match(csSky, /ZWrite Off ZTest LEqual/);
   assert.match(csSky, /o\.pos\s*=\s*o\.pos\.xyww;/);
   for (const [name, skySrc] of [
@@ -240,7 +252,7 @@ const ASSET_IDS = ['world.demo'];
     'AshfoxWorldWater.shader',
   ];
   for (const rel of unityShaderNames) {
-    const src = readRepo(`library/sdk/unity/adapters/v6/shaders/${rel}`);
+    const src = readRepo(`packages/library/sdk/unity/adapters/v6/shaders/${rel}`);
     assert.match(src, /CBUFFER_START\(UnityPerMaterial\)/, `${rel} missing UnityPerMaterial`);
     assert.match(src, /CBUFFER_END/, `${rel} missing CBUFFER_END`);
     assert.match(
@@ -269,13 +281,15 @@ const ASSET_IDS = ['world.demo'];
 
 // 6. Godot + Unity runtime atmosphere & Cloud LUT uniform parity
 {
-  const csRuntime = readRepo('library/sdk/unity/adapters/v6/AdapterV6.cs');
-  const csSky = readRepo('library/sdk/unity/adapters/v6/shaders/AshfoxWorldSky.shader');
+  const csRuntime = readRepo('packages/library/sdk/unity/adapters/v6/AdapterV6.cs');
+  const csSky = readRepo('packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldSky.shader');
   assert.match(csRuntime, /"_CloudLut"/);
   assert.match(csSky, /sampler2D _CloudLut/);
 
-  const gdRuntime = `${readRepo('library/sdk/godot/core/manifest_and_stream.gd')}\n${readRepo('library/sdk/godot/adapters/v4/adapter_v4.gd')}`;
-  const gdSky = readRepo('library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader');
+  const gdRuntime = `${readRepo('packages/library/sdk/godot/core/manifest_and_stream.gd')}\n${readRepo('packages/library/sdk/godot/adapters/v4/adapter_v4.gd')}`;
+  const gdSky = readRepo(
+    'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader',
+  );
   assert.match(gdRuntime, /"cloud_lut"/);
   assert.match(gdSky, /uniform sampler2D cloud_lut/);
 
@@ -311,9 +325,17 @@ const ASSET_IDS = ['world.demo'];
   const blocks = (src: string): string[] =>
     [...src.matchAll(/\/\/ @ashfox:generated-start (\w+)/g)].map((m) => m[1]!);
   const skies = [
-    ['three', 'library/sdk/three/adapters/v185/shaders/worldSky.vert.glsl', 'uHorizon'],
-    ['godot', 'library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader', 'horizon_color'],
-    ['unity', 'library/sdk/unity/adapters/v6/shaders/AshfoxWorldSky.shader', '_HorizonColor.rgb'],
+    ['three', 'packages/library/sdk/three/adapters/v185/shaders/worldSky.vert.glsl', 'uHorizon'],
+    [
+      'godot',
+      'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader',
+      'horizon_color',
+    ],
+    [
+      'unity',
+      'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldSky.shader',
+      '_HorizonColor.rgb',
+    ],
   ] as const;
   for (const [name, rel, horizon] of skies) {
     const src = readRepo(rel);
@@ -332,20 +354,20 @@ const ASSET_IDS = ['world.demo'];
     assert.match(host, call, `${name} sky darkens night clouds from the horizon luminance`);
   }
   const terrains = [
-    ['three', 'library/sdk/three/adapters/v185/shaders/worldPom.glsl', []],
+    ['three', 'packages/library/sdk/three/adapters/v185/shaders/worldPom.glsl', []],
     [
       'three-aerial',
-      'library/sdk/three/adapters/v185/shaders/worldAerial.glsl',
+      'packages/library/sdk/three/adapters/v185/shaders/worldAerial.glsl',
       ['noise', 'surface', 'terrainPom', 'sky', 'aerial', 'noise', 'wetness'],
     ],
     [
       'godot',
-      'library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader',
+      'packages/library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader',
       ['noise', 'surface', 'terrainPom', 'aerial', 'wetness'],
     ],
     [
       'unity',
-      'library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',
+      'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',
       ['noise', 'surface', 'terrainPom', 'aerial', 'wetness'],
     ],
   ] as const;

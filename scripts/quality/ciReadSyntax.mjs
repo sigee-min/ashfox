@@ -18,7 +18,7 @@ export const TEMP_ENV_RE =
   /process\.env\.(?:ASHFOX_FIXTURE_CACHE_DIR|TMPDIR)\b|process\.env\[FIXTURE_CACHE_DIR_ENV\]/;
 // A branch that exits on a failed prefix check declares the data root below it.
 export const ROOT_GUARD =
-  /^if\s*\(\s*!(\w+)\.startsWith\(\s*['"]((?:library|showcase)\/[^'"]*)['"]\s*\)\s*\)\s*(?:\{\s*)?(?:return|continue)\b/;
+  /^if\s*\(\s*!(\w+)\.startsWith\(\s*['"]((?:packages\/library|docs\/showcase)\/[^'"]*)['"]\s*\)\s*\)\s*(?:\{\s*)?(?:return|continue)\b/;
 
 export const normRel = (p) => p.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
 export const toRepoRel = (abs, root) => {
@@ -26,8 +26,9 @@ export const toRepoRel = (abs, root) => {
   return !rel || rel.startsWith('..') || path.isAbsolute(rel) ? null : rel;
 };
 const normRoot = (rel) =>
-  ['showcase', 'library/std', 'library/sdk'].find((r) => rel === r || rel.startsWith(`${r}/`)) ??
-  rel;
+  ['docs/showcase', 'packages/library/std', 'packages/library/sdk'].find(
+    (r) => rel === r || rel.startsWith(`${r}/`),
+  ) ?? rel;
 const modKind = (m) =>
   ({ fs: 'fs', path: 'path', os: 'os' })[m.replace(/^node:|\/(?:promises|posix)$/g, '')];
 export const unwrap = (e) => (e && WRAPS.has(e.kind) ? unwrap(e.expression) : e);

@@ -19,7 +19,7 @@ const ensureCliBuilt = (root = repoRoot) => {
 };
 
 /** Single consolidated showcase workspace the landing catalog compiles. */
-const listShowcaseWorkspaces = () => ['showcase/.ashfoxworkspace'];
+const listShowcaseWorkspaces = () => ['docs/showcase/.ashfoxworkspace'];
 
 const buildWorkspace = (temp, rel) =>
   new Promise((resolve, reject) => {

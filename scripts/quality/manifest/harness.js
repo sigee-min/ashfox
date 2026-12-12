@@ -11,8 +11,8 @@ const {
 } = require('./index');
 
 const repoRoot = path.resolve(__dirname, '..', '..', '..');
-const manifestPath = path.join(repoRoot, 'config', 'development-manifest.json');
-const schemaPath = path.join(repoRoot, 'config', 'development-manifest.schema.json');
+const manifestPath = path.join(repoRoot, 'scripts/config', 'development-manifest.json');
+const schemaPath = path.join(repoRoot, 'scripts/config', 'development-manifest.schema.json');
 const source = fs.readFileSync(manifestPath, 'utf8');
 const rawManifest = JSON.parse(source);
 const schema = JSON.parse(fs.readFileSync(schemaPath, 'utf8'));

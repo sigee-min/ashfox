@@ -1,7 +1,7 @@
 import type {
   AshfoxEntityWorld,
   AshfoxManifestAsset,
-} from '../../../../library/sdk/three/core/types';
+} from '../../../../packages/library/sdk/three/core/types';
 
 /** Runtime fixture data before the wire envelope and required file records are added. */
 export interface RuntimeManifestFixture {
@@ -13,7 +13,7 @@ export interface RuntimeManifestFixture {
 
 /**
  * Wraps SDK test fixture assets in a canonical `ashfox-game-assets` wire
- * envelope (`library/sdk/spec/gameManifest.ts`): the wire `format`/`version`,
+ * envelope (`packages/library/sdk/spec/gameManifest.ts`): the wire `format`/`version`,
  * the kind fields a fixture omits, and one placeholder file record per asset.
  * Fixture fields always win, so a test can still assert on its own values.
  */

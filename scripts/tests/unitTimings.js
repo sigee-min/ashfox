@@ -13,7 +13,7 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..');
  * the plan), and runners order their pool longest first; locally, a unit without an entry
  * weighs the suite median.
  */
-const TIMING_MANIFEST = 'config/ci-test-timings.json';
+const TIMING_MANIFEST = 'scripts/config/ci-test-timings.json';
 
 const repoRelative = (file) => path.relative(REPO_ROOT, file).split(path.sep).join('/');
 

@@ -1,12 +1,12 @@
 import { testWorldAmbience, testWorldAmbient } from './look';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { WORLD_ATMO_TUNING } from '../../../../library/sdk/spec/atmo';
+import { WORLD_ATMO_TUNING } from '../../../../packages/library/sdk/spec/atmo';
 import {
   type AshfoxWorldNightLight,
   createAshfoxWorldAtmosphere,
   createWorldLighting,
-} from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
 import { collectInteriorLights } from '../../src/compiler/structure/meta/interiorLights';
 import type { PlayableInteriorHook } from '../../src/compiler/structure/interior/contract';

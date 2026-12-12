@@ -34,9 +34,9 @@ const CLI_ROOTS = [
   'scripts/release/starter.js',
   'scripts/release/project',
   'docs',
-  'library/std',
-  'library/sdk',
-  ...starterPaths().map((file) => path.posix.join('showcase', file)),
+  'packages/library/std',
+  'packages/library/sdk',
+  ...starterPaths().map((file) => path.posix.join('docs/showcase', file)),
 ];
 export const ALWAYS_UNIT_BUDGET = Object.freeze({
   // Includes engine units whose dependencies can launch untraced descendants.
@@ -107,7 +107,6 @@ export const buildTestClosureIndex = (root = ROOT, baseSources = new Map()) => {
   const dirs = [
     'packages',
     'apps/cli',
-    'library/sdk',
     'scripts/shared',
     'scripts/tests',
     'scripts/release',
@@ -158,8 +157,8 @@ export const buildTestClosureIndex = (root = ROOT, baseSources = new Map()) => {
       const rel = toRepoRel(absDep, root);
       if (!rel) continue;
       relFiles.add(rel);
-      if (rel === 'packages/engine-core/src/sdk/library.ts') dataRoots.add('library/sdk');
-      if (rel === 'packages/asset-build/src/node/stdlib.ts') dataRoots.add('library/std');
+      if (rel === 'packages/engine-core/src/sdk/library.ts') dataRoots.add('packages/library/sdk');
+      if (rel === 'packages/asset-build/src/node/stdlib.ts') dataRoots.add('packages/library/std');
       const scan = /^(?:packages\/engine-core|apps\/cli)\/tests\//.test(rel)
         ? getScan(absDep)
         : null;

@@ -388,7 +388,7 @@ const reportArchitectureFindings = (findings) => {
   printFindings(
     findings.inlineSdkStrings,
     (f) =>
-      `architecture: forbidden inline shader/SDK string array in ${f.file} (use library/sdk/* files)`,
+      `architecture: forbidden inline shader/SDK string array in ${f.file} (use packages/library/sdk/* files)`,
   );
   printFindings(
     findings.oversizedScriptSiteFiles,

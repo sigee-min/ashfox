@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { AMBIENT_STAGE_BITS } from '../../../../library/sdk/spec/ambient';
+import { AMBIENT_STAGE_BITS } from '../../../../packages/library/sdk/spec/ambient';
 import type {
   WorldAmbienceBed,
   WorldAmbienceEnclosure,
-} from '../../../../library/sdk/spec/ambience';
+} from '../../../../packages/library/sdk/spec/ambience';
 import { resolveWorldAmbience } from '../../src/compiler/world/ambienceDesign';
 import {
   collectAudioAmbience,

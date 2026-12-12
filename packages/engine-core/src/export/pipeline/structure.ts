@@ -1,5 +1,5 @@
-import type { ResolvedCamera } from '../../../../../library/sdk/spec/camera';
-import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
+import type { ResolvedCamera } from '../../../../../packages/library/sdk/spec/camera';
+import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
 import { withCameraExtras } from '../targets/gltf/cameraExtras';
 import { withLookExtras } from '../targets/gltf/lookExtras';
 import { analyzeProjectAnimationCapabilities } from '../../animation/capability/project';

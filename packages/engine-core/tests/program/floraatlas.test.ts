@@ -87,7 +87,7 @@ const verifyCustomSprites = (defaultAtlas: Uint8Array): ReadonlyMap<FloraCellId,
       floraStdPath,
       {
         path: floraStdPath,
-        source: fs.readFileSync(path.join(repoRoot, floraStdPath), 'utf8'),
+        source: fs.readFileSync(path.join(repoRoot, 'packages', floraStdPath), 'utf8'),
       },
     ],
   ]);
@@ -152,7 +152,7 @@ const verifyWorkspaceFloraCompileParity = (
   });
   const stdPath = virtualLibraryLogicalPath('std/sprite/tile/flora');
   const stdLibs = new Map([
-    ['std/sprite/tile/flora', fs.readFileSync(path.join(repoRoot, stdPath), 'utf8')],
+    ['std/sprite/tile/flora', fs.readFileSync(path.join(repoRoot, 'packages', stdPath), 'utf8')],
   ]);
   const compiled = compileDirectoryWorkspace(sliceConfig, floraFiles, stdLibs);
   assert.equal(

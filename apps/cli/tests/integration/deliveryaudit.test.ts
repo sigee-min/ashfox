@@ -14,7 +14,7 @@ import {
   compileDirectoryWorkspace,
 } from '../../../../packages/engine-core/tests/support/camera';
 import type { GltfDocument } from '../../../../packages/engine-core/src/export/targets/gltf/contract';
-import { readResolvedCamera } from '../../../../library/sdk/spec/camera';
+import { readResolvedCamera } from '../../../../packages/library/sdk/spec/camera';
 import { makeTransientSnapshot } from '../../../../packages/asset-build/src/bundle/compile';
 import { inspect } from '../../src/observe/inspect';
 import { prepare } from '../../src/observe/prepare';
@@ -31,12 +31,13 @@ import { spriteDeliveryStrategy } from '../../../../packages/asset-build/src/bun
 import { vfxDeliveryStrategy } from '../../../../packages/asset-build/src/bundle/delivery/vfx';
 import { resolveStdLibraryFiles } from '../../../../packages/asset-build/src/node/stdlib';
 import { executeWorkerTask } from '../../../../packages/asset-build/src/node/workerTask';
-
 type AuditedProductDelivery = ReturnType<typeof prepareProductDelivery>;
-
 const fixture = (folder: string, name: string) => {
   const sourcePath = `assets/${folder}/${name}.ashfox`;
-  const source = fs.readFileSync(path.join(__dirname, '../../../../showcase', sourcePath), 'utf8');
+  const source = fs.readFileSync(
+    path.join(__dirname, '../../../../docs/showcase', sourcePath),
+    'utf8',
+  );
   const files = resolveStdLibraryFiles([{ path: sourcePath, source }]);
   const { configJson } = buildStandaloneWorkspace({
     entries: [{ name, path: sourcePath }],

@@ -12,11 +12,11 @@ const scan = (source) =>
   const cycleFiles = new Map([
     [
       path.join(ROOT, 'packages/engine-core/tests/cycleA.ts'),
-      "import { B } from './cycleB'; export const A = false ? B : 'library/std/a.ashfox';",
+      "import { B } from './cycleB'; export const A = false ? B : 'packages/library/std/a.ashfox';",
     ],
     [
       path.join(ROOT, 'packages/engine-core/tests/cycleB.ts'),
-      "import { A } from './cycleA'; export const B = false ? A : 'library/std/b.ashfox';",
+      "import { A } from './cycleA'; export const B = false ? A : 'packages/library/std/b.ashfox';",
     ],
   ]);
   const loadCycle = (from, spec) => {
@@ -36,17 +36,17 @@ const scan = (source) =>
 // Round 2 Finding 2: fail closed when a path catalog can be mutated, aliased, spread, or passed to an unknown call.
 assert.deepEqual(
   scan(
-    "import fs from 'fs'; const catalog = [{ file: 'library/std/a.ashfox' }]; for (const entry of catalog) fs.readFileSync(entry.file);",
+    "import fs from 'fs'; const catalog = [{ file: 'packages/library/std/a.ashfox' }]; for (const entry of catalog) fs.readFileSync(entry.file);",
   ),
-  { roots: new Set(['library/std']), spawnsCli: false, always: false },
+  { roots: new Set(['packages/library/std']), spawnsCli: false, always: false },
 );
 for (const mutated of [
-  "import fs from 'fs'; const catalog = [{ file: 'library/std/a.ashfox' }]; catalog[0].file = 'showcase/a.ashfox'; for (const entry of catalog) fs.readFileSync(entry.file);",
-  "import fs from 'fs'; const catalog = [{ file: 'library/std/a.ashfox' }]; for (const entry of catalog) { entry.file = 'showcase/a.ashfox'; fs.readFileSync(entry.file); }",
-  "import fs from 'fs'; const catalog = [{ file: 'library/std/a.ashfox' }]; mutate(catalog); for (const entry of catalog) fs.readFileSync(entry.file);",
-  "import fs from 'fs'; const catalog = [{ file: 'library/std/a.ashfox' }]; const copy = [...catalog]; copy[0].file = 'showcase/a.ashfox'; for (const entry of catalog) fs.readFileSync(entry.file);",
-  "import fs from 'fs'; const catalog = [{ file: 'library/std/a.ashfox' }]; const alias = catalog; for (const entry of catalog) fs.readFileSync(entry.file);",
-  "import fs from 'fs'; const files = ['library/std/a.ashfox']; files.push('showcase/a.ashfox'); for (const f of files) fs.readFileSync(f);",
+  "import fs from 'fs'; const catalog = [{ file: 'packages/library/std/a.ashfox' }]; catalog[0].file = 'docs/showcase/a.ashfox'; for (const entry of catalog) fs.readFileSync(entry.file);",
+  "import fs from 'fs'; const catalog = [{ file: 'packages/library/std/a.ashfox' }]; for (const entry of catalog) { entry.file = 'docs/showcase/a.ashfox'; fs.readFileSync(entry.file); }",
+  "import fs from 'fs'; const catalog = [{ file: 'packages/library/std/a.ashfox' }]; mutate(catalog); for (const entry of catalog) fs.readFileSync(entry.file);",
+  "import fs from 'fs'; const catalog = [{ file: 'packages/library/std/a.ashfox' }]; const copy = [...catalog]; copy[0].file = 'docs/showcase/a.ashfox'; for (const entry of catalog) fs.readFileSync(entry.file);",
+  "import fs from 'fs'; const catalog = [{ file: 'packages/library/std/a.ashfox' }]; const alias = catalog; for (const entry of catalog) fs.readFileSync(entry.file);",
+  "import fs from 'fs'; const files = ['packages/library/std/a.ashfox']; files.push('docs/showcase/a.ashfox'); for (const f of files) fs.readFileSync(f);",
 ]) {
   assert.equal(scan(mutated).always, true, `mutated catalog must fail closed: ${mutated}`);
 }
@@ -56,7 +56,7 @@ const scanRecursiveDirents = (beforeRead = '') =>
     import fs from 'node:fs';
     import path from 'node:path';
     const repo = path.resolve(__dirname, '../../..');
-    for (const base of ['library/sdk', 'packages/engine-core/src']) {
+    for (const base of ['packages/library/sdk', 'packages/engine-core/src']) {
       for (const entry of fs.readdirSync(path.join(repo, base), { recursive: true, withFileTypes: true })) {
         if (!entry.isFile() || entry.name.endsWith('.json')) continue;
         ${beforeRead}
@@ -66,10 +66,10 @@ const scanRecursiveDirents = (beforeRead = '') =>
     }
   `);
 assert.deepEqual(scanRecursiveDirents(), {
-  roots: new Set(['library/sdk', 'packages/engine-core/src']),
+  roots: new Set(['packages/library/sdk', 'packages/engine-core/src']),
   spawnsCli: false,
   always: false,
 });
-assert.equal(scanRecursiveDirents("entry.parentPath = 'showcase';").always, true);
-assert.equal(scanRecursiveDirents("[entry.parentPath] = ['showcase'];").always, true);
+assert.equal(scanRecursiveDirents("entry.parentPath = 'docs/showcase';").always, true);
+assert.equal(scanRecursiveDirents("[entry.parentPath] = ['docs/showcase'];").always, true);
 assert.equal(scanRecursiveDirents('mutate(entry);').always, true);

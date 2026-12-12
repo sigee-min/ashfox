@@ -2,7 +2,7 @@ import { testCameraResolver } from './camera';
 import { testPropModels } from './propbundle';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ResolvedLook } from '../../../../library/sdk/spec/look';
+import type { ResolvedLook } from '../../../../packages/library/sdk/spec/look';
 import { compileWorld, type WorldProduct } from '../../src/compiler/world';
 import {
   resolveWorldAmbience,
@@ -35,7 +35,7 @@ const repoSource =
     const own = extra.get(logicalPath);
     if (own !== undefined) return own;
     if (!logicalPath.startsWith('library/std/')) return undefined;
-    const file = path.join(REPO_ROOT, logicalPath);
+    const file = path.join(REPO_ROOT, 'packages', logicalPath);
     return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
   };
 
@@ -45,7 +45,10 @@ const buildStdLookLibrary = (): ReadonlyMap<string, string> => {
   while (queue.length > 0) {
     const spec = queue.pop()!;
     if (map.has(spec)) continue;
-    const src = fs.readFileSync(path.join(REPO_ROOT, virtualLibraryLogicalPath(spec)), 'utf8');
+    const src = fs.readFileSync(
+      path.join(REPO_ROOT, 'packages', virtualLibraryLogicalPath(spec)),
+      'utf8',
+    );
     map.set(spec, src);
     for (const imp of extractSourceImports(src)) {
       if (isVirtualLibrarySpecifier(imp) && !map.has(imp)) queue.push(imp);

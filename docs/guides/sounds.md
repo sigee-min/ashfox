@@ -109,6 +109,6 @@ Delivery verification rejects malformed PCM16 WAV headers, including invalid cha
 
 Compare variants at intended output volume, then compare timbre at matched loudness. Audition at least 20 loop cycles for clicks, repetitive swells, harsh upper harmonics, or crossfade dips.
 
-In `showcase/assets/sounds/`, compare the one-shots `glass_chime.ashfox`, `ferry_bell.ashfox` and `leaf_steps.ashfox` with the loops `wind_tunnel.ashfox` and `evening_marsh.ashfox`. Run `ashfox library std list sound` to explore reusable modules.
+In `docs/showcase/assets/sounds/`, compare the one-shots `glass_chime.ashfox`, `ferry_bell.ashfox` and `leaf_steps.ashfox` with the loops `wind_tunnel.ashfox` and `evening_marsh.ashfox`. Run `ashfox library std list sound` to explore reusable modules.
 
 Legacy headers (`ashfox-model 1`), JSON array syntax (`voices = [...]`, `sequences = [...]`, `{ domain = ...; }`), `camelCase` keys, quoted enum strings, `timeline`, `resonator`, `layers`, `output.rmsDb`, `output.softClip`, and `noise.color = "crackle"` are rejected. See [Sound syntax reference](../language/sounds.md) for the complete `ashfox 1` sound grammar and resource limits.

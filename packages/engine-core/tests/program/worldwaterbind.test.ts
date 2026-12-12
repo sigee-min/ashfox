@@ -2,16 +2,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
-import { WORLD_WATER_TUNING } from '../../../../library/sdk/spec/water';
-import type { ResolvedWater } from '../../../../library/sdk/spec/worldManifest';
+import { WORLD_WATER_TUNING } from '../../../../packages/library/sdk/spec/water';
+import type { ResolvedWater } from '../../../../packages/library/sdk/spec/worldManifest';
 import {
   createAshfoxWaterMaterial,
   mountAshfoxWorldWater,
-} from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import {
   bindChunkWaterMeshes,
   readMeshWaterConfig,
-} from '../../../../library/sdk/three/core/worldFlora';
+} from '../../../../packages/library/sdk/three/core/worldFlora';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import { countDistinctWaterLooks } from '../../src/export/targets/gltf/world/worldWaterBody';
@@ -275,17 +275,26 @@ const testMultiBodyExportAndThreeBinding = (): void => {
 // 2. Resolved extinction (marine override + freshwater clarity override) and foamStyle/choppiness shader outputs.
 const testResolvedExtinctionAndFoamControls = (): void => {
   const fragSrc = fs.readFileSync(
-    path.join(REPO_ROOT, 'library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl'),
+    path.join(REPO_ROOT, 'packages/library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl'),
     'utf8',
   );
   const vertSrc = fs.readFileSync(
-    path.join(REPO_ROOT, 'library/sdk/three/adapters/v185/shaders/worldWater.vert.glsl'),
+    path.join(REPO_ROOT, 'packages/library/sdk/three/adapters/v185/shaders/worldWater.vert.glsl'),
     'utf8',
   );
   const opticsCore = [
-    fs.readFileSync(path.join(REPO_ROOT, 'library/sdk/shader-core/noise.core.glsl'), 'utf8'),
-    fs.readFileSync(path.join(REPO_ROOT, 'library/sdk/shader-core/waterOptics.core.glsl'), 'utf8'),
-    fs.readFileSync(path.join(REPO_ROOT, 'library/sdk/shader-core/waterSurface.core.glsl'), 'utf8'),
+    fs.readFileSync(
+      path.join(REPO_ROOT, 'packages/library/sdk/shader-core/noise.core.glsl'),
+      'utf8',
+    ),
+    fs.readFileSync(
+      path.join(REPO_ROOT, 'packages/library/sdk/shader-core/waterOptics.core.glsl'),
+      'utf8',
+    ),
+    fs.readFileSync(
+      path.join(REPO_ROOT, 'packages/library/sdk/shader-core/waterSurface.core.glsl'),
+      'utf8',
+    ),
   ].join('\n');
   assert.match(
     fragSrc,

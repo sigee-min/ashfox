@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { CameraOverrides } from '../../../../library/sdk/spec/camera';
+import type { CameraOverrides } from '../../../../packages/library/sdk/spec/camera';
 import { createCameraResolver } from '../../src/compiler/camera/resolve';
-import type { WorldAtmosphereWire } from '../../../../library/sdk/spec/worldManifest';
-import type { AshfoxWorldTimeStage } from '../../../../library/sdk/three/core/worldTypes';
+import type { WorldAtmosphereWire } from '../../../../packages/library/sdk/spec/worldManifest';
+import type { AshfoxWorldTimeStage } from '../../../../packages/library/sdk/three/core/worldTypes';
 
 export const NOON: AshfoxWorldTimeStage = {
   stage: 'noon',
@@ -63,7 +63,7 @@ export const baseAtmosphere = (
 
 const resolveCamera = createCameraResolver(
   fs.readFileSync(
-    path.resolve(__dirname, '../../../../library/std/core/camera/presets.ashfox'),
+    path.resolve(__dirname, '../../../../packages/library/std/core/camera/presets.ashfox'),
     'utf8',
   ),
 );

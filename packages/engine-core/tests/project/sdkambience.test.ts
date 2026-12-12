@@ -1,25 +1,28 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import vectors from '../../../../library/sdk/spec/ambience.vectors.json';
+import vectors from '../../../../packages/library/sdk/spec/ambience.vectors.json';
 import {
   WORLD_AMBIENCE_TUNING,
   outdoorBedOcclusion,
   ambienceVoicePriority,
   type WorldAmbienceWire,
   type AmbienceVec3,
-} from '../../../../library/sdk/spec/ambience';
-import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
+} from '../../../../packages/library/sdk/spec/ambience';
+import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import {
   ambiencePosition,
   createAmbienceMixer,
-} from '../../../../library/sdk/three/core/worldAmbienceMix';
-import { createWorldAmbience } from '../../../../library/sdk/three/core/worldAmbience';
+} from '../../../../packages/library/sdk/three/core/worldAmbienceMix';
+import { createWorldAmbience } from '../../../../packages/library/sdk/three/core/worldAmbience';
 import { createFakeAudio } from '../support/fakeaudio';
-import { GAME_ASSETS_FORMAT, GAME_ASSETS_VERSION } from '../../../../library/sdk/spec/gameManifest';
+import {
+  GAME_ASSETS_FORMAT,
+  GAME_ASSETS_VERSION,
+} from '../../../../packages/library/sdk/spec/gameManifest';
 import {
   createSoundService,
   type AmbiencePool,
-} from '../../../../library/sdk/three/core/soundPool';
+} from '../../../../packages/library/sdk/three/core/soundPool';
 
 const near = (a: number, b: number) =>
   assert.ok(Math.abs(a - b) <= vectors.tolerance, `${a} != ${b}`);

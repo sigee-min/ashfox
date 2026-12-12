@@ -76,7 +76,7 @@ export const assertStaticChecks = async (root) => {
   });
   const pRun = (files, all) => prettierTask.resolveArgs(pEnv(files, all));
   const nonFormatting = [
-    'config/development-manifest.schema.json',
+    'scripts/config/development-manifest.schema.json',
     'scripts/release/project/assets.mjs',
   ];
   assert.deepEqual(
@@ -96,8 +96,8 @@ export const assertStaticChecks = async (root) => {
   assert.deepEqual(pRun(['scripts/quality/deleted-file.js']), { skip: 'deleted-only-inputs' });
   assert.equal(pRun(['README.md']), null);
   assert.equal(
-    pRun(['config/prettier.config.js'], 'true').at(-1),
-    '{apps,packages,scripts,config}/**/*.{ts,tsx,js,mjs,cjs}',
+    pRun(['scripts/config/prettier.config.js'], 'true').at(-1),
+    '{apps,packages,scripts}/**/*.{ts,tsx,js,mjs,cjs}',
   );
   const tempTs = mkdtempSync(path.join(os.tmpdir(), 'ashfox-tsbi-'));
   try {

@@ -11,7 +11,7 @@ import type {
   AshfoxWorldStateMeta,
   createAshfoxWorldAtmosphere,
   createWorldLifeController,
-} from '../../../library/sdk/three/adapters/v185';
+} from '../../../packages/library/sdk/three/adapters/v185';
 import type { WorldObservationLook, WorldObservationPayload } from './observation/contract';
 
 type Atmosphere = Pick<

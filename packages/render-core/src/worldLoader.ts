@@ -17,7 +17,7 @@ import {
   getWorldLighting,
   initPartTextures,
   resolveRelUrl,
-} from '../../../library/sdk/three/adapters/v185';
+} from '../../../packages/library/sdk/three/adapters/v185';
 import { loadWorldHeightBins, runWithConcurrency } from './worldBins';
 import { chunkDistSqXZ, type ChunkStreamEntry } from './chunkGrid';
 import { createProgressTracker } from './worldProgress';

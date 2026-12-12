@@ -4,7 +4,7 @@ import { syntheticNpcKit } from '../support/npckit';
 import {
   createWetShelterSampler,
   queryChunkWetExposure,
-} from '../../../../library/sdk/spec/wetness';
+} from '../../../../packages/library/sdk/spec/wetness';
 import {
   LifeVehicles,
   applyDynamicWetExposure,
@@ -15,7 +15,7 @@ import {
   syncDynamicLifeWetExposure,
   type AshfoxWorldChunkHandle,
   type AshfoxWorldManifest,
-} from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import { samplePropSkyExposure } from '../../src/export/targets/gltf/world/worldScatter';
 
 // 1. Three.js global wetness shader chaining, Option (B) attribute separation & zero recompiles.

@@ -171,9 +171,10 @@ assert.equal(schema.$defs.engineeringException, undefined);
 assertClosedSchemaObjects(schema);
 assert.match(
   rootPackage.scripts.typecheck,
-  /config\/tsconfig\.tests\.json/,
+  /scripts\/config\/tsconfig\.tests\.json/,
   'typecheck must cover test contracts in strict mode',
 );
+require('./inventory');
 const qualityArgs = GROUPS.quality.map((task) => task.args.join(' '));
 assert.equal(
   rootPackage.scripts['quality:check'],
@@ -182,7 +183,7 @@ assert.equal(
 assert.ok(
   qualityArgs.some((args) => args.includes('tsconfig.json') && args.includes('--noEmit')) &&
     qualityArgs.some(
-      (args) => args.includes('config/tsconfig.tests.json') && args.includes('--noEmit'),
+      (args) => args.includes('scripts/config/tsconfig.tests.json') && args.includes('--noEmit'),
     ),
   'quality:check must execute strict source and test typechecks',
 );

@@ -12,7 +12,7 @@ runs:
       uses: actions/cache/restore@v6.1.0
       with:
         path: ${{ runner.temp }}/ashfox-tsbuildinfo
-        key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-tsbuildinfo-${{ hashFiles('package-lock.json', 'tsconfig.json', 'config/tsconfig.tests.json', 'packages/**/*.ts', 'apps/cli/**/*.ts', 'library/sdk/**/*.ts') }}
+        key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-tsbuildinfo-${{ hashFiles('package-lock.json', 'tsconfig.json', 'scripts/config/tsconfig.tests.json', 'packages/**/*.ts', 'apps/cli/**/*.ts', 'packages/library/sdk/**/*.ts') }}
         restore-keys: |
           ${{ runner.os }}-node-${{ env.NODE_VERSION }}-tsbuildinfo-
     - name: Run static gates

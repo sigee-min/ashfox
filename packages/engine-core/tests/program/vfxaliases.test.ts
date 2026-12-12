@@ -5,7 +5,7 @@ import { compileDirectoryVfx } from '../../src/compiler/directory/vfx';
 import { VfxInputError, type VfxSourceUnit } from '../../src/project/vfx/contract';
 
 const dust = readFileSync(
-  resolve(__dirname, '../../../../library/std/vfx/impact/dust.ashfox'),
+  resolve(__dirname, '../../../../packages/library/std/vfx/impact/dust.ashfox'),
   'utf8',
 );
 const other = dust

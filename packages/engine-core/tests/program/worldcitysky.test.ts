@@ -7,8 +7,8 @@ const gltfValidator = require('gltf-validator') as {
     options?: { externalResourceFunction?: (uri: string) => Promise<Uint8Array> },
   ): Promise<{ readonly issues: { readonly numErrors: number } }>;
 };
-import { resolveAerialPerspectiveProfile } from '../../../../library/sdk/three/adapters/v185';
-import { WORLD_ATMO_TUNING } from '../../../../library/sdk/spec';
+import { resolveAerialPerspectiveProfile } from '../../../../packages/library/sdk/three/adapters/v185';
+import { WORLD_ATMO_TUNING } from '../../../../packages/library/sdk/spec';
 import { buildStructureGlbBytes, compileStructureUnits, parseStructureSource } from '../../src';
 import { deriveTimeStages } from '../../src/compiler/world/atmoLook';
 import { districtAt, type DistrictZoning } from '../../src/compiler/world/village/districts';

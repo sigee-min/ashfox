@@ -1,4 +1,4 @@
-import { WORLD_LIFE_CATALOG } from '../../../../../library/sdk/content/worldLife';
+import { WORLD_LIFE_CATALOG } from '../../../../../packages/library/sdk/content/worldLife';
 import {
   resolveSdkMajor,
   type GeneratedSdkFile,

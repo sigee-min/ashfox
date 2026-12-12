@@ -78,7 +78,7 @@ const engineSources = (root, engine, read) => {
   };
   return {
     generators: corpus(ENGINES[engine].generators),
-    library: corpus(`library/sdk/${engine}`),
+    library: corpus(`packages/library/sdk/${engine}`),
   };
 };
 

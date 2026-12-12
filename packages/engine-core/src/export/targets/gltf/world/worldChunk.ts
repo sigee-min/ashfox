@@ -1,7 +1,7 @@
 import type { SpriteProduct } from '../../../../compiler/sprite/contract';
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { atmosphereFromLook } from '../../../../../../../library/sdk/spec/lookAtmosphere';
-import { SURFACE_TUNING } from '../../../../../../../library/sdk/spec/surface';
+import { atmosphereFromLook } from '../../../../../../../packages/library/sdk/spec/lookAtmosphere';
+import { SURFACE_TUNING } from '../../../../../../../packages/library/sdk/spec/surface';
 import { WORLD_SURFACE_LAYERS } from './worldSurfaceLayers';
 import type { FloraCellId } from '../../../../compiler/world/flora/contract';
 import { canonicalJsonString } from '../../../../canonicalJson';

@@ -1,4 +1,4 @@
-import { WORLD_LIGHT_BAKE } from '../../../../library/sdk/spec/worldManifest';
+import { WORLD_LIGHT_BAKE } from '../../../../packages/library/sdk/spec/worldManifest';
 
 const LEVELS = WORLD_LIGHT_BAKE.blockLightLevels;
 

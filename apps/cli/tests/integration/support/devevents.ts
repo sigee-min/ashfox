@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { createHotReloadHandle } from '../../../../../library/sdk/three/core/hotReload';
-import type { AshfoxAssetUpdateEvent } from '../../../../../library/sdk/three/core/types';
+import { createHotReloadHandle } from '../../../../../packages/library/sdk/three/core/hotReload';
+import type { AshfoxAssetUpdateEvent } from '../../../../../packages/library/sdk/three/core/types';
 import { subscribeDevViewerState } from '../../../../../packages/render-core/src/devViewer/events';
 import type { DevViewerState } from '@ashfox/render-core';
 

@@ -8,7 +8,7 @@ import { docsHint, suggestUnit } from '../../src/project/source/suggest';
 import { damerauLevenshtein, suggestClosest, toSnakeCaseTrap } from '@ashfox/internal-contracts';
 
 const loadStdLibs = (
-  dir = path.resolve(__dirname, '../../../../library/std'),
+  dir = path.resolve(__dirname, '../../../../packages/library/std'),
   rel = '',
   out = new Map<string, string>(),
 ): Map<string, string> => {
@@ -17,7 +17,7 @@ const loadStdLibs = (
     const full = path.join(dir, e.name);
     if (e.isDirectory()) loadStdLibs(full, next, out);
     else if (e.isFile() && e.name.endsWith('.ashfox')) {
-      const spec = virtualLibrarySpecifierFromPath(`library/std/${next}`);
+      const spec = virtualLibrarySpecifierFromPath(`packages/library/std/${next}`);
       if (spec) out.set(spec, fs.readFileSync(full, 'utf8'));
     }
   }
@@ -93,7 +93,7 @@ assert.equal(docsHint('model'), "Hint: run 'ashfox docs model'");
 {
   const heronPath = path.resolve(
     __dirname,
-    '../../../../showcase/assets/models/tideline_heron.ashfox',
+    '../../../../docs/showcase/assets/models/tideline_heron.ashfox',
   );
   const baseHeron = fs.readFileSync(heronPath, 'utf8');
   const geomBad = baseHeron.replace('cube tailfan {', 'cube tailfan { miror = true;');
@@ -270,7 +270,7 @@ assert.equal(docsHint('model'), "Hint: run 'ashfox docs model'");
 {
   const heronPath = path.resolve(
     __dirname,
-    '../../../../showcase/assets/models/tideline_heron.ashfox',
+    '../../../../docs/showcase/assets/models/tideline_heron.ashfox',
   );
   const baseHeron = fs.readFileSync(heronPath, 'utf8');
   const pbrBad = baseHeron.replace('density = 2;', 'density = 2;\n      roughness = 2;');

@@ -3,10 +3,10 @@ import * as THREE from 'three';
 import type {
   WorldAmbientPreset,
   WorldAmbientPresetMap,
-} from '../../../../library/sdk/spec/ambient';
-import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
-import { WetnessController } from '../../../../library/sdk/spec/wetness';
-import type { WorldAmbientEmitter } from '../../../../library/sdk/spec/worldManifest';
+} from '../../../../packages/library/sdk/spec/ambient';
+import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
+import { WetnessController } from '../../../../packages/library/sdk/spec/wetness';
+import type { WorldAmbientEmitter } from '../../../../packages/library/sdk/spec/worldManifest';
 import {
   WeatherOcclusionMap,
   createAshfoxRuntime,
@@ -14,8 +14,8 @@ import {
   createWorldParticlesController,
   createWorldWeatherController,
   type AshfoxWorldManifest,
-} from '../../../../library/sdk/three/adapters/v185';
-import { THREE_V185_SHADERS } from '../../../../library/sdk/three/adapters/v185/shaderAdapter';
+} from '../../../../packages/library/sdk/three/adapters/v185';
+import { THREE_V185_SHADERS } from '../../../../packages/library/sdk/three/adapters/v185/shaderAdapter';
 import { WORLD_WEATHER_PRESETS } from '../../src/compiler/world/weather';
 
 const BASE_PRESET: WorldAmbientPreset = {

@@ -9,7 +9,7 @@ runs:
       uses: actions/cache/restore@v6.1.0
       with:
         path: dist/docs-delivery
-        key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-docs-delivery-${{ hashFiles('apps/cli/dist/ashfox.cjs', 'apps/cli/README.md', 'LICENSE', 'package.json', 'package-lock.json', 'showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'showcase/.gitignore', 'scripts/docs/build.js', 'scripts/docs/web-game/**', 'scripts/release/**', 'scripts/shared/**', 'packages/internal-contracts/package.json', 'packages/internal-contracts/src/**') }}
+        key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-docs-delivery-${{ hashFiles('apps/cli/dist/ashfox.cjs', 'apps/cli/README.md', 'LICENSE', 'package.json', 'package-lock.json', 'docs/showcase/**/*.ashfox', 'docs/showcase/**/.ashfoxworkspace', 'docs/showcase/.gitignore', 'scripts/docs/build.js', 'scripts/docs/web-game/**', 'scripts/release/**', 'scripts/shared/**', 'packages/internal-contracts/package.json', 'packages/internal-contracts/src/**') }}
     - name: Compute per-domain oracle cache keys for site
       id: site-oracle-keys
       if: env.SITE_PLANNED == 'true'
@@ -19,7 +19,7 @@ runs:
       if: env.SITE_PLANNED == 'true'
       uses: actions/cache/restore@v6.1.0
       with:
-        path: showcase/.ashfox-cache-domains/models
+        path: docs/showcase/.ashfox-cache-domains/models
         key: ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-models-${{ steps.site-oracle-keys.outputs.models }}
         restore-keys: |
           ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-models-
@@ -27,7 +27,7 @@ runs:
       if: env.SITE_PLANNED == 'true'
       uses: actions/cache/restore@v6.1.0
       with:
-        path: showcase/.ashfox-cache-domains/sprites
+        path: docs/showcase/.ashfox-cache-domains/sprites
         key: ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-sprites-${{ steps.site-oracle-keys.outputs.sprites }}
         restore-keys: |
           ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-sprites-
@@ -35,7 +35,7 @@ runs:
       if: env.SITE_PLANNED == 'true'
       uses: actions/cache/restore@v6.1.0
       with:
-        path: showcase/.ashfox-cache-domains/vfx
+        path: docs/showcase/.ashfox-cache-domains/vfx
         key: ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-vfx-${{ steps.site-oracle-keys.outputs.vfx }}
         restore-keys: |
           ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-vfx-
@@ -43,7 +43,7 @@ runs:
       if: env.SITE_PLANNED == 'true'
       uses: actions/cache/restore@v6.1.0
       with:
-        path: showcase/.ashfox-cache-domains/sounds
+        path: docs/showcase/.ashfox-cache-domains/sounds
         key: ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-sounds-${{ steps.site-oracle-keys.outputs.sounds }}
         restore-keys: |
           ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-sounds-
@@ -51,7 +51,7 @@ runs:
       if: env.SITE_PLANNED == 'true'
       uses: actions/cache/restore@v6.1.0
       with:
-        path: showcase/.ashfox-cache-domains/structures
+        path: docs/showcase/.ashfox-cache-domains/structures
         key: ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-structures-${{ steps.site-oracle-keys.outputs.structures }}
         restore-keys: |
           ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-structures-
@@ -59,7 +59,7 @@ runs:
       if: env.SITE_PLANNED == 'true'
       uses: actions/cache/restore@v6.1.0
       with:
-        path: showcase/.ashfox-cache-domains/worlds
+        path: docs/showcase/.ashfox-cache-domains/worlds
         key: ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-worlds-${{ steps.site-oracle-keys.outputs.worlds }}
         restore-keys: |
           ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-worlds-
@@ -67,7 +67,7 @@ runs:
       if: env.SITE_PLANNED == 'true'
       uses: actions/cache/restore@v6.1.0
       with:
-        path: showcase/.ashfox-cache-domains/packs
+        path: docs/showcase/.ashfox-cache-domains/packs
         key: ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-packs-${{ steps.site-oracle-keys.outputs.packs }}
         restore-keys: |
           ${{ runner.os }}-node-${{ env.WORKSPACE_NODE }}-oracle-packs-
@@ -81,7 +81,7 @@ runs:
       uses: actions/cache/restore@v6.1.0
       with:
         path: dist/landing
-        key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-landing-dist-${{ hashFiles('package.json', 'package-lock.json', 'showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'packages/render-core/src/**', 'apps/cli/build.js', 'apps/cli/src/**', 'library/**', 'scripts/landing/catalog.js', 'scripts/landing/catalog/**', 'scripts/landing/build.js', 'scripts/landing/build/**', 'scripts/landing/viewer/**', 'scripts/release/**') }}
+        key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-landing-dist-${{ hashFiles('package.json', 'package-lock.json', 'docs/showcase/**/*.ashfox', 'docs/showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'packages/render-core/src/**', 'apps/cli/build.js', 'apps/cli/src/**', 'packages/library/**', 'scripts/landing/catalog.js', 'scripts/landing/catalog/**', 'scripts/landing/build.js', 'scripts/landing/build/**', 'scripts/landing/viewer/**', 'scripts/release/**') }}
         restore-keys: |
           ${{ runner.os }}-node-${{ env.NODE_VERSION }}-landing-dist-
     - name: Run site build and checks

@@ -49,7 +49,7 @@ const fixture = (dir: string): string => {
     const source =
       name === 'bedrock_actor'
         ? BEDROCK_ACTOR_SOURCE
-        : fs.readFileSync(path.join(ROOT, `showcase/assets/models/${name}.ashfox`), 'utf8');
+        : fs.readFileSync(path.join(ROOT, `docs/showcase/assets/models/${name}.ashfox`), 'utf8');
     assert.ok(source.includes(parameter));
     writeFile(
       dir,

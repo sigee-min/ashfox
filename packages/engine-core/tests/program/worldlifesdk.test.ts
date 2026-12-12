@@ -1,7 +1,7 @@
-import { worldLifeModels } from '../../../../library/sdk/spec/lifeModels';
+import { worldLifeModels } from '../../../../packages/library/sdk/spec/lifeModels';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { createWorldLifeController } from '../../../../library/sdk/three/adapters/v185';
+import { createWorldLifeController } from '../../../../packages/library/sdk/three/adapters/v185';
 import { ObservationStage } from '../../../render-core/src/worldLook';
 import { resolveWorldObservationLook } from '../../../render-core/src/observation/contract';
 import { WORLD_WEATHER_PRESETS } from '../../src/exports/worldSdk';

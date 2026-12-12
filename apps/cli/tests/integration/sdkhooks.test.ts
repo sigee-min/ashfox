@@ -11,11 +11,11 @@ import * as hookParser from '../../../../packages/engine-core/src/hooks/parse';
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
 const LANTERN_SOURCE = fs.readFileSync(
-  path.join(REPO_ROOT, 'showcase/assets/models/tideline_heron.ashfox'),
+  path.join(REPO_ROOT, 'docs/showcase/assets/models/tideline_heron.ashfox'),
   'utf8',
 );
 const WIND_TUNNEL_SOURCE = fs.readFileSync(
-  path.join(REPO_ROOT, 'showcase/assets/sounds/wind_tunnel.ashfox'),
+  path.join(REPO_ROOT, 'docs/showcase/assets/sounds/wind_tunnel.ashfox'),
   'utf8',
 );
 

@@ -42,7 +42,7 @@ const wave = (result) =>
 const unrelated = classify(['scripts/preview/prPreviewGate.mjs']);
 assert.equal(wave(unrelated).length, 3);
 assert.ok(unrelated.staticTasks.includes('previewGate:test'));
-const custom = 'showcase/assets/models/sundial_493.ashfox';
+const custom = 'docs/showcase/assets/models/sundial_493.ashfox';
 for (const paths of [
   [custom],
   ['README.md', custom],

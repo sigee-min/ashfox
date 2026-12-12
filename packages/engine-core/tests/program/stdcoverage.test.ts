@@ -7,7 +7,7 @@ import { scanStdLibrary } from './stdexport/scan';
 const modules = scanStdLibrary();
 const library = new Map([...modules].map(([spec, mod]) => [spec, mod.source]));
 const sources = fs
-  .readdirSync(path.resolve(__dirname, '../../../../library/std'), {
+  .readdirSync(path.resolve(__dirname, '../../../../packages/library/std'), {
     recursive: true,
     encoding: 'utf8',
   })

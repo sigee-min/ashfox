@@ -27,7 +27,7 @@ const SHOWCASE_DOMAINS = Object.freeze(DOMAINS.filter((domain) => domain !== 'st
 const NON_WORLD_DOMAINS = Object.freeze(DOMAINS.filter((domain) => domain !== 'worlds'));
 const WORLD_COMPILER_PREFIX = 'packages/engine-core/src/compiler/world/';
 const MODULE_GRAPH_ROOTS = Object.freeze(
-  'packages/engine-core/src packages/asset-build/src packages/audio-core/src packages/internal-contracts/src library/sdk'.split(
+  'packages/engine-core/src packages/asset-build/src packages/audio-core/src packages/internal-contracts/src packages/library/sdk'.split(
     ' ',
   ),
 );
@@ -56,7 +56,7 @@ const DOMAIN_ENGINE_ENTRIES = resolveDomainEngineEntries();
 
 const toRepoRel = (root, filePath) => path.relative(root, filePath).replace(/\\/g, '/');
 const snapshotPathToRepo = (snapPath) =>
-  snapPath.startsWith('library/') ? snapPath : `showcase/${snapPath}`;
+  snapPath.startsWith('library/') ? `packages/${snapPath}` : `docs/showcase/${snapPath}`;
 
 const collectDirRelFiles = (root, relDir) => {
   const fullDir = path.join(root, relDir);
@@ -133,7 +133,7 @@ const buildPackClosures = (ctx, packsEngine, entryLookup) => {
   const { snapshot, sharedFiles } = ctx;
   const exportByName = new Map(snapshot.config.exports.map((exp) => [exp.name, exp]));
   const packs = {};
-  const common = [...sharedFiles, ...(packsEngine.files ?? []), 'showcase/.ashfoxworkspace'];
+  const common = [...sharedFiles, ...(packsEngine.files ?? []), 'docs/showcase/.ashfoxworkspace'];
   for (const pack of snapshot.config.packs || []) {
     const bindings = packRefs(pack).map((ref) => boundEntry(ref, exportByName, entryLookup));
     const seeds = bindings.filter(Boolean);
@@ -169,8 +169,8 @@ const buildPackageClosure = (ctx, domain, pkg, root) => {
   return makeClosureRecord(traced.proven, [
     ...common,
     ...(domain === 'worlds' ? ctx.worldCompilerFiles : []),
-    'showcase/.ashfoxworkspace',
-    ...collectDirRelFiles(root, `showcase/${pkg.root}`),
+    'docs/showcase/.ashfoxworkspace',
+    ...collectDirRelFiles(root, `docs/showcase/${pkg.root}`),
   ]);
 };
 
@@ -215,7 +215,7 @@ const buildDomainClosures = ({ root, snapshot, engineEntries = DOMAIN_ENGINE_ENT
   const packResult = buildPackClosures(ctx, packsEngine, entryLookup);
   domains.packs = packResult.domain;
   const stdEngine = resolveDomainEngineResult(graph, root, engineEntries, 'std');
-  const stdData = collectDirRelFiles(root, 'library/std');
+  const stdData = collectDirRelFiles(root, 'packages/library/std');
   domains.std = makeClosureRecord(stdEngine.proven && stdData.length > 0, [
     ...(stdEngine.files ?? []),
     ...sharedFiles,

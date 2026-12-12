@@ -16,9 +16,9 @@ import {
   type AshfoxTemplate,
   type AshfoxWorldNpcKit,
   type AshfoxWorldNpcLoader,
-} from '../../../../library/sdk/three/adapters/v185';
-import { isWorldVehicleModel } from '../../../../library/sdk/spec/lifeModels';
-import { worldNpcFile } from '../../../../library/sdk/spec/worldManifest';
+} from '../../../../packages/library/sdk/three/adapters/v185';
+import { isWorldVehicleModel } from '../../../../packages/library/sdk/spec/lifeModels';
+import { worldNpcFile } from '../../../../packages/library/sdk/spec/worldManifest';
 
 /** BAT rows per clip in the synthetic kit; clip `startRow` is its index times this. */
 export const NPC_CLIP_ROWS = 2;

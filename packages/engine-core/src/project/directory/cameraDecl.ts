@@ -2,7 +2,7 @@ import {
   cameraFieldError,
   readCameraOverrides,
   type CameraOverrides,
-} from '../../../../../library/sdk/spec/camera';
+} from '../../../../../packages/library/sdk/spec/camera';
 import type { ProgramToken } from '../program/syntax/lex';
 import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
 import { ashfoxScalarExprValue } from '../program/syntax/blockLowering';

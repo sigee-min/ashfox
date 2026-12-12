@@ -8,7 +8,7 @@ import {
   type WorldAmbienceEnclosure,
   type WorldAmbiencePresetWire,
   type WorldAmbienceWire,
-} from '../../../../../../library/sdk/spec/ambience';
+} from '../../../../../../packages/library/sdk/spec/ambience';
 import type { Vec3 } from '../../../model/identity';
 import { ambienceReverbAssetId, projectAmbienceLayerWire } from '../ambienceAssets';
 import type { ResolvedWorldAmbience } from '../ambienceDesign';

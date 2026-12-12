@@ -77,7 +77,7 @@ export const compiledManifests = async (): Promise<readonly ManifestCase[]> => {
       const rel = `assets/${s.kind}/${s.name}.ashfox`;
       const dest = path.join(root, rel);
       fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.copyFileSync(path.join(REPO, 'showcase', rel), dest);
+      fs.copyFileSync(path.join(REPO, 'docs/showcase', rel), dest);
     }
     const config = path.join(root, '.ashfoxworkspace');
     fs.writeFileSync(config, JSON.stringify(configuration()));

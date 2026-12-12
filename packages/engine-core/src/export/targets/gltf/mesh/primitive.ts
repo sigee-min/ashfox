@@ -11,7 +11,7 @@ import {
 } from './vertexLayout';
 import { weldPrimitiveGeometry } from './weld';
 import { quantizeUnitByte } from './unitByte';
-import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../../../../../library/sdk/spec/worldManifest';
+import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../../../../../packages/library/sdk/spec/worldManifest';
 
 interface PrimitiveStreams {
   readonly positions: ArrayLike<number>;

@@ -7,19 +7,19 @@ import {
   emitShaderCore,
   spliceGeneratedBlocks,
   type ShaderCoreModule,
-} from '../../../../library/sdk/shader-core/emit';
+} from '../../../../packages/library/sdk/shader-core/emit';
 import {
   DEFAULT_WETNESS_STATE,
   WetnessController,
   weatherRainTarget,
   weatherSnowTarget,
-} from '../../../../library/sdk/spec';
+} from '../../../../packages/library/sdk/spec';
 import { evaluateKernel } from '../support/glslkernel';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const readRepo = (rel: string): string => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
 const coreSource = (module: ShaderCoreModule): string =>
-  readRepo(`library/sdk/shader-core/${module}.core.glsl`);
+  readRepo(`packages/library/sdk/shader-core/${module}.core.glsl`);
 const CORE_SOURCES = new Map<ShaderCoreModule, string>(
   SHADER_CORE_MODULES.map((module) => [module, coreSource(module)]),
 );
@@ -29,9 +29,9 @@ const CORE_SOURCES = new Map<ShaderCoreModule, string>(
   const args = [[0.8, 0.4, 0.2], [0.2, 0.1, 0.05], 0.5] as const;
   for (const source of [
     coreSource('waterOptics'),
-    readRepo('library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl'),
-    readRepo('library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader'),
-    readRepo('library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader').replaceAll(
+    readRepo('packages/library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl'),
+    readRepo('packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader'),
+    readRepo('packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader').replaceAll(
       'lerp(',
       'mix(',
     ),
@@ -110,18 +110,18 @@ const CORE_SOURCES = new Map<ShaderCoreModule, string>(
 // 3. 3-engine byte-for-byte shader-core/wetness parity & runtime API surface.
 {
   const WET_SHADERS = [
-    ['library/sdk/three/adapters/v185/shaders/worldAerial.glsl', 'glsl'],
-    ['library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl', 'glsl'],
-    ['library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader', 'gdshader'],
-    ['library/sdk/godot/adapters/v4/shaders/ashfox_world_scatter.gdshader', 'gdshader'],
-    ['library/sdk/godot/adapters/v4/shaders/ashfox_world_foliage.gdshader', 'gdshader'],
-    ['library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader', 'gdshader'],
-    ['library/sdk/godot/adapters/v4/shaders/ashfox_crowd_skin.gdshader', 'gdshader'],
-    ['library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader', 'hlsl'],
-    ['library/sdk/unity/adapters/v6/shaders/AshfoxWorldFoliageMask.shader', 'hlsl'],
-    ['library/sdk/unity/adapters/v6/shaders/AshfoxWorldLeafBlock.shader', 'hlsl'],
-    ['library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader', 'hlsl'],
-    ['library/sdk/unity/adapters/v6/shaders/AshfoxCrowdSkin.shader', 'hlsl'],
+    ['packages/library/sdk/three/adapters/v185/shaders/worldAerial.glsl', 'glsl'],
+    ['packages/library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl', 'glsl'],
+    ['packages/library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader', 'gdshader'],
+    ['packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_scatter.gdshader', 'gdshader'],
+    ['packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_foliage.gdshader', 'gdshader'],
+    ['packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader', 'gdshader'],
+    ['packages/library/sdk/godot/adapters/v4/shaders/ashfox_crowd_skin.gdshader', 'gdshader'],
+    ['packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader', 'hlsl'],
+    ['packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldFoliageMask.shader', 'hlsl'],
+    ['packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldLeafBlock.shader', 'hlsl'],
+    ['packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader', 'hlsl'],
+    ['packages/library/sdk/unity/adapters/v6/shaders/AshfoxCrowdSkin.shader', 'hlsl'],
   ] as const;
 
   for (const [rel, dialect] of WET_SHADERS) {

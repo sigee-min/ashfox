@@ -12,10 +12,10 @@ const { commitConventionViolations } = require('./commitConvention');
 
 const readCommitPolicy = (repoRoot) => {
   const raw = JSON.parse(
-    fs.readFileSync(path.join(repoRoot, 'config/development-manifest.json'), 'utf8'),
+    fs.readFileSync(path.join(repoRoot, 'scripts/config/development-manifest.json'), 'utf8'),
   );
   if (!raw?.workflow?.commits) {
-    throw new Error('config/development-manifest.json is missing workflow.commits');
+    throw new Error('scripts/config/development-manifest.json is missing workflow.commits');
   }
   return raw.workflow.commits;
 };

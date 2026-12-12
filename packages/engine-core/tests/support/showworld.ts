@@ -20,8 +20,8 @@ const loadSources = (): ReadonlyMap<string, { path: string; source: string }> =>
       files.set(logical, { path: logical, source });
     }
   };
-  walk(path.join(REPO_ROOT, 'showcase/assets'), (rel) => `assets/${rel}`);
-  walk(path.join(REPO_ROOT, 'library/std'), (rel) =>
+  walk(path.join(REPO_ROOT, 'docs/showcase/assets'), (rel) => `assets/${rel}`);
+  walk(path.join(REPO_ROOT, 'packages/library/std'), (rel) =>
     virtualLibraryLogicalPath(`std/${rel.replace(/\.ashfox$/, '')}`),
   );
   return files;
@@ -30,8 +30,9 @@ const loadSources = (): ReadonlyMap<string, { path: string; source: string }> =>
 let sources: ReturnType<typeof loadSources> | undefined;
 
 const showcasePackages = () =>
-  readDirectoryWorkspace(fs.readFileSync(path.join(REPO_ROOT, 'showcase/.ashfoxworkspace'), 'utf8'))
-    .packages;
+  readDirectoryWorkspace(
+    fs.readFileSync(path.join(REPO_ROOT, 'docs/showcase/.ashfoxworkspace'), 'utf8'),
+  ).packages;
 
 /** Compiles a showcase world with its real buildings and compiled prop models. */
 export const compileShowcaseWorld = (id: string): WorldProduct => {
@@ -44,7 +45,7 @@ export const compileShowcaseWorld = (id: string): WorldProduct => {
   return { ...world, models: testPropModels() };
 };
 
-/** Compiles a showcase structure (relative to `showcase/assets/structures/`) with its module imports. */
+/** Compiles a showcase structure (relative to `docs/showcase/assets/structures/`) with its module imports. */
 export const compileShowcaseStructure = (relPath: string) => {
   sources ??= loadSources();
   return compileDirectoryStructure(

@@ -247,8 +247,8 @@ const testArchitecturalMillworkAndProps = (): void => {
 
 const testShowcaseMastercraftFloor = (): void => {
   const root = path.resolve(__dirname, '../../../..');
-  const units = loadAshfoxDir(path.join(root, 'library/std'), 'std');
-  for (const [k, v] of loadAshfoxDir(path.join(root, 'showcase/assets'), 'assets')) units.set(k, v);
+  const units = loadAshfoxDir(path.join(root, 'packages/library/std'), 'std');
+  for (const [k, v] of loadAshfoxDir(path.join(root, 'docs/showcase/assets'), 'assets')) units.set(k, v);
   const files = showcaseEntryNames('structures').map((name) => name + '.ashfox');
   let [sum, scored] = [0, 0];
   for (const f of files) {

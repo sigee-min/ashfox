@@ -208,7 +208,7 @@ const checkPublicationFailure = (
 const checkCombinedCounts = async (temp: string): Promise<void> => {
   const source = path.join(temp, 'seed_pouch.ashfox');
   fs.copyFileSync(
-    path.resolve(__dirname, '../../../../showcase/assets/sprites/seed_pouch.ashfox'),
+    path.resolve(__dirname, '../../../../docs/showcase/assets/sprites/seed_pouch.ashfox'),
     source,
   );
   const snapshot = readSnapshot(source);

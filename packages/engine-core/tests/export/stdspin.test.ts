@@ -24,7 +24,7 @@ const loadStd = (dir: string, rel = '', out = new Map<string, string>()): Map<st
   }
   return out;
 };
-const virtualLibs = loadStd(path.join(repoRoot, 'library/std'));
+const virtualLibs = loadStd(path.join(repoRoot, 'packages/library/std'));
 
 const modelSource = (name: string, rig: string, motion: string, root: string): string =>
   `ashfox 1

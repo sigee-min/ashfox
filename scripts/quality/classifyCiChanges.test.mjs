@@ -9,10 +9,8 @@ import {
   detectCiChanges,
   formatGithubOutput,
 } from './classifyCiChanges.mjs';
-
 const require = createRequire(import.meta.url);
 const { GROUPS } = require('./runParallelChecks.js');
-
 // Non-PR events always run full verification.
 assert.deepEqual(classifyChangedFiles(['README.md'], { eventName: 'push' }), ALL_CI_FLAGS);
 assert.deepEqual(classifyChangedFiles(['docs/index.md'], { eventName: 'schedule' }), ALL_CI_FLAGS);
@@ -32,7 +30,7 @@ for (const file of [
   '.github/actions/setup-workspace/action.yml',
   'packages/internal-contracts/src/index.js',
   'scripts/shared/index.js',
-  'config/eslint.config.js',
+  'scripts/config/eslint.config.js',
   'scripts/quality/unknownNewGate.js',
   '.github/CONTRIBUTING.md',
   '.github/PULL_REQUEST_TEMPLATE.md',
@@ -81,7 +79,7 @@ for (const file of ['apps/site/scripts/build.mjs', 'scripts/landing/viewer.js'])
     file,
   );
 }
-for (const file of ['assets/brand/logo.svg', 'scripts/public/build.js']) {
+for (const file of ['apps/site/assets/brand/logo.svg', 'scripts/public/build.js']) {
   assert.deepEqual(classifyChangedFiles([file]), withFlags({ site: true }), file);
 }
 
@@ -95,7 +93,7 @@ assert.deepEqual(classifyChangedFiles(['packages/render-core/src/worldRender.ts'
 // Sound-specific engine/library/audio changes trigger sound, engine, cli, products, and site.
 for (const file of [
   'packages/audio-core/src/index.ts',
-  'library/std/sound/hit.ashfox',
+  'packages/library/std/sound/hit.ashfox',
   'packages/engine-core/src/compiler/directory/sound.ts',
   'packages/engine-core/src/project/sound/read.ts',
 ]) {
@@ -114,11 +112,11 @@ for (const file of [
   );
 }
 
-// Showcase sound changes also trigger docs and viewer (part of showcase/).
-assert.deepEqual(classifyChangedFiles(['showcase/assets/sounds/storm.ashfox']), ALL_CI_FLAGS);
+// Showcase sound changes also trigger docs and viewer (part of docs/showcase/).
+assert.deepEqual(classifyChangedFiles(['docs/showcase/assets/sounds/storm.ashfox']), ALL_CI_FLAGS);
 
 // Showcase changes trigger docs as well because showcase.zip is built by scripts/docs/build.js.
-assert.deepEqual(classifyChangedFiles(['showcase/models/goblin.ashfox']), {
+assert.deepEqual(classifyChangedFiles(['docs/showcase/models/goblin.ashfox']), {
   ...EMPTY_CI_FLAGS,
   engine: true,
   cli: true,
@@ -145,7 +143,7 @@ for (const file of [
   'packages/render-core/src/worldRender.ts',
   'packages/asset-build/src/node/build.ts',
   'packages/audio-core/src/index.ts',
-  'library/sdk/three/v185/worldLife.ts',
+  'packages/library/sdk/three/v185/worldLife.ts',
   'apps/cli/src/main.ts',
   'scripts/release/stable.js',
   'docs/guides/workspace.md',
@@ -275,8 +273,8 @@ assert.deepEqual(classifyChangedFiles(['.github/workflows/pr-preview.yml']), ALL
 for (const file of [
   'packages/render-core/src/worldRender.ts',
   'packages/engine-core/src/compiler/world/compile.ts',
-  'library/std/core/look/presets.ashfox',
-  'showcase/assets/worlds/metro_crossing.ashfox',
+  'packages/library/std/core/look/presets.ashfox',
+  'docs/showcase/assets/worlds/metro_crossing.ashfox',
   'packages/asset-build/src/index.ts',
   'apps/cli/src/observe/operations.ts',
   'packages\\render-core\\src\\worldRender.ts',
@@ -286,13 +284,13 @@ for (const file of [
 
 for (const file of [
   'packages/audio-core/src/index.ts',
-  'library/std/sound/hit.ashfox',
+  'packages/library/std/sound/hit.ashfox',
   'packages/engine-core/src/compiler/directory/sound.ts',
   'packages/engine-core/src/project/sound/read.ts',
-  'showcase/assets/sounds/storm.ashfox',
+  'docs/showcase/assets/sounds/storm.ashfox',
   'docs/guides/observe.md',
   'README.md',
-  'config/development-manifest.json',
+  'scripts/config/development-manifest.json',
   'scripts/preview/prPreviewGate.mjs',
   'apps/site/src/landing.js',
   'apps/cli/src/main.ts',
@@ -308,15 +306,18 @@ assert.deepEqual(classifyPreviewScope(null), { visual: false });
 assert.deepEqual(classifyPreviewScope([]), { visual: false });
 assert.deepEqual(
   classifyPreviewScope([
-    'showcase/assets/sounds/storm.ashfox',
+    'docs/showcase/assets/sounds/storm.ashfox',
     'package.json',
-    'library/sdk/spec/look.ts',
+    'packages/library/sdk/spec/look.ts',
   ]),
   { visual: true },
 );
 
 // Phase 1 input-owner table: timings-only diff sets no track and selects no file/track tasks.
-for (const file of ['config/ci-test-timings.json', 'config/ci-test-volatile.json']) {
+for (const file of [
+  'scripts/config/ci-test-timings.json',
+  'scripts/config/ci-test-volatile.json',
+]) {
   const result = classifyStaticTasks([file]);
   assert.deepEqual(result.flags, EMPTY_CI_FLAGS, `${file} sets no track`);
   assert.deepEqual(result.staticTasks, ['commit', 'pr-check'], `${file} selects PR metadata only`);
@@ -326,7 +327,7 @@ for (const file of ['config/ci-test-timings.json', 'config/ci-test-volatile.json
 // Engine src + timings file gives exact engine closure without quality self-tests or sound/release.
 const engineWithTimings = classifyStaticTasks([
   'packages/engine-core/src/compiler/world/compile.ts',
-  'config/ci-test-timings.json',
+  'scripts/config/ci-test-timings.json',
 ]);
 assert.deepEqual(engineWithTimings.flags, ENGINE_FULL);
 assert.equal(engineWithTimings.prettierAll, false);
@@ -373,7 +374,7 @@ for (const fixture of [
 }
 
 // Scoped non-source config and quality gate owners.
-const manifestEdit = classifyStaticTasks(['config/development-manifest.json']);
+const manifestEdit = classifyStaticTasks(['scripts/config/development-manifest.json']);
 assert.deepEqual(manifestEdit.flags, EMPTY_CI_FLAGS);
 assert.equal(manifestEdit.prettierAll, true);
 hasAll(
@@ -381,7 +382,7 @@ hasAll(
   'architecture architecture:test manifest manifest:test check check:test scriptArch scriptArch:test deadcode deadcode:test prettier',
   'manifest edit',
 );
-const schemaEdit = classifyStaticTasks(['config/development-manifest.schema.json']);
+const schemaEdit = classifyStaticTasks(['scripts/config/development-manifest.schema.json']);
 assert.deepEqual(schemaEdit.flags, EMPTY_CI_FLAGS);
 assert.equal(schemaEdit.prettierAll, false);
 hasAll(schemaEdit, 'manifest architecture check deadcode scriptArch', 'manifest schema');
@@ -400,13 +401,17 @@ const landingScript = classifyStaticTasks(['scripts/landing/viewer.js']);
 assert.equal(landingScript.flags.site, true);
 hasAll(landingScript, 'architecture deadcode zeroLegacy', 'landing script');
 hasAll(classifyStaticTasks(['scripts/docs/build.js']), 'architecture deadcode', 'docs script');
-hasAll(classifyStaticTasks(['showcase/models/goblin.ashfox']), 'architecture', 'showcase asset');
 hasAll(
-  classifyStaticTasks(['library/sdk/three/v185/worldLife.ts']),
+  classifyStaticTasks(['docs/showcase/models/goblin.ashfox']),
+  'architecture',
+  'showcase asset',
+);
+hasAll(
+  classifyStaticTasks(['packages/library/sdk/three/v185/worldLife.ts']),
   'check architecture deadcode zeroLegacy',
   'three sdk source',
 );
-const skillOnly = classifyStaticTasks(['skills/ashfox/SKILL.md']);
+const skillOnly = classifyStaticTasks(['docs/skills/ashfox/SKILL.md']);
 assert.equal(skillOnly.flags.docs, false);
 hasAll(skillOnly, 'doctest doctest:test zeroLegacy test:skill', 'skill-only');
 
@@ -439,21 +444,21 @@ const plannerOnly = classifyStaticTasks(['scripts/quality/ciShardPlan.mjs']);
 assert.deepEqual(plannerOnly.flags, EMPTY_CI_FLAGS);
 hasAll(plannerOnly, 'ciShardPlan:test ciWorkflow:test', 'shard planner');
 
-const prettierCfg = classifyStaticTasks(['config/prettier.config.js']);
+const prettierCfg = classifyStaticTasks(['scripts/config/prettier.config.js']);
 assert.deepEqual(prettierCfg.flags, EMPTY_CI_FLAGS);
 assert.equal(prettierCfg.prettierAll, true);
 assert.ok(
   prettierCfg.staticTasks.includes('prettier') && !prettierCfg.staticTasks.includes('tsc:main'),
 );
 
-const testsTsconfig = classifyStaticTasks(['config/tsconfig.tests.json']);
+const testsTsconfig = classifyStaticTasks(['scripts/config/tsconfig.tests.json']);
 assert.deepEqual(testsTsconfig.flags, EMPTY_CI_FLAGS);
 assert.ok(
   testsTsconfig.staticTasks.includes('tsc:tests') &&
     !testsTsconfig.staticTasks.includes('tsc:main'),
 );
 
-const deadcodeTsconfig = classifyStaticTasks(['config/tsconfig.deadcode.json']);
+const deadcodeTsconfig = classifyStaticTasks(['scripts/config/tsconfig.deadcode.json']);
 assert.deepEqual(deadcodeTsconfig.flags, EMPTY_CI_FLAGS);
 assert.ok(
   deadcodeTsconfig.staticTasks.includes('deadcode') &&

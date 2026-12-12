@@ -105,7 +105,7 @@ export { vfxFlipbookFrameTime } from '../vfx/flipbook';
 export { auditVfx } from '../vfx/audit';
 export { evalScalarLifeCurve } from '../vfx/particleGeo';
 export { resolveVfxBlendMode } from '../vfx/blendRuntime';
-export { VFX_RUNTIME_BLEND, type VfxRuntimeBlend } from '../../../../library/sdk/spec/vfx';
+export { VFX_RUNTIME_BLEND, type VfxRuntimeBlend } from '../../../../packages/library/sdk/spec/vfx';
 export { vfxClipSpans, vfxParticleLifeAt, type VfxParticleClip } from '../vfx/particleLife';
 export { emitVfxGlb } from '../export/targets/gltf/vfx/vfxGltf';
 export { emitVfxRuntimeSpec } from '../vfx/specEmit';

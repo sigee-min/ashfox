@@ -22,7 +22,7 @@ const writeWorkspace = (dir: string): string => {
     const destination = path.join(dir, file);
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     const source = fs.readFileSync(
-      path.join(root, 'showcase/assets/sprites', entry + '.ashfox'),
+      path.join(root, 'docs/showcase/assets/sprites', entry + '.ashfox'),
       'utf8',
     );
     fs.writeFileSync(
@@ -173,7 +173,7 @@ const main = async (): Promise<void> => {
     assertParses([]);
 
     // An edited module invalidates the selected closure without reparsing its importers.
-    const modulePath = 'library/std/sprite/tile/stone.ashfox';
+    const modulePath = 'packages/library/std/sprite/tile/stone.ashfox';
     const moduleFile = path.join(directory, modulePath);
     const module = readSnapshot(config).files.find((file) => file.path === modulePath);
     assert.ok(module);

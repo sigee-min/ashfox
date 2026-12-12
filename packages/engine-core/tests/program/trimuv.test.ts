@@ -24,7 +24,7 @@ import type { StructureGrid, StructureLightingField } from '../../src/compiler/s
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
 const loadStdLibs = (
-  dir = path.join(REPO_ROOT, 'library/std'),
+  dir = path.join(REPO_ROOT, 'packages/library/std'),
   rel = '',
   out = new Map<string, string>(),
 ): Map<string, string> => {
@@ -33,7 +33,7 @@ const loadStdLibs = (
     const full = path.join(dir, e.name);
     if (e.isDirectory()) loadStdLibs(full, next, out);
     else if (e.isFile() && e.name.endsWith('.ashfox')) {
-      const spec = virtualLibrarySpecifierFromPath(`library/std/${next}`);
+      const spec = virtualLibrarySpecifierFromPath(`packages/library/std/${next}`);
       if (spec) out.set(spec, fs.readFileSync(full, 'utf8'));
     }
   }

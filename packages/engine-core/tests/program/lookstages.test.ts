@@ -1,16 +1,19 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { AMBIENT_STAGE_BITS } from '../../../../library/sdk/spec/ambient';
-import { LOOK_ANCHOR_STAGES, type LookAnchorStage } from '../../../../library/sdk/spec/look';
-import { readResolvedLook } from '../../../../library/sdk/spec/lookWire';
-import { isWorldTimeStage } from '../../../../library/sdk/spec/timeStages';
+import { AMBIENT_STAGE_BITS } from '../../../../packages/library/sdk/spec/ambient';
+import {
+  LOOK_ANCHOR_STAGES,
+  type LookAnchorStage,
+} from '../../../../packages/library/sdk/spec/look';
+import { readResolvedLook } from '../../../../packages/library/sdk/spec/lookWire';
+import { isWorldTimeStage } from '../../../../packages/library/sdk/spec/timeStages';
 import {
   WORLD_MANIFEST_SCHEMA_VERSION,
   WORLD_TIME_STAGES,
   readWorldManifest,
   type WorldTimeStage,
-} from '../../../../library/sdk/spec/worldManifest';
+} from '../../../../packages/library/sdk/spec/worldManifest';
 import { deriveTimeStages } from '../../src/compiler/world/atmoLook';
 import { WORLD_LOOK_STD_MODULE, virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { parseWorldSource } from '../../src/project/world';
@@ -28,7 +31,12 @@ world prism {
 );
 const source = fs
   .readFileSync(
-    path.resolve(__dirname, '../../../..', virtualLibraryLogicalPath(WORLD_LOOK_STD_MODULE)),
+    path.resolve(
+      __dirname,
+      '../../../..',
+      'packages',
+      virtualLibraryLogicalPath(WORLD_LOOK_STD_MODULE),
+    ),
     'utf8',
   )
   .replace('export design SunlitVoxel', 'export design PrismVeil');

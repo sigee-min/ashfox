@@ -1,7 +1,7 @@
 import { district } from '../support/district';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { injectAshfoxTerrainArrayShader } from '../../../../library/sdk/three/adapters/v185';
+import { injectAshfoxTerrainArrayShader } from '../../../../packages/library/sdk/three/adapters/v185';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { gridWorldCoord } from '../../src/compiler/world/noise';
 import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';

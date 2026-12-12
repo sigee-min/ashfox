@@ -229,11 +229,11 @@ const BASELINE_ROOM_METRICS: Readonly<Record<string, readonly number[]>> = {
 
 const testShowcaseInvarianceAndHeadroomGate = (): void => {
   const root = path.resolve(__dirname, '../../../..');
-  const stdUnits = loadAshfoxDir(path.join(root, 'library/std'), 'std');
-  const assetUnits = loadAshfoxDir(path.join(root, 'showcase/assets'), 'assets');
+  const stdUnits = loadAshfoxDir(path.join(root, 'packages/library/std'), 'std');
+  const assetUnits = loadAshfoxDir(path.join(root, 'docs/showcase/assets'), 'assets');
   const baseUnits = new Map<string, StructureSourceUnit>([...stdUnits, ...assetUnits]);
 
-  const structDir = path.join(root, 'showcase/assets/structures');
+  const structDir = path.join(root, 'docs/showcase/assets/structures');
   const files = showcaseEntryNames('structures').map((name) => name + '.ashfox');
   const digest = (interiors: unknown): string =>
     crypto
