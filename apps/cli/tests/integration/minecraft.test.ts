@@ -64,15 +64,19 @@ interface WorkspacePackage {
   readonly root: string;
   readonly manifest: {
     entries: ManifestItem[];
-    modules: ManifestItem[];
+    modules: { readonly subpath: string; readonly path: string }[];
     dependencies: { readonly name: string }[];
   };
 }
 // Compile only the entries this test exercises instead of the whole showcase.
-const KEEP: Readonly<Record<string, readonly string[]>> = {
-  models: ['rune_bricks', 'griffin_boss', 'bedrock_actor'],
-  sprites: ['iron_sword'],
-  griffin_plumage: [],
+interface Selection {
+  readonly entries: readonly string[];
+  readonly modules: readonly string[];
+}
+const KEEP: Readonly<Record<string, Selection>> = {
+  models: { entries: ['rune_bricks', 'griffin_boss', 'bedrock_actor'], modules: [] },
+  sprites: { entries: ['iron_sword'], modules: [] },
+  griffin_plumage: { entries: [], modules: ['./plumage'] },
 };
 const trimWorkspace = (config: { packages: WorkspacePackage[]; include: string[] }) => {
   config.packages = config.packages.filter((pkg) => Object.hasOwn(KEEP, pkg.name));
@@ -82,7 +86,9 @@ const trimWorkspace = (config: { packages: WorkspacePackage[]; include: string[]
     if (pkg.name === 'models' && !manifest.entries.some((e) => e.name === 'rune_bricks')) {
       manifest.entries.push({ name: 'rune_bricks', path: 'rune_bricks.ashfox' });
     }
-    manifest.entries = manifest.entries.filter((entry) => KEEP[pkg.name]!.includes(entry.name));
+    const keep = KEEP[pkg.name]!;
+    manifest.entries = manifest.entries.filter((entry) => keep.entries.includes(entry.name));
+    manifest.modules = manifest.modules.filter((item) => keep.modules.includes(item.subpath));
     manifest.dependencies = manifest.dependencies.filter((dep) => Object.hasOwn(KEEP, dep.name));
     for (const item of [...manifest.entries, ...manifest.modules]) {
       config.include.push(`${pkg.root}/${item.path}`);
