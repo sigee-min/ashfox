@@ -313,6 +313,34 @@ assert.deepEqual(empty.palette, [{ Name: 'minecraft:oak_log', Properties: { axis
 assert.deepEqual(empty.blocks, []);
 const badCrc = valid.slice().map((byte, i) => (i === valid.length - 8 ? byte ^ 1 : byte));
 const repeated = [...vector('pos', 0, 0, 0), ...field(3, 'state', ...int(0)), 0];
+const pair = list('blocks', 10, 2, ...repeated, ...repeated);
+const one = vector('size', 1, 1, 1);
+const outside = [...vector('pos', 2, 0, 0), ...field(3, 'state', ...int(0)), 0];
+const invalidFirst = list('blocks', 10, 2, ...outside, ...repeated);
+const assertEarlyFailure = (bytes: Uint8Array, reason: RegExp) => {
+  const push = Array.prototype.push;
+  let materialized = 0;
+  try {
+    Array.prototype.push = function (...items: unknown[]) {
+      for (const item of items)
+        if (item && typeof item === 'object' && 'pos' in item && 'state' in item) materialized++;
+      return push.apply(this, items);
+    };
+    assert.throws(() => decodeStructureNbt(bytes), reason);
+  } finally {
+    Array.prototype.push = push;
+  }
+  assert.equal(materialized, 0);
+};
+for (const reversed of [false, true]) {
+  const wire = (dimensions: number[], records: number[]) =>
+    root(version, palette, ...(reversed ? [records, dimensions] : [dimensions, records]));
+  assertEarlyFailure(wire(one, pair), /grid size/);
+  assertEarlyFailure(wire(size, invalidFirst), /block position/);
+  assert.deepEqual(decodeStructureNbt(wire(size, blocks(1, 0))).blocks, [
+    { pos: [1, 0, 0], state: 0 },
+  ]);
+}
 const deep = Array.from({ length: 1024 }, () => field(10, 'nested')).flat();
 for (const malformed of [
   root(),
