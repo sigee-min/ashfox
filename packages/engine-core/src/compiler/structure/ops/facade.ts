@@ -15,11 +15,13 @@ import {
 } from './massing';
 import { classifyFootprintCell, isFootprintCorner, octagonWallRange } from './octagon';
 
+import { createOpeningPlan, type WallCells } from './openingPlan';
+
 interface FacadeEvalContext {
   readonly ownerPath: string;
   readonly room: StructureRoomMeta;
   readonly wall: CardinalFacing;
-  readonly wallOpenings: StructureOpeningMeta[];
+  readonly cells: WallCells;
   readonly put: (x: number, y: number, z: number, state: string, assetAlias: string | null) => void;
   readonly carve: (x: number, y: number, z: number) => void;
   readonly resolve: (
@@ -127,17 +129,6 @@ const checkOpeningBounds = (
     ...(spec.hinge ? { hinge: spec.hinge } : {}),
     ...(spec.stainedGlassColor ? { stainedGlassColor: spec.stainedGlassColor } : {}),
   };
-  for (const prev of ctx.wallOpenings) {
-    const hit =
-      meta.from[0] <= prev.to[0] &&
-      meta.to[0] >= prev.from[0] &&
-      meta.from[1] <= prev.to[1] &&
-      meta.to[1] >= prev.from[1] &&
-      meta.from[2] <= prev.to[2] &&
-      meta.to[2] >= prev.from[2];
-    if (hit)
-      ctx.fail('structure.opening-overlap', `Overlapping openings on ${ctx.room.name}.${ctx.wall}`);
-  }
   return meta;
 };
 
@@ -312,18 +303,28 @@ const emitSingleOpening = (
 export const applyFacadeTarget = (
   ctx: FacadeEvalContext,
   openings: readonly FacadeOpeningSpec[],
-): void => {
+): readonly StructureOpeningMeta[] => {
   const frame = buildWallFrame(ctx.room, ctx.wall);
-  for (const spec of openings) {
+  const plan = createOpeningPlan(ctx);
+  const expanded = openings.flatMap((spec) => {
     const y0 = frame.minY + (spec.yOffset ?? (spec.kind === 'window' ? 1 : 0));
-    for (const u0 of resolveUOffsets(ctx, frame, spec)) {
-      const meta = checkOpeningBounds(ctx, frame, u0, y0, spec);
-      const bayGlazingFootprint = emitSingleOpening(ctx, frame, u0, y0, spec);
-      ctx.wallOpenings.push(
-        bayGlazingFootprint.length > 0 ? { ...meta, bayGlazingFootprint } : meta,
-      );
-    }
-  }
+    return resolveUOffsets(ctx, frame, spec).map((u0) => ({
+      spec,
+      u0,
+      y0,
+      meta: checkOpeningBounds(ctx, frame, u0, y0, spec),
+    }));
+  });
+  expanded.sort((a, b) => a.u0 - b.u0 || a.y0 - b.y0);
+  for (const { meta } of expanded) plan.reserve(meta);
+  const result = expanded.map(({ meta, spec, u0, y0 }) => {
+    const { put, carve, finish } = plan.stage(meta);
+    const bayGlazingFootprint = emitSingleOpening({ ...ctx, put, carve }, frame, u0, y0, spec);
+    finish();
+    return bayGlazingFootprint.length > 0 ? { ...meta, bayGlazingFootprint } : meta;
+  });
+  plan.commit();
+  return result;
 };
 
 interface RoomShellSpec {
