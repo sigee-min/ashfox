@@ -164,6 +164,8 @@ into `gltf.animations[i].extras.ashfoxCues`. Bedrock and GeckoLib exports lower
 `sound` and `vfx` cues to `sound_effects` and `particle_effects`; `event` cues
 and cue anchors they cannot carry are reported as export adaptations.
 
+Within a motion, put all `at` entries for a slot in one `expression` block. A second block for the same slot fails compilation even when the time ranges are disjoint.
+
 Authored `step` transitions hold the preceding value until the exact next key
 time, even if it lies between the regular bake samples. Antiphase mirrors use
 the same key timing on each side of their wrap. Hitstop freezes the authored

@@ -45,7 +45,11 @@ const wsCfg = JSON.stringify({
 const compileOne = (source: string) =>
   compileDirectoryWorkspace(wsCfg, [{ path: 'assets/models/main.ashfox', source }]);
 
-const makeModelSource = (slotBlock: string, forward = 'north'): string => `ashfox 1
+const makeModelSource = (
+  slotBlock: string,
+  forward = 'north',
+  schedules = 'expression face { at 0s = neutral; at 1.0s..1.2s = blink; at 1.4s..1.8s = screech; }',
+): string => `ashfox 1
 model main {
   rig contract R {
     handedness = right;
@@ -92,7 +96,7 @@ model main {
   motion idle for R {
     duration = 2.0s; fps = 24; loop = loop; rest_relative = true;
     track head.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 1s = (0deg, 8deg, 0deg) linear; key 2s = (0deg, 0deg, 0deg) linear; }
-    expression face { at 0s = neutral; at 1.0s..1.2s = blink; at 1.4s..1.8s = screech; }
+    ${schedules}
   }
   settings { density = 16; forward = ${forward}; profile = creature; }
   skeleton = S;
@@ -100,7 +104,46 @@ model main {
   use Body as b { skeleton = R; skin = coat; }
 }`;
 
+function checkExpressionSchedules() {
+  const slot = (name: string, y: number) => `expression_slot ${name} {
+    origin = (3u, ${y}u, -3.5u); size = (6u, 2u);
+    u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u);
+    neutral = skin.eye_n; blink = skin.eye_b; screech = skin.eye_s;
+  }`;
+  const first = 'expression face { at 0s..0.5s = blink; }';
+  const second = 'expression eyes { at 1s..2s = blink; }';
+  const geometry = slot('face', 11) + slot('eyes', 14);
+  const source = makeModelSource(geometry, 'north', `${first}\n    ${second}`);
+  const duplicate = source.replace('expression eyes', 'expression face');
+  const failed = compileOne(duplicate);
+  assert.equal(failed.ok, false);
+  const error = failed.diagnostics.find((d) => d.code === 'asset.duplicate-expression-schedule');
+  assert.ok(error, JSON.stringify(failed.diagnostics));
+  assert.equal(error.location?.span?.start.offset, duplicate.lastIndexOf('expression face'));
+
+  const result = compileOne(source);
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+  const product = result.products[0]!;
+  assert.equal(product.kind, 'model');
+  const channels = Object.values(Object.values(product.model.animations)[0]!.channels);
+  const blinkKeys = (name: string) =>
+    channels
+      .find((c) => c.targetNodeId === `b/root/head/${name}/blink`)
+      ?.keys.map((key) => [key.timeSeconds, key.value[0]]);
+  assert.deepEqual(blinkKeys('face'), [
+    [0, 1],
+    [0.5, 0],
+    [2, 0],
+  ]);
+  assert.deepEqual(blinkKeys('eyes'), [
+    [0, 0],
+    [1, 1],
+    [2, 0],
+  ]);
+}
+
 async function main() {
+  checkExpressionSchedules();
   // 1. Default / explicit front placement keeps exact single-plane behavior.
   const frontRes = compileOne(
     makeModelSource(`expression_slot face {
