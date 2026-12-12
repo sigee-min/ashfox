@@ -82,10 +82,10 @@ assert.throws(
   /3x contention/,
 );
 
-// Four workers can overlap a 100 s cold file (360 s under contention)
-// with twelve later 80 s files. The bound is 265 s average + 60 s tail
-// + 65 s extra average work, leaving 630 s for serial work.
-const pooled = (serial) =>
+// Two heavy slots share a 100 s cold file and twelve later 80 s files.
+// The bound is 530 s average + 40 s tail + 130 s extra average work,
+// leaving 320 s for serial work. Light work can fill the other slots.
+const pooled = (serial, backfill = []) =>
   packTestJobs(
     [
       { kind: 'engine', id: 'first', rank: 100000, cost: 25000 },
@@ -96,14 +96,23 @@ const pooled = (serial) =>
         cost: 20000,
         observed: true,
       })),
+      ...backfill,
       { kind: 'capture', id: 'serial', cost: serial, observed: true },
     ],
     flags,
     new Set(),
     { testJobs: 1, runnerCpus: 4 },
   );
-assert.doesNotThrow(() => pooled(630000));
-assert.throws(() => pooled(630001), /needs 1020001 ms/);
+const backfill = Array.from({ length: 30 }, (_, i) => ({
+  kind: 'engine',
+  id: 'light-' + i,
+  rank: 30000,
+  cost: 7500,
+  observed: true,
+}));
+assert.doesNotThrow(() => pooled(320000));
+assert.doesNotThrow(() => pooled(320000, backfill));
+assert.throws(() => pooled(320001), /needs 1020001 ms/);
 
 const manifest = unitTimings.readTimingManifest();
 const units = buildTestUnits(

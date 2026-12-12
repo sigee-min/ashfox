@@ -1,3 +1,4 @@
+import packing from '../tests/packing.js';
 import unitTimings from '../tests/unitTimings.js';
 import { jobBlocks } from './ciWorkflow.mjs';
 
@@ -59,34 +60,49 @@ const serialReserve = (items) =>
       .map((unit) => coldExtra(unit, unit.cost)),
   );
 
-// The runner dispatches longest first by raw timing. A file starts no later
-// than the average work of all earlier files. Count ties as earlier, then
-// subtract the work guaranteed to follow it from its possible overhang.
-const poolOverhead = (items, kind, cpus) => {
-  const pooled = items.filter((unit) => unit.kind === kind && !unit.exclusive);
+// Bound completion by average earlier work plus the file itself. Before a
+// heavy start all heavy slots are occupied. Before a light start every worker
+// is busy, and all heavy work can conservatively count as earlier.
+const laneBound = (units, slots, cpus, earlier = 0, earlierExtra = 0) => {
   const byRank = new Map();
-  let averageExtra = 0;
-  for (const unit of pooled) {
+  let extra = earlierExtra;
+  for (const unit of units) {
     const rank = unit.rank ?? 0;
     const group = byRank.get(rank) ?? { longest: 0, cold: 0, sum: 0 };
-    group.longest = Math.max(group.longest, unit.cost);
-    const extra = coldExtra(unit, unit.cost * cpus);
-    averageExtra = Math.max(averageExtra, extra / cpus);
-    group.cold = Math.max(group.cold, (cpus - 1) * unit.cost + extra);
-    group.sum += unit.cost;
+    const ms = unit.cost * cpus;
+    const delay = coldExtra(unit, ms);
+    extra = Math.max(extra, delay);
+    const overhang = (ms * (slots - 1)) / slots;
+    group.longest = Math.max(group.longest, overhang);
+    group.cold = Math.max(group.cold, overhang + delay);
+    group.sum += ms;
     byRank.set(rank, group);
   }
-  let later = 0;
-  let tail = 0;
-  let coldTail = 0;
-  for (const [, group] of [...byRank].sort(([a], [b]) => a - b)) {
-    tail = Math.max(tail, (cpus - 1) * group.longest - later);
-    coldTail = Math.max(coldTail, group.cold - later);
-    later += group.sum;
+  let wall = 0;
+  let cold = 0;
+  let sum = earlier;
+  for (const [, group] of [...byRank].sort(([a], [b]) => b - a)) {
+    sum += group.sum;
+    wall = Math.max(wall, sum / slots + group.longest);
+    cold = Math.max(cold, sum / slots + group.cold);
   }
-  // A cold file either finishes last or delays a later start by at most
-  // its extra work divided by the worker count in the average-start bound.
-  return { tail, reserve: Math.max(averageExtra, coldTail - tail) };
+  return { wall, cold: Math.max(cold, wall + extra / slots), sum, extra };
+};
+
+const poolOverhead = (items, kind, cpus) => {
+  const heavy = [];
+  const light = [];
+  for (const unit of items) {
+    if (unit.kind !== kind || unit.exclusive) continue;
+    (packing.isHeavy(unit.id, unit.rank ?? 0) ? heavy : light).push(unit);
+  }
+  const capped = laneBound(heavy, packing.heavySlots(cpus), cpus);
+  const shared = laneBound(light, cpus, cpus, capped.sum, capped.extra);
+  const wall = Math.max(capped.wall, shared.wall);
+  return {
+    tail: wall - shared.sum / cpus,
+    reserve: Math.max(capped.cold, shared.cold) - wall,
+  };
 };
 
 // Placement and the final guard must use the same worker tail, delivery

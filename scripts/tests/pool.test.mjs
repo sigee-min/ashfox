@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
+import packing from './packing.js';
 import pool from './pool.js';
 import timing from './unitTimings.js';
 import path from 'node:path';
@@ -52,9 +53,38 @@ const run = async (mode, tests = [fast]) => {
   return recorded;
 };
 
+const exercisePacking = () => {
+  const weights = { a: 40000, b: 70000, c: 60000, d: 40000, x: 1, y: 39999, z: 200 };
+  const files = Object.keys(weights);
+  const queue = packing.workQueue(
+    files,
+    4,
+    (file) => weights[file],
+    (file) => file,
+  );
+  const first = Array.from({ length: 4 }, () => queue.take());
+  assert.deepEqual(first, ['b', 'c', 'y', 'z']);
+  assert.equal(queue.take('b'), 'a');
+  assert.equal(queue.take('y'), 'x');
+  assert.equal(queue.take('x'), undefined);
+  assert.equal(queue.take('c'), 'd');
+  assert.equal(queue.take('a'), undefined);
+  assert.equal(queue.take('d'), undefined);
+  const serial = packing.workQueue(
+    files,
+    1,
+    (file) => weights[file],
+    (file) => file,
+  );
+  const order = [];
+  while (order.length < files.length) order.push(serial.take(order.at(-1)));
+  assert.deepEqual(order, ['b', 'c', 'a', 'd', 'y', 'z', 'x']);
+};
+
 if (process.send) {
   await worker(process.argv[2]);
 } else {
+  exercisePacking();
   // Startup, time queued behind slow, and final drain each exceed fast's deadline.
   const recorded = await run('queued', [slow, fast]);
   assert.deepEqual(

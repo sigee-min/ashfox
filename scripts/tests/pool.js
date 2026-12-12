@@ -1,5 +1,6 @@
 'use strict';
 const { supervise, terminate, detached } = require('./deadline');
+const { workQueue } = require('./packing');
 const { repoRelative } = require('./unitTimings');
 const { readFileSync } = require('node:fs');
 
@@ -121,13 +122,13 @@ const monitor = (child, state, flush) => {
   const ran = [];
   let current;
   const dispatchNext = () => {
-    current = state.queue.shift();
+    current = state.queue.take(current);
     if (current) ran.push(current);
     watch.dispatch(current, ran.length, ran.at(-1));
   };
   const receive = (msg) => {
     if (watch.phase === 'startup' && msg?.type === 'ready') {
-      trace(child, 'ready', state.queue[0]);
+      trace(child, 'ready', state.queue.peek());
       return dispatchNext();
     }
     if (!current || msg?.seq !== ran.length || msg.file !== current) return;
@@ -166,7 +167,7 @@ const monitor = (child, state, flush) => {
 /**
  * Drives one persistent forked test-worker pool for a suite runner.
  *
- * Files run longest-measured first (LPT), so the pool's tail is the shortest files.
+ * Each lane runs longest first. Light files backfill workers while heavy slots are busy.
  * `createWorker(state)` forks one worker and returns `{ child }`; the worker
  * reports through `state.completed`, `state.recorder`, `state.fail(error)` and
  * `state.workerClosed()`. Success needs every file done AND every worker drained cleanly;
@@ -183,7 +184,7 @@ const runParallelPool = ({
   drainMs = 10000,
 }) =>
   new Promise((resolve, reject) => {
-    const queue = [...tests].sort((left, right) => weight(right) - weight(left));
+    const queue = workQueue(tests, workerCount, weight, repoRelative);
     const workers = [];
     let closed = 0;
     const state = {
@@ -194,7 +195,7 @@ const runParallelPool = ({
         JSON.parse(readFileSync(process.env.ASHFOX_CASE_LIMITS, 'utf8')),
       queue,
       recorder,
-      total: queue.length,
+      total: tests.length,
       completed: 0,
       failed: false,
       workerClosed: () => {
@@ -214,7 +215,7 @@ const runParallelPool = ({
         reject(error);
       },
     };
-    const count = Math.min(workerCount, queue.length);
+    const count = Math.min(workerCount, tests.length);
     for (let i = 0; i < count; i += 1) workers.push(createWorker(state));
   });
 
