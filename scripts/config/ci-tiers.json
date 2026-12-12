@@ -359,6 +359,7 @@
     "packages/engine-core/tests/program/floorjetty.test.ts",
     "packages/engine-core/tests/program/floraatlas.test.ts",
     "packages/engine-core/tests/program/floramap.test.ts",
+    "packages/engine-core/tests/program/gablechains.test.ts",
     "packages/engine-core/tests/program/gameaudio.test.ts",
     "packages/engine-core/tests/program/genrestdlib.test.ts",
     "packages/engine-core/tests/program/glbbudget.test.ts",
@@ -719,36 +720,16 @@
     "packages/engine-core/tests/textures/seamtiling.test.ts"
   ],
   "nightly": {
-    "#knight-flipbook": [
-      "#horse-flipbook"
-    ],
-    "#optics-alpine": [
-      "#optics-metrics"
-    ],
-    "#optics-harbor": [
-      "#optics-metrics"
-    ],
-    "#optics-neon": [
-      "#optics-metrics"
-    ],
-    "#optics-plaza": [
-      "#optics-metrics"
-    ],
-    "#optics-shelter": [
-      "#optics-metrics"
-    ],
-    "#optics-tavern": [
-      "#optics-metrics"
-    ],
-    "#world-barn": [
-      "#world-road"
-    ],
-    "#world-npc-closeup": [
-      "#metro-npc-closeup"
-    ],
-    "#world-tavern": [
-      "#world-road"
-    ],
+    "#knight-flipbook": ["#horse-flipbook"],
+    "#optics-alpine": ["#optics-metrics"],
+    "#optics-harbor": ["#optics-metrics"],
+    "#optics-neon": ["#optics-metrics"],
+    "#optics-plaza": ["#optics-metrics"],
+    "#optics-shelter": ["#optics-metrics"],
+    "#optics-tavern": ["#optics-metrics"],
+    "#world-barn": ["#world-road"],
+    "#world-npc-closeup": ["#metro-npc-closeup"],
+    "#world-tavern": ["#world-road"],
     "apps/cli/tests/integration/showcaseworld1.test.ts": [
       "apps/cli/tests/integration/showcaseworld2.test.ts"
     ],
