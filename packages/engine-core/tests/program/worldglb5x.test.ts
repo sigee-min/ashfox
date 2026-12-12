@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
+import { FLORA_CELL_IDS } from '../../src/project/directory/worldFlora';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { attachStructureLods } from '../../src/export/targets/gltf/lod/lodEmit';
 import { buildStructureGltf } from '../../src/export/targets/gltf/structure/structureGltf';
 import {
   FLORA_ATLAS_PX,
-  FLORA_CELL_IDS,
   FLORA_CELL_PX,
   floraCellUvRect,
 } from '../../src/export/targets/gltf/world/worldFloraTex';

@@ -3,7 +3,7 @@ import type { SpriteSourceUnit } from '../../../../project/sprite/source';
 import { virtualLibraryLogicalPath } from '../../../../project/stdlib/resolve';
 import { compileDirectorySprite } from '../../../../compiler/directory/sprite';
 import type { SpriteProduct } from '../../../../compiler/sprite/contract';
-import { FLORA_CELL_IDS, type FloraCellId } from '../../../../compiler/world/flora/contract';
+import { FLORA_CELL_IDS, type FloraCellId } from '../../../../project/directory/worldFlora';
 
 const FLORA_STD_MODULE_PATH = virtualLibraryLogicalPath('std/sprite/tile/flora');
 

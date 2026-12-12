@@ -1,7 +1,7 @@
 import type { DirectoryFile } from '../../project/directory/contract';
 import type { SpriteSourceUnit } from '../../project/sprite/source';
 import type { SpriteProduct } from '../sprite/contract';
-import { FLORA_CELL_IDS, type FloraCellId } from '../world';
+import { WORLD_FLORA_SOURCES, type FloraCellId } from '../../project/directory/worldFlora';
 import { compileDirectorySprite, createSpriteLookupCache } from './sprite';
 
 export const resolveWorldFloraSprites = (
@@ -14,8 +14,7 @@ export const resolveWorldFloraSprites = (
   const floraSprites = new Map<FloraCellId, SpriteProduct>();
   const paths: string[] = [];
   const cache = createSpriteLookupCache();
-  for (const id of FLORA_CELL_IDS) {
-    const spritePath = `assets/sprites/flora/${id}.ashfox`;
+  for (const { id, path: spritePath } of WORLD_FLORA_SOURCES) {
     if (!filesByPath.has(spritePath)) continue;
     const compiled = compileDirectorySprite(filesByPath, spritePath, parsed, cache);
     if (!compiled.result.ok) {
