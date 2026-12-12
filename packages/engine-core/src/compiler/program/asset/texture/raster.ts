@@ -239,7 +239,10 @@ export const boxRegions = (
   );
 };
 
-export const sampleBudget = (regions: readonly TextureRegion[], cost: number): number | null => {
+export const sampleBudget = (
+  regions: readonly Pick<TextureRegion, 'width' | 'height'>[],
+  cost: number,
+): number | null => {
   let total = 0;
   for (const region of regions) {
     const size = region.width * region.height;
