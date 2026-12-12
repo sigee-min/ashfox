@@ -129,7 +129,6 @@ const emitRecessCell = (
 };
 
 const emitOpeningRecess = (t: TrimCtx, op: StructureOpeningMeta, prof: TrimProfile): number => {
-  if (op.kind === 'door') return 0;
   const { tx, tz, len } = openingSpan(op);
   const yMax = Math.min(op.to[1], t.ctx.maxY - 1);
   let count = 0;
@@ -230,12 +229,12 @@ const emitOpeningKeystone = (
   const kx = op.from[0] + midU * tx;
   const kz = op.from[2] + midU * tz;
   if (!trimSolid(t, kx, hy, kz) || trimVox(t, kx + ox, hy, kz + oz) > 0) return 0;
-  const [uStart, uEnd] = len % 2 === 0 ? [0, 4] : [6, 10];
+  const center = (len % 2) * 8;
   return emitOutwardBox(t, [kx, hy, kz], op.wall, [
     o.headerDepth + 0.5,
     o.headerDepth + 1.4,
-    uStart,
-    uEnd,
+    center - 2,
+    center + 2,
     0,
     6.8,
     o.keystoneTile,
@@ -315,19 +314,13 @@ export const emitWindowAndDoorTrims = (t: TrimCtx): number => {
   for (const op of t.ctx.grid.openings) {
     const prof = resolveRoomTrimProfile(t.ctx.grid, op.room, t.profile);
     const o = prof.slots.opening;
+    const tile = op.kind === 'arch' || op.kind === 'arcade' ? o.archTile : o.jambTile;
+    count += emitOpeningJambs(t, op, tile, o.jambDepth);
+    if (op.kind !== 'door') count += emitOpeningRecess(t, op, prof);
+    count += emitOpeningHeader(t, op, prof);
     if (op.kind === 'window' || op.kind === 'bay_window') {
-      count +=
-        emitOpeningJambs(t, op, o.jambTile, o.jambDepth) +
-        emitOpeningRecess(t, op, prof) +
-        emitOpeningHeader(t, op, prof) +
-        emitWindowExtras(t, op, prof) +
-        (op.kind === 'window' ? emitWindowShutters(t, op, prof) : 0);
-    } else if (op.kind === 'door' || op.kind === 'arch' || op.kind === 'arcade') {
-      const tile = op.kind === 'door' ? o.jambTile : o.archTile;
-      count +=
-        emitOpeningJambs(t, op, tile, o.jambDepth) +
-        (op.kind !== 'door' ? emitOpeningRecess(t, op, prof) : 0) +
-        emitOpeningHeader(t, op, prof);
+      count += emitWindowExtras(t, op, prof);
+      if (op.kind === 'window') count += emitWindowShutters(t, op, prof);
     }
   }
   return count;

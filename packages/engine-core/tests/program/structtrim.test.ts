@@ -6,6 +6,7 @@ import {
   parseStructureSource,
   type StructureSourceUnit,
 } from '../../src/index';
+import { assertOpeningTrim } from '../support/openingtrim';
 import {
   BatchStore,
   type MeshCtx,
@@ -167,6 +168,18 @@ const emittedTrimTileKeys = (product: ReturnType<typeof compileOne>): ReadonlySe
   emitArchitecturalTrims(ctx, scratch);
   return new Set([...ctx.batches.batches.values()].map((b) => `${b.layer}:${b.tileId}`));
 };
+
+const courtyard = makeBuildingSource(
+  'saffron_court',
+  'gothic',
+  'gable',
+  'minecraft:stone_bricks',
+  'minecraft:chiseled_stone_bricks',
+).replace('hall.west', 'hall.north');
+for (const width of [2, 3]) {
+  const source = courtyard.replaceAll('width = 2b', `width = ${width}b`);
+  assertOpeningTrim(compileOne(source, 'saffron_court.ashfox').grid, width);
+}
 
 const validateGlb = async (product: ReturnType<typeof compileOne>, name: string): Promise<void> => {
   const bundle = await exportStructureGltfResolved(product, name, testStructureSource(name));
