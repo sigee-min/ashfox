@@ -80,6 +80,7 @@ export const collectStructureOnlyCustomPaths = (
   filesByPath: ReadonlyMap<string, DirectoryFile>,
   assetUnits?: Map<string, AssetSourceParseResult>,
 ): ReadonlySet<string> => {
+  if (structureCustomPaths.size === 0) return structureCustomPaths;
   const reachable = new Set<string>();
   const stack = [...modelEntryPaths];
   while (stack.length > 0) {
