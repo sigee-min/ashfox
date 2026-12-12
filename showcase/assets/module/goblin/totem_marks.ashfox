@@ -13,7 +13,7 @@ module totem_marks {
     rect bone_2 { x = 2px; y = 0px; width = 2px; height = 2px; fill = bone; }
   }
 
-  export stamp rune(paint: color) {
+  export stamp diagonal_cross(paint: color) {
     size = (3px, 3px);
     dot paint { at = (0px, 0px); mirror = y; fill = paint; }
     dot paint_2 { at = (2px, 0px); mirror = y; fill = paint; }

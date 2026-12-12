@@ -54,7 +54,7 @@ module totem_skins {
       }
       stamp warstripe = marks.warstripe(paint);
       stamp fangs = marks.fangs(bone);
-      stamp rune = marks.rune(paint);
+      stamp rune = marks.diagonal_cross(paint);
 
       chart cairn box { fill = rock; roughness = 0.92; grain = clustered; pattern blotch { paint = moss; scale = (3px, 3px, 3px); density = 0.25; phase = 4; } pattern ao { strength = 0.5; radius = 0.8u; } }
       chart pole box {

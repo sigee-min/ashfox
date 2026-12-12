@@ -39,7 +39,7 @@ model treasure_chest {
         brass = (metal.MetalParams.gold_shadow, metal.MetalParams.gold_base, metal.MetalParams.gold_light);
         ruby = (#8f1d2c, #d9384d, #ff8593);
       }
-      stamp nail_stud = details.stud(brass);
+      stamp nail_stud = details.square_stud(brass);
       stamp keyhole {
         size = (4px, 3px);
         rect void { x = 1px; y = 0px; width = 2px; height = 3px; fill = void; }

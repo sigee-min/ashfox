@@ -33,7 +33,7 @@ module ram_skins {
     rust = (#5a2a14, #8a4220, #b4652f);
     soot = #1c1410;
    }
-   stamp rivet = details.stud(brass);
+   stamp rivet = details.square_stud(brass);
    stamp lacing {
      size = (11px, 2px);
      dot stitch { at = (0px, 0px); mirror = x; fill = stitch; }
