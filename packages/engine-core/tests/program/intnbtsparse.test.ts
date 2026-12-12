@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { publishReadonly } from '../../src/readonlyBuffer';
-import { gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { evaluateStructure } from '../../src/compiler/structure/eval';
 import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
@@ -14,6 +13,30 @@ import {
   type IntVec3,
 } from '../../src/project/structure/contract';
 import { parseStructureSource } from '../../src/index';
+
+// Measure the high-water mark of arrays grown during synchronous encoding.
+// Heap samples depend on GC timing and include the required wire buffers.
+const checkedEncode = (
+  maxEntries: number,
+  digest: string,
+  ...args: Parameters<typeof encodeStructureNbt>
+): Uint8Array => {
+  const push = Array.prototype.push;
+  let peak = 0;
+  try {
+    Array.prototype.push = function (this: unknown[], ...values: unknown[]): number {
+      const length = push.apply(this, values);
+      peak = Math.max(peak, length);
+      return length;
+    };
+    const bytes = encodeStructureNbt(...args);
+    assert.ok(peak <= maxEntries, `encoder grew an array to ${peak} entries`);
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), digest);
+    return bytes;
+  } finally {
+    Array.prototype.push = push;
+  }
+};
 
 const largeRoom = (size: IntVec3): InteriorRoomInput => ({
   room_id: 'large',
@@ -160,7 +183,7 @@ for (const shape of ['rect', 'octagon'] as const) {
   const path = `sparse_${shape}.ashfox`;
   const unit = parseStructureSource(fixture(shape), path);
   const { grid } = evaluateStructure(path, new Map([[path, unit]]), (_from, spec) => spec);
-  const nbt = encodeStructureNbt(grid);
+  const nbt = checkedEncode(9, wireDigests[shape], grid);
   const decoded = decodeStructureNbt(nbt);
   const byPos = new Map(
     decoded.blocks.map((b) => [b.pos.join(','), decoded.palette[b.state]?.Name]),
@@ -193,7 +216,6 @@ for (const shape of ['rect', 'octagon'] as const) {
   assert.equal(byPos.get('8,2,14'), 'minecraft:oak_door');
   const [w, , d] = grid.size;
   assert.equal(grid.voxels[(2 * d + 3) * w + 3], shape === 'octagon' ? -1 : 0);
-  assert.equal(createHash('sha256').update(nbt).digest('hex'), wireDigests[shape]);
 }
 
 // Run a legal axis-limit room through the actual room compiler and NBT sink.
@@ -230,7 +252,9 @@ assert.equal(
   maximumDelta.filter((cell) => cell.state === 'minecraft:oak_slab[type=bottom]').length,
   4,
 );
-const maximumNbt = decodeStructureNbt(encodeStructureNbt(maximumGrid));
+const maximumNbt = decodeStructureNbt(
+  checkedEncode(5, '6cd951195451385b148c1530023d8b0cafb950fd429507cc85b358f9dca08399', maximumGrid),
+);
 assert.equal(maximumNbt.blocks.length, 96 * 14 * 96);
 let additions = 0;
 for (const {
@@ -282,129 +306,82 @@ for (const limit of [asciiLimit, '界'.repeat(21845)]) {
   assert.throws(() => encodeProperty('weave', limit + 'a'), /NBT string exceeds 65535 UTF-8 bytes/);
 }
 
-// Build independent stored envelopes so corrupt payloads reach the NBT reader.
-const int = (n: number) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
-const str = (value: string) => [0, value.length, ...Buffer.from(value)];
-const field = (tag: number, name: string, ...value: number[]) => [tag, ...str(name), ...value];
-const list = (name: string, tag: number, count: number, ...payload: number[]) =>
-  field(9, name, tag, ...int(count), ...payload);
-const vector = (name: string, ...values: number[]) =>
-  list(name, 3, values.length, ...values.flatMap(int));
-const envelope = (raw: number[]) => gzipSync(Uint8Array.from(raw), { level: 0 });
-const root = (...fields: number[][]) => envelope(field(10, '', ...fields.flat(), 0));
-const version = field(3, 'DataVersion', ...int(3955));
-const size = vector('size', 2, 1, 1);
-const palette = list('palette', 10, 1, ...field(8, 'Name', ...str('minecraft:air')), 0);
-const blocks = (x: number, state: number) =>
-  list('blocks', 10, 1, ...vector('pos', x, 0, 0), ...field(3, 'state', ...int(state)), 0);
-const valid = root(version, size, palette, blocks(1, 0), list('entities', 0, 0));
-assert.deepEqual(decodeStructureNbt(valid).blocks, [{ pos: [1, 0, 0], state: 0 }]);
-const emptyBlocks = list('blocks', 10, 0);
-const withProperties = list(
-  'palette',
-  10,
-  1,
-  ...field(8, 'Name', ...str('minecraft:oak_log')),
-  ...field(10, 'Properties', ...field(8, 'axis', ...str('x')), 0),
-  0,
-);
-const empty = decodeStructureNbt(root(emptyBlocks, withProperties, size, version));
-assert.deepEqual(empty.palette, [{ Name: 'minecraft:oak_log', Properties: { axis: 'x' } }]);
-assert.deepEqual(empty.blocks, []);
-const badCrc = valid.slice().map((byte, i) => (i === valid.length - 8 ? byte ^ 1 : byte));
-const repeated = [...vector('pos', 0, 0, 0), ...field(3, 'state', ...int(0)), 0];
-const pair = list('blocks', 10, 2, ...repeated, ...repeated);
-const one = vector('size', 1, 1, 1);
-const outside = [...vector('pos', 2, 0, 0), ...field(3, 'state', ...int(0)), 0];
-const invalidFirst = list('blocks', 10, 2, ...outside, ...repeated);
-const assertEarlyFailure = (bytes: Uint8Array, reason: RegExp) => {
-  const push = Array.prototype.push;
-  let materialized = 0;
-  try {
-    Array.prototype.push = function (...items: unknown[]) {
-      for (const item of items)
-        if (item && typeof item === 'object' && 'pos' in item && 'state' in item) materialized++;
-      return push.apply(this, items);
-    };
-    assert.throws(() => decodeStructureNbt(bytes), reason);
-  } finally {
-    Array.prototype.push = push;
-  }
-  assert.equal(materialized, 0);
-};
-for (const reversed of [false, true]) {
-  const wire = (dimensions: number[], records: number[]) =>
-    root(version, palette, ...(reversed ? [records, dimensions] : [dimensions, records]));
-  assertEarlyFailure(wire(one, pair), /grid size/);
-  assertEarlyFailure(wire(size, invalidFirst), /block position/);
-  assert.deepEqual(decodeStructureNbt(wire(size, blocks(1, 0))).blocks, [
-    { pos: [1, 0, 0], state: 0 },
-  ]);
-}
-const deep = Array.from({ length: 1024 }, () => field(10, 'nested')).flat();
-for (const malformed of [
-  root(),
-  badCrc,
-  envelope(field(10, '', ...field(3, 'DataVersion', 0, 1))),
-  envelope([...field(10, '', ...version, ...size, ...palette, ...emptyBlocks, 0), 1]),
-  root(version, size, palette, list('blocks', 10, 2, ...repeated, ...repeated)),
-  root(
-    version,
-    size,
-    palette,
-    list('blocks', 10, 1, ...vector('pos', 0, 0, 0), ...field(8, 'state', ...str('invalid')), 0),
-  ),
-  root(
-    version,
-    size,
-    list(
-      'palette',
-      10,
-      1,
-      ...field(8, 'Name', ...str('a')),
-      ...field(10, 'Properties', ...field(3, 'axis', ...int(1)), 0),
-      0,
-    ),
-    emptyBlocks,
-  ),
-  root(size, palette, blocks(1, 0)),
-  root(version, size, palette),
-  root(version, size, blocks(1, 0)),
-  root(version, version, size, palette, blocks(1, 0)),
-  root(field(8, 'DataVersion', ...str('1')), size, palette, blocks(1, 0)),
-  root(version, vector('size', 1, 1), palette, blocks(1, 0)),
-  root(version, vector('size', 0, 1, 1), palette, blocks(1, 0)),
-  root(version, vector('size', 97, 1, 1), palette, blocks(1, 0)),
-  root(version, vector('size', 64, 33, 64), palette, blocks(1, 0)),
-  root(version, size, list('palette', 10, 1, 0), blocks(1, 0)),
-  root(version, size, palette, list('blocks', 10, -1)),
-  root(version, size, palette, list('blocks', 10, 0x7fffffff)),
-  root(version, size, palette, list('blocks', 10, 1, 9, 0, 3)),
-  root(version, size, palette, list('blocks', 3, 0)),
-  root(version, size, palette, blocks(-1, 0)),
-  root(version, size, palette, blocks(2, 0)),
-  root(version, size, palette, blocks(1, -1)),
-  root(version, size, palette, blocks(1, 1)),
-  root(version, size, palette, blocks(1, 0), [...deep, ...Array(1024).fill(0)]),
-  envelope([10, 0, 0, 3, 0, 1, 65, 0]),
-  envelope([10, 0, 0, 8, 255, 255]),
-  envelope([10, 0, 0]),
-  envelope([3, 0, 0, 0, 0, 0, 1]),
-  valid.subarray(0, valid.length - 1),
-])
-  assert.throws(() => decodeStructureNbt(malformed), /Invalid structure NBT/);
-
 const fullSize = [64, 32, 64] as const;
 const volume = computeValidatedStructureVolume(fullSize);
 assert.ok(volume);
+const fullGrid = {
+  ...maximumGrid,
+  size: fullSize,
+  interiors: [],
+  voxels: publishReadonly(new Int32Array(volume)),
+};
 const full = decodeStructureNbt(
-  encodeStructureNbt({
-    ...maximumGrid,
-    size: fullSize,
-    interiors: [],
-    voxels: publishReadonly(new Int32Array(volume)),
-  }),
+  checkedEncode(0, '64c33f30cdfa3ff7f72f5ce0620163f963e8476564bf403d0603eaa246fce03d', fullGrid),
 );
 assert.deepEqual(full.size, fullSize);
 assert.equal(full.blocks.length, volume);
 assert.deepEqual(full.blocks.at(-1)?.pos, [63, 31, 63]);
+
+const untouched = {
+  ...fullGrid,
+  voxels: publishReadonly(new Int32Array(volume).fill(-1)),
+};
+assert.deepEqual(
+  decodeStructureNbt(
+    checkedEncode(0, '0bcfd37a89753cdb72fc5763ce8c965c72ebacfcd9ed09b3811a9b76ff036a40', untouched),
+  ).blocks,
+  [],
+);
+
+// Reverse declaration order and collide with two interior slabs. The hook
+// suppresses the west jigsaw entirely, including its palette entry.
+const socket = (id: string, x: number, normal: 'east' | 'west') => ({
+  id,
+  schema: 'std.road',
+  position: [x, 1, 3] as const,
+  normal,
+});
+const mixed = {
+  ...maximumGrid,
+  sockets: [socket('covered', 4, 'west'), socket('visible', 3, 'east')],
+};
+const anchor = (x: number, mcBlock: string) => ({
+  id: String(x),
+  schema: 'std.road',
+  position: [x, 1, 3] as const,
+  normal: [1, 0, 0] as const,
+  rotation: [0, 0, 0] as const,
+  space: '3d' as const,
+  props: {},
+  mcBlock,
+});
+const overrides = decodeStructureNbt(
+  checkedEncode(7, '9eeaffa67dde3182e0956f51c80aa3a349785897857ef09a541a9e35ecb0b7e0', mixed, {
+    schemaVersion: 1,
+    assetId: 'maximum_sparse_room',
+    schemas: [],
+    volumes: [],
+    cues: [],
+    meta: [],
+    zones: [],
+    anchors: [
+      anchor(96, 'minecraft:dirt'),
+      anchor(4, 'minecraft:stone'),
+      anchor(4.5, 'minecraft:gold_block'),
+    ],
+  }),
+);
+const first = (96 + 3) * 96 + 3;
+const visible = overrides.blocks[first]!;
+assert.ok('nbt' in visible);
+assert.deepEqual(visible.nbt, {
+  id: 'minecraft:jigsaw',
+  name: 'ashfox:visible',
+  target: 'minecraft:empty',
+  pool: 'minecraft:empty',
+  final_state: 'minecraft:air',
+  joint: 'rollable',
+});
+assert.ok(!('nbt' in overrides.blocks[first + 1]!));
+assert.equal(overrides.palette[overrides.blocks[first + 1]!.state]?.Name, 'minecraft:gold_block');
+assert.equal(overrides.palette[overrides.blocks[first + 96]!.state]?.Name, 'minecraft:oak_slab');

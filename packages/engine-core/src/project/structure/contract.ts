@@ -95,40 +95,45 @@ export type OpeningPlacement =
   | Readonly<{ mode: 'repeat'; count: number; margin: number }>
   | Readonly<{ mode: 'symmetric'; offset: number }>;
 
-export interface FacadeOpeningSpec {
+export const OPTIONAL_ROOF_MATERIALS = ['trim', 'gable'] as const;
+export const ROOM_MATERIALS = ['plinth', 'floor', 'wall', 'frame', 'ceiling'] as const;
+export const OPENING_MATERIALS = ['block', 'glass', 'frame', 'sill', 'shutter', 'lintel'] as const;
+
+export type MaterialFields<Key extends string, Ref extends StructureDesignRef = never> = Readonly<
+  Partial<Record<Key, string | Ref>>
+>;
+
+export interface FacadeOpeningSpec<Ref extends StructureDesignRef = never> extends MaterialFields<
+  (typeof OPENING_MATERIALS)[number],
+  Ref
+> {
   readonly kind: 'door' | 'window' | 'arch' | 'bay_window' | 'arcade';
   readonly placement: OpeningPlacement;
   readonly width: number;
   readonly height: number;
   readonly yOffset?: number;
-  readonly block?: string;
-  readonly glass?: string;
-  readonly frame?: string;
   readonly recess?: number;
-  readonly sill?: string;
-  readonly shutter?: string;
-  readonly lintel?: string;
   readonly stainedGlassColor?: string;
   readonly hinge?: 'left' | 'right';
   readonly porch?: PorchSpec;
 }
 
-export interface RoofChimneySpec {
+export interface RoofChimneySpec<Ref extends StructureDesignRef = never> {
   readonly room?: string;
   readonly corner: 'nw' | 'ne' | 'sw' | 'se' | 'center';
   readonly offset: IntVec2;
   readonly width: number;
   readonly rise: number;
-  readonly block: string;
+  readonly block: string | Ref;
   readonly cap?: boolean;
 }
 
-export interface RoofDormerSpec {
+export interface RoofDormerSpec<Ref extends StructureDesignRef = never> {
   readonly wall: CardinalFacing;
   readonly offset: number;
   readonly width: number;
   readonly height: number;
-  readonly windowBlock?: string;
+  readonly windowBlock?: string | Ref;
 }
 
 export type WeatheringRule =
@@ -184,57 +189,68 @@ export type StructureCanopyOp = Readonly<{
   droop?: StructureScalarExpr;
 }>;
 
-export type StructureOp =
+export interface StructureDesignRef {
+  readonly kind: 'design-ref';
+  readonly alias: string;
+  readonly design: string;
+  readonly field: string;
+  readonly span: AshfoxExpr['span'];
+}
+
+export type StructureSourceOp = StructureOp<StructureDesignRef>;
+export type ResolvedStructureUnit = StructureSourceUnit<never>;
+
+export type StructureOp<Ref extends StructureDesignRef = never> =
   | StructureLimbOp
   | StructureCanopyOp
   | Readonly<{
       op: 'set';
       at: ExprVec3;
-      block: string;
+      block: string | Ref;
       facing?: CardinalFacing;
     }>
   | Readonly<{
       op: 'box' | 'hollow' | 'walls' | 'frame';
       from: ExprVec3;
       to: ExprVec3;
-      block: string;
+      block: string | Ref;
     }>
   | Readonly<{
       op: 'carve';
       from: ExprVec3;
       to: ExprVec3;
     }>
-  | Readonly<{
-      op: 'roof';
-      on?: string;
-      style: RoofStyle;
-      axis: MirrorAxis;
-      from?: ExprVec3;
-      to?: ExprVec3;
-      overhang?: number;
-      pitch?: RoofPitch;
-      stair: string;
-      trim?: string;
-      ridge: string;
-      gable?: string;
-      underEave?: boolean;
-      readonly battlement?: boolean;
-      dormers?: readonly RoofDormerSpec[];
-      chimneys?: readonly RoofChimneySpec[];
-    }>
+  | Readonly<
+      {
+        op: 'roof';
+        on?: string;
+        style: RoofStyle | Ref;
+        axis: MirrorAxis;
+        from?: ExprVec3;
+        to?: ExprVec3;
+        overhang?: number;
+        pitch?: RoofPitch;
+        stair: string | Ref;
+        ridge: string | Ref;
+        underEave?: boolean;
+        readonly battlement?: boolean;
+        dormers?: readonly RoofDormerSpec<Ref>[];
+        chimneys?: readonly RoofChimneySpec<Ref>[];
+      } & MaterialFields<(typeof OPTIONAL_ROOF_MATERIALS)[number], Ref>
+    >
   | Readonly<{
       op: 'repeat';
       axis: RepeatAxis;
       /** Literal or param expression in `0..64`; `0` emits nothing (per-design gating). */
       count: StructureScalarExpr;
       step: number;
-      ops: readonly StructureOp[];
+      ops: readonly StructureOp<Ref>[];
     }>
   | Readonly<{
       op: 'mirror';
       axis: MirrorAxis;
       center: number;
-      ops: readonly StructureOp[];
+      ops: readonly StructureOp<Ref>[];
     }>
   | Readonly<{
       op: 'place';
@@ -248,27 +264,24 @@ export type StructureOp =
       y: StructureScalarExpr;
       height: StructureScalarExpr;
       jetty?: Readonly<Partial<Record<CardinalFacing, number>>>;
-      ops: readonly StructureOp[];
+      ops: readonly StructureOp<Ref>[];
     }>
-  | Readonly<{
-      op: 'room';
-      name: string;
-      from: ExprVec2;
-      size: ExprVec2;
-      kind: string;
-      schema?: string;
-      shape?: 'rect' | 'octagon';
-      plinth?: string;
-      floor?: string;
-      wall?: string;
-      frame?: string;
-      ceiling?: string;
-      interior?: InteriorRoomOp;
-    }>
+  | Readonly<
+      {
+        op: 'room';
+        name: string;
+        from: ExprVec2;
+        size: ExprVec2;
+        kind: string;
+        schema?: string;
+        shape?: 'rect' | 'octagon';
+        interior?: InteriorRoomOp;
+      } & MaterialFields<(typeof ROOM_MATERIALS)[number], Ref>
+    >
   | Readonly<{
       op: 'facade';
       targets: readonly Readonly<{ readonly room: string; readonly wall: CardinalFacing }>[];
-      openings: readonly FacadeOpeningSpec[];
+      openings: readonly FacadeOpeningSpec<Ref>[];
     }>
   | Readonly<{
       op: 'staircase';
@@ -303,13 +316,13 @@ export type StructureOp =
       op: 'hook_decl';
     }>;
 
-export interface StructurePrefab {
+export interface StructurePrefab<Ref extends StructureDesignRef = never> {
   readonly id: string;
   readonly exported: boolean;
-  readonly ops: readonly StructureOp[];
+  readonly ops: readonly StructureOp<Ref>[];
 }
 
-export interface StructureSourceUnit {
+export interface StructureSourceUnit<Ref extends StructureDesignRef = StructureDesignRef> {
   readonly kind: 'structure' | 'module';
   readonly id: string;
   readonly imports: readonly StructureImport[];
@@ -317,10 +330,9 @@ export interface StructureSourceUnit {
   readonly outputs: readonly RawDeclaredOutput[];
   readonly previews: readonly RawDeclaredPreview[];
   readonly look?: LookBlockSpec;
-  readonly params: Readonly<Record<string, StructureParamValue>>;
+  readonly params: Readonly<Record<string, StructureParamValue | Ref>>;
   /** Source expression of every scalar param, re-evaluated in order for `designs` variants. */
   readonly paramSources?: Readonly<Record<string, StructureScalarExpr>>;
-  readonly designs?: Readonly<Record<string, Readonly<Record<string, StructureParamValue>>>>;
   readonly rawDesigns?: Readonly<Record<string, Readonly<Record<string, AshfoxExpr>>>>;
   readonly designChecks?: Readonly<Record<string, readonly DesignCheck[]>>;
   readonly density: StructureDensity;
@@ -330,9 +342,9 @@ export interface StructureSourceUnit {
   /** Authored grid floor `origin_y <= 0`: author `y = origin_y` maps to grid `y = 0` (buried roots). */
   readonly originY?: number;
   readonly dataVersion: number;
-  readonly palette: Readonly<Record<string, StructurePaletteEntry>>;
-  readonly prefabs: readonly StructurePrefab[];
-  readonly ops: readonly StructureOp[];
+  readonly palette: Readonly<Record<string, StructurePaletteEntry | Ref>>;
+  readonly prefabs: readonly StructurePrefab<Ref>[];
+  readonly ops: readonly StructureOp<Ref>[];
 }
 
 export class StructureInputError extends SourceInputError {

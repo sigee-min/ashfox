@@ -1,6 +1,7 @@
 import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
 import { assertClosedChoice } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
+import { OPTIONAL_ROOF_MATERIALS } from './contract';
 import type {
   MirrorAxis,
   RoofChimneySpec,
@@ -9,29 +10,38 @@ import type {
   RoofStyle,
   StairStyle,
   StructureOp,
+  StructureSourceOp,
+  StructureDesignRef,
 } from './contract';
 import {
   asBool,
   asFacing,
   asInt,
   asIntVec2,
-  asOptStr,
   asScalar,
   asStr,
   asVec2,
   asVec3,
   assertAllowedAttrs,
+  designReference,
   failAst,
+  pickMaterials,
   pickOptStrs,
+  readMaterial,
   readBlockAssigns,
   splitBlockParts,
   type AttrEntry,
 } from './grammar';
 
 const STAIR_STYLES = new Set(['straight', 'l_turn', 'u_turn', 'spiral']);
-const DECK_ROOF_STYLES = new Set(['flat_parapet', 'cantilever', 'armored_bulkhead']);
-export const ROOF_STYLES = new Set(['gable', 'hip', 'pyramid', 'spire', ...DECK_ROOF_STYLES]);
-const DESIGN_REF_RE = /^[a-zA-Z_][a-zA-Z0-9_]*\.[a-zA-Z_][a-zA-Z0-9_]*\.[a-zA-Z_][a-zA-Z0-9_]*$/u;
+const DECK_ROOF_STYLES = new Set<RoofStyle>(['flat_parapet', 'cantilever', 'armored_bulkhead']);
+export const ROOF_STYLES = new Set<RoofStyle>([
+  'gable',
+  'hip',
+  'pyramid',
+  'spire',
+  ...DECK_ROOF_STYLES,
+]);
 
 const STAIR_KEYS = new Set([
   'in_room',
@@ -56,9 +66,8 @@ const ROOF_KEYS = new Set([
   'overhang',
   'pitch',
   'stair',
-  'trim',
   'ridge',
-  'gable',
+  ...OPTIONAL_ROOF_MATERIALS,
   'under_eave',
   'battlement',
 ]);
@@ -98,7 +107,10 @@ export const parseStaircaseOp = (stmt: AshfoxNamedBlock, file: string): Structur
   };
 };
 
-const parseRoofDormer = (stmt: AshfoxNamedBlock, file: string): RoofDormerSpec => {
+const parseRoofDormer = (
+  stmt: AshfoxNamedBlock,
+  file: string,
+): RoofDormerSpec<StructureDesignRef> => {
   const attrs = readBlockAssigns(stmt.block, file);
   assertAllowedAttrs(
     file,
@@ -114,11 +126,14 @@ const parseRoofDormer = (stmt: AshfoxNamedBlock, file: string): RoofDormerSpec =
     offset: attrs.offset === undefined ? 0 : asInt(file, stmt.span, attrs.offset, 'offset'),
     width,
     height,
-    ...pickOptStrs(file, stmt.span, attrs, [['window', 'windowBlock']]),
+    ...(attrs.window ? { windowBlock: readMaterial(file, stmt.span, attrs, 'window') } : {}),
   };
 };
 
-const parseRoofChimney = (stmt: AshfoxNamedBlock, file: string): RoofChimneySpec => {
+const parseRoofChimney = (
+  stmt: AshfoxNamedBlock,
+  file: string,
+): RoofChimneySpec<StructureDesignRef> => {
   const attrs = readBlockAssigns(stmt.block, file);
   assertAllowedAttrs(
     file,
@@ -142,7 +157,7 @@ const parseRoofChimney = (stmt: AshfoxNamedBlock, file: string): RoofChimneySpec
       attrs.offset === undefined ? [0, 0] : asIntVec2(file, stmt.span, attrs.offset, 'offset'),
     width,
     rise,
-    block: asStr(file, stmt.span, attrs.block, 'block'),
+    block: readMaterial(file, stmt.span, attrs, 'block'),
     cap: attrs.cap === undefined ? true : asBool(file, stmt.span, attrs.cap, 'cap'),
   };
 };
@@ -151,11 +166,11 @@ const readRoofBlocks = (
   blocks: readonly AshfoxNamedBlock[],
   file: string,
 ): {
-  readonly dormers: readonly RoofDormerSpec[];
-  readonly chimneys: readonly RoofChimneySpec[];
+  readonly dormers: readonly RoofDormerSpec<StructureDesignRef>[];
+  readonly chimneys: readonly RoofChimneySpec<StructureDesignRef>[];
 } => {
-  const dormers: RoofDormerSpec[] = [];
-  const chimneys: RoofChimneySpec[] = [];
+  const dormers: RoofDormerSpec<StructureDesignRef>[] = [];
+  const chimneys: RoofChimneySpec<StructureDesignRef>[] = [];
   for (const sub of blocks) {
     if (sub.blockKind === 'dormer') dormers.push(parseRoofDormer(sub, file));
     else if (sub.blockKind === 'chimney') chimneys.push(parseRoofChimney(sub, file));
@@ -169,17 +184,22 @@ const parseRoofHeader = (
   file: string,
   span: SourceSpan,
 ): {
-  readonly style: RoofStyle;
+  readonly style: RoofStyle | StructureDesignRef;
   readonly axis: MirrorAxis;
   readonly pitch: RoofPitch;
   readonly overhang: number;
 } => {
   const rawStyle = asStr(file, span, attrs.style, 'style');
-  const style = (
-    DESIGN_REF_RE.test(rawStyle)
-      ? rawStyle
-      : assertClosedChoice(rawStyle, ROOF_STYLES, file, span, 'roof style', failAst)
-  ) as RoofStyle;
+  const style =
+    (attrs.style && designReference(attrs.style.source)) ??
+    assertClosedChoice(
+      rawStyle,
+      ROOF_STYLES,
+      file,
+      attrs.style?.span ?? span,
+      'roof style',
+      failAst,
+    );
   const axis = assertClosedChoice(
     String(attrs.axis?.value ?? 'z'),
     ['x', 'z'] as const,
@@ -204,16 +224,16 @@ const parseRoofHeader = (
   return { style, axis, pitch, overhang };
 };
 
-export const parseRoofOp = (stmt: AshfoxNamedBlock, file: string): StructureOp => {
+export const parseRoofOp = (stmt: AshfoxNamedBlock, file: string): StructureSourceOp => {
   const { attrs, blocks } = splitBlockParts(stmt.block, file);
   assertAllowedAttrs(file, stmt.span, attrs, ROOF_KEYS);
   const { style, axis, pitch, overhang } = parseRoofHeader(attrs, file, stmt.span);
   const { dormers, chimneys } = readRoofBlocks(blocks, file);
-  const ridge = asStr(file, stmt.span, attrs.ridge, 'ridge');
+  const ridge = readMaterial(file, stmt.span, attrs, 'ridge');
   const stair =
-    style === 'flat_parapet' || style === 'cantilever'
-      ? (asOptStr(file, stmt.span, attrs.stair, 'stair') ?? ridge)
-      : asStr(file, stmt.span, attrs.stair, 'stair');
+    !attrs.stair && (style === 'flat_parapet' || style === 'cantilever')
+      ? ridge
+      : readMaterial(file, stmt.span, attrs, 'stair');
   return {
     op: 'roof',
     style,
@@ -222,11 +242,8 @@ export const parseRoofOp = (stmt: AshfoxNamedBlock, file: string): StructureOp =
     overhang,
     stair,
     ridge,
-    ...pickOptStrs(file, stmt.span, attrs, [
-      ['on', 'on'],
-      ['trim', 'trim'],
-      ['gable', 'gable'],
-    ]),
+    ...pickOptStrs(file, stmt.span, attrs, [['on', 'on']]),
+    ...pickMaterials(file, stmt.span, attrs, OPTIONAL_ROOF_MATERIALS),
     ...(attrs.from ? { from: asVec3(file, stmt.span, attrs.from, 'from') } : {}),
     ...(attrs.to ? { to: asVec3(file, stmt.span, attrs.to, 'to') } : {}),
     ...(attrs.under_eave

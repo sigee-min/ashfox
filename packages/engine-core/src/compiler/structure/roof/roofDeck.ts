@@ -1,6 +1,11 @@
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import { formatBlockState, parseBlockState } from '../../../project/structure/state';
-import { withStairFacing, type StateResolve, type VoxelPut } from '../ops/octagon';
+import {
+  visitRoomPerimeter,
+  withStairFacing,
+  type StateResolve,
+  type VoxelPut,
+} from '../ops/octagon';
 
 interface DeckRoofSpec {
   readonly style: 'flat_parapet' | 'cantilever' | 'armored_bulkhead';
@@ -148,16 +153,13 @@ const emitParapetRim = (
   const y = min[1] + 1;
   const deckKey = op.gable ?? op.ridge;
   const rimKey = op.trim ?? deckKey;
-  for (let z = min[2]; z <= max[2]; z += 1) {
-    for (let x = min[0]; x <= max[0]; x += 1) {
-      if (x !== min[0] && x !== max[0] && z !== min[2] && z !== max[2]) continue;
-      const dir = inwardFacing(x, z, min[0], max[0], min[2], max[2]);
-      putInwardCoping(x, y, z, dir, rimKey, deckKey, resolve, owner, put, cells);
-      if (op.battlement && y + 1 <= max[1] && (!dir || (x + z) % 2 === 0)) {
-        putResolved(x, y + 1, z, op.ridge, resolve, owner, put, cells);
-      }
+  visitRoomPerimeter({ from: min, to: max, shape: 'rect' }, (x, z) => {
+    const dir = inwardFacing(x, z, min[0], max[0], min[2], max[2]);
+    putInwardCoping(x, y, z, dir, rimKey, deckKey, resolve, owner, put, cells);
+    if (op.battlement && y + 1 <= max[1] && (!dir || (x + z) % 2 === 0)) {
+      putResolved(x, y + 1, z, op.ridge, resolve, owner, put, cells);
     }
-  }
+  });
 };
 
 /** Emits flat_parapet roof: weatherproof deck + skylight + perimeter parapet + rooftop mechanical unit. */

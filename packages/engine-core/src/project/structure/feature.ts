@@ -1,7 +1,10 @@
 import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
 import { assertClosedChoice } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
+import { OPENING_MATERIALS } from './contract';
 import type {
+  StructureDesignRef,
+  StructureSourceOp,
   CardinalFacing,
   FacadeOpeningSpec,
   OpeningPlacement,
@@ -17,6 +20,7 @@ import {
   assertAllowedAttrs,
   failAst,
   pickOptStrs,
+  pickMaterials,
   readBlockAssigns,
   splitBlockParts,
   type AttrEntry,
@@ -33,13 +37,8 @@ const OPENING_KEYS = new Set([
   'width',
   'height',
   'y_offset',
-  'block',
-  'glass',
-  'frame',
+  ...OPENING_MATERIALS,
   'recess',
-  'sill',
-  'shutter',
-  'lintel',
   'stained_glass_color',
   'hinge',
 ]);
@@ -124,7 +123,10 @@ const readSinglePorch = (
   return porch;
 };
 
-const parseOpening = (stmt: AshfoxNamedBlock, file: string): FacadeOpeningSpec => {
+const parseOpening = (
+  stmt: AshfoxNamedBlock,
+  file: string,
+): FacadeOpeningSpec<StructureDesignRef> => {
   const kind = stmt.blockKind as FacadeOpeningSpec['kind'];
   const { attrs, blocks } = splitBlockParts(stmt.block, file);
   assertAllowedAttrs(file, stmt.span, attrs, OPENING_KEYS);
@@ -152,15 +154,8 @@ const parseOpening = (stmt: AshfoxNamedBlock, file: string): FacadeOpeningSpec =
     height,
     ...(attrs.y_offset ? { yOffset: asInt(file, stmt.span, attrs.y_offset, 'y_offset') } : {}),
     ...(attrs.recess ? { recess: asInt(file, stmt.span, attrs.recess, 'recess') } : {}),
-    ...pickOptStrs(file, stmt.span, attrs, [
-      ['block', 'block'],
-      ['glass', 'glass'],
-      ['frame', 'frame'],
-      ['sill', 'sill'],
-      ['shutter', 'shutter'],
-      ['lintel', 'lintel'],
-      ['stained_glass_color', 'stainedGlassColor'],
-    ]),
+    ...pickMaterials(file, stmt.span, attrs, OPENING_MATERIALS),
+    ...pickOptStrs(file, stmt.span, attrs, [['stained_glass_color', 'stainedGlassColor']]),
     ...(hinge !== undefined ? { hinge } : {}),
     ...(porch !== undefined ? { porch } : {}),
   };
@@ -187,7 +182,7 @@ const parseWallRef = (
   };
 };
 
-export const parseFacadeOp = (stmt: AshfoxNamedBlock, file: string): StructureOp => {
+export const parseFacadeOp = (stmt: AshfoxNamedBlock, file: string): StructureSourceOp => {
   const { attrs, blocks } = splitBlockParts(stmt.block, file);
   assertAllowedAttrs(file, stmt.span, attrs, new Set(['on']));
   const targets: { readonly room: string; readonly wall: CardinalFacing }[] = [];
@@ -202,7 +197,7 @@ export const parseFacadeOp = (stmt: AshfoxNamedBlock, file: string): StructureOp
     }
   }
   if (targets.length === 0) failAst(file, stmt.span, 'facade room.wall or on = [...]', 'missing');
-  const openings: FacadeOpeningSpec[] = blocks.map((sub) => {
+  const openings = blocks.map((sub) => {
     assertClosedChoice(
       sub.blockKind,
       OPENING_KINDS,

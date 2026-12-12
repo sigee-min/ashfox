@@ -1,6 +1,6 @@
 import {
   publishReadonly,
-  readonlyCache,
+  readonlyByteCache,
   type ReadonlyUint8Array,
   type ReadonlyFloat32Array,
 } from '../../readonlyBuffer';
@@ -169,8 +169,8 @@ const publishSurface = (surface: StructureProceduralSurface): CachedStructureSur
   normals: publishReadonly(surface.normals),
 });
 
-const SURFACE_CACHE = new Map<string, CachedStructureSurface>();
-const surfaceBoundary = readonlyCache(SURFACE_CACHE, (s) => [
+const SURFACE_CACHE_BYTES = 64 * 1024 * 1024;
+const surfaceBoundary = readonlyByteCache<CachedStructureSurface>(SURFACE_CACHE_BYTES, (s) => [
   s.rgba,
   s.alphaMask,
   s.height,
@@ -179,7 +179,6 @@ const surfaceBoundary = readonlyCache(SURFACE_CACHE, (s) => [
   s.metallic,
   s.normals,
 ]);
-const MAX_SURFACE_CACHE = 512;
 
 /** Cached canonical 128px procedural structure surface shared by atlas packing and LOD albedo. */
 export const cachedProceduralStructureTile = (
@@ -192,7 +191,7 @@ export const cachedProceduralStructureTile = (
   let hit = surfaceBoundary.get(key);
   if (!hit) {
     hit = publishSurface(synthesizeProceduralStructureTile(tileId, size, effSeed));
-    if (SURFACE_CACHE.size < MAX_SURFACE_CACHE) surfaceBoundary.set(key, hit);
+    surfaceBoundary.set(key, hit);
   }
   return hit;
 };

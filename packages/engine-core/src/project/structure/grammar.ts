@@ -25,6 +25,8 @@ import {
   type ExprVec2,
   type ExprVec3,
   type IntVec2,
+  type StructureDesignRef,
+  type MaterialFields,
   type StructureScalarExpr,
 } from './contract';
 
@@ -32,7 +34,14 @@ export const failAst = createDomainFail('structure.syntax', 'structure', (detail
   throw new StructureInputError(detail);
 });
 
+export const designReference = (expr: AshfoxExpr): StructureDesignRef | undefined => {
+  if (expr.kind !== 'path' || expr.segments.length !== 3) return undefined;
+  const [alias, design, field] = expr.segments;
+  return { kind: 'design-ref', alias, design, field, span: expr.span };
+};
+
 export interface AttrEntry {
+  readonly source: AshfoxExpr;
   readonly value: unknown;
   readonly span: SourceSpan;
   readonly unit?: AshfoxUnit;
@@ -157,9 +166,20 @@ const directNumberUnit = (expr: AshfoxExpr): AshfoxUnit | undefined => {
 export const readAssignEntry = (stmt: AshfoxAssignStmt, file: string): AttrEntry => {
   assertSimpleAssign(stmt, file, failAst);
   const unitNum = readUnitNumber(stmt.value);
-  if (unitNum) return { value: unitNum.value, span: stmt.span, unit: unitNum.unit };
+  if (unitNum)
+    return {
+      source: stmt.value,
+      value: unitNum.value,
+      span: stmt.span,
+      unit: unitNum.unit,
+    };
   const unit = directNumberUnit(stmt.value);
-  return { value: exprToAttrValue(stmt.value, file), span: stmt.span, ...(unit ? { unit } : {}) };
+  return {
+    source: stmt.value,
+    value: exprToAttrValue(stmt.value, file),
+    span: stmt.span,
+    ...(unit ? { unit } : {}),
+  };
 };
 
 export const readBlockAssigns = (block: AshfoxBlock, file: string): Record<string, AttrEntry> => {
@@ -395,6 +415,29 @@ export const asRotate = (file: string, entry: AttrEntry | undefined): BlockRotat
   return val === 0 || val === 90 || val === 180 || val === 270
     ? val
     : failAst(file, entry.span, 'rotate = 0|90|180|270', String(val));
+};
+
+export const readMaterial = (
+  file: string,
+  span: SourceSpan,
+  attrs: Record<string, AttrEntry>,
+  key: string,
+): string | StructureDesignRef => {
+  const entry = attrs[key];
+  return (entry && designReference(entry.source)) ?? asStr(file, span, entry, key);
+};
+
+export const pickMaterials = <K extends string>(
+  file: string,
+  span: SourceSpan,
+  attrs: Record<string, AttrEntry>,
+  keys: readonly K[],
+): MaterialFields<K, StructureDesignRef> => {
+  const out: Partial<Record<K, string | StructureDesignRef>> = {};
+  for (const key of keys) {
+    if (attrs[key]) out[key] = readMaterial(file, span, attrs, key);
+  }
+  return out;
 };
 
 export const pickOptStrs = (

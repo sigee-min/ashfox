@@ -313,29 +313,28 @@ const spireInwardFacing = (
   return null;
 };
 
-const emitSpireTierCell = (
-  x: number,
-  y: number,
+type SpireCellVisitor = (x: number, z: number, outer: boolean) => void;
+
+// Clip support to the strict interior so the outer edges retain precedence and row order.
+const emitSpireSupport = (
+  innerMin: IntVec3,
+  innerMax: IntVec3,
+  emit: SpireCellVisitor,
   z: number,
-  boxMin: IntVec3,
-  boxMax: IntVec3,
-  isTop: boolean,
-  stairKey: string,
-  solidKey: string,
-  resolve: StateResolve,
-  owner: string,
-  put: VoxelPut,
-  cells: IntVec3[],
+  dz: number,
+  left: number,
+  right: number,
 ): void => {
-  const facing = isTop ? spireInwardFacing(x, z, boxMin[0], boxMax[0], boxMin[2], boxMax[2]) : null;
-  if (facing) {
-    const { state: stair, assetAlias } = resolve(stairKey, owner, [x, y, z]);
-    put(x, y, z, withStairFacing(stair, facing), assetAlias);
-  } else {
-    const res = resolve(solidKey, owner, [x, y, z]);
-    put(x, y, z, res.state, res.assetAlias);
+  const inset = rowInset(innerMin, innerMax, 'octagon', dz - 1);
+  const start = innerMin[0] + inset;
+  const end = innerMax[0] - inset;
+  if (dz === 1) {
+    const last = Math.min(right - 1, end);
+    for (let x = Math.max(left + 1, start); x <= last; x += 1) emit(x, z, false);
+    return;
   }
-  cells.push([x, y, z]);
+  if (start > left) emit(start, z, false);
+  if (end < right && end > start) emit(end, z, false);
 };
 
 const emitSpireTierLayer = (
@@ -352,28 +351,42 @@ const emitSpireTierLayer = (
 ): void => {
   const innerMin: IntVec3 = [boxMin[0] + 1, y, boxMin[2] + 1];
   const innerMax: IntVec3 = [boxMax[0] - 1, y, boxMax[2] - 1];
-  for (let z = boxMin[2]; z <= boxMax[2]; z += 1) {
-    for (let x = boxMin[0]; x <= boxMax[0]; x += 1) {
-      if (isOctagonOutside(x, z, boxMin, boxMax)) continue;
-      const onOuter = isOctagonPerimeter(x, z, boxMin, boxMax);
-      const onInnerSupport =
-        isTop && innerMin[0] <= innerMax[0] && isOctagonPerimeter(x, z, innerMin, innerMax);
-      if (!onOuter && !onInnerSupport) continue;
-      emitSpireTierCell(
-        x,
-        y,
-        z,
-        boxMin,
-        boxMax,
-        isTop && onOuter,
-        stairKey,
-        solidKey,
-        resolve,
-        owner,
-        put,
-        cells,
-      );
+  const emit: SpireCellVisitor = (x, z, outer) => {
+    const facing =
+      isTop && outer ? spireInwardFacing(x, z, boxMin[0], boxMax[0], boxMin[2], boxMax[2]) : null;
+    if (facing) {
+      const { state: stair, assetAlias } = resolve(stairKey, owner, [x, y, z]);
+      put(x, y, z, withStairFacing(stair, facing), assetAlias);
+    } else {
+      const res = resolve(solidKey, owner, [x, y, z]);
+      put(x, y, z, res.state, res.assetAlias);
     }
+    cells.push([x, y, z]);
+  };
+
+  visitSpireTierRows(boxMin, boxMax, innerMin, innerMax, isTop, emit);
+};
+
+const visitSpireTierRows = (
+  boxMin: IntVec3,
+  boxMax: IntVec3,
+  innerMin: IntVec3,
+  innerMax: IntVec3,
+  isTop: boolean,
+  emit: SpireCellVisitor,
+): void => {
+  for (let z = boxMin[2]; z <= boxMax[2]; z += 1) {
+    const dz = Math.min(z - boxMin[2], boxMax[2] - z);
+    const inset = rowInset(boxMin, boxMax, 'octagon', dz);
+    const left = boxMin[0] + inset;
+    const right = boxMax[0] - inset;
+    if (dz === 0) {
+      for (let x = left; x <= right; x += 1) emit(x, z, true);
+      continue;
+    }
+    emit(left, z, true);
+    if (right - left > 1 && isTop) emitSpireSupport(innerMin, innerMax, emit, z, dz, left, right);
+    if (right > left) emit(right, z, true);
   }
 };
 

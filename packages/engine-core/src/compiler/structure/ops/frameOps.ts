@@ -1,11 +1,13 @@
 import type {
   BlockRotation,
   CardinalFacing,
+  IntVec2,
   IntVec3,
   StructureOp,
 } from '../../../project/structure/contract';
 import {
   applyFrame,
+  applyLinear,
   applyWeatheringRules,
   failEval,
   transformBlockState,
@@ -71,6 +73,12 @@ const cornerFromSign = (fx: number, fz: number): 'nw' | 'ne' | 'sw' | 'se' => {
   return fz < 0 ? 'ne' : 'se';
 };
 
+const transformXZ = ([x, z]: IntVec2, frame: FrameTransform): IntVec2 => {
+  const [dx, , dz] = applyLinear([x, 0, z], frame);
+  // Canonicalize signed zero after axis negation.
+  return [dx + 0, dz + 0];
+};
+
 export const transformAnchor = (
   anchor: CardinalFacing | 'nw' | 'ne' | 'sw' | 'se' | 'center',
   frame: FrameTransform,
@@ -79,12 +87,7 @@ export const transformAnchor = (
   if (anchor === 'north' || anchor === 'south' || anchor === 'east' || anchor === 'west') {
     return transformFacing(anchor, frame);
   }
-  const [vx, vz] = ROTATE_CORNER[anchor];
-  const [fx, _fy, fz] = applyFrame([vx, 0, vz], {
-    offset: [0, 0, 0],
-    rotate: frame.rotate,
-    mirrorX: frame.mirrorX,
-  });
+  const [fx, fz] = transformXZ(ROTATE_CORNER[anchor], frame);
   return cornerFromSign(fx, fz);
 };
 
@@ -105,6 +108,7 @@ export const buildFrameRoofOp = (
           chimneys: op.chimneys.map((c) => ({
             ...c,
             corner: transformAnchor(c.corner, frame) as typeof c.corner,
+            offset: transformXZ(c.offset, frame),
           })),
         }
       : {}),

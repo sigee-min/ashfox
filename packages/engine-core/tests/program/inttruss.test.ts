@@ -5,6 +5,7 @@ import * as gridQuery from '../../src/compiler/structure/gridQuery';
 import { compileEvaluatedInteriors } from '../../src/compiler/structure/interior/compile';
 import * as blockPhysics from '../../src/compiler/structure/meta/blockPhysics';
 import { putVoxel } from '../../src/compiler/structure/ops/jigsaw';
+import { resolveStructureUnitDesigns } from '../../src/compiler/structure/designResolve';
 import { createEvalState, type EvalState } from '../../src/compiler/structure/weather/weathering';
 import type { IntVec3 } from '../../src/project/structure/contract';
 import type { InteriorRoomOp } from '../../src/project/structure/interiorDef';
@@ -52,7 +53,9 @@ const makeState = (): EvalState => {
   }`,
     FILE,
   );
-  const state = createEvalState(FILE, new Map([[FILE, unit]]), (_owner, spec) => spec);
+  const relative = (_owner: string, spec: string) => spec;
+  const { units } = resolveStructureUnitDesigns(new Map([[FILE, unit]]), relative);
+  const state = createEvalState(FILE, units, relative);
   for (let z = 1; z <= 5; z += 1) {
     for (let x = 1; x <= 5; x += 1) {
       put(state, [x, 0, z], PLANK);
