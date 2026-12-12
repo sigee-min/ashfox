@@ -105,6 +105,24 @@ const expectValue = <T>(result: AssetValueResult<T>): T => {
     };
     const typed = expectValue(compileAssetExpression(expression, new Map()));
     assert.deepEqual(expectValue(evaluateAssetExpression(typed, new Map())), expected);
+    const name = expectValue(
+      compileAssetExpression({ kind: 'name', value: 'v', span: span(8) }, new Map([['v', type]])),
+    );
+    const evaluate = (value: AssetValue) => evaluateAssetExpression(name, new Map([['v', value]]));
+    const cloned = expectValue(evaluate(expected));
+    assert.deepEqual(cloned, expected);
+    assert.notEqual(cloned, expected);
+    // Corrupt only the runtime tag, keeping the type, arity and components valid.
+    const missing = { ...expected };
+    Reflect.deleteProperty(missing, 'kind');
+    const unknown = { ...expected };
+    Reflect.set(unknown, 'kind', 'bogus');
+    for (const invalid of [missing, unknown]) {
+      const result = evaluate(invalid);
+      assert.ok(!result.ok, type);
+      assert.equal(result.diagnostics[0]?.code, 'asset.value.invalid-environment');
+      assert.deepEqual(result.diagnostics[0]?.span, name.span);
+    }
     assert.throws(() => assetVectorValue(values.slice(1), type), /invalid shape/);
     const seconds = assetNumberValue(assetExactNumber(1n, 1n, 'second'));
     assert.throws(() => assetVectorValue([seconds, ...values.slice(1)], type), /invalid component/);
@@ -448,5 +466,32 @@ const vector = (first: bigint, second: bigint, third: bigint): ProgramExpr =>
       result.diagnostics.map((item) => [item.code, item.span]),
       [['asset.value.rational-limit', span(7)]],
     );
+  }
+}
+
+{
+  const d = 1n << 300n;
+  const tiny = number(1n, d, 'unit');
+  const evaluate = (expression: ProgramExpr) =>
+    evaluateAssetExpression(expectValue(compileAssetExpression(expression, new Map())), new Map());
+  for (const [expression, numerator, denominator] of [
+    [binary('-', tiny, tiny), 0n, 1n],
+    [binary('+', tiny, tiny), 1n, d / 2n],
+    [binary('-', tiny, number(1n, d / 2n, 'unit')), -1n, d],
+    [binary('+', number(d - 1n, d, 'unit'), tiny), 1n, 1n],
+  ] as const) {
+    assert.deepEqual(
+      expectValue(evaluate(expression)),
+      assetNumberValue(assetExactNumber(numerator, denominator, 'unit')),
+    );
+  }
+  const limit = 1n << 512n;
+  for (const result of [
+    evaluate(binary('+', number(limit - 1n, 1n, 'unit'), number(1n, 1n, 'unit'))),
+    evaluate(binary('-', tiny, number(1n, d - 1n, 'unit'))),
+    compileAssetExpression(number(limit, limit, 'unit'), new Map()),
+  ]) {
+    assert.ok(!result.ok);
+    assert.equal(result.diagnostics[0]?.code, 'asset.value.rational-limit');
   }
 }

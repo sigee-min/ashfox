@@ -1,9 +1,8 @@
 import type { ResolvedCamera } from '../../../../../library/sdk/spec/camera';
 import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
-import { createCameraResolver } from '../camera/resolve';
+import { CAMERA_PATH, type DirectoryResources } from './resources';
 import { attachPreviewCameras, resolveCameraViews, type CameraViews } from '../camera/views';
 import { resolveLook } from '../look/resolve';
-import { CAMERA_STD_MODULE, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { compareText } from '@ashfox/internal-contracts';
 import type { SoundProduct } from '@ashfox/audio-core';
 import { canonicalJsonString } from '../../canonicalJson';
@@ -80,10 +79,9 @@ export type DomainEntryKind = NonWorldDomainKind | 'world';
 type Files = ReadonlyMap<string, DirectoryFile>;
 type PreparedSound = ReturnType<typeof prepareSoundGraph>;
 
-export interface DomainCompileContext {
+export interface DomainCompileContext extends DirectoryResources {
   readonly packages: DirectoryWorkspace['packages'];
   readonly filesByPath: Files;
-  readonly cache?: DirectoryWorkspaceCache;
   readonly evaluateStructureAudit: StructureAuditEvaluator;
   readonly preparedSounds: ReadonlyMap<string, PreparedSound>;
   readonly nonModelPaths: Set<string>;
@@ -154,12 +152,13 @@ export const createDomainCompileContext = (
   filesByPath: Files,
   evaluateStructureAudit: StructureAuditEvaluator,
   nonModelPaths: Set<string>,
-  cache?: DirectoryWorkspaceCache,
+  { cache, cameraFor }: DirectoryResources,
   settings?: AshfoxSettingsOverride,
 ): DomainCompileContext => ({
   packages,
   filesByPath,
   cache,
+  cameraFor,
   evaluateStructureAudit,
   preparedSounds: prepareSoundEntries(entries, kinds, filesByPath, cache),
   nonModelPaths,
@@ -246,8 +245,7 @@ const compileStructureDomain = (
     ctx.evaluateStructureAudit,
     ctx.cache,
   );
-  const cameraPath = virtualLibraryLogicalPath(CAMERA_STD_MODULE);
-  const cameraResolver = createCameraResolver(ctx.filesByPath.get(cameraPath)?.source);
+  const cameraResolver = ctx.cameraFor(ctx.filesByPath.get(CAMERA_PATH)?.source);
   const cameraViews = resolveCameraViews(
     cameraResolver,
     'structure',
@@ -261,7 +259,7 @@ const compileStructureDomain = (
     (path) => ctx.filesByPath.get(path)?.source,
   );
   const closureHash = structureClosureHash(ctx.filesByPath, entry.path, [
-    cameraPath,
+    CAMERA_PATH,
     lookPath,
     ...result.structurePaths,
     ...result.customPaths,

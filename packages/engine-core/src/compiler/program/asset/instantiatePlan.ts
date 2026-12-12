@@ -77,7 +77,15 @@ export class InstantiationLedger {
   }
 }
 
+export interface ComponentBindingIndex {
+  readonly placementAuthority: InstantiatedComponentInstance['placementAuthority'];
+  readonly contractByPort: ReadonlyMap<string, AssetSymbolId>;
+  readonly semanticByBone: ReadonlyMap<string, string>;
+  readonly endpointByPort: ReadonlyMap<string, number>;
+}
+
 export interface InstantiationSession {
+  readonly componentBindings: Map<string, ComponentBindingIndex>;
   readonly hir: TypedAssetHir;
   readonly diagnostics: AssetDiagnostic[];
   readonly ledger: InstantiationLedger;
@@ -87,10 +95,13 @@ export interface InstantiationSession {
 }
 
 const endpoint = (
+  session: InstantiationSession,
   instance: InstantiatedComponentInstance,
   port: string,
-): InstantiatedSocketEndpoint | null =>
-  instance.socketEndpoints.find((item) => item.port === port) ?? null;
+): InstantiatedSocketEndpoint | null => {
+  const index = session.componentBindings.get(instance.component.key)!.endpointByPort.get(port);
+  return index === undefined ? null : instance.socketEndpoints[index]!;
+};
 
 interface ProviderPlacement {
   readonly providerWorld: AssetExactFrame;
@@ -99,6 +110,7 @@ interface ProviderPlacement {
 }
 
 const resolveProviderPlacement = (
+  session: InstantiationSession,
   connection: TypedAssetAssembly['connections'][number],
   byId: ReadonlyMap<string, InstantiatedComponentInstance>,
   rig: TypedRigContract,
@@ -116,7 +128,7 @@ const resolveProviderPlacement = (
       : { providerWorld, providerLocal: socket.frame, parentBoneId: socket.joint };
   }
   const provider = byId.get(connection.fromInstance);
-  const provided = provider === undefined ? null : endpoint(provider, connection.fromPort);
+  const provided = provider === undefined ? null : endpoint(session, provider, connection.fromPort);
   const placement = provider === undefined ? undefined : placements.get(provider.id);
   const semanticWorld = provided === null ? undefined : skeletonWorld.get(provided.geometryBoneId);
   const ownerWorld = semanticWorld ?? placement;
@@ -138,8 +150,9 @@ const tryPlaceConnection = (
   connections: InstantiatedSocketConnection[],
 ): boolean => {
   const target = byId.get(connection.toInstance);
-  const required = target === undefined ? null : endpoint(target, connection.toPort);
+  const required = target === undefined ? null : endpoint(session, target, connection.toPort);
   const provider = resolveProviderPlacement(
+    session,
     connection,
     byId,
     rig,

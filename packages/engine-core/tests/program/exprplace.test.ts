@@ -142,8 +142,57 @@ function checkExpressionSchedules() {
   ]);
 }
 
+function checkPairedSchedules() {
+  const eye = (side: string, blink: boolean) => `bone ${side} {
+    expression_slot eyes {
+      origin = (3u, 12u, -3.5u); size = (2u, 2u);
+      u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u);
+      neutral = skin.eye_n; screech = skin.eye_s; ${blink ? 'blink = skin.eye_b;' : ''}
+    }
+  }`;
+  const schedule = 'expression eyes { at 0.5s..1s = blink; }';
+  const paired = (left: boolean, right: boolean) =>
+    makeModelSource(eye('left', left) + eye('right', right), 'north', schedule);
+
+  for (const side of ['left', 'right']) {
+    const source = paired(side !== 'left', side !== 'right');
+    const failed = compileOne(source);
+    assert.equal(failed.ok, false, side);
+    const errors = failed.diagnostics.filter((d) => d.code === 'asset.invalid-expression-variant');
+    assert.equal(errors.length, 1, JSON.stringify(failed.diagnostics));
+    assert.ok(errors[0]!.message.includes(`b/root/head/${side}/eyes`));
+    assert.match(errors[0]!.message, /blink/);
+    assert.equal(errors[0]!.location?.span?.start.offset, source.indexOf('at 0.5s'));
+  }
+
+  const result = compileOne(paired(true, true));
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+  const product = result.products[0]!;
+  assert.equal(product.kind, 'model');
+  const channels = Object.values(Object.values(product.model.animations)[0]!.channels);
+  for (const side of ['left', 'right']) {
+    const keys = (variant: string) =>
+      channels
+        .find((c) => c.targetNodeId === `b/root/head/${side}/eyes/${variant}`)
+        ?.keys.map((k) => [k.timeSeconds, k.value[0]]);
+    assert.deepEqual(keys('blink'), [
+      [0, 0],
+      [0.5, 1],
+      [1, 0],
+      [2, 0],
+    ]);
+    assert.deepEqual(keys('neutral'), [
+      [0, 1],
+      [0.5, 0],
+      [1, 1],
+      [2, 1],
+    ]);
+  }
+}
+
 async function main() {
   checkExpressionSchedules();
+  checkPairedSchedules();
   // 1. Default / explicit front placement keeps exact single-plane behavior.
   const frontRes = compileOne(
     makeModelSource(`expression_slot face {

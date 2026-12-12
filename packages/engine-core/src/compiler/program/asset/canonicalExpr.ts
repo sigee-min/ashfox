@@ -4,6 +4,7 @@ import {
   expressionSlotName,
   expressionVariantName,
   isExpressionVariantNode,
+  matchesExpressionSlot,
   type ExpressionMotionEntry,
   type ExpressionMotionSlotSpec,
 } from '../../../model/expression';
@@ -37,9 +38,7 @@ const checkMotionSlotSchedule = (
   slots: ReadonlyMap<string, ReadonlySet<string>>,
   diagnostics: AssetDiagnostic[],
 ): void => {
-  const matched = [...slots.entries()].filter(
-    ([slotId]) => slotId === exp.slot || slotId.endsWith(`/${exp.slot}`),
-  );
+  const matched = [...slots].filter(([slotId]) => matchesExpressionSlot(slotId, exp.slot));
   if (matched.length === 0) {
     addIssue(
       diagnostics,
@@ -50,14 +49,16 @@ const checkMotionSlotSchedule = (
     return;
   }
   for (const entry of exp.entries) {
-    if (diagnostics.length >= ASSET_BUDGET.diagnostics) return;
-    if (matched.some(([, variants]) => variants.has(entry.variant))) continue;
-    addIssue(
-      diagnostics,
-      { path: sourcePath, span: entry.span },
-      'asset.invalid-expression-variant',
-      `Expression slot "${exp.slot}" has no declared variant "${entry.variant}".`,
-    );
+    for (const [slotId, variants] of matched) {
+      if (diagnostics.length >= ASSET_BUDGET.diagnostics) return;
+      if (variants.has(entry.variant)) continue;
+      addIssue(
+        diagnostics,
+        { path: sourcePath, span: entry.span },
+        'asset.invalid-expression-variant',
+        `Expression slot "${slotId}" has no declared variant "${entry.variant}".`,
+      );
+    }
   }
 };
 
