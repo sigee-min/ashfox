@@ -38,6 +38,7 @@ export const makeTestChunkVolume = ({
     opaqueBits: new Uint32Array(stride * stride * wordsY),
     skyLight,
     wetCol: new Uint8Array(stride * stride),
+    waterTopLy: new Int16Array(stride * stride).fill(-1),
     colTops: new Int32Array(stride * stride),
     subVoxels: [],
     subMap: new Map(),

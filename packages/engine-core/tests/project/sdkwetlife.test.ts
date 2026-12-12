@@ -79,7 +79,7 @@ const mkWorldManifest = (chunks: unknown[]): AshfoxWorldManifest =>
   const mkPair = () => {
     const g = new THREE.Group();
     const gExp = new THREE.BoxGeometry(1, 1, 1);
-    gExp.setAttribute('_sky_exposure', new THREE.BufferAttribute(new Float32Array(24).fill(0), 1));
+    gExp.setAttribute('_sky_edge', new THREE.BufferAttribute(new Float32Array(24 * 4), 4));
     const gOpen = new THREE.BoxGeometry(1, 1, 1);
     g.add(new THREE.Mesh(gExp, sharedMat), new THREE.Mesh(gOpen, sharedMat));
     return g;
@@ -148,16 +148,24 @@ const testRuntimeWetLifecycle = async (): Promise<void> => {
     geo.rotateX(-Math.PI / 2);
     geo.translate(0, 2, 0);
     if (hasExp)
-      geo.setAttribute('_sky_exposure', new THREE.BufferAttribute(new Float32Array(4).fill(0), 1));
+      geo.setAttribute(
+        '_sky_edge',
+        new THREE.BufferAttribute(
+          new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]),
+          4,
+        ),
+      );
     const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ name: 'world_water' }));
     m.userData.ashfoxRole = 'water';
     g.add(m);
     if (hasExp) {
       const cave = geo.clone();
-      cave.deleteAttribute('_sky_exposure');
       cave.setAttribute(
-        '_sky_access',
-        new THREE.BufferAttribute(new Float32Array(4).fill(0.03), 1),
+        '_sky_edge',
+        new THREE.BufferAttribute(
+          new Float32Array([0.03, 0, 0, 0, 0.03, 0, 0, 0, 0.03, 0, 0, 0, 0.03, 0, 0, 0]),
+          4,
+        ),
       );
       const caveWater = new THREE.Mesh(
         cave,
@@ -166,10 +174,7 @@ const testRuntimeWetLifecycle = async (): Promise<void> => {
       caveWater.userData.ashfoxRole = 'water';
       g.add(caveWater);
       const indoor = new THREE.BoxGeometry();
-      indoor.setAttribute(
-        '_sky_exposure',
-        new THREE.BufferAttribute(new Float32Array(24).fill(0), 1),
-      );
+      indoor.setAttribute('_sky_edge', new THREE.BufferAttribute(new Float32Array(24 * 4), 4));
       g.add(
         new THREE.Mesh(indoor, terrainMat),
         new THREE.Mesh(new THREE.BoxGeometry(), terrainMat),
@@ -281,7 +286,7 @@ const testRuntimeWetLifecycle = async (): Promise<void> => {
   assert.equal(
     w11Mat.uniforms.uHasSkyExposure!.value,
     1,
-    'attribute-present water reads _sky_exposure',
+    'attribute-present water reads _sky_edge.y',
   );
   assert.equal(
     w00Mat.uniforms.uRainIntensity,
@@ -290,8 +295,8 @@ const testRuntimeWetLifecycle = async (): Promise<void> => {
   );
   const caveMat = (c11.root.children[1] as THREE.Mesh).material as THREE.ShaderMaterial;
   assert.equal(caveMat.uniforms.uHasSkyAccess!.value, 1);
-  assert.equal(caveMat.uniforms.uHasSkyExposure!.value, 0);
-  assert.equal(w11Mat.uniforms.uHasSkyAccess!.value, 0);
+  assert.equal(caveMat.uniforms.uHasSkyExposure!.value, 1);
+  assert.equal(w11Mat.uniforms.uHasSkyAccess!.value, 1);
   assert.equal(w00Mat.uniforms.uHasSkyAccess!.value, 0);
   assert.equal(w00Mat.uniforms.uRainIntensity, caveMat.uniforms.uRainIntensity);
   const scatter = c11.root.children[4] as THREE.InstancedMesh;
@@ -380,16 +385,8 @@ const testRuntimeWetLifecycle = async (): Promise<void> => {
   const eqMatB = (armorB.root.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial;
   assert.notEqual(matA, actorTplMat, 'actor A clones off shared template material');
   assert.notEqual(matA, matB, 'actor A and B own isolated material refs');
-  assert.equal(
-    actorTplGeo.getAttribute('_sky_exposure'),
-    undefined,
-    'shared actor geometry untouched',
-  );
-  assert.equal(
-    armorTplGeo.getAttribute('_sky_exposure'),
-    undefined,
-    'shared armor geometry untouched',
-  );
+  assert.equal(actorTplGeo.getAttribute('_sky_edge'), undefined, 'shared actor geometry untouched');
+  assert.equal(armorTplGeo.getAttribute('_sky_edge'), undefined, 'shared armor geometry untouched');
   assert.equal(
     matA.customProgramCacheKey(),
     matB.customProgramCacheKey(),

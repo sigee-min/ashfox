@@ -12,6 +12,10 @@ export interface WeldMeshInput {
   readonly skyExposure?: ArrayLike<number>;
   /** `_LIGHT_BAKE` bytes (`0..255`, 4 per vertex), derived from position and normal; does not change the weld key. */
   readonly lightBake?: ArrayLike<number>;
+  /** `_FACE_EDGE` bytes (`0..255`, 2 per vertex); distinct edge metadata must not weld together. */
+  readonly faceEdge?: ArrayLike<number>;
+  /** `_FACE_ST` bytes (`1..255`, 2 per vertex); distinct quad extents must not weld together. */
+  readonly faceSt?: ArrayLike<number>;
   readonly colors?: ArrayLike<number>;
   readonly tangents?: ArrayLike<number>;
   readonly joints?: ArrayLike<number>;
@@ -34,6 +38,8 @@ interface WeldedMeshResult {
   readonly skyAccess?: ArrayLike<number>;
   readonly skyExposure?: ArrayLike<number>;
   readonly lightBake?: ArrayLike<number>;
+  readonly faceEdge?: ArrayLike<number>;
+  readonly faceSt?: ArrayLike<number>;
   readonly colors?: ArrayLike<number>;
   readonly tangents?: ArrayLike<number>;
   readonly joints?: ArrayLike<number>;
@@ -130,6 +136,8 @@ const resolveAttributeLayout = (input: WeldMeshInput): AttributeLayout => {
     [input.skyAccess, n, 'WeldMeshInput skyAccess must match SCALAR vertex count.'],
     [input.skyExposure, n, 'WeldMeshInput skyExposure must match SCALAR vertex count.'],
     [input.lightBake, n * 4, 'WeldMeshInput lightBake must match VEC4 vertex count.'],
+    [input.faceEdge, n * 2, 'WeldMeshInput faceEdge must match VEC2 vertex count.'],
+    [input.faceSt, n * 2, 'WeldMeshInput faceSt must match VEC2 vertex count.'],
     [input.tangents, n * 4, 'WeldMeshInput tangents must match VEC4 vertex count.'],
     [input.weights, n * 4, 'WeldMeshInput weights must match VEC4 vertex count.'],
   ];
@@ -144,6 +152,15 @@ const resolveAttributeLayout = (input: WeldMeshInput): AttributeLayout => {
   };
 };
 
+const hashBytePair = (h: number, arr: ArrayLike<number> | undefined, v: number): number =>
+  arr ? mixWord(h, (arr[v * 2]! & 0xff) | ((arr[v * 2 + 1]! & 0xff) << 8)) : h;
+
+const hashSkyAndFaceAttrs = (h: number, input: WeldMeshInput, v: number): number => {
+  let acc = input.skyAccess ? mixWord(h, quantizeUnitByte(input.skyAccess[v]!)) : h;
+  if (input.skyExposure) acc = mixWord(acc, quantizeUnitByte(input.skyExposure[v]!));
+  return hashBytePair(hashBytePair(acc, input.faceEdge, v), input.faceSt, v);
+};
+
 const hashVertex = (input: WeldMeshInput, layout: AttributeLayout, v: number): number => {
   let h: number = FNV1A_OFFSET;
   h = hashSlice(h, input.positions, v * 3, 3);
@@ -152,8 +169,7 @@ const hashVertex = (input: WeldMeshInput, layout: AttributeLayout, v: number): n
   if (input.uv1) h = hashSlice(h, input.uv1, v * 2, 2);
   if (input.waterDepth) h = hashFloat(h, input.waterDepth[v]!);
   if (input.waterCascade) h = hashSlice(h, input.waterCascade, v * 3, 3);
-  if (input.skyAccess) h = mixWord(h, quantizeUnitByte(input.skyAccess[v]!));
-  if (input.skyExposure) h = mixWord(h, quantizeUnitByte(input.skyExposure[v]!));
+  h = hashSkyAndFaceAttrs(h, input, v);
   if (input.colors && layout.colorStride > 0) {
     h = hashSlice(h, input.colors, v * layout.colorStride, layout.colorStride);
   }
@@ -223,6 +239,8 @@ const verticesEqual = (
   optionalSliceEq(input.waterCascade, a, b, 3) &&
   unitByteEq(input.skyAccess, a, b) &&
   unitByteEq(input.skyExposure, a, b) &&
+  optionalSliceEq(input.faceEdge, a, b, 2) &&
+  optionalSliceEq(input.faceSt, a, b, 2) &&
   (layout.colorStride === 0 || optionalSliceEq(input.colors, a, b, layout.colorStride)) &&
   tangentAndSkinEqual(input, layout, a, b);
 
@@ -393,6 +411,8 @@ const buildUnchangedResult = (
   ...(input.skyAccess ? { skyAccess: input.skyAccess } : {}),
   ...(input.skyExposure ? { skyExposure: input.skyExposure } : {}),
   ...(input.lightBake ? { lightBake: input.lightBake } : {}),
+  ...(input.faceEdge ? { faceEdge: input.faceEdge } : {}),
+  ...(input.faceSt ? { faceSt: input.faceSt } : {}),
   ...(input.colors && layout.colorStride > 0 ? { colors: input.colors } : {}),
   ...(input.tangents ? { tangents: input.tangents } : {}),
   ...(input.joints && layout.jointStride > 0 ? { joints: input.joints } : {}),
@@ -403,6 +423,30 @@ const buildUnchangedResult = (
   triangleCountBefore: triBefore,
   triangleCountAfter: triBefore,
   removedDegenerateTriangles: 0,
+});
+
+const copyWorldAuxStreams = (
+  input: WeldMeshInput,
+  order: Uint32Array,
+  outVerts: number,
+): Partial<WeldedMeshResult> => ({
+  ...(input.waterDepth
+    ? { waterDepth: copyStridedFloat64(input.waterDepth, order, outVerts, 1) }
+    : {}),
+  ...(input.waterCascade
+    ? { waterCascade: copyStridedFloat64(input.waterCascade, order, outVerts, 3) }
+    : {}),
+  ...(input.skyAccess
+    ? { skyAccess: copyStridedFloat64(input.skyAccess, order, outVerts, 1) }
+    : {}),
+  ...(input.skyExposure
+    ? { skyExposure: copyStridedFloat64(input.skyExposure, order, outVerts, 1) }
+    : {}),
+  ...(input.lightBake
+    ? { lightBake: copyStridedFloat64(input.lightBake, order, outVerts, 4) }
+    : {}),
+  ...(input.faceEdge ? { faceEdge: copyStridedFloat64(input.faceEdge, order, outVerts, 2) } : {}),
+  ...(input.faceSt ? { faceSt: copyStridedFloat64(input.faceSt, order, outVerts, 2) } : {}),
 });
 
 /** Welds identical vertices by spatial + attribute hash and strips degenerate triangles. */
@@ -420,33 +464,13 @@ export const weldIndexedMesh = (input: WeldMeshInput): WeldedMeshResult => {
     normals: copyStridedFloat64(input.normals, order, outVerts, 3),
     ...(input.uvs ? { uvs: copyStridedFloat64(input.uvs, order, outVerts, 2) } : {}),
     ...(input.uv1 ? { uv1: copyStridedFloat64(input.uv1, order, outVerts, 2) } : {}),
-    ...(input.waterDepth
-      ? { waterDepth: copyStridedFloat64(input.waterDepth, order, outVerts, 1) }
-      : {}),
-    ...(input.waterCascade
-      ? {
-          waterCascade: copyStridedFloat64(input.waterCascade, order, outVerts, 3),
-        }
-      : {}),
-    ...(input.skyAccess
-      ? { skyAccess: copyStridedFloat64(input.skyAccess, order, outVerts, 1) }
-      : {}),
-    ...(input.skyExposure
-      ? { skyExposure: copyStridedFloat64(input.skyExposure, order, outVerts, 1) }
-      : {}),
-    ...(input.lightBake
-      ? { lightBake: copyStridedFloat64(input.lightBake, order, outVerts, 4) }
-      : {}),
+    ...copyWorldAuxStreams(input, order, outVerts),
     ...(input.colors && layout.colorStride > 0
-      ? {
-          colors: copyStridedFloat64(input.colors, order, outVerts, layout.colorStride),
-        }
+      ? { colors: copyStridedFloat64(input.colors, order, outVerts, layout.colorStride) }
       : {}),
     ...(input.tangents ? { tangents: copyStridedFloat64(input.tangents, order, outVerts, 4) } : {}),
     ...(input.joints && layout.jointStride > 0
-      ? {
-          joints: copyStridedUint32(input.joints, order, outVerts, layout.jointStride),
-        }
+      ? { joints: copyStridedUint32(input.joints, order, outVerts, layout.jointStride) }
       : {}),
     ...(input.weights ? { weights: copyStridedFloat64(input.weights, order, outVerts, 4) } : {}),
     indices: compactIndices,

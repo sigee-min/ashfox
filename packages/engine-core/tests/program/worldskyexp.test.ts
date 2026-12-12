@@ -352,10 +352,10 @@ const attributeBytes = (glb: Uint8Array, name: string): Uint8Array[] => {
       const acc = doc.accessors[idx]!;
       assert.equal(acc.componentType, 5121, `${name} is UNSIGNED_BYTE`);
       assert.equal(acc.normalized, true, `${name} is normalized`);
-      assert.equal(acc.type, 'SCALAR');
+      assert.equal(acc.type, 'VEC4');
       const view = doc.bufferViews[acc.bufferView]!;
       const stride = view.extensions?.EXT_meshopt_compression?.byteStride ?? view.byteStride;
-      assert.equal(stride, 4, `${name} elements are 4-byte aligned`);
+      assert.equal(stride, 8, `${name} elements sit in an 8-byte strided packed view`);
       const bytes = Uint8Array.from(readAccessor(doc, bin, idx), (v) => Math.round(v * 255));
       out.push(bytes);
     }
@@ -375,17 +375,22 @@ const testShowcaseChunkGlb = async (): Promise<void> => {
   const [cx, cz] = firstSettlementChunk(prod);
   const chunk = buildWorldChunkArtifact(prod, cx, cz);
   assert.ok(chunk.glbBytes.length <= MAX_CHUNK_GLB_BYTES, 'showcase chunk GLB within budget');
-  const exposure = attributeBytes(chunk.glbBytes, '_SKY_EXPOSURE');
-  assert.ok(exposure.length > 0, 'a settlement chunk emits _SKY_EXPOSURE on world_terrain');
-  const levels = new Set(exposure.flatMap((b) => [...b]));
+  const skyEdge = attributeBytes(chunk.glbBytes, '_SKY_EDGE');
+  assert.ok(skyEdge.length > 0, 'a settlement chunk emits _SKY_EDGE on world_terrain');
+  const expLevels = new Set(
+    skyEdge.flatMap((b) => Array.from({ length: b.length / 4 }, (_, i) => b[i * 4 + 1]!)),
+  );
   const eave = Math.round((SKY_EXPOSURE_EAVE / SKY_EXPOSURE_MAX) * 255);
   assert.deepEqual(
-    [...levels].sort((x, y) => x - y),
+    [...expLevels].sort((x, y) => x - y),
     [0, eave, 255],
-    'dry, eave, and wet bytes',
+    'dry, eave, and wet bytes in _SKY_EDGE.y',
   );
   if (prod.caves.length === 0) {
-    assert.equal(attributeBytes(chunk.glbBytes, '_SKY_ACCESS').length, 0, 'no cave channel');
+    const accessLevels = new Set(
+      skyEdge.flatMap((b) => Array.from({ length: b.length / 4 }, (_, i) => b[i * 4]!)),
+    );
+    assert.deepEqual([...accessLevels], [255], 'no cave attenuation in _SKY_EDGE.x');
   }
   const textures = new Map(
     buildWorldTerrainTextures().map((t) => [t.path.replace(/^chunks\//, ''), t.bytes]),

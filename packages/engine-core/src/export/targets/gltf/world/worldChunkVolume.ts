@@ -47,6 +47,8 @@ export interface ChunkVoxelVolume {
   readonly opaqueBits: Uint32Array;
   readonly skyLight: Uint8Array;
   readonly wetCol: Uint8Array;
+  /** Local voxel Y of the water surface per padded column (`-1` when dry). */
+  readonly waterTopLy: Int16Array;
   readonly colTops: Int32Array;
   readonly topRot90?: Uint8Array;
   readonly subVoxels: SubVoxelEntry[];
@@ -152,7 +154,8 @@ export const getLayerLocal = (
   ly: number,
   cz: number,
 ): number => {
-  const [px, pz] = [cx + 1, cz + 1];
+  const px = cx + 1;
+  const pz = cz + 1;
   if (px < 0 || px >= vol.stride || pz < 0 || pz >= vol.stride || ly < 0 || ly >= vol.height) {
     return -1;
   }

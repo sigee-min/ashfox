@@ -78,9 +78,11 @@ const RECORDED = {
   // Boulders stamp the authored, column-grounded natural_boulder structure (#376).
   // Exact-affine `_LIGHT_BAKE` merge split (#692) with lattice-compatible AO runs:
   // LOD0 +400 verts (+0.31% quads) / LOD1 +20 / LOD2 +8 / -11 G3 edges vs. the no-split baseline.
-  lodVertices: [128688, 30960, 8464],
-  lodTriangles: [64344, 15480, 4232],
-  g3NonManifoldEdges: 1485,
+  // Outer-edge-aware `_FACE_EDGE` greedy merge split (#797):
+  // LOD0 +6100 verts (+4.74%) / LOD1 +1608 (+5.19%) / LOD2 +440 (+5.20%) / -1 G3 edge.
+  lodVertices: [134788, 32568, 8904],
+  lodTriangles: [67394, 16284, 4452],
+  g3NonManifoldEdges: 1484,
   g4CoarseSameLodWallOverlapM2: [332, 1072],
 } as const;
 

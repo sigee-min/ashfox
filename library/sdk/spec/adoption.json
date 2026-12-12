@@ -64,7 +64,20 @@
         "weatherPriorityBonus"
       ],
       "resolvedWater": ["id", "kind", "preset"],
-      "ambient": ["maxEmittersPerChunk"]
+      "ambient": ["maxEmittersPerChunk"],
+      "faceEdge": [
+        "bitsPerEdge",
+        "viewByteStride",
+        "skyEdgeByteOffset",
+        "stByteOffset",
+        "kindContinue",
+        "kindConvex",
+        "kindConcave",
+        "kindMaterialChange",
+        "kindGroundContact",
+        "kindWaterContact",
+        "kindOpen"
+      ]
     },
     "godot": {
       "surfaceClassProperties": [
@@ -237,6 +250,19 @@
         "distanceFadeStartM",
         "distanceFadeEndM",
         "maxEmittersPerChunk"
+      ],
+      "faceEdge": [
+        "bitsPerEdge",
+        "viewByteStride",
+        "skyEdgeByteOffset",
+        "stByteOffset",
+        "kindContinue",
+        "kindConvex",
+        "kindConcave",
+        "kindMaterialChange",
+        "kindGroundContact",
+        "kindWaterContact",
+        "kindOpen"
       ]
     },
     "unity": {
@@ -408,6 +434,19 @@
         "distanceFadeStartM",
         "distanceFadeEndM",
         "maxEmittersPerChunk"
+      ],
+      "faceEdge": [
+        "bitsPerEdge",
+        "viewByteStride",
+        "skyEdgeByteOffset",
+        "stByteOffset",
+        "kindContinue",
+        "kindConvex",
+        "kindConcave",
+        "kindMaterialChange",
+        "kindGroundContact",
+        "kindWaterContact",
+        "kindOpen"
       ]
     }
   }

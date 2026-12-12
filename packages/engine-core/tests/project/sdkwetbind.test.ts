@@ -69,13 +69,15 @@ const decodeMeshoptAttrsV0 = (src: Uint8Array, count: number, stride: number): U
   const { doc, bin } = parseGlb(settleChunk.glbBytes);
   const binBytes = new Uint8Array(bin.buffer, bin.byteOffset, bin.byteLength);
 
-  // Verify exported terrain _SKY_EXPOSURE decodes identically via our shipped meshopt v0 decoder.
-  const terrainPrim = doc.meshes.find(
-    (m) => m.primitives[0]?.attributes._SKY_EXPOSURE !== undefined,
-  )!.primitives[0]!;
-  const expAccIdx = terrainPrim.attributes._SKY_EXPOSURE!;
-  assert.ok(expAccIdx !== undefined, 'exported settlement terrain emits _SKY_EXPOSURE');
-  const expectedVals = Array.from(readAccessor(doc, bin, expAccIdx), (v) => Math.round(v * 255));
+  // Verify exported terrain _SKY_EDGE.y decodes identically via our shipped meshopt v0 decoder.
+  const terrainPrim = doc.meshes.find((m) => m.primitives[0]?.attributes._SKY_EDGE !== undefined)!
+    .primitives[0]!;
+  const expAccIdx = terrainPrim.attributes._SKY_EDGE!;
+  assert.ok(expAccIdx !== undefined, 'exported settlement terrain emits _SKY_EDGE');
+  const rawVec4 = readAccessor(doc, bin, expAccIdx);
+  const expectedVals = Array.from({ length: rawVec4.length / 4 }, (_, i) =>
+    Math.round(rawVec4[i * 4 + 1]! * 255),
+  );
   const acc = doc.accessors[expAccIdx]!;
   const bv = doc.bufferViews[acc.bufferView]!;
   const mo = bv.extensions?.EXT_meshopt_compression;
@@ -83,21 +85,21 @@ const decodeMeshoptAttrsV0 = (src: Uint8Array, count: number, stride: number): U
   const decodedRaw = mo
     ? decodeMeshoptAttrsV0(binBytes.subarray(moOff, moOff + mo.byteLength), mo.count, mo.byteStride)
     : binBytes.subarray(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength);
-  const stride = mo?.byteStride ?? bv.byteStride ?? 1;
-  const decodedVals = Array.from({ length: acc.count }, (_, i) => decodedRaw[i * stride]!);
+  const stride = mo?.byteStride ?? bv.byteStride ?? 4;
+  const decodedVals = Array.from({ length: acc.count }, (_, i) => decodedRaw[i * stride + 1]!);
   assert.deepEqual(
     decodedVals,
     expectedVals,
-    'native GLB decoder matches _SKY_EXPOSURE byte-for-byte',
+    'native GLB decoder matches _SKY_EDGE.y byte-for-byte',
   );
   assert.ok(
     decodedVals.includes(0) && decodedVals.includes(255),
     'terrain has both dry=0 & wet=255',
   );
 
-  // Verify missing-attribute geometry (e.g. coarse LOD terrain without _SKY_EXPOSURE) exists in exported GLBs.
+  // Verify missing-attribute geometry (e.g. non-terrain meshes without _SKY_EDGE) exists in exported GLBs.
   assert.ok(
-    doc.meshes.some((m) => m.primitives[0]?.attributes._SKY_EXPOSURE === undefined),
+    doc.meshes.some((m) => m.primitives[0]?.attributes._SKY_EDGE === undefined),
     'exported chunk also contains missing-attribute meshes that take per-geometry fallback',
   );
 

@@ -156,6 +156,27 @@ export const terrainTileModule = (tile: TerrainAtlasTile): TerrainTileModule =>
 
 export const ATLAS_SLOT_COUNT = ATLAS_SLOTS.length;
 
+const NATURAL_TERRAIN_MODULES: ReadonlySet<TerrainTileModule> = new Set([
+  'earth',
+  'ground',
+  'snow',
+  'foliage',
+  'gravel',
+  'cliff',
+  'basalt',
+  'cave',
+]);
+
+const NATURAL_TERRAIN_FLAGS = Uint8Array.from(ATLAS_SLOTS, (slot, idx) => {
+  if (idx >= PROP_SLOT_START) return 0;
+  const tile = slot.tile as TerrainAtlasTile;
+  return tile === 'alpine_rock' || NATURAL_TERRAIN_MODULES.has(TILE_STD_MODULE[tile]!) ? 1 : 0;
+});
+
+/** Whether an atlas layer belongs to a natural-terrain block category (ground, rock, soil, snow). */
+export const isNaturalTerrainLayer = (layer: number): boolean =>
+  layer >= 0 && layer < ATLAS_SLOT_COUNT && NATURAL_TERRAIN_FLAGS[layer] === 1;
+
 export const isArchitectureAtlasLayer = (layer: number): boolean =>
   layer >= ARCH_SLOT_START && layer < ATLAS_SLOT_COUNT;
 export const TERRAIN_ATLAS_SPEC = terrainAtlasSpec(TERRAIN_TILE_PX, ATLAS_SLOT_COUNT);

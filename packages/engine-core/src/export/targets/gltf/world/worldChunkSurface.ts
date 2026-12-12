@@ -1,6 +1,11 @@
 import type { GltfMesh, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
-import { compileQuantizedGltfPrimitive, lightBakeStream } from '../mesh/primitive';
+import {
+  compileQuantizedGltfPrimitive,
+  faceEdgeStream,
+  faceStStream,
+  lightBakeStream,
+} from '../mesh/primitive';
 import { computePositionsBounds, normalizePositionsWithBounds } from '../mesh/vertexLayout';
 import type { TerrainMeshBuffers } from './worldBuffer';
 import { TERRAIN_UV_UNIT_SCALE, type WorldWindowTone } from './worldChunk';
@@ -34,6 +39,7 @@ const buildChunkTerrainPrims = (
   const hasSubSky = hasAttenuatedStream(reg.terrain, reg.terrain.skyAccess);
   const hasShelter = hasAttenuatedStream(reg.terrain, reg.terrain.skyExposure);
   const scaledUvs = reg.terrain.uvs.map((v) => Math.round(v * TERRAIN_UV_UNIT_SCALE));
+  const vertexCount = reg.terrain.positions.length / 3;
   return [
     compileQuantizedGltfPrimitive(
       writer,
@@ -51,7 +57,9 @@ const buildChunkTerrainPrims = (
       includeUv1 ? reg.terrain.uv1 : undefined,
       hasSubSky ? reg.terrain.skyAccess : undefined,
       hasShelter ? reg.terrain.skyExposure : undefined,
-      lightBakeStream(reg.terrain.lightBake, reg.terrain.positions.length / 3),
+      lightBakeStream(reg.terrain.lightBake, vertexCount),
+      faceEdgeStream(reg.terrain.faceEdge, vertexCount),
+      faceStStream(reg.terrain.faceSt, vertexCount),
     ),
   ];
 };

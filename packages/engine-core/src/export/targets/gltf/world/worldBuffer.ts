@@ -16,6 +16,10 @@ export interface TerrainMeshBuffers {
   readonly skyExposure?: number[];
   /** `_LIGHT_BAKE` bytes (4 per vertex), filled by `lightSampler` once a light field is baked. */
   readonly lightBake?: number[];
+  /** `_FACE_EDGE` bytes (2 per vertex, 4×3-bit edge kinds in UV space). */
+  readonly faceEdge?: number[];
+  /** `_FACE_ST` bytes (2 per vertex, merged quad extent in blocks along U and V). */
+  readonly faceSt?: number[];
   lightSampler?: LightBakeSampler;
   readonly indices: number[];
 }
@@ -40,6 +44,8 @@ export const createTerrainMeshBuffers = (): TerrainMeshBuffers => ({
   skyAccess: [],
   skyExposure: [],
   lightBake: [],
+  faceEdge: [],
+  faceSt: [],
   indices: [],
 });
 
@@ -57,6 +63,18 @@ const pushDefaultedQuadAttr = (
   dst.push(...defaults);
 };
 
+const pushRepeatedPair = (
+  dst: number[] | undefined,
+  pair: readonly [number, number] | undefined,
+  d0: number,
+  d1: number,
+): void => {
+  if (!dst) return;
+  const a = pair ? pair[0] : d0;
+  const b = pair ? pair[1] : d1;
+  dst.push(a, b, a, b, a, b, a, b);
+};
+
 export const pushTerrainQuad = (
   buf: TerrainMeshBuffers,
   corners: ArrayLike<number>,
@@ -66,6 +84,8 @@ export const pushTerrainQuad = (
   flipDiag = false,
   skyAccess?: ArrayLike<number>,
   skyExposure = 1,
+  faceEdge?: readonly [number, number],
+  faceSt?: readonly [number, number],
 ): void => {
   const base = buf.positions.length / 3;
   for (let i = 0; i < 12; i += 1) buf.positions.push(corners[i]!);
@@ -75,6 +95,8 @@ export const pushTerrainQuad = (
   pushDefaultedQuadAttr(buf.skyAccess, skyAccess, [1, 1, 1, 1]);
   buf.skyExposure?.push(skyExposure, skyExposure, skyExposure, skyExposure);
   if (buf.lightBake && buf.lightSampler) buf.lightSampler(corners, normal, buf.lightBake);
+  pushRepeatedPair(buf.faceEdge, faceEdge, 0, 0);
+  pushRepeatedPair(buf.faceSt, faceSt, 1, 1);
   if (flipDiag) {
     buf.indices.push(base + 1, base + 2, base + 3, base + 1, base + 3, base);
   } else {

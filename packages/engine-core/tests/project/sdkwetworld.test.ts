@@ -22,10 +22,12 @@ import { samplePropSkyExposure } from '../../src/export/targets/gltf/world/world
   const scene = new THREE.Scene();
   const root = new THREE.Group();
   const terrainGeo = new THREE.BoxGeometry(2, 1, 2);
-  terrainGeo.setAttribute(
-    '_sky_exposure',
-    new THREE.BufferAttribute(new Float32Array(terrainGeo.attributes.position!.count).fill(0), 1),
-  );
+  const skyEdgeBuf = new Float32Array(terrainGeo.attributes.position!.count * 4);
+  for (let i = 0; i < terrainGeo.attributes.position!.count; i += 1) {
+    skyEdgeBuf[i * 4] = 1;
+    skyEdgeBuf[i * 4 + 1] = 0;
+  }
+  terrainGeo.setAttribute('_sky_edge', new THREE.BufferAttribute(skyEdgeBuf, 4));
   const sharedMat = new THREE.MeshStandardMaterial({ name: 'world_terrain' });
   const indoorTerrain = new THREE.Mesh(terrainGeo, sharedMat);
   const openGeo = new THREE.BoxGeometry(2, 1, 2);
@@ -72,11 +74,11 @@ import { samplePropSkyExposure } from '../../src/export/targets/gltf/world/world
   const scatterMat = scatterMesh.material as THREE.MeshStandardMaterial;
   const vehMat = vehicleMesh.material as THREE.MeshStandardMaterial;
 
-  assert.equal(indoorMat.defines?.ASHFOX_HAS_SKY_EXPOSURE, 1, 'indoor terrain binds _SKY_EXPOSURE');
+  assert.equal(indoorMat.defines?.ASHFOX_HAS_SKY_EXPOSURE, 1, 'indoor terrain binds _SKY_EDGE.y');
   assert.equal(
     indoorMat.defines?.ASHFOX_HAS_SKY_ACCESS,
-    undefined,
-    '_SKY_ACCESS stays cave-only and is not set by _SKY_EXPOSURE',
+    1,
+    'packed _SKY_EDGE binds .x sky access (1.0 above ground) alongside .y exposure',
   );
   assert.notEqual(indoorMat, openMat, 'shared material clones cleanly per exposure attribute');
   assert.equal(openMat.defines?.ASHFOX_HAS_SKY_EXPOSURE, undefined);
@@ -217,7 +219,7 @@ import { samplePropSkyExposure } from '../../src/export/targets/gltf/world/world
   const armorRef = (armorPiece.userData as { __ashfoxEntityWetExposureRef?: { value: number } })
     .__ashfoxEntityWetExposureRef;
   assert.equal(armorRef?.value, 0, 'equipped armor indoors stays dry');
-  assert.equal(armorPiece.geometry.getAttribute('_sky_exposure'), undefined, 'geometry untouched');
+  assert.equal(armorPiece.geometry.getAttribute('_sky_edge'), undefined, 'geometry untouched');
   applyDynamicWetExposure(armorPiece, 1);
   assert.equal(armorRef?.value, 1, 'equipped armor outdoors glistens');
   [inst.geometry, armorPiece.geometry].forEach((g) => g.dispose());
@@ -239,14 +241,14 @@ import { samplePropSkyExposure } from '../../src/export/targets/gltf/world/world
   assert.ok(plainWater.uniforms.uSkyIrradiance!.value instanceof THREE.Color);
   assert.match(
     plainWater.vertexShader,
-    /vSkyExposure = uHasSkyExposure > 0\.5 \? clamp\(_sky_exposure, 0\.0, 1\.0\) : vSkyAccess;/,
+    /vSkyExposure = uHasSkyExposure > 0\.5 \? clamp\(_sky_edge\.y, 0\.0, 1\.0\) : vSkyAccess;/,
   );
   assert.match(plainWater.fragmentShader, /ashfoxWetSkyMask\(vSkyExposure, uRainIntensity,/);
   assert.match(plainWater.fragmentShader, /ashfoxWetRippleNormal\(/);
 
   waterGeo.setAttribute(
-    '_sky_exposure',
-    new THREE.BufferAttribute(new Float32Array(waterGeo.attributes.position!.count).fill(0), 1),
+    '_sky_edge',
+    new THREE.BufferAttribute(new Float32Array(waterGeo.attributes.position!.count * 4), 4),
   );
   const maskedWater = createAshfoxWaterMaterial(
     new Set([new THREE.Mesh(waterGeo, new THREE.MeshStandardMaterial())]),

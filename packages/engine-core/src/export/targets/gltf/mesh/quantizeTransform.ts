@@ -1,6 +1,11 @@
 import { align4 } from '@ashfox/internal-contracts';
-import type { GltfBufferView, GltfDocument, GltfMesh, GltfNode } from '../contract';
+import type { GltfBufferView, GltfDocument, GltfMesh, GltfNode, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from './binary';
+import { addSkyEdgeAttributes } from './primitive';
+import {
+  WORLD_FACE_ST_ATTRIBUTE,
+  WORLD_SKY_EDGE_ATTRIBUTE,
+} from '../../../../../../../library/sdk/spec/worldManifest';
 import type { PositionBounds } from './vertexLayout';
 
 const COMP_COMPONENTS = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 } as const;
@@ -380,4 +385,30 @@ export const computeCanonicalWaterBounds = (
   const by = canonicalAxisBounds(mins[1]!, maxs[1]!, true);
   const bz = canonicalAxisBounds(mins[2]!, maxs[2]!, false);
   return { center: [bx.c, by.c, bz.c], halfExtent: [bx.h, by.h, bz.h] };
+};
+
+/** Re-packs normalized `_SKY_EDGE` and `_FACE_ST` streams into the shared stride-8 vertex view. */
+export const writeSkyEdgeAccessors = (
+  writer: GltfBinaryWriter,
+  skyEdge: number[] | undefined,
+  st: number[] | undefined,
+  vCount: number,
+): Partial<GltfPrimitive['attributes']> => {
+  if (!skyEdge && !st) return {};
+  const skyAccess = skyEdge ? new Array<number>(vCount) : undefined;
+  const skyExposure = skyEdge ? new Array<number>(vCount) : undefined;
+  const faceEdge = skyEdge ? new Array<number>(vCount * 2) : undefined;
+  if (skyEdge && skyAccess && skyExposure && faceEdge) {
+    for (let i = 0; i < vCount; i += 1) {
+      skyAccess[i] = skyEdge[i * 4]!;
+      skyExposure[i] = skyEdge[i * 4 + 1]!;
+      faceEdge[i * 2] = Math.round(skyEdge[i * 4 + 2]! * 255);
+      faceEdge[i * 2 + 1] = Math.round(skyEdge[i * 4 + 3]! * 255);
+    }
+  }
+  const packed = addSkyEdgeAttributes(writer, vCount, skyAccess, skyExposure, faceEdge, st);
+  return {
+    [WORLD_SKY_EDGE_ATTRIBUTE]: packed.skyEdge,
+    ...(packed.faceSt === undefined ? {} : { [WORLD_FACE_ST_ATTRIBUTE]: packed.faceSt }),
+  };
 };
