@@ -1360,14 +1360,6 @@
           {
             "subpath": "./scout_coat",
             "path": "scout_coat.ashfox"
-          },
-          {
-            "subpath": "./red_fox_marks",
-            "path": "red_fox_marks.ashfox"
-          },
-          {
-            "subpath": "./red_fox_skins",
-            "path": "red_fox_skins.ashfox"
           }
         ],
         "dependencies": []
