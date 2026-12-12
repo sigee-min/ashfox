@@ -46,3 +46,19 @@ export const isDesignCall = (name: string): name is DesignCallName =>
   Object.hasOwn(signatures, name);
 
 export const designCallSignature = (name: DesignCallName): DesignCallSignature => signatures[name];
+
+const nonEmpty = (count: number): boolean => count >= 1;
+const numericArities = Object.freeze({
+  abs: (count: number) => count === 1,
+  clamp: (count: number) => count === 3,
+  min: nonEmpty,
+  max: nonEmpty,
+});
+
+export type NumericCallName = keyof typeof numericArities;
+
+export const isNumericCall = (name: string): name is NumericCallName =>
+  Object.hasOwn(numericArities, name);
+
+export const hasValidNumericCallArity = (name: NumericCallName, count: number): boolean =>
+  numericArities[name](count);

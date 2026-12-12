@@ -10,7 +10,7 @@ import { fail, succeed, type AssetOperationResult } from './arithmetic';
 import { compareNumber } from './binary';
 import { evaluateDesignCall } from './relation';
 import { valueFromExact } from './runtime';
-import { isDesignCall } from './signatures';
+import { hasValidNumericCallArity, isDesignCall, type NumericCallName } from './signatures';
 import { assetVectorComponent, assetVectorType } from './types';
 
 type CallName = AssetTypedCallExpression['name'];
@@ -74,17 +74,11 @@ const evaluateClamp = (numbers: readonly AssetNumberValue[]): AssetOperationResu
   return exactResult(selected);
 };
 
-const hasValidNumericCount = (name: 'abs' | 'min' | 'max' | 'clamp', count: number): boolean => {
-  if (name === 'abs') return count === 1;
-  if (name === 'clamp') return count === 3;
-  return count >= 1;
-};
-
 const evaluateNumericCall = (
-  name: 'abs' | 'min' | 'max' | 'clamp',
+  name: NumericCallName,
   args: readonly AssetValue[],
 ): AssetOperationResult<AssetValue> => {
-  if (!hasValidNumericCount(name, args.length)) {
+  if (!hasValidNumericCallArity(name, args.length)) {
     return fail('asset.value.invalid-call', 'Function received an invalid argument count.');
   }
   if (args.some((value) => value.kind !== 'number')) {

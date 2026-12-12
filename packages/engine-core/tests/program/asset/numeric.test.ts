@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { evaluateAssetCall } from '../../../src/compiler/program/asset/value/call';
+import { compileAssetExpression } from '../../../src/compiler/program/asset/value/compile';
 import {
+  assetNumberValue,
   ASSET_EXACT_INTEGER_BITS,
   AssetValueNumericLimitError,
   assetExactNumber,
@@ -50,6 +53,60 @@ assert.deepEqual(assetExactNumber(0n, -8n, 'unit'), {
   denominator: 1n,
   unit: 'unit',
 });
-console.log(
-  'Exact numbers: signed bit boundaries, invalid inputs, integral normalization and rational reduction pass',
-);
+const span = { start: { offset: 0, line: 1, column: 1 }, end: { offset: 6, line: 1, column: 7 } };
+const literal = {
+  kind: 'number',
+  numerator: 2n,
+  denominator: 1n,
+  unit: 'unit',
+  rawUnit: 'u',
+  text: '2',
+  span,
+} as const;
+const argument = assetNumberValue(assetExactNumber(2n, 1n, 'unit'));
+
+for (const [name, accepted] of [
+  ['abs', [1]],
+  ['clamp', [3]],
+  ['min', [1, 2, 3, 4]],
+  ['max', [1, 2, 3, 4]],
+] as const) {
+  for (let count = 0; count <= 4; count++) {
+    const label = name + ' with ' + count + ' arguments';
+    const args = Array.from({ length: count }, () => literal);
+    const compiled = compileAssetExpression({ kind: 'call', name, args, span }, new Map());
+    const evaluated = evaluateAssetCall(
+      name,
+      args.map(() => argument),
+    );
+    const valid = accepted.some((size) => size === count);
+    assert.equal(compiled.ok, valid, label);
+    assert.equal(evaluated.ok, valid, label);
+    if (!compiled.ok) {
+      assert.deepEqual(
+        compiled.diagnostics,
+        [
+          {
+            code: 'asset.value.invalid-call',
+            message: name + ' received an invalid argument count.',
+            span,
+          },
+        ],
+        label,
+      );
+    }
+    if (!evaluated.ok) {
+      assert.deepEqual(
+        evaluated,
+        {
+          ok: false,
+          code: 'asset.value.invalid-call',
+          message: 'Function received an invalid argument count.',
+        },
+        label,
+      );
+    }
+  }
+}
+
+console.log('Exact numeric boundaries, normalization and numeric call arity pass');
