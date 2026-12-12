@@ -411,6 +411,8 @@ export const buildMotion = (
     buildTrack(context, state, rig, header.duration, track);
   const poses = buildPoses(context, state, rig, declaration.poses);
   const poseIds = new Set(poses.map((p) => p.id));
+  const durationSeconds =
+    Number(header.duration.value.numerator) / Number(header.duration.value.denominator);
   const expressions = buildExpressions(context, state, header.duration, declaration);
   return freeze({
     symbol: entry.symbol,
@@ -434,14 +436,8 @@ export const buildMotion = (
     poseKeys: buildPoseKeys(context, state, poseIds, header.duration, declaration.poseKeys),
     iks: buildMotionIks(context, state, rig, header.duration, declaration.iks),
     secondaries: buildSecondaries(context, state, rig, declaration.secondaries),
-    combat: buildCombatOps(context, state, rig, declaration.combatOps),
-    cues: buildCues(
-      context,
-      state,
-      rig,
-      Number(header.duration.value.numerator) / Number(header.duration.value.denominator),
-      declaration.cues,
-    ),
+    combat: buildCombatOps(context, state, rig, durationSeconds, declaration.combatOps),
+    cues: buildCues(context, state, rig, durationSeconds, declaration.cues),
     ...(expressions.length > 0 ? { expressions } : {}),
     span: declaration.span,
   });
