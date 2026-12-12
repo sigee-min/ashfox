@@ -12,7 +12,7 @@ import type {
 import { applyFacadeTarget } from './facade';
 import { emitRoof } from '../roof/roof';
 import type { RoofVoxelAccess } from '../roof/roofTypes';
-import { emitStaircase } from './staircase';
+import { emitStaircase, type StaircaseGeometry } from './staircase';
 import { assertCatalogBlock } from '../tiles/blockCheck';
 import { packVoxelKey } from '../tiles/voxelKey';
 import { failEval, pickWeightedState, type EvalState } from '../weather/weathering';
@@ -166,8 +166,8 @@ export const runStaircaseOp = (
     pos: IntVec3,
   ) => { readonly state: string; readonly assetAlias: string | null },
   fail: (code: string, msg: string) => never,
-): void => {
-  emitStaircase(
+): StaircaseGeometry => {
+  return emitStaircase(
     {
       ownerPath,
       size: grid.size,

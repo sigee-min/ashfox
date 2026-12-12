@@ -1,5 +1,5 @@
 import type { IntVec3, StructureOp } from '../../../project/structure/contract';
-import type { StructureFloorMeta, StructureRoomMeta } from '../contract';
+import type { StructureFloorMeta, StructureRoomMeta, StructureStairMeta } from '../contract';
 import { emitRoomShell } from './facade';
 import {
   buildFrameRoofOp,
@@ -14,7 +14,7 @@ import { expandRoomForJetty, extendFloorEnvelope, type FloorRoomEnvelope } from 
 import { getTransformGroupHandler } from './opsTransform';
 import { runFacadeOp, runRoofOp, runStaircaseOp } from './jigsaw';
 import { defineOpHandler, type StructureOpContext, type StructureOpHandler } from './opContext';
-import { applyFrame, transformBlockState } from '../weather/weathering';
+import { applyFrame, transformBlockState, type EvalState } from '../weather/weathering';
 
 type ArchOpKind = 'floor' | 'room' | 'staircase' | 'roof' | 'facade' | 'weathering';
 
@@ -123,6 +123,11 @@ const emitRoom = (
     state.interiorSpecs.push({ ownerPath, op: { ...op.interior, room: op.name }, frame });
 };
 
+const STAIR_METAS = new WeakMap<EvalState, StructureStairMeta[]>();
+
+export const getStairMetas = (state: EvalState): readonly StructureStairMeta[] =>
+  STAIR_METAS.get(state) ?? [];
+
 const handleStairOp = (
   ctx: StructureOpContext,
   op: Extract<StructureOp, { op: 'staircase' }>,
@@ -141,10 +146,11 @@ const handleStairOp = (
         (state.currentFloor ? state.currentFloor.y + state.currentFloor.height : yFrom + 4));
   const [lx, lz] = ctx.evalVec2(op.at);
   const [wx, _wy, wz] = applyFrame([lx, 0, lz], frame);
-  runStaircaseOp(
+  const facing = transformFacing(op.facing, frame);
+  const geom = runStaircaseOp(
     ownerPath,
     state,
-    { ...op, facing: transformFacing(op.facing, frame) },
+    { ...op, facing },
     [wx, wz],
     yFrom,
     yTo,
@@ -155,6 +161,21 @@ const handleStairOp = (
     (k, o, p) => ctx.resolvePalette(k, p, o),
     (c, m) => ctx.fail(c, m),
   );
+  const stairs = STAIR_METAS.get(state) ?? [];
+  stairs.push({
+    id: `stair_${stairs.length}`,
+    ...(op.inRoom ? { inRoom: op.inRoom } : {}),
+    style: op.style,
+    yFrom,
+    yTo,
+    facing,
+    exitFacing: geom.exitFacing,
+    stepCells: geom.stepCells,
+    entryCells: geom.entryCells,
+    exitCells: geom.exitCells,
+    ...(geom.railCells.length > 0 ? { railCells: geom.railCells } : {}),
+  });
+  STAIR_METAS.set(state, stairs);
   state.stats.stairCount += 1;
 };
 

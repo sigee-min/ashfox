@@ -13,24 +13,14 @@ import type { EvaluatedStructureResult, StructureRoomMeta, StructureStairMeta } 
 import { finalizeEvaluatedGrid } from './ops/jigsaw';
 import { compileEvaluatedInteriors } from './interior/compile';
 import { createOpContext, type StructureOpContext, type StructureOpHandler } from './ops/opContext';
-import { transformFacing } from './ops/frameOps';
 import { isOctagonOutside, isOctagonPerimeter } from './ops/octagon';
-import { ARCH_OP_HANDLERS } from './ops/opsArch';
-import { computeStaircaseGeometry } from './ops/staircase';
+import { ARCH_OP_HANDLERS, getStairMetas } from './ops/opsArch';
 import { TRANSFORM_OP_HANDLERS } from './ops/opsTransform';
 import { TREE_OP_HANDLERS } from './ops/opsTree';
 import { VOXEL_OP_HANDLERS } from './ops/opsVoxel';
 import { resolveOpeningConnections, resolveRoomEnclosure, solveBlockConnections } from './solver';
 import { resolveStructureUnitDesigns, type ResolvedStructureDesigns } from './designResolve';
-import {
-  IDENTITY_FRAME,
-  applyFrame,
-  createEvalState,
-  failEval,
-  type EvalState,
-} from './weather/weathering';
-
-const STAIR_METAS = new WeakMap<EvalState, StructureStairMeta[]>();
+import { IDENTITY_FRAME, createEvalState, failEval, type EvalState } from './weather/weathering';
 
 const STRUCTURE_OP_HANDLERS: Readonly<Record<StructureOp['op'], StructureOpHandler>> =
   Object.freeze({
@@ -40,53 +30,8 @@ const STRUCTURE_OP_HANDLERS: Readonly<Record<StructureOp['op'], StructureOpHandl
     ...TREE_OP_HANDLERS,
   });
 
-const recordStairMeta = (
-  ctx: StructureOpContext,
-  op: Extract<StructureOp, { op: 'staircase' }>,
-): void => {
-  const { state, frame } = ctx;
-  const room = op.inRoom ? (state.rooms.get(op.inRoom) ?? null) : null;
-  const yFrom =
-    op.yFrom !== undefined
-      ? ctx.evalScalar(op.yFrom) + frame.offset[1]
-      : (room?.from[1] ?? state.currentFloor?.y ?? 0);
-  const yTo =
-    op.yTo !== undefined
-      ? ctx.evalScalar(op.yTo) + frame.offset[1]
-      : (room?.to[1] ??
-        (state.currentFloor ? state.currentFloor.y + state.currentFloor.height : yFrom + 4));
-  const [lx, lz] = ctx.evalVec2(op.at);
-  const [wx, , wz] = applyFrame([lx, 0, lz], frame);
-  const facing = transformFacing(op.facing, frame);
-  const geom = computeStaircaseGeometry({
-    style: op.style,
-    at: [wx, wz],
-    yFrom,
-    yTo,
-    facing,
-    width: op.width ?? 1,
-    ...(op.rail ? { rail: op.rail } : {}),
-  });
-  const list = STAIR_METAS.get(state) ?? [];
-  list.push({
-    id: `stair_${list.length}`,
-    ...(op.inRoom ? { inRoom: op.inRoom } : {}),
-    style: op.style,
-    yFrom,
-    yTo,
-    facing,
-    exitFacing: geom.exitFacing,
-    stepCells: geom.stepCells,
-    entryCells: geom.entryCells,
-    exitCells: geom.exitCells,
-    ...(geom.railCells.length > 0 ? { railCells: geom.railCells } : {}),
-  });
-  STAIR_METAS.set(state, list);
-};
-
 const dispatchOp = (ctx: StructureOpContext, op: StructureOp): void => {
   STRUCTURE_OP_HANDLERS[op.op](ctx, op);
-  if (op.op === 'staircase') recordStairMeta(ctx, op);
 };
 
 const isInsideRoomXZ = (room: StructureRoomMeta, x: number, z: number): boolean =>
@@ -189,7 +134,7 @@ const finalizeEvalResult = (
   solveBlockConnections(state.voxels, state.states, state.stateToIdx, state.size);
   const rooms = resolveRoomEnclosure([...state.rooms.values()], state.voxels, state.size);
   const openings = resolveOpeningConnections(state.openings, rooms);
-  const stairs = STAIR_METAS.get(state) ?? [];
+  const stairs = getStairMetas(state);
   validateUpperStairExits(rootPath, state, rooms, stairs);
   const interiors =
     state.interiorSpecs.length > 0
