@@ -26,7 +26,7 @@ const indexSceneNodes = (
   nodes: readonly SceneNode[],
   location: RootLocation,
   diagnostics: WorkspaceDiagnostic[],
-): Map<string, SceneNode> => {
+): ReadonlyMap<string, SceneNode> => {
   const byId = new Map<string, SceneNode>();
   for (const node of nodes) {
     if (byId.has(node.id))
@@ -123,7 +123,10 @@ const validateScene = (
   animations: Readonly<Record<string, AnimationClip>>,
   textures: Readonly<Record<string, TextureAsset>>,
   location: RootLocation,
-): readonly WorkspaceDiagnostic[] => {
+): {
+  readonly byId: ReadonlyMap<string, SceneNode>;
+  readonly diagnostics: readonly WorkspaceDiagnostic[];
+} => {
   const diagnostics: WorkspaceDiagnostic[] = [];
   const byId = indexSceneNodes(nodes, location, diagnostics);
   if (!rootsMatchParentless(nodes, roots))
@@ -144,7 +147,7 @@ const validateScene = (
         `Canonical parent cycle contains node "${id}".`,
       ),
     );
-  return diagnostics;
+  return { byId, diagnostics };
 };
 
 const buildTextureRecord = (
@@ -240,14 +243,13 @@ export const finalizeCompiledModel = (
   if (!texResult.ok) return texResult;
   const nodeRecord = Object.fromEntries(orderedNodes.map((node) => [node.id, node]));
   const animationRecord = mergeClipExpressionSpecs(animations, nodeRecord, expressionSpecsByClipId);
-  const diagnostics = validateScene(
+  const { byId, diagnostics } = validateScene(
     orderedNodes,
     roots,
     animationRecord,
     texResult.record,
     location,
   );
-  const byId = new Map(orderedNodes.map((node) => [node.id, node]));
   const hzResolved = resolveCompiledHitzones(ir, byId, location);
   const allDiagnostics = [...diagnostics, ...hzResolved.diagnostics];
   const hitzones = hzResolved.hitzones;
