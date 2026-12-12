@@ -9,19 +9,23 @@ import {
   type AssetExpressionScalarType,
   type AssetExpressionType,
   type AssetScalarValueType,
-  type AssetTypedCallExpression,
   type AssetTypedExpression,
   type AssetValueDiagnostic,
 } from './contract';
 import { diagnostic, fitsExpected, immutableSpan } from './diagnostic';
-import { designCallSignature, isDesignCall, type DesignCallName } from './signatures';
+import {
+  designCallSignature,
+  hasValidNumericCallArity,
+  isDesignCall,
+  isNumericCall,
+  type DesignCallName,
+  type NumericCallName,
+} from './signatures';
 import { assetScalarInfo, assetVectorComponent, assetVectorInfo, assetVectorType } from './types';
 
 type NumberExpr = Extract<ProgramExpr, { readonly kind: 'number' }>;
 type CallExpr = Extract<ProgramExpr, { readonly kind: 'call' }>;
 type MemberExpr = Extract<ProgramExpr, { readonly kind: 'member' }>;
-
-const NUMERIC_CALLS: ReadonlySet<string> = new Set(['abs', 'min', 'max', 'clamp']);
 
 const scalarNode = (node: AssetTypedExpression): AssetExpressionScalarType | null =>
   assetScalarInfo(node.type)?.type ?? null;
@@ -265,15 +269,9 @@ const typedVectorCall = (
   });
 };
 
-const hasValidNumericCallArity = (name: string, count: number): boolean => {
-  if (name === 'abs') return count === 1;
-  if (name === 'clamp') return count === 3;
-  return count >= 1;
-};
-
 const typedNumericCall = (
   expression: CallExpr,
-  name: Extract<AssetTypedCallExpression['name'], 'abs' | 'min' | 'max' | 'clamp'>,
+  name: NumericCallName,
   children: readonly AssetTypedExpression[],
   expected: AssetExpressionType | undefined,
   diagnostics: AssetValueDiagnostic[],
@@ -327,14 +325,8 @@ export const typedCall = (
     const arity = expression.name === 'vec2' ? 2 : 3;
     return typedVectorCall(expression, expression.name, arity, children, expected, diagnostics);
   }
-  if (NUMERIC_CALLS.has(expression.name)) {
-    return typedNumericCall(
-      expression,
-      expression.name as 'abs' | 'min' | 'max' | 'clamp',
-      children,
-      expected,
-      diagnostics,
-    );
+  if (isNumericCall(expression.name)) {
+    return typedNumericCall(expression, expression.name, children, expected, diagnostics);
   }
   diagnostics.push(
     diagnostic(
