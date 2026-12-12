@@ -77,7 +77,7 @@ export type NonWorldDomainKind = 'sprite' | 'sound' | 'structure' | 'vfx';
 export type DomainEntryKind = NonWorldDomainKind | 'world';
 
 type Files = ReadonlyMap<string, DirectoryFile>;
-type PreparedSound = ReturnType<typeof prepareSoundGraph>;
+type PreparedSound = Parameters<typeof compilePreparedSound>[0];
 
 export interface DomainCompileContext extends DirectoryResources {
   readonly packages: DirectoryWorkspace['packages'];
@@ -135,11 +135,11 @@ const prepareSoundEntries = (
   const total = { outputFrames: 0, eventFrames: 0, weightedFrames: 0 };
   for (const e of entries) {
     if (kinds.get(e.path) !== 'sound') continue;
-    const item = prepareSoundGraph(cache?.soundUnits, filesByPath, e.path);
-    prepared.set(e.path, item);
-    total.outputFrames += item.budget.outputFrames;
-    total.eventFrames += item.budget.eventFrames;
-    total.weightedFrames += item.budget.weightedFrames;
+    const { unit, recipe, soundPaths } = prepareSoundGraph(cache?.soundUnits, filesByPath, e.path);
+    prepared.set(e.path, { unit, recipe, soundPaths });
+    total.outputFrames += recipe.budget.outputFrames;
+    total.eventFrames += recipe.budget.eventFrames;
+    total.weightedFrames += recipe.budget.weightedFrames;
     assertSoundWorkspaceBudget(e.path, prepared.size, total);
   }
   return prepared;

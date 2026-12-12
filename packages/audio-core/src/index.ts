@@ -7,7 +7,7 @@ import { conditionMaster, masterVariants } from './master';
 import { decodeCanonicalPcm16Samples, encodeWav, quantizePcm16 } from './wav';
 import { bakeLoop, releaseOneshot } from './loop';
 import { frame } from './curve';
-import { readRecipe, readRecipeWithBudget } from './read';
+import { readRecipeWithBudget } from './read';
 import {
   readBakedPlayback,
   type SoundProduct,
@@ -42,7 +42,8 @@ export { MIN_BAKED_LOOP_FRAMES, readBakedPlayback, SOUND_PROFILES } from './cont
 export { evaluateSoundQuality, formatSoundGateFailure } from './audit';
 export { SOUND_ID_MAX_LENGTH, SoundSyntaxError } from './validate';
 export { renderSoundInspectSheet } from './sheet';
-export type { SoundBudget } from './plan';
+import type { SoundBudget } from './plan';
+export type { SoundBudget };
 export const soundRecipeBudget = (rawRecipe: unknown) => readRecipeWithBudget(rawRecipe).budget;
 export type { SoundProduct } from './contract';
 
@@ -127,19 +128,36 @@ const renderProducts = (recipe: SoundRecipe): readonly SoundProduct[] => {
   return Object.freeze(sorted.map((variant, i) => toProduct(variant, mastered[i]!)));
 };
 
+class PreparedSoundRecipe {
+  readonly #recipe: SoundRecipe;
+  readonly budget: SoundBudget;
+
+  constructor(rawRecipe: unknown) {
+    const { recipe, budget } = readRecipeWithBudget(rawRecipe);
+    this.#recipe = recipe;
+    this.budget = budget;
+    Object.freeze(this);
+  }
+
+  compile(file: string): readonly SoundProduct[] {
+    try {
+      return renderProducts(this.#recipe);
+    } catch (error) {
+      if (error instanceof SoundError)
+        throw new SoundError(error.path, `${file}: ${error.detail}`, error.hint);
+      throw error;
+    }
+  }
+}
+
+export type { PreparedSoundRecipe };
+export const prepareSoundRecipe = (rawRecipe: unknown): PreparedSoundRecipe =>
+  new PreparedSoundRecipe(rawRecipe);
+
 export const compileSoundRecipe = (
   rawRecipe: unknown,
   file = 'sound.ashfox',
-): readonly SoundProduct[] => {
-  const recipe = readRecipe(rawRecipe);
-  try {
-    return renderProducts(recipe);
-  } catch (error) {
-    if (error instanceof SoundError)
-      throw new SoundError(error.path, `${file}: ${error.detail}`, error.hint);
-    throw error;
-  }
-};
+): readonly SoundProduct[] => prepareSoundRecipe(rawRecipe).compile(file);
 
 export const compileSoundSource = (source: string, file: string): readonly SoundProduct[] => {
   const { recipe, report } = parseSoundDocument(source, file);

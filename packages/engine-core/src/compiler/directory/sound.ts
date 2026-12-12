@@ -2,11 +2,11 @@ import { ImportDepth } from './importDepth';
 import { readUnit } from './cache';
 import {
   applySoundDefaults,
-  compileSoundRecipe,
   parseSoundUnit,
   resolveCrossModuleSoundDesigns,
   resolveParamValue,
-  soundRecipeBudget,
+  prepareSoundRecipe,
+  type PreparedSoundRecipe,
   SOUND_ID_MAX_LENGTH,
   SoundError,
   type SoundBudget,
@@ -367,6 +367,8 @@ export const prepareSoundGraph = (
   entryPath: string,
 ): {
   readonly unit: SoundSourceUnit;
+  readonly recipe: PreparedSoundRecipe;
+  /** Serializable input for separate worker processes. */
   readonly resolvedRecipe: Readonly<Record<string, unknown>>;
   readonly budget: SoundBudget;
   readonly soundPaths: readonly string[];
@@ -400,11 +402,12 @@ export const prepareSoundGraph = (
   if (root.kind !== 'sound') throw new Error(`${entryPath}: Expected sound entry`);
   const resolvedRecipe = resolveRecipeGraph(state);
   checkSoundHygiene(state);
-  const budget = soundRecipeBudget(resolvedRecipe);
+  const recipe = prepareSoundRecipe(resolvedRecipe);
   return {
     unit: root,
+    recipe,
     resolvedRecipe,
-    budget,
+    budget: recipe.budget,
     soundPaths: [...state.units.keys()],
   };
 };
@@ -412,11 +415,11 @@ export const prepareSoundGraph = (
 export const prepareDirectorySound = prepareSoundGraph.bind(null, undefined);
 
 export const compilePreparedSound = (
-  prepared: ReturnType<typeof prepareDirectorySound>,
+  prepared: Pick<ReturnType<typeof prepareDirectorySound>, 'unit' | 'recipe' | 'soundPaths'>,
   entryPath: string,
 ): CompiledDirectorySound => ({
   unit: prepared.unit,
-  budget: prepared.budget,
-  sounds: compileSoundRecipe(prepared.resolvedRecipe, entryPath),
+  budget: prepared.recipe.budget,
+  sounds: prepared.recipe.compile(entryPath),
   soundPaths: prepared.soundPaths,
 });
