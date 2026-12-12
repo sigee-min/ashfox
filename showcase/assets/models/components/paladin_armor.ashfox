@@ -1,0 +1,18 @@
+ashfox 1
+module paladin_armor {
+  import "std/model/armor/cuirass" as cuirass;
+  import "std/core/material/crystal" as crystal;
+  export component PaladinChestArmor {
+    requires socket mount: cuirass.ChestArmorSocket;requires surface skin: cuirass.CuirassSurface;requires surface gem: crystal.CrystalSurface;
+    bind socket mount to bone root{frame{origin=(0u,0u,0u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
+    geometry{bone root{
+      taper plate{origin=(-4.5u,1u,-3.5u);size=(9u,8u,7u);top_scale=(1.06,1.04);axis=y;surface=skin.breastplate;}
+      cube gorget{origin=(-3u,9u,-3u);size=(6u,2u,6u);surface=skin.trim;}
+      cube strap{origin=(-5u,0u,-3.5u);size=(10u,2u,7u);surface=skin.strap;}
+      wedge rim_l{origin=(-5u,7u,-3u);size=(1u,2u,6u);slope=east;mirror_x=rim_r;surface=skin.rim;}
+      cube crest_trim{origin=(-2u,8u,-4u);size=(4u,2u,1u);surface=skin.pauldron;}
+      cube chest_gem_halo{origin=(-2u,4u,-4u);size=(4u,4u,1u);surface=gem.facet;}
+      taper chest_gem{origin=(-1.5u,4.5u,-4.5u);size=(3u,3u,2u);top_scale=(0.55,0.55);axis=z;surface=gem.core;}
+    }}
+  }
+}
