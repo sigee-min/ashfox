@@ -5,6 +5,7 @@ import {
   withBlockProperties,
 } from '../../../project/structure/state';
 import { DIRS4, TURN_LEFT, TURN_RIGHT, readFacing } from '../gridQuery';
+import { describeBlockState } from '../tiles/blocks';
 import { withStairFacing } from '../ops/octagon';
 import type { RoofOpInput, RoofVoxelAccess, StateResolver, VoxelSetter } from './roofTypes';
 import { solidBlockForStair } from '../tiles/stairSolid';
@@ -305,7 +306,7 @@ const emitRakeColumnPair = (
   return false;
 };
 
-/** Emits horizontal half=top under-eave soffit stairs along roof eaves. */
+/** Orient stair soffits inward and preserve other under-eave materials. */
 export const emitUnderEaves = (
   op: RoofOpInput,
   min: IntVec3,
@@ -318,20 +319,22 @@ export const emitUnderEaves = (
   if (op.style === 'cantilever' && op.overhang === 0) return;
   const ey = min[1] - 1;
   const key = op.trim ?? op.stair;
+  const place = (x: number, z: number, facing: CardinalFacing): void => {
+    const { state } = resolve(key, owner, [x, ey, z]);
+    const soffit =
+      describeBlockState(state).shape === 'stair' ? withStairFacing(state, facing, 'top') : state;
+    put(x, ey, z, soffit, null);
+  };
   if (op.style !== 'gable' || op.axis === 'z') {
     for (let z = min[2]; z <= max[2]; z += 1) {
-      const s0 = resolve(key, owner, [min[0], ey, z]).state;
-      put(min[0], ey, z, withStairFacing(s0, 'east', 'top'), null);
-      const s1 = resolve(key, owner, [max[0], ey, z]).state;
-      put(max[0], ey, z, withStairFacing(s1, 'west', 'top'), null);
+      place(min[0], z, 'east');
+      place(max[0], z, 'west');
     }
   }
   if (op.style !== 'gable' || op.axis === 'x') {
     for (let x = min[0]; x <= max[0]; x += 1) {
-      const s0 = resolve(key, owner, [x, ey, min[2]]).state;
-      put(x, ey, min[2], withStairFacing(s0, 'south', 'top'), null);
-      const s1 = resolve(key, owner, [x, ey, max[2]]).state;
-      put(x, ey, max[2], withStairFacing(s1, 'north', 'top'), null);
+      place(x, min[2], 'south');
+      place(x, max[2], 'north');
     }
   }
 };
