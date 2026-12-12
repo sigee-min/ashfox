@@ -28,22 +28,50 @@ const appendBindLayout = (
 ): AssetExactFrame | null =>
   composeAssetFrames({ ...identityTypedFrame(), origin: parentOrigin }, parentFrame);
 
+const createLayoutResolver = <T extends object>(
+  root: () => T,
+  canonical: (id: string) => string,
+  parentFor: (id: string) => string | null | undefined,
+  append: (id: string, parent: T) => T | null,
+) => {
+  const cache = new Map<string, T | null>();
+  return (id: string): T | null => {
+    let current = canonical(id);
+    let layout = cache.get(current);
+    if (layout !== undefined) return layout;
+    const path: string[] = [];
+    while (layout === undefined) {
+      // A second visit before unwind is a cycle. Failed paths stay null.
+      cache.set(current, null);
+      path.push(current);
+      const parent = parentFor(current);
+      if (parent === undefined) return null;
+      if (parent === null) {
+        layout = root();
+        break;
+      }
+      current = canonical(parent);
+      layout = cache.get(current);
+    }
+    while (path.length && layout !== null) {
+      const next = path.pop()!;
+      layout = append(next, layout);
+      cache.set(next, layout);
+    }
+    return layout;
+  };
+};
+
 export const createBoneLayouts = (
   bones: ReadonlyMap<string, InstantiatedBone>,
   parents: ReadonlyMap<string, string | null>,
-): ((id: string) => AssetExactFrame | null) => {
-  const layouts = new Map<string, AssetExactFrame | null>();
-  const layout = (id: string): AssetExactFrame | null => {
-    if (layouts.has(id)) return layouts.get(id)!;
-    const parentId = parents.get(id);
-    const parent = parentId ? layout(parentId) : identityTypedFrame();
-    const value =
-      parent === null ? null : appendBindLayout(parent.origin, bones.get(id)!.parentRestFrame);
-    layouts.set(id, value);
-    return value;
-  };
-  return layout;
-};
+): ((id: string) => AssetExactFrame | null) =>
+  createLayoutResolver(
+    identityTypedFrame,
+    (id) => id,
+    (id) => parents.get(id),
+    (id, parent) => appendBindLayout(parent.origin, bones.get(id)!.parentRestFrame),
+  );
 
 const zero = (): AssetExactUnitVector => identityTypedFrame().origin;
 
@@ -59,14 +87,10 @@ interface Layout {
 }
 
 interface LayoutState {
-  readonly bones: ReadonlyMap<string, InstantiatedBone>;
-  readonly semantic: ReadonlyMap<string, string>;
-  readonly geometry: ReadonlyMap<string, GeometryRecord>;
+  readonly resolve: (id: string) => Layout | null;
   readonly connections: ReadonlyMap<string, InstantiatedSocketConnection>;
   readonly parentFor: (record: GeometryRecord) => string | null;
   readonly context: Context;
-  readonly cache: Map<string, Layout | null>;
-  readonly active: Set<string>;
 }
 
 const readUnitProperty = (
@@ -80,47 +104,23 @@ const readUnitProperty = (
   return value === null ? null : [value[0]!, value[1]!, value[2]!];
 };
 
-const resolveBoneNodeLayout = (bone: InstantiatedBone, state: LayoutState): Layout | null => {
-  const parent = bone.parentId === null ? { origin: zero() } : resolveLayout(bone.parentId, state);
-  const frame = parent && appendBindLayout(parent.origin, bone.parentRestFrame);
-  return frame ? { origin: frame.origin, componentOffset: zero() } : null;
-};
-
-const resolveGeometryNodeLayout = (
-  id: string,
+const appendGeometryLayout = (
   record: GeometryRecord,
-  state: LayoutState,
+  parent: Layout,
+  connection: InstantiatedSocketConnection | undefined,
+  context: Context,
 ): Layout | null => {
-  const parentId = state.parentFor(record);
-  const parent = parentId === null ? null : resolveLayout(parentId, state);
-  if (!parent) return null;
-  const connection = state.connections.get(id);
   if (connection) {
     const frame = appendBindLayout(parent.origin, connection.parentPlacement);
     return frame ? { origin: frame.origin, componentOffset: frame.origin } : null;
   }
-  const pivot = readUnitProperty(record, 'pivot', state.context);
-  const position = readUnitProperty(record, 'position', state.context);
+  const pivot = readUnitProperty(record, 'pivot', context);
+  const position = readUnitProperty(record, 'position', context);
   if (!pivot || !position) return null;
   return {
     origin: add(add(pivot, position), parent.componentOffset),
     componentOffset: parent.componentOffset,
   };
-};
-
-const resolveLayout = (id: string, state: LayoutState): Layout | null => {
-  const canonicalId = state.semantic.get(id) ?? id;
-  if (state.cache.has(canonicalId)) return state.cache.get(canonicalId)!;
-  if (state.active.has(canonicalId) || state.active.size >= 128) return null;
-  state.active.add(canonicalId);
-  const bone = state.bones.get(canonicalId);
-  const record = state.geometry.get(canonicalId);
-  let result: Layout | null = null;
-  if (bone) result = resolveBoneNodeLayout(bone, state);
-  else if (record) result = resolveGeometryNodeLayout(canonicalId, record, state);
-  state.active.delete(canonicalId);
-  state.cache.set(canonicalId, result);
-  return result;
 };
 
 const shiftTargetNames = (node: GeometryRecord['node']): readonly string[] => {
@@ -160,7 +160,7 @@ const applyShiftProperty = (
 const shiftRecord = (record: GeometryRecord, state: LayoutState): GeometryRecord | null => {
   if (state.connections.has(record.node.id) || record.node.kind === 'locator') return record;
   const parentId = state.parentFor(record);
-  const layout = parentId === null ? null : resolveLayout(parentId, state);
+  const layout = parentId === null ? null : state.resolve(parentId);
   if (!layout) return null;
   const offset = layout.componentOffset;
   if (offset.every((value) => value.numerator === 0n)) return record;
@@ -175,7 +175,7 @@ const resolveConnectionFrame = (
   connection: InstantiatedSocketConnection,
   state: LayoutState,
 ): AssetExactFrame | null => {
-  const layout = resolveLayout(connection.targetBoneId, state);
+  const layout = state.resolve(connection.targetBoneId);
   return layout === null ? null : { ...connection.parentPlacement, origin: layout.origin };
 };
 
@@ -290,20 +290,31 @@ export const createGeometryLayout = (
   parentFor: (record: GeometryRecord) => string | null,
   context: Context,
 ) => {
-  const state: LayoutState = {
-    bones: new Map(ir.bones.map((bone) => [bone.id, bone])),
-    semantic: new Map(ir.bones.map((bone) => [bone.semanticJoint, bone.id])),
-    geometry: new Map(
-      records
-        .filter((record) => record.node.kind === 'bone')
-        .map((record) => [record.node.id, record]),
-    ),
-    connections,
-    parentFor,
-    context,
-    cache: new Map<string, Layout | null>(),
-    active: new Set<string>(),
-  };
+  const bones = new Map(ir.bones.map((bone) => [bone.id, bone]));
+  const semantic = new Map(ir.bones.map((bone) => [bone.semanticJoint, bone.id]));
+  const geometry = new Map(
+    records
+      .filter((record) => record.node.kind === 'bone')
+      .map((record) => [record.node.id, record]),
+  );
+  const resolve = createLayoutResolver<Layout>(
+    () => ({ origin: zero(), componentOffset: zero() }),
+    (id) => semantic.get(id) ?? id,
+    (id) => {
+      const bone = bones.get(id);
+      if (bone) return bone.parentId;
+      const record = geometry.get(id);
+      return record ? (parentFor(record) ?? undefined) : undefined;
+    },
+    (id, parent) => {
+      const bone = bones.get(id);
+      if (!bone)
+        return appendGeometryLayout(geometry.get(id)!, parent, connections.get(id), context);
+      const frame = appendBindLayout(parent.origin, bone.parentRestFrame);
+      return frame ? { origin: frame.origin, componentOffset: zero() } : null;
+    },
+  );
+  const state: LayoutState = { resolve, connections, parentFor, context };
   let parentSolids: ReadonlyMap<string, ParentSolid> | undefined;
   return {
     shifted: (record: GeometryRecord): GeometryRecord | null => shiftRecord(record, state),

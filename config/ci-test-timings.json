@@ -146,6 +146,7 @@
       "packages/engine-core/tests/program/asset/bordercap.test.ts": 91,
       "packages/engine-core/tests/program/asset/canonical.test.ts": 10,
       "packages/engine-core/tests/program/asset/compile.test.ts": 37,
+      "packages/engine-core/tests/program/asset/deepbind.test.ts": 250,
       "packages/engine-core/tests/program/asset/design.test.ts": 346,
       "packages/engine-core/tests/program/asset/designreview.test.ts": 115,
       "packages/engine-core/tests/program/asset/facetexel.test.ts": 35,
