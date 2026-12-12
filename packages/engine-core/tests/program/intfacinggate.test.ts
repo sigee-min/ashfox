@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type {
   InteriorPropSpec,
+  InteriorRoomInput,
   InteriorVolumeSpec,
 } from '../../src/compiler/structure/interior/contract';
 import {
@@ -40,7 +41,12 @@ const testWideSeatSemanticGate = (): void => {
     propAt('w0', 3, 4),
     propAt('w1', 3, 5),
   ];
-  const competingInitial = makeRoom(competingProps);
+  // Keep the circulation spine clear of the south blockers during placement.
+  const competingInitial: InteriorRoomInput = {
+    ...makeRoom(competingProps),
+    bounds_to: [10, 5, 14],
+    openings: [{ id: 'door_s', kind: 'door', wall: 'south', from: [5, 1, 14], to: [5, 2, 14] }],
+  };
   const { grid: initialGrid, open: initialOpen } = openGridOf(competingInitial);
   assert.equal(
     hasSeatEntryAccess(propCellRect(wideSeat), 'north', true, initialOpen),
@@ -55,8 +61,13 @@ const testWideSeatSemanticGate = (): void => {
     competingProps,
     structureOf(competingInitial),
   );
+  assert.deepEqual(
+    competingSolved.map((prop) => prop.at),
+    competingProps.map((prop) => prop.at),
+    'all blockers must still occupy their intended cells when facing is scored',
+  );
   assert.equal(competingSolved[0]?.facing, 'east');
-  const competingRoom = makeRoom(competingSolved);
+  const competingRoom = { ...competingInitial, props: competingSolved };
   assert.deepEqual(
     evaluateInteriorAccess(competingRoom, openGridOf(competingRoom).grid).blocked_seat_ids,
     [],

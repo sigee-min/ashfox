@@ -151,11 +151,13 @@ const criticalPenalty = (
   bounds: ZoneFootprint,
   { occupied, reservedFront, structure }: PlacementSearch,
   coords: Coords,
+  includeInferred: boolean,
 ): number => {
   const span = propSpanY(spec);
   let pen = hasAdjacentOpenCell(x, z, bounds, occupied, structure, span) ? 0 : 25;
   for (const [cx, cz] of coords) {
-    if (isFrontBlockedAt(reservedFront, packCellKey(cx, cz), span, spec.group_id)) pen += 120;
+    if (isFrontBlockedAt(reservedFront, packCellKey(cx, cz), span, spec.group_id, includeInferred))
+      pen += 120;
   }
   return (
     pen + diningAccessPenalty(spec, x, z, bounds, occupied, structure.stairClear, structure, span)
@@ -202,12 +204,13 @@ const scorePose = (
   pose: InteriorPropSpec,
   bounds: ZoneFootprint,
   search: PlacementSearch,
+  phase: 'anchor' | 'candidate' = 'candidate',
 ): number | undefined => {
   const [x, , z] = pose.at;
   const coords = legalFootprint(pose, x, z, bounds, search);
   if (!coords) return undefined;
   return (
-    criticalPenalty(pose, x, z, bounds, search, coords) +
+    criticalPenalty(pose, x, z, bounds, search, coords, phase !== 'anchor') +
     reservationPenalty(pose, coords, search) +
     wallPenalty(pose, bounds)
   );
@@ -223,10 +226,9 @@ const findPosition = (
   spec: InteriorPropSpec,
   search: PlacementSearch,
   bounds: ZoneFootprint,
+  anchored: number | undefined,
 ): InteriorPropSpec | undefined => {
   const [ax, , az] = spec.at;
-  const anchored = scorePose(spec, bounds, search);
-  if (anchored === wallPenalty(spec, bounds)) return spec;
   const [sx, sz] = [Math.round(ax), Math.round(az)];
   const best = selectMinGridCandidate(bounds.x0, bounds.x1, bounds.z0, bounds.z1, (x, z) => {
     const pose = moveProp(spec, x, z);
@@ -250,8 +252,16 @@ export const findCandidatePlacement = (
   search: PlacementSearch,
 ): PlacementOutcome<InteriorPropSpec> => {
   const bounds = resolveZoneRect(search.room, spec.zone_id);
+  // A tentative front must not nudge away the seat or blocker that determines its turn.
+  // Try supported turns at the requested mount point before sliding along a wall.
+  const anchors = [];
   for (const pose of anchorOptions(spec)) {
-    const placed = findPosition(pose, search, bounds);
+    const score = scorePose(pose, bounds, search, 'anchor');
+    if (score === wallPenalty(pose, bounds)) return { kind: 'placed', value: pose };
+    anchors.push({ pose, score });
+  }
+  for (const { pose, score } of anchors) {
+    const placed = findPosition(pose, search, bounds, score);
     if (placed) return { kind: 'placed', value: placed };
   }
   return UNPLACEABLE;

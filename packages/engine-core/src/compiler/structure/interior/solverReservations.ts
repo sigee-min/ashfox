@@ -17,6 +17,7 @@ interface FrontSpan {
   readonly y0: number;
   readonly y1: number;
   readonly owner?: string;
+  readonly inferred: boolean;
 }
 type FrontMap = Map<number, FrontSpan[]>;
 
@@ -40,10 +41,14 @@ export const isFrontBlockedAt = (
   map: FrontMap,
   k: number,
   span: { readonly y0: number; readonly y1: number },
-  owner?: string,
+  owner: string | undefined,
+  includeInferred: boolean,
 ): boolean =>
   (map.get(k) ?? []).some(
-    (s) => !(s.y1 <= span.y0 || s.y0 >= span.y1) && (!owner || s.owner !== owner),
+    (s) =>
+      !(s.y1 <= span.y0 || s.y0 >= span.y1) &&
+      (!owner || s.owner !== owner) &&
+      (includeInferred || !s.inferred),
   );
 
 // A pose can be withdrawn while later reservations still share its cell.
@@ -91,7 +96,7 @@ export const propReservations = (
   if (!FRONT_ACCESS_KINDS.has(spec.kind)) return { cells, body, clearance };
   const front = {
     cells: cellKeys(frontCellsOfRect(propCellRect(spec), effectivePropFacing(spec))),
-    span: { ...clearance, owner: spec.group_id },
+    span: { ...clearance, owner: spec.group_id, inferred: spec.facing_explicit === false },
   };
   return { cells, body, clearance, front };
 };
