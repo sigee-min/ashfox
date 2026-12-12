@@ -1,7 +1,13 @@
 import { freeze } from '../../../immutable';
 import { readBoxGeometry } from './canonicalPrim';
-import type { UvRect } from '../../../model/identity';
-import type { CubeFace, CubeFaces, SceneNode } from '../../../model/scene';
+import {
+  CUBE_FACE_DIRECTIONS,
+  mapCubeFaces,
+  type CubeFace,
+  type CubeFaceDirection,
+  type CubeFaces,
+  type SceneNode,
+} from '../../../model/scene';
 import type { InstantiatedGeometryNode, InstantiatedSocketConnection } from './ir';
 import type { AssetTexturePlan } from './texture/contract';
 import type { AssetExactNumber } from './value/contract';
@@ -9,7 +15,6 @@ import type { createGeometryLayout } from './canonicalLayout';
 import { lowerAssetFrameToBoneTransform } from './frameLower';
 import { INTEGER_BOUNDARY, MAX_SAFE } from './canonicalSupport';
 import {
-  CUBE_FACES,
   boolean,
   canonical,
   directionOf,
@@ -20,6 +25,7 @@ import {
   transformFor,
   visibleFor,
   type Context,
+  type CubeUvs,
   type GeometryRecord,
   type PropertyEntry,
   type SurfaceBindings,
@@ -87,7 +93,7 @@ const collectCubeFaces = (
   for (const child of node.children) {
     if (child.kind !== 'face') continue;
     const direction = directionOf(child);
-    if (!CUBE_FACES.some((candidate) => candidate === direction)) {
+    if (!CUBE_FACE_DIRECTIONS.some((candidate) => candidate === direction)) {
       report(
         context,
         child.sourcePath,
@@ -117,10 +123,10 @@ const mirrorFaceRotation = (rotation: 0 | 90 | 180 | 270): 0 | 90 | 180 | 270 =>
 };
 
 const buildCubeFace = (
-  direction: (typeof CUBE_FACES)[number],
+  direction: CubeFaceDirection,
   faceByDirection: ReadonlyMap<string, InstantiatedGeometryNode>,
   surface: SurfacePlan,
-  uv: Readonly<Record<(typeof CUBE_FACES)[number], UvRect>>,
+  uv: CubeUvs,
   flipRotation: boolean,
   context: Context,
 ): CubeFace => {
@@ -153,17 +159,6 @@ const buildCubeFace = (
   });
 };
 
-type CubeUvs = Readonly<Record<(typeof CUBE_FACES)[number], UvRect>>;
-
-const mapCubeFaces = (make: (direction: (typeof CUBE_FACES)[number]) => CubeFace): CubeFaces => ({
-  north: make('north'),
-  south: make('south'),
-  east: make('east'),
-  west: make('west'),
-  up: make('up'),
-  down: make('down'),
-});
-
 /** Box UV is the one face-state authority only when it is exact for every
  * consumer: unit density, no mirror, every face enabled and unrotated.
  * Anything else (mirror included) is baked into explicit per-face UVs. */
@@ -176,25 +171,16 @@ const resolveCubeFaces = (
 ): { readonly useBoxUv: boolean; readonly faces: CubeFaces } => {
   const uvMirrorX = node.uvMirrorX === true;
   const faceByDirection = collectCubeFaces(node, context);
-  const plainFaces = mapCubeFaces((direction) =>
-    buildCubeFace(direction, faceByDirection, surface, baseUv, false, context),
+  const flip = uvMirrorX !== mirror;
+  const uv = flip ? mirroredCubeUvs(baseUv) : baseUv;
+  const faces = mapCubeFaces((direction) =>
+    buildCubeFace(direction, faceByDirection, surface, uv, flip, context),
   );
-  const exactFaces = CUBE_FACES.every(
-    (direction) => plainFaces[direction].enabled && (plainFaces[direction].rotation ?? 0) === 0,
+  const exactFaces = CUBE_FACE_DIRECTIONS.every(
+    (direction) => faces[direction].enabled && (faces[direction].rotation ?? 0) === 0,
   );
   const useBoxUv = !uvMirrorX && !mirror && surface.chart.density === 1 && exactFaces;
-  if (useBoxUv || uvMirrorX === mirror) return { useBoxUv, faces: plainFaces };
-  const mirroredUv = mirroredCubeUvs(baseUv);
-  return {
-    useBoxUv,
-    faces: mapCubeFaces((direction) =>
-      freeze({
-        ...plainFaces[direction],
-        uv: mirroredUv[direction],
-        rotation: mirrorFaceRotation(plainFaces[direction].rotation ?? 0),
-      }),
-    ),
-  };
+  return { useBoxUv, faces };
 };
 
 export const lowerCube = (
