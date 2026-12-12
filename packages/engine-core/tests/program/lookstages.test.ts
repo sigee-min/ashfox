@@ -89,7 +89,7 @@ for (const [index, stage] of stages.entries()) {
 }
 
 const valid = resolveAnchor('night');
-for (const invalid of ['twilight', 'NOON', 'night ', '', null, 0]) {
+for (const invalid of ['day', 'dusk', 'all', 'twilight', 'NOON', 'night ', '', null, 0]) {
   assert.equal(isWorldTimeStage(invalid), false);
   if (typeof invalid === 'string') assert.throws(() => resolveAnchor(invalid), /anchor_stage/);
   assert.throws(() => readResolvedLook({ ...valid, anchorStage: invalid }), /anchorStage/);

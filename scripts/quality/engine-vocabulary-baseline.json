@@ -285,10 +285,10 @@
   "library/sdk/spec/ambient.ts": {"rule 1 hearth_flame":1,"rule 1 ember":1,"rule 1 chimney_smoke":1,"rule 1 firefly":1,"rule 1 sun_dust":1,"rule 1 leaf_fall":1,"rule 1 petal_fall":1,"rule 1 fountain_mist":1,"rule 1 shore_mist":1,"rule 1 splash":1,"rule 1 rain":1,"rule 1 snow":1,"rule 1 golden_hour":1},
   "library/sdk/spec/ambientWire.ts": {"rule 1 chimney_smoke":1},
   "library/sdk/spec/camera.ts": {"rule 1 natural_eye":1,"rule 1 cinematic_vista":1,"rule 1 street_level":1,"rule 1 portrait_subject":1,"rule 1 product_studio":1,"rule 1 fixed_exposure":1},
-  "library/sdk/spec/look.ts": {"rule 1 sunlit_voxel":2,"rule 1 golden_hour":2,"rule 1 modern_daylight":1,"rule 1 moonlit_lantern":1,"rule 1 overcast_moody":1},
+  "library/sdk/spec/look.ts": {"rule 1 sunlit_voxel":2,"rule 1 golden_hour":1,"rule 1 modern_daylight":1,"rule 1 moonlit_lantern":1,"rule 1 overcast_moody":1},
   "library/sdk/spec/runtime.ts": {"rule 1 weaponSocket":3},
   "library/sdk/spec/surface.ts": {"rule 1 moss":3},
   "library/sdk/spec/water.ts": {"rule 1 alpine_stream":1,"rule 1 temperate_river":1,"rule 1 clear_lake":1,"rule 1 murky_pond":1,"rule 1 tropical_lagoon":1,"rule 1 coastal_shallow":1,"rule 1 deep_ocean":1,"rule 1 open_ocean":1,"rule 1 swamp":1,"rule 1 urban_fountain":1,"rule 1 fountain":1},
   "library/sdk/spec/wetness.ts": {"rule 1 rain":3,"rule 1 snow":2},
-  "library/sdk/spec/worldManifest.ts": {"rule 1 golden_hour":1,"rule 1 npc_commuter_casual":1,"rule 1 npc_commuter_coat":1,"rule 1 npc_commuter_suit":1,"rule 1 npc_farmer":1,"rule 1 npc_guard":1,"rule 1 npc_merchant":1,"rule 1 npc_smith":1,"rule 1 npc_villager":1,"rule 1 oceanFloor":2,"rule 1 chimney_smoke":3}
+  "library/sdk/spec/worldManifest.ts": {"rule 1 npc_commuter_casual":1,"rule 1 npc_commuter_coat":1,"rule 1 npc_commuter_suit":1,"rule 1 npc_farmer":1,"rule 1 npc_guard":1,"rule 1 npc_merchant":1,"rule 1 npc_smith":1,"rule 1 npc_villager":1,"rule 1 oceanFloor":2,"rule 1 chimney_smoke":3}
 }
