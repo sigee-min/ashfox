@@ -44,7 +44,7 @@ const ownDataDescriptor = (
   return descriptor;
 };
 
-const assertDensePlainArray = (value: unknown[], path: string, errorMessage: string): void => {
+const assertPlainArrayShape = (value: unknown[], path: string, errorMessage: string): void => {
   if (Object.getPrototypeOf(value) !== Array.prototype) {
     snapshotError(errorMessage, path, null, 'Export arrays must use the plain array prototype.');
   }
@@ -56,16 +56,6 @@ const assertDensePlainArray = (value: unknown[], path: string, errorMessage: str
       null,
       'Export arrays must be dense and contain no extra fields.',
     );
-  }
-  for (let index = 0; index < value.length; index += 1) {
-    if (!Object.prototype.hasOwnProperty.call(value, index)) {
-      snapshotError(
-        errorMessage,
-        path,
-        null,
-        'Export arrays must be dense and contain no extra fields.',
-      );
-    }
   }
 };
 
@@ -83,7 +73,7 @@ const snapshotArray = (
   state?: SnapshotState,
 ): readonly unknown[] => {
   const path = segment === null ? prefix : formatPath(prefix, segment);
-  assertDensePlainArray(value, path, errorMessage);
+  assertPlainArrayShape(value, path, errorMessage);
   const copy = new Array<unknown>(value.length);
   copies.set(value, copy);
   visiting.add(value);
