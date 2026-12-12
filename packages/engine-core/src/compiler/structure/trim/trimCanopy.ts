@@ -1,6 +1,6 @@
 import { OPPOSITE } from '../gridQuery';
 import type { StructureOpeningMeta } from '../contract';
-import { isInteriorRoomAirCell } from '../interior/shell';
+import { isInteriorRoomAirCell } from '../interior/roomMask';
 import { OUTWARD, openingSpan } from '../mesh/subvoxelTrim';
 import {
   DIR_BIT,
@@ -30,7 +30,7 @@ const hasCanopyClearance = (
       const nx = cx + ox;
       const nz = cz + oz;
       if (!trimAir(t, nx, cy, nz) || trimVox(t, nx, cy, nz) > 0) return false;
-      if (isInteriorRoomAirCell(t.ctx.grid.rooms, nx, cy, nz)) return false;
+      if (isInteriorRoomAirCell(t.ctx.grid, nx, cy, nz)) return false;
     }
   }
   return true;
@@ -41,7 +41,7 @@ const isFlankClear = (t: TrimCtx, op: StructureOpeningMeta, cx: number, hy: numb
   return (
     trimSolid(t, cx, hy, cz) &&
     trimVox(t, cx + ox, hy, cz + oz) <= 0 &&
-    !isInteriorRoomAirCell(t.ctx.grid.rooms, cx + ox, hy, cz + oz)
+    !isInteriorRoomAirCell(t.ctx.grid, cx + ox, hy, cz + oz)
   );
 };
 

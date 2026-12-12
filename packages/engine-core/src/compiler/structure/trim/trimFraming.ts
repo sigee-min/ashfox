@@ -1,7 +1,7 @@
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
 import { CARDINALS, OPPOSITE } from '../gridQuery';
-import { isInteriorRoomAirCell } from '../interior/shell';
+import { isInteriorRoomAirCell } from '../interior/roomMask';
 import { emitRuns } from '../mesh/greedyMask';
 import { OUTWARD, isTimberRoom } from '../mesh/subvoxelTrim';
 import { packVoxelKey } from '../tiles/voxelKey';
@@ -43,7 +43,7 @@ const isExposedWall = (
   trimSolid(t, x, y, z) &&
   trimAir(t, x + ox, y, z + oz) &&
   trimVox(t, x + ox, y, z + oz) <= 0 &&
-  !isInteriorRoomAirCell(t.ctx.grid.rooms, x + ox, y, z + oz) &&
+  !isInteriorRoomAirCell(t.ctx.grid, x + ox, y, z + oz) &&
   !isOpeningCell(t.ctx.grid.openings, x, y, z);
 
 const emitCornerQuoinPair = (

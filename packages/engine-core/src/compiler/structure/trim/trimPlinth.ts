@@ -1,6 +1,6 @@
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type { StructureRoomMeta } from '../contract';
-import { isInteriorRoomAirCell } from '../interior/shell';
+import { isInteriorRoomAirCell } from '../interior/roomMask';
 import { CARDINALS, OPPOSITE } from '../gridQuery';
 import { emitRuns } from '../mesh/greedyMask';
 import { OUTWARD } from '../mesh/subvoxelTrim';
@@ -21,7 +21,7 @@ const isPlinthFace = (
   !seen.has(packVoxelKey(x, y, z) * 4 + dirIdx) &&
   trimSolid(t, x, y, z) &&
   trimVox(t, x + ox, y, z + oz) <= 0 &&
-  !isInteriorRoomAirCell(t.ctx.grid.rooms, x + ox, y, z + oz);
+  !isInteriorRoomAirCell(t.ctx.grid, x + ox, y, z + oz);
 
 const cornerWrapExt = (
   t: TrimCtx,

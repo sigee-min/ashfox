@@ -1,7 +1,7 @@
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
 import { CARDINALS, OPPOSITE } from '../gridQuery';
-import { isInteriorRoomAirCell } from '../interior/shell';
+import { isInteriorRoomAirCell } from '../interior/roomMask';
 import { emitRuns } from '../mesh/greedyMask';
 import { OUTWARD, openingSpan } from '../mesh/subvoxelTrim';
 import { packVoxelKey } from '../tiles/voxelKey';
@@ -46,7 +46,7 @@ const emitDownspoutCol = (
     (y) =>
       trimSolid(t, cx, y, cz) &&
       trimVox(t, cx + ox, y, cz + oz) <= 0 &&
-      !isInteriorRoomAirCell(t.ctx.grid.rooms, cx + ox, y, cz + oz) &&
+      !isInteriorRoomAirCell(t.ctx.grid, cx + ox, y, cz + oz) &&
       !isOpeningCell(t.ctx.grid.openings, cx, y, cz),
     (y0, y1) => {
       if (y1 - y0 < 1) return 0;
@@ -104,7 +104,7 @@ const emitSingleSconce = (
 ): number => {
   const [ox, oz] = OUTWARD[wall];
   if (!trimSolid(t, fx, y, fz) || trimVox(t, fx + ox, y, fz + oz) > 0) return 0;
-  if (isInteriorRoomAirCell(t.ctx.grid.rooms, fx + ox, y, fz + oz)) return 0;
+  if (isInteriorRoomAirCell(t.ctx.grid, fx + ox, y, fz + oz)) return 0;
   if (isOpeningCell(t.ctx.grid.openings, fx, y, fz)) return 0;
   const a = prof.slots.accent;
   const pos: V3 = [fx, y, fz];
@@ -197,7 +197,7 @@ const canPlaceFoundationVent = (
   const key = packVoxelKey(cx, y, cz);
   if (seen.has(key)) return false;
   if (!trimSolid(t, cx, y, cz) || trimVox(t, cx + ox, y, cz + oz) > 0) return false;
-  if (isInteriorRoomAirCell(t.ctx.grid.rooms, cx + ox, y, cz + oz)) return false;
+  if (isInteriorRoomAirCell(t.ctx.grid, cx + ox, y, cz + oz)) return false;
   return !isOpeningCell(t.ctx.grid.openings, cx, y + 1, cz);
 };
 
