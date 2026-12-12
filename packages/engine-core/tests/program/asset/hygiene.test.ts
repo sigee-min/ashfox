@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 
+import { buildAssetHir } from '../../../src/compiler/program/asset/hir';
+import { resolveWorkspaceEntryCompilation } from '../../../src/project/workspace/graph';
+import { workspaceFixture } from '../../project/workspace/fixtures';
 import { checkAssetHygiene } from '../../../src/compiler/program/asset/hygiene';
 import { parseAssetSource } from '../../../src/project/program/asset/parse';
 import type { WorkspaceCompilationFile } from '../../../src/project/workspace/closure';
@@ -265,6 +268,45 @@ assert.equal(
   true,
   `valid modular workspace failed: ${modularOk.ok ? '' : JSON.stringify(modularOk.diagnostics)}`,
 );
+
+// Duplicate symbols fail HIR construction, so exercise hygiene with the valid assembly's HIR.
+const workspace = workspaceFixture(
+  [
+    { path: 'dragon/main.ashfox', source: validMain },
+    { path: 'dragon/mat.ashfox', source: surfaceModule },
+  ],
+  {
+    entries: [{ name: 'prop_ok', path: 'main.ashfox' }],
+    modules: [{ subpath: './mat', path: 'mat.ashfox' }],
+  },
+);
+const resolved = resolveWorkspaceEntryCompilation(workspace, {
+  packageName: 'dragon',
+  entryName: 'prop_ok',
+});
+assert.ok(resolved.ok, resolved.ok ? undefined : JSON.stringify(resolved.diagnostics));
+const { closure } = resolved.value;
+const hir = buildAssetHir(closure);
+assert.ok(hir.ok);
+const checkModelNameCollision = (designs: string) => {
+  const source = validMain.replace('  settings {', `  ${designs}\n  settings {`);
+  const { unit } = parseAssetSource(source, closure.root.identity.path);
+  assert.ok(unit);
+  const root = { ...closure.root, source, unit };
+  const files = closure.files.map((file) =>
+    file.identity.key === root.identity.key ? root : file,
+  );
+  const errors = checkAssetHygiene({ ...closure, root, files }, hir.hir);
+  assert.deepEqual(
+    errors.map((d) => [d.code, d.span]),
+    unit.declarations
+      .filter((d) => d.kind === 'design')
+      .map((d) => ['asset.unused-declaration', d.span]),
+  );
+};
+checkModelNameCollision('design prop_ok { size: unit = 1u; }');
+checkModelNameCollision(`design Base { size: unit = 1u; }
+  design prop_ok { size: unit = Base.size; }`);
 
 const unusedImportRes = compileFiles('main.ashfox', [
   { path: 'mat.ashfox', source: surfaceModule },

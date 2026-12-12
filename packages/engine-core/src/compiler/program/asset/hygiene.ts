@@ -11,7 +11,7 @@ import type {
 import { countNonEmptySourceLines } from '../../sourceLines';
 import type { AssetSymbolId, TypedAssetHir } from './contract';
 import { checkArmorContracts } from './armorValidation';
-import { collectFileRefs } from './hygieneWalk';
+import { collectFileRefs, declarationKey } from './hygieneWalk';
 
 const diagnostic = (
   path: string,
@@ -65,7 +65,7 @@ const indexReferences = (closure: WorkspaceCompilationClosure) => {
     symbols.set(file.identity.key, locals);
     for (const decl of file.unit.declarations) {
       const id = decl.id;
-      const key = [file.identity.key, decl.kind, id].join('\u0000');
+      const key = declarationKey(file.identity.key, decl.kind, id);
       locals.set(id, key);
       if (decl.kind === 'design' && decl.checks.length) roots.add(key);
     }
@@ -84,7 +84,7 @@ const indexReferences = (closure: WorkspaceCompilationClosure) => {
     const look = target && symbols.get(target)?.get(preset.design);
     if (look) roots.add(look);
   }
-  return { roots, dependencies, aliases, symbols };
+  return { roots, dependencies, aliases };
 };
 
 const collectReachableSymbols = (
@@ -132,16 +132,14 @@ const checkUnusedImports = (
 
 const checkUnusedDeclarations = (
   closure: WorkspaceCompilationClosure,
-  symbols: ReturnType<typeof indexReferences>['symbols'],
   reachable: ReadonlySet<string>,
   out: AssetDiagnostic[],
 ): void => {
   for (const file of closure.files) {
-    const locals = symbols.get(file.identity.key)!;
     const isRoot = file.identity.key === closure.root.identity.key;
     for (const decl of file.unit.declarations) {
       const id = decl.id;
-      const symKey = locals.get(id)!;
+      const symKey = declarationKey(file.identity.key, decl.kind, id);
       if (reachable.has(symKey)) continue;
       if (isRoot && decl.kind !== 'asset') {
         out.push(
@@ -258,7 +256,7 @@ export const checkAssetHygiene = (
   const index = indexReferences(closure);
   const reachable = collectReachableSymbols(hir, index);
   checkUnusedImports(closure, index.aliases, out);
-  checkUnusedDeclarations(closure, index.symbols, reachable, out);
+  checkUnusedDeclarations(closure, reachable, out);
   checkModularity(closure, hir, out);
   checkArmorContracts(closure, hir, out);
   return out;

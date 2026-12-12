@@ -11,6 +11,12 @@ import type { WorkspaceCompilationFile } from '../../../project/workspace/closur
 import { parseHooksSource } from '../../../hooks/parse';
 import { collectUsedHookAliases } from '../../../hooks/resolve';
 
+export const declarationKey = (
+  fileKey: string,
+  kind: AssetDeclaration['kind'],
+  id: string,
+): string => [fileKey, kind, id].join('\u0000');
+
 interface FileRefSet {
   readonly aliases: Set<string>;
   readonly dependencies: Set<string>;
@@ -336,7 +342,6 @@ export const collectFileRefs = (
 ): ReadonlySet<string> => {
   const localKey = file.identity.key;
   const aliases = new Set<string>();
-  const locals = symbols.get(localKey)!;
   for (const decl of file.unit.declarations) {
     const refs: FileRefSet = {
       aliases,
@@ -346,7 +351,9 @@ export const collectFileRefs = (
       fileImports,
     };
     DECL_WALKERS[decl.kind](decl, refs);
-    if (refs.dependencies.size) dependencies.set(locals.get(decl.id)!, refs.dependencies);
+    if (refs.dependencies.size) {
+      dependencies.set(declarationKey(localKey, decl.kind, decl.id), refs.dependencies);
+    }
   }
   if (file.unit.kind === 'asset' && file.unit.look.preset.kind === 'design') {
     aliases.add(file.unit.look.preset.alias);
