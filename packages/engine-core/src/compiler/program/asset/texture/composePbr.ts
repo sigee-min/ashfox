@@ -22,6 +22,7 @@ import {
   type EmitDetail,
   gridDetails,
   type PaintGrid,
+  type PaintGridFactory,
   type TextureRegion,
   type TextureSceneContext,
 } from './raster';
@@ -31,6 +32,7 @@ import type { ChartAuthoringTelemetry, GrainMode } from '../../../../model/telem
 import { applyPainterlyTone } from './tone';
 
 export interface ComposeContext {
+  readonly createGrid: PaintGridFactory;
   readonly layers: AtlasLayers;
   readonly surfaceKey: string;
   readonly prepared: PreparedTexture;

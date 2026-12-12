@@ -5,7 +5,9 @@ import {
   type ChartPbrGridEntry,
   type ChartPbrSettings,
 } from '../../src/compiler/program/asset/texture/pbr';
-import { createPaintGrid } from '../../src/compiler/program/asset/texture/raster';
+import { createPaintGridFactory } from '../../src/compiler/program/asset/texture/raster';
+
+const makeGrid = createPaintGridFactory(new Map([['white', { kind: 'accent', color: '#ffffff' }]]));
 
 const chart = (
   x: number,
@@ -13,7 +15,7 @@ const chart = (
   grain: 'none' | 'wood' = 'none',
   reversed = false,
 ): ChartPbrGridEntry => {
-  const grid = createPaintGrid(2, 1, new Map([['white', { kind: 'accent', color: '#ffffff' }]]));
+  const grid = makeGrid(2, 1);
   grid.values[reversed ? 0 : 1] = 1;
   return {
     origin: [x, 0],

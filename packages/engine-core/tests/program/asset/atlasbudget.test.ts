@@ -4,6 +4,7 @@ import type { PreparedChart } from '../../../src/compiler/program/asset/texture/
 import { composeTextureCharts } from '../../../src/compiler/program/asset/texture/compose';
 import { createTextureExpressionContext } from '../../../src/compiler/program/asset/texture/expressions';
 import { DEFAULT_CHART_PBR } from '../../../src/compiler/program/asset/texture/pbr';
+import type { PaletteRole } from '../../../src/compiler/program/asset/texture/palette';
 import type { PreparedTexture } from '../../../src/compiler/program/asset/texture/prepare';
 import * as raster from '../../../src/compiler/program/asset/texture/raster';
 import { createTextureReporter } from '../../../src/compiler/program/asset/texture/report';
@@ -40,17 +41,18 @@ const panel = (x: number, rows: number, width = 1, edgeWear = 0): PreparedChart 
   pbr: { ...DEFAULT_CHART_PBR, edgeWear },
 });
 
-const compose = (charts: readonly PreparedChart[]) => {
+const compose = (charts: readonly PreparedChart[], extraRoles = 0) => {
   const diagnostics: string[] = [];
   const report = createTextureReporter('skin.ashfox', span, (_path, _span, code) =>
     diagnostics.push(code),
   );
   const context = createTextureExpressionContext(report.path, span, report.issue);
   const color = '#808080';
+  const width = Math.max(64, charts.length);
   const prepared: PreparedTexture = {
-    width: 64,
+    width,
     height,
-    declaredAtlas: [64, height],
+    declaredAtlas: [width, height],
     autoPacked: false,
     density: 1,
     renderMode: 'default',
@@ -58,7 +60,11 @@ const compose = (charts: readonly PreparedChart[]) => {
     backgroundAlpha: 255,
     stamps: new Map(),
     charts,
-    palette: new Map([
+    palette: new Map<string, PaletteRole>([
+      ...Array.from(
+        { length: extraRoles },
+        (_, i) => ['accent' + (extraRoles - i), { kind: 'accent', color: '#123456' }] as const,
+      ),
       [
         'body',
         {
@@ -136,3 +142,43 @@ assertOverflow([...panels.slice(0, -1), panel(count - 1, height - 2), packed]);
 const covered = compose([{ ...packed, coverage: '1111' }]);
 assert.equal(covered.result?.masks.length, 5);
 assert.equal(covered.result?.details.length, 2);
+
+const grids: raster.PaintGrid[] = [];
+const many = observe(
+  raster,
+  'gridDetails',
+  (emit) =>
+    (grid, ...args) => {
+      grids.push(grid);
+      return emit(grid, ...args);
+    },
+  () =>
+    compose(
+      Array.from({ length: 100 }, (_, i) => panel(i, 1)),
+      99,
+    ),
+);
+assert.deepEqual(many.diagnostics, []);
+assert.equal(grids.length, 100);
+const first = grids[0]!;
+assert.equal(new Set(grids.map((grid) => grid.roleIds)).size, 1);
+assert.equal(new Set(grids.map((grid) => grid.roles)).size, 1);
+assert.deepEqual(first.roles[0], { kind: 'accent', color: '#000000' });
+assert.equal(raster.roleId(first, 'accent1'), 1);
+assert.equal(raster.roleId(first, 'accent10'), 2);
+assert.equal(raster.roleId(first, 'body'), 100);
+assert.equal(raster.roleId(first, 'missing'), null);
+for (const key of ['values', 'tones', 'fixed', 'ao'] as const) {
+  assert.equal(new Set(grids.map((grid) => grid[key].buffer)).size, grids.length);
+}
+assert.deepEqual(
+  many.result?.details.map(({ x, y, width, height, color, alpha }) => [
+    x,
+    y,
+    width,
+    height,
+    color,
+    alpha,
+  ]),
+  Array.from({ length: 100 }, (_, i) => [i, 0, 1, 1, '#808080', 255]),
+);
