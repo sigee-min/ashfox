@@ -45,9 +45,15 @@ const remapOptional = (
     ? undefined
     : remapVertexAttribute(values, values.length / vertexCount, remap);
 
-// The light-bake and sky-edge views follow the meshopt remap; they must not alter vertex ordering.
+const hasSkyEdgeView = (streams: PrimitiveStreams): boolean =>
+  streams.skyAccess !== undefined ||
+  streams.skyExposure !== undefined ||
+  streams.faceEdge !== undefined ||
+  streams.faceSt !== undefined;
+
+// Keep deferred output deterministic before any optional Meshopt reorder.
 const hasSeparateAttributeViews = (streams: PrimitiveStreams): boolean =>
-  streams.waterDepth !== undefined || streams.waterCascade !== undefined;
+  streams.waterDepth !== undefined || streams.waterCascade !== undefined || hasSkyEdgeView(streams);
 
 const remapStreams = (
   streams: PrimitiveStreams,
@@ -367,17 +373,16 @@ const buildPrimitiveAttributes = (
   const lightBakeAcc = streams.lightBake
     ? addLightBakeAttribute(writer, streams.lightBake)
     : undefined;
-  const skyEdgeAccs =
-    streams.skyAccess || streams.skyExposure || streams.faceEdge || streams.faceSt
-      ? addSkyEdgeAttributes(
-          writer,
-          streams.positions.length / 3,
-          streams.skyAccess,
-          streams.skyExposure,
-          streams.faceEdge,
-          streams.faceSt,
-        )
-      : undefined;
+  const skyEdgeAccs = hasSkyEdgeView(streams)
+    ? addSkyEdgeAttributes(
+        writer,
+        streams.positions.length / 3,
+        streams.skyAccess,
+        streams.skyExposure,
+        streams.faceEdge,
+        streams.faceSt,
+      )
+    : undefined;
   return {
     POSITION: attr.position,
     NORMAL: attr.normal,
