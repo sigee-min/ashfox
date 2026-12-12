@@ -4,7 +4,7 @@ import type { LookQualitySpec } from '../../spec/look';
 import { POINT_SHADOW_FACE_COUNT, POINT_SHADOW_MAP_SIZE } from '../../spec/pointShadows';
 import type { WaterTuningSpec } from '../../spec/water';
 import { threeAdapter } from './adapter';
-import { getActiveWorldPostLook } from './worldAtmo';
+import type { getActiveWorldPostLook } from './worldAtmo';
 import {
   createPostMaterial,
   postTarget,
@@ -15,7 +15,7 @@ import {
 import { DOF_FIXED_BYTES, dofBytesPerPixel, WorldCameraDof } from './worldCameraDof';
 import { EXPOSURE_FIXED_BYTES, exposureBytesPerPixel, WorldCameraMeter } from './worldCameraMeter';
 import { WORLD_GRADE_LUT_DEFINES, WorldGradeLut } from './worldGradeLut';
-import { WorldVolumetrics, volumetricBytesPerPixel } from './worldVolume';
+import { type WorldVolumeLighting, WorldVolumetrics, volumetricBytesPerPixel } from './worldVolume';
 
 function dofEnabled(
   tier: LookQualitySpec,
@@ -289,8 +289,23 @@ export class WorldPostEffects {
     this.drawBloom(source, threshold, dt);
   }
 
+  renderVolume(
+    opaque: THREE.WebGLRenderTarget,
+    camera: THREE.Camera,
+    lighting: WorldVolumeLighting | undefined,
+  ): void {
+    // Water writes its own depth. Keep the opaque depth for both integration and upsampling.
+    const volume = this.volumetric?.render(this.renderer, opaque, camera, lighting, this.drawPost);
+    setPostDefine(this.grade, 'ASHFOX_POST_VOLUME', Boolean(volume));
+    const uniforms = this.grade.uniforms;
+    uniforms.tVolumeColor!.value = volume ?? null;
+    uniforms.tVolumeDepth!.value = opaque.depthTexture;
+    uniforms.uVolumeProjectionInverse!.value = camera.projectionMatrixInverse;
+    uniforms.uVolumeReversedDepth!.value = camera.reversedDepth;
+  }
+
   render(
-    world: THREE.Scene,
+    active: ReturnType<typeof getActiveWorldPostLook>,
     source: THREE.WebGLRenderTarget,
     camera: THREE.Camera,
     underwater: number,
@@ -299,25 +314,12 @@ export class WorldPostEffects {
     intent: ResolvedCamera | undefined,
     subject: THREE.Vector3 | undefined,
   ): void {
-    const active = getActiveWorldPostLook(world);
     const grade = active?.atmosphere?.grade;
     const bloom = active?.atmosphere?.bloom;
     this.configureCamera(camera.id, intent, source.width, source.height);
     this.drawAo(source, camera);
-    const volume = this.volumetric?.render(
-      this.renderer,
-      source,
-      camera,
-      active?.volume,
-      this.drawPost,
-    );
-    setPostDefine(this.grade, 'ASHFOX_POST_VOLUME', Boolean(volume));
     this.drawCameraEffects(source, camera, bloom?.threshold ?? 0, subject, dt);
     const uniforms = this.grade.uniforms;
-    uniforms.tVolumeColor!.value = volume ?? null;
-    uniforms.tVolumeDepth!.value = source.depthTexture;
-    uniforms.uVolumeProjectionInverse!.value = camera.projectionMatrixInverse;
-    uniforms.uVolumeReversedDepth!.value = camera.reversedDepth;
     uniforms.tDiffuse!.value = source.texture;
     uniforms.tPostEffects!.value = (this.aoTarget ?? this.mips[0]!).texture;
     uniforms.uBloomIntensity!.value = (bloom?.intensity ?? 0) / this.mips.length;

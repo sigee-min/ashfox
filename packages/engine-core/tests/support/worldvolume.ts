@@ -8,6 +8,7 @@ import {
   createWorldLighting,
   getActiveWorldPostLook,
 } from '../../../../library/sdk/three/adapters/v185';
+import { mockFramebufferBlit } from './csmrenderer';
 
 const HALO_FAR = {
   id: 'far',
@@ -52,6 +53,8 @@ function volumeFixture(quality: LookQualityTier) {
 
 function renderRecorder(world: THREE.Scene) {
   const draws: { material: THREE.ShaderMaterial; target: THREE.WebGLRenderTarget | null }[] = [];
+  const sceneDraws: { target: THREE.WebGLRenderTarget; postDrawCount: number }[] = [];
+  const gl = mockFramebufferBlit(() => {});
   let target: THREE.WebGLRenderTarget | null = null;
   const size = new THREE.Vector2(1920, 1080);
   const renderer = {
@@ -64,7 +67,8 @@ function renderRecorder(world: THREE.Scene) {
     },
     getRenderTarget: () => target,
     getSize: (out: THREE.Vector2) => out.copy(size),
-    getContext: () => ({ getInternalformatParameter: () => new Int32Array() }),
+    properties: { get: (rt: object) => ({ __webglFramebuffer: rt }) },
+    getContext: () => gl,
     render: (scene: THREE.Scene, camera: THREE.Camera) => {
       camera.updateMatrixWorld();
       if (scene !== world) {
@@ -72,6 +76,8 @@ function renderRecorder(world: THREE.Scene) {
         draws.push({ material: mesh.material, target });
         return;
       }
+      assert.ok(target);
+      sceneDraws.push({ target, postDrawCount: draws.length });
       for (const light of getActiveWorldPostLook(scene)?.volume.csm?.lights ?? []) {
         if (light.shadow.map) continue;
         const depthTexture = new THREE.DepthTexture(1, 1);
@@ -80,16 +86,16 @@ function renderRecorder(world: THREE.Scene) {
       }
     },
   } as unknown as THREE.WebGLRenderer;
-  return { renderer, draws, size };
+  return { renderer, draws, sceneDraws, size };
 }
 
 function checkVolumetricTargets(
-  draws: ReturnType<typeof renderRecorder>['draws'],
+  { draws, sceneDraws }: ReturnType<typeof renderRecorder>,
   quality: Exclude<LookQualityTier, 'mobile'>,
 ): THREE.WebGLRenderTarget {
   const tier = LOOK_QUALITY_TIERS[quality];
-  assert.equal(draws[0]!.material.name, 'AshfoxWorldGtao');
-  const { material: volume, target: reduced } = draws[1]!;
+  const { material: volume, target: reduced } = draws[0]!;
+  assert.equal(draws[1]!.material.name, 'AshfoxWorldGtao');
   const grade = draws.at(-1)!.material;
   const resolved = grade.uniforms.tDiffuse!.value.image;
   if (quality === 'high') assert.ok(resolved.width >= 1020 && resolved.height >= 573);
@@ -115,7 +121,17 @@ function checkVolumetricTargets(
   const bytes = { ultra: 806 * 453 * 8, high: 511 * 287 * 8, balanced: 390 * 219 * 8 };
   assert.equal(reduced.width * reduced.height * 8, bytes[quality]);
   assert.equal(grade.uniforms.tVolumeColor!.value, reduced.texture);
-  assert.equal(grade.uniforms.tVolumeDepth!.value, volume.uniforms.tVolumeDepth!.value);
+  assert.deepEqual(
+    sceneDraws.map((draw) => draw.postDrawCount),
+    [0, 1],
+  );
+  const opaque = sceneDraws[0]!.target;
+  const water = sceneDraws[1]!.target;
+  assert.ok(opaque.depthTexture);
+  assert.notEqual(water.depthTexture, opaque.depthTexture);
+  assert.equal(volume.uniforms.tVolumeDepth!.value, opaque.depthTexture);
+  assert.equal(grade.uniforms.tVolumeDepth!.value, opaque.depthTexture);
+  assert.equal(grade.uniforms.tDiffuse!.value, water.texture);
   assert.equal(draws[2]!.material.name, 'AshfoxBloomPrefilter');
   assert.equal(draws[2]!.material.uniforms.tBloomSource!.value, grade.uniforms.tDiffuse!.value);
   return reduced;
@@ -124,7 +140,18 @@ function checkVolumetricTargets(
 export function assertVolumetricPost(): void {
   for (const quality of ['ultra', 'high', 'balanced', 'mobile'] as const) {
     const { world, camera, atmosphere, lights } = volumeFixture(quality);
-    const { renderer, draws, size } = renderRecorder(world);
+    const water = new THREE.Mesh(
+      new THREE.PlaneGeometry(4, 4),
+      new THREE.ShaderMaterial({ depthWrite: false }),
+    );
+    water.position.z = -5;
+    world.add(water);
+    world.userData.__ashfoxWaterPostRegistry = {
+      meshes: new Set([water]),
+      mats: new Set([water.material]),
+    };
+    const recorder = renderRecorder(world);
+    const { renderer, draws, size } = recorder;
     const post = createAshfoxWorldPost(renderer, world, { quality });
     post.setEnabled(true);
     post.render(camera);
@@ -137,12 +164,12 @@ export function assertVolumetricPost(): void {
     assert.equal(targets.size, tier.bloomMips + ao / 2 + added);
     assert.equal(draws.filter((draw) => draw.material.name === 'AshfoxVolumetrics').length, added);
     if (quality !== 'mobile') {
-      const target = checkVolumetricTargets(draws, quality);
+      const target = checkVolumetricTargets(recorder, quality);
       let disposed = 0;
       target.addEventListener('dispose', () => {
         disposed++;
       });
-      const integrate = draws[1]!.material;
+      const integrate = draws[0]!.material;
       const phase = integrate.uniforms.uJitterPhase!.value;
       for (let frame = 0; frame < VOLUMETRIC.jitterSequenceLength; frame++) post.render(camera);
       assert.equal(integrate.uniforms.uJitterPhase!.value, phase, 'finite jitter sequence repeats');
@@ -151,6 +178,8 @@ export function assertVolumetricPost(): void {
       assert.equal(disposed, 1, 'resize releases the reduced target');
     }
     post.dispose();
+    water.geometry.dispose();
+    water.material.dispose();
     atmosphere.dispose();
     lights.dispose();
   }

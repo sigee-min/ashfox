@@ -271,10 +271,11 @@ class WorldPostPass implements AshfoxWorldPost {
     try {
       renderer.toneMapping = THREE.NoToneMapping;
       renderWorldScene(renderer, scene, camera, target);
+      this.effects.renderVolume(target, camera, look?.volume);
       const composite = waterVisible && reg ? this.renderWaterPass(reg, camera, target) : target;
       camera.layers.mask = prevCamMask;
       this.effects.render(
-        scene,
+        look,
         composite,
         camera,
         ud.__ashfoxUnderwater ?? 0,
