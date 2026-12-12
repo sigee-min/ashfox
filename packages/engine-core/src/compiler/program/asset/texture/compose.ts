@@ -18,6 +18,7 @@ import { applyPatternStatement } from './pattern';
 import type { ChartPbrGridEntry } from './pbr';
 import type { PreparedTexture } from './prepare';
 import {
+  createAtlasLayers,
   createPaintGrid,
   fill,
   roleId,
@@ -356,12 +357,12 @@ export const composeTextureCharts = (
   readonly chartTelemetry: readonly ChartAuthoringTelemetry[];
   readonly pbr?: TexturePbrMaterial;
 }> | null => {
-  const details: TextureCanvasDetail[] = [];
-  const masks: TextureAlphaMask[] = [];
+  const layers = createAtlasLayers();
   const chartTelemetry: ChartAuthoringTelemetry[] = [];
   const pbrGrids: ChartPbrGridEntry[] = [];
   const charts = Object.create(null) as Record<string, AssetTextureChartPlan>;
   const compose: ComposeContext = {
+    layers,
     surfaceKey,
     prepared,
     context,
@@ -373,8 +374,6 @@ export const composeTextureCharts = (
   for (const chart of prepared.charts) {
     const result = applyChart(chart, compose, owner + ':' + chart.chart.id);
     if (result === null) return null;
-    for (const detail of result.details) details.push(detail);
-    for (const mask of result.masks) masks.push(mask);
     chartTelemetry.push(result.telemetry);
     pbrGrids.push(result.pbrGrid);
     charts[chart.chart.id] = Object.freeze({
@@ -389,5 +388,12 @@ export const composeTextureCharts = (
     });
   }
   if (reportUnusedStamps(prepared.stamps, compose.usedStamps, report)) return null;
-  return finalizeAtlasOutput(prepared, details, masks, charts, chartTelemetry, pbrGrids, report);
+  return finalizeAtlasOutput(
+    prepared,
+    layers.details,
+    layers.masks,
+    charts,
+    chartTelemetry,
+    pbrGrids,
+  );
 };
