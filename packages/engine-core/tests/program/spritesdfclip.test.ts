@@ -478,7 +478,9 @@ const assertAlphaMatchesAnalytical = (
   };
   const targetPixels = renderClipLayers([target], [mask]).raster.rgba.copy();
   const clippedPixels = renderClipLayers([target, consumer], [mask]).raster.rgba.copy();
-  const boundary = (28 * 64 + 36) * 4 + 3;
+  // #1188 clips overhanging shapes to the part's declared canvas.
+  const right = target.at[0] + mask.width;
+  const boundary = (28 * 64 + right) * 4 + 3;
   assert.equal(targetPixels[boundary - 4], 255, 'target paints up to the placement boundary');
   assert.equal(targetPixels[boundary], 0, 'target stops at the placement boundary');
   assert.ok(
