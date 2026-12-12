@@ -1,3 +1,4 @@
+import type { TypedDesign } from '../syntax/schemas';
 import type { ProgramExpr, ProgramTextureDecl } from '../syntax/contract';
 import type { SourceSpan } from '../../source/contract';
 import type { AssetQualityProfile } from '../../../model/compiled';
@@ -310,6 +311,7 @@ export interface AssetDesignCheck {
 
 export interface AssetDesignDecl {
   readonly kind: 'design';
+  readonly typedDesign: TypedDesign | null;
   readonly exported: boolean;
   readonly id: string;
   readonly fields: readonly AssetDesignField[];

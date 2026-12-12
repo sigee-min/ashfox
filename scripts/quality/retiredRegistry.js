@@ -314,6 +314,11 @@ const GLOBAL_LEGACY_TOKENS = Object.freeze([
   'WorldSoundLayer',
   'WorldSoundCue',
   'WorldStageLevels',
+  // #1394 replaces the delimited layer grammar with typed ambience records.
+  'parseRadiusPair',
+  'parseWeatherPair',
+  'parseInterval',
+  'parseLayer',
 ]);
 
 const GLOBAL_LEGACY_TOKEN_RE = new RegExp(`\\b(?:${GLOBAL_LEGACY_TOKENS.join('|')})\\b`, 'g');
@@ -368,6 +373,7 @@ const RETIRED_CAPTURE_MODE_TERMS = Object.freeze([
 /** Enforced across ALL domains (model, sprite, sound, structure, vfx, world) and ALL docs. */
 const RETIRED_UNIVERSAL_STATEMENT_SYNTAX = Object.freeze([
   /\bpixels\s*=\s*"/u,
+  /\blayers\s*:\s*string\s*=\s*"[^"]*:/u,
   /(^|\n)[ \t]*use\s*\{/u,
   /(^|\n)[ \t]*usage\s*=/u,
   /(^|\n)[ \t]*symmetry\s*=/u,

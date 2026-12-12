@@ -1,3 +1,4 @@
+import { BlockAbort, type BlockParserState } from '../syntax/blockCursor';
 import type { SourceSpan } from '../../source/contract';
 import { sourceFailures } from '../../source/failure';
 import { buildAssemblyDecl, createAssemblyState, readAssemblyEntry } from './assembly';
@@ -10,7 +11,7 @@ import type {
   AssetSourceUnit,
   AssetValueType,
 } from './contract';
-import { parseAssetValueType, readAssetDesignDecl } from './design';
+import { parseAssetValueType, readAssetDesignDecl, readSchemaDesign } from './design';
 import { docsHint } from '../../source/suggest';
 import { ParserCursor } from './parserCursor';
 import {
@@ -103,7 +104,21 @@ export class Parser extends ParserCursor {
     return readImportDecl(this.reader(), this.path);
   }
 
-  private design(exported: boolean): AssetDeclaration {
+  private design(exported: boolean, imports: readonly AssetImportDecl[]): AssetDeclaration {
+    if (this.tokens[this.index + 2]?.value === ':') {
+      const state: BlockParserState = {
+        tokens: this.tokens,
+        path: this.path,
+        diagnostics: this.diagnostics,
+        index: this.index,
+        depth: 0,
+        statements: 0,
+        imports: new Set(imports.map((item) => item.alias)),
+      };
+      const result = readSchemaDesign(state, exported, () => this.count());
+      this.index = state.index;
+      return result;
+    }
     return readAssetDesignDecl(
       this.reader(),
       exported,
@@ -112,14 +127,17 @@ export class Parser extends ParserCursor {
     );
   }
 
-  private declaration(exported: boolean): AssetDeclaration | null {
+  private declaration(
+    exported: boolean,
+    imports: readonly AssetImportDecl[],
+  ): AssetDeclaration | null {
     this.count();
     const keyword = this.current().value;
     if (HOOK_DECL_KINDS.has(keyword)) {
       skipHookDeclaration(this.reader());
       return null;
     }
-    if (keyword === 'design') return this.design(exported);
+    if (keyword === 'design') return this.design(exported, imports);
     if (keyword === 'socket') {
       this.take();
       return parseSocketContract(this.reader(), exported);
@@ -251,7 +269,7 @@ export class Parser extends ParserCursor {
       else if (assembly !== null && this.isAssemblyStatement())
         readAssemblyEntry(this.reader(), assembly);
       else {
-        const declaration = this.declaration(this.matchWord('export'));
+        const declaration = this.declaration(this.matchWord('export'), imports);
         if (declaration !== null) declarations.push(declaration);
       }
     }
@@ -333,7 +351,8 @@ export class Parser extends ParserCursor {
     try {
       unit = this.parse();
     } catch (error) {
-      if (!(error instanceof ParserAbort)) this.fail('asset.parser-failure', 'Parse failed.');
+      if (!(error instanceof ParserAbort || error instanceof BlockAbort))
+        this.fail('asset.parser-failure', 'Parse failed.');
     }
     return buildParseResult(this.path, this.source, unit, this.diagnostics);
   }

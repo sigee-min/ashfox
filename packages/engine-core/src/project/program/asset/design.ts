@@ -1,3 +1,6 @@
+import { parseNamedBlock } from '../syntax/blockParser';
+import { BlockAbort, type BlockParserState } from '../syntax/blockCursor';
+import { extractExportedDesignData } from '../syntax/designExtract';
 import { freeze } from '../../../immutable';
 import type { ProgramExpr } from '../syntax/contract';
 import type { SourceSpan } from '../../source/contract';
@@ -98,6 +101,7 @@ const parseAssetDesign = (reader: AssetDesignReader, exported: boolean): AssetDe
   });
   return freeze({
     kind: 'design',
+    typedDesign: null,
     exported,
     id: id.value,
     fields: freeze(fields),
@@ -130,3 +134,38 @@ export const readAssetDesignDecl = (
     },
     exported,
   );
+
+export const readSchemaDesign = (
+  state: BlockParserState,
+  exported: boolean,
+  count: () => void,
+): AssetDesignDecl => {
+  const declaration = parseNamedBlock(state);
+  declaration.block.statements.forEach(count);
+  const { span, name, typedDesign } = declaration;
+  if (typedDesign) {
+    extractExportedDesignData(
+      [{ kind: 'export', declaration, span }],
+      (design, check, checkSpan) => {
+        state.diagnostics.push({
+          severity: 'error',
+          code: 'asset.design-check',
+          message: `Design check "${design}.${check}" failed.`,
+          path: state.path,
+          span: checkSpan,
+        });
+        throw new BlockAbort();
+      },
+      { unitKey: state.path },
+    );
+  }
+  return freeze({
+    kind: 'design',
+    exported,
+    id: name ?? '',
+    typedDesign,
+    fields: freeze([]),
+    checks: freeze([]),
+    span,
+  });
+};

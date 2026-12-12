@@ -1,3 +1,4 @@
+import { readTypedDesign } from './designReader';
 import { freeze } from '../../../immutable';
 import { compareText, toSnakeCaseTrap } from '@ashfox/internal-contracts';
 import { sourceSpan } from '../../source/lexer';
@@ -41,7 +42,7 @@ import {
   type BlockParserState,
 } from './blockCursor';
 import { parseBlockExpr, parseOptionalEasing } from './blockExpr';
-import { lexProgramSource, type ProgramToken } from './lex';
+import { lexProgramSource, recoverUnitDiagnostics, type ProgramToken } from './lex';
 import { expandStaticForTokens } from './staticFor';
 
 const TOP_KIND_SET: ReadonlySet<string> = new Set(ASHFOX_TOP_KINDS);
@@ -151,6 +152,7 @@ const parseImportStmt = (s: BlockParserState, topLevel: boolean): AshfoxImportSt
   }
   expectWord(s, 'as', 'Expected as after an import path.');
   const alias = expectIdent(s, 'Expected an import alias.');
+  s.imports.add(alias.value);
   const semi = expectSym(s, ';', 'Imports must end with ;.');
   return freeze({
     kind: 'import',
@@ -177,7 +179,7 @@ const parseAssignStmt = (s: BlockParserState): AshfoxAssignStmt => {
   });
 };
 
-const parseNamedBlock = (s: BlockParserState): AshfoxNamedBlock => {
+export const parseNamedBlock = (s: BlockParserState): AshfoxNamedBlock => {
   const kindTok = expectIdent(s, 'Expected block keyword.');
   validateSnakeKey(s, kindTok);
   const qualifier =
@@ -205,6 +207,7 @@ const parseNamedBlock = (s: BlockParserState): AshfoxNamedBlock => {
     qualifier,
     name,
     typeRef,
+    typedDesign: kindTok.value === 'design' && typeRef ? readTypedDesign(s, typeRef, block) : null,
     implementsRef,
     forRef,
     block,
@@ -218,7 +221,11 @@ const parseExportDecl = (s: BlockParserState): AshfoxExportDecl => {
     failAt(s, 'program.expected-named-block', 'export must precede a named block declaration.');
   }
   const declaration = parseNamedBlock(s);
-  return freeze({ kind: 'export', declaration, span: joinSpan(start.span, declaration.span) });
+  return freeze({
+    kind: 'export',
+    declaration,
+    span: joinSpan(start.span, declaration.span),
+  });
 };
 
 const readBareItem = (s: BlockParserState, kind: string, items: AshfoxBareItem[]): void => {
@@ -242,7 +249,11 @@ const readBareItem = (s: BlockParserState, kind: string, items: AshfoxBareItem[]
   }
   const expr = parseBlockExpr(s);
   if (expr.kind === 'path' && checkSym(s, '=')) {
-    validateSnakeKey(s, { kind: 'identifier', value: expr.segments[0]!, span: expr.span });
+    validateSnakeKey(s, {
+      kind: 'identifier',
+      value: expr.segments[0]!,
+      span: expr.span,
+    });
   }
   items.push(freeze({ kind: 'expr', value: expr }));
 };
@@ -410,6 +421,7 @@ export const parseAshfoxTokens = (
   }
   const state: BlockParserState = {
     tokens: expanded.tokens,
+    imports: new Set(),
     path,
     diagnostics: [],
     index: 0,
@@ -437,6 +449,8 @@ export const parseAshfoxTokens = (
   });
 };
 
+const PROGRAM_TOKEN_LIMIT = 32_000;
+
 export const parseAshfoxProgram = (source: string, path = 'main.ashfox'): AshfoxParseResult => {
   const lexical = lexProgramSource(source);
   if (lexical.diagnostics.length > 0) {
@@ -445,10 +459,16 @@ export const parseAshfoxProgram = (source: string, path = 'main.ashfox'): Ashfox
       source,
       grammar: ASHFOX_GRAMMAR,
       file: null,
-      diagnostics: freeze(lexical.diagnostics.map((entry) => freeze({ ...entry, path }))),
+      diagnostics: freeze(
+        recoverUnitDiagnostics(
+          lexical,
+          PROGRAM_TOKEN_LIMIT,
+          () => parseAshfoxTokens(lexical.tokens, source, path).diagnostics,
+        ).map((entry) => freeze({ ...entry, path })),
+      ),
     });
   }
-  if (lexical.tokens.length > 32_000) {
+  if (lexical.tokens.length > PROGRAM_TOKEN_LIMIT) {
     return freeze({
       path,
       source,

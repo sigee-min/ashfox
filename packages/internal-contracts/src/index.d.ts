@@ -180,9 +180,21 @@ export type DesignValue =
   | { readonly kind: 'tuple'; readonly items: readonly DesignValue[] };
 
 export type DesignAstExpr =
-  | { readonly kind: 'boolean'; readonly value: boolean; readonly span: LineTableSpan }
-  | { readonly kind: 'string'; readonly value: string; readonly span: LineTableSpan }
-  | { readonly kind: 'color'; readonly value: string; readonly span: LineTableSpan }
+  | {
+      readonly kind: 'boolean';
+      readonly value: boolean;
+      readonly span: LineTableSpan;
+    }
+  | {
+      readonly kind: 'string';
+      readonly value: string;
+      readonly span: LineTableSpan;
+    }
+  | {
+      readonly kind: 'color';
+      readonly value: string;
+      readonly span: LineTableSpan;
+    }
   | {
       readonly kind: 'number';
       readonly numerator: bigint;
@@ -241,7 +253,10 @@ export interface DesignEvalContext {
 }
 
 export interface CrossDesignModuleInput<TSpan = LineTableSpan> {
-  readonly imports: readonly { readonly path: string; readonly alias: string }[];
+  readonly imports: readonly {
+    readonly path: string;
+    readonly alias: string;
+  }[];
   readonly rawDesigns?: Readonly<Record<string, Readonly<Record<string, DesignAstExpr>>>>;
   readonly designChecks?: Readonly<Record<string, readonly DesignCheckEntry<TSpan>[]>>;
 }
@@ -392,3 +407,89 @@ export declare const deterministicZipEntries: (
   entries: Iterable<readonly [string, Uint8Array]>,
   options?: DeterministicZipOptions,
 ) => Record<string, [Uint8Array, DeterministicZipOptions & { readonly mtime: Date }]>;
+
+export type RefTarget = 'import' | 'export';
+export type FieldType =
+  | {
+      readonly kind: 'number';
+      readonly unit: DesignUnit | 'none';
+      readonly min?: number;
+      readonly max?: number;
+      readonly integer?: boolean;
+    }
+  | { readonly kind: 'bool' | 'string' | 'color' | 'tag' }
+  | { readonly kind: 'vec2' | 'vec3'; readonly unit: DesignUnit | 'none' }
+  | { readonly kind: 'enum'; readonly values: readonly string[] }
+  | { readonly kind: 'ref'; readonly target: RefTarget }
+  | { readonly kind: 'record'; readonly schema: string }
+  | {
+      readonly kind: 'list';
+      readonly of: FieldType;
+      readonly maxItems: number;
+    };
+export interface DeclSchema {
+  readonly id: string;
+  readonly doc: string;
+  readonly since: 1 | 2;
+  readonly fields: Readonly<
+    Record<
+      string,
+      {
+        readonly type: FieldType;
+        readonly optional: boolean;
+        readonly default?: unknown;
+        readonly doc: string;
+      }
+    >
+  >;
+}
+export interface DiagnosticDetails {
+  readonly expected?: {
+    readonly type: string;
+    readonly allowed?: readonly string[];
+    readonly fields?: readonly string[];
+    readonly range?: readonly [number, number];
+    readonly unit?: string;
+  };
+  readonly actual?: string;
+  readonly suggestions?: readonly string[];
+  readonly fix?: { readonly span: LineTableSpan; readonly replacement: string };
+}
+interface DeclarationDiagnostic extends DiagnosticDetails {
+  readonly severity: 'error';
+  readonly code: string;
+  readonly message: string;
+  readonly span: LineTableSpan;
+}
+type DeclarationExpression = { readonly span: LineTableSpan } & (
+  | Extract<DesignAstExpr, { kind: 'number' }>
+  | { readonly kind: 'string' | 'color' | 'path'; readonly value: string }
+  | { readonly kind: 'boolean'; readonly value: boolean }
+  | {
+      readonly kind: 'unary';
+      readonly operator: '+' | '-';
+      readonly operand: DeclarationExpression;
+    }
+  | { readonly kind: 'tuple' | 'list'; readonly elements: readonly DeclarationExpression[] }
+  | { readonly kind: 'map'; readonly entries: readonly DeclarationEntry[] }
+  | { readonly kind: 'binary' | 'range' | 'transition' | 'call' | 'member' }
+);
+interface DeclarationEntry {
+  readonly key: string;
+  readonly value: DeclarationExpression;
+  readonly span: LineTableSpan;
+}
+export declare function readDeclaration(
+  schema: DeclSchema | string,
+  block: {
+    readonly entries: readonly DeclarationEntry[];
+    readonly span: LineTableSpan;
+  },
+  scope: {
+    readonly schemas: Readonly<Record<string, DeclSchema>>;
+    readonly imports: ReadonlySet<string>;
+  },
+): {
+  readonly value: Readonly<Record<string, unknown>> | null;
+  readonly diagnostics: readonly DeclarationDiagnostic[];
+};

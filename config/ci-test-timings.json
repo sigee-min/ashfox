@@ -210,6 +210,7 @@
       "packages/engine-core/tests/program/cragfracture.test.ts": 2908,
       "packages/engine-core/tests/program/crc32.test.ts": 3,
       "packages/engine-core/tests/program/crossdesign.test.ts": 560,
+      "packages/engine-core/tests/program/declschema.test.ts": 450,
       "packages/engine-core/tests/program/crowdbat.test.ts": 9682,
       "packages/engine-core/tests/program/crowdlang.test.ts": 263,
       "packages/engine-core/tests/program/cubefaceframes.test.ts": 195,

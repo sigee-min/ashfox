@@ -1,3 +1,5 @@
+import type { TypedDesign } from '../../project/program/syntax/schemas';
+import { parseFailureError } from '../../project/source/failure';
 import {
   AMBIENCE_ACOUSTIC_SPACES,
   AMBIENCE_EMITTER_SHAPES,
@@ -10,9 +12,8 @@ import {
 import { AMBIENT_STAGE_BITS } from '../../../../../library/sdk/spec/ambient';
 import type { Vec3 } from '../../model/identity';
 import type { AshfoxExpr, AshfoxStatement } from '../../project/program/syntax/blockAst';
-import { parseAshfoxTokens } from '../../project/program/syntax/blockParser';
+import { parseAshfoxProgram } from '../../project/program/syntax/blockParser';
 import { extractExportedDesignData } from '../../project/program/syntax/designExtract';
-import { lexProgramSource } from '../../project/program/syntax/lex';
 import type { SourceSpan } from '../../project/source/contract';
 import {
   WORLD_AMBIENCE_STD_MODULE,
@@ -22,14 +23,6 @@ import {
 import { failWorld, failWorldImport } from '../../project/world/parseSpec';
 import { isWorldPropAsset } from './village/propCatalog';
 
-const STAGE_TOKENS: Readonly<Record<string, number>> = {
-  dawn: AMBIENT_STAGE_BITS.dawn,
-  noon: AMBIENT_STAGE_BITS.noon,
-  golden_hour: AMBIENT_STAGE_BITS.golden_hour,
-  day: AMBIENT_STAGE_BITS.day,
-  dusk: AMBIENT_STAGE_BITS.dusk,
-  night: AMBIENT_STAGE_BITS.night,
-};
 const ZERO_POS = { offset: 0, line: 1, column: 1 } as const;
 const ZERO_SPAN: SourceSpan = { start: ZERO_POS, end: ZERO_POS };
 
@@ -115,11 +108,13 @@ const readStr = (
   return expr.value;
 };
 
-const parseStageMask = (raw: string, file: string, label: string): number => {
+const stageBits: Readonly<Record<string, number>> = AMBIENT_STAGE_BITS;
+const parseStageMask = (stages: readonly string[], file: string, label: string): number => {
   let mask = 0;
-  for (const part of raw.split(',').map((s) => s.trim())) {
-    const bit = STAGE_TOKENS[part];
-    if (!bit) failWorld(file, ZERO_SPAN, `${label} stage token`, part || raw);
+  for (const part of stages) {
+    const bit = stageBits[part];
+    if (!Number.isInteger(bit) || part === 'all')
+      failWorld(file, ZERO_SPAN, `${label} stage token`, part);
     mask |= bit;
   }
   return mask;
@@ -140,85 +135,33 @@ const parseModuleImports = (
   return Object.freeze(out);
 };
 
-const parseInterval = (
-  raw: string,
-  file: string,
-  label: string,
-): readonly [number, number] | undefined => {
-  if (raw === 'loop') return undefined;
-  const [aStr, bStr, extra] = raw.split('..');
-  const minS = Number(aStr);
-  const maxS = Number(bStr);
-  if (
-    extra !== undefined ||
-    !Number.isFinite(minS) ||
-    !Number.isFinite(maxS) ||
-    minS <= 0 ||
-    minS >= maxS
-  ) {
-    failWorld(file, ZERO_SPAN, `${label} "loop" or "<min>..<max>"`, raw);
-  }
-  return Object.freeze([minS, maxS] as const);
-};
+type Preset = Extract<TypedDesign, { schema: 'ambience_preset' }>['value'];
 
-const parseRadiusPair = (raw: string, file: string, label: string): readonly [number, number] => {
-  const [innerStr, outerStr, extra] = raw.split('-');
-  const inner = Number(innerStr);
-  const outer = Number(outerStr);
-  if (
-    extra !== undefined ||
-    !Number.isFinite(inner) ||
-    !Number.isFinite(outer) ||
-    inner <= 0 ||
-    inner >= outer
-  ) {
-    failWorld(file, ZERO_SPAN, `${label} "<inner>-<outer>"`, raw);
-  }
-  return [inner, outer];
-};
-
-const parseWeatherPair = (raw: string, file: string, label: string): readonly [number, number] => {
-  const [rainStr, windStr, extra] = raw.split(',');
-  const rain = Number(rainStr);
-  const wind = Number(windStr);
-  if (
-    extra !== undefined ||
-    !Number.isFinite(rain) ||
-    !Number.isFinite(wind) ||
-    rain < 0 ||
-    wind < 0
-  ) {
-    failWorld(file, ZERO_SPAN, `${label} "<rain>,<wind>"`, raw);
-  }
-  return [rain, wind];
-};
-
-const parseLayer = (
-  raw: string,
+const resolveLayer = (
+  layer: Preset['layers'][number],
   imports: Readonly<Record<string, string>>,
   file: string,
-  designName: string,
+  name: string,
 ): AmbienceLayerSpec => {
-  const parts = raw.split(':');
-  if (parts.length !== 6) {
-    failWorld(file, ZERO_SPAN, `${designName} 6-field layer spec`, raw);
-  }
-  const [voiceRef, gainStr, radiiStr, stagesStr, weatherStr, modeStr] = parts;
-  const [alias, voice, extra] = voiceRef!.split('.');
-  const moduleSpecifier = alias ? imports[alias] : undefined;
-  if (!alias || !voice || extra !== undefined || !moduleSpecifier) {
-    failWorld(file, ZERO_SPAN, `${designName} imported "<alias>.<voice>"`, voiceRef!);
-  }
-  const gain = Number(gainStr);
-  if (!Number.isFinite(gain) || gain <= 0 || gain > 1) {
-    failWorld(file, ZERO_SPAN, `${designName} gain in (0, 1]`, gainStr!);
-  }
-  const [innerRadius, outerRadius] = parseRadiusPair(radiiStr!, file, `${designName}.radii`);
-  const stageMask = parseStageMask(stagesStr!, file, `${designName}.stages`);
-  const [rainCoupling, windCoupling] = parseWeatherPair(weatherStr!, file, `${designName}.weather`);
-  const intervalS = parseInterval(modeStr!, file, `${designName}.mode`);
+  const {
+    sound,
+    gain,
+    radius: [innerRadius, outerRadius],
+    weather: [rainCoupling, windCoupling],
+    interval: intervalS,
+    stages,
+  } = layer;
+  const [alias, voice] = sound.split('.');
+  if (innerRadius <= 0 || innerRadius >= outerRadius)
+    failWorld(file, ZERO_SPAN, name + ' increasing positive radii', String(layer.radius));
+  if (rainCoupling < 0 || windCoupling < 0)
+    failWorld(file, ZERO_SPAN, name + ' nonnegative weather', String(layer.weather));
+  if (intervalS && (intervalS[0] <= 0 || intervalS[0] >= intervalS[1]))
+    failWorld(file, ZERO_SPAN, name + ' increasing positive interval', String(intervalS));
+  if (!stages.length) failWorld(file, ZERO_SPAN, name + ' nonempty stages', '[]');
+  const stageMask = parseStageMask(stages, file, name);
   return Object.freeze({
-    moduleSpecifier: moduleSpecifier!,
+    moduleSpecifier: imports[alias!]!,
     voice: voice!,
     sound: `ambience/${alias}/${voice}`,
     gain,
@@ -233,20 +176,17 @@ const parseLayer = (
 
 const parsePresetDesign = (
   id: AmbiencePresetId,
-  fields: ReadonlyMap<string, AshfoxExpr>,
+  design: TypedDesign | undefined,
   imports: Readonly<Record<string, string>>,
   file: string,
 ): AmbiencePresetSpec => {
   const name = presetDesignName(id);
-  const raw = readStr(fields, 'layers', file, name);
+  if (design?.schema !== 'ambience_preset')
+    return failWorld(file, ZERO_SPAN, name + ' : ambience_preset', design?.schema ?? 'missing');
   const layers = Object.freeze(
-    raw
-      .split('|')
-      .map((entry) => entry.trim())
-      .filter(Boolean)
-      .map((entry) => parseLayer(entry, imports, file, name)),
+    design.value.layers.map((layer) => resolveLayer(layer, imports, file, name)),
   );
-  if (layers.length === 0) failWorld(file, ZERO_SPAN, `${name}.layers non-empty`, raw);
+  if (!layers.length) failWorld(file, ZERO_SPAN, name + '.layers non-empty', '[]');
   const stageMask = layers.reduce((mask, layer) => mask | layer.stageMask, 0);
   return Object.freeze({ id, layers, stageMask });
 };
@@ -320,7 +260,11 @@ const parseAreaList = (
         }
         return Object.freeze({
           preset: preset as AmbiencePresetId,
-          stageMask: parseStageMask(stages, file, label),
+          stageMask: parseStageMask(
+            stages.split(',').map((s) => s.trim()),
+            file,
+            label,
+          ),
         });
       }),
   );
@@ -414,20 +358,25 @@ const requireDesign = (
 };
 
 const parseAmbienceModule = (source: string, modulePath: string): ResolvedWorldAmbience => {
-  const parsed = parseAshfoxTokens(lexProgramSource(source).tokens, source, modulePath);
+  const parsed = parseAshfoxProgram(source, modulePath);
   const diagnostic = parsed.diagnostics[0];
   if (diagnostic) {
-    failWorld(modulePath, diagnostic.span, 'valid ambience module source', diagnostic.message);
+    throw parseFailureError(modulePath, parsed.diagnostics);
   }
   const top = parsed.file?.top;
   if (!top || top.kind !== 'module') failWorld(modulePath, ZERO_SPAN, 'module declaration', 'none');
   const imports = parseModuleImports(top!.block.statements, modulePath);
-  const { designs } = extractExportedDesignData(top!.block.statements);
+  const { designs, typedDesigns } = extractExportedDesignData(
+    top!.block.statements,
+    (design, check, span) =>
+      failWorld(modulePath, span, `design check ${design}.${check} to resolve to true`, 'failed'),
+    { unitKey: modulePath },
+  );
   const presets = {} as Record<AmbiencePresetId, AmbiencePresetSpec>;
   for (const id of AMBIENCE_PRESET_IDS) {
     presets[id] = parsePresetDesign(
       id,
-      requireDesign(designs, presetDesignName(id), modulePath),
+      typedDesigns.get(presetDesignName(id)),
       imports,
       modulePath,
     );
@@ -458,7 +407,10 @@ const MAX_AMBIENCE_CACHE_ENTRIES = 4;
 export const resolveWorldAmbience = (
   entryPath: string,
   readSource: (path: string) => string | undefined,
-): { readonly ambience: ResolvedWorldAmbience; readonly modulePath: string } => {
+): {
+  readonly ambience: ResolvedWorldAmbience;
+  readonly modulePath: string;
+} => {
   const modulePath = virtualLibraryLogicalPath(WORLD_AMBIENCE_STD_MODULE);
   const source = readSource(modulePath);
   if (source === undefined) {
