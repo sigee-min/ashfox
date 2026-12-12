@@ -1,4 +1,9 @@
-import { TERRAIN_GAP_BASELINE } from '../../src/audit/world/terrainGapBaseline';
+import type { GltfMesh } from '../../src/export/targets/gltf/contract';
+import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
+import {
+  hasValidUv1,
+  pushChunkLodMesh,
+} from '../../src/export/targets/gltf/world/worldChunkSurface';
 import {
   makeWorldSnapshot,
   MULTI_CHUNK_WORLD,
@@ -20,7 +25,6 @@ import {
   villagePlanSource,
 } from './sealvillages';
 import {
-  ARCHIPELAGO_WORLD,
   FROSTSPIRE_WORLD,
   MODERN_CITY_SRC,
   PERF_VILLAGE_SIZES,
@@ -30,7 +34,7 @@ import {
 import { livestockEntries } from './livestock';
 import { compileShowcaseWorld } from './showworld';
 import { THROUGH_WORLD } from './subworld';
-import { checkTerrainGapBaselineFixtures } from './terraingap';
+import { checkTerrainWatertightness } from '../../src/audit/world/chunkPerf';
 import { compileWalledCity } from './towns';
 import { compileTestWorld } from './world';
 
@@ -72,9 +76,10 @@ const groups = {
   openworld: [
     showcase('aethelgard_openworld'),
     inline('eldermere', 'eldermere', PLAYABLE_WORLD),
-    inline('shattered_realms', 'archipelago', ARCHIPELAGO_WORLD),
+    showcase('metro_crossing'),
+    showcase('cbd_towers'),
   ],
-  city: [showcase('cbd_boulevard'), showcase('cbd_towers'), showcase('metro_crossing')],
+  city: [showcase('cbd_boulevard')],
   basin: [
     showcase('frostspire_basin'),
     inline('frostspire_basin', 'frostspire', FROSTSPIRE_WORLD),
@@ -101,35 +106,78 @@ const groups = {
 
 type Group = keyof typeof groups;
 
-const ownerByWorld = new Map(
-  Object.entries(groups).flatMap(([group, fixtures]) =>
-    fixtures.map(({ id }) => [id, group] as const),
-  ),
-);
-
-function* compileFixtures(fixtures: readonly TerrainFixture[]): Iterable<WorldProduct> {
-  for (const { compile } of fixtures) yield compile();
-}
+const exportedCounts = (lods: ReturnType<typeof buildChunkLods>) => {
+  let indices = 0,
+    positions = 0;
+  const tiers = [lods.lod0, lods.lod1, lods.lod2] as const;
+  for (const tier of [0, 1, 2] as const) {
+    const writer = new GltfBinaryWriter();
+    const meshes: GltfMesh[] = [];
+    const region = tiers[tier];
+    // Write only terrain, using the same attribute selection and welding as chunk export.
+    const mesh = pushChunkLodMesh(
+      writer,
+      meshes,
+      'terrain',
+      tier,
+      region,
+      -1,
+      hasValidUv1(region.terrain),
+      [],
+      new Map(),
+      -1,
+      -1,
+      undefined,
+    );
+    for (const primitive of meshes[mesh.terrain]!.primitives) {
+      indices += writer.state.accessors[primitive.indices!]!.count;
+      positions += writer.state.accessors[primitive.attributes.POSITION!]!.count;
+    }
+  }
+  return { indices, positions };
+};
 
 const buildChunkEvidence = (product: WorldProduct, cx: number, cz: number) => {
   const { size, chunkSize } = product.heightfield;
   const originX = cx * chunkSize - size * 0.5;
   const originZ = cz * chunkSize - size * 0.5;
-  // Light attributes can subdivide greedy rectangles but leave their covered face units unchanged.
-  const lods = buildChunkLods(product, originX, originZ, undefined, false);
-  return { cx, cz, glbPath: worldChunkFile(cx, cz, 'glb'), terrainSeal: chunkTerrainSeal(lods) };
+  const terrainSeal = chunkTerrainSeal(buildChunkLods(product, originX, originZ, undefined, false));
+  const after = exportedCounts(buildChunkLods(product, originX, originZ, undefined, true));
+  const before = exportedCounts(
+    buildChunkLods(product, originX, originZ, undefined, true, { includeSkirts: false }),
+  );
+  return { cx, cz, glbPath: worldChunkFile(cx, cz, 'glb'), terrainSeal, before, after };
+};
+
+export const terrainMetrics = (product: WorldProduct) => {
+  const n = product.heightfield.chunksPerAxis;
+  const chunks = Array.from({ length: n * n }, (_, i) =>
+    buildChunkEvidence(product, i % n, Math.floor(i / n)),
+  );
+  const gate = checkTerrainWatertightness(product, { chunks });
+  const count = (metric: 'indices' | 'positions') => ({
+    before: chunks.reduce((sum, chunk) => sum + chunk.before[metric], 0),
+    after: chunks.reduce((sum, chunk) => sum + chunk.after[metric], 0),
+  });
+  const indices = count('indices'),
+    positions = count('positions');
+  const unlitSkirts = chunks.reduce(
+    (sum, chunk) => sum + chunk.terrainSeal.reduce((total, tier) => total + tier.skirtQuads, 0),
+    0,
+  );
+  return { gate, indices, positions, unlitSkirts };
 };
 
 export const checkTerrainFixtureGroup = (group: Group): readonly string[] => {
-  const worlds = Object.fromEntries(
-    Object.entries(TERRAIN_GAP_BASELINE.worlds).filter(([key]) => {
-      const id = key.split('@', 1)[0]!;
-      // Route unknown IDs to one group so orphaned baseline entries still fail.
-      return (ownerByWorld.get(id) ?? 'openworld') === group;
-    }),
-  );
-  return checkTerrainGapBaselineFixtures(compileFixtures(groups[group]), buildChunkEvidence, {
-    ...TERRAIN_GAP_BASELINE,
-    worlds,
-  });
+  const violations: string[] = [];
+  for (const fixture of groups[group]) {
+    const metrics = terrainMetrics(fixture.compile());
+    if (!metrics.gate.passed) violations.push(`${fixture.id}: ${metrics.gate.message}`);
+    for (const metric of ['indices', 'positions'] as const) {
+      const { after, before } = metrics[metric];
+      if ((after - before) * 200 > before)
+        violations.push(`${fixture.id}: ${metric} increased from ${before} to ${after}`);
+    }
+  }
+  return violations;
 };

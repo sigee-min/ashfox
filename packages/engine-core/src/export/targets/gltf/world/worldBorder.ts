@@ -58,3 +58,5 @@ export const borderWallBottom = (
   }
   return bottom;
 };
+
+export const TERRAIN_SKIRT_INSET = 1 / 64;
