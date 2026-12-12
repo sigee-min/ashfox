@@ -1,4 +1,5 @@
-'use strict';
+import { inlineBoxSource, testStudioLooks } from './support/studiocapture';
+('use strict');
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,6 +12,7 @@ import {
   resolveWorldObservationLook,
 } from '@ashfox/render-core/observation/contract';
 import { build, type BuildOptions } from 'esbuild';
+import { captureStudio } from '../../src/observe/studioLook';
 import { ChromeRenderer } from '../../src/observe/chrome';
 import { prepare, sealObservation } from '../../src/observe/prepare';
 import {
@@ -216,37 +218,6 @@ const testMetroCrossingCliCaptures = async (): Promise<void> => {
   );
 };
 
-const inlineBoxSource = `ashfox 1
-model box_demo {
-  rig contract Rig { joint root { parent = none; role = root; channels = rotation; } }
-  skeleton Skel implements Rig { bind root { parent_origin = (0u, 0u, 0u); } }
-  surface contract Surf { chart body box { coverage = opaque; } material = opaque; }
-  surface coat: Surf {
-    material = opaque;
-    texture atlas {
-      density = 2;
-      background = bg; background_alpha = 255;
-      palette { bg = #101014; tone = (#7a5230, #9a6e44, #bc8e60); }
-      chart body box { fill = tone; }
-    }
-  }
-  component Box {
-    requires rig skeleton: Rig;
-    requires surface skin: Surf;
-    bind bone root to skeleton.root;
-    geometry { bone root { cube body { origin = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; } } }
-  }
-  motion idle for Rig {
-    duration = 10s; fps = 30; loop = loop; rest_relative = true;
-    track root.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 5s = (0deg, 180deg, 0deg) linear; key 10s = (0deg, 360deg, 0deg) linear; }
-  }
-  settings { density = 16; forward = north; profile = prop; }
-  skeleton = Skel;
-  motions = [idle];
-  use Box as model { skeleton = Rig; skin = coat; }
-}
-`;
-
 const boxInputJson = (body: string) =>
   JSON.stringify({
     source: inlineBoxSource.replace(/(\}\s*)$/, `  preview v {\n${body}\n  }\n$1`),
@@ -268,7 +239,7 @@ async function testModelSheetEncodes() {
     write: false,
   });
   const prepared = prepare(sealObservation({ source: inlineBoxSource, name: 'box_demo.ashfox' }));
-  assert.ok(prepared.document);
+  assert.ok(prepared.document && prepared.product?.kind === 'model');
   const globals = globalThis as typeof globalThis & { ASHFOX_OBSERVER_BUNDLE?: string };
   const previousBundle = globals.ASHFOX_OBSERVER_BUNDLE;
   const browser = new ChromeRenderer();
@@ -276,7 +247,7 @@ async function testModelSheetEncodes() {
   try {
     await browser.start();
     await browser.evaluate(
-      `AshfoxObserver.load(${encodeTransportJson({ document: prepared.document })})`,
+      `AshfoxObserver.load(${encodeTransportJson({ document: prepared.document, studio: captureStudio(DEFAULT_VIEW, prepared.product.look) })})`,
     );
     for (const sheet of ['flipbook', 'turnaround', 'inspect'] as const) {
       const view = { ...DEFAULT_VIEW, width: 128, height: 96, clip: 'idle', sheet };
@@ -410,6 +381,7 @@ const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
   horse: () => testBardingArmorCapture(armorTools),
   'horse-flipbook': () => testBardingFlipbookCapture(armorTools),
   'model-sheet-encodes': testModelSheetEncodes,
+  'studio-looks': () => testStudioLooks(root, runAsync),
   'world-road': () => testWorldTextures('road'),
   'world-barn': () => testWorldTextures('barn'),
   'world-tavern': () => testWorldTextures('tavern'),

@@ -1,4 +1,5 @@
 {
+  "studio-looks":"capture.test.ts",
   "cli": "capture.test.ts",
   "knight": "capture.test.ts",
   "knight-flipbook": "capture.test.ts",

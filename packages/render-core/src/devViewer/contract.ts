@@ -82,7 +82,7 @@ export interface OrbitState {
 export interface ViewerContext {
   readonly dom: ViewerDom;
   readonly renderer: THREE.WebGLRenderer;
-  readonly environmentTarget: THREE.WebGLRenderTarget;
+  readonly createStudioEnvironment: typeof import('../viewportEnvironment').createStudioEnvironment;
   readonly camera: THREE.PerspectiveCamera;
   readonly orbit: OrbitState;
   activeRefs: readonly DevInspectRef[];
@@ -90,7 +90,7 @@ export interface ViewerContext {
   highlight: THREE.BoxHelper | null;
   activeScene: THREE.Scene;
   disposeActive: () => void;
-  disposeSceneLighting: () => void;
+  environment: import('../viewportEnvironment').StudioEnvironment | null;
   /** Monotonic generation token for in-flight async viewer loads; incremented on every load and teardown. */
   loadToken: number;
   disposed: boolean;

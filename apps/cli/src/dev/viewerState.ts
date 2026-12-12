@@ -61,7 +61,7 @@ const attachViewerPayload = (
       structure: {
         id: s.id,
         size: s.grid.size,
-        glb: buildStructureGlbBytes(s, { includeLods: false }),
+        glb: buildStructureGlbBytes(s, { includeLods: false, look: product.look }),
         playableMeta: s.playableMeta,
         floors: s.grid.floors,
         rooms: s.grid.rooms,

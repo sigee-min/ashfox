@@ -8,6 +8,7 @@ import {
 } from '../../../library/sdk/three/adapters/v185';
 import { createObservationDiorama } from './diorama';
 import { disposeGlbTree, parseGlbBytes } from './glbLoad';
+import { glbLook } from './viewportEnvironment';
 import { appendWarmPointLights } from './structStage';
 import { isThreeMesh, isThreeStandardMaterial } from './threeGuards';
 
@@ -42,6 +43,7 @@ export interface StructureSceneBuildOptions {
 }
 
 export interface StructureSceneHandle {
+  readonly look: import('../../../library/sdk/spec/look').ResolvedLook | undefined;
   readonly root: THREE.Group;
   readonly bounds: THREE.Box3;
   readonly dispose: () => void;
@@ -118,6 +120,7 @@ export const buildStructureScene = async (
   }
   root.updateMatrixWorld(true);
   return {
+    look: glbLook(gltf),
     root,
     bounds,
     dispose: () => {

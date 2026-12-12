@@ -8,7 +8,7 @@ import { compileModelGlbScene, type GlbModelHandle } from '../glbModel';
 import {
   createGroundContactShadow,
   fitDirectionalShadowBounds,
-  type ViewportEnvironmentId,
+  type StudioOptions,
 } from '../viewportEnvironment';
 import { createBuildCapturePlan } from './buildCaptureTimeline';
 import {
@@ -24,7 +24,7 @@ import { replayClipTime } from './replayTiming';
 
 interface BuildGifCaptureOptions {
   readonly document: ProjectDocument;
-  readonly environment: ViewportEnvironmentId;
+  readonly studio: StudioOptions;
   readonly cameraMode: CameraMode;
 }
 
@@ -114,7 +114,7 @@ export const renderBuildGif = async (
 ): Promise<GifCaptureResult> => {
   const plan = createBuildCapturePlan(options.document);
   const surface = createGifCaptureSurface(
-    options.environment,
+    options.studio,
     options.cameraMode,
     requiredCaptureForward(options.document),
   );
@@ -131,11 +131,13 @@ export const renderBuildGif = async (
     const bounds = computeRenderedSceneBounds(textured.root);
     fitDirectionalShadowBounds(surface.scene, bounds);
     groundShadow = createGroundContactShadow(bounds, {
-      studioStage: options.environment === 'studio',
+      studioStage: options.studio.backdrop === 'sky',
     });
     setRenderableVisibility(neutral, options.document, false);
     setRenderableVisibility(textured, options.document, false);
     surface.scene.add(groundShadow.object, neutral.root, textured.root);
+    surface.environment.prepare(neutral.root);
+    surface.environment.prepare(textured.root);
     const bytes = await recordBuildGifFrames(plan, options, surface, neutral, textured);
     return {
       bytes,

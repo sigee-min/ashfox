@@ -84,11 +84,7 @@ export const computeTargetFraming = (
   else applyCameraPreset(surface.camera, v.camera, bounds, model.settings.forward);
   const distance = surface.camera.position.distanceTo(target) / v.zoom;
   fitDirectionalShadowBounds(surface.scene, bounds);
-  surface.scene.fog = null;
-  if (v.background !== 'environment') {
-    surface.scene.background = null;
-    surface.renderer.setClearColor(0x000000, 0);
-  }
+  surface.environment.prepare(modelHandle.root);
   return { target, distance };
 };
 
@@ -159,7 +155,7 @@ export const paintModelFrames = (
         target,
         distance,
       );
-      surface.renderer.render(surface.scene, surface.camera);
+      surface.environment.render(surface.camera);
       fillBackground(context, v.width, v.height, bg);
       context.drawImage(surface.renderCanvas, 0, 0);
       replay?.onFrame(plan.delaysMs[i]!);

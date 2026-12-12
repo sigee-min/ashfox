@@ -1,3 +1,5 @@
+import { stubStudio } from './support/devstudio';
+import { presetLook } from '../../src/observe/studioLook';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import type { ProjectDocument } from '@ashfox/engine-core';
@@ -22,7 +24,6 @@ import type {
   VfxGlbHandle,
   VfxObservationPayload,
 } from '../../../../packages/render-core/src/glbVfx';
-import { addViewportLighting } from '../../../../packages/render-core/src/viewportEnvironment';
 
 const defer = <T>() => {
   let resolve!: (value: T) => void;
@@ -90,7 +91,7 @@ const createStubContext = (): ViewerContext => {
   return {
     dom,
     renderer,
-    environmentTarget: new THREE.WebGLRenderTarget(2, 2),
+    createStudioEnvironment: stubStudio,
     camera,
     orbit: {
       theta: 0,
@@ -103,7 +104,7 @@ const createStubContext = (): ViewerContext => {
     highlight: null,
     activeScene: new THREE.Scene(),
     disposeActive: () => {},
-    disposeSceneLighting: () => {},
+    environment: null,
     loadToken: 0,
     disposed: false,
     tick: null,
@@ -125,7 +126,7 @@ const baseState = (overrides: Partial<DevViewerState> = {}): DevViewerState => (
 });
 
 const attachTrackedShadows = (scene: THREE.Scene): { map: number; mapPass: number } => {
-  const key = scene.getObjectByName('ashfoxStudioKey');
+  const key = scene.children.find((x) => x instanceof THREE.DirectionalLight);
   assert.ok(key instanceof THREE.DirectionalLight, 'scene has casting key light');
   const counts = { map: 0, mapPass: 0 };
   const map = new THREE.WebGLRenderTarget(2, 2);
@@ -139,6 +140,7 @@ const attachTrackedShadows = (scene: THREE.Scene): { map: number; mapPass: numbe
 
 const STUB_DOC = { animations: {} } as unknown as ProjectDocument;
 const STUB_VFX = {
+  look: presetLook('night'),
   glb: '',
   durationSeconds: 1,
   loop: 'loop',
@@ -153,6 +155,7 @@ const namedGroup = (name: string): THREE.Group => {
 
 const makeModelHandle = (root: THREE.Group, dispose: () => void): GlbModelHandle => ({
   root,
+  look: presetLook('day'),
   gltfRoot: root,
   selectable: [],
   objectsByAshfoxId: new Map(),
@@ -167,6 +170,7 @@ const makeVfxHandle = (
 ): VfxGlbHandle => ({ root, clips: [], poseAt, dispose });
 const makeStructHandle = (root: THREE.Group, dispose: () => void): StructureSceneHandle => ({
   root,
+  look: presetLook('day'),
   bounds: new THREE.Box3(),
   dispose,
 });
@@ -198,22 +202,20 @@ const applyState = (
   })();
 
 const testShadowMapDisposal = async (): Promise<void> => {
-  // 1. Replacing studio lights on the same scene disposes previous shadow maps.
-  const scene = new THREE.Scene();
-  const rig1 = addViewportLighting(scene);
-  const direct = attachTrackedShadows(scene);
-  const rig2 = addViewportLighting(scene);
-  assert.notEqual(rig2.key, rig1.key, 'new studio rig replaces old rig');
-  assert.equal(direct.map, 1, 'replaced light shadow.map disposed once');
-  assert.equal(direct.mapPass, 1, 'replaced light shadow.mapPass disposed once');
-  assert.equal(rig1.key.shadow.map, null, 'replaced light shadow.map cleared');
-  assert.equal(rig1.key.shadow.mapPass, null, 'replaced light shadow.mapPass cleared');
-
   // 2. Repeated revision transitions and viewer teardown leak zero shadow maps.
   const ctx = createStubContext();
   const tracked: { map: number; mapPass: number }[] = [];
   for (let rev = 1; rev <= 3; rev += 1) {
-    await applyState(ctx, baseState({ revision: rev, entry: `demo/rev${rev}` }));
+    await applyState(ctx, baseState({ revision: rev, kind: 'vfx', vfx: STUB_VFX }), {
+      loadVfx: async () =>
+        makeVfxHandle(
+          namedGroup('fixture'),
+          () => {},
+          () => {},
+        ),
+      loadModel: async () => assert.fail(),
+      buildStructure: async () => assert.fail(),
+    });
     tracked.push(attachTrackedShadows(ctx.activeScene));
   }
   assert.deepEqual(tracked[0], { map: 1, mapPass: 1 }, 'rev 1 shadow maps disposed on rev 2');
@@ -224,7 +226,6 @@ const testShadowMapDisposal = async (): Promise<void> => {
   assert.deepEqual(tracked[2], { map: 1, mapPass: 1 }, 'rev 3 shadow maps disposed on teardown');
   disposeDevViewer(ctx);
   assert.deepEqual(tracked[2], { map: 1, mapPass: 1 }, 'teardown disposal is idempotent');
-  ctx.environmentTarget.dispose();
 };
 
 const testBoxHelperDisposal = async (): Promise<void> => {
@@ -281,7 +282,6 @@ const testBoxHelperDisposal = async (): Promise<void> => {
   (meshA.material as THREE.Material).dispose();
   meshB.geometry.dispose();
   (meshB.material as THREE.Material).dispose();
-  ctx.environmentTarget.dispose();
 };
 
 const testAsyncLoadGenerationGuards = async (): Promise<void> => {
@@ -381,7 +381,6 @@ const testAsyncLoadGenerationGuards = async (): Promise<void> => {
   await structPromise;
   assert.equal(staleStructDisposed, 1, 'in-flight structure load disposed on teardown resolve');
   assert.equal(ctx.activeScene.getObjectByName('staleStruct'), undefined, 'no post-dispose mount');
-  ctx.environmentTarget.dispose();
 };
 
 const testCommittedScenePreservedOnSupersedingEmptyRefresh = async (): Promise<void> => {
@@ -479,7 +478,6 @@ const testCommittedScenePreservedOnSupersedingEmptyRefresh = async (): Promise<v
   assert.equal(counts.nextDisposed, 1, 'new committed scene disposed on viewer teardown');
   assert.deepEqual(ctx.activeRefs, [], 'inspect refs cleared on viewer teardown');
   assert.equal(ctx.dom.inspectEl.textContent, 'Click a part, room, or anchor to inspect.');
-  ctx.environmentTarget.dispose();
 };
 
 const run = async (): Promise<void> => {

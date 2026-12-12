@@ -26,6 +26,8 @@ CLI를 통합 에셋 컴파일러·렌더러로 사용하세요. `.ashfox` 원�
 
 ## `.ashfox`에 `preview` 뷰 선언하기
 
+모델과 구조물 미리보기에서 `environment = studio`는 에셋의 컴파일된 `look`을 사용합니다. `day`, `evening`, `night`는 각각 `sunlit_voxel`, `golden_hour`, `moonlit_lantern`을 선택합니다. 외관 시트는 기본적으로 낮 장면과 황금 시간대의 황혼 패널을 보여 줍니다. VFX의 기본값은 밤입니다. `background = transparent`는 하늘을 숨기고 조명은 유지합니다.
+
 에셋별 CLI 플래그 대신 모든 `model`, `sprite`, `sound`, `structure` 진입점 안에 이름 붙은 `preview` 블록을 선언하고 `--view <name>`(기본 `default`)으로 선택합니다.
 
 {{source-code:2}}

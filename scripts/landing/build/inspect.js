@@ -79,7 +79,17 @@ const writeWaveSvg = (outDir, peaks, svgName, color) => {
   return svgBytes;
 };
 
+const landingLookDefines = () => {
+  ensureTsNode();
+  const { presetLook } = require('../../../apps/cli/src/observe/studioLook.ts');
+  return {
+    ASHFOX_DEFAULT_LOOK: JSON.stringify(presetLook('day')),
+    ASHFOX_VFX_LOOK: JSON.stringify(presetLook('night')),
+  };
+};
+
 module.exports = {
+  landingLookDefines,
   inspectGlbMeta,
   parsePngDimensions,
   parseWavInfo,

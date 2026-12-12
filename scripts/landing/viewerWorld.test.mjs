@@ -349,10 +349,10 @@ try {
     lod.reset();
   }
 
-  // createAshfoxWorldPost saves & restores caller Neutral toneMapping / exposure across enable/dispose
+  // createAshfoxWorldPost saves & restores caller toneMapping / exposure across enable/dispose
   {
     const fakeRenderer = {
-      toneMapping: THREE.NeutralToneMapping,
+      toneMapping: THREE.ReinhardToneMapping,
       toneMappingExposure: 0.9,
       autoClear: true,
       capabilities: { isWebGL2: true, maxSamples: 4 },
@@ -381,10 +381,10 @@ try {
     post.setEnabled(true);
     post.render(new THREE.PerspectiveCamera());
     post.setEnabled(false);
-    assert.equal(fakeRenderer.toneMapping, THREE.NeutralToneMapping);
+    assert.equal(fakeRenderer.toneMapping, THREE.ReinhardToneMapping);
     assert.equal(fakeRenderer.toneMappingExposure, 0.9);
     post.dispose();
-    assert.equal(fakeRenderer.toneMapping, THREE.NeutralToneMapping);
+    assert.equal(fakeRenderer.toneMapping, THREE.ReinhardToneMapping);
     assert.equal(fakeRenderer.toneMappingExposure, 0.9);
   }
 

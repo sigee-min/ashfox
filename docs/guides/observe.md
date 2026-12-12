@@ -41,6 +41,8 @@ Model renders accept repeated `--equip <slot>=<path-or-id>` bindings and an `equ
 
 ## Declare `preview` views in `.ashfox`
 
+Model and structure previews use the asset's compiled `look` when `environment = studio`. The `day`, `evening`, and `night` settings select `sunlit_voxel`, `golden_hour`, and `moonlit_lantern`. Exterior sheets default to day with a golden-hour twilight panel. VFX default to night. Setting `background = transparent` hides the sky while keeping its lighting.
+
 Instead of asset-specific CLI flags, declare one or more named `preview` blocks inside any `model`, `sprite`, `sound`, or `structure` entry and select one with `--view <name>` (defaulting to `default`):
 
 ```text

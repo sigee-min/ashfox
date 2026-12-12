@@ -92,6 +92,16 @@ const RETIRED_FILES = Object.freeze([
 ]);
 
 const GLOBAL_LEGACY_TOKENS = Object.freeze([
+  // #695: studio views consume the shared resolved look.
+  'createGradientTexture',
+  'NeutralToneMapping',
+  'ViewportEnvironmentId',
+  'createStudioEnvironmentMap',
+  'createTwilightSkyTexture',
+  'addViewportLighting',
+  'STUDIO_LIGHTING_PROFILE',
+  'STRUCTURE_LIGHTING_PROFILES',
+  'worldAtmosphereRecord',
   // #1180: resolved camera is the sole post exposure authority.
   'setSkyExposure',
   'applyFilmicToneMapping',

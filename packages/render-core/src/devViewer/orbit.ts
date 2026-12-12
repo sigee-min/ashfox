@@ -95,7 +95,7 @@ export const updateCameraView = (ctx: ViewerContext): void => {
     ctx.orbit.target.z + ctx.orbit.radius * sinPhi * Math.cos(ctx.orbit.theta),
   );
   ctx.camera.lookAt(ctx.orbit.target);
-  ctx.renderer.render(ctx.activeScene, ctx.camera);
+  ctx.environment?.render(ctx.camera);
 };
 
 /** Resize the renderer and camera aspect ratio to match the viewport container. */
@@ -130,7 +130,7 @@ export const pickAtPointer = (ctx: ViewerContext, clientX: number, clientY: numb
     if (ctx.highlight) {
       clearSelectionHighlight(ctx);
       renderInspectSelection(ctx.dom, ctx.activeRefs[0] ?? null);
-      ctx.renderer.render(ctx.activeScene, ctx.camera);
+      ctx.environment?.render(ctx.camera);
     }
     return;
   }
@@ -139,5 +139,5 @@ export const pickAtPointer = (ctx: ViewerContext, clientX: number, clientY: numb
   clearSelectionHighlight(ctx);
   ctx.highlight = new THREE.BoxHelper(hit.object, '#ffaa33');
   ctx.activeScene.add(ctx.highlight);
-  ctx.renderer.render(ctx.activeScene, ctx.camera);
+  ctx.environment?.render(ctx.camera);
 };

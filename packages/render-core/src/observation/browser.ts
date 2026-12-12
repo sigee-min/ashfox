@@ -19,7 +19,7 @@ import { loadModelGlbScene, type ModelEquipmentInput, type ModelGlbMetaOptions }
 import type { StructureObservationPayload } from '../glbStruct';
 import type { VfxObservationPayload } from '../glbVfx';
 import { WorldObservationRenderer } from '../worldRender';
-import type { ViewOptions, WorldObservationPayload } from './contract';
+import type { StudioView, ViewOptions, WorldObservationPayload } from './contract';
 import {
   computeTargetFraming,
   createCanvas2d,
@@ -30,6 +30,8 @@ import { captureStructureGif, captureStructureObservation } from './structSheet'
 import { captureModelFlipbook, captureVfxMedia } from './vfxSheet';
 
 interface Payload {
+  readonly studio?: StudioView['studio'];
+  readonly twilight?: StudioView['twilight'];
   readonly document?: ProjectDocument;
   readonly glbMeta?: ModelGlbMetaOptions;
   readonly equipment?: Readonly<Record<string, ModelEquipmentInput>>;
@@ -96,7 +98,7 @@ const captureNonModelAsset = async (v: ViewOptions): Promise<{ mime: string; dat
 
 const captureBuildReplay = async (
   model: ProjectDocument,
-  v: ViewOptions,
+  v: StudioView,
 ): Promise<{ mime: string; data: string }> => {
   const err = validateModelBuildPreview({ ...v, gif: true });
   if (err) throw new Error(err);
@@ -107,7 +109,7 @@ const captureBuildReplay = async (
   }
   const result = await renderBuildGif({
     document: model,
-    environment: v.environment,
+    studio: v.studio,
     cameraMode: v.camera,
   });
   return { mime: 'image/gif', data: encodeBase64Bytes(result.bytes) };
@@ -162,14 +164,14 @@ const drawTileBadge = (
 
 const renderSheetTile = async (
   model: ProjectDocument,
-  v: ViewOptions,
+  v: StudioView,
   clip: ProjectDocument['animations'][string] | undefined,
   surface: ReturnType<typeof createCaptureSurface>,
   tileCanvas: ReturnType<typeof createCanvas2d>,
   spec: SheetTileSpec,
   equipment?: Readonly<Record<string, ModelEquipmentInput>>,
 ): Promise<void> => {
-  const tv: ViewOptions = {
+  const tv: StudioView = {
     ...v,
     width: tileCanvas.canvas.width,
     height: tileCanvas.canvas.height,
@@ -199,7 +201,7 @@ const renderSheetTile = async (
 
 const captureSheet = async (
   model: ProjectDocument,
-  v: ViewOptions,
+  v: StudioView,
   clip: ProjectDocument['animations'][string] | undefined,
   equipment?: Readonly<Record<string, ModelEquipmentInput>>,
 ): Promise<{ mime: string; data: string }> => {
@@ -216,7 +218,7 @@ const captureSheet = async (
     width: tileW,
     height: tileH,
     cameraMode: 'perspective',
-    environment: v.environment,
+    studio: v.studio,
     forward: model.settings.forward,
   });
   const tileCanvas = createCanvas2d(tileW, tileH);
@@ -243,7 +245,7 @@ const captureSheet = async (
 
 const resolveValidatedClip = (
   model: ProjectDocument,
-  v: ViewOptions,
+  v: StudioView,
 ): ProjectDocument['animations'][string] | undefined => {
   const clip = v.clip
     ? Object.values(model.animations).find((c) => c.id === v.clip || c.name === v.clip)
@@ -256,7 +258,7 @@ const resolveValidatedClip = (
 
 const captureModelMedia = async (
   model: NonNullable<typeof loaded.document>,
-  v: ViewOptions,
+  v: StudioView,
   replay: boolean,
   equipment?: Readonly<Record<string, ModelEquipmentInput>>,
 ): Promise<{ mime: string; data: string }> => {
@@ -289,7 +291,7 @@ const captureModelMedia = async (
     width: v.width,
     height: v.height,
     cameraMode: 'perspective',
-    environment: v.environment,
+    studio: v.studio,
     forward: model.settings.forward,
   });
   const output = createCanvas2d(v.width, v.height);
@@ -328,16 +330,18 @@ export const capture = async (
 ): Promise<{ mime: string; data: string }> => {
   const failure = validateCapturePreview(loadedAssetKind(), replay, v);
   if (failure) throw new Error(failure.message);
-  if (loaded.structure) {
-    return replay
-      ? captureStructureGif(loaded.structure, v)
-      : captureStructureObservation(loaded.structure, v);
-  }
-  if (loaded.vfx) return captureVfxMedia(loaded.vfx, v, replay);
   if (loaded.world) {
     worldRenderer ??= new WorldObservationRenderer(v.width, v.height);
     return worldRenderer.capture(loaded.world, v.width, v.height);
   }
-  if (!loaded.document) return captureNonModelAsset(v);
-  return captureModelMedia(loaded.document, v, replay, loaded.equipment);
+  if (!loaded.document && !loaded.structure && !loaded.vfx) return captureNonModelAsset(v);
+  if (!loaded.studio) throw new Error('Missing resolved studio look');
+  const view: StudioView = { ...v, studio: loaded.studio, twilight: loaded.twilight };
+  if (loaded.structure) {
+    return replay
+      ? captureStructureGif(loaded.structure, view)
+      : captureStructureObservation(loaded.structure, view);
+  }
+  if (loaded.vfx) return captureVfxMedia(loaded.vfx, view, replay);
+  return captureModelMedia(loaded.document!, view, replay, loaded.equipment);
 };

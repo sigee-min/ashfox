@@ -1,7 +1,7 @@
 import type { ProjectForwardDirection } from '@ashfox/engine-core';
 
 import type { CameraMode } from '../cameraPresets';
-import type { ViewportEnvironmentId } from '../viewportEnvironment';
+import type { StudioOptions } from '../viewportEnvironment';
 import {
   createCaptureSurface,
   disposeCaptureSurface,
@@ -29,7 +29,7 @@ export interface GifCaptureResult extends CaptureDimensions {
 type GifFrameOverlay = (context: CanvasRenderingContext2D) => void;
 
 export const createGifCaptureSurface = (
-  environmentId: ViewportEnvironmentId,
+  studio: StudioOptions,
   cameraMode: CameraMode,
   forward?: ProjectForwardDirection,
 ): GifCaptureSurface => {
@@ -47,7 +47,7 @@ export const createGifCaptureSurface = (
     ...createCaptureSurface({
       width: GIF_CAPTURE_WIDTH,
       height: GIF_CAPTURE_HEIGHT,
-      environment: environmentId,
+      studio,
       cameraMode,
       forward,
     }),
