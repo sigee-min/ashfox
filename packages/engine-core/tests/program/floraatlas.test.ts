@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { compileDefaultFloraSprites } from '../../src/export/targets/gltf/world/worldFloraDefaults';
 import {
   compileDirectoryWorkspace,
   decodePngBytesRgba,
@@ -64,6 +65,27 @@ const verifyAtlasCoverage = (floraImg: DecodedPng): void => {
   );
 };
 
+// Substitute one loaded native file without mutating the checkout or the cached atlas.
+const verifyNativeEdit = (defaultAtlas: Uint8Array): void => {
+  const filename = require.resolve('../../../../showcase/assets/sprites/flora/short_grass.ashfox');
+  const asset = require.cache[filename];
+  assert.ok(asset, 'the default atlas loads the native sprite');
+  const original: string = asset.exports;
+  assert.equal(original, fs.readFileSync(filename, 'utf8'));
+  const compile = () => buildFloraAtlasPng(compileDefaultFloraSprites()).bytes;
+  try {
+    asset.exports = original.replace(/flora\.biome_leaf\b/g, 'flora.flower_stem');
+    const edited = compile();
+    assert.notEqual(Buffer.compare(edited, defaultAtlas), 0, 'native edit changes atlas pixels');
+    assertBytesEqual(compile(), edited, 'recompiling the edit is deterministic');
+    asset.exports = '';
+    assert.throws(compile, /Failed to compile built-in flora sprite short_grass/);
+  } finally {
+    asset.exports = original;
+  }
+  assertBytesEqual(compile(), defaultAtlas, 'restoring native text restores the atlas');
+};
+
 // Compile all 22 native 64x64 .ashfox flora sprites from showcase/ + std/sprite/tile/flora
 // and verify byte-identical determinism against the default compiled atlas.
 const verifyShowcaseSpritesMatchDefaults = (
@@ -101,6 +123,7 @@ const verifyShowcaseSpritesMatchDefaults = (
     assert.equal(product.raster.height, FLORA_CELL_PX, `${id} height is 64px`);
     compiledFlora.set(id, product);
   }
+  verifyNativeEdit(defaultAtlas);
   const atlasFromFilesA = buildFloraAtlasPng(compiledFlora).bytes;
   const atlasFromFilesB = buildFloraAtlasPng(compiledFlora).bytes;
   assertBytesEqual(

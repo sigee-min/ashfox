@@ -4,14 +4,16 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { collectDirectoryFiles } = require('./index');
 
-const SDK_TEXT_EXTENSIONS = Object.freeze(['.glsl', '.shader', '.gdshader', '.cs', '.gd']);
-const SDK_BUNDLE_EXTENSIONS = Object.freeze(['.ts', ...SDK_TEXT_EXTENSIONS]);
+const SDK_ASSET_EXTENSIONS = Object.freeze(['.glsl', '.shader', '.gdshader', '.cs', '.gd']);
+const SDK_BUNDLE_EXTENSIONS = Object.freeze(['.ts', ...SDK_ASSET_EXTENSIONS]);
+const SDK_TEXT_EXTENSIONS = Object.freeze([...SDK_ASSET_EXTENSIONS, '.ashfox']);
 const SDK_TEXT_LOADERS = Object.freeze({
   '.glsl': 'text',
   '.shader': 'text',
   '.gdshader': 'text',
   '.cs': 'text',
   '.gd': 'text',
+  '.ashfox': 'text',
 });
 
 /** Collects raw source files under `<repoRoot>/library/sdk/<target>/v<major>/**` as normalized text. */
