@@ -6,7 +6,7 @@ import {
   type IntVec3,
   type MirrorAxis,
   type StructureOp,
-  type StructureSourceUnit,
+  type ResolvedStructureUnit,
   type WeatheringRule,
 } from '../../../project/structure/contract';
 import type { InteriorRoomOp } from '../../../project/structure/interiorDef';
@@ -30,7 +30,7 @@ import { applyExtraWeatheringRule } from './weatherRules';
 
 export interface EvalState {
   readonly rootPath: string;
-  readonly units: ReadonlyMap<string, StructureSourceUnit>;
+  readonly units: ReadonlyMap<string, ResolvedStructureUnit>;
   readonly relative: (owner: string, specifier: string) => string;
   readonly evaluatedGridCache?: Map<string, EvaluatedStructureResult>;
   readonly seed: number;
@@ -113,7 +113,7 @@ const resolveValidatedGridBounds = (
 
 export const createEvalState = (
   rootPath: string,
-  units: ReadonlyMap<string, StructureSourceUnit>,
+  units: ReadonlyMap<string, ResolvedStructureUnit>,
   relative: (owner: string, specifier: string) => string,
   evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
   originY = 0,

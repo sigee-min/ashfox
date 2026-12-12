@@ -4,7 +4,13 @@ import {
   assertClosedChoice,
   isHookPassBare,
 } from '../program/syntax/blockLowering';
-import { isSocketSchema, type MirrorAxis, type RepeatAxis, type StructureOp } from './contract';
+import {
+  isSocketSchema,
+  type MirrorAxis,
+  type RepeatAxis,
+  type StructureOp,
+  type StructureSourceOp,
+} from './contract';
 import type { InteriorRoomOp } from './interiorDef';
 import { parseFacadeOp, parseWeatheringOp } from './feature';
 import { parseRoofOp, parseStaircaseOp } from './featureInterior';
@@ -185,9 +191,12 @@ const splitOpContainer = (
   block: AshfoxBlock,
   file: string,
   depth: number,
-): { readonly attrs: Record<string, AttrEntry>; readonly ops: readonly StructureOp[] } => {
+): {
+  readonly attrs: Record<string, AttrEntry>;
+  readonly ops: readonly StructureSourceOp[];
+} => {
   const attrs: Record<string, AttrEntry> = {};
-  const ops: StructureOp[] = [];
+  const ops: StructureSourceOp[] = [];
   for (const child of block.statements) {
     if (child.kind === 'assign') {
       if (Object.hasOwn(attrs, child.path)) {
@@ -205,7 +214,7 @@ const splitOpContainer = (
   return { attrs, ops };
 };
 
-const parseFloorOp = (stmt: AshfoxNamedBlock, file: string, depth: number): StructureOp => {
+const parseFloorOp = (stmt: AshfoxNamedBlock, file: string, depth: number): StructureSourceOp => {
   if (!stmt.name) return failAst(file, stmt.span, 'floor <name> { ... }', 'unnamed floor');
   const { attrs, ops } = splitOpContainer(stmt.block, file, depth);
   assertAllowedAttrs(
@@ -225,7 +234,11 @@ const parseFloorOp = (stmt: AshfoxNamedBlock, file: string, depth: number): Stru
   };
 };
 
-const parseRepeatOrMirror = (stmt: AshfoxNamedBlock, file: string, depth: number): StructureOp => {
+const parseRepeatOrMirror = (
+  stmt: AshfoxNamedBlock,
+  file: string,
+  depth: number,
+): StructureSourceOp => {
   const { attrs, ops } = splitOpContainer(stmt.block, file, depth);
   if (stmt.blockKind === 'repeat') {
     assertAllowedAttrs(file, stmt.span, attrs, new Set(['axis', 'count', 'step']));
@@ -279,13 +292,17 @@ export const STRUCTURE_OP_KINDS = new Set([
   'mirror',
 ]);
 
-export const parseSingleOp = (stmt: AshfoxNamedBlock, file: string, depth: number): StructureOp => {
+export const parseSingleOp = (
+  stmt: AshfoxNamedBlock,
+  file: string,
+  depth: number,
+): StructureSourceOp => {
   if (depth > 12) failAst(file, stmt.span, 'structure nesting <= 12', 'deep op');
   const kw = stmt.blockKind;
   if (SIMPLE_OPS.has(kw)) return parseSimpleOp(stmt, file);
   if (kw === 'anchor') return parseAnchorOp(stmt, file);
   if (HOOK_PASS_KINDS.has(kw)) return { op: 'hook_decl' };
-  const leaf: Readonly<Record<string, (s: AshfoxNamedBlock, f: string) => StructureOp>> = {
+  const leaf: Readonly<Record<string, (s: AshfoxNamedBlock, f: string) => StructureSourceOp>> = {
     roof: parseRoofOp,
     place: parsePlaceOp,
     facade: parseFacadeOp,
@@ -305,7 +322,7 @@ export const parseOpStatements = (
   statements: readonly AshfoxStatement[],
   file: string,
   depth = 0,
-): readonly StructureOp[] =>
+): readonly StructureSourceOp[] =>
   statements.map((stmt) => {
     if (isHookPassBare(stmt)) return { op: 'hook_decl' };
     if (stmt.kind !== 'named-block')
