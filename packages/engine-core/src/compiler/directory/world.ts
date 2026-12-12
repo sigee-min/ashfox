@@ -3,7 +3,7 @@ import { CAMERA_STD_MODULE, virtualLibraryLogicalPath } from '../../project/stdl
 import type { CompiledModel } from '../../model/compiled';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { readUnit, type DirectoryWorkspaceCache } from './cache';
-import { collectImportDependencyPaths } from './layout';
+import { collectImportDependencyPaths, inspectCachedSource } from './layout';
 import { parseStructureSource } from '../../project/structure';
 import {
   evaluateExprVec2,
@@ -356,8 +356,10 @@ export const prepareDirectoryWorld = (
     new Map(),
     cache?.structureUnits,
   );
-  const modelImports = resolveWorldModelImports(unit, entryPath, readSource);
-  const flora = resolveWorldFloraSprites(filesByPath);
+  const modelImports = resolveWorldModelImports(unit, entryPath, readSource, (source, path) =>
+    inspectCachedSource(source, path, cache),
+  );
+  const flora = resolveWorldFloraSprites(filesByPath, cache?.spriteUnits);
   const { look, modulePath } = resolveLook(unit.look, entryPath, readSource);
   const cameraPath = virtualLibraryLogicalPath(CAMERA_STD_MODULE);
   const cameraResolver = createCameraResolver(readSource(cameraPath));

@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
+import { createDirectoryWorkspaceCache } from '../../src/compiler/directory/cache';
+import { inspectCachedSource } from '../../src/compiler/directory/layout';
+import { prepareWorkspaceInputs } from '../../src/compiler/directory/compileCore';
+import { prepareDirectoryWorld } from '../../src/compiler/directory/world';
 import { exportDirectoryWorkspace } from '../../src/export/directory';
+import {
+  HAMLET_CONFIGURATION,
+  HAMLET_MODEL_PATH,
+  HAMLET_WORLD_PATH,
+  hamletFiles,
+} from '../support/hamlet';
 import { FROSTSPIRE_WORLD } from '../support/sealworlds';
+import { loadStdLibsCached } from '../support/stdlibs';
 
 const names = ['alpha', 'beta', 'gamma', 'delta'];
 const entries = names.flatMap((name) => [
@@ -85,6 +96,7 @@ const watch = (owner: object, key: string) => {
     configurable: true,
     value: (source: string, path: string) => {
       const unit = parse(source, path);
+      if (key === 'parseAssetSource' && !unit.unit) return unit;
       const id = key + ' ' + path;
       counts.set(id, (counts.get(id) ?? 0) + 1);
       return unit;
@@ -96,6 +108,77 @@ const run = (cached: boolean, input = files, configuration = config) => {
   counts.clear();
   return exportDirectoryWorkspace(configuration, input, evaluateStructureQuality, cached);
 };
+const checkWorldDependencies = () => {
+  const spritePath = 'assets/sprites/flora/short_grass.ashfox';
+  const configuration = JSON.parse(HAMLET_CONFIGURATION);
+  configuration.packages.push({
+    name: 'sprites',
+    root: 'assets/sprites',
+    manifest: {
+      format: 'ashfox-package',
+      version: 1,
+      dependencies: [],
+      modules: [],
+      entries: [{ name: 'short_grass', path: 'flora/short_grass.ashfox' }],
+    },
+  });
+  const input = [
+    ...hamletFiles(),
+    {
+      path: spritePath,
+      source: `ashfox 1
+sprite short_grass {
+  export material grass { ramp { mode = auto; base = #509a44; preset = organic; } }
+  profile = tile;
+  canvas = (64px, 64px);
+  export material leaf { ramp { mode = auto; base = #62a347; preset = organic; } }
+  fill base { material = grass; pattern dither { mode = bayer; density = 0.5; to_material = leaf; } }
+}`,
+    },
+  ];
+  const keys = ['parseAssetSource ' + HAMLET_MODEL_PATH, 'parseSpriteSource ' + spritePath];
+  const compile = (cached: boolean) => {
+    counts.clear();
+    const prep = prepareWorkspaceInputs(
+      JSON.stringify(configuration),
+      input,
+      cached,
+      loadStdLibsCached(),
+    );
+    assert.ok(!prep.failure);
+    const { paths, world } = prepareDirectoryWorld(
+      prep.filesByPath,
+      HAMLET_WORLD_PATH,
+      prep.config.packages,
+      prep.effectiveSettings,
+      prep.cache,
+    );
+    const sprite = world.floraSprites?.get('short_grass');
+    assert.ok(sprite);
+    return { paths, state: world.worldState, png: sprite.png };
+  };
+  const cached = compile(true);
+  assert.ok(cached.paths.has(HAMLET_MODEL_PATH));
+  assert.ok(cached.paths.has(spritePath));
+  for (const key of keys) assert.equal(counts.get(key), 1, key);
+  assert.deepEqual(cached, compile(false));
+  for (const key of keys) assert.ok(counts.get(key)! > 1, key);
+};
+
+const checkPropVariants = () => {
+  const path = 'assets/models/props/wall.ashfox';
+  const source = `ashfox 1
+model wall {
+  variant ivy { height = 12u; }
+  variant moss { height = 6u; }
+}`;
+  const cache = createDirectoryWorkspaceCache();
+  const meta = inspectCachedSource(source, path, cache);
+  assert.deepEqual(meta.variantIds, ['wall_ivy', 'wall_moss']);
+  assert.equal(inspectCachedSource(source, path, cache), meta);
+  assert.equal(counts.get('parseAssetSource ' + path), 1);
+};
+
 const restore = [
   watch(require('@ashfox/audio-core'), 'parseSoundUnit'),
   watch(require('../../src/project/vfx/source'), 'parseVfxSource'),
@@ -136,6 +219,12 @@ try {
   assert.equal(counts.get('parseWorldSource ' + worldPath), 1);
   assert.deepEqual(missing, run(false, worldFiles, JSON.stringify(worldConfig)));
   assert.equal(counts.get('parseWorldSource ' + worldPath), 2);
+  restore.push(
+    watch(require('../../src/project/program/asset/parse'), 'parseAssetSource'),
+    watch(require('../../src/project/sprite/source'), 'parseSpriteSource'),
+  );
+  checkWorldDependencies();
+  checkPropVariants();
 } finally {
   for (const reset of restore) reset();
 }

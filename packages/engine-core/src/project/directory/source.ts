@@ -2,7 +2,8 @@ import { implicitStdModules } from '../stdlib/resolve';
 import { parseSoundUnit } from '@ashfox/audio-core';
 import { type RawDeclaredOutput } from './declarations';
 import { parseAssetSource } from '../program/asset/parse';
-import { elaborateModelVariants } from '../program/asset/variants';
+import type { AssetSourceUnit } from '../program/asset/contract';
+import { modelVariantId } from '../program/asset/variants';
 import { lexProgramSource } from '../program/syntax/lex';
 import { parseSpriteSource } from '../sprite/source';
 import { parseStructureSource } from '../structure';
@@ -84,10 +85,15 @@ const inspectFixedKind = (
   return null;
 };
 
-const modelVariantIds = (source: string, file: string): readonly string[] | undefined => {
-  if (!/\bvariant\b/.test(source)) return undefined;
-  const variants = elaborateModelVariants(source, file);
-  return variants.length > 0 ? Object.freeze(variants.map((v) => v.modelId)) : undefined;
+export const withModelVariants = (
+  base: NativeSourceMetadata,
+  unit: AssetSourceUnit,
+): NativeSourceMetadata => {
+  if (unit.kind !== 'asset') return base;
+  const variants = unit.declarations.find((decl) => decl.kind === 'asset')?.variants;
+  if (!variants?.length) return base;
+  const variantIds = Object.freeze(variants.map((variant) => modelVariantId(unit.id, variant.id)));
+  return Object.freeze({ ...base, variantIds });
 };
 
 /** Parser-owned source discovery for hosts; never scan import text with regexes. */
@@ -98,13 +104,12 @@ export const inspectNativeSource = (source: string, file: string): NativeSourceM
   if (fixed) return fixed;
   const model = parseAssetSource(source, file);
   if (model.unit && !model.diagnostics.length) {
-    const variantIds = model.unit.kind === 'asset' ? modelVariantIds(source, file) : undefined;
     const base = freezeMeta(model.unit.kind === 'asset' ? 'model' : 'module', {
       id: model.unit.id,
       imports: model.unit.imports,
       outputs: model.unit.kind === 'asset' ? model.unit.outputs : [],
     });
-    return variantIds ? Object.freeze({ ...base, variantIds }) : base;
+    return withModelVariants(base, model.unit);
   }
   if (kind === 'module') {
     const mod = parseAnyModule(source, file);

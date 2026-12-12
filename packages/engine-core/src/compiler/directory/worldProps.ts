@@ -1,7 +1,6 @@
 import type { CompiledModel } from '../../model/compiled';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { joinPackagePath } from '../../project/directory/closure';
-import { inspectNativeSource } from '../../project/directory/source';
 import { lexProgramSource } from '../../project/program/syntax/lex';
 import { SourceFailureError } from '../../project/source/failure';
 import { failWorldImport } from '../../project/world/parseSpec';
@@ -14,6 +13,7 @@ import type { WorldProduct } from '../world';
 import type { DirectoryWorkspaceCache } from './cache';
 import type { DirectoryEntry } from './checks';
 import { buildModuleAliasMap, collectHookModuleClosure } from './hooks';
+import { inspectCachedSource } from './layout';
 import { compileModels, type ModelCompileProduct } from './models';
 import type { EntryOutput, NonWorldDirectoryProduct } from './registry';
 import type { WorldDirectoryProduct } from './world';
@@ -32,10 +32,11 @@ const indexPropSource = (
   path: string,
   filesByPath: ReadonlyMap<string, DirectoryFile>,
   providers: Map<WorldPropAsset, Set<string>>,
+  cache?: DirectoryWorkspaceCache,
 ): string | undefined => {
   const file = filesByPath.get(path);
   if (!file || lexProgramSource(file.source).tokens[2]?.value !== 'model') return undefined;
-  const meta = inspectNativeSource(file.source, path);
+  const meta = inspectCachedSource(file.source, path, cache);
   const assets = (meta.variantIds ?? [meta.id]).map(worldPropAssetOfModel);
   for (const asset of assets) {
     if (!asset) continue;
@@ -50,14 +51,15 @@ const indexPropSources = (
   config: DirectoryWorkspace,
   filesByPath: ReadonlyMap<string, DirectoryFile>,
   entries: readonly DirectoryEntry[] = [],
+  cache?: DirectoryWorkspaceCache,
 ) => {
   const providers = new Map<WorldPropAsset, Set<string>>();
   const modules = new Map<string, PropModule>();
-  for (const { path } of entries) indexPropSource(path, filesByPath, providers);
+  for (const { path } of entries) indexPropSource(path, filesByPath, providers, cache);
   for (const pkg of config.packages) {
     for (const mod of pkg.manifest.modules) {
       const path = joinPackagePath(pkg.root, mod.path);
-      const entryName = indexPropSource(path, filesByPath, providers);
+      const entryName = indexPropSource(path, filesByPath, providers, cache);
       if (entryName) {
         modules.set(path, {
           entry: { packageName: pkg.name, entryName },
@@ -192,7 +194,7 @@ export const compileDirectoryModels = (
   );
   if (worlds.length === 0) return compileModels(config, files, filesByPath, output, cache);
 
-  const { providers, modules } = indexPropSources(config, filesByPath, output.modelEntries);
+  const { providers, modules } = indexPropSources(config, filesByPath, output.modelEntries, cache);
   const selections = worlds.map(({ product }) =>
     resolveWorldPropPaths(product, product.sourcePath, providers),
   );

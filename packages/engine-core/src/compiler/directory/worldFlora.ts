@@ -6,11 +6,11 @@ import { compileDirectorySprite } from './sprite';
 
 export const resolveWorldFloraSprites = (
   filesByPath: ReadonlyMap<string, DirectoryFile>,
+  parsed = new Map<string, SpriteSourceUnit>(),
 ): {
   readonly floraSprites: ReadonlyMap<FloraCellId, SpriteProduct>;
   readonly paths: readonly string[];
 } => {
-  const parsed = new Map<string, SpriteSourceUnit>();
   const floraSprites = new Map<FloraCellId, SpriteProduct>();
   const paths: string[] = [];
   for (const id of FLORA_CELL_IDS) {

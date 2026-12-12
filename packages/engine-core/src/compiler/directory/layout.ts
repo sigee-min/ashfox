@@ -1,7 +1,7 @@
 import { resolveWorkspaceImport } from '../../project/directory/closure';
 import { parseSoundUnit } from '@ashfox/audio-core';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
-import { type NativeSourceMetadata } from '../../project/directory/source';
+import { withModelVariants, type NativeSourceMetadata } from '../../project/directory/source';
 import { validateLayoutFiles, validateLayoutGraph } from '../../project/directory/canonicalLayout';
 import { parseAssetSource } from '../../project/program/asset/parse';
 import { lexProgramSource } from '../../project/program/syntax/lex';
@@ -110,18 +110,19 @@ const inspectUnitMetadata = (
   const model = parseAssetSource(source, filePath);
   cache?.assetUnits.set(filePath, model);
   if (model.unit && !model.diagnostics.length) {
-    return freezeUnitMeta(model.unit.kind === 'asset' ? 'model' : 'module', {
+    const base = freezeUnitMeta(model.unit.kind === 'asset' ? 'model' : 'module', {
       id: model.unit.id,
       imports: model.unit.imports,
       outputs: model.unit.kind === 'asset' ? model.unit.outputs : [],
     });
+    return withModelVariants(base, model.unit);
   }
   const mod = kind === 'module' ? parseModuleMetadata(source, filePath, cache) : null;
   if (mod) return mod;
   throw parseFailureError(filePath, model.diagnostics);
 };
 
-const inspectCachedSource = (
+export const inspectCachedSource = (
   source: string,
   filePath: string,
   cache?: DirectoryWorkspaceCache,
