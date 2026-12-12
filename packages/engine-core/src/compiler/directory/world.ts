@@ -389,7 +389,7 @@ export const prepareDirectoryWorld = (
     trees: resolved.trees,
     naturalProps: resolved.naturalProps,
     ...(models && models.size > 0 ? { models } : {}),
-    ...(flora.floraSprites.size > 0 ? { floraSprites: flora.floraSprites } : {}),
+    floraSprites: flora.floraSprites,
     file: entryPath,
     ...(settings ? { settings } : {}),
   });

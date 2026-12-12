@@ -224,6 +224,7 @@
       "packages/engine-core/tests/program/fixturespacing.test.ts": 35650,
       "packages/engine-core/tests/program/floorjetty.test.ts": 28,
       "packages/engine-core/tests/program/floraatlas.test.ts": 6134,
+      "packages/engine-core/tests/program/floramap.test.ts": 1000,
       "packages/engine-core/tests/program/gameaudio.test.ts": 226,
       "packages/engine-core/tests/program/genrestdlib.test.ts": 6621,
       "packages/engine-core/tests/program/glbbudget.test.ts": 101,
