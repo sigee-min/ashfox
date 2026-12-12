@@ -28,7 +28,7 @@ export const assertStaticChecks = async (root) => {
   assert.throws(
     () =>
       parallelChecks.parseSelectedTasks(
-        '["prettier","nonexistent-task"]',
+        ['prettier', 'nonexistent-task'],
         new Set(staticTasks.map((t) => t.name)),
       ),
     /unknown task\(s\): nonexistent-task/,
@@ -38,8 +38,7 @@ export const assertStaticChecks = async (root) => {
   const byDocs = (name) => docsTasks.find((task) => task.name === name);
   const docsBuild = bySite('docs:build');
   const prCheckTask = byStatic('pr-check');
-  assert.equal(docsBuild.skipReason({ ASHFOX_DOCS_DELIVERY_HIT: 'true' }), 'cache-hit');
-  assert.equal(docsBuild.skipReason({}), null);
+  assert.equal(docsBuild.skipReason, undefined);
   assert.equal(prCheckTask.skipReason({ GITHUB_EVENT_NAME: 'pull_request' }), null);
   assert.equal(prCheckTask.skipReason({ GITHUB_EVENT_NAME: 'push' }), 'event-not-applicable');
 
@@ -58,10 +57,10 @@ export const assertStaticChecks = async (root) => {
 
   // Prettier narrows to changed files, explicitly skips deleted-only inputs, and fails closed on empty.
   const prettierTask = byStatic('prettier');
-  const pEnv = (files, all = 'false') => ({
-    ASHFOX_CI_STATIC_TASKS: '["prettier"]',
-    ASHFOX_CI_PRETTIER_ALL: all,
-    ASHFOX_CI_CHANGED_FILES: JSON.stringify(files),
+  const pEnv = (files, all = false) => ({
+    staticTasks: ['prettier'],
+    prettierAll: all,
+    changedFiles: files,
   });
   const pRun = (files, all) => prettierTask.resolveArgs(pEnv(files, all));
   const nonFormatting = ['scripts/release/project/assets.mjs'];
@@ -71,24 +70,25 @@ export const assertStaticChecks = async (root) => {
   );
   for (const file of nonFormatting) {
     const scope = classifyStaticTasks([file]);
-    const env = {
-      ...pEnv([file], String(scope.prettierAll)),
-      ASHFOX_CI_STATIC_TASKS: JSON.stringify(
-        scope.staticTasks.filter((name) => name === 'prettier'),
-      ),
-    };
-    assert.deepEqual(await parallelChecks.runTasks([prettierTask], env), [], file);
+    assert.deepEqual(
+      await parallelChecks.runTasks([prettierTask], {}, undefined, {
+        scope: { ...scope, staticTasks: scope.staticTasks.filter((name) => name === 'prettier') },
+      }),
+      [],
+      file,
+    );
   }
   assert.deepEqual(pRun(['scripts/quality/deleted-file.js']), { skip: 'deleted-only-inputs' });
   assert.equal(pRun(['README.md']), null);
   assert.equal(
-    pRun(['scripts/config/prettier.config.js'], 'true').at(-1),
+    pRun(['scripts/config/prettier.config.js'], true).at(-1),
     '{apps,packages,scripts}/**/*.{ts,tsx,js,mjs,cjs}',
   );
   assert.deepEqual(byStatic('tsc:build').args, ['scripts/quality/ciTypes.mjs']);
 
   // Fail-closed execution: distinguish explicit skips from runs, validate prerequisites, reject omissions.
-  const run = parallelChecks.runTasks;
+  const run = (tasks, env, exec) =>
+    parallelChecks.runTasks(tasks, env, exec, { scope: env, budgets: { block: 9000 } });
   const okTask = (name, extra = {}) => ({
     name,
     cmd: process.execPath,
@@ -103,22 +103,21 @@ export const assertStaticChecks = async (root) => {
       { ...prettierTask, args: ['-e', 'process.exit(0)'] },
     ],
     {
-      ASHFOX_CI_STATIC_TASKS: '["docs:build","site:build","pr-check","prettier"]',
-      ASHFOX_DOCS_DELIVERY_HIT: 'true',
+      staticTasks: ['docs:build', 'site:build', 'pr-check', 'prettier'],
       GITHUB_EVENT_NAME: 'push',
-      ASHFOX_CI_PRETTIER_ALL: 'false',
-      ASHFOX_CI_CHANGED_FILES: '["scripts/quality/deleted-file.js"]',
+      prettierAll: false,
+      changedFiles: ['scripts/quality/deleted-file.js'],
     },
   );
   const byName = Object.fromEntries(skippedRuns.map((e) => [e.name, e]));
   assert.deepEqual(
     ['docs:build', 'pr-check', 'prettier'].map((n) => byName[n].skipReason),
-    ['cache-hit', 'event-not-applicable', 'deleted-only-inputs'],
+    [undefined, 'event-not-applicable', 'deleted-only-inputs'],
   );
   assert.equal(byName['site:build'].status, 'passed');
   await assert.rejects(
     run([okTask('docs:build'), okTask('site:build', { needs: ['docs:build'] })], {
-      ASHFOX_CI_STATIC_TASKS: '["site:build"]',
+      staticTasks: ['site:build'],
     }),
     /missing prerequisite docs:build/,
   );

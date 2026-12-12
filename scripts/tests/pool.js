@@ -4,7 +4,9 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '../..');
 
 const monitor = (child, fail) => {
-  const budgets = process.env.ASHFOX_CASE_LIMITS && JSON.parse(process.env.ASHFOX_CASE_LIMITS);
+  const budgets =
+    process.env.ASHFOX_CASE_LIMITS &&
+    JSON.parse(require('node:fs').readFileSync(process.env.ASHFOX_CASE_LIMITS, 'utf8'));
   let cancel = () => {};
   return (file) => {
     cancel();

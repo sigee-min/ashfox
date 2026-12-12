@@ -60,11 +60,9 @@ const sdk = (s = '') => ({
   ],
   files: [...SDK_FILES, ...(s ? q(s) : [])],
 });
-const resolvePrettierArgs = (baseArgs) => (env) => {
-  const raw = env.ASHFOX_CI_STATIC_TASKS;
-  if (!raw || raw === 'all' || env.ASHFOX_CI_PRETTIER_ALL === 'true') return baseArgs;
-  if (!env.ASHFOX_CI_CHANGED_FILES) return baseArgs;
-  const changed = JSON.parse(env.ASHFOX_CI_CHANGED_FILES);
+const resolvePrettierArgs = (baseArgs) => (scope) => {
+  if (!scope?.staticTasks || scope.staticTasks === 'all' || scope.prettierAll) return baseArgs;
+  const changed = scope.changedFiles;
   if (!Array.isArray(changed)) return baseArgs;
   const pattern = prettierFilePattern();
   const matching = changed.filter((file) => pattern.test(file));
@@ -237,10 +235,8 @@ const STATIC_INPUTS = Object.freeze({
   'pr-check': { alwaysOnPr: true, ...mq('prCheck.js commitConvention.js') },
 });
 
-const docsSkip = (env) => (env.ASHFOX_DOCS_DELIVERY_HIT === 'true' ? 'cache-hit' : null);
 const prSkip = (env) => (env.GITHUB_EVENT_NAME !== 'pull_request' ? 'event-not-applicable' : null);
 const DOCS_BUILD_TASK = node('docs:build', 'scripts/docs/build.js', {
-  skipReason: docsSkip,
   inputs: t('docs'),
 });
 
@@ -293,19 +289,13 @@ assertStaticTaskInputs(SITE);
 assertStaticTaskInputs(DOCS);
 const GROUPS = Object.freeze({ ...BASE_GROUPS, static: STATIC, site: SITE, docs: DOCS });
 
-const parseSelectedTasks = (raw, known) => {
-  if (!raw || raw === 'all') return null;
-  let parsed;
-  try {
-    parsed = JSON.parse(raw);
-  } catch (error) {
-    throw new Error(`Invalid ASHFOX_CI_STATIC_TASKS JSON: ${error.message}`);
-  }
+const parseSelectedTasks = (parsed, known) => {
+  if (parsed === undefined || parsed === 'all') return null;
   if (!Array.isArray(parsed) || parsed.some((item) => typeof item !== 'string'))
-    throw new Error('ASHFOX_CI_STATIC_TASKS must be "all" or a JSON array of task names');
+    throw new Error('staticTasks must be "all" or a JSON array of task names');
   const unknown = parsed.filter((name) => !known.has(name));
   if (unknown.length > 0)
-    throw new Error(`ASHFOX_CI_STATIC_TASKS names unknown task(s): ${unknown.join(', ')}`);
+    throw new Error(`staticTasks names unknown task(s): ${unknown.join(', ')}`);
   return new Set(parsed);
 };
 
@@ -329,10 +319,10 @@ const resolveCommandArgs = (task, env) => {
   }
 };
 
-const runTask = (task, env = process.env) =>
+const runTask = (task, env, plan) =>
   new Promise((resolve) => {
     const startedAt = Date.now();
-    const { args, error } = resolveCommandArgs(task, env);
+    const { args, error } = resolveCommandArgs(task, plan?.scope);
     if (error) return resolve(failResult(task.name, error));
     if (args && typeof args === 'object' && !Array.isArray(args)) {
       return resolve(
@@ -346,9 +336,9 @@ const runTask = (task, env = process.env) =>
     }
     const spawnArgs = task.bin ? [require.resolve(task.bin), ...args] : args;
     const child = spawn(task.cmd, spawnArgs, {
-      detached: Boolean(env.ASHFOX_CI_PLAN) && detached,
+      detached: Boolean(plan) && detached,
       cwd: REPO_ROOT,
-      env: env.ASHFOX_CI_PLAN ? { ...env, ...groupEnv } : env,
+      env: plan ? { ...env, ...groupEnv } : env,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stdout = '';
@@ -364,17 +354,17 @@ const runTask = (task, env = process.env) =>
           stderr: `${stderr}${extraErr}`,
         }),
       );
-    if (env.ASHFOX_CI_PLAN) {
-      const { budgets } = require('./ciContract.mjs').readPlan(env.ASHFOX_CI_PLAN, env);
+    if (plan) {
+      const { budgets } = plan;
       supervise(child, task.name, budgets.block, (error) => done(1, 'SIGKILL', error.message));
     }
     child.on('error', (err) => done(1, undefined, `${err.message}\n`));
     child.on('close', (code, signal) => done(code ?? (signal ? 1 : 0), signal));
   });
 
-const selectActiveTasks = (tasks, env) => {
+const selectActiveTasks = (tasks, env, scope) => {
   const known = new Set(tasks.map((task) => task.name));
-  const selected = parseSelectedTasks(env.ASHFOX_CI_STATIC_TASKS, known);
+  const selected = parseSelectedTasks(scope?.staticTasks, known);
   const expected = [];
   const active = [];
   const skipped = new Map();
@@ -394,7 +384,7 @@ const selectActiveTasks = (tasks, env) => {
   for (const task of active) {
     for (const need of task.needs ?? []) {
       if (!known.has(need)) throw new Error(`${task.name} needs unknown task ${need}`);
-      if (!activeNames.has(need) && !dropped.has(need) && skipped.get(need) !== 'cache-hit') {
+      if (!activeNames.has(need) && !dropped.has(need)) {
         throw new Error(`${task.name} requires missing prerequisite ${need}`);
       }
     }
@@ -402,11 +392,11 @@ const selectActiveTasks = (tasks, env) => {
   return { expected, active, skipped, dropped };
 };
 
-const runTasks = async (tasks, env = process.env, execTask = runTask) => {
-  const { expected, active, skipped, dropped } = selectActiveTasks(tasks, env);
+const runTasks = async (tasks, env = process.env, execTask = runTask, plan) => {
+  const { expected, active, skipped, dropped } = selectActiveTasks(tasks, env, plan?.scope);
   const state = new Map([
     ...[...dropped].map((name) => [name, 'passed']),
-    ...[...skipped].map(([name, reason]) => [name, reason === 'cache-hit' ? 'passed' : 'skipped']),
+    ...[...skipped].map(([name]) => [name, 'skipped']),
   ]);
   const results = [...skipped].map(([name, reason]) => skipResult(name, reason));
   const pending = [...active];
@@ -429,7 +419,7 @@ const runTasks = async (tasks, env = process.env, execTask = runTask) => {
         }
         pending.splice(i, 1);
         running += 1;
-        Promise.resolve(execTask(task, env)).then((result) => {
+        Promise.resolve(execTask(task, env, plan)).then((result) => {
           running -= 1;
           const recorded =
             result && typeof result.code === 'number'
@@ -461,7 +451,10 @@ const runTasks = async (tasks, env = process.env, execTask = runTask) => {
 const runGroup = async (groupName) => {
   const tasks = GROUPS[groupName];
   if (!tasks) throw new Error(`Unknown check group "${groupName}"`);
-  const results = await runTasks(tasks);
+  const plan = process.env.ASHFOX_CI_PLAN
+    ? require('./ciContract.mjs').readPlan(process.env.ASHFOX_CI_PLAN)
+    : null;
+  const results = await runTasks(tasks, process.env, runTask, plan);
   writeTaskTelemetry(groupName, results);
   let failed = false;
   for (const res of results) {

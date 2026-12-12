@@ -34,7 +34,6 @@ export const executionBudgets = (tier) => {
 
 const USAGE = [
   'Usage: node scripts/quality/ciTimings.mjs <command>',
-  '  budget <timings-dir|record.json...>          check units using ASHFOX_CI_EVENT and ASHFOX_CI_CHANGED_FILES',
   '  merge <timings-dir> [--base <f>] [--out <f>] refresh the timing manifest from main shard timings',
   '  overlay <telemetry.json> --out <file>        overlay cached telemetry onto tracked seed timings',
 ].join('\n');
@@ -288,11 +287,6 @@ export const runBudget = (records, inputs, log = console.log) => {
   }
 };
 
-const readBudgetRecords = (targets) =>
-  targets.flatMap((target) =>
-    target.endsWith('.json') ? [readJson(target)] : readShardTimings(target),
-  );
-
 const validHistory = (entry) =>
   Array.isArray(entry?.samples) &&
   entry.samples.length > 0 &&
@@ -360,14 +354,6 @@ const mergeCommand = (target, flags) => {
 
 const main = (argv) => {
   const [command, target, ...rest] = argv;
-  if (command === 'budget' && target) {
-    return runBudget(readBudgetRecords(argv.slice(1)), {
-      eventName: process.env.ASHFOX_CI_EVENT,
-      changedFiles: JSON.parse(process.env.ASHFOX_CI_CHANGED_FILES || 'null'),
-      // The tests job has already downloaded the overlaid manifest used by the merge command.
-      manifest: readTimingManifest(),
-    });
-  }
   if (command === 'merge' && target) return mergeCommand(target, parseFlags(rest));
   if (command === 'overlay' && target) {
     const flags = parseFlags(rest);

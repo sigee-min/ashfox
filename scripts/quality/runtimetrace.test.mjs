@@ -80,7 +80,7 @@ const testCallbackCatalogs = () => {
     scan(
       "const catalog = ['packages/library/std/a.ashfox']; catalog.forEach((entry) => fs.readFileSync(entry));",
     ),
-    { roots: new Set(['packages/library/std']), spawnsCli: false, always: false },
+    { roots: new Set(['packages/library/std/a.ashfox']), spawnsCli: false, always: false },
   );
 };
 
@@ -320,12 +320,18 @@ const testTracePlanning = () => {
   );
 };
 
+import tiers from '../config/ci-tiers.json' with { type: 'json' };
+const tierKey = (id) =>
+  id.startsWith('#')
+    ? 'capture:' + id.slice(1)
+    : (id.startsWith('apps/') ? 'cli:' : 'engine:') + id;
 const testPlannedTrace = () => {
   const rest = listEngineUnits()
     .filter(isStandard)
     .filter((file) => file !== math);
   const jobs = [[math], rest.slice(0, 1), rest.slice(1)].map((engine) => ({
     engine,
+    load: engine.length,
     cli: [],
     capture: [],
   }));
@@ -349,7 +355,15 @@ const testPlannedTrace = () => {
     budgets: executionBudgets('standard'),
     tier: 'standard',
     event: 'pull_request',
-    selection: { included: jobs.flatMap((job) => job.engine.map((id) => 'engine:' + id)).sort() },
+    cacheInputs: {},
+    nightlyOnly: Object.keys(tiers.nightly).map(tierKey).sort(),
+    selection: {
+      excluded: tiers.standard
+        .map(tierKey)
+        .filter((key) => !key.startsWith('engine:'))
+        .sort(),
+      included: jobs.flatMap((job) => job.engine.map((id) => 'engine:' + id)).sort(),
+    },
   };
   writeFileSync(plan, JSON.stringify(execution));
   const output = execFileSync(process.execPath, ['scripts/quality/ciTestJob.mjs'], {

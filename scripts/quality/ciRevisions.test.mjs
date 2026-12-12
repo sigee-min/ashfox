@@ -108,6 +108,25 @@ assert.throws(() => validatePlan(plan, { ...input, base: 'bad', digest }), /Stal
 assert.throws(() => validatePlan(plan, { ...input, head: 'bad', digest }), /Stale/);
 assert.throws(() => validatePlan({ ...plan, jobs: [] }, { ...input, digest }), /digest/);
 assert.deepEqual(plan.selection.excluded, []);
+for (const mutate of [
+  (p) => (p.jobs[0].load = -1),
+  (p) => (p.scope.products.keys.models = 'bad'),
+  (p) => p.nightlyOnly.pop(),
+  (p) => (p.matrix.include[0].run = false),
+  (p) => (p.budgets.cases = {}),
+  (p) => p.jobs[0].engine.pop(),
+]) {
+  const invalid = structuredClone(plan);
+  mutate(invalid);
+  assert.throws(
+    () => validatePlan(invalid, { ...input, digest: planDigest(invalid) }),
+    /Invalid CI|Inconsistent planned/,
+  );
+}
+assert.ok(
+  formatPlanOutput({ ...plan, scope: { ...plan.scope, changedFiles: ['x'.repeat(200000)] } })
+    .length < 10000,
+);
 const nightly = prepare(
   { ...input, event: 'schedule', changedFiles: [] },
   timings.readTimingManifest(),

@@ -32,7 +32,6 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       plan_digest: ${{ steps.plan.outputs.plan_digest }}
       products: ${{ steps.plan.outputs.products }}
-      changed_files: ${{ steps.plan.outputs.changed_files }}
       quality_skippable: ${{ steps.plan.outputs.quality_skippable }}
       runtime_trace: ${{ steps.plan.outputs.runtime_trace }}
     steps:
@@ -94,9 +93,6 @@ jobs:
         env:
           ASHFOX_CI_PLAN: ci-plan/test-plan.json
           ASHFOX_CI_PLAN_DIGEST: ${{ steps.plan.outputs.plan_digest }}
-          ASHFOX_CI_STATIC_TASKS: ${{ steps.plan.outputs.static_tasks }}
-          ASHFOX_CI_CHANGED_FILES: ${{ steps.plan.outputs.changed_files }}
-          ASHFOX_CI_PRETTIER_ALL: ${{ steps.plan.outputs.prettier_all }}
       - if: ${{ !cancelled() }}
         run: node scripts/quality/ciCpuMeter.mjs report prepare
 
@@ -173,13 +169,6 @@ jobs:
           ASHFOX_TRACE_PR_HEAD: ${{ needs.prepare.outputs.runtime_trace == 'true' && fromJSON(env.ROW).engine && github.event.pull_request.head.sha || '' }}
         if: fromJSON(env.ROW).tests
         run: node scripts/quality/ciTestJob.mjs
-      # Check every timing record against the unit budget before failing (#516, #522).
-      - name: Enforce test unit budget
-        if: fromJSON(env.ROW).tests
-        env:
-          ASHFOX_CI_EVENT: ${{ github.event_name }}
-          ASHFOX_CI_CHANGED_FILES: ${{ needs.prepare.outputs.changed_files }}
-        run: node scripts/quality/ciTimings.mjs budget "$RUNNER_TEMP/ashfox-timings"
       # Red jobs still upload all available timings.
       - name: Upload unit timings
         if: ${{ !cancelled() && fromJSON(env.ROW).tests }}
@@ -322,65 +311,20 @@ jobs:
         with:
           pattern: telemetry-tests-*-a*
           path: ${{ runner.temp }}/telemetry
+      # Load the controller only on trusted main, pinned to this push.
+      - name: Fetch main telemetry and cache controllers
+        if: env.CI_ON_MAIN_PUSH == 'true' && steps.main.outputs.live == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for controller in ci-merge.mjs ci-prune.mjs; do
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/.github/scripts/$controller?ref=$GITHUB_SHA" > "$RUNNER_TEMP/$controller"
+          done
       - name: Merge unit timings into telemetry
         if: env.CI_ON_MAIN_PUSH == 'true' && steps.main.outputs.live == 'true'
         env:
           SHARD_COUNT: ${{ needs.prepare.outputs.test_count }}
-        run: |
-          node --input-type=module <<'NODE'
-          import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
-          import path from 'node:path';
-          const root = process.env.RUNNER_TEMP;
-          import { isDeepStrictEqual } from 'node:util';
-          const dir = path.join(root, 'telemetry');
-          const out = path.join(root, 'ashfox-ci-timings');
-          const read = file => JSON.parse(readFileSync(file, 'utf8'));
-          const base = read(path.join(out, 'ci-test-timings.json'));
-          const combined = structuredClone(base);
-          const mergeDelta = (target, previous, delta) => {
-            for (const [suite, units] of Object.entries(delta)) {
-              target[suite] ??= {};
-              for (const [unit, value] of Object.entries(units)) {
-                const before = previous[suite]?.[unit];
-                if (isDeepStrictEqual(value, before)) continue;
-                if (!isDeepStrictEqual(target[suite][unit], before)) {
-                  throw new Error('Overlapping shard telemetry: ' + unit);
-                }
-                target[suite][unit] = value;
-              }
-            }
-          };
-          const newest = new Map();
-          for (const name of readdirSync(dir)) {
-            const match = /^telemetry-tests-(\d+)-a(\d+)$/.exec(name);
-            if (!match) throw new Error('Invalid shard artifact: ' + name);
-            const [, shard, attempt] = match;
-            if (!newest.has(shard) || newest.get(shard).attempt < Number(attempt)) {
-              newest.set(shard, { name, attempt: Number(attempt) });
-            }
-          }
-          const count = Number(process.env.SHARD_COUNT);
-          if (!Number.isInteger(count) || count < 1 || newest.size !== count) {
-            throw new Error('Missing shard telemetry');
-          }
-          for (let shard = 1; shard <= count; shard++) {
-            const partial = read(path.join(dir, newest.get(String(shard)).name, 'telemetry.json'));
-            if (partial.version !== base.version) throw new Error('Invalid telemetry version');
-            if (partial.profile !== base.profile) throw new Error('Incomparable timing profile');
-            // A new observation can leave the percentile unchanged.
-            if (!isDeepStrictEqual(Object.keys(base).sort(), Object.keys(partial).sort())) {
-              throw new Error('Unexpected telemetry fields');
-            }
-            const { version, profile, ...tables } = partial;
-            for (const [field, delta] of Object.entries(tables)) {
-              mergeDelta(combined[field], base[field], delta);
-            }
-          }
-          for (const [suite, units] of Object.entries(combined.suites)) {
-            combined.suites[suite] = Object.fromEntries(Object.entries(units).sort(([a], [b]) => a < b ? -1 : 1));
-          }
-          writeFileSync(path.join(out, 'telemetry.json'), JSON.stringify(combined, null, 2) + '\n');
-          NODE
+        run: node "$RUNNER_TEMP/ci-merge.mjs"
       - name: Recheck main before publishing
         id: publish
         if: env.CI_ON_MAIN_PUSH == 'true'
@@ -404,56 +348,4 @@ jobs:
           FAMILIES: ${{ needs.prepare.outputs.cache_families }}
           NM_KEY: ${{ needs.prepare.outputs.nm_key }}
           ORACLE_KEYS: ${{ needs.products.outputs.oracle_keys }}
-        run: |
-          node --input-type=module <<'NODE' >> "$GITHUB_STEP_SUMMARY"
-          import { execFileSync } from 'node:child_process';
-          const { REPO, RUN_HEAD, FAMILIES, NM_KEY, ORACLE_KEYS } = process.env;
-          const gh = args => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-          const live = gh(['api', 'repos/' + REPO + '/git/ref/heads/main', '--jq', '.object.sha']).trim();
-          if (live !== RUN_HEAD) process.exit(0);
-          const main = 'refs/heads/main';
-          const retired = [/(^|-)showcase-test-/, /^ci-test-timings-(?!v2-)/, /(^|-)oracle-[0-9a-f]{64}$/];
-          const families = Object.entries(JSON.parse(FAMILIES)).map(([family, pattern]) => [family, new RegExp(pattern)]);
-          const oracleKeys = JSON.parse(ORACLE_KEYS || '[]');
-          if (!Array.isArray(oracleKeys) || oracleKeys.length === 0) throw new Error('Missing per-domain ORACLE_KEYS');
-          const currentKeys = [NM_KEY, ...oracleKeys];
-          const telemetryFamily = 'ci-test-timings-v2';
-          const current = new Map();
-          for (const [family, pattern] of families) {
-            if (family === telemetryFamily) continue;
-            const keys = currentKeys.filter(key => key && pattern.test(key));
-            if (keys.length !== 1) throw new Error('Missing or ambiguous current key for ' + family);
-            current.set(family, keys[0]);
-          }
-          if (current.size !== currentKeys.length) throw new Error('Unexpected cache family count');
-          const entries = gh(['api', '--paginate', 'repos/' + REPO + '/actions/caches?per_page=100', '--jq', '.actions_caches[]'])
-            .split('\n').filter(Boolean).map(line => JSON.parse(line));
-          const groups = new Map();
-          const doomed = [];
-          for (const entry of entries) {
-            const family = families.find(([, pattern]) => pattern.test(entry.key))?.[0];
-            if (entry.ref.startsWith('refs/pull/') || retired.some(pattern => pattern.test(entry.key))) {
-              doomed.push(entry);
-            } else if (family) {
-              if (!groups.has(family)) groups.set(family, []);
-              groups.get(family).push(entry);
-            }
-          }
-          for (const [family] of families) {
-            const group = groups.get(family) ?? [];
-            const candidates = group.filter(entry => entry.ref === main &&
-              (family === telemetryFamily || entry.key === current.get(family)));
-            candidates.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
-            if (!candidates.length) throw new Error('Current main cache missing: ' + family);
-            doomed.push(...group.filter(entry => entry.id !== candidates[0].id));
-          }
-          if (gh(['api', 'repos/' + REPO + '/git/ref/heads/main', '--jq', '.object.sha']).trim() !== RUN_HEAD) process.exit(0);
-          for (const entry of doomed) {
-            gh(['api', '-X', 'DELETE', 'repos/' + REPO + '/actions/caches/' + entry.id]);
-            console.log('Deleted ' + entry.key + ' (' + entry.ref + ')');
-          }
-          const size = list => list.reduce((sum, entry) => sum + entry.size_in_bytes, 0) / 1024 ** 3;
-          const kept = entries.filter(entry => !doomed.includes(entry));
-          console.log('Cache: ' + entries.length + ' entries ' + size(entries).toFixed(2) + ' GiB -> ' +
-            kept.length + ' entries ' + size(kept).toFixed(2) + ' GiB');
-          NODE
+        run: node "$RUNNER_TEMP/ci-prune.mjs" >> "$GITHUB_STEP_SUMMARY"

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { CI_PLAN, DELIVERY_TRACKS } from './ciTestBudget.mjs';
+import tiers from '../config/ci-tiers.json' with { type: 'json' };
 import { tierOf } from './ciTiers.mjs';
 import { executionBudgets } from './ciTimings.mjs';
 
@@ -50,12 +51,47 @@ const validProjects = (projects) => {
   return true;
 };
 
+const unitKey = (id) =>
+  id.startsWith('#')
+    ? 'capture:' + id.slice(1)
+    : (id.startsWith('apps/') ? 'cli:' : 'engine:') + id;
+const validInventory = (plan) => {
+  const nightly = Object.keys(tiers.nightly).map(unitKey).sort();
+  const expected = tiers.standard.map(unitKey);
+  if (plan.tier === 'nightly') expected.push(...nightly);
+  const actual = [...plan.selection.included, ...plan.selection.excluded].sort();
+  return (
+    isDeepStrictEqual(nightly, plan.nightlyOnly) &&
+    isDeepStrictEqual(actual, expected.sort()) &&
+    (!plan.scope.fallback || plan.selection.excluded.length === 0) &&
+    plan.jobs.every((job) => Number.isSafeInteger(job.load) && job.load >= 0)
+  );
+};
+
+const validCaches = ({ cacheInputs, scope }) => {
+  if (
+    !cacheInputs ||
+    !Object.values(cacheInputs).every((value) => typeof value === 'string' && value.length)
+  )
+    return false;
+  if (!scope.flags.products) return true;
+  const products = scope.products;
+  return (
+    products?.domains?.length > 0 &&
+    products.domains.every(
+      (domain) => domain === 'std' || /^[a-f0-9]{64}$/.test(products.keys?.[domain]),
+    )
+  );
+};
+
 export const validatePlan = (plan, { head, base, digest }) => {
   if (plan.version !== 2 || !head || plan.head !== head || plan.base !== base)
     throw new Error('Stale CI execution plan');
   if (!digest || planDigest(plan) !== digest) throw new Error('CI execution plan digest mismatch');
   if (
     !validProjects(plan.projects) ||
+    !validInventory(plan) ||
+    !validCaches(plan) ||
     !isDeepStrictEqual(plan.expectedJobs, CHECK_RECORDS) ||
     plan.jobs.length !== CI_PLAN.testJobs ||
     !isDeepStrictEqual(plan.matrix, matrixFor(plan.jobs, plan.scope.flags)) ||
@@ -97,9 +133,6 @@ export const formatPlanOutput = (plan) => {
       matrix.include.some((row) => row.cli) ||
       scope.staticTasks === 'all' ||
       scope.staticTasks.includes('release:validate'),
-    static_tasks: scope.staticTasks,
-    changed_files: scope.changedFiles ?? [],
-    prettier_all: scope.prettierAll,
     cache_families: plan.cacheInputs,
   };
   return Object.entries(outputs)

@@ -3,7 +3,7 @@ import { readPlan } from './ciContract.mjs';
 import { startJobTrace } from './ciRuntimeTrace.mjs';
 import { readPoolSubjects } from './ciInventory.mjs';
 import { spawn, spawnSync } from 'node:child_process';
-import { readShardTimings, formatReport } from './ciTimings.mjs';
+import { runBudget, readShardTimings, formatReport } from './ciTimings.mjs';
 import timing from '../tests/unitTimings.js';
 import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -139,6 +139,35 @@ const runPhases = async (phases, shard) => {
   return results;
 };
 
+const reportShard = (plan, dir) => {
+  if (plan.tier !== 'standard') return;
+  const records = readShardTimings(dir);
+  if (!records.length) throw new Error('Missing planned test timings');
+  const manifest = timing.readTimingManifest(process.env.ASHFOX_CI_TIMINGS);
+  if (process.env.GITHUB_STEP_SUMMARY)
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, formatReport(records, plan.jobs, manifest));
+  runBudget(records, {
+    eventName: plan.event,
+    changedFiles: plan.scope.changedFiles ?? [],
+    manifest,
+  });
+};
+
+const writePhaseInputs = (phases, plan, listDir) => {
+  for (const phase of phases) {
+    if (plan.cold) phase.env.ASHFOX_CI_TIMINGS = path.join(ROOT, timing.TIMING_MANIFEST);
+    const ids = phase.files ?? ['#' + phase.env.ASHFOX_CAPTURE_GROUP];
+    const limits = ids.map((id) => [id, plan.budgets.cases[id]]);
+    if (limits.some(([, ms]) => !Number.isSafeInteger(ms))) throw new Error('Missing case limit');
+    phase.env.ASHFOX_CASE_LIMITS = path.join(listDir, phase.slot + '.limits.json');
+    writeFileSync(phase.env.ASHFOX_CASE_LIMITS, JSON.stringify(Object.fromEntries(limits)));
+    // Capture includes startup and shutdown. Pool workers additionally enforce
+    // each individual deadline from dispatch through final worker drain.
+    phase.limit = limits.reduce((total, [, ms]) => total + ms, 0);
+    if (phase.files) writeFileSync(phase.env.ASHFOX_TEST_FILES, JSON.stringify(phase.files));
+  }
+};
+
 const main = async () => {
   const { SHARD, RUNNER_TEMP, ASHFOX_CI_PLAN } = process.env;
   if (process.argv.length !== 2 || !ASHFOX_CI_PLAN || !RUNNER_TEMP || !/^\d+$/.test(SHARD))
@@ -161,17 +190,7 @@ const main = async () => {
   mkdirSync(fixtureDir, { recursive: true });
   // Every phase runs even after a failure, so one red run reports each failing unit.
   const phases = jobPhases(job, options.job, options.timingsDir, listDir, fixtureDir);
-  for (const phase of phases) {
-    if (plan.cold) phase.env.ASHFOX_CI_TIMINGS = path.join(ROOT, timing.TIMING_MANIFEST);
-    const ids = phase.files ?? ['#' + phase.env.ASHFOX_CAPTURE_GROUP];
-    const limits = ids.map((id) => [id, plan.budgets.cases[id]]);
-    if (limits.some(([, ms]) => !Number.isSafeInteger(ms))) throw new Error('Missing case limit');
-    phase.env.ASHFOX_CASE_LIMITS = JSON.stringify(Object.fromEntries(limits));
-    // Capture includes startup and shutdown. Pool workers additionally enforce
-    // each individual deadline from dispatch through final worker drain.
-    phase.limit = limits.reduce((total, [, ms]) => total + ms, 0);
-    if (phase.files) writeFileSync(phase.env.ASHFOX_TEST_FILES, JSON.stringify(phase.files));
-  }
+  writePhaseInputs(phases, plan, listDir);
   const prHeadSha = process.env.ASHFOX_TRACE_PR_HEAD;
   const finishTrace =
     prHeadSha &&
@@ -187,14 +206,7 @@ const main = async () => {
     console.log(`${result.ok ? 'ok  ' : 'FAIL'} ${result.slot} (${result.detail})`);
   }
   if (finishTrace) finishTrace(results);
-  if (process.env.GITHUB_STEP_SUMMARY && plan.tier === 'standard') {
-    const report = formatReport(
-      readShardTimings(options.timingsDir),
-      plan.jobs,
-      timing.readTimingManifest(process.env.ASHFOX_CI_TIMINGS),
-    );
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, report);
-  }
+  reportShard(plan, options.timingsDir);
   if (results.some((result) => !result.ok)) process.exitCode = 1;
 };
 

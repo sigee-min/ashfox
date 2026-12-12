@@ -6,7 +6,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const WORKFLOW_PATH = '.github/workflows/ci.yml';
 const ACTION_PATH = '.github/actions/setup-workspace/action.yml';
 
-/** Privileged controllers cannot check out a repository or execute its code. */
+/** No checkout. Only live main may fetch its two SHA-pinned control modules. */
 const WRITE_JOBS = Object.freeze(['quality']);
 const CONTROL_ACTIONS =
   /^actions\/(?:setup-node|download-artifact|upload-artifact\/merge|cache\/save)@/;
@@ -64,13 +64,28 @@ const saveTemplate = (step, steps) => {
 
 const hasWrite = (text) => /:\s*['\"]?write(?:-all)?['\"]?\s*(?:[,}#]|$)/m.test(text);
 
+const controllerCommands = new Set([
+  'node "$RUNNER_TEMP/ci-merge.mjs"',
+  'node "$RUNNER_TEMP/ci-prune.mjs" >> "$GITHUB_STEP_SUMMARY"',
+  `|
+          for controller in ci-merge.mjs ci-prune.mjs; do
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/.github/scripts/$controller?ref=$GITHUB_SHA" > "$RUNNER_TEMP/$controller"
+          done`,
+]);
+
 const assertControlSteps = ({ id, text }) => {
   for (const step of stepBlocks(text, 6)) {
     const action = /^\s*(?:- )?uses: (.+)$/m.exec(step)?.[1];
     if (action && !CONTROL_ACTIONS.test(action)) {
       throw new Error(`${WORKFLOW_PATH}: ${id} privileged job cannot use ${action}`);
     }
-    const run = step.split(/^\s+(?:- )?run: ?/m)[1] ?? '';
+    const run = step.split(/^\s+(?:- )?run: ?/m)[1]?.trim() ?? '';
+    if (run.includes('$RUNNER_TEMP/ci-') || run.includes('/contents/.github/scripts/')) {
+      if (stepIf(step) !== "env.CI_ON_MAIN_PUSH == 'true' && steps.main.outputs.live == 'true'")
+        throw new Error('Controller requires current main');
+      if (!controllerCommands.has(run)) throw new Error('Invalid main controller command');
+      continue;
+    }
     if (
       /\b(?:scripts\/|apps\/|packages\/|npm\b|pnpm\b|yarn\b|git\s+(?:checkout|clone)|source\b)/.test(
         run,

@@ -315,7 +315,7 @@ try {
     { slot: 'tests-2-engine', units: { overA: 121_000, overB: 125_000 } },
   ];
   const budgetDir = path.join(dir, 'budget');
-  const nested = budgetRecords.map((record, index) => {
+  budgetRecords.forEach((record, index) => {
     const shardDir = path.join(budgetDir, `timings-tests-${index + 1}-a10`);
     mkdirSync(shardDir, { recursive: true });
     const file = path.join(shardDir, `shard-${index}.json`);
@@ -331,49 +331,20 @@ try {
     verdict(readShardTimings(budgetDir), parityInputs),
     verdict(budgetRecords, parityInputs),
   );
-  const changedFiles = JSON.stringify(parityInputs.changedFiles);
-  const cli = (eventName, files, ...targets) =>
-    spawnSync(
-      process.execPath,
-      [path.join(import.meta.dirname, 'ciTimings.mjs'), 'budget', ...targets],
-      {
-        encoding: 'utf8',
-        env: {
-          ...process.env,
-          ASHFOX_CI_EVENT: eventName,
-          ASHFOX_CI_CHANGED_FILES: files,
-        },
-      },
-    );
-  const fromDir = cli('pull_request', changedFiles, budgetDir);
-  const fromFiles = cli('pull_request', changedFiles, ...nested);
-  assert.equal(fromDir.status, 1);
-  assert.match(fromDir.stderr, /2 test unit\(s\) exceed their budget/);
-  assert.deepEqual(
-    [fromFiles.status, fromFiles.stdout, fromFiles.stderr],
-    [fromDir.status, fromDir.stdout, fromDir.stderr],
-  );
-  assert.equal(cli('pull_request', changedFiles, nested[0]).status, 0);
-  const missingDiff = cli('pull_request', 'null', nested[0]);
-  assert.equal(missingDiff.status, 1);
-  assert.match(missingDiff.stderr, /requires the classifier changed-file list/);
-
-  // The main command reads the same timing manifest as merge. Choose a sample
-  // exactly at the cold estimate boundary and one millisecond beyond it.
-  const worldRecord = path.join(dir, 'world.json');
   const boundarySample = UNIT_BUDGET_MS.block;
   for (const delta of [0, 1]) {
-    writeFileSync(
-      worldRecord,
-      JSON.stringify({
-        suite: 'engine-core',
-        slot: 'tests-2-engine',
-        units: { [world]: boundarySample + delta },
-      }),
+    const result = verdict(
+      [
+        {
+          suite: 'engine-core',
+          slot: 'tests-2-engine',
+          units: { [world]: boundarySample + delta },
+        },
+      ],
+      budgetInputs('push', null, manifest.suites),
     );
-    const result = cli('push', 'null', worldRecord);
-    assert.equal(result.status, delta, result.stderr);
-    assert.match(result.stdout, /updated estimate/);
+    assert.equal(errors(result).length, delta);
+    assert.match(result.lines.join(' '), /updated estimate/);
   }
 
   // Overlay: valid cached telemetry overrides matching test files, preserves tracked entries
@@ -415,11 +386,7 @@ try {
   }
 
   // Exercise the data-only workflow handoff with equal estimates and changing histories.
-  const workflow = readFileSync(path.join(repo, '.github/workflows/ci.yml'), 'utf8');
-  const step = workflow
-    .split('name: Merge unit timings into telemetry')[1]
-    .split("<<'NODE'")[1]
-    .split('\n          NODE')[0];
+  const step = path.join(repo, '.github/scripts/ci-merge.mjs');
   const cache = path.join(dir, 'ashfox-ci-timings');
   mkdirSync(cache);
   const base = replay([100]);
@@ -431,7 +398,7 @@ try {
     writeFileSync(path.join(folder, 'telemetry.json'), JSON.stringify(merged));
   };
   const combine = () =>
-    spawnSync(process.execPath, ['--input-type=module', '-e', step], {
+    spawnSync(process.execPath, [step], {
       env: { ...process.env, RUNNER_TEMP: dir, SHARD_COUNT: '2' },
       encoding: 'utf8',
     });

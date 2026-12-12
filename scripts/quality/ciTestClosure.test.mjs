@@ -5,7 +5,6 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { ALWAYS_UNIT_BUDGET, buildTestClosureIndex, selectTestUnits } from './ciTestClosure.mjs';
 import { scanRuntimeReads } from './ciRuntimeReads.mjs';
 import { assertExactPartition, planAffectedJobs } from './ciAssignments.mjs';
@@ -17,7 +16,7 @@ const {
   eagerModuleClosure,
   resolveModuleClosure,
 } = require('./moduleGraph');
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const ROOT = path.resolve(import.meta.dirname, '../..');
 const ALL = { engine: true, cli: true, products: true, site: true, sound: true };
 const NONE = Object.fromEntries(Object.keys(ALL).map((key) => [key, false]));
 const makeUnit = (kind, id) => ({ kind, id, cost: 1, exclusive: false });

@@ -96,6 +96,10 @@ for (const job of ['quality']) {
     /privileged job cannot execute repo scripts/,
   );
 }
+rejects(
+  swap(workflow, '$controller?ref=$GITHUB_SHA', '$controller?ref=main'),
+  /Invalid main controller/,
+);
 const productAnchor = '  products:\n    needs: prepare\n';
 rejects(
   swap(
@@ -222,6 +226,18 @@ const workflowStep = (name) => {
 
 const runStep = (name, env) => {
   const step = workflowStep(name);
+  const adapter = /^ {8}run: (node "\$RUNNER_TEMP\/(ci-(?:prune|merge)\.mjs)".*)$/m.exec(step);
+  if (adapter) {
+    writeFileSync(
+      path.join(env.RUNNER_TEMP, adapter[2]),
+      readFileSync(path.join(ROOT, '.github/scripts', adapter[2])),
+    );
+    return spawnSync('bash', ['-ec', adapter[1]], {
+      cwd: env.RUNNER_TEMP,
+      env: { ...process.env, ...env },
+      encoding: 'utf8',
+    });
+  }
   const run = /^ {8}run: \|\n((?: {10}.*\n)+)/m.exec(step + '\n');
   assert.ok(run, name + ' must have an inline run block');
   return spawnSync('bash', ['-e', '-o', 'pipefail', '-c', run[1].replace(/^ {10}/gm, '')], {
