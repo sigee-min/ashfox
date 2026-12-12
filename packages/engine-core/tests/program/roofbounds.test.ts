@@ -212,3 +212,32 @@ assert.ok(world.some((w) => w.startsWith('0,2,0,')));
 assert.deepEqual(translatedRoof(5, 2), world);
 assert.throws(() => translatedRoof(5, 999999), StructureInputError);
 assert.throws(() => translatedRoof(5, 2, 1), StructureInputError);
+
+for (const base of [0, 4]) {
+  const below = new Map<string, string>();
+  for (let x = 1; x <= 3; x++)
+    for (let z = 1; z <= 3; z++) below.set([x, base - 1, z].join(','), 'sentinel');
+  const expected = new Map(below);
+  const result = emitRoof(
+    {
+      style: 'hip',
+      axis: 'z',
+      pitch: 'shallow',
+      from: [0, base, 0],
+      to: [4, base + 3, 4],
+      overhang: 0,
+      stair: 'minecraft:oak_stairs',
+      ridge: 'minecraft:stone',
+    },
+    new Map(),
+    (x, y, z, state) => {
+      assert.ok(y >= 0);
+      if (y < base) below.set([x, y, z].join(','), state);
+    },
+    () => {},
+    (state) => ({ state, assetAlias: null }),
+    'fixture',
+  );
+  assert.deepEqual(below, expected);
+  assert.ok(result.roofCells.some(([x, y, z]) => x === 2 && z === 2 && y === base + 1));
+}
