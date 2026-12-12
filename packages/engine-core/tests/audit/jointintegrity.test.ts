@@ -62,7 +62,7 @@ for (const entryName of NON_ARTICULATED) {
 const compileSingleModel = (source: string) => {
   const cfg = JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'joint-integrity-test',
     packages: [
       {
@@ -266,7 +266,7 @@ assert.match(straightGate?.message ?? '', /sculpted angled thigh\/hock/i);
   });
   const cfg = JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'joint-integrity-step',
     packages: [
       {

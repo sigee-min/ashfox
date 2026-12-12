@@ -73,7 +73,7 @@ const makeMockRuntime = (scene: THREE.Scene) =>
 
 const makeManifest = (emitters: readonly WorldAmbientEmitter[]): AshfoxWorldManifest =>
   ({
-    schemaVersion: 2,
+    schemaVersion: 1,
     id: 'weather_r3_test',
     size: 64,
     chunkSize: 32,

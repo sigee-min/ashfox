@@ -64,7 +64,7 @@ const writeWorkspace = (dir: string) => {
     config,
     JSON.stringify({
       format: 'ashfox-workspace',
-      version: 2,
+      version: 1,
       name: 'devwatch',
       packages: [
         makePkg('sprites', 'assets/sprites', 'build/arcane_ingot.ashfox', 'arcane_ingot'),

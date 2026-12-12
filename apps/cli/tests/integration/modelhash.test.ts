@@ -65,7 +65,7 @@ const fixture = (dir: string): string => {
   }
   const configuration = {
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'model_lineage',
     packages: [
       {

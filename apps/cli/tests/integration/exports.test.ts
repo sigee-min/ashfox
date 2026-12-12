@@ -11,7 +11,7 @@ const count = 129;
 const names = Array.from({ length: count }, (_, i) => 'item_' + String(i).padStart(3, '0'));
 const config = {
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'many-items',
   packages: [
     {

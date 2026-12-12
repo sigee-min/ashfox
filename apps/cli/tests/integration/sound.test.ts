@@ -117,7 +117,7 @@ const assertJavaOneshotAccepted = async (pack: JavaResourcePack) => {
 
 const soundHooksParityConfig = {
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'sound_hooks_parity',
   packages: [
     {

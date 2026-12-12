@@ -5,7 +5,7 @@
 | 증상·코드 | 조치 |
 | --- | --- |
 | `cli.arguments` | `init`, `doctor`, `build`는 `--json`을 지원(`build`는 `--sdk` 포함). `check`, `render`, `dev`, `library`, `docs` 옵션은 [CLI 레퍼런스](cli.md)와 [렌더링과 확인](observe.md) 참고 |
-| `workspace.config` | 표시된 필드 수정. 루트는 필수 package·build·export와 선택 `packs`를 갖는 정확한 버전 2 설정이며 알 수 없는 필드는 실패 |
+| `workspace.config` | 표시된 필드 수정. 루트는 필수 package·build·export와 선택 `packs`를 갖는 정확한 버전 1 설정이며 알 수 없는 필드는 실패 |
 | 예상하지 않은 에셋 빌드 | check·build는 상위 `.ashfoxworkspace`의 전체 프로젝트 선택. 독립 관찰·export는 명시 입력만 선택. 파일을 명시하거나 독립 진입점을 설정 범위 밖에 배치 |
 | 누락·미등록 원본이나 모듈 | 선택된 원본과 도달 가능한 모듈 등록, include·ignore·상대 import 수정 |
 | `source.import` / `source.cycle` | 모듈 경로와 순환 수정. 독립 import는 진입점 디렉터리를 벗어날 수 없음 |

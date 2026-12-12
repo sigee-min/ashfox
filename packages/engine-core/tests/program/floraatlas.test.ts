@@ -193,7 +193,7 @@ const verifyWorkspaceFloraCompileParity = (
 ): void => {
   const sliceConfig = JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'ashfox_showcase_flora_slice',
     include: config.include,
     ignore: config.ignore,

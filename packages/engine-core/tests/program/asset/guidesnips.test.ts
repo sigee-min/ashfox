@@ -102,7 +102,7 @@ const compileSource = (source: string): readonly unknown[] => {
   const root = `assets/${BUCKETS[kind]}`;
   const config = JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'snippet',
     packages: [
       {

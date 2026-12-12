@@ -47,7 +47,7 @@ const writeWorldWorkspace = (dir: string, settings?: Readonly<Record<string, unk
     configPath,
     JSON.stringify({
       format: 'ashfox-workspace',
-      version: 2,
+      version: 1,
       name: 'request-key-probe',
       packages: [
         {
@@ -185,7 +185,7 @@ const writeSpriteWorkspace = (
     configPath,
     JSON.stringify({
       format: 'ashfox-workspace',
-      version: 2,
+      version: 1,
       name: 'request-key-sprite',
       packages: [
         {

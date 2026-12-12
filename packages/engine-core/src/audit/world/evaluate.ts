@@ -65,8 +65,10 @@ interface WorldAuditGateResult {
   readonly suggestedFix?: WorldAuditSuggestedFix;
 }
 
+const WORLD_AUDIT_SCHEMA_VERSION = 1;
+
 export interface WorldAuditReport {
-  readonly schemaVersion: 2;
+  readonly schemaVersion: typeof WORLD_AUDIT_SCHEMA_VERSION;
   readonly worldId: string;
   readonly passed: boolean;
   readonly score: number;
@@ -459,7 +461,7 @@ export const evaluateWorldAudit = (
   const score = Math.round((hardGates.filter((g) => g.passed).length / hardGates.length) * 100);
   const passed = hardGates.every((g) => g.passed);
   return {
-    schemaVersion: 2,
+    schemaVersion: WORLD_AUDIT_SCHEMA_VERSION,
     worldId: product.id,
     passed,
     score,

@@ -6,7 +6,7 @@ const entryPath = 'assets/sounds/click.ashfox';
 const kitPath = 'assets/module/kit.ashfox';
 const configuration = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'sound_refs',
   packages: [
     {

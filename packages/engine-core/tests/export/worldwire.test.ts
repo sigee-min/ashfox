@@ -4,6 +4,7 @@ import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldG
 import {
   WORLD_CHUNK_WIRE,
   WORLD_HEIGHT_BIN_WIRE,
+  WORLD_MANIFEST_SCHEMA_VERSION,
   WORLD_MANIFEST_WIRE,
   WORLD_TIME_STAGES,
   decodeWorldHeightBin,
@@ -59,7 +60,7 @@ const rejects = (doc: unknown, pattern: RegExp, label: string): void => {
 
 const testExportRoundtrip = (): void => {
   const manifest = readWorldManifest(exported);
-  assert.equal(manifest.schemaVersion, 2);
+  assert.equal(manifest.schemaVersion, 1);
   assert.equal(manifest.chunkSize * manifest.chunksPerAxis, manifest.size);
   assert.equal(manifest.chunks.length, manifest.chunksPerAxis ** 2);
   const fmt = manifest.heightBin;
@@ -82,8 +83,12 @@ const testExportRoundtrip = (): void => {
 const testEnvelopeRejections = (): void => {
   rejects(null, /manifest must be an object/, 'null');
   rejects([exported], /manifest must be an object/, 'array');
-  rejects(withField('schemaVersion', 1), /manifest\.schemaVersion is not a valid const/, 'v1');
-  rejects(withField('schemaVersion', '2'), /schemaVersion/, 'string version');
+  rejects(
+    withField('schemaVersion', 2),
+    /manifest\.schemaVersion is not a valid const/,
+    'wrong number',
+  );
+  rejects(withField('schemaVersion', '1'), /schemaVersion/, 'string version');
   rejects(without('schemaVersion'), /missing required field 'schemaVersion'/, 'no version');
   rejects(withField('id', ''), /manifest\.id is not a valid text/, 'empty id');
   rejects(withField('legacyGrid', 4), /unknown field 'legacyGrid'/, 'unknown top-level key');
@@ -196,11 +201,16 @@ const testSdkProjections = (): void => {
   const unity = generateRuntimeSdk('unity').find((f) => f.fileName === 'AshfoxRuntime.cs')!;
   assert.match(godot.content, /class AshfoxWorldWire:/);
   assert.match(godot.content, /AshfoxWorldWire\.manifest_error\(data\)/);
-  assert.match(godot.content, /const MANIFEST := \{"schemaVersion":\["const",true,2\]/);
+  assert.match(godot.content, /const MANIFEST := \{"schemaVersion":\["const",true,1\]/);
   assert.match(godot.content, /const HEIGHT_BIN := \{"layout":\["const",true,"column_top_u16"\]/);
   assert.match(unity.content, /public static class AshfoxWorldWire/);
   assert.match(unity.content, /AshfoxWorldWire\.ManifestError\(worldJson\)/);
-  assert.match(unity.content, /\("schemaVersion", "const", true, 2d\)/);
+  assert.match(unity.content, /\("schemaVersion", "const", true, 1d\)/);
+  assert.ok(
+    unity.content.includes(
+      `public int schemaVersion = ${WORLD_MANIFEST_SCHEMA_VERSION}; public string id`,
+    ),
+  );
   assert.match(godot.content, /const TIME_STAGES := \["dawn","noon","golden_hour","night"\]/);
   assert.match(godot.content, /_stages_error\(doc\["worldState"\]\)/);
   assert.match(unity.content, /TimeStages = \{ "dawn", "noon", "golden_hour", "night" \}/);

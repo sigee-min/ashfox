@@ -44,7 +44,7 @@ const main = async () => {
     );
     const ws = {
       format: 'ashfox-workspace',
-      version: 2,
+      version: 1,
       name: 'world-atlas-real',
       packages: [
         {

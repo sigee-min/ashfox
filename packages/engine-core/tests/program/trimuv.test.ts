@@ -79,7 +79,7 @@ const compileTavern = () => {
   ];
   const cfg = JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'tavern-trim-check',
     packages: [
       {

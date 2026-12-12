@@ -71,7 +71,7 @@ model main {
 const makeWsConfig = (): string =>
   JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'crowd_lang_test',
     packages: [
       {

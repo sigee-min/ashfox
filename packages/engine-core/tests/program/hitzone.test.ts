@@ -129,7 +129,7 @@ for (const locatorCount of [126, 127, 128]) {
 
 const wsConfig = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'hitzone_demo',
   packages: [
     {

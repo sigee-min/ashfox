@@ -89,7 +89,7 @@ model threshold_block {
 const compileModel = (y: number, detailed = false) => {
   const config = JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'audit-threshold',
     packages: [
       {

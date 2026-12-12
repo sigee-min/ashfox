@@ -18,7 +18,7 @@ const compile = (entry: string) =>
   compileDirectoryWorkspace(
     JSON.stringify({
       format: 'ashfox-workspace',
-      version: 2,
+      version: 1,
       name: 'seq_ref',
       packages: [
         {

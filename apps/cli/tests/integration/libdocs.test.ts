@@ -359,7 +359,7 @@ const writeCatalogOverrideFixture = (temp: string) => {
   const overrideWsPath = path.join(overrideDir, '.ashfoxworkspace');
   const configuration = JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'std-override',
     packages: [
       {

@@ -674,13 +674,13 @@
       ],
       "properties": {
         "version": {
-          "const": 2
+          "const": 1
         },
         "sourceGrammar": {
           "const": "ashfox 1"
         },
         "container": {
-          "const": "ashfox-workspace:2"
+          "const": "ashfox-workspace:1"
         },
         "compatibility": {
           "const": "exact-current-contract"

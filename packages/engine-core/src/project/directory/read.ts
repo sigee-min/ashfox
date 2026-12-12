@@ -318,8 +318,8 @@ export const readDirectoryWorkspace = (source: string): DirectoryWorkspace => {
   }
   const settings = optKeys.has('settings') ? readWorkspaceSettings(record.settings) : undefined;
   const result: DirectoryWorkspace = deepFreeze({
-    format: 'ashfox-workspace',
-    version: 2,
+    format: ASHFOX_WORKSPACE_FORMAT,
+    version: ASHFOX_WORKSPACE_VERSION,
     name: record.name as string,
     packages,
     include,

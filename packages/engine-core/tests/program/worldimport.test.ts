@@ -7,7 +7,7 @@ import { WorldInputError, parseWorldSource } from '../../src/project/world';
 // Imports now name structure sources for settlement `place`; any other import still fails closed.
 const wsCfg = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'world_mod',
   packages: [
     {

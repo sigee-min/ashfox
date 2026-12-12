@@ -36,7 +36,7 @@ const mkWeather = (
 
 const mkWorldManifest = (chunks: unknown[]): AshfoxWorldManifest =>
   ({
-    schemaVersion: 2,
+    schemaVersion: 1,
     id: 'wet_life_test',
     size: 64,
     chunkSize: 32,

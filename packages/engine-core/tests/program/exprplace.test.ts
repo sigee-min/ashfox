@@ -21,7 +21,7 @@ const validator = require('gltf-validator') as {
 
 const wsCfg = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'expr-place-test',
   packages: [
     {

@@ -63,7 +63,7 @@ A clean checkout plus the pinned toolchain must rebuild everything in `build/`.
 ## Write build policy in the workspace
 
 `.ashfoxworkspace` is portable JSON. `.ashfoxworkspace.mjs` is executable Node ESM
-that exports the same version-2 workspace object as its default export. Choose
+that exports the same version-1 workspace object as its default export. Choose
 one per root. A repository containing both is rejected rather than choosing one
 silently. A source build searches upward for either form, stopping at the Git root.
 Observation commands (`check`, `render`) can pass standalone sources with `--stdin` or `--input-json`.
@@ -74,7 +74,7 @@ const items = [
 ];
 
 export default {
-  format: 'ashfox-workspace', version: 2, name: 'my-game',
+  format: 'ashfox-workspace', version: 1, name: 'my-game',
   packages: [
     {
       name: 'items', root: 'assets/sprites',

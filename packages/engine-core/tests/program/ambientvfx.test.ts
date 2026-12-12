@@ -116,7 +116,7 @@ const testAmbientModuleResolution = (): void => {
 // 2. Closed wire schema validation for WorldAmbientEmitter in worldManifest.ts.
 const testWorldManifestClosedSchema = (): void => {
   const baseManifest = (life: Record<string, unknown>) => ({
-    schemaVersion: 2,
+    schemaVersion: 1,
     id: 'wire_ambient',
     size: 64,
     chunkSize: 64,

@@ -7,7 +7,7 @@ import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 const workspaceConfig = (): string =>
   JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'audit-cal',
     packages: [
       {

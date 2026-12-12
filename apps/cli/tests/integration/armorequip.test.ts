@@ -144,7 +144,7 @@ const compileModelFixture = async (
   const filePath = `assets/models/${entryName}.ashfox`;
   const configuration = JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'armor_equip_test',
     packages: [
       {

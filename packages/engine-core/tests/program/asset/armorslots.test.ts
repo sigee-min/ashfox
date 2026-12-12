@@ -34,7 +34,7 @@ const compileWithStd = (entry: string, files: readonly { path: string; source: s
   const entryName = entryFile?.source.match(/\bmodel\s+(\S+)/u)?.[1] ?? 'armor_test';
   const cfg = JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'armor_test',
     packages: [
       {

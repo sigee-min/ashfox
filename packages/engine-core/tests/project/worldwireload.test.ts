@@ -7,7 +7,7 @@ import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
 // #300 A4: the Three.js SDK and render-core world loaders validate the canonical wire schema
 // before fetching any horizon, chunk or height bin, and reject corrupt `.height.bin` sidecars.
 const VALID = {
-  schemaVersion: 2,
+  schemaVersion: 1,
   id: 'wire_world',
   size: 128,
   chunkSize: 64,
@@ -30,7 +30,7 @@ const VALID = {
 
 type Doc = Record<string, unknown>;
 const INVALID: readonly (readonly [string, Doc, RegExp])[] = [
-  ['wrong version', { ...VALID, schemaVersion: 1 }, /schemaVersion/],
+  ['wrong version', { ...VALID, schemaVersion: 2 }, /schemaVersion/],
   ['implicit grid', { ...VALID, chunksPerAxis: undefined }, /chunksPerAxis/],
   ['missing heightBin', { ...VALID, heightBin: undefined }, /heightBin/],
   ['duplicate chunk', { ...VALID, chunks: [...VALID.chunks, ...VALID.chunks] }, /duplicates/],

@@ -11,7 +11,7 @@ import { gltfWorldFaces, minecraftWorldFaces } from '../support/bakeoracle';
 // per-face UVs; the glTF faces are the oracle.
 const wsConfig = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'face_uv',
   packages: [
     {
