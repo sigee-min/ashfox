@@ -2,7 +2,7 @@ import { ImportDepth } from './importDepth';
 import type { HookFloorFrame, HookRoomBounds, HooksDocument } from '../../hooks/contract';
 import { compileHooksForWorkspaceFile } from '../../hooks/resolve';
 import type { CompiledModel } from '../../model/compiled';
-import type { DirectoryFile } from '../../project/directory/contract';
+import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import type { AssetSourceParseResult } from '../../project/program/asset/contract';
 import { lexProgramSource } from '../../project/program/syntax/lex';
 import {
@@ -31,6 +31,7 @@ import {
 } from './structureCustom';
 
 interface StructureGraphState {
+  readonly packages: DirectoryWorkspace['packages'];
   readonly filesByPath: ReadonlyMap<string, DirectoryFile>;
   readonly entryPath: string;
   readonly units: Map<string, StructureSourceUnit>;
@@ -79,6 +80,7 @@ const visitStructureUnit = (
       throw new Error(`Unexpected model entry: ${filePath}`);
     state.customModels[qualifyCustomAssetKey(ownerPath, alias)] = compileImportedModel(
       filePath,
+      state.packages,
       state.filesByPath,
       state.modelCache,
       state.customModelPaths,
@@ -108,7 +110,10 @@ const resolveDirectoryStructureHooks = (
   for (const fl of grid.floors) floors[fl.name] = { id: fl.name, y: fl.y, height: fl.height };
   const rooms: Record<string, HookRoomBounds> = {};
   for (const r of grid.rooms) rooms[r.name] = { id: r.name, min: r.from, max: r.to };
-  const res = compileHooksForWorkspaceFile(entryPath, filesByPath, { floors, rooms });
+  const res = compileHooksForWorkspaceFile(entryPath, filesByPath, {
+    floors,
+    rooms,
+  });
   if (!res.ok) {
     throw new SourceFailureError(
       res.diagnostics.filter((d) => d.severity === 'error').map(hookSourceFailure),
@@ -148,9 +153,11 @@ interface DirectoryStructureResult {
 const createStructureGraphState = (
   filesByPath: ReadonlyMap<string, DirectoryFile>,
   entryPath: string,
+  packages: DirectoryWorkspace['packages'],
   cache?: DirectoryWorkspaceCache,
 ): StructureGraphState => ({
   filesByPath,
+  packages,
   entryPath,
   units: new Map(),
   parsedUnitCache: cache?.structureUnits ?? new Map(),
@@ -169,10 +176,11 @@ export const compileDirectoryStructure = (
   filesByPath: ReadonlyMap<string, DirectoryFile>,
   entryPath: string,
   evaluateAudit: StructureAuditEvaluator,
+  packages: DirectoryWorkspace['packages'],
   cache?: DirectoryWorkspaceCache,
 ): DirectoryStructureResult => {
   const evaluatedGrids: Map<string, EvaluatedStructureResult> | undefined = cache?.evaluatedGrids;
-  const state = createStructureGraphState(filesByPath, entryPath, cache);
+  const state = createStructureGraphState(filesByPath, entryPath, packages, cache);
   visitStructureUnit(state, entryPath);
   const rootUnit = state.units.get(entryPath)!;
   assertModularStructureEntry(entryPath, filesByPath.get(entryPath)!.source, rootUnit);
