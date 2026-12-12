@@ -1,3 +1,4 @@
+import { readLookHex } from '../../spec/lookWire';
 import { type AtmoTuningSpec, WORLD_ATMO_TUNING } from '../../spec/atmo';
 import type { WorldAtmosphereWire } from '../../spec/worldManifest';
 
@@ -86,8 +87,7 @@ function lerpNum(a: number, b: number, t: number): number {
 }
 
 function parseHexBytes(hex: string): readonly [number, number, number] {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex);
-  const n = m ? parseInt(m[1]!, 16) : 0xffffff;
+  const n = parseInt(readLookHex(hex, 'atmosphere color').slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
@@ -129,9 +129,9 @@ export function resolveWorldAtmoStage(
   const stages = Array.isArray(worldState?.timeStages) ? worldState.timeStages : [];
   const named = (name?: string) => (name ? stages.find((s) => s.stage === name) : undefined);
   const s = named(stageName) ?? named(worldState?.defaultStage) ?? named('noon') ?? stages[0];
-  const skyColor = s?.skyColor || tuning.fallbackSkyColor;
-  const horizonColor = s?.horizonColor || tuning.fallbackHorizonColor;
-  const rawFog = s?.fogColor || atmosphere?.fogColor || tuning.fallbackFogColor;
+  const skyColor = readLookHex(s?.skyColor ?? tuning.fallbackSkyColor, 'skyColor');
+  const horizonColor = s?.horizonColor ?? tuning.fallbackHorizonColor;
+  const rawFog = s?.fogColor ?? atmosphere?.fogColor ?? tuning.fallbackFogColor;
   const amb = s?.ambientRgb ?? tuning.fallbackAmbientRgb;
   const stage = s?.stage || worldState?.defaultStage || 'noon';
   const anchorLook = !worldState?.defaultStage || stage === worldState.defaultStage;
