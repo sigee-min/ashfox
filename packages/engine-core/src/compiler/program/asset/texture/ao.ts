@@ -20,6 +20,9 @@ type PatternStatement = Extract<ProgramTextureChart['statements'][number], { kin
 
 const CONTACT_PROBE_OFFSET = 0.08;
 const BENT_PROBE_OFFSET = 0.2;
+const SURFACE_COST = 6;
+
+const hasBackProbe = (owner: SceneObb): boolean => owner.planeBasis !== undefined;
 
 const distanceToObb = (
   px: number,
@@ -84,6 +87,30 @@ function* nearbyObbs(
   }
 }
 
+const collectAoNeighbors = (
+  owner: SceneObb | undefined,
+  scene: TextureSceneContext | undefined,
+  radius: number,
+  regions: readonly TextureRegion[],
+  mode: 'contact' | 'bent',
+): readonly SceneObb[] | null => {
+  const setup = sampleBudget(regions, SURFACE_COST);
+  if (setup === null) return null;
+  if (setup === 0 || owner === undefined || scene === undefined) return [];
+
+  // Reserve every possible probe before painting, even if a sample could stop early.
+  const probes = mode === 'contact' && hasBackProbe(owner) ? 2 : 1;
+  const texels = setup / SURFACE_COST;
+  const maxNeighbors = Math.floor((MAX_TEXTURE_WORK - setup) / (texels * probes));
+  const offset = mode === 'contact' ? CONTACT_PROBE_OFFSET : BENT_PROBE_OFFSET;
+  const nearby: SceneObb[] = [];
+  for (const other of nearbyObbs(owner, scene.obbs, radius, offset)) {
+    if (nearby.length === maxNeighbors) return null;
+    nearby.push(other);
+  }
+  return nearby;
+};
+
 const aoStepAt = (
   surface: Readonly<{ readonly point: Vec3; readonly normal: Vec3 }>,
   owner: SceneObb,
@@ -100,7 +127,7 @@ const aoStepAt = (
   const fx = px + nx;
   const fy = py + ny;
   const fz = pz + nz;
-  const hasBack = owner.planeBasis !== undefined;
+  const hasBack = hasBackProbe(owner);
   const bx = px - nx;
   const by = py - ny;
   const bz = pz - nz;
@@ -193,7 +220,9 @@ export const applyAoPattern = (
 ): boolean => {
   const params = readAoParams(statement, context, report);
   if (params === null) return false;
-  if (sampleBudget(regions, 6) === null) {
+  const owner = scene?.byChart.get(chartKey)?.[0];
+  const nearby = collectAoNeighbors(owner, scene, params.radius, regions, 'contact');
+  if (nearby === null) {
     report.report(
       statement.span,
       'asset.texture-budget',
@@ -201,10 +230,7 @@ export const applyAoPattern = (
     );
     return false;
   }
-  const owner = scene?.byChart.get(chartKey)?.[0];
-  if (owner === undefined || scene === undefined) return true;
-  const nearby = [...nearbyObbs(owner, scene.obbs, params.radius, CONTACT_PROBE_OFFSET)];
-  if (nearby.length === 0) return true;
+  if (owner === undefined || nearby.length === 0) return true;
   for (const region of regions)
     applyAoRegion(grid, region, owner, nearby, params.radius, params.strength);
   return true;
@@ -228,27 +254,6 @@ const bentAoAtTexel = (
   return 1 - nearest / radius;
 };
 
-const collectBentAoNeighbors = (
-  owner: SceneObb,
-  obbs: readonly SceneObb[],
-  radius: number,
-  regions: readonly TextureRegion[],
-): readonly SceneObb[] | undefined => {
-  const texels = sampleBudget(regions, 1);
-  if (texels === null || texels === 0) return undefined;
-
-  // Charge six units for surface setup and one for each possible OBB visit per texel.
-  const maxNeighbors = Math.floor(MAX_TEXTURE_WORK / texels) - 6;
-  if (maxNeighbors < 1) return undefined;
-
-  const nearby: SceneObb[] = [];
-  for (const other of nearbyObbs(owner, obbs, radius, BENT_PROBE_OFFSET)) {
-    if (nearby.length === maxNeighbors) return undefined;
-    nearby.push(other);
-  }
-  return nearby;
-};
-
 /** Compute continuous pure-CPU 3D Bent-AO values in [0, 1] for a single-owner chart when neighboring OBBs exist. */
 export const computeBentAoForChart = (
   chartKey: string,
@@ -262,8 +267,8 @@ export const computeBentAoForChart = (
   if (owners === undefined || owners.length !== 1) return undefined;
   const owner = owners[0]!;
   const radius = 1.6;
-  const nearby = collectBentAoNeighbors(owner, scene.obbs, radius, regions);
-  if (nearby === undefined || nearby.length === 0) return undefined;
+  const nearby = collectAoNeighbors(owner, scene, radius, regions, 'bent');
+  if (nearby === null || nearby.length === 0) return undefined;
   const out = new Float32Array(width * height);
   for (const region of regions) {
     for (let y = 0; y < region.height; y += 1) {
