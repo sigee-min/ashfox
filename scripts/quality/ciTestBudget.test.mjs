@@ -119,6 +119,8 @@ const inputs = {
 // Pooled files and standalone captures share the tracked profile and must
 // still fit a full standard plan with the enlarged cold reserve.
 const budgets = executionBudgets('standard');
+assert.equal(budgets.products, 153_825);
+assert.equal(budgets.block, 120_000);
 for (const [suite, key, elapsed] of [
   ['engine-core', 'packages/engine-core/tests/program/worldcivil.test.ts', 120801],
   ['engine-core', 'packages/engine-core/tests/program/worldurban.test.ts', 135899],

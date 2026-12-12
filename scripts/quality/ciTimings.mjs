@@ -19,10 +19,11 @@ const coldLimit = (seed) => {
 };
 // Add 5% for runner jitter, with at least five seconds for worker startup.
 // The planner charges the padded deadline against its single cold outlier reserve.
+const withHeadroom = (limit) => limit + Math.max(5000, Math.ceil(limit / 20));
+
 const caseLimit = (tier, seed) => {
   if (tier === 'nightly') return 900000;
-  const limit = coldLimit(seed);
-  return limit + Math.max(5000, Math.ceil(limit / 20));
+  return withHeadroom(coldLimit(seed));
 };
 
 // Execution deadlines from the tracked cold profile. Never derive a deadline from live
@@ -36,7 +37,10 @@ export const executionBudgets = (tier) => {
       cases[id] = caseLimit(tier, seed);
     }
   }
-  return { ...UNIT_BUDGET_MS, cases, delivery: 9000 };
+  // PR #1743 measured 73 s for all eight domains cold and 0.5 s for GLB validation.
+  // A cache miss makes both passes cold because pass two always bypasses the cache.
+  const products = withHeadroom(2 * 73_000 + 500);
+  return { ...UNIT_BUDGET_MS, cases, delivery: 9000, products };
 };
 
 const USAGE = [

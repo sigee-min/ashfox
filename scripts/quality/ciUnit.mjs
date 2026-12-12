@@ -30,7 +30,8 @@ if (import.meta.main) {
   const id = process.argv[2];
   if (!Object.hasOwn(commands, id) || !plan.scope.flags[id === 'oracle' ? 'products' : id])
     throw new Error('Unplanned command ' + id);
-  const ms = ['site', 'docs'].includes(id) ? plan.budgets.delivery : plan.budgets.block;
+  const { delivery, block, products } = plan.budgets;
+  const ms = { site: delivery, docs: delivery, oracle: block, products }[id];
   const started = Date.now();
   await runUnit(id, [commands[id]], ms);
   const wallMs = Date.now() - started;
