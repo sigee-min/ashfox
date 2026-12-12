@@ -136,7 +136,7 @@ const collectInvokedScriptPaths = (repoRoot) => {
     'apps/site/scripts/viewer.test.mjs',
     'packages/engine-core/package.json',
     'packages/audio-core/package.json',
-    'scripts/quality/runParallelChecks.js',
+    'scripts/quality/ciGroups.js',
     'scripts/landing/build.js',
     'scripts/docs/build.js',
   ];

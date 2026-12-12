@@ -298,6 +298,7 @@ const GLOBAL_PRODUCT_EXACT = new Set([
   'scripts/quality/oracleCacheSeed.js',
   'scripts/quality/oracleCacheSeed.test.js',
   'scripts/quality/classifyCiChanges.mjs',
+  'scripts/quality/ciGroups.js',
   'scripts/quality/runParallelChecks.js',
   'scripts/quality/taskTelemetry.js',
   'scripts/tests/unitTimings.js',

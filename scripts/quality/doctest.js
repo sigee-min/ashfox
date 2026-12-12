@@ -49,7 +49,8 @@ const extractAshfoxBlocks = (markdown, fileLabel) => {
 };
 
 const loadStdFilesFromDisk = (root = ROOT) => {
-  const stdRoot = path.join(root, 'packages/library/std');
+  const packages = path.join(root, 'packages');
+  const stdRoot = path.join(packages, 'library', 'std');
   const files = [];
   const visit = (directory) => {
     if (!fs.existsSync(directory)) return;
@@ -61,7 +62,7 @@ const loadStdFilesFromDisk = (root = ROOT) => {
       if (entry.isDirectory()) visit(full);
       else if (entry.isFile() && entry.name.endsWith('.ashfox')) {
         files.push({
-          path: path.relative(root, full).split(path.sep).join('/'),
+          path: path.relative(packages, full).split(path.sep).join('/'),
           source: fs.readFileSync(full, 'utf8'),
         });
       }

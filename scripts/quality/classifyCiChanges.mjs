@@ -1,6 +1,5 @@
-import { createRequire } from 'node:module';
-const require = createRequire(import.meta.url);
-const { GROUPS } = require('./runParallelChecks.js');
+import groups from './ciGroups.js';
+const { GROUPS } = groups;
 
 export const ALL_CI_FLAGS = Object.freeze({
   engine: true,

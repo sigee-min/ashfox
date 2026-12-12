@@ -23,7 +23,7 @@ const {
   source,
 } = require('./harness');
 const { expandWorkSteps } = require('../ciWorkflow.mjs');
-const { GROUPS } = require('../runParallelChecks');
+const { GROUPS } = require('../ciGroups');
 const rootPackage = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
 const workflow = fs.readFileSync(path.join(repoRoot, '.github/workflows/ci.yml'), 'utf8');
 

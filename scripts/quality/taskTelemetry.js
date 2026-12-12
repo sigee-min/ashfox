@@ -28,9 +28,12 @@ const formatTaskSummary = (results) => {
 };
 
 const writeTaskTelemetry = (groupName, results, env = process.env) => {
+  if (env.ASHFOX_STATIC_TIMINGS_OUT) writeTimings(groupName, results, env);
   if (env.GITHUB_STEP_SUMMARY && groupName === 'static')
     fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `${formatTaskSummary(results)}\n`, 'utf8');
-  if (!env.ASHFOX_STATIC_TIMINGS_OUT) return;
+};
+
+const writeTimings = (groupName, results, env) => {
   const tasks = sortResults(results).map(({ name, status, skipReason, durationMs = 0, code }) => ({
     name,
     status: status || (code === 0 ? 'passed' : 'failed'),

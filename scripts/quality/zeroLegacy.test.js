@@ -362,10 +362,10 @@ try {
     duplicateUtilityViolations(fixture).map((v) => `${v.file}:${v.line}:${v.name}`),
     [
       'apps/cli/src/dup.ts:1:compareText',
-      'packages/library/sdk/three/core/dupMath.ts:1:clamp01',
       'packages/engine-core/src/export/dup.ts:1:clamp01',
       'packages/engine-core/src/export/dup.ts:2:fnv1a32',
       'packages/engine-core/src/export/dup.ts:3:mulberry32',
+      'packages/library/sdk/three/core/dupMath.ts:1:clamp01',
       'scripts/quality/dupWalker.js:1:sourceFiles',
       'scripts/quality/dupWalker.js:2:escapeHtml',
     ],

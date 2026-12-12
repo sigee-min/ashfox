@@ -1,28 +1,55 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import groups from './ciGroups.js';
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import unitTimings from '../tests/unitTimings.js';
 import { classifyStaticTasks } from './classifyCiChanges.mjs';
 import parallelChecks from './runParallelChecks.js';
 
+const assertPlanFailureTelemetry = (root) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'ashfox-static-'));
+  try {
+    const output = path.join(dir, 'timings', 'static.json');
+    const result = spawnSync(process.execPath, ['scripts/quality/runParallelChecks.js', 'static'], {
+      cwd: root,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        ASHFOX_CI_PLAN: path.join(dir, 'missing-plan.json'),
+        ASHFOX_STATIC_TIMINGS_OUT: output,
+        GITHUB_STEP_SUMMARY: '',
+      },
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /ENOENT.*missing-plan\.json/);
+    assert.doesNotMatch(result.stderr, /circular dependency/);
+    assert.deepEqual(JSON.parse(readFileSync(output, 'utf8')), {
+      group: 'static',
+      totalDurationMs: 0,
+      tasks: [],
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 export const assertStaticChecks = async (root) => {
+  assertPlanFailureTelemetry(root);
   // Static, site, and docs delivery groups keep declared inputs and literal paths for deadcode.
-  const staticTasks = parallelChecks.GROUPS.static;
-  const siteTasks = parallelChecks.GROUPS.site;
-  const docsTasks = parallelChecks.GROUPS.docs;
-  parallelChecks.assertStaticTaskInputs(staticTasks);
-  parallelChecks.assertStaticTaskInputs(siteTasks);
-  parallelChecks.assertStaticTaskInputs(docsTasks);
-  const runnerSource = readFileSync(
-    path.join(root, 'scripts/quality/runParallelChecks.js'),
-    'utf8',
-  );
+  const staticTasks = groups.GROUPS.static;
+  const siteTasks = groups.GROUPS.site;
+  const docsTasks = groups.GROUPS.docs;
+  groups.assertStaticTaskInputs(staticTasks);
+  groups.assertStaticTaskInputs(siteTasks);
+  groups.assertStaticTaskInputs(docsTasks);
+  const groupSource = readFileSync(path.join(root, 'scripts/quality/ciGroups.js'), 'utf8');
   for (const task of [...staticTasks, ...siteTasks, ...docsTasks].filter((task) => !task.bin)) {
-    assert.ok(runnerSource.includes(`'${task.args[0]}'`), `${task.name} literal path for deadcode`);
+    assert.ok(groupSource.includes(`'${task.args[0]}'`), `${task.name} literal path for deadcode`);
   }
   assert.throws(
-    () => parallelChecks.assertStaticTaskInputs([...staticTasks, { name: 'orphan', inputs: {} }]),
+    () => groups.assertStaticTaskInputs([...staticTasks, { name: 'orphan', inputs: {} }]),
     /missing declared inputs: orphan/,
   );
   assert.throws(
@@ -79,6 +106,9 @@ export const assertStaticChecks = async (root) => {
     );
   }
   assert.deepEqual(pRun(['scripts/quality/deleted-file.js']), { skip: 'deleted-only-inputs' });
+  assert.deepEqual(pRun(['apps/other/scripts/release/project/deleted.js']), {
+    skip: 'deleted-only-inputs',
+  });
   assert.equal(pRun(['README.md']), null);
   assert.equal(
     pRun(['scripts/config/prettier.config.js'], true).at(-1),
@@ -125,6 +155,11 @@ export const assertStaticChecks = async (root) => {
   assert.deepEqual([badRes.status, badRes.code], ['failed', 1]);
   const [missingPrettier] = await run([prettierTask], pEnv(['README.md']));
   assert.deepEqual([missingPrettier.status, missingPrettier.code], ['failed', 1]);
+  const [rejected] = await run([okTask('rejected')], {}, async () => {
+    throw new Error('executor failed');
+  });
+  assert.equal(rejected.status, 'failed');
+  assert.match(rejected.stderr, /executor failed/);
   const [ghostRes] = await run([okTask('ghost')], {}, async () => null);
   assert.equal(ghostRes.status, 'failed');
   assert.match(ghostRes.stderr, /selected task never ran/);
