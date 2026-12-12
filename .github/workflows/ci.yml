@@ -230,6 +230,8 @@ jobs:
           ASHFOX_CI_CHANGED_FILES: ${{ needs.prepare.outputs.changed_files }}
           ASHFOX_CI_PRETTIER_ALL: ${{ needs.prepare.outputs.prettier_all }}
           ASHFOX_TSBUILDINFO_DIR: ${{ runner.temp }}/ashfox-tsbuildinfo
+          # The outer static pool already occupies the available CPUs.
+          ASHFOX_JOBS: '1'
           ASHFOX_STATIC_TIMINGS_OUT: ${{ runner.temp }}/ashfox-static-timings/static-tasks.json
         run: node scripts/quality/runParallelChecks.js static
       - if: ${{ !cancelled() }}
@@ -336,7 +338,9 @@ jobs:
           ORACLE_PACKS_KEY: ${{ steps.oracle-packs.outputs.cache-primary-key }}
         run: |
           node -e 'const ks = ["MODELS","SPRITES","VFX","SOUNDS","STRUCTURES","WORLDS","PACKS"].map(d => process.env["ORACLE_" + d + "_KEY"]); console.log("keys=" + JSON.stringify(ks));' >> "$GITHUB_OUTPUT"
-      - run: node scripts/quality/ciCpuMeter.mjs start
+      - run: &start-meter-with-pool |
+          node scripts/quality/ciCpuMeter.mjs start
+          node -p "'ASHFOX_JOBS=' + require('node:os').availableParallelism()" >> "$GITHUB_ENV"
       - name: Test product oracle, check determinism, then validate every GLB
         env:
           ASHFOX_CI_EVENT: ${{ github.event_name }}
@@ -442,7 +446,7 @@ jobs:
         if: env.TEST_PLANNED == 'true'
         run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
       - if: env.PLANNED == 'true'
-        run: node scripts/quality/ciCpuMeter.mjs start
+        run: *start-meter-with-pool
       - name: Run tests (${{ matrix.shard }}) units
         if: env.TEST_PLANNED == 'true'
         run: |
@@ -470,7 +474,11 @@ jobs:
         run: |
           node scripts/quality/ciTimings.mjs merge "$RUNNER_TEMP/ashfox-timings" \
             --base config/ci-test-timings.json --out "$RUNNER_TEMP/ashfox-telemetry/telemetry.json"
-          node scripts/quality/ciTimings.mjs report "$RUNNER_TEMP/ashfox-timings" >> "$GITHUB_STEP_SUMMARY"
+      - name: Report predicted and observed test load
+        if: env.TEST_PLANNED == 'true'
+        run: |
+          node scripts/quality/ciTimings.mjs report "$RUNNER_TEMP/ashfox-timings" \
+            --plan ci-plan/test-plan.json >> "$GITHUB_STEP_SUMMARY"
       - name: Upload shard telemetry
         if: env.CI_ON_MAIN_PUSH == 'true'
         uses: actions/upload-artifact@v7.0.1
@@ -564,6 +572,7 @@ jobs:
           ASHFOX_CLI_PREBUILT: '1'
           ASHFOX_USE_PREBUILT_LANDING: ${{ steps.landing-cache.outputs.cache-hit == 'true' && '1' || '0' }}
           ASHFOX_USE_PREBUILT_DOCS: '1'
+          ASHFOX_JOBS: '1'
           ASHFOX_DOCS_DELIVERY_HIT: ${{ steps.docs-delivery-cache.outputs.cache-hit }}
         run: node scripts/quality/runParallelChecks.js site
       - name: Run docs delivery test
@@ -571,7 +580,6 @@ jobs:
         env:
           ASHFOX_CLI_PREBUILT: '1'
           ASHFOX_DOCS_DELIVERY_HIT: ${{ steps.docs-delivery-cache.outputs.cache-hit }}
-          ASHFOX_JOBS: auto
         run: node scripts/quality/runParallelChecks.js docs
       - if: ${{ !cancelled() && env.PLANNED == 'true' }}
         run: node scripts/quality/ciCpuMeter.mjs report "tests (${{ matrix.shard }})"
@@ -762,11 +770,25 @@ jobs:
           import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
           import path from 'node:path';
           const root = process.env.RUNNER_TEMP;
+          import { isDeepStrictEqual } from 'node:util';
           const dir = path.join(root, 'telemetry');
           const out = path.join(root, 'ashfox-ci-timings');
           const read = file => JSON.parse(readFileSync(file, 'utf8'));
           const base = read(path.join(out, 'ci-test-timings.json'));
           const combined = structuredClone(base);
+          const mergeDelta = (target, previous, delta) => {
+            for (const [suite, units] of Object.entries(delta)) {
+              target[suite] ??= {};
+              for (const [unit, value] of Object.entries(units)) {
+                const before = previous[suite]?.[unit];
+                if (isDeepStrictEqual(value, before)) continue;
+                if (!isDeepStrictEqual(target[suite][unit], before)) {
+                  throw new Error('Overlapping shard telemetry: ' + unit);
+                }
+                target[suite][unit] = value;
+              }
+            }
+          };
           const newest = new Map();
           for (const name of readdirSync(dir)) {
             const match = /^telemetry-tests-(\d+)-a(\d+)$/.exec(name);
@@ -783,15 +805,14 @@ jobs:
           for (let shard = 1; shard <= count; shard++) {
             const partial = read(path.join(dir, newest.get(String(shard)).name, 'telemetry.json'));
             if (partial.version !== base.version) throw new Error('Invalid telemetry version');
-            for (const [suite, units] of Object.entries(partial.suites)) {
-              combined.suites[suite] ??= {};
-              for (const [unit, ms] of Object.entries(units)) {
-                if (ms === base.suites[suite]?.[unit]) continue;
-                if (combined.suites[suite][unit] !== base.suites[suite]?.[unit]) {
-                  throw new Error('Overlapping shard telemetry: ' + unit);
-                }
-                combined.suites[suite][unit] = ms;
-              }
+            if (partial.profile !== base.profile) throw new Error('Incomparable timing profile');
+            // A new observation can leave the percentile unchanged.
+            if (!isDeepStrictEqual(Object.keys(base).sort(), Object.keys(partial).sort())) {
+              throw new Error('Unexpected telemetry fields');
+            }
+            const { version, profile, ...tables } = partial;
+            for (const [field, delta] of Object.entries(tables)) {
+              mergeDelta(combined[field], base[field], delta);
             }
           }
           for (const [suite, units] of Object.entries(combined.suites)) {
