@@ -41,21 +41,7 @@ jobs:
       test_2_run: ${{ steps.plan.outputs.test_2_run }}
       test_3_run: ${{ steps.plan.outputs.test_3_run }}
       quality_skippable: ${{ steps.plan.outputs.quality_skippable }}
-      runtime_trace: >-
-        ${{
-          github.event_name == 'pull_request' && (
-            contains(steps.detect.outputs.changed_files, 'scripts/quality/ciTestClosure.mjs') ||
-            contains(steps.detect.outputs.changed_files, 'scripts/quality/ciRuntimeReads.mjs') ||
-            contains(steps.detect.outputs.changed_files, 'scripts/quality/ciReadSyntax.mjs') ||
-            contains(steps.detect.outputs.changed_files, 'scripts/quality/ciReadImmutable.mjs') ||
-            contains(steps.detect.outputs.changed_files, 'scripts/quality/ciRuntimeTrace') ||
-            contains(steps.detect.outputs.changed_files, 'scripts/quality/ciShardPlan.mjs') ||
-            contains(steps.detect.outputs.changed_files, 'scripts/quality/moduleGraph.js') ||
-            contains(steps.detect.outputs.changed_files, 'scripts/quality/moduleSyntax.js') ||
-            contains(steps.detect.outputs.changed_files, 'scripts/quality/runtimetrace.test.mjs') ||
-            contains(steps.detect.outputs.changed_files, '.github/workflows/ci.yml')
-          )
-        }}
+      runtime_trace: ${{ steps.trace.outputs.enabled }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -76,6 +62,25 @@ jobs:
             --event "${{ github.event_name }}" \
             --base "${{ github.event.pull_request.base.sha }}" \
             --github-output "$GITHUB_OUTPUT"
+      - id: trace
+        env:
+          TRACE: >-
+            ${{
+              github.event_name == 'pull_request' && (
+                contains(steps.detect.outputs.changed_files, 'scripts/quality/ciTestClosure.mjs') ||
+                contains(steps.detect.outputs.changed_files, 'scripts/quality/ciRuntimeReads.mjs') ||
+                contains(steps.detect.outputs.changed_files, 'scripts/quality/ciReadSyntax.mjs') ||
+                contains(steps.detect.outputs.changed_files, 'scripts/quality/ciReadImmutable.mjs') ||
+                contains(steps.detect.outputs.changed_files, 'scripts/quality/ciRuntimeTrace') ||
+                contains(steps.detect.outputs.changed_files, 'scripts/quality/ciTestJob.mjs') ||
+                contains(steps.detect.outputs.changed_files, 'scripts/quality/ciShardPlan.mjs') ||
+                contains(steps.detect.outputs.changed_files, 'scripts/quality/moduleGraph.js') ||
+                contains(steps.detect.outputs.changed_files, 'scripts/quality/moduleSyntax.js') ||
+                contains(steps.detect.outputs.changed_files, 'scripts/quality/runtimetrace.test.mjs') ||
+                contains(steps.detect.outputs.changed_files, '.github/workflows/ci.yml')
+              )
+            }}
+        run: echo "enabled=$TRACE" >> "$GITHUB_OUTPUT"
       - run: node scripts/quality/ciCpuMeter.mjs start
       # Overlay the newest main telemetry without overwriting tracked seeds.
       - name: Restore timing telemetry
@@ -89,6 +94,7 @@ jobs:
         id: plan
         shell: bash
         env:
+          ASHFOX_CI_TRACE_ENGINE: ${{ steps.trace.outputs.enabled }}
           ASHFOX_CI_CHANGED_FILES: ${{ steps.detect.outputs.static_tasks == 'all' && 'null' || steps.detect.outputs.changed_files }}
           ASHFOX_CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -159,7 +165,7 @@ jobs:
   tests:
     needs: prepare
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ needs.prepare.outputs.runtime_trace == 'true' && 60 || 40 }}
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -206,6 +212,9 @@ jobs:
           node scripts/quality/ciCpuMeter.mjs start
           node -p "'ASHFOX_JOBS=' + require('node:os').availableParallelism()" >> "$GITHUB_ENV"
       - name: Run tests (${{ matrix.shard }}) units
+        id: units
+        env:
+          ASHFOX_TRACE_PR_HEAD: ${{ needs.prepare.outputs.runtime_trace == 'true' && github.event.pull_request.head.sha || '' }}
         if: env.TEST_PLANNED == 'true'
         run: |
           node scripts/quality/ciTestJob.mjs --plan ci-plan/test-plan.json \
@@ -252,35 +261,11 @@ jobs:
       - if: ${{ !cancelled() && env.PLANNED == 'true' }}
         run: node scripts/quality/ciCpuMeter.mjs report "tests (${{ matrix.shard }})"
 
-      # Trace a disjoint engine slice at the PR head, independent of the merge-ref test plan.
-      - name: Check out the PR head for runtime tracing
-        id: trace-head
-        if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.runtime_trace == 'true' }}
-        uses: actions/checkout@v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          path: trace-head
-          persist-credentials: false
-      - uses: actions/setup-node@v7.0.0
-        id: trace-node
-        if: ${{ !cancelled() && steps.trace-head.outcome == 'success' }}
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          package-manager-cache: false
-      - name: Trace and validate the PR-head engine slice
-        id: runtime-trace
-        if: ${{ !cancelled() && steps.trace-node.outcome == 'success' }}
-        timeout-minutes: 15
-        working-directory: trace-head
-        run: |
-          npm ci --prefer-offline --no-audit --no-fund
-          node scripts/quality/ciRuntimeTrace.mjs --shard "${{ matrix.shard }}/${{ needs.prepare.outputs.test_count }}" \
-            --out-dir "$RUNNER_TEMP/ashfox-runtime-trace"
       - name: Upload runtime trace and per-file validation for the slice
-        if: ${{ !cancelled() && (steps.runtime-trace.outcome == 'success' || steps.runtime-trace.outcome == 'failure') }}
+        if: ${{ !cancelled() && needs.prepare.outputs.runtime_trace == 'true' && (steps.units.outcome == 'success' || steps.units.outcome == 'failure') }}
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: ci-runtime-trace-part-${{ github.event.pull_request.head.sha }}-${{ matrix.shard }}
+          name: ci-runtime-trace-part-${{ github.sha }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/ashfox-runtime-trace/*.json
           overwrite: true
           if-no-files-found: error
@@ -308,8 +293,8 @@ jobs:
         if: ${{ !cancelled() && needs.tests.result == 'success' && needs.prepare.outputs.runtime_trace == 'true' }}
         uses: actions/upload-artifact/merge@v7.0.1
         with:
-          name: ci-runtime-trace-full-${{ github.event.pull_request.head.sha }}-a${{ github.run_attempt }}
-          pattern: ci-runtime-trace-part-${{ github.event.pull_request.head.sha }}-*
+          name: ci-runtime-trace-full-${{ github.sha }}-a${{ github.run_attempt }}
+          pattern: ci-runtime-trace-part-${{ github.sha }}-*
           separate-directories: true
           retention-days: 14
       - name: Aggregate quality jobs and every test shard

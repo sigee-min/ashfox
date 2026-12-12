@@ -20,7 +20,7 @@ import {
   prepareTraceEnvironment,
   validateRuntimeTrace,
 } from './ciRuntimeTrace.mjs';
-import { assertExactPartition, CI_PLAN } from './ciShardPlan.mjs';
+import { assertExactPartition, CI_PLAN, planAffectedJobs } from './ciShardPlan.mjs';
 import { scanRuntimeReads } from './ciRuntimeReads.mjs';
 import { buildTestClosureIndex, selectTestUnits } from './ciTestClosure.mjs';
 import { assertWorkflowGuards, jobBlocks } from './ciWorkflow.mjs';
@@ -86,21 +86,20 @@ const testWorkflow = () => {
   const jobs = new Map(jobBlocks(workflow).map(({ id, text }) => [id, text]));
   assert.equal(jobs.has('static'), false);
   const tests = jobs.get('tests');
-  assert.match(tests, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
-  assert.match(tests, /needs\.prepare\.outputs\.runtime_trace == 'true'/);
-  assert.match(tests, /timeout-minutes: 15/);
-  assert.match(tests, /working-directory: trace-head/);
+  assert.equal(tests.match(/uses: actions\/checkout@/g)?.length, 1);
+  assert.doesNotMatch(tests, /trace-head|npm ci|ciRuntimeTrace\.mjs --shard/);
+  assert.match(jobs.get('prepare'), /ASHFOX_CI_TRACE_ENGINE: .*steps\.trace\.outputs\.enabled/);
   assert.match(
     tests,
-    /ciRuntimeTrace\.mjs --shard "\$\{\{ matrix\.shard \}\}\/\$\{\{ needs\.prepare\.outputs\.test_count \}\}"/,
+    /ASHFOX_TRACE_PR_HEAD: .*runtime_trace == 'true'.*github\.event\.pull_request\.head\.sha/,
   );
-  assert.match(tests, /steps\.runtime-trace\.outcome == 'failure'/);
-  assert.match(tests, /name: ci-runtime-trace-part-.*matrix\.shard/);
+  assert.match(tests, /steps\.units\.outcome == 'failure'/);
+  assert.match(tests, /name: ci-runtime-trace-part-.*github\.sha.*matrix\.shard/);
   assert.match(tests, /overwrite: true\n +if-no-files-found: error/);
   const quality = jobs.get('quality');
   assert.match(quality, /needs\.tests\.result == 'success'/);
-  assert.match(quality, /name: ci-runtime-trace-full-.*github\.run_attempt/);
-  assert.match(quality, /pattern: ci-runtime-trace-part-.*-\*/);
+  assert.match(quality, /name: ci-runtime-trace-full-.*github\.sha.*github\.run_attempt/);
+  assert.match(quality, /pattern: ci-runtime-trace-part-.*github\.sha.*-\*/);
   assert.match(quality, /separate-directories: true/);
 };
 
@@ -291,6 +290,79 @@ const testEffectAndReadValidation = () => {
   assert.equal(validate({ ...record, namespaceReads: [leaf] }).ok, true);
 };
 
+const testTracePlanning = () => {
+  const units = [
+    { kind: 'engine', id: math, cost: 1, exclusive: false },
+    { kind: 'cli', id: 'apps/cli/tests/integration/example.test.ts', cost: 1, exclusive: false },
+  ];
+  const { jobs } = planAffectedJobs(
+    units,
+    { engine: false, cli: false },
+    new Set(),
+    ['README.md'],
+    {},
+    undefined,
+    CI_PLAN,
+    true,
+  );
+  assert.deepEqual(
+    jobs.flatMap((job) => job.engine),
+    [math],
+  );
+  assert.deepEqual(
+    jobs.flatMap((job) => job.cli),
+    [],
+  );
+};
+
+const testPlannedTrace = () => {
+  const rest = listEngineUnits().filter((file) => file !== math);
+  const jobs = [[math], rest.slice(0, 1), rest.slice(1)].map((engine) => ({
+    engine,
+    cli: [],
+    capture: [],
+  }));
+  const plan = path.join(scratch, 'plan.json');
+  writeFileSync(plan, JSON.stringify({ jobs }));
+  const mergeSha = execFileSync('git', ['rev-parse', 'HEAD'], {
+    cwd: root,
+    encoding: 'utf8',
+  }).trim();
+  const prHeadSha = 'a'.repeat(40);
+  const output = execFileSync(
+    process.execPath,
+    [
+      'scripts/quality/ciTestJob.mjs',
+      '--plan',
+      plan,
+      '--job',
+      '1',
+      '--timings-dir',
+      path.join(scratch, 'timings'),
+    ],
+    {
+      cwd: root,
+      encoding: 'utf8',
+      env: { ...process.env, GITHUB_SHA: mergeSha, ASHFOX_TRACE_PR_HEAD: prHeadSha },
+    },
+  );
+  assert.equal(output.match(/engine-core tests ok/g)?.length, 1);
+  const dir = path.join(scratch, 'ashfox-runtime-trace');
+  const traceFile = path.join(dir, 'runtime-trace.json');
+  const trace = JSON.parse(readFileSync(traceFile, 'utf8'));
+  const validation = JSON.parse(
+    readFileSync(path.join(dir, 'runtime-trace-validation.json'), 'utf8'),
+  );
+  for (const record of [trace, validation]) {
+    assert.equal(record.mergeSha, mergeSha);
+    assert.equal(record.prHeadSha, prHeadSha);
+    assert.equal(record.shard, '1/3');
+  }
+  assert.deepEqual(Object.keys(trace.units), [math]);
+  assert.equal(validation.ok, true);
+  assert.match(run('--validate-only', traceFile), /units=1\/1 .*ok=true/);
+};
+
 const testNativeTraceEnvironment = () => {
   const fixtureRoot = path.join(scratch, 'native-env');
   const write = fixtureWriter(fixtureRoot);
@@ -331,6 +403,8 @@ try {
   testShardValidation();
   testEffectAndReadValidation();
   testNativeTraceEnvironment();
+  testTracePlanning();
+  testPlannedTrace();
   const namespace = runPreloadFixture('namespace', 'Object.keys(require(target));');
   assert.deepEqual(namespace.namespaceReads, [descendantModule]);
   assert.ok(namespace.loaded.includes(descendantModule));

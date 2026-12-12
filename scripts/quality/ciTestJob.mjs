@@ -1,3 +1,4 @@
+import { startJobTrace } from './ciRuntimeTrace.mjs';
 import { readPoolSubjects } from './ciShardPlan.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -59,7 +60,12 @@ const runPhase = ({ slot, args, env }) =>
     child.on('close', (code, signal) => {
       console.log('::endgroup::');
       const seconds = ((Date.now() - started) / 1000).toFixed(1);
-      resolve({ slot, ok: code === 0, detail: `exit ${code ?? signal} after ${seconds} s` });
+      resolve({
+        slot,
+        exitCode: code,
+        ok: code === 0,
+        detail: `exit ${code ?? signal} after ${seconds} s`,
+      });
     });
   });
 
@@ -133,10 +139,21 @@ const main = async () => {
   for (const phase of phases) {
     if (phase.files) writeFileSync(phase.env.ASHFOX_TEST_FILES, JSON.stringify(phase.files));
   }
+  const prHeadSha = process.env.ASHFOX_TRACE_PR_HEAD;
+  const finishTrace =
+    prHeadSha &&
+    startJobTrace(
+      plan.jobs,
+      options.job,
+      phases,
+      path.join(path.dirname(listDir), 'ashfox-runtime-trace'),
+      prHeadSha,
+    );
   const results = await runPhases(phases, options.job);
   for (const result of results) {
     console.log(`${result.ok ? 'ok  ' : 'FAIL'} ${result.slot} (${result.detail})`);
   }
+  if (finishTrace) finishTrace(results);
   if (results.some((result) => !result.ok)) process.exitCode = 1;
 };
 
