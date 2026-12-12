@@ -256,26 +256,18 @@ export const buildCombatOps = (
   });
 };
 
-// Plain fractions need ratio context. Comparisons, products and remainders
-// infer their own result types, as do explicitly unit-tagged literals.
-const cueExpectation = (expr: ProgramExpr): 'ratio' | undefined => {
-  switch (expr.kind) {
-    case 'number':
-      return expr.unit === 'plain' ? 'ratio' : undefined;
-    case 'binary':
-      return expr.operator === '+' || expr.operator === '-' || expr.operator === '/'
-        ? 'ratio'
-        : undefined;
-    case 'unary':
-    case 'call':
-    case 'member':
-      return 'ratio';
-    default:
-      return undefined;
-  }
-};
-
 type CueScalar = NonNullable<CueEvent['payload']>[string];
+
+const compileCueExpression = (expr: ProgramExpr) => {
+  const environment = new Map();
+  const inferred = compileAssetExpression(expr, environment);
+  // Plain fractions need a concrete scalar type before evaluation. Division
+  // can require that context during compilation, even inside a larger sum.
+  const needsContext = inferred.ok
+    ? inferred.value.type === 'plain'
+    : inferred.diagnostics.every(({ code }) => code === 'asset.value.invalid-type');
+  return needsContext ? compileAssetExpression(expr, environment, 'ratio') : inferred;
+};
 
 const evalCueProp = (
   context: AssemblyContext,
@@ -284,7 +276,7 @@ const evalCueProp = (
 ): CueScalar | null => {
   // Bare identifiers are authored labels, not variable references.
   if (expr.kind === 'name') return expr.value;
-  const typed = compileAssetExpression(expr, new Map(), cueExpectation(expr));
+  const typed = compileCueExpression(expr);
   const result = typed.ok ? evaluateAssetExpression(typed.value, new Map()) : typed;
   if (!result.ok) {
     for (const { code, message } of result.diagnostics) {

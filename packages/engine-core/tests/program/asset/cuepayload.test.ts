@@ -31,7 +31,7 @@ for (const [expression, code] of [
   ['1 / 0', 'asset.value.division-by-zero'],
   ['[1u, 2u, 3u]', 'asset.invalid-property'],
   ['missing + 2', 'asset.value.unknown-name'],
-  ['true + 1', 'asset.value.type-mismatch'],
+  ['true + 1', 'asset.value.invalid-operator'],
 ] as const) {
   const { source, result } = compileCue(`valid = 42; broken = ${expression};`);
   assert.ok(!result.ok, expression);
@@ -42,7 +42,10 @@ for (const [expression, code] of [
 }
 
 const { result } = compileCue(`
-  literal = 0.5; fraction = 1 / 2; amount = 2 * 3; zero = 0;
+  literal = 0.5; fraction = 1 / 2; product = 2 * 3; zero = 0;
+  amount = 2 * 3 + 1; distance = 1u + 2u;
+  nested = 1 / 2 + 1 / 2; negative = -(1 / 2); half = 6u / 2;
+  scaled = 0.5 + 1;
   enabled = false; matches = 2 > 1; tag = impact; label = "heavy";
   tint = #123456; sound_label = "field";
 `);
@@ -52,7 +55,13 @@ assert.equal(clip.cues?.length, 1);
 assert.deepEqual(clip.cues[0]!.payload, {
   literal: 0.5,
   fraction: 0.5,
-  amount: 6,
+  product: 6,
+  amount: 7,
+  distance: 3,
+  nested: 1,
+  negative: -0.5,
+  half: 3,
+  scaled: 1.5,
   zero: 0,
   enabled: false,
   matches: true,
