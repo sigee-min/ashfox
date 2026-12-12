@@ -14,8 +14,8 @@ import { mockRenderer } from '../../../../packages/engine-core/tests/support/csm
 import { atmosphereFromLook } from '../../../../packages/library/sdk/spec/lookAtmosphere';
 import { getActiveWorldPostLook } from '../../../../packages/library/sdk/three/core/worldAtmo';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
-import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
-import { parseRenderArgs } from '../../src/observe/cli';
+import { DEFAULT_VIEW, readRenderControls } from '@ashfox/render-core/observation/contract';
+import { runMediaCommand } from '../../src/observe/cli';
 import { resolveValidatedPreviewView } from '../../src/observe/viewValidation';
 import { captureStudio, presetLook } from '../../src/observe/studioLook';
 
@@ -47,14 +47,7 @@ assert.equal(captureStudio({ ...DEFAULT_VIEW, sheet: 'exterior' }, night).look, 
 assert.equal(captureStudio(DEFAULT_VIEW, noon).quality, 'high');
 for (const kind of ['model', 'structure', 'vfx', 'world'] as const) {
   for (const look of studioPresets) {
-    const { controls } = parseRenderArgs([
-      'render',
-      'test.ashfox',
-      '--look',
-      look,
-      '--quality',
-      'balanced',
-    ]);
+    const controls = readRenderControls({ look, quality: 'balanced' });
     const preview = { name: 'sample', look, quality: 'balanced' } as const;
     const declared = resolveValidatedPreviewView(
       kind,
@@ -74,15 +67,6 @@ for (const kind of ['model', 'structure', 'vfx', 'world'] as const) {
     assert.equal(studio.look.preset, look);
     assert.equal(studio.quality, 'balanced');
   }
-}
-for (const flag of ['--look', '--quality']) {
-  for (const bad of ['constructor', 'unknown', '', 'day'])
-    assert.throws(() => parseRenderArgs(['render', 'test.ashfox', flag, bad]), /Invalid/);
-  assert.throws(() => parseRenderArgs(['render', 'test.ashfox', flag]), /Missing/);
-  assert.throws(
-    () => parseRenderArgs(['render', 'test.ashfox', flag, 'x', flag, 'y']),
-    /Duplicate/,
-  );
 }
 assert.throws(
   () =>
@@ -187,7 +171,29 @@ assert.match(
   'devViewer mountModelContent preserves part nodes for per-part userData.nodeId inspection',
 );
 
+async function checkRenderArguments(): Promise<void> {
+  const render = (...args: string[]) =>
+    runMediaCommand(
+      ['render', 'test.ashfox', ...args],
+      process.execPath,
+      new AbortController().signal,
+    );
+  for (const flag of ['--look', '--quality']) {
+    for (const bad of ['constructor', 'unknown', '', 'day'])
+      await assert.rejects(render(flag, bad), /Invalid/);
+    await assert.rejects(render(flag), /Missing/);
+    await assert.rejects(render(flag, 'x', flag, 'y'), /Duplicate/);
+  }
+  // Valid controls reach output validation before any source or browser is opened.
+  for (const look of studioPresets)
+    await assert.rejects(
+      render('--look', look, '--quality', 'balanced', '--view', 'a', '--view', 'b'),
+      /Multiple --view values require --output/,
+    );
+}
+
 const runPartNodeCheck = async (): Promise<void> => {
+  await checkRenderArguments();
   const doc = exportProject().document;
   for (const look of [noon, evening, night]) {
     const model = await loadModelGlbScene(doc, { glbMeta: { look } });

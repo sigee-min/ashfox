@@ -261,7 +261,7 @@ const writeMedia = async (media: Media, output: string | undefined, signal: Abor
     );
 };
 
-export const parseRenderArgs = (args: readonly string[]) => {
+const parseRenderArgs = (args: readonly string[]) => {
   const { look, quality, ...parsed } = parseArgs(args, 'render');
   try {
     return { ...parsed, controls: readRenderControls({ look, quality }) };

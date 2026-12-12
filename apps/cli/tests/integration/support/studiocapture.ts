@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { parseRenderArgs } from '../../../src/observe/cli';
+import { readRenderControls } from '@ashfox/render-core/observation/contract';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -23,9 +23,7 @@ async function studioFrame(
   preset?: (typeof studioPresets)[number],
 ) {
   const asset = prepare(sealObservation(fixture), { previewViews: [view] });
-  const controls = preset
-    ? parseRenderArgs(['render', fixture.name, '--look', preset, '--quality', 'high']).controls
-    : undefined;
+  const controls = preset ? readRenderControls({ look: preset, quality: 'high' }) : undefined;
   const media = await renderMedia(asset, view, browser, new AbortController().signal, controls);
   const image = decodePngBytesRgba(media.bytes);
   assert.ok(image);

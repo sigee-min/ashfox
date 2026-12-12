@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { parseRenderArgs } from '../../src/observe/cli';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,7 +7,7 @@ import { waitForMeshoptEncoder } from '@ashfox/engine-core';
 import { LOOK_QUALITY_TIERS } from '@ashfox/engine-core/exports/worldSdk';
 import { build, type BuildOptions } from 'esbuild';
 import { validateSinglePreview } from '../../../../packages/engine-core/src/project/directory/previewDecl';
-import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
+import { DEFAULT_VIEW, readRenderControls } from '@ashfox/render-core/observation/contract';
 import { assertWorldWeatherOptions } from '../../src/observe/weather';
 import { ChromeRenderer } from '../../src/observe/chrome';
 import { renderMedia } from '../../src/observe/operations';
@@ -135,14 +134,7 @@ async function verifyShots(file: string, browser: ChromeRenderer): Promise<void>
   assert.equal(new Set(asset.worldView.bundles.values()).size, 1);
   const signal = new AbortController().signal;
   const frames: string[] = [];
-  const { controls } = parseRenderArgs([
-    'render',
-    file,
-    '--look',
-    'golden_hour',
-    '--quality',
-    'high',
-  ]);
+  const controls = readRenderControls({ look: 'golden_hour', quality: 'high' });
   for (const [i, name] of views.entries()) {
     const quality = i === 1 ? 'balanced' : 'high';
     const spec = LOOK_QUALITY_TIERS[quality];
