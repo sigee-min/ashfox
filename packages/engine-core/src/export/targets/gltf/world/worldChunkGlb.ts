@@ -152,7 +152,6 @@ export const buildChunkLods = (
   originZ: number,
   settings: AshfoxSettingsOverride | undefined,
   lightBake: boolean,
-  { includeSkirts = true } = {},
 ) => {
   const hf = product.heightfield;
   const [blocks, steps] = [chunkLodBlockSizes(hf), chunkLodSteps(hf)];
@@ -167,11 +166,9 @@ export const buildChunkLods = (
     coarsePipeline(product, cells(1), steps[1]!, downsample(1)),
     coarsePipeline(product, cells(2), steps[2]!, downsample(2)),
   ];
-  const neighbours = includeSkirts
-    ? skirtNeighbours(product, originX, originZ, (x, z) =>
-        pipelines.map((pipeline) => preparedRegion(product, pipeline, x, z).vol),
-      )
-    : undefined;
+  const neighbours = skirtNeighbours(product, originX, originZ, (x, z) =>
+    pipelines.map((pipeline) => preparedRegion(product, pipeline, x, z).vol),
+  );
   const lod0 = buildVoxelRegionMesh(product, originX, originZ, hf.chunkSize, steps[0], {
     settings,
     lightBake,

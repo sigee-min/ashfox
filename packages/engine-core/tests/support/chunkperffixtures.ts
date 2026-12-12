@@ -73,16 +73,15 @@ const parallelValley = (): WorldProduct => {
 };
 
 const groups = {
-  openworld: [
-    showcase('aethelgard_openworld'),
+  openworld: [showcase('aethelgard_openworld')],
+  metro: [
     inline('eldermere', 'eldermere', PLAYABLE_WORLD),
     showcase('metro_crossing'),
     showcase('cbd_towers'),
   ],
   city: [showcase('cbd_boulevard')],
-  basin: [
-    showcase('frostspire_basin'),
-    inline('frostspire_basin', 'frostspire', FROSTSPIRE_WORLD),
+  basin: [showcase('frostspire_basin'), inline('frostspire_basin', 'frostspire', FROSTSPIRE_WORLD)],
+  thornhold: [
     showcase('thornhold_basin'),
     inline('sub_corridor', 'sub_corridor', THROUGH_WORLD),
     fixture('parallel_vale', parallelValley),
@@ -97,6 +96,8 @@ const groups = {
       ALIAS_SIZES,
       ALIAS_ROLES,
     ),
+  ],
+  plans: [
     ...VILLAGE_PLANS.map(([plan, center]) =>
       inline('village_probe', plan, villagePlanSource(plan, center), VILLAGE_SIZES),
     ),
@@ -106,35 +107,78 @@ const groups = {
 
 type Group = keyof typeof groups;
 
-const exportedCounts = (lods: ReturnType<typeof buildChunkLods>) => {
+type Region = ReturnType<typeof buildChunkLods>['lod0'];
+
+const exportedCounts = (region: Region, tier: 0 | 1 | 2) => {
   let indices = 0,
     positions = 0;
-  const tiers = [lods.lod0, lods.lod1, lods.lod2] as const;
-  for (const tier of [0, 1, 2] as const) {
-    const writer = new GltfBinaryWriter();
-    const meshes: GltfMesh[] = [];
-    const region = tiers[tier];
-    // Write only terrain, using the same attribute selection and welding as chunk export.
-    const mesh = pushChunkLodMesh(
-      writer,
-      meshes,
-      'terrain',
-      tier,
-      region,
-      -1,
-      hasValidUv1(region.terrain),
-      [],
-      new Map(),
-      -1,
-      -1,
-      undefined,
-    );
-    for (const primitive of meshes[mesh.terrain]!.primitives) {
-      indices += writer.state.accessors[primitive.indices!]!.count;
-      positions += writer.state.accessors[primitive.attributes.POSITION!]!.count;
-    }
+  // Vertex cache ordering cannot change accessor counts. Keep the export weld.
+  const writer = new GltfBinaryWriter({ deferVertexCache: true });
+  const meshes: GltfMesh[] = [];
+
+  // Write only terrain, using the same attribute selection and welding as chunk export.
+  const mesh = pushChunkLodMesh(
+    writer,
+    meshes,
+    'terrain',
+    tier,
+    region,
+    -1,
+    hasValidUv1(region.terrain),
+    [],
+    new Map(),
+    -1,
+    -1,
+    undefined,
+  );
+  for (const primitive of meshes[mesh.terrain]!.primitives) {
+    indices += writer.state.accessors[primitive.indices!]!.count;
+    positions += writer.state.accessors[primitive.attributes.POSITION!]!.count;
   }
   return { indices, positions };
+};
+
+// Skirts follow greedy faces and precede fine details. Remove their contiguous
+// quads from the consumed fixture and rebase any later detail indices.
+const removeSkirts = ({ terrain, skirts }: Region): boolean => {
+  if (!skirts?.count) return false;
+  const { first, count } = skirts;
+  const vertices = terrain.positions.length / 3;
+  for (const stream of [
+    terrain.positions,
+    terrain.normals,
+    terrain.uvs,
+    terrain.uv1,
+    terrain.skyAccess,
+    terrain.skyExposure,
+    terrain.lightBake,
+  ]) {
+    if (!stream?.length) continue;
+    const stride = stream.length / vertices;
+    if (!Number.isInteger(stride)) throw new Error('Incomplete terrain vertex stream');
+    stream.splice(first * stride, count * stride);
+  }
+  const offset = (first / 4) * 6;
+  terrain.indices.splice(offset, (count / 4) * 6);
+  for (let i = offset; i < terrain.indices.length; i++)
+    terrain.indices[i] = terrain.indices[i]! - count;
+  return true;
+};
+
+const growthCounts = (lods: ReturnType<typeof buildChunkLods>) => {
+  const before = { indices: 0, positions: 0 },
+    after = { indices: 0, positions: 0 };
+  const regions = [lods.lod0, lods.lod1, lods.lod2] as const;
+  for (const tier of [0, 1, 2] as const) {
+    const region = regions[tier];
+    const full = exportedCounts(region, tier);
+    const base = removeSkirts(region) ? exportedCounts(region, tier) : full;
+    before.indices += base.indices;
+    before.positions += base.positions;
+    after.indices += full.indices;
+    after.positions += full.positions;
+  }
+  return { before, after };
 };
 
 const buildChunkEvidence = (product: WorldProduct, cx: number, cz: number) => {
@@ -142,9 +186,8 @@ const buildChunkEvidence = (product: WorldProduct, cx: number, cz: number) => {
   const originX = cx * chunkSize - size * 0.5;
   const originZ = cz * chunkSize - size * 0.5;
   const terrainSeal = chunkTerrainSeal(buildChunkLods(product, originX, originZ, undefined, false));
-  const after = exportedCounts(buildChunkLods(product, originX, originZ, undefined, true));
-  const before = exportedCounts(
-    buildChunkLods(product, originX, originZ, undefined, true, { includeSkirts: false }),
+  const { before, after } = growthCounts(
+    buildChunkLods(product, originX, originZ, undefined, true),
   );
   return { cx, cz, glbPath: worldChunkFile(cx, cz, 'glb'), terrainSeal, before, after };
 };

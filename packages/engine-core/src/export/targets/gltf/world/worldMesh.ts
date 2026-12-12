@@ -69,6 +69,7 @@ export interface VoxelRegionMesh {
   readonly windows: TerrainMeshBuffers;
   readonly windowTones?: Readonly<WindowToneBufferMap>;
   readonly trimCount: number;
+  readonly skirts: ReturnType<typeof emitTerrainSkirts> | null;
   readonly seal: ChunkTerrainSeal[number] | null;
   readonly water: GreedyMeshBuffers | null;
   readonly flora: FloraMeshBuffer | null;
@@ -169,11 +170,15 @@ const finishTerrainMesh = (
   region: PreparedRegion,
   terrain: TerrainMeshBuffers,
   includeDown: boolean,
-  opts: VoxelRegionOptions,
-): VoxelRegionMesh['seal'] =>
-  opts.skirtNeighbours
-    ? collectTerrainSeal(region.vol, terrain, includeDown, product, region.scratch)
-    : null;
+  { skirtNeighbours }: VoxelRegionOptions,
+  field: ReturnType<typeof bakeSkyExposureField>,
+  light: LightBakeField | undefined,
+) => {
+  if (!skirtNeighbours) return { seal: null, skirts: null };
+  const skirts = emitTerrainSkirts(region.vol, product, terrain, skirtNeighbours, field, light);
+  const seal = collectTerrainSeal(region.vol, terrain, includeDown, product, region.scratch);
+  return { seal, skirts };
+};
 
 const emitLodVolumeMesh = (
   product: WorldProduct,
@@ -186,11 +191,7 @@ const emitLodVolumeMesh = (
   windows: TerrainMeshBuffers,
   windowTones: WindowToneBufferMap,
   options: VoxelRegionOptions,
-): {
-  readonly scratch: ChunkColumnScratch;
-  readonly leaves: LeafBlockMeshBuffer | null;
-  readonly seal: VoxelRegionMesh['seal'];
-} => {
+) => {
   const sampling = resolveCoarseFeatureSampling(downsample, stepM, n);
   const pipeline = coarsePipeline(product, n, stepM, downsample, sampling);
   // Horizon regions bake no light, so no neighbour ever reads them.
@@ -202,18 +203,24 @@ const emitLodVolumeMesh = (
   const field = bakeSkyExposureField(vol, product);
   if (!leaves) {
     emitBitboardGreedyMesh(vol, product, terrain, TERRAIN_AO_STEPS, false, field);
-    return { scratch, leaves: null, seal: null };
+    return { scratch, leaves: null, seal: null, skirts: null };
   }
   const light =
     options.lightBake === false ? undefined : attachLightBake(product, pipeline, region, terrain);
   emitBitboardGreedyMesh(vol, product, terrain, TERRAIN_AO_STEPS, false, field, light);
-  if (options.skirtNeighbours)
-    emitTerrainSkirts(vol, product, terrain, options.skirtNeighbours, field, light);
-  const seal = finishTerrainMesh(product, region, terrain, product.caves.length > 0, options);
+  const boundary = finishTerrainMesh(
+    product,
+    region,
+    terrain,
+    product.caves.length > 0,
+    options,
+    field,
+    light,
+  );
   emitDistantWindows(product, vol, windows, windowTones);
   return {
     scratch,
-    seal,
+    ...boundary,
     leaves: emitLeafBlockMesh(vol, leaves, product.source.terrain.seed, light),
   };
 };
@@ -328,14 +335,7 @@ const emitFineVolumeMesh = (
   windows: TerrainMeshBuffers,
   windowTones: WindowToneBufferMap,
   options: VoxelRegionOptions,
-): {
-  readonly scratch: ChunkColumnScratch;
-  readonly seal: VoxelRegionMesh['seal'];
-  readonly overhangColliders: readonly OverhangColliderBox[];
-  readonly trimCount: number;
-  readonly leaves: LeafBlockMeshBuffer | null;
-  readonly skyExposureSampler: PointExposureSampler;
-} => {
+) => {
   const pipeline = finePipeline(product, n, actualStep);
   const region = preparedRegion(product, pipeline, originX, originZ);
   const { vol, scratch } = region;
@@ -345,9 +345,7 @@ const emitFineVolumeMesh = (
   const light =
     options.lightBake === false ? undefined : attachLightBake(product, pipeline, region, terrain);
   emitBitboardGreedyMesh(vol, product, terrain, TERRAIN_AO_STEPS, true, skyExposure, light);
-  if (options.skirtNeighbours)
-    emitTerrainSkirts(vol, product, terrain, options.skirtNeighbours, skyExposure, light);
-  const seal = finishTerrainMesh(product, region, terrain, true, options);
+  const boundary = finishTerrainMesh(product, region, terrain, true, options, skyExposure, light);
   const trimCount = emitFineTerrainDetails(
     product,
     vol,
@@ -358,7 +356,7 @@ const emitFineVolumeMesh = (
   );
   return {
     scratch,
-    seal,
+    ...boundary,
     overhangColliders: vol.overhangColliders,
     trimCount,
     leaves: emitLeafBlockMesh(vol, leafVol, product.source.terrain.seed, light),

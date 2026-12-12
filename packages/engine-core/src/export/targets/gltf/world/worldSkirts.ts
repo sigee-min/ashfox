@@ -148,7 +148,8 @@ export const emitTerrainSkirts = (
   neighbours: SkirtNeighbours,
   field: SkyExposureField,
   light?: LightBakeField,
-): void => {
+) => {
+  const first = buf.positions.length / 3;
   const mask = new Int32Array(vol.n * vol.height);
   const lightMask = light ? new Int32Array(mask.length) : undefined;
   for (const [face, tiers] of neighbours) {
@@ -159,4 +160,5 @@ export const emitTerrainSkirts = (
     for (let u = 0; u < vol.n; u++) fillColumn(slice, u, tiers);
     emitSlice(slice, product, buf);
   }
+  return { first, count: buf.positions.length / 3 - first };
 };
