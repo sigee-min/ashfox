@@ -16,7 +16,6 @@ const DEFAULT_SUN_KEY_RGB: readonly [number, number, number] = [1.12, 1.02, 0.86
 const DEFAULT_SKY_BOUNCE_RGB: readonly [number, number, number] = [0.28, 0.4, 0.64];
 const DEFAULT_GROUND_BOUNCE_RGB: readonly [number, number, number] = [122, 138, 82];
 const DEFAULT_BLOCK_LIGHT_RGB: readonly [number, number, number] = [255, 194, 122];
-const DEFAULT_EXPOSURE_EV = 0;
 const DEFAULT_NIGHT_EMISSIVE_GAIN = 1;
 
 const SUN_KEY_SCALE = 2.65;
@@ -54,7 +53,6 @@ export interface ResolvedWorldAtmoStage {
   readonly sunKeyRgb: readonly [number, number, number];
   readonly skyBounceRgb: readonly [number, number, number];
   readonly groundBounceRgb: readonly [number, number, number];
-  readonly exposureEv: number;
   readonly blockLightRgb: readonly [number, number, number];
   readonly nightEmissiveGain: number;
   readonly cloudCoverage: number;
@@ -158,7 +156,6 @@ export function resolveWorldAtmoStage(
     skyBounceRgb: (anchorLook ? atmosphere?.skyBounceRgb : undefined) ?? DEFAULT_SKY_BOUNCE_RGB,
     groundBounceRgb:
       (anchorLook ? atmosphere?.groundBounceRgb : undefined) ?? DEFAULT_GROUND_BOUNCE_RGB,
-    exposureEv: (anchorLook ? atmosphere?.exposureEv : undefined) ?? DEFAULT_EXPOSURE_EV,
     blockLightRgb: atmosphere?.blockLightRgb ?? DEFAULT_BLOCK_LIGHT_RGB,
     nightEmissiveGain: atmosphere?.nightEmissiveGain ?? DEFAULT_NIGHT_EMISSIVE_GAIN,
     cloudCoverage: atmosphere?.clouds.coverage ?? DEFAULT_CLOUD_COVERAGE,
@@ -190,11 +187,6 @@ export function computeStageEmissiveGain(stage: string, nightEmissiveGain = 1): 
   if (stage === 'golden_hour') return 0.55 * gain;
   if (stage === 'dawn') return 0.25 * gain;
   return 0;
-}
-
-/** Computes tone-mapping exposure multiplier from a look's EV offset. */
-export function computeExposureFromEv(exposureEv: number): number {
-  return Math.pow(2, Number.isFinite(exposureEv) ? exposureEv : 0);
 }
 
 /** Computes solar vectors, look-driven sun key, and sky-bounce fill intensities from a stage. */

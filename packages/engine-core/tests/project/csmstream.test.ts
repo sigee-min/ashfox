@@ -11,13 +11,13 @@ import {
   createWorldLighting,
 } from '../../../../library/sdk/three/adapters/v185';
 import type { ThreeCsm } from '../../../../library/sdk/three/core/adapter';
-import { computeExposureFromEv } from '../../../../library/sdk/three/core/worldAtmoMath';
 import type {
   AshfoxWorldManifest,
   AshfoxWorldNightLight,
   AshfoxWorldLoadOptions,
   AshfoxWorldTimeStage,
 } from '../../../../library/sdk/three/core/worldTypes';
+import { testCamera } from '../support/worldatmo';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 import { mockRenderer, renderShadowDraws, targetBytes } from '../support/csmrenderer';
 
@@ -226,25 +226,19 @@ const assertDefaultPostExposure = async (): Promise<void> => {
   const { renderer, exposures } = mockRenderer(scene);
   const runtime = createAshfoxRuntime({ scene, camera, renderer, loader: await makeLoader() });
   try {
-    const world = await runtime.loadWorld(manifest.id, { manifest, streamSidecars: false });
+    const cameraSpawn = testCamera(-0.5, { preset: 'fixed_exposure', ev_compensation: 0.25 });
+    const world = await runtime.loadWorld(manifest.id, {
+      manifest: { ...manifest, cameraSpawn },
+      streamSidecars: false,
+    });
     assert.equal(world.post?.isEnabled(), true);
-    for (const [stage, ev] of [
-      ['golden_hour', -0.5],
-      ['noon', 0],
-      ['golden_hour', -0.5],
-    ] as const) {
+    const exposure = 2 ** cameraSpawn.camera.exposure.targetEv;
+    for (const stage of ['golden_hour', 'noon', 'night'] as const) {
       world.setTimeStage(stage);
-      for (let frame = 0; frame < 2; frame++) {
-        assert.equal(world.render(camera), true);
-        assert.equal(exposures.at(-1), computeExposureFromEv(ev));
-        assert.equal(renderer.toneMappingExposure, exposures.at(-1));
-      }
+      assert.equal(world.render(camera), true);
+      assert.equal(exposures.at(-1), exposure);
+      assert.equal(renderer.toneMappingExposure, exposure);
     }
-    world.atmosphere!.setSkyExposure(1.7);
-    world.setTimeStage('night');
-    assert.equal(world.render(camera), true);
-    assert.equal(exposures.at(-1), 1.7);
-    assert.equal(renderer.toneMappingExposure, 1.7);
     world.dispose();
     assert.equal(renderer.toneMappingExposure, 1);
   } finally {

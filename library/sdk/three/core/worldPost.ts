@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { ResolvedCamera } from '../../spec/camera';
 import {
   ASHFOX_WATER_COMPOSITE_LAYER,
   WORLD_WATER_TUNING,
@@ -7,10 +8,13 @@ import {
 import { LOOK_QUALITY_TIERS, type LookQualityTier, type LookQualitySpec } from '../../spec/look';
 import { threeAdapter } from './adapter';
 import { fitWorldPostSize, WorldPostEffects } from './worldPostFx';
+import { getActiveWorldPostLook } from './worldAtmo';
 import type { AshfoxWorldPost } from './worldTypes';
 
 export interface AshfoxWorldPostOptions {
   readonly quality?: LookQualityTier;
+  /** Explicit resolved camera, for example a GLB model or named preview view. */
+  readonly camera?: ResolvedCamera;
   readonly waterTuning?: WaterTuningSpec;
 }
 
@@ -144,7 +148,7 @@ export function createAshfoxWorldPost(
 ): AshfoxWorldPost {
   const pass = new WorldPostPass(renderer, scene, options);
   return {
-    render: (camera) => pass.render(camera),
+    render: (camera, dt, subject) => pass.render(camera, dt, subject),
     setSize: (w, h) => pass.setSize(w, h),
     setEnabled: (enabled) => pass.setEnabled(enabled),
     isEnabled: () => pass.isEnabled(),
@@ -159,6 +163,7 @@ class WorldPostPass implements AshfoxWorldPost {
   private sceneRT: THREE.WebGLRenderTarget | null = null;
   private waterRT: THREE.WebGLRenderTarget | null = null;
   private enabled = false;
+  private readonly frameTimer = new THREE.Timer();
   private readonly size = new THREE.Vector2();
   private readonly frustum = new THREE.Frustum();
   private readonly projScreenMatrix = new THREE.Matrix4();
@@ -167,11 +172,11 @@ class WorldPostPass implements AshfoxWorldPost {
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
     private readonly scene: THREE.Scene,
-    options?: AshfoxWorldPostOptions,
+    private readonly options?: AshfoxWorldPostOptions,
   ) {
     this.quality = LOOK_QUALITY_TIERS[options?.quality ?? 'balanced'];
     this.water = options?.waterTuning ?? WORLD_WATER_TUNING;
-    this.effects = new WorldPostEffects(this.quality, this.water);
+    this.effects = new WorldPostEffects(renderer, this.quality, this.water);
   }
 
   private ensureSceneRT(w: number, h: number): THREE.WebGLRenderTarget {
@@ -227,10 +232,8 @@ class WorldPostPass implements AshfoxWorldPost {
     return target;
   }
 
-  private renderFrame(camera: THREE.Camera): void {
-    const { renderer, scene, size } = this;
-    const ud: WorldPostSceneData = scene.userData;
-    for (const hook of ud.__ashfoxBeforeRender ?? []) hook(renderer, scene, camera);
+  private scaledSceneTarget(intent: ResolvedCamera | undefined): THREE.WebGLRenderTarget {
+    const { renderer, size } = this;
     renderer.getSize(size);
     const pr = renderer.getPixelRatio?.() ?? 1;
     fitWorldPostSize(
@@ -240,8 +243,18 @@ class WorldPostPass implements AshfoxWorldPost {
       this.water,
       renderer.capabilities?.maxTextureSize ?? Infinity,
       size,
+      intent,
     );
-    const target = this.ensureSceneRT(size.x, size.y);
+    return this.ensureSceneRT(size.x, size.y);
+  }
+
+  private renderFrame(camera: THREE.Camera, dt: number, subject?: THREE.Vector3): void {
+    const { renderer, scene } = this;
+    const ud: WorldPostSceneData = scene.userData;
+    for (const hook of ud.__ashfoxBeforeRender ?? []) hook(renderer, scene, camera);
+    const look = getActiveWorldPostLook(scene);
+    const intent = this.options?.camera ?? look?.camera;
+    const target = this.scaledSceneTarget(intent);
     const reg = ud.__ashfoxWaterPostRegistry;
     const waterVisible = hasVisibleWaterInFrustum(
       reg,
@@ -261,12 +274,14 @@ class WorldPostPass implements AshfoxWorldPost {
       const composite = waterVisible && reg ? this.renderWaterPass(reg, camera, target) : target;
       camera.layers.mask = prevCamMask;
       this.effects.render(
-        renderer,
         scene,
         composite,
         camera,
         ud.__ashfoxUnderwater ?? 0,
         ud.__ashfoxUnderwaterTime ?? 0,
+        dt,
+        intent,
+        subject ?? (intent?.focus === 'subject' ? look?.focusSubject : undefined),
       );
     } finally {
       camera.layers.mask = prevCamMask;
@@ -282,9 +297,11 @@ class WorldPostPass implements AshfoxWorldPost {
     if (ud.__ashfoxWaterPostRegistry) resetWaterUniforms(ud.__ashfoxWaterPostRegistry.mats);
   }
 
-  render(camera: THREE.Camera): boolean {
+  render(camera: THREE.Camera, dt?: number, subject?: THREE.Vector3): boolean {
     if (!this.enabled || !camera) return false;
-    this.renderFrame(camera);
+    this.frameTimer.update();
+    const delta = dt ?? this.frameTimer.getDelta();
+    this.renderFrame(camera, Number.isFinite(delta) ? Math.max(0, delta) : 0, subject);
     return true;
   }
 
@@ -293,8 +310,12 @@ class WorldPostPass implements AshfoxWorldPost {
   }
 
   setEnabled(next: boolean): void {
+    if (next && !this.enabled) this.frameTimer.reset();
     this.enabled = Boolean(next);
-    if (!this.enabled) this.clearRefraction();
+    if (!this.enabled) {
+      this.clearRefraction();
+      this.effects.resetCamera();
+    }
   }
 
   isEnabled(): boolean {
@@ -308,5 +329,6 @@ class WorldPostPass implements AshfoxWorldPost {
     this.sceneRT = null;
     this.waterRT = null;
     this.effects.dispose();
+    this.frameTimer.dispose();
   }
 }

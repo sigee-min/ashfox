@@ -1,16 +1,33 @@
 import * as THREE from 'three';
+import type { ResolvedCamera } from '../../spec/camera';
 import type { LookQualitySpec } from '../../spec/look';
 import { POINT_SHADOW_FACE_COUNT, POINT_SHADOW_MAP_SIZE } from '../../spec/pointShadows';
 import type { WaterTuningSpec } from '../../spec/water';
 import { threeAdapter } from './adapter';
 import { getActiveWorldPostLook } from './worldAtmo';
+import { createPostMaterial, postTarget, setPostDefine, type DrawWorldPost } from './worldPostDraw';
+import { DOF_FIXED_BYTES, dofBytesPerPixel, WorldCameraDof } from './worldCameraDof';
+import { EXPOSURE_FIXED_BYTES, exposureBytesPerPixel, WorldCameraMeter } from './worldCameraMeter';
 import { WORLD_GRADE_LUT_DEFINES, WorldGradeLut } from './worldGradeLut';
 
-function postBytesPerPixel(tier: LookQualitySpec): number {
+function dofEnabled(
+  tier: LookQualitySpec,
+  intent: ResolvedCamera | undefined,
+): intent is ResolvedCamera {
+  return Boolean(tier.dofScale && intent && intent.maxCocPx > 0);
+}
+
+function postBytesPerPixel(tier: LookQualitySpec, intent: ResolvedCamera | undefined): number {
   // HDR and depth per resolved opaque pixel, per MSAA sample, and per water composite pixel.
   const sceneAndRefraction = 12 * (2 + tier.msaaSamples);
-  // One RGBA16F GTAO/upsample target and a geometric sum of bloom levels at quarter size.
-  return sceneAndRefraction + 8 * (tier.gtaoScale ** 2 + 1 / 15);
+  // Quarter-resolution bloom starts at 1/16 of the pixels and each mip adds one quarter.
+  const bloomArea = (1 - 4 ** -tier.bloomMips) / 12;
+  return (
+    sceneAndRefraction +
+    8 * (tier.gtaoScale ** 2 + bloomArea) +
+    (dofEnabled(tier, intent) ? dofBytesPerPixel(tier.dofScale) : 0) +
+    (intent?.exposure.mode === 'auto' ? exposureBytesPerPixel(tier.exposureMeterScale) : 0)
+  );
 }
 
 export function fitWorldPostSize(
@@ -20,6 +37,7 @@ export function fitWorldPostSize(
   water: WaterTuningSpec,
   maxTextureSize: number,
   out: THREE.Vector2,
+  intent: ResolvedCamera | undefined,
 ): void {
   const cascades = tier.csmCascades * tier.csmMapSize ** 2;
   const pointFaces = tier.shadowedPointLights * 2 * POINT_SHADOW_FACE_COUNT;
@@ -27,48 +45,23 @@ export function fitWorldPostSize(
   const reflectionBytes = 12 * water.reflMaxResolutionPx ** 2;
   const environmentBytes = 8 * 768 * 1024;
   const smallMipPadding = 8 * (tier.bloomMips + 1);
+  const exposurePadding =
+    intent?.exposure.mode === 'auto' ? EXPOSURE_FIXED_BYTES + exposureBytesPerPixel(1) : 0;
+  const dofPadding = dofEnabled(tier, intent) ? DOF_FIXED_BYTES + dofBytesPerPixel(1) : 0;
   const available =
     tier.postBudgetMiB * 1024 ** 2 -
     shadowBytes -
     reflectionBytes -
     environmentBytes -
-    smallMipPadding;
+    smallMipPadding -
+    exposurePadding -
+    dofPadding;
   const scale = Math.min(
     tier.renderScale,
-    Math.sqrt(available / (width * height * postBytesPerPixel(tier))),
+    Math.sqrt(available / (width * height * postBytesPerPixel(tier, intent))),
     maxTextureSize / Math.max(width, height),
   );
   out.set(Math.max(1, Math.floor(width * scale)), Math.max(1, Math.floor(height * scale)));
-}
-
-function createPostMaterial(
-  name: string,
-  fragmentShader: string,
-  uniforms: Record<string, THREE.IUniform>,
-  defines: Record<string, number | string> = {},
-): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    name,
-    vertexShader: threeAdapter().shaders.worldGradeVert,
-    fragmentShader,
-    uniforms,
-    defines,
-    depthTest: false,
-    depthWrite: false,
-    toneMapped: false,
-  });
-}
-
-function postTarget(width: number, height: number, scale: number): THREE.WebGLRenderTarget {
-  const target = new THREE.WebGLRenderTarget(
-    Math.max(1, Math.floor(width * scale)),
-    Math.max(1, Math.floor(height * scale)),
-    {
-      type: threeAdapter().renderer.halfFloatType,
-      depthBuffer: false,
-    },
-  );
-  return target;
 }
 
 /** Owns fullscreen programs and transient targets following the resolved scene/water pass. */
@@ -82,18 +75,23 @@ export class WorldPostEffects {
   private readonly up: THREE.ShaderMaterial;
   private readonly grade: THREE.ShaderMaterial;
   private readonly gradeLut = new WorldGradeLut();
-  private underwater = false;
+  private cameraId: number | undefined;
+  private cameraIntent: ResolvedCamera | undefined;
+  private meter: WorldCameraMeter | null = null;
+  private dof: WorldCameraDof | null = null;
+  private readonly drawCamera: DrawWorldPost = (material, target) => this.draw(material, target);
   private aoTarget: THREE.WebGLRenderTarget | null = null;
   private readonly mips: THREE.WebGLRenderTarget[] = [];
 
   constructor(
+    private readonly renderer: THREE.WebGLRenderer,
     private readonly tier: LookQualitySpec,
     water: WaterTuningSpec,
   ) {
     const shaders = threeAdapter().shaders;
     this.prefilter = createPostMaterial(
       'AshfoxBloomPrefilter',
-      shaders.worldBloomFrag,
+      shaders.worldDofComposite + shaders.worldBloomFrag,
       {
         tBloomSource: { value: null },
         uBloomSize: { value: new THREE.Vector2() },
@@ -117,13 +115,14 @@ export class WorldPostEffects {
     this.ao = tier.gtaoScale ? this.createAo(shaders.worldGtaoFrag) : null;
     this.grade = createPostMaterial(
       'AshfoxWorldGradeShader',
-      shaders.gradeHeader(water) + shaders.worldGradeFrag,
+      shaders.gradeHeader(water) + shaders.worldDofComposite + shaders.worldGradeFrag,
       {
         tDiffuse: { value: null },
         tPostEffects: { value: null },
         uBloomIntensity: { value: 0 },
         tGradeLut: { value: null },
-        uExposure: { value: 1 },
+        uExposureBias: { value: 0 },
+        tAdaptedExposure: { value: null },
         uUnderwater: { value: 0 },
         uUnderwaterTime: { value: 0 },
       },
@@ -161,28 +160,26 @@ export class WorldPostEffects {
 
   setSize(width: number, height: number): void {
     this.releaseTargets();
+    this.meter?.setSize(width, height, this.tier.exposureMeterScale);
+    if (this.dof) {
+      this.dof.setSize(width, height);
+      this.dof.bindComposite(this.prefilter);
+      this.dof.bindComposite(this.grade);
+    }
     if (this.ao) this.aoTarget = postTarget(width, height, this.tier.gtaoScale);
     for (let level = 0; level < this.tier.bloomMips; level++) {
       this.mips.push(postTarget(width, height, 1 / 2 ** (level + 2)));
     }
   }
 
-  private draw(
-    renderer: THREE.WebGLRenderer,
-    material: THREE.ShaderMaterial,
-    target: THREE.WebGLRenderTarget | null,
-  ): void {
+  private draw(material: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null): void {
     this.triangle.material = material;
-    renderer.autoClear = false;
-    renderer.setRenderTarget(target);
-    renderer.render(this.scene, this.camera);
+    this.renderer.autoClear = false;
+    this.renderer.setRenderTarget(target);
+    this.renderer.render(this.scene, this.camera);
   }
 
-  private drawAo(
-    renderer: THREE.WebGLRenderer,
-    source: THREE.WebGLRenderTarget,
-    camera: THREE.Camera,
-  ): void {
+  private drawAo(source: THREE.WebGLRenderTarget, camera: THREE.Camera): void {
     const { ao, aoTarget } = this;
     if (!ao || !aoTarget) return;
     ao.uniforms.tSceneDepth!.value = source.depthTexture;
@@ -190,68 +187,115 @@ export class WorldPostEffects {
     ao.uniforms.uReversedPostDepth!.value = camera.reversedDepth;
     ao.uniforms.uDepthTexel!.value.set(1 / source.width, 1 / source.height);
     ao.uniforms.uGtaoTexel!.value.set(1 / aoTarget.width, 1 / aoTarget.height);
-    this.draw(renderer, ao, aoTarget);
+    this.draw(ao, aoTarget);
   }
 
-  private drawBloom(
-    renderer: THREE.WebGLRenderer,
-    source: THREE.WebGLRenderTarget,
-    threshold: number,
-  ): void {
+  private drawBloom(source: THREE.WebGLRenderTarget, threshold: number, dt: number): void {
     this.prefilter.uniforms.uBloomThreshold!.value = threshold;
     const first = this.mips[0]!;
     this.prefilter.uniforms.uBloomSize!.value.set(first.width, first.height);
-    let input = source;
-    for (const [level, mip] of this.mips.entries()) {
-      const material = level === 0 ? this.prefilter : this.down;
-      material.uniforms.tBloomSource!.value = input.texture;
-      this.draw(renderer, material, mip);
-      input = mip;
+    this.prefilter.uniforms.tBloomSource!.value = source.texture;
+    this.draw(this.prefilter, first);
+    this.grade.uniforms.tAdaptedExposure!.value =
+      this.meter?.render(this.drawCamera, first.texture, this.cameraIntent!.exposure, dt) ?? null;
+    for (let level = 1; level < this.mips.length; level++) {
+      this.down.uniforms.tBloomSource!.value = this.mips[level - 1]!.texture;
+      this.draw(this.down, this.mips[level]!);
     }
     for (let level = this.mips.length - 1; level > 0; level--) {
       const mip = this.mips[level]!;
       this.up.uniforms.tBloomSource!.value = mip.texture;
-      this.draw(renderer, this.up, this.mips[level - 1]!);
+      this.draw(this.up, this.mips[level - 1]!);
     }
     if (this.aoTarget) {
       // Upsample RGB into the AO attachment. Additive blending preserves its
       // visibility in alpha, so the screen composite only fetches it once.
       this.up.uniforms.tBloomSource!.value = this.mips[0]!.texture;
-      this.draw(renderer, this.up, this.aoTarget);
+      this.draw(this.up, this.aoTarget);
     }
   }
 
+  private configureCamera(
+    cameraId: number,
+    intent: ResolvedCamera | undefined,
+    width: number,
+    height: number,
+  ): void {
+    // Independent capture views share a lens preset but start with fresh exposure and focus.
+    if (this.cameraId === cameraId && this.cameraIntent === intent) return;
+    this.resetCamera();
+    this.cameraId = cameraId;
+    this.cameraIntent = intent;
+    if (intent?.exposure.mode === 'auto') {
+      this.meter = new WorldCameraMeter();
+      this.meter.setSize(width, height, this.tier.exposureMeterScale);
+    }
+    if (dofEnabled(this.tier, intent)) {
+      this.dof = new WorldCameraDof(this.tier, intent);
+      this.dof.setSize(width, height);
+      this.dof.bindComposite(this.prefilter);
+      this.dof.bindComposite(this.grade);
+    }
+  }
+
+  resetCamera(): void {
+    this.cameraId = undefined;
+    this.cameraIntent = undefined;
+    this.meter?.dispose();
+    if (this.dof) {
+      this.dof.unbindComposite(this.prefilter);
+      this.dof.unbindComposite(this.grade);
+      this.dof.dispose();
+    }
+    this.meter = this.dof = null;
+    this.grade.uniforms.tAdaptedExposure!.value = null;
+  }
+
+  private drawCameraEffects(
+    source: THREE.WebGLRenderTarget,
+    camera: THREE.Camera,
+    threshold: number,
+    subject: THREE.Vector3 | undefined,
+    dt: number,
+  ): void {
+    const useDof = Boolean(
+      this.dof && source.depthTexture && camera instanceof THREE.PerspectiveCamera,
+    );
+    setPostDefine(this.grade, 'ASHFOX_POST_DOF', useDof);
+    setPostDefine(this.prefilter, 'ASHFOX_POST_DOF', useDof);
+    setPostDefine(this.prefilter, 'ASHFOX_BLOOM_METER', this.meter !== null);
+    setPostDefine(this.grade, 'ASHFOX_POST_AUTO_EXPOSURE', this.meter !== null);
+    // AO, SSR and volumetrics precede the lens. Bloom operates on its output.
+    if (useDof) this.dof!.render(this.drawCamera, source, camera, subject, dt);
+    this.drawBloom(source, threshold, dt);
+  }
+
   render(
-    renderer: THREE.WebGLRenderer,
     world: THREE.Scene,
     source: THREE.WebGLRenderTarget,
     camera: THREE.Camera,
     underwater: number,
     underwaterTime: number,
+    dt: number,
+    intent: ResolvedCamera | undefined,
+    subject: THREE.Vector3 | undefined,
   ): void {
     const active = getActiveWorldPostLook(world);
     const grade = active?.atmosphere?.grade;
     const bloom = active?.atmosphere?.bloom;
-    this.drawAo(renderer, source, camera);
-    this.drawBloom(renderer, source, bloom?.threshold ?? 0);
+    this.configureCamera(camera.id, intent, source.width, source.height);
+    this.drawAo(source, camera);
+    this.drawCameraEffects(source, camera, bloom?.threshold ?? 0, subject, dt);
     const uniforms = this.grade.uniforms;
     uniforms.tDiffuse!.value = source.texture;
     uniforms.tPostEffects!.value = (this.aoTarget ?? this.mips[0]!).texture;
     uniforms.uBloomIntensity!.value = (bloom?.intensity ?? 0) / this.mips.length;
-    uniforms.uExposure!.value = active?.exposure ?? 1;
+    uniforms.uExposureBias!.value = intent?.exposure.targetEv ?? 0;
     uniforms.tGradeLut!.value = this.gradeLut.resolve(grade);
     uniforms.uUnderwater!.value = underwater;
     uniforms.uUnderwaterTime!.value = underwaterTime;
-    this.setUnderwaterVariant(underwater > 0.001);
-    this.draw(renderer, this.grade, null);
-  }
-
-  private setUnderwaterVariant(enabled: boolean): void {
-    if (this.underwater === enabled) return;
-    this.underwater = enabled;
-    if (enabled) this.grade.defines.ASHFOX_POST_UNDERWATER = 1;
-    else delete this.grade.defines.ASHFOX_POST_UNDERWATER;
-    this.grade.needsUpdate = true;
+    setPostDefine(this.grade, 'ASHFOX_POST_UNDERWATER', underwater > 0.001);
+    this.draw(this.grade, null);
   }
 
   private releaseTargets(): void {
@@ -262,6 +306,7 @@ export class WorldPostEffects {
   }
 
   dispose(): void {
+    this.resetCamera();
     this.releaseTargets();
     this.triangle.geometry.dispose();
     this.ao?.dispose();

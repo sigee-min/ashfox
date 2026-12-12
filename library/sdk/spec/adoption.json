@@ -48,14 +48,7 @@
         "cascadeThicknessM",
         "boilApronMeters"
       ],
-      "look": [
-        "pomSteps",
-        "alphaToCoverage",
-        "dofScale",
-        "dofTaps",
-        "exposureMeterScale",
-        "ambientVoicesMax"
-      ],
+      "look": ["pomSteps", "alphaToCoverage", "ambientVoicesMax"],
       "ambience": [
         "indoorOutdoorBedAttenDb",
         "indoorOutdoorBedLpfHz",

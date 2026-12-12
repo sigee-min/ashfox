@@ -326,6 +326,14 @@ export interface WorldManifestWire {
   readonly heightMin: number;
   readonly heightMax: number;
   readonly atmosphere?: WorldAtmosphereWire;
+  readonly cameraSpawn?: {
+    readonly position: readonly [number, number, number];
+    readonly target: readonly [number, number, number];
+    readonly fovDeg: number;
+    readonly minDistance: number;
+    readonly maxDistance: number;
+    readonly camera: ResolvedCamera;
+  };
   readonly previews?: readonly { readonly name: string; readonly camera: ResolvedCamera }[];
   readonly water?: readonly ResolvedWater[];
   readonly waterFlowSpeed?: number;

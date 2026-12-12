@@ -511,6 +511,7 @@
       "packages/engine-core/tests/project/workspace/redteam.test.ts": 18,
       "packages/engine-core/tests/project/workspace/snapshot.test.ts": 14,
       "packages/engine-core/tests/project/worldbackoff.test.ts": 349,
+      "packages/engine-core/tests/project/worldcamera.test.ts": 200,
       "packages/engine-core/tests/project/worldcommit.test.ts": 548,
       "packages/engine-core/tests/project/worldlookibl.test.ts": 80,
       "packages/engine-core/tests/project/worldperf5x.test.ts": 347,

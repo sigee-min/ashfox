@@ -40,13 +40,6 @@ interface WorldManifestDoc extends WorldManifestWire {
     readonly min: readonly [number, number, number];
     readonly max: readonly [number, number, number];
   };
-  readonly cameraSpawn?: {
-    readonly position: readonly [number, number, number];
-    readonly target: readonly [number, number, number];
-    readonly fovDeg: number;
-    readonly minDistance: number;
-    readonly maxDistance: number;
-  };
   readonly settlements?: readonly {
     readonly placements?: readonly SettlementPlacement[];
   }[];

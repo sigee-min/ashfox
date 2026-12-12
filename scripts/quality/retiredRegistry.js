@@ -81,6 +81,13 @@ const RETIRED_FILES = Object.freeze([
 ]);
 
 const GLOBAL_LEGACY_TOKENS = Object.freeze([
+  // #1180: resolved camera is the sole post exposure authority.
+  'setSkyExposure',
+  'applyFilmicToneMapping',
+  'computeExposureFromEv',
+  'acesExposure',
+  'AcesExposureDelta',
+  'STAGED_UNITY_POST_EXPOSURE',
   // glTF / world / foliage / Z3 retired tokens
   'MSFT_lod',
   'MSFT_screencoverage',
