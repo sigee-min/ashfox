@@ -5,6 +5,7 @@ import {
   resolveCrossModuleSoundDesigns,
   resolveParamValue,
   soundRecipeBudget,
+  SOUND_ID_MAX_LENGTH,
   SoundError,
   type SoundBudget,
   type SoundImportDecl,
@@ -172,6 +173,23 @@ const resolveNamedDecl = (
   };
 };
 
+const allocateVoiceId = (state: SoundGraphState, decl: ResolvedSoundDecl): string => {
+  const used = state.usedVoiceIds;
+  let candidate = decl.id;
+  if (used.has(candidate)) {
+    const qualifier = (decl.alias ?? state.units.get(decl.owner)!.id).toLowerCase();
+    const prefix = qualifier.startsWith('_') ? `v${qualifier}` : qualifier;
+    const base = `${prefix}_${decl.id}`.slice(0, SOUND_ID_MAX_LENGTH);
+    candidate = base;
+    for (let ordinal = 2; used.has(candidate); ordinal++) {
+      const suffix = `_${ordinal}`;
+      candidate = base.slice(0, SOUND_ID_MAX_LENGTH - suffix.length) + suffix;
+    }
+  }
+  used.add(candidate);
+  return candidate;
+};
+
 const resolveVoiceRef = (
   state: SoundGraphState,
   ownerPath: string,
@@ -194,11 +212,7 @@ const resolveVoiceRef = (
   const cached = state.collectedVoices.get(cacheKey);
   if (cached) return String(cached.id);
 
-  let assignedId = decl.id;
-  if (state.usedVoiceIds.has(assignedId)) {
-    assignedId = `${decl.alias ?? state.units.get(decl.owner)!.id}_${decl.id}`;
-  }
-  state.usedVoiceIds.add(assignedId);
+  const assignedId = allocateVoiceId(state, decl);
   const placeholder: Record<string, unknown> = { id: assignedId };
   state.collectedVoices.set(cacheKey, placeholder);
 
