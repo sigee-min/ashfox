@@ -173,13 +173,13 @@ const classifySingleFile = (file) => {
     return { site: true };
   }
   if (file.startsWith('apps/site/') || file.startsWith('scripts/landing/')) {
-    return { site: true, viewer: true };
+    return { products: true, site: true, viewer: true };
   }
   if (file.startsWith('scripts/public/') || file.startsWith('assets/')) {
     return { site: true };
   }
   if (file.startsWith('packages/render-core/')) {
-    return { cli: true, site: true, viewer: true };
+    return { products: true, cli: true, site: true, viewer: true };
   }
   if (isEngineLeafTest(file)) {
     return { engine: true };
@@ -200,10 +200,10 @@ const classifySingleFile = (file) => {
     return { cli: true, sound: true, products: true, site: true };
   }
   if (file.startsWith('scripts/release/sound')) {
-    return { cli: true, sound: true, site: true };
+    return { products: true, cli: true, sound: true, site: true };
   }
   if (file.startsWith('scripts/release/')) {
-    return { cli: true, site: true };
+    return { products: true, cli: true, site: true };
   }
   if (file.startsWith('scripts/skill/') || file.startsWith('skills/')) {
     return { cli: true, site: true };
@@ -297,21 +297,26 @@ const parseArgs = (argv, env) => {
 /** Changed paths of the PR head against its base; throws when the base diff cannot be read. */
 const readDiffFiles = (baseSha) => {
   if (!baseSha) throw new Error('no PR base sha');
-  const output = execFileSync('git', ['diff', '--name-only', '--no-renames', `${baseSha}...HEAD`], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  return output
-    .split(/\r?\n/u)
-    .map((line) => line.trim())
-    .filter(Boolean);
+  const output = execFileSync(
+    'git',
+    ['diff', '--name-only', '-z', '--no-renames', `${baseSha}...HEAD`],
+    {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
+  return output.split('\0').filter(Boolean);
 };
 
 /**
  * Fail closed: a missing base, an unreadable diff or any classification error runs the full
  * suite on every track. A null changed-file list distinguishes failure from an empty diff.
  */
-export const detectCiChanges = (options, readDiff = readDiffFiles) => {
+export const detectCiChanges = (
+  options,
+  readDiff = readDiffFiles,
+  productScope = (files) => require('./products.js').affectedProducts(files),
+) => {
   if (options.eventName !== 'pull_request') {
     return {
       flags: { ...ALL_CI_FLAGS },
@@ -325,6 +330,19 @@ export const detectCiChanges = (options, readDiff = readDiffFiles) => {
       options.files !== null ? options.files : readDiff(options.baseSha),
     );
     const { flags, staticTasks, prettierAll } = classifyNormalized(changedFiles);
+    // Path ownership can prove a hit, but only the oracle's own dependency
+    // graph can prove a miss for code outside direct product roots.
+    if (!flags.products && changedFiles.some((file) => /\.[cm]?[jt]sx?$/u.test(file))) {
+      const scope = productScope(changedFiles);
+      if (scope.full)
+        return {
+          flags: { ...ALL_CI_FLAGS },
+          changedFiles: null,
+          staticTasks: 'all',
+          prettierAll: true,
+        };
+      flags.products = scope.domains.length > 0;
+    }
     return { flags, changedFiles, staticTasks, prettierAll };
   } catch (error) {
     console.warn(`::warning::CI change classification failed (${error.message}); running full`);
@@ -356,4 +374,4 @@ const main = () => {
 
 const isDirectRun =
   process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
-if (isDirectRun) main();
+if (isDirectRun) queueMicrotask(main);

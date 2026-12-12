@@ -424,6 +424,16 @@ const selectBundleBuildKind = (scope, closures) => {
   return domains.length === 1 ? DOMAIN_NAME_TO_KIND[domains[0]] : 'pack';
 };
 
+const readProductInputs = () => {
+  register();
+  const { readSnapshot } = require(resolveDomainBuildEntry('pack'));
+  const rawSnapshot = readSnapshot(path.join(ROOT, 'showcase', '.ashfoxworkspace'));
+  const closures = buildDomainClosures({ root: ROOT, snapshot: rawSnapshot });
+  return { rawSnapshot, closures };
+};
+
+const affectedProducts = (files) => selectProductScope(files, readProductInputs().closures);
+
 const main = async () => {
   const options = parseOracleArgs(process.argv.slice(2));
   if (options.hydrateCache) {
@@ -431,10 +441,7 @@ const main = async () => {
     console.log(`ashfox product oracle: hydrated ${count} domain cache files`);
     return;
   }
-  register();
-  const { readSnapshot } = require(resolveDomainBuildEntry('pack'));
-  const rawSnapshot = readSnapshot(path.join(ROOT, 'showcase', '.ashfoxworkspace'));
-  const closures = buildDomainClosures({ root: ROOT, snapshot: rawSnapshot });
+  const { rawSnapshot, closures } = readProductInputs();
   if (options.cacheKeys) return emitCacheKeys(closures, options.githubOutput);
   const scope = selectProductScope(parseChangedFilesEnv(process.env), closures);
   writeScopeSummary(scope);
@@ -457,6 +464,7 @@ if (require.main === module) {
 
 module.exports = Object.freeze({
   DOMAINS,
+  affectedProducts,
   canonical,
   classifyReceiptFile,
   collectAllDomains,

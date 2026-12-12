@@ -22,12 +22,10 @@ const {
   schemaValidator,
   source,
 } = require('./harness');
+const { expandWorkSteps } = require('../ciWorkflow.mjs');
 const { GROUPS } = require('../runParallelChecks');
 const rootPackage = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
-const continuousIntegration = fs.readFileSync(
-  path.join(repoRoot, '.github/workflows/ci.yml'),
-  'utf8',
-);
+const workflow = fs.readFileSync(path.join(repoRoot, '.github/workflows/ci.yml'), 'utf8');
 
 const manifest = readDevelopmentManifest(repoRoot);
 assert.equal(
@@ -221,7 +219,7 @@ for (const script of [
   );
 }
 assert.match(
-  continuousIntegration,
+  expandWorkSteps(workflow),
   /\bnode scripts\/quality\/runParallelChecks\.js static\b/,
   'CI must run the static gate group',
 );

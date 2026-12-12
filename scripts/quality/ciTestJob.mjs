@@ -1,3 +1,5 @@
+import { startJobTrace } from './ciRuntimeTrace.mjs';
+import { readPoolSubjects } from './ciShardPlan.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -21,18 +23,21 @@ export const jobPhases = (job, k, timingsDir, listDir, fixtureDir) => {
       ASHFOX_TEST_TIMINGS_OUT: path.join(timingsDir, `${slot}.json`),
     },
   });
-  const listed = (kind) => path.join(listDir, `tests-${k}-${kind}.json`);
+  const subjects = readPoolSubjects();
+  const isSubject = (file) => subjects.has(path.basename(file));
+  const listed = (kind, runner, args, files) => ({
+    ...phase(`tests-${k}-${kind}`, runner, args, {
+      ASHFOX_TEST_FILES: path.join(listDir, `tests-${k}-${kind}.json`),
+    }),
+    files,
+  });
+  const core = job.cli.filter((file) => !isSubject(file));
   return [
-    ...(job.engine.length
-      ? [
-          phase(`tests-${k}-engine`, 'packages/engine-core/run.js', [], {
-            ASHFOX_TEST_FILES: listed('engine'),
-          }),
-        ]
-      : []),
-    ...(job.cli.length
-      ? [phase(`tests-${k}-cli`, 'apps/cli/run.js', ['core'], { ASHFOX_TEST_FILES: listed('cli') })]
-      : []),
+    ...(job.engine.length ? [listed('engine', 'packages/engine-core/run.js', [], job.engine)] : []),
+    ...(core.length ? [listed('cli', 'apps/cli/run.js', ['core'], core)] : []),
+    ...job.cli
+      .filter(isSubject)
+      .map((file, i) => listed('pool-' + i, 'apps/cli/run.js', ['core'], [file])),
     ...job.capture.map((group) =>
       phase(`tests-${k}-capture-${group}`, 'apps/cli/run.js', ['capture'], {
         ASHFOX_CAPTURE_GROUP: group,
@@ -55,7 +60,12 @@ const runPhase = ({ slot, args, env }) =>
     child.on('close', (code, signal) => {
       console.log('::endgroup::');
       const seconds = ((Date.now() - started) / 1000).toFixed(1);
-      resolve({ slot, ok: code === 0, detail: `exit ${code ?? signal} after ${seconds} s` });
+      resolve({
+        slot,
+        exitCode: code,
+        ok: code === 0,
+        detail: `exit ${code ?? signal} after ${seconds} s`,
+      });
     });
   });
 
@@ -124,18 +134,26 @@ const main = async () => {
   const fixtureDir = path.join(path.dirname(listDir), 'ashfox-fixture-cache');
   rmSync(fixtureDir, { recursive: true, force: true });
   mkdirSync(fixtureDir, { recursive: true });
-  for (const kind of ['engine', 'cli']) {
-    writeFileSync(
-      path.join(listDir, `tests-${options.job}-${kind}.json`),
-      JSON.stringify(job[kind]),
-    );
-  }
   // Every phase runs even after a failure, so one red run reports each failing unit.
   const phases = jobPhases(job, options.job, options.timingsDir, listDir, fixtureDir);
+  for (const phase of phases) {
+    if (phase.files) writeFileSync(phase.env.ASHFOX_TEST_FILES, JSON.stringify(phase.files));
+  }
+  const prHeadSha = process.env.ASHFOX_TRACE_PR_HEAD;
+  const finishTrace =
+    prHeadSha &&
+    startJobTrace(
+      plan.jobs,
+      options.job,
+      phases,
+      path.join(path.dirname(listDir), 'ashfox-runtime-trace'),
+      prHeadSha,
+    );
   const results = await runPhases(phases, options.job);
   for (const result of results) {
     console.log(`${result.ok ? 'ok  ' : 'FAIL'} ${result.slot} (${result.detail})`);
   }
+  if (finishTrace) finishTrace(results);
   if (results.some((result) => !result.ok)) process.exitCode = 1;
 };
 

@@ -1,0 +1,44 @@
+name: CI static
+description: Validate the prepared checkout and publish static task timings
+outputs:
+  key:
+    description: TypeScript build info key
+    value: ${{ steps.tsbuildinfo-cache.outputs.cache-primary-key }}
+runs:
+  using: composite
+  steps:
+    - name: Restore TypeScript build info
+      id: tsbuildinfo-cache
+      uses: actions/cache/restore@v6.1.0
+      with:
+        path: ${{ runner.temp }}/ashfox-tsbuildinfo
+        key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-tsbuildinfo-${{ hashFiles('package-lock.json', 'tsconfig.json', 'config/tsconfig.tests.json', 'packages/**/*.ts', 'apps/cli/**/*.ts', 'library/sdk/**/*.ts') }}
+        restore-keys: |
+          ${{ runner.os }}-node-${{ env.NODE_VERSION }}-tsbuildinfo-
+    - name: Run static gates
+      env:
+        ASHFOX_CLI_PREBUILT: '1'
+        ASHFOX_COMMIT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        ASHFOX_TSBUILDINFO_DIR: ${{ runner.temp }}/ashfox-tsbuildinfo
+        # The outer static pool already occupies the available CPUs.
+        ASHFOX_JOBS: '1'
+        ASHFOX_STATIC_TIMINGS_OUT: ${{ runner.temp }}/ashfox-static-timings/static-tasks.json
+      shell: bash
+      run: node scripts/quality/runParallelChecks.js static
+    - name: Upload static task timings
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v7.0.1
+      with:
+        name: timings-static-a${{ github.run_attempt }}
+        path: ${{ runner.temp }}/ashfox-static-timings/static-tasks.json
+        if-no-files-found: ${{ job.status == 'success' && 'error' || 'warn' }}
+        retention-days: 14
+    - uses: ./.github/actions/live-main
+      if: env.CI_ON_MAIN_PUSH == 'true'
+      id: live
+    - name: Save TypeScript build info
+      if: steps.tsbuildinfo-cache.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true' && steps.live.outputs.current == 'true'
+      uses: actions/cache/save@v6.1.0
+      with:
+        path: ${{ runner.temp }}/ashfox-tsbuildinfo
+        key: ${{ steps.tsbuildinfo-cache.outputs.cache-primary-key }}
