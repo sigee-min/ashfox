@@ -615,6 +615,7 @@
       "apps/cli/tests/integration/modeltexcache.test.ts": 2056,
       "apps/cli/tests/integration/multiview.test.ts": 22862,
       "apps/cli/tests/integration/multiviewparity.test.ts": 12712,
+      "apps/cli/tests/integration/multiviewrender.test.ts": 17240,
       "apps/cli/tests/integration/nineslice.test.ts": 1161,
       "apps/cli/tests/integration/observe.test.ts": 11373,
       "apps/cli/tests/integration/onboarding.test.ts": 26318,
