@@ -218,6 +218,7 @@ export const placeConnections = (
   for (const provider of ready) {
     const edges = outgoing.get(provider);
     if (!edges) continue;
+    outgoing.delete(provider);
     for (const edge of edges) {
       if (
         tryPlaceConnection(session, edge, byId, rig, skeletonWorld, placements, ready, connections)

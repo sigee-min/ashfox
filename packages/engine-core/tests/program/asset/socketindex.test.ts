@@ -169,3 +169,27 @@ const checkDependencyOrder = () => {
 };
 
 checkDependencyOrder();
+
+const checkSkeletonAlias = () => {
+  const result = compileWorkspace(root.replace('use b.Body as body', 'use b.Body as skeleton'));
+  assert.ok(result.ok);
+  const { hir } = result;
+  const asset = Object.values(hir.assets)[0]!;
+  let targetReads = 0;
+  const connections = asset.connections.map((edge) => ({
+    ...edge,
+    get toPort() {
+      targetReads++;
+      return edge.toPort;
+    },
+  }));
+  const built = instantiateAsset({
+    ...hir,
+    assets: { [asset.symbol.key]: { ...asset, connections } },
+  });
+  assert.ok(built.ok);
+  assert.equal(targetReads, 1);
+  assert.equal(built.ir.connections.length, 1);
+};
+
+checkSkeletonAlias();
