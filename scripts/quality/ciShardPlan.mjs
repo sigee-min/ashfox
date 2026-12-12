@@ -10,6 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ALL_CI_FLAGS, classifyChangedFiles } from './classifyCiChanges.mjs';
 import shared from '../shared/index.js';
 import unitTimings from '../tests/unitTimings.js';
 import { ALWAYS_UNIT_BUDGET, selectTestUnits } from './ciTestClosure.mjs';
@@ -160,9 +161,21 @@ const place = (buckets, { unit, weight }) => {
   return target;
 };
 
-const packConstrained = (units, volatileUnits, total) => {
+// ci.yml pins site and docs to shards 1 and 2. Reserve their whole delivery
+// steps before placing even the first volatile unit.
+const deliveryLoads = (flags, plan) => {
+  const timings = plan.delivery ?? unitTimings.readTimingManifest().suites.delivery;
+  return ['site', 'docs'].map((track) => {
+    if (!flags[track]) return 0;
+    const ms = timings?.[`.github/actions/ci-delivery/action.yml#${track}`];
+    if (!Number.isFinite(ms) || ms <= 0) throw new Error(`Missing delivery timing for ${track}`);
+    return ms;
+  });
+};
+
+const packConstrained = (units, volatileUnits, total, loads) => {
   if (!Number.isInteger(total) || total < 1) throw new Error('Expected at least one test shard.');
-  const buckets = Array.from({ length: total }, () => ({ load: 0, items: [] }));
+  const buckets = Array.from({ length: total }, (_, i) => ({ load: loads[i] ?? 0, items: [] }));
   const ordered = units
     .map((unit) => ({ unit, weight: Math.max(1, unit.cost) }))
     .sort((a, b) => b.weight - a.weight || shared.compareText(unitKey(a.unit), unitKey(b.unit)));
@@ -182,7 +195,8 @@ const packConstrained = (units, volatileUnits, total) => {
 export const packTestJobs = (units, flags, volatileUnits, plan = CI_PLAN, affected = units) => {
   assertKnownVolatile(units, volatileUnits);
   const selected = affected.filter((unit) => flags[TRACK_OF_KIND[unit.kind]]);
-  return packConstrained(selected, volatileUnits, plan.testJobs).map(({ load, items }) => {
+  const loads = deliveryLoads(flags, plan);
+  return packConstrained(selected, volatileUnits, plan.testJobs, loads).map(({ load, items }) => {
     const job = { load: Math.round(load), engine: [], cli: [], capture: [] };
     for (const unit of items) job[unit.kind].push(unit.id);
     for (const kind of ['engine', 'cli', 'capture']) job[kind].sort();
@@ -310,7 +324,6 @@ const verifyJobCoverage = (lists, captureGroups, jobs) => {
 };
 
 const FLAG_KEYS = Object.freeze(['engine', 'cli', 'products', 'site', 'sound']);
-const ALL_FLAGS = Object.freeze(Object.fromEntries(FLAG_KEYS.map((key) => [key, true])));
 
 export const parseFlags = (raw) => {
   const flags = {};
@@ -369,10 +382,18 @@ export const planAffectedJobs = (
   changedFiles,
   captureGroups,
   closureIndex,
+  plan = CI_PLAN,
 ) => {
   const selection = selectTestUnits(units, changedFiles, captureGroups, closureIndex);
-  const eligibleFlags = changedFiles === null ? ALL_FLAGS : flags;
-  const jobs = packTestJobs(units, eligibleFlags, volatileUnits, CI_PLAN, selection.selectedUnits);
+  // The workflow passes site in --flags and exposes docs only via the classifier.
+  const eligibleFlags =
+    changedFiles === null
+      ? ALL_CI_FLAGS
+      : {
+          ...flags,
+          docs: classifyChangedFiles(changedFiles).docs,
+        };
+  const jobs = packTestJobs(units, eligibleFlags, volatileUnits, plan, selection.selectedUnits);
   for (const kind of Object.keys(TRACK_OF_KIND)) {
     const expected = selection.selectedUnits
       .filter((unit) => unit.kind === kind && eligibleFlags[TRACK_OF_KIND[kind]])
@@ -411,16 +432,11 @@ const main = () => {
   const families = assertWorkflowGuards(workflow);
   const captureGroups = readCaptureGroups();
   const lists = discoverUnits(captureGroups);
-  const units = buildTestUnits(
-    lists,
-    options.timings
-      ? unitTimings.readTimingManifest(options.timings)
-      : unitTimings.readTimingManifest(),
-    captureGroups,
-    readPoolSubjects(),
-  );
+  const manifest = unitTimings.readTimingManifest(options.timings || undefined);
+  const planConfig = { ...CI_PLAN, delivery: manifest.suites.delivery ?? {} };
+  const units = buildTestUnits(lists, manifest, captureGroups, readPoolSubjects());
   const volatileUnits = readVolatileUnits();
-  const full = packTestJobs(units, ALL_FLAGS, volatileUnits);
+  const full = packTestJobs(units, ALL_CI_FLAGS, volatileUnits, planConfig);
   verifyJobCoverage(lists, captureGroups, full);
   const fullSpread = assertBalanced(full);
   const changedFiles = readChangedFiles(options.eventName, process.env.ASHFOX_CI_CHANGED_FILES);
@@ -430,6 +446,8 @@ const main = () => {
     volatileUnits,
     changedFiles,
     captureGroups,
+    undefined,
+    planConfig,
   );
   for (const [kind, cap] of Object.entries(ALWAYS_UNIT_BUDGET)) {
     if (summary.alwaysCounts[kind] > cap)
