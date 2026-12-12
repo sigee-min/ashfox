@@ -132,22 +132,20 @@ const readCombatEntry = (
     return null;
   }
   properties.push(
-    Object.freeze({ kind: 'property', name: key, value: val, span: join(keySpan, val.span) }),
+    Object.freeze({
+      kind: 'property',
+      name: key,
+      value: val,
+      span: join(keySpan, val.span),
+    }),
   );
   return null;
 };
 
-const readCombatParenArgs = (
-  reader: AssetReader,
-  properties: AssetPropertyDecl[],
-  onRange: (range: readonly [ProgramExpr, ProgramExpr]) => void,
-): SourceSpan => {
+const readCombatParenArgs = (reader: AssetReader, readEntry: () => void): SourceSpan => {
   if (!reader.check(')')) {
     do {
-      const key = reader.id('Expected parameter name.');
-      reader.expect('=', 'Expected =.');
-      const range = readCombatEntry(reader, key.value, key.span, properties);
-      if (range) onRange(range);
+      readEntry();
     } while (reader.match(','));
   }
   const endSpan = reader.expect(')', 'Expected ).').span;
@@ -164,15 +162,23 @@ export const readCombatOp = (
     !reader.check('{') && !reader.check('(') ? readTargetPath(reader, 'Expected target.') : null;
   const properties: AssetPropertyDecl[] = [];
   let timeRange: readonly [ProgramExpr, ProgramExpr] | null = null;
+  const seen = new Set<string>();
+  if (target !== null) seen.add('joint');
+  const readEntry = () => {
+    const key = reader.id('Expected property name.');
+    const field = key.value === 'range' ? 'at' : key.value;
+    if (seen.has(field)) {
+      reader.failSpan('asset.invalid-property', `Duplicate ${kind} property "${field}".`, key.span);
+    }
+    seen.add(field);
+    reader.expect('=', 'Expected =.');
+    const range = readCombatEntry(reader, key.value, key.span, properties);
+    if (range) timeRange = range;
+  };
   const endSpan = reader.match('(')
-    ? readCombatParenArgs(reader, properties, (r) => {
-        timeRange = r;
-      })
+    ? readCombatParenArgs(reader, readEntry)
     : readBraced(reader, `Expected { to begin ${kind}.`, `Expected } to close ${kind}.`, () => {
-        const key = reader.id('Expected property name.');
-        reader.expect('=', 'Expected =.');
-        const range = readCombatEntry(reader, key.value, key.span, properties);
-        if (range) timeRange = range;
+        readEntry();
         reader.finish();
       }).span;
   return Object.freeze({
