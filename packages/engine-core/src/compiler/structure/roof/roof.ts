@@ -269,11 +269,12 @@ const emitDormer = (
 ): void => {
   const alongX = d.wall === 'north' || d.wall === 'south';
   const centerU = Math.floor((alongX ? min[0] + max[0] : min[2] + max[2]) / 2) + d.offset;
-  const halfW = Math.floor(d.width / 2);
+  const startU = centerU - Math.floor(d.width / 2);
+  const endU = startU + d.width;
   const sign = d.wall === 'north' || d.wall === 'west' ? 1 : -1;
   const depth = dormerDepth(d.wall, min, max, op.overhang);
-  for (let u = centerU - halfW; u <= centerU + halfW; u += 1) {
-    const isEdge = u === centerU - halfW || u === centerU + halfW;
+  for (let u = startU; u < endU; u += 1) {
+    const isEdge = u === startU || u === endU - 1;
     for (let dy = 1; dy <= d.height; dy += 1) {
       const x = alongX ? u : depth;
       const z = alongX ? depth : u;
