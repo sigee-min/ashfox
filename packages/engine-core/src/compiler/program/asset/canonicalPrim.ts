@@ -5,6 +5,7 @@ import type { UvRect, Vec2 } from '../../../model/identity';
 import type { CubeFaces, SceneNode, TaperNode, WedgeNode } from '../../../model/scene';
 import type { InstantiatedGeometryNode } from './ir';
 import type { AssetTexturePlan } from './texture/contract';
+import { AssetValueNumericLimitError, type AssetExactNumber } from './value/contract';
 import { INTEGER_BOUNDARY, MAX_SAFE, NUMBER_BOUNDARY } from './canonicalSupport';
 import {
   CUBE_FACES,
@@ -26,14 +27,14 @@ import {
   visibleFor,
   type Context,
   type GeometryRecord,
+  type PropertyEntry,
   type SurfaceBindings,
   type SurfacePlan,
 } from './geometrySupport';
 
-const TAPER_ALLOWED = new Set([
+const BOX_ALLOWED = new Set([
   'origin',
   'size',
-  'top_scale',
   'position',
   'rotation',
   'pivot',
@@ -42,16 +43,7 @@ const TAPER_ALLOWED = new Set([
   'mirror',
 ]);
 
-const WEDGE_ALLOWED = new Set([
-  'origin',
-  'size',
-  'position',
-  'rotation',
-  'pivot',
-  'visible',
-  'inflate',
-  'mirror',
-]);
+const TAPER_ALLOWED = new Set([...BOX_ALLOWED, 'top_scale']);
 
 const CYLINDER_ALLOWED = new Set([
   'origin',
@@ -81,102 +73,101 @@ const buildPrimitiveFaces = (
 });
 
 const readBoxInflate = (
-  entry: ReturnType<ReturnType<typeof propertyMap>['get']>,
-  size: readonly number[] | null,
+  entry: PropertyEntry | undefined,
+  size: readonly number[],
   context: Context,
-  sourcePath: string,
-  nodeSpan: InstantiatedGeometryNode['span'],
+  node: InstantiatedGeometryNode,
 ): number | null => {
   if (entry === undefined) return 0;
-  const inflateExact = exactNumber(entry, 'unit', context, sourcePath, nodeSpan);
-  if (inflateExact === null) return null;
-  const inflate = canonical(inflateExact, NUMBER_BOUNDARY, context, sourcePath, entry.span);
-  if (inflate === null || size === null || isInflatedBoxValid(size, inflate)) return inflate;
-  report(context, sourcePath, entry.span, 'asset.geometry-inflate', INFLATED_BOX_MESSAGE);
+  const exact = exactNumber(entry, 'unit', context, node.sourcePath, entry.span);
+  if (exact === null) return null;
+  const inflate = canonical(exact, NUMBER_BOUNDARY, context, node.sourcePath, entry.span);
+  if (inflate === null || isInflatedBoxValid(size, inflate)) return inflate;
+  report(context, node.sourcePath, entry.span, 'asset.geometry-inflate', INFLATED_BOX_MESSAGE);
   return null;
 };
 
 const readBoxExtents = (
   node: InstantiatedGeometryNode,
-  properties: ReturnType<typeof propertyMap>,
+  properties: ReadonlyMap<string, PropertyEntry>,
   context: Context,
 ) => {
-  const originExact = exactVector(
-    properties.get('origin'),
-    'vec3<unit>',
-    context,
-    node.sourcePath,
-    node.span,
-  );
-  const sizeExact = exactVector(
-    properties.get('size'),
-    'vec3<unit>',
-    context,
-    node.sourcePath,
-    node.span,
-  );
-  if (originExact === null || sizeExact === null || !positiveIntegral(sizeExact)) {
-    if (sizeExact !== null && !positiveIntegral(sizeExact)) {
-      report(
-        context,
-        node.sourcePath,
-        properties.get('size')?.span ?? node.span,
-        'asset.geometry-size',
-        geometrySizeMessage(node.kind),
-      );
-    }
+  const { sourcePath: path, span } = node;
+  const originEntry = properties.get('origin');
+  const sizeEntry = properties.get('size');
+  const origin = exactVector(originEntry, 'vec3<unit>', context, path, span);
+  const sizeExact = exactVector(sizeEntry, 'vec3<unit>', context, path, span);
+  if (!sizeEntry || !sizeExact) return null;
+  if (!positiveIntegral(sizeExact)) {
+    report(context, path, sizeEntry.span, 'asset.geometry-size', geometrySizeMessage(node.kind));
     return null;
   }
-  const toExact = [
-    addExact(originExact[0]!, sizeExact[0]!),
-    addExact(originExact[1]!, sizeExact[1]!),
-    addExact(originExact[2]!, sizeExact[2]!),
-  ];
-  const from = exactToVector3(originExact, NUMBER_BOUNDARY, context, node.sourcePath, node.span);
-  const to = exactToVector3(toExact, NUMBER_BOUNDARY, context, node.sourcePath, node.span);
-  const size = exactToVector3(sizeExact, INTEGER_BOUNDARY, context, node.sourcePath, node.span);
-  return from && to && size ? { from, to, size } : null;
+  if (!originEntry || !origin) return null;
+  let endpoint: readonly AssetExactNumber[];
+  try {
+    endpoint = origin.map((value, axis) => addExact(value, sizeExact[axis]!));
+  } catch (error) {
+    if (!(error instanceof AssetValueNumericLimitError)) throw error;
+    report(
+      context,
+      path,
+      sizeEntry.span,
+      'asset.geometry-size',
+      `${node.kind.charAt(0).toUpperCase()}${node.kind.slice(1)} bounds exceed the exact arithmetic budget.`,
+    );
+    return null;
+  }
+  const from = exactToVector3(origin, NUMBER_BOUNDARY, context, path, originEntry.span);
+  const to = exactToVector3(endpoint, NUMBER_BOUNDARY, context, path, sizeEntry.span);
+  const size = exactToVector3(sizeExact, INTEGER_BOUNDARY, context, path, sizeEntry.span);
+  return from && to && size ? { from, to, size, sizeExact } : null;
 };
 
-const readBoxBounds = (
+export const readBoxGeometry = (
   node: InstantiatedGeometryNode,
-  allowed: ReadonlySet<string>,
-  required: readonly string[],
   surfaces: SurfaceBindings,
   plans: ReadonlyMap<string, AssetTexturePlan>,
   context: Context,
 ) => {
-  const properties = propertyMap(node, allowed, required, context);
+  const properties =
+    node.kind === 'taper'
+      ? propertyMap(node, TAPER_ALLOWED, ['origin', 'size', 'top_scale'], context)
+      : propertyMap(node, BOX_ALLOWED, ['origin', 'size'], context);
   const extents = readBoxExtents(node, properties, context);
+  if (!extents) return null;
   const transform = transformFor(properties, context, node.sourcePath, node.span, true);
-  const inflate = readBoxInflate(
-    properties.get('inflate'),
-    extents?.size ?? null,
-    context,
-    node.sourcePath,
-    node.span,
-  );
+  const inflate = readBoxInflate(properties.get('inflate'), extents.size, context, node);
   const mirror = boolean(properties.get('mirror'), false, context, node.sourcePath);
   const surface = surfacePlan(node, surfaces, plans, context, 'box');
-  if (!extents || !transform || inflate === null || mirror === null || !surface) return null;
+  if (!transform || inflate === null || mirror === null || !surface) return null;
   const d = surface.chart.density;
   const baseUv = cubeUv(surface.chart.origin, [
     extents.size[0] * d,
     extents.size[1] * d,
     extents.size[2] * d,
   ]);
-  // `mirror` and the mirror_x copy both bake into mirrored face UVs (as for non-box-UV cubes);
-  // the lowered node never carries an unapplied mirror flag.
-  const bakedMirror = (node.uvMirrorX === true) !== mirror;
   return {
     properties,
     from: extents.from,
     to: extents.to,
+    sizeExact: extents.sizeExact,
     transform,
     inflate,
-    mirror: false,
-    faces: buildPrimitiveFaces(surface, bakedMirror ? mirroredCubeUvs(baseUv) : baseUv),
+    mirror,
+    surface,
+    baseUv,
   };
+};
+
+const primitiveFaces = (
+  node: InstantiatedGeometryNode,
+  base: NonNullable<ReturnType<typeof readBoxGeometry>>,
+) => {
+  const bakedMirror = (node.uvMirrorX === true) !== base.mirror;
+  return buildPrimitiveFaces(
+    base.surface,
+    bakedMirror ? mirroredCubeUvs(base.baseUv) : base.baseUv,
+  );
 };
 
 const lowerTaper = (
@@ -187,14 +178,7 @@ const lowerTaper = (
   context: Context,
 ): SceneNode | null => {
   const node = record.node;
-  const base = readBoxBounds(
-    node,
-    TAPER_ALLOWED,
-    ['origin', 'size', 'top_scale'],
-    surfaces,
-    plans,
-    context,
-  );
+  const base = readBoxGeometry(node, surfaces, plans, context);
   if (base === null) return null;
   const scaleExact = exactVector(
     base.properties.get('top_scale'),
@@ -222,8 +206,8 @@ const lowerTaper = (
     transform: base.transform,
     visible: visibleFor(base.properties, context, node),
     inflate: base.inflate,
-    mirror: base.mirror,
-    faces: base.faces,
+    mirror: false,
+    faces: primitiveFaces(node, base),
   };
   return res;
 };
@@ -236,7 +220,7 @@ const lowerWedge = (
   context: Context,
 ): SceneNode | null => {
   const node = record.node;
-  const base = readBoxBounds(node, WEDGE_ALLOWED, ['origin', 'size'], surfaces, plans, context);
+  const base = readBoxGeometry(node, surfaces, plans, context);
   if (base === null) return null;
   const res: WedgeNode = {
     id: node.id,
@@ -248,8 +232,8 @@ const lowerWedge = (
     transform: base.transform,
     visible: visibleFor(base.properties, context, node),
     inflate: base.inflate,
-    mirror: base.mirror,
-    faces: base.faces,
+    mirror: false,
+    faces: primitiveFaces(node, base),
   };
   return res;
 };
