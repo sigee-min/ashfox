@@ -13,7 +13,6 @@ import {
 import type { InteriorRoomOp } from '../../../project/structure/interiorDef';
 import { createLazyValue } from '../../../lazy';
 import {
-  formatBlockState,
   mirrorBlockState,
   parseBlockState,
   rotateBlockState,
@@ -27,6 +26,7 @@ import type {
 import { buildWeatheringExclusions } from './exclusions';
 import {
   isCustomTagged,
+  replaceWithPreservedProps,
   seededNoise,
   type IndexedWeatheringContext,
   type WeatheringContext,
@@ -185,13 +185,6 @@ export const pickWeightedState = (
 const matchesBlock = (actualState: string, targetState: string): boolean =>
   parseBlockState(actualState).name === parseBlockState(targetState).name;
 
-const replacePreservingProps = (actualState: string, intoState: string): string => {
-  const a = parseBlockState(actualState);
-  const b = parseBlockState(intoState);
-  if (Object.keys(b.properties).length > 0) return intoState;
-  return formatBlockState({ name: b.name, properties: a.properties });
-};
-
 const tryReplaceVoxel = (
   ctx: WeatheringContext,
   x: number,
@@ -210,7 +203,7 @@ const tryReplaceVoxel = (
 
   if (seededNoise(ctx.seed + salt, x, y, z) < prob) {
     const into = ctx.resolve(intoKey, ctx.ownerPath, [x, y, z]);
-    ctx.put(x, y, z, replacePreservingProps(cur, into.state), into.assetAlias);
+    ctx.put(x, y, z, replaceWithPreservedProps(cur, into.state), into.assetAlias);
   }
 };
 

@@ -1,3 +1,4 @@
+import { describeBlockState, type BlockShapeKind } from '../tiles/blocks';
 import type { IntVec3 } from '../../../project/structure/contract';
 import { formatBlockState, parseBlockState } from '../../../project/structure/state';
 import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
@@ -91,13 +92,47 @@ export const matchesOptionalTarget = (
   return fallbackCheck(name);
 };
 
+const connections = ['north', 'south', 'east', 'west', 'waterlogged'];
+const transferable: Partial<Record<BlockShapeKind, readonly string[]>> = {
+  pane: connections,
+  fence: connections,
+  wall: [...connections, 'up'],
+  stair: ['facing', 'half', 'shape', 'waterlogged'],
+  slab: ['type', 'waterlogged'],
+  door: ['facing', 'half', 'hinge', 'open', 'powered'],
+  trapdoor: ['facing', 'half', 'open', 'powered', 'waterlogged'],
+  ladder: ['facing', 'waterlogged'],
+  chest: ['type', 'facing', 'waterlogged'],
+  campfire: ['lit', 'facing', 'signal_fire', 'waterlogged'],
+};
+
 export const replaceWithPreservedProps = (actualState: string, intoState: string): string => {
-  const actual = parseBlockState(actualState);
   const into = parseBlockState(intoState);
-  if (Object.keys(into.properties).length > 0 || Object.keys(actual.properties).length === 0) {
-    return intoState;
+  if (into.name === 'minecraft:air') return into.name;
+  if (!actualState.includes('[')) return intoState;
+  const actual = parseBlockState(actualState);
+  if (actual.name === into.name)
+    return formatBlockState({
+      name: into.name,
+      properties: { ...actual.properties, ...into.properties },
+    });
+  const dest = describeBlockState(into.name);
+  const source = describeBlockState(actual.name);
+  if (dest.shape !== source.shape) return intoState;
+  if (dest.shape === 'slab' && dest.furniture) return intoState;
+  const keys =
+    dest.pillar && source.pillar
+      ? ['axis']
+      : dest.interact === 'furnace' && source.interact === 'furnace'
+        ? ['facing', 'lit']
+        : transferable[dest.shape];
+  if (!keys) return intoState;
+  const properties: Record<string, string> = { ...into.properties };
+  for (const key of keys) {
+    const value = actual.properties[key];
+    if (value !== undefined) properties[key] ??= value;
   }
-  return formatBlockState({ name: into.name, properties: actual.properties });
+  return formatBlockState({ name: into.name, properties });
 };
 
 export const findExteriorOutward = (

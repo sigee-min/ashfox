@@ -212,11 +212,11 @@ testRustStreakDeterministic();
 testWallBreachPreservesGates();
 testShatteredGlassAndVineOvergrowth();
 testDungeonAndGenreStdKitsHooks();
-const testGrid = (blocks: string[], tags: (string | null)[]) => {
+const testGrid = (blocks: string[], tags: (string | null)[], width = blocks.length) => {
   const states = ['minecraft:air', ...blocks];
   const voxels = Int32Array.from(blocks, (block) => states.indexOf(block));
   const ctx: WeatheringContext = {
-    size: [blocks.length, 1, 1],
+    size: [width, blocks.length / width, 1],
     voxels,
     states,
     customTags: tags,
@@ -246,6 +246,29 @@ const testGrid = (blocks: string[], tags: (string | null)[]) => {
     [into, 'minecraft:stone', target],
   );
   assert.equal(ctx.customTags?.[2], 'unseen');
+}
+
+for (const [target, into, expected] of [
+  ['oak_stairs[facing=east]', 'exposed_copper', 'exposed_copper'],
+  ['oak_stairs[facing=east]', 'air', 'air'],
+  [
+    'glass_pane[east=true,north=true]',
+    'cyan_stained_glass_pane[east=false]',
+    'cyan_stained_glass_pane[east=false,north=true]',
+  ],
+] as const) {
+  const ctx = testGrid(['minecraft:stone', 'minecraft:' + target], [null, null], 1);
+  applyWeatheringRules(ctx, [
+    {
+      kind: 'rust_streak',
+      target: 'minecraft:' + target,
+      into: 'minecraft:' + into,
+      rate: 1,
+      length: 1,
+    },
+  ]);
+  assert.equal(ctx.states[ctx.voxels[1]!], 'minecraft:' + expected);
+  if (expected === 'air') assert.equal(ctx.voxels[1], 0);
 }
 
 console.log('ashfox genre weathering & structure kit tests ok');
