@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 
+import { CUBE_FACE_DIRECTIONS } from '../../../src/model/scene';
 import { buildPrimitivePolygons, evalPolygonFaceUvs } from '../../../src';
 import { compileDirectoryWorkspace } from '../../support/camera';
 import type { PlaneNode, SceneNode, TaperNode, Vec3, WedgeNode } from '../../../src/model';
@@ -43,6 +44,8 @@ model main {
     bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
   }
   surface contract Skin {
+    chart post box { coverage = opaque; }
+    chart panel box { coverage = opaque; }
     chart horn box { coverage = opaque; }
     chart fin box { coverage = opaque; }
     chart cap box { coverage = opaque; }
@@ -57,6 +60,8 @@ model main {
         bg = #101010;
         coat = (#402010, #804020, #c06030);
       }
+      chart post box { fill = coat; }
+      chart panel box { fill = coat; }
       chart horn box { fill = coat; }
       chart fin box { fill = coat; }
       chart cap box { fill = coat; }
@@ -69,6 +74,18 @@ model main {
     bind bone root to skeleton.root;
     geometry {
       bone root {
+        cylinder post {
+          origin = (0u, 0u, 0u); radius = 1u; radius_top = 1u; height = 4u;
+          sides = 8; axis = y; surface = skin.post;
+        }
+        cube panel_left {
+          origin = (-5u, 6u, -2u); size = (2u, 3u, 4u);
+          mirror_x = panel_right; surface = skin.panel;
+          face north { rotation = 90; }
+          face south { rotation = 270; }
+          face up { rotation = 180; }
+          face down { enabled = false; }
+        }
         taper horn_left {
           origin = (-7u, 2u, -1u); size = (3u, 2u, 2u); top_scale = (0.5, 0.25); axis = x;
           mirror_x = horn_right; surface = skin.horn;
@@ -106,6 +123,47 @@ const product = compiled.products[0]!;
 if (product.kind !== 'model') throw new Error('expected a model product');
 const nodes = product.model.scene.nodes as Readonly<Record<string, SceneNode>>;
 const textures = product.model.textures;
+
+for (const name of [
+  'post',
+  'panel_left',
+  'panel_right',
+  'horn_left',
+  'horn_right',
+  'fin_left',
+  'fin_right',
+]) {
+  const node = nodes[`body/root/${name}`];
+  assert.ok(
+    node &&
+      (node.kind === 'cylinder' ||
+        node.kind === 'cube' ||
+        node.kind === 'taper' ||
+        node.kind === 'wedge'),
+  );
+  assert.deepEqual(Object.keys(node.faces), CUBE_FACE_DIRECTIONS, name);
+  assert.ok(Object.isFrozen(node.faces));
+}
+const leftPanel = nodes['body/root/panel_left'];
+const rightPanel = nodes['body/root/panel_right'];
+assert.ok(leftPanel?.kind === 'cube' && rightPanel?.kind === 'cube');
+assert.equal(leftPanel.faces.north.rotation, 90);
+assert.equal(rightPanel.faces.north.rotation, 270);
+assert.equal(rightPanel.faces.south.rotation, 90);
+assert.equal(rightPanel.faces.up.rotation, 180);
+assert.equal(rightPanel.faces.down.enabled, false);
+assert.equal(rightPanel.faces.east.rotation, 0);
+const [u0, v0, u1, v1] = leftPanel.faces.west.uv!;
+assert.deepEqual(rightPanel.faces.east.uv, [u1, v0, u0, v1]);
+
+const invalid = compileDirectoryWorkspace(workspaceConfig(), [
+  { path: 'assets/models/main.ashfox', source: source.replace('rotation = 90;', 'rotation = 45;') },
+]);
+assert.ok(!invalid.ok);
+assert.ok(
+  invalid.diagnostics.some((issue) => issue.code === 'asset.geometry-face'),
+  JSON.stringify(invalid.diagnostics),
+);
 
 const key = (point: readonly number[]): string => point.map((value) => value.toFixed(6)).join(',');
 const mirrored = (point: Vec3): Vec3 => [-point[0] || 0, point[1], point[2]];
@@ -153,7 +211,7 @@ assert.equal((nodes['body/root/horn_left'] as TaperNode).reversed, undefined);
 // R3-4: `mirror = true` on a taper is baked into mirrored face UVs, never dropped.
 const capMirrored = nodes['body/root/cap_mirrored'] as TaperNode;
 assert.equal(capMirrored.mirror, false);
-for (const direction of ['north', 'south', 'up', 'down', 'east', 'west'] as const) {
+for (const direction of CUBE_FACE_DIRECTIONS) {
   const uv = capMirrored.faces[direction].uv!;
   assert.ok(uv[0] > uv[2], `${direction} rect is flipped in u`);
 }

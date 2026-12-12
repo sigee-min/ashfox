@@ -1,14 +1,19 @@
 import { freeze } from '../../../immutable';
 import { INFLATED_BOX_MESSAGE, isInflatedBoxValid } from '../../../model/boxExtent';
 import { cylinderChartBox } from '../../../model/cylinderLayout';
-import type { UvRect, Vec2 } from '../../../model/identity';
-import type { CubeFaces, SceneNode, TaperNode, WedgeNode } from '../../../model/scene';
+import type { Vec2 } from '../../../model/identity';
+import {
+  mapCubeFaces,
+  type CubeFaces,
+  type SceneNode,
+  type TaperNode,
+  type WedgeNode,
+} from '../../../model/scene';
 import type { InstantiatedGeometryNode } from './ir';
 import type { AssetTexturePlan } from './texture/contract';
 import { AssetValueNumericLimitError, type AssetExactNumber } from './value/contract';
 import { INTEGER_BOUNDARY, MAX_SAFE, NUMBER_BOUNDARY } from './canonicalSupport';
 import {
-  CUBE_FACES,
   addExact,
   boolean,
   canonical,
@@ -26,10 +31,11 @@ import {
   transformFor,
   visibleFor,
   type Context,
+  type CubeUvs,
+  type SurfacePlan,
   type GeometryRecord,
   type PropertyEntry,
   type SurfaceBindings,
-  type SurfacePlan,
 } from './geometrySupport';
 
 const BOX_ALLOWED = new Set([
@@ -59,18 +65,6 @@ const CYLINDER_ALLOWED = new Set([
 
 const RATIO_BOUNDARY = Object.freeze({ minimum: 0, maximum: 1000, integral: false });
 const POSITIVE_BOUNDARY = Object.freeze({ minimum: 1e-4, maximum: MAX_SAFE, integral: false });
-
-const buildPrimitiveFaces = (
-  surface: SurfacePlan,
-  uv: Readonly<Record<(typeof CUBE_FACES)[number], UvRect>>,
-): CubeFaces => ({
-  north: freeze({ enabled: true, textureId: surface.plan.texture.id, uv: uv.north, rotation: 0 }),
-  south: freeze({ enabled: true, textureId: surface.plan.texture.id, uv: uv.south, rotation: 0 }),
-  east: freeze({ enabled: true, textureId: surface.plan.texture.id, uv: uv.east, rotation: 0 }),
-  west: freeze({ enabled: true, textureId: surface.plan.texture.id, uv: uv.west, rotation: 0 }),
-  up: freeze({ enabled: true, textureId: surface.plan.texture.id, uv: uv.up, rotation: 0 }),
-  down: freeze({ enabled: true, textureId: surface.plan.texture.id, uv: uv.down, rotation: 0 }),
-});
 
 const readBoxInflate = (
   entry: PropertyEntry | undefined,
@@ -159,15 +153,18 @@ export const readBoxGeometry = (
   };
 };
 
+const buildPrimitiveFaces = (surface: SurfacePlan, uv: CubeUvs): CubeFaces =>
+  mapCubeFaces((direction) =>
+    freeze({ enabled: true, textureId: surface.plan.texture.id, uv: uv[direction], rotation: 0 }),
+  );
+
 const primitiveFaces = (
   node: InstantiatedGeometryNode,
   base: NonNullable<ReturnType<typeof readBoxGeometry>>,
-) => {
+): CubeFaces => {
   const bakedMirror = (node.uvMirrorX === true) !== base.mirror;
-  return buildPrimitiveFaces(
-    base.surface,
-    bakedMirror ? mirroredCubeUvs(base.baseUv) : base.baseUv,
-  );
+  const uv = bakedMirror ? mirroredCubeUvs(base.baseUv) : base.baseUv;
+  return buildPrimitiveFaces(base.surface, uv);
 };
 
 const lowerTaper = (

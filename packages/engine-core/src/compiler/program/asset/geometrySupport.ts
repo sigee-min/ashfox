@@ -2,7 +2,12 @@ import { freeze } from '../../../immutable';
 import type { SourceSpan } from '../../../project/source/contract';
 import { docsHint, formatDidYouMean } from '../../../project/source/suggest';
 import type { UvRect, Vec2, Vec3 } from '../../../model/identity';
-import type { Transform } from '../../../model/scene';
+import {
+  CUBE_FACE_FRAMES,
+  mapCubeFaces,
+  type CubeFaceDirection,
+  type Transform,
+} from '../../../model/scene';
 import type {
   InstantiatedAssetIr,
   InstantiatedComponentInstance,
@@ -20,7 +25,7 @@ import {
 import { NUMBER_BOUNDARY } from './canonicalSupport';
 import { toAssetCanonicalNumber } from './value/evaluate';
 
-export const CUBE_FACES = ['north', 'south', 'east', 'west', 'up', 'down'] as const;
+export type CubeUvs = Readonly<Record<CubeFaceDirection, UvRect>>;
 
 export type CanonicalGeometryIssue = (
   path: string,
@@ -326,7 +331,7 @@ export const geometrySizeMessage = (kind: string): string =>
 export const cubeUv = (
   origin: readonly [number, number],
   size: readonly [number, number, number],
-): Readonly<Record<(typeof CUBE_FACES)[number], UvRect>> => {
+): CubeUvs => {
   const [x, y, z] = size;
   const [ox, oy] = origin;
   const rect = (left: number, top: number, width: number, height: number): UvRect =>
@@ -344,16 +349,13 @@ export const cubeUv = (
 const flipRectU = (rect: UvRect): UvRect => freeze([rect[2], rect[1], rect[0], rect[3]]);
 
 /** The x-mirror of a box face net: every rect flipped in `u`, east and west exchanged. */
-export const mirroredCubeUvs = (
-  uv: Readonly<Record<(typeof CUBE_FACES)[number], UvRect>>,
-): Readonly<Record<(typeof CUBE_FACES)[number], UvRect>> =>
-  freeze({
-    north: flipRectU(uv.north),
-    south: flipRectU(uv.south),
-    up: flipRectU(uv.up),
-    down: flipRectU(uv.down),
-    west: flipRectU(uv.east),
-    east: flipRectU(uv.west),
+export const mirroredCubeUvs = (uv: CubeUvs): CubeUvs =>
+  mapCubeFaces((direction) => {
+    const source =
+      direction === 'east' || direction === 'west'
+        ? CUBE_FACE_FRAMES[direction].opposite
+        : direction;
+    return flipRectU(uv[source]);
   });
 
 export const directionOf = (node: InstantiatedGeometryNode): string => {
