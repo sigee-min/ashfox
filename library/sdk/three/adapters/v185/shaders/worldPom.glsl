@@ -7,7 +7,6 @@ varying vec2 vAshfoxTerrainUv1;
 varying vec3 vAshfoxTView;
 varying vec3 vAshfoxViewT;
 varying vec3 vAshfoxViewB;
-varying float vAshfoxCamDist;
 
 // @section arr_vert_body
 #include <worldpos_vertex>
@@ -46,9 +45,7 @@ if (ashfoxAbsN.y >= ashfoxAbsN.x && ashfoxAbsN.y >= ashfoxAbsN.z) {
   ashfoxVoxelB = vec3(0.0, -1.0, 0.0);
 }
 vec3 ashfoxCamVec = cameraPosition - ashfoxArrWp.xyz;
-vAshfoxCamDist = length(ashfoxCamVec);
-vec3 ashfoxCamDir = ashfoxCamVec / max(vAshfoxCamDist, 0.0001);
-vAshfoxTView = vec3(dot(ashfoxCamDir, ashfoxVoxelT), dot(ashfoxCamDir, ashfoxVoxelB), dot(ashfoxCamDir, ashfoxWorldN));
+vAshfoxTView = vec3(dot(ashfoxCamVec, ashfoxVoxelT), dot(ashfoxCamVec, ashfoxVoxelB), dot(ashfoxCamVec, ashfoxWorldN));
 vAshfoxViewT = normalize((viewMatrix * vec4(ashfoxVoxelT, 0.0)).xyz);
 vAshfoxViewB = normalize((viewMatrix * vec4(ashfoxVoxelB, 0.0)).xyz);
 
@@ -75,7 +72,6 @@ varying vec2 vAshfoxTerrainUv1;
 varying vec3 vAshfoxTView;
 varying vec3 vAshfoxViewT;
 varying vec3 vAshfoxViewB;
-varying float vAshfoxCamDist;
 
 // Mask-zero layers keep the baseline level-zero march and implicit texture filtering.
 float ashfoxTerrainHeight(vec2 uv, float layer, vec2 gradX, vec2 gradY, bool varied) {
@@ -182,7 +178,8 @@ vec3 ashfoxTerrainTangentNormal(vec2 uv, float layer, vec2 gradX, vec2 gradY, ve
 vec2 ashfoxArrBaseUv = vAshfoxTerrainUv;
 vec2 ashfoxUvDx = dFdx(ashfoxArrBaseUv);
 vec2 ashfoxUvDy = dFdy(ashfoxArrBaseUv);
-float ashfoxDist = vAshfoxCamDist;
+// Interpolate the linear vector across merged faces before measuring distance and angle.
+float ashfoxDist = length(vAshfoxTView);
 bool ashfoxFarTier = ashfoxDist > ASHFOX_POM_MID_TIER_MAX_M;
 float ashfoxArrLayer = clamp(floor(vAshfoxTerrainUv1.y * 255.0 + 0.5), 0.0, float(textureSize(uAshfoxTerrainBaseArr, 0).z - 1));
 int ashfoxLayerIdx = min(int(ashfoxArrLayer), ASHFOX_SURFACE_LAYER_CAPACITY - 1);
@@ -191,7 +188,7 @@ vec2 ashfoxClassOptics = uAshfoxSurfaceClasses[int(ashfoxLayerMeta.y)];
 vec2 ashfoxStochUv = ashfoxArrBaseUv;
 vec2 ashfoxUvGradX = ashfoxUvDx;
 vec2 ashfoxUvGradY = ashfoxUvDy;
-vec3 ashfoxRotTView = vAshfoxTView;
+vec3 ashfoxRotTView = vAshfoxTView / max(ashfoxDist, 0.0001);
 mat2 ashfoxUvTransform = mat2(1.0);
 uint ashfoxVarMask = uint(ashfoxLayerMeta.x);
 bool ashfoxVaries = ashfoxVarMask != 0u;
@@ -211,7 +208,7 @@ if (ashfoxVaries) {
     );
     ashfoxUvGradX = ashfoxUvTransform * ashfoxUvDx;
     ashfoxUvGradY = ashfoxUvTransform * ashfoxUvDy;
-    ashfoxRotTView.xy = ashfoxUvTransform * vAshfoxTView.xy;
+    ashfoxRotTView.xy = ashfoxUvTransform * ashfoxRotTView.xy;
   }
   ashfoxStochUv = ashfoxStochasticUv(ashfoxArrBaseUv, ashfoxHash, ashfoxVarMask);
 }

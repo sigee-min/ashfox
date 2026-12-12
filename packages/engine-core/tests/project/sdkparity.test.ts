@@ -229,10 +229,10 @@ const csTerrainArr = readRepo(
   'library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',
 );
 const gdTerrainArr = readRepo('library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader');
-const threePom = patchThreeTerrainArrayShaderSource(
+const { vertexShader: pomVertex, fragmentShader: threePom } = patchThreeTerrainArrayShaderSource(
   THREE.ShaderLib.standard.vertexShader,
   THREE.ShaderLib.standard.fragmentShader,
-).fragmentShader;
+);
 assert.equal(
   /float\s+_OrientMask\s*\[\s*64\s*\]|orient_mask\s*\[\s*64\s*\]|uOrientMask\s*\[\s*64\s*\]|ashfoxCellDihedral|ashfox_cell_dihedral|uAshfoxLayerOrientMask|_OrientMaskLo/.test(
     csTerrainArr + gdTerrainArr + threePom,
@@ -420,6 +420,38 @@ const clampHit = new Function(
 assert.match(threePom, /return vec3\(ashfoxPomClamp\(/);
 for (const tile of [-2, 0, 1]) {
   for (const uv of [0, 0.001, 0.5, 0.999]) {
+// The center lies halfway along the diagonal of both the merged face and its center unit tile.
+assert.match(pomVertex, /ashfoxCamVec = cameraPosition - ashfoxArrWp.xyz;/);
+assert.match(
+  pomVertex,
+  /vAshfoxTView = vec3\(dot\(ashfoxCamVec, ashfoxVoxelT\), dot\(ashfoxCamVec, ashfoxVoxelB\), dot\(ashfoxCamVec, ashfoxWorldN\)\);/,
+);
+assert.match(threePom, /ashfoxDist = length\(vAshfoxTView\);/);
+assert.match(threePom, /smoothstep\(uAshfoxPomFadeStart, uAshfoxPomFadeEnd, ashfoxDist\);/);
+assert.match(threePom, /ashfoxRotTView.xy = ashfoxUvTransform \* ashfoxRotTView.xy;/);
+assert.match(threePom, /ashfoxPomDepth\(ashfoxLayerDepth, ashfoxRotTView.z\) \* ashfoxPomFade/);
+const viewExpr = /vec3 ashfoxRotTView = vAshfoxTView \/ ([^;]+);/.exec(threePom);
+assert.ok(viewExpr);
+const divisor = new Function('ashfoxDist', 'max', 'return ' + viewExpr[1]);
+function centerRelief(side: number, offset: number, height: number) {
+  const corner = (d: number) => new THREE.Vector3(offset - d, -d, height);
+  const view = corner(-side / 2).lerp(corner(side / 2), 0.5);
+  const distance = view.length();
+  view.divideScalar(divisor(distance, Math.max));
+  const fade = 1 - THREE.MathUtils.smoothstep(distance, 5, 10);
+  return { distance, view, depth: depthAt(0.05, view.z) * fade };
+}
+for (const [offset, height] of [
+  [0, 0.5],
+  [1, 0.5],
+  [2, 0.125],
+  [0, 7.5],
+] as const) {
+  assert.deepEqual(centerRelief(9, offset, height), centerRelief(1, offset, height));
+}
+assert.equal(centerRelief(9, 0, 0.5).depth, 0.05);
+assert.equal(centerRelief(9, 2, 0.125).depth, 0);
+assert.equal(centerRelief(9, 0, 7.5).depth, 0.025);
     for (const delta of [-2, -0.02, 0.02, 2]) {
       const hit = clampHit(tile + uv, delta, 0.05, { xy: tile, zw: tile + 1 - 0.0001 });
       assert.ok(Math.abs(hit - tile - uv) <= 0.050001);
