@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { rainShelter } from '../../../../../packages/render-core/src/worldLook';
+import { LineBasicMaterial, PerspectiveCamera } from 'three';
+import { createRainStreaks, rainShelter } from '../../../../../packages/render-core/src/worldLook';
 import { decodePngBytesRgba } from '@ashfox/engine-core';
 import { checkWorldChunkByteBudget } from '../../../../../packages/engine-core/src/audit/world/chunkPerf';
 import { resolveWorldObservationLook } from '@ashfox/render-core/observation/contract';
@@ -206,7 +207,7 @@ const verifyParticles = (wet: Image, hidden: Image) => {
   for (let y = 0; y < wet.height; y++) {
     for (let x = 0; x < wet.width; x++) {
       const i = (y * wet.width + x) * 4;
-      // A reused post target can round a single color channel by one code.
+      // A reused render target can round a single color channel by one code.
       // Ignore only that quantization step in the particle difference.
       const signal =
         Math.abs(wet.rgba[i]! - hidden.rgba[i]!) +
@@ -253,14 +254,37 @@ const pair =
 const shelter = async () => {
   const name = 'tavern_interior_rain';
   const [wet, hidden] = await frames('thornhold_basin', [name], (shot) => {
-    const view = shot(name);
+    // Compare depth-tested streaks before the post stack spreads window light
+    // onto adjacent indoor pixels. Both frames retain the same wet materials.
+    const view = { ...shot(name), transparent: true };
     return [view, { ...view, withoutRain: true }];
   });
   assert.ok(wet && hidden);
   verifyParticles(wet, hidden);
 };
 
+const verifyStreakCoordinates = () => {
+  const camera = new PerspectiveCamera(72, 1.6);
+  camera.position.set(18.2, 42.65, -24.3);
+  camera.lookAt(23.9, 41.65, -35);
+  const material = new LineBasicMaterial();
+  const checked: number[] = [];
+  const rain = createRainStreaks(camera, 0.8, 5, material, (x, y, z, dx, drop) => {
+    checked.push(x, y, z, x + dx, y - drop, z);
+    return false;
+  });
+  assert.ok(rain);
+  try {
+    assert.ok(checked.length > 0);
+    assert.deepEqual(Array.from(rain.geometry.getAttribute('position').array), checked);
+  } finally {
+    rain.geometry.dispose();
+    material.dispose();
+  }
+};
+
 const particleBoundaries = () => {
+  verifyStreakCoordinates();
   const blocked = rainShelter({
     size: 16,
     chunkSize: 8,

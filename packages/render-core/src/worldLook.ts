@@ -146,8 +146,15 @@ export const createRainStreaks = (
     const by = camera.position.y + forward.y * depth + right.y * ox + up.y * oy;
     const bz = camera.position.z + forward.z * depth + right.z * ox + up.z * oy;
     const len = 0.7 + rain * 0.8;
-    if (sheltered(bx, by, bz, slant * len, len)) continue;
-    positions.set([bx, by, bz, bx + slant * len, by - len, bz], used);
+    // Test the same float32 endpoints WebGL consumes. Rounding can move a
+    // streak into a neighboring shelter column or onto the roof itself.
+    const x = Math.fround(bx);
+    const y = Math.fround(by);
+    const z = Math.fround(bz);
+    const endX = Math.fround(bx + slant * len);
+    const endY = Math.fround(by - len);
+    if (sheltered(x, y, z, endX - x, y - endY)) continue;
+    positions.set([x, y, z, endX, endY, z], used);
     used += 6;
   }
   const geometry = new THREE.BufferGeometry();

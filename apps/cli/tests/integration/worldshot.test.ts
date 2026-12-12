@@ -29,18 +29,21 @@ const cases: readonly {
   readonly expectedLook: WorldObservationLook;
   readonly withoutLife: boolean;
   readonly atlasAudit: boolean;
+  readonly withoutRain: boolean;
 }[] = [
   {
     preview: { ...declaredFraming, name: 'npc_closeup', stage: 'noon' },
     expectedLook: { quality: 'high', weather: 'clear', wetness: 0, rain: 0 },
     withoutLife: true,
     atlasAudit: false,
+    withoutRain: false,
   },
   {
     preview: { ...declaredFraming, name: 'night', stage: 'night' },
     expectedLook: { quality: 'high', weather: 'clear', wetness: 0, rain: 0 },
     withoutLife: false,
     atlasAudit: true,
+    withoutRain: false,
   },
   {
     preview: {
@@ -55,6 +58,7 @@ const cases: readonly {
     expectedLook: { quality: 'balanced', weather: 'rain', wetness: 0.8, rain: 0.65 },
     withoutLife: false,
     atlasAudit: false,
+    withoutRain: true,
   },
 ];
 
@@ -115,14 +119,14 @@ for (const { preview } of cases) assert.equal(buildPreviewView(preview).fov, exp
 
 const run = async (): Promise<void> => {
   await verifyBundledLifeUpdate();
-  for (const { preview, expectedLook, withoutLife, atlasAudit } of cases) {
+  for (const { preview, expectedLook, withoutLife, atlasAudit, withoutRain } of cases) {
     const shot = declaredWorldShot({ declarations }, preview.name);
     const frame = await renderShot(
       {
         evaluate: async (expression) => {
           // Inspect the exact serialized transport before it crosses into WebGL.
           const call =
-            /^WorldTextureTest\.renderWorldObservation\((.*), (\d+), (\d+), (true|false), (true|false)\)$/.exec(
+            /^WorldTextureTest\.renderWorldObservation\((.*), (\d+), (\d+), (true|false), (true|false), (true|false)\)$/.exec(
               expression,
             );
           assert.ok(call);
@@ -134,11 +138,17 @@ const run = async (): Promise<void> => {
             stage: preview.stage,
             look: expectedLook,
           });
-          assert.deepEqual(call.slice(2), ['160', '100', String(withoutLife), String(atlasAudit)]);
+          assert.deepEqual(call.slice(2), [
+            '160',
+            '100',
+            String(withoutLife),
+            String(atlasAudit),
+            String(withoutRain),
+          ]);
           return { data: png.toString('base64') };
         },
       },
-      { ...shot, withoutLife },
+      { ...shot, withoutLife, withoutRain },
       servers,
       false,
       atlasAudit,
