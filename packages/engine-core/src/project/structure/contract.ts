@@ -8,7 +8,7 @@ import type { RawDeclaredPreview } from '../directory/previewDecl';
 import type { InteriorRoomOp } from './interiorDef';
 
 export const MAX_STRUCTURE_DIM = 96;
-const MAX_STRUCTURE_VOLUME = 131_072;
+export const MAX_STRUCTURE_VOLUME = 131_072;
 export const MAX_STRUCTURE_OPS = 16_384;
 export const DEFAULT_DATA_VERSION = 3955;
 

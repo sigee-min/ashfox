@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { publishReadonly } from '../../src/readonlyBuffer';
+import { gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { evaluateStructure } from '../../src/compiler/structure/eval';
 import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
@@ -239,3 +241,102 @@ for (const {
   if (canonical === 0 && maximumNbt.palette[state]?.Name !== 'minecraft:air') additions += 1;
 }
 assert.equal(additions, 8);
+
+// Build independent stored envelopes so corrupt payloads reach the NBT reader.
+const int = (n: number) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+const str = (value: string) => [0, value.length, ...Buffer.from(value)];
+const field = (tag: number, name: string, ...value: number[]) => [tag, ...str(name), ...value];
+const list = (name: string, tag: number, count: number, ...payload: number[]) =>
+  field(9, name, tag, ...int(count), ...payload);
+const vector = (name: string, ...values: number[]) =>
+  list(name, 3, values.length, ...values.flatMap(int));
+const envelope = (raw: number[]) => gzipSync(Uint8Array.from(raw), { level: 0 });
+const root = (...fields: number[][]) => envelope(field(10, '', ...fields.flat(), 0));
+const version = field(3, 'DataVersion', ...int(3955));
+const size = vector('size', 2, 1, 1);
+const palette = list('palette', 10, 1, ...field(8, 'Name', ...str('minecraft:air')), 0);
+const blocks = (x: number, state: number) =>
+  list('blocks', 10, 1, ...vector('pos', x, 0, 0), ...field(3, 'state', ...int(state)), 0);
+const valid = root(version, size, palette, blocks(1, 0), list('entities', 0, 0));
+assert.deepEqual(decodeStructureNbt(valid).blocks, [{ pos: [1, 0, 0], state: 0 }]);
+const emptyBlocks = list('blocks', 10, 0);
+const withProperties = list(
+  'palette',
+  10,
+  1,
+  ...field(8, 'Name', ...str('minecraft:oak_log')),
+  ...field(10, 'Properties', ...field(8, 'axis', ...str('x')), 0),
+  0,
+);
+const empty = decodeStructureNbt(root(emptyBlocks, withProperties, size, version));
+assert.deepEqual(empty.palette, [{ Name: 'minecraft:oak_log', Properties: { axis: 'x' } }]);
+assert.deepEqual(empty.blocks, []);
+const badCrc = valid.slice().map((byte, i) => (i === valid.length - 8 ? byte ^ 1 : byte));
+const repeated = [...vector('pos', 0, 0, 0), ...field(3, 'state', ...int(0)), 0];
+const deep = Array.from({ length: 1024 }, () => field(10, 'nested')).flat();
+for (const malformed of [
+  root(),
+  badCrc,
+  envelope(field(10, '', ...field(3, 'DataVersion', 0, 1))),
+  envelope([...field(10, '', ...version, ...size, ...palette, ...emptyBlocks, 0), 1]),
+  root(version, size, palette, list('blocks', 10, 2, ...repeated, ...repeated)),
+  root(
+    version,
+    size,
+    palette,
+    list('blocks', 10, 1, ...vector('pos', 0, 0, 0), ...field(8, 'state', ...str('invalid')), 0),
+  ),
+  root(
+    version,
+    size,
+    list(
+      'palette',
+      10,
+      1,
+      ...field(8, 'Name', ...str('a')),
+      ...field(10, 'Properties', ...field(3, 'axis', ...int(1)), 0),
+      0,
+    ),
+    emptyBlocks,
+  ),
+  root(size, palette, blocks(1, 0)),
+  root(version, size, palette),
+  root(version, size, blocks(1, 0)),
+  root(version, version, size, palette, blocks(1, 0)),
+  root(field(8, 'DataVersion', ...str('1')), size, palette, blocks(1, 0)),
+  root(version, vector('size', 1, 1), palette, blocks(1, 0)),
+  root(version, vector('size', 0, 1, 1), palette, blocks(1, 0)),
+  root(version, vector('size', 97, 1, 1), palette, blocks(1, 0)),
+  root(version, vector('size', 64, 33, 64), palette, blocks(1, 0)),
+  root(version, size, list('palette', 10, 1, 0), blocks(1, 0)),
+  root(version, size, palette, list('blocks', 10, -1)),
+  root(version, size, palette, list('blocks', 10, 0x7fffffff)),
+  root(version, size, palette, list('blocks', 10, 1, 9, 0, 3)),
+  root(version, size, palette, list('blocks', 3, 0)),
+  root(version, size, palette, blocks(-1, 0)),
+  root(version, size, palette, blocks(2, 0)),
+  root(version, size, palette, blocks(1, -1)),
+  root(version, size, palette, blocks(1, 1)),
+  root(version, size, palette, blocks(1, 0), [...deep, ...Array(1024).fill(0)]),
+  envelope([10, 0, 0, 3, 0, 1, 65, 0]),
+  envelope([10, 0, 0, 8, 255, 255]),
+  envelope([10, 0, 0]),
+  envelope([3, 0, 0, 0, 0, 0, 1]),
+  valid.subarray(0, valid.length - 1),
+])
+  assert.throws(() => decodeStructureNbt(malformed), /Invalid structure NBT/);
+
+const fullSize = [64, 32, 64] as const;
+const volume = computeValidatedStructureVolume(fullSize);
+assert.ok(volume);
+const full = decodeStructureNbt(
+  encodeStructureNbt({
+    ...maximumGrid,
+    size: fullSize,
+    interiors: [],
+    voxels: publishReadonly(new Int32Array(volume)),
+  }),
+);
+assert.deepEqual(full.size, fullSize);
+assert.equal(full.blocks.length, volume);
+assert.deepEqual(full.blocks.at(-1)?.pos, [63, 31, 63]);
