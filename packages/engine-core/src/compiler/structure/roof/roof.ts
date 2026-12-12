@@ -246,8 +246,13 @@ const chimneyBounds = (
   min: IntVec3,
   max: IntVec3,
   rooms: ReadonlyMap<string, StructureRoomMeta>,
-): readonly [number, number, number] => {
-  const room = c.room ? rooms.get(c.room) : undefined;
+  owner: string,
+): IntVec3 => {
+  const room =
+    c.room === undefined
+      ? undefined
+      : (rooms.get(c.room) ??
+        failEval(owner, 'structure.unknown-room', `Unknown room "${c.room}"`));
   const firstX = room ? room.from[0] + 1 : min[0] + 1;
   const lastX = (room ? room.to[0] : max[0]) - c.width;
   const firstZ = room ? room.from[2] + 1 : min[2] + 1;
@@ -269,15 +274,12 @@ const chimneyBounds = (
 
 const emitChimney = (
   c: RoofChimneySpec,
-  min: IntVec3,
-  max: IntVec3,
+  [cx, cz, baseY]: IntVec3,
   peakY: number,
-  rooms: ReadonlyMap<string, StructureRoomMeta>,
   put: VoxelSetter,
   resolve: StateResolver,
   owner: string,
 ): IntVec3 => {
-  const [cx, cz, baseY] = chimneyBounds(c, min, max, rooms);
   const topY = peakY + c.rise;
   for (let y = baseY; y <= topY; y += 1) {
     for (let dx = 0; dx < c.width; dx += 1) {
@@ -408,6 +410,10 @@ export const emitRoof = (
   resolve(op.ridge, ownerPath, op.from);
   if (op.trim) resolve(op.trim, ownerPath, op.from);
   if (op.gable) resolve(op.gable, ownerPath, op.from);
+  const chimneys = op.chimneys?.map((c) => ({
+    c,
+    bounds: chimneyBounds(c, min, max, rooms, ownerPath),
+  }));
   const roofCells: IntVec3[] = [];
   const { roofPut, gablePut, soffitPut } = roofWriters(op, put);
   const abut = detectAbuttingGableEnds(op, min, max);
@@ -419,15 +425,14 @@ export const emitRoof = (
   for (const d of op.dormers ?? [])
     emitDormer(d, op, min, max, put, carve, resolve, ownerPath, valley.sealDormerCell);
   const peakY = maxCellY(roofCells, min[1]);
-  const chimneyTops = (op.chimneys ?? []).map((c) =>
-    emitChimney(c, min, max, peakY, rooms, put, resolve, ownerPath),
-  );
+  const chimneyTops =
+    chimneys?.map(({ c, bounds }) => emitChimney(c, bounds, peakY, put, resolve, ownerPath)) ?? [];
   return {
     min,
     max,
     hasTrim: Boolean(op.trim),
     dormerCount: op.dormers?.length ?? 0,
-    chimneyCount: op.chimneys?.length ?? 0,
+    chimneyCount: chimneyTops.length,
     chimneyTops,
     roofCells,
   };

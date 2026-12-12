@@ -241,3 +241,50 @@ for (const base of [0, 4]) {
   assert.deepEqual(below, expected);
   assert.ok(result.roofCells.some(([x, y, z]) => x === 2 && z === 2 && y === base + 1));
 }
+
+function checkChimneyRoom() {
+  let writes = 0;
+  const chimney = {
+    corner: 'nw',
+    width: 1,
+    rise: 2,
+    offset: [0, 0],
+    block: 'minecraft:bricks',
+  } as const;
+  const run = (room?: string) =>
+    emitRoof(
+      {
+        style: 'gable',
+        axis: 'x',
+        pitch: 'standard',
+        from: [0, 10, 0],
+        to: [23, 24, 23],
+        overhang: 0,
+        stair: 'minecraft:oak_stairs',
+        ridge: 'minecraft:stone',
+        chimneys: [chimney, { ...chimney, room }],
+      },
+      index.rooms,
+      () => {
+        writes++;
+      },
+      () => {},
+      (state) => ({ state, assetAlias: null }),
+      'fixture',
+    );
+  assert.throws(
+    () => run('quartz_noook'),
+    (error: unknown) =>
+      error instanceof StructureInputError && error.detail.code === 'structure.unknown-room',
+  );
+  assert.equal(writes, 0);
+  assert.deepEqual(run().chimneyTops, [
+    [1, 23, 1],
+    [1, 23, 1],
+  ]);
+  assert.deepEqual(run('quartz_nook').chimneyTops, [
+    [1, 23, 1],
+    [9, 23, 6],
+  ]);
+}
+checkChimneyRoom();
