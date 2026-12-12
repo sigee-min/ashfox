@@ -1,6 +1,13 @@
 import * as THREE from 'three';
+import {
+  getShelterColumnGrid,
+  wetShelterChunkAt,
+  type WetShelterPartition,
+  type ShelterColumnGrid,
+} from '../../../library/sdk/spec/wetness';
 import { WORLD_WEATHER_PRESETS } from '@ashfox/engine-core/exports/worldSdk';
 import type {
+  AshfoxWorldChunkMeta,
   AshfoxWorldStateMeta,
   createAshfoxWorldAtmosphere,
   createWorldLifeController,
@@ -64,11 +71,59 @@ const hashUnit = (seed: number): number => {
   return ((y ^ (y >>> 16)) >>> 0) / 4294967295;
 };
 
+interface RainPartition extends WetShelterPartition {
+  readonly chunks: readonly Pick<AshfoxWorldChunkMeta, 'cx' | 'cz' | 'boxColliders'>[];
+}
+
+const intersectsRoof = (
+  grid: ShelterColumnGrid,
+  chunkRight: number,
+  x: number,
+  y: number,
+  z: number,
+  dx: number,
+  drop: number,
+): boolean => {
+  const { minX, minZ, cellSize, cols, rows, maxTopY } = grid;
+  const row = Math.floor((z - minZ) / cellSize);
+  if (row < 0 || row >= rows) return false;
+  const start = Math.max(0, Math.floor((x - minX) / cellSize));
+  const end = Math.min(cols - 1, Math.floor((x + dx - minX) / cellSize));
+  for (let col = start; col <= end; col++) {
+    const right = Math.min(minX + (col + 1) * cellSize, chunkRight);
+    const t = dx > 0 ? Math.min(1, (right - x) / dx) : 1;
+    if (y - drop * t <= maxTopY[row * cols + col]!) return true;
+  }
+  return false;
+};
+
+// Streaks descend toward +X at fixed Z. Visit every crossed SDK column, including
+// the lower endpoint and either side of a chunk seam. Reject the whole streak if
+// its lowest point in any column falls under that column's roof.
+export const rainShelter = (world: RainPartition) => {
+  const chunks = new Map(
+    world.chunks.map((chunk) => [`${chunk.cx}_${chunk.cz}`, chunk.boxColliders]),
+  );
+  return (x: number, y: number, z: number, dx: number, drop: number): boolean => {
+    const [first, cz] = wetShelterChunkAt(world, x, z);
+    const [last] = wetShelterChunkAt(world, x + dx, z);
+    for (let cx = first; cx <= last; cx++) {
+      const boxes = chunks.get(`${cx}_${cz}`);
+      const grid = boxes && getShelterColumnGrid(boxes);
+      if (!grid) continue;
+      const chunkRight = (cx + 1) * world.chunkSize - world.size / 2;
+      if (intersectsRoof(grid, chunkRight, x, y, z, dx, drop)) return true;
+    }
+    return false;
+  };
+};
+
 export const createRainStreaks = (
   camera: THREE.PerspectiveCamera,
   rain: number,
   windSpeed: number,
   material: THREE.LineBasicMaterial,
+  sheltered: ReturnType<typeof rainShelter>,
 ): THREE.LineSegments | null => {
   if (rain <= 0) return null;
   const count = Math.max(24, Math.round(rain * 320));
@@ -80,6 +135,7 @@ export const createRainStreaks = (
   camera.matrixWorld.extractBasis(right, up, new THREE.Vector3());
   const halfTan = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
   const slant = Math.min(0.45, windSpeed * 0.03);
+  let used = 0;
   for (let i = 0; i < count; i++) {
     const depth = 4 + hashUnit(i * 3 + 1) * 24;
     const spanY = depth * halfTan * 1.15;
@@ -90,10 +146,12 @@ export const createRainStreaks = (
     const by = camera.position.y + forward.y * depth + right.y * ox + up.y * oy;
     const bz = camera.position.z + forward.z * depth + right.z * ox + up.z * oy;
     const len = 0.7 + rain * 0.8;
-    positions.set([bx, by, bz, bx + slant * len, by - len, bz], i * 6);
+    if (sheltered(bx, by, bz, slant * len, len)) continue;
+    positions.set([bx, by, bz, bx + slant * len, by - len, bz], used);
+    used += 6;
   }
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions.subarray(0, used), 3));
   material.opacity = 0.25 + rain * 0.35;
   const lines = new THREE.LineSegments(geometry, material);
   lines.name = 'ashfoxWorldRain';

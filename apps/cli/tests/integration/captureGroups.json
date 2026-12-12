@@ -19,6 +19,7 @@
   "optics-metrics": "capture.test.ts",
   "optics-neon": "capture.test.ts",
   "optics-plaza": "capture.test.ts",
+  "optics-shelter": "capture.test.ts",
   "optics-tavern": "capture.test.ts",
   "tree": "treecapture.test.ts",
   "forest": "forestcapture.test.ts"

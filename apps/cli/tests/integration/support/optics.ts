@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { rainShelter } from '../../../../../packages/render-core/src/worldLook';
 import { decodePngBytesRgba } from '@ashfox/engine-core';
 import { checkWorldChunkByteBudget } from '../../../../../packages/engine-core/src/audit/world/chunkPerf';
 import { resolveWorldObservationLook } from '@ashfox/render-core/observation/contract';
@@ -53,7 +54,10 @@ const frames = async (
     }
     const elapsed = performance.now() - started;
     assert.ok(elapsed < 60000, world + ' render took ' + elapsed + 'ms');
-    saveWorldCaptureArtifacts(world, names, buffers);
+    const labels = views.map((view, i) =>
+      view.withoutRain ? names[i - 1] + '_without_streaks' : names[i]!,
+    );
+    saveWorldCaptureArtifacts(world, labels, buffers);
     return buffers.map((buffer, i) => {
       const image = decodePngBytesRgba(buffer);
       assert.ok(image);
@@ -191,6 +195,33 @@ const avenue = async () => {
   assert.ok(measure(image!).detail > 0.1);
 };
 
+// The fixed 640x400 indoor preview looks at the rear window. Leave the frame
+// edges out of both samples. The ceiling, pillar, walls, stairs
+// and floor surround the one opening with a direct view of outside rain.
+const verifyParticles = (wet: Image, hidden: Image) => {
+  assert.equal(wet.width, 640);
+  assert.equal(wet.height, 400);
+  let sheltered = 0,
+    exposed = 0;
+  for (let y = 0; y < wet.height; y++) {
+    for (let x = 0; x < wet.width; x++) {
+      const i = (y * wet.width + x) * 4;
+      // A reused post target can round a single color channel by one code.
+      // Ignore only that quantization step in the particle difference.
+      const signal =
+        Math.abs(wet.rgba[i]! - hidden.rgba[i]!) +
+        Math.abs(wet.rgba[i + 1]! - hidden.rgba[i + 1]!) +
+        Math.abs(wet.rgba[i + 2]! - hidden.rgba[i + 2]!);
+      if (signal <= 1) continue;
+      if (x >= 169 && x < 219 && y >= 145 && y < 192) exposed++;
+      else if (x < 164 || x >= 224 || y < 140 || y >= 197) sheltered++;
+    }
+  }
+  console.log({ sheltered, exposed });
+  assert.equal(sheltered, 0, 'visible precipitation inside shelter');
+  assert.ok(exposed > 0, 'missing exterior precipitation through window');
+};
+
 const pair =
   (
     world: string,
@@ -219,7 +250,43 @@ const pair =
     verify(dry, wet);
   };
 
+const shelter = async () => {
+  const name = 'tavern_interior_rain';
+  const [wet, hidden] = await frames('thornhold_basin', [name], (shot) => {
+    const view = shot(name);
+    return [view, { ...view, withoutRain: true }];
+  });
+  assert.ok(wet && hidden);
+  verifyParticles(wet, hidden);
+};
+
+const particleBoundaries = () => {
+  const blocked = rainShelter({
+    size: 16,
+    chunkSize: 8,
+    chunks: [
+      { cx: 0, cz: 1, boxColliders: [] },
+      { cx: 1, cz: 1, boxColliders: [{ kind: 'structure', min: [0, 2, 1], max: [0.5, 3, 2] }] },
+    ],
+  });
+  // Only the tip crosses the seam. A center sample would miss the roof.
+  assert.ok(blocked(-0.2, 4, 1, 0.3, 1.2));
+  assert.ok(blocked(0.1, 3.5, 1.5, 0, 1));
+  assert.ok(!blocked(-0.2, 5, 1, 0.3, 1.2));
+  assert.ok(!blocked(-0.2, 4, 2, 0.3, 1.2));
+  assert.ok(!blocked(0.45, 3.5, 1.5, 0.3, 1));
+
+  const blank = { width: 640, height: 400, rgba: new Uint8Array(640 * 400 * 4) };
+  const wet = { ...blank, rgba: blank.rgba.slice() };
+  assert.throws(() => verifyParticles(wet, blank), /missing exterior/);
+  wet.rgba[(150 * 640 + 210) * 4] = 2;
+  verifyParticles(wet, blank);
+  wet.rgba[(43 * 640 + 285) * 4 + 2] = 2;
+  assert.throws(() => verifyParticles(wet, blank), /inside shelter/);
+};
+
 const boundaries = async () => {
+  particleBoundaries();
   const source = `ashfox 1
 world quartz_delta {
   terrain { size = 64u; chunk_size = 32u; chunk_quads = 4; seed = 13; edge = ocean; sea_level = 6; hydrology { rivers = 0; lakes = false; } }
@@ -279,6 +346,7 @@ export const opticsGroups = {
     foreground,
     verifyStreet,
   ),
+  'optics-shelter': shelter,
   'optics-tavern': pair(
     'thornhold_basin',
     ['tavern_interior_dry', 'tavern_interior_rain'],

@@ -21,7 +21,7 @@ import {
 import { disposeGlbTree } from './glbLoad';
 import type { WorldObservationLook, WorldObservationPayload } from './observation/contract';
 import { loadWorldFromManifestUrl } from './worldLoader';
-import { ObservationStage, createRainStreaks } from './worldLook';
+import { ObservationStage, createRainStreaks, rainShelter } from './worldLook';
 import { ObservationOutput, drawTransparentWorld } from './worldOutput';
 
 const loadGlb = (loader: GLTFLoader, url: string): Promise<{ readonly scene: THREE.Group }> =>
@@ -136,6 +136,11 @@ interface WorldRenderHost {
   readonly post: ReturnType<typeof createAshfoxWorldPost>;
 }
 
+interface CaptureHooks {
+  readonly onPrepared?: WorldPreparedHook;
+  readonly onRain?: (rain: THREE.LineSegments) => void;
+}
+
 class ObservationWorld {
   private readonly stage = new ObservationStage();
   private readonly output = new ObservationOutput();
@@ -159,6 +164,7 @@ class ObservationWorld {
     private readonly root: THREE.Group,
     private readonly state: AshfoxWorldStateMeta | undefined,
     private readonly npcs: AshfoxWorldNpcKit | undefined,
+    private readonly sheltered: ReturnType<typeof rainShelter>,
   ) {
     const life = state?.life;
     root.traverse((obj) => {
@@ -189,6 +195,7 @@ class ObservationWorld {
         bundle.scene,
         state,
         npcs,
+        rainShelter(bundle.manifest),
       );
     } catch (error) {
       disposeObservationWorld(bundle.scene);
@@ -196,7 +203,8 @@ class ObservationWorld {
     }
   }
 
-  render(payload: WorldObservationPayload, aspect: number, onPrepared?: WorldPreparedHook): void {
+  render(payload: WorldObservationPayload, aspect: number, hooks?: CaptureHooks): void {
+    const onPrepared = hooks?.onPrepared;
     const { scene, renderer, atmo } = this.host;
     if (!this.attached) scene.add(this.root);
     const { look } = payload;
@@ -222,7 +230,7 @@ class ObservationWorld {
       onPrepared?.({ worldRoot: this.root, lifeGroup: life.group });
       this.bindOutput(life, first, onPrepared);
       const shadowView = this.prepareShadows(camera, stageName, onPrepared);
-      this.draw(payload, camera, look, windSpeed);
+      this.draw(payload, camera, look, windSpeed, hooks?.onRain);
       this.lastShadowView = shadowView;
     } finally {
       renderer.shadowMap.autoUpdate = true;
@@ -301,15 +309,17 @@ class ObservationWorld {
     camera: THREE.PerspectiveCamera,
     look: WorldObservationLook,
     windSpeed: number,
+    onRain: CaptureHooks['onRain'],
   ): void {
     const { scene, renderer, post } = this.host;
-    const rain = createRainStreaks(camera, look.rain, windSpeed, this.rainMaterial);
+    const rain = createRainStreaks(camera, look.rain, windSpeed, this.rainMaterial, this.sheltered);
     if (rain) {
       bindReceiverMask(this.rainMaterial);
       this.output.bind(this.rainMaterial);
       scene.add(rain);
     }
     try {
+      if (rain) onRain?.(rain);
       post.setEnabled(!payload.transparent);
       if (payload.transparent)
         drawTransparentWorld(renderer, scene, camera, this.water, this.output);
@@ -369,7 +379,7 @@ export class WorldObservationRenderer {
     payload: WorldObservationPayload,
     width: number,
     height: number,
-    options?: { readonly onPrepared?: WorldPreparedHook },
+    options?: CaptureHooks,
   ): Promise<{ readonly mime: 'image/png'; readonly data: string }> {
     try {
       if (this.canvas.width !== width || this.canvas.height !== height)
@@ -382,7 +392,7 @@ export class WorldObservationRenderer {
         this.releaseWorld();
         this.world = await ObservationWorld.load(this.loader, host, payload);
       }
-      this.world.render(payload, width / height, options?.onPrepared);
+      this.world.render(payload, width / height, options);
       return {
         mime: 'image/png',
         data: this.canvas.toDataURL('image/png').split(',')[1]!,

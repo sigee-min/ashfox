@@ -611,6 +611,7 @@
       "apps/cli/tests/integration/capture.test.ts#optics-metrics": 500,
       "apps/cli/tests/integration/capture.test.ts#optics-neon": 56000,
       "apps/cli/tests/integration/capture.test.ts#optics-plaza": 82000,
+      "apps/cli/tests/integration/capture.test.ts#optics-shelter": 79000,
       "apps/cli/tests/integration/capture.test.ts#optics-tavern": 79000,
       "apps/cli/tests/integration/capture.test.ts#cli": 37593,
       "apps/cli/tests/integration/capture.test.ts#horse": 57126,
