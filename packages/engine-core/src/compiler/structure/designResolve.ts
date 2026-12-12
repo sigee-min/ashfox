@@ -153,25 +153,18 @@ const validateResolvedOps = (ops: readonly StructureOp[], ownerPath: string): vo
   }
 };
 
-/**
- * Canonical typed `export design` records of one unit (imported `alias.Design.field` references
- * lowered to scalars), as the design graph resolver sees them during compilation.
- */
-export const resolveOwnStructureDesigns = (
-  units: ReadonlyMap<string, StructureSourceUnit>,
-  ownerPath: string,
-  relative: (owner: string, spec: string) => string,
-): Readonly<Record<string, Readonly<Record<string, StructureParamValue>>>> =>
-  lowerCrossStructureDesigns(units, relative, new Map()).get(ownerPath) ??
-  units.get(ownerPath)?.designs ??
-  {};
+export interface ResolvedStructureDesigns {
+  readonly units: ReadonlyMap<string, StructureSourceUnit>;
+  readonly designs: DesignMap;
+  readonly usedImports: ReadonlyMap<string, ReadonlySet<string>>;
+}
 
 /** Resolves `alias.Design.field` references inside structure units and records used imports. */
 export const resolveStructureUnitDesigns = (
   units: ReadonlyMap<string, StructureSourceUnit>,
   relative: (owner: string, spec: string) => string,
-  usedImports: Map<string, Set<string>>,
-): ReadonlyMap<string, StructureSourceUnit> => {
+): ResolvedStructureDesigns => {
+  const usedImports = new Map<string, Set<string>>();
   const loweredDesigns = lowerCrossStructureDesigns(units, relative, usedImports);
   const next = new Map<string, StructureSourceUnit>();
   for (const [filePath, unit] of units) {
@@ -196,5 +189,5 @@ export const resolveStructureUnitDesigns = (
     });
     next.set(filePath, { ...unit, params, palette, ops, prefabs });
   }
-  return next;
+  return { units: next, designs: loweredDesigns, usedImports };
 };

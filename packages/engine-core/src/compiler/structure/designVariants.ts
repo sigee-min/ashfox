@@ -1,9 +1,9 @@
 import type { CompiledModel } from '../../model/compiled';
 import type { StructureParamValue, StructureSourceUnit } from '../../project/structure/contract';
 import { evaluateScalarExpr } from '../../project/structure/expr';
-import { compileStructureUnits } from './compile';
-import { evaluateStructure } from './eval';
-import { resolveOwnStructureDesigns, resolveStructureUnitDesigns } from './designResolve';
+import { compileEvaluatedStructure, requireStructureEntry } from './compile';
+import { evaluateResolvedStructure } from './eval';
+import { resolveStructureUnitDesigns, type ResolvedStructureDesigns } from './designResolve';
 import type { TextureAsset } from '../../model/texture';
 import type { HooksDocument } from '../../hooks/contract';
 import type { StructureAuditEvaluator, StructureGrid, StructureProduct } from './contract';
@@ -36,58 +36,55 @@ const assertOverride = (
  * One structure entry re-parameterised by its own `export design` record: matching `params`
  * take the canonical typed design values and every derived scalar param is re-evaluated in
  * declaration order, so a design variant compiles exactly like a hand-edited copy of the params
- * block. Untouched design-reference params stay raw so compilation still records their imports.
+ * block.
  */
 const structureDesignVariantUnit = (
   rootPath: string,
   unit: StructureSourceUnit,
-  resolvedParams: Readonly<Record<string, StructureParamValue>>,
   designs: Readonly<Record<string, Readonly<Record<string, StructureParamValue>>>>,
   designName: string,
 ): StructureSourceUnit => {
   const design =
     designs[designName] ?? failEval(rootPath, 'structure.syntax', `unknown design "${designName}"`);
   for (const [field, value] of Object.entries(design)) {
-    assertOverride(rootPath, designName, field, resolvedParams[field], value);
+    assertOverride(rootPath, designName, field, unit.params[field], value);
   }
-  const typed: Record<string, StructureParamValue> = {};
   const params: Record<string, StructureParamValue> = {};
   for (const name of Object.keys(unit.params)) {
     const override = design[name];
     const source = unit.paramSources?.[name];
     if (override !== undefined) {
-      typed[name] = params[name] = override;
+      params[name] = override;
     } else if (source !== undefined) {
-      typed[name] = params[name] = evaluateScalarExpr(source, typed, rootPath, 'params');
+      params[name] = evaluateScalarExpr(source, params, rootPath, 'params');
     } else {
-      typed[name] = resolvedParams[name]!;
       params[name] = unit.params[name]!;
     }
   }
   return { ...unit, params };
 };
 
-/** Root-swapped unit maps, one per own `export design` of the entry, in declaration order. */
-const designVariantUnitMaps = (
+/** Resolve authored references once, before any variant can replace their only use. */
+function* designVariants(
   rootPath: string,
   units: ReadonlyMap<string, StructureSourceUnit>,
   relative: (owner: string, specifier: string) => string,
-): readonly (readonly [string, ReadonlyMap<string, StructureSourceUnit>])[] => {
+): IterableIterator<readonly [string, ResolvedStructureDesigns]> {
   const root = units.get(rootPath);
-  if (!root) return [];
+  if (!root) return;
   const names = structureDesignNames(root);
-  if (names.length === 0) return [];
-  const resolvedRoot = resolveStructureUnitDesigns(units, relative, new Map()).get(rootPath)!;
-  const designs = resolveOwnStructureDesigns(units, rootPath, relative);
-  return names.map((designName) => {
-    const variantUnits = new Map(units);
-    variantUnits.set(
-      rootPath,
-      structureDesignVariantUnit(rootPath, root, resolvedRoot.params, designs, designName),
-    );
-    return [designName, variantUnits] as const;
-  });
-};
+  if (names.length === 0) return;
+  const resolved = resolveStructureUnitDesigns(units, relative);
+  const resolvedRoot = resolved.units.get(rootPath)!;
+  const designs =
+    resolved.designs.get(rootPath) ??
+    failEval(rootPath, 'structure.syntax', 'missing resolved designs');
+  for (const name of names) {
+    const variantUnits = new Map(resolved.units);
+    variantUnits.set(rootPath, structureDesignVariantUnit(rootPath, resolvedRoot, designs, name));
+    yield [name, { ...resolved, units: variantUnits }];
+  }
+}
 
 /**
  * Compiles every own `designs` variant of one structure entry (for example all growth stages
@@ -104,17 +101,16 @@ export const compileStructureDesignVariants = (
   tileTextureCache?: Map<string, TextureAsset>,
 ): ReadonlyMap<string, StructureProduct> => {
   const out = new Map<string, StructureProduct>();
-  for (const [designName, variantUnits] of designVariantUnitMaps(rootPath, units, relative)) {
+  for (const [designName, variant] of designVariants(rootPath, units, relative)) {
     out.set(
       designName,
       // No evaluated-grid cache: it is keyed by entry path and would return the base grid.
-      compileStructureUnits(
+      compileEvaluatedStructure(
         rootPath,
-        variantUnits,
+        requireStructureEntry(rootPath, variant.units),
+        evaluateResolvedStructure(rootPath, variant, relative),
         customModels,
-        relative,
         evaluateAudit,
-        undefined,
         resolveHooks,
         tileTextureCache,
       ),
@@ -132,10 +128,10 @@ export const evaluateStructureDesignGrids = (
   rootPath: string,
   units: ReadonlyMap<string, StructureSourceUnit>,
   relative: (owner: string, specifier: string) => string,
-): ReadonlyMap<string, StructureGrid> =>
-  new Map(
-    designVariantUnitMaps(rootPath, units, relative).map(([designName, variantUnits]) => [
-      designName,
-      evaluateStructure(rootPath, variantUnits, relative).grid,
-    ]),
-  );
+): ReadonlyMap<string, StructureGrid> => {
+  const grids = new Map<string, StructureGrid>();
+  for (const [name, variant] of designVariants(rootPath, units, relative)) {
+    grids.set(name, evaluateResolvedStructure(rootPath, variant, relative).grid);
+  }
+  return grids;
+};

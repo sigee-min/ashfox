@@ -84,7 +84,7 @@ const buildStubStructureDocument = (
   return doc;
 };
 
-const requireStructureEntry = (
+export const requireStructureEntry = (
   rootPath: string,
   units: ReadonlyMap<string, StructureSourceUnit>,
 ): StructureSourceUnit => {
@@ -112,7 +112,26 @@ export const compileStructureUnits = (
   tileTextureCache?: Map<string, TextureAsset>,
 ): StructureProduct => {
   const root = requireStructureEntry(rootPath, units);
-  const { grid, prefabUses } = evaluateStructure(rootPath, units, relative, evaluatedGridCache);
+  return compileEvaluatedStructure(
+    rootPath,
+    root,
+    evaluateStructure(rootPath, units, relative, evaluatedGridCache),
+    customModels,
+    evaluateAudit,
+    resolveHooks,
+    tileTextureCache,
+  );
+};
+
+export const compileEvaluatedStructure = (
+  rootPath: string,
+  root: StructureSourceUnit,
+  { grid, prefabUses }: EvaluatedStructureResult,
+  customModels: Readonly<Record<string, CompiledModel>>,
+  evaluateAudit: StructureAuditEvaluator,
+  resolveHooks?: (grid: StructureGrid) => HooksDocument | undefined,
+  tileTextureCache?: Map<string, TextureAsset>,
+): StructureProduct => {
   const gridHooks = resolveSocketAnchors(grid, mergeInteriorHooks(grid, resolveHooks?.(grid)));
   const hooks = toStructureFrame(grid, gridHooks);
   for (const state of grid.states) assertCatalogBlock(rootPath, state);
