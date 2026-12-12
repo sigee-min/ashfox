@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { exportStructureGltfResolved } from '../../src/export/pipeline/structure';
 import { canonicalTextureBytes } from '../../src/export/texture';
 import type { TextureAsset } from '../../src/model';
-import { sha256ByteDigest } from '../../src/provenance/digest';
+import { publishReadonly } from '../../src/readonlyBuffer';
+import { canonicalJsonString } from '../../src/canonicalJson';
+import { compileModelGlbBytes } from '../../src/export/targets/gltf/exporter';
+import { sha256Digest, sha256ByteDigest } from '../../src/provenance/digest';
 import { testStructureSource } from '../support/structuresource';
 import { binaryFiles, exportProject } from './fixture';
 
@@ -65,7 +68,63 @@ const checkImages = (data: Uint8Array, textures: TextureAsset[]): void => {
   }
 };
 
+const checkDetachedMaps = async (): Promise<void> => {
+  const asset = texture(base.id, 'maps', '#ff0000');
+  const { width, height } = asset;
+  const rgba = new Uint8Array(width * height * 4).fill(128);
+  const other = new Uint8Array(rgba.length).fill(200);
+  const normal = { width, height, rgba: publishReadonly(rgba) };
+  const pbr = {
+    roughness: 0.5,
+    metallic: 0,
+    normal,
+    metallicRoughness: { ...normal, rgba: publishReadonly(other) },
+  };
+  const input = {
+    ...document,
+    textures: {
+      [asset.id]: { ...asset, pbr },
+      alias: { ...asset, id: 'alias', name: 'alias', pbr: { ...pbr, normal: { ...normal } } },
+    },
+  };
+  const expectedHash = sha256Digest(canonicalJsonString(input));
+  const expected = await compileModelGlbBytes(input, { includeLods: true });
+  const original = globalThis.Uint8Array;
+  const tracked = new WeakSet<Uint8Array>([rgba, other]);
+  let copied = 0;
+  // Follow copies of copies without counting unrelated PNG and GLB allocations.
+  globalThis.Uint8Array = new Proxy(original, {
+    construct(target, args) {
+      const result = Reflect.construct(target, args) as Uint8Array;
+      if (tracked.has(args[0])) {
+        copied += result.byteLength;
+        tracked.add(result);
+      }
+      return result;
+    },
+  });
+  try {
+    const pending = exportStructureGltfResolved(input, 'bucket', testStructureSource('bucket'));
+    rgba.fill(0);
+    other.fill(0);
+    asset.source.key = 'changed';
+    const bundle = await pending;
+    assert.equal(copied, rgba.byteLength + other.byteLength);
+    assert.equal(bundle.lineage.productHash, expectedHash);
+    assert.deepEqual(binaryFiles(bundle)[0]!.data, expected);
+  } finally {
+    globalThis.Uint8Array = original;
+  }
+  asset.source.key = 'same.png';
+  normal.rgba = publishReadonly(rgba.subarray(1));
+  await assert.rejects(
+    exportStructureGltfResolved(input, 'bucket', testStructureSource('bucket')),
+    /validation failed/,
+  );
+};
+
 const run = async (): Promise<void> => {
+  await checkDetachedMaps();
   const red = texture(base.id, 'red', '#ff0000');
   // Different samplers keep both PNGs individually addressable in the GLB.
   const blue: TextureAsset = {
