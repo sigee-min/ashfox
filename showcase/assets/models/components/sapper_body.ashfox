@@ -1,0 +1,110 @@
+ashfox 1
+module sapper_body {
+  import "std/model/rig/biped" as biped;
+  import "std/model/anatomy/head" as head_kit;
+  import "std/model/face/goblin" as goblin_face;
+  export surface contract SapperBodySkin {
+    chart hips box { coverage = opaque; }
+    chart belt box { coverage = opaque; }
+    chart apron flat { coverage = binary; }
+    chart waist box { coverage = opaque; }
+    chart chest box { coverage = opaque; }
+    chart neck box { coverage = opaque; }
+    chart pack box { coverage = opaque; }
+    chart goggles box { coverage = opaque; }
+    chart arm box { coverage = opaque; }
+    chart forearm box { coverage = opaque; }
+    chart glove box { coverage = opaque; }
+    chart leg box { coverage = opaque; }
+    chart shin box { coverage = opaque; }
+    chart boot box { coverage = opaque; }
+    material = double;
+  }
+
+  export component SapperBody {
+    requires rig skeleton: biped.BipedRig;
+    requires surface skin: SapperBodySkin;
+    requires surface face_surf: goblin_face.GoblinFaceSurface;
+    provides socket head_mount: head_kit.HeadSocket capacity = one;
+    bind bone root to skeleton.root;
+    bind bone pelvis to skeleton.pelvis;
+    bind bone spine to skeleton.spine;
+    bind bone chest to skeleton.chest;
+    bind bone neck to skeleton.neck;
+    bind bone head to skeleton.head;
+    bind bone left_arm to skeleton.left_arm;
+    bind bone left_forearm to skeleton.left_forearm;
+    bind bone left_hand to skeleton.left_hand;
+    bind bone right_arm to skeleton.right_arm;
+    bind bone right_forearm to skeleton.right_forearm;
+    bind bone right_hand to skeleton.right_hand;
+    bind bone weapon to skeleton.weapon;
+    bind bone left_leg to skeleton.left_leg;
+    bind bone left_shin to skeleton.left_shin;
+    bind bone left_foot to skeleton.left_foot;
+    bind bone right_leg to skeleton.right_leg;
+    bind bone right_shin to skeleton.right_shin;
+    bind bone right_foot to skeleton.right_foot;
+    bind socket head_mount to bone head { frame { origin = (0u, -1u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
+    geometry {
+      bone root {
+        bone pelvis {
+          cube hips { origin = (-4u, 11u, -2.5u); size = (8u, 3u, 5u); surface = skin.hips; }
+          cube belt { origin = (-4.5u, 12.6u, -3u); size = (9u, 2u, 6u); surface = skin.belt; }
+          plane apron { origin = (2.5u, 7u, -2.6u); size = (5u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); surface = skin.apron; }
+          bone spine {
+            taper waist { origin = (-4u, 13.7u, -2.5u); size = (8u, 4u, 5u); top_scale = (1.06, 1.04); axis = y; surface = skin.waist; }
+            bone chest {
+              cube chest { origin = (-4.5u, 17.2u, -3u); size = (9u, 6u, 6u); pivot = (0u, 18u, 0u); rotation = (-6deg, 0deg, 0deg); surface = skin.chest; }
+              cube powder_pack { origin = (-3.5u, 15.8u, 3u); size = (7u, 7u, 4u); surface = skin.pack; }
+              bone neck {
+                cube neck_col { origin = (-2u, 22.8u, -2u); size = (4u, 2u, 4u); surface = skin.neck; }
+                bone head {
+                  expression_slot face { origin = (3u, 24.5u, -4.08u); size = (6u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = face_surf.neutral; blink = face_surf.blink; fierce = face_surf.fierce; hurt = face_surf.hurt; }
+                  cube miner_goggles { origin = (-4.5u, 28.5u, -4.5u); size = (9u, 2u, 2u); surface = skin.goggles; }
+                }
+              }
+              bone left_arm {
+                cube arm_l { origin = (-7.5u, 16.2u, -1.5u); size = (3u, 6u, 3u); surface = skin.arm; }
+                bone left_forearm {
+                  cube forearm_l { origin = (-7.5u, 12.1u, -1.5u); size = (3u, 5u, 3u); surface = skin.forearm; }
+                  bone left_hand {
+                    cube glove_l { origin = (-8.5u, 9.5u, -2u); size = (4u, 3u, 4u); surface = skin.glove; }
+                  }
+                }
+              }
+              bone right_arm {
+                cube arm_r { origin = (4.5u, 16.2u, -1.5u); size = (3u, 6u, 3u); surface = skin.arm; }
+                bone right_forearm {
+                  cube forearm_r { origin = (4.5u, 12.1u, -1.5u); size = (3u, 5u, 3u); surface = skin.forearm; }
+                  bone right_hand {
+                    cube glove_r { origin = (4.5u, 9.5u, -2u); size = (4u, 3u, 4u); surface = skin.glove; }
+                    bone weapon {}
+                  }
+                }
+              }
+            }
+          }
+          bone left_leg {
+            taper leg_l { origin = (-4u, 5.9u, -2u); size = (4u, 6u, 4u); top_scale = (1.06, 1.06); axis = y; surface = skin.leg; }
+            bone left_shin {
+              taper shin_l { origin = (-4u, 2.5u, -2u); size = (4u, 4u, 4u); top_scale = (1.06, 1.06); axis = y; surface = skin.shin; }
+              bone left_foot {
+                taper boot_l { origin = (-4u, 0u, -3.5u); size = (4u, 3u, 5u); top_scale = (0.94, 0.9); axis = y; surface = skin.boot; }
+              }
+            }
+          }
+          bone right_leg {
+            taper leg_r { origin = (0u, 5.9u, -2u); size = (4u, 6u, 4u); top_scale = (1.06, 1.06); axis = y; surface = skin.leg; }
+            bone right_shin {
+              taper shin_r { origin = (0u, 2.5u, -2u); size = (4u, 4u, 4u); top_scale = (1.06, 1.06); axis = y; surface = skin.shin; }
+              bone right_foot {
+                taper boot_r { origin = (0u, 0u, -3.5u); size = (4u, 3u, 5u); top_scale = (0.94, 0.9); axis = y; surface = skin.boot; }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

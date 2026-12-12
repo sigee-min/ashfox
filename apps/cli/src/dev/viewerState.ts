@@ -10,6 +10,7 @@ import type { DevViewerState } from '@ashfox/render-core';
 import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
 import {
   extractModelGlbMeta,
+  projectStructurePayload,
   projectVfxPayload,
   renderWorldTopMedia,
   soundWaveBins,
@@ -58,14 +59,10 @@ const attachViewerPayload = (
     const s = product.structure;
     return {
       ...base,
-      structure: {
-        id: s.id,
-        size: s.grid.size,
-        glb: buildStructureGlbBytes(s, { includeLods: false }),
-        playableMeta: s.playableMeta,
-        floors: s.grid.floors,
-        rooms: s.grid.rooms,
-      },
+      structure: projectStructurePayload(
+        s,
+        buildStructureGlbBytes(s, { includeLods: false, look: product.look }),
+      ),
     };
   }
   if (prepared.sprite?.kind === 'dev')

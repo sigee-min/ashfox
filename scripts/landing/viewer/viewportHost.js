@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { configureStudioRenderer } from './ibl.js';
 
 let sharedRenderer = null;
-let defaultToneMapping = THREE.NeutralToneMapping;
-let defaultToneMappingExposure = 0.9;
+let defaultToneMapping = THREE.NoToneMapping;
+let defaultToneMappingExposure = 1;
 let rafId = 0;
 let rrCursor = 0;
 let leasedEntry = null;

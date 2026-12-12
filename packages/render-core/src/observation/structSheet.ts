@@ -15,9 +15,8 @@ import {
   type StructureSceneBuildOptions,
   type StructureSceneHandle,
 } from '../glbStruct';
-import { createTwilightSkyTexture, frameStructureShadows } from '../structStage';
-import { createViewportEnvironment } from '../viewportEnvironment';
-import type { ViewOptions } from './contract';
+import { createStudioEnvironment } from '../viewportEnvironment';
+import type { StudioView } from './contract';
 import { GifFrameRecorder } from '../capture/gifRecorder';
 import { planReplayFrames, type ReplayFramePlan } from '../capture/replayTiming';
 import { createCanvas2d, fillBackground } from './modelRender';
@@ -68,35 +67,7 @@ const deriveCutSlices = (
     ? payload.cutSlices
     : collectStructureCutBands(payload.floors, payload.size[1]);
 
-type SheetEnvironmentId = ViewOptions['environment'] | 'blueprint' | 'twilight';
-
-const applySurfaceBackdrop = (
-  surface: CaptureSurface,
-  backgroundStyle: ViewOptions['background'],
-  envId: SheetEnvironmentId,
-): (() => void) | null => {
-  surface.scene.fog = null;
-  if (backgroundStyle !== 'environment') {
-    surface.scene.background = null;
-    surface.renderer.setClearColor(0x000000, 0);
-    return null;
-  }
-  if (envId === 'blueprint') {
-    surface.scene.background = new THREE.Color('#131924');
-    return null;
-  }
-  if (envId === 'twilight') {
-    const sky = createTwilightSkyTexture();
-    surface.scene.background = sky;
-    return () => sky.dispose();
-  }
-  const env = createViewportEnvironment(envId);
-  surface.scene.background = env.background;
-  return () => env.dispose();
-};
-
 type TileRenderOptions = StructureSceneBuildOptions & {
-  readonly envId: SheetEnvironmentId;
   readonly positionCamera: (
     bounds: THREE.Box3,
     camera: THREE.PerspectiveCamera,
@@ -132,23 +103,29 @@ const renderTileToCanvas = async (
   surface: CaptureSurface,
   tileCanvas: ReturnType<typeof createCanvas2d>,
   payload: StructureObservationPayload,
-  v: ViewOptions,
+  v: StudioView,
   options: TileRenderOptions,
   sceneCache: SceneCacheEntry[],
 ): Promise<void> => {
   surface.renderer.localClippingEnabled = options.clipY !== undefined && options.glb === undefined;
   const handle = await acquireCachedScene(sceneCache, payload, options);
+  if (options.twilight) {
+    if (!v.twilight) throw new Error('Missing twilight look');
+    surface.environment.dispose();
+    surface.environment = createStudioEnvironment(surface.renderer, surface.scene, surface.camera, {
+      ...v.studio,
+      look: v.twilight,
+    });
+  }
   surface.scene.add(handle.root);
-  const disposeBackdrop = applySurfaceBackdrop(surface, v.background, options.envId);
   try {
-    frameStructureShadows(surface.scene, handle.bounds, options.twilight ?? false);
+    surface.environment.prepare(handle.root);
     options.positionCamera(handle.bounds, surface.camera, handle.root);
-    surface.renderer.render(surface.scene, surface.camera);
+    surface.environment.render(surface.camera);
     const bg = v.background === 'environment' ? 'transparent' : v.background;
     fillBackground(tileCanvas.context, tileCanvas.canvas.width, tileCanvas.canvas.height, bg);
     tileCanvas.context.drawImage(surface.renderCanvas, 0, 0);
   } finally {
-    disposeBackdrop?.();
     surface.scene.remove(handle.root);
   }
 };
@@ -156,7 +133,7 @@ const renderTileToCanvas = async (
 const renderGridSheet = async (
   cols: number,
   rows: number,
-  v: ViewOptions,
+  v: StudioView,
   sheetBg: string,
   renderItem: (
     idx: number,
@@ -172,7 +149,7 @@ const renderGridSheet = async (
     width: tileW,
     height: tileH,
     cameraMode: 'perspective',
-    environment: v.environment,
+    studio: v.studio,
     forward: 'north',
   });
   const tileCanvas = createCanvas2d(tileW, tileH);
@@ -200,7 +177,7 @@ const renderConfiguredSheet = async (
   rows: number,
   tiles: readonly SheetTileConfig[],
   payload: StructureObservationPayload,
-  v: ViewOptions,
+  v: StudioView,
   sheetBg?: string,
 ) => {
   const sceneCache: SceneCacheEntry[] = [];
@@ -222,15 +199,10 @@ const renderConfiguredSheet = async (
   }
 };
 
-const angleTiles = (
-  defaultEnv: SheetEnvironmentId,
-  specs: readonly ExteriorTileSpec[],
-  zoom: number,
-): readonly SheetTileConfig[] =>
+const angleTiles = (specs: readonly ExteriorTileSpec[], zoom: number): readonly SheetTileConfig[] =>
   specs.map((spec) => ({
     label: spec.label,
     twilight: spec.twilight,
-    envId: spec.twilight ? 'twilight' : defaultEnv,
     positionCamera: (bounds, cam) =>
       frameHeroAngles(cam, bounds, spec.azimuth, spec.elevation, zoom),
   }));
@@ -243,13 +215,12 @@ const cutawayTiles = (
     label: s.label,
     glb: s.glb,
     clipY: s.cutY,
-    envId: 'blueprint',
     positionCamera: (b, cam) => frameBoxAtAngles(cam, b, 35, 58, zoom * 1.18, 42, 1.04),
   }));
   if (base.length === 3) {
     base.push({
       label: 'ISOMETRIC OVERVIEW',
-      envId: 'blueprint',
+
       dioramaBase: false,
       positionCamera: (b, cam) => frameBoxAtAngles(cam, b, -135, 24, zoom * 1.12, 42, 1.03),
     });
@@ -257,15 +228,11 @@ const cutawayTiles = (
   return base;
 };
 
-const interiorTiles = (
-  payload: StructureObservationPayload,
-  envId: SheetEnvironmentId,
-): readonly SheetTileConfig[] => {
+const interiorTiles = (payload: StructureObservationPayload): readonly SheetTileConfig[] => {
   let resolveCamera: ReturnType<typeof createInteriorCameraResolver> | undefined;
   return planInteriorTiles(payload).map((tile) => ({
     label: tile.label,
     interiorFill: true,
-    envId,
     positionCamera: (_b, camera, root) => {
       resolveCamera ??= createInteriorCameraResolver(root, payload);
       const { eye, lookAt } = resolveCamera(tile);
@@ -276,12 +243,11 @@ const interiorTiles = (
 
 const buildSheetPlan = (
   payload: StructureObservationPayload,
-  v: ViewOptions,
+  v: StudioView,
 ): { cols: number; rows: number; tiles: readonly SheetTileConfig[]; sheetBg?: string } => {
   const frontAz = detectFrontAzimuth(payload);
   if (v.sheet === 'exterior') {
-    const dayEnv = v.environment === 'studio' ? 'day' : v.environment;
-    return { cols: 2, rows: 3, tiles: angleTiles(dayEnv, tileSpecs(frontAz, 'exterior'), v.zoom) };
+    return { cols: 2, rows: 3, tiles: angleTiles(tileSpecs(frontAz, 'exterior'), v.zoom) };
   }
   if (v.sheet === 'cutaway') {
     const slices = deriveCutSlices(payload);
@@ -290,7 +256,7 @@ const buildSheetPlan = (
     return { cols: 2, rows: Math.max(1, Math.ceil(tiles.length / 2)), tiles, sheetBg };
   }
   if (v.sheet === 'interior') {
-    const tiles = interiorTiles(payload, v.environment);
+    const tiles = interiorTiles(payload);
     const cols = tiles.length === 1 ? 1 : 2;
     return {
       cols,
@@ -302,7 +268,7 @@ const buildSheetPlan = (
     return {
       cols: 2,
       rows: 2,
-      tiles: angleTiles(v.environment, tileSpecs(frontAz, 'turnaround'), v.zoom),
+      tiles: angleTiles(tileSpecs(frontAz, 'turnaround'), v.zoom),
     };
   }
   const az = resolveSingleAzimuth(payload, v);
@@ -311,7 +277,6 @@ const buildSheetPlan = (
     label: '',
     clipY: v.cutaway,
     ...(el < 0 ? { dioramaBase: false } : {}),
-    envId: v.environment,
     positionCamera: (b, cam) => frameHeroAngles(cam, b, az, el, v.zoom),
   };
   return { cols: 1, rows: 1, tiles: [single] };
@@ -320,7 +285,7 @@ const buildSheetPlan = (
 /** Captures single-view or 3-mode architectural sheets for structures. */
 export const captureStructureObservation = async (
   payload: StructureObservationPayload,
-  v: ViewOptions,
+  v: StudioView,
 ): Promise<{ mime: string; data: string }> => {
   const plan = buildSheetPlan(payload, v);
   return renderConfiguredSheet(plan.cols, plan.rows, plan.tiles, payload, v, plan.sheetBg);
@@ -337,7 +302,7 @@ const attachBuildClipPlane = (root: THREE.Group, plane: THREE.Plane): void => {
 const prepareBuildClip = (
   surface: CaptureSurface,
   root: THREE.Group,
-  v: ViewOptions,
+  v: StudioView,
 ): THREE.Plane | null => {
   if (v.mode !== 'build' || v.cutaway !== undefined) {
     surface.renderer.localClippingEnabled = v.cutaway !== undefined;
@@ -354,7 +319,7 @@ const renderStructureGifFrames = (
   surface: CaptureSurface,
   output: ReturnType<typeof createCanvas2d>,
   handle: StructureSceneHandle,
-  v: ViewOptions,
+  v: StudioView,
   plan: ReplayFramePlan,
   clipPlane: THREE.Plane | null,
 ): Uint8Array => {
@@ -366,7 +331,7 @@ const renderStructureGifFrames = (
   for (let i = 0; i < frames; i += 1) {
     if (clipPlane) clipPlane.constant = 1 + (payload.size[1] * (i + 1)) / frames;
     frameHeroAngles(surface.camera, handle.bounds, baseAz + (360 * i) / frames, el, v.zoom);
-    surface.renderer.render(surface.scene, surface.camera);
+    surface.environment.render(surface.camera);
     fillBackground(output.context, v.width, v.height, bg);
     output.context.drawImage(surface.renderCanvas, 0, 0);
     recorder.addFrame(output.context, plan.delaysMs[i]!);
@@ -377,30 +342,27 @@ const renderStructureGifFrames = (
 /** Renders structure turntable or build-reveal GIF directly from bakedMesh. */
 export const captureStructureGif = async (
   payload: StructureObservationPayload,
-  v: ViewOptions,
+  v: StudioView,
 ): Promise<{ mime: string; data: string }> => {
   const plan = planReplayFrames(v.duration ?? 3, v.fps);
   if (plan.frames > 300 || plan.frames * v.width * v.height > 100000000)
     throw new Error('Replay exceeds 300 frames or 100 million pixels');
-  const twilight = v.environment === 'evening' || v.environment === 'night';
-  const handle = await buildStructureScene(payload, { clipY: v.cutaway, twilight });
+  const handle = await buildStructureScene(payload, { clipY: v.cutaway });
   const surface = createCaptureSurface({
     width: v.width,
     height: v.height,
     cameraMode: 'perspective',
-    environment: v.environment,
+    studio: v.studio,
     forward: 'north',
   });
   const output = createCanvas2d(v.width, v.height);
-  const disposeBackdrop = applySurfaceBackdrop(surface, v.background, v.environment);
   try {
     surface.scene.add(handle.root);
-    frameStructureShadows(surface.scene, handle.bounds, twilight);
+    surface.environment.prepare(handle.root);
     const clipPlane = prepareBuildClip(surface, handle.root, v);
     const bytes = renderStructureGifFrames(payload, surface, output, handle, v, plan, clipPlane);
     return { mime: 'image/gif', data: encodeBase64Bytes(bytes) };
   } finally {
-    disposeBackdrop?.();
     surface.scene.remove(handle.root);
     handle.dispose();
     disposeCaptureSurface(surface);

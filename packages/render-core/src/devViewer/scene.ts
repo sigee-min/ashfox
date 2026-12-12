@@ -5,11 +5,9 @@ import { loadModelGlbScene, type ModelGlbMetaOptions } from '../glbModel';
 import { buildStructureScene, type StructureObservationPayload } from '../glbStruct';
 import { loadVfxGlbScene, type VfxObservationPayload } from '../glbVfx';
 import {
-  addViewportLighting,
-  applyStudioEnvironmentTarget,
+  type StudioEnvironment,
+  type StudioOptions,
   createGroundContactShadow,
-  createViewportEnvironment,
-  disposeViewportLighting,
   fitDirectionalShadowBounds,
 } from '../viewportEnvironment';
 import type { DevInspectRef, DevViewerState, ViewerContext } from './contract';
@@ -61,29 +59,35 @@ const addStructurePickBoxes = (
   };
 };
 
-/** Configure scene background, IBL environment target, and viewport key/fill/rim lighting. */
 const setupSceneLighting = (
+  ctx: ViewerContext,
   scene: THREE.Scene,
-  environmentTarget: THREE.WebGLRenderTarget,
-  twilight = false,
-): (() => void) => {
-  const env = createViewportEnvironment(twilight ? 'evening' : 'studio');
-  scene.background = env.background;
-  applyStudioEnvironmentTarget(scene, environmentTarget);
-  addViewportLighting(scene);
-  return () => {
-    disposeViewportLighting(scene);
-    env.dispose();
-  };
+  handle: { readonly root: THREE.Object3D; dispose(): void },
+  look: StudioOptions['look'] | undefined,
+): StudioEnvironment => {
+  let studio: StudioEnvironment | undefined;
+  try {
+    if (!look) throw new Error('Missing compiled asset look');
+    studio = ctx.createStudioEnvironment(ctx.renderer, scene, ctx.camera, {
+      look,
+      backdrop: 'sky',
+      quality: 'balanced',
+    });
+    studio.prepare(handle.root);
+    return studio;
+  } catch (error) {
+    studio?.dispose();
+    handle.dispose();
+    throw error;
+  }
 };
-
 /** Disposes the committed preview and resets its scene and overlay controls. */
 export const disposeActiveScene = (ctx: ViewerContext): void => {
   clearSelectionHighlight(ctx);
+  ctx.environment?.dispose();
+  ctx.environment = null;
   ctx.disposeActive();
   ctx.disposeActive = () => {};
-  ctx.disposeSceneLighting();
-  ctx.disposeSceneLighting = () => {};
   ctx.tick = null;
   ctx.dom.playback.replaceChildren();
   ctx.dom.preview2d.replaceChildren();
@@ -96,13 +100,13 @@ export const disposeActiveScene = (ctx: ViewerContext): void => {
 const commitScene = (
   ctx: ViewerContext,
   scene: THREE.Scene,
-  disposeLighting: () => void,
+  environment: StudioEnvironment | null,
   disposeActive: () => void,
   inspectRefs: readonly DevInspectRef[],
 ): void => {
   disposeActiveScene(ctx);
   ctx.activeScene = scene;
-  ctx.disposeSceneLighting = disposeLighting;
+  ctx.environment = environment;
   ctx.disposeActive = disposeActive;
   ctx.activeRefs = inspectRefs;
   renderInspectSelection(ctx.dom, inspectRefs[0] ?? null);
@@ -112,8 +116,7 @@ const commitScene = (
 export const mount2dContent = (ctx: ViewerContext, state: DevViewerState): void => {
   const scene = new THREE.Scene();
   const soundPreview = !state.png && state.sounds ? createSoundPreviews(state.sounds) : null;
-  const disposeLighting = setupSceneLighting(scene, ctx.environmentTarget);
-  commitScene(ctx, scene, disposeLighting, soundPreview?.dispose ?? (() => {}), state.inspectRefs);
+  commitScene(ctx, scene, null, soundPreview?.dispose ?? (() => {}), state.inspectRefs);
   ctx.dom.preview2d.style.display = 'flex';
   if (state.png) {
     const img = el('img', undefined, {
@@ -144,13 +147,13 @@ export const mountVfxContent = async (
     return;
   }
   const scene = new THREE.Scene();
-  const disposeLighting = setupSceneLighting(scene, ctx.environmentTarget);
+  const environment = setupSceneLighting(ctx, scene, group, vfx.look);
   scene.add(group.root);
   const selectable: THREE.Object3D[] = [];
   group.root.traverse((o) => {
     if (o instanceof THREE.Mesh) selectable.push(o);
   });
-  commitScene(ctx, scene, disposeLighting, () => group.dispose(), inspectRefs);
+  commitScene(ctx, scene, environment, () => group.dispose(), inspectRefs);
   ctx.selectable = selectable;
   attachVfxPlayback(ctx, vfx, group);
   frameOrbitToRoot(group.root, ctx.orbit);
@@ -179,7 +182,7 @@ export const mountModelContent = async (
     return;
   }
   const scene = new THREE.Scene();
-  const disposeLighting = setupSceneLighting(scene, ctx.environmentTarget);
+  const environment = setupSceneLighting(ctx, scene, model, model.look);
   const bounds = computeRenderedSceneBounds(model.root);
   fitDirectionalShadowBounds(scene, bounds);
   const groundShadow = createGroundContactShadow(bounds, { studioStage: true });
@@ -187,7 +190,7 @@ export const mountModelContent = async (
   commitScene(
     ctx,
     scene,
-    disposeLighting,
+    environment,
     () => {
       groundShadow.dispose();
       model.dispose();
@@ -214,7 +217,7 @@ export const mountStructureContent = async (
     return;
   }
   const scene = new THREE.Scene();
-  const disposeLighting = setupSceneLighting(scene, ctx.environmentTarget);
+  const environment = setupSceneLighting(ctx, scene, handle, handle.look);
   scene.add(handle.root);
   const selectable: THREE.Object3D[] = [];
   handle.root.traverse((o) => {
@@ -224,7 +227,7 @@ export const mountStructureContent = async (
   commitScene(
     ctx,
     scene,
-    disposeLighting,
+    environment,
     () => {
       disposeProxies();
       handle.dispose();

@@ -1,3 +1,4 @@
+import { isSlotField } from './geometryKinds';
 import { freeze } from '../../../immutable';
 import type {
   AssetDeclaration,
@@ -268,23 +269,11 @@ const transformDesignArray = <T>(
   return freeze(out!) as T;
 };
 
-const EXPR_SLOT_GEOM_PROPS = new Set([
-  'origin',
-  'size',
-  'position',
-  'rotation',
-  'pivot',
-  'visible',
-  'u_axis',
-  'v_axis',
-  'placement',
-]);
-
-const isExprSlotVariantStmt = (entry: unknown): boolean =>
+const skipSlotSubstitution = (entry: unknown): boolean =>
   entry !== null &&
   typeof entry === 'object' &&
   (entry as { kind?: unknown }).kind === 'geometry-property' &&
-  !EXPR_SLOT_GEOM_PROPS.has(String((entry as { name?: unknown }).name));
+  !isSlotField(String((entry as { name?: unknown }).name));
 
 const transformDesignFieldValue = (
   state: DesignState,
@@ -296,7 +285,7 @@ const transformDesignFieldValue = (
 ): unknown => {
   if (skipVariants && key === 'statements' && Array.isArray(value)) {
     const mapped = value.map((stmt) =>
-      isExprSlotVariantStmt(stmt) ? stmt : transformDesignValue(state, file, stmt, depth + 1),
+      skipSlotSubstitution(stmt) ? stmt : transformDesignValue(state, file, stmt, depth + 1),
     );
     return mapped.some((m, i) => m !== value[i]) ? freeze(mapped) : value;
   }

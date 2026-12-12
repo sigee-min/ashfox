@@ -95,3 +95,8 @@ export const DEFAULT_VIEW: ViewOptions = {
   stage: 'final',
   mode: 'motion',
 };
+
+export interface StudioView extends ViewOptions {
+  readonly studio: import('../viewportEnvironment').StudioOptions;
+  readonly twilight?: import('../viewportEnvironment').StudioOptions['look'];
+}

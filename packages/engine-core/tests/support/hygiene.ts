@@ -1,0 +1,65 @@
+import { compileDirectoryWorkspace } from './camera';
+
+export const compileFiles = (entry: string, files: readonly { path: string; source: string }[]) => {
+  const entryFile = files.find((f) => f.path === entry);
+  const entryMatch = entryFile?.source.match(/\bmodel\s+(\S+)/u);
+  const entryName = entryMatch?.[1] ?? 'hygiene';
+  const cfg = JSON.stringify({
+    format: 'ashfox-workspace',
+    version: 2,
+    name: 'hygiene',
+    packages: [
+      {
+        name: 'hygiene',
+        root: 'assets/models',
+        manifest: {
+          format: 'ashfox-package',
+          version: 1,
+          dependencies: [],
+          entries: [{ name: entryName, path: entry }],
+          modules: files
+            .filter((f) => f.path !== entry)
+            .map((f) => ({
+              path: f.path,
+              subpath: `./${f.path.replace(/\.ashfox$/u, '')}`,
+            })),
+        },
+      },
+    ],
+    include: ['assets/**/*.ashfox'],
+    ignore: [],
+    build: { directory: 'dist/build' },
+    exports: [],
+  });
+  return compileDirectoryWorkspace(
+    cfg,
+    files.map((f) => ({ path: `assets/models/${f.path}`, source: f.source })),
+  );
+};
+
+export const diagnosticCodes = (result: ReturnType<typeof compileFiles>): string[] => {
+  if (result.ok) return [];
+  const codes: string[] = [];
+  for (const d of result.diagnostics) {
+    codes.push(d.code);
+    if (!d.message.startsWith('[')) continue;
+    try {
+      const parsed = JSON.parse(d.message) as Array<{ code?: string }>;
+      for (const inner of parsed) {
+        if (inner.code) codes.push(inner.code);
+      }
+    } catch {
+      // ignore non-json message
+    }
+  }
+  return codes;
+};
+
+export const minRig = `  rig contract R {
+    handedness = right;
+    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
+  }
+  skeleton Skel implements R {
+    bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+  }`;

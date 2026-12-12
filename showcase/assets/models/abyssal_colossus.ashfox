@@ -1,5 +1,6 @@
 ashfox 1
 model abyssal_colossus {
+  import "./components/colossus_crystals.ashfox" as crystals;
   import "std/model/rig/boss_multi" as boss;
   import "std/core/material/crystal" as crystal;
   import "std/core/hook/combat" as combat_hook;
@@ -113,28 +114,6 @@ model abyssal_colossus {
     }
   }
 
-  component CoreCrystal {
-    requires socket mount: boss.CoreSocket; requires surface skin: crystal.CrystalSurface;
-    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
-    geometry  {
-      bone root  {
-        taper crystal_heart  { origin = (-3u, -3u, -2u); size = (6u, 6u, 4u); top_scale = (0.5, 0.5); axis = z; surface = skin.core; }
-        taper shard_l  { origin = (-6u, -2u, -1u); size = (3u, 4u, 3u); top_scale = (0.4, 0.4); axis = y; pivot = (-3u, 0u, 0u); rotation = (0deg, 0deg, 24deg); mirror_x = shard_r; surface = skin.facet; }
-      }
-    }
-  }
-
-  component BackCrystalCluster {
-    requires socket mount: boss.BackPylonSocket; requires surface skin: crystal.CrystalSurface;
-    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
-    geometry  {
-      bone root  {
-        taper spire_l  { origin = (-6u, 0u, -1u); size = (3u, 10u, 3u); top_scale = (0.25, 0.25); axis = y; pivot = (-4u, 0u, 0u); rotation = (18deg, 0deg, 18deg); mirror_x = spire_r; surface = skin.facet; }
-        taper spire_mid  { origin = (-2u, 0u, -1u); size = (4u, 12u, 4u); top_scale = (0.2, 0.2); axis = y; pivot = (0u, 0u, 0u); rotation = (14deg, 0deg, 0deg); surface = skin.core; }
-      }
-    }
-  }
-
   motion idle for boss.BossMultiRig {
     duration = 2.8s; fps = 24; loop = loop; rest_relative = true;
     track pelvis.position { key 0s = (0u, 0u, 0u) smooth; key 1.4s = (0u, -0.8u, 0u) ease_in_out; key 2.8s = (0u, 0u, 0u) smooth; }
@@ -161,8 +140,8 @@ model abyssal_colossus {
   skeleton = boss.BossMultiSkeleton;
   motions = [idle, colossus_slam];
   use ColossusBody as colossus { skeleton = boss.BossMultiRig; skin = colossus_skin; }
-  use CoreCrystal as heart { skin = crystal_skin; }
-  use BackCrystalCluster as pylons { skin = pylon_skin; }
+  use crystals.CoreCrystal as heart { skin = crystal_skin; }
+  use crystals.BackCrystalCluster as pylons { skin = pylon_skin; }
   connect colossus.core_slot -> heart.mount;
   connect colossus.back_pylon -> pylons.mount;
   anchor boss_spawn : world_hook.SpawnPoint { bone = root; kind = creature; radius = 8.0; tag = "abyssal_colossus"; }

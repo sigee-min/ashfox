@@ -16,7 +16,10 @@ const wsCfg = JSON.stringify({
         version: 1,
         dependencies: [],
         entries: [{ name: 'main', path: 'main.ashfox' }],
-        modules: [],
+        modules: ['anatomy', 'coat', 'shape'].map((name) => ({
+          subpath: `./${name}`,
+          path: `${name}.ashfox`,
+        })),
       },
     },
   ],
@@ -27,13 +30,19 @@ const wsCfg = JSON.stringify({
 });
 
 const compileAndAudit = (
-  source: string,
-): { readonly report: AuditReport; readonly craft: ReturnType<typeof evaluateCraftFloor> } => {
-  const res = compileDirectoryWorkspace(wsCfg, [{ path: 'assets/models/main.ashfox', source }]);
+  files: ReturnType<typeof highCraftGriffinSource>,
+): {
+  readonly report: AuditReport;
+  readonly craft: ReturnType<typeof evaluateCraftFloor>;
+} => {
+  const res = compileDirectoryWorkspace(wsCfg, files);
   assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
   const prod = res.products[0];
   assert.equal(prod?.kind, 'model');
-  const report = evaluateAssetQuality({ model: prod.model, telemetry: prod.telemetry });
+  const report = evaluateAssetQuality({
+    model: prod.model,
+    telemetry: prod.telemetry,
+  });
   const craft = evaluateCraftFloor('creature', prod.model, {
     visibleNodeIds: new Set(Object.keys(prod.model.scene.nodes)),
     obbs: [],
@@ -59,7 +68,7 @@ const hasCraftFailure = (report: AuditReport, checkId: string): boolean =>
   report.hardGates.some((g) => !g.passed && g.message.includes(checkId)) ||
   failedCraftMetrics(report).includes(checkId);
 
-const highCraftGriffinSource = (opts?: {
+interface GriffinOptions {
   readonly extraTorso?: string;
   readonly extraHead?: string;
   readonly extraWing?: string;
@@ -72,31 +81,9 @@ const highCraftGriffinSource = (opts?: {
   readonly darkMetal?: boolean;
   readonly clippedWhite?: boolean;
   readonly stripLayers?: boolean;
-}): string => {
-  const o = opts ?? {};
-  const wingZ = o.flatWings ? '0deg' : '28deg';
-  const wingZRight = o.flatWings ? '0deg' : '-28deg';
-  const slotDecl = o.frontCrossEyes
-    ? `expression_slot face {
-         placement = front;
-         origin = (2u, 19u, -10.05u); size = (4u, 3u); u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u);
-         neutral = skin.eye_n; blink = skin.eye_b;
-       }`
-    : o.foreheadEyes
-      ? `expression_slot face {
-           placement = lateral_pair;
-           origin = (-4u, 21.8u, -8.5u); size = (4u, 2u);
-           neutral = skin.eye_n; blink = skin.eye_b;
-         }`
-      : `expression_slot face {
-           placement = lateral_pair;
-           size = (4u, 3u);
-           neutral = skin.eye_n; blink = skin.eye_b;
-         }`;
-  const steelColors = o.darkMetal ? '(#14181e, #242a33, #363e4a)' : '(#3b424a, #727e8a, #b0bcc7)';
-  const chestColors = o.clippedWhite
-    ? '(#f4f4f4, #fafafa, #ffffff)'
-    : '(#78746a, #b8b09c, #e6dec8)';
+}
+
+const anatomySource = (o: GriffinOptions): string => {
   const hindRig = o.omitHindLegs
     ? ''
     : `joint hindleg_l { parent = torso; role = leg; channels = rotation; }
@@ -105,48 +92,9 @@ const highCraftGriffinSource = (opts?: {
     ? ''
     : `bind hindleg_l { parent_origin = (-3u, -4u, 4u); }
        bind hindleg_r { parent_origin = (3u, -4u, 4u); }`;
-  const hindPortBinds = o.omitHindLegs
-    ? ''
-    : `bind bone hindleg_l to skeleton.hindleg_l;
-       bind bone hindleg_r to skeleton.hindleg_r;`;
-  const hindGeom = o.omitHindLegs
-    ? ''
-    : `bone hindleg_l {
-         cube thigh_l { origin = (-4u, 4u, 2u); size = (3u, 5u, 4u); surface = skin.thigh; }
-         cube paw_bl { origin = (-4u, 0u, 1u); size = (3u, 4u, 3u); surface = skin.claw_b; }
-       }
-       bone hindleg_r {
-         cube thigh_r { origin = (1u, 4u, 2u); size = (3u, 5u, 4u); surface = skin.thigh; }
-         cube paw_br { origin = (1u, 0u, 1u); size = (3u, 4u, 3u); surface = skin.claw_b; }
-       }`;
-  const wingPlumes = o.stripLayers
-    ? ''
-    : `plane plume_l { origin = (-16u, 16u, 0u); size = (8u, 4u); u_axis = (1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = skin.feather_p; }`;
-  const rightWingPlumes = o.stripLayers
-    ? ''
-    : `plane plume_r { origin = (8u, 16u, 0u); size = (8u, 4u); u_axis = (1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = skin.feather_p; }`;
-  const hasExtra = Boolean(o.extraTorso || o.extraHead || o.extraWing || o.extraTail || o.extraLeg);
-  const tailCharts = o.extraTail
-    ? ''
-    : 'chart tail_a box { coverage = opaque; } chart tail_b box { coverage = opaque; }';
-  const tailAtlas = o.extraTail
-    ? ''
-    : 'chart tail_a box { fill = gold; roughness = 0.74; grain = soft; } chart tail_b box { fill = gold; roughness = 0.74; grain = soft; }';
-  const hindCharts = o.omitHindLegs
-    ? ''
-    : 'chart claw_b box { coverage = opaque; } chart thigh box { coverage = opaque; }';
-  const hindAtlas = o.omitHindLegs
-    ? ''
-    : 'chart claw_b box { fill = steel; roughness = 0.30; metallic = 0.86; grain = brushed; } chart thigh box { fill = gold; roughness = 0.74; grain = soft; }';
-  const featherChart = o.stripLayers ? '' : 'chart feather_p flat { coverage = opaque; }';
-  const featherAtlas = o.stripLayers
-    ? ''
-    : 'chart feather_p flat { fill = ivory; grain = soft; pattern border { paint = gold; width = 1px; edges = bottom; } }';
-  const auxChart = hasExtra ? 'chart aux box { coverage = opaque; }' : '';
-  const auxAtlas = hasExtra ? 'chart aux box { fill = gold; roughness = 0.74; grain = soft; }' : '';
   return `ashfox 1
-model main {
-  rig contract R {
+module anatomy {
+  export rig contract R {
     joint root { parent = none; role = root; channels = (rotation, scale); }
     joint torso { parent = root; role = body; channels = (position, rotation); }
     joint head { parent = torso; role = head; channels = rotation; }
@@ -159,7 +107,7 @@ model main {
     ${hindRig}
     joint tail { parent = torso; role = tail; channels = rotation; }
   }
-  skeleton S implements R {
+  export skeleton S implements R {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind torso { parent_origin = (0u, 12u, 0u); }
     bind head { parent_origin = (0u, 5u, -5u); }
@@ -172,7 +120,22 @@ model main {
     ${hindBinds}
     bind tail { parent_origin = (0u, -1u, 7u); }
   }
-  surface contract Skin {
+}`;
+};
+
+const hasExtra = (o: GriffinOptions): boolean =>
+  Boolean(o.extraTorso || o.extraHead || o.extraWing || o.extraTail || o.extraLeg);
+
+const skinContract = (o: GriffinOptions): string => {
+  const tailCharts = o.extraTail
+    ? ''
+    : 'chart tail_a box { coverage = opaque; } chart tail_b box { coverage = opaque; }';
+  const hindCharts = o.omitHindLegs
+    ? ''
+    : 'chart claw_b box { coverage = opaque; } chart thigh box { coverage = opaque; }';
+  const featherChart = o.stripLayers ? '' : 'chart feather_p flat { coverage = opaque; }';
+  const auxChart = hasExtra(o) ? 'chart aux box { coverage = opaque; }' : '';
+  return `export surface contract Skin {
     chart coat box { coverage = opaque; }
     chart skull box { coverage = opaque; }
     chart chest box { coverage = opaque; }
@@ -187,8 +150,30 @@ model main {
     chart eye_n flat { coverage = opaque; }
     chart eye_b flat { coverage = opaque; }
     material = cutout;
-  }
-  surface base: Skin {
+  }`;
+};
+
+const coatSource = (o: GriffinOptions): string => {
+  const steelColors = o.darkMetal ? '(#14181e, #242a33, #363e4a)' : '(#3b424a, #727e8a, #b0bcc7)';
+  const chestColors = o.clippedWhite
+    ? '(#f4f4f4, #fafafa, #ffffff)'
+    : '(#78746a, #b8b09c, #e6dec8)';
+  const tailAtlas = o.extraTail
+    ? ''
+    : 'chart tail_a box { fill = gold; roughness = 0.74; grain = soft; } chart tail_b box { fill = gold; roughness = 0.74; grain = soft; }';
+  const hindAtlas = o.omitHindLegs
+    ? ''
+    : 'chart claw_b box { fill = steel; roughness = 0.30; metallic = 0.86; grain = brushed; } chart thigh box { fill = gold; roughness = 0.74; grain = soft; }';
+  const featherAtlas = o.stripLayers
+    ? ''
+    : 'chart feather_p flat { fill = ivory; grain = soft; pattern border { paint = gold; width = 1px; edges = bottom; } }';
+  const auxAtlas = hasExtra(o)
+    ? 'chart aux box { fill = gold; roughness = 0.74; grain = soft; }'
+    : '';
+  return `ashfox 1
+module coat {
+  ${skinContract(o)}
+  export surface base: Skin {
     material = cutout;
     texture atlas {
       density = 2;
@@ -219,9 +204,84 @@ model main {
       tone painterly;
     }
   }
-  component Body {
-    requires rig skeleton: R;
-    requires surface skin: Skin;
+}`;
+};
+
+const headGeometry = (o: GriffinOptions): string => {
+  const slotDecl = o.frontCrossEyes
+    ? `expression_slot face {
+         placement = front;
+         origin = (2u, 19u, -10.05u); size = (4u, 3u); u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u);
+         neutral = skin.eye_n; blink = skin.eye_b;
+       }`
+    : o.foreheadEyes
+      ? `expression_slot face {
+           placement = lateral_pair;
+           origin = (-4u, 21.8u, -8.5u); size = (4u, 2u);
+           neutral = skin.eye_n; blink = skin.eye_b;
+         }`
+      : `expression_slot face {
+           placement = lateral_pair;
+           size = (4u, 3u);
+           neutral = skin.eye_n; blink = skin.eye_b;
+         }`;
+  return `bone head {
+            cube skull { origin = (-4u, 16u, -10u); size = (8u, 7u, 7u); ${o.stripLayers ? '' : 'pivot = (0u, 19u, -6u); rotation = (4deg, 0deg, 0deg);'} surface = skin.skull; }
+            ${slotDecl}
+            ${o.extraHead ?? ''}
+          }`;
+};
+
+const wingGeometry = (o: GriffinOptions): string => {
+  const wingZ = o.flatWings ? '0deg' : '28deg';
+  const wingZRight = o.flatWings ? '0deg' : '-28deg';
+  const wingPlumes = o.stripLayers
+    ? ''
+    : `plane plume_l { origin = (-16u, 16u, 0u); size = (8u, 4u); u_axis = (1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = skin.feather_p; }`;
+  const rightWingPlumes = o.stripLayers
+    ? ''
+    : `plane plume_r { origin = (8u, 16u, 0u); size = (8u, 4u); u_axis = (1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = skin.feather_p; }`;
+  return `bone left_wing {
+            cube wing_in_l { origin = (-11u, 15u, -3u); size = (7u, 3u, 5u); pivot = (-4u, 16u, -1u); rotation = (0deg, 0deg, ${wingZ}); surface = skin.wing; }
+            ${o.extraWing ?? ''}
+            bone left_wing_tip {
+              cube wing_out_l { origin = (-19u, 16u, -2u); size = (9u, 2u, 4u); pivot = (-11u, 17u, 0u); rotation = (0deg, 0deg, ${wingZ}); surface = skin.wing_tip; }
+              ${wingPlumes}
+            }
+          }
+          bone right_wing {
+            cube wing_in_r { origin = (4u, 15u, -3u); size = (7u, 3u, 5u); pivot = (4u, 16u, -1u); rotation = (0deg, 0deg, ${wingZRight}); surface = skin.wing; }
+            bone right_wing_tip {
+              cube wing_out_r { origin = (10u, 16u, -2u); size = (9u, 2u, 4u); pivot = (11u, 17u, 0u); rotation = (0deg, 0deg, ${wingZRight}); surface = skin.wing_tip; }
+              ${rightWingPlumes}
+            }
+          }`;
+};
+
+const hindGeometry = (o: GriffinOptions): string =>
+  o.omitHindLegs
+    ? ''
+    : `bone hindleg_l {
+         cube thigh_l { origin = (-4u, 4u, 2u); size = (3u, 5u, 4u); surface = skin.thigh; }
+         cube paw_bl { origin = (-4u, 0u, 1u); size = (3u, 4u, 3u); surface = skin.claw_b; }
+       }
+       bone hindleg_r {
+         cube thigh_r { origin = (1u, 4u, 2u); size = (3u, 5u, 4u); surface = skin.thigh; }
+         cube paw_br { origin = (1u, 0u, 1u); size = (3u, 4u, 3u); surface = skin.claw_b; }
+       }`;
+
+const shapeSource = (o: GriffinOptions): string => {
+  const hindPortBinds = o.omitHindLegs
+    ? ''
+    : `bind bone hindleg_l to skeleton.hindleg_l;
+       bind bone hindleg_r to skeleton.hindleg_r;`;
+  return `ashfox 1
+module shape {
+  import "./anatomy.ashfox" as anatomy;
+  import "./coat.ashfox" as coat;
+  export component Body {
+    requires rig skeleton: anatomy.R;
+    requires surface skin: coat.Skin;
     bind bone root to skeleton.root;
     bind bone torso to skeleton.torso;
     bind bone head to skeleton.head;
@@ -239,26 +299,8 @@ model main {
           cube haunch { origin = (-4.5u, 8u, 0u); size = (9u, 7u, 8u); surface = skin.coat; }
           cube chest { origin = (-5u, 8u, -7u); size = (10u, 9u, 7u); ${o.stripLayers ? '' : 'pivot = (0u, 12u, -3u); rotation = (6deg, 0deg, 0deg);'} surface = skin.chest; }
           ${o.extraTorso ?? ''}
-          bone head {
-            cube skull { origin = (-4u, 16u, -10u); size = (8u, 7u, 7u); ${o.stripLayers ? '' : 'pivot = (0u, 19u, -6u); rotation = (4deg, 0deg, 0deg);'} surface = skin.skull; }
-            ${slotDecl}
-            ${o.extraHead ?? ''}
-          }
-          bone left_wing {
-            cube wing_in_l { origin = (-11u, 15u, -3u); size = (7u, 3u, 5u); pivot = (-4u, 16u, -1u); rotation = (0deg, 0deg, ${wingZ}); surface = skin.wing; }
-            ${o.extraWing ?? ''}
-            bone left_wing_tip {
-              cube wing_out_l { origin = (-19u, 16u, -2u); size = (9u, 2u, 4u); pivot = (-11u, 17u, 0u); rotation = (0deg, 0deg, ${wingZ}); surface = skin.wing_tip; }
-              ${wingPlumes}
-            }
-          }
-          bone right_wing {
-            cube wing_in_r { origin = (4u, 15u, -3u); size = (7u, 3u, 5u); pivot = (4u, 16u, -1u); rotation = (0deg, 0deg, ${wingZRight}); surface = skin.wing; }
-            bone right_wing_tip {
-              cube wing_out_r { origin = (10u, 16u, -2u); size = (9u, 2u, 4u); pivot = (11u, 17u, 0u); rotation = (0deg, 0deg, ${wingZRight}); surface = skin.wing_tip; }
-              ${rightWingPlumes}
-            }
-          }
+          ${headGeometry(o)}
+          ${wingGeometry(o)}
           bone foreleg_l {
             ${
               o.extraLeg ??
@@ -270,7 +312,7 @@ model main {
             cube leg_fr { origin = (1u, 4u, -6u); size = (3u, 5u, 3u); surface = skin.leg; }
             cube paw_fr { origin = (1u, 0u, -7u); size = (3u, 4u, 4u); surface = skin.claw; }
           }
-          ${hindGeom}
+          ${hindGeometry(o)}
           bone tail {
             ${
               o.extraTail ??
@@ -282,7 +324,15 @@ model main {
       }
     }
   }
-  motion idle for R {
+}`;
+};
+
+const mainSource = `ashfox 1
+model main {
+  import "./anatomy.ashfox" as anatomy;
+  import "./coat.ashfox" as coat;
+  import "./shape.ashfox" as shape;
+  motion idle for anatomy.R {
     duration = 2s; fps = 24; loop = loop; rest_relative = true;
     track torso.position { key 0s = (0u, 0u, 0u) smooth; key 1s = (0u, -0.4u, 0u) ease_in_out; key 2s = (0u, 0u, 0u) ease_out; }
     track head.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1s = (-4deg, 8deg, 0deg) ease_in_out; key 2s = (0deg, 0deg, 0deg) ease_out; }
@@ -292,11 +342,17 @@ model main {
     expression face { at 0s = neutral; at 1.2s..1.4s = blink; }
   }
   settings { density = 16; forward = north; profile = creature; }
-  skeleton = S;
+  skeleton = anatomy.S;
   motions = [idle];
-  use Body as b { skeleton = R; skin = base; }
+  use shape.Body as b { skeleton = anatomy.R; skin = coat.base; }
 }`;
-};
+
+const highCraftGriffinSource = (o: GriffinOptions = {}) => [
+  { path: 'assets/models/main.ashfox', source: mainSource },
+  { path: 'assets/models/anatomy.ashfox', source: anatomySource(o) },
+  { path: 'assets/models/coat.ashfox', source: coatSource(o) },
+  { path: 'assets/models/shape.ashfox', source: shapeSource(o) },
+];
 
 // 1. High-craft winged_quadruped griffin passes all Anti-Derp checks & >= 85 score.
 const hero = compileAndAudit(highCraftGriffinSource()).report;
