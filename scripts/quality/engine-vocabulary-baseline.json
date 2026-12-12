@@ -115,7 +115,7 @@
   "packages/engine-core/src/compiler/structure/weather/weatherRules.ts": {"rule 3 includes":5},
   "packages/engine-core/src/compiler/structure/weather/weathering.ts": {"rule 3 includes":2,"rule 1 cobblestone":1},
   "packages/engine-core/src/compiler/world/ambienceAssets.ts": {"rule 3 replace":1},
-  "packages/engine-core/src/compiler/world/ambienceDesign.ts": {"rule 1 golden_hour":1,"rule 1 propRules":2,"rule 1 waterRules":2,"rule 1 weatherRules":2,"rule 2 std/sound/":1,"rule 2 std/sound/* import specifier":1,"rule 1 PropRules":2,"rule 1 StructureRules":2,"rule 1 AreaRules":2,"rule 1 WaterRules":2,"rule 1 WeatherRules":2},
+  "packages/engine-core/src/compiler/world/ambienceDesign.ts": {"rule 1 propRules":2,"rule 1 waterRules":2,"rule 1 weatherRules":2,"rule 2 std/sound/":1,"rule 2 std/sound/* import specifier":1,"rule 1 PropRules":2,"rule 1 StructureRules":2,"rule 1 AreaRules":2,"rule 1 WaterRules":2,"rule 1 WeatherRules":2},
   "packages/engine-core/src/compiler/world/ambientDesign.ts": {"rule 1 meadow":2,"rule 1 chimney_smoke":3,"rule 1 propRules":2,"rule 1 areaRules":2,"rule 1 weatherRules":2,"rule 1 PropRules":2,"rule 1 AreaRules":2,"rule 1 WeatherRules":2,"rule 1 StructureRules":2},
   "packages/engine-core/src/compiler/world/atmoLook.ts": {"rule 1 golden_hour":1},
   "packages/engine-core/src/compiler/world/biome.ts": {"rule 1 ocean_floor":1,"rule 1 beach_sand":1,"rule 1 temperate_grass":1,"rule 1 temperate_forest":1,"rule 1 snow_peak":1,"rule 1 tundra":3,"rule 1 desert_sand":1,"rule 1 savanna":1,"rule 1 tropical_rainforest":1,"rule 1 volcanic_basalt":1,"rule 1 riverbed":1,"rule 1 volcanic":4,"rule 1 arid":2,"rule 1 tropical":1},
