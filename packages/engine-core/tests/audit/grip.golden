@@ -92,6 +92,12 @@
 {"asset":"paladin_shield","grip":{"frame":{"rule":"grip","id":"root","primary":false,"stance":[],"axis":null,"origin":[0,0,0],"jointRotation":[0,0,0,1],"ports":[]},"alignment":[],"baked":[]}}
 {"asset":"palisade_wall","grip":{"frame":null,"alignment":[],"baked":[]}}
 {"asset":"parked_sedan","grip":{"frame":null,"alignment":[],"baked":[]}}
+{"asset":"parked_sedan_blue","grip":{"frame":null,"alignment":[],"baked":[]}}
+{"asset":"parked_sedan_charcoal","grip":{"frame":null,"alignment":[],"baked":[]}}
+{"asset":"parked_sedan_green","grip":{"frame":null,"alignment":[],"baked":[]}}
+{"asset":"parked_sedan_silver","grip":{"frame":null,"alignment":[],"baked":[]}}
+{"asset":"parked_sedan_taxi","grip":{"frame":null,"alignment":[],"baked":[]}}
+{"asset":"parked_sedan_white","grip":{"frame":null,"alignment":[],"baked":[]}}
 {"asset":"parked_van","grip":{"frame":null,"alignment":[],"baked":[]}}
 {"asset":"pyro_staff","grip":{"frame":{"rule":"grip","id":"root","primary":true,"stance":[],"axis":[0,0,-1],"origin":[0,0,0],"jointRotation":[0,0,0,1],"ports":[]},"alignment":[],"baked":[]}}
 {"asset":"raider_cleaver","grip":{"frame":{"rule":"grip","id":"root","primary":true,"stance":[],"axis":[0,0,-1],"origin":[0,0,0],"jointRotation":[0,0,0,1],"ports":[]},"alignment":[],"baked":[]}}

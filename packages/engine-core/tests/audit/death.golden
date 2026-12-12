@@ -92,6 +92,12 @@
 {"asset":"paladin_shield","death":[]}
 {"asset":"palisade_wall","death":[]}
 {"asset":"parked_sedan","death":[]}
+{"asset":"parked_sedan_blue","death":[]}
+{"asset":"parked_sedan_charcoal","death":[]}
+{"asset":"parked_sedan_green","death":[]}
+{"asset":"parked_sedan_silver","death":[]}
+{"asset":"parked_sedan_taxi","death":[]}
+{"asset":"parked_sedan_white","death":[]}
 {"asset":"parked_van","death":[]}
 {"asset":"pyro_staff","death":[]}
 {"asset":"raider_cleaver","death":[]}

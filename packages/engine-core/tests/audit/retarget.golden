@@ -92,6 +92,12 @@
 {"asset":"paladin_shield","retarget":{"rig":null,"rule":null,"corrections":[]}}
 {"asset":"palisade_wall","retarget":{"rig":null,"rule":null,"corrections":[]}}
 {"asset":"parked_sedan","retarget":{"rig":null,"rule":null,"corrections":[]}}
+{"asset":"parked_sedan_blue","retarget":{"rig":null,"rule":null,"corrections":[]}}
+{"asset":"parked_sedan_charcoal","retarget":{"rig":null,"rule":null,"corrections":[]}}
+{"asset":"parked_sedan_green","retarget":{"rig":null,"rule":null,"corrections":[]}}
+{"asset":"parked_sedan_silver","retarget":{"rig":null,"rule":null,"corrections":[]}}
+{"asset":"parked_sedan_taxi","retarget":{"rig":null,"rule":null,"corrections":[]}}
+{"asset":"parked_sedan_white","retarget":{"rig":null,"rule":null,"corrections":[]}}
 {"asset":"parked_van","retarget":{"rig":null,"rule":null,"corrections":[]}}
 {"asset":"pyro_staff","retarget":{"rig":null,"rule":null,"corrections":[]}}
 {"asset":"raider_cleaver","retarget":{"rig":null,"rule":null,"corrections":[]}}
