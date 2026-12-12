@@ -252,7 +252,10 @@ const applySmoothInnerRim = (
     }
   }
   for (const cell of rimBuf) {
-    if (canvas.telemetry) canvas.telemetry.hasRimHighlight = true;
+    if (canvas.telemetry) {
+      canvas.telemetry.hasRimHighlight = true;
+      canvas.telemetry.cells[cell.idx] = null;
+    }
     blendPixelOver(rgba, cell.idx, cell.r, cell.g, cell.b, cell.a);
     if (canvas.evidence && owner) {
       const baseTone = canvas.evidence[cell.idx]?.baseTone ?? null;
@@ -294,7 +297,10 @@ const blendOutlineCell = (
   const subD = d - (rgba[i * 4 + 3]! / 255) * 0.45;
   const cov = Math.max(0, Math.min(1, thickness + 0.35 - subD));
   if (cov <= 0.01) return;
-  if (canvas.telemetry) canvas.telemetry.outlinePixels += 1;
+  if (canvas.telemetry) {
+    canvas.telemetry.outlinePixels += 1;
+    canvas.telemetry.cells[i] ??= null;
+  }
   const [or, og, ob] =
     canvas.stage === 'silhouette'
       ? SILHOUETTE_RGB

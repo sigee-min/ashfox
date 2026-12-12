@@ -45,48 +45,9 @@ export const clearRgbaCell = (canvas: Canvas, x: number, y: number): void => {
   canvas.rgba[o + 1] = 0;
   canvas.rgba[o + 2] = 0;
   canvas.rgba[o + 3] = 0;
+  if (canvas.telemetry) canvas.telemetry.cells[idx] = undefined;
   if (canvas.evidence) canvas.evidence[idx] = null;
   else if (canvas.baseTones) canvas.baseTones[idx] = -2;
-};
-
-const recordPixelProvenance = (
-  canvas: Canvas,
-  idx: number,
-  alpha01: number,
-  force: boolean,
-  info: SpritePixelEvidence | null,
-  baseTone: number,
-): void => {
-  if (canvas.evidence) {
-    if (force || alpha01 >= 0.25 || canvas.evidence[idx] === null) canvas.evidence[idx] = info;
-    return;
-  }
-  if (canvas.baseTones && (force || alpha01 >= 0.25 || canvas.baseTones[idx] === -2)) {
-    canvas.baseTones[idx] = baseTone;
-  }
-};
-
-const writeRgbaCell = (
-  canvas: Canvas,
-  x: number,
-  y: number,
-  r: number,
-  g: number,
-  b: number,
-  alpha01: number,
-  info: SpritePixelEvidence | null,
-  baseTone: number,
-): void => {
-  if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height || alpha01 <= 0) return;
-  const idx = y * canvas.width + x;
-  if (canvas.stage === 'silhouette') {
-    const a = alpha01 >= 0.5 ? 1 : alpha01;
-    blendPixelOver(canvas.rgba, idx, SILHOUETTE_RGB[0], SILHOUETTE_RGB[1], SILHOUETTE_RGB[2], a);
-    recordPixelProvenance(canvas, idx, alpha01, true, info, baseTone);
-    return;
-  }
-  blendPixelOver(canvas.rgba, idx, r, g, b, alpha01);
-  recordPixelProvenance(canvas, idx, alpha01, false, info, baseTone);
 };
 
 interface PaintSdfCtx {
@@ -141,6 +102,12 @@ const collectCoveredCanvases = (ctx: PaintSdfCtx, idx: number, cov: number): num
   return flags;
 };
 
+const hasOwner = (canvas: Canvas, idx: number): boolean => {
+  if (canvas.telemetry) return canvas.telemetry.cells[idx] !== undefined;
+  if (canvas.evidence) return canvas.evidence[idx] !== null;
+  return canvas.baseTones !== null && canvas.baseTones[idx] !== -2;
+};
+
 const writeCanvasPixel = (
   canvas: Canvas,
   owner: SpritePixelEvidence | null,
@@ -153,10 +120,17 @@ const writeCanvasPixel = (
   baseTone: number,
   tone: number,
 ): void => {
-  const evidence =
-    canvas.evidence && owner ? createPixelEvidence(owner, material, baseTone, tone) : null;
-  if (canvas.telemetry) recordShadedPixel(canvas.telemetry, material, usedPattern);
-  writeRgbaCell(canvas, x, y, rgb[0], rgb[1], rgb[2], cellAlpha, evidence, baseTone);
+  const { width, height, rgba, telemetry, evidence, baseTones } = canvas;
+  if (x < 0 || y < 0 || x >= width || y >= height || cellAlpha <= 0) return;
+  const idx = y * width + x;
+  const silhouette = canvas.stage === 'silhouette';
+  const alpha = silhouette && cellAlpha >= 0.5 ? 1 : cellAlpha;
+  blendPixelOver(rgba, idx, rgb[0], rgb[1], rgb[2], alpha);
+
+  if (!silhouette && cellAlpha < 0.25 && hasOwner(canvas, idx)) return;
+  if (telemetry) recordShadedPixel(telemetry, idx, material, usedPattern);
+  if (evidence && owner) evidence[idx] = createPixelEvidence(owner, material, baseTone, tone);
+  if (baseTones) baseTones[idx] = baseTone;
 };
 
 const commitShadedCell = (
