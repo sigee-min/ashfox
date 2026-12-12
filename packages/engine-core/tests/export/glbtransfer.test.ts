@@ -13,7 +13,7 @@ import { createExportBundle, verifyExportBundleLineage } from '../../src/export/
 import { validateExportTarget } from '../../src/export/pipeline/validate';
 import { createGltfBundle, glbBundleContent } from '../../src/export/targets/gltf/bundle';
 import { buildGltf } from '../../src/export/targets/gltf/exporter';
-import { buildGlb } from '../../src/export/targets/gltf/mesh/glb';
+import { buildGlb, parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import { testStructureSource } from '../support/structuresource';
 import { binaryFiles, exportProject } from './fixture';
 
@@ -110,7 +110,13 @@ const run = async () => {
     const gltf = { ...compiled.document, buffers: [{ byteLength: binary.length }] };
     const bytes = buildGlb(gltf, binary);
     const bundle = await checkTransfer(bytes, () =>
-      createGltfBundle(document, project.build, { document: gltf, binary }, [], capabilities),
+      createGltfBundle(
+        document,
+        project.build,
+        { ...compiled, document: gltf, binary },
+        [],
+        capabilities,
+      ),
     );
     assert.ok(verifyExportBundleLineage(bundle));
   }
@@ -132,8 +138,7 @@ structure keep {
       exportStructureGltfResolved(structure, 'keep', testStructureSource('keep'), { includeLods }),
     );
     assert.equal(bundle.lineage.productHash, digest(bytes));
-    // Without LODs the baseline atlas has an unmatched texture entry. Check both byte digests above.
-    if (includeLods) assert.ok(verifyExportBundleLineage(bundle));
+    assert.ok(verifyExportBundleLineage(bundle));
   }
 };
 
@@ -141,3 +146,68 @@ const pending = run();
 (globalThis as { __ashfoxEngineTestPromises?: Promise<void>[] }).__ashfoxEngineTestPromises?.push(
   pending,
 );
+
+for (const mixed of [false, true]) {
+  const base = Object.values(project.document.textures)[0]!;
+  const clone = (id: string) => ({
+    ...base,
+    id,
+    name: id,
+    raster: {
+      ...base.raster!,
+      canvasDetails: base.raster!.canvasDetails.map((detail, i) => ({
+        ...detail,
+        id: id + '_detail_' + i,
+      })),
+    },
+    source: { ...base.source, key: id + '.png' },
+  });
+  const solo = {
+    ...clone('a_normal'),
+    sampling: base.sampling === 'nearest' ? ('linear' as const) : ('nearest' as const),
+  };
+  const textures = { z: clone('z'), [base.id]: base, ...(mixed ? { [solo.id]: solo } : {}) };
+  const validated = validateExportTarget(
+    adaptProjectForExport({ ...project.document, textures }, { target: 'glb', modelPath: 'atlas' }),
+    { profileId: 'gltf.2', errorMessage: 'invalid atlas' },
+  );
+  const glb = buildGltf(validated.document);
+  const publish = (baseImages: typeof glb.baseImages) =>
+    createGltfBundle(
+      validated.document,
+      project.build,
+      { ...glb, baseImages },
+      validated.findings,
+      validated.animationCapabilities,
+    );
+  const atlas = glb.baseImages.get('z')!;
+  assert.equal(atlas.imageIndex, glb.baseImages.get(base.id)!.imageIndex);
+  const bundle = publish(glb.baseImages);
+  assert.ok(verifyExportBundleLineage(bundle));
+  assert.equal(bundle.schemaVersion, 2);
+  const parsed = parseGlbContainer<typeof glb.document>(binaryFiles(bundle)[0]!.data)!;
+  for (const entry of bundle.lineage.textures) {
+    const index = entry.embeddedImageIndex!;
+    assert.equal(index, glb.baseImages.get(entry.id)!.imageIndex);
+    const image = parsed.gltf.images![index]!;
+    assert.ok('bufferView' in image);
+    const view = parsed.gltf.bufferViews![image.bufferView]!;
+    const start = view.byteOffset ?? 0;
+    assert.equal(
+      entry.embeddedSha256,
+      digest(parsed.binChunk.subarray(start, start + view.byteLength)),
+    );
+  }
+  const bad = new Map(glb.baseImages);
+  bad.delete('z');
+  assert.throws(() => publish(bad), /bindings/);
+  const wrong = mixed ? glb.baseImages.get(solo.id)!.imageIndex : -1;
+  assert.notEqual(wrong, atlas.imageIndex);
+  bad.set('z', { ...atlas, imageIndex: wrong });
+  assert.throws(() => publish(bad), /binding/);
+  const image = parsed.gltf.images![atlas.imageIndex]!;
+  assert.ok('bufferView' in image);
+  const offset = parsed.gltf.bufferViews![image.bufferView]!.byteOffset ?? 0;
+  parsed.binChunk[offset] = parsed.binChunk[offset]! ^ 1;
+  assert.equal(verifyExportBundleLineage(bundle), false);
+}

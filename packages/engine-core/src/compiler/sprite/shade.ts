@@ -192,7 +192,7 @@ const prepareShadeSample = (
   const { at, scale, size } = partSpace;
   const cx = (input.x + 0.5 - at[0]) / scale;
   const cy = (input.y + 0.5 - at[1]) / scale;
-  // Axis and bounds-relative coordinates both start at the mask origin.
+  // Axis coordinates start at the mask origin.
   const x = cx - 0.5;
   const y = cy - 0.5;
   return {
@@ -202,12 +202,13 @@ const prepareShadeSample = (
     halfVec,
     x,
     y,
-    lx: x,
-    ly: y,
-    bw: size.width,
-    bh: size.height,
+    // Spine coordinates already come from the local SDF. Match direct shape
+    // relief and bevel widths against painted bounds, independent of mask padding.
+    lx: input.hasSpine ? (input.lx + 0.5) / scale - 0.5 : x,
+    ly: input.hasSpine ? (input.ly + 0.5) / scale - 0.5 : y,
+    bw: input.hasSpine ? input.bw / scale : size.width,
+    bh: input.hasSpine ? input.bh / scale : size.height,
     sdfDist: input.sdfDist / scale,
-    spinePerp: input.spinePerp / scale,
   };
 };
 

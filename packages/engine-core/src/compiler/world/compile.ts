@@ -27,7 +27,7 @@ import { TREE_SPECIES_IDS } from './treeCatalog';
 import { assertTreePoiClearance, assertWorldTreeImports, importedTreeSpecies } from './treeImports';
 import type { WorldTreeCatalog } from './treeVariant';
 import { assertWorldNaturalImports } from './naturalImports';
-import { failWorldImport } from '../../project/world/parseSpec';
+import { failWorldBounds, failWorldImport } from '../../project/world/parseSpec';
 import { attachBridgeKits } from './bridgeKit';
 import { attachFortKits, kitLookup } from './kitStamp';
 import { serializeWorldCatalogs, type WorldCompileInputs } from './compileCatalogs';
@@ -181,7 +181,10 @@ const createVillageEnv = (
   const roadSurface = new Uint8Array(gridSize * gridSize);
   const env: VillageTerrainEnv = {
     heights,
-    baseHeights: Float32Array.from(heights),
+    baseHeights:
+      source.settlements.length || source.roads.length || source.boulevards.length
+        ? Float32Array.from(heights)
+        : heights,
     riverMask: hydro.riverMask,
     waterLevel: hydro.waterLevel,
     floodFloor,
@@ -294,6 +297,11 @@ const WORLD_HEAD_SPAN = {
   end: { line: 1, column: 1, offset: 0 },
 };
 
+const rejectBridge =
+  (file: string) =>
+  (name: string, expected: string): never =>
+    failWorldBounds(file, WORLD_HEAD_SPAN, expected, name);
+
 /** Resolves imported fort/bridge kit aliases; a missing kit fails closed on the world. */
 const worldKitLookup = (inputs: WorldCompileInputs) =>
   kitLookup(inputs.structures, (alias) =>
@@ -314,6 +322,7 @@ const compileLayoutFeatures = (
 ) => {
   const { gridSize, cellSize, heights, size, lockedPads } = pass.env;
   const features = compileWorldFeatures(source, heights, gridSize, size, cellSize, hydro, {
+    rejectBridge: rejectBridge(inputs.file),
     settlements: pass.settlements,
     roadNet: pass.roadNet,
     lockedPads,
@@ -424,7 +433,12 @@ export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs
     rivers: compiled.hydro.rivers,
     waterfalls: compiled.feat.waterfalls,
     crossings: compiled.feat.crossings,
-    bridges: attachBridgeKits(compiled.feat.bridges, play.heightfield, worldKitLookup(inputs)),
+    bridges: attachBridgeKits(
+      compiled.feat.bridges,
+      play.heightfield,
+      worldKitLookup(inputs),
+      rejectBridge(inputs.file),
+    ),
     caves: compiled.feat.caves,
     pois: compiled.feat.pois,
     landmarks: compiled.feat.landmarks,

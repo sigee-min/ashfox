@@ -54,6 +54,8 @@ Scatter 규칙에서 `scale = <value>`는 고정 배율을, `scale = (<min>, <ma
 
 월드의 look은 표준 라이브러리 모듈 `std/core/look/presets`의 프리셋 디자인 하나에서 나옵니다. 하늘, 태양, 하늘과 지면 반사광, 안개, 구름, 노출, 그레이드, 블룸, 블록 조명, 기준 시간대가 여기에 담깁니다. `look { preset = golden_hour; }`는 `GoldenHour` 디자인을 고릅니다. 블록의 다른 필드는 그 프리셋의 태양과 안개를 재정의하고, `clouds` / `valley_mist`는 구름층을 바꾸거나 골짜기 안개를 더합니다. 자체 look 모듈을 가져온 월드는 `preset = mylook.Dusk;`처럼 쓸 수 있으며, 이때 `Dusk`는 std 프리셋의 모든 필드를 선언한 내보낸 디자인이어야 합니다. 알 수 없는 프리셋이나 필드는 해당 줄에서 `world.syntax` 진단으로 실패합니다. 해석된 look은 `.world.json`의 `atmosphere` 레코드에 기록되고 런타임 시간대를 결정합니다.
 
+프리셋과 재정의 필드에는 단위 없는 숫자를 쓸 수 있습니다. 각도에만 `deg`를, 고도에만 `b` 또는 `u`를 쓸 수 있으며 비율은 백분율로도 표현할 수 있습니다. 예를 들어 `coverage = 50%;`는 `coverage = 0.5;`와 같습니다. 안개 밀도는 0 이상이어야 하고 구름 범위와 골짜기 안개 밀도는 0 이상 1 이하여야 합니다.
+
 ```text
 look {
   preset = golden_hour;
@@ -103,6 +105,8 @@ Three.js 월드 런타임은 컴파일된 건물 조명과 마을 랜턴의 위�
 요새화된 정착지에는 `../structures/civil/`에서 `fort_bastion_tower.ashfox`와 `fort_gatehouse.ashfox`를 각각 같은 이름의 별칭으로 가져옵니다. 월드가 성벽과 도로를 따라 탑과 성문의 위치를 정하고, 컴파일된 키트가 그 위치의 블록을 제공합니다.
 
 교량에는 사용하는 스타일의 키트를 같은 디렉터리에서 가져옵니다. 예를 들어 `style = arch`에는 `import "../structures/civil/bridge_arch.ashfox" as bridge_arch;`를 사용합니다. `timber`, `girder`, `ford`에는 각각 `bridge_timber`, `bridge_girder`, `bridge_ford`가 필요합니다. 컴파일러는 경간과 너비에 맞게 교량 조각을 반복 배치하고, 교각을 최종 지형까지 내립니다.
+
+교량의 길이와 폭은 확장된 길이와 상속된 폭을 포함해 각각 최대 2,048블록입니다. 월드 전체에서 교각과 난간을 포함해 교량 키트 조각을 최대 65,536개까지 배치할 수 있습니다.
 
 ## 스트리밍 출력
 

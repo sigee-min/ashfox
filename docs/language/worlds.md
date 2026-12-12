@@ -54,6 +54,8 @@ Settlement placement aligns each rotated footprint to the world voxel grid, so t
 
 A world's look comes from one preset design in the standard library module `std/core/look/presets`: sky, sun, sky and ground bounce, fog, clouds, exposure, grade, bloom, block light and the anchor time stage. `look { preset = golden_hour; }` selects the `GoldenHour` design; the other block fields override that preset's sun and fog, and `clouds` / `valley_mist` replace its cloud deck or add a valley mist band. A world that imports its own look module can use `preset = mylook.Dusk;`, where `Dusk` is an exported design that declares every field of the std presets. An unknown preset or field fails with a `world.syntax` diagnostic at its line. The resolved look is written to the `.world.json` `atmosphere` record and drives the runtime time stages.
 
+Preset fields and overrides accept plain numbers. Only angles accept `deg`, only altitudes accept `b` or `u`, and ratios accept percentages. For example, `coverage = 50%;` means `coverage = 0.5;`. Fog density must be nonnegative. Cloud coverage and valley mist density must be between 0 and 1 inclusive.
+
 ```text
 look {
   preset = golden_hour;
@@ -101,6 +103,8 @@ Update a former fallen-log structure import to `import "../structures/nature/dea
 For a fortified settlement, import `fort_bastion_tower.ashfox` and `fort_gatehouse.ashfox` from `../structures/civil/` under their matching aliases. The world plans tower and gatehouse positions along the walls and roads, then stamps their blocks from the compiled kits.
 
 Import the kit for each bridge style used, from the same directory. For example, `style = arch` needs `import "../structures/civil/bridge_arch.ashfox" as bridge_arch;`. Use `bridge_timber`, `bridge_girder`, or `bridge_ford` for the other styles. The compiler repeats kit slices to fit the bridge span and width, and extends piers to the final terrain surface.
+
+Bridge span and width may each reach 2,048 blocks, including inherited widths and widened spans. The combined limit is 65,536 kit stamps per world, including supports and railings.
 
 ## Streaming outputs
 

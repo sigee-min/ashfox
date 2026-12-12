@@ -248,7 +248,7 @@ const paintSdfCell = (ctx: PaintSdfCtx, x: number, y: number): void => {
     gradY: region.gradY[idx]!,
     spineT: region.spineT ? region.spineT[idx]! : 0.5,
     spinePerp: region.spinePerp ? region.spinePerp[idx]! : 0,
-    hasSpine: region.spineT !== null,
+    hasSpine: region.spineValid?.[idx] === 1,
     materialId: ctx.materialId,
     shade: ctx.shade,
     preparedLight: ctx.preparedLight,

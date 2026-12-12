@@ -16,6 +16,7 @@ import { integerContract, propertyIssue, type TextureReporter } from './report';
 import { resolveRolePbrDefaults } from './rolePbr';
 
 export interface DraftChart {
+  readonly fillRole: string;
   readonly chart: ProgramTextureChart;
   readonly abiWidth: number;
   readonly abiHeight: number;
@@ -275,7 +276,7 @@ const readChartOriginAndFill = (
   const pbr = readPbrProperties(entries, fallback, context, report);
   if (selected === null || pbr === null) return null;
   const parsed = parseChartOrigin(entries, chart.span, context, report);
-  return parsed === null ? null : { ...parsed, pbr };
+  return parsed === null ? null : { ...parsed, fillRole: selected.name, pbr };
 };
 
 /** Validate and resolve regions, coverage, origin, fill, and PBR settings for one chart. */
@@ -323,6 +324,7 @@ export const prepareDraftChart = (
     chart,
     abiWidth: resolved.width,
     abiHeight: resolved.height,
+    fillRole: placement.fillRole,
     origin: placement.origin,
     originSpan: placement.originSpan,
     regions: resolved.regions,

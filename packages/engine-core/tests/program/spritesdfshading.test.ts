@@ -300,3 +300,65 @@ const checkGradientProbes = () => {
 };
 
 checkGradientProbes();
+
+{
+  const shape: ShapeSpec = {
+    kind: 'blade',
+    x1: 5,
+    y1: 2,
+    x2: 5,
+    y2: 22,
+    base_width: 6,
+    tip_width: 4,
+    belly: 0,
+    curve: 0,
+  };
+  const mask: SpriteMask = { ...plate, shapes: [{ mode: 'add', shape }] };
+  const draw = (part: boolean) => {
+    const paint = {
+      id: 'ink',
+      mirror: 'x',
+      material: 'steel',
+      shade: { form: 'flat', model: 'metal', light: 'top_left', contrast: 2, specular: 1 },
+    } as const;
+    const built = compileSpriteDocument(
+      {
+        masks: [{ ...mask, width: 64, height: 64 }],
+        materials: [{ id: 'steel', ramp: { mode: 'auto', base: '#7b93a8', preset: 'metal' } }],
+        item: {
+          id: 'parity',
+          canvas: [64, 64],
+          profile: 'item',
+          layers: [
+            part
+              ? { ...paint, op: 'part', mask: mask.id, at: [0, 0], scale: 1 }
+              : { ...paint, op: 'shape', shape },
+          ],
+        },
+      },
+      'parity.ashfox',
+    );
+    assert.ok(built.ok, built.ok ? '' : JSON.stringify(built.diagnostics));
+    return built.products[0]!.raster.rgba.copy();
+  };
+  assert.deepEqual(draw(true), draw(false));
+  const scratch = createSdfScratchBuffers(24, 24);
+  const raster = (m: SpriteMask) =>
+    rasterizePartMaskSdf(m, 24, 24, 0, 0, 1, 'x', null, 0, 0, scratch);
+  assert.equal(raster(mask).spineValid![12 * 24 + 5], 1);
+  const mixed = raster({
+    ...mask,
+    shapes: [
+      ...mask.shapes,
+      { mode: 'subtract', shape: { kind: 'rect', x: 4, y: 9, width: 2, height: 3 } },
+      { mode: 'add', shape: { kind: 'rect', x: 10, y: 3, width: 4, height: 17 } },
+    ],
+  });
+  for (const x of [5, 18]) {
+    assert.equal(mixed.spineValid![6 * 24 + x], 1);
+    assert.equal(mixed.coverage[12 * 24 + x], 1);
+    assert.equal(mixed.spineValid![12 * 24 + x], 0);
+  }
+  assert.equal(mixed.spineValid![6 * 24 + 11], 0);
+  assert.equal(raster(plate).spineValid, null);
+}

@@ -10,7 +10,7 @@ import type { CompiledModel } from '../../../../model/compiled';
 import type { TextureAsset } from '../../../../model/texture';
 import { compareText } from '@ashfox/internal-contracts';
 import { GltfBinaryWriter } from '../mesh/binary';
-import type { CompiledGltf } from '../build';
+import { bindBaseImages, type BoundGltf, type CompiledGltf } from '../build';
 import type {
   GltfDocument,
   GltfExtensionName,
@@ -75,7 +75,7 @@ const compileBakedVoxelMesh = (
 };
 
 interface BuiltStructureGltf {
-  readonly compiled: CompiledGltf;
+  readonly compiled: BoundGltf;
   readonly textures: Readonly<Record<string, TextureAsset>>;
 }
 
@@ -376,5 +376,8 @@ export const buildStructureGltf = (
     bakedLod1Prims,
     collectLod1PropTex(bakedLod1Prims),
   );
-  return { compiled, textures: collapsed.textures };
+  return {
+    compiled: { ...compiled, baseImages: bindBaseImages(compiled.document, enc.texIndexById) },
+    textures: Object.fromEntries(ordered.map((texture) => [texture.id, texture])),
+  };
 };

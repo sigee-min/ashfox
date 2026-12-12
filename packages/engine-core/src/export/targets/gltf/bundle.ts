@@ -6,7 +6,7 @@ import { createCompactJsonExportFile } from '../../json';
 import { createExportBundle } from '../../pipeline/bundle';
 import type { BinaryExportFile, ExportBundle, ExportFile } from '../../contract';
 import type { BakedCrowdBat } from './animation/crowdBat';
-import type { CompiledGltf } from './build';
+import type { BoundGltf } from './build';
 import { encodeOwnedGlb } from '../../owned';
 import { exportTargetDescriptorForPreset } from '../../compatibility';
 import { assertValidatedExportTargetDocument } from '../../pipeline/validate';
@@ -34,7 +34,7 @@ type GlbBundleContent = Pick<ExportBundle, 'target' | 'rootPath' | 'entrypoints'
 
 export const glbBundleContent = (
   modelPath: string,
-  compiled: CompiledGltf,
+  compiled: BoundGltf,
   sidecars: readonly ExportFile[],
 ): GlbBundleContent => {
   const { target, artifact } = exportTargetDescriptorForPreset('glb');
@@ -48,6 +48,7 @@ export const glbBundleContent = (
   );
   return {
     target,
+    baseImages: compiled.baseImages,
     rootPath: artifact.rootPath,
     entrypoints: [modelFile.path],
     files: [modelFile, ...sidecars],
@@ -57,7 +58,7 @@ export const glbBundleContent = (
 export const createGltfBundle = (
   document: ExportAdaptedDocument,
   build: AssetBuildIdentity,
-  compiled: CompiledGltf,
+  compiled: BoundGltf,
   findings: readonly InvariantFinding[],
   animationCapabilities: ProjectAnimationCapabilityReport,
   crowdBat?: BakedCrowdBat | null,

@@ -15,7 +15,7 @@ import {
 import { compileGltfAnimations } from './animation/animation';
 import { assembleGltfDocument } from './assemble';
 import { GltfBinaryWriter } from './mesh/binary';
-import type { CompiledGltf, GltfBuildOptions } from './build';
+import { bindBaseImages, type BoundGltf, type CompiledGltf, type GltfBuildOptions } from './build';
 import { createGltfBundle } from './bundle';
 import { bakeModelCrowdBat } from './animation/crowdBat';
 import { appendHooksToGltfDocument } from './hooksEmit';
@@ -49,7 +49,7 @@ const collectNormalMaterialIndices = (
 export const buildGltf = (
   document: ExportAdaptedDocument,
   options: GltfBuildOptions = {},
-): CompiledGltf => {
+): BoundGltf => {
   assertValidatedExportTargetDocument(document, ['glb']);
   const profile = document.formatProfile;
   if (profile.id !== 'gltf.2') throw new Error('Project does not use the gltf.2 profile.');
@@ -84,7 +84,14 @@ export const buildGltf = (
     scene,
     animations,
   );
+  const textureById = new Map<string, number>();
+  for (const [id, material] of compiledTex.materialByTextureId) {
+    const base = compiledTex.materials[material]!.pbrMetallicRoughness.baseColorTexture;
+    if (!base) throw new TypeError(`Missing base material texture for ${id}`);
+    textureById.set(id, base.index);
+  }
   return {
+    baseImages: bindBaseImages(gltfDoc, textureById),
     document: gltfDoc,
     binary,
     atlasMeta: {
@@ -154,7 +161,7 @@ export const exportValidatedGltf = async (
   return createGltfBundle(
     validatedDocument,
     build,
-    compiled,
+    { ...compiled, baseImages: plain.baseImages },
     validation.findings,
     validation.animationCapabilities,
     crowdBat,

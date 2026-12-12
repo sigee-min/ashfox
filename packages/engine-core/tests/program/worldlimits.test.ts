@@ -1,3 +1,16 @@
+import { loadTestShowcaseCatalog } from '../support/trees';
+import { attachBridgeKits } from '../../src/compiler/world/bridgeKit';
+import { indexBridgeDecks, findBridgeDeckAt } from '../../src/compiler/world/bridgeDeck';
+import {
+  measureRoadTerrainSlope,
+  sampleGridBilinear,
+  sampleVoxelColumnElevation,
+} from '../../src/compiler/world/noise';
+import type { WorldCompiledBridge } from '../../src/compiler/world/contract';
+import {
+  WORLD_BRIDGE_MAX_DIMENSION,
+  WORLD_BRIDGE_MAX_STAMPS,
+} from '../../src/project/world/limits';
 import assert from 'node:assert/strict';
 import type { VillageTerrainEnv } from '../../src/compiler/world/village/contract';
 import { SETTLEMENT_TIER_PROFILES } from '../../src/compiler/world/village/profiles';
@@ -252,3 +265,141 @@ assert.equal(
   'non-expanded settlement is not capped by tier default radius',
 );
 console.log('world limits: size/grid/column/height budgets and per-run horizon risers ok');
+
+const deck: WorldCompiledBridge = {
+  name: 'crossing',
+  roadName: 'lane',
+  position: [0, 0, 0],
+  deckEnds: [0, 0],
+  direction: [1, 0],
+  span: 12,
+  width: 4,
+  style: 'ford',
+};
+for (const field of ['width', 'span']) {
+  rejects(
+    world(
+      'size = 128u;',
+      `bridge span_a {on = lane; at = (0,0); ${field} = ${WORLD_BRIDGE_MAX_DIMENSION + 1};}`,
+    ),
+    new RegExp('bridge ' + field),
+  );
+}
+const flat = { ...tall.heightfield, heights: new Float32Array(tall.heightfield.heights.length) };
+const boundary = { ...deck, span: 254, width: WORLD_BRIDGE_MAX_STAMPS / 256 };
+const checkBudget = (bridges: readonly WorldCompiledBridge[]) =>
+  attachBridgeKits(
+    bridges,
+    flat,
+    () => {
+      throw new Error('kit requested');
+    },
+    (_name, expected) => {
+      throw new Error(expected);
+    },
+  );
+assert.throws(() => checkBudget([boundary]), /kit requested/);
+for (const oversized of [
+  [{ ...deck, width: 1_000_000 }],
+  [{ ...deck, widthBlocks: 1_000_000 }],
+  [{ ...deck, span: WORLD_BRIDGE_MAX_DIMENSION + 2 }],
+  [{ ...boundary, width: boundary.width + 1 }],
+  [{ ...boundary, deckY: 2 }],
+  [deck, boundary],
+  [{ ...deck, deckY: Infinity }],
+])
+  assert.throws(() => checkBudget(oversized), /bridge (coordinates|kit stamps)/);
+
+const decks: WorldCompiledBridge[] = [
+  deck,
+  { ...deck, direction: [0, -1] },
+  { ...deck, position: [22, 0, 0] },
+];
+const lookup = indexBridgeDecks(decks);
+const points = Array.from({ length: 65 }, (_, i) => [i - 32, 0, 0] as const);
+for (const [x, , z] of points) assert.equal(lookup(x, z), findBridgeDeckAt(decks, x, z));
+for (const z of [-6, -2, 0, 2, 6, 6.001]) assert.equal(lookup(0, z), findBridgeDeckAt(decks, 0, z));
+const slope = (at: typeof lookup) =>
+  measureRoadTerrainSlope(
+    points,
+    0.2,
+    tall.heightfield.heights,
+    flat.heights,
+    flat.gridSize,
+    flat.size,
+    (x, z) => Boolean(at(x, z)),
+  );
+assert.equal(
+  slope(lookup),
+  slope((x, z) => findBridgeDeckAt(decks, x, z)),
+);
+let checks = 0;
+const distant = indexBridgeDecks(
+  Array.from({ length: 128 }, (_, i) => ({
+    ...deck,
+    position: [100 + i * 32, 0, 0] as const,
+    get direction() {
+      checks++;
+      return deck.direction;
+    },
+  })),
+);
+checks = 0;
+for (const [x, , z] of points) assert.equal(distant(x, z), undefined);
+assert.equal(checks, 0);
+
+const snapshotProbe = (populated: boolean) => {
+  const unit = parseWorldSource(
+    world(
+      'size = 128u; chunk_size = 64u;',
+      populated
+        ? `
+settlement town { at = (0,0); radius = 14; flatten { elevation = 30; } buildings { hall as lodge; } }`
+        : '',
+    ).replace(
+      'outputs =',
+      populated ? 'import "../structures/hall.ashfox" as hall; outputs =' : 'outputs =',
+    ),
+    'probe.ashfox',
+  );
+  const original = Float32Array.from;
+  const copies: { source: Float32Array; copy: Float32Array }[] = [];
+  Float32Array.from = new Proxy(original, {
+    apply(target, self, args) {
+      const copy = Reflect.apply(target, self, args);
+      if (args[0] instanceof Float32Array && args[0].length === 129 * 129)
+        copies.push({ source: args[0], copy });
+      return copy;
+    },
+  });
+  try {
+    const result = compileWithStdLook(unit, {
+      file: 'probe.ashfox',
+      trees: loadTestShowcaseCatalog().trees,
+      naturalProps: loadTestShowcaseCatalog().naturalProps,
+      structures: new Map([['hall', { id: 'hall', size: [4, 4, 4] }]]),
+    });
+    // Crag fracture takes one independent snapshot in both worlds.
+    assert.equal(
+      copies.filter(({ source }) => source === result.heightfield.heights).length,
+      populated ? 2 : 1,
+    );
+    const foundations = result.z3Civil!.foundations;
+    if (!populated) assert.equal(foundations.length, 0);
+    else {
+      assert.ok(foundations.length > 0);
+      const { heights, gridSize, size, chunkSize } = result.heightfield;
+      const before = copies.find(({ source }) => source === heights)!.copy;
+      assert.notDeepEqual(before, heights);
+      for (const { x, z, minY, maxY } of foundations) {
+        const raw = Math.round(sampleGridBilinear(before, gridSize, size, x + 0.5, z + 0.5));
+        const current = sampleVoxelColumnElevation(heights, gridSize, size, chunkSize, x, z);
+        assert.equal(minY, Math.min(maxY, raw, current));
+      }
+    }
+  } finally {
+    Float32Array.from = original;
+  }
+};
+snapshotProbe(false);
+snapshotProbe(true);
