@@ -49,6 +49,7 @@ export const glbBundleContent = (
   return {
     target,
     baseImages: compiled.baseImages,
+    materialByTextureId: compiled.materialByTextureId,
     rootPath: artifact.rootPath,
     entrypoints: [modelFile.path],
     files: [modelFile, ...sidecars],

@@ -63,14 +63,14 @@ const readBaseImages = (file: ExportFile) => {
   if (!parsed) throw new TypeError('Invalid GLB');
   const { gltf, binChunk } = parsed;
   const digests = new Map<number, string>();
-  const sources = new Map<number, number>();
-  for (const material of gltf.materials ?? []) {
+  const sources = new Map<number, { textureIndex: number; imageIndex: number }>();
+  for (const [i, material] of (gltf.materials ?? []).entries()) {
     const base = material.pbrMetallicRoughness.baseColorTexture;
     if (!base) continue;
     const index = gltf.textures?.[base.index]?.source;
     if (!Number.isSafeInteger(base.index) || index === undefined || !Number.isSafeInteger(index))
       throw new TypeError('Invalid base texture reference');
-    sources.set(base.index, index);
+    sources.set(i, { textureIndex: base.index, imageIndex: index });
     if (digests.has(index)) continue;
     digests.set(index, baseImageDigest(gltf, binChunk, index));
   }
@@ -84,15 +84,27 @@ const embeddedImages = (content: ExportBundleContent, ids: readonly string[]) =>
     return null;
   }
   const bindings = content.baseImages;
-  if (!bindings || bindings.size !== ids.length) throw new TypeError('Missing GLB source bindings');
+  const materials = content.materialByTextureId;
+  if (!bindings || bindings.size !== ids.length || materials?.size !== ids.length)
+    throw new TypeError('Missing GLB source bindings');
   const { sources, digests } = readBaseImages(file);
   const result = new Map<string, { index: number; digest: string }>();
+  const covered = new Set<number>();
   for (const id of ids) {
+    const expected = sources.get(materials.get(id)!);
     const binding = bindings.get(id);
-    if (!binding || sources.get(binding.textureIndex) !== binding.imageIndex || result.has(id))
+    if (
+      !binding ||
+      !expected ||
+      expected.textureIndex !== binding.textureIndex ||
+      expected.imageIndex !== binding.imageIndex ||
+      result.has(id)
+    )
       throw new TypeError(`Invalid GLB source binding for ${id}`);
+    covered.add(binding.imageIndex);
     result.set(id, { index: binding.imageIndex, digest: digests.get(binding.imageIndex)! });
   }
+  if (covered.size !== digests.size) throw new TypeError('Incomplete GLB source bindings');
   return result;
 };
 
@@ -103,6 +115,7 @@ interface ExportBundleContent<File = ExportFile> {
   rootPath: string;
   entrypoints: readonly string[];
   files: readonly File[];
+  readonly materialByTextureId?: BoundGltf['materialByTextureId'];
   readonly baseImages?: BoundGltf['baseImages'];
 }
 
@@ -379,10 +392,13 @@ const hasValidEmbeddedGlbTextures = (bundle: ExportBundle): boolean => {
   if (embeddedFile === undefined) return bundle.target.id !== 'gltf.2';
   try {
     const { digests } = readBaseImages(embeddedFile);
-    return textures.every(
-      (entry) =>
-        entry.embeddedImageIndex !== null &&
-        digests.get(entry.embeddedImageIndex) === entry.embeddedSha256,
+    return (
+      new Set(textures.map((entry) => entry.embeddedImageIndex)).size === digests.size &&
+      textures.every(
+        (entry) =>
+          entry.embeddedImageIndex !== null &&
+          digests.get(entry.embeddedImageIndex) === entry.embeddedSha256,
+      )
     );
   } catch {
     return false;

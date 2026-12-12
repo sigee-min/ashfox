@@ -110,6 +110,7 @@ const exportBakedStructureBundle = async (
       document: withLookExtras(withCameraExtras(finalGltf.document, camera), look),
       binary: finalGltf.binary,
       baseImages: compiled.baseImages,
+      materialByTextureId: compiled.materialByTextureId,
     },
     [metaFile],
   );

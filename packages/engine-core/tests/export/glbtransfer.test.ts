@@ -14,6 +14,7 @@ import { validateExportTarget } from '../../src/export/pipeline/validate';
 import { createGltfBundle, glbBundleContent } from '../../src/export/targets/gltf/bundle';
 import { buildGltf } from '../../src/export/targets/gltf/exporter';
 import { buildGlb, parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
+import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { testStructureSource } from '../support/structuresource';
 import { binaryFiles, exportProject } from './fixture';
 
@@ -103,6 +104,45 @@ for (const bytes of [
   assert.ok(verifyExportBundleLineage(bundle));
 }
 
+const compileKeep = (block: string) => {
+  const path = 'keep.ashfox';
+  const unit = parseStructureSource(
+    `ashfox 1
+structure keep {
+  size = (6b, 6b, 6b);
+  palette { stone = "minecraft:${block}"; }
+  box { from = (0b, 0b, 0b); to = (5b, 0b, 5b); block = stone; }
+}`,
+    path,
+  );
+  return compileStructureUnits(path, new Map([[path, unit]]), {}, (_, spec) => spec);
+};
+
+const checkLodAtlas = (bundle: ExportBundle, includeLods: boolean) => {
+  const { gltf, binChunk } = parseGlbContainer<typeof compiled.document>(
+    binaryFiles(bundle)[0]!.data,
+  )!;
+  const lod = gltf.meshes!.find((mesh) => mesh.name === 'keep_lod1');
+  const entry = bundle.lineage.textures.find((texture) => texture.id === 'keep_lod1_atlas_opaque');
+  if (!includeLods) {
+    assert.equal(lod, undefined);
+    assert.equal(entry, undefined);
+    return;
+  }
+  assert.ok(lod && entry);
+  const material = gltf.materials![lod.primitives[0]!.material!]!;
+  const index = gltf.textures![material.pbrMetallicRoughness.baseColorTexture!.index]!.source;
+  assert.equal(entry.embeddedImageIndex, index);
+  const image = gltf.images![index]!;
+  assert.ok('bufferView' in image);
+  const view = gltf.bufferViews![image.bufferView]!;
+  const start = view.byteOffset ?? 0;
+  assert.equal(entry.embeddedSha256, digest(binChunk.subarray(start, start + view.byteLength)));
+  const base = bundle.lineage.textures.find((texture) => texture.id === 'keep_atlas_opaque')!;
+  assert.notEqual(entry.embeddedImageIndex, base.embeddedImageIndex);
+  assert.notEqual(entry.embeddedSha256, base.embeddedSha256);
+};
+
 const run = async () => {
   const large = new Uint8Array(1024 * 1024 + 1);
   large.set(compiled.binary);
@@ -121,22 +161,15 @@ const run = async () => {
     assert.ok(verifyExportBundleLineage(bundle));
   }
 
-  const path = 'keep.ashfox';
-  const unit = parseStructureSource(
-    `ashfox 1
-structure keep {
-  size = (6b, 6b, 6b);
-  palette { stone = "minecraft:stone_bricks"; }
-  box { from = (0b, 0b, 0b); to = (5b, 0b, 5b); block = stone; }
-}`,
-    path,
-  );
-  const structure = compileStructureUnits(path, new Map([[path, unit]]), {}, (_, spec) => spec);
+  await waitForMeshoptEncoder();
+  const base = compileKeep('stone_bricks');
+  const structure = { ...base, lodLevels: compileKeep('oak_planks').lodLevels };
   for (const includeLods of [true, false]) {
     const bytes = buildStructureGlbBytes(structure, { includeLods });
     const bundle = await checkTransfer(bytes, () =>
       exportStructureGltfResolved(structure, 'keep', testStructureSource('keep'), { includeLods }),
     );
+    checkLodAtlas(bundle, includeLods);
     assert.equal(bundle.lineage.productHash, digest(bytes));
     assert.ok(verifyExportBundleLineage(bundle));
   }
@@ -205,6 +238,14 @@ for (const mixed of [false, true]) {
   assert.notEqual(wrong, atlas.imageIndex);
   bad.set('z', { ...atlas, imageIndex: wrong });
   assert.throws(() => publish(bad), /binding/);
+  if (mixed) {
+    const reassigned = new Map(glb.baseImages);
+    reassigned.set(solo.id, atlas);
+    assert.throws(() => publish(reassigned), /binding/);
+    // Both images remain covered, but the sources still resolve to the wrong materials.
+    reassigned.set('z', glb.baseImages.get(solo.id)!);
+    assert.throws(() => publish(reassigned), /binding/);
+  }
   const image = parsed.gltf.images![atlas.imageIndex]!;
   assert.ok('bufferView' in image);
   const offset = parsed.gltf.bufferViews![image.bufferView]!.byteOffset ?? 0;

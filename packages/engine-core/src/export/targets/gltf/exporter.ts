@@ -84,14 +84,8 @@ export const buildGltf = (
     scene,
     animations,
   );
-  const textureById = new Map<string, number>();
-  for (const [id, material] of compiledTex.materialByTextureId) {
-    const base = compiledTex.materials[material]!.pbrMetallicRoughness.baseColorTexture;
-    if (!base) throw new TypeError(`Missing base material texture for ${id}`);
-    textureById.set(id, base.index);
-  }
   return {
-    baseImages: bindBaseImages(gltfDoc, textureById),
+    ...bindBaseImages(gltfDoc, compiledTex.materialByTextureId),
     document: gltfDoc,
     binary,
     atlasMeta: {
@@ -161,7 +155,7 @@ export const exportValidatedGltf = async (
   return createGltfBundle(
     validatedDocument,
     build,
-    { ...compiled, baseImages: plain.baseImages },
+    { ...plain, ...compiled },
     validation.findings,
     validation.animationCapabilities,
     crowdBat,
