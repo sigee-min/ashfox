@@ -33,6 +33,7 @@ interface SampleField {
   readonly depth: number;
   readonly rows: number;
   readonly cells: number;
+  readonly ground: Map<ArrayLike<number>, Map<number, number[]>>;
 }
 
 export interface VoxelFrame {
@@ -161,22 +162,49 @@ const receivingSlot = (normal: readonly [number, number, number]): number => {
   return normal[axis]! > 0 ? slot + 1 : slot;
 };
 
-const groundBelow = (column: VoxelColumn, idx: number, ly: number): number => {
-  for (let d = 1; d <= ly; d += 1) {
-    const code = column.materials[idx - d]!;
-    if (code !== 0) return code;
+/** Column wrappers can be transient. The owner buffer and base identify a shaft for this bake. */
+const groundBelow = (f: SampleField, column: VoxelColumn, air: number): number => {
+  const { materials, base, height } = column;
+  let columns = f.ground.get(materials);
+  if (!columns) {
+    columns = new Map();
+    f.ground.set(materials, columns);
   }
-  return 0;
+  let ground = columns.get(base);
+  if (!ground) {
+    ground = new Array<number>(height);
+    columns.set(base, ground);
+  }
+
+  // Cache each traversed air cell, including zero for a run reaching the column bottom.
+  let y = air;
+  while (ground[y] === undefined && y > 0) {
+    const below = materials[base + y - 1]!;
+    if (below !== 0) {
+      ground[y] = below;
+      break;
+    }
+    y -= 1;
+  }
+  const code = ground[y] ?? 0;
+  ground.fill(code, y, air + 1);
+  return code;
 };
 
-const neighbourCode = (column: VoxelColumn, idx: number, i: number, ly: number): number => {
+const neighbourCode = (
+  f: SampleField,
+  column: VoxelColumn,
+  idx: number,
+  i: number,
+  ly: number,
+): number => {
   const x = column.x + NX[i]!;
   const y = ly + NY[i]!;
   const z = column.z + NZ[i]!;
   if (x < 0 || x >= column.width || z < 0 || z >= column.depth || y < 0 || y >= column.height)
     return 0;
   const code = column.materials[idx + (NX[i]! + NZ[i]! * column.width) * column.height + NY[i]!]!;
-  return code === 0 && i === 1 ? groundBelow(column, idx, ly) : code;
+  return code === 0 && i === 1 ? groundBelow(f, column, y) : code;
 };
 
 /**
@@ -203,7 +231,7 @@ const resolveCell = (f: SampleField, slot: number, x: number, y: number, z: numb
   const { albedo } = f.input;
   let [r, g, b] = [0, 0, 0];
   for (let i = 0; i < 6; i += 1) {
-    const code = neighbourCode(column, idx, i, ly);
+    const code = neighbourCode(f, column, idx, i, ly);
     s.codes[slot * 6 + i] = code;
     if (code === 0) continue;
     const o = (code - 1) * 3;
@@ -373,7 +401,7 @@ export const bakeVoxelBounce = (
   const [w, h, d] = input.size;
   const [width, rows, depth] = [w + 2, h + 2, d + 2];
   const cells = width * rows * depth;
-  const field = { input, scratch, width, rows, depth, cells };
+  const field: SampleField = { input, scratch, width, rows, depth, cells, ground: new Map() };
   const gen = resetScratch(scratch, cells);
   const assertCurrent = (): void => {
     if (gen !== scratch.gen)

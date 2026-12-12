@@ -25,6 +25,7 @@ import {
 import type { OwnerNeighbourhood } from '../../src/export/targets/gltf/world/worldRegionCache';
 import { bakeSkyExposureField } from '../../src/export/targets/gltf/world/worldSkyExposure';
 import { propagateVolumeSkyLight } from '../../src/export/targets/gltf/world/worldVolPyramid';
+import { bakeVoxelBounce, createVoxelScratch } from '../../src/lighting/voxelBounce';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
 
@@ -271,3 +272,88 @@ testRedWallBounceAndShadow();
 testCanopyShadesTheBounce();
 testEmittedCornerSamples();
 testFarStampedOwner();
+
+const wallReads = (h: number, descending: boolean): number => {
+  const height = h + 1;
+  const cells = new Uint8Array(height * 2);
+  cells.fill(1, 0, height + 1); // Solid wall and the adjacent column's floor.
+  let reads = 0;
+  const materials = new Proxy(cells, {
+    get(target, key) {
+      if (Number(key) >= height) reads += 1;
+      return Reflect.get(target, key);
+    },
+  });
+  const sampler = bakeVoxelBounce({
+    size: [2, height, 1],
+    columnAt: (x, z) =>
+      x === 1 && z === 0
+        ? { materials, sky: [], width: 2, depth: 1, height, x, z, y0: 0, base: height }
+        : undefined,
+    skyAt: () => 255,
+    blockAt: () => 0,
+    albedo: [1, 0, 0],
+    groundAlbedo: [0, 0, 0],
+  });
+  for (let i = 1; i <= h; i += 1) {
+    const y = descending ? height - i : i;
+    assert.equal(sampler.latticeRgba(1, y, 0, 5), 2);
+  }
+  return reads;
+};
+
+const testShaftGround = (): void => {
+  const high = 65537;
+  const scratch = createVoxelScratch(high);
+  const albedo = new Float32Array(high * 3);
+  albedo[0] = 1;
+  albedo[(high - 1) * 3 + 1] = 1;
+  const materials = Uint32Array.of(1, 0, 0, 0, 0, high, 0, 0, 0, 0);
+  const emptyOwner = new Uint32Array(10);
+  const bake = () =>
+    bakeVoxelBounce(
+      {
+        size: [2, 8, 1],
+        columnAt: (x, z) =>
+          (x === 0 || x === 1) && z === 0
+            ? {
+                materials: x === 0 ? materials : emptyOwner,
+                sky: [],
+                width: 1,
+                depth: 1,
+                height: 10,
+                x: 0,
+                z,
+                y0: -2,
+                base: 0,
+              }
+            : undefined,
+        skyAt: () => 255,
+        blockAt: () => 3,
+        albedo,
+        groundAlbedo: [0, 0, 1],
+      },
+      scratch,
+    );
+  const first = bake();
+  assert.equal(first.latticeRgba(0, 7, 0, 5), 0x06000200);
+  assert.equal(first.latticeRgba(1, 7, 0, 5), 0x06020000);
+  assert.equal(first.latticeRgba(0, 1, 0, 5), 0x06000002);
+  assert.equal(first.latticeRgba(0, 5, 0, 5), 0x06000200);
+  materials.fill(0);
+  const second = bake();
+  assert.throws(() => first.latticeRgba(0, 7, 0, 5), /newer/);
+  assert.equal(second.latticeRgba(0, 7, 0, 5), 0x06020000);
+  assert.equal(second.latticeRgba(0, -2, 0, 5), 0x06020000);
+  assert.equal(second.latticeRgba(0, -3, 0, 5), 0);
+};
+
+testShaftGround();
+for (const descending of [false, true]) {
+  const small = wallReads(64, descending);
+  const large = wallReads(128, descending);
+  assert.ok(
+    small > 0 && large <= 2 * small + 2 && large <= 4 * 128,
+    JSON.stringify({ descending, small, large }),
+  );
+}
