@@ -99,12 +99,7 @@ const chartAbi = (
   span: span(),
 });
 
-const texture = (
-  width: number,
-  height: number,
-  seed = 7n,
-  bits: string | null = null,
-): ProgramTextureDecl => {
+const texture = (width: number, height: number, seed = 7n): ProgramTextureDecl => {
   const palette: ProgramTexturePalette = Object.freeze({
     kind: 'palette',
     properties: Object.freeze([
@@ -117,7 +112,7 @@ const texture = (
     property('origin', vector([number(0n, 1n, 'texel'), number(0n, 1n, 'texel')])),
     property('fill', name('body')),
   ];
-  if (bits !== null) chartStatements.push(Object.freeze({ kind: 'coverage', bits, span: span() }));
+
   const chart: ProgramTextureChart = Object.freeze({
     kind: 'chart',
     id: 'body',

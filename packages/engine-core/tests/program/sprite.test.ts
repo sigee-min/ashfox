@@ -1,3 +1,4 @@
+import { BADGE_GLYPHS } from '../../src/textures/shape/contract';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
@@ -8,10 +9,10 @@ import {
   spritePreviewPng,
 } from '../../src/index';
 import { materialRamp } from '../../src/compiler/sprite/ramp';
-import { prepareBadgeSdf } from '../../src/compiler/sprite/sdfBadge';
+import { prepareBadgeSdf } from '../../src/textures/shape/sdfBadge';
 import { evaluateMaterialShade, grainDelta } from '../../src/compiler/sprite/shade';
-import { BADGE_GLYPHS, SpriteInputError } from '../../src/project/sprite/contract';
-import { readShape } from '../../src/project/sprite/readShape';
+import { SpriteInputError } from '../../src/project/sprite/contract';
+import { readShape } from '../../src/textures/shape/readShape';
 
 const swordSource = `ashfox 1
 sprite blade {

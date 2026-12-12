@@ -1,7 +1,10 @@
+import { readMask, readMaskShapes } from '../syntax/mask';
 import type { ProgramTextureDecl, ProgramTextureStatement } from '../syntax/contract';
-import { parseProgramTextureStatement, type ProgramTextureReader } from '../syntax/texture';
+import { parseProgramTextureStatement } from '../syntax/texture';
+import type { ProgramTextureReader } from '../syntax/shared';
 import { docsHint, formatDidYouMean } from '../../source/suggest';
 import type {
+  AssetMaskDecl,
   AssetChartAbiDecl,
   AssetPropertyDecl,
   AssetSurfaceContractDecl,
@@ -21,6 +24,10 @@ import {
 } from './parserSupport';
 
 const textureReader = (reader: AssetReader): ProgramTextureReader => ({
+  mask() {
+    return readMask(this);
+  },
+  qualified: () => reader.qualified('Expected mask name.'),
   current: () => reader.current(),
   take: () => reader.take(),
   checkWord: (value) => reader.checkWord(value),
@@ -38,6 +45,18 @@ const textureReader = (reader: AssetReader): ProgramTextureReader => ({
   property: () => readProperty(reader),
 });
 
+export const parseMask = (reader: AssetReader, exported: boolean): AssetMaskDecl => {
+  const start = reader.take();
+  const id = reader.id('Expected mask name.');
+  const shapes = readMaskShapes(textureReader(reader));
+  return Object.freeze({
+    kind: 'mask',
+    exported,
+    id: id.value,
+    shapes,
+    span: join(start.span, reader.blockEnd()),
+  });
+};
 const readTexture = (reader: AssetReader): ProgramTextureDecl => {
   const start = reader.expectWord('texture', 'Expected texture.');
   const id = reader.name('Expected a texture name.');

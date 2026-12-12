@@ -39,25 +39,74 @@ model berry_thicket {
         pattern ao { strength = 0.45; radius = 0.7u; }
       }
       chart leaf_low flat {
-        coverage = 1110111101111011111101111011110101111101111101111110111110111110111110111101111101111101111101111101111101111011111101111101111111111011111011110111110111110110111011110111111111111011110111110111110111110111110111110111101111110111101111101110111110111101;
+        mask {
+          rect panel { x = 0px; y = 0px; width = 8px; height = 8px; }
+          line trim0 { mode = subtract; repeat { count = 3; step = (2.5px, 0px); } from = (1.75px, 0.25px); to = (2.25px, 0.75px); thickness = 0.25px; }
+          line trim1 { mode = subtract; repeat { count = 3; step = (3px, 0px); } from = (0.25px, 1.25px); to = (1.75px, 1.75px); thickness = 0.25px; }
+          rect trim2 { mode = subtract; repeat { count = 2; step = (1px, 2px); } mirror = x; x = 0px; y = 4.5px; width = 0.5px; height = 0.5px; }
+          line trim3 { mode = subtract; repeat { count = 2; step = (5.5px, 0px); } from = (1.75px, 7.75px); to = (2.25px, 7.25px); thickness = 0.25px; }
+          line trim4 { mode = subtract; repeat { count = 2; step = (3px, 0px); } from = (0.25px, 2.75px); to = (1.25px, 3.25px); thickness = 0.25px; }
+          line trim5 { mode = subtract; repeat { count = 2; step = (4px, 1px); } from = (2.25px, 3.75px); to = (2.75px, 2.25px); thickness = 0.25px; }
+          line trim6 { mode = subtract; repeat { count = 2; step = (4px, -1px); } from = (0.25px, 6.25px); to = (1.75px, 5.25px); thickness = 0.25px; }
+          line trim7 { mode = subtract; repeat { count = 2; step = (3px, 0px); } from = (1.25px, 6.75px); to = (1.75px, 7.75px); thickness = 0.25px; }
+          line trim8 { mode = subtract; repeat { count = 2; step = (0px, 1.5px); } from = (2.75px, 4.25px); to = (3.25px, 4.75px); thickness = 0.25px; }
+          line trim9 { mode = subtract; repeat { count = 2; step = (1px, -3px); } from = (4.25px, 6.75px); to = (4.75px, 7.25px); thickness = 0.25px; }
+          line trim10 { mode = subtract; repeat { count = 2; step = (0px, 3.5px); } from = (5.25px, 2.25px); to = (6.25px, 2.75px); thickness = 0.25px; }
+        }
         fill = shrub_deep; roughness = 0.88; grain = soft;
         pattern blotch { paint = shrub_low; scale = (4px, 4px, 4px); density = 0.28; phase = 1; }
         stamp leaf_pore_tips { at = (0px, 2px); protect = true; }
       }
       chart leaf_mid flat {
-        coverage = 1110111101111011111101111011110101111101111101111110111110111110111110111101111101111101111101111101111101111011111101111101111111111011111011110111110111110110111011110111111111111011110111110111110111110111110111110111101111110111101111101110111110111101;
+        mask {
+          rect panel { x = 0px; y = 0px; width = 8px; height = 8px; }
+          line trim0 { mode = subtract; repeat { count = 3; step = (2.5px, 0px); } from = (1.75px, 0.25px); to = (2.25px, 0.75px); thickness = 0.25px; }
+          line trim1 { mode = subtract; repeat { count = 3; step = (3px, 0px); } from = (0.25px, 1.25px); to = (1.75px, 1.75px); thickness = 0.25px; }
+          rect trim2 { mode = subtract; repeat { count = 2; step = (1px, 2px); } mirror = x; x = 0px; y = 4.5px; width = 0.5px; height = 0.5px; }
+          line trim3 { mode = subtract; repeat { count = 2; step = (5.5px, 0px); } from = (1.75px, 7.75px); to = (2.25px, 7.25px); thickness = 0.25px; }
+          line trim4 { mode = subtract; repeat { count = 2; step = (3px, 0px); } from = (0.25px, 2.75px); to = (1.25px, 3.25px); thickness = 0.25px; }
+          line trim5 { mode = subtract; repeat { count = 2; step = (4px, 1px); } from = (2.25px, 3.75px); to = (2.75px, 2.25px); thickness = 0.25px; }
+          line trim6 { mode = subtract; repeat { count = 2; step = (4px, -1px); } from = (0.25px, 6.25px); to = (1.75px, 5.25px); thickness = 0.25px; }
+          line trim7 { mode = subtract; repeat { count = 2; step = (3px, 0px); } from = (1.25px, 6.75px); to = (1.75px, 7.75px); thickness = 0.25px; }
+          line trim8 { mode = subtract; repeat { count = 2; step = (0px, 1.5px); } from = (2.75px, 4.25px); to = (3.25px, 4.75px); thickness = 0.25px; }
+          line trim9 { mode = subtract; repeat { count = 2; step = (1px, -3px); } from = (4.25px, 6.75px); to = (4.75px, 7.25px); thickness = 0.25px; }
+          line trim10 { mode = subtract; repeat { count = 2; step = (0px, 3.5px); } from = (5.25px, 2.25px); to = (6.25px, 2.75px); thickness = 0.25px; }
+        }
         fill = shrub_low; roughness = 0.86; grain = soft;
         pattern blotch { paint = shrub_top; scale = (4px, 4px, 4px); density = 0.28; phase = 3; }
         stamp leaf_pore_tips { at = (0px, 4px); protect = true; }
       }
       chart leaf_top flat {
-        coverage = 1110111101111011111101111011110101111101111101111110111110111110111110111101111101111101111101111101111101111011111101111101111111111011111011110111110111110110111011110111111111111011110111110111110111110111110111110111101111110111101111101110111110111101;
+        mask {
+          rect panel { x = 0px; y = 0px; width = 8px; height = 8px; }
+          line trim0 { mode = subtract; repeat { count = 3; step = (2.5px, 0px); } from = (1.75px, 0.25px); to = (2.25px, 0.75px); thickness = 0.25px; }
+          line trim1 { mode = subtract; repeat { count = 3; step = (3px, 0px); } from = (0.25px, 1.25px); to = (1.75px, 1.75px); thickness = 0.25px; }
+          rect trim2 { mode = subtract; repeat { count = 2; step = (1px, 2px); } mirror = x; x = 0px; y = 4.5px; width = 0.5px; height = 0.5px; }
+          line trim3 { mode = subtract; repeat { count = 2; step = (5.5px, 0px); } from = (1.75px, 7.75px); to = (2.25px, 7.25px); thickness = 0.25px; }
+          line trim4 { mode = subtract; repeat { count = 2; step = (3px, 0px); } from = (0.25px, 2.75px); to = (1.25px, 3.25px); thickness = 0.25px; }
+          line trim5 { mode = subtract; repeat { count = 2; step = (4px, 1px); } from = (2.25px, 3.75px); to = (2.75px, 2.25px); thickness = 0.25px; }
+          line trim6 { mode = subtract; repeat { count = 2; step = (4px, -1px); } from = (0.25px, 6.25px); to = (1.75px, 5.25px); thickness = 0.25px; }
+          line trim7 { mode = subtract; repeat { count = 2; step = (3px, 0px); } from = (1.25px, 6.75px); to = (1.75px, 7.75px); thickness = 0.25px; }
+          line trim8 { mode = subtract; repeat { count = 2; step = (0px, 1.5px); } from = (2.75px, 4.25px); to = (3.25px, 4.75px); thickness = 0.25px; }
+          line trim9 { mode = subtract; repeat { count = 2; step = (1px, -3px); } from = (4.25px, 6.75px); to = (4.75px, 7.25px); thickness = 0.25px; }
+          line trim10 { mode = subtract; repeat { count = 2; step = (0px, 3.5px); } from = (5.25px, 2.25px); to = (6.25px, 2.75px); thickness = 0.25px; }
+        }
         fill = shrub_top; roughness = 0.84; grain = soft;
         pattern blotch { paint = shrub_low; scale = (4px, 4px, 4px); density = 0.24; phase = 2; }
         stamp leaf_pore_tips { at = (0px, 1px); protect = true; }
       }
       chart berry flat {
-        coverage = 0000000000000000001110000011100000111000001110000000000000000000000001110000000000000111000011100011000000001110001100000000000000000000001110000000000000111000000011100000000000001110001100000000000000110000001110000000000000111000000000000000000000000000;
+        mask {
+          rect panel1 { mirror = y; x = 1px; y = 0.5px; width = 1.5px; height = 1px; }
+          rect panel2 { mirror = y; x = 2.5px; y = 5px; width = 1px; height = 1px; }
+          rect panel3 { x = 5px; y = 0.5px; width = 1.5px; height = 1px; }
+          rect panel4 { x = 5px; y = 4px; width = 1.5px; height = 1px; }
+          rect panel5 { x = 6px; y = 2.5px; width = 1.5px; height = 1px; }
+          rect panel6 { x = 1px; y = 3px; width = 1px; height = 1px; }
+          rect panel7 { x = 5px; y = 5.5px; width = 1px; height = 1px; }
+          rect panel8 { x = 2px; y = 5px; width = 0.5px; height = 1px; }
+          rect panel9 { x = 3.5px; y = 2px; width = 0.5px; height = 1px; }
+        }
         fill = berry_lit; roughness = 0.72; grain = soft;
         stamp berry_cluster { at = (2px, 1px); protect = true; }
       }

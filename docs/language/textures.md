@@ -69,11 +69,30 @@ placement. `ao` accumulates pure-CPU 3D crease occlusion. Lit textures carry it
 only in the ORM map's occlusion channel; unlit (`emissive`) textures bake it into
 base colour with `tone` before `grain`.
 
-The recipe `coverage = …;` form belongs to a flat chart, never a face or box
-chart. Its unquoted binary digits run row by row and must contain exactly
-`(width * density) * (height * density)` bits. Binary contract coverage
-requires this mask; opaque coverage cannot contain zero bits. It is a pixel
-mask, distinct from the contract's `opaque|binary|optional` enum.
+Use a `mask` on a flat chart. A `binary` contract requires one, `optional`
+permits one and `opaque` forbids one. Coordinates are contract texels.
+Density changes the spacing of sample centres. A sample is inside a shape
+when its signed distance is zero or negative.
+
+```text
+chart mane flat {
+  mask {
+    capsule lock { from = (3px, 1px); to = (8px, 11px); radius = 2px; mirror = x; }
+    rect trim { mode = subtract; x = 0px; y = 10px; width = 12px; height = 2px; }
+  }
+}
+```
+
+Use `rect` (optional `radius` and `chamfer`), `ellipse`, `circle`, `capsule`,
+`polygon`, `arc`, `ring`, `star`, `line` or `path` (three or four Bézier
+control points and a thickness). Each named shape applies in order with
+`mode = add` by default, or `subtract` or `intersect`. A shape can include
+`repeat { count = 3; step = (2px, 0px); }`. The count includes the original.
+`mirror = x` or `mirror = y` reflects the group across the chart centre.
+Every shape and the final mask must cover at least one sample.
+
+To share a mask, declare `export mask Crest { … }` inside a module, import it
+as `plumes` and write `mask = plumes.Crest;` inside the chart.
 
 ## Stamps
 

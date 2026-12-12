@@ -1,5 +1,5 @@
-import type { MirrorMode, ShapeSpec } from '../../project/sprite/contract';
-import { badgeHalfExtents } from './sdfBadge';
+import type { MirrorMode, ShapeSpec } from '../../textures/shape/contract';
+import { badgeHalfExtents } from '../../textures/shape/sdfBadge';
 import { RETAINED_SDF_CUTOFF } from './shapes';
 
 const pointRangeBounds = (

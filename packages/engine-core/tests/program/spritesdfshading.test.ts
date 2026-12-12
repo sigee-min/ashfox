@@ -3,16 +3,12 @@ import { createHash } from 'node:crypto';
 import { mock } from 'node:test';
 import { compileSpriteDocument } from '../../src/compiler/sprite/compile';
 import { rasterizePartMaskSdf } from '../../src/compiler/sprite/partMask';
-import { evalShapeSdf } from '../../src/compiler/sprite/sdf';
+import { evalShapeSdf } from '../../src/textures/shape/sdf';
 import { evaluateMaterialShade } from '../../src/compiler/sprite/shade';
 import { shapeBounds } from '../../src/compiler/sprite/shapeBounds';
 import { createSdfScratchBuffers, rasterizeSdfLayer } from '../../src/compiler/sprite/shapes';
-import type {
-  LitSpriteShade,
-  Point,
-  ShapeSpec,
-  SpriteMask,
-} from '../../src/project/sprite/contract';
+import type { ShapeSpec } from '../../src/textures/shape/contract';
+import type { LitSpriteShade, Point, SpriteMask } from '../../src/project/sprite/contract';
 
 const plate: SpriteMask = {
   id: 'plate',
@@ -193,7 +189,7 @@ const checkGradientProbes = () => {
   // At the fixture's scales, gradient taps reach integer coordinates. Center
   // and coverage samples always use half- or eighth-pixel coordinates.
   const isGradientProbe = (x: number, y: number) => Number.isInteger(x) || Number.isInteger(y);
-  const sdf: typeof import('../../src/compiler/sprite/sdf') = require('../../src/compiler/sprite/sdf');
+  const sdf: typeof import('../../src/textures/shape/sdf') = require('../../src/textures/shape/sdf');
   const { evalShapeSdf, prepareMaskSdf } = sdf;
   const countShapeProbes: typeof evalShapeSdf = (...args) => {
     const [{ kind }, x, y] = args;

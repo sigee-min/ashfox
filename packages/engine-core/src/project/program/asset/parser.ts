@@ -28,7 +28,7 @@ import {
   type AssetReader,
 } from './parserSupport';
 import { parseRigContract, parseSkeleton, parseSocketContract } from './rig';
-import { parseSurface, parseSurfaceContract } from './surface';
+import { parseMask, parseSurface, parseSurfaceContract } from './surface';
 import type { RawDeclaredOutput } from '../../directory/declarations';
 import {
   bindLookBlock,
@@ -129,6 +129,7 @@ export class Parser extends ParserCursor {
       return parseRigContract(this.reader(), exported);
     }
     if (keyword === 'skeleton') return parseSkeleton(this.reader(), exported);
+    if (keyword === 'mask') return parseMask(this.reader(), exported);
     if (keyword === 'surface') return this.surfaceDeclaration(exported);
     if (keyword === 'component') return parseComponent(this.reader(), exported);
     if (keyword === 'motion') return parseMotion(this.reader(), exported);

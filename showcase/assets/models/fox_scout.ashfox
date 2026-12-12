@@ -33,7 +33,13 @@ chart nose box{fill=nose_tone;roughness=0.22;metallic=0.05;grain=none;}
 chart ear_base box{fill=coat;roughness=0.82;grain=none;pattern ao{strength=0.22;radius=0.5u;}}
 chart ear_tip box{fill=sock;roughness=0.84;grain=none;}
 chart ear_inner box{fill=ear_pink;roughness=0.84;grain=none;}
-chart cheek_tuft flat{coverage=111000111110111111111111011110001100;fill=cream;roughness=0.86;grain=none;}
+chart cheek_tuft flat{mask {
+    rect panel1 { mirror = y; x = 0.5px; y = 0.5px; width = 2px; height = 1px; }
+    rect panel2 { x = 0px; y = 0px; width = 0.5px; height = 2px; }
+    rect panel3 { x = 0.5px; y = 0px; width = 1px; height = 0.5px; }
+    rect panel4 { x = 1px; y = 2.5px; width = 1px; height = 0.5px; }
+    rect panel5 { mirror = y; x = 2.5px; y = 1px; width = 0.5px; height = 0.5px; }
+  }fill=cream;roughness=0.86;grain=none;}
 chart leg_upper box{fill=coat;roughness=0.84;grain=none;pattern gradient{to=coat_deep;axis=y;space=local;soft=0.14;}}
 chart leg_lower box{fill=sock;roughness=0.84;grain=none;pattern ao{strength=0.22;radius=0.5u;}}
 chart leg_paw box{fill=sock;roughness=0.86;grain=none;pattern border{paint=cream;width=1px;edges=top;}face north{stamp paw_toes{at=(0px,1px);protect=true;}}}
@@ -43,7 +49,14 @@ chart hock box{fill=sock;roughness=0.84;grain=none;pattern ao{strength=0.20;radi
 chart tail_root box{fill=coat_deep;roughness=0.84;grain=none;pattern ao{strength=0.25;radius=0.6u;}}
 chart tail_main box{fill=coat;roughness=0.84;grain=none;pattern gradient{to=coat_deep;axis=y;space=local;soft=0.16;}pattern ao{strength=0.25;radius=0.6u;}}
 chart tail_tip box{fill=cream;roughness=0.86;grain=none;pattern ao{strength=0.20;radius=0.5u;}}
-chart tail_plume flat{coverage=111110001111110011111110111111110111111000111100;fill=cream;roughness=0.86;grain=none;}
+chart tail_plume flat{mask {
+    rect panel1 { x = 0px; y = 0px; width = 2.5px; height = 2px; }
+    rect panel2 { x = 1px; y = 2px; width = 2px; height = 1px; }
+    rect panel3 { mirror = y; x = 2.5px; y = 1px; width = 1px; height = 0.5px; }
+    rect panel4 { mirror = x; x = 0.5px; y = 2px; width = 0.5px; height = 0.5px; }
+    rect panel5 { x = 2.5px; y = 0.5px; width = 0.5px; height = 0.5px; }
+    rect panel6 { x = 3.5px; y = 1.5px; width = 0.5px; height = 0.5px; }
+  }fill=cream;roughness=0.86;grain=none;}
 tone painterly;
 }
 }

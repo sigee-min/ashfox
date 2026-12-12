@@ -85,12 +85,12 @@ const runOneStatement = (
   root: boolean,
 ): boolean => {
   if (statement.kind === 'property') return true;
-  if (statement.kind === 'coverage') {
+  if (statement.kind === 'mask') {
     if (!root) {
       compose.report.report(
         statement.span,
         'asset.texture.invalid-face',
-        'Coverage belongs only to chart scope.',
+        'A mask belongs only to chart scope.',
       );
       return false;
     }

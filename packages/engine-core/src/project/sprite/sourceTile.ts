@@ -7,21 +7,6 @@ import type { AshfoxNamedBlock, AshfoxStatement } from '../program/syntax/blockA
 import type { SourceSpan } from '../source/contract';
 import { SpriteInputError } from './contract';
 
-export const SHAPE_KINDS = new Set([
-  'rect',
-  'ellipse',
-  'circle',
-  'capsule',
-  'polygon',
-  'line',
-  'blade',
-  'arc',
-  'ring',
-  'star',
-  'bezier',
-  'badge',
-]);
-
 export const PIXEL_KEYS = new Set([
   'at',
   'from',
@@ -128,58 +113,6 @@ export const lowerSpriteTileDecl = (
     normalStrength: resolveSettingsValue(explicitNormalStrength, blocks.normalStrength),
     layers: item.layers as readonly Record<string, unknown>[],
   };
-};
-
-const readPairPoint = (val: unknown, file: string, span: SourceSpan): readonly [number, number] => {
-  if (
-    !Array.isArray(val) ||
-    val.length !== 2 ||
-    typeof val[0] !== 'number' ||
-    typeof val[1] !== 'number'
-  ) {
-    return syntaxFail(file, span, '(x, y) coordinates', String(val));
-  }
-  return [val[0], val[1]];
-};
-
-export const SHAPE_KEYS_BY_KIND: Readonly<Record<string, readonly string[]>> = {
-  polygon: ['points', 'radius'],
-  rect: ['x', 'y', 'width', 'height', 'radius', 'chamfer', 'rotation'],
-  ellipse: ['cx', 'cy', 'rx', 'ry', 'rotation'],
-  circle: ['cx', 'cy', 'radius'],
-  capsule: ['from', 'to', 'radius', 'r2'],
-  line: ['from', 'to', 'thickness'],
-  blade: ['from', 'to', 'base_width', 'tip_width', 'belly', 'curve'],
-  arc: ['cx', 'cy', 'radius', 'thickness', 'start_deg', 'end_deg', 'cap'],
-  ring: ['cx', 'cy', 'radius', 'thickness'],
-  star: ['cx', 'cy', 'outer_r', 'inner_r', 'points', 'rotation', 'roundness'],
-  bezier: ['points', 'thickness', 'end_thickness'],
-  badge: ['variant', 'cx', 'cy', 'rx', 'ry', 'rotation', 'text', 'stroke'],
-};
-
-export const normalizeShapeBlock = (
-  kind: string,
-  body: Record<string, unknown>,
-  file: string,
-  span: SourceSpan,
-): Record<string, unknown> => {
-  if (kind === 'circle') {
-    const out: Record<string, unknown> = { kind: 'ellipse', cx: body.cx, cy: body.cy };
-    if (body.radius !== undefined) {
-      out.rx = body.radius;
-      out.ry = body.radius;
-    }
-    return out;
-  }
-  if (kind === 'capsule' || kind === 'line' || kind === 'blade') {
-    const [x1, y1] = readPairPoint(body.from, file, span);
-    const [x2, y2] = readPairPoint(body.to, file, span);
-    const out: Record<string, unknown> = { kind, ...body, x1, y1, x2, y2 };
-    delete out.from;
-    delete out.to;
-    return out;
-  }
-  return { kind, ...body };
 };
 
 export const deriveCylinderAxis = (

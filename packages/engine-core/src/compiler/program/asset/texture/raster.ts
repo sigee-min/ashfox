@@ -1,3 +1,4 @@
+import { MAX_TEXTURE_WORK } from '../../../../textures/limits';
 import type { SourceSpan } from '../../../../project/source/contract';
 import { faceTexelToLocal } from '../../../../model/faceTexel';
 import type { TextureAlphaMask, TextureCanvasDetail } from '../../../../model/texture';
@@ -52,8 +53,6 @@ export interface PatternSettings {
   readonly density: ClusterDensity;
   readonly phase: number;
 }
-
-export const MAX_TEXTURE_WORK = 4_000_000;
 
 export const toneColor = (role: PaletteRole, tone: PaintTone): string => {
   if (role.kind === 'accent') return role.color;

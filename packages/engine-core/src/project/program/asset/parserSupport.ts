@@ -359,6 +359,7 @@ const UNIT_SCOPE_DECLS = [
   'socket',
   'rig',
   'skeleton',
+  'mask',
   'surface',
   'component',
   'motion',

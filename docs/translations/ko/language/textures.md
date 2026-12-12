@@ -22,7 +22,7 @@
 | `render_mode = emissive;` | 선택적 표면 셰이딩(`default` 또는 발광 코어·눈·룬용 `emissive`) |
 | `background = shade;` | 차트 밖 팔레트 역할 |
 | `background_alpha = 255;` | 정수 alpha `[0,255]` |
-| `palette { shade = #2e2420; coat = ramp(#c94f2a, warm); }` | 단색, 3색 램프 `(#shadow, #base, #light)`, 또는 OKLCH 색조 이동 프리셋 `ramp(#hex, warm|cool|metal|gem|wood|stone|organic|cloth|emissive|vivid)` (어두운 색은 `luma >= 0.14` 권장) |
+| `palette { shade = #2e2420; coat = ramp(#c94f2a, warm); }` | 단색, 3색 램프 `(#shadow, #base, #light)`, 또는 OKLCH 색조 이동 프리셋 `ramp(#hex, warm|cool|metal|gem|wood|stone|organic|cloth|emissive|vivid)`을 사용합니다. 지정한 기본색은 중간색으로 그대로 유지됩니다 (어두운 색은 `luma >= 0.14` 권장) |
 | `chart body box { fill = coat; }` | 차트 레시피; `origin` 생략 시 자동 패킹, 선택 `grain = clustered\|soft\|fur\|wood\|cloth\|brushed\|none;` |
 | `material opaque { roughness = 0.72; metallic = 0.15; }` / `chart body box { fill = coat; roughness = 0.25; metallic = 0.92; roughness_variation = 0.08; }` | 선택적 PBR 파라미터: `roughness` (`0..1`, 기본 `0.88`), `metallic` (`0..1`, 기본 `0.0`), `roughness_variation` (`0..0.3`). 균일 표면은 스칼라 glTF 계수만 출력하며 혼합 PBR은 아틀라스당 공용 MetallicRoughness+AO PNG 하나를 합성(추가 드로우 콜 0) |
 | `grain clustered\|soft\|fur\|wood\|cloth\|brushed\|none { seed = 23; }` | 선택적 텍스처 기본 grain (`seed` 선택; 생략 시 `none`) |
@@ -50,7 +50,16 @@ box 차트 면은 `north`, `south`, `east`, `west`, `up`, `down`입니다. `face
 
 `blotch`, `gradient`, `border`, `stripe`, `edge` 패턴은 `stamp` 배치 앞에 와야 합니다. `ao`는 CPU에서 3D 틈새 차폐를 누적합니다. 조명을 받는 텍스처는 ORM 맵의 차폐 채널에만 담고, 조명을 받지 않는(`emissive`) 텍스처는 `grain` 전 `tone`과 함께 기본 색에 굽습니다.
 
-레시피 `coverage = …;`는 flat chart에만 속하며 face·box에는 쓸 수 없습니다. 따옴표 없는 이진 숫자가 행 순서로 정확히 `(width * density) * (height * density)`비트여야 합니다. binary 계약에는 이 마스크가 필요하며 opaque에는 0비트가 있을 수 없습니다. 계약의 `opaque|binary|optional` 열거형과 다른 픽셀 마스크입니다.
+flat 차트는 `mask { … }`로 픽셀을 선택합니다. 계약이 `binary`이면 필수이고 `optional`이면 선택이며 `opaque`이면 사용할 수 없습니다.
+좌표는 계약 텍셀 단위입니다. `density`에 따라 샘플 중심 간의 간격이 달라집니다. 샘플 중심에서 계산한 부호 있는 거리가 0 이하이면 해당 샘플은 도형 안에 있습니다.
+
+{{source-code:0}}
+
+`rect`(선택 속성 `radius`, `chamfer`), `ellipse`, `circle`, `capsule`, `polygon`, `arc`, `ring`, `star`, `line`, `path`(베지어 제어점 3개 또는 4개와 두께)를 사용할 수 있습니다.
+이름을 지정한 각 도형에 선언 순서대로 `mode = add`(기본값), `subtract`, `intersect`를 적용합니다. `repeat { count = 3; step = (2px, 0px); }`는 원본을 포함해 3개를 배치합니다. `mirror = x` 또는 `mirror = y`로 차트 중심을 기준으로 그룹을 반사합니다.
+각 도형과 최종 마스크는 샘플을 하나 이상 포함해야 합니다.
+
+마스크를 공유하려면 모듈 안에 `export mask Crest { … }`를 선언하세요. 모듈을 `plumes`로 가져온 뒤 차트에서 `mask = plumes.Crest;`로 참조하세요.
 
 ## 스탬프
 
@@ -58,7 +67,7 @@ box 차트 면은 `north`, `south`, `east`, `west`, `up`, `down`입니다. `face
 
 같은 레시피 안의 조각입니다.
 
-{{source-code:0}}
+{{source-code:1}}
 
 | 배치 속성 | 값과 의미 |
 | --- | --- |

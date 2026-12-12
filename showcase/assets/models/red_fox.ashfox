@@ -31,7 +31,12 @@ chart nose box{fill=nose_tone;roughness=0.22;metallic=0.05;grain=none;}
 chart ear_base box{fill=coat;roughness=0.84;grain=fur;pattern ao{strength=0.22;radius=0.5u;}}
 chart ear_tip box{fill=sock;roughness=0.86;grain=none;}
 chart ear_inner box{fill=ear_pink;roughness=0.84;grain=none;}
-chart cheek_tuft flat{coverage=000000111000111110111110011110001100;fill=cream;roughness=0.88;grain=none;}
+chart cheek_tuft flat{mask {
+    rect panel1 { x = 0.5px; y = 1px; width = 2px; height = 1.5px; }
+    rect panel2 { x = 0px; y = 0.5px; width = 1.5px; height = 0.5px; }
+    rect panel3 { mirror = y; x = 0px; y = 1px; width = 0.5px; height = 0.5px; }
+    rect panel4 { x = 1px; y = 2.5px; width = 1px; height = 0.5px; }
+  }fill=cream;roughness=0.88;grain=none;}
 chart front_shoulder box{fill=coat;roughness=0.86;grain=fur;pattern gradient{to=coat_deep;axis=y;space=local;soft=0.14;}}
 chart front_leg box{fill=sock;roughness=0.86;grain=none;pattern ao{strength=0.22;radius=0.5u;}}
 chart front_paw box{fill=sock;roughness=0.86;grain=none;pattern border{paint=cream;width=1px;edges=top;}face north{stamp toe_pad{at=(0px,1px);protect=true;}}}
@@ -43,10 +48,23 @@ chart tail_base box{fill=coat_deep;roughness=0.86;grain=fur;pattern ao{strength=
 chart tail_main box{fill=coat;roughness=0.86;grain=fur;pattern gradient{to=coat_deep;axis=y;space=local;soft=0.16;}pattern ao{strength=0.25;radius=0.6u;}}
 chart tail_tip box{fill=cream;roughness=0.88;grain=fur;pattern ao{strength=0.20;radius=0.5u;}}
 chart tail_tip_fine box{fill=cream;roughness=0.88;grain=none;}
-chart tail_plume flat{coverage=001110001111001111100111110011110000110000000000;fill=coat;roughness=0.88;grain=none;}
-chart face_neutral flat{coverage=0000000000000000000000000000000000000000000111000000111001110000001110011100000011100111000000111000000000000000;fill=coat;grain=none;stamp fox_eye_n{at=(1px,3px);protect=true;}}
-chart face_blink flat{coverage=0000000000000000000000000000000000000000000000000000000000000000000000000000000000000111000000111000000000000000;fill=coat;grain=none;stamp fox_eye_b{at=(1px,3px);protect=true;}}
-chart face_alert flat{coverage=0000000000000000000000000000000000000000000011100001110001110000001110011100000011100111000000111000000000000000;fill=coat;grain=none;stamp fox_eye_a{at=(1px,3px);protect=true;}}
+chart tail_plume flat{mask {
+    rect panel1 { mirror = x; x = 0px; y = 0.5px; width = 1px; height = 1.5px; }
+    rect panel2 { x = 1px; y = 0px; width = 1px; height = 1px; }
+    rect panel3 { x = 2px; y = 1.5px; width = 1px; height = 1px; }
+    rect panel4 { mirror = x; x = 1px; y = 1px; width = 0.5px; height = 0.5px; }
+    rect panel5 { x = 2px; y = 0px; width = 0.5px; height = 0.5px; }
+  }fill=coat;roughness=0.88;grain=none;}
+chart face_neutral flat{mask {
+    rect panel1 { mirror = x; x = 0.5px; y = 1.5px; width = 1.5px; height = 2px; }
+  }fill=coat;grain=none;stamp fox_eye_n{at=(1px,3px);protect=true;}}
+chart face_blink flat{mask {
+    rect panel1 { mirror = x; x = 0.5px; y = 3px; width = 1.5px; height = 0.5px; }
+  }fill=coat;grain=none;stamp fox_eye_b{at=(1px,3px);protect=true;}}
+chart face_alert flat{mask {
+    rect panel1 { mirror = x; x = 0.5px; y = 2px; width = 1.5px; height = 1.5px; }
+    rect panel2 { mirror = x; x = 1px; y = 1.5px; width = 1.5px; height = 0.5px; }
+  }fill=coat;grain=none;stamp fox_eye_a{at=(1px,3px);protect=true;}}
 tone painterly;
 }
 }

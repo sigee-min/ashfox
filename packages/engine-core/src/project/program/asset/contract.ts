@@ -317,7 +317,15 @@ export interface AssetDesignDecl {
   readonly span: SourceSpan;
 }
 
+export interface AssetMaskDecl {
+  readonly kind: 'mask';
+  readonly exported: boolean;
+  readonly id: string;
+  readonly shapes: readonly import('../../../textures/shape/contract').MaskPrimitive[];
+  readonly span: SourceSpan;
+}
 export type AssetDeclaration =
+  | AssetMaskDecl
   | AssetDesignDecl
   | AssetSocketContractDecl
   | AssetRigContractDecl

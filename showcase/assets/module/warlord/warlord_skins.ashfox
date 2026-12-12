@@ -34,7 +34,19 @@ module warlord_skins {
       chart hips box { fill = leather; roughness = 0.78; grain = clustered; pattern ao { strength = 0.4; radius = 0.8u; } }
       chart belt box { fill = leather; roughness = 0.72; grain = clustered; pattern border { paint = gold; width = 1px; edges = all; } }
       chart loin flat  {
-        coverage = 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110110110110101101101111011011010110110110;
+        mask {
+          rect panel1 { x = 0px; y = 0px; width = 5px; height = 9px; }
+          rect trim2 { mode = subtract; mirror = x; x = 0px; y = 7px; width = 0.5px; height = 0.5px; }
+          rect trim3 { mode = subtract; mirror = x; x = 0px; y = 8.5px; width = 0.5px; height = 0.5px; }
+          rect trim4 { mode = subtract; mirror = x; x = 1.5px; y = 7px; width = 0.5px; height = 0.5px; }
+          rect trim5 { mode = subtract; mirror = x; x = 1.5px; y = 8.5px; width = 0.5px; height = 0.5px; }
+          rect trim6 { mode = subtract; x = 0.5px; y = 7.5px; width = 0.5px; height = 0.5px; }
+          rect trim7 { mode = subtract; x = 1px; y = 8px; width = 0.5px; height = 0.5px; }
+          rect trim8 { mode = subtract; x = 2px; y = 7.5px; width = 0.5px; height = 0.5px; }
+          rect trim9 { mode = subtract; x = 2.5px; y = 8px; width = 0.5px; height = 0.5px; }
+          rect trim10 { mode = subtract; x = 3.5px; y = 7.5px; width = 0.5px; height = 0.5px; }
+          rect trim11 { mode = subtract; x = 4px; y = 8px; width = 0.5px; height = 0.5px; }
+        }
         fill = crimson;
         roughness = 0.86;
         grain = cloth;
@@ -126,10 +138,29 @@ module warlord_skins {
       stamp face_blink { pixels = "ddd....ddd/........../.kkk..kkk."; d = skin_dark; k = pupil; }
       stamp face_fierce { pixels = "ddd.dd.ddd/.dygddgyd./.k.rrrr.k."; d = skin_dark; y = eye; g = glint; k = pupil; r = hurt_red; }
       stamp face_hurt { pixels = "..dd..dd../.k.k..k.k./..rr..rr.."; d = skin_dark; k = pupil; r = hurt_red; }
-      chart neutral flat { coverage = 000000000000000000000000011100001110001110011100000110011000000000000000000000000000000000000000; fill = skin; stamp face_neutral { at = (1px, 2px); protect = true; } }
-      chart blink flat { coverage = 000000000000000000000000011100001110000000000000001110011100000000000000000000000000000000000000; fill = skin; stamp face_blink { at = (1px, 2px); protect = true; } }
-      chart fierce flat { coverage = 000000000000000000000000011101101110001111111100001011110100000000000000000000000000000000000000; fill = skin; stamp face_fierce { at = (1px, 2px); protect = true; } }
-      chart hurt flat { coverage = 000000000000000000000000000110011000001010010100000110011000000000000000000000000000000000000000; fill = skin; stamp face_hurt { at = (1px, 2px); protect = true; } }
+      chart neutral flat { mask {
+          rect panel1 { mirror = x; x = 1px; y = 1px; width = 1px; height = 1px; }
+          rect panel2 { mirror = x; x = 1.5px; y = 2px; width = 1px; height = 0.5px; }
+          rect panel3 { mirror = x; x = 0.5px; y = 1px; width = 0.5px; height = 0.5px; }
+          rect panel4 { mirror = x; x = 2px; y = 1.5px; width = 0.5px; height = 0.5px; }
+        } fill = skin; stamp face_neutral { at = (1px, 2px); protect = true; } }
+      chart blink flat { mask {
+          rect panel1 { mirror = x; x = 0.5px; y = 1px; width = 1.5px; height = 0.5px; }
+          rect panel2 { mirror = x; x = 1px; y = 2px; width = 1.5px; height = 0.5px; }
+        } fill = skin; stamp face_blink { at = (1px, 2px); protect = true; } }
+      chart fierce flat { mask {
+          rect panel1 { mirror = x; x = 1px; y = 1px; width = 1px; height = 1px; }
+          rect panel2 { mirror = y; x = 2px; y = 1.5px; width = 2px; height = 0.5px; }
+          rect panel3 { mirror = x; x = 0.5px; y = 1px; width = 0.5px; height = 0.5px; }
+          rect panel4 { mirror = x; x = 1px; y = 2px; width = 0.5px; height = 0.5px; }
+          rect panel5 { x = 2.5px; y = 1px; width = 1px; height = 0.5px; }
+        } fill = skin; stamp face_fierce { at = (1px, 2px); protect = true; } }
+      chart hurt flat { mask {
+          rect panel1 { mirror = x; x = 2px; y = 1px; width = 0.5px; height = 1.5px; }
+          rect panel2 { mirror = x; x = 1px; y = 1.5px; width = 0.5px; height = 0.5px; }
+          rect panel3 { mirror = x; x = 1.5px; y = 1px; width = 0.5px; height = 0.5px; }
+          rect panel4 { mirror = x; x = 1.5px; y = 2px; width = 0.5px; height = 0.5px; }
+        } fill = skin; stamp face_hurt { at = (1px, 2px); protect = true; } }
       grain soft { seed = 4111; }
       tone painterly;
     }
@@ -187,7 +218,15 @@ module warlord_skins {
       chart pole box { fill = wood; roughness = 0.8; grain = wood; pattern stripe { paint = black_iron; axis = y; period = 12px; width = 2px; } }
       chart crossbar box { fill = wood; roughness = 0.8; grain = wood; pattern border { paint = black_iron; width = 1px; edges = sides; } }
       chart cloth flat  {
-        coverage = 11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111111111111111111100111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111001111111111111111111111100001111111111111111111110000001111111111111111111000000001111111111110111100000000001111011111101100000000000000110111111000000000000000000001110110000000000000000000011001100000000000000000000110;
+        mask {
+          rect panel { x = 0px; y = 0px; width = 13px; height = 20px; }
+          rect trim0 { mode = subtract; repeat { count = 2; step = (2.5px, 1px); } mirror = x; x = 4px; y = 17.5px; width = 5px; height = 1.5px; }
+          rect trim1 { mode = subtract; repeat { count = 6; step = (0.5px, 0.5px); } mirror = x; x = 6px; y = 15.5px; width = 1px; height = 2px; }
+          rect trim2 { mode = subtract; repeat { count = 2; step = (11px, -1.5px); } mirror = x; x = 0px; y = 19px; width = 0.5px; height = 1px; }
+          rect trim3 { mode = subtract; repeat { count = 2; step = (7px, -7px); } x = 3px; y = 18px; width = 0.5px; height = 1px; }
+          rect trim4 { mode = subtract; repeat { count = 2; step = (1px, -6.5px); } x = 9px; y = 18px; width = 1px; height = 0.5px; }
+          rect trim5 { mode = subtract; repeat { count = 2; step = (3px, 2.5px); } x = 1.5px; y = 6px; width = 0.5px; height = 0.5px; }
+        }
         fill = crimson;
         roughness = 0.88;
         grain = cloth;

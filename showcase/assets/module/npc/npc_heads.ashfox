@@ -20,11 +20,34 @@ module npc_heads {
       stamp mouth_smile { pixels = "m...m/.mmm."; m = lip; }
       stamp mouth_grit { pixels = "mttm/.mm."; m = lip; t = teeth; }
       stamp mouth_gasp { pixels = ".mm./m..m/.mm."; m = lip; }
-      chart neutral flat { coverage = 000000000000001100001100001100001100000000000000000000000000000000000000000011100000000000000000; fill = skin; stamp eyes_neutral { at = (1px, 1px); protect = true; } stamp mouth_flat { at = (4px, 6px); protect = true; } }
-      chart blink flat { coverage = 000000000000001100001100001100001100000000000000000000000000000000000000000011100000000000000000; fill = skin; stamp eyes_blink { at = (1px, 1px); protect = true; } stamp mouth_flat { at = (4px, 6px); protect = true; } }
-      chart happy flat { coverage = 000000000000001100001100001100001100000000000000000000000000000100010000000011100000000000000000; fill = skin; stamp eyes_neutral { at = (1px, 1px); protect = true; } stamp mouth_smile { at = (3px, 5px); protect = true; } }
-      chart angry flat { coverage = 000000000000010000000010001110011100000000000000000000000000000011110000000001100000000000000000; fill = skin; stamp eyes_angry { at = (1px, 1px); protect = true; } stamp mouth_grit { at = (4px, 5px); protect = true; } }
-      chart hurt flat { coverage = 000000000000010100001010001000000100000000000000000001100000000010010000000001100000000000000000; fill = skin; stamp eyes_hurt { at = (1px, 1px); protect = true; } stamp mouth_gasp { at = (4px, 4px); protect = true; } }
+      chart neutral flat { mask {
+          rect panel1 { mirror = x; x = 1px; y = 0.5px; width = 1px; height = 1px; }
+          rect panel2 { x = 2px; y = 3px; width = 1.5px; height = 0.5px; }
+        } fill = skin; stamp eyes_neutral { at = (1px, 1px); protect = true; } stamp mouth_flat { at = (4px, 6px); protect = true; } }
+      chart blink flat { mask {
+          rect panel1 { mirror = x; x = 1px; y = 0.5px; width = 1px; height = 1px; }
+          rect panel2 { x = 2px; y = 3px; width = 1.5px; height = 0.5px; }
+        } fill = skin; stamp eyes_blink { at = (1px, 1px); protect = true; } stamp mouth_flat { at = (4px, 6px); protect = true; } }
+      chart happy flat { mask {
+          rect panel1 { mirror = x; x = 1px; y = 0.5px; width = 1px; height = 1px; }
+          rect panel2 { x = 2px; y = 3px; width = 1.5px; height = 0.5px; }
+          rect panel3 { x = 1.5px; y = 2.5px; width = 0.5px; height = 0.5px; }
+          rect panel4 { x = 3.5px; y = 2.5px; width = 0.5px; height = 0.5px; }
+        } fill = skin; stamp eyes_neutral { at = (1px, 1px); protect = true; } stamp mouth_smile { at = (3px, 5px); protect = true; } }
+      chart angry flat { mask {
+          rect panel1 { mirror = x; x = 1px; y = 1px; width = 1.5px; height = 0.5px; }
+          rect panel2 { x = 2px; y = 2.5px; width = 2px; height = 0.5px; }
+          rect panel3 { mirror = x; x = 0.5px; y = 0.5px; width = 0.5px; height = 0.5px; }
+          rect panel4 { x = 2.5px; y = 3px; width = 1px; height = 0.5px; }
+        } fill = skin; stamp eyes_angry { at = (1px, 1px); protect = true; } stamp mouth_grit { at = (4px, 5px); protect = true; } }
+      chart hurt flat { mask {
+          rect panel1 { mirror = x; x = 0.5px; y = 0.5px; width = 0.5px; height = 0.5px; }
+          rect panel2 { mirror = x; x = 1px; y = 1px; width = 0.5px; height = 0.5px; }
+          rect panel3 { mirror = x; x = 1.5px; y = 0.5px; width = 0.5px; height = 0.5px; }
+          rect panel4 { mirror = x; x = 2px; y = 2.5px; width = 0.5px; height = 0.5px; }
+          rect panel5 { x = 2.5px; y = 2px; width = 1px; height = 0.5px; }
+          rect panel6 { x = 2.5px; y = 3px; width = 1px; height = 0.5px; }
+        } fill = skin; stamp eyes_hurt { at = (1px, 1px); protect = true; } stamp mouth_gasp { at = (4px, 4px); protect = true; } }
       tone painterly;
     }
   }
@@ -43,11 +66,38 @@ module npc_heads {
       stamp mouth_smile { pixels = "m....m/.mmmm."; m = lip; }
       stamp mouth_grit { pixels = "mtttm"; m = lip; t = teeth; }
       stamp mouth_gasp { pixels = "mmm/m.m/mmm"; m = lip; }
-      chart neutral flat { coverage = 000000000000011100001110001100001100000000000000000000000000000000000000000111110000000000000000; fill = skin; stamp eyes_neutral { at = (1px, 1px); protect = true; } stamp mouth_flat { at = (3px, 6px); protect = true; } }
-      chart blink flat { coverage = 000000000000011100001110001010010100000000000000000000000000000000000000000111110000000000000000; fill = skin; stamp eyes_blink { at = (1px, 1px); protect = true; } stamp mouth_flat { at = (3px, 6px); protect = true; } }
-      chart happy flat { coverage = 000000000000011100001110001100001100000000000000000000000000000100001000000011110000000000000000; fill = skin; stamp eyes_neutral { at = (1px, 1px); protect = true; } stamp mouth_smile { at = (3px, 5px); protect = true; } }
-      chart angry flat { coverage = 000000000000011000000110000110011000000000000000000000000000000000000000000111110000000000000000; fill = skin; stamp eyes_angry { at = (1px, 1px); protect = true; } stamp mouth_grit { at = (3px, 6px); protect = true; } }
-      chart hurt flat { coverage = 000000000000011000000110001010010100000100001000000011100000000010100000000011100000000000000000; fill = skin; stamp eyes_hurt { at = (1px, 1px); protect = true; } stamp mouth_gasp { at = (4px, 4px); protect = true; } }
+      chart neutral flat { mask {
+          rect panel1 { mirror = x; x = 1px; y = 0.5px; width = 1px; height = 1px; }
+          rect panel2 { x = 1.5px; y = 3px; width = 2.5px; height = 0.5px; }
+          rect panel3 { mirror = x; x = 0.5px; y = 0.5px; width = 0.5px; height = 0.5px; }
+        } fill = skin; stamp eyes_neutral { at = (1px, 1px); protect = true; } stamp mouth_flat { at = (3px, 6px); protect = true; } }
+      chart blink flat { mask {
+          rect panel1 { mirror = x; x = 0.5px; y = 0.5px; width = 1.5px; height = 0.5px; }
+          rect panel2 { x = 1.5px; y = 3px; width = 2.5px; height = 0.5px; }
+          rect panel3 { mirror = x; x = 1px; y = 1px; width = 0.5px; height = 0.5px; }
+          rect panel4 { mirror = x; x = 2px; y = 1px; width = 0.5px; height = 0.5px; }
+        } fill = skin; stamp eyes_blink { at = (1px, 1px); protect = true; } stamp mouth_flat { at = (3px, 6px); protect = true; } }
+      chart happy flat { mask {
+          rect panel1 { mirror = x; x = 1px; y = 0.5px; width = 1px; height = 1px; }
+          rect panel2 { x = 2px; y = 3px; width = 2px; height = 0.5px; }
+          rect panel3 { mirror = x; x = 0.5px; y = 0.5px; width = 0.5px; height = 0.5px; }
+          rect panel4 { mirror = x; x = 1.5px; y = 2.5px; width = 0.5px; height = 0.5px; }
+        } fill = skin; stamp eyes_neutral { at = (1px, 1px); protect = true; } stamp mouth_smile { at = (3px, 5px); protect = true; } }
+      chart angry flat { mask {
+          rect panel1 { x = 1.5px; y = 3px; width = 2.5px; height = 0.5px; }
+          rect panel2 { mirror = x; x = 0.5px; y = 0.5px; width = 1px; height = 0.5px; }
+          rect panel3 { mirror = x; x = 1.5px; y = 1px; width = 1px; height = 0.5px; }
+        } fill = skin; stamp eyes_angry { at = (1px, 1px); protect = true; } stamp mouth_grit { at = (3px, 6px); protect = true; } }
+      chart hurt flat { mask {
+          rect panel1 { mirror = x; x = 0.5px; y = 0.5px; width = 1px; height = 0.5px; }
+          rect panel2 { x = 2px; y = 2px; width = 1.5px; height = 0.5px; }
+          rect panel3 { x = 2px; y = 3px; width = 1.5px; height = 0.5px; }
+          rect panel4 { mirror = x; x = 1px; y = 1px; width = 0.5px; height = 0.5px; }
+          rect panel5 { mirror = x; x = 1.5px; y = 1.5px; width = 0.5px; height = 0.5px; }
+          rect panel6 { mirror = x; x = 2px; y = 1px; width = 0.5px; height = 0.5px; }
+          rect panel7 { x = 2px; y = 2.5px; width = 0.5px; height = 0.5px; }
+          rect panel8 { x = 3px; y = 2.5px; width = 0.5px; height = 0.5px; }
+        } fill = skin; stamp eyes_hurt { at = (1px, 1px); protect = true; } stamp mouth_gasp { at = (4px, 4px); protect = true; } }
       tone painterly;
     }
   }
@@ -66,11 +116,32 @@ module npc_heads {
       stamp mouth_smile { pixels = "m....m/mmmmmm"; m = lip; }
       stamp mouth_grit { pixels = "mtm"; m = lip; t = teeth; }
       stamp mouth_gasp { pixels = "mm/mm"; m = lip; }
-      chart neutral flat { coverage = 000000000000011110011110001110011100000000000000000000000000000000000000000011110000000000000000; fill = skin; stamp eyes_neutral { at = (1px, 1px); protect = true; } stamp mouth_flat { at = (3px, 6px); protect = true; } }
-      chart blink flat { coverage = 000000000000011110011110001110011100000000000000000000000000000000000000000011110000000000000000; fill = skin; stamp eyes_blink { at = (1px, 1px); protect = true; } stamp mouth_flat { at = (3px, 6px); protect = true; } }
-      chart happy flat { coverage = 000000000000011110011110001110011100000000000000000000000000000100001000000111111000000000000000; fill = skin; stamp eyes_neutral { at = (1px, 1px); protect = true; } stamp mouth_smile { at = (3px, 5px); protect = true; } }
-      chart angry flat { coverage = 000000000000011000000110001110011100000000000000000000000000000000000000000011100000000000000000; fill = skin; stamp eyes_angry { at = (1px, 1px); protect = true; } stamp mouth_grit { at = (4px, 6px); protect = true; } }
-      chart hurt flat { coverage = 000000000000010100001010000100001000000000000000000000000000000001100000000001100000000000000000; fill = skin; stamp eyes_hurt { at = (1px, 1px); protect = true; } stamp mouth_gasp { at = (5px, 5px); protect = true; } }
+      chart neutral flat { mask {
+          rect panel1 { mirror = x; x = 1px; y = 0.5px; width = 1.5px; height = 1px; }
+          rect panel2 { x = 2px; y = 3px; width = 2px; height = 0.5px; }
+          rect panel3 { mirror = x; x = 0.5px; y = 0.5px; width = 0.5px; height = 0.5px; }
+        } fill = skin; stamp eyes_neutral { at = (1px, 1px); protect = true; } stamp mouth_flat { at = (3px, 6px); protect = true; } }
+      chart blink flat { mask {
+          rect panel1 { mirror = x; x = 1px; y = 0.5px; width = 1.5px; height = 1px; }
+          rect panel2 { x = 2px; y = 3px; width = 2px; height = 0.5px; }
+          rect panel3 { mirror = x; x = 0.5px; y = 0.5px; width = 0.5px; height = 0.5px; }
+        } fill = skin; stamp eyes_blink { at = (1px, 1px); protect = true; } stamp mouth_flat { at = (3px, 6px); protect = true; } }
+      chart happy flat { mask {
+          rect panel1 { mirror = x; x = 1px; y = 0.5px; width = 1.5px; height = 1px; }
+          rect panel2 { x = 1.5px; y = 3px; width = 3px; height = 0.5px; }
+          rect panel3 { mirror = x; x = 0.5px; y = 0.5px; width = 0.5px; height = 0.5px; }
+          rect panel4 { mirror = x; x = 1.5px; y = 2.5px; width = 0.5px; height = 0.5px; }
+        } fill = skin; stamp eyes_neutral { at = (1px, 1px); protect = true; } stamp mouth_smile { at = (3px, 5px); protect = true; } }
+      chart angry flat { mask {
+          rect panel1 { mirror = x; x = 1px; y = 1px; width = 1.5px; height = 0.5px; }
+          rect panel2 { mirror = x; x = 0.5px; y = 0.5px; width = 1px; height = 0.5px; }
+          rect panel3 { x = 2px; y = 3px; width = 1.5px; height = 0.5px; }
+        } fill = skin; stamp eyes_angry { at = (1px, 1px); protect = true; } stamp mouth_grit { at = (4px, 6px); protect = true; } }
+      chart hurt flat { mask {
+          rect panel1 { mirror = x; x = 1.5px; y = 0.5px; width = 0.5px; height = 1px; }
+          rect panel2 { x = 2.5px; y = 2.5px; width = 1px; height = 1px; }
+          rect panel3 { mirror = x; x = 0.5px; y = 0.5px; width = 0.5px; height = 0.5px; }
+        } fill = skin; stamp eyes_hurt { at = (1px, 1px); protect = true; } stamp mouth_gasp { at = (5px, 5px); protect = true; } }
       tone painterly;
     }
   }

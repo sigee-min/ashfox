@@ -56,7 +56,13 @@ module wolf_skins {
       chart fang box { fill = bone; roughness = 0.4; grain = none; }
       chart jaw box { fill = pale; roughness = 0.86; grain = soft; pattern border { paint = scar; width = 1px; edges = top; } }
       chart ear box { fill = fur; roughness = 0.86; grain = soft; pattern gradient { from = scar; to = rim; axis = y; space = local; soft = 0.3; } }
-      chart cheek flat { coverage = 001111011111111111111111111111011111001111000111; fill = pale; roughness = 0.92; grain = soft; pattern gradient { from = fur; to = pale; axis = v; space = local; soft = 0.3; } }
+      chart cheek flat { mask {
+          rect panel1 { x = 1px; y = 0px; width = 2px; height = 3.5px; }
+          rect panel2 { x = 0px; y = 1px; width = 1px; height = 1.5px; }
+          rect panel3 { x = 1.5px; y = 3.5px; width = 1.5px; height = 0.5px; }
+          rect panel4 { x = 0.5px; y = 0.5px; width = 0.5px; height = 0.5px; }
+          rect panel5 { x = 0.5px; y = 2.5px; width = 0.5px; height = 0.5px; }
+        } fill = pale; roughness = 0.92; grain = soft; pattern gradient { from = fur; to = pale; axis = v; space = local; soft = 0.3; } }
       chart foreleg box { fill = fur; roughness = 0.88; grain = clustered; pattern gradient { from = fur_dark; to = rim; axis = y; space = model; soft = 0.35; } pattern ao { strength = 0.35; radius = 1u; } }
       chart shank box { fill = fur_dark; roughness = 0.88; grain = soft; pattern gradient { from = fur_dark; to = fur; axis = y; space = local; soft = 0.35; } pattern ao { strength = 0.3; radius = 0.5u; } }
       chart paw box { fill = fur_dark; roughness = 0.88; grain = soft; pattern gradient { from = nose_k; to = fur_dark; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.3; radius = 0.5u; } }
@@ -84,9 +90,20 @@ module wolf_skins {
       stamp eyes_neutral { pixels = "................/.bbb........bbb./.kyy........yyk./..kk........kk../................/................"; b = b; y = y; k = k; }
       stamp eyes_blink { pixels = "................/................/.bbbb......bbbb./.kkkk......kkkk./................/................"; b = b; k = k; }
       stamp eyes_snarl { pixels = "b..............b/.bbb........bbb./..kyy......yyk../...kk......kk.../................/................"; b = b; y = y; k = k; }
-      chart neutral flat { coverage = 000000000000000001110000000011100111000000001110001100000000110000000000000000000000000000000000; fill = b; stamp eyes_neutral { at = (0px, 0px); protect = true; } }
-      chart blink flat { coverage = 000000000000000000000000000000000111100000011110011110000001111000000000000000000000000000000000; fill = b; stamp eyes_blink { at = (0px, 0px); protect = true; } }
-      chart snarl flat { coverage = 100000000000000101110000000011100011100000011100000110000001100000000000000000000000000000000000; fill = b; stamp eyes_snarl { at = (0px, 0px); protect = true; } }
+      chart neutral flat { mask {
+          rect panel1 { mirror = x; x = 0.5px; y = 0.5px; width = 1.5px; height = 1px; }
+          rect panel2 { mirror = x; x = 1px; y = 1.5px; width = 1px; height = 0.5px; }
+        } fill = b; stamp eyes_neutral { at = (0px, 0px); protect = true; } }
+      chart blink flat { mask {
+          rect panel1 { mirror = x; x = 0.5px; y = 1px; width = 2px; height = 1px; }
+        } fill = b; stamp eyes_blink { at = (0px, 0px); protect = true; } }
+      chart snarl flat { mask {
+          rect panel1 { mirror = x; x = 1px; y = 0.5px; width = 1px; height = 1px; }
+          rect panel2 { mirror = x; x = 1.5px; y = 1.5px; width = 1px; height = 0.5px; }
+          rect panel3 { mirror = x; x = 0px; y = 0px; width = 0.5px; height = 0.5px; }
+          rect panel4 { mirror = x; x = 0.5px; y = 0.5px; width = 0.5px; height = 0.5px; }
+          rect panel5 { mirror = x; x = 2px; y = 1px; width = 0.5px; height = 0.5px; }
+        } fill = b; stamp eyes_snarl { at = (0px, 0px); protect = true; } }
       tone voxel;
     }
   }
@@ -134,9 +151,26 @@ module wolf_skins {
       chart quiver box { fill = hide; roughness = 0.82; grain = clustered; pattern gradient { from = leather; to = hide; axis = y; space = local; soft = 0.3; } pattern border { paint = bone; width = 1px; edges = top; } pattern ao { strength = 0.3; radius = 0.5u; } }
       chart javelin box { fill = wood; roughness = 0.84; grain = wood; pattern stripe { paint = bone; axis = y; period = 6px; width = 1px; } }
       chart javelin_tip box { fill = iron; roughness = 0.32; metallic = 0.82; grain = brushed; pattern gradient { from = rust; to = iron; axis = y; space = local; soft = 0.3; } }
-      chart pennant flat { coverage = 111111111111111111111111111100111111100011111111101111111111; fill = red; roughness = 0.86; grain = cloth; pattern border { paint = bone; width = 1px; edges = top; } }
+      chart pennant flat { mask {
+          rect panel1 { x = 0px; y = 0px; width = 5px; height = 3px; }
+          rect trim2 { mode = subtract; mirror = y; x = 4px; y = 1px; width = 1px; height = 0.5px; }
+          rect trim3 { mode = subtract; x = 3.5px; y = 1.5px; width = 0.5px; height = 0.5px; }
+          rect trim4 { mode = subtract; x = 4.5px; y = 2px; width = 0.5px; height = 0.5px; }
+        } fill = red; roughness = 0.86; grain = cloth; pattern border { paint = bone; width = 1px; edges = top; } }
       chart flag flat  {
-        coverage = 111101111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111110011101111100011001110000010001100;
+        mask {
+          rect panel1 { x = 0px; y = 0px; width = 6px; height = 6px; }
+          rect trim2 { mode = subtract; x = 0.5px; y = 5px; width = 1.5px; height = 1px; }
+          rect trim3 { mode = subtract; x = 3px; y = 5px; width = 1px; height = 1px; }
+          rect trim4 { mode = subtract; mirror = x; x = 0px; y = 5.5px; width = 0.5px; height = 0.5px; }
+          rect trim5 { mode = subtract; x = 1px; y = 4.5px; width = 1px; height = 0.5px; }
+          rect trim6 { mode = subtract; x = 2px; y = 0px; width = 0.5px; height = 0.5px; }
+          rect trim7 { mode = subtract; x = 2px; y = 4px; width = 0.5px; height = 0.5px; }
+          rect trim8 { mode = subtract; x = 2.5px; y = 5.5px; width = 0.5px; height = 0.5px; }
+          rect trim9 { mode = subtract; x = 3.5px; y = 4.5px; width = 0.5px; height = 0.5px; }
+          rect trim10 { mode = subtract; x = 5px; y = 5.5px; width = 0.5px; height = 0.5px; }
+          rect trim11 { mode = subtract; x = 5.5px; y = 5px; width = 0.5px; height = 0.5px; }
+        }
         fill = red;
         roughness = 0.86;
         grain = cloth;

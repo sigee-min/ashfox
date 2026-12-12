@@ -48,22 +48,33 @@ module eagle {
         m = ivory_mid;
       }
       chart neutral flat {
-        coverage = 00000000000000000000011111100001111110000111111000011111100000000000000000000000;
+        mask {
+          rect panel1 { mirror = y; x = 0.5px; y = 1px; width = 3px; height = 1px; }
+        }
         fill = ivory;
         stamp eye_neutral { at = (1px, 2px); protect = true; }
       }
       chart blink flat {
-        coverage = 00000000000000000000000000000000000000000000000000011111100000000000000000000000;
+        mask {
+          rect panel1 { x = 0.5px; y = 2.5px; width = 3px; height = 0.5px; }
+        }
         fill = ivory;
         stamp eye_blink { at = (1px, 2px); protect = true; }
       }
       chart fierce flat {
-        coverage = 00000000000000000000011110000000111110000111111000011111100000000000000000000000;
+        mask {
+          rect panel1 { x = 1px; y = 1.5px; width = 2.5px; height = 1.5px; }
+          rect panel2 { x = 0.5px; y = 1px; width = 2px; height = 0.5px; }
+          rect panel3 { x = 0.5px; y = 2px; width = 0.5px; height = 1px; }
+        }
         fill = ivory;
         stamp eye_fierce { at = (1px, 2px); protect = true; }
       }
       chart hurt flat {
-        coverage = 00000000000000000000001111000001111110000111111000011111100000000000000000000000;
+        mask {
+          rect panel1 { x = 0.5px; y = 1.5px; width = 3px; height = 1.5px; }
+          rect panel2 { x = 1px; y = 1px; width = 2px; height = 0.5px; }
+        }
         fill = ivory;
         stamp eye_hurt { at = (1px, 2px); protect = true; }
       }

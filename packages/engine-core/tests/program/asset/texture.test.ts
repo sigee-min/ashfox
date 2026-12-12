@@ -100,7 +100,7 @@ const texture = (
   width: number,
   height: number,
   seed = 7n,
-  bits: string | null = null,
+  mask: 'hole' | 'rows' | 'outside' | null = null,
 ): ProgramTextureDecl => {
   const palette: ProgramTexturePalette = Object.freeze({
     kind: 'palette',
@@ -114,7 +114,30 @@ const texture = (
     property('origin', vector([number(0n, 1n, 'texel'), number(0n, 1n, 'texel')])),
     property('fill', name('body')),
   ];
-  if (bits !== null) chartStatements.push(Object.freeze({ kind: 'coverage', bits, span: span() }));
+  if (mask !== null) {
+    const rect = (
+      id: string,
+      x: number,
+      y: number,
+      width: number,
+      height: number,
+      mode: 'add' | 'subtract' = 'add',
+    ) => ({
+      id,
+      shape: { kind: 'rect' as const, x, y, width, height },
+      mode,
+      mirror: 'none' as const,
+      count: 1,
+      step: [0, 0] as const,
+    });
+    const shapes =
+      mask === 'hole'
+        ? [rect('base', 0, 0, 4, 4), rect('hole', 1, 1, 1, 1, 'subtract')]
+        : mask === 'rows'
+          ? [rect('top', 0, 0, 4, 1), rect('bottom', 0, 2, 4, 1)]
+          : [rect('outside', 4, 4, 1, 1)];
+    chartStatements.push({ kind: 'mask', source: { kind: 'inline', shapes }, span: span() });
+  }
   const chart: ProgramTextureChart = Object.freeze({
     kind: 'chart',
     id: 'body',
@@ -195,7 +218,7 @@ const build = (source: ProgramTextureDecl, width: number, height: number) => {
 
 // Protection preserves local color but never overrides authoritative binary coverage.
 {
-  const base = texture(4, 4, 7n, '1111101111111111');
+  const base = texture(4, 4, 7n, 'hole');
   const chart = base.statements.find(
     (entry): entry is ProgramTextureChart => entry.kind === 'chart',
   )!;
@@ -341,16 +364,16 @@ const build = (source: ProgramTextureDecl, width: number, height: number) => {
 }
 
 {
-  const source = texture(4, 4, 7n, '1111000011110000');
+  const source = texture(4, 4, 7n, 'rows');
   const result = build(source, 4, 4);
   assert.ok(result.plan);
   const raster = result.plan.texture.raster;
   assert.ok(raster);
   assert.equal(raster.alphaMasks?.length, 1);
   assert.equal(raster.alphaMasks?.[0]?.bits, '1111000011110000');
-  const invalid = build(texture(4, 4, 7n, '10'), 4, 4);
+  const invalid = build(texture(4, 4, 7n, 'outside'), 4, 4);
   assert.equal(invalid.plan, null);
-  assert.ok(invalid.diagnostics.some((entry) => entry.code === 'asset.texture.coverage-mismatch'));
+  assert.ok(invalid.diagnostics.some((entry) => entry.code === 'asset.texture.invalid-mask'));
 }
 
 {

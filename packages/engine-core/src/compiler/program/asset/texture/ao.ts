@@ -1,3 +1,4 @@
+import { MAX_TEXTURE_WORK } from '../../../../textures/limits';
 import type {
   ProgramProperty,
   ProgramTextureChart,
@@ -6,7 +7,6 @@ import type { Vec3 } from '../../../../model/identity';
 import type { SceneObb } from './contract';
 import { properties, type TextureExpressionContext } from './expressions';
 import {
-  MAX_TEXTURE_WORK,
   sampleBudget,
   type PaintGrid,
   type TextureRegion,

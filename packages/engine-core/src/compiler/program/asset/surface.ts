@@ -11,8 +11,8 @@ type SurfaceIssue = (path: string, span: SourceSpan, code: string, message: stri
 
 type ConcreteChart = {
   readonly layout: ProgramTextureChart['layout'];
-  readonly coverage: string | null;
-  readonly coverageSpan: SourceSpan | null;
+
+  readonly maskSpan: SourceSpan | null;
   readonly origin: readonly [bigint, bigint] | null;
   readonly originSpan: SourceSpan;
   readonly span: SourceSpan;
@@ -85,18 +85,18 @@ const chartMap = (
         'asset.invalid-chart-origin',
         'Surface chart origins require exactly two integral texel coordinates.',
       );
-    const coverages = statement.statements.filter((child) => child.kind === 'coverage');
-    if (coverages.length > 1)
+    const masks = statement.statements.filter((child) => child.kind === 'mask');
+    if (masks.length > 1)
       issue(
         path,
-        coverages[1]!.span,
+        masks[1]!.span,
         'asset.chart-coverage-mismatch',
-        'A chart may declare coverage only once.',
+        'A chart may declare a mask only once.',
       );
     charts.set(statement.id, {
       layout: statement.layout,
-      coverage: coverages[0]?.bits ?? null,
-      coverageSpan: coverages[0]?.span ?? null,
+
+      maskSpan: masks[0]?.span ?? null,
       origin: origin.value,
       originSpan: origin.span,
       span: statement.span,
@@ -110,13 +110,6 @@ const chartMap = (
       'A concrete surface must directly own an explicit texture payload.',
     );
   return charts;
-};
-
-const chartDimension = (value: NonNullable<TypedChartAbi['width']>): bigint => {
-  if (value.value.unit !== 'texel' || value.value.denominator !== 1n) {
-    throw new Error('Typed chart dimensions must be integral texel values.');
-  }
-  return value.value.numerator;
 };
 
 /** Validate the one structural texture payload against its typed surface ABI. */
@@ -191,37 +184,25 @@ const validateChartPair = (
       'Surface chart "' + chart.id + '" has the wrong layout.',
     );
   validateChartBounds(chart, concrete, path, issue);
-  if (chart.coverage === 'binary' && concrete.coverage === null)
+  if (chart.coverage === 'binary' && concrete.maskSpan === null)
     issue(
       path,
       concrete.span,
       'asset.missing-coverage',
-      'Binary chart "' + chart.id + '" requires an explicit coverage payload.',
+      'Binary chart "' + chart.id + '" requires an explicit mask.',
     );
-  if (concrete.coverage !== null && concrete.layout !== 'flat') {
+  if (concrete.maskSpan !== null && concrete.layout !== 'flat') {
     issue(
       path,
-      concrete.coverageSpan ?? concrete.span,
+      concrete.maskSpan ?? concrete.span,
       'asset.chart-coverage-mismatch',
-      'Chart coverage must be flat and contain exactly one bit per ABI texel.',
-    );
-  } else if (
-    concrete.coverage !== null &&
-    chart.width !== null &&
-    chart.height !== null &&
-    BigInt(concrete.coverage.length) !== chartDimension(chart.width) * chartDimension(chart.height)
-  ) {
-    issue(
-      path,
-      concrete.coverageSpan ?? concrete.span,
-      'asset.chart-coverage-mismatch',
-      'Chart coverage must be flat and contain exactly one bit per ABI texel.',
+      'Only flat charts can use masks.',
     );
   }
-  if (chart.coverage === 'opaque' && concrete.coverage !== null)
+  if (chart.coverage === 'opaque' && concrete.maskSpan !== null)
     issue(
       path,
-      concrete.coverageSpan ?? concrete.span,
+      concrete.maskSpan ?? concrete.span,
       'asset.chart-coverage-mismatch',
       'Opaque chart "' + chart.id + '" cannot declare transparent coverage.',
     );

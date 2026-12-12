@@ -186,6 +186,7 @@
       "packages/engine-core/tests/program/boulevardgrammar.test.ts": 29,
       "packages/engine-core/tests/program/bracescan.test.ts": 8,
       "packages/engine-core/tests/program/camera.test.ts": 7589,
+      "packages/engine-core/tests/program/chartmask.test.ts": 120,
       "packages/engine-core/tests/program/civilblocks.test.ts": 70,
       "packages/engine-core/tests/program/clutterlazy.test.ts": 119,
       "packages/engine-core/tests/program/collider.test.ts": 60,

@@ -1,5 +1,6 @@
 /** Single authority for explicit texture allocation bounds. */
 export const TEXTURE_MAX_RESOLUTION = 4_096;
+export const MAX_TEXTURE_WORK = 4_000_000;
 
 /**
  * A preserve-mode raster may be sparse (Minecraft planes and clustered

@@ -1,5 +1,7 @@
-import type { ProgramExpr } from '../syntax/contract';
+import type { ProgramExpr } from '../syntax/shared';
 import type { SourceDiagnostic, SourceSpan } from '../../source/contract';
+
+export type { AssetQualifiedName } from '../syntax/shared';
 
 /** The asset language keeps the versioned header while using a package-aware
  * source unit.  These declarations are compiler input only; they are not a
@@ -13,12 +15,6 @@ interface AssetSourceRef {
 
 export interface AssetDiagnostic extends SourceDiagnostic {
   readonly path: string;
-}
-
-export interface AssetQualifiedName {
-  readonly kind: 'qualified-name';
-  readonly segments: readonly string[];
-  readonly span: SourceSpan;
 }
 
 export type AssetValueType =

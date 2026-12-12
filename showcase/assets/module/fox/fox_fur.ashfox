@@ -92,7 +92,13 @@ module fox_fur {
       chart ear_base box { fill = coat; roughness = 0.82; grain = soft; pattern ao { strength = 0.45; radius = 1u; } }
       chart ear_tip box { fill = sock; roughness = 0.84; grain = none; }
       chart ear_inner box { fill = ear_pink; roughness = 0.84; grain = soft; pattern ao { strength = 0.4; radius = 1u; } }
-      chart cheek_tuft flat { coverage = 111000111110111111111111011110001100; fill = cream; roughness = 0.86; grain = soft; }
+      chart cheek_tuft flat { mask {
+          rect panel1 { mirror = y; x = 0.5px; y = 0.5px; width = 2px; height = 1px; }
+          rect panel2 { x = 0px; y = 0px; width = 0.5px; height = 2px; }
+          rect panel3 { x = 0.5px; y = 0px; width = 1px; height = 0.5px; }
+          rect panel4 { x = 1px; y = 2.5px; width = 1px; height = 0.5px; }
+          rect panel5 { mirror = y; x = 2.5px; y = 1px; width = 0.5px; height = 0.5px; }
+        } fill = cream; roughness = 0.86; grain = soft; }
       chart front_shoulder box { fill = coat; roughness = 0.84; grain = clustered; pattern gradient { to = sock; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.45; radius = 1u; } }
       chart front_leg box { fill = sock; roughness = 0.84; grain = soft; pattern gradient { to = paw; axis = y; space = local; soft = 0.2; } pattern ao { strength = 0.4; radius = 1u; } }
       chart front_paw box { fill = paw; roughness = 0.86; grain = soft; pattern gradient { to = cream; axis = y; space = local; soft = 0.2; } face north { stamp fox_toes { at = (0px, 2px); protect = true; } } }
@@ -104,10 +110,24 @@ module fox_fur {
       chart tail_main box { fill = coat; roughness = 0.84; grain = soft; pattern gradient { to = coat_deep; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.4; radius = 1u; } }
       chart tail_tip box { fill = cream; roughness = 0.86; grain = soft; }
       chart tail_tip_fine box { fill = cream; roughness = 0.86; grain = none; }
-      chart tail_plume flat { coverage = 111110001111110011111110111111110111111000111100; fill = cream; roughness = 0.86; grain = soft; }
-      chart face_neutral flat { coverage = 0000000000000000000000000000011100000011100111000000111001110000001110011100000011100000000000000000000000000000; fill = coat; stamp fox_eyes_n { at = (1px, 2px); protect = true; } }
-      chart face_blink flat { coverage = 0000000000000000000000000000000000000000000000000000000000000000000000011100000011100000000000000000000000000000; fill = coat; stamp fox_eyes_b { at = (1px, 2px); protect = true; } }
-      chart face_alert flat { coverage = 0000000000000000000000000000001110000111000111000000111001110000001110011100000011100000000000000000000000000000; fill = coat; stamp fox_eyes_a { at = (1px, 2px); protect = true; } }
+      chart tail_plume flat { mask {
+          rect panel1 { x = 0px; y = 0px; width = 2.5px; height = 2px; }
+          rect panel2 { x = 1px; y = 2px; width = 2px; height = 1px; }
+          rect panel3 { mirror = y; x = 2.5px; y = 1px; width = 1px; height = 0.5px; }
+          rect panel4 { mirror = x; x = 0.5px; y = 2px; width = 0.5px; height = 0.5px; }
+          rect panel5 { x = 2.5px; y = 0.5px; width = 0.5px; height = 0.5px; }
+          rect panel6 { x = 3.5px; y = 1.5px; width = 0.5px; height = 0.5px; }
+        } fill = cream; roughness = 0.86; grain = soft; }
+      chart face_neutral flat { mask {
+          rect panel1 { mirror = x; x = 0.5px; y = 1px; width = 1.5px; height = 2px; }
+        } fill = coat; stamp fox_eyes_n { at = (1px, 2px); protect = true; } }
+      chart face_blink flat { mask {
+          rect panel1 { mirror = x; x = 0.5px; y = 2.5px; width = 1.5px; height = 0.5px; }
+        } fill = coat; stamp fox_eyes_b { at = (1px, 2px); protect = true; } }
+      chart face_alert flat { mask {
+          rect panel1 { mirror = x; x = 0.5px; y = 1.5px; width = 1.5px; height = 1.5px; }
+          rect panel2 { mirror = x; x = 1px; y = 1px; width = 1.5px; height = 0.5px; }
+        } fill = coat; stamp fox_eyes_a { at = (1px, 2px); protect = true; } }
 
       grain soft { seed = 8923; }
       tone painterly;

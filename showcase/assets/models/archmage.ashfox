@@ -77,11 +77,29 @@ model archmage {
       stamp eyes_happy { pixels = ".bb....bb./b..b..b..b/........../c........c"; b = brow; c = cheek; }
       stamp eyes_angry { pixels = "bb......bb/.wdi..idw./.wii..iiw./.........."; b = brow; d = iris_deep; i = iris; w = glint; }
       stamp eyes_hurt { pixels = ".r.r..r.r./..b....b../.r.r..r.r./.........."; b = brow; r = hurt_red; }
-      chart neutral flat { coverage = 000000000000000000000000011100001110011100001110011100001110010000000010000000000000000000000000; fill = skin; grain = none; stamp eyes_neutral { at = (1px, 2px); protect = true; } }
-      chart blink flat { coverage = 000000000000000000000000000000000000000000000000011100001110010000000010000000000000000000000000; fill = skin; grain = none; stamp eyes_blink { at = (1px, 2px); protect = true; } }
-      chart happy flat { coverage = 000000000000000000000000001100001100010010010010000000000000010000000010000000000000000000000000; fill = skin; grain = none; stamp eyes_happy { at = (1px, 2px); protect = true; } }
-      chart angry flat { coverage = 000000000000000000000000011000000110001110011100001110011100000000000000000000000000000000000000; fill = skin; grain = none; stamp eyes_angry { at = (1px, 2px); protect = true; } }
-      chart hurt flat { coverage = 000000000000000000000000001010010100000010010000001010010100000000000000000000000000000000000000; fill = skin; grain = none; stamp eyes_hurt { at = (1px, 2px); protect = true; } }
+      chart neutral flat { mask {
+          rect panel1 { mirror = x; x = 0.5px; y = 1px; width = 1.5px; height = 1.5px; }
+          rect panel2 { mirror = x; x = 0.5px; y = 2.5px; width = 0.5px; height = 0.5px; }
+        } fill = skin; grain = none; stamp eyes_neutral { at = (1px, 2px); protect = true; } }
+      chart blink flat { mask {
+          rect panel1 { mirror = x; x = 0.5px; y = 2px; width = 1.5px; height = 0.5px; }
+          rect panel2 { mirror = x; x = 0.5px; y = 2.5px; width = 0.5px; height = 0.5px; }
+        } fill = skin; grain = none; stamp eyes_blink { at = (1px, 2px); protect = true; } }
+      chart happy flat { mask {
+          rect panel1 { mirror = x; x = 1px; y = 1px; width = 1px; height = 0.5px; }
+          rect panel2 { mirror = x; x = 0.5px; y = 1.5px; width = 0.5px; height = 0.5px; }
+          rect panel3 { mirror = x; x = 0.5px; y = 2.5px; width = 0.5px; height = 0.5px; }
+          rect panel4 { mirror = x; x = 2px; y = 1.5px; width = 0.5px; height = 0.5px; }
+        } fill = skin; grain = none; stamp eyes_happy { at = (1px, 2px); protect = true; } }
+      chart angry flat { mask {
+          rect panel1 { mirror = x; x = 1px; y = 1.5px; width = 1.5px; height = 1px; }
+          rect panel2 { mirror = x; x = 0.5px; y = 1px; width = 1px; height = 0.5px; }
+        } fill = skin; grain = none; stamp eyes_angry { at = (1px, 2px); protect = true; } }
+      chart hurt flat { mask {
+          rect panel1 { mirror = x; x = 2px; y = 1px; width = 0.5px; height = 1.5px; }
+          rect panel2 { mirror = x; x = 1px; y = 1px; width = 0.5px; height = 0.5px; }
+          rect panel3 { mirror = x; x = 1px; y = 2px; width = 0.5px; height = 0.5px; }
+        } fill = skin; grain = none; stamp eyes_hurt { at = (1px, 2px); protect = true; } }
     }
   }
 

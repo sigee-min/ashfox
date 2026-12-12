@@ -30,7 +30,7 @@ import {
   type RecordValue,
 } from './readLayer';
 import { readPattern } from './readPattern';
-import { readShape } from './readShape';
+import { readShape } from '../../textures/shape/readShape';
 
 interface SpriteReadContext {
   readonly file: string;

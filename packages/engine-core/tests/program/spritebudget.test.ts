@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { compileSpriteDocument, parseSpriteSource } from '../../src/index';
-import { evalShapeSdf } from '../../src/compiler/sprite/sdf';
+import { evalShapeSdf } from '../../src/textures/shape/sdf';
 import { shapeBounds } from '../../src/compiler/sprite/shapeBounds';
 import {
   createSdfScratchBuffers,
@@ -8,7 +8,7 @@ import {
   rasterizeSdfLayer,
   type RasterizedSdf,
 } from '../../src/compiler/sprite/shapes';
-import type { ShapeSpec } from '../../src/project/sprite/contract';
+import type { ShapeSpec } from '../../src/textures/shape/contract';
 
 // Deterministic allocation budget for a 256x256, 96-layer sprite compile (#334).
 //

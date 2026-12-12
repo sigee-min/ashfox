@@ -157,7 +157,10 @@ const staffComp = `component TestStaff { requires surface skin: WpnSurf; require
 const humanSurfs = `surface body_surf: body_kit.HumanBodySurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #101218; tone = (#3c4252, #6f7991, #abb6cf); } ${boxes('pelvis belt waist chest chest_detail shoulder neck head jaw brow ear upper_arm forearm hand thumb thigh shin boot_cuff boot sole', 'tone')} } }
   surface face_s: body_kit.HumanFaceSurface { material = cutout; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 0; palette { bg = #000000; ink = (#101218, #20242c, #303642); } ${'neutral blink happy angry hurt'
     .split(' ')
-    .map((c) => `chart ${c} flat { coverage = ${'1'.repeat(96)}; fill = ink; }`)
+    .map(
+      (c) =>
+        `chart ${c} flat { mask { rect full { x = 0px; y = 0px; width = 6px; height = 4px; } } fill = ink; }`,
+    )
     .join(' ')} } }`;
 
 for (const [label, extraSurf, imp, motions, wpn] of [

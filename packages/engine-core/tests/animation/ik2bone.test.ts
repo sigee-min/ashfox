@@ -208,7 +208,7 @@ model ${skelName.toLowerCase()} {
   }
   surface face_s: body_kit.HumanFaceSurface {
     material = cutout;
-    texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 0; palette { void = #000000; tone = (#444c5c, #748096, #adb8cf); } ${['neutral', 'blink', 'happy', 'angry', 'hurt'].map((c) => `chart ${c} flat { fill = tone; coverage = ${'1'.repeat(12 * 8)}; }`).join(' ')} }
+    texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 0; palette { void = #000000; tone = (#444c5c, #748096, #adb8cf); } ${['neutral', 'blink', 'happy', 'angry', 'hurt'].map((c) => `chart ${c} flat { fill = tone; mask { rect full { x = 0px; y = 0px; width = 6px; height = 4px; } } }`).join(' ')} }
   }
   use body_kit.HumanBody as body { skeleton = biped.BipedRig; skin = skin; face_surf = face_s; }
 }`;

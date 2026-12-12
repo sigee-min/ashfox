@@ -9,7 +9,7 @@ import { applySmoothOutline } from '../../src/compiler/sprite/outline';
 import { rasterizePartMaskSdf } from '../../src/compiler/sprite/partMask';
 import { paintSpriteStages } from '../../src/compiler/sprite/paint';
 import { buildMaterialRamps } from '../../src/compiler/sprite/ramp';
-import { evalShapeSdf } from '../../src/compiler/sprite/sdf';
+import { evalShapeSdf } from '../../src/textures/shape/sdf';
 import { shapeBounds } from '../../src/compiler/sprite/shapeBounds';
 import { createSdfScratchBuffers, rasterizeSdfLayer } from '../../src/compiler/sprite/shapes';
 

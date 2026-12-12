@@ -39,7 +39,11 @@ model goblin_sapper {
       stamp caution_stripe { pixels = "bbdd/ddbb/bbdd/ddbb"; b = brass; d = leather; }
       chart hips box { fill = cloth; roughness = 0.86; grain = cloth; pattern border { paint = leather; width = 1px; edges = top; } }
       chart belt box { fill = leather; roughness = 0.78; grain = clustered; pattern border { paint = brass; width = 1px; edges = all; } }
-      chart apron flat { coverage = 11111111111111111111111111111111111111111111111111111111111101111111101111111100; fill = leather; roughness = 0.80; grain = soft; pattern border { paint = brass; width = 1px; edges = top; } }
+      chart apron flat { mask {
+          rect panel1 { x = 0px; y = 0px; width = 5px; height = 4px; }
+          rect trim2 { mode = subtract; mirror = x; x = 0px; y = 3px; width = 0.5px; height = 0.5px; }
+          rect trim3 { mode = subtract; x = 4px; y = 3.5px; width = 1px; height = 0.5px; }
+        } fill = leather; roughness = 0.80; grain = soft; pattern border { paint = brass; width = 1px; edges = top; } }
       chart waist box { fill = cloth; roughness = 0.86; grain = cloth; pattern ao { strength = 0.35; radius = 0.7u; } }
       chart chest box { fill = leather; roughness = 0.78; grain = soft; pattern gradient { to = cloth; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.4; radius = 0.8u; } }
       chart neck box { fill = skin; roughness = 0.76; grain = soft; }

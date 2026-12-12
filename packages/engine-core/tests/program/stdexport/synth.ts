@@ -62,21 +62,15 @@ const skeletonFor = (modules: Modules, rig: StdRef): StdRef => {
   throw new Error(`No std skeleton implements ${rig.spec}#${rig.name}`);
 };
 
-/** Bits per binary chart; unknown charts start at one bit and are resized from diagnostics. */
-export type CoverageBits = ReadonlyMap<string, number>;
-
-const surfaceInstance = (
-  modules: Modules,
-  imports: Imports,
-  id: string,
-  ref: StdRef,
-  coverage: CoverageBits,
-) => {
+const surfaceInstance = (modules: Modules, imports: Imports, id: string, ref: StdRef) => {
   const { charts, material } = surfaceCharts(findExport(modules, ref));
   const fills = charts
     .map(([chart, kind, cover]) => {
-      const bits = cover === 'binary' ? `coverage = ${'1'.repeat(coverage.get(chart) ?? 1)}; ` : '';
-      return `chart ${chart} ${kind} { ${bits}fill = tone; }`;
+      const mask =
+        cover === 'binary'
+          ? 'mask { rect full { x = 0px; y = 0px; width = 256px; height = 256px; } } '
+          : '';
+      return `chart ${chart} ${kind} { ${mask}fill = tone; }`;
     })
     .join(' ');
   return `  surface ${id}: ${imports.ref(ref)} { material = ${material}; texture atlas { density = 2; atlas = (256px, 256px); background = void; background_alpha = 255; ${TONE} ${fills} } }`;
@@ -120,12 +114,7 @@ const refKey = (ref: StdRef) => `${ref.spec}#${ref.name}`;
  * together so each shared chart gets a geometry usage). A required socket binds to a family
  * member that provides that contract, otherwise to a synthesized host.
  */
-const componentEntry = (
-  modules: Modules,
-  decls: readonly StdExport[],
-  name: string,
-  coverage: CoverageBits,
-): string => {
+const componentEntry = (modules: Modules, decls: readonly StdExport[], name: string): string => {
   const imports = new Imports();
   const parts = decls.map((decl) => {
     const module = modules.get(decl.spec)!;
@@ -158,7 +147,7 @@ const componentEntry = (
         if (!id) {
           id = `sk_${surfaces.size}`;
           surfaces.set(refKey(req.ref), id);
-          surfaceDecls.push(surfaceInstance(modules, imports, id, req.ref, coverage));
+          surfaceDecls.push(surfaceInstance(modules, imports, id, req.ref));
         }
         args.push(`${req.param} = ${id};`);
       } else {
@@ -208,13 +197,12 @@ export const componentFamilyEntry = (
   modules: Modules,
   decls: readonly StdExport[],
   index: number,
-  coverage: CoverageBits = new Map(),
 ): SynthEntry => {
   const name = `e${index}`;
   return {
     name,
     path: `models/${name}.ashfox`,
-    source: componentEntry(modules, decls, name, coverage),
+    source: componentEntry(modules, decls, name),
     target: decls[0]!,
   };
 };
@@ -286,7 +274,7 @@ export const synthesizeEntry = (
   const name = `e${index}`;
   const source =
     kind === 'component'
-      ? componentEntry(modules, [decl], name, new Map())
+      ? componentEntry(modules, [decl], name)
       : kind === 'motion'
         ? motionEntry(modules, decl, name)
         : kind === 'prefab'

@@ -27,7 +27,7 @@ import { resolveModelViewAxes } from '../../src/model/identity';
 import { encodeBase64Bytes } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../src/canonicalJson';
 import { coherentValue } from '../../src/compiler/program/asset/texture/cluster';
-import { evalShapeSdf } from '../../src/compiler/sprite/sdf';
+import { evalShapeSdf } from '../../src/textures/shape/sdf';
 import { shapeBounds } from '../../src/compiler/sprite/shapeBounds';
 import { rasterizeSdfLayer } from '../../src/compiler/sprite/shapes';
 import { buildStructureBakedMesh } from '../../src/compiler/structure/mesh/greedyMesh';
