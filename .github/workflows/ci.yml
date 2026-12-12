@@ -165,7 +165,8 @@ jobs:
   tests:
     needs: prepare
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # ciTestBudget.mjs reserves setup time and charges 3x for runner contention.
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:

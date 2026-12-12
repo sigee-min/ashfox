@@ -31,13 +31,26 @@ export const jobPhases = (job, k, timingsDir, listDir, fixtureDir) => {
     }),
     files,
   });
+  const isolated = (file, index) => {
+    const entry = listed('pool-' + index, 'apps/cli/run.js', ['core'], [file]);
+    const dir = path.join(listDir, entry.slot);
+    return {
+      ...entry,
+      scratch: dir,
+      env: {
+        ...entry.env,
+        TMPDIR: dir,
+        TEMP: dir,
+        TMP: dir,
+        ASHFOX_FIXTURE_CACHE_DIR: path.join(dir, 'fixtures'),
+      },
+    };
+  };
   const core = job.cli.filter((file) => !isSubject(file));
   return [
     ...(job.engine.length ? [listed('engine', 'packages/engine-core/run.js', [], job.engine)] : []),
     ...(core.length ? [listed('cli', 'apps/cli/run.js', ['core'], core)] : []),
-    ...job.cli
-      .filter(isSubject)
-      .map((file, i) => listed('pool-' + i, 'apps/cli/run.js', ['core'], [file])),
+    ...job.cli.filter(isSubject).map(isolated),
     ...job.capture.map((group) =>
       phase(`tests-${k}-capture-${group}`, 'apps/cli/run.js', ['capture'], {
         ASHFOX_CAPTURE_GROUP: group,
@@ -90,6 +103,18 @@ const shardRssKiB = () => {
   return total;
 };
 
+// A pool subject must never inherit scratch files from an earlier phase or retry.
+const runIsolated = async (phase) => {
+  if (!phase.scratch) return runPhase(phase);
+  rmSync(phase.scratch, { recursive: true, force: true });
+  try {
+    mkdirSync(phase.env.ASHFOX_FIXTURE_CACHE_DIR, { recursive: true });
+    return await runPhase(phase);
+  } finally {
+    rmSync(phase.scratch, { recursive: true, force: true });
+  }
+};
+
 const runPhases = async (phases, shard) => {
   let peak = shardRssKiB();
   const timer = setInterval(() => {
@@ -97,7 +122,7 @@ const runPhases = async (phases, shard) => {
   }, 1000);
   const results = [];
   try {
-    for (const phase of phases) results.push(await runPhase(phase));
+    for (const phase of phases) results.push(await runIsolated(phase));
   } finally {
     clearInterval(timer);
     const rss = peak ? `${Math.ceil(peak / 1024)} MiB` : 'unavailable';

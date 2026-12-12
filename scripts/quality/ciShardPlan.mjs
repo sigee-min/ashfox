@@ -1,3 +1,4 @@
+import { assertTestBudget, assertTestTimeout } from './ciTestBudget.mjs';
 import { spawnSync } from 'node:child_process';
 import {
   appendFileSync,
@@ -196,7 +197,9 @@ export const packTestJobs = (units, flags, volatileUnits, plan = CI_PLAN, affect
   assertKnownVolatile(units, volatileUnits);
   const selected = affected.filter((unit) => flags[TRACK_OF_KIND[unit.kind]]);
   const loads = deliveryLoads(flags, plan);
-  return packConstrained(selected, volatileUnits, plan.testJobs, loads).map(({ load, items }) => {
+  const buckets = packConstrained(selected, volatileUnits, plan.testJobs, loads);
+  assertTestBudget(buckets, plan.runnerCpus);
+  return buckets.map(({ load, items }) => {
     const job = { load: Math.round(load), engine: [], cli: [], capture: [] };
     for (const unit of items) job[unit.kind].push(unit.id);
     for (const kind of ['engine', 'cli', 'capture']) job[kind].sort();
@@ -438,6 +441,7 @@ const main = () => {
   const flags = parseFlags(options.flags);
   const workflow = readFileSync(path.join(ROOT, WORKFLOW_PATH), 'utf8');
   const records = assertCheckRecords(workflow);
+  assertTestTimeout(workflow);
   const families = assertWorkflowGuards(workflow);
   const captureGroups = readCaptureGroups();
   const lists = discoverUnits(captureGroups);

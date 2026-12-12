@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import ts from 'typescript';
 import { createRequire } from 'node:module';
 import './runtimetrace.test.mjs';
+import './ciTestBudget.test.mjs';
 import './ciTestClosure.test.mjs';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -285,7 +286,6 @@ assertVolatilePlan([
   ...flaggedAndExclusiveUnits.filter((unit) => !isFlagged(unit)),
 ]);
 
-// Spread rule.
 assert.equal(spreadPercent([100, 85]), 15);
 assert.equal(assertBalanced([{ load: 100 }, { load: 85 }]), 15);
 assert.throws(() => assertBalanced([{ load: 100 }, { load: 84 }]), /exceeds 15%/);
