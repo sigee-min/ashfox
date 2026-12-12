@@ -1,12 +1,15 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { readDeclaration, type DeclSchema } from '@ashfox/internal-contracts';
 import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { parseAshfoxProgram } from '../../src/project/program/syntax/blockParser';
 import { parseFailureError } from '../../src/project/source/failure';
-import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { resolveWorldAmbience } from '../../src/compiler/world/ambienceDesign';
-const source = readFileSync('../../library/std/core/ambience/presets.ashfox', 'utf8');
+
+const presets = resolve(__dirname, '../../../../library/std/core/ambience/presets.ashfox');
+const source = readFileSync(presets, 'utf8');
 const digest = createHash('sha256')
   .update(JSON.stringify(resolveWorldAmbience('test', () => source).ambience))
   .digest('hex');
