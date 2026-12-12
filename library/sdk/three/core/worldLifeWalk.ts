@@ -1,3 +1,4 @@
+import { WORLD_LIVESTOCK } from '../../spec/lifeModels';
 import * as THREE from 'three';
 
 export type LifeVector = readonly [number, number, number];
@@ -41,9 +42,9 @@ export function lifeHash(id: string, n: number): number {
 }
 
 const LIFE_PACE: Readonly<Record<string, number>> = {
-  chicken: 0.6,
-  sheep: 0.45,
-  cow: 0.4,
+  [WORLD_LIVESTOCK.poultry]: 0.6,
+  [WORLD_LIVESTOCK.smallGrazer]: 0.45,
+  [WORLD_LIVESTOCK.largeGrazer]: 0.4,
   guard: 1.05,
   farmer: 1.1,
 };

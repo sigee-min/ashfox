@@ -1,5 +1,6 @@
 import {
   WORLD_FAUNA_CLIPS,
+  WORLD_FLOCK_MODEL,
   WORLD_VEHICLE_MODELS,
   worldModelFiles,
 } from '../../../../library/sdk/spec/lifeModels';
@@ -16,6 +17,7 @@ const lifePaths = Object.fromEntries(
 
 export function godotLifeModels(): string {
   return readSdkCoreFile('godot', 'life_models.gd')
+    .replace('@ashfox:life-flock', WORLD_FLOCK_MODEL)
     .replace('# @ashfox:life-paths', 'const FILES := ' + JSON.stringify(lifePaths))
     .replace(
       '# @ashfox:vehicle-models',
@@ -32,6 +34,7 @@ export function unityLifeModels(): string {
     ([kind, id]) => `            ["${kind}"] = "${id}",`,
   );
   return readSdkCoreFile('unity', 'LifeModels.cs')
+    .replace('@ashfox:life-flock', WORLD_FLOCK_MODEL)
     .replace('// @ashfox:life-paths', files.join('\n'))
     .replace('// @ashfox:vehicle-models', vehicles.join('\n'));
 }

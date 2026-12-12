@@ -1,3 +1,4 @@
+import { WORLD_LIFE_CATALOG } from '../../../../../library/sdk/content/worldLife';
 import {
   resolveSdkMajor,
   type GeneratedSdkFile,
@@ -191,6 +192,7 @@ const emitThreeSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     : '';
   const strip = (source: string): string => stripImportsAndInlineShaders(source, major);
   const bodyModules = [
+    `const WORLD_LIFE_CATALOG = ${JSON.stringify(WORLD_LIFE_CATALOG)} as const;`,
     ...THREE_SPEC_MODULES.map((file) => strip(readSdkSpecFile(file))),
     ...THREE_CORE_CONTRACT_MODULES.map((file) => strip(readThreeCoreFile(file))),
     ...THREE_ADAPTER_MODULES.map((file) => strip(readThreeAdapterFile(major, file))),

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WORLD_FAUNA_CLIPS } from '../../spec/lifeModels';
+import { WORLD_FAUNA_CLIPS, WORLD_FLOCK_MODEL, WORLD_LIVESTOCK } from '../../spec/lifeModels';
 import { createCrowdGroup } from './crowd';
 import type { AshfoxCrowdHandle } from './types';
 import type { AshfoxWorldBirdFlock } from './worldLife';
@@ -8,10 +8,10 @@ import { lifeHash, lifeWithinReach, type LifeGroundPoint, type LifeWalker } from
 
 type Species = keyof typeof WORLD_FAUNA_CLIPS;
 const FAUNA_SCALE: Record<Species, number> = {
-  chicken: 0.44,
-  cow: 1.22,
-  sheep: 0.84,
-  flock_bird: 0.42,
+  [WORLD_LIVESTOCK.poultry]: 0.44,
+  [WORLD_LIVESTOCK.largeGrazer]: 1.22,
+  [WORLD_LIVESTOCK.smallGrazer]: 0.84,
+  [WORLD_FLOCK_MODEL]: 0.42,
 };
 
 function flight(flock: AshfoxWorldBirdFlock, i: number) {
@@ -71,7 +71,7 @@ class FaunaCrowd {
     }
     this.clips = new Int8Array(count).fill(-1);
     for (const mesh of this.handle.meshes) {
-      mesh.name = species === 'flock_bird' ? 'ashfoxWorldBirds' : 'ashfoxWorldLife_' + species;
+      mesh.name = species === WORLD_FLOCK_MODEL ? 'ashfoxWorldBirds' : 'ashfoxWorldLife_' + species;
       mesh.raycast = () => {};
       mesh.userData.ashfoxCastShadow = true;
     }
@@ -174,7 +174,7 @@ export class LifeCast {
     try {
       const species = new Set(animals.map((w) => w.role));
       for (const id of species) {
-        if (!Object.hasOwn(WORLD_FAUNA_CLIPS, id) || id === 'flock_bird')
+        if (!Object.hasOwn(WORLD_FAUNA_CLIPS, id) || id === WORLD_FLOCK_MODEL)
           throw new Error('Invalid livestock ' + id);
         this.groups.push(
           new FaunaCrowd(
@@ -187,7 +187,7 @@ export class LifeCast {
         );
       }
       const birds = flocks.flatMap((f) => Array.from({ length: f.count }, (_, i) => flight(f, i)));
-      if (birds.length) this.groups.push(new FaunaCrowd('flock_bird', [], birds, kit, parent));
+      if (birds.length) this.groups.push(new FaunaCrowd(WORLD_FLOCK_MODEL, [], birds, kit, parent));
     } catch (error) {
       this.dispose();
       throw error;

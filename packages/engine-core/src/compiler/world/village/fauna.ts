@@ -1,3 +1,4 @@
+import { WORLD_LIVESTOCK } from '../../../../../../library/sdk/spec/lifeModels';
 import type { WorldCompiledSettlement } from '../contract';
 import {
   distToPlacementBox,
@@ -53,7 +54,7 @@ const henYards = (s: WorldCompiledSettlement): readonly AnimalYard[] =>
       {
         id: p.alias,
         box: { ...p, footprint },
-        species: 'chicken',
+        species: WORLD_LIVESTOCK.poultry,
         count: CHICKENS,
         accepts: isOwnGround,
       },
@@ -72,7 +73,7 @@ const pastures = (s: WorldCompiledSettlement): readonly AnimalYard[] =>
           facingDeg: f.facingDeg,
           footprint: f.size,
         },
-        species: isCattle ? 'cow' : 'sheep',
+        species: isCattle ? WORLD_LIVESTOCK.largeGrazer : WORLD_LIVESTOCK.smallGrazer,
         count: isCattle ? 2 : 4,
         accepts: () => true,
       };
@@ -116,11 +117,11 @@ const wander = (
       cell,
       activity: 'forage',
       facingDeg: Math.floor(hash2d(x - k, z + nth, 739) * 360) % 360,
-      dwellS: Math.round((yard.species === 'chicken' ? 3 : 9) * (1 + roll)),
+      dwellS: Math.round((yard.species === WORLD_LIVESTOCK.poultry ? 3 : 9) * (1 + roll)),
     };
   };
   const [home, ...rest] = Array.from({ length: FORAGE_SPOTS }, (_, k) => spot(k));
-  const stages = yard.species === 'chicken' ? DAYLIGHT : WORLD_TIME_STAGES;
+  const stages = yard.species === WORLD_LIVESTOCK.poultry ? DAYLIGHT : WORLD_TIME_STAGES;
   return traceLoop(walk, stages, home!, rest, new Set(ground));
 };
 

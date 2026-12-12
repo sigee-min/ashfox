@@ -38,7 +38,19 @@ const meta: AshfoxWorldLifeMeta = {
   vehicles: traffic,
 };
 
-function testNativeSidecars(ids: readonly string[]) {
+function testLifeBindings(ids: readonly string[]) {
+  assert.deepEqual(ids, [
+    'chicken',
+    'cow',
+    'flock_bird',
+    'parked_sedan',
+    'parked_van',
+    'sheep',
+    'urban_taxi',
+  ]);
+  assert.throws(() => worldLifeModels({ animals: [{ species: 'flock_bird' }] }), /livestock/);
+  const three = generateRuntimeSdk('three')[0]!.content;
+  for (const id of ids) assert.ok(three.includes(JSON.stringify(id)));
   for (const target of ['godot', 'unity'] as const) {
     const sdk = generateRuntimeSdk(target)
       .map((file) => file.content)
@@ -56,7 +68,7 @@ async function run() {
   assert.throws(() => worldLifeModels({ vehicles: [{ kind: 'unknown' }] }), /vehicle/);
   const ids = worldLifeModels(meta);
   assert.equal(ids.flatMap(worldModelFiles).length, 15);
-  testNativeSidecars(ids);
+  testLifeBindings(ids);
   const kit = await realNpcKit(ids);
   assert.equal(kit.vehicles.size, 3);
   for (const [id, clips] of Object.entries(WORLD_FAUNA_CLIPS)) {

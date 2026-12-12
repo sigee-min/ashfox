@@ -1,5 +1,6 @@
 import {
   WORLD_FAUNA_CLIPS,
+  WORLD_FLOCK_MODEL,
   WORLD_VEHICLE_MODELS,
   worldLifeModels,
 } from '../../../../../library/sdk/spec/lifeModels';
@@ -113,7 +114,7 @@ export const assertWorldResidentModels = (
   const settlement =
     life.residents.find((r) => r.archetype === missing[0])?.settlement ??
     life.animals.find((a) => a.species === missing[0])?.settlement ??
-    (missing[0] === 'flock_bird'
+    (missing[0] === WORLD_FLOCK_MODEL
       ? life.flocks[0]?.settlement
       : life.vehicles?.find((v) => WORLD_VEHICLE_MODELS[v.kind] === missing[0])?.settlement);
   failWorldImport(

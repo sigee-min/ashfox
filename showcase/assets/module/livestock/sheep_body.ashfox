@@ -2,7 +2,7 @@ ashfox 1
 module sheep_body {
   import "std/model/rig/quadruped" as rigging;
 
-  export surface contract Pelt {
+  export surface contract HerdCoat {
     chart barrel box { coverage = opaque; }
     chart mark box { coverage = opaque; }
     chart tail box { coverage = opaque; }
@@ -16,7 +16,7 @@ module sheep_body {
     chart ears box { coverage = opaque; }
     material = opaque;
   }
-  export surface fur: Pelt {
+  export surface herd_fur: HerdCoat {
     material = opaque;
     texture atlas {
       density = 2; background = void; background_alpha = 255;
@@ -38,7 +38,7 @@ module sheep_body {
 
   export component Animal {
     requires rig skeleton: rigging.QuadrupedRig;
-    requires surface skin: Pelt;
+    requires surface skin: HerdCoat;
     bind bone root to skeleton.root;
     bind bone pelvis to skeleton.pelvis;
     bind bone spine to skeleton.spine;

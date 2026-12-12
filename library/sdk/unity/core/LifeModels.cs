@@ -45,7 +45,7 @@
             var ids = new HashSet<string>(life.archetypes ?? Array.Empty<string>());
             if (life.animals != null) foreach (var animal in life.animals) ids.Add(animal.species);
             if (life.vehicles != null) foreach (var vehicle in life.vehicles) ids.Add(Vehicles[vehicle.kind]);
-            if (life.flocks != null && life.flocks.Length > 0) ids.Add("flock_bird");
+            if (life.flocks != null && life.flocks.Length > 0) ids.Add("@ashfox:life-flock");
             foreach (var id in ids) models.Add(id, new AshfoxLifeModel(baseDir, Files[id]));
             return models;
         }

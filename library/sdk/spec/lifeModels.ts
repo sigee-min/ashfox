@@ -1,16 +1,15 @@
+import { WORLD_LIFE_CATALOG } from '../content/worldLife.ts';
 import { isWireRecord } from './wire.ts';
 import { failWorldWire } from './worldWire.ts';
 
-export const WORLD_VEHICLE_MODELS = {
-  sedan: 'parked_sedan',
-  taxi: 'urban_taxi',
-  van: 'parked_van',
-} as const;
+export const WORLD_VEHICLE_MODELS = WORLD_LIFE_CATALOG.vehicles;
+export const WORLD_LIVESTOCK = WORLD_LIFE_CATALOG.livestock;
+export const WORLD_FLOCK_MODEL = WORLD_LIFE_CATALOG.flock;
 export const WORLD_FAUNA_CLIPS = {
-  chicken: ['walk', 'peck'],
-  cow: ['walk', 'graze'],
-  sheep: ['walk', 'graze'],
-  flock_bird: ['glide', 'flap'],
+  [WORLD_LIVESTOCK.poultry]: WORLD_LIFE_CATALOG.motions.poultry,
+  [WORLD_LIVESTOCK.largeGrazer]: WORLD_LIFE_CATALOG.motions.grazing,
+  [WORLD_LIVESTOCK.smallGrazer]: WORLD_LIFE_CATALOG.motions.grazing,
+  [WORLD_FLOCK_MODEL]: WORLD_LIFE_CATALOG.motions.flight,
 } as const;
 
 const vehicleModels = new Set<string>(Object.values(WORLD_VEHICLE_MODELS));
@@ -24,11 +23,11 @@ export function worldLifeModels(life: unknown): string[] {
   const ids = new Set<string>(Array.isArray(life.archetypes) ? life.archetypes : []);
   for (const animal of Array.isArray(life.animals) ? life.animals : []) {
     const id = isWireRecord(animal) ? animal.species : undefined;
-    if (typeof id !== 'string' || id === 'flock_bird' || !Object.hasOwn(WORLD_FAUNA_CLIPS, id))
+    if (typeof id !== 'string' || id === WORLD_FLOCK_MODEL || !Object.hasOwn(WORLD_FAUNA_CLIPS, id))
       return failWorldWire('Invalid livestock species');
     ids.add(id);
   }
-  if (Array.isArray(life.flocks) && life.flocks.length) ids.add('flock_bird');
+  if (Array.isArray(life.flocks) && life.flocks.length) ids.add(WORLD_FLOCK_MODEL);
   for (const vehicle of Array.isArray(life.vehicles) ? life.vehicles : []) {
     const kind = isWireRecord(vehicle) ? vehicle.kind : undefined;
     if (typeof kind !== 'string' || !Object.hasOwn(WORLD_VEHICLE_MODELS, kind))

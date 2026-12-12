@@ -7,7 +7,7 @@ class AshfoxLifeModels:
 		for animal in life.get("animals", []):
 			ids.append(animal.get("species", ""))
 		if not life.get("flocks", []).is_empty():
-			ids.append("flock_bird")
+			ids.append("@ashfox:life-flock")
 		for vehicle in life.get("vehicles", []):
 			ids.append(VEHICLES.get(vehicle.get("kind", ""), ""))
 		for id in ids:
