@@ -7,7 +7,7 @@ interface BlockWrite {
   readonly assetAlias: string | null;
 }
 
-export type WallCells = Map<number, StructureOpeningMeta | BlockWrite>;
+export type OpeningCells = Map<number, StructureOpeningMeta | BlockWrite>;
 
 type Fail = (code: string, message: string) => never;
 
@@ -25,7 +25,7 @@ const coreConflict = (
 };
 
 export const reserveCore = (
-  cells: WallCells,
+  cells: OpeningCells,
   existing: ReadonlyMap<number, StructureOpeningMeta | BlockWrite>,
   meta: StructureOpeningMeta,
   fail: Fail,
@@ -44,7 +44,7 @@ export const reserveCore = (
 };
 
 interface Target {
-  readonly cells: WallCells;
+  readonly cells: OpeningCells;
   readonly fail: Fail;
   readonly put: (x: number, y: number, z: number, state: string, alias: string | null) => void;
   readonly carve: (x: number, y: number, z: number) => void;
@@ -57,7 +57,7 @@ interface TrimWrite {
 
 const mergeTrim = (
   target: Target,
-  cells: WallCells,
+  cells: OpeningCells,
   meta: StructureOpeningMeta,
   trim: ReadonlyMap<number, TrimWrite>,
   writes: { pos: IntVec3; block: BlockWrite | null }[],
@@ -81,7 +81,7 @@ const mergeTrim = (
 };
 
 export const createOpeningPlan = (target: Target) => {
-  const cells: WallCells = new Map();
+  const cells: OpeningCells = new Map();
   const writes: { pos: IntVec3; block: BlockWrite | null }[] = [];
   const stage = (meta: StructureOpeningMeta) => {
     // A single porch can layer steps over its own floor. Compare the final

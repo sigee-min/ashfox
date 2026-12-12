@@ -15,13 +15,12 @@ import {
 } from './massing';
 import { classifyFootprintCell, isFootprintCorner, octagonWallRange } from './octagon';
 
-import { createOpeningPlan, type WallCells } from './openingPlan';
+import type { createOpeningPlan } from './openingPlan';
 
 interface FacadeEvalContext {
   readonly ownerPath: string;
   readonly room: StructureRoomMeta;
   readonly wall: CardinalFacing;
-  readonly cells: WallCells;
   readonly put: (x: number, y: number, z: number, state: string, assetAlias: string | null) => void;
   readonly carve: (x: number, y: number, z: number) => void;
   readonly resolve: (
@@ -75,8 +74,10 @@ const buildWallFrame = (room: StructureRoomMeta, wall: CardinalFacing): WallFram
   };
 };
 
+type FacadeTarget = Omit<FacadeEvalContext, 'put' | 'carve'>;
+
 const resolveUOffsets = (
-  ctx: FacadeEvalContext,
+  ctx: FacadeTarget,
   frame: WallFrame,
   spec: FacadeOpeningSpec,
 ): readonly number[] => {
@@ -104,7 +105,7 @@ const resolveUOffsets = (
 };
 
 const checkOpeningBounds = (
-  ctx: FacadeEvalContext,
+  ctx: FacadeTarget,
   frame: WallFrame,
   u0: number,
   y0: number,
@@ -318,12 +319,12 @@ const emitSingleOpening = (
   return [];
 };
 
-export const applyFacadeTarget = (
-  ctx: FacadeEvalContext,
+export const stageFacadeTarget = (
+  ctx: FacadeTarget,
   openings: readonly FacadeOpeningSpec[],
+  plan: Pick<ReturnType<typeof createOpeningPlan>, 'reserve' | 'stage'>,
 ): readonly StructureOpeningMeta[] => {
   const frame = buildWallFrame(ctx.room, ctx.wall);
-  const plan = createOpeningPlan(ctx);
   const expanded = openings.flatMap((spec) => {
     const y0 = frame.minY + (spec.yOffset ?? (spec.kind === 'window' ? 1 : 0));
     return resolveUOffsets(ctx, frame, spec).map((u0) => ({
@@ -335,14 +336,12 @@ export const applyFacadeTarget = (
   });
   expanded.sort((a, b) => a.u0 - b.u0 || a.y0 - b.y0);
   for (const { meta } of expanded) plan.reserve(meta);
-  const result = expanded.map(({ meta, spec, u0, y0 }) => {
+  return expanded.map(({ meta, spec, u0, y0 }) => {
     const { put, carve, finish } = plan.stage(meta);
     const bayGlazingFootprint = emitSingleOpening({ ...ctx, put, carve }, frame, u0, y0, spec);
     finish();
     return bayGlazingFootprint.length > 0 ? { ...meta, bayGlazingFootprint } : meta;
   });
-  plan.commit();
-  return result;
 };
 
 interface RoomShellSpec {

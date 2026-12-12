@@ -14,8 +14,8 @@ import type {
   StructureRoomMeta,
   StructureSocketMeta,
 } from '../contract';
-import { reserveCore, type WallCells } from './openingPlan';
-import { applyFacadeTarget } from './facade';
+import { createOpeningPlan, reserveCore, type OpeningCells } from './openingPlan';
+import { stageFacadeTarget } from './facade';
 import { emitRoof } from '../roof/roof';
 import type { RoofVoxelAccess } from '../roof/roofTypes';
 import { emitStaircase, type StaircaseGeometry } from './staircase';
@@ -143,36 +143,17 @@ export const buildSocketMeta = (
   };
 };
 
-type OpeningIndex = Map<string, Map<CardinalFacing, WallCells>>;
-
-// Each evaluation owns one ordered output array across all facade operations.
-const openingIndexes = new WeakMap<StructureOpeningMeta[], OpeningIndex>();
-
-const wallBucket = (index: OpeningIndex, room: string, wall: CardinalFacing) => {
-  let walls = index.get(room);
-  if (!walls) {
-    walls = new Map();
-    index.set(room, walls);
-  }
-  let bucket = walls.get(wall);
-  if (!bucket) {
-    bucket = new Map();
-    walls.set(wall, bucket);
-  }
-  return bucket;
-};
+// Physical trim and opening cells can be shared by intersecting walls.
+const openingIndexes = new WeakMap<StructureOpeningMeta[], OpeningCells>();
 
 const openingIndex = (
   openings: StructureOpeningMeta[],
   fail: (code: string, message: string) => never,
-): OpeningIndex => {
+): OpeningCells => {
   const existing = openingIndexes.get(openings);
   if (existing) return existing;
-  const index: OpeningIndex = new Map();
-  for (const opening of openings) {
-    const cells = wallBucket(index, opening.room, opening.wall);
-    reserveCore(cells, cells, opening, fail);
-  }
+  const index: OpeningCells = new Map();
+  for (const opening of openings) reserveCore(index, index, opening, fail);
   openingIndexes.set(openings, index);
   return index;
 };
@@ -191,17 +172,18 @@ export const runFacadeOp = (
   ) => { readonly state: string; readonly assetAlias: string | null },
   fail: (code: string, msg: string) => never,
 ): void => {
-  const index = openingIndex(openings, fail);
-  for (const target of op.targets) {
+  const plan = createOpeningPlan({ cells: openingIndex(openings, fail), put, carve, fail });
+  const added = op.targets.flatMap((target) => {
     const room = rooms.get(target.room);
     if (!room) return fail('structure.unknown-room', `Unknown room "${target.room}" in facade`);
-    const cells = wallBucket(index, room.name, target.wall);
-    const added = applyFacadeTarget(
-      { ownerPath, room, wall: target.wall, cells, put, carve, resolve, fail },
+    return stageFacadeTarget(
+      { ownerPath, room, wall: target.wall, resolve, fail },
       op.openings,
+      plan,
     );
-    for (const opening of added) openings.push(opening);
-  }
+  });
+  plan.commit();
+  for (const opening of added) openings.push(opening);
 };
 
 export const runStaircaseOp = (

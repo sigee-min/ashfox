@@ -4,7 +4,7 @@ import type {
   StructureRoomMeta,
 } from '../../src/compiler/structure/contract';
 import { runFacadeOp } from '../../src/compiler/structure/ops/jigsaw';
-import type { FacadeOpeningSpec } from '../../src/project/structure/contract';
+import type { CardinalFacing, FacadeOpeningSpec } from '../../src/project/structure/contract';
 
 const pane = (at: number, frame?: string): FacadeOpeningSpec => ({
   kind: 'window',
@@ -25,10 +25,10 @@ const fixture = (span = 5, wall: 'north' | 'east' = 'north') => {
   };
   const metadata: StructureOpeningMeta[] = [];
   const writes: unknown[][] = [];
-  const place = (openings: FacadeOpeningSpec[]) =>
+  const place = (openings: FacadeOpeningSpec[], walls: readonly CardinalFacing[] = [wall]) =>
     runFacadeOp(
       'house',
-      { op: 'facade', targets: [{ room: room.name, wall }], openings },
+      { op: 'facade', targets: walls.map((wall) => ({ room: room.name, wall })), openings },
       new Map([[room.name, room]]),
       metadata,
       (...write) => writes.push(write),
@@ -119,4 +119,29 @@ for (const wall of ['north', 'east'] as const) {
   const { place, result } = fixture(4);
   place([left, { ...pane(2, 'wood'), yOffset: 3 }]);
   assert.equal(result.metadata.length, 2);
+}
+
+for (const walls of [
+  ['north', 'west'],
+  ['west', 'north'],
+] as const) {
+  const [first, second] = walls;
+  const shared = fixture();
+  shared.place([left], walls);
+  assert.equal(shared.result.metadata.length, 2);
+  for (const y of [2, 3]) {
+    assert.deepEqual(
+      shared.result.writes.filter(([x, h, z]) => x === 0 && h === y && z === 0),
+      [[0, y, 0, 'rock', null]],
+    );
+  }
+
+  const { place, result } = fixture();
+  place([left], [first]);
+  const before = structuredClone(result);
+  assert.throws(() => place([pane(0, 'wood')], [second]), /structure\.opening-overlap/);
+  assert.throws(() => place([left], [second, first]), /structure\.opening-overlap/);
+  assert.deepEqual(result, before);
+  place([pane(0, 'stone')], [second]);
+  assert.deepEqual(result, shared.result);
 }
