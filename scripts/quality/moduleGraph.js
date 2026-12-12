@@ -2,7 +2,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createRequire, isBuiltin } = require('node:module');
 const ts = require('typescript');
-const { collectTypeScriptFiles } = require('../shared');
+const { collectDirectoryFiles, collectTypeScriptFiles } = require('../shared');
+const { getSourceAst } = require('./astCache');
+const { domainLoadSpecifiers } = require('./ciDomainLoads');
+const { analyzeModule, moduleHasEffects } = require('./moduleSyntax');
 
 const importSpecifiers = (source, file = 'module.ts', includeTypes = false) => {
   const { importedFiles } = ts.preProcessFile(source, true, true);
@@ -31,6 +34,11 @@ const resolveImport = (fromFile, specifier, knownFiles, compilerOptions, cache) 
       `${base}.tsx`,
       path.join(base, 'index.ts'),
       path.join(base, 'index.tsx'),
+      `${base}.js`,
+      `${base}.mjs`,
+      `${base}.cjs`,
+      `${base}.json`,
+      path.join(base, 'index.js'),
     ].find((candidate) => knownFiles.has(candidate));
     if (local) return { resolvedFileName: local };
   }
@@ -121,10 +129,200 @@ const reachableFiles = (graph, entryFiles) => {
   return visited;
 };
 
+const exportNames = (modules) => {
+  const cache = new Map();
+  const read = (file, visiting = new Set()) => {
+    if (cache.has(file)) return cache.get(file);
+    const info = modules.get(file);
+    if (!info || info.opaque || visiting.has(file)) return null;
+    visiting.add(file);
+    const names = new Set([...info.local, ...info.named.keys()]);
+    for (const target of info.stars) {
+      const nested = read(target, visiting);
+      if (!nested) return null;
+      for (const name of nested) if (name !== 'default') names.add(name);
+    }
+    visiting.delete(file);
+    cache.set(file, names);
+    return names;
+  };
+  return read;
+};
+const createModuleClosureIndex = ({
+  files,
+  sources,
+  compilerOptions = {},
+  rootDir = process.cwd(),
+  assetFiles = [],
+}) => {
+  const knownFiles = new Set([...files, ...assetFiles]);
+  const cache = ts.createModuleResolutionCache(rootDir, (fileName) => fileName, compilerOptions);
+  const resolveSource = (file, specifier) => {
+    const result = resolveImport(file, specifier, knownFiles, compilerOptions, cache);
+    const target = result && path.resolve(result.resolvedFileName);
+    return knownFiles.has(target) ? target : null;
+  };
+  const modules = new Map();
+  for (const file of files) {
+    const source = sources.get(file);
+    if (typeof source !== 'string') continue;
+    let unresolved = false;
+    let canLaunchDescendant = false;
+    const resolve = (specifier) => {
+      canLaunchDescendant ||= /^(?:node:)?(?:child_process|worker_threads)$/.test(specifier);
+      const target = resolveSource(file, specifier);
+      if (!target && (specifier.startsWith('.') || specifier.startsWith('@ashfox/')))
+        unresolved = true;
+      return target;
+    };
+    const info = analyzeModule(file, source, resolve, domainLoadSpecifiers(rootDir, file));
+    info.unknown ||= unresolved;
+    info.canLaunchDescendant = canLaunchDescendant;
+    modules.set(file, info);
+  }
+  return { knownFiles, modules, sources, resolveSource, exportNames: exportNames(modules) };
+};
+const reExports = (info) =>
+  [...info.stars, ...[...info.named.values()].map((entry) => entry.target)].filter(Boolean);
+const resolveModuleClosure = (index, entryFile) => {
+  const { modules, knownFiles, exportNames: namesOf } = index;
+  const files = new Set();
+  const full = new Set();
+  const barrels = new Set();
+  const symbols = new Map();
+  let hasDynamicSpecifier = false;
+
+  const visit = (file, names = null) => {
+    if (full.has(file)) return;
+    files.add(file);
+    const info = modules.get(file);
+    if (!info) {
+      hasDynamicSpecifier ||= !knownFiles.has(file);
+      return;
+    }
+    hasDynamicSpecifier ||= info.unknown;
+    if (!names || !info.transparent || info.stars.some((target) => !namesOf(target))) {
+      full.add(file);
+      for (const imp of info.imports) visit(imp.target, imp.names);
+      for (const target of reExports(info)) visit(target);
+      return;
+    }
+    sideEffects(file, info);
+    if (!symbols.has(file)) symbols.set(file, new Set());
+    for (const name of names) {
+      if (symbols.get(file).has(name)) continue;
+      symbols.get(file).add(name);
+      if (!visitSymbol(name, info)) {
+        visit(file);
+        return;
+      }
+    }
+  };
+
+  const sideEffects = (file, info) => {
+    if (barrels.has(file)) return;
+    barrels.add(file);
+    files.add(file);
+    hasDynamicSpecifier ||= info.unknown;
+    for (const imp of info.imports) if (imp.sideEffect) visit(imp.target);
+    for (const binding of info.eagerBindings) {
+      const imported = info.bindings.get(binding);
+      if (imported) visit(imported.target, imported.names);
+    }
+    for (const target of reExports(info)) {
+      const nested = modules.get(target);
+      if (nested?.transparent) sideEffects(target, nested);
+      else if (nested?.barrel) visit(target);
+    }
+  };
+
+  const visitSymbol = (name, info) => {
+    if (info.named.has(name)) {
+      const entry = info.named.get(name);
+      if (!entry.target) return false;
+      visit(entry.target, entry.names);
+      return true;
+    }
+    if (info.local.has(name)) {
+      for (const imp of info.imports) visit(imp.target, imp.names);
+      return true;
+    }
+    const matches = info.stars.filter((target) => name !== 'default' && namesOf(target)?.has(name));
+    for (const target of matches) visit(target, new Set([name]));
+    return matches.length > 0;
+  };
+
+  visit(entryFile);
+  const eager = eagerModuleClosure(index, entryFile);
+  for (const file of eager) {
+    const info = modules.get(file);
+    if (!info ? !knownFiles.has(file) : info.unknown) hasDynamicSpecifier = true;
+  }
+  if ([...eager].some((file) => modules.get(file)?.opaqueReads))
+    eager.forEach((file) => files.add(file));
+  return { files, hasDynamicSpecifier, eager };
+};
+const eagerModuleClosure = (index, entryFile) => {
+  const files = new Set([entryFile]);
+  for (const file of files) {
+    const info = index.modules.get(file);
+    if (!info) continue;
+    for (const target of [...info.imports.map((imp) => imp.target), ...reExports(info)])
+      files.add(target);
+  }
+  return files;
+};
+
+// Traverse the static reverse-import graph, then intersect effectful modules with eager loads.
+const effectCache = new WeakMap();
+const affectedEffectfulModules = (index, changedFiles, baseSources = new Map()) => {
+  if (!effectCache.has(index)) {
+    const reverse = new Map();
+    for (const [file, info] of index.modules) {
+      for (const dep of [...info.imports.map((imp) => imp.target), ...reExports(info)]) {
+        if (!reverse.has(dep)) reverse.set(dep, new Set());
+        reverse.get(dep).add(file);
+      }
+    }
+    effectCache.set(index, reverse);
+  }
+  const reverse = effectCache.get(index);
+  const affected = new Set(changedFiles);
+  for (const file of affected) {
+    for (const importer of reverse.get(file) ?? []) affected.add(importer);
+  }
+  const out = new Set();
+  for (const file of affected) {
+    if (
+      index.modules.get(file)?.effectful ||
+      (baseSources.has(file) && moduleHasEffects(getSourceAst(file, baseSources.get(file))))
+    )
+      out.add(file);
+  }
+  return out;
+};
+const loadModuleClosureIndex = (roots, rootDir, compilerOptions) => {
+  const options = {
+    extensions: ['.ts', '.tsx', '.glsl', '.json', '.js', '.mjs', '.cjs'],
+    ignoredDirs: ['dist', 'node_modules', 'build', '.ashfox', '.ashfox-cache'],
+  };
+  const assetFiles = roots.flatMap((root) =>
+    fs.existsSync(root) ? collectDirectoryFiles(root, options).map((entry) => entry.fullPath) : [],
+  );
+  const files = assetFiles.filter((file) => /\.[cm]?[jt]sx?$/.test(file));
+  const sources = new Map(files.map((file) => [file, fs.readFileSync(file, 'utf8')]));
+  return createModuleClosureIndex({ files, sources, compilerOptions, rootDir, assetFiles });
+};
+
 module.exports = {
+  affectedEffectfulModules,
+  createModuleClosureIndex,
   dependencyGraph,
+  eagerModuleClosure,
   importSpecifiers,
+  loadModuleClosureIndex,
   loadModuleGraph,
   reachableFiles,
+  resolveModuleClosure,
   sourceFiles: collectTypeScriptFiles,
 };

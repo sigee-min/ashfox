@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import './runtimetrace.test.mjs';
+import './ciTestClosure.test.mjs';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -24,6 +27,40 @@ import { jobPhases } from './ciTestJob.mjs';
 import unitTimings from '../tests/unitTimings.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+const require = createRequire(import.meta.url);
+const { analyzeModule } = require('./moduleSyntax');
+const { domainLoadSpecifiers } = require('./ciDomainLoads');
+const {
+  DOMAIN_BUILD_ENTRIES,
+  FULL_PUBLIC_BUILD_ENTRY,
+  FULL_PUBLIC_ENGINE_ENTRY,
+} = require('@ashfox/asset-build/entries/table');
+const domainLoader = path.join(ROOT, 'packages/asset-build/src/node/domainEntries.ts');
+const domainLoaderSource = readFileSync(domainLoader, 'utf8');
+const analyzeDomainLoader = (source) =>
+  analyzeModule(
+    domainLoader,
+    source,
+    (specifier) => specifier,
+    domainLoadSpecifiers(ROOT, domainLoader),
+  );
+const domainLoaderGraph = analyzeDomainLoader(domainLoaderSource);
+assert.equal(domainLoaderGraph.unknown, false);
+const domainTargets = new Set(domainLoaderGraph.imports.map(({ target }) => target));
+for (const target of [
+  ...Object.values(DOMAIN_BUILD_ENTRIES),
+  FULL_PUBLIC_BUILD_ENTRY,
+  FULL_PUBLIC_ENGINE_ENTRY,
+]) {
+  assert.ok(domainTargets.has(target), `planned source-mode executor: ${target}`);
+}
+const unboundedDomainLoader = domainLoaderSource.replace(
+  'require(workerModulePath)',
+  'require(runtimePath)',
+);
+assert.equal(analyzeDomainLoader(unboundedDomainLoader).unknown, true);
+
 const ALL = { engine: true, cli: true, products: true, site: true, sound: true };
 const NONE = { engine: false, cli: false, products: false, site: false, sound: false };
 

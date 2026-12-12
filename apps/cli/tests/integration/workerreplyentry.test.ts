@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { markAsUntransferable } from 'node:worker_threads';
 import { collectOwnedTransfers } from '../../../../packages/asset-build/src/node/workerPool';
 import { executeWorkerTask } from '../../../../packages/asset-build/src/node/workerTask';
@@ -8,7 +10,6 @@ import {
   fixture,
   runReplyTest,
   secondTarget,
-  showcase,
   target,
   targetFiles,
   type WorkerTaskInput,
@@ -50,7 +51,8 @@ const assertOwnedTransfers = (): void => {
 
 const showcaseFixture = (name: string, folder: string) => {
   const filePath = `assets/${folder}/${name}.ashfox`;
-  return fixture(name, filePath, showcase(filePath));
+  const source = fs.readFileSync(path.join(__dirname, '../../../../showcase', filePath), 'utf8');
+  return fixture(name, filePath, source);
 };
 
 runReplyTest('worker entry replies and owned transfers ok', async (probe) => {

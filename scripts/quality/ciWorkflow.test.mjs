@@ -207,10 +207,14 @@ for (const domain of ORACLE_DOMAINS) {
 
 // Exercise the actual inline workflow control steps, not a parallel test-only implementation.
 // Only GitHub API calls are replaced by a stateful local process with explicit supported calls.
-const runStep = (name, env) => {
+const workflowStep = (name) => {
   const start = workflow.indexOf('      - name: ' + name + '\n');
   assert.notEqual(start, -1, name);
-  const step = workflow.slice(start).split(/\n {6}- /)[0];
+  return workflow.slice(start).split(/\n {6}- /)[0];
+};
+
+const runStep = (name, env) => {
+  const step = workflowStep(name);
   const run = /^ {8}run: \|\n((?: {10}.*\n)+)/m.exec(step + '\n');
   assert.ok(run, name + ' must have an inline run block');
   return spawnSync('bash', ['-e', '-o', 'pipefail', '-c', run[1].replace(/^ {10}/gm, '')], {
@@ -311,6 +315,10 @@ const reviewState = (patch = {}) => ({
 const RESET = 'Reset review labels for the new head';
 const COMPLETE = 'Complete review signal';
 const AGGREGATE = 'Aggregate quality jobs and every test shard';
+assert.match(
+  workflowStep(AGGREGATE),
+  /^ {8}env:\n(?: {10}.+\n)* {10}TRACE_ARCHIVE: \$\{\{ steps\.trace-archive\.outcome \}\}$/m,
+);
 assert.match(workflow, /GATE: \$\{\{ steps\.aggregate\.outcome \}\}/);
 const successfulNeeds = Object.fromEntries(
   ['review-reset', 'prepare', 'static', 'products', 'tests'].map((job) => [
@@ -318,10 +326,14 @@ const successfulNeeds = Object.fromEntries(
     { result: 'success' },
   ]),
 );
-const gate = (execute, needs, skippable = [], expected = 0) =>
+const gate = (execute, needs, skippable = [], expected = 0, traceArchive = 'skipped') =>
   execute(
     AGGREGATE,
-    { NEEDS: JSON.stringify(needs), SKIPPABLE: JSON.stringify(skippable) },
+    {
+      NEEDS: JSON.stringify(needs),
+      SKIPPABLE: JSON.stringify(skippable),
+      TRACE_ARCHIVE: traceArchive,
+    },
     expected,
   );
 
@@ -334,7 +346,7 @@ withController(({ setState, getState, execute }) => {
     getState().mutations,
     reviewLabels.map((label) => 'remove:' + label),
   );
-  const green = gate(execute, successfulNeeds);
+  const green = gate(execute, successfulNeeds, [], 0, 'success');
   execute(COMPLETE, { GATE: green === 0 ? 'success' : 'failure' });
   assert.equal(getState().draft, false);
   assert.deepEqual(getState().labels, ['ready-for-review']);
@@ -377,6 +389,7 @@ withController(({ setState, getState, execute }) => {
     gate(execute, { ...successfulNeeds, static: { result } }, ['products'], 5);
   }
   gate(execute, successfulNeeds, ['tests'], 5);
+  gate(execute, successfulNeeds, [], 5, 'failure');
 });
 
 // Exact current main keys win even when older keys and competing refs were accessed later.

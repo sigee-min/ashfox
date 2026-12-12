@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import fs from 'node:fs';
-import path from 'node:path';
 import { MessageChannel, Worker } from 'node:worker_threads';
 import { buildStandaloneWorkspace, type DirectoryFile } from '@ashfox/engine-core';
 import { loadDomainBuildExecutor } from '../../../../../packages/asset-build/src/node/domainEntries';
@@ -108,9 +106,6 @@ export const fixture = (
   });
   return { configuration, files };
 };
-
-export const showcase = (filePath: string): string =>
-  fs.readFileSync(path.join(__dirname, '../../../../../showcase', filePath), 'utf8');
 
 export const targetFiles = (value: Result) => {
   assert.ok(value.kind === 'build-entry' || value.kind === 'build-world');

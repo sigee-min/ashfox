@@ -8,7 +8,8 @@ const ACTION_PATH = '.github/actions/setup-workspace/action.yml';
 
 /** Privileged controllers cannot check out a repository or execute its code. */
 const WRITE_JOBS = Object.freeze(['review-reset', 'quality']);
-const CONTROL_ACTIONS = /^actions\/(?:setup-node|download-artifact|cache\/save)@/;
+const CONTROL_ACTIONS =
+  /^actions\/(?:setup-node|download-artifact|upload-artifact\/merge|cache\/save)@/;
 const MAIN_PUSH = /env\.CI_ON_MAIN_PUSH == 'true'/;
 
 /** `{ id, text }` per job of a workflow, in file order. */

@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
@@ -95,8 +96,7 @@ const tryCompileTsWorkerBundle = (workerModulePath: string): string | null => {
   const cached = tsBundleCache.get(workerModulePath);
   if (cached !== undefined) return cached;
   try {
-    const esbuildName = 'esbuild';
-    const esbuild = require(esbuildName) as {
+    const esbuild = createRequire(__filename)('esbuild') as {
       buildSync: (opts: {
         entryPoints: string[];
         bundle: boolean;
@@ -222,7 +222,10 @@ interface PoolContext {
   idleWorkers: Worker[];
   readonly pendingBatches: BatchState[];
   readonly inFlight: Map<number, InFlightSlot>;
-  closure: { readonly reason: unknown; readonly completion: Promise<void> } | null;
+  closure: {
+    readonly reason: unknown;
+    readonly completion: Promise<void>;
+  } | null;
   nextBatchOffset: number;
 }
 

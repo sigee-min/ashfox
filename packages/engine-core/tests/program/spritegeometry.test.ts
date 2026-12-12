@@ -214,9 +214,6 @@ const expectedCounts = measureSinglePassExpectedCounts(allOpsDoc);
 const { counts: actualCounts, doc: instrumentedDoc } = instrumentDocForSdfCounts(allOpsDoc);
 const ramps = buildMaterialRamps(instrumentedDoc.materials);
 
-const spriteMod = (name: string): Record<string, unknown> =>
-  require(`../../src/compiler/sprite/${name}`);
-
 type AnyFn = (...args: unknown[]) => unknown;
 
 /**
@@ -237,12 +234,14 @@ const paintWithTrackingCounts = <T>(paint: () => T) => {
     });
   };
   try {
-    replace(spriteMod('canvas'), 'paintSdfRegion', (original) => (...args) => {
+    const canvasModule: Record<string, unknown> = require('../../src/compiler/sprite/canvas');
+    replace(canvasModule, 'paintSdfRegion', (original) => (...args) => {
       for (const canvas of args[0] as readonly Canvas[]) canvases.add(canvas);
       evals.set('paintSdfRegion', (evals.get('paintSdfRegion') ?? 0) + 1);
       return original(...args);
     });
-    replace(spriteMod('outline'), 'applySmoothOutline', (original) => (...args) => {
+    const outlineModule: Record<string, unknown> = require('../../src/compiler/sprite/outline');
+    replace(outlineModule, 'applySmoothOutline', (original) => (...args) => {
       const canvas = args[0] as Canvas;
       canvases.add(canvas);
       stage = canvas.stage;
@@ -250,19 +249,20 @@ const paintWithTrackingCounts = <T>(paint: () => T) => {
       stage = 'shared';
       return result;
     });
-    for (const [m, fn] of [
-      ['patterns', 'evaluatePattern'],
-      ['shade', 'prepareShadeLight'],
-      ['shade', 'evaluateMaterialShade'],
-      ['shade', 'grainDelta'],
-      ['pixel', 'resolvePixelRgb'],
+    const shade: Record<string, unknown> = require('../../src/compiler/sprite/shade');
+    for (const [target, fn] of [
+      [require('../../src/compiler/sprite/patterns'), 'evaluatePattern'],
+      [shade, 'prepareShadeLight'],
+      [shade, 'evaluateMaterialShade'],
+      [shade, 'grainDelta'],
+      [require('../../src/compiler/sprite/pixel'), 'resolvePixelRgb'],
     ] as const) {
-      replace(spriteMod(m), fn, (original) => (...args) => {
+      replace(target, fn, (original) => (...args) => {
         evals.set(fn, (evals.get(fn) ?? 0) + 1);
         return original(...args);
       });
     }
-    const track = spriteMod('track');
+    const track: Record<string, unknown> = require('../../src/compiler/sprite/track');
     for (const name of Object.keys(track)) {
       replace(track, name, (original) => (...args) => {
         const key = `${stage}:${name}`;

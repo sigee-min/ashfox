@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { mock } from 'node:test';
 import { Worker } from 'node:worker_threads';
 import {
@@ -18,7 +20,6 @@ import {
   digest,
   fixture,
   runReplyTest,
-  showcase,
   target,
   type Probe,
 } from './support/workerreply';
@@ -83,7 +84,11 @@ const assertSoundReply = async (probe: Probe, entry: PlannedEntry, auditTarget: 
 };
 
 runReplyTest('worker sound replies and quality audit ok', async (probe) => {
-  const good = plannedSound('claw_hit', showcase('assets/sounds/claw_hit.ashfox'));
+  const source = fs.readFileSync(
+    path.join(__dirname, '../../../../showcase/assets/sounds/claw_hit.ashfox'),
+    'utf8',
+  );
+  const good = plannedSound('claw_hit', source);
   const bad = plannedSound('bare_beep', BAD_SOUND);
   const first = await assertSoundReply(probe, good, 'primary');
   // A check-only synthesis does not enforce delivery quality, even for identical variants.

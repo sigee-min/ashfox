@@ -1,0 +1,373 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { transformSync } from 'esbuild';
+import {
+  listEngineUnits,
+  prepareTraceEnvironment,
+  validateRuntimeTrace,
+} from './ciRuntimeTrace.mjs';
+import { assertExactPartition, CI_PLAN } from './ciShardPlan.mjs';
+import { scanRuntimeReads } from './ciRuntimeReads.mjs';
+import { buildTestClosureIndex, selectTestUnits } from './ciTestClosure.mjs';
+import { assertWorkflowGuards, jobBlocks } from './ciWorkflow.mjs';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const script = fileURLToPath(new URL('./ciRuntimeTrace.mjs', import.meta.url));
+const preload = fileURLToPath(new URL('./ciRuntimeTracePreload.cjs', import.meta.url));
+const math = 'packages/engine-core/tests/program/math.test.ts';
+const descendantModule = 'packages/engine-core/src/textures/colorSpace.ts';
+const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'ashfox-runtime-trace-test-')));
+const run = (...args) =>
+  execFileSync(process.execPath, [script, ...args], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      ASHFOX_TEST_FILES: path.join(scratch, 'unused-shard-list.json'),
+      ASHFOX_TEST_SHARD: '2/7',
+    },
+  });
+
+const testCallbackCatalogs = () => {
+  const scan = (body) =>
+    scanRuntimeReads(path.join(root, math), `import fs from 'node:fs'; ${body}`, root);
+  for (const [catalog, callback, read] of [
+    [
+      "[{ file: 'library/std/a.ashfox' }]",
+      "catalog.forEach((_entry, i, entries) => { entries[i].file = 'showcase/a.ashfox'; });",
+      'fs.readFileSync(entry.file);',
+    ],
+    [
+      "[{ file: 'library/std/a.ashfox' }]",
+      "catalog.map((entry) => { const alias = entry; alias.file = 'showcase/a.ashfox'; });",
+      'fs.readFileSync(entry.file);',
+    ],
+    [
+      "['library/std/a.ashfox']",
+      "catalog.reduce((_result, _entry, i, entries) => { entries[i] = 'showcase/a.ashfox'; }, null);",
+      'fs.readFileSync(entry);',
+    ],
+    [
+      "['library/std/a.ashfox']",
+      "catalog.forEach(function () { arguments[2][0] = 'showcase/a.ashfox'; });",
+      'fs.readFileSync(entry);',
+    ],
+  ]) {
+    assert.equal(
+      scan(`const catalog = ${catalog}; ${callback} for (const entry of catalog) ${read}`).always,
+      true,
+      callback,
+    );
+  }
+  assert.deepEqual(
+    scan(
+      "const catalog = ['library/std/a.ashfox']; catalog.forEach((entry) => fs.readFileSync(entry));",
+    ),
+    { roots: new Set(['library/std']), spawnsCli: false, always: false },
+  );
+};
+
+const testWorkflow = () => {
+  const workflow = readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8');
+  assertWorkflowGuards(workflow);
+  const jobs = new Map(jobBlocks(workflow).map(({ id, text }) => [id, text]));
+  assert.doesNotMatch(jobs.get('static'), /ciRuntimeTrace|runtime-trace/);
+  const tests = jobs.get('tests');
+  assert.match(tests, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
+  assert.match(tests, /needs\.prepare\.outputs\.runtime_trace == 'true'/);
+  assert.match(tests, /timeout-minutes: 15/);
+  assert.match(tests, /working-directory: trace-head/);
+  assert.match(
+    tests,
+    /ciRuntimeTrace\.mjs --shard "\$\{\{ matrix\.shard \}\}\/\$\{\{ needs\.prepare\.outputs\.test_count \}\}"/,
+  );
+  assert.match(tests, /steps\.runtime-trace\.outcome == 'failure'/);
+  assert.match(tests, /name: ci-runtime-trace-part-.*matrix\.shard/);
+  assert.match(tests, /overwrite: true\n +if-no-files-found: error/);
+  const quality = jobs.get('quality');
+  assert.match(quality, /needs\.tests\.result == 'success'/);
+  assert.match(quality, /name: ci-runtime-trace-full-.*github\.run_attempt/);
+  assert.match(quality, /pattern: ci-runtime-trace-part-.*-\*/);
+  assert.match(quality, /separate-directories: true/);
+};
+
+const fixtureWriter = (dir) => (rel, source) => {
+  const file = path.join(dir, rel);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, source);
+};
+
+const runPreloadFixture = (name, source) => {
+  const dir = path.join(scratch, name);
+  const write = fixtureWriter(dir);
+  const runner = path.join(dir, 'packages/engine-core/run.js');
+  const target = path.join(dir, descendantModule);
+  const localPreload = path.join(dir, 'scripts/quality/ciRuntimeTracePreload.cjs');
+  const records = path.join(dir, 'records');
+  mkdirSync(path.dirname(localPreload), { recursive: true });
+  mkdirSync(records);
+  copyFileSync(preload, localPreload);
+  symlinkSync(path.join(root, 'node_modules'), path.join(dir, 'node_modules'), 'junction');
+  write(math, "require('../../src/math/vec3.ts').cleanVec3;");
+  write(
+    'packages/engine-core/src/math/vec3.ts',
+    "Object.defineProperty(exports, 'cleanVec3', { configurable: true, enumerable: true, get: () => true });",
+  );
+  write(descendantModule, 'exports.color = true;');
+  write(
+    'packages/engine-core/src/barrel.ts',
+    transformSync("export * from './textures/colorSpace.ts';", {
+      format: 'cjs',
+    }).code,
+  );
+  write(
+    'packages/engine-core/src/mixed.ts',
+    transformSync("export * from './textures/colorSpace.ts'; export const local = 1;", {
+      format: 'cjs',
+    }).code,
+  );
+  const fixture = `
+    const { createRequire } = require('node:module');
+    const [runner, testFile, target] = process.argv.slice(1);
+    createRequire(runner)(testFile);
+    ${source}
+  `;
+  execFileSync(
+    process.execPath,
+    ['--require', localPreload, '-e', fixture, runner, path.join(dir, math), target],
+    { env: { ...process.env, ASHFOX_RUNTIME_TRACE_DIR: records } },
+  );
+  const files = readdirSync(records);
+  assert.equal(files.length, 1);
+  return JSON.parse(readFileSync(path.join(records, files[0]), 'utf8'));
+};
+
+const testDescendantFallback = () => {
+  const fixtureRoot = path.join(scratch, 'closure');
+  const write = fixtureWriter(fixtureRoot);
+  write('package.json', '{"workspaces":[]}');
+  write('tsconfig.json', '{}');
+  write(descendantModule, 'export const descendant = true;');
+  const names = ['child', 'namedbarrel', 'worker', 'plain'];
+  const units = names.map((name) => ({
+    kind: 'engine',
+    id: `packages/engine-core/tests/program/${name}.test.ts`,
+  }));
+  const launcher = 'packages/engine-core/tests/program/launch-child.ts';
+  write(units[0].id, "import './launch-child';");
+  write(
+    launcher,
+    `require('child_process').execFileSync(process.execPath, ['-e', "require('./${descendantModule}')"]); export const unused = true;`,
+  );
+  write(
+    'packages/engine-core/tests/program/barrel.ts',
+    "export { used } from './used'; export { unused } from './launch-child';",
+  );
+  write('packages/engine-core/tests/program/used.ts', 'export const used = true;');
+  write(units[1].id, "import { used } from './barrel'; if (!used) throw Error('missing used');");
+  write(
+    units[2].id,
+    "import { Worker } from 'node:worker_threads'; new Worker('/* dynamic entry */', { eval: true });",
+  );
+  write(units[3].id, 'export {};');
+  const index = buildTestClosureIndex(fixtureRoot);
+  const barrelClosure = index.resolveUnit(units[1], {});
+  assert.ok(!barrelClosure.files.has(launcher));
+  assert.ok(barrelClosure.eager.has(path.join(fixtureRoot, launcher)));
+  const result = selectTestUnits(units, [descendantModule], {}, index);
+  assert.deepEqual(result.selectedUnits, units.slice(0, 3));
+  assert.equal(result.alwaysCounts.engine, 3);
+};
+
+const testShardValidation = () => {
+  const total = CI_PLAN.testJobs;
+  const shards = Array.from({ length: total }, (_, index) =>
+    listEngineUnits(`${index + 1}/${total}`),
+  );
+  assertExactPartition('runtime trace', listEngineUnits(), shards);
+  const index = shards.findIndex((units) => units.includes(math));
+  const shard = `${index + 1}/${total}`;
+  const expected = shards[index];
+  const emptyRecord = { loaded: [], reads: [], namespaceReads: [] };
+  const mathRecord = runPreloadFixture('named', '');
+  assert.ok(
+    mathRecord.reads.some(
+      ([file, name]) => file === 'packages/engine-core/src/math/vec3.ts' && name === 'cleanVec3',
+    ),
+  );
+  assert.deepEqual(mathRecord.namespaceReads, []);
+  assert.equal(mathRecord.descendantActivity, false);
+
+  const units = Object.fromEntries(expected.map((unit) => [unit, emptyRecord]));
+  units[math] = mathRecord;
+  const trace = { schemaVersion: 2, shard, runnerExitCode: 0, units };
+  const tracePath = path.join(scratch, 'runtime-trace.json');
+  writeFileSync(tracePath, JSON.stringify(trace));
+  assert.match(
+    run('--validate-only', tracePath),
+    new RegExp(`filesChecked=[1-9]\\d* units=${expected.length}/${expected.length} .*ok=true`),
+  );
+
+  const missing = expected.find((unit) => unit !== math);
+  delete units[missing];
+  units[shards[(index + 1) % total][0]] = emptyRecord;
+  units[math].descendantActivity = true;
+  writeFileSync(tracePath, JSON.stringify(trace));
+  assert.throws(
+    () => run('--validate-only', tracePath),
+    ({ status, stdout }) =>
+      status === 1 && /untraceable=1 unexpected=1 .*descendantFallbackViolations=1/.test(stdout),
+  );
+};
+
+const testEffectAndReadValidation = () => {
+  const fixtureRoot = path.join(scratch, 'effect-and-read');
+  const write = fixtureWriter(fixtureRoot);
+  const leaf = 'packages/engine-core/src/leaf.ts';
+  const barrel = 'packages/engine-core/src/index.ts';
+  const helper = 'packages/engine-core/tests/support/effect.ts';
+  write('package.json', '{"workspaces":[]}');
+  write('tsconfig.json', '{}');
+  write(leaf, 'export const leaf = true;');
+  write(descendantModule, 'export const color = true;');
+  write(barrel, "export { leaf } from './leaf'; export { color } from './textures/colorSpace';");
+  write(helper, "import { color } from '../../src/textures/colorSpace'; console.log(color);");
+  write(math, "import { leaf } from '../../src'; if (!leaf) throw Error('missing leaf');");
+
+  const record = {
+    loaded: [math, barrel, leaf, descendantModule],
+    reads: [[leaf, 'leaf']],
+    namespaceReads: [],
+  };
+  const validate = (unit) =>
+    validateRuntimeTrace(
+      {
+        schemaVersion: 2,
+        shard: '1/1',
+        runnerExitCode: 0,
+        units: { [math]: unit },
+      },
+      '',
+      [math],
+      fixtureRoot,
+    );
+  assert.equal(validate(record).ok, true, 'ignore the test entry and unread eager modules');
+  const missingRead = validate({
+    ...record,
+    reads: [...record.reads, [descendantModule, 'color'], [descendantModule, 'shade']],
+  });
+  assert.equal(missingRead.ok, false);
+  assert.deepEqual(missingRead.exportReadViolations, [
+    { file: descendantModule, unit: math, export: 'color' },
+    { file: descendantModule, unit: math, export: 'shade' },
+  ]);
+  const missingNamespaceLeaf = validate({ ...record, namespaceReads: [barrel] });
+  assert.equal(missingNamespaceLeaf.ok, false);
+  assert.deepEqual(missingNamespaceLeaf.exportReadViolations, [
+    { file: descendantModule, unit: math, export: '*' },
+  ]);
+  const missingEffect = validate({ ...record, loaded: [...record.loaded, helper] });
+  assert.equal(missingEffect.ok, false);
+  assert.deepEqual(missingEffect.effectfulLoadViolations, [
+    { file: descendantModule, effectfulModule: helper, unit: math },
+  ]);
+  write(
+    math,
+    "import { leaf } from '../../src'; import * as ns from '../../src/leaf'; console.log(ns, leaf);",
+  );
+  assert.equal(validate({ ...record, namespaceReads: [leaf] }).ok, true);
+};
+
+const testNativeTraceEnvironment = () => {
+  const fixtureRoot = path.join(scratch, 'native-env');
+  const write = fixtureWriter(fixtureRoot);
+  const nativeUnit = 'packages/engine-core/tests/export/gamewire.test.ts';
+  write(
+    '.github/scripts/native-wire.sh',
+    `
+set -eu
+test "$1" = 1
+case "$(cat ci-plan/test-plan.json)" in
+  *'"engine":["${nativeUnit}"]'*)
+    printf '%s\\n' '/fixture/bin' '/fixture/dotnet' >> "$GITHUB_PATH"
+    printf '%s\\n' 'DOTNET_ROOT=/fixture/dotnet' 'NATIVE_VALUE=a=b' >> "$GITHUB_ENV"
+    ;;
+  *'"engine":["${math}"]'*) ;;
+  *) exit 1 ;;
+esac
+`,
+  );
+  const env = { GITHUB_ACTIONS: 'true', PATH: process.env.PATH };
+  const prepare = (name, unit, runnerEnv = env) =>
+    prepareTraceEnvironment(fixtureRoot, mkdtempSync(path.join(scratch, name)), [unit], runnerEnv);
+  const local = { ...env, GITHUB_ACTIONS: '' };
+  assert.equal(prepare('local', nativeUnit, local), local);
+  assert.deepEqual(prepare('skip', math), env);
+  assert.deepEqual(prepare('native', nativeUnit), {
+    ...env,
+    PATH: ['/fixture/dotnet', '/fixture/bin', env.PATH].join(path.delimiter),
+    DOTNET_ROOT: '/fixture/dotnet',
+    NATIVE_VALUE: 'a=b',
+  });
+};
+
+try {
+  testCallbackCatalogs();
+  testWorkflow();
+  testDescendantFallback();
+  testShardValidation();
+  testEffectAndReadValidation();
+  testNativeTraceEnvironment();
+  const namespace = runPreloadFixture('namespace', 'Object.keys(require(target));');
+  assert.deepEqual(namespace.namespaceReads, [descendantModule]);
+  assert.ok(namespace.loaded.includes(descendantModule));
+  const barrel = runPreloadFixture(
+    'barrel',
+    "require(target.replace('textures/colorSpace', 'barrel'));",
+  );
+  assert.ok(barrel.loaded.includes(descendantModule));
+  assert.ok(!barrel.loaded.includes('scripts/quality/ciRuntimeTracePreload.cjs'));
+  assert.deepEqual(barrel.namespaceReads, [], 'CommonJS export wiring does not read the namespace');
+
+  const mixed = runPreloadFixture(
+    'mixed',
+    "require(target.replace('textures/colorSpace', 'mixed'));",
+  );
+  assert.ok(mixed.loaded.includes(descendantModule));
+  assert.deepEqual(mixed.namespaceReads, []);
+  const explicit = runPreloadFixture(
+    'explicit',
+    "Object.getOwnPropertyNames(require(target.replace('textures/colorSpace', 'mixed')));",
+  );
+  assert.deepEqual(explicit.namespaceReads, ['packages/engine-core/src/mixed.ts']);
+
+  const code = `
+    const code = 'require(' + JSON.stringify(target) + ');';
+  `;
+  for (const [name, launch] of [
+    ['child', "require('node:child_process').execFileSync(process.execPath, ['-e', code]);"],
+    ['worker', "new (require('node:worker_threads').Worker)(code, { eval: true, execArgv: [] });"],
+  ]) {
+    const record = runPreloadFixture(name, code + launch);
+    assert.equal(record.unit, math);
+    assert.equal(record.descendantActivity, true, name);
+    assert.ok(!record.loaded.includes(descendantModule), 'only the descendant loads the module');
+  }
+} finally {
+  rmSync(scratch, { recursive: true, force: true });
+}
+
+console.log('CI runtime trace tests ok');

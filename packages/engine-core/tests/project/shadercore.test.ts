@@ -338,7 +338,7 @@ const adjacentCorrelation = (cells: Uint32Array, side: number, stride: number): 
     () =>
       spliceGeneratedBlocks(
         '// @ashfox:generated-start surface\n// @ashfox:generated-end surface',
-        (m) => emitShaderCore(m, source(m), 'glsl'),
+        () => surface,
       ),
     /requires an earlier 'noise'/,
   );
