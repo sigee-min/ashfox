@@ -11,6 +11,7 @@ import type { SourceSpan } from '../../source/contract';
 import type { AshfoxExpr, AshfoxNamedBlock, AshfoxStatement, AshfoxUnit } from './blockAst';
 
 type ExportedDesignMap = ReadonlyMap<string, ReadonlyMap<string, AshfoxExpr>>;
+type DeclarationFailure = (span: SourceSpan, expected: string, actual: string) => never;
 type DesignCheckFailure = (designName: string, checkName: string, span: SourceSpan) => never;
 
 export interface DesignCheck {
@@ -22,39 +23,58 @@ export interface DesignCheck {
 const parseDeclaredFieldUnit = (
   items: readonly Extract<AshfoxStatement, { readonly kind: 'bare' }>['items'][number][],
   eqIndex: number,
+  reject: DeclarationFailure | undefined,
+  span: SourceSpan,
 ): AshfoxUnit | null => {
   const colonIndex = items.findIndex((item) => item.kind === 'symbol' && item.value === ':');
+  if (reject && (colonIndex !== 0 || eqIndex !== 2))
+    reject(span, 'typed design field', 'malformed declaration');
   if (colonIndex < 0 || eqIndex !== colonIndex + 2) return null;
   const typeItem = items[colonIndex + 1];
-  if (typeItem?.kind !== 'expr' || typeItem.value.kind !== 'path') return null;
+  if (typeItem?.kind !== 'expr' || typeItem.value.kind !== 'path') {
+    reject?.(span, 'design field type', 'missing type');
+    return null;
+  }
   return DECLARED_DESIGN_UNITS[typeItem.value.value] ?? null;
 };
 
-const extractDesignField = (stmt: AshfoxStatement): readonly [string, AshfoxExpr] | null => {
-  if (stmt.kind === 'assign') return [stmt.path, stmt.value];
-  if (stmt.kind !== 'bare' || stmt.stmtKind === 'check') return null;
-  const eqIndex = stmt.items.findIndex((item) => item.kind === 'symbol' && item.value === '=');
-  if (eqIndex < 0) return null;
-  const valItem = stmt.items[eqIndex + 1];
-  if (valItem?.kind !== 'expr') return null;
-  const unit = parseDeclaredFieldUnit(stmt.items, eqIndex);
-  return [stmt.stmtKind, coerceDesignExprUnit(valItem.value, unit)];
+const checkName = (
+  stmt: Extract<AshfoxStatement, { kind: 'bare' }>,
+  eq: number,
+  reject: DeclarationFailure | undefined,
+): string => {
+  const first = stmt.items[0];
+  const name = first?.kind === 'expr' && first.value.kind === 'path' ? first.value.value : null;
+  if (eq !== 1 || !name) reject?.(stmt.span, 'named design check', stmt.stmtKind);
+  return name ?? 'check';
 };
 
-const extractDesignCheck = (stmt: AshfoxStatement): DesignCheck | null => {
-  if (stmt.kind !== 'bare' || stmt.stmtKind !== 'check') return null;
-  const eqIndex = stmt.items.findIndex((item) => item.kind === 'symbol' && item.value === '=');
-  if (eqIndex < 0) return null;
-  const valItem = stmt.items[eqIndex + 1];
-  if (valItem?.kind !== 'expr') return null;
-  const nameItem = stmt.items[0];
-  const name =
-    nameItem?.kind === 'expr' && nameItem.value.kind === 'path' ? nameItem.value.value : 'check';
-  return { name, expr: valItem.value, span: stmt.span };
+const collectStatement = (
+  stmt: AshfoxStatement,
+  reject: DeclarationFailure | undefined,
+): readonly [string, AshfoxExpr] | DesignCheck | null => {
+  if (stmt.kind === 'assign') {
+    if (stmt.segments.length !== 1 || stmt.easing !== null)
+      reject?.(stmt.span, 'simple design field', stmt.path);
+    return [stmt.path, stmt.value];
+  }
+  if (stmt.kind !== 'bare') return null;
+  const { items, stmtKind, span } = stmt;
+  const eq = items.findIndex((item) => item.kind === 'symbol' && item.value === '=');
+  const value = items[eq + 1];
+  if (eq < 0 || value?.kind !== 'expr') return null;
+  if (stmt.block || items.length !== eq + 2)
+    reject?.(span, 'design field or named check', stmtKind);
+  if (stmtKind !== 'check') {
+    const unit = parseDeclaredFieldUnit(items, eq, reject, span);
+    return [stmtKind, coerceDesignExprUnit(value.value, unit)];
+  }
+  return { name: checkName(stmt, eq, reject), expr: value.value, span };
 };
 
 const collectDesignBlock = (
   block: AshfoxNamedBlock,
+  reject: DeclarationFailure | undefined,
 ): {
   readonly fields: ReadonlyMap<string, AshfoxExpr>;
   readonly checks: readonly DesignCheck[];
@@ -62,12 +82,19 @@ const collectDesignBlock = (
   const fields = new Map<string, AshfoxExpr>();
   const checks: DesignCheck[] = [];
   for (const inner of block.block.statements) {
-    const check = extractDesignCheck(inner);
-    if (check) checks.push(check);
-    else {
-      const entry = extractDesignField(inner);
-      if (entry) fields.set(entry[0], entry[1]);
+    const entry = collectStatement(inner, reject);
+    if (!entry) {
+      reject?.(inner.span, 'design field or named check', inner.kind);
+      continue;
     }
+    if ('expr' in entry) {
+      checks.push(entry);
+      continue;
+    }
+    const [name, value] = entry;
+    if (reject && fields.has(name))
+      reject(inner.span, `unique field ${block.name}.${name}`, 'duplicate');
+    fields.set(name, value);
   }
   return { fields: freeze(fields), checks };
 };
@@ -76,6 +103,7 @@ const collectDesignBlock = (
 export const extractExportedDesignData = (
   statements: readonly AshfoxStatement[],
   onFailure?: DesignCheckFailure,
+  reject?: DeclarationFailure,
 ): {
   readonly designs: ExportedDesignMap;
   readonly checks: Readonly<Record<string, readonly DesignCheck[]>>;
@@ -91,25 +119,25 @@ export const extractExportedDesignData = (
   }> = [];
   const checksRecord: Record<string, readonly DesignCheck[]> = {};
   for (const stmt of statements) {
-    if (
-      stmt.kind !== 'export' ||
-      stmt.declaration.blockKind !== 'design' ||
-      !stmt.declaration.name
-    ) {
+    if (stmt.kind !== 'export' || stmt.declaration.blockKind !== 'design') continue;
+    const { name } = stmt.declaration;
+    if (!name) {
+      reject?.(stmt.span, 'named design', 'missing name');
       continue;
     }
-    const { fields, checks } = collectDesignBlock(stmt.declaration);
-    out.set(stmt.declaration.name, fields as ReadonlyMap<string, DesignAstExpr>);
+    if (reject && out.has(name)) reject(stmt.span, `unique exported design ${name}`, 'duplicate');
+    const { fields, checks } = collectDesignBlock(stmt.declaration, reject);
+    out.set(name, fields as ReadonlyMap<string, DesignAstExpr>);
     if (checks.length > 0) {
       checksByDesign.push({
-        designName: stmt.declaration.name,
+        designName: name,
         checks: checks as readonly {
           readonly name: string;
           readonly expr: DesignAstExpr;
           readonly span: SourceSpan;
         }[],
       });
-      checksRecord[stmt.declaration.name] = checks;
+      checksRecord[name] = checks;
     }
   }
   const cache = new Map<string, DesignValue | null>();

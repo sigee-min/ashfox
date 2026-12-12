@@ -52,8 +52,10 @@ const extractUnit = (
   statements: ReturnType<typeof parseModule>,
   imports: readonly { path: string; alias: string }[],
 ) => {
-  const { designs, checks } = extractExportedDesignData(statements, (design, check, span) =>
-    failedCheck(file, design, check, span),
+  const { designs, checks } = extractExportedDesignData(
+    statements,
+    (design, check, span) => failedCheck(file, design, check, span),
+    (span, expected, actual) => failWorld(file, span, expected, actual),
   );
   return {
     imports,
