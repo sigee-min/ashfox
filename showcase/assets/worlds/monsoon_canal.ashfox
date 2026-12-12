@@ -1,0 +1,40 @@
+ashfox 1
+world monsoon_canal {
+  import "../structures/nature/evaporite.ashfox" as natural_boulder;
+
+  import "../structures/civil/lock.ashfox" as bridge_arch;
+
+  terrain {
+    seed = 928; size = 128u; chunk_size = 64u; streaming = true;
+    sea_level = 0; ocean_floor = -9; edge = landlocked;
+    erosion { hydraulic = 0.34; thermal = 0.24; }
+    hydrology { rivers = 1; lakes = true; }
+  }
+  look {
+    preset = overcast_moody; sun_elevation = 22deg; sun_azimuth = 215deg;
+    clouds { altitude = 108; coverage = 0.94; }
+    valley_mist { altitude = 12; density = 0.16; }
+  }
+  preview vista { camera = perspective; position = (-2, 14, -11); target = (-13, 4, -22); camera { fov = 55; } stage = noon; weather = rain; rain = 0.6; wetness = 0.93; width = 720; height = 432; }
+  preview crossing { camera = perspective; position = (-8, 8, -32); target = (-13, 4, -22); camera { fov = 60; } stage = noon; weather = rain; rain = 0.6; wetness = 0.93; width = 720; height = 432; }
+
+  region sluice {
+    landform = canyon; at = (0, 0); radius = 58; elevation = 28;
+    climate = tropical; blend = 12; ruggedness = 0.27;
+  }
+
+  region delta {
+    landform = basin; at = (19, 25); radius = 31; elevation = 11;
+    climate = tropical; blend = 12; ruggedness = 0.07;
+  }
+
+  road towpath {
+    from = (-26, -41); through = [(-18, -12), (-6, 18)]; to = (-4, 44);
+    width = 4; max_slope = 0.24; surface = cobble;
+  }
+
+  scatter banks {
+    asset = mossy_outcrop; biome = any; density = 0.23; min_spacing = 7;
+    avoid = [settlements, roads, water, cliffs];
+  }
+}

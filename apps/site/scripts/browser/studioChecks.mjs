@@ -58,7 +58,10 @@ const checkPager = async (ctx, { total, pageSize, visibleCards, prebuilt }) => {
     linkedPage.searchParams.set('page', '3');
     w.history.pushState(null, '', linkedPage);
     w.dispatchEvent(new w.PopStateEvent('popstate'));
-    check(current() === '3' && visibleCards() === pageSize, 'Linked gallery page was not restored');
+    check(
+      current() === '3' && visibleCards() === Math.min(pageSize, total - 2 * pageSize),
+      'Linked gallery page was not restored',
+    );
     await checkVisiblePrebuiltThumbs(ctx, prebuilt);
   }
   q(`[data-gallery-page="${pages}"]`).click();
@@ -134,7 +137,7 @@ const checkGalleryAndFilters = async (ctx) => {
   const { w, q, qa, until, check } = ctx;
   const catalogData = await (await fetch('/media/catalog/catalog.json')).json();
   const total = catalogData.length;
-  check(total >= 114, `Expected at least 114 catalog entries, got ${total}`);
+  check(total === 35, `Expected 35 catalog entries, got ${total}`);
   const domainCounts = Object.entries(
     catalogData.reduce((acc, item) => ((acc[item.domain] = (acc[item.domain] || 0) + 1), acc), {}),
   );
@@ -186,6 +189,7 @@ const checkGalleryThumbnails = async ({ w, q, qa, until, check }) => {
       .slice(0, limitCount);
     check(cards.length > 0, `No visible gallery cards for ${label}`);
     for (const card of cards) {
+      card.scrollIntoView({ behavior: 'instant', block: 'center' });
       const img = card.querySelector('img');
       check(img, `Card ${card.dataset.galleryCard} (${label}) missing <img>`);
       if (requireThumbSrc) {
@@ -212,12 +216,12 @@ const checkGalleryThumbnails = async ({ w, q, qa, until, check }) => {
       );
     }
   };
-  await verifyVisibleCards('models-initial', 6, true);
+  await verifyVisibleCards('models-initial', 5, true);
   for (const domain of ['structure', 'vfx', 'world']) {
     q(`[data-domain-tab="${domain}"]`).click();
     await verifyVisibleCards(domain, 3, true);
   }
-  for (const domain of ['sprite', 'sound']) {
+  for (const domain of ['sprite', 'tile', 'sound']) {
     q(`[data-domain-tab="${domain}"]`).click();
     await verifyVisibleCards(domain, 2, false);
   }
@@ -225,7 +229,7 @@ const checkGalleryThumbnails = async ({ w, q, qa, until, check }) => {
 };
 
 const check2dStages = async ({ w, q, until, check }) => {
-  openCard(q, 'ui_inventory_panel');
+  openCard(q, 'stitched_panel');
   await until(
     () => !q('[data-stage-2d]').hidden && !q('[data-nineslice-stage]').hidden,
     '9-slice stage failed',
@@ -237,8 +241,8 @@ const check2dStages = async ({ w, q, until, check }) => {
     q('[data-nineslice-box]').style.width === '300px',
     '9-slice width slider did not resize preview',
   );
-  openCard(q, 'oak_planks');
-  await until(() => !q('[data-inspector-tile]').hidden, 'Oak planks 3x3 tile failed');
+  openCard(q, 'reed_mat');
+  await until(() => !q('[data-inspector-tile]').hidden, 'Reed mat 3x3 tile failed');
   q('[data-2d-tile-toggle]').click();
   check(
     q('[data-inspector-tile]').hidden && !q('[data-inspector-sprite]').hidden,
@@ -247,7 +251,7 @@ const check2dStages = async ({ w, q, until, check }) => {
 };
 
 const checkAudioAndInspectorTabs = async ({ w, q, qa, until, check }) => {
-  openCard(q, 'claw_hit');
+  openCard(q, 'glass_chime');
   await until(
     () => !q('[data-stage-audio]').hidden && q('[data-audio-canvas]'),
     'Audio stage failed',
@@ -263,13 +267,13 @@ const checkAudioAndInspectorTabs = async ({ w, q, qa, until, check }) => {
   );
   q('[data-audio-variant="alternate"]').click();
   check(
-    audio.src.includes('claw-hit-alternate.wav') &&
+    audio.src.includes('glass-chime-alternate.wav') &&
       q('[data-audio-variant="alternate"]').getAttribute('aria-pressed') === 'true',
     'Audio alternate seed switch failed',
   );
   q('[data-audio-variant="base"]').click();
   check(
-    audio.src.includes('claw-hit.wav') &&
+    audio.src.includes('glass-chime.wav') &&
       q('[data-audio-variant="base"]').getAttribute('aria-pressed') === 'true',
     'Audio base seed switch failed',
   );

@@ -144,9 +144,9 @@ world canonical_demo {
 };
 
 const verifyStructureRoles = (): void => {
-  const core = sliceShowcaseWorkspaceCached({ structures: ['alpine_snag'] });
+  const core = sliceShowcaseWorkspaceCached({ structures: ['kiln_hall'] });
   const sProd = core.products.find(
-    (p) => p.kind === 'structure' && p.entry.entryName === 'alpine_snag',
+    (p) => p.kind === 'structure' && p.entry.entryName === 'kiln_hall',
   );
   assert.ok(sProd && sProd.kind === 'structure');
   const compiled = attachStructureLods(

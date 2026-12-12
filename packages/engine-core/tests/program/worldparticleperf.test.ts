@@ -1,3 +1,4 @@
+import { showcaseEntryNames } from '../support/showcasecache';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
@@ -16,12 +17,7 @@ const testTierBudgetsAndDrawCalls = (): {
   readonly emitters: readonly WorldAmbientEmitter[];
   readonly presets: WorldAmbientPresetMap;
 } => {
-  const worlds = [
-    'thornhold_basin',
-    'aethelgard_openworld',
-    'frostspire_basin',
-    'metro_crossing',
-  ] as const;
+  const worlds = showcaseEntryNames('worlds');
   let densestEmitters: readonly WorldAmbientEmitter[] = [];
   let densestPresets: WorldAmbientPresetMap = {};
   for (const id of worlds) {

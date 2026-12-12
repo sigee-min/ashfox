@@ -25,10 +25,10 @@ Do not open `index.html` as a file URL: model and audio loading use HTTP paths.
 
 ## Check the result
 
-- The Griffin appears without placeholder objects.
+- The Tideline Heron appears without placeholder objects.
 - Choose each motion from the selector; the model should animate.
-- The iron sword image has crisp pixel edges.
-- Press **Play claw hit** repeatedly to hear the generated variants. Browser
+- The wayfinder dial image has crisp pixel edges.
+- Press **Play glass chime** repeatedly to hear the generated variants. Browser
   audio starts after your click rather than being forced on page load.
 - The status line reports the loaded assets or the actual load/playback error.
 

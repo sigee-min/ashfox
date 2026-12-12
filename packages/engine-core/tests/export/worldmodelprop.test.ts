@@ -22,11 +22,11 @@ import {
 import { resolvePropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { isWorldPropAsset } from '../../src/project/world/propIds';
 import type { ProjectForwardDirection, Vec3 } from '../../src/model/identity';
-import { assertValidPropGeometry, compileShowcaseModelProducts } from '../support/propbundle';
+import { assertValidPropGeometry, compileTestModels } from '../support/propbundle';
 
+import { propSource, markerFile, finishFile, markerPackage } from '../support/propmodel';
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const STD_ROOT = path.join(REPO_ROOT, 'library', 'std');
-const MODELS_ROOT = path.join(REPO_ROOT, 'showcase', 'assets', 'models');
 
 const walkAshfox = (dir: string, rel = '', out: DirectoryFile[] = []): DirectoryFile[] => {
   for (const entry of fs
@@ -47,8 +47,8 @@ const walkAshfox = (dir: string, rel = '', out: DirectoryFile[] = []): Directory
 
 const STD_FILES = walkAshfox(STD_ROOT);
 
-const compileShowcaseModels = (names: readonly string[]): ReadonlyMap<string, CompiledModel> =>
-  new Map([...compileShowcaseModelProducts(names)].map(([name, prod]) => [name, prod.model]));
+const compileFixtureModels = (names: readonly string[]): ReadonlyMap<string, CompiledModel> =>
+  new Map([...compileTestModels(names)].map(([name, prod]) => [name, prod.model]));
 
 const POI_MODELS = [
   'wall_lantern',
@@ -71,7 +71,7 @@ const EXPECTED_BOUNDS: Readonly<
 const EMISSIVE_POIS = new Set<string>(['wall_lantern', 'goblin_war_totem']);
 
 // 1. Verify all 5 POI models convert cleanly with exact meter bounds and emissive separation.
-const compiledA = compileShowcaseModels(POI_MODELS);
+const compiledA = compileFixtureModels(POI_MODELS);
 for (const name of POI_MODELS) {
   const model = compiledA.get(name);
   assert.ok(model, `Missing compiled POI model: ${name}`);
@@ -94,7 +94,7 @@ for (const name of POI_MODELS) {
 }
 
 // 2. Determinism: independent compile produces byte-identical vertex/index arrays and bounds.
-const compiledB = compileShowcaseModels(['wall_lantern', 'goblin_war_totem']);
+const compiledB = compileFixtureModels(['wall_lantern', 'goblin_war_totem']);
 for (const name of ['wall_lantern', 'goblin_war_totem'] as const) {
   const bA = compileModelToPropBundle(compiledA.get(name)!);
   const bB = compileModelToPropBundle(compiledB.get(name)!);
@@ -109,17 +109,12 @@ for (const name of ['wall_lantern', 'goblin_war_totem'] as const) {
   assert.deepEqual(bA.emissive?.indices, bB.emissive?.indices);
 }
 
-// 3. Verify all 4 shared std/model/prop/* showcase props compile and flatten cleanly.
-const STD_PROP_SHOWCASE = [
-  'village_bench',
-  'street_bollard',
-  'market_signboard',
-  'farm_crate',
-] as const;
-const compiledProps = compileShowcaseModels(STD_PROP_SHOWCASE);
-for (const name of STD_PROP_SHOWCASE) {
+// 3. Verify all 4 unlit fixture props compile and flatten cleanly.
+const UNLIT_PROPS = ['village_bench', 'modern_bench', 'notice_board', 'village_crates'] as const;
+const compiledProps = compileFixtureModels(UNLIT_PROPS);
+for (const name of UNLIT_PROPS) {
   const model = compiledProps.get(name);
-  assert.ok(model, `Missing compiled std prop showcase model: ${name}`);
+  assert.ok(model, `Missing compiled fixture model: ${name}`);
   const bundle = compileModelToPropBundle(model);
   assertValidPropGeometry(`${name}.solid`, bundle.solid);
   assert.equal(bundle.bounds.min[1], 0, `${name}: expected minY === 0`);
@@ -142,7 +137,7 @@ const makePackage = (name: string, root: string, ids: readonly string[]) => ({
     version: 1,
     entries: ids.map((id) => ({ name: id, path: `${id}.ashfox` })),
     modules: [],
-    dependencies: [],
+    dependencies: name === 'worlds' ? [] : [{ name: 'markers' }],
   },
 });
 
@@ -151,7 +146,8 @@ const worldWorkspaceConfig = JSON.stringify({
   version: 2,
   name: 'world_models_lookup',
   packages: [
-    makePackage('models', 'assets/models', ['wall_lantern']),
+    makePackage('models', 'assets/models/props', ['wall_lantern']),
+    markerPackage,
     makePackage('worlds', 'assets/worlds', ['prop_lookup_world']),
   ],
   include: ['assets/**/*.ashfox'],
@@ -161,9 +157,11 @@ const worldWorkspaceConfig = JSON.stringify({
 });
 const worldRes = compileDirectoryWorkspace(worldWorkspaceConfig, [
   ...STD_FILES,
+  markerFile(),
+  finishFile(['wall_lantern']),
   {
-    path: 'assets/models/wall_lantern.ashfox',
-    source: fs.readFileSync(path.join(MODELS_ROOT, 'wall_lantern.ashfox'), 'utf8'),
+    path: 'assets/models/props/wall_lantern.ashfox',
+    source: propSource('wall_lantern'),
   },
   { path: 'assets/worlds/prop_lookup_world.ashfox', source: worldSource },
 ]);
@@ -183,7 +181,7 @@ assert.equal(
   'WorldProduct.models must reuse the directory-compiled CompiledModel reference without reparsing',
 );
 
-const benchSource = fs.readFileSync(path.join(MODELS_ROOT, 'props/village_bench.ashfox'), 'utf8');
+const benchSource = propSource('village_bench');
 const benchA = 'assets/models/local_a/village_bench.ashfox';
 const benchB = 'assets/models/local_b/village_bench.ashfox';
 const worldPath = (id: string) => `assets/worlds/${id}.ashfox`;
@@ -210,6 +208,7 @@ const benchWorkspace = (worlds: readonly DirectoryFile[], samePackage: boolean) 
   const config = {
     ...readDirectoryWorkspace(worldWorkspaceConfig),
     packages: [
+      markerPackage,
       ...(samePackage ? [{ ...props, manifest: { ...props.manifest, modules } }] : splitPackages),
       makePackage(
         'worlds',
@@ -220,12 +219,12 @@ const benchWorkspace = (worlds: readonly DirectoryFile[], samePackage: boolean) 
   };
   const files = [
     ...STD_FILES,
+    markerFile(),
+    finishFile(['wall_lantern', 'village_bench']),
     { path: benchA, source: benchSource },
     {
       path: benchB,
-      source: fs
-        .readFileSync(path.join(MODELS_ROOT, 'wall_lantern.ashfox'), 'utf8')
-        .replace('model wall_lantern', 'model village_bench'),
+      source: propSource('wall_lantern').replace('model wall_lantern', 'model village_bench'),
     },
     ...worlds,
   ];
@@ -414,7 +413,7 @@ const assertFootprintFit = (name: WorldPropAsset, bundle: ModelPropBundle): void
 };
 
 assert.equal(new Set(MEDIEVAL_PROPS).size, 39, 'Phase 4 pack must list 39 distinct props');
-const medieval = compileShowcaseModelProducts(MEDIEVAL_PROPS);
+const medieval = compileTestModels(MEDIEVAL_PROPS);
 for (const name of MEDIEVAL_PROPS) {
   const product = medieval.get(name)!;
   const audit = evaluateAssetQuality({
@@ -453,11 +452,11 @@ const fixtureWorldPropIds = (): ReadonlySet<WorldPropAsset> => {
   return ids;
 };
 
-// 6. Coverage: the native showcase catalog provides every prop, including all fixture references.
+// 6. Coverage: the native fixture catalog provides every prop, including all fixture references.
 const catalogAssets = Object.keys(WORLD_PROP_CATALOG) as WorldPropAsset[];
-const everyProp = compileShowcaseModels(catalogAssets);
+const everyProp = compileFixtureModels(catalogAssets);
 const uncovered = [...fixtureWorldPropIds()].filter((id) => !everyProp.has(id)).sort();
-assert.deepEqual(uncovered, [], 'All fixture prop IDs must have compiled showcase models');
+assert.deepEqual(uncovered, [], 'All fixture prop IDs must have compiled fixture models');
 for (const name of catalogAssets) {
   const bundle = compileModelToPropBundle(everyProp.get(name)!);
   assertValidPropGeometry(`${name}.coverage`, bundle.solid);

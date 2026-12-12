@@ -148,7 +148,7 @@ const main = async () => {
   assert.doesNotMatch(read('docs/guides/install.md'), /sigee-min/);
   assert.match(read('docs/guides/install.md'), /ashfox --version/);
   assert.match(read('docs/guides/install.md'), /ashfox init assets/);
-  assert.match(read('docs/guides/install.md'), /assets\/assets\/sprites\/sword\.ashfox/);
+  assert.match(read('docs/guides/install.md'), /assets\/assets\/sprites\/wayfinder_dial\.ashfox/);
   assert.doesNotMatch(
     read('docs/guides/install.md'),
     /ashfox capabilities|Download and extract|published 1.0.0/,

@@ -189,9 +189,9 @@ try {
   verifyCachedDepthLimit(path.join(temp, 'depth'));
   verifyDiamondSnapshots(path.join(temp, 'diamond'));
   for (const [folder, file, kind] of [
-    ['showcase/assets', 'sprites/iron_sword.ashfox', 'sprite'],
-    ['showcase/assets', 'models/wall_lantern.ashfox', 'model'],
-    ['showcase/assets', 'sounds/claw_hit.ashfox', 'sound'],
+    ['showcase/assets', 'sprites/seed_pouch.ashfox', 'sprite'],
+    ['showcase/assets', 'models/tideline_heron.ashfox', 'model'],
+    ['showcase/assets', 'sounds/leaf_steps.ashfox', 'sound'],
   ]) {
     const baseDir = path.join(temp, kind, folder.endsWith('/assets') ? 'assets' : '');
     fs.cpSync(path.join(root, folder), baseDir, { recursive: true });
@@ -210,22 +210,34 @@ try {
     assert.equal(run('check', path.join(baseDir, 'dist', id, 'build')).ok, true);
     assert.equal(fs.existsSync(path.join(temp, kind, '.ashfoxworkspace')), false);
   }
-  const sword = path.join(temp, 'sprite/assets/sprites/iron_sword.ashfox');
-  const original = fs.readFileSync(sword, 'utf8');
+  const pouch = path.join(temp, 'sprite/assets/sprites/seed_pouch.ashfox');
+  const original = fs.readFileSync(pouch, 'utf8');
   const pointer = fs.readFileSync(
-    path.join(temp, 'sprite/assets/dist/iron_sword/build/current.json'),
+    path.join(temp, 'sprite/assets/dist/seed_pouch/build/current.json'),
   );
-  fs.writeFileSync(sword, original.replace('"std/sprite/item/weapon"', '"../../outside.ashfox"'));
-  assert.equal(run('build', sword).ok, false);
+  fs.writeFileSync(
+    pouch,
+    original.replace(
+      'sprite seed_pouch {',
+      'sprite seed_pouch { import "../../outside.ashfox" as outside;',
+    ),
+  );
+  assert.equal(run('build', pouch).ok, false);
   assert.deepEqual(
-    fs.readFileSync(path.join(temp, 'sprite/assets/dist/iron_sword/build/current.json')),
+    fs.readFileSync(path.join(temp, 'sprite/assets/dist/seed_pouch/build/current.json')),
     pointer,
   );
   // A missing relative import is the importer's source error (exit 1), not a host crash.
-  fs.writeFileSync(sword, original.replace('"std/sprite/item/weapon"', '"./missing_blade.ashfox"'));
+  fs.writeFileSync(
+    pouch,
+    original.replace(
+      'sprite seed_pouch {',
+      'sprite seed_pouch { import "./missing_blade.ashfox" as missing;',
+    ),
+  );
   const missing = spawnSync(
     process.execPath,
-    [path.join(__dirname, '../../dist/ashfox.cjs'), 'check', sword, '--json'],
+    [path.join(__dirname, '../../dist/ashfox.cjs'), 'check', pouch, '--json'],
     { encoding: 'utf8', timeout: 120000 },
   );
   assert.equal(missing.status, 1, missing.stdout);
@@ -233,26 +245,26 @@ try {
   assert.equal(missingDiag.code, 'source.import', missing.stdout);
   assert.match(
     missingDiag.message,
-    /sprites\/iron_sword\.ashfox: import "\.\/missing_blade\.ashfox" not found/,
+    /sprites\/seed_pouch\.ashfox: import "\.\/missing_blade\.ashfox" not found/,
   );
   assert.equal(missingDiag.message.includes(temp), false, 'host paths must not leak');
-  fs.writeFileSync(sword, '\uFEFF' + original);
-  assert.equal(run('check', sword).ok, false, 'BOM must not be silently removed by the host');
-  fs.writeFileSync(sword, original);
-  assert.equal(run('check', path.join(temp, 'sprite/assets/module/fox/fox_fur.ashfox')).ok, false);
+  fs.writeFileSync(pouch, '\uFEFF' + original);
+  assert.equal(run('check', pouch).ok, false, 'BOM must not be silently removed by the host');
+  fs.writeFileSync(pouch, original);
+  assert.equal(run('check', path.join(temp, 'sprite/assets/module/quay/quay.ashfox')).ok, false);
   // One canonical newline form: a CRLF checkout builds the same bytes as an LF checkout.
-  const lfHash = run('build', sword).result.bundleHash;
-  fs.writeFileSync(sword, original.replace(/\n/g, '\r\n'));
-  const crlf = run('build', sword);
+  const lfHash = run('build', pouch).result.bundleHash;
+  fs.writeFileSync(pouch, original.replace(/\n/g, '\r\n'));
+  const crlf = run('build', pouch);
   assert.equal(crlf.ok, true, JSON.stringify(crlf));
   assert.equal(crlf.result.bundleHash, lfHash, 'CRLF and LF sources must hash identically');
-  fs.writeFileSync(sword, original);
+  fs.writeFileSync(pouch, original);
   // Relative imports resolve by exact name on every OS, not by the host's case folding.
   const gateDir = path.join(temp, 'gate/assets');
   fs.cpSync(path.join(root, 'showcase/assets'), gateDir, { recursive: true });
-  const gate = path.join(gateDir, 'structures/dungeon_gate.ashfox');
+  const gate = path.join(gateDir, 'structures/kiln_hall.ashfox');
   const gateSource = fs.readFileSync(gate, 'utf8');
-  fs.writeFileSync(gate, gateSource.replace('../models/wall_lantern', '../models/Wall_Lantern'));
+  fs.writeFileSync(gate, gateSource.replace('../module/quay/quay', '../module/quay/Quay'));
   const mismatched = run('check', gate);
   assert.equal(mismatched.ok, false, 'case-mismatched import must be rejected');
   assert.match(JSON.stringify(mismatched), /source\.import/);
@@ -260,7 +272,7 @@ try {
   assert.equal(run('check', gate).ok, true);
   fs.writeFileSync(path.join(temp, '.ashfoxworkspace'), '{}');
   assert.equal(
-    run('check', sword).ok,
+    run('check', pouch).ok,
     false,
     'invalid ancestor policy must not silently fall back',
   );

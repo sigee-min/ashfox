@@ -10,7 +10,7 @@ import { BuildFailure } from '../../../asset-build/src/bundle/contract';
 import { evaluateGlbBudget } from '../../../asset-build/src/bundle/delivery/contract';
 
 // A GLB over the prop budget (many draw calls) and one inside it.
-const heavy = emitVfxGlb(compileVfxRecipe(compileShowcaseVfxRecipesCached().flame_cleave));
+const heavy = emitVfxGlb(compileVfxRecipe(compileShowcaseVfxRecipesCached().aurora_pulse));
 for (const [profile, expected] of [
   ['creature', 'creature'],
   ['prop', 'prop'],

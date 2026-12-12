@@ -26,10 +26,11 @@ import {
   HAMLET_WORLD_PATH,
   hamletFiles,
 } from '../support/hamlet';
-import { loadShowcasePropWorkspace } from '../support/propbundle';
-import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
+import { testPropWorkspace } from '../support/propbundle';
+import { compileDirectoryWorkspace } from '../support/camera';
+import { hamletActor } from '../support/hamlet';
 
-// Showcase townsfolk archetypes bake deterministic 15 fps crowd BATs with the canonical
+// Fixture townsfolk archetypes bake deterministic 15 fps crowd BATs with the canonical
 // idle/walk/sit/work clip set the world NPC renderer drives.
 
 const NPC_ARCHETYPES = [
@@ -45,10 +46,14 @@ const NPC_ARCHETYPES = [
 const CANONICAL_CLIPS = ['idle', 'walk', 'sit', 'work'] as const;
 const MAX_BAT_BYTES = 48 * 1024;
 
-const compiled = sliceShowcaseWorkspaceCached({ models: NPC_ARCHETYPES });
 for (const name of NPC_ARCHETYPES) {
-  const product = compiled.products.find((p) => p.entry.entryName === name);
-  assert.ok(product, `missing showcase product ${name}`);
+  const crowd = hamletActor(name);
+  const compiled = compileDirectoryWorkspace(crowd.cfg, crowd.files, loadBundledStdLibrary());
+  assert.ok(compiled.ok, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
+  const product: (typeof compiled.products)[number] | undefined = compiled.products.find(
+    (p) => p.entry.entryName === name,
+  );
+  assert.ok(product, `missing fixture product ${name}`);
   assert.equal(product.kind, 'model');
   const opened = openAssetProject({
     workspace: product.workspace,
@@ -223,10 +228,13 @@ const testResolvedModelBucket = (): void => {
 };
 
 const prepareParallelWorldBuild = () => {
-  const props = loadShowcasePropWorkspace();
+  const props = testPropWorkspace();
   const propModels = props.packages.find((pkg) => pkg.name === 'models');
   assert.ok(propModels);
-  const files = [...hamletFiles(), ...props.files];
+  const files = [
+    ...hamletFiles().filter((f) => !props.files.some((p) => p.path === f.path)),
+    ...props.files,
+  ];
   const secondPath = 'assets/worlds/hamlet_two.ashfox';
   const world = files.find((f) => f.path === HAMLET_WORLD_PATH)!;
   const second = {
@@ -252,7 +260,6 @@ const prepareParallelWorldBuild = () => {
         manifest: {
           ...pkg.manifest,
           modules: [...pkg.manifest.modules, ...propModels.manifest.modules],
-          dependencies: [...pkg.manifest.dependencies, ...propModels.manifest.dependencies],
         },
       };
     }
@@ -261,7 +268,7 @@ const prepareParallelWorldBuild = () => {
   // The prop sources stay as modules so the two world jobs occupy distinct workers.
   const sliced = sliceWorkspace({
     config: HAMLET_WORKSPACE,
-    packagesOverride: [...packages, ...props.packages.filter((pkg) => pkg !== propModels)],
+    packagesOverride: packages,
     keepEntryPaths: new Set([HAMLET_WORLD_PATH, secondPath]),
     keepModulePaths: new Set(files.map((f) => f.path)),
     includeUndeclaredDeps: true,
@@ -346,10 +353,15 @@ const testStandaloneModelBucket = async (): Promise<void> => {
       const logical =
         file.path === 'assets/module/kit/motion.ashfox'
           ? 'assets/models/npc/motion.ashfox'
-          : file.path;
+          : file.path.replace('assets/module/markers/', 'assets/models/livestock/');
       const absolute = path.join(root, logical);
       fs.mkdirSync(path.dirname(absolute), { recursive: true });
-      fs.writeFileSync(absolute, file.source.replace('"kit/motion"', '"./motion.ashfox"'));
+      fs.writeFileSync(
+        absolute,
+        file.source
+          .replace('"kit/motion"', '"./motion.ashfox"')
+          .replace(/"markers\/(marker|finish)"/g, '"./$1.ashfox"'),
+      );
     }
     const snapshot = readStandalone(path.join(root, HAMLET_WORLD_PATH), (file) =>
       fs.readFileSync(file, 'utf8'),

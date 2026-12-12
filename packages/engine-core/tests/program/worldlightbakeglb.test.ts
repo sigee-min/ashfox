@@ -1,3 +1,4 @@
+import { showcaseEntryNames } from '../support/showcasecache';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { cornerPacking, createCornerPacking } from '../../src/lighting/cornerPacking';
@@ -168,11 +169,11 @@ const testShowcasePartition = (): void => {
         .glbBytes;
     compareChunkStreams(build(false), build(true));
   };
-  compare(compileShowcaseWorld('metro_crossing'), 2, 3);
-  const basin = compileShowcaseWorld('thornhold_basin');
-  compare(basin, 2, 2);
-  const hf = basin.heightfield;
-  compare(basin, worldChunkIndex(hf, -34), worldChunkIndex(hf, -25.5)); // Plaza camera
+  for (const id of showcaseEntryNames('worlds').slice(0, 2))
+    compare(compileShowcaseWorld(id), 1, 1);
+  const harbor = compileShowcaseWorld('lantern_harbor');
+  const hf = harbor.heightfield;
+  compare(harbor, worldChunkIndex(hf, -21), worldChunkIndex(hf, -30)); // Illuminated quay
 };
 
 /** A legal 8m-chunk world, flattened to isolate light travel from terrain relief. */

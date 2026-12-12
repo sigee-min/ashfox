@@ -3,12 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { starterFiles } = require('./starter');
 const projectFiles = (root) => {
-  const files = {};
-  const standaloneExtras = new Set(['assets/models/treasure_chest.ashfox']);
-  for (const [name, source] of Object.entries(starterFiles(root))) {
-    if (standaloneExtras.has(name)) continue;
-    files[name] = source;
-  }
+  const files = starterFiles(root);
   for (const name of [
     '.ashfoxworkspace.mjs',
     'assets.mjs',

@@ -8,7 +8,7 @@ import { readWorldManifest } from '@ashfox/engine-core';
 const PRESET_PATH = 'library/std/core/ambience/presets.ashfox';
 const WIND_PATH = 'library/std/sound/ambient/wind.ashfox';
 const WORLD_PATH = 'assets/worlds/gusts.ashfox';
-const SPRITE_PATH = 'assets/sprites/ui_inventory_panel.ashfox';
+const SPRITE_PATH = 'assets/sprites/stitched_panel.ashfox';
 const PACK_ROOT = 'assets/world_pack/game-assets/';
 const OVERRIDE_ID = 'ambience/gusts/deep_gust';
 
@@ -18,7 +18,7 @@ const workspace = (collision: boolean) => ({
   name: 'world_ambience_pack',
   packages: [
     { kind: 'worlds', entry: 'gusts' },
-    { kind: 'sprites', entry: 'ui_inventory_panel' },
+    { kind: 'sprites', entry: 'stitched_panel' },
   ].map(({ kind, entry }) => ({
     name: kind,
     root: `assets/${kind}`,
@@ -42,7 +42,7 @@ const workspace = (collision: boolean) => ({
     },
     {
       name: 'sprite',
-      entry: { packageName: 'sprites', entryName: 'ui_inventory_panel' },
+      entry: { packageName: 'sprites', entryName: 'stitched_panel' },
       format: 'png',
       directory: 'dist/sprite',
     },

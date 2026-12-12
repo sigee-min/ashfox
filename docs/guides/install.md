@@ -43,11 +43,11 @@ Create the bundled starter offline and build your first item:
 
 ```sh
 npx --no-install ashfox init assets
-npx --no-install ashfox build assets/assets/sprites/sword.ashfox --json
+npx --no-install ashfox build assets/assets/sprites/wayfinder_dial.ashfox --json
 ```
 <!-- ashfox:start-end -->
 
-Find `sword.png` (`iron_sword.png`) in the built export directory printed by
+Find `items_wayfinder_dial.png` in the built export directory printed by
 `build`. Edit the `.ashfox` source with your coding agent, then rebuild.
 
 Commit `package.json` and `package-lock.json` with your project. The guides use

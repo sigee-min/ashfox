@@ -122,7 +122,7 @@ try {
     assert.deepEqual(bone.scale.toArray(), [2, 2, 2]);
   }
 
-  // 2. Motion controller clip switching (red_fox tail_wag -> quad_idle / quad_trot)
+  // 2. Motion controller clip switching (climbing_gecko tail_wag -> quad_idle / quad_trot)
   {
     const makeFoxScene = () => {
       const root = new THREE.Group();

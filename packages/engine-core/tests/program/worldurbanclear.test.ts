@@ -27,7 +27,7 @@ import {
   resolvePropBundle,
 } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
-import { loadShowcasePropModelsCached } from '../support/propbundle';
+import { testPropModels } from '../support/propbundle';
 
 const SIZE = 64;
 const CELL_SIZE = 0.5;
@@ -310,7 +310,7 @@ const run = (): void => {
   }
 
   // 6. Hard-cut check: utility_pole mesh has zero fixed 3m wire stubs (Z extent <= 0.35m).
-  const propModels = loadShowcasePropModelsCached();
+  const propModels = testPropModels();
   {
     const poleBundle = resolvePropBundle('utility_pole', propModels);
     assert.ok(poleBundle.solid.indices.length > 0);

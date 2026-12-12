@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { elaborateModelVariants } from '@ashfox/engine-core';
-import { loadShowcasePropWorkspace } from '../../../../../packages/engine-core/tests/support/propbundle';
 import { runJson } from './clispawn';
 
 // Slices of the showcase workspace, derived from its manifest, so CLI tests that run
@@ -153,8 +152,9 @@ export const materializeShowcaseSlice = (
   seeds: readonly EntryKey[],
   seedsOnly = false,
   sourceOverrides?: Readonly<Record<string, string>>,
+  sourceRoot = SHOWCASE,
 ): string => {
-  fs.cpSync(SHOWCASE, destDir, {
+  fs.cpSync(sourceRoot, destDir, {
     recursive: true,
     filter: (p) => !p.split(path.sep).some((part) => part === 'dist' || part === '.ashfox-cache'),
   });
@@ -168,11 +168,6 @@ export const materializeShowcaseSlice = (
     pkg.manifest.entries.filter((e) => seeds.includes(entryKey(pkg, e))).map((e) => fileOf(pkg, e)),
   );
   assert.equal(pending.length, seeds.length, `unknown showcase seed in ${seeds.join(', ')}`);
-  if (pending.some((f) => /^world\s/m.test(fs.readFileSync(f, 'utf8')))) {
-    for (const entry of loadShowcasePropWorkspace().entries) {
-      pending.push(path.join(destDir, entry.path));
-    }
-  }
   const kept = new Set<string>();
   while (pending.length > 0) {
     const file = pending.pop()!;

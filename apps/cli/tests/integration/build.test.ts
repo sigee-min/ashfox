@@ -1,4 +1,4 @@
-'use strict';
+import { BEDROCK_ACTOR_SOURCE } from './support/actor';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,8 +17,7 @@ import { compileDirectoryWorkspace } from '../../../../packages/engine-core/test
 import { deliverProductTarget } from '../../../../packages/asset-build/src/bundle/delivery/registry';
 import { resolveStdLibraryFiles } from '../../../../packages/asset-build/src/node/stdlib';
 import { executeWorkerTask } from '../../../../packages/asset-build/src/node/workerTask';
-// Subject: the parallel asset-build pool and its cancellation. CLI test workers default to
-// ASHFOX_JOBS=1, so this file sets the parallel job count explicitly.
+// Override the test runner's single worker to exercise pool cancellation.
 const parallelJobs = String(os.availableParallelism());
 process.env.ASHFOX_JOBS = parallelJobs;
 const root = path.resolve(__dirname, '../../../..');
@@ -29,16 +28,16 @@ fs.mkdirSync(path.join(project, 'assets/models'), { recursive: true });
 fs.mkdirSync(path.join(project, 'assets/sprites'), { recursive: true });
 fs.mkdirSync(path.join(project, 'assets/sounds'), { recursive: true });
 fs.copyFileSync(
-  path.join(root, 'showcase/assets/models/wall_lantern.ashfox'),
-  path.join(project, 'assets/models/wall_lantern.ashfox'),
+  path.join(root, 'showcase/assets/models/tideline_heron.ashfox'),
+  path.join(project, 'assets/models/tideline_heron.ashfox'),
 );
 fs.copyFileSync(
-  path.join(root, 'showcase/assets/sprites/iron_sword.ashfox'),
-  path.join(project, 'assets/sprites/iron_sword.ashfox'),
+  path.join(root, 'showcase/assets/sprites/seed_pouch.ashfox'),
+  path.join(project, 'assets/sprites/seed_pouch.ashfox'),
 );
 fs.copyFileSync(
-  path.join(root, 'showcase/assets/sounds/claw_hit.ashfox'),
-  path.join(project, 'assets/sounds/claw_hit.ashfox'),
+  path.join(root, 'showcase/assets/sounds/leaf_steps.ashfox'),
+  path.join(project, 'assets/sounds/leaf_steps.ashfox'),
 );
 const config = path.join(project, '.ashfoxworkspace');
 fs.writeFileSync(
@@ -55,7 +54,7 @@ fs.writeFileSync(
           manifest: {
             format: 'ashfox-package',
             version: 1,
-            entries: [{ name: 'wall_lantern', path: 'wall_lantern.ashfox' }],
+            entries: [{ name: 'tideline_heron', path: 'tideline_heron.ashfox' }],
             modules: [],
             dependencies: [],
           },
@@ -66,7 +65,7 @@ fs.writeFileSync(
           manifest: {
             format: 'ashfox-package',
             version: 1,
-            entries: [{ name: 'iron_sword', path: 'iron_sword.ashfox' }],
+            entries: [{ name: 'seed_pouch', path: 'seed_pouch.ashfox' }],
             modules: [],
             dependencies: [],
           },
@@ -77,7 +76,7 @@ fs.writeFileSync(
           manifest: {
             format: 'ashfox-package',
             version: 1,
-            entries: [{ name: 'claw_hit', path: 'claw_hit.ashfox' }],
+            entries: [{ name: 'leaf_steps', path: 'leaf_steps.ashfox' }],
             modules: [],
             dependencies: [],
           },
@@ -88,20 +87,20 @@ fs.writeFileSync(
       build: { directory: 'dist/build' },
       exports: [
         {
-          name: 'wall_lantern',
-          entry: { packageName: 'models', entryName: 'wall_lantern' },
+          name: 'tideline_heron',
+          entry: { packageName: 'models', entryName: 'tideline_heron' },
           format: 'glb',
           directory: 'dist/models',
         },
         {
-          name: 'iron_sword',
-          entry: { packageName: 'sprites', entryName: 'iron_sword' },
+          name: 'seed_pouch',
+          entry: { packageName: 'sprites', entryName: 'seed_pouch' },
           format: 'png',
           directory: 'dist/sprites',
         },
         {
-          name: 'claw_hit',
-          entry: { packageName: 'sounds', entryName: 'claw_hit' },
+          name: 'leaf_steps',
+          entry: { packageName: 'sounds', entryName: 'leaf_steps' },
           format: 'wav',
           directory: 'dist/sounds',
         },
@@ -190,7 +189,7 @@ const assertArtifactBytes = (
   );
 };
 const assertSealedModelBoundary = async (source: string): Promise<void> => {
-  const fixture = modelFixture('wall_lantern', source);
+  const fixture = modelFixture('tideline_heron', source);
   const compiled = compileDirectoryWorkspace(fixture.configuration, fixture.files);
   assert.ok(compiled.ok, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
   const product = compiled.products[0]!;
@@ -280,9 +279,9 @@ const assertColdWorkerLowering = async (source: string): Promise<void> => {
       /}$/,
       '  variant intact { state = intact; }\n  variant damaged { state = damaged; }\n}',
     );
-  const variants = elaborateModelVariants(variantSource, 'assets/models/farm_crate.ashfox');
+  const variants = elaborateModelVariants(variantSource, 'assets/models/bedrock_actor.ashfox');
   assert.equal(variants.length, 2);
-  const directory = modelFixture('farm_crate', variantSource);
+  const directory = modelFixture('bedrock_actor', variantSource);
   const matrix = compileDirectoryWorkspace(directory.configuration, directory.files);
   assert.ok(matrix.ok, matrix.ok ? '' : JSON.stringify(matrix.diagnostics));
   assert.equal(matrix.products.length, 2);
@@ -339,13 +338,11 @@ const assertColdWorkerLowering = async (source: string): Promise<void> => {
 };
 const main = async () => {
   const modelSource = fs.readFileSync(
-    path.join(project, 'assets/models/wall_lantern.ashfox'),
+    path.join(project, 'assets/models/tideline_heron.ashfox'),
     'utf8',
   );
   await assertSealedModelBoundary(modelSource);
-  await assertColdWorkerLowering(
-    fs.readFileSync(path.join(root, 'showcase/assets/models/farm_crate.ashfox'), 'utf8'),
-  );
+  await assertColdWorkerLowering(BEDROCK_ACTOR_SOURCE);
   const checked = success(run('check'));
   assert.deepEqual(checked.products.map((p: { kind: string }) => p.kind).sort(), [
     'model',
@@ -379,8 +376,8 @@ const main = async () => {
   assert.equal(report.issues.numErrors, 0, JSON.stringify(report.issues));
   const png = allFiles.find((f: { path: string }) => f.path.endsWith('.png'));
   const pngBytes = fs.readFileSync(path.join(first.bundlePath, png.path));
-  assert.equal(pngBytes.readUInt32BE(16), 128);
-  assert.equal(pngBytes.readUInt32BE(20), 128);
+  assert.equal(pngBytes.readUInt32BE(16), 64);
+  assert.equal(pngBytes.readUInt32BE(20), 64);
   const waves = allFiles.filter((f: { path: string }) => f.path.endsWith('.wav'));
   assert.equal(waves.length, 2);
   for (const wave of waves) {
@@ -388,7 +385,7 @@ const main = async () => {
     assert.equal(bytes.toString('ascii', 0, 4), 'RIFF');
     assert.equal(bytes.readUInt16LE(22), 2);
     assert.equal(bytes.readUInt32LE(24), 48000);
-    assert.equal(bytes.readUInt32LE(40), Math.floor(0.58 * 48000 + 0.5) * 4);
+    assert.equal(bytes.readUInt32LE(40), Math.floor(1.2 * 48000 + 0.5) * 4);
     let peak = 0;
     for (let i = 44; i < bytes.length; i += 2)
       peak = Math.max(peak, Math.abs(bytes.readInt16LE(i)));
@@ -396,9 +393,12 @@ const main = async () => {
   }
   assert.notEqual(waves[0].sha256, waves[1].sha256);
   for (const item of first.exports) assert.ok(fs.statSync(item.directory).isDirectory());
-  const soundPath = path.join(project, 'assets/sounds/claw_hit.ashfox'),
+  const soundPath = path.join(project, 'assets/sounds/leaf_steps.ashfox'),
     original = fs.readFileSync(soundPath, 'utf8');
-  fs.writeFileSync(soundPath, original.replace('seed = 42;', 'sample_rate = 44100hz; seed = 42;'));
+  fs.writeFileSync(
+    soundPath,
+    original.replace('seed = 361;', 'sample_rate = 44100hz; seed = 361;'),
+  );
   assert.equal(run('build').code, 1);
   assert.deepEqual(fs.readFileSync(current), pointer);
   fs.writeFileSync(soundPath, original);

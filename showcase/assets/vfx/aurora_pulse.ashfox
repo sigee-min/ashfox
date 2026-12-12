@@ -1,0 +1,38 @@
+ashfox 1
+vfx aurora_pulse {
+  duration = 1.8s; fps = 24; loop = once;
+  palette { core = #bafffd; mid = #30c485; edge = #7744cc; smoke = #302976; }
+  preview peak { time = 0.87s; background = dark; azimuth = 26; elevation = 27; width = 512; height = 512; }
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+
+  element veil : ribbon {
+    at = 0s..1.43s; blend = additive; color = edge;
+    points = [(-13u, 6u, 1u), (-7u, 11u, 4u), (0u, 7u, 0u), (8u, 12u, -3u), (14u, 8u, 3u)];
+    width_start = 4u; width_end = 1u; profile = crossed; scale = 0.45 -> 1 -> 1.14;
+    alpha = 0 -> 0.88 ease_out -> 0 ease_in;
+  }
+
+  element silk : ribbon {
+    at = 0.17s..1.62s; blend = additive; color = mid;
+    points = [(-13u, 3u, 1u), (-7u, 8u, 4u), (0u, 4u, 0u), (8u, 9u, -3u), (14u, 5u, 3u)];
+    width_start = 4u; width_end = 1u; profile = crossed; scale = 0.45 -> 1 -> 1.14;
+    alpha = 0 -> 0.88 ease_out -> 0 ease_in;
+  }
+
+  element hem : ribbon {
+    at = 0.32s..1.78s; blend = additive; color = core;
+    points = [(-13u, 1u, 1u), (-7u, 6u, 4u), (0u, 2u, 0u), (8u, 7u, -3u), (14u, 3u, 3u)];
+    width_start = 4u; width_end = 1u; profile = crossed; scale = 0.45 -> 1 -> 1.14;
+    alpha = 0 -> 0.88 ease_out -> 0 ease_in;
+  }
+
+  emitter stars : voxel_burst {
+    at = 0.21s..0.8s; count = 15; seed = 681;
+    shape = box(20u, 4u, 3u); particle = cross_card; blend = additive;
+    speed = 2u..8u; life = 0.51s..0.95s;
+    gravity = 5u; drag = 0.9;
+    turbulence = curl(1.1, 3u);
+    size_over_life = 0.2u -> 0.8u -> 0u;
+    color_over_life = core -> mid -> edge;
+  }
+}

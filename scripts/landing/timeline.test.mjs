@@ -197,7 +197,7 @@ const testStudioOneClickRestart = async (clock, metrics) => {
     scrubInput: makeHudButton(),
     vfxReplayBtn: makeHudButton(),
   };
-  const entry = { domain: 'vfx', outputHref: ONE_SHOT_URL, meta: { clips: ['flame_cleave'] } };
+  const entry = { domain: 'vfx', outputHref: ONE_SHOT_URL, meta: { clips: ['spore_bloom'] } };
   const hud = createHudState();
   const syncHud = (state) =>
     syncHudControls(els, hud, { copy: {}, getActiveEntry: () => entry }, state);
@@ -261,7 +261,7 @@ const clock = installFakeClock(1000);
 try {
   await testViewerStartupFailures(tempDir);
   const glbByUrl = new Map([
-    [ONE_SHOT_URL, makeTimedGlb('flame_cleave', 0.125, 'hold_on_last_frame')],
+    [ONE_SHOT_URL, makeTimedGlb('spore_bloom', 0.125, 'hold_on_last_frame')],
     [LOOP_URL, makeTimedGlb('idle', 0.25, 'loop')],
   ]);
   globalThis.fetch = async (url) => {

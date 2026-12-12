@@ -1,3 +1,4 @@
+import { compileCradle } from '../support/cradle';
 import assert from 'node:assert/strict';
 import { openAssetProject, type ProjectDocument, type SceneNode } from '../../src';
 import { adaptProjectForExport } from '../../src/export/adapter';
@@ -11,13 +12,8 @@ import {
 import { computeModelBoundsAndPartSizes } from '../../src/export/targets/gltf/lod/modelLodShell';
 import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 
-// Only the two models under test compile, through the shared sliced showcase cache.
-const LOD_MODELS = ['red_fox', 'griffin_boss'];
-
-const loadShowcaseModel = (entryName: string): ProjectDocument => {
-  const compiled = sliceShowcaseWorkspaceCached({ models: LOD_MODELS });
-  const prod = compiled.products.find((p) => p.kind === 'model' && p.entry.entryName === entryName);
-  assert.ok(prod && prod.kind === 'model');
+const loadModel = (prod: ReturnType<typeof compileCradle>): ProjectDocument => {
+  const entryName = prod.entry.entryName;
   const opened = openAssetProject({
     workspace: prod.workspace,
     entry: prod.entry,
@@ -150,8 +146,10 @@ const testLod2OcclusionUsesRetainedParts = (doc: ProjectDocument): void => {
   assert.deepEqual(lod2.positions, bare.positions);
 };
 
-const fox = loadShowcaseModel('red_fox');
-testFlattenKeepsWorldTransform(fox);
-testLod2OcclusionUsesRetainedParts(fox);
-testPlanesSurviveLod(loadShowcaseModel('griffin_boss'));
+const gecko = sliceShowcaseWorkspaceCached({ models: ['climbing_gecko'] }).products[0];
+assert.ok(gecko?.kind === 'model');
+const doc = loadModel(gecko);
+testFlattenKeepsWorldTransform(doc);
+testLod2OcclusionUsesRetainedParts(doc);
+testPlanesSurviveLod(loadModel(compileCradle()));
 console.log('ashfox model lod part tests ok');

@@ -1,22 +1,22 @@
+import { district } from '../support/district';
 import assert from 'node:assert/strict';
 
 import { voxelAt } from '../../src/compiler/structure/gridQuery';
 import { structureFrameOffset } from '../../src/compiler/structure/meta/frame';
 import { placementLocalOffset } from '../../src/compiler/world/footprint';
 import { missingDoorSteps } from '../../src/compiler/world/village/facade';
-import { compileShowcaseWorld } from '../support/showworld';
 
-const world = compileShowcaseWorld('thornhold_basin');
-const thornhold = world.settlements.find((s) => s.name === 'thornhold')!;
-const village = thornhold.village!;
+const world = district('crossroads');
+const millbank = world.settlements.find((s) => s.name === 'millbank')!;
+const village = millbank.village!;
 const ofKind = (kind: string) => village.props.filter((p) => p.kind === kind);
-const placementOf = (alias: string) => thornhold.placements.find((p) => p.alias === alias)!;
+const placementOf = (alias: string) => millbank.placements.find((p) => p.alias === alias)!;
 const refOf = (structure: string) => world.structures![structure]!;
 
 const testTradeSignsHangFromRealWalls = (): void => {
   const trades = { inn: 'sign_tavern', forge: 'sign_forge', shop: 'sign_shop' } as const;
   for (const [role, asset] of Object.entries(trades)) {
-    const building = thornhold.placements.find((p) => p.role === role)!;
+    const building = millbank.placements.find((p) => p.role === role)!;
     const sign = village.props.find((p) => p.id === `shop_sign_${building.alias}`);
     assert.equal(sign?.asset, asset, `${role} shows its trade`);
     assert.equal(sign!.facingDeg, building.facingDeg, `${role} sign faces the street`);
@@ -34,9 +34,9 @@ const testRaisedDoorsHaveSteps = (): void => {
     (b) => b.kind === 'staircase' && b.shape === 'stair',
   );
   let raised = 0;
-  for (const p of thornhold.placements) {
+  for (const p of millbank.placements) {
     const cells = missingDoorSteps(refOf(p.structure));
-    const steps = treads.filter((b) => b.ownerId === `thornhold.${p.alias}`);
+    const steps = treads.filter((b) => b.ownerId === `millbank.${p.alias}`);
     assert.equal(steps.length, cells.length, `${p.alias} climbs to every raised sill`);
     for (const b of steps) {
       assert.equal(b.y, p.padElevation, `${p.alias} step stands on its pad`);
@@ -58,9 +58,9 @@ const testSquareIsFurnished = (): void => {
   const tree = village.props.find((p) => p.id === 'tree_plaza')!;
   assert.ok(['orchard_tree', 'blossom_maple'].includes(tree.asset), 'an old tree shades the green');
   for (const kind of ['herb_pots', 'laundry', 'wheelbarrow', 'hitching_rail', 'bush', 'hedge']) {
-    assert.ok(ofKind(kind).length > 0, `thornhold has ${kind}`);
+    assert.ok(ofKind(kind).length > 0, `millbank has ${kind}`);
   }
-  const inn = placementOf('hold_inn');
+  const inn = placementOf('lot_lodge');
   const rail = ofKind('hitching_rail').find((p) => p.id.includes(`_${inn.alias}_`));
   assert.ok(rail, 'riders can tie up at the inn');
 };

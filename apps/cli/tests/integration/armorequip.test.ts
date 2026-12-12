@@ -1,3 +1,4 @@
+import { makeArmorPieceSrc } from './support/armorfixture';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -98,37 +99,6 @@ model horse_host {
     track spine.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.5s = (25deg, 0deg, 0deg) smooth; key 1s = (0deg, 0deg, 0deg) smooth; }
   }
   motions = [gallop];
-}`;
-
-const makeArmorPieceSrc = (name: string, rigName: string, slot: string) => `ashfox 1
-model ${name} {
-  import "std/model/armor/slots" as armor_slots;
-  settings { density = 16; forward = north; profile = prop; }
-  skeleton = armor_slots.ArmorPieceSkeleton;
-  surface contract S { chart plate box { coverage = opaque; } material = opaque; }
-  surface steel: S {
-    material = opaque;
-    texture atlas {
-      density = 1; background = bg; background_alpha = 255;
-      palette { bg = #181a1f; base = (#8d96a6, #a7b1c2, #c2ccdd); }
-      chart plate box { fill = base; roughness = 0.45; metallic = 0.85; grain = soft; }
-    }
-  }
-  component Shell {
-    requires rig s: armor_slots.ArmorPieceRig;
-    requires surface k: S;
-    bind bone root to s.root;
-    geometry {
-      bone root { cube shell { origin = (-4u, -1u, -4u); size = (8u, 7u, 8u); surface = k.plate; } }
-    }
-  }
-  use Shell as shell { s = armor_slots.ArmorPieceRig; k = steel; }
-  meta piece : std.ArmorPieceMeta {
-    rig = "${rigName}";
-    slot = "${slot}";
-    clearance_u = 0.5;
-    set_id = "test_set";
-  }
 }`;
 
 interface CompiledModelFixture {

@@ -24,20 +24,21 @@ import {
 import { captureWorldFrames } from './support/worldcapture';
 import { measureFrame, verifyLitStreet } from './support/nightgrade';
 import {
+  streetFile,
   saveWorldCaptureArtifacts,
   testMetroNightCaptures,
   testMetroNpc,
-  testThornholdLifeShadow,
-  testThornholdNpc,
-  testThornholdPlaza,
+  testDistrictLifeShadow,
+  testDistrictNpc,
+  testDistrictPlaza,
 } from './support/worldgates';
 
 const root = path.resolve(__dirname, '../../../..'),
   cli = path.join(__dirname, '../../dist/ashfox.cjs');
-const fox = path.join(root, 'showcase/assets/models/red_fox.ashfox'),
-  berryThicket = path.join(root, 'showcase/assets/models/berry_thicket.ashfox'),
-  sword = path.join(root, 'showcase/assets/sprites/iron_sword.ashfox'),
-  cottage = path.join(root, 'showcase/assets/structures/tavern.ashfox');
+const heron = path.join(root, 'showcase/assets/models/tideline_heron.ashfox'),
+  gecko = path.join(root, 'showcase/assets/models/climbing_gecko.ashfox'),
+  dial = path.join(root, 'showcase/assets/sprites/wayfinder_dial.ashfox'),
+  pavilion = path.join(root, 'showcase/assets/structures/carousel_pavilion.ashfox');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-capture-test-'));
 
 interface RunResult {
@@ -143,46 +144,46 @@ interface WorldTextureView {
   readonly patches: readonly TexturePatch[];
 }
 
-// Thornhold texture-detail views, one capture group each (`world-<view>`).
+// District texture-detail views, one capture group each (`world-<view>`).
 const WORLD_TEXTURE_VIEWS: Readonly<Record<string, WorldTextureView>> = {
   road: {
-    camPos: [-34, 41.8, -25.5],
-    lookAt: [-10, 42.2, -25],
+    camPos: [-13, 32.8, -2],
+    lookAt: [-18, 33, -13],
     stage: 'noon',
     fovDeg: 72,
     patches: [
-      ['cobble road', 520, 600, 110, 40, 0.9],
-      ['stone brick wall', 30, 230, 50, 60, 1.3],
-      ['timber post', 110, 230, 80, 120, 1.0],
+      ['grass', 980, 509, 80, 35, 0.6],
+      ['cobble road', 224, 590, 110, 40, 0.9],
+      ['stone brick wall', 675, 241, 50, 60, 1.3],
+      ['timber door', 532, 311, 54, 94, 1.0],
     ],
   },
   barn: {
-    camPos: [9, 41.8, -72],
-    lookAt: [17, 43, -53],
+    camPos: [-2, 33, -1],
+    lookAt: [5, 35, -14],
     stage: 'noon',
     fovDeg: 72,
     patches: [
-      ['grass', 780, 560, 80, 35, 0.6],
-      ['barn infill', 560, 325, 50, 36, 0.4],
-      ['roof', 665, 130, 50, 60, 1.5],
+      ['side wall', 560, 359, 50, 36, 0.4],
+      ['roof', 521, 175, 50, 60, 1.5],
     ],
   },
   tavern: {
-    camPos: [18.2, 42.65, -24.3],
-    lookAt: [23.9, 41.65, -35],
+    camPos: [3, 33, 2],
+    lookAt: [5, 32, 13],
     stage: 'golden_hour',
     fovDeg: 72,
     patches: [
-      ['tavern pillar', 500, 270, 50, 65, 0.2],
-      ['stair tread', 920, 479, 65, 33, 0.75],
+      ['tavern pillar', 702, 256, 34, 65, 0.2],
+      ['stair tread', 468, 405, 65, 33, 0.75],
     ],
   },
 };
 
-/** Renders one Thornhold view in-process. */
+/** Renders one District view in-process. */
 const testWorldTextures = async (viewName: string): Promise<void> => {
   const { patches, ...view } = WORLD_TEXTURE_VIEWS[viewName]!;
-  const source = path.join(root, 'showcase/assets/worlds/thornhold_basin.ashfox');
+  const source = streetFile('district');
   const [frame] = await captureWorldFrames(
     source,
     () => [
@@ -196,19 +197,20 @@ const testWorldTextures = async (viewName: string): Promise<void> => {
     { atlasAudit: true },
   );
   png(frame!, 1152, 720);
+  saveWorldCaptureArtifacts('district', [viewName], [frame!]);
   verifyTexturePatches(frame!, patches);
 };
 
-const METRO_SOURCE = path.join(root, 'showcase/assets/worlds/metro_crossing.ashfox');
 const METRO_CLI_VIEWS = {
   overview: { width: 512, height: 512 },
   back_alley: { width: 960, height: 600 },
 } as const;
 
 /** Renders the overview and back alley through `ashfox render` concurrently. */
-const testMetroCrossingCliCaptures = async (): Promise<void> => {
+const testTransitCliCaptures = async (): Promise<void> => {
+  const source = streetFile('transit');
   const runView = async (name: keyof typeof METRO_CLI_VIEWS) => {
-    const result = await runAsync(['render', METRO_SOURCE, '--view', name], {
+    const result = await runAsync(['render', source, '--view', name], {
       timeoutMs: 180_000,
     });
     assert.equal(result.status, 0, `${name} CLI render failed: ${result.stderr.toString()}`);
@@ -216,7 +218,7 @@ const testMetroCrossingCliCaptures = async (): Promise<void> => {
     png(result.stdout, METRO_CLI_VIEWS[name].width, METRO_CLI_VIEWS[name].height);
     const metrics = measureFrame(result.stdout);
     if (name === 'back_alley') {
-      saveWorldCaptureArtifacts('metro_crossing', [name], [result.stdout]);
+      saveWorldCaptureArtifacts('transit', [name], [result.stdout]);
       console.log('Metro golden-hour street metrics', metrics);
       verifyLitStreet(metrics, name);
     }
@@ -334,27 +336,27 @@ function checkBoxRender(bytes: Buffer) {
 
 async function testCliRenders() {
   const retiredCases = [
-    ['render', fox, '--camera', 'left'],
-    ['render', fox, '--gif'],
-    ['render', sword, '--scale', '12'],
-    ['render', cottage, '--cutaway', '4'],
+    ['render', heron, '--camera', 'left'],
+    ['render', heron, '--gif'],
+    ['render', dial, '--scale', '12'],
+    ['render', pavilion, '--cutaway', '4'],
     ['render', '--stdin', '--input-format', 'png'],
     ['render', 'fake.png'],
-    ['render', sword, '--view', 'nonexistent'],
+    ['render', dial, '--view', 'nonexistent'],
   ];
 
-  const [smokeResult, berryResult, tavernResult, retiredResults, badClip, noBrowser] =
+  const [smokeResult, geckoResult, pavilionResult, retiredResults, badClip, noBrowser] =
     await Promise.all([
       runAsync(['render', '--input-json', '--view', 'v'], {
         input: boxInputJson('camera = left; width = 160; height = 128; background = checker;'),
       }),
-      runAsync(['render', berryThicket]),
-      runAsync(['render', cottage]),
+      runAsync(['render', gecko]),
+      runAsync(['render', pavilion]),
       Promise.all(retiredCases.map((args) => runAsync(args))),
       runAsync(['render', '--input-json', '--view', 'v'], {
         input: boxInputJson('clip = "nonexistent";'),
       }),
-      runAsync(['render', fox], {
+      runAsync(['render', heron], {
         env: { ...process.env, ASHFOX_CHROME_PATH: '/not/a/browser' },
       }),
     ]);
@@ -363,16 +365,16 @@ async function testCliRenders() {
   assert.equal(smokeResult.stderr.length, 0);
   checkBoxRender(smokeResult.stdout);
 
-  assert.equal(berryResult.status, 0, berryResult.stderr.toString());
+  assert.equal(geckoResult.status, 0, geckoResult.stderr.toString());
   assert.ok(
-    countChromaticPixels(berryResult.stdout, 40) > 1000,
-    'berry_thicket render must display richly colored GLB textures, not white clay',
+    countChromaticPixels(geckoResult.stdout, 40) > 1000,
+    'climbing_gecko render must display richly colored GLB textures, not white clay',
   );
 
-  assert.equal(tavernResult.status, 0, tavernResult.stderr.toString());
+  assert.equal(pavilionResult.status, 0, pavilionResult.stderr.toString());
   assert.ok(
-    countChromaticPixels(tavernResult.stdout, 40) > 2000,
-    'tavern render must display richly colored LOD0 textures without untextured LOD2 shell ghosting',
+    countChromaticPixels(pavilionResult.stdout, 40) > 2000,
+    'carousel_pavilion render must display richly colored LOD0 textures without untextured LOD2 shell ghosting',
   );
 
   retiredResults.forEach((result, idx) => {
@@ -427,11 +429,11 @@ const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
   'world-road': () => testWorldTextures('road'),
   'world-barn': () => testWorldTextures('barn'),
   'world-tavern': () => testWorldTextures('tavern'),
-  'world-atmo-day': () => testThornholdPlaza('day'),
-  'world-atmo-night': () => testThornholdPlaza('night'),
-  'world-life-shadow': testThornholdLifeShadow,
-  'world-npc-closeup': testThornholdNpc,
-  metro: testMetroCrossingCliCaptures,
+  'world-atmo-day': () => testDistrictPlaza('day'),
+  'world-atmo-night': () => testDistrictPlaza('night'),
+  'world-life-shadow': testDistrictLifeShadow,
+  'world-npc-closeup': testDistrictNpc,
+  metro: testTransitCliCaptures,
   'metro-night': testMetroNightCaptures,
   'metro-npc-closeup': testMetroNpc,
 };

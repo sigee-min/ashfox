@@ -11,9 +11,9 @@ import {
   type InstancedWorldProp,
 } from '../../src/export/targets/gltf/world/worldScatter';
 import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
-import { loadShowcasePropModelsCached } from '../support/propbundle';
+import { testPropModels } from '../support/propbundle';
 
-const propModels = loadShowcasePropModelsCached();
+const propModels = testPropModels();
 
 type Box = { readonly min: readonly number[]; readonly max: readonly number[] };
 

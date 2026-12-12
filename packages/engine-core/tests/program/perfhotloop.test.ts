@@ -14,9 +14,10 @@ import {
   type SpriteProduct,
 } from '../../src/index';
 import {
+  showcaseEntryNames,
   compileShowcaseFullBenchOnly,
   sliceShowcaseWorkspaceCached,
-} from '../support/workspacecache';
+} from '../support/showcasecache';
 import { analyzeAnatomy } from '../../src/audit/model/anatomy';
 import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
 import type { AuditObb } from '../../src/audit/model/primObb';
@@ -50,16 +51,9 @@ const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const FULL_BENCH = process.env.ASHFOX_FULL_BENCH === '1';
 
 const HOTLOOP_SLICE_TARGETS = {
-  models: [
-    'griffin_boss',
-    'wall_lantern',
-    'goblin_raider',
-    'knight_paladin',
-    'red_fox',
-    'treasure_chest',
-  ],
-  structures: ['tavern', 'blacksmith', 'dungeon_gate'],
-  sprites: ['iron_sword', 'ruby_potion', 'oak_planks'],
+  models: showcaseEntryNames('models'),
+  structures: ['cliff_archive', 'kiln_hall', 'tidal_observatory'],
+  sprites: ['wayfinder_dial', 'seed_pouch', 'reed_mat'],
 };
 
 const getShowcaseProducts = () =>
@@ -124,7 +118,7 @@ const referenceParseColor = (value: string) => {
 const referenceSha256 = (bytes: Uint8Array): string =>
   `sha256:${crypto.createHash('sha256').update(bytes).digest('hex')}`;
 
-const verifyDigestAndCanonicalJson = (griffin: CompiledModel): string => {
+const verifyDigestAndCanonicalJson = (heron: CompiledModel): string => {
   const samples = [
     '',
     'a',
@@ -166,15 +160,15 @@ const verifyDigestAndCanonicalJson = (griffin: CompiledModel): string => {
   const cycle: { omit: number; self?: object } = { omit: 1 };
   cycle.self = cycle;
   assert.equal(canonicalJsonString(cycle, { omitKeys: new Set(['omit']) }), '{"self":"[cycle]"}');
-  const modelJson = canonicalJsonString(griffin);
-  assert.equal(modelJson, referenceCanonicalJson(griffin));
+  const modelJson = canonicalJsonString(heron);
+  assert.equal(modelJson, referenceCanonicalJson(heron));
   const modelDigest = referenceSha256(Buffer.from(modelJson, 'utf8'));
   assert.equal(sha256Digest(modelJson), modelDigest);
   assert.equal(sha256ByteDigest(Buffer.from(modelJson, 'utf8')), modelDigest);
   return modelJson;
 };
 
-const verifyTexturesAndColors = (griffin: CompiledModel): void => {
+const verifyTexturesAndColors = (heron: CompiledModel): void => {
   for (const hex of ['#000000', '#FFFFFF', '#5a657a', '#ff7b00', '#12AbEf']) {
     assert.deepEqual(parseSurfaceColor(hex), referenceParseColor(hex));
     const oklch = hexToOklch(hex);
@@ -187,7 +181,7 @@ const verifyTexturesAndColors = (griffin: CompiledModel): void => {
   const ramp3 = generateHueShiftedRamp('#7b93a8', 'metal');
   assert.equal(expandRampFive(ramp3).length, 5);
 
-  const firstTex = Object.values(griffin.textures)[0]!;
+  const firstTex = Object.values(heron.textures)[0]!;
   if (firstTex.raster) {
     const uncachedA = rasterizeTextureSpec(firstTex.width, firstTex.height, {
       background: firstTex.raster.background,
@@ -260,19 +254,19 @@ const verifyCreatureAuditAndOcclusion = (models: readonly CompiledModel[]): void
   assert.equal(obbsTouchWithin(obbA, obbC, 0.75), false);
 };
 
-const verifySnapshotLexerAndSprites = (griffin: CompiledModel): void => {
-  const snapped = snapshotExportData(griffin, 'doc', 'snapshot failed');
-  assert.equal(canonicalJsonString(snapped), canonicalJsonString(griffin));
+const verifySnapshotLexerAndSprites = (heron: CompiledModel): void => {
+  const snapped = snapshotExportData(heron, 'doc', 'snapshot failed');
+  assert.equal(canonicalJsonString(snapped), canonicalJsonString(heron));
   assert.equal(Object.isFrozen(snapped), true);
-  assert.notEqual(snapped, griffin);
+  assert.notEqual(snapped, heron);
   const frozen = deepFreeze({ a: [1, { b: 2 }] });
   assert.equal(Object.isFrozen(frozen.a[1]), true);
 
-  const griffinMain = fs.readFileSync(
-    path.join(REPO_ROOT, 'showcase/assets/models/griffin_boss.ashfox'),
+  const heronMain = fs.readFileSync(
+    path.join(REPO_ROOT, 'showcase/assets/models/tideline_heron.ashfox'),
     'utf8',
   );
-  const lexed = lexProgramSource(griffinMain);
+  const lexed = lexProgramSource(heronMain);
   assert.equal(lexed.diagnostics.length, 0);
   assert.equal(lexed.tokens[0]?.value, 'ashfox');
   const badLex = lexProgramSource('ashfox 1\n/* unclosed');
@@ -357,19 +351,19 @@ const verifyStructureAudit = () => {
     assert.deepEqual(rebuiltA.batches, p.structure.bakedMesh.batches);
     assert.deepEqual(rebuiltA.textures, p.structure.bakedMesh.textures);
   }
-  const tavern = structs.find((p) => p.entry.entryName === 'tavern')?.structure;
-  assert.ok(tavern !== undefined);
+  const archive = structs.find((p) => p.entry.entryName === 'cliff_archive')?.structure;
+  assert.ok(archive !== undefined);
   const report = evaluateStructureQuality(
-    tavern.grid,
-    tavern.audit.metrics.prefabUses,
-    tavern.lighting,
-    tavern.bakedMesh,
-    tavern.playableMeta.lights,
+    archive.grid,
+    archive.audit.metrics.prefabUses,
+    archive.lighting,
+    archive.bakedMesh,
+    archive.playableMeta.lights,
   );
-  assert.deepEqual(report, tavern.audit);
+  assert.deepEqual(report, archive.audit);
   assert.equal(report.passed, true);
   assert.ok(report.score >= 85);
-  return tavern;
+  return archive;
 };
 
 const bench = (fn: () => void, fullIterations: number): number => {
@@ -381,23 +375,20 @@ const bench = (fn: () => void, fullIterations: number): number => {
   return Number(((performance.now() - t0) / iterations).toFixed(3));
 };
 
-const runBenchmarks = (
-  griffin: CompiledModel,
-  vc: ReturnType<typeof verifyStructureAudit>,
-): void => {
-  const modelJson = canonicalJsonString(griffin);
+const runBenchmarks = (heron: CompiledModel, vc: ReturnType<typeof verifyStructureAudit>): void => {
+  const modelJson = canonicalJsonString(heron);
   const modelBytes = Buffer.from(modelJson, 'utf8');
-  const griffinSrc = fs.readFileSync(
-    path.join(REPO_ROOT, 'showcase/assets/models/griffin_boss.ashfox'),
+  const heronSrc = fs.readFileSync(
+    path.join(REPO_ROOT, 'showcase/assets/models/tideline_heron.ashfox'),
     'utf8',
   );
-  const lexAfter = bench(() => lexProgramSource(griffinSrc), 20);
-  const canonBefore = bench(() => referenceCanonicalJson(griffin), 10);
-  const canonAfter = bench(() => canonicalJsonString(griffin), 10);
+  const lexAfter = bench(() => lexProgramSource(heronSrc), 20);
+  const canonBefore = bench(() => referenceCanonicalJson(heron), 10);
+  const canonAfter = bench(() => canonicalJsonString(heron), 10);
   const shaAfter = bench(() => sha256ByteDigest(modelBytes), 15);
-  const auditAfter = bench(() => evaluateAssetQuality({ model: griffin }), 15);
-  const griffinDoc = toProjectDoc(griffin);
-  const occAfter = bench(() => findFullyOccludedCubes(griffinDoc), 20);
+  const auditAfter = bench(() => evaluateAssetQuality({ model: heron }), 15);
+  const heronDoc = toProjectDoc(heron);
+  const occAfter = bench(() => findFullyOccludedCubes(heronDoc), 20);
   const meshAfter = bench(() => buildStructureBakedMesh(vc.grid, vc.lighting, {}), 10);
   assert.ok(canonAfter > 0 && canonBefore > 0 && lexAfter > 0 && shaAfter > 0);
   assert.ok(auditAfter > 0 && occAfter >= 0 && meshAfter > 0);
@@ -411,13 +402,13 @@ const main = (): void => {
     (p): p is Extract<typeof p, { kind: 'model' }> => p.kind === 'model',
   );
   const models = creatureProducts.map((p) => p.model);
-  const griffin = creatureProducts.find((p) => p.entry.entryName === 'griffin_boss')!.model;
-  verifyDigestAndCanonicalJson(griffin);
-  verifyTexturesAndColors(griffin);
+  const heron = creatureProducts.find((p) => p.entry.entryName === 'tideline_heron')!.model;
+  verifyDigestAndCanonicalJson(heron);
+  verifyTexturesAndColors(heron);
   verifyCreatureAuditAndOcclusion(models);
-  verifySnapshotLexerAndSprites(griffin);
+  verifySnapshotLexerAndSprites(heron);
   const vc = verifyStructureAudit();
-  runBenchmarks(griffin, vc);
+  runBenchmarks(heron, vc);
 };
 
 main();

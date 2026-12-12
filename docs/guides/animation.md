@@ -9,7 +9,7 @@ for still poses or `kind = gif; clip = "NAME";` for full cycles) rendered with `
 For example:
 
 ```sh
-npx --no-install ashfox render fox.ashfox --view tail_wag --output tail-wag.gif
+npx --no-install ashfox render assets/models/tideline_heron.ashfox --view movement --output fishing.gif
 ```
 
 The sections below explain the source your agent writes. A **snippet** belongs
@@ -201,18 +201,11 @@ assembly.
 **Snippet — import and assign more than one motion:**
 
 ```text
-model griffin {
+model shorebird {
   import "./animation.ashfox" as animation;
   settings { density = 16; forward = north; }
-  skeleton = animation.GriffinSkeleton;
-  motions = [
-    animation.idle,
-    animation.look_around,
-    animation.wing_display,
-    animation.wing_flap,
-    animation.greeting,
-    animation.alert,
-  ];
+  skeleton = animation.BirdSkeleton;
+  motions = [animation.idle, animation.dip];
   // component uses and surface bindings continue here
 }
 ```
@@ -224,27 +217,9 @@ The component's rig port must bind to that same rig contract too.
 Use `check` to find clip names and durations, then declare `preview` blocks (`kind = gif; clip = "NAME";`
 or `clip = "NAME"; time = SECONDS;`) and pass `--view <name>` to `render`.
 
-## Griffin's six clips
+## Two clips on one heron
 
-The checked Griffin example exports these six motion names from its
-`animation` module. They are ordinary source declarations, so copy the names
-with the module alias when assigning them:
-
-| Clip           | Movement                            | Duration |
-| -------------- | ----------------------------------- | -------: |
-| `idle`         | Gentle resting movement             |     `3s` |
-| `look_around`  | Turn the head to inspect both sides |     `4s` |
-| `wing_display` | Raise the wings and hold the pose   |   `3.6s` |
-| `wing_flap`    | Quick paired wing beats             |   `1.6s` |
-| `greeting`     | Nod the head and wag the tail       |     `3s` |
-| `alert`        | React and turn toward a disturbance |   `2.4s` |
-
-Inspect `showcase/assets/models/griffin_boss.ashfox`, `showcase/assets/models/goblin_raider.ashfox`,
-and the built-in standard-library modules (`ashfox library std list model/rig` and `ashfox library std list model/motion`).
-Download [the showcase project](/downloads/showcase.zip) for a complete multi-asset bundle.
-
-All six are rest-space relative. Their track targets are the Griffin rig's semantic
-joints, including `head`, `wing_left`, `wing_right`, and `tail`.
+In the [showcase project](/downloads/showcase.zip), open `assets/models/tideline_heron.ashfox` and find `motions = [idle, fish]`. The three-second idle and two-second fishing cycle share a skeleton. Follow the rotations of `neck` and `head` to see how they combine at the tip of the bill. Render `portrait` for the pose at 0.5 seconds or `movement` for a full cycle.
 
 ## Review every motion
 

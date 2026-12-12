@@ -25,7 +25,7 @@ const assertUsage = async (
 
 const checkUsageErrors = async (world: string, root: string): Promise<void> => {
   const output = path.join(root, 'rejected');
-  const sprite = path.resolve(__dirname, '../../../../showcase/assets/sprites/arcane_ingot.ashfox');
+  const sprite = path.resolve(__dirname, '../../../../showcase/assets/sprites/seed_pouch.ashfox');
   await Promise.all([
     assertUsage(world, viewArgs, /require --output <dir>/),
     assertUsage(world, [...viewArgs, '--output', '-'], /require --output <dir>/),

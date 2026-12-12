@@ -46,7 +46,7 @@ const makeWorkspaceConfig = (sdk?: readonly string[]): string =>
           manifest: {
             format: 'ashfox-package',
             version: 1,
-            entries: [{ name: 'wall_lantern', path: 'wall_lantern.ashfox' }],
+            entries: [{ name: 'tideline_heron', path: 'tideline_heron.ashfox' }],
             modules: [],
             dependencies: [],
           },
@@ -57,7 +57,7 @@ const makeWorkspaceConfig = (sdk?: readonly string[]): string =>
           manifest: {
             format: 'ashfox-package',
             version: 1,
-            entries: [{ name: 'fire_loop', path: 'fire_loop.ashfox' }],
+            entries: [{ name: 'wind_tunnel', path: 'wind_tunnel.ashfox' }],
             modules: [],
             dependencies: [],
           },
@@ -68,14 +68,14 @@ const makeWorkspaceConfig = (sdk?: readonly string[]): string =>
       build: { directory: 'dist/build' },
       exports: [
         {
-          name: 'wall_lantern',
-          entry: { packageName: 'models', entryName: 'wall_lantern' },
+          name: 'tideline_heron',
+          entry: { packageName: 'models', entryName: 'tideline_heron' },
           format: 'glb',
           directory: 'dist/models',
         },
         {
-          name: 'fire_loop',
-          entry: { packageName: 'sounds', entryName: 'fire_loop' },
+          name: 'wind_tunnel',
+          entry: { packageName: 'sounds', entryName: 'wind_tunnel' },
           format: 'wav',
           directory: 'dist/sounds',
         },
@@ -220,7 +220,7 @@ const exerciseSdkCache = async (workspace: string): Promise<void> => {
     assert.equal(cacheRead.mock.callCount(), 2);
     assert.ok(cacheRead.mock.calls.every((call) => call.result !== null));
     assert.ok(cold.sdk && warm.sdk);
-    sdkWithoutBanners(cold.sdk, ['fire_loop', 'wall_lantern']);
+    sdkWithoutBanners(cold.sdk, ['tideline_heron', 'wind_tunnel']);
     assert.deepEqual(sdkFileDigests(cold.sdk), sdkFileDigests(warm.sdk));
     assert.equal(forbidden.mock.callCount(), 0);
   } finally {
@@ -377,12 +377,12 @@ const main = async (): Promise<void> => {
     fs.mkdirSync(path.join(wsDir, 'assets/models'), { recursive: true });
     fs.mkdirSync(path.join(wsDir, 'assets/sounds'), { recursive: true });
     fs.copyFileSync(
-      path.join(REPO_ROOT, 'showcase/assets/models/wall_lantern.ashfox'),
-      path.join(wsDir, 'assets/models/wall_lantern.ashfox'),
+      path.join(REPO_ROOT, 'showcase/assets/models/tideline_heron.ashfox'),
+      path.join(wsDir, 'assets/models/tideline_heron.ashfox'),
     );
     fs.copyFileSync(
-      path.join(REPO_ROOT, 'showcase/assets/sounds/fire_loop.ashfox'),
-      path.join(wsDir, 'assets/sounds/fire_loop.ashfox'),
+      path.join(REPO_ROOT, 'showcase/assets/sounds/wind_tunnel.ashfox'),
+      path.join(wsDir, 'assets/sounds/wind_tunnel.ashfox'),
     );
     const wsPath = path.join(wsDir, '.ashfoxworkspace');
     fs.writeFileSync(wsPath, makeWorkspaceConfig());
@@ -423,7 +423,7 @@ const main = async (): Promise<void> => {
     assert.deepEqual(fs.readdirSync(sdkDir).sort(), [...expectedSdkFiles].sort());
     const threeTextA = fs.readFileSync(path.join(sdkDir, 'ashfox-three.ts'), 'utf8');
     assert.match(threeTextA, /createAshfoxRuntime/);
-    assert.match(threeTextA, /wall_lantern/);
+    assert.match(threeTextA, /tideline_heron/);
     assert.match(threeTextA, /getHitZone/);
     assert.match(threeTextA, /setDamageState/);
     assert.match(threeTextA, /equip\(/);

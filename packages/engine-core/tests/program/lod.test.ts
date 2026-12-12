@@ -46,7 +46,7 @@ const toGlbBytes = (doc: GltfLodDocument, bin: Uint8Array): Uint8Array => {
 // The showcase models the creature and GLB container cases inspect; structure LODs live in
 // lodstructures1.test.ts and lodstructures2.test.ts.
 const compileLodModels = () =>
-  sliceShowcaseWorkspaceCached({ models: ['griffin_boss', 'red_fox', 'goblin_raider'] });
+  sliceShowcaseWorkspaceCached({ models: ['tideline_heron', 'climbing_gecko', 'gliding_ray'] });
 
 const testStairWedgeAndWindowGlowPreservation = (): void => {
   const src = `ashfox 1
@@ -78,7 +78,7 @@ structure stair_hall {
 
 const testCreatureModelsThreeTierLod = async (): Promise<void> => {
   const compiledShowcase = compileLodModels();
-  const cases: readonly string[] = ['griffin_boss', 'red_fox', 'goblin_raider'];
+  const cases: readonly string[] = ['tideline_heron', 'climbing_gecko', 'gliding_ray'];
   for (const entryName of cases) {
     const prod = compiledShowcase.products.find(
       (p) => p.kind === 'model' && p.entry.entryName === entryName,
@@ -181,14 +181,14 @@ const testCreatureModelsThreeTierLod = async (): Promise<void> => {
 const testGlbContainerAndMixedLod1 = async (): Promise<void> => {
   const compiledShowcase = compileLodModels();
   const prod = compiledShowcase.products.find(
-    (p) => p.kind === 'model' && p.entry.entryName === 'red_fox',
+    (p) => p.kind === 'model' && p.entry.entryName === 'tideline_heron',
   );
   assert.ok(prod && prod.kind === 'model');
   if (!prod || prod.kind !== 'model') return;
   const opened = openAssetProject({
     workspace: prod.workspace,
     entry: prod.entry,
-    identity: { id: 'red_fox', revision: 'r1', createdAt: '2026-01-01T00:00:00.000Z' },
+    identity: { id: 'tideline_heron', revision: 'r1', createdAt: '2026-01-01T00:00:00.000Z' },
   });
   assert.equal(opened.ok, true);
   if (!opened.ok) return;
@@ -202,11 +202,11 @@ const testGlbContainerAndMixedLod1 = async (): Promise<void> => {
   const resolveBlob = async (blob: { key: string }) => textures.get(blob.key) ?? null;
 
   const glbBundle = await exportGltfResolved(
-    adaptProjectForExport(doc, { target: 'glb', modelPath: 'red_fox' }),
+    adaptProjectForExport(doc, { target: 'glb', modelPath: 'tideline_heron' }),
     opened.project.build,
     { resolveBlob },
   );
-  const glbFile = glbBundle.files.find((f) => f.path.endsWith('red_fox.glb'));
+  const glbFile = glbBundle.files.find((f) => f.path.endsWith('tideline_heron.glb'));
   assert.ok(glbFile && glbFile.kind === 'binary');
   const parsed = parseGlbContainer<GltfLodDocument>(glbFile.data)!.gltf;
   assert.equal(parsed.buffers?.[0]?.uri, undefined);
@@ -223,6 +223,7 @@ const testGlbContainerAndMixedLod1 = async (): Promise<void> => {
     ...structuredClone(sampleCube),
     id: 'static_pedestal',
     name: 'static_pedestal',
+    transform: { ...sampleCube.transform, position: [0, -8, 0] as const },
     parentId: null,
   };
   const hybridDoc = {
@@ -270,8 +271,8 @@ const testGlbContainerAndMixedLod1 = async (): Promise<void> => {
       )
     );
   };
-  const baseLod0 = parsed.nodes.find((n) => n.name === 'red_fox_LOD0')!;
-  const baseLod1 = parsed.nodes.find((n) => n.name === 'red_fox_LOD1')!;
+  const baseLod0 = parsed.nodes.find((n) => n.name === 'tideline_heron_LOD0')!;
+  const baseLod1 = parsed.nodes.find((n) => n.name === 'tideline_heron_LOD1')!;
   assert.ok(countMeshesInSubtree(lod0) >= 1, 'LOD0 emits merged skinned+static geometry');
   assert.ok(
     countPositions(hybridDocJson, lod0) > countPositions(parsed, baseLod0),

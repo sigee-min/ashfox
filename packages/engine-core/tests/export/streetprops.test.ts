@@ -11,8 +11,12 @@ import {
   WORLD_PROP_CATALOG,
   type WorldPropAsset,
 } from '../../src/compiler/world/village/propCatalog';
-import { assertValidPropGeometry, compileShowcaseModelProducts } from '../support/propbundle';
-import { loadSlicedShowcaseWorkspace, loadStdLibsCached } from '../support/showcasecache';
+import {
+  assertValidPropGeometry,
+  compileTestModels,
+  testModelWorkspace,
+} from '../support/propbundle';
+import { loadStdLibsCached } from '../support/showcasecache';
 
 /** Phase 3 core fixtures and modern urban streetscape props authored on std/model/prop/*. */
 const LIT = [
@@ -163,7 +167,7 @@ const geometryDigest = (bundle: ModelPropBundle): string => {
 
 // 1. Every prop compiles, passes its asset quality gate, fits its catalog envelope and draw budget,
 //    and splits lit fixtures into a non-empty emissive bundle.
-const productsA = compileShowcaseModelProducts(PROPS);
+const productsA = compileTestModels(PROPS);
 const digestsA = new Map<WorldPropAsset, string>();
 for (const name of PROPS) {
   const product = productsA.get(name)!;
@@ -189,7 +193,7 @@ for (const name of PROPS) {
 }
 
 // 2. Determinism: an independent compile flattens to byte-identical geometry for every prop.
-const productsB = compileShowcaseModelProducts(PROPS);
+const productsB = compileTestModels(PROPS);
 for (const name of PROPS) {
   const modelA = productsA.get(name)!.model;
   const modelB = productsB.get(name)!.model;
@@ -200,8 +204,8 @@ for (const name of PROPS) {
 
 // 3. Failure path: the emissive split follows the authored render mode, so a lit fixture whose
 //    lens skin loses `render_mode = emissive` flattens to solid-only geometry.
-const { cfg, files } = loadSlicedShowcaseWorkspace({ models: ['traffic_signal'] });
-const signalPath = 'assets/models/props/traffic_signal.ashfox';
+const { cfg, files } = testModelWorkspace(['traffic_signal'], true);
+const signalPath = 'assets/module/markers/finish.ashfox';
 const unlitFiles = files.map((file) => {
   if (file.path !== signalPath) return file;
   assert.ok(file.source.includes('render_mode = emissive;'), 'traffic_signal must author emissive');

@@ -22,7 +22,7 @@ const { buildCliSnippet, buildUseSnippets, catalogFilePath } = await importRepo(
 );
 const { variantPeaks } = await importRepo('apps/site/src/studio/stageAudio.js');
 const { computeStage2dLayout, initStage2d } = await importRepo('apps/site/src/studio/stage2d.js');
-const { isCodePaneScrollKey } = await importRepo('apps/site/src/studio/state.js');
+const { isCodePaneScrollKey, is3dDomain } = await importRepo('apps/site/src/studio/state.js');
 const { PAGE_SIZE, pageCount, pageWindow } = await importRepo('apps/site/src/studio/gallery.js');
 const { highlightAshfox } = await importRepo('apps/site/src/studio/highlight.js');
 const {
@@ -40,7 +40,6 @@ const builtCatalog = JSON.parse(
   readFileSync(path.join(repoRoot, 'dist/landing/catalog.json'), 'utf8'),
 );
 
-// R7-19: a superseded mount never disposes the controller a newer mount reuses.
 {
   const created = [];
   const createController = (host) => {
@@ -65,7 +64,7 @@ const builtCatalog = JSON.parse(
   const mounts = createViewerMounts(createController);
   const host = {};
   const first = mounts.mount(host, 'world.json');
-  const second = mounts.mount(host, 'goblin.glb');
+  const second = mounts.mount(host, 'subject.glb');
   created[0].finish();
   assert.equal(await first, null, 'superseded mount resolves null');
   assert.equal(await second, created[0], 'newer mount receives the shared controller');
@@ -79,7 +78,6 @@ const builtCatalog = JSON.parse(
   assert.equal(await other, created[1]);
 }
 
-// R7-20: every CLI Build snippet line passes the CLI's real argument parser.
 {
   const cli = path.join(repoRoot, 'apps/cli/dist/ashfox.cjs');
   if (process.env.ASHFOX_CLI_PREBUILT !== '1' || !existsSync(cli)) {
@@ -101,10 +99,9 @@ const builtCatalog = JSON.parse(
       assert.ok(!codes.includes('cli.arguments'), `${line} rejected by the CLI: ${run.stdout}`);
     }
   }
-  assert.ok(domains.size >= 6, 'snippets checked for every product domain');
+  assert.ok(domains.size === 7, 'snippets checked for every product domain');
 }
 
-// R7-21: engine snippets load the downloaded file with the right loader.
 {
   const unitySdk = readFileSync(
     path.join(repoRoot, 'library/sdk/unity/core/ManifestAndStream.cs'),
@@ -178,7 +175,6 @@ const builtCatalog = JSON.parse(
   }
 }
 
-// R7-22: the waveform follows the playing variant, and the build emits both peak arrays.
 {
   const entry = { peaks: [0.1, 0.2], alternatePeaks: [0.9, 0.8] };
   assert.deepEqual(variantPeaks(entry, 'base'), [0.1, 0.2]);
@@ -192,7 +188,6 @@ const builtCatalog = JSON.parse(
   }
 }
 
-// R7-24: scroll keys in code panes stay with the pane; the live region holds only a title.
 {
   const inPre = { closest: (sel) => (sel === 'pre' ? {} : null) };
   const outside = { closest: () => null };
@@ -212,7 +207,6 @@ const builtCatalog = JSON.parse(
   assert.deepEqual(writes, ['title'], 'announces titles only');
 }
 
-// R7-25: the language switcher keeps the studio query on /assets/ routes.
 {
   const listeners = new Map();
   const on = (target, type, fn) => listeners.set(`${target}:${type}`, fn);
@@ -241,22 +235,24 @@ const builtCatalog = JSON.parse(
     window,
     navigator: {},
   });
-  location.search = '?asset=thornhold_basin&domain=world';
+  location.search = '?asset=floating_orchard&domain=world';
   location.hash = '#use';
   listeners.get('menu:toggle')();
-  assert.equal(links[0].href, '/ko/assets/?asset=thornhold_basin&domain=world#use');
+  assert.equal(links[0].href, '/ko/assets/?asset=floating_orchard&domain=world#use');
   assert.equal(links[1].href, '/ko/docs/#use');
-  location.search = '?domain=sound&q=claw%20hit';
+  location.search = '?domain=sound&q=glass%20chime';
   location.hash = '';
   listeners.get('/ko/assets/:click')();
-  assert.equal(links[0].href, '/ko/assets/?domain=sound&q=claw%20hit');
+  assert.equal(links[0].href, '/ko/assets/?domain=sound&q=glass%20chime');
   assert.ok(listeners.has('window:popstate'), 'history navigation refreshes the links');
 }
 
-// R7-26: buildThumbItems resolves outputHref from built catalog records without undefined paths.
 {
   const items = buildThumbItems(builtCatalog);
-  assert.ok(items.length >= 106, `expected at least 106 3D thumb items, got ${items.length}`);
+  assert.deepEqual(
+    items.map((item) => item.id),
+    builtCatalog.filter((entry) => is3dDomain(entry.domain)).map((entry) => entry.id),
+  );
   for (const item of items) {
     assert.ok(item.src.startsWith('/media/catalog/'), `${item.id} src prefix: ${item.src}`);
     assert.ok(!item.src.includes('undefined'), `${item.id} src must not include undefined`);
@@ -338,10 +334,7 @@ const builtCatalog = JSON.parse(
     }
   }
   const emptyThumbDir = path.join(repoRoot, '.ashfox-missing-thumbs-test');
-  for (const probe of [
-    { id: 'red_fox', domain: 'model' },
-    { id: 'thornhold_basin', domain: 'world' },
-  ]) {
+  for (const probe of builtCatalog.filter((entry) => is3dDomain(entry.domain))) {
     assert.throws(
       () => applyRenderedThumbnails([probe], emptyThumbDir),
       /Missing rendered WebGL PNG thumbnail/,

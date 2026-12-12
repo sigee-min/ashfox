@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
+import { testTreePackage } from '../support/trees';
 import {
   compileDirectoryWorkspace,
   decodeStructureNbt,
@@ -19,11 +18,7 @@ import {
 } from '../../src/compiler/world/treeCatalog';
 import { WORLD_BIOME_IDS } from '../../src/project/world/contract';
 import { LEAF_SPECIES_IDS } from '../../src/textures/procedural/leafBlockAtlas';
-import {
-  loadShowcaseWorkspaceCached,
-  loadSlicedShowcaseWorkspace,
-  loadStdLibsCached,
-} from '../support/showcasecache';
+import { loadShowcaseWorkspaceCached, loadStdLibsCached } from '../support/showcasecache';
 import { testStructureSource } from '../support/structuresource';
 
 const validator = require('gltf-validator');
@@ -83,7 +78,7 @@ assert.ok(
 );
 assert.equal(meta('weeping_willow').defaultLeafSpecies, 'willow');
 
-// The full species catalog: the authored `trees/<species>` showcase structures, every design
+// The full species catalog: the authored `trees/<species>` fixture structures, every design
 // variant measured against its TreeSpeciesMeta row (the only scale authority).
 const BARE_VARIANTS: ReadonlySet<string> = new Set([
   'alpine_snag.lightning_snag',
@@ -110,40 +105,23 @@ const FORM_SWITCHING_SPECIES: ReadonlySet<TreeSpeciesId> = new Set([
 ]);
 const TREE_PIT_BLOCKS = Math.floor(TREE_SCALE_TIERS.street.pitWidthM);
 
-interface WorkspacePackage {
-  readonly name: string;
-  readonly root: string;
-  readonly manifest: { readonly entries: readonly { name: string; path: string }[] };
-}
-interface ShowcaseWorkspace {
-  readonly packages: readonly WorkspacePackage[];
-  readonly exports: readonly {
-    entry: { packageName: string; entryName: string };
-    format: string;
-  }[];
-  readonly include: readonly string[];
-  readonly ignore: readonly string[];
-}
-
-// Species live in the structures package at `assets/structures/<structureRef>.ashfox`.
-const SHOWCASE = path.resolve(__dirname, '../../../../showcase');
-const showcase = JSON.parse(
-  fs.readFileSync(path.join(SHOWCASE, '.ashfoxworkspace'), 'utf8'),
-) as ShowcaseWorkspace;
-const structures = showcase.packages.find((p) => p.name === 'structures');
-assert.ok(structures, 'showcase registers the structures package');
-const treeEntries = structures.manifest.entries.filter((e) => e.path.startsWith('trees/'));
-assert.deepEqual(
-  treeEntries.map((e) => e.name),
-  [...TREE_SPECIES_IDS],
-);
-for (const [i, id] of TREE_SPECIES_IDS.entries()) {
-  assert.equal(`${meta(id).structureRef}.ashfox`, treeEntries[i]!.path, `${id} structureRef`);
-  const formats: string[] = showcase.exports
-    .filter((e) => e.entry.packageName === structures.name && e.entry.entryName === id)
-    .map((e) => e.format)
-    .sort();
-  assert.deepEqual(formats, ['glb', 'java_structure'], `${id} exports GLB and Java structure`);
+const { package: treePackage, files } = testTreePackage(TREE_SPECIES_IDS);
+const entries = treePackage.manifest.modules.map(({ path, subpath }) => ({
+  name: subpath.slice(2),
+  path,
+}));
+const cfg = JSON.stringify({
+  format: 'ashfox-workspace',
+  version: 2,
+  name: 'trees',
+  packages: [{ ...treePackage, manifest: { ...treePackage.manifest, modules: [], entries } }],
+  include: ['assets/**/*.ashfox'],
+  ignore: [],
+  build: { directory: 'dist/build' },
+  exports: [],
+});
+for (const [index, id] of TREE_SPECIES_IDS.entries()) {
+  assert.equal(entries[index]!.path, meta(id).structureRef + '.ashfox');
 }
 
 interface TreeBuild {
@@ -151,10 +129,8 @@ interface TreeBuild {
   readonly variants: Readonly<Record<string, StructureProduct>>;
 }
 
-const treeSlice = loadSlicedShowcaseWorkspace({ structures: TREE_SPECIES_IDS });
-
 const compileTrees = (): ReadonlyMap<string, TreeBuild> => {
-  const out = compileDirectoryWorkspace(treeSlice.cfg, treeSlice.files, loadStdLibsCached());
+  const out = compileDirectoryWorkspace(cfg, files, loadStdLibsCached());
   assert.ok(out.ok, out.ok ? '' : JSON.stringify(out.diagnostics));
   const builds = new Map<string, TreeBuild>();
   for (const product of out.products) {
@@ -442,7 +418,7 @@ for (const v of meta('urban_street_tree').variants) {
   assert.ok(s.height > 6, `urban_street_tree.${v} crown tops 5.16 m streetlights`);
 }
 
-// The catalog keeps the showcase workspace well inside the 512-file source budget.
+// The public workspace stays well inside the 512-file source budget.
 const showcaseFiles = loadShowcaseWorkspaceCached().files;
 assertSourceBudget(showcaseFiles);
 assert.ok(showcaseFiles.length <= 448, `showcase has ${showcaseFiles.length} source files`);

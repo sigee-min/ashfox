@@ -6,7 +6,9 @@ const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const { readJson, sha256 } = require('../shared');
 const root = path.resolve(__dirname, '../..');
-const samples = ['sword_slash', 'claw_hit', 'footsteps', 'fire_loop', 'griffin_call'];
+const workspace = readJson(path.join(root, 'showcase/.ashfoxworkspace'));
+const sounds = workspace.packages.find((pkg) => pkg.name === 'sounds');
+const samples = sounds.manifest.entries;
 const goldenPath = path.join(__dirname, 'sound-golden.json');
 
 const assertSoundCapabilities = (run) => {
@@ -39,11 +41,8 @@ const assertSoundCapabilities = (run) => {
   return capabilities;
 };
 
-const verifySoundSample = (run, soundsDir, name) => {
-  const source = fs.readFileSync(
-    path.join(root, 'showcase/assets/sounds', name + '.ashfox'),
-    'utf8',
-  );
+const verifySoundSample = (run, soundsDir, { name, path: sourcePath }) => {
+  const source = fs.readFileSync(path.join(root, 'showcase', sounds.root, sourcePath), 'utf8');
   const input = path.join(soundsDir, name + '.ashfox');
   fs.writeFileSync(input, source);
   const inspected = JSON.parse(run(['check', input])).result;
@@ -115,10 +114,14 @@ const verifySoundCli = (cli, write = false) => {
     const capabilities = assertSoundCapabilities(run);
     const soundsDir = path.join(temp, 'assets/sounds');
     fs.mkdirSync(soundsDir, { recursive: true });
-    const results = samples.flatMap((name) => verifySoundSample(run, soundsDir, name));
+    const results = samples.flatMap((entry) => verifySoundSample(run, soundsDir, entry));
     const receipt = { contract: capabilities.contract, results };
-    assert.ok(results.some((r) => r.name === 'claw_hit' && r.frames > 0));
-    assert.ok(results.some((r) => r.name === 'fire_loop' && r.playback.kind === 'loop'));
+    assert.equal(samples.length, 5);
+    assert.ok(results.every((r) => r.frames > 0));
+    assert.equal(
+      new Set(results.filter((r) => r.playback.kind === 'loop').map((r) => r.name)).size,
+      2,
+    );
     if (write) fs.writeFileSync(goldenPath, JSON.stringify(receipt, null, 2) + '\n');
     else
       assert.deepEqual(

@@ -3,7 +3,11 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { deliverProductTarget } from '../../../asset-build/src/bundle/delivery/registry';
 import { disposeGlbTree } from '../../../render-core/src/glbLoad';
-import { sliceShowcaseWorkspaceCached } from './showcasecache';
+import assert from 'node:assert/strict';
+import { loadStdLibsCached } from './showcasecache';
+import { compileTestModels } from './propbundle';
+import { compileDirectoryWorkspace } from './camera';
+import { hamletActor } from './hamlet';
 
 import {
   loadWorldNpcKit,
@@ -18,7 +22,7 @@ import { worldNpcFile } from '../../../../library/sdk/spec/worldManifest';
 
 /** BAT rows per clip in the synthetic kit; clip `startRow` is its index times this. */
 export const NPC_CLIP_ROWS = 2;
-/** Clip rows in bake order, matching the canonical showcase humanoid clip set. */
+/** Clip rows in bake order, matching the humanoid clip set. */
 export const NPC_CLIP_ORDER = ['idle', 'walk', 'sit', 'work'] as const;
 
 const npcCrowdMeta = (): Omit<AshfoxCrowdMeta, 'texture' | 'meta'> => ({
@@ -141,11 +145,17 @@ export const syntheticNpcLoader = (
 export const realNpcLoader = async (
   archetypes: readonly string[],
 ): Promise<AshfoxWorldNpcLoader> => {
-  const compiled = sliceShowcaseWorkspaceCached({ models: archetypes });
+  const people = archetypes.filter((id) => id.startsWith('npc_'));
+  const other = archetypes.filter((id) => !people.includes(id));
+  const products = other.length ? [...compileTestModels(other).values()] : [];
+  for (const person of people) {
+    const { cfg, files } = hamletActor(person);
+    const compiled = compileDirectoryWorkspace(cfg, files, loadStdLibsCached());
+    assert.ok(compiled.ok, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
+    for (const product of compiled.products) if (product.kind === 'model') products.push(product);
+  }
   const files = new Map<string, Uint8Array>();
-  const requested = new Set(archetypes);
-  for (const product of compiled.products) {
-    if (!requested.has(product.entry.entryName)) continue;
+  for (const product of products) {
     const name = product.entry.entryName;
     const delivered = await deliverProductTarget({ name, format: 'glb' }, product, {
       buildKey: 'real-npc-test',

@@ -29,7 +29,7 @@ try {
   );
   const second = run('build', file);
   assert.equal(second.report.result.bundleHash, first.report.result.bundleHash);
-  assert.equal(run('check', path.join(root, 'assets/sprites/iron_sword.ashfox')).status, 0);
+  assert.equal(run('check', path.join(root, 'assets/sprites/wayfinder_dial.ashfox')).status, 0);
   const adapted = spawnSync(process.execPath, [path.join(root, 'assets.mjs'), cli], {
     encoding: 'utf8',
     timeout: 60000,
@@ -46,7 +46,7 @@ try {
     import fs from 'node:fs';
     const { buildAssets } = await import(pathToFileURL(process.argv[1]).href);
     const built = buildAssets(process.argv[2]);
-    const item = built.catalog.assets.find(asset => asset.id === 'items_iron_sword');
+    const item = built.catalog.assets.find(asset => asset.id === 'items_wayfinder_dial');
     const file = item.files.find(file => file.path.endsWith('.png'));
     const target = built.file(item.id, file.path.slice(('assets/' + item.id + '/').length));
     if (!fs.existsSync(target)) throw new Error('Missing file');
@@ -102,7 +102,8 @@ try {
   fs.unlinkSync(file);
   fs.symlinkSync(outside, file);
   assert.equal(
-    run('check', path.join(root, 'assets/sprites/iron_sword.ashfox')).report.diagnostics[0].code,
+    run('check', path.join(root, 'assets/sprites/wayfinder_dial.ashfox')).report.diagnostics[0]
+      .code,
     'path.symlink',
   );
   assert.equal(fs.existsSync(path.join(root, 'EXECUTED')), false);

@@ -11,10 +11,10 @@ const instructions = ({ cli, starter, onboarding, grouped = false }) => ({
     ? 'Create the bundled starter offline and build your first item:\n\n' +
       commands([
         'npx --no-install ashfox init assets',
-        `npx --no-install ashfox build assets/${grouped ? 'assets/sprites/' : ''}sword.ashfox --json`,
+        `npx --no-install ashfox build assets/${grouped ? 'assets/sprites/' : ''}wayfinder_dial.ashfox --json`,
       ])
     : `Download and extract the [starter assets](${starter}), then run the install\ncommand above inside that folder:\n\n` +
-      commands(['npx --no-install ashfox build assets/sprites/sword.ashfox --json']),
+      commands(['npx --no-install ashfox build assets/sprites/wayfinder_dial.ashfox --json']),
   check: onboarding
     ? 'The second command prints the installed product version. Run\n`npx --no-install ashfox doctor` to check optional Chrome support.'
     : 'The second command prints `ok: true` and the supported commands.',

@@ -85,9 +85,12 @@ function reportNameRules({ products, rigs, surfaces, partition }: Capture) {
 const results = capture();
 const rows = reportNameRules(results);
 const example = results.products.find(
-  (p) => p.kind === 'model' && p.model.name === 'goblin_raider',
+  (p) => p.kind === 'model' && p.model.name === 'goblinbipedskeleton',
 );
 assert.ok(example && example.kind === 'model');
+assert.ok(rows.some((r) => r.death.some((c) => c.pin.length > 0)));
+assert.ok(rows.some((r) => r.retarget.corrections.length > 0));
+assert.ok(rows.some((r) => r.grip.frame));
 const boundary = probes(example.model, results.partition);
 
 const encode = (row: unknown) =>

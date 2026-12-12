@@ -49,10 +49,10 @@ assert.ok(declared.sound.size > 0 && declared.vfx.size > 0, 'showcase declares n
 
 // Regression: the scan sees authored cues and ignores hook cues.
 assert.deepEqual(
-  authoredCues('cue 0.65s sound "colossus_slam";\ncue 1s vfx "crystal_pulse" at core;'),
+  authoredCues('cue 0.65s sound "glass_chime";\ncue 1s vfx "spore_bloom" at core;'),
   [
-    ['sound', 'colossus_slam'],
-    ['vfx', 'crystal_pulse'],
+    ['sound', 'glass_chime'],
+    ['vfx', 'spore_bloom'],
   ],
 );
 assert.deepEqual(authoredCues('cue slam_arc : hook.HitboxArc { clip = slam; }'), []);

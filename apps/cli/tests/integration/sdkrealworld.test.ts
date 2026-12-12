@@ -30,18 +30,18 @@ const checkVfxRuntime = async (packDir: string, sdkDir: string, manifest: any) =
   });
   try {
     // #R4-1: a cue name resolves to the packed kind:"vfx" entry and draws its real GLB.
-    const once = await runtime.spawnVfx('gold_burst', scene);
+    const once = await runtime.spawnVfx('spore_bloom', scene);
     assert.ok(once, JSON.stringify(diagnostics));
     assert.equal(once.loop, false);
     let meshes = 0;
     once.object.traverse((o: { isMesh?: boolean }) => (meshes += o.isMesh ? 1 : 0));
     assert.ok(meshes > 0, 'packed VFX GLB must contain geometry, not an empty placeholder');
     // #R4-4: `once` retires at the manifest duration; `loop` outlives many periods until stopped.
-    const onceEntry = manifest.assets.find((a: { id: string }) => a.id === 'vfx.gold_burst');
-    const loopEntry = manifest.assets.find((a: { id: string }) => a.id === 'vfx.hearth_embers');
+    const onceEntry = manifest.assets.find((a: { id: string }) => a.id === 'vfx.spore_bloom');
+    const loopEntry = manifest.assets.find((a: { id: string }) => a.id === 'vfx.firefly_spiral');
     assert.equal(onceEntry.loop, 'once');
     assert.equal(loopEntry.loop, 'loop');
-    const looping = await runtime.spawnVfx('vfx.hearth_embers', scene);
+    const looping = await runtime.spawnVfx('vfx.firefly_spiral', scene);
     assert.ok(looping);
     assert.equal(looping.loop, true);
     runtime.update(onceEntry.durationSeconds * 0.5);
@@ -64,17 +64,17 @@ const checkVfxRuntime = async (packDir: string, sdkDir: string, manifest: any) =
       },
     ]);
 
-    // A real model cue (`cue 0.1s vfx "gold_burst"`) reaches the packed VFX through the actor.
-    const actor = await runtime.spawn('prop.coin_pouch', {
+    // A real model cue (`cue 0.1s vfx "spore_bloom"`) reaches the packed VFX through the actor.
+    const actor = await runtime.spawn('prop.clockwork_tram', {
       world: { bindDynamicEntity: () => () => {}, queryWetExposureAt: () => 1 },
     });
     spawned.length = 0;
-    assert.ok(actor.play('collect'), 'coin_pouch exports its collect clip');
+    assert.ok(actor.play('collect'), 'clockwork_tram exports its collect clip');
     actor.update(0.2);
     await new Promise((r) => setTimeout(r, 0));
     assert.deepEqual(
       spawned.map((e) => [e.id, e.loop]),
-      [['gold_burst', false]],
+      [['spore_bloom', false]],
     );
     actor.dispose();
   } finally {
@@ -98,25 +98,39 @@ const checkVfxDataContract = (packDir: string, sdkDir: string, manifest: any) =>
 
 withRealPack(
   {
-    sources: ['models/coin_pouch', 'vfx/gold_burst', 'vfx/hearth_embers'],
+    sources: ['models/clockwork_tram', 'vfx/spore_bloom', 'vfx/firefly_spiral'],
+    sourceOverrides: {
+      'assets/models/clockwork_tram.ashfox': fs
+        .readFileSync(
+          path.join(__dirname, '../../../../showcase/assets/models/clockwork_tram.ashfox'),
+          'utf8',
+        )
+        .replace(/motion collect for \w+ \{/, '$&\n    cue 0.1s vfx "spore_bloom";'),
+      'assets/vfx/firefly_spiral.ashfox': fs
+        .readFileSync(
+          path.join(__dirname, '../../../../showcase/assets/vfx/firefly_spiral.ashfox'),
+          'utf8',
+        )
+        .replace('loop = once;', 'loop = loop;'),
+    },
     assets: [
       {
         kind: 'model',
-        id: 'prop.coin_pouch',
-        source: 'coin_pouch',
-        path: 'models/coin_pouch',
+        id: 'prop.clockwork_tram',
+        source: 'clockwork_tram',
+        path: 'models/clockwork_tram',
       },
       {
         kind: 'vfx',
-        id: 'vfx.gold_burst',
-        source: 'gold_burst',
-        path: 'vfx/gold_burst',
+        id: 'vfx.spore_bloom',
+        source: 'spore_bloom',
+        path: 'vfx/spore_bloom',
       },
       {
         kind: 'vfx',
-        id: 'vfx.hearth_embers',
-        source: 'hearth_embers',
-        path: 'vfx/hearth_embers',
+        id: 'vfx.firefly_spiral',
+        source: 'firefly_spiral',
+        path: 'vfx/firefly_spiral',
       },
     ],
   },

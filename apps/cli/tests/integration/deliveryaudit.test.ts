@@ -113,7 +113,7 @@ const spyGlbBudget = (failOnTarget?: string) => {
 };
 
 const assertModelAuditOnce = async (): Promise<void> => {
-  const { configuration, files } = fixture('models', 'wall_lantern');
+  const { configuration, files } = fixture('models', 'tideline_heron');
   const single = [{ name: 'primary', format: 'glb', directory: 'dist/primary' }] as const;
   const pair = [
     { name: 'primary', format: 'glb', directory: 'dist/primary' },
@@ -203,7 +203,7 @@ const inspectCameraDelivery = async (configuration: string, files: readonly Dire
 };
 
 const assertImplicitModelCameraIdentity = async (): Promise<void> => {
-  const { configuration, files, source } = fixture('models', 'wall_lantern');
+  const { configuration, files, source } = fixture('models', 'tideline_heron');
   assert.ok(!source.includes('std/core/camera/presets'));
   const cameraFile = files.find((file) => file.path === CAMERA_STD_PATH);
   assert.ok(cameraFile);
@@ -222,7 +222,7 @@ const assertImplicitModelCameraIdentity = async (): Promise<void> => {
 };
 
 const assertSpriteAuditOnce = async (): Promise<void> => {
-  const { configuration, files } = fixture('sprites', 'iron_sword');
+  const { configuration, files } = fixture('sprites', 'seed_pouch');
   const single = [{ name: 'icon_a', format: 'png', directory: 'dist/a' }] as const;
   const pair = [
     { name: 'icon_a', format: 'png', directory: 'dist/a' },
@@ -272,7 +272,7 @@ const assertSpriteAuditOnce = async (): Promise<void> => {
 };
 
 const assertVfxAuditOnce = async (): Promise<void> => {
-  const { configuration, files } = fixture('vfx', 'hearth_embers');
+  const { configuration, files } = fixture('vfx', 'spore_bloom');
   const pair = [
     { name: 'embers_a', format: 'glb', directory: 'dist/a' },
     { name: 'embers_b', format: 'glb', directory: 'dist/b' },
@@ -309,10 +309,10 @@ sprite blank_icon {
 }`;
 
 const assertFailingGatesStopBeforeExport = async (): Promise<void> => {
-  const modelBase = fixture('models', 'wall_lantern');
+  const modelBase = fixture('models', 'tideline_heron');
   const noProfileSource = modelBase.source.replace(/\bprofile\s*=\s*\w+\s*;/, '');
   assert.notEqual(noProfileSource, modelBase.source, 'Expected profile declaration in fixture');
-  const badModel = inlineFixture('models', 'wall_lantern', noProfileSource);
+  const badModel = inlineFixture('models', 'tideline_heron', noProfileSource);
   const modelSpy = spyStrategy(modelDeliveryStrategy);
   try {
     await assert.rejects(
@@ -362,7 +362,7 @@ const assertFailingGatesStopBeforeExport = async (): Promise<void> => {
 };
 
 const assertPerTargetGlbBudget = async (): Promise<void> => {
-  const { configuration, files } = fixture('models', 'wall_lantern');
+  const { configuration, files } = fixture('models', 'tideline_heron');
   const modelSpy = spyStrategy(modelDeliveryStrategy);
   const budgetSpy = spyGlbBudget('over_budget_glb');
   try {
@@ -418,7 +418,7 @@ const _assertClosedAuditedContract = (
 void _assertClosedAuditedContract;
 
 const assertClosedAuditedHandle = async (): Promise<void> => {
-  const validFixture = fixture('sprites', 'iron_sword');
+  const validFixture = fixture('sprites', 'seed_pouch');
   const validCompiled = compileDirectoryWorkspace(validFixture.configuration, validFixture.files);
   assert.ok(validCompiled.ok && validCompiled.products[0]?.kind === 'sprite');
   const validProduct = validCompiled.products[0];

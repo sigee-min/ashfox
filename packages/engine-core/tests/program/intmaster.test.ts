@@ -1,3 +1,4 @@
+import { showcaseEntryNames } from '../support/showcasecache';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -248,11 +249,7 @@ const testShowcaseMastercraftFloor = (): void => {
   const root = path.resolve(__dirname, '../../../..');
   const units = loadAshfoxDir(path.join(root, 'library/std'), 'std');
   for (const [k, v] of loadAshfoxDir(path.join(root, 'showcase/assets'), 'assets')) units.set(k, v);
-  const dir = path.join(root, 'showcase/assets/structures');
-  const files = fs
-    .readdirSync(dir)
-    .filter((f) => f.endsWith('.ashfox'))
-    .sort();
+  const files = showcaseEntryNames('structures').map((name) => name + '.ashfox');
   let [sum, scored] = [0, 0];
   for (const f of files) {
     const prod = compileStructureUnits(`assets/structures/${f}`, units, {}, rel);

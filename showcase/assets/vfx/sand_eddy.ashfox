@@ -1,0 +1,33 @@
+ashfox 1
+vfx sand_eddy {
+  duration = 1.5s; fps = 24; loop = once;
+  palette { core = #ffe9ac; mid = #d48c50; edge = #ae472c; smoke = #583442; }
+  preview peak { time = 0.52s; background = dark; azimuth = 26; elevation = 27; width = 512; height = 512; }
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+
+  element skirt : slash_arc {
+    at = 0s..0.98s; blend = additive; color = edge;
+    radius = 5u..9u; arc = -90deg..178deg; pitch = 12deg;
+    spin = -310deg; scale = 1.2 -> 0.8 -> 0.3;
+    alpha = 0 -> 0.88 ease_out -> 0 ease_in;
+  }
+
+  element curl : slash_arc {
+    at = 0.19s..1.42s; blend = additive; color = mid;
+    radius = 3u..6u; arc = 0deg..225deg; pitch = -28deg; position = (0u, 5u, 0u);
+    texture slash_streak { bristles = 55%; seed = 52; }
+    dissolve directional_wipe { frames = 7; edge_glow = core; }
+    spin = -470deg; scale = 0.4 -> 1 -> 1.6;
+    alpha = 0 -> 0.88 ease_out -> 0 ease_in;
+  }
+
+  emitter grit : voxel_burst {
+    at = 0s..0.56s; count = 15; seed = 921;
+    shape = ring(7u); particle = voxel_cube; blend = additive;
+    speed = 4u..10u; life = 0.51s..0.89s;
+    gravity = 3u; drag = 0.9;
+    vortex { axis = (0, 1, 0); center = (0u, 4u, 0u); strength = 39; radial_pull = 8; }
+    size_over_life = 0.9u -> 0.7u -> 0u;
+    color_over_life = core -> mid -> edge;
+  }
+}

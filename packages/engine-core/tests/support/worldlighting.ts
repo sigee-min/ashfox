@@ -1,7 +1,5 @@
 import { testWorldAmbience, testWorldAmbient } from './look';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import * as THREE from 'three';
 import { WORLD_ATMO_TUNING } from '../../../../library/sdk/spec/atmo';
 import {
@@ -10,7 +8,6 @@ import {
   createWorldLighting,
 } from '../../../../library/sdk/three/adapters/v185';
 import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
-import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { collectInteriorLights } from '../../src/compiler/structure/meta/interiorLights';
 import type { PlayableInteriorHook } from '../../src/compiler/structure/interior/contract';
 import { isTreeAsset } from '../../src/compiler/world/treeCatalog';
@@ -29,19 +26,8 @@ import {
   fillChunkColumnScratch,
 } from '../../src/export/targets/gltf/world/worldColumns';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
-import { parseWorldSource } from '../../src/project/world';
-import { compileWithStdLook } from './look';
 
-const root = resolve(__dirname, '../../../..');
-const readSource = (file: string): string | undefined => {
-  try {
-    return readFileSync(resolve(root, file), 'utf8');
-  } catch (error) {
-    if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
-    return undefined;
-  }
-};
-
+import { district } from './district';
 interface ChunkLightingHeader {
   readonly accessors: readonly {
     readonly componentType: number;
@@ -69,7 +55,7 @@ interface ChunkLightingHeader {
   }[];
 }
 
-const testShowcaseChunkLighting = (product: WorldProduct): void => {
+const testChunkLighting = (product: WorldProduct): void => {
   const { chunksPerAxis } = product.heightfield;
   let trims = 0;
   let near = 0;
@@ -115,9 +101,9 @@ const testShowcaseChunkLighting = (product: WorldProduct): void => {
 
 const testPlacementAlignment = (product: WorldProduct): void => {
   const settlement = product.settlements.find((entry) =>
-    entry.placements.some((p) => p.structure === 'tavern'),
+    entry.placements.some((p) => p.structure === 'lodge'),
   )!;
-  const template = settlement.placements.find((p) => p.structure === 'tavern')!;
+  const template = settlement.placements.find((p) => p.structure === 'lodge')!;
   const bounds = { minX: -64, maxX: 64, minZ: -64, maxZ: 64 };
   const forFacing = (facingDeg: WorldPlacementFacing) => {
     const [x, z] = alignPlacementCenter([0, 0], template.footprint, facingDeg, -64);
@@ -162,10 +148,10 @@ const testPlacementAlignment = (product: WorldProduct): void => {
 
 const testCompiledLights = (product: WorldProduct): void => {
   const settlement = product.settlements.find((entry) =>
-    entry.placements.some((p) => p.structure === 'tavern'),
+    entry.placements.some((p) => p.structure === 'lodge'),
   )!;
-  const placement = settlement.placements.find((p) => p.structure === 'tavern')!;
-  const grid = product.structures?.tavern?.grid;
+  const placement = settlement.placements.find((p) => p.structure === 'lodge')!;
+  const grid = product.structures?.lodge?.grid;
   assert.ok(grid?.interiors?.length);
   const room = grid.interiors[0]!;
   const authoredColors = ['#e36f42', '#74adee', '#eee0b9'] as const;
@@ -391,31 +377,20 @@ export const assertLightingRuntime = (): void => {
   assert.notEqual(resolveAnyTileLayer('dark_oak_log_side'), resolveAnyTileLayer('spruce_log_side'));
 };
 
-/** One showcase world's chunk lighting; thornhold also carries the placement, POI and atlas checks. */
-export const assertShowcaseWorldLighting = async (id: string): Promise<void> => {
+export const assertDistrictLighting = async (id: string): Promise<void> => {
   await waitForMeshoptEncoder();
-  const file = `assets/worlds/${id}.ashfox`;
-  const readShowcase = (logical: string) =>
-    readSource(logical.startsWith('assets/') ? `showcase/${logical}` : logical);
-  const source = parseWorldSource(readShowcase(file)!, file);
-  const { structures, trees, naturalProps } = resolveWorldStructures(source, file, readShowcase);
-  const product = compileWithStdLook(source, {
-    structures,
-    trees,
-    naturalProps,
-    file,
-  });
+  const product = district(id);
   // Chunk budgets are asserted with the imported tree catalog stamped (#344 regression).
   assert.ok(Object.keys(product.trees ?? {}).length > 0, `${id} compiles its tree species`);
   assert.ok(
     product.scatters.some((s) => isTreeAsset(s.asset)),
     `${id} stamps catalog trees`,
   );
-  if (id === 'thornhold_basin') {
+  if (id === 'plaza_ring') {
     testPoiLights(product);
     testExpandedAtlasLayers(product);
     testPlacementAlignment(product);
     testCompiledLights(product);
   }
-  testShowcaseChunkLighting(product);
+  testChunkLighting(product);
 };

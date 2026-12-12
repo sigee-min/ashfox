@@ -340,11 +340,9 @@ const testStructureTilePbr = async (): Promise<void> => {
   assert.equal(tileSemantics('oak_planks').pbr, 'wood');
   assert.equal(tileSemantics('plaster_white').pbr, 'plaster');
 
-  // alpine_snag is the first structure product of the full showcase core (products sort by
-  // package then entry); its reachable slice compiles the same product without the core.
-  const compiled = sliceShowcaseWorkspaceCached({ structures: ['alpine_snag'] });
+  const compiled = sliceShowcaseWorkspaceCached({ structures: ['kiln_hall'] });
   const prod = compiled.products.find(
-    (p) => p.kind === 'structure' && p.entry.entryName === 'alpine_snag',
+    (p) => p.kind === 'structure' && p.entry.entryName === 'kiln_hall',
   );
   assert.ok(prod && prod.kind === 'structure');
   if (!prod || prod.kind !== 'structure') return;

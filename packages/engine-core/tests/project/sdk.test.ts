@@ -20,10 +20,10 @@ const SAMPLE_MANIFEST: RuntimeManifestFixture = {
   name: 'demo',
   assets: [
     {
-      id: 'creature.goblin',
+      id: 'creature.sentinel',
       kind: 'model',
-      model: 'models/goblin.glb',
-      clips: [{ name: 'flame_cleave', durationSeconds: 1.0 }],
+      model: 'models/sentinel.glb',
+      clips: [{ name: 'spark_probe', durationSeconds: 1.0 }],
       colliders: {
         profile: 'creature',
         aabb: { min: [-0.5, 0, -0.5], max: [0.5, 1.8, 0.5] },
@@ -45,24 +45,24 @@ const SAMPLE_MANIFEST: RuntimeManifestFixture = {
       },
       damageState: {
         state: 'intact',
-        baseId: 'goblin',
+        baseId: 'sentinel',
       },
     },
     {
-      id: 'creature.goblin_damaged',
+      id: 'creature.sentinel_damaged',
       kind: 'model',
-      model: 'models/goblin_damaged.glb',
+      model: 'models/sentinel_damaged.glb',
       damageState: {
         state: 'damaged',
-        baseId: 'goblin',
+        baseId: 'sentinel',
         breakVfx: 'vfx.flame_arc',
-        breakSound: 'sfx.fire_loop',
+        breakSound: 'sfx.ambient_probe',
       },
     },
     {
-      id: 'armor.iron_helm',
+      id: 'armor.visor_probe',
       kind: 'model',
-      model: 'models/iron_helm.glb',
+      model: 'models/visor_probe.glb',
     },
     {
       id: 'vfx.flame_arc',
@@ -73,13 +73,13 @@ const SAMPLE_MANIFEST: RuntimeManifestFixture = {
       durationSeconds: 0.4,
     },
     {
-      id: 'sfx.fire_loop',
+      id: 'sfx.ambient_probe',
       kind: 'sound',
       codec: 'ogg',
       variants: [
         {
           id: 'base',
-          file: 'audio/fire_loop.ogg',
+          file: 'audio/ambient_probe.ogg',
           durationSeconds: 1.0,
           sampleRate: 48000,
           channels: 2,
@@ -104,7 +104,7 @@ const RUNTIME_MANIFEST = gameWireFixture(SAMPLE_MANIFEST.assets);
   assert.equal(first.three[0]?.fileName, 'ashfox-three.ts');
   assert.match(
     first.three[0]!.content,
-    /ASHFOX_GENERATED_ASSET_IDS = \["creature\.goblin","creature\.goblin_damaged","armor\.iron_helm","vfx\.flame_arc","sfx\.fire_loop"\]/,
+    /ASHFOX_GENERATED_ASSET_IDS = \["creature\.sentinel","creature\.sentinel_damaged","armor\.visor_probe","vfx\.flame_arc","sfx\.ambient_probe"\]/,
   );
   assert.deepEqual(
     first.unity.map((f) => f.fileName),
@@ -274,19 +274,19 @@ const runThreeRuntimeExecutionTest = async (): Promise<void> => {
     };
   };
 
-  const goblinGroup = new THREE.Group();
-  goblinGroup.name = 'goblin';
-  goblinGroup.userData = { ashfoxLod: { distances: [0, 12, 30] } };
+  const sentinelGroup = new THREE.Group();
+  sentinelGroup.name = 'sentinel';
+  sentinelGroup.userData = { ashfoxLod: { distances: [0, 12, 30] } };
   const lod0 = new THREE.Mesh(
     new THREE.BoxGeometry(1, 1, 1),
     new THREE.MeshBasicMaterial({
       userData: { ashfoxBlendMode: 'additive', KHR_materials_unlit: {} },
     }),
   );
-  lod0.name = 'goblin_LOD0';
+  lod0.name = 'sentinel_LOD0';
   lod0.userData.ashfoxTier = 0;
   const lod1 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial());
-  lod1.name = 'goblin_LOD1';
+  lod1.name = 'sentinel_LOD1';
   lod1.userData.ashfoxTier = 1;
   const anchorTip = new THREE.Object3D();
   anchorTip.name = 'anchor_weapon_tip';
@@ -304,17 +304,17 @@ const runThreeRuntimeExecutionTest = async (): Promise<void> => {
   headBone.add(headHitNode, headHelm);
   const backSlot = new THREE.Object3D();
   backSlot.name = 'anchor_back_slot';
-  goblinGroup.add(lod0, lod1, anchorTip, headBone, backSlot);
+  sentinelGroup.add(lod0, lod1, anchorTip, headBone, backSlot);
 
   const helmGroup = new THREE.Group();
-  helmGroup.name = 'iron_helm';
-  const damagedGoblinGroup = new THREE.Group();
-  damagedGoblinGroup.name = 'goblin_damaged';
+  helmGroup.name = 'visor_probe';
+  const damagedSentinelGroup = new THREE.Group();
+  damagedSentinelGroup.name = 'sentinel_damaged';
   const damagedBackSlot = new THREE.Object3D();
   damagedBackSlot.name = 'anchor_back_slot';
-  damagedGoblinGroup.add(damagedBackSlot);
+  damagedSentinelGroup.add(damagedBackSlot);
 
-  const clip = new THREE.AnimationClip('flame_cleave', 1.0, []);
+  const clip = new THREE.AnimationClip('spark_probe', 1.0, []);
   clip.userData = {
     ashfoxLoop: 'once',
     ashfoxCues: [
@@ -326,7 +326,7 @@ const runThreeRuntimeExecutionTest = async (): Promise<void> => {
         payload: { damage: 45 },
       },
       { kind: 'vfx', time: 0.2, name: 'vfx.flame_arc', anchor: 'weapon_tip' },
-      { kind: 'sound', time: 0.3, name: 'sfx.fire_loop', anchor: 'weapon_tip' },
+      { kind: 'sound', time: 0.3, name: 'sfx.ambient_probe', anchor: 'weapon_tip' },
     ],
   };
 
@@ -337,9 +337,10 @@ const runThreeRuntimeExecutionTest = async (): Promise<void> => {
     setMeshoptDecoder: () => mockLoader,
     loadAsync: async (url: string) => {
       if (url.includes('flame_arc')) return { scene: vfxGroup, animations: [vfxClip] };
-      if (url.includes('iron_helm')) return { scene: helmGroup, animations: [] };
-      if (url.includes('goblin_damaged')) return { scene: damagedGoblinGroup, animations: [clip] };
-      return { scene: goblinGroup, animations: [clip] };
+      if (url.includes('visor_probe')) return { scene: helmGroup, animations: [] };
+      if (url.includes('sentinel_damaged'))
+        return { scene: damagedSentinelGroup, animations: [clip] };
+      return { scene: sentinelGroup, animations: [clip] };
     },
   };
 
@@ -358,11 +359,11 @@ const runThreeRuntimeExecutionTest = async (): Promise<void> => {
     },
   ];
   // Hooks ride on the model's glTF extras (`userData.ashfox.hooks`), never on the manifest wire.
-  goblinGroup.userData = {
+  sentinelGroup.userData = {
     ashfox: {
       hooks: {
         schemaVersion: 1,
-        assetId: 'goblin',
+        assetId: 'sentinel',
         anchors: hooksAnchors,
         colliders: SAMPLE_MANIFEST.assets[0]!.colliders,
       },
@@ -381,14 +382,14 @@ const runThreeRuntimeExecutionTest = async (): Promise<void> => {
       soundEvents.push(ev),
   });
 
-  const actor = await runtime.spawn('creature.goblin', { world: dryWorld, position: [4, 0, -2] });
+  const actor = await runtime.spawn('creature.sentinel', { world: dryWorld, position: [4, 0, -2] });
   assert.ok(actor.lod instanceof THREE.LOD);
   assert.equal(actor.lod.levels.length, 2);
   assert.equal((lod0.material as THREE.MeshBasicMaterial).blending, THREE.AdditiveBlending);
   const tipClone = actor.getAnchor('weapon_tip');
   assert.equal(tipClone?.name, 'anchor_weapon_tip');
   assert.notEqual(tipClone, anchorTip, 'actors own a cloned graph, never the cached template');
-  const lod0Clone = actor.root.getObjectByName('goblin_LOD0') as THREE.Mesh;
+  const lod0Clone = actor.root.getObjectByName('sentinel_LOD0') as THREE.Mesh;
   assert.equal(lod0Clone.geometry, lod0.geometry, 'clones share template geometry');
   assert.equal(lod0Clone.material, lod0.material, 'clones share template materials');
   assert.equal(actor.getAnchor('back_slot')?.name, 'anchor_back_slot');
@@ -397,14 +398,14 @@ const runThreeRuntimeExecutionTest = async (): Promise<void> => {
   assert.equal(actor.getHitZone({ object: headHitClone })?.multiplier, 2.0);
   assert.equal(actor.getHitZone('headshot')?.id, 'head');
 
-  const equippedHelm = await actor.equip('head_helm', 'armor.iron_helm');
-  assert.equal(equippedHelm?.id, 'armor.iron_helm');
+  const equippedHelm = await actor.equip('head_helm', 'armor.visor_probe');
+  assert.equal(equippedHelm?.id, 'armor.visor_probe');
   assert.equal(equippedHelm?.root.parent?.parent, actor.root.getObjectByName('head'));
   assert.notEqual(equippedHelm?.root.parent?.parent, headBone);
   assert.equal(await actor.equip('head_helm', null), null);
 
   actor.onCue('melee_hitbox', (cue) => cues.push(cue));
-  assert.ok(actor.play('flame_cleave'));
+  assert.ok(actor.play('spark_probe'));
 
   runtime.update(0.15);
   assert.equal(cues.length, 1);
@@ -438,7 +439,7 @@ const runThreeRuntimeExecutionTest = async (): Promise<void> => {
     fetchFn: mockFetch,
   });
   await assert.rejects(
-    strict.spawn('creature.goblin', { world: dryWorld, position: [4, 0, -2] }),
+    strict.spawn('creature.sentinel', { world: dryWorld, position: [4, 0, -2] }),
     /has no GLB node "anchor_missing_slot"/,
   );
   strict.dispose();

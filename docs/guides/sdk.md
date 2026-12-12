@@ -40,11 +40,11 @@ const runtime = createAshfoxRuntime({
 });
 
 const world = await runtime.loadWorld('world.valley');
-const goblin = await runtime.spawn('creature.goblin_raider', { world, position: [4, 0, -2] });
-goblin.onCue('melee_hitbox', (cue) => {
+const heron = await runtime.spawn('models.tideline_heron', { world, position: [4, 0, -2] });
+heron.onCue('splash', (cue) => {
   applyDamageCone(cue.worldPosition, cue.data);
 });
-goblin.play('flame_cleave');
+heron.play('fish');
 
 // Inside your frame loop:
 runtime.update(dt);
@@ -89,17 +89,17 @@ using UnityEngine;
 public class EncounterSpawner : MonoBehaviour
 {
     public AshfoxRuntime runtime;
-    public GameObject goblinPrefab;
-    public TextAsset goblinGlb; // goblin.glb copied as goblin.bytes
+    public GameObject heronPrefab;
+    public TextAsset heronGlb; // heron.glb copied as heron.bytes
 
     void Start()
     {
         runtime.LoadManifestFromStreamingAssets("assets.json");
-        runtime.RegisterModelGlb("creature.goblin_raider", goblinGlb.bytes);
+        runtime.RegisterModelGlb("models.tideline_heron", heronGlb.bytes);
         var world = runtime.LoadWorldFromStreamingAssets("world/valley.world.json");
-        var actor = runtime.Spawn("creature.goblin_raider", goblinPrefab, world, new Vector3(4, 0, -2), Quaternion.identity);
+        var actor = runtime.Spawn("models.tideline_heron", heronPrefab, world, new Vector3(4, 0, -2), Quaternion.identity);
         actor.OnCue += cue => Debug.Log($"Cue {cue.name} at {cue.worldPosition}");
-        actor.Play("flame_cleave");
+        actor.Play("fish");
     }
 }
 ```
@@ -114,9 +114,9 @@ extends Node3D
 func _ready() -> void:
 	add_child(runtime)
 	runtime.load_manifest("res://game-assets/assets.json")
-	runtime.register_model_glb("creature.goblin_raider", "res://goblin.glb")
+	runtime.register_model_glb("models.tideline_heron", "res://heron.glb")
 	var world := runtime.load_world("res://game-assets/world/valley.world.json")
-	var goblin := runtime.spawn("creature.goblin_raider", preload("res://goblin.tscn"), world, Vector3(4, 0, -2))
-	goblin.cue_triggered.connect(func(cue_name, world_pos, payload): print(cue_name, world_pos, payload))
-	goblin.play("flame_cleave")
+	var heron := runtime.spawn("models.tideline_heron", preload("res://heron.tscn"), world, Vector3(4, 0, -2))
+	heron.cue_triggered.connect(func(cue_name, world_pos, payload): print(cue_name, world_pos, payload))
+	heron.play("fish")
 ```

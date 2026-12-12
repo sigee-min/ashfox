@@ -10,6 +10,7 @@ import {
   readSnapshot,
 } from '@ashfox/asset-build';
 
+import { testModelWorkspace } from '../../../../packages/engine-core/tests/support/propbundle';
 const validator = require('gltf-validator');
 
 const validateAll = async (files: readonly { path: string; bytes: Uint8Array }[]) => {
@@ -31,40 +32,33 @@ const validateAll = async (files: readonly { path: string; bytes: Uint8Array }[]
 const main = async () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-worldatlas-'));
   try {
-    const root = path.resolve(__dirname, '../../../..');
     const project = path.join(temp, 'project');
     const cfg = path.join(project, '.ashfoxworkspace');
-    fs.mkdirSync(path.join(project, 'assets/models'), { recursive: true });
-    const propNames = ['palisade_wall', 'siege_brazier', 'town_signpost'];
-    propNames.forEach((m) =>
-      fs.copyFileSync(
-        path.join(root, 'showcase/assets/models', `${m}.ashfox`),
-        path.join(project, 'assets/models', `${m}.ashfox`),
-      ),
-    );
+    const propNames = [
+      'village_lantern',
+      'modern_streetlight',
+      'war_banner',
+      'town_signpost',
+      'parked_sedan',
+      'village_well',
+    ];
+    const { packages, files } = testModelWorkspace(propNames, true);
+    for (const file of files) {
+      const target = path.join(project, file.path);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, file.source);
+    }
     const ws = {
       format: 'ashfox-workspace',
       version: 2,
       name: 'world-atlas-real',
-      packages: [
-        {
-          name: 'props',
-          root: 'assets/models',
-          manifest: {
-            format: 'ashfox-package',
-            version: 1,
-            entries: propNames.map((n) => ({ name: n, path: `${n}.ashfox` })),
-            modules: [],
-            dependencies: [],
-          },
-        },
-      ],
+      packages,
       include: ['assets/**/*.ashfox'],
       ignore: [],
       build: { directory: 'dist/build' },
       exports: propNames.map((n) => ({
         name: n,
-        entry: { packageName: 'props', entryName: n },
+        entry: { packageName: 'models', entryName: n },
         format: 'glb',
         directory: `dist/${n}`,
       })),

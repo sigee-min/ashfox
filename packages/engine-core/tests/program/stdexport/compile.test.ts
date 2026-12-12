@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { compileDirectoryWorkspace, type DirectoryFile, type DirectoryProduct } from '../../../src';
 import { compileExportedModuleTile } from '../../../src/compiler/directory/sprite';
-import { motionCueIds, scanStdLibrary, showcaseStdRefs, type StdExport } from './scan';
+import { motionCueIds, scanStdLibrary, type StdExport } from './scan';
 import {
   GATED_KINDS,
   componentFamily,
@@ -16,11 +16,10 @@ import { checkStdCues, type CompiledClipCues } from './cues';
 // (the product oracle only parses std sources), and std motions cue only std-declared ids.
 // A synthesized minimal entry compiles each export. When it fails, the synthesizer adapts
 // once to what the diagnostics ask for (a part family that
-// shares one skin, a loop window for beds); an export still failing counts only when a
-// compiled showcase entry references it.
+// shares one skin, a loop window for beds).
 
 const modules = scanStdLibrary();
-const showcase = showcaseStdRefs();
+
 const virtualLibs = new Map([...modules].map(([spec, m]) => [spec, m.source]));
 const stdFiles = new Map<string, DirectoryFile>(
   [...modules.values()].map((m) => [m.logicalPath, { path: m.logicalPath, source: m.source }]),
@@ -59,7 +58,7 @@ const compileEntries = (entries: readonly SynthEntry[]) =>
 
 const label = (decl: StdExport) => `${decl.spec}#${decl.name} (${decl.kind})`;
 const failures: string[] = [];
-const showcaseOnly: string[] = [];
+
 const clips: CompiledClipCues[] = [];
 let index = 0;
 const counts = new Map<string, number>();
@@ -101,8 +100,6 @@ const compileModule = (entries: readonly SynthEntry[]) => {
   entries.forEach((entry, at) => {
     const single = compileSingle(entry, index + at);
     if (single.ok) collectClips(entry, single.products[0]);
-    else if (showcase.has(`${entry.target.spec}#${entry.target.name}`))
-      showcaseOnly.push(label(entry.target));
     else failures.push(`${label(entry.target)}: ${text(single)}`);
   });
 };
@@ -139,6 +136,6 @@ for (const kind of GATED_KINDS) assert.ok((counts.get(kind) ?? 0) > 0, `No std $
 assert.deepEqual(checkStdCues(modules, clips), [], 'Std motions cue undeclared ids');
 
 console.log(
-  `std export gate: ${[...counts].map(([k, n]) => `${n} ${k}`).join(', ')} ` +
-    `(via showcase: ${showcaseOnly.join(', ') || 'none'}); ${clips.length} clips cue-checked`,
+  `std export gate: ${[...counts].map(([k, n]) => `${n} ${k}`).join(', ')}` +
+    `; ${clips.length} clips cue-checked`,
 );

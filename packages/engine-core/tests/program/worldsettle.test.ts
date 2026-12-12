@@ -6,7 +6,7 @@ import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldG
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { rollWorldEncounter } from '../../src/sdk/encounterRoll';
 import { generateRuntimeSdk } from '../../src/sdk';
-import { loadShowcasePropWorkspace } from '../support/propbundle';
+import { testPropWorkspace } from '../support/propbundle';
 import { loadStdLibsCached } from '../support/showcasecache';
 import { VILLAGE_TREE_IMPORTS, compileTestWorld } from '../support/world';
 
@@ -161,7 +161,7 @@ const poiChunks = buildWorldGltfBundle(inBounds).chunks.filter((c) => c.meta.poi
 assert.equal(poiChunks.length, 1, 'an in-bounds edge POI lands in exactly one chunk');
 
 // Directory compile resolves the import to the structure's id and declared size.
-const props = loadShowcasePropWorkspace(livestockEntries.map((e) => e.name));
+const props = testPropWorkspace(livestockEntries.map((e) => e.name));
 const wsCfg = JSON.stringify({
   format: 'ashfox-workspace',
   version: 2,

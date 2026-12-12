@@ -1,3 +1,4 @@
+import { treeSource, kitSource } from '../../../../../packages/engine-core/tests/support/stamps';
 import assert from 'node:assert/strict';
 import {
   livestockFiles,
@@ -10,7 +11,7 @@ import path from 'node:path';
 import { compileWorld, publishReadonly, type WorldGltfBundle } from '@ashfox/engine-core';
 import type { Snapshot } from '../../../../../packages/asset-build/src/bundle/contract';
 import { resolveStdLibraryFiles } from '../../../../../packages/asset-build/src/node/stdlib';
-import { loadShowcasePropWorkspace } from '../../../../../packages/engine-core/tests/support/propbundle';
+import { testPropWorkspace } from '../../../../../packages/engine-core/tests/support/propbundle';
 
 export const PARALLEL_JOBS = String(os.availableParallelism());
 
@@ -55,15 +56,15 @@ export const STRUCTURES = [
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 export const WORLD_ENTRY = 'assets/worlds/parallel_vale.ashfox';
 export const OAK_PATH = 'assets/structures/trees/english_oak.ashfox';
-export const OAK_SOURCE = fs.readFileSync(path.join(REPO_ROOT, 'showcase', OAK_PATH), 'utf8');
+export const OAK_SOURCE = treeSource('english_oak');
 const BRIDGE_KITS = new Map(
   ['bridge_arch', 'bridge_timber'].map((name) => {
     const rel = `assets/structures/civil/${name}.ashfox`;
-    return [rel, fs.readFileSync(path.join(REPO_ROOT, 'showcase', rel), 'utf8')];
+    return [rel, kitSource(name)];
   }),
 );
 
-/** Workspace reads for the world entry: stub structures, the showcase oak and std libraries. */
+/** Workspace reads for the world entry: stub structures, an oak fixture and std libraries. */
 export const readWorldSource = (file: string): string | undefined => {
   const model = livestockFiles.find((entry) => entry.path === file);
   if (model) return model.source;
@@ -217,7 +218,7 @@ export const assertBundlesBitIdentical = (
   }
 };
 
-const worldConfiguration = (name: string, props: ReturnType<typeof loadShowcasePropWorkspace>) =>
+const worldConfiguration = (name: string, props: ReturnType<typeof testPropWorkspace>) =>
   JSON.stringify({
     format: 'ashfox-workspace',
     version: 2,
@@ -274,7 +275,7 @@ export const makeWorldSnapshot = (
   source: string,
   extraModels: readonly string[],
 ): Snapshot => {
-  const props = loadShowcasePropWorkspace(extraModels);
+  const props = testPropWorkspace(extraModels);
   const configuration = worldConfiguration(name, props);
   return {
     input: '.ashfoxworkspace',

@@ -12,7 +12,7 @@ import {
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { assertWindingMatchesNormals } from '../support/winding';
 import { type Bundle, parseGlbJson, sha256, validateChunk, validator } from '../support/worldgltf';
-import { ARCHIPELAGO_WORLD, FROSTSPIRE_WORLD } from '../support/sealworlds';
+import { ARCHIPELAGO_WORLD, RIVER_PROBE_WORLD } from '../support/sealworlds';
 
 // Split from the edge-case world checks in worldgltf2.test.ts: validated showcase-scale bundles.
 const assertAoAndFeatureGates = (
@@ -58,7 +58,7 @@ const assertAoAndFeatureGates = (
 };
 
 const runTests = async (): Promise<void> => {
-  const frostUnit = parseWorldSource(FROSTSPIRE_WORLD, 'frostspire.ashfox');
+  const frostUnit = parseWorldSource(RIVER_PROBE_WORLD, 'river_probe.ashfox');
   const frostProd = compileTestWorld(frostUnit);
   const frostBundleA = buildWorldGltfBundle(frostProd);
   const frostBundleB = buildWorldGltfBundle(frostProd);

@@ -4,8 +4,8 @@
 
 *One deterministic compiler. Five game-asset domains. Built for developers and coding agents.*
 
-[**Asset Studio (211 stdlib + Live 3D/Audio) →**](https://ashfox.io/assets/) ·
-[Interactive Examples](https://ashfox.io/#examples) ·
+[**Asset Studio (35 works with live previews) →**](https://ashfox.io/assets/) ·
+[Interactive Examples](https://ashfox.io/#stage) ·
 [Docs](docs/README.md) ·
 [Quick Start](#60-second-quick-start)
 
@@ -57,13 +57,13 @@ Inspect the native `.ashfox` sources in the [showcase workspace](showcase/) or p
 
 | Asset | Domain | Source | Live Preview |
 | --- | --- | --- | --- |
-| Griffin guardian · 6 motions | Model | [griffin_boss.ashfox](showcase/assets/models/griffin_boss.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=griffin_boss) |
-| Red fox · 3 motions | Model | [red_fox.ashfox](showcase/assets/models/red_fox.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=red_fox) |
-| Goblin raider · 4 motions | Model | [goblin_raider.ashfox](showcase/assets/models/goblin_raider.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=goblin_raider) |
-| Sci-Fi Airlock | Structure | [scifi_airlock.ashfox](showcase/assets/structures/scifi_airlock.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=scifi_airlock) |
-| Flame Cleave | VFX | [flame_cleave.ashfox](showcase/assets/vfx/flame_cleave.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=flame_cleave) |
-| Iron sword | Sprite | [iron_sword.ashfox](showcase/assets/sprites/iron_sword.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=iron_sword) |
-| Claw strike | Sound | [claw_hit.ashfox](showcase/assets/sounds/claw_hit.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=claw_hit) |
+| Tideline heron | Model | [tideline_heron.ashfox](showcase/assets/models/tideline_heron.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=tideline_heron) |
+| Tidal observatory | Structure | [tidal_observatory.ashfox](showcase/assets/structures/tidal_observatory.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=tidal_observatory) |
+| Lantern harbor | World | [lantern_harbor.ashfox](showcase/assets/worlds/lantern_harbor.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=lantern_harbor) |
+| Spore bloom | VFX | [spore_bloom.ashfox](showcase/assets/vfx/spore_bloom.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=spore_bloom) |
+| Wayfinder dial | Sprite | [wayfinder_dial.ashfox](showcase/assets/sprites/wayfinder_dial.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=wayfinder_dial) |
+| Reed mat | Tile | [reed_mat.ashfox](showcase/assets/sprites/reed_mat.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=reed_mat) |
+| Evening marsh | Sound | [evening_marsh.ashfox](showcase/assets/sounds/evening_marsh.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=evening_marsh) |
 
 [Documentation](docs/README.md) ·
 [DSL Reference](docs/language/README.md) ·

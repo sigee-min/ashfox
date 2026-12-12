@@ -1,35 +1,32 @@
+import { STUB_SIZES } from '../support/towerproxy';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
+import { stackedPlacements } from '../../src/compiler/world/village/towerStack';
+import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
+import { buildSingleChunkGlb } from '../../src/export/targets/gltf/world/worldChunkGlb';
+import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
+import { buildPlacementWindowToneGrid } from '../../src/export/targets/gltf/world/worldWindowLod';
+import { waitForMeshoptEncoder } from '../../src/index';
+import { WorldInputError, parseWorldSource } from '../../src/project/world';
+import { compileTestWorld } from '../support/world';
+import { compileWithStdLook } from '../support/look';
+import { compileBlock, readBlock as readAsset } from '../support/highrise';
 import type {
   WorldCompiledPlacement,
   WorldProduct,
   WorldStructureCatalog,
 } from '../../src/compiler/world/contract';
-import { stackedPlacements } from '../../src/compiler/world/village/towerStack';
-import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
-import { buildSingleChunkGlb } from '../../src/export/targets/gltf/world/worldChunkGlb';
-import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
 import {
   ensureChunkColumnScratch,
   fillChunkColumnScratch,
 } from '../../src/export/targets/gltf/world/worldColumns';
-import { buildPlacementWindowToneGrid } from '../../src/export/targets/gltf/world/worldWindowLod';
-import { waitForMeshoptEncoder } from '../../src/index';
-import { WorldInputError, parseWorldSource } from '../../src/project/world';
-import { loadStdLibsCached } from '../support/showcasecache';
-import { compileShowcaseStructure } from '../support/showworld';
-import { compileTestWorld } from '../support/world';
-import { compileWithStdLook } from '../support/look';
 
 // #502: a `tower` building stacks a podium, `floors` shaft repeats and a crown on one footprint
 // through the existing structure stamping path, and fails closed at the tower's source span.
 
-const ASSETS = path.resolve(__dirname, '../../../../showcase/assets');
-const MODULES = ['cbd_podium_lobby', 'cbd_curtain_shaft', 'cbd_crown'] as const;
+const MODULES = ['foyer', 'storey', 'attic'] as const;
 
 const failsWith = (code: string) => (error: unknown) =>
   error instanceof WorldInputError &&
@@ -37,7 +34,7 @@ const failsWith = (code: string) => (error: unknown) =>
   (error.detail.span?.start.line ?? 0) >= 1;
 
 const IMPORTS = [
-  ...MODULES.map((m) => `import "../structures/cbd/${m}.ashfox" as ${m};`),
+  ...MODULES.map((m) => `import "../structures/blocks/${m}.ashfox" as ${m};`),
   'import "../structures/trees/urban_street_tree.ashfox" as urban_street_tree;',
 ].join('\n  ');
 
@@ -60,37 +57,22 @@ world tower_probe {
   }
 }`;
 
-const tower = (
-  floors: number,
-  shaft = 'cbd_curtain_shaft',
-  extra = '',
-  offset = '(0, 0, 0)',
-): string =>
-  `podium = cbd_podium_lobby; shaft = ${shaft}; floors = ${floors}; crown = cbd_crown; offset = ${offset}; facing = 180; ${extra}`;
-
-const STUB_SIZES = {
-  cbd_podium_lobby: [16, 9, 16],
-  cbd_curtain_shaft: [16, 5, 16],
-  cbd_crown: [16, 9, 16],
-} as const;
+const tower = (floors: number, shaft = 'storey', extra = '', offset = '(0, 0, 0)'): string =>
+  `podium = foyer; shaft = ${shaft}; floors = ${floors}; crown = attic; offset = ${offset}; facing = 180; ${extra}`;
 
 const testGrammar = (): void => {
   const unit = parseWorldSource(world(tower(40)), 'w.ashfox');
   const b = unit.settlements[0]!.buildings[0]!;
-  assert.equal(b.structure, 'cbd_podium_lobby');
+  assert.equal(b.structure, 'foyer');
   assert.equal(b.alias, 'spire_one');
   assert.deepEqual(
     { shaft: b.tower?.shaft, floors: b.tower?.floors, crown: b.tower?.crown },
-    { shaft: 'cbd_curtain_shaft', floors: 40, crown: 'cbd_crown' },
+    { shaft: 'storey', floors: 40, crown: 'attic' },
   );
   const invalid: readonly (readonly [string, string, string])[] = [
-    [
-      'podium = cbd_podium_lobby; shaft = cbd_curtain_shaft; floors = 2;',
-      'world.syntax',
-      'no crown',
-    ],
-    [tower(2, 'cbd_curtain_shaft', 'floors = 3;'), 'world.syntax', 'duplicate key'],
-    [tower(2, 'cbd_curtain_shaft', 'height = 3;'), 'world.syntax', 'closed key set'],
+    ['podium = foyer; shaft = storey; floors = 2;', 'world.syntax', 'no crown'],
+    [tower(2, 'storey', 'floors = 3;'), 'world.syntax', 'duplicate key'],
+    [tower(2, 'storey', 'height = 3;'), 'world.syntax', 'closed key set'],
     [tower(0), 'world.syntax', 'zero floors'],
     [tower(2.5), 'world.syntax', 'fractional floors'],
     [tower(2, 'missing_shaft'), 'world.import', 'unknown module'],
@@ -117,37 +99,29 @@ const testStubComposition = (): void => {
   const expanded = stackedPlacements(a.settlements[0]!.placements);
   const modules = expanded.filter((p) => p.alias.startsWith('spire_one'));
   assert.equal(modules.length, 42, 'stamped frames are the podium plus every module');
-  assert.equal(modules.at(-1)!.structure, 'cbd_crown');
+  assert.equal(modules.at(-1)!.structure, 'attic');
   assert.equal(modules.at(-1)!.position[1], podium.position[1] + 209);
   assert.ok(modules.every((p) => p.position[0] === podium.position[0]));
   assert.equal(stackedPlacements(a.settlements[0]!.placements), expanded, 'one cached expansion');
-  const mismatch = { ...STUB_SIZES, cbd_crown: [12, 9, 16] as const };
+  const mismatch = { ...STUB_SIZES, attic: [12, 9, 16] as const };
   assert.throws(() => compileTestWorld(unit, mismatch), failsWith('world.layout'), 'footprint');
   const tall = parseWorldSource(world(tower(120)), 'w.ashfox');
   assert.throws(() => compileTestWorld(tall, STUB_SIZES), failsWith('world.layout'), 'height');
-  const noDesign = parseWorldSource(world(tower(2, 'cbd_curtain_shaft.mauve')), 'w.ashfox');
+  const noDesign = parseWorldSource(world(tower(2, 'storey.mauve')), 'w.ashfox');
   assert.throws(() => compileTestWorld(noDesign, STUB_SIZES), failsWith('world.import'), 'design');
-};
-
-const readAsset = (logical: string): string | undefined => {
-  if (logical.startsWith('library/') && logical.endsWith('.ashfox')) {
-    return loadStdLibsCached().get(logical.slice('library/'.length, -'.ashfox'.length));
-  }
-  const full = path.join(ASSETS, logical.replace(/^assets\//, ''));
-  return fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : undefined;
 };
 
 const testAuthoredModules = (): void => {
   for (const name of MODULES) {
-    const product = compileShowcaseStructure(`cbd/${name}.ashfox`).structure;
+    const product = compileBlock(name).structure;
     const failed = product.audit.hardGates.filter((g) => !g.passed).map((g) => g.id);
     assert.deepEqual(failed, [], `${name} hard gates`);
     assert.ok(product.audit.passed, `${name} audit score ${product.audit.score}`);
     const [x, , z] = product.grid.size;
     assert.deepEqual([x, z], [16, 16], `${name} shares the tower footprint`);
   }
-  const { variants } = compileShowcaseStructure('cbd/cbd_curtain_shaft.ashfox');
-  assert.deepEqual(Object.keys(variants), ['blue_grey', 'bronze', 'vertical_fin']);
+  const { variants } = compileBlock('storey');
+  assert.deepEqual(Object.keys(variants), ['inset', 'center', 'outset']);
   const digests = Object.values(variants).map(({ grid: g }) => {
     assert.ok(g.voxels instanceof Int32Array);
     return createHash('sha256')
@@ -161,19 +135,19 @@ const testAuthoredModules = (): void => {
 const designModuleProbe = () => {
   const file = 'worlds/tower_probe.ashfox';
   const unit = parseWorldSource(world(tower(2)), file);
-  const shaft = 'cbd_curtain_shaft';
+  const shaft = 'storey';
   const probe = {
     ...unit,
     entryImports: unit.entryImports.filter((imp) => imp.alias === shaft),
   };
-  const root = 'structures/cbd/cbd_curtain_shaft.ashfox';
-  const middle = 'structures/cbd/frame.ashfox';
-  const leaf = 'structures/cbd/trim.ashfox';
+  const root = 'structures/blocks/storey.ashfox';
+  const middle = 'structures/blocks/frame.ashfox';
+  const leaf = 'structures/blocks/trim.ashfox';
   const sources = new Map([
     [
       root,
       `ashfox 1
-structure cbd_curtain_shaft {
+structure storey {
   import "./frame.ashfox" as frame;
   size = (3b, 3b, 3b);
   params { x = 0; }
@@ -233,29 +207,29 @@ const testDesignModuleReads = (): void => {
 };
 
 const testDesignCatalog = (): void => {
-  const src = world(tower(20, 'cbd_curtain_shaft.bronze'));
+  const src = world(tower(20, 'storey.center'));
   const unit = parseWorldSource(src, 'assets/worlds/tower_probe.ashfox');
   const { structures, trees } = resolveWorldStructures(
     unit,
     'assets/worlds/tower_probe.ashfox',
     readAsset,
   );
-  const { structure, variants } = compileShowcaseStructure('cbd/cbd_curtain_shaft.ashfox');
-  assert.deepEqual(structures.get('cbd_curtain_shaft')?.grid, structure.grid);
+  const { structure, variants } = compileBlock('storey');
+  assert.deepEqual(structures.get('storey')?.grid, structure.grid);
   for (const [name, variant] of Object.entries(variants)) {
-    assert.deepEqual(structures.get(`cbd_curtain_shaft.${name}`)?.grid, variant.grid);
+    assert.deepEqual(structures.get(`storey.${name}`)?.grid, variant.grid);
   }
-  const bronze = structures.get('cbd_curtain_shaft.bronze');
-  assert.equal(bronze?.id, 'cbd_curtain_shaft.bronze');
-  assert.ok(bronze?.grid, 'design variants carry their evaluated grid');
+  const center = structures.get('storey.center');
+  assert.equal(center?.id, 'storey.center');
+  assert.ok(center?.grid, 'design variants carry their evaluated grid');
   const product = compileWithStdLook(unit, {
     structures,
     trees,
     file: 'assets/worlds/tower_probe.ashfox',
   });
   const podium = towerPlacement(product);
-  assert.equal(podium.stack?.levels[0]?.structure, 'cbd_curtain_shaft.bronze');
-  assert.ok(product.structures?.['cbd_curtain_shaft.bronze'], 'variant ships in the catalog');
+  assert.equal(podium.stack?.levels[0]?.structure, 'storey.center');
+  assert.ok(product.structures?.['storey.center'], 'variant ships in the catalog');
 };
 
 const testPlacementHeightLimit = (): void => {
@@ -269,10 +243,7 @@ const testPlacementHeightLimit = (): void => {
   // 9 + 90*5 + 9 = 468; at pad 24 + offsetY 0 => 492 <= 512 succeeds, offsetY 24 => 516 fails.
   const fits = parseWorldSource(world(tower(90)), 'w.ashfox');
   assert.equal(towerPlacement(compileTestWorld(fits, STUB_SIZES)).position[1], 24);
-  const offsetOverflow = parseWorldSource(
-    world(tower(90, 'cbd_curtain_shaft', '', '(0, 24, 0)')),
-    'w.ashfox',
-  );
+  const offsetOverflow = parseWorldSource(world(tower(90, 'storey', '', '(0, 24, 0)')), 'w.ashfox');
   assert.throws(
     () => compileTestWorld(offsetOverflow, STUB_SIZES),
     failsWith('world.layout'),
@@ -287,13 +258,13 @@ const testSubterraneanOriginY = (): void => {
     'worlds/tower_probe.ashfox',
     readAsset,
   );
-  const basePodium = structures.get('cbd_podium_lobby')!;
-  const baseShaft = structures.get('cbd_curtain_shaft')!;
-  const baseCrown = structures.get('cbd_crown')!;
+  const basePodium = structures.get('foyer')!;
+  const baseShaft = structures.get('storey')!;
+  const baseCrown = structures.get('attic')!;
   const withBasementPodium: WorldStructureCatalog = new Map([
     ...structures,
     [
-      'cbd_podium_lobby',
+      'foyer',
       {
         ...basePodium,
         size: [16, 13, 16],
@@ -313,7 +284,7 @@ const testSubterraneanOriginY = (): void => {
   );
   const badShaft: WorldStructureCatalog = new Map([
     ...structures,
-    ['cbd_curtain_shaft', { ...baseShaft, grid: { ...baseShaft.grid!, originY: -2 } }],
+    ['storey', { ...baseShaft, grid: { ...baseShaft.grid!, originY: -2 } }],
   ]);
   assert.throws(
     () => compileWithStdLook(unit, { structures: badShaft, trees, file: 'w.ashfox' }),
@@ -322,7 +293,7 @@ const testSubterraneanOriginY = (): void => {
   );
   const badCrown: WorldStructureCatalog = new Map([
     ...structures,
-    ['cbd_crown', { ...baseCrown, grid: { ...baseCrown.grid!, originY: -2 } }],
+    ['attic', { ...baseCrown, grid: { ...baseCrown.grid!, originY: -2 } }],
   ]);
   assert.throws(
     () => compileWithStdLook(unit, { structures: badCrown, trees, file: 'w.ashfox' }),
@@ -378,11 +349,19 @@ const testFortyFloorStampedEquivalenceAndDeterminism = (): void => {
   );
 };
 
-const testCbdShowcaseChunkBudget = (): void => {
-  const src = readAsset('worlds/cbd_towers.ashfox')!;
-  const unit = parseWorldSource(src, 'assets/worlds/cbd_towers.ashfox');
+const testTowerChunkBudget = (): void => {
+  const stacks = Array.from({ length: 12 }, (_, i) => {
+    const x = (i % 4) * 32 - 48;
+    const z = Math.floor(i / 4) * 40 - 40;
+    return `tower bank_${i} { ${tower(i === 3 ? 40 : 20 + i, 'storey', '', `(${x}, 0, ${z})`)} }`;
+  });
+  const src = world('')
+    .replace('tower spire_one {  }', stacks.join('\n'))
+    .replace('radius = 40;', 'radius = 94;')
+    .replace('chunk_size = 64u;', 'chunk_size = 32u;');
+  const unit = parseWorldSource(src, 'assets/worlds/banking.ashfox');
   const towers = unit.settlements[0]!.buildings.filter((b) => b.tower);
-  assert.equal(towers.length, 12, 'cbd_towers has 12 towers');
+  assert.equal(towers.length, 12, 'banking has 12 towers');
   const floors = towers.map((b) => b.tower!.floors);
   assert.ok(
     floors.every((f) => f >= 20 && f <= 40),
@@ -393,14 +372,23 @@ const testCbdShowcaseChunkBudget = (): void => {
 
   const { structures, trees } = resolveWorldStructures(
     unit,
-    'assets/worlds/cbd_towers.ashfox',
+    'assets/worlds/banking.ashfox',
     readAsset,
   );
   const product = compileWithStdLook(unit, {
     structures,
     trees,
-    file: 'assets/worlds/cbd_towers.ashfox',
+    file: 'assets/worlds/banking.ashfox',
   });
+  assert.ok(
+    product.settlements[0]!.placements.some(
+      (p) =>
+        p.alias === 'bank_3' &&
+        p.position[0] === 48 &&
+        p.position[2] === -40 &&
+        p.stack?.levels.length === 41,
+    ),
+  );
   const baseline: WorldProduct = {
     ...product,
     settlements: product.settlements.map((s) => ({
@@ -408,7 +396,7 @@ const testCbdShowcaseChunkBudget = (): void => {
       placements: s.placements.map(({ stack: _stack, ...rest }) => rest),
     })),
   };
-  // Chunk (5, 2) covers x=[32,64), z=[-64,-32) containing 40-floor delta_tower at (48, -40).
+  // Chunk (5, 2) covers x=[32,64), z=[-64,-32) containing 40-floor bank_3 at (48, -40).
   const towerChunk = buildSingleChunkGlb(product, 5, 2, 32, -64, 0, 260, []);
   const baseChunk = buildSingleChunkGlb(baseline, 5, 2, 32, -64, 0, 260, []);
   assert.ok(
@@ -422,10 +410,10 @@ const testCbdShowcaseChunkBudget = (): void => {
 };
 
 const testUpperShaftWindowTone = (): void => {
-  const shaftGrid = compileShowcaseStructure('cbd/cbd_curtain_shaft.ashfox').structure.grid;
+  const shaftGrid = compileBlock('storey').structure.grid;
   const base: WorldCompiledPlacement = {
-    settlement: 'cbd_core',
-    structure: 'cbd_curtain_shaft',
+    settlement: 'banking',
+    structure: 'storey',
     alias: 'spire_one',
     position: [0, 24, 0],
     facingDeg: 180,
@@ -460,7 +448,7 @@ const run = async (): Promise<void> => {
   testPlacementHeightLimit();
   testSubterraneanOriginY();
   testFortyFloorStampedEquivalenceAndDeterminism();
-  testCbdShowcaseChunkBudget();
+  testTowerChunkBudget();
   testUpperShaftWindowTone();
   console.log('tower stack tests ok');
 };

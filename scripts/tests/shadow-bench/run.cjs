@@ -5,6 +5,10 @@ const path = require('node:path');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
 const esbuild = require('esbuild');
+const { ASSET_CATALOG } = require('../../landing/catalog');
+const worlds = ASSET_CATALOG.filter(({ sourcePath }) => sourcePath.includes('/worlds/')).map(
+  ({ id }) => id,
+);
 
 const assets = path.resolve(process.argv[2] ?? '');
 const mode = process.argv[3] ?? 'isolated';
@@ -82,6 +86,7 @@ async function main() {
       platform: 'browser',
       format: 'iife',
       target: 'chrome130',
+      define: { SHOWCASE_WORLDS: JSON.stringify(worlds) },
       loader: { '.glsl': 'text' },
       outfile: bundle,
       plugins: [

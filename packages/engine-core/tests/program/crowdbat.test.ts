@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
+import { loadSlicedShowcaseWorkspace, loadStdLibsCached } from '../support/showcasecache';
 import {
   adaptProjectForExport,
   bakeModelCrowdBat,
@@ -12,7 +11,6 @@ import {
   openAssetProject,
   rasterizeTexture,
   sha256ByteDigest,
-  virtualLibrarySpecifierFromPath,
   type CompiledGltfSkinSource,
   type ProjectDocument,
 } from '../../src';
@@ -31,28 +29,6 @@ import { alignQuatHemisphere, mulQuat, slerpQuat } from '../../src/animation/qua
 import { canonicalQuaternionFromEuler } from '../../src/model/transform';
 import { effectivelyVisibleSceneNodeIds } from '../../src/sceneVisibility';
 import { compareText } from '@ashfox/internal-contracts';
-
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const STD_DIR = path.join(REPO_ROOT, 'library', 'std');
-
-const walkStdDisk = (
-  dir: string,
-  rel = '',
-  out = new Map<string, string>(),
-): Map<string, string> => {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const nextRel = rel ? `${rel}/${entry.name}` : entry.name;
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) walkStdDisk(full, nextRel, out);
-    else if (entry.isFile() && entry.name.endsWith('.ashfox')) {
-      const spec = virtualLibrarySpecifierFromPath(`library/std/${nextRel}`);
-      if (spec) out.set(spec, fs.readFileSync(full, 'utf8'));
-    }
-  }
-  return out;
-};
-
-const virtualLibs = walkStdDisk(STD_DIR);
 
 // 1. IEEE 754 binary16 float16 encoder/decoder verification.
 {
@@ -200,74 +176,11 @@ const verifyBatAccuracy = (
   }
 };
 
-// 3. Compiled goblin_archer AST with crowd = true: size, accuracy, GLTF IBMs, and SHA-256 determinism.
+// 3. Compiled tideline_heron AST with crowd = true: size, accuracy, GLTF IBMs, and SHA-256 determinism.
 {
-  const archerSrc = fs.readFileSync(
-    path.join(REPO_ROOT, 'showcase/assets/models/goblin_archer.ashfox'),
-    'utf8',
-  );
-  const goblinKit = fs.readFileSync(
-    path.join(REPO_ROOT, 'showcase/assets/module/goblin/goblin_kit.ashfox'),
-    'utf8',
-  );
-  const archerKit = fs.readFileSync(
-    path.join(REPO_ROOT, 'showcase/assets/module/goblin/goblin_archer_kit.ashfox'),
-    'utf8',
-  );
-  const archerSkins = fs.readFileSync(
-    path.join(REPO_ROOT, 'showcase/assets/module/goblin/goblin_archer_skins.ashfox'),
-    'utf8',
-  );
-  const archerWs = JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 2,
-    name: 'archer_crowd_test',
-    packages: [
-      {
-        name: 'models',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          entries: [{ name: 'goblin_archer', path: 'goblin_archer.ashfox' }],
-          modules: [],
-          dependencies: [{ name: 'shared_modules' }],
-        },
-      },
-      {
-        name: 'shared_modules',
-        root: 'assets/module/goblin',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          entries: [],
-          modules: [
-            { subpath: './goblin_kit', path: 'goblin_kit.ashfox' },
-            { subpath: './goblin_archer_kit', path: 'goblin_archer_kit.ashfox' },
-            { subpath: './goblin_archer_skins', path: 'goblin_archer_skins.ashfox' },
-          ],
-          dependencies: [],
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [],
-  });
-  const compileArcher = () =>
-    compileDirectoryWorkspace(
-      archerWs,
-      [
-        { path: 'assets/models/goblin_archer.ashfox', source: archerSrc },
-        { path: 'assets/module/goblin/goblin_kit.ashfox', source: goblinKit },
-        { path: 'assets/module/goblin/goblin_archer_kit.ashfox', source: archerKit },
-        { path: 'assets/module/goblin/goblin_archer_skins.ashfox', source: archerSkins },
-      ],
-      virtualLibs,
-    );
-
-  const [z1, z2] = [compileArcher(), compileArcher()];
+  const { cfg, files } = loadSlicedShowcaseWorkspace({ models: ['tideline_heron'] });
+  const compileHeron = () => compileDirectoryWorkspace(cfg, files, loadStdLibsCached());
+  const [z1, z2] = [compileHeron(), compileHeron()];
   assert.equal(z1.ok && z2.ok, true);
   if (z1.ok && z2.ok && z1.products[0]?.kind === 'model' && z2.products[0]?.kind === 'model') {
     const o1 = openAssetProject({
@@ -301,7 +214,7 @@ const verifyBatAccuracy = (
       verifyBatAccuracy(doc1, bat1);
 
       const sealed = validateExportTarget(
-        adaptProjectForExport(doc1, { target: 'glb', modelPath: 'goblin_archer' }),
+        adaptProjectForExport(doc1, { target: 'glb', modelPath: 'tideline_heron' }),
         { profileId: 'gltf.2', errorMessage: 'gltf validation failed' },
       ).document;
       const quantizedGltf = buildGltf(sealed);
@@ -421,7 +334,7 @@ const verifyBatAccuracy = (
       const textures = new Map(Object.values(doc1.textures).map((t) => [t.source.key, t]));
       const optPromise = exportProductionProjectResolved(
         o1.project,
-        { target: 'glb', modelPath: 'goblin_archer' },
+        { target: 'glb', modelPath: 'tideline_heron' },
         {
           resolveBlob: async (ref) => {
             const t = textures.get(ref.key);
@@ -431,15 +344,15 @@ const verifyBatAccuracy = (
           },
         },
       ).then((bundle) => {
-        assert.ok(bundle.files.some((f) => f.path === 'goblin_archer.bat.bin'));
-        assert.ok(bundle.files.some((f) => f.path === 'goblin_archer.bat.json'));
+        assert.ok(bundle.files.some((f) => f.path === 'tideline_heron.bat.bin'));
+        assert.ok(bundle.files.some((f) => f.path === 'tideline_heron.bat.json'));
       });
       (
         globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
       ).__ashfoxEngineTestPromises?.push(optPromise);
 
       console.log(
-        `goblin_archer BAT ok: bones=${bat1.metadata.boneCount} tex=${bat1.metadata.width}x${bat1.metadata.height} bytes=${bat1.binary.byteLength} sha256=${sha256ByteDigest(bat1.binary).slice(0, 19)}`,
+        `tideline_heron BAT ok: bones=${bat1.metadata.boneCount} tex=${bat1.metadata.width}x${bat1.metadata.height} bytes=${bat1.binary.byteLength} sha256=${sha256ByteDigest(bat1.binary).slice(0, 19)}`,
       );
     }
   }

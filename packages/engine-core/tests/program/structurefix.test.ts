@@ -1,3 +1,6 @@
+import { compileCradle } from '../support/cradle';
+import { compileTestModels } from '../support/propbundle';
+import { loadSlicedShowcaseWorkspace } from '../support/showcasecache';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,7 +11,6 @@ import {
   parseStructureSource,
   virtualLibrarySpecifierFromPath,
   type CompiledModel,
-  type DirectoryFile,
 } from '../../src/index';
 import { testStructureSource } from '../support/structuresource';
 
@@ -34,9 +36,6 @@ const STD_LIBS = loadStdLibs();
 
 const relativePosix = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
-
-const readPropFixture = (name: string): string =>
-  fs.readFileSync(path.join(REPO_ROOT, 'showcase/assets/models', `${name}.ashfox`), 'utf8');
 
 const compileSingleModel = (
   entryName: string,
@@ -76,47 +75,9 @@ const compileSingleModel = (
 };
 
 const testMixedStructureAndSharedPropWorkspace = (): void => {
-  const dir = path.join(REPO_ROOT, 'showcase');
-  const read = (rel: string) => fs.readFileSync(path.join(dir, rel), 'utf8');
-  const files: DirectoryFile[] = [
-    { path: 'assets/structures/tavern.ashfox', source: read('assets/structures/tavern.ashfox') },
-    {
-      path: 'assets/models/wall_lantern.ashfox',
-      source: read('assets/models/wall_lantern.ashfox'),
-    },
-  ];
-  const config = JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 2,
-    name: 'mixed-props',
-    packages: [
-      {
-        name: 'structures',
-        root: 'assets/structures',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          entries: [{ name: 'tavern', path: 'tavern.ashfox' }],
-          modules: [],
-          dependencies: [],
-        },
-      },
-      {
-        name: 'props',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          entries: [{ name: 'wall_lantern', path: 'wall_lantern.ashfox' }],
-          modules: [],
-          dependencies: [],
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'build' },
-    exports: [],
+  const { cfg: config, files } = loadSlicedShowcaseWorkspace({
+    structures: ['kiln_hall'],
+    models: ['tideline_heron'],
   });
   const compiled = compileDirectoryWorkspace(config, files, STD_LIBS);
   if (!compiled.ok) throw new Error(compiled.diagnostics.map((d) => d.message).join('\n'));
@@ -124,19 +85,12 @@ const testMixedStructureAndSharedPropWorkspace = (): void => {
 };
 
 const testQualifiedCustomModelAliases = (): void => {
-  const chest = compileSingleModel(
-    'treasure_chest',
-    'props/treasure_chest.ashfox',
-    readPropFixture('treasure_chest'),
-  );
-  const lantern = compileSingleModel(
-    'wall_lantern',
-    'props/wall_lantern.ashfox',
-    readPropFixture('wall_lantern'),
-  );
+  const models = compileTestModels(['wall_lantern']);
+  const chest = compileCradle().model;
+  const lantern = models.get('wall_lantern')!.model;
   const m1 = `ashfox 1
 module m1 {
-  import "./props/treasure_chest.ashfox" as prop;
+  import "./props/cradle.ashfox" as prop;
   palette { p = asset(prop, "minecraft:chest[facing=south]"); }
   export prefab A { set { at = (0b, 0b, 0b); block = p; } }
 }`;

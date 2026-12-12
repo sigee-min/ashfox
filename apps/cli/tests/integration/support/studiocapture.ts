@@ -123,7 +123,7 @@ export async function testStudioLooks(root: string, browser: ChromeRenderer) {
       frames.push(frame);
     }
   }
-  const name = 'gold_burst.ashfox';
+  const name = 'spore_bloom.ashfox';
   const source = fs.readFileSync(path.join(root, 'showcase/assets/vfx', name), 'utf8');
   await studioFrame(browser, { name, source }, 'peak');
 }

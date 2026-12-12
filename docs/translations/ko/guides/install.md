@@ -30,7 +30,7 @@ Node.js 24 이상과 npm이 필요합니다. 계정이나 API 키는 필요하�
 
 {{source-code:2}}
 
-`build`가 출력한 export 디렉터리에서 `iron_sword.png`를 여세요. 코딩 에이전트로 `.ashfox` 원본을 편집한 뒤 다시 빌드하세요.
+`build`가 출력한 export 디렉터리에서 `items_wayfinder_dial.png`를 여세요. 코딩 에이전트로 `.ashfox` 원본을 편집한 뒤 다시 빌드하세요.
 
 프로젝트에 `package.json`과 `package-lock.json`을 함께 커밋하세요. 가이드의 `npx --no-install ashfox`는 설치된 CLI를 실행하며 없을 때 다른 패키지를 받지 않습니다. URL은 GitHub 릴리스 하나의 CLI와 대응 스타터를 고정합니다. 다른 머신에서는 `npm ci`로 잠긴 버전을 복원합니다. 로컬 패키지도 보관하려면 아래 오프라인 방식을 쓰세요.
 

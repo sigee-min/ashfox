@@ -1,0 +1,30 @@
+ashfox 1
+sound wind_tunnel {
+  profile = ambient; channels = 2; duration = 5s; seed = 955;
+  preview inspect { sheet = inspect; }
+  space { preset = cavern; mix = 17%; }
+
+  voice draft : noise {
+    color = pink; highpass = 70hz; lowpass = 1200hz -> 7200hz -> 2400hz; drift { target = gain; depth = 0.27; rate = 0.7hz; }
+    gain = smooth(0: 0.42 -> 0.33: 0.7 -> 0.78: 0.35 -> 1: 0.52);
+  }
+
+  voice pipe : osc {
+    waveform = sine; pitch = 195hz -> 226hz -> 183hz; pan = 0.6 -> -0.6; unison = 3; detune_cents = 12cents;
+    gain { env = ad; attack = 937ms; peak = 0.075; curve = exp; }
+  }
+
+  voice gust : granular {
+    texture = wind; density = 162; grain_ms = 96ms; stereo_width = 0.96; highpass = 105hz;
+    gain { env = ad; attack = 604ms; peak = 0.52; curve = exp; }
+  }
+
+  seq phrase {
+    step note_0 { voice = draft; at = 0ms; duration = 5000ms; pitch = 0cents; vary_gain = 91%..109%; }
+    step note_1 { voice = pipe; at = 428ms; duration = 3411ms; pitch = 0cents; vary_gain = 91%..109%; }
+    step note_2 { voice = gust; at = 776ms; duration = 2400ms; pitch = 0cents; vary_gain = 91%..109%; }
+    step note_3 { voice = gust; at = 2667ms; duration = 1895ms; pitch = 0cents; vary_gain = 91%..109%; }
+  }
+  loop { at = 0.5s..4.5s; xfade = 360ms; }
+  master { gain = 2db; peak = -1.5db; air = 19%; width = 1.12; limit = true; }
+}

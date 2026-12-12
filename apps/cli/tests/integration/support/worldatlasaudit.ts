@@ -150,18 +150,18 @@ export const auditWorldAtlas = (root: THREE.Object3D): void => {
     }
   });
   if (!lifeMeshes.has('ashfoxWorldBirds')) {
-    throw new Error('Thornhold is missing its ashfoxWorldBirds life mesh');
+    throw new Error('District is missing its ashfoxWorldBirds life mesh');
   }
   if (particleBuckets === 0 || particleBuckets > 8) {
-    throw new Error(`Thornhold ambient particle buckets out of range (${particleBuckets})`);
+    throw new Error(`District ambient particle buckets out of range (${particleBuckets})`);
   }
-  if (!npcCrowds) throw new Error('Thornhold residents render no imported NPC crowd');
+  if (!npcCrowds) throw new Error('District residents render no imported NPC crowd');
   if (!['chicken', 'sheep', 'cow'].some((kind) => lifeMeshes.has(`ashfoxWorldLife_${kind}`))) {
-    throw new Error('Thornhold is missing its animal life meshes');
+    throw new Error('District is missing its animal life meshes');
   }
   if (![0, 1, 2].every((tier) => tiers.has(tier)) || !packedMeshes || !horizon || !interiors) {
     throw new Error(
-      `Incomplete Thornhold atlas audit (tiers ${[...tiers]}, packed ${packedMeshes}, horizon ${horizon}, interiors ${interiors})`,
+      `Incomplete District atlas audit (tiers ${[...tiers]}, packed ${packedMeshes}, horizon ${horizon}, interiors ${interiors})`,
     );
   }
 };

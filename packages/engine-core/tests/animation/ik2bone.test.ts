@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
-import { loadSlicedShowcaseWorkspace, loadStdLibsCached } from '../support/showcasecache';
+import { bipedSource, compileActors } from '../support/actors';
 import {
-  compileDirectoryWorkspace,
   compileProjectBundleResolved,
   generateRuntimeSdk,
   openAssetProject,
@@ -20,8 +19,6 @@ import {
   sampleComposedNumericTransformChannel,
   sampleComposedQuaternionChannel,
 } from '../../src/animation/numericChannel';
-
-const virtualLibs = loadStdLibsCached();
 
 const assertVecNear = (a: Vec3, b: Vec3, tol: number, label: string): void => {
   const err = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
@@ -94,7 +91,7 @@ const assertVecNear = (a: Vec3, b: Vec3, tol: number, label: string): void => {
   }
 }
 
-// 3. Cross-proportion x all-weapon verification matrix (< 0.02m grip, < 0.03m offhand IK lock).
+// 3. Cross-proportion x motion-set verification matrix (< 0.02m grip, < 0.03m offhand IK lock).
 interface PoseNode {
   pos: [number, number, number];
   rot: [number, number, number, number];
@@ -194,54 +191,8 @@ const exportGlbDoc = async (
 const compileProportionChar = async (
   skelName: string,
 ): Promise<{ model: CompiledModel; doc: GltfDocument }> => {
-  const src = `ashfox 1
-model ${skelName.toLowerCase()} {
-  import "std/model/rig/biped" as biped; import "std/model/anatomy/human_body" as body_kit;
-  import "std/model/motion/humanoid/onehand_melee" as m1; import "std/model/motion/humanoid/twohand_melee" as m2;
-  import "std/model/motion/humanoid/bow" as mb; import "std/model/motion/humanoid/crossbow" as mx;
-  import "std/model/motion/humanoid/staff" as ms; import "std/model/motion/humanoid/shield" as msh;
-  settings { density = 16; forward = north; profile = creature; } skeleton = biped.${skelName};
-  motions = [m1.onehand_idle, m2.twohand_idle, mb.biped_bow_aim_hold, mx.biped_crossbow_aim, ms.staff_idle, msh.shield_block_hold];
-  surface skin: body_kit.HumanBodySurface {
-    material = double;
-    texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 255; palette { void = #22262e; tone = (#444c5c, #748096, #adb8cf); } ${['pelvis', 'belt', 'waist', 'chest', 'chest_detail', 'shoulder', 'neck', 'head', 'jaw', 'brow', 'ear', 'upper_arm', 'forearm', 'hand', 'thumb', 'thigh', 'shin', 'boot_cuff', 'boot', 'sole'].map((c) => `chart ${c} box { fill = tone; }`).join(' ')} }
-  }
-  surface face_s: body_kit.HumanFaceSurface {
-    material = cutout;
-    texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 0; palette { void = #000000; tone = (#444c5c, #748096, #adb8cf); } ${['neutral', 'blink', 'happy', 'angry', 'hurt'].map((c) => `chart ${c} flat { fill = tone; mask { rect full { x = 0px; y = 0px; width = 6px; height = 4px; } } }`).join(' ')} }
-  }
-  use body_kit.HumanBody as body { skeleton = biped.BipedRig; skin = skin; face_surf = face_s; }
-}`;
-  const wsJson = JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 2,
-    name: 'mat',
-    packages: [
-      {
-        name: 'app',
-        root: 'assets',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          entries: [{ name: skelName.toLowerCase(), path: 'models/c.ashfox' }],
-          modules: [],
-          dependencies: [],
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist' },
-    exports: [],
-  });
-  const res = compileDirectoryWorkspace(
-    wsJson,
-    [{ path: 'assets/models/c.ashfox', source: src }],
-    virtualLibs,
-  );
-  assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
-  const prod = res.products[0]!;
-  assert.ok(prod?.kind === 'model');
+  const [prod] = compileActors({ [skelName.toLowerCase()]: bipedSource(skelName) });
+  assert.ok(prod);
   const opened = openAssetProject({
     workspace: prod.workspace,
     entry: prod.entry,
@@ -250,7 +201,7 @@ model ${skelName.toLowerCase()} {
   assert.ok(opened.ok);
   const doc = await exportGlbDoc(opened.project, `models/${skelName.toLowerCase()}`);
   return {
-    model: opened.project.document as unknown as CompiledModel,
+    model: prod.model,
     doc: appendHooksToGltfDocument(doc, prod.hooks, {
       unitScale: 1 / 16,
       rigSockets: prod.telemetry?.rigSockets,
@@ -259,24 +210,43 @@ model ${skelName.toLowerCase()} {
   };
 };
 
-const WEAPON_IDS = new Set(
-  (
-    'ranger_sword short_bow crystal_staff arcane_staff ' +
-    'paladin_shield iron_maul raider_cleaver raider_shield pyro_staff satchel_bomb ' +
-    'arming_sword round_shield steel_halberd heavy_crossbow gnarled_staff hand_mortar ' +
-    'hand_bomb goblin_bow bone_totem drum_mallet war_cleaver trunk_club'
-  ).split(' '),
-);
+// Neutral marker blocks exercise the animation metadata and socket transforms.
+const markerSource = (name: string, set: string) => `ashfox 1
+model ${name} {
+ import "std/core/hook/combat" as hooks;
+ rig contract R { joint root { parent = none; role = root; channels = rotation; } }
+ skeleton S implements R { bind root { parent_origin = (0u,0u,0u); } }
+ surface contract C { chart stripe box { coverage = opaque; } material = opaque; }
+ surface ink: C {
+  material = opaque;
+  texture t { background = sky; background_alpha = 255;
+   palette { sky = ramp(#5193b7,cool); }
+   chart stripe box { fill = sky; }
+  }
+ }
+ component Tag {
+  requires rig s: R; requires surface c: C;
+  bind bone root to s.root;
+  geometry { bone root { cube marker { origin = (-1u,0u,-1u); size = (2u,2u,2u); surface = c.stripe; } } }
+ }
+ settings { density = 16; forward = north; profile = prop; }
+ skeleton = S;
+ use Tag as tag { s = R; c = ink; }
+ anchor grip : hooks.WeaponGripAnchor { bone = root; at = (0u,1u,0u); }
+ ${set === 'twohand_melee' ? 'anchor offhand_grip : hooks.WeaponGripAnchor { bone = root; at = (0u,1u,-4u); hand = offhand; }' : ''}
+ meta weapon : hooks.WeaponMeta { kind = ${set}; motion_set = "${set}"; socket = "${set === 'shield' ? 'off_hand' : 'main_hand'}"; hands = ${set === 'twohand_melee' ? 2 : 1}; }
+}`;
 
-const loadWorkspaceWeapons = async (): Promise<{ id: string; doc: GltfDocument }[]> => {
-  const { cfg, files } = loadSlicedShowcaseWorkspace({ models: [...WEAPON_IDS] });
-  const compiled = compileDirectoryWorkspace(cfg, files, virtualLibs);
-  assert.equal(compiled.ok, true, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
+const loadMarkers = async (): Promise<{ id: string; doc: GltfDocument }[]> => {
+  const sources = Object.fromEntries(
+    Object.keys(MOTION_CLIP_BY_SET).map((set) => {
+      const name = 'marker_' + set;
+      return [name, markerSource(name, set)];
+    }),
+  );
   const out: { id: string; doc: GltfDocument }[] = [];
-  for (const prod of compiled.products) {
-    if (prod.kind !== 'model') continue;
-    const eObj = prod.entry as unknown as string | { entryName?: string; name?: string };
-    const wId = typeof eObj === 'string' ? eObj : (eObj.entryName ?? eObj.name ?? 'weapon');
+  for (const prod of compileActors(sources)) {
+    const wId = prod.entry.entryName;
     const opened = openAssetProject({
       workspace: prod.workspace,
       entry: prod.entry,
@@ -306,8 +276,9 @@ const PROPORTIONS = [
 ];
 
 const main = async (): Promise<void> => {
-  const weapons = await loadWorkspaceWeapons();
-  assert.equal(weapons.length, 22, `expected 22 standalone weapons, got ${weapons.length}`);
+  const weapons = await loadMarkers();
+  let solvedPairs = 0;
+  assert.equal(weapons.length, Object.keys(MOTION_CLIP_BY_SET).length);
 
   for (const skel of PROPORTIONS) {
     const charData = await compileProportionChar(skel);
@@ -326,6 +297,8 @@ const main = async (): Promise<void> => {
       const wMeta = wpn.doc.extras?.ashfox?.weapon as
         { socket?: string; motion_set?: string; twoHanded?: boolean } | undefined;
       assert.ok(wMeta, `${wpn.id} missing extras.ashfox.weapon`);
+      assert.equal(wMeta.motion_set, wpn.id.slice('marker_'.length));
+      assert.equal(wMeta.socket, wpn.id === 'marker_shield' ? 'off_hand' : 'main_hand');
       const gripIdx = wpn.doc.nodes.findIndex((n) => n.name === 'anchor_grip');
       assert.ok(gripIdx >= 0, `${wpn.id} missing anchor_grip`);
       const clipName = MOTION_CLIP_BY_SET[wMeta.motion_set ?? 'onehand_melee'] ?? 'onehand_idle';
@@ -351,6 +324,7 @@ const main = async (): Promise<void> => {
 
       const offhandIdx = wpn.doc.nodes.findIndex((n) => n.name === 'anchor_offhand_grip');
       if (wMeta.twoHanded && offhandIdx >= 0 && mountName === 'anchor_main_hand') {
+        solvedPairs++;
         const offLocal = worldTransformOf(wpn.doc, wPoses, offhandIdx);
         const offOff = rotateVec3ByQuat(offLocal.pos, mountWorld.rot);
         const target: Vec3 = [
@@ -392,8 +366,9 @@ const main = async (): Promise<void> => {
     }
   }
 
+  assert.equal(solvedPairs, PROPORTIONS.length);
   console.log(
-    `ik2bone matrix passed: ${PROPORTIONS.length} proportions x ${weapons.length} weapons (${PROPORTIONS.length * weapons.length} pairs)`,
+    `ik2bone matrix passed: ${PROPORTIONS.length} proportions x ${weapons.length} markers (${PROPORTIONS.length * weapons.length} pairs)`,
   );
 };
 const pending = main();

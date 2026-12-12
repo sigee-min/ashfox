@@ -1,3 +1,4 @@
+import { showcaseEntryNames } from './showcasecache';
 import type { GltfMesh } from '../../src/export/targets/gltf/contract';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import {
@@ -25,7 +26,7 @@ import {
   villagePlanSource,
 } from './sealvillages';
 import {
-  FROSTSPIRE_WORLD,
+  RIVER_PROBE_WORLD,
   MODERN_CITY_SRC,
   PERF_VILLAGE_SIZES,
   PLAYABLE_WORLD,
@@ -78,12 +79,8 @@ const villagePlans = VILLAGE_PLANS.map(([plan, center]) =>
 const midpoint = Math.ceil(villagePlans.length / 2);
 
 const groups = {
-  openworld: [showcase('aethelgard_openworld')],
-  metro: [showcase('metro_crossing')],
-  towers: [showcase('cbd_towers')],
-  city: [showcase('cbd_boulevard')],
-  basin: [showcase('frostspire_basin'), inline('frostspire_basin', 'frostspire', FROSTSPIRE_WORLD)],
-  thornhold: [showcase('thornhold_basin')],
+  publicWorlds: showcaseEntryNames('worlds').map(showcase),
+  basin: [inline('river_probe', 'river_probe', RIVER_PROBE_WORLD)],
   inline: [
     inline('eldermere', 'eldermere', PLAYABLE_WORLD),
     inline('sub_corridor', 'sub_corridor', THROUGH_WORLD),

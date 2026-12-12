@@ -20,6 +20,7 @@ const CLI_ENTRIES =
     ' ',
   );
 const CLI_BUILD_HELPERS = ['scripts/release/stable.js', 'scripts/release/project.js'];
+const { starterPaths } = require('../release/starter');
 const CLI_ROOTS = [
   'apps/cli/build.js',
   'apps/cli/run.js',
@@ -35,12 +36,7 @@ const CLI_ROOTS = [
   'docs',
   'library/std',
   'library/sdk',
-  'showcase/assets/models/red_fox.ashfox',
-  'showcase/assets/module/fox/fox_fur.ashfox',
-  'showcase/assets/models/wall_lantern.ashfox',
-  'showcase/assets/sprites/iron_sword.ashfox',
-  'showcase/assets/sounds/claw_hit.ashfox',
-  'showcase/assets/structures/blacksmith.ashfox',
+  ...starterPaths().map((file) => path.posix.join('showcase', file)),
 ];
 export const ALWAYS_UNIT_BUDGET = Object.freeze({
   // Includes engine units whose dependencies can launch untraced descendants.

@@ -425,7 +425,7 @@ const assertQueryLinkHtml = (doc) => {
       ? `href="${b}#unit-types">frag</a> href="${b}?mode=one">qonly</a> href="${b}?mode=one#unit-types">qfrag</a> href="${b}?hash=%23&q=%3F#unit-types">enc</a> href="${b}?hash=%23&q=%3F">encq</a> href="${b}?a=1?b=2#unit-types">litq</a> href="${b}#unit-types-extra-1">fragq</a> href="${b}?mode=one#unit-types">ref</a> src="${b}?mode=one#unit-types"`.split(
           ' ',
         )
-      : `href="${doc.locale.prefix}/docs/?tab=cli#start">back</a> href="/showcase/assets/models/griffin_boss.ashfox?v=1#top">show</a> href="https://example.com/b.md?mode=one#Head">ext</a> href="/docs/target/?mode=one#Unit%20Types">root</a> href="?mode=one#Head">q</a> href="?hash=%23&q=%3F">qenc</a> href="#Units">f</a> href="diagram.png?from=target.md#top">asset</a>`.split(
+      : `href="${doc.locale.prefix}/docs/?tab=cli#start">back</a> href="/showcase/assets/models/tideline_heron.ashfox?v=1#top">show</a> href="https://example.com/b.md?mode=one#Head">ext</a> href="/docs/target/?mode=one#Unit%20Types">root</a> href="?mode=one#Head">q</a> href="?hash=%23&q=%3F">qenc</a> href="#Units">f</a> href="diagram.png?from=target.md#top">asset</a>`.split(
           ' ',
         );
   for (const snippet of checks) assert.ok(doc.html.includes(snippet), snippet);
@@ -437,7 +437,7 @@ const verifyQueryLinks = async () => {
     const koRoot = path.join(root, 'translations/ko');
     await Promise.all([root, koRoot].map((d) => mkdir(path.join(d, 'sub'), { recursive: true })));
     const readme = `# Start\n\n[frag](sub/target.md#Unit%20Types) [qonly](sub/target.md?mode=one) [qfrag](sub/target.md?mode=one#Unit%20Types)\n\n[enc](sub/target.md?hash=%23&q=%3F#Unit%20Types) [encq](sub/target.md?hash=%23&q=%3F) [litq](sub/target.md?a=1?b=2#Unit%20Types)\n\n[fragq](sub/target.md#Unit%20Types?extra=1) [ref][t] ![img][t]\n\n[t]: sub/target.md?mode=one#Unit%20Types`;
-    const target = `# Target\n\n## Unit Types\n\n[back](../README.md?tab=cli#Start) [show](../../showcase/assets/models/griffin_boss.ashfox?v=1#top)\n\n[ext](https://example.com/b.md?mode=one#Head) [root](/docs/target/?mode=one#Unit%20Types)\n\n[q](?mode=one#Head) [qenc](?hash=%23&q=%3F) [f](#Units) [asset](diagram.png?from=target.md#top)`;
+    const target = `# Target\n\n## Unit Types\n\n[back](../README.md?tab=cli#Start) [show](../../showcase/assets/models/tideline_heron.ashfox?v=1#top)\n\n[ext](https://example.com/b.md?mode=one#Head) [root](/docs/target/?mode=one#Unit%20Types)\n\n[q](?mode=one#Head) [qenc](?hash=%23&q=%3F) [f](#Units) [asset](diagram.png?from=target.md#top)`;
     const pages = [
       { source: 'README.md', route: '/docs/' },
       { source: 'sub/target.md', route: '/docs/target/' },

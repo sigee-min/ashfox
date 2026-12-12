@@ -1,0 +1,110 @@
+ashfox 1
+sprite shell_badge {
+  export material tint_a { ramp { mode = auto; base = #a63e65; preset = warm; } }
+  export material tint_b { ramp { mode = auto; base = #ff8768; preset = warm; } }
+  export material tint_c { ramp { mode = auto; base = #ffd28a; preset = warm; } }
+  export material tint_d { ramp { mode = auto; base = #356580; preset = warm; } }
+  export material tint_e { ramp { mode = auto; base = #fff7db; preset = warm; } }
+
+  profile = icon;
+  canvas = (64px, 64px);
+  preview inspect { sheet = inspect; }
+
+  polygon foot {
+    points = [(16px, 54px), (32px, 33px), (48px, 54px)];
+    material = tint_d; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  capsule valve_0 {
+    from = (32px, 46px); to = (10.7px, 29.78px); radius = 7px;
+    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  capsule rib_0 {
+    from = (32px, 46px); to = (10.7px, 29.78px); radius = 5.5px;
+    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  capsule ray_0 {
+    from = (32px, 46px); to = (10.7px, 29.78px); radius = 1.2px;
+    material = tint_c; shade { form = flat; }
+  }
+  capsule valve_1 {
+    from = (32px, 46px); to = (16.28px, 21.9px); radius = 7px;
+    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  capsule rib_1 {
+    from = (32px, 46px); to = (16.28px, 21.9px); radius = 5.5px;
+    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  capsule ray_1 {
+    from = (32px, 46px); to = (16.28px, 21.9px); radius = 1.2px;
+    material = tint_c; shade { form = flat; }
+  }
+  capsule valve_2 {
+    from = (32px, 46px); to = (23.66px, 16.77px); radius = 7px;
+    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  capsule rib_2 {
+    from = (32px, 46px); to = (23.66px, 16.77px); radius = 5.5px;
+    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  capsule ray_2 {
+    from = (32px, 46px); to = (23.66px, 16.77px); radius = 1.2px;
+    material = tint_c; shade { form = flat; }
+  }
+  capsule valve_3 {
+    from = (32px, 46px); to = (32.0px, 15.0px); radius = 7px;
+    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  capsule rib_3 {
+    from = (32px, 46px); to = (32.0px, 15.0px); radius = 5.5px;
+    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  capsule ray_3 {
+    from = (32px, 46px); to = (32.0px, 15.0px); radius = 1.2px;
+    material = tint_c; shade { form = flat; }
+  }
+  capsule valve_4 {
+    from = (32px, 46px); to = (40.34px, 16.77px); radius = 7px;
+    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  capsule rib_4 {
+    from = (32px, 46px); to = (40.34px, 16.77px); radius = 5.5px;
+    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  capsule ray_4 {
+    from = (32px, 46px); to = (40.34px, 16.77px); radius = 1.2px;
+    material = tint_c; shade { form = flat; }
+  }
+  capsule valve_5 {
+    from = (32px, 46px); to = (47.72px, 21.9px); radius = 7px;
+    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  capsule rib_5 {
+    from = (32px, 46px); to = (47.72px, 21.9px); radius = 5.5px;
+    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  capsule ray_5 {
+    from = (32px, 46px); to = (47.72px, 21.9px); radius = 1.2px;
+    material = tint_c; shade { form = flat; }
+  }
+  capsule valve_6 {
+    from = (32px, 46px); to = (53.3px, 29.78px); radius = 7px;
+    material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  capsule rib_6 {
+    from = (32px, 46px); to = (53.3px, 29.78px); radius = 5.5px;
+    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  capsule ray_6 {
+    from = (32px, 46px); to = (53.3px, 29.78px); radius = 1.2px;
+    material = tint_c; shade { form = flat; }
+  }
+  ellipse setting {
+    cx = 32px; cy = 46px; rx = 10px; ry = 10px;
+    material = tint_d; shade { form = flat; }
+  }
+  ellipse pearl {
+    cx = 32px; cy = 46px; rx = 7px; ry = 7px;
+    material = tint_e; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  outline edge { mode = sel_out; strength = 2; inner_rim = true; }
+}

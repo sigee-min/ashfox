@@ -1,3 +1,4 @@
+import { district } from '../support/district';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,7 +10,6 @@ import {
   loadWorldNpcKit,
 } from '../../../../library/sdk/three/adapters/v185';
 import { realNpcKit, syntheticNpcLoader } from '../support/npckit';
-import { compileShowcaseWorld } from '../support/showworld';
 import { LIFE, meshOf, lifeOf, run } from '../support/worldlife';
 
 /** Count the visible Three draw ranges, not crowd handles or hidden material slots. */
@@ -157,7 +157,7 @@ const testNoBoxManResidue = (): void => {
 
 /** The compiled contract drives the runtime as it is, with no adapter between them. */
 const testCompiledVillageMoves = async (): Promise<void> => {
-  const { life: compiled, timeStages } = compileShowcaseWorld('thornhold_basin').worldState;
+  const { life: compiled, timeStages } = district().worldState;
   const kit = await realNpcKit(worldLifeModels(compiled));
   const life = createWorldLifeController(new THREE.Group(), compiled, {
     npcs: kit,

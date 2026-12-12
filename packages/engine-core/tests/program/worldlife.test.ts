@@ -11,12 +11,12 @@ import {
   resolvePropBundle,
 } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
-import { loadShowcasePropModelsCached } from '../support/propbundle';
+import { testPropModels } from '../support/propbundle';
 import { FLAT_TEST_TERRAIN, assertTierPlanShapes } from '../support/villageplans';
 import { compileTestWorld } from '../support/world';
 
 const testEveryCatalogPropIsDrawnInsideItsFootprint = (): void => {
-  const propModels = loadShowcasePropModelsCached();
+  const propModels = testPropModels();
   for (const asset of Object.keys(WORLD_PROP_CATALOG) as WorldPropAsset[]) {
     const { solid, emissive } = resolvePropBundle(asset, propModels);
     assert.ok(solid.indices.length > 0, `${asset} has geometry`);

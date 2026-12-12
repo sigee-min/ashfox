@@ -1,3 +1,4 @@
+import { compileActors } from '../support/actors';
 import assert from 'node:assert/strict';
 import { decimateQuatSamples, decimateVec3Samples } from '../../src/animation/bake';
 import type { BakedClip, Quat } from '../../src/animation/contract';
@@ -21,7 +22,6 @@ import { add3 } from '../../src/math/vec3';
 import type { ChannelId, ClipId, EntityId, KeyframeId, Vec3 } from '../../src/model/identity';
 import type { AnimationClip, TransformChannel } from '../../src/model/motion';
 import type { BoneNode, PlaneNode } from '../../src/model/scene';
-import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 
 const FACE_OFF = { enabled: false, textureId: null } as const;
 const IDENTITY_XFORM = {
@@ -342,26 +342,14 @@ assert.ok(
   `plane.basis double-rotated: expected endY~0, got ${endBasisY}`,
 );
 
-// Showcase creatures pass tightened core grounding, no-penetration, and zero mid-clip levitation gates.
+// Exercise actual held collapse clips on standard bipeds and quadrupeds.
 {
-  const targetCreatures = [
-    'adventurer_ranger',
-    'halberdier',
-    'sellsword_footman',
-    'crossbow_mercenary',
-    'hedge_wizard',
-    'war_horse',
-    'tabby_cat',
-    'timber_wolf',
-    'brown_bear',
-    'goblin_wolf_rider',
-    'goblin_war_totem',
-  ];
-  const showcaseRes = sliceShowcaseWorkspaceCached({ models: targetCreatures });
-  for (const name of targetCreatures) {
-    const prod = showcaseRes.products.find((p) => p.kind === 'model' && p.entry.entryName === name);
-    assert.ok(prod && prod.kind === 'model', `Missing showcase creature ${name}`);
-    const model = prod.model;
+  for (const { model } of compileActors()) {
+    const name = model.name;
+    assert.ok(
+      Object.values(model.animations).some((c) => isDeathCollapseClip(c.name, c.loop)),
+      name,
+    );
     const nodes = Object.values(model.scene.nodes);
     const bones = nodes.filter((n): n is BoneNode => n.kind === 'bone');
     const scene = analyzeSceneGeometry(model.scene, model.textures);

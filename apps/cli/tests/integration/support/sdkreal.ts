@@ -18,13 +18,7 @@ const { GLTFLoader } = repoRequire('three/examples/jsm/loaders/GLTFLoader.js');
 
 type PackAsset = { kind: string; id: string; source: string; path: string };
 
-const writeWorkspace = (
-  wsDir: string,
-  sources: readonly EntryKey[],
-  assets: readonly PackAsset[],
-  sourceOverrides?: Readonly<Record<string, string>>,
-): string => {
-  const wsPath = materializeShowcaseSlice(wsDir, sources, true, sourceOverrides);
+const writeWorkspace = (wsPath: string, assets: readonly PackAsset[]): string => {
   const slice = JSON.parse(fs.readFileSync(wsPath, 'utf8'));
   const config = {
     ...slice,
@@ -153,17 +147,25 @@ const expectedPackAssetKeys = (
 /** Builds the selected showcase entries and their source closure into one game pack. */
 export const withRealPack = async (
   pack: {
-    readonly sources: readonly EntryKey[];
     readonly assets: readonly PackAsset[];
-    readonly sourceOverrides?: Readonly<Record<string, string>>;
-  },
+  } & (
+    | {
+        readonly sources: readonly EntryKey[];
+        readonly sourceOverrides?: Readonly<Record<string, string>>;
+      }
+    | { readonly materialize: (dir: string) => string }
+  ),
   check: (packDir: string, sdkDir: string, manifest: any) => Promise<void> | void,
 ): Promise<void> => {
-  const { sources, assets } = pack;
+  const { assets } = pack;
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-sdk-real-'));
   try {
     const wsDir = path.join(temp, 'ws');
-    const wsPath = writeWorkspace(wsDir, sources, assets, pack.sourceOverrides);
+    const sourcePath =
+      'materialize' in pack
+        ? pack.materialize(wsDir)
+        : materializeShowcaseSlice(wsDir, pack.sources, true, pack.sourceOverrides);
+    const wsPath = writeWorkspace(sourcePath, assets);
     const build = spawnSync(process.execPath, [CLI, 'build', wsPath, '--json'], {
       encoding: 'utf8',
       timeout: 300000,

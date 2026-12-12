@@ -10,7 +10,7 @@ import {
   type AshfoxWorldChunkHandle,
 } from '../../../../library/sdk/three/adapters/v185';
 import { parseGlb, readAccessor } from '../program/blockglb';
-import { compileShowcaseWorld } from '../support/showworld';
+import { district } from '../support/district';
 import { evaluateKernel } from '../support/glslkernel';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
@@ -58,9 +58,9 @@ const decodeMeshoptAttrsV0 = (src: Uint8Array, count: number, stride: number): U
   return dst;
 };
 
-// 1. Finding 1: Exported indoor/outdoor terrain & under-bridge water _SKY_EXPOSURE + native bindings.
+// 1. Finding 1: Exported indoor/outdoor terrain _SKY_EXPOSURE + native bindings.
 {
-  const prod = compileShowcaseWorld('thornhold_basin');
+  const prod = district();
   const hf = prod.heightfield;
   const toChunk = (v: number) => Math.floor((v + hf.size * 0.5) / hf.chunkSize);
   const firstPlace = prod.settlements.flatMap((s) => s.placements)[0]!;

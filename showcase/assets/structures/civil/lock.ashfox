@@ -1,0 +1,29 @@
+ashfox 1
+structure bridge_arch {
+  role = prop;
+  size = (1b, 1b, 1b);
+  params { use_0 = 1; use_1 = 0; use_2 = 0; use_3 = 0; use_4 = 0; use_5 = 0; use_6 = 0; }
+  export design abutment { use_0: int = 1; use_1: int = 0; use_2: int = 0; use_3: int = 0; use_4: int = 0; use_5: int = 0; use_6: int = 0; }
+  export design pier_cap { use_0: int = 0; use_1: int = 1; use_2: int = 0; use_3: int = 0; use_4: int = 0; use_5: int = 0; use_6: int = 0; }
+  export design pier_shaft { use_0: int = 0; use_1: int = 0; use_2: int = 1; use_3: int = 0; use_4: int = 0; use_5: int = 0; use_6: int = 0; }
+  export design deck_slice { use_0: int = 0; use_1: int = 0; use_2: int = 0; use_3: int = 1; use_4: int = 0; use_5: int = 0; use_6: int = 0; }
+  export design arch_haunch { use_0: int = 0; use_1: int = 0; use_2: int = 0; use_3: int = 0; use_4: int = 1; use_5: int = 0; use_6: int = 0; }
+  export design railing { use_0: int = 0; use_1: int = 0; use_2: int = 0; use_3: int = 0; use_4: int = 0; use_5: int = 1; use_6: int = 0; }
+  export design railing_lantern { use_0: int = 0; use_1: int = 0; use_2: int = 0; use_3: int = 0; use_4: int = 0; use_5: int = 0; use_6: int = 1; }
+  palette {
+    tile_0 = "minecraft:stone_bricks";
+    tile_1 = "minecraft:smooth_stone";
+    tile_2 = "minecraft:stone";
+    tile_3 = "minecraft:oak_planks";
+    tile_4 = "minecraft:quartz_block";
+    tile_5 = "minecraft:dark_oak_planks";
+    tile_6 = "minecraft:sea_lantern";
+  }
+  repeat { axis = y; count = use_0; box { from = (0b, 0b, 0b); to = (0b, 0b, 0b); block = tile_0; } }
+  repeat { axis = y; count = use_1; box { from = (0b, 0b, 0b); to = (0b, 0b, 0b); block = tile_1; } }
+  repeat { axis = y; count = use_2; box { from = (0b, 0b, 0b); to = (0b, 0b, 0b); block = tile_2; } }
+  repeat { axis = y; count = use_3; box { from = (0b, 0b, 0b); to = (0b, 0b, 0b); block = tile_3; } }
+  repeat { axis = y; count = use_4; box { from = (0b, 0b, 0b); to = (0b, 0b, 0b); block = tile_4; } }
+  repeat { axis = y; count = use_5; box { from = (0b, 0b, 0b); to = (0b, 0b, 0b); block = tile_5; } }
+  repeat { axis = y; count = use_6; box { from = (0b, 0b, 0b); to = (0b, 0b, 0b); block = tile_6; } }
+}

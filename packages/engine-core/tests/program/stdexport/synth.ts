@@ -162,11 +162,13 @@ const componentEntry = (modules: Modules, decls: readonly StdExport[], name: str
         }
       }
     }
+    const units = decl.requiredUnits?.map((param) => `${param} = 12u`).join(', ');
+    const params = units ? `(${units})` : '';
     uses.push(
-      `  use ${imports.ref({ spec: decl.spec, name: decl.name })} as c${at} { ${args.join(' ')} }`,
+      `  use ${imports.ref({ spec: decl.spec, name: decl.name })}${params} as c${at} { ${args.join(' ')} }`,
     );
   });
-  const needsHost = sockets.length > 0 || !rigRef;
+  const needsHost = sockets.length > 0 || !rigRef || surfaces.size === 0;
   const body = [
     rig.decls,
     ...(needsHost ? [`  ${HOST_SURFACE}`] : []),

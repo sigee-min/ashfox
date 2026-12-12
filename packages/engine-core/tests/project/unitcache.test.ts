@@ -17,7 +17,6 @@ import {
   HAMLET_WORLD_PATH,
   hamletFiles,
 } from '../support/hamlet';
-import { FROSTSPIRE_WORLD } from '../support/sealworlds';
 import { loadStdLibsCached } from '../support/stdlibs';
 
 const names = ['alpha', 'beta', 'gamma', 'delta'];
@@ -332,13 +331,23 @@ try {
   assert.equal(failed.ok, false);
   assert.deepEqual(failed, run(false, invalid));
   assert.deepEqual(run(true), cached);
-  const worldPath = 'assets/worlds/frostspire_basin.ashfox';
+  const worldPath = 'assets/worlds/river_probe.ashfox';
   const worldConfig = JSON.parse(config);
   Object.assign(worldConfig.packages[0].manifest, {
-    entries: [{ name: 'frostspire_basin', path: 'worlds/frostspire_basin.ashfox' }],
+    entries: [{ name: 'river_probe', path: 'worlds/river_probe.ashfox' }],
     modules: [],
   });
-  const worldFiles = [{ path: worldPath, source: FROSTSPIRE_WORLD }];
+  const worldFiles = [
+    {
+      path: worldPath,
+      source: `ashfox 1
+ world river_probe {
+ import "./missing.ashfox" as missing;
+ terrain { size = 64u; chunk_size = 64u; seed = 1; }
+ settlement test { at = (0,0); radius = 15; buildings { missing as shed; } }
+ }`,
+    },
+  ];
   const missing = run(true, worldFiles, JSON.stringify(worldConfig));
   assert.equal(missing.ok, false);
   assert.equal(counts.get('parseWorldSource ' + worldPath), 1);

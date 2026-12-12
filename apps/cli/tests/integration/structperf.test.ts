@@ -24,15 +24,15 @@ const runJson = (...args: string[]) => {
 
 const CASES = [
   {
-    entry: 'assets/structures/oak_sapling.ashfox',
-    fixtures: ['assets/structures/oak_sapling.ashfox'],
+    entry: 'assets/structures/tree_probe.ashfox',
+    fixtures: [],
     auditProfile: 'tree',
     kind: 'tree',
     maxLod1Ratio: 0.6,
   },
   {
-    entry: 'assets/structures/hay_barn.ashfox',
-    fixtures: ['assets/structures/hay_barn.ashfox', 'assets/models/wall_lantern.ashfox'],
+    entry: 'assets/structures/cliff_archive.ashfox',
+    fixtures: ['assets/structures/cliff_archive.ashfox', 'assets/module/quay/quay.ashfox'],
     auditProfile: undefined,
     kind: 'structure',
     maxLod1Ratio: 0.25,
@@ -53,6 +53,21 @@ const main = (): void => {
       }
       const entry = path.join(dir, c.entry);
 
+      if (c.kind === 'tree') {
+        fs.mkdirSync(path.dirname(entry), { recursive: true });
+        fs.writeFileSync(
+          entry,
+          `ashfox 1
+structure tree_probe {
+  role = tree; seed = 318; density = 1; size = (13b, 16b, 13b);
+  outputs = [java_structure, glb];
+  palette { bark = "minecraft:oak_log"; leaves = "minecraft:oak_leaves"; }
+  limb { from = (6b, 0b, 6b); to = (6b, 9b, 6b); radius = 1; end_radius = 0; block = bark; }
+  limb { from = (6b, 4b, 6b); to = (9b, 8b, 6b); radius = 0; block = bark; }
+  canopy { center = (6b, 9b, 6b); radii = (5, 4, 5); block = leaves; density = 88; }
+}`,
+        );
+      }
       const inspected = runJson('check', '--json', '--no-cache', entry);
       const perf = inspected.performance;
       assert.equal(perf.kind, c.kind, c.entry);

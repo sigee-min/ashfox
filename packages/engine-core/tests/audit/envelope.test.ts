@@ -17,7 +17,7 @@ import { evaluateGridStairGates } from '../../src/audit/structure/stairGates';
 import { analyzeRoofWatertightness } from '../../src/audit/structure/watertight';
 import { classifyRoomCell } from '../../src/compiler/structure/ops/octagon';
 import type { IntVec3 } from '../../src/project/structure/contract';
-import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
+import { showcaseEntryNames, sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 import { testStructureSource } from '../support/structuresource';
 
 const validator = require('gltf-validator');
@@ -441,18 +441,7 @@ const testFootprintAudits = (): void => {
   assert.equal(analyzeCirculation(court, meta, enc.interiorMask).walkableCells, 0);
 };
 
-const SHOWCASE_STRUCTURES = [
-  'tavern',
-  'blacksmith',
-  'timber_house',
-  'watchtower',
-  'thatch_cottage',
-  'hay_barn',
-  'mercenary_camp',
-  'stone_chapel',
-  'dungeon_gate',
-] as const;
-
+const SHOWCASE_STRUCTURES = showcaseEntryNames('structures');
 const testShowcaseEnvelopesAndGlb = async (): Promise<void> => {
   const ws = sliceShowcaseWorkspaceCached({ structures: SHOWCASE_STRUCTURES });
   for (const name of SHOWCASE_STRUCTURES) {

@@ -1,16 +1,15 @@
+import { treeSource, kitSource } from '../../../../../packages/engine-core/tests/support/stamps';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { resolveWorkspaceImport } from '../../../../../packages/engine-core/src/project/directory/closure';
-import { loadShowcasePropWorkspace } from '../../../../../packages/engine-core/tests/support/propbundle';
+import { testPropWorkspace } from '../../../../../packages/engine-core/tests/support/propbundle';
 import { prepare, sealObservation } from '../../../src/observe/prepare';
 import { startWorldAssetServer } from '../../../src/observe/worldServer';
 import { runCli, runCliAsync } from './clispawn';
 
-const REPO_ROOT = path.resolve(__dirname, '../../../../..');
-
-const props = loadShowcasePropWorkspace();
+const props = testPropWorkspace(['flock_bird']);
 // Standalone model imports must use normalized ./ paths without parent segments.
 const standalonePropPaths = new Map(
   props.files.map(({ path: sourcePath }) => [
@@ -29,7 +28,7 @@ const propImports = props.entries.map(({ name, path: entryPath }) => {
 
 const WORLD_FIXTURE = `ashfox 1
 world greenvale {
-  import "../models/livestock/flock_bird.ashfox" as flock_bird;
+
   import "../structures/tavern.ashfox" as tavern;
 ${propImports.join('\n')}
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
@@ -146,7 +145,7 @@ const writeGreenvaleProps = (temp: string): void => {
 };
 
 /**
- * Writes the greenvale world, its tavern and its imported showcase assets under `temp`;
+ * Writes the greenvale world, its tavern and its imported fixture assets under `temp`;
  * returns the world source path.
  */
 export const writeGreenvaleWorkspace = (temp: string): string => {
@@ -164,14 +163,20 @@ export const writeGreenvaleWorkspace = (temp: string): string => {
     'utf8',
   );
   for (const asset of [
-    'models/livestock/flock_bird.ashfox',
     'structures/trees/scots_pine.ashfox',
     'structures/civil/bridge_arch.ashfox',
     'structures/civil/bridge_timber.ashfox',
   ]) {
     const target = path.join(temp, 'assets', asset);
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.copyFileSync(path.join(REPO_ROOT, 'showcase/assets', asset), target);
+    const name = path.basename(asset, '.ashfox');
+    const source =
+      name === 'scots_pine'
+        ? treeSource(name)
+            .replace('role = tree;', 'import "std/structure/tree/palette" as wood; role = tree;')
+            .replace('"minecraft:conifer_leaves"', 'wood.Spruce.leaves')
+        : kitSource(name);
+    fs.writeFileSync(target, source);
   }
   writeGreenvaleProps(temp);
   return worldPath;

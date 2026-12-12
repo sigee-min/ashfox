@@ -34,7 +34,7 @@ const workspace = (): string =>
         manifest: {
           format: 'ashfox-package',
           version: 1,
-          entries: [{ name: 'wall_lantern', path: 'wall_lantern.ashfox' }],
+          entries: [{ name: 'tideline_heron', path: 'tideline_heron.ashfox' }],
           modules: [],
           dependencies: [],
         },
@@ -283,7 +283,7 @@ const exerciseOutputCleanup = async (base: Snapshot): Promise<void> => {
         .reverse()
         .map((directory, index) => ({
           name: `mirror-${index}`,
-          entry: { packageName: 'models', entryName: 'wall_lantern' },
+          entry: { packageName: 'models', entryName: 'tideline_heron' },
           format: 'glb',
           directory,
         })),
@@ -376,8 +376,8 @@ const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-outp
 const main = async (): Promise<void> => {
   const ws = path.join(temp, 'ws');
   fs.mkdirSync(path.join(ws, 'assets/models'), { recursive: true });
-  const lantern = path.join(REPO_ROOT, 'showcase/assets/models/wall_lantern.ashfox');
-  fs.copyFileSync(lantern, path.join(ws, 'assets/models/wall_lantern.ashfox'));
+  const lantern = path.join(REPO_ROOT, 'showcase/assets/models/tideline_heron.ashfox');
+  fs.copyFileSync(lantern, path.join(ws, 'assets/models/tideline_heron.ashfox'));
   const cfg = path.join(ws, '.ashfoxworkspace');
   fs.writeFileSync(cfg, workspace());
   const build = path.join(ws, 'dist/build');
@@ -458,7 +458,7 @@ const main = async (): Promise<void> => {
     return JSON.parse(fs.readFileSync(path.join(cache, name), 'utf8'));
   };
   const sizeBefore = Object.keys(metaIndex()).length;
-  const source = path.join(ws, 'assets/models/wall_lantern.ashfox');
+  const source = path.join(ws, 'assets/models/tideline_heron.ashfox');
   fs.appendFileSync(source, '\n');
   assert.equal(runCli(['check', cfg, '--json']).status, 0);
   assert.equal(Object.keys(metaIndex()).length, sizeBefore, 'index does not grow per edit');
@@ -477,12 +477,12 @@ const main = async (): Promise<void> => {
     recursive: true,
     filter: (p) => !p.includes(`${path.sep}dist`),
   });
-  const first = path.join(solo, 'wall_lantern.ashfox');
-  const copy = path.join(solo, 'wall_lantern_copy.ashfox');
+  const first = path.join(solo, 'tideline_heron.ashfox');
+  const copy = path.join(solo, 'tideline_heron_copy.ashfox');
   fs.copyFileSync(first, copy);
   const firstBuild = runCli(['build', first, '--json']);
   assert.equal(firstBuild.status, 0, firstBuild.stdout + firstBuild.stderr);
-  const pointer = path.join(temp, 'solo/assets/dist/wall_lantern/build/current.json');
+  const pointer = path.join(temp, 'solo/assets/dist/tideline_heron/build/current.json');
   const before = fs.readFileSync(pointer, 'utf8');
   const clash = runCli(['build', copy, '--json']);
   assert.notEqual(clash.status, 0, clash.stdout);

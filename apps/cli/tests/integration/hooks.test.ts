@@ -41,12 +41,12 @@ const parseGlbJson = (bytes: Uint8Array) => {
 
 const actorModelSource = (): string => {
   const lantern = fs.readFileSync(
-    path.join(REPO_ROOT, 'showcase/assets/models/wall_lantern.ashfox'),
+    path.join(REPO_ROOT, 'showcase/assets/models/tideline_heron.ashfox'),
     'utf8',
   );
   return lantern
     .replace(
-      'model wall_lantern {',
+      'model tideline_heron {',
       'model sword_actor {\n  import "shared_modules/br_rules" as br;',
     )
     .replace(

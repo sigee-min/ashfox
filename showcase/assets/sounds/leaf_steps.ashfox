@@ -1,0 +1,38 @@
+ashfox 1
+sound leaf_steps {
+  profile = foley; channels = 2; duration = 1.2s; seed = 361;
+  preview inspect { sheet = inspect; }
+  space { preset = dry_close; mix = 5%; }
+
+  voice sole : material {
+    material = leather; pitch = 137hz; stereo_spread = 0.36; hardness = 0.9;
+    gain { env = ad; attack = 0ms; peak = 0.46; curve = exp; }
+  }
+
+  voice crinkle : granular {
+    texture = foliage; density = 460; grain_ms = 23ms; pan = -0.32 -> 0.45; lowpass = 11500hz;
+    gain { env = ad; attack = 5ms; peak = 0.54; curve = exp; }
+  }
+
+  voice twig : particles {
+    texture = wood; density = 1900; crispness = 0.92; pitch = 3810hz; stereo_width = 0.8;
+    gain { env = ad; attack = 0ms; peak = 0.59; curve = exp; }
+  }
+
+  voice air : noise {
+    color = white; highpass = 3500hz; lowpass = 10900hz; eq { high = (4100hz, 4db); }
+    gain { env = ad; attack = 0ms; peak = 0.91; curve = exp; }
+  }
+
+  seq phrase {
+    step note_0 { voice = sole; at = 0ms; duration = 274ms; pitch = 0cents; vary_gain = 91%..109%; }
+    step note_1 { voice = twig; at = 0ms; duration = 89ms; pitch = 0cents; vary_gain = 91%..109%; }
+    step note_2 { voice = crinkle; at = 9ms; duration = 430ms; pitch = 0cents; vary_gain = 91%..109%; }
+    step note_3 { voice = sole; at = 507ms; duration = 321ms; pitch = -181cents; vary_gain = 91%..109%; }
+    step note_4 { voice = twig; at = 536ms; duration = 175ms; pitch = 216cents; vary_gain = 91%..109%; }
+    step note_5 { voice = crinkle; at = 553ms; duration = 523ms; pitch = 0cents; vary_gain = 91%..109%; }
+    step note_6 { voice = air; at = 0ms; duration = 179ms; pitch = 0cents; vary_gain = 91%..109%; }
+    step note_7 { voice = air; at = 507ms; duration = 179ms; pitch = 0cents; vary_gain = 91%..109%; }
+  }
+  master { gain = 2db; peak = -1.5db; air = 19%; width = 1.12; limit = true; }
+}

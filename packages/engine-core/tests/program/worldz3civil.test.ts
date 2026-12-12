@@ -1,8 +1,9 @@
+import { district } from '../support/district';
 import assert from 'node:assert/strict';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
 import { parseWorldSource } from '../../src/project/world';
 import { VILLAGE_TREE_IMPORTS, compileTestWorld } from '../support/world';
-import { assertShowcaseWorldZ3Civil, assertWorldZ3Civil } from '../support/worldz3';
+import { assertWorldZ3Civil } from '../support/worldz3';
 
 const HILL_RIVER_SYNTH = `ashfox 1
 world z3_hill_river_probe {
@@ -61,10 +62,8 @@ ${VILLAGE_TREE_IMPORTS}
   }
 }`;
 
-// 1. Showcase worlds run one per test file (split by world so no unit sets the shard tail):
-//    frostspire_basin here, thornhold_basin in worldz3thorn, aethelgard_openworld in worldz3aethel.
-assertShowcaseWorldZ3Civil('frostspire_basin');
-
+for (const plan of ['plaza_ring', 'crossroads', 'main_street'])
+  assertWorldZ3Civil(district(plan), plan, true);
 // 2. Verify synthetic hilly + river world compiles cleanly with cardinal bridges, terraces & Z3 civil.
 const synthProd = compileTestWorld(parseWorldSource(HILL_RIVER_SYNTH, 'z3_hill_river.ashfox'));
 assertWorldZ3Civil(synthProd, 'z3_hill_river_probe', false);

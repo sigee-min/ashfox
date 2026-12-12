@@ -21,7 +21,7 @@ const SITE_ASSETS = {
   studioJs: '/studio.js',
   social: { landing: '/social.png' },
   worldWindows: {
-    thornhold_basin: '/media/catalog/worlds/thornhold-basin/window.world.json?v=win1',
+    floating_orchard: '/media/catalog/worlds/floating-orchard/window.world.json?v=win1',
   },
 };
 const SITE_CONFIG = { siteOrigin: 'https://ashfox.io' };
@@ -55,8 +55,8 @@ const makeWorldEntry = (id, structures) => ({
   domain: 'world',
   name: { en: id, ko: id },
   specs: { en: 'World', ko: '월드' },
-  sourcePath: 'showcase/assets/worlds/thornhold_basin.ashfox',
-  sourceHref: '/showcase/assets/worlds/thornhold_basin.ashfox',
+  sourcePath: 'showcase/assets/worlds/floating_orchard.ashfox',
+  sourceHref: '/showcase/assets/worlds/floating_orchard.ashfox',
   outputHref: `/media/catalog/worlds/${id}/world.json?v=abc123`,
   ...(structures ? { structures } : {}),
 });
@@ -107,9 +107,9 @@ const makeWorldEntry = (id, structures) => ({
 {
   const settledStructures = {
     well: '/media/catalog/well.glb?v=222',
-    tavern: '/media/catalog/tavern.glb?v=111',
+    tidal_observatory: '/media/catalog/tidal-observatory.glb?v=111',
   };
-  const settledWorld = makeWorldEntry('thornhold_basin', settledStructures);
+  const settledWorld = makeWorldEntry('floating_orchard', settledStructures);
   const bareWorld = makeWorldEntry('alpine_barrens');
   const catalog = [settledWorld, bareWorld];
   const buildById = new Map(buildThumbItems(catalog).map((item) => [item.id, item]));
@@ -125,7 +125,7 @@ const makeWorldEntry = (id, structures) => ({
   assert.match(settledTag, /\bdata-thumb-structures="/u);
   const settledDomSpec = parseThumbSpec(extractImgDataset(settledTag));
   assert.deepEqual(settledDomSpec.structures, buildById.get(settledWorld.id).structures);
-  assert.deepEqual(Object.keys(settledDomSpec.structures), ['tavern', 'well']);
+  assert.deepEqual(Object.keys(settledDomSpec.structures), ['tidal_observatory', 'well']);
 
   const bareTag = findImgTagBySrc(html, bareWorld.outputHref);
   assert.doesNotMatch(bareTag, /\bdata-thumb-structures=/u);
@@ -136,9 +136,9 @@ const makeWorldEntry = (id, structures) => ({
 
 // 2. landing.mjs: stage poster <img> carries structures when present and omits when absent.
 {
-  const settledWorld = makeWorldEntry('thornhold_basin', {
+  const settledWorld = makeWorldEntry('floating_orchard', {
     well: '/media/catalog/well.glb?v=222',
-    tavern: '/media/catalog/tavern.glb?v=111',
+    tidal_observatory: '/media/catalog/tidal-observatory.glb?v=111',
   });
   const [buildSettled] = buildThumbItems([settledWorld]);
   const settledHtml = renderLandingPage({
@@ -153,7 +153,7 @@ const makeWorldEntry = (id, structures) => ({
   const settledPosterSpec = parseThumbSpec(extractImgDataset(settledPoster));
   assert.deepEqual(settledPosterSpec.structures, buildSettled.structures);
 
-  const bareWorld = makeWorldEntry('thornhold_basin');
+  const bareWorld = makeWorldEntry('floating_orchard');
   const [buildBare] = buildThumbItems([bareWorld]);
   const bareHtml = renderLandingPage({
     assets: SITE_ASSETS,
@@ -174,15 +174,24 @@ const makeWorldEntry = (id, structures) => ({
   const base = { src: '/media/catalog/worlds/w/world.json?v=1', domain: 'world' };
   const withStructuresA = {
     ...base,
-    structures: { tavern: '/media/catalog/tavern.glb?v=1', well: '/media/catalog/well.glb?v=2' },
+    structures: {
+      tidal_observatory: '/media/catalog/tidal-observatory.glb?v=1',
+      well: '/media/catalog/well.glb?v=2',
+    },
   };
   const withStructuresReordered = {
     ...base,
-    structures: { well: '/media/catalog/well.glb?v=2', tavern: '/media/catalog/tavern.glb?v=1' },
+    structures: {
+      well: '/media/catalog/well.glb?v=2',
+      tidal_observatory: '/media/catalog/tidal-observatory.glb?v=1',
+    },
   };
   const withStructuresUpdated = {
     ...base,
-    structures: { tavern: '/media/catalog/tavern.glb?v=9', well: '/media/catalog/well.glb?v=2' },
+    structures: {
+      tidal_observatory: '/media/catalog/tidal-observatory.glb?v=9',
+      well: '/media/catalog/well.glb?v=2',
+    },
   };
 
   assert.notEqual(thumbSpecKey(base), thumbSpecKey(withStructuresA));

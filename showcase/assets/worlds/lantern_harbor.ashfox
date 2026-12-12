@@ -1,0 +1,46 @@
+ashfox 1
+world lantern_harbor {
+  import "../models/props/tide_light.ashfox" as guide;
+
+  terrain {
+    seed = 216; size = 128u; chunk_size = 64u; streaming = true;
+    sea_level = 0; ocean_floor = -9; edge = ocean;
+    erosion { hydraulic = 0.34; thermal = 0.24; }
+    hydrology { rivers = 0; lakes = false; }
+  }
+  look {
+    preset = moonlit_lantern; sun_elevation = 13deg; sun_azimuth = 242deg;
+    clouds { altitude = 108; coverage = 0.23; }
+    valley_mist { altitude = 12; density = 0.12; }
+  }
+  preview vista { camera = perspective; position = (-30, 16, -19); target = (-5, 4, 11); camera { fov = 55; } stage = night; weather = clear; width = 720; height = 432; }
+  preview crossing { camera = perspective; position = (-16, 10, -12); target = (-11, 5, 16); camera { fov = 60; } stage = golden_hour; weather = clear; width = 720; height = 432; }
+
+  region headland {
+    landform = continent; at = (-29, -12); radius = 59; elevation = 18;
+    climate = temperate; blend = 12; ruggedness = 0.18;
+  }
+
+  region breakwater {
+    landform = island; at = (27, 23); radius = 22; elevation = 52;
+    climate = temperate; blend = 12; ruggedness = 0.4;
+  }
+
+  road quay {
+    from = (-29, -37); through = [(-14, -12), (-11, 15)]; to = (-19, 32);
+    width = 4; max_slope = 0.24; surface = gravel;
+  }
+
+  landmark beacon { kind = lighthouse; at = (27, 23); elevation = 32; }
+
+  poi guide_0 { asset = village_lantern; at = (-21, -30); }
+  poi guide_1 { asset = village_lantern; at = (-16, -23); }
+  poi guide_2 { asset = village_lantern; at = (-12, -16); }
+  poi guide_3 { asset = village_lantern; at = (-10, -9); }
+  poi guide_4 { asset = village_lantern; at = (-9, -2); }
+  poi guide_5 { asset = village_lantern; at = (-8, 5); }
+  poi guide_6 { asset = village_lantern; at = (-8, 12); }
+  poi guide_7 { asset = village_lantern; at = (-10, 19); }
+  poi guide_8 { asset = village_lantern; at = (-14, 26); }
+  poi guide_9 { asset = village_lantern; at = (-16, 32); }
+}

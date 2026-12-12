@@ -293,10 +293,8 @@ const testLibraryAndStandaloneStd = (temp: string): void => {
     (m) => m.specifier === 'std/model/rig/biped',
   );
   assert.ok(bipedEntry, 'catalog must include std/model/rig/biped');
-  assert.ok(
-    bipedEntry.usedBy.some((u) => u.sourcePath === 'showcase/assets/models/goblin_raider.ashfox'),
-    'usedBy must resolve transitive/direct showcase importers',
-  );
+  // These hand-rigged models have no biped imports. The probe below covers transitive usage.
+  assert.deepEqual(bipedEntry.usedBy, []);
 
   assert.equal(
     runCli(['library', 'std', 'list', '--workspace', 'showcase/.ashfoxworkspace'], root).status,

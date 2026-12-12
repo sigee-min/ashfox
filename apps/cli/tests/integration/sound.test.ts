@@ -1,3 +1,4 @@
+import { soundHooksParityConfig } from './support/soundhooks';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -54,7 +55,7 @@ const assertJavaLoopRejection = async (configPath: string, buildDirectory: strin
   const prior = verifyCurrent(buildDirectory);
   const expected = {
     code: 'sound.loop.target',
-    message: 'fire_loop: Minecraft sound events do not support loop playback',
+    message: 'wind_tunnel: Minecraft sound events do not support loop playback',
   };
   const encoder: PackEncoder = {
     fingerprint: 'loop-rejection-test',
@@ -77,15 +78,15 @@ const assertJavaLoopRejection = async (configPath: string, buildDirectory: strin
 const assertJavaOneshotAccepted = async (pack: JavaResourcePack) => {
   const directory = path.join(temp, 'oneshot');
   fs.mkdirSync(directory);
-  const input = path.join(directory, 'claw_hit.ashfox');
-  fs.copyFileSync(path.join(root, 'showcase/assets/sounds/claw_hit.ashfox'), input);
+  const input = path.join(directory, 'leaf_steps.ashfox');
+  fs.copyFileSync(path.join(root, 'showcase/assets/sounds/leaf_steps.ashfox'), input);
   const base = readSingleSnapshot(input).config;
   const request: JavaResourcePack = {
     ...pack,
     sounds: pack.sounds.map((sound) => ({
       ...sound,
-      source: 'claw_hit',
-      id: 'demo:claw_hit',
+      source: 'leaf_steps',
+      id: 'demo:leaf_steps',
       channels: 'stereo',
     })),
   };
@@ -113,47 +114,6 @@ const assertJavaOneshotAccepted = async (pack: JavaResourcePack) => {
   });
   assert.equal(encoded.length, 2);
   assert.equal(files.filter((file) => file.path.endsWith('.ogg')).length, 2);
-};
-
-const soundHooksParityConfig = {
-  format: 'ashfox-workspace',
-  version: 2,
-  name: 'sound_hooks_parity',
-  packages: [
-    {
-      name: 'shared',
-      root: 'assets/module',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        entries: [],
-        modules: [{ subpath: './audio_hooks', path: 'audio_hooks.ashfox' }],
-        dependencies: [],
-      },
-    },
-    {
-      name: 'sounds',
-      root: 'assets/sounds',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        entries: [{ name: 'claw_hit', path: 'claw_hit.ashfox' }],
-        modules: [],
-        dependencies: [],
-      },
-    },
-  ],
-  include: ['assets/**/*.ashfox'],
-  ignore: [],
-  build: { directory: 'dist/build' },
-  exports: [
-    {
-      name: 'claw_wav',
-      entry: { packageName: 'sounds', entryName: 'claw_hit' },
-      format: 'wav',
-      directory: 'dist/sounds',
-    },
-  ],
 };
 
 const assertSoundCacheRecovery = (dir: string, assertParity: () => void): void => {
@@ -203,20 +163,23 @@ const assertSoundColdWarmParity = (): void => {
     path.join(dir, 'assets/module/audio_hooks.ashfox'),
     'ashfox 1\nmodule audio_hooks {\n  export schema AiHearing : meta { field radius : float(0..120); }\n}\n',
   );
-  const clawSource = fs
-    .readFileSync(path.join(root, 'showcase/assets/sounds/claw_hit.ashfox'), 'utf8')
-    .replace('sound claw_hit {', 'sound claw_hit {\n  import "../module/audio_hooks.ashfox" as ah;')
+  const stepsSource = fs
+    .readFileSync(path.join(root, 'showcase/assets/sounds/leaf_steps.ashfox'), 'utf8')
+    .replace(
+      'sound leaf_steps {',
+      'sound leaf_steps {\n  import "../module/audio_hooks.ashfox" as ah;',
+    )
     .replace(
       /\n\}\s*$/,
-      '\n  meta hearing : ah.AiHearing { target = claw_hit; radius = 24; }\n}\n',
+      '\n  meta hearing : ah.AiHearing { target = leaf_steps; radius = 24; }\n}\n',
     );
-  fs.writeFileSync(path.join(dir, 'assets/sounds/claw_hit.ashfox'), clawSource);
+  fs.writeFileSync(path.join(dir, 'assets/sounds/leaf_steps.ashfox'), stepsSource);
   const wsPath = path.join(dir, '.ashfoxworkspace');
   fs.writeFileSync(wsPath, JSON.stringify(soundHooksParityConfig));
   const readArtifacts = (exportDir: string) => ({
-    baseWav: fs.readFileSync(path.join(exportDir, 'claw_wav/base.wav')),
-    altWav: fs.readFileSync(path.join(exportDir, 'claw_wav/alternate.wav')),
-    hooks: fs.readFileSync(path.join(exportDir, 'claw_wav.hooks.json')),
+    baseWav: fs.readFileSync(path.join(exportDir, 'steps_wav/base.wav')),
+    altWav: fs.readFileSync(path.join(exportDir, 'steps_wav/alternate.wav')),
+    hooks: fs.readFileSync(path.join(exportDir, 'steps_wav.hooks.json')),
   });
   const cold = success('build', wsPath, '--json').result;
   const coldFiles = readArtifacts(cold.exports[0].directory);
@@ -234,17 +197,17 @@ const assertSoundColdWarmParity = (): void => {
 };
 
 const main = async () => {
-  const input = path.join(temp, 'fire_loop.ashfox');
-  fs.copyFileSync(path.join(root, 'showcase/assets/sounds/fire_loop.ashfox'), input);
+  const input = path.join(temp, 'wind_tunnel.ashfox');
+  fs.copyFileSync(path.join(root, 'showcase/assets/sounds/wind_tunnel.ashfox'), input);
   const capabilities = success('doctor', '--json').result.sound;
   assert.ok(capabilities.features.includes('loops'));
   assert.equal(capabilities.output, 'fixed-gain');
   const inspection = success('check', input).result;
   const details = inspection.variants ?? inspection;
-  assert.ok(JSON.stringify(details).includes('111360'));
+  assert.ok(JSON.stringify(details).includes('174720'));
   const directBuilt = success('build', input, '--json').result;
-  const output = path.join(directBuilt.exports[0].directory, 'fire_loop/base.wav');
-  verifyPcm(fs.readFileSync(output), 111360, 2);
+  const output = path.join(directBuilt.exports[0].directory, 'wind_tunnel/base.wav');
+  verifyPcm(fs.readFileSync(output), 174720, 2);
   const baseConfig = readSnapshot(input).config;
   const config = {
     ...baseConfig,
@@ -263,7 +226,7 @@ const main = async () => {
         unitsPerMeter: 16,
         pixelsPerUnit: 16,
         spriteFilter: 'nearest',
-        assets: [{ id: 'sfx.fire', source: 'fire_loop', path: 'sounds/fire' }],
+        assets: [{ id: 'sfx.wind', source: 'wind_tunnel', path: 'sounds/wind' }],
       },
     ],
   };
@@ -277,9 +240,9 @@ const main = async () => {
   assert.equal(sound.kind, 'sound');
   if (sound.kind !== 'sound') throw new Error('Expected sound');
   for (const variant of sound.variants) {
-    assert.equal(variant.frames, 111360);
-    assert.equal(variant.durationSeconds, 2.32);
-    assert.deepEqual(variant.playback, { kind: 'loop', startFrame: 0, endFrame: 111360 });
+    assert.equal(variant.frames, 174720);
+    assert.equal(variant.durationSeconds, 3.64);
+    assert.deepEqual(variant.playback, { kind: 'loop', startFrame: 0, endFrame: 174720 });
     assert.equal(variant.stream, true);
     verifyPcm(
       fs.readFileSync(path.join(built.bundlePath, 'assets/game/game-assets', variant.file)),
@@ -316,7 +279,7 @@ const main = async () => {
     assert.equal(variant.stream, true);
     if (variant.playback.kind === 'loop') {
       assert.equal(variant.playback.startFrame, 0);
-      assert.equal(variant.playback.endFrame, 111360);
+      assert.equal(variant.playback.endFrame, 174720);
     }
   }
   success('check', path.join(temp, config.build.directory), '--json');
@@ -348,7 +311,7 @@ const main = async () => {
           items: [],
           sounds: [
             {
-              source: 'fire_loop',
+              source: 'wind_tunnel',
               id: 'demo:fire',
               replace: true,
               subtitle: null,
@@ -388,7 +351,7 @@ const main = async () => {
   const staleSignal = new AbortController().signal;
   const staleRun = prepareWorker(staleWorker, staleSealed, staleSignal, undefined, input);
   await assert.rejects(staleRun, /Source changed during compilation/);
-  verifyPcm(fs.readFileSync(output), 111360, 2);
+  verifyPcm(fs.readFileSync(output), 174720, 2);
 
   // Cancellation must interrupt CPU work and join it before acknowledging abort.
   const blockedWorker = path.join(temp, 'blocked.cjs');
@@ -479,7 +442,9 @@ sound budget {
   assert.match(overBudget.stdout, /sound workspace budget/);
   assert.doesNotMatch(overBudget.stdout, /silent output/);
   fs.rmSync(combinedPath);
-  const legacy = fs.readFileSync(input, 'utf8').replace('seq burn {', 'voices = []; seq burn {');
+  const legacy = fs
+    .readFileSync(input, 'utf8')
+    .replace('seq phrase {', 'voices = []; seq phrase {');
   fs.writeFileSync(input, legacy);
   const rejected = run('check', input, '--json');
   assert.notEqual(rejected.status, 0);

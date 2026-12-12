@@ -212,7 +212,7 @@ try {
               new THREE.BoxGeometry(0.4, 0.6, 0.4),
               new THREE.MeshStandardMaterial({ name: 'world_scatter' }),
             ),
-            { name: 'village_lantern' },
+            { name: 'fixture_light' },
           );
           g.add(floraMesh, microProp);
           return { scene: g };
@@ -229,7 +229,7 @@ try {
       assert.ok(ahead >= 0 && behind >= 0);
       assert.equal(cam.layers.mask & (1 << 1), 1 << 1, 'camera enables Layer 1 detail mask');
       const floraMesh = res.scene.getObjectByName('chunk_flora');
-      const microProp = res.scene.getObjectByName('village_lantern');
+      const microProp = res.scene.getObjectByName('fixture_light');
       assert.equal(floraMesh.layers.mask, 1 << 1, 'flora assigned to Layer 1');
       assert.equal(microProp.layers.mask, 1 << 1, 'micro prop assigned to Layer 1');
       const shader = {
