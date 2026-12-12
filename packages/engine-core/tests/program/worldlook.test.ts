@@ -432,30 +432,19 @@ structure hall {
 
 // AC 4: an unknown preset, an unknown field, a removed `atmosphere` block, or an unknown design
 // alias fails closed with a diagnostic on the right line.
-expectWorldError(
-  () => parseWorldSource(world('\n  look { preset = clear_noon; }'), 'p.ashfox'),
-  4,
-  /look preset/,
-);
-expectWorldError(
-  () =>
-    parseWorldSource(
-      world('  look {\n    preset = golden_hour;\n    exposure = 2;\n  }'),
-      'f.ashfox',
-    ),
-  5,
-  /allowed attribute/,
-);
-expectWorldError(
-  () => parseWorldSource(world('  atmosphere{ preset = golden_hour; }'), 'a.ashfox'),
-  3,
-  /./,
-);
-expectWorldError(
-  () => parseWorldSource(world('  look { preset = nolook.Dusk; }'), 'u.ashfox'),
-  3,
-  /imported look module alias/,
-);
+for (const [body, file, line, expected] of [
+  ['\n  look { preset = clear_noon; }', 'p.ashfox', 4, /look preset/],
+  [
+    '  look {\n    preset = golden_hour;\n    exposure = 2;\n  }',
+    'f.ashfox',
+    5,
+    /allowed attribute/,
+  ],
+  ['  atmosphere{ preset = golden_hour; }', 'a.ashfox', 3, /./],
+  ['  look { preset = nolook.Dusk; }', 'u.ashfox', 3, /imported look module alias/],
+] as const) {
+  expectWorldError(() => parseWorldSource(world(body), file), line, expected);
+}
 
 // A selected look import and a consumed structure import cannot share an alias.
 expectWorldError(
