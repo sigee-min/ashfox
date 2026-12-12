@@ -32,6 +32,16 @@ world frostspire_basin {
   preview overview { camera = top; width = 512; height = 512; }
   preview alpine_slope_trees { camera = perspective; stage = noon; position = (-20, 27, 142.5); target = (58, 34, 142.5); camera { fov = 60; } width = 960; height = 600; }
 
+  preview alpine_lake_shore {
+    camera = perspective;
+    stage = noon;
+    position = (149, 55, 42);
+    target = (141, 51, 42);
+    camera { fov = 60; }
+    width = 640;
+    height = 400;
+  }
+
   terrain {
     size = 384u;
     chunk_size = 64u;

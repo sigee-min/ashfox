@@ -60,6 +60,26 @@ world metro_crossing {
     width = 960;
     height = 600;
   }
+  preview day_avenue_rain {
+    camera = perspective;
+    stage = noon;
+    weather = rain; wetness = 0.85; rain = 0.6; quality = balanced;
+    position = (-42, 10.8, 1.5);
+    target = (14, 15.5, 0);
+    camera { fov = 64; }
+    width = 960;
+    height = 600;
+  }
+  preview night_neon_rain {
+    camera = perspective;
+    stage = night;
+    weather = rain; wetness = 0.9; rain = 0.7; quality = high;
+    position = (-4.5, 10.8, 27);
+    target = (-6, 17, -12);
+    camera { fov = 64; }
+    width = 960;
+    height = 600;
+  }
   preview overview { camera = top; width = 512; height = 512; }
 
   terrain {

@@ -199,6 +199,7 @@ export const startWorldCapture = async (file: string, views: SharedViews) => {
     await browser.start();
     return {
       browser,
+      bundle,
       assets: { manifestUrl: server.manifestUrl, structures: server.structures },
       shot: (name: string): WorldShot => {
         const { view, gif } = resolveValidatedPreviewView(

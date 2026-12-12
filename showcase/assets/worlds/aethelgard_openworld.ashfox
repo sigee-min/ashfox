@@ -46,6 +46,34 @@ world aethelgard_openworld {
   // Frame the smaller courtyard-tier blossom and autumn crowns against the forest silhouettes.
   preview forest_canopy { camera = perspective; stage = noon; position = (85, 12, 161); target = (85, 14.5, 120); camera { fov = 60; } width = 960; height = 600; }
 
+  preview harbor_day {
+    camera = perspective;
+    stage = noon;
+    position = (55, 3, 155);
+    target = (66, 0, 163);
+    camera { fov = 60; }
+    width = 640;
+    height = 400;
+  }
+  preview harbor_dusk {
+    camera = perspective;
+    stage = golden_hour;
+    position = (55, 3, 155);
+    target = (66, 0, 163);
+    camera { fov = 60; }
+    width = 640;
+    height = 400;
+  }
+  preview harbor_night {
+    camera = perspective;
+    stage = night;
+    position = (55, 3, 155);
+    target = (66, 0, 163);
+    camera { fov = 60; }
+    width = 640;
+    height = 400;
+  }
+
   terrain {
     size = 384u;
     chunk_size = 64u;
