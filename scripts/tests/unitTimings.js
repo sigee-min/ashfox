@@ -17,15 +17,22 @@ const TIMING_MANIFEST = 'scripts/config/ci-test-timings.json';
 
 const repoRelative = (file) => path.relative(REPO_ROOT, file).split(path.sep).join('/');
 
-const readTimingManifest = (file = path.join(REPO_ROOT, TIMING_MANIFEST)) => {
-  const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+const timingManifest = (manifest) => {
   if (manifest?.version !== 1 || typeof manifest.suites !== 'object' || !manifest.suites) {
     throw new Error(
       `${TIMING_MANIFEST}: expected { version: 1, suites: { <suite>: { <unit>: ms } } }`,
     );
   }
-  return manifest;
+  // Tracked seeds carry estimates before any successful main observations.
+  const { history = {} } = manifest;
+  if (!history || typeof history !== 'object' || Array.isArray(history)) {
+    throw new Error(`${TIMING_MANIFEST}: expected a history map`);
+  }
+  return { ...manifest, history };
 };
+
+const readTimingManifest = (file = path.join(REPO_ROOT, TIMING_MANIFEST)) =>
+  timingManifest(JSON.parse(fs.readFileSync(file, 'utf8')));
 
 const median = (values) => {
   if (values.length === 0) return 1;
@@ -131,5 +138,6 @@ module.exports = Object.freeze({
   poolSize,
   readTimingManifest,
   repoRelative,
+  timingManifest,
   timingWeight,
 });

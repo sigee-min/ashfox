@@ -293,6 +293,14 @@ try {
   const history = mergeTimings({ version: 1, suites: {} }, [
     { suite: 's', units: { x: 500, y: 100 } },
   ]);
+  const seedFile = path.join(dir, 'seed.json');
+  for (const section of [undefined, {}]) {
+    const seed = { version: 1, suites: { s: { x: 500, y: 100 } }, history: section };
+    writeFileSync(seedFile, JSON.stringify(seed));
+    const coldReport = formatReport(records, jobs, readTimingManifest(seedFile));
+    assert.match(coldReport, /x` \| 0 \| 500 \| 0 \| 90000/);
+  }
+  rmSync(seedFile);
   const report = formatReport(records, jobs, history);
   assert.match(report, /tests \(1\) \| 98\.0 s \| 100\.0 s \| 80%/);
   assert.match(report, /x` \| 1 \| 500 \| 0 \| 90000/);

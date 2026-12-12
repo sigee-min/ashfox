@@ -297,8 +297,8 @@ const validHistory = (entry) =>
 // A restored cache can only refine tracked units. A different runner or
 // topology starts cold, without counting a seed as a successful observation.
 export const overlayTimings = (tracked, telemetry, exists = (_unit) => true) => {
-  const suites = {};
-  const history = {};
+  const result = unitTimings.timingManifest({ version: 1, profile, suites: {} });
+  const { suites, history } = result;
   const comparable = telemetry?.version === 1 && telemetry.profile === profile;
   for (const [suite, base] of Object.entries(tracked.suites)) {
     suites[suite] = {};
@@ -312,7 +312,7 @@ export const overlayTimings = (tracked, telemetry, exists = (_unit) => true) => 
       suites[suite][unit] = estimatedMs(seed, stats);
     }
   }
-  return { version: 1, profile, history, suites };
+  return result;
 };
 
 const readOptionalManifest = (file) => {
