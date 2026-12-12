@@ -84,6 +84,8 @@ export const createViewportAtmosphere = (
 const applyStudioBounce = (group: THREE.Object3D, look: ResolvedLook): void => {
   const fill = group.children.find((child) => child instanceof THREE.HemisphereLight);
   if (!fill) throw new Error('Missing SDK sky fill');
+  // Angle the studio fill so vertical faces retain shape at night.
+  fill.position.set(1, 1, 0);
   const [r, g, b] = look.bounce.skyRgb;
   const scale = (Math.PI * 2 ** look.exposureEv) / fill.intensity;
   fill.color.setRGB(

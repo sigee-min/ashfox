@@ -121,7 +121,10 @@ const positionFrameCamera = (
 };
 
 const shouldAttachGroundShadow = (v: ViewOptions): boolean =>
-  !v.wireframe && v.camera !== 'bottom' && (v.elevation === undefined || v.elevation >= 0);
+  v.background !== 'transparent' &&
+  !v.wireframe &&
+  v.camera !== 'bottom' &&
+  (v.elevation === undefined || v.elevation >= 0);
 
 export const paintModelFrames = (
   modelHandle: ModelPoseTarget,
