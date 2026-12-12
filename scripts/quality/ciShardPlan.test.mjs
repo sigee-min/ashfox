@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import ts from 'typescript';
 import { createRequire } from 'node:module';
 import './runtimetrace.test.mjs';
 import './ciTestClosure.test.mjs';
@@ -29,6 +30,7 @@ import unitTimings from '../tests/unitTimings.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const require = createRequire(import.meta.url);
+const { getSourceAst } = require('./astCache');
 const { analyzeModule } = require('./moduleSyntax');
 const { domainLoadSpecifiers } = require('./ciDomainLoads');
 const {
@@ -419,26 +421,71 @@ for (const runner of ['packages/engine-core/run.js', 'apps/cli/run.js']) {
 // CLI test workers default to ASHFOX_JOBS=1; each parallel-pool subject uses every CPU.
 const cliRunner = readFileSync(path.join(ROOT, 'apps/cli/run.js'), 'utf8');
 assert.match(cliRunner, /ASHFOX_JOBS: '1'/);
-for (const subject of readPoolSubjects()) {
-  const test = readFileSync(path.join(ROOT, 'apps/cli/tests/integration', subject), 'utf8');
-  assert.match(test, /ASHFOX_JOBS = [A-Za-z_]+;?/, `${subject} sets ASHFOX_JOBS explicitly`);
-  const cpuOwners = [test];
-  if (!/os\.availableParallelism\(\)/.test(test)) {
-    const owner = /import \{[^}]*\bPARALLEL_JOBS\b[^}]*\} from ['"](\.\/support\/[^'"]+)['"]/.exec(
-      test,
-    );
-    assert.ok(owner, `${subject} imports PARALLEL_JOBS from a support module`);
-    const support = path.join(ROOT, 'apps/cli/tests/integration', `${owner[1]}.ts`);
-    const supportSource = readFileSync(support, 'utf8');
-    assert.match(
-      supportSource,
-      /export const PARALLEL_JOBS = String\(os\.availableParallelism\(\)\)/,
-    );
-    cpuOwners.push(supportSource);
+const integrationDir = path.join(ROOT, 'apps/cli/tests/integration');
+const supportDir = path.join(integrationDir, 'support');
+
+function initializer(file, name, exported) {
+  for (const stmt of file.statements) {
+    if (!ts.isVariableStatement(stmt)) continue;
+    if (exported && !stmt.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) continue;
+    const decl = stmt.declarationList.declarations.find((d) => d.name.text === name);
+    if (decl) return decl.initializer;
   }
-  assert.ok(
-    cpuOwners.some((source) => /os\.availableParallelism\(\)/.test(source)),
-    `${subject} uses every available CPU`,
-  );
 }
+
+// Follow named support imports only when the subject calls the helper or uses
+// its exported job count. An unused import cannot establish pool ownership.
+function supportBinding(file, name) {
+  for (const stmt of file.statements) {
+    if (!ts.isImportDeclaration(stmt) || stmt.importClause?.isTypeOnly) continue;
+    const bindings = stmt.importClause?.namedBindings;
+    if (!bindings || !ts.isNamedImports(bindings)) continue;
+    const binding = bindings.elements.find((item) => !item.isTypeOnly && item.name.text === name);
+    const specifier = stmt.moduleSpecifier.text;
+    if (!binding || !specifier.startsWith('./')) continue;
+    const target = path.resolve(path.dirname(file.fileName), specifier + '.ts');
+    if (!target.startsWith(supportDir + path.sep)) continue;
+    const source = getSourceAst(target, readFileSync(target, 'utf8'));
+    return initializer(source, (binding.propertyName ?? binding.name).text, true);
+  }
+}
+
+function usesAllCpus(file, name) {
+  const value = initializer(file, name, false) ?? supportBinding(file, name);
+  return value?.getText() === 'String(os.availableParallelism())';
+}
+
+function setsParallelJobs(root, followCalls = true) {
+  const file = root.getSourceFile();
+  function check(node) {
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      node.left.getText() === 'process.env.ASHFOX_JOBS' &&
+      ts.isIdentifier(node.right) &&
+      usesAllCpus(file, node.right.text)
+    )
+      return true;
+    if (followCalls && ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+      const helper = supportBinding(file, node.expression.text);
+      if (helper && ts.isArrowFunction(helper) && setsParallelJobs(helper.body, false)) return true;
+    }
+    return ts.forEachChild(node, check);
+  }
+  return Boolean(check(root));
+}
+
+for (const subject of readPoolSubjects()) {
+  const file = path.join(integrationDir, subject);
+  const test = getSourceAst(file, readFileSync(file, 'utf8'));
+  assert.ok(setsParallelJobs(test), `${subject} must set ASHFOX_JOBS to all available CPUs`);
+}
+const unusedHelper = getSourceAst(
+  path.join(integrationDir, 'unused.ts'),
+  `import { assertBundleParity } from './support/bundleparity';
+   const jobs = String(os.availableParallelism());
+   const serial = '1';
+   process.env.ASHFOX_JOBS = serial;`,
+);
+assert.equal(setsParallelJobs(unusedHelper), false, 'only the assigned CPU count qualifies');
 console.log('ciShardPlan tests ok');
