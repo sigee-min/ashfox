@@ -26,7 +26,7 @@ import {
 } from '../../src/compiler/structure/interior/shell';
 import { solveInteriorLayout } from '../../src/compiler/structure/interior/solver';
 import { compileStoryVignette } from '../../src/compiler/structure/interior/vignettes';
-import { computeStaircaseGeometry } from '../../src/compiler/structure/ops/staircase';
+import { emitStaircase } from '../../src/compiler/structure/ops/staircase';
 import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
 import { solidsOf } from '../support/interior';
 
@@ -145,7 +145,7 @@ const testRoleAppropriateFinishesAndRugBudget = (): void => {
   assert.ok(bigRug.boxes.length <= 12, `rug should not spam boxes, got ${bigRug.boxes.length}`);
 };
 
-const testUnifiedOcclusionAndStairRails = (): void => {
+const testUnifiedOcclusion = (): void => {
   const ir: InteriorSubVoxelIR = {
     room_id: 'ao_room',
     units_per_block: 16,
@@ -188,17 +188,39 @@ const testUnifiedOcclusionAndStairRails = (): void => {
     nearMin < farMax - 0.15,
     `expected strong unified occlusion contrast (${nearMin} vs ${farMax})`,
   );
+};
 
-  const geom = computeStaircaseGeometry({
-    style: 'straight',
-    at: [3, 3],
-    yFrom: 0,
-    yTo: 4,
-    facing: 'east',
-    width: 1,
-    rail: 'oak_fence',
-  });
-  assert.ok(geom.railCells.length > 0, 'authored rail produces railCells');
+const testStairRailOccupancy = (): void => {
+  const rail = 'minecraft:oak_fence';
+  const writes = new Set<string>();
+  const geom = emitStaircase(
+    {
+      ownerPath: 'craft.ashfox',
+      size: [10, 8, 9],
+      room: null,
+      openings: [],
+      blockAt: () => undefined,
+      put: (x, y, z, state) => {
+        if (state === rail) writes.add([x, y, z].join(','));
+      },
+      carve: (x, y, z) => {
+        writes.delete([x, y, z].join(','));
+      },
+      resolve: (state) => ({ state, assetAlias: null }),
+      fail: (code, message) => assert.fail(code + message),
+    },
+    {
+      style: 'straight',
+      at: [3, 3],
+      yFrom: 0,
+      yTo: 4,
+      facing: 'east',
+      width: 1,
+      stair: 'minecraft:oak_stairs',
+      rail,
+      headroom: 2,
+    },
+  );
   const stairRoom = makeRoom({
     stairs: [
       {
@@ -207,7 +229,7 @@ const testUnifiedOcclusionAndStairRails = (): void => {
         y_from: 0,
         y_to: 4,
         facing: 'east',
-        exit_facing: 'east',
+        exit_facing: geom.exitFacing,
         step_cells: geom.stepCells,
         entry_cells: geom.entryCells,
         exit_cells: geom.exitCells,
@@ -218,6 +240,7 @@ const testUnifiedOcclusionAndStairRails = (): void => {
   const occ = testStructure(stairRoom, []);
   const floorRail = geom.railCells.find(([, y]) => y === 1);
   assert.ok(floorRail, 'expected a floor-level stair rail cell');
+  assert.ok(writes.has(floorRail.join(',')), 'floor-level rail was placed');
   assert.ok(
     occ.solids.has(packCellKey(floorRail[0], floorRail[2])),
     'floor-level stair rail cell is marked solid in occupancy',
@@ -375,6 +398,7 @@ const testCraftPropsClutterVignettesAndActivities = (): void => {
 
 testAuthoredPaletteAndFloorPatterns();
 testRoleAppropriateFinishesAndRugBudget();
-testUnifiedOcclusionAndStairRails();
+testUnifiedOcclusion();
+testStairRailOccupancy();
 testCraftPropsClutterVignettesAndActivities();
 console.log('ashfox interior high-craft overhaul tests ok');
