@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { registerSharedTextures } from '../../../../library/sdk/three/adapters/v185';
-import { createTemplateCache } from '../../../../library/sdk/three/core/assets';
+import { registerSharedTextures } from '../../../../packages/library/sdk/three/adapters/v185';
+import { createTemplateCache } from '../../../../packages/library/sdk/three/core/assets';
 
 function meshDocument(materials: readonly object[]) {
   return {

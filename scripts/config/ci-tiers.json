@@ -670,6 +670,7 @@
     "packages/engine-core/tests/project/sdkspec.test.ts",
     "packages/engine-core/tests/project/sdksurface.test.ts",
     "packages/engine-core/tests/project/sdkterrain.test.ts",
+    "packages/engine-core/tests/project/sdkterraintex.test.ts",
     "packages/engine-core/tests/project/sdkwaterdie.test.ts",
     "packages/engine-core/tests/project/sdkwateroptics.test.ts",
     "packages/engine-core/tests/project/sdkwaterplanar.test.ts",
