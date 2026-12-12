@@ -484,15 +484,38 @@ export function bindChunkFloraMeshes(
   });
 }
 
+const MICRO_PROP_RADIUS_M = 1.25;
+
+function isViewerDetail(mesh: THREE.Mesh, mats: readonly THREE.Material[]): boolean {
+  const role = readAshfoxRole(mesh);
+  if (role === 'flora_ground' || mats.some((mat) => mat.name === 'world_flora_mask')) return true;
+  if (
+    role !== 'scatter_solid' &&
+    role !== 'leaf_shell' &&
+    role !== 'structure_shell' &&
+    !mats.some((mat) => mat.name === 'world_scatter')
+  )
+    return false;
+  if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+  const radius = mesh.geometry.boundingSphere?.radius ?? Infinity;
+  const scale =
+    mesh instanceof THREE.InstancedMesh
+      ? 1
+      : Math.max(Math.abs(mesh.scale.x), Math.abs(mesh.scale.y), Math.abs(mesh.scale.z));
+  return radius * scale < MICRO_PROP_RADIUS_M;
+}
+
 export function attachFloraWindHook(
   root: THREE.Object3D,
   floraUniforms: Set<{ value: number }>,
   sunDirUniform?: { value: THREE.Vector3 },
+  detailLayer?: number,
 ): void {
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    if (detailLayer !== undefined && isViewerDetail(mesh, mats)) mesh.layers.set(detailLayer);
     if (hasNoShadowRole(mesh) || mats.some(isNoShadowFloraMat)) mesh.castShadow = false;
     for (const mat of mats) {
       if (!isFloraMaterial(mat)) continue;

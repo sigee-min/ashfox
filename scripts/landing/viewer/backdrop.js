@@ -28,7 +28,6 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
   let shadowFrames = 0;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(38, 1, 0.5, 4000);
-  camera.layers.enable(1);
 
   let atmo = null;
   let post = null;

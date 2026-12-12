@@ -262,7 +262,6 @@ const createStudioController = (host, initialOptions = {}) => {
         worldRoot: currentModel,
         worldMeta: currentModel.userData?.worldMeta,
       });
-      studioControls.camera.layers.enable(1);
       const dims = studioControls.resize();
       stage.attachModel(currentModel, domain, studioControls.camera, bounds);
       stage.resize(dims.w, dims.h);
