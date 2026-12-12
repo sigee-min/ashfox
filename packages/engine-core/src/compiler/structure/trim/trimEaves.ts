@@ -1,5 +1,4 @@
 import { CUBE_FACE_FRAMES, mapCubeFaces } from '../../../model/scene';
-import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { CARDINALS, DIRS6, OPPOSITE, voxelAt } from '../gridQuery';
 import { pushQuad, writeSpecBoxBounds, type MeshCtx, type NonFullScratch } from '../mesh/batch';
@@ -18,6 +17,9 @@ import {
   writeStripSpec,
 } from '../mesh/subvoxelTrim';
 import { resolveTrimProfileAt, type TrimProfile } from './trimProfile';
+import type { TrimCtx, V3 } from './context';
+
+export type { TrimBoxEmitter, TrimCtx, TrimOrientedQuad, TrimStrutEmitter, V3 } from './context';
 
 export const DIR_BIT = mapCubeFaces((dir) => CUBE_FACE_FRAMES[dir].bit);
 
@@ -28,7 +30,6 @@ const STRIP_SCRATCH: {
   layer?: BlockRenderLayer;
 } = { from: [0, 0, 0], to: [0, 0, 0] };
 
-export type V3 = readonly [number, number, number];
 type StripSpec = readonly [
   number,
   number,
@@ -39,37 +40,6 @@ type StripSpec = readonly [
   number?,
   BlockRenderLayer?,
 ];
-
-export type TrimBoxEmitter = (
-  pos: V3,
-  sample: V3,
-  spec: LocalBoxSpec,
-  tile: string,
-  skipMask: number,
-) => number;
-
-export interface TrimOrientedQuad {
-  readonly v0: Vec3;
-  readonly v1: Vec3;
-  readonly v2: Vec3;
-  readonly v3: Vec3;
-  readonly normal: Vec3;
-  readonly uvs: readonly number[];
-}
-
-export type TrimStrutEmitter = (
-  tile: string,
-  quads: readonly TrimOrientedQuad[],
-  sample: V3,
-  direction: CardinalFacing,
-) => number;
-
-export interface TrimCtx {
-  readonly ctx: Pick<MeshCtx, 'grid' | 'descriptors' | 'maxY' | 'parsedStates'>;
-  readonly emitStrut: TrimStrutEmitter;
-  readonly emitBox: TrimBoxEmitter;
-  readonly profile: TrimProfile;
-}
 
 export const trimSolid = (t: TrimCtx, x: number, y: number, z: number): boolean =>
   isSolidOpaqueAt(t.ctx.grid, t.ctx.descriptors, x, y, z);

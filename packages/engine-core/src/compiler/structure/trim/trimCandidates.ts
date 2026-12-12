@@ -3,7 +3,7 @@ import { CARDINALS, OPPOSITE, voxelAt } from '../gridQuery';
 import { buildBottomStairMask, buildMaskByPredicate } from '../mesh/greedyMask';
 import { OUTWARD, isChimneyBrickTile } from '../mesh/subvoxelTrim';
 import type { BlockDescriptor } from '../tiles/blocks';
-import type { TrimCtx, V3 } from './trimEaves';
+import type { TrimCtx, V3 } from './context';
 
 export type Span = { min: number; max: number };
 type Slice = Map<number, Span>;
