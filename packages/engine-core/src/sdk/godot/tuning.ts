@@ -14,15 +14,7 @@ import {
   OFFHAND_IK_CHAINS,
   OFFHAND_IK_GRIP_ANCHOR,
 } from '../../../../../library/sdk/spec/runtime';
-
-// #1178 owns migration of this renderer to SSR.
-const STAGED_GODOT_PLANAR_DETAIL_LAYER = 1;
-const STAGED_GODOT_PLANAR_VALID_MIN_M = 0.15;
-const STAGED_GODOT_PLANAR_VALID_MAX_M = 0.55;
-const STAGED_GODOT_PLANAR_DISTORT = 0.042;
-const STAGED_GODOT_PLANAR_MAX_FAR_M = 220;
-const STAGED_GODOT_PLANAR_MAX_RES_PX = 512;
-const STAGED_GODOT_PLANAR_MICRO_PROP_RADIUS_M = 1.25;
+import { STAGED_PLANAR } from '../planar';
 
 const T = WORLD_WATER_TUNING;
 const A = WORLD_ATMO_TUNING;
@@ -78,9 +70,9 @@ export const buildGodotWaterDefines = (): string => {
     ['ASHFOX_WATER_DEFAULT_GOD_RAYS', f(T.defaultGodRayStrength)],
     ['ASHFOX_WATER_FRESNEL_F0', f(T.fresnelF0)],
     ...godotWaterOpticsDefines(),
-    ['ASHFOX_WATER_PLANAR_VALID_MIN_M', f(STAGED_GODOT_PLANAR_VALID_MIN_M)],
-    ['ASHFOX_WATER_PLANAR_VALID_MAX_M', f(STAGED_GODOT_PLANAR_VALID_MAX_M)],
-    ['ASHFOX_WATER_PLANAR_REFL_DISTORT', f(STAGED_GODOT_PLANAR_DISTORT)],
+    ['ASHFOX_WATER_PLANAR_VALID_MIN_M', f(STAGED_PLANAR.validMinM)],
+    ['ASHFOX_WATER_PLANAR_VALID_MAX_M', f(STAGED_PLANAR.validMaxM)],
+    ['ASHFOX_WATER_PLANAR_REFL_DISTORT', f(STAGED_PLANAR.distort)],
     ['ASHFOX_WATER_DEFAULT_CLARITY', f(T.defaultClarity)],
     ['ASHFOX_WATER_TOKSVIG_ROUGHNESS_GAIN', f(T.toksvigRoughnessGain)],
     ['ASHFOX_WATER_STREAK_ALONG_FREQ', f(T.streakAlongFreq)],
@@ -147,10 +139,10 @@ export const buildGodotRuntimeTuningConsts = (): string => {
     `const ASHFOX_VFX_ELEMENT_PREFIX := ${JSON.stringify(VFX_ELEMENT_MATERIAL_PREFIX)}`,
     `const ASHFOX_VFX_BURST_PREFIX := ${JSON.stringify(VFX_BURST_MATERIAL_PREFIX)}`,
     `const ASHFOX_WATER_DEFAULT_FLOW_UPDATE_SPEED := ${0.08 * DEFAULT_ASHFOX_SETTINGS.water.flowSpeed}`,
-    `const ASHFOX_REFL_DETAIL_MASK: int = 1 << ${STAGED_GODOT_PLANAR_DETAIL_LAYER}`,
-    `const ASHFOX_REFL_MAX_FAR_M: float = ${f(STAGED_GODOT_PLANAR_MAX_FAR_M)}`,
-    `const ASHFOX_REFL_MAX_RES_PX: int = ${STAGED_GODOT_PLANAR_MAX_RES_PX}`,
-    `const ASHFOX_REFL_MICRO_PROP_RADIUS_M: float = ${f(STAGED_GODOT_PLANAR_MICRO_PROP_RADIUS_M)}`,
+    `const ASHFOX_REFL_DETAIL_MASK: int = 1 << ${STAGED_PLANAR.detailLayer}`,
+    `const ASHFOX_REFL_MAX_FAR_M: float = ${f(STAGED_PLANAR.maxFarM)}`,
+    `const ASHFOX_REFL_MAX_RES_PX: int = ${STAGED_PLANAR.maxResPx}`,
+    `const ASHFOX_REFL_MICRO_PROP_RADIUS_M: float = ${f(STAGED_PLANAR.microPropRadiusM)}`,
     `const ASHFOX_POM_SCALE: float = ${f(T.pomHeightScale)}`,
     `const ASHFOX_POM_FADE_END_M: float = ${f(T.pomFadeEndM)}`,
     `const ASHFOX_ATMO_FALLBACK_SUN_EL_DEG: float = ${f(A.fallbackSunElevationDeg)}`,

@@ -9,6 +9,10 @@
       {
         "issue": 1177,
         "prefix": "STAGED_UNITY_PLANAR_"
+      },
+      {
+        "issue": 1177,
+        "prefix": "STAGED_PLANAR"
       }
     ],
     "godot": [
@@ -18,7 +22,7 @@
       },
       {
         "issue": 1178,
-        "prefix": "STAGED_GODOT_PLANAR_"
+        "prefix": "STAGED_PLANAR"
       }
     ]
   },
