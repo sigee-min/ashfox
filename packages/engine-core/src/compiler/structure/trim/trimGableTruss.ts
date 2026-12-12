@@ -216,7 +216,7 @@ const emitSingleGableOpeningFrame = (
   let count = 0;
   for (let y = op.y0; y <= op.y1; y += 1) {
     const row = g.rows.find((r) => r.y === y);
-    if (!row) continue;
+    if (!row || op.u0 > row.u1 || op.u1 < row.u0) continue;
     if (op.u0 - 1 >= row.u0) count += emitGableJambAt(t, g, op.u0 - 1, y, 12.4, 16, postTile);
     if (op.u1 + 1 <= row.u1) count += emitGableJambAt(t, g, op.u1 + 1, y, 0, 3.6, postTile);
   }

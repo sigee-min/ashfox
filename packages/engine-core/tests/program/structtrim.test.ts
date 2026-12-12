@@ -68,6 +68,37 @@ function assertStrutSpans(base: Grid) {
   }
 }
 
+import { emitGableWindows } from '../../src/compiler/structure/trim/trimGable';
+import { indexRoofCandidates } from '../../src/compiler/structure/trim/trimCandidates';
+
+function assertSeparateGables(base: Grid) {
+  const cells = new Int32Array(15 * 4);
+  for (const y of [1, 2]) {
+    for (const start of [0, 8]) cells.set([2, 1, 1, 1, 1, 1, 2], 15 * y + start);
+  }
+  for (const x of [3, 11]) {
+    const grid: Grid = {
+      ...base,
+      size: [15, 4, 1],
+      rooms: [],
+      interiors: [],
+      states: ['minecraft:air', 'minecraft:oak_planks', 'minecraft:oak_stairs'],
+      voxels: publishReadonly(cells.slice()),
+      openings: [{ room: 'hall', kind: 'window', wall: 'north', from: [x, 1, 0], to: [x, 1, 0] }],
+    };
+    const vents: number[] = [],
+      jambs: number[] = [];
+    const t = trimFixture(grid, ([u], _, spec, tile) => {
+      if (tile === 'black_concrete') vents.push(u);
+      if (spec.from[2] === -1.5 && spec.to[1] === 16) jambs.push(u);
+      return 1;
+    });
+    const slopes = indexRoofCandidates(t.ctx).slopes;
+    emitGableWindows(t, new Map([['north', slopes.get('north')!]]));
+    assert.deepEqual(vents, [14 - x]);
+    assert.deepEqual(jambs, [x - 1, x + 1]);
+  }
+}
 const ALL_ARCHES: readonly TrimArchKind[] = [
   'medieval',
   'fantasy',
@@ -176,6 +207,7 @@ const testRusticTrim = async (): Promise<void> => {
   );
   assert.ok((rustic.bakedMesh.trimCount ?? 0) > 80);
   assertStrutSpans(rustic.grid);
+  assertSeparateGables(rustic.grid);
   const rusticTiles = emittedTrimTileKeys(rustic);
   assert.ok(rusticTiles.has('opaque:flower_box'), 'rustic should emit flower_box window accent');
   assert.ok(rusticTiles.has('opaque:cobblestone'), 'rustic should emit cobblestone plinth');
