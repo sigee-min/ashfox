@@ -21,6 +21,7 @@
       "packages/engine-core/tests/animation/solvers.test.ts": 113,
       "packages/engine-core/tests/animation/stepbake.test.ts": 300,
       "packages/engine-core/tests/animation/steptransition.test.ts": 250,
+      "packages/engine-core/tests/animation/waveargs.test.ts": 150,
       "packages/engine-core/tests/audit/adversarial.test.ts": 1589,
       "packages/engine-core/tests/audit/anatomypbrgates.test.ts": 579,
       "packages/engine-core/tests/audit/anatomypolicy.test.ts": 486,
