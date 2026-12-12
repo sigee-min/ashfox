@@ -972,6 +972,7 @@ export function createAshfoxWorldAtmosphere(
   scene.add(group);
 
   const aerial = createAerialUniforms(tuning);
+  skyMat.uniforms.uAshfoxReceiverPass = aerial.uAshfoxReceiverPass;
   const wetnessTuning = options?.wetnessTuning ?? WETNESS_TUNING;
   const wetness =
     options?.wetnessController ?? new WetnessController(DEFAULT_WETNESS_STATE, WETNESS_DYNAMICS);

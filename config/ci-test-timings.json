@@ -516,6 +516,7 @@
       "packages/engine-core/tests/project/shadercore.test.ts": 39,
       "packages/engine-core/tests/project/shadercorewater.test.ts": 1193,
       "packages/engine-core/tests/project/skyphase5.test.ts": 45,
+      "packages/engine-core/tests/project/skypixels.test.ts": 1400,
       "packages/engine-core/tests/project/soundrefs.test.ts": 44,
       "packages/engine-core/tests/project/sourcebudget.test.ts": 3588,
       "packages/engine-core/tests/project/sourcelines.test.ts": 491,
