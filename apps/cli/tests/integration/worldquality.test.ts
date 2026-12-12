@@ -6,6 +6,9 @@ import path from 'node:path';
 import { waitForMeshoptEncoder } from '@ashfox/engine-core';
 import { LOOK_QUALITY_TIERS } from '@ashfox/engine-core/exports/worldSdk';
 import { build, type BuildOptions } from 'esbuild';
+import { deriveTimeStages } from '../../../../packages/engine-core/src/compiler/world/atmoLook';
+import { captureWorldState } from '../../../../packages/render-core/src/worldRender';
+import { presetLook } from '../../src/observe/studioLook';
 import { validateSinglePreview } from '../../../../packages/engine-core/src/project/directory/previewDecl';
 import { DEFAULT_VIEW, readRenderControls } from '@ashfox/render-core/observation/contract';
 import { assertWorldWeatherOptions } from '../../src/observe/weather';
@@ -55,6 +58,31 @@ world tidal_glass {
   }
 }`;
 
+function checkStagePolicy(): void {
+  const original = presetLook('sunlit_voxel');
+  const override = presetLook('golden_hour');
+  const city = {
+    atmosphereProfile: 'modern_urban',
+    urbanStageLighting: true,
+    defaultStage: original.anchorStage,
+    timeStages: deriveTimeStages(original, true),
+  };
+  const harbor = { ...city, atmosphereProfile: 'harbor_after_rain' };
+  const before = captureWorldState(harbor, undefined);
+  const during = captureWorldState(harbor, override);
+  const after = captureWorldState(harbor, undefined);
+  assert.equal(during.defaultStage, override.anchorStage);
+  assert.deepEqual(during.timeStages, captureWorldState(city, override).timeStages);
+  assert.deepEqual(during.timeStages, deriveTimeStages(override, true));
+  assert.notDeepEqual(during.timeStages, deriveTimeStages(override));
+  assert.equal(after, before);
+  assert.deepEqual(after.timeStages, deriveTimeStages(original, true));
+  assert.deepEqual(
+    captureWorldState({ ...city, urbanStageLighting: false }, override).timeStages,
+    deriveTimeStages(override),
+  );
+}
+
 function checkDeclarations(): void {
   assert.throws(
     () => assertWorldWeatherOptions('world', { ...DEFAULT_VIEW, quality: 'high', camera: 'top' }),
@@ -98,6 +126,8 @@ Material.prototype.onBeforeRender = function(renderer, scene, ...args) {
     renderers.add(renderer);
     frame.active = getActiveWorldPostLook(scene)?.atmosphere?.preset;
     frame.activeStage = scene.userData.__ashfoxStage;
+    const world = scene.children.find(group => group.userData.worldMeta);
+    frame.urbanStageLighting = world.userData.worldMeta.worldState.urbanStageLighting;
     frame.water = this.uniforms.uWaterCausticOctaves.value;
     frame.shadows = scene.children.flatMap(group => group.children).filter(light => light.isDirectionalLight && light.castShadow)
       .map(light => light.shadow.mapSize.x);
@@ -150,6 +180,7 @@ async function verifyShots(file: string, browser: ChromeRenderer): Promise<void>
     assert.deepEqual(await browser.evaluate('AshfoxObserver.report()'), {
       stage: 'golden_hour',
       activeStage: 'golden_hour',
+      urbanStageLighting: false,
       preset,
       active: preset ?? asset.worldView.world.look.preset,
       look: { quality, weather: 'rain', wetness: 0.4, rain: 0.25 },
@@ -173,6 +204,7 @@ async function verifyShots(file: string, browser: ChromeRenderer): Promise<void>
 
 async function run(): Promise<void> {
   checkDeclarations();
+  checkStagePolicy();
   await waitForMeshoptEncoder();
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-quality-'));
   const globals = globalThis as typeof globalThis & { ASHFOX_OBSERVER_BUNDLE?: string };

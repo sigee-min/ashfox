@@ -157,6 +157,24 @@ const pinWorldPrecision = (root: THREE.Object3D): void => {
   });
 };
 
+type CaptureStages = Pick<
+  AshfoxWorldStateMeta,
+  'defaultStage' | 'timeStages' | 'urbanStageLighting'
+>;
+
+export function captureWorldState<T extends CaptureStages>(
+  state: T,
+  look: WorldObservationPayload['resolvedLook'],
+) {
+  return look
+    ? {
+        ...state,
+        defaultStage: look.anchorStage,
+        timeStages: deriveTimeStages(look, state.urbanStageLighting),
+      }
+    : state;
+}
+
 class ObservationWorld {
   private stage = new ObservationStage();
   private activePreset?: string;
@@ -229,14 +247,7 @@ class ObservationWorld {
     const look = payload.resolvedLook;
     if (this.activePreset === look?.preset) return;
     this.activePreset = look?.preset;
-    this.activeState =
-      look && this.state
-        ? {
-            ...this.state,
-            defaultStage: look.anchorStage,
-            timeStages: deriveTimeStages(look, this.state.atmosphereProfile === 'modern_urban'),
-          }
-        : this.state;
+    this.activeState = this.state && captureWorldState(this.state, look);
     this.root.userData.worldMeta = look
       ? {
           ...this.originalMeta,
