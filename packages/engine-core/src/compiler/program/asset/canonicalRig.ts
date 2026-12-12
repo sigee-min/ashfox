@@ -12,6 +12,7 @@ import type { BoneNode } from '../../../model/scene';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
 import { ASSET_BUDGET, withinFrameBudget } from './budgets';
 import { lowerBones } from './canonicalBones';
+import type { BoneIndex } from './boneIndex';
 import { bakeInstantiatedMotion, shouldUseMotionBake } from './canonicalBake';
 import { lowerStaticChannels, type MotionTiming } from './canonicalChannels';
 import { retargetHumanoidClip } from '../../../animation/retarget';
@@ -31,6 +32,7 @@ import type { InstantiatedAssetIr, InstantiatedMotion } from './ir';
 type CanonicalRigLoweringResult =
   | Readonly<{
       readonly ok: true;
+      readonly boneIndex: BoneIndex;
       readonly bones: readonly BoneNode[];
       readonly roots: readonly EntityId[];
       readonly animations: Readonly<Record<string, AnimationClip>>;
@@ -229,7 +231,7 @@ export const lowerAssetRigAndMotions = (ir: InstantiatedAssetIr): CanonicalRigLo
         ir,
         plan.bones,
         motion,
-        plan.semanticToId,
+        plan.index.semanticToId,
         seenIds,
         diagnostics,
         expressionSpecsByClipId,
@@ -247,6 +249,7 @@ export const lowerAssetRigAndMotions = (ir: InstantiatedAssetIr): CanonicalRigLo
       .map((clip) => [clip.id, clip] as const);
     return deepFreeze({
       ok: true,
+      boneIndex: plan.index,
       bones: plan.bones,
       roots: plan.roots,
       animations: Object.fromEntries(entries),

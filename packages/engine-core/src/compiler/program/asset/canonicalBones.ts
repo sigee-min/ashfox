@@ -11,25 +11,16 @@ import type { AssetExactFrame } from './frame';
 import { createBoneLayouts } from './canonicalLayout';
 import { lowerAssetFrameToBoneTransform } from './frameLower';
 import type { InstantiatedBone } from './ir';
-import { addIssue, vector, type Location } from './canonicalSupport';
+import { boneLocation, indexBones, type BoneIndex } from './boneIndex';
+import { addIssue, vector } from './canonicalSupport';
 
 interface BonePlan {
   readonly bones: readonly BoneNode[];
   readonly roots: readonly EntityId[];
-  readonly semanticToId: ReadonlyMap<string, string>;
-}
-
-interface BoneIndex {
-  readonly byId: Map<string, InstantiatedBone>;
-  readonly semantic: Map<string, InstantiatedBone>;
+  readonly index: BoneIndex;
 }
 
 type BoneParents = Map<string, string | null>;
-
-const boneLocation = (bone: InstantiatedBone): Location => ({
-  path: bone.sourcePath,
-  span: bone.span,
-});
 
 const axis = (source: Vec3): Vec3 => vector(source[0], source[1], source[2]);
 
@@ -88,64 +79,14 @@ const lowerBone = (
   return node;
 };
 
-const hasBoneIdentity = (bone: InstantiatedBone): boolean =>
-  typeof bone.id === 'string' &&
-  bone.id.length > 0 &&
-  typeof bone.semanticJoint === 'string' &&
-  bone.semanticJoint.length > 0;
-
-const indexBone = (
-  bone: InstantiatedBone,
-  index: BoneIndex,
-  diagnostics: AssetDiagnostic[],
-): void => {
-  const location = boneLocation(bone);
-  if (index.byId.has(bone.id)) {
-    addIssue(
-      diagnostics,
-      location,
-      'asset.duplicate-bone-id',
-      `Bone identifier "${bone.id}" is declared more than once.`,
-    );
-  } else index.byId.set(bone.id, bone);
-  if (index.semantic.has(bone.semanticJoint)) {
-    addIssue(
-      diagnostics,
-      location,
-      'asset.duplicate-semantic-joint',
-      `Semantic joint "${bone.semanticJoint}" is ambiguous.`,
-    );
-  } else index.semantic.set(bone.semanticJoint, bone);
-};
-
-const indexBones = (
-  bones: readonly InstantiatedBone[],
-  diagnostics: AssetDiagnostic[],
-): BoneIndex => {
-  const index: BoneIndex = { byId: new Map(), semantic: new Map() };
-  for (const bone of bones) {
-    if (hasBoneIdentity(bone)) {
-      indexBone(bone, index, diagnostics);
-      continue;
-    }
-    addIssue(
-      diagnostics,
-      boneLocation(bone),
-      'asset.invalid-bone-id',
-      'Canonical bones require non-empty semantic and emitted identifiers.',
-    );
-  }
-  return index;
-};
-
 const resolveParent = (
   bone: InstantiatedBone,
   index: BoneIndex,
   diagnostics: AssetDiagnostic[],
 ): string | null => {
   if (bone.parentId === null) return null;
-  const parent = index.semantic.get(bone.parentId) ?? index.byId.get(bone.parentId);
-  if (parent !== undefined) return parent.id;
+  const parent = index.semanticToId.get(bone.parentId) ?? index.byId.get(bone.parentId)?.id;
+  if (parent !== undefined) return parent;
   addIssue(
     diagnostics,
     boneLocation(bone),
@@ -255,6 +196,6 @@ export const lowerBones = (
   return {
     bones: lowered,
     roots,
-    semanticToId: new Map([...index.semantic.entries()].map(([name, bone]) => [name, bone.id])),
+    index,
   };
 };

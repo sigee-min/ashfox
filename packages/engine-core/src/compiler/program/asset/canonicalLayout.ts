@@ -1,9 +1,9 @@
+import type { BoneIndex } from './boneIndex';
 import type { Vec3 } from '../../../model/identity';
 import { canonicalRotatePoint } from '../../../model/transform';
 import { composeAssetFrames, type AssetExactFrame, type AssetExactUnitVector } from './frame';
 import { identityTypedFrame } from './hirFrames';
 import type {
-  InstantiatedAssetIr,
   InstantiatedBone,
   InstantiatedGeometryNode,
   InstantiatedSocketConnection,
@@ -284,14 +284,12 @@ const indexParentSolids = (
 
 /** Socket-owned geometry is component-local; translate its bind layout once. */
 export const createGeometryLayout = (
-  ir: InstantiatedAssetIr,
+  { byId: bones, semanticToId: semantic }: BoneIndex,
   records: readonly GeometryRecord[],
   connections: ReadonlyMap<string, InstantiatedSocketConnection>,
   parentFor: (record: GeometryRecord) => string | null,
   context: Context,
 ) => {
-  const bones = new Map(ir.bones.map((bone) => [bone.id, bone]));
-  const semantic = new Map(ir.bones.map((bone) => [bone.semanticJoint, bone.id]));
   const geometry = new Map(
     records
       .filter((record) => record.node.kind === 'bone')
