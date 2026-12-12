@@ -215,18 +215,10 @@ for (const [i, chunk] of chunks.entries()) {
 // Water materials carry only the resolved body index and flow speed (#1174).
 // Mixed-LOD seam skirts add terrain faces to both chunk GLBs (#1300).
 // One-sided boundary normals change the terrain in both chunks.
-// Apple Silicon also produced distinct chunk bytes before the normal correction.
-const expectedDigests =
-  process.platform === 'darwin' && process.arch === 'arm64'
-    ? [
-        '55b33d5b5363bea9f758b67fcd1cf29767726cc6ab1013b44d2504cf66730309',
-        '3a9ce9070ce9b664dc4a20a3dd592a5aa0a7910b8a003e670f9a562b90fe0e36',
-      ]
-    : [
-        '6596b217afb00ca44ea5887df40b7f3fd99aff31bd37d95b09fe3e2725889be4',
-        'd4b86fb8f6b1afed60f1b3cb71a267ff629c37c5400d1cfc089c0bd4ac329925',
-      ];
-assert.deepEqual(chunks.map(digestChunk), expectedDigests);
+assert.deepEqual(chunks.map(digestChunk), [
+  '6596b217afb00ca44ea5887df40b7f3fd99aff31bd37d95b09fe3e2725889be4',
+  'd4b86fb8f6b1afed60f1b3cb71a267ff629c37c5400d1cfc089c0bd4ac329925',
+]);
 
 // A coalesced prop in an emitted subterranean span uses the very ASUB bytes delivered to runtime.
 {
