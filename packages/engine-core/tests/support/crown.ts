@@ -22,10 +22,20 @@ export function trimFixture(grid: Grid, emitBox: TrimCtx['emitBox'], maxY = grid
   };
 }
 export function assertMixedRidges(base: Grid) {
+  for (const full of [
+    'minecraft:stone',
+    'minecraft:smooth_quartz_slab',
+    'minecraft:smooth_quartz_slab[type=double]',
+  ]) {
+    assertRidgePair(base, full);
+  }
+}
+
+function assertRidgePair(base: Grid, full: string) {
   const states = [
     'minecraft:air',
     'minecraft:smooth_quartz_slab[type=bottom]',
-    'minecraft:stone',
+    full,
     'minecraft:oak_stairs[facing=south,half=bottom]',
     'minecraft:oak_stairs[facing=north,half=bottom]',
   ];
@@ -56,7 +66,7 @@ export function assertMixedRidges(base: Grid) {
       emitRoofCrowns(ctx, indexRoofCandidates(ctx.ctx).stairs);
       assert.deepEqual(
         beams,
-        supports.flatMap((id, x) => (id === 2 && limit === 3 ? [] : [[x, 2 + id / 2]])),
+        supports.flatMap((id, x) => (id === 2 && limit === 3 ? [] : [[x, id === 1 ? 2.5 : 3]])),
       );
     }
   }

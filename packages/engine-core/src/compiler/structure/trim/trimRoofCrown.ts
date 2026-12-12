@@ -2,6 +2,7 @@ import type { CardinalFacing } from '../../../project/structure/contract';
 import { CARDINALS } from '../gridQuery';
 import { isInteriorRoomAirCell } from '../interior/roomMask';
 import { orderedRows, type RoofCandidates } from './trimCandidates';
+import { slabBoxSpec } from '../mesh/shapes';
 import type { LocalBoxSpec } from '../mesh/subvoxelBox';
 import { OUTWARD, isChimneyBrickTile } from '../mesh/subvoxelTrim';
 import { packVoxelKey } from '../tiles/voxelKey';
@@ -15,14 +16,14 @@ const isEmissiveCrownTile = (tileId: string): boolean =>
   tileId === 'lantern' ||
   tileId === 'soul_lantern';
 
-const isRidgeCell = (t: TrimCtx, x: number, y: number, z: number) => {
+const ridgeTop = (t: TrimCtx, x: number, y: number, z: number) => {
   const v = trimVox(t, x, y, z);
-  if (v <= 0 || trimVox(t, x, y + 1, z) > 0) return false;
+  if (v <= 0 || trimVox(t, x, y + 1, z) > 0) return null;
   const shape = t.ctx.descriptors[v]!.shape;
-  return (
-    shape === 'full' ||
-    (shape === 'slab' && t.ctx.parsedStates[v]!.parsed.properties.type !== 'top')
-  );
+  if (shape === 'full') return y + 1;
+  if (shape !== 'slab') return null;
+  const box = slabBoxSpec(t.ctx.parsedStates[v]!.parsed.properties);
+  return box.from[1] === 0 ? y + box.to[1] / 16 : null;
 };
 
 const emitRidgeFinial = (
@@ -89,13 +90,14 @@ const emitRidgeRun = (
   fixed: number,
   u0: number,
   u1: number,
-  isSlab: boolean,
+  top: number,
   hasEnd: boolean,
 ): number => {
   const at = (u: number): V3 => [axisX ? u : fixed, y, axisX ? fixed : u];
   const [p0, p1] = [at(u0), at(u1)];
-  if (!isSlab && y + 1 >= t.ctx.maxY) return 0;
-  const [emitY, yBase] = isSlab ? [y, 8] : [y + 1, 0];
+  if (top >= t.ctx.maxY) return 0;
+  const emitY = Math.floor(top);
+  const yBase = (top - emitY) * 16;
   const mid = at(Math.floor((u0 + u1) / 2));
   const crown = resolveTrimProfileAt(t.ctx.grid, mid[0], y, mid[2], t.profile).slots.crown;
   const span = (u1 - u0 + 1) * 16;
@@ -109,32 +111,6 @@ const emitRidgeRun = (
     emitTrimBox(t, [p0[0], emitY, p0[2]], [mid[0], emitY, mid[2]], beamSpec, DIR_BIT.down) +
     emitRidgeFinials(t, p0, p1, y, emitY, yBase, axisX, hasEnd, crown.finialTile)
   );
-};
-
-const emitSupportedRidge = (
-  t: TrimCtx,
-  axisX: boolean,
-  y: number,
-  v: number,
-  start: number,
-  end: number,
-  seen: Set<number>,
-) => {
-  let count = 0;
-  let first = start;
-  let slab = false;
-  for (let u = start; u <= end; u++) {
-    const x = axisX ? u : v,
-      z = axisX ? v : u;
-    seen.add(packVoxelKey(x, y, z));
-    const next = t.ctx.descriptors[trimVox(t, x, y, z)]!.shape === 'slab';
-    if (u > start && next !== slab) {
-      count += emitRidgeRun(t, axisX, y, v, first, u - 1, slab, false);
-      first = u;
-    }
-    slab = next;
-  }
-  return count + emitRidgeRun(t, axisX, y, v, first, end, slab, end > start);
 };
 
 type Stairs = RoofCandidates['stairs'];
@@ -152,6 +128,30 @@ function flanks(stairs: Stairs, y: number, dir: CardinalFacing, offset: number) 
   return rows;
 }
 
+function ridgeCells(
+  t: TrimCtx,
+  y: number,
+  axisX: boolean,
+  v: number,
+  row: Set<number>,
+  opposite: Set<number>,
+  seen: Set<number>,
+) {
+  const cells: { u: number; top: number }[] = [];
+  for (const u of row) {
+    if (!opposite.has(u)) continue;
+    const x = axisX ? u : v,
+      z = axisX ? v : u;
+    const key = packVoxelKey(x, y, z);
+    if (seen.has(key)) continue;
+    const top = ridgeTop(t, x, y, z);
+    if (top === null) continue;
+    seen.add(key);
+    cells.push({ u, top });
+  }
+  return cells.sort((a, b) => a.u - b.u);
+}
+
 function emitRidgeRow(
   t: TrimCtx,
   y: number,
@@ -162,17 +162,14 @@ function emitRidgeRow(
   seen: Set<number>,
 ) {
   let count = 0;
-  const cells = [...row]
-    .filter((u) => {
-      const x = axisX ? u : v,
-        z = axisX ? v : u;
-      return opposite.has(u) && !seen.has(packVoxelKey(x, y, z)) && isRidgeCell(t, x, y, z);
-    })
-    .sort((a, b) => a - b);
+  const cells = ridgeCells(t, y, axisX, v, row, opposite, seen);
   for (let i = 0; i < cells.length; i++) {
-    const start = cells[i]!;
-    while (cells[i + 1] === cells[i]! + 1) i++;
-    count += emitSupportedRidge(t, axisX, y, v, start, cells[i]!, seen);
+    const { u: start, top } = cells[i]!;
+    const hasPrevious = cells[i - 1]?.u === start - 1;
+    while (cells[i + 1]?.u === cells[i]!.u + 1 && cells[i + 1]!.top === top) i++;
+    const end = cells[i]!.u;
+    const hasEnd = cells[i + 1]?.u !== end + 1 && (hasPrevious || end > start);
+    count += emitRidgeRun(t, axisX, y, v, start, end, top, hasEnd);
   }
   return count;
 }
