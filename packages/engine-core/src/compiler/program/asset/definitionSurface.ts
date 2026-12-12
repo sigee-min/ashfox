@@ -135,6 +135,36 @@ export const buildSurfaceContract = (
   });
 };
 
+const mapChanged = <T>(entries: readonly T[], resolve: (entry: T) => T): readonly T[] => {
+  let changed: T[] | undefined;
+  for (let i = 0; i < entries.length; i++) {
+    const original = entries[i]!;
+    const resolved = resolve(original);
+    if (original === resolved) continue;
+    changed ??= entries.slice();
+    changed[i] = resolved;
+  }
+  return changed ? freeze(changed) : entries;
+};
+
+const resolveMasks = (
+  texture: AssetUnloweredTextureSource['payload'],
+  context: AssemblyContext,
+  state: AssemblyState,
+): AssetUnloweredTextureSource['payload'] => {
+  const statements = mapChanged(texture.statements, (chart) => {
+    if (chart.kind !== 'chart') return chart;
+    const children = mapChanged(chart.statements, (stmt) => {
+      if (stmt.kind !== 'mask' || stmt.source.kind === 'inline') return stmt;
+      const decl = context.resolve(state, stmt.source, 'mask')?.declaration;
+      if (decl?.kind !== 'mask') return stmt;
+      return freeze({ ...stmt, source: freeze({ kind: 'inline' as const, shapes: decl.shapes }) });
+    });
+    return children === chart.statements ? chart : freeze({ ...chart, statements: children });
+  });
+  return statements === texture.statements ? texture : freeze({ ...texture, statements });
+};
+
 export const buildSurface = (
   context: AssemblyContext,
   state: AssemblyState,
@@ -167,7 +197,7 @@ export const buildSurface = (
       ? null
       : freeze({
           kind: 'unlowered-texture-source',
-          payload: declaration.texture,
+          payload: resolveMasks(declaration.texture, context, state),
           span: declaration.texture.span,
         });
   validateConcreteSurfaceCharts(

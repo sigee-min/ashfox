@@ -125,10 +125,19 @@ chart hoof box{fill=h;roughness=0.36;metallic=0.08;grain=none;pattern border{pai
 chart tail_base box{fill=m;roughness=0.82;grain=soft;pattern ao{strength=0.30;radius=0.7u;}}
 chart tail_mid box{fill=m;roughness=0.82;grain=soft;pattern gradient{to=h;axis=y;space=local;soft=0.35;}}
 chart tail_tip box{fill=m;roughness=0.82;grain=soft;pattern border{paint=b;width=1px;edges=bottom;}}
-chart tuft flat{coverage=111111111111011110000000000000000000;fill=m;roughness=0.84;grain=none;}
-chart face_neutral flat{coverage=000000000000000001110000000001110000000001110000000000000000000000000000;fill=c;grain=none;stamp en{at=(4px,0px);protect=true;}}
-chart face_blink flat{coverage=000000000000000000000000000000000000000001110000000000000000000000000000;fill=c;grain=none;stamp eb{at=(4px,0px);protect=true;}}
-chart face_alert flat{coverage=000000000000000001110000000001110000000001110000000000000000000000000000;fill=c;grain=none;stamp ea{at=(4px,0px);protect=true;}}
+chart tuft flat{mask {
+    rect panel1 { x = 0px; y = 0px; width = 3px; height = 1px; }
+    rect panel2 { x = 0.5px; y = 1px; width = 2px; height = 0.5px; }
+  }fill=m;roughness=0.84;grain=none;}
+chart face_neutral flat{mask {
+    rect panel1 { x = 2.5px; y = 0.5px; width = 1.5px; height = 1.5px; }
+  }fill=c;grain=none;stamp en{at=(4px,0px);protect=true;}}
+chart face_blink flat{mask {
+    rect panel1 { x = 2.5px; y = 1.5px; width = 1.5px; height = 0.5px; }
+  }fill=c;grain=none;stamp eb{at=(4px,0px);protect=true;}}
+chart face_alert flat{mask {
+    rect panel1 { x = 2.5px; y = 0.5px; width = 1.5px; height = 1.5px; }
+  }fill=c;grain=none;stamp ea{at=(4px,0px);protect=true;}}
 grain soft{seed=4117;}
 tone painterly;
 }

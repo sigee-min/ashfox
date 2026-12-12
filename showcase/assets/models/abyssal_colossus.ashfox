@@ -33,7 +33,12 @@ model abyssal_colossus {
       chart thigh box { fill = obsidian; roughness = 0.72; grain = clustered; pattern gradient { to = basalt; axis = y; space = local; soft = 0.25; } }
       chart tail box { fill = obsidian; roughness = 0.72; grain = clustered; pattern border { paint = amethyst; width = 1px; edges = all; } }
       chart banner flat  {
-        coverage = 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111001111100;
+        mask {
+          rect panel1 { x = 0px; y = 0px; width = 6px; height = 8px; }
+          rect trim2 { mode = subtract; x = 1.5px; y = 7.5px; width = 1px; height = 0.5px; }
+          rect trim3 { mode = subtract; x = 5px; y = 7.5px; width = 1px; height = 0.5px; }
+          rect trim4 { mode = subtract; x = 2px; y = 7px; width = 0.5px; height = 0.5px; }
+        }
         fill = obsidian;
         roughness = 0.82;
         grain = cloth;

@@ -122,7 +122,9 @@ const CHART_STMT_WALKERS: Readonly<Record<ProgramChartStatement['kind'], ChartSt
   pattern: chartWalker<'pattern'>((stmt, refs) => walkProps(stmt.properties, refs)),
   stamp: chartWalker<'stamp'>((stmt, refs) => walkProps(stmt.properties, refs)),
   face: chartWalker<'face'>((stmt, refs) => walkChartStmts(stmt.statements, refs)),
-  coverage: noop,
+  mask: chartWalker<'mask'>((stmt, refs) => {
+    if (stmt.source.kind === 'qualified-name') walkQName(stmt.source, refs);
+  }),
 };
 
 type TextureStmtWalker = (stmt: ProgramTextureStatement, refs: FileRefSet) => void;
@@ -322,6 +324,7 @@ const DECL_WALKERS: Readonly<Record<AssetDeclaration['kind'], DeclWalker>> = {
   }),
   'rig-contract': declWalker<'rig-contract'>(walkRigContract),
   skeleton: declWalker<'skeleton'>(walkSkeleton),
+  mask: noop,
   'surface-contract': declWalker<'surface-contract'>(walkSurfaceContract),
   surface: declWalker<'surface'>(walkSurface),
   motion: declWalker<'motion'>(walkMotion),

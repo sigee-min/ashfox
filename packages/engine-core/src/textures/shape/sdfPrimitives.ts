@@ -1,5 +1,5 @@
 import { clamp01 } from '@ashfox/internal-contracts';
-import type { Point } from '../../project/sprite/contract';
+import type { Point } from './contract';
 
 export const SEGMENT_EPSILON_SQ = 1e-8;
 

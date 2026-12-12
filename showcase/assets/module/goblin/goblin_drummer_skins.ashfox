@@ -46,7 +46,12 @@ module goblin_drummer_skins {
       chart belt box { fill=bark; roughness=0.8; grain=clustered; pattern stripe { paint=iron; axis=x; period=5px; width=1px; } }
       chart buckle box { fill=iron; roughness=0.4; metallic=0.3; grain=none; pattern border { paint=furs_dark; width=1px; edges=all; } }
       chart loincloth flat  {
-        coverage=111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111100001111111100;
+        mask {
+          rect panel1 { x = 0px; y = 0px; width = 5px; height = 4.5px; }
+          rect panel2 { x = 5px; y = 0px; width = 1px; height = 3.5px; }
+          rect panel3 { x = 1px; y = 4.5px; width = 4px; height = 0.5px; }
+          rect panel4 { x = 5px; y = 3.5px; width = 0.5px; height = 0.5px; }
+        }
         fill=furs;
         roughness=0.92;
         grain=clustered;
@@ -54,9 +59,20 @@ module goblin_drummer_skins {
         pattern gradient  { to=furs_dark; axis=y; space=local; soft=0.3; }
       }
       chart pauldron box { fill=iron; roughness=0.42; metallic=0.62; grain=clustered; pattern border { paint=warpaint; width=1px; edges=bottom; } pattern ao { strength=0.3; radius=0.5u; } }
-      chart face_neutral flat { coverage=000000000000000000000000011110011110001110011100000000000000000000000000000000000000000000000000; fill=olive; stamp beat_eyes { at=(2px,2px); protect=true; } }
-      chart face_blink flat { coverage=000000000000000000000000011110011110001110011100000000000000000000000000000000000000000000000000; fill=olive; stamp beat_squint { at=(2px,2px); protect=true; } }
-      chart face_snarl flat { coverage=000000000000000000000000011100001110001110011100000110011000000000000000000000000000000000000000; fill=olive; stamp beat_roar { at=(2px,2px); protect=true; } }
+      chart face_neutral flat { mask {
+          rect panel1 { mirror = x; x = 1px; y = 1px; width = 1.5px; height = 1px; }
+          rect panel2 { mirror = x; x = 0.5px; y = 1px; width = 0.5px; height = 0.5px; }
+        } fill=olive; stamp beat_eyes { at=(2px,2px); protect=true; } }
+      chart face_blink flat { mask {
+          rect panel1 { mirror = x; x = 1px; y = 1px; width = 1.5px; height = 1px; }
+          rect panel2 { mirror = x; x = 0.5px; y = 1px; width = 0.5px; height = 0.5px; }
+        } fill=olive; stamp beat_squint { at=(2px,2px); protect=true; } }
+      chart face_snarl flat { mask {
+          rect panel1 { mirror = x; x = 1px; y = 1px; width = 1px; height = 1px; }
+          rect panel2 { mirror = x; x = 1.5px; y = 2px; width = 1px; height = 0.5px; }
+          rect panel3 { mirror = x; x = 0.5px; y = 1px; width = 0.5px; height = 0.5px; }
+          rect panel4 { mirror = x; x = 2px; y = 1.5px; width = 0.5px; height = 0.5px; }
+        } fill=olive; stamp beat_roar { at=(2px,2px); protect=true; } }
       grain soft { seed=9137; }
       tone painterly;
     }
@@ -85,7 +101,11 @@ module goblin_drummer_skins {
       chart lacing box { fill=darkwood; roughness=0.84; grain=clustered; pattern stripe { paint=vellum; axis=x; period=2px; width=1px; } }
       chart sling box { fill=darkwood; roughness=0.82; grain=clustered; pattern stripe { paint=iron; axis=y; period=4px; width=1px; } }
       stamp skull_sigil { pixels="..rrrr../.rrrrrr./rrbbbbrr/rbkbbkbr/rbbbbbbr/rrbkkbrr/.rbbbbr./..rrrr.."; r=warpaint; b=bone; k=black; }
-      chart sigil flat { coverage=0011110001111110111111111111111111111111111111110111111000111100; fill=warpaint; roughness=0.7; grain=none; stamp skull_sigil { at=(0px,0px); protect=true; } }
+      chart sigil flat { mask {
+          rect panel1 { mirror = y; x = 0.5px; y = 0.5px; width = 3px; height = 1.5px; }
+          rect panel2 { mirror = x; x = 0px; y = 1px; width = 0.5px; height = 2px; }
+          rect panel3 { mirror = y; x = 1px; y = 0px; width = 2px; height = 0.5px; }
+        } fill=warpaint; roughness=0.7; grain=none; stamp skull_sigil { at=(0px,0px); protect=true; } }
       tone painterly;
     }
   }

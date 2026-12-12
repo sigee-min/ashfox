@@ -1,6 +1,6 @@
 import { clamp01, smoothstep01 } from '@ashfox/internal-contracts';
 import { MAX_PART_SCALE } from '../../project/sprite/contract';
-import { withClipField, type SdfSample } from './sdf';
+import { withClipField, type SdfSample } from '../../textures/shape/sdf';
 import { beginClipLayer, SDF_EDGE_BAND, type TelemetryDraft } from './track';
 
 export interface RasterizedSdf {

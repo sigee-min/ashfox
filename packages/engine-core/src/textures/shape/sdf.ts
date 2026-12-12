@@ -1,4 +1,4 @@
-import type { MirrorMode, Point, ShapeSpec, SpriteMask } from '../../project/sprite/contract';
+import type { MirrorMode, Point, ShapeSpec, SpriteMask } from './contract';
 import { prepareBadgeSdf } from './sdfBadge';
 import {
   prepareRotation,

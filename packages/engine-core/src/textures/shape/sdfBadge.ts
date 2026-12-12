@@ -1,5 +1,5 @@
 import { clamp01 } from '@ashfox/internal-contracts';
-import type { BadgeGlyph, BadgeVariant, Point, ShapeSpec } from '../../project/sprite/contract';
+import type { BadgeGlyph, BadgeVariant, Point, ShapeSpec } from './contract';
 import {
   prepareRotation,
   sdPolygon,

@@ -193,7 +193,7 @@ model main {
       ${opts.headExtra ? 'chart muzzle box { fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }' : ''}
       ${opts.accessoryExtra ? 'chart brim box { fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }' : ''}
       chart eye flat {
-        coverage = 000000000000001100001100001100001100000000000000000000000000000000000000;
+        mask { rect panel1 { mirror = x; x = 1px; y = 0.5px; width = 1px; height = 1px; } }
         fill = coat;
         stamp eyes { at = (2px, 1px); protect = true; }
       }

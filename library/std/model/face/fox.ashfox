@@ -49,25 +49,36 @@ module fox {
         r = hurt_red;
       }
       chart neutral flat {
-        coverage = 0000000000000000000000000000001110000111000011100001110000111000011100001110000111000000000000000000000000000000;
+        mask {
+          rect panel1 { mirror = x; x = 1px; y = 1px; width = 1.5px; height = 2px; }
+        }
         fill = coat;
         grain = none;
         stamp eyes_neutral { at = (2px, 2px); protect = true; }
       }
       chart blink flat {
-        coverage = 0000000000000000000000000000000000000000000000000000000000000000000000001110000111000000000000000000000000000000;
+        mask {
+          rect panel1 { mirror = x; x = 1px; y = 2.5px; width = 1.5px; height = 0.5px; }
+        }
         fill = coat;
         grain = none;
         stamp eyes_blink { at = (2px, 2px); protect = true; }
       }
       chart fierce flat {
-        coverage = 0000000000000000000000000000000110000110000011100001110000111000011100001110000111000000000000000000000000000000;
+        mask {
+          rect panel1 { mirror = x; x = 1px; y = 1.5px; width = 1.5px; height = 1.5px; }
+          rect panel2 { mirror = x; x = 1.5px; y = 1px; width = 1px; height = 0.5px; }
+        }
         fill = coat;
         grain = none;
         stamp eyes_fierce { at = (2px, 2px); protect = true; }
       }
       chart hurt flat {
-        coverage = 0000000000000000000000000000000100000010000010100001010000101000010100000000000000000000000000000000000000000000;
+        mask {
+          rect panel1 { mirror = x; x = 1px; y = 1.5px; width = 0.5px; height = 1px; }
+          rect panel2 { mirror = x; x = 2px; y = 1.5px; width = 0.5px; height = 1px; }
+          rect panel3 { mirror = x; x = 1.5px; y = 1px; width = 0.5px; height = 0.5px; }
+        }
         fill = coat;
         grain = none;
         stamp eyes_hurt { at = (2px, 2px); protect = true; }

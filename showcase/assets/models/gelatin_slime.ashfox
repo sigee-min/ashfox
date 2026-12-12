@@ -27,7 +27,11 @@ model gelatin_slime {
       stamp bubble_cluster { pixels = ".rr./rrrr/.rr."; r = rim; }
       chart puddle box { fill = deep; roughness = 0.22; metallic = 0.05; grain = soft; pattern gradient { to = jelly; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.35; radius = 0.7u; } }
       chart drip box { fill = deep; roughness = 0.22; metallic = 0.05; grain = soft; pattern border { paint = rim; width = 1px; edges = top; } }
-      chart fin flat { coverage = 1111111111111111111111111111111111111111111111110111111100111110; fill = rim; roughness = 0.20; grain = soft; }
+      chart fin flat { mask {
+          rect panel1 { x = 0.5px; y = 0px; width = 3.5px; height = 3.5px; }
+          rect panel2 { x = 0px; y = 0px; width = 0.5px; height = 3px; }
+          rect panel3 { x = 1px; y = 3.5px; width = 2.5px; height = 0.5px; }
+        } fill = rim; roughness = 0.20; grain = soft; }
       chart belly box { fill = jelly; roughness = 0.18; metallic = 0.05; grain = soft; pattern gradient { to = deep; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.35; radius = 0.7u; } face east { stamp bubble_cluster { at = (2px, 2px); protect = true; } } }
       chart skull box { fill = jelly; roughness = 0.18; metallic = 0.05; grain = soft; pattern border { paint = rim; width = 1px; edges = top; } }
       chart core box { fill = nucleus; roughness = 0.12; metallic = 0.12; grain = none; pattern border { paint = rim; width = 1px; edges = all; } }

@@ -46,22 +46,37 @@ module slime {
         e = eye;
       }
       chart neutral flat {
-        coverage = 000000000000000000000000011100001110011100001110011100001110010000000010000000000000000000000000;
+        mask {
+          rect panel1 { mirror = x; x = 0.5px; y = 1px; width = 1.5px; height = 1.5px; }
+          rect panel2 { mirror = x; x = 0.5px; y = 2.5px; width = 0.5px; height = 0.5px; }
+        }
         fill = jelly;
         stamp face_neutral { at = (1px, 2px); protect = true; }
       }
       chart blink flat {
-        coverage = 000000000000000000000000000000000000001100001100010000000010000000000000000000000000000000000000;
+        mask {
+          rect panel1 { mirror = x; x = 1px; y = 1.5px; width = 1px; height = 0.5px; }
+          rect panel2 { mirror = x; x = 0.5px; y = 2px; width = 0.5px; height = 0.5px; }
+        }
         fill = jelly;
         stamp face_blink { at = (1px, 2px); protect = true; }
       }
       chart fierce flat {
-        coverage = 000000000000000000000000011000000110001100001100001100001100000000000000000000000000000000000000;
+        mask {
+          rect panel1 { mirror = x; x = 1px; y = 1.5px; width = 1px; height = 1px; }
+          rect panel2 { mirror = x; x = 0.5px; y = 1px; width = 1px; height = 0.5px; }
+        }
         fill = jelly;
         stamp face_fierce { at = (1px, 2px); protect = true; }
       }
       chart hurt flat {
-        coverage = 000000000000000000000000001010010100000100001000001010010100000000000000000000000000000000000000;
+        mask {
+          rect panel1 { mirror = x; x = 1px; y = 1px; width = 0.5px; height = 0.5px; }
+          rect panel2 { mirror = x; x = 1px; y = 2px; width = 0.5px; height = 0.5px; }
+          rect panel3 { mirror = x; x = 1.5px; y = 1.5px; width = 0.5px; height = 0.5px; }
+          rect panel4 { mirror = x; x = 2px; y = 1px; width = 0.5px; height = 0.5px; }
+          rect panel5 { mirror = x; x = 2px; y = 2px; width = 0.5px; height = 0.5px; }
+        }
         fill = jelly;
         stamp face_hurt { at = (1px, 2px); protect = true; }
       }

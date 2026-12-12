@@ -28,7 +28,7 @@ import {
   readRecord,
   type RecordValue,
 } from './readHelp';
-import { readShape } from './readShape';
+import { readShape } from '../../textures/shape/readShape';
 
 export {
   failSprite,

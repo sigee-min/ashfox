@@ -43,7 +43,10 @@ model sky_harpy {
       chart thigh box { fill = slate; roughness = 0.76; grain = soft; pattern gradient { to = amber; axis = y; space = local; soft = 0.25; } }
       chart shin box { fill = amber; roughness = 0.45; grain = none; }
       chart tail_base box { fill = slate; roughness = 0.76; grain = soft; }
-      chart plume flat { coverage = 1111111111111111111111111111111111111111111111111111111111110111; fill = ivory; roughness = 0.78; grain = soft; }
+      chart plume flat { mask {
+          rect panel1 { x = 0px; y = 0px; width = 4px; height = 4px; }
+          rect trim2 { mode = subtract; x = 2px; y = 3.5px; width = 0.5px; height = 0.5px; }
+        } fill = ivory; roughness = 0.78; grain = soft; }
       tone painterly;
     }
   }
@@ -57,7 +60,17 @@ model sky_harpy {
       chart beak box { fill = gold; roughness = 0.30; metallic = 0.25; grain = none; pattern border { paint = dark; width = 1px; edges = bottom; } }
       chart beak_tip box { fill = dark; roughness = 0.28; metallic = 0.35; grain = none; }
       chart crest box { fill = slate; roughness = 0.75; grain = soft; pattern border { paint = gold; width = 1px; edges = top; } }
-      chart crest_plume flat { coverage = 0000110000011110001111100111111111111110111111001111100011100000; fill = ivory; roughness = 0.78; grain = soft; }
+      chart crest_plume flat { mask {
+          rect panel1 { x = 0.5px; y = 1.5px; width = 2px; height = 2px; }
+          rect panel2 { x = 1.5px; y = 0.5px; width = 2px; height = 1px; }
+          rect panel3 { x = 0px; y = 2px; width = 0.5px; height = 2px; }
+          rect panel4 { x = 2.5px; y = 1.5px; width = 1px; height = 1px; }
+          rect panel5 { x = 0.5px; y = 3.5px; width = 1px; height = 0.5px; }
+          rect panel6 { x = 2px; y = 0px; width = 1px; height = 0.5px; }
+          rect panel7 { x = 1px; y = 1px; width = 0.5px; height = 0.5px; }
+          rect panel8 { x = 2.5px; y = 2.5px; width = 0.5px; height = 0.5px; }
+          rect panel9 { x = 3.5px; y = 1.5px; width = 0.5px; height = 0.5px; }
+        } fill = ivory; roughness = 0.78; grain = soft; }
       tone painterly;
     }
   }

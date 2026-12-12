@@ -48,11 +48,26 @@ module goblin_skins {
       chart boot box { fill = leather_dark; roughness = 0.82; grain = clustered; pattern border { paint = leather; width = 1px; edges = top; } }
       chart belt box { fill = leather_dark; roughness = 0.80; grain = clustered; pattern border { paint = iron; width = 1px; edges = bottom; } }
       chart buckle box { fill = brass; roughness = 0.24; metallic = 0.90; roughness_variation = 0.06; grain = none; pattern border { paint = iron; width = 1px; edges = all; } }
-      chart loincloth flat { coverage = 111111111111111111111111111111111111111111111111111111111111111111111111011111111110011111111110001111111100001100110011; fill = cloth; roughness = 0.90; grain = soft; pattern border { paint = brass; width = 1px; edges = top; } }
+      chart loincloth flat { mask {
+          rect panel1 { x=0.5px; y=0px; width=5px; height=4px; }
+          rect panel2 { mirror=x; x=0px; y=0px; width=0.5px; height=3px; }
+          rect panel3 { x=1px; y=4px; width=4px; height=0.5px; }
+          rect panel4 { x=1px; y=4.5px; width=1px; height=0.5px; }
+          rect panel5 { x=3px; y=4.5px; width=1px; height=0.5px; }
+          rect panel6 { x=5px; y=4.5px; width=1px; height=0.5px; }
+        } fill = cloth; roughness = 0.90; grain = soft; pattern border { paint = brass; width = 1px; edges = top; } }
       chart pauldron box { fill = iron; roughness = 0.26; metallic = 0.88; roughness_variation = 0.08; grain = brushed; pattern border { paint = brass; width = 1px; edges = bottom; } }
-      chart face_neutral flat { coverage = 000000000000000000000000001110011100011110011110011110011110000000000000000000000000000000000000; fill = skin; stamp face_neutral_s { at = (1px, 2px); protect = true; } }
-      chart face_blink flat { coverage = 000000000000000000000000000000000000000000000000011110011110000000000000000000000000000000000000; fill = skin; stamp face_blink_s { at = (1px, 2px); protect = true; } }
-      chart face_snarl flat { coverage = 000000000000000000000000001110011100011110011110011110011110000000000000000000000000000000000000; fill = skin; stamp face_snarl_s { at = (1px, 2px); protect = true; } }
+      chart face_neutral flat { mask {
+          rect panel1 { mirror=x; x=1px; y=1px; width=1.5px; height=1.5px; }
+          rect panel2 { mirror=x; x=0.5px; y=1.5px; width=0.5px; height=1px; }
+        } fill = skin; stamp face_neutral_s { at = (1px, 2px); protect = true; } }
+      chart face_blink flat { mask {
+          rect panel1 { mirror=x; x=0.5px; y=2px; width=2px; height=0.5px; }
+        } fill = skin; stamp face_blink_s { at = (1px, 2px); protect = true; } }
+      chart face_snarl flat { mask {
+          rect panel1 { mirror=x; x=1px; y=1px; width=1.5px; height=1.5px; }
+          rect panel2 { mirror=x; x=0.5px; y=1.5px; width=0.5px; height=1px; }
+        } fill = skin; stamp face_snarl_s { at = (1px, 2px); protect = true; } }
       grain soft { seed = 4101; }
       tone painterly;
     }
@@ -141,11 +156,26 @@ module goblin_skins {
       chart boot box { fill = char; roughness = 0.82; grain = clustered; pattern border { paint = bronze; width = 1px; edges = top; } }
       chart belt box { fill = char; roughness = 0.82; grain = clustered; pattern border { paint = robe; width = 1px; edges = bottom; } }
       chart buckle box { fill = gold; roughness = 0.24; metallic = 0.92; roughness_variation = 0.06; grain = none; pattern border { paint = bronze; width = 1px; edges = all; } }
-      chart loincloth flat { coverage = 111111111111111111111111111111111111111111111111111111111111111111111111011111111110011111111110001111111100001100110011; fill = robe; roughness = 0.88; grain = cloth; pattern border { paint = gold; width = 1px; edges = top; } }
+      chart loincloth flat { mask {
+          rect panel1 { x=0.5px; y=0px; width=5px; height=4px; }
+          rect panel2 { mirror=x; x=0px; y=0px; width=0.5px; height=3px; }
+          rect panel3 { x=1px; y=4px; width=4px; height=0.5px; }
+          rect panel4 { x=1px; y=4.5px; width=1px; height=0.5px; }
+          rect panel5 { x=3px; y=4.5px; width=1px; height=0.5px; }
+          rect panel6 { x=5px; y=4.5px; width=1px; height=0.5px; }
+        } fill = robe; roughness = 0.88; grain = cloth; pattern border { paint = gold; width = 1px; edges = top; } }
       chart pauldron box { fill = bronze; roughness = 0.28; metallic = 0.88; roughness_variation = 0.08; grain = brushed; pattern border { paint = gold; width = 1px; edges = bottom; } }
-      chart face_neutral flat { coverage = 000000000000000000000000001110011100011110011110011110011110000000000000000000000000000000000000; fill = skin; stamp face_neutral_p { at = (1px, 2px); protect = true; } }
-      chart face_blink flat { coverage = 000000000000000000000000000000000000000000000000011110011110000000000000000000000000000000000000; fill = skin; stamp face_blink_p { at = (1px, 2px); protect = true; } }
-      chart face_snarl flat { coverage = 000000000000000000000000001110011100011110011110011110011110000000000000000000000000000000000000; fill = skin; stamp face_snarl_p { at = (1px, 2px); protect = true; } }
+      chart face_neutral flat { mask {
+          rect panel1 { mirror=x; x=1px; y=1px; width=1.5px; height=1.5px; }
+          rect panel2 { mirror=x; x=0.5px; y=1.5px; width=0.5px; height=1px; }
+        } fill = skin; stamp face_neutral_p { at = (1px, 2px); protect = true; } }
+      chart face_blink flat { mask {
+          rect panel1 { mirror=x; x=0.5px; y=2px; width=2px; height=0.5px; }
+        } fill = skin; stamp face_blink_p { at = (1px, 2px); protect = true; } }
+      chart face_snarl flat { mask {
+          rect panel1 { mirror=x; x=1px; y=1px; width=1.5px; height=1.5px; }
+          rect panel2 { mirror=x; x=0.5px; y=1.5px; width=0.5px; height=1px; }
+        } fill = skin; stamp face_snarl_p { at = (1px, 2px); protect = true; } }
       grain soft { seed = 4102; }
       tone painterly;
     }
@@ -213,11 +243,26 @@ module goblin_skins {
       chart boot box { fill = leather_dark; roughness = 0.78; grain = clustered; pattern border { paint = leather; width = 1px; edges = top; } }
       chart belt box { fill = leather_dark; roughness = 0.76; grain = clustered; pattern border { paint = iron; width = 1px; edges = bottom; } }
       chart buckle box { fill = brass; roughness = 0.22; metallic = 0.92; roughness_variation = 0.06; grain = none; pattern border { paint = iron; width = 1px; edges = all; } }
-      chart loincloth flat { coverage = 111111111111111111111111111111111111111111111111111111111111111111111111011111111110011111111110001111111100001100110011; fill = cloth; roughness = 0.86; grain = soft; pattern border { paint = brass; width = 1px; edges = top; } }
+      chart loincloth flat { mask {
+          rect panel1 { x=0.5px; y=0px; width=5px; height=4px; }
+          rect panel2 { mirror=x; x=0px; y=0px; width=0.5px; height=3px; }
+          rect panel3 { x=1px; y=4px; width=4px; height=0.5px; }
+          rect panel4 { x=1px; y=4.5px; width=1px; height=0.5px; }
+          rect panel5 { x=3px; y=4.5px; width=1px; height=0.5px; }
+          rect panel6 { x=5px; y=4.5px; width=1px; height=0.5px; }
+        } fill = cloth; roughness = 0.86; grain = soft; pattern border { paint = brass; width = 1px; edges = top; } }
       chart pauldron box { fill = iron; roughness = 0.22; metallic = 0.90; roughness_variation = 0.08; grain = brushed; pattern border { paint = brass; width = 1px; edges = bottom; } }
-      chart face_neutral flat { coverage = 000000000000000000000000001110011100011110011110011110011110000000000000000000000000000000000000; fill = skin; stamp face_neutral_f { at = (1px, 2px); protect = true; } }
-      chart face_blink flat { coverage = 000000000000000000000000000000000000000000000000011110011110000000000000000000000000000000000000; fill = skin; stamp face_blink_f { at = (1px, 2px); protect = true; } }
-      chart face_snarl flat { coverage = 000000000000000000000000001110011100011110011110011110011110000000000000000000000000000000000000; fill = skin; stamp face_snarl_f { at = (1px, 2px); protect = true; } }
+      chart face_neutral flat { mask {
+          rect panel1 { mirror=x; x=1px; y=1px; width=1.5px; height=1.5px; }
+          rect panel2 { mirror=x; x=0.5px; y=1.5px; width=0.5px; height=1px; }
+        } fill = skin; stamp face_neutral_f { at = (1px, 2px); protect = true; } }
+      chart face_blink flat { mask {
+          rect panel1 { mirror=x; x=0.5px; y=2px; width=2px; height=0.5px; }
+        } fill = skin; stamp face_blink_f { at = (1px, 2px); protect = true; } }
+      chart face_snarl flat { mask {
+          rect panel1 { mirror=x; x=1px; y=1px; width=1.5px; height=1.5px; }
+          rect panel2 { mirror=x; x=0.5px; y=1.5px; width=0.5px; height=1px; }
+        } fill = skin; stamp face_snarl_f { at = (1px, 2px); protect = true; } }
       grain soft { seed = 4106; }
       tone painterly;
     }

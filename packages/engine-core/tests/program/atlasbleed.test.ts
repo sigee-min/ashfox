@@ -129,7 +129,7 @@ model main {
       }
       chart hull box { fill = bark; }
       chart leaf flat {
-        coverage = 1111111111111111;
+        mask { rect full { x = 0px; y = 0px; width = 4px; height = 4px; } }
         fill = leafc;
       }
       grain none;

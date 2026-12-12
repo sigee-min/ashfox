@@ -250,7 +250,7 @@ model main {
       }
       ${highCraft ? 'stamp eye_dot { pixels = "eee/eee/eee"; e = eye; }' : ''}
       ${allBoxIds.map(boxChartRule).join('\n      ')}
-      ${lv4 ? 'chart fin flat { fill = coat; coverage = 00110111111111111111111011000000; grain = soft; pattern gradient { to = belly; axis = y; space = model; soft = 0.2; } }' : ''}
+      ${lv4 ? 'chart fin flat { fill = coat; mask { rect panel1 { x = 0px; y = 1px; width = 2px; height = 1.5px; } rect panel2 { x = 0px; y = 2.5px; width = 1px; height = 1px; } rect panel3 { x = 1px; y = 0px; width = 1px; height = 1px; } rect panel4 { x = 0.5px; y = 0.5px; width = 0.5px; height = 0.5px; } rect panel5 { x = 1px; y = 2.5px; width = 0.5px; height = 0.5px; } } grain = soft; pattern gradient { to = belly; axis = y; space = model; soft = 0.2; } }' : ''}
       grain clustered { seed = 42; }
       tone ${highCraft ? 'painterly' : 'voxel'};
     }

@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { compileSpriteDocument } from '../../src/compiler/sprite/compile';
-import { evalShapeSdf } from '../../src/compiler/sprite/sdf';
+import { evalShapeSdf } from '../../src/textures/shape/sdf';
 import { shapeBounds } from '../../src/compiler/sprite/shapeBounds';
 import {
   createSdfScratchBuffers,
   rasterizeFullCanvasSdf,
   rasterizeSdfLayer,
 } from '../../src/compiler/sprite/shapes';
-import { BADGE_VARIANTS, type MirrorMode, type ShapeSpec } from '../../src/project/sprite/contract';
+import { BADGE_VARIANTS, type MirrorMode, type ShapeSpec } from '../../src/textures/shape/contract';
 
 type Badge = Extract<ShapeSpec, { kind: 'badge' }>;
 

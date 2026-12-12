@@ -50,7 +50,21 @@ box 차트 면은 `north`, `south`, `east`, `west`, `up`, `down`입니다. `face
 
 `blotch`, `gradient`, `border`, `stripe`, `edge` 패턴은 `stamp` 배치 앞에 와야 합니다. `ao`는 CPU에서 3D 틈새 차폐를 누적합니다. 조명을 받는 텍스처는 ORM 맵의 차폐 채널에만 담고, 조명을 받지 않는(`emissive`) 텍스처는 `grain` 전 `tone`과 함께 기본 색에 굽습니다.
 
-레시피 `coverage = …;`는 flat chart에만 속하며 face·box에는 쓸 수 없습니다. 따옴표 없는 이진 숫자가 행 순서로 정확히 `(width * density) * (height * density)`비트여야 합니다. binary 계약에는 이 마스크가 필요하며 opaque에는 0비트가 있을 수 없습니다. 계약의 `opaque|binary|optional` 열거형과 다른 픽셀 마스크입니다.
+flat 차트는 `mask { … }`로 픽셀을 선택합니다. 계약이 `binary`이면 필수이고 `optional`이면 선택이며 `opaque`이면 사용할 수 없습니다.
+좌표는 계약 텍셀 단위입니다. `density`는 샘플 간격을 바꾸며 텍셀 중심의 부호 있는 거리가 0 이하일 때 포함됩니다.
+
+```text
+chart mane flat {
+  mask {
+    capsule lock { from = (3px, 1px); to = (8px, 11px); radius = 2px; mirror = x; }
+    rect trim { mode = subtract; x = 0px; y = 10px; width = 12px; height = 2px; }
+  }
+}
+```
+
+`rect`(선택 속성 `radius`, `chamfer`), `ellipse`, `circle`, `capsule`, `polygon`, `arc`, `ring`, `star`, `line`, `path`(베지어 제어점 3개 또는 4개와 두께)를 사용할 수 있습니다.
+선언 순서대로 `mode = add`(기본값), `subtract`, `intersect`를 적용합니다. `repeat { count = 3; step = (2px, 0px); }`는 원본을 포함해 3개를 배치합니다. `mirror = x` 또는 `mirror = y`로 차트 중심을 기준으로 그룹을 반사합니다.
+각 도형과 최종 마스크는 한 텍셀 이상을 포함해야 합니다. 모듈 안에 `export mask Crest { … }`를 선언하고 `plumes`로 가져오면 차트에서 `mask = plumes.Crest;`로 참조합니다.
 
 ## 스탬프
 

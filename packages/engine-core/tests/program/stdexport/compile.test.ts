@@ -15,7 +15,7 @@ import { checkStdCues, type CompiledClipCues } from './cues';
 // Gate: every exported std recipe, prefab, component, motion, seq and tile compiles
 // (the product oracle only parses std sources), and std motions cue only std-declared ids.
 // A synthesized minimal entry compiles each export. When it fails, the synthesizer adapts
-// once to what the diagnostics ask for (binary coverage sized per chart, a part family that
+// once to what the diagnostics ask for (a part family that
 // shares one skin, a loop window for beds); an export still failing counts only when a
 // compiled showcase entry references it.
 
@@ -75,32 +75,16 @@ const text = (result: ReturnType<typeof compileEntries>) =>
   result.ok ? '' : result.diagnostics.map((d) => `${d.code}: ${d.message}`).join(' | ');
 
 const compileSingle = (entry: SynthEntry, at: number) => {
-  let result = compileEntries([entry]);
+  const result = compileEntries([entry]);
   const decl = entry.target;
   if (result.ok) return result;
   if (decl.kind === 'seq' && /zero endpoint gain/u.test(text(result))) {
     return compileEntries([{ ...entry, source: seqEntry(decl, entry.name, true) }]);
   }
   if (decl.kind !== 'component') return result;
-  let family = [decl];
-  const coverage = new Map<string, number>();
-  for (let round = 0; round < 4 && !result.ok; round += 1) {
-    const message = text(result);
-    let changed = false;
-    for (const [, chart, bits] of message.matchAll(
-      /chart "([a-z0-9_]+)" is \d+x\d+ = (\d+) bits/gu,
-    )) {
-      if (coverage.get(chart!) !== Number(bits))
-        changed = coverage.set(chart!, Number(bits)) !== null;
-    }
-    if (!changed && family.length === 1 && /unused-chart/u.test(message)) {
-      family = componentFamily(modules, decl);
-      changed = family.length > 1;
-    }
-    if (!changed) break;
-    result = compileEntries([componentFamilyEntry(modules, family, at, coverage)]);
-  }
-  return result;
+  if (!/unused-chart/u.test(text(result))) return result;
+  const family = componentFamily(modules, decl);
+  return family.length > 1 ? compileEntries([componentFamilyEntry(modules, family, at)]) : result;
 };
 
 const compileModule = (entries: readonly SynthEntry[]) => {

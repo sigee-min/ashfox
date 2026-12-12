@@ -1,3 +1,4 @@
+import { sampleMask } from '../../../../textures/shape/mask';
 import type {
   ProgramProperty,
   ProgramTextureChart,
@@ -127,52 +128,38 @@ const resolveRegions = (
   return { width, height, regions };
 };
 
-const chartCoverage = (
+const chartMask = (
   chart: ProgramTextureChart,
   width: number,
   height: number,
-  policy: 'opaque' | 'binary' | 'optional',
+  density: 1 | 2 | 4,
+  policy: TypedSurfaceContract['charts'][string]['coverage'],
   report: TextureReporter,
 ): string | null => {
-  const entries = chart.statements.filter((entry) => entry.kind === 'coverage');
-  if (entries.length > 1) {
-    report.report(
-      entries[1]!.span,
-      'asset.texture.duplicate-coverage',
-      'A chart may declare coverage only once.',
-    );
-    return null;
-  }
-  const bits = entries[0]?.bits ?? null;
-  if (policy === 'binary' && bits === null) {
-    report.report(
-      chart.span,
-      'asset.texture.missing-coverage',
-      'A binary chart requires a coverage payload.',
-    );
+  const entries = chart.statements.filter((entry) => entry.kind === 'mask');
+  const mask = entries[0];
+  if (!mask) {
+    if (policy === 'binary')
+      report.report(chart.span, 'asset.texture.missing-mask', 'A binary chart requires a mask.');
     return null;
   }
   if (
-    bits !== null &&
-    (chart.layout !== 'flat' || !/^[01]+$/u.test(bits) || bits.length !== width * height)
+    entries.length > 1 ||
+    chart.layout !== 'flat' ||
+    policy === 'opaque' ||
+    mask.source.kind !== 'inline'
   ) {
     report.report(
-      entries[0]?.span ?? chart.span,
-      'asset.texture.coverage-mismatch',
-      `Coverage must be binary and contain exactly one bit per flat chart texel ` +
-        `(chart "${chart.id}" is ${width}x${height} = ${width * height} bits, got ${bits.length}).`,
+      mask.span,
+      'asset.texture.invalid-mask',
+      'Expected one resolved mask on a flat binary or optional chart.',
     );
     return null;
   }
-  if (policy === 'opaque' && bits !== null) {
-    report.report(
-      entries[0]!.span,
-      'asset.texture.coverage-mismatch',
-      'Opaque charts may not declare transparent coverage.',
-    );
-    return null;
-  }
-  return bits;
+  const result = sampleMask(mask.source.shapes, width, height, density);
+  if (result.ok) return result.bits;
+  report.report(mask.span, 'asset.texture.invalid-mask', result.message);
+  return null;
 };
 
 const parseChartOrigin = (
@@ -327,10 +314,11 @@ export const prepareDraftChart = (
     hasExplicitHeaderPbr,
   );
   if (resolved === null || placement === null) return null;
-  const coverage = chartCoverage(
+  const coverage = chartMask(
     chart,
     resolved.width,
     resolved.height,
+    density,
     contractChart.coverage,
     report,
   );

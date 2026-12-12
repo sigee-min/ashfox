@@ -57,10 +57,25 @@ chart paw box{fill=d;roughness=0.86;grain=none;face north{stamp bt{at=(1px,1px);
 chart tail_base box{fill=m;roughness=0.88;grain=none;pattern ao{strength=0.28;radius=0.6u;}}
 chart tail_mid box{fill=c;roughness=0.88;grain=none;}
 chart tail_tip box{fill=d;roughness=0.88;grain=none;}
-chart tuft flat{coverage=111000111110111111111111011110001100;fill=m;roughness=0.88;grain=none;}
-chart face_neutral flat{coverage=000000000000001100001100011100001110011100001110011100001110000000000000;fill=c;grain=none;stamp en{at=(1px,1px);protect=true;}}
-chart face_blink flat{coverage=000000000000000000000000000000000000000000000000011100001110000000000000;fill=c;grain=none;stamp eb{at=(1px,1px);protect=true;}}
-chart face_alert flat{coverage=000000000000011000000110011100001110011000000110011100001110000000000000;fill=c;grain=none;stamp ea{at=(1px,1px);protect=true;}}
+chart tuft flat{mask {
+    rect panel1 { mirror = y; x = 0.5px; y = 0.5px; width = 2px; height = 1px; }
+    rect panel2 { x = 0px; y = 0px; width = 0.5px; height = 2px; }
+    rect panel3 { x = 0.5px; y = 0px; width = 1px; height = 0.5px; }
+    rect panel4 { x = 1px; y = 2.5px; width = 1px; height = 0.5px; }
+    rect panel5 { mirror = y; x = 2.5px; y = 1px; width = 0.5px; height = 0.5px; }
+  }fill=m;roughness=0.88;grain=none;}
+chart face_neutral flat{mask {
+    rect panel1 { mirror = x; x = 0.5px; y = 1px; width = 1.5px; height = 1.5px; }
+    rect panel2 { mirror = x; x = 1px; y = 0.5px; width = 1px; height = 0.5px; }
+  }fill=c;grain=none;stamp en{at=(1px,1px);protect=true;}}
+chart face_blink flat{mask {
+    rect panel1 { mirror = x; x = 0.5px; y = 2px; width = 1.5px; height = 0.5px; }
+  }fill=c;grain=none;stamp eb{at=(1px,1px);protect=true;}}
+chart face_alert flat{mask {
+    rect panel1 { mirror = x; x = 0.5px; y = 0.5px; width = 1px; height = 2px; }
+    rect panel2 { mirror = x; x = 1.5px; y = 1px; width = 0.5px; height = 0.5px; }
+    rect panel3 { mirror = x; x = 1.5px; y = 2px; width = 0.5px; height = 0.5px; }
+  }fill=c;grain=none;stamp ea{at=(1px,1px);protect=true;}}
 tone painterly;
 }
 }

@@ -34,7 +34,14 @@ model knight_paladin {
       stamp cross_emblem{pixels="..gg../gggggg/..gg../..gg..";g=gold;}
       chart tasset box{fill=royal;roughness=0.78;grain=cloth;pattern border{paint=gold;width=1px;edges=bottom;} pattern ao{strength=0.35;radius=0.7u;} face north{stamp cross_emblem{at=(2px,1px);protect=true;}}}
       chart belt box{fill=steel_dark;roughness=0.32;metallic=0.86;grain=brushed;pattern border{paint=gold;width=1px;edges=all;}}
-      chart tabard flat{coverage=111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111011111111110011111111100001100110011;fill=royal;roughness=0.84;grain=cloth;pattern border{paint=gold;width=1px;edges=all;}}
+      chart tabard flat{mask {
+          rect panel1 { x = 0px; y = 0px; width = 6px; height = 4.5px; }
+          rect panel2 { x = 0.5px; y = 4.5px; width = 4.5px; height = 1px; }
+          rect panel3 { x = 1px; y = 5.5px; width = 1px; height = 0.5px; }
+          rect panel4 { x = 3px; y = 5.5px; width = 1px; height = 0.5px; }
+          rect panel5 { x = 5px; y = 5.5px; width = 1px; height = 0.5px; }
+          rect panel6 { x = 5px; y = 4.5px; width = 0.5px; height = 0.5px; }
+        }fill=royal;roughness=0.84;grain=cloth;pattern border{paint=gold;width=1px;edges=all;}}
       chart waist box{fill=steel_dark;roughness=0.28;metallic=0.88;grain=brushed;pattern ao{strength=0.35;radius=0.7u;}}
       chart chest box{fill=steel;roughness=0.28;metallic=0.88;grain=brushed;pattern gradient{to=steel_dark;axis=y;space=local;soft=0.25;} pattern ao{strength=0.38;radius=0.8u;}}
       chart helm box{fill=steel;roughness=0.26;metallic=0.88;grain=brushed;pattern border{paint=gold;width=1px;edges=bottom;} pattern ao{strength=0.35;radius=0.7u;}}

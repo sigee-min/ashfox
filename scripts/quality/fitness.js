@@ -11,7 +11,6 @@ const VIEWER_PRIVILEGE_ROOTS = ['scripts/landing/viewer', 'apps/site'];
 const CODE_EXTENSIONS = /\.(?:[cm]?js|tsx?)$/u;
 const ASHFOX_EXTENSION = /\.ashfox$/u;
 const MAX_ASHFOX_LINE_LENGTH = 300;
-const PURE_COVERAGE_BITMASK_LINE = /^\s*coverage\s*=\s*[01]+;\s*$/u;
 const SKIP_DIRS = new Set(['dist', 'node_modules']);
 const DISABLE_DIRECTIVE = new RegExp(`\\beslint-${'disable'}(?:-next-line|-line)?\\b`);
 const VIEWER_PRIVILEGE_PATTERN =
@@ -234,7 +233,7 @@ const ashfoxLineLengthViolations = (repoRoot, maxLength = MAX_ASHFOX_LINE_LENGTH
       const lines = fs.readFileSync(abs, 'utf8').split('\n');
       for (let i = 0; i < lines.length; i += 1) {
         const line = lines[i];
-        if (line.length > maxLength && !PURE_COVERAGE_BITMASK_LINE.test(line)) {
+        if (line.length > maxLength) {
           violations.push({
             file: rel,
             line: i + 1,

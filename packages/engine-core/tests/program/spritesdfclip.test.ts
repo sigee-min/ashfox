@@ -1,10 +1,10 @@
+import type { ShapeSpec } from '../../src/textures/shape/contract';
 import assert from 'node:assert/strict';
 import { paintSpriteStages } from '../../src/compiler/sprite/paint';
 import { buildMaterialRamps } from '../../src/compiler/sprite/ramp';
-import { evalShapeSdf, prepareMaskSdf } from '../../src/compiler/sprite/sdf';
+import { evalShapeSdf, prepareMaskSdf } from '../../src/textures/shape/sdf';
 import {
   DISABLED_GRAIN,
-  type ShapeSpec,
   type SpriteDocument,
   type SpriteLayer,
   type SpriteMask,

@@ -1,75 +1,19 @@
+import type { ShapeSpec, Point, MirrorMode, SpriteMask } from '../../textures/shape/contract';
+export type { Point, MirrorMode, SpriteMask } from '../../textures/shape/contract';
 import { SourceInputError, type SourceInputDetail } from '../source/failure';
 import type { SpriteNineSlice } from '../../sdk/gameManifest';
 import type { RampPreset } from '../../textures/oklch';
 
 export type { SpriteNineSlice };
 
-export type Point = readonly [number, number];
 export type SpriteProfile =
   'item' | 'tile' | 'icon' | 'decal' | 'ui_9slice' | 'crosshair' | 'hud_bar';
-export type MirrorMode = 'none' | 'x' | 'y' | 'xy';
 export const MAX_PART_SCALE = 8;
 export type LightDirection =
   'top_left' | 'top' | 'top_right' | 'right' | 'bottom_right' | 'bottom' | 'bottom_left' | 'left';
 
 type ShadeModel =
   'standard' | 'metal' | 'blade' | 'glass' | 'gem' | 'crystal' | 'emboss' | 'gold' | 'ui_9slice';
-
-export type BadgeVariant =
-  | 'shield'
-  | 'crest'
-  | 'diamond'
-  | 'hex'
-  | 'octagon'
-  | 'heart'
-  | 'drop'
-  | 'arrow'
-  | 'chevron'
-  | 'cross'
-  | 'flame'
-  | 'bolt'
-  | 'leaf'
-  | 'crown'
-  | 'glyph';
-
-export const BADGE_VARIANTS: readonly BadgeVariant[] = Object.freeze([
-  'shield',
-  'crest',
-  'diamond',
-  'hex',
-  'octagon',
-  'heart',
-  'drop',
-  'arrow',
-  'chevron',
-  'cross',
-  'flame',
-  'bolt',
-  'leaf',
-  'crown',
-  'glyph',
-]);
-
-export const BADGE_GLYPHS = Object.freeze([
-  '0',
-  '1',
-  '2',
-  '3',
-  '4',
-  '5',
-  '6',
-  '7',
-  '8',
-  '9',
-  'N',
-  '!',
-  '?',
-  '+',
-  'X',
-  '-',
-] as const);
-
-export type BadgeGlyph = (typeof BADGE_GLYPHS)[number];
 
 export const SHADE_MODELS: readonly ShadeModel[] = Object.freeze([
   'standard',
@@ -94,116 +38,6 @@ export const SPRITE_PROFILES: readonly SpriteProfile[] = Object.freeze([
 ]);
 export const SPRITE_SIZES = new Set<number>([64, 128, 256]);
 export const DEFAULT_SPRITE_SIZE = 128;
-
-export type ShapeSpec =
-  | {
-      readonly kind: 'rect';
-      readonly x: number;
-      readonly y: number;
-      readonly width: number;
-      readonly height: number;
-      readonly radius?: number;
-      readonly chamfer?: number;
-      readonly rotation?: number;
-    }
-  | {
-      readonly kind: 'ellipse';
-      readonly cx: number;
-      readonly cy: number;
-      readonly rx: number;
-      readonly ry: number;
-      readonly rotation?: number;
-    }
-  | {
-      readonly kind: 'capsule';
-      readonly x1: number;
-      readonly y1: number;
-      readonly x2: number;
-      readonly y2: number;
-      readonly radius: number;
-      readonly r2?: number;
-    }
-  | {
-      readonly kind: 'polygon';
-      readonly points: readonly Point[];
-      readonly radius?: number;
-    }
-  | {
-      readonly kind: 'line';
-      readonly x1: number;
-      readonly y1: number;
-      readonly x2: number;
-      readonly y2: number;
-      readonly thickness: number;
-    }
-  | {
-      readonly kind: 'blade';
-      readonly x1: number;
-      readonly y1: number;
-      readonly x2: number;
-      readonly y2: number;
-      readonly base_width: number;
-      readonly tip_width: number;
-      readonly belly: number;
-      readonly curve: number;
-    }
-  | {
-      readonly kind: 'arc';
-      readonly cx: number;
-      readonly cy: number;
-      readonly radius: number;
-      readonly thickness: number;
-      readonly start_deg: number;
-      readonly end_deg: number;
-      readonly cap: 'round' | 'flat';
-    }
-  | {
-      readonly kind: 'ring';
-      readonly cx: number;
-      readonly cy: number;
-      readonly radius: number;
-      readonly thickness: number;
-    }
-  | {
-      readonly kind: 'star';
-      readonly cx: number;
-      readonly cy: number;
-      readonly outer_r: number;
-      readonly inner_r: number;
-      readonly points: number;
-      readonly rotation: number;
-      readonly roundness: number;
-    }
-  | {
-      readonly kind: 'bezier';
-      readonly points: readonly Point[];
-      readonly thickness: number;
-      readonly end_thickness?: number;
-    }
-  | {
-      readonly kind: 'badge';
-      readonly variant: BadgeVariant;
-      readonly cx: number;
-      readonly cy: number;
-      readonly rx: number;
-      readonly ry: number;
-      readonly rotation: number;
-      readonly text?: BadgeGlyph;
-      readonly stroke?: number;
-    };
-
-interface MaskShapeEntry {
-  readonly shape: ShapeSpec;
-  readonly mode: 'add' | 'subtract';
-}
-
-export interface SpriteMask {
-  readonly id: string;
-  readonly width: number;
-  readonly height: number;
-  readonly shapes: readonly MaskShapeEntry[];
-  readonly mirror: MirrorMode;
-}
 
 type SpriteRamp =
   | {

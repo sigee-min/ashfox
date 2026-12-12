@@ -224,7 +224,8 @@ const countConcerns = (decls: readonly AssetDeclaration[]) => {
       decl.kind === 'socket-contract'
     )
       hasRig = true;
-    else if (decl.kind === 'surface' || decl.kind === 'surface-contract') hasSurface = true;
+    else if (decl.kind === 'surface' || decl.kind === 'surface-contract' || decl.kind === 'mask')
+      hasSurface = true;
     else if (decl.kind === 'component') {
       hasComponent = true;
       primitives += countGeometryPrimitives(decl.geometry.statements);

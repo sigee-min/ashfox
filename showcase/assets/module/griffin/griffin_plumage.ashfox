@@ -64,7 +64,17 @@ module griffin_plumage {
       chart beak box { fill = beak; roughness = 0.30; metallic = 0.25; grain = none; pattern gradient { from = gold_deep; to = beak; axis = y; space = local; soft = 0.12; } pattern border { paint = gold_deep; width = 1px; edges = bottom; } }
       chart beak_tip box { fill = beak; roughness = 0.26; metallic = 0.35; grain = none; pattern border { paint = dark; width = 1px; edges = bottom; } }
       chart crest box { fill = ivory; roughness = 0.75; grain = soft; pattern gradient { to = feather; axis = y; space = local; soft = 0.25; } pattern border { paint = dark; width = 1px; edges = top; } }
-      chart crest_plume flat { fill = feather; coverage = 0000110000011110001111100111111111111110111111001111100011100000; roughness = 0.78; grain = soft; pattern gradient { to = ivory; axis = y; space = local; soft = 0.25; } }
+      chart crest_plume flat { fill = feather; mask {
+          rect panel1 { x = 0.5px; y = 1.5px; width = 2px; height = 2px; }
+          rect panel2 { x = 1.5px; y = 0.5px; width = 2px; height = 1px; }
+          rect panel3 { x = 0px; y = 2px; width = 0.5px; height = 2px; }
+          rect panel4 { x = 2.5px; y = 1.5px; width = 1px; height = 1px; }
+          rect panel5 { x = 0.5px; y = 3.5px; width = 1px; height = 0.5px; }
+          rect panel6 { x = 2px; y = 0px; width = 1px; height = 0.5px; }
+          rect panel7 { x = 1px; y = 1px; width = 0.5px; height = 0.5px; }
+          rect panel8 { x = 2.5px; y = 2.5px; width = 0.5px; height = 0.5px; }
+          rect panel9 { x = 3.5px; y = 1.5px; width = 0.5px; height = 0.5px; }
+        } roughness = 0.78; grain = soft; pattern gradient { to = ivory; axis = y; space = local; soft = 0.25; } }
       chart foreleg box { fill = beak; roughness = 0.42; grain = none; pattern gradient { from = gold_deep; to = beak; axis = y; space = model; soft = 0.12; } pattern ao { strength = 0.45; radius = 1u; } }
       chart forefoot box { fill = beak; roughness = 0.42; grain = none; pattern border { paint = gold_deep; width = 1px; edges = bottom; } pattern ao { strength = 0.45; radius = 1u; } }
       chart talon box { fill = steel_claw; roughness = 0.26; metallic = 0.78; roughness_variation = 0.06; grain = brushed; pattern border { paint = dark; width = 1px; edges = top; } }
@@ -78,9 +88,17 @@ module griffin_plumage {
       chart tail_base box { fill = gold; roughness = 0.72; grain = none; pattern gradient { from = gold_deep; to = gold; axis = y; space = local; soft = 0.12; } pattern ao { strength = 0.45; radius = 1u; } }
       chart tail_rise box { fill = gold; roughness = 0.72; grain = none; pattern gradient { from = gold_deep; to = gold; axis = y; space = local; soft = 0.12; } }
       chart tail_tuft box { fill = dark; roughness = 0.78; grain = soft; pattern gradient { to = feather; axis = y; space = local; soft = 0.25; } pattern border { paint = gold; width = 1px; edges = bottom; } }
-      chart face_neutral flat { coverage = 00000000000000000000001111110000111111000011111100001111110000000000000000000000; fill = ivory; stamp eye_neutral { at = (2px, 2px); protect = true; } }
-      chart face_blink flat { coverage = 00000000000000000000000000000000000000000000000000001111110000000000000000000000; fill = ivory; stamp eye_blink { at = (2px, 2px); protect = true; } }
-      chart face_screech flat { coverage = 00000000000000000000001111110000011110000011111100001111110000000000000000000000; fill = ivory; stamp eye_screech { at = (2px, 2px); protect = true; } }
+      chart face_neutral flat { mask {
+          rect panel1 { mirror = y; x = 1px; y = 1px; width = 3px; height = 1px; }
+        } fill = ivory; stamp eye_neutral { at = (2px, 2px); protect = true; } }
+      chart face_blink flat { mask {
+          rect panel1 { x = 1px; y = 2.5px; width = 3px; height = 0.5px; }
+        } fill = ivory; stamp eye_blink { at = (2px, 2px); protect = true; } }
+      chart face_screech flat { mask {
+          rect panel1 { mirror = y; x = 1.5px; y = 1px; width = 2px; height = 1px; }
+          rect panel2 { mirror = x; x = 1px; y = 2px; width = 0.5px; height = 1px; }
+          rect panel3 { mirror = x; x = 1px; y = 1px; width = 0.5px; height = 0.5px; }
+        } fill = ivory; stamp eye_screech { at = (2px, 2px); protect = true; } }
 
       grain soft { seed = 7319; }
       tone painterly;

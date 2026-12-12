@@ -236,7 +236,7 @@ if (!extraChartResult.ok)
 
 const coverageMismatchSurface = surface.replace(
   'chart body box { origin = (0px, 0px); }',
-  'chart body box { origin = (0px, 0px); coverage = 1; }',
+  'chart body box { origin = (0px, 0px); mask { rect face { x = 0px; y = 0px; width = 1px; height = 1px; } } }',
 );
 const coverageMismatchResult = compileWorkspace(root, { surface: coverageMismatchSurface });
 assert.equal(coverageMismatchResult.ok, false);

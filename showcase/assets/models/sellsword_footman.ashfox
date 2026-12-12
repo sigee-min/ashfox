@@ -69,35 +69,65 @@ model sellsword_footman {
       stamp mouth_grit { pixels = "mttm"; m = lip; t = teeth; }
       stamp mouth_gasp { pixels = "mmmm/m..m"; m = lip; }
       chart neutral flat  {
-        coverage = 000000000000011100001110001100001110000000000010000000000010000000000000000011110000000000000000;
+        mask {
+          rect panel1 { mirror = x; x = 1px; y = 0.5px; width = 1px; height = 1px; }
+          rect panel2 { x = 2px; y = 3px; width = 2px; height = 0.5px; }
+          rect panel3 { x = 5px; y = 0.5px; width = 0.5px; height = 2px; }
+          rect panel4 { x = 0.5px; y = 0.5px; width = 0.5px; height = 0.5px; }
+        }
         fill = skin;
         stamp eyes_neutral  { at = (1px, 1px); protect = true; }
         stamp scar_long  { at = (10px, 2px); protect = true; }
         stamp mouth_flat  { at = (4px, 6px); protect = true; }
       }
       chart blink flat  {
-        coverage = 000000000000011100001110001100001110000000000010000000000010000000000000000011110000000000000000;
+        mask {
+          rect panel1 { mirror = x; x = 1px; y = 0.5px; width = 1px; height = 1px; }
+          rect panel2 { x = 2px; y = 3px; width = 2px; height = 0.5px; }
+          rect panel3 { x = 5px; y = 0.5px; width = 0.5px; height = 2px; }
+          rect panel4 { x = 0.5px; y = 0.5px; width = 0.5px; height = 0.5px; }
+        }
         fill = skin;
         stamp eyes_blink  { at = (1px, 1px); protect = true; }
         stamp scar_long  { at = (10px, 2px); protect = true; }
         stamp mouth_flat  { at = (4px, 6px); protect = true; }
       }
       chart happy flat  {
-        coverage = 000000000000011100001110001100001110000000000010000000000010000010010000000001100000000000000000;
+        mask {
+          rect panel1 { mirror = x; x = 1px; y = 0.5px; width = 1px; height = 1px; }
+          rect panel2 { x = 5px; y = 0.5px; width = 0.5px; height = 2px; }
+          rect panel3 { mirror = x; x = 2px; y = 2.5px; width = 0.5px; height = 0.5px; }
+          rect panel4 { x = 2.5px; y = 3px; width = 1px; height = 0.5px; }
+          rect panel5 { x = 0.5px; y = 0.5px; width = 0.5px; height = 0.5px; }
+        }
         fill = skin;
         stamp eyes_neutral  { at = (1px, 1px); protect = true; }
         stamp scar_long  { at = (10px, 2px); protect = true; }
         stamp mouth_smirk  { at = (4px, 5px); protect = true; }
       }
       chart angry flat  {
-        coverage = 000000000000011000000110001110011110000000000010000000000010000000000000000011110000000000000000;
+        mask {
+          rect panel1 { mirror = x; x = 1px; y = 1px; width = 1.5px; height = 0.5px; }
+          rect panel2 { mirror = x; x = 0.5px; y = 0.5px; width = 1px; height = 0.5px; }
+          rect panel3 { x = 2px; y = 3px; width = 2px; height = 0.5px; }
+          rect panel4 { x = 5px; y = 1px; width = 0.5px; height = 1.5px; }
+        }
         fill = skin;
         stamp eyes_angry  { at = (1px, 1px); protect = true; }
         stamp scar_long  { at = (10px, 2px); protect = true; }
         stamp mouth_grit  { at = (4px, 6px); protect = true; }
       }
       chart hurt flat  {
-        coverage = 000000000000110000001100001010010100000100001010000000000010000011110000000010010000000000000000;
+        mask {
+          rect panel1 { x = 2px; y = 2.5px; width = 2px; height = 0.5px; }
+          rect panel2 { x = 0px; y = 0.5px; width = 1px; height = 0.5px; }
+          rect panel3 { mirror = x; x = 1px; y = 1px; width = 0.5px; height = 0.5px; }
+          rect panel4 { mirror = x; x = 1.5px; y = 1.5px; width = 0.5px; height = 0.5px; }
+          rect panel5 { mirror = x; x = 2px; y = 1px; width = 0.5px; height = 0.5px; }
+          rect panel6 { mirror = x; x = 2px; y = 3px; width = 0.5px; height = 0.5px; }
+          rect panel7 { x = 4px; y = 0.5px; width = 1px; height = 0.5px; }
+          rect panel8 { mirror = y; x = 5px; y = 1.5px; width = 0.5px; height = 0.5px; }
+        }
         fill = skin;
         stamp eyes_hurt  { at = (0px, 1px); protect = true; }
         stamp scar_short  { at = (10px, 3px); protect = true; }
@@ -151,7 +181,15 @@ model sellsword_footman {
       chart buckle box { fill = bronze; roughness = 0.30; metallic = 0.86; grain = brushed; }
       chart pouch box { fill = leather; roughness = 0.78; grain = clustered; pattern gradient { to = leather_dark; axis = y; space = local; soft = 0.4; } pattern border { paint = bronze; width = 1px; edges = top; } }
       chart cape flat  {
-        coverage = 0011111111111111110001111111111111111110111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111000111101110001111110001111011100011111100011110111000111100000111100000000000;
+        mask {
+          rect panel1 { x = 0px; y = 1px; width = 10px; height = 10px; }
+          rect panel2 { x = 1px; y = 0px; width = 8px; height = 1px; }
+          rect panel3 { x = 2.5px; y = 11px; width = 2px; height = 2px; }
+          rect panel4 { mirror = x; x = 0px; y = 11px; width = 1px; height = 1.5px; }
+          rect panel5 { x = 5px; y = 11px; width = 1.5px; height = 1.5px; }
+          rect panel6 { x = 8px; y = 11px; width = 1px; height = 1.5px; }
+          rect panel7 { mirror = x; x = 0.5px; y = 0.5px; width = 0.5px; height = 0.5px; }
+        }
         fill = madder;
         roughness = 0.90;
         grain = cloth;

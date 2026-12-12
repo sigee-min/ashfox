@@ -203,7 +203,10 @@ for (const [
       .split(' ')
       .filter(Boolean)
       .map((c) => `chart ${c} box { fill = tone; }`),
-    ...flats.map((c) => `chart ${c} flat { fill = tone; coverage = ${'1'.repeat(6 * 6)}; }`),
+    ...flats.map(
+      (c) =>
+        `chart ${c} flat { fill = tone; mask { rect full { x = 0px; y = 0px; width = 3px; height = 3px; } } }`,
+    ),
   ].join(' ');
   const bodyAnchorBone = rigMod === 'biped' ? 'chest' : 'torso';
   assertOk(

@@ -1,3 +1,4 @@
+import { readMask } from './mask';
 import { freeze } from '../../../immutable';
 import { docsHint, formatDidYouMean } from '../../source/suggest';
 import type { SourceSpan } from '../../source/contract';
@@ -7,7 +8,6 @@ import type {
   ProgramProperty,
   ProgramTextureChart,
   ProgramTextureChartFace,
-  ProgramTextureCoverage,
   ProgramTextureGrain,
   ProgramTexturePalette,
   ProgramTexturePattern,
@@ -27,6 +27,7 @@ const join = (left: SourceSpan, right: SourceSpan): SourceSpan =>
   Object.freeze({ start: left.start, end: right.end });
 
 export interface ProgramTextureReader {
+  readonly qualified: () => import('../asset/baseTypes').AssetQualifiedName;
   readonly current: () => Token;
   readonly take: () => Token;
   readonly checkWord: (value: string) => boolean;
@@ -151,17 +152,6 @@ const chartProperty = (reader: ProgramTextureReader, scope: ChartScope): Program
     scope === 'face' ? 'chart face' : 'chart',
     start,
   );
-};
-
-const coverage = (reader: ProgramTextureReader): ProgramTextureCoverage => {
-  const start = reader.take();
-  reader.expect('=', 'Expected = in chart coverage.');
-  const bits = reader.current();
-  reader.take();
-  reader.finish();
-  if (bits.kind !== 'number' || !/^[01]+$/u.test(bits.value))
-    reader.fail('program.invalid-coverage', 'coverage bits must contain only 0 and 1.', bits);
-  return freeze({ kind: 'coverage', bits: bits.value, span: join(start.span, bits.span) });
 };
 
 const PATTERN_PROPERTIES: Readonly<Record<ProgramTexturePattern['algorithm'], readonly string[]>> =
@@ -400,9 +390,17 @@ const chartStatement = (
     return chartFace(reader, layout, claimed);
   }
   if (reader.checkWord('coverage')) {
-    if (scope === 'face')
-      reader.fail('program.invalid-scope', 'Coverage is only allowed at chart scope.');
-    return coverage(reader);
+    reader.fail(
+      'program.retired-coverage',
+      'Chart coverage digits have been removed. Use a mask.',
+      reader.current(),
+      'Use mask { … } or mask = alias.MaskName;',
+    );
+    return reader.abort();
+  }
+  if (reader.checkWord('mask')) {
+    if (scope === 'face') reader.fail('program.invalid-scope', 'Masks belong to flat charts.');
+    return readMask(reader);
   }
   return chartProperty(reader, scope);
 };

@@ -56,7 +56,17 @@ module troll_skins {
       chart hips box { fill = leather; roughness = 0.84; grain = clustered; pattern gradient { to = hide_dark; axis = y; space = local; soft = 0.3; } pattern border { paint = bone_tone; width = 1px; edges = top; } pattern ao { strength = 0.4; radius = 1u; } }
       chart belt box { fill = leather; roughness = 0.8; grain = clustered; pattern stripe { paint = bone_tone; axis = x; period = 6px; width = 1px; } pattern border { paint = hide_dark; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 1u; } }
       chart loincloth flat  {
-        coverage = 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111011111011111101110110110110111011010101001100100110010000010001000001000000;
+        mask {
+          rect panel{x=0px;y=0px;width=10px;height=9px;}
+          rect trim0{mode=subtract;repeat{count=2;step=(3px, 0px);}x=2.5px;y=7px;width=0.5px;height=2px;}
+          rect trim1{mode=subtract;repeat{count=3;step=(1.5px, -0.5px);}x=6px;y=8px;width=0.5px;height=1px;}
+          rect trim2{mode=subtract;repeat{count=3;step=(2px, 0px);}mirror=x;x=0px;y=8px;width=0.5px;height=1px;}
+          rect trim3{mode=subtract;repeat{count=2;step=(8px, 0px);}x=1px;y=7.5px;width=0.5px;height=1.5px;}
+          rect trim4{mode=subtract;repeat{count=2;step=(1px, -1.5px);}x=4.5px;y=8px;width=0.5px;height=1px;}
+          rect trim5{mode=subtract;repeat{count=10;step=(1px, 0px);}x=0px;y=8.5px;width=0.5px;height=0.5px;}
+          rect trim6{mode=subtract;repeat{count=2;step=(4px, 0.5px);}x=4px;y=7.5px;width=0.5px;height=1px;}
+          rect trim7{mode=subtract;repeat{count=2;step=(4px, 0px);}mirror=x;x=0px;y=8.5px;width=1.5px;height=0.5px;}
+        }
         fill = leather;
         roughness = 0.86;
         grain = cloth;
@@ -115,7 +125,17 @@ module troll_skins {
       chart tusk box { fill = tooth; roughness = 0.45; grain = none; pattern gradient { from = bone_tone; to = tooth; axis = y; space = local; soft = 0.3; } }
       chart ear box { fill = hide; roughness = 0.82; grain = soft; pattern border { paint = scar; width = 1px; edges = top; } pattern ao { strength = 0.3; radius = 0.5u; } }
       chart hair flat  {
-        coverage = 1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111011111111111101101110111101010110111010110101011010101011000101001010100100000100100010010000010000001000000000000000000000;
+        mask {
+          rect panel{x=0px;y=0px;width=8px;height=8px;}
+          rect trim0{mode=subtract;repeat{count=2;step=(2px, 0.5px);}x=2.5px;y=4px;width=0.5px;height=3.5px;}
+          rect trim1{mode=subtract;repeat{count=2;step=(6px, 0px);}x=1px;y=4.5px;width=0.5px;height=3.5px;}
+          rect trim2{mode=subtract;repeat{count=2;step=(5.5px, 0px);}x=0px;y=5px;width=0.5px;height=3px;}
+          rect trim3{mode=subtract;repeat{count=3;step=(2px, 0px);}x=3.5px;y=5.5px;width=0.5px;height=2.5px;}
+          rect trim4{mode=subtract;repeat{count=2;step=(3.5px, 0px);}x=2px;y=6px;width=1px;height=2px;}
+          rect trim5{mode=subtract;x=0px;y=7.5px;width=8px;height=0.5px;}
+          rect trim6{mode=subtract;repeat{count=3;step=(2px, 0px);}x=0px;y=6.5px;width=1px;height=1.5px;}
+          rect trim7{mode=subtract;repeat{count=2;step=(3.5px, 0px);}x=2px;y=7px;width=2.5px;height=1px;}
+        }
         fill = moss;
         roughness = 0.95;
         grain = soft;
@@ -152,7 +172,18 @@ module troll_skins {
       }
       chart bracer_spike box { fill = bone_tone; roughness = 0.55; grain = none; pattern gradient { from = claw_tone; to = tooth; axis = y; space = local; soft = 0.3; } }
       chart bark_flap flat  {
-        coverage = 11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111011111101111111001110110011101100011001001100100000100000100;
+        mask {
+          rect panel1{x=0px;y=0px;width=8px;height=10px;}
+          rect trim2{mode=subtract;mirror=x;x=1.5px;y=8.5px;width=1px;height=1.5px;}
+          rect trim3{mode=subtract;mirror=x;x=0px;y=9px;width=0.5px;height=1px;}
+          rect trim4{mode=subtract;mirror=x;x=2.5px;y=9.5px;width=1px;height=0.5px;}
+          rect trim5{mode=subtract;x=4px;y=8.5px;width=0.5px;height=1.5px;}
+          rect trim6{mode=subtract;mirror=x;x=2px;y=8px;width=0.5px;height=0.5px;}
+          rect trim7{mode=subtract;x=1px;y=9.5px;width=0.5px;height=0.5px;}
+          rect trim8{mode=subtract;x=2.5px;y=9px;width=0.5px;height=0.5px;}
+          rect trim9{mode=subtract;x=4.5px;y=9px;width=0.5px;height=0.5px;}
+          rect trim10{mode=subtract;x=7px;y=9.5px;width=0.5px;height=0.5px;}
+        }
         fill = bark;
         roughness = 0.9;
         grain = wood;
@@ -188,10 +219,25 @@ module troll_skins {
       stamp eyes_blink { pixels = "................/.dddd......dddd./.kkkk......kkkk./................/................/................"; d = d; k = k; }
       stamp eyes_rage { pixels = "dd............dd/.ddd........ddd./.dyyyk....kyyyd./..dkk......kkd../................/................"; d = d; y = y; k = k; }
       stamp eyes_hurt { pixels = "................/.dd..........dd./.kyk........kyk./.kkkk......kkkk./................/................"; d = d; y = y; k = k; }
-      chart neutral flat { coverage = 000000000000000001111000000111100111100000011110001100000000110000000000000000000000000000000000; fill = d; stamp eyes_neutral { at = (0px, 0px); protect = true; } }
-      chart blink flat { coverage = 000000000000000001111000000111100111100000011110000000000000000000000000000000000000000000000000; fill = d; stamp eyes_blink { at = (0px, 0px); protect = true; } }
-      chart rage flat { coverage = 110000000000001101110000000011100011110000111100000110000001100000000000000000000000000000000000; fill = d; stamp eyes_rage { at = (0px, 0px); protect = true; } }
-      chart hurt flat { coverage = 000000000000000001100000000001100111000000001110011110000001111000000000000000000000000000000000; fill = d; stamp eyes_hurt { at = (0px, 0px); protect = true; } }
+      chart neutral flat { mask {
+          rect panel1{mirror=x;x=0.5px;y=0.5px;width=2px;height=1px;}
+          rect panel2{mirror=x;x=1px;y=1.5px;width=1px;height=0.5px;}
+        } fill = d; stamp eyes_neutral { at = (0px, 0px); protect = true; } }
+      chart blink flat { mask {
+          rect panel1{mirror=x;x=0.5px;y=0.5px;width=2px;height=1px;}
+        } fill = d; stamp eyes_blink { at = (0px, 0px); protect = true; } }
+      chart rage flat { mask {
+          rect panel1{mirror=x;x=1px;y=0.5px;width=1px;height=1px;}
+          rect panel2{mirror=x;x=0px;y=0px;width=1px;height=0.5px;}
+          rect panel3{mirror=x;x=1.5px;y=1.5px;width=1px;height=0.5px;}
+          rect panel4{mirror=x;x=2px;y=1px;width=1px;height=0.5px;}
+          rect panel5{mirror=x;x=0.5px;y=0.5px;width=0.5px;height=0.5px;}
+        } fill = d; stamp eyes_rage { at = (0px, 0px); protect = true; } }
+      chart hurt flat { mask {
+          rect panel1{mirror=x;x=0.5px;y=0.5px;width=1px;height=1.5px;}
+          rect panel2{mirror=x;x=1.5px;y=1px;width=0.5px;height=1px;}
+          rect panel3{mirror=x;x=2px;y=1.5px;width=0.5px;height=0.5px;}
+        } fill = d; stamp eyes_hurt { at = (0px, 0px); protect = true; } }
       tone voxel;
     }
   }

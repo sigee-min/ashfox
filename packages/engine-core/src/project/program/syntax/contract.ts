@@ -122,9 +122,15 @@ export interface ProgramTextureStampUse {
   readonly span: SourceSpan;
 }
 
-export interface ProgramTextureCoverage {
-  readonly kind: 'coverage';
-  readonly bits: string;
+export interface ProgramTextureMask {
+  readonly kind: 'mask';
+  readonly source:
+    | {
+        readonly kind: 'inline';
+        readonly shapes: readonly import('../../../textures/shape/contract').MaskPrimitive[];
+      }
+    | import('../asset/baseTypes').AssetQualifiedName;
+
   readonly span: SourceSpan;
 }
 
@@ -140,7 +146,7 @@ export type ProgramChartStatement =
   | ProgramTexturePattern
   | ProgramTextureStampUse
   | ProgramTextureChartFace
-  | ProgramTextureCoverage;
+  | ProgramTextureMask;
 
 export interface ProgramTextureChart {
   readonly kind: 'chart';

@@ -1,5 +1,5 @@
 import type { MirrorMode, SpriteMask } from '../../project/sprite/contract';
-import { prepareMaskSdf } from './sdf';
+import { prepareMaskSdf } from '../../textures/shape/sdf';
 import { rasterizeSdfLayer, type RasterizedSdf, type SdfScratchBuffers } from './shapes';
 
 /** Evaluates a compound SpriteMask into a full RasterizedSdf layer. */

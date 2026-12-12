@@ -1,3 +1,4 @@
+import { SHAPE_KINDS, SHAPE_KEYS_BY_KIND, normalizeShapeBlock } from '../../textures/shape/source';
 import { deepFreeze } from '../../immutable';
 import { lowerOutputsStmt, type RawDeclaredOutput } from '../directory/declarations';
 import { lowerPreviewFromBlock, type RawDeclaredPreview } from '../directory/previewDecl';
@@ -27,11 +28,8 @@ import { ASHFOX_UNITS } from '../source/suggest';
 import { SpriteInputError } from './contract';
 import {
   PIXEL_KEYS,
-  SHAPE_KINDS,
-  SHAPE_KEYS_BY_KIND,
   deriveCylinderAxis,
   lowerSpriteTileDecl,
-  normalizeShapeBlock,
   type SpriteTileDecl,
 } from './sourceTile';
 
@@ -150,7 +148,9 @@ const appendMaskShape = (
   const mode = inner.mode;
   const body = { ...inner };
   delete body.mode;
-  const shape = normalizeShapeBlock(stmt.blockKind, body, file, stmt.span);
+  const shape = normalizeShapeBlock(stmt.blockKind, body, (expected, actual) =>
+    failSyntax(file, stmt.span, expected, actual),
+  );
   const entry = mode !== undefined ? { shape, mode } : { shape };
   const list = Array.isArray(record.shapes) ? (record.shapes as unknown[]) : [];
   list.push(entry);
@@ -180,7 +180,9 @@ const lowerNamedSubblock = (
     }
     if (stmt.name === null) {
       if ('shape' in record) failSyntax(file, stmt.span, 'unique shape', 'duplicate shape');
-      record.shape = normalizeShapeBlock(stmt.blockKind, inner, file, stmt.span);
+      record.shape = normalizeShapeBlock(stmt.blockKind, inner, (expected, actual) =>
+        failSyntax(file, stmt.span, expected, actual),
+      );
       noteSourceSpan(record, 'shape', file, stmt.span);
       return;
     }
@@ -279,7 +281,9 @@ const addShapeLayer = (members: ParsedMembers, stmt: AshfoxNamedBlock): void => 
     if (shapeKeys.has(k)) shapeInput[k] = v;
     else layerBody[k] = v;
   }
-  const shape = normalizeShapeBlock(stmt.blockKind, shapeInput, members.file, stmt.span);
+  const shape = normalizeShapeBlock(stmt.blockKind, shapeInput, (expected, actual) =>
+    failSyntax(members.file, stmt.span, expected, actual),
+  );
   deriveCylinderAxis(shape, layerBody);
   const layer = copySourceSpans(body, { id: stmt.name, op: 'shape', shape, ...layerBody });
   noteSourceSpan(layer, '', members.file, stmt.span);

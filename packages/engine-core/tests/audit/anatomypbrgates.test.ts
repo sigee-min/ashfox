@@ -367,7 +367,7 @@ model main {
       stamp e { pixels = "${stampRows}"; ${stampMap} }
       chart fur box { fill = coat; pattern ao { strength = 0.28; radius = 0.6u; } }
       chart head_fur box { fill = coat; pattern ao { strength = 0.28; radius = 0.6u; } }
-      chart eye_n flat { coverage = ${cov}; fill = coat; stamp e { at = (1px, 2px); protect = true; } }
+      chart eye_n flat { ${cov} fill = coat; stamp e { at = (1px, 2px); protect = true; } }
       tone painterly;
     }
   }
@@ -388,9 +388,9 @@ const eyeGatePassed = (cov: string, stampRows: string, stampMap: string, id: str
   )?.passed;
 };
 const boldCov =
-  '000000000000000000000000011100001110011100001110011100001110000000000000000000000000000000000000';
+  'mask { rect panel1 { mirror = x; x = 0.5px; y = 1px; width = 1.5px; height = 1.5px; } }';
 const pinCov =
-  '000000000000000000000000000000000000011000000110000000000000000000000000000000000000000000000000';
+  'mask { rect panel1 { mirror = x; x = 0.5px; y = 1.5px; width = 1px; height = 0.5px; } }';
 assert.equal(
   eyeGatePassed(pinCov, 'wk......kw', 'k = k; w = w;', 'readable_expression_eye_size'),
   false,

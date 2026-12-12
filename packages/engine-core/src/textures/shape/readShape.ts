@@ -14,7 +14,7 @@ import {
   readNum,
   readRecord,
   type RecordValue,
-} from './readHelp';
+} from '../../project/sprite/readHelp';
 
 const readCoordPoint = (
   file: string,
