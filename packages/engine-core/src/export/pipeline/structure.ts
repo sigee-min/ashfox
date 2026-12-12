@@ -14,7 +14,9 @@ import { ASHFOX_WORKSPACE_COMPILER_FINGERPRINT, type Sha256Digest } from '../../
 import { computeEntryBuildKey } from '../../project/workspace/hash';
 import type { AssetBuildIdentity } from '../../project/asset';
 import { adaptProjectForExport } from '../adapter';
-import type { BinaryExportFile, ExportBundle } from '../contract';
+import { assertExportBundleMatchesPreset } from '../compatibility/target';
+import { glbBundleContent } from '../targets/gltf/bundle';
+import type { ExportBundle } from '../contract';
 import { createCompactJsonExportFile } from '../json';
 import { exportGltfResolved } from '../targets/gltf/exporter';
 import { buildGlb } from '../targets/gltf/mesh/glb';
@@ -95,36 +97,25 @@ const exportBakedStructureBundle = async (
     'Structure document snapshot failed.',
   );
   const adapted = adaptProjectForExport(snapshot, { target: 'glb', modelPath });
-  const glbPath = `${modelPath}.glb`;
   const glbBytes = buildGlb(
     withLookExtras(withCameraExtras(finalGltf.document, options.camera), options.look),
     finalGltf.binary,
   );
   const build = structureBuildIdentity(source, sha256ByteDigest(glbBytes) as Sha256Digest);
-  const glbFile: BinaryExportFile = {
-    kind: 'binary',
-    role: 'model',
-    path: glbPath,
-    contentType: 'model/gltf-binary',
-    data: glbBytes,
-  };
   const metaFile = createCompactJsonExportFile(
     'manifest',
     `${modelPath}.structure.json`,
     product.playableMeta,
   );
-  return createExportBundle(
+  const bundle = createExportBundle(
     adapted,
     build,
     [],
-    {
-      target: { id: 'gltf.2', version: '2.0' },
-      rootPath: 'gltf',
-      entrypoints: [glbPath],
-      files: [glbFile, metaFile],
-    },
+    glbBundleContent(modelPath, glbBytes, [metaFile]),
     analyzeProjectAnimationCapabilities(adapted, adapted.formatProfile.id),
   );
+  assertExportBundleMatchesPreset('glb', bundle);
+  return bundle;
 };
 
 export async function exportStructureGltfResolved(

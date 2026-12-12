@@ -28,6 +28,27 @@ const buildCrowdBatFiles = (
       ]
     : [];
 
+export const glbBundleContent = (
+  modelPath: string,
+  data: Uint8Array,
+  sidecars: readonly ExportFile[],
+) => {
+  const { target, artifact } = exportTargetDescriptorForPreset('glb');
+  const modelFile: BinaryExportFile = {
+    kind: artifact.primaryKind,
+    role: artifact.primaryRole,
+    path: modelPath + artifact.primarySuffix,
+    contentType: artifact.primaryContentType,
+    data,
+  };
+  return {
+    target,
+    rootPath: artifact.rootPath,
+    entrypoints: [modelFile.path],
+    files: [modelFile, ...sidecars],
+  };
+};
+
 export const createGltfBundle = (
   document: ExportAdaptedDocument,
   build: AssetBuildIdentity,
@@ -42,26 +63,13 @@ export const createGltfBundle = (
   if (profile.id !== descriptor.target.id) {
     throw new Error('Project does not use the gltf.2 profile.');
   }
-  const modelPath = `${profile.modelPath}${descriptor.artifact.primarySuffix}`;
-  const modelFile: BinaryExportFile = {
-    kind: descriptor.artifact.primaryKind,
-    role: descriptor.artifact.primaryRole,
-    path: modelPath,
-    contentType: descriptor.artifact.primaryContentType,
-    data: buildGlb(compiled.document, compiled.binary),
-  };
   const crowdFiles = buildCrowdBatFiles(profile.modelPath, crowdBat);
 
   return createExportBundle(
     document,
     build,
     findings,
-    {
-      target: descriptor.target,
-      rootPath: descriptor.artifact.rootPath,
-      entrypoints: [modelPath],
-      files: [modelFile, ...crowdFiles],
-    },
+    glbBundleContent(profile.modelPath, buildGlb(compiled.document, compiled.binary), crowdFiles),
     animationCapabilities,
   );
 };
