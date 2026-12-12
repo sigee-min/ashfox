@@ -1,41 +1,17 @@
 import { smoothstep } from '@ashfox/internal-contracts';
 import type { WorldSettlementSpec, WorldSourceUnit } from '../../project/world/contract';
 import { gridWorldCoord } from './noise';
+import { waterSurface, DRY_WATER_LEVEL } from './waterSurface';
+import { indexSiteExclusions, type SiteExclusions } from './siteExclusions';
 
-const WATER_FLUSH_OFFSET = 0.88;
 const FLOOD_DATUM_CLEARANCE_M = 1.25;
 const FLOOD_SCAN_RADIUS_M = 3.0;
-const FLOOD_DRY_SENTINEL = -1e6;
 const FLOOD_VALID_MIN = -1e5;
 
 const quinticFade = (edge0: number, edge1: number, x: number): number => {
   if (edge0 === edge1) return x >= edge1 ? 1 : 0;
   const u = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
   return u * u * u * (u * (u * 6 - 15) + 10);
-};
-
-const isNearProtectedPortal = (
-  source: WorldSourceUnit,
-  self: WorldSettlementSpec,
-  dist: number,
-  coreR: number,
-  wx: number,
-  wz: number,
-): boolean => {
-  if (source.bridges.some((b) => Math.hypot(wx - b.at[0], wz - b.at[1]) <= b.span * 0.5 + 4)) {
-    return true;
-  }
-  if (
-    source.caves.some((c) => Math.hypot(wx - c.entrance[0], wz - c.entrance[2]) <= c.radius + 6)
-  ) {
-    return true;
-  }
-  if (dist > coreR) {
-    return source.settlements.some(
-      (o) => o !== self && Math.hypot(wx - o.at[0], wz - o.at[1]) <= o.radius + 1,
-    );
-  }
-  return false;
 };
 
 const sampleSiteMeanHeight = (
@@ -76,7 +52,6 @@ const applyEnvelopeCell = (
   lockR: number,
   targetE: number,
   isHarbor: boolean,
-  cutWeight: number,
   useDeflect: boolean,
   seaLevel: number,
   heights: Float32Array,
@@ -93,46 +68,16 @@ const applyEnvelopeCell = (
   const ringDist = Math.abs(dist - coreR);
   const deflectLift = useDeflect && curH < targetE && ringDist <= 5 ? (1 - ringDist / 5) * 1.2 : 0;
   const desired = targetE + deflectLift;
-  const w = t * (curH > desired ? cutWeight : 1);
+  const w = useDeflect && curH > desired ? 0 : t;
   if (w > 0) heights[idx] = curH * (1 - w) + desired * w;
   if (dist <= lockR && heights[idx]! > seaLevel + 1.5) {
     siteLocked[idx] = 1;
   }
 };
 
-const sampleCoreRelief = (
-  heights: Float32Array,
-  gridSize: number,
-  size: number,
-  cellSize: number,
-  sx: number,
-  sz: number,
-  coreR: number,
-  seaLevel: number,
-): number => {
-  const half = size * 0.5;
-  const rad = Math.max(2, Math.ceil(coreR / cellSize));
-  const cx = Math.max(0, Math.min(gridSize - 1, Math.round((sx + half) / cellSize)));
-  const cz = Math.max(0, Math.min(gridSize - 1, Math.round((sz + half) / cellSize)));
-  let [minH, maxH] = [Infinity, -Infinity];
-  for (let dz = -rad; dz <= rad; dz += 2) {
-    const nz = cz + dz;
-    if (nz < 0 || nz >= gridSize) continue;
-    for (let dx = -rad; dx <= rad; dx += 2) {
-      const nx = cx + dx;
-      if (nx < 0 || nx >= gridSize || Math.hypot(dx, dz) * cellSize > coreR) continue;
-      const h = heights[nz * gridSize + nx]!;
-      if (h > seaLevel + 0.5) {
-        minH = Math.min(minH, h);
-        maxH = Math.max(maxH, h);
-      }
-    }
-  }
-  return maxH > minH ? maxH - minH : 0;
-};
-
 interface EnvelopeStampArgs {
-  readonly source: WorldSourceUnit;
+  readonly exclusions: SiteExclusions;
+  readonly seaLevel: number;
   readonly spec: WorldSettlementSpec;
   readonly heights: Float32Array;
   readonly siteLocked: Uint8Array;
@@ -144,7 +89,6 @@ interface EnvelopeStampArgs {
   readonly outerR: number;
   readonly targetE: number;
   readonly isHarbor: boolean;
-  readonly cutWeight: number;
   readonly useDeflect: boolean;
 }
 
@@ -160,8 +104,7 @@ const stampSiteEnvelopeGrid = (a: EnvelopeStampArgs): void => {
     for (let gx = minX; gx <= maxX; gx += 1) {
       const wx = gridWorldCoord(gx, a.gridSize, a.size);
       const dist = Math.hypot(wx - a.spec.at[0], wz - a.spec.at[1]);
-      if (dist > a.outerR || isNearProtectedPortal(a.source, a.spec, dist, a.coreR, wx, wz))
-        continue;
+      if (dist > a.outerR || a.exclusions(row + gx, dist, a.coreR, a.spec.radius)) continue;
       applyEnvelopeCell(
         row + gx,
         dist,
@@ -170,9 +113,8 @@ const stampSiteEnvelopeGrid = (a: EnvelopeStampArgs): void => {
         a.lockR,
         a.targetE,
         a.isHarbor,
-        a.cutWeight,
         a.useDeflect,
-        a.source.terrain.seaLevel,
+        a.seaLevel,
         a.heights,
         a.siteLocked,
       );
@@ -201,7 +143,8 @@ const resolveEnvelopeRadii = (spec: WorldSettlementSpec, isHarbor: boolean, pion
 };
 
 const applySingleSiteEnvelope = (
-  source: WorldSourceUnit,
+  exclusions: SiteExclusions,
+  seaLevel: number,
   spec: WorldSettlementSpec,
   heights: Float32Array,
   siteLocked: Uint8Array,
@@ -212,34 +155,17 @@ const applySingleSiteEnvelope = (
   const isHarbor = spec.village?.districts?.includes('harbor_quay') ?? false;
   const pioneer = spec.flatten.elevation !== undefined;
   const { coreR, lockR, outerR } = resolveEnvelopeRadii(spec, isHarbor, pioneer);
-  const seaLevel = source.terrain.seaLevel;
-  const meanH = sampleSiteMeanHeight(
-    heights,
-    gridSize,
-    size,
-    cellSize,
-    spec.at[0],
-    spec.at[1],
-    seaLevel,
-  );
-  const targetE = spec.flatten.elevation ?? Math.max(seaLevel + 2.5, Math.round(meanH));
-  const relief =
-    spec.flatten.elevation !== undefined || !pioneer
-      ? 0
-      : sampleCoreRelief(
-          heights,
-          gridSize,
-          size,
-          cellSize,
-          spec.at[0],
-          spec.at[1],
-          coreR,
-          seaLevel,
-        );
-  const cutWeight =
-    pioneer && (spec.flatten.elevation !== undefined || relief < coreR * 0.2) ? 1 : 0;
+  const targetE =
+    spec.flatten.elevation ??
+    Math.max(
+      seaLevel + 2.5,
+      Math.round(
+        sampleSiteMeanHeight(heights, gridSize, size, cellSize, spec.at[0], spec.at[1], seaLevel),
+      ),
+    );
   stampSiteEnvelopeGrid({
-    source,
+    exclusions,
+    seaLevel,
     spec,
     heights,
     siteLocked,
@@ -251,7 +177,6 @@ const applySingleSiteEnvelope = (
     outerR,
     targetE,
     isHarbor,
-    cutWeight,
     useDeflect: !pioneer,
   });
 };
@@ -268,29 +193,21 @@ export const applyPreHydrologySiteEnvelopes = (
   cellSize: number,
 ): Uint8Array => {
   const siteLocked = new Uint8Array(gridSize * gridSize);
+  if (!source.settlements.length) return siteLocked;
+  const exclusions = indexSiteExclusions(source, gridSize, size);
   for (const spec of source.settlements) {
-    applySingleSiteEnvelope(source, spec, heights, siteLocked, gridSize, size, cellSize);
+    applySingleSiteEnvelope(
+      exclusions,
+      source.terrain.seaLevel,
+      spec,
+      heights,
+      siteLocked,
+      gridSize,
+      size,
+      cellSize,
+    );
   }
   return siteLocked;
-};
-
-const snappedWaterSurface = (rawLevel: number, height: number, seaLevel: number): number => {
-  if (height <= seaLevel && rawLevel <= seaLevel) return seaLevel + WATER_FLUSH_OFFSET;
-  const qTop = Math.round(height);
-  const step = Math.ceil(rawLevel - WATER_FLUSH_OFFSET - 1e-4);
-  return Math.max(qTop + WATER_FLUSH_OFFSET, step + WATER_FLUSH_OFFSET);
-};
-
-const wetCellWaterSurface = (
-  heights: Float32Array,
-  waterLevel: Float32Array,
-  seaLevel: number,
-  nIdx: number,
-): number => {
-  const nh = heights[nIdx]!;
-  const wl = waterLevel[nIdx]!;
-  if (nh > seaLevel && wl <= Math.round(nh) + 0.05) return -Infinity;
-  return snappedWaterSurface(wl, nh, seaLevel);
 };
 
 interface DiskSpanGroup {
@@ -333,13 +250,14 @@ const fillWetFloodRow = (
   let minWetX = gridSize;
   let maxWetX = -1;
   for (let x = 0; x < gridSize; x += 1) {
-    const v = wetCellWaterSurface(heights, waterLevel, seaLevel, rowOffset + x);
+    const i = rowOffset + x;
+    const v = waterSurface(waterLevel[i]!, heights[i]!, seaLevel);
     if (v > FLOOD_VALID_MIN) {
       rowOut[x] = v + FLOOD_DATUM_CLEARANCE_M;
       if (x < minWetX) minWetX = x;
       maxWetX = x;
     } else {
-      rowOut[x] = FLOOD_DRY_SENTINEL;
+      rowOut[x] = DRY_WATER_LEVEL;
     }
   }
   return [minWetX, maxWetX];
@@ -444,8 +362,7 @@ const scatterRowSpans = (
 };
 
 /**
- * Computes the hydrostatic flood-floor datum `maxNeighborWaterSurface(r=3m) + 1.25m` (honouring
- * `worldColumns.ts`'s `0.88m` flush snap) for every cell on the heightfield.
+ * Computes the hydrostatic flood-floor datum `maxNeighborWaterSurface(r=3m) + 1.25m` for every cell on the heightfield.
  */
 export const computeFloodFloorGrid = (
   heights: Float32Array,
@@ -456,7 +373,7 @@ export const computeFloodFloorGrid = (
   cellSize: number,
 ): Float32Array => {
   if (gridSize <= 0) return new Float32Array(0);
-  const out = new Float32Array(gridSize * gridSize).fill(FLOOD_DRY_SENTINEL);
+  const out = new Float32Array(gridSize * gridSize).fill(DRY_WATER_LEVEL);
   const radCells = Math.max(1, Math.ceil(FLOOD_SCAN_RADIUS_M / cellSize));
   const groups = buildDiskSpanGroups(radCells, gridSize, cellSize);
   if (groups.length === 0) return out;

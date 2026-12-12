@@ -2,8 +2,17 @@ import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldHydrologySpec, WorldTerrainEdge } from '../../project/world/contract';
 import type { WorldLake, WorldRiver } from './contract';
 import { buildOceanMask, computeFlowAccum, priorityFloodFill } from './hydroFlow';
-import { carveTerminusPond, extractLakes, syncLakeDescriptors } from './hydroLakes';
+import { carveTerminusPond, extractLakes, lakeWorkspace, type LakeSeed } from './hydroLakes';
+import { WATER_FLUSH_OFFSET as FLUSH_OFFSET, DRY_WATER_LEVEL } from './waterSurface';
 import { gridWorldCoord } from './noise';
+import {
+  type WaterRegion,
+  buildPoolAndDropProfile,
+  containRivers,
+  containLakes,
+  measureStepBankCap,
+  type RiverStep,
+} from './hydrologyProfile';
 
 interface HydrologyResult {
   readonly lakes: readonly WorldLake[];
@@ -13,14 +22,6 @@ interface HydrologyResult {
   readonly riverMask: Float32Array;
   readonly waterLevel: Float32Array;
 }
-
-import {
-  FLUSH_OFFSET,
-  buildPoolAndDropProfile,
-  containWaterRegion,
-  measureStepBankCap,
-  type RiverStep,
-} from './hydrologyProfile';
 
 const stampRiverCell = (
   ctx: RiverTraceCtx,
@@ -40,8 +41,9 @@ const stampRiverCell = (
   if (ctx.heights[nIdx]! > carved) ctx.heights[nIdx] = carved;
   if (!isPool && t > ctx.riverMask[nIdx]!) ctx.riverMask[nIdx] = t;
   if (!isPool && t >= 0.22) {
+    ctx.hasChannel = true;
     const bankCeiling = Math.min(baseCenterH, preH) - 0.12;
-    const minWater = ctx.edge === 'ocean' ? ctx.seaLevel + FLUSH_OFFSET : -1e6;
+    const minWater = ctx.edge === 'ocean' ? ctx.seaLevel + FLUSH_OFFSET : DRY_WATER_LEVEL;
     const wLvl = Math.max(minWater, Math.min(poolLevel, bankCeiling));
     if (wLvl > ctx.waterLevel[nIdx]!) ctx.waterLevel[nIdx] = wLvl;
   }
@@ -84,21 +86,14 @@ const stampRiverDisc = (
   }
 };
 
-interface RiverTraceCtx {
+interface RiverTraceCtx extends WaterRegion {
+  hasChannel: boolean;
   readonly preCarveHeights: Float32Array;
-  readonly oceanMask: Uint8Array;
-  readonly heights: Float32Array;
   readonly flow: Float32Array;
   readonly downstream: Int32Array;
   readonly claimed: Uint16Array;
-  readonly riverMask: Float32Array;
-  readonly waterLevel: Float32Array;
-  readonly lakeMask: Uint8Array;
-  readonly lockedPads: Uint8Array;
-  readonly lakes: WorldLake[];
-  readonly gridSize: number;
+  readonly lakes: LakeSeed[];
   readonly size: number;
-  readonly cellSize: number;
   readonly seaLevel: number;
   readonly edge: WorldTerrainEdge;
   readonly highRelief: boolean;
@@ -341,7 +336,6 @@ const pickRiversPass = (
 };
 
 const traceRivers = (ctx: RiverTraceCtx, riverTarget: number): WorldRiver[] => {
-  if (riverTarget <= 0) return [];
   const sources = collectRiverSources(ctx);
   const state: PickState = {
     maxRivers: Math.max(1, Math.round(riverTarget)),
@@ -353,27 +347,16 @@ const traceRivers = (ctx: RiverTraceCtx, riverTarget: number): WorldRiver[] => {
   if (state.rivers.length < state.maxRivers) {
     pickRiversPass(sources, ctx, Math.max(6, Math.floor(ctx.gridSize / 8)), state);
   }
+  if (ctx.hasChannel) containRivers(ctx);
   return state.rivers;
 };
 
-const finalizeHydrology = (ctx: RiverTraceCtx, rawRivers: readonly WorldRiver[]): WorldRiver[] => {
-  const { heights, oceanMask, riverMask, lakeMask, gridSize, size } = ctx;
-  const samePool = (a: number, b: number) =>
-    Math.abs(ctx.waterLevel[a]! - ctx.waterLevel[b]!) < 0.08;
-  containWaterRegion(
-    ctx,
-    4,
-    (i) => riverMask[i]! >= 0.22 && !lakeMask[i] && !oceanMask[i],
-    samePool,
-  );
-  containWaterRegion(
-    ctx,
-    0,
-    (i) => lakeMask[i] === 1,
-    () => true,
-    true,
-  );
-  syncLakeDescriptors(ctx.lakes, ctx.waterLevel, lakeMask, ctx.lockedPads, gridSize, size);
+const alignRiverPoints = (
+  region: WaterRegion,
+  size: number,
+  rawRivers: readonly WorldRiver[],
+): WorldRiver[] => {
+  const { heights, gridSize } = region;
   const [half, cell] = [size * 0.5, size / (gridSize - 1)];
   return rawRivers.map((r) => ({
     ...r,
@@ -410,47 +393,45 @@ export const compileHydrology = (
   highReliefOverride?: boolean,
 ): HydrologyResult => {
   const count = gridSize * gridSize;
-  const preCarveHeights = new Float32Array(heights);
+
   const oceanMask =
-    edge === 'ocean' ? buildOceanMask(preCarveHeights, gridSize, seaLevel) : new Uint8Array(count);
+    edge === 'ocean' ? buildOceanMask(heights, gridSize, seaLevel) : new Uint8Array(count);
   const [riverMask, lakeMask] = [new Float32Array(count), new Uint8Array(count)];
-  const waterLevel = new Float32Array(count).fill(-1e6);
+  const waterLevel = new Float32Array(count).fill(DRY_WATER_LEVEL);
   for (let i = 0; i < count; i += 1) {
     if (heights[i]! <= seaLevel && !lockedPads[i]) waterLevel[i] = seaLevel + FLUSH_OFFSET;
   }
+  const masks = { riverMask, waterLevel, lakeMask, oceanMask };
+  if (spec.lakes <= 0 && spec.rivers <= 0) return { ...masks, lakes: [], rivers: [] };
+  const region = { ...masks, heights, lockedPads, gridSize, cellSize };
+  const preCarveHeights = spec.rivers > 0 ? new Float32Array(heights) : null;
   const filled = priorityFloodFill(heights, gridSize);
-  const { flow, downstream } = computeFlowAccum(filled, moisture, gridSize);
-  const lakes = extractLakes(
-    heights,
-    filled,
-    waterLevel,
-    lakeMask,
-    gridSize,
-    size,
-    cellSize,
-    seaLevel,
-    spec.lakes,
-    lockedPads,
-  );
-  const ctx: RiverTraceCtx = {
-    preCarveHeights,
-    oceanMask,
-    heights,
-    flow,
-    downstream,
-    claimed: new Uint16Array(count),
-    riverMask,
-    waterLevel,
-    lakeMask,
-    lockedPads,
-    lakes,
-    gridSize,
-    size,
-    cellSize,
-    seaLevel,
-    edge,
-    highRelief: resolveHydrologyHighRelief(preCarveHeights, highReliefOverride),
-  };
-  const rivers = finalizeHydrology(ctx, traceRivers(ctx, spec.rivers));
-  return { lakes, rivers, riverMask, waterLevel, lakeMask, oceanMask };
+  const work = spec.lakes > 0 ? lakeWorkspace(count) : null;
+  const seeds = work ? extractLakes(region, filled, size, seaLevel, spec.lakes, work) : [];
+  let rivers: WorldRiver[] = [];
+  if (preCarveHeights) {
+    const ctx: RiverTraceCtx = {
+      ...region,
+      ...computeFlowAccum(filled, moisture, gridSize),
+      hasChannel: false,
+      preCarveHeights,
+      claimed: new Uint16Array(count),
+      lakes: seeds,
+      size,
+      seaLevel,
+      edge,
+      highRelief: resolveHydrologyHighRelief(preCarveHeights, highReliefOverride),
+    };
+    rivers = traceRivers(ctx, spec.rivers);
+  }
+  if (seeds.length) containLakes(region, work ?? lakeWorkspace(count));
+  if (rivers.length) rivers = alignRiverPoints(region, size, rivers);
+  const lakes = seeds.map(({ lake: { id, center, radius, cellCount }, member }) => ({
+    id,
+    center,
+    radius,
+    waterLevel: waterLevel[member]!,
+    cellCount,
+  }));
+  return { ...masks, lakes, rivers };
 };
