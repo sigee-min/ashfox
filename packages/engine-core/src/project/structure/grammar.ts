@@ -26,6 +26,7 @@ import {
   type ExprVec3,
   type IntVec2,
   type StructureDesignRef,
+  type MaterialFields,
   type StructureScalarExpr,
 } from './contract';
 
@@ -414,6 +415,29 @@ export const asRotate = (file: string, entry: AttrEntry | undefined): BlockRotat
   return val === 0 || val === 90 || val === 180 || val === 270
     ? val
     : failAst(file, entry.span, 'rotate = 0|90|180|270', String(val));
+};
+
+export const readMaterial = (
+  file: string,
+  span: SourceSpan,
+  attrs: Record<string, AttrEntry>,
+  key: string,
+): string | StructureDesignRef => {
+  const entry = attrs[key];
+  return (entry && designReference(entry.source)) ?? asStr(file, span, entry, key);
+};
+
+export const pickMaterials = <K extends string>(
+  file: string,
+  span: SourceSpan,
+  attrs: Record<string, AttrEntry>,
+  keys: readonly K[],
+): MaterialFields<K, StructureDesignRef> => {
+  const out: Partial<Record<K, string | StructureDesignRef>> = {};
+  for (const key of keys) {
+    if (attrs[key]) out[key] = readMaterial(file, span, attrs, key);
+  }
+  return out;
 };
 
 export const pickOptStrs = (

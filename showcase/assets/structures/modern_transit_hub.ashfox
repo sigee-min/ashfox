@@ -120,7 +120,7 @@ structure modern_transit_hub {
     }
     facade gallery_long {
       on = [gallery.south, gallery.north];
-      window { symmetric = 2b; width = 4b; height = 2b; y_offset = 1b; glass = glass; frame = steel; lintel = steel; }
+      window { symmetric = 1b; width = 4b; height = 2b; y_offset = 1b; glass = glass; frame = steel; lintel = steel; }
     }
     facade gallery_short {
       on = [gallery.east, gallery.west];

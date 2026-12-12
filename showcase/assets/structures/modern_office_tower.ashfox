@@ -96,7 +96,7 @@ structure modern_office_tower {
     }
     facade suite_2_faces {
       on = [suite_2.south, suite_2.north, suite_2.east, suite_2.west];
-      window { symmetric = 1b; width = 3b; height = 2b; y_offset = 1b; glass = glass; frame = mullion; lintel = mullion; }
+      window { symmetric = 0b; width = 3b; height = 2b; y_offset = 1b; glass = glass; frame = mullion; lintel = mullion; }
     }
   }
 

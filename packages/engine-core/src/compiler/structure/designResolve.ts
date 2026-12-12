@@ -3,6 +3,7 @@ import { lowerDesignValue } from '../../project/program/syntax/designBuiltins';
 import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/designResolve';
 import { assertClosedChoice } from '../../project/program/syntax/blockLowering';
 import type {
+  MaterialFields,
   ResolvedStructureUnit,
   StructureDesignRef,
   StructureOp,
@@ -11,6 +12,7 @@ import type {
   StructureSourceOp,
   StructureSourceUnit,
 } from '../../project/structure/contract';
+import { ROOM_MATERIALS, OPENING_MATERIALS } from '../../project/structure/contract';
 import { failAst } from '../../project/structure/grammar';
 import {
   formatBlockState,
@@ -120,6 +122,29 @@ const createScope = (
   };
 };
 
+const resolveMaterial = (scope: Scope, key: string, entry: string | StructureDesignRef): string => {
+  if (typeof entry === 'string') return entry;
+  const value = scope.lookup(entry);
+  if (typeof value !== 'string' || minecraftStateError(value) !== null) {
+    return failAst(scope.file, entry.span, `minecraft block state for ${key}`, String(value));
+  }
+  return formatBlockState(parseBlockState(value));
+};
+
+const resolveMaterials = <K extends string, T extends MaterialFields<K, StructureDesignRef>>(
+  scope: Scope,
+  fields: T,
+  keys: readonly K[],
+): Omit<T, K> & MaterialFields<K> => {
+  const other: Omit<T, K> = fields;
+  const materials: Partial<Record<K, string>> = {};
+  for (const key of keys) {
+    const entry = fields[key];
+    if (entry !== undefined) materials[key] = resolveMaterial(scope, key, entry);
+  }
+  return { ...other, ...materials };
+};
+
 const resolvePalette = (
   unit: StructureSourceUnit,
   scope: Scope,
@@ -130,19 +155,7 @@ const resolvePalette = (
       out[key] = entry;
       continue;
     }
-    const value = scope.lookup(entry);
-    if (typeof value !== 'string' || minecraftStateError(value) !== null) {
-      return failAst(
-        scope.file,
-        entry.span,
-        `minecraft block state for palette "${key}"`,
-        String(value),
-      );
-    }
-    out[key] = {
-      kind: 'block',
-      state: formatBlockState(parseBlockState(value)),
-    };
+    out[key] = { kind: 'block', state: resolveMaterial(scope, `palette "${key}"`, entry) };
   }
   return out;
 };
@@ -152,6 +165,14 @@ const resolveOps = (ops: readonly StructureSourceOp[], scope: Scope): readonly S
     if (op.op === 'floor' || op.op === 'repeat' || op.op === 'mirror') {
       return { ...op, ops: resolveOps(op.ops, scope) };
     }
+    if (op.op === 'room') return resolveMaterials(scope, op, ROOM_MATERIALS);
+    if (op.op === 'facade') {
+      const openings = op.openings.map((opening) =>
+        resolveMaterials(scope, opening, OPENING_MATERIALS),
+      );
+      return { ...op, openings };
+    }
+    if ('block' in op) return { ...op, block: resolveMaterial(scope, 'block', op.block) };
     if (op.op !== 'roof') return op;
     const ref = op.style;
     if (typeof ref === 'string') return { ...op, style: ref };

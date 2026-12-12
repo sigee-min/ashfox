@@ -445,11 +445,10 @@ const testMassingOctagonSpireAndValleys = (): void => {
 structure massing_test {
   size = (15b, 22b, 15b);
   palette { stone = "minecraft:stone_bricks"; plank = "minecraft:oak_planks"; timber = "minecraft:spruce_log[axis=y]"; stair = "minecraft:deepslate_brick_stairs"; ridge = "minecraft:deepslate_brick_slab[type=bottom]"; glass = "minecraft:glass_pane"; sill = "minecraft:spruce_slab[type=top]"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; }
-  floor f0 {
-    y = 0b; height = 4b;
+  floor f0 { y = 0b; height = 4b;
     room base { from = (2b, 2b); size = (9b, 9b); kind = tower; shape = octagon; plinth = stone; floor = plank; wall = stone; frame = timber; ceiling = plank; }
     facade base.south {
-      door { at = center; width = 1b; height = 2b; block = door; }
+      door { at = 3b; width = 1b; height = 2b; block = door; }
       arcade { at = 0b; width = 2b; height = 3b; frame = timber; lintel = sill; }
     }
     facade base.east {
@@ -475,6 +474,7 @@ structure massing_test {
   assert.deepEqual(built.grid.rooms[1]?.to, [11, 8, 11]);
   assert.ok(built.grid.openings.some((o) => o.kind === 'bay_window'));
   assert.ok(built.grid.openings.some((o) => o.kind === 'arcade'));
+  assert.deepEqual(built.grid.openings.find((o) => o.kind === 'door')?.from, [7, 1, 10]);
   assert.ok(built.grid.states.some((s) => s.includes('minecraft:lantern')));
   const [w, _h, d] = built.grid.size;
   assert.equal(built.grid.voxels[(0 * d + 2) * w + 2], -1);

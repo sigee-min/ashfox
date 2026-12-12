@@ -95,19 +95,23 @@ export type OpeningPlacement =
   | Readonly<{ mode: 'repeat'; count: number; margin: number }>
   | Readonly<{ mode: 'symmetric'; offset: number }>;
 
-export interface FacadeOpeningSpec {
+export const ROOM_MATERIALS = ['plinth', 'floor', 'wall', 'frame', 'ceiling'] as const;
+export const OPENING_MATERIALS = ['block', 'glass', 'frame', 'sill', 'shutter', 'lintel'] as const;
+
+export type MaterialFields<Key extends string, Ref extends StructureDesignRef = never> = Readonly<
+  Partial<Record<Key, string | Ref>>
+>;
+
+export interface FacadeOpeningSpec<Ref extends StructureDesignRef = never> extends MaterialFields<
+  (typeof OPENING_MATERIALS)[number],
+  Ref
+> {
   readonly kind: 'door' | 'window' | 'arch' | 'bay_window' | 'arcade';
   readonly placement: OpeningPlacement;
   readonly width: number;
   readonly height: number;
   readonly yOffset?: number;
-  readonly block?: string;
-  readonly glass?: string;
-  readonly frame?: string;
   readonly recess?: number;
-  readonly sill?: string;
-  readonly shutter?: string;
-  readonly lintel?: string;
   readonly stainedGlassColor?: string;
   readonly hinge?: 'left' | 'right';
   readonly porch?: PorchSpec;
@@ -201,14 +205,14 @@ export type StructureOp<Ref extends StructureDesignRef = never> =
   | Readonly<{
       op: 'set';
       at: ExprVec3;
-      block: string;
+      block: string | Ref;
       facing?: CardinalFacing;
     }>
   | Readonly<{
       op: 'box' | 'hollow' | 'walls' | 'frame';
       from: ExprVec3;
       to: ExprVec3;
-      block: string;
+      block: string | Ref;
     }>
   | Readonly<{
       op: 'carve';
@@ -261,25 +265,22 @@ export type StructureOp<Ref extends StructureDesignRef = never> =
       jetty?: Readonly<Partial<Record<CardinalFacing, number>>>;
       ops: readonly StructureOp<Ref>[];
     }>
-  | Readonly<{
-      op: 'room';
-      name: string;
-      from: ExprVec2;
-      size: ExprVec2;
-      kind: string;
-      schema?: string;
-      shape?: 'rect' | 'octagon';
-      plinth?: string;
-      floor?: string;
-      wall?: string;
-      frame?: string;
-      ceiling?: string;
-      interior?: InteriorRoomOp;
-    }>
+  | Readonly<
+      {
+        op: 'room';
+        name: string;
+        from: ExprVec2;
+        size: ExprVec2;
+        kind: string;
+        schema?: string;
+        shape?: 'rect' | 'octagon';
+        interior?: InteriorRoomOp;
+      } & MaterialFields<(typeof ROOM_MATERIALS)[number], Ref>
+    >
   | Readonly<{
       op: 'facade';
       targets: readonly Readonly<{ readonly room: string; readonly wall: CardinalFacing }>[];
-      openings: readonly FacadeOpeningSpec[];
+      openings: readonly FacadeOpeningSpec<Ref>[];
     }>
   | Readonly<{
       op: 'staircase';

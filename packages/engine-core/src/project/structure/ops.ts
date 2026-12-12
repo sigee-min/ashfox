@@ -6,6 +6,7 @@ import {
 } from '../program/syntax/blockLowering';
 import {
   isSocketSchema,
+  ROOM_MATERIALS,
   type MirrorAxis,
   type RepeatAxis,
   type StructureOp,
@@ -23,13 +24,14 @@ import {
   asOptStr,
   asRotate,
   asScalar,
-  asStr,
   asVec2,
   asVec3,
   assertAllowedAttrs,
   failAst,
   parseFloorJetty,
   pickOptStrs,
+  pickMaterials,
+  readMaterial,
   readAssignEntry,
   readBlockAssigns,
   type AttrEntry,
@@ -37,7 +39,7 @@ import {
 
 const SIMPLE_OPS = new Set(['set', 'carve', 'box', 'hollow', 'walls', 'frame']);
 
-const parseSimpleOp = (stmt: AshfoxNamedBlock, file: string): StructureOp => {
+const parseSimpleOp = (stmt: AshfoxNamedBlock, file: string): StructureSourceOp => {
   const attrs = readBlockAssigns(stmt.block, file);
   const op = stmt.blockKind;
   if (op === 'set') {
@@ -45,7 +47,7 @@ const parseSimpleOp = (stmt: AshfoxNamedBlock, file: string): StructureOp => {
     return {
       op: 'set',
       at: asVec3(file, stmt.span, attrs.at, 'at'),
-      block: asStr(file, stmt.span, attrs.block, 'block'),
+      block: readMaterial(file, stmt.span, attrs, 'block'),
       facing: asOptFacing(file, stmt.span, attrs.facing),
     };
   }
@@ -62,7 +64,7 @@ const parseSimpleOp = (stmt: AshfoxNamedBlock, file: string): StructureOp => {
     op: op as 'box' | 'hollow' | 'walls' | 'frame',
     from: asVec3(file, stmt.span, attrs.from, 'from'),
     to: asVec3(file, stmt.span, attrs.to, 'to'),
-    block: asStr(file, stmt.span, attrs.block, 'block'),
+    block: readMaterial(file, stmt.span, attrs, 'block'),
   };
 };
 
@@ -119,14 +121,14 @@ const splitRoomBlock = (
   return { attrs, ...(interior ? { interior } : {}) };
 };
 
-const parseRoomOp = (stmt: AshfoxNamedBlock, file: string, depth: number): StructureOp => {
+const parseRoomOp = (stmt: AshfoxNamedBlock, file: string, depth: number): StructureSourceOp => {
   if (!stmt.name) return failAst(file, stmt.span, 'room <name> { ... }', 'unnamed room');
   const { attrs, interior } = splitRoomBlock(stmt.block, stmt.name, file, depth);
   assertAllowedAttrs(
     file,
     stmt.span,
     attrs,
-    new Set(['from', 'size', 'kind', 'shape', 'plinth', 'floor', 'wall', 'frame', 'ceiling']),
+    new Set(['from', 'size', 'kind', 'shape', ...ROOM_MATERIALS]),
   );
   const schema = stmt.typeRef ?? undefined;
   const kind =
@@ -151,13 +153,7 @@ const parseRoomOp = (stmt: AshfoxNamedBlock, file: string, depth: number): Struc
     kind,
     ...(schema ? { schema } : {}),
     ...(shape ? { shape: shape as 'rect' | 'octagon' } : {}),
-    ...pickOptStrs(file, stmt.span, attrs, [
-      ['plinth', 'plinth'],
-      ['floor', 'floor'],
-      ['wall', 'wall'],
-      ['frame', 'frame'],
-      ['ceiling', 'ceiling'],
-    ]),
+    ...pickMaterials(file, stmt.span, attrs, ROOM_MATERIALS),
     ...(interior ? { interior } : {}),
   };
 };
