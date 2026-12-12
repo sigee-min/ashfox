@@ -13,11 +13,13 @@ import { withWeatherWorld } from './support/worldweather';
 
 const testLookResolution = (): void => {
   assert.deepEqual(resolveWorldObservationLook({}), {
+    quality: 'high',
     weather: 'clear',
     wetness: 0,
     rain: 0,
   });
   assert.deepEqual(resolveWorldObservationLook({ weather: 'rain' }), {
+    quality: 'high',
     weather: 'rain',
     wetness: WORLD_WEATHER_PRESETS.rain.precipIntensity,
     rain: WORLD_WEATHER_PRESETS.rain.precipIntensity,
@@ -28,9 +30,10 @@ const testLookResolution = (): void => {
       wetness: 0.5,
       rain: 0,
     }),
-    { weather: 'clear', wetness: 0.5, rain: 0 },
+    { quality: 'high', weather: 'clear', wetness: 0.5, rain: 0 },
   );
   assert.deepEqual(resolveWorldObservationLook({ weather: 'snowstorm' }), {
+    quality: 'high',
     weather: 'snowstorm',
     wetness: 0,
     rain: 0,

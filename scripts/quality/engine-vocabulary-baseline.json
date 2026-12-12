@@ -246,7 +246,7 @@
   "packages/engine-core/src/model/telemetry.ts": {"rule 1 weaponMeta":1},
   "packages/engine-core/src/project/directory/gameRead.ts": {"rule 3 test":1},
   "packages/engine-core/src/project/directory/packRead.ts": {"rule 3 test":1},
-  "packages/engine-core/src/project/directory/previewDecl.ts": {"rule 1 rain":6,"rule 3 test":1},
+  "packages/engine-core/src/project/directory/previewDecl.ts": {"rule 1 rain":5,"rule 3 test":1},
   "packages/engine-core/src/project/directory/read.ts": {"rule 3 test":3,"rule 3 startsWith":1},
   "packages/engine-core/src/project/program/asset/parserSupport.ts": {"rule 3 includes":1},
   "packages/engine-core/src/project/program/syntax/texture.ts": {"rule 3 includes":1},

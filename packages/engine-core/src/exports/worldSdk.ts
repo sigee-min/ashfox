@@ -1,3 +1,4 @@
+export { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
 import { WORLD_ATMO_TUNING, WORLD_WATER_TUNING } from '../settings';
 import { THREE_V185_SHADERS } from '../../../../library/sdk/three/adapters/v185/shaderAdapter';
 

@@ -1,5 +1,9 @@
 import type { DeclaredPreviewSpec } from '@ashfox/engine-core';
-import { WORLD_WEATHER_PRESETS, type WorldTimeStage } from '@ashfox/engine-core/exports/worldSdk';
+import {
+  LOOK_QUALITY_TIERS,
+  WORLD_WEATHER_PRESETS,
+  type WorldTimeStage,
+} from '@ashfox/engine-core/exports/worldSdk';
 
 export interface ViewOptions {
   readonly width: number;
@@ -25,6 +29,7 @@ export interface ViewOptions {
   readonly position?: readonly [number, number, number];
   readonly target?: readonly [number, number, number];
   readonly fov?: number;
+  readonly quality?: DeclaredPreviewSpec['quality'];
   readonly weather?: DeclaredPreviewSpec['weather'];
   readonly wetness?: number;
   readonly rain?: number;
@@ -35,6 +40,7 @@ export interface ViewOptions {
 export type WorldObservationWeather = NonNullable<ViewOptions['weather']>;
 
 export interface WorldObservationLook {
+  readonly quality: NonNullable<ViewOptions['quality']>;
   readonly weather: WorldObservationWeather;
   readonly wetness: number;
   readonly rain: number;
@@ -54,18 +60,23 @@ export interface WorldObservationPayload {
 const isUnitFraction = (value: number | undefined): boolean =>
   value === undefined || (Number.isFinite(value) && value >= 0 && value <= 1);
 
-/** Single authority for resolving declared world weather, wetness, and rain controls. */
-export const resolveWorldObservationLook = (
-  v: Pick<ViewOptions, 'weather' | 'wetness' | 'rain'>,
-): WorldObservationLook => {
-  const weather: WorldObservationWeather = v.weather ?? 'clear';
-  if (!Object.hasOwn(WORLD_WEATHER_PRESETS, weather))
-    throw new Error(`world preview does not support weather = "${weather}"`);
+type WorldLookInput = Pick<ViewOptions, keyof WorldObservationLook>;
+
+export const validateWorldObservationLook = (v: WorldLookInput): void => {
+  if (v.quality !== undefined && !Object.hasOwn(LOOK_QUALITY_TIERS, v.quality))
+    throw new Error(`world preview does not support quality = "${v.quality}"`);
+  if (v.weather !== undefined && !Object.hasOwn(WORLD_WEATHER_PRESETS, v.weather))
+    throw new Error(`world preview does not support weather = "${v.weather}"`);
   if (!isUnitFraction(v.wetness) || !isUnitFraction(v.rain))
     throw new Error('world preview wetness and rain must be in [0, 1]');
+};
+
+export const resolveWorldObservationLook = (v: WorldLookInput): WorldObservationLook => {
+  validateWorldObservationLook(v);
+  const weather = v.weather ?? 'clear';
   const rain = v.rain ?? (weather === 'rain' ? WORLD_WEATHER_PRESETS.rain.precipIntensity : 0);
   const wetness = v.wetness ?? rain;
-  return { weather, wetness, rain };
+  return { quality: v.quality ?? 'high', weather, wetness, rain };
 };
 
 export const DEFAULT_VIEW: ViewOptions = {
