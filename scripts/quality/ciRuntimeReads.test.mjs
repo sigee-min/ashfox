@@ -50,3 +50,26 @@ for (const mutated of [
 ]) {
   assert.equal(scan(mutated).always, true, `mutated catalog must fail closed: ${mutated}`);
 }
+
+const scanRecursiveDirents = (beforeRead = '') =>
+  scan(`
+    import fs from 'node:fs';
+    import path from 'node:path';
+    const repo = path.resolve(__dirname, '../../..');
+    for (const base of ['library/sdk', 'packages/engine-core/src']) {
+      for (const entry of fs.readdirSync(path.join(repo, base), { recursive: true, withFileTypes: true })) {
+        if (!entry.isFile() || entry.name.endsWith('.json')) continue;
+        ${beforeRead}
+        const file = path.join(entry.parentPath, entry.name);
+        fs.readFileSync(file, 'utf8');
+      }
+    }
+  `);
+assert.deepEqual(scanRecursiveDirents(), {
+  roots: new Set(['library/sdk', 'packages/engine-core/src']),
+  spawnsCli: false,
+  always: false,
+});
+assert.equal(scanRecursiveDirents("entry.parentPath = 'showcase';").always, true);
+assert.equal(scanRecursiveDirents("[entry.parentPath] = ['showcase'];").always, true);
+assert.equal(scanRecursiveDirents('mutate(entry);').always, true);

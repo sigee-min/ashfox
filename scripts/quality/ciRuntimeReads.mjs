@@ -44,6 +44,7 @@ class RuntimeReadScanner {
     this.topEnv = new Map();
     this.constNodes = new Map();
     this.importedExports = new Map();
+    this.direntParents = new WeakMap();
     this.always = false;
   }
 
@@ -250,6 +251,8 @@ class RuntimeReadScanner {
         return ['C'];
       if (ts.isPropertyAccessExpression(expr)) {
         const prop = expr.name.text;
+        if (prop === 'parentPath' && this.direntParents.has(owner))
+          return this.direntParents.get(owner);
         const base = unwrap(expr.expression);
         if (ts.isIdentifier(base) && env.has(`__obj:${base.text}`)) {
           const res = evalPropOnNode(env.get(`__obj:${base.text}`), prop, d + 1);
@@ -293,6 +296,39 @@ class RuntimeReadScanner {
     if (!ts.isBlock(fn.body)) rets.push(this.evalExpr(fn.body, fnEnv, d + 1));
     this.active.delete(sig);
     return mergeVals(rets);
+  }
+
+  bindDirentParents(stmt, decl, iter, env, d) {
+    const call = unwrap(stmt.expression);
+    if (
+      !iter ||
+      !ts.isCallExpression(call) ||
+      callMember(call, this.ns, this.direct) !== 'fs:readdirSync'
+    )
+      return;
+    const options = unwrap(call.arguments[1]);
+    if (!options || !ts.isObjectLiteralExpression(options)) return;
+    let withFileTypes = false;
+    for (const prop of options.properties) {
+      if (!ts.isPropertyAssignment(prop) || !ts.isIdentifier(prop.name)) return;
+      const flag = prop.initializer.kind;
+      if (prop.name.text === 'withFileTypes' && flag === ts.SyntaxKind.TrueKeyword)
+        withFileTypes = true;
+      else if (
+        prop.name.text !== 'recursive' ||
+        (flag !== ts.SyntaxKind.TrueKeyword && flag !== ts.SyntaxKind.FalseKeyword)
+      )
+        return;
+    }
+    if (
+      !withFileTypes ||
+      !isBindingImmutable(this.sf, decl.name.text, stmt.statement, 'dirent', decl.name)
+    )
+      return;
+    const dirs = this.evalExpr(call.arguments[0], env, d + 1);
+    // Each entry's parent is at or below the enumerated directory.
+    const parents = joinVals(false, [dirs, ['C']], this.repoRoot);
+    if (parents) this.direntParents.set(iter, parents);
   }
 
   visitBlock(node, env, rets, d) {
@@ -344,6 +380,7 @@ class RuntimeReadScanner {
           : null;
         if (decl && ts.isIdentifier(decl.name)) {
           if (iter) loopEnv.set(decl.name.text, iter);
+          this.bindDirentParents(stmt, decl, iter, local, d);
           if (
             iterTarget?.node &&
             ts.isArrayLiteralExpression(iterTarget.node) &&

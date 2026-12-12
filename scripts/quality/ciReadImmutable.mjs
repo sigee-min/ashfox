@@ -44,18 +44,6 @@ const WRAP_KINDS = new Set([
   ts.SyntaxKind.SatisfiesExpression,
 ]);
 
-const ASSIGN_OPS = new Set([
-  ts.SyntaxKind.EqualsToken,
-  ts.SyntaxKind.PlusEqualsToken,
-  ts.SyntaxKind.MinusEqualsToken,
-  ts.SyntaxKind.AsteriskEqualsToken,
-  ts.SyntaxKind.SlashEqualsToken,
-  ts.SyntaxKind.PercentEqualsToken,
-  ts.SyntaxKind.BarBarEqualsToken,
-  ts.SyntaxKind.AmpersandAmpersandEqualsToken,
-  ts.SyntaxKind.QuestionQuestionEqualsToken,
-]);
-
 const ALLOWLISTED_CALLS = new Set([
   'Object.keys',
   'Object.freeze',
@@ -175,12 +163,29 @@ const climbWraps = (node) => {
 };
 
 const isWriteTarget = (raw) => {
-  const node = climbWraps(raw);
-  const parent = node.parent;
+  let node = climbWraps(raw);
+  let parent = node.parent;
+  // Destructuring targets can be nested in arrays, objects, and rest elements.
+  while (
+    parent &&
+    (ts.isArrayLiteralExpression(parent) ||
+      ts.isObjectLiteralExpression(parent) ||
+      ts.isSpreadElement(parent) ||
+      ts.isSpreadAssignment(parent) ||
+      (ts.isPropertyAssignment(parent) && parent.initializer === node))
+  ) {
+    node = climbWraps(parent);
+    parent = node.parent;
+  }
   if (!parent) return false;
   if (ts.isBinaryExpression(parent) && parent.left === node) {
-    return ASSIGN_OPS.has(parent.operatorToken.kind);
+    return (
+      parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+      parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+    );
   }
+  if (ts.isForOfStatement(parent) || ts.isForInStatement(parent))
+    return parent.initializer === node;
   if (ts.isDeleteExpression(parent) && parent.expression === node) return true;
   if (ts.isPrefixUnaryExpression(parent) || ts.isPostfixUnaryExpression(parent)) {
     return (
@@ -300,6 +305,15 @@ const isSafeUse = (sf, id, kind, fns, seen) => {
   const expr = climbWraps(id);
   const parent = expr.parent;
   if (!parent) return false;
+  if (kind === 'dirent') {
+    if (!ts.isPropertyAccessExpression(parent) || parent.expression !== expr) return false;
+    const member = parent.name.text;
+    if (member === 'isFile') {
+      const call = parent.parent;
+      return ts.isCallExpression(call) && call.expression === parent && call.arguments.length === 0;
+    }
+    return (member === 'name' || member === 'parentPath') && !isWriteTarget(parent);
+  }
   if (kind === 'primitive-array' && ts.isSpreadElement(parent) && parent.expression === expr) {
     return true;
   }
