@@ -103,6 +103,8 @@ assert.match(
 );
 assert.deepEqual(empty.selection.excluded, plan.selection.included);
 assert.match(formatPlanOutput(empty), /^build_cli=false$/m);
+const soundOnly = { ...empty, scope: { ...empty.scope, staticTasks: ['release:sound'] } };
+assert.match(formatPlanOutput(soundOnly), /^build_cli=true$/m);
 assert.equal(validatePlan(plan, { ...input, digest }), plan);
 assert.throws(() => validatePlan(plan, { ...input, base: 'bad', digest }), /Stale/);
 assert.throws(() => validatePlan(plan, { ...input, head: 'bad', digest }), /Stale/);

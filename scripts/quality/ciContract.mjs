@@ -138,7 +138,7 @@ export const formatPlanOutput = (plan) => {
     build_cli:
       matrix.include.some((row) => row.cli) ||
       scope.staticTasks === 'all' ||
-      scope.staticTasks.includes('release:validate'),
+      scope.staticTasks.some((task) => ['release:validate', 'release:sound'].includes(task)),
     cache_families: plan.cacheInputs,
   };
   return Object.entries(outputs)
