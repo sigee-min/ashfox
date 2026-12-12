@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import ts from 'typescript';
 import { createRequire } from 'node:module';
 import './runtimetrace.test.mjs';
-import './ciTestBudget.test.mjs';
 
 import './ciRevisions.test.mjs';
 import './ciProjects.test.mjs';
@@ -27,6 +26,9 @@ import { jobPhases } from './ciTestJob.mjs';
 import unitTimings from '../tests/unitTimings.js';
 
 import { execFileSync } from 'node:child_process';
+
+// Finish synchronous suites before starting the checkout probe so they cannot block its timer.
+await import('./ciTestBudget.test.mjs');
 execFileSync(process.execPath, [path.join(import.meta.dirname, 'ciTiers.test.mjs')], {
   env: { ...process.env, ASHFOX_PHASE_GROUP: '' },
   stdio: 'inherit',
