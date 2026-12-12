@@ -63,9 +63,35 @@ function patchCsmLightsChunkForPcss(): void {
   );
 }
 
+// Keep the lighting include available to wetness and bake hooks. Only the sun
+// (first directional light or its cascades) receives relief. Capping radiance
+// after the shadow lookup also respects CSM fade and the PCSS variant.
+function patchTerrainSun(): void {
+  const chunk = THREE.ShaderChunk.lights_fragment_begin;
+  if (chunk.includes('ashfoxSunTransmission')) return;
+  const start = chunk.indexOf('#if ( NUM_DIR_LIGHTS > 0 )');
+  const end = chunk.indexOf('#if ( NUM_RECT_AREA_LIGHTS > 0 )', start);
+  if (start < 0 || end < 0) return;
+  const sun = chunk.slice(start, end).replaceAll(
+    /RE_Direct\( directLight,[^;]+;/g,
+    `{
+#if defined(ASHFOX_POM_SHADOW_STEPS) && ASHFOX_POM_SHADOW_STEPS > 0
+  if (dot(directLight.direction, directionalLights[0].direction) > 0.99999) {
+    directLight.color = min(directLight.color, directionalLights[0].color * ashfoxSunTransmission);
+  }
+#endif
+  $&
+}`,
+  );
+  THREE.ShaderChunk.lights_fragment_begin = chunk.slice(0, start) + sun + chunk.slice(end);
+}
+
+patchTerrainSun();
+
 function createCsm(params: ConstructorParameters<typeof CSM>[0]): CSM {
   const csm = new CSM(params);
   patchCsmLightsChunkForPcss();
+  patchTerrainSun();
   return csm;
 }
 

@@ -112,6 +112,8 @@ function buildPomTuningHeader(
   quality: LookQualitySpec = LOOK_QUALITY_TIERS.balanced,
 ): string {
   return defineBlock([
+    ['ASHFOX_POM_STEPS', String(quality.pomSteps)],
+    ['ASHFOX_POM_SHADOW_STEPS', String(quality.pomShadowSteps)],
     ['ASHFOX_POM_MID_TIER_MAX_M', fmtFloat(water.pomMidTierMaxM)],
     ['ASHFOX_SURFACE_LAYER_CAPACITY', String(MAX_ASHFOX_SURFACE_LAYERS)],
     ['ASHFOX_SURFACE_CLASS_COUNT', String(ASHFOX_SURFACE_CLASS_COUNT)],

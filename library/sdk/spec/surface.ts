@@ -76,3 +76,8 @@ export const SURFACE_TUNING = Object.freeze({
   dustFalloff: 1,
   detailScaleM: 0.08,
 } satisfies SurfaceTuningSpec);
+
+/** Relief is expressed in metres on a one-metre voxel face. */
+export function validPomDepth(depth: unknown): depth is number {
+  return typeof depth === 'number' && depth > 0 && depth <= 0.05;
+}

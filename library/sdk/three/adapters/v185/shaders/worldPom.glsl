@@ -48,7 +48,7 @@ if (ashfoxAbsN.y >= ashfoxAbsN.x && ashfoxAbsN.y >= ashfoxAbsN.z) {
 vec3 ashfoxCamVec = cameraPosition - ashfoxArrWp.xyz;
 vAshfoxCamDist = length(ashfoxCamVec);
 vec3 ashfoxCamDir = ashfoxCamVec / max(vAshfoxCamDist, 0.0001);
-vAshfoxTView = vec3(dot(ashfoxCamDir, ashfoxVoxelT), dot(ashfoxCamDir, ashfoxVoxelB), max(abs(dot(ashfoxCamDir, ashfoxWorldN)), 0.25));
+vAshfoxTView = vec3(dot(ashfoxCamDir, ashfoxVoxelT), dot(ashfoxCamDir, ashfoxVoxelB), dot(ashfoxCamDir, ashfoxWorldN));
 vAshfoxViewT = normalize((viewMatrix * vec4(ashfoxVoxelT, 0.0)).xyz);
 vAshfoxViewB = normalize((viewMatrix * vec4(ashfoxVoxelB, 0.0)).xyz);
 
@@ -59,7 +59,8 @@ uniform highp sampler2DArray uAshfoxTerrainNormArr;
 uniform float uAshfoxHasOrmhArr;
 uniform float uAshfoxHasNormArr;
 uniform float uAshfoxPomEnable;
-uniform float uAshfoxPomScale;
+uniform vec4 uAshfoxPomDepth[ASHFOX_SURFACE_LAYER_CAPACITY / 4];
+uniform float uAshfoxSunElevation;
 uniform float uAshfoxPomFadeStart;
 uniform float uAshfoxPomFadeEnd;
 uniform int uAshfoxEmissiveCount;
@@ -83,27 +84,70 @@ float ashfoxTerrainHeight(vec2 uv, float layer, vec2 gradX, vec2 gradY, bool var
     : textureLod(uAshfoxTerrainOrmhArr, vec3(uv, layer), 0.0).a);
 }
 
-vec2 ashfoxTerrainPomUv(vec2 baseUv, vec2 gradX, vec2 gradY, vec3 tView, float layer, float pomScale, bool varied) {
-  float numLayers = mix(2.0, 3.0, 1.0 - clamp(abs(tView.z), 0.0, 1.0));
-  float layerDepth = 1.0 / numLayers;
-  float curLayer = 0.0;
-  vec2 deltaUv = ((tView.xy / tView.z) * pomScale) / numLayers;
-  vec2 curUv = baseUv;
-  float curH = ashfoxTerrainHeight(curUv, layer, gradX, gradY, varied);
-  for (int i = 0; i < 3; i++) {
-    if (float(i) >= numLayers || curLayer >= curH) break;
-    curUv -= deltaUv;
-    curLayer += layerDepth;
-    curH = ashfoxTerrainHeight(curUv, layer, gradX, gradY, varied);
-  }
-  vec2 prevUv = curUv + deltaUv;
-  float afterH = curH - curLayer;
-  float beforeH = ashfoxTerrainHeight(prevUv, layer, gradX, gradY, varied) - (curLayer - layerDepth);
-  float denom = beforeH - afterH;
-  float weight = clamp(-afterH / max(denom, 0.0001), 0.0, 1.0);
-  vec2 finalUv = mix(curUv, prevUv, weight);
-  return baseUv + clamp(finalUv - baseUv, vec2(-0.02), vec2(0.02));
+#if ASHFOX_POM_STEPS > 0
+vec4 ashfoxTileBounds(vec2 uv) {
+  vec2 lo = floor(uv);
+  return vec4(lo, lo + 1.0 - 0.0001);
 }
+
+// xy is the hit UV, z the depth below the top of the layer.
+vec3 ashfoxTerrainPomUv(vec2 baseUv, vec2 gradX, vec2 gradY, vec3 tView, float layer, float depth, bool varied) {
+  vec4 bounds = ashfoxTileBounds(baseUv);
+  vec2 travel = -tView.xy * (depth / tView.z);
+  vec2 local = baseUv - bounds.xy;
+  vec4 localBounds = ashfoxTileBounds(vec2(0.0));
+  vec2 size = vec2(textureSize(uAshfoxTerrainOrmhArr, 0).xy);
+  float stride = 1.0 / float(ASHFOX_POM_STEPS);
+  vec2 advance = travel * stride;
+  float hi = 1.0;
+  float above = 1.0;
+  float below = 0.0;
+  for (int i = 1; i <= ASHFOX_POM_STEPS; ++i) {
+    vec2 uv = ashfoxPomClamp(local, advance * float(i), depth, localBounds);
+    float h = texelFetch(uAshfoxTerrainOrmhArr, ivec3(ivec2(uv * size), int(layer)), 0).a;
+    hi = float(i) * stride;
+    below = hi + h - 1.0;
+    if (below >= 0.0) break;
+    above = -below;
+  }
+  if (hi == stride) above = max(0.0, stride - below);
+  stride *= 0.5;
+  vec2 midUv = ashfoxPomClamp(baseUv, travel * (hi - stride), depth, bounds);
+  float mid = hi - stride - ashfoxTerrainHeight(midUv, layer, gradX, gradY, varied);
+  if (mid >= 0.0) {
+    hi -= stride;
+    below = mid;
+  } else {
+    above = -mid;
+  }
+  float hit = hi - stride * below / max(above + below, 0.00001);
+  return vec3(ashfoxPomClamp(baseUv, travel * hit, depth, bounds), hit);
+}
+
+#if ASHFOX_POM_SHADOW_STEPS > 0
+float ashfoxPomSun(vec3 hit, vec2 origin, vec3 light, float layer, float depth, float fade) {
+  if (light.z <= 0.0 || uAshfoxSunElevation <= 0.0) return 1.0;
+  if (hit.z <= 0.0) return 1.0;
+  vec4 bounds = ashfoxTileBounds(origin);
+  float obstruction = 0.0;
+  float stride = hit.z / (light.z * float(ASHFOX_POM_SHADOW_STEPS));
+  vec2 size = vec2(textureSize(uAshfoxTerrainOrmhArr, 0).xy);
+  vec2 advance = light.xy * (stride * depth);
+  float rise = hit.z / float(ASHFOX_POM_SHADOW_STEPS);
+  vec2 local = origin - bounds.xy;
+  vec4 localBounds = ashfoxTileBounds(vec2(0.0));
+  for (int i = 1; i <= ASHFOX_POM_SHADOW_STEPS; ++i) {
+    float t = float(i) * stride;
+    vec2 offsetUv = hit.xy - origin + advance * float(i);
+    vec2 uv = ashfoxPomClamp(local, offsetUv, depth, localBounds);
+    float sampled = texelFetch(uAshfoxTerrainOrmhArr, ivec3(ivec2(uv * size), int(layer)), 0).a;
+    float ray = 1.0 - hit.z + float(i) * rise;
+    obstruction = max(obstruction, ashfoxPomShadowStep(sampled, ray, t));
+  }
+  return ashfoxPomTransmission(obstruction, fade, light.z);
+}
+#endif
+#endif
 
 // Use the same untransformed mapping on both sides of an integer world edge.
 float ashfoxBlockBlend(vec3 cellPos, vec3 worldNormal) {
@@ -172,16 +216,32 @@ if (ashfoxVaries) {
   ashfoxStochUv = ashfoxStochasticUv(ashfoxArrBaseUv, ashfoxHash, ashfoxVarMask);
 }
 #endif
-float ashfoxPomFade = 1.0 - smoothstep(uAshfoxPomFadeStart, uAshfoxPomFadeEnd, ashfoxDist);
-bool ashfoxMarch = uAshfoxPomEnable >= 0.5 && uAshfoxHasOrmhArr >= 0.5 && uAshfoxPomScale > 0.0001 && ashfoxPomFade > 0.002;
-float ashfoxPomScale = uAshfoxPomScale * ashfoxPomFade;
-vec2 ashfoxSampleUv = ashfoxMarch
-  ? ashfoxTerrainPomUv(ashfoxStochUv, ashfoxUvGradX, ashfoxUvGradY, ashfoxRotTView, ashfoxArrLayer, ashfoxPomScale, ashfoxVaries)
-  : ashfoxStochUv;
 bool ashfoxBlendEdge = ashfoxVaries && ashfoxBlockWeight < 1.0;
-vec2 ashfoxEdgeUv = ashfoxBlendEdge && ashfoxMarch
-  ? ashfoxTerrainPomUv(ashfoxArrBaseUv, ashfoxUvDx, ashfoxUvDy, vAshfoxTView, ashfoxArrLayer, ashfoxPomScale, true)
-  : ashfoxArrBaseUv;
+vec2 ashfoxSampleUv = ashfoxStochUv;
+vec2 ashfoxEdgeUv = ashfoxArrBaseUv;
+#if ASHFOX_POM_STEPS > 0
+float ashfoxSunTransmission = 1.0;
+float ashfoxPomFade = 1.0 - smoothstep(uAshfoxPomFadeStart, uAshfoxPomFadeEnd, ashfoxDist);
+float ashfoxTileSize = float(textureSize(uAshfoxTerrainBaseArr, 0).x);
+ashfoxPomFade *= ashfoxPomEdgeFade(vAshfoxWorldPos, normalize(vAshfoxWorldNormal), ashfoxTileSize);
+float ashfoxLayerDepth = uAshfoxPomDepth[ashfoxLayerIdx / 4][ashfoxLayerIdx % 4];
+float ashfoxPomScale = ashfoxPomDepth(ashfoxLayerDepth, ashfoxRotTView.z) * ashfoxPomFade;
+if (uAshfoxPomEnable >= 0.5 && ashfoxPomScale > 0.0) {
+  vec3 hit = ashfoxTerrainPomUv(ashfoxStochUv, ashfoxUvGradX, ashfoxUvGradY, ashfoxRotTView, ashfoxArrLayer, ashfoxPomScale, ashfoxVaries);
+  ashfoxSampleUv = hit.xy;
+  #if ASHFOX_POM_SHADOW_STEPS > 0 && NUM_DIR_LIGHTS > 0
+    vec3 sun = directionalLights[0].direction;
+    vec3 tangentSun = vec3(dot(sun, vAshfoxViewT), dot(sun, vAshfoxViewB), dot(sun, normalize(vNormal)));
+    vec3 rotSun = vec3(ashfoxUvTransform * tangentSun.xy, tangentSun.z);
+    ashfoxSunTransmission = ashfoxPomSun(hit, ashfoxStochUv, rotSun, ashfoxArrLayer, ashfoxPomScale, ashfoxPomFade);
+  #endif
+  if (ashfoxBlendEdge) {
+    // Reuse the hit in the unrotated basis instead of marching the edge twice.
+    vec2 edgeOffset = (hit.xy - ashfoxStochUv) * ashfoxUvTransform;
+    ashfoxEdgeUv = ashfoxPomClamp(ashfoxArrBaseUv, edgeOffset, ashfoxPomScale, ashfoxTileBounds(ashfoxArrBaseUv));
+  }
+}
+#endif
 vec4 ashfoxOrmh = ashfoxTerrainOrmh(ashfoxSampleUv, ashfoxArrLayer, ashfoxUvGradX, ashfoxUvGradY, ashfoxVaries);
 if (ashfoxBlendEdge) {
   vec4 edgeOrmh = ashfoxTerrainOrmh(ashfoxEdgeUv, ashfoxArrLayer, ashfoxUvDx, ashfoxUvDy, true);
@@ -288,7 +348,9 @@ if (ashfoxVaries) {
 // @section arr_ao_frag
 #include <aomap_fragment>
 if (uAshfoxHasOrmhArr > 0.5) {
-  reflectedLight.indirectDiffuse *= mix(1.0, ashfoxOrmh.r, 0.55);
+  float ashfoxCrevice = ashfoxPomAo(ashfoxOrmh.r);
+  reflectedLight.indirectDiffuse *= ashfoxCrevice;
+  reflectedLight.indirectSpecular *= ashfoxCrevice;
 }
 
 // @section arr_emissive_frag

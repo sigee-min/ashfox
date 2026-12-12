@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
-import { threeAdapter, type ThreeProgramHook } from './adapter';
+import { validPomDepth } from '../../spec/surface';
+import { MAX_ASHFOX_SURFACE_LAYERS, threeAdapter, type ThreeProgramHook } from './adapter';
 import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../spec/water';
 import {
   ASHFOX_SURFACE_CLASS_UNIFORMS,
@@ -27,6 +28,7 @@ interface AshfoxTerrainArrayBundle {
 }
 
 interface BindWorldPomOptions {
+  readonly sunElevation?: { value: number };
   readonly waterTuning?: WaterTuningSpec;
   readonly quality?: LookQualityTier;
 }
@@ -184,7 +186,8 @@ export function resolveAshfoxTerrainArray(
     !Array.isArray(depths) ||
     depths.length === 0 ||
     depths.length !== meta.layerCount ||
-    !depths.every((d) => Number.isFinite(d) && d > 0)
+    depths.length > MAX_ASHFOX_SURFACE_LAYERS ||
+    !depths.every(validPomDepth)
   )
     throw new Error('Invalid terrain layer relief depths');
   const base = buildAshfoxArrayTex(std.map, meta, true, worldRoot, 'terrain_base');
@@ -211,7 +214,10 @@ export function injectAshfoxTerrainArrayShader(
   bundle: AshfoxTerrainArrayBundle,
   waterTuning: WaterTuningSpec = WORLD_WATER_TUNING,
   quality: LookQualitySpec = LOOK_QUALITY_TIERS.balanced,
+  sunElevation = { value: 1 },
 ): void {
+  const depth = new Float32Array(MAX_ASHFOX_SURFACE_LAYERS);
+  depth.set(bundle.pomDepthM);
   const packedEmissive = packTerrainEmissiveUniforms(bundle.emissiveLayers);
   const surfaceLayers = bundle.surfaceLayers ?? packTerrainSurfaceLayerUniforms();
   Object.assign(shader.uniforms, {
@@ -221,7 +227,8 @@ export function injectAshfoxTerrainArrayShader(
     uAshfoxHasOrmhArr: { value: bundle.ormh ? 1 : 0 },
     uAshfoxHasNormArr: { value: bundle.normal ? 1 : 0 },
     uAshfoxPomEnable: ASHFOX_POM_ENABLE_UNIFORM,
-    uAshfoxPomScale: { value: waterTuning.pomHeightScale },
+    uAshfoxPomDepth: { value: depth },
+    uAshfoxSunElevation: sunElevation,
     uAshfoxPomFadeStart: { value: waterTuning.pomFadeStartM },
     uAshfoxPomFadeEnd: { value: waterTuning.pomFadeEndM },
     uAshfoxTerrainUvScale: { value: bundle.uvScale },
@@ -245,7 +252,7 @@ export function injectAshfoxTerrainArrayShader(
     shader.vertexShader,
     shader.fragmentShader,
     waterTuning,
-    quality,
+    bundle.ormh ? quality : { ...quality, pomSteps: 0, pomShadowSteps: 0 },
   );
   shader.vertexShader = patched.vertexShader;
   shader.fragmentShader = patched.fragmentShader;
@@ -385,13 +392,17 @@ function bindWorldMaterialPom(
   const physical = terrainPhysicalMaterial(std);
   disposeDuplicateAtlasTextures(physical, worldRoot, protectedTexs);
   const ud = physical.userData as Record<string, unknown>;
-  if (ud.__ashfoxTerrainArr === bundle.base && ud.__ashfoxTerrainTier === tier) return physical;
+  const relief =
+    bundle.ormh && qualitySpec.pomSteps
+      ? `|pom:${qualitySpec.pomSteps}:${qualitySpec.pomShadowSteps}`
+      : '';
+  const tag = (tier === 'balanced' ? 'terrainArr' : `terrainArr:${tier}`) + relief;
+  if (ud.__ashfoxTerrainArr === bundle.base && ud.__ashfoxTerrainTier === tag) return physical;
   ud.__ashfoxTerrainArr = bundle.base;
-  ud.__ashfoxTerrainTier = tier;
+  ud.__ashfoxTerrainTier = tag;
   ud.__ashfoxPomBound = true;
-  const tag = tier === 'balanced' ? 'terrainArr' : `terrainArr:${tier}`;
   installPomMaterialHook(physical, tag, (shader) =>
-    injectAshfoxTerrainArrayShader(shader, bundle, waterTuning, qualitySpec),
+    injectAshfoxTerrainArrayShader(shader, bundle, waterTuning, qualitySpec, options?.sunElevation),
   );
   return physical;
 }
