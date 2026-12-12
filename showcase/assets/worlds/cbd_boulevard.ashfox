@@ -8,6 +8,7 @@ world cbd_boulevard {
   import "../structures/cbd/cbd_slab_podium.ashfox" as cbd_slab_podium;
   import "../structures/cbd/cbd_curtain_shaft.ashfox" as cbd_curtain_shaft;
   import "../structures/cbd/cbd_crown.ashfox" as cbd_crown;
+  import "../models/livestock/flock_bird.ashfox" as flock_bird;
   outputs = [glb];
 
   preview boulevard_day_axis {

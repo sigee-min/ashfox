@@ -2,21 +2,16 @@ import {
   WORLD_FAUNA_CLIPS,
   WORLD_VEHICLE_MODELS,
   worldLifeModels,
-} from "../../../../../library/sdk/spec/lifeModels";
-import { WORLD_NPC_ARCHETYPES } from "../../../../../library/sdk/spec/worldManifest";
-import { entryBucketViolation } from "../../project/directory/canonicalLayout";
-import {
-  worldPropAssetOfModel,
-  type WorldPropAsset,
-} from "../../project/world/propIds";
-import {
-  inspectNativeSource,
-  type NativeSourceMetadata,
-} from "../../project/directory/source";
-import type { WorldSourceUnit } from "../../project/world";
-import { failWorldImport } from "../../project/world/parseSpec";
-import type { WorldProduct } from "../world";
-import { resolveImportPath } from "../../project/stdlib/resolve";
+} from '../../../../../library/sdk/spec/lifeModels';
+import { WORLD_NPC_ARCHETYPES } from '../../../../../library/sdk/spec/worldManifest';
+import { entryBucketViolation } from '../../project/directory/canonicalLayout';
+import { worldPropAssetOfModel, type WorldPropAsset } from '../../project/world/propIds';
+import { inspectNativeSource, type NativeSourceMetadata } from '../../project/directory/source';
+import type { WorldSourceUnit } from '../../project/world';
+import { failWorldImport } from '../../project/world/parseSpec';
+import { streetwallSettlementName } from '../world/streetwallStage';
+import type { WorldProduct } from '../world';
+import { resolveImportPath } from '../../project/stdlib/resolve';
 
 const ARCHETYPE_IDS: ReadonlySet<string> = new Set([
   ...WORLD_NPC_ARCHETYPES,
@@ -35,10 +30,10 @@ const bindPropSource = (
   meta: NativeSourceMetadata,
   path: string,
   entryPath: string,
-  span: WorldSourceUnit["entryImports"][number]["span"],
+  span: WorldSourceUnit['entryImports'][number]['span'],
   byProp: Map<WorldPropAsset, string>,
 ): boolean => {
-  if (meta.kind !== "model") return false;
+  if (meta.kind !== 'model') return false;
   let bound = false;
   for (const id of meta.variantIds ?? [meta.id]) {
     const asset = worldPropAssetOfModel(id);
@@ -48,7 +43,7 @@ const bindPropSource = (
       failWorldImport(
         entryPath,
         span,
-        "one model source per catalog prop",
+        'one model source per catalog prop',
         `${asset}: ${existing}, ${path}`,
       );
     }
@@ -71,47 +66,32 @@ export const resolveWorldModelImports = (
   const byArchetype = new Map<string, string>();
   const paths = new Set<string>();
   for (const imp of unit.entryImports) {
-    if (imp.kind !== "model") continue;
+    if (imp.kind !== 'model') continue;
     const path = resolveImportPath(entryPath, imp.path);
-    if (!path || entryBucketViolation(path, "model")) {
-      return failWorldImport(
-        entryPath,
-        imp.span,
-        "model source under assets/models/",
-        imp.path,
-      );
+    if (!path || entryBucketViolation(path, 'model')) {
+      return failWorldImport(entryPath, imp.span, 'model source under assets/models/', imp.path);
     }
     const source = readSource(path);
     if (source === undefined) {
-      return failWorldImport(
-        entryPath,
-        imp.span,
-        "workspace model source",
-        imp.path,
-      );
+      return failWorldImport(entryPath, imp.span, 'workspace model source', imp.path);
     }
     const meta = inspectNativeSource(source, path);
     paths.add(path);
     const prop = bindPropSource(meta, path, entryPath, imp.span, byProp);
-    const ids = meta.kind === "model" ? (meta.variantIds ?? [meta.id]) : [];
+    const ids = meta.kind === 'model' ? (meta.variantIds ?? [meta.id]) : [];
     const life = ids.filter((id) => ARCHETYPE_IDS.has(id));
     if (!prop && !life.length) {
       return failWorldImport(
         entryPath,
         imp.span,
-        "model providing a life model or a catalog prop",
+        'model providing a life model or a catalog prop',
         imp.path,
         [...ARCHETYPE_IDS],
       );
     }
     for (const id of life) {
       if (byArchetype.has(id)) {
-        return failWorldImport(
-          entryPath,
-          imp.span,
-          "one model import per archetype",
-          id,
-        );
+        return failWorldImport(entryPath, imp.span, 'one model import per archetype', id);
       }
       byArchetype.set(id, path);
     }
@@ -127,21 +107,22 @@ export const assertWorldResidentModels = (
   models: WorldModelImports,
 ): void => {
   const life = world.worldState.life;
-  const missing = worldLifeModels(life).filter(
-    (a) => !models.byArchetype.has(a),
-  );
+  if (!life) return;
+  const missing = worldLifeModels(life).filter((a) => !models.byArchetype.has(a));
   if (missing.length === 0) return;
   const settlement =
-    life!.residents.find((r) => r.archetype === missing[0])?.settlement ??
-    life!.animals.find((a) => a.species === missing[0])?.settlement ??
-    (missing[0] === "flock_bird"
-      ? life!.flocks[0]?.settlement
-      : life!.vehicles?.[0]?.settlement);
+    life.residents.find((r) => r.archetype === missing[0])?.settlement ??
+    life.animals.find((a) => a.species === missing[0])?.settlement ??
+    (missing[0] === 'flock_bird'
+      ? life.flocks[0]?.settlement
+      : life.vehicles?.find((v) => WORLD_VEHICLE_MODELS[v.kind] === missing[0])?.settlement);
   failWorldImport(
     entryPath,
     unit.settlements.find((s) => s.name === settlement)?.span ??
-      unit.settlements[0]!.span,
+      unit.boulevards.find((b) => streetwallSettlementName(b.name) === settlement)?.streetwall
+        ?.span ??
+      unit.look.span,
     `model imports providing life models for world "${unit.id}"`,
-    `missing ${missing.join(", ")}`,
+    `missing ${missing.join(', ')}`,
   );
 };

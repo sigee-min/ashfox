@@ -15,8 +15,12 @@ import {
 const SHOWCASE_PROP_TARGETS = { models: WORLD_PROP_IDS };
 
 /** Source closure for fixtures that compile catalog models through native workspace inputs. */
-export const loadShowcasePropWorkspace = () => {
-  const { cfg, files } = loadSlicedShowcaseWorkspace(SHOWCASE_PROP_TARGETS);
+export const loadShowcasePropWorkspace = (extra: readonly string[] = []) => {
+  return loadShowcaseModelWorkspace([...WORLD_PROP_IDS, ...extra]);
+};
+
+export const loadShowcaseModelWorkspace = (models: readonly string[]) => {
+  const { cfg, files } = loadSlicedShowcaseWorkspace({ models });
   const { packages } = readDirectoryWorkspace(cfg);
   const entries = packages.flatMap((pkg) =>
     pkg.manifest.entries.map(({ name, path }) => ({ name, path: joinPackagePath(pkg.root, path) })),

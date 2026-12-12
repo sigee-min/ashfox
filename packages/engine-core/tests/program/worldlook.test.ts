@@ -359,6 +359,10 @@ structure hall {
 }`,
   });
   for (const assetPath of [
+    'assets/models/livestock/flock_bird.ashfox',
+    'assets/models/props/parked_sedan.ashfox',
+    'assets/models/props/parked_van.ashfox',
+    'assets/models/props/urban_taxi.ashfox',
     'assets/structures/trees/urban_street_tree.ashfox',
     virtualLibraryLogicalPath('std/structure/tree/palette'),
   ]) {
@@ -374,6 +378,10 @@ structure hall {
       `  import "../module/mylook.ashfox" as mylook;
   import "../structures/hall.ashfox" as hall;
   import "../structures/trees/urban_street_tree.ashfox" as urban_street_tree;
+  import "../models/livestock/flock_bird.ashfox" as flock_bird;
+  import "../models/props/parked_sedan.ashfox" as parked_sedan;
+  import "../models/props/parked_van.ashfox" as parked_van;
+  import "../models/props/urban_taxi.ashfox" as urban_taxi;
   look { preset = mylook.Dusk; fog_color = #123456; fog_density = 0.0007; }
   settlement metro {
     at = (0, 0); radius = 14; palette = concrete_glass; dressing = low;

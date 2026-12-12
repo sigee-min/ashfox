@@ -106,6 +106,8 @@ const placeLot = (
   };
 };
 
+export const streetwallSettlementName = (name: string): string => `${name}_streetwall`;
+
 const compileStreetwall = (
   spec: WorldBoulevardSpec & { readonly streetwall: WorldStreetwallSpec },
   section: BoulevardSection,
@@ -115,7 +117,7 @@ const compileStreetwall = (
   assertAxisAligned(section, wall, ctx.file);
   const modules = resolveModules(wall, ctx.structures, ctx.file);
   const plan = planStreetwall(section, wall, modules, ctx.seed);
-  const settlement = `${spec.name}_streetwall`;
+  const settlement = streetwallSettlementName(spec.name);
   const lotCtx = { section, spec: wall, settlement, file: ctx.file };
   const placements = plan.lots.map((lot) => placeLot(lotCtx, lot, ctx.structures));
   for (const p of placements) sealLotPad(ctx.env, p);

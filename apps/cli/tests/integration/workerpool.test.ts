@@ -37,8 +37,9 @@ parentPort.on('message', ({ id, payload }) => {
     return;
   }
   if (payload.kind === 'fail') {
+    const diagnostic = { code: 'build.fixture', file: '.ashfoxworkspace', message: payload.message };
     setTimeout(
-      () => send({ id, ok: false, code: 'build.fixture', message: payload.message, exitCode: 1 }),
+      () => send({ id, ok: false, ...diagnostic, exitCode: 1, diagnostics: [diagnostic] }),
       payload.delayMs ?? 0,
     );
     return;
@@ -240,6 +241,10 @@ const testTaskFailureSettlesSibling = async (workerPath: string): Promise<void> 
     const batchB = runBatch(pool, HANG_PAIR, ctrlB.signal);
     const [resA, resB] = await settleAll([batchA, batchB], 'task failure sibling settlement');
     assertRejectedFailure(resA!, 'build.fixture', 'fixture failure');
+    assert.equal(resA?.status, 'rejected');
+    assert.deepEqual(resA.reason.diagnostics, [
+      { code: 'build.fixture', file: '.ashfoxworkspace', message: 'fixture failure' },
+    ]);
     assertRejectedFailure(resB!, 'build.fixture', 'fixture failure');
     assertAbortListeners(0, ctrlA, ctrlB);
   });
