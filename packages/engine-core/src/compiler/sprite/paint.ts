@@ -23,12 +23,7 @@ import {
   type RasterizedSdf,
   type SdfScratchBuffers,
 } from './shapes';
-import {
-  createLayerEvidence,
-  createTelemetryDraft,
-  finishTelemetry,
-  recordClipOverflow,
-} from './track';
+import { createLayerEvidence, createTelemetryDraft, finishTelemetry } from './track';
 
 interface GeometryState {
   readonly width: number;
@@ -76,21 +71,6 @@ const resolveClipField = (geo: GeometryState, clipTo: string | undefined): Float
 const shouldRetainLayerSdf = (geo: GeometryState, layerId: string, idx: number): boolean =>
   (geo.lastClipConsumer.get(layerId) ?? -1) > idx;
 
-const recordClipTelemetry = (
-  canvases: readonly Canvas[],
-  hasClipTo: boolean,
-  region?: RasterizedSdf,
-  clipField?: Float32Array | null,
-  inset = 0,
-): void => {
-  if (!hasClipTo && !clipField) return;
-  for (const canvas of canvases) {
-    if (!canvas.telemetry) continue;
-    if (hasClipTo) canvas.telemetry.clipLayerCount += 1;
-    if (clipField && region) recordClipOverflow(canvas.telemetry, region, clipField, inset);
-  }
-};
-
 const applyFillOrPattern = (
   geo: GeometryState,
   canvases: readonly Canvas[],
@@ -114,7 +94,6 @@ const applyFillOrPattern = (
   );
   if (retainSdf) geo.layerSdfs.set(layer.id, region.sdf);
   const grain = isPattern ? DISABLED_GRAIN : layer.grain;
-  recordClipTelemetry(canvases, Boolean(clipTo));
   paintSdfRegion(
     canvases,
     region,
@@ -239,7 +218,6 @@ const applyShapeOrPartLayer = (
     layer.op === 'part'
       ? { at: layer.at, scale: layer.scale ?? 1, size: geo.masks.get(layer.mask)! }
       : undefined;
-  recordClipTelemetry(canvases, Boolean(clipTo), region, clipField, inset);
   paintSdfRegion(
     canvases,
     region,
@@ -337,7 +315,8 @@ export const paintSpriteStages = (doc: SpriteDocument, ramps: ReadonlyMap<string
   const [width, height] = doc.item.canvas;
   const trackBaseTones = doc.item.layers.some((layer) => layer.op === 'pattern');
   const { lastClipConsumer, fullSdfClipTargets } = buildClipPlan(doc.item.layers);
-  const scratch = createSdfScratchBuffers(width, height);
+  const finalCanvas = createStageCanvas(width, height, 'final', ramps, true, false);
+  const scratch = createSdfScratchBuffers(width, height, finalCanvas.telemetry);
   const geo: GeometryState = {
     width,
     height,
@@ -349,7 +328,6 @@ export const paintSpriteStages = (doc: SpriteDocument, ramps: ReadonlyMap<string
     scratch,
     scratchWithoutGradients: { ...scratch, needsGradient: false },
   };
-  const finalCanvas = createStageCanvas(width, height, 'final', ramps, true, false);
   const silhouetteCanvas = createStageCanvas(
     width,
     height,

@@ -1,6 +1,5 @@
 import type { SpriteDocument, SpriteLayer } from '../../project/sprite/contract';
 import type { SpriteAuthoringTelemetry, SpritePixelEvidence } from './contract';
-import type { RasterizedSdf } from './shapes';
 
 /** Mutable telemetry counters. Only the final stage owns a draft; raster-only stages hold null. */
 export interface TelemetryDraft {
@@ -56,22 +55,25 @@ export const recordShadedPixel = (
   draft.materialsUsed.add(material);
 };
 
-/** Counts covered pixels of a clipped layer that escape the inset clip field. */
-export const recordClipOverflow = (
-  draft: TelemetryDraft,
-  region: RasterizedSdf,
-  clipField: Float32Array,
+export const SDF_EDGE_BAND = 1.5;
+
+/**
+ * Count each resolved clip_to once, even when it leaves no coverage. Overflow
+ * counts layer-pixel pairs with more than 5% post-clip coverage outside the
+ * inset field's antialiasing band, before shading, opacity or erasure.
+ */
+export const beginClipLayer = (
+  draft: TelemetryDraft | null,
+  field: Float32Array | null,
   inset: number,
-): void => {
-  const [x0, y0, x1, y1] = region.bounds;
-  for (let y = y0; y < y1; y += 1) {
-    for (let x = x0; x < x1; x += 1) {
-      const idx = y * region.width + x;
-      if (region.coverage[idx]! > 0.05 && clipField[idx]! + inset > 1.5) {
-        draft.clipOverflowCount += 1;
-      }
+): ((index: number, coverage: number) => void) | null => {
+  if (!draft || !field) return null;
+  draft.clipLayerCount += 1;
+  return (index, coverage) => {
+    if (coverage > 0.05 && field[index]! + inset > SDF_EDGE_BAND) {
+      draft.clipOverflowCount += 1;
     }
-  }
+  };
 };
 
 /** Freezes the final stage's counters into the published telemetry record. */

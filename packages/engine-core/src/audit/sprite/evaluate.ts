@@ -47,7 +47,8 @@ const evaluateStructureGates = (
   const crushOk = s.darkCrushRate <= 0.14;
   const edgeOk =
     isTile || (s.strayPixelCount === 0 && s.edgeSpikeCount <= (profile === 'decal' ? 6 : 2));
-  const clipOk = sprite.telemetry.clipOverflowCount === 0;
+  const { clipLayerCount, clipOverflowCount } = sprite.telemetry;
+  const clipOk = clipOverflowCount === 0;
   return [
     spriteGate(
       'non_empty_canvas',
@@ -77,8 +78,8 @@ const evaluateStructureGates = (
       'clip_containment',
       clipOk,
       clipOk
-        ? `Clipped layers contained (${sprite.telemetry.clipLayerCount} clipped, 0 overflow).`
-        : `${sprite.telemetry.clipOverflowCount} pixels overflowed clip_to bounds.`,
+        ? `Clipped layers contained (${clipLayerCount} clipped, 0 overflow).`
+        : `${clipOverflowCount} layer pixels overflowed clip_to bounds across ${clipLayerCount} clipped layers.`,
       'Ensure clip_to references an earlier bounding layer.',
     ),
   ];

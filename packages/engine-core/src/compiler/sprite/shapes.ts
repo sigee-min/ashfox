@@ -1,6 +1,7 @@
 import { clamp01, smoothstep01 } from '@ashfox/internal-contracts';
 import { MAX_PART_SCALE } from '../../project/sprite/contract';
 import { withClipField, type SdfSample } from './sdf';
+import { beginClipLayer, SDF_EDGE_BAND, type TelemetryDraft } from './track';
 
 export interface RasterizedSdf {
   readonly width: number;
@@ -44,16 +45,22 @@ export interface SdfScratchBuffers {
   readonly width: number;
   readonly height: number;
   readonly needsGradient: boolean;
+  readonly telemetry: TelemetryDraft | null;
   readonly [SCRATCH_STATE]: SdfScratchState;
 }
 
 /** Allocates reusable full-canvas SDF scratch buffers shared across layers of one compile. */
-export const createSdfScratchBuffers = (width: number, height: number): SdfScratchBuffers => {
+export const createSdfScratchBuffers = (
+  width: number,
+  height: number,
+  telemetry: TelemetryDraft | null = null,
+): SdfScratchBuffers => {
   const total = width * height;
   return {
     width,
     height,
     needsGradient: true,
+    telemetry,
     [SCRATCH_STATE]: {
       sdf: new Float32Array(total).fill(1e4),
       coverage: new Float32Array(total),
@@ -122,8 +129,8 @@ const rasterizeSdfCell = (
   const cy = y + 0.5;
   const center = sample(cx, cy);
   bufs.sdf[idx] = center.dist;
-  if (center.dist > 1.5) return false;
-  const cov = center.dist < -1.5 ? 1 : supersample4x4(sample, x, y);
+  if (center.dist > SDF_EDGE_BAND) return false;
+  const cov = center.dist < -SDF_EDGE_BAND ? 1 : supersample4x4(sample, x, y);
   const feathered =
     feather > 0 && cov > 0 ? cov * smoothstep01(clamp01(-center.dist / feather)) : cov;
   if (feathered <= 1e-3) return false;
@@ -310,12 +317,15 @@ export const rasterizeSdfLayer = (
 ): RasterizedSdf => {
   const clampedBounds = clampBounds(paintBounds, width, height);
   const bufs = acquireSdfBuffers(width, height, clampedBounds, trackSpine, scratch, retainSdf);
+  const recordCoverage = beginClipLayer(scratch?.telemetry ?? null, clipField, inset);
   const sample = withClipField(evalSdf, width, height, clipField, inset);
   const [x0, y0, x1, y1] = clampedBounds;
   const box = [width, height, 0, 0];
   for (let y = y0; y < y1; y += 1) {
     for (let x = x0; x < x1; x += 1) {
       if (rasterizeSdfCell(sample, width, x, y, feather, bufs, gradientScale)) {
+        const index = y * width + x;
+        recordCoverage?.(index, bufs.coverage[index]!);
         recordActiveCoord(box, x, y);
       }
     }
@@ -353,10 +363,12 @@ export const rasterizeFullCanvasSdf = (
   state.gradDirty = EMPTY_BOUNDS;
   state.coverageDirty = bounds;
   if (clipField) {
+    const recordCoverage = beginClipLayer(scratch.telemetry, clipField, inset);
     for (let i = 0; i < total; i += 1) {
       const cd = clipField[i]! + inset;
       sdf[i] = cd;
       state.coverage[i] = Math.max(0, Math.min(1, 0.5 - cd * FULL_CANVAS_COVERAGE_SLOPE));
+      recordCoverage?.(i, state.coverage[i]!);
     }
   } else {
     state.coverage.fill(1);
