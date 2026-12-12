@@ -19,7 +19,7 @@ interface FacadeEvalContext {
   readonly ownerPath: string;
   readonly room: StructureRoomMeta;
   readonly wall: CardinalFacing;
-  readonly existingOpenings: readonly StructureOpeningMeta[];
+  readonly wallOpenings: StructureOpeningMeta[];
   readonly put: (x: number, y: number, z: number, state: string, assetAlias: string | null) => void;
   readonly carve: (x: number, y: number, z: number) => void;
   readonly resolve: (
@@ -127,8 +127,7 @@ const checkOpeningBounds = (
     ...(spec.hinge ? { hinge: spec.hinge } : {}),
     ...(spec.stainedGlassColor ? { stainedGlassColor: spec.stainedGlassColor } : {}),
   };
-  for (const prev of ctx.existingOpenings) {
-    if (prev.room !== meta.room || prev.wall !== meta.wall) continue;
+  for (const prev of ctx.wallOpenings) {
     const hit =
       meta.from[0] <= prev.to[0] &&
       meta.to[0] >= prev.from[0] &&
@@ -313,24 +312,18 @@ const emitSingleOpening = (
 export const applyFacadeTarget = (
   ctx: FacadeEvalContext,
   openings: readonly FacadeOpeningSpec[],
-): readonly StructureOpeningMeta[] => {
+): void => {
   const frame = buildWallFrame(ctx.room, ctx.wall);
-  const created: StructureOpeningMeta[] = [];
   for (const spec of openings) {
     const y0 = frame.minY + (spec.yOffset ?? (spec.kind === 'window' ? 1 : 0));
     for (const u0 of resolveUOffsets(ctx, frame, spec)) {
-      const meta = checkOpeningBounds(
-        { ...ctx, existingOpenings: [...ctx.existingOpenings, ...created] },
-        frame,
-        u0,
-        y0,
-        spec,
-      );
+      const meta = checkOpeningBounds(ctx, frame, u0, y0, spec);
       const bayGlazingFootprint = emitSingleOpening(ctx, frame, u0, y0, spec);
-      created.push(bayGlazingFootprint.length > 0 ? { ...meta, bayGlazingFootprint } : meta);
+      ctx.wallOpenings.push(
+        bayGlazingFootprint.length > 0 ? { ...meta, bayGlazingFootprint } : meta,
+      );
     }
   }
-  return created;
 };
 
 interface RoomShellSpec {
