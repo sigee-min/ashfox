@@ -73,6 +73,36 @@ world thornhold_basin {
     width = 960;
     height = 600;
   }
+  preview plaza_night_rain {
+    camera = perspective;
+    stage = night;
+    weather = rain; wetness = 0.9; rain = 0.7; quality = high;
+    position = (-34, 42.3, -25.5);
+    target = (0, 41.6, -28);
+    camera { fov = 64; }
+    width = 960;
+    height = 600;
+  }
+  preview tavern_interior_dry {
+    camera = perspective;
+    stage = night;
+    wetness = 0;
+    position = (18.2, 42.65, -24.3);
+    target = (23.9, 41.65, -35);
+    camera { fov = 72; }
+    width = 640;
+    height = 400;
+  }
+  preview tavern_interior_rain {
+    camera = perspective;
+    stage = night;
+    weather = rain; wetness = 1.0; rain = 0.8; quality = high;
+    position = (18.2, 42.65, -24.3);
+    target = (23.9, 41.65, -35);
+    camera { fov = 72; }
+    width = 640;
+    height = 400;
+  }
   preview overview { camera = top; width = 512; height = 512; }
 
   terrain {

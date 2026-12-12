@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { opticsGroups } from './support/captureOptics';
 import { spawn } from 'node:child_process';
 import { decodePngBytesRgba } from '@ashfox/engine-core';
 import { encodeTransportJson } from '@ashfox/internal-contracts';
@@ -418,6 +419,7 @@ const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
   metro: testMetroCrossingCliCaptures,
   'metro-night': testMetroNightCaptures,
   'metro-npc-closeup': testMetroNpc,
+  ...opticsGroups,
 };
 
 const selectCaptureGroups = (): readonly string[] => {
