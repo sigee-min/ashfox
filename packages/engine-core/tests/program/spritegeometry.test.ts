@@ -348,7 +348,7 @@ const PRE_REFACTOR = {
   silhouette: 'sha256:ef0e5effcba8f3984f33e5674eec9d9c0ebee5c59aa347dad02c920f95b20b5e',
   shade: 'sha256:5f430d01c165de7c6993cd08c81902f111ebac7e5ad672703f990649bf34da23',
   grain: 'sha256:50cdd72104152d991dd25a5f745d3fcc9639eab2d548e5fcdbecd885e773821d',
-  evidence: 'sha256:454393ae565b28de29d40a24ea5d582dc64a2d258c5b276f640b3f29a2397345',
+  evidence: 'sha256:283c46fcea26d1838b5248cd069e8258a7140a8479f02a13a1da0297cdd1df19',
   telemetry: {
     width: 64,
     height: 64,

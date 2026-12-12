@@ -313,4 +313,51 @@ assert.deepEqual(secondProd.evidence, mixedProd.evidence);
 assert.equal(secondProd.receipt.productHash, mixedProd.receipt.productHash);
 assert.equal(secondProd.receipt.pngHash, mixedProd.receipt.pngHash);
 
+// 6. An inner rim changes ownership but preserves the shade used by later patterns.
+const paintRim = (layers: string) => {
+  const file = 'rim.ashfox';
+  const source = `ashfox 1
+sprite rim {
+  export material stone { ramp { mode = auto; base = #343638; preset = stone; } }
+  profile = item;
+  canvas = (64px, 64px);
+  rect body {
+    x = 8px; y = 8px; width = 48px; height = 48px;
+    material = stone;
+    shade { form = round; light = left; contrast = 2; }
+  }
+  ${layers}
+}`;
+  const doc = readSpriteDocument(readRawSprite(source, file), file);
+  return paintSpriteStages(doc, buildMaterialRamps(doc.materials));
+};
+
+const rim = 'outline edge { mode = dark; strength = 1; inner_rim = true; }';
+const bare = paintRim('');
+const highlighted = paintRim(rim);
+const painted = paintRim(`${rim}
+  pattern coat { material = stone; pattern solid {} clip_to = body; }
+  pattern finish { material = stone; pattern solid {} clip_to = body; }`);
+const finalPixels = painted.final.raster.rgba.copy();
+const grainPixels = painted.stages.grain.rgba.copy();
+for (const x of [12, 32, 51]) {
+  const idx = 8 * 64 + x;
+  const tone = bare.final.evidence[idx]?.baseTone;
+  assert.ok(tone != null && (x === 12 ? tone > 2 : tone < 2), `x=${x} tone=${tone}`);
+  assert.equal(highlighted.final.evidence[idx]?.layer, 'edge');
+  assert.equal(highlighted.final.evidence[idx]?.baseTone, tone);
+  if (x === 51) {
+    assert.equal(tone, 0);
+    assert.equal(painted.final.evidence[idx]?.layer, 'edge');
+    continue;
+  }
+  assert.ok(tone > 0);
+  assert.equal(painted.final.evidence[idx]?.layer, 'finish');
+  assert.equal(painted.final.evidence[idx]?.baseTone, tone);
+  assert.deepEqual(
+    finalPixels.slice(idx * 4, idx * 4 + 4),
+    grainPixels.slice(idx * 4, idx * 4 + 4),
+  );
+}
+
 console.log('sprite evidence finalization ok | zero-copy in-place freeze verified');

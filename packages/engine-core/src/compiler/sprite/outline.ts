@@ -254,7 +254,10 @@ const applySmoothInnerRim = (
   for (const cell of rimBuf) {
     if (canvas.telemetry) canvas.telemetry.hasRimHighlight = true;
     blendPixelOver(rgba, cell.idx, cell.r, cell.g, cell.b, cell.a);
-    if (canvas.evidence) canvas.evidence[cell.idx] = owner;
+    if (canvas.evidence && owner) {
+      const baseTone = canvas.evidence[cell.idx]?.baseTone ?? null;
+      canvas.evidence[cell.idx] = { ...owner, baseTone };
+    }
   }
 };
 
