@@ -38,6 +38,9 @@ export interface LookQualitySpec {
   readonly cloudLayers: 1 | 2 | 3;
   /** GTAO render scale; 0 = off (baked AO only). */
   readonly gtaoScale: 0 | 0.5 | 0.25;
+  readonly volumetricScale: 0 | 0.25 | 0.5;
+  readonly volumetricSteps: 0 | 12 | 24;
+  readonly haloLightsMax: 0 | 8 | 12 | 16;
   readonly bloomMips: number;
   readonly msaaSamples: 0 | 2 | 4;
   readonly postBudgetMiB: number;
@@ -75,6 +78,9 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       pomSteps: 16,
       cloudLayers: 3,
       gtaoScale: 0.5,
+      volumetricScale: 0.5,
+      volumetricSteps: 24,
+      haloLightsMax: 16,
       bloomMips: 5,
       msaaSamples: 4,
       postBudgetMiB: 256,
@@ -104,6 +110,9 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       pomSteps: 8,
       cloudLayers: 2,
       gtaoScale: 0.5,
+      volumetricScale: 0.5,
+      volumetricSteps: 24,
+      haloLightsMax: 12,
       bloomMips: 3,
       msaaSamples: 4,
       postBudgetMiB: 160,
@@ -133,6 +142,9 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       pomSteps: 4,
       cloudLayers: 2,
       gtaoScale: 0.25,
+      volumetricScale: 0.25,
+      volumetricSteps: 12,
+      haloLightsMax: 8,
       bloomMips: 3,
       msaaSamples: 2,
       postBudgetMiB: 96,
@@ -162,6 +174,9 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       pomSteps: 0,
       cloudLayers: 1,
       gtaoScale: 0,
+      volumetricScale: 0,
+      volumetricSteps: 0,
+      haloLightsMax: 0,
       bloomMips: 2,
       msaaSamples: 0,
       postBudgetMiB: 48,

@@ -158,6 +158,7 @@
         "boilApronMeters",
         "planarClipBiasM"
       ],
+      "volumetric": ["anisotropy", "extinctionScale", "jitterSequenceLength", "haloRadiusMaxM"],
       "look": [
         "csmCascades",
         "csmMapSize",
@@ -166,6 +167,9 @@
         "pomSteps",
         "cloudLayers",
         "gtaoScale",
+        "volumetricScale",
+        "volumetricSteps",
+        "haloLightsMax",
         "bloomMips",
         "msaaSamples",
         "postBudgetMiB",
@@ -329,6 +333,7 @@
         "boilApronMeters",
         "pomFadeStartM"
       ],
+      "volumetric": ["anisotropy", "extinctionScale", "jitterSequenceLength", "haloRadiusMaxM"],
       "look": [
         "csmCascades",
         "csmMapSize",
@@ -337,6 +342,9 @@
         "pomSteps",
         "cloudLayers",
         "gtaoScale",
+        "volumetricScale",
+        "volumetricSteps",
+        "haloLightsMax",
         "bloomMips",
         "msaaSamples",
         "postBudgetMiB",

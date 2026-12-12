@@ -16,6 +16,7 @@ import {
 import { createLodController } from '../../../render-core/src/lodController';
 import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
 import { mockFramebufferBlit } from '../support/csmrenderer';
+import { assertVolumetricPost } from '../support/worldvolume';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
@@ -55,6 +56,8 @@ const assertTuningAndZeroComposer = (): void => {
   }
   const sdkThree = generateRuntimeSdk('three', [])[0]!.content;
   assert.doesNotMatch(sdkThree, /EffectComposer|GTAOPass|UnrealBloomPass|OutputPass/);
+  assert.doesNotMatch(sdkThree, /createWorldSunShafts/);
+  assert.match(sdkThree, /AshfoxVolumetrics/);
   assert.match(WORLD_GRADE_FRAGMENT_GLSL, /tPostEffects/);
   assert.match(WORLD_GRADE_FRAGMENT_GLSL, /\btexture\(tGradeLut, lutUv\)/);
   assert.doesNotMatch(WORLD_GRADE_FRAGMENT_GLSL, /#include\s*<tonemapping_fragment>/);
@@ -471,6 +474,7 @@ const assertRadiusStreamingAndInstancing = async (): Promise<void> => {
 
 const run = async (): Promise<void> => {
   assertTuningAndZeroComposer();
+  assertVolumetricPost();
   assertDirectFboAndFrustumGate();
   assertCsmTexelSnapAndDeclarativeShadow();
   assertPlanarReflLodBias();

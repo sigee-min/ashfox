@@ -397,7 +397,12 @@ function assertTierMemoryAndDraws(): void {
         planar.renderReflection(renderer, scene, camera, mats, meshes);
         post.setEnabled(true);
         assert.equal(post.render(camera), true);
-        const extraDraws = 2 * spec.bloomMips - 1 + 2 * Number(spec.gtaoScale > 0);
+        // #806 adds one reduced-resolution integration draw on tiers with volumetrics.
+        const extraDraws =
+          2 * spec.bloomMips -
+          1 +
+          2 * Number(spec.gtaoScale > 0) +
+          Number(spec.volumetricScale > 0);
         assert.equal(
           draws() - bakedDraws - shadowDraws,
           8 + extraDraws,

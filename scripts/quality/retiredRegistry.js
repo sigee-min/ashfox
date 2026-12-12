@@ -76,6 +76,7 @@ const RETIRED_FILES = Object.freeze([
   ...['msftLod.js', 'lod.js', 'cache.js', 'sharedTextures.js'].map(
     (name) => `scripts/landing/viewer/${name}`,
   ),
+  'library/sdk/three/core/worldSunShafts.ts',
   'library/std/structure/furnish/lighting.ashfox',
   'library/std/structure/furnish/seating.ashfox',
   'library/std/structure/furnish/storage.ashfox',

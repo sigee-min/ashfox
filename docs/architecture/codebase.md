@@ -324,6 +324,25 @@ and drives it through a private Chrome pipe, with no network endpoint.
 `apps/cli/src/observe` owns closed stdin contracts, isolated source compilation,
 and binary stdout. See [the observation guide](../guides/observe.md).
 
+### Three.js world volumetrics
+
+The merged world post stack integrates sun scattering against CSM depth and
+analytically integrates halos from the visible light pool. The reduced RGBA16F
+target stores radiance and view depth. The existing grade composite uses full-resolution
+depth for a joint bilateral upsample, then adds the radiance after applying GTAO.
+Bloom and its first mip continue to sample the original HDR scene.
+
+The volumetric rows below extend the [#686 tier budgets](https://github.com/sigee-hub/ashfox/issues/686).
+Sizes are the allocations for a 1920 × 1080 canvas after the shared post memory
+cap. Only the integration target and draw are added.
+
+| Tier       | Total post and shadow cap |  HDR scene | Integration target | Volume bytes | Added draws |
+| ---------- | ------------------------: | ---------: | -----------------: | -----------: | ----------: |
+| `ultra`    |                   256 MiB | 1612 × 907 |          806 × 453 |    2,920,944 |           1 |
+| `high`     |                   160 MiB | 1022 × 575 |          511 × 287 |    1,173,256 |           1 |
+| `balanced` |                    96 MiB | 1562 × 878 |          390 × 219 |      683,280 |           1 |
+| `mobile`   |                    48 MiB |  unchanged |                  — |            0 |           0 |
+
 ## Executable repository configuration
 
 The Node asset-build adapter evaluates `.ashfoxworkspace.mjs` in a separate Node
