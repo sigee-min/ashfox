@@ -6,6 +6,7 @@ import type {
 } from '../../../project/structure/contract';
 import { parseBlockState } from '../../../project/structure/state';
 import type { StructureCustomPlacement } from '../contract';
+import { readFacing } from '../gridQuery';
 import type { EvalState } from '../weather/weathering';
 
 export const buildCustomPlacementsFromTags = (
@@ -247,7 +248,5 @@ export const verifyReachableHygiene = (
   }
 };
 
-export const parseFacingOf = (state: string): CardinalFacing => {
-  const f = parseBlockState(state).properties.facing;
-  return f === 'south' || f === 'east' || f === 'west' ? f : 'north';
-};
+export const parseFacingOf = (state: string): CardinalFacing =>
+  readFacing(parseBlockState(state).properties);

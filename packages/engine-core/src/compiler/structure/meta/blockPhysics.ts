@@ -2,7 +2,7 @@ import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { parseBlockState, type ParsedBlockState } from '../../../project/structure/state';
 import type { StructureGrid } from '../contract';
-import { voxelAt } from '../gridQuery';
+import { readFacing, voxelAt } from '../gridQuery';
 import { ironBarsBoxes, shapeBoxSpecs } from '../mesh/shapes';
 import { describeBlockState, type BlockDescriptor } from '../tiles/blocks';
 
@@ -42,8 +42,7 @@ const BOUNDED_SHAPES = new Set<BlockDescriptor['shape']>([
 export const physicsStates = (states: readonly string[]): readonly PhysicsState[] =>
   states.map((s) => {
     const parsed = parseBlockState(s);
-    const f = parsed.properties.facing;
-    return { parsed, facing: f === 'south' || f === 'east' || f === 'west' ? f : 'north' };
+    return { parsed, facing: readFacing(parsed.properties) };
   });
 
 const boundsOf = (boxes: readonly LocalBox16[]): readonly LocalBox16[] => {
