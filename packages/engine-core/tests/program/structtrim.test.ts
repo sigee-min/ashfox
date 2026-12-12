@@ -1,3 +1,4 @@
+import { assertRoofParity, assertSparseRoof } from '../support/rooftrim';
 import assert from 'node:assert/strict';
 import {
   buildStructureBakedMesh,
@@ -146,6 +147,19 @@ structure ${id} {
   }
   ${blockedDoor ? 'box { from = (6b, 1b, 11b); to = (8b, 4b, 12b); block = frame; }' : ''}
 }`;
+
+const roofSource = makeBuildingSource(
+  'azimuth_lodge',
+  'rustic',
+  'gable',
+  'minecraft:white_terracotta',
+  'minecraft:oak_log[axis=y]',
+);
+for (const axis of ['x', 'z'] as const) {
+  const { grid } = compileOne(roofSource.replace('axis = x;', 'axis = ' + axis + ';'));
+  assertRoofParity(grid, axis);
+  if (axis === 'x') assertSparseRoof(grid);
+}
 
 const emittedTrimTileKeys = (product: ReturnType<typeof compileOne>): ReadonlySet<string> => {
   const descriptors = product.grid.states.map(describeBlockState);

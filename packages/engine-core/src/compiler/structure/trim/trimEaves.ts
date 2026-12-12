@@ -4,12 +4,7 @@ import type { CardinalFacing } from '../../../project/structure/contract';
 import { CARDINALS, DIRS6, OPPOSITE, voxelAt } from '../gridQuery';
 import { pushQuad, writeSpecBoxBounds, type MeshCtx, type NonFullScratch } from '../mesh/batch';
 import type { BlockRenderLayer } from '../tiles/blocks';
-import {
-  buildBottomStairMask,
-  buildMaskByPredicate,
-  emitRuns,
-  layerHasMaskMatch,
-} from '../mesh/greedyMask';
+import { orderedRows, type RoofCandidates } from './trimCandidates';
 import { computeFaceShade, SHARED_FACE_SHADE } from '../mesh/lighting';
 import { writeSpecBoxUv } from '../mesh/faceTexture';
 import type { LocalBoxSpec } from '../mesh/subvoxelBox';
@@ -17,7 +12,6 @@ import {
   OUTWARD,
   PERP_DIRS,
   chimneyCapSpecs,
-  isChimneyBrickTile,
   isSolidOpaqueAt,
   isTrueAirAt,
   writeOutwardBoxSpec,
@@ -315,21 +309,6 @@ export const scanTrimDirRows = (
   return count;
 };
 
-const isBottomEaveStair = (
-  t: TrimCtx,
-  x: number,
-  y: number,
-  z: number,
-  eaveDir: CardinalFacing,
-): boolean => {
-  const v = trimVox(t, x, y, z);
-  if (v <= 0 || t.ctx.descriptors[v]!.shape !== 'stair') return false;
-  const cached = t.ctx.parsedStates[v]!;
-  if (cached.parsed.properties.half === 'top' || OPPOSITE[cached.facing] !== eaveDir) return false;
-  const [ox, oz] = OUTWARD[eaveDir];
-  return trimVox(t, x + ox, y, z + oz) <= 0 && trimVox(t, x + ox, y - 1, z + oz) <= 0;
-};
-
 const emitEaveRunDetail = (
   t: TrimCtx,
   dir: CardinalFacing,
@@ -378,33 +357,33 @@ const emitEaveRow = (
   ax: boolean,
   y: number,
   fixed: number,
-  uMax: number,
-  bottomStair: Uint8Array,
+  offsets: readonly number[],
 ): number => {
-  const [w, _h, d] = t.ctx.grid.size;
-  const voxels = t.ctx.grid.voxels;
-  const rowBase = y * w * d + (ax ? fixed * w : fixed);
-  const uStep = ax ? 1 : w;
   const at = (u: number): V3 => [ax ? u : fixed, y, ax ? fixed : u];
-  return emitRuns(
-    0,
-    uMax,
-    (u) =>
-      bottomStair[voxels[rowBase + u * uStep]!] === 1 &&
-      isBottomEaveStair(t, ax ? u : fixed, y, ax ? fixed : u, dir),
-    (u0, u1) => {
-      const mid = at(Math.floor((u0 + u1) / 2));
-      const prof = resolveTrimProfileAt(t.ctx.grid, mid[0], y, mid[2], t.profile);
-      return emitEaveRunDetail(t, dir, at, u0, u1, prof);
-    },
-  );
+  const [ox, oz] = OUTWARD[dir];
+  const exposed = (u: number) => {
+    const [x, , z] = at(u);
+    return trimVox(t, x + ox, y, z + oz) <= 0 && trimVox(t, x + ox, y - 1, z + oz) <= 0;
+  };
+  let count = 0;
+  for (let i = 0; i < offsets.length; i++) {
+    const start = offsets[i]!;
+    if (!exposed(start)) continue;
+    let end = start;
+    while (offsets[i + 1] === end + 1 && exposed(end + 1)) {
+      i++;
+      end++;
+    }
+    const mid = at(Math.floor((start + end) / 2));
+    const prof = resolveTrimProfileAt(t.ctx.grid, mid[0], y, mid[2], t.profile);
+    count += emitEaveRunDetail(t, dir, at, start, end, prof);
+  }
+  return count;
 };
 
 const emitBargeboardCell = (t: TrimCtx, x: number, y: number, z: number): number => {
   const v = trimVox(t, x, y, z);
-  if (v <= 0 || t.ctx.descriptors[v]!.shape !== 'stair') return 0;
   const cached = t.ctx.parsedStates[v]!;
-  if (cached.parsed.properties.half === 'top') return 0;
   const occSkip =
     (trimVox(t, x, y - 1, z) > 0 ? DIR_BIT.down : 0) |
     (trimVox(t, x, y + 1, z) > 0 ? DIR_BIT.up : 0);
@@ -430,27 +409,26 @@ const emitBargeboardCell = (t: TrimCtx, x: number, y: number, z: number): number
   return count;
 };
 
-export const emitRoofEavesAndBargeboards = (t: TrimCtx): number => {
-  const [w, _h, d] = t.ctx.grid.size;
-  const bottomStair = buildBottomStairMask(t.ctx.descriptors, t.ctx.parsedStates);
+export const emitRoofEavesAndBargeboards = (
+  t: TrimCtx,
+  stairs: RoofCandidates['stairs'],
+): number => {
   let count = 0;
-  for (let y = 1; y < t.ctx.maxY; y += 1) {
-    if (!layerHasMaskMatch(t.ctx.grid.voxels, bottomStair, y * w * d, (y + 1) * w * d)) continue;
-    count += scanTrimDirRows(w, d, (dir, ax, v, uMax) =>
-      emitEaveRow(t, dir, ax, y, v, uMax, bottomStair),
-    );
-    for (let z = 0; z < d; z += 1)
-      for (let x = 0; x < w; x += 1)
-        if (bottomStair[t.ctx.grid.voxels[(y * d + z) * w + x]!] === 1)
-          count += emitBargeboardCell(t, x, y, z);
+  for (const [y, layer] of stairs) {
+    for (const dir of CARDINALS) {
+      const rows = layer.rows.get(dir);
+      if (!rows) continue;
+      for (const [v, offsets] of orderedRows(rows))
+        count += emitEaveRow(t, dir, OUTWARD[dir][1] !== 0, y, v, offsets);
+    }
+    for (const [x, , z] of layer.cells) count += emitBargeboardCell(t, x, y, z);
   }
   return count;
 };
 
 const emitChimneyCell = (t: TrimCtx, x: number, y: number, z: number): number => {
   const v = trimVox(t, x, y, z);
-  const desc = v > 0 ? t.ctx.descriptors[v]! : null;
-  if (!desc || desc.shape !== 'full' || !isChimneyBrickTile(desc.top)) return 0;
+  const desc = t.ctx.descriptors[v]!;
   if (trimVox(t, x, y - 1, z) !== v || trimVox(t, x, y - 2, z) !== v) return 0;
   let openSides = 0;
   for (const c of CARDINALS)
@@ -463,17 +441,8 @@ const emitChimneyCell = (t: TrimCtx, x: number, y: number, z: number): number =>
   return emitTrimSpecs(t, [x, y + 1, z], specs, DIR_BIT.down, [x, onSlab ? y + 2 : y + 1, z]);
 };
 
-export const emitChimneyCaps = (t: TrimCtx): number => {
-  const [w, h, d] = t.ctx.grid.size;
-  const chimneyMask = buildMaskByPredicate(
-    t.ctx.descriptors,
-    (desc) => desc.shape === 'full' && isChimneyBrickTile(desc.top),
-  );
+export const emitChimneyCaps = (t: TrimCtx, bricks: RoofCandidates['bricks']): number => {
   let count = 0;
-  for (let y = 3; y < Math.min(t.ctx.maxY - 1, h - 1); y += 1)
-    for (let z = 0; z < d; z += 1)
-      for (let x = 0; x < w; x += 1)
-        if (chimneyMask[t.ctx.grid.voxels[(y * d + z) * w + x]!] === 1)
-          count += emitChimneyCell(t, x, y, z);
+  for (const [x, y, z] of bricks) count += emitChimneyCell(t, x, y, z);
   return count;
 };
