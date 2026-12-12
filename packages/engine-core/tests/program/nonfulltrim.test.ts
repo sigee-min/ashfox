@@ -470,6 +470,27 @@ const testPerRoomTrimProfileCachingAndMultiRoomGeometry = (): void => {
   assert.equal(rebuilt.batches.length, built.bakedMesh.batches.length);
 };
 
+const testAdjacentTrim = (): void => {
+  const source = MULTI_ROOM_SOURCE.replace('(9b, 1b)', '(7b, 1b)')
+    .replaceAll('room a ', 'room quartz ')
+    .replaceAll('facade a.', 'facade quartz.')
+    .replaceAll('room b ', 'room amber ')
+    .replaceAll('facade b.', 'facade amber.');
+  const { grid } = compileOne(source);
+  assert.ok(grid.interiors);
+  const base = resolveStructureTrimProfile(grid, { arch: 'modern' });
+  for (const interiors of [grid.interiors, [...grid.interiors].reverse()]) {
+    const ordered = { ...grid, interiors };
+    const at = (x: number, y: number, z: number) => resolveTrimProfileAt(ordered, x, y, z, base);
+    assert.equal(at(7, 1, 3).mullionTile, 'riveted_iron');
+    assert.equal(at(6, 1, 3).mullionTile, 'polished_andesite');
+    assert.equal(at(6, 1, 0), at(7, 1, 3), 'shared halo uses the lowest room ID');
+    assert.equal(at(5, 1, 0), at(6, 1, 3), 'single halo');
+    assert.equal(at(6, 1, -1), base);
+  }
+};
+
+testAdjacentTrim();
 testShapeRecipeRequirements();
 testPerRoomTrimProfileCachingAndMultiRoomGeometry();
 console.log('ashfox non-full shape trim dispatch tests ok');
