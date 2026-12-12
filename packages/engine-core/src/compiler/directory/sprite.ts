@@ -321,28 +321,39 @@ const resolveFailure = (entry: string, error: unknown) =>
         actual: error instanceof Error ? error.message : String(error),
       };
 
+const createSpriteGraph = (
+  files: ReadonlyMap<string, DirectoryFile>,
+  entry: string,
+  parsed: Map<string, SpriteSourceUnit>,
+  cache?: SpriteLookupCache,
+): SpriteGraph => ({
+  files,
+  entry,
+  parsed,
+  units: new Map(),
+  designsByUnit: new Map(),
+  importTargets: new Map(),
+  declIds: new Map(),
+  visiting: new Set(),
+  usedImports: new Map(),
+  usedDecls: new Set(),
+  cache,
+});
+
+const resolveSpriteGraph = (graph: SpriteGraph): void => {
+  visitUnit(graph, graph.entry);
+  resolveSpriteGraphDesigns(graph);
+};
+
 export const compileDirectorySprite = (
   files: ReadonlyMap<string, DirectoryFile>,
   entry: string,
   parsed: Map<string, SpriteSourceUnit>,
   cache?: SpriteLookupCache,
 ) => {
-  const graph: SpriteGraph = {
-    files,
-    entry,
-    parsed,
-    units: new Map(),
-    designsByUnit: new Map(),
-    importTargets: new Map(),
-    declIds: new Map(),
-    visiting: new Set(),
-    usedImports: new Map(),
-    usedDecls: new Set(),
-    cache,
-  };
+  const graph = createSpriteGraph(files, entry, parsed, cache);
   try {
-    visitUnit(graph, entry);
-    resolveSpriteGraphDesigns(graph);
+    resolveSpriteGraph(graph);
     const result = compileSpriteDocument(documentOf(graph, entry), entry);
     return { result, paths: [...graph.units.keys()].sort() };
   } catch (error) {
@@ -368,21 +379,8 @@ export const compileExportedModuleTile = (
   parsed: Map<string, SpriteSourceUnit> = new Map(),
   cache?: SpriteLookupCache,
 ): CompiledModuleTile => {
-  const graph: SpriteGraph = {
-    files,
-    entry: modulePath,
-    parsed,
-    units: new Map(),
-    designsByUnit: new Map(),
-    importTargets: new Map(),
-    declIds: new Map(),
-    visiting: new Set(),
-    usedImports: new Map(),
-    usedDecls: new Set(),
-    cache,
-  };
-  visitUnit(graph, modulePath);
-  resolveSpriteGraphDesigns(graph);
+  const graph = createSpriteGraph(files, modulePath, parsed, cache);
+  resolveSpriteGraph(graph);
   const unit = graph.units.get(modulePath)!;
   const tileDecl = unit.tiles?.find((t) => t.id === tileId);
   if (!tileDecl) throw new Error(`Missing exported tile "${tileId}" in ${modulePath}`);
