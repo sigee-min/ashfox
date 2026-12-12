@@ -1,3 +1,5 @@
+import { exposedBaseRows } from '../../src/compiler/structure/interior/roomMask';
+import { CARDINALS } from '../../src/compiler/structure/gridQuery';
 import { emitFacadeAccents } from '../../src/compiler/structure/trim/trimAccents';
 import { emitTimberBayFraming } from '../../src/compiler/structure/trim/trimFraming';
 import { publishReadonly } from '../../src/readonlyBuffer';
@@ -534,6 +536,33 @@ for (const n of [4, 8]) {
   assert.ok(boxes.length > 0);
   assert.ok(!boxes.some((b) => b.p[1] === 0 && b.from[2] < 0));
   assert.ok(reads <= n * 3);
+}
+
+const baseProbe = (n: number, offset = 0, hole = false, oct = false) => {
+  const grid = bareGrid([n + offset, 2, n], ['minecraft:stone']);
+  grid.voxels.fill(1);
+  if (hole) grid.voxels[Math.floor((n * n) / 2)] = 0;
+  if (oct) for (const i of [0, n - 1, n * n - n, n * n - 1]) grid.voxels[i] = 0;
+  const room = {
+    ...fixture.rooms[0]!,
+    from: [offset, 0, 0] as const,
+    to: [offset + n - 1, 1, n - 1] as const,
+    shape: oct ? ('octagon' as const) : undefined,
+  };
+  return trimProbe({ ...grid, rooms: [room, { ...room }] });
+};
+for (const [n, hole, oct] of [
+  [5, false, false],
+  [10, false, false],
+  [5, true, false],
+  [5, false, true],
+] as const) {
+  const { t } = baseProbe(n, 0, hole, oct);
+  const { grid } = t.ctx;
+  let visits = 0;
+  for (const dir of CARDINALS)
+    for (const row of exposedBaseRows(grid, grid.rooms[0]!, dir).values()) visits += row.size;
+  assert.equal(visits, n * 4 + (hole ? 4 : 0));
 }
 
 const main = async (): Promise<void> => {

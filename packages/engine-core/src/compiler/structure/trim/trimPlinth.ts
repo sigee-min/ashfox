@@ -1,7 +1,8 @@
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type { StructureRoomMeta } from '../contract';
-import { isInteriorRoomAirCell } from '../interior/roomMask';
+import { exposedBaseRows, isInteriorRoomAirCell } from '../interior/roomMask';
 import { CARDINALS, OPPOSITE } from '../gridQuery';
+import { orderedRows } from './trimCandidates';
 import { emitRuns } from '../mesh/greedyMask';
 import { OUTWARD } from '../mesh/subvoxelTrim';
 import { packVoxelKey } from '../tiles/voxelKey';
@@ -20,7 +21,6 @@ const isPlinthFace = (
 ): boolean =>
   !seen.has(packVoxelKey(x, y, z) * 4 + dirIdx) &&
   trimSolid(t, x, y, z) &&
-  trimVox(t, x + ox, y, z + oz) <= 0 &&
   !isInteriorRoomAirCell(t.ctx.grid, x + ox, y, z + oz);
 
 const cornerWrapExt = (
@@ -100,8 +100,7 @@ const emitPlinthDirRow = (
   dirIdx: number,
   y: number,
   v: number,
-  uMin: number,
-  uMax: number,
+  offsets: readonly number[],
   seen: Set<number>,
   prof: TrimProfile,
 ): number => {
@@ -109,25 +108,32 @@ const emitPlinthDirRow = (
   const [ox, oz] = OUTWARD[dir];
   const at = (u: number): V3 => [ax ? u : v, y, ax ? v : u];
   return emitRuns(
-    uMin,
-    uMax + 1,
-    (u) => isPlinthFace(t, at(u)[0], y, at(u)[2], dirIdx, ox, oz, seen),
-    (u0, u1) => {
-      for (let u = u0; u <= u1; u += 1) {
-        const c = at(u);
-        seen.add(packVoxelKey(c[0], y, c[2]) * 4 + dirIdx);
+    0,
+    offsets.length,
+    (i) => isPlinthFace(t, at(offsets[i]!)[0], y, at(offsets[i]!)[2], dirIdx, ox, oz, seen),
+    (start, end) => {
+      let count = 0;
+      for (let i = start; i <= end; i++) {
+        const u0 = offsets[i]!;
+        while (i < end && offsets[i + 1] === offsets[i]! + 1) i++;
+        const u1 = offsets[i]!;
+        for (let u = u0; u <= u1; u += 1) {
+          const c = at(u);
+          seen.add(packVoxelKey(c[0], y, c[2]) * 4 + dirIdx);
+        }
+        const p0 = at(u0);
+        const p1 = at(u1);
+        const mid = at(Math.floor((u0 + u1) / 2));
+        const d = prof.slots.plinth.depth;
+        const ext0 = ax ? 0 : cornerWrapExt(t, p0[0], y, p0[2], ox, -1, d);
+        const ext1 = ax ? 0 : cornerWrapExt(t, p1[0], y, p1[2], ox, 1, d);
+        count += emitPlinthSpan(t, p0, dir, -ext0, (u1 - u0 + 1) * 16 + ext1, prof, [
+          mid[0] + ox,
+          y,
+          mid[2] + oz,
+        ]);
       }
-      const p0 = at(u0);
-      const p1 = at(u1);
-      const mid = at(Math.floor((u0 + u1) / 2));
-      const d = prof.slots.plinth.depth;
-      const ext0 = ax ? 0 : cornerWrapExt(t, p0[0], y, p0[2], ox, -1, d);
-      const ext1 = ax ? 0 : cornerWrapExt(t, p1[0], y, p1[2], ox, 1, d);
-      return emitPlinthSpan(t, p0, dir, -ext0, (u1 - u0 + 1) * 16 + ext1, prof, [
-        mid[0] + ox,
-        y,
-        mid[2] + oz,
-      ]);
+      return count;
     },
   );
 };
@@ -139,11 +145,18 @@ const emitRoomPlinth = (t: TrimCtx, room: StructureRoomMeta, seen: Set<number>):
   let count = 0;
   for (let dirIdx = 0; dirIdx < CARDINALS.length; dirIdx += 1) {
     const dir = CARDINALS[dirIdx]!;
-    const ax = dir === 'north' || dir === 'south';
-    const [vMin, vMax] = ax ? [room.from[2], room.to[2]] : [room.from[0], room.to[0]];
-    const [uMin, uMax] = ax ? [room.from[0], room.to[0]] : [room.from[2], room.to[2]];
-    for (let v = vMin; v <= vMax; v += 1) {
-      count += emitPlinthDirRow(t, dir, dirIdx, y, v, uMin, uMax, seen, prof);
+    const rows = exposedBaseRows(t.ctx.grid, room, dir);
+    for (const [v, offsets] of orderedRows(rows)) {
+      count += emitPlinthDirRow(
+        t,
+        dir,
+        dirIdx,
+        y,
+        v,
+        [...offsets].sort((a, b) => a - b),
+        seen,
+        prof,
+      );
     }
   }
   return count;
