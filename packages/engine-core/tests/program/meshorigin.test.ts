@@ -103,19 +103,58 @@ const capturePublications = (build: () => readonly StructureBakedMesh[]) => {
   }
 };
 
+// Moss follows world Y. The same exterior face can enter or leave either tint band.
+const assertWeatherShift = (
+  actual: readonly number[],
+  baseline: readonly number[],
+  originY: number,
+): void => {
+  assert.equal(actual.length, baseline.length);
+  const full = [0.89, 0.94, 0.86];
+  const half = full.map((channel) => (1 + channel) / 2);
+  const plain = [1, 1, 1];
+  const tint = (y: number) => (y === 0 ? full : y === 1 ? half : plain);
+  const transitions = [0, 1, -originY, 1 - originY].map((y) => ({
+    from: tint(y),
+    to: tint(y + originY),
+  }));
+  for (let i = 0; i < actual.length; i += 3) {
+    if (plain.every((_, c) => actual[i + c] === baseline[i + c])) continue;
+    assert.ok(
+      originY !== 0 &&
+        transitions.some(({ from, to }) =>
+          plain.every(
+            (_, c) => Math.abs(actual[i + c]! * from[c]! - baseline[i + c]! * to[c]!) < 1e-12,
+          ),
+        ),
+      `unexpected vertex tint at offset ${i} for origin ${originY}`,
+    );
+  }
+};
+
 const assertShiftedMesh = (
   actual: StructureBakedMesh,
   baseline: StructureBakedMesh,
   originY: number,
 ): void => {
   // The old shift operated on the finished vertices, including UV-demoted quads.
-  assert.deepEqual(
-    actual.batches,
-    baseline.batches.map((batch) => ({
-      ...batch,
-      positions: batch.positions.map((v, i) => (originY !== 0 && i % 3 === 1 ? v + originY : v)),
-    })),
-  );
+  assert.equal(actual.batches.length, baseline.batches.length);
+  actual.batches.forEach(({ colors, ...batch }, index) => {
+    const { colors: originalColors, ...original } = baseline.batches[index]!;
+    assert.deepEqual(batch, {
+      ...original,
+      positions: original.positions.map((v, i) => (originY !== 0 && i % 3 === 1 ? v + originY : v)),
+    });
+    assertWeatherShift(colors, originalColors, originY);
+  });
+  if (originY === -3) {
+    assert.ok(
+      actual.batches.some((batch, i) =>
+        batch.colors.some((value, j) => value < baseline.batches[i]!.colors[j]!),
+      ),
+      'the exposed stone at world Y=1 gains moss in every tier',
+    );
+  }
   assert.deepEqual(
     actual.instances,
     baseline.instances.map((instance) => ({
@@ -145,6 +184,14 @@ const verifyAllTiers = (): void => {
   for (const tier of zero) for (const batch of tier.batches) Object.freeze(batch.positions);
   for (const originY of [-3, -1, 0, undefined]) {
     const shifted = capturePublications(() => meshes({ ...grid, originY }, lighting, models));
+    if (originY === -3) {
+      assert.ok(
+        shifted[0]!.batches.some((batch, i) =>
+          batch.colors.some((value, j) => value > zero[0]!.batches[i]!.colors[j]!),
+        ),
+        'the basement loses its moss below ground',
+      );
+    }
     for (const [i, tier] of shifted.entries()) assertShiftedMesh(tier, zero[i]!, originY ?? 0);
   }
   assert.deepEqual(
