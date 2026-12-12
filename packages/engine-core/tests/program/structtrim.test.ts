@@ -18,6 +18,56 @@ import { resolveTrimProfile } from '../../src/compiler/structure/trim/trimProfil
 import type { TrimArchKind } from '../../src/compiler/structure/trim/trimSlotPresets';
 import { compileOne, makeBuildingSource, validateGlb } from '../support/trimfixture';
 
+import { trimFixture, type Grid } from '../support/crown';
+import { publishReadonly } from '../../src/readonlyBuffer';
+import {
+  emitGableTrussFraming,
+  type GableTriangle,
+} from '../../src/compiler/structure/trim/trimGableTruss';
+
+function wallFixture(base: Grid, height: number) {
+  const grid: Grid = {
+    ...base,
+    size: [63, height, 1],
+    states: ['minecraft:air', 'minecraft:oak_planks'],
+    voxels: publishReadonly(new Int32Array(63 * height).fill(1)),
+    rooms: [],
+    interiors: [],
+    openings: [],
+  };
+  const rows = Array.from({ length: height }, (_, y) => ({ y, u0: 0, u1: 62 }));
+  const g: GableTriangle = {
+    dir: 'north',
+    ax: true,
+    v: 0,
+    yBase: 0,
+    yApex: height - 1,
+    uBase0: 0,
+    uBase1: 62,
+    rows,
+    masonryWall: false,
+  };
+  return { grid, g };
+}
+
+function assertStrutSpans(base: Grid) {
+  const { grid, g } = wallFixture(base, 2);
+  for (const pane of [-1, 3, 59]) {
+    const samples: number[] = [];
+    const t = trimFixture(grid, () => 1);
+    emitGableTrussFraming(
+      { ...t, emitStrut: (_, __, [x]) => samples.push(x) },
+      g,
+      t.profile,
+      pane < 0 ? [] : [{ u0: pane, u1: pane, y0: 0, y1: 0 }],
+    );
+    assert.deepEqual(
+      samples.filter((x) => x > 10 && x < 52),
+      pane < 0 ? [16, 46] : pane === 3 ? [46] : [16],
+    );
+  }
+}
+
 const ALL_ARCHES: readonly TrimArchKind[] = [
   'medieval',
   'fantasy',
@@ -125,6 +175,7 @@ const testRusticTrim = async (): Promise<void> => {
     'rustic_craft.ashfox',
   );
   assert.ok((rustic.bakedMesh.trimCount ?? 0) > 80);
+  assertStrutSpans(rustic.grid);
   const rusticTiles = emittedTrimTileKeys(rustic);
   assert.ok(rusticTiles.has('opaque:flower_box'), 'rustic should emit flower_box window accent');
   assert.ok(rusticTiles.has('opaque:cobblestone'), 'rustic should emit cobblestone plinth');
