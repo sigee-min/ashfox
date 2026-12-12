@@ -11,7 +11,7 @@ import {
   validateAssetDeclarations,
   type AssetDeclarations,
 } from '../../project/directory/declarations';
-import { sliceWorkspace } from '../../project/directory/slice';
+import { sealModelWorkspace } from './modelWorkspace';
 import { isStdLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { elaborateModelVariants } from '../../project/program/asset/variants';
 import { collectStructureOnlyCustomPaths } from './structureCustom';
@@ -20,21 +20,13 @@ import {
   prepareCompilationSnapshot,
   validateCompilationSnapshot,
 } from '../../project/workspace/graph';
-import { sealWorkspaceCandidate } from '../../project/workspace/seal';
 import type { WorkspaceDiagnostic } from '../../project/workspace/diagnostic';
 import {
   SourceFailureError,
   workspaceFailures,
   type SourceFailure,
 } from '../../project/source/failure';
-import {
-  ASHFOX_LOCK_FORMAT,
-  ASHFOX_LOCK_VERSION,
-  DEFAULT_WORKSPACE_LIMITS,
-  ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
-  type AuthoredAssetWorkspace,
-  type WorkspaceEntrySelector,
-} from '../../project/workspace';
+import { type AuthoredAssetWorkspace, type WorkspaceEntrySelector } from '../../project/workspace';
 import type { HooksDocument } from '../../hooks/contract';
 import type { CompiledModel } from '../../model/compiled';
 import { deepFreeze } from '../../immutable';
@@ -391,29 +383,15 @@ const buildModelWorkspace = (
   );
   const moduleAliases = buildModuleAliasMap(expanded.config);
   const modelReachable = collectHookModuleClosure(entryPaths, expanded.filesByPath, moduleAliases);
-  const effectiveOutput: ModelWorkspaceSelection = {
-    ...output,
-    modelEntries: [...expanded.modelEntries],
-    nonModelPaths: new Set([...output.nonModelPaths].filter((p) => !modelReachable.has(p))),
-  };
+  const nonModelPaths = new Set([...output.nonModelPaths].filter((p) => !modelReachable.has(p)));
   const sources = expanded.files.filter(
     (f) =>
-      !effectiveOutput.nonModelPaths.has(f.path) &&
+      !nonModelPaths.has(f.path) &&
       (!excludedCustom.has(f.path) || modelReachable.has(f.path)) &&
       (!isStdLibraryLogicalPath(f.path) || modelReachable.has(f.path)),
   );
-  const { manifest } = sliceWorkspace({
-    config: expanded.config,
-    keepEntryPaths: new Set(effectiveOutput.modelEntries.map((e) => e.path)),
-    keepModulePaths: new Set(sources.map((f) => f.path)),
-  });
-  const lock = {
-    format: ASHFOX_LOCK_FORMAT,
-    version: ASHFOX_LOCK_VERSION,
-    compilerFingerprint: ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
-    packages: [],
-  };
-  return { sources, manifest, lock, moduleAliases };
+  const sealed = sealModelWorkspace(expanded.config.packages, sources, new Set(entryPaths));
+  return { sealed, moduleAliases };
 };
 
 const prepareModelWorkspace = (
@@ -424,17 +402,7 @@ const prepareModelWorkspace = (
   cache?: DirectoryWorkspaceCache,
 ) => {
   const expanded = expandVariantModels(config, files, filesByPath, selection.modelEntries);
-  const { sources, manifest, lock, moduleAliases } = buildModelWorkspace(
-    expanded,
-    selection,
-    cache,
-  );
-  const sealed = sealWorkspaceCandidate(
-    { files: [], manifest, lock },
-    sources,
-    manifest,
-    DEFAULT_WORKSPACE_LIMITS,
-  );
+  const { sealed, moduleAliases } = buildModelWorkspace(expanded, selection, cache);
   return { expanded, moduleAliases, sealed };
 };
 

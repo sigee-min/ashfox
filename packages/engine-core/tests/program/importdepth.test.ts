@@ -10,7 +10,10 @@ type Files = Map<string, DirectoryFile>;
 const add = (files: Files, name: string, targets: string[]): void => {
   const path = name + '.ashfox';
   const imports = targets.map((target) => `import "./${target}.ashfox" as ${target};`);
-  files.set(path, { path, source: `ashfox 1\nmodule ${name} { ${imports.join(' ')} }` });
+  files.set(path, {
+    path,
+    source: `ashfox 1\nmodule ${name} { ${imports.join(' ')} }`,
+  });
 };
 
 // A final missing import proves the walker accepted the entire diamond before hygiene checks.
@@ -30,7 +33,7 @@ const walkers = {
     const { result } = compileDirectorySprite(files, entry, new Map());
     if (!result.ok) throw new Error(result.diagnostics[0]!.actual);
   },
-  structure: (files: Files) => compileDirectoryStructure(files, entry, () => assert.fail()),
+  structure: (files: Files) => compileDirectoryStructure(files, entry, () => assert.fail(), []),
 };
 
 for (const [grammar, walk] of Object.entries(walkers)) {

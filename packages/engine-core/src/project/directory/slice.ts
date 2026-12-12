@@ -43,6 +43,12 @@ export interface SliceWorkspaceOptions {
   readonly packagesOverride?: readonly WorkspacePackage[];
 }
 
+export const workspaceManifest = (packages: readonly WorkspacePackage[]): WorkspaceManifest => ({
+  format: ASHFOX_WORKSPACE_FORMAT,
+  version: ASHFOX_WORKSPACE_VERSION,
+  packages,
+});
+
 const assembleWorkspaceSlice = (
   workspaceName: string,
   packages: readonly WorkspacePackage[],
@@ -51,11 +57,7 @@ const assembleWorkspaceSlice = (
   buildDirectory: string,
   exports: readonly DirectoryExport[],
 ): WorkspaceSliceResult => {
-  const manifest: WorkspaceManifest = {
-    format: ASHFOX_WORKSPACE_FORMAT,
-    version: ASHFOX_WORKSPACE_VERSION,
-    packages,
-  };
+  const manifest = workspaceManifest(packages);
   const directoryWorkspace: DirectoryWorkspace = {
     format: ASHFOX_WORKSPACE_FORMAT,
     version: ASHFOX_WORKSPACE_VERSION,
@@ -131,13 +133,18 @@ const collectExtraModules = (
   let nextIdx = 0;
   return extraPaths.map((p) => {
     while (usedSubpaths.has(`./__dep_${nextIdx}`)) nextIdx++;
-    return { subpath: `./__dep_${nextIdx++}`, path: packageRelativePath(pkgRoot, p) };
+    return {
+      subpath: `./__dep_${nextIdx++}`,
+      path: packageRelativePath(pkgRoot, p),
+    };
   });
 };
 
+type PackageSelection = Omit<SliceWorkspaceOptions, 'config' | 'exports' | 'packagesOverride'>;
+
 const slicePackage = (
   pkg: WorkspacePackage,
-  options: SliceWorkspaceOptions,
+  options: PackageSelection,
 ): WorkspacePackage | null => {
   const entries = pkg.manifest.entries.filter((e) =>
     options.keepEntryPaths.has(joinPackagePath(pkg.root, e.path)),
@@ -171,6 +178,21 @@ const slicePackage = (
 /** Slices a directory workspace onto selected entry and module paths using v2 manifests. */
 export const sliceWorkspace = (options: SliceWorkspaceOptions): WorkspaceSliceResult => {
   const sourcePackages = options.packagesOverride ?? options.config.packages;
+  const packages = sliceWorkspacePackages(sourcePackages, options);
+  return assembleWorkspaceSlice(
+    options.config.name,
+    packages,
+    options.config.include,
+    options.config.ignore,
+    options.config.build.directory,
+    options.exports ?? [],
+  );
+};
+
+export const sliceWorkspacePackages = (
+  sourcePackages: readonly WorkspacePackage[],
+  options: PackageSelection,
+): readonly WorkspacePackage[] => {
   const sliced = sourcePackages
     .map((pkg) => slicePackage(pkg, options))
     .filter((pkg): pkg is WorkspacePackage => pkg !== null);
@@ -179,7 +201,7 @@ export const sliceWorkspace = (options: SliceWorkspaceOptions): WorkspaceSliceRe
       ? buildStdPackageEntry(options.stdPaths ?? options.keepModulePaths)
       : null;
   const withStd = stdPkg ? [...sliced, stdPkg] : sliced;
-  const packages = options.dropEmptyPackages
+  return options.dropEmptyPackages
     ? (() => {
         const valid = new Set(withStd.map((p) => p.name));
         return withStd.map((pkg) => ({
@@ -191,12 +213,4 @@ export const sliceWorkspace = (options: SliceWorkspaceOptions): WorkspaceSliceRe
         }));
       })()
     : withStd;
-  return assembleWorkspaceSlice(
-    options.config.name,
-    packages,
-    options.config.include,
-    options.config.ignore,
-    options.config.build.directory,
-    options.exports ?? [],
-  );
 };
