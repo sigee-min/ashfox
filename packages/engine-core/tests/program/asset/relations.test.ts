@@ -155,3 +155,34 @@ for (const name of ['constructor', 'toString', '__proto__']) {
   const badSize = vector(number(0n), number(4n), number(6n));
   assert.equal(evaluate(call('box_origin', anchor, badSize, align), 'vec3<unit>').ok, false);
 }
+
+{
+  const d = 1n << 300n;
+  const tiny = number(1n, 'unit', d);
+  const repeat = (value: ProgramExpr) => vector(value, value, value);
+  const anchor = repeat(tiny);
+  const max = number((1n << 512n) - 1n);
+  const half = repeat(number(1n, 'ratio', 2n));
+  const adjacent = repeat(number(1n, 'unit', d + 1n));
+  const alignment = repeat(number(d, 'ratio', d + 1n));
+  const cases = [
+    [call('box_origin', adjacent, anchor, alignment), repeat(number(0n))],
+    [call('mirror_x', anchor, tiny), anchor],
+    [call('mirror_y', repeat(max), max), repeat(max)],
+    [call('box_origin', anchor, anchor, half), repeat(number(1n, 'unit', 2n * d))],
+    [call('box_origin', anchor, anchor, repeat(number(1n, 'ratio'))), repeat(number(0n))],
+  ] as const;
+  for (const [expression, expected] of cases) {
+    const result = evaluate(expression, 'vec3<unit>');
+    assert.ok(result.ok);
+    assert.deepEqual(result, evaluate(expected, 'vec3<unit>'));
+  }
+  for (const expression of [
+    call('mirror_z', repeat(number(0n)), max),
+    call('box_origin', anchor, anchor, repeat(number(1n, 'ratio', d))),
+  ]) {
+    const result = evaluate(expression, 'vec3<unit>');
+    assert.ok(!result.ok);
+    assert.equal(result.diagnostics[0]?.code, 'asset.value.rational-limit');
+  }
+}
