@@ -4,7 +4,6 @@ import {
   assetBooleanValue,
   assetColorValue,
   assetExactNumber,
-  assetStringValue,
   assetVectorValue,
   type AssetCanonicalNumberBoundary,
   type AssetCanonicalNumberResult,
@@ -114,6 +113,23 @@ const evaluateNameLeaf = (
   return value;
 };
 
+const evaluateStringLeaf = (
+  current: Extract<AssetTypedExpression, { readonly kind: 'string' }>,
+  diagnostics: AssetValueDiagnostic[],
+): AssetValue | null => {
+  const value = cloneAssetValue(current);
+  if (value === null) {
+    diagnostics.push(
+      diagnostic(
+        'asset.value.invalid-type',
+        'String node is outside the closed value ABI.',
+        current.span,
+      ),
+    );
+  }
+  return value;
+};
+
 const evaluateLeaf = (current: AssetTypedExpression, state: EvaluateState): boolean => {
   let value: AssetValue | null;
   if (current.kind === 'number') value = evaluateNumberLeaf(current, state.diagnostics);
@@ -140,7 +156,7 @@ const evaluateLeaf = (current: AssetTypedExpression, state: EvaluateState): bool
       value = null;
     } else value = assetColorValue(current.value);
   } else if (current.kind === 'string') {
-    value = assetStringValue(current.value);
+    value = evaluateStringLeaf(current, state.diagnostics);
   } else if (current.kind === 'name') {
     value = evaluateNameLeaf(current, state.environment, state.diagnostics);
   } else return false;

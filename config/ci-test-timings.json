@@ -183,6 +183,7 @@
       "packages/engine-core/tests/program/asset/singleentries.test.ts": 6,
       "packages/engine-core/tests/program/asset/socketindex.test.ts": 500,
       "packages/engine-core/tests/program/asset/spanowners.test.ts": 500,
+      "packages/engine-core/tests/program/asset/stringleaf.test.ts": 10,
       "packages/engine-core/tests/program/asset/style.test.ts": 23,
       "packages/engine-core/tests/program/asset/texcraft.test.ts": 145,
       "packages/engine-core/tests/program/asset/texture.test.ts": 23,
