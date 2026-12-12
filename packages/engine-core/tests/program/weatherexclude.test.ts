@@ -1,3 +1,4 @@
+import { classifyFootprintCell, isFootprintCorner } from '../../src/compiler/structure/ops/octagon';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import type {
@@ -104,12 +105,26 @@ const parityDigests = (): readonly string[] =>
   });
 
 const alignsWithRoomProtection = (
-  { from, to }: StructureRoomMeta,
+  { from, to, shape }: StructureRoomMeta,
   x: number,
   y: number,
   z: number,
 ): boolean => {
   if (x < from[0] || x > to[0] || z < from[2] || z > to[2]) return false;
+  if (shape === 'octagon') {
+    const role = classifyFootprintCell(x, z, from, to, shape);
+    if (y <= from[1] || y >= to[1]) return role !== 'outside';
+    if (role !== 'perimeter') return false;
+    for (let a = x - 1; a <= x + 1; a++)
+      for (let b = z - 1; b <= z + 1; b++) {
+        if (
+          classifyFootprintCell(a, b, from, to, shape) === 'perimeter' &&
+          isFootprintCorner(a, b, from, to, shape)
+        )
+          return true;
+      }
+    return false;
+  }
   if (y <= from[1] || y >= to[1]) return true;
   const dx = Math.min(x - from[0], to[0] - x);
   const dz = Math.min(z - from[2], to[2] - z);
@@ -223,8 +238,22 @@ testChamferPerimeterIsNotInterior();
 // Strict interior excludes chamfer walls from weathering protection. The digest covers
 // voxel states and breach order after the boundary eligibility change.
 assert.deepEqual(parityDigests(), [
-  'dd2c8ee35aff2743e421aa85fe51f2a2c09c9193c82f21c8e19a1458f96b2cab',
-  'e81bd826b62bf94a8bc7216719b8ca2d6c38bbb98e899602f8ccad6a65a8a14a',
+  '5b61fe39ee927e9f3c164273957c561ef857315895ef18a2e299ee549df3e0fc',
+  '302162730816ed745d9e5a9d3c5aade4bb0cf78659aa5fc831714245aeb80f33',
 ]);
 testScanMetadataReadsStayBounded();
+for (const shape of ['octagon', undefined] as const) {
+  const size = [12, 6, 12] as const;
+  const rooms = [room('hall', [0, 0, 0], [11, 5, 11], shape)];
+  const index = buildWeatheringExclusions(size, rooms, []);
+  const result = weather(size, 2, rooms, [], () => 1, [
+    { kind: 'corner_quoin', target: STONE, corners: GLASS },
+  ]);
+  for (const x of [0, 3]) {
+    const corner = x === (shape ? 3 : 0);
+    assert.equal(result.voxels[x], corner ? 2 : 1);
+    assert.equal(index.blocksBreach(x, 2, 0), corner);
+  }
+}
+
 console.log('weathering exclusion index tests ok');

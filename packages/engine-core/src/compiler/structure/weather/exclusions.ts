@@ -1,6 +1,11 @@
 import type { IntVec3 } from '../../../project/structure/contract';
 import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
-import { visitRoomInteriorBoxes } from '../ops/octagon';
+import {
+  classifyFootprintCell,
+  visitRoomCorners,
+  visitFootprintBoxes,
+  visitRoomInteriorBoxes,
+} from '../ops/octagon';
 
 export interface WeatheringExclusions {
   readonly isRoomInterior: (x: number, y: number, z: number) => boolean;
@@ -81,26 +86,26 @@ class Coverage {
 }
 
 /** A breach protects the whole footprint at or beyond the floor/ceiling and the wall corners. */
-const addBreachProtection = (add: AddBox, { from, to }: StructureRoomMeta, h: number): void => {
-  const [x0, y0, z0] = from;
-  const [x1, y1, z1] = to;
-  add([x0, 0, z0], [x1, y0, z1]);
-  add([x0, y1, z0], [x1, h - 1, z1]);
-
-  for (const [x, dx] of [
-    [x0, 1],
-    [x1, -1],
-  ] as const) {
-    for (const [z, dz] of [
-      [z0, 1],
-      [z1, -1],
-    ] as const) {
-      const nearX = Math.min(x1, Math.max(x0, x + dx));
-      const nearZ = Math.min(z1, Math.max(z0, z + dz));
-      add([Math.min(x, nearX), y0 + 1, z], [Math.max(x, nearX), y1 - 1, z]);
-      add([x, y0 + 1, Math.min(z, nearZ)], [x, y1 - 1, Math.max(z, nearZ)]);
-    }
-  }
+const addBreachProtection = (
+  add: AddBox,
+  { from, to, shape }: StructureRoomMeta,
+  h: number,
+): void => {
+  const room = { from, to, shape };
+  visitFootprintBoxes(room, ([x, y, z], [ex, ey, ez]) => {
+    add([x, 0, z], [ex, y, ez]);
+    add([x, ey, z], [ex, h - 1, ez]);
+  });
+  visitRoomCorners(room, (x, z) => {
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dz = -1; dz <= 1; dz++) {
+        if (shape !== 'octagon' && dx !== 0 && dz !== 0) continue;
+        const nx = x + dx,
+          nz = z + dz;
+        if (classifyFootprintCell(nx, nz, from, to, shape) === 'perimeter')
+          add([nx, from[1] + 1, nz], [nx, to[1] - 1, nz]);
+      }
+  });
 };
 
 const padded = ([x, y, z]: IntVec3, delta: number): IntVec3 => [x + delta, y + delta, z + delta];

@@ -1,3 +1,4 @@
+import { visitRoomCorners } from '../ops/octagon';
 import { createRoomIndex, type RoomIndex } from '../ops/roomIndex';
 import {
   STRUCTURE_BOUNDS_EXPECTED,
@@ -233,20 +234,14 @@ const applyCornerQuoin = (
   const target = ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state;
   ctx.resolve(rule.corners, ctx.ownerPath, [0, 0, 0]);
   for (const room of ctx.rooms) {
-    const corners: readonly [number, number][] = [
-      [room.from[0], room.from[2]],
-      [room.to[0], room.from[2]],
-      [room.from[0], room.to[2]],
-      [room.to[0], room.to[2]],
-    ];
-    for (const [cx, cz] of corners) {
+    visitRoomCorners(room, (cx, cz) => {
       for (let y = room.from[1]; y <= room.to[1]; y += 2) {
         const v = ctx.voxels[(y * d + cz) * w + cx]!;
         if (v <= 0 || !matchesBlock(ctx.states[v]!, target)) continue;
         const rep = ctx.resolve(rule.corners, ctx.ownerPath, [cx, y, cz]);
         ctx.put(cx, y, cz, rep.state, rep.assetAlias);
       }
-    }
+    });
   }
 };
 

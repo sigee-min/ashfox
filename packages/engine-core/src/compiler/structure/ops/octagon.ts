@@ -47,6 +47,33 @@ export const classifyFootprintCell = (
   return dx === inset || dz === 0 ? 'perimeter' : 'interior';
 };
 
+export const visitFootprintBoxes = (
+  { from, to, shape }: RoomFootprint,
+  visit: (from: IntVec3, to: IntVec3) => void,
+): void => {
+  if (shape !== 'octagon') {
+    visit(from, to);
+    return;
+  }
+  for (let z = from[2]; z <= to[2]; z++) {
+    const inset = rowInset(from, to, shape, Math.min(z - from[2], to[2] - z));
+    visit([from[0] + inset, from[1], z], [to[0] - inset, to[1], z]);
+  }
+};
+
+export const visitRoomCorners = (
+  { from, to, shape }: RoomFootprint,
+  visit: (x: number, z: number) => void,
+): void => {
+  if (shape === 'octagon') {
+    visitRoomPerimeter({ from, to, shape }, (x, z) => {
+      if (isFootprintCorner(x, z, from, to, shape)) visit(x, z);
+    });
+    return;
+  }
+  for (const z of [from[2], to[2]]) for (const x of [from[0], to[0]]) visit(x, z);
+};
+
 /** Enumerates just the perimeter, using the same footprint row bounds as classification. */
 export const visitRoomPerimeter = (
   { from, to, shape }: RoomFootprint,
