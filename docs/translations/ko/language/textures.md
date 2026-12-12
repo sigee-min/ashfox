@@ -63,7 +63,9 @@ flat 차트는 `mask { … }`로 픽셀을 선택합니다. 계약이 `binary`�
 
 ## 스탬프
 
-레시피에서 한 번 정의하고 box의 face 안이나 flat chart에 직접 배치합니다. `size`는 양의 정수 px 쌍이며 최대 16,384텍셀입니다. 도형마다 이름과 팔레트 역할인 `fill`을 지정합니다. 뒤의 도형이 앞의 도형 위에 그려지며 빈 곳은 투명합니다. `dot`은 `at` 위치의 한 텍셀을 칠합니다. 모듈에서 `export stamp glint(ink: color)`로 선언하면 텍스처에서 `stamp light = face.glint(white);`로 팔레트 역할을 전달합니다.
+레시피에서 한 번 정의하고 box의 face 안이나 flat chart에 직접 배치합니다. `size`는 양의 정수 px 쌍이며 최대 16,384텍셀입니다. 도형마다 이름과 팔레트 역할인 `fill`을 지정합니다. 차트 마스크와 같은 좌표계를 사용하며 선언 순서대로 칠합니다. 칠하지 않은 텍셀은 투명합니다. `dot`은 `at`에 지정한 정수 좌표의 텍셀 하나를 칠합니다. `subtract`는 도형 안의 색을 지우고 `intersect`는 도형 안에 있는 기존 색만 남깁니다.
+
+모듈에서 `export stamp glint(ink: color) { size = (1px, 1px); dot light { at = (0px, 0px); fill = ink; } }`를 선언할 수 있습니다. 모듈을 `face`로 가져온 뒤 텍스처에서 `stamp highlight = face.glint(white);`처럼 매개변수 순서대로 팔레트 역할을 전달합니다.
 
 같은 레시피 안의 조각입니다.
 
