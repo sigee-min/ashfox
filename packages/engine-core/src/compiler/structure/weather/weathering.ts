@@ -320,21 +320,21 @@ export const IDENTITY_FRAME: FrameTransform = {
   mirrorX: false,
 };
 
-export const rotatePt = ([x, y, z]: IntVec3, rotate: BlockRotation): IntVec3 =>
-  rotate === 90
-    ? [-z, y, x]
-    : rotate === 180
-      ? [-x, y, -z]
-      : rotate === 270
-        ? [z, y, -x]
-        : [x, y, z];
+export const rotatePt = (pt: IntVec3, rotate: BlockRotation): IntVec3 =>
+  applyLinear(pt, { ...IDENTITY_FRAME, rotate });
 
 export const applyLinear = ([x, y, z]: IntVec3, frame: FrameTransform): IntVec3 =>
-  rotatePt(frame.mirrorX ? [-x, y, z] : [x, y, z], frame.rotate);
+  applyFrameScalars(x, y, z, frame, IDENTITY_FRAME.offset);
 
-const applyFrameScalars = (x: number, y: number, z: number, frame: FrameTransform): IntVec3 => {
+const applyFrameScalars = (
+  x: number,
+  y: number,
+  z: number,
+  frame: FrameTransform,
+  offset = frame.offset,
+): IntVec3 => {
   const mx = frame.mirrorX ? -x : x;
-  const [ox, oy, oz] = frame.offset;
+  const [ox, oy, oz] = offset;
   if (frame.rotate === 90) return [-z + ox, y + oy, mx + oz];
   if (frame.rotate === 180) return [-mx + ox, y + oy, -z + oz];
   if (frame.rotate === 270) return [z + ox, y + oy, -mx + oz];
@@ -348,10 +348,9 @@ export const transformBlockState = (rawState: string, frame: FrameTransform): st
   rotateBlockState(frame.mirrorX ? mirrorBlockState(rawState, 'x') : rawState, frame.rotate);
 
 export const composeFrames = (outer: FrameTransform, inner: FrameTransform): FrameTransform => {
-  const [rx, ry, rz] = applyLinear(inner.offset, outer);
   const rawRotate = outer.mirrorX ? outer.rotate - inner.rotate : outer.rotate + inner.rotate;
   return {
-    offset: [outer.offset[0] + rx, outer.offset[1] + ry, outer.offset[2] + rz],
+    offset: applyFrame(inner.offset, outer),
     rotate: (((rawRotate % 360) + 360) % 360) as BlockRotation,
     mirrorX: outer.mirrorX !== inner.mirrorX,
   };
