@@ -16,12 +16,7 @@ import { extractExportedDesignData } from '../../project/program/syntax/designEx
 import { lexProgramSource } from '../../project/program/syntax/lex';
 import { CAMERA_STD_MODULE, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { deepFreeze } from '../../immutable';
-
-const designName = (id: string): string =>
-  id
-    .split('_')
-    .map((p) => p[0]!.toUpperCase() + p.slice(1))
-    .join('');
+import { presetDesignName } from '../presetDesignName';
 
 type Design = ReadonlyMap<string, AshfoxExpr>;
 const scalar = (expr: AshfoxExpr, file: string): unknown => {
@@ -122,7 +117,7 @@ export const createCameraResolver = (source: string | undefined): CameraResolver
   const { designs } = extractExportedDesignData(top.block.statements);
   const presets = new Map<CameraPresetId, Readonly<Record<string, unknown>>>();
   for (const preset of CAMERA_PRESET_IDS) {
-    const fields = designs.get(designName(preset));
+    const fields = designs.get(presetDesignName(preset));
     if (!fields) failDecl(file, 'Missing camera preset ' + preset);
     const values = readDesign(fields, file);
     resolveRecord('world_spawn', preset, values, 0, file);

@@ -15,16 +15,10 @@ import {
   resolveImportPath,
   virtualLibraryLogicalPath,
 } from '../../project/stdlib/resolve';
+import { presetDesignName } from '../presetDesignName';
 import { readLookDesign, type LookDesignValues } from './design';
 
 type Rgb = readonly [number, number, number];
-
-/** `golden_hour` -> `GoldenHour`: the std presets design a bare preset id names. */
-const stdLookDesignName = (id: string): string =>
-  id
-    .split('_')
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join('');
 
 const readAnchorStage = (design: LookDesignValues, fail: (e: string, a: string) => never) => {
   const stage = design.text('anchor_stage');
@@ -137,7 +131,7 @@ export const resolveLook = (
   }
   const fail = (expected: string, actual: string): never =>
     failWorld(entryPath, spec.span, expected, actual);
-  const designName = ref.kind === 'std' ? stdLookDesignName(ref.id) : ref.design;
+  const designName = ref.kind === 'std' ? presetDesignName(ref.id) : ref.design;
   const design = readLookDesign(source, modulePath, designName, fail);
   const preset = ref.kind === 'std' ? ref.id : `${ref.alias}.${ref.design}`;
   return {
