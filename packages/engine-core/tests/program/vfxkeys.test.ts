@@ -70,10 +70,10 @@ module lib {
   }
 }`;
 const pal = 'palette { core = #fff7d6; mid = #ff8a24; edge = #b8250e; smoke = #3d2824; }';
-const compileWith = (body: string) =>
+const compileWith = (body: string, moduleSource = lib) =>
   compileDirectoryVfx(
     new Map([
-      ['module/lib.ashfox', { path: 'module/lib.ashfox', source: lib }],
+      ['module/lib.ashfox', { path: 'module/lib.ashfox', source: moduleSource }],
       [
         'vfx/fx.ashfox',
         {
@@ -98,6 +98,14 @@ assert.equal(
   2,
 );
 assert.equal(compileWith(`${pal} use lib.burst() { duration = 1s; }`).recipe.durationSeconds, 1);
+const layered = lib.replace(
+  'export recipe burst {',
+  'export recipe defaults { duration = 0.7s; } export recipe burst {',
+);
+const combined = compileWith(`${pal} use lib.defaults(); use lib.burst();`, layered).recipe;
+assert.equal(combined.durationSeconds, 0.7);
+assert.equal(combined.elements.length, 2);
+
 // Overrides are checked before merging, like direct blocks: no silent last-wins.
 rejectsDir(
   `${okEl} element a : lib.arc { radius = 1u..2u; radius = 3u..4u; }`,
@@ -340,6 +348,27 @@ module dup_recipe {
   'burst',
   4,
 );
+
+for (const [key, first, second] of [
+  ['duration', '0.6s', '1s'],
+  ['palette', 'fire', 'frost'],
+  ['fps', '30', '30'],
+  ['loop', 'once', 'loop'],
+] as const) {
+  rejectsVfxDup(
+    `ashfox 1
+module bad {
+  export recipe burst {
+    ${key} = ${first};
+    element ring : ring { radius = 2u..8u; }
+    ${key} = ${second};
+  }
+}`,
+    'unique key',
+    key,
+    6,
+  );
+}
 
 const validUnit = parseVfxSource(
   `ashfox 1
