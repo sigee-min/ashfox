@@ -33,7 +33,8 @@ import {
 } from '../../../src/compiler/program/asset/texture/expressions';
 import { prepareTexture } from '../../../src/compiler/program/asset/texture/prepare';
 import { createTextureReporter } from '../../../src/compiler/program/asset/texture/report';
-import { materializeAssetTexturePlan } from './texturefixture';
+import { mount } from './parserfixture';
+import { bindConflictingCharts, materializeAssetTexturePlan } from './texturefixture';
 import { rasterizeCanonicalTexture } from '../../../src/textures/textureRecipe/raster';
 
 const span = (offset = 1): SourceSpan =>
@@ -193,6 +194,7 @@ const sourceAndContract = (
 
 const usage = (width: number, height: number): AssetTextureUsage =>
   Object.freeze({
+    path: 'root.ashfox',
     chart: 'body',
     shape: Object.freeze({
       kind: 'flat',
@@ -203,6 +205,7 @@ const usage = (width: number, height: number): AssetTextureUsage =>
 
 const boxUsage = (x: number, y: number, z: number): AssetTextureUsage =>
   Object.freeze({
+    path: 'root.ashfox',
     chart: 'body',
     shape: Object.freeze({
       kind: 'box',
@@ -324,7 +327,11 @@ const build = (
   assert.equal(missing.plan, null);
   assert.deepEqual(missing.diagnostics, [{ code: 'asset.texture.chart-count', span: source.span }]);
   const { typedSurface, typedContract } = sourceAndContract(1, 1, source);
-  for (const usages of [[], [usage(1, 1), { ...usage(1, 1), span: span(45) }, usage(2, 1)]]) {
+  const first = usage(1, 1);
+  const conflict = { ...usage(2, 1), span: span(70) };
+  const later = { ...usage(3, 1), span: span(90) };
+  const matching = { ...first, span: span(45) };
+  for (const usages of [[], [first, conflict, later], [first, matching, conflict]]) {
     const diagnostics: { code: string; span: SourceSpan }[] = [];
     const result = materializeAssetTexturePlan(
       typedSurface,
@@ -335,12 +342,20 @@ const build = (
     );
     assert.equal(result, null);
     assert.deepEqual(diagnostics, [
-      {
-        code: usages.length ? 'asset.texture.usage-mismatch' : 'asset.texture.unused-chart',
-        span: usages.length ? usages[1]!.span : chart.span,
-      },
+      usages.length
+        ? { code: 'asset.texture.usage-mismatch', span: conflict.span }
+        : { code: 'asset.texture.unused-chart', span: chart.span },
     ]);
   }
+}
+
+{
+  const result = bindConflictingCharts();
+  assert.ok(!result.ok);
+  const mismatch = result.diagnostics.find((d) => d.code === 'asset.texture.usage-mismatch');
+  assert.ok(mismatch, JSON.stringify(result.diagnostics));
+  assert.equal(mismatch.path, 'dragon/mount.ashfox');
+  assert.equal(mismatch.span.start.offset, mount.indexOf('size ='));
 }
 
 const flatPanels = (

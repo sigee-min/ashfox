@@ -53,6 +53,7 @@ export interface AssetTextureChartPlan {
 
 /** Geometry usage collected after component instantiation. */
 export interface AssetTextureUsage {
+  readonly path: string;
   readonly chart: string;
   readonly shape: Readonly<
     | {

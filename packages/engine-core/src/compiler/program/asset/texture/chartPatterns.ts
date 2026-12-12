@@ -52,7 +52,8 @@ const resolvedDimensions = (
 ): readonly [number, number] | null => {
   const shape = first.shape;
   if (shape.kind !== chart.layout) {
-    report.report(
+    report.issue(
+      first.path,
       first.span,
       'asset.texture.chart-layout-mismatch',
       'Geometry usage shape must match its chart layout.',
@@ -71,7 +72,8 @@ const resolvedDimensions = (
   const height = integerContract(abi.height, report, abi.span, 'Chart height');
   if (width === null || height === null) return null;
   if (width !== inferred[0] || height !== inferred[1]) {
-    report.report(
+    report.issue(
+      first.path,
       first.span,
       'asset.texture.chart-size-mismatch',
       shape.kind === 'flat'
@@ -103,9 +105,11 @@ const resolveRegions = (
     return null;
   }
   const first = usages[0]!;
-  if (usages.some((usage) => !usageMatches(first.shape, usage.shape))) {
-    report.report(
-      usages[1]!.span,
+  const conflict = usages.find((usage) => !usageMatches(first.shape, usage.shape));
+  if (conflict) {
+    report.issue(
+      conflict.path,
+      conflict.span,
       'asset.texture.usage-mismatch',
       'A chart may be used more than once only with identical geometry dimensions.',
     );
@@ -118,7 +122,8 @@ const resolveRegions = (
     return { width, height, regions: Object.freeze([flatRegion(width, height, density)]) };
   const regions = boxRegions(first.shape.size, density);
   if (regions === null || regions.some((r) => r.x + r.width > width || r.y + r.height > height)) {
-    report.report(
+    report.issue(
+      first.path,
       first.span,
       'asset.texture.invalid-chart-layout',
       'Box chart face regions do not fit the declared chart rectangle.',

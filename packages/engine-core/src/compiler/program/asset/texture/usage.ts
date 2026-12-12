@@ -25,11 +25,8 @@ export interface Location {
   readonly span: SourceSpan;
 }
 
-export interface CollectedUsage {
+export interface CollectedUsage extends AssetTextureUsage {
   readonly surfaceKey: string;
-  readonly chart: string;
-  readonly usage: AssetTextureUsage;
-  readonly path: string;
 }
 
 export const addIssue = (
@@ -61,8 +58,8 @@ export const compareUsage = (left: CollectedUsage, right: CollectedUsage): numbe
   compareText(left.surfaceKey, right.surfaceKey) ||
   compareText(left.chart, right.chart) ||
   compareText(left.path, right.path) ||
-  left.usage.span.start.offset - right.usage.span.start.offset ||
-  compareText(JSON.stringify(left.usage.shape), JSON.stringify(right.usage.shape));
+  left.span.start.offset - right.span.start.offset ||
+  compareText(JSON.stringify(left.shape), JSON.stringify(right.shape));
 
 export const groupUsagesBySurface = (
   usages: readonly CollectedUsage[],
@@ -162,7 +159,7 @@ const cylinderUsage = (
   node: InstantiatedGeometryNode,
   diagnostics: AssetDiagnostic[],
   seen: Set<string>,
-): AssetTextureUsage | null => {
+): CollectedUsage | null => {
   const location: Location = { path: node.sourcePath, span: node.span };
   const properties = Array.isArray(node.properties) ? node.properties : [];
   const radius = cylinderDim(
@@ -207,6 +204,8 @@ const cylinderUsage = (
     return null;
   }
   return freeze({
+    surfaceKey: node.surface!.surface.key,
+    path: node.sourcePath,
     chart: node.surface!.chart,
     shape: freeze({ kind: 'box' as const, size: freeze([size[0], size[1], size[2]]) }),
     span: node.span,
@@ -219,7 +218,7 @@ const geometryUsage = (
   node: InstantiatedGeometryNode,
   diagnostics: AssetDiagnostic[],
   seen: Set<string>,
-): AssetTextureUsage | null => {
+): CollectedUsage | null => {
   if (node.kind === 'cylinder') return cylinderUsage(node, diagnostics, seen);
   const location: Location = { path: node.sourcePath, span: node.span };
   const properties = Array.isArray(node.properties) ? node.properties : [];
@@ -263,6 +262,8 @@ const geometryUsage = (
   );
   if (numbers.some((value): value is null => value === null)) return null;
   return freeze({
+    surfaceKey: node.surface!.surface.key,
+    path: node.sourcePath,
     chart: node.surface!.chart,
     shape: isBox
       ? freeze({ kind: 'box' as const, size: freeze([numbers[0]!, numbers[1]!, numbers[2]!]) })
@@ -304,14 +305,7 @@ const validateCubeOrPlaneSurface = (
     return;
   }
   const usage = geometryUsage(node, diagnostics, seen);
-  if (usage !== null) {
-    usages.push({
-      surfaceKey: node.surface.surface.key,
-      chart: node.surface.chart,
-      usage,
-      path: node.sourcePath,
-    });
-  }
+  if (usage !== null) usages.push(usage);
 };
 
 const expressionSlotUsage = (
@@ -342,11 +336,11 @@ const expressionSlotUsage = (
     usages.push({
       surfaceKey: variant.surface.surface.key,
       chart: variant.surface.chart,
-      usage: freeze({
-        chart: variant.surface.chart,
-        shape: freeze({ kind: 'flat' as const, size: freeze([nums[0]!, nums[1]!]) }),
-        span: variant.span,
+      shape: freeze({
+        kind: 'flat' as const,
+        size: freeze([nums[0]!, nums[1]!]),
       }),
+      span: variant.span,
       path: node.sourcePath,
     });
   }

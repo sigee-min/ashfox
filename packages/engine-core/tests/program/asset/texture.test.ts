@@ -194,6 +194,7 @@ const sourceAndContract = (width: number, height: number, source: ProgramTexture
 
 const usage = (width: number, height: number): AssetTextureUsage =>
   Object.freeze({
+    path: 'root.ashfox',
     chart: 'body',
     shape: Object.freeze({
       kind: 'flat',
