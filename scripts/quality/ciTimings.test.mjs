@@ -480,7 +480,15 @@ try {
   );
   assert.equal(overlayRes.status, 0, overlayRes.stderr);
   assert.match(overlayRes.stdout, /tracked seeds only/);
-  assert.deepEqual(readTimingManifest(overlayOut), overlayTimings(readTimingManifest(), null));
+  const seeded = readTimingManifest(overlayOut);
+  assert.deepEqual(seeded, overlayTimings(readTimingManifest(), null));
+  // Whole delivery steps are fixed shard costs outside the per-test unit budget.
+  for (const track of ['site', 'docs']) {
+    const key = `.github/actions/ci-delivery/action.yml#${track}`;
+    const ms = manifest.suites.delivery[key];
+    assert.ok(Number.isFinite(ms) && ms > 0);
+    assert.equal(seeded.suites.delivery[key], ms);
+  }
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

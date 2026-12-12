@@ -734,6 +734,10 @@
       "apps/cli/tests/integration/worldweatheralpha.test.ts": 49589,
       "apps/cli/tests/integration/worldweatherwet.test.ts": 45003
     },
+    "delivery": {
+      ".github/actions/ci-delivery/action.yml#site": 410000,
+      ".github/actions/ci-delivery/action.yml#docs": 147000
+    },
     "quality": {
       "scripts/quality/domainEntries.test.js": 32000,
       "scripts/quality/vocabulary.test.js": 200

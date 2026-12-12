@@ -18,6 +18,7 @@ import {
   formatPlanOutput,
   packTestJobs,
   parseFlags,
+  planAffectedJobs,
   qualitySkippableJobs,
   readCaptureGroups,
   readPoolSubjects,
@@ -64,7 +65,7 @@ const unboundedDomainLoader = domainLoaderSource.replace(
 );
 assert.equal(analyzeDomainLoader(unboundedDomainLoader).unknown, true);
 
-const ALL = { engine: true, cli: true, products: true, site: true, sound: true };
+const TESTS = { engine: true, cli: true };
 const NONE = { engine: false, cli: false, products: false, site: false, sound: false };
 
 // #641: three plain tests jobs on 4-vCPU runners inside exactly six check records per run.
@@ -112,7 +113,7 @@ assert.throws(
 
 // LPT packs every unit into exactly one job; unaffected tracks contribute nothing.
 const noVolatile = new Set();
-const packed = packTestJobs(units, ALL, noVolatile);
+const packed = packTestJobs(units, TESTS, noVolatile);
 assert.equal(packed.length, CI_PLAN.testJobs);
 assertExactPartition(
   'engine',
@@ -137,6 +138,29 @@ assert.ok(
   packTestJobs(units, { ...NONE, engine: true }, noVolatile).every((job) => !job.cli.length),
 );
 assert.ok(packTestJobs(units, NONE, noVolatile).every((job) => job.load === 0));
+// Fixed delivery work must change placement, not just the reported totals.
+const full = { ...TESTS, site: true, docs: true };
+const delivery = unitTimings.readTimingManifest().suites.delivery;
+const site = delivery['.github/actions/ci-delivery/action.yml#site'];
+const docs = delivery['.github/actions/ci-delivery/action.yml#docs'];
+const loads = (flags) => packTestJobs([], flags, noVolatile).map((job) => job.load);
+const planned = planAffectedJobs([], NONE, noVolatile, null, {});
+assert.deepEqual(
+  planned.jobs.map((job) => job.load),
+  [site, docs, 0],
+);
+assert.deepEqual(loads({ site: true }), [site, 0, 0]);
+assert.deepEqual(loads({ docs: true }), [0, docs, 0]);
+const first = packTestJobs([units[0]], full, new Set(['engine:e/a.test.ts']));
+assert.deepEqual(first[2].engine, [units[0].id]);
+for (const track of ['site', 'docs']) {
+  const incomplete = { ...delivery };
+  delete incomplete[`.github/actions/ci-delivery/action.yml#${track}`];
+  assert.throws(
+    () => packTestJobs([], full, noVolatile, { ...CI_PLAN, delivery: incomplete }),
+    new RegExp('Missing delivery timing for ' + track),
+  );
+}
 const subjects = [...readPoolSubjects()];
 const mixed = jobPhases(
   { engine: [], cli: ['other.test.ts', ...subjects], capture: [] },
@@ -152,7 +176,7 @@ assert.deepEqual(
 );
 assert.equal(new Set(mixed.map((p) => p.env.ASHFOX_TEST_TIMINGS_OUT)).size, mixed.length);
 assert.throws(
-  () => packTestJobs(units, ALL, noVolatile, { ...CI_PLAN, testJobs: 0 }),
+  () => packTestJobs(units, TESTS, noVolatile, { ...CI_PLAN, testJobs: 0 }),
   /at least one test shard/,
 );
 // The variance list comes from configuration rather than planner constants.
@@ -164,7 +188,7 @@ try {
   writeFileSync(file, JSON.stringify(fixtureKeys));
   const fromFile = readVolatileUnits(scratch);
   assert.deepEqual([...fromFile], fixtureKeys);
-  const seeded = packTestJobs(units, ALL, fromFile);
+  const seeded = packTestJobs(units, TESTS, fromFile);
   assert.deepEqual(seeded[0].capture, ['tree']);
   assert.deepEqual(seeded[1].cli, ['c/x.test.ts']);
   writeFileSync(file, JSON.stringify(['cli:c/x.test.ts', 'cli:c/x.test.ts']));
@@ -172,7 +196,7 @@ try {
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }
-assert.throws(() => packTestJobs(units, ALL, new Set(['cli:missing'])), /unknown units/);
+assert.throws(() => packTestJobs(units, TESTS, new Set(['cli:missing'])), /unknown units/);
 
 // Every consecutive three flagged units are placed in distinct jobs, even when a
 // pool subject is flagged. No job gets over ceil(flagged / jobs).
@@ -211,7 +235,7 @@ const assertVolatilePlan = (entries) => {
     .sort((a, b) => b.cost - a.cost || (`${a.kind}:${a.id}` < `${b.kind}:${b.id}` ? -1 : 1));
   assert.ok(ranked.length >= CI_PLAN.testJobs);
   assert.equal(ranked.length, volatile.size);
-  const jobs = packTestJobs(entries, ALL, volatile);
+  const jobs = packTestJobs(entries, TESTS, volatile);
   const placements = ranked.map((unit) =>
     jobs.findIndex((job) => job[unit.kind].includes(unit.id)),
   );
@@ -267,12 +291,12 @@ assert.equal(assertBalanced([{ load: 100 }, { load: 85 }]), 15);
 assert.throws(() => assertBalanced([{ load: 100 }, { load: 84 }]), /exceeds 15%/);
 
 // Skippable quality jobs follow the classifier; outputs publish whether each job runs.
-assert.deepEqual(qualitySkippableJobs(ALL), []);
+assert.deepEqual(qualitySkippableJobs({ products: true }), []);
 assert.deepEqual(qualitySkippableJobs(NONE), ['products']);
 const output = formatPlanOutput(NONE, packTestJobs(units, NONE, noVolatile));
 assert.match(output, /^test_1_run=false$/m);
 assert.match(output, /^quality_skippable=\["products"\]$/m);
-assert.match(formatPlanOutput(ALL, packed), /^test_3_run=true$/m);
+assert.match(formatPlanOutput(TESTS, packed), /^test_3_run=true$/m);
 
 // Partition self-check fails closed on duplicate, unassigned or unknown files.
 assert.equal(assertExactPartition('t', ['a', 'b', 'c'], [['a'], ['c', 'b']]), 3);
