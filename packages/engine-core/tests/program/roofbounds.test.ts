@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource } from '../../src/index';
+import { resolveStructureUnitDesigns } from '../../src/compiler/structure/designResolve';
 import { createRoomIndex } from '../../src/compiler/structure/ops/roomIndex';
 import { runRoofOp } from '../../src/compiler/structure/ops/jigsaw';
 import type { IntVec3 } from '../../src/project/structure/contract';
@@ -136,7 +137,9 @@ function roofState() {
     'ashfox 1\nstructure shelter { density = 2; seed = 1; size = (9b, 12b, 9b); palette { stone = "minecraft:stone"; } set { at = (0b, 0b, 0b); block = stone; } }',
     file,
   );
-  return createEvalState(file, new Map([[file, unit]]), (_, s) => s);
+  const relative = (_owner: string, specifier: string) => specifier;
+  const { units } = resolveStructureUnitDesigns(new Map([[file, unit]]), relative);
+  return createEvalState(file, units, relative);
 }
 function checkSoffits() {
   const state = roofState();
