@@ -128,6 +128,54 @@ export const WORLD_LIGHT_BAKE: WorldLightBakeSpec = Object.freeze({
   blockLightSubdivisions: 2,
 });
 
+/** glTF attribute name of the packed sky + 4-edge attribute (`VEC4` `UNSIGNED_BYTE`, normalized). */
+export const WORLD_SKY_EDGE_ATTRIBUTE = '_SKY_EDGE';
+
+/** glTF attribute name of merged-quad extent in blocks along U and V (`VEC2` `UNSIGNED_BYTE`). */
+export const WORLD_FACE_ST_ATTRIBUTE = '_FACE_ST';
+
+/**
+ * Byte layout and edge-kind contract of `_SKY_EDGE` and `_FACE_ST` on world-chunk primitives.
+ *
+ * One 8-byte-strided vertex `bufferView` replaces the former `_SKY_ACCESS` and `_SKY_EXPOSURE`
+ * stride-4 views at zero net vertex bytes:
+ * - `_SKY_EDGE` (`VEC4` `UNSIGNED_BYTE`, normalized, byte offset `0`):
+ *   - `.x`: subterranean sky access (`0..255` -> `[0, 1]`, `255` = open sky);
+ *   - `.y`: above-ground rain/sky exposure (`0..255` -> `[0, 1]`, `255` = open sky);
+ *   - `.z`, `.w`: 16 face-edge bits (four 3-bit edge kinds for `-U, +U, -V, +V` in `TEXCOORD_0`
+ *     space, bits `12..15` reserved zero; `0` where a primitive has no face edges).
+ * - `_FACE_ST` (`VEC2` `UNSIGNED_BYTE`, unnormalized, byte offset `4`, followed by 2 zero-padding
+ *   bytes): `[extentU, extentV]` in `1..255` metres along `TEXCOORD_0` so the fragment shader
+ *   derives `edgeDist = (uv, extent - uv)` without neighbour texture lookups.
+ */
+export interface WorldFaceEdgeSpec {
+  readonly bitsPerEdge: number;
+  readonly viewByteStride: number;
+  readonly skyEdgeByteOffset: number;
+  readonly stByteOffset: number;
+  readonly kindContinue: number;
+  readonly kindConvex: number;
+  readonly kindConcave: number;
+  readonly kindMaterialChange: number;
+  readonly kindGroundContact: number;
+  readonly kindWaterContact: number;
+  readonly kindOpen: number;
+}
+
+export const WORLD_FACE_EDGE: WorldFaceEdgeSpec = Object.freeze({
+  bitsPerEdge: 3,
+  viewByteStride: 8,
+  skyEdgeByteOffset: 0,
+  stByteOffset: 4,
+  kindContinue: 0,
+  kindConvex: 1,
+  kindConcave: 2,
+  kindMaterialChange: 3,
+  kindGroundContact: 4,
+  kindWaterContact: 5,
+  kindOpen: 6,
+});
+
 /** Closed top-level key set of a world manifest. */
 export const WORLD_MANIFEST_WIRE = {
   schemaVersion: wireRequired('const', WORLD_MANIFEST_SCHEMA_VERSION),

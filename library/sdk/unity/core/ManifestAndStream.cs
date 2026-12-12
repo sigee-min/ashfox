@@ -141,7 +141,7 @@ namespace Ashfox.Runtime
     internal sealed class AshfoxGltfPrimitiveAttributes
     {
         public int POSITION = -1;
-        public int _SKY_EXPOSURE = -1;
+        public int _SKY_EDGE = -1;
     }
 
     [Serializable]
@@ -444,11 +444,11 @@ namespace Ashfox.Runtime
                 data = glb; dataBase = binOffset + bv.byteOffset; dataLen = bv.byteLength;
             }
             int elemBytes = acc.componentType == 5121 ? 1 : (acc.componentType == 5123 ? 2 : 4);
-            if (stride <= 0) stride = elemBytes;
+            if (stride <= 0) stride = elemBytes * 4;
             var vals = new float[acc.count];
             for (int i = 0; i < acc.count; i++)
             {
-                int rel = acc.byteOffset + i * stride;
+                int rel = acc.byteOffset + i * stride + elemBytes;
                 if (rel < 0 || rel + elemBytes > dataLen) { vals[i] = 1f; continue; }
                 int o = dataBase + rel;
                 if (acc.componentType == 5121) vals[i] = acc.normalized ? data[o] / 255f : Mathf.Clamp01(data[o]);
@@ -472,7 +472,7 @@ namespace Ashfox.Runtime
             for (int p = 0; p < gltfMesh.primitives.Length; p++)
             {
                 var prim = gltfMesh.primitives[p];
-                int accIdx = prim?.attributes != null ? prim.attributes._SKY_EXPOSURE : -1;
+                int accIdx = prim?.attributes != null ? prim.attributes._SKY_EDGE : -1;
                 int posIdx = prim?.attributes != null ? prim.attributes.POSITION : -1;
                 if (posIdx < 0 || posIdx >= doc.accessors.Length) return false;
                 int count = doc.accessors[posIdx].count;

@@ -9,12 +9,17 @@ import type {
   GltfPrimitive,
 } from '../contract';
 import { GltfBinaryWriter } from './binary';
-import { addUnitByteAttribute, vertexColorAttribute } from './primitive';
+import { vertexColorAttribute } from './primitive';
+import {
+  WORLD_FACE_ST_ATTRIBUTE,
+  WORLD_SKY_EDGE_ATTRIBUTE,
+} from '../../../../../../../library/sdk/spec/worldManifest';
 import {
   compactBufferViews,
   computeCanonicalWaterBounds,
   readAccessorValues,
   transformNodeForBounds,
+  writeSkyEdgeAccessors,
 } from './quantizeTransform';
 import { computeOrthogonalTangents } from './tangent';
 import { optimizeVertexCache, remapVertexAttribute } from './vertexCache';
@@ -135,8 +140,8 @@ interface RawPrimitiveStreams {
   readonly rawUv1: number[] | undefined;
   readonly rawDepth: number[] | undefined;
   readonly rawCascade: number[] | undefined;
-  readonly rawSkyAccess: number[] | undefined;
-  readonly rawSkyExposure: number[] | undefined;
+  readonly rawSkyEdge: number[] | undefined;
+  readonly rawFaceSt: number[] | undefined;
   readonly rawColor: number[] | undefined;
   readonly rawIndices: number[];
   readonly rawTan: number[] | undefined;
@@ -157,8 +162,8 @@ const readRawPrimitiveStreams = (
   const rawUv1 = read(prim.attributes.TEXCOORD_1);
   const rawDepth = read(prim.attributes._WATER_DEPTH);
   const rawCascade = read(prim.attributes._WATER_CASCADE);
-  const rawSkyAccess = read(prim.attributes._SKY_ACCESS);
-  const rawSkyExposure = read(prim.attributes._SKY_EXPOSURE);
+  const rawSkyEdge = read(prim.attributes[WORLD_SKY_EDGE_ATTRIBUTE]);
+  const rawFaceSt = read(prim.attributes[WORLD_FACE_ST_ATTRIBUTE]);
   const rawColor = read(prim.attributes.COLOR_0);
   const rawIndices = read(prim.indices) ?? Array.from({ length: rawPos.length / 3 }, (_, i) => i);
   const needsTan =
@@ -175,8 +180,8 @@ const readRawPrimitiveStreams = (
     rawUv1,
     rawDepth,
     rawCascade,
-    rawSkyAccess,
-    rawSkyExposure,
+    rawSkyEdge,
+    rawFaceSt,
     rawColor,
     rawIndices,
     rawTan,
@@ -202,29 +207,22 @@ const writeExtraStreamAccessors = (
   s: ReturnType<typeof readRawPrimitiveStreams>,
   vCount: number,
   remap: Uint32Array | null,
-): Partial<
-  Pick<
-    GltfPrimitive['attributes'],
-    '_WATER_DEPTH' | '_WATER_CASCADE' | '_SKY_ACCESS' | '_SKY_EXPOSURE'
-  >
-> => {
+): Partial<GltfPrimitive['attributes']> => {
   const float = (vals: number[] | undefined, size: 1 | 3) => {
     const ordered = remapOpt(vals, vCount, remap);
     return ordered === undefined ? undefined : writer.addFloatAccessor(ordered, size, false, 34962);
   };
-  const unit = (vals: number[] | undefined) => {
-    const ordered = remapOpt(vals, vCount, remap);
-    return ordered === undefined ? undefined : addUnitByteAttribute(writer, ordered);
-  };
   const depth = float(s.rawDepth, 1);
   const cascade = float(s.rawCascade, 3);
-  const access = unit(s.rawSkyAccess);
-  const exposure = unit(s.rawSkyExposure);
   return {
     ...(depth === undefined ? {} : { _WATER_DEPTH: depth }),
     ...(cascade === undefined ? {} : { _WATER_CASCADE: cascade }),
-    ...(access === undefined ? {} : { _SKY_ACCESS: access }),
-    ...(exposure === undefined ? {} : { _SKY_EXPOSURE: exposure }),
+    ...writeSkyEdgeAccessors(
+      writer,
+      remapOpt(s.rawSkyEdge, vCount, remap),
+      remapOpt(s.rawFaceSt, vCount, remap),
+      vCount,
+    ),
   };
 };
 

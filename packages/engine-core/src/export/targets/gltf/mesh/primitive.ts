@@ -11,7 +11,12 @@ import {
 } from './vertexLayout';
 import { weldPrimitiveGeometry } from './weld';
 import { quantizeUnitByte } from './unitByte';
-import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../../../../../library/sdk/spec/worldManifest';
+import {
+  WORLD_FACE_EDGE,
+  WORLD_FACE_ST_ATTRIBUTE,
+  WORLD_LIGHT_BAKE_ATTRIBUTE,
+  WORLD_SKY_EDGE_ATTRIBUTE,
+} from '../../../../../../../library/sdk/spec/worldManifest';
 
 interface PrimitiveStreams {
   readonly positions: ArrayLike<number>;
@@ -23,6 +28,8 @@ interface PrimitiveStreams {
   readonly skyAccess?: ArrayLike<number> | undefined;
   readonly skyExposure?: ArrayLike<number> | undefined;
   readonly lightBake?: ArrayLike<number> | undefined;
+  readonly faceEdge?: ArrayLike<number> | undefined;
+  readonly faceSt?: ArrayLike<number> | undefined;
   readonly joints: ArrayLike<number> | undefined;
   readonly colors: ArrayLike<number> | undefined;
   readonly tangents: ArrayLike<number> | undefined;
@@ -38,12 +45,9 @@ const remapOptional = (
     ? undefined
     : remapVertexAttribute(values, values.length / vertexCount, remap);
 
-// The light bake view follows the legacy meshopt remap; it must not alter vertex ordering.
+// The light-bake and sky-edge views follow the meshopt remap; they must not alter vertex ordering.
 const hasSeparateAttributeViews = (streams: PrimitiveStreams): boolean =>
-  streams.waterDepth !== undefined ||
-  streams.waterCascade !== undefined ||
-  streams.skyAccess !== undefined ||
-  streams.skyExposure !== undefined;
+  streams.waterDepth !== undefined || streams.waterCascade !== undefined;
 
 const remapStreams = (
   streams: PrimitiveStreams,
@@ -60,6 +64,8 @@ const remapStreams = (
   skyAccess: remapOptional(streams.skyAccess, vertexCount, remap),
   skyExposure: remapOptional(streams.skyExposure, vertexCount, remap),
   lightBake: remapOptional(streams.lightBake, vertexCount, remap),
+  faceEdge: remapOptional(streams.faceEdge, vertexCount, remap),
+  faceSt: remapOptional(streams.faceSt, vertexCount, remap),
   joints: remapOptional(streams.joints, vertexCount, remap),
   colors: remapOptional(streams.colors, vertexCount, remap),
   tangents: remapOptional(streams.tangents, vertexCount, remap),
@@ -112,6 +118,8 @@ const preparePrimitiveStreams = (
           skyAccess: streams.skyAccess,
           skyExposure: streams.skyExposure,
           lightBake: streams.lightBake,
+          faceEdge: streams.faceEdge,
+          faceSt: streams.faceSt,
           joints: streams.joints,
           colors: streams.colors,
           tangents: streams.tangents,
@@ -130,6 +138,8 @@ const preparePrimitiveStreams = (
           skyAccess: welded.skyAccess,
           skyExposure: welded.skyExposure,
           lightBake: welded.lightBake,
+          faceEdge: welded.faceEdge,
+          faceSt: welded.faceSt,
           joints: welded.joints,
           colors: welded.colors,
           tangents: welded.tangents,
@@ -203,36 +213,6 @@ const addFloatAttribute = (
   return writer.state.accessors.length - 1;
 };
 
-/** Byte stride of a unit-byte view: glTF vertex elements must sit on 4-byte boundaries. */
-const UNIT_BYTE_STRIDE = 4;
-
-/**
- * Writes a unit scalar (`_SKY_ACCESS`, `_SKY_EXPOSURE`) as a normalized UNSIGNED_BYTE SCALAR
- * (decoded to `[0, 1]` by every importer). Each element occupies one byte of a 4-byte-strided view so the accessor stays
- * aligned; the zero padding is what EXT_meshopt_compression's attribute filter removes.
- */
-export const addUnitByteAttribute = (
-  writer: GltfBinaryWriter,
-  values: ArrayLike<number>,
-): number => {
-  const bytes = new Uint8Array(values.length * UNIT_BYTE_STRIDE);
-  for (let i = 0; i < values.length; i += 1) {
-    bytes[i * UNIT_BYTE_STRIDE] = quantizeUnitByte(values[i]!);
-  }
-  const bufferView = writer.addBufferView(bytes);
-  const view = writer.state.bufferViews[bufferView]!;
-  view.target = 34962;
-  view.byteStride = UNIT_BYTE_STRIDE;
-  writer.state.accessors.push({
-    bufferView,
-    componentType: 5121,
-    normalized: true,
-    count: values.length,
-    type: 'SCALAR',
-  });
-  return writer.state.accessors.length - 1;
-};
-
 /**
  * A `_LIGHT_BAKE` byte stream (4 per vertex) when it covers every vertex, `undefined` when it is
  * empty; a partial stream means an emitter skipped the light sampler and fails loudly.
@@ -266,6 +246,104 @@ const addLightBakeAttribute = (writer: GltfBinaryWriter, bytes: ArrayLike<number
   return writer.state.accessors.length - 1;
 };
 
+/**
+ * A face-edge byte stream (2 per vertex) when it covers every vertex, `undefined` when empty.
+ */
+export const faceEdgeStream = (
+  bytes: readonly number[] | undefined,
+  vertexCount: number,
+): readonly number[] | undefined => {
+  if (!bytes || bytes.length === 0) return undefined;
+  if (bytes.length !== vertexCount * 2) {
+    throw new Error(
+      `${WORLD_SKY_EDGE_ATTRIBUTE} face-edge stream covers ${bytes.length / 2} of ${vertexCount} vertices`,
+    );
+  }
+  return bytes;
+};
+
+/**
+ * A `_FACE_ST` byte stream (2 per vertex) when it covers every vertex, `undefined` when empty.
+ */
+export const faceStStream = (
+  bytes: readonly number[] | undefined,
+  vertexCount: number,
+): readonly number[] | undefined => {
+  if (!bytes || bytes.length === 0) return undefined;
+  if (bytes.length !== vertexCount * 2) {
+    throw new Error(
+      `${WORLD_FACE_ST_ATTRIBUTE} covers ${bytes.length / 2} of ${vertexCount} vertices`,
+    );
+  }
+  return bytes;
+};
+
+/**
+ * Writes `_SKY_EDGE` (`VEC4` normalized `UNSIGNED_BYTE` @0: `.x` skyAccess, `.y` skyExposure,
+ * `.zw` 16 face-edge bits) and optional `_FACE_ST` (`VEC2` `UNSIGNED_BYTE` @4) into one
+ * 8-byte-strided vertex `bufferView`.
+ */
+export const addSkyEdgeAttributes = (
+  writer: GltfBinaryWriter,
+  vertexCount: number,
+  skyAccess: ArrayLike<number> | undefined,
+  skyExposure: ArrayLike<number> | undefined,
+  faceEdge: ArrayLike<number> | undefined,
+  faceSt: ArrayLike<number> | undefined,
+): { readonly skyEdge: number; readonly faceSt?: number } => {
+  const stride = WORLD_FACE_EDGE.viewByteStride;
+  const skyEdgeOff = WORLD_FACE_EDGE.skyEdgeByteOffset;
+  const stOff = WORLD_FACE_EDGE.stByteOffset;
+  const bytes = new Uint8Array(vertexCount * stride);
+  for (let i = 0; i < vertexCount; i += 1) {
+    const dst = i * stride;
+    const src2 = i * 2;
+    bytes[dst + skyEdgeOff] = skyAccess ? quantizeUnitByte(skyAccess[i]!) : 255;
+    bytes[dst + skyEdgeOff + 1] = skyExposure ? quantizeUnitByte(skyExposure[i]!) : 255;
+    bytes[dst + skyEdgeOff + 2] = faceEdge ? faceEdge[src2]! & 0xff : 0;
+    bytes[dst + skyEdgeOff + 3] = faceEdge ? faceEdge[src2 + 1]! & 0x0f : 0;
+    if (faceSt) {
+      bytes[dst + stOff] = faceSt[src2]! & 0xff;
+      bytes[dst + stOff + 1] = faceSt[src2 + 1]! & 0xff;
+    }
+  }
+  const bufferView = writer.addBufferView(bytes);
+  const view = writer.state.bufferViews[bufferView]!;
+  view.target = 34962;
+  view.byteStride = stride;
+  const skyEdgeAcc = writer.state.accessors.length;
+  writer.state.accessors.push({
+    bufferView,
+    ...(skyEdgeOff > 0 ? { byteOffset: skyEdgeOff } : {}),
+    componentType: 5121,
+    normalized: true,
+    count: vertexCount,
+    type: 'VEC4',
+  });
+  if (!faceSt) return { skyEdge: skyEdgeAcc };
+  const faceStAcc = writer.state.accessors.length;
+  writer.state.accessors.push({
+    bufferView,
+    ...(stOff > 0 ? { byteOffset: stOff } : {}),
+    componentType: 5121,
+    count: vertexCount,
+    type: 'VEC2',
+  });
+  return { skyEdge: skyEdgeAcc, faceSt: faceStAcc };
+};
+
+const skyEdgeAttributeEntries = (
+  skyEdgeAccs: { readonly skyEdge: number; readonly faceSt?: number } | undefined,
+): Partial<GltfPrimitive['attributes']> =>
+  skyEdgeAccs === undefined
+    ? {}
+    : {
+        [WORLD_SKY_EDGE_ATTRIBUTE]: skyEdgeAccs.skyEdge,
+        ...(skyEdgeAccs.faceSt !== undefined
+          ? { [WORLD_FACE_ST_ATTRIBUTE]: skyEdgeAccs.faceSt }
+          : {}),
+      };
+
 const buildPrimitiveAttributes = (
   writer: GltfBinaryWriter,
   streams: PrimitiveStreams,
@@ -286,15 +364,20 @@ const buildPrimitiveAttributes = (
   const cascadeAcc = streams.waterCascade
     ? addFloatAttribute(writer, streams.waterCascade, 'VEC3')
     : undefined;
-  const skyAccessAcc = streams.skyAccess
-    ? addUnitByteAttribute(writer, streams.skyAccess)
-    : undefined;
-  const skyExposureAcc = streams.skyExposure
-    ? addUnitByteAttribute(writer, streams.skyExposure)
-    : undefined;
   const lightBakeAcc = streams.lightBake
     ? addLightBakeAttribute(writer, streams.lightBake)
     : undefined;
+  const skyEdgeAccs =
+    streams.skyAccess || streams.skyExposure || streams.faceEdge || streams.faceSt
+      ? addSkyEdgeAttributes(
+          writer,
+          streams.positions.length / 3,
+          streams.skyAccess,
+          streams.skyExposure,
+          streams.faceEdge,
+          streams.faceSt,
+        )
+      : undefined;
   return {
     POSITION: attr.position,
     NORMAL: attr.normal,
@@ -303,9 +386,8 @@ const buildPrimitiveAttributes = (
     ...(attr.uv1 !== undefined ? { TEXCOORD_1: attr.uv1 } : {}),
     ...(depthAcc !== undefined ? { _WATER_DEPTH: depthAcc } : {}),
     ...(cascadeAcc !== undefined ? { _WATER_CASCADE: cascadeAcc } : {}),
-    ...(skyAccessAcc !== undefined ? { _SKY_ACCESS: skyAccessAcc } : {}),
-    ...(skyExposureAcc !== undefined ? { _SKY_EXPOSURE: skyExposureAcc } : {}),
     ...(lightBakeAcc !== undefined ? { [WORLD_LIGHT_BAKE_ATTRIBUTE]: lightBakeAcc } : {}),
+    ...skyEdgeAttributeEntries(skyEdgeAccs),
     ...vertexColorAttribute(attr.color),
     ...(attr.joints !== undefined && attr.weights !== undefined
       ? { JOINTS_0: attr.joints, WEIGHTS_0: attr.weights }
@@ -329,6 +411,8 @@ export const compileGltfPrimitive = (
   skyAccess?: ArrayLike<number>,
   skyExposure?: ArrayLike<number>,
   lightBake?: ArrayLike<number>,
+  faceEdge?: ArrayLike<number>,
+  faceSt?: ArrayLike<number>,
 ): GltfPrimitive => {
   const streams = preparePrimitiveStreams(
     {
@@ -341,6 +425,8 @@ export const compileGltfPrimitive = (
       skyAccess,
       skyExposure,
       lightBake,
+      faceEdge,
+      faceSt,
       joints,
       colors: colors?.values,
       tangents,
@@ -370,6 +456,8 @@ export const compileQuantizedGltfPrimitive = (
   skyAccess?: ArrayLike<number>,
   skyExposure?: ArrayLike<number>,
   lightBake?: ArrayLike<number>,
+  faceEdge?: ArrayLike<number>,
+  faceSt?: ArrayLike<number>,
 ): GltfPrimitive => {
   const qPositions = normalizePositionsWithBounds(positions, bounds);
   const uvResult = uvs !== undefined ? encodeQuantizedUvs(uvs) : undefined;
@@ -395,5 +483,7 @@ export const compileQuantizedGltfPrimitive = (
     skyAccess,
     skyExposure,
     lightBake,
+    faceEdge,
+    faceSt,
   );
 };

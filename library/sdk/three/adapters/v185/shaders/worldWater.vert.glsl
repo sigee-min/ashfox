@@ -3,8 +3,7 @@ attribute vec2 uv1;
 #endif
 attribute float _water_depth;
 attribute vec3 _water_cascade;
-attribute float _sky_access;
-attribute float _sky_exposure;
+attribute vec4 _sky_edge;
 uniform float uTime;
 uniform float uFlowSpeed;
 uniform float uWaveHeight;
@@ -99,8 +98,8 @@ void main() {
   vDepth = depth;
   vMarine = marine;
   vCascade = _water_cascade;
-  vSkyAccess = uHasSkyAccess > 0.5 ? clamp(_sky_access, 0.03, 1.0) : 1.0;
-  vSkyExposure = uHasSkyExposure > 0.5 ? clamp(_sky_exposure, 0.0, 1.0) : vSkyAccess;
+  vSkyAccess = uHasSkyAccess > 0.5 ? clamp(_sky_edge.x, 0.03, 1.0) : 1.0;
+  vSkyExposure = uHasSkyExposure > 0.5 ? clamp(_sky_edge.y, 0.0, 1.0) : vSkyAccess;
   vec3 aerialVec = wp.xyz - cameraPosition;
   float aerialDist = length(aerialVec);
   vec3 aerialDir = aerialVec / max(aerialDist, 0.0001);

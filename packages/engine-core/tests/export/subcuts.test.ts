@@ -185,19 +185,18 @@ for (const [i, chunk] of chunks.entries()) {
     );
   assert.equal(waterPrimitives.length, 3, 'water in all three LODs');
   for (const [lod, { attributes }] of waterPrimitives.entries()) {
-    for (const key of ['_SKY_ACCESS', '_SKY_EXPOSURE'] as const) {
-      const index = attributes[key];
-      // The fully exposed coarsest water primitive in chunk 1 needs no sky streams.
-      if (i === 1 && lod === 2) {
-        assert.equal(index, undefined, key);
-        continue;
-      }
-      assert.ok(index !== undefined, key);
-      const accessor = accessors[index]!;
-      assert.equal(accessor.count, accessors[attributes.POSITION]!.count);
-      assert.equal(accessor.componentType, 5121);
-      assert.equal(accessor.normalized, true);
+    const index = attributes._SKY_EDGE;
+    // The fully exposed coarsest water primitive in chunk 1 needs no sky streams.
+    if (i === 1 && lod === 2) {
+      assert.equal(index, undefined, '_SKY_EDGE');
+      continue;
     }
+    assert.ok(index !== undefined, '_SKY_EDGE');
+    const accessor = accessors[index]!;
+    assert.equal(accessor.count, accessors[attributes.POSITION]!.count);
+    assert.equal(accessor.type, 'VEC4');
+    assert.equal(accessor.componentType, 5121);
+    assert.equal(accessor.normalized, true);
   }
   const waterMaterials = materials.filter((mat) => mat.extras?.ashfoxWater);
   assert.ok(waterMaterials.length);
@@ -213,9 +212,11 @@ for (const [i, chunk] of chunks.entries()) {
 // Canonical surface layers add terrain material extras to each chunk GLB (#796).
 // Sheltered water now serializes separate cave sky access and above-ground rain exposure.
 // Water materials carry only the resolved body index and flow speed (#1174).
+// Packed `_SKY_EDGE` + `_FACE_ST` stride-8 view replaces `_SKY_ACCESS`/`_SKY_EXPOSURE` (#797).
+// Meshopt groups triangles by face data before reordering vertices (#797).
 assert.deepEqual(chunks.map(digestChunk), [
-  'd091fa33cdfee387de37f7daf1a7943659dbf2a9b96903c1cfdde6be731c4f8b',
-  '2dd5186c39c88e1e5e060e9110e72cf46682618f61b8275226ae7474861b1533',
+  'd637896f56cfff3a249f47e0aaed73ec9cdb7b00bcba6a44349f9bc8f75a23f8',
+  '73adacf074a39f8c8948f5a8da82a50f69234ea5ac08e78c5d8d3ea46ffebe90',
 ]);
 
 // A coalesced prop in an emitted subterranean span uses the very ASUB bytes delivered to runtime.

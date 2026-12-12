@@ -5,6 +5,17 @@ import { canonicalJsonString } from '../../../../canonicalJson';
 import type { CompiledGltf } from '../build';
 import type { GltfAccessor, GltfBufferView, GltfDocument } from '../contract';
 import { assembleMeshoptLayout, type MeshoptViewPayload } from './meshoptLayout';
+import {
+  WORLD_FACE_EDGE,
+  WORLD_FACE_ST_ATTRIBUTE,
+  WORLD_LIGHT_BAKE_ATTRIBUTE,
+  WORLD_SKY_EDGE_ATTRIBUTE,
+} from '../../../../../../../library/sdk/spec/worldManifest';
+
+export interface AuxiliaryVertexView {
+  readonly view: number;
+  readonly stride: number;
+}
 
 type MeshoptMode = 'ATTRIBUTES' | 'TRIANGLES' | 'INDICES';
 
@@ -210,4 +221,89 @@ export const encodeMeshoptBufferViews = (optimized: CompiledGltf): CompiledGltf 
   if (encoded.size === 0) return optimized;
   const finalResult = buildCompressedResult(optimized, encoded);
   return compiledByteLength(finalResult) < compiledByteLength(optimized) ? finalResult : optimized;
+};
+
+type MeshPrimitive = NonNullable<GltfDocument['meshes']>[number]['primitives'][number];
+
+const isAuxBufferView = (
+  view: GltfBufferView | undefined,
+  count: number,
+  stride: number,
+): boolean =>
+  view?.buffer === 0 &&
+  view.target === 34962 &&
+  view.byteStride === stride &&
+  view.byteLength === count * stride;
+
+const resolveLightBakeView = (
+  prim: MeshPrimitive,
+  accessors: readonly GltfAccessor[],
+  views: readonly GltfBufferView[],
+  pos: GltfAccessor,
+): number | undefined => {
+  const id = prim.attributes[WORLD_LIGHT_BAKE_ATTRIBUTE];
+  const acc = id !== undefined ? accessors[id] : undefined;
+  const ok =
+    acc !== undefined &&
+    acc.bufferView !== pos.bufferView &&
+    acc.count === pos.count &&
+    acc.type === 'VEC4' &&
+    acc.componentType === 5121 &&
+    acc.normalized === true &&
+    (acc.byteOffset ?? 0) === 0 &&
+    isAuxBufferView(views[acc.bufferView], pos.count, 4);
+  return ok ? acc.bufferView : undefined;
+};
+
+const resolveSkyEdgeView = (
+  prim: MeshPrimitive,
+  accessors: readonly GltfAccessor[],
+  views: readonly GltfBufferView[],
+  pos: GltfAccessor,
+): number | undefined => {
+  const skyId = prim.attributes[WORLD_SKY_EDGE_ATTRIBUTE];
+  const sky = skyId !== undefined ? accessors[skyId] : undefined;
+  if (!sky) return undefined;
+  const stId = prim.attributes[WORLD_FACE_ST_ATTRIBUTE];
+  const st = stId !== undefined ? accessors[stId] : undefined;
+  const stride = WORLD_FACE_EDGE.viewByteStride;
+  const stOk =
+    stId === undefined ||
+    (st !== undefined &&
+      st.bufferView === sky.bufferView &&
+      st.count === pos.count &&
+      st.type === 'VEC2' &&
+      st.componentType === 5121 &&
+      (st.byteOffset ?? 0) === WORLD_FACE_EDGE.stByteOffset);
+  const ok =
+    stOk &&
+    sky.bufferView !== pos.bufferView &&
+    sky.count === pos.count &&
+    sky.type === 'VEC4' &&
+    sky.componentType === 5121 &&
+    sky.normalized === true &&
+    (sky.byteOffset ?? 0) === WORLD_FACE_EDGE.skyEdgeByteOffset &&
+    isAuxBufferView(views[sky.bufferView], pos.count, stride);
+  return ok ? sky.bufferView : undefined;
+};
+
+/** Additive terrain views (`_LIGHT_BAKE`, `_SKY_EDGE`/`_FACE_ST`) follow the legacy reorder without changing eligibility. */
+export const resolveAdditiveTerrainViews = (
+  prim: MeshPrimitive,
+  accessors: readonly GltfAccessor[],
+  views: readonly GltfBufferView[],
+  pos: GltfAccessor,
+): {
+  readonly lightBakeView?: number;
+  readonly skyEdgeView?: number;
+  readonly extraViews: readonly AuxiliaryVertexView[];
+} => {
+  const extraViews: AuxiliaryVertexView[] = [];
+  const lightBakeView = resolveLightBakeView(prim, accessors, views, pos);
+  if (lightBakeView !== undefined) extraViews.push({ view: lightBakeView, stride: 4 });
+  const skyEdgeView = resolveSkyEdgeView(prim, accessors, views, pos);
+  if (skyEdgeView !== undefined) {
+    extraViews.push({ view: skyEdgeView, stride: WORLD_FACE_EDGE.viewByteStride });
+  }
+  return { lightBakeView, skyEdgeView, extraViews };
 };

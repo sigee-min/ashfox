@@ -335,7 +335,13 @@ class AshfoxWorldBatch:
 		return out
 
 	static func _read_sky_exposure_accessor(doc: Dictionary, bin_chunk: PackedByteArray, acc_idx: int) -> PackedFloat32Array:
-		return _read_attribute_accessor(doc, bin_chunk, acc_idx, 1, true)
+		var vec4 := _read_attribute_accessor(doc, bin_chunk, acc_idx, 4, true)
+		var count: int = int(vec4.size() / 4.0)
+		var out := PackedFloat32Array()
+		out.resize(count)
+		for i in range(count):
+			out[i] = vec4[i * 4 + 1]
+		return out
 
 	static func _read_instance_transforms(doc: Dictionary, bin_chunk: PackedByteArray, attrs: Dictionary) -> Array[Transform3D]:
 		var result: Array[Transform3D] = []
@@ -373,8 +379,8 @@ class AshfoxWorldBatch:
 			var vals := PackedFloat32Array()
 			if s < count_min:
 				var attrs: Dictionary = prims[s].get("attributes", {})
-				if attrs.has("_SKY_EXPOSURE"):
-					vals = _read_sky_exposure_accessor(doc, bin_chunk, int(attrs["_SKY_EXPOSURE"]))
+				if attrs.has("_SKY_EDGE"):
+					vals = _read_sky_exposure_accessor(doc, bin_chunk, int(attrs["_SKY_EDGE"]))
 					if vals.size() == verts.size():
 						any_bound = true
 			if vals.size() != verts.size():

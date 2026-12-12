@@ -183,7 +183,7 @@ const compileWaterPrimitive = (
   const skyExposure =
     buf.skyExposure && buf.skyExposure.length === vCount && buf.skyExposure.some((v) => v < 0.999)
       ? buf.skyExposure
-      : undefined;
+      : skyAccess;
   return compileGltfPrimitive(
     writer,
     buf.positions,

@@ -154,11 +154,8 @@ float ashfoxMacroValue(vec3 worldPos, vec2 macroScales) {
 // @ashfox:generated-end terrainPom
 
 // @section vert_pars
-#ifdef ASHFOX_HAS_SKY_ACCESS
-attribute float _sky_access;
-#endif
-#ifdef ASHFOX_HAS_SKY_EXPOSURE
-attribute float _sky_exposure;
+#if defined(ASHFOX_HAS_SKY_ACCESS) || defined(ASHFOX_HAS_SKY_EXPOSURE)
+attribute vec4 _sky_edge;
 #endif
 #ifdef ASHFOX_SCATTER_SKY_EXPOSURE
 #ifndef USE_UV1
@@ -457,12 +454,12 @@ vec3 ashfoxAerialTerrainScatter(vec3 zenith, vec3 horizon, vec3 fogColor, vec3 s
 // @section vert_body
 #include <worldpos_vertex>
 #ifdef ASHFOX_HAS_SKY_ACCESS
-vAshfoxSkyAccess = clamp(_sky_access, 0.03, 1.0);
+vAshfoxSkyAccess = clamp(_sky_edge.x, 0.03, 1.0);
 #else
 vAshfoxSkyAccess = 1.0;
 #endif
 #ifdef ASHFOX_HAS_SKY_EXPOSURE
-vAshfoxSkyExposure = clamp(_sky_exposure, 0.0, 1.0);
+vAshfoxSkyExposure = clamp(_sky_edge.y, 0.0, 1.0);
 #elif defined(ASHFOX_SCATTER_SKY_EXPOSURE)
 vAshfoxSkyExposure = clamp(uv1.x, 0.0, 1.0);
 #elif defined(ASHFOX_HAS_INST_WET_EXPOSURE)

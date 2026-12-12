@@ -166,13 +166,9 @@ export function createAshfoxWaterMaterial(
   const ripple = extractWaterRippleMap(meshes);
   const hasDepth =
     opts?.hasDepth ?? [...meshes].every((m) => Boolean(m.geometry?.getAttribute('_water_depth')));
-  const hasSkyAccess =
-    opts?.hasSkyAccess ??
-    [...meshes].every((m) => Boolean(m.geometry?.getAttribute('_sky_access')));
-  const hasSkyExposure =
-    opts?.hasSkyExposure ??
-    (meshes.size > 0 &&
-      [...meshes].every((m) => Boolean(m.geometry?.getAttribute('_sky_exposure'))));
+  const hasSkyEdge = [...meshes].every((m) => Boolean(m.geometry?.getAttribute('_sky_edge')));
+  const hasSkyAccess = opts?.hasSkyAccess ?? hasSkyEdge;
+  const hasSkyExposure = opts?.hasSkyExposure ?? (meshes.size > 0 && hasSkyEdge);
   const d = WORLD_WATER_DEFAULT_SETTINGS;
   const qualitySpec: LookQualitySpec = LOOK_QUALITY_TIERS[opts?.quality ?? 'balanced'];
   const causticOctaves = qualitySpec.waterCausticOctaves;
@@ -272,8 +268,9 @@ export function waterMaterialForGeometry(
   mesh: THREE.Mesh,
   cascade: boolean,
 ): THREE.ShaderMaterial {
-  const hasSkyExposure = Boolean(mesh.geometry?.getAttribute('_sky_exposure'));
-  const hasSkyAccess = Boolean(mesh.geometry?.getAttribute('_sky_access'));
+  const hasSkyEdge = Boolean(mesh.geometry?.getAttribute('_sky_edge'));
+  const hasSkyExposure = hasSkyEdge;
+  const hasSkyAccess = hasSkyEdge;
   const hasDepth = Boolean(mesh.geometry?.getAttribute('_water_depth'));
   const key = [cascade, hasSkyExposure, hasSkyAccess, hasDepth].map(Number).join('');
   let variant = variants.get(key);

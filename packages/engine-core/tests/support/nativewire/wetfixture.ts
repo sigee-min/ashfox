@@ -319,13 +319,14 @@ export const wetFixture = () => {
       const node = doc.nodes.find((n) => n.name?.endsWith(`_LOD${tier}_water`))!;
       assert.ok(node, `LOD${tier} water present`);
       const primitive = doc.meshes[node.mesh!]!.primitives[0]!;
-      const exposure = primitive.attributes._SKY_EXPOSURE;
+      const skyEdge = primitive.attributes._SKY_EDGE;
       assert.notEqual(
-        exposure,
+        skyEdge,
         undefined,
         `chunk ${chunk.cx} LOD${tier} roofed water retains baked mask`,
       );
-      const vals = readAccessor(doc, bin, exposure!);
+      const raw = readAccessor(doc, bin, skyEdge!);
+      const vals = Array.from({ length: raw.length / 4 }, (_, i) => raw[i * 4 + 1]!);
       assert.ok(
         vals.some((v) => v === 0) && vals.some((v) => v === 1),
         `LOD${tier} has dry and wet water`,
@@ -353,8 +354,8 @@ const mixedWater = (query: (x: number, y: number, z: number) => number) => {
     new Map([[0, { surface: 0, cascade: 1 }]]),
   );
   assert.equal(prims.length, 2);
-  assert.notEqual(prims[0]!.attributes._SKY_EXPOSURE, undefined);
-  assert.equal(prims[1]!.attributes._SKY_EXPOSURE, undefined);
+  assert.notEqual(prims[0]!.attributes._SKY_EDGE, undefined);
+  assert.equal(prims[1]!.attributes._SKY_EDGE, undefined);
   const meshes: GltfMesh[] = [
     { name: 'mixed_water', primitives: prims, extras: { ashfoxRole: 'water' } },
   ];
@@ -413,9 +414,12 @@ const mixedWater = (query: (x: number, y: number, z: number) => number) => {
   const parts = doc.meshes[0]!.primitives.map((prim) => ({
     vertexCount: doc.accessors[prim.attributes.POSITION!]!.count,
     exposure:
-      prim.attributes._SKY_EXPOSURE === undefined
+      prim.attributes._SKY_EDGE === undefined
         ? null
-        : Array.from(readAccessor(doc, bin, prim.attributes._SKY_EXPOSURE)),
+        : (() => {
+            const raw = readAccessor(doc, bin, prim.attributes._SKY_EDGE);
+            return Array.from({ length: raw.length / 4 }, (_, i) => raw[i * 4 + 1]!);
+          })(),
   }));
   return { glb, parts, scatterGolden };
 };

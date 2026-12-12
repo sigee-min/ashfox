@@ -1,6 +1,10 @@
 import type { ResolvedCamera } from '../../../../../../library/sdk/spec/camera';
 import type { ResolvedLook } from '../../../../../../library/sdk/spec/look';
-import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../../../../library/sdk/spec/worldManifest';
+import {
+  WORLD_FACE_ST_ATTRIBUTE,
+  WORLD_LIGHT_BAKE_ATTRIBUTE,
+  WORLD_SKY_EDGE_ATTRIBUTE,
+} from '../../../../../../library/sdk/spec/worldManifest';
 import type { HooksDocument } from '../../../hooks/contract';
 import type { ModelArmorMeta, ModelRigMeta } from '../../../hooks/armor/contract';
 import type { BoneNode, MotionCue } from '../../../model';
@@ -73,10 +77,10 @@ export interface GltfPrimitive {
     TEXCOORD_0?: number;
     TEXCOORD_1?: number;
     [WORLD_LIGHT_BAKE_ATTRIBUTE]?: number;
+    [WORLD_SKY_EDGE_ATTRIBUTE]?: number;
+    [WORLD_FACE_ST_ATTRIBUTE]?: number;
     _WATER_DEPTH?: number;
     _WATER_CASCADE?: number;
-    _SKY_ACCESS?: number;
-    _SKY_EXPOSURE?: number;
     COLOR_0?: number;
     JOINTS_0?: number;
     WEIGHTS_0?: number;

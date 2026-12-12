@@ -274,7 +274,7 @@ const testSkyAccessPreservesShader = (skyFirst: boolean): void => {
   };
   const exposed = new THREE.Mesh(new THREE.BoxGeometry(), material);
   const sheltered = new THREE.Mesh(new THREE.BoxGeometry(), material);
-  sheltered.geometry.setAttribute('_sky_access', new THREE.Float32BufferAttribute([0], 1));
+  sheltered.geometry.setAttribute('_sky_edge', new THREE.Float32BufferAttribute([0, 0, 0, 0], 4));
   world.add(...(skyFirst ? [sheltered, exposed] : [exposed, sheltered]));
   const atmo = createAshfoxWorldAtmosphere(scene);
   let arrayTexture: THREE.DataArrayTexture | undefined;

@@ -2,12 +2,22 @@ import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 
 import type { CompiledGltf } from '../build';
 import type { GltfAccessor, GltfBufferView, GltfDocument } from '../contract';
-import { encodeMeshoptBufferViews } from './meshoptEncode';
-import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../../../../../library/sdk/spec/worldManifest';
+import {
+  encodeMeshoptBufferViews,
+  resolveAdditiveTerrainViews,
+  type AuxiliaryVertexView,
+} from './meshoptEncode';
+import {
+  WORLD_FACE_EDGE,
+  WORLD_FACE_ST_ATTRIBUTE,
+  WORLD_LIGHT_BAKE_ATTRIBUTE,
+  WORLD_SKY_EDGE_ATTRIBUTE,
+} from '../../../../../../../library/sdk/spec/worldManifest';
 
 interface ReorderCandidate {
+  faceView: number | undefined;
   vertexView: number;
-  lightBakeView?: number;
+  extraViews: readonly AuxiliaryVertexView[];
   indexView: number;
   vertexCount: number;
   vertexStride: number;
@@ -28,6 +38,7 @@ const isValidReorderLayout = (
   accessors: readonly GltfAccessor[],
   stride: number,
   lightBakeView: number | undefined,
+  skyEdgeView: number | undefined,
 ): boolean => {
   const indexSize = index.componentType === 5125 ? 4 : 2;
   if (
@@ -51,38 +62,18 @@ const isValidReorderLayout = (
   }
   return Object.entries(primitive.attributes).every(([name, accessorIndex]) => {
     const accessor = accessors[accessorIndex];
+    const expectedView =
+      name === WORLD_LIGHT_BAKE_ATTRIBUTE
+        ? lightBakeView
+        : name === WORLD_SKY_EDGE_ATTRIBUTE || name === WORLD_FACE_ST_ATTRIBUTE
+          ? skyEdgeView
+          : position.bufferView;
     return (
       accessor !== undefined &&
-      accessor.bufferView ===
-        (name === WORLD_LIGHT_BAKE_ATTRIBUTE ? lightBakeView : position.bufferView) &&
+      accessor.bufferView === expectedView &&
       accessor.count === position.count
     );
   });
-};
-
-/** The additive bake view follows the legacy reorder, without changing its eligibility. */
-const resolveLightBakeView = (
-  primitive: NonNullable<GltfDocument['meshes']>[number]['primitives'][number],
-  accessors: readonly GltfAccessor[],
-  views: readonly GltfBufferView[],
-  position: GltfAccessor,
-): number | undefined => {
-  const id = primitive.attributes[WORLD_LIGHT_BAKE_ATTRIBUTE];
-  if (id === undefined) return undefined;
-  const acc = accessors[id];
-  if (!acc || acc.bufferView === position.bufferView || acc.count !== position.count)
-    return undefined;
-  const view = views[acc.bufferView];
-  return acc.type === 'VEC4' &&
-    acc.componentType === 5121 &&
-    acc.normalized === true &&
-    (acc.byteOffset ?? 0) === 0 &&
-    view?.buffer === 0 &&
-    view.target === 34962 &&
-    view.byteStride === 4 &&
-    view.byteLength === position.count * 4
-    ? acc.bufferView
-    : undefined;
 };
 
 const primitiveReorderCandidate = (
@@ -100,7 +91,12 @@ const primitiveReorderCandidate = (
   const indexView = views[index.bufferView];
   const stride =
     vertexView?.byteStride ?? (vertexView ? vertexView.byteLength / position.count : 0);
-  const lightBakeView = resolveLightBakeView(primitive, accessors, views, position);
+  const { lightBakeView, skyEdgeView, extraViews } = resolveAdditiveTerrainViews(
+    primitive,
+    accessors,
+    views,
+    position,
+  );
   if (
     !isValidReorderLayout(
       primitive,
@@ -111,13 +107,15 @@ const primitiveReorderCandidate = (
       accessors,
       stride,
       lightBakeView,
+      skyEdgeView,
     )
   ) {
     return null;
   }
   return {
+    faceView: primitive.attributes[WORLD_FACE_ST_ATTRIBUTE] === undefined ? undefined : skyEdgeView,
     vertexView: position.bufferView,
-    lightBakeView,
+    extraViews,
     indexView: index.bufferView,
     vertexCount: position.count,
     vertexStride: stride,
@@ -139,15 +137,15 @@ const reorderCandidates = (document: GltfDocument): ReorderCandidate[] => {
       if (!candidate) continue;
       candidates.push(candidate);
       increment(vertexUses, candidate.vertexView);
-      if (candidate.lightBakeView !== undefined) increment(vertexUses, candidate.lightBakeView);
+      for (const extra of candidate.extraViews) increment(vertexUses, extra.view);
       increment(indexUses, candidate.indexView);
     }
   }
   return candidates.filter(
-    ({ vertexView, indexView, lightBakeView }) =>
+    ({ vertexView, indexView, extraViews }) =>
       vertexUses.get(vertexView) === 1 &&
       indexUses.get(indexView) === 1 &&
-      (lightBakeView === undefined || vertexUses.get(lightBakeView) === 1),
+      extraViews.every(({ view }) => vertexUses.get(view) === 1),
   );
 };
 
@@ -270,16 +268,46 @@ const reorderCandidateVertices = (
     candidate.vertexCount,
     candidate.vertexStride,
   );
-  if (candidate.lightBakeView !== undefined) {
+  for (const extra of candidate.extraViews) {
     reorderVertexView(
       source,
       target,
-      views[candidate.lightBakeView],
+      views[extra.view],
       remap,
       candidate.vertexCount,
-      4,
+      extra.stride,
     );
   }
+};
+
+// Edge kinds and extents are constant across each face. Bucket whole triangles before the
+// cache reorder so meshopt's vertex deltas encode long runs of identical face data. The
+// four contiguous bytes span _SKY_EDGE.zw and _FACE_ST, excluding per-corner lighting.
+const groupFaceTriangles = (indices: Uint32Array, faces: DataView): Uint32Array => {
+  const { viewByteStride, skyEdgeByteOffset } = WORLD_FACE_EDGE;
+  const keyAt = (i: number): number =>
+    faces.getUint32(indices[i]! * viewByteStride + skyEdgeByteOffset + 2, true);
+  const offsets = new Map<number, number>();
+  for (let i = 0; i < indices.length; i += 3) {
+    const key = keyAt(i);
+    offsets.set(key, (offsets.get(key) ?? 0) + 3);
+  }
+  if (offsets.size < 2) return indices;
+  let start = 0;
+  for (const [key, size] of offsets) {
+    offsets.set(key, start);
+    start += size;
+  }
+  const grouped = new Uint32Array(indices.length);
+  for (let i = 0; i < indices.length; i += 3) {
+    const key = keyAt(i);
+    const dst = offsets.get(key)!;
+    grouped[dst] = indices[i]!;
+    grouped[dst + 1] = indices[i + 1]!;
+    grouped[dst + 2] = indices[i + 2]!;
+    offsets.set(key, dst + 3);
+  }
+  return grouped;
 };
 
 const reorderMeshData = (compiled: CompiledGltf): CompiledGltf => {
@@ -292,7 +320,18 @@ const reorderMeshData = (compiled: CompiledGltf): CompiledGltf => {
       indexView.byteOffset ?? 0,
       (indexView.byteOffset ?? 0) + indexView.byteLength,
     );
-    const indices = readIndices(indexSource, candidate.indexCount, candidate.indexComponentType);
+    const original = readIndices(indexSource, candidate.indexCount, candidate.indexComponentType);
+    const face = candidate.faceView === undefined ? undefined : views[candidate.faceView];
+    const indices = face
+      ? groupFaceTriangles(
+          original,
+          new DataView(
+            compiled.binary.buffer,
+            compiled.binary.byteOffset + (face.byteOffset ?? 0),
+            face.byteLength,
+          ),
+        )
+      : original;
     const [remap, unique] = MeshoptEncoder.reorderMesh(indices, true, false);
     if (unique !== candidate.vertexCount || remap.length !== candidate.vertexCount) {
       continue;
