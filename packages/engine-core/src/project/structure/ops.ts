@@ -4,7 +4,7 @@ import {
   assertClosedChoice,
   isHookPassBare,
 } from '../program/syntax/blockLowering';
-import type { MirrorAxis, RepeatAxis, StructureOp } from './contract';
+import { isSocketSchema, type MirrorAxis, type RepeatAxis, type StructureOp } from './contract';
 import type { InteriorRoomOp } from './interiorDef';
 import { parseFacadeOp, parseWeatheringOp } from './feature';
 import { parseRoofOp, parseStaircaseOp } from './featureInterior';
@@ -30,7 +30,6 @@ import {
 } from './grammar';
 
 const SIMPLE_OPS = new Set(['set', 'carve', 'box', 'hollow', 'walls', 'frame']);
-const SOCKET_SCHEMAS = new Set(['std.entry', 'std.road', 'std.wall_join', 'std.courtyard']);
 
 const parseSimpleOp = (stmt: AshfoxNamedBlock, file: string): StructureOp => {
   const attrs = readBlockAssigns(stmt.block, file);
@@ -161,7 +160,7 @@ const parseAnchorOp = (stmt: AshfoxNamedBlock, file: string): StructureOp => {
   if (!stmt.name || !stmt.typeRef) {
     return failAst(file, stmt.span, 'anchor <name> : <schema> { ... }', stmt.name ?? 'unnamed');
   }
-  if (!SOCKET_SCHEMAS.has(stmt.typeRef)) return { op: 'hook_decl' };
+  if (!isSocketSchema(stmt.typeRef)) return { op: 'hook_decl' };
   const attrs = readBlockAssigns(stmt.block, file);
   const hasFacingOrWall = attrs.facing !== undefined || attrs.wall !== undefined;
   if (attrs.at === undefined && (attrs.room === undefined || !hasFacingOrWall)) {

@@ -45,6 +45,11 @@ export const STRUCTURE_ROLES = [
 ] as const;
 export type StructureRole = (typeof STRUCTURE_ROLES)[number];
 
+const SOCKET_SCHEMAS = ['std.entry', 'std.road', 'std.wall_join', 'std.courtyard'] as const;
+type SocketSchema = (typeof SOCKET_SCHEMAS)[number];
+const socketSchemas: ReadonlySet<string> = new Set(SOCKET_SCHEMAS);
+export const isSocketSchema = (schema: string): schema is SocketSchema => socketSchemas.has(schema);
+
 export type CardinalFacing = 'north' | 'south' | 'east' | 'west';
 export type BlockRotation = 0 | 90 | 180 | 270;
 export type MirrorAxis = 'x' | 'z';
@@ -286,7 +291,7 @@ export type StructureOp =
   | Readonly<{
       op: 'anchor';
       name: string;
-      schema: string;
+      schema: SocketSchema;
       at?: ExprVec3;
       room?: string;
       wall?: CardinalFacing;
