@@ -13,7 +13,7 @@ import { isPointWalkable, isWaterCell, worldGridIndex } from '../walkability';
 import { distToSegment2d, doorThresholdOf } from './contract';
 import { isWorldPropAsset, propSpecOf } from './propCatalog';
 import { isUnbuiltGround } from './shell';
-import { skylineInversions } from './skyline';
+import { skylineInversions, standingSkyline } from './skyline';
 
 export interface SettlementGateAuditResult {
   readonly passed: boolean;
@@ -288,13 +288,11 @@ const checkSettlementSkyline = (
   s: WorldCompiledSettlement,
   issues: string[],
 ): void => {
-  const parcelById = new Map((s.village?.parcels ?? []).map((p) => [p.id, p]));
-  const buildings = s.placements.flatMap((p) => {
-    const parcel = p.parcelId ? parcelById.get(p.parcelId) : undefined;
-    if (!parcel) return [];
-    const heightM = product.structures?.[p.structure]?.size[1] ?? 8;
-    return [{ districtRole: parcel.districtRole, heightM }];
-  });
+  const buildings = standingSkyline(
+    s.placements,
+    s.village?.parcels ?? [],
+    product.structures ?? {},
+  );
   if (buildings.length < 3) return;
   for (const { label } of skylineInversions(buildings)) issues.push(`${s.name}:${label}`);
 };

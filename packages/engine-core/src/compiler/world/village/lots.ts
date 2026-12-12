@@ -20,7 +20,8 @@ import {
 import { seedSettlementAliasAllocator, settledPadY, settleOnLot } from './planRequests';
 import { SETTLEMENT_TIER_PROFILES } from './profiles';
 import { buildingRoleProfile, districtPenalty } from './roles';
-import { keepsSkyline, type SkylineBuilding } from './skyline';
+import { placementHeight } from './towerStack';
+import { standingSkyline, keepsSkyline, type SkylineBuilding } from './skyline';
 import {
   isPadLevelWithNeighbors,
   nearestStreetElevAndDist,
@@ -64,7 +65,8 @@ interface InfillRun {
   readonly pool: readonly WorldStructureRef[];
   readonly used: Map<string, number>;
   readonly span: SourceSpan;
-  readonly heights: ReadonlyMap<string, number>;
+  readonly structures: Readonly<Record<string, WorldStructureRef>>;
+  readonly skyline: SkylineBuilding[];
   readonly vacant: { id: string; reason: WorldSiteRejection }[];
   placed: number;
 }
@@ -103,25 +105,18 @@ const isPadReachable = (ctx: SitePlanCtx, site: SiteBox): boolean => {
   return Math.abs(padY - street.elev) <= Math.max(1, Math.floor(street.dist) - 1);
 };
 
-const standingSkyline = ({ ctx, heights }: InfillRun): readonly SkylineBuilding[] => {
-  const lots = new Map(ctx.parcels.map((p) => [p.id, p]));
-  return ctx.entries.flatMap((e) => {
-    const lot = e.parcelId ? lots.get(e.parcelId) : undefined;
-    const heightM = heights.get(e.placement.structure);
-    return lot && heightM ? [{ districtRole: lot.districtRole, heightM }] : [];
-  });
-};
-
 /** A house suits its site when no twin stands by and the skyline still rises to the centre. */
-const suitsNeighborhood = (
+const neighborhoodCandidate = (
   run: InfillRun,
   site: SiteBox,
   ref: WorldStructureRef,
   street: StreetEdge,
-): boolean => {
-  if (run.pool.length > 1 && repeatsNeighbor(run.ctx, site, ref.id)) return false;
+): SkylineBuilding | undefined => {
+  if (run.pool.length > 1 && repeatsNeighbor(run.ctx, site, ref.id)) return undefined;
   const { districtRole } = cutLot(run.ctx, site, 'probe', street);
-  return keepsSkyline(standingSkyline(run), { districtRole, heightM: ref.size[1] });
+  const heightM = placementHeight({ structure: ref.id }, run.structures);
+  const next = { districtRole, heightM };
+  return keepsSkyline(run.skyline, next) ? next : undefined;
 };
 
 /** Reasons that leave a cuttable lot standing empty rather than no lot at all. */
@@ -150,10 +145,12 @@ const tryCandidate = (
     if (why === 'street') continue;
     if (why === null) {
       if (!isPadReachable(ctx, site)) return 'none';
-      if (!suitsNeighborhood(run, site, ref, st.edge)) return 'none';
+      const next = neighborhoodCandidate(run, site, ref, st.edge);
+      if (!next) return 'none';
       const alias = run.aliases.allocateIndexed('lot');
       settleOnLot(ctx, { ...probeReq, alias }, site, st.edge);
       run.used.set(ref.id, (run.used.get(ref.id) ?? 0) + 1);
+      run.skyline.push(next);
       run.placed += 1;
       return 'placed';
     }
@@ -191,12 +188,18 @@ export const infillStreetFronts = (
   structures: WorldStructureCatalog,
 ): Pick<WorldVillagePlacementReport, 'infillCandidates' | 'vacantLots'> => {
   const pool = collectInfillPool(structures);
+  const byId = Object.fromEntries([...structures.values()].map((ref) => [ref.id, ref]));
   const run: InfillRun = {
     ctx,
     aliases: seedSettlementAliasAllocator(ctx),
     pool,
     used: new Map(),
-    heights: new Map([...structures.values()].map((ref) => [ref.id, ref.size[1]])),
+    structures: byId,
+    skyline: standingSkyline(
+      ctx.entries.map((e) => e.placement),
+      ctx.parcels,
+      byId,
+    ),
     span: ctx.spec.buildings[0]?.span ?? NO_SPAN,
     vacant: [],
     placed: 0,

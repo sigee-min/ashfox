@@ -1,6 +1,6 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { placementBounds } from '../../../../compiler/world/footprint';
-import { stackedPlacements, towerTopY } from '../../../../compiler/world/village/towerStack';
+import { stackedPlacements, placementRoofY } from '../../../../compiler/world/village/towerStack';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import type { GltfMaterial } from '../contract';
@@ -62,7 +62,7 @@ const clampToCentreChunk = (box: XzBox, hf: WorldProduct['heightfield']): XzBox 
 
 /**
  * One proxy per stacked placement, read from the single `stackedPlacements` expansion: the shaft
- * box is the crown module's frame, the top is `towerTopY` (no second height authority).
+ * box is the crown module's frame, the top is `placementRoofY` (no second height authority).
  */
 const collectTowerProxies = (product: WorldProduct): readonly TowerProxy[] => {
   const structures = product.structures ?? {};
@@ -70,14 +70,15 @@ const collectTowerProxies = (product: WorldProduct): readonly TowerProxy[] => {
   for (const settlement of product.settlements) {
     const expanded = stackedPlacements(settlement.placements);
     expanded.forEach((p, i) => {
-      if (!p.stack || p.stack.levels.length === 0) return;
+      if (!p.stack) return;
+      const topY = placementRoofY(p, structures);
       const { levels } = p.stack;
       const band = levels.length > 1 ? levels[1]!.yOffset - levels[0]!.yOffset : 1;
       const box = clampToCentreChunk(
         placementBounds(expanded[i + levels.length]!),
         product.heightfield,
       );
-      out.push({ ...box, baseY: p.position[1], topY: towerTopY(p, structures), band });
+      out.push({ ...box, baseY: p.position[1], topY, band });
     });
   }
   if (out.length > MAX_TOWER_PROXIES) {

@@ -360,6 +360,7 @@
       "packages/engine-core/tests/program/themes.test.ts": 1927,
       "packages/engine-core/tests/program/towerproxy.test.ts": 51159,
       "packages/engine-core/tests/program/towerproxy2.test.ts": 63998,
+      "packages/engine-core/tests/program/towersky.test.ts": 5000,
       "packages/engine-core/tests/program/towerstack.test.ts": 36972,
       "packages/engine-core/tests/program/treecatalog.test.ts": 17902,
       "packages/engine-core/tests/program/treeops.test.ts": 6167,

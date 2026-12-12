@@ -17,17 +17,19 @@ import { planResidents } from './residents';
 import { planVehicles } from './vehicles';
 import { createVillageWalk } from './walkGrid';
 
+export interface RoofedBuilding extends LitBuilding {
+  readonly roofY: number;
+}
+
 const FLOCK_CLEARANCE_M = 6;
 
 /** Birds wheel around the tallest roof, well above it. */
 const birdsOver = (
   s: WorldCompiledSettlement,
-  buildings: readonly LitBuilding[],
+  buildings: readonly RoofedBuilding[],
 ): readonly WorldBirdFlock[] => {
-  const roofOf = ({ placement: p, grid }: LitBuilding): number =>
-    p.padElevation + grid.size[1] + (grid.originY ?? 0);
-  const tallest = buildings.reduce<LitBuilding | null>(
-    (a, b) => (a && roofOf(a) >= roofOf(b) ? a : b),
+  const tallest = buildings.reduce<RoofedBuilding | null>(
+    (a, b) => (a && a.roofY >= b.roofY ? a : b),
     null,
   );
   if (!tallest) return [];
@@ -36,7 +38,7 @@ const birdsOver = (
     {
       id: `flock_${s.name}`,
       settlement: s.name,
-      center: [round2(x), round2(roofOf(tallest) + FLOCK_CLEARANCE_M), round2(z)],
+      center: [round2(x), round2(tallest.roofY + FLOCK_CLEARANCE_M), round2(z)],
       radius: round2(Math.min(26, Math.max(10, s.radius * 0.4))),
       count: Math.min(14, 5 + Math.floor(buildings.length / 2)),
       stages: ['dawn', 'noon', 'golden_hour'],
@@ -95,7 +97,7 @@ export const pickWorldAmbientPresets = (
  */
 export const compileWorldLife = (
   walkCtx: WorldWalkContext,
-  buildingsBySettlement: ReadonlyMap<string, readonly LitBuilding[]>,
+  buildingsBySettlement: ReadonlyMap<string, readonly RoofedBuilding[]>,
   ambient: ResolvedWorldAmbient,
   pois: readonly WorldCompiledPoi[],
   scatters: readonly WorldScatterInstance[],

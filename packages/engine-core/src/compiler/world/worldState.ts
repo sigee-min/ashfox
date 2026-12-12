@@ -29,7 +29,8 @@ import {
 import { placementWorldPoint } from './footprint';
 import { lightEnclosure, placedBox, roomFrameBox, type StructureGrid } from './lightEnclosure';
 import { collectCaveSubterraneanLights } from './subExtras';
-import { compileWorldLife } from './village/life';
+import { placementRoofY } from './village/towerStack';
+import { compileWorldLife, type RoofedBuilding } from './village/life';
 import { isWorldPropAsset, propSpecOf } from './village/propCatalog';
 import { collectWorldAmbience, type LitBuilding } from './village/ambient';
 import type { BoulevardSection } from './village/boulevard/contract';
@@ -165,17 +166,24 @@ const placeStructureLights = (
 const createBuildingIndex = (
   settlements: readonly WorldCompiledSettlement[],
   structures: Readonly<Record<string, WorldStructureRef>> | undefined,
-): ReadonlyMap<string, readonly LitBuilding[]> => {
+): ReadonlyMap<string, readonly RoofedBuilding[]> => {
   const localLights = new Map<WorldStructureRef, LitBuilding['lights']>();
   return new Map(
     settlements.map((s) => [
       s.name,
       s.placements.flatMap((placement) => {
         const ref = structures?.[placement.structure];
-        if (!ref?.grid) return [];
+        if (!structures || !ref?.grid) return [];
         const lights = localLights.get(ref) ?? localStructureLights(ref);
         localLights.set(ref, lights);
-        return [{ placement, grid: ref.grid, lights }];
+        return [
+          {
+            placement,
+            grid: ref.grid,
+            lights,
+            roofY: placementRoofY(placement, structures),
+          },
+        ];
       }),
     ]),
   );
@@ -206,6 +214,11 @@ const presentClimates = (climates: Uint8Array): ReadonlySet<string> => {
   for (const idx of new Set(climates)) seen.add(climateAt(idx));
   return seen;
 };
+
+const weatherPresetsForClimates = (present: ReadonlySet<string>) =>
+  Object.values(WORLD_WEATHER_PRESETS).filter((preset) =>
+    preset.climates.some((climate) => present.has(climate)),
+  );
 
 interface WorldAmbienceFeatures {
   readonly rivers: readonly WorldRiver[];
@@ -239,9 +252,7 @@ export const compileLivingWorldState = (
   const { settlements, heightfield } = walk;
   const present = presentClimates(heightfield.climates);
   const buildingsBySettlement = createBuildingIndex(settlements, structures);
-  const weatherPresets = Object.values(WORLD_WEATHER_PRESETS).filter((w) =>
-    w.climates.some((c) => present.has(c)),
-  );
+  const weatherPresets = weatherPresetsForClimates(present);
   const { interiorLights, sunlitRooms } = collectStructureLighting(
     settlements,
     buildingsBySettlement,

@@ -1,3 +1,5 @@
+import type { WorldCompiledPlacement, WorldCompiledParcel, WorldStructureRef } from '../contract';
+import { placementHeight } from './towerStack';
 import type { WorldDistrictRole } from '../../../project/world/contract';
 
 /** One building's contribution to the skyline: the district its lot lies in and its height. */
@@ -5,6 +7,26 @@ export interface SkylineBuilding {
   readonly districtRole: WorldDistrictRole;
   readonly heightM: number;
 }
+
+/** Only parcel-assigned placements participate in district means. */
+export const standingSkyline = (
+  placements: readonly WorldCompiledPlacement[],
+  parcels: readonly WorldCompiledParcel[],
+  structures: Readonly<Record<string, WorldStructureRef>>,
+): SkylineBuilding[] => {
+  const lots = new Map(parcels.map((p) => [p.id, p]));
+  return placements.flatMap((p) => {
+    const lot = p.parcelId ? lots.get(p.parcelId) : undefined;
+    return lot
+      ? [
+          {
+            districtRole: lot.districtRole,
+            heightM: placementHeight(p, structures),
+          },
+        ]
+      : [];
+  });
+};
 
 const SKYLINE_TIERS: readonly (readonly [string, ReadonlySet<WorldDistrictRole>])[] = [
   ['core', new Set(['citadel_acropolis', 'civic_plaza'])],
@@ -25,7 +47,11 @@ export const skylineInversions = (
 ): readonly SkylineInversion[] => {
   const means = SKYLINE_TIERS.map(([name, roles]) => {
     const tier = buildings.filter((b) => roles.has(b.districtRole));
-    return { name, count: tier.length, sum: tier.reduce((total, b) => total + b.heightM, 0) };
+    return {
+      name,
+      count: tier.length,
+      sum: tier.reduce((total, b) => total + b.heightM, 0),
+    };
   });
   return means.slice(1).flatMap((lower, i) => {
     const upper = means[i]!;

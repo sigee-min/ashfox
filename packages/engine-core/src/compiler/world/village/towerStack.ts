@@ -10,7 +10,8 @@ import { placementWorldDirection } from '../footprint';
 const moduleHeight = (ref: WorldStructureRef): number => ref.grid?.size[1] ?? ref.size[1];
 
 /** Top Y of a podium relative to its frame (`y = 0`), accounting for subterranean `originY < 0`. */
-const podiumTop = (ref: WorldStructureRef): number => moduleHeight(ref) + (ref.grid?.originY ?? 0);
+const structureTop = (ref: WorldStructureRef): number =>
+  moduleHeight(ref) + (ref.grid?.originY ?? 0);
 
 const resolveModule = (
   name: string,
@@ -113,14 +114,14 @@ export const resolveTowerStack = (
   assertAboveGroundModule(tower.shaft, shaft, tower, file);
   assertAboveGroundModule(tower.crown, crown, tower, file);
   const levels: WorldPlacementStackLevel[] = [];
-  let y = podiumTop(podium);
+  let y = structureTop(podium);
   for (let floor = 0; floor < tower.floors; floor += 1) {
     levels.push({ structure: shaft.id, yOffset: y });
     y += moduleHeight(shaft);
   }
-  levels.push({ structure: crown.id, yOffset: y });
-  y += moduleHeight(crown);
-  return { levels, totalHeight: y, frame, file };
+  const top = { structure: crown.id, yOffset: y };
+  levels.push(top);
+  return { levels, totalHeight: levelTop(top, crown), frame, file };
 };
 
 /** Single authority for tower height limits: enforces placed top Y <= `WORLD_HEIGHT_LIMIT`. */
@@ -135,15 +136,26 @@ export const assertTowerHeight = (
   failWorldLayout(file, span, `tower height <= ${WORLD_HEIGHT_LIMIT}`, `${topY}`);
 };
 
-/** Top Y of a placed tower: its last stacked module's lift plus that module's height. */
-export const towerTopY = (
-  p: WorldCompiledPlacement,
-  structures: Readonly<Record<string, WorldStructureRef>>,
+const levelTop = (level: WorldPlacementStackLevel, ref: WorldStructureRef): number =>
+  level.yOffset + moduleHeight(ref);
+
+type Structures = Readonly<Record<string, WorldStructureRef>>;
+
+/** Metres above the placement frame, independent of terrain and authored vertical offsets. */
+export const placementHeight = (
+  p: Pick<WorldCompiledPlacement, 'structure' | 'stack'>,
+  structures: Structures,
 ): number => {
   const top = p.stack?.levels.at(-1);
-  const ref = top ? structures[top.structure] : undefined;
-  return p.position[1] + (top && ref ? top.yOffset + moduleHeight(ref) : 0);
+  if (p.stack && !top) throw new Error('Empty placement stack');
+  const id = top?.structure ?? p.structure;
+  const ref = structures[id];
+  if (!ref) throw new Error(`Missing height for structure ${id}`);
+  return top ? levelTop(top, ref) : structureTop(ref);
 };
+
+export const placementRoofY = (p: WorldCompiledPlacement, structures: Structures): number =>
+  p.position[1] + placementHeight(p, structures);
 
 const stackModulePlacement = (
   p: WorldCompiledPlacement,
