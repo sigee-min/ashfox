@@ -72,7 +72,7 @@ const inspectStructurePerformance = (
   product: Extract<NonNullable<Prepared['product']>, { kind: 'structure' }>,
 ) =>
   evaluateGlbPerformance(
-    buildStructureGlbBytes(product.structure, { camera: product.camera }),
+    buildStructureGlbBytes(product.structure, { camera: product.camera, look: product.look }),
     structurePerformanceKind(product.structure.grid.auditProfile),
   );
 
