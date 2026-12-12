@@ -1,12 +1,6 @@
 'use strict';
 
-/**
- * Single canonical registry of retired legacy files, tokens, authored contract
- * terms, capture-mode terms, and retired DSL statement syntax across #01-#90.
- * Shared by both `scripts/quality/zeroLegacy.js` and
- * `apps/site/scripts/check/retiredTerms.mjs`.
- */
-
+// Shared registry of retired files, tokens and syntax for zeroLegacy.js and retiredTerms.mjs.
 const RETIRED_FILES = Object.freeze([
   ...[
     'worldBridge.ts',
