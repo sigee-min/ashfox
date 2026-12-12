@@ -1,3 +1,4 @@
+import { headerSection } from './header';
 import { OPPOSITE } from '../gridQuery';
 import type { StructureOpeningMeta } from '../contract';
 import { emitRuns } from '../mesh/greedyMask';
@@ -142,7 +143,7 @@ const emitOpeningRecess = (t: TrimCtx, op: StructureOpeningMeta, prof: TrimProfi
   return count;
 };
 
-const emitBeveledHeader = (
+const emitHeaderCrown = (
   t: TrimCtx,
   op: StructureOpeningMeta,
   pos: V3,
@@ -152,21 +153,20 @@ const emitBeveledHeader = (
 ): number => {
   const o = prof.slots.opening;
   const backSkip = DIR_BIT[OPPOSITE[op.wall]];
-  const d = o.headerDepth;
-  const dTop = Math.max(1.2, d - 0.6);
+  const { depth: d, split, cap: dTop, top, lower, upper } = headerSection(o);
   let count =
-    emitOutwardBox(t, pos, op.wall, [0, d, rx0, rx1, 0, 4.0, o.headerTile, backSkip]) +
+    emitOutwardBox(t, pos, op.wall, [0, d, rx0, rx1, 0, split, lower, backSkip]) +
     emitOutwardBox(t, pos, op.wall, [
       0,
       dTop,
       rx0,
       rx1,
-      4.0,
-      6.0,
-      o.keystoneTile,
+      split,
+      top,
+      upper,
       backSkip | DIR_BIT.down,
     ]);
-  if (prof.family === 'scifi' && prof.accentTile) {
+  if (o.headerStyle === 'beveled_frame' && prof.family === 'scifi' && prof.accentTile) {
     count += emitOutwardBox(t, pos, op.wall, [
       dTop,
       d - 0.2,
@@ -180,39 +180,6 @@ const emitBeveledHeader = (
     ]);
   }
   return count;
-};
-
-const emitHeaderCrown = (
-  t: TrimCtx,
-  op: StructureOpeningMeta,
-  pos: V3,
-  rx0: number,
-  rx1: number,
-  prof: TrimProfile,
-): number => {
-  const o = prof.slots.opening;
-  if (o.headerStyle === 'beveled_frame') return emitBeveledHeader(t, op, pos, rx0, rx1, prof);
-  const backSkip = DIR_BIT[OPPOSITE[op.wall]];
-  const d = o.headerDepth;
-  const [yMid, yTop, capD, loTile, hiTile] =
-    o.headerStyle === 'cornice_hood'
-      ? [1.2, 4.6, d + 1.0, o.jambTile, o.headerTile]
-      : o.headerStyle === 'timber_lintel'
-        ? [4.2, 6.2, d + 0.7, o.headerTile, o.keystoneTile]
-        : [4.0, 6.0, d + 0.5, o.headerTile, o.headerTile];
-  return (
-    emitOutwardBox(t, pos, op.wall, [0, d, rx0, rx1, 0, yMid, loTile, backSkip]) +
-    emitOutwardBox(t, pos, op.wall, [
-      0,
-      capD,
-      rx0,
-      rx1,
-      yMid,
-      yTop,
-      hiTile,
-      backSkip | DIR_BIT.down,
-    ])
-  );
 };
 
 const emitOpeningKeystone = (
@@ -231,7 +198,7 @@ const emitOpeningKeystone = (
   if (!trimSolid(t, kx, hy, kz) || trimVox(t, kx + ox, hy, kz + oz) > 0) return 0;
   const center = (len % 2) * 8;
   return emitOutwardBox(t, [kx, hy, kz], op.wall, [
-    o.headerDepth + 0.5,
+    headerSection(o).cap,
     o.headerDepth + 1.4,
     center - 2,
     center + 2,

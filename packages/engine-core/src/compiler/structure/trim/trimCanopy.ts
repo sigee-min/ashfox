@@ -1,3 +1,4 @@
+import { headerSection } from './header';
 import { OPPOSITE } from '../gridQuery';
 import type { StructureOpeningMeta } from '../contract';
 import { isInteriorRoomAirCell } from '../interior/roomMask';
@@ -69,12 +70,7 @@ const emitBracketArm = (
       backSkip | DIR_BIT.up,
     ]);
   }
-  const [dLo, dHi, ySplit] =
-    o.headerStyle === 'timber_lintel'
-      ? [o.headerDepth, o.headerDepth + 0.7, 4.2]
-      : o.headerStyle === 'keystone_arch'
-        ? [o.headerDepth, o.headerDepth + 0.5, 4.0]
-        : [o.headerDepth, Math.max(1.2, o.headerDepth - 0.6), 4.0];
+  const { depth: dLo, cap: dHi, split: ySplit } = headerSection(o);
   const armD = Math.min(9.5, c.projection - 2);
   return (
     emitOutwardBox(t, pos, op.wall, [

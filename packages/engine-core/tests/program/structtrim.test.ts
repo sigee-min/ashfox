@@ -1,3 +1,4 @@
+import { headerSection } from '../../src/compiler/structure/trim/header';
 import assert from 'node:assert/strict';
 import {
   BatchStore,
@@ -375,6 +376,22 @@ structure spaced {
     assert.equal(isInteriorRoomAirCell(open, 3, 2, 3), false);
   }
 };
+
+for (const arch of ALL_ARCHES) {
+  const slot = resolveTrimProfile(arch).slots.opening;
+  for (const headerDepth of [slot.headerDepth, 3.75]) {
+    const section = headerSection({ ...slot, headerDepth });
+    assert.equal(section.depth, headerDepth);
+    assert.ok(section.split > 0 && section.split < section.top);
+    assert.equal(
+      section.cap,
+      slot.headerStyle === 'beveled_frame'
+        ? Math.max(1.2, headerDepth - 0.6)
+        : headerDepth +
+            { timber_lintel: 0.7, cornice_hood: 1, keystone_arch: 0.5 }[slot.headerStyle],
+    );
+  }
+}
 
 const main = async (): Promise<void> => {
   testRoomProbes();
