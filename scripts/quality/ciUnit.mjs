@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { readPlan } from './ciContract.mjs';
 import deadline from '../tests/deadline.js';
@@ -29,5 +31,22 @@ if (import.meta.main) {
   if (!Object.hasOwn(commands, id) || !plan.scope.flags[id === 'oracle' ? 'products' : id])
     throw new Error('Unplanned command ' + id);
   const ms = ['site', 'docs'].includes(id) ? plan.budgets.delivery : plan.budgets.block;
+  const started = Date.now();
   await runUnit(id, [commands[id]], ms);
+  const wallMs = Date.now() - started;
+  console.log(JSON.stringify({ id, wallMs, budgetMs: ms }));
+  if (process.env.RUNNER_TEMP && ['site', 'docs'].includes(id)) {
+    const dir = path.join(process.env.RUNNER_TEMP, 'ashfox-timings');
+    mkdirSync(dir, { recursive: true });
+    const key = '.github/actions/ci-delivery/action.yml#' + id;
+    writeFileSync(
+      path.join(dir, id + '.json'),
+      JSON.stringify({
+        suite: 'delivery',
+        slot: 'tests-' + process.env.SHARD + '-' + id,
+        wallMs,
+        units: { [key]: wallMs },
+      }),
+    );
+  }
 }

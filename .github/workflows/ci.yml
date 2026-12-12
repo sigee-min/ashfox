@@ -169,9 +169,11 @@ jobs:
           ASHFOX_TRACE_PR_HEAD: ${{ needs.prepare.outputs.runtime_trace == 'true' && fromJSON(env.ROW).engine && github.event.pull_request.head.sha || '' }}
         if: fromJSON(env.ROW).tests
         run: node scripts/quality/ciTestJob.mjs
+      - uses: ./.github/actions/ci-delivery
+        if: fromJSON(env.ROW).site || fromJSON(env.ROW).docs
       # Red jobs still upload all available timings.
       - name: Upload unit timings
-        if: ${{ !cancelled() && fromJSON(env.ROW).tests }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7.0.1
         with:
           name: timings-tests-${{ env.SHARD }}-a${{ github.run_attempt }}
@@ -192,8 +194,6 @@ jobs:
           path: ${{ runner.temp }}/ashfox-telemetry/telemetry.json
           if-no-files-found: error
           retention-days: 14
-      - uses: ./.github/actions/ci-delivery
-        if: fromJSON(env.ROW).site || fromJSON(env.ROW).docs
       - if: ${{ !cancelled() }}
         run: node scripts/quality/ciCpuMeter.mjs report "tests (${{ env.SHARD }})"
 

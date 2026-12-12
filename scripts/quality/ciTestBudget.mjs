@@ -78,7 +78,9 @@ export const assertTestBudget = (buckets, cpus, delivery, nightly = false) => {
   const budget = ((nightly ? 75 : TIMEOUT_MINUTES) - RESERVE_MINUTES) * 60_000;
   buckets.forEach(({ items }, index) => {
     const tail = poolTail(items, 'engine', cpus) + poolTail(items, 'cli', cpus);
-    const fixed = delivery[index] ? delivery[index].cost * CONTENTION : 0;
+    const fixed = delivery[index]
+      ? delivery[index].cost * (delivery[index].observed ? 1 : CONTENTION)
+      : 0;
     const load = items.reduce((sum, unit) => sum + unit.cost, fixed);
     const estimate = Math.ceil(load + tail + coldReserve(items, cpus));
     if (!Number.isFinite(estimate) || estimate > budget) {

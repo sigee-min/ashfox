@@ -81,10 +81,9 @@ const edits = () => {
   const all = projects();
   write('package-lock.json', '{"lockfileVersion":3}');
   assert.equal(changedKeys(keys(all), keys(projects())).length, all.length);
-  assert.deepEqual(
-    build(projects()).map((r) => r.hash),
-    build(projects()).map((r) => r.hash),
-  );
+  const global = build(projects());
+  fs.rmSync(path.join(dir, buildDir), { recursive: true, force: true });
+  assert.deepEqual(build(projects()), global);
   write(shared, "export const count='broken';");
   const invalid = buildTypes(projects([shared]), dir, 'pipe');
   assert.notEqual(invalid.status, 0);

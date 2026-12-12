@@ -109,6 +109,9 @@ assert.throws(() => validatePlan(plan, { ...input, head: 'bad', digest }), /Stal
 assert.throws(() => validatePlan({ ...plan, jobs: [] }, { ...input, digest }), /digest/);
 assert.deepEqual(plan.selection.excluded, []);
 for (const mutate of [
+  (p) => (p.cacheInputs = {}),
+  (p) => (p.scope.flags.products = false),
+  (p) => (p.event = 'unsupported'),
   (p) => (p.jobs[0].load = -1),
   (p) => (p.scope.products.keys.models = 'bad'),
   (p) => p.nightlyOnly.pop(),

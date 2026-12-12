@@ -355,7 +355,7 @@ const testPlannedTrace = () => {
     budgets: executionBudgets('standard'),
     tier: 'standard',
     event: 'pull_request',
-    cacheInputs: {},
+    cacheInputs: { 'node-nm': '^fixture$' },
     nightlyOnly: Object.keys(tiers.nightly).map(tierKey).sort(),
     selection: {
       excluded: tiers.standard

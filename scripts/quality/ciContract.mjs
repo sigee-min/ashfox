@@ -71,10 +71,12 @@ const validInventory = (plan) => {
 const validCaches = ({ cacheInputs, scope }) => {
   if (
     !cacheInputs ||
+    !Object.keys(cacheInputs).length ||
     !Object.values(cacheInputs).every((value) => typeof value === 'string' && value.length)
   )
     return false;
-  if (!scope.flags.products) return true;
+  if (Object.values(scope.flags).some((flag) => typeof flag !== 'boolean')) return false;
+  if (!scope.flags.products) return !scope.products?.domains?.length;
   const products = scope.products;
   return (
     products?.domains?.length > 0 &&
@@ -89,6 +91,10 @@ export const validatePlan = (plan, { head, base, digest }) => {
     throw new Error('Stale CI execution plan');
   if (!digest || planDigest(plan) !== digest) throw new Error('CI execution plan digest mismatch');
   if (
+    !['push', 'pull_request', 'schedule', 'workflow_dispatch'].includes(plan.event) ||
+    (plan.event !== 'pull_request' && !plan.scope.fallback) ||
+    (plan.scope.fallback &&
+      (plan.scope.staticTasks !== 'all' || !Object.values(plan.scope.flags).every(Boolean))) ||
     !validProjects(plan.projects) ||
     !validInventory(plan) ||
     !validCaches(plan) ||
