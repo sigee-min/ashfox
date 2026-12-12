@@ -10,6 +10,8 @@ import type {
   InstantiatedGeometryProperty,
   InstantiatedSocketConnection,
 } from '../../../src/compiler/program/asset/ir';
+import type { AssetDiagnostic } from '../../../src/project/program/asset/contract';
+import { lowerAssetRigAndMotions } from '../../../src/compiler/program/asset/canonicalRig';
 import { indexBones } from '../../../src/compiler/program/asset/boneIndex';
 import { lowerIndexedAssetGeometry } from '../../../src/compiler/program/asset/canonicalGeometry';
 import { createGeometryLayout } from '../../../src/compiler/program/asset/canonicalLayout';
@@ -253,13 +255,32 @@ for (const count of [512, 2048]) {
 }
 
 const issuesFor = (ir: InstantiatedAssetIr, plans: readonly AssetTexturePlan[]) => {
-  const diagnostics: string[] = [];
-  const bones = indexBones(ir.bones, []);
-  const product = lowerIndexedAssetGeometry(ir, plans, bones, (_path, _span, code) =>
-    diagnostics.push(code),
-  );
-  return { diagnostics, product };
+  const issues: AssetDiagnostic[] = [];
+  const bones = indexBones(ir.bones, issues);
+  const product = issues.length
+    ? null
+    : lowerIndexedAssetGeometry(ir, plans, bones, (path, span, code, message) =>
+        issues.push({ severity: 'error', path, span, code, message }),
+      );
+  return { diagnostics: issues.map((issue) => issue.code), issues, product };
 };
+
+for (const [id, semanticJoint, code] of [
+  ['root', 'other', 'asset.duplicate-bone-id'],
+  ['a', 'root', 'asset.duplicate-semantic-joint'],
+] as const) {
+  const ir = baseIr([]);
+  const later = { ...ir.bones[0]!, id, semanticJoint, sourcePath: 'later.ashfox', span: span(42) };
+  const input = { ...ir, bones: [...ir.bones, later] };
+  const result = issuesFor(input, []);
+  assert.equal(result.product, null);
+  assert.deepEqual(result.diagnostics, [code]);
+  assert.equal(result.issues[0]!.path, later.sourcePath);
+  assert.deepEqual(result.issues[0]!.span, later.span);
+  const rig = lowerAssetRigAndMotions(input);
+  assert.equal(rig.ok, false);
+  assert.deepEqual(result.issues, rig.diagnostics);
+}
 
 {
   const faces = ['north', 'south', 'east', 'west', 'up', 'down'].map((direction) =>
@@ -283,19 +304,20 @@ const issuesFor = (ir: InstantiatedAssetIr, plans: readonly AssetTexturePlan[]) 
   const result = issuesFor(baseIr([instance('body', [cube])]), [planFor('box', 12, 7)]);
   assert.deepEqual(result.diagnostics, []);
   assert.ok(result.product);
-  if (result.product) {
-    const lowered = result.product.nodes.find((node) => node.id === 'body/cube');
-    assert.ok(lowered && lowered.kind === 'cube');
-    if (lowered?.kind === 'cube') {
-      assert.deepEqual(lowered.parentId, 'root');
-      assert.deepEqual(lowered.bounds, { from: [1, 2, 3], to: [3, 5, 7] });
-      assert.deepEqual(lowered.faces.north.uv, [14, 24, 16, 27]);
-      assert.equal(lowered.faces.north.enabled, false);
-      assert.equal(lowered.faces.north.rotation, 90);
-      assert.deepEqual(lowered.faces.up.uv, [14, 20, 16, 24]);
-      assert.equal(lowered.faces.north.textureId, 'texture:skin');
-    }
-  }
+  const lowered = result.product.nodes.find((node) => node.id === 'body/cube');
+  assert.ok(lowered?.kind === 'cube');
+  assert.ok(Object.isFrozen(result.product));
+  assert.ok(Object.isFrozen(result.product.nodes));
+  assert.ok(Object.isFrozen(lowered));
+  assert.ok(Object.isFrozen(lowered.transform));
+  assert.ok(Object.isFrozen(lowered.faces));
+  assert.deepEqual(lowered.parentId, 'root');
+  assert.deepEqual(lowered.bounds, { from: [1, 2, 3], to: [3, 5, 7] });
+  assert.deepEqual(lowered.faces.north.uv, [14, 24, 16, 27]);
+  assert.equal(lowered.faces.north.enabled, false);
+  assert.equal(lowered.faces.north.rotation, 90);
+  assert.deepEqual(lowered.faces.up.uv, [14, 20, 16, 24]);
+  assert.equal(lowered.faces.north.textureId, 'texture:skin');
 }
 
 {
@@ -430,28 +452,6 @@ for (const rootOrigin of [
   ]);
   assert.equal(duplicate.product, null);
   assert.ok(duplicate.diagnostics.includes('asset.duplicate-emitted-id'));
-}
-
-{
-  const cube = geometry(
-    'cube',
-    'body/cube',
-    'root',
-    [property('origin', vector([0, 0, 0])), property('size', vector([1, 1, 1]))],
-    [],
-    boxSurface,
-  );
-  const result = issuesFor(baseIr([instance('body', [cube])]), [planFor('box', 4, 2)]);
-  assert.ok(result.product);
-  if (result.product) {
-    assert.equal(Object.isFrozen(result.product), true);
-    assert.equal(Object.isFrozen(result.product.nodes), true);
-    assert.equal(Object.isFrozen(result.product.nodes[0]), true);
-    assert.equal(Object.isFrozen(result.product.nodes[0]?.transform), true);
-    const cubeNode = result.product.nodes.find((node) => node.kind === 'cube');
-    assert.ok(cubeNode && cubeNode.kind === 'cube');
-    if (cubeNode?.kind === 'cube') assert.equal(Object.isFrozen(cubeNode.faces), true);
-  }
 }
 
 {
