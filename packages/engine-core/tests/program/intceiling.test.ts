@@ -209,31 +209,32 @@ const testExposedCompiledHeadroom = (): void => {
   }
 };
 
+// Stair rail cells and molding reflect successful placements only (#1577).
 // The showcase snapshots include emitter-derived lights (#1010), resolved wall decoration
 // (#1002), and layouts with doorway clearance and shared group offsets (#928).
 const BASELINE_ASSET_HASHES: Readonly<Record<string, string>> = {
-  'artisan_shop.ashfox': '8aed341a72f219012f907f67940af63f8a32c2a0b11f8ee72e311ee63c9cc0f0',
-  'blacksmith.ashfox': 'b9e04e9427c9a7c3f7e8b6aaaeb85047a741e472e88c64d7b13b3c083ff2c04f',
-  'brick_row_house.ashfox': '3765575c879bde900bc7825178010e3393151e39564e963201bab097dcdc8cd5',
+  'artisan_shop.ashfox': '3271d7c0e552c66b389be9224790705577530b5d59cd941224486f3a38282d55',
+  'blacksmith.ashfox': '16346d00411d7f97d2afc1dedfbb465ca8495c7243b6b5fff14f7865593c9eee',
+  'brick_row_house.ashfox': 'b5fab6de5fcbc8abbe658caf901ee00a317fea1b104170b8dac359bfd6ef7c48',
   'cbd/cbd_crown.ashfox': '04614efaacb1d3ecf43e2b54baf4a6cfba0989c4d39d0cd7f54cd9aa3f68a5c3',
   'cbd/cbd_curtain_shaft.ashfox':
     '68fa91013df8cbe5cba890477696f3cb0549f17cbd1288a7eecc3b55cb5155a0',
   'cbd/cbd_podium_lobby.ashfox': '18af473c75b7f17293a990724f68c144cdcb9ec74631b804aa9c5874f1e66062',
   'cbd/cbd_slab_podium.ashfox': '819b66c89d1766f9c8cc9aebadf5d538acc251cb317f504601d98e8338f8cf5a',
-  'dungeon_gate.ashfox': '4c8b1a554f53c45556ba50dc95426b4d7492fb98f476539f1da752f04a3763b1',
+  'dungeon_gate.ashfox': '8524481ce18abbca1ed700a3a415bcf1236378725965ed50d04bd9b7fbbaf4df',
   'hay_barn.ashfox': 'ca9ccca0853da51135984197797d02973739c7deabf6e52edd3652ab739adb27',
   'homestead.ashfox': '8e7e3c9167ef6cc3a89bf7e161082eb2286d385219ca821c8d3bca7e3b8bec9d',
-  'loft_cottage.ashfox': '4ee263f44bbc55dc0250838faddff20cbd5dc33da1cfb0fa4fffc313c8524490',
-  'modern_corner_cafe.ashfox': '28b9458fa5668d424014194c534463aee00f9705cdfe664231a2bfb688ef1fee',
-  'modern_office_tower.ashfox': '4d27269e1c261a0bafe6c7b1dd6940fb49f0056179c0cf7484b0987490fd159a',
-  'modern_transit_hub.ashfox': '83afcbe00889c530f488158c68a54d57b3fa2e8bb9bfd0b51ed345cbc254e8c6',
+  'loft_cottage.ashfox': 'c94678bcb3b28b4334a5d607d913f409c80dcb46fa125b05ec984c09b2a2b0b1',
+  'modern_corner_cafe.ashfox': '4abfde3aa934145a7e7d1bae5fc7f469acc4c597e9f51e15a473cea59642a185',
+  'modern_office_tower.ashfox': '3cf82218b4c76cf6a7656af7c11b26b5fb0ba5e832b0596aea328f33bc5e2d5c',
+  'modern_transit_hub.ashfox': '3cecb7eeda39bbcb40743686f24c241227c94862ab107d3cbdb9c7bf84211615',
   'narrow_cottage.ashfox': 'f8f90615869f656f6c65619654bb546cc0d19a60d169d9471b70b06941ffa86f',
-  'slate_row_house.ashfox': '504ef4fefdb9a663f74ccd2614b3479c2a11bb3c92de99efcfec9c98a5427941',
+  'slate_row_house.ashfox': '3d57653a23516c7465f1b497aae8d5fd6d008d1a5939bc746e4972d0c762b046',
   'stone_chapel.ashfox': 'c3797cff7bb0f8fbe92324805cfc93bb918bfd172a45b4b182d34187d5e43a37',
   // The tavern's two bay windows emit connected front and side replacement panes.
-  'tavern.ashfox': 'c12e911013b2c3f074837270422dbaa989db0e873fa8d20488e3795fea4e23d6',
+  'tavern.ashfox': '739b9119cea2ea42fc9d010d8c6f071726bb6e55b53481daae7e40980888636f',
   'thatch_cottage.ashfox': 'faab8362b02405d77d8e955262f6d8edcf8a92e49fcd615f23ba3adb372945fd',
-  'timber_house.ashfox': 'f01d683baebf8adf762432a7f43be58cdcc6d415ab5ab85a842495eb7d19bb79',
+  'timber_house.ashfox': '8f9d820b0ca936b8547842e67336017ec7bc1241d3bd1135a6839d4e661d2117',
   'watchtower.ashfox': '679223b4244e6547cf5df916580a9f13158e8c8e3904aa8858e1a610c421c2cb',
 };
 
@@ -273,10 +274,10 @@ const MIXED_ROOM_HASHES: Readonly<Record<string, string>> = {
   'mercenary_camp/barracks_tent':
     'ded564dc822c8ee5aa32462d1411ad56b742a2e4bf0b31020596eb6aac281c71',
   'modern_alley_shophouse/loft_flat':
-    '7d8549d056561436764ea6761361a8f198edfafbffa569ec4949860766f86c03',
-  'modern_midrise_mixed/apt_2': '0ec0bc8f04ae8591fddefe2b5d59991736aa6115a252ccaaaf68cd0be8290de8',
-  'modern_midrise_mixed/apt_3': '675c48554270bb75a75205644d2ac422bfc5c432b1a225f5dac73219fbc3c39c',
-  'modern_midrise_mixed/apt_5': '6e1238c945d8894a0efdd48ab923d1da8763f29c0b8b0ed9b19bc5ddb5defbfa',
+    '6a9619c49472d9c81a889c7da81621aa93ea39c70ff30de6dc96a752697eb49b',
+  'modern_midrise_mixed/apt_2': '183e1c769fc05feb6017f02d27e678eafa8995125bc9c74f3fc596724ac443cc',
+  'modern_midrise_mixed/apt_3': '106a732cab7b58471ebca903154c534a0217aafe87dd1f9a3e5c7e71fe189a38',
+  'modern_midrise_mixed/apt_5': '4053a302f0b72b1a84beb9495826eedf3dae35b812116b80cdc436ea71f959e1',
 };
 
 // Score, physical minimum headroom, reachable cell count and comfort coverage.
