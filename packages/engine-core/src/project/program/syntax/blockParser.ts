@@ -1,4 +1,4 @@
-import { readTypedDesign } from './schemas';
+import { readTypedDesign } from './designReader';
 import { freeze } from '../../../immutable';
 import { compareText, toSnakeCaseTrap } from '@ashfox/internal-contracts';
 import { sourceSpan } from '../../source/lexer';
