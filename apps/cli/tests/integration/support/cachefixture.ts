@@ -31,7 +31,7 @@ world mist_sky {
                 'utf8',
               );
       if (name === 'kiln_hall')
-        source = source.replace(/  (?:import .* as quay;|place quay\.Beacon .*})\n/g, '');
+        source = source.replace(/  (?:import .* as quay;|place quay\.QuayBeacon .*})\n/g, '');
       if (name === 'gliding_ray')
         fs.cpSync(
           path.join(ROOT, 'showcase/assets/models/finishes/gliding_ray.ashfox'),

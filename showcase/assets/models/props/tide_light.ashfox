@@ -1,9 +1,9 @@
 ashfox 1
 model village_lantern {
-  export rig contract Stand {
+  export rig contract BuoyStand {
     joint root { parent = none; role = root; channels = (position, rotation, scale); }
   }
-  export skeleton Pole implements Stand {
+  export skeleton BuoyPole implements BuoyStand {
     bind root { parent_origin = (0u, 0u, 0u); }
   }
   export surface contract Bronze {
@@ -15,7 +15,7 @@ model village_lantern {
     chart finial box { coverage = opaque; }
     chart mast box { coverage = opaque; }
   }
-  export surface contract Glass {
+  export surface contract BuoyGlass {
     material = opaque;
     chart lens box { coverage = opaque; }
   }
@@ -32,7 +32,7 @@ model village_lantern {
       chart mast box { fill = dark; grain = soft; pattern border { paint = patina; width = 2px; edges = top; } }
     }
   }
-  export surface amber: Glass {
+  export surface amber_glow: BuoyGlass {
     material = opaque;
     texture fresnel {
       density = 2; background = flame; background_alpha = 255; render_mode = emissive;
@@ -41,9 +41,9 @@ model village_lantern {
     }
   }
   export component Buoy {
-    requires rig frame: Stand;
+    requires rig frame: BuoyStand;
     requires surface metal: Bronze;
-    requires surface glow: Glass;
+    requires surface glow: BuoyGlass;
     bind bone root to frame.root;
     geometry {
       bone root {
@@ -59,6 +59,6 @@ model village_lantern {
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = Pole;
-  use Buoy as lamp { frame = Stand; metal = verdigris; glow = amber; }
+  skeleton = BuoyPole;
+  use Buoy as lamp { frame = BuoyStand; metal = verdigris; glow = amber_glow; }
 }

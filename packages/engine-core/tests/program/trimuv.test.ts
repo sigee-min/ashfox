@@ -66,7 +66,7 @@ const emitTrimBatches = (grid: StructureGrid, lighting: StructureLightingField):
 };
 
 const compileTavern = () => {
-  const dir = path.join(REPO_ROOT, 'showcase');
+  const dir = path.resolve(__dirname, '../support/interior');
   const files: DirectoryFile[] = [
     {
       path: 'assets/structures/tavern.ashfox',

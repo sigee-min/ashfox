@@ -2,7 +2,7 @@ ashfox 1
 model climbing_gecko {
   import "./finishes/climbing_gecko.ashfox" as inks;
 
-  export rig contract Rig {
+  export rig contract HeroRig {
     joint root { parent = none; role = root; channels = rotation; }
     joint head { parent = root; role = head; channels = rotation; }
     joint left_fore { parent = root; role = leg; channels = rotation; }
@@ -13,7 +13,7 @@ model climbing_gecko {
     joint curl { parent = tail_base; role = tail; channels = rotation; }
   }
 
-  export skeleton Frame implements Rig {
+  export skeleton HeroFrame implements HeroRig {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind head { parent_origin = (0u, 3u, -5u); }
     bind left_fore { parent_origin = (-2u, 2u, -4u); }
@@ -24,9 +24,9 @@ model climbing_gecko {
     bind curl { parent_origin = (0u, -1u, 6u); }
   }
 
-  export component Form {
-    requires rig rigging: Rig;
-    requires surface finish: inks.Finish;
+  export component HeroForm {
+    requires rig rigging: HeroRig;
+    requires surface finish: inks.HeroFinish;
     bind bone root to rigging.root;
     bind bone head to rigging.head;
     bind bone left_fore to rigging.left_fore;
@@ -88,7 +88,7 @@ model climbing_gecko {
     }
   }
 
-  export motion climb for Rig {
+  export motion climb for HeroRig {
     duration = 2s; fps = 24; loop = loop;
     track head.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;
@@ -141,7 +141,7 @@ model climbing_gecko {
     }
   }
 
-  export motion idle for Rig {
+  export motion idle for HeroRig {
     duration = 3s; fps = 24; loop = loop;
     track head.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;
@@ -181,9 +181,9 @@ model climbing_gecko {
   }
 
   settings { density = 16; forward = north; profile = creature; crowd = true; }
-  skeleton = Frame;
+  skeleton = HeroFrame;
   motions = [idle, climb];
-  use Form as body { rigging = Rig; finish = inks.paint; }
+  use HeroForm as body { rigging = HeroRig; finish = inks.hero_paint; }
   preview portrait { clip = "climb"; time = 0.5; azimuth = 36; elevation = 18; }
   preview movement { kind = gif; clip = "climb"; }
 }

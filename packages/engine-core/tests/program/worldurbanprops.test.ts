@@ -27,7 +27,7 @@ import {
 import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
 import { parseGlb, readAccessor } from './blockglb';
 import { parseWorldSource } from '../../src/project/world';
-import { testPropModels } from '../support/propbundle';
+import { sedanModels, testPropModels } from '../support/propbundle';
 import { TOWN_SRC } from '../support/towns';
 import { compileTestWorld } from '../support/world';
 import { MODERN_CITY_SRC } from '../support/sealworlds';
@@ -215,7 +215,7 @@ const assertSedanPaint = (models: ReturnType<typeof testPropModels>): void => {
 const run = async (): Promise<void> => {
   // 1. All 13 modern catalog entries: compiled .ashfox models, footprint bounds, and emissive accents.
   const propModels = testPropModels();
-  assertSedanPaint(propModels);
+  assertSedanPaint(sedanModels());
   for (const asset of MODERN_PHASE2_PROPS) {
     assert.ok(isWorldPropAsset(asset), `${asset} registered in WORLD_PROP_CATALOG`);
     const spec = WORLD_PROP_CATALOG[asset];

@@ -1,6 +1,6 @@
 ashfox 1
 model tideline_heron {
-  export surface contract Finish {
+  export surface contract HeroFinish {
     material = opaque;
     chart shank box { coverage = opaque; }
     chart heel box { coverage = opaque; }
@@ -21,7 +21,7 @@ model tideline_heron {
     chart beak box { coverage = opaque; }
     chart point box { coverage = opaque; }
   }
-  export surface paint: Finish {
+  export surface hero_paint: HeroFinish {
     material = opaque;
     texture atlas {
       density = 2; background = ink; background_alpha = 255;
@@ -56,7 +56,7 @@ model tideline_heron {
     }
   }
 
-  export rig contract Rig {
+  export rig contract HeroRig {
     joint root { parent = none; role = root; channels = rotation; }
     joint fan { parent = root; role = tail; channels = rotation; }
     joint wings { parent = root; role = body; channels = rotation; }
@@ -65,7 +65,7 @@ model tideline_heron {
     joint bill { parent = head; role = head; channels = rotation; }
   }
 
-  export skeleton Frame implements Rig {
+  export skeleton HeroFrame implements HeroRig {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind fan { parent_origin = (0u, 14u, 5u); }
     bind wings { parent_origin = (0u, 14u, -3u); }
@@ -74,9 +74,9 @@ model tideline_heron {
     bind bill { parent_origin = (0u, 1u, -4u); }
   }
 
-  export component Form {
-    requires rig rigging: Rig;
-    requires surface finish: Finish;
+  export component HeroForm {
+    requires rig rigging: HeroRig;
+    requires surface finish: HeroFinish;
     bind bone root to rigging.root;
     bind bone fan to rigging.fan;
     bind bone wings to rigging.wings;
@@ -117,7 +117,7 @@ model tideline_heron {
     }
   }
 
-  export motion fish for Rig {
+  export motion fish for HeroRig {
     duration = 2s; fps = 24; loop = loop;
     track fan.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;
@@ -156,7 +156,7 @@ model tideline_heron {
     }
   }
 
-  export motion idle for Rig {
+  export motion idle for HeroRig {
     duration = 3s; fps = 24; loop = loop;
     track fan.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;
@@ -186,9 +186,9 @@ model tideline_heron {
   }
 
   settings { density = 16; forward = north; profile = creature; crowd = true; }
-  skeleton = Frame;
+  skeleton = HeroFrame;
   motions = [idle, fish];
-  use Form as body { rigging = Rig; finish = paint; }
+  use HeroForm as body { rigging = HeroRig; finish = hero_paint; }
   preview portrait { clip = "fish"; time = 0.5; azimuth = 36; elevation = 18; }
   preview movement { kind = gif; clip = "fish"; }
 }

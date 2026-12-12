@@ -53,7 +53,7 @@ const showcaseFixture = (name: string, folder: string) => {
   const filePath = `assets/${folder}/${name}.ashfox`;
   const source = fs
     .readFileSync(path.join(__dirname, '../../../../showcase', filePath), 'utf8')
-    .replace(/  (?:import .* as quay;|place quay\.Beacon .*})\n/g, '');
+    .replace(/  (?:import .* as quay;|place quay\.QuayBeacon .*})\n/g, '');
   return fixture(name, filePath, source);
 };
 

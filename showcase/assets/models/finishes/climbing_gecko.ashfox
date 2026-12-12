@@ -1,6 +1,6 @@
 ashfox 1
 module climbing_gecko_finish {
-  export surface contract Finish {
+  export surface contract HeroFinish {
     material = opaque;
     chart belly box { coverage = opaque; }
     chart back box { coverage = opaque; }
@@ -36,7 +36,7 @@ module climbing_gecko_finish {
     chart tip box { coverage = opaque; }
     chart flag box { coverage = opaque; }
   }
-  export surface paint: Finish {
+  export surface hero_paint: HeroFinish {
     material = opaque;
     texture atlas {
       density = 2; background = ink; background_alpha = 255;

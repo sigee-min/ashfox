@@ -27,8 +27,8 @@ structure cliff_archive {
     step = "minecraft:cobblestone_stairs[facing=north,half=bottom]";
   }
 
-  place quay.Beacon { at = (2b, 0b, 16b); rotate = 0; }
-  place quay.Beacon { at = (10b, 0b, 16b); rotate = 0; }
+  place quay.QuayBeacon { at = (2b, 0b, 16b); rotate = 0; }
+  place quay.QuayBeacon { at = (10b, 0b, 16b); rotate = 0; }
 
   floor ground {
     y = 0b; height = 6b;

@@ -369,8 +369,8 @@ const testPartitionCulling = (): void => {
   );
 };
 
-const testShowcaseInteriorReductionBand = (): void => {
-  const dir = path.resolve(__dirname, '../../../../showcase');
+const testTavernInteriorReductionBand = (): void => {
+  const dir = path.resolve(__dirname, '../support/interior');
   const stdDir = path.resolve(__dirname, '../../../../library/std');
   const stdLibs = new Map<string, string>();
   for (const rel of fs.readdirSync(stdDir, { recursive: true }) as string[]) {
@@ -471,5 +471,5 @@ const testShowcaseInteriorReductionBand = (): void => {
 testFloorWallAndOpeningCulling();
 testFloorPatternCulling();
 testPartitionCulling();
-testShowcaseInteriorReductionBand();
+testTavernInteriorReductionBand();
 console.log('ashfox interior occluded-face culling tests ok');

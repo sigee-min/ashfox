@@ -26,8 +26,8 @@ structure carousel_pavilion {
     step = "minecraft:cobblestone_stairs[facing=north,half=bottom]";
   }
 
-  place quay.Beacon { at = (2b, 0b, 14b); rotate = 0; }
-  place quay.Beacon { at = (12b, 0b, 14b); rotate = 0; }
+  place quay.QuayBeacon { at = (2b, 0b, 14b); rotate = 0; }
+  place quay.QuayBeacon { at = (12b, 0b, 14b); rotate = 0; }
 
   floor ground {
     y = 0b; height = 5b;

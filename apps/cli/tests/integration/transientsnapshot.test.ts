@@ -64,7 +64,7 @@ const fixture = (folder: string, name: string) => {
   const sourcePath = `assets/${folder}/${name}.ashfox`;
   const source = fs
     .readFileSync(path.join(__dirname, '../../../../showcase', sourcePath), 'utf8')
-    .replace(/  (?:import .* as quay;|place quay\.Beacon .*})\n/g, '');
+    .replace(/  (?:import .* as quay;|place quay\.QuayBeacon .*})\n/g, '');
   const files = resolveStdLibraryFiles([{ path: sourcePath, source }]);
   const { configJson } = buildStandaloneWorkspace({
     entries: [{ name, path: sourcePath }],
@@ -426,7 +426,10 @@ const assertModelHash = async () => {
   assert.equal(hash([...files].reverse()), expected);
   const broken = files.map((file) =>
     file.path === sourcePath
-      ? { ...file, source: file.source.replace('skeleton = Frame', 'skeleton = MissingSkeleton') }
+      ? {
+          ...file,
+          source: file.source.replace('skeleton = HeroFrame', 'skeleton = MissingSkeleton'),
+        }
       : file,
   );
   const invalid = compileDirectoryWorkspace(configuration, broken);

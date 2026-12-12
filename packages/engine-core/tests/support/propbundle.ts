@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import type { ModelPropBundle } from '../../src/export/targets/gltf/world/worldModelProp';
 import type { CompiledModel } from '../../src/model/compiled';
@@ -86,4 +88,48 @@ export const assertValidPropGeometry = (label: string, geom: ModelPropBundle['so
     const len = Math.hypot(geom.normals[i]!, geom.normals[i + 1]!, geom.normals[i + 2]!);
     assert.ok(Math.abs(len - 1) < 0.02, `${label}: non-unit normal length ${len}`);
   }
+};
+
+// The paint parity test needs real variant surfaces and the same geometry for every color.
+export const sedanModels = (): ReadonlyMap<string, CompiledModel> => {
+  const path = 'assets/models/parked.ashfox';
+  const source = readFileSync(join(__dirname, 'parked.ashfox'), 'utf8');
+  const cfg = JSON.stringify({
+    format: 'ashfox-workspace',
+    version: 2,
+    name: 'sedan_fixture',
+    packages: [
+      {
+        name: 'models',
+        root: 'assets/models',
+        manifest: {
+          format: 'ashfox-package',
+          version: 1,
+          entries: [{ name: 'parked', path: 'parked.ashfox' }],
+          modules: [{ subpath: './sedan', path: 'sedan.ashfox' }],
+          dependencies: [],
+        },
+      },
+    ],
+    include: ['assets/**/*.ashfox'],
+    ignore: [],
+    build: { directory: 'dist/build' },
+    exports: [],
+  });
+  const res = compileDirectoryWorkspace(
+    cfg,
+    [
+      { path, source },
+      {
+        path: 'assets/models/sedan.ashfox',
+        source: readFileSync(join(__dirname, 'sedan.ashfox'), 'utf8'),
+      },
+    ],
+    loadStdLibsCached(),
+  );
+  assert.ok(res.ok, res.ok ? '' : JSON.stringify(res.diagnostics));
+  const models = new Map<string, CompiledModel>();
+  for (const prod of res.products)
+    if (prod.kind === 'model') models.set(prod.entry.entryName, prod.model);
+  return models;
 };

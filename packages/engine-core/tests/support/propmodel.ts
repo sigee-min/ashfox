@@ -89,13 +89,13 @@ module finish {
 const isLit = (id: string) =>
   !!(isWorldPropAsset(id) && propSpecOf(id).emitsLight) || luminous.has(id);
 // Small source fixtures sized to exercise bounds, mounting and emissive separation.
-export const propSource = (id: string): string => {
+export const propSource = (id: string, motions?: readonly string[]): string => {
   const spec = isWorldPropAsset(id) ? propSpecOf(id) : undefined;
   const [x, z] = id === 'war_banner' ? [0.5, 0.2] : (spec?.half ?? [0.25, 0.25]);
   const mount = spec?.mountHeightM;
   const h = units(mount ? mount[1] - mount[0] : (heightById[id] ?? spec?.solidM ?? 1));
   const lit = isLit(id);
-  const clips = Object.entries(WORLD_FAUNA_CLIPS).find(([key]) => key === id)?.[1];
+  const clips = motions ?? Object.entries(WORLD_FAUNA_CLIPS).find(([key]) => key === id)?.[1];
   const crowd = !!clips;
 
   // The wire sags in the middle. Only its thin upper strand reaches each insulator.

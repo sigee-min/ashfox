@@ -1,6 +1,6 @@
 ashfox 1
 module clockwork_tram_finish {
-  export surface contract Finish {
+  export surface contract HeroFinish {
     material = opaque;
     chart deck box { coverage = opaque; }
     chart sill box { coverage = opaque; }
@@ -25,7 +25,7 @@ module clockwork_tram_finish {
     chart bracket box { coverage = opaque; }
     chart shoe box { coverage = opaque; }
   }
-  export surface paint: Finish {
+  export surface hero_paint: HeroFinish {
     material = opaque;
     texture atlas {
       density = 2; background = ink; background_alpha = 255;

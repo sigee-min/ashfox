@@ -16,7 +16,7 @@ const SOURCE_START =
 
 /** Excerpts that elide surrounding source (`...` or a "continues here" comment) by design. */
 const ELIDED = new Set([
-  'docs/guides/animation.md:model griffin {',
+  'docs/guides/animation.md:model shorebird {',
   'docs/guides/observe.md:model fox {',
   'docs/guides/observe.md:model marker {',
   'docs/guides/precision-modeling.md:stamp eye { size = (3px, 3px); rect outline { x = 0px; y = 0px; width = 3px; height = 1px; mirror = y; fill = outline; } dot outline_2 { at = (0px, 1px); fill = outline; } rect iris { x = 1px; y = 1px; width = 2px; height = 1px; fill = iris; } }',

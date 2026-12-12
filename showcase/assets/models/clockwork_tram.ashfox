@@ -2,7 +2,7 @@ ashfox 1
 model clockwork_tram {
   import "./finishes/clockwork_tram.ashfox" as inks;
 
-  export rig contract Rig {
+  export rig contract HeroRig {
     joint root { parent = none; role = root; channels = rotation; }
     joint forward { parent = root; role = prop; channels = rotation; }
     joint rear { parent = root; role = prop; channels = rotation; }
@@ -10,7 +10,7 @@ model clockwork_tram {
     joint return_arm { parent = pickup; role = prop; channels = rotation; }
   }
 
-  export skeleton Frame implements Rig {
+  export skeleton HeroFrame implements HeroRig {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind forward { parent_origin = (0u, 2u, -7u); }
     bind rear { parent_origin = (0u, 2u, 7u); }
@@ -18,9 +18,9 @@ model clockwork_tram {
     bind return_arm { parent_origin = (0u, 3.5u, 9u); }
   }
 
-  export component Form {
-    requires rig rigging: Rig;
-    requires surface finish: inks.Finish;
+  export component HeroForm {
+    requires rig rigging: HeroRig;
+    requires surface finish: inks.HeroFinish;
     bind bone root to rigging.root;
     bind bone forward to rigging.forward;
     bind bone rear to rigging.rear;
@@ -62,7 +62,7 @@ model clockwork_tram {
     }
   }
 
-  export motion collect for Rig {
+  export motion collect for HeroRig {
     duration = 2s; fps = 24; loop = loop;
     track forward.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;
@@ -94,7 +94,7 @@ model clockwork_tram {
     }
   }
 
-  export motion idle for Rig {
+  export motion idle for HeroRig {
     duration = 3s; fps = 24; loop = loop;
     track forward.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;
@@ -119,9 +119,9 @@ model clockwork_tram {
   }
 
   settings { density = 16; forward = north; profile = prop; crowd = true; }
-  skeleton = Frame;
+  skeleton = HeroFrame;
   motions = [idle, collect];
-  use Form as body { rigging = Rig; finish = inks.paint; }
+  use HeroForm as body { rigging = HeroRig; finish = inks.hero_paint; }
   preview portrait { clip = "collect"; time = 0.5; azimuth = 36; elevation = 18; }
   preview movement { kind = gif; clip = "collect"; }
 }

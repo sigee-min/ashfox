@@ -752,31 +752,6 @@
           "id": "structures.tidal_observatory",
           "source": "tidal_observatory",
           "path": "structures/tidal_observatory"
-        },
-        {
-          "id": "worlds.dawn_salt_flats",
-          "source": "dawn_salt_flats",
-          "path": "worlds/dawn_salt_flats"
-        },
-        {
-          "id": "worlds.floating_orchard",
-          "source": "floating_orchard",
-          "path": "worlds/floating_orchard"
-        },
-        {
-          "id": "worlds.geothermal_terraces",
-          "source": "geothermal_terraces",
-          "path": "worlds/geothermal_terraces"
-        },
-        {
-          "id": "worlds.lantern_harbor",
-          "source": "lantern_harbor",
-          "path": "worlds/lantern_harbor"
-        },
-        {
-          "id": "worlds.monsoon_canal",
-          "source": "monsoon_canal",
-          "path": "worlds/monsoon_canal"
         }
       ]
     },

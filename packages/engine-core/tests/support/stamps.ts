@@ -21,14 +21,18 @@ const spreadOverrides: Readonly<Record<string, number>> = {
   harbor_palm: 7,
 };
 
+// Leave room for a leaning willow crown to cross a seam nine cells from its trunk.
+const stampWidth = (id: TreeSpeciesId) =>
+  TREE_SPECIES_META[id].maxSpreadM + (id === 'weeping_willow' ? 4 : 0);
+
 const treeForm = (id: TreeSpeciesId, name: string, i: number) => {
   const m = TREE_SPECIES_META[id];
-  const center = Math.floor(m.maxSpreadM / 2);
+  const center = Math.floor(stampWidth(id) / 2);
   const stem = Math.ceil(Math.sqrt(m.minTrunkSectionM2));
   const forest = m.tier === 'forest';
   const width =
     spreadOverrides[name] ?? (id === 'weeping_willow' ? 13 + i : Math.ceil(m.minSpreadM));
-  const start = center - Math.floor(width / 2);
+  const start = center - Math.floor(width / 2) - (name === 'gnarled_bank' ? 2 : 0);
   const end = start + width - 1;
   const height =
     name === 'tall_spire'
@@ -73,7 +77,7 @@ const treeForm = (id: TreeSpeciesId, name: string, i: number) => {
 
 export const treeSource = (id: TreeSpeciesId): string => {
   const m = TREE_SPECIES_META[id];
-  const width = m.maxSpreadM;
+  const width = stampWidth(id);
   const leaves = id === 'orchard_tree' ? 'berry' : (m.defaultLeafSpecies ?? 'oak');
   const forms = m.variants.map((name, i) => treeForm(id, name, i));
   const flags = (active: number, type: string) =>

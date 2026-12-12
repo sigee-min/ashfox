@@ -1,6 +1,6 @@
 ashfox 1
 module orchard_automaton_finish {
-  export surface contract Finish {
+  export surface contract HeroFinish {
     material = opaque;
     chart boot box { coverage = opaque; }
     chart shin box { coverage = opaque; }
@@ -26,7 +26,7 @@ module orchard_automaton_finish {
     chart arm box { coverage = opaque; }
     chart mitt box { coverage = opaque; }
   }
-  export surface paint: Finish {
+  export surface hero_paint: HeroFinish {
     material = opaque;
     texture atlas {
       density = 2; background = ink; background_alpha = 255;
