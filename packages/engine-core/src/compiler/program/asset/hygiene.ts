@@ -11,7 +11,7 @@ import type {
 import { countNonEmptySourceLines } from '../../sourceLines';
 import type { AssetSymbolId, TypedAssetHir } from './contract';
 import { checkArmorContracts } from './armorValidation';
-import { collectDeclRefs, collectFileAliasRefs } from './hygieneWalk';
+import { collectFileRefs } from './hygieneWalk';
 
 const diagnostic = (
   path: string,
@@ -56,106 +56,68 @@ const addHirSymbolDeps = (
   );
 };
 
-const enqueueDesignDeps = (
-  file: WorkspaceCompilationFile,
-  decl: AssetDeclaration,
-  importsByFile: ReadonlyMap<string, ReadonlyMap<string, string>>,
-  symByModuleDecl: ReadonlyMap<string, string>,
-  queue: string[],
-  seen: Set<string>,
-): void => {
-  const fileImports = importsByFile.get(file.identity.key) ?? new Map<string, string>();
-  const localDecls = new Set(file.unit.declarations.map((d) => d.id));
-  const refs = collectDeclRefs(decl, fileImports, localDecls);
-  for (const localName of refs.decls) {
-    const key = symByModuleDecl.get(`${file.identity.key}\u0000${localName}`);
-    if (key && !seen.has(key)) {
-      seen.add(key);
-      queue.push(key);
+const indexReferences = (closure: WorkspaceCompilationClosure) => {
+  const imports = importAliasMap(closure);
+  const symbols = new Map<string, Map<string, string>>();
+  const roots = new Set<string>();
+  for (const file of closure.files) {
+    const locals = new Map<string, string>();
+    symbols.set(file.identity.key, locals);
+    for (const decl of file.unit.declarations) {
+      const id = decl.id;
+      const key = [file.identity.key, decl.kind, id].join('\u0000');
+      locals.set(id, key);
+      if (decl.kind === 'design' && decl.checks.length) roots.add(key);
     }
   }
-  for (const remote of refs.remoteDecls) {
-    const key = symByModuleDecl.get(remote);
-    if (key && !seen.has(key)) {
-      seen.add(key);
-      queue.push(key);
-    }
+  const dependencies = new Map<string, ReadonlySet<string>>();
+  const aliases = new Map<string, ReadonlySet<string>>();
+  for (const file of closure.files) {
+    const key = file.identity.key;
+    const fileImports = imports.get(key) ?? new Map<string, string>();
+    aliases.set(key, collectFileRefs(file, fileImports, symbols, dependencies));
   }
-};
-
-const enqueueRootLookDesign = (
-  closure: WorkspaceCompilationClosure,
-  importsByFile: ReadonlyMap<string, ReadonlyMap<string, string>>,
-  symByModuleDecl: ReadonlyMap<string, string>,
-  seen: Set<string>,
-  queue: string[],
-): void => {
-  const rootUnit = closure.root.unit;
-  if (rootUnit.kind !== 'asset' || rootUnit.look.preset.kind !== 'design') return;
-  const targetKey = importsByFile.get(closure.root.identity.key)?.get(rootUnit.look.preset.alias);
-  const lookSym = targetKey
-    ? symByModuleDecl.get(`${targetKey}\u0000${rootUnit.look.preset.design}`)
-    : undefined;
-  if (!lookSym || seen.has(lookSym)) return;
-  seen.add(lookSym);
-  queue.push(lookSym);
+  const { unit, identity } = closure.root;
+  if (unit.kind === 'asset' && unit.look.preset.kind === 'design') {
+    const preset = unit.look.preset;
+    const target = imports.get(identity.key)?.get(preset.alias);
+    const look = target && symbols.get(target)?.get(preset.design);
+    if (look) roots.add(look);
+  }
+  return { roots, dependencies, aliases, symbols };
 };
 
 const collectReachableSymbols = (
-  closure: WorkspaceCompilationClosure,
   hir: TypedAssetHir,
-  importsByFile: ReadonlyMap<string, ReadonlyMap<string, string>>,
+  index: ReturnType<typeof indexReferences>,
 ): ReadonlySet<string> => {
-  const declByKey = new Map<string, { file: WorkspaceCompilationFile; decl: AssetDeclaration }>();
-  const symByModuleDecl = new Map<string, string>();
-  const seen = new Set<string>();
-  const queue: string[] = [];
-  for (const file of closure.files) {
-    for (const decl of file.unit.declarations) {
-      const symKey = [file.identity.key, decl.kind, decl.id].join('\u0000');
-      declByKey.set(symKey, { file, decl });
-      symByModuleDecl.set(`${file.identity.key}\u0000${decl.id}`, symKey);
-      if (decl.kind === 'design' && decl.checks.length > 0) {
-        seen.add(symKey);
-        queue.push(symKey);
-      }
-    }
-  }
-  for (const key of Object.keys(hir.assets)) {
+  const seen = new Set([...index.roots, ...Object.keys(hir.assets)]);
+  const queue = [...seen];
+  const enqueue = (key: string): void => {
+    if (seen.has(key)) return;
     seen.add(key);
     queue.push(key);
-  }
-  enqueueRootLookDesign(closure, importsByFile, symByModuleDecl, seen, queue);
+  };
   const enqueueSym = (sym: AssetSymbolId | undefined): void => {
-    if (sym && !seen.has(sym.key)) {
-      seen.add(sym.key);
-      queue.push(sym.key);
-    }
+    if (sym) enqueue(sym.key);
   };
   while (queue.length > 0) {
     const key = queue.pop()!;
     addHirSymbolDeps(key, hir, enqueueSym);
-    const owner = declByKey.get(key);
-    if (owner)
-      enqueueDesignDeps(owner.file, owner.decl, importsByFile, symByModuleDecl, queue, seen);
+    index.dependencies.get(key)?.forEach(enqueue);
   }
   return seen;
 };
 
 const checkUnusedImports = (
   closure: WorkspaceCompilationClosure,
-  importsByFile: ReadonlyMap<string, ReadonlyMap<string, string>>,
+  aliases: ReadonlyMap<string, ReadonlySet<string>>,
   out: AssetDiagnostic[],
 ): void => {
   for (const file of closure.files) {
-    const fileImports = importsByFile.get(file.identity.key) ?? new Map<string, string>();
-    const used = collectFileAliasRefs(file, fileImports);
-    const lookAlias =
-      file.unit.kind === 'asset' && file.unit.look.preset.kind === 'design'
-        ? file.unit.look.preset.alias
-        : null;
+    const used = aliases.get(file.identity.key)!;
     for (const imp of file.unit.imports) {
-      if (used.has(imp.alias) || imp.alias === lookAlias) continue;
+      if (used.has(imp.alias)) continue;
       out.push(
         diagnostic(
           file.identity.path,
@@ -170,13 +132,16 @@ const checkUnusedImports = (
 
 const checkUnusedDeclarations = (
   closure: WorkspaceCompilationClosure,
+  symbols: ReturnType<typeof indexReferences>['symbols'],
   reachable: ReadonlySet<string>,
   out: AssetDiagnostic[],
 ): void => {
   for (const file of closure.files) {
+    const locals = symbols.get(file.identity.key)!;
     const isRoot = file.identity.key === closure.root.identity.key;
     for (const decl of file.unit.declarations) {
-      const symKey = [file.identity.key, decl.kind, decl.id].join('\u0000');
+      const id = decl.id;
+      const symKey = locals.get(id)!;
       if (reachable.has(symKey)) continue;
       if (isRoot && decl.kind !== 'asset') {
         out.push(
@@ -184,7 +149,7 @@ const checkUnusedDeclarations = (
             file.identity.path,
             decl.span,
             'asset.unused-declaration',
-            `Declaration "${decl.id}" in asset entry "${file.identity.path}" is unused; remove it or move reusable declarations into a module.`,
+            `Declaration "${id}" in asset entry "${file.identity.path}" is unused; remove it or move reusable declarations into a module.`,
           ),
         );
       } else if (!isRoot && !decl.exported) {
@@ -193,7 +158,7 @@ const checkUnusedDeclarations = (
             file.identity.path,
             decl.span,
             'asset.unused-declaration',
-            `Private declaration "${decl.id}" in module "${file.identity.path}" is unused; remove it or export it for reuse.`,
+            `Private declaration "${id}" in module "${file.identity.path}" is unused; remove it or export it for reuse.`,
           ),
         );
       }
@@ -290,10 +255,10 @@ export const checkAssetHygiene = (
   hir: TypedAssetHir,
 ): readonly AssetDiagnostic[] => {
   const out: AssetDiagnostic[] = [];
-  const importsByFile = importAliasMap(closure);
-  const reachable = collectReachableSymbols(closure, hir, importsByFile);
-  checkUnusedImports(closure, importsByFile, out);
-  checkUnusedDeclarations(closure, reachable, out);
+  const index = indexReferences(closure);
+  const reachable = collectReachableSymbols(hir, index);
+  checkUnusedImports(closure, index.aliases, out);
+  checkUnusedDeclarations(closure, index.symbols, reachable, out);
   checkModularity(closure, hir, out);
   checkArmorContracts(closure, hir, out);
   return out;

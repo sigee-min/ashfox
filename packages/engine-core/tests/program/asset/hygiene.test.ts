@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 
+import { checkAssetHygiene } from '../../../src/compiler/program/asset/hygiene';
+import { parseAssetSource } from '../../../src/project/program/asset/parse';
+import type { WorkspaceCompilationFile } from '../../../src/project/workspace/closure';
 import { compileDirectoryWorkspace } from '../../support/camera';
 
 const compileFiles = (entry: string, files: readonly { path: string; source: string }[]) => {
@@ -21,7 +24,10 @@ const compileFiles = (entry: string, files: readonly { path: string; source: str
           entries: [{ name: entryName, path: entry }],
           modules: files
             .filter((f) => f.path !== entry)
-            .map((f) => ({ path: f.path, subpath: `./${f.path.replace(/\.ashfox$/u, '')}` })),
+            .map((f) => ({
+              path: f.path,
+              subpath: `./${f.path.replace(/\.ashfox$/u, '')}`,
+            })),
         },
       },
     ],
@@ -305,4 +311,124 @@ const mixedModuleRes = compileFiles('main.ashfox', [
 ]);
 assert.ok(diagnosticCodes(mixedModuleRes).includes('asset.mixed-module-concerns'));
 
-console.log('hygiene ok: all 5 compile-time rules verified');
+const importedDesign = (checked: boolean) =>
+  compileFiles('main.ashfox', [
+    {
+      path: 'main.ashfox',
+      source: validMain.replace(
+        '  settings {',
+        `
+  import "./sizes.ashfox" as sizes;
+  design Local {
+    size: unit = sizes.Base.size;
+    ${checked ? 'check positive = Local.size > 0u;' : ''}
+  }
+  settings {`,
+      ),
+    },
+    { path: 'mat.ashfox', source: surfaceModule },
+    {
+      path: 'sizes.ashfox',
+      source: `ashfox 1
+module sizes {
+  design Hidden { size: unit = 1u; }
+  export design Base { size: unit = Hidden.size; }
+}`,
+    },
+  ]);
+const live = importedDesign(true);
+assert.ok(live.ok, live.ok ? undefined : JSON.stringify(live.diagnostics));
+const dead = importedDesign(false);
+assert.deepEqual(
+  diagnosticCodes(dead).filter((code) => code.startsWith('asset.unused-')),
+  ['asset.unused-declaration', 'asset.unused-declaration'],
+);
+
+const checkDesigns = (root: WorkspaceCompilationFile) => {
+  const { path, packageInstanceKey: digest } = root.identity;
+  return checkAssetHygiene(
+    {
+      root,
+      files: [root],
+      imports: [],
+      build: {
+        packageName: 'fixture',
+        entryName: root.unit.id,
+        path,
+        closureHash: digest,
+        buildKey: digest,
+        compilerFingerprint: 'fixture',
+      },
+    },
+    {
+      rootPath: path,
+      modules: {},
+      symbols: {},
+      socketContracts: {},
+      rigs: {},
+      skeletons: {},
+      surfaceContracts: {},
+      surfaces: {},
+      components: {},
+      motions: {},
+      assets: {},
+    },
+  );
+};
+
+const checkReferenceWork = (count: number) => {
+  const path = 'designs.ashfox';
+  const designs = Array.from(
+    { length: count },
+    (_, i) => `design D${i} { check positive = Base.size > 0u; }`,
+  );
+  const source = `ashfox 1
+module designs {
+  ${designs.join('\n')}
+  design Base { size: unit = 1u; }
+  design Dead { size: unit = 2u; }
+}`;
+  const { unit, diagnostics } = parseAssetSource(source, path);
+  assert.deepEqual(diagnostics, []);
+  assert.ok(unit?.kind === 'module');
+  let reads = 0;
+  let walks = 0;
+  const declarations = unit.declarations.map((decl) => {
+    assert.ok(decl.kind === 'design');
+    return {
+      ...decl,
+      get id() {
+        reads++;
+        return decl.id;
+      },
+      get fields() {
+        walks++;
+        return decl.fields;
+      },
+    };
+  });
+  const digest = `sha256:${'0'.repeat(64)}` as const;
+  const root: WorkspaceCompilationFile = {
+    identity: {
+      key: path,
+      path,
+      unitName: unit.id,
+      packageName: 'fixture',
+      packageInstanceKey: digest,
+    },
+    source,
+    unit: { ...unit, declarations },
+    exportedNames: [],
+  };
+  const errors = checkDesigns(root);
+  assert.deepEqual(
+    errors.map((d) => [d.code, d.span]),
+    [['asset.unused-declaration', declarations[count + 1]!.span]],
+  );
+  assert.ok(reads <= 3 * declarations.length, `${reads} name reads for ${count} checks`);
+  assert.equal(walks, declarations.length);
+};
+
+checkReferenceWork(100);
+checkReferenceWork(200);
+console.log('hygiene ok');
