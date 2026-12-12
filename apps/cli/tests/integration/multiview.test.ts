@@ -176,7 +176,7 @@ const checkDistinctSets = async (world: string): Promise<void> => {
     assert.ok(!bundles.has('top_map'));
     await assert.rejects(
       () => prepareObservation(snapshot, { previewViews: ['invalid_weather'] }),
-      /requires positive wetness/,
+      { message: 'world preview with camera = "top" does not support weather, wetness, or rain' },
     );
     assert.equal(compile.mock.callCount(), 2, 'invalid weather must not export chunks');
   } finally {

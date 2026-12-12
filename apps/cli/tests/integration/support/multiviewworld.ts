@@ -61,8 +61,7 @@ world multiview_probe {
     height = 64;
   }
   preview invalid_weather {
-    camera = perspective;
-    weather = rain;
+    camera = top;
     wetness = 0;
   }
   region valley {
