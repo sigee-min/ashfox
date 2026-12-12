@@ -68,6 +68,15 @@ class NbtWriter {
     this.int(count);
   }
 
+  compoundList(write: () => number): void {
+    this.byte(TAG_COMPOUND);
+    const offset = this.pos;
+    this.int(0);
+    const count = write();
+    // Buffer growth during write may replace the view.
+    this.view.setInt32(offset, count, false);
+  }
+
   bytes(): Uint8Array {
     return this.buf.subarray(0, this.pos);
   }
@@ -132,49 +141,35 @@ const writeJigsawCompound = (w: NbtWriter, nbt: JigsawBlockEntity): void => {
   w.byte(TAG_END);
 };
 
-interface NbtBlockEntry {
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
-  readonly state: number;
-  readonly nbt?: JigsawBlockEntity;
-}
+type Override = string | JigsawBlockEntity;
 
-const ensureNbtState = (
-  states: string[],
-  stateToIdx: Map<string, number>,
-  state: string,
-): number => {
-  const existing = stateToIdx.get(state);
-  if (existing !== undefined) return existing;
-  const idx = states.length;
-  states.push(state);
-  stateToIdx.set(state, idx);
-  return idx;
-};
-
-const collectHookMcBlocks = (
+const collectOverrides = (
   grid: StructureGrid,
   hooks?: HooksDocument,
-): ReadonlyMap<number, string> => {
-  const byPos = new Map<number, string>();
-  if (!hooks) return byPos;
+): ReadonlyMap<number, Override> => {
   const [w, h, d] = grid.size;
-  for (const anchor of hooks.anchors) {
+  const overrides = new Map<number, Override>();
+  // Apply in increasing precedence so only winning states enter the palette.
+  for (const room of grid.interiors ?? []) applyRoomNbtAdditions(grid, room, overrides);
+  for (const entity of collectJigsawEntities(grid).values()) {
+    const [x, y, z] = entity.pos;
+    overrides.set((y * d + z) * w + x, entity);
+  }
+  for (const anchor of hooks?.anchors ?? []) {
     if (!anchor.mcBlock) continue;
     const x = Math.floor(anchor.position[0]);
     const y = Math.floor(anchor.position[1]);
     const z = Math.floor(anchor.position[2]);
     if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) continue;
-    byPos.set(packVoxelKey(x, y, z), anchor.mcBlock);
+    overrides.set((y * d + z) * w + x, anchor.mcBlock);
   }
-  return byPos;
+  return overrides;
 };
 
 const applyRoomNbtAdditions = (
   grid: StructureGrid,
   interior: NonNullable<StructureGrid['interiors']>[number],
-  byIndex: Map<number, string>,
+  byIndex: Map<number, Override>,
 ): void => {
   const [w, h, d] = grid.size;
   const [ox, oy, oz] = interior.input.bounds_from;
@@ -217,63 +212,52 @@ const hasRoomAir = (spans: readonly IntVec2[] | undefined, x: number): boolean =
   return false;
 };
 
-const collectInteriorNbtAdditions = (grid: StructureGrid): ReadonlyMap<number, string> => {
-  const byIndex = new Map<number, string>();
-  for (const interior of grid.interiors ?? []) applyRoomNbtAdditions(grid, interior, byIndex);
-  return byIndex;
-};
+const overrideState = (value: Override): string =>
+  typeof value === 'string' ? value : value.stateString;
 
-const collectNbtPaletteAndBlocks = (
+const writeBlocks = (
+  w: NbtWriter,
   grid: StructureGrid,
-  hooks?: HooksDocument,
-): { readonly states: readonly string[]; readonly entries: readonly NbtBlockEntry[] } => {
-  const [wDim, _hDim, dDim] = grid.size;
-  const states = [...grid.states];
-  const stateToIdx = new Map<string, number>(states.map((s, i) => [s, i]));
-  const jigsaws = collectJigsawEntities(grid);
-  const mcBlocks = collectHookMcBlocks(grid, hooks);
-  const interiorBlocks = collectInteriorNbtAdditions(grid);
+  overrides: ReadonlyMap<number, Override>,
+  indices: ReadonlyMap<string, number>,
+): number => {
+  const [width, , depth] = grid.size;
   let roomAirRows: RoomAirRows | undefined;
-  const entries: NbtBlockEntry[] = [];
+  let count = 0;
   for (let i = 0; i < grid.voxels.length; i += 1) {
-    const x = i % wDim;
-    const row = Math.floor(i / wDim);
-    const z = row % dDim;
-    const y = Math.floor(row / dDim);
-    const key = packVoxelKey(x, y, z);
-    const jigsaw = jigsaws.get(key);
-    const mcBlock = mcBlocks.get(key);
-    if (mcBlock) {
-      entries.push({ x, y, z, state: ensureNbtState(states, stateToIdx, mcBlock) });
-      continue;
+    const x = i % width;
+    const row = Math.floor(i / width);
+    const override = overrides.get(i);
+    let state = override === undefined ? grid.voxels[i]! : indices.get(overrideState(override))!;
+    if (state < 0) {
+      roomAirRows ??= collectRoomAirRows(grid);
+      if (!hasRoomAir(roomAirRows[row], x)) continue;
+      state = 0;
     }
-    if (jigsaw) {
-      entries.push({
-        x,
-        y,
-        z,
-        state: ensureNbtState(states, stateToIdx, jigsaw.stateString),
-        nbt: jigsaw,
-      });
-      continue;
-    }
-    const interiorState = interiorBlocks.get(i);
-    if (interiorState) {
-      entries.push({ x, y, z, state: ensureNbtState(states, stateToIdx, interiorState) });
-      continue;
-    }
-    const state = grid.voxels[i]!;
-    if (state >= 0) entries.push({ x, y, z, state });
-    else if (hasRoomAir((roomAirRows ??= collectRoomAirRows(grid))[row], x)) {
-      entries.push({ x, y, z, state: 0 });
-    }
+    w.named(TAG_LIST, 'pos');
+    w.listHeader(TAG_INT, 3);
+    w.int(x);
+    w.int(Math.floor(row / depth));
+    w.int(row % depth);
+    w.named(TAG_INT, 'state');
+    w.int(state);
+    if (typeof override === 'object') writeJigsawCompound(w, override);
+    w.byte(TAG_END);
+    count += 1;
   }
-  return { states, entries };
+  return count;
 };
 
 export const encodeStructureNbt = (grid: StructureGrid, hooks?: HooksDocument): Uint8Array => {
   const [wDim, hDim, dDim] = grid.size;
-  const { states, entries } = collectNbtPaletteAndBlocks(grid, hooks);
+  const overrides = collectOverrides(grid, hooks);
+  const states = [...grid.states];
+  const indices = new Map(states.map((state, i) => [state, i]));
+  // The palette precedes blocks on the wire. Visit only overrides in voxel order.
+  for (const i of [...overrides.keys()].sort((a, b) => a - b)) {
+    const state = overrideState(overrides.get(i)!);
+    if (!indices.has(state)) indices.set(state, states.push(state) - 1);
+  }
   const w = new NbtWriter();
   w.named(TAG_COMPOUND, '');
   w.named(TAG_INT, 'DataVersion');
@@ -285,18 +269,7 @@ export const encodeStructureNbt = (grid: StructureGrid, hooks?: HooksDocument): 
   w.int(dDim);
   writePalette(w, states);
   w.named(TAG_LIST, 'blocks');
-  w.listHeader(TAG_COMPOUND, entries.length);
-  for (const b of entries) {
-    w.named(TAG_LIST, 'pos');
-    w.listHeader(TAG_INT, 3);
-    w.int(b.x);
-    w.int(b.y);
-    w.int(b.z);
-    w.named(TAG_INT, 'state');
-    w.int(b.state);
-    if (b.nbt) writeJigsawCompound(w, b.nbt);
-    w.byte(TAG_END);
-  }
+  w.compoundList(() => writeBlocks(w, grid, overrides, indices));
   w.named(TAG_LIST, 'entities');
   w.listHeader(TAG_END, 0);
   w.byte(TAG_END);

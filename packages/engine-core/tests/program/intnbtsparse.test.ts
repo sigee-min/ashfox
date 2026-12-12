@@ -15,6 +15,30 @@ import {
 } from '../../src/project/structure/contract';
 import { parseStructureSource } from '../../src/index';
 
+// Measure the high-water mark of arrays grown during synchronous encoding.
+// Heap samples depend on GC timing and include the required wire buffers.
+const checkedEncode = (
+  maxEntries: number,
+  digest: string,
+  ...args: Parameters<typeof encodeStructureNbt>
+): Uint8Array => {
+  const push = Array.prototype.push;
+  let peak = 0;
+  try {
+    Array.prototype.push = function (this: unknown[], ...values: unknown[]): number {
+      const length = push.apply(this, values);
+      peak = Math.max(peak, length);
+      return length;
+    };
+    const bytes = encodeStructureNbt(...args);
+    assert.ok(peak <= maxEntries, `encoder grew an array to ${peak} entries`);
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), digest);
+    return bytes;
+  } finally {
+    Array.prototype.push = push;
+  }
+};
+
 const largeRoom = (size: IntVec3): InteriorRoomInput => ({
   room_id: 'large',
   kind: 'living',
@@ -160,7 +184,7 @@ for (const shape of ['rect', 'octagon'] as const) {
   const path = `sparse_${shape}.ashfox`;
   const unit = parseStructureSource(fixture(shape), path);
   const { grid } = evaluateStructure(path, new Map([[path, unit]]), (_from, spec) => spec);
-  const nbt = encodeStructureNbt(grid);
+  const nbt = checkedEncode(9, wireDigests[shape], grid);
   const decoded = decodeStructureNbt(nbt);
   const byPos = new Map(
     decoded.blocks.map((b) => [b.pos.join(','), decoded.palette[b.state]?.Name]),
@@ -193,7 +217,6 @@ for (const shape of ['rect', 'octagon'] as const) {
   assert.equal(byPos.get('8,2,14'), 'minecraft:oak_door');
   const [w, , d] = grid.size;
   assert.equal(grid.voxels[(2 * d + 3) * w + 3], shape === 'octagon' ? -1 : 0);
-  assert.equal(createHash('sha256').update(nbt).digest('hex'), wireDigests[shape]);
 }
 
 // Run a legal axis-limit room through the actual room compiler and NBT sink.
@@ -230,7 +253,9 @@ assert.equal(
   maximumDelta.filter((cell) => cell.state === 'minecraft:oak_slab[type=bottom]').length,
   4,
 );
-const maximumNbt = decodeStructureNbt(encodeStructureNbt(maximumGrid));
+const maximumNbt = decodeStructureNbt(
+  checkedEncode(5, '6cd951195451385b148c1530023d8b0cafb950fd429507cc85b358f9dca08399', maximumGrid),
+);
 assert.equal(maximumNbt.blocks.length, 96 * 14 * 96);
 let additions = 0;
 for (const {
@@ -329,14 +354,79 @@ for (const malformed of [
 const fullSize = [64, 32, 64] as const;
 const volume = computeValidatedStructureVolume(fullSize);
 assert.ok(volume);
+const fullGrid = {
+  ...maximumGrid,
+  size: fullSize,
+  interiors: [],
+  voxels: publishReadonly(new Int32Array(volume)),
+};
 const full = decodeStructureNbt(
-  encodeStructureNbt({
-    ...maximumGrid,
-    size: fullSize,
-    interiors: [],
-    voxels: publishReadonly(new Int32Array(volume)),
-  }),
+  checkedEncode(0, '64c33f30cdfa3ff7f72f5ce0620163f963e8476564bf403d0603eaa246fce03d', fullGrid),
 );
 assert.deepEqual(full.size, fullSize);
 assert.equal(full.blocks.length, volume);
 assert.deepEqual(full.blocks.at(-1)?.pos, [63, 31, 63]);
+
+const untouched = {
+  ...fullGrid,
+  voxels: publishReadonly(new Int32Array(volume).fill(-1)),
+};
+assert.deepEqual(
+  decodeStructureNbt(
+    checkedEncode(0, '0bcfd37a89753cdb72fc5763ce8c965c72ebacfcd9ed09b3811a9b76ff036a40', untouched),
+  ).blocks,
+  [],
+);
+
+// Reverse declaration order and collide with two interior slabs. The hook
+// suppresses the west jigsaw entirely, including its palette entry.
+const socket = (id: string, x: number, normal: 'east' | 'west') => ({
+  id,
+  schema: 'std.road',
+  position: [x, 1, 3] as const,
+  normal,
+});
+const mixed = {
+  ...maximumGrid,
+  sockets: [socket('covered', 4, 'west'), socket('visible', 3, 'east')],
+};
+const anchor = (x: number, mcBlock: string) => ({
+  id: String(x),
+  schema: 'std.road',
+  position: [x, 1, 3] as const,
+  normal: [1, 0, 0] as const,
+  rotation: [0, 0, 0] as const,
+  space: '3d' as const,
+  props: {},
+  mcBlock,
+});
+const overrides = decodeStructureNbt(
+  checkedEncode(7, '9eeaffa67dde3182e0956f51c80aa3a349785897857ef09a541a9e35ecb0b7e0', mixed, {
+    schemaVersion: 1,
+    assetId: 'maximum_sparse_room',
+    schemas: [],
+    volumes: [],
+    cues: [],
+    meta: [],
+    zones: [],
+    anchors: [
+      anchor(96, 'minecraft:dirt'),
+      anchor(4, 'minecraft:stone'),
+      anchor(4.5, 'minecraft:gold_block'),
+    ],
+  }),
+);
+const first = (96 + 3) * 96 + 3;
+const visible = overrides.blocks[first]!;
+assert.ok('nbt' in visible);
+assert.deepEqual(visible.nbt, {
+  id: 'minecraft:jigsaw',
+  name: 'ashfox:visible',
+  target: 'minecraft:empty',
+  pool: 'minecraft:empty',
+  final_state: 'minecraft:air',
+  joint: 'rollable',
+});
+assert.ok(!('nbt' in overrides.blocks[first + 1]!));
+assert.equal(overrides.palette[overrides.blocks[first + 1]!.state]?.Name, 'minecraft:gold_block');
+assert.equal(overrides.palette[overrides.blocks[first + 96]!.state]?.Name, 'minecraft:oak_slab');
