@@ -63,7 +63,7 @@ uniform int uAshfoxEmissiveCount;
 uniform float uAshfoxEmissiveLayers[8];
 uniform vec3 uAshfoxEmissiveColors[8];
 uniform vec4 uAshfoxSurfaceLayers[ASHFOX_SURFACE_LAYER_CAPACITY];
-uniform vec2 uAshfoxSurfaceClasses[ASHFOX_SURFACE_CLASS_COUNT];
+uniform vec4 uAshfoxSurfaceClasses[ASHFOX_SURFACE_CLASS_COUNT];
 varying vec3 vAshfoxWorldPos;
 varying vec3 vAshfoxWorldNormal;
 varying vec2 vAshfoxTerrainUv;
@@ -183,7 +183,7 @@ bool ashfoxFarTier = ashfoxDist > ASHFOX_POM_MID_TIER_MAX_M;
 float ashfoxArrLayer = clamp(floor(vAshfoxTerrainUv1.y * 255.0 + 0.5), 0.0, float(textureSize(uAshfoxTerrainBaseArr, 0).z - 1));
 int ashfoxLayerIdx = min(int(ashfoxArrLayer), ASHFOX_SURFACE_LAYER_CAPACITY - 1);
 vec4 ashfoxLayerMeta = uAshfoxSurfaceLayers[ashfoxLayerIdx];
-vec2 ashfoxClassOptics = uAshfoxSurfaceClasses[int(ashfoxLayerMeta.y)];
+vec4 ashfoxClassOptics = uAshfoxSurfaceClasses[int(ashfoxLayerMeta.y)];
 vec2 ashfoxStochUv = ashfoxArrBaseUv;
 vec2 ashfoxUvGradX = ashfoxUvDx;
 vec2 ashfoxUvGradY = ashfoxUvDy;
@@ -328,7 +328,37 @@ if (!ashfoxVaries) {
 #endif
 }
 
+// @section arr_direct_pars
+#include <lights_physical_pars_fragment>
+#if ASHFOX_SURFACE_CLEARCOAT
+vec2 ashfoxCoat;
+vec3 ashfoxCoatDirect = vec3(0.0);
+
+// Keep r185 base lighting intact. Only the direct lobe uses the class roughness.
+void ashfoxTerrainDirect(const in IncidentLight incident, const in vec3 position,
+    const in vec3 n, const in vec3 v, const in vec3 coatNormal,
+    const in PhysicalMaterial surface, inout ReflectedLight reflected) {
+  RE_Direct_Physical(incident, position, n, v, coatNormal, surface, reflected);
+  if (ashfoxCoat.x > 0.0) {
+    float nl = dot(n, incident.direction);
+    if (nl > 0.0 && any(greaterThan(incident.color, vec3(0.0)))) {
+      vec3 h = normalize(incident.direction + v);
+      float alpha = pow2(ashfoxCoat.y);
+      float f = F_Schlick(0.04, 1.0, saturate(dot(v, h)));
+      float vis = V_GGX_SmithCorrelated(alpha, nl, saturate(dot(n, v)));
+      float d = D_GGX(alpha, saturate(dot(n, h)));
+      ashfoxCoatDirect += incident.color * (nl * f * vis * d);
+    }
+  }
+}
+#undef RE_Direct
+#define RE_Direct ashfoxTerrainDirect
+#endif
+
 // @section arr_physical_frag
+#if ASHFOX_SURFACE_CLEARCOAT
+ashfoxCoat = ashfoxClassOptics.zw;
+#endif
 #include <lights_physical_fragment>
 // Apply class F0 directly to the dielectric term and retain unit grazing reflectance.
 if (ashfoxVaries) {
@@ -348,6 +378,15 @@ if (uAshfoxHasOrmhArr > 0.5) {
   reflectedLight.indirectDiffuse *= ashfoxCrevice;
   reflectedLight.indirectSpecular *= ashfoxCrevice;
 }
+
+// @section arr_coat_frag
+#if ASHFOX_SURFACE_CLEARCOAT
+if (ashfoxCoat.x > 0.0) {
+  float fresnel = F_Schlick(0.04, 1.0, saturate(dot(normal, geometryViewDir)));
+  outgoingLight = outgoingLight * (1.0 - ashfoxCoat.x * fresnel) + ashfoxCoatDirect * ashfoxCoat.x;
+}
+#endif
+#include <opaque_fragment>
 
 // @section arr_emissive_frag
 #include <emissivemap_fragment>

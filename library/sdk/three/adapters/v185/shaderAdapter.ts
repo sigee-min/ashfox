@@ -118,6 +118,7 @@ function buildPomTuningHeader(
     ['ASHFOX_POM_MID_TIER_MAX_M', fmtFloat(water.pomMidTierMaxM)],
     ['ASHFOX_SURFACE_LAYER_CAPACITY', String(MAX_ASHFOX_SURFACE_LAYERS)],
     ['ASHFOX_SURFACE_CLASS_COUNT', String(ASHFOX_SURFACE_CLASS_COUNT)],
+    ['ASHFOX_SURFACE_CLEARCOAT', quality.surfaceClearcoat ? '1' : '0'],
     ['ASHFOX_SURFACE_VARIATION', quality.surfaceVariation ? '1' : '0'],
     [
       'ASHFOX_SURFACE_ORIENTATION_MASK',
@@ -197,7 +198,9 @@ export function patchThreeTerrainArrayShaderSource(
       .replace('#include <metalnessmap_fragment>', POM_SECTIONS.arr_metal_frag!)
       .replace('#include <normal_fragment_begin>', POM_SECTIONS.arr_norm_begin_frag!)
       .replace('#include <normal_fragment_maps>', POM_SECTIONS.arr_norm_frag!)
+      .replace('#include <lights_physical_pars_fragment>', POM_SECTIONS.arr_direct_pars!)
       .replace('#include <lights_physical_fragment>', POM_SECTIONS.arr_physical_frag!)
+      .replace('#include <opaque_fragment>', POM_SECTIONS.arr_coat_frag!)
       .replace('#include <aomap_fragment>', POM_SECTIONS.arr_ao_frag!)
       .replace('#include <emissivemap_fragment>', POM_SECTIONS.arr_emissive_frag!),
   };
