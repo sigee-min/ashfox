@@ -142,6 +142,13 @@ const placedStructureGlbs = (
   return glbs;
 };
 
+export const auditLifeShadow = async (
+  browser: Pick<ChromeRenderer, 'evaluate'>,
+  manifestUrl: string,
+): Promise<void> => {
+  await browser.evaluate(`WorldTextureTest.auditLifeShadow(${JSON.stringify(manifestUrl)})`);
+};
+
 /** Renders one shot in a started browser against the shared world and structure servers. */
 export const renderShot = async (
   browser: Pick<ChromeRenderer, 'evaluate'>,
@@ -150,10 +157,7 @@ export const renderShot = async (
   lifeShadow: boolean,
   atlasAudit = false,
 ): Promise<Buffer> => {
-  if (lifeShadow)
-    await browser.evaluate(
-      `WorldTextureTest.auditLifeShadow(${JSON.stringify(servers.manifestUrl)})`,
-    );
+  if (lifeShadow) await auditLifeShadow(browser, servers.manifestUrl);
   const payload: WorldObservationPayload = { ...view, ...servers };
   const frame = (await browser.evaluate(
     `WorldTextureTest.renderWorldObservation(${JSON.stringify(payload)}, ${width}, ${height}, ${withoutLife}, ${atlasAudit})`,
@@ -231,7 +235,11 @@ const renderPlannedShots = async (
   atlasAudit: boolean,
 ): Promise<Buffer[]> => {
   const frames: Buffer[] = new Array(planned.length);
-  const lanes = Math.min(SHOT_BROWSERS, planned.length);
+  // Render the resident and its hidden-life control on one loaded world. A second
+  // browser would reload the same GLBs and recompile the same shaders for one frame.
+  const lanes = planned.some((shot) => shot.withoutLife)
+    ? 1
+    : Math.min(SHOT_BROWSERS, planned.length);
   const settled = await Promise.allSettled(
     Array.from({ length: lanes }, async (_, lane) => {
       const browser = new ChromeRenderer();

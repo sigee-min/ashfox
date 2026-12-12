@@ -27,6 +27,7 @@ import {
   saveWorldCaptureArtifacts,
   testMetroNightCaptures,
   testMetroNpc,
+  testThornholdLifeShadow,
   testThornholdNpc,
   testThornholdPlaza,
 } from './support/worldgates';
@@ -178,14 +179,21 @@ const WORLD_TEXTURE_VIEWS: Readonly<Record<string, WorldTextureView>> = {
   },
 };
 
-/** Renders one Thornhold view in-process; the `road` group also audits life shadows. */
+/** Renders one Thornhold view in-process. */
 const testWorldTextures = async (viewName: string): Promise<void> => {
   const { patches, ...view } = WORLD_TEXTURE_VIEWS[viewName]!;
   const source = path.join(root, 'showcase/assets/worlds/thornhold_basin.ashfox');
   const [frame] = await captureWorldFrames(
     source,
-    () => [{ ...view, look: resolveWorldObservationLook({}), width: 1152, height: 720 }],
-    { atlasAudit: true, lifeShadow: viewName === 'road' },
+    () => [
+      {
+        ...view,
+        look: resolveWorldObservationLook({}),
+        width: 1152,
+        height: 720,
+      },
+    ],
+    { atlasAudit: true },
   );
   png(frame!, 1152, 720);
   verifyTexturePatches(frame!, patches);
@@ -386,6 +394,7 @@ const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
   'world-barn': () => testWorldTextures('barn'),
   'world-tavern': () => testWorldTextures('tavern'),
   'world-atmo-night': testThornholdPlaza,
+  'world-life-shadow': testThornholdLifeShadow,
   'world-npc-closeup': testThornholdNpc,
   metro: testMetroCrossingCliCaptures,
   'metro-night': testMetroNightCaptures,

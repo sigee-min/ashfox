@@ -5,7 +5,13 @@ import path from 'node:path';
 import { LifeWalker } from '../../../../../library/sdk/three/adapters/v185';
 import type { WorldProduct } from '@ashfox/engine-core';
 import type { prepare } from '../../../src/observe/prepare';
-import { captureWorldFrames, declaredWorldShot, type WorldShot } from './worldcapture';
+import {
+  auditLifeShadow,
+  startWorldCapture,
+  captureWorldFrames,
+  declaredWorldShot,
+  type WorldShot,
+} from './worldcapture';
 import { measureFrame, verifyNightGateBoundaries, verifyNightGrade } from './nightgrade';
 import { verifyNpcCloseup, verifyNpcGateBoundaries } from './npcgrade';
 
@@ -191,13 +197,22 @@ const METRO_GATE: CaptureGate = {
   sameFraming: false,
 };
 
-// Four-frame world captures exceed the per-unit CI timing budget. Keep each comparison pair
-// together and run the resident closeup with its life-shadow audit as a separate capture unit.
+// The shadow audit only needs the manifest and resident sidecars. Run it once for Thornhold.
+export const testThornholdLifeShadow = async (): Promise<void> => {
+  const file = path.join(root, 'showcase/assets/worlds', `${THORNHOLD_GATE.world}.ashfox`);
+  const capture = await startWorldCapture(file, [NPC_CLOSEUP]);
+  try {
+    await auditLifeShadow(capture.browser, capture.assets.manifestUrl);
+  } finally {
+    await capture.close();
+  }
+};
+
 export const testThornholdPlaza = (): Promise<void> =>
   testWorldCapture(THORNHOLD_GATE.world, [streetPair(THORNHOLD_GATE)], false);
 
 export const testThornholdNpc = (): Promise<void> =>
-  testWorldCapture(THORNHOLD_GATE.world, [npcPair(THORNHOLD_GATE)], true);
+  testWorldCapture(THORNHOLD_GATE.world, [npcPair(THORNHOLD_GATE)], false);
 
 export const testMetroNightCaptures = (): Promise<void> =>
   testWorldCapture(METRO_GATE.world, [streetPair(METRO_GATE)], false);
