@@ -5,6 +5,7 @@ import {
   parseStructureSource,
   type StructureSourceUnit,
 } from '../../src/index';
+import { emitRoof } from '../../src/compiler/structure/roof/roof';
 import { emitHipPyramid } from '../../src/compiler/structure/ops/octagon';
 import type { IntVec3 } from '../../src/project/structure/contract';
 import { stairBoxes } from '../../src/compiler/structure/mesh/subvoxel';
@@ -356,7 +357,52 @@ const testHipRidgeSpans = (): void => {
   check(5, 7, [], 1);
 };
 
+const testDormerColumns = (): void => {
+  const spans = [[7], [6, 7], [6, 7, 8], [5, 6, 7, 8]];
+  for (const wall of ['north', 'south', 'west', 'east'] as const) {
+    const alongX = wall === 'north' || wall === 'south';
+    const depth = wall === 'north' || wall === 'west' ? 1 : 11;
+    for (const expected of spans) {
+      const width = expected.length;
+      const ridge: number[] = [];
+      const windows: number[] = [];
+      emitRoof(
+        {
+          style: 'gable',
+          axis: alongX ? 'x' : 'z',
+          from: [0, 0, 0],
+          to: [12, 6, 12],
+          overhang: 1,
+          pitch: 'standard',
+          stair: 'stair',
+          ridge: 'ridge',
+          gable: 'wall',
+          canPlace: () => false,
+          dormers: [{ wall, offset: 1, width, height: 2, windowBlock: 'glass' }],
+        },
+        new Map(),
+        (x, y, z, state) => {
+          if ((alongX ? z : x) !== depth) return;
+          const u = alongX ? x : z;
+          if (y === 2 && state === 'ridge') ridge.push(u);
+          if (y === 1 && state === 'glass') windows.push(u);
+        },
+        () => {},
+        (state) => ({ state, assetAlias: null }),
+        'roof',
+      );
+      assert.deepEqual(ridge, expected, `${wall} ridge width ${width}`);
+      assert.deepEqual(
+        windows,
+        width < 3 ? expected : expected.slice(1, -1),
+        `${wall} glass width ${width}`,
+      );
+    }
+  }
+};
+
 const main = async (): Promise<void> => {
+  testDormerColumns();
   testStairBoxesNoDegenerateAndWatertight();
   await testIntersectingValleysAndRakeSoffits();
   testHipOuterCornersRemainIntact();
