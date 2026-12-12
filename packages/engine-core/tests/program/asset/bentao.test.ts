@@ -10,7 +10,7 @@ import {
 } from '../../../src/compiler/program/asset/texture/ao';
 import type { SceneObb } from '../../../src/compiler/program/asset/texture/contract';
 import {
-  createPaintGrid,
+  createPaintGridFactory,
   type TextureRegion,
   type TextureSceneContext,
 } from '../../../src/compiler/program/asset/texture/raster';
@@ -148,9 +148,15 @@ const checkContact = (
   areas: readonly TextureRegion[],
   accepted: boolean,
 ) => {
-  const grid = createPaintGrid(101, 20, new Map());
+  const grid = createPaintGridFactory(new Map())(101, 20);
   grid.ao[100] = 1;
-  const before = structuredClone(grid);
+  const before = {
+    ...grid,
+    values: grid.values.slice(),
+    tones: grid.tones.slice(),
+    fixed: grid.fixed.slice(),
+    ao: grid.ao.slice(),
+  };
   const codes: string[] = [];
   const report = createTextureReporter('veil.ashfox', span(), (_, location, code) => {
     assert.deepEqual(location, pattern.span);
