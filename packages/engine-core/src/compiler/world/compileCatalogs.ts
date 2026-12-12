@@ -1,7 +1,7 @@
 import type { CameraResolver } from '../camera/resolve';
 import type { CompiledModel } from '../../model/compiled';
 import type { SpriteProduct } from '../sprite/contract';
-import type { FloraCellId } from './flora/contract';
+import type { FloraCellId } from '../../project/directory/worldFlora';
 import type { WorldNaturalCatalog } from './naturalCatalog';
 import type { AshfoxSettingsOverride } from '../../settings';
 import type { WorldStructureCatalog, WorldStructureRef } from './contract';

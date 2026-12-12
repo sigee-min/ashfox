@@ -6,6 +6,7 @@ import {
 } from '../stdlib/resolve';
 import type { DirectoryWorkspace } from './contract';
 import type { DeclaredAssetKind } from './previewDecl';
+import { WORLD_FLORA_SOURCES } from './worldFlora';
 import type { NativeSourceMetadata } from './source';
 import { worldPropAssetOfModel } from '../world/propIds';
 
@@ -155,7 +156,13 @@ export const collectEntryClosure = (
   const queue: ClosureSource[] = [
     { path: entryPath, meta: entry, allowPkg: entry.kind === 'model' },
   ];
-  if (entry.kind === 'world') enqueueWorldPropModels(packages, metaByPath, seen, queue);
+  if (entry.kind === 'world') {
+    enqueueWorldPropModels(packages, metaByPath, seen, queue);
+    for (const { path } of WORLD_FLORA_SOURCES) {
+      const meta = metaByPath.get(path);
+      if (meta) queue.push({ path, meta, allowPkg: false });
+    }
+  }
   while (queue.length > 0) {
     const { path: cur, meta, allowPkg } = queue.pop()!;
     if (seen.has(cur)) continue;

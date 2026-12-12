@@ -3,7 +3,7 @@ import type { SpriteSourceUnit } from '../../../../project/sprite/source';
 import { virtualLibraryLogicalPath } from '../../../../project/stdlib/resolve';
 import { compileDirectorySprite } from '../../../../compiler/directory/sprite';
 import type { SpriteProduct } from '../../../../compiler/sprite/contract';
-import { FLORA_CELL_IDS, type FloraCellId } from '../../../../compiler/world/flora/contract';
+import { WORLD_FLORA_SOURCES, type FloraCellId } from '../../../../project/directory/worldFlora';
 
 const FLORA_STD_MODULE_PATH = virtualLibraryLogicalPath('std/sprite/tile/flora');
 
@@ -262,8 +262,7 @@ export const compileDefaultFloraSprites = (): ReadonlyMap<FloraCellId, SpritePro
   const files = new Map<string, DirectoryFile>([
     [FLORA_STD_MODULE_PATH, { path: FLORA_STD_MODULE_PATH, source: FLORA_STD_MODULE_SOURCE }],
   ]);
-  for (const id of FLORA_CELL_IDS) {
-    const path = `assets/sprites/flora/${id}.ashfox`;
+  for (const { id, path } of WORLD_FLORA_SOURCES) {
     files.set(path, {
       path,
       source: wrapSprite(id, FLORA_DEFAULT_BODIES[id].join('\n')),
@@ -271,9 +270,8 @@ export const compileDefaultFloraSprites = (): ReadonlyMap<FloraCellId, SpritePro
   }
   const parsed = new Map<string, SpriteSourceUnit>();
   const compiled = new Map<FloraCellId, SpriteProduct>();
-  for (const id of FLORA_CELL_IDS) {
-    const entryPath = `assets/sprites/flora/${id}.ashfox`;
-    const { result } = compileDirectorySprite(files, entryPath, parsed);
+  for (const { id, path } of WORLD_FLORA_SOURCES) {
+    const { result } = compileDirectorySprite(files, path, parsed);
     if (!result.ok) {
       throw new Error(
         `Failed to compile built-in flora sprite ${id}: ${result.diagnostics[0]?.actual ?? 'unknown'}`,

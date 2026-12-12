@@ -1,9 +1,7 @@
 import * as THREE from 'three';
 import { TERRAIN_ATLAS_SPEC } from '../../../../../packages/engine-core/src/export/targets/gltf/world/worldAtlas';
-import {
-  FLORA_CELL_IDS,
-  floraCellUvRect,
-} from '../../../../../packages/engine-core/src/export/targets/gltf/world/worldFloraTex';
+import { FLORA_CELL_IDS } from '../../../../../packages/engine-core/src/project/directory/worldFlora';
+import { floraCellUvRect } from '../../../../../packages/engine-core/src/export/targets/gltf/world/worldFloraTex';
 import {
   LEAF_SPECIES_IDS,
   leafSpeciesUvRect,
