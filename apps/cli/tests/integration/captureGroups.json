@@ -1,5 +1,5 @@
 {
-  "studio-looks":"capture.test.ts",
+  "studio-looks": "capture.test.ts",
   "cli": "capture.test.ts",
   "knight": "capture.test.ts",
   "knight-flipbook": "capture.test.ts",
@@ -9,6 +9,7 @@
   "world-road": "capture.test.ts",
   "world-barn": "capture.test.ts",
   "world-tavern": "capture.test.ts",
+  "world-atmo-day": "capture.test.ts",
   "world-atmo-night": "capture.test.ts",
   "world-life-shadow": "capture.test.ts",
   "world-npc-closeup": "capture.test.ts",
