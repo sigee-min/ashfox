@@ -241,7 +241,6 @@ interface ParticleRuntimeScratch {
   lastHasCamera: boolean;
   lastHasViewer: boolean;
   lastWeather: string;
-  lastBudget: number;
   cullValid: boolean;
 }
 
@@ -574,7 +573,6 @@ function cullAmbientEmitters(
   stage: THREE.Vector4,
   wind: THREE.Vector2,
   weather: string,
-  budget: number,
   maxDist: number,
   fadeRatio: number,
   scratch: ParticleRuntimeScratch,
@@ -590,7 +588,6 @@ function cullAmbientEmitters(
     scratch.lastHasCamera === hasCamera &&
     scratch.lastHasViewer === hasViewer &&
     scratch.lastWeather === weather &&
-    scratch.lastBudget === budget &&
     scratch.lastStage.equals(stage) &&
     scratch.lastWind.equals(wind) &&
     (!hasViewer || scratch.lastGroupWorld.equals(group.matrixWorld)) &&
@@ -604,7 +601,6 @@ function cullAmbientEmitters(
   scratch.lastHasCamera = hasCamera;
   scratch.lastHasViewer = hasViewer;
   scratch.lastWeather = weather;
-  scratch.lastBudget = budget;
   scratch.lastStage.copy(stage);
   scratch.lastWind.copy(wind);
   if (hasViewer) scratch.lastGroupWorld.copy(group.matrixWorld);
@@ -709,7 +705,6 @@ function cullAmbientEmitters(
   for (let i = 0; i < packed.length; i += 1) {
     const em = packed[i]!;
     scratch.desired[i] = 0;
-    scratch.alloc[i] = 0;
     scratch.distScale[i] = 0;
     if (em.bucketIndex >= bucketCount) continue;
     if (em.weatherGate !== '' && em.weatherGate !== weather) continue;
@@ -992,7 +987,6 @@ export function createWorldParticlesController(
     lastHasCamera: false,
     lastHasViewer: false,
     lastWeather: '',
-    lastBudget: -1,
     cullValid: false,
   };
 
@@ -1027,7 +1021,9 @@ export function createWorldParticlesController(
     scratch.cullValid = false;
   };
 
-  const applyBudgetAllocation = (budget: number): void => {
+  const applyBudgetAllocation = (): void => {
+    const budget = sharedBudget.ambientAvailable();
+    scratch.alloc.fill(0);
     const propUsed = distributeParticleBudget(packed, 0, budget, scratch.desired, scratch.alloc);
     const volUsed = distributeParticleBudget(
       packed,
@@ -1047,13 +1043,9 @@ export function createWorldParticlesController(
 
   const unsubscribeBudget = sharedBudget.subscribe(() => {
     if (disposed || emitterCount === 0) return;
-    const tierChanged = sharedBudget.tier !== tier;
-    if (tierChanged) syncTier(sharedBudget.tier);
-    const budget = sharedBudget.ambientAvailable();
-    if (!scratch.cullValid && !(tierChanged && visibleParticles > 0)) return;
-    if (!tierChanged && budget === scratch.lastBudget) return;
-    scratch.lastBudget = budget;
-    applyBudgetAllocation(budget);
+    syncTier(sharedBudget.tier);
+    // Reuse the last demand even when a new tier requires fresh culling on the next frame.
+    applyBudgetAllocation();
   });
 
   return {
@@ -1090,7 +1082,6 @@ export function createWorldParticlesController(
       snap = false;
       if (emitterCount === 0) return;
 
-      const budget = sharedBudget.ambientAvailable();
       if (
         !cullAmbientEmitters(
           packed,
@@ -1099,7 +1090,6 @@ export function createWorldParticlesController(
           uniforms.stage.value,
           uniforms.wind.value,
           weather,
-          budget,
           tierSpec.ambientDistanceM,
           fadeRatio,
           scratch,
@@ -1108,7 +1098,7 @@ export function createWorldParticlesController(
         )
       )
         return;
-      applyBudgetAllocation(budget);
+      applyBudgetAllocation();
     },
     reset() {
       if (disposed) return;
@@ -1121,11 +1111,9 @@ export function createWorldParticlesController(
       stageSettled = false;
       hadSkyColor = false;
       scratch.prevAlloc.fill(-1);
-      scratch.lastBudget = -1;
+      scratch.desired.fill(0);
       scratch.cullValid = false;
-      visibleEmitters = 0;
-      visibleParticles = 0;
-      drawCalls = 0;
+      applyBudgetAllocation();
     },
     getStats() {
       return {

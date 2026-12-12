@@ -286,9 +286,8 @@ const testLegacyWeatherEmitterProvenance = async (): Promise<void> => {
 };
 
 // 4. Direct world.weather.update() enforces the shared particle cap immediately before render.
-const testDirectWeatherUpdateEnforcesSharedCap = async (): Promise<void> => {
-  const tier = 'mobile';
-  const spec = LOOK_QUALITY_TIERS[tier];
+const testDirectWeatherUpdateEnforcesSharedCap = async (tier: 'mobile' | 'high'): Promise<void> => {
+  const spec = LOOK_QUALITY_TIERS.mobile;
   const denseEmitters: WorldAmbientEmitter[] = Array.from({ length: 40 }, (_, i) => ({
     preset: 'leaf_fall',
     shape: 'box',
@@ -298,6 +297,19 @@ const testDirectWeatherUpdateEnforcesSharedCap = async (): Promise<void> => {
     seed: `dense_leaf_${i}`,
     stageMask: 15,
   }));
+  if (tier === 'mobile') {
+    // 20 points at 160 instances each leave 896 boxes dry and no boxes in full rain.
+    for (let i = 0; i < 20; i += 1) {
+      denseEmitters.push({
+        preset: 'ember',
+        shape: 'point',
+        position: [0, 3, 0],
+        rateScale: 4,
+        seed: `dense_ember_${i}`,
+        stageMask: 15,
+      });
+    }
+  }
   const scene = new THREE.Scene();
   const runtime = makeMockRuntime(scene);
   const world = await runtime.loadWorld('direct_weather_cap', {
@@ -309,10 +321,17 @@ const testDirectWeatherUpdateEnforcesSharedCap = async (): Promise<void> => {
   camera.position.set(0, 3, 14);
   camera.lookAt(0, 3, 0);
 
-  // Dry world update saturates ambient emitters to the full mobile cap (4,096).
   world.update(0.016, camera);
   const ambientGroup = world.root.getObjectByName('ashfoxWorldParticles') as THREE.Group;
   const weatherGroup = world.weather!.group;
+  const boxes = ambientGroup.getObjectByName('ashfoxWorldParticles_cross_card_alpha');
+  assert.ok(boxes);
+  if (tier === 'high') {
+    assert.ok(sumGroupInstances(ambientGroup) > spec.ambientParticlesMax);
+    world.weather!.setQuality('mobile');
+  } else {
+    assert.equal(sumGroupInstances(boxes), 896);
+  }
   assert.equal(sumGroupInstances(ambientGroup), spec.ambientParticlesMax);
   assert.equal(sumGroupInstances(weatherGroup), 0);
 
@@ -322,6 +341,7 @@ const testDirectWeatherUpdateEnforcesSharedCap = async (): Promise<void> => {
   const weatherDrawn = sumGroupInstances(weatherGroup);
   const ambientDrawn = sumGroupInstances(ambientGroup);
   assert.equal(weatherDrawn, spec.weatherParticlesMax);
+  if (tier === 'mobile') assert.equal(sumGroupInstances(boxes), 0);
   assert.equal(ambientDrawn, spec.ambientParticlesMax - weatherDrawn);
   assert.ok(
     ambientDrawn + weatherDrawn <= spec.ambientParticlesMax,
@@ -340,7 +360,8 @@ const run = async (): Promise<void> => {
   testOcclusionResetAfterExpandedBake();
   testWeatherQuadFrustumCulling();
   await testLegacyWeatherEmitterProvenance();
-  await testDirectWeatherUpdateEnforcesSharedCap();
+  await testDirectWeatherUpdateEnforcesSharedCap('mobile');
+  await testDirectWeatherUpdateEnforcesSharedCap('high');
   console.log('worldweatherr3 tests ok');
 };
 
