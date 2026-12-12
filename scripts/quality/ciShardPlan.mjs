@@ -21,8 +21,7 @@ const WORKFLOW_PATH = '.github/workflows/ci.yml';
 /**
  * Single source of the PR CI shape (#641): seven plain `tests (k)` jobs, each on a 4-vCPU
  * runner, inside exactly 12 check records per workflow run. Test units are packed into the
- * seven jobs by placing volatile units round-robin, then LPT over the measured timing
- * manifest; the packed spread must stay within `maxSpreadPercent`.
+ * seven jobs by placing volatile units round-robin, then LPT over risk-adjusted estimates.
  */
 export const CI_PLAN = Object.freeze({
   testJobs: 7,
@@ -101,7 +100,7 @@ export const assertExactPartition = (label, all, shards) => {
 };
 
 /**
- * Every unit the four test jobs share, weighted by its measured cost on one job: pooled
+ * Every unit is weighted by its estimate plus median absolute deviation. Pooled
  * engine-core and CLI core files occupy one of `runnerCpus` workers, so they cost ms/cpus;
  * a capture group runs alone and fans its render out across every core, so it costs its ms.
  * A unit without a measured timing fails the plan: seed it from a measured run instead.
@@ -111,7 +110,7 @@ export const buildTestUnits = (lists, manifest, captureGroups, poolSubjects, pla
   const measured = (suite, key) => {
     const ms = manifest.suites[suite]?.[key];
     if (typeof ms !== 'number') missing.push(`${suite}:${key}`);
-    return ms ?? 0;
+    return (ms ?? 0) + (manifest.history?.[suite]?.[key]?.mad ?? 0);
   };
   const units = [
     ...lists.engine.map((file) => ({
@@ -326,9 +325,9 @@ const verifyJobCoverage = (lists, captureGroups, jobs) => {
   const scratch = mkdtempSync(path.join(tmpdir(), 'ashfox-ci-plan-'));
   try {
     jobs.forEach((job, index) => {
-      for (const [kind, runner, args] of [
-        ['engine', ENGINE_RUNNER, []],
-        ['cli', CLI_RUNNER, ['core']],
+      for (const { kind, runner, args } of [
+        { kind: 'engine', runner: ENGINE_RUNNER, args: [] },
+        { kind: 'cli', runner: CLI_RUNNER, args: ['core'] },
       ]) {
         if (job[kind].length === 0) continue;
         const listFile = path.join(scratch, `${index + 1}-${kind}.json`);

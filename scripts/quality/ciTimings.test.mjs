@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { buildTestUnits, packTestJobs } from './ciShardPlan.mjs';
 import unitTimings from '../tests/unitTimings.js';
 import {
   UNIT_BUDGET_MS,
@@ -67,7 +68,11 @@ const capture = 'apps/cli/tests/integration/capture.test.ts';
 const metro = `${capture}#metro-night`;
 const world = 'packages/engine-core/tests/program/worldz3thorn.test.ts';
 const samples = [
-  { suite: 'cli', slot: 'tests-1-cli', units: { [worker]: 140_000, [metro]: 140_000 } },
+  {
+    suite: 'cli',
+    slot: 'tests-1-cli',
+    units: { [worker]: 140_000, [metro]: 140_000 },
+  },
   { suite: 'engine-core', slot: 'tests-2-engine', units: { [world]: 140_000 } },
 ];
 const seeds = {
@@ -107,7 +112,10 @@ const atomic = 'packages/engine-core/tests/project/sdkarmoratomic.test.ts';
 const armor = 'packages/engine-core/tests/project/sdkarmor.test.ts';
 const parser = 'packages/engine-core/tests/program/asset/parser.test.ts';
 const fixtureSamples = [
-  { suite: 'engine-core', units: { [atomic]: 140_000, [armor]: 140_000, [parser]: 140_000 } },
+  {
+    suite: 'engine-core',
+    units: { [atomic]: 140_000, [armor]: 140_000, [parser]: 140_000 },
+  },
 ];
 for (const [changed, owner] of [
   ['packages/engine-core/tests/project/fixtures/sdkarmor/armor.gd', atomic],
@@ -128,35 +136,49 @@ for (const changed of [
   assert.equal(verdict(fixtureSamples, budgetInputs('pull_request', [changed])).error, '');
 }
 
-// Main compares the updated persisted average (including its integer rounding), not the
-// contended sample. A second sustained sample of 140 s crosses the limit from an 84 s seed.
-const worldSamples = samples.slice(1);
+// Push budget and persistence use the same cold and warm estimates.
 const firstPush = budgetInputs('push', null, seeds);
-const firstResult = verdict(worldSamples, firstPush);
-assert.equal(firstResult.error, '');
-assert.match(warnings(firstResult)[0], /140\.0 s \(seed 84\.0 s, updated average 112\.0 s/);
-const persisted = mergeTimings(firstPush.manifest, worldSamples);
-assert.equal(persisted.suites['engine-core'][world], 112_000);
-const secondResult = verdict(worldSamples, { ...firstPush, manifest: persisted });
-assert.match(secondResult.error, /^1 test unit\(s\) exceed/);
-assert.match(errors(secondResult)[0], /updated average 126\.0 s/);
-for (const [seed, passes] of [
-  [100_000, true],
-  [100_001, false],
-]) {
-  const inputs = budgetInputs('push', null, { 'engine-core': { [world]: seed } });
-  const next = mergeTimings(inputs.manifest, worldSamples).suites['engine-core'][world];
-  assert.equal(next, passes ? 120_000 : 120_001);
-  assert.equal(verdict(worldSamples, inputs).error === '', passes);
-}
-// A unit's instantaneous sample can be at the limit while the prior average still blocks.
-assert.notEqual(
-  verdict(
-    [{ suite: 's', units: { a: 120_000 } }],
-    budgetInputs('push', null, { s: { a: 120_002 } }),
-  ).error,
+const worldSamples = samples.slice(1);
+assert.match(errors(verdict(worldSamples, firstPush))[0], /updated estimate 140\.0 s/);
+const replay = (values) =>
+  values.reduce((state, ms) => mergeTimings(state, [{ suite: 'engine-core', units: { a: ms } }]), {
+    version: 1,
+    suites: { 'engine-core': { a: 100, b: 100 } },
+  });
+assert.equal(replay([30]).suites['engine-core'].a, 100);
+assert.equal(replay([30, 120]).suites['engine-core'].a, 120);
+assert.equal(replay([10, 30, 20]).suites['engine-core'].a, 30);
+const warm = replay([9999, 10, 20, 30, 40, 50, 60, 70, 9000]);
+assert.deepEqual(warm.history['engine-core'].a, {
+  samples: [10, 20, 30, 40, 50, 60, 70, 9000],
+  count: 8,
+  mad: 20,
+});
+assert.equal(warm.suites['engine-core'].a, 60);
+assert.equal(
+  verdict([{ suite: 'engine-core', units: { a: 180000 } }], {
+    ...firstPush,
+    manifest: warm,
+  }).error,
   '',
 );
+assert.throws(() => replay([-1]), /Invalid timing/);
+assert.throws(() => mergeTimings(warm, [...worldSamples, ...worldSamples]), /Duplicate timing/);
+assert.throws(
+  () => mergeTimings(warm, [{ cpus: os.availableParallelism() + 1, units: {} }]),
+  /Incomparable/,
+);
+const planned = buildTestUnits({ engine: ['b', 'a'], cli: [] }, warm, {}, new Set());
+assert.equal(planned[1].cost, 20);
+const ties = planned.map((unit) => ({ ...unit, cost: 20 }));
+const pack = (units) => packTestJobs(units, { engine: true, cli: true }, new Set());
+assert.deepEqual(
+  pack(ties)
+    .slice(0, 2)
+    .map((j) => j.engine),
+  [['a'], ['b']],
+);
+assert.deepEqual(pack(ties), pack(ties.toReversed()));
 // PR target and limit are both strictly greater-than comparisons.
 const boundary = verdict(
   [{ suite: 's', units: { a: 90_000, b: 90_001, c: 120_000, d: 120_001 } }],
@@ -215,15 +237,14 @@ assert.deepEqual(fixtureLines(fixtureRecord), [
 ]);
 assert.deepEqual(fixtureLines({ units: {} }), []);
 
-// Merge averages re-measured units, adds new ones, keeps unmeasured ones, prunes deleted files.
+// Merge observes re-measured units, adds new ones, keeps unmeasured ones, prunes deleted files.
 const merged = mergeTimings(
   { version: 1, suites: { s: { keep: 10, both: 100, gone: 5 } } },
   [{ suite: 's', units: { both: 200, fresh: 7, 'cap.test.ts#g1': 9 } }],
   (unit) => unit !== 'gone',
 );
-assert.deepEqual(merged, {
-  version: 1,
-  suites: { s: { both: 150, 'cap.test.ts#g1': 9, fresh: 7, keep: 10 } },
+assert.deepEqual(merged.suites, {
+  s: { both: 200, 'cap.test.ts#g1': 9, fresh: 7, keep: 10 },
 });
 
 // Reports read every shard record and compute spread per shard kind.
@@ -239,12 +260,12 @@ try {
   });
   writeFileSync(
     path.join(dir, 'a.json'),
-    JSON.stringify(shard('engine-1-of-2', 100_000, { x: 90_000 })),
+    JSON.stringify(shard('tests-1-engine', 100_000, { x: 90_000 })),
   );
   writeFileSync(
     path.join(dir, 'b.json'),
     JSON.stringify({
-      ...shard('engine-2-of-2', 80_000, { y: 70_000 }),
+      ...shard('tests-2-engine', 80_000, { y: 70_000 }),
       fixtures: {
         y: { compileMs: 5_000, compileCpuMs: 4_000, waitMs: 0, loadMs: 0 },
       },
@@ -252,10 +273,23 @@ try {
   );
   const records = readShardTimings(dir);
   assert.equal(records.length, 2);
-  const report = formatReport(records);
+  const jobs = [{ load: 98000 }, { load: 79000 }];
+  const history = mergeTimings({ version: 1, suites: {} }, [
+    { suite: 's', units: { x: 500, y: 100 } },
+  ]);
+  const report = formatReport(records, jobs, history);
+  assert.match(report, /tests \(1\) \| 98\.0 s \| 100\.0 s \| 80%/);
+  assert.match(report, /x` \| 1 \| 500 \| 0 \| 90000/);
+  assert.throws(() => formatReport(records, [], history), /Unknown test shard/);
+  const multi = formatReport(
+    [...records, { ...shard('tests-1-cli', 60000, {}), cpuUtilization: 0 }],
+    jobs,
+    history,
+  );
+  assert.match(multi, /160\.0 s \| 50%/);
   assert.match(report, /\| `x` \| 90\.0 s \|/);
   assert.match(report, /- fixture y: compile 5\.0 s \(CPU 4\.0 s\)/);
-  assert.match(report, /- engine: 2 shards, spread 20%, mean CPU 80%/);
+  assert.match(report, /p50 90\.0 s, spread 20\.0%/);
   assert.deepEqual(readShardTimings(path.join(dir, 'absent')), []);
 
   // Parity: the budget gives the same verdicts for a downloaded artifact tree (nested
@@ -329,9 +363,9 @@ try {
   assert.match(missingDiff.stderr, /requires the classifier changed-file list/);
 
   // The main command reads the same timing manifest as merge. Choose a sample
-  // exactly at the average boundary and one millisecond beyond it.
+  // exactly at the cold estimate boundary and one millisecond beyond it.
   const worldRecord = path.join(dir, 'world.json');
-  const boundarySample = 2 * UNIT_BUDGET_MS.block - manifest.suites['engine-core'][world];
+  const boundarySample = UNIT_BUDGET_MS.block;
   for (const delta of [0, 1]) {
     writeFileSync(
       worldRecord,
@@ -343,7 +377,7 @@ try {
     );
     const result = cli('push', 'null', worldRecord);
     assert.equal(result.status, delta, result.stderr);
-    assert.match(result.stdout, /updated average/);
+    assert.match(result.stdout, /updated estimate/);
   }
 
   // Overlay: valid cached telemetry overrides matching test files, preserves tracked entries
@@ -355,39 +389,65 @@ try {
       cli: { 'c.test.ts': 300 },
     },
   };
-  const telemetry = {
-    version: 1,
-    suites: {
-      'engine-core': {
-        'a.test.ts': 450,
-        'bad-neg.test.ts': -1,
-        'bad-nan.test.ts': Number.NaN,
-        'bad-str.test.ts': '999',
-        'deleted.test.ts': 50,
-      },
+  const telemetry = mergeTimings(tracked, [
+    {
+      suite: 'engine-core',
+      units: { 'a.test.ts': 450, 'deleted.test.ts': 50 },
     },
-  };
-  const live = new Set(['a.test.ts', 'b.test.ts', 'c.test.ts', 'bad-neg.test.ts']);
-  const overlaid = overlayTimings(tracked, telemetry, (unit) => live.has(unit));
-  assert.deepEqual(overlaid, {
-    version: 1,
-    suites: {
-      'engine-core': { 'a.test.ts': 450, 'b.test.ts': 200 },
-      cli: { 'c.test.ts': 300 },
-    },
+  ]);
+  const overlaid = overlayTimings(tracked, telemetry);
+  assert.deepEqual(overlaid.suites, {
+    'engine-core': { 'a.test.ts': 450, 'b.test.ts': 200 },
+    cli: { 'c.test.ts': 300 },
   });
-  // Missing or corrupt telemetry falls back to tracked seeds without inventing missing units.
-  assert.deepEqual(
-    overlayTimings(tracked, null, (unit) => live.has(unit)),
+  assert.equal(overlaid.history['engine-core']['deleted.test.ts'], undefined);
+  for (const invalid of [
+    null,
     tracked,
-  );
-  assert.deepEqual(
-    overlayTimings(tracked, { version: 2, suites: { 'engine-core': { 'a.test.ts': 999 } } }, (u) =>
-      live.has(u),
-    ),
-    tracked,
-  );
-  assert.equal('unmeasured.test.ts' in overlaid.suites['engine-core'], false);
+    { ...telemetry, profile: 'other/runner' },
+    { ...telemetry, version: 2 },
+  ]) {
+    assert.deepEqual(overlayTimings(tracked, invalid).suites, tracked.suites);
+  }
+  const serialized = JSON.parse(JSON.stringify(telemetry));
+  assert.deepEqual(overlayTimings(tracked, serialized), overlaid);
+  serialized.history['engine-core']['a.test.ts'].count++;
+  assert.deepEqual(overlayTimings(tracked, serialized).suites, tracked.suites);
+  for (const bad of [[-1], [NaN], ['999'], [], Array(9).fill(3)]) {
+    telemetry.history['engine-core']['a.test.ts'].samples = bad;
+    assert.deepEqual(overlayTimings(tracked, telemetry).suites, tracked.suites);
+  }
+
+  // Exercise the data-only workflow handoff with equal estimates and changing histories.
+  const workflow = readFileSync(path.join(repo, '.github/workflows/ci.yml'), 'utf8');
+  const step = workflow
+    .split('name: Merge unit timings into telemetry')[1]
+    .split("<<'NODE'")[1]
+    .split('\n          NODE')[0];
+  const cache = path.join(dir, 'ashfox-ci-timings');
+  mkdirSync(cache);
+  const base = replay([100]);
+  writeFileSync(path.join(cache, 'ci-test-timings.json'), JSON.stringify(base));
+  const save = (shard, units) => {
+    const folder = path.join(dir, 'telemetry', 'telemetry-tests-' + shard + '-a1');
+    mkdirSync(folder, { recursive: true });
+    const merged = mergeTimings(base, [{ suite: 'engine-core', units }]);
+    writeFileSync(path.join(folder, 'telemetry.json'), JSON.stringify(merged));
+  };
+  const combine = () =>
+    spawnSync(process.execPath, ['--input-type=module', '-e', step], {
+      env: { ...process.env, RUNNER_TEMP: dir, SHARD_COUNT: '2' },
+      encoding: 'utf8',
+    });
+  save(1, { a: 90 });
+  save(2, { b: 100 });
+  const combined = combine();
+  assert.equal(combined.status, 0, combined.stderr);
+  const saved = readTimingManifest(path.join(cache, 'telemetry.json'));
+  assert.deepEqual(saved.history['engine-core'].a.samples, [100, 90]);
+  assert.deepEqual(saved.history['engine-core'].b.samples, [100]);
+  save(2, { a: 70 });
+  assert.match(combine().stderr, /Overlapping shard telemetry/);
 
   // CLI overlay writes to --out without mutating tracked config/ci-test-timings.json.
   const overlayOut = path.join(dir, 'overlaid.json');
@@ -404,7 +464,7 @@ try {
   );
   assert.equal(overlayRes.status, 0, overlayRes.stderr);
   assert.match(overlayRes.stdout, /tracked seeds only/);
-  assert.deepEqual(readTimingManifest(overlayOut), readTimingManifest());
+  assert.deepEqual(readTimingManifest(overlayOut), overlayTimings(readTimingManifest(), null));
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
