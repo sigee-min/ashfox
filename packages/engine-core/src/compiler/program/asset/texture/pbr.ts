@@ -1,9 +1,8 @@
 import { clampByte } from '@ashfox/internal-contracts';
 import { publishReadonly } from '../../../../readonlyBuffer';
 import type { TexturePbrMapRaster, TexturePbrMaterial } from '../../../../model/texture';
-import type { ProgramExpr, ProgramProperty } from '../../../../project/program/syntax/contract';
-import type { SourceSpan } from '../../../../project/source/contract';
-import { docsHint } from '../../../../project/source/suggest';
+import type { ProgramProperty } from '../../../../project/program/syntax/contract';
+import { readBoundedRatio } from './ratio';
 import { srgbLuma } from '../../../../textures/color';
 import { parseHexBytes } from '../../../../textures/colorSpace';
 import { applyCurvaturePbr, type ChartCurvatureMask } from '../../../../textures/curvature';
@@ -65,54 +64,6 @@ const GRAIN_NORMAL_DEFAULT: Readonly<Record<GrainMode, number>> = {
   none: 0,
 };
 
-const evalUnitlessRatio = (
-  expr: ProgramExpr,
-  context: TextureExpressionContext,
-  span: SourceSpan,
-  report: TextureReporter,
-  name: string,
-): number | null => {
-  const val = context.evaluate(expr, 'ratio') ?? context.evaluate(expr);
-  if (
-    val === null ||
-    val.kind !== 'number' ||
-    val.value.denominator === 0n ||
-    (val.value.unit !== 'ratio' && val.value.unit !== 'plain')
-  ) {
-    report.report(
-      span,
-      'asset.texture.invalid-pbr',
-      `Property "${name}" requires a numeric ratio in range.`,
-      docsHint('surface'),
-    );
-    return null;
-  }
-  return Number(val.value.numerator) / Number(val.value.denominator);
-};
-
-const readBoundedPbrScalar = (
-  prop: ProgramProperty | undefined,
-  fallback: number,
-  max: number,
-  name: string,
-  context: TextureExpressionContext,
-  report: TextureReporter,
-): number | null => {
-  if (prop === undefined) return fallback;
-  const num = evalUnitlessRatio(prop.value, context, prop.value.span, report, name);
-  if (num === null) return null;
-  if (!Number.isFinite(num) || num < 0 || num > max) {
-    report.report(
-      prop.value.span,
-      'asset.texture.invalid-pbr',
-      `PBR property "${name}" must be between 0 and ${max}.`,
-      docsHint('surface'),
-    );
-    return null;
-  }
-  return Math.round(num * 10_000) / 10_000;
-};
-
 /** Read optional PBR properties from a property map, inheriting defaults when omitted. */
 export const readPbrProperties = (
   entries: ReadonlyMap<string, ProgramProperty>,
@@ -120,15 +71,13 @@ export const readPbrProperties = (
   context: TextureExpressionContext,
   report: TextureReporter,
 ): ChartPbrSettings | null => {
-  const scalar = (k: string, fb: number, max: number) =>
-    readBoundedPbrScalar(entries.get(k), fb, max, k, context, report);
-  const roughness = scalar('roughness', defaults.roughness, 1);
-  const metallic = scalar('metallic', defaults.metallic, 1);
-  const roughnessVariation = scalar('roughness_variation', defaults.roughnessVariation, 0.3);
-  const edgeWear = scalar('edge_wear', defaults.edgeWear, 1);
-  const nsProp = entries.get('normal_strength');
-  const normalStrength =
-    nsProp === undefined ? defaults.normalStrength : scalar('normal_strength', 0, 1);
+  const scalar = <T extends number | undefined>(key: string, defaultValue: T) =>
+    readBoundedRatio(entries.get(key), defaultValue, 'PBR', context, report);
+  const roughness = scalar('roughness', defaults.roughness);
+  const metallic = scalar('metallic', defaults.metallic);
+  const roughnessVariation = scalar('roughness_variation', defaults.roughnessVariation);
+  const edgeWear = scalar('edge_wear', defaults.edgeWear);
+  const normalStrength = scalar('normal_strength', defaults.normalStrength);
   if (
     roughness === null ||
     metallic === null ||

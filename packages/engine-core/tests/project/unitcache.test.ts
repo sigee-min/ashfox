@@ -1,4 +1,10 @@
 import assert from 'node:assert/strict';
+import { inspectNativeSource, type NativeSourceMetadata } from '../../src/project/directory/source';
+import {
+  CAMERA_STD_MODULE,
+  WORLD_LOOK_STD_MODULE,
+  WORLD_IMPLICIT_STD_MODULES,
+} from '../../src/project/stdlib/resolve';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { createDirectoryWorkspaceCache } from '../../src/compiler/directory/cache';
 import { inspectCachedSource } from '../../src/compiler/directory/layout';
@@ -178,6 +184,125 @@ model wall {
   assert.equal(inspectCachedSource(source, path, cache), meta);
   assert.equal(counts.get('parseAssetSource ' + path), 1);
 };
+
+const inspector =
+  (cache: ReturnType<typeof createDirectoryWorkspaceCache>) =>
+  (
+    source: string,
+    path: string,
+    kind: NativeSourceMetadata['kind'],
+    implicit: readonly string[] = [],
+  ) => {
+    const layout = inspectCachedSource(source, path, cache);
+    assert.equal(layout.kind, kind);
+    assert.equal(inspectCachedSource(source, path, cache), layout);
+    assert.deepEqual(inspectCachedSource(source, path), layout);
+    assert.deepEqual(inspectNativeSource(source, path), {
+      ...layout,
+      imports: [...layout.imports, ...implicit],
+    });
+    return layout;
+  };
+const checkEffectSources = () => {
+  const cache = createDirectoryWorkspaceCache();
+  const inspect = inspector(cache);
+  for (const [file, kind, imports] of [
+    [files[0]!, 'module', []],
+    [files[1]!, 'module', []],
+    [files[2]!, 'sound', ['../module/kit.ashfox']],
+    [files[3]!, 'vfx', ['../module/colors.ashfox']],
+  ] as const) {
+    assert.deepEqual(inspect(file.source, file.path, kind).imports, imports);
+  }
+  assert.ok(cache.soundUnits.has(files[0]!.path));
+  assert.ok(cache.vfxUnits.has(files[1]!.path));
+};
+
+const checkInspection = () => {
+  const inspect = inspector(createDirectoryWorkspaceCache());
+  const presets = [CAMERA_STD_MODULE, WORLD_LOOK_STD_MODULE];
+  const model = inspect(
+    'ashfox 1\nmodel wall { variant ivy {} variant moss {} }',
+    'wall.ashfox',
+    'model',
+    presets,
+  );
+  assert.deepEqual(model.variantIds, ['wall_ivy', 'wall_moss']);
+  const structure = inspect(
+    `ashfox 1
+structure hut {
+  size = (4b, 4b, 4b);
+  palette { stone = "minecraft:stone"; }
+  set { at = (0b, 0b, 0b); block = stone; }
+}`,
+    'hut.ashfox',
+    'structure',
+    presets,
+  );
+  assert.deepEqual(structure.imports, []);
+  const world = inspect(
+    `ashfox 1
+world isle {
+  terrain { size = 64u; chunk_size = 64u; seed = 2; }
+  region core { landform = continent; at = (0, 0); radius = 24; elevation = 12; climate = temperate; }
+}`,
+    'isle.ashfox',
+    'world',
+  );
+  assert.deepEqual(world.imports, WORLD_IMPLICIT_STD_MODULES);
+  inspect(
+    `ashfox 1
+sprite grass {
+  export material leaf { ramp { mode = auto; base = #509a44; preset = organic; } }
+  profile = tile; canvas = (64px, 64px);
+  fill base { material = leaf; }
+}`,
+    'grass.ashfox',
+    'sprite',
+  );
+};
+
+const checkModules = () => {
+  const cache = createDirectoryWorkspaceCache();
+  for (const [id, body, units] of [
+    ['empty', '', cache.assetUnits],
+    [
+      'maskkit',
+      'export mask m { width = 64px; height = 64px; rect r { x = 4px; y = 4px; width = 56px; height = 56px; } }',
+      cache.spriteUnits,
+    ],
+    [
+      'blocks',
+      'palette { stone = "minecraft:stone"; } export prefab Wall { set { at = (0b, 0b, 0b); block = stone; } }',
+      cache.structureUnits,
+    ],
+  ] as const) {
+    const source = `ashfox 1\nmodule ${id} { ${body} }`;
+    const path = id + '.ashfox';
+    const layout = inspectCachedSource(source, path, cache);
+    assert.deepEqual(layout, { kind: 'module', id, imports: [], outputs: [] });
+    assert.deepEqual(inspectNativeSource(source, path), layout);
+    assert.ok(units.has(path), id);
+  }
+  // An empty module is valid in multiple grammars. Asset parsing wins before fallback.
+  assert.equal(cache.assetUnits.get('empty.ashfox')?.unit?.kind, 'module');
+  assert.equal(cache.spriteUnits.has('empty.ashfox'), false);
+  assert.equal(cache.structureUnits.has('empty.ashfox'), false);
+  const broken = 'ashfox 1\nmodule broken { invalid ??? }';
+  assert.throws(
+    () => inspectCachedSource(broken, 'broken.ashfox', cache),
+    (error) => {
+      assert.ok(error instanceof Error);
+      assert.throws(() => inspectNativeSource(broken, 'broken.ashfox'), { message: error.message });
+      return true;
+    },
+  );
+  assert.equal(cache.inspected.has('broken.ashfox'), false);
+};
+
+checkEffectSources();
+checkInspection();
+checkModules();
 
 const restore = [
   watch(require('@ashfox/audio-core'), 'parseSoundUnit'),

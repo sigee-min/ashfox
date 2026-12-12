@@ -85,60 +85,6 @@ const isDifferentOrCoveredStair = (
   );
 };
 
-const resolveInnerStairShape = (
-  voxels: Int32Array,
-  palette: readonly (SolverPaletteEntry | null)[],
-  size: IntVec3,
-  x: number,
-  y: number,
-  z: number,
-  facing: CardinalFacing,
-  half: string,
-): string | null => {
-  const left = TURN_LEFT[facing];
-  const right = TURN_RIGHT[facing];
-  const frontFacing = checkStairNeighbor(voxels, palette, size, x, y, z, OPPOSITE[facing], half);
-  if (frontFacing === left) {
-    const [lx, , lz] = CUBE_FACE_FRAMES[left].normal;
-    if (isDifferentOrCoveredStair(voxels, palette, size, x + lx, y, z + lz, facing, half))
-      return 'inner_left';
-  }
-  if (frontFacing === right) {
-    const [rx, , rz] = CUBE_FACE_FRAMES[right].normal;
-    if (isDifferentOrCoveredStair(voxels, palette, size, x + rx, y, z + rz, facing, half))
-      return 'inner_right';
-  }
-  return null;
-};
-
-const resolveOuterStairShape = (
-  voxels: Int32Array,
-  palette: readonly (SolverPaletteEntry | null)[],
-  size: IntVec3,
-  x: number,
-  y: number,
-  z: number,
-  facing: CardinalFacing,
-  half: string,
-): string | null => {
-  const left = TURN_LEFT[facing];
-  const right = TURN_RIGHT[facing];
-  const frontFacing = checkStairNeighbor(voxels, palette, size, x, y, z, OPPOSITE[facing], half);
-  if (frontFacing === left || frontFacing === right) return null;
-  const backFacing = checkStairNeighbor(voxels, palette, size, x, y, z, facing, half);
-  if (backFacing === left) {
-    const [rx, , rz] = CUBE_FACE_FRAMES[right].normal;
-    if (isDifferentStair(paletteAt(voxels, palette, size, x + rx, y, z + rz), facing, half))
-      return 'outer_left';
-  }
-  if (backFacing === right) {
-    const [lx, , lz] = CUBE_FACE_FRAMES[left].normal;
-    if (isDifferentStair(paletteAt(voxels, palette, size, x + lx, y, z + lz), facing, half))
-      return 'outer_right';
-  }
-  return null;
-};
-
 const resolveStairShape = (
   voxels: Int32Array,
   palette: readonly (SolverPaletteEntry | null)[],
@@ -148,10 +94,25 @@ const resolveStairShape = (
   z: number,
   facing: CardinalFacing,
   half: string,
-): string =>
-  resolveInnerStairShape(voxels, palette, size, x, y, z, facing, half) ??
-  resolveOuterStairShape(voxels, palette, size, x, y, z, facing, half) ??
-  'straight';
+): 'straight' | 'inner_left' | 'inner_right' | 'outer_left' | 'outer_right' => {
+  const left = TURN_LEFT[facing];
+  const right = TURN_RIGHT[facing];
+  const front = checkStairNeighbor(voxels, palette, size, x, y, z, OPPOSITE[facing], half);
+  if (front === left || front === right) {
+    const [dx, , dz] = CUBE_FACE_FRAMES[front].normal;
+    // An obstructed inner turn still takes precedence over any outer candidate.
+    if (!isDifferentOrCoveredStair(voxels, palette, size, x + dx, y, z + dz, facing, half))
+      return 'straight';
+    return front === left ? 'inner_left' : 'inner_right';
+  }
+
+  const back = checkStairNeighbor(voxels, palette, size, x, y, z, facing, half);
+  if (back !== left && back !== right) return 'straight';
+  const [dx, , dz] = CUBE_FACE_FRAMES[OPPOSITE[back]].normal;
+  if (!isDifferentStair(paletteAt(voxels, palette, size, x + dx, y, z + dz), facing, half))
+    return 'straight';
+  return back === left ? 'outer_left' : 'outer_right';
+};
 
 type ConnectionShape = 'fence' | 'wall' | 'pane';
 

@@ -107,16 +107,27 @@ const integralPlain = (result: ExactResult, message: string): ExactResult => {
     : succeed(result.value);
 };
 
+/** Fused relations may supply a product of two bounded operands as one term. */
+export const assetExactSum = (
+  left: ExactFraction,
+  right: ExactFraction,
+  unit: AssetExactNumber['unit'],
+): ExactResult => {
+  const common = assetExactDivisor(left.denominator, right.denominator);
+  const leftScale = right.denominator / common;
+  const rightScale = left.denominator / common;
+  const numerator = left.numerator * leftScale + right.numerator * rightScale;
+  const denominator = left.denominator * leftScale;
+  const divisor = assetExactDivisor(numerator, denominator);
+  return normalize(numerator / divisor, denominator / divisor, unit);
+};
+
 const sum: ExactOperation = (operator, left, right) => {
   if (left.unit !== right.unit)
     return fail('asset.value.unit-mismatch', 'Arithmetic operands must use compatible units.');
-  const leftScaled = left.numerator * right.denominator;
-  const rightScaled = right.numerator * left.denominator;
-  const numerator = operator === '+' ? leftScaled + rightScaled : leftScaled - rightScaled;
-  return integralPlain(
-    normalize(numerator, left.denominator * right.denominator, left.unit),
-    PLAIN_INTEGER_MESSAGE,
-  );
+  const term =
+    operator === '+' ? right : { numerator: -right.numerator, denominator: right.denominator };
+  return integralPlain(assetExactSum(left, term, left.unit), PLAIN_INTEGER_MESSAGE);
 };
 
 const isDimensionlessUnit = (unit: AssetExactNumber['unit']): boolean =>
