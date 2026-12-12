@@ -129,6 +129,7 @@ export class WorldVolumetrics {
   private readonly shadowBias: Float32Array;
   private readonly sunDir = new THREE.Vector3();
   private readonly sunRadiance = new THREE.Color();
+  private lastCameraId: number | undefined;
   private frame = 0;
   private compare = false;
   private volume: THREE.WebGLRenderTarget | null = null;
@@ -212,6 +213,10 @@ export class WorldVolumetrics {
     u.uHeightFalloff!.value = lighting.heightFalloff;
     u.uShadowCount!.value = shadows;
     u.uHaloCount!.value = this.halos.size;
+    if (this.lastCameraId !== camera.id) {
+      this.lastCameraId = camera.id;
+      this.frame = 0;
+    }
     u.uJitterPhase!.value = (this.frame + 0.5) / VOLUMETRIC.jitterSequenceLength;
     this.frame = (this.frame + 1) % VOLUMETRIC.jitterSequenceLength;
   }
