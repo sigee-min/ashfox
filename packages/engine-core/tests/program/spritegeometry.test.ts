@@ -264,6 +264,7 @@ const paintWithTrackingCounts = <T>(paint: () => T) => {
     }
     const track = spriteMod('track');
     for (const name of Object.keys(track)) {
+      if (typeof track[name] !== 'function') continue;
       replace(track, name, (original) => (...args) => {
         const key = `${stage}:${name}`;
         calls.set(key, (calls.get(key) ?? 0) + 1);
@@ -292,12 +293,14 @@ for (const stage of ['silhouette', 'shade', 'grain']) {
 const finalShadedPixels = calls.get('shared:createPixelEvidence')!;
 assert.ok(finalShadedPixels > 0);
 assert.equal(calls.get('shared:recordShadedPixel'), finalShadedPixels);
-// One draft, one published record, one owner record per layer, and one containment scan for the
-// single clipped shape; a draft or scan for any raster-only stage would raise these counts.
+// One draft, one published record and one owner record per layer across all stages.
 assert.equal(calls.get('shared:createTelemetryDraft'), 1);
 assert.equal(calls.get('shared:finishTelemetry'), 1);
 assert.equal(calls.get('shared:createLayerEvidence'), allOpsDoc.item.layers.length);
-assert.equal(calls.get('shared:recordClipOverflow'), 1);
+// Both shapes, the part, the erase and the clipped pattern enter beginClipLayer once.
+// Only the blade and sheen resolve a clip field.
+assert.equal(calls.get('shared:beginClipLayer'), 5);
+assert.equal(staged.final.telemetry.clipLayerCount, 2);
 // Multi-stage sharing: light prep once per non-overlay SDF layer; pattern/shade/grain at most once
 // per covered cell across all 4 stages; RGB never resolved for silhouette and shared by grain/final.
 assert.equal(evals.get('paintSdfRegion'), 5);
