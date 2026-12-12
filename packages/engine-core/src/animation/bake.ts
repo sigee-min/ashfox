@@ -1,6 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../immutable';
-import { add3, cleanZero, mul3 } from '../math/vec3';
+import { add3, mul3 } from '../math/vec3';
 import type {
   BakedChannel,
   BakedClip,
@@ -30,12 +30,9 @@ import { prepareBakedQuatChannel } from './numericChannel';
 import { IDENTITY_QUAT, mulQuat } from './quat';
 import { buildRigJointIndex, computeWorldTransforms, type RigJointIndex } from './rigIndex';
 import { buildTransitionSchedule, type TransitionSchedule } from './schedule';
-import { SPRING_SUBSTEP_HZ, solveSecondaryChain, type SecondaryJointInput } from './spring';
+import { solveSecondaryChain, type SecondaryJointInput } from './spring';
 
 export { decimateQuatSamples, decimateVec3Samples };
-
-const BAKE_CLEAN = { epsilon: 1e-6, decimals: 6 } as const;
-const roundBakeTime = (t: number): number => cleanZero(t, BAKE_CLEAN);
 
 interface SampledFrame {
   readonly time: number;
@@ -186,22 +183,16 @@ const bakeJointChannels = (
  * without `footLockWindows` supplies geometry for active gait layers only.
  */
 export const bakeClip = (clip: ClipSpec): BakedClip => {
-  const totalSteps = Math.max(2, Math.round(Math.max(0.05, clip.duration) * SPRING_SUBSTEP_HZ));
-  const uniformTimes = Array.from({ length: totalSteps + 1 }, (_, i) =>
-    i === totalSteps
-      ? clip.duration
-      : Math.min(clip.duration, roundBakeTime((i / totalSteps) * clip.duration)),
-  );
   const evaluator = prepareLayerEvaluator(clip);
   const rigIndex = buildRigJointIndex(clip.rig.joints);
-  const schedule = buildTransitionSchedule(clip, evaluator, rigIndex, uniformTimes);
+  const schedule = buildTransitionSchedule(clip, evaluator, rigIndex);
   const frames = sampleBaseFrames(clip, evaluator, schedule.sampleTimes);
 
   for (const limb of clip.rig.ikLimbs ?? []) {
     applyIkLimbPass(frames, clip, limb, resolveLimbConstraints(evaluator, limb), rigIndex);
   }
   for (const sec of clip.secondaries ?? []) {
-    applySecondaryPass(frames, clip, sec, rigIndex, uniformTimes);
+    applySecondaryPass(frames, clip, sec, rigIndex, schedule.uniformTimes);
   }
   applyCombatPass(frames, clip);
 
