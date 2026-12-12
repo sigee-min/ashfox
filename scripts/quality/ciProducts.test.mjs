@@ -48,11 +48,32 @@ assert.deepEqual(authored.packs, []);
 assert.equal(authored.kind, 'sound');
 const { narrowSnapshotToDomains } = require('./productSubset');
 const all = standardProducts(select(null), [], snapshot);
-const reduced = narrowSnapshotToDomains(snapshot, all.domains, all.packs, all.entries).snapshot;
+const reduced = narrowSnapshotToDomains(
+  snapshot,
+  all.domains,
+  all.packs,
+  all.entries,
+  all.packSources,
+).snapshot;
 assert.ok(reduced.files.length < snapshot.files.length);
 assert.ok(reduced.config.exports.some((exp) => exp.format === 'glb'));
 assert.ok(reduced.config.exports.some((exp) => exp.name === 'cbd_towers'));
-assert.deepEqual(reduced.config.packs, snapshot.config.packs);
+assert.deepEqual(
+  reduced.config.packs.map((p) => p.name),
+  snapshot.config.packs.map((p) => p.name),
+);
+assert.ok(reduced.config.packs.every((p) => p.assets.length > 0 && p.assets.length <= 4));
+const configOnly = standardProducts(
+  select(null),
+  ['docs/showcase/.ashfoxworkspace'],
+  custom,
+  snapshot.configuration,
+);
+assert.ok(configOnly.entries.includes('assets/sounds/custom_cast.ashfox'));
+const slash = 'docs/showcase/assets/sounds/sword_slash.ashfox';
+const fallback = standardProducts(select(null), [slash], snapshot);
+assert.ok(fallback.entries.includes(slash.slice('docs/showcase/'.length)));
+assert.ok(fallback.packSources.voxel_game.includes('sword_slash'));
 const affected = standardProducts(
   authored,
   ['docs/showcase/assets/sounds/custom_cast.ashfox'],

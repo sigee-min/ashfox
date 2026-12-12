@@ -1,3 +1,4 @@
+import deadline from '../tests/deadline.js';
 import { readPlan } from './ciContract.mjs';
 import { startJobTrace } from './ciRuntimeTrace.mjs';
 import { readPoolSubjects } from './ciInventory.mjs';
@@ -62,16 +63,20 @@ export const jobPhases = (job, k, timingsDir, listDir, fixtureDir) => {
   ];
 };
 
-const runPhase = ({ slot, args, env }) =>
+export const runPhase = ({ slot, args, env, limit }) =>
   new Promise((resolve) => {
     const { ASHFOX_TEST_SHARD: _shard, ASHFOX_TEST_FILES: _files, ...base } = process.env;
     const started = Date.now();
     console.log(`::group::${slot}`);
     const child = spawn(process.execPath, args, {
       cwd: ROOT,
-      env: { ...base, ASHFOX_CLI_PREBUILT: '1', ...env },
+      detached: deadline.detached,
+      env: { ...base, ...deadline.groupEnv, ASHFOX_CLI_PREBUILT: '1', ...env },
       stdio: 'inherit',
     });
+    deadline.supervise(child, env.ASHFOX_CAPTURE_GROUP || slot, limit, (error) =>
+      resolve({ slot, ok: false, detail: error.message }),
+    );
     child.on('error', (error) => resolve({ slot, ok: false, detail: error.message }));
     child.on('close', (code, signal) => {
       console.log('::endgroup::');
@@ -157,7 +162,14 @@ const main = async () => {
   // Every phase runs even after a failure, so one red run reports each failing unit.
   const phases = jobPhases(job, options.job, options.timingsDir, listDir, fixtureDir);
   for (const phase of phases) {
-    phase.env.ASHFOX_CASE_LIMITS = JSON.stringify(plan.budgets.cases);
+    if (plan.cold) phase.env.ASHFOX_CI_TIMINGS = path.join(ROOT, timing.TIMING_MANIFEST);
+    const ids = phase.files ?? ['#' + phase.env.ASHFOX_CAPTURE_GROUP];
+    const limits = ids.map((id) => [id, plan.budgets.cases[id]]);
+    if (limits.some(([, ms]) => !Number.isSafeInteger(ms))) throw new Error('Missing case limit');
+    phase.env.ASHFOX_CASE_LIMITS = JSON.stringify(Object.fromEntries(limits));
+    // Capture includes startup and shutdown. Pool workers additionally enforce
+    // each individual deadline from dispatch through final worker drain.
+    phase.limit = limits.reduce((total, [, ms]) => total + ms, 0);
     if (phase.files) writeFileSync(phase.env.ASHFOX_TEST_FILES, JSON.stringify(phase.files));
   }
   const prHeadSha = process.env.ASHFOX_TRACE_PR_HEAD;

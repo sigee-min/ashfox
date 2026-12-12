@@ -1,3 +1,4 @@
+import timing from '../tests/unitTimings.js';
 import { isStandard } from './ciTiers.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -39,6 +40,22 @@ const ENGINE_RUNNER = path.join(ROOT, 'packages/engine-core/run.js');
 const CLI_RUNNER = path.join(ROOT, CLI_RUNNER_PATH);
 
 /** Unsharded unit lists straight from the runners, plus the capture group self-check. */
+export const verifySeeds = (lists, groups, suites) => {
+  const captures = Object.entries(groups).map(
+    ([group, file]) => 'apps/cli/tests/integration/' + file + '#' + group,
+  );
+  for (const [suite, expected] of [
+    ['engine-core', lists.engine],
+    ['cli', [...lists.cli, ...captures]],
+  ]) {
+    const seeds = suites[suite];
+    assertExactPartition(suite + ' timing seeds', expected, [Object.keys(seeds)]);
+    for (const [id, ms] of Object.entries(seeds)) {
+      if (!Number.isFinite(ms) || ms <= 0) throw new Error('Invalid timing seed: ' + id);
+    }
+  }
+};
+
 export const discoverUnits = (captureGroups) => {
   const capture = runList(CLI_RUNNER, ['capture'], { ASHFOX_CAPTURE_GROUP: '' });
   const groups = Object.keys(captureGroups);
@@ -58,7 +75,9 @@ export const discoverUnits = (captureGroups) => {
   const uncovered = capture.filter((file) => !covered.has(file));
   if (uncovered.length)
     throw new Error(`capture: uncovered capture files [${uncovered.join(', ')}]`);
-  return { engine: runList(ENGINE_RUNNER, []), cli: runList(CLI_RUNNER, ['default']) };
+  const lists = { engine: runList(ENGINE_RUNNER, []), cli: runList(CLI_RUNNER, ['default']) };
+  verifySeeds(lists, captureGroups, timing.readTimingManifest().suites);
+  return lists;
 };
 
 /**

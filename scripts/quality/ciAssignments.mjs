@@ -234,7 +234,7 @@ export const planTestRun = (
         config,
         traceEngine,
       );
-      return { full, fullSpread, nightlyOnly, ...affected };
+      return { full, fullSpread, nightlyOnly, cold: manifest !== timings, ...affected };
     },
     warn,
   );

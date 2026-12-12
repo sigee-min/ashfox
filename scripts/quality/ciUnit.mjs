@@ -5,7 +5,11 @@ const { supervise, detached } = deadline;
 
 export const runUnit = (id, args, ms) =>
   new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, args, { detached, stdio: 'inherit' });
+    const child = spawn(process.execPath, args, {
+      detached,
+      env: { ...process.env, ...deadline.groupEnv },
+      stdio: 'inherit',
+    });
     supervise(child, id, ms, reject);
     child.once('error', reject);
     child.once('close', (code, signal) =>

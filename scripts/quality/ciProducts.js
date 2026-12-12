@@ -1,4 +1,5 @@
 'use strict';
+const { isDeepStrictEqual } = require('node:util');
 const fs = require('node:fs');
 const path = require('node:path');
 const {
@@ -8,6 +9,7 @@ const {
   buildDomainClosures,
   selectProductScope,
   allEntries,
+  buildEntryLookup,
   traceEntryPaths,
   sourceMetadata,
 } = require('./productSubset');
@@ -106,23 +108,93 @@ const representatives = [
   'blacksmith',
   'cbd_towers',
 ];
-const standardProducts = (scope, changed = [], snapshot = readProductSnapshot()) => {
+const configurationChanges = (snapshot, previous) => {
+  const { config } = snapshot;
+  const { readDirectoryWorkspace } = require('@ashfox/engine-core/exports/nonWorld');
+  const base = previous ? readDirectoryWorkspace(previous) : {};
+  const diff = (list, old) =>
+    list.filter(
+      (item) =>
+        !isDeepStrictEqual(
+          item,
+          old?.find((candidate) => candidate.name === item.name),
+        ),
+    );
+  const exports = diff(config.exports, base.exports);
+  const lookup = buildEntryLookup(
+    config,
+    snapshot.files,
+    require('@ashfox/engine-core/exports/nonWorld'),
+  );
+  const entries = new Set(
+    exports.map((exp) => lookup.get(exp.entry.packageName + ':' + exp.entry.entryName)?.entry),
+  );
+  for (const pkg of config.packages) {
+    const prior = base.packages?.find((candidate) => candidate.name === pkg.name);
+    const { entries: current, ...rest } = pkg.manifest;
+    const { entries: old, ...before } = prior?.manifest ?? {};
+    const changed =
+      prior?.root !== pkg.root || !isDeepStrictEqual(rest, before) ? current : diff(current, old);
+    for (const entry of changed) entries.add(entry);
+  }
+  return { entries, packs: new Set(diff(config.packs ?? [], base.packs).map((pack) => pack.name)) };
+};
+
+const standardProducts = (scope, changed = [], snapshot = readProductSnapshot(), previous) => {
   const { joinPackagePath } = require('@ashfox/engine-core/exports/nonWorld');
   const meta = sourceMetadata(snapshot);
+  const edits = changed.includes(WORKSPACE) ? configurationChanges(snapshot, previous) : null;
   const paths = new Set(
     changed
-      ?.filter((file) => file.startsWith('docs/showcase/'))
-      .map((file) => file.slice('docs/showcase/'.length)),
+      ?.filter(
+        (file) => file.startsWith('docs/showcase/') || file.startsWith('packages/library/std/'),
+      )
+      .map((file) =>
+        file.slice(file.startsWith('packages/') ? 'packages/'.length : 'docs/showcase/'.length),
+      ),
   );
   const entries = [];
   for (const seed of allEntries(snapshot.config)) {
     const { pkg, entry } = seed;
     if (!scope.domains.includes(pkg.name)) continue;
     const files = traceEntryPaths(snapshot.config, meta, [seed]);
-    if (representatives.includes(entry.name) || [...files].some((file) => paths.has(file)))
+    if (
+      edits?.entries.has(entry) ||
+      representatives.includes(entry.name) ||
+      [...files].some((file) => paths.has(file))
+    )
       entries.push(joinPackagePath(pkg.root, entry.path));
   }
-  return { ...scope, entries: entries.sort() };
+  return {
+    ...scope,
+    entries: entries.sort(),
+    packSources: selectPackSources(snapshot, scope, entries, edits),
+  };
+};
+
+const selectPackSources = (snapshot, scope, entries, edits) => {
+  const engine = require('@ashfox/engine-core/exports/nonWorld');
+  const lookup = buildEntryLookup(snapshot.config, snapshot.files, engine);
+  const selected = new Set(entries);
+  const names = new Set();
+  for (const exp of snapshot.config.exports) {
+    const seed = lookup.get(exp.entry.packageName + ':' + exp.entry.entryName);
+    if (!seed) throw new Error('Unresolved export: ' + exp.name);
+    if (selected.has(engine.joinPackagePath(seed.pkg.root, seed.entry.path))) names.add(exp.name);
+  }
+  const packSources = {};
+  for (const pack of snapshot.config.packs ?? []) {
+    if (
+      !scope.packs.includes(pack.name) ||
+      pack.format !== 'game_assets' ||
+      edits?.packs.has(pack.name)
+    )
+      continue;
+    const refs = pack.assets.map((asset) => asset.source);
+    const kept = refs.filter((name) => names.has(name));
+    packSources[pack.name] = kept.length ? kept : refs.slice(0, 1);
+  }
+  return packSources;
 };
 
 const readOraclePlan = () => {

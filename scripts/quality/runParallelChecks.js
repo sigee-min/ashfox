@@ -1,5 +1,5 @@
 'use strict';
-const { supervise, detached } = require('../tests/deadline');
+const { supervise, detached, groupEnv } = require('../tests/deadline');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -245,13 +245,7 @@ const DOCS_BUILD_TASK = node('docs:build', 'scripts/docs/build.js', {
 });
 
 const SITE_CHECKS = [
-  node('site:docs', 'apps/site/scripts/docs.test.mjs'),
-  node('site:docsRender', 'apps/site/scripts/docsRender.test.mjs'),
-  node('site:docsFences', 'apps/site/scripts/docsFences.test.mjs'),
-  node('site:locales', 'apps/site/scripts/locales.test.mjs'),
-  node('site:viewer', 'apps/site/scripts/viewer.test.mjs'),
-  node('site:studio', 'apps/site/scripts/studio.test.mjs'),
-  node('site:check', 'apps/site/scripts/check.mjs'),
+  node('site:tests', 'apps/site/scripts/runTests.mjs'),
   node('public:build', 'scripts/public/build.js'),
   node('public:test', 'scripts/public/test.js', { needs: ['public:build'] }),
 ].map((task) => ({ ...task, needs: ['site:build', ...(task.needs ?? [])], inputs: t('site') }));
@@ -352,9 +346,9 @@ const runTask = (task, env = process.env) =>
     }
     const spawnArgs = task.bin ? [require.resolve(task.bin), ...args] : args;
     const child = spawn(task.cmd, spawnArgs, {
-      detached,
+      detached: Boolean(env.ASHFOX_CI_PLAN) && detached,
       cwd: REPO_ROOT,
-      env,
+      env: env.ASHFOX_CI_PLAN ? { ...env, ...groupEnv } : env,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stdout = '';

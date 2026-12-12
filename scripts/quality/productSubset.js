@@ -394,7 +394,23 @@ const restrictExports = (seeds, exportByName, entryLookup, selectedPackages, pac
   selectedPackages.clear();
 };
 
-const narrowSnapshotToDomains = (snapshot, selectedDomains, selectedPacks = null, entries) => {
+const narrowSnapshotToDomains = (
+  snapshot,
+  selectedDomains,
+  selectedPacks = null,
+  entries,
+  packSources = {},
+) => {
+  if (entries) {
+    const packs = (snapshot.config.packs ?? []).map((pack) => {
+      const sources = packSources[pack.name];
+      if (!sources) return pack;
+      const assets = pack.assets.filter((asset) => sources.includes(asset.source));
+      if (!assets.length) throw new Error('Empty pack fixture: ' + pack.name);
+      return { ...pack, assets };
+    });
+    snapshot = { ...snapshot, config: { ...snapshot.config, packs } };
+  }
   const showcaseSet = new Set(selectedDomains.filter((d) => SHOWCASE_DOMAINS.includes(d)));
   const allPackNames = (snapshot.config.packs || []).map((pack) => pack.name);
   const packSet = showcaseSet.has('packs') ? new Set(selectedPacks ?? allPackNames) : new Set();
@@ -467,6 +483,7 @@ module.exports = Object.freeze({
   assertDomainClosures,
   buildDomainClosures,
   allEntries,
+  buildEntryLookup,
   traceEntryPaths,
   sourceMetadata,
   narrowSnapshotToDomains,

@@ -15,7 +15,13 @@ import {
 import unitTimings from '../tests/unitTimings.js';
 
 import { createRequire } from 'node:module';
-import { revisions, revisionGraphs, resolveScope, fullScope } from './ciRevisions.mjs';
+import {
+  productEdits,
+  revisions,
+  revisionGraphs,
+  resolveScope,
+  fullScope,
+} from './ciRevisions.mjs';
 import {
   CHECK_RECORDS,
   formatPlanOutput,
@@ -72,7 +78,7 @@ export const prepare = (input, timings) => {
   const families = assertWorkflowGuards(workflow);
   const { inventory, trace } = discover(input);
   const { lists, captureGroups } = inventory;
-  const { scope, graph, full, fullSpread, jobs, summary, nightlyOnly } = assign(
+  const { scope, graph, full, fullSpread, jobs, summary, cold, nightlyOnly } = assign(
     input,
     inventory,
     timings,
@@ -81,9 +87,12 @@ export const prepare = (input, timings) => {
   verifyJobCoverage(lists, captureGroups, full, inventory.tier);
   if (scope.flags.products && !scope.products) scope.products = products(null);
   if (scope.flags.products && inventory.tier === 'standard') {
+    const { files, previous } = productEdits(input, scope.fallback, root);
     scope.products = require('./ciProducts.js').standardProducts(
       scope.products,
-      scope.fallback ? [] : input.changedFiles,
+      files,
+      undefined,
+      previous,
     );
   }
   const matrix = matrixFor(jobs, scope.flags);
@@ -103,6 +112,7 @@ export const prepare = (input, timings) => {
     base: input.base,
     event: input.event,
     tier: inventory.tier,
+    cold,
     nightlyOnly,
     scope,
     trace,

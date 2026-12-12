@@ -20,6 +20,7 @@ export const assertTestTimeout = (workflow) => {
 
 // A main observation already includes runner contention. Keep raw costs for LPT.
 export const timingCost = (ms, history, divisor = 1) => ({
+  rank: ms,
   cost: (ms + (history?.mad ?? 0)) / divisor,
   observed: history?.count > 0,
 });
@@ -39,13 +40,26 @@ export const deliveryLoads = (flags, plan) => {
 
 const wallCost = ({ cost, observed }) => cost * (observed ? 1 : CONTENTION);
 
-// A work-conserving pool can run past its average by at most (CPUs - 1) / CPUs
-// of its longest file. Pooled costs already divide by CPUs. Engine and CLI run
-// sequentially, so add both tails. Delivery, capture and isolated CLI files
-// already contribute their entire duration to load.
+// The runner dispatches longest first by raw timing. A file starts no later
+// than the average work of all earlier files. Count ties as earlier, then
+// subtract the work guaranteed to follow it from its possible overhang.
 const poolTail = (items, kind, cpus) => {
   const pooled = items.filter((unit) => unit.kind === kind && !unit.exclusive);
-  return (cpus - 1) * Math.max(0, ...pooled.map(wallCost));
+  const byRank = new Map();
+  for (const unit of pooled) {
+    const rank = unit.rank ?? 0;
+    const group = byRank.get(rank) ?? { longest: 0, sum: 0 };
+    group.longest = Math.max(group.longest, wallCost(unit));
+    group.sum += wallCost(unit);
+    byRank.set(rank, group);
+  }
+  let later = 0;
+  let tail = 0;
+  for (const [, group] of [...byRank].sort(([a], [b]) => a - b)) {
+    tail = Math.max(tail, (cpus - 1) * group.longest - later);
+    later += group.sum;
+  }
+  return tail;
 };
 
 export const assertTestBudget = (buckets, cpus, delivery, nightly = false) => {

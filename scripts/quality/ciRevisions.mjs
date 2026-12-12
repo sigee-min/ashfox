@@ -35,6 +35,33 @@ export const revisions = (env, root) => {
   }
 };
 
+// A repository-wide relocation changes ownership but does not rewrite every
+// native fixture. Only elide byte-identical moves on a global fallback.
+export const productEdits = (input, fallback, root) => {
+  let files = input.changedFiles ?? [];
+  if (fallback && files.some((file) => file.endsWith('.ashfox'))) {
+    const edited = git(
+      [
+        'diff',
+        '--no-ext-diff',
+        '--find-renames=100%',
+        '--diff-filter=AMT',
+        '--name-only',
+        '-z',
+        input.base,
+        input.head,
+        '--',
+      ],
+      root,
+    );
+    files = edited.split('\0').filter(Boolean);
+  }
+  const config = 'docs/showcase/.ashfoxworkspace';
+  if (!files.includes(config)) return { files };
+  const exists = git(['ls-tree', '--name-only', input.base, '--', config], root).trim();
+  return { files, previous: exists ? git(['show', input.base + ':' + config], root) : undefined };
+};
+
 const baseOverlay = ({ changedFiles, base }, root) => {
   const files = changedFiles.filter((f) =>
     /\.(?:[cm]?[jt]sx?|ashfox|ashfoxworkspace|json|glsl)$/.test(f),

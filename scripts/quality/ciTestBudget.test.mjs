@@ -126,6 +126,7 @@ const fallback = planTestRun(
   (message) => warnings.push(message),
 );
 assert.deepEqual(fallback.jobs, jobs);
+assert.equal(fallback.cold, true);
 assert.equal(warnings.length, 1);
 assert.match(warnings[0], /^::warning::.*exceeding.*tracked seeds/);
 

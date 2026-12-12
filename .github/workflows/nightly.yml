@@ -86,9 +86,6 @@ jobs:
           ASHFOX_CLI_PREBUILT: '1'
           ASHFOX_USE_PREBUILT_DOCS: '1'
       - run: node scripts/docs/test.js
-      - run: node apps/site/scripts/runTests.mjs
-        env:
-          ASHFOX_CLI_PREBUILT: '1'
       - run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
       - name: Run browser E2E tests
         env:
