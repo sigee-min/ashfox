@@ -12,10 +12,7 @@ import {
   type AssetValue,
 } from './value/contract';
 import type {
-  AssetDegreeVectorValue,
   AssetIntegerValue,
-  AssetRatioVectorValue,
-  AssetUnitVectorValue,
   TypedMotion,
   TypedMotionKey,
   TypedMotionTrack,
@@ -32,7 +29,7 @@ import {
   buildPoses,
   buildSecondaries,
   buildWaves,
-  channelValueType,
+  evaluateChannelValue,
   collectMotionTracks,
   lowerCurveSpec,
 } from './motionPass';
@@ -103,28 +100,6 @@ const exactGreater = (left: AssetNumberValue, right: AssetNumberValue): boolean 
 const positive = (number: AssetNumberValue | null): number is AssetNumberValue =>
   number !== null && number.value.numerator > 0n;
 
-const vector = (
-  source: AssetValue | null,
-  property: TypedMotionTrack['property'],
-): AssetUnitVectorValue | AssetDegreeVectorValue | AssetRatioVectorValue | null => {
-  if (source?.kind !== 'vector') return null;
-  if (property === 'position' && source.type === 'vec3<unit>') {
-    return source as AssetUnitVectorValue;
-  }
-  if (property === 'rotation' && source.type === 'vec3<degree>') {
-    return source as AssetDegreeVectorValue;
-  }
-  if (property === 'scale' && source.type === 'vec3<ratio>') {
-    return source as AssetRatioVectorValue;
-  }
-  return null;
-};
-
-const positiveScale = (
-  value: AssetUnitVectorValue | AssetDegreeVectorValue | AssetRatioVectorValue,
-): boolean =>
-  value.type === 'vec3<ratio>' && value.values.every((component) => component.value.numerator > 0n);
-
 const validateKeyframeOrder = (
   context: AssemblyContext,
   state: AssemblyState,
@@ -156,7 +131,6 @@ const buildKeyframe = (
   state: AssemblyState,
   key: AssetMotionDecl['tracks'][number]['keyframes'][number],
   property: TypedMotionTrack['property'],
-  expected: AssetValueType,
   duration: AssetNumberValue,
   previous: AssetNumberValue | null,
 ): TypedMotionKey | null => {
@@ -168,26 +142,9 @@ const buildKeyframe = (
     state.path,
     context.issue,
   );
-  const motionVal = compileAndEvaluateHirExpression(
-    key.value,
-    expected,
-    new Map(),
-    new Map(),
-    state.path,
-    context.issue,
-  );
+  const typedVector = evaluateChannelValue(context, state, property, key.value);
   const time = timeVal?.kind === 'number' && timeVal.type === 'second' ? timeVal : null;
-  const typedVector = vector(motionVal, property);
   if (time === null || typedVector === null) return null;
-  if (property === 'scale' && !positiveScale(typedVector)) {
-    context.issue(
-      state.path,
-      key.value.span,
-      'asset.invalid-motion-scale',
-      'Motion scale keys require strictly positive ratio components.',
-    );
-    return null;
-  }
   validateKeyframeOrder(context, state, key.time.span, time, duration, previous);
   return freeze({
     time: time as TypedMotionKey['time'],
@@ -223,19 +180,10 @@ const buildTrack = (
       `Rig joint "${track.target}" does not expose ${track.property}.`,
     );
   }
-  const expected = channelValueType(track.property);
   const keys: TypedMotionKey[] = [];
   let previous: AssetNumberValue | null = null;
   for (const key of track.keyframes) {
-    const typedKey = buildKeyframe(
-      context,
-      state,
-      key,
-      track.property,
-      expected,
-      duration,
-      previous,
-    );
+    const typedKey = buildKeyframe(context, state, key, track.property, duration, previous);
     if (typedKey === null) continue;
     previous = typedKey.time;
     keys.push(typedKey);
