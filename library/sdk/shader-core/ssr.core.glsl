@@ -8,10 +8,9 @@ float ashfoxSsrFresnel(float cosine) {
 }
 
 // Parametric distance to the next projected cell boundary, including a subpixel nudge.
-float ashfoxSsrStep(vec2 uv, vec2 delta, vec2 dimensions) {
-  vec2 cell = uv * dimensions;
-  vec2 boundary = floor(cell) + step(vec2(0.0), delta);
-  vec2 distanceToEdge = (abs(boundary - cell) + 0.001) / max(abs(delta * dimensions), vec2(0.000001));
+float ashfoxSsrStep(vec2 pixel, vec2 perPixel, vec2 forward, float cellSize) {
+  vec2 boundary = (floor(pixel / cellSize) + forward) * cellSize;
+  vec2 distanceToEdge = (abs(boundary - pixel) + 0.001 * cellSize) * perPixel;
   return min(distanceToEdge.x, distanceToEdge.y);
 }
 

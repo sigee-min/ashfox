@@ -63,26 +63,34 @@ vec4 traceRay(vec3 origin, vec3 direction) {
   vec3 start = projectPoint(origin);
   float reach = direction.z > 0.0 ? min(200.0, -0.98 * origin.z / direction.z) : 200.0;
   vec3 delta = projectPoint(origin + direction * reach) - start;
-  vec2 rayPixels = abs(delta.xy) * vec2(textureSize(tDepth, 0));
-  float t = 2.0 / max(max(rayPixels.x, rayPixels.y), 0.001);
+  vec2 size = vec2(textureSize(tDepth, 0));
+  vec2 pixel = start.xy * size;
+  vec2 pixelDelta = delta.xy * size;
+  vec2 perPixel = 1.0 / max(abs(pixelDelta), vec2(0.000001));
+  vec2 forward = step(vec2(0.0), pixelDelta);
+  float zExit = abs(step(0.0, delta.z) - start.z) / max(abs(delta.z), 0.000001);
+  float t = min(perPixel.x, perPixel.y) * 2.0;
+  vec3 first = vec3(pixel, start.z) + t * vec3(pixelDelta, delta.z);
+  if (any(lessThan(first, vec3(0.0))) || any(greaterThan(first, vec3(size, 1.0)))) return vec4(0.0);
+  vec2 exits = abs(forward * size - pixel) * perPixel;
+  float end = min(min(1.0, zExit), min(exits.x, exits.y));
   int level = min(SSR_TOP, 1);
-  for (int i = 0; i < SSR_ITERATIONS; ++i) {
-    vec3 p = start + t * delta;
-    if (t >= 1.0 || any(lessThan(p, vec3(0.0))) || any(greaterThan(p, vec3(1.0)))) break;
-    vec3 cell = fetchCell(level, p.xy);
-    float nextT = min(1.0, t + ashfoxSsrStep(p.xy, delta.xy, cell.xy));
-    if (max(p.z, start.z + delta.z * nextT) >= cell.z) {
-      if (level > 0) {
-        --level;
-        continue;
-      }
-      // A leaf occluder ends the search even when its back face rejects the hit.
-      return refineHit(start, delta, vec2(t, nextT), direction);
+  float nextT = t;
+  bool found = false;
+  for (int i = 0; i < SSR_ITERATIONS && t < end; ++i) {
+    vec2 p = pixel + t * pixelDelta;
+    ivec2 cell = min(ivec2(p), ivec2(size) - 1) >> (level + 1);
+    nextT = min(1.0, t + ashfoxSsrStep(p, perPixel, forward, float(2 << level)));
+    float nearest = fetchCell(level, cell);
+    if (start.z + delta.z * (delta.z > 0.0 ? nextT : t) >= nearest) {
+      if (level == 0) { found = true; break; }
+      --level;
+    } else {
+      t = nextT;
+      level = min(level + 1, SSR_TOP);
     }
-    t = nextT;
-    level = min(level + 1, SSR_TOP);
   }
-  return vec4(0.0);
+  return found ? refineHit(start, delta, vec2(t, nextT), direction) : vec4(0.0);
 }
 
 void main() {

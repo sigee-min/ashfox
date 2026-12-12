@@ -63,15 +63,12 @@ function depthLevel(width: number, height: number): Target {
 function depthFetch(levels: readonly Target[]): string {
   const names = levels.map((_, i) => 'tLevel' + i);
   const declarations = names.map((name) => 'uniform highp sampler2D ' + name + ';');
-  const cases = names.map(
-    (name, i) =>
-      `case ${i}: return vec3(size / ${2 ** (i + 1)}.0, texelFetch(${name}, pixel >> ${i + 1}, 0).r);`,
-  );
+  const cases = names.map((name, i) => `case ${i}: return texelFetch(${name}, cell, 0).r;`);
   return [
     ...declarations,
-    'vec3 fetchCell(int level, vec2 uv) { vec2 size=vec2(textureSize(tDepth,0)); ivec2 pixel=min(ivec2(uv*size),ivec2(size)-1); switch(level) {',
+    'float fetchCell(int level, ivec2 cell) { switch(level) {',
     ...cases,
-    '} return vec3(1.0); }',
+    '} return 1.0; }',
   ].join('\n');
 }
 
