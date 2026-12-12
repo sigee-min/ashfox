@@ -1,12 +1,27 @@
-import profiles from '../../../../library/sdk/spec/worldFlora.json';
+import standard from '../../../../library/sdk/spec/worldFlora.json';
+import { virtualLibraryLogicalPath } from '../stdlib/resolve';
+import type { DirectoryFile } from './contract';
 
-export type FloraCellId = keyof typeof profiles;
+export type FloraCellId = string;
+export const WORLD_FLORA_SOURCES = Object.freeze(standard.cells);
+export const FLORA_CATALOG_PATH = 'assets/sprites/flora/catalog.ashfox';
+export const FLORA_CELL_IDS = Object.freeze(WORLD_FLORA_SOURCES.map((cell) => cell.id));
 
-/** Declaration order determines the atlas slot for each standard sprite. */
-export const FLORA_CELL_IDS = Object.freeze(Object.keys(profiles) as FloraCellId[]);
+/** Standard slots stay fixed. Project declarations append in native import order. */
+export const floraCatalog = <T>(
+  defaults: ReadonlyMap<FloraCellId, T>,
+  project: ReadonlyMap<FloraCellId, T>,
+): ReadonlyMap<FloraCellId, T> => new Map([...defaults, ...project]);
 
-export const WORLD_FLORA_SOURCES = Object.freeze(
-  FLORA_CELL_IDS.map(
-    (id) => ({ id, profile: profiles[id], path: `assets/sprites/flora/${id}.ashfox` }) as const,
-  ),
-);
+export const standardFloraFiles = (): ReadonlyMap<string, DirectoryFile> => {
+  const path = virtualLibraryLogicalPath(standard.materialModule);
+  return new Map(
+    [...WORLD_FLORA_SOURCES, { path, source: standard.materials }].map((file) => [file.path, file]),
+  );
+};
+
+const standardPaths = new Map(WORLD_FLORA_SOURCES.map(({ id, path }) => [id, path]));
+export const floraSourcePaths = (project: ReadonlyMap<FloraCellId, string>) =>
+  floraCatalog(standardPaths, project);
+
+export const floraRoots = Object.freeze([...standardPaths.values(), FLORA_CATALOG_PATH]);

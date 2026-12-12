@@ -73,3 +73,16 @@ Declaring `preview inspect { sheet = inspect; }` renders a 512×512 4-panel shee
 - **Tiles**: `1x tile`, `3×3 seamless repeat`, `value (luminance)`, and `palette + audit score`.
 
 See [observation controls](observe.md) for `stage` (`final`, `silhouette`, `shade`, `grain`) and `scale` previews, and [Minecraft packs](minecraft-packs.md) or [game assets](game-assets.md) for pack binding.
+
+## Register world flora cells
+
+Add an import-only module at `assets/sprites/flora/catalog.ashfox`. For example, save a 64×64 sprite as `frond.ashfox` beside it and register it with the following module.
+
+```text
+ashfox 1
+module catalog {
+  import "./frond.ashfox" as quartz_sedge;
+}
+```
+
+Each alias names a new cell in the world flora atlas. Cells follow the standard slots in import order, up to 36 cells total. To replace a standard sprite, supply `assets/sprites/flora/<standard_id>.ashfox` directly. Other sprites stay outside the atlas unless registered. Registration allocates a texture slot and leaves biome placement unchanged.

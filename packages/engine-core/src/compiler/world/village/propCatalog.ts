@@ -5,6 +5,8 @@ interface PropSpec {
   /** Ground half extents `[across, deep]` in the prop's own frame, front on +Z. */
   readonly half: readonly [number, number];
   readonly emitsLight?: true;
+  /** The elevated fixture envelope also occupies street-tree crown height. */
+  readonly blocksCrown?: true;
   /** Height that stops a walker, for pieces that stand alone in open paving. */
   readonly solidM?: number;
   /** Fixed to a wall above head height; it needs no ground of its own. */
@@ -23,7 +25,7 @@ const spec = (
   halfDepth: number,
   extra: Pick<
     PropSpec,
-    'emitsLight' | 'solidM' | 'hangs' | 'mountHeightM' | 'underfoot' | 'modernUrban'
+    'emitsLight' | 'blocksCrown' | 'solidM' | 'hangs' | 'mountHeightM' | 'underfoot' | 'modernUrban'
   > = {},
 ): PropSpec => ({ kind, half: [halfWidth, halfDepth], ...extra });
 
@@ -89,7 +91,7 @@ export const WORLD_PROP_CATALOG = {
   village_gate: spec('gate', 0.75, 0.12),
   crop_grain: spec('crop', 1, 1),
   crop_greens: spec('crop', 1, 1),
-  modern_streetlight: spec('lantern', 0.32, 0.68, { ...LIT, ...MODERN }),
+  modern_streetlight: spec('lantern', 0.32, 0.68, { ...LIT, ...MODERN, blocksCrown: true }),
   modern_bench: spec('bench', 0.7, 0.35, MODERN),
   modern_planter: spec('planter', 0.6, 0.6, MODERN),
   modern_bollard: spec('bollard', 0.2, 0.2, { ...LIT, ...MODERN }),

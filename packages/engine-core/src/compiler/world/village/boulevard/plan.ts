@@ -177,6 +177,7 @@ export const planBoulevard = (
   spec: WorldBoulevardSpec,
   terrain: BoulevardTerrainInput,
   seed: number,
+  file: string,
 ): BoulevardSection => {
   const frame = buildAxisFrame(spec.from, spec.to);
   const medianHalf = spec.medianWidth * 0.5;
@@ -189,6 +190,7 @@ export const planBoulevard = (
     spec,
     curbOffset,
     seed,
+    file,
   );
   const crossings = buildCrossings(frame, crossingSignals, medianHalf, curbOffset);
 

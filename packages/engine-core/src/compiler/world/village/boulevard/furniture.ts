@@ -1,3 +1,4 @@
+import { failWorldLayout } from '../../../../project/world/parseSpec';
 import type {
   WorldBoulevardMedian,
   WorldBoulevardSpec,
@@ -63,6 +64,8 @@ const isStationClear = (
 };
 
 interface SlotContext {
+  readonly file: string;
+  readonly span: WorldBoulevardSpec['span'];
   readonly frame: AxisFrame;
   readonly gradeProfile: readonly BoulevardGradeSample[];
   readonly crossings: readonly number[];
@@ -125,7 +128,10 @@ const requireSignal = (
   const offset = side === 'right' ? -SIGNAL_OFFSET_FROM_CROSSING : SIGNAL_OFFSET_FROM_CROSSING;
   const slot = tryPlaceSlot(ctx, 'signal', side, crossing + offset, SIGNAL_HALF_LENGTH, 0.35);
   if (!slot) {
-    throw new Error(
+    return failWorldLayout(
+      ctx.file,
+      ctx.span,
+      'clear space for both vehicle signals',
       `Boulevard ${name} crossing at ${crossing} cannot place the ${side} vehicle signal.`,
     );
   }
@@ -215,15 +221,18 @@ const placeTreePitsAndBayFurniture = (
 export const placeBoulevardFurniture = (
   frame: AxisFrame,
   gradeProfile: readonly BoulevardGradeSample[],
-  spec: Pick<WorldBoulevardSpec, 'name' | 'crossings' | 'treePitch' | 'median'>,
+  spec: Pick<WorldBoulevardSpec, 'span' | 'name' | 'crossings' | 'treePitch' | 'median'>,
   curbOffset: number,
   seed: number,
+  file: string,
 ): {
   readonly crossingSignals: readonly CrossingSignals[];
   readonly treePits: readonly BoulevardTreePit[];
   readonly slots: readonly BoulevardFurnitureSlot[];
 } => {
   const ctx: SlotContext = {
+    file,
+    span: spec.span,
     frame,
     gradeProfile,
     crossings: spec.crossings,

@@ -36,3 +36,16 @@
 - **타일**: `1x 원본`, `3×3 심리스 타일링`, `명도(휘도)`, `팔레트 + 오딧 점수`
 
 `stage` (`final`, `silhouette`, `shade`, `grain`)와 `scale` 미리보기 필드는 [관찰 제어](observe.md), 게임 엔진 및 Minecraft 연결은 [게임 에셋](game-assets.md)과 [Minecraft 팩](minecraft-packs.md)을 참고하세요.
+
+## 월드 식물 셀 등록하기
+
+`assets/sprites/flora/catalog.ashfox`에 import만 포함하는 모듈을 추가합니다. 예를 들어 같은 폴더에 64×64 스프라이트를 `frond.ashfox`로 저장하고 다음 모듈로 등록합니다.
+
+```text
+ashfox 1
+module catalog {
+  import "./frond.ashfox" as quartz_sedge;
+}
+```
+
+각 별칭은 월드 식물 아틀라스의 새 셀 이름입니다. 표준 슬롯 뒤에 import 순서대로 셀을 배치하며 표준 셀을 포함해 최대 36개까지 지원합니다. 표준 스프라이트를 교체하려면 `assets/sprites/flora/<standard_id>.ashfox`를 직접 제공합니다. 그 외 스프라이트는 등록해야 아틀라스에 포함됩니다. 셀을 등록하면 텍스처 슬롯이 할당되며 생물군계별 배치는 그대로 유지됩니다.

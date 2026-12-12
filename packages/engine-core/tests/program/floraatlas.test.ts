@@ -10,11 +10,16 @@ import {
   virtualLibraryLogicalPath,
   type DirectoryFile,
 } from '../../src';
+import { resolveWorldFloraSprites } from '../../src/compiler/directory/worldFlora';
 import { compileDirectorySprite } from '../../src/compiler/directory/sprite';
 import type { SpriteProduct } from '../../src/compiler/sprite/contract';
 import { createCanonicalTextureRaster } from '../../src/textures/textureRecipe/raster';
 import { encodeCanonicalPng } from '../../src/textures/textureRecipe/png';
-import { FLORA_CELL_IDS, type FloraCellId } from '../../src/project/directory/worldFlora';
+import {
+  FLORA_CATALOG_PATH,
+  FLORA_CELL_IDS,
+  type FloraCellId,
+} from '../../src/project/directory/worldFlora';
 import type { SpriteSourceUnit } from '../../src/project/sprite/source';
 import {
   FLORA_ATLAS_PX,
@@ -23,6 +28,7 @@ import {
   FLORA_CELL_STRIDE_PX,
   buildFloraAtlasPng,
   floraCellUvRect,
+  floraSpriteUvs,
 } from '../../src/export/targets/gltf/world/worldFloraTex';
 
 type DecodedPng = NonNullable<ReturnType<typeof decodePngBytesRgba>>;
@@ -301,6 +307,61 @@ const verifyCustomPacking = (base: SpriteProduct, defaults: DecodedPng): void =>
   assert.throws(() => buildFloraAtlasPng(new Map([[id, invalid]])), /must be 64x64, got 63x64/);
 };
 
+const verifyRegistration = (): void => {
+  const path = 'assets/sprites/flora/frond.ashfox';
+  const sprite = {
+    path,
+    source: `ashfox 1
+sprite frond {
+ profile = item;
+ canvas = (64px,64px);
+ export material jade { ramp { mode = auto; base = #509a44; preset = organic; } }
+ circle stem { cx = 32px; cy = 32px; radius = 12px; material = jade; shade { form = round; light = top_left; contrast = 2; } }
+}`,
+  };
+  const files = new Map([[path, sprite]]);
+  assert.equal(resolveWorldFloraSprites(files).floraSprites.size, 0);
+  const register = (body: string) => {
+    files.set(FLORA_CATALOG_PATH, {
+      path: FLORA_CATALOG_PATH,
+      source: `ashfox 1\nmodule catalog { ${body} }`,
+    });
+    return resolveWorldFloraSprites(files);
+  };
+  const declaration = 'import "./frond.ashfox" as quartz_sedge;';
+  assert.deepEqual([...register(declaration).floraSprites.keys()], ['quartz_sedge']);
+  assert.throws(
+    () => register(declaration.replace('quartz_sedge', FLORA_CELL_IDS[0]!)),
+    /Duplicate flora cell/,
+  );
+  assert.throws(() => register(declaration.replace('frond', 'absent')), /Unresolved flora sprite/);
+  assert.throws(() => register(declaration + declaration));
+};
+
+const verifyProjectSlots = (base: SpriteProduct): void => {
+  const ids = ['quartz_sedge', 'amber_moss'];
+  const project = new Map(ids.map((id) => [id, base]));
+  const uvs = floraSpriteUvs(project);
+  const image = decodePngRgba(buildFloraAtlasPng(project).bytes);
+  assert.deepEqual([...uvs.keys()], [...FLORA_CELL_IDS, ...ids]);
+  for (const id of ids) {
+    const [u, v] = uvs.get(id)!;
+    const x = Math.floor(u * image.width),
+      y = Math.floor(v * image.height);
+    for (let row = 0; row < FLORA_CELL_PX; row++) {
+      const offset = ((y + row) * image.width + x) * 4;
+      for (let col = 0; col < FLORA_CELL_PX; col++) {
+        const pixel = (row * FLORA_CELL_PX + col) * 4;
+        assert.equal(image.rgba[offset + col * 4 + 3], base.raster.rgba.at(pixel + 3));
+      }
+    }
+  }
+  const overflow = new Map(
+    Array.from({ length: 37 - FLORA_CELL_IDS.length }, (_, i) => [`extra_${i}`, base] as const),
+  );
+  assert.throws(() => buildFloraAtlasPng(overflow), /at most 36 cells/);
+};
+
 const defaultAtlas = buildFloraAtlasPng().bytes;
 const floraImg = decodePngRgba(defaultAtlas);
 verifyAtlasCoverage(floraImg);
@@ -310,5 +371,7 @@ assertBytesEqual(buildFloraAtlasPng(defaults).bytes, defaultAtlas, 'default atla
 const compiledFlora = verifyCustomSprites(defaultAtlas);
 verifyWorkspaceFloraCompileParity(compiledFlora);
 verifyCellPacking(floraImg);
+verifyRegistration();
+verifyProjectSlots(compiledFlora.get(FLORA_CELL_IDS[0]!)!);
 verifyCustomPacking(compiledFlora.get(FLORA_CELL_IDS[0]!)!, floraImg);
 console.log('floraatlas: deterministic native 64x64 flora atlas packing and gutters verified');

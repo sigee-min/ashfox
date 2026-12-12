@@ -14,8 +14,15 @@ import {
   TREE_SPECIES_META,
   type StreetOrCourtyardSpeciesId,
 } from '../treeCatalog';
-import { isWorldPropAsset, propSpecOf } from './propCatalog';
-import { obstacleStreetViolation, streetCrownBox, streetPitBox } from './streetTreeObstacles';
+import type { propSpecOf } from './propCatalog';
+import {
+  fixtureShape,
+  lookupFixture,
+  type FixtureLookup,
+  obstacleStreetViolation,
+  streetCrownBox,
+  streetPitBox,
+} from './streetTreeObstacles';
 import { nearbyProtectedBoxes, reservationIndex } from './reservations';
 
 const BIN_SPAN_M = 16;
@@ -131,24 +138,15 @@ export const dressingRoads = (
 };
 
 interface PlacedBlocker {
+  readonly blocksCrown: boolean;
   readonly prop: WorldVillageProp;
   readonly box: PlacementBox;
   readonly spec: ReturnType<typeof propSpecOf>;
 }
 
-const blockerOf = (prop: WorldVillageProp): PlacedBlocker | null => {
-  if (!isWorldPropAsset(prop.asset)) return null;
-  const spec = propSpecOf(prop.asset);
-  const { half } = spec;
-  return {
-    prop,
-    spec,
-    box: {
-      position: prop.position,
-      facingDeg: prop.facingDeg,
-      footprint: [half[0] * 2 * (prop.stretchX ?? 1), half[1] * 2],
-    },
-  };
+const blockerOf = (prop: WorldVillageProp, lookup: FixtureLookup): PlacedBlocker | null => {
+  const spec = lookup(prop.asset);
+  return spec ? { prop, spec, ...fixtureShape(prop, spec) } : null;
 };
 
 const wallBounds = (wall: { readonly start: Xz; readonly end: Xz; readonly thickness: number }) =>
@@ -161,6 +159,7 @@ export const createDressingClearance = (
   queryRoads: RouteQuery,
   keepClear: readonly PlacementBox[],
   anchors: readonly GameplayAnchor[] = [],
+  lookup: FixtureLookup = lookupFixture,
 ) => {
   const routes = new RouteIndex();
   for (const lane of lanes) indexRoute(routes, lane, lane.targetAlias !== undefined);
@@ -180,7 +179,7 @@ export const createDressingClearance = (
   }
   const props: WorldVillageProp[] = [];
   const record = (prop: WorldVillageProp): void => {
-    const blocker = blockerOf(prop);
+    const blocker = blockerOf(prop, lookup);
     if (blocker) blockers.add(placementBounds(blocker.box), blocker);
     if (prop.kind === 'tree') {
       const at: Xz = [prop.position[0], prop.position[2]];
@@ -249,9 +248,7 @@ const streetCrownBlocked = (clearance: Clearance, at: Xz, spread: number, gap: n
     clearance
       .buildings(placementBounds(crown))
       .some((e) => placementsOverlap(crown, e.placement)) ||
-    clearance
-      .blockers(padded)
-      .some((b) => b.prop.asset === 'modern_streetlight' && placementsOverlap(padded, b.box)) ||
+    clearance.blockers(padded).some((b) => b.blocksCrown && placementsOverlap(padded, b.box)) ||
     clearance
       .trees(pointBounds(at, spread))
       .some((other) => placementsOverlap(crown, streetCrownBox(other)))

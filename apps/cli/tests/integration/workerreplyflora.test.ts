@@ -72,9 +72,53 @@ const assertInvalidation = (root: string, files: readonly DirectoryFile[], hash:
   assert.equal(plan(worldReplyTask().files), baseline);
 };
 
+const catalog = {
+  path: 'assets/sprites/flora/catalog.ashfox',
+  source: 'ashfox 1\nmodule catalog { import "./frond.ashfox" as quartz_sedge; }',
+};
+const frond = {
+  path: 'assets/sprites/flora/frond.ashfox',
+  source: source.replace('short_grass', 'frond'),
+};
+
+const assertProjectCell = async (root: string) => {
+  const direct = worldReplyTask([catalog, frond]);
+  const cold = planWorld(root, direct.files);
+  for (const path of [catalog.path, frond.path, materialPath])
+    assert.ok(cold.closurePaths.includes(path));
+  const warm = planWorld(root, direct.files);
+  assert.deepEqual(warm, cold);
+  const build = async (plan: typeof cold) =>
+    targetFiles(
+      await executeWorkerTask({ ...direct, configuration: plan.subConfigJson, files: plan.files }),
+    );
+  const expected = targetFiles(await executeWorkerTask(direct));
+  assert.deepEqual(await build(cold), expected);
+  assert.deepEqual(await build(warm), expected);
+  const unrelated = planWorld(root, [...direct.files, other]);
+  assert.equal(unrelated.closureHash, cold.closureHash);
+  assert.ok(!unrelated.closurePaths.includes(other.path));
+  const changed = planWorld(
+    root,
+    direct.files.map((file) =>
+      file.path === materialPath
+        ? { ...file, source: file.source.replace('#c8d6be', '#b830ec') }
+        : file,
+    ),
+  );
+  assert.notEqual(changed.closureHash, cold.closureHash);
+  const atlas = (files: typeof expected) => {
+    const digest = files.find(([path]) => path === 'chunks/textures/flora_base.png')?.[1];
+    assert.ok(digest);
+    return digest;
+  };
+  assert.notEqual(atlas(await build(changed)), atlas(expected));
+};
+
 runReplyTest('worker custom flora atlas replies ok', async (probe) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-flora-'));
   try {
+    await assertProjectCell(root);
     const direct = worldReplyTask([grass]);
     const cold = planWorld(root, direct.files);
     assert.ok(cold.closurePaths.includes(floraPath));

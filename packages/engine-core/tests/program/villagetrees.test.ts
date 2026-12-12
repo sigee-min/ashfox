@@ -26,6 +26,7 @@ import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { transitGrid } from '../support/district';
 import { TOWN_SRC } from '../support/towns';
 import {
+  assertCustomFixtureClearance,
   assertCrownCorners,
   assertGeneratedStreetPoiClearance,
   assertSettlementTreeTiers,
@@ -374,6 +375,7 @@ expectStreetPoiFail(
   `  poi a { asset = urban_street_tree; at = (${clearSite[0]}, ${clearSite[1]}); }\n  poi lamp { asset = modern_streetlight; at = (${clearSite[0] + 1.5}, ${clearSite[1]}); }`,
   /lamp head/,
 );
+assertCustomFixtureClearance();
 assertCrownCorners(URBAN_POI_BASE, civic);
 assertGeneratedStreetPoiClearance((poi) => compileStreet(poi, URBAN_MIXED_BASE));
 const clearGroundY = sampleVoxelColumnElevation(

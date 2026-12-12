@@ -8,7 +8,7 @@ import {
 } from '../../src/compiler/world/footprint';
 import { hitsSettlementFootprint } from '../../src/compiler/world/landUse';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
-import { blockCentre } from '../../src/compiler/world/siteGeometry';
+import { blockCentre, PROP_GAP_M } from '../../src/compiler/world/siteGeometry';
 import {
   resolveTreeAsset,
   TREE_SCALE_TIERS,
@@ -17,7 +17,15 @@ import {
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { propSpecOf } from '../../src/compiler/world/village/propCatalog';
 import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
-import { isStreetTreeAsset } from '../../src/compiler/world/village/streetTreeObstacles';
+import {
+  createDressingClearance,
+  treeCrownBlocked,
+} from '../../src/compiler/world/village/clearance';
+import {
+  lookupFixture,
+  firstStreetTreeObstacleViolation,
+  isStreetTreeAsset,
+} from '../../src/compiler/world/village/streetTreeObstacles';
 import { villageTreeSpaceOf } from '../../src/compiler/world/village/villageTrees';
 import { parseWorldSource } from '../../src/project/world';
 import {
@@ -339,5 +347,42 @@ export const assertGeneratedStreetPoiClearance = (compile: (poi: string) => Worl
       'the adjacent generated street tree remains at its original site',
     );
     auditStreetCrowns(world);
+  }
+};
+
+export const assertCustomFixtureClearance = (): void => {
+  const asset = 'quartz_path_beacon';
+  const at = [0.5, 0.5] as const;
+  const fixture = { ...propSpecOf('modern_streetlight'), half: [0.2, 0.85] as const };
+  assert.equal(lookupFixture(asset), null);
+  const lookup = (id: string) => (id === asset ? fixture : lookupFixture(id));
+  const edge = at[0] + TREE_SCALE_TIERS.street.maxSpreadM / 2 + PROP_GAP_M + fixture.half[1];
+  for (const [x, facingDeg, blocked] of [
+    [edge - 0.01, 90, true],
+    [edge + 0.01, 90, false],
+    [edge - 0.01, 0, false],
+  ] as const) {
+    const prop = {
+      id: 'probe',
+      asset,
+      kind: fixture.kind,
+      position: [x, 0, at[1]] as const,
+      facingDeg,
+      scale: 1,
+    };
+    assert.equal(
+      firstStreetTreeObstacleViolation([at], prop, lookup),
+      blocked ? 'lamp head' : null,
+    );
+    const { clearance } = createDressingClearance(
+      { entries: [], retainingWalls: [] },
+      [],
+      () => [],
+      [],
+      [],
+      lookup,
+    );
+    clearance.recordMount(prop);
+    assert.equal(treeCrownBlocked(clearance, at, 'urban_street_tree', PROP_GAP_M), blocked);
   }
 };

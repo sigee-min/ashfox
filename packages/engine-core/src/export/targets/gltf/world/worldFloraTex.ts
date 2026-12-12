@@ -1,5 +1,9 @@
 import type { SpriteProduct } from '../../../../compiler/sprite/contract';
-import { FLORA_CELL_IDS, type FloraCellId } from '../../../../project/directory/worldFlora';
+import {
+  floraCatalog,
+  FLORA_CELL_IDS,
+  type FloraCellId,
+} from '../../../../project/directory/worldFlora';
 import { createLazyValue } from '../../../../lazy';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { sealCanonicalRgba } from '../../../../textures/textureRecipe/raster';
@@ -10,7 +14,7 @@ export const FLORA_ATLAS_PX = 512;
 export const FLORA_CELL_PX = 64;
 export const FLORA_CELL_GUTTER_PX = 8; // 8px RGB-bled bleed gutter on all 4 sides (80px slot = 8 * 10, exact mip0..3 alignment)
 export const FLORA_CELL_STRIDE_PX = FLORA_CELL_PX + FLORA_CELL_GUTTER_PX * 2; // 80px
-const ATLAS_COLS = 6; // 6 * 80 = 480 <= 512, 4 * 80 = 320 <= 512 (24 slots)
+const ATLAS_COLS = Math.floor(FLORA_ATLAS_PX / FLORA_CELL_STRIDE_PX);
 
 type FloraRgb = readonly [number, number, number];
 
@@ -20,11 +24,15 @@ interface FloraSlotSpec {
   readonly y: number;
 }
 
-const FLORA_SLOTS: readonly FloraSlotSpec[] = FLORA_CELL_IDS.map((id, i) => ({
-  id,
-  x: (i % ATLAS_COLS) * FLORA_CELL_STRIDE_PX,
-  y: Math.floor(i / ATLAS_COLS) * FLORA_CELL_STRIDE_PX,
-}));
+const floraSlots = (ids: readonly FloraCellId[]): readonly FloraSlotSpec[] => {
+  if (ids.length > ATLAS_COLS ** 2)
+    throw new Error(`Flora atlas supports at most ${ATLAS_COLS ** 2} cells`);
+  return ids.map((id, i) => ({
+    id,
+    x: (i % ATLAS_COLS) * FLORA_CELL_STRIDE_PX,
+    y: Math.floor(i / ATLAS_COLS) * FLORA_CELL_STRIDE_PX,
+  }));
+};
 
 const NEIGHBORS: readonly (readonly [number, number])[] = [
   [-1, 0],
@@ -107,10 +115,9 @@ const packFloraAtlasPng = (sprites: ReadonlyMap<FloraCellId, SpriteProduct>): Ui
   const rgba = new Uint8Array(FLORA_ATLAS_PX * FLORA_ATLAS_PX * 4);
   const cell = new Uint8Array(FLORA_CELL_STRIDE_PX ** 2 * 4);
   const scratch = new Uint8Array(cell.length);
-  const defaults = sprites.size < FLORA_CELL_IDS.length ? getDefaultFloraSprites() : null;
-  for (const slot of FLORA_SLOTS) {
-    const sprite = sprites.get(slot.id) ?? defaults?.get(slot.id);
-    if (!sprite) throw new Error(`Missing compiled flora sprite for "${slot.id}"`);
+  const catalog = floraCatalog(getDefaultFloraSprites(), sprites);
+  for (const slot of floraSlots([...catalog.keys()])) {
+    const sprite = catalog.get(slot.id)!;
     blitSpriteProductToCell(slot.id, sprite, cell);
     const cellRgba = bleedCellRgb(cell, scratch);
     for (let y = 0; y < FLORA_CELL_STRIDE_PX; y += 1) {
@@ -139,9 +146,9 @@ export const buildFloraAtlasPng = (
 
 const UV_EPS = 0.125 / FLORA_ATLAS_PX;
 
-const FLORA_CELL_UVS: Readonly<Record<FloraCellId, readonly [number, number, number, number]>> =
-  Object.fromEntries(
-    FLORA_SLOTS.map((slot) => [
+const floraUvs = (ids: readonly FloraCellId[]) =>
+  new Map(
+    floraSlots(ids).map((slot) => [
       slot.id,
       [
         (slot.x + FLORA_CELL_GUTTER_PX) / FLORA_ATLAS_PX + UV_EPS,
@@ -150,8 +157,14 @@ const FLORA_CELL_UVS: Readonly<Record<FloraCellId, readonly [number, number, num
         (slot.y + FLORA_CELL_GUTTER_PX + FLORA_CELL_PX) / FLORA_ATLAS_PX - UV_EPS,
       ] as const,
     ]),
-  ) as Readonly<Record<FloraCellId, readonly [number, number, number, number]>>;
+  );
 
-/** Full uncropped 64x64 cell UV rect `[u0, v0, u1, v1]` in `flora_base.png` (1:1 uniform pixel scale). */
-export const floraCellUvRect = (id: FloraCellId): readonly [number, number, number, number] =>
-  FLORA_CELL_UVS[id];
+/** Uses the same resolved slot order as packing, including any project-only cells. */
+export const floraSpriteUvs = (sprites: ReadonlyMap<FloraCellId, SpriteProduct>) =>
+  floraUvs([...floraCatalog(getDefaultFloraSprites(), sprites).keys()]);
+const standardUvs = floraUvs(FLORA_CELL_IDS);
+export const floraCellUvRect = (id: FloraCellId): readonly [number, number, number, number] => {
+  const uv = standardUvs.get(id);
+  if (!uv) throw new Error(`Unknown flora cell ${id}`);
+  return uv;
+};
