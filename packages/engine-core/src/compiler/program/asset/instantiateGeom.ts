@@ -15,7 +15,7 @@ import type {
   InstantiatedGeometryProperty,
   InstantiatedGeometrySurface,
 } from './ir';
-import type { AssetValue } from './value/contract';
+import { AssetValueNumericLimitError, type AssetValue } from './value/contract';
 import { evaluateAssetExpression } from './value/evaluate';
 
 const evaluated = (
@@ -140,8 +140,15 @@ const emitMirroredSibling = (
   const mirrorBind = statement.statements.find((entry) => entry.kind === 'typed-geometry-mirror');
   if (mirrorBind === undefined) return;
   const mirroredId = [ctx.instanceId, ...lexicalPath, mirrorBind.targetId].join('/');
+  let mirrored: InstantiatedGeometryNode;
+  try {
+    mirrored = mirrorInstantiatedNode(node, mirroredId, mirrorBind.span);
+  } catch (error) {
+    if (!(error instanceof AssetValueNumericLimitError)) throw error;
+    ctx.session.issue(ctx.path, mirrorBind.span, 'asset.value.rational-limit', error.message);
+    return;
+  }
   registerNodeId(ctx, mirroredId, mirrorBind.span, node.kind);
-  const mirrored = mirrorInstantiatedNode(node, mirroredId, mirrorBind.span);
   for (const child of mirrored.children) registerNodeId(ctx, child.id, child.span, child.kind);
   nodes.push(mirrored);
 };
