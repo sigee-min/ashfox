@@ -1,6 +1,6 @@
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { CARDINALS } from '../gridQuery';
-import { isInteriorRoomAirCell } from '../interior/shell';
+import { isInteriorRoomAirCell } from '../interior/roomMask';
 import { emitRuns } from '../mesh/greedyMask';
 import type { LocalBoxSpec } from '../mesh/subvoxelBox';
 import { OUTWARD, isChimneyBrickTile } from '../mesh/subvoxelTrim';
@@ -203,7 +203,7 @@ const exposedMask = (t: TrimCtx, x: number, y: number, z: number): number => {
     const [ox, oz] = OUTWARD[dir];
     if (
       trimVox(t, x + ox, y, z + oz) <= 0 &&
-      !isInteriorRoomAirCell(t.ctx.grid.rooms, x + ox, y, z + oz)
+      !isInteriorRoomAirCell(t.ctx.grid, x + ox, y, z + oz)
     ) {
       mask |= DIR_BIT[dir];
     }

@@ -1,4 +1,5 @@
 import type { IntVec3 } from '../../../project/structure/contract';
+import { containsRoomAir } from './roomMask';
 import type { StructureRoomMeta } from '../contract';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
@@ -205,24 +206,6 @@ export const resolveInteriorArchitecture = (
   };
 };
 
-/** Checks whether a block cell lies inside an enclosed room's interior air volume. */
-export const isInteriorRoomAirCell = (
-  rooms: readonly Pick<StructureRoomMeta, 'from' | 'to' | 'enclosed'>[],
-  x: number,
-  y: number,
-  z: number,
-): boolean =>
-  rooms.some(
-    (r) =>
-      r.enclosed &&
-      x >= r.from[0] + 1 &&
-      x <= r.to[0] - 1 &&
-      y >= r.from[1] + 1 &&
-      y <= r.to[1] - 1 &&
-      z >= r.from[2] + 1 &&
-      z <= r.to[2] - 1,
-  );
-
 /** Guards exterior corbels against penetrating enclosed interior rooms or openings. */
 export const filterSafeExteriorCorbels = (
   candidates: readonly IntVec3[],
@@ -244,7 +227,7 @@ export const filterSafeExteriorCorbels = (
   for (const cell of candidates) {
     if (
       hitsOp(cell[0], cell[1], cell[2]) ||
-      isInteriorRoomAirCell(rooms, cell[0], cell[1], cell[2])
+      rooms.some((room) => room.enclosed && containsRoomAir(room, ...cell))
     ) {
       blocked.push(cell);
     } else {

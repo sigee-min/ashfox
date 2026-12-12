@@ -4,6 +4,7 @@ import type { CubeFaceDirection } from '../../../model/scene';
 import type { IntVec3 } from '../../../project/structure/contract';
 import type { BlockDescriptor } from '../tiles/blocks';
 import type { StructureGrid, StructureLightingField } from '../contract';
+import { ROOM_INSIDE, ROOM_NEAR, roomFlagsAt } from '../interior/roomMask';
 
 export interface VertexWeatherSample {
   r: number;
@@ -18,46 +19,6 @@ interface ChimneyStackInfo {
 }
 
 const CHIMNEY_CACHE = new WeakMap<StructureGrid, ChimneyStackInfo>();
-const ENCLOSED_ROOM_CACHE = new WeakMap<StructureGrid, Uint8Array>();
-
-const markRoomInMask = (
-  mask: Uint8Array,
-  [w, h, d]: readonly [number, number, number],
-  r: StructureGrid['rooms'][number],
-): void => {
-  const x0 = Math.max(0, r.from[0] - 1);
-  const x1 = Math.min(w - 1, r.to[0] + 1);
-  const y0 = Math.max(0, r.from[1] - 1);
-  const y1 = Math.min(h - 1, r.to[1] + 1);
-  const z0 = Math.max(0, r.from[2] - 1);
-  const z1 = Math.min(d - 1, r.to[2] + 1);
-  for (let y = y0; y <= y1; y += 1) {
-    const inY = y >= r.from[1] && y <= r.to[1];
-    for (let z = z0; z <= z1; z += 1) {
-      const inYZ = inY && z >= r.from[2] && z <= r.to[2];
-      const row = (y * d + z) * w;
-      for (let x = x0; x <= x1; x += 1) {
-        mask[row + x] |= inYZ && x >= r.from[0] && x <= r.to[0] ? 3 : 2;
-      }
-    }
-  }
-};
-
-const buildEnclosedMask = (grid: StructureGrid): Uint8Array => {
-  const [w, h, d] = grid.size;
-  const mask = new Uint8Array(w * h * d);
-  for (const r of grid.rooms) if (r.enclosed) markRoomInMask(mask, grid.size, r);
-  return mask;
-};
-
-const enclosedMaskFor = (grid: StructureGrid): Uint8Array => {
-  let mask = ENCLOSED_ROOM_CACHE.get(grid);
-  if (!mask) {
-    mask = buildEnclosedMask(grid);
-    ENCLOSED_ROOM_CACHE.set(grid, mask);
-  }
-  return mask;
-};
 
 const isChimneyMasonry = (desc: BlockDescriptor): boolean =>
   desc.shape === 'full' &&
@@ -147,26 +108,10 @@ export const isInsideEnclosedRoom = (
   x: number,
   y: number,
   z: number,
-): boolean => {
-  const size = grid.size;
-  const w = size[0];
-  const d = size[2];
-  if (x < 0 || x >= w || y < 0 || y >= size[1] || z < 0 || z >= d) return false;
-  return (enclosedMaskFor(grid)[(y * d + z) * w + x]! & 1) !== 0;
-};
+): boolean => (roomFlagsAt(grid, x, y, z) & ROOM_INSIDE) !== 0;
 
-export const isNearEnclosedRoom = (
-  grid: StructureGrid,
-  x: number,
-  y: number,
-  z: number,
-): boolean => {
-  const size = grid.size;
-  const w = size[0];
-  const d = size[2];
-  if (x < 0 || x >= w || y < 0 || y >= size[1] || z < 0 || z >= d) return false;
-  return (enclosedMaskFor(grid)[(y * d + z) * w + x]! & 2) !== 0;
-};
+export const isNearEnclosedRoom = (grid: StructureGrid, x: number, y: number, z: number): boolean =>
+  (roomFlagsAt(grid, x, y, z) & ROOM_NEAR) !== 0;
 
 const isExteriorSample = (
   grid: StructureGrid,
@@ -183,7 +128,7 @@ const isExteriorSample = (
   if (sx < 0 || sx >= w || sy >= h || sz < 0 || sz >= d) return true;
   const idx = (sy * d + sz) * w + sx;
   if (lighting.sky[idx]! < 120) return false;
-  return (enclosedMaskFor(grid)[idx]! & 1) === 0;
+  return !isInsideEnclosedRoom(grid, sx, sy, sz);
 };
 
 const chimneySootLevel = (

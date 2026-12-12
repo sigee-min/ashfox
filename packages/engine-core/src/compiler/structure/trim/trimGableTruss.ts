@@ -1,7 +1,7 @@
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { OPPOSITE } from '../gridQuery';
-import { isInteriorRoomAirCell } from '../interior/shell';
+import { isInteriorRoomAirCell } from '../interior/roomMask';
 import { buildOrientedPrismQuads } from '../mesh/subvoxelBox';
 import { OUTWARD } from '../mesh/subvoxelTrim';
 import { DIR_BIT, emitOutwardBox, trimSolid, trimVox, type TrimCtx, type V3 } from './trimEaves';
@@ -43,7 +43,7 @@ export const hasClearGableFace = (
 ): boolean =>
   trimSolid(t, x, y, z) &&
   trimVox(t, x + ox, y, z + oz) <= 0 &&
-  !isInteriorRoomAirCell(t.ctx.grid.rooms, x + ox, y, z + oz);
+  !isInteriorRoomAirCell(t.ctx.grid, x + ox, y, z + oz);
 
 const isWallFramingCell = (t: TrimCtx, x: number, y: number, z: number): boolean => {
   const v = trimVox(t, x, y, z);

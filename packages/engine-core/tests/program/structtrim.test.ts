@@ -14,6 +14,12 @@ import {
 import { cacheBlockState } from '../../src/compiler/structure/mesh/faceTexture';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { isKnownTile } from '../../src/compiler/structure/tiles/tileSemantics';
+import { isInteriorRoomAirCell } from '../../src/compiler/structure/interior/roomMask';
+import {
+  isInsideEnclosedRoom,
+  isNearEnclosedRoom,
+} from '../../src/compiler/structure/weather/vertexWeather';
+import { emitPlinthCourses } from '../../src/compiler/structure/trim/trimPlinth';
 import { emitArchitecturalTrims } from '../../src/compiler/structure/trim/trim';
 import { resolveTrimProfile } from '../../src/compiler/structure/trim/trimProfile';
 import type { TrimArchKind } from '../../src/compiler/structure/trim/trimSlotPresets';
@@ -191,16 +197,17 @@ const maxMeshY = (mesh: ReturnType<typeof buildStructureBakedMesh>): number => {
 };
 
 const testDiverseStyleTrimEmissionAndGlb = async (): Promise<void> => {
-  const rustic = compileOne(
-    makeBuildingSource(
-      'rustic_craft',
-      'rustic',
-      'gable',
-      'minecraft:white_terracotta',
-      'minecraft:oak_log[axis=y]',
-    ),
-    'rustic_craft.ashfox',
-  );
+  const craft = (
+    arch: Parameters<typeof makeBuildingSource>[1],
+    roof: Parameters<typeof makeBuildingSource>[2],
+    wall: string,
+    trim: string,
+  ) =>
+    compileOne(
+      makeBuildingSource(`${arch}_craft`, arch, roof, `minecraft:${wall}`, `minecraft:${trim}`),
+      `${arch}_craft.ashfox`,
+    );
+  const rustic = craft('rustic', 'gable', 'white_terracotta', 'oak_log[axis=y]');
   assert.ok((rustic.bakedMesh.trimCount ?? 0) > 80);
   const rusticTiles = emittedTrimTileKeys(rustic);
   assert.ok(rusticTiles.has('opaque:flower_box'), 'rustic should emit flower_box window accent');
@@ -212,16 +219,7 @@ const testDiverseStyleTrimEmissionAndGlb = async (): Promise<void> => {
   assert.ok(rusticTiles.has('emissive:lantern'), 'rustic door sconces expected');
   await validateGlb(rustic, 'rustic_craft');
 
-  const modern = compileOne(
-    makeBuildingSource(
-      'modern_craft',
-      'modern',
-      'flat_parapet',
-      'minecraft:smooth_quartz',
-      'minecraft:gray_concrete',
-    ),
-    'modern_craft.ashfox',
-  );
+  const modern = craft('modern', 'flat_parapet', 'smooth_quartz', 'gray_concrete');
   assert.ok((modern.bakedMesh.trimCount ?? 0) > 80);
   const modernTiles = emittedTrimTileKeys(modern);
   assert.ok(modernTiles.has('opaque:concrete_coping'));
@@ -229,48 +227,21 @@ const testDiverseStyleTrimEmissionAndGlb = async (): Promise<void> => {
   assert.ok(modernTiles.has('emissive:window_glow'));
   await validateGlb(modern, 'modern_craft');
 
-  const scifi = compileOne(
-    makeBuildingSource(
-      'scifi_craft',
-      'scifi',
-      'armored_bulkhead',
-      'minecraft:light_gray_concrete',
-      'minecraft:gray_concrete',
-    ),
-    'scifi_craft.ashfox',
-  );
+  const scifi = craft('scifi', 'armored_bulkhead', 'light_gray_concrete', 'gray_concrete');
   assert.ok((scifi.bakedMesh.trimCount ?? 0) > 80);
   const scifiTiles = emittedTrimTileKeys(scifi);
   assert.ok(scifiTiles.has('opaque:scifi_rib'));
   assert.ok(scifiTiles.has('emissive:scifi_led_cyan'));
   await validateGlb(scifi, 'scifi_craft');
 
-  const desert = compileOne(
-    makeBuildingSource(
-      'desert_craft',
-      'desert',
-      'flat_parapet',
-      'minecraft:terracotta',
-      'minecraft:smooth_stone',
-    ),
-    'desert_craft.ashfox',
-  );
+  const desert = craft('desert', 'flat_parapet', 'terracotta', 'smooth_stone');
   assert.ok((desert.bakedMesh.trimCount ?? 0) > 60);
   const desertTiles = emittedTrimTileKeys(desert);
   assert.ok(desertTiles.has('opaque:terracotta'));
   assert.ok(desertTiles.has('opaque:smooth_stone'));
   await validateGlb(desert, 'desert_craft');
 
-  const gothic = compileOne(
-    makeBuildingSource(
-      'gothic_craft',
-      'gothic',
-      'gable',
-      'minecraft:stone_bricks',
-      'minecraft:chiseled_stone_bricks',
-    ),
-    'gothic_craft.ashfox',
-  );
+  const gothic = craft('gothic', 'gable', 'stone_bricks', 'chiseled_stone_bricks');
   assert.ok((gothic.bakedMesh.trimCount ?? 0) > 80);
   const gothicTiles = emittedTrimTileKeys(gothic);
   assert.ok(gothicTiles.has('opaque:weathered_stone'));
@@ -459,7 +430,58 @@ structure frame_graph_test {
   await validateGlb(fg, 'frame_graph_test');
 };
 
+const testRoomProbes = (): void => {
+  for (const count of [4, 8]) {
+    const rooms = Array.from(
+      { length: count },
+      (_, i) =>
+        `room r${i} { from = (${1 + 7 * i}b, 1b); size = (5b, 5b); kind = living;
+        plinth = stone; wall = stone; floor = stone; ceiling = stone; }`,
+    );
+    const product = compileOne(`ashfox 1
+structure spaced {
+  density = 2; seed = 42; size = (${7 * count}b, 7b, 7b);
+  palette { stone = "minecraft:stone_bricks"; }
+  floor ground { y = 0b; height = 4b; ${rooms.join(' ')} }
+}`);
+    let reads = 0;
+    const tracked = product.grid.rooms.map((room) => ({
+      ...room,
+      get enclosed() {
+        reads++;
+        return room.enclosed;
+      },
+    }));
+    const grid = { ...product.grid, rooms: tracked };
+    const descriptors = grid.states.map(describeBlockState);
+    const parsedStates = grid.states.map(cacheBlockState);
+    const boxes = emitPlinthCourses({
+      ctx: { grid, descriptors, parsedStates, maxY: 2 },
+      profile: resolveTrimProfile('medieval'),
+      emitBox: () => 1,
+      emitStrut: () => 0,
+    });
+    assert.equal(boxes, 15 * count);
+    assert.equal(reads, 2 * count);
+    const first = tracked[0]!;
+    const adjacent = { ...tracked[1]!, from: [5, 0, 1], to: [9, 4, 5] } as const;
+    const shared = { ...grid, rooms: [first, adjacent] };
+    assert.ok(isInteriorRoomAirCell(shared, 4, 2, 3));
+    assert.ok(isInteriorRoomAirCell(shared, 6, 2, 3));
+    assert.equal(isInteriorRoomAirCell(shared, 5, 2, 3), false);
+    assert.ok(isInsideEnclosedRoom(shared, 5, 2, 3));
+    assert.equal(isInteriorRoomAirCell(shared, 3, 0, 3), false);
+    assert.equal(isInteriorRoomAirCell(shared, 3, 4, 3), false);
+    assert.ok(isNearEnclosedRoom(shared, 0, 2, 3));
+    assert.equal(isInsideEnclosedRoom(shared, 0, 2, 3), false);
+    assert.equal(isInteriorRoomAirCell(shared, -1, 2, 3), false);
+    const open = { ...grid, rooms: [{ ...first, enclosed: false }] };
+    assert.equal(isInteriorRoomAirCell(open, 3, 2, 3), false);
+  }
+};
+
 const main = async (): Promise<void> => {
+  testRoomProbes();
   testAllTwelveCraftSlotProfiles();
   await testDiverseStyleTrimEmissionAndGlb();
   testCanopyClearanceAndCutawaySafety();

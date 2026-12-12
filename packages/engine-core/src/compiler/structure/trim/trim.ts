@@ -3,7 +3,7 @@ import { pushOrientedQuad, type MeshCtx, type NonFullScratch } from '../mesh/bat
 import { computeFaceShade, SHARED_FACE_SHADE } from '../mesh/lighting';
 import type { StructureRoomMeta } from '../contract';
 import { emitRuns } from '../mesh/greedyMask';
-import { isInteriorRoomAirCell } from '../interior/shell';
+import { isInteriorRoomAirCell } from '../interior/roomMask';
 import type { LocalBoxSpec } from '../mesh/subvoxelBox';
 import { CARDINALS, OPPOSITE } from '../gridQuery';
 import {
@@ -307,7 +307,7 @@ const emitFloorBeltCourses = (t: TrimCtx, beltLevels: readonly number[]): number
 const emitCorbelCell = (t: TrimCtx, x: number, y: number, z: number): number => {
   const vy = y - 1;
   if ((x + z) % 3 !== 0 || !trimSolid(t, x, y, z) || trimVox(t, x, vy, z) > 0) return 0;
-  if (isInteriorRoomAirCell(t.ctx.grid.rooms, x, vy, z)) return 0;
+  if (isInteriorRoomAirCell(t.ctx.grid, x, vy, z)) return 0;
   const dir = CARDINALS.find((c) => trimSolid(t, x - OUTWARD[c][0], vy, z - OUTWARD[c][1]));
   if (!dir) return 0;
   const prof = resolveTrimProfileAt(t.ctx.grid, x, y, z, t.profile);
