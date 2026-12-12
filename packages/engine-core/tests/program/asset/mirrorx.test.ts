@@ -181,3 +181,62 @@ assert.equal(duplicateMirror.ok, false);
 // mirror_x on bone rejected.
 const boneMirror = compileSingle(mirrorSource('bone extra { mirror_x = other; }'));
 assert.equal(boneMirror.ok, false);
+
+// Each operand fits independently. The denominator product first exceeds 512 bits at 2^512.
+const fraction = (power: bigint) => `1u / ${1n << power}`;
+// Agate reaches the largest legal numerator magnitude (2^512 - 1) and must not report.
+const overflowSource = mirrorSource(`
+  cube agate {
+    origin = (-${fraction(511n)}, 0u, 0u);
+    size = (2u, 3u, 1u);
+    mirror_x = agate_copy;
+    surface = skin.ear;
+  }
+  cube opaline {
+    origin = (${fraction(256n)}, 0u, 0u);
+    size = (${fraction(256n)}, 1u, 1u);
+    mirror_x = opaline_copy;
+    surface = skin.ear;
+  }
+  plane vellum {
+    origin = (0u, ${fraction(170n)}, 0u);
+    size = (${fraction(171n)}, 1u);
+    u_axis = (0u, ${fraction(171n)}, 0u);
+    v_axis = (0u, 0u, 1u);
+    mirror_x = vellum_copy;
+    surface = skin.tuft;
+  }`);
+const overflow = compileSingle(overflowSource);
+assert.equal(overflow.ok, false);
+if (!overflow.ok) {
+  assert.deepEqual(
+    overflow.diagnostics.map(({ code, location }) => [
+      code,
+      location?.file,
+      location?.span?.start.offset,
+    ]),
+    ['opaline_copy', 'vellum_copy'].map((name) => [
+      'asset.value.rational-limit',
+      'assets/models/main.ashfox',
+      overflowSource.indexOf(`mirror_x = ${name}`),
+    ]),
+  );
+}
+
+const customMirror = compileSingle(
+  mirrorSource(`cube jasper {
+    origin = (-0.5u, 0u, 0u);
+    size = (2u, 3u, 1u);
+    mirror_x = jasper_copy;
+    surface = skin.ear;
+  }`),
+);
+assert.equal(
+  customMirror.ok,
+  true,
+  customMirror.ok ? '' : JSON.stringify(customMirror.diagnostics),
+);
+if (customMirror.ok) {
+  const product = customMirror.products[0]!;
+  assert.ok(product.kind === 'model' && product.model.scene.nodes['body/root/jasper_copy']);
+}
