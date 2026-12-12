@@ -95,6 +95,7 @@ export type OpeningPlacement =
   | Readonly<{ mode: 'repeat'; count: number; margin: number }>
   | Readonly<{ mode: 'symmetric'; offset: number }>;
 
+export const OPTIONAL_ROOF_MATERIALS = ['trim', 'gable'] as const;
 export const ROOM_MATERIALS = ['plinth', 'floor', 'wall', 'frame', 'ceiling'] as const;
 export const OPENING_MATERIALS = ['block', 'glass', 'frame', 'sill', 'shutter', 'lintel'] as const;
 
@@ -117,22 +118,22 @@ export interface FacadeOpeningSpec<Ref extends StructureDesignRef = never> exten
   readonly porch?: PorchSpec;
 }
 
-export interface RoofChimneySpec {
+export interface RoofChimneySpec<Ref extends StructureDesignRef = never> {
   readonly room?: string;
   readonly corner: 'nw' | 'ne' | 'sw' | 'se' | 'center';
   readonly offset: IntVec2;
   readonly width: number;
   readonly rise: number;
-  readonly block: string;
+  readonly block: string | Ref;
   readonly cap?: boolean;
 }
 
-export interface RoofDormerSpec {
+export interface RoofDormerSpec<Ref extends StructureDesignRef = never> {
   readonly wall: CardinalFacing;
   readonly offset: number;
   readonly width: number;
   readonly height: number;
-  readonly windowBlock?: string;
+  readonly windowBlock?: string | Ref;
 }
 
 export type WeatheringRule =
@@ -219,24 +220,24 @@ export type StructureOp<Ref extends StructureDesignRef = never> =
       from: ExprVec3;
       to: ExprVec3;
     }>
-  | Readonly<{
-      op: 'roof';
-      on?: string;
-      style: RoofStyle | Ref;
-      axis: MirrorAxis;
-      from?: ExprVec3;
-      to?: ExprVec3;
-      overhang?: number;
-      pitch?: RoofPitch;
-      stair: string;
-      trim?: string;
-      ridge: string;
-      gable?: string;
-      underEave?: boolean;
-      readonly battlement?: boolean;
-      dormers?: readonly RoofDormerSpec[];
-      chimneys?: readonly RoofChimneySpec[];
-    }>
+  | Readonly<
+      {
+        op: 'roof';
+        on?: string;
+        style: RoofStyle | Ref;
+        axis: MirrorAxis;
+        from?: ExprVec3;
+        to?: ExprVec3;
+        overhang?: number;
+        pitch?: RoofPitch;
+        stair: string | Ref;
+        ridge: string | Ref;
+        underEave?: boolean;
+        readonly battlement?: boolean;
+        dormers?: readonly RoofDormerSpec<Ref>[];
+        chimneys?: readonly RoofChimneySpec<Ref>[];
+      } & MaterialFields<(typeof OPTIONAL_ROOF_MATERIALS)[number], Ref>
+    >
   | Readonly<{
       op: 'repeat';
       axis: RepeatAxis;

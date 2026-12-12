@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { compileStructureUnits, parseStructureSource } from '../../src/index';
 import { compileDirectoryWorkspace } from '../support/camera';
 
 const prop = (specifier: string) => `ashfox 1
@@ -161,3 +162,24 @@ for (const mode of ['direct', 'embedded'] as const) {
     );
   }
 }
+
+// A design-supplied palette key must preserve the custom asset behind its fallback state.
+const model = both.products.find((product) => product.kind === 'model');
+assert.ok(model);
+const rules = 'ashfox 1 module rules { export design Tree { material: string = "post"; } }';
+const compilePost = (source: string) =>
+  compileStructureUnits(
+    'house.ashfox',
+    new Map([
+      ['house.ashfox', parseStructureSource(source, 'house.ashfox')],
+      ['./rules', parseStructureSource(rules, './rules')],
+    ]),
+    { 'house.ashfox#prop': model.model },
+    (_owner, spec) => spec,
+  ).grid;
+const referencedHouse = house
+  .replace('structure house {', 'structure house { import "./rules" as rules;')
+  .replace('block = post', 'block = rules.Tree.material');
+const directGrid = compilePost(house);
+assert.equal(directGrid.customPlacements.length, 1);
+assert.deepEqual(compilePost(referencedHouse), directGrid);

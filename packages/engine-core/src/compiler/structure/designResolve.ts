@@ -12,7 +12,11 @@ import type {
   StructureSourceOp,
   StructureSourceUnit,
 } from '../../project/structure/contract';
-import { ROOM_MATERIALS, OPENING_MATERIALS } from '../../project/structure/contract';
+import {
+  ROOM_MATERIALS,
+  OPENING_MATERIALS,
+  OPTIONAL_ROOF_MATERIALS,
+} from '../../project/structure/contract';
 import { failAst } from '../../project/structure/grammar';
 import {
   formatBlockState,
@@ -125,7 +129,14 @@ const createScope = (
 const resolveMaterial = (scope: Scope, key: string, entry: string | StructureDesignRef): string => {
   if (typeof entry === 'string') return entry;
   const value = scope.lookup(entry);
-  if (typeof value !== 'string' || minecraftStateError(value) !== null) {
+  if (typeof value !== 'string')
+    return failAst(scope.file, entry.span, `material for ${key}`, String(value));
+  return value;
+};
+
+const resolvePaletteState = (scope: Scope, key: string, entry: StructureDesignRef): string => {
+  const value = resolveMaterial(scope, key, entry);
+  if (minecraftStateError(value) !== null) {
     return failAst(scope.file, entry.span, `minecraft block state for ${key}`, String(value));
   }
   return formatBlockState(parseBlockState(value));
@@ -155,9 +166,33 @@ const resolvePalette = (
       out[key] = entry;
       continue;
     }
-    out[key] = { kind: 'block', state: resolveMaterial(scope, `palette "${key}"`, entry) };
+    out[key] = { kind: 'block', state: resolvePaletteState(scope, `palette "${key}"`, entry) };
   }
   return out;
+};
+
+const resolveRoofStyle = (
+  scope: Scope,
+  ref: Extract<StructureSourceOp, { op: 'roof' }>['style'],
+) => {
+  if (typeof ref === 'string') return ref;
+  const expected = 'Invalid resolved roof style';
+  const raw = scope.lookup(ref, expected);
+  return assertClosedChoice(String(raw), ROOF_STYLES, scope.file, ref.span, expected, failAst);
+};
+
+const resolveRoof = (scope: Scope, op: Extract<StructureSourceOp, { op: 'roof' }>): StructureOp => {
+  const { dormers, chimneys, ...roof } = op;
+  return {
+    ...resolveMaterials(scope, roof, OPTIONAL_ROOF_MATERIALS),
+    style: resolveRoofStyle(scope, op.style),
+    stair: resolveMaterial(scope, 'stair', op.stair),
+    ridge: resolveMaterial(scope, 'ridge', op.ridge),
+    ...(dormers && { dormers: dormers.map((d) => resolveMaterials(scope, d, ['windowBlock'])) }),
+    ...(chimneys && {
+      chimneys: chimneys.map((c) => ({ ...c, block: resolveMaterial(scope, 'block', c.block) })),
+    }),
+  };
 };
 
 const resolveOps = (ops: readonly StructureSourceOp[], scope: Scope): readonly StructureOp[] =>
@@ -173,20 +208,7 @@ const resolveOps = (ops: readonly StructureSourceOp[], scope: Scope): readonly S
       return { ...op, openings };
     }
     if ('block' in op) return { ...op, block: resolveMaterial(scope, 'block', op.block) };
-    if (op.op !== 'roof') return op;
-    const ref = op.style;
-    if (typeof ref === 'string') return { ...op, style: ref };
-    const expected = 'Invalid resolved roof style';
-    const raw = scope.lookup(ref, expected);
-    const style = assertClosedChoice(
-      String(raw),
-      ROOF_STYLES,
-      scope.file,
-      ref.span,
-      expected,
-      failAst,
-    );
-    return { ...op, style };
+    return op.op === 'roof' ? resolveRoof(scope, op) : op;
   });
 
 const resolveUnit = (unit: StructureSourceUnit, scope: Scope): ResolvedStructureUnit => {
