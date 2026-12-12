@@ -88,6 +88,7 @@
       "packages/engine-core/tests/export/crowdsnap.test.ts": 72,
       "packages/engine-core/tests/export/cubecoverscale.test.ts": 4641,
       "packages/engine-core/tests/export/cubeocclusion.test.ts": 22,
+      "packages/engine-core/tests/export/datasnapshot.test.ts": 30,
       "packages/engine-core/tests/export/drawcallopt.test.ts": 26425,
       "packages/engine-core/tests/export/faceuvparity.test.ts": 56,
       "packages/engine-core/tests/export/gamewire.test.ts": 746,
