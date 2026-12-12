@@ -72,17 +72,20 @@ const parallelValley = (): WorldProduct => {
   ).world;
 };
 
+const villagePlans = VILLAGE_PLANS.map(([plan, center]) =>
+  inline('village_probe', plan, villagePlanSource(plan, center), VILLAGE_SIZES),
+);
+const midpoint = Math.ceil(villagePlans.length / 2);
+
 const groups = {
   openworld: [showcase('aethelgard_openworld')],
-  metro: [
-    inline('eldermere', 'eldermere', PLAYABLE_WORLD),
-    showcase('metro_crossing'),
-    showcase('cbd_towers'),
-  ],
+  metro: [showcase('metro_crossing')],
+  towers: [showcase('cbd_towers')],
   city: [showcase('cbd_boulevard')],
   basin: [showcase('frostspire_basin'), inline('frostspire_basin', 'frostspire', FROSTSPIRE_WORLD)],
-  thornhold: [
-    showcase('thornhold_basin'),
+  thornhold: [showcase('thornhold_basin')],
+  inline: [
+    inline('eldermere', 'eldermere', PLAYABLE_WORLD),
     inline('sub_corridor', 'sub_corridor', THROUGH_WORLD),
     fixture('parallel_vale', parallelValley),
   ],
@@ -97,12 +100,9 @@ const groups = {
       ALIAS_ROLES,
     ),
   ],
-  plans: [
-    ...VILLAGE_PLANS.map(([plan, center]) =>
-      inline('village_probe', plan, villagePlanSource(plan, center), VILLAGE_SIZES),
-    ),
-    fixture('walled_city', compileWalledCity),
-  ],
+  plans: villagePlans.slice(0, midpoint),
+  layouts: villagePlans.slice(midpoint),
+  walled: [fixture('walled_city', compileWalledCity)],
 } satisfies Readonly<Record<string, readonly TerrainFixture[]>>;
 
 type Group = keyof typeof groups;
