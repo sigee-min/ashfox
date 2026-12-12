@@ -9,6 +9,8 @@
     "#metro-night",
     "#metro-npc-closeup",
     "#model-sheet-encodes",
+    "#optics-avenue",
+    "#optics-metrics",
     "#tree",
     "#world-atmo-day",
     "#world-atmo-night",
@@ -719,6 +721,24 @@
   "nightly": {
     "#knight-flipbook": [
       "#horse-flipbook"
+    ],
+    "#optics-alpine": [
+      "#optics-metrics"
+    ],
+    "#optics-harbor": [
+      "#optics-metrics"
+    ],
+    "#optics-neon": [
+      "#optics-metrics"
+    ],
+    "#optics-plaza": [
+      "#optics-metrics"
+    ],
+    "#optics-shelter": [
+      "#optics-metrics"
+    ],
+    "#optics-tavern": [
+      "#optics-metrics"
     ],
     "#world-barn": [
       "#world-road"
