@@ -1,5 +1,5 @@
 import type { CompiledModel } from '../../model/compiled';
-import { resolveWorkspaceImport } from '../../project/directory/closure';
+import { joinPackagePath, resolveWorkspaceImport } from '../../project/directory/closure';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import type { AssetSourceParseResult } from '../../project/program/asset/contract';
 import { parseAssetSource } from '../../project/program/asset/parse';
@@ -8,29 +8,13 @@ import {
   SourceFailureError,
   workspaceFailures,
 } from '../../project/source/failure';
-import { buildStandaloneWorkspace } from '../../project/directory/slice';
-import {
-  isVirtualLibrarySpecifier,
-  resolveImportPath,
-  virtualLibraryLogicalPath,
-} from '../../project/stdlib/resolve';
-import {
-  ASHFOX_LOCK_FORMAT,
-  ASHFOX_LOCK_VERSION,
-  ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
-  DEFAULT_WORKSPACE_LIMITS,
-} from '../../project/workspace';
-import { sealWorkspaceCandidate } from '../../project/workspace/seal';
+import { sealModelWorkspace } from './modelWorkspace';
 import { compileAssetWorkspaceEntry } from '../program/asset/compile';
 import type { CachedCustomModel } from './cache';
 
 /** Resolves either a virtual `"std/..."` import or a relative structure `.ashfox` path. */
 export const resolveStructureImportPath = (owner: string, target: string): string => {
-  if (isVirtualLibrarySpecifier(target)) return virtualLibraryLogicalPath(target);
-  if (!target.startsWith('./') && !target.startsWith('../')) {
-    throw new Error(`Structure imports must be relative .ashfox paths: ${target}`);
-  }
-  const resolved = resolveImportPath(owner, target);
+  const resolved = resolveWorkspaceImport([], owner, target, false);
   if (!resolved) throw new Error(`Invalid structure import: ${target}`);
   return resolved;
 };
@@ -93,33 +77,54 @@ const collectModelClosure = (
   entryPath: string,
   filesByPath: ReadonlyMap<string, DirectoryFile>,
   collected: Map<string, DirectoryFile>,
-  visiting: Set<string>,
+  packages: DirectoryWorkspace['packages'],
   assetUnits?: Map<string, AssetSourceParseResult>,
 ): void => {
-  if (visiting.has(entryPath) || collected.has(entryPath)) return;
+  if (collected.has(entryPath)) return;
   const file = filesByPath.get(entryPath);
   if (!file) throw new Error(`Missing custom model source: ${entryPath}`);
-  visiting.add(entryPath);
   const parsed = parseAssetCached(entryPath, file.source, assetUnits);
   if (!parsed.unit || parsed.diagnostics.length > 0) {
     throw parseFailureError(entryPath, parsed.diagnostics);
   }
   collected.set(entryPath, file);
   for (const imp of parsed.unit.imports) {
-    collectModelClosure(
-      resolveStructureImportPath(entryPath, imp.path),
-      filesByPath,
-      collected,
-      visiting,
-      assetUnits,
-    );
+    const target = resolveModelImport(packages, entryPath, imp.path);
+    // Let the sealed graph report unresolved specifiers at their source tokens.
+    if (target) collectModelClosure(target, filesByPath, collected, packages, assetUnits);
   }
-  visiting.delete(entryPath);
+};
+
+// A structure-only model may be declared as a module. Select it as the root
+// of its own package without exposing it twice in the sealed manifest.
+const selectCustomEntry = (
+  packages: DirectoryWorkspace['packages'],
+  modelPath: string,
+  id: string,
+) => {
+  const owner = packages.find((pkg) => !pkg.root || modelPath.startsWith(pkg.root + '/'));
+  if (!owner) throw new Error(`Missing package for custom model: ${modelPath}`);
+  const { entries, modules } = owner.manifest;
+  const existing = entries.find((e) => joinPackagePath(owner.root, e.path) === modelPath);
+  if (existing) return { packages, packageName: owner.name, entryName: existing.name };
+  const module = modules.find((m) => joinPackagePath(owner.root, m.path) === modelPath);
+  if (!module) throw new Error(`Undeclared custom model: ${modelPath}`);
+  const manifest = {
+    ...owner.manifest,
+    entries: [{ name: id, path: module.path }],
+    modules: modules.filter((m) => m !== module),
+  };
+  return {
+    packages: packages.map((pkg) => (pkg === owner ? { ...owner, manifest } : pkg)),
+    packageName: owner.name,
+    entryName: id,
+  };
 };
 
 /** Compiles an imported custom `.ashfox` model and its closure for a structure entry. */
 export const compileImportedModel = (
   modelPath: string,
+  packages: DirectoryWorkspace['packages'],
   filesByPath: ReadonlyMap<string, DirectoryFile>,
   cache: Map<string, CachedCustomModel>,
   touched: Set<string>,
@@ -131,7 +136,7 @@ export const compileImportedModel = (
     return cached.model;
   }
   const closure = new Map<string, DirectoryFile>();
-  collectModelClosure(modelPath, filesByPath, closure, new Set(), assetUnits);
+  collectModelClosure(modelPath, filesByPath, closure, packages, assetUnits);
   const closurePaths = Object.freeze([...closure.keys()]);
   for (const p of closurePaths) touched.add(p);
   const entryUnit = parseAssetCached(
@@ -139,28 +144,12 @@ export const compileImportedModel = (
     filesByPath.get(modelPath)!.source,
     assetUnits,
   ).unit!;
-  const files = [...closure.values()];
-  const manifest = buildStandaloneWorkspace({
-    packageName: 'custom',
-    entries: [{ name: entryUnit.id, path: modelPath }],
-    filePaths: files.map((f) => f.path),
-    moduleSubpathPrefix: './mod',
-  }).manifest;
-  const base = {
-    files: [],
-    manifest,
-    lock: {
-      format: ASHFOX_LOCK_FORMAT,
-      version: ASHFOX_LOCK_VERSION,
-      compilerFingerprint: ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
-      packages: [],
-    },
-  };
-  const sealed = sealWorkspaceCandidate(base, files, manifest, DEFAULT_WORKSPACE_LIMITS);
+  const selected = selectCustomEntry(packages, modelPath, entryUnit.id);
+  const sealed = sealModelWorkspace(selected.packages, [...closure.values()], new Set([modelPath]));
   if (!sealed.ok) throw new SourceFailureError(workspaceFailures(sealed.diagnostics, modelPath));
   const compiled = compileAssetWorkspaceEntry(sealed.value, {
-    packageName: 'custom',
-    entryName: entryUnit.id,
+    packageName: selected.packageName,
+    entryName: selected.entryName,
   });
   if (!compiled.ok)
     throw new SourceFailureError(workspaceFailures(compiled.diagnostics, modelPath));

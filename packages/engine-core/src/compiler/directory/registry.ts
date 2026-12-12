@@ -243,6 +243,7 @@ const compileStructureDomain = (
     ctx.filesByPath,
     entry.path,
     ctx.evaluateStructureAudit,
+    ctx.packages,
     ctx.cache,
   );
   const cameraResolver = ctx.cameraFor(ctx.filesByPath.get(CAMERA_PATH)?.source);

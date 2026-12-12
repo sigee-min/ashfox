@@ -51,5 +51,6 @@ export const compileShowcaseStructure = (relPath: string) => {
     sources,
     `assets/structures/${relPath}`,
     evaluateStructureQuality,
+    showcasePackages(),
   );
 };
