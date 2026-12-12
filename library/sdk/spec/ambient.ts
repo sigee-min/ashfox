@@ -108,3 +108,18 @@ export const WORLD_AMBIENT_TUNING: AmbientTuningSpec = Object.freeze({
   distanceFadeEndM: 96,
   maxEmittersPerChunk: 32,
 });
+
+/** Tier-invariant scattering controls for the reduced-resolution volume. */
+export interface VolumetricSpec {
+  readonly anisotropy: number;
+  readonly extinctionScale: number;
+  readonly jitterSequenceLength: number;
+  readonly haloRadiusMaxM: number;
+}
+
+export const VOLUMETRIC: VolumetricSpec = Object.freeze({
+  anisotropy: 0.55,
+  extinctionScale: 0.85,
+  jitterSequenceLength: 16,
+  haloRadiusMaxM: 5,
+});

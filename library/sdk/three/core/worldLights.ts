@@ -523,6 +523,19 @@ export function createWorldLighting(
   let initial = true;
   const controller = {
     addInteriorLights: index.addInteriorLights,
+    forEachHaloLight(visitor: (light: THREE.PointLight) => void): void {
+      for (const { source, light } of slots) {
+        if (!source || !light.visible) continue;
+        const fixture = source.data.fixture;
+        if (
+          fixture === 'street_lamp' ||
+          fixture === 'door_lantern' ||
+          fixture === 'hearth' ||
+          fixture === 'interior'
+        )
+          visitor(light);
+      }
+    },
     attachPointShadows: pointShadows.attach,
     renderPointShadows: pointShadows.renderShadows,
     setStage(next: string) {

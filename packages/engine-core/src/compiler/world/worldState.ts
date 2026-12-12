@@ -1,10 +1,8 @@
 import { round2 } from '@ashfox/internal-contracts';
 import type { WorldAmbienceWire } from '../../../../../library/sdk/spec/ambience';
 import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
-import { structureFrameOffset } from '../structure/meta/frame';
 import { computeStructureLighting } from '../structure/mesh/lighting';
 import { describeBlockState } from '../structure/tiles/blocks';
-import type { Vec3 } from '../../model/identity';
 import type { ResolvedWorldAmbience } from './ambienceDesign';
 import type { ResolvedWorldAmbient } from './ambientDesign';
 import { climateAt } from './biome';
@@ -28,7 +26,7 @@ import {
   buildUrbanNightLight,
   resolveUrbanNightLightProfile,
 } from './fixtureLights';
-import { placementWorldDirection, placementWorldPoint } from './footprint';
+import { placementWorldPoint } from './footprint';
 import { lightEnclosure, placedBox, roomFrameBox, type StructureGrid } from './lightEnclosure';
 import { collectCaveSubterraneanLights } from './subExtras';
 import { compileWorldLife } from './village/life';
@@ -112,36 +110,16 @@ const collectDeclaredNightLights = (
   return lights;
 };
 
-const INWARD: Readonly<Record<string, Vec3>> = {
-  north: [0, 0, 1],
-  south: [0, 0, -1],
-  east: [-1, 0, 0],
-  west: [1, 0, 0],
-};
-
-const appendSunShafts = (
-  shafts: WorldSunShaft[],
+// Dust uses the bounds of rooms with lit openings. No draw geometry is serialized.
+const appendSunlitRooms = (
+  bounds: WorldSunShaft[],
   placement: WorldCompiledPlacement,
   grid: StructureGrid,
 ): void => {
-  const [dx, dy, dz] = structureFrameOffset(grid);
-  const point = ([x, y, z]: Vec3) => placementWorldPoint(placement, [x + dx, y + dy, z + dz]);
   for (const room of grid.interiors ?? []) {
-    const walls = new Map(room.input.openings.map((opening) => [opening.id, opening.wall]));
-    const { min, max: roomMax } = placedBox(placement, roomFrameBox(grid, room));
-    const roomMin: Vec3 = [min[0], min[1] + 1, min[2]];
-    for (const shaft of room.sun_shafts) {
-      const wall = walls.get(shaft.opening_id);
-      if (!wall) continue;
-      const [a, b, c, d] = shaft.corners;
-      shafts.push({
-        corners: [point(a), point(b), point(c), point(d)],
-        inward: placementWorldDirection(placement, INWARD[wall]!),
-        roomMin,
-        roomMax,
-        alpha: shaft.alpha_top,
-      });
-    }
+    if (room.sun_shafts.length === 0) continue;
+    const { min, max } = placedBox(placement, roomFrameBox(grid, room));
+    bounds.push({ roomMin: [min[0], min[1] + 1, min[2]], roomMax: max });
   }
 };
 
@@ -206,21 +184,21 @@ const createBuildingIndex = (
 const collectStructureLighting = (
   settlements: readonly WorldCompiledSettlement[],
   buildingsBySettlement: ReturnType<typeof createBuildingIndex>,
-): Pick<WorldLivingState, 'interiorLights' | 'sunShafts'> => {
+): {
+  readonly interiorLights: readonly WorldNightLight[];
+  readonly sunlitRooms: readonly WorldSunShaft[];
+} => {
   const interiorLights: WorldNightLight[] = [];
-  const sunShafts: WorldSunShaft[] = [];
+  const sunlitRooms: WorldSunShaft[] = [];
   for (const settlement of settlements) {
     const modernUrban = settlement.regime === 'modern_urban';
     for (const building of buildingsBySettlement.get(settlement.name) ?? []) {
       const prefix = `${settlement.name}/${building.placement.alias}`;
       placeStructureLights(prefix, building, interiorLights, modernUrban);
-      appendSunShafts(sunShafts, building.placement, building.grid);
+      appendSunlitRooms(sunlitRooms, building.placement, building.grid);
     }
   }
-  return {
-    ...(interiorLights.length ? { interiorLights } : {}),
-    ...(sunShafts.length ? { sunShafts } : {}),
-  };
+  return { interiorLights, sunlitRooms };
 };
 
 const presentClimates = (climates: Uint8Array): ReadonlySet<string> => {
@@ -259,14 +237,17 @@ export const compileLivingWorldState = (
   const weatherPresets = Object.values(WORLD_WEATHER_PRESETS).filter((w) =>
     w.climates.some((c) => present.has(c)),
   );
-  const structureLighting = collectStructureLighting(settlements, buildingsBySettlement);
+  const { interiorLights, sunlitRooms } = collectStructureLighting(
+    settlements,
+    buildingsBySettlement,
+  );
   const life = compileWorldLife(
     walk,
     buildingsBySettlement,
     ambient,
     pois,
     scatters,
-    structureLighting.sunShafts,
+    sunlitRooms,
     weatherPresets,
   );
   const ambience = collectWorldAmbience({
@@ -291,7 +272,7 @@ export const compileLivingWorldState = (
     timeStages: deriveTimeStages(look, isModernUrban),
     weatherPresets,
     nightLights: collectDeclaredNightLights(settlements, pois, landmarks),
-    ...structureLighting,
+    ...(interiorLights.length ? { interiorLights } : {}),
     ...(subterraneanLights.length > 0 ? { subterraneanLights } : {}),
     ...(isModernUrban ? { atmosphereProfile: 'modern_urban' as const, maxPointLights: 24 } : {}),
     ...(life ? { life } : {}),

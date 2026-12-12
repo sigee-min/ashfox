@@ -62,12 +62,10 @@ export interface WorldNightLight {
   readonly enclosure?: WorldLightEnclosure;
 }
 
+/** Bounds for the compiler’s sun-dust emitter collection. */
 export interface WorldSunShaft {
-  readonly corners: readonly [Vec3, Vec3, Vec3, Vec3];
-  readonly inward: Vec3;
   readonly roomMin: Vec3;
   readonly roomMax: Vec3;
-  readonly alpha: number;
 }
 
 export interface WorldLivingState {
@@ -76,7 +74,6 @@ export interface WorldLivingState {
   readonly timeStages: readonly WorldTimeStageSpec[];
   readonly weatherPresets: readonly WorldWeatherPresetSpec[];
   readonly interiorLights?: readonly WorldNightLight[];
-  readonly sunShafts?: readonly WorldSunShaft[];
   readonly nightLights: readonly WorldNightLight[];
   readonly subterraneanLights?: readonly WorldNightLight[];
   /** Atmospheric perspective profile; omitted for rural/medieval worlds. */

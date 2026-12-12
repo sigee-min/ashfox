@@ -27,6 +27,7 @@ import worldDofDepthGlsl from './shaders/worldDofDepth.glsl';
 import worldDofLensGlsl from './shaders/worldDofLens.glsl';
 import worldDofBlendGlsl from './shaders/worldDofBlend.glsl';
 import worldBloomFragGlsl from './shaders/worldBloom.frag.glsl';
+import worldVolumeGlsl from './shaders/worldVolume.glsl';
 import worldGradeVertGlsl from './shaders/worldGrade.vert.glsl';
 import worldParticlesFragGlsl from './shaders/worldParticles.frag.glsl';
 import worldParticlesVertGlsl from './shaders/worldParticles.vert.glsl';
@@ -220,6 +221,7 @@ export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
     worldDofLensGlsl +
     worldDofBlendGlsl +
     '#endif\n',
+  worldVolumeFrag: worldVolumeGlsl,
   worldSkyVert: worldSkyVertGlsl,
   worldSkyFrag: worldSkyFragGlsl,
   worldWaterVert: worldWaterVertGlsl,

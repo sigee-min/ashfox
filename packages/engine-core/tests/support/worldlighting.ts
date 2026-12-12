@@ -202,7 +202,7 @@ const testCompiledLights = (product: WorldProduct): void => {
       `${id} sits inside the room or shell a viewer must stand in for its reserved slot`,
     );
   }
-  assert.ok(product.worldState.sunShafts?.length);
+  assert.ok(!('sunShafts' in product.worldState), 'shaft geometry stays out of the world manifest');
   assert.ok(product.worldState.nightLights.every((light) => light.sourceKind !== 'building'));
 };
 

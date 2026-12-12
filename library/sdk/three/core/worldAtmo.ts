@@ -15,8 +15,8 @@ import {
 import { WORLD_LIGHT_BAKE_ATTRIBUTE, type WorldAtmosphereWire } from '../../spec/worldManifest';
 import { threeAdapter, type ThreeCsm } from './adapter';
 import { getWorldLighting } from './worldLights';
+import type { WorldVolumeLighting } from './worldVolume';
 import { refreshWorldTransform, WorldFrameClock } from './worldFrame';
-import { createWorldSunShafts } from './worldSunShafts';
 import {
   DEFAULT_ALPENGLOW,
   DEFAULT_CLOUD_ALTITUDE,
@@ -71,6 +71,7 @@ const CSM_FAR_MOVE_THRESHOLD_SQ = CSM_FAR_MOVE_THRESHOLD_M * CSM_FAR_MOVE_THRESH
 interface ActivePostLook {
   readonly atmosphere: WorldAtmosphereWire | undefined;
   readonly camera: ResolvedCamera | undefined;
+  readonly volume: WorldVolumeLighting;
   readonly focusSubject: THREE.Vector3 | undefined;
 }
 
@@ -1006,7 +1007,7 @@ export function createAshfoxWorldAtmosphere(
   let savedFog: THREE.Scene['fog'] = null;
   let savedExposure: number | null = null;
   const focusSubject = new THREE.Vector3();
-  const postLook = {
+  const postLook: ActivePostLook = {
     get atmosphere() {
       return readWorldAtmoMeta(worldRoot)?.atmosphere;
     },
@@ -1019,9 +1020,29 @@ export function createAshfoxWorldAtmosphere(
         ? worldRoot.localToWorld(focusSubject.fromArray(target))
         : undefined;
     },
+    volume: {
+      sunColor,
+      lightDir,
+      get sunPower() {
+        return sunIntensity * stageDaylight;
+      },
+      get csm() {
+        return csm;
+      },
+      get fogDensity() {
+        return aerial.uAerialFogDensity.value;
+      },
+      get heightFalloff() {
+        return aerial.uAerialHeightFalloff.value;
+      },
+      get referenceHeight() {
+        return aerial.uAerialRefY.value;
+      },
+      forEachLight(visitor) {
+        if (worldRoot) getWorldLighting(worldRoot)?.forEachHaloLight(visitor);
+      },
+    },
   };
-  let sunShafts: ReturnType<typeof createWorldSunShafts> | undefined;
-  let shaftWeather = 1;
   let worldRoot: THREE.Object3D | null = null;
   let worldSize = 0;
   const skyTime = skyMat.uniforms.uTime! as WorldFrameClock;
@@ -1350,12 +1371,7 @@ export function createAshfoxWorldAtmosphere(
     attach(root, camera) {
       worldRoot = root;
       getWorldLighting(root)?.attachPointShadows(scene);
-      shaftWeather = 1;
       const meta = readWorldAtmoMeta(root);
-      sunShafts?.dispose();
-      sunShafts = meta?.worldState?.sunShafts?.length
-        ? createWorldSunShafts(root, meta.worldState.sunShafts)
-        : undefined;
       worldSize = typeof meta?.size === 'number' && meta.size > 0 ? meta.size : 0;
       fog = null;
       lastBakedKey = null;
@@ -1377,8 +1393,6 @@ export function createAshfoxWorldAtmosphere(
       applyEnabled();
       attached = false;
       disposeAllOwnedVariants(variantStore);
-      sunShafts?.dispose();
-      sunShafts = undefined;
       worldRoot = null;
       fog = null;
       envRT?.dispose();
@@ -1403,7 +1417,6 @@ export function createAshfoxWorldAtmosphere(
         syncWetnessUniforms(wetnessUniforms, wetness);
       }
       if (worldRoot) getWorldLighting(worldRoot)?.update(camera, delta);
-      sunShafts?.update(camera, sunDir, sunColor, shaftWeather);
       if (!camera) return;
       if (!sky.position.equals(camera.position)) sky.position.copy(camera.position);
       ensureCsm(camera);
@@ -1422,7 +1435,6 @@ export function createAshfoxWorldAtmosphere(
     setStage(plain, opts) {
       if (!attached || !plain) return;
       const weather = opts?.weatherMultiplier ?? 1;
-      shaftWeather = 1 / (weather * weather);
       applyStage(plain, weather);
       if (worldRoot && plain.stage) getWorldLighting(worldRoot)?.setStage(plain.stage);
       syncVariantEmissive(variantStore);
@@ -1434,7 +1446,6 @@ export function createAshfoxWorldAtmosphere(
     resetStage() {
       if (!attached) return false;
       const meta = readWorldAtmoMeta(worldRoot);
-      shaftWeather = 1;
       const stage = resolveWorldAtmoStage(meta?.worldState, undefined, tuning, meta?.atmosphere);
       applyStage(stage, 1);
       if (worldRoot) getWorldLighting(worldRoot)?.setStage(stage.stage);

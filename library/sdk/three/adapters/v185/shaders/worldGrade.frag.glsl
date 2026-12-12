@@ -19,6 +19,42 @@ vec3 ashfoxLinearToSrgb(vec3 c) {
   return max(toe, shoulder);
 }
 
+#ifdef ASHFOX_POST_VOLUME
+uniform sampler2D tVolumeColor;
+uniform highp sampler2D tVolumeDepth;
+uniform highp mat4 uVolumeProjectionInverse;
+uniform bool uVolumeReversedDepth;
+
+highp float ashfoxVolumeViewZ(highp float depth) {
+  highp float clipZ = uVolumeReversedDepth ? depth : depth * 2.0 - 1.0;
+  highp vec4 h = uVolumeProjectionInverse * vec4(0.0, 0.0, clipZ, 1.0);
+  return min(-h.z / h.w, 65504.0);
+}
+
+vec3 ashfoxUpsampleVolume() {
+  float viewZ = ashfoxVolumeViewZ(texture2D(tVolumeDepth, vUv).r);
+  ivec2 size = textureSize(tVolumeColor, 0);
+  highp vec2 highpSize = vec2(size);
+  highp vec2 samplePoint = vUv * highpSize - 0.5;
+  ivec2 base = ivec2(floor(samplePoint));
+  vec2 f = fract(samplePoint);
+  vec3 radiance = vec3(0.0);
+  float weights = 0.0;
+  float tolerance = max(0.08, viewZ * 0.06);
+  for (int y = 0; y < 2; y++) {
+    for (int x = 0; x < 2; x++) {
+      ivec2 pixel = clamp(base + ivec2(x, y), ivec2(0), size - 1);
+      vec4 tap = texelFetch(tVolumeColor, pixel, 0);
+      float spatial = (x == 0 ? 1.0 - f.x : f.x) * (y == 0 ? 1.0 - f.y : f.y);
+      float weight = spatial * max(0.0, 1.0 - abs(tap.a - viewZ) / tolerance);
+      radiance += tap.rgb * weight;
+      weights += weight;
+    }
+  }
+  return radiance / max(weights, 0.0625);
+}
+#endif
+
 void main() {
   vec4 src = texture2D(tDiffuse, vUv);
   vec4 effects = texture2D(tPostEffects, vUv);
@@ -30,6 +66,9 @@ void main() {
   float luma = dot(c, ASHFOX_POST_LUMA);
   // Keep channel ratios and trust the baked lighting for bright HDR surfaces.
   c *= 1.0 - (1.0 - effects.a) * max(0.65 - 0.5 * luma, 0.0);
+#endif
+#ifdef ASHFOX_POST_VOLUME
+  c += ashfoxUpsampleVolume();
 #endif
   c += effects.rgb * uBloomIntensity;
   highp float ev = uExposureBias;

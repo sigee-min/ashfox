@@ -169,28 +169,12 @@ export interface AshfoxWorldNightLight {
   readonly enclosure?: AshfoxWorldLightEnclosure;
 }
 
-type WorldLightingVector = readonly [number, number, number];
-
-export interface AshfoxWorldSunShaft {
-  readonly corners: readonly [
-    WorldLightingVector,
-    WorldLightingVector,
-    WorldLightingVector,
-    WorldLightingVector,
-  ];
-  readonly inward: WorldLightingVector;
-  readonly roomMin: WorldLightingVector;
-  readonly roomMax: WorldLightingVector;
-  readonly alpha: number;
-}
-
 export interface AshfoxWorldStateMeta {
   readonly life?: AshfoxWorldLifeMeta;
   readonly defaultStage: string;
   readonly timeStages: readonly AshfoxWorldTimeStage[];
   readonly weatherPresets: readonly AshfoxWorldWeatherPreset[];
   readonly interiorLights?: readonly AshfoxWorldNightLight[];
-  readonly sunShafts?: readonly AshfoxWorldSunShaft[];
   readonly nightLights: readonly AshfoxWorldNightLight[];
   readonly subterraneanLights?: readonly AshfoxWorldNightLight[];
   readonly atmosphereProfile?: 'modern_urban';

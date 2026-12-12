@@ -5,10 +5,17 @@ import { POINT_SHADOW_FACE_COUNT, POINT_SHADOW_MAP_SIZE } from '../../spec/point
 import type { WaterTuningSpec } from '../../spec/water';
 import { threeAdapter } from './adapter';
 import { getActiveWorldPostLook } from './worldAtmo';
-import { createPostMaterial, postTarget, setPostDefine, type DrawWorldPost } from './worldPostDraw';
+import {
+  createPostMaterial,
+  postTarget,
+  POST_HDR_BYTES_PER_PIXEL,
+  setPostDefine,
+  type DrawWorldPost,
+} from './worldPostDraw';
 import { DOF_FIXED_BYTES, dofBytesPerPixel, WorldCameraDof } from './worldCameraDof';
 import { EXPOSURE_FIXED_BYTES, exposureBytesPerPixel, WorldCameraMeter } from './worldCameraMeter';
 import { WORLD_GRADE_LUT_DEFINES, WorldGradeLut } from './worldGradeLut';
+import { WorldVolumetrics, volumetricBytesPerPixel } from './worldVolume';
 
 function dofEnabled(
   tier: LookQualitySpec,
@@ -24,7 +31,8 @@ function postBytesPerPixel(tier: LookQualitySpec, intent: ResolvedCamera | undef
   const bloomArea = (1 - 4 ** -tier.bloomMips) / 12;
   return (
     sceneAndRefraction +
-    8 * (tier.gtaoScale ** 2 + bloomArea) +
+    POST_HDR_BYTES_PER_PIXEL * (tier.gtaoScale ** 2 + bloomArea) +
+    volumetricBytesPerPixel(tier) +
     (dofEnabled(tier, intent) ? dofBytesPerPixel(tier.dofScale) : 0) +
     (intent?.exposure.mode === 'auto' ? exposureBytesPerPixel(tier.exposureMeterScale) : 0)
   );
@@ -70,6 +78,7 @@ export class WorldPostEffects {
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly triangle: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly ao: THREE.ShaderMaterial | null;
+  private readonly volumetric: WorldVolumetrics | null;
   private readonly prefilter: THREE.ShaderMaterial;
   private readonly down: THREE.ShaderMaterial;
   private readonly up: THREE.ShaderMaterial;
@@ -79,7 +88,7 @@ export class WorldPostEffects {
   private cameraIntent: ResolvedCamera | undefined;
   private meter: WorldCameraMeter | null = null;
   private dof: WorldCameraDof | null = null;
-  private readonly drawCamera: DrawWorldPost = (material, target) => this.draw(material, target);
+  private readonly drawPost: DrawWorldPost = (material, target) => this.draw(material, target);
   private aoTarget: THREE.WebGLRenderTarget | null = null;
   private readonly mips: THREE.WebGLRenderTarget[] = [];
 
@@ -89,6 +98,7 @@ export class WorldPostEffects {
     water: WaterTuningSpec,
   ) {
     const shaders = threeAdapter().shaders;
+    this.volumetric = tier.volumetricScale ? new WorldVolumetrics(tier) : null;
     this.prefilter = createPostMaterial(
       'AshfoxBloomPrefilter',
       shaders.worldDofComposite + shaders.worldBloomFrag,
@@ -113,10 +123,29 @@ export class WorldPostEffects {
     this.up.blendDst = THREE.OneFactor;
     this.down.precision = this.up.precision = 'mediump';
     this.ao = tier.gtaoScale ? this.createAo(shaders.worldGtaoFrag) : null;
-    this.grade = createPostMaterial(
+    this.grade = this.createGrade(water);
+    this.grade.precision = 'mediump';
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3),
+    );
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
+    this.triangle = new THREE.Mesh(geometry, this.grade);
+    this.triangle.frustumCulled = false;
+    this.scene.add(this.triangle);
+  }
+
+  private createGrade(water: WaterTuningSpec): THREE.ShaderMaterial {
+    const shaders = threeAdapter().shaders;
+    return createPostMaterial(
       'AshfoxWorldGradeShader',
       shaders.gradeHeader(water) + shaders.worldDofComposite + shaders.worldGradeFrag,
       {
+        tVolumeColor: { value: null },
+        tVolumeDepth: { value: null },
+        uVolumeProjectionInverse: { value: null },
+        uVolumeReversedDepth: { value: false },
         tDiffuse: { value: null },
         tPostEffects: { value: null },
         uBloomIntensity: { value: 0 },
@@ -131,16 +160,6 @@ export class WorldPostEffects {
         ...(this.ao ? { ASHFOX_POST_GTAO: 1 } : {}),
       },
     );
-    this.grade.precision = 'mediump';
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute(
-      'position',
-      new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3),
-    );
-    geometry.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
-    this.triangle = new THREE.Mesh(geometry, this.grade);
-    this.triangle.frustumCulled = false;
-    this.scene.add(this.triangle);
   }
 
   private createAo(shader: string): THREE.ShaderMaterial {
@@ -197,7 +216,7 @@ export class WorldPostEffects {
     this.prefilter.uniforms.tBloomSource!.value = source.texture;
     this.draw(this.prefilter, first);
     this.grade.uniforms.tAdaptedExposure!.value =
-      this.meter?.render(this.drawCamera, first.texture, this.cameraIntent!.exposure, dt) ?? null;
+      this.meter?.render(this.drawPost, first.texture, this.cameraIntent!.exposure, dt) ?? null;
     for (let level = 1; level < this.mips.length; level++) {
       this.down.uniforms.tBloomSource!.value = this.mips[level - 1]!.texture;
       this.draw(this.down, this.mips[level]!);
@@ -266,7 +285,7 @@ export class WorldPostEffects {
     setPostDefine(this.prefilter, 'ASHFOX_BLOOM_METER', this.meter !== null);
     setPostDefine(this.grade, 'ASHFOX_POST_AUTO_EXPOSURE', this.meter !== null);
     // AO, SSR and volumetrics precede the lens. Bloom operates on its output.
-    if (useDof) this.dof!.render(this.drawCamera, source, camera, subject, dt);
+    if (useDof) this.dof!.render(this.drawPost, source, camera, subject, dt);
     this.drawBloom(source, threshold, dt);
   }
 
@@ -285,8 +304,20 @@ export class WorldPostEffects {
     const bloom = active?.atmosphere?.bloom;
     this.configureCamera(camera.id, intent, source.width, source.height);
     this.drawAo(source, camera);
+    const volume = this.volumetric?.render(
+      this.renderer,
+      source,
+      camera,
+      active?.volume,
+      this.drawPost,
+    );
+    setPostDefine(this.grade, 'ASHFOX_POST_VOLUME', Boolean(volume));
     this.drawCameraEffects(source, camera, bloom?.threshold ?? 0, subject, dt);
     const uniforms = this.grade.uniforms;
+    uniforms.tVolumeColor!.value = volume ?? null;
+    uniforms.tVolumeDepth!.value = source.depthTexture;
+    uniforms.uVolumeProjectionInverse!.value = camera.projectionMatrixInverse;
+    uniforms.uVolumeReversedDepth!.value = camera.reversedDepth;
     uniforms.tDiffuse!.value = source.texture;
     uniforms.tPostEffects!.value = (this.aoTarget ?? this.mips[0]!).texture;
     uniforms.uBloomIntensity!.value = (bloom?.intensity ?? 0) / this.mips.length;
@@ -310,6 +341,7 @@ export class WorldPostEffects {
     this.releaseTargets();
     this.triangle.geometry.dispose();
     this.ao?.dispose();
+    this.volumetric?.dispose();
     this.prefilter.dispose();
     this.down.dispose();
     this.up.dispose();

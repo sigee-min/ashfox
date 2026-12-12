@@ -139,6 +139,7 @@ export interface ThreeShaderBridge {
   readonly worldDofSetup: string;
   readonly worldDofGather: string;
   readonly worldDofComposite: string;
+  readonly worldVolumeFrag: string;
   readonly worldSkyVert: string;
   readonly worldSkyFrag: string;
   readonly worldWaterVert: string;

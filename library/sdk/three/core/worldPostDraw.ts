@@ -53,3 +53,5 @@ export function setPostDefine(material: THREE.ShaderMaterial, key: string, enabl
   else delete material.defines[key];
   material.needsUpdate = true;
 }
+
+export const POST_HDR_BYTES_PER_PIXEL = 8;

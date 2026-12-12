@@ -28,7 +28,7 @@ const keySpec = (source, specType, specFile, obj) => ({
 
 const loadSpecContract = () => {
   const { WORLD_AMBIENCE_TUNING } = loadTs('library/sdk/spec/ambience.ts');
-  const { WORLD_AMBIENT_TUNING } = loadTs('library/sdk/spec/ambient.ts');
+  const { VOLUMETRIC, WORLD_AMBIENT_TUNING } = loadTs('library/sdk/spec/ambient.ts');
   const { WORLD_ATMO_TUNING } = loadTs('library/sdk/spec/atmo.ts');
   const { WORLD_WATER_TUNING } = loadTs('library/sdk/spec/water.ts');
   const { WETNESS_TUNING, WETNESS_UNIFORMS } = loadTs('library/sdk/spec/wetness.ts');
@@ -50,6 +50,7 @@ const loadSpecContract = () => {
       'library/sdk/spec/ambient.ts',
       WORLD_AMBIENT_TUNING,
     ),
+    volumetric: keySpec('VOLUMETRIC', 'VolumetricSpec', 'library/sdk/spec/ambient.ts', VOLUMETRIC),
     atmo: keySpec(
       'WORLD_ATMO_TUNING',
       'AtmoTuningSpec',
