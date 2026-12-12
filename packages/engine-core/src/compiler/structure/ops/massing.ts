@@ -264,8 +264,11 @@ export const emitPorchStructure = (
         sx,
         ctx.roomFromY,
         sz,
-        withBlockProperties(res.state, { facing: OPPOSITE[ctx.wall], half: 'bottom' }),
-        null,
+        withBlockProperties(res.state, {
+          facing: OPPOSITE[ctx.wall],
+          half: 'bottom',
+        }),
+        res.assetAlias,
       );
     }
   }

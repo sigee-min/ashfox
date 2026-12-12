@@ -178,7 +178,13 @@ const emitShutterPair = (
   for (let y = y0; y <= y1; y += 1) {
     const [bx, bz] = frame.cellAt(su, 1);
     const res = ctx.resolve(shutter, ctx.ownerPath, [bx, y, bz]);
-    ctx.put(bx, y, bz, withBlockProperties(res.state, { facing: ctx.wall, open: 'true' }), null);
+    ctx.put(
+      bx,
+      y,
+      bz,
+      withBlockProperties(res.state, { facing: ctx.wall, open: 'true' }),
+      res.assetAlias,
+    );
   }
 };
 
