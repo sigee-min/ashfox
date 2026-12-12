@@ -1,12 +1,11 @@
+import { baseProbe, bareGrid, fixture, trimProbe } from '../support/trimprobe';
+import { emitEntryCanopies } from '../../src/compiler/structure/trim/trimCanopy';
+import { emitWindowAndDoorTrims } from '../../src/compiler/structure/trim/trimOpenings';
 import { exposedBaseRows } from '../../src/compiler/structure/interior/roomMask';
 import { CARDINALS } from '../../src/compiler/structure/gridQuery';
 import { emitFacadeAccents } from '../../src/compiler/structure/trim/trimAccents';
 import { emitTimberBayFraming } from '../../src/compiler/structure/trim/trimFraming';
-import { publishReadonly } from '../../src/readonlyBuffer';
 import { emitTrimBoxes } from '../../src/compiler/structure/trim/trim';
-import type { StructureGrid } from '../../src/compiler/structure/contract';
-import type { TrimCtx, V3 } from '../../src/compiler/structure/trim/context';
-import { headerSection } from '../../src/compiler/structure/trim/header';
 import assert from 'node:assert/strict';
 import {
   BatchStore,
@@ -386,57 +385,44 @@ structure spaced {
 };
 
 for (const arch of ALL_ARCHES) {
-  const slot = resolveTrimProfile(arch).slots.opening;
-  for (const headerDepth of [slot.headerDepth, 3.75]) {
-    const section = headerSection({ ...slot, headerDepth });
-    assert.equal(section.depth, headerDepth);
-    assert.ok(section.split > 0 && section.split < section.top);
-    assert.equal(
-      section.cap,
-      slot.headerStyle === 'beveled_frame'
-        ? Math.max(1.2, headerDepth - 0.6)
-        : headerDepth +
-            { timber_lintel: 0.7, cornice_hood: 1, keystone_arch: 0.5 }[slot.headerStyle],
-    );
+  const profile = resolveTrimProfile(arch);
+  const { slots } = profile;
+  for (const opening of [
+    slots.opening,
+    { ...slots.opening, headerDepth: 3.75, headerStyle: 'timber_lintel' as const },
+  ]) {
+    const grid = bareGrid([1, 3, 2], ['minecraft:stone']);
+    grid.voxels[5] = 1;
+    const { t, boxes } = trimProbe({
+      ...grid,
+      openings: [{ kind: 'door', room: 'entry', wall: 'north', from: [0, 0, 1], to: [0, 1, 1] }],
+    });
+    const ctx = { ...t, profile: { ...profile, slots: { ...slots, opening } } };
+    emitWindowAndDoorTrims(ctx);
+    const [lower, upper] = boxes.splice(0);
+    assert.ok(lower && upper, arch);
+    assert.deepEqual(lower.p, [0, 2, 1]);
+    assert.deepEqual(upper.p, lower.p);
+    assert.ok(lower.to[1] > 0 && upper.to[1] > lower.to[1]);
+    assert.equal(lower.from[2], -opening.headerDepth);
+    assert.equal(lower.to[1], upper.from[1]);
+    emitEntryCanopies(ctx);
+    const arms = boxes.filter((b) => b.from[0] === 0.5 && b.to[0] === 3);
+    for (const arm of arms) assert.deepEqual(arm.p, upper.p);
+    if (slots.canopy.style === 'none') assert.equal(arms.length, 0);
+    else if (slots.canopy.style === 'flat_cantilever') {
+      assert.equal(arms.length, 1);
+      assert.equal(arms[0]!.from[1], upper.to[1], arch);
+    } else {
+      assert.equal(arms.length, 2);
+      assert.equal(arms[0]!.to[2], upper.from[2], arch);
+      assert.equal(arms[1]!.to[2], lower.from[2], arch);
+      assert.equal(arms[0]!.from[1], upper.from[1]);
+      assert.equal(arms[1]!.to[1], lower.to[1]);
+    }
   }
 }
 
-const fixture = compileOne(
-  makeBuildingSource('probe', 'rustic', 'gable', 'minecraft:stone', 'minecraft:oak_log[axis=y]'),
-).grid;
-const trimProbe = (draft: Omit<StructureGrid, 'voxels'> & { voxels: Int32Array }) => {
-  const grid = { ...draft, voxels: publishReadonly(draft.voxels) };
-  const boxes: { p: V3; from: V3; to: V3; tile: string }[] = [];
-  const t: TrimCtx = {
-    ctx: {
-      grid,
-      descriptors: grid.states.map(describeBlockState),
-      parsedStates: grid.states.map(cacheBlockState),
-      maxY: grid.size[1],
-    },
-    profile: resolveTrimProfile('medieval'),
-    emitStrut: () => 0,
-    emitBox: (p, _, spec, tile) => {
-      boxes.push({ p, from: [...spec.from], to: [...spec.to], tile });
-      return 1;
-    },
-  };
-  return { t, boxes };
-};
-const bareGrid = (size: V3, states: string[]) => {
-  const length = size[0] * size[1] * size[2];
-  return {
-    ...fixture,
-    size,
-    states: ['minecraft:air', ...states],
-    voxels: new Int32Array(length),
-    customTags: new Array<string | null>(length).fill(null),
-    rooms: [],
-    interiors: [],
-    openings: [],
-    floors: [],
-  };
-};
 {
   const grid = bareGrid([7, 4, 1], ['minecraft:stone']);
   for (const x of [0, 3]) {
@@ -538,20 +524,6 @@ for (const n of [4, 8]) {
   assert.ok(reads <= n * 3);
 }
 
-const baseProbe = (n: number, offset = 0, hole = false, oct = false) => {
-  const grid = bareGrid([n + offset, 2, n], ['minecraft:stone']);
-  for (let z = 0; z < n; z++)
-    grid.voxels.fill(1, z * (n + offset) + offset, (z + 1) * (n + offset));
-  if (hole) grid.voxels[Math.floor((n * n) / 2)] = 0;
-  if (oct) for (const i of [0, n - 1, n * n - n, n * n - 1]) grid.voxels[i] = 0;
-  const room = {
-    ...fixture.rooms[0]!,
-    from: [offset, 0, 0] as const,
-    to: [offset + n - 1, 1, n - 1] as const,
-    shape: oct ? ('octagon' as const) : undefined,
-  };
-  return trimProbe({ ...grid, rooms: [room, { ...room }] });
-};
 for (const [n, hole, oct] of [
   [5, false, false],
   [10, false, false],
@@ -566,25 +538,49 @@ for (const [n, hole, oct] of [
   assert.equal(visits, n * 4 + (hole ? 4 : 0));
 }
 
-for (const offset of [0, 1]) {
-  const { t, boxes } = baseProbe(5, offset);
-  assert.equal(emitPlinthCourses(t), 12);
-  const d = t.profile.slots.plinth.depth;
+for (const [offset, hole, oct] of [
+  [0, false, false],
+  [1, false, false],
+  [0, true, false],
+  [0, false, true],
+] as const) {
+  const { t, boxes } = baseProbe(5, offset, hole, oct);
+  const count = emitPlinthCourses(t);
+  const { depth: d, height } = t.profile.slots.plinth;
   const spans = boxes
-    .filter((b) => b.from[1] === 0 && b.to[1] === t.profile.slots.plinth.height)
-    .map(({ p, from, to }) => [p[0] - offset, p[2], from[0], from[2], to[0], to[2]].join(','))
-    .sort();
-  assert.deepEqual(
-    spans,
-    [
-      [0, 0, 0, -d, 80, 0],
-      [0, 4, 0, 16, 80, 16 + d],
-      [0, 0, -d, -d, 0, 80 + d],
-      [4, 0, 16, -d, 16 + d, 80 + d],
-    ]
-      .map((a) => a.join(','))
-      .sort(),
-  );
+    .filter((b) => b.from[1] === 0 && b.to[1] === height)
+    .map(({ p, from, to }) => [p[0] - offset, p[2], from[0], from[2], to[0], to[2]]);
+  // Each span includes its anchor and local XZ bounds. Only east/west faces wrap.
+  const expected = oct
+    ? [
+        [1, 0, 0, -d, 48, 0],
+        [0, 1, 0, -d, 16, 0],
+        [4, 1, 0, -d, 16, 0],
+        [1, 4, 0, 16, 48, 16 + d],
+        [0, 3, 0, 16, 16, 16 + d],
+        [4, 3, 0, 16, 16, 16 + d],
+        [0, 1, -d, -d, 0, 48 + d],
+        [1, 0, -d, -d, 0, 16],
+        [1, 4, -d, 0, 0, 16 + d],
+        [4, 1, 16, -d, 16 + d, 48 + d],
+        [3, 0, 16, -d, 16 + d, 16],
+        [3, 4, 16, 0, 16 + d, 16 + d],
+      ]
+    : [
+        [0, 0, 0, -d, 80, 0],
+        [0, 4, 0, 16, 80, 16 + d],
+        [0, 0, -d, -d, 0, 80 + d],
+        [4, 0, 16, -d, 16 + d, 80 + d],
+      ];
+  if (hole)
+    expected.push(
+      [2, 3, 0, -d, 16, 0],
+      [2, 1, 0, 16, 16, 16 + d],
+      [3, 2, -d, 0, 0, 16],
+      [1, 2, 16, 0, 16 + d, 16],
+    );
+  assert.equal(count, expected.length * 3);
+  assert.deepEqual(spans.map(String).sort(), expected.map(String).sort());
 }
 
 const main = async (): Promise<void> => {

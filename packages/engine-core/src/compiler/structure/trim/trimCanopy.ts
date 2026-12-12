@@ -55,7 +55,7 @@ const emitBracketArm = (
   prof: TrimProfile,
 ): number => {
   const c = prof.slots.canopy;
-  const o = prof.slots.opening;
+  const { depth: dLo, cap: dHi, split: ySplit, top } = headerSection(prof.slots.opening);
   const backSkip = DIR_BIT[OPPOSITE[op.wall]];
   if (c.style === 'flat_cantilever') {
     const armD = Math.min(9, c.projection - 2);
@@ -64,13 +64,12 @@ const emitBracketArm = (
       armD,
       uA,
       uB,
-      4.6,
+      top,
       7.0,
       c.bracketTile,
       backSkip | DIR_BIT.up,
     ]);
   }
-  const { depth: dLo, cap: dHi, split: ySplit } = headerSection(o);
   const armD = Math.min(9.5, c.projection - 2);
   return (
     emitOutwardBox(t, pos, op.wall, [
