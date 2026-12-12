@@ -437,6 +437,7 @@
       "packages/engine-core/tests/program/worldmorph.test.ts": 7412,
       "packages/engine-core/tests/program/worldnav.test.ts": 608,
       "packages/engine-core/tests/program/worldnavbins.test.ts": 38,
+      "packages/engine-core/tests/program/worldpad.test.ts": 4000,
       "packages/engine-core/tests/program/worldparcels.test.ts": 35797,
       "packages/engine-core/tests/program/worldparticleperf.test.ts": 10000,
       "packages/engine-core/tests/program/worldparticles.test.ts": 700,
