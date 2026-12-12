@@ -51,7 +51,9 @@ const resolveLod1Texture = (
   if (!t) return undefined;
   if (!st.textures.some((existing) => existing.name === t.name)) return t;
   const sameHash = product.bakedMesh.textures[texId]?.source.contentHash === t.source.contentHash;
-  return sameHash ? t : { ...t, name: `${product.id}_lod1_${t.name}` };
+  if (sameHash) return t;
+  const prefix = `${product.id}_lod1_`;
+  return { ...t, id: prefix + t.id, name: prefix + t.name };
 };
 
 interface StructureLodState extends LodEmitState {

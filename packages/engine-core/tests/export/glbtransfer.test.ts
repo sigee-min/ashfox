@@ -162,6 +162,21 @@ const run = async () => {
   }
 
   await waitForMeshoptEncoder();
+  const bars = compileKeep('iron_bars');
+  for (const distinct of [false, true]) {
+    const cutout = distinct ? { ...bars, lodLevels: compileKeep('oak_door').lodLevels } : bars;
+    const bundle = await exportStructureGltfResolved(cutout, 'keep', testStructureSource('keep'));
+    const entries = bundle.lineage.textures;
+    assert.deepEqual(
+      entries.map((entry) => entry.id),
+      distinct ? ['keep_lod1_struct_atlas_cutout', 'struct_atlas_cutout'] : ['struct_atlas_cutout'],
+    );
+    if (distinct) {
+      assert.notEqual(entries[0]!.embeddedImageIndex, entries[1]!.embeddedImageIndex);
+      assert.notEqual(entries[0]!.embeddedSha256, entries[1]!.embeddedSha256);
+    }
+    assert.ok(verifyExportBundleLineage(bundle));
+  }
   const base = compileKeep('stone_bricks');
   const structure = { ...base, lodLevels: compileKeep('oak_planks').lodLevels };
   for (const includeLods of [true, false]) {
