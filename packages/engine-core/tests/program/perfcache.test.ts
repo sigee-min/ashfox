@@ -17,6 +17,7 @@ import { buildStructureTileTextures } from '../../src/compiler/structure/mesh/at
 import type { EvaluatedStructureResult } from '../../src/compiler/structure/contract';
 import { evaluateStructure } from '../../src/compiler/structure/eval';
 import { collectLayerSources } from '../../src/export/targets/gltf/structure/atlasSlice';
+import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { sha256ByteDigest } from '../../src/provenance/digest';
 import {
   ownedCopy,
@@ -336,7 +337,7 @@ const verifyShowcaseBitExact = async (): Promise<void> => {
 };
 
 const verifyEvalAndTileCacheIsolation = (): void => {
-  const { files } = loadShowcaseWorkspaceCached();
+  const { files } = loadSlicedShowcaseWorkspace({ structures: BIT_EXACT_SLICE_TARGETS.structures });
   const units = new Map<string, StructureSourceUnit>();
   for (const f of files) {
     if (f.path.startsWith('assets/structures/')) {
@@ -466,6 +467,7 @@ const main = async (): Promise<void> => {
   verifyCompleteCacheChecks();
   verifyAtlasSliceBoundary();
   withMode('test', verifyPackedAtlasCache);
+  await waitForMeshoptEncoder();
   await verifyShowcaseBitExact();
   verifyEvalAndTileCacheIsolation();
   runBenchmarks();
