@@ -8,6 +8,7 @@ export const WORLD_WEATHER_PRESETS = {
     fogMultiplier: 1,
     windSpeed: 2.5,
     precipIntensity: 0,
+    precipKind: 'none',
   },
   rain: {
     preset: 'rain',
@@ -15,6 +16,7 @@ export const WORLD_WEATHER_PRESETS = {
     fogMultiplier: 1.6,
     windSpeed: 7.5,
     precipIntensity: 0.72,
+    precipKind: 'rain',
   },
   snowstorm: {
     preset: 'snowstorm',
@@ -22,6 +24,7 @@ export const WORLD_WEATHER_PRESETS = {
     fogMultiplier: 2.1,
     windSpeed: 12,
     precipIntensity: 0.85,
+    precipKind: 'snow',
   },
   ashfall: {
     preset: 'ashfall',
@@ -29,6 +32,7 @@ export const WORLD_WEATHER_PRESETS = {
     fogMultiplier: 1.9,
     windSpeed: 5.5,
     precipIntensity: 0.6,
+    precipKind: 'none',
   },
 } as const satisfies {
   readonly [P in WorldWeatherPresetSpec['preset']]: WorldWeatherPresetSpec & { readonly preset: P };

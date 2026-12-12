@@ -230,6 +230,15 @@ const testStageFadeAndWeatherGating = (): void => {
       seed: 'weather_rain',
       stageMask: 15,
     },
+    {
+      preset: 'snow',
+      shape: 'box',
+      min: [-10, 0, -10],
+      max: [10, 20, 10],
+      rateScale: 1,
+      seed: 'weather_snow',
+      stageMask: 15,
+    },
   ];
   const root = new THREE.Group();
   const ctrl = createWorldParticlesController(root, emitters, {
@@ -244,6 +253,7 @@ const testStageFadeAndWeatherGating = (): void => {
     'ashfoxWorldParticles_cross_card_alpha',
   ) as THREE.Mesh;
   const rainMesh = ctrl.group.getObjectByName('ashfoxWorldParticles_shard_alpha') as THREE.Mesh;
+  assert.equal(ctrl.getStats().totalEmitters, 4, 'ambient controller keeps localized rain/snow');
   assert.equal((fireflyMesh.geometry as THREE.InstancedBufferGeometry).instanceCount, 0);
   assert.ok((leafMesh.geometry as THREE.InstancedBufferGeometry).instanceCount > 0);
   assert.equal((rainMesh.geometry as THREE.InstancedBufferGeometry).instanceCount, 0);

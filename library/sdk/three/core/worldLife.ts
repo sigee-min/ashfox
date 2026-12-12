@@ -14,7 +14,9 @@ import {
 import { LifeVehicles, type AshfoxWorldVehicleLoop } from './worldVehicles';
 import {
   createWorldParticlesController,
+  isRetiredWeatherEmitter,
   type AshfoxWorldParticlesController,
+  type WorldParticleBudget,
 } from './worldParticles';
 import type { WorldAmbientPresetMap } from '../../spec/ambient';
 import type { LookQualityTier } from '../../spec/look';
@@ -62,6 +64,8 @@ export interface AshfoxWorldLifeOptions {
   readonly viewRadius?: number;
   /** Quality tier controlling ambient particle count and cull distance. */
   readonly quality?: LookQualityTier;
+  /** Shared particle budget coordinating ambient emitters with camera-local weather VFX. */
+  readonly particleBudget?: WorldParticleBudget;
 }
 
 export interface AshfoxWorldLifeController {
@@ -323,10 +327,12 @@ export function createWorldLifeController(
     npcs = proxies ? createLifeNpcs(residents, unusedKit) : undefined;
     if (!npcs) unusedKit?.release();
     unusedKit = undefined;
-    if (life?.ambientEmitters.length) {
-      particles = createWorldParticlesController(group, life.ambientEmitters, {
+    const activeEmitters = (life?.ambientEmitters ?? []).filter((e) => !isRetiredWeatherEmitter(e));
+    if (activeEmitters.length) {
+      particles = createWorldParticlesController(group, activeEmitters, {
         ...(quality ? { quality } : {}),
-        ...(life.ambientPresets ? { presets: life.ambientPresets } : {}),
+        ...(options.particleBudget ? { particleBudget: options.particleBudget } : {}),
+        ...(life?.ambientPresets ? { presets: life.ambientPresets } : {}),
       });
     }
     if (life?.flocks.length) drifting.push(createLifeBirds(life.flocks, uniforms));

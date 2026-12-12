@@ -17,7 +17,6 @@ import type { StructureGrid } from '../../src/compiler/structure/contract';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { collectAmbientEmitters, type LitBuilding } from '../../src/compiler/world/village/ambient';
 import { pickWorldAmbientPresets } from '../../src/compiler/world/village/life';
-import { WORLD_WEATHER_PRESETS } from '../../src/compiler/world/weather';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import { parseWorldSource } from '../../src/project/world';
@@ -91,7 +90,11 @@ world ambient_only {
     bareManifest.worldState.life.ambientEmitters,
     bare.worldState.life?.ambientEmitters,
   );
-  assert.ok(bare.worldState.life?.ambientEmitters.some((e) => e.preset === 'rain'));
+  assert.equal(
+    bare.worldState.life?.ambientEmitters.some((e) => e.preset === 'rain'),
+    false,
+  );
+  assert.ok(bare.worldState.life?.ambientPresets?.rain);
   assert.ok(
     bare.worldState.life?.ambientEmitters.some(
       (e) => e.preset === 'firefly' || e.preset === 'leaf_fall',
@@ -104,9 +107,11 @@ world ambient_only {
   assert.deepEqual(life.residents, []);
   const emitters = life.ambientEmitters;
   assert.ok(emitters.some((e) => e.preset === 'firefly' || e.preset === 'leaf_fall'));
-  const rain = emitters.find((e) => e.preset === 'rain');
-  assert.ok(rain && rain.shape === 'box');
-  assert.deepEqual([rain.min[0], rain.min[2], rain.max[0], rain.max[2]], [-128, -128, 128, 128]);
+  assert.equal(
+    emitters.some((e) => e.preset === 'rain'),
+    false,
+  );
+  assert.ok(life.ambientPresets?.rain);
   for (const [asset, preset, offset] of [
     ['village_fountain', 'fountain_mist', 2.4],
     ['village_fountain', 'splash', 1.8],
@@ -158,7 +163,6 @@ const testChunkCoordinates = (hf: ReturnType<typeof testTerrainOnly>): void => {
     settlements: [],
     buildingsBySettlement: new Map(),
     sunShafts: [],
-    weatherPresets: [WORLD_WEATHER_PRESETS.rain, WORLD_WEATHER_PRESETS.snowstorm],
     pois: [],
     scatters: [],
   };
@@ -182,11 +186,10 @@ const testChunkCoordinates = (hf: ReturnType<typeof testTerrainOnly>): void => {
   ];
   const area = collectAmbientEmitters({ ...context, scatters });
   for (const preset of ['rain', 'snow'] as const) {
-    const weather = area.find((e) => e.preset === preset);
-    assert.ok(weather?.shape === 'box');
-    assert.deepEqual(
-      [weather.min[0], weather.min[2], weather.max[0], weather.max[2]],
-      [-128, -128, 128, 128],
+    assert.equal(
+      area.find((e) => e.preset === preset),
+      undefined,
+      `no world-space ${preset} box emitter`,
     );
   }
   for (const x0 of [-128, -64, 0, 64]) {
@@ -335,7 +338,6 @@ const testSmokeRenderValues = (heightfield: WorldHeightfield): void => {
     settlements: [settlement],
     buildingsBySettlement: new Map([[settlement.name, buildings]]),
     sunShafts: [],
-    weatherPresets: [],
     pois: [],
     scatters: [],
   });
@@ -416,7 +418,6 @@ const testSmokeRenderValues = (heightfield: WorldHeightfield): void => {
     settlements: [plazaSettlement],
     buildingsBySettlement: new Map([[settlement.name, buildings]]),
     sunShafts: [],
-    weatherPresets: [],
     pois: [
       {
         name: 'authored_hearth',

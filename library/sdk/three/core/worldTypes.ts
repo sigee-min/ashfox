@@ -5,7 +5,7 @@ import type { AshfoxSubChunkData } from './worldSubQuery';
 import type { AshfoxWaterElevationGrid } from './worldWaterMath';
 import type { WorldHeightField, WorldManifestWire } from '../../spec/worldManifest';
 import type { LookQualityTier } from '../../spec/look';
-import type { AshfoxWetnessState } from '../../spec/wetness';
+import type { AshfoxWetnessState, WorldPrecipKind } from '../../spec/wetness';
 
 export interface AshfoxWetnessUniforms {
   readonly uAshfoxRainIntensity: { value: number };
@@ -94,12 +94,55 @@ export interface AshfoxWorldTimeStage {
   readonly ambientRgb: readonly [number, number, number];
 }
 
+export interface AshfoxWorldWeatherOcclusionStats {
+  readonly allocated: boolean;
+  readonly resolution: number;
+  readonly spanM: number;
+  readonly cellSizeM: number;
+  readonly originX: number;
+  readonly originZ: number;
+  readonly updates: number;
+}
+
+export interface AshfoxWorldWeatherStats {
+  readonly quality: LookQualityTier;
+  readonly kind: WorldPrecipKind;
+  readonly intensity: number;
+  readonly maxParticles: number;
+  readonly splashesEnabled: boolean;
+  readonly visibleParticles: number;
+  readonly visibleSplashes: number;
+  readonly drawCalls: number;
+  readonly occlusionAllocated: boolean;
+  readonly occlusionUpdates: number;
+  readonly occlusion: AshfoxWorldWeatherOcclusionStats;
+}
+
+export interface AshfoxWorldWeatherController {
+  readonly group: THREE.Group;
+  update(
+    dt: number,
+    timeStage: string,
+    wind?: { readonly x: number; readonly z: number },
+    camera?: THREE.Camera,
+    skyColor?: THREE.Color,
+    precipKindHint?: WorldPrecipKind,
+  ): void;
+  setQuality(tier: LookQualityTier): void;
+  markOcclusionDirty(): void;
+  isOccludedAt(wx: number, wy: number, wz: number): boolean;
+  reset(): void;
+  getStats(): AshfoxWorldWeatherStats;
+  dispose(): void;
+}
+
 export interface AshfoxWorldWeatherPreset {
   readonly preset: string;
   readonly climates: readonly string[];
   readonly fogMultiplier: number;
   readonly windSpeed: number;
   readonly precipIntensity: number;
+  readonly precipKind?: WorldPrecipKind;
 }
 
 /** Fixture class the light pool ranks a night light by. */
@@ -314,6 +357,7 @@ export interface AshfoxWorldHandle {
   readonly activeWeather: string;
   readonly atmosphere?: AshfoxWorldAtmosphere;
   readonly post?: AshfoxWorldPost;
+  readonly weather?: AshfoxWorldWeatherController;
   loadChunk(cx: number, cz: number): Promise<AshfoxWorldChunkHandle | undefined>;
   unloadChunk(cx: number, cz: number): boolean;
   streamAround(

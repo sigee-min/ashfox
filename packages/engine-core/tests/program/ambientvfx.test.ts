@@ -367,16 +367,19 @@ const testShowcaseWorldsAmbient = (): void => {
       areaCounts,
       `${id} biome/shaft volume counts`,
     );
-    for (const [weather, preset] of [
+    // Camera-local weather precipitation replaces legacy world-space rain/snow box emitters (#807);
+    // authored presets remain projected in `ambientPresets` for the runtime weather controller.
+    assert.equal(counts.rain ?? 0, 0, `${id} emits no world-space rain box emitter`);
+    assert.equal(counts.snow ?? 0, 0, `${id} emits no world-space snow box emitter`);
+    const presets = w.worldState.life?.ambientPresets ?? {};
+    for (const [kind, preset] of [
       ['rain', 'rain'],
-      ['snowstorm', 'snow'],
+      ['snow', 'snow'],
     ] as const) {
-      assert.equal(
-        counts[preset] ?? 0,
-        Number(
-          w.worldState.weatherPresets.some((p) => p.preset === weather && p.precipIntensity > 0),
-        ),
+      const hasKind = w.worldState.weatherPresets.some(
+        (p) => p.precipKind === kind && p.precipIntensity > 0,
       );
+      assert.equal(Boolean(presets[preset]), hasKind, `${id} projects ${preset} weather preset`);
     }
     const hearths = props.filter((p) => p.asset === 'village_hearth').length;
     const fountains = props.filter((p) => p.asset === 'village_fountain').length;
@@ -409,7 +412,7 @@ const testShowcaseWorldsAmbient = (): void => {
       assert.ok((counts.petal_fall ?? 0) > 0, `${id} emits petals`);
     }
     assert.ok((counts.sun_dust ?? 0) >= 1, `${id} emits sun_dust`);
-    assert.ok((counts.rain ?? 0) >= 1, `${id} emits rain weather rule`);
+    assert.ok(presets.rain, `${id} projects rain preset for camera-local VFX`);
     if (id === 'thornhold_basin') {
       assert.ok((counts.chimney_smoke ?? 0) >= 8, 'thornhold emits chimney_smoke');
       assert.ok((counts.firefly ?? 0) >= 1, 'thornhold emits firefly');
@@ -425,7 +428,7 @@ const testShowcaseWorldsAmbient = (): void => {
       );
       assert.ok((counts.fountain_mist ?? 0) >= 1, 'aethelgard emits fountain_mist');
       assert.ok((counts.shore_mist ?? 0) >= 1, 'aethelgard emits shore_mist');
-      assert.ok((counts.snow ?? 0) >= 1, 'aethelgard emits snow');
+      assert.ok(presets.snow, 'aethelgard projects snow preset for camera-local VFX');
     }
     if (id === 'metro_crossing') {
       assert.ok(

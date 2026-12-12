@@ -194,8 +194,19 @@ assert.deepEqual(wildLife.flocks, []);
 assert.deepEqual(wildProduct.ambience.enclosures, [], 'wilderness has no indoor enclosures');
 assert.ok(wildProduct.ambience.beds.length > 0, 'wilderness still emits outdoor ambience beds');
 assert.ok(
-  wildLife.ambientEmitters.some((e) => e.preset === 'rain'),
+  wildProduct.worldState.weatherPresets.some(
+    (p) => p.precipKind === 'rain' && p.precipIntensity > 0,
+  ),
   'world weather exists without settlements',
+);
+assert.ok(
+  wildLife.ambientPresets?.rain && wildLife.ambientPresets?.splash,
+  'world weather presets project without settlements',
+);
+assert.equal(
+  wildLife.ambientEmitters.some((e) => e.preset === 'rain' || e.preset === 'snow'),
+  false,
+  'camera-local weather emits no world-space precipitation box emitter',
 );
 assert.ok(
   wildLife.ambientEmitters.every((e) => e.shape !== 'point'),

@@ -9,6 +9,8 @@ import {
   WETNESS_DYNAMICS,
   WetnessController,
   weatherRainTarget,
+  weatherSnowTarget,
+  type WorldPrecipKind,
 } from '../../spec/wetness';
 import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
 import type { LookQualityTier } from '../../spec/look';
@@ -24,6 +26,7 @@ import {
   unregisterWaterPostEntries,
 } from './worldFlora';
 import { createWorldLifeController } from './worldLife';
+import { createWorldParticleBudget } from './worldParticles';
 import { WorldFrameClock } from './worldFrame';
 import { loadWorldNpcKit, type AshfoxWorldNpcKit } from './worldLifeNpcs';
 import { createWorldLighting } from './worldLights';
@@ -43,6 +46,7 @@ import {
   syncDynamicLifeWetExposure,
 } from './worldWetExposure';
 import { createWorldStreamer } from './worldStream';
+import { createWorldWeatherController } from './worldWeather';
 import type {
   AshfoxExportedWaterConfig,
   AshfoxWorldAtmosphere,
@@ -61,6 +65,29 @@ import { createAshfoxPlanarWaterController, type AshfoxWaterHeightBins } from '.
 import { bindWorldRootPom } from './worldWaterPom';
 
 const ENTITY_WORLD_OWNERS = new WeakMap<THREE.Object3D, AshfoxWorldHandle>();
+
+function computeWeatherHeightRange(manifest: AshfoxWorldManifest): readonly [number, number] {
+  let minY = manifest.heightMin;
+  let maxY = manifest.heightMax;
+  for (let i = 0; i < manifest.chunks.length; i += 1) {
+    const chunk = manifest.chunks[i]!;
+    if (chunk.boundsMin && Number.isFinite(chunk.boundsMin[1]) && chunk.boundsMin[1] < minY) {
+      minY = chunk.boundsMin[1];
+    }
+    if (chunk.boundsMax && Number.isFinite(chunk.boundsMax[1]) && chunk.boundsMax[1] > maxY) {
+      maxY = chunk.boundsMax[1];
+    }
+    const colliders = chunk.boxColliders;
+    if (!colliders) continue;
+    for (let j = 0; j < colliders.length; j += 1) {
+      const c = colliders[j]!;
+      if (c.kind !== 'structure' && c.kind !== 'overhang' && c.kind !== 'bridge') continue;
+      if (Number.isFinite(c.min[1]) && c.min[1] < minY) minY = c.min[1];
+      if (Number.isFinite(c.max[1]) && c.max[1] > maxY) maxY = c.max[1];
+    }
+  }
+  return [minY, Math.max(minY + 1, maxY)];
+}
 
 function createWorldHandle(
   manifest: AshfoxWorldManifest,
@@ -101,9 +128,12 @@ function createWorldHandle(
     seaLevel: manifest.seaLevel,
     worldState: manifest.worldState,
   };
+  const quality = worldOpts?.quality ?? 'balanced';
+  const particleBudget = createWorldParticleBudget(quality);
   const life = createWorldLifeController(root, manifest.worldState?.life, {
     npcs,
-    ...(worldOpts?.quality ? { quality: worldOpts.quality } : {}),
+    quality,
+    particleBudget,
   });
   rollback.push(() => life.dispose());
   prepareDynamicLifeWetExposure(life.group);
@@ -120,13 +150,20 @@ function createWorldHandle(
     canopy.name = 'world_canopy';
     root.add(canopy);
   }
-  const quality = worldOpts?.quality ?? 'balanced';
   const lighting = createWorldLighting(root, manifest.worldState, {
     quality,
     maxLights: worldOpts?.lighting?.maxLights,
     shadowLights: worldOpts?.lighting?.shadowLights,
   });
   rollback.push(() => lighting.dispose());
+  const weatherVfx = createWorldWeatherController(root, {
+    quality,
+    wetness,
+    particleBudget,
+    presets: manifest.worldState?.life?.ambientPresets,
+    heightRange: computeWeatherHeightRange(manifest),
+  });
+  rollback.push(() => weatherVfx.dispose());
 
   const waterMeshes = new Set<THREE.Mesh>();
   let exportedWaterCfg: AshfoxExportedWaterConfig | undefined;
@@ -239,6 +276,9 @@ function createWorldHandle(
 
   let activeTime = manifest.worldState?.defaultStage ?? '';
   let activeWeather = manifest.worldState?.weatherPresets[0]?.preset ?? 'clear';
+  let activePrecipKind: WorldPrecipKind =
+    manifest.worldState?.weatherPresets[0]?.precipKind ??
+    (activeWeather === 'rain' ? 'rain' : activeWeather === 'snowstorm' ? 'snow' : 'none');
   const initWindSpeed = manifest.worldState?.weatherPresets[0]?.windSpeed ?? 0;
   const windVec = {
     x: initWindSpeed * 0.82,
@@ -372,6 +412,7 @@ function createWorldHandle(
       syncWaterBinding();
       syncWaterAtmo();
       horizonTiles.refresh(loadedKeys);
+      weatherVfx.markOcclusionDirty();
     },
     isDisposed: () => disposed,
     bindWindowMaterials: lighting.bindWindows,
@@ -424,6 +465,9 @@ function createWorldHandle(
     get post() {
       return post;
     },
+    get weather() {
+      return weatherVfx;
+    },
     loadChunk: streamer.loadChunk,
     unloadChunk: streamer.unloadChunk,
     streamAround: streamer.streamAround,
@@ -441,9 +485,12 @@ function createWorldHandle(
       const hit = manifest.worldState?.weatherPresets.find((w) => w.preset === preset);
       if (!hit) return undefined;
       activeWeather = preset;
+      activePrecipKind =
+        hit.precipKind ?? (preset === 'rain' ? 'rain' : preset === 'snowstorm' ? 'snow' : 'none');
       windVec.x = hit.windSpeed * 0.82;
       windVec.z = hit.windSpeed * 0.57;
-      wetness.setTargetRain(weatherRainTarget(hit.preset, hit.precipIntensity));
+      wetness.setTargetRain(weatherRainTarget(hit.preset, hit.precipIntensity, hit.precipKind));
+      wetness.setTargetSnow(weatherSnowTarget(hit.preset, hit.precipIntensity, hit.precipKind));
       atmosphere?.syncWetness();
       applyAtmo();
       syncWaterWetness();
@@ -504,15 +551,6 @@ function createWorldHandle(
     },
     update(dt, camera) {
       if (disposed) return;
-      life.update(
-        dt,
-        activeTime,
-        windVec,
-        camera?.position,
-        camera,
-        atmosphere?.getSkyColor(),
-        activeWeather,
-      );
       updateWater(dt);
       const uw = planarWater.updateUnderwater(scene, camera, activeWaterMats, underwaterClarity);
       const ud = scene.userData as { __ashfoxUnderwater?: number };
@@ -547,6 +585,23 @@ function createWorldHandle(
         atmosphere?.syncWetness();
         lighting.update(camera, dt);
       }
+      weatherVfx.update(
+        dt,
+        activeTime,
+        windVec,
+        camera,
+        atmosphere?.getSkyColor(),
+        activePrecipKind,
+      );
+      life.update(
+        dt,
+        activeTime,
+        windVec,
+        camera?.position,
+        camera,
+        atmosphere?.getSkyColor(),
+        activeWeather,
+      );
       syncWaterWetness();
       const wetState = wetness.getState();
       if (wetState.surfaceWetness > 0 || wetState.rainIntensity > 0) {
@@ -590,6 +645,7 @@ function createWorldHandle(
       disposed = true;
       streamer.dispose();
       lighting.dispose();
+      weatherVfx.dispose();
       life.dispose();
       const hooks = (scene.userData as { __ashfoxBeforeRender?: Array<unknown> })
         .__ashfoxBeforeRender;
@@ -639,6 +695,12 @@ function createWorldHandle(
     },
   };
   // The completed handle now owns teardown, including failure during scene attachment.
+  weatherVfx.setOcclusionQuery((wx, wz) => {
+    const roofY = streamer.queryOccluderTop(wx, wz);
+    const groundY = handle.heightAt(wx, wz);
+    if (groundY === undefined) return roofY;
+    return roofY > groundY ? roofY : groundY;
+  });
   rollback.length = 0;
   try {
     parent.add(root);

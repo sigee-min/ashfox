@@ -184,7 +184,9 @@
         "ambientVoicesMax",
         "surfaceVariation",
         "surfaceDetailFadeM",
-        "waterCausticOctaves"
+        "waterCausticOctaves",
+        "weatherParticlesMax",
+        "weatherSplashes"
       ],
       "lightBake": ["tintLevels", "tintStep", "blockLightLevels", "blockLightSubdivisions"],
       "resolvedWater": [
@@ -353,7 +355,9 @@
         "ambientVoicesMax",
         "surfaceVariation",
         "surfaceDetailFadeM",
-        "waterCausticOctaves"
+        "waterCausticOctaves",
+        "weatherParticlesMax",
+        "weatherSplashes"
       ],
       "lightBake": ["tintLevels", "tintStep", "blockLightLevels", "blockLightSubdivisions"],
       "resolvedWater": [

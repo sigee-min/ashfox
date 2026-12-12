@@ -30,6 +30,8 @@ import worldBloomFragGlsl from './shaders/worldBloom.frag.glsl';
 import worldGradeVertGlsl from './shaders/worldGrade.vert.glsl';
 import worldParticlesFragGlsl from './shaders/worldParticles.frag.glsl';
 import worldParticlesVertGlsl from './shaders/worldParticles.vert.glsl';
+import worldWeatherFragGlsl from './shaders/worldWeather.frag.glsl';
+import worldWeatherVertGlsl from './shaders/worldWeather.vert.glsl';
 import worldPomGlsl from './shaders/worldPom.glsl';
 import worldShadowBakeGlsl from './shaders/worldShadowBake.glsl';
 import worldSkyFragGlsl from './shaders/worldSky.frag.glsl';
@@ -224,6 +226,8 @@ export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
   worldWaterFrag: worldWaterFragGlsl,
   worldParticlesVert: worldParticlesVertGlsl,
   worldParticlesFrag: worldParticlesFragGlsl,
+  worldWeatherVert: worldWeatherVertGlsl,
+  worldWeatherFrag: worldWeatherFragGlsl,
   aerial: Object.freeze({
     vertPars: WORLD_AERIAL_VERT_PARS,
     vertBody: WORLD_AERIAL_VERT_BODY,

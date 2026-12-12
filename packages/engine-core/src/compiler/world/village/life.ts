@@ -44,12 +44,24 @@ const birdsOver = (
   ];
 };
 
-/** Projects resolved authored preset fields for the emitters present in a compiled world. */
+/** Projects resolved authored preset fields for emitters and weather presets in a compiled world. */
 export const pickWorldAmbientPresets = (
   ambient: ResolvedWorldAmbient,
   emitters: readonly WorldAmbientEmitter[],
+  weatherPresets: readonly WorldWeatherPresetSpec[] = [],
 ): WorldAmbientPresetMap => {
-  const used = new Set(emitters.map((e) => e.preset));
+  const used = new Set<AmbientPresetId>(emitters.map((e) => e.preset));
+  for (const w of weatherPresets) {
+    if (w.precipIntensity <= 0) continue;
+    const mapped = ambient.weatherRules[w.preset];
+    if (mapped) used.add(mapped);
+    if (w.precipKind === 'rain') {
+      used.add('rain');
+      used.add('splash');
+    } else if (w.precipKind === 'snow') {
+      used.add('snow');
+    }
+  }
   const out: Partial<Record<AmbientPresetId, WorldAmbientPreset>> = {};
   for (const id of AMBIENT_PRESET_IDS) {
     if (!used.has(id)) continue;
@@ -109,12 +121,17 @@ export const compileWorldLife = (
     pois,
     scatters,
     sunShafts,
-    weatherPresets,
   });
-  if (parts.length === 0 && ambientEmitters.length === 0) return undefined;
+  const ambientPresets = pickWorldAmbientPresets(ambient, ambientEmitters, weatherPresets);
+  if (
+    parts.length === 0 &&
+    ambientEmitters.length === 0 &&
+    Object.keys(ambientPresets).length === 0
+  ) {
+    return undefined;
+  }
   const vehicles = parts.flatMap((p) => p.vehicles);
   const residents = parts.flatMap((p) => p.residents);
-  const ambientPresets = pickWorldAmbientPresets(ambient, ambientEmitters);
   return {
     ...(Object.keys(ambientPresets).length > 0 ? { ambientPresets } : {}),
     ambientEmitters,

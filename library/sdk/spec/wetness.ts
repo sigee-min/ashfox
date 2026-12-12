@@ -78,10 +78,29 @@ const toUnit = (value: unknown, fallback: number): number => {
   return Math.min(1, Math.max(0, value));
 };
 
+/** Canonical precipitation kind shared between compiled weather presets and runtime weather VFX. */
+export type WorldPrecipKind = 'none' | 'rain' | 'snow';
+
 /** Maps a world weather preset name and precipitation intensity to target liquid-rain intensity. */
-export const weatherRainTarget = (preset: string, precipIntensity = 0): number => {
-  if (preset !== 'rain') return 0;
-  return precipIntensity > 0 ? toUnit(precipIntensity, 1) : 1;
+export const weatherRainTarget = (
+  preset: string,
+  precipIntensity?: number,
+  precipKind?: WorldPrecipKind,
+): number => {
+  const isRain = precipKind !== undefined ? precipKind === 'rain' : preset === 'rain';
+  if (!isRain) return 0;
+  return toUnit(precipIntensity, 1);
+};
+
+/** Maps a world weather preset name and precipitation intensity to target snowfall intensity. */
+export const weatherSnowTarget = (
+  preset: string,
+  precipIntensity?: number,
+  precipKind?: WorldPrecipKind,
+): number => {
+  const isSnow = precipKind !== undefined ? precipKind === 'snow' : preset === 'snowstorm';
+  if (!isSnow) return 0;
+  return toUnit(precipIntensity, 1);
 };
 
 /** Largest internal sub-step; caps partition error far below perceptible levels. */
@@ -220,6 +239,8 @@ const WETNESS_RIPPLE_WRAP_SEC = 3600;
 export class WetnessController {
   private state: AshfoxWetnessState;
   private targetRain: number;
+  private snowIntensity = 0;
+  private targetSnow = 0;
   private rippleTime = 0;
   private readonly dynamics: WetnessDynamicsSpec;
 
@@ -240,12 +261,31 @@ export class WetnessController {
     return this.targetRain;
   }
 
+  getSnowIntensity(): number {
+    return this.snowIntensity;
+  }
+
+  getTargetSnow(): number {
+    return this.targetSnow;
+  }
+
   getRippleTime(): number {
     return this.rippleTime;
   }
 
   setTargetRain(intensity: number): void {
     this.targetRain = toUnit(intensity, 0);
+  }
+
+  setTargetSnow(intensity: number): void {
+    this.targetSnow = toUnit(intensity, 0);
+  }
+
+  setSnowIntensity(intensity: number): number {
+    const clamped = toUnit(intensity, 0);
+    this.snowIntensity = clamped;
+    this.targetSnow = clamped;
+    return clamped;
   }
 
   setWetness(partial: Partial<AshfoxWetnessState>): AshfoxWetnessState {
@@ -259,6 +299,13 @@ export class WetnessController {
   update(dt: number): AshfoxWetnessState {
     if (!Number.isFinite(dt) || dt <= 0) return this.state;
     this.state = stepWetnessState(this.state, this.targetRain, dt, this.dynamics);
+    if (this.snowIntensity !== this.targetSnow) {
+      const decay = Math.exp(-dt / this.dynamics.rainRampSec);
+      this.snowIntensity = this.targetSnow + (this.snowIntensity - this.targetSnow) * decay;
+      if (Math.abs(this.snowIntensity - this.targetSnow) < 1e-6) {
+        this.snowIntensity = this.targetSnow;
+      }
+    }
     if (this.state.rainIntensity > 0 || this.state.surfaceWetness > 0) {
       this.rippleTime = (this.rippleTime + dt) % WETNESS_RIPPLE_WRAP_SEC;
     }
@@ -490,4 +537,58 @@ export function queryChunkWetExposure(
     return OVERHANG_EAVE_EXPOSURE * (1 - Math.max(0, minOpenEdge) / OVERHANG_EAVE_M);
   }
   return 0;
+}
+
+function subCeilingTopAt(
+  chunk: WetShelterChunk,
+  manifest: WetShelterPartition,
+  x: number,
+  z: number,
+): number {
+  const sub = chunk.subData;
+  if (!sub || sub.subRes <= 0) return -Infinity;
+  const halfSz = manifest.size * 0.5;
+  const ox = -halfSz + chunk.cx * manifest.chunkSize;
+  const oz = -halfSz + chunk.cz * manifest.chunkSize;
+  const lx = Math.max(
+    0,
+    Math.min(sub.subRes - 1, Math.floor(((x - ox) / manifest.chunkSize) * sub.subRes)),
+  );
+  const lz = Math.max(
+    0,
+    Math.min(sub.subRes - 1, Math.floor(((z - oz) / manifest.chunkSize) * sub.subRes)),
+  );
+  const spans = sub.byCell.get(lz * sub.subRes + lx);
+  if (!spans) return -Infinity;
+  let topY = -Infinity;
+  for (let i = 0; i < spans.length; i += 1) {
+    if (spans[i]!.ceilingY > topY) topY = spans[i]!.ceilingY;
+  }
+  return topY;
+}
+
+/**
+ * O(1) column-top occluder height query backed by the cached per-chunk `ShelterColumnGrid`
+ * (`structure`, `overhang`, `bridge`) plus `subData` cave ceilings. Returns `-Infinity` when
+ * no overhead occluder exists at `(x, z)`.
+ */
+export function queryChunkOccluderTop(
+  chunk: WetShelterChunk | undefined,
+  manifest: WetShelterPartition,
+  x: number,
+  z: number,
+): number {
+  if (!chunk) return -Infinity;
+  let topY = subCeilingTopAt(chunk, manifest, x, z);
+  const colliders = chunk.boxColliders;
+  if (!colliders.length) return topY;
+  const grid = getShelterColumnGrid(colliders);
+  if (!grid) return topY;
+  const gx = Math.floor((x - grid.minX) / grid.cellSize);
+  const gz = Math.floor((z - grid.minZ) / grid.cellSize);
+  if (gx >= 0 && gx < grid.cols && gz >= 0 && gz < grid.rows) {
+    const y = grid.maxTopY[gz * grid.cols + gx]!;
+    if (y > topY) topY = y;
+  }
+  return topY;
 }
