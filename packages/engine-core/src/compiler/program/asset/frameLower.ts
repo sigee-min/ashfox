@@ -2,6 +2,7 @@ import { freeze } from '../../../immutable';
 import type { Transform } from '../../../model/scene';
 import { canonicalQuaternionFromEuler } from '../../../model/transform';
 import { isAssetExactFrame, type AssetExactFrame } from './frame';
+import { safeExactQuotient } from './value/quotient';
 
 type Matrix3 = readonly [
   readonly [number, number, number],
@@ -11,25 +12,6 @@ type Matrix3 = readonly [
 
 const vector = (values: readonly number[]): readonly [number, number, number] =>
   freeze([values[0]!, values[1]!, values[2]!]);
-const MAX_SAFE_INTEGER = BigInt(Number.MAX_SAFE_INTEGER);
-
-/** Convert one exact unit value at the sole canonical numeric boundary. */
-const exactUnitNumber = (value: AssetExactFrame['origin'][number]): number | null => {
-  if (value.unit !== 'unit' || value.denominator <= 0n) return null;
-  const absoluteNumerator = value.numerator < 0n ? -value.numerator : value.numerator;
-  if (absoluteNumerator > MAX_SAFE_INTEGER || value.denominator > MAX_SAFE_INTEGER) return null;
-  const numerator = Number(value.numerator);
-  const denominator = Number(value.denominator);
-  if (!Number.isFinite(numerator) || !Number.isFinite(denominator)) return null;
-  const result = numerator / denominator;
-  if (!Number.isFinite(result)) return null;
-  if (
-    value.numerator % value.denominator === 0n &&
-    (!Number.isSafeInteger(result) || BigInt(result) !== value.numerator / value.denominator)
-  )
-    return null;
-  return result;
-};
 
 /** Convert basis columns to rows, then make an improper frame proper. */
 const properMatrix = (frame: AssetExactFrame): Matrix3 => {
@@ -99,13 +81,10 @@ export const lowerAssetFrameToBoneTransform = (
 ): Readonly<Transform> | null => {
   if (!isAssetExactFrame(frame)) return null;
   try {
-    const origin = [
-      exactUnitNumber(frame.origin[0]),
-      exactUnitNumber(frame.origin[1]),
-      exactUnitNumber(frame.origin[2]),
-    ] as const;
-    if (origin.some((value): value is null => value === null)) return null;
-    const pivot: readonly [number, number, number] = [origin[0]!, origin[1]!, origin[2]!];
+    const x = safeExactQuotient(frame.origin[0]);
+    const y = safeExactQuotient(frame.origin[1]);
+    const z = safeExactQuotient(frame.origin[2]);
+    if (x === null || y === null || z === null) return null;
     const proper = properMatrix(frame);
     const rotation = eulerFromProperMatrix(proper);
     if (!sameMatrix(matrixFromEuler(rotation), proper)) return null;
@@ -114,7 +93,7 @@ export const lowerAssetFrameToBoneTransform = (
       position: vector([0, 0, 0]),
       rotation,
       scale: vector(scale),
-      pivot: vector(pivot),
+      pivot: vector([x, y, z]),
     });
   } catch {
     return null;

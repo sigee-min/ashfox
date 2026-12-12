@@ -26,11 +26,11 @@ import { succeed, type AssetOperationResult } from './arithmetic';
 import { evaluateAssetBinary } from './binary';
 import { evaluateAssetCall } from './call';
 import { diagnostic } from './diagnostic';
+import { safeExactQuotient } from './quotient';
 import { cloneAssetValue, exactValueError, lookupAssetValue, valueFromExact } from './runtime';
 import { assetTypeCompatible, assetVectorInfo } from './types';
 
 const MAX_EXPRESSION_NODES = 16384;
-const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 const isBooleanPayload = (value: boolean): boolean => typeof value === 'boolean';
 
 type EvaluateWork = Readonly<{ readonly expression: AssetTypedExpression; readonly exit: boolean }>;
@@ -427,15 +427,6 @@ const validateCanonicalInput = (
       ),
     ]);
   }
-  if (value.numerator > MAX_SAFE || value.numerator < -MAX_SAFE || value.denominator > MAX_SAFE) {
-    return failed([
-      diagnostic(
-        'asset.value.unsafe-number',
-        'Exact number exceeds the canonical safe numeric range.',
-        span,
-      ),
-    ]);
-  }
   return null;
 };
 
@@ -455,17 +446,12 @@ export const toAssetCanonicalNumber = (
   }
   const inputError = validateCanonicalInput(value, boundary, span);
   if (inputError !== null) return inputError;
-  const result = Number(value.numerator) / Number(value.denominator);
-  if (!Number.isFinite(result)) {
-    return failed([
-      diagnostic('asset.value.non-finite', 'Canonical number conversion must remain finite.', span),
-    ]);
-  }
-  if (boundary.integral && !Number.isSafeInteger(result)) {
+  const result = safeExactQuotient(value);
+  if (result === null) {
     return failed([
       diagnostic(
         'asset.value.unsafe-number',
-        'Canonical integer output must be a safe integer.',
+        'Exact number exceeds the canonical safe numeric range.',
         span,
       ),
     ]);
