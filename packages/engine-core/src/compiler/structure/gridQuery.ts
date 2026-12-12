@@ -1,7 +1,5 @@
 import { CUBE_FACE_DIRECTIONS, CUBE_FACE_FRAMES } from '../../model/scene';
 import type { BlockRotation, CardinalFacing, IntVec3 } from '../../project/structure/contract';
-import type { StructureRoomMeta } from './contract';
-import { classifyRoomCell } from './ops/octagon';
 
 /** Six axis-aligned cube face directions in canonical mesh order. */
 export const DIRS6 = CUBE_FACE_DIRECTIONS;
@@ -77,17 +75,4 @@ export const voxelAt = (
   const [w, h, d] = grid.size;
   if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return -1;
   return grid.voxels[(y * d + z) * w + x]!;
-};
-
-/** Returns true when `(x, y, z)` lies strictly inside any declared room interior. */
-export const isInsideAnyRoom = (
-  rooms: readonly StructureRoomMeta[] | ReadonlyMap<string, StructureRoomMeta>,
-  x: number,
-  y: number,
-  z: number,
-): boolean => {
-  for (const r of rooms.values()) {
-    if (classifyRoomCell(r, x, y, z) === 'interior') return true;
-  }
-  return false;
 };

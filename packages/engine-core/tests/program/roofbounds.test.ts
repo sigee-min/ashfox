@@ -51,7 +51,12 @@ const check = (from: IntVec3, to: IntVec3) => {
 assert.throws(() => roof('all'), /structure\.unknown-room Unknown roof room "all"/);
 add('quartz_nook', [8, 0, 5], [14, 4, 12]);
 check([8, 4, 5], [14, 31, 12]);
+assert.ok(index.isRoomInterior(9, 1, 6));
+assert.ok(!index.isRoomInterior(9, 4, 6));
+assert.ok(!index.isRoomInterior(16, 1, 1));
 add('east_gallery', [15, 0, 0], [23, 9, 7]);
+for (let y = 0; y < 32; y++) assert.equal(index.isRoomInterior(16, y, 1), y > 0 && y < 9);
+assert.equal(scans, 0);
 check([8, 9, 0], [23, 31, 12]);
 add('west_gallery', [0, 0, 13], [7, 6, 23]);
 check([0, 9, 0], [23, 31, 23]);
