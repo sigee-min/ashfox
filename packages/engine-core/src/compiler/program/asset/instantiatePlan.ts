@@ -52,10 +52,9 @@ export class InstantiationLedger {
   constructor(
     private readonly issue: (path: string, span: SourceSpan, code: string, message: string) => void,
   ) {}
-  use(dimension: AssetBudgetDimension, path: string, span: SourceSpan): void {
-    const next = (this.values.get(dimension) ?? 0) + 1;
-    this.values.set(dimension, next);
-    if (next > INSTANTIATION_LIMITS[dimension]) {
+  use(dimension: AssetBudgetDimension, path: string, span: SourceSpan, amount = 1): void {
+    const used = this.values.get(dimension) ?? 0;
+    if (amount > INSTANTIATION_LIMITS[dimension] - used) {
       this.issue(
         path,
         span,
@@ -64,6 +63,7 @@ export class InstantiationLedger {
       );
       throw new AssetBudgetAbort();
     }
+    this.values.set(dimension, used + amount);
   }
   note(dimension: AssetBudgetDimension): void {
     this.values.set(dimension, (this.values.get(dimension) ?? 0) + 1);
@@ -361,12 +361,12 @@ const lowerWaves = (
     }),
   );
 
-const lowerPoseKeys = (poseKeys: readonly TypedPoseKey[]): readonly InstantiatedPoseKey[] =>
-  freeze(
-    poseKeys.map((pk) =>
-      freeze({ time: pk.time, poseId: pk.poseId, curve: pk.curve, span: pk.span }),
-    ),
-  );
+const poseChannelCount = (pose: InstantiatedPose): number => {
+  // Baking stores one value per joint property, even if authored more than once.
+  const channels = new Set<string>();
+  for (const entry of pose.entries) channels.add(`${entry.targetBoneId}:${entry.property}`);
+  return channels.size;
+};
 
 const lowerInstantiatedPose = (
   rig: TypedRigContract,
@@ -400,7 +400,19 @@ const lowerInstantiatedMotion = (
   motion: TypedMotion,
 ): InstantiatedMotion => {
   const path = session.pathFor(motion.symbol);
+  const poses = freeze(motion.poses.map((p) => lowerInstantiatedPose(rig, skeleton, p)));
+  const counts = new Map(poses.map((pose) => [pose.id, poseChannelCount(pose)]));
+  const lowerPoseKeys = (keys: readonly TypedPoseKey[]): readonly InstantiatedPoseKey[] =>
+    freeze(
+      keys.map(({ time, poseId, curve, span }) => {
+        const count = counts.get(poseId);
+        if (count === undefined) throw new TypeError('Typed pose key has no resolved pose.');
+        session.ledger.use('motionKeys', path, span, count);
+        return freeze({ time, poseId, curve, span });
+      }),
+    );
   const channels = lowerTrackList(session, rig, skeleton, motion.symbol, path, motion.tracks);
+  const poseKeys = lowerPoseKeys(motion.poseKeys);
   const layers: InstantiatedMotionLayer[] = motion.layers.map((layer) =>
     freeze({
       id: layer.id,
@@ -425,8 +437,8 @@ const lowerInstantiatedMotion = (
     channels,
     layers: freeze(layers),
     waves: lowerWaves(rig, skeleton, motion.waves),
-    poses: freeze(motion.poses.map((p) => lowerInstantiatedPose(rig, skeleton, p))),
-    poseKeys: lowerPoseKeys(motion.poseKeys),
+    poses,
+    poseKeys,
     iks: motion.iks,
     secondaries: motion.secondaries,
     combat: motion.combat,
