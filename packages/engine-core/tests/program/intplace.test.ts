@@ -6,7 +6,6 @@ import type {
   InteriorPropSpec,
   InteriorRoomInput,
 } from '../../src/compiler/structure/interior/contract';
-import { createFacingScorer } from '../../src/compiler/structure/interior/facingSolver';
 import { WALL_BACKED_KINDS } from '../../src/compiler/structure/interior/facingEnv';
 import { hashSeed01 } from '../../src/compiler/structure/interior/propsGeo';
 import {
@@ -56,7 +55,6 @@ const makeSearch = (
   structure: { ...testStructure(room, []), stairClear },
   occupied: { clearance, bodies: new Map() },
   reservedFront: new Map(),
-  facing: createFacingScorer(room, [], testStructure(room, [])),
   spine: EMPTY_SPINE,
 });
 

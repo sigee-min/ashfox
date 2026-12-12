@@ -1,5 +1,4 @@
 import type { InteriorPropSpec, InteriorRoomInput } from './contract';
-import type { createFacingScorer } from './facingSolver';
 import type { StructuralOccupancy } from './occupancy';
 import { isLowMount, isMounted, propClearanceSpan } from './occupancyQuery';
 import type { BodySpan } from './propBody';
@@ -12,7 +11,7 @@ import {
 } from './facingEnv';
 import { packCellKey } from '../tiles/voxelKey';
 import { propFootprintCoords } from './propFootprint';
-import { addOccupied, resolveZoneRect, type OccupiedMap, type ZoneFootprint } from './zoneRect';
+import { resolveZoneRect, type OccupiedMap, type ZoneFootprint } from './zoneRect';
 
 interface FrontSpan {
   readonly y0: number;
@@ -32,7 +31,6 @@ export interface PlacementSearch {
   readonly structure: StructuralOccupancy;
   readonly occupied: PlacementReservations;
   readonly reservedFront: FrontMap;
-  readonly facing: ReturnType<typeof createFacingScorer>;
   readonly spine: CirculationSpine;
 }
 
@@ -48,15 +46,21 @@ export const isFrontBlockedAt = (
     (s) => !(s.y1 <= span.y0 || s.y0 >= span.y1) && (!owner || s.owner !== owner),
   );
 
-// Remember only the writes made by this pose so a rejected group branch can be unwound.
-const rememberReservation = <T>(
+// A pose can be withdrawn while later reservations still share its cell.
+const reserveSpan = <T extends BodySpan>(
   map: Map<number, T[]>,
   cell: number,
+  span: T,
   undo: ReservationUndo | undefined,
 ): void => {
-  if (!undo) return;
-  const spans = map.get(cell);
-  undo.push(spans ? () => void spans.pop() : () => void map.delete(cell));
+  const spans = map.get(cell) ?? [];
+  const entry = { ...span };
+  spans.push(entry);
+  map.set(cell, spans);
+  undo?.push(() => {
+    spans.splice(spans.indexOf(entry), 1);
+    if (!spans.length) map.delete(cell);
+  });
 };
 
 interface PropReservations {
@@ -100,17 +104,9 @@ export const reserveProp = (
   if (!reservations) return;
   const { cells, body, clearance, front } = reservations;
   for (const cell of cells) {
-    rememberReservation(occupied.bodies, cell, undo);
-    addOccupied(occupied.bodies, cell, body.y0, body.y1);
-    if (!clearance) continue;
-    rememberReservation(occupied.clearance, cell, undo);
-    addOccupied(occupied.clearance, cell, clearance.y0, clearance.y1);
+    reserveSpan(occupied.bodies, cell, body, undo);
+    if (clearance) reserveSpan(occupied.clearance, cell, clearance, undo);
   }
   if (!front) return;
-  for (const cell of front.cells) {
-    rememberReservation(reservedFront, cell, undo);
-    const list = reservedFront.get(cell) ?? [];
-    list.push(front.span);
-    reservedFront.set(cell, list);
-  }
+  for (const cell of front.cells) reserveSpan(reservedFront, cell, front.span, undo);
 };

@@ -198,38 +198,23 @@ const poseOptions = (spec: InteriorPropSpec): readonly InteriorPropSpec[] => {
   );
 };
 
-interface RankedPose extends ScoredCandidate<InteriorPropSpec> {
-  readonly preference: number;
-}
-
-// Placement costs take precedence. Semantic scores only break ties at one anchor.
-const rankedPoses = (
-  spec: InteriorPropSpec,
+const scorePose = (
+  pose: InteriorPropSpec,
   bounds: ZoneFootprint,
   search: PlacementSearch,
-): RankedPose[] => {
-  const [x, , z] = spec.at;
-  const options = poseOptions(spec);
-  const ranked: RankedPose[] = [];
-  for (const pose of options) {
-    const coords = legalFootprint(pose, x, z, bounds, search);
-    if (!coords) continue;
-    const score =
-      criticalPenalty(pose, x, z, bounds, search, coords) +
-      reservationPenalty(pose, coords, search) +
-      wallPenalty(pose, bounds);
-    const preference = options.length === 1 ? 0 : search.facing.score(spec, pose);
-    const i = ranked.findIndex(
-      (other) => score < other.score || (score === other.score && preference > other.preference),
-    );
-    ranked.splice(i < 0 ? ranked.length : i, 0, {
-      value: pose,
-      score,
-      preference,
-    });
-  }
-  return ranked;
+): number | undefined => {
+  const [x, , z] = pose.at;
+  const coords = legalFootprint(pose, x, z, bounds, search);
+  if (!coords) return undefined;
+  return (
+    criticalPenalty(pose, x, z, bounds, search, coords) +
+    reservationPenalty(pose, coords, search) +
+    wallPenalty(pose, bounds)
+  );
 };
+
+const anchorOptions = (spec: InteriorPropSpec): readonly InteriorPropSpec[] =>
+  spec.mount_on === 'wall' ? [spec, ...poseOptions(spec).filter((p) => p !== spec)] : [spec];
 
 const moveProp = (spec: InteriorPropSpec, x: number, z: number): InteriorPropSpec =>
   x === spec.at[0] && z === spec.at[2] ? spec : { ...spec, at: [x, spec.at[1], z] };
@@ -240,19 +225,19 @@ const findPosition = (
   bounds: ZoneFootprint,
 ): InteriorPropSpec | undefined => {
   const [ax, , az] = spec.at;
-  const anchored = rankedPoses(spec, bounds, search)[0];
-  if (anchored && anchored.score === wallPenalty(spec, bounds)) return anchored.value;
+  const anchored = scorePose(spec, bounds, search);
+  if (anchored === wallPenalty(spec, bounds)) return spec;
   const [sx, sz] = [Math.round(ax), Math.round(az)];
   const best = selectMinGridCandidate(bounds.x0, bounds.x1, bounds.z0, bounds.z1, (x, z) => {
-    const pose =
-      x === ax && z === az ? anchored : rankedPoses(moveProp(spec, x, z), bounds, search)[0];
-    if (!pose) return undefined;
+    const pose = moveProp(spec, x, z);
+    const cost = pose === spec ? anchored : scorePose(pose, bounds, search);
+    if (cost === undefined) return undefined;
     return {
-      value: pose.value,
+      value: pose,
       score:
         Math.abs(x - sx) +
         Math.abs(z - sz) +
-        pose.score +
+        cost +
         hashSeed01(search.room.seed, `${spec.id}:${x},${z}`) * 0.1,
     };
   });
@@ -265,8 +250,11 @@ export const findCandidatePlacement = (
   search: PlacementSearch,
 ): PlacementOutcome<InteriorPropSpec> => {
   const bounds = resolveZoneRect(search.room, spec.zone_id);
-  const placed = findPosition(spec, search, bounds);
-  return placed ? { kind: 'placed', value: placed } : UNPLACEABLE;
+  for (const pose of anchorOptions(spec)) {
+    const placed = findPosition(pose, search, bounds);
+    if (placed) return { kind: 'placed', value: placed };
+  }
+  return UNPLACEABLE;
 };
 
 const indexGroups = (ordered: readonly InteriorPropSpec[]): Map<string, InteriorPropSpec[]> => {
@@ -302,9 +290,11 @@ const scoreGroupMembers = (
   candidate.failedIndex = Math.max(candidate.failedIndex, index);
   const { spec, bounds } = member;
   const [x, z] = [spec.at[0] + dx, spec.at[2] + dz];
-  const options = rankedPoses(moveProp(spec, x, z), bounds, search);
+  const options = anchorOptions(moveProp(spec, x, z));
   const tried = options.length > 1 ? new Set<string | undefined>() : undefined;
-  for (const { value: pose, score } of options) {
+  for (const pose of options) {
+    const score = scorePose(pose, bounds, search);
+    if (score === undefined) continue;
     const reservations = propReservations(pose, search, bounds);
     // At this member and offset, identical writes leave the same search state for the suffix.
     if (tried) {
@@ -314,10 +304,8 @@ const scoreGroupMembers = (
     }
     const undo: ReservationUndo = [];
     reserveProp(reservations, search, undo);
-    search.facing.commit(spec, pose);
     candidate.poses.push(pose);
     const remaining = scoreGroupMembers(members, [dx, dz], search, candidate);
-    search.facing.commit(spec, spec);
     for (const restore of undo.reverse()) restore();
     if (remaining !== undefined) return score + remaining;
     candidate.poses.pop();
@@ -426,6 +414,37 @@ const findAuthoredCollision = (
   return undefined;
 };
 
+// Rank turns against the actual anchors. Withdraw only this prop so every other
+// body and front remains reserved until the winning pose replaces it.
+const commitFacings = (
+  specs: Map<InteriorPropSpec, InteriorPropSpec>,
+  withdrawals: ReadonlyMap<InteriorPropSpec, ReservationUndo>,
+  search: PlacementSearch,
+): void => {
+  const facing = createFacingScorer(search.room, [...specs.values()], search.structure);
+  for (const [source, anchor] of specs) {
+    const options = poseOptions(anchor);
+    if (options.length === 1) continue;
+    for (const restore of withdrawals.get(source)!) restore();
+    const bounds = resolveZoneRect(search.room, anchor.zone_id);
+    let best = anchor;
+    let cost = Infinity;
+    let preference = -Infinity;
+    for (const pose of options) {
+      const score = scorePose(pose, bounds, search);
+      if (score === undefined || score > cost) continue;
+      const rank = facing.score(anchor, pose);
+      if (score === cost && rank <= preference) continue;
+      best = pose;
+      cost = score;
+      preference = rank;
+    }
+    reserveProp(propReservations(best, search, bounds), search);
+    facing.commit(anchor, best);
+    specs.set(source, best);
+  }
+};
+
 /** Plans all room props and group members in one private occupancy draft. */
 export const planPropPlacements = (
   ordered: readonly InteriorPropSpec[],
@@ -437,12 +456,12 @@ export const planPropPlacements = (
     structure,
     occupied: { clearance: cloneOccupied(structure.solids), bodies: new Map() },
     reservedFront: new Map(),
-    facing: createFacingScorer(room, ordered, structure),
     spine: buildCirculationSpine(room, structure),
   };
   const placementOrder = deferThinWallMounts(ordered, structure);
   const groups = indexGroups(placementOrder);
   const specs = new Map<InteriorPropSpec, InteriorPropSpec>();
+  const withdrawals = new Map<InteriorPropSpec, ReservationUndo>();
   for (const prop of placementOrder) {
     if (specs.has(prop)) continue;
     const group = prop.group_id ? groups.get(prop.group_id) : undefined;
@@ -452,10 +471,12 @@ export const planPropPlacements = (
     const outcome = findPlacements(batch, search);
     if (outcome.kind === 'unplaceable') return { ...outcome, group: group ?? [] };
     outcome.poses.forEach((pose, index) => {
-      reserveProp(propReservations(pose, search), search);
-      search.facing.commit(batch[index]!, pose);
+      const undo: ReservationUndo = [];
+      reserveProp(propReservations(pose, search), search, undo);
+      withdrawals.set(batch[index]!, undo);
       specs.set(batch[index]!, pose);
     });
   }
+  commitFacings(specs, withdrawals, search);
   return { kind: 'placed', specs };
 };
