@@ -21,8 +21,7 @@ type DirtyBounds = readonly [number, number, number, number];
 
 const EMPTY_BOUNDS: DirtyBounds = [0, 0, 0, 0];
 const COVERAGE_SLOPE = 4;
-const FULL_CANVAS_COVERAGE_SLOPE = 1.5;
-export const RETAINED_SDF_CUTOFF = Math.max(0.5 / COVERAGE_SLOPE, 0.5 / FULL_CANVAS_COVERAGE_SLOPE);
+export const RETAINED_SDF_CUTOFF = 0.5 / COVERAGE_SLOPE;
 const GRADIENT_PROBE_OFFSET = 0.5;
 // Keep the widest part probe and one additional center for bilinear sampling.
 const CLIP_FIELD_MARGIN = Math.ceil(GRADIENT_PROBE_OFFSET * MAX_PART_SCALE) + 1;
@@ -353,8 +352,22 @@ export const rasterizeFullCanvasSdf = (
   scratch: SdfScratchBuffers,
   retainSdf: boolean,
 ): RasterizedSdf => {
-  const state = readScratchState(scratch, width, height);
   const bounds: DirtyBounds = width > 0 && height > 0 ? [0, 0, width, height] : EMPTY_BOUNDS;
+  if (clipField) {
+    return rasterizeSdfLayer(
+      (x, y) => ({ dist: -Math.min(x, width - x, y, height - y) }),
+      width,
+      height,
+      bounds,
+      clipField,
+      inset,
+      0,
+      false,
+      { ...scratch, needsGradient: false },
+      retainSdf,
+    );
+  }
+  const state = readScratchState(scratch, width, height);
   const total = width * height;
   const sdf = retainSdf ? new Float32Array(total) : state.sdf;
   if (!retainSdf) state.sdfDirty = bounds;
@@ -362,21 +375,11 @@ export const rasterizeFullCanvasSdf = (
   clearWindow(state.gradY, width, state.gradDirty, 0);
   state.gradDirty = EMPTY_BOUNDS;
   state.coverageDirty = bounds;
-  if (clipField) {
-    const recordCoverage = beginClipLayer(scratch.telemetry, clipField, inset);
-    for (let i = 0; i < total; i += 1) {
-      const cd = clipField[i]! + inset;
-      sdf[i] = cd;
-      state.coverage[i] = Math.max(0, Math.min(1, 0.5 - cd * FULL_CANVAS_COVERAGE_SLOPE));
-      recordCoverage?.(i, state.coverage[i]!);
-    }
-  } else {
-    state.coverage.fill(1);
-    for (let y = 0; y < height; y += 1) {
-      const dy = Math.min(y + 0.5, height - (y + 0.5));
-      for (let x = 0; x < width; x += 1) {
-        sdf[y * width + x] = -Math.min(Math.min(x + 0.5, width - (x + 0.5)), dy);
-      }
+  state.coverage.fill(1);
+  for (let y = 0; y < height; y += 1) {
+    const dy = Math.min(y + 0.5, height - (y + 0.5));
+    for (let x = 0; x < width; x += 1) {
+      sdf[y * width + x] = -Math.min(Math.min(x + 0.5, width - (x + 0.5)), dy);
     }
   }
   const { coverage, gradX, gradY } = state;
