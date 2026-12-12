@@ -1,3 +1,4 @@
+import { geometryKinds } from './geometryKinds';
 import type { AssetQualityProfile } from '../../../model/compiled';
 import type {
   AssetDeclaration,
@@ -168,7 +169,7 @@ const countGeometryPrimitives = (stmts: readonly AssetGeometryStatement[]): numb
   let count = 0;
   for (const stmt of stmts) {
     if (stmt.kind !== 'geometry-block') continue;
-    if (stmt.keyword === 'cube' || stmt.keyword === 'plane') count += 1;
+    if (geometryKinds[stmt.keyword].role === 'primitive') count += 1;
     count += countGeometryPrimitives(stmt.statements);
   }
   return count;

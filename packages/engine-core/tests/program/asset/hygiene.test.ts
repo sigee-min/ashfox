@@ -6,71 +6,7 @@ import { workspaceFixture } from '../../project/workspace/fixtures';
 import { checkAssetHygiene } from '../../../src/compiler/program/asset/hygiene';
 import { parseAssetSource } from '../../../src/project/program/asset/parse';
 import type { WorkspaceCompilationFile } from '../../../src/project/workspace/closure';
-import { compileDirectoryWorkspace } from '../../support/camera';
-
-const compileFiles = (entry: string, files: readonly { path: string; source: string }[]) => {
-  const entryFile = files.find((f) => f.path === entry);
-  const entryMatch = entryFile?.source.match(/\bmodel\s+(\S+)/u);
-  const entryName = entryMatch?.[1] ?? 'hygiene';
-  const cfg = JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 2,
-    name: 'hygiene',
-    packages: [
-      {
-        name: 'hygiene',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          dependencies: [],
-          entries: [{ name: entryName, path: entry }],
-          modules: files
-            .filter((f) => f.path !== entry)
-            .map((f) => ({
-              path: f.path,
-              subpath: `./${f.path.replace(/\.ashfox$/u, '')}`,
-            })),
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [],
-  });
-  return compileDirectoryWorkspace(
-    cfg,
-    files.map((f) => ({ path: `assets/models/${f.path}`, source: f.source })),
-  );
-};
-
-const diagnosticCodes = (result: ReturnType<typeof compileFiles>): string[] => {
-  if (result.ok) return [];
-  const codes: string[] = [];
-  for (const d of result.diagnostics) {
-    codes.push(d.code);
-    if (!d.message.startsWith('[')) continue;
-    try {
-      const parsed = JSON.parse(d.message) as Array<{ code?: string }>;
-      for (const inner of parsed) {
-        if (inner.code) codes.push(inner.code);
-      }
-    } catch {
-      // ignore non-json message
-    }
-  }
-  return codes;
-};
-
-const minRig = `  rig contract R {
-    handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
-  }
-  skeleton Skel implements R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
-  }`;
+import { compileFiles, diagnosticCodes, minRig } from '../../support/hygiene';
 
 const surfaceModule = `ashfox 1
 module mat {
@@ -182,44 +118,6 @@ ${minRig}
     use Body as body { skel = R; skin = Stone; }
 }`;
 
-const creatureCubeLines = (count: number): string =>
-  Array.from(
-    { length: count },
-    (_, i) =>
-      `        cube p${i} { origin = (-2u, ${i}u, -2u); size = (4u, 1u, 4u); surface = skin.c; }`,
-  ).join('\n');
-
-const monolithicCreatureMain = `ashfox 1
-model big_creature {
-${minRig}
-  surface contract S { chart c box { coverage = opaque; } material = opaque; }
-  surface Coat: S {
-    material = opaque;
-    texture atlas {
-      atlas = (128px, 128px);
-      density = 1;
-      background = base;
-      background_alpha = 255;
-      palette { base = (#663311, #885533, #aa7755); hi = (#774422, #aa7744, #ddaa77); }
-      chart c box { fill = base; grain = none; pattern border { paint = hi; width = 1px; edges = all; } }
-      tone painterly;
-    }
-  }
-  component Body {
-    requires rig skel: R;
-    requires surface skin: S;
-    bind bone root to skel.root;
-    geometry {
-      bone root {
-${creatureCubeLines(20)}
-      }
-    }
-  }
-  settings { density = 16; forward = north; profile = creature; }
-    skeleton = Skel;
-    use Body as body { skel = R; skin = Coat; }
-}`;
-
 const mixedModule = `ashfox 1
 module mixed {
   export rig contract R {
@@ -326,26 +224,6 @@ const unusedStampRes = compileFiles('main.ashfox', [
   { path: 'main.ashfox', source: unusedStampSource },
 ]);
 assert.ok(diagnosticCodes(unusedStampRes).includes('asset.texture.unused-stamp'));
-
-const monolithicRes = compileFiles('main.ashfox', [
-  { path: 'main.ashfox', source: monolithicCreatureMain },
-]);
-assert.ok(diagnosticCodes(monolithicRes).includes('asset.monolithic-entry'));
-
-const longProp = monolithicCreatureMain.replace('profile = creature', 'profile = prop');
-const propLines = longProp.split('\n').filter((line) => line.trim()).length;
-const atLineLimit = `${longProp}\r\n${'// padding\r\n \t\r\n'.repeat(220 - propLines)}`;
-const propAtLineLimit = compileFiles('main.ashfox', [{ path: 'main.ashfox', source: atLineLimit }]);
-assert.ok(
-  propAtLineLimit.ok,
-  propAtLineLimit.ok ? undefined : JSON.stringify(propAtLineLimit.diagnostics),
-);
-const propOverLineLimit = compileFiles('main.ashfox', [
-  { path: 'main.ashfox', source: `${atLineLimit}// one more` },
-]);
-assert.ok(diagnosticCodes(propOverLineLimit).includes('asset.monolithic-entry'));
-assert.equal(propOverLineLimit.ok, false);
-assert.ok(propOverLineLimit.diagnostics.some((d) => d.message.includes('221 non-empty lines')));
 
 const mixedModuleRes = compileFiles('main.ashfox', [
   { path: 'mixed.ashfox', source: mixedModule },

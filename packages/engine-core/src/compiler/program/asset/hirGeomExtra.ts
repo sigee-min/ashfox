@@ -1,3 +1,4 @@
+import { geometryKinds, isSlotVariant, type GeometryOption } from './geometryKinds';
 import { freeze } from '../../../immutable';
 import { docsHint, formatDidYouMean } from '../../../project/source/suggest';
 import type {
@@ -42,33 +43,11 @@ const compileProperty = (
       });
 };
 
-const OPTION_SPECS: Readonly<
-  Record<
-    'axis' | 'slope' | 'placement',
-    { readonly hosts: readonly string[]; readonly allowed: readonly string[] }
-  >
-> = Object.freeze({
-  axis: { hosts: ['taper', 'cylinder'], allowed: ['x', 'y', 'z'] },
-  slope: { hosts: ['wedge'], allowed: ['north', 'south', 'east', 'west'] },
-  placement: { hosts: ['expression_slot'], allowed: ['front', 'lateral_pair', 'corner_wrap'] },
-});
-
 const compileOptionProperty = (
-  statement: AssetGeometryBlock,
+  spec: GeometryOption,
   property: AssetGeometryProperty,
   context: GeomExtraContext,
 ): Extract<TypedGeometryStatement, { readonly kind: 'typed-geometry-option' }> | null => {
-  const optName = property.name as 'axis' | 'slope' | 'placement';
-  const spec = OPTION_SPECS[optName];
-  if (!spec.hosts.includes(statement.keyword)) {
-    context.issue(
-      context.path,
-      property.span,
-      'asset.invalid-geometry-property',
-      `Property "${property.name}" is not allowed on a ${statement.keyword}.`,
-    );
-    return null;
-  }
   const val = property.value;
   if (val.kind !== 'name' || !spec.allowed.includes(val.value)) {
     const suggestion = val.kind === 'name' ? formatDidYouMean(val.value, spec.allowed) : '';
@@ -83,7 +62,7 @@ const compileOptionProperty = (
   }
   return freeze({
     kind: 'typed-geometry-option',
-    name: optName,
+    name: spec.name,
     value: val.value,
     span: property.span,
   });
@@ -166,16 +145,13 @@ const compileExprVariant = (
 const reportUnknownGeomProp = (
   statement: AssetGeometryBlock,
   property: AssetGeometryProperty,
-  schema: Readonly<Record<string, AssetExpectedType>>,
-  ownsSurface: boolean,
   context: GeomExtraContext,
 ): void => {
+  const { fields, role, option } = geometryKinds[statement.keyword];
   const allowed = [
-    ...Object.keys(schema),
-    ...(ownsSurface ? ['mirror_x'] : []),
-    ...(statement.keyword === 'taper' || statement.keyword === 'cylinder' ? ['axis'] : []),
-    ...(statement.keyword === 'wedge' ? ['slope'] : []),
-    ...(statement.keyword === 'expression_slot' ? ['placement'] : []),
+    ...Object.keys(fields),
+    ...(role === 'primitive' ? ['mirror_x'] : []),
+    ...(option ? [option.name] : []),
   ];
   context.issue(
     context.path,
@@ -190,29 +166,28 @@ const reportUnknownGeomProp = (
 export const compileGeometryPropertyEntry = (
   statement: AssetGeometryBlock,
   property: AssetGeometryProperty,
-  schema: Readonly<Record<string, AssetExpectedType>>,
-  ownsSurface: boolean,
   context: GeomExtraContext,
   typed: TypedGeometryStatement[],
 ): boolean => {
+  const { fields, role, option } = geometryKinds[statement.keyword];
   if (property.name === 'mirror_x') {
-    const mirrored = compileMirrorProperty(statement, property, ownsSurface, context);
+    const mirrored = compileMirrorProperty(statement, property, role === 'primitive', context);
     if (mirrored !== null) typed.push(mirrored);
     return false;
   }
-  if (property.name === 'axis' || property.name === 'slope' || property.name === 'placement') {
-    const opt = compileOptionProperty(statement, property, context);
+  if (option?.name === property.name) {
+    const opt = compileOptionProperty(option, property, context);
     if (opt !== null) typed.push(opt);
     return false;
   }
-  const expected = schema[property.name];
-  if (expected === undefined && statement.keyword === 'expression_slot') {
+  if (role === 'slot' && isSlotVariant(property.name)) {
     const variant = compileExprVariant(property, context);
     if (variant !== null) typed.push(variant);
     return variant !== null;
   }
+  const expected = Object.hasOwn(fields, property.name) ? fields[property.name] : undefined;
   if (expected === undefined) {
-    reportUnknownGeomProp(statement, property, schema, ownsSurface, context);
+    reportUnknownGeomProp(statement, property, context);
     return false;
   }
   const value = compileProperty(property, expected, context);
