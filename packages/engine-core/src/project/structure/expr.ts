@@ -5,7 +5,7 @@ import {
   type Cursor,
   type ExprVec2,
   type ExprVec3,
-  type StructureParamValue,
+  type StructureSourceUnit,
   type StructureScalarExpr,
 } from './contract';
 
@@ -159,7 +159,7 @@ const evalBinary = (op: string, a: number, b: number, file: string, ptr: string)
 
 const evalNode = (
   node: ExprNode,
-  params: Readonly<Record<string, StructureParamValue>>,
+  params: StructureSourceUnit['params'],
   file: string,
   ptr: string,
 ): number => {
@@ -192,7 +192,7 @@ const evalNode = (
 
 export const evaluateScalarExpr = (
   expr: StructureScalarExpr,
-  params: Readonly<Record<string, StructureParamValue>>,
+  params: StructureSourceUnit['params'],
   file: string,
   ptr = 'expr',
 ): number => {
@@ -212,7 +212,7 @@ export const evaluateScalarExpr = (
 
 export const evaluateScalarInt = (
   expr: StructureScalarExpr,
-  params: Readonly<Record<string, StructureParamValue>>,
+  params: StructureSourceUnit['params'],
   file: string,
   ptr = 'expr',
 ): number => {
@@ -223,7 +223,7 @@ export const evaluateScalarInt = (
 
 export const evaluateExprVec2 = (
   vec: ExprVec2,
-  params: Readonly<Record<string, StructureParamValue>>,
+  params: StructureSourceUnit['params'],
   file: string,
   ptr = 'vec2',
 ): readonly [number, number] => [
@@ -233,7 +233,7 @@ export const evaluateExprVec2 = (
 
 export const evaluateExprVec3 = (
   vec: ExprVec3,
-  params: Readonly<Record<string, StructureParamValue>>,
+  params: StructureSourceUnit['params'],
   file: string,
   ptr = 'vec3',
 ): readonly [number, number, number] => [

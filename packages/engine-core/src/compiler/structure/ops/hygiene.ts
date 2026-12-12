@@ -2,7 +2,7 @@ import type {
   CardinalFacing,
   IntVec3,
   StructureOp,
-  StructureSourceUnit,
+  ResolvedStructureUnit,
 } from '../../../project/structure/contract';
 import { parseBlockState } from '../../../project/structure/state';
 import type { StructureCustomPlacement } from '../contract';
@@ -134,7 +134,7 @@ export const markSkippedOpRefs = (
 };
 
 const collectExportedModuleRefs = (
-  unit: StructureSourceUnit,
+  unit: ResolvedStructureUnit,
   paletteKeys: Set<string>,
   imports: Set<string>,
 ): void => {
@@ -151,7 +151,7 @@ const collectExportedModuleRefs = (
 const checkStructureUnitHygiene = (
   filePath: string,
   rootPath: string,
-  unit: StructureSourceUnit,
+  unit: ResolvedStructureUnit,
   usedImports: ReadonlyMap<string, Set<string>>,
   usedPaletteKeys: ReadonlyMap<string, Set<string>>,
   usedPrefabs: ReadonlyMap<string, Set<string>>,
@@ -174,7 +174,7 @@ const checkStructureUnitHygiene = (
 };
 
 export const resolveStructurePrefab = (
-  units: ReadonlyMap<string, StructureSourceUnit>,
+  units: ReadonlyMap<string, ResolvedStructureUnit>,
   relative: (owner: string, spec: string) => string,
   ownerPath: string,
   ref: string,
@@ -204,7 +204,7 @@ export const resolveStructurePrefab = (
 
 const collectReachableUnits = (
   rootPath: string,
-  units: ReadonlyMap<string, StructureSourceUnit>,
+  units: ReadonlyMap<string, ResolvedStructureUnit>,
   relative: (owner: string, spec: string) => string,
 ): ReadonlySet<string> => {
   const visited = new Set<string>();
@@ -226,7 +226,7 @@ const collectReachableUnits = (
 
 export const verifyReachableHygiene = (
   rootPath: string,
-  units: ReadonlyMap<string, StructureSourceUnit>,
+  units: ReadonlyMap<string, ResolvedStructureUnit>,
   relative: (owner: string, spec: string) => string,
   usedImports: ReadonlyMap<string, Set<string>>,
   usedPaletteKeys: ReadonlyMap<string, Set<string>>,

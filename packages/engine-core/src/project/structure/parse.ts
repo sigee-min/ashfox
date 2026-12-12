@@ -18,7 +18,7 @@ import {
   parseAshfoxTop,
 } from '../program/syntax/blockLowering';
 import { extractExportedDesignData, type DesignCheck } from '../program/syntax/designExtract';
-import { lowerDesignValue } from '../program/syntax/designBuiltins';
+
 import {
   DEFAULT_DATA_VERSION,
   DEFAULT_STRUCTURE_DENSITY,
@@ -30,7 +30,8 @@ import {
   type IntVec3,
   type StructureDensity,
   type StructureImport,
-  type StructureOp,
+  type StructureSourceOp,
+  type StructureDesignRef,
   type StructurePaletteEntry,
   type StructureParamValue,
   type StructurePrefab,
@@ -39,7 +40,7 @@ import {
   type StructureSourceUnit,
 } from './contract';
 import { evaluateScalarExpr } from './expr';
-import { exprToNumber, exprToScalar, failAst } from './grammar';
+import { designReference, exprToNumber, exprToScalar, failAst } from './grammar';
 import { STRUCTURE_OP_KINDS, parseOpStatements, parseSingleOp } from './ops';
 import { formatBlockState, minecraftStateError, parseBlockState } from './state';
 
@@ -51,15 +52,14 @@ interface StructureDraft {
   readonly outputs: RawDeclaredOutput[];
   readonly previews: RawDeclaredPreview[];
   look: ParsedLookBlock | null;
-  readonly params: Record<string, StructureParamValue>;
+  readonly params: Record<string, StructureParamValue | StructureDesignRef>;
   readonly paramSources: Record<string, StructureScalarExpr>;
-  readonly designs: Record<string, Record<string, StructureParamValue>>;
   readonly rawDesigns: Record<string, Record<string, AshfoxExpr>>;
   readonly designChecks: Record<string, readonly DesignCheck[]>;
-  readonly palette: Record<string, StructurePaletteEntry>;
-  readonly prefabs: StructurePrefab[];
+  readonly palette: Record<string, StructurePaletteEntry | StructureDesignRef>;
+  readonly prefabs: StructurePrefab<StructureDesignRef>[];
   readonly prefabNames: Set<string>;
-  readonly ops: StructureOp[];
+  readonly ops: StructureSourceOp[];
   density: StructureDensity | null;
   seed: number | null;
   size: IntVec3 | null;
@@ -136,15 +136,6 @@ const readPaletteExpr = (expr: AshfoxExpr, file: string): StructurePaletteEntry 
   return failAst(file, expr.span, 'minecraft state, mix(...), or asset(...)', expr.kind);
 };
 
-/** `alias.Design.field` over an imported alias; palettes resolve it to a block state later. */
-const isDesignRef = (
-  expr: AshfoxExpr,
-  draft: StructureDraft,
-): expr is Extract<AshfoxExpr, { kind: 'path' }> =>
-  expr.kind === 'path' &&
-  expr.value.split('.').length === 3 &&
-  draft.aliases.has(expr.value.split('.')[0]!);
-
 const readPalette = (block: AshfoxBlock, draft: StructureDraft): void => {
   for (const stmt of block.statements) {
     if (stmt.kind !== 'assign')
@@ -153,9 +144,8 @@ const readPalette = (block: AshfoxBlock, draft: StructureDraft): void => {
     if (stmt.path in draft.palette) {
       return failAst(draft.file, stmt.span, `unique palette key ${stmt.path}`, stmt.path);
     }
-    draft.palette[stmt.path] = isDesignRef(stmt.value, draft)
-      ? { kind: 'block', state: stmt.value.value }
-      : readPaletteExpr(stmt.value, draft.file);
+    draft.palette[stmt.path] =
+      designReference(stmt.value) ?? readPaletteExpr(stmt.value, draft.file);
   }
 };
 
@@ -167,11 +157,10 @@ const readParams = (block: AshfoxBlock, draft: StructureDraft): void => {
     if (stmt.path in draft.params) {
       return failAst(draft.file, stmt.span, `unique param ${stmt.path}`, stmt.path);
     }
-    if (
-      stmt.value.kind === 'string' ||
-      stmt.value.kind === 'boolean' ||
-      isDesignRef(stmt.value, draft)
-    ) {
+    const ref = designReference(stmt.value);
+    if (ref) {
+      draft.params[stmt.path] = ref;
+    } else if (stmt.value.kind === 'string' || stmt.value.kind === 'boolean') {
       draft.params[stmt.path] = stmt.value.value;
     } else {
       const scalar = exprToScalar(stmt.value, draft.file);
@@ -353,14 +342,6 @@ const collectStructureDesigns = (
   );
   Object.assign(draft.designChecks, checks);
   for (const [designName, fields] of extracted) {
-    const rec: Record<string, StructureParamValue> = {};
-    for (const [k, expr] of fields) {
-      const val = lowerDesignValue(expr);
-      if (typeof val === 'number' || typeof val === 'boolean' || typeof val === 'string') {
-        rec[k] = val;
-      }
-    }
-    draft.designs[designName] = rec;
     draft.rawDesigns[designName] = Object.fromEntries(fields.entries());
   }
 };
@@ -375,7 +356,6 @@ const createStructureDraft = (file: string, kind: 'structure' | 'module'): Struc
   look: null,
   params: {},
   paramSources: {},
-  designs: {},
   rawDesigns: {},
   designChecks: {},
   palette: {},
@@ -400,7 +380,6 @@ const buildStructureUnit = (
   look: StructureSourceUnit['look'],
 ): StructureSourceUnit => {
   const paramSources = nonEmptyRecord(draft.paramSources);
-  const designs = nonEmptyRecord(draft.designs);
   const rawDesigns = nonEmptyRecord(draft.rawDesigns);
   const designChecks = nonEmptyRecord(draft.designChecks);
   return deepFreeze({
@@ -413,7 +392,6 @@ const buildStructureUnit = (
     ...(look ? { look } : {}),
     params: draft.params,
     ...(paramSources ? { paramSources } : {}),
-    ...(designs ? { designs } : {}),
     ...(rawDesigns ? { rawDesigns } : {}),
     ...(designChecks ? { designChecks } : {}),
     density: draft.density ?? DEFAULT_STRUCTURE_DENSITY,

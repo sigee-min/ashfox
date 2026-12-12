@@ -337,6 +337,7 @@
       "packages/engine-core/tests/program/stdlibsearch.test.ts": 3268,
       "packages/engine-core/tests/program/streetpit.test.ts": 153,
       "packages/engine-core/tests/program/streetwall.test.ts": 44637,
+      "packages/engine-core/tests/program/structdesign.test.ts": 20,
       "packages/engine-core/tests/program/structphys.test.ts": 28,
       "packages/engine-core/tests/program/structsubvol.test.ts": 1314,
       "packages/engine-core/tests/program/structtrim.test.ts": 11560,

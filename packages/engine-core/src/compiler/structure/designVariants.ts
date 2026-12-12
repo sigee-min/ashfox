@@ -1,5 +1,9 @@
 import type { CompiledModel } from '../../model/compiled';
-import type { StructureParamValue, StructureSourceUnit } from '../../project/structure/contract';
+import type {
+  ResolvedStructureUnit,
+  StructureParamValue,
+  StructureSourceUnit,
+} from '../../project/structure/contract';
 import { evaluateScalarExpr } from '../../project/structure/expr';
 import { compileEvaluatedStructure, requireStructureEntry } from './compile';
 import { evaluateResolvedStructure } from './eval';
@@ -11,7 +15,7 @@ import { failEval } from './weather/weathering';
 
 /** Own `export design` names of a structure entry, in declaration order. */
 const structureDesignNames = (unit: StructureSourceUnit): readonly string[] =>
-  Object.keys(unit.designs ?? {});
+  Object.keys(unit.rawDesigns ?? {});
 
 const assertOverride = (
   rootPath: string,
@@ -40,10 +44,10 @@ const assertOverride = (
  */
 const structureDesignVariantUnit = (
   rootPath: string,
-  unit: StructureSourceUnit,
+  unit: ResolvedStructureUnit,
   designs: Readonly<Record<string, Readonly<Record<string, StructureParamValue>>>>,
   designName: string,
-): StructureSourceUnit => {
+): ResolvedStructureUnit => {
   const design =
     designs[designName] ?? failEval(rootPath, 'structure.syntax', `unknown design "${designName}"`);
   for (const [field, value] of Object.entries(design)) {
