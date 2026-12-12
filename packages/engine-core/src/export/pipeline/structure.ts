@@ -5,7 +5,7 @@ import { withLookExtras } from '../targets/gltf/lookExtras';
 import { analyzeProjectAnimationCapabilities } from '../../animation/capability/project';
 import type { StructureProduct } from '../../compiler/structure/contract';
 import { canonicalTextureBytes } from '../texture';
-import { sealCanonicalBoneFrame, type ProjectDocument, type TextureAsset } from '../../model';
+import type { ProjectDocument, TextureAsset } from '../../model';
 import { createProjectDocument } from '../../project/create';
 import { canonicalJsonString } from '../../canonicalJson';
 import { sha256ByteDigest, sha256Digest } from '../../provenance/digest';
@@ -17,7 +17,8 @@ import { assertExportBundleMatchesPreset } from '../compatibility/target';
 import { glbBundleContent } from '../targets/gltf/bundle';
 import type { BlobResolver, ExportBundle } from '../contract';
 import { createCompactJsonExportFile } from '../json';
-import { exportGltfResolved } from '../targets/gltf/exporter';
+import { validateStructureGltfTarget } from './validate';
+import { exportValidatedGltf } from '../targets/gltf/exporter';
 import { buildGlb } from '../targets/gltf/mesh/glb';
 import { compressGltfWithMeshopt, compressGltfWithMeshoptSync } from '../targets/gltf/mesh/meshopt';
 import { buildStructureGltf } from '../targets/gltf/structure/structureGltf';
@@ -175,23 +176,15 @@ export async function exportStructureGltfResolved(
   if (isStructureProduct(input)) {
     return exportBakedStructureBundle(input, modelPath, identity, options);
   }
-  const snapshot = snapshotExportData(
-    input,
-    'structure.document',
-    'Structure document snapshot failed.',
-  );
-  for (const node of Object.values(snapshot.scene.nodes)) {
-    if (node.kind === 'bone') sealCanonicalBoneFrame(node);
-  }
-  const adapted = adaptProjectForExport(snapshot, { target: 'glb', modelPath });
+  const { canonical, validation } = validateStructureGltfTarget(input, modelPath);
   const build = {
     ...identity,
-    productHash: sha256Digest(canonicalJsonString(snapshot)) as Sha256Digest,
+    productHash: sha256Digest(canonicalJsonString(canonical)) as Sha256Digest,
   };
-  return exportGltfResolved(adapted, build, {
+  return exportValidatedGltf(validation, build, {
     includeLods: options.includeLods,
     camera: options.camera,
     look: options.look,
-    resolveBlob: structureBlobResolver(snapshot),
+    resolveBlob: structureBlobResolver(canonical),
   });
 }

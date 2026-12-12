@@ -7,7 +7,11 @@ import type { Sha256Digest } from '../../../project/workspace/contract';
 import { adaptProjectForExport, type ExportAdaptedDocument } from '../../adapter';
 import { type ExportBundle } from '../../contract';
 import { canonicalTextureBytes } from '../../texture';
-import { assertValidatedExportTargetDocument, validateExportTarget } from '../../pipeline/validate';
+import {
+  assertValidatedExportTargetDocument,
+  gltfValidationTarget,
+  validateExportTarget,
+} from '../../pipeline/validate';
 import { compileGltfAnimations } from './animation/animation';
 import { assembleGltfDocument } from './assemble';
 import { GltfBinaryWriter } from './mesh/binary';
@@ -108,11 +112,16 @@ export const exportGltfResolved = async (
   build: AssetBuildIdentity,
   options: GltfResolvedExportOptions,
 ): Promise<ExportBundle> => {
-  const validation = validateExportTarget(document, {
-    profileId: 'gltf.2',
-    errorMessage: 'glTF 2.0 export validation failed.',
-  });
+  return exportValidatedGltf(validateExportTarget(document, gltfValidationTarget), build, options);
+};
+
+export const exportValidatedGltf = async (
+  validation: ReturnType<typeof validateExportTarget<'gltf.2'>>,
+  build: AssetBuildIdentity,
+  options: GltfResolvedExportOptions,
+): Promise<ExportBundle> => {
   const validatedDocument = validation.document;
+  assertValidatedExportTargetDocument(validatedDocument, 'glb');
   await waitForMeshoptEncoder();
   const deferVertexCache = isMeshoptEncoderReady();
   const resolvedTextures = await resolveGltfTextures(validatedDocument, options.resolveBlob);

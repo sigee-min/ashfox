@@ -275,6 +275,14 @@ export function adaptProjectForExport(
   if (arguments.length !== 2)
     throw new TypeError('adaptProjectForExport expects a document and closed adapter input.');
   const canonical = canonicalProjectFromDeliveryShape(document as DeliveryShapedProject);
+  return adaptCanonicalProjectForExport(canonical, input);
+}
+
+/** Project a canonical document without undoing delivery transforms. */
+export function adaptCanonicalProjectForExport(
+  canonical: ProjectDocument,
+  input: ExportAdapterInput,
+): ExportAdaptedDocument {
   const adapter = resolveExportAdapter(input);
   const sceneTranslation =
     adapter.profile.id === 'minecraft.java_block' ? JAVA_BLOCK_SCENE_TRANSLATION : null;
