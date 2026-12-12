@@ -25,6 +25,7 @@ import {
   type ExprVec2,
   type ExprVec3,
   type IntVec2,
+  type StructureDesignRef,
   type StructureScalarExpr,
 } from './contract';
 
@@ -32,7 +33,14 @@ export const failAst = createDomainFail('structure.syntax', 'structure', (detail
   throw new StructureInputError(detail);
 });
 
+export const designReference = (expr: AshfoxExpr): StructureDesignRef | undefined => {
+  if (expr.kind !== 'path' || expr.segments.length !== 3) return undefined;
+  const [alias, design, field] = expr.segments;
+  return { kind: 'design-ref', alias, design, field, span: expr.span };
+};
+
 export interface AttrEntry {
+  readonly source: AshfoxExpr;
   readonly value: unknown;
   readonly span: SourceSpan;
   readonly unit?: AshfoxUnit;
@@ -157,9 +165,20 @@ const directNumberUnit = (expr: AshfoxExpr): AshfoxUnit | undefined => {
 export const readAssignEntry = (stmt: AshfoxAssignStmt, file: string): AttrEntry => {
   assertSimpleAssign(stmt, file, failAst);
   const unitNum = readUnitNumber(stmt.value);
-  if (unitNum) return { value: unitNum.value, span: stmt.span, unit: unitNum.unit };
+  if (unitNum)
+    return {
+      source: stmt.value,
+      value: unitNum.value,
+      span: stmt.span,
+      unit: unitNum.unit,
+    };
   const unit = directNumberUnit(stmt.value);
-  return { value: exprToAttrValue(stmt.value, file), span: stmt.span, ...(unit ? { unit } : {}) };
+  return {
+    source: stmt.value,
+    value: exprToAttrValue(stmt.value, file),
+    span: stmt.span,
+    ...(unit ? { unit } : {}),
+  };
 };
 
 export const readBlockAssigns = (block: AshfoxBlock, file: string): Record<string, AttrEntry> => {

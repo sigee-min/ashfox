@@ -184,7 +184,18 @@ export type StructureCanopyOp = Readonly<{
   droop?: StructureScalarExpr;
 }>;
 
-export type StructureOp =
+export interface StructureDesignRef {
+  readonly kind: 'design-ref';
+  readonly alias: string;
+  readonly design: string;
+  readonly field: string;
+  readonly span: AshfoxExpr['span'];
+}
+
+export type StructureSourceOp = StructureOp<StructureDesignRef>;
+export type ResolvedStructureUnit = StructureSourceUnit<never>;
+
+export type StructureOp<Ref extends StructureDesignRef = never> =
   | StructureLimbOp
   | StructureCanopyOp
   | Readonly<{
@@ -207,7 +218,7 @@ export type StructureOp =
   | Readonly<{
       op: 'roof';
       on?: string;
-      style: RoofStyle;
+      style: RoofStyle | Ref;
       axis: MirrorAxis;
       from?: ExprVec3;
       to?: ExprVec3;
@@ -228,13 +239,13 @@ export type StructureOp =
       /** Literal or param expression in `0..64`; `0` emits nothing (per-design gating). */
       count: StructureScalarExpr;
       step: number;
-      ops: readonly StructureOp[];
+      ops: readonly StructureOp<Ref>[];
     }>
   | Readonly<{
       op: 'mirror';
       axis: MirrorAxis;
       center: number;
-      ops: readonly StructureOp[];
+      ops: readonly StructureOp<Ref>[];
     }>
   | Readonly<{
       op: 'place';
@@ -248,7 +259,7 @@ export type StructureOp =
       y: StructureScalarExpr;
       height: StructureScalarExpr;
       jetty?: Readonly<Partial<Record<CardinalFacing, number>>>;
-      ops: readonly StructureOp[];
+      ops: readonly StructureOp<Ref>[];
     }>
   | Readonly<{
       op: 'room';
@@ -303,13 +314,13 @@ export type StructureOp =
       op: 'hook_decl';
     }>;
 
-export interface StructurePrefab {
+export interface StructurePrefab<Ref extends StructureDesignRef = never> {
   readonly id: string;
   readonly exported: boolean;
-  readonly ops: readonly StructureOp[];
+  readonly ops: readonly StructureOp<Ref>[];
 }
 
-export interface StructureSourceUnit {
+export interface StructureSourceUnit<Ref extends StructureDesignRef = StructureDesignRef> {
   readonly kind: 'structure' | 'module';
   readonly id: string;
   readonly imports: readonly StructureImport[];
@@ -317,10 +328,9 @@ export interface StructureSourceUnit {
   readonly outputs: readonly RawDeclaredOutput[];
   readonly previews: readonly RawDeclaredPreview[];
   readonly look?: LookBlockSpec;
-  readonly params: Readonly<Record<string, StructureParamValue>>;
+  readonly params: Readonly<Record<string, StructureParamValue | Ref>>;
   /** Source expression of every scalar param, re-evaluated in order for `designs` variants. */
   readonly paramSources?: Readonly<Record<string, StructureScalarExpr>>;
-  readonly designs?: Readonly<Record<string, Readonly<Record<string, StructureParamValue>>>>;
   readonly rawDesigns?: Readonly<Record<string, Readonly<Record<string, AshfoxExpr>>>>;
   readonly designChecks?: Readonly<Record<string, readonly DesignCheck[]>>;
   readonly density: StructureDensity;
@@ -330,9 +340,9 @@ export interface StructureSourceUnit {
   /** Authored grid floor `origin_y <= 0`: author `y = origin_y` maps to grid `y = 0` (buried roots). */
   readonly originY?: number;
   readonly dataVersion: number;
-  readonly palette: Readonly<Record<string, StructurePaletteEntry>>;
-  readonly prefabs: readonly StructurePrefab[];
-  readonly ops: readonly StructureOp[];
+  readonly palette: Readonly<Record<string, StructurePaletteEntry | Ref>>;
+  readonly prefabs: readonly StructurePrefab<Ref>[];
+  readonly ops: readonly StructureOp<Ref>[];
 }
 
 export class StructureInputError extends SourceInputError {

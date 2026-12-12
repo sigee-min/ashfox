@@ -1,193 +1,207 @@
+import type { AshfoxExpr } from '../../project/program/syntax/blockAst';
 import { lowerDesignValue } from '../../project/program/syntax/designBuiltins';
 import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/designResolve';
+import { assertClosedChoice } from '../../project/program/syntax/blockLowering';
 import type {
+  ResolvedStructureUnit,
+  StructureDesignRef,
   StructureOp,
   StructurePaletteEntry,
   StructureParamValue,
+  StructureSourceOp,
   StructureSourceUnit,
 } from '../../project/structure/contract';
+import { failAst } from '../../project/structure/grammar';
 import {
   formatBlockState,
   minecraftStateError,
   parseBlockState,
 } from '../../project/structure/state';
 import { ROOF_STYLES } from '../../project/structure/featureInterior';
-import { failEval } from './weather/weathering';
 
-type DesignMap = ReadonlyMap<
-  string,
-  Readonly<Record<string, Readonly<Record<string, StructureParamValue>>>>
->;
+type Fields = Readonly<Record<string, StructureParamValue>>;
+type Designs = Readonly<Record<string, Fields>>;
+type DesignMap = ReadonlyMap<string, Designs>;
+type Relative = (owner: string, spec: string) => string;
+type MarkImport = (owner: string, alias: string) => void;
+
+// Unresolved expressions survive graph evaluation. Report the path token before
+// lowerDesignValue can erase its provenance by converting it to a string.
+const checkReferences = (
+  file: string,
+  expr: AshfoxExpr,
+  fields: Readonly<Record<string, AshfoxExpr>>,
+): void => {
+  const visit = (child: AshfoxExpr) => checkReferences(file, child, fields);
+  switch (expr.kind) {
+    case 'path':
+      if (expr.segments.length > 1 || Object.hasOwn(fields, expr.value)) {
+        failAst(file, expr.span, 'resolvable acyclic design reference', expr.value);
+      }
+      break;
+    case 'binary':
+      visit(expr.left);
+      visit(expr.right);
+      break;
+    case 'unary':
+      visit(expr.operand);
+      break;
+    case 'member':
+      visit(expr.object);
+      break;
+    case 'call':
+      expr.args.forEach(visit);
+      break;
+    case 'tuple':
+      expr.elements.forEach(visit);
+      break;
+  }
+};
+
+const lowerFields = (file: string, fields: Readonly<Record<string, AshfoxExpr>>): Fields => {
+  const rec: Record<string, StructureParamValue> = Object.create(null);
+  for (const [field, expr] of Object.entries(fields)) {
+    checkReferences(file, expr, fields);
+    const val = lowerDesignValue(expr);
+    if (typeof val === 'number' || typeof val === 'boolean' || typeof val === 'string') {
+      rec[field] = val;
+    }
+  }
+  return rec;
+};
 
 const lowerCrossStructureDesigns = (
   units: ReadonlyMap<string, StructureSourceUnit>,
-  relative: (owner: string, spec: string) => string,
-  usedImports: Map<string, Set<string>>,
-): Map<string, Readonly<Record<string, Readonly<Record<string, StructureParamValue>>>>> => {
+  relative: Relative,
+  mark: MarkImport,
+): DesignMap => {
   const resolvedAst = resolveCrossModuleDesignGraph(
     units,
     relative,
-    (owner, alias) => {
-      const set = usedImports.get(owner) ?? new Set<string>();
-      set.add(alias);
-      usedImports.set(owner, set);
-    },
-    (filePath, designName, checkName) =>
-      failEval(filePath, 'structure.syntax', `passing design check "${designName}.${checkName}"`),
+    mark,
+    (file, design, check, span) =>
+      failAst(file, span, `passing design check "${design}.${check}"`, 'failed'),
   );
-  const lowered = new Map<
-    string,
-    Readonly<Record<string, Readonly<Record<string, StructureParamValue>>>>
-  >();
-  for (const [unitPath, designs] of resolvedAst) {
-    const outDesigns: Record<string, Readonly<Record<string, StructureParamValue>>> = {};
-    for (const [designName, fields] of Object.entries(designs)) {
-      const rec: Record<string, StructureParamValue> = {};
-      for (const [field, expr] of Object.entries(fields)) {
-        const val = lowerDesignValue(expr);
-        if (typeof val === 'number' || typeof val === 'boolean' || typeof val === 'string') {
-          rec[field] = val;
-        }
-      }
-      outDesigns[designName] = rec;
+  const lowered = new Map<string, Designs>();
+  for (const [file, designs] of resolvedAst) {
+    const out: Record<string, Fields> = Object.create(null);
+    for (const [name, fields] of Object.entries(designs)) {
+      out[name] = lowerFields(file, fields);
     }
-    lowered.set(unitPath, outDesigns);
+    lowered.set(file, out);
   }
   return lowered;
 };
 
-const buildUnitDesigns = (
-  ownerPath: string,
-  units: ReadonlyMap<string, StructureSourceUnit>,
-  loweredDesigns: ReadonlyMap<
-    string,
-    Readonly<Record<string, Readonly<Record<string, StructureParamValue>>>>
-  >,
-  relative: (owner: string, spec: string) => string,
-): DesignMap => {
-  const map = new Map<
-    string,
-    Readonly<Record<string, Readonly<Record<string, StructureParamValue>>>>
-  >();
-  const owner = units.get(ownerPath);
-  if (!owner) return map;
-  for (const imp of owner.imports) {
-    const targetPath = relative(ownerPath, imp.path);
-    const designs = loweredDesigns.get(targetPath) ?? units.get(targetPath)?.designs;
-    if (designs) map.set(imp.alias, designs);
-  }
-  return map;
-};
+interface Scope {
+  readonly file: string;
+  readonly lookup: (ref: StructureDesignRef, expected?: string) => StructureParamValue;
+}
 
-const lookupDesignStr = (
-  raw: string,
-  ownerPath: string,
-  designs: DesignMap,
-  usedImports: Map<string, Set<string>>,
-): StructureParamValue | undefined => {
-  const parts = raw.split('.');
-  if (parts.length !== 3) return undefined;
-  const [alias, designName, field] = parts as [string, string, string];
-  const val = designs.get(alias)?.[designName]?.[field];
-  if (val === undefined) return undefined;
-  const set = usedImports.get(ownerPath) ?? new Set<string>();
-  set.add(alias);
-  usedImports.set(ownerPath, set);
-  return val;
-};
-
-const resolveValue = (
-  val: unknown,
-  ownerPath: string,
-  designs: DesignMap,
-  usedImports: Map<string, Set<string>>,
-): unknown => {
-  if (typeof val === 'string') {
-    return lookupDesignStr(val, ownerPath, designs, usedImports) ?? val;
-  }
-  if (Array.isArray(val))
-    return val.map((item) => resolveValue(item, ownerPath, designs, usedImports));
-  if (!val || typeof val !== 'object') return val;
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(val)) {
-    out[k] = resolveValue(v, ownerPath, designs, usedImports);
-  }
-  return out;
-};
-
-/** Palette design references must land on a valid block state (canonicalised). */
-const resolvePaletteDesigns = (
+const createScope = (
+  file: string,
   unit: StructureSourceUnit,
-  ownerPath: string,
   designs: DesignMap,
-  usedImports: Map<string, Set<string>>,
-): StructureSourceUnit['palette'] => {
+  relative: Relative,
+  mark: MarkImport,
+): Scope => {
+  const imports = new Map(unit.imports.map(({ alias, path }) => [alias, path]));
+  return {
+    file,
+    lookup(ref, expected = 'known design field') {
+      const { alias, design, field, span } = ref;
+      const spec = imports.get(alias);
+      const value =
+        spec === undefined ? undefined : designs.get(relative(file, spec))?.[design]?.[field];
+      if (value === undefined) return failAst(file, span, expected, `${alias}.${design}.${field}`);
+      mark(file, alias);
+      return value;
+    },
+  };
+};
+
+const resolvePalette = (
+  unit: StructureSourceUnit,
+  scope: Scope,
+): ResolvedStructureUnit['palette'] => {
   const out: Record<string, StructurePaletteEntry> = {};
   for (const [key, entry] of Object.entries(unit.palette)) {
-    if (entry.kind !== 'block' || minecraftStateError(entry.state) === null) {
+    if (entry.kind !== 'design-ref') {
       out[key] = entry;
       continue;
     }
-    const value = lookupDesignStr(entry.state, ownerPath, designs, usedImports);
-    const error = typeof value === 'string' ? minecraftStateError(value) : null;
-    if (typeof value !== 'string' || error !== null) {
-      return failEval(
-        ownerPath,
-        'structure.syntax',
-        `palette "${key}" design reference "${entry.state}" is not a minecraft block state${error === null ? '' : `: ${error}`}`,
+    const value = scope.lookup(entry);
+    if (typeof value !== 'string' || minecraftStateError(value) !== null) {
+      return failAst(
+        scope.file,
+        entry.span,
+        `minecraft block state for palette "${key}"`,
+        String(value),
       );
     }
-    out[key] = { kind: 'block', state: formatBlockState(parseBlockState(value)) };
+    out[key] = {
+      kind: 'block',
+      state: formatBlockState(parseBlockState(value)),
+    };
   }
   return out;
 };
 
-const validateResolvedOps = (ops: readonly StructureOp[], ownerPath: string): void => {
-  for (const op of ops) {
-    if (op.op === 'roof' && !ROOF_STYLES.has(op.style)) {
-      failEval(ownerPath, 'structure.syntax', `Invalid resolved roof style "${op.style}"`);
+const resolveOps = (ops: readonly StructureSourceOp[], scope: Scope): readonly StructureOp[] =>
+  ops.map((op): StructureOp => {
+    if (op.op === 'floor' || op.op === 'repeat' || op.op === 'mirror') {
+      return { ...op, ops: resolveOps(op.ops, scope) };
     }
-    if ((op.op === 'floor' || op.op === 'repeat' || op.op === 'mirror') && op.ops.length > 0) {
-      validateResolvedOps(op.ops, ownerPath);
-    }
+    if (op.op !== 'roof') return op;
+    const ref = op.style;
+    if (typeof ref === 'string') return { ...op, style: ref };
+    const expected = 'Invalid resolved roof style';
+    const raw = scope.lookup(ref, expected);
+    const style = assertClosedChoice(
+      String(raw),
+      ROOF_STYLES,
+      scope.file,
+      ref.span,
+      expected,
+      failAst,
+    );
+    return { ...op, style };
+  });
+
+const resolveUnit = (unit: StructureSourceUnit, scope: Scope): ResolvedStructureUnit => {
+  const params: Record<string, StructureParamValue> = {};
+  for (const [name, value] of Object.entries(unit.params)) {
+    params[name] = typeof value === 'object' ? scope.lookup(value) : value;
   }
+  const palette = resolvePalette(unit, scope);
+  const ops = resolveOps(unit.ops, scope);
+  const prefabs = unit.prefabs.map((prefab) => ({
+    ...prefab,
+    ops: resolveOps(prefab.ops, scope),
+  }));
+  return { ...unit, params, palette, ops, prefabs };
 };
 
 export interface ResolvedStructureDesigns {
-  readonly units: ReadonlyMap<string, StructureSourceUnit>;
+  readonly units: ReadonlyMap<string, ResolvedStructureUnit>;
   readonly designs: DesignMap;
   readonly usedImports: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
-/** Resolves `alias.Design.field` references inside structure units and records used imports. */
 export const resolveStructureUnitDesigns = (
   units: ReadonlyMap<string, StructureSourceUnit>,
-  relative: (owner: string, spec: string) => string,
+  relative: Relative,
 ): ResolvedStructureDesigns => {
   const usedImports = new Map<string, Set<string>>();
-  const loweredDesigns = lowerCrossStructureDesigns(units, relative, usedImports);
-  const next = new Map<string, StructureSourceUnit>();
-  for (const [filePath, unit] of units) {
-    const designs = buildUnitDesigns(filePath, units, loweredDesigns, relative);
-    const palette = resolvePaletteDesigns(unit, filePath, designs, usedImports);
-    if (designs.size === 0) {
-      validateResolvedOps(unit.ops, filePath);
-      for (const prefab of unit.prefabs) validateResolvedOps(prefab.ops, filePath);
-      next.set(filePath, unit);
-      continue;
-    }
-    const params = resolveValue(unit.params, filePath, designs, usedImports) as Record<
-      string,
-      StructureParamValue
-    >;
-    const ops = resolveValue(unit.ops, filePath, designs, usedImports) as StructureOp[];
-    validateResolvedOps(ops, filePath);
-    const prefabs = unit.prefabs.map((prefab) => {
-      const prefabOps = resolveValue(prefab.ops, filePath, designs, usedImports) as StructureOp[];
-      validateResolvedOps(prefabOps, filePath);
-      return { ...prefab, ops: prefabOps };
-    });
-    next.set(filePath, { ...unit, params, palette, ops, prefabs });
+  const mark: MarkImport = (owner, alias) => {
+    const set = usedImports.get(owner) ?? new Set<string>();
+    set.add(alias);
+    usedImports.set(owner, set);
+  };
+  const designs = lowerCrossStructureDesigns(units, relative, mark);
+  const next = new Map<string, ResolvedStructureUnit>();
+  for (const [file, unit] of units) {
+    next.set(file, resolveUnit(unit, createScope(file, unit, designs, relative, mark)));
   }
-  return { units: next, designs: loweredDesigns, usedImports };
+  return { units: next, designs, usedImports };
 };

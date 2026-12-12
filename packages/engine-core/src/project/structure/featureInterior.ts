@@ -9,6 +9,8 @@ import type {
   RoofStyle,
   StairStyle,
   StructureOp,
+  StructureSourceOp,
+  StructureDesignRef,
 } from './contract';
 import {
   asBool,
@@ -21,6 +23,7 @@ import {
   asVec2,
   asVec3,
   assertAllowedAttrs,
+  designReference,
   failAst,
   pickOptStrs,
   readBlockAssigns,
@@ -29,9 +32,14 @@ import {
 } from './grammar';
 
 const STAIR_STYLES = new Set(['straight', 'l_turn', 'u_turn', 'spiral']);
-const DECK_ROOF_STYLES = new Set(['flat_parapet', 'cantilever', 'armored_bulkhead']);
-export const ROOF_STYLES = new Set(['gable', 'hip', 'pyramid', 'spire', ...DECK_ROOF_STYLES]);
-const DESIGN_REF_RE = /^[a-zA-Z_][a-zA-Z0-9_]*\.[a-zA-Z_][a-zA-Z0-9_]*\.[a-zA-Z_][a-zA-Z0-9_]*$/u;
+const DECK_ROOF_STYLES = new Set<RoofStyle>(['flat_parapet', 'cantilever', 'armored_bulkhead']);
+export const ROOF_STYLES = new Set<RoofStyle>([
+  'gable',
+  'hip',
+  'pyramid',
+  'spire',
+  ...DECK_ROOF_STYLES,
+]);
 
 const STAIR_KEYS = new Set([
   'in_room',
@@ -169,17 +177,22 @@ const parseRoofHeader = (
   file: string,
   span: SourceSpan,
 ): {
-  readonly style: RoofStyle;
+  readonly style: RoofStyle | StructureDesignRef;
   readonly axis: MirrorAxis;
   readonly pitch: RoofPitch;
   readonly overhang: number;
 } => {
   const rawStyle = asStr(file, span, attrs.style, 'style');
-  const style = (
-    DESIGN_REF_RE.test(rawStyle)
-      ? rawStyle
-      : assertClosedChoice(rawStyle, ROOF_STYLES, file, span, 'roof style', failAst)
-  ) as RoofStyle;
+  const style =
+    (attrs.style && designReference(attrs.style.source)) ??
+    assertClosedChoice(
+      rawStyle,
+      ROOF_STYLES,
+      file,
+      attrs.style?.span ?? span,
+      'roof style',
+      failAst,
+    );
   const axis = assertClosedChoice(
     String(attrs.axis?.value ?? 'z'),
     ['x', 'z'] as const,
@@ -204,7 +217,7 @@ const parseRoofHeader = (
   return { style, axis, pitch, overhang };
 };
 
-export const parseRoofOp = (stmt: AshfoxNamedBlock, file: string): StructureOp => {
+export const parseRoofOp = (stmt: AshfoxNamedBlock, file: string): StructureSourceOp => {
   const { attrs, blocks } = splitBlockParts(stmt.block, file);
   assertAllowedAttrs(file, stmt.span, attrs, ROOF_KEYS);
   const { style, axis, pitch, overhang } = parseRoofHeader(attrs, file, stmt.span);

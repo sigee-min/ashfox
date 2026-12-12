@@ -23,6 +23,7 @@ import type {
   StructureRoomMeta,
   StructureStairMeta,
 } from '../../src/compiler/structure/contract';
+import { resolveStructureUnitDesigns } from '../../src/compiler/structure/designResolve';
 import { createEvalState } from '../../src/compiler/structure/weather/weathering';
 import { compileStructureUnits, decodeStructureNbt, parseStructureSource } from '../../src/index';
 import type { CardinalFacing, IntVec3 } from '../../src/project/structure/contract';
@@ -310,7 +311,6 @@ const testHeadroomAndReachabilityShareOneAnswer = (): void => {
   assert.equal(lowDoor.report.clear_path_cells.length, 0);
   assert.ok(lowDoor.report.blocked_opening_count >= 1);
   assert.deepEqual(lowDoor.failed, ['door_to_stair_disconnected']);
-
   // Two sealed partitions make three regions; only the region holding the stairs reaches them.
   const wall = (id: string, at_pos: number) =>
     ({
@@ -398,7 +398,6 @@ const testDiningSeatsSurroundTable = (): void => {
     }
   }
 };
-
 const roomMeta = (name: string, from: IntVec3, to: IntVec3): StructureRoomMeta => ({
   name,
   kind: 'living',
@@ -449,6 +448,7 @@ const testRoomFixtureIndex = (): void => {
 };
 const testRepeatedRoomKeepsInstanceIdentity = (): void => {
   const unit = parseStructureSource(rotatedHouse(0), FILE);
+  const { units } = resolveStructureUnitDesigns(new Map([[FILE, unit]]), rel);
   const op = {
     op: 'interior',
     room: 'r',
@@ -459,7 +459,7 @@ const testRepeatedRoomKeepsInstanceIdentity = (): void => {
     stories: [],
   } as const;
   const compile = () => {
-    const state = createEvalState(FILE, new Map([[FILE, unit]]), rel);
+    const state = createEvalState(FILE, units, rel);
     const plank = 'minecraft:oak_planks';
     state.states.push(plank);
     state.stateToIdx.set(plank, 1);
