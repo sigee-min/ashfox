@@ -5,7 +5,6 @@ import type {
 } from '../../../../project/world/boulevard/contract';
 import type {
   BoulevardCrossing,
-  BoulevardGradeSample,
   BoulevardLane,
   BoulevardMedianSection,
   BoulevardSection,
@@ -14,19 +13,8 @@ import type {
   BoulevardStopBar,
   BoulevardTerrainInput,
 } from './contract';
-import {
-  buildAxisFrame,
-  buildGradeProfile,
-  sampleBoulevardGradeY,
-  stripQuad,
-  worldPoint,
-  type AxisFrame,
-} from './frame';
-import {
-  crossingSignalStations,
-  FURNITURE_CENTER_FROM_CURB,
-  placeBoulevardFurniture,
-} from './furniture';
+import { buildAxisFrame, buildGradeProfile, stripQuad, worldPoint, type AxisFrame } from './frame';
+import { placeBoulevardFurniture, type CrossingSignals } from './furniture';
 import { CIVIL_REGIME_PROFILES } from '../regime';
 
 export type {
@@ -140,14 +128,11 @@ const buildSidewalks = (
 
 const buildCrossings = (
   frame: AxisFrame,
-  stations: readonly number[],
+  signals: readonly CrossingSignals[],
   medianHalf: number,
   curbOffset: number,
-  gradeProfile: readonly BoulevardGradeSample[],
-): readonly BoulevardCrossing[] => {
-  const curbY = CIVIL_REGIME_PROFILES.modern_urban.curbHeightM;
-  const furnOffset = curbOffset + FURNITURE_CENTER_FROM_CURB;
-  return stations.map((station) => {
+): readonly BoulevardCrossing[] =>
+  signals.map(({ station, signalAnchors }) => {
     const z0 = Math.max(0, station - ZEBRA_WIDTH * 0.5);
     const z1 = Math.min(frame.length, station + ZEBRA_WIDTH * 0.5);
     const leftStopStation = Math.min(frame.length, station + STOP_BAR_OFFSET);
@@ -174,22 +159,15 @@ const buildCrossings = (
         curbOffset,
       ),
     };
-    const sig = crossingSignalStations(station, frame.length);
-    const [lx, lz] = worldPoint(frame, sig.left, -furnOffset);
-    const [rx, rz] = worldPoint(frame, sig.right, furnOffset);
     return {
       station,
       zebraWidth: ZEBRA_WIDTH,
       stopBarOffset: STOP_BAR_OFFSET,
       zebraPolygon: stripQuad(frame, z0, z1, -curbOffset, curbOffset),
       stopBars: [leftStopBar, rightStopBar],
-      signalAnchors: [
-        [lx, sampleBoulevardGradeY(gradeProfile, sig.left) + curbY, lz],
-        [rx, sampleBoulevardGradeY(gradeProfile, sig.right) + curbY, rz],
-      ],
+      signalAnchors,
     };
   });
-};
 
 /**
  * Deterministic cross-section planner (SSOT) for a straight 6-8 lane arterial boulevard.
@@ -205,12 +183,14 @@ export const planBoulevard = (
   const curbOffset = medianHalf + (spec.lanes / 2) * spec.laneWidth;
   const gradeProfile = buildGradeProfile(frame, terrain);
   const sidewalks = buildSidewalks(frame, curbOffset, spec);
-  const crossings = buildCrossings(frame, spec.crossings, medianHalf, curbOffset, gradeProfile);
-  const { treePits, slots } = placeBoulevardFurniture(frame, gradeProfile, crossings, curbOffset, {
-    treePitch: spec.treePitch,
-    median: spec.median,
+  const { treePits, slots, crossingSignals } = placeBoulevardFurniture(
+    frame,
+    gradeProfile,
+    spec,
+    curbOffset,
     seed,
-  });
+  );
+  const crossings = buildCrossings(frame, crossingSignals, medianHalf, curbOffset);
 
   return deepFreeze({
     name: spec.name,
