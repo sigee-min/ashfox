@@ -22,6 +22,8 @@ import type {
 import type { ProgramExpr } from '../../../project/program/syntax/contract';
 import type { AssemblyContext, AssemblyState } from './assembly';
 import { compileAndEvaluateHirExpression } from './hirValues';
+import { compileAssetExpression } from './value/compile';
+import { evaluateAssetExpression } from './value/evaluate';
 import type { AssetValue } from './value/contract';
 import type { TypedRigContract } from './contract';
 import {
@@ -254,37 +256,69 @@ export const buildCombatOps = (
   });
 };
 
+// Plain fractions need ratio context. Comparisons, products and remainders
+// infer their own result types, as do explicitly unit-tagged literals.
+const cueExpectation = (expr: ProgramExpr): 'ratio' | undefined => {
+  switch (expr.kind) {
+    case 'number':
+      return expr.unit === 'plain' ? 'ratio' : undefined;
+    case 'binary':
+      return expr.operator === '+' || expr.operator === '-' || expr.operator === '/'
+        ? 'ratio'
+        : undefined;
+    case 'unary':
+    case 'call':
+    case 'member':
+      return 'ratio';
+    default:
+      return undefined;
+  }
+};
+
+type CueScalar = NonNullable<CueEvent['payload']>[string];
+
 const evalCueProp = (
+  context: AssemblyContext,
   state: AssemblyState,
-  prop: AssetPropertyDecl,
-): string | number | boolean | null => {
-  const expr = prop.value;
-  if (expr.kind === 'string' || expr.kind === 'boolean' || expr.kind === 'name') return expr.value;
-  if (expr.kind === 'number') return Number(expr.numerator) / Number(expr.denominator);
-  const val = compileAndEvaluateHirExpression(
-    expr,
-    'ratio',
-    new Map(),
-    new Map(),
-    state.path,
-    () => {},
-  );
-  if (val?.kind === 'number') return toFloat(val);
-  if (val?.kind === 'boolean') return val.value;
-  if (val?.kind === 'color') return val.value;
-  return null;
+  expr: ProgramExpr,
+): CueScalar | null => {
+  // Bare identifiers are authored labels, not variable references.
+  if (expr.kind === 'name') return expr.value;
+  const typed = compileAssetExpression(expr, new Map(), cueExpectation(expr));
+  const result = typed.ok ? evaluateAssetExpression(typed.value, new Map()) : typed;
+  if (!result.ok) {
+    for (const { code, message } of result.diagnostics) {
+      context.issue(state.path, expr.span, code, message);
+    }
+    return null;
+  }
+  const value = result.value;
+  if (value.kind === 'vector') {
+    context.issue(
+      state.path,
+      expr.span,
+      'asset.invalid-property',
+      'Cue payloads require scalar values.',
+    );
+    return null;
+  }
+  return value.kind === 'number' ? toFloat(value) : value.value;
 };
 
 const buildCuePayload = (
+  context: AssemblyContext,
   state: AssemblyState,
   props: readonly AssetPropertyDecl[],
-): Record<string, string | number | boolean> => {
-  const entries: Record<string, string | number | boolean> = {};
+): CueEvent['payload'] => {
+  if (props.length === 0) return undefined;
+  const entries: Record<string, CueScalar> = {};
+  let valid = true;
   for (const prop of props) {
-    const converted = evalCueProp(state, prop);
-    if (converted !== null) entries[prop.name] = converted;
+    const value = evalCueProp(context, state, prop.value);
+    if (value === null) valid = false;
+    else entries[prop.name] = value;
   }
-  return entries;
+  return valid ? freeze(entries) : undefined;
 };
 
 const buildSingleCue = (
@@ -312,14 +346,14 @@ const buildSingleCue = (
       `Unknown cue anchor or joint "${cue.anchor}".${formatDidYouMean(cue.anchor, candidates, 3)}`,
     );
   }
-  const payload = buildCuePayload(state, cue.payload);
+  const payload = buildCuePayload(context, state, cue.payload);
   return freeze({
     kind: cue.cueKind,
     time,
     ...(endTime !== undefined ? { endTime } : {}),
     name: cue.name,
     ...(cue.anchor !== null ? { anchor: cue.anchor } : {}),
-    ...(Object.keys(payload).length > 0 ? { payload: freeze(payload) } : {}),
+    ...(payload ? { payload } : {}),
   });
 };
 
