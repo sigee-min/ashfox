@@ -128,18 +128,18 @@ interface TrimOverrides {
   readonly accentHex?: string;
 }
 
-const snapshotProfile = (profile: TrimProfile): TrimProfile => {
-  const { plinth, frame, opening, canopy, crown, accent } = profile.slots;
-  const slots = Object.freeze({
-    plinth: Object.freeze({ ...plinth }),
-    frame: Object.freeze({ ...frame }),
-    opening: Object.freeze({ ...opening }),
-    canopy: Object.freeze({ ...canopy }),
-    crown: Object.freeze({ ...crown }),
-    accent: Object.freeze({ ...accent }),
-  });
-  return Object.freeze({ ...profile, slots });
+const snapshotSlots = <T extends FacadeCraftSlots>(slots: T): T => {
+  const copy = { ...slots };
+  for (const key in copy) {
+    if (!Object.hasOwn(copy, key)) continue;
+    copy[key] = { ...copy[key] };
+    Object.freeze(copy[key]);
+  }
+  return Object.freeze(copy);
 };
+
+const snapshotProfile = (profile: TrimProfile): TrimProfile =>
+  Object.freeze({ ...profile, slots: snapshotSlots(profile.slots) });
 
 /** A caller-owned registry. Additional profiles register under their own arch IDs. */
 export class TrimProfileRegistry {
