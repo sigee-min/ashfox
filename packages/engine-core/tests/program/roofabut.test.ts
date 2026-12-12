@@ -15,10 +15,10 @@ const emit = (axis: 'x' | 'z', last: number, hit: number | null) => {
       overhang: 1,
       pitch: 'standard',
       underEave: true,
-      stair: 'ember:clay_stairs',
-      trim: 'ember:jade_stairs',
-      ridge: 'ember:clay_slab',
-      gable: 'ember:brick',
+      stair: 'minecraft:stone_brick_stairs',
+      trim: 'minecraft:oak_stairs',
+      ridge: 'minecraft:stone_brick_slab',
+      gable: 'minecraft:bricks',
       access: {
         canPlace: () => true,
         inBounds: () => true,
@@ -54,8 +54,11 @@ const checkEnds = (axis: 'x' | 'z', last: number, hit: number | null, expected: 
   ] as const) {
     const joined = end === hit;
     const edge = blocks.get(`${end},2,-1`);
-    assert.equal(edge?.split('[')[0], joined ? 'ember:clay_stairs' : 'ember:jade_stairs');
-    assert.equal(blocks.get(`${wall},2,1`), 'ember:brick');
+    assert.equal(
+      edge?.split('[')[0],
+      joined ? 'minecraft:stone_brick_stairs' : 'minecraft:oak_stairs',
+    );
+    assert.equal(blocks.get(`${wall},2,1`), 'minecraft:bricks');
     assert.equal(blocks.get(`${end},2,0`)?.includes('half=top') ?? false, !joined);
   }
   assert.deepEqual(probes, expected);
