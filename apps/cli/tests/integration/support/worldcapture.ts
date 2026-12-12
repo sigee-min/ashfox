@@ -31,6 +31,7 @@ export interface WorldShot extends Omit<WorldObservationPayload, 'manifestUrl' |
   readonly height: number;
   /** Test-only control frame hides world life while preserving the scene and camera. */
   readonly withoutLife?: boolean;
+  readonly withoutRain?: boolean;
 }
 
 type Prepared = ReturnType<typeof prepare>;
@@ -145,7 +146,7 @@ const placedStructureGlbs = (
 /** Renders one shot in a started browser against the shared world and structure servers. */
 export const renderShot = async (
   browser: Pick<ChromeRenderer, 'evaluate'>,
-  { width, height, withoutLife = false, ...view }: WorldShot,
+  { width, height, withoutLife = false, withoutRain = false, ...view }: WorldShot,
   servers: { readonly manifestUrl: string; readonly structures: Record<string, string> },
   lifeShadow: boolean,
   atlasAudit = false,
@@ -156,7 +157,7 @@ export const renderShot = async (
     );
   const payload: WorldObservationPayload = { ...view, ...servers };
   const frame = (await browser.evaluate(
-    `WorldTextureTest.renderWorldObservation(${JSON.stringify(payload)}, ${width}, ${height}, ${withoutLife}, ${atlasAudit})`,
+    `WorldTextureTest.renderWorldObservation(${JSON.stringify(payload)}, ${width}, ${height}, ${withoutLife}, ${atlasAudit}, ${withoutRain})`,
   )) as { readonly data?: unknown };
   assert.ok(typeof frame?.data === 'string', 'world render must return PNG data');
   return Buffer.from(frame.data, 'base64');
@@ -190,6 +191,7 @@ export const startWorldCapture = async (file: string, views: readonly [string, .
     await browser.start();
     return {
       browser,
+      bundle,
       assets: { manifestUrl: server.manifestUrl, structures: server.structures },
       shot: (name: string): WorldShot => {
         const { view, gif } = resolveValidatedPreviewView(

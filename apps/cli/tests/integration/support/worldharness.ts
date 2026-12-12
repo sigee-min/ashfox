@@ -23,14 +23,22 @@ export const renderWorldObservation = async (
   height: number,
   withoutLife = false,
   atlasAudit = false,
+  withoutRain = false,
 ): Promise<{ readonly mime: 'image/png'; readonly data: string }> => {
   renderer ??= new WorldObservationRenderer(width, height);
-  if (!withoutLife && !atlasAudit) return renderer.capture(payload, width, height);
   return renderer.capture(payload, width, height, {
-    onPrepared: ({ worldRoot, lifeGroup }) => {
-      if (withoutLife) lifeGroup.visible = false;
-      if (atlasAudit) auditWorldAtlas(worldRoot);
-    },
+    onRain: withoutRain
+      ? (rain) => {
+          rain.visible = false;
+        }
+      : undefined,
+    onPrepared:
+      !withoutLife && !atlasAudit
+        ? undefined
+        : ({ worldRoot, lifeGroup }) => {
+            if (withoutLife) lifeGroup.visible = false;
+            if (atlasAudit) auditWorldAtlas(worldRoot);
+          },
   });
 };
 
@@ -126,7 +134,7 @@ export const verifyFoggedRainTransparentSrgb = (): {
     transparent: true,
     depthWrite: false,
   });
-  const rain = createRainStreaks(camera, 0.85, 5, material);
+  const rain = createRainStreaks(camera, 0.85, 5, material, () => false);
   if (!rain) throw new Error('expected rain streaks');
   scene.add(rain);
 

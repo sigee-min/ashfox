@@ -1,0 +1,359 @@
+import assert from 'node:assert/strict';
+import { rainShelter } from '../../../../../packages/render-core/src/worldLook';
+import { decodePngBytesRgba } from '@ashfox/engine-core';
+import { checkWorldChunkByteBudget } from '../../../../../packages/engine-core/src/audit/world/chunkPerf';
+import { resolveWorldObservationLook } from '@ashfox/render-core/observation/contract';
+import { prepareWorldSnapshot } from '@ashfox/asset-build';
+import { sealObservation } from '../../../src/observe/prepare';
+import { declaredWorldShot, renderShot, startWorldCapture, type WorldShot } from './worldcapture';
+import { saveWorldCaptureArtifacts } from './worldgates';
+import { showcasePath } from './treeframes';
+
+type Capture = Awaited<ReturnType<typeof startWorldCapture>>;
+type Image = NonNullable<ReturnType<typeof decodePngBytesRgba>>;
+type Names = readonly [string, ...string[]];
+
+// Installed in the isolated capture page before Three creates the renderer.
+const monitor = `(() => {
+  const errors = [];
+  const contexts = new Set();
+  console.error = (...args) => errors.push(args.join(' '));
+  const original = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (...args) {
+    const context = original.apply(this, args);
+    if (context instanceof WebGL2RenderingContext) contexts.add(context);
+    return context;
+  };
+  window.checkGraphics = () => {
+    if (!contexts.size) throw new Error('Missing WebGL context');
+    for (const gl of contexts) {
+      const code = gl.getError();
+      if (gl.isContextLost() || code !== gl.NO_ERROR) errors.push('GL error ' + code);
+    }
+    return errors;
+  };
+})()`;
+
+const frames = async (
+  world: string,
+  names: Names,
+  plan: (shot: Capture['shot']) => readonly WorldShot[],
+) => {
+  const capture = await startWorldCapture(showcasePath('worlds/' + world + '.ashfox'), names);
+  try {
+    const { browser, bundle, assets } = capture;
+    const { gate, maxChunkGlbBytes } = checkWorldChunkByteBudget(bundle);
+    assert.ok(maxChunkGlbBytes > 0 && gate.passed, gate.message);
+    await browser.evaluate(monitor);
+    const started = performance.now();
+    const buffers: Buffer[] = [];
+    const views = plan(capture.shot);
+    for (const shot of views) {
+      buffers.push(await renderShot(browser, shot, assets, false));
+      assert.deepEqual(await browser.evaluate('window.checkGraphics()'), []);
+    }
+    const elapsed = performance.now() - started;
+    assert.ok(elapsed < 60000, world + ' render took ' + elapsed + 'ms');
+    const labels = views.map((view, i) =>
+      view.withoutRain ? names[i - 1] + '_without_streaks' : names[i]!,
+    );
+    saveWorldCaptureArtifacts(world, labels, buffers);
+    return buffers.map((buffer, i) => {
+      const image = decodePngBytesRgba(buffer);
+      assert.ok(image);
+      assert.equal(image.width, views[i]!.width);
+      assert.equal(image.height, views[i]!.height);
+      return image;
+    });
+  } finally {
+    await capture.close();
+  }
+};
+
+const percentile = (bins: Uint32Array, count: number, q: number) => {
+  let total = 0;
+  for (let i = 0; i < bins.length; i++) {
+    total += bins[i]!;
+    if (total >= Math.ceil(q * count)) return i;
+  }
+  throw new Error('empty histogram');
+};
+
+// Normalized foreground bounds keep headlights, façades and sky out of the road samples.
+type Crop = readonly [left: number, right: number, top: number];
+const foreground: Crop = [0.1, 0.9, 0.6];
+const measure = (
+  { width, height, rgba }: Image,
+  reference?: Image,
+  [left, right, top]: Crop = foreground,
+) => {
+  let count = 0,
+    cyan = 0,
+    warmth = 0,
+    light = 0,
+    delta = 0,
+    texture = 0;
+  const bins = new Uint32Array(256);
+  for (let y = Math.floor(height * top); y < height; y++) {
+    for (let x = Math.floor(width * left); x < width * right; x++) {
+      const i = (y * width + x) * 4;
+      const r = rgba[i]!,
+        g = rgba[i + 1]!,
+        b = rgba[i + 2]!;
+      const luma = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
+      bins[luma]++;
+      light += luma;
+      warmth += r - b;
+      cyan += Math.max(0, Math.min(g, b) - r);
+      if (x + 1 < width) texture += Math.abs(g - rgba[i + 5]!);
+      if (reference)
+        delta +=
+          Math.abs(r - reference.rgba[i]!) +
+          Math.abs(g - reference.rgba[i + 1]!) +
+          Math.abs(b - reference.rgba[i + 2]!);
+      count++;
+    }
+  }
+  return {
+    mean: light / count,
+    cyan: cyan / count,
+    warmth: warmth / count,
+    detail: texture / count,
+    delta: delta / (3 * count),
+    median: percentile(bins, count, 0.5),
+    p95: percentile(bins, count, 0.95),
+    p99: percentile(bins, count, 0.99),
+  };
+};
+type Grade = ReturnType<typeof measure>;
+
+// SwiftShader noon baselines (8-bit RGB): ocean 43.8 and alpine 63.7 cyan excess.
+// The submerged steps retain 2.4–3.7 green levels of horizontal detail and a 30+ luma spread.
+const verifyWater = (day: Grade, cyanLimit: number) => {
+  assert.ok(day.cyan < cyanLimit, 'excess cyan');
+  assert.ok(day.detail > 1.5 && day.p95 > day.median + 15, 'lost submerged detail');
+};
+
+const verifyTime = (day: Grade, dusk: Grade, night: Grade) => {
+  assert.ok(dusk.warmth > day.warmth + 1, 'expected warmer dusk');
+  assert.ok(night.mean < day.mean * 0.8, 'expected darker night');
+};
+
+const verifyStreet = (dry: Grade, wet: Grade) => {
+  assert.ok(wet.median < dry.median, 'street must darken');
+  assert.ok(wet.p99 >= dry.p99 + 3, 'expected reflection gain');
+};
+
+const verifyRoom = (dry: Grade, wet: Grade) => {
+  assert.ok(dry.detail > 0.1 && dry.p95 > dry.median, 'empty room image');
+  assert.ok(wet.delta < 2, 'rain leaked indoors');
+};
+
+const harbor = async () => {
+  const names = ['harbor_day', 'harbor_dusk', 'harbor_night'] as const;
+  const images = await frames('aethelgard_openworld', names, (shot) => {
+    const views = names.map(shot);
+    assert.deepEqual(
+      views.map((view) => view.stage),
+      ['noon', 'golden_hour', 'night'],
+    );
+    for (const view of views) assert.deepEqual({ ...view, stage: 'noon' }, views[0]);
+    return views;
+  });
+  const grades = images.map((image) => measure(image));
+  console.log(names, grades);
+  verifyWater(grades[0]!, 52);
+  verifyTime(grades[0]!, grades[1]!, grades[2]!);
+};
+
+const alpine = async () => {
+  const name = 'alpine_lake_shore';
+  const [image] = await frames('frostspire_basin', [name], (shot) => {
+    const view = shot(name);
+    assert.equal(view.stage, 'noon');
+    return [view];
+  });
+  const grade = measure(image!);
+  console.log(name, grade);
+  verifyWater(grade, 74);
+};
+
+const avenue = async () => {
+  const [image] = await frames('metro_crossing', ['day_avenue_rain'], (shot) => {
+    const rain = shot('day_avenue_rain');
+    const day = shot('day_avenue');
+    assert.equal(day.stage, 'noon');
+    assert.deepEqual({ ...rain, look: day.look }, day);
+    assert.deepEqual(rain.look, {
+      weather: 'rain',
+      quality: 'balanced',
+      wetness: 0.85,
+      rain: 0.6,
+    });
+    return [rain];
+  });
+  assert.ok(measure(image!).detail > 0.1);
+};
+
+// The fixed 640x400 indoor preview looks at the rear window. Leave the frame
+// edges out of both samples. The ceiling, pillar, walls, stairs
+// and floor surround the one opening with a direct view of outside rain.
+const verifyParticles = (wet: Image, hidden: Image) => {
+  assert.equal(wet.width, 640);
+  assert.equal(wet.height, 400);
+  let sheltered = 0,
+    exposed = 0;
+  for (let y = 0; y < wet.height; y++) {
+    for (let x = 0; x < wet.width; x++) {
+      const i = (y * wet.width + x) * 4;
+      // A reused post target can round a single color channel by one code.
+      // Ignore only that quantization step in the particle difference.
+      const signal =
+        Math.abs(wet.rgba[i]! - hidden.rgba[i]!) +
+        Math.abs(wet.rgba[i + 1]! - hidden.rgba[i + 1]!) +
+        Math.abs(wet.rgba[i + 2]! - hidden.rgba[i + 2]!);
+      if (signal <= 1) continue;
+      if (x >= 169 && x < 219 && y >= 145 && y < 192) exposed++;
+      else if (x < 164 || x >= 224 || y < 140 || y >= 197) sheltered++;
+    }
+  }
+  console.log({ sheltered, exposed });
+  assert.equal(sheltered, 0, 'visible precipitation inside shelter');
+  assert.ok(exposed > 0, 'missing exterior precipitation through window');
+};
+
+const pair =
+  (
+    world: string,
+    names: readonly [string, string],
+    wetness: number,
+    rain: number,
+    crop: Crop,
+    verify: (dry: Grade, wet: Grade) => void,
+  ) =>
+  async () => {
+    const [first, second] = await frames(world, names, (shot) => {
+      const dry = shot(names[0]),
+        wet = shot(names[1]);
+      assert.equal(dry.stage, 'night');
+      assert.deepEqual(dry.look, resolveWorldObservationLook({}));
+      assert.deepEqual(wet, {
+        ...dry,
+        look: { quality: dry.look.quality, weather: 'rain', wetness, rain },
+      });
+      assert.equal(wet.look.quality, 'high');
+      return [dry, wet];
+    });
+    const dry = measure(first!, undefined, crop),
+      wet = measure(second!, first!, crop);
+    console.log(names, { dry, wet });
+    verify(dry, wet);
+  };
+
+const shelter = async () => {
+  const name = 'tavern_interior_rain';
+  const [wet, hidden] = await frames('thornhold_basin', [name], (shot) => {
+    const view = shot(name);
+    return [view, { ...view, withoutRain: true }];
+  });
+  assert.ok(wet && hidden);
+  verifyParticles(wet, hidden);
+};
+
+const particleBoundaries = () => {
+  const blocked = rainShelter({
+    size: 16,
+    chunkSize: 8,
+    chunks: [
+      { cx: 0, cz: 1, boxColliders: [] },
+      { cx: 1, cz: 1, boxColliders: [{ kind: 'structure', min: [0, 2, 1], max: [0.5, 3, 2] }] },
+    ],
+  });
+  // Only the tip crosses the seam. A center sample would miss the roof.
+  assert.ok(blocked(-0.2, 4, 1, 0.3, 1.2));
+  assert.ok(blocked(0.1, 3.5, 1.5, 0, 1));
+  assert.ok(!blocked(-0.2, 5, 1, 0.3, 1.2));
+  assert.ok(!blocked(-0.2, 4, 2, 0.3, 1.2));
+  assert.ok(!blocked(0.45, 3.5, 1.5, 0.3, 1));
+
+  const blank = { width: 640, height: 400, rgba: new Uint8Array(640 * 400 * 4) };
+  const wet = { ...blank, rgba: blank.rgba.slice() };
+  assert.throws(() => verifyParticles(wet, blank), /missing exterior/);
+  wet.rgba[(150 * 640 + 210) * 4] = 2;
+  verifyParticles(wet, blank);
+  wet.rgba[(43 * 640 + 285) * 4 + 2] = 2;
+  assert.throws(() => verifyParticles(wet, blank), /inside shelter/);
+};
+
+const boundaries = async () => {
+  particleBoundaries();
+  const source = `ashfox 1
+world quartz_delta {
+  terrain { size = 64u; chunk_size = 32u; chunk_quads = 4; seed = 13; edge = ocean; sea_level = 6; hydrology { rivers = 0; lakes = false; } }
+  preview unfamiliar_gully { camera = perspective; stage = noon; position = (20, 18, 30); target = (0, 6, 0); width = 96; height = 64; quality = balanced; weather = rain; wetness = 1; rain = 0.8; }
+  region delta { landform = island; at = (0, 0); radius = 14; elevation = 10; climate = temperate; }
+}`;
+  const prepared = prepareWorldSnapshot(sealObservation({ source, name: 'quartz_delta.ashfox' }));
+  assert.deepEqual(declaredWorldShot(prepared, 'unfamiliar_gully').look, {
+    quality: 'balanced',
+    weather: 'rain',
+    rain: 0.8,
+    wetness: 1,
+  });
+  assert.throws(() => declaredWorldShot(prepared, 'missing'));
+  const sample = (offset: number, peak: number) => {
+    const rgba = new Uint8Array(100 * 50 * 4);
+    for (let i = 0; i < 5000; i++) {
+      const v = i % 10 === 5 ? peak : offset + (i % 2) * 8;
+      rgba.set([v, v, v, 255], i * 4);
+    }
+    return { width: 100, height: 50, rgba };
+  };
+  const original = sample(50, 90),
+    dry = measure(original);
+  verifyRoom(dry, measure(sample(51, 91), original));
+  assert.throws(() => verifyRoom(dry, measure(sample(52, 92), original)), /leaked/);
+  verifyStreet(dry, measure(sample(30, 110)));
+  assert.throws(() => verifyStreet(dry, measure(sample(30, 90))), /gain/);
+  assert.throws(() => verifyStreet(dry, measure(sample(50, 110))), /darken/);
+  verifyWater(dry, 52);
+  assert.throws(() => verifyWater({ ...dry, cyan: 52 }, 52), /cyan/);
+  assert.throws(() => verifyWater({ ...dry, detail: 0 }, 52), /detail/);
+  const dusk = { ...dry, warmth: 10 },
+    night = measure(sample(10, 50));
+  verifyTime(dry, dusk, night);
+  assert.throws(() => verifyTime(dry, dry, night), /warmer/);
+  assert.throws(() => verifyTime(dry, dusk, dry), /darker/);
+};
+
+export const opticsGroups = {
+  'optics-harbor': harbor,
+  'optics-alpine': alpine,
+  'optics-avenue': avenue,
+  'optics-neon': pair(
+    'metro_crossing',
+    ['night_neon', 'night_neon_rain'],
+    0.9,
+    0.7,
+    [0.5, 0.65, 0.75],
+    verifyStreet,
+  ),
+  'optics-plaza': pair(
+    'thornhold_basin',
+    ['plaza_night', 'plaza_night_rain'],
+    0.9,
+    0.7,
+    foreground,
+    verifyStreet,
+  ),
+  'optics-shelter': shelter,
+  'optics-tavern': pair(
+    'thornhold_basin',
+    ['tavern_interior_dry', 'tavern_interior_rain'],
+    1,
+    0.8,
+    [0, 1, 0],
+    verifyRoom,
+  ),
+  'optics-metrics': boundaries,
+};
