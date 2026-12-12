@@ -1,5 +1,5 @@
 import { freeze } from '../../../immutable';
-import { INFLATED_BOX_MESSAGE, isInflatedBoxValid } from '../../../model/boxExtent';
+import { readBoxGeometry } from './canonicalPrim';
 import type { UvRect } from '../../../model/identity';
 import type { CubeFace, CubeFaces, SceneNode } from '../../../model/scene';
 import type { InstantiatedGeometryNode, InstantiatedSocketConnection } from './ir';
@@ -7,23 +7,16 @@ import type { AssetTexturePlan } from './texture/contract';
 import type { AssetExactNumber } from './value/contract';
 import type { createGeometryLayout } from './canonicalLayout';
 import { lowerAssetFrameToBoneTransform } from './frameLower';
-import { INTEGER_BOUNDARY, MAX_SAFE, NUMBER_BOUNDARY } from './canonicalSupport';
+import { INTEGER_BOUNDARY, MAX_SAFE } from './canonicalSupport';
 import {
   CUBE_FACES,
-  addExact,
   boolean,
   canonical,
-  cubeUv,
   directionOf,
   exactNumber,
-  exactToVector3,
-  exactVector,
-  geometrySizeMessage,
   mirroredCubeUvs,
-  positiveIntegral,
   propertyMap,
   report,
-  surfacePlan,
   transformFor,
   visibleFor,
   type Context,
@@ -32,17 +25,6 @@ import {
   type SurfaceBindings,
   type SurfacePlan,
 } from './geometrySupport';
-
-const CUBE_ALLOWED = new Set([
-  'origin',
-  'size',
-  'position',
-  'rotation',
-  'pivot',
-  'visible',
-  'inflate',
-  'mirror',
-]);
 
 const FACE_ALLOWED = new Set(['enabled', 'rotation']);
 
@@ -70,49 +52,6 @@ const lowerFaceRotation = (
     return null;
   }
   return value as 0 | 90 | 180 | 270;
-};
-
-const cubeToExact = (
-  origin: readonly AssetExactNumber[],
-  size: readonly AssetExactNumber[],
-  properties: ReadonlyMap<string, PropertyEntry>,
-  node: InstantiatedGeometryNode,
-  context: Context,
-): readonly [AssetExactNumber, AssetExactNumber, AssetExactNumber] | null => {
-  try {
-    return [
-      addExact(origin[0]!, size[0]!),
-      addExact(origin[1]!, size[1]!),
-      addExact(origin[2]!, size[2]!),
-    ];
-  } catch {
-    report(
-      context,
-      node.sourcePath,
-      properties.get('size')?.span ?? node.span,
-      'asset.geometry-size',
-      'Cube bounds exceed the exact arithmetic budget.',
-    );
-    return null;
-  }
-};
-
-const cubeInflate = (
-  properties: ReadonlyMap<string, PropertyEntry>,
-  size: readonly number[] | null,
-  node: InstantiatedGeometryNode,
-  context: Context,
-): number | null => {
-  if (!properties.has('inflate')) return 0;
-  const entry = properties.get('inflate')!;
-  const inflateExact = exactNumber(entry, 'unit', context, node.sourcePath, node.span);
-  const inflate =
-    inflateExact === null
-      ? null
-      : canonical(inflateExact, NUMBER_BOUNDARY, context, node.sourcePath, entry.span);
-  if (inflate === null || size === null || isInflatedBoxValid(size, inflate)) return inflate;
-  report(context, node.sourcePath, entry.span, 'asset.geometry-inflate', INFLATED_BOX_MESSAGE);
-  return null;
 };
 
 const verifyBoxChart = (
@@ -214,75 +153,6 @@ const buildCubeFace = (
   });
 };
 
-const readCubeInputs = (node: InstantiatedGeometryNode, context: Context) => {
-  const properties = propertyMap(node, CUBE_ALLOWED, ['origin', 'size'], context);
-  const origin = exactVector(
-    properties.get('origin'),
-    'vec3<unit>',
-    context,
-    node.sourcePath,
-    node.span,
-  );
-  const size = exactVector(
-    properties.get('size'),
-    'vec3<unit>',
-    context,
-    node.sourcePath,
-    node.span,
-  );
-  if (origin === null || size === null || !positiveIntegral(size)) {
-    if (size !== null && !positiveIntegral(size)) {
-      report(
-        context,
-        node.sourcePath,
-        properties.get('size')?.span ?? node.span,
-        'asset.geometry-size',
-        geometrySizeMessage(node.kind),
-      );
-    }
-    return null;
-  }
-  const to = cubeToExact(origin, size, properties, node, context);
-  return to === null ? null : { properties, origin, size, to };
-};
-
-const readCubeCanonical = (
-  node: InstantiatedGeometryNode,
-  inputs: NonNullable<ReturnType<typeof readCubeInputs>>,
-  surfaces: SurfaceBindings,
-  plans: ReadonlyMap<string, AssetTexturePlan>,
-  context: Context,
-) => {
-  const { properties, origin, size, to } = inputs;
-  const originSpan = properties.get('origin')?.span ?? node.span;
-  const sizeSpan = properties.get('size')?.span ?? node.span;
-  const originNumbers = exactToVector3(
-    origin,
-    NUMBER_BOUNDARY,
-    context,
-    node.sourcePath,
-    originSpan,
-  );
-  const toNumbers = exactToVector3(to, NUMBER_BOUNDARY, context, node.sourcePath, sizeSpan);
-  const sizeNumbers = exactToVector3(size, INTEGER_BOUNDARY, context, node.sourcePath, sizeSpan);
-  const transform = transformFor(properties, context, node.sourcePath, node.span, true);
-  const inflate = cubeInflate(properties, sizeNumbers, node, context);
-  const mirror = boolean(properties.get('mirror'), false, context, node.sourcePath);
-  const surface = surfacePlan(node, surfaces, plans, context, 'box');
-  if (
-    originNumbers === null ||
-    toNumbers === null ||
-    sizeNumbers === null ||
-    transform === null ||
-    inflate === null ||
-    mirror === null ||
-    surface === null
-  ) {
-    return null;
-  }
-  return { originNumbers, toNumbers, sizeNumbers, transform, inflate, mirror, surface };
-};
-
 type CubeUvs = Readonly<Record<(typeof CUBE_FACES)[number], UvRect>>;
 
 const mapCubeFaces = (make: (direction: (typeof CUBE_FACES)[number]) => CubeFace): CubeFaces => ({
@@ -335,18 +205,10 @@ export const lowerCube = (
   context: Context,
 ): SceneNode | null => {
   const node = record.node;
-  const inputs = readCubeInputs(node, context);
-  if (inputs === null) return null;
-  const canonical = readCubeCanonical(node, inputs, surfaces, plans, context);
-  if (canonical === null) return null;
-  const { originNumbers, toNumbers, sizeNumbers, transform, inflate, mirror, surface } = canonical;
-  verifyBoxChart(node, inputs.size, surface, context);
-  const d = surface.chart.density;
-  const baseUv = cubeUv(surface.chart.origin, [
-    sizeNumbers[0] * d,
-    sizeNumbers[1] * d,
-    sizeNumbers[2] * d,
-  ]);
+  const base = readBoxGeometry(node, surfaces, plans, context);
+  if (base === null) return null;
+  const { properties, from, to, sizeExact, transform, inflate, mirror, surface, baseUv } = base;
+  verifyBoxChart(node, sizeExact, surface, context);
   const { useBoxUv, faces } = resolveCubeFaces(node, surface, baseUv, mirror, context);
   return {
     id: node.id,
@@ -354,9 +216,9 @@ export const lowerCube = (
     name: node.id,
     parentId,
     geometryMode: 'axis-box',
-    bounds: { from: originNumbers, to: toNumbers },
+    bounds: { from, to },
     transform,
-    visible: visibleFor(inputs.properties, context, node),
+    visible: visibleFor(properties, context, node),
     inflate,
     mirror: false,
     boxUv: useBoxUv,

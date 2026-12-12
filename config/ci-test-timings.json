@@ -145,6 +145,7 @@
       "packages/engine-core/tests/program/asset/bentao.test.ts": 17,
       "packages/engine-core/tests/program/asset/bindspace.test.ts": 5,
       "packages/engine-core/tests/program/asset/bordercap.test.ts": 91,
+      "packages/engine-core/tests/program/asset/boxbounds.test.ts": 100,
       "packages/engine-core/tests/program/asset/canonical.test.ts": 10,
       "packages/engine-core/tests/program/asset/compile.test.ts": 37,
       "packages/engine-core/tests/program/asset/deepbind.test.ts": 250,
