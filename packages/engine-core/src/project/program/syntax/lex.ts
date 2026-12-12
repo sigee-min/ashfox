@@ -237,13 +237,18 @@ const scanNumber: Scanner = (state, current) => {
     const didYouMean = suggested
       ? ` Did you mean "${suggested}"?`
       : formatDidYouMean(rawUnit, ALLOWED_NUMBER_UNITS);
-    report(
-      state,
-      'program.invalid-number-unit',
-      `Unsupported numeric unit "${rawUnit}".${didYouMean}`,
-      unitStart,
-      state.index,
-      docsHint('model'),
+    state.diagnostics.push(
+      Object.freeze({
+        ...issue(
+          'program.invalid-number-unit',
+          `Unsupported numeric unit "${rawUnit}".${didYouMean}`,
+          state.span(unitStart, state.index),
+          docsHint('model'),
+        ),
+        expected: { type: 'unit', allowed: ASHFOX_UNIT_SUFFIXES },
+        actual: rawUnit,
+        ...(suggested ? { suggestions: [suggested] } : {}),
+      }),
     );
   }
   add(state, 'number', state.source.slice(start, state.index), start);

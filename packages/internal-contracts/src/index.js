@@ -340,6 +340,7 @@ const deterministicZipEntries = (entries, options) =>
   buildDeterministicZipEntries(entries, compareText, options);
 
 module.exports = {
+  readDeclaration: require('./declSchema').createDeclarationReader(damerauLevenshtein),
   DETERMINISTIC_ZIP_MTIME,
   ASHFOX_LANGUAGE_KEYWORDS,
   ASHFOX_TOP_KINDS,
