@@ -1,3 +1,4 @@
+import type { VfxDissolveMode, VfxTextureKind } from '../../vfx/contract';
 import type {
   AshfoxAssignStmt,
   AshfoxBlock,
@@ -5,6 +6,7 @@ import type {
   AshfoxNamedBlock,
   AshfoxStatement,
 } from '../program/syntax/blockAst';
+import { assertClosedChoice } from '../program/syntax/blockLowering';
 import { failVfx } from './expr';
 
 /**
@@ -129,6 +131,33 @@ const readBody = (
   return { props, blocks };
 };
 
+const TEXTURE_KINDS: readonly VfxTextureKind[] = [
+  'slash_streak',
+  'radial_flare',
+  'starburst',
+  'ring_wave',
+  'magic_circle',
+  'stylized_smoke',
+];
+const DISSOLVE_MODES: readonly VfxDissolveMode[] = [
+  'voronoi',
+  'simplex',
+  'directional_wipe',
+  'radial_noise',
+];
+
+export const readTextureKind = (stmt: AshfoxNamedBlock, file: string) =>
+  assertClosedChoice(stmt.name ?? '', TEXTURE_KINDS, file, stmt.span, 'texture kind', failVfx);
+
+export const readDissolveMode = (stmt: AshfoxNamedBlock, file: string) =>
+  assertClosedChoice(stmt.name ?? '', DISSOLVE_MODES, file, stmt.span, 'dissolve mode', failVfx);
+
+const validateReplacedChild = (stmt: AshfoxNamedBlock, kind: VfxKeyTable, file: string): void => {
+  if (kind === 'texture') readTextureKind(stmt, file);
+  if (kind === 'dissolve') readDissolveMode(stmt, file);
+  readBody(stmt.block, file, [kind], []);
+};
+
 /** Apply intentional replacements only after both bodies pass the same closed reader. */
 export const readVfxBlock = (
   block: AshfoxBlock | InheritedBody,
@@ -144,7 +173,7 @@ export const readVfxBlock = (
     const replacement = override.blocks.get(kind);
     if (!replacement) continue;
     // A replaced child will never reach its value reader. Check its syntax here.
-    if (original) readBody(original.block, block.ownerPath, [kind], []);
+    if (original) validateReplacedChild(original, kind, block.ownerPath);
     base.blocks.set(kind, replacement);
   }
   for (const [key, value] of override.props) base.props.set(key, value);

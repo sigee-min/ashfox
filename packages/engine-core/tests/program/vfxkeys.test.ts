@@ -118,6 +118,27 @@ rejectsDir(
   /^texture/,
 );
 rejectsDir(`${pal} use lib.burst() { duration = 1s; duration = 2s; }`, 'vfx.syntax', /^duration/);
+for (const [header, typo, expected] of [
+  ['texture slash_streak', 'texture slash_streek', 'texture kind'],
+  ['dissolve directional_wipe', 'dissolve directional_wip', 'dissolve mode'],
+] as const) {
+  const body = `${okEl} element a : lib.arc { ${header} { seed = 1; } }`;
+  const invalid = lib.replace(header, typo);
+  const prefix = invalid.slice(0, invalid.indexOf(typo)).split('\n');
+  assert.equal(compileWith(body).recipe.elements.length, 2);
+  assert.throws(
+    () => compileWith(body, invalid),
+    (err: unknown) =>
+      err instanceof VfxInputError &&
+      err.detail.code === 'vfx.syntax' &&
+      err.detail.file === 'module/lib.ashfox' &&
+      err.detail.expected === expected &&
+      err.detail.span?.start.line === prefix.length &&
+      err.detail.span.start.column === prefix[prefix.length - 1]!.length + 1,
+    `a replacement must not hide ${typo}`,
+  );
+}
+
 const inheritEmitter = (body: string, override: string) =>
   compileWith(
     `${okEl} emitter sparks : lib.dust { ${override} }`,
