@@ -328,10 +328,8 @@ const activeVariantAt = (
   return windowVariant ?? pointVariant;
 };
 
-const matchesExpressionSlot = (node: SceneNode, slot: string): boolean => {
-  const slotId = expressionSlotName(node);
-  return slotId !== null && (slotId === slot || slotId.endsWith(`/${slot}`));
-};
+export const matchesExpressionSlot = (slotId: string | null, slot: string): boolean =>
+  slotId !== null && (slotId === slot || slotId.endsWith(`/${slot}`));
 
 const collectSlotTimes = (entries: readonly ExpressionMotionEntry[]): number[] => {
   const raw = [
@@ -394,7 +392,9 @@ export const compileExpressionChannels = (
   const allNodes = Object.values(nodes).filter(isExpressionVariantNode);
   const prefix = clipId ? `expression:${clipId}` : 'expression';
   for (const spec of specs) {
-    const slotNodes = allNodes.filter((n) => matchesExpressionSlot(n, spec.slot));
+    const slotNodes = allNodes.filter((n) =>
+      matchesExpressionSlot(expressionSlotName(n), spec.slot),
+    );
     if (slotNodes.length === 0 || spec.entries.length === 0) continue;
     const sorted = [...spec.entries].sort((a, b) => a.startTime - b.startTime);
     const fallback = slotNodes.some((n) => expressionVariantName(n) === defaultVariantFallback)
