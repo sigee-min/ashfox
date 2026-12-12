@@ -1,5 +1,4 @@
 import type { IntVec3, WeatheringRule } from '../../../project/structure/contract';
-import { parseBlockState } from '../../../project/structure/state';
 import { voxelAt } from '../gridQuery';
 import { SupportTracker, type RemovalCells } from './support';
 import {
@@ -28,6 +27,14 @@ type CanRemove = (cells: RemovalCells) => boolean;
 const cellIndex = ([w, , d]: IntVec3, x: number, y: number, z: number): number =>
   (y * d + z) * w + x;
 
+type Footprints = readonly (number | readonly number[])[];
+
+export const removalSchedules = {
+  glass: (): number[] => [],
+  track: (ctx: IndexedWeatheringContext, footprints: Footprints, first: number) =>
+    new SupportTracker(ctx, footprints, first),
+};
+
 /**
  * Visits removal steps in order, sharing one support tracker between their connectivity checks. The
  * tracker is built by the first check, from the grid and steps left at that point, so a rule that
@@ -36,7 +43,7 @@ const cellIndex = ([w, , d]: IntVec3, x: number, y: number, z: number): number =
 const runRemovalSteps = <T>(
   ctx: IndexedWeatheringContext,
   steps: readonly T[],
-  footprints: (first: number) => readonly (number | readonly number[])[],
+  footprints: (first: number) => Footprints,
   visit: (tracked: IndexedWeatheringContext, at: T, canRemove: CanRemove) => void,
 ): void => {
   let support: SupportTracker | null = null;
@@ -49,7 +56,7 @@ const runRemovalSteps = <T>(
   };
   let step = 0;
   const canRemove: CanRemove = (cells) => {
-    support ??= new SupportTracker(ctx, footprints(step), step);
+    support ??= removalSchedules.track(ctx, footprints(step), step);
     return support.canRemove(step, cells);
   };
   steps.forEach((at, index) => {
@@ -286,7 +293,7 @@ const stepShatterCell = (
   if (!breaks || !canRemove(cell)) {
     if (!rule.shard) return;
     const res = ctx.resolve(rule.shard, ctx.ownerPath, [x, y, z]);
-    if (parseBlockState(res.state).name !== 'minecraft:air') {
+    if (!ctx.isEmptyWrite(res.state)) {
       const current = ctx.states[voxelAt(ctx, x, y, z)]!;
       ctx.put(x, y, z, replaceWithPreservedProps(current, res.state), res.assetAlias);
       return;
@@ -303,7 +310,7 @@ const stepShatterCell = (
 const applyShatteredGlass = (ctx: IndexedWeatheringContext, rule: ShatteredGlassRule): void => {
   const targetState = rule.target ? ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state : null;
   if (rule.shard) ctx.resolve(rule.shard, ctx.ownerPath, [0, 0, 0]);
-  const steps: number[] = [];
+  const steps = removalSchedules.glass();
   scanCells(ctx.size, 1, ctx.size[1] - 2, 1, 1, (x, y, z) => {
     if (shatterRoll(ctx, x, y, z) >= rule.rate) return;
     if (!mayHoldRubble(ctx, x, y, z) && !canShatterCell(ctx, x, y, z, targetState)) return;

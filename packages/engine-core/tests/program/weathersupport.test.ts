@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { mock } from 'node:test';
+import { removalSchedules } from '../../src/compiler/structure/weather/weatherRules';
 import { SupportTracker } from '../../src/compiler/structure/weather/support';
 import { seededNoise } from '../../src/compiler/structure/weather/weatherCtx';
 import { applyWeatheringRules } from '../../src/compiler/structure/weather/weathering';
@@ -138,6 +140,7 @@ const weather = (
   seed: number,
   readable: (voxels: Int32Array) => Int32Array = (voxels) => voxels,
   resolveState: (key: string, at: IntVec3) => string = (key) => key,
+  isEmptyWrite: (state: string) => boolean = (state) => state === STATES[AIR],
 ): { readonly digest: string; readonly removed: number; readonly voxels: Int32Array } => {
   const voxels = source.slice();
   const states: string[] = [...STATES];
@@ -153,9 +156,15 @@ const weather = (
       chimneyTops: [],
       ownerPath: 'w.ashfox',
       resolve: (key, _owner, at) => ({ state: resolveState(key, at), assetAlias: null }),
+      isEmptyWrite,
       put: (x, y, z, state) => {
+        const cell = (y * size[2] + z) * size[0] + x;
+        if (isEmptyWrite(state)) {
+          voxels[cell] = AIR;
+          return;
+        }
         if (!states.includes(state)) states.push(state);
-        voxels[(y * size[2] + z) * size[0] + x] = states.indexOf(state);
+        voxels[cell] = states.indexOf(state);
       },
       recordBreach: (x, y, z) => breaches.push([x, y, z]),
     },
@@ -190,6 +199,30 @@ const testShardSupport = (): void => {
         assert.equal(result.voxels[1], removed ? AIR : solid ? BRICK : GLASS);
         assert.ok(isGroundedWithout(size, result.voxels, new Set()));
       }
+    }
+  }
+};
+
+const testShardOccupancy = (): void => {
+  const shard = 'fixture:quartz_fragment';
+  const size: IntVec3 = [1, 3, 1];
+  for (const empty of [true, false]) {
+    const isEmpty = (state: string) => state === STATES[AIR] || (empty && state === shard);
+    for (const top of [BRICK, AIR]) {
+      const source = Int32Array.of(BRICK, GLASS, top);
+      // Seed 1 rolls a replacement. The same state can either carry the top or remove support.
+      const result = weather(
+        size,
+        source,
+        [{ ...SHATTER, shard }],
+        1,
+        undefined,
+        undefined,
+        isEmpty,
+      );
+      assert.equal(result.removed, Number(empty && top === AIR));
+      assert.equal(result.voxels[1], empty ? (top === AIR ? AIR : GLASS) : STATES.length);
+      assert.ok(isGroundedWithout(size, result.voxels, new Set()));
     }
   }
 };
@@ -241,18 +274,39 @@ const limitReads =
     });
   };
 
+const measureGlassSchedule = (size: IntVec3) => {
+  const create = mock.method(removalSchedules, 'glass');
+  const track = mock.method(removalSchedules, 'track');
+  try {
+    const result = weather(
+      size,
+      fillGrid(size, () => GLASS),
+      [SHATTER],
+      7,
+      limitReads(24),
+    );
+    assert.equal(create.mock.callCount(), 1);
+    assert.equal(track.mock.callCount(), 1);
+    const steps = create.mock.calls[0]!.result!;
+    const [, footprints] = track.mock.calls[0]!.arguments;
+    const [w, h, d] = size;
+    assert.equal(steps.length, w * (h - 2) * d);
+    assert.ok(steps.every(Number.isInteger), 'every candidate is a packed cell');
+    assert.ok(footprints === steps, 'no suffix copy between scan and support');
+    assert.equal(footprints.filter(Array.isArray).length, 0, 'no singleton footprint arrays');
+    return result;
+  } finally {
+    track.mock.restore();
+    create.mock.restore();
+  }
+};
+
 const testDenseCandidatesNearVolumeLimit = (): void => {
   const size: IntVec3 = [64, 32, 64];
   assert.equal(computeValidatedStructureVolume(size), 131_072);
   const none: ReadonlySet<number> = new Set();
 
-  const glass = weather(
-    size,
-    fillGrid(size, () => GLASS),
-    [SHATTER],
-    7,
-    limitReads(24),
-  );
+  const glass = measureGlassSchedule(size);
   assert.equal(glass.digest, '83c8f94051357e80', 'preserve dense glass and rubble order');
   assert.ok(glass.removed > 50_000, `expected dense glass breaks, got ${glass.removed}`);
   assert.ok(isGroundedWithout(size, glass.voxels, none));
@@ -284,6 +338,7 @@ const testRulesWithoutConnectivityChecksSkipTracker = (): void => {
 };
 
 testShardSupport();
+testShardOccupancy();
 testTrackerMatchesFloodFill();
 testPackedSchedule();
 testEmptyAndFloatingGrids();
