@@ -88,7 +88,8 @@ export class WorldParticlePass {
   };
 
   hide(scene: THREE.Scene, camera: THREE.Camera): void {
-    if (!this.tier.ambientSoft) return;
+    const tier: LookQualitySpec = this.tier;
+    if (!tier.ambientSoft) return;
     const groups = particleGroups.get(scene);
     if (!groups) return;
     for (const group of groups) {
@@ -136,15 +137,16 @@ export class WorldParticlePass {
     opaque: THREE.WebGLRenderTarget,
   ): void {
     if (!this.sources.length) return;
+    const tier: LookQualitySpec = this.tier;
     this.view.copy(camera.matrixWorldInverse);
     this.uniforms.uParticleLightCount.value = 0;
     this.sun.setScalar(0);
-    if (lighting && this.tier.ambientLit) {
+    if (lighting && tier.ambientLit) {
       lighting.forEachPointLight(this.collect);
       this.sun.copy(lighting.sunColor).multiplyScalar(lighting.sunPower);
     }
     this.cascades.sync(
-      lighting && this.tier.ambientLit && lighting.sunPower > 0 && renderer.shadowMap.enabled
+      lighting && tier.ambientLit && lighting.sunPower > 0 && renderer.shadowMap.enabled
         ? lighting.csm
         : null,
       camera,
