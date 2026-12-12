@@ -10,14 +10,13 @@ import type { ExpressionMotionSlotSpec } from '../../../model/expression';
 import { lowerMotionExpressions } from './canonicalExpr';
 import type { BoneNode } from '../../../model/scene';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
-import type { AssetExactNumber } from './value/contract';
+import { ASSET_BUDGET, withinFrameBudget } from './budgets';
 import { lowerBones } from './canonicalBones';
 import { bakeInstantiatedMotion, shouldUseMotionBake } from './canonicalBake';
 import { lowerStaticChannels, type MotionTiming } from './canonicalChannels';
 import { retargetHumanoidClip } from '../../../animation/retarget';
 import { compareDiagnostics } from './diagnostics';
 import {
-  MAX_MOTION_FRAMES,
   MOTION_FPS_BOUNDARY,
   NUMBER_BOUNDARY,
   addIssue,
@@ -51,17 +50,6 @@ const motionLocation = (motion: InstantiatedMotion): Location => ({
 
 const isLoopMode = (loop: unknown): loop is AnimationLoopMode =>
   loop === 'once' || loop === 'loop' || loop === 'hold_on_last_frame';
-
-const withinFrameBudget = (
-  durationExact: AssetExactNumber | null,
-  fpsExact: AssetExactNumber | null,
-) =>
-  durationExact !== null &&
-  fpsExact !== null &&
-  durationExact.unit === 'second' &&
-  fpsExact.unit === 'plain' &&
-  durationExact.numerator * fpsExact.numerator <=
-    BigInt(MAX_MOTION_FRAMES) * durationExact.denominator * fpsExact.denominator;
 
 const isRestRelative = (motion: InstantiatedMotion): boolean =>
   motion.restRelative?.kind === 'boolean' &&
@@ -111,12 +99,12 @@ const readMotionTiming = (
     );
     return null;
   }
-  if (durationExact === null || !withinFrameBudget(durationExact, fpsExact)) {
+  if (durationExact === null || fpsExact === null || !withinFrameBudget(durationExact, fpsExact)) {
     addIssue(
       diagnostics,
       location,
       'asset.motion-frame-limit',
-      `Motion duration at its fps must not exceed ${MAX_MOTION_FRAMES} frames.`,
+      `Motion duration at its fps must not exceed ${ASSET_BUDGET.motionFrames} frames.`,
     );
     return null;
   }

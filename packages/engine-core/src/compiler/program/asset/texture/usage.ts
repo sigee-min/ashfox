@@ -1,3 +1,4 @@
+import { ASSET_BUDGET } from '../budgets';
 import { freeze } from '../../../../immutable';
 import { cylinderChartBox } from '../../../../model/cylinderLayout';
 import type { AssetDiagnostic } from '../../../../project/program/asset/contract';
@@ -11,7 +12,7 @@ import { toAssetCanonicalNumber } from '../value/evaluate';
 import type { AssetTextureUsage } from './contract';
 
 const MAX_SIZE = 4096;
-export const MAX_DIAGNOSTICS = 256;
+export const MAX_DIAGNOSTICS = ASSET_BUDGET.diagnostics;
 
 const TEXTURE_SIZE_BOUNDARY = Object.freeze({
   minimum: 1,

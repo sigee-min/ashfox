@@ -1,3 +1,5 @@
+import type { AssetExactNumber } from './value/contract';
+
 /** Compiler-private limits for an asset bundle.  They bound work before any
  * target materialization is attempted. */
 export const ASSET_BUDGET = Object.freeze({
@@ -5,8 +7,17 @@ export const ASSET_BUDGET = Object.freeze({
   declarations: 4096,
   diagnostics: 256,
   treeNodes: 16384,
+  motionFps: 240,
   motionFrames: 300,
 });
+
+export const withinFrameBudget = (duration: AssetExactNumber, fps: AssetExactNumber): boolean =>
+  duration.unit === 'second' &&
+  fps.unit === 'plain' &&
+  duration.denominator > 0n &&
+  fps.denominator > 0n &&
+  duration.numerator * fps.numerator <=
+    BigInt(ASSET_BUDGET.motionFrames) * duration.denominator * fps.denominator;
 
 export class AssetBudgetAbort extends Error {
   constructor() {

@@ -1,3 +1,4 @@
+import { ASSET_BUDGET } from './budgets';
 import { freeze } from '../../../immutable';
 import {
   expressionSlotName,
@@ -8,7 +9,7 @@ import {
 } from '../../../model/expression';
 import type { SceneNode } from '../../../model/scene';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
-import { NUMBER_BOUNDARY, canonicalNumber, type Location } from './canonicalSupport';
+import { NUMBER_BOUNDARY, addIssue, canonicalNumber, type Location } from './canonicalSupport';
 import type { InstantiatedAssetIr, InstantiatedMotion } from './ir';
 
 const collectExpressionSlots = (
@@ -40,27 +41,22 @@ const checkMotionSlotSchedule = (
     ([slotId]) => slotId === exp.slot || slotId.endsWith(`/${exp.slot}`),
   );
   if (matched.length === 0) {
-    diagnostics.push(
-      freeze({
-        severity: 'error' as const,
-        path: sourcePath,
-        span: exp.span,
-        code: 'asset.invalid-expression-slot',
-        message: `Expression schedule references unknown slot "${exp.slot}".`,
-      }),
+    addIssue(
+      diagnostics,
+      { path: sourcePath, span: exp.span },
+      'asset.invalid-expression-slot',
+      `Expression schedule references unknown slot "${exp.slot}".`,
     );
     return;
   }
   for (const entry of exp.entries) {
+    if (diagnostics.length >= ASSET_BUDGET.diagnostics) return;
     if (matched.some(([, variants]) => variants.has(entry.variant))) continue;
-    diagnostics.push(
-      freeze({
-        severity: 'error' as const,
-        path: sourcePath,
-        span: entry.span,
-        code: 'asset.invalid-expression-variant',
-        message: `Expression slot "${exp.slot}" has no declared variant "${entry.variant}".`,
-      }),
+    addIssue(
+      diagnostics,
+      { path: sourcePath, span: entry.span },
+      'asset.invalid-expression-variant',
+      `Expression slot "${exp.slot}" has no declared variant "${entry.variant}".`,
     );
   }
 };
@@ -74,6 +70,7 @@ export const validateMotionExpressionRefs = (
   const diagnostics: AssetDiagnostic[] = [];
   for (const motion of ir.motions) {
     for (const exp of motion.expressions ?? []) {
+      if (diagnostics.length >= ASSET_BUDGET.diagnostics) return diagnostics;
       checkMotionSlotSchedule(exp, motion.sourcePath, slots, diagnostics);
     }
   }

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 
 import { finalizeCompiledModel } from '../../../src/compiler/program/asset/sceneIndex';
+import { withinFrameBudget } from '../../../src/compiler/program/asset/budgets';
+import { buildAssetHir } from '../../../src/compiler/program/asset/hir';
+import { validateMotionExpressionRefs } from '../../../src/compiler/program/asset/canonicalExpr';
+import { resolveWorkspaceEntryCompilation } from '../../../src/project/workspace/graph';
+import { VALID_ASSET_SOURCE, validAssetWorkspace } from './fixture';
 import { canonicalRotatePoint } from '../../../src/model/transform';
 import { boneTransformMatchesCanonicalFrame } from '../../../src/model/scene';
 import { sourceSpan } from '../../../src/project/source/lexer';
@@ -347,8 +352,6 @@ assert.equal(missingTarget.ok, false);
 if (!missingTarget.ok)
   assert.ok(missingTarget.diagnostics.some((item) => item.code === 'asset.motion-target-missing'));
 
-console.log('canonical rig and motion lowering ok');
-
 // Non-zero ancestors, rotation and reflection must agree with parent-frame composition.
 const nested = lowerAssetRigAndMotions({
   ...baseIr(),
@@ -398,3 +401,79 @@ if (nested.ok) {
     );
   }
 }
+
+// One exact tick above 300 frames is lost if duration is converted to a double first.
+const ticks = 10n ** 18n;
+const fpsLimit = assetExactNumber(240n, 1n, 'plain');
+assert.ok(withinFrameBudget(assetExactNumber(5n, 4n, 'second'), fpsLimit));
+assert.equal(
+  withinFrameBudget(assetExactNumber(5n * ticks + 1n, 4n * ticks, 'second'), fpsLimit),
+  false,
+);
+
+for (const [seconds, fps, hirError, canonicalError] of [
+  [3, 100, null, null],
+  [7, 43, 'asset.motion-frame-limit', 'asset.motion-frame-limit'],
+  [1, 240, null, null],
+  [1, 241, 'asset.invalid-motion-fps', 'asset.value.out-of-range'],
+  [1, 0, 'asset.invalid-motion-fps', 'asset.value.out-of-range'],
+] as const) {
+  const source = VALID_ASSET_SOURCE.replace(
+    '  settings',
+    `
+  export motion idle for CreatureRig {
+    duration = ${seconds}s; fps = ${fps}; loop = loop;
+    track root.rotation { key 0s = (0deg, 0deg, 0deg) linear; }
+  }
+  settings`,
+  );
+  const resolved = resolveWorkspaceEntryCompilation(validAssetWorkspace(source), {
+    packageName: 'wolf',
+    entryName: 'wolf',
+  });
+  assert.ok(resolved.ok, resolved.ok ? '' : JSON.stringify(resolved.diagnostics));
+  const hir = buildAssetHir(resolved.value.closure);
+  const lowered = lowerAssetRigAndMotions(
+    baseIr([
+      {
+        ...validMotionB,
+        duration: number(BigInt(seconds), 'second'),
+        fps: number(BigInt(fps), 'plain'),
+      },
+    ]),
+  );
+  assert.deepEqual(hir.ok ? [] : hir.diagnostics.map((d) => d.code), hirError ? [hirError] : []);
+  assert.deepEqual(
+    lowered.ok ? [] : lowered.diagnostics.map((d) => d.code),
+    canonicalError ? [canonicalError] : [],
+  );
+}
+
+if (valid.ok) {
+  const node = {
+    ...valid.bones[0]!,
+    tags: ['expression-variant', 'expression-slot:eyes', 'expression:open'],
+  };
+  const entries = Array.from({ length: 257 }, (_, index) => ({
+    variant: `missing${index}`,
+    startTime: number(0n, 'second'),
+    endTime: null,
+    span: sourceSpan('x'.repeat(257), index, index + 1),
+  }));
+  const schedule = { slot: 'eyes', entries, span };
+  const unknown = { ...schedule, slot: 'unknown' };
+  const validate = (expressions: NonNullable<InstantiatedMotion['expressions']>) =>
+    validateMotionExpressionRefs(baseIr([{ ...validMotionA, expressions }]), [node]);
+  assert.deepEqual(validate([{ ...schedule, entries: [{ ...entries[0]!, variant: 'open' }] }]), []);
+  const missing = validate([schedule]);
+  assert.equal(missing.length, 256);
+  assert.equal(missing[255]!.code, 'asset.invalid-expression-variant');
+  assert.equal(missing[255]!.path, validMotionA.sourcePath);
+  assert.equal(missing[255]!.span, entries[255]!.span);
+  const mixed = validate([unknown, schedule, unknown]);
+  assert.equal(mixed.length, 256);
+  assert.equal(mixed[0]!.code, 'asset.invalid-expression-slot');
+  assert.equal(mixed[255]!.span, entries[254]!.span);
+}
+
+console.log('canonical rig and motion lowering ok');
