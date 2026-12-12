@@ -22,6 +22,10 @@ world frostspire_basin {
     landform = continent; at = (0, 0); radius = 60;
     elevation = 42; climate = temperate; blend = 8; ruggedness = 0;
   }
+  look {
+    preset = sunlit_voxel;
+    valley_mist { altitude = 18; density = 0.28; }
+  }
   settlement hamlet {
     at = (0, 0);
     radius = 34;
