@@ -144,3 +144,63 @@ for (const [name, alias, occupied, expected] of [
   );
 }
 assert.throws(() => collisionRecipe(longest + 'a', 'fx', []), /invalid or duplicate identifier/u);
+
+const layeredKit = `ashfox 1
+module kit {
+  params { level = 0.5; }
+  export voice trigger : noise {
+    color = white;
+    gain { env = ad; attack = 0ms; peak = level; }
+  }
+  export voice tail : noise {
+    color = pink;
+    duck { by = trigger; amount = 35%; release_ms = 30ms; }
+    gain { env = ad; attack = 0ms; peak = level; }
+  }
+  export seq layer {
+    step decay { voice = tail; at = 0s; duration = 80ms; }
+    step attack { voice = trigger; at = 0s; duration = 60ms; }
+  }
+}`;
+
+const layeredEntry = (first: string, second: string) => `ashfox 1
+sound click {
+  import "../module/kit.ashfox" as soft { level = 0.2; }
+  import "../module/kit.ashfox" as loud { level = 0.4; }
+  profile = ui; duration = 100ms; seed = 7;
+  seq a = ${first}.layer;
+  seq b = ${second}.layer;
+  master { peak = -2db; }
+}`;
+
+for (const [first, second, a, b] of [
+  ['soft', 'loud', 0.2, 0.4],
+  ['loud', 'soft', 0.4, 0.2],
+] as const) {
+  const source = layeredEntry(first, second);
+  const result = compile(source, layeredKit);
+  assert.ok(result.ok, result.ok ? undefined : JSON.stringify(result.diagnostics));
+  const files = new Map([
+    [entryPath, { path: entryPath, source }],
+    [kitPath, { path: kitPath, source: layeredKit }],
+  ]);
+  const { resolvedRecipe } = prepareDirectorySound(files, entryPath);
+  const tail = `${second}_tail`;
+  const trigger = `${second}_trigger`;
+  assert.partialDeepStrictEqual(resolvedRecipe, {
+    sequences: [
+      { id: 'a', steps: [{ voice: 'tail' }, { voice: 'trigger' }] },
+      { id: 'b', steps: [{ voice: tail }, { voice: trigger }] },
+    ],
+    voices: [
+      { id: 'tail', gain: { peak: a }, duck: { by: 'trigger' } },
+      { id: 'trigger', gain: { peak: a } },
+      { id: tail, gain: { peak: b }, duck: { by: trigger } },
+      { id: trigger, gain: { peak: b } },
+    ],
+  });
+}
+
+const invalid = compile(layeredEntry('soft', 'loud').replace('0.4;', '1ms;'), layeredKit);
+assert.equal(invalid.ok, false);
+assert.match(invalid.diagnostics[0]!.message, /unit "ms" is invalid for raw/u);

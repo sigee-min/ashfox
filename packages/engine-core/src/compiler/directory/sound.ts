@@ -107,24 +107,25 @@ const mergeImportParams = (
   return { ...target.params, ...imp.params };
 };
 
-interface ResolvedSoundDecl {
+interface SoundScope {
   readonly owner: string;
   readonly scopeKey: string;
-  readonly id: string;
-  readonly alias?: string;
-  readonly value: Readonly<Record<string, unknown>>;
+  readonly alias: string | null;
   readonly params: SoundSourceUnit['params'];
+}
+
+interface ResolvedSoundDecl extends SoundScope {
+  readonly id: string;
+  readonly value: Readonly<Record<string, unknown>>;
 }
 
 const resolveNamedDecl = (
   state: SoundGraphState,
-  ownerPath: string,
+  scope: SoundScope,
   { name: refName, path: refPath }: { readonly name: string; readonly path: string },
   declKind: 'voice' | 'sequence',
-  ownerParams: SoundSourceUnit['params'],
-  ownerScopeKey = 'local',
-  ownerAlias?: string,
 ): ResolvedSoundDecl => {
+  const { owner: ownerPath } = scope;
   const unit = state.units.get(ownerPath)!;
   if (!refName.includes('.')) {
     const list = declKind === 'voice' ? unit.voices : unit.sequences;
@@ -133,14 +134,7 @@ const resolveNamedDecl = (
       throw new Error(`${ownerPath}: sound.unknown-${declKind}: Unknown ${declKind} "${refName}"`);
     }
     state.usedDecls.add(`${ownerPath}\u0000${declKind}\u0000${hit.id}`);
-    return {
-      owner: ownerPath,
-      scopeKey: ownerScopeKey,
-      id: hit.id,
-      ...(ownerAlias ? { alias: ownerAlias } : {}),
-      value: hit.value,
-      params: ownerParams,
-    };
+    return { ...scope, id: hit.id, value: hit.value };
   }
   const [alias, id, extra] = refName.split('.', 3);
   if (extra !== undefined) {
@@ -161,8 +155,8 @@ const resolveNamedDecl = (
     );
   }
   state.usedDecls.add(`${targetPath}\u0000${declKind}\u0000${hit.id}`);
-  const nextScope = ownerScopeKey === 'local' ? alias! : `${ownerScopeKey}.${alias!}`;
-  const nextAlias = ownerAlias ? `${ownerAlias}_${alias!}` : alias!;
+  const nextScope = scope.scopeKey ? `${scope.scopeKey}.${alias!}` : alias!;
+  const nextAlias = scope.alias ? `${scope.alias}_${alias!}` : alias!;
   return {
     owner: targetPath,
     scopeKey: nextScope,
@@ -192,21 +186,15 @@ const allocateVoiceId = (state: SoundGraphState, decl: ResolvedSoundDecl): strin
 
 const resolveVoiceRef = (
   state: SoundGraphState,
-  ownerPath: string,
+  scope: SoundScope,
   rawRef: unknown,
   refPath: string,
-  ownerParams: SoundSourceUnit['params'],
-  ownerScopeKey = 'local',
-  ownerAlias?: string,
 ): string => {
   const decl = resolveNamedDecl(
     state,
-    ownerPath,
+    scope,
     { name: isRefValue(rawRef) ? rawRef.$ref : String(rawRef), path: refPath },
     'voice',
-    ownerParams,
-    ownerScopeKey,
-    ownerAlias,
   );
   const cacheKey = `${decl.owner}\u0000${decl.scopeKey}\u0000${decl.id}`;
   const cached = state.collectedVoices.get(cacheKey);
@@ -222,15 +210,7 @@ const resolveVoiceRef = (
   }) as Record<string, unknown>;
   if (resolved.duck && typeof resolved.duck === 'object' && !Array.isArray(resolved.duck)) {
     const duck = { ...(resolved.duck as Record<string, unknown>) };
-    duck.by = resolveVoiceRef(
-      state,
-      decl.owner,
-      duck.by,
-      `voice.${decl.id}.duck.by`,
-      decl.params,
-      decl.scopeKey,
-      decl.alias,
-    );
+    duck.by = resolveVoiceRef(state, decl, duck.by, `voice.${decl.id}.duck.by`);
     resolved.duck = duck;
   }
   Object.assign(placeholder, resolved, { id: assignedId });
@@ -239,11 +219,11 @@ const resolveVoiceRef = (
 
 const resolveSequenceSteps = (
   state: SoundGraphState,
-  ownerPath: string,
-  seqVal: Record<string, unknown>,
-  ownerParams: SoundSourceUnit['params'],
-  sourceId: string,
+  decl: ResolvedSoundDecl,
+  outputId: string,
 ): Record<string, unknown> => {
+  const { owner: ownerPath, params: ownerParams, id: sourceId } = decl;
+  const seqVal = { ...decl.value, id: outputId };
   const designResolvedSeq = resolveDesignRefsInSound(state, ownerPath, seqVal);
   const resolvedSeq = resolveParamValue(designResolvedSeq, ownerParams, (msg) => {
     throw new Error(`${ownerPath}: ${msg}`);
@@ -254,10 +234,9 @@ const resolveSequenceSteps = (
     const step = { ...(rawStep as Record<string, unknown>) };
     step.voice = resolveVoiceRef(
       state,
-      ownerPath,
+      decl,
       step.voice,
       `sequence.${sourceId}.steps[${index}].voice`,
-      ownerParams,
     );
     return step;
   });
@@ -300,32 +279,20 @@ const resolveDesignRefsInSound = (
 
 const resolveRecipeGraph = (state: SoundGraphState): Record<string, unknown> => {
   const root = state.units.get(state.entryPath)!;
+  const scope: SoundScope = {
+    owner: state.entryPath,
+    scopeKey: '',
+    alias: null,
+    params: root.params,
+  };
   const sequences = root.sequences.map((seq) => {
     state.usedDecls.add(`${state.entryPath}\u0000sequence\u0000${seq.id}`);
     const ref = seq.value.$seq;
-    if (typeof ref !== 'string') {
-      return resolveSequenceSteps(
-        state,
-        state.entryPath,
-        { ...seq.value, id: seq.id },
-        root.params,
-        seq.id,
-      );
-    }
-    const decl = resolveNamedDecl(
-      state,
-      state.entryPath,
-      { name: ref, path: `sequence.${seq.id}` },
-      'sequence',
-      root.params,
-    );
-    return resolveSequenceSteps(
-      state,
-      decl.owner,
-      { ...decl.value, id: seq.id },
-      decl.params,
-      decl.id,
-    );
+    const decl =
+      typeof ref === 'string'
+        ? resolveNamedDecl(state, scope, { name: ref, path: `sequence.${seq.id}` }, 'sequence')
+        : { ...scope, id: seq.id, value: seq.value };
+    return resolveSequenceSteps(state, decl, seq.id);
   });
   const resolvedBody = resolveDesignRefsInSound(state, state.entryPath, root.body) as Record<
     string,
