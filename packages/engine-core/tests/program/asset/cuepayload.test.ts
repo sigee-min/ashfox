@@ -38,6 +38,8 @@ for (const [expression, code] of [
   ['[1u, 2u, 3u]', 'asset.invalid-property'],
   ['50% + 0.25 + missing * 2', 'asset.value.unknown-name'],
   ['missing + 2', 'asset.value.unknown-name'],
+  ['texels(2u, 1.5)', 'asset.value.unit-mismatch'],
+  ['texels(2, 4)', 'asset.value.invalid-call'],
   ['true + 1', 'asset.value.invalid-operator'],
 ] as const) {
   const { source, result } = compileCue(`valid = 42; broken = ${expression};`);
@@ -49,6 +51,7 @@ for (const [expression, code] of [
 }
 
 const { result } = compileCue(`
+  pixels = texels(2u, 4); computed = texels(2u, 2 * 2);
   literal = 0.5; fraction = 1 / 2; product = 2 * 3; zero = 0;
   modulo = (4u / 2u) % 2; added = (5 % 2) + 1; quotient = (4u / 2u) + 1;
   remainder = (2 * 3) % 4; amount = 2 * 3 + 1; distance = 1u + 2u;
@@ -61,6 +64,8 @@ assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
 const clip = Object.values(result.model.animations)[0]!;
 assert.equal(clip.cues?.length, 1);
 assert.deepEqual(clip.cues[0]!.payload, {
+  pixels: 8,
+  computed: 8,
   literal: 0.5,
   fraction: 0.5,
   product: 6,

@@ -80,10 +80,15 @@ const expectedMemberChildren = (
 const expectedCallChildren = (
   expression: Extract<ProgramExpr, { readonly kind: 'call' }>,
   expected: AssetExpressionType | undefined,
+  literalUnit: CompileState['literalUnit'],
 ): Expectations => {
   if (isDesignCall(expression.name)) {
     const { contextual, inputs } = designCallSignature(expression.name);
-    return contextual ? inputs : undefined;
+    if (contextual) return inputs;
+    // Keep integer operands plain in cues without inferring dimensions for bare numbers.
+    if (literalUnit === 'ratio')
+      return inputs.map((type) => (type === 'integer' ? type : undefined));
+    return undefined;
   }
   const arity = expression.name === 'vec2' ? 2 : expression.name === 'vec3' ? 3 : null;
   return arity === null ? expectedScalar(expected) : expectedComponent(expected, arity);
@@ -133,7 +138,7 @@ const expectedChildren = (
     case 'vector':
       return expectedComponent(expected, expression.values.length);
     case 'call':
-      return expectedCallChildren(expression, expected);
+      return expectedCallChildren(expression, expected, literalUnit);
     case 'binary':
       return expectedBinaryChildren(expression, expected, literalUnit);
     default:
