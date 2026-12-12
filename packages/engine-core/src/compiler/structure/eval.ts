@@ -1,3 +1,5 @@
+import { voxelAt } from './gridQuery';
+import { bodyObstruction, evaluationBlockAt, hasStandSupport } from './meta/blockPhysics';
 import { evaluateScalarInt } from '../../project/structure/expr';
 import type { StructureOp, StructureSourceUnit } from '../../project/structure/contract';
 import { readonlyCache } from '../../readonlyBuffer';
@@ -117,18 +119,17 @@ const assertExitCellValid = (
       `Stair top exit (${tx}, ${ty}, ${tz}) outside upper room interior bounds (${upperRooms.map((r) => r.name).join(', ')})`,
     );
   }
-  const floorIdx = state.voxels[(yTo * d + tz) * w + tx]!;
-  const head1 = state.voxels[(ty * d + tz) * w + tx]!;
-  const head2 = state.voxels[((ty + 1) * d + tz) * w + tx]!;
-  if (floorIdx <= 0) {
+  const feet = evaluationBlockAt(state, tx, ty, tz);
+  if (!hasStandSupport(evaluationBlockAt(state, tx, yTo, tz), feet)) {
     failEval(
       rootPath,
       'structure.stair-exit-blocked',
       `Stair top exit (${tx}, ${ty}, ${tz}) missing floor below at y=${yTo}`,
     );
   }
-  if (head1 > 0 || head2 > 0) {
-    const blk = state.states[head1 > 0 ? head1 : head2] ?? 'solid';
+  const obstruction = bodyObstruction(feet, evaluationBlockAt(state, tx, ty + 1, tz));
+  if (obstruction !== undefined) {
+    const blk = state.states[voxelAt(state, tx, ty + obstruction, tz)]!;
     failEval(
       rootPath,
       'structure.stair-exit-blocked',

@@ -1,3 +1,5 @@
+import { bodyObstruction } from '../meta/blockPhysics';
+import type { BlockDescriptor } from '../tiles/blocks';
 import type {
   CardinalFacing,
   IntVec2,
@@ -27,7 +29,7 @@ interface StairEvalContext {
   readonly size: IntVec3;
   readonly room: StructureRoomMeta | null;
   readonly openings: readonly StructureOpeningMeta[];
-  readonly isEmpty: (x: number, y: number, z: number) => boolean;
+  readonly blockAt: (x: number, y: number, z: number) => BlockDescriptor | undefined;
   readonly put: (x: number, y: number, z: number, state: string, assetAlias: string | null) => void;
   readonly carve: (x: number, y: number, z: number) => void;
   readonly resolve: (
@@ -73,10 +75,10 @@ const assertWalkCell = (
   label: string,
   [x, y, z]: IntVec3,
   checkRoom: boolean,
-  requireEmpty: boolean,
+  checkBody: boolean,
 ): void => {
   const [w, h, d] = ctx.size;
-  if (x < 0 || x >= w || y < 0 || (requireEmpty ? y + 1 >= h : y >= h) || z < 0 || z >= d) {
+  if (x < 0 || x >= w || y < 0 || (checkBody ? y + 1 >= h : y >= h) || z < 0 || z >= d) {
     ctx.fail(code, `${label} (${x}, ${y}, ${z}) out of grid bounds`);
   }
   if (checkRoom && ctx.room && isOutsideRoomInterior(ctx.room, x, z)) {
@@ -92,9 +94,10 @@ const assertWalkCell = (
         z >= op.from[2] &&
         z <= op.to[2],
     );
-  const op = hitOp(y) ?? (requireEmpty ? hitOp(y + 1) : undefined);
+  const op = hitOp(y) ?? (checkBody ? hitOp(y + 1) : undefined);
   if (op) ctx.fail(code, `${label} (${x}, ${y}, ${z}) blocks opening in ${op.room}`);
-  if (requireEmpty && (!ctx.isEmpty(x, y, z) || !ctx.isEmpty(x, y + 1, z))) {
+  if (!checkBody) return;
+  if (bodyObstruction(ctx.blockAt(x, y, z), ctx.blockAt(x, y + 1, z)) !== undefined) {
     ctx.fail(code, `${label} (${x}, ${y}, ${z}) blocked by wall or solid block`);
   }
 };
@@ -168,7 +171,7 @@ const tryPlaceRail = (
   const [w, h, d] = ctx.size;
   if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return;
   if (ctx.room && isOutsideRoomInterior(ctx.room, x, z)) return;
-  if (!ctx.isEmpty(x, y, z)) return;
+  if (ctx.blockAt(x, y, z)) return;
   const res = ctx.resolve(input.rail, ctx.ownerPath, [x, y, z]);
   ctx.put(x, y, z, res.state, res.assetAlias);
 };
@@ -181,7 +184,7 @@ const placeStringerSupport = (
   z: number,
   facing: CardinalFacing,
 ): void => {
-  if (y <= input.yFrom + 1 || !ctx.isEmpty(x, y - 1, z)) return;
+  if (y <= input.yFrom + 1 || ctx.blockAt(x, y - 1, z)) return;
   const res = ctx.resolve(input.stair, ctx.ownerPath, [x, y - 1, z]);
   ctx.put(
     x,

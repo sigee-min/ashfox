@@ -143,8 +143,7 @@ const handleStairOp = (
   const [wx, _wy, wz] = applyFrame([lx, 0, lz], frame);
   runStaircaseOp(
     ownerPath,
-    state.size,
-    state.voxels,
+    state,
     { ...op, facing: transformFacing(op.facing, frame) },
     [wx, wz],
     yFrom,

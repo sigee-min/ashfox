@@ -1,10 +1,17 @@
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
-import type { StructureGrid } from '../../src';
+import {
+  compileStructureUnits,
+  parseStructureSource,
+  StructureInputError,
+  type StructureGrid,
+} from '../../src';
 import type { IntVec3, StairStyle } from '../../src/project/structure/contract';
 import { buildPaletteMeta } from '../../src/audit/structure/paletteMeta';
 import {
   blockCollisionBoxes,
+  evaluationBlockAt,
+  isStandCell,
   MAX_STEP_HEIGHT,
   physicsStates,
   stepRise,
@@ -52,7 +59,8 @@ const makeGrid = (size: IntVec3) => {
       rawSetCount: 0,
     },
   });
-  return { put, at, grid, index };
+  const live = { size, states, voxels };
+  return { put, at, grid, index, live };
 };
 
 const stairCase = (style: StairStyle, width: number, rise: number) => {
@@ -64,7 +72,7 @@ const stairCase = (style: StairStyle, width: number, rise: number) => {
       size,
       room: null,
       openings: [],
-      isEmpty: (x, y, z) => g.at(x, y, z) === 'minecraft:air',
+      blockAt: (x, y, z) => evaluationBlockAt(g.live, x, y, z),
       put: (x, y, z, state) => g.put(x, y, z, state),
       carve: (x, y, z) => g.put(x, y, z, 'minecraft:air'),
       resolve: (key) => ({ state: key, assetAlias: null }),
@@ -211,3 +219,52 @@ for (const style of ['l_turn', 'u_turn'] as const) {
     assert.equal(treads, 8 * width, `${style} w${width} places every tread`);
   }
 }
+
+// The two exit cells of this southbound flight are (6,6,9) and (6,6,10).
+const compileExit = (before: string, after: string) => {
+  const file = 'exit.ashfox';
+  const source = `ashfox 1 structure exit_test {
+    size = (15b, 14b, 15b);
+    palette {
+      oak = "minecraft:oak_planks";
+      stair = "minecraft:oak_stairs";
+    }
+    floor u {
+      y = 5b; height = 4b;
+      room loft { from = (1b, 1b); size = (11b, 11b); kind = bedroom; floor = oak; wall = oak; ceiling = oak; }
+    }
+    ${before}
+    staircase { style = straight; at = (6b, 4b); y_from = 0b; y_to = 5b; facing = south; width = 1b; stair = stair; landing = oak; }
+    ${after}
+  }`;
+  const units = new Map([[file, parseStructureSource(source, file)]]);
+  return compileStructureUnits(file, units, {}, (_, spec) => spec).grid;
+};
+
+const setExit = (z: number, y: number, block: string) =>
+  `set { at = (6b, ${y}b, ${z}b); block = "${block}"; }`;
+
+const exitError = (reason: RegExp) => (error: unknown) =>
+  error instanceof StructureInputError &&
+  error.detail.code === 'structure.stair-exit-blocked' &&
+  reason.test(error.message);
+
+for (const z of [9, 10]) {
+  const floor = setExit(z, 5, 'minecraft:torch');
+  assert.throws(() => compileExit('', floor), exitError(/missing floor/));
+  const ladder = compileExit('', floor + setExit(z, 6, 'minecraft:ladder[facing=north]'));
+  assert.ok(isStandCell(ladder, ladder.states.map(describeBlockState), 6, 6, z));
+  for (const y of [6, 7]) {
+    const fixture = setExit(z, y, 'minecraft:torch');
+    for (const grid of [compileExit(fixture, ''), compileExit('', fixture)]) {
+      assert.ok(isStandCell(grid, grid.states.map(describeBlockState), 6, 6, z));
+    }
+    const solid = setExit(z, y, 'minecraft:oak_planks');
+    assert.throws(() => compileExit(solid, ''), exitError(/blocked by wall/));
+    assert.throws(() => compileExit('', solid), exitError(/blocked by minecraft:oak_planks/));
+  }
+}
+assert.throws(
+  () => compileExit('', setExit(9, 6, 'minecraft:torch') + setExit(9, 7, 'minecraft:oak_planks')),
+  exitError(/blocked by minecraft:oak_planks/),
+);
