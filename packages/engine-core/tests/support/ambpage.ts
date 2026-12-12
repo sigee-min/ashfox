@@ -36,7 +36,7 @@ function renderFixture() {
 
 export function writeAmbiencePage(file: string) {
   const script = buildSync({
-    entryPoints: [path.join(__dirname, 'ambienceRender.js')],
+    entryPoints: [path.join(__dirname, 'ambrender.js')],
     bundle: true,
     write: false,
     platform: 'browser',

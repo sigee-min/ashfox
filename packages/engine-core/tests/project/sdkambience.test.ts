@@ -191,5 +191,5 @@ globalThis.__ashfoxEngineTestPromises?.push(lifecycle());
 
 // Set ASHFOX_AMBIENCE_PAGE=/tmp/path.html and open the resulting file in Chrome.
 if (process.env.ASHFOX_AMBIENCE_PAGE) {
-  require('../support/ambiencePage').writeAmbiencePage(process.env.ASHFOX_AMBIENCE_PAGE);
+  require('../support/ambpage').writeAmbiencePage(process.env.ASHFOX_AMBIENCE_PAGE);
 }
