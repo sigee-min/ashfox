@@ -1,3 +1,4 @@
+import { commands } from './ciUnit.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -177,7 +178,16 @@ rejects(
   ),
   /nm_key must match/,
 );
+// A cold landing build outlasts the remaining time after the pooled PR units.
+const nightly = readFileSync(path.join(ROOT, '.github/workflows/nightly.yml'), 'utf8');
+const siteBrowser = jobBlocks(nightly).find(({ id }) => id === 'site-browser');
+assert.match(siteBrowser.text, /runParallelChecks\.js site/);
+assert.doesNotMatch(
+  workflow,
+  /runParallelChecks\.js site|build:site|apps\/site\/scripts\/build\.mjs/,
+);
 assert.match(workflow, /ciUnit\.mjs site/);
+assert.equal(commands.site, 'apps/site/scripts/docsRender.test.mjs');
 assert.match(workflow, /ciUnit\.mjs docs/);
 // Docs and site changes can require delivery even when no engine, CLI, or capture units run.
 const units = ['engine', 'cli', 'capture'].map((kind) => ({

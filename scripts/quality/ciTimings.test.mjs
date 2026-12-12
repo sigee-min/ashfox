@@ -7,6 +7,7 @@ import { buildTestUnits, packTestJobs } from './ciAssignments.mjs';
 import unitTimings from '../tests/unitTimings.js';
 import {
   UNIT_BUDGET_MS,
+  executionBudgets,
   fixtureLines,
   formatReport,
   mergeTimings,
@@ -49,11 +50,17 @@ const budgetInputs = (eventName, changedFiles, suites = {}) => ({
   changedFiles,
   manifest: { version: 1, suites },
 });
+// Keep attribution tests on a fixed boundary independent of tracked seeds.
+const runFixtureBudget = (records, inputs, log) => {
+  const ids = records.flatMap(({ units }) => Object.keys(units));
+  const cases = Object.fromEntries(ids.map((id) => [id.replace(/^.*#/, '#'), 120_000]));
+  runBudget(records, { cases, ...inputs }, log);
+};
 const verdict = (records, inputs) => {
   const lines = [];
   let error = '';
   try {
-    runBudget(records, inputs, (line) => lines.push(line));
+    runFixtureBudget(records, inputs, (line) => lines.push(line));
   } catch (caught) {
     error = caught.message;
   }
@@ -79,6 +86,15 @@ const seeds = {
   cli: { [worker]: 39_000, [metro]: 49_000 },
   'engine-core': { [world]: 84_000 },
 };
+// Run 49026276777 passed the capture deadline but failed the old flat report limit.
+const { cases } = executionBudgets('standard');
+for (const event of ['pull_request', 'push']) {
+  const inputs = { ...budgetInputs(event, [capture], manifest.suites), cases };
+  const report = (ms) => verdict([{ suite: 'cli', units: { [metro]: ms } }], inputs);
+  assert.equal(report(124_500).error, '');
+  assert.equal(report(cases['#metro-night']).error, '');
+  assert.match(report(cases['#metro-night'] + 1).error, /^1 test unit/);
+}
 const untouched = verdict(samples, budgetInputs('pull_request', ['README.md'], seeds));
 assert.equal(untouched.error, '');
 assert.deepEqual(errors(untouched), []);
@@ -108,6 +124,7 @@ for (const [changedFile, blockedUnit] of [
 
 // Fixture ownership is exact: the SDK fixture files belong to the atomic test,
 // not its similarly named neighbor. Shared helpers and prefix collisions do not attribute.
+
 const atomic = 'packages/engine-core/tests/project/sdkarmoratomic.test.ts';
 const armor = 'packages/engine-core/tests/project/sdkarmor.test.ts';
 const parser = 'packages/engine-core/tests/program/asset/parser.test.ts';
@@ -216,7 +233,7 @@ assert.match(verdict(samples, budgetInputs('', [], seeds)).error, /requires plan
 const parityLog = [];
 assert.throws(
   () =>
-    runBudget(
+    runFixtureBudget(
       [
         { slot: 'tests-3-cli', units: { first: 132_746 } },
         { slot: 'tests-3-engine', units: { later: 145_139, ok: 1_000 } },
@@ -236,7 +253,11 @@ assert.deepEqual(
 );
 assert.ok(parityLog.includes('unit budget ok: 1 units in tests-3-capture'));
 assert.doesNotThrow(() =>
-  runBudget([{ slot: 'x', units: { a: 120_000 } }], budgetInputs('pull_request', ['a']), () => {}),
+  runFixtureBudget(
+    [{ slot: 'x', units: { a: 120_000 } }],
+    budgetInputs('pull_request', ['a']),
+    () => {},
+  ),
 );
 
 // Shared fixture compile and wait are reported per unit, beside (and inside) its wall time.

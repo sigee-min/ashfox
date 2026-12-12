@@ -19,12 +19,12 @@ export const runUnit = (id, args, ms) =>
     );
   });
 
-const commands = {
+export const commands = Object.freeze({
   site: 'apps/site/scripts/docsRender.test.mjs',
   docs: 'apps/site/scripts/docsFences.test.mjs',
   oracle: 'scripts/quality/products.test.js',
   products: 'scripts/quality/products.js',
-};
+});
 if (import.meta.main) {
   const plan = readPlan(process.env.ASHFOX_CI_PLAN);
   const id = process.argv[2];

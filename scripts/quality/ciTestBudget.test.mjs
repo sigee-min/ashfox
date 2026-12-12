@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { scanRuntimeReads } from './ciRuntimeReads.mjs';
 import { readFileSync } from 'node:fs';
-import { assertTestTimeout } from './ciTestBudget.mjs';
+import { assertTestTimeout, standardDeadline } from './ciTestBudget.mjs';
 import { buildTestUnits, planTestRun, packTestJobs } from './ciAssignments.mjs';
 import { matrixFor, CHECK_RECORDS } from './ciContract.mjs';
 import { readCaptureGroups, readPoolSubjects, readVolatileUnits } from './ciInventory.mjs';
@@ -152,20 +152,20 @@ for (const [suite, key, elapsed] of [
   ['cli', 'apps/cli/tests/integration/capture.test.ts#world-npc-closeup', 125200],
 ]) {
   const id = key.replace(/^.*#/, '#');
-  const cold = 2 * manifest.suites[suite][key];
-  assert.equal(budgets.cases[id], cold + Math.ceil(cold / 10));
+  assert.equal(budgets.cases[id], standardDeadline(manifest.suites[suite][key]));
   assert.ok(budgets.cases[id] > elapsed);
 }
 for (const [file, elapsed] of [
-  ['packages/engine-core/tests/program/worldz3trees.test.ts', 126004],
+  ['packages/engine-core/tests/program/worldz3trees.test.ts', 132000],
   ['packages/engine-core/tests/program/worldurban.test.ts', 142691],
-  ['packages/engine-core/tests/program/worldambient.test.ts', 128945],
+  ['packages/engine-core/tests/program/worldambient.test.ts', 135000],
   ['apps/cli/tests/integration/workerreplyworld.test.ts', 50001],
 ]) {
   assert.ok(budgets.cases[file] > elapsed);
 }
-assert.equal(Math.min(...Object.values(budgets.cases)), 19000);
-assert.ok(budgets.cases['apps/cli/tests/integration/worldatlas.test.ts'] > 9002);
+assert.ok(budgets.cases['apps/cli/tests/integration/worldatlas.test.ts'] > 19000);
+assert.ok(budgets.cases['packages/engine-core/tests/program/towerproxy.test.ts'] > 132000);
+assert.ok(budgets.cases['#metro-night'] > 124500);
 planTestRun(
   manifest,
   {

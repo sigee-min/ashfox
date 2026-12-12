@@ -3,31 +3,15 @@ import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import unitTimings from '../tests/unitTimings.js';
-import { CI_PLAN, spreadPercent } from './ciTestBudget.mjs';
+import { CI_PLAN, spreadPercent, standardDeadline } from './ciTestBudget.mjs';
 
 const { TIMING_MANIFEST, readTimingManifest } = unitTimings;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-/** Straggler rule (#516): target 90 s, block at over 120 s when attributable. */
+/** Warn on slow units and bound the standalone product oracle. */
 export const UNIT_BUDGET_MS = Object.freeze({ target: 90_000, block: 120_000 });
 
-const coldLimit = (seed) => {
-  if (seed <= 1000) return 9000;
-  if (seed <= 10000) return 45000;
-  // Allow one extra measured run of slack for heavy units under contention.
-  return Math.max(UNIT_BUDGET_MS.block, Math.ceil(seed * 2));
-};
-// Run 49021774439 exhausted 5% slack under pooled contention. Allow 10%
-// over the cold estimate for concurrent cases and 5% for serial products.
-// Use a 100 s floor for the margin to cover 10 s of pooled worker startup.
-// The planner charges the padded deadline against its single cold outlier reserve.
-const withHeadroom = (limit, percent) =>
-  limit + Math.ceil((Math.max(100_000, limit) * percent) / 100);
-
-const caseLimit = (tier, seed) => {
-  if (tier === 'nightly') return 900000;
-  return withHeadroom(coldLimit(seed), 10);
-};
+const caseId = (file) => (file.includes('#') ? file.slice(file.indexOf('#')) : file);
 
 // Execution deadlines from the tracked cold profile. Never derive a deadline from live
 // telemetry, retries, or user-provided runner options.
@@ -36,13 +20,12 @@ export const executionBudgets = (tier) => {
   const cases = {};
   for (const suite of ['engine-core', 'cli']) {
     for (const [file, seed] of Object.entries(suites[suite])) {
-      const id = file.includes('#') ? file.slice(file.indexOf('#')) : file;
-      cases[id] = caseLimit(tier, seed);
+      cases[caseId(file)] = tier === 'nightly' ? 900_000 : standardDeadline(seed);
     }
   }
   // PR #1743 measured 73 s for all eight domains cold and 0.5 s for GLB validation.
   // A cache miss makes both passes cold because pass two always bypasses the cache.
-  const products = withHeadroom(2 * 73_000 + 500, 5);
+  const products = Math.ceil((2 * 73_000 + 500) * 1.05);
   return { ...UNIT_BUDGET_MS, cases, delivery: 9000, products };
 };
 
@@ -238,7 +221,7 @@ export const formatReport = (records, jobs, manifest) => {
   return `${lines.join('\n')}\n`;
 };
 
-const budgetContext = ({ eventName, changedFiles, manifest }) => {
+const budgetContext = ({ eventName, changedFiles, manifest, cases }) => {
   if (eventName !== 'pull_request' && eventName !== 'push') {
     throw new Error('Unit budget requires plan event (pull_request or push)');
   }
@@ -252,6 +235,7 @@ const budgetContext = ({ eventName, changedFiles, manifest }) => {
     eventName,
     changedFiles: new Set(eventName === 'pull_request' ? changedFiles : []),
     manifest,
+    cases,
   };
 };
 
@@ -259,14 +243,15 @@ const budgetDiagnostic = (suite, unit, ms, context) => {
   const seed = context.manifest.suites[suite]?.[unit];
   const main = context.eventName === 'push';
   const estimate = main ? observe(context.manifest, suite, unit, ms).value : ms;
-  const blocked =
-    estimate > UNIT_BUDGET_MS.block && (main || changedUnit(unit, context.changedFiles));
-  if (!blocked && ms <= UNIT_BUDGET_MS.target) return null;
-  const over = ms > UNIT_BUDGET_MS.block || blocked;
+  const limit = context.cases[caseId(unit)];
+  if (!Number.isSafeInteger(limit)) throw new Error('Missing case limit for ' + unit);
+  const blocked = estimate > limit && (main || changedUnit(unit, context.changedFiles));
+  const over = ms > limit || blocked;
+  if (!over && ms <= UNIT_BUDGET_MS.target) return null;
   const details = [
     `seed ${seed === undefined ? 'unavailable' : seconds(seed)}`,
     ...(main ? [`updated estimate ${seconds(estimate)}`] : []),
-    over ? `limit ${UNIT_BUDGET_MS.block / 1000} s` : `target ${UNIT_BUDGET_MS.target / 1000} s`,
+    over ? `limit ${limit / 1000} s` : `target ${UNIT_BUDGET_MS.target / 1000} s`,
     ...(!main && over && !blocked ? ['untouched by PR'] : []),
   ];
   const severity = blocked ? 'error' : 'warning';

@@ -9,6 +9,11 @@ const CONTENTION = 3;
 const RESERVE_MINUTES = 5;
 const TIMEOUT_MINUTES = 20;
 
+// Run 49026276777 exhausted 19 s even on a sub-second seed. Allow a
+// contended 10 s worker startup and bound any one overrun to 100 s so
+// the three full shards still fit alongside delivery and the setup reserve.
+export const standardDeadline = (seed) => Math.min(seed + 100_000, CONTENTION * (seed + 10_000));
+
 export const assertTestTimeout = (workflow) => {
   for (const tests of jobBlocks(workflow).filter(({ id }) => id.startsWith('tests'))) {
     const minutes = /^ {4}timeout-minutes: (\d+)$/m.exec(tests?.text)?.[1];
@@ -39,12 +44,11 @@ export const deliveryLoads = (flags, plan) => {
 };
 
 // Seeds are measured under parallel load. Model a single cold outlier per
-// runner at 3x, bounded by its enforced deadline. Simultaneously multiplying
+// runner up to its planned deadline. Simultaneously multiplying
 // every elapsed measurement double counts load already present in the profile.
 const coldExtra = (unit, ms) => {
   if (unit.observed) return 0;
-  const cap = unit.limit ?? Infinity;
-  return Math.min(ms * (CONTENTION - 1), Math.max(0, cap - ms));
+  return Math.max(0, (unit.limit ?? ms * CONTENTION) - ms);
 };
 
 const serialReserve = (items) =>

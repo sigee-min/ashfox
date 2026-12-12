@@ -148,6 +148,7 @@ const reportShard = (plan, dir) => {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, formatReport(records, plan.jobs, manifest));
   runBudget(records, {
     eventName: plan.event,
+    cases: plan.budgets.cases,
     changedFiles: plan.scope.changedFiles ?? [],
     manifest,
   });
