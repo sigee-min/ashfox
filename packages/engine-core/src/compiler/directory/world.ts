@@ -35,13 +35,12 @@ import {
   type WorldTreeCatalog,
 } from '../world';
 import {
-  NATURAL_PROP_FAMILIES,
   NATURAL_PROP_META,
   type NaturalPropFamily,
   type WorldNaturalCatalog,
 } from '../world/naturalCatalog';
 import type { WorldTreeVariant } from '../world/treeVariant';
-import { TREE_SPECIES_IDS, TREE_SPECIES_META, type TreeSpeciesId } from '../world/treeCatalog';
+import { TREE_SPECIES_META, type TreeSpeciesId } from '../world/treeCatalog';
 import { compileWorldPropVariant, compileWorldTreeVariant } from '../world/treeVariant';
 import { resolveStructureImportPath } from './structureCustom';
 import type { EntryProductBase } from './registry';
@@ -235,82 +234,66 @@ interface DirectoryWorldPrepared {
 
 type WorldStructureImport = WorldSourceUnit['entryImports'][number];
 
-const TREE_SPECIES_ALIASES: ReadonlySet<string> = new Set(TREE_SPECIES_IDS);
+interface StampCatalog<Id extends string> {
+  readonly role: 'tree' | 'prop';
+  readonly name: string;
+  readonly imports: string;
+  readonly entries: Readonly<Record<Id, { readonly variants: readonly string[] }>>;
+  readonly compile: (design: string, grid: StructureGrid) => WorldTreeVariant;
+}
 
-/**
- * Compiles one imported `role = tree` species into its world stamping variants. The import
- * alias and structure id must name the same `TreeSpeciesMeta` species and its own designs must
- * match the registry's `variants` exactly, so stamping never meets an unregistered species or
- * design.
- */
-const resolveTreeImport = (
+const TREES: StampCatalog<TreeSpeciesId> = {
+  role: 'tree',
+  name: 'catalog species',
+  imports: 'tree structure imports',
+  entries: TREE_SPECIES_META,
+  compile: compileWorldTreeVariant,
+};
+
+const NATURALS: StampCatalog<NaturalPropFamily> = {
+  role: 'prop',
+  name: 'natural family',
+  imports: 'natural prop imports',
+  entries: NATURAL_PROP_META,
+  compile: compileWorldPropVariant,
+};
+
+const hasStampAlias = <Id extends string>(catalog: StampCatalog<Id>, alias: string): alias is Id =>
+  Object.hasOwn(catalog.entries, alias);
+
+/** Validate the imported identity and ordered designs before compiling any stamping variants. */
+const readStamp = <Id extends string>(
+  catalog: StampCatalog<Id>,
   entryPath: string,
   imp: WorldStructureImport,
   path: string,
   structure: StructureSourceUnit,
   readSource: (path: string) => string | undefined,
-): readonly [TreeSpeciesId, readonly WorldTreeVariant[]] => {
-  const speciesId = TREE_SPECIES_IDS.find((id) => id === imp.alias);
-  if (!speciesId || structure.role !== 'tree' || structure.id !== speciesId) {
+): readonly [Id, readonly WorldTreeVariant[]] => {
+  const id = imp.alias;
+  if (!hasStampAlias(catalog, id) || structure.role !== catalog.role || structure.id !== id) {
     return failWorldImport(
       entryPath,
       imp.span,
-      'role = tree structure whose id and import alias name the same catalog species',
+      `role = ${catalog.role} structure whose id and import alias name the same ${catalog.name}`,
       `${imp.alias} -> ${structure.id} (role ${structure.role ?? 'none'})`,
     );
   }
   const units = collectStructureUnits(path, structure, readSource);
-  if (!units) return failWorldImport(entryPath, imp.span, 'tree structure imports', imp.path);
+  if (!units) return failWorldImport(entryPath, imp.span, catalog.imports, imp.path);
   const grids = evaluateStructureDesignGrids(path, units, resolveStructureImportPath);
-  const expected = TREE_SPECIES_META[speciesId].variants;
-  if ([...grids.keys()].join(',') !== expected.join(',')) {
+  const designs = [...grids.keys()];
+  const expected = catalog.entries[id].variants;
+  if (designs.length !== expected.length || designs.some((name, i) => name !== expected[i])) {
     return failWorldImport(
       entryPath,
       imp.span,
-      `${speciesId} designs ${expected.join(', ')}`,
-      [...grids.keys()].join(', '),
+      `${id} designs ${expected.join(', ')}`,
+      designs.join(', '),
     );
   }
-  return [speciesId, [...grids].map(([design, grid]) => compileWorldTreeVariant(design, grid))];
+  return [id, Array.from(grids, ([design, grid]) => catalog.compile(design, grid))];
 };
-
-/**
- * Compiles one imported `role = prop` natural family (boulders, fallen logs, shrubs/hedges)
- * into its stamping variants; alias, structure id and design names must match the
- * `NaturalPropMeta` registry exactly, like tree species imports.
- */
-const resolveNaturalImport = (
-  entryPath: string,
-  imp: WorldStructureImport,
-  path: string,
-  structure: StructureSourceUnit,
-  readSource: (path: string) => string | undefined,
-): readonly [NaturalPropFamily, readonly WorldTreeVariant[]] => {
-  const family = NATURAL_PROP_FAMILIES.find((id) => id === imp.alias);
-  if (!family || structure.role !== 'prop' || structure.id !== family) {
-    return failWorldImport(
-      entryPath,
-      imp.span,
-      'role = prop structure whose id and import alias name the same natural family',
-      `${imp.alias} -> ${structure.id} (role ${structure.role ?? 'none'})`,
-    );
-  }
-  const units = collectStructureUnits(path, structure, readSource);
-  if (!units) return failWorldImport(entryPath, imp.span, 'natural prop imports', imp.path);
-  const grids = evaluateStructureDesignGrids(path, units, resolveStructureImportPath);
-  const expected = NATURAL_PROP_META[family].variants;
-  if ([...grids.keys()].join(',') !== expected.join(',')) {
-    return failWorldImport(
-      entryPath,
-      imp.span,
-      `${family} designs ${expected.join(', ')}`,
-      [...grids.keys()].join(', '),
-    );
-  }
-  return [family, [...grids].map(([design, grid]) => compileWorldPropVariant(design, grid))];
-};
-
-const NATURAL_ALIASES: ReadonlySet<string> = new Set(NATURAL_PROP_FAMILIES);
 
 /** A fort or bridge kit alias must import the `role = prop` kit structure of that same id. */
 const assertKitImport = (
@@ -365,14 +348,14 @@ export const resolveWorldStructures = (
       return failWorldImport(entryPath, imp.span, 'structure with a declared size', imp.path);
     }
     paths.push(path);
-    if (structure.role === 'tree' || TREE_SPECIES_ALIASES.has(imp.alias)) {
-      const [speciesId, variants] = resolveTreeImport(entryPath, imp, path, structure, readSource);
-      trees[speciesId] = variants;
+    if (structure.role === 'tree' || hasStampAlias(TREES, imp.alias)) {
+      const [id, variants] = readStamp(TREES, entryPath, imp, path, structure, readSource);
+      trees[id] = variants;
       continue;
     }
-    if (NATURAL_ALIASES.has(imp.alias)) {
-      const [family, variants] = resolveNaturalImport(entryPath, imp, path, structure, readSource);
-      naturalProps[family] = variants;
+    if (hasStampAlias(NATURALS, imp.alias)) {
+      const [id, variants] = readStamp(NATURALS, entryPath, imp, path, structure, readSource);
+      naturalProps[id] = variants;
       continue;
     }
     assertKitImport(entryPath, imp, structure);
