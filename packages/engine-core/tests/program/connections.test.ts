@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createValleyRoofSetter } from '../../src/compiler/structure/roof/roofValley';
 import { solveBlockConnections } from '../../src/compiler/structure/solver';
 
 const air = 'minecraft:air';
@@ -49,3 +50,70 @@ const expected = [
 assert.deepEqual(states, expected);
 assert.deepEqual(lookup, indices(expected));
 assert.deepEqual(grid, Int32Array.of(3, 4, 1, 0, 3, 4, 1));
+
+const roofMiter = (existing: string, incoming: string): string | null => {
+  let miter: string | null = null;
+  const valley = createValleyRoofSetter(
+    {
+      style: 'gable',
+      axis: 'x',
+      from: [0, 0, 0],
+      to: [2, 1, 2],
+      overhang: 0,
+      pitch: 'standard',
+      stair,
+      ridge: stone,
+      access: {
+        canPlace: () => true,
+        readVoxel: () => existing,
+        inBounds: () => true,
+        prevRoofMaxY: () => 1,
+        isInsideRoom: () => false,
+        forcePut: (_x, _y, _z, state) => {
+          miter = state;
+        },
+      },
+    },
+    () => undefined,
+    (state) => ({ state, assetAlias: null }),
+    'roof.ashfox',
+  );
+  valley.put(1, 1, 1, incoming, null);
+  return miter;
+};
+
+const solvedStair = (center: string, neighbor: string, index: number): string => {
+  const palette = [air, center, neighbor];
+  const voxels = new Int32Array(9);
+  voxels[4] = 1;
+  voxels[index] = 2;
+  solveBlockConnections(voxels, palette, indices(palette), [3, 1, 3]);
+  return palette[voxels[4]!]!;
+};
+
+// Independent XZ indices in a 3x3 grid pin both neighbor selection and handedness.
+for (const [facing, front, left, right] of [
+  ['north', 7, 'west', 'east'],
+  ['east', 3, 'north', 'south'],
+  ['south', 1, 'east', 'west'],
+  ['west', 5, 'south', 'north'],
+  ['', 7, 'west', 'east'],
+  ['up', 7, 'west', 'east'],
+] as const) {
+  const center = facing ? stair + '[facing=' + facing + ']' : stair;
+  const decoded = front === 7 ? 'north' : facing;
+  const prefix = stair + '[facing=' + decoded + ',half=bottom,shape=';
+  for (const [direction, side] of [
+    [left, 'left'],
+    [right, 'right'],
+  ] as const) {
+    const neighbor = stair + '[facing=' + direction + ']';
+    const props = facing ? 'facing=' + facing + ',' : '';
+    assert.equal(roofMiter(center, neighbor), stair + '[' + props + 'shape=inner_' + side + ']');
+    assert.equal(solvedStair(center, neighbor, front), prefix + 'inner_' + side + ']');
+    assert.equal(solvedStair(center, neighbor, 8 - front), prefix + 'outer_' + side + ']');
+  }
+  const top = stair + '[facing=' + left + ',half=top]';
+  assert.equal(roofMiter(center, top), null);
+  assert.equal(solvedStair(center, top, front), prefix + 'straight]');
+}

@@ -1,33 +1,10 @@
+import { CUBE_FACE_FRAMES } from '../../model/scene';
 import type { CardinalFacing, IntVec3 } from '../../project/structure/contract';
 import { formatBlockState, parseBlockState } from '../../project/structure/state';
 import type { StructureOpeningMeta, StructureRoomMeta } from './contract';
-import { OPPOSITE } from './gridQuery';
+import { OPPOSITE, TURN_LEFT, TURN_RIGHT, readFacing } from './gridQuery';
 import { classifyFootprintCell, classifyRoomCell } from './ops/octagon';
 import { describeBlockState, type BlockDescriptor } from './tiles/blocks';
-
-const DIRS: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
-  north: [0, -1],
-  east: [1, 0],
-  south: [0, 1],
-  west: [-1, 0],
-};
-const TURN_LEFT: Readonly<Record<CardinalFacing, CardinalFacing>> = {
-  north: 'west',
-  west: 'south',
-  south: 'east',
-  east: 'north',
-};
-const TURN_RIGHT: Readonly<Record<CardinalFacing, CardinalFacing>> = {
-  north: 'east',
-  east: 'south',
-  south: 'west',
-  west: 'north',
-};
-
-const readFacing = (props: Readonly<Record<string, string>>): CardinalFacing => {
-  const f = props.facing;
-  return f === 'south' || f === 'east' || f === 'west' ? f : 'north';
-};
 
 interface SolverPaletteEntry {
   readonly name: string;
@@ -83,7 +60,7 @@ const checkStairNeighbor = (
   dir: CardinalFacing,
   half: string,
 ): CardinalFacing | null => {
-  const [dx, dz] = DIRS[dir];
+  const [dx, , dz] = CUBE_FACE_FRAMES[dir].normal;
   const neighbor = paletteAt(voxels, palette, size, x + dx, y, z + dz);
   if (!neighbor || neighbor.descriptor.shape !== 'stair' || neighbor.half !== half) return null;
   return neighbor.facing;
@@ -122,12 +99,12 @@ const resolveInnerStairShape = (
   const right = TURN_RIGHT[facing];
   const frontFacing = checkStairNeighbor(voxels, palette, size, x, y, z, OPPOSITE[facing], half);
   if (frontFacing === left) {
-    const [lx, lz] = DIRS[left];
+    const [lx, , lz] = CUBE_FACE_FRAMES[left].normal;
     if (isDifferentOrCoveredStair(voxels, palette, size, x + lx, y, z + lz, facing, half))
       return 'inner_left';
   }
   if (frontFacing === right) {
-    const [rx, rz] = DIRS[right];
+    const [rx, , rz] = CUBE_FACE_FRAMES[right].normal;
     if (isDifferentOrCoveredStair(voxels, palette, size, x + rx, y, z + rz, facing, half))
       return 'inner_right';
   }
@@ -150,12 +127,12 @@ const resolveOuterStairShape = (
   if (frontFacing === left || frontFacing === right) return null;
   const backFacing = checkStairNeighbor(voxels, palette, size, x, y, z, facing, half);
   if (backFacing === left) {
-    const [rx, rz] = DIRS[right];
+    const [rx, , rz] = CUBE_FACE_FRAMES[right].normal;
     if (isDifferentStair(paletteAt(voxels, palette, size, x + rx, y, z + rz), facing, half))
       return 'outer_left';
   }
   if (backFacing === right) {
-    const [lx, lz] = DIRS[left];
+    const [lx, , lz] = CUBE_FACE_FRAMES[left].normal;
     if (isDifferentStair(paletteAt(voxels, palette, size, x + lx, y, z + lz), facing, half))
       return 'outer_right';
   }
@@ -211,7 +188,7 @@ const resolveConnectionState = (
   const armVal = (dir: CardinalFacing): string => {
     const explicit = entry.properties[dir];
     if (explicit !== undefined) return explicit;
-    const [dx, dz] = DIRS[dir];
+    const [dx, , dz] = CUBE_FACE_FRAMES[dir].normal;
     const connected = connects(shape, paletteAt(voxels, palette, size, x + dx, y, z + dz));
     if (shape !== 'wall') return String(connected);
     return connected ? (aboveSolid ? 'tall' : 'low') : 'none';
@@ -301,7 +278,7 @@ export const resolveOpeningConnections = (
   openings.map((opening) => {
     if (opening.kind === 'window' || opening.kind === 'bay_window' || opening.connectsRooms)
       return opening;
-    const [dx, dz] = DIRS[opening.wall];
+    const [dx, , dz] = CUBE_FACE_FRAMES[opening.wall].normal;
     const px = Math.floor((opening.from[0] + opening.to[0]) / 2) + dx;
     const py = opening.from[1];
     const pz = Math.floor((opening.from[2] + opening.to[2]) / 2) + dz;

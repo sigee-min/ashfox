@@ -35,6 +35,20 @@ export const OPPOSITE = mapCardinals((dir) =>
   CARDINALS.find((c) => c === CUBE_FACE_FRAMES[dir].opposite)!,
 );
 
+export const TURN_LEFT: Readonly<Record<CardinalFacing, CardinalFacing>> = Object.freeze({
+  north: 'west',
+  west: 'south',
+  south: 'east',
+  east: 'north',
+});
+
+export const TURN_RIGHT = mapCardinals((dir) => OPPOSITE[TURN_LEFT[dir]]);
+
+export const readFacing = (props: Readonly<Record<string, string>>): CardinalFacing => {
+  const facing = props.facing;
+  return facing === 'south' || facing === 'east' || facing === 'west' ? facing : 'north';
+};
+
 const NORTH_FORWARD_YAW: Readonly<Record<CardinalFacing, BlockRotation>> = Object.freeze({
   north: 0,
   east: 270,
