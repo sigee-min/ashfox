@@ -1,9 +1,11 @@
 import { freeze } from '../../../immutable';
-import { lexProgramSource } from '../syntax/lex';
+import { lexProgramSource, recoverUnitDiagnostics, type ProgramToken } from '../syntax/lex';
 import { expandStaticForTokens } from '../syntax/staticFor';
 import { sourceSpan } from '../../source/lexer';
 import { ASHFOX_ASSET_GRAMMAR, type AssetSourceParseResult } from './contract';
 import { Parser } from './parser';
+
+const ASSET_TOKEN_LIMIT = 12000;
 
 export const parseAssetSource = (source: string, path = 'main.ashfox'): AssetSourceParseResult => {
   const lexical = lexProgramSource(source);
@@ -14,12 +16,16 @@ export const parseAssetSource = (source: string, path = 'main.ashfox'): AssetSou
       grammar: ASHFOX_ASSET_GRAMMAR,
       unit: null,
       diagnostics: freeze(
-        lexical.diagnostics.map((entry) =>
+        recoverUnitDiagnostics(
+          lexical,
+          ASSET_TOKEN_LIMIT,
+          () => parseAssetTokens(lexical.tokens, source, path).diagnostics,
+        ).map((entry) =>
           freeze({ ...entry, code: entry.code.replace(/^(?:model|program)\./, 'asset.'), path }),
         ),
       ),
     });
-  if (lexical.tokens.length > 12000)
+  if (lexical.tokens.length > ASSET_TOKEN_LIMIT)
     return freeze({
       path,
       source,
@@ -35,7 +41,15 @@ export const parseAssetSource = (source: string, path = 'main.ashfox'): AssetSou
         }),
       ]),
     });
-  const expanded = expandStaticForTokens(lexical.tokens);
+  return parseAssetTokens(lexical.tokens, source, path);
+};
+
+const parseAssetTokens = (
+  tokens: readonly ProgramToken[],
+  source: string,
+  path: string,
+): AssetSourceParseResult => {
+  const expanded = expandStaticForTokens(tokens);
   if (expanded.diagnostics.length > 0) {
     return freeze({
       path,

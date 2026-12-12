@@ -366,7 +366,12 @@ const parseAmbienceModule = (source: string, modulePath: string): ResolvedWorldA
   const top = parsed.file?.top;
   if (!top || top.kind !== 'module') failWorld(modulePath, ZERO_SPAN, 'module declaration', 'none');
   const imports = parseModuleImports(top!.block.statements, modulePath);
-  const { designs, typedDesigns } = extractExportedDesignData(top!.block.statements);
+  const { designs, typedDesigns } = extractExportedDesignData(
+    top!.block.statements,
+    (design, check, span) =>
+      failWorld(modulePath, span, `design check ${design}.${check} to resolve to true`, 'failed'),
+    { unitKey: modulePath },
+  );
   const presets = {} as Record<AmbiencePresetId, AmbiencePresetSpec>;
   for (const id of AMBIENCE_PRESET_IDS) {
     presets[id] = parsePresetDesign(

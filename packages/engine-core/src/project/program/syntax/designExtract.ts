@@ -43,16 +43,20 @@ const extractDesignField = (stmt: AshfoxStatement): readonly [string, AshfoxExpr
   return [stmt.stmtKind, coerceDesignExprUnit(valItem.value, unit)];
 };
 
-const extractDesignCheck = (stmt: AshfoxStatement): DesignCheck | null => {
-  if (stmt.kind !== 'bare' || stmt.stmtKind !== 'check') return null;
-  const eqIndex = stmt.items.findIndex((item) => item.kind === 'symbol' && item.value === '=');
-  if (eqIndex < 0) return null;
-  const valItem = stmt.items[eqIndex + 1];
-  if (valItem?.kind !== 'expr') return null;
-  const nameItem = stmt.items[0];
-  const name =
-    nameItem?.kind === 'expr' && nameItem.value.kind === 'path' ? nameItem.value.value : 'check';
-  return { name, expr: valItem.value, span: stmt.span };
+export const extractDesignCheck = (stmt: AshfoxStatement): DesignCheck | null => {
+  if (stmt.kind !== 'bare' || stmt.stmtKind !== 'check' || stmt.block || stmt.items.length !== 3)
+    return null;
+  const [name, equals, value] = stmt.items;
+  if (
+    name?.kind !== 'expr' ||
+    name.value.kind !== 'path' ||
+    name.value.segments.length !== 1 ||
+    equals?.kind !== 'symbol' ||
+    equals.value !== '=' ||
+    value?.kind !== 'expr'
+  )
+    return null;
+  return { name: name.value.value, expr: value.value, span: stmt.span };
 };
 
 const collectDesignBlock = (

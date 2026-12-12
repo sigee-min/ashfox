@@ -396,3 +396,20 @@ export const lexProgramSource = (
     diagnostics: Object.freeze(state.diagnostics),
   });
 };
+
+/** Unknown suffixes leave complete number tokens. Prefer the lexer's suffix span
+ * over a second diagnostic from the expression reader on the entire literal. */
+export const recoverUnitDiagnostics = (
+  lexical: ReturnType<typeof lexProgramSource>,
+  limit: number,
+  parse: () => readonly SourceDiagnostic[],
+): readonly SourceDiagnostic[] => {
+  const { diagnostics, tokens } = lexical;
+  if (tokens.length > limit || diagnostics.some((d) => d.code !== 'program.invalid-number-unit'))
+    return diagnostics;
+  const suffixEnds = new Set(diagnostics.map((d) => d.span.end.offset));
+  const additional = parse().filter(
+    (d) => !d.code.endsWith('.invalid-number-unit') || !suffixEnds.has(d.span.end.offset),
+  );
+  return [...diagnostics, ...additional].sort((a, b) => a.span.start.offset - b.span.start.offset);
+};

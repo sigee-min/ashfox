@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { readDeclaration, type DeclSchema } from '@ashfox/internal-contracts';
 import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { parseAshfoxProgram } from '../../src/project/program/syntax/blockParser';
-import { parseFailureError } from '../../src/project/source/failure';
+import { parseFailureError, SourceFailureError } from '../../src/project/source/failure';
 import { resolveWorldAmbience } from '../../src/compiler/world/ambienceDesign';
 
 const presets = resolve(__dirname, '../../../../library/std/core/ambience/presets.ashfox');
@@ -14,6 +14,29 @@ const digest = createHash('sha256')
   .update(JSON.stringify(resolveWorldAmbience('test', () => source).ambience))
   .digest('hex');
 assert.equal(digest, 'ed4a87b0cee9f6edc30ad333292fd0af3a3cd84c576ffb01c0b53bc16f91570f');
+
+const withCheck = (check: string) =>
+  source.replace(' : ambience_preset {', ` : ambience_preset { ${check}`);
+assert.deepEqual(
+  resolveWorldAmbience('test', () => withCheck('check good = true;')).ambience,
+  resolveWorldAmbience('test', () => source).ambience,
+);
+for (const value of ['1', 'missing', 'false']) {
+  const check = `check good = ${value};`;
+  const input = withCheck(check);
+  assert.throws(
+    () => resolveWorldAmbience('test', () => input),
+    (error: unknown) => {
+      assert.ok(error instanceof SourceFailureError);
+      const diagnostic = error.diagnostics[0]!;
+      assert.match(diagnostic.message, /RiverFlow\.good/);
+      const span = diagnostic.location?.span;
+      assert.ok(span);
+      assert.equal(input.slice(span.start.offset, span.end.offset), check);
+      return true;
+    },
+  );
+}
 
 const sample = (fields: string, check = '') => `ashfox 1
 module test {
@@ -26,6 +49,33 @@ module test {
 const valid = sample('gain=0.5; stages=[day,dusk]; interval=(250ms,2s);', 'check good = true;');
 for (const parse of [parseAssetSource, parseAshfoxProgram]) {
   assert.deepEqual(parse(valid).diagnostics, []);
+  for (const malformed of [
+    'check good;',
+    'check good =;',
+    'check a.b = true;',
+    'check good = true extra;',
+    'check good = true {}',
+    'check good extra = true;',
+  ]) {
+    const result = parse(valid.replace('check good = true;', malformed));
+    assert.equal('unit' in result ? result.unit : result.file, null);
+    assert.equal(result.diagnostics[0]?.code, 'design.invalid-check', malformed);
+  }
+  const input = sample('gain=2; stages=[dya]; interval=(250msec,2s);');
+  const mixed = parse(input);
+  assert.equal('unit' in mixed ? mixed.unit : mixed.file, null);
+  assert.deepEqual(
+    mixed.diagnostics.map((d) => d.actual),
+    ['2', 'dya', 'msec'],
+  );
+  const unit = mixed.diagnostics[2]!;
+  assert.equal(
+    unit.code,
+    parse === parseAssetSource ? 'asset.invalid-number-unit' : 'program.invalid-number-unit',
+  );
+  assert.equal(unit.expected?.type, 'unit');
+  assert.deepEqual(unit.suggestions, ['ms']);
+  assert.equal(input.slice(unit.span.start.offset, unit.span.end.offset), 'msec');
   const bad = parse(sample('gain=2; stages=[dya]; weathre=(1,2);')).diagnostics;
   assert.deepEqual(
     bad.map((d) => d.actual),
