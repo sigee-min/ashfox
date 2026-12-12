@@ -91,6 +91,7 @@
       "packages/engine-core/tests/export/drawcallopt.test.ts": 26425,
       "packages/engine-core/tests/export/faceuvparity.test.ts": 56,
       "packages/engine-core/tests/export/gamewire.test.ts": 746,
+      "packages/engine-core/tests/export/glbenvelope.test.ts": 2000,
       "packages/engine-core/tests/export/gltfanimbudget.test.ts": 802,
       "packages/engine-core/tests/export/gltfanimf32.test.ts": 3268,
       "packages/engine-core/tests/export/gltfmixedstep.test.ts": 900,
