@@ -1,3 +1,4 @@
+import { geometryKinds } from './geometryKinds';
 import { freeze } from '../../../immutable';
 import type {
   AssetGeometryBlock,
@@ -5,7 +6,7 @@ import type {
   AssetGeometryStatement,
   AssetGeometrySurfaceBind,
 } from '../../../project/program/asset/contract';
-import type { AssetExpressionTypeEnvironment, AssetExpectedType } from './value/contract';
+import type { AssetExpressionTypeEnvironment } from './value/contract';
 import type { HirIssue } from './hirValues';
 import { compileGeometryPropertyEntry } from './hirGeomExtra';
 import type {
@@ -23,96 +24,6 @@ interface GeometryCompileContext {
 }
 
 type GeometryKind = AssetGeometryBlock['keyword'];
-type Schema = Readonly<Record<string, AssetExpectedType>>;
-
-const schemas: Readonly<Record<GeometryKind, Schema>> = Object.freeze({
-  bone: Object.freeze({
-    position: 'vec3<unit>',
-    rotation: 'vec3<degree>',
-    pivot: 'vec3<unit>',
-    visible: 'bool',
-  }),
-  cube: Object.freeze({
-    origin: 'vec3<unit>',
-    size: 'vec3<unit>',
-    position: 'vec3<unit>',
-    rotation: 'vec3<degree>',
-    pivot: 'vec3<unit>',
-    visible: 'bool',
-    inflate: 'unit',
-    mirror: 'bool',
-  }),
-  plane: Object.freeze({
-    origin: 'vec3<unit>',
-    size: 'vec2<unit>',
-    position: 'vec3<unit>',
-    rotation: 'vec3<degree>',
-    pivot: 'vec3<unit>',
-    visible: 'bool',
-    u_axis: 'vec3<unit>',
-    v_axis: 'vec3<unit>',
-  }),
-  taper: Object.freeze({
-    origin: 'vec3<unit>',
-    size: 'vec3<unit>',
-    top_scale: 'vec2<ratio>',
-    position: 'vec3<unit>',
-    rotation: 'vec3<degree>',
-    pivot: 'vec3<unit>',
-    visible: 'bool',
-    inflate: 'unit',
-    mirror: 'bool',
-  }),
-  wedge: Object.freeze({
-    origin: 'vec3<unit>',
-    size: 'vec3<unit>',
-    position: 'vec3<unit>',
-    rotation: 'vec3<degree>',
-    pivot: 'vec3<unit>',
-    visible: 'bool',
-    inflate: 'unit',
-    mirror: 'bool',
-  }),
-  cylinder: Object.freeze({
-    origin: 'vec3<unit>',
-    radius: 'unit',
-    radius_top: 'unit',
-    height: 'unit',
-    sides: 'integer',
-    position: 'vec3<unit>',
-    rotation: 'vec3<degree>',
-    pivot: 'vec3<unit>',
-    visible: 'bool',
-  }),
-  expression_slot: Object.freeze({
-    origin: 'vec3<unit>',
-    size: 'vec2<unit>',
-    position: 'vec3<unit>',
-    rotation: 'vec3<degree>',
-    pivot: 'vec3<unit>',
-    visible: 'bool',
-    u_axis: 'vec3<unit>',
-    v_axis: 'vec3<unit>',
-  }),
-  locator: Object.freeze({
-    position: 'vec3<unit>',
-    rotation: 'vec3<degree>',
-    visible: 'bool',
-  }),
-  face: Object.freeze({ enabled: 'bool', rotation: 'integer' }),
-});
-
-const requiredFields: Readonly<Record<GeometryKind, readonly string[]>> = Object.freeze({
-  bone: [],
-  cube: ['origin', 'size'],
-  plane: ['origin', 'size', 'u_axis', 'v_axis'],
-  taper: ['origin', 'size', 'top_scale'],
-  wedge: ['origin', 'size'],
-  cylinder: ['origin', 'radius', 'height'],
-  expression_slot: ['size'],
-  locator: [],
-  face: [],
-});
 
 const faceDirections = new Set(['north', 'south', 'east', 'west', 'up', 'down']);
 
@@ -185,16 +96,12 @@ const childScopes: Readonly<Record<GeometryKind, ChildScope>> = Object.freeze({
   face: leafScope,
 });
 
-const SURFACE_KINDS = new Set<GeometryKind>(['cube', 'plane', 'taper', 'wedge', 'cylinder']);
-const ownsSurface = (keyword: GeometryKind): boolean => SURFACE_KINDS.has(keyword);
-
 /** Compiles schema-checked properties into `typed`; returns every declared property name. */
 const compileProperties = (
   statement: AssetGeometryBlock,
   context: GeometryCompileContext,
   typed: TypedGeometryStatement[],
 ): ReadonlySet<string> => {
-  const schema = schemas[statement.keyword];
   const names = new Set<string>();
   let variantCount = 0;
   for (const property of propertyStatements(statement)) {
@@ -207,20 +114,11 @@ const compileProperties = (
       );
     }
     names.add(property.name);
-    if (
-      compileGeometryPropertyEntry(
-        statement,
-        property,
-        schema,
-        ownsSurface(statement.keyword),
-        context,
-        typed,
-      )
-    ) {
+    if (compileGeometryPropertyEntry(statement, property, context, typed)) {
       variantCount += 1;
     }
   }
-  if (statement.keyword === 'expression_slot' && variantCount === 0) {
+  if (geometryKinds[statement.keyword].role === 'slot' && variantCount === 0) {
     context.issue(
       context.path,
       statement.span,
@@ -236,7 +134,7 @@ const checkRequiredProperties = (
   names: ReadonlySet<string>,
   context: GeometryCompileContext,
 ): void => {
-  for (const required of requiredFields[statement.keyword]) {
+  for (const required of geometryKinds[statement.keyword].required) {
     if (!names.has(required))
       context.issue(
         context.path,
@@ -255,13 +153,13 @@ const compileSurfaces = (
   const surfaces = statement.statements.filter(
     (child): child is AssetGeometrySurfaceBind => child.kind === 'geometry-surface-bind',
   );
-  const owner = ownsSurface(statement.keyword);
+  const owner = geometryKinds[statement.keyword].role === 'primitive';
   if (surfaces.length > 0 && !owner) {
     context.issue(
       context.path,
       surfaces[0]!.span,
       'asset.surface-chart-binding',
-      'Only cube and plane nodes may own surface chart bindings.',
+      `${statement.keyword} cannot own a surface chart binding.`,
     );
   }
   if (owner && surfaces.length !== 1) {
@@ -269,7 +167,7 @@ const compileSurfaces = (
       context.path,
       statement.span,
       'asset.surface-chart-binding',
-      'Every cube or plane requires exactly one typed surface chart binding.',
+      `${statement.keyword} requires exactly one typed surface chart binding.`,
     );
   }
   for (const surface of surfaces) typed.push(compileSurface(surface, context));
@@ -345,7 +243,7 @@ export const compileGeometryPayload = (
         context.path,
         statement.span,
         'asset.surface-chart-binding',
-        'A geometry surface binding must belong to a cube or plane node.',
+        'A geometry surface binding must belong to a surface primitive.',
       );
     else
       context.issue(

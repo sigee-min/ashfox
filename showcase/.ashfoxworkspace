@@ -655,7 +655,24 @@
             "path": "props/crop_bed.ashfox"
           }
         ],
-        "modules": [],
+        "modules": [
+          {
+            "subpath": "./colossus_crystals",
+            "path": "components/colossus_crystals.ashfox"
+          },
+          {
+            "subpath": "./paladin_armor",
+            "path": "components/paladin_armor.ashfox"
+          },
+          {
+            "subpath": "./sapper_body",
+            "path": "components/sapper_body.ashfox"
+          },
+          {
+            "subpath": "./scout_body",
+            "path": "components/scout_body.ashfox"
+          }
+        ],
         "dependencies": [
           {
             "name": "shared_modules"

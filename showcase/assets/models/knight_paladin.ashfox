@@ -1,5 +1,6 @@
 ashfox 1
 model knight_paladin {
+  import "./components/paladin_armor.ashfox" as armor;
   import "std/model/rig/biped" as biped;
   import "std/model/armor/cuirass" as cuirass;
   import "std/model/cosmetic/cape" as cape;
@@ -167,19 +168,6 @@ model knight_paladin {
       }}
     }
   }
-  component PaladinChestArmor {
-    requires socket mount: cuirass.ChestArmorSocket;requires surface skin: cuirass.CuirassSurface;requires surface gem: crystal.CrystalSurface;
-    bind socket mount to bone root{frame{origin=(0u,0u,0u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
-    geometry{bone root{
-      taper plate{origin=(-4.5u,1u,-3.5u);size=(9u,8u,7u);top_scale=(1.06,1.04);axis=y;surface=skin.breastplate;}
-      cube gorget{origin=(-3u,9u,-3u);size=(6u,2u,6u);surface=skin.trim;}
-      cube strap{origin=(-5u,0u,-3.5u);size=(10u,2u,7u);surface=skin.strap;}
-      wedge rim_l{origin=(-5u,7u,-3u);size=(1u,2u,6u);slope=east;mirror_x=rim_r;surface=skin.rim;}
-      cube crest_trim{origin=(-2u,8u,-4u);size=(4u,2u,1u);surface=skin.pauldron;}
-      cube chest_gem_halo{origin=(-2u,4u,-4u);size=(4u,4u,1u);surface=gem.facet;}
-      taper chest_gem{origin=(-1.5u,4.5u,-4.5u);size=(3u,3u,2u);top_scale=(0.55,0.55);axis=z;surface=gem.core;}
-    }}
-  }
   motion idle for biped.BipedRig {
     duration=2.4s;fps=24;loop=loop;rest_relative=true;
     track pelvis.position{key 0s=(0u,-0.2u,0u) smooth;key 1.2s=(0u,-0.5u,0u) ease_in_out;key 2.4s=(0u,-0.2u,0u) smooth;}
@@ -203,7 +191,7 @@ model knight_paladin {
   settings{density=16;forward=north;profile=creature;}
   skeleton=biped.BipedSkeleton;motions=[idle,staff_anim.staff_cast,staff_anim.channel_loop,staff_anim.area_burst,shield_anim.shield_block_hold,twohand_anim.spear_brace,gest.biped_point_command];
   use PaladinBody as body{skeleton=biped.BipedRig;skin=paladin_skin;visor=knight.knight_visor;}
-  use PaladinChestArmor as chest_plate{skin=cuirass_skin;gem=gem_skin;}
+  use armor.PaladinChestArmor as chest_plate{skin=cuirass_skin;gem=gem_skin;}
   use cape.ClothCape as cloak{skin=cape_skin;}
   use limb.SculptedPauldronLeft as paul_l{skin=pauldron_skin;} use limb.SculptedPauldronRight as paul_r{skin=pauldron_skin;}
   use limb.WarriorBoot as boot_l{skin=boot_skin;} use limb.WarriorBoot as boot_r{skin=boot_skin;}
