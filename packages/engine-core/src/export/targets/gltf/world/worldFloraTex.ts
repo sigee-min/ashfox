@@ -1,12 +1,10 @@
 import type { SpriteProduct } from '../../../../compiler/sprite/contract';
-import { FLORA_CELL_IDS, type FloraCellId } from '../../../../compiler/world/flora/contract';
+import { FLORA_CELL_IDS, type FloraCellId } from '../../../../project/directory/worldFlora';
 import { createLazyValue } from '../../../../lazy';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { compileDefaultFloraSprites } from './worldFloraDefaults';
 import type { WorldAtlasPng } from './atlasPng';
-
-export { FLORA_CELL_IDS, type FloraCellId };
 
 export const FLORA_ATLAS_PX = 512;
 export const FLORA_CELL_PX = 64;

@@ -12,12 +12,11 @@ import {
 } from '../../src';
 import { compileDirectorySprite } from '../../src/compiler/directory/sprite';
 import type { SpriteProduct } from '../../src/compiler/sprite/contract';
-import type { FloraCellId } from '../../src/compiler/world/flora/contract';
+import { FLORA_CELL_IDS, type FloraCellId } from '../../src/project/directory/worldFlora';
 import type { SpriteSourceUnit } from '../../src/project/sprite/source';
 import {
   FLORA_ATLAS_PX,
   FLORA_CELL_GUTTER_PX,
-  FLORA_CELL_IDS,
   FLORA_CELL_PX,
   FLORA_CELL_STRIDE_PX,
   buildFloraAtlasPng,

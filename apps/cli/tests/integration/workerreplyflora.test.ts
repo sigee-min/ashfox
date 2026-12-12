@@ -1,13 +1,98 @@
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { runReplyTest } from './support/workerreply';
+import { buildStandaloneWorkspace, type DirectoryFile } from '@ashfox/engine-core';
+import { planWorkspaceExecution } from '../../../../packages/asset-build/src/node/entryPlan';
+import { executeWorkerTask } from '../../../../packages/asset-build/src/node/workerTask';
+import { runReplyTest, targetFiles } from './support/workerreply';
 import { assertWorldAtlasReplies, worldReplyTask } from './support/worldreply';
 
+const floraPath = 'assets/sprites/flora/short_grass.ashfox';
+const materialPath = 'library/std/sprite/tile/flora.ashfox';
+const source = fs.readFileSync(path.join(__dirname, '../../../../showcase', floraPath), 'utf8');
+const grass = {
+  path: floraPath,
+  source: source.replace('34px, 22px', '34px, 18px'),
+};
+const other = {
+  path: 'assets/sprites/flora/other.ashfox',
+  source: source.replace('short_grass', 'other'),
+};
+
+const planWorld = (root: string, files: readonly DirectoryFile[]) => {
+  const entries = [{ name: 'reply_world', path: 'reply_world.ashfox' }];
+  if (files.some((file) => file.path === other.path))
+    entries.push({ name: 'other', path: other.path });
+  const { configJson: configuration, directoryWorkspace: config } = buildStandaloneWorkspace({
+    entries,
+    filePaths: files.map((file) => file.path),
+  });
+  const plan = planWorkspaceExecution(
+    {
+      root,
+      input: path.join(root, '.ashfoxworkspace'),
+      hash: 'fixture',
+      configuration,
+      config,
+      files,
+    },
+    { enabled: true, directory: root, fingerprint: 'flora' },
+  );
+  return plan.entries.find((entry) => entry.kind === 'world')!;
+};
+
+const assertInvalidation = (root: string, files: readonly DirectoryFile[], hash: string) => {
+  const plan = (inputs: readonly DirectoryFile[]) => planWorld(root, inputs).closureHash;
+  const baseline = plan(worldReplyTask().files);
+  assert.notEqual(hash, baseline);
+  assert.notEqual(
+    plan(files.map((file) => (file.path === floraPath ? { path: floraPath, source } : file))),
+    hash,
+  );
+  assert.notEqual(
+    plan(
+      files.map((file) =>
+        file.path === materialPath
+          ? { ...file, source: file.source.replace('#c8d6be', '#c8d6bf') }
+          : file,
+      ),
+    ),
+    hash,
+  );
+  assert.equal(plan([...files, other]), hash);
+  assert.equal(
+    plan([...files, { ...other, source: other.source.replace('34px, 22px', '34px, 19px') }]),
+    hash,
+  );
+  assert.throws(
+    () => plan(files.filter((file) => file.path !== materialPath)),
+    /std\/sprite\/tile\/flora/,
+  );
+  assert.equal(plan(worldReplyTask().files), baseline);
+};
+
 runReplyTest('worker custom flora atlas replies ok', async (probe) => {
-  const floraPath = 'assets/sprites/flora/short_grass.ashfox';
-  const source = fs.readFileSync(path.join(__dirname, '../../../../showcase', floraPath), 'utf8');
-  const task = worldReplyTask([
-    { path: floraPath, source: source.replace('34px, 22px', '34px, 18px') },
-  ]);
-  await assertWorldAtlasReplies(probe, task, ['flora_base']);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-flora-'));
+  try {
+    const direct = worldReplyTask([grass]);
+    const cold = planWorld(root, direct.files);
+    assert.ok(cold.closurePaths.includes(floraPath));
+    assert.ok(cold.closurePaths.includes(materialPath));
+    const warm = planWorld(root, direct.files);
+    assert.deepEqual(warm, cold);
+    assertInvalidation(root, direct.files, cold.closureHash);
+    const planned = {
+      ...direct,
+      configuration: warm.subConfigJson,
+      files: warm.files,
+    };
+    assert.deepEqual(
+      targetFiles(await executeWorkerTask(planned)),
+      targetFiles(await executeWorkerTask(direct)),
+    );
+    await assertWorldAtlasReplies(probe, planned, ['flora_base']);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
