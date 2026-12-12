@@ -1,4 +1,7 @@
-import type { WorldBoulevardMedian } from '../../../../project/world/boulevard/contract';
+import type {
+  WorldBoulevardMedian,
+  WorldBoulevardSpec,
+} from '../../../../project/world/boulevard/contract';
 import type {
   BoulevardCrossing,
   BoulevardFurnitureKind,
@@ -16,7 +19,7 @@ interface OccupiedSpan {
   readonly maxStation: number;
 }
 
-export const FURNITURE_CENTER_FROM_CURB = 1.4;
+const FURNITURE_CENTER_FROM_CURB = 1.4;
 const TREE_PIT_SIZE = 1.2;
 const CROSSING_CLEAR_HALF = 6.0;
 const SLOT_CLEARANCE_MARGIN = 0.25;
@@ -34,28 +37,21 @@ const BOLLARD_OFFSET_FROM_CROSSING =
   SLOT_CLEARANCE_MARGIN +
   BOLLARD_CLEARANCE_GAP;
 
-/** Signal pole stations flanking a crossing, shared by crossing anchors and slot allocation. */
-export const crossingSignalStations = (
-  crossingStation: number,
-  length: number,
-): { readonly left: number; readonly right: number } => ({
-  left: Math.min(length - 1, crossingStation + SIGNAL_OFFSET_FROM_CROSSING),
-  right: Math.max(1, crossingStation - SIGNAL_OFFSET_FROM_CROSSING),
-});
+export type CrossingSignals = Pick<BoulevardCrossing, 'station' | 'signalAnchors'>;
 
 const isStationClear = (
   side: BoulevardSide,
   station: number,
   halfLen: number,
   length: number,
-  crossings: readonly BoulevardCrossing[],
+  crossings: readonly number[],
   occupied: readonly OccupiedSpan[],
 ): boolean => {
   const lo = station - halfLen;
   const hi = station + halfLen;
   if (lo < 1.0 || hi > length - 1.0) return false;
-  for (const c of crossings) {
-    if (hi > c.station - CROSSING_CLEAR_HALF && lo < c.station + CROSSING_CLEAR_HALF) return false;
+  for (const crossing of crossings) {
+    if (hi > crossing - CROSSING_CLEAR_HALF && lo < crossing + CROSSING_CLEAR_HALF) return false;
   }
   for (const occ of occupied) {
     if (occ.side === side && hi > occ.minStation && lo < occ.maxStation) return false;
@@ -66,7 +62,7 @@ const isStationClear = (
 interface SlotContext {
   readonly frame: AxisFrame;
   readonly gradeProfile: readonly BoulevardGradeSample[];
-  readonly crossings: readonly BoulevardCrossing[];
+  readonly crossings: readonly number[];
   readonly furnOffset: number;
   readonly occupied: OccupiedSpan[];
   readonly slots: BoulevardFurnitureSlot[];
@@ -79,7 +75,7 @@ const tryPlaceSlot = (
   station: number,
   halfLength: number,
   halfWidth: number,
-): boolean => {
+): BoulevardFurnitureSlot | undefined => {
   if (
     !isStationClear(
       side,
@@ -90,7 +86,7 @@ const tryPlaceSlot = (
       ctx.occupied,
     )
   ) {
-    return false;
+    return undefined;
   }
   const sign = side === 'right' ? 1 : -1;
   const offset = sign * ctx.furnOffset;
@@ -103,7 +99,7 @@ const tryPlaceSlot = (
     minStation: station - halfLength - SLOT_CLEARANCE_MARGIN,
     maxStation: station + halfLength + SLOT_CLEARANCE_MARGIN,
   });
-  ctx.slots.push({
+  const slot: BoulevardFurnitureSlot = {
     id: `${kind}_${side}_${ctx.slots.length}`,
     kind,
     side,
@@ -112,22 +108,38 @@ const tryPlaceSlot = (
     position: [wx, y, wz],
     halfLength,
     halfWidth,
-  });
-  return true;
+  };
+  ctx.slots.push(slot);
+  return slot;
 };
 
-const placeCrossingFurniture = (ctx: SlotContext): void => {
-  for (const c of ctx.crossings) {
-    const sig = crossingSignalStations(c.station, ctx.frame.length);
-    tryPlaceSlot(ctx, 'signal', 'right', sig.right, SIGNAL_HALF_LENGTH, 0.35);
-    tryPlaceSlot(ctx, 'signal', 'left', sig.left, SIGNAL_HALF_LENGTH, 0.35);
-    tryPlaceSlot(ctx, 'ped_signal', 'right', sig.left, 0.3, 0.3);
-    tryPlaceSlot(ctx, 'ped_signal', 'left', sig.right, 0.3, 0.3);
+const requireSignal = (
+  ctx: SlotContext,
+  name: string,
+  crossing: number,
+  side: BoulevardSide,
+): BoulevardFurnitureSlot => {
+  const offset = side === 'right' ? -SIGNAL_OFFSET_FROM_CROSSING : SIGNAL_OFFSET_FROM_CROSSING;
+  const slot = tryPlaceSlot(ctx, 'signal', side, crossing + offset, SIGNAL_HALF_LENGTH, 0.35);
+  if (!slot) {
+    throw new Error(
+      `Boulevard ${name} crossing at ${crossing} cannot place the ${side} vehicle signal.`,
+    );
+  }
+  return slot;
+};
+
+const placeCrossingFurniture = (ctx: SlotContext, name: string): readonly CrossingSignals[] =>
+  ctx.crossings.map((station): CrossingSignals => {
+    const right = requireSignal(ctx, name, station, 'right');
+    const left = requireSignal(ctx, name, station, 'left');
+    tryPlaceSlot(ctx, 'ped_signal', 'right', left.station, 0.3, 0.3);
+    tryPlaceSlot(ctx, 'ped_signal', 'left', right.station, 0.3, 0.3);
     tryPlaceSlot(
       ctx,
       'bollard',
       'right',
-      c.station - BOLLARD_OFFSET_FROM_CROSSING,
+      station - BOLLARD_OFFSET_FROM_CROSSING,
       BOLLARD_HALF_LENGTH,
       BOLLARD_HALF_LENGTH,
     );
@@ -135,12 +147,12 @@ const placeCrossingFurniture = (ctx: SlotContext): void => {
       ctx,
       'bollard',
       'left',
-      c.station + BOLLARD_OFFSET_FROM_CROSSING,
+      station + BOLLARD_OFFSET_FROM_CROSSING,
       BOLLARD_HALF_LENGTH,
       BOLLARD_HALF_LENGTH,
     );
-  }
-};
+    return { station, signalAnchors: [left.position, right.position] };
+  });
 
 const placeTransitFurniture = (ctx: SlotContext, seed: number): void => {
   const len = ctx.frame.length;
@@ -200,27 +212,24 @@ const placeTreePitsAndBayFurniture = (
 export const placeBoulevardFurniture = (
   frame: AxisFrame,
   gradeProfile: readonly BoulevardGradeSample[],
-  crossings: readonly BoulevardCrossing[],
+  spec: Pick<WorldBoulevardSpec, 'name' | 'crossings' | 'treePitch' | 'median'>,
   curbOffset: number,
-  layout: {
-    readonly treePitch: number;
-    readonly median: WorldBoulevardMedian;
-    readonly seed: number;
-  },
+  seed: number,
 ): {
+  readonly crossingSignals: readonly CrossingSignals[];
   readonly treePits: readonly BoulevardTreePit[];
   readonly slots: readonly BoulevardFurnitureSlot[];
 } => {
   const ctx: SlotContext = {
     frame,
     gradeProfile,
-    crossings,
+    crossings: spec.crossings,
     furnOffset: curbOffset + FURNITURE_CENTER_FROM_CURB,
     occupied: [],
     slots: [],
   };
-  placeCrossingFurniture(ctx);
-  placeTransitFurniture(ctx, layout.seed);
-  const treePits = placeTreePitsAndBayFurniture(ctx, layout.treePitch, layout.median);
-  return { treePits, slots: ctx.slots };
+  const crossingSignals = placeCrossingFurniture(ctx, spec.name);
+  placeTransitFurniture(ctx, seed);
+  const treePits = placeTreePitsAndBayFurniture(ctx, spec.treePitch, spec.median);
+  return { crossingSignals, treePits, slots: ctx.slots };
 };
