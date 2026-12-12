@@ -4,7 +4,6 @@ import type { CompiledModel } from '../../model/compiled';
 import { resolveWorkspaceImport } from '../../project/directory/closure';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { inspectNativeSource } from '../../project/directory/source';
-import { lexProgramSource } from '../../project/program/syntax/lex';
 import { parseStructureSource } from '../../project/structure';
 import {
   evaluateExprVec2,
@@ -44,6 +43,7 @@ import { TREE_SPECIES_META, type TreeSpeciesId } from '../world/treeCatalog';
 import { compileWorldPropVariant, compileWorldTreeVariant } from '../world/treeVariant';
 import { resolveStructureImportPath } from './structureCustom';
 import type { EntryProductBase } from './registry';
+import { collectStructureUnits, type StructureUnits } from './worldDependencies';
 import { resolveWorldFloraSprites } from './worldFlora';
 import { assertWorldResidentModels, resolveWorldModelImports } from './worldResidents';
 
@@ -123,32 +123,6 @@ const extractStructureSubterraneanMeta = (structure: StructureSourceUnit, path: 
   };
 };
 
-const collectStructureUnits = (
-  entryPath: string,
-  rootUnit: StructureSourceUnit,
-  readSource: (path: string) => string | undefined,
-): ReadonlyMap<string, StructureSourceUnit> | null => {
-  const units = new Map<string, StructureSourceUnit>([[entryPath, rootUnit]]);
-  const queue: {
-    readonly owner: string;
-    readonly unit: StructureSourceUnit;
-  }[] = [{ owner: entryPath, unit: rootUnit }];
-  while (queue.length > 0) {
-    const { owner, unit } = queue.pop()!;
-    for (const imp of unit.imports) {
-      const depPath = resolveStructureImportPath(owner, imp.path);
-      if (units.has(depPath)) continue;
-      const depSource = readSource(depPath);
-      if (depSource === undefined) return null;
-      if (lexProgramSource(depSource).tokens[2]?.value === 'model') continue;
-      const parsed = parseStructureSource(depSource, depPath);
-      units.set(depPath, parsed);
-      queue.push({ owner: depPath, unit: parsed });
-    }
-  }
-  return units;
-};
-
 const extractDoorThresholds = (grid: StructureGrid): readonly WorldStructureDoorThreshold[] => {
   const out: WorldStructureDoorThreshold[] = [];
   const baseY = grid.originY && grid.originY < 0 ? -grid.originY : 0;
@@ -198,7 +172,7 @@ const addWorldStructureRefs = (
   alias: string,
   path: string,
   structure: StructureSourceUnit,
-  readSource: (path: string) => string | undefined,
+  units: StructureUnits,
   evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
 ): void => {
   const declared = {
@@ -207,11 +181,6 @@ const addWorldStructureRefs = (
     ...(structure.role ? { role: structure.role } : {}),
     ...extractStructureSubterraneanMeta(structure, path),
   };
-  const units = collectStructureUnits(path, structure, readSource);
-  if (!units) {
-    structures.set(alias, declared);
-    return;
-  }
   const { grid } = evaluateStructure(path, units, resolveStructureImportPath, evaluatedGridCache);
   const base = withEvaluatedGrid(declared, grid);
   structures.set(alias, base);
@@ -237,7 +206,6 @@ type WorldStructureImport = WorldSourceUnit['entryImports'][number];
 interface StampCatalog<Id extends string> {
   readonly role: 'tree' | 'prop';
   readonly name: string;
-  readonly imports: string;
   readonly entries: Readonly<Record<Id, { readonly variants: readonly string[] }>>;
   readonly compile: (design: string, grid: StructureGrid) => WorldTreeVariant;
 }
@@ -245,7 +213,6 @@ interface StampCatalog<Id extends string> {
 const TREES: StampCatalog<TreeSpeciesId> = {
   role: 'tree',
   name: 'catalog species',
-  imports: 'tree structure imports',
   entries: TREE_SPECIES_META,
   compile: compileWorldTreeVariant,
 };
@@ -253,7 +220,6 @@ const TREES: StampCatalog<TreeSpeciesId> = {
 const NATURALS: StampCatalog<NaturalPropFamily> = {
   role: 'prop',
   name: 'natural family',
-  imports: 'natural prop imports',
   entries: NATURAL_PROP_META,
   compile: compileWorldPropVariant,
 };
@@ -280,7 +246,6 @@ const readStamp = <Id extends string>(
     );
   }
   const units = collectStructureUnits(path, structure, readSource);
-  if (!units) return failWorldImport(entryPath, imp.span, catalog.imports, imp.path);
   const grids = evaluateStructureDesignGrids(path, units, resolveStructureImportPath);
   const designs = [...grids.keys()];
   const expected = catalog.entries[id].variants;
@@ -359,7 +324,8 @@ export const resolveWorldStructures = (
       continue;
     }
     assertKitImport(entryPath, imp, structure);
-    addWorldStructureRefs(structures, imp.alias, path, structure, readSource, evaluatedGridCache);
+    const units = collectStructureUnits(path, structure, readSource);
+    addWorldStructureRefs(structures, imp.alias, path, structure, units, evaluatedGridCache);
   }
   return { structures, trees, naturalProps, paths };
 };
