@@ -22,12 +22,27 @@ import type {
   WorldCompiledQuay,
   WorldCompiledRetainingWall,
 } from '../contractCivil';
-import { distToPlacementBox, placementCorners } from '../footprint';
+import { distToPlacementBox, placementCorners, type PlacementBox } from '../footprint';
 import { sampleGridBilinear } from '../noise';
 
 export { distToPlacementBox };
 
 export type Xz = readonly [number, number];
+
+export type StreetObstacleShape =
+  | {
+      readonly kind: 'street';
+      readonly at: Xz;
+      readonly crown: PlacementBox;
+      readonly pit: PlacementBox;
+    }
+  | { readonly kind: 'tree'; readonly at: Xz; readonly radius: number }
+  | {
+      readonly kind: 'fixture';
+      readonly box: PlacementBox;
+      readonly lamp: boolean;
+      readonly ground: boolean;
+    };
 
 export interface VillageTerrainEnv {
   readonly heights: Float32Array;
@@ -91,11 +106,8 @@ export interface PlannedPlacementEntry {
   readonly parcelId?: string;
 }
 
-export interface GameplayAnchor {
-  readonly at: Xz;
-  readonly radius: number;
-  readonly streetTree?: true;
-}
+export type GameplayAnchor =
+  StreetObstacleShape | { readonly kind: 'point'; readonly at: Xz; readonly radius: number };
 
 export interface PlannedVillage {
   readonly name: string;

@@ -23,6 +23,7 @@ import {
   createStreetTreePointBins,
   isStreetTreeAsset,
   obstacleStreetViolation,
+  streetObstacleShape,
   streetCrownBox,
   streetPitBox,
   type StreetTreeObstacle,
@@ -193,7 +194,13 @@ const settlementStreetViolation = (
   const masonryHit = settlementMasonryStreetViolation(at, v);
   if (masonryHit) return masonryHit;
   for (const prop of v.props) {
-    const hit = obstacleStreetViolation(at, crown, paddedCrown, paddedPit, prop);
+    const hit = obstacleStreetViolation(
+      at,
+      crown,
+      paddedCrown,
+      paddedPit,
+      streetObstacleShape(prop),
+    );
     if (hit) return hit;
   }
   return null;
@@ -248,7 +255,13 @@ const firstExtraObstacleViolation = (
   obstacles: readonly StreetTreeObstacle[],
 ): string | null => {
   for (const obs of obstacles) {
-    const hit = obstacleStreetViolation(at, crown, paddedCrown, paddedPit, obs);
+    const hit = obstacleStreetViolation(
+      at,
+      crown,
+      paddedCrown,
+      paddedPit,
+      streetObstacleShape(obs),
+    );
     if (hit) return hit;
   }
   return null;
