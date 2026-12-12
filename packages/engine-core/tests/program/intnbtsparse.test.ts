@@ -242,6 +242,46 @@ for (const {
 }
 assert.equal(additions, 8);
 
+const customPath = 'custom_nbt.ashfox';
+const blockName = 'minecraft:stone';
+const asciiLimit = 'a'.repeat(65535);
+const customUnit = parseStructureSource(
+  `ashfox 1
+structure custom_nbt {
+  size = (2b, 1b, 1b);
+  palette { reed = "${blockName}[weave=braided]"; }
+  set { at = (0b, 0b, 0b); block = reed; }
+}`,
+  customPath,
+);
+const { grid: customGrid } = evaluateStructure(
+  customPath,
+  new Map([[customPath, customUnit]]),
+  (_from, spec) => spec,
+);
+const customNbt = decodeStructureNbt(encodeStructureNbt(customGrid));
+assert.deepEqual(customNbt.palette[customNbt.blocks[0]!.state], {
+  Name: blockName,
+  Properties: { weave: 'braided' },
+});
+
+// Exercise UTF-8 directly at the encoder boundary beyond the ASCII source grammar.
+const encodeProperty = (key: string, value: string) =>
+  encodeStructureNbt({
+    ...customGrid,
+    states: ['minecraft:air', `marsh:reed_tile[${key}=${value}]`],
+  });
+for (const limit of [asciiLimit, '界'.repeat(21845)]) {
+  assert.equal(Buffer.byteLength(limit), 65535);
+  const decoded = decodeStructureNbt(encodeProperty(limit, limit));
+  assert.deepEqual(decoded.palette[1], {
+    Name: 'marsh:reed_tile',
+    Properties: { [limit]: limit },
+  });
+  assert.throws(() => encodeProperty(limit + 'a', 'x'), /NBT string exceeds 65535 UTF-8 bytes/);
+  assert.throws(() => encodeProperty('weave', limit + 'a'), /NBT string exceeds 65535 UTF-8 bytes/);
+}
+
 // Build independent stored envelopes so corrupt payloads reach the NBT reader.
 const int = (n: number) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
 const str = (value: string) => [0, value.length, ...Buffer.from(value)];
