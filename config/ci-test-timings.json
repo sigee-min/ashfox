@@ -166,6 +166,7 @@
       "packages/engine-core/tests/program/asset/mirrorprim.test.ts": 55,
       "packages/engine-core/tests/program/asset/mirrorx.test.ts": 125,
       "packages/engine-core/tests/program/asset/modelvalid.test.ts": 125,
+      "packages/engine-core/tests/program/asset/motionchannels.test.ts": 125,
       "packages/engine-core/tests/program/asset/numeric.test.ts": 31,
       "packages/engine-core/tests/program/asset/overlap.test.ts": 113,
       "packages/engine-core/tests/program/asset/painterlytex.test.ts": 284,

@@ -245,6 +245,44 @@ export const buildWaves = (
   return freeze(result);
 };
 
+const channelScope = (context: AssemblyContext, state: AssemblyState) => {
+  const seen = new Set<string>();
+  return ({
+    target,
+    property,
+    span,
+  }: AssetMotionDecl['tracks'][number] | AssetPoseDecl['entries'][number]): boolean => {
+    const key = `${target}\u0000${property}`;
+    if (seen.has(key)) {
+      context.issue(
+        state.path,
+        span,
+        'asset.duplicate-motion-track',
+        `Channel "${target}.${property}" can be declared only once per motion, layer or pose.`,
+      );
+      return false;
+    }
+    seen.add(key);
+    return true;
+  };
+};
+
+export const collectMotionTracks = (
+  context: AssemblyContext,
+  state: AssemblyState,
+  tracks: AssetMotionDecl['tracks'],
+  buildTrackFn: (track: AssetMotionDecl['tracks'][number]) => TypedMotionTrack | null,
+): readonly TypedMotionTrack[] => {
+  const claimChannel = channelScope(context, state);
+  const result: TypedMotionTrack[] = [];
+  for (const track of tracks) {
+    if (!claimChannel(track)) continue;
+    const typed = buildTrackFn(track);
+    if (typed !== null) result.push(typed);
+  }
+  return freeze(result);
+};
+
 export const buildPoses = (
   context: AssemblyContext,
   state: AssemblyState,
@@ -264,7 +302,9 @@ export const buildPoses = (
     }
     seen.add(pose.id);
     const entries: TypedPoseEntry[] = [];
+    const claimChannel = channelScope(context, state);
     for (const entry of pose.entries) {
+      if (!claimChannel(entry)) continue;
       if (!checkJointChannel(context, state, rig, entry.target, entry.property, entry.span))
         continue;
       const val = compileAndEvaluateHirExpression(
@@ -347,7 +387,6 @@ export const buildLayers = (
       const { mode, mask, mirrorMode } = readLayerProps(context, state, rig, layer);
       const weight = evalOptionalScalar(context, state, props.get('weight'), ['ratio']) ?? 1;
       checkLayerWeight(context, state, layer, weight);
-      const tracks = layer.tracks.flatMap((t) => buildTrackFn(t) ?? []);
       return freeze({
         id: layer.id,
         mode,
@@ -355,7 +394,7 @@ export const buildLayers = (
         mask,
         mirrorMode,
         gait: layer.gait ? buildGaitSpec(context, state, rig, layer.gait) : null,
-        tracks: freeze(tracks),
+        tracks: collectMotionTracks(context, state, layer.tracks, buildTrackFn),
         waves: buildWaves(context, state, rig, layer.waves),
         poseKeys: buildPoseKeys(context, state, poseIds, duration, layer.poseKeys),
         span: layer.span,

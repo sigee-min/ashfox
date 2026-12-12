@@ -33,6 +33,7 @@ import {
   buildSecondaries,
   buildWaves,
   channelValueType,
+  collectMotionTracks,
   lowerCurveSpec,
 } from './motionPass';
 import { buildCombatOps, buildCues } from './motionCombat';
@@ -361,31 +362,6 @@ const validateMotionHeader = (
   };
 };
 
-const collectMotionTracks = (
-  context: AssemblyContext,
-  state: AssemblyState,
-  declaration: AssetMotionDecl,
-  buildTrackFn: (track: AssetMotionDecl['tracks'][number]) => TypedMotionTrack | null,
-): readonly TypedMotionTrack[] => {
-  const tracks: TypedMotionTrack[] = [];
-  const ids = new Set<string>();
-  for (const track of declaration.tracks) {
-    const id = `${track.target}\u0000${track.property}`;
-    if (ids.has(id)) {
-      context.issue(
-        state.path,
-        track.span,
-        'asset.duplicate-motion-track',
-        'A motion may define a semantic joint channel only once.',
-      );
-    }
-    ids.add(id);
-    const typed = buildTrackFn(track);
-    if (typed !== null) tracks.push(typed);
-  }
-  return freeze(tracks);
-};
-
 export const buildMotion = (
   context: AssemblyContext,
   state: AssemblyState,
@@ -419,7 +395,7 @@ export const buildMotion = (
     fps: header.fps,
     loop: header.loop,
     restRelative: header.restRelative,
-    tracks: collectMotionTracks(context, state, declaration, buildTrackFn),
+    tracks: collectMotionTracks(context, state, declaration.tracks, buildTrackFn),
     layers: buildLayers(
       context,
       state,
