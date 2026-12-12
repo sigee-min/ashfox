@@ -17,13 +17,16 @@ const coldLimit = (seed) => {
   // Allow one extra measured run of slack for heavy units under contention.
   return Math.max(UNIT_BUDGET_MS.block, Math.ceil(seed * 2));
 };
-// Add 5% for runner jitter, with at least five seconds for worker startup.
+// Run 49021774439 exhausted 5% slack under pooled contention. Allow 10%
+// over the cold estimate for concurrent cases and 5% for serial products.
+// Use a 100 s floor for the margin to cover 10 s of pooled worker startup.
 // The planner charges the padded deadline against its single cold outlier reserve.
-const withHeadroom = (limit) => limit + Math.max(5000, Math.ceil(limit / 20));
+const withHeadroom = (limit, percent) =>
+  limit + Math.ceil((Math.max(100_000, limit) * percent) / 100);
 
 const caseLimit = (tier, seed) => {
   if (tier === 'nightly') return 900000;
-  return withHeadroom(coldLimit(seed));
+  return withHeadroom(coldLimit(seed), 10);
 };
 
 // Execution deadlines from the tracked cold profile. Never derive a deadline from live
@@ -39,7 +42,7 @@ export const executionBudgets = (tier) => {
   }
   // PR #1743 measured 73 s for all eight domains cold and 0.5 s for GLB validation.
   // A cache miss makes both passes cold because pass two always bypasses the cache.
-  const products = withHeadroom(2 * 73_000 + 500);
+  const products = withHeadroom(2 * 73_000 + 500, 5);
   return { ...UNIT_BUDGET_MS, cases, delivery: 9000, products };
 };
 

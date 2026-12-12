@@ -65,6 +65,29 @@ assert.throws(
   /3x contention/,
 );
 
+// Four workers can overlap a 100 s cold file (300 s under contention)
+// with twelve later 80 s files. The bound is 265 s average + 60 s tail
+// + 50 s extra average work, leaving 525 s for serial work.
+const pooled = (serial) =>
+  packTestJobs(
+    [
+      { kind: 'engine', id: 'first', rank: 100000, cost: 25000 },
+      ...Array.from({ length: 12 }, (_, i) => ({
+        kind: 'engine',
+        id: String(i),
+        rank: 80000,
+        cost: 20000,
+        observed: true,
+      })),
+      { kind: 'capture', id: 'serial', cost: serial, observed: true },
+    ],
+    flags,
+    new Set(),
+    { testJobs: 1, runnerCpus: 4 },
+  );
+assert.doesNotThrow(() => pooled(525000));
+assert.throws(() => pooled(525001), /needs 900001 ms/);
+
 const manifest = unitTimings.readTimingManifest();
 const units = buildTestUnits(
   {
@@ -130,10 +153,18 @@ for (const [suite, key, elapsed] of [
 ]) {
   const id = key.replace(/^.*#/, '#');
   const cold = 2 * manifest.suites[suite][key];
-  assert.equal(budgets.cases[id], cold + Math.ceil(cold / 20));
+  assert.equal(budgets.cases[id], cold + Math.ceil(cold / 10));
   assert.ok(budgets.cases[id] > elapsed);
 }
-assert.equal(Math.min(...Object.values(budgets.cases)), 14000);
+for (const [file, elapsed] of [
+  ['packages/engine-core/tests/program/worldz3trees.test.ts', 126004],
+  ['packages/engine-core/tests/program/worldurban.test.ts', 142691],
+  ['packages/engine-core/tests/program/worldambient.test.ts', 128945],
+  ['apps/cli/tests/integration/workerreplyworld.test.ts', 50001],
+]) {
+  assert.ok(budgets.cases[file] > elapsed);
+}
+assert.equal(Math.min(...Object.values(budgets.cases)), 19000);
 assert.ok(budgets.cases['apps/cli/tests/integration/worldatlas.test.ts'] > 9002);
 planTestRun(
   manifest,

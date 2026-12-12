@@ -300,7 +300,7 @@ const verifyDeclaredImportFailures = async (): Promise<void> => {
     const resourcePath = 'packages/library/std/sprite/item/resource.ashfox';
     const moduleFile = path.join(temp, resourcePath);
     fs.mkdirSync(path.dirname(moduleFile), { recursive: true });
-    fs.copyFileSync(path.join(root, resourcePath), moduleFile);
+    fs.copyFileSync(path.join(root, 'packages', resourcePath), moduleFile);
     const evaluator = createDevEvaluator(files.config, cli, controller.signal);
     let good = await evaluator.evaluate();
     assert.equal(good.state.ok, true);

@@ -41,48 +41,61 @@ export const deliveryLoads = (flags, plan) => {
 // Seeds are measured under parallel load. Model a single cold outlier per
 // runner at 3x, bounded by its enforced deadline. Simultaneously multiplying
 // every elapsed measurement double counts load already present in the profile.
-const coldReserve = (items, cpus) =>
+const coldExtra = (unit, ms) => {
+  if (unit.observed) return 0;
+  const cap = unit.limit ?? Infinity;
+  return Math.min(ms * (CONTENTION - 1), Math.max(0, cap - ms));
+};
+
+const serialReserve = (items) =>
   Math.max(
     0,
-    ...items.map((unit) => {
-      if (unit.observed) return 0;
-      const ms = unit.cost * (unit.kind === 'capture' || unit.exclusive ? 1 : cpus);
-      const cap = unit.limit ?? Infinity;
-      return Math.min(ms * (CONTENTION - 1), Math.max(0, cap - ms));
-    }),
+    ...items
+      .filter((unit) => unit.kind === 'capture' || unit.exclusive)
+      .map((unit) => coldExtra(unit, unit.cost)),
   );
 
 // The runner dispatches longest first by raw timing. A file starts no later
 // than the average work of all earlier files. Count ties as earlier, then
 // subtract the work guaranteed to follow it from its possible overhang.
-const poolTail = (items, kind, cpus) => {
+const poolOverhead = (items, kind, cpus) => {
   const pooled = items.filter((unit) => unit.kind === kind && !unit.exclusive);
   const byRank = new Map();
+  let averageExtra = 0;
   for (const unit of pooled) {
     const rank = unit.rank ?? 0;
-    const group = byRank.get(rank) ?? { longest: 0, sum: 0 };
+    const group = byRank.get(rank) ?? { longest: 0, cold: 0, sum: 0 };
     group.longest = Math.max(group.longest, unit.cost);
+    const extra = coldExtra(unit, unit.cost * cpus);
+    averageExtra = Math.max(averageExtra, extra / cpus);
+    group.cold = Math.max(group.cold, (cpus - 1) * unit.cost + extra);
     group.sum += unit.cost;
     byRank.set(rank, group);
   }
   let later = 0;
   let tail = 0;
+  let coldTail = 0;
   for (const [, group] of [...byRank].sort(([a], [b]) => a - b)) {
     tail = Math.max(tail, (cpus - 1) * group.longest - later);
+    coldTail = Math.max(coldTail, group.cold - later);
     later += group.sum;
   }
-  return tail;
+  // A cold file either finishes last or delays a later start by at most
+  // its extra work divided by the worker count in the average-start bound.
+  return { tail, reserve: Math.max(averageExtra, coldTail - tail) };
 };
 
 export const assertTestBudget = (buckets, cpus, delivery, nightly = false) => {
   const budget = ((nightly ? 75 : TIMEOUT_MINUTES) - RESERVE_MINUTES) * 60_000;
   buckets.forEach(({ items }, index) => {
-    const tail = poolTail(items, 'engine', cpus) + poolTail(items, 'cli', cpus);
+    const engine = poolOverhead(items, 'engine', cpus);
+    const cli = poolOverhead(items, 'cli', cpus);
+    const reserve = Math.max(engine.reserve, cli.reserve, serialReserve(items));
     const fixed = delivery[index]
       ? delivery[index].cost * (delivery[index].observed ? 1 : CONTENTION)
       : 0;
     const load = items.reduce((sum, unit) => sum + unit.cost, fixed);
-    const estimate = Math.ceil(load + tail + coldReserve(items, cpus));
+    const estimate = Math.ceil(load + engine.tail + cli.tail + reserve);
     if (!Number.isFinite(estimate) || estimate > budget) {
       throw new TestBudgetError(
         `tests (${index + 1}) needs ${estimate} ms with ${CONTENTION}x contention on the slowest cold case, ` +
