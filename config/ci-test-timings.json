@@ -332,6 +332,7 @@
       "packages/engine-core/tests/program/trimroof.test.ts": 12451,
       "packages/engine-core/tests/program/trimuv.test.ts": 5706,
       "packages/engine-core/tests/program/typedbuffer.test.ts": 7,
+      "packages/engine-core/tests/program/variantimports.test.ts": 500,
       "packages/engine-core/tests/program/vfxalpha.test.ts": 1108,
       "packages/engine-core/tests/program/vfxbedrock.test.ts": 227,
       "packages/engine-core/tests/program/vfxcore.test.ts": 349,

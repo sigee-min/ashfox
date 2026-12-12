@@ -19,7 +19,7 @@ import { TRANSFORM_OP_HANDLERS } from './ops/opsTransform';
 import { TREE_OP_HANDLERS } from './ops/opsTree';
 import { VOXEL_OP_HANDLERS } from './ops/opsVoxel';
 import { resolveOpeningConnections, resolveRoomEnclosure, solveBlockConnections } from './solver';
-import { resolveStructureUnitDesigns } from './designResolve';
+import { resolveStructureUnitDesigns, type ResolvedStructureDesigns } from './designResolve';
 import {
   IDENTITY_FRAME,
   applyFrame,
@@ -244,8 +244,18 @@ export const evaluateStructure = (
   const cache = readonlyCache(evaluatedGridCache, (result) => [result.grid.voxels]);
   const cached = cache.get(rootPath);
   if (cached) return cached;
-  const designUsedImports = new Map<string, Set<string>>();
-  const resolvedUnits = resolveStructureUnitDesigns(units, relative, designUsedImports);
+  const resolved = resolveStructureUnitDesigns(units, relative);
+  const result = evaluateResolvedStructure(rootPath, resolved, relative, evaluatedGridCache);
+  if (evaluatedGridCache) cache.set(rootPath, deepFreeze(result));
+  return result;
+};
+
+export const evaluateResolvedStructure = (
+  rootPath: string,
+  { units: resolvedUnits, usedImports: designUsedImports }: ResolvedStructureDesigns,
+  relative: (owner: string, specifier: string) => string,
+  evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
+): EvaluatedStructureResult => {
   const root = resolvedUnits.get(rootPath)!;
   const originY = scanMinOriginY(root, rootPath);
   const state = createEvalState(rootPath, resolvedUnits, relative, evaluatedGridCache, originY);
@@ -257,7 +267,5 @@ export const evaluateStructure = (
     originY < 0 ? { ...IDENTITY_FRAME, offset: [0, -originY, 0] as const } : IDENTITY_FRAME;
   const rootCtx = createOpContext(state, rootPath, rootFrame, 0, dispatchOp);
   for (const op of root.ops) rootCtx.evalOp(op);
-  const result = finalizeEvalResult(rootPath, root, state, originY);
-  if (evaluatedGridCache) cache.set(rootPath, deepFreeze(result));
-  return result;
+  return finalizeEvalResult(rootPath, root, state, originY);
 };
