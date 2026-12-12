@@ -7,22 +7,8 @@ import {
   warpedRegionDist,
   type CompiledRegionField,
 } from './landformBias';
-import { fbm2d, gridWorldCoord, ridgedMultifractal2d, warpedRidged2d } from './noise';
+import { fbm2d, ridgedMultifractal2d, warpedRidged2d } from './noise';
 import { foldPeaksValleys } from './splines';
-
-interface WorldPhysicalFields {
-  readonly gridSize: number;
-  readonly cellSize: number;
-  readonly continentalness: Float32Array;
-  readonly erosion: Float32Array;
-  readonly peaksValleys: Float32Array;
-  readonly pvGain: Float32Array;
-  readonly strataMask: Float32Array;
-  readonly elevScale: Float32Array;
-  readonly temperatureBase: Float32Array;
-  readonly moistureBase: Float32Array;
-  readonly climates: Uint8Array;
-}
 
 const evalRimLift = (
   wx: number,
@@ -95,8 +81,9 @@ const accumulateRegionBias = (
     const r = regions[i]!;
     const dx = wx - r.ax;
     const dz = wz - r.az;
+    if (dx * dx + dz * dz > r.biasRadiusSq) continue;
     const wDist = warpedRegionDist(dx, dz, r.radius, r.regionSeed, r.coastWarp);
-    const w = smoothstep(1.36 + r.blendNorm, 0.82, wDist);
+    const w = smoothstep(r.biasCutoff, 0.82, wDist);
     if (w <= 1e-4) continue;
     const core = smoothstep(1.12, 0.28, wDist);
     const pW = w * (0.25 + core * 1.2 + (r.isMassif ? 1.4 * core : 0));
@@ -190,6 +177,27 @@ const blendRegionAndRim = (
   return { elev, strata: hasReg ? (sumStrata / sumPW) * maxW : 0 };
 };
 
+const valleyContinentalness = (
+  wx: number,
+  wz: number,
+  dwX: number,
+  dwZ: number,
+  half: number,
+  seed: number,
+  rimLift: number,
+): number => {
+  const southChannel =
+    wz > half * 0.62
+      ? smoothstep(half * 0.62, half * 0.96, wz) *
+        (1 - smoothstep(half * 0.14, half * 0.36, Math.abs(wx + dwX * 0.65)))
+      : 0;
+  const valleyC =
+    0.16 +
+    fbm2d((wx + dwX) * 0.0065, (wz + dwZ) * 0.0065, seed + 17, 4) * 0.13 -
+    southChannel * 0.14;
+  return valleyC * (1 - rimLift) + 0.88 * rimLift;
+};
+
 const evalCellFields = (
   wx: number,
   wz: number,
@@ -204,18 +212,9 @@ const evalCellFields = (
   const dwX = fbm2d(wx * 0.0055, wz * 0.0055, seed + 101, 3) * 26;
   const dwZ = fbm2d(wx * 0.0055, wz * 0.0055, seed + 131, 3) * 26;
   const rimLift = edge === 'landlocked' ? evalRimLift(wx, wz, half, dwX, dwZ, seed, highRelief) : 0;
-  const southChannel =
-    edge === 'landlocked' && wz > half * 0.62
-      ? smoothstep(half * 0.62, half * 0.96, wz) *
-        (1 - smoothstep(half * 0.14, half * 0.36, Math.abs(wx + dwX * 0.65)))
-      : 0;
-  const valleyC =
-    0.16 +
-    fbm2d((wx + dwX) * 0.0065, (wz + dwZ) * 0.0065, seed + 17, 4) * 0.13 -
-    southChannel * 0.14;
   const baseC =
     edge === 'landlocked'
-      ? valleyC * (1 - rimLift) + 0.88 * rimLift
+      ? valleyContinentalness(wx, wz, dwX, dwZ, half, seed, rimLift)
       : -0.82 + fbm2d((wx + dwX) * 0.006, (wz + dwZ) * 0.006, seed + 17, 4) * 0.18;
   const rawE = fbm2d((wx - dwZ * 0.6) * 0.0085, (wz + dwX * 0.6) * 0.0085, seed + 137, 4) * 0.82;
   const baseE =
@@ -241,63 +240,38 @@ const evalCellFields = (
   out[5] = elev;
 };
 
-/** Evaluates independent Continentalness, Erosion, and folded Peaks & Valleys fields across the terrain grid. */
-export const generatePhysicalFields = (
-  source: WorldSourceUnit,
-  highRelief: boolean,
-): WorldPhysicalFields => {
-  const { size, chunkSize, chunkQuads, seaLevel, seed, edge } = source.terrain;
-  const chunksPerAxis = Math.round(size / chunkSize);
-  const gridSize = chunksPerAxis * chunkQuads + 1;
-  const cellSize = size / (gridSize - 1);
-  const count = gridSize * gridSize;
-  const continentalness = new Float32Array(count);
-  const erosion = new Float32Array(count);
-  const peaksValleys = new Float32Array(count);
-  const pvGain = new Float32Array(count);
-  const strataMask = new Float32Array(count);
-  const elevScale = new Float32Array(count);
-  const temperatureBase = new Float32Array(count);
-  const moistureBase = new Float32Array(count);
-  const climates = new Uint8Array(count);
+/** A sampler owns its scratch storage. Consume each cell before sampling the next. */
+export const createPhysicalSampler = (source: WorldSourceUnit, highRelief: boolean) => {
+  const { size, seaLevel, seed, edge } = source.terrain;
   const regions = source.regions.map((r, ri) =>
     compileRegionField(r, seaLevel, seed, ri, highRelief),
   );
-  const half = size * 0.5;
   const scratch = new Float64Array(6);
   const acc = new Float64Array(7);
-
-  for (let gz = 0; gz < gridSize; gz += 1) {
-    const wz = gridWorldCoord(gz, gridSize, size);
-    const rowBase = gz * gridSize;
-    for (let gx = 0; gx < gridSize; gx += 1) {
-      const wx = gridWorldCoord(gx, gridSize, size);
-      const idx = rowBase + gx;
-      evalCellFields(wx, wz, half, edge, seed, highRelief, regions, scratch, acc);
-      continentalness[idx] = scratch[0]!;
-      erosion[idx] = scratch[1]!;
-      peaksValleys[idx] = scratch[2]!;
-      pvGain[idx] = scratch[3]!;
-      strataMask[idx] = scratch[4]!;
-      elevScale[idx] = scratch[5]!;
-      const cl = sampleClimate(wx, wz, regions, seed);
-      climates[idx] = cl.climateIdx;
-      temperatureBase[idx] = cl.temp;
-      moistureBase[idx] = cl.moist;
-    }
-  }
-
-  return {
-    gridSize,
-    cellSize,
-    continentalness,
-    erosion,
-    peaksValleys,
-    pvGain,
-    strataMask,
-    elevScale,
-    temperatureBase,
-    moistureBase,
-    climates,
+  const cell = {
+    continentalness: 0,
+    erosion: 0,
+    peaksValleys: 0,
+    pvGain: 0,
+    strataMask: 0,
+    elevScale: 0,
+    temperatureBase: 0,
+    moistureBase: 0,
+    climateIdx: 0,
+  };
+  return (wx: number, wz: number): Readonly<typeof cell> => {
+    evalCellFields(wx, wz, size * 0.5, edge, seed, highRelief, regions, scratch, acc);
+    const cl = sampleClimate(wx, wz, regions, seed);
+    // Preserve the Float32 inputs to the height splines and altitude corrections.
+    cell.continentalness = Math.fround(scratch[0]!);
+    cell.erosion = Math.fround(scratch[1]!);
+    cell.peaksValleys = Math.fround(scratch[2]!);
+    cell.pvGain = Math.fround(scratch[3]!);
+    cell.strataMask = Math.fround(scratch[4]!);
+    cell.elevScale = Math.fround(scratch[5]!);
+    cell.temperatureBase = Math.fround(cl.temp);
+    cell.moistureBase = Math.fround(cl.moist);
+    cell.climateIdx = cl.climateIdx;
+    return cell;
   };
 };

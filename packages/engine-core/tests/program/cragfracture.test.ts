@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { measureGridAllocations } from '../support/gridallocations';
 import assert from 'node:assert/strict';
 import { applyProtectedCragFracture } from '../../src/compiler/world/cragFracture';
 import {
@@ -106,6 +108,17 @@ const verifyHeightOutput = (): void => {
 
   const actual = Float32Array.from(initial);
   fracture(actual, zones, settlements, lockedPads);
+  assert.equal(
+    createHash('sha256').update(actual).digest('hex'),
+    'ba5cbf327efba3bcde00f4b88d7bb630104cff39abdc2dfcc5ec13c7cd007bfe',
+    'original snapshot including final rows and protected cells',
+  );
+  const flat = new Float32Array(n).fill(100);
+  const { lengths } = measureGridAllocations(() => fracture(flat, [], [], lockedPads));
+  assert.ok(flat.every((h) => h === 100));
+  // One protection mask and at most three pending rows.
+  assert.equal(lengths.filter((length) => length === n).length, 1);
+  assert.ok(lengths.reduce((a, b) => a + b, 0) <= n + 3 * size);
   assert.deepEqual(actual, expected);
   for (const cell of [pad, road, river + 2 * size + 2, lake - 2 * size - 2]) {
     assert.notEqual(dry[cell], initial[cell], `unprotected probe ${cell} fractures`);

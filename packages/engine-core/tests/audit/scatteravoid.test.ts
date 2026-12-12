@@ -302,7 +302,8 @@ const withCaveOpening = (
 });
 
 const assertPaletteClearance = (f: Fixture): void => {
-  // The wild_tree rule reserves the palette's maximum crown, not the resolved species' crown.
+  const edge = withSettlement(f, settlementAt(f, 5));
+  assertParity(f, edge, { ...f.rule, asset: 'english_oak' }, 'forest crown intersects settlement');
   const rule = { ...f.rule, asset: 'wild_tree' };
   const placed = generate(f.product, rule)[0]!;
   assert.equal(placed.asset, 'silver_birch');
@@ -496,4 +497,3 @@ for (const f of fixtures) {
   assertPaletteClearance(f);
 }
 assertPolylineGeometry();
-console.log('Bridge centerline and scatter placement/audit avoidance parity tests passed.');

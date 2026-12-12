@@ -9,6 +9,12 @@ import { createMulberry32 } from '../../math/rng';
 import { fbm2d, hash2d, ridgedMultifractal2d, smax } from './noise';
 
 const ARCHIPELAGO_ISLANDS = 7;
+const WARP_PRIMARY = 0.25;
+const WARP_DETAIL = 0.09;
+const LOBES = [0.13, 0.1, 0.07, 0.04] as const;
+const MAX_LOBE = LOBES.reduce<number>((sum, weight) => sum + weight, 0);
+const warpStrength = (coastWarp: number) => (coastWarp <= 1e-4 ? 0 : coastWarp / 0.3);
+const warpRadius = (radius: number) => Math.max(16, radius);
 
 const CLIMATE_BASE_TEMP = new Float64Array([0.18, 0.52, 0.85, 0.88, 0.72]);
 const CLIMATE_BASE_MOIST = new Float64Array([0.42, 0.58, 0.16, 0.88, 0.28]);
@@ -19,7 +25,8 @@ export interface CompiledRegionField {
   readonly az: number;
   readonly radius: number;
   readonly aboveSea: number;
-  readonly blendNorm: number;
+  readonly biasCutoff: number;
+  readonly biasRadiusSq: number;
   readonly coastWarp: number;
   readonly coastalPlain: number;
   readonly ruggedness: number;
@@ -69,13 +76,20 @@ export const compileRegionField = (
 ): CompiledRegionField => {
   const regionSeed = seed + ri * 7919;
   const climateIdx = Math.max(0, WORLD_CLIMATES.indexOf(spec.climate as WorldClimate));
+  const biasCutoff = 1.36 + spec.blend / Math.max(1, spec.radius);
+  // Bound radial expansion and both displacement axes independently.
+  const strength = warpStrength(spec.coastWarp);
+  const maxScale = 1 + MAX_LOBE * strength;
+  const displacement = Math.SQRT2 * (WARP_PRIMARY + WARP_DETAIL) * strength;
+  const reach = warpRadius(spec.radius) * (biasCutoff * maxScale + displacement);
   return {
     landform: spec.landform,
     ax: spec.at[0],
     az: spec.at[1],
     radius: spec.radius,
     aboveSea: Math.max(1, spec.elevation - seaLevel),
-    blendNorm: spec.blend / Math.max(1, spec.radius),
+    biasCutoff,
+    biasRadiusSq: Math.ceil(reach * reach),
     coastWarp: spec.coastWarp,
     coastalPlain: spec.coastalPlain,
     ruggedness: spec.ruggedness,
@@ -103,29 +117,29 @@ export const warpedRegionDist = (
   seed: number,
   coastWarp: number,
 ): number => {
-  const safeR = Math.max(16, radius);
+  const safeR = warpRadius(radius);
   const rawDist = Math.hypot(dx, dz) / safeR;
-  if (coastWarp <= 1e-4) return rawDist;
-  const warpScale = coastWarp / 0.3;
+  const warpScale = warpStrength(coastWarp);
+  if (!warpScale) return rawDist;
   const coastFade = smoothstep(0.54, 0.9, rawDist);
   const interiorFade = smoothstep(0.25, 0.65, rawDist);
   const f1 = 1.45 / safeR;
   const f2 = 3.2 / safeR;
   const warpX =
-    fbm2d(dx * f1, dz * f1, seed + 17, 3) * (safeR * 0.25 * warpScale * interiorFade) +
-    fbm2d(dx * f2, dz * f2, seed + 59, 2) * (safeR * 0.09 * warpScale * coastFade);
+    fbm2d(dx * f1, dz * f1, seed + 17, 3) * (safeR * WARP_PRIMARY * warpScale * interiorFade) +
+    fbm2d(dx * f2, dz * f2, seed + 59, 2) * (safeR * WARP_DETAIL * warpScale * coastFade);
   const warpZ =
-    fbm2d(dx * f1, dz * f1, seed + 37, 3) * (safeR * 0.25 * warpScale * interiorFade) +
-    fbm2d(dx * f2, dz * f2, seed + 83, 2) * (safeR * 0.09 * warpScale * coastFade);
+    fbm2d(dx * f1, dz * f1, seed + 37, 3) * (safeR * WARP_PRIMARY * warpScale * interiorFade) +
+    fbm2d(dx * f2, dz * f2, seed + 83, 2) * (safeR * WARP_DETAIL * warpScale * coastFade);
   const theta = Math.atan2(dz, dx);
   const macroLobe =
-    0.13 *
+    LOBES[0] *
     Math.sin(theta * 2 + hash2d(seed, 13, 101) * Math.PI * 2) *
     smoothstep(0.2, 0.58, rawDist);
   const bayLobe =
-    (0.1 * Math.sin(theta * 3 + hash2d(seed, 29, 211) * Math.PI * 2) +
-      0.07 * Math.sin(theta * 5 + hash2d(seed, 47, 307) * Math.PI * 2) +
-      0.04 * Math.cos(theta * 7 + hash2d(seed, 71, 409) * Math.PI * 2)) *
+    (LOBES[1] * Math.sin(theta * 3 + hash2d(seed, 29, 211) * Math.PI * 2) +
+      LOBES[2] * Math.sin(theta * 5 + hash2d(seed, 47, 307) * Math.PI * 2) +
+      LOBES[3] * Math.cos(theta * 7 + hash2d(seed, 71, 409) * Math.PI * 2)) *
     coastFade;
   const radialScale = Math.max(0.55, 1 + (macroLobe + bayLobe) * warpScale);
   return Math.hypot(dx + warpX, dz + warpZ) / (safeR * radialScale);
