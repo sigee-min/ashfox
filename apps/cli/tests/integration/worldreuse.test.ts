@@ -136,6 +136,10 @@ describe('world render reuse', () => {
     }
   });
 
+  it('renders opaque sky pixels directly and on all four post tiers', async () => {
+    assert.equal(await capture!.browser.evaluate('WorldTextureTest.verifySkyPixels()'), 5);
+  });
+
   it('writes opaque canvas alpha on every world post tier', async () => {
     const counts = await capture!.browser.evaluate('WorldTextureTest.countNonOpaqueWorldPixels()');
     assert.deepEqual(counts, [0, 0, 0, 0]);

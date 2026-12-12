@@ -8,6 +8,7 @@ import {
 import { createRainStreaks } from '../../../../../packages/render-core/src/worldLook';
 import { ObservationOutput } from '../../../../../packages/render-core/src/worldOutput';
 import { WorldObservationRenderer } from '../../../../../packages/render-core/src/worldRender';
+import { renderSky, skyModes } from '../../../../../packages/engine-core/tests/support/skypixels';
 import { auditWorldAtlas } from './worldatlasaudit';
 
 export { ObservationStage } from '../../../../../packages/render-core/src/worldLook';
@@ -54,6 +55,30 @@ const readProbePixels = (renderer: THREE.WebGLRenderer): Uint8Array => {
   gl.readPixels(0, 0, PROBE_WIDTH, PROBE_HEIGHT, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
   return pixels;
 };
+
+export function verifySkyPixels(): number {
+  const renderer = new THREE.WebGLRenderer({ alpha: true });
+  renderer.setSize(64, 48);
+  const gl = renderer.getContext();
+  const { drawingBufferWidth: width, drawingBufferHeight: height } = gl;
+  const pixels = new Uint8Array(width * height * 4);
+  try {
+    for (const mode of skyModes) {
+      renderSky(new THREE.Scene(), renderer, mode);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      if (gl.getError() !== gl.NO_ERROR) throw new Error(`${mode} WebGL error`);
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i + 3] !== 255) throw new Error(`${mode} pixel ${i / 4} alpha ${pixels[i + 3]}`);
+        if (!pixels[i] && !pixels[i + 1] && !pixels[i + 2]) {
+          throw new Error(`${mode} missing sky color at pixel ${i / 4}`);
+        }
+      }
+    }
+    return skyModes.length;
+  } finally {
+    renderer.dispose();
+  }
+}
 
 export function countNonOpaqueWorldPixels(): number[] {
   const probe = createProbeRenderer();
