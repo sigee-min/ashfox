@@ -9,7 +9,6 @@ import {
 import type { StructureGrid } from '../contract';
 import { collectJigsawEntities, type JigsawBlockEntity } from '../ops/jigsaw';
 import { javaTreeBlockName } from '../tiles/treeBlocks';
-import { packVoxelKey } from '../tiles/voxelKey';
 
 import { TAG_END, TAG_INT, TAG_STRING, TAG_LIST, TAG_COMPOUND } from './nbtTags';
 export { decodeStructureNbt } from './nbtRead';

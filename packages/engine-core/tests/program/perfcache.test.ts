@@ -8,7 +8,6 @@ import {
   isVirtualLibrarySpecifier,
   parseStructureSource,
   virtualLibraryLogicalPath,
-  type DirectoryFile,
   type DirectoryProduct,
   type StructureSourceUnit,
 } from '../../src/index';
@@ -59,6 +58,7 @@ const assertReadonlyTypes = (
   const raw: ReadonlyUint8Array = new Uint8Array(1);
   void raw;
 };
+void assertReadonlyTypes;
 
 const withMode = (mode: 'development' | 'test' | 'production', run: () => void): void => {
   const previous = process.env.NODE_ENV;
