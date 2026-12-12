@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { parseRenderArgs } from '../../../src/observe/cli';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -18,9 +20,13 @@ async function studioFrame(
   browser: ChromeRenderer,
   fixture: { name: string; source: string },
   view: 'sample' | 'peak',
+  preset?: (typeof studioPresets)[number],
 ) {
   const asset = prepare(sealObservation(fixture), { previewViews: [view] });
-  const media = await renderMedia(asset, view, browser, new AbortController().signal);
+  const controls = preset
+    ? parseRenderArgs(['render', fixture.name, '--look', preset, '--quality', 'high']).controls
+    : undefined;
+  const media = await renderMedia(asset, view, browser, new AbortController().signal, controls);
   const image = decodePngBytesRgba(media.bytes);
   assert.ok(image);
   const { width, height } = image;
@@ -125,5 +131,10 @@ export async function testStudioLooks(root: string, browser: ChromeRenderer) {
   }
   const name = 'spore_bloom.ashfox';
   const source = fs.readFileSync(path.join(root, 'docs/showcase/assets/vfx', name), 'utf8');
-  await studioFrame(browser, { name, source }, 'peak');
+  const hashes = new Set<string>();
+  for (const preset of studioPresets) {
+    const frame = await studioFrame(browser, { name, source }, 'peak', preset);
+    hashes.add(createHash('sha256').update(frame).digest('hex'));
+  }
+  assert.equal(hashes.size, studioPresets.length, 'each preset changes the VFX pixels');
 }

@@ -83,8 +83,8 @@ const landingLookDefines = () => {
   ensureTsNode();
   const { presetLook } = require('../../../apps/cli/src/observe/studioLook.ts');
   return {
-    ASHFOX_DEFAULT_LOOK: JSON.stringify(presetLook('day')),
-    ASHFOX_VFX_LOOK: JSON.stringify(presetLook('night')),
+    ASHFOX_DEFAULT_LOOK: JSON.stringify(presetLook('sunlit_voxel')),
+    ASHFOX_VFX_LOOK: JSON.stringify(presetLook('moonlit_lantern')),
   };
 };
 

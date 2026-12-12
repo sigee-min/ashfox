@@ -302,7 +302,10 @@ try {
     '# Structures\nUse `compound_place` or `fn build()`.\n',
   );
   writeFile(fixture, 'docs/language/worlds.md', '# Worlds\nmacro spawn() {}\n');
+  writeFile(fixture, 'showcase/assets/models/old.ashfox', 'preview { environment = evening; }');
+  writeFile(fixture, 'apps/cli/src/old.ts', "type Retired = ViewOptions['environment'];");
   const allTokenAndContractViolations = retiredTokenViolations(fixture);
+  assert.equal(allTokenAndContractViolations.filter((v) => v.kind === 'retired-capture').length, 2);
   const tokenFindings = allTokenAndContractViolations
     .filter((v) => v.kind === 'retired-token')
     .map((v) => `${v.file}:${v.token}`);

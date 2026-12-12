@@ -5,7 +5,11 @@ import {
   validateModelBuildPreview,
 } from '@ashfox/engine-core';
 import { WORLD_TIME_STAGES } from '@ashfox/engine-core/exports/worldSdk';
-import { DEFAULT_VIEW, type ViewOptions } from '@ashfox/render-core/observation/contract';
+import {
+  DEFAULT_VIEW,
+  type RenderControls,
+  type ViewOptions,
+} from '@ashfox/render-core/observation/contract';
 import type { Prepared } from './contract';
 import { assertWorldWeatherOptions } from './weather';
 import { buildPreviewView, WORLD_DIRECTIONAL_AZIMUTH } from './worldView';
@@ -56,12 +60,6 @@ const assertWorldRenderOptions = (v: ViewOptions): void => {
     throw new BuildFailure(
       'observe.option',
       `world preview does not support background = "${v.background}"`,
-      2,
-    );
-  if (v.environment !== DEFAULT_VIEW.environment)
-    throw new BuildFailure(
-      'observe.option',
-      `world preview does not support environment = "${v.environment}"`,
       2,
     );
   if (v.fps !== DEFAULT_VIEW.fps || v.duration !== undefined)
@@ -148,6 +146,7 @@ export const resolveValidatedPreviewView = (
   declarations: Prepared['declarations'],
   viewName: string,
   hasEquipment: boolean,
+  controls?: RenderControls,
 ): { readonly view: ViewOptions; readonly gif: boolean } => {
   const spec = declarations.previews.find((p) => p.name === viewName);
   if (!spec && viewName !== 'default') {
@@ -159,7 +158,7 @@ export const resolveValidatedPreviewView = (
     );
   }
   const gif = spec?.kind === 'gif';
-  const view = buildPreviewView(spec);
+  const view = { ...buildPreviewView(spec), ...controls };
   assertRenderOptions(kind, hasEquipment, view, gif);
   return { view, gif };
 };

@@ -35,11 +35,16 @@ for (const camera of MODEL_BUILD_PREVIEW_CONTRACT.cameras) {
   assert.equal(validateModelBuildPreview(spec), null);
 }
 
-for (const environment of ['studio', 'day', 'evening', 'night'] as const) {
-  const spec = modelPreview({ kind: 'gif', mode: 'build', environment });
-  assert.equal(spec.environment, environment);
+for (const look of ['sunlit_voxel', 'golden_hour', 'moonlit_lantern'] as const) {
+  const spec = modelPreview({ kind: 'gif', mode: 'build', look, quality: 'balanced' });
+  assert.equal(spec.look, look);
+  assert.equal(spec.quality, 'balanced');
   assert.equal(validateModelBuildPreview(spec), null);
 }
+
+assert.throws(() => modelPreview({ environment: 'studio' }), /Unknown preview field/);
+for (const look of ['day', 'constructor', '', null])
+  assert.throws(() => modelPreview({ look }), /Invalid look/);
 
 // 2. Model mode = "build" SSOT negative boundary cases: rejected at declaration time.
 assert.equal(isModelBuildCamera('back'), false);
