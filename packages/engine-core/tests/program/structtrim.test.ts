@@ -29,6 +29,7 @@ function wallFixture(base: Grid, height: number) {
   const grid: Grid = {
     ...base,
     size: [63, height, 1],
+    customTags: Array(63 * height).fill(null),
     states: ['minecraft:air', 'minecraft:oak_planks'],
     voxels: publishReadonly(new Int32Array(63 * height).fill(1)),
     rooms: [],
@@ -97,6 +98,36 @@ function assertSeparateGables(base: Grid) {
     emitGableWindows(t, new Map([['north', slopes.get('north')!]]));
     assert.deepEqual(vents, [14 - x]);
     assert.deepEqual(jambs, [x - 1, x + 1]);
+  }
+}
+function assertJambLimits(base: Grid) {
+  for (const height of [32, 128]) {
+    const { grid, g } = wallFixture(base, height);
+    for (const end of [height - 2, height + 10]) {
+      let reads = 0;
+      const rows = new Proxy(g.rows, {
+        get(target, key) {
+          reads++;
+          return Reflect.get(target, key);
+        },
+      });
+      const jambs: number[] = [],
+        lintels: number[] = [];
+      const t = trimFixture(grid, ([x, y], _, spec) => {
+        if (spec.from[2] === -1.5) (x === 3 ? lintels : jambs).push(y);
+        return 1;
+      });
+      emitGableTrussFraming(t, { ...g, rows }, t.profile, [
+        { u0: 3, u1: 3, y0: -10, y1: end, authored: true },
+      ]);
+
+      assert.deepEqual(
+        jambs,
+        Array.from({ length: Math.min(height, end + 1) }, (_, i) => [i, i]).flat(),
+      );
+      assert.deepEqual(lintels, end < height ? [height - 1] : []);
+      assert.ok(reads < height * 15);
+    }
   }
 }
 const ALL_ARCHES: readonly TrimArchKind[] = [
@@ -208,6 +239,7 @@ const testRusticTrim = async (): Promise<void> => {
   assert.ok((rustic.bakedMesh.trimCount ?? 0) > 80);
   assertStrutSpans(rustic.grid);
   assertSeparateGables(rustic.grid);
+  assertJambLimits(rustic.grid);
   const rusticTiles = emittedTrimTileKeys(rustic);
   assert.ok(rusticTiles.has('opaque:flower_box'), 'rustic should emit flower_box window accent');
   assert.ok(rusticTiles.has('opaque:cobblestone'), 'rustic should emit cobblestone plinth');

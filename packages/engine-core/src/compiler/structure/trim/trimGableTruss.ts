@@ -206,21 +206,14 @@ const emitGableJambAt = (
   return emitTrussBox(t, g.ax, g.v, u, y, g.dir, 1.5, u0, u1, 0, 16, tile);
 };
 
-const emitSingleGableOpeningFrame = (
+const emitOpeningLintel = (
   t: TrimCtx,
   g: GableTriangle,
   op: GableOpeningRect,
   beamTile: string,
-  postTile: string,
-): number => {
+) => {
   let count = 0;
-  for (let y = op.y0; y <= op.y1; y += 1) {
-    const row = g.rows.find((r) => r.y === y);
-    if (!row || op.u0 > row.u1 || op.u1 < row.u0) continue;
-    if (op.u0 - 1 >= row.u0) count += emitGableJambAt(t, g, op.u0 - 1, y, 12.4, 16, postTile);
-    if (op.u1 + 1 <= row.u1) count += emitGableJambAt(t, g, op.u1 + 1, y, 0, 3.6, postTile);
-  }
-  const lintelRow = g.rows.find((r) => r.y === op.y1 + 1);
+  const lintelRow = g.rows[op.y1 + 1 - g.yBase];
   if (!lintelRow) return count;
   const l0 = Math.max(lintelRow.u0, op.u0);
   const l1 = Math.min(lintelRow.u1, op.u1);
@@ -230,6 +223,23 @@ const emitSingleGableOpeningFrame = (
     }
   }
   return count;
+};
+
+const emitSingleGableOpeningFrame = (
+  t: TrimCtx,
+  g: GableTriangle,
+  op: GableOpeningRect,
+  beamTile: string,
+  postTile: string,
+): number => {
+  let count = 0;
+  for (let y = Math.max(op.y0, g.yBase); y <= Math.min(op.y1, g.yApex); y += 1) {
+    const row = g.rows[y - g.yBase]!;
+    if (op.u0 > row.u1 || op.u1 < row.u0) continue;
+    if (op.u0 - 1 >= row.u0) count += emitGableJambAt(t, g, op.u0 - 1, y, 12.4, 16, postTile);
+    if (op.u1 + 1 <= row.u1) count += emitGableJambAt(t, g, op.u1 + 1, y, 0, 3.6, postTile);
+  }
+  return count + emitOpeningLintel(t, g, op, beamTile);
 };
 
 const emitGableOpeningFrames = (
