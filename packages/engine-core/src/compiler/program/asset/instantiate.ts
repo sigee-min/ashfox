@@ -105,7 +105,7 @@ const buildBones = (
     session,
     rig,
     skeleton,
-    path: session.pathFor(skeleton.symbol),
+    path: session.pathFor(rig.symbol),
     bones: [],
     world: new Map<string, AssetExactFrame>(),
     active: new Set<string>(),
@@ -145,8 +145,8 @@ const buildInstance = (
 ): InstantiatedComponentInstance | null => {
   const component = session.hir.components[use.component.key];
   if (component === undefined) return null;
-  const path = session.pathFor(component.symbol);
-  session.ledger.use('instances', path, use.span);
+  const componentPath = session.pathFor(component.symbol);
+  session.ledger.use('instances', session.hir.rootPath, use.span);
   const surfaceBindings = Object.create(null) as Record<string, AssetSymbolId>;
   for (const [port, symbol] of Object.entries(use.portBindings)) {
     if (session.hir.surfaces[symbol.key] !== undefined) surfaceBindings[port] = symbol;
@@ -160,7 +160,7 @@ const buildInstance = (
       geometryBoneId: semantic ?? `${use.id}/${binding.geometryBone}`,
       frame: binding.frame,
       contract: contractByPort.get(binding.port)!,
-      sourcePath: path,
+      sourcePath: componentPath,
       span: binding.span,
     });
   });
@@ -179,7 +179,7 @@ const buildInstance = (
       environment,
       freeze(surfaceBindings),
     ),
-    sourcePath: path,
+    sourcePath: session.hir.rootPath,
     span: use.span,
   });
 };
@@ -276,11 +276,11 @@ export const instantiateAsset = (hir: TypedAssetHir): AssetInstantiationResult =
   try {
     const asset = rootAsset(hir);
     if (asset === null || asset.settings.forward === null) {
-      const span = Object.values(hir.assets)[0]?.span;
-      if (span === undefined) throw new TypeError('Typed HIR has no selected root asset span.');
+      const owner = asset ?? Object.values(hir.assets)[0];
+      if (owner === undefined) throw new TypeError('Typed HIR has no selected root asset span.');
       session.issue(
-        hir.rootPath,
-        span,
+        session.pathFor(owner.symbol),
+        owner.span,
         'asset.root-entry',
         'Typed HIR must contain one selected root asset.',
       );

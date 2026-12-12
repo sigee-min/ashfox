@@ -164,7 +164,7 @@ const tryPlaceConnection = (
   const placement = connectAssetFrames(provider.providerWorld, required.frame);
   if (parentPlacement === null || placement === null) {
     session.issue(
-      target!.sourcePath,
+      session.hir.rootPath,
       connection.span,
       'asset.connection-frame',
       'Socket connection frames cannot be composed exactly.',
@@ -229,7 +229,7 @@ export const placeConnections = (
   }
   for (const connection of pending) {
     session.issue(
-      session.pathFor(asset.symbol),
+      session.hir.rootPath,
       connection.span,
       'asset.connection-order',
       'Socket connection cannot resolve a provider placement.',
