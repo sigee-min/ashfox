@@ -1,3 +1,4 @@
+import { groupFaceTriangles } from './meshoptFaces';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 
 import type { CompiledGltf } from '../build';
@@ -7,7 +8,11 @@ import {
   POM_BOUNDS_ATTRIBUTE,
   POM_BOUNDS_LAYOUT,
 } from '../../../../../../../packages/library/sdk/spec/surface';
-import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../../../../../packages/library/sdk/spec/worldManifest';
+import {
+  WORLD_FACE_EDGE,
+  WORLD_LIGHT_ST_ATTRIBUTE,
+  WORLD_SKY_EDGE_ATTRIBUTE,
+} from '../../../../../../../packages/library/sdk/spec/worldManifest';
 
 interface ReorderCandidate {
   vertexView: number;
@@ -63,10 +68,19 @@ const isValidReorderLayout = (
   });
 };
 
-const layouts = new Map<string, { componentType: number; byteStride: number }>([
-  [WORLD_LIGHT_BAKE_ATTRIBUTE, { componentType: 5121, byteStride: 4 }],
-  [POM_BOUNDS_ATTRIBUTE, POM_BOUNDS_LAYOUT],
-]);
+const layouts = new Map<string, { componentType: number; byteStride: number; normalized: boolean }>(
+  [
+    [
+      WORLD_LIGHT_ST_ATTRIBUTE,
+      { componentType: 5121, byteStride: WORLD_FACE_EDGE.viewByteStride, normalized: false },
+    ],
+    [
+      WORLD_SKY_EDGE_ATTRIBUTE,
+      { componentType: 5121, byteStride: WORLD_FACE_EDGE.viewByteStride, normalized: true },
+    ],
+    [POM_BOUNDS_ATTRIBUTE, POM_BOUNDS_LAYOUT],
+  ],
+);
 
 function auxiliaryViews(
   primitive: NonNullable<GltfDocument['meshes']>[number]['primitives'][number],
@@ -84,7 +98,7 @@ function auxiliaryViews(
     if (
       acc.type !== 'VEC4' ||
       acc.componentType !== layout.componentType ||
-      !acc.normalized ||
+      Boolean(acc.normalized) !== layout.normalized ||
       (acc.byteOffset ?? 0) !== 0 ||
       view?.buffer !== 0 ||
       view.target !== 34962 ||
@@ -304,7 +318,21 @@ const reorderMeshData = (compiled: CompiledGltf): CompiledGltf => {
       indexView.byteOffset ?? 0,
       (indexView.byteOffset ?? 0) + indexView.byteLength,
     );
-    const indices = readIndices(indexSource, candidate.indexCount, candidate.indexComponentType);
+    const original = readIndices(indexSource, candidate.indexCount, candidate.indexComponentType);
+    const data = (id: number) => {
+      const view = views[id]!;
+      return new DataView(
+        compiled.binary.buffer,
+        compiled.binary.byteOffset + (view.byteOffset ?? 0),
+        view.byteLength,
+      );
+    };
+    const faceView = candidate.auxiliary.get(WORLD_SKY_EDGE_ATTRIBUTE);
+    const lightView = candidate.auxiliary.get(WORLD_LIGHT_ST_ATTRIBUTE);
+    const indices =
+      faceView !== undefined && lightView !== undefined
+        ? groupFaceTriangles(original, data(faceView), data(lightView))
+        : original;
     const [remap, unique] = MeshoptEncoder.reorderMesh(indices, true, false);
     if (unique !== candidate.vertexCount || remap.length !== candidate.vertexCount) {
       continue;

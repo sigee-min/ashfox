@@ -149,7 +149,7 @@ export const collectChunkOverhangColliders = (
 
 /**
  * Light field of the region `pipeline` prepared at `(originX, originZ)`, read from the prepared
- * regions around it, and routes every later terrain quad's `_LIGHT_BAKE` through it.
+ * regions around it, and routes every later terrain quad's `_LIGHT_ST` through it.
  */
 const attachLightBake = (
   product: WorldProduct,

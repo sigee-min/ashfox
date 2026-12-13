@@ -79,6 +79,7 @@ const createEmptyVolume = (
     opaqueBits: new Uint32Array(stride * stride * wordsY),
     skyLight: new Uint8Array(cells),
     wetCol: new Uint8Array(stride * stride),
+    waterTopLy: new Int16Array(stride * stride).fill(-1),
     colTops: new Int32Array(stride * stride),
     topRot90: new Uint8Array(stride * stride),
     subVoxels: [],
@@ -251,6 +252,21 @@ const fillColumnSpans = (
   }
 };
 
+const recordColumnMeta = (
+  vol: ChunkVoxelVolume,
+  scratch: ChunkColumnScratch,
+  pIdx: number,
+  cIdx: number,
+  colTop: number,
+  isHalo: boolean,
+): void => {
+  vol.colTops[pIdx] = colTop;
+  const wet = isWetColumn(scratch.heights[cIdx]!, scratch.waterTops[cIdx]!);
+  vol.wetCol[pIdx] = wet ? 1 : 0;
+  vol.waterTopLy[pIdx] = wet ? Math.floor((scratch.waterTops[cIdx]! - vol.minY) / vol.stepY) : -1;
+  if (vol.topRot90) vol.topRot90[pIdx] = isHalo ? 0 : (scratch.flags[cIdx]! & 16) !== 0 ? 1 : 0;
+};
+
 const stampColumn = (
   vol: ChunkVoxelVolume,
   product: WorldProduct,
@@ -273,9 +289,7 @@ const stampColumn = (
     ? haloColumnTop(vol, product, scratch, cx, cz, wx, wz, cIdx)
     : Math.round(scratch.heights[cIdx]!);
   const pIdx = (cz + 1) * vol.stride + (cx + 1);
-  vol.colTops[pIdx] = colTop;
-  vol.wetCol[pIdx] = isWetColumn(scratch.heights[cIdx]!, scratch.waterTops[cIdx]!) ? 1 : 0;
-  if (vol.topRot90) vol.topRot90[pIdx] = isHalo ? 0 : (scratch.flags[cIdx]! & 16) !== 0 ? 1 : 0;
+  recordColumnMeta(vol, scratch, pIdx, cIdx, colTop, isHalo);
   const [cxW, czW] = [wx + 0.5 * vol.stepM, wz + 0.5 * vol.stepM];
   if (!isHalo && hasBuildings && isBuriedInsideBuildingFootprint(product, cxW, czW, colTop)) {
     return;

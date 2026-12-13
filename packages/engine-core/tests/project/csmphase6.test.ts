@@ -7,7 +7,7 @@ import {
 } from '../../../../packages/library/sdk/spec/look';
 import {
   WORLD_LIGHT_BAKE,
-  WORLD_LIGHT_BAKE_ATTRIBUTE,
+  WORLD_LIGHT_ST_ATTRIBUTE,
 } from '../../../../packages/library/sdk/spec/worldManifest';
 import {
   createAshfoxWorldAtmosphere,
@@ -22,7 +22,7 @@ import type { AshfoxWorldNightLight } from '../../../../packages/library/sdk/thr
 import { GOLDEN, NIGHT, NOON, baseAtmosphere } from '../support/worldatmo';
 
 const TIERS: readonly LookQualityTier[] = ['mobile', 'balanced', 'high', 'ultra'];
-const LIGHT_BAKE_ATTR = WORLD_LIGHT_BAKE_ATTRIBUTE.toLowerCase();
+const LIGHT_BAKE_ATTR = WORLD_LIGHT_ST_ATTRIBUTE.toLowerCase();
 
 const compileMaterialShader = (mat: THREE.MeshStandardMaterial) => {
   const shader = {
@@ -42,9 +42,9 @@ const makeMesh = (name: string, withBake: boolean, shared?: THREE.MeshStandardMa
     const data = new Uint8Array(count * 4);
     for (let i = 0; i < count; i += 1) {
       data[i * 4] = 1;
-      data[i * 4 + 3] = 30;
+      data[i * 4 + 1] = 30;
     }
-    geo.setAttribute(LIGHT_BAKE_ATTR, new THREE.Uint8BufferAttribute(data, 4, true));
+    geo.setAttribute(LIGHT_BAKE_ATTR, new THREE.Uint8BufferAttribute(data, 4, false));
   }
   const mat = shared ?? new THREE.MeshStandardMaterial({ name });
   const mesh = new THREE.Mesh(geo, mat);
@@ -210,7 +210,7 @@ const assertLightBakeBindingAndCacheKey = (): void => {
       assert.equal(mat.defines?.ASHFOX_HAS_LIGHT_BAKE, undefined);
       assert.equal(mat.customProgramCacheKey().includes('lightbake'), false);
       const shader = compileMaterialShader(mat);
-      assert.equal(shader.vertexShader.includes('_light_bake'), false);
+      assert.equal(shader.vertexShader.includes('_light_st'), false);
       assert.equal(shader.fragmentShader.includes('uAshfoxBlockLightGain'), false);
     }
     // Check identical cache key to an isolated unbaked material in a bake-free scene.
@@ -224,7 +224,7 @@ const assertLightBakeBindingAndCacheKey = (): void => {
     assert.equal(
       (unbakedOnly.material as THREE.MeshStandardMaterial).customProgramCacheKey(),
       (isoMesh.material as THREE.MeshStandardMaterial).customProgramCacheKey(),
-      'material without _LIGHT_BAKE compiles with identical program cache key',
+      'material without _LIGHT_ST compiles with identical program cache key',
     );
     isoAtmo.dispose();
     isoMesh.geometry.dispose();
@@ -241,7 +241,10 @@ const assertLightBakeBindingAndCacheKey = (): void => {
       assert.equal(mat.defines?.ASHFOX_HAS_LIGHT_BAKE, 1);
       assert.ok(mat.customProgramCacheKey().includes('|lightbake'));
       const shader = compileMaterialShader(mat);
-      assert.ok(shader.vertexShader.includes('attribute vec4 _light_bake;'));
+      assert.ok(shader.vertexShader.includes('attribute vec4 _light_st;'));
+      assert.ok(shader.vertexShader.includes('ashfoxTint >> 2'));
+      assert.ok(shader.vertexShader.includes('_light_st.y'));
+      assert.ok(shader.vertexShader.includes(') / 255.0;'));
       assert.match(
         shader.fragmentShader,
         /material.diffuseColor \*= mix\( vec3\( 1.0 \), ashfoxBakeTint, uAshfoxStageLightScale \);/,

@@ -180,7 +180,7 @@ function dirFromAngles(azDeg: number, elDeg: number): readonly [number, number, 
   return [x / len, y / len, z / len];
 }
 
-/** Stage gain for baked `_LIGHT_BAKE.a` emissive block light: 0 at noon, full at night. */
+/** Stage gain for baked `_LIGHT_ST.y` emissive block light: 0 at noon, full at night. */
 export function computeStageEmissiveGain(stage: string, nightEmissiveGain = 1): number {
   const gain = Math.max(0, nightEmissiveGain);
   if (stage === 'night') return gain;

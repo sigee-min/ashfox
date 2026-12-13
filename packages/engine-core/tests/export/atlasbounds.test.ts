@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../library/sdk/spec/worldManifest';
+import { WORLD_LIGHT_ST_ATTRIBUTE } from '../../../library/sdk/spec/worldManifest';
 import { WORLD_WATER_TUNING } from '../../../library/sdk/spec/water';
 import {
   bindWorldRootPom,
@@ -139,7 +139,7 @@ function checkVariants() {
   const first = atlasMesh();
   const baked = new THREE.Mesh(first.geometry.clone(), first.material);
   baked.geometry.setAttribute(
-    WORLD_LIGHT_BAKE_ATTRIBUTE.toLowerCase(),
+    WORLD_LIGHT_ST_ATTRIBUTE.toLowerCase(),
     new THREE.Float32BufferAttribute(
       new Float32Array(baked.geometry.getAttribute('position').count * 4),
       4,

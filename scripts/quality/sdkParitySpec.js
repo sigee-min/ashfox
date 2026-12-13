@@ -34,7 +34,7 @@ const loadSpecContract = () => {
   const { WETNESS_TUNING, WETNESS_UNIFORMS } = loadTs('packages/library/sdk/spec/wetness.ts');
   const { LOOK_QUALITY_TIERS } = loadTs('packages/library/sdk/spec/look.ts');
   const { SURFACE_CLASSES, SURFACE_TUNING } = loadTs('packages/library/sdk/spec/surface.ts');
-  const { WORLD_LIGHT_BAKE, WORLD_WATER_WIRE } = requireViaTsRegister(
+  const { WORLD_LIGHT_BAKE, WORLD_FACE_EDGE, WORLD_WATER_WIRE } = requireViaTsRegister(
     path.join(REPO_ROOT, 'packages/library/sdk/spec/worldManifest.ts'),
   );
   return {
@@ -108,6 +108,12 @@ const loadSpecContract = () => {
       'WorldLightBakeSpec',
       'packages/library/sdk/spec/worldManifest.ts',
       WORLD_LIGHT_BAKE,
+    ),
+    faceEdge: keySpec(
+      'WORLD_FACE_EDGE',
+      'WorldFaceEdgeSpec',
+      'packages/library/sdk/spec/worldManifest.ts',
+      WORLD_FACE_EDGE,
     ),
     resolvedWater: keySpec(
       'WORLD_WATER_WIRE',

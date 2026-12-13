@@ -151,11 +151,10 @@ assert.deepEqual(
   emitted,
 );
 
-// Deferred-cache primitives with separate attribute buffer views (_WATER_DEPTH,
-// _WATER_CASCADE, _SKY_ACCESS) are skipped by Meshopt reorder, so equivalent vertex
-// numberings must still emit byte-identical binaries in first-use vertex order.
+// Separate water and packed sky views must be byte-identical for equivalent vertex
+// numberings even when the writer defers cache optimization to a later pass.
 const assertDeferredSeparateViewByteParity = (
-  extra: 'waterDepth' | 'waterCascade' | 'skyAccess',
+  extra: 'waterDepth' | 'waterCascade' | 'skyAccess' | 'skyExposure',
 ): void => {
   const posA = new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]);
   const posB = new Float64Array([0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 1, 0]);
@@ -184,6 +183,7 @@ const assertDeferredSeparateViewByteParity = (
       extra === 'waterDepth' ? (swapped ? scalarB : scalarA) : undefined,
       extra === 'waterCascade' ? (swapped ? vec3B : vec3A) : undefined,
       extra === 'skyAccess' ? (swapped ? scalarB : scalarA) : undefined,
+      extra === 'skyExposure' ? (swapped ? scalarB : scalarA) : undefined,
     );
     return { bytes: w.toUint8Array(), prim, writer: w };
   };
@@ -205,6 +205,7 @@ const assertDeferredSeparateViewByteParity = (
 assertDeferredSeparateViewByteParity('waterDepth');
 assertDeferredSeparateViewByteParity('waterCascade');
 assertDeferredSeparateViewByteParity('skyAccess');
+assertDeferredSeparateViewByteParity('skyExposure');
 
 // Weight quantization: largest remainder, exact 255 sums, deterministic ties.
 const sum = (bytes: readonly number[]) => bytes.reduce((s, b) => s + b, 0);

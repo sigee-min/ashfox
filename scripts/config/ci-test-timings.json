@@ -452,6 +452,8 @@
       "packages/engine-core/tests/program/worldcraft.test.ts": 10614,
       "packages/engine-core/tests/program/worlddressbins.test.ts": 79,
       "packages/engine-core/tests/program/worlddupprops.test.ts": 12,
+      "packages/engine-core/tests/program/worldedgebind.test.ts": 12000,
+      "packages/engine-core/tests/program/worldfaceedge.test.ts": 10000,
       "packages/engine-core/tests/program/worldfeatures.test.ts": 13025,
       "packages/engine-core/tests/program/worldfloodfloor.test.ts": 891,
       "packages/engine-core/tests/program/worldflora.test.ts": 8486,

@@ -164,7 +164,7 @@ const isCascadeTriangle = (
   return cascade[a * 3 + 1]! > th || cascade[b * 3 + 1]! > th || cascade[c * 3 + 1]! > th;
 };
 
-/** Compiles a water primitive: POSITION, NORMAL, TEXCOORD_0, TEXCOORD_1, _WATER_DEPTH, _WATER_CASCADE, optional _SKY_ACCESS / _SKY_EXPOSURE. */
+/** Compiles a water primitive: POSITION, NORMAL, TEXCOORD_0, TEXCOORD_1, _WATER_DEPTH, _WATER_CASCADE, optional _SKY_EDGE. */
 const compileWaterPrimitive = (
   writer: GltfBinaryWriter,
   buf: GreedyMeshBuffers,
@@ -183,7 +183,7 @@ const compileWaterPrimitive = (
   const skyExposure =
     buf.skyExposure && buf.skyExposure.length === vCount && buf.skyExposure.some((v) => v < 0.999)
       ? buf.skyExposure
-      : undefined;
+      : skyAccess;
   return compileGltfPrimitive(
     writer,
     buf.positions,

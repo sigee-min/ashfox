@@ -122,7 +122,7 @@ export interface ThreeFloraChunks {
   readonly foliageSssFragBody: string;
 }
 
-/** CSM PCSS filter and baked `_LIGHT_BAKE` irradiance/block-light chunks. */
+/** CSM PCSS filter and baked `_LIGHT_ST` irradiance/block-light chunks. */
 export interface ThreeShadowBakeChunks {
   readonly pcssPars: string;
   readonly bakeVertPars: string;
