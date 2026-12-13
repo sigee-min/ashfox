@@ -9,9 +9,7 @@
  * grid whose `chunkSize * chunksPerAxis` differs from `size`, or a duplicate
  * or out-of-grid chunk, a `worldState` stage outside `WORLD_TIME_STAGES`, or
  * an `atmosphere` record outside its closed look schema is rejected before
- * any resource is fetched. Other section payloads
- * (`zones`, ...) are checked as containers here and typed by their consumers.
- * The Three.js bundle inlines sibling specs before this module.
+ * any resource is fetched. Consumers type other sections checked as containers here.
  */
 
 import { isWorldTimeStage } from './timeStages.ts';
@@ -322,6 +320,8 @@ const checkWorldChunks = (chunks: readonly unknown[], perAxis: number): void => 
 
 const checkWorldStages = (state: unknown): void => {
   if (!isWireRecord(state)) return;
+  if ('urbanStageLighting' in state && typeof state.urbanStageLighting !== 'boolean')
+    failWorldWire('worldState.urbanStageLighting must be a boolean');
   if ('defaultStage' in state && !isWorldTimeStage(state.defaultStage))
     failWorldWire('worldState.defaultStage is not a time stage');
   if (!('timeStages' in state)) return;

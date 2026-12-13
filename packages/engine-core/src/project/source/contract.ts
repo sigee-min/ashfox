@@ -1,3 +1,4 @@
+import type { DiagnosticDetails } from '@ashfox/internal-contracts';
 export interface SourcePosition {
   readonly offset: number;
   readonly line: number;
@@ -9,7 +10,7 @@ export interface SourceSpan {
   readonly end: SourcePosition;
 }
 
-export interface SourceDiagnostic {
+export interface SourceDiagnostic extends DiagnosticDetails {
   readonly severity: 'error' | 'warning';
   readonly code: string;
   readonly message: string;

@@ -71,7 +71,7 @@ export const validateModelBuildPreview = (input: ModelBuildPreviewInput): string
   }
   if (hasUnsupportedBuildField(input)) {
     const c = MODEL_BUILD_PREVIEW_CONTRACT;
-    return `Build replay uses fixed ${c.width}x${c.height}/${c.fps}fps and canonical timeline; use camera/environment presets`;
+    return `Build replay uses fixed ${c.width}x${c.height}/${c.fps}fps and canonical timeline; use camera/look presets`;
   }
   if (input.camera !== undefined && !isModelBuildCamera(input.camera)) {
     return `Build replay camera supports ${MODEL_BUILD_PREVIEW_CONTRACT.cameras.join('/')}`;

@@ -1,18 +1,22 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { waitForMeshoptEncoder } from '@ashfox/engine-core';
 import { LOOK_QUALITY_TIERS } from '@ashfox/engine-core/exports/worldSdk';
 import { build, type BuildOptions } from 'esbuild';
+import { deriveTimeStages } from '../../../../packages/engine-core/src/compiler/world/atmoLook';
+import { captureWorldState } from '../../../../packages/render-core/src/captureStages';
+import { presetLook } from '../../src/observe/studioLook';
 import { validateSinglePreview } from '../../../../packages/engine-core/src/project/directory/previewDecl';
-import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
+import { DEFAULT_VIEW, readRenderControls } from '@ashfox/render-core/observation/contract';
 import { assertWorldWeatherOptions } from '../../src/observe/weather';
 import { ChromeRenderer } from '../../src/observe/chrome';
 import { renderMedia } from '../../src/observe/operations';
 import { prepareObservation, sealObservation } from '../../src/observe/prepare';
 
-const views = ['lagoon', 'reef', 'inlet'] as const;
+const views = ['lagoon', 'reef', 'inlet', 'sunset', 'flags', 'reset'] as const;
 const preview = (name: string, options: string) => `
   preview ${name} {
     camera = perspective;
@@ -21,9 +25,10 @@ const preview = (name: string, options: string) => `
     camera { fov = 52; }
     width = 99;
     height = 67;
-    weather = clear;
+    stage = golden_hour;
+    weather = rain;
     wetness = 0.4;
-    rain = 0;
+    rain = 0.25;
     ${options}
   }`;
 
@@ -41,6 +46,9 @@ world tidal_glass {
   ${preview(views[0], 'quality = high;')}
   ${preview(views[1], 'quality = balanced;')}
   ${preview(views[2], '')}
+  ${preview(views[3], 'look = golden_hour; quality = high;')}
+  ${preview(views[4], 'look = overcast_moody; quality = mobile;')}
+  ${preview(views[5], '')}
   region island {
     landform = island;
     at = (0, 0);
@@ -49,6 +57,29 @@ world tidal_glass {
     climate = temperate;
   }
 }`;
+
+// Profile policy only changes metadata. Exercise it without reloading and drawing
+// a second world per profile. The real sunset and reset frames check the renderer.
+function checkStagePolicy(original: ReturnType<typeof presetLook>): void {
+  const override = presetLook('golden_hour');
+  const urbanStages = deriveTimeStages(override, true);
+  assert.notDeepEqual(urbanStages, deriveTimeStages(override));
+  for (const atmosphereProfile of ['modern_urban', 'harbor_after_rain']) {
+    const worldState = {
+      atmosphereProfile,
+      urbanStageLighting: true,
+      defaultStage: original.anchorStage,
+      timeStages: deriveTimeStages(original, true),
+    };
+    const snapshot = structuredClone(worldState);
+    assert.deepEqual(captureWorldState(worldState, override), {
+      ...snapshot,
+      defaultStage: override.anchorStage,
+      timeStages: urbanStages,
+    });
+    assert.deepEqual(captureWorldState(worldState, undefined), snapshot);
+  }
+}
 
 function checkDeclarations(): void {
   assert.throws(
@@ -66,20 +97,29 @@ function checkDeclarations(): void {
     assert.equal(read('world', tier).quality, tier);
   for (const invalid of ['cinema', 'constructor', '', 1, null])
     assert.throws(() => read('world', invalid), /Invalid quality/);
-  for (const kind of ['model', 'structure', 'sprite', 'sound', 'vfx'] as const)
-    assert.throws(() => read(kind, 'high'), /quality requires world asset/);
+  for (const kind of ['model', 'structure', 'vfx'] as const)
+    assert.equal(read(kind, 'high').quality, 'high');
+  for (const kind of ['sprite', 'sound'] as const)
+    assert.throws(() => read(kind, 'high'), /quality requires a 3D asset/);
 }
 
 // Observe the actual SDK draw state without changing the renderer or the requested tier.
 const probe = `
 import { Material } from 'three';
-import { load as loadWorld, capture } from './observation/browser';
+import { getActiveWorldPostLook } from '../../../../packages/library/sdk/three/core/worldAtmo';
+import { load as loadWorld, capture } from '@ashfox/render-core/observation/browser';
 export { capture };
 let frame;
+let state;
+export function stages() {
+  const { atmosphereProfile, defaultStage, timeStages } = state;
+  return { atmosphereProfile, defaultStage, timeStages };
+}
 let disposed = 0;
 const renderers = new Set();
 export function load(payload) {
-  frame = { look: payload.world.look, position: payload.world.camPos, fov: payload.world.fovDeg };
+  state = undefined;
+  frame = { stage: payload.world.stage, preset: payload.world.resolvedLook?.preset ?? null, look: payload.world.look, position: payload.world.camPos, fov: payload.world.fovDeg };
   loadWorld(payload);
 }
 export function report() { return { ...frame, disposed, renderers: renderers.size }; }
@@ -88,6 +128,11 @@ Material.prototype.onBeforeRender = function(renderer, scene, ...args) {
   before.call(this, renderer, scene, ...args);
   if (this.uniforms?.uWaterCausticOctaves) {
     renderers.add(renderer);
+    frame.active = getActiveWorldPostLook(scene)?.atmosphere?.preset;
+    frame.activeStage = scene.userData.__ashfoxStage;
+    const world = scene.children.find(group => group.userData.worldMeta);
+    state = world.userData.worldMeta.worldState;
+    frame.urbanStageLighting = state.urbanStageLighting;
     frame.water = this.uniforms.uWaterCausticOctaves.value;
     frame.shadows = scene.children.flatMap(group => group.children).filter(light => light.isDirectionalLight && light.castShadow)
       .map(light => light.shadow.mapSize.x);
@@ -107,7 +152,7 @@ async function bundleObserver(): Promise<string> {
   const result = await build({
     stdin: {
       contents: probe,
-      resolveDir: path.resolve(__dirname, '../../../../packages/render-core/src'),
+      resolveDir: __dirname,
     },
     bundle: true,
     platform: 'browser',
@@ -123,27 +168,52 @@ async function verifyShots(file: string, browser: ChromeRenderer): Promise<void>
   assert.ok(asset.worldView);
   assert.equal(new Set(asset.worldView.bundles.values()).size, 1);
   const signal = new AbortController().signal;
-  const frames: Uint8Array[] = [];
+  const frames: string[] = [];
+  const controls = readRenderControls({ look: 'golden_hour', quality: 'high' });
   for (const [i, name] of views.entries()) {
     const quality = i === 1 ? 'balanced' : 'high';
     const spec = LOOK_QUALITY_TIERS[quality];
-    const media = await renderMedia(asset, name, browser, signal);
-    frames.push(media.bytes);
+    const media = await renderMedia(
+      asset,
+      name,
+      browser,
+      signal,
+      name === 'flags' ? controls : undefined,
+    );
+    frames.push(createHash('sha256').update(media.bytes).digest('hex'));
+    if (name === 'sunset' || name === 'reset') {
+      const expected: ReturnType<typeof presetLook> =
+        name === 'sunset' ? presetLook('golden_hour') : asset.worldView.world.look;
+      assert.deepEqual(await browser.evaluate('AshfoxObserver.stages()'), {
+        defaultStage: expected.anchorStage,
+        timeStages: deriveTimeStages(expected),
+      });
+    }
+    const preset = name === 'sunset' || name === 'flags' ? 'golden_hour' : null;
     assert.deepEqual(await browser.evaluate('AshfoxObserver.report()'), {
-      look: { quality, weather: 'clear', wetness: 0.4, rain: 0 },
+      stage: 'golden_hour',
+      activeStage: 'golden_hour',
+      urbanStageLighting: false,
+      preset,
+      active: preset ?? asset.worldView.world.look.preset,
+      look: { quality, weather: 'rain', wetness: 0.4, rain: 0.25 },
       position: [32, 18, 44],
       fov: 52,
       water: spec.waterCausticOctaves,
       shadows: Array(spec.csmCascades).fill(spec.csmMapSize),
       ssr: [Math.floor(99 * spec.ssrScale), Math.floor(67 * spec.ssrScale)],
       iterations: spec.ssrMaxIterations,
-      disposed: i,
+      disposed: Math.min(i, 2),
       renderers: 1,
     });
   }
   assert.equal(LOOK_QUALITY_TIERS.balanced.ssrScale, 0.25);
-  assert.deepEqual(frames[2], frames[0]);
-  assert.notDeepEqual(frames[1], frames[0]);
+  assert.equal(frames[2], frames[0]);
+  assert.notEqual(frames[1], frames[0]);
+  assert.notEqual(frames[3], frames[0]);
+  assert.equal(frames[4], frames[3]);
+  assert.equal(frames[5], frames[0]);
+  checkStagePolicy(asset.worldView.world.look);
 }
 
 async function run(): Promise<void> {

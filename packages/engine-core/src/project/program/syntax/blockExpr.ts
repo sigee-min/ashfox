@@ -62,13 +62,19 @@ const parseNumberExpr = (s: BlockParserState): AshfoxNumberExpr => {
   if (match === null || parsed === null) {
     failAt(s, 'program.invalid-number', 'Numeric literals must be finite.', tok);
   } else if (unit === undefined) {
-    const suggested = suggestUnit(rawUnit, Object.keys(SHORT_TO_DESIGN_UNIT).filter(Boolean));
+    const allowed = Object.keys(SHORT_TO_DESIGN_UNIT).filter(Boolean);
+    const suggested = suggestUnit(rawUnit, allowed);
     failAt(
       s,
       'program.invalid-number-unit',
       `Unsupported numeric unit "${rawUnit}".${suggested ? ` Did you mean "${suggested}"?` : ''}`,
       tok,
       docsHint('model'),
+      {
+        expected: { type: 'unit', allowed },
+        actual: rawUnit,
+        ...(suggested ? { suggestions: [suggested] } : {}),
+      },
     );
   }
   return freeze({

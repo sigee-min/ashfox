@@ -14,7 +14,9 @@ import { mockRenderer } from '../../../../packages/engine-core/tests/support/csm
 import { atmosphereFromLook } from '../../../../packages/library/sdk/spec/lookAtmosphere';
 import { getActiveWorldPostLook } from '../../../../packages/library/sdk/three/core/worldAtmo';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
-import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
+import { DEFAULT_VIEW, readRenderControls } from '@ashfox/render-core/observation/contract';
+import { runMediaCommand } from '../../src/observe/cli';
+import { resolveValidatedPreviewView } from '../../src/observe/viewValidation';
 import { captureStudio, presetLook } from '../../src/observe/studioLook';
 
 import { studioSources, studioFixture, studioPresets } from './support/studiocapture';
@@ -27,9 +29,9 @@ for (const [name, source] of studioSources) {
     assert.equal(product.look.preset, preset);
   }
 }
-const noon = presetLook('day');
-const evening = presetLook('evening');
-const night = presetLook('night');
+const noon = presetLook('sunlit_voxel');
+const evening = presetLook('golden_hour');
+const night = presetLook('moonlit_lantern');
 const mist = { altitude: 22, density: 0.028 };
 const dry = atmosphereFromLook(noon);
 assert.ok(!Object.hasOwn(dry, 'valleyMist'));
@@ -41,12 +43,30 @@ assert.equal(dry.sunElevationDeg, noon.sun.elevationDeg);
 assert.deepEqual(dry.skyBounceRgb, noon.bounce.skyRgb);
 assert.equal(captureStudio(DEFAULT_VIEW, evening).look, evening);
 
-assert.deepEqual(captureStudio({ ...DEFAULT_VIEW, sheet: 'exterior' }, night).look, noon);
-for (const environment of ['day', 'evening', 'night'] as const) {
-  assert.deepEqual(
-    captureStudio({ ...DEFAULT_VIEW, environment }, noon).look,
-    presetLook(environment),
-  );
+assert.equal(captureStudio({ ...DEFAULT_VIEW, sheet: 'exterior' }, night).look, night);
+assert.equal(captureStudio(DEFAULT_VIEW, noon).quality, 'high');
+for (const kind of ['model', 'structure', 'vfx', 'world'] as const) {
+  for (const look of studioPresets) {
+    const controls = readRenderControls({ look, quality: 'balanced' });
+    const preview = { name: 'sample', look, quality: 'balanced' } as const;
+    const declared = resolveValidatedPreviewView(
+      kind,
+      { previews: [preview], outputs: [] },
+      'sample',
+      false,
+    );
+    const flagged = resolveValidatedPreviewView(
+      kind,
+      { previews: [{ name: 'sample', look: 'overcast_moody', quality: 'mobile' }], outputs: [] },
+      'sample',
+      false,
+      controls,
+    );
+    assert.deepEqual(flagged, declared);
+    const studio = captureStudio(flagged.view, evening);
+    assert.equal(studio.look.preset, look);
+    assert.equal(studio.quality, 'balanced');
+  }
 }
 assert.throws(
   () =>
@@ -151,7 +171,29 @@ assert.match(
   'devViewer mountModelContent preserves part nodes for per-part userData.nodeId inspection',
 );
 
+async function checkRenderArguments(): Promise<void> {
+  const render = (...args: string[]) =>
+    runMediaCommand(
+      ['render', 'test.ashfox', ...args],
+      process.execPath,
+      new AbortController().signal,
+    );
+  for (const flag of ['--look', '--quality']) {
+    for (const bad of ['constructor', 'unknown', '', 'day'])
+      await assert.rejects(render(flag, bad), /Invalid/);
+    await assert.rejects(render(flag), /Missing/);
+    await assert.rejects(render(flag, 'x', flag, 'y'), /Duplicate/);
+  }
+  // Valid controls reach output validation before any source or browser is opened.
+  for (const look of studioPresets)
+    await assert.rejects(
+      render('--look', look, '--quality', 'balanced', '--view', 'a', '--view', 'b'),
+      /Multiple --view values require --output/,
+    );
+}
+
 const runPartNodeCheck = async (): Promise<void> => {
+  await checkRenderArguments();
   const doc = exportProject().document;
   for (const look of [noon, evening, night]) {
     const model = await loadModelGlbScene(doc, { glbMeta: { look } });

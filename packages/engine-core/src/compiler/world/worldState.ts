@@ -283,9 +283,11 @@ export const compileLivingWorldState = (
   });
   const subterraneanLights = collectCaveSubterraneanLights(caves);
   const isModernUrban = settlements.some((s) => s.regime === 'modern_urban');
+  const policy = { urbanStageLighting: isModernUrban };
   const worldState: WorldLivingState = {
+    ...policy,
     defaultStage: look.anchorStage,
-    timeStages: deriveTimeStages(look, isModernUrban),
+    timeStages: deriveTimeStages(look, policy.urbanStageLighting),
     weatherPresets,
     nightLights: collectDeclaredNightLights(settlements, pois, landmarks),
     ...(interiorLights.length ? { interiorLights } : {}),
