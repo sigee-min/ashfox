@@ -1,4 +1,5 @@
 import { cutPadding } from '../../../../compiler/world/subCoverage';
+import { roadSurfaceAt, surfaceIndexOf } from '../../../../compiler/world/roadSurface';
 import { clamp, clamp01 } from '@ashfox/internal-contracts';
 import type {
   WorldCaveChamber,
@@ -6,7 +7,7 @@ import type {
   WorldCompiledCave,
   WorldProduct,
 } from '../../../../compiler/world/contract';
-import type { WorldCaveProfile, WorldRoadSurface } from '../../../../project/world/contract';
+import type { WorldCaveProfile } from '../../../../project/world/contract';
 import { atlasTileIndex } from './worldAtlas';
 import { subterraneanIndex, type IndexedBasement } from './worldSubIndex';
 
@@ -24,21 +25,9 @@ const TILE_CAVE = atlasTileIndex('cave_stone');
 const TILE_TIMBER = atlasTileIndex('bridge_timber');
 const TILE_ARCH = atlasTileIndex('bridge_arch');
 const TILE_COBBLE = atlasTileIndex('cobble_road');
-const TILE_ASPHALT = atlasTileIndex('asphalt_road');
 const TILE_CONCRETE = atlasTileIndex('concrete_slab');
-const TILE_GRAVEL = atlasTileIndex('riverbed_pebble');
 const TILE_DIRT = atlasTileIndex('dirt_path');
 const FLOOR_STEP_M = 0.25;
-
-const SURFACE_TILE: Readonly<Record<WorldRoadSurface, number>> = {
-  cobble: TILE_COBBLE,
-  stone: TILE_ARCH,
-  asphalt: TILE_ASPHALT,
-  concrete: TILE_CONCRETE,
-  gravel: TILE_GRAVEL,
-  dirt: TILE_DIRT,
-  sand: TILE_DIRT,
-};
 
 const PROFILE_TILES: Readonly<Record<WorldCaveProfile, readonly [number, number]>> = {
   karst_cavern: [TILE_CAVE, TILE_CAVE],
@@ -128,7 +117,9 @@ const sampleSegmentCutAt = (
     normD,
   );
   const [defFloor, defCeil] = PROFILE_TILES[cave.profile];
-  const floorLayer = b.roadSurface ? SURFACE_TILE[b.roadSurface] : defFloor;
+  const floorLayer = b.roadSurface
+    ? atlasTileIndex(roadSurfaceAt(surfaceIndexOf(b.roadSurface)).slope.tunnelTile)
+    : defFloor;
   return { floorY, ceilingY, floorLayer, ceilLayer: defCeil, isPortal: portalBoost > 0 };
 };
 

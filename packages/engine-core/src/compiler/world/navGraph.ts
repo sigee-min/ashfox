@@ -1,3 +1,4 @@
+import { crossesSolid } from './roadSpline';
 import { createLazyValue } from '../../lazy';
 import { indexNearestPoint } from './nearestPoint';
 import { round2 } from '@ashfox/internal-contracts';
@@ -107,7 +108,27 @@ const settlementEntryOf = (
       ),
   );
 
+const clearRoadShortcut = (
+  ctx: WorldWalkContext,
+  from: WorldNavNode['position'],
+  next: WorldNavNode['position'],
+): boolean => {
+  const { cellSize, size } = ctx.heightfield;
+  const x = round2(next[0]),
+    z = round2(next[2]);
+  return (
+    !crossesSolid(
+      [from[0], from[2]],
+      [x, z],
+      cellSize,
+      size,
+      (wx, wz) => !isPointWalkable(ctx, wx, wz),
+    ) && isWalkableLink(ctx, from[0], from[2], x, z, 0.5)
+  );
+};
+
 const shouldKeepRoadNode = (
+  ground: WorldWalkContext | null,
   points: WorldCompiledRoad['points'],
   wet: readonly boolean[],
   i: number,
@@ -119,7 +140,12 @@ const shouldKeepRoadNode = (
   if (hasEntry || prevPt === null || broken || i === points.length - 1 || wet[i + 1]) return true;
   const pt = points[i]!;
   const distFromPrev = prevPos ? Math.hypot(pt[0] - prevPos[0], pt[2] - prevPos[2]) : 0;
-  return distFromPrev >= 32 || isNavBend(prevPt, pt, points[i + 1]!);
+  const next = points[i + 1]!;
+  return (
+    distFromPrev >= 32 ||
+    isNavBend(prevPt, pt, next) ||
+    Boolean(ground && prevPos && !clearRoadShortcut(ground, prevPos, next))
+  );
 };
 
 /**
@@ -199,7 +225,18 @@ const appendRoadChain = (
       continue;
     }
     const entry = settlementEntryOf(settlements, pt);
-    if (!shouldKeepRoadNode(r.points, wet, i, prevPos, prevPt, broken, entry !== undefined)) {
+    if (
+      !shouldKeepRoadNode(
+        ferry ? null : ctx,
+        r.points,
+        wet,
+        i,
+        prevPos,
+        prevPt,
+        broken,
+        entry !== undefined,
+      )
+    ) {
       continue;
     }
     const id = `road:${r.name}:${i}`;

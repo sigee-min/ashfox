@@ -203,7 +203,7 @@ const isPolylineBlocked = (
 };
 
 // Walk grid boundaries so a short crossing near a cell corner cannot fall between samples.
-const crossesSolid = (
+export const crossesSolid = (
   a: readonly [number, number],
   b: readonly [number, number],
   cellSize: number,

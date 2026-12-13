@@ -4,8 +4,8 @@ import { DIRS_16, computeAStarEdgeCost, isKnightStepClear, type AStarCostOpts } 
 import { MinHeap } from '../../math/minHeap';
 import { gridWorldCoord, sampleGridBilinear } from './noise';
 import type { RoadBridgeZone } from './roadGrade';
-import { isWaterCell } from './walkability';
-import { smoothLegToSpline } from './roadSpline';
+import { worldGridIndex, isWaterCell } from './walkability';
+import { crossesSolid, smoothLegToSpline } from './roadSpline';
 import { sampleTunnelElevAt, tryPickTunnelShortcut, type TunnelShortcutEdge } from './tunnelRoute';
 
 export interface RoadRouteOptions {
@@ -96,12 +96,36 @@ class SearchScratch {
   }
 }
 
+type Point = readonly [number, number];
+
+// Only the first and last steps can differ from the centre-to-centre grid stencil.
+const endpointGuard = (
+  opts: RoadRouteOptions,
+  start: Point,
+  goal: Point,
+  startIdx: number,
+  goalIdx: number,
+) => {
+  const center = (idx: number): Point => [
+    gridWorldCoord(idx % opts.gridSize, opts.gridSize, opts.size),
+    gridWorldCoord(Math.floor(idx / opts.gridSize), opts.gridSize, opts.size),
+  ];
+  const solid = (x: number, z: number) => opts.blocked(worldGridIndex(opts, x, z));
+  return (from: number, to: number) => {
+    if (from !== startIdx && to !== goalIdx) return true;
+    const a = from === startIdx ? start : center(from);
+    const b = to === goalIdx ? goal : center(to);
+    return !crossesSolid(a, b, opts.cellSize, opts.size, solid);
+  };
+};
+
 const relaxAStarNeighbors = (
   opts: RoadRouteOptions,
   costOpts: AStarCostOpts,
   cur: number,
   goal: readonly [number, number],
   scratch: SearchScratch,
+  clearEndpoint: ReturnType<typeof endpointGuard>,
 ): void => {
   const { gScore, parent, tags, generation, heap } = scratch;
   const cx = cur % opts.gridSize;
@@ -113,7 +137,10 @@ const relaxAStarNeighbors = (
     if (nx < 0 || nz < 0 || nx >= opts.gridSize || nz >= opts.gridSize) continue;
     const nIdx = nz * opts.gridSize + nx;
     if (tags[nIdx] === -generation || opts.blocked(nIdx)) continue;
-    if (!isKnightStepClear(cx, cz, dx, dz, opts.gridSize, opts.blocked)) {
+    if (
+      !isKnightStepClear(cx, cz, dx, dz, opts.gridSize, opts.blocked) ||
+      !clearEndpoint(cur, nIdx)
+    ) {
       continue;
     }
     const turnPen = computeHeadingPenalty(opts, parent, cur, cx, cz, dx, dz, step);
@@ -191,13 +218,14 @@ const runAStarLeg = (
     size: opts.size,
     cellSize: opts.cellSize,
   };
+  const clearEndpoint = endpointGuard(opts, start, goal, startIdx, goalIdx);
   scratch.begin(startIdx, Math.hypot(gx - sx, gz - sz));
   while (heap.size > 0) {
     const cur = heap.popIndex();
     if (cur === goalIdx) return traceParentCells(parent, startIdx, goalIdx, opts, start, goal);
     if (tags[cur] === -scratch.generation) continue;
     tags[cur] = -scratch.generation;
-    relaxAStarNeighbors(opts, costOpts, cur, [gx, gz], scratch);
+    relaxAStarNeighbors(opts, costOpts, cur, [gx, gz], scratch, clearEndpoint);
   }
   return null;
 };

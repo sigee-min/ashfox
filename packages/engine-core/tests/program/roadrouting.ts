@@ -1,3 +1,6 @@
+import { compileNavGraph } from '../../src/compiler/world/navGraph';
+import type { WorldHeightfield } from '../../src/compiler/world/contract';
+import { resolveTerrainOrRoadCell } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import assert from 'node:assert/strict';
 import { createRoadRouter } from '../../src/compiler/world/astar';
 import { compileRoadNetwork, routeBlocker } from '../../src/compiler/world/layout';
@@ -28,7 +31,7 @@ const source = parseWorldSource(
 world roads {
  terrain { size = 64u; chunk_size = 32u; sea_level = 0; seed = 3; }
  region land { landform = continent; at = (0, 0); radius = 30; elevation = 10; climate = temperate; blend = 4; }
- road crossing { from = (-24, 0); to = (24, 0); width = 3; max_slope = 0.5; surface = stone; }
+ road crossing { from = (-24, 0); to = (24, 0); width = 3; max_slope = 0.5; surface = clay; }
 }`,
   file,
 );
@@ -53,7 +56,7 @@ const context = (): RoadCompileCtx => ({
   caveTunnels: [],
 });
 
-const verifyExemptions = () => {
+const verifyExemptions = (height: number) => {
   for (const order of [
     [0, 1],
     [1, 0],
@@ -91,9 +94,15 @@ const verifyExemptions = () => {
     for (const entry of entries) {
       const owner = entry.pts2d === paths[0];
       assert.equal(entry.blocked(center), !owner);
-      ctx.heights[center] = 12;
+      ctx.heights[center] = height;
+      ctx.roadMask[center] = 0.25;
+      ctx.roadSurface[center] = 7;
       gradeSingleRoutedEntry(ctx, entry, []);
-      if (!owner) assert.equal(ctx.heights[center], 12);
+      if (!owner) {
+        assert.equal(ctx.heights[center], height);
+        assert.equal(ctx.roadMask[center], 0.25);
+        assert.equal(ctx.roadSurface[center], 7);
+      } else assert.equal(ctx.roadSurface[center], 20);
     }
     assert.deepEqual(ctx.buildings, original);
   }
@@ -159,6 +168,26 @@ const verifyObstacles = () => {
     repelled: () => false,
     bridges: [],
   } as const;
+  const endpoints = [
+    [1.8, 0],
+    [4, 4],
+  ] as const;
+  for (const waypoints of [endpoints, [...endpoints].reverse()]) {
+    const path = route({
+      ...opts,
+      cellSize: 4,
+      size: 256,
+      waypoints,
+      blocked: (i) => i === at(1, 0),
+    });
+    assert.ok(path);
+    assert.deepEqual(path[0], waypoints[0]);
+    assert.deepEqual(path.at(-1), waypoints[1]);
+    assert.ok(
+      path.some(([x, z]) => Math.abs(x) < 2 && z > 2),
+      'detour through (0,4)',
+    );
+  }
   for (const middle of [at(1, 0), at(1, 1)]) {
     const blocked = (i: number) => i === middle;
     const solid = (x: number, z: number) => blocked(at(Math.round(x), Math.round(z)));
@@ -183,7 +212,18 @@ const verifyClamp = () => {
   );
 };
 const verifySurfaces = () => {
-  for (const [id, name] of WORLD_ROAD_SURFACES.entries()) {
+  const ids = {
+    cobble: 0,
+    dirt: 1,
+    stone: 2,
+    gravel: 3,
+    sand: 4,
+    asphalt: 5,
+    concrete: 6,
+    clay: 20,
+  };
+  for (const name of WORLD_ROAD_SURFACES) {
+    const id = ids[name];
     assert.equal(surfaceIndexOf(name), id);
     assert.equal(roadSurfaceAt(id).name, name);
   }
@@ -191,14 +231,33 @@ const verifySurfaces = () => {
     assert.equal(id, i + 7);
     assert.equal(roadSurfaceAt(id).name, name);
   }
-  const extra = { ...ROAD_SURFACES.sand, id: 20 };
-  const lookup = createSurfaceLookup({ ...ROAD_SURFACES, clay: extra });
-  assert.equal(lookup(20).slope.profile, 'trail');
-  assert.equal(lookup(20).section.coreTile, 'beach_sand');
-  assert.equal(lookup(7).section.coreTile, 'asphalt_lane_dashed');
+  const ctx = context();
+  const { roads } = compileRoadNetwork(
+    source,
+    [],
+    ctx.lockedPads,
+    ctx.heights,
+    ctx.roadMask,
+    ctx.roadSurface,
+    ctx.water,
+    n,
+    1,
+    file,
+  );
+  assert.equal(roads[0]!.surface, 'clay');
+  const center = at(0, 0);
+  const id = ctx.roadSurface[center]!;
+  assert.equal(id, 20);
+  assert.equal(roadSurfaceAt(id).slope.profile, 'trail');
+  assert.deepEqual(roadSurfaceAt(id).mapColor, [178, 105, 78]);
+  assert.equal(resolveTerrainOrRoadCell(0, ctx.roadMask[center]!, id).tile, 'terracotta');
+  assert.equal(resolveRoadSlopeTile(id, 1), 'terracotta');
+  assert.equal(resolveRoadSlopeTile(id, 0.45), 'dirt');
+  assert.equal(resolveTerrainOrRoadCell(0, 1, 7).tile, 'asphalt_lane_dashed');
+  assert.deepEqual(roadSurfaceAt(7).mapColor, [68, 72, 78]);
   assert.equal(resolveRoadSlopeTile(7, 1), 'asphalt_road');
   assert.throws(
-    () => createSurfaceLookup({ ...ROAD_SURFACES, clay: { ...extra, id: 7 } }),
+    () => createSurfaceLookup({ ...ROAD_SURFACES, clay: { ...ROAD_SURFACES.clay, id: 7 } }),
     RangeError,
   );
   assert.throws(() => roadSurfaceAt(255), RangeError);
@@ -273,8 +332,63 @@ const verifyShortcuts = () => {
     assert.equal(calls, 1, 'expensive entrance rules out the exit search');
   }
 };
-export const verifyRoadRouting = () => {
-  verifyExemptions();
+const verifyNavDetour = (hf: WorldHeightfield) => {
+  hf.waterLevel.fill(-1e6);
+  const road = {
+    name: 'bend',
+    kind: 'road',
+    surface: item.surface,
+    width: 3,
+    maxSlopeLimit: 0.5,
+    actualMaxSlope: 0,
+    points: [
+      [-10, 10, 0.49],
+      [0, 10, 0.51],
+      [10, 10, 0.49],
+    ],
+  } as const;
+  const obstacle = {
+    name: 'town',
+    at: [0, 24],
+    radius: 32,
+    safeZone: 1,
+    padElevation: 10,
+    placements: [
+      {
+        alias: 'post',
+        settlement: 'town',
+        structure: 'post',
+        position: [0, 10, 0],
+        facingDeg: 0,
+        footprint: [1, 1],
+        padElevation: 10,
+        maxClearanceDelta: 0,
+      },
+    ],
+  } as const;
+  const graph = compileNavGraph(hf, [obstacle], [road], [], [], [], []);
+  assert.deepEqual(
+    graph.edges.filter((e) => e.kind === 'road').map((e) => [e.from, e.to]),
+    [
+      ['road:bend:0', 'road:bend:1'],
+      ['road:bend:1', 'road:bend:2'],
+    ],
+  );
+  const nodes = new Map(graph.nodes.map((node) => [node.id, node.position]));
+  for (const edge of graph.edges) {
+    const [ax, , az] = nodes.get(edge.from)!;
+    const [bx, , bz] = nodes.get(edge.to)!;
+    for (let i = 0; i <= 1000; i++) {
+      const x = ax + ((bx - ax) * i) / 1000,
+        z = az + ((bz - az) * i) / 1000;
+      assert.ok(Math.abs(x) > 0.5 || Math.abs(z) > 0.5, edge.from + ' to ' + edge.to);
+    }
+  }
+};
+export const verifyRoadRouting = (hf: WorldHeightfield) => {
+  verifyNavDetour(hf);
+  verifyExemptions(10);
+  verifyExemptions(12);
   verifyObstacles();
   verifyClamp();
   verifySurfaces();

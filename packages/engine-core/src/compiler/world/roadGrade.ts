@@ -209,6 +209,7 @@ const stampBandCell = (
   diagPad: number,
   ctx: RoadStampContext,
 ): void => {
+  if (ctx.blocked(nIdx)) return;
   if (!ctx.gradeTerrain || ctx.tunnelSkip?.(wx, wz) || isSubmergedRiverOrWater(ctx, nIdx, wx, wz)) {
     return;
   }
@@ -223,9 +224,9 @@ const stampBandCell = (
   }
   const inBridge = ctx.bridges.some((b) => isPointOnBridgeDeck(b, wx, wz));
   const ownedByCurrent = ctx.roadDist[nIdx]! < 1e8;
-  const blockedPad =
-    ctx.blocked(nIdx) ||
-    Boolean(ctx.lockedPads[nIdx] && !ownedByCurrent && ctx.roadMask[nIdx]! >= 0.85);
+  const blockedPad = Boolean(
+    ctx.lockedPads[nIdx] && !ownedByCurrent && ctx.roadMask[nIdx]! >= 0.85,
+  );
   const lockedSlopeConflict = blockedPad && Math.abs(ctx.heights[nIdx]! - sample.targetY) > 0.6;
   if (!inBridge && !lockedSlopeConflict && sample.mask >= ctx.roadMask[nIdx]!) {
     ctx.roadMask[nIdx] = sample.mask;

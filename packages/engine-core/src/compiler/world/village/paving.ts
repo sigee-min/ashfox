@@ -1,3 +1,4 @@
+import { roadSurfaceAt } from '../roadSurface';
 import {
   urbanJunctions,
   JUNCTION_PAD,
@@ -14,12 +15,8 @@ export const STONE_SURFACE = surfaceIndexOf('stone');
 export const COBBLE_SURFACE = surfaceIndexOf('cobble');
 export const GRAVEL_SURFACE = surfaceIndexOf('gravel');
 export const ASPHALT_SURFACE = surfaceIndexOf('asphalt');
-const CONCRETE_SURFACE = surfaceIndexOf('concrete');
-
 const isUrbanSurface = (surface: number): boolean =>
-  surface === ASPHALT_SURFACE ||
-  surface === CONCRETE_SURFACE ||
-  surface >= URBAN_ROAD_SURFACE_CODES.asphaltLaneDashed;
+  roadSurfaceAt(surface).slope.profile === 'modern';
 
 /**
  * The border laid against a paved surface: always the other stone, so a kerb or gutter reads as its

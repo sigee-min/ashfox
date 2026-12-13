@@ -464,7 +464,7 @@ const testFailedEntranceChainRetryIsAtomic = (): void => {
 };
 
 testUnbridgedCrossingIsGatedAndSplit();
-verifyRoadRouting();
+verifyRoadRouting(makeRetryBarrierHeightfield());
 testStandingWaterBeatsRoadMask();
 testOneDeckHeightAuthority();
 testNavNodesAreGroundedAndValidated();

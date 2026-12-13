@@ -1,3 +1,4 @@
+import type { WorldRoadSurface } from '../../../../library/sdk/spec/roadSurfaces';
 import type { CameraOverrides } from '../../../../../packages/library/sdk/spec/camera';
 import { SourceInputError, type SourceInputDetail } from '../source/failure';
 import type { RawDeclaredOutput } from '../directory/declarations';
@@ -26,16 +27,10 @@ export type WorldTerrainEdge = (typeof WORLD_TERRAIN_EDGES)[number];
 export const WORLD_CLIMATES = ['tundra', 'temperate', 'arid', 'tropical', 'volcanic'] as const;
 export type WorldClimate = (typeof WORLD_CLIMATES)[number];
 
-export const WORLD_ROAD_SURFACES = [
-  'cobble',
-  'dirt',
-  'stone',
-  'gravel',
-  'sand',
-  'asphalt',
-  'concrete',
-] as const;
-export type WorldRoadSurface = (typeof WORLD_ROAD_SURFACES)[number];
+export {
+  WORLD_ROAD_SURFACES,
+  type WorldRoadSurface,
+} from '../../../../library/sdk/spec/roadSurfaces';
 
 export const WORLD_ROUTE_KINDS = ['trade', 'patrol', 'ferry', 'trail', 'caravan'] as const;
 export type WorldRouteKind = (typeof WORLD_ROUTE_KINDS)[number];

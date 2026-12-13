@@ -174,14 +174,7 @@ const shadeTopDownPixel = (
   const biome = WORLD_BIOME_IDS[hf.biomes[idx]!] ?? 'temperate_grass';
   const rMask = hf.roadMask[idx]!;
   const rSurf = hf.roadSurface[idx]!;
-  const mapColor = roadSurfaceAt(rSurf).mapColor;
-  const isAsphalt = mapColor === 'asphalt';
-  const isConcrete = mapColor === 'concrete';
-  const roadCol: readonly [number, number, number] = isAsphalt
-    ? [68, 72, 78]
-    : isConcrete
-      ? [184, 186, 190]
-      : [172, 158, 138];
+  const roadCol = roadSurfaceAt(rSurf).mapColor;
   const rgb: readonly [number, number, number] =
     rMask >= 0.9 ? roadCol : rMask >= 0.38 ? [118, 114, 102] : MAP_BIOME_RGB[biome];
   const light = computeSurfaceLightRgb(product.look, sunDot, 0.92);
