@@ -2,6 +2,7 @@ import { round2 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
 import type { WorldCompiledLane, WorldCompiledSettlement } from '../contract';
 import { WORLD_TIME_STAGES } from '../../../../../../packages/library/sdk/spec/worldManifest';
+import { laneLength } from './laneLength';
 import type { WorldVehicleKind, WorldVehicleLoop } from './lifeTypes';
 
 const TAXI_YELLOW_COLOR = 0xe6b422;
@@ -18,15 +19,6 @@ const URBAN_VEHICLE_COLORS: readonly number[] = [
 const VEHICLE_KINDS: readonly WorldVehicleKind[] = ['sedan', 'sedan', 'taxi', 'van', 'sedan'];
 const MIN_LANE_LEN_M = 12;
 const MAX_VEHICLES_PER_SETTLEMENT = 14;
-
-const laneLength = (points: readonly Vec3[]): number => {
-  let len = 0;
-  for (let i = 1; i < points.length; i += 1) {
-    const [a, b] = [points[i - 1]!, points[i]!];
-    len += Math.hypot(b[0] - a[0], b[2] - a[2]);
-  }
-  return len;
-};
 
 /** Offsets a lane polyline laterally to the right-hand driving side of the carriageway. */
 const offsetLanePoints = (points: readonly Vec3[], lateralM: number): readonly Vec3[] =>

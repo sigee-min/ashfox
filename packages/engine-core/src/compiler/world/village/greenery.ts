@@ -1,5 +1,6 @@
 import type { WorldCompiledFarmPlot } from '../contractCivil';
 import { hash2d, type Xz } from './contract';
+import type { PlotPoint } from './plotTransform';
 import { placePlant, type DressingCtx } from './propSite';
 import { yardPoint, type BuildingYard } from './yardAnchors';
 
@@ -41,15 +42,13 @@ const HEDGE_OUT_M = 2;
 const HEDGE_PITCH_M = 3;
 
 /** Grows a hedgerow along the outer side of a field, away from the village, and turns its corners. */
-export const plantHedgerow = (ctx: DressingCtx, plot: WorldCompiledFarmPlot): void => {
+export const plantHedgerow = (
+  ctx: DressingCtx,
+  plot: WorldCompiledFarmPlot,
+  at: PlotPoint,
+): void => {
   if (!ctx.trees.shrubs) return;
-  const rad = (plot.facingDeg * Math.PI) / 180;
-  const [c, s] = [Math.cos(rad), Math.sin(rad)];
   const [hw, hd] = [plot.size[0] * 0.5 + HEDGE_OUT_M, plot.size[1] * 0.5 + HEDGE_OUT_M];
-  const at = (x: number, z: number): Xz => [
-    plot.center[0] + c * x + s * z,
-    plot.center[1] - s * x + c * z,
-  ];
   const { plazaCenter } = ctx.village;
   const away = (p: Xz): number => Math.hypot(p[0] - plazaCenter[0], p[1] - plazaCenter[1]);
   const far = away(at(0, hd)) > away(at(0, -hd)) ? hd : -hd;
