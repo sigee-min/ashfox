@@ -417,9 +417,42 @@ async function testAtlasStream(runtimeTier?: LookQualityTier, override?: LookQua
   }
 }
 
-const run = async (): Promise<void> => {
+// #2080 Reject non-string and unknown tiers before manifest fetch or template acquisition.
+async function testInitialQuality() {
+  let calls = 0;
+  const fail = async () => {
+    calls++;
+    throw new Error('unexpected load');
+  };
+  const runtime = createAshfoxRuntime({
+    scene: new THREE.Scene(),
+    quality: 'invalid' as never,
+    loader: { loadAsync: fail },
+    fetchFn: fail,
+  });
+  try {
+    await assert.rejects(runtime.loadWorld('world'), /Invalid quality/);
+    for (const quality of ['unknown', null, 1, false, ['high'], {}, 'toString']) {
+      await assert.rejects(
+        runtime.loadWorld('world', { quality: quality as never }),
+        /Invalid quality/,
+      );
+      await assert.rejects(
+        runtime.loadWorld('world', { quality: quality as never, manifest: VALID as never }),
+        /Invalid quality/,
+      );
+    }
+    assert.equal(calls, 0);
+  } finally {
+    runtime.dispose();
+  }
+  await testAtlasStream();
   await testAtlasStream('mobile');
-  await testAtlasStream('high');
+  await testAtlasStream('mobile', 'high');
+}
+
+const run = async (): Promise<void> => {
+  await testInitialQuality();
   await testThreeSdkRejects();
   await testRenderCoreRejects();
   await testRenderCoreDecodesHeightBins();

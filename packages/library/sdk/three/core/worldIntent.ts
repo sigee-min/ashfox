@@ -27,7 +27,12 @@ export function setWorldCamera(
   applyWorldLens(camera, intent);
 }
 
-export function setWorldQuality<T>(tier: LookQualityTier, apply: (tier: LookQualityTier) => T): T {
+export function readWorldQuality(tier: LookQualityTier): LookQualityTier {
+  if (typeof tier !== 'string') throw new Error('Invalid quality tier');
   if (!Object.hasOwn(LOOK_QUALITY_TIERS, tier)) throw new Error('Invalid quality "' + tier + '"');
-  return apply(tier);
+  return tier;
+}
+
+export function setWorldQuality<T>(tier: LookQualityTier, apply: (tier: LookQualityTier) => T): T {
+  return apply(readWorldQuality(tier));
 }
