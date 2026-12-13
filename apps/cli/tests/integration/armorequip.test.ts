@@ -1,3 +1,4 @@
+import { eyeStamp, eyeFace, eyePalette } from '../../../../packages/engine-core/tests/support/eyes';
 import { makeArmorPieceSrc } from './support/armorfixture';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -47,9 +48,10 @@ model guard_host {
     material = opaque;
     texture atlas {
       density = 1; background = bg; background_alpha = 255;
-      palette { bg = #181a1f; base = (#5b6472, #737e8f, #8e99ab); }
+      palette { ${eyePalette}  bg = #181a1f; base = (#5b6472, #737e8f, #8e99ab); }
       chart body box { fill = base; roughness = 0.85; grain = soft; }
-      chart skull box { fill = base; roughness = 0.85; grain = soft; }
+      ${eyeStamp}
+      chart skull box { fill = base; roughness = 0.85; grain = soft; ${eyeFace(1, 2)} }
     }
   }
   component Body {
@@ -58,8 +60,8 @@ model guard_host {
     bind bone chest to s.chest;
     bind bone head to s.head;
     geometry {
-      bone chest { cube torso { origin = (-4u, 0u, -2u); size = (8u, 10u, 4u); surface = k.body; } }
-      bone head { cube skull { origin = (-3u, 0u, -3u); size = (6u, 6u, 6u); surface = k.skull; } }
+      bone chest { cube torso { origin = (-4u, 15u, -2u); size = (8u, 10u, 4u); surface = k.body; } }
+      bone head { cube skull { origin = (-3u, 25u, -3u); size = (6u, 6u, 6u); surface = k.skull; } }
     }
   }
   use Body as body { s = rig.BipedRig; k = skin; }
@@ -81,9 +83,10 @@ model horse_host {
     material = opaque;
     texture atlas {
       density = 1; background = bg; background_alpha = 255;
-      palette { bg = #181a1f; base = (#6e4d34, #876043, #a17655); }
+      palette { ${eyePalette}  bg = #181a1f; base = (#6e4d34, #876043, #a17655); }
       chart body box { fill = base; roughness = 0.85; grain = soft; }
-      chart muzzle box { fill = base; roughness = 0.85; grain = soft; }
+      ${eyeStamp}
+      chart muzzle box { fill = base; roughness = 0.85; grain = soft; ${eyeFace(0, 1)} }
     }
   }
   component Body {
@@ -92,8 +95,8 @@ model horse_host {
     bind bone spine to s.spine;
     bind bone head to s.head;
     geometry {
-      bone spine { cube trunk { origin = (-4u, -3u, -6u); size = (8u, 6u, 12u); surface = k.body; } }
-      bone head { cube muzzle { origin = (-2u, -2u, -4u); size = (4u, 4u, 6u); surface = k.muzzle; } }
+      bone spine { cube trunk { origin = (-4u, 7.5u, -6u); size = (8u, 6u, 12u); surface = k.body; } }
+      bone head { cube muzzle { origin = (-2u, 13.5u, -14.5u); size = (4u, 4u, 6u); surface = k.muzzle; } }
     }
   }
   use Body as body { s = rig.QuadrupedRig; k = coat; }

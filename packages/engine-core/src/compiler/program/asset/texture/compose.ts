@@ -329,6 +329,11 @@ const readGrainSeed = (
   return Number(seed);
 };
 
+const eyeCoverage = (grid: PaintGrid) =>
+  grid.eyeDeclared
+    ? { eyePixels: Object.freeze([...grid.eyePixels].filter((i) => grid.values[i] !== 0)) }
+    : {};
+
 /** Compose all prepared charts into canonical canvas details, masks, and pre-grain telemetry. */
 export const composeTextureCharts = (
   prepared: PreparedTexture,
@@ -372,6 +377,7 @@ export const composeTextureCharts = (
       height: chart.abiHeight,
       density: prepared.density,
       coverage: chart.coverage,
+      ...eyeCoverage(result.pbrGrid.grid),
       span: chart.chart.span,
     });
   }

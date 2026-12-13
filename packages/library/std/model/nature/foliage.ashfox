@@ -34,8 +34,8 @@ geometry{bone R{bone T{bone C{
 cube sa{origin=(-2u*reed_scale,0u,-2u*reed_scale);size=(1u*reed_scale,16u*reed_scale,1u*reed_scale);surface=skin.stalk;}
 cube sb{origin=(1u*reed_scale,0u,-1u*reed_scale);size=(1u*reed_scale,16u*reed_scale,1u*reed_scale);surface=skin.stalk;}
 cube sc{origin=(0u,0u,1u*reed_scale);size=(1u*reed_scale,16u*reed_scale,1u*reed_scale);surface=skin.stalk;}
-cube ha{origin=(-2.5u*reed_scale,12u*reed_scale,-2.5u*reed_scale);size=(2u*reed_scale,4u*reed_scale,2u*reed_scale);surface=skin.cattail;}
-cube hc{origin=(-0.5u*reed_scale,12u*reed_scale,0.5u*reed_scale);size=(2u*reed_scale,4u*reed_scale,2u*reed_scale);surface=skin.cattail;}
+cube ha{origin=(-2.5u*reed_scale,13u*reed_scale,-2.5u*reed_scale);size=(2u*reed_scale,4u*reed_scale,2u*reed_scale);surface=skin.cattail;}
+cube hc{origin=(-0.5u*reed_scale,13u*reed_scale,0.5u*reed_scale);size=(2u*reed_scale,4u*reed_scale,2u*reed_scale);surface=skin.cattail;}
 bone xcross{pivot=(0u,0u,0u);rotation=(0deg,45deg,0deg);
 plane ba{origin=(-8u*reed_scale,0u,0u);size=(16u*reed_scale,16u*reed_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.blade;}
 plane bb{origin=(0u,0u,-8u*reed_scale);size=(16u*reed_scale,16u*reed_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.blade;}
@@ -54,7 +54,7 @@ cube sb{origin=(3.5u*log_scale,6.5u*log_scale,-2.5u*log_scale);size=(3u,3u,3u);s
 cube st{origin=(4.8u*log_scale,9u*log_scale,-1.8u*log_scale);size=(3u,3u,3u);surface=skin.stub;}
 bone C{
 cube mw{origin=(-9.5u*log_scale,6.8u*log_scale,-2.8u*log_scale);size=(7u,2u,5u);surface=skin.moss;}
-cube me{origin=(-0.5u*log_scale,6.8u*log_scale,-2.2u*log_scale);size=(7u,2u,5u);surface=skin.moss;}
+cube me{origin=(-1.5u*log_scale,6.8u*log_scale,-2.2u*log_scale);size=(7u,2u,5u);surface=skin.moss;}
 cube fa{origin=(-6.5u*log_scale,3.5u*log_scale,-5.5u*log_scale);size=(4u,1u,2u);surface=skin.fungus;}
 cube fb{origin=(-3u*log_scale,2.2u*log_scale,-5.2u*log_scale);size=(4u,1u,2u);surface=skin.fungus;}
 cube fc{origin=(5.5u*log_scale,2.8u*log_scale,-5.2u*log_scale);size=(4u,1u,2u);surface=skin.fungus;}

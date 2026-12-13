@@ -139,7 +139,7 @@ const siblingOverlap = compileSource(
     childOrigin: '(-4.5u, 3u, -1.5u)',
     childSize: '(3u, 6u, 3u)',
     siblingExtra:
-      'cube chest_inner { origin = (-2u, 6u, -1.5u); size = (4u, 5u, 3u); surface = skin.inner; }',
+      'cube chest_inner { origin = (-2u, 6u, -1u); size = (4u, 5u, 3u); surface = skin.inner; }',
   }),
 );
 const siblingReport = analyzeAnatomy(
@@ -185,7 +185,7 @@ model main {
         bg = #000000;
         coat = (#485260, #707d91, #9aa8bf);
         trim = (#2c323b, #454d59, #667282);
-        eye = #f0d050;
+        eye = #dfd0b0;
       }
       stamp eyes { size = (8px, 2px); rect eye { x = 0px; y = 0px; width = 2px; height = 2px; mirror = x; fill = eye; } }
       chart base box { fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }
@@ -193,7 +193,7 @@ model main {
       ${opts.headExtra ? 'chart muzzle box { fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }' : ''}
       ${opts.accessoryExtra ? 'chart brim box { fill = coat; pattern border { paint = trim; width = 1px; edges = all; } }' : ''}
       chart eye flat {
-        mask { rect panel1 { mirror = x; x = 1px; y = 0.5px; width = 1px; height = 1px; } }
+        mask { rect panel1 { mirror = x; x = 1px; y = 0.5px; width = 2px; height = 2px; } }
         fill = coat;
         stamp eyes { at = (2px, 1px); protect = true; }
       }
@@ -244,12 +244,28 @@ model main {
   ${opts.accessoryExtra ? 'use BrimHat as hat { skin = s; } connect b.head_wear -> hat.mount;' : ''}
 }`;
 
-const occludedMuzzle = compileSource(
+const clearFace = compileSource(
   makeExprFaceModel({
     headExtra:
-      'cube muzzle { origin = (-2u, 11u, -8u); size = (4u, 2u, 4u); surface = skin.muzzle; }',
+      'cube muzzle { origin = (-2u, 9u, -8u); size = (4u, 2u, 4u); surface = skin.muzzle; }',
+    accessoryExtra:
+      'cube brim { origin = (-4.5u, -0.5u, -5.5u); size = (9u, 1u, 3u); surface = skin.brim; }',
   }),
 );
+
+// The compiler now rejects occluded expressions. Exercise direct audit on
+// independently repositioned solids from the successfully compiled clear rig.
+const obstruct = (id: string, dy: number) => {
+  const { model } = clearFace;
+  const { nodes } = model.scene;
+  const solid = nodes[id]!;
+  const moved = { ...solid, transform: { ...solid.transform, position: [0, dy, 0] as const } };
+  return {
+    ...clearFace,
+    model: { ...model, scene: { ...model.scene, nodes: { ...nodes, [id]: moved } } },
+  };
+};
+const occludedMuzzle = obstruct('b/root/head/muzzle', 2);
 const muzzleAudit = evaluateAssetQuality({
   model: occludedMuzzle.model,
   telemetry: occludedMuzzle.telemetry,
@@ -265,13 +281,7 @@ const occludedMuzzleRepeat = evaluateAssetQuality({
 });
 assert.equal(canonicalJsonString(muzzleAudit), canonicalJsonString(occludedMuzzleRepeat));
 
-const occludedBrim = compileSource(
-  makeExprFaceModel({
-    headExtra: '',
-    accessoryExtra:
-      'cube brim { origin = (-4u, -3.4u, -5.5u); size = (8u, 2u, 3u); surface = skin.brim; }',
-  }),
-);
+const occludedBrim = obstruct('hat/root/brim', -2);
 const brimAudit = evaluateAssetQuality({
   model: occludedBrim.model,
   telemetry: occludedBrim.telemetry,
@@ -281,14 +291,6 @@ assert.equal(brimGate.passed, false);
 assert.equal(brimGate.suggestedFix?.target, 'hat/root/brim');
 assert.ok(brimGate.suggestedFix?.delta && brimGate.suggestedFix.delta[1] > 0);
 
-const clearFace = compileSource(
-  makeExprFaceModel({
-    headExtra:
-      'cube muzzle { origin = (-2u, 9u, -8u); size = (4u, 2u, 4u); surface = skin.muzzle; }',
-    accessoryExtra:
-      'cube brim { origin = (-4u, -0.5u, -5.5u); size = (8u, 1u, 3u); surface = skin.brim; }',
-  }),
-);
 const clearScene = analyzeSceneGeometry(clearFace.model.scene, clearFace.model.textures);
 assert.equal(findOccludedExpressionDetails(clearScene).length, 0);
 const clearAudit = evaluateAssetQuality({

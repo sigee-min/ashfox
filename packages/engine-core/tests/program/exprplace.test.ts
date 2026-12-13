@@ -74,7 +74,7 @@ model main {
       background = bg; background_alpha = 0;
       palette { bg = #000000; ivory = (#9b9789, #d9d4c2, #f8f2e2); iris = (#1d6c78, #30a0b0, #6bd2e0); shut = (#3a3128, #55483a, #7d6d5c); fierce = (#aa2a10, #ff5522, #ff9966); }
       chart skull box { fill = ivory; }
-      chart eye_n flat { fill = iris; }
+      chart eye_n flat { fill = ivory; pattern border { paint = shut; width = 1px; edges = top; } }
       chart eye_b flat { fill = shut; }
       chart eye_s flat { fill = fierce; }
     }
@@ -112,7 +112,7 @@ function checkExpressionSchedules() {
   }`;
   const first = 'expression face { at 0s..0.5s = blink; }';
   const second = 'expression eyes { at 1s..2s = blink; }';
-  const geometry = slot('face', 11) + slot('eyes', 14);
+  const geometry = slot('face', 11.5) + slot('eyes', 13.5);
   const source = makeModelSource(geometry, 'north', `${first}\n    ${second}`);
   const duplicate = source.replace('expression eyes', 'expression face');
   const failed = compileOne(duplicate);
@@ -144,15 +144,25 @@ function checkExpressionSchedules() {
 
 function checkPairedSchedules() {
   const eye = (side: string, blink: boolean) => `bone ${side} {
+    cube socket { origin = (${side === 'left' ? 1 : -3}u, 12u, -3.5u); size = (2u, 2u, 1u); surface = skin.socket; }
     expression_slot eyes {
-      origin = (3u, 12u, -3.5u); size = (2u, 2u);
+      origin = (${side === 'left' ? 3 : -1}u, 12u, -3.5u); size = (2u, 2u);
       u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u);
       neutral = skin.eye_n; screech = skin.eye_s; ${blink ? 'blink = skin.eye_b;' : ''}
     }
   }`;
   const schedule = 'expression eyes { at 0.5s..1s = blink; }';
   const paired = (left: boolean, right: boolean) =>
-    makeModelSource(eye('left', left) + eye('right', right), 'north', schedule);
+    makeModelSource(eye('left', left) + eye('right', right), 'north', schedule)
+      .replace(
+        'chart skull box { coverage',
+        'chart socket box { coverage = opaque; } chart skull box { coverage',
+      )
+      .replace(
+        'chart skull box { fill',
+        'chart socket box { fill = ivory; } chart skull box { fill',
+      )
+      .replace('10u, -3.5u); size = (8u, 7u, 7u)', '10u, -2.5u); size = (8u, 7u, 6u)');
 
   for (const side of ['left', 'right']) {
     const source = paired(side !== 'left', side !== 'right');

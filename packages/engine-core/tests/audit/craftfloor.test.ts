@@ -32,6 +32,7 @@ const wsCfg = JSON.stringify({
 const compileAndAudit = (
   files: ReturnType<typeof highCraftGriffinSource>,
 ): {
+  readonly model: import('../../src').CompiledModel;
   readonly report: AuditReport;
   readonly craft: ReturnType<typeof evaluateCraftFloor>;
 } => {
@@ -55,7 +56,7 @@ const compileAndAudit = (
     hasOrphanEmptyBones: false,
   });
   void craft;
-  return { report, craft };
+  return { report, craft, model: prod.model };
 };
 
 const failedGateIds = (report: AuditReport): readonly string[] =>
@@ -245,14 +246,14 @@ const wingGeometry = (o: GriffinOptions): string => {
             cube wing_in_l { origin = (-11u, 15u, -3u); size = (7u, 3u, 5u); pivot = (-4u, 16u, -1u); rotation = (0deg, 0deg, ${wingZ}); surface = skin.wing; }
             ${o.extraWing ?? ''}
             bone left_wing_tip {
-              cube wing_out_l { origin = (-19u, 16u, -2u); size = (9u, 2u, 4u); pivot = (-11u, 17u, 0u); rotation = (0deg, 0deg, ${wingZ}); surface = skin.wing_tip; }
+              cube wing_out_l { origin = (-19u, 16u, -2u); size = (8u, 2u, 4u); pivot = (-11u, 17u, 0u); rotation = (0deg, 0deg, ${wingZ}); surface = skin.wing_tip; }
               ${wingPlumes}
             }
           }
           bone right_wing {
             cube wing_in_r { origin = (4u, 15u, -3u); size = (7u, 3u, 5u); pivot = (4u, 16u, -1u); rotation = (0deg, 0deg, ${wingZRight}); surface = skin.wing; }
             bone right_wing_tip {
-              cube wing_out_r { origin = (10u, 16u, -2u); size = (9u, 2u, 4u); pivot = (11u, 17u, 0u); rotation = (0deg, 0deg, ${wingZRight}); surface = skin.wing_tip; }
+              cube wing_out_r { origin = (11u, 16u, -2u); size = (8u, 2u, 4u); pivot = (11u, 17u, 0u); rotation = (0deg, 0deg, ${wingZRight}); surface = skin.wing_tip; }
               ${rightWingPlumes}
             }
           }`;
@@ -398,13 +399,34 @@ assert.equal(cylTail.passed, false);
 assert.equal(hasCraftFailure(cylTail, 'craft.primitiveAppropriateness'), true);
 
 // 5. Forehead googly eyes (> 68% skull height) & winged front cross-eyes fail craft.eyePlacement!
-const foreheadEyes = compileAndAudit(highCraftGriffinSource({ foreheadEyes: true })).report;
-assert.equal(foreheadEyes.passed, false);
-assert.equal(hasCraftFailure(foreheadEyes, 'craft.eyePlacement'), true);
-
-const crossEyes = compileAndAudit(highCraftGriffinSource({ frontCrossEyes: true })).report;
-assert.equal(crossEyes.passed, false);
-assert.equal(hasCraftFailure(crossEyes, 'craft.eyePlacement'), true);
+for (const options of [{ foreheadEyes: true }, { frontCrossEyes: true }]) {
+  const result = compileDirectoryWorkspace(wsCfg, highCraftGriffinSource(options));
+  assert.ok(
+    !result.ok && result.diagnostics.some((d) => d.code === 'asset.missing-visible-eyes'),
+    JSON.stringify(result.ok ? null : result.diagnostics),
+  );
+}
+const { model } = compileAndAudit(highCraftGriffinSource());
+for (const front of [false, true]) {
+  const nodes = Object.fromEntries(
+    Object.entries(model.scene.nodes).map(([id, n]) => {
+      if (n.kind !== 'plane' || !n.tags?.includes('expression-variant')) return [id, n];
+      const [x, y, z] = n.transform.position;
+      return [
+        id,
+        front
+          ? {
+              ...n,
+              basis: { uAxis: [-1, 0, 0], vAxis: [0, 1, 0], normal: [0, 0, -1] },
+              transform: { ...n.transform, position: [2, y, -10.05] },
+            }
+          : { ...n, transform: { ...n.transform, position: [x, y + 2, z] } },
+      ];
+    }),
+  );
+  const report = evaluateAssetQuality({ model: { ...model, scene: { ...model.scene, nodes } } });
+  assert.ok(hasCraftFailure(report, 'craft.eyePlacement'));
+}
 
 // 6. Flat horizontal T-pose stub wings fail craft.wingedProportions!
 const flatWings = compileAndAudit(

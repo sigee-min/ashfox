@@ -12,6 +12,15 @@ export type AssetQualityProfile = 'creature' | 'prop' | 'block';
  * not cross this boundary.
  */
 export interface CompiledModel {
+  readonly faceRig?: {
+    readonly heads: readonly string[];
+    readonly winged: boolean;
+    readonly eyes: readonly {
+      readonly textureId: string;
+      readonly bounds: readonly [number, number, number, number];
+      readonly pixels: readonly number[];
+    }[];
+  };
   readonly id: string;
   readonly name: string;
   readonly forward: ProjectForwardDirection;

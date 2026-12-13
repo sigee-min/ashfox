@@ -7,6 +7,8 @@ export type AuditProfileSource = 'authored' | 'override' | 'inferred';
 type AuditPillarId = 'form' | 'texture' | 'rig';
 
 export type AuditGateId =
+  | 'visible_texture_eyes'
+  | 'no_coplanar_overlap'
   | 'visible_geometry'
   | 'ground_contact'
   | 'no_disconnected_floating_parts'

@@ -105,10 +105,10 @@ for (const width of [4, 6]) {
     assert.deepEqual(
       eyePixels,
       [
-        [1, 1],
-        [width - 2, 1],
+        [0, 2],
+        [width - 1, 2],
       ],
-      'exactly two opaque eye pixels survive grain/tone: left inset stays fixed and right anchor follows width',
+      'two opaque iris pixels stay anchored to opposite edges after grain and tone',
     );
   }
 }

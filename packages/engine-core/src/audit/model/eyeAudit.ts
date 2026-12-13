@@ -36,16 +36,6 @@ interface EyeSampleAcc {
   maxLightness: number;
 }
 
-const EYE_IGNORE_RE = /mouth|jaw|lip|blush|visor|goggle/i;
-const EYE_EXEMPT_RE =
-  /(?:emissive|magical|magic|neon|glow|goblin|troll|orc|warlord|zombie|undead|wolf_rider|harpy|griffin|knight|visor)/i;
-
-const isEyeSlotExempt = (model: CompiledModel, node: PlaneNode, tex: TextureAsset): boolean => {
-  if (tex.renderMode === 'emissive') return true;
-  const labels = `${model.id} ${model.name} ${node.id} ${(node.tags ?? []).join(' ')}`;
-  return EYE_EXEMPT_RE.test(labels);
-};
-
 const findMaskedChart = (
   node: PlaneNode,
   textures: Readonly<Record<string, TextureAsset>>,
@@ -121,7 +111,7 @@ const ownedNorthFace = (
   return tex ? { tex, uv: face.uv } : null;
 };
 
-const resolveSkullBodyProfile = (
+export const resolveSkullBodyProfile = (
   expr: AuditObb,
   model: CompiledModel,
   scene: AuditSceneGeometry,
@@ -192,6 +182,16 @@ const accumulateEyeDetail = (
   const pixels = countMaskOverlapPixels(mask, ox0, ox1, oy0, oy1);
   if (pixels === 0) return;
   const ok = hexToOklch(d.color);
+  recordEyeColor(ok, bodyL, skullTones, acc, pixels);
+};
+
+export const recordEyeColor = (
+  ok: BodyTone,
+  bodyL: number,
+  skullTones: readonly BodyTone[],
+  acc: EyeSampleAcc,
+  pixels: number,
+) => {
   acc.total += pixels;
   const isNeutral = ok.l < 0.3 || (ok.l >= 0.85 && ok.c < 0.045) || matchesBodyTone(ok, skullTones);
   if (isNeutral) return;
@@ -201,6 +201,9 @@ const accumulateEyeDetail = (
     acc.glowing += pixels;
   }
 };
+
+export const naturalEyeColor = (maxChroma: number, glowingRatio: number) =>
+  maxChroma < 0.175 && glowingRatio < 0.28;
 
 const sampleEyeOklch = (
   tex: TextureAsset,
@@ -230,10 +233,10 @@ const evaluateNeonEyeSlot = (
   const node = model.scene.nodes[expr.nodeId];
   if (!node || node.kind !== 'plane') return null;
   const found = findMaskedChart(node, model.textures);
-  if (!found || isEyeSlotExempt(model, node, found.tex)) return null;
+  if (!found || found.tex.renderMode === 'emissive') return null;
   const profile = resolveSkullBodyProfile(expr, model, scene);
   const stats = sampleEyeOklch(found.tex, found.mask, found.uv, profile.bodyL, profile.skullTones);
-  if (!stats || (stats.maxChroma < 0.175 && stats.glowingRatio < 0.28)) return null;
+  if (!stats || naturalEyeColor(stats.maxChroma, stats.glowingRatio)) return null;
   return {
     nodeId: expr.nodeId,
     maxChroma: stats.maxChroma,
@@ -258,7 +261,7 @@ export const findNeonEyeSlots = (
   const seen = new Set<string>();
   const out: NeonEyeDetail[] = [];
   for (const expr of exprObbs) {
-    if (seen.has(expr.nodeId) || EYE_IGNORE_RE.test(expr.nodeId)) continue;
+    if (seen.has(expr.nodeId)) continue;
     seen.add(expr.nodeId);
     const hit = evaluateNeonEyeSlot(expr, model, scene);
     if (hit) out.push(hit);

@@ -5,8 +5,7 @@ module gliding_ray_finish {
     chart keel box { coverage = opaque; }
     chart mantle box { coverage = opaque; }
     chart ridge box { coverage = opaque; }
-    chart eye box { coverage = opaque; }
-    chart spark box { coverage = opaque; }
+    chart gaze flat { coverage = opaque; }
     chart lobe box { coverage = opaque; }
     chart gill box { coverage = opaque; }
     chart port_web box { coverage = opaque; }
@@ -36,11 +35,16 @@ module gliding_ray_finish {
         signal = ramp(#fdc273, vivid);
         shade = ramp(#283f76, stone);
       }
+      stamp glance {
+        size = (6px, 4px);
+        rect iris { x = 1px; y = 0px; width = 4px; height = 4px; fill = trim; }
+        rect pupil { x = 1px; y = 1px; width = 4px; height = 2px; fill = ink; }
+        rect glint { x = 3px; y = 1px; width = 1px; height = 1px; fill = light; }
+      }
       chart keel box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
       chart mantle box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
       chart ridge box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart eye box { fill = ink; grain = soft; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart spark box { fill = signal; grain = none; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart gaze flat { fill = ink; stamp glance { face_role = eye; at = (0px, 0px); protect = true; } }
       chart lobe box { fill = trim; grain = soft; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
       chart gill box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
       chart port_web box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }

@@ -137,9 +137,17 @@ const testLod2OcclusionUsesRetainedParts = (doc: ProjectDocument): void => {
       ],
     },
   } as SceneNode;
-  const covered = withNodes(doc, [plate]);
+  // Isolate this pair so a change in LOD0 occlusion cannot make room for
+  // unrelated parts in the showcase model's LOD2 triangle budget.
+  const nodes = Object.fromEntries(
+    Object.entries(doc.scene.nodes).filter(([id, node]) => node.kind === 'bone' || id === a.id),
+  );
+  const fixture = { ...doc, scene: { roots: doc.scene.roots.filter((id) => nodes[id]), nodes } };
+  const covered = withNodes(fixture, [plate]);
   assert.ok(compileOpaqueCubeFaceOcclusion(covered).get(a.id)?.size, 'plate must occlude in LOD0');
-  const bare = buildModelLod2Mesh(doc);
+  const bare = buildModelLod2Mesh(fixture);
+  assert.equal(bare.partCount, 1);
+  assert.ok(bare.indices.length > 0);
   const lod2 = buildModelLod2Mesh(covered);
   assert.equal(lod2.partCount, bare.partCount, 'thin plate must be pruned from LOD2');
   assert.deepEqual(lod2.indices, bare.indices, 'LOD2 face set changed by a pruned part');

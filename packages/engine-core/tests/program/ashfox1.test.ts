@@ -280,10 +280,11 @@ module surface {
       background_alpha = 255;
       render_mode = default;
       palette {
-        bg = #3a231c;
+        bg = #3a231c; ink = #151921; glint = #f8f3eb;
         coat = (#5c3324, #8c4f37, #bf7252);
       }
-      chart head box { origin = (0px, 0px); fill = coat; }
+      stamp glance { size = (4px,2px); rect iris { x = 0px; y = 0px; width = 1px; height = 2px; mirror = x; fill = ink; } dot shine { at = (0px,0px); mirror = x; fill = glint; } }
+      chart head box { origin = (0px, 0px); fill = coat; face north { stamp glance { at = (0px,1px); face_role = eye; } } }
       chart ear flat { origin = (0px, 16px); fill = coat; }
     }
   }

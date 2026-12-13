@@ -221,18 +221,21 @@ export const surfaceCharts = (decl: StdExport) => {
   return { charts, material };
 };
 
-/** Root joint (`parent = none`) of a rig contract. */
-export const rigRootJoint = (decl: StdExport): string => {
+export const rigJoint = (
+  decl: StdExport,
+  field: 'parent' | 'role',
+  value: string,
+): string | undefined => {
   const body = decl.body;
   for (let i = 0; i < body.length; i += 1) {
     if (body[i]!.value !== 'joint' || body[i + 2]?.value !== '{') continue;
     const close = matchClose(body, i + 2);
     const inner = body.slice(i + 3, close).map((t) => t.value);
-    const at = inner.indexOf('parent');
-    if (at >= 0 && inner[at + 2] === 'none') return body[i + 1]!.value;
+    const at = inner.indexOf(field);
+    if (at >= 0 && inner[at + 2] === value) return body[i + 1]!.value;
     i = close;
   }
-  throw new Error(`${decl.spec}#${decl.name}: rig contract has no root joint`);
+  return undefined;
 };
 
 /** Cue ids that std motion bodies author: `cue <time> (sound|vfx) "<id>"`. */

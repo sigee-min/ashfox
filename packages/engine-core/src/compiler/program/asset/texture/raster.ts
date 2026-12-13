@@ -43,6 +43,8 @@ export interface PaintGrid {
   readonly roleIds: Readonly<Pick<ReadonlyMap<string, number>, 'get'>>;
   readonly values: Uint16Array;
   readonly tones: Uint8Array;
+  readonly eyePixels: Set<number>;
+  eyeDeclared: boolean;
   readonly fixed: Uint8Array;
   readonly ao: Uint8Array;
 }
@@ -80,6 +82,8 @@ export const createPaintGridFactory = (
     roleIds: lookup,
     values: new Uint16Array(width * height),
     tones: new Uint8Array(width * height),
+    eyePixels: new Set<number>(),
+    eyeDeclared: false,
     fixed: new Uint8Array(width * height),
     ao: new Uint8Array(width * height),
   });
@@ -152,6 +156,7 @@ export const paint = (
 ): void => {
   if (!inBounds(grid, x, y) || role <= 0 || role >= grid.roles.length) return;
   const index = y * grid.width + x;
+  if (grid.eyePixels.size) grid.eyePixels.delete(index);
   grid.values[index] = role;
   grid.tones[index] = tone;
 };

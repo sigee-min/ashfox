@@ -1,3 +1,4 @@
+import { partitionBoxes } from './partition';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type { ParsedBlockState } from '../../../project/structure/state';
@@ -73,7 +74,7 @@ export const bedBoxes = (
       ? bx(2.5, 8.5, 2, 13.5, 11, 6.5, 'plaster_white')
       : bx(1, 9.8, 0, 15, 10.6, 3, 'plaster_white'),
   ];
-  return b.map((spec) => rotateBox(spec, facing));
+  return partitionBoxes(b).map((spec) => rotateBox(spec, facing));
 };
 
 export const tableBoxes = (trimTile: string): readonly LocalBoxSpec[] => [
@@ -195,7 +196,7 @@ export const doorBoxes = (
       bx(hx, 12, -0.4, hx + 1.5, 14, 3.4, isIron ? 'iron_flue' : 'gold_block'),
     );
   }
-  return raw.map((b) => {
+  return partitionBoxes(raw).map((b) => {
     const leaf = toLeafSlot(b);
     return rotateBox(desc.doorOpen ? openDoorLeaf(leaf, hingeLeft) : leaf, facing);
   });
@@ -298,5 +299,5 @@ export const glassPaneBoxes = (
     if (s) boxes.push(g(7, 9, 9, 16));
   }
   appendPaneMullions(boxes, n, s, e, w, trimTile);
-  return boxes;
+  return partitionBoxes(boxes);
 };

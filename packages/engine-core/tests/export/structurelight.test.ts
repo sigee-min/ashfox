@@ -12,6 +12,7 @@ import {
   compileStructureUnits,
   parseStructureSource,
 } from '../../src/index';
+import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { parseGlb, readAccessorBytes } from '../program/blockglb';
 import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 import { validator } from '../support/structurelod';
@@ -131,20 +132,20 @@ const assertBounceOcclusion = (): void => {
 
 const baselines: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   cliff_archive: {
-    COLOR_0: 'e3a68878a6f833f6ba2f3eaa2ac7dc64193b39dfe56b7243b6e44ce12963d647',
-    NORMAL: '7943112b8b05843f81bec9af603b46421d6ea862b9326b6062034b94eac54940',
-    POSITION: '2391f0ef3874ff67cfb9dc9eebd6c98549f487c20a6a3a3c79135a665918c289',
-    TANGENT: 'fe5de041cbed90069ba7a7e1711df0c162b47aee85b987b3d01e0bb056e71ca3',
-    TEXCOORD_0: '7a730fcb4f52f6de00da3b61eb71cfded540eb701869bb8bbe452fb1f992f09c',
-    indices: '3d7d04f918a64c8b5b7863006d7861c007f20175edaa800149064e84617b6790',
+    COLOR_0: '62b2b9846283f00b319b77f414dd213092be12fa643610417f0a26ab3fed004d',
+    NORMAL: '5cec8435e2b829f996c89bc547d923a058146a2485622a0f116c11b456e80e99',
+    POSITION: 'dc9ffeb1e4c63f4fb423c26371573fdf46f8f22be74acd01598800e90a0cde10',
+    TANGENT: '65f370c1cb7fd1cb55295e22f1f20b978c267d4eb3ffe1434cf51a60446a0fec',
+    TEXCOORD_0: '73451b160a9b5d5f144239ac94b87997aff0d50630846accebed9d6fec9419e9',
+    indices: '234a4048f9004ba58644ee78ab1d3566c63d623b5ffd377c751ae53ec9902728',
   },
   kiln_hall: {
-    COLOR_0: '87c433dc47419377866c1c7c5037391be8fcce14c20d77bb8c56fc16ce314395',
-    NORMAL: 'f2b16f761eee4ffd9d32bfa53b816e7a6c7b7e705b68b71394d4efa691ee63cc',
-    POSITION: 'c147150f445b205a6490cc4e1d38f6cdc5bedc2269d57d19617982ab19106551',
-    TANGENT: '33fb9b0ac9a8db156f367ae54d80191c03554abdf9c440dde52811010c196566',
-    TEXCOORD_0: '3932c54682145a1d9659197aff06eff376957c133128a6ed915ea82399a7a5e6',
-    indices: '830e2d40c61545e4107fae8a9b2bea863aad5cde99ed0ca74053dad91be7fd10',
+    COLOR_0: 'cecdddf27f1b695a6934365ef0e2a99d556897059c8cc50850f43c68f56fadd3',
+    NORMAL: '34a65b5c66760cdb2f91aca923ba700fa76485090ad464d98bcdeb4b384a4a60',
+    POSITION: 'b98b40edf1c3b4d544fbbfe828b0c8b0ceeabaf185d6062ebc2b6ed5c4de953b',
+    TANGENT: 'c0ae65c71a72599269f54ed822fd7954f93efcdb2864b86eecd108f8df2b3dd4',
+    TEXCOORD_0: '76867262909f00743adecf05a4096c55429e91e96e5637e55a22d2286d0340ac',
+    indices: '721a780803683793172b5e76d45531ea5e800f2735371e5056ccba265dbd176c',
   },
 };
 const streamDigests = (bytes: Uint8Array): Record<string, string> => {
@@ -204,6 +205,8 @@ const run = async (): Promise<void> => {
   assertRoomOcclusion();
   assertDoorOcclusion();
   assertBounceOcclusion();
+  // Pin the vertex and index ordering even when this is the first test in a worker.
+  await waitForMeshoptEncoder();
   const entries = Object.keys(baselines);
   const showcase = sliceShowcaseWorkspaceCached({ structures: entries });
   for (const name of entries) {

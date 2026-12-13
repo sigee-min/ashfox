@@ -54,7 +54,7 @@ const waitForUrl = (child: ReturnType<typeof spawn>): Promise<string> =>
     });
   });
 
-const testCheckJsonSuggestedFix = (temp: string): void => {
+const testOverhangDiagnostic = (temp: string): void => {
   const badExprPath = path.join(temp, 'overhang_expr.ashfox');
   fs.writeFileSync(
     badExprPath,
@@ -103,45 +103,12 @@ model overhang_demo {
 }`,
   );
   const res = runCli(['check', badExprPath, '--json']);
-  assert.equal(res.status, 0, res.stdout + res.stderr);
-  const parsed = JSON.parse(res.stdout) as {
-    ok: boolean;
-    result: {
-      audit: {
-        hardGates: readonly {
-          id: string;
-          passed: boolean;
-          suggestedFix?: {
-            target: string;
-            field: string;
-            delta?: readonly [number, number, number];
-            hint: string;
-          };
-        }[];
-        topDeductions: readonly {
-          metricId: string;
-          suggestedFix?: {
-            target: string;
-            field: string;
-            delta?: readonly [number, number, number];
-            hint: string;
-          };
-        }[];
-      };
-    };
-  };
-  assert.equal(parsed.ok, true);
-  const gate = parsed.result.audit.hardGates.find(
-    (g) => g.id === 'no_overhanging_expression_slots',
-  );
-  assert.equal(gate?.passed, false);
-  assert.equal(gate?.suggestedFix?.target, 'b/root/head/face/neutral');
-  assert.equal(gate?.suggestedFix?.field, 'origin');
-  assert.deepEqual(gate?.suggestedFix?.delta, [0, 0, 2.52]);
-  const ded = parsed.result.audit.topDeductions.find(
-    (d) => d.metricId === 'gate.no_overhanging_expression_slots',
-  );
-  assert.deepEqual(ded?.suggestedFix, gate?.suggestedFix);
+  assert.notEqual(res.status, 0, res.stdout + res.stderr);
+  const parsed = JSON.parse(res.stdout);
+  assert.equal(parsed.ok, false);
+  assert.equal(parsed.result, null);
+  assert.equal(parsed.diagnostics[0].code, 'asset.missing-visible-eyes');
+  assert.match(parsed.diagnostics[0].message, /expression_slot/);
 };
 
 const testDevHotReloadDistAndLatest = async (temp: string): Promise<void> => {
@@ -477,10 +444,10 @@ const main = async (): Promise<void> => {
   const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-hotreload-'));
   try {
     testPrimaryArtifactUrls();
-    testCheckJsonSuggestedFix(temp);
+    testOverhangDiagnostic(temp);
     await testDevHotReloadDistAndLatest(temp);
     process.stdout.write(
-      'hotreload: check --json suggestedFix, SSE asset_updated, latest.json, and /dist/ CORS passed\n',
+      'hotreload: check --json overhang rejection, SSE asset_updated, latest.json, and /dist/ CORS passed\n',
     );
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });

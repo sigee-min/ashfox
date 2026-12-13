@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { rigPortrait } from '../../support/eyes';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -85,7 +86,6 @@ const assertArmorParity = (
   assert.deepEqual(declared, canonical, `${rig} armor_* sockets drift from ARMOR_RIG_SLOTS.${rig}`);
   for (const [slotId] of canonical) assert.deepEqual(sockets.get(slotId)?.origin, [0, 0, 0]);
 };
-
 // 1. Closed SSOT contract table & schema verification.
 assert.equal(ARMOR_MIN_CLEARANCE_U, 0.25);
 assert.equal(Object.keys(BIPED_ARMOR_SLOTS).length, 14);
@@ -111,7 +111,6 @@ const SURFACE_DEF = `
     }
   }
 `;
-
 // 2. BipedRig armor_* sockets match BIPED_ARMOR_SLOTS exactly (both directions) + 4 existing sockets.
 const bipedHost = `ashfox 1
 model biped_host {
@@ -125,6 +124,7 @@ model biped_host {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = biped.BipedSkeleton;
+  ${rigPortrait(`biped.BipedRig`)}
   use Body as body { skeleton = biped.BipedRig; skin = plate_skin; }
 }
 `;
@@ -142,7 +142,6 @@ for (const existing of ['main_hand', 'off_hand', 'back_mount', 'head_mount']) {
   assert.ok(bipedSockets.has(existing), `BipedRig lost existing socket "${existing}"`);
 }
 assertArmorParity('BipedRig', bipedSockets, BIPED_ARMOR_SLOTS);
-
 // 3. QuadrupedRig armor_* sockets match QUADRUPED_ARMOR_SLOTS exactly + existing saddle socket.
 const quadHost = `ashfox 1
 model quad_host {
@@ -156,6 +155,7 @@ model quad_host {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = quad.QuadrupedSkeleton;
+  ${rigPortrait(`quad.QuadrupedRig`)}
   use Body as body { skeleton = quad.QuadrupedRig; skin = plate_skin; }
 }
 `;
@@ -171,7 +171,6 @@ const quadSockets = new Map(
 );
 assert.ok(quadSockets.has('saddle'), 'QuadrupedRig lost existing socket "saddle"');
 assertArmorParity('QuadrupedRig', quadSockets, QUADRUPED_ARMOR_SLOTS);
-
 // 4. Standalone ArmorPieceRig models compile validly for both BipedRig and QuadrupedRig.
 const standalonePiece = (rig: string, slot: string, clearance: string, extra = '') => `ashfox 1
 model piece {
@@ -209,7 +208,6 @@ assert.equal(
   true,
   JSON.stringify(validQuadPiece.ok ? [] : validQuadPiece.diagnostics),
 );
-
 // 5. Fail-closed diagnostics on ArmorPieceMeta: unsupported slot & clearance violation.
 for (const [rig, slot] of [
   ['BipedRig', 'armor_saddle'],
@@ -237,7 +235,6 @@ for (const clearance of ['0.24', '0', '-0.1']) {
     `Expected armor.clearance-violation for clearance_u=${clearance}, got ${diagCodes(badClearance).join(', ')}`,
   );
 }
-
 // 6. Compile-time connect: valid attachment, unsupported slot, and rig mismatch (K = 2 rigs).
 const armorModule = (rig: string, slot: string, clearance = '0.5') => `ashfox 1
 module plate_piece {
@@ -272,10 +269,11 @@ model equipped {
     requires rig skeleton: r.${rigName};
     requires surface skin: plate.PlateSurface;
     bind bone root to skeleton.root;
-    geometry { bone root { cube torso { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = skin.plate; } } }
+    geometry { bone root { cube torso { origin = (-1u, -2u, -1u); size = (2u, 2u, 2u); surface = skin.plate; } } }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = r.${skelName};
+  ${rigPortrait(`r.${rigName}`)}
   use Body as body { skeleton = r.${rigName}; skin = skin; }
   use plate.PlatePiece as armor { skin = skin; }
   connect skeleton.${connectSlot} -> armor.mount;
@@ -296,7 +294,6 @@ for (const [module, rig, slot, invalid] of [
   assert.equal(valid.ok, true, JSON.stringify(valid.ok ? [] : valid.diagnostics));
   assert.ok(diagCodes(equip(invalid, 'armor_chest')).includes('armor.unsupported-slot'));
 }
-
 // Rig mismatch in compile-time connect (QuadrupedRig piece on BipedRig host & vice versa).
 const mismatchQuadOnBiped = compileWithStd('equipped.ashfox', [
   { path: 'plate_piece.ashfox', source: armorModule('QuadrupedRig', 'armor_chest') },
@@ -311,7 +308,6 @@ const mismatchBipedOnQuad = compileWithStd('equipped.ashfox', [
 ]);
 assert.equal(mismatchBipedOnQuad.ok, false);
 assert.ok(diagCodes(mismatchBipedOnQuad).includes('armor.rig-mismatch'));
-
 // Same-rig, wrong-slot connection (armor_chest piece connected to skeleton.armor_head).
 const wrongSlotSameRigBiped = compileWithStd('equipped.ashfox', [
   { path: 'plate_piece.ashfox', source: armorModule('BipedRig', 'armor_chest') },
@@ -326,7 +322,6 @@ const wrongSlotSameRigQuad = compileWithStd('equipped.ashfox', [
 ]);
 assert.equal(wrongSlotSameRigQuad.ok, false);
 assert.ok(diagCodes(wrongSlotSameRigQuad).includes('armor.unsupported-slot'));
-
 // Same-file local component with instance-targeted ArmorPieceMeta enforces rig and slot parity.
 const localInstanceHost = (metaRig: string, metaSlot: string, connectSlot: string) => `ashfox 1
 model local_equipped {
@@ -337,7 +332,7 @@ model local_equipped {
     requires rig skeleton: biped.BipedRig;
     requires surface skin: PieceSurface;
     bind bone root to skeleton.root;
-    geometry { bone root { cube torso { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = skin.plate; } } }
+    geometry { bone root { cube torso { origin = (-1u, -2u, -1u); size = (2u, 2u, 2u); surface = skin.plate; } } }
   }
   component LocalPlate {
     requires socket mount: armor_slots.ArmorSlot;
@@ -347,6 +342,7 @@ model local_equipped {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = biped.BipedSkeleton;
+  ${rigPortrait(`biped.BipedRig`)}
   use Body as body { skeleton = biped.BipedRig; skin = plate_skin; }
   use LocalPlate as chest_inst { skin = plate_skin; }
   connect skeleton.${connectSlot} -> chest_inst.mount;
@@ -379,7 +375,6 @@ const localSlotMismatch = compileWithStd('local_equipped.ashfox', [
 ]);
 assert.equal(localSlotMismatch.ok, false);
 assert.ok(diagCodes(localSlotMismatch).includes('armor.unsupported-slot'));
-
 // Same-file local component with untargeted root ArmorPieceMeta enforces slot parity on connect.
 const localUntargetedWrongSlot = localInstanceHost('BipedRig', 'armor_chest', 'armor_head').replace(
   'target = chest_inst; ',
@@ -390,7 +385,6 @@ const localUntargetedRes = compileWithStd('local_equipped.ashfox', [
 ]);
 assert.equal(localUntargetedRes.ok, false);
 assert.ok(diagCodes(localUntargetedRes).includes('armor.unsupported-slot'));
-
 // Two nominal Guard contracts with disjoint sockets, in both module orders.
 const guardModule = (name: string, slot: string) => ({
   path: `${name}.ashfox`,
@@ -423,6 +417,7 @@ for (const guards of [[first, second], [second, first], [first]]) {
     })
     .join('\n');
   const host = equippedHost('biped', 'armor_chest')
+    .replace(rigPortrait('r.BipedRig'), '')
     .replace('std/model/rig/biped', './first.ashfox')
     .replaceAll('BipedRig', 'Guard')
     .replace('BipedSkeleton', 'GuardSkeleton');
@@ -467,7 +462,6 @@ for (const guards of [[first, second], [second, first], [first]]) {
       ),
     );
 }
-
 // 7. Standalone hooks unit validation enforces closed schema + armor rules.
 const hooksClosed = validateHooksUnit(
   parseHooksSource(

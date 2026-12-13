@@ -121,8 +121,8 @@ module siege {
         cylinder tip_4 { origin = (12u * span_scale, 24u * height_scale, 0u); radius = 2.4u; radius_top = 0.2u; height = 4u; sides = 8; axis = y; surface = skin.tip; }
         cube rail_low { origin = (-15u * span_scale, 6u * height_scale, -3.4u); size = (30u * span_scale, 2u, 2u); surface = skin.rail; }
         cube rail_high { origin = (-15u * span_scale, 16u * height_scale, -3.4u); size = (30u * span_scale, 2u, 2u); surface = skin.rail; }
-        cube lashing_low { origin = (-15u * span_scale, 6.5u * height_scale, -3.7u); size = (30u * span_scale, 1u, 3u); surface = skin.lashing; }
-        cube lashing_high { origin = (-15u * span_scale, 16.5u * height_scale, -3.7u); size = (30u * span_scale, 1u, 3u); surface = skin.lashing; }
+        cube lashing_low { origin = (-15u * span_scale, 6.5u * height_scale, -4.4u); size = (30u * span_scale, 1u, 1u); surface = skin.lashing; }
+        cube lashing_high { origin = (-15u * span_scale, 16.5u * height_scale, -4.4u); size = (30u * span_scale, 1u, 1u); surface = skin.lashing; }
       }
     }
   }

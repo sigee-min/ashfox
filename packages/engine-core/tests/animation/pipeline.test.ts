@@ -1,3 +1,4 @@
+import { eyePalette, eyeStamp, eyeFace } from '../support/eyes';
 import assert from 'node:assert/strict';
 import {
   compileProjectBundleResolved,
@@ -107,7 +108,7 @@ model creature {
   }
 
   surface contract Skin {
-    chart body box { coverage = opaque; }
+    chart skull box { coverage = opaque; } chart body box { coverage = opaque; }
     chart limb box { coverage = opaque; }
     material = opaque;
   }
@@ -119,8 +120,8 @@ model creature {
       density = 1;
       background = fur;
       background_alpha = 255;
-      palette { fur = (#6e4219, #8b5a2b, #ab7644); }
-      chart body box { fill = fur; grain = none; }
+      palette { ${eyePalette} fur = (#6e4219, #8b5a2b, #ab7644); }
+      ${eyeStamp} chart skull box { fill = fur; ${eyeFace(0, 1)} } chart body box { fill = fur; grain = none; }
       chart limb box { fill = fur; grain = none; }
     }
   }
@@ -141,11 +142,11 @@ model creature {
         bone pelvis {
           cube hip { origin = (-2u, 6u, -2u); size = (4u, 4u, 4u); surface = skin_port.body; }
           bone torso { cube chest { origin = (-2u, 10u, -2u); size = (4u, 4u, 4u); surface = skin_port.body; } }
-          bone head { cube skull { origin = (-2u, 14u, -2u); size = (4u, 4u, 4u); surface = skin_port.body; } }
+          bone head { cube skull { origin = (-2u, 14u, -2u); size = (4u, 4u, 4u); surface = skin_port.skull; } }
           bone thigh_l { cube ul { origin = (-3u, 4u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
-          bone shin_l { cube ll { origin = (-3u, 0u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } bone foot_l { cube fl { origin = (-3u, 0u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } } }
+          bone shin_l { cube ll { origin = (-3u, 0u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } bone foot_l { cube fl { origin = (-3u, 0u, -3u); size = (2u, 4u, 2u); surface = skin_port.limb; } } }
           bone thigh_r { cube ur { origin = (1u, 4u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
-          bone shin_r { cube lr { origin = (1u, 0u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } bone foot_r { cube fr { origin = (1u, 0u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } } }
+          bone shin_r { cube lr { origin = (1u, 0u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } bone foot_r { cube fr { origin = (1u, 0u, -3u); size = (2u, 4u, 2u); surface = skin_port.limb; } } }
           bone tail_1 { cube t1 { origin = (-1u, 7u, 2u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
           bone tail_2 { cube t2 { origin = (-1u, 7u, 6u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
         }
@@ -270,7 +271,7 @@ model spinner {
         bone turbine { cube fan { origin = (-1u, 4u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
         bone wheel { cube rim { origin = (-1u, 2u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
         bone spine {
-          cube back { origin = (-1u, 3u, -1u); size = (2u, 2u, 2u); surface = s.body; }
+          cube back { origin = (1u, 3u, -1u); size = (2u, 2u, 2u); surface = s.body; }
           bone arm_tip { cube hand { origin = (1u, 5u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
         }
         bone decor_a { cube da { origin = (-3u, 0u, -1u); size = (2u, 2u, 2u); surface = s.body; } }

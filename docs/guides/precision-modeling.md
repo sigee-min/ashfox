@@ -88,7 +88,7 @@ model study {
         cream = (#7d4b28, #d29a62, #ffe1a8);
         eye = #090707;
       }
-      stamp eye { size = (1px, 1px); dot eye { at = (0px, 0px); fill = eye; } }
+      stamp eye { size = (1px, 2px); dot iris { at = (0px, 1px); fill = eye; } dot glint { at = (0px, 0px); fill = cream; } }
       chart snout box {
         origin = (0px, 16px); fill = muzzle; grain = clustered;
         pattern ao { strength = 0.4; radius = 0.7u; }
@@ -98,8 +98,8 @@ model study {
         pattern border { paint = cream; width = 1px; edges = bottom; }
         pattern ao { strength = 0.35; radius = 0.6u; }
         face north {
-          stamp eye { anchor = top_left; offset = (1px, 1px); protect = true; }
-          stamp eye { anchor = top_right; offset = (-1px, 1px); protect = true; }
+          stamp eye { face_role = eye; anchor = top_left; offset = (0px, 1px); protect = true; }
+          stamp eye { face_role = eye; anchor = top_right; offset = (0px, 1px); protect = true; }
         }
       }
       chart plume box {
@@ -128,7 +128,7 @@ model study {
           rotation = (0deg, 22.5deg, 0deg);
           surface = skin.plume;
         }
-        cube snout { origin = (-1u, 0u, -3u); size = (2u, 2u, 2u); surface = skin.snout; }
+        cube snout { origin = (-1u, 0u, -4u); size = (2u, 2u, 2u); surface = skin.snout; }
       }
     }
   }

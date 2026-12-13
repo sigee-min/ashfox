@@ -1,3 +1,4 @@
+import { eyePalette, eyeStamp, eyeFace } from '../support/eyes';
 import assert from 'node:assert/strict';
 
 import { evaluateAssetQuality, type AssetQualityProfile, type AuditReport } from '../../src';
@@ -59,8 +60,8 @@ model main {
     material = opaque;
     texture atlas {
       background = bg; background_alpha = 255;
-      palette { bg = #101010; body = (#686868, #7f7f7f, #969696); }
-      chart body box { fill = body; }
+      palette { ${eyePalette} bg = #101010; body = (#686868, #7f7f7f, #969696); }
+      ${eyeStamp} chart body box { fill = body; ${eyeFace(2, 3)} }
     }
   }
   component Body {
@@ -95,9 +96,9 @@ model main {
     material = opaque;
     texture atlas {
       background = bg; background_alpha = 255;
-      palette { bg = #101010; coat = (#502818, #8a4828, #c46d40); }
+      palette { ${eyePalette} bg = #101010; coat = (#502818, #8a4828, #c46d40); }
       chart torso box { fill = coat; }
-      chart head box { fill = coat; }
+      ${eyeStamp} chart head box { fill = coat; ${eyeFace(1, 1)} }
       chart ear box { fill = coat; }
       chart leg box { fill = coat; }
       grain clustered { seed = 11; }
@@ -154,7 +155,7 @@ const creatureSource = (level: 2 | 3 | 4): string => {
   const boxChartRule = (id: string): string => {
     if (!highCraft) {
       return id === 'head'
-        ? `chart ${id} box { fill = coat; face north { pattern stripe { paint = belly; axis = v; period = 4px; width = 1px; phase = 0; } } }`
+        ? `chart ${id} box { fill = coat; face north { pattern stripe { paint = belly; axis = v; period = 4px; width = 1px; phase = 0; } stamp gaze { face_role = eye; at = (2px,2px); } } }`
         : `chart ${id} box { fill = coat; }`;
     }
     if (id === 'head') {
@@ -163,7 +164,7 @@ const creatureSource = (level: 2 | 3 | 4): string => {
         pattern gradient { to = belly; axis = y; space = local; soft = 0.18; }
         pattern border { paint = dark; width = 1px; edges = bottom; }
         ${lv4 ? 'pattern ao { strength = 0.35; radius = 0.6u; }' : ''}
-        face north { stamp eye_dot { at = (2px, 4px); protect = true; } stamp eye_dot { at = (10px, 4px); protect = true; } }
+        face north { stamp eye_dot { face_role = eye; at = (2px, 4px); protect = true; } stamp eye_dot { face_role = eye; at = (10px, 4px); protect = true; } }
       }`;
     }
     if (id === 'chest' || id === 'muzzle' || id === 'paw_f' || id === 'paw_b') {
@@ -246,9 +247,9 @@ model main {
         coat = (#5a2e18, #94512b, #cf7a44);
         belly = (#8b6b45, #caa676, #f5dbb2);
         dark = (#32221b, #4a3126, #694536);
-        eye = #242630;
+        eye = #242630; ${eyePalette}
       }
-      ${highCraft ? 'stamp eye_dot { size = (3px, 3px); rect eye { x = 0px; y = 0px; width = 3px; height = 3px; fill = eye; } }' : ''}
+      ${highCraft ? 'stamp eye_dot { size = (3px, 3px); rect eye { x = 0px; y = 0px; width = 3px; height = 3px; fill = eye; } dot shine { at = (1px,1px); fill = sparkle; } }' : eyeStamp}
       ${allBoxIds.map(boxChartRule).join('\n      ')}
       ${lv4 ? 'chart fin flat { fill = coat; mask { rect panel1 { x = 0px; y = 1px; width = 2px; height = 1.5px; } rect panel2 { x = 0px; y = 2.5px; width = 1px; height = 1px; } rect panel3 { x = 1px; y = 0px; width = 1px; height = 1px; } rect panel4 { x = 0.5px; y = 0.5px; width = 0.5px; height = 0.5px; } rect panel5 { x = 1px; y = 2.5px; width = 0.5px; height = 0.5px; } } grain = soft; pattern gradient { to = belly; axis = y; space = model; soft = 0.2; } }' : ''}
       grain clustered { seed = 42; }
@@ -265,28 +266,28 @@ model main {
     ${lv4 ? 'bind bone leg_fr to skeleton.leg_fr; bind bone tail to skeleton.tail; bind bone leg_bl to skeleton.leg_bl; bind bone leg_br to skeleton.leg_br;' : highCraft ? 'bind bone leg_fr to skeleton.leg_fr; bind bone tail to skeleton.tail;' : ''}
     geometry {
       bone body {
-        cube torso_core { origin = (-4u, 5u, -5u); size = (8u, 7u, 11u); surface = skin.torso; }
+        cube torso_core { origin = (-4u, 5u, -4u); size = (8u, 7u, 10u); surface = skin.torso; }
         cube chest { origin = ${lv4 ? '(-3.5u, 4u, -8.5u); size = (7u, 6u, 4u)' : '(-3.5u, 4u, -6.5u); size = (7u, 6u, 5u)'}; ${lv4 ? 'pivot = (0u, 7u, -6.5u); rotation = (12deg, 0deg, 0deg);' : ''} surface = skin.chest; }
-        cube ruff { origin = ${lv4 ? '(-4.5u, 11.5u, -5.5u)' : '(-4.5u, 9u, -5.5u)'}; size = (9u, 3u, 4u); ${lv4 ? 'pivot = (0u, 12.5u, -4u); rotation = (-10deg, 0deg, 0deg);' : ''} surface = skin.ruff; }
-        ${lv4 ? 'cube ridge_l { origin = (-2u, 11.5u, -2u); size = (2u, 2u, 6u); pivot = (-1u, 11.5u, 1u); rotation = (0deg, 0deg, -18deg); mirror_x = ridge_r; surface = skin.ridge; }' : ''}
+        cube ruff { origin = ${lv4 ? '(-4.5u, 11.5u, -5.5u)' : '(-4.5u, 10u, -5.5u)'}; size = (9u, 3u, 4u); ${lv4 ? 'pivot = (0u, 12.5u, -4u); rotation = (-10deg, 0deg, 0deg);' : ''} surface = skin.ruff; }
+        ${lv4 ? 'cube ridge_l { origin = (-3u, 11.5u, -2u); size = (2u, 2u, 6u); pivot = (-2u, 11.5u, 1u); rotation = (0deg, 0deg, -18deg); mirror_x = ridge_r; surface = skin.ridge; }' : ''}
         ${lv4 ? 'plane crest_l { origin = (-4u, 11u, -2u); size = (2u, 4u); u_axis = (0u, 0u, 1u); v_axis = (0u, 1u, 0u); mirror_x = crest_r; surface = skin.fin; }' : ''}
         bone head {
           cube skull { origin = (-4u, 9u, -12u); size = (8u, 7u, 7u); ${highCraft ? 'pivot = (0u, 12u, -9u); rotation = (5deg, 0deg, 0deg);' : ''} surface = skin.head; }
           cube muzzle { origin = (-2.5u, 9.5u, -15u); size = (5u, 3u, 4u); surface = skin.muzzle; }
-          cube nose { origin = (-1u, 11.5u, ${lv4 ? '-16u); size = (2u, 2u, 2u)' : '-15.5u); size = (2u, 1u, 1u)'}; surface = skin.nose; }
-          cube ear_l { origin = (-4u, 15u, -10u); size = (2u, 4u, 2u); ${highCraft ? 'pivot = (-3u, 15u, -9u); rotation = (0deg, 0deg, -16deg); mirror_x = ear_r;' : ''} surface = skin.ear; }
-          ${!highCraft ? 'cube ear_r { origin = (2u, 15u, -10u); size = (2u, 4u, 2u); surface = skin.ear; }' : ''}
+          cube nose { origin = (-1u, 11.5u, ${lv4 ? '-16u); size = (2u, 2u, 2u)' : '-16u); size = (2u, 1u, 1u)'}; surface = skin.nose; }
+          cube ear_l { origin = (-4u, 16u, -10u); size = (2u, 4u, 2u); ${highCraft ? 'pivot = (-3u, 15u, -9u); rotation = (0deg, 0deg, -16deg); mirror_x = ear_r;' : ''} surface = skin.ear; }
+          ${!highCraft ? 'cube ear_r { origin = (2u, 16u, -10u); size = (2u, 4u, 2u); surface = skin.ear; }' : ''}
           bone jaw {
             cube lower_jaw { origin = (-2u, 8u, -14.5u); size = (4u, 2u, 4u); ${lv4 ? 'pivot = (0u, 9.5u, -11u); rotation = (8deg, 0deg, 0deg);' : ''} surface = skin.jaw; }
           }
         }
         bone leg_fl {
-          cube upper_fl { origin = ${lv4 ? '(-4u, 2.5u, -5u); size = (3u, 3u, 3u)' : '(-4u, 3u, -5u); size = (3u, 5u, 3u)'}; ${highCraft ? 'mirror_x = upper_fr;' : ''} surface = skin.u_leg_f; }
+          cube upper_fl { origin = ${lv4 ? '(-4.5u, 3u, -5.5u); size = (3u, 3u, 3u)' : '(-4.5u, 3u, -5.5u); size = (3u, 5u, 3u)'}; ${highCraft ? 'mirror_x = upper_fr;' : ''} surface = skin.u_leg_f; }
           cube paw_fl { origin = (-4u, 0u, -6u); size = (3u, 3u, 4u); surface = skin.paw_f; }
-          ${!highCraft ? 'cube upper_fr { origin = (1u, 3u, -5u); size = (3u, 5u, 3u); surface = skin.u_leg_f; } cube paw_fr { origin = (1u, 0u, -6u); size = (3u, 3u, 4u); surface = skin.paw_f; }' : ''}
+          ${!highCraft ? 'cube upper_fr { origin = (1.5u, 3u, -5.5u); size = (3u, 5u, 3u); surface = skin.u_leg_f; } cube paw_fr { origin = (1u, 0u, -6u); size = (3u, 3u, 4u); surface = skin.paw_f; }' : ''}
         }
         ${highCraft ? 'bone leg_fr { cube paw_fr { origin = (1u, 0u, -6u); size = (3u, 3u, 4u); surface = skin.paw_f; } }' : ''}
-        ${lv4 ? 'bone leg_bl { cube upper_bl { origin = (-4u, 2.5u, 3u); size = (3u, 3u, 3u); mirror_x = upper_br; surface = skin.u_leg_b; } cube paw_bl { origin = (-4u, 0u, 2u); size = (3u, 3u, 4u); surface = skin.paw_b; } }' : highCraft ? 'cube upper_bl { origin = (-4u, 3u, 3u); size = (3u, 5u, 3u); mirror_x = upper_br; surface = skin.u_leg_b; } cube paw_bl { origin = (-4u, 0u, 2u); size = (3u, 3u, 4u); surface = skin.paw_b; } cube paw_br { origin = (1u, 0u, 2u); size = (3u, 3u, 4u); surface = skin.paw_b; }' : ''}
+        ${lv4 ? 'bone leg_bl { cube upper_bl { origin = (-4.5u, 3u, 2.5u); size = (3u, 3u, 3u); mirror_x = upper_br; surface = skin.u_leg_b; } cube paw_bl { origin = (-4u, 0u, 2u); size = (3u, 3u, 4u); surface = skin.paw_b; } }' : highCraft ? 'cube upper_bl { origin = (-4.5u, 3u, 2.5u); size = (3u, 5u, 3u); mirror_x = upper_br; surface = skin.u_leg_b; } cube paw_bl { origin = (-4u, 0u, 2u); size = (3u, 3u, 4u); surface = skin.paw_b; } cube paw_br { origin = (1u, 0u, 2u); size = (3u, 3u, 4u); surface = skin.paw_b; }' : ''}
         ${lv4 ? 'bone leg_br { cube paw_br { origin = (1u, 0u, 2u); size = (3u, 3u, 4u); surface = skin.paw_b; } }' : ''}
         ${highCraft ? `bone tail { cube tail_a { origin = (-2u, 6u, 5u); size = (4u, 4u, 6u); pivot = (0u, 8u, 5u); rotation = (18deg, 0deg, 0deg); surface = skin.tail_a; } cube tail_b { origin = (-1.5u, 7u, 10u); size = (3u, 3u, 5u); ${lv4 ? 'pivot = (0u, 8.5u, 10u); rotation = (24deg, 0deg, 0deg);' : ''} surface = skin.tail_b; } }` : ''}
       }

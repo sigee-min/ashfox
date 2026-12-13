@@ -1,3 +1,4 @@
+import { eyePalette, wideEyeStamp, eyeFace } from '../support/eyes';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -69,7 +70,7 @@ const compileSkeletonModel = (skeletonName: string): CompiledModel => {
   });
   const modSrc = `ashfox 1
 module kit_skin {
-  export surface contract Skin { material = double; chart body box { coverage = opaque; } }
+  export surface contract Skin { material = double; chart skull box { coverage = opaque; } chart body box { coverage = opaque; } }
 }
 `;
   const source = `ashfox 1
@@ -80,9 +81,9 @@ model hero {
   surface s : ks.Skin {
     material = double;
     texture atlas {
-      density = 2; atlas = (32px, 32px); background = void; background_alpha = 0;
-      palette { void = #000000; skin = (#6c7682, #8c96a4, #b0bac8); }
-      chart body box { fill = skin; roughness = 0.7; grain = none; }
+      density = 2; atlas = (64px, 64px); background = void; background_alpha = 0;
+      palette { ${eyePalette} void = #000000; skin = (#6c7682, #8c96a4, #b0bac8); }
+      ${wideEyeStamp} chart skull box { fill = skin; ${eyeFace(0, 2)} } chart body box { fill = skin; roughness = 0.7; grain = none; }
       tone painterly;
     }
   }
@@ -98,7 +99,7 @@ model hero {
     bind bone RL to skeleton.right_leg; bind bone RS to skeleton.right_shin; bind bone RT to skeleton.right_foot;
     geometry {
       bone R { bone P { cube torso { origin = (-2u, 10u, -2u); size = (4u, 8u, 4u); surface = skin.body; }
-        bone S { bone C { bone N { bone H {} } bone LA { bone LF { bone LH {} } } bone RA { bone RF { bone RH { bone W {} } } } } }
+        bone S { bone C { bone N { bone H { cube skull { origin = (-2u,18u,-2u); size = (4u,4u,4u); surface = skin.skull; } } } bone LA { bone LF { bone LH {} } } bone RA { bone RF { bone RH { bone W {} } } } } }
         bone LL { bone LS { bone LT {} } } bone RL { bone RS { bone RT {} } }
       } }
     }

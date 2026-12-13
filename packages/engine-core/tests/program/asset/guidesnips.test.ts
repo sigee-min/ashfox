@@ -51,12 +51,14 @@ model snippet {
     bind tail_1 { parent_origin = (0u, 0u, 2u); }
     bind tail_2 { parent_origin = (0u, 0u, 2u); }
   }
-  surface contract Skin { chart body box { coverage = opaque; } material = opaque; }
+  surface contract Skin { chart skull box { coverage = opaque; } chart body box { coverage = opaque; } material = opaque; }
   surface skin : Skin {
     material = opaque;
     texture atlas {
       atlas = (32px, 32px); density = 1; background = fur; background_alpha = 255;
-      palette { fur = (#6e4219, #8b5a2b, #ab7644); }
+      palette { ink = #151921; glint = #f8f3eb; fur = (#6e4219, #8b5a2b, #ab7644); }
+      stamp glance { size = (4px,2px); rect iris { x = 0px; y = 0px; width = 1px; height = 2px; mirror = x; fill = ink; } dot shine { at = (0px,0px); mirror = x; fill = glint; } }
+      chart skull box { fill = fur; face east { stamp glance { at = (0px,1px); face_role = eye; } } }
       chart body box { fill = fur; grain = none; }
     }
   }
@@ -70,7 +72,7 @@ model snippet {
     geometry {
       bone root {
         cube hub { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = s.body; }
-        bone torso { bone head {} bone wing_left {} bone wing_right {} bone tail_1 { bone tail_2 {} } }
+        bone torso { bone head { cube skull { origin = (-2u,10u,-2u); size = (4u,4u,4u); surface = s.skull; } } bone wing_left {} bone wing_right {} bone tail_1 { bone tail_2 {} } }
         bone thigh_l { bone shin_l { bone foot_l {} } }
       }
     }

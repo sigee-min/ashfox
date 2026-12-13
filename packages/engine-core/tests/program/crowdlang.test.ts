@@ -1,3 +1,4 @@
+import { eyePalette, eyeStamp, eyeFace } from '../support/eyes';
 import assert from 'node:assert/strict';
 import {
   bakeModelCrowdBat,
@@ -32,8 +33,8 @@ model main {
     material = opaque;
     texture tex {
       background = bg; background_alpha = 255;
-      palette { bg = #222222; tone = (#445566, #667788, #8899aa); }
-      chart body box { fill = tone; }
+      palette { ${eyePalette} bg = #222222; tone = (#445566, #667788, #8899aa); }
+      ${eyeStamp} chart body box { fill = tone; ${eyeFace(0, 3)} }
       chart limb box { fill = tone; }
     }
   }

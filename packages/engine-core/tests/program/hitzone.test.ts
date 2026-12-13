@@ -1,3 +1,4 @@
+import { eyePalette, eyeStamp, eyeFace } from '../support/eyes';
 import assert from 'node:assert/strict';
 import {
   computeModelColliders,
@@ -174,9 +175,9 @@ model main {
     material = opaque;
     texture tex {
       background = bg; background_alpha = 255;
-      palette { bg = #333333; stone = (#666666, #888888, #aaaaaa); }
+      palette { ${eyePalette} bg = #333333; stone = (#666666, #888888, #aaaaaa); }
       chart chest box { fill = stone; }
-      chart head box { fill = stone; }
+      ${eyeStamp} chart head box { fill = stone; ${eyeFace(2, 3)} }
       chart core box { fill = stone; }
     }
   }
@@ -195,7 +196,7 @@ model main {
             cube skull { origin = (-4u, 24u, -4u); size = (8u, 8u, 8u); surface = skin.head; }
           }
           bone core {
-            cube crystal { origin = (-2u, 16u, -5u); size = (4u, 4u, 4u); surface = skin.core; }
+            cube crystal { origin = (-2u, 17u, -5u); size = (4u, 4u, 4u); surface = skin.core; }
           }
         }
       }

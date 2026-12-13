@@ -61,7 +61,14 @@ async function main() {
   assert.equal(typeof report.score, 'number');
   assert.equal(report.telemetryAvailable, true);
   assert.equal(report.pillars.length, 3);
-  assert.equal(report.hardGates.length, 17);
+  assert.equal(report.hardGates.length, 19);
+  for (const id of ['no_coplanar_overlap', 'visible_texture_eyes']) {
+    assert.ok(
+      report.hardGates.some(
+        (gate: { id: string; passed: boolean }) => gate.id === id && gate.passed,
+      ),
+    );
+  }
 
   const retiredCheckProfile = run(['check', heronEntry, '--profile', 'prop']);
   assert.equal(retiredCheckProfile.status, 2);

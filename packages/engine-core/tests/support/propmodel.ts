@@ -53,14 +53,14 @@ module marker {
   export surface contract Tip { chart cap box { coverage = opaque; }
     material = opaque;
   }
-  export component Marker(param w: unit, param span: unit, param d: unit, param h: unit, param cap_h: unit, param rail: unit, param inset: unit, param top: unit) {
+  export component Marker(param tilt: degree, param w: unit, param span: unit, param d: unit, param h: unit, param cap_h: unit, param rail: unit, param inset: unit, param top: unit) {
     requires rig skeleton: R;
     requires surface skin: Skin; requires surface tip: Tip;
     bind bone root to skeleton.root;
     geometry { bone root {
       cube foot { origin = vec3(0u - w / 2, 0u, inset - d / 2); size = vec3(w,h / 2,d); surface = skin.body; }
       cube post { origin = vec3(0u - w / 4,h / 2,inset - d / 4); size = vec3(w / 2,h / 2,d / 2); surface = skin.post; }
-      cube brace { origin = vec3(0u - w / 4 - rail,h / 2,inset - d / 4); size = vec3(rail,h / 2,d / 2); surface = skin.brace; mirror_x = right; pivot = vec3(0u - w / 4,h / 2,inset); rotation = (0deg,0deg,-6deg); }
+      cube brace { origin = vec3(0u - w / 4 - rail,h / 2,inset - d / 4); size = vec3(rail,h / 2,d / 2); surface = skin.brace; mirror_x = right; pivot = vec3(0u - w / 4,h / 2,inset); rotation = (0deg,0deg,tilt); }
       cube cap { origin = vec3(0u - span / 2,top - cap_h,inset - d / 2); size = vec3(span,cap_h,d); surface = tip.cap; }
     } }
   }
@@ -101,7 +101,15 @@ export const propSource = (id: string, motions?: readonly string[]): string => {
   // The wire sags in the middle. Only its thin upper strand reaches each insulator.
   const wire = id === 'utility_wire';
   const span = 2 * Math.floor(units(x));
-  const split = id === 'modern_streetlight' ? 78 : Math.floor(h * 0.375) * 2;
+  const split = wire
+    ? Math.ceil(h - 2)
+    : id === 'modern_streetlight'
+      ? 78
+      : Math.floor(h * 0.375) * 2;
+  const rail = Math.max(1, Math.floor(units(x) / 3));
+  // Keep the outward lean within the catalog footprint even for tall, narrow posts.
+  const room = units(x) - span / 4 - rail;
+  const tilt = Math.min(6, Math.floor((Math.atan2(room, split / 2) * 1800) / Math.PI) / 10);
   const cap = wire ? 2 : id === 'modern_streetlight' ? 5 : Math.ceil(h - split);
   return `ashfox 1
 model ${id} {
@@ -127,7 +135,7 @@ model ${id} {
       : ''
   }
   skeleton = fixture.S;
-  use fixture.Marker(rail = ${Math.max(1, Math.floor(units(x) / 3))}u, inset = ${id === 'wall_lantern' ? 0.5 : 0}u, w = ${wire ? span - 10 : span}u, span = ${span}u, d = ${2 * Math.floor(units(z)) - (id === 'wall_lantern' ? 2 : 0)}u, h = ${split}u, cap_h = ${cap}u, top = ${h}u) as marker {
+  use fixture.Marker(tilt = ${tilt}deg, rail = ${rail}u, inset = ${id === 'wall_lantern' ? 0.5 : 0}u, w = ${wire ? span - 10 : span}u, span = ${span}u, d = ${2 * Math.floor(units(z)) - (id === 'wall_lantern' ? 2 : 0)}u, h = ${split}u, cap_h = ${cap}u, top = ${h}u) as marker {
     skeleton = fixture.R; skin = ink.paint; tip = ink.${lit ? 'glow' : 'plain'};
   }
 }`;

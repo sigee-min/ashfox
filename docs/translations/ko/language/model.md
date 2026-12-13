@@ -32,16 +32,16 @@ import는 따옴표 상대 경로(`"./animation.ashfox"`) 또는 내장 표준 �
 
 대입은 `name = expression;`입니다. 일반 리터럴 단위는 다음과 같습니다.
 
-| 리터럴 | 의미 |
-| --- | --- |
-| `4u` | 위치·크기 모델 단위 |
-| `16px`, `16tx` | 텍스처 픽셀 |
-| `12deg` | 도 단위 회전 |
-| `1.5s` | 초 단위 동작 시간 |
-| `0.5`, `50%` | 크기 또는 강도 비율 |
-| `16` | density·fps 같은 정수 |
-| `true`, `false` | 불리언 |
-| `#d16b3a` | 색 |
+| 리터럴          | 의미                  |
+| --------------- | --------------------- |
+| `4u`            | 위치·크기 모델 단위   |
+| `16px`, `16tx`  | 텍스처 픽셀           |
+| `12deg`         | 도 단위 회전          |
+| `1.5s`          | 초 단위 동작 시간     |
+| `0.5`, `50%`    | 크기 또는 강도 비율   |
+| `16`            | density·fps 같은 정수 |
+| `true`, `false` | 불리언                |
+| `#d16b3a`       | 색                    |
 
 벡터는 `(0u, 4u, 0u)`, `(0deg, 10deg, 0deg)`, `(1, 1, 1)` 같은 괄호를 사용합니다. 이름 있는 값·산술·비교·벡터 `.x`, `.y`, `.z`를 쓸 수 있습니다. 주변 선언의 기대 단위를 유지하세요. `4u`와 `4px`는 다릅니다.
 
@@ -66,17 +66,21 @@ component는 재사용 형상 트리를 소유합니다. 보통 rig contract·su
 
 형상 노드는 다음처럼 중첩합니다.
 
-| 노드 | 필수 속성 | 유용한 선택 속성 |
-| --- | --- | --- |
-| `bone` | 없음 | `position`, `rotation`, `pivot`, `visible` |
-| `cube` | `origin`, `size`, surface chart 하나 | `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x` |
-| `plane` | `origin`, `size`, `u_axis`, `v_axis`, surface chart 하나 | `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
-| `taper` | `origin`, `size`, `top_scale`, surface chart 하나 | `axis` (`x\|y\|z`, 기본값 `y`), `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
-| `wedge` | `origin`, `size`, surface chart 하나 | `slope` (`north\|south\|east\|west`, 기본값 `north`), `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
-| `cylinder` | `origin`, `radius`, `height`, surface chart 하나 | `sides` (`6\|8\|12`, 기본값 `8`), `axis` (`x\|y\|z`, 기본값 `y`), `radius_top` (기본값 `radius`), `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
-| `expression_slot` | `origin`, `size`, `u_axis`, `v_axis`, `neutral` 및 변형 flat 차트 | `position`, `rotation`, `pivot`, `visible` |
-| `locator` | 없음 | `position`, `rotation`, `visible` |
-| cube 안 `face` | 없음 | `enabled`, `rotation` |
+| 노드              | 필수 속성                                                         | 유용한 선택 속성                                                                                                                                         |
+| ----------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bone`            | 없음                                                              | `position`, `rotation`, `pivot`, `visible`                                                                                                               |
+| `cube`            | `origin`, `size`, surface chart 하나                              | `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                                                                              |
+| `plane`           | `origin`, `size`, `u_axis`, `v_axis`, surface chart 하나          | `position`, `rotation`, `pivot`, `visible`, `mirror_x`                                                                                                   |
+| `taper`           | `origin`, `size`, `top_scale`, surface chart 하나                 | `axis` (`x\|y\|z`, 기본값 `y`), `position`, `rotation`, `pivot`, `visible`, `mirror_x`                                                                   |
+| `wedge`           | `origin`, `size`, surface chart 하나                              | `slope` (`north\|south\|east\|west`, 기본값 `north`), `position`, `rotation`, `pivot`, `visible`, `mirror_x`                                             |
+| `cylinder`        | `origin`, `radius`, `height`, surface chart 하나                  | `sides` (`6\|8\|12`, 기본값 `8`), `axis` (`x\|y\|z`, 기본값 `y`), `radius_top` (기본값 `radius`), `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
+| `expression_slot` | `origin`, `size`, `u_axis`, `v_axis`, `neutral` 및 변형 flat 차트 | `position`, `rotation`, `pivot`, `visible`                                                                                                               |
+| `locator`         | 없음                                                              | `position`, `rotation`, `visible`                                                                                                                        |
+| cube 안 `face`    | 없음                                                              | `enabled`, `rotation`                                                                                                                                    |
+
+`head` 역할의 관절이 있는 생물과 캐릭터는 눈이 또렷하게 보이도록 만드세요. 색 대비가 뚜렷한 활성 `expression_slot`을 사용하거나, 텍스처에 스탬프를 먼저 선언한 뒤 보이는 면에 `stamp glance { face_role = eye; at = (2px, 1px); protect = true; }`처럼 배치하세요. `face_role = eye`는 스탬프를 배치할 때 지정합니다. 가려지거나 덧칠된 무늬와 돌출된 큐브는 눈으로 인정되지 않습니다. 별도의 얼굴 패널에 눈 스탬프를 찍어도 됩니다. 눈 무늬는 두개골 윤곽 안에 두고, 보이는 부분이 두개골 투영 면적의 4% 이상을 차지하도록 하세요. 컷아웃 바이저를 씌울 때는 눈 위치에 구멍을 내세요.
+
+큐브의 바깥쪽 면이 같은 평면에서 조금이라도 겹치면 관절이나 회전 각도가 달라도 컴파일과 모델 감사에서 오류가 발생합니다. 겹친 부분을 잘라 내거나 이음매를 따라 부품을 나누세요. 서로 반대 방향을 향하는 내부 면이 맞닿거나 모서리끼리만 닿는 경우는 허용됩니다.
 
 bone에는 bone·cube·plane·taper·wedge·cylinder·expression_slot·locator가 들어갑니다. cube에는 `north`, `south`, `east`, `west`, `up`, `down` face가 들어가며 면 회전은 `0`, `90`, `180`, `270`입니다. `cube`, `plane`, `taper`, `wedge`, `cylinder`에 `mirror_x = <id>;`를 주면 `x = 0` 대칭 형제 노드를 합성합니다. `taper`, `wedge`, `cylinder`는 glTF/GLB(`LOD0`/`LOD1`/`LOD2`)로 내보낼 수 있으며 Minecraft 블록/액터 대상(`java_block`/`bedrock`/`geckolib5`)에서는 명시적으로 실패합니다. `expression_slot`은 단일 아틀라스를 공유하는 `0.02u` 오프셋 평면(추가 드로우 콜 0)을 생성하며 `motion` 안의 `expression <slot> { at 0.00s = neutral; at 1.45s..1.58s = blink; }` 트랙이 glTF `STEP` `scale` 키프레임으로 베이크됩니다.
 
@@ -152,7 +156,7 @@ motion은 움직일 rig contract를 이름으로 지정합니다. 트랙은 관�
 ### 크리처 아트 디렉션 및 퀄리티 하한선
 
 - **유기적 조형**: 크리처 머리·가슴·사지·털 꼬리는 `cube` 계층 + `15deg`–`22.5deg` 미세 각도 + `plane` 볼털/깃털 플룸으로 조각하세요. 주둥이·턱·가슴·부츠에 45° `wedge`를 배치하거나 털/깃털 꼬리에 단일 `cylinder`를 쓰지 마세요.
-- **눈 위치와 배치**: `expression_slot`과 눈 스탬프는 두개골 높이의 `38%–64%`에 배치하세요(`68%` 이상 이마 눈 금지). 조류·그리핀·드래곤은 정면 사시 대신 측면 배치(`lateral_pair` 또는 측면 페이스)를 사용하세요.
+- **눈 위치와 배치**: `expression_slot`과 눈 스탬프는 두개골 높이의 `38%–64%`에 배치하세요. `68%`를 넘는 이마 위치에는 눈을 두지 마세요. 조류·그리핀·드래곤은 두 눈을 정면에 가깝게 모으지 말고 `placement = lateral_pair`를 사용하거나 두개골 양옆에 눈을 배치하세요.
 - **리그 정합성과 PBR**: 사족 날개 크리처에는 `"std/model/rig/winged_quadruped"`를 사용해 다리 절단이나 수평 T-포즈 날개를 피하고, 금속(`>= 0.6`) 알베도 명도 `>= 0.42`, 무광(`metallic < 0.2`) 명도 `<= 0.94`를 유지하세요.
 
 ## 완전한 원본

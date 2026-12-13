@@ -47,7 +47,7 @@ module market_craft {
     geometry {
       bone root {
         cube post { origin = (-1u, 0u, -1u); size = (3u, 22u, 3u); surface = skin.post; }
-        cube arm { origin = (-1u, 19u, -1u); size = (12u, 2u, 2u); surface = skin.arm; }
+        cube arm { origin = (2u, 19u, -1u); size = (9u, 2u, 2u); surface = skin.arm; }
         cube panel { origin = (2u, 11u, -1u); size = (8u, 7u, 2u); surface = skin.panel; }
       }
     }
@@ -200,7 +200,7 @@ module market_craft {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube post_l { origin = (-13u, 0u, -1u); size = (2u, 14u, 2u); mirror_x = post_r; surface = skin.post; }
+        cube post_l { origin = (-13u, 0u, -1u); size = (2u, 12u, 2u); mirror_x = post_r; surface = skin.post; }
         cube rail { origin = (-14u, 12u, -1.5u); size = (28u, 2u, 3u); surface = skin.rail; }
         cylinder ring_l { origin = (-5u, 11u, 1.5u); radius = 1.2u; radius_top = 1.2u; height = 0.5u; sides = 8; axis = z; mirror_x = ring_r; surface = skin.ring; }
       }

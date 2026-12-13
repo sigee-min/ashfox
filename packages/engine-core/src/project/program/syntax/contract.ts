@@ -28,6 +28,14 @@ export const PBR_PROPERTY = Object.freeze({
 } as const);
 
 export const PBR_KEYS = Object.freeze(Object.values(PBR_PROPERTY));
+export const STAMP_USE_KEYS = Object.freeze([
+  'at',
+  'anchor',
+  'offset',
+  'protect',
+  'flip',
+  'face_role',
+]);
 export const CHART_PROPERTY_KEYS = Object.freeze(['origin', 'fill', 'grain', ...PBR_KEYS]);
 
 /** Deterministic source-level procedural chart pattern. */
