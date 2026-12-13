@@ -4,18 +4,18 @@ Ashfox DSL은 모델·픽셀 스프라이트·사운드·VFX·구조물·월드�
 
 ## 스펙 찾아보기
 
-| 레퍼런스 | 내용 |
-| --- | --- |
-| [값과 표현식](values.md) | 어휘 규칙, 닫힌 타입, 연산자, 함수, 설계 검사 |
-| [모델 문법](model.md) | 형상, 리그, 스켈레톤, 동작, 조립, 완전한 애니메이션 모델 |
-| [컴포넌트와 소켓](components.md) | 매개변수, 명목적 포트, 구체적 바인딩, 부착 규칙 |
-| [모델 텍스처](textures.md) | 표면 계약, 아틀라스 차트, 팔레트, 스탬프, 픽셀 좌표 |
-| [스프라이트 문법](sprites.md) | 네이티브 레코드, 재사용 형상, 재질, 레이어, 검증 |
-| [사운드 문법](sounds.md) | 리터럴 레코드, 소스 변형, 필드 범위, 합성 동작 |
-| [VFX 문법](vfx.md) | 기하 VFX 프리미티브, 절차적 텍스처, 디졸브 스트립, 파티클 이미터 |
-| [구조물 문법](structures.md) | Minecraft `.nbt`·Unity GLB 건축물, 팔레트, 프리팹, 지붕, 단면 보기 |
-| [월드 문법](worlds.md) | 청크 복셀 지형, 지역, 정착지, 도로, 배치 규칙, 바이옴 id |
-| [훅과 스키마](hooks.md) | 모듈화된 `schema`, `anchor`, `volume`, `cue`, `meta`, `zone`, `.hooks.json`, 엔진 바인딩 |
+| 레퍼런스                         | 내용                                                                                     |
+| -------------------------------- | ---------------------------------------------------------------------------------------- |
+| [값과 표현식](values.md)         | 어휘 규칙, 닫힌 타입, 연산자, 함수, 설계 검사                                            |
+| [모델 문법](model.md)            | 형상, 리그, 스켈레톤, 동작, 조립, 완전한 애니메이션 모델                                 |
+| [컴포넌트와 소켓](components.md) | 매개변수, 명목적 포트, 구체적 바인딩, 부착 규칙                                          |
+| [모델 텍스처](textures.md)       | 표면 계약, 아틀라스 차트, 팔레트, 스탬프, 픽셀 좌표                                      |
+| [스프라이트 문법](sprites.md)    | 네이티브 레코드, 재사용 형상, 재질, 레이어, 검증                                         |
+| [사운드 문법](sounds.md)         | 리터럴 레코드, 소스 변형, 필드 범위, 합성 동작                                           |
+| [VFX 문법](vfx.md)               | 기하 VFX 프리미티브, 절차적 텍스처, 디졸브 스트립, 파티클 이미터                         |
+| [구조물 문법](structures.md)     | Minecraft `.nbt`·Unity GLB 건축물, 팔레트, 프리팹, 지붕, 단면 보기                       |
+| [월드 문법](worlds.md)           | 청크 복셀 지형, 지역, 정착지, 도로, 배치 규칙, 바이옴 id                                 |
+| [훅과 스키마](hooks.md)          | 모듈화된 `schema`, `anchor`, `volume`, `cue`, `meta`, `zone`, `.hooks.json`, 엔진 바인딩 |
 
 여러 에셋을 다루는 프로젝트는 [워크스페이스 설정](../guides/workspace.md)을 참고하세요. 별도의 JSON 계약이며 모든 원본을 감싸야 하는 래퍼는 아닙니다. 내장 표준 라이브러리(`import "std/..."`, 목록 조회 `ashfox library std list`)를 직접 가져오거나 `ashfox docs <topic>`으로 오프라인 문법 가이드를 열람할 수 있습니다. 완전한 제작 과정은 [모델](../guides/models.md), [스프라이트](../guides/sprites.md), [VFX](../guides/vfx.md), [사운드](../guides/sounds.md)에 있습니다.
 
@@ -23,30 +23,30 @@ Ashfox DSL은 모델·픽셀 스프라이트·사운드·VFX·구조물·월드�
 
 모든 파일은 `ashfox 1` 헤더로 시작하고 최상위 단위 하나를 포함합니다. 헤더는 여섯 종류 에셋(`model`, `sprite`, `sound`, `vfx`, `structure`, `world`) 모두의 통합 언어 버전을 식별합니다.
 
-| 최상위 단위 | 의미 | 허용 내용 |
-| --- | --- | --- |
-| `model Name { … }` | 모델 진입점 | import, design, contract, skeleton, surface, component, motion, 조립(`settings`, `skeleton`, `motions`, `use`, `connect`) |
-| `module Name { … }` | 재사용 모델 선언 | import와 공개·비공개 모델 선언 |
-| `sprite name { … }` | 픽셀 스프라이트 하나 | import, 재사용 스프라이트 선언, profile, canvas, palette, layers |
-| 스프라이트에서 쓰는 `module name { … }` | 재사용 스프라이트 선언 | import와 공개 mask·material·stamp |
-| `vfx name { … }` | 스타일라이즈드 VFX 하나 | import, duration, fps, loop, palette, 기하 `element`, `voxel_burst` `emitter` |
-| `sound name { … }` | 효과음 하나 | 오디오 속성, 공간, 보이스, 시퀀스, 변형, 루프·마스터링 설정 |
-| `structure id { … }` | Minecraft·GLB 건축물 | 블록 상태 팔레트, 커스텀 `.ashfox` 소품, 프리팹, 지붕, 단면·실내 연산 |
-| 구조물에서 쓰는 `module id { … }` | 재사용 실내 가구 | 선택적 팔레트와 `export prefab` 모듈 |
-| `world name { … }` | 청크 복셀 월드 하나 | 지형, 대기, 지역, 정착지, 도로, 경로, 동굴, 랜드마크, 구역, 배치 규칙. import 없음 |
+| 최상위 단위                             | 의미                    | 허용 내용                                                                                                                 |
+| --------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `model Name { … }`                      | 모델 진입점             | import, design, contract, skeleton, surface, component, motion, 조립(`settings`, `skeleton`, `motions`, `use`, `connect`) |
+| `module Name { … }`                     | 재사용 모델 선언        | import와 공개·비공개 모델 선언                                                                                            |
+| `sprite name { … }`                     | 픽셀 스프라이트 하나    | import, 재사용 스프라이트 선언, profile, canvas, palette, layers                                                          |
+| 스프라이트에서 쓰는 `module name { … }` | 재사용 스프라이트 선언  | import와 공개 mask·material·stamp                                                                                         |
+| `vfx name { … }`                        | 스타일라이즈드 VFX 하나 | import, duration, fps, loop, palette, 기하 `element`, `voxel_burst` `emitter`                                             |
+| `sound name { … }`                      | 효과음 하나             | 오디오 속성, 공간, 보이스, 시퀀스, 변형, 루프·마스터링 설정                                                               |
+| `structure id { … }`                    | Minecraft·GLB 건축물    | 블록 상태 팔레트, 커스텀 `.ashfox` 소품, 프리팹, 지붕, 단면·실내 연산                                                     |
+| 구조물에서 쓰는 `module id { … }`       | 재사용 실내 가구        | 선택적 팔레트와 `export prefab` 모듈                                                                                      |
+| `world name { … }`                      | 청크 복셀 월드 하나     | 지형, 대기, 지역, 정착지, 도로, 경로, 동굴, 랜드마크, 구역, 배치 규칙. import 없음                                        |
 
 모델 진입점의 `model Name { … }` 블록은 선언과 함께 최상위 조립(`settings`, `skeleton`, `motions`, `use`, `connect`)을 직접 담습니다. 스프라이트·사운드·구조물도 바깥 단위 안에 속성을 직접 둡니다. 공용 `module` 선언은 도메인 문맥을 따르며 import가 모듈을 다른 종류의 에셋으로 변환하지 않습니다.
 
 ## 도메인 문법 요약
 
-| 기능 | 모델 | 스프라이트 | 사운드 | 구조물 |
-| --- | --- | --- | --- | --- |
-| 컴파일 타임 반복 | 정적 `for i in a..b` + `${i}` | 정적 `for i in a..b` + `${i}` | `variants` | 정적 `for i in a..b` + `${i}` |
-| 산술과 타입이 있는 design | 지원 | 미지원 | 미지원 | 정수·블록 `params` 산술 |
-| 숫자 표기 | `u`, `px`, `deg`, `s`, `%`/무차원 비율을 붙인 정확한 소수 | `px` 좌표·크기·반지름·축 및 무차원/`%` 제어 | `s`, `ms`, `hz`, `khz`, `db`, `lufs`, `cents`, `st`, `%` 단위, 범위 `a..b`, 전환 `a -> b` | `b` 블록 좌표·크기, `%` 또는 소수 가중치·비율 |
-| 컬렉션 | 타입이 있는 튜플·벡터 `(a, b, c)` | 목록 `[a, b]` 및 `{ k = v; }` 블록 | `{ k = v; }` 블록과 점 목록 | `{ k = v; }` 블록과 대상 목록 |
-| import | 명시적 별칭과 export 선언 | 스프라이트 선언의 상대 import | 모듈형 `sound` / `module` 선언 | 모델·프리팹용 상대/패키지 import |
-| 주석 | `//`, `/* … */` | `//`, `/* … */` | `//`, `/* … */` | `//`, `/* … */` |
+| 기능                      | 모델                                                      | 스프라이트                                  | 사운드                                                                                    | 구조물                                        |
+| ------------------------- | --------------------------------------------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------- |
+| 컴파일 타임 반복          | 정적 `for i in a..b` + `${i}`                             | 정적 `for i in a..b` + `${i}`               | `variants`                                                                                | 정적 `for i in a..b` + `${i}`                 |
+| 산술과 타입이 있는 design | 지원                                                      | 미지원                                      | 미지원                                                                                    | 정수·블록 `params` 산술                       |
+| 숫자 표기                 | `u`, `px`, `deg`, `s`, `%`/무차원 비율을 붙인 정확한 소수 | `px` 좌표·크기·반지름·축 및 무차원/`%` 제어 | `s`, `ms`, `hz`, `khz`, `db`, `lufs`, `cents`, `st`, `%` 단위, 범위 `a..b`, 전환 `a -> b` | `b` 블록 좌표·크기, `%` 또는 소수 가중치·비율 |
+| 컬렉션                    | 타입이 있는 튜플·벡터 `(a, b, c)`                         | 목록 `[a, b]` 및 `{ k = v; }` 블록          | `{ k = v; }` 블록과 점 목록                                                               | `{ k = v; }` 블록과 대상 목록                 |
+| import                    | 명시적 별칭과 export 선언                                 | 스프라이트 선언의 상대 import               | 모듈형 `sound` / `module` 선언                                                            | 모델·프리팹용 상대/패키지 import              |
+| 주석                      | `//`, `/* … */`                                           | `//`, `/* … */`                             | `//`, `/* … */`                                                                           | `//`, `/* … */`                               |
 
 모델 표현식을 스프라이트·사운드·구조물 속성에 복사하지 마세요. 모델 `duration = 1s;`와 사운드 `duration = 1s;`는 모두 초를 쓰고 구조물 `size = (9b, 13b, 9b);`는 블록 단위(`b`)를 씁니다. 이 언어는 기본값이 있는 매개변수형 `component`(`param name : type = default;`), `${i}` 식별자 보간을 지원하는 결정론적 컴파일 타임 정적 `for i in start..end` 언롤링(루프당 최대 128회, 중첩 깊이 최대 3), 모델용 `variant name { ... }` 매트릭스를 지원하며, 런타임 반복문·재귀·자동 부착 추론은 없습니다. 컴포넌트·모듈·명시적 import로 재사용하세요.
 
@@ -56,15 +56,15 @@ Ashfox DSL은 모델·픽셀 스프라이트·사운드·VFX·구조물·월드�
 
 독립 진입점은 명시적인 import 의존성을 컴파일합니다. 상위 워크스페이스가 있으면 설정이 선택과 출력 경로를 결정합니다. 파일명을 추측하지 말고 빌드 응답에서 출력 디렉터리를 확인하세요.
 
-| 실패 | 확인할 내용 |
-| --- | --- |
-| 문법 오류 | 헤더, 감싸는 단위, 중괄호, 속성 철자, 세미콜론 |
-| 알 수 없거나 비공개인 이름 | import 별칭, 선언의 export 여부, 정확한 이름 |
-| 타입·단위 불일치 | 필드의 기대 타입과 모든 피연산자 접미사 |
-| 차트 불일치·격자 밖 픽셀 | 형상 치수, 차트 전개도, 아틀라스 위치, 스탬프 범위 |
-| 리그·소켓 불일치 | 명목적 계약 식별자, 완전한 바인딩, 명시적 연결 |
-| 이름 있는 design 검사 실패 | 작성한 관계 자체. 검사가 형상을 고치지는 않음 |
-| 미사용 코드·모듈 혼재 | 미사용 import·선언·스탬프 제거 및 관심사별 모듈 분리 |
+| 실패                       | 확인할 내용                                          |
+| -------------------------- | ---------------------------------------------------- |
+| 문법 오류                  | 헤더, 감싸는 단위, 중괄호, 속성 철자, 세미콜론       |
+| 알 수 없거나 비공개인 이름 | import 별칭, 선언의 export 여부, 정확한 이름         |
+| 타입·단위 불일치           | 필드의 기대 타입과 모든 피연산자 접미사              |
+| 차트 불일치·격자 밖 픽셀   | 형상 치수, 차트 전개도, 아틀라스 위치, 스탬프 범위   |
+| 리그·소켓 불일치           | 명목적 계약 식별자, 완전한 바인딩, 명시적 연결       |
+| 이름 있는 design 검사 실패 | 작성한 관계 자체. 검사가 형상을 고치지는 않음        |
+| 미사용 코드·모듈 혼재      | 미사용 import·선언·스탬프 제거 및 관심사별 모듈 분리 |
 
 진단은 소스 위치나 필드 포인터를 포함합니다. 후속 오류를 해석하기 전에 가장 이른 원본 오류를 고치세요. 컴파일 성공은 계약 검증이며 외형과 동작은 렌더링·재생으로 판단합니다.
 
@@ -93,35 +93,35 @@ Ashfox DSL은 모델·픽셀 스프라이트·사운드·VFX·구조물·월드�
 
 One imported ambient voice with spatial and temporal controls.
 
-| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
-| --- | --- | --- | --- | --- |
-| `sound` | `{"kind":"ref","target":"export"}` | false | — | Imported voice. |
-| `gain` | `{"kind":"number","unit":"none","min":5e-324,"max":1}` | false | — | Linear gain. |
-| `radius` | `{"kind":"vec2","unit":"none"}` | false | — | Inner and outer radii in metres. |
-| `stages` | `{"kind":"list","of":{"kind":"enum","values":["dawn","noon","golden_hour","night","day","dusk"]},"maxItems":6}` | false | — | Active time stages. |
-| `weather` | `{"kind":"vec2","unit":"none"}` | true | `[0,0]` | Rain and wind coupling. |
-| `interval` | `{"kind":"vec2","unit":"second"}` | true | — | Minimum and maximum delays. Omit to loop. |
+| 필드       | 타입과 제약 조건                                                                                                | 선택 여부 | 기본값  | 설명                                      |
+| ---------- | --------------------------------------------------------------------------------------------------------------- | --------- | ------- | ----------------------------------------- |
+| `sound`    | `{"kind":"ref","target":"export"}`                                                                              | false     | —       | Imported voice.                           |
+| `gain`     | `{"kind":"number","unit":"none","min":5e-324,"max":1}`                                                          | false     | —       | Linear gain.                              |
+| `radius`   | `{"kind":"vec2","unit":"none"}`                                                                                 | false     | —       | Inner and outer radii in metres.          |
+| `stages`   | `{"kind":"list","of":{"kind":"enum","values":["dawn","noon","golden_hour","night","day","dusk"]},"maxItems":6}` | false     | —       | Active time stages.                       |
+| `weather`  | `{"kind":"vec2","unit":"none"}`                                                                                 | true      | `[0,0]` | Rain and wind coupling.                   |
+| `interval` | `{"kind":"vec2","unit":"second"}`                                                                               | true      | —       | Minimum and maximum delays. Omit to loop. |
 
 ### `ambience_preset`
 
 Layers mixed for one world ambience preset.
 
-| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
-| --- | --- | --- | --- | --- |
-| `layers` | `{"kind":"list","of":{"kind":"record","schema":"ambience_layer"},"maxItems":64}` | false | — | Ordered sound layers. |
+| 필드     | 타입과 제약 조건                                                                 | 선택 여부 | 기본값 | 설명                  |
+| -------- | -------------------------------------------------------------------------------- | --------- | ------ | --------------------- |
+| `layers` | `{"kind":"list","of":{"kind":"record","schema":"ambience_layer"},"maxItems":64}` | false     | —      | Ordered sound layers. |
 
 ### `asset_traits`
 
 Placement facts declared on a model or structure.
 
-| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
-| --- | --- | --- | --- | --- |
-| `tags` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | true | `[]` | Open selection tags. |
-| `mount` | `{"kind":"enum","values":["ground","wall","ceiling","surface","span"]}` | true | `"ground"` | Attachment constraint. |
-| `collision` | `{"kind":"enum","values":["solid","walkable","flat","overhang","none"]}` | true | `"solid"` | Placement collision class. |
-| `access` | `{"kind":"list","of":{"kind":"enum","values":["north","south","east","west"]},"maxItems":4}` | true | `[]` | Sides to keep reachable. |
-| `clearance` | `{"kind":"number","unit":"metre","min":0}` | true | `0` | Free space in metres. |
-| `join` | `{"kind":"enum","values":["none","run","corner"]}` | true | `"none"` | Permitted joining mode. |
-| `activities` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | true | `[]` | Open activity tags. |
+| 필드         | 타입과 제약 조건                                                                             | 선택 여부 | 기본값     | 설명                       |
+| ------------ | -------------------------------------------------------------------------------------------- | --------- | ---------- | -------------------------- |
+| `tags`       | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}`                                         | true      | `[]`       | Open selection tags.       |
+| `mount`      | `{"kind":"enum","values":["ground","wall","ceiling","surface","span"]}`                      | true      | `"ground"` | Attachment constraint.     |
+| `collision`  | `{"kind":"enum","values":["solid","walkable","flat","overhang","none"]}`                     | true      | `"solid"`  | Placement collision class. |
+| `access`     | `{"kind":"list","of":{"kind":"enum","values":["north","south","east","west"]},"maxItems":4}` | true      | `[]`       | Sides to keep reachable.   |
+| `clearance`  | `{"kind":"number","unit":"metre","min":0}`                                                   | true      | `0`        | Free space in metres.      |
+| `join`       | `{"kind":"enum","values":["none","run","corner"]}`                                           | true      | `"none"`   | Permitted joining mode.    |
+| `activities` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}`                                         | true      | `[]`       | Open activity tags.        |
 
 <!-- ashfox:schema:end -->
