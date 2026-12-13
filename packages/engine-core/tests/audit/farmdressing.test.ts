@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
+import { WORLD_CROPS } from '../../../library/sdk/content/worldCrops';
 import { collectVillageLifeGates } from '../../src/audit/world/villageLife';
 import type { WorldProduct, WorldVillageProp } from '../../src/compiler/world/contract';
 import type { WorldCompiledFarmPlot } from '../../src/compiler/world/contractCivil';
@@ -237,6 +238,30 @@ assertBare([...refused.props, ...wrongContents]);
 
 // IDs have no authority: correct typed placements with opaque IDs still pass.
 assert.equal(dressingGate(planted.props.map((p, i) => ({ ...p, id: `opaque-${i}` }))).passed, true);
+
+// Simulate a library revision outside the installed crop union without changing the shared catalog.
+const tile = WORLD_CROPS.find((crop) => crop.strategy === 'tiles')!;
+const role = `probe_${tile.role}` as WorldCompiledFarmPlot['cropKind'];
+const probePlot = { ...PLOTS[0]!, cropKind: role };
+const probeVillage = { ...makeVillage(), farmPlots: [probePlot] };
+const probe = makeContext(probeVillage, false);
+dressFields(probe, new Map([[role, { ...tile, role }]]));
+const originalTiles = planted.props.filter(
+  (prop) => prop.farmDressing?.plotId === probePlot.id && prop.farmDressing.role === tile.role,
+);
+assert.ok(originalTiles.length > 0);
+assert.deepEqual(
+  probe.props.filter((prop) => prop.farmDressing?.role === role),
+  originalTiles.map((prop) => ({ ...prop, farmDressing: { plotId: probePlot.id, role } })),
+  'A new role reuses the declared tile asset and ordered layout',
+);
+
+const invalid = makeContext(probeVillage, false);
+// @ts-expect-error An untyped catalog must also fail closed at runtime.
+dressFields(invalid, new Map([[role, { ...tile, role, strategy: 'unsupported' }]]));
+assert.deepEqual(invalid.props, [], 'An unknown strategy cannot leave a fence or hedge');
+dressFields(invalid);
+assert.deepEqual(invalid.props, [], 'An unknown crop cannot leave a fence or hedge');
 
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 // Ordered placements from 5f6b58b for each rotation of the same translated, asymmetric plots.

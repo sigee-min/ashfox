@@ -1,5 +1,6 @@
 import { allowsDistrict } from './districts';
 import { hitsGameplayAnchor } from './reservations';
+import { WORLD_CROPS } from '../../../../../../packages/library/sdk/content/worldCrops';
 import type { WorldCompiledParcel } from '../contract';
 import type { WorldCompiledFarmPlot } from '../contractCivil';
 import { placementCorners, placementsOverlap, type PlacementBox } from '../footprint';
@@ -15,7 +16,6 @@ import { CIVIL_REGIME_PROFILES } from './regime';
 import { boxHitsCorridor, boxHitsStreet, parcelBox, type SitePlanCtx } from './siteCheck';
 
 const FIELD_DISTRICT = 'outskirts_farmland';
-const CROPS = ['grain', 'greens', 'orchard', 'pasture'] as const;
 const MAX_FIELD_RELIEF = 3.5;
 const OUTFIELD_M = 14;
 
@@ -71,7 +71,9 @@ export const planFarmPlots = (
   if (!CIVIL_REGIME_PROFILES[ctx.regime].hasFarmland || !tier.hasFarmland) return [];
   const taken: PlacementBox[] = [];
   const plots: WorldCompiledFarmPlot[] = [];
-  const first = Math.floor(hash2d(ctx.plazaCenter[0], ctx.plazaCenter[1], 331) * CROPS.length);
+  const first = Math.floor(
+    hash2d(ctx.plazaCenter[0], ctx.plazaCenter[1], 331) * WORLD_CROPS.length,
+  );
   for (const box of fieldCandidates(ctx, fortified)) {
     if (plots.length >= tier.farmPlots) break;
     if (!isFieldFree(ctx, box, taken)) continue;
@@ -91,7 +93,7 @@ export const planFarmPlots = (
         gridCellIndex(ctx.env, x, z),
         Math.round(ground.meanH),
       ),
-      cropKind: CROPS[(first + plots.length) % CROPS.length]!,
+      cropKind: WORLD_CROPS[(first + plots.length) % WORLD_CROPS.length]!.role,
     });
   }
   return plots;
