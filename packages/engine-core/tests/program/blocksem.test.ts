@@ -1,3 +1,6 @@
+import { resolveStructureUnitDesigns } from '../../src/compiler/structure/designResolve';
+import { preparePaletteEntry, resolvePaletteEntry } from '../../src/compiler/structure/ops/jigsaw';
+import { seededNoise } from '../../src/compiler/structure/weather/weatherCtx';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,7 +12,8 @@ import {
 import {
   applyFrame,
   CARVED_AIR,
-  pickWeightedState,
+  createEvalState,
+  prepareWeightedPalette,
   emitRegionOp,
   type FrameTransform,
   composeFrames,
@@ -112,19 +116,60 @@ structure mixed {
   palette { wall = mix("minecraft:stone" * 50%, "minecraft:tuff" * 50%); }
   box { from = (0b, 0b, 0b); to = (7b, 1b, 1b); block = wall; }
 }`);
-  const options = ['minecraft:stone', 'minecraft:tuff'].map((state) => ({ state, weight: 0.5 }));
   const seen = new Set<string>();
   for (let i = 0; i < 32; i++) {
-    const expected = pickWeightedState(options, 404, [
-      i % 8,
-      Math.floor(i / 16),
-      Math.floor(i / 8) % 2,
-    ]);
+    const noise = seededNoise(404, i % 8, Math.floor(i / 16), Math.floor(i / 8) % 2);
+    const expected = noise <= 0.5 ? 'minecraft:stone' : 'minecraft:tuff';
     assert.equal(grid.states[grid.voxels[i]!], expected);
     seen.add(expected);
   }
   assert.equal(seen.size, 2);
 }
+{
+  const file = 'mixed.ashfox';
+  const unit = parseStructureSource(structureWith('wall="minecraft:stone";'), file);
+  const relative = (_: string, path: string) => path;
+  const { units } = resolveStructureUnitDesigns(new Map([[file, unit]]), relative);
+  for (const volume of [32, 131072]) {
+    let reads = 0,
+      validations = 0;
+    const entries = Array.from({ length: 256 }, (_, i) => ({
+      get state() {
+        validations++;
+        return i % 2 ? 'minecraft:stone' : 'minecraft:tuff';
+      },
+      get weight() {
+        reads++;
+        return 1;
+      },
+    }));
+    const root = { ...units.get(file)!, palette: { wall: { kind: 'mix' as const, entries } } };
+    const state = createEvalState(file, new Map([[file, root]]), relative);
+    const sample = preparePaletteEntry(state, 'wall', file);
+    assert.ok(typeof sample === 'function');
+    for (let i = 0; i < volume; i++) {
+      const pos: IntVec3 = [i % 64, i >>> 12, (i >>> 6) % 64];
+      const bucket = Math.ceil(seededNoise(state.seed, ...pos) * 256);
+      const expected = bucket > 0 && bucket % 2 === 0 ? 'minecraft:stone' : 'minecraft:tuff';
+      assert.equal(sample(pos).state, expected);
+    }
+    resolvePaletteEntry(state, 'wall', file);
+    assert.equal(reads, 256);
+    assert.equal(validations, 256);
+  }
+}
+
+// The third cumulative limit equals the sample, but subtraction leaves a positive remainder.
+{
+  const target = seededNoise(2, 0, 0, 0);
+  const entries = [0.1, 0.2, target - (0.1 + 0.2), 1 - target].map((weight, i) => ({
+    state: String(i),
+    weight,
+  }));
+  const pick = prepareWeightedPalette(entries, 2, () => {});
+  assert.equal(pick([0, 0, 0]).state, '3');
+}
+
 type Shell = 'frame' | 'walls' | 'hollow';
 
 const shellReference = (kind: Shell, [xMax, yMax, zMax]: IntVec3, frame: FrameTransform) => {
@@ -393,35 +438,33 @@ assert.throws(() => describeBlockState('minecraft:bedrock'), /not in the structu
     }
 }
 
-// An asset palette entry's vanilla fallback is checked where it is authored.
+// Validate imported fallbacks and unselected mix options at their owning file.
 {
-  const mod = `ashfox 1
+  const mod = (value: string) => `ashfox 1
 module m1 {
-  palette { p = asset(prop, "minecraft:bogus"); }
+  palette { p = ${value}; }
   export prefab A { set { at = (0b, 0b, 0b); block = p; } }
 }`;
   const root = `ashfox 1
 structure s {
   import "./m1.ashfox" as a;
   size = (3b, 3b, 3b);
-  palette { stone = "minecraft:stone_bricks"; }
-  box { from = (0b, 0b, 0b); to = (2b, 0b, 2b); block = stone; }
   place a.A { at = (1b, 1b, 1b); rotate = 0; }
 }`;
-  const units = new Map<string, StructureSourceUnit>([
-    ['m1.ashfox', parseStructureSource(mod, 'm1.ashfox')],
-    ['s.ashfox', parseStructureSource(root, 's.ashfox')],
-  ]);
-  assert.throws(
-    () =>
-      compileStructureUnits('s.ashfox', units, {}, (o, spec) =>
-        path.posix.normalize(path.posix.join(path.posix.dirname(o), spec)),
-      ),
-    (err: unknown) =>
-      err instanceof StructureInputError &&
-      err.detail.code === 'structure.unknown-block' &&
-      err.detail.file === 'm1.ashfox',
-  );
+  const units = new Map([['s.ashfox', parseStructureSource(root, 's.ashfox')]]);
+  for (const value of [
+    'asset(prop, "minecraft:bogus")',
+    'mix("minecraft:stone", "minecraft:bogus" * 0.000001)',
+  ]) {
+    units.set('m1.ashfox', parseStructureSource(mod(value), 'm1.ashfox'));
+    assert.throws(
+      () => compileStructureUnits('s.ashfox', units, {}, (_, spec) => path.posix.normalize(spec)),
+      (err: unknown) =>
+        err instanceof StructureInputError &&
+        err.detail.code === 'structure.unknown-block' &&
+        err.detail.file === 'm1.ashfox',
+    );
+  }
 }
 
 // Authored interior tiles are diagnostics even when no box happens to use them.

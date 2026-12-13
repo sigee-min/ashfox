@@ -1,3 +1,4 @@
+import { selectCustomEntry } from '../../src/compiler/directory/structureCustom';
 import assert from 'node:assert/strict';
 import { sealModelWorkspace } from '../../src/compiler/directory/modelWorkspace';
 import { buildStandaloneWorkspace } from '../../src/project/directory/slice';
@@ -217,4 +218,28 @@ assert.deepEqual(compilePost(referencedHouse), directGrid);
     }
     assert.deepEqual(lock.packages, []);
   }
+}
+
+for (const count of [64, 128]) {
+  const paths = Array.from({ length: count }, (_, i) => `prop${i}.ashfox`);
+  const [base] = buildStandaloneWorkspace({ entries: [], filePaths: paths }).packages;
+  assert.ok(base);
+  let visits = 0;
+  const modules = paths.map((path, i) => ({
+    subpath: `./p${i}`,
+    get path() {
+      visits++;
+      return path;
+    },
+  }));
+  const packages = [{ ...base, manifest: { ...base.manifest, modules } }];
+  for (const path of paths) {
+    const selected = selectCustomEntry(packages, path, 'prop', [path]);
+    const manifest = selected.packages[0]!.manifest;
+    assert.deepEqual(manifest.entries, [{ name: 'prop', path }]);
+    assert.deepEqual(manifest.modules, []);
+  }
+  assert.ok(visits <= 4 * count, `${visits} module visits for ${count} models`);
+  const reordered = selectCustomEntry(packages, paths[0]!, 'prop', paths.slice(0, 4).reverse());
+  assert.deepEqual(reordered.packages[0]!.manifest.modules, modules.slice(1, 4));
 }

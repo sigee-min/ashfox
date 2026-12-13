@@ -153,7 +153,6 @@ const parseImportStmt = (s: BlockParserState, topLevel: boolean): AshfoxImportSt
   }
   expectWord(s, 'as', 'Expected as after an import path.');
   const alias = expectIdent(s, 'Expected an import alias.');
-  s.imports.add(alias.value);
   const semi = expectSym(s, ';', 'Imports must end with ;.');
   return freeze({
     kind: 'import',
@@ -192,22 +191,20 @@ export const parseNamedBlock = (s: BlockParserState): AshfoxNamedBlock => {
     const afterParen = skipBalancedParenPos(s.tokens, s.index);
     while (afterParen !== null && s.index < afterParen) takeTok(s);
   }
-  const typeRef = matchSym(s, ':')
-    ? readDottedPath(s, false, 'Expected a type reference.').value
-    : null;
+  const typeRef = matchSym(s, ':') ? readDottedPath(s, false, 'Expected a type reference.') : null;
   const implementsRef = checkWord(s, 'implements')
     ? (takeTok(s), readDottedPath(s, false, 'Expected a contract reference.').value)
     : null;
   const forRef = checkWord(s, 'for')
     ? (takeTok(s), readDottedPath(s, false, 'Expected a target reference.').value)
     : null;
-  const block = parseBlock(s, false);
+  const block = parseBlock(s, null);
   return freeze({
     kind: 'named-block',
     blockKind: kindTok.value,
     qualifier,
     name,
-    typeRef,
+    typeRef: typeRef?.value ?? null,
     typedDesign: kindTok.value === 'design' && typeRef ? readTypedDesign(s, typeRef, block) : null,
     implementsRef,
     forRef,
@@ -267,7 +264,7 @@ const parseBareStmt = (s: BlockParserState): AshfoxBareStmt => {
     readBareItem(s, kindTok.value, items);
   }
   if (checkSym(s, '{')) {
-    const block = parseBlock(s, false);
+    const block = parseBlock(s, null);
     return freeze({
       kind: 'bare',
       stmtKind: kindTok.value,
@@ -322,7 +319,7 @@ const parseStatement = (s: BlockParserState, topLevel: boolean): AshfoxStatement
   return null;
 };
 
-const parseBlock = (s: BlockParserState, topLevel: boolean): AshfoxBlock => {
+const parseBlock = (s: BlockParserState, aliases: Set<string> | null): AshfoxBlock => {
   const open = expectSym(s, '{', 'Expected { to begin a block.');
   enterDepth(s, open);
   const statements: AshfoxStatement[] = [];
@@ -330,7 +327,7 @@ const parseBlock = (s: BlockParserState, topLevel: boolean): AshfoxBlock => {
   try {
     while (!checkSym(s, '}') && !atEnd(s)) {
       const before = s.index;
-      const stmt = parseStatement(s, topLevel);
+      const stmt = parseStatement(s, aliases !== null);
       if (stmt !== null) {
         if (stmt.kind === 'import' && sawNonImport) {
           failAt(
@@ -340,7 +337,8 @@ const parseBlock = (s: BlockParserState, topLevel: boolean): AshfoxBlock => {
             { kind: 'identifier', value: 'import', span: stmt.span },
           );
         }
-        if (stmt.kind !== 'import') sawNonImport = true;
+        if (stmt.kind === 'import') aliases?.add(stmt.alias);
+        else sawNonImport = true;
         statements.push(stmt);
       }
       if (s.index === before) takeTok(s);
@@ -356,7 +354,8 @@ const parseBlock = (s: BlockParserState, topLevel: boolean): AshfoxBlock => {
   }
 };
 
-const parseTopDecl = (s: BlockParserState): AshfoxTopDecl | null => {
+type FileState = BlockParserState & { readonly imports: Set<string> };
+const parseTopDecl = (s: FileState): AshfoxTopDecl | null => {
   const kindTok = currentTok(s);
   if (kindTok.kind !== 'identifier' || !TOP_KIND_SET.has(kindTok.value)) {
     failAt(
@@ -371,7 +370,7 @@ const parseTopDecl = (s: BlockParserState): AshfoxTopDecl | null => {
   }
   takeTok(s);
   const nameTok = expectIdent(s, 'Expected top-level declaration name.');
-  const block = parseBlock(s, true);
+  const block = parseBlock(s, s.imports);
   return freeze({
     kind: kindTok.value as AshfoxTopKind,
     name: nameTok.value,
@@ -380,7 +379,7 @@ const parseTopDecl = (s: BlockParserState): AshfoxTopDecl | null => {
   });
 };
 
-const parseFile = (s: BlockParserState): AshfoxFile | null => {
+const parseFile = (s: FileState): AshfoxFile | null => {
   const header = currentTok(s);
   const version = peekTok(s);
   if (
@@ -423,7 +422,7 @@ export const parseAshfoxTokens = (
       ),
     });
   }
-  const state: BlockParserState = {
+  const state: FileState = {
     tokens: expanded.tokens,
     imports: new Set(),
     path,

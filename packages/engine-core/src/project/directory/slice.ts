@@ -8,7 +8,7 @@ import {
   type WorkspaceManifest,
   type WorkspacePackage,
 } from '../workspace';
-import type { AssetEntry } from '../workspace/contract';
+import type { AssetEntry, ModuleDeclaration } from '../workspace/contract';
 import { joinPackagePath } from './closure';
 import type { DirectoryExport, DirectoryWorkspace } from './contract';
 
@@ -142,37 +142,60 @@ const collectExtraModules = (
 
 type PackageSelection = Omit<SliceWorkspaceOptions, 'config' | 'exports' | 'packagesOverride'>;
 
+// Package objects are immutable across slices. Keep every declaration of a
+// path, including multiple subpaths that expose the same source.
+const indexPaths = <T extends { readonly path: string }>(root: string, items: readonly T[]) => {
+  const positions = new Map<string, number[]>();
+  items.forEach((item, i) => {
+    const path = joinPackagePath(root, item.path);
+    const group = positions.get(path);
+    if (group) group.push(i);
+    else positions.set(path, [i]);
+  });
+  return (paths: ReadonlySet<string>): T[] => {
+    const selected: number[] = [];
+    for (const path of paths) {
+      const group = positions.get(path);
+      if (group) for (const index of group) selected.push(index);
+    }
+    return selected.sort((a, b) => a - b).map((i) => items[i]!);
+  };
+};
+
+const selections = new WeakMap<
+  WorkspacePackage,
+  {
+    readonly entries: (paths: ReadonlySet<string>) => AssetEntry[];
+    readonly modules: (paths: ReadonlySet<string>) => ModuleDeclaration[];
+  }
+>();
+
 const slicePackage = (
   pkg: WorkspacePackage,
   options: PackageSelection,
 ): WorkspacePackage | null => {
-  const entries = pkg.manifest.entries.filter((e) =>
-    options.keepEntryPaths.has(joinPackagePath(pkg.root, e.path)),
-  );
-  const modules = pkg.manifest.modules.filter((m) =>
-    options.keepModulePaths.has(joinPackagePath(pkg.root, m.path)),
-  );
-  const declared = new Set(modules.map((m) => joinPackagePath(pkg.root, m.path)));
-  const usedSubpaths = new Set(modules.map((m) => m.subpath));
-  const extra = options.includeUndeclaredDeps
-    ? collectExtraModules(
-        pkg.root,
-        declared,
-        usedSubpaths,
-        options.keepEntryPaths,
-        options.keepModulePaths,
-      )
-    : [];
-  const allModules = [...modules, ...extra];
-  if (options.dropEmptyPackages && entries.length === 0 && allModules.length === 0) return null;
-  return {
-    ...pkg,
-    manifest: {
-      ...pkg.manifest,
-      entries,
-      modules: allModules,
-    },
-  };
+  let select = selections.get(pkg);
+  if (!select) {
+    select = {
+      entries: indexPaths(pkg.root, pkg.manifest.entries),
+      modules: indexPaths(pkg.root, pkg.manifest.modules),
+    };
+    selections.set(pkg, select);
+  }
+  const entries = select.entries(options.keepEntryPaths);
+  const modules = select.modules(options.keepModulePaths);
+  if (options.includeUndeclaredDeps) {
+    const extra = collectExtraModules(
+      pkg.root,
+      new Set(modules.map((m) => joinPackagePath(pkg.root, m.path))),
+      new Set(modules.map((m) => m.subpath)),
+      options.keepEntryPaths,
+      options.keepModulePaths,
+    );
+    for (const module of extra) modules.push(module);
+  }
+  if (options.dropEmptyPackages && entries.length === 0 && modules.length === 0) return null;
+  return { ...pkg, manifest: { ...pkg.manifest, entries, modules } };
 };
 
 /** Slices a directory workspace onto selected entry and module paths. */

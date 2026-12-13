@@ -107,7 +107,7 @@ export class Parser extends ParserCursor {
     return readImportDecl(this.reader(), this.path);
   }
 
-  private blockState(imports: readonly AssetImportDecl[]): BlockParserState {
+  private blockState(imports: ReadonlySet<string>): BlockParserState {
     return {
       tokens: this.tokens,
       path: this.path,
@@ -115,14 +115,14 @@ export class Parser extends ParserCursor {
       index: this.index,
       depth: 0,
       statements: 0,
-      imports: new Set(imports.map((item) => item.alias)),
+      imports,
     };
   }
 
   private traits(kind: AssetSourceUnit['kind'], decls: UnitDeclarations): void {
     if (kind !== 'asset' || decls.traits)
       this.fail('asset.invalid-declaration', 'Expected a single traits block on a model.');
-    const state = this.blockState([]);
+    const state = this.blockState(new Set());
     const stmt = parseNamedBlock(state);
     this.index = state.index;
     stmt.block.statements.forEach(() => this.count());
@@ -132,7 +132,7 @@ export class Parser extends ParserCursor {
     });
   }
 
-  private design(exported: boolean, imports: readonly AssetImportDecl[]): AssetDeclaration {
+  private design(exported: boolean, imports: ReadonlySet<string>): AssetDeclaration {
     if (this.tokens[this.index + 2]?.value === ':') {
       const state = this.blockState(imports);
       const result = readSchemaDesign(state, exported, () => this.count());
@@ -147,10 +147,7 @@ export class Parser extends ParserCursor {
     );
   }
 
-  private declaration(
-    exported: boolean,
-    imports: readonly AssetImportDecl[],
-  ): AssetDeclaration | null {
+  private declaration(exported: boolean, imports: ReadonlySet<string>): AssetDeclaration | null {
     this.count();
     const keyword = this.current().value;
     if (HOOK_DECL_KINDS.has(keyword)) {
@@ -306,15 +303,19 @@ export class Parser extends ParserCursor {
     declarations: AssetDeclaration[],
     assembly: ReturnType<typeof createAssemblyState> | null,
   ): void {
+    const aliases = new Set<string>();
     while (!this.check('}') && !this.end()) {
       this.statement(() => {
         if (this.kebabAssignment()) this.failKebabKey();
-        else if (this.checkWord('import')) imports.push(this.importDecl());
-        else if (this.unitDeclarationBlock(kind, decls)) return;
+        else if (this.checkWord('import')) {
+          const item = this.importDecl();
+          imports.push(item);
+          aliases.add(item.alias);
+        } else if (this.unitDeclarationBlock(kind, decls)) return;
         else if (assembly !== null && this.isAssemblyStatement())
           readAssemblyEntry(this.reader(), assembly);
         else {
-          const declaration = this.declaration(this.matchWord('export'), imports);
+          const declaration = this.declaration(this.matchWord('export'), aliases);
           if (declaration !== null) declarations.push(declaration);
         }
       });

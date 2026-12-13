@@ -9,12 +9,20 @@ export const sealModelWorkspace = (
   sources: readonly DirectoryFile[],
   keepEntryPaths: ReadonlySet<string>,
 ) => {
-  const manifest = workspaceManifest(
+  return sealSelectedModels(
     sliceWorkspacePackages(packages, {
       keepEntryPaths,
       keepModulePaths: new Set(sources.map((file) => file.path)),
     }),
+    sources,
   );
+};
+
+export const sealSelectedModels = (
+  packages: DirectoryWorkspace['packages'],
+  sources: readonly DirectoryFile[],
+) => {
+  const manifest = workspaceManifest(packages);
   return sealWorkspaceCandidate(
     { files: [], manifest, lock: emptyWorkspaceLock() },
     sources,
