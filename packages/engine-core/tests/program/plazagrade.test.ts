@@ -213,14 +213,14 @@ for (const cfg of [
   }
 }
 
-// Serialized plans captured with the exhaustive placement search at 14a19034b.
+// Exhaustive placement at 8daaf6b05 includes shared street junctions.
 const infill: WorldStructureCatalog = new Map([
   ['cottage', { id: 'cottage', role: 'dwelling', size: [8, 8, 8] }],
 ]);
 for (const [plan, digest] of [
   ['grid', '490d645635274599199b104b8d0ff0631a9c99b657c7a5a7cf18ff0f205c2ef9'],
-  ['hillside', '9b53977ee6033a0074aad008d48d364a09d86b9321ccee0b051e06d2287890a5'],
-  ['crossroads', 'd65cc9bf5dc6e11304ee48283ebfcc04e4b5d16d971b079dfedc76f858dfc177'],
+  ['hillside', '357548c157a8dfcaa407a77dfebaee2a401a7df71dd950f4c9ed9d861ab8303f'],
+  ['crossroads', 'cbb9225fc198dc2fc7dc8a9a19ecbbaae6ad99e227b46d31274e34f3040fa4d2'],
 ] as const) {
   const { planned } = planSettlement({ plan, radius: 42 }, infill);
   assert.equal(planned.entries.length, 13);
