@@ -11,7 +11,7 @@ export const CAMERA_PRESET_IDS = [
 export type CameraPresetId = (typeof CAMERA_PRESET_IDS)[number];
 export const CAMERA_VIEW_KINDS = ['world_spawn', 'world_preview', 'model', 'structure'] as const;
 export type CameraViewKind = (typeof CAMERA_VIEW_KINDS)[number];
-const CAMERA_FOCUS_MODES = ['auto_center', 'subject', 'distance'] as const;
+export const CAMERA_FOCUS_MODES = ['auto_center', 'subject', 'distance'] as const;
 const CAMERA_EXPOSURE_MODES = ['auto', 'manual'] as const;
 const CAMERA_METERING_MODES = ['center_weighted', 'average'] as const;
 interface CameraPresetFields {
@@ -114,9 +114,10 @@ const CAMERA_INPUT_WIRE = {
   darken_ev_per_sec: CAMERA_EXPOSURE_WIRE.darkenEvPerSec,
   metering: CAMERA_EXPOSURE_WIRE.metering,
 };
+export const unknownCameraField = (key: string): string => 'Unknown camera field "' + key + '"';
 /** Validates one authored field with the same rules as resolved camera records. */
 export const cameraFieldError = (key: string, value: unknown): string | null => {
-  if (!Object.hasOwn(CAMERA_INPUT_WIRE, key)) return 'Unknown camera field "' + key + '"';
+  if (!Object.hasOwn(CAMERA_INPUT_WIRE, key)) return unknownCameraField(key);
   const rule = CAMERA_INPUT_WIRE[key as keyof typeof CAMERA_INPUT_WIRE];
   const error = wireRecordError({ [key]: value }, { [key]: rule }, 'camera', true);
   if (error) return error;

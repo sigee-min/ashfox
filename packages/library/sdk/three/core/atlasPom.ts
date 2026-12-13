@@ -13,7 +13,7 @@ interface AtlasSettings {
 
 interface PomBinding {
   readonly base: ThreeProgramHook;
-  readonly tag: string;
+  readonly tag: () => string;
   readonly atlas?: AtlasSettings;
 }
 
@@ -21,7 +21,7 @@ const pomBindings = new WeakMap<THREE.Material, PomBinding>();
 
 export function installPomMaterialHook(
   std: THREE.MeshStandardMaterial,
-  tag: string,
+  tag: () => string,
   inject: (shader: THREE.WebGLProgramParametersWithUniforms) => void,
   atlas?: AtlasSettings,
 ): void {
@@ -29,7 +29,7 @@ export function installPomMaterialHook(
   const base = pomBindings.get(std)?.base ?? hooks.read(std);
   pomBindings.set(std, { base, tag, atlas });
   hooks.install(std, {
-    cacheKey: () => `${base.cacheKey?.call(std) ?? ''}|${tag}`,
+    cacheKey: () => `${base.cacheKey?.call(std) ?? ''}|${tag()}`,
     compile: (shader, r) => {
       base.compile?.call(std, shader, r);
       inject(shader);
@@ -102,11 +102,16 @@ export function bindAtlasPom(
     sunElevation: options?.sunElevation ?? previous?.atlas?.sunElevation ?? { value: 1 },
     depth,
   };
-  if (previous?.atlas && previous.tag === tag) {
+  if (previous?.atlas && previous.tag() === tag) {
     Object.assign(previous.atlas, settings);
     return;
   }
-  installPomMaterialHook(std, tag, (shader) => patchAtlasShader(shader, settings), settings);
+  installPomMaterialHook(
+    std,
+    () => tag,
+    (shader) => patchAtlasShader(shader, settings),
+    settings,
+  );
 }
 
 function patchAtlasShader(

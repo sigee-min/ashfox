@@ -10,6 +10,8 @@ import {
 } from '../../spec/wetness';
 import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
 import { threeAdapter } from './adapter';
+import { applyWorldLens, setWorldCamera, setWorldQuality } from './worldIntent';
+import type { ResolvedCamera } from '../../spec/camera';
 import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
 import { readWorldManifest } from '../../spec/worldManifest';
 import { resolveRelUrl } from './helpers';
@@ -61,6 +63,7 @@ import {
   extractWaterRippleMap,
 } from './worldWater';
 import { createAshfoxUnderwaterController, type AshfoxWaterHeightBins } from './worldUnderwater';
+import { updateWorldPomQuality } from './worldPomTier';
 import { bindWorldRootPom } from './worldWaterPom';
 import { createWorldAmbience } from './worldAmbience';
 import type { AmbiencePool } from './soundPool';
@@ -130,7 +133,9 @@ function createWorldHandle(
     seaLevel: manifest.seaLevel,
     worldState: manifest.worldState,
   };
-  const quality = worldOpts?.quality ?? 'balanced';
+  let quality = worldOpts?.quality ?? 'balanced';
+  let activeCamera: ResolvedCamera | undefined;
+  let attachedCamera = worldOpts?.camera ?? runtimeCamera;
   const particleBudget = createWorldParticleBudget(quality);
   const life = createWorldLifeController(root, manifest.worldState?.life, {
     npcs,
@@ -336,6 +341,8 @@ function createWorldHandle(
     camera?: THREE.Camera,
   ): AshfoxWorldAtmosphere => {
     if (renderer) initRenderer = renderer;
+    if (camera) attachedCamera = camera;
+    if (activeCamera) applyWorldLens(attachedCamera, activeCamera);
     if (!atmosphere) {
       atmosphere = createAshfoxWorldAtmosphere(scene, renderer, {
         quality,
@@ -440,7 +447,9 @@ function createWorldHandle(
     isDisposed: () => disposed,
     bindWindowMaterials: lighting.bindWindows,
     unbindWindowMaterials: lighting.unbindWindows,
-    quality,
+    get quality() {
+      return quality;
+    },
   });
 
   const defaultWaterSpeed = 0.08 * WORLD_WATER_DEFAULT_SETTINGS.flowSpeed;
@@ -495,6 +504,31 @@ function createWorldHandle(
     unloadChunk: streamer.unloadChunk,
     streamAround: streamer.streamAround,
     getLoadedChunks: () => [...streamer.loaded.values()].map((e) => e.handle),
+    setCamera(intent) {
+      if (disposed) return;
+      setWorldCamera(root, intent, attachedCamera);
+      activeCamera = intent;
+    },
+    setQuality(tier) {
+      if (disposed || quality === tier) return;
+      quality = setWorldQuality(tier, (next) => next);
+      weatherVfx.setQuality(quality);
+      lighting.setQuality(quality, scene);
+      updateWorldPomQuality(root, quality);
+      ambience?.setQuality(quality);
+      const attached = Boolean(atmosphere);
+      post?.dispose();
+      post = undefined;
+      atmosphere?.dispose();
+      atmosphere = undefined;
+      for (const entry of ownedWaterMats.values()) {
+        entry.surface.dispose();
+        for (const variant of entry.variants.values()) variant.dispose();
+      }
+      ownedWaterMats.clear();
+      syncWaterBinding();
+      if (attached) attachAtmosphere(initRenderer, attachedCamera);
+    },
     setTimeStage(stage) {
       const hit = manifest.worldState?.timeStages.find((s) => s.stage === stage);
       if (!hit) return undefined;
@@ -570,12 +604,14 @@ function createWorldHandle(
     },
     attachAtmosphere,
     render: (camera) => {
+      if (activeCamera) applyWorldLens(camera, activeCamera);
       if (post && post.render(camera)) return true;
       if (initRenderer) beforeRenderHook(initRenderer, scene, camera);
       return false;
     },
     update(dt, camera) {
       if (disposed) return;
+      if (activeCamera) applyWorldLens(camera, activeCamera);
       updateWater(dt);
       const uw = underwater.updateUnderwater(scene, camera, activeWaterMats, underwaterClarity);
       const ud = scene.userData as { __ashfoxUnderwater?: number };

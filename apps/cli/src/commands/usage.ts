@@ -151,7 +151,7 @@ export const CLI_USAGE: Readonly<Record<CliVerb, VerbUsage>> = Object.freeze({
   },
   render: {
     synopsis:
-      'render <input> [--view <name> ...] [--look <preset>] [--quality <tier>] [--output <file-or-dir>] [--stdin] [--input-json] [--name <name>]',
+      'render <input> [--view <name> ...] [--camera <preset>] [--camera-set key=value] [--look <preset>] [--quality <tier>] [--output <file-or-dir>] [--stdin] [--input-json] [--name <name>]',
     summary: 'Render declared PNG/GIF preview views',
     options: [
       {
@@ -159,9 +159,14 @@ export const CLI_USAGE: Readonly<Record<CliVerb, VerbUsage>> = Object.freeze({
         description: 'Declared preview block (default: default; repeatable for worlds only)',
       },
       {
-        flag: '--look <preset>',
-        description: 'Override the 3D preview lighting preset',
+        flag: '--camera <preset>',
+        description: 'Override the 3D world preview camera preset',
       },
+      {
+        flag: '--camera-set key=value',
+        description: 'Override fov, focus, aperture or ev (repeatable)',
+      },
+      { flag: '--look <preset>', description: 'Override the 3D preview lighting preset' },
       {
         flag: '--quality <tier>',
         description: 'Override the 3D preview quality tier (default: high)',

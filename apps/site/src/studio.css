@@ -1192,6 +1192,21 @@
   display: none;
 }
 
+[data-camera-panel]:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 16px;
+}
+
+[data-camera-panel] select {
+  color: inherit;
+  background: inherit;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  padding: 4px;
+}
+
 .panel-source-bar {
   position: sticky;
   z-index: 1;

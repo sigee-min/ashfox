@@ -1,3 +1,4 @@
+import type { ResolvedCamera } from '../../spec/camera';
 import type { WorldStagePolicy } from '../../spec/timeStages';
 import type * as THREE from 'three';
 import type { AshfoxCameraTarget } from './types';
@@ -332,6 +333,8 @@ export interface AshfoxWorldLoadOptions {
 }
 
 export interface AshfoxWorldHandle {
+  setCamera(camera: ResolvedCamera): void;
+  setQuality(tier: LookQualityTier): void;
   readonly id: string;
   readonly manifest: AshfoxWorldManifest;
   readonly root: THREE.Group;

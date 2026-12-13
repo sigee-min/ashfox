@@ -1,3 +1,5 @@
+import { prepareWorldSnapshot } from '@ashfox/asset-build';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -46,7 +48,7 @@ world tidal_glass {
   ${preview(views[0], 'quality = high;')}
   ${preview(views[1], 'quality = balanced;')}
   ${preview(views[2], '')}
-  ${preview(views[3], 'look = golden_hour; quality = high;')}
+  ${preview(views[3], '')}
   ${preview(views[4], 'look = overcast_moody; quality = mobile;')}
   ${preview(views[5], '')}
   region island {
@@ -77,7 +79,7 @@ function checkStagePolicy(original: ReturnType<typeof presetLook>): void {
       defaultStage: override.anchorStage,
       timeStages: urbanStages,
     });
-    assert.deepEqual(captureWorldState(worldState, undefined), snapshot);
+    assert.deepEqual(worldState, snapshot);
   }
 }
 
@@ -110,6 +112,7 @@ import { getActiveWorldPostLook } from '../../../../packages/library/sdk/three/c
 import { load as loadWorld, capture } from '@ashfox/render-core/observation/browser';
 export { capture };
 let frame;
+let previousPayload;
 let state;
 export function stages() {
   const { atmosphereProfile, defaultStage, timeStages } = state;
@@ -119,9 +122,11 @@ let disposed = 0;
 const renderers = new Set();
 export function load(payload) {
   state = undefined;
-  frame = { stage: payload.world.stage, preset: payload.world.resolvedLook?.preset ?? null, look: payload.world.look, position: payload.world.camPos, fov: payload.world.fovDeg };
+  previousPayload=JSON.stringify(payload.world);
+  frame = { stage: payload.world.stage, preset: payload.world.resolvedLook.preset, look: payload.world.look, position: payload.world.camPos, fov: payload.world.resolvedCamera.fov };
   loadWorld(payload);
 }
+export function serialized(){return previousPayload;}
 export function report() { return { ...frame, disposed, renderers: renderers.size }; }
 const before = Material.prototype.onBeforeRender;
 Material.prototype.onBeforeRender = function(renderer, scene, ...args) {
@@ -163,23 +168,42 @@ async function bundleObserver(): Promise<string> {
   return result.outputFiles[0]!.text;
 }
 
-async function verifyShots(file: string, browser: ChromeRenderer): Promise<void> {
-  const asset = await prepareObservation(sealObservation({ file }), { previewViews: views });
+async function verifyShots(file: string, browser: ChromeRenderer): Promise<string> {
+  const snapshot = sealObservation({ file });
+  const asset = await prepareObservation(snapshot, { previewViews: views });
   assert.ok(asset.worldView);
   assert.equal(new Set(asset.worldView.bundles.values()).size, 1);
   const signal = new AbortController().signal;
   const frames: string[] = [];
-  const controls = readRenderControls({ look: 'golden_hour', quality: 'high' });
+  let declarationPayload: unknown;
+  const controls = readRenderControls({
+    look: 'golden_hour',
+    quality: 'high',
+    cameraPreset: 'portrait_subject',
+    cameraSet: ['focus=subject'],
+  });
+  const flags = prepareWorldSnapshot(snapshot, undefined, {
+    previewViews: ['flags'],
+    controls,
+  });
+  const declared = asset.declarations.previews.find((p) => p.name === 'sunset')!;
+  const flagged = flags.declarations.previews.find((p) => p.name === 'flags')!;
+  assert.equal(JSON.stringify(flagged.resolvedCamera), JSON.stringify(declared.resolvedCamera));
+  assert.equal(flagged.resolvedCamera?.exposure.exposureEv, flagged.resolvedLook?.exposureEv);
   for (const [i, name] of views.entries()) {
     const quality = i === 1 ? 'balanced' : 'high';
     const spec = LOOK_QUALITY_TIERS[quality];
     const media = await renderMedia(
-      asset,
+      name === 'flags' ? { ...asset, declarations: flags.declarations } : asset,
       name,
       browser,
       signal,
       name === 'flags' ? controls : undefined,
     );
+    if (name === 'sunset')
+      declarationPayload = await browser.evaluate('AshfoxObserver.serialized()');
+    if (name === 'flags')
+      assert.equal(await browser.evaluate('AshfoxObserver.serialized()'), declarationPayload);
     frames.push(createHash('sha256').update(media.bytes).digest('hex'));
     if (name === 'sunset' || name === 'reset') {
       const expected: ReturnType<typeof presetLook> =
@@ -189,13 +213,14 @@ async function verifyShots(file: string, browser: ChromeRenderer): Promise<void>
         timeStages: deriveTimeStages(expected),
       });
     }
-    const preset = name === 'sunset' || name === 'flags' ? 'golden_hour' : null;
+    const preset: string =
+      name === 'sunset' || name === 'flags' ? 'golden_hour' : asset.worldView.world.look.preset;
     assert.deepEqual(await browser.evaluate('AshfoxObserver.report()'), {
       stage: 'golden_hour',
       activeStage: 'golden_hour',
       urbanStageLighting: false,
       preset,
-      active: preset ?? asset.worldView.world.look.preset,
+      active: preset,
       look: { quality, weather: 'rain', wetness: 0.4, rain: 0.25 },
       position: [32, 18, 44],
       fov: 52,
@@ -214,6 +239,7 @@ async function verifyShots(file: string, browser: ChromeRenderer): Promise<void>
   assert.equal(frames[4], frames[3]);
   assert.equal(frames[5], frames[0]);
   checkStagePolicy(asset.worldView.world.look);
+  return frames[3]!;
 }
 
 async function run(): Promise<void> {
@@ -226,9 +252,49 @@ async function run(): Promise<void> {
   try {
     const file = path.join(temp, 'assets/worlds/tidal_glass.ashfox');
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, source);
+    const { writeWorldPreview, applyCameraDesign } =
+      require('../../../site/src/studio/camera.js') as {
+        applyCameraDesign: (source: string, name: string, design: string) => string;
+        writeWorldPreview: (source: string, name: string, key: string, value: string) => string;
+      };
+    let edited = source;
+    for (const [key, value] of Object.entries({
+      preset: 'portrait_subject',
+      quality: 'high',
+      look: 'golden_hour',
+      focus: 'subject',
+    })) {
+      edited = writeWorldPreview(edited, 'sunset', key, value);
+      assert.equal(writeWorldPreview(edited, 'sunset', key, value), edited);
+    }
+    edited = applyCameraDesign(edited, 'default', 'sunset');
+    assert.equal(applyCameraDesign(edited, 'default', 'sunset'), edited);
+    fs.writeFileSync(file, edited);
     globals.ASHFOX_OBSERVER_BUNDLE = await bundleObserver();
-    await verifyShots(file, browser);
+    const declaredHash = await verifyShots(file, browser);
+    await browser.close();
+    // A fresh CLI process must carry the flags across the preparation worker boundary.
+    const flagged = execFileSync(
+      process.execPath,
+      [
+        path.resolve(__dirname, '../../dist/ashfox.cjs'),
+        'render',
+        file,
+        '--view',
+        'flags',
+        '--camera',
+        'portrait_subject',
+        '--camera-set',
+        'focus=subject',
+        '--look',
+        'golden_hour',
+        '--quality',
+        'high',
+      ],
+      { timeout: 55000 },
+    );
+    assert.equal(flagged.subarray(1, 4).toString(), 'PNG');
+    assert.equal(createHash('sha256').update(flagged).digest('hex'), declaredHash);
   } finally {
     await browser.close();
     if (previous === undefined) delete globals.ASHFOX_OBSERVER_BUNDLE;

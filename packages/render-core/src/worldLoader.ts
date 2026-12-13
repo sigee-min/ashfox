@@ -48,6 +48,7 @@ interface WorldManifestDoc extends WorldManifestWire {
 }
 
 interface LoadWorldOptions extends SettlementLoadOptions {
+  readonly quality?: import('../../library/sdk/spec/look').LookQualityTier;
   readonly onProgress?: (progress: number) => void;
   readonly camera?: THREE.Camera;
   readonly focus?: THREE.Vector3;
@@ -353,7 +354,7 @@ export const loadWorldFromManifestUrl = async (
   if (opts.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   opts.camera?.layers.enable(WORLD_DETAIL_LAYER);
   const root = createBaseWorldRoot(manifest);
-  const lighting = createWorldLighting(root, manifest.worldState);
+  const lighting = createWorldLighting(root, manifest.worldState, { quality: opts.quality });
   const floraUniforms = new Set<{ value: number }>();
   root.userData.updateFlora = (dt: number) => {
     if (!(dt > 0)) return;

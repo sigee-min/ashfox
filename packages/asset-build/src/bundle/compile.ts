@@ -23,12 +23,17 @@ export const checkSnapshot = (
 };
 
 /** Compiles a single-entry world snapshot without exporting all chunks or running full audit. */
-export const prepareWorldSnapshot = (snapshot: Snapshot, settings?: AshfoxSettingsOverride) => {
+export const prepareWorldSnapshot = (
+  snapshot: Snapshot,
+  settings?: AshfoxSettingsOverride,
+  request?: Parameters<typeof prepareWorldWorkspaceEntry>[4],
+) => {
   const prepared = prepareWorldWorkspaceEntry(
     snapshot.configuration,
     snapshot.files,
     undefined,
     settings,
+    request,
   );
   if (!prepared.ok) throw failureFromDiagnostics(prepared.diagnostics);
   return prepared;

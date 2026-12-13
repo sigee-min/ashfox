@@ -1,3 +1,4 @@
+import { exerciseCamera, element } from './inspectorFixture.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
@@ -27,33 +28,8 @@ const entry = (id) => ({
   sourceHref: `/source/${id}.ashfox`,
   outputHref: `/media/catalog/${id}.glb`,
 });
-const element = () => {
-  const handlers = new Map();
-  const children = [];
-  let html = '';
-  return {
-    dataset: {},
-    children,
-    textContent: '',
-    disabled: false,
-    hidden: false,
-    title: '',
-    get innerHTML() {
-      return html;
-    },
-    set innerHTML(value) {
-      html = value;
-      children.length = 0;
-    },
-    append: (...nodes) => children.push(...nodes),
-    setAttribute() {},
-    addEventListener: (type, fn) => handlers.set(type, fn),
-    // Bypass DOM disabled/hidden behavior to exercise the event guard too.
-    click: () => handlers.get('click')?.(),
-  };
-};
-
 const inspectorElements = () => {
+  const camera = element();
   const code = element();
   const button = element();
   const raw = element();
@@ -71,6 +47,7 @@ const inspectorElements = () => {
   const elements = new Map([
     ['[data-studio-inspector]', element()],
     ['[data-inspector-code]', code],
+    ['[data-camera-panel]', camera],
     ['[data-copy-asset-source]', button],
     ['[data-copy-asset-prompt]', prompt],
     ['[data-use-snippets]', useList],
@@ -83,7 +60,7 @@ const inspectorElements = () => {
     querySelector: (selector) => elements.get(selector) ?? null,
     querySelectorAll: () => [],
   };
-  return { root, code, button, raw, retry, specs, specRows, prompt, useList };
+  return { root, camera, code, button, raw, retry, specs, specRows, prompt, useList };
 };
 
 const timerFixture = () => {
@@ -491,6 +468,7 @@ for (const locale of localeRegistry.locales) {
   });
   assert.match(html, /<button[^>]*data-copy-asset-source disabled>/u);
   assert.match(html, /<button[^>]*data-source-retry hidden>/u);
+  await withInspector(locale, exerciseCamera);
   await withInspector(locale, exerciseFailure);
   await withInspector(locale, exerciseStale);
   await withInspector(locale, exerciseDeferredClipboard, { deferClipboard: true });

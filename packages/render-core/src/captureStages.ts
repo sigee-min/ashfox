@@ -11,11 +11,9 @@ export function captureWorldState<T extends CaptureStages>(
   state: T,
   look: WorldObservationPayload['resolvedLook'],
 ) {
-  return look
-    ? {
-        ...state,
-        defaultStage: look.anchorStage,
-        timeStages: deriveTimeStages(look, state.urbanStageLighting),
-      }
-    : state;
+  return {
+    ...state,
+    defaultStage: look.anchorStage,
+    timeStages: deriveTimeStages(look, state.urbanStageLighting),
+  };
 }

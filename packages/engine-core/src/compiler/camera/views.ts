@@ -15,6 +15,22 @@ export interface CameraViews {
   readonly previews: readonly PreviewCamera[];
 }
 
+export const resolvePreviewCamera = (
+  resolver: CameraResolver,
+  kind: 'world' | 'model' | 'structure',
+  lookEv: number,
+  source: string,
+  world?: CameraOverrides,
+  preview?: CameraOverrides,
+  controls?: CameraOverrides,
+): ResolvedCamera =>
+  resolver.resolve(
+    kind === 'world' ? 'world_preview' : kind,
+    lookEv,
+    { ...world, ...preview, ...controls },
+    source,
+  );
+
 export const resolveCameraViews = (
   resolver: CameraResolver,
   kind: 'world' | 'model' | 'structure',
@@ -29,19 +45,14 @@ export const resolveCameraViews = (
     overrides,
     source,
   );
-  const previewKind = kind === 'world' ? 'world_preview' : kind;
+
   return Object.freeze({
     camera,
     previews: Object.freeze(
       previews.map((preview) =>
         Object.freeze({
           name: preview.name,
-          camera: resolver.resolve(
-            previewKind,
-            lookEv,
-            { ...overrides, ...preview.camera },
-            source,
-          ),
+          camera: resolvePreviewCamera(resolver, kind, lookEv, source, overrides, preview.camera),
         }),
       ),
     ),

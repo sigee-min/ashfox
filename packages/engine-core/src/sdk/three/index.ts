@@ -63,6 +63,7 @@ const THREE_ADAPTER_MODULES: readonly string[] = [
 const THREE_CORE_MODULES: readonly string[] = [
   'types.ts',
   'worldTypes.ts',
+  'worldIntent.ts',
   'spriteTypes.ts',
   'worldAtmoMath.ts',
   'worldWaterMath.ts',
@@ -83,6 +84,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'vfx.ts',
   'actor.ts',
   'atlasPom.ts',
+  'worldPomTier.ts',
   'worldWaterPom.ts',
   'worldUnderwater.ts',
   'worldWater.ts',

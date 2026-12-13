@@ -1,3 +1,4 @@
+import { setWorldCamera, setWorldQuality } from '../../library/sdk/three/core/worldIntent';
 import { atmosphereFromLook } from '../../../packages/library/sdk/spec/lookAtmosphere';
 import { captureWorldState } from './captureStages';
 import { puddleTargetFor } from '../../../packages/library/sdk/spec/wetness';
@@ -106,7 +107,7 @@ const buildObservationCamera = (
 ): THREE.PerspectiveCamera => {
   const frustum = computeWorldFrustumPlanes(worldRoot);
   const camera = new THREE.PerspectiveCamera(
-    payload.fovDeg ?? 46,
+    payload.resolvedCamera.fov,
     aspect,
     frustum.near,
     frustum.far,
@@ -159,7 +160,7 @@ const pinWorldPrecision = (root: THREE.Object3D): void => {
 
 class ObservationWorld {
   private stage = new ObservationStage();
-  private activePreset?: string;
+  private activeLook?: string;
   private readonly originalMeta: Readonly<Record<string, unknown>>;
   private activeState?: AshfoxWorldStateMeta;
   private readonly output = new ObservationOutput();
@@ -203,6 +204,7 @@ class ObservationWorld {
     payload: WorldObservationPayload,
   ): Promise<ObservationWorld> {
     const bundle = await loadWorldFromManifestUrl(payload.manifestUrl, {
+      quality: host.quality,
       structures: payload.structures,
       loadGlb: (url) => loadGlb(loader, url),
     });
@@ -227,16 +229,15 @@ class ObservationWorld {
   // Keep the loaded chunks and life controller when a sequence changes lighting.
   private selectLook(payload: WorldObservationPayload): void {
     const look = payload.resolvedLook;
-    if (this.activePreset === look?.preset) return;
-    this.activePreset = look?.preset;
+    const key = JSON.stringify(look);
+    if (this.activeLook === key) return;
+    this.activeLook = key;
     this.activeState = this.state && captureWorldState(this.state, look);
-    this.root.userData.worldMeta = look
-      ? {
-          ...this.originalMeta,
-          atmosphere: atmosphereFromLook(look),
-          worldState: this.activeState,
-        }
-      : this.originalMeta;
+    this.root.userData.worldMeta = {
+      ...this.originalMeta,
+      atmosphere: atmosphereFromLook(look),
+      worldState: this.activeState,
+    };
     this.stage = new ObservationStage();
     this.lastShadowView = undefined;
     // An explicit stage is applied and baked by ObservationStage immediately below.
@@ -250,6 +251,7 @@ class ObservationWorld {
     const { look } = payload;
     this.selectLook(payload);
     const camera = buildObservationCamera(this.root, payload, aspect);
+    setWorldCamera(this.root, payload.resolvedCamera, camera, payload.lookAt);
     const life = this.acquireLife();
     try {
       const first = !this.attached;
@@ -290,11 +292,17 @@ class ObservationWorld {
       release() {},
     };
     if (!this.staticShadows)
-      return createWorldLifeController(this.root, this.state?.life, { npcs });
+      return createWorldLifeController(this.root, this.state?.life, {
+        npcs,
+        quality: this.host.quality,
+      });
     if (this.staticLife) {
       this.staticLife.reset();
     } else {
-      this.staticLife = createWorldLifeController(this.root, this.state?.life, { npcs });
+      this.staticLife = createWorldLifeController(this.root, this.state?.life, {
+        npcs,
+        quality: this.host.quality,
+      });
     }
     return this.staticLife;
   }
@@ -365,7 +373,7 @@ class ObservationWorld {
       post.setEnabled(!payload.transparent);
       if (payload.transparent)
         drawTransparentWorld(renderer, scene, camera, this.water, this.output);
-      else post.render(camera);
+      else post.render(camera, 0);
     } finally {
       if (rain) {
         rain.removeFromParent();
@@ -401,7 +409,7 @@ export class WorldObservationRenderer {
     this.renderer = createWorldRenderer(this.canvas, width, height);
   }
 
-  private acquireHost(quality: WorldObservationLook['quality']): WorldRenderHost {
+  private setQuality(quality: WorldObservationLook['quality']): WorldRenderHost {
     if (this.host?.quality === quality) return this.host;
     this.releaseHost();
     const scene = new THREE.Scene();
@@ -426,7 +434,7 @@ export class WorldObservationRenderer {
     try {
       if (this.canvas.width !== width || this.canvas.height !== height)
         this.renderer.setSize(width, height, false);
-      const host = this.acquireHost(payload.look.quality);
+      const host = setWorldQuality(payload.look.quality, (tier) => this.setQuality(tier));
       if (
         this.world?.manifestUrl !== payload.manifestUrl ||
         this.world.structuresKey !== structureKey(payload)

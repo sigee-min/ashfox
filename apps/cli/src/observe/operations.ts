@@ -31,7 +31,7 @@ import { captureStudio, presetLook } from './studioLook';
 import { traceRender } from './trace';
 import { resolveValidatedPreviewView } from './viewValidation';
 import { startWorldAssetServer } from './worldServer';
-import { resolveWorldViewCamera } from './worldView';
+import { resolveWorldViewCamera, worldIntent } from './worldView';
 
 export const MEDIA_LIMIT_BYTES = 32 * 1024 * 1024;
 
@@ -284,10 +284,9 @@ const renderWorldWebglMedia = async (
         structures: server.structures,
         camPos,
         lookAt,
-        ...(v.fov !== undefined ? { fovDeg: v.fov } : {}),
+        ...worldIntent(v),
         ...(v.stage !== 'final' ? { stage: v.stage } : {}),
         look: resolveWorldObservationLook(v),
-        ...(v.look ? { resolvedLook: presetLook(v.look) } : {}),
         transparent: v.background === 'transparent',
       } satisfies WorldObservationPayload,
     },

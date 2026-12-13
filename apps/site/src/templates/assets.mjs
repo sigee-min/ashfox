@@ -291,6 +291,7 @@ const renderInspector = (t, initial, locale) => `
         </div>
         <div class="panel-body">
           <div class="panel-pane" data-panel-source>
+            <div data-camera-panel hidden></div>
             <div class="panel-source-bar">
               <code data-inspector-source-path>${escapeHtml(initial.sourcePath)}</code>
               <div class="panel-source-actions">
