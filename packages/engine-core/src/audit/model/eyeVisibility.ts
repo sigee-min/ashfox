@@ -163,7 +163,7 @@ export const visibleTexel = (
       add3(scale3(box.ay, y), scale3(box.az, z)),
     );
     if (obstacles.some((block) => block(point))) return;
-    return support ? support.fromTop(point) : t;
+    return support ? support.fromTop(point) : point[1];
   };
   return { visible, skullArea: support?.area ?? 0 };
 };
