@@ -1,16 +1,16 @@
 # Layer 3 Godot 4 adapter bridge: ShaderMaterial, SubViewport, DirectionalLight3D, WorldEnvironment, Texture2DArray, MultiMeshInstance3D, AudioStreamPlayer3D, and Skeleton3D/AnimationPlayer pose hooks.
 # @ashfox:adapter-runtime-start
-func configure_audio_player(sound_id: String, player: AudioStreamPlayer3D) -> bool:
+func configure_audio_player(sound_id: String, player: AudioStreamPlayer3D, one_shot: bool = false) -> bool:
 	if player == null or not _audio_streams.has(sound_id):
 		return false
 	var stream: AudioStream = _audio_streams[sound_id]
-	var entry: Dictionary = _assets_by_id.get(sound_id, {})
-	var variants: Array = entry.get("variants", [])
-	if variants.size() > 0:
-		var v: Dictionary = variants[0]
+	if one_shot:
+		stream = stream.duplicate() as AudioStream
+	var v: Dictionary = _primary_variant(sound_id)
+	if one_shot or not v.is_empty():
 		var sr: float = float(v.get("sampleRate", 48000))
 		var playback: Dictionary = v.get("playback", {})
-		var is_loop: bool = playback.get("kind", "oneshot") == "loop"
+		var is_loop: bool = not one_shot and playback.get("kind", "oneshot") == "loop"
 		var loop_start: int = int(playback.get("startFrame", 0)) if is_loop else 0
 		var loop_end: int = int(playback.get("endFrame", 0)) if is_loop else 0
 		var loop_length: int = max(0, loop_end - loop_start)

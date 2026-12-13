@@ -33,7 +33,7 @@ const format = (template: string, value: unknown): string => {
 };
 
 // The GDScript Variant/container operations below are language primitives, not wire rules.
-const bindings = {
+export const bindings = {
   ...Object.fromEntries(
     ['INT', 'FLOAT', 'ARRAY', 'DICTIONARY', 'STRING', 'BOOL'].map((k) => [
       `TYPE_${k}`,
@@ -127,6 +127,8 @@ const gdStatement = (line: string): Statement => {
   if (variable) return { js: `let ${variable[1]} = ${gdExpression(variable[2]!)}` };
   const branch = /^if (.+):$/.exec(line);
   if (branch) return { js: `if (${gdExpression(branch[1]!)}) {`, close: '}' };
+  const assignment = /^(\w+(?:\.\w+)*(?:\[[^\]]+\])? [|&+-]?= )(.+)$/.exec(line);
+  if (assignment) return { js: assignment[1]! + gdExpression(assignment[2]!) };
   if (line === 'else:') return { js: 'else {', close: '}' };
   if (line.startsWith('elif '))
     return { js: 'else if (' + gdExpression(line.slice(5, -1)) + ') {', close: '}' };
@@ -145,8 +147,10 @@ const gdStatement = (line: string): Statement => {
     ) ||
     line.startsWith('_insert_rank(') ||
     line.startsWith('order(') ||
-    /^\w+\.(?:resize|fill|sort_custom|splice|pop)\(/.test(line) ||
-    /^\w+(?:\.\w+)?(?:\[[^\]]+\])? [|&+-]?= /.test(line)
+    /^(?:player\.(?:play|stop)|stream\.set_meta|_(?:release|select|start|prune|transition)|erase)\(/.test(
+      line,
+    ) ||
+    /^\w+\.(?:resize|fill|sort_custom|splice|pop)\(/.test(line)
   )
     return { js: gdExpression(line) };
   if (line === 'continue') return { js: line };
@@ -154,7 +158,7 @@ const gdStatement = (line: string): Statement => {
   throw new Error(`Unsupported GDScript statement: ${line}`);
 };
 
-const transpileClass = (name: string, lines: readonly string[]): string => {
+export const transpileClass = (name: string, lines: readonly string[]): string => {
   const output = [`const ${name} = (() => {`];
   const members: string[] = [];
   const stack: string[] = [''];
@@ -267,7 +271,7 @@ export function godotParticleBudget(runtime: string) {
   };
 }
 
-const ambientBody = (source: string, name: string) => {
+export const ambientBody = (source: string, name: string) => {
   const start = source.indexOf('func ' + name + '(');
   assert.ok(start >= 0, name);
   return '\t' + source.slice(start, source.indexOf('\n\n', start));

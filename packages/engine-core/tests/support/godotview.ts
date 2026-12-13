@@ -6,6 +6,7 @@ import vectors from '../../../library/sdk/spec/ambience.vectors.json';
 import { WORLD_AMBIENCE_TUNING } from '../../../library/sdk/spec/ambience';
 import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
 import { evaluateKernel } from './glslkernel';
+import { sharedSound } from './nativewire/godotaudio';
 import { godotAmbience, godotStops } from './nativewire/godot';
 import { WORLD_WIRE_FIXTURE } from '../project/worldwirefix';
 import { baseAtmosphere, NOON, testCamera } from './worldatmo';
@@ -159,6 +160,7 @@ export function verifyGodotView() {
   ambienceVectors();
   loadedRooms();
   weatherBeds();
+  sharedSound(runtime);
   probeStops();
   cameraVectors();
   budgets();

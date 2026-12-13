@@ -219,11 +219,12 @@ class AmbiencePlayer:
 		player.volume_db = -120.0
 		player.global_position = mix.position(choice.track.source, point)
 		player.bus = _route(choice.bus, room)
-		if not host.configure_audio_player(layer.sound, player):
+		var one_shot: bool = layer.has("intervalS")
+		if not host.configure_audio_player(layer.sound, player, one_shot):
 			free_players.append(player)
 			return
 		voices[choice.key] = {"player": player, "choice": choice, "gain": 0.0, "target": choice.gain, "end": deadline}
-		if layer.has("intervalS"):
+		if one_shot:
 			next_shot[choice.key] = clock + player.stream.get_length() + randf_range(layer.intervalS[0], layer.intervalS[1])
 
 	func _prune() -> void:
