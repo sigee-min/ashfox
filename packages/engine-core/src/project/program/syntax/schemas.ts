@@ -1,3 +1,5 @@
+import { vfxSchemas } from '../../vfx/schema';
+import { spriteSchemas } from '../../sprite/schema';
 import { modelSchemas, geometrySchemas } from './modelSchema';
 import type { DeclSchema, FieldType, RegisteredSchema } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
@@ -11,6 +13,8 @@ export const LANGUAGE_SCHEMAS = deepFreeze({
 // Model grammar blocks cannot be selected by user-defined design names.
 export const declarationSchemas = deepFreeze({
   design: LANGUAGE_SCHEMAS,
+  vfx: vfxSchemas,
+  sprite: spriteSchemas,
   model: modelSchemas,
   geometry: geometrySchemas,
 });

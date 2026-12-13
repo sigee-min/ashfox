@@ -1,3 +1,10 @@
+import {
+  readDeclaration,
+  loweredBlock,
+  readLiteral,
+  literalExpression,
+  type DeclSchema,
+} from '@ashfox/internal-contracts';
 import { suggestClosest } from '@ashfox/internal-contracts';
 
 export const SOUND_DOCS_HINT = "Hint: run 'ashfox docs sound'";
@@ -34,24 +41,25 @@ export const fail = (path: string, detail: string, hint = SOUND_DOCS_HINT): neve
   throw new SoundError(path, detail, hint);
 };
 
-export const closed = (
+export const soundBlock = (
   value: unknown,
-  keys: readonly string[],
+  schema: DeclSchema,
   path: string,
-  optional: readonly string[] = [],
 ): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     return fail(path, 'expected record');
   const record = value as Record<string, unknown>;
-  const allowedList = [...keys, ...optional];
-  const allowed = new Set(allowedList);
-  for (const key of Object.keys(record))
-    if (!allowed.has(key))
-      fail(`${path}.${key}`, `unknown field${soundDidYouMean(key, allowedList)}`);
-  for (const key of keys) if (!Object.hasOwn(record, key)) fail(`${path}.${key}`, 'missing field');
-  return record;
+  const error = readDeclaration(schema, loweredBlock(record), { schemas: {}, imports: new Set() })
+    .diagnostics[0];
+  if (!error) return record;
+  const key = error.actual!;
+  if (error.expected?.type === 'expression')
+    return fail(path + '.' + key.slice(8), 'missing field');
+  return fail(
+    path + '.' + key,
+    'unknown field' + soundDidYouMean(key, error.expected?.fields ?? []),
+  );
 };
-
 export const number = (
   value: unknown,
   min: number,
@@ -59,18 +67,16 @@ export const number = (
   path: string,
   integer = false,
 ): number => {
-  if (
-    typeof value !== 'number' ||
-    !Number.isFinite(value) ||
-    value < min ||
-    value > max ||
-    (integer && !Number.isInteger(value))
-  )
+  const result = readLiteral(
+    { kind: 'number', unit: 'none', min, max, integer },
+    literalExpression(value),
+  );
+  if (!result.value)
     return fail(
       path,
       `expected ${integer ? 'integer ' : ''}${min}..${max}; received ${String(value)}`,
     );
-  return value;
+  return result.value.value as number;
 };
 
 export const bool = (value: unknown, path: string): boolean => {
@@ -83,11 +89,12 @@ export const choice = <T extends string>(
   choices: readonly T[],
   path: string,
 ): T => {
-  if (typeof value !== 'string' || !choices.includes(value as T)) {
+  const result = readLiteral({ kind: 'enum', values: choices }, literalExpression(value));
+  if (!result.value) {
     const suggestion = typeof value === 'string' ? soundDidYouMean(value, choices) : '';
     return fail(path, `expected ${choices.join(' | ')}; received ${String(value)}${suggestion}`);
   }
-  return value as T;
+  return result.value.value as T;
 };
 
 export const list = (value: unknown, min: number, max: number, path: string): unknown[] => {

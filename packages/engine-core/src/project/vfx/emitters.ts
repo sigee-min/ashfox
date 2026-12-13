@@ -21,7 +21,7 @@ import {
   failVfx,
   type VfxParamEnv,
 } from './expr';
-import { readVfxBlock, type VfxDeclaration } from './keys';
+import { readVfxBlock, type VfxDeclaration } from './declarations';
 
 const readSlashArc = (
   props: Map<string, AshfoxExpr>,

@@ -1,5 +1,11 @@
 import {
   createLineTable,
+  spanInLineTable,
+  readDeclaration,
+  readLiteral,
+  blockSchema,
+  type DeclarationExpression,
+  type DeclSchema,
   positionInLineTable,
   readAshfoxIdent,
   readAshfoxString,
@@ -26,6 +32,9 @@ export class SoundCursor {
     readonly file: string,
   ) {
     this.lineTable = createLineTable(source);
+  }
+  span(start: number) {
+    return spanInLineTable(this.lineTable, start, this.offset);
   }
   fail(message: string, hint: string | undefined = SOUND_DOCS_HINT): never {
     const pos = positionInLineTable(this.lineTable, this.offset);
@@ -144,6 +153,24 @@ const readParenInterp = (
   return SMOOTH_EASINGS.has(e) ? 'smooth' : 'linear';
 };
 
+const curveValues = (cursor: SoundCursor, pts: readonly CurvePt[]) => {
+  const span = cursor.span(cursor.offset);
+  const transition = readLiteral(
+    { kind: 'transition', of: { kind: 'expression' } },
+    {
+      kind: 'transition',
+      span,
+      steps: pts.map(({ value }) => ({
+        value:
+          typeof value === 'number'
+            ? { kind: 'scalar', value, span }
+            : { kind: 'path', value: value.$param, span },
+      })),
+    },
+  );
+  if (!transition.value) return cursor.fail('curve transition requires at least 2 points');
+  return transition.value.value as readonly DeclarationExpression[];
+};
 const finishCurve = (
   cursor: SoundCursor,
   pts: CurvePt[],
@@ -155,7 +182,7 @@ const finishCurve = (
   const hasAt = pts.some((p) => p.at !== undefined);
   if (hasAt && pts.some((p) => p.at === undefined)) cursor.fail('mixed curve knot times');
   if (!hasAt) pts.forEach((p, i) => (p.at = i / (pts.length - 1)));
-  if (pts.length < 2) cursor.fail('curve transition requires at least 2 points');
+  const values = curveValues(cursor, pts);
   const isPos = pts.every((p) => typeof p.value !== 'number' || p.value > 0);
   const anySmooth = easings.some((e) => e !== undefined && SMOOTH_EASINGS.has(e));
   return {
@@ -163,7 +190,7 @@ const finishCurve = (
     interpolation: interp ?? (anySmooth ? 'smooth' : 'linear'),
     points: pts.map((p, i) => ({
       at: p.at!,
-      value: p.value,
+      value: bindAtom(values[i]!, dim),
       ...(i < pts.length - 1 && easings[i] ? { easing: easings[i] } : {}),
     })),
   };
@@ -208,42 +235,116 @@ export const parseCurveOrScalar = (cursor: SoundCursor, dim: UnitDim): unknown =
   return readTransition(cursor, dim);
 };
 
-export type KeyedField = readonly [string, UnitDim | 'enum' | 'bool' | 'range_sec'];
-const readKeyedVal = (cursor: SoundCursor, kind: KeyedField[1]): unknown => {
-  if (kind === 'enum') return parseEnumIdent(cursor);
-  if (kind === 'bool') return parseBool(cursor);
-  if (kind !== 'range_sec') return parseUnitScalar(cursor, kind);
-  const a = parseUnitScalar(cursor, 'sec');
-  cursor.take('..');
-  return [a, parseUnitScalar(cursor, 'sec')];
+type Atom = UnitDim | 'enum' | 'bool' | 'voice' | { readonly range: UnitDim };
+type AtomSpec = readonly [string, Atom];
+
+const literal = (cursor: SoundCursor, dim: UnitDim): DeclarationExpression => {
+  const start = cursor.offset;
+  const value = parseUnitScalar(cursor, dim);
+  const span = cursor.span(start);
+  return typeof value === 'number'
+    ? { kind: 'scalar', value, span }
+    : { kind: 'path', value: value.$param, span };
 };
 
-export const parseKeyedBlock = (
+const tokenValue = (cursor: SoundCursor, atom: Atom): DeclarationExpression => {
+  const start = cursor.offset;
+  if (atom === 'bool')
+    return { kind: 'boolean', value: parseBool(cursor), span: cursor.span(start) };
+  if (atom === 'enum') {
+    const value = parseEnumIdent(cursor);
+    return typeof value === 'string'
+      ? { kind: 'string', value, span: cursor.span(start) }
+      : { kind: 'path', value: value.$param, span: cursor.span(start) };
+  }
+  if (atom === 'voice') return { kind: 'string', value: cursor.dotted(), span: cursor.span(start) };
+  if (typeof atom === 'string') return literal(cursor, atom);
+  const min = literal(cursor, atom.range);
+  cursor.take('..');
+  const max = literal(cursor, atom.range);
+  return { kind: 'range', min, max, span: cursor.span(start) };
+};
+
+const bindAtom = (value: DeclarationExpression, atom: Atom): unknown => {
+  if (atom === 'voice' && value.kind === 'string' && value.value.includes('.'))
+    return { $ref: value.value };
+  if (value.kind === 'path') return { $param: value.value, $dim: atom === 'enum' ? 'raw' : atom };
+  if (value.kind === 'boolean' || value.kind === 'scalar' || value.kind === 'string')
+    return value.value;
+  throw new Error('Invalid sound literal');
+};
+
+const sourceSchema = (id: string, atoms: Record<string, AtomSpec>) => {
+  const fields = Object.fromEntries(
+    Object.entries(atoms).map(([key, [, atom]]) => {
+      const type =
+        typeof atom === 'object'
+          ? { kind: 'range' as const, of: { kind: 'expression' as const } }
+          : { kind: 'expression' as const };
+      return [key, { type, optional: true, doc: key }];
+    }),
+  );
+  return { id, doc: 'sound', since: 1, fields } as const satisfies DeclSchema;
+};
+
+const lookupAtom = (
   cursor: SoundCursor,
-  spec: Record<string, KeyedField> | null,
-  kindLabel: string,
+  atoms: Record<string, AtomSpec>,
+  id: string,
+  key: string,
+): Atom => {
+  if (Object.hasOwn(atoms, key)) return atoms[key]![1];
+  return cursor.fail(`unknown ${id} field "${key}"${soundDidYouMean(key, Object.keys(atoms))}`);
+};
+export const soundAssignments = (
+  cursor: SoundCursor,
+  id: string,
+  atoms?: Record<string, AtomSpec>,
 ): Record<string, unknown> => {
-  if (cursor.peek() !== '{')
-    cursor.fail(`sound.legacy-syntax: ${kindLabel} requires { ... } block`);
+  const start = cursor.offset;
+  if (cursor.peek() !== '{') cursor.fail(`sound.legacy-syntax: ${id} requires { ... } block`);
   cursor.take('{');
-  const out: Record<string, unknown> = {};
+  const entries = [];
+  const known = atoms ? Object.keys(atoms) : [];
   while (cursor.peek() !== '}') {
-    const rawKey = cursor.name();
-    if (/[A-Z]/.test(rawKey)) {
-      const suggestion = spec ? soundDidYouMean(rawKey, Object.keys(spec)) : '';
-      cursor.fail(`sound.legacy-syntax: camelCase "${rawKey}" removed${suggestion}`);
-    }
-    const [target, kind] = spec
-      ? (spec[rawKey] ??
-        cursor.fail(
-          `unknown ${kindLabel} field "${rawKey}"${soundDidYouMean(rawKey, Object.keys(spec))}`,
-        ))
-      : [rawKey, 'raw' as const];
-    if (Object.hasOwn(out, target)) cursor.fail(`duplicate ${kindLabel} field ${rawKey}`);
+    const pos = cursor.offset;
+    const key = cursor.name();
+
+    if (/[A-Z]/.test(key))
+      cursor.fail(`sound.legacy-syntax: camelCase "${key}" removed${soundDidYouMean(key, known)}`);
+    const atom = atoms ? lookupAtom(cursor, atoms, id, key) : 'raw';
     cursor.take('=');
-    out[target] = readKeyedVal(cursor, kind);
+    const value = tokenValue(cursor, atom);
     cursor.take(';');
+    entries.push({ key, value, span: cursor.span(pos) });
   }
   cursor.take('}');
-  return out;
+  const schema = atoms
+    ? sourceSchema(id, atoms)
+    : blockSchema(
+        id,
+        [],
+        entries.map((e) => e.key),
+      );
+  const result = readDeclaration(
+    schema,
+    { entries, span: cursor.span(start) },
+    { schemas: {}, imports: new Set() },
+  );
+  const error = result.diagnostics[0];
+  if (error) {
+    cursor.offset = error.span.start.offset;
+    return cursor.fail(`duplicate ${id} field ${error.actual}`);
+  }
+  return Object.fromEntries(
+    Object.entries(result.value!).map(([key, value]) => {
+      const [target, atom] = atoms?.[key] ?? [key, 'raw'];
+      return [
+        target,
+        typeof atom === 'object'
+          ? (value as DeclarationExpression[]).map((v) => bindAtom(v, atom.range))
+          : bindAtom(value as DeclarationExpression, atom),
+      ];
+    }),
+  );
 };

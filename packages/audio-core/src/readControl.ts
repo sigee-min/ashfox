@@ -1,5 +1,6 @@
+import { soundSchemas } from './schema';
 import type { Control, CurveEasing, CurvePoint, FilterSpec, GainControl } from './contract';
-import { choice, closed, fail, list, number } from './validate';
+import { choice, soundBlock, fail, list, number } from './validate';
 
 const CURVE_EASINGS: readonly CurveEasing[] = [
   'linear',
@@ -21,7 +22,7 @@ const validateControlPoint = (
   path: string,
 ): CurvePoint => {
   const p = `${path}.points[${i}]`;
-  const point = closed(raw, ['at', 'value'], p, ['easing']);
+  const point = soundBlock(raw, soundSchemas.point, p);
   const at = number(point.at, 0, 1, p + '.at');
   if (at <= previous || (i === 0 && at !== 0) || (i === count - 1 && at !== 1)) {
     fail(p + '.at', 'knots must strictly increase from 0 to 1');
@@ -42,7 +43,7 @@ export const readControl = (
   linear = false,
 ): Control => {
   if (typeof value === 'number') return number(value, min, max, path);
-  const c = closed(value, ['domain', 'interpolation', 'points'], path);
+  const c = soundBlock(value, soundSchemas.control, path);
   const domain = choice(c.domain, linear ? ['linear'] : ['linear', 'log'], path + '.domain');
   const interpolation = choice(c.interpolation, ['linear', 'smooth'], path + '.interpolation');
   let previous = -1;
@@ -69,11 +70,7 @@ export const readGainControl = (value: unknown, path: string): GainControl => {
   if (value && typeof value === 'object' && !Array.isArray(value) && 'env' in value) {
     const r = value as Record<string, unknown>;
     const env = choice(r.env, ['ad', 'adsr'], `${path}.env`);
-    const required =
-      env === 'ad'
-        ? (['env', 'attack'] as const)
-        : (['env', 'attack', 'decay', 'sustain', 'release'] as const);
-    closed(r, required, path, ['peak', 'curve']);
+    soundBlock(r, soundSchemas[env], path);
     const attack = number(r.attack, 0, 10, `${path}.attack`);
     const peak = r.peak !== undefined ? number(r.peak, 0.01, 2, `${path}.peak`) : undefined;
     const curve =
@@ -97,7 +94,7 @@ export const readGainControl = (value: unknown, path: string): GainControl => {
 
 /** Parse a per-voice SVF filter block. */
 export const readVoiceFilter = (value: unknown, path: string): FilterSpec => {
-  const f = closed(value, ['kind', 'cutoff'], path, ['q']);
+  const f = soundBlock(value, soundSchemas.filter, path);
   const kind = choice(f.kind, ['lowpass', 'highpass', 'bandpass', 'notch'], `${path}.kind`);
   const cutoff = readControl(f.cutoff, 20, 18000, `${path}.cutoff`);
   return {

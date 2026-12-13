@@ -74,7 +74,8 @@ export interface VfxDissolveAtlas {
   readonly blendMode: VfxBlendMode;
 }
 
-export type VfxPrimitiveKind = 'slash_arc' | 'ribbon' | 'ring' | 'beam' | 'dome';
+export const SLASH_ARC = 'slash_arc' as const;
+export type VfxPrimitiveKind = typeof SLASH_ARC | 'ribbon' | 'ring' | 'beam' | 'dome';
 
 export interface VfxSlashArcSpec {
   readonly kind: 'slash_arc';

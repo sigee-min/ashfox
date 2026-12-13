@@ -11,8 +11,7 @@ import {
   parseBool,
   parseCurveOrScalar,
   parseEnumIdent,
-  parseKeyedBlock,
-  type KeyedField,
+  soundAssignments,
 } from './sourceBlock';
 
 const parseVowels = (cursor: SoundCursor): string | ParamValue => {
@@ -259,79 +258,31 @@ export const parseVoiceBlock = (
   return d.voice;
 };
 
-const specMap = (s: string): Record<string, KeyedField> =>
-  Object.fromEntries(
-    s.split(' ').map((e) => {
-      const [k, t, d] = e.split(':');
-      return [k!, [t ?? k!, (d ?? 'raw') as KeyedField[1]]];
-    }),
+const parseSeqStep = (cursor: SoundCursor, id: string): Record<string, unknown> => {
+  const {
+    vary_timing: timing,
+    vary_pitch: pitchCents,
+    vary_gain: gain,
+    vary_duration: duration,
+    ...fields
+  } = soundAssignments(cursor, 'step', {
+    voice: ['voice', 'voice'],
+    at: ['at', 'sec'],
+    duration: ['duration', 'sec'],
+    gain: ['gain', 'raw'],
+    pitch: ['pitchCents', 'cents'],
+    vary_timing: ['vary_timing', { range: 'sec' }],
+    vary_pitch: ['vary_pitch', { range: 'cents' }],
+    vary_gain: ['vary_gain', { range: 'raw' }],
+    vary_duration: ['vary_duration', { range: 'raw' }],
+  });
+  const vary = Object.fromEntries(
+    Object.entries({ timing, pitchCents, gain, duration }).filter(
+      ([, value]) => value !== undefined,
+    ),
   );
-
-const VARY_SPEC = specMap(
-  'vary_timing:timing:sec vary_pitch:pitchCents:cents vary_gain:gain:raw vary_duration:duration:raw',
-);
-const REPEAT_SPEC = specMap('count:count:raw period:period:sec');
-const SPACE_SPEC = specMap(
-  'preset:preset:enum mix:mix:raw decay:decay:sec damping:damping:hz size:size:raw pre_delay_ms:preDelayMs:ms width:width:raw',
-);
-const MASTER_SPEC = specMap(
-  'gain:gainDb:db target:targetLufs:lufs peak:peakDb:db punch:punch:raw warmth:warmth:raw air:air:raw glue:glue:raw width:width:raw limit:limit:bool',
-);
-const LOOP_SPEC = specMap('at:at:range_sec xfade:xfade:sec');
-const STEP_SCALARS: Record<string, readonly [string, UnitDim]> = {
-  at: ['at', 'sec'],
-  duration: ['duration', 'sec'],
-  gain: ['gain', 'raw'],
-  pitch: ['pitchCents', 'cents'],
+  return { id, at: 0, ...fields, ...(Object.keys(vary).length ? { vary } : {}) };
 };
-
-const readStepField = (
-  cursor: SoundCursor,
-  key: string,
-  step: Record<string, unknown>,
-  vary: Record<string, unknown>,
-): void => {
-  if (key === 'voice') {
-    const ref = cursor.dotted();
-    step.voice = ref.includes('.') ? { $ref: ref } : ref;
-  } else if (key in VARY_SPEC) {
-    const [vk, dim] = VARY_SPEC[key]!;
-    const a = parseUnitScalar(cursor, dim as UnitDim);
-    cursor.take('..');
-    vary[vk] = [a, parseUnitScalar(cursor, dim as UnitDim)];
-  } else {
-    const allowed = ['voice', ...Object.keys(VARY_SPEC), ...Object.keys(STEP_SCALARS)];
-    const sc =
-      STEP_SCALARS[key] ??
-      cursor.fail(`unknown step field "${key}"${soundDidYouMean(key, allowed)}`);
-    step[sc[0]] = parseUnitScalar(cursor, sc[1]);
-  }
-};
-
-const parseSeqStep = (cursor: SoundCursor, stepId: string): Record<string, unknown> => {
-  cursor.take('{');
-  const step: Record<string, unknown> = { id: stepId, at: 0 },
-    vary: Record<string, unknown> = {},
-    seen = new Set<string>();
-  while (cursor.peek() !== '}') {
-    const key = cursor.name();
-    if (/[A-Z]/.test(key)) {
-      const allowed = ['voice', ...Object.keys(VARY_SPEC), ...Object.keys(STEP_SCALARS)];
-      cursor.fail(
-        `sound.legacy-syntax: camelCase "${key}" removed${soundDidYouMean(key, allowed)}`,
-      );
-    }
-    if (seen.has(key)) cursor.fail(`duplicate step field ${key}`);
-    seen.add(key);
-    cursor.take('=');
-    readStepField(cursor, key, step, vary);
-    cursor.take(';');
-  }
-  cursor.take('}');
-  if (Object.keys(vary).length > 0) step.vary = vary;
-  return step;
-};
-
 /** Lower a `seq <id> { ... }` block into a raw sequence record. */
 export const parseSeqDecl = (cursor: SoundCursor, path: string): Record<string, unknown> => {
   if (cursor.peek() !== '{') cursor.fail('sound.legacy-syntax: seq header attributes removed');
@@ -350,7 +301,10 @@ export const parseSeqDecl = (cursor: SoundCursor, path: string): Record<string, 
       cursor.take(';');
     } else if (stmt === 'repeat') {
       if (repeat) cursor.fail('duplicate repeat in seq');
-      repeat = parseKeyedBlock(cursor, REPEAT_SPEC, 'repeat');
+      repeat = soundAssignments(cursor, 'repeat', {
+        count: ['count', 'raw'],
+        period: ['period', 'sec'],
+      });
     } else if (stmt === 'step') {
       const stepId = cursor.name();
       cursor.spans.set(`${path}.steps[${steps.length}]`, cursor.offset);
@@ -367,7 +321,10 @@ export const parseSeqDecl = (cursor: SoundCursor, path: string): Record<string, 
 
 /** Lower a `loop { ... }` block; an omitted crossfade is derived after parameter resolution. */
 export const parseLoopBlock = (cursor: SoundCursor): Record<string, unknown> => {
-  const raw = parseKeyedBlock(cursor, LOOP_SPEC, 'loop');
+  const raw = soundAssignments(cursor, 'loop', {
+    at: ['at', { range: 'sec' }],
+    xfade: ['xfade', 'sec'],
+  });
   if (!Array.isArray(raw.at)) cursor.fail('loop requires at = <start>..<end>');
   const [start, end] = raw.at as [unknown, unknown];
   return { kind: 'loop', start, end, ...(raw.xfade !== undefined ? { crossfade: raw.xfade } : {}) };
@@ -375,10 +332,28 @@ export const parseLoopBlock = (cursor: SoundCursor): Record<string, unknown> => 
 
 /** Lower a `space { ... }` block into a raw space record. */
 export const parseSpaceBlock = (cursor: SoundCursor): Record<string, unknown> =>
-  parseKeyedBlock(cursor, SPACE_SPEC, 'space');
+  soundAssignments(cursor, 'space', {
+    preset: ['preset', 'enum'],
+    mix: ['mix', 'raw'],
+    decay: ['decay', 'sec'],
+    damping: ['damping', 'hz'],
+    size: ['size', 'raw'],
+    pre_delay_ms: ['preDelayMs', 'ms'],
+    width: ['width', 'raw'],
+  });
 
 /** Lower a `master { ... }` block into a raw master output record. */
 export const parseMasterBlock = (cursor: SoundCursor): Record<string, unknown> => ({
   gainDb: 0,
-  ...parseKeyedBlock(cursor, MASTER_SPEC, 'master'),
+  ...soundAssignments(cursor, 'master', {
+    gain: ['gainDb', 'db'],
+    target: ['targetLufs', 'lufs'],
+    peak: ['peakDb', 'db'],
+    punch: ['punch', 'raw'],
+    warmth: ['warmth', 'raw'],
+    air: ['air', 'raw'],
+    glue: ['glue', 'raw'],
+    width: ['width', 'raw'],
+    limit: ['limit', 'bool'],
+  }),
 });

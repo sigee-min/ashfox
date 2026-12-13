@@ -53,6 +53,18 @@ assert.deepEqual(
 );
 assert.equal(recipe.duration, 0.45);
 
+const parameterized = dsl
+  .replace('profile = foley;', 'params { low = 480hz; upper = 4ms; } profile = foley;')
+  .replace('0: 480hz', '0: low')
+  .replace('-4ms..4ms', '-4ms..upper');
+assert.deepEqual(parseSoundSource(parameterized), recipe);
+for (const [original, duplicate] of [
+  ['mix = 22%;', 'mix = 22%; mix = 23%;'],
+  ['vary_timing = -4ms..4ms;', 'vary_timing = -4ms..4ms; vary_timing = 0ms..1ms;'],
+] as const) {
+  assert.throws(() => parseSoundSource(dsl.replace(original, duplicate)), /duplicate/);
+}
+
 const products = compileSoundSource(dsl, 'dsl_demo.ashfox');
 assert.equal(products.length, 2);
 assert.equal(products[0]!.channels, 2);

@@ -1,3 +1,4 @@
+import { readLiteral } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../model/identity';
 import type {
   AshfoxExpr,
@@ -112,16 +113,15 @@ export const asChoice = <T extends string>(
   allowed: readonly T[],
   file: string,
   env?: VfxParamEnv,
-): T =>
-  assertClosedChoice(
-    asName(expr, file, env),
-    allowed,
-    file,
-    expr.span,
-    allowed.join(' | '),
-    failVfx,
+): T => {
+  const value = asName(expr, file, env);
+  const result = readLiteral(
+    { kind: 'enum', values: allowed },
+    { kind: 'path', value, span: expr.span },
   );
-
+  if (!result.value) return failVfx(file, expr.span, allowed.join(' | '), value, allowed);
+  return result.value.value as T;
+};
 /** VFX palettes carry opaque #rrggbb only; alpha comes from alpha curves, not palette hex. */
 export const VFX_HEX = /^#[0-9a-f]{6}$/i;
 

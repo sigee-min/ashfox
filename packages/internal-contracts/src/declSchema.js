@@ -41,6 +41,7 @@ const report = (ctx, span, expected, actual, candidates = []) => {
 };
 
 const numeric = (expr, unit) => {
+  if (expr.kind === 'scalar') return expr.value;
   if (expr.kind === 'unary') {
     const n = numeric(expr.operand, unit);
     return n === undefined ? undefined : expr.operator === '-' ? -n : n;
@@ -57,7 +58,7 @@ const numeric = (expr, unit) => {
 const scalarNumber = (type, expr) => {
   const value = numeric(expr, type.unit);
   if (!Number.isFinite(value) || value < type.min || value > type.max) return undefined;
-  if (type.integer && !Number.isInteger(value)) return undefined;
+  if ((type.integer || type.kind === 'int') && !Number.isInteger(value)) return undefined;
   return value;
 };
 
@@ -72,7 +73,8 @@ const pathValue = (ctx, type, expr) => {
   if (expr.kind !== 'path') return undefined;
   const name = expr.value;
   if (type.kind === 'tag') return tag.test(name) ? name : undefined;
-  if (type.kind === 'enum') return type.values.includes(name) ? name : undefined;
+  if (type.kind === 'enum' || type.kind === 'union')
+    return type.values.includes(name) ? name : undefined;
   const parts = name.split('.');
   if (parts.length !== (type.target === 'import' ? 1 : 2) || !parts.every((p) => reference.test(p)))
     return undefined;
@@ -80,12 +82,19 @@ const pathValue = (ctx, type, expr) => {
 };
 const scalar = (ctx, type, expr) => {
   switch (type.kind) {
+    case 'expression':
+      return expr;
+    case 'asset':
+      return expr.kind === 'string' || expr.kind === 'path' ? expr.value : undefined;
+    case 'int':
+    case 'float':
     case 'number':
       return scalarNumber(type, expr);
     case 'vec2':
     case 'vec3':
       return vector(type, expr);
     case 'tag':
+    case 'union':
     case 'enum':
     case 'ref':
       return pathValue(ctx, type, expr);
@@ -115,13 +124,17 @@ const readValue = (ctx, type, expr, depth) => {
   if (depth > 3 && (expr.kind === 'map' || expr.kind === 'list')) {
     return report(ctx, expr.span, { type: 'nesting depth', range: [0, 3] }, String(depth));
   }
+  if (type.kind === 'range' && expr.kind === 'range')
+    return [expr.min, expr.max].map((item) => readValue(ctx, type.of, item, depth + 1));
+  if (type.kind === 'transition' && expr.kind === 'transition' && expr.steps.length >= 2)
+    return expr.steps.map((step) => readValue(ctx, type.of, step.value, depth + 1));
   if (type.kind === 'list' && expr.kind === 'list') {
     if (expr.elements.length > type.maxItems)
       return report(ctx, expr.span, describe(type), String(expr.elements.length));
     return expr.elements.map((item) => readValue(ctx, type.of, item, depth + 1));
   }
   if (type.kind === 'record' && expr.kind === 'map')
-    return readRecord(ctx, type.schema, expr, depth + 1);
+    return decodeBlock(ctx, type.schema, expr, depth + 1);
   const value = scalar(ctx, type, expr);
   if (value === undefined) {
     const candidates =
@@ -144,7 +157,7 @@ const readEntry = (ctx, schema, result, entry, depth) => {
   result[key] = readValue(ctx, schema.fields[key].type, value, depth);
 };
 
-function readRecord(ctx, id, block, depth) {
+function decodeBlock(ctx, id, block, depth) {
   const schema =
     typeof id === 'string' ? (Object.hasOwn(ctx.schemas, id) ? ctx.schemas[id] : null) : id;
   if (!schema) {
@@ -170,6 +183,54 @@ function readRecord(ctx, id, block, depth) {
 
 exports.createDeclarationReader = (distance) => (schema, block, scope) => {
   const diagnostics = [];
-  const value = readRecord({ ...scope, distance, diagnostics }, schema, block, 1);
+  const value = decodeBlock({ ...scope, distance, diagnostics }, schema, block, 1);
   return frozen({ value: diagnostics.length ? null : value, diagnostics });
+};
+
+// Lowered blocks hold child objects whose validation needs domain context (e.g. canvas size).
+// Bind their keys here, leaving ownership and mutation of those objects with the caller.
+const origin = Object.freeze({ offset: 0, line: 1, column: 1 });
+const span = Object.freeze({ start: origin, end: origin });
+const scope = { schemas: {}, imports: new Set() };
+exports.blockSchema = (id, required, optional = []) => {
+  const entry = (key, optional) => [key, { doc: key, optional, type: { kind: 'expression' } }];
+  return frozen({
+    id,
+    doc: id,
+    since: 1,
+    fields: Object.fromEntries([
+      ...required.map((key) => entry(key, false)),
+      ...optional.map((key) => entry(key, true)),
+    ]),
+  });
+};
+exports.loweredBlock = (record) => ({
+  span,
+  entries: Object.entries(record).map(([key, raw]) => ({
+    key,
+    span,
+    value:
+      raw !== null && typeof raw === 'object'
+        ? { kind: 'child', key, span }
+        : exports.literalExpression(raw),
+  })),
+});
+exports.createLiteralReader = (readDeclaration) => (type, value) => {
+  const schema = {
+    id: 'literal',
+    doc: 'literal',
+    since: 1,
+    fields: { value: { type, optional: false, doc: 'value' } },
+  };
+  return readDeclaration(
+    schema,
+    { entries: [{ key: 'value', value, span: value.span }], span: value.span },
+    scope,
+  );
+};
+exports.literalExpression = (value) => {
+  if (typeof value === 'string') return { kind: 'path', value, span };
+  if (typeof value === 'boolean') return { kind: 'boolean', value, span };
+  if (typeof value === 'number') return { kind: 'scalar', value, span };
+  return { kind: 'invalid', span };
 };

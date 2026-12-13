@@ -1,3 +1,4 @@
+import { SOUND_SOURCE_KINDS } from './readSource';
 import {
   createLineTable,
   exceedsUtf8ByteLimit,
@@ -8,7 +9,7 @@ import type { SoundRecipe } from './contract';
 import { readRecipe } from './read';
 import { soundDidYouMean } from './validate';
 import { applySoundDefaults, parseParamBlock } from './soundParams';
-import { SoundCursor, parseEnumIdent, parseKeyedBlock } from './sourceBlock';
+import { SoundCursor, parseEnumIdent, soundAssignments } from './sourceBlock';
 import { parseUnitScalar, readNumberAndUnit, type ParamEntry, type UnitDim } from './soundUnits';
 import {
   literalEntryToDesignAst,
@@ -142,20 +143,6 @@ interface SoundUnitDraft {
   seenNonImport: boolean;
 }
 
-const VOICE_TYPES: Record<string, string> = {
-  noise: 'noise',
-  osc: 'osc',
-  fm: 'fm',
-  vocal: 'vocal',
-  chirp: 'chirp',
-  material: 'material',
-  granular: 'granular',
-  whoosh: 'whoosh',
-  waveguide: 'waveguide',
-  shockwave: 'shockwave',
-  particles: 'particles',
-};
-
 const checkExportScope = (cursor: SoundCursor, exported: boolean, draft: SoundUnitDraft): void => {
   if (exported && draft.kind !== 'module') cursor.fail('export applies only inside module');
   if (draft.kind === 'module' && !exported) cursor.fail('module declarations must be exported');
@@ -168,11 +155,11 @@ const parseVoiceDecl = (cursor: SoundCursor, exported: boolean, draft: SoundUnit
     cursor.fail('sound.legacy-syntax: voice requires ": <type>" in ashfox 1');
   const rawType = cursor.name();
   if (rawType === 'resonator') cursor.fail('sound.legacy-source: resonator is removed');
-  const sourceKind =
-    VOICE_TYPES[rawType] ??
-    cursor.fail(
-      `unknown voice source type "${rawType}"${soundDidYouMean(rawType, Object.keys(VOICE_TYPES))}`,
-    );
+  const sourceKind = SOUND_SOURCE_KINDS.includes(rawType)
+    ? rawType
+    : cursor.fail(
+        `unknown voice source type "${rawType}"${soundDidYouMean(rawType, SOUND_SOURCE_KINDS)}`,
+      );
   if (draft.voices.some((d) => d.id === id)) cursor.fail(`duplicate voice ${id}`);
   draft.voices.push({
     exported,
@@ -259,7 +246,7 @@ const parseSoundBodyStmt = (
   else if (first === 'preview') draft.previews.push(parsePreview(cursor, keyOffset));
   else if (first === 'variants') {
     if (Object.hasOwn(draft.body, 'variants')) cursor.fail('duplicate variants');
-    draft.body.variants = Object.entries(parseKeyedBlock(cursor, null, 'variants')).map(
+    draft.body.variants = Object.entries(soundAssignments(cursor, 'variants')).map(
       ([id, seed]) => ({ id, seed }),
     );
   } else if (first in BODY_BLOCKS) {

@@ -4,6 +4,35 @@
 const RETIRED_FILES = require('./retiredFiles');
 
 const GLOBAL_LEGACY_TOKENS = Object.freeze([
+  // #1401: shared declaration schemas own field checks.
+  'lowerTileScalar',
+  'readRecord',
+  'readChoice',
+  'VFX_KEYS',
+  'VfxKeyTable',
+  'assertVfxKey',
+  'addVfxProp',
+  'collectRootAssign',
+  'specMap',
+  'range_sec',
+  'readStepField',
+  'VARY_SPEC',
+  'STEP_SCALARS',
+  'REPEAT_SPEC',
+  'MASTER_SPEC',
+  'LOOP_SPEC',
+  'SPACE_SPEC',
+  'parseKeyedBlock',
+  'readKeyedVal',
+  'KeyedField',
+  'VOICE_TYPES',
+  'ROOT_REQUIRED',
+  'applyFieldDefaults',
+  'collectPropAssignments',
+  'resolveFieldValue',
+  'checkUnionValue',
+  'checkNumberBounds',
+  'resolveNumberValue',
   // #1400: model and module declaration schemas own closed fields and mechanism choices.
   'checkClosedProperties',
   'isOneOf',
@@ -381,6 +410,12 @@ const extractModelStatementScope = (file, source) => {
 
 const scanRetiredContractViolations = (file, source) => {
   const findings = [];
+  if (
+    file.startsWith('packages/audio-core/src/') &&
+    /\b(?:const|function)\s+closed\b/u.test(source)
+  ) {
+    findings.push({ kind: 'retired-contract', file, message: 'retired sound block reader' });
+  }
   for (const term of RETIRED_AUTHORED_CONTRACT_TERMS) {
     if (term.test(source)) {
       findings.push({

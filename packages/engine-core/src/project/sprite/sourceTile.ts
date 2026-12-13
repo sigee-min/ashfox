@@ -1,3 +1,5 @@
+import { readDeclaration, literalExpression } from '@ashfox/internal-contracts';
+import { declarationSchemas } from '../program/syntax/schemas';
 import {
   DEFAULT_ASHFOX_SETTINGS,
   resolveSettingsValue,
@@ -68,21 +70,6 @@ const syntaxFail = (file: string, span: SourceSpan, expected: string, actual: st
   });
 };
 
-const lowerTileScalar = (
-  val: unknown,
-  fallback: number,
-  min: number,
-  max: number,
-  file: string,
-  span: SourceSpan,
-): number => {
-  if (val === undefined) return fallback;
-  if (typeof val !== 'number' || !Number.isFinite(val) || val < min || val > max) {
-    return syntaxFail(file, span, `number ${min}..${max}`, String(val));
-  }
-  return val;
-};
-
 /** Lowers an `export tile <id> { ... }` sprite module block (64x64 default canvas). */
 export const lowerSpriteTileDecl = (
   file: string,
@@ -100,17 +87,31 @@ export const lowerSpriteTileDecl = (
   if ('palette' in item) {
     syntaxFail(file, decl.span, 'material declarations (sprite palette removed)', 'palette');
   }
-  const explicitNormalStrength =
-    item.normal_strength === undefined
-      ? undefined
-      : lowerTileScalar(item.normal_strength, blocks.normalStrength, 0, 4, file, decl.span);
+  const schema = declarationSchemas.sprite.tile;
+  const span = decl.span;
+  const entries = Object.keys(schema.fields)
+    .filter((key) => Object.hasOwn(item, key))
+    .map((key) => ({ key, value: { ...literalExpression(item[key]), span }, span }));
+  const result = readDeclaration(schema, { span, entries }, { schemas: {}, imports: new Set() });
+  const error = result.diagnostics[0];
+  if (error)
+    return syntaxFail(
+      file,
+      span,
+      'number ' + error.expected?.range?.join('..'),
+      error.actual ?? '',
+    );
+  const fields = result.value!;
   return {
     id: decl.name!,
     profile: 'tile',
     canvas: item.canvas as readonly [number, number],
-    roughness: lowerTileScalar(item.roughness, 0.85, 0, 1, file, decl.span),
-    metallic: lowerTileScalar(item.metallic, 0, 0, 1, file, decl.span),
-    normalStrength: resolveSettingsValue(explicitNormalStrength, blocks.normalStrength),
+    roughness: fields.roughness as number,
+    metallic: fields.metallic as number,
+    normalStrength: resolveSettingsValue(
+      fields.normal_strength as number | undefined,
+      blocks.normalStrength,
+    ),
     layers: item.layers as readonly Record<string, unknown>[],
   };
 };
