@@ -3,17 +3,16 @@ import { resolvePackedAtlasFilter } from '@ashfox/engine-core/exports/atlas';
 import { align4, clamp01 } from '@ashfox/internal-contracts';
 import {
   accessorByteSpan,
-  appendVec2Accessor,
   compactBufferViews,
   encodeGlb,
   relativePackUri,
-  rewriteVec2AccessorViews,
   type GlbJson,
   type GlbMaterial,
   type GlbPrimitive,
   type GlbTextureInfo,
   type GlbTextureTransform,
 } from './glbCodec';
+import { rewriteVec2AccessorViews, type UvOutput } from './glbUv';
 import type { PackedRect } from './raster';
 
 export interface BuiltWorldAtlas {
@@ -46,25 +45,6 @@ export interface MaterialRewritePlan {
   readonly roughnessFactor: number;
   readonly transform?: GlbTextureTransform;
 }
-
-const remapUvBuffer = (
-  rawUvs: Float32Array,
-  slot: PackedRect,
-  atlasW: number,
-  atlasH: number,
-  transform?: GlbTextureTransform,
-): Float32Array => {
-  const out = new Float32Array(rawUvs.length);
-  const [sx, sy] = transform?.scale ?? [1, 1];
-  const [ox, oy] = transform?.offset ?? [0, 0];
-  for (let i = 0; i < rawUvs.length; i += 2) {
-    const uEff = rawUvs[i]! * sx + ox;
-    const vEff = rawUvs[i + 1]! * sy + oy;
-    out[i] = (slot.x + clamp01(uEff) * slot.width) / atlasW;
-    out[i + 1] = (slot.y + clamp01(vEff) * slot.height) / atlasH;
-  }
-  return out;
-};
 
 const appendChunkToProp = (prop: PropRewriteTarget, bytes: Uint8Array): number => {
   const baseTotal = prop.binChunk.byteLength + (prop.extraBytes ?? 0);
@@ -181,22 +161,18 @@ const collectPrimitiveRewrite = (
   rewrites.set(idx, signatures);
 };
 
-const remapAccessor = (
-  prop: PropRewriteTarget,
-  groups: ReadonlyMap<string, AccessorRewrite>,
-  uvs: Float32Array,
-  canMutate: boolean,
-): Float32Array | undefined => {
-  for (const { plan, primitives } of groups.values()) {
-    const slot = plan.atlas.slotByKey.get(plan.slotKey)!;
-    const remapped = remapUvBuffer(uvs, slot, plan.atlas.width, plan.atlas.height, plan.transform);
-    if (canMutate) return remapped;
-    const newIdx = appendVec2Accessor(prop.gltf, remapped, (bytes) =>
-      appendChunkToProp(prop, bytes),
-    );
-    for (const prim of primitives) prim.attributes.TEXCOORD_0 = newIdx;
-  }
-  return undefined;
+const uvOutput = ({ plan, primitives }: AccessorRewrite): UvOutput => {
+  const { atlas, transform } = plan;
+  const slot = atlas.slotByKey.get(plan.slotKey)!;
+  const [sx, sy] = transform?.scale ?? [1, 1];
+  const [ox, oy] = transform?.offset ?? [0, 0];
+  return {
+    u: (u) => (slot.x + clamp01(u * sx + ox) * slot.width) / atlas.width,
+    v: (v) => (slot.y + clamp01(v * sy + oy) * slot.height) / atlas.height,
+    bind: (idx) => {
+      for (const prim of primitives) prim.attributes.TEXCOORD_0 = idx;
+    },
+  };
 };
 
 const remapPropUvs = (
@@ -211,54 +187,43 @@ const remapPropUvs = (
       collectPrimitiveRewrite(prim, plan, rewrites, raw);
     }
   }
-  rewriteVec2AccessorViews(
-    prop.gltf,
-    prop.binChunk,
-    rewrites.keys(),
-    indexNonExclusiveAccessors(prop.gltf),
-    (idx, uvs, exclusive) => {
-      const groups = rewrites.get(idx)!;
-      return remapAccessor(prop, groups, uvs, exclusive && !raw.has(idx) && groups.size === 1);
-    },
-    (bytes) => appendChunkToProp(prop, bytes),
+  const outputs = new Map<number, UvOutput[]>();
+  for (const [idx, groups] of rewrites) outputs.set(idx, Array.from(groups.values(), uvOutput));
+  const protectedIndices = indexNonExclusiveAccessors(prop.gltf);
+  for (const idx of raw) protectedIndices.add(idx);
+  rewriteVec2AccessorViews(prop.gltf, prop.binChunk, outputs, protectedIndices, (bytes) =>
+    appendChunkToProp(prop, bytes),
   );
 };
 
-const ensureAtlasTexture = (
-  gltf: GlbJson,
-  glbPath: string,
-  targetPath: string,
-  filter: 'nearest' | 'linear',
-  label: string,
-): number => {
-  const images = (gltf.images ??= []);
-  const samplers = (gltf.samplers ??= []);
-  const textures = (gltf.textures ??= []);
-  const uri = relativePackUri(glbPath, targetPath);
-  let imgIdx = images.findIndex((i) => i.uri === uri);
-  if (imgIdx < 0) {
-    imgIdx = images.length;
-    images.push({ uri, mimeType: 'image/png', name: label });
-  }
-  // The shared prop atlas is a packed atlas: the engine keeps it single-level.
-  const { magFilter, minFilter } = resolvePackedAtlasFilter(filter);
-  let samplerIdx = samplers.findIndex(
-    (s) =>
-      s.magFilter === magFilter &&
-      s.minFilter === minFilter &&
-      s.wrapS === 33071 &&
-      s.wrapT === 33071,
+const firstIndices = <T>(items: T[], key: (item: T) => string | undefined) => {
+  const indices = new Map<string, number>();
+  items.forEach((item, i) => {
+    const id = key(item);
+    if (id !== undefined && !indices.has(id)) indices.set(id, i);
+  });
+  return (item: T) => {
+    const id = key(item)!;
+    const existing = indices.get(id);
+    if (existing !== undefined) return existing;
+    const idx = items.push(item) - 1;
+    indices.set(id, idx);
+    return idx;
+  };
+};
+
+const indexAtlasTextures = ({ gltf, path }: PropRewriteTarget) => {
+  const image = firstIndices((gltf.images ??= []), (i) => i.uri);
+  const sampler = firstIndices((gltf.samplers ??= []), (s) =>
+    s.wrapS === 33071 && s.wrapT === 33071 ? `${s.magFilter}:${s.minFilter}` : undefined,
   );
-  if (samplerIdx < 0) {
-    samplerIdx = samplers.length;
-    samplers.push({ magFilter, minFilter, wrapS: 33071, wrapT: 33071 });
-  }
-  let texIdx = textures.findIndex((t) => t.source === imgIdx && t.sampler === samplerIdx);
-  if (texIdx < 0) {
-    texIdx = textures.length;
-    textures.push({ source: imgIdx, sampler: samplerIdx, name: label });
-  }
-  return texIdx;
+  const texture = firstIndices((gltf.textures ??= []), (t) => `${t.source}:${t.sampler}`);
+  return (targetPath: string, filter: BuiltWorldAtlas['filter'], name: string) => {
+    const source = image({ uri: relativePackUri(path, targetPath), mimeType: 'image/png', name });
+    const { magFilter, minFilter } = resolvePackedAtlasFilter(filter);
+    const idx = sampler({ magFilter, minFilter, wrapS: 33071, wrapT: 33071 });
+    return texture({ source, sampler: idx, name });
+  };
 };
 
 const compactIndexTable = <T>(
@@ -424,30 +389,18 @@ const texSlotInfo = (
     : { index, ...(extra !== undefined && extraKey ? { [extraKey]: extra } : {}) };
 
 const buildRewrittenMaterial = (
-  prop: PropRewriteTarget,
+  ensureAtlasTexture: ReturnType<typeof indexAtlasTextures>,
   prevMat: GlbMaterial,
   plan: MaterialRewritePlan,
 ): GlbMaterial => {
   const { atlas } = plan;
-  const baseTexIdx = ensureAtlasTexture(
-    prop.gltf,
-    prop.path,
-    atlas.basePath,
-    atlas.filter,
-    'world_props_atlas',
-  );
+  const baseTexIdx = ensureAtlasTexture(atlas.basePath, atlas.filter, 'world_props_atlas');
   const mrTexIdx = atlas.mrPath
-    ? ensureAtlasTexture(prop.gltf, prop.path, atlas.mrPath, atlas.filter, 'world_props_mr_atlas')
+    ? ensureAtlasTexture(atlas.mrPath, atlas.filter, 'world_props_mr_atlas')
     : undefined;
   const normalTexIdx =
     plan.hasNormal && atlas.normalPath
-      ? ensureAtlasTexture(
-          prop.gltf,
-          prop.path,
-          atlas.normalPath,
-          atlas.filter,
-          'world_props_normal_atlas',
-        )
+      ? ensureAtlasTexture(atlas.normalPath, atlas.filter, 'world_props_normal_atlas')
       : undefined;
   const normalTexture = texSlotInfo(normalTexIdx, prevMat.normalTexture?.scale, 'scale');
   const occlusionTexture = prevMat.occlusionTexture
@@ -475,9 +428,10 @@ export const rewritePropGlbInPlace = (
   matPlan: ReadonlyMap<number, MaterialRewritePlan>,
 ): number => {
   remapPropUvs(prop, matPlan);
+  const ensure = indexAtlasTextures(prop);
   const mats = prop.gltf.materials!;
   for (const [matIndex, plan] of matPlan.entries()) {
-    mats[matIndex] = buildRewrittenMaterial(prop, mats[matIndex]!, plan);
+    mats[matIndex] = buildRewrittenMaterial(ensure, mats[matIndex]!, plan);
   }
   const materialsAfter = deduplicateAndPruneMaterials(prop.gltf);
   stripUnusedTextureTransformExt(prop.gltf);

@@ -1,11 +1,10 @@
 import {
   MAX_DECODED_VIEW_BYTES,
   encodeGlbContainer,
-  encodeMeshoptGltfView,
   parseGlbContainer,
 } from '@ashfox/engine-core/exports/atlas';
-import { align4, clamp01 } from '@ashfox/internal-contracts';
-import { decodeViewBytes, type GlbBufferView } from './glbView';
+import { align4 } from '@ashfox/internal-contracts';
+import type { GlbBufferView } from './glbView';
 
 export type { GlbBufferView } from './glbView';
 
@@ -315,165 +314,42 @@ const resolveVec2AccessorLayout = (gltf: GlbJson, accessorIdx: number) => {
   };
 };
 
-type Vec2Layout = NonNullable<ReturnType<typeof resolveVec2AccessorLayout>>;
+export type Vec2Layout = NonNullable<ReturnType<typeof resolveVec2AccessorLayout>>;
 
-const readVec2Bytes = (layout: Vec2Layout, raw: Uint8Array): Float32Array => {
+export const scanVec2 = (
+  layout: Vec2Layout,
+  raw: Uint8Array,
+  visit: (u: number, v: number, i: number) => void,
+): void => {
   const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
-  const out = new Float32Array(layout.count * 2);
   for (let i = 0; i < layout.count; i += 1) {
     const off = layout.baseOffset + i * layout.stride;
-    out[i * 2] = layout.isFloat ? view.getFloat32(off, true) : view.getUint16(off, true) / 65535;
-    out[i * 2 + 1] = layout.isFloat
+    const u = layout.isFloat
+      ? view.getFloat32(off, true)
+      : Math.fround(view.getUint16(off, true) / 65535);
+    const v = layout.isFloat
       ? view.getFloat32(off + 4, true)
-      : view.getUint16(off + 2, true) / 65535;
+      : Math.fround(view.getUint16(off + 2, true) / 65535);
+    visit(u, v, i);
   }
-  return out;
 };
 
-/** Read a VEC2 TEXCOORD accessor (FLOAT, normalized USHORT, or meshopt). */
-export const readVec2Accessor = (
+export const groupVec2Layouts = (
   gltf: GlbJson,
-  binChunk: Uint8Array,
-  accessorIdx: number,
-): Float32Array | null => {
-  const layout = resolveVec2AccessorLayout(gltf, accessorIdx);
-  if (!layout) return null;
-  const raw = decodeViewBytes(layout.bv, binChunk);
-  return raw ? readVec2Bytes(layout, raw) : null;
-};
-
-const patchVec2Bytes = (
-  bytes: Uint8Array,
-  count: number,
-  stride: number,
-  baseOffset: number,
-  isFloat: boolean,
-  uvs: Float32Array,
-): { min: [number, number]; max: [number, number] } => {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let minU = Number.POSITIVE_INFINITY;
-  let minV = Number.POSITIVE_INFINITY;
-  let maxU = Number.NEGATIVE_INFINITY;
-  let maxV = Number.NEGATIVE_INFINITY;
-  for (let i = 0; i < count; i += 1) {
-    const u = uvs[i * 2]!;
-    const v = uvs[i * 2 + 1]!;
-    const outU = isFloat ? u : Math.round(clamp01(u) * 65535);
-    const outV = isFloat ? v : Math.round(clamp01(v) * 65535);
-    minU = Math.min(minU, outU);
-    minV = Math.min(minV, outV);
-    maxU = Math.max(maxU, outU);
-    maxV = Math.max(maxV, outV);
-    const off = baseOffset + i * stride;
-    if (isFloat) {
-      view.setFloat32(off, outU, true);
-      view.setFloat32(off + 4, outV, true);
-    } else {
-      view.setUint16(off, outU, true);
-      view.setUint16(off + 2, outV, true);
-    }
-  }
-  return { min: [minU, minV], max: [maxU, maxV] };
-};
-
-/** Append remapped UVs without changing an aliased source accessor. */
-export const appendVec2Accessor = (
-  gltf: GlbJson,
-  uvs: Float32Array,
-  append: (bytes: Uint8Array) => number,
-): number => {
-  const bytes = new Uint8Array(uvs.byteLength);
-  const count = uvs.length / 2;
-  const bounds = patchVec2Bytes(bytes, count, 8, 0, true, uvs);
-  const views = (gltf.bufferViews ??= []);
-  const bufferView = views.length;
-  views.push({ buffer: 0, byteOffset: append(bytes), byteLength: bytes.byteLength, target: 34962 });
-  const accessors = (gltf.accessors ??= []);
-  const idx = accessors.length;
-  accessors.push({ bufferView, componentType: 5126, count, type: 'VEC2', ...bounds });
-  return idx;
-};
-
-const appendRewrittenView = (
-  bv: GlbBufferView,
-  raw: Uint8Array,
-  append: (bytes: Uint8Array) => number,
-): void => {
-  const meshopt = bv.extensions?.EXT_meshopt_compression;
-  if (!meshopt) {
-    bv.byteOffset = append(raw);
-    return;
-  }
-  const encoded = encodeMeshoptGltfView(raw, meshopt);
-  if (!encoded) throw new Error('Cannot recompress rewritten GLB UV bufferView');
-  meshopt.byteOffset = append(encoded);
-  meshopt.byteLength = encoded.byteLength;
-};
-
-type Vec2Rewrite = (
-  accessorIdx: number,
-  raw: Float32Array,
-  exclusive: boolean,
-) => Float32Array | undefined;
-
-const allowsViewMutation = (bv: GlbBufferView): boolean => {
-  const meshopt = bv.extensions?.EXT_meshopt_compression;
-  return (
-    !meshopt || (meshopt.mode === 'ATTRIBUTES' && (!meshopt.filter || meshopt.filter === 'NONE'))
-  );
-};
-
-const rewriteVec2View = (
-  binChunk: Uint8Array,
-  layouts: ReadonlyMap<number, Vec2Layout>,
-  nonExclusive: ReadonlySet<number>,
-  allowMutation: boolean,
-  rewrite: Vec2Rewrite,
-  append: (bytes: Uint8Array) => number,
-): void => {
-  const bv = layouts.values().next().value!.bv;
-  const raw = decodeViewBytes(bv, binChunk);
-  if (!raw) throw new Error('Cannot decode GLB UV bufferView');
-  let edited: Uint8Array | undefined;
-  for (const [idx, layout] of layouts) {
-    const exclusive = allowMutation && !nonExclusive.has(idx);
-    const uvs = rewrite(idx, readVec2Bytes(layout, raw), exclusive);
-    if (!uvs) continue;
-    edited ??= layout.meshopt ? raw : new Uint8Array(raw);
-    const bounds = patchVec2Bytes(
-      edited,
-      layout.count,
-      layout.stride,
-      layout.baseOffset,
-      layout.isFloat,
-      uvs,
-    );
-    if (layout.acc.min) layout.acc.min = bounds.min;
-    if (layout.acc.max) layout.acc.max = bounds.max;
-  }
-  if (edited) appendRewrittenView(bv, edited, append);
-};
-
-/** Read each source view once, patch its exclusive lanes, and defer one payload per edited view. */
-export const rewriteVec2AccessorViews = (
-  gltf: GlbJson,
-  binChunk: Uint8Array,
   accessorIndices: Iterable<number>,
-  nonExclusive: ReadonlySet<number>,
-  rewrite: Vec2Rewrite,
-  append: (bytes: Uint8Array) => number,
-): void => {
+  invalid: (idx: number) => void,
+) => {
   const byView = new Map<number, Map<number, Vec2Layout>>();
   for (const idx of accessorIndices) {
     const layout = resolveVec2AccessorLayout(gltf, idx);
-    if (!layout) throw new Error(`Unsupported GLB UV accessor ${idx}`);
+    if (!layout) {
+      invalid(idx);
+      continue;
+    }
     const viewIdx = layout.acc.bufferView!;
     const group = byView.get(viewIdx) ?? new Map<number, Vec2Layout>();
     group.set(idx, layout);
     byView.set(viewIdx, group);
   }
-  for (const [viewIdx, layouts] of byView) {
-    const bv = gltf.bufferViews![viewIdx]!;
-    rewriteVec2View(binChunk, layouts, nonExclusive, allowsViewMutation(bv), rewrite, append);
-  }
+  return byView;
 };

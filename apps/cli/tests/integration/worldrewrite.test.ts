@@ -1,3 +1,4 @@
+import { readVec2Accessor } from './support/atlasimport';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import {
@@ -329,7 +330,7 @@ const assertPrimitiveUvs = (
     assert.equal(Boolean(acc.normalized), expected.normalized);
     assert.deepEqual(acc.min, bounds(expected.expectedUvs, expected.normalized).min);
     assert.deepEqual(acc.max, bounds(expected.expectedUvs, expected.normalized).max);
-    const actual = codec.readVec2Accessor(parsed.gltf, parsed.binChunk, idx);
+    const actual = readVec2Accessor(parsed.gltf, parsed.binChunk, idx);
     assert.deepEqual(Array.from(actual!), expected.expectedUvs);
     if (expected.cloned) {
       const key = JSON.stringify([expected.sourceAccessor, expected.expectedUvs]);

@@ -111,8 +111,8 @@ const sharedProp = (index: number, count: number, scale: number) => {
 const checkUvs = (count: number) => {
   const props = [sharedProp(0, count, 1), sharedProp(1, count, 2)];
   let reads = 0;
-  const read = codec.readVec2Accessor;
-  const spy = mock.getter(codec, 'readVec2Accessor', () => (...args: Parameters<typeof read>) => {
+  const read = codec.scanVec2;
+  const spy = mock.getter(codec, 'scanVec2', () => (...args: Parameters<typeof read>) => {
     reads++;
     return read(...args);
   });
@@ -121,7 +121,7 @@ const checkUvs = (count: number) => {
       props,
       props.map((p) => p.path),
     );
-    assert.equal(reads, 4);
+    assert.equal(reads, 8, 'four distinct accessor scans in inspection and four in rewrite');
     assert.equal(result.stats.texturesMerged, 5);
     assert.equal(result.stats.propsPacked, 2);
   } finally {
