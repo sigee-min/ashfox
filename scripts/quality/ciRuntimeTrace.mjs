@@ -158,7 +158,10 @@ export const validateRuntimeTrace = (trace, traceSha256, expectedUnits, root = R
   );
   const descendantUnits = unitObjects.filter(({ id }) => trace.units[id]?.descendantActivity);
   const descendantFallbackViolations = descendantUnits
-    .filter((unit) => !closureIndex.resolveUnit(unit, {}).always)
+    .filter((unit) => {
+      const { always, descendants } = closureIndex.resolveUnit(unit, {});
+      return !always && descendants !== 'wire';
+    })
     .map(({ id }) => id);
   return {
     schemaVersion: TRACE_SCHEMA_VERSION,

@@ -45,9 +45,12 @@ jobs:
         with:
           name: nightly-plan
           path: ci-plan
-      - run: npm run build:cli
-      - run: bash .github/scripts/native-wire.sh "${{ matrix.shard }}"
-      - run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
+      - if: matrix.cli
+        run: npm run build:cli
+      - if: matrix.native
+        run: bash .github/scripts/native-wire.sh "${{ matrix.shard }}"
+      - if: matrix.chrome
+        run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
       - run: node scripts/quality/ciTestJob.mjs
         env:
           ASHFOX_CAPTURE_EVIDENCE: ${{ runner.temp }}/ashfox-frames

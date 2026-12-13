@@ -1,3 +1,4 @@
+import { assertWorldPng } from './support/worldframe';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -28,6 +29,8 @@ const runTests = async (): Promise<void> => {
     assert.equal(west.status, 0, west.stdout + west.stderr);
     const eastMulti = fs.readFileSync(path.join(output, 'east.png'));
     const westMulti = fs.readFileSync(path.join(output, 'west.png'));
+    assertWorldPng(eastMulti, 96, 64, 'east');
+    assertWorldPng(westMulti, 96, 64, 'west');
     assert.equal(Buffer.compare(eastMulti, fs.readFileSync(eastSingle)), 0, 'east PNG parity');
     assert.equal(Buffer.compare(westMulti, fs.readFileSync(westSingle)), 0, 'west PNG parity');
     assert.notEqual(Buffer.compare(eastMulti, westMulti), 0);

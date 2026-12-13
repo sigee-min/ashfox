@@ -1,3 +1,4 @@
+import { assertWorldPng } from './support/worldframe';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -81,7 +82,7 @@ const checkWaterPngParity = ({ opaquePng, reusedPng, freshPng }: WaterResult): v
   assert.ok(decodePngBytesRgba(Buffer.from(opaquePng, 'base64')), 'water_opaque renders a PNG');
   const manyBytes = Buffer.from(reusedPng, 'base64');
   const singleBytes = Buffer.from(freshPng, 'base64');
-  const decoded = decodePngBytesRgba(manyBytes);
+  const decoded = assertWorldPng(manyBytes, 96, 64, 'water_transparent');
   assert.ok(decoded, 'water_transparent renders a decodable PNG');
   assert.ok(
     decoded.rgba.some((_, i) => i % 4 === 3 && decoded.rgba[i]! < 255),

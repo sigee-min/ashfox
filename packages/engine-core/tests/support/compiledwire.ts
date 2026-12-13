@@ -6,15 +6,24 @@ import { compileNodeBundle, readGameAssetManifest, readSnapshot } from '../../..
 import type { ManifestCase } from './gamecases';
 
 const REPO = path.resolve(__dirname, '../../../..');
-const SOURCES = [
-  { kind: 'models', name: 'tideline_heron', format: 'glb', id: 'bird.heron' },
-  { kind: 'sprites', name: 'stitched_panel', format: 'png', id: 'ui.panel' },
-  { kind: 'structures', name: 'kiln_hall', format: 'glb', id: 'structure.kiln' },
-  { kind: 'sounds', name: 'leaf_steps', format: 'wav', id: 'sfx.steps' },
-  { kind: 'sounds', name: 'wind_tunnel', format: 'wav', id: 'sfx.wind' },
-] as const;
+const copySources = (root: string) => {
+  const source = (kind: string, name: string, format: string, id: string) => {
+    const rel = `assets/${kind}/${name}.ashfox`;
+    const dest = path.join(root, rel);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.copyFileSync(path.join(REPO, 'docs/showcase', rel), dest);
+    return { kind, name, format, id };
+  };
+  return [
+    source('models', 'tideline_heron', 'glb', 'bird.heron'),
+    source('sprites', 'stitched_panel', 'png', 'ui.panel'),
+    source('structures', 'kiln_hall', 'glb', 'structure.kiln'),
+    source('sounds', 'leaf_steps', 'wav', 'sfx.steps'),
+    source('sounds', 'wind_tunnel', 'wav', 'sfx.wind'),
+  ];
+};
 
-const configuration = () => ({
+const configuration = (sources: ReturnType<typeof copySources>) => ({
   format: 'ashfox-workspace',
   version: 1,
   name: 'game-wire-conformance',
@@ -30,16 +39,18 @@ const configuration = () => ({
         dependencies: [],
       },
     },
-    ...[...new Set(SOURCES.map((s) => s.kind))].map((kind) => ({
+    ...[...new Set(sources.map((s) => s.kind))].map((kind) => ({
       name: kind,
       root: `assets/${kind}`,
       manifest: {
         format: 'ashfox-package',
         version: 1,
-        entries: SOURCES.filter((s) => s.kind === kind).map((s) => ({
-          name: s.name,
-          path: `${s.name}.ashfox`,
-        })),
+        entries: sources
+          .filter((s) => s.kind === kind)
+          .map((s) => ({
+            name: s.name,
+            path: `${s.name}.ashfox`,
+          })),
         modules: [],
         dependencies: [],
       },
@@ -48,7 +59,7 @@ const configuration = () => ({
   include: ['assets/**/*.ashfox'],
   ignore: [],
   build: { directory: 'dist/build' },
-  exports: SOURCES.map((s) => ({
+  exports: sources.map((s) => ({
     name: s.name,
     entry: { packageName: s.kind, entryName: s.name },
     format: s.format,
@@ -63,7 +74,7 @@ const configuration = () => ({
     unitsPerMeter: 16,
     pixelsPerUnit: 16,
     spriteFilter: 'nearest',
-    assets: SOURCES.map((s) => ({ id: s.id, source: s.name, path: `${s.kind}/${s.name}` })),
+    assets: sources.map((s) => ({ id: s.id, source: s.name, path: `${s.kind}/${s.name}` })),
   })),
 });
 
@@ -73,14 +84,9 @@ export const compiledManifests = async (): Promise<readonly ManifestCase[]> => {
   try {
     const module = 'assets/module/quay/quay.ashfox';
     fs.cpSync(path.join(REPO, 'docs/showcase', module), path.join(root, module));
-    for (const s of SOURCES) {
-      const rel = `assets/${s.kind}/${s.name}.ashfox`;
-      const dest = path.join(root, rel);
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.copyFileSync(path.join(REPO, 'docs/showcase', rel), dest);
-    }
+    const sources = copySources(root);
     const config = path.join(root, '.ashfoxworkspace');
-    fs.writeFileSync(config, JSON.stringify(configuration()));
+    fs.writeFileSync(config, JSON.stringify(configuration(sources)));
     const bundle = await compileNodeBundle(readSnapshot(config), 'game-wire-test', undefined, {
       noCache: true,
     });
@@ -93,7 +99,7 @@ export const compiledManifests = async (): Promise<readonly ManifestCase[]> => {
       const manifest = readGameAssetManifest(JSON.parse(json));
       assert.deepEqual(
         new Set(manifest.assets.map((asset) => asset.id)),
-        new Set(SOURCES.map((s) => s.id)),
+        new Set(sources.map((s) => s.id)),
       );
       const wind = manifest.assets.find((asset) => asset.id === 'sfx.wind');
       assert.ok(wind?.kind === 'sound' && wind.variants.length > 0);

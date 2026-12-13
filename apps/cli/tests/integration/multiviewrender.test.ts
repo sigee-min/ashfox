@@ -1,9 +1,10 @@
+import { assertWorldPng } from './support/worldframe';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { mock } from 'node:test';
-import { decodePngBytesRgba, type WorldGltfBundle } from '@ashfox/engine-core';
+import { type WorldGltfBundle } from '@ashfox/engine-core';
 import { prepareObservation, sealObservation } from '../../src/observe/prepare';
 import { runCliAsync } from './support/clispawn';
 import { WORLD } from './support/multiviewworld';
@@ -90,7 +91,7 @@ const checkTrace = (trace: readonly string[]): void => {
 const checkOutputs = (output: string, singleReferences: Readonly<Record<string, string>>): void => {
   assert.deepEqual(fs.readdirSync(output).sort(), VIEWS.map((view) => `${view}.png`).sort());
   for (const view of VIEWS) {
-    const image = decodePngBytesRgba(fs.readFileSync(path.join(output, `${view}.png`)));
+    const image = assertWorldPng(fs.readFileSync(path.join(output, `${view}.png`)), 96, 64, view);
     assert.ok(image, `${view} renders a decodable PNG`);
     assert.deepEqual([image.width, image.height], [96, 64]);
     if (view === VIEWS[0]) {

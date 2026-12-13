@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { revisions, revisionGraphs } from './ciRevisions.mjs';
 import { planDigest, validatePlan, formatPlanOutput } from './ciContract.mjs';
 import { prepare } from './ciPlan.mjs';
-import { selectTestUnits } from './ciTestClosure.mjs';
+import { buildTestClosureIndex, selectTestUnits } from './ciTestClosure.mjs';
 import timings from '../tests/unitTimings.js';
 
 const root = mkdtempSync(path.join(tmpdir(), 'ci-revisions-'));
@@ -40,6 +40,18 @@ try {
       },
     }),
   );
+  const wire = { kind: 'engine', id: 'packages/engine-core/tests/export/gamewire.test.ts' };
+  const native = 'packages/engine-core/tests/support/nativewire/native.ts';
+  const launch = "import {spawnSync} from 'node:child_process'; spawnSync('godot', ['--version']);";
+  const resolveWire = () => buildTestClosureIndex(root).resolveUnit(wire, {});
+  write(wire.id, "import '../support/nativewire/native';");
+  write(native, launch);
+  assert.equal(resolveWire().always, false);
+  write(native, launch + "import fs from 'node:fs'; fs.readFileSync(process.argv[2]);");
+  assert.equal(resolveWire().always, true);
+  write(native, launch + "import './extra';");
+  write('packages/engine-core/tests/support/nativewire/extra.ts', launch);
+  assert.equal(resolveWire().always, true);
   const old = 'packages/example/source.ts';
   const next = 'packages/other/new.ts';
   write(old, 'export const sample = 1;');
@@ -139,6 +151,8 @@ for (const mutate of [
   (p) => (p.scope.products.keys.models = 'bad'),
   (p) => p.nightlyOnly.pop(),
   (p) => (p.matrix.include[0].run = false),
+  (p) => (p.matrix.include[0].chrome = !p.matrix.include[0].chrome),
+  (p) => (p.matrix.include[0].native = !p.matrix.include[0].native),
   (p) => (p.budgets.cases = {}),
   (p) => p.jobs[0].engine.pop(),
   (p) => delete p.selection.reasons[p.selection.included[0]],
@@ -166,6 +180,22 @@ assert.deepEqual(
 );
 assert.equal(nightly.selection.included.length, new Set(nightly.selection.included).size);
 assert.ok(plan.nightlyOnly.length > 0);
+const main = prepare({ ...input, event: 'push', changedFiles: null }, timings.readTimingManifest());
+assert.deepEqual(main.selection.included, plan.selection.included);
+for (const replay of [main, plan, nightly]) {
+  assert.equal(replay.matrix.include.filter((row) => row.native).length, 1);
+  const owner = replay.matrix.include.findIndex((row) => row.native);
+  assert.ok(
+    replay.jobs[owner].engine.includes('packages/engine-core/tests/export/gamewire.test.ts'),
+  );
+  assert.equal(replay.matrix.include[owner].chrome, true);
+}
+assert.deepEqual(
+  main.jobs.flatMap((job) => job.capture),
+  ['optics-metrics'],
+);
+assert.ok(nightly.jobs.every((job, i) => !job.capture.length || nightly.matrix.include[i].chrome));
+
 if (plan.jobs.some((job) => job.load > 180000))
   console.warn('Full standard replay misses the 180 s ordinary PR target');
 console.log(

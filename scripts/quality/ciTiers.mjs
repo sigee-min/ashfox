@@ -18,6 +18,19 @@ export const uniqueAssignments = (text) => {
   inspect(file);
 };
 uniqueAssignments(readFileSync(new URL('../config/ci-tiers.json', import.meta.url), 'utf8'));
+const consumers = Object.fromEntries(
+  Object.entries(tiers.tools).map(([name, ids]) => [name, new Set(ids)]),
+);
+export const requirements = ({ engine, cli, capture }) => ({
+  native: engine.some((file) => consumers.native.has(file)),
+  chrome:
+    engine.some((file) => consumers.chrome.has(file)) ||
+    cli.some((file) => consumers.chrome.has(file)) ||
+    capture.some((group) => consumers.chrome.has('#' + group)),
+  cli:
+    cli.some((file) => consumers.cli.has(file)) ||
+    capture.some((group) => consumers.cli.has('#' + group)),
+});
 const pairs = tiers.nightly;
 const registered = new Set(tiers.standard);
 export const checkInventory = (units, standard, mapping) => {
@@ -78,6 +91,11 @@ export const tierInventory = (units, nightly, mapping = pairs) => {
   const byId = new Map(units.map((unit) => [id(unit), unit]));
   if (byId.size !== units.length) throw new Error('Duplicate discovered unit');
   validatePairs(mapping, byId);
+  if (mapping === pairs)
+    for (const [name, ids] of Object.entries(tiers.tools)) {
+      if (ids.length !== consumers[name].size || ids.some((id) => !byId.has(id)))
+        throw new Error('Invalid tool consumers: ' + name);
+    }
   const standard = units.filter((unit) => !Object.hasOwn(mapping, id(unit)));
   const selected = nightly ? units : standard;
   const project = (selection) => projectUnits(selected, nightly, mapping, byId, selection);

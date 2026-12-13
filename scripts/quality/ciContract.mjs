@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { CI_PLAN, DELIVERY_TRACKS } from './ciTestBudget.mjs';
 import tiers from '../config/ci-tiers.json' with { type: 'json' };
-import { tierOf } from './ciTiers.mjs';
+import { requirements, tierOf } from './ciTiers.mjs';
 import { executionBudgets } from './ciTimings.mjs';
 
 export const CHECK_RECORDS = [
@@ -27,7 +27,7 @@ export const matrixFor = (jobs, flags) => ({
       site,
       docs,
       run: tests || site || docs,
-      cli: job.cli.length > 0 || job.capture.length > 0,
+      ...requirements(job),
     };
   }),
 });
@@ -150,6 +150,9 @@ export const readPlan = (file, env = process.env) =>
 
 export const formatPlanOutput = (plan) => {
   const { scope, matrix } = plan;
+  const staticCli =
+    scope.staticTasks === 'all' ||
+    scope.staticTasks.some((task) => ['release:validate', 'release:sound'].includes(task));
   const outputs = {
     matrix,
     test_count: plan.jobs.length,
@@ -159,10 +162,8 @@ export const formatPlanOutput = (plan) => {
     ],
     runtime_trace: plan.trace,
     plan_digest: planDigest(plan),
-    build_cli:
-      matrix.include.some((row) => row.cli) ||
-      scope.staticTasks === 'all' ||
-      scope.staticTasks.some((task) => ['release:validate', 'release:sound'].includes(task)),
+    static_cli: staticCli,
+    build_cli: staticCli || matrix.include.some((row) => row.cli),
     cache_families: plan.cacheInputs,
   };
   return Object.entries(outputs)

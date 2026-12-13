@@ -1,3 +1,4 @@
+import './support/sheetencode';
 import { presetLook } from '../../src/observe/studioLook';
 const studio = { look: presetLook('sunlit_voxel'), quality: 'high', backdrop: 'sky' } as const;
 import assert from 'node:assert/strict';
@@ -32,7 +33,6 @@ import { captureVfxMedia } from '../../../../packages/render-core/src/observatio
 import { loadModelGlbScene } from '../../../../packages/render-core/src/glbModel';
 
 // Previews and captures play clips and flipbooks on the engine's time base (#R3-17..19).
-
 // 1. Loop clips wrap; once and hold_on_last_frame clips stop on the last frame.
 assert.equal(clipPlaybackTime('loop', 2, 2.5), 0.5);
 assert.equal(clipPlaybackTime('loop', 2, -0.5), 1.5);

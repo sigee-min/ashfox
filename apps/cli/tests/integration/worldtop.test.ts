@@ -1,3 +1,4 @@
+import { assertWorldPng } from './support/worldframe';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,7 +13,9 @@ try {
   const topPng = path.join(temp, 'top.png');
   const res = runCli('render', worldPath, '--output', topPng);
   assert.equal(res.status, 0, res.stdout + res.stderr);
-  assert.ok(isPngBytes(fs.readFileSync(topPng)));
+  const bytes = fs.readFileSync(topPng);
+  assert.ok(isPngBytes(bytes));
+  assertWorldPng(bytes, bytes.readUInt32BE(16), bytes.readUInt32BE(20), 'top');
   console.log('world top render cli test ok');
 } finally {
   fs.rmSync(temp, { recursive: true, force: true });

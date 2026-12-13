@@ -12,10 +12,34 @@ import tiers from '../config/ci-tiers.json' with { type: 'json' };
 import { readFileSync } from 'node:fs';
 import { runUnit } from './ciUnit.mjs';
 
-// A shared fixture family must call the same assertion in both tiers.
+import ts from 'typescript';
+
+// Include assertions inside the named helpers actually invoked by a split
+// test, without counting an unused import or another export in that module.
 const assertions = (file) => {
-  const source = readFileSync(new URL('../../' + file, import.meta.url), 'utf8');
-  return [...source.matchAll(/\b((?:check|test|assert)[A-Z]\w*)\s*\(/g)].map((m) => m[1]);
+  const url = new URL('../../' + file, import.meta.url);
+  const source = readFileSync(url, 'utf8');
+  const parse = (text) => ts.createSourceFile(file, text, ts.ScriptTarget.Latest);
+  const calls = (text) => [...text.matchAll(/\b(\w+)\s*\(/g)].map((m) => m[1]);
+  const names = new Set(calls(source));
+  for (const stmt of parse(source).statements) {
+    if (!ts.isImportDeclaration(stmt) || !stmt.moduleSpecifier.text.startsWith('./support/'))
+      continue;
+    const bindings = stmt.importClause?.namedBindings;
+    if (!bindings || !ts.isNamedImports(bindings)) continue;
+    const used = new Set(
+      bindings.elements
+        .filter((b) => names.has(b.name.text))
+        .map((b) => (b.propertyName ?? b.name).text),
+    );
+    const helper = parse(readFileSync(new URL(stmt.moduleSpecifier.text + '.ts', url), 'utf8'));
+    for (const line of helper.statements) {
+      if (!ts.isVariableStatement(line)) continue;
+      for (const decl of line.declarationList.declarations)
+        if (used.has(decl.name.text)) calls(decl.getText(helper)).forEach((n) => names.add(n));
+    }
+  }
+  return [...names].filter((n) => /^(?:check|test|assert)[A-Z]/.test(n) || n === 'roundRobinPart');
 };
 for (const [source, targets] of Object.entries(tiers.nightly)) {
   if (source.startsWith('#')) continue;

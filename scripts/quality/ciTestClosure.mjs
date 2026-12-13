@@ -8,6 +8,7 @@ import { normRel, toRepoRel, scanRuntimeReads } from './ciRuntimeReads.mjs';
 const require = createRequire(import.meta.url);
 const {
   affectedEffectfulModules,
+  indexConsumers,
   loadModuleClosureIndex,
   resolveModuleClosure,
 } = require('./moduleGraph');
@@ -66,11 +67,37 @@ const readWorkspaceEntries = (root) => {
   );
 };
 
-const hasDescendantLauncher = (modules, eager) => {
+// Gamewire runs generated SDKs and copied fixtures in temporary projects.
+// Its compiler uses the asset-build worker entrypoints. Keep every other
+// launcher conservative, including new ones in the same test closure.
+const workerRoot = 'packages/asset-build/src/node';
+const wireLaunchers = new Set([
+  'packages/engine-core/tests/support/nativewire/native.ts',
+  ...[
+    'diskCache',
+    'job',
+    'workerTask',
+    'worldChunkPool',
+    'configuration',
+    'workerPool',
+    'workerCore',
+    'workerNonWorld',
+    'workerWorld',
+  ].map((name) => `${workerRoot}/${name}.ts`),
+]);
+
+const descendantScope = (root, modules, eager, entry) => {
+  let bounded = false;
   for (const file of eager) {
-    if (modules.get(file)?.canLaunchDescendant) return true;
+    if (!modules.get(file)?.canLaunchDescendant) continue;
+    if (
+      entry !== 'packages/engine-core/tests/export/gamewire.test.ts' ||
+      !wireLaunchers.has(toRepoRel(file, root))
+    )
+      return 'unknown';
+    bounded = true;
   }
-  return false;
+  return bounded ? 'wire' : null;
 };
 
 const scanDependencies = ({ root, getScan, closure, relFiles, dataRoots }, initial) => {
@@ -102,10 +129,12 @@ const unitResolver = ({ root, cliFiles, cliEager, cliClosures, graphIndex, getSc
     const { eager } = closure;
     const relFiles = new Set(unit.kind === 'capture' ? [`${CAPTURE_DIR}/captureGroups.json`] : []);
     const dataRoots = new Set();
-    const initial =
-      closure.hasDynamicSpecifier ||
-      (unit.kind === 'engine' && hasDescendantLauncher(graphIndex.modules, eager));
+    const descendants =
+      unit.kind === 'engine' && descendantScope(root, graphIndex.modules, eager, relEntry);
+    if (descendants === 'wire') dataRoots.add(workerRoot);
+    const initial = closure.hasDynamicSpecifier || descendants === 'unknown';
     const scan = scanDependencies({ root, getScan, closure, relFiles, dataRoots }, initial);
+    const fixtures = [...relFiles].filter((file) => file.includes('/tests/'));
     let always = scan.always;
     if (scan.spawnsCli) {
       cliFiles.forEach((f) => relFiles.add(f));
@@ -113,7 +142,18 @@ const unitResolver = ({ root, cliFiles, cliEager, cliClosures, graphIndex, getSc
       CLI_ROOTS.forEach((r) => dataRoots.add(r));
       always ||= cliClosures.some((closure) => closure.hasDynamicSpecifier);
     }
-    unitCache.set(key, { entry, files: relFiles, dataRoots, always, eager });
+    const opaqueReads =
+      closure.opaqueReads || (scan.spawnsCli && cliClosures.some((item) => item.opaqueReads));
+    unitCache.set(key, {
+      entry,
+      files: relFiles,
+      dataRoots,
+      always,
+      eager,
+      fixtures,
+      opaqueReads,
+      descendants,
+    });
     return unitCache.get(key);
   };
 };
@@ -214,7 +254,66 @@ const selection = (units, reasons, alwaysCounts = counts()) => {
   };
 };
 
-const affectedInputs = (normalized, index) => {
+// A test imports implementations through named barrels and helper fixtures.
+// Walk callers only until a tested boundary is reached. In particular the
+// entire bundled CLI is not a reader of every engine export.
+export const implementation = /^(?:packages\/[^/]+|apps\/cli)\/src\/.*\.[cm]?[jt]sx?$/;
+const boundaryCache = new WeakMap();
+const boundaryIndex = (index, units, groups) => {
+  const cached = boundaryCache.get(index);
+  if (cached?.units === units && cached.groups === groups) return cached;
+  const { graphIndex, root } = index;
+  const users = new Map();
+  for (const unit of units) {
+    const info = index.resolveUnit(unit, groups);
+    for (const file of info.fixtures) {
+      const abs = path.resolve(root, file);
+      if (!users.has(abs)) users.set(abs, new Set());
+      users.get(abs).add(unitKey(unit));
+    }
+  }
+  const reverse = indexConsumers(graphIndex);
+  const boundaries = { users, reverse, root, units, groups };
+  boundaryCache.set(index, boundaries);
+  return boundaries;
+};
+
+const nearestReaders = ({ users, reverse, root }, target) => {
+  const readers = new Set();
+  const seen = new Set([target]);
+  let frontier = [target];
+  // Finish both the leaf and its immediate consumers even if a leaf test
+  // exists. Search deeper only when neither level has a contract.
+  for (let depth = 0; frontier.length && (depth < 2 || !readers.size); depth++) {
+    const next = [];
+    for (const file of frontier) {
+      for (const { file: caller } of reverse.get(file) ?? []) {
+        if (seen.has(caller)) continue;
+        seen.add(caller);
+        if (users.has(caller)) users.get(caller).forEach((key) => readers.add(key));
+        else if (implementation.test(toRepoRel(caller, root))) next.push(caller);
+      }
+    }
+    frontier = next;
+  }
+  return readers;
+};
+const directReaders = (units, groups, index, files) => {
+  const inputs = files.filter((f) => implementation.test(f));
+  const readers = new Map();
+  if (!inputs.length) return readers;
+  const boundaries = boundaryIndex(index, units, groups);
+  for (const file of inputs) {
+    const target = path.resolve(index.root, file);
+    const found = nearestReaders(boundaries, target);
+    if (!found.size && index.graphIndex.modules.has(target))
+      throw new Error('No proven test boundary for ' + file);
+    readers.set(file, found);
+  }
+  return readers;
+};
+
+const affectedInputs = (normalized, index, readers) => {
   const effective = new Set(normalized);
   for (const [pkg, entries] of index.packageEntries) {
     if (effective.has(pkg + '/package.json')) entries.forEach((entry) => effective.add(entry));
@@ -222,6 +321,7 @@ const affectedInputs = (normalized, index) => {
   const shared = effective.size && normalized.some((file) => file.startsWith('scripts/tests/'));
   return {
     root: index.root,
+    readers,
     effective: [...effective].sort(),
     normalized,
     effects: index.affectedEffects(normalized),
@@ -234,9 +334,13 @@ const affectedInputs = (normalized, index) => {
 };
 
 const reasonFor = (unit, info, inputs) => {
-  const { effective, normalized, effects } = inputs;
+  const { effective, normalized, effects, readers } = inputs;
   if (unit.kind === 'engine' ? inputs.engine : inputs.cli) return 'shared test harness';
-  const dependency = effective.find((file) => info.files.has(file));
+  const dependency = effective.find((file) =>
+    readers.has(file) && !info.opaqueReads
+      ? readers.get(file).has(unitKey(unit))
+      : info.files.has(file),
+  );
   if (dependency) return dependency;
   if (effects === null) return 'unresolved side effects';
   const effect = findAffectedEffect(effects, info.entry, info.eager);
@@ -252,7 +356,13 @@ const unionSelections = (units, changedFiles, captureGroups, indexes) => {
   if (indexes.length !== 2) throw new Error('Missing revision graph');
   const reasons = new Map();
   const results = indexes.map((index) =>
-    selectTestUnits(units, changedFiles, captureGroups, index),
+    selectRevision(
+      units,
+      changedFiles,
+      captureGroups,
+      index,
+      directReaders(units, captureGroups, index, changedFiles),
+    ),
   );
   for (const [i, result] of results.entries()) {
     for (const [key, value] of Object.entries(result.reasons)) {
@@ -266,14 +376,26 @@ const unionSelections = (units, changedFiles, captureGroups, indexes) => {
   return selection(units, reasons, results[0].alwaysCounts);
 };
 
+// Revision-bound plans use the nearest contracts from both graphs. A
+// standalone runtime trace must still audit the entire conservative closure.
 export const selectTestUnits = (units, changedFiles, captureGroups, closureIndex) => {
   if (!changedFiles)
     return selection(units, new Map(units.map((unit) => [unitKey(unit), 'full scope'])));
   if (!changedFiles.length) return selection(units, new Map());
+  const files = changedFiles.map(normRel).sort();
   if (Array.isArray(closureIndex))
-    return unionSelections(units, changedFiles, captureGroups, closureIndex);
-  const index = closureIndex ?? buildTestClosureIndex();
-  const inputs = affectedInputs(changedFiles.map(normRel).sort(), index);
+    return unionSelections(units, files, captureGroups, closureIndex);
+  return selectRevision(
+    units,
+    files,
+    captureGroups,
+    closureIndex ?? buildTestClosureIndex(),
+    new Map(),
+  );
+};
+
+const selectRevision = (units, files, captureGroups, index, readers) => {
+  const inputs = affectedInputs(files, index, readers);
   const reasons = new Map();
   const alwaysCounts = counts();
   for (const unit of units) {
