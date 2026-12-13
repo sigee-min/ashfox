@@ -57,8 +57,8 @@ const bindings = {
   gd_keys: (v: unknown) => Object.keys(dictionary(v)),
   gd_has: (v: unknown, key: string) =>
     Array.isArray(v) ? v.includes(key) : Object.hasOwn(dictionary(v), key),
-  gd_get: (v: unknown, key: string) =>
-    Object.hasOwn(dictionary(v), key) ? dictionary(v)[key] : null,
+  gd_get: (v: unknown, key: string, fallback: unknown = null) =>
+    Object.hasOwn(dictionary(v), key) ? dictionary(v)[key] : fallback,
   range: (n: number) => Array.from({ length: n }, (_, i) => i),
   gd_format: format,
 };
@@ -104,9 +104,10 @@ interface Statement {
 }
 
 const gdStatement = (line: string): Statement => {
-  const method = /^(?:static )?func (\w+)\((.*)\) -> (?:bool|String|int|void|float|Array):$/.exec(
-    line,
-  );
+  const method =
+    /^(?:static )?func (\w+)\((.*)\) -> (?:bool|String|int|void|float|Array|Dictionary):$/.exec(
+      line,
+    );
   if (method)
     return { js: `function ${method[1]}(${argsOf(method[2]!)}) {`, close: '}', member: method[1] };
   const constant = /^const (\w+) := (.+)$/.exec(line);
@@ -134,13 +135,14 @@ const gdStatement = (line: string): Statement => {
     /^(?:regex\.compile|_pack_ambient|image\.set_pixel|gd_append|_vfx_bins\[cell\]\.append)\(/.test(
       line,
     ) ||
+    line.startsWith('_insert_rank(') ||
     line.startsWith('order(') ||
-    /^\w+\.(?:resize|fill|sort_custom)\(/.test(line) ||
-    /^\w+(?:\.\w+)?(?:\[[^\]]+\])? [|&+]?= /.test(line)
+    /^\w+\.(?:resize|fill|sort_custom|splice|pop)\(/.test(line) ||
+    /^\w+(?:\.\w+)?(?:\[[^\]]+\])? [|&+-]?= /.test(line)
   )
     return { js: gdExpression(line) };
   if (line === 'continue') return { js: line };
-  if (/^\w+\.append\(.+\)$/.test(line)) return { js: gdExpression(line) };
+  if (/^\w+(?:\[\w+\])?\.append\(.+\)$/.test(line)) return { js: gdExpression(line) };
   throw new Error(`Unsupported GDScript statement: ${line}`);
 };
 
@@ -384,4 +386,65 @@ export function godotAmbient(runtime: string, life: object, weather: string) {
       instance._consider_ambient(entry, 15, { distance_to: () => 0, clamp: () => 0 }, groups, {});
   }
   return { error, pixels, visible: Object.values(groups).flatMap((g) => g.rows.map((r) => r.x)) };
+}
+
+/** Run the generated index, bounded selection and shadow budget with Godot container primitives. */
+function pointPoolSource(runtime: string) {
+  const start = runtime.indexOf('\tstatic func _mount_key(');
+  const end = runtime.indexOf('\tfunc _outdoor_gain(', start);
+  const activity = runtime.slice(
+    runtime.indexOf('\tstatic func _point_activity('),
+    runtime.indexOf('\tfunc _select_lights('),
+  );
+  const constants = runtime.match(/^const (?:WORLD_POINT_LIGHT|FIXTURE_WEIGHTS) := .*$/gm)!;
+  assert.ok(start > 0 && end > start && activity.length);
+  const masked = maskLiterals(runtime.slice(start, end) + activity);
+  const code = masked.code
+    .replace('id.left(id.rfind(', 'id.slice(0, id.lastIndexOf(')
+    .replace('items.pop_back()', 'items.pop()')
+    .replace('items.insert(i, entry)', 'items.splice(i, 0, entry)');
+  return masked.restore(
+    transpileClass('Pool', [...constants.map((v) => '\t' + v), ...code.split('\n')]),
+  );
+}
+
+export function godotPointPool(runtime: string) {
+  const source = pointPoolSource(runtime);
+  const primitives = {
+    ...bindings,
+    _bins: Object.create(null),
+    floori: Math.floor,
+    ceili: Math.ceil,
+    maxi: Math.max,
+    sqrt: Math.sqrt,
+    Vector2i: (x: number, z: number) => [x, z].join(','),
+    Vector3: (x: number, y: number, z: number) => [x, y, z],
+    AshfoxWorldWire: {
+      _is_num: Number.isFinite,
+      _vec3: (v: unknown) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite),
+    },
+    smoothstep: (lo: number, hi: number, v: number) => {
+      const t = Math.min(1, Math.max(0, (v - lo) / (hi - lo)));
+      return t * t * (3 - 2 * t);
+    },
+  };
+  type Entry = { id: number; data: { id: string } };
+  const pool = new Function(...Object.keys(primitives), source + '\nreturn Pool;')(
+    ...Object.values(primitives),
+  ) as {
+    _index_point_sources(state: object, bins: object): string;
+    _nearby(focus: object, forward: object, level: number, count: number): Entry[];
+    _point_activity(entries: Entry[], budget: number): Record<number, boolean>;
+  };
+  return {
+    index: (state: object) => pool._index_point_sources(state, primitives._bins),
+    select: (focus: object, forward: object, level: number, count: number, budget: number) => {
+      const entries = pool._nearby(focus, forward, level, count);
+      const active = pool._point_activity(entries, budget);
+      return {
+        ids: entries.map((e) => e.data.id),
+        shadows: entries.filter((e) => active[e.id]).map((e) => e.data.id),
+      };
+    },
+  };
 }

@@ -1,3 +1,4 @@
+import { WORLD_POINT_LIGHT } from '../../spec/lightFixtures';
 import * as THREE from 'three';
 import { WORLD_ATMO_TUNING } from '../../spec/atmo';
 import { POINT_SHADOW_MAP_SIZE } from '../../spec/pointShadows';
@@ -316,7 +317,8 @@ export function createWorldLighting(
       for (let i = 0; i < nearby.size; i += 1) {
         const entry = nearby.values[i]!;
         const source = entry.source;
-        entry.shadowed = source.data.shadow === true && shadowCount < shadows;
+        entry.shadowed =
+          (source.data.shadow ?? WORLD_POINT_LIGHT.shadow) === true && shadowCount < shadows;
         if (entry.shadowed) shadowCount += 1;
         let assigned = false;
         let free: PointSlot | undefined;

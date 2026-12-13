@@ -1,11 +1,18 @@
-	func _select_lights(focus: Vector3, frame: int) -> void:
-		var nearby := _nearby(focus)
+	static func _point_activity(nearby: Array, budget: int) -> Dictionary:
 		var active := {}
 		var shadows := 0
-		for i in range(nearby.size()):
-			var source: Dictionary = nearby[i]
+		for source in nearby:
 			var id := int(source.id)
-			active[id] = shadows < _tier.shadowedPointLights and source.data.get("shadow", true)
+			active[id] = shadows < budget and source.shadow
+			if active[id]:
+				shadows += 1
+		return active
+
+	func _select_lights(focus: Vector3, frame: int, forward: Vector3) -> void:
+		var nearby := _nearby(focus, forward, _outdoor_gain(), _tier.maxPointLights)
+		var active := _point_activity(nearby, _tier.shadowedPointLights)
+		for source in nearby:
+			var id := int(source.id)
 			if not _lights.has(id):
 				var light := OmniLight3D.new()
 				root.add_child(light)
@@ -16,7 +23,6 @@
 			lamp.light_energy = source.data.intensity * (_outdoor_gain() if source.outdoor else 1.0)
 			lamp.omni_range = source.data.radius
 			if active[id]:
-				shadows += 1
 				_schedule.activate(id, lamp.global_position, lamp.omni_range, frame)
 		for id in _lights.keys():
 			if not active.has(id):

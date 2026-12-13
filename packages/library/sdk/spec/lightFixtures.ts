@@ -39,3 +39,18 @@ export interface WorldLightEnclosure {
   readonly min: readonly [number, number, number];
   readonly max: readonly [number, number, number];
 }
+
+/** Pool selection and descriptor defaults projected into native SDKs at generation time. */
+export const WORLD_POINT_LIGHT = Object.freeze({
+  shadow: false,
+  binMetres: 24,
+  activeRange: 84,
+  mountPrecision: 1024,
+  outdoorRadius: 1.65,
+  interiorRadius: 1.25,
+  reserveShare: 8,
+  offViewWeight: 0.3,
+  minForward: 1e-4,
+  viewStart: -0.25,
+  viewEnd: 0.5,
+});

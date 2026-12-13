@@ -1,3 +1,4 @@
+import { WORLD_POINT_LIGHT, worldLightFixtures } from '../../../../library/sdk/spec/lightFixtures';
 import { unityLifeModels } from '../lifeModels';
 import {
   resolveSdkMajor,
@@ -85,6 +86,24 @@ const emitUnityShaders = (major: SdkMajor<'unity'>) => {
   };
 };
 
+const injectPointPolicy = (runtime: string): string => {
+  const defaults = injectRequiredMarker(
+    runtime,
+    '/* @ashfox:point-shadow */',
+    String(WORLD_POINT_LIGHT.shadow),
+    'ManifestAndStream.cs',
+  );
+  return injectRequiredMarker(
+    defaults,
+    '// @ashfox:fixture-weights',
+    worldLightFixtures
+      .entries()
+      .map(([id, weight]) => `{ ${JSON.stringify(id)}, ${weight}d },`)
+      .join('\n            '),
+    'ManifestAndStream.cs',
+  );
+};
+
 const composeUnityRuntime = (
   major: SdkMajor<'unity'>,
   crowdShader: string,
@@ -103,7 +122,7 @@ const composeUnityRuntime = (
     buildUnityRuntimeTuningBlock(crowdShader, terrainArrayShader),
   );
   runtime = injectRequiredMarker(
-    runtime,
+    injectPointPolicy(runtime),
     '    // @ashfox:wet-binding',
     `// @ashfox:wet-binding-start\n${unitySection(waterAtmoSrc, 'wet-binding', 'wet binding in WaterAndAtmoMath.cs')}\n// @ashfox:wet-binding-end`,
     'ManifestAndStream.cs',

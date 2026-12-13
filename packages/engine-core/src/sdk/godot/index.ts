@@ -123,7 +123,7 @@ const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): stri
       `const BAT_MAX_AXIS := ${MAX_CROWD_BAT_AXIS_TEXELS}\nconst BAT_MAX_BYTES := ${MAX_CROWD_BAT_BYTES}`,
     )
     .replace('# @ashfox:life-models', godotLifeModels())
-    .replace('# @ashfox:tuning-consts', buildGodotRuntimeTuningConsts())
+    .replace('# @ashfox:tuning-consts', buildGodotRuntimeTuningConsts)
     .replace('# @ashfox:shaders', buildGodotShaderConsts(major))
     .replace('# @ashfox:world-batch', worldBatch);
   runtime = injectRequiredMarker(

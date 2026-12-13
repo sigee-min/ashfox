@@ -115,7 +115,22 @@ namespace Ashfox.Runtime
     [Serializable] public sealed class AshfoxWorldTimeStage { public string stage = ""; public float sunElevationDeg; public float sunAzimuthDeg; public string skyColor = ""; public string horizonColor = ""; public string fogColor = ""; public float fogDensity; public float[] ambientRgb = Array.Empty<float>(); }
     [Serializable] public struct AshfoxWetnessState { public float rainIntensity; public float surfaceWetness; public float puddleCoverage; public string reflectionTier; }
     [Serializable] public sealed class AshfoxWorldWeatherPreset { public string preset = "clear"; public string[] climates = Array.Empty<string>(); public float fogMultiplier = 1f; public float windSpeed; public float precipIntensity; }
-    [Serializable] public sealed class AshfoxWorldNightLight { public string id = ""; public string sourceKind = ""; public float[] position = Array.Empty<float>(); public string color = ""; public float radius = 10f; public float intensity = 1f; }
+    [Serializable] public sealed class AshfoxWorldNightLight
+    {
+        private static readonly Dictionary<string, double> FixtureWeights = new Dictionary<string, double>
+        {
+            // @ashfox:fixture-weights
+        };
+        public string id = "";
+        public string sourceKind = "";
+        public string fixture = "";
+        public float[] position = Array.Empty<float>();
+        public string color = "";
+        public float radius = 10f;
+        public float intensity = 1f;
+        public bool shadow = /* @ashfox:point-shadow */;
+        public double Weight => FixtureWeights[fixture];
+    }
     // @ashfox:life-models
     [Serializable] public sealed class AshfoxWorldState { public AshfoxWorldLife life; public string defaultStage = ""; public AshfoxWorldTimeStage[] timeStages = Array.Empty<AshfoxWorldTimeStage>(); public AshfoxWorldWeatherPreset[] weatherPresets = Array.Empty<AshfoxWorldWeatherPreset>(); public AshfoxWorldNightLight[] nightLights = Array.Empty<AshfoxWorldNightLight>(); public AshfoxWorldNightLight[] subterraneanLights = Array.Empty<AshfoxWorldNightLight>(); }
     [Serializable] public sealed class AshfoxWorldBoxCollider { public float[] min = Array.Empty<float>(); public float[] max = Array.Empty<float>(); public string kind = ""; }

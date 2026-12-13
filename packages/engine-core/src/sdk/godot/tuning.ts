@@ -1,3 +1,4 @@
+import { WORLD_POINT_LIGHT, worldLightFixtures } from '../../../../library/sdk/spec/lightFixtures';
 import {
   DEFAULT_ASHFOX_SETTINGS,
   WORLD_ATMO_TUNING,
@@ -172,6 +173,8 @@ export const buildGodotRuntimeTuningConsts = (): string => {
     `const ASHFOX_REFL_MAX_RES_PX: int = ${STAGED_PLANAR.maxResPx}`,
     `const ASHFOX_REFL_MICRO_PROP_RADIUS_M: float = ${f(STAGED_PLANAR.microPropRadiusM)}`,
     `const LOOK_QUALITY_TIERS := ${JSON.stringify(LOOK_QUALITY_TIERS)}`,
+    `const WORLD_POINT_LIGHT := ${JSON.stringify(WORLD_POINT_LIGHT)}`,
+    `const FIXTURE_WEIGHTS := ${JSON.stringify(Object.fromEntries(worldLightFixtures.entries()))}`,
     `const WORLD_ATMO_TUNING := ${JSON.stringify(A)}`,
     `const MAX_SHADOW_LIGHTS := ${maxShadowLights}`,
     `const FACE_SIZE := ${POINT_SHADOW_MAP_SIZE}`,
