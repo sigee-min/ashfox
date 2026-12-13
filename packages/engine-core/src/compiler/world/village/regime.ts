@@ -5,7 +5,7 @@ import type {
   WorldSettlementTier,
   WorldVillagePlan,
 } from '../../../project/world/contract';
-import { WORLD_ROAD_SURFACES } from '../../../project/world/contract';
+export { surfaceIndexOf, URBAN_ROAD_SURFACE_CODES } from '../roadSurface';
 import type { CivilRegime } from '../contract';
 
 interface CivilRegimeProfile {
@@ -71,26 +71,6 @@ export const CIVIL_REGIME_PROFILES: Readonly<Record<CivilRegime, CivilRegimeProf
     allowMedievalProps: false,
   },
 };
-
-export const surfaceIndexOf = (surface: WorldRoadSurface): number =>
-  Math.max(0, WORLD_ROAD_SURFACES.indexOf(surface));
-
-/** Compiled road surface indices beyond authored `WORLD_ROAD_SURFACES` (0..6). */
-export const URBAN_ROAD_SURFACE_CODES = {
-  asphaltLaneDashed: 7,
-  asphaltCrosswalk: 8,
-  sidewalkPaver: 9,
-  curbStone: 10,
-  stormDrainGrate: 11,
-  manholeCover: 12,
-  treeGrate: 13,
-  asphaltLaneDashedX: 14,
-  asphaltCrosswalkX: 15,
-  laneSolid: 16,
-  stopBar: 17,
-  medianCurb: 18,
-  medianPlanted: 19,
-} as const;
 
 /** Derives the single canonical `CivilRegime` from `(tier, plan, palette, fortified)`. */
 export const resolveCivilRegime = (input: {

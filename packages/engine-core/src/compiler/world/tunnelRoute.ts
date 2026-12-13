@@ -1,4 +1,4 @@
-import type { WorldCaveSegment, WorldCompiledCave } from './contract';
+import type { WorldCaveSegment, WorldCompiledCave, WorldCompiledRoad } from './contract';
 import { sampleGridBilinear } from './noise';
 import { WorldReachTieredBins } from './spatialBins';
 
@@ -19,6 +19,7 @@ const polylineDistAndCost = (
   size: number,
   maxSlope: number,
 ): number => {
+  if (!pts.length) return Infinity;
   let total = 0;
   let prevH = sampleGridBilinear(heights, gridSize, size, pts[0]![0], pts[0]![1]);
   for (let i = 1; i < pts.length; i += 1) {
@@ -211,10 +212,47 @@ export const sampleRoadTunnelFloorAt = (
   wz: number,
 ): number | null => getRoadTunnelFloorSampler(caves)(wx, wz);
 
+type Spine = TunnelShortcutEdge['spine3d'];
+
+const matchesSpine = (
+  points: WorldCompiledRoad['points'],
+  start: number,
+  spine: Spine,
+  reverse: boolean,
+) =>
+  spine.every(([x, y, z], j) => {
+    const point = points[start + (reverse ? spine.length - 1 - j : j)]!;
+    return point[0] === x && point[1] === y && point[2] === z;
+  });
+
+/** joinRoadLeg inserts the complete locked spine in either direction. Match all three
+ * coordinates so that a road crossing above a tunnel keeps its surface navigation. */
+export const indexTunnelSpines = (caves: readonly WorldCompiledCave[]) => {
+  const portals = new Map<string, Spine[]>();
+  for (const { spine3d } of buildCaveTunnelShortcuts(caves)) {
+    for (const portal of [spine3d[0]!, spine3d[spine3d.length - 1]!]) {
+      const key = portal.join(',');
+      const candidates = portals.get(key) ?? [];
+      candidates.push(spine3d);
+      portals.set(key, candidates);
+    }
+  }
+  if (!portals.size) return null;
+  return (points: WorldCompiledRoad['points'], i: number) =>
+    portals
+      .get(points[i]!.join(','))
+      ?.find(
+        (s) =>
+          i + s.length <= points.length &&
+          (matchesSpine(points, i, s, false) || matchesSpine(points, i, s, true)),
+      )?.length ?? 0;
+};
+
 interface TunnelCandidate {
   readonly inLeg: [number, number][];
   readonly spine: readonly (readonly [number, number])[];
   readonly outLeg: [number, number][];
+  readonly rev: boolean;
   readonly cost: number;
 }
 
@@ -224,7 +262,8 @@ const evalTunnelDirection = (
   t: TunnelShortcutEdge,
   rev: boolean,
   directDist: number,
-  runLeg: (a: readonly [number, number], b: readonly [number, number]) => [number, number][],
+  bestCost: number,
+  runLeg: (a: readonly [number, number], b: readonly [number, number]) => [number, number][] | null,
   heights: Float32Array,
   gridSize: number,
   size: number,
@@ -232,25 +271,28 @@ const evalTunnelDirection = (
 ): TunnelCandidate | null => {
   const inP = rev ? t.p1 : t.p0;
   const outP = rev ? t.p0 : t.p1;
-  const detour =
-    Math.hypot(inP[0] - start[0], inP[1] - start[1]) +
-    Math.hypot(goal[0] - outP[0], goal[1] - outP[1]);
-  if (detour > directDist * 1.45 + 48) return null;
+  const exitDistance = Math.hypot(goal[0] - outP[0], goal[1] - outP[1]);
+  const detour = Math.hypot(inP[0] - start[0], inP[1] - start[1]) + exitDistance;
+  const tunnelCost = t.lengthM * 0.55;
+  // Each slope penalty is nonnegative. Allow for roundoff when summing up to gridSize² steps.
+  const ceiling = bestCost * (1 + 4 * Number.EPSILON * gridSize * gridSize);
+  if (detour > directDist * 1.45 + 48 || detour + tunnelCost > ceiling) return null;
   const inLeg = runLeg(start, inP);
+  if (!inLeg?.length) return null;
+  const partial = polylineDistAndCost(inLeg, heights, gridSize, size, maxSlope) + tunnelCost;
+  if (partial + exitDistance > ceiling) return null;
   const outLeg = runLeg(outP, goal);
-  const cost =
-    polylineDistAndCost(inLeg, heights, gridSize, size, maxSlope) +
-    t.lengthM * 0.55 +
-    polylineDistAndCost(outLeg, heights, gridSize, size, maxSlope);
-  return { inLeg, spine: rev ? [...t.spine2d].reverse() : t.spine2d, outLeg, cost };
+  if (!outLeg?.length) return null;
+  const cost = partial + polylineDistAndCost(outLeg, heights, gridSize, size, maxSlope);
+  return { inLeg, spine: t.spine2d, outLeg, cost, rev };
 };
 
 export const tryPickTunnelShortcut = (
   start: readonly [number, number],
   goal: readonly [number, number],
-  directRaw: readonly (readonly [number, number])[],
+  directRaw: readonly (readonly [number, number])[] | null,
   tunnels: readonly TunnelShortcutEdge[] | undefined,
-  runLeg: (a: readonly [number, number], b: readonly [number, number]) => [number, number][],
+  runLeg: (a: readonly [number, number], b: readonly [number, number]) => [number, number][] | null,
   heights: Float32Array,
   gridSize: number,
   size: number,
@@ -261,7 +303,7 @@ export const tryPickTunnelShortcut = (
   readonly outLeg: [number, number][];
 } | null => {
   if (!tunnels?.length) return null;
-  let bestCost = polylineDistAndCost(directRaw, heights, gridSize, size, maxSlope) * 0.92;
+  let bestCost = polylineDistAndCost(directRaw ?? [], heights, gridSize, size, maxSlope) * 0.92;
   const directDist = Math.hypot(goal[0] - start[0], goal[1] - start[1]);
   let bestChoice: TunnelCandidate | null = null;
   for (const t of tunnels) {
@@ -272,6 +314,7 @@ export const tryPickTunnelShortcut = (
         t,
         rev,
         directDist,
+        bestCost,
         runLeg,
         heights,
         gridSize,
@@ -284,5 +327,7 @@ export const tryPickTunnelShortcut = (
       }
     }
   }
-  return bestChoice;
+  if (!bestChoice) return null;
+  const { rev, inLeg, outLeg, spine } = bestChoice;
+  return { inLeg, outLeg, spine: rev ? [...spine].reverse() : spine };
 };

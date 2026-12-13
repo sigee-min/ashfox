@@ -1,3 +1,8 @@
+import {
+  gradeSingleRoutedEntry,
+  type RoadCompileCtx,
+  type RoutedEntry,
+} from '../../src/compiler/world/roadGradePass';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createRoadRepulsion } from '../../src/compiler/world/roadWaypoints';
@@ -67,6 +72,7 @@ const verifyLegs = (opts: RoadRouteOptions) => {
     const first = route();
     buildings.fill(1);
     const failed = route();
+    assert.equal(failed, null);
     buildings.fill(0);
     assert.deepEqual(route(), first);
     const shortcut = routePath2d({ ...opts, caveTunnels: [tunnel] });
@@ -86,8 +92,8 @@ const verifyLegs = (opts: RoadRouteOptions) => {
     assert.deepEqual(route(), first);
     assert.equal(
       digest([first, failed, shortcut, reverse, multi]),
-      '49d6dcb905a057877f673932ca7f7679a9f137b115f0b5d18ae7bade8d915ae0',
-      'pre-change lake, failed route and tunnel trials',
+      'c5b48d82a192714048f501a6fb3e0e1a055c796c446f843b0eb6edd4f0fcec3e',
+      'lake, explicit no-path and tunnel trials',
     );
     for (let i = 0; i < 100; i++)
       routePath2d({
@@ -146,4 +152,52 @@ world junction {
 export const verifyRoadScratch = (opts: RoadRouteOptions) => {
   verifyLegs(opts);
   verifyJunction();
+};
+
+export const measureGrading = (ctx: RoadCompileCtx, entries: readonly RoutedEntry[]) => {
+  let allocations = 0;
+  let initialized = 0;
+  const trackGridAllocations = <
+    T extends Float32ArrayConstructor | Int32ArrayConstructor | Uint32ArrayConstructor,
+  >(
+    native: T,
+  ): T =>
+    new Proxy(native, {
+      construct(target, args) {
+        const buffer = Reflect.construct(target, args) as Float32Array | Int32Array | Uint32Array;
+        if (buffer.length !== ctx.heights.length) return buffer;
+        allocations++;
+        if (target === nativeTags) {
+          return new Proxy(buffer, {
+            set(target, key, value) {
+              initialized++;
+              return Reflect.set(target, key, value);
+            },
+            get(target, key) {
+              const value = Reflect.get(target, key);
+              return typeof value === 'function' ? value.bind(target) : value;
+            },
+          });
+        }
+        return buffer;
+      },
+    });
+  const { Float32Array: nativeFloat, Int32Array: nativeInt, Uint32Array: nativeTags } = globalThis;
+  globalThis.Uint32Array = trackGridAllocations(nativeTags);
+  globalThis.Float32Array = trackGridAllocations(nativeFloat);
+  globalThis.Int32Array = trackGridAllocations(nativeInt);
+  try {
+    const bridges: Parameters<typeof gradeSingleRoutedEntry>[2] = [];
+    const roads = entries.map((entry) => gradeSingleRoutedEntry(ctx, entry, bridges));
+    if (allocations)
+      assert.ok(
+        initialized > 0 && initialized < entries.length * 1000,
+        `initialized ${initialized} cells`,
+      );
+    return { allocations, roads };
+  } finally {
+    globalThis.Float32Array = nativeFloat;
+    globalThis.Int32Array = nativeInt;
+    globalThis.Uint32Array = nativeTags;
+  }
 };

@@ -1,3 +1,4 @@
+import { resolveRoadSlopeTile } from './roadSurface';
 import { createLazyValue } from '../../lazy';
 import type { CardinalFacing } from '../../project/structure/contract';
 import { bridgeDeckHeightAt, findBridgeDeckAt, isPointOnBridgeDeck } from './bridgeDeck';
@@ -70,21 +71,6 @@ const nearestGridIdx = (input: RoadSlabsInput, wx: number, wz: number): number =
   const gx = Math.max(0, Math.min(maxG, Math.round((wx + half) / cellSize)));
   const gz = Math.max(0, Math.min(maxG, Math.round((wz + half) / cellSize)));
   return gz * input.gridSize + gx;
-};
-
-const ASPHALT_SLOPE_SURFACES = new Set([5, 7, 8, 12, 14, 15, 16, 17]);
-const CONCRETE_SLOPE_SURFACES = new Set([6, 9, 10, 11, 13, 18, 19]);
-
-const resolveRoadSlopeTile = (surfaceIdx: number, maskVal: number): WorldZ3TileRole => {
-  if (surfaceIdx === 1) return maskVal >= 0.6 ? 'dirt_path' : 'dirt';
-  if (surfaceIdx === 2) return 'bridge_arch';
-  if (surfaceIdx === 3) return maskVal >= 0.6 ? 'riverbed_pebble' : 'dirt_path';
-  if (surfaceIdx === 4) return maskVal >= 0.6 ? 'beach_sand' : 'dirt_path';
-  if (ASPHALT_SLOPE_SURFACES.has(surfaceIdx)) {
-    return maskVal >= 0.72 ? 'asphalt_road' : 'concrete_slab';
-  }
-  if (CONCRETE_SLOPE_SURFACES.has(surfaceIdx)) return 'concrete_slab';
-  return maskVal >= 0.52 ? 'cobble_road' : 'bridge_arch';
 };
 
 const isWetOrPortal = (input: RoadSlabsInput, gIdx: number, wx: number, wz: number): boolean => {

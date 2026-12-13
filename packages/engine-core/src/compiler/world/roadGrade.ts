@@ -1,3 +1,4 @@
+import { roadSurfaceAt, surfaceIndexOf } from './roadSurface';
 import { clamp01, smoothstep } from '@ashfox/internal-contracts';
 import type { WorldRouteKind } from '../../project/world/contract';
 import { isPointOnBridgeDeck, type BridgeDeckFootprint } from './bridgeDeck';
@@ -34,26 +35,21 @@ export interface RoadStampContext {
   readonly roadMask: Float32Array;
   readonly roadSurface: Uint8Array;
   readonly roadDist: Float32Array;
-  readonly roadSegIdx?: Int32Array;
-  readonly roadCoreY?: Float32Array;
+  readonly roadSegIdx: Int32Array;
+  readonly roadCoreY: Float32Array;
   readonly riverMask: Float32Array;
   readonly waterLevel: Float32Array;
   readonly floodFloor?: Float32Array;
   readonly lockedPads: Uint8Array;
-  readonly buildings?: Uint8Array;
+  readonly blocked: (index: number) => boolean;
+  readonly generation: number;
+  readonly tags: Uint32Array;
   readonly tunnelSkip?: (wx: number, wz: number) => boolean;
   readonly bridges: readonly BridgeDeckFootprint[];
   readonly gridSize: number;
   readonly size: number;
   readonly cellSize: number;
 }
-
-const STONE_SURFACE_IDX = 2;
-const GRAVEL_SURFACE_IDX = 3;
-const DIRT_SURFACE_IDX = 1;
-const CONCRETE_SURFACE_IDX = 6;
-
-const UNPAVED_SURFACES = new Set([1, 3, 4]);
 
 /** Maps authored road/route declarations to paved `road`, `modern`, or soft `trail` profile strategy. */
 export const resolveRoadProfileKind = (
@@ -62,8 +58,10 @@ export const resolveRoadProfileKind = (
   isModern?: boolean,
   surfaceIndex?: number,
 ): RoadProfileKind => {
-  if ((isModern && kind === 'road') || surfaceIndex === 5 || surfaceIndex === 6) return 'modern';
-  if (surfaceIndex !== undefined && UNPAVED_SURFACES.has(surfaceIndex)) return 'trail';
+  const profile =
+    surfaceIndex === undefined ? undefined : roadSurfaceAt(surfaceIndex).slope.profile;
+  if ((isModern && kind === 'road') || profile === 'modern') return 'modern';
+  if (profile === 'trail') return 'trail';
   return kind === 'road' || routeKind === 'trade' || routeKind === 'caravan' ? 'road' : 'trail';
 };
 
@@ -83,8 +81,8 @@ export const createRoadProfile = (
       vergeWidth: Math.max(curbWidth, width * 0.3),
       embankmentWidth: Math.max(cellSize * 1.4, width * 0.55),
       crownHeight: 0,
-      curbSurfaceIndex: CONCRETE_SURFACE_IDX,
-      vergeSurfaceIndex: CONCRETE_SURFACE_IDX,
+      curbSurfaceIndex: surfaceIndexOf('concrete'),
+      vergeSurfaceIndex: surfaceIndexOf('concrete'),
     };
   }
   if (kind === 'road') {
@@ -96,8 +94,8 @@ export const createRoadProfile = (
       vergeWidth: Math.max(curbWidth, width * 0.28),
       embankmentWidth: Math.max(cellSize * 1.4, width * 0.55),
       crownHeight: 0,
-      curbSurfaceIndex: STONE_SURFACE_IDX,
-      vergeSurfaceIndex: GRAVEL_SURFACE_IDX,
+      curbSurfaceIndex: surfaceIndexOf('stone'),
+      vergeSurfaceIndex: surfaceIndexOf('gravel'),
     };
   }
   return {
@@ -107,8 +105,8 @@ export const createRoadProfile = (
     vergeWidth: Math.max(cellSize * 1.05, width * 0.28),
     embankmentWidth: Math.max(cellSize * 1.1, width * 0.38),
     crownHeight: 0,
-    curbSurfaceIndex: DIRT_SURFACE_IDX,
-    vergeSurfaceIndex: DIRT_SURFACE_IDX,
+    curbSurfaceIndex: surfaceIndexOf('dirt'),
+    vergeSurfaceIndex: surfaceIndexOf('dirt'),
   };
 };
 
@@ -195,9 +193,9 @@ const isSwitchbackSpilloverBlocked = (
   dist: number,
   targetY: number,
 ): boolean => {
-  const prevSeg = ctx.roadSegIdx?.[nIdx] ?? -1;
+  const prevSeg = ctx.roadSegIdx[nIdx]!;
   if (prevSeg < 0 || Math.abs(segIdx - prevSeg) < 10) return false;
-  const prevY = ctx.roadCoreY?.[nIdx] ?? targetY;
+  const prevY = ctx.roadCoreY[nIdx]!;
   return Math.abs(prevY - targetY) >= 2.0 && dist > ctx.profile.coreHalfWidth + 0.4;
 };
 
@@ -211,16 +209,24 @@ const stampBandCell = (
   diagPad: number,
   ctx: RoadStampContext,
 ): void => {
+  if (ctx.blocked(nIdx)) return;
   if (!ctx.gradeTerrain || ctx.tunnelSkip?.(wx, wz) || isSubmergedRiverOrWater(ctx, nIdx, wx, wz)) {
     return;
   }
   const sample = evaluateBandSample(dist, py, ctx.profile, ctx.surfaceIndex, diagPad);
   if (!sample) return;
+  // First touch sees the terrain left by previous roads, before any write by this road.
+  if (ctx.tags[nIdx] !== ctx.generation) {
+    ctx.tags[nIdx] = ctx.generation;
+    ctx.baseHeights[nIdx] = ctx.heights[nIdx]!;
+    ctx.roadDist[nIdx] = Infinity;
+    ctx.roadSegIdx[nIdx] = -1;
+  }
   const inBridge = ctx.bridges.some((b) => isPointOnBridgeDeck(b, wx, wz));
   const ownedByCurrent = ctx.roadDist[nIdx]! < 1e8;
-  const blockedPad =
-    Boolean(ctx.buildings?.[nIdx]) ||
-    Boolean(ctx.lockedPads[nIdx] && !ownedByCurrent && ctx.roadMask[nIdx]! >= 0.85);
+  const blockedPad = Boolean(
+    ctx.lockedPads[nIdx] && !ownedByCurrent && ctx.roadMask[nIdx]! >= 0.85,
+  );
   const lockedSlopeConflict = blockedPad && Math.abs(ctx.heights[nIdx]! - sample.targetY) > 0.6;
   if (!inBridge && !lockedSlopeConflict && sample.mask >= ctx.roadMask[nIdx]!) {
     ctx.roadMask[nIdx] = sample.mask;
@@ -235,8 +241,8 @@ const stampBandCell = (
     ctx.baseHeights[nIdx]! * (1 - sample.heightWeight) + sample.targetY * sample.heightWeight;
   ctx.heights[nIdx] = Math.max(rawGraded, dryDatum);
   ctx.roadDist[nIdx] = dist;
-  if (ctx.roadSegIdx) ctx.roadSegIdx[nIdx] = segIdx;
-  if (ctx.roadCoreY) ctx.roadCoreY[nIdx] = py;
+  ctx.roadSegIdx[nIdx] = segIdx;
+  ctx.roadCoreY[nIdx] = py;
 };
 
 const segmentDiagonalPad = (vx: number, vz: number, cellSize: number): number => {

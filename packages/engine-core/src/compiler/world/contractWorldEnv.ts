@@ -1,3 +1,4 @@
+import { ROAD_TILE_ROLES } from '../../../../library/sdk/spec/roadSurfaces';
 import type { WorldStagePolicy } from '../../../../../packages/library/sdk/spec/timeStages';
 import type { WorldTimeStage } from '../../../../../packages/library/sdk/spec/worldManifest';
 import type { CardinalFacing } from '../../project/structure/contract';
@@ -241,23 +242,22 @@ export interface WorldStructureInteriorProp {
 
 export type WorldZ3BlockShape = 'full' | 'stair' | 'slab' | 'wall' | 'fence' | 'lantern';
 
+export const ROAD_TILES = {
+  ...ROAD_TILE_ROLES,
+  arch: 'bridge_arch',
+  sand: 'beach_sand',
+} as const;
+
 export type WorldZ3TileRole =
-  | 'cobble_road'
+  | (typeof ROAD_TILES)[keyof typeof ROAD_TILES]
   | 'stone_brick'
   | 'mossy_stone_bricks'
   | 'moss'
-  | 'bridge_arch'
   | 'bridge_timber'
   | 'spruce_timber'
   | 'spruce_planks'
   | 'oak_planks'
-  | 'concrete_slab'
-  | 'asphalt_road'
   | 'alpine_cliff'
-  | 'dirt_path'
-  | 'dirt'
-  | 'riverbed_pebble'
-  | 'beach_sand'
   | 'lantern';
 
 export type WorldZ3AssemblyKind =

@@ -1,3 +1,5 @@
+import { indexTunnelSpines } from './tunnelRoute';
+import { crossesSolid } from './roadSpline';
 import { createLazyValue } from '../../lazy';
 import { indexNearestPoint } from './nearestPoint';
 import { round2 } from '@ashfox/internal-contracts';
@@ -107,19 +109,61 @@ const settlementEntryOf = (
       ),
   );
 
+const clearRoadShortcut = (
+  ctx: WorldWalkContext,
+  from: WorldNavNode['position'],
+  next: WorldNavNode['position'],
+): boolean => {
+  const { cellSize, size } = ctx.heightfield;
+  const x = round2(next[0]),
+    z = round2(next[2]);
+  return (
+    !crossesSolid(
+      [from[0], from[2]],
+      [x, z],
+      cellSize,
+      size,
+      (wx, wz) => !isPointWalkable(ctx, wx, wz),
+    ) && isWalkableLink(ctx, from[0], from[2], x, z, 0.5)
+  );
+};
+
+const surfaceGaps = (
+  ctx: WorldWalkContext,
+  road: WorldCompiledRoad,
+  tunnelLength: ReturnType<typeof indexTunnelSpines>,
+) => {
+  const { points } = road;
+  const ferry = road.routeKind === 'ferry';
+  const gaps = points.map(([x, , z]) => !ferry && isPointInOpenWater(ctx, x, z));
+  if (ferry || !tunnelLength) return gaps;
+  for (let i = 0; i < points.length; i++) {
+    const length = tunnelLength(points, i);
+    // Keep both portals for proximity links to the cave chain, which owns the interior.
+    if (length) gaps.fill(true, i + 1, i + length - 1);
+  }
+  return gaps;
+};
+
 const shouldKeepRoadNode = (
+  ground: WorldWalkContext | null,
   points: WorldCompiledRoad['points'],
-  wet: readonly boolean[],
+  gaps: readonly boolean[],
   i: number,
   prevPos: readonly [number, number, number] | null,
   prevPt: readonly [number, number, number] | null,
   broken: boolean,
   hasEntry: boolean,
 ): boolean => {
-  if (hasEntry || prevPt === null || broken || i === points.length - 1 || wet[i + 1]) return true;
+  if (hasEntry || prevPt === null || broken || i === points.length - 1 || gaps[i + 1]) return true;
   const pt = points[i]!;
   const distFromPrev = prevPos ? Math.hypot(pt[0] - prevPos[0], pt[2] - prevPos[2]) : 0;
-  return distFromPrev >= 32 || isNavBend(prevPt, pt, points[i + 1]!);
+  const next = points[i + 1]!;
+  return (
+    distFromPrev >= 32 ||
+    isNavBend(prevPt, pt, next) ||
+    Boolean(ground && prevPos && !clearRoadShortcut(ground, prevPos, next))
+  );
 };
 
 /**
@@ -182,24 +226,35 @@ const linkEntryAnchorEdge = (
 const appendRoadChain = (
   ctx: WorldWalkContext,
   r: WorldCompiledRoad,
-  settlements: readonly WorldCompiledSettlement[],
+  tunnelLength: ReturnType<typeof indexTunnelSpines>,
   nodes: WorldNavNode[],
   edges: WorldNavEdge[],
 ): void => {
   const ferry = r.routeKind === 'ferry';
-  const wet = r.points.map((p) => !ferry && isPointInOpenWater(ctx, p[0], p[2]));
+  const gaps = surfaceGaps(ctx, r, tunnelLength);
   let prevId: string | null = null;
   let prevPos: readonly [number, number, number] | null = null;
   let prevPt: readonly [number, number, number] | null = null;
   let broken = false;
   for (let i = 0; i < r.points.length; i += 1) {
     const pt = r.points[i]!;
-    if (wet[i]) {
+    if (gaps[i]) {
       broken = prevId !== null;
       continue;
     }
-    const entry = settlementEntryOf(settlements, pt);
-    if (!shouldKeepRoadNode(r.points, wet, i, prevPos, prevPt, broken, entry !== undefined)) {
+    const entry = settlementEntryOf(ctx.settlements, pt);
+    if (
+      !shouldKeepRoadNode(
+        ferry ? null : ctx,
+        r.points,
+        gaps,
+        i,
+        prevPos,
+        prevPt,
+        broken,
+        entry !== undefined,
+      )
+    ) {
       continue;
     }
     const id = `road:${r.name}:${i}`;
@@ -353,7 +408,8 @@ const appendRoadAndCaveGraph = (
   nodes: WorldNavNode[],
   edges: WorldNavEdge[],
 ): void => {
-  for (const r of roads) appendRoadChain(ctx, r, ctx.settlements, nodes, edges);
+  const tunnelLength = indexTunnelSpines(caves);
+  for (const r of roads) appendRoadChain(ctx, r, tunnelLength, nodes, edges);
   for (const b of ctx.bridges) {
     nodes.push({ id: `bridge:${b.name}`, kind: 'bridge', position: b.position });
   }

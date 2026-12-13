@@ -1,3 +1,4 @@
+import { clampPolylineSlopes } from './roadSlope';
 import { round2 } from '@ashfox/internal-contracts';
 import type { WorldCompiledBridge, WorldCompiledRoad } from './contract';
 import { bridgeDeckHeightAt, findBridgeDeckAt } from './bridgeDeck';
@@ -26,33 +27,6 @@ const isInnerBridgeDeck = (own: readonly WorldCompiledBridge[], wx: number, wz: 
     const across = Math.abs(-dx * b.direction[1] + dz * b.direction[0]);
     return along < b.span * 0.5 - 1.1 && across <= b.width * 0.5 + 0.5;
   });
-
-const clampApproachSpan = (
-  pts: [number, number, number][],
-  a: number,
-  b: number,
-  limit: number,
-): void => {
-  if (b - a <= 1) return;
-  let spanLen = 0;
-  for (let i = a + 1; i <= b; i += 1) {
-    spanLen += Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![2] - pts[i - 1]![2]);
-  }
-  const dy = Math.abs(pts[b]![1] - pts[a]![1]);
-  const eff = spanLen > 1e-3 ? Math.max(limit, (dy / spanLen) * 1.001) : limit;
-  for (let pass = 0; pass < 16; pass += 1) {
-    for (let i = a + 1; i < b; i += 1) {
-      const [prev, cur] = [pts[i - 1]!, pts[i]!];
-      const d = Math.hypot(cur[0] - prev[0], cur[2] - prev[2]) * eff;
-      cur[1] = Math.max(prev[1] - d, Math.min(prev[1] + d, cur[1]));
-    }
-    for (let i = b - 1; i > a; i -= 1) {
-      const [next, cur] = [pts[i + 1]!, pts[i]!];
-      const d = Math.hypot(cur[0] - next[0], cur[2] - next[2]) * eff;
-      cur[1] = Math.max(next[1] - d, Math.min(next[1] + d, cur[1]));
-    }
-  }
-};
 
 const stampCellIfDry = (
   env: ApproachStampEnv,
@@ -186,13 +160,7 @@ const gradeSingleRoadApproaches = (
     (p, i) => i === 0 || i === pts.length - 1 || Boolean(findBridgeDeckAt(env.own, p[0], p[2])),
   );
   const limit = Math.min(0.24, road.maxSlopeLimit * 0.78);
-  let a = 0;
-  while (a < pts.length - 1) {
-    let b = a + 1;
-    while (b < pts.length - 1 && !locked[b]) b += 1;
-    clampApproachSpan(pts, a, b, limit);
-    a = b;
-  }
+  clampPolylineSlopes(pts, limit, locked);
   const changed = pts.map((p, i) => Math.abs(p[1] - road.points[i]![1]) > 0.05);
   stampApproachTerrain(env, pts, changed, road.width);
   return { ...road, points: pts.map((p) => [p[0], round2(p[1]), p[2]] as const) };

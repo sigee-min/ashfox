@@ -1,3 +1,4 @@
+import { ROAD_SURFACES } from './roadSurface';
 import type { WorldSourceUnit, WorldWaypointRef } from '../../project/world/contract';
 import { failWorldBounds, failWorldLayout } from '../../project/world/parseSpec';
 import { isInsideWorldSquare } from '../../project/world/validate';
@@ -99,7 +100,7 @@ const inferRoadRegime = (
   refs: readonly WorldWaypointRef[],
   settlements: ReadonlyMap<string, WorldCompiledSettlement>,
 ): CivilRegime | undefined => {
-  if (item.surface === 'asphalt' || item.surface === 'concrete') return 'modern_urban';
+  if (ROAD_SURFACES[item.surface].profile === 'modern') return 'modern_urban';
   for (const r of refs) {
     if (r.kind !== 'anchor') continue;
     const reg = settlements.get(r.name)?.regime;
@@ -116,7 +117,7 @@ const maskOtherBridgeFootprints = (
   gridSize: number,
   size: number,
   cellSize: number,
-): boolean => {
+): void => {
   const others = source.bridges.filter((b) => b.onRoad !== roadName);
   const half = size * 0.5;
   for (const b of others) {
@@ -133,7 +134,6 @@ const maskOtherBridgeFootprints = (
       }
     }
   }
-  return others.length > 0;
 };
 
 const clearWaypointMaskCells = (
@@ -166,9 +166,9 @@ const clearWaypointMaskCells = (
   }
 };
 
-const routeBlocker = (ctx: RoadCompileCtx, item: RoadItem, waypoints: readonly Xz[]) => {
+export const routeBlocker = (ctx: RoadCompileCtx, item: RoadItem, waypoints: readonly Xz[]) => {
   const overrides = new Map<number, boolean>();
-  const hasOtherBridges = maskOtherBridgeFootprints(
+  maskOtherBridgeFootprints(
     overrides,
     ctx.source,
     item.name,
@@ -176,14 +176,6 @@ const routeBlocker = (ctx: RoadCompileCtx, item: RoadItem, waypoints: readonly X
     ctx.source.terrain.size,
     ctx.cellSize,
   );
-  // As before, ordinary entrance clearances persist into grading. Routes avoiding
-  // another bridge instead clear only their private overlay.
-  if (!hasOtherBridges) {
-    clearWaypointMaskCells(ctx, waypoints, item.width, (index) => {
-      ctx.buildings[index] = 0;
-    });
-    return (index: number) => ctx.buildings[index] === 1;
-  }
   clearWaypointMaskCells(ctx, waypoints, item.width, (index) => overrides.set(index, false));
   return (index: number) => overrides.get(index) ?? ctx.buildings[index] === 1;
 };
@@ -201,29 +193,29 @@ const resolveEntryPath = (
   isModern: boolean,
   isFerry: boolean,
 ) => {
-  const repelled = ctx.repulsion(waypoints);
   const bridges = ctx.source.bridges
     .filter((b) => b.onRoad === item.name)
     .map((b) => ({ x: b.at[0], z: b.at[1], span: b.span, width: b.width ?? item.width }));
-  const routeOpts = buildRouteOpts(
-    ctx,
-    item,
-    kind,
-    waypoints,
-    isModern,
-    bridges,
-    routeBlocker(ctx, item, waypoints),
-    repelled,
-  );
-  const pts2d = ctx.route(routeOpts);
-  const adjusted = !isFerry ? insertMissedBridgeWaypoints(pts2d, waypoints, bridges) : null;
-  if (!adjusted) return { waypoints, pts2d, repelled };
-  assertWaypointsClearOfBuildings(item, adjusted, ctx.settlements, ctx.file);
-  return {
-    waypoints: adjusted,
-    pts2d: ctx.route({ ...routeOpts, waypoints: adjusted }),
-    repelled,
+  const plan = (points: readonly Xz[]) => {
+    const repelled = ctx.repulsion(points);
+    const blocked = routeBlocker(ctx, item, points);
+    const pts2d = ctx.route(
+      buildRouteOpts(ctx, item, kind, points, isModern, bridges, blocked, repelled),
+    );
+    if (!pts2d)
+      return failWorldLayout(
+        ctx.file,
+        item.span,
+        `clear path for ${kind} ${item.name}`,
+        `unreachable waypoints ${points.map((p) => p.join(', ')).join(' to ')}`,
+      );
+    return { waypoints: points, pts2d, repelled, blocked };
   };
+  const first = plan(waypoints);
+  const adjusted = !isFerry ? insertMissedBridgeWaypoints(first.pts2d, waypoints, bridges) : null;
+  if (!adjusted) return first;
+  assertWaypointsClearOfBuildings(item, adjusted, ctx.settlements, ctx.file);
+  return plan(adjusted);
 };
 
 const routeSingleEntry = (
@@ -243,7 +235,7 @@ const routeSingleEntry = (
   assertWaypointsClearOfBuildings(item, initWaypoints, ctx.settlements, ctx.file);
   const regime = inferRoadRegime(item, refs, ctx.settlements);
   const isModern = regime === 'modern_urban';
-  const { waypoints, pts2d, repelled } = resolveEntryPath(
+  const { waypoints, pts2d, repelled, blocked } = resolveEntryPath(
     ctx,
     item,
     kind,
@@ -260,6 +252,7 @@ const routeSingleEntry = (
     pts2d,
     width: item.width,
     grade: !isFerry,
+    blocked,
     repelled,
   };
 };

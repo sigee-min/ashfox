@@ -1,10 +1,11 @@
+import { clampPolylineSlopes } from './roadSlope';
 import type { WorldRouteKind } from '../../project/world/contract';
 import { DIRS_16, computeAStarEdgeCost, isKnightStepClear, type AStarCostOpts } from './astarCost';
 import { MinHeap } from '../../math/minHeap';
 import { gridWorldCoord, sampleGridBilinear } from './noise';
 import type { RoadBridgeZone } from './roadGrade';
-import { isWaterCell } from './walkability';
-import { smoothLegToSpline } from './roadSpline';
+import { worldGridIndex, isWaterCell } from './walkability';
+import { crossesSolid, smoothLegToSpline } from './roadSpline';
 import { sampleTunnelElevAt, tryPickTunnelShortcut, type TunnelShortcutEdge } from './tunnelRoute';
 
 export interface RoadRouteOptions {
@@ -81,7 +82,7 @@ class SearchScratch {
     this.tags = new Int32Array(count);
   }
 
-  begin(start: number, goal: number, priority: number): void {
+  begin(start: number, priority: number): void {
     if (this.generation === 0x7fffffff) {
       this.tags.fill(0);
       this.generation = 0;
@@ -91,11 +92,32 @@ class SearchScratch {
     this.tags[start] = this.generation;
     this.gScore[start] = 0;
     this.parent[start] = -1;
-    // An unreachable goal must still yield the two original endpoints.
-    this.parent[goal] = -1;
     this.heap.push(start, priority);
   }
 }
+
+type Point = readonly [number, number];
+
+// Only the first and last steps can differ from the centre-to-centre grid stencil.
+const endpointGuard = (
+  opts: RoadRouteOptions,
+  start: Point,
+  goal: Point,
+  startIdx: number,
+  goalIdx: number,
+) => {
+  const center = (idx: number): Point => [
+    gridWorldCoord(idx % opts.gridSize, opts.gridSize, opts.size),
+    gridWorldCoord(Math.floor(idx / opts.gridSize), opts.gridSize, opts.size),
+  ];
+  const solid = (x: number, z: number) => opts.blocked(worldGridIndex(opts, x, z));
+  return (from: number, to: number) => {
+    if (from !== startIdx && to !== goalIdx) return true;
+    const a = from === startIdx ? start : center(from);
+    const b = to === goalIdx ? goal : center(to);
+    return !crossesSolid(a, b, opts.cellSize, opts.size, solid);
+  };
+};
 
 const relaxAStarNeighbors = (
   opts: RoadRouteOptions,
@@ -103,18 +125,22 @@ const relaxAStarNeighbors = (
   cur: number,
   goal: readonly [number, number],
   scratch: SearchScratch,
+  clearEndpoint: ReturnType<typeof endpointGuard>,
 ): void => {
   const { gScore, parent, tags, generation, heap } = scratch;
   const cx = cur % opts.gridSize;
   const cz = (cur - cx) / opts.gridSize;
-  const goalIdx = goal[1] * opts.gridSize + goal[0];
+
   for (const [dx, dz, step] of DIRS_16) {
     const nx = cx + dx;
     const nz = cz + dz;
     if (nx < 0 || nz < 0 || nx >= opts.gridSize || nz >= opts.gridSize) continue;
     const nIdx = nz * opts.gridSize + nx;
-    if (tags[nIdx] === -generation || (nIdx !== goalIdx && opts.blocked(nIdx))) continue;
-    if (nIdx !== goalIdx && !isKnightStepClear(cx, cz, dx, dz, opts.gridSize, opts.blocked)) {
+    if (tags[nIdx] === -generation || opts.blocked(nIdx)) continue;
+    if (
+      !isKnightStepClear(cx, cz, dx, dz, opts.gridSize, opts.blocked) ||
+      !clearEndpoint(cur, nIdx)
+    ) {
       continue;
     }
     const turnPen = computeHeadingPenalty(opts, parent, cur, cx, cz, dx, dz, step);
@@ -166,12 +192,13 @@ const runAStarLeg = (
   goal: readonly [number, number],
   opts: RoadRouteOptions,
   scratch: SearchScratch,
-): [number, number][] => {
+): [number, number][] | null => {
   const [sx, sz] = worldToCell(start[0], start[1], opts.gridSize, opts.size);
   const [gx, gz] = worldToCell(goal[0], goal[1], opts.gridSize, opts.size);
   const { heap, parent, tags } = scratch;
   const startIdx = sz * opts.gridSize + sx;
   const goalIdx = gz * opts.gridSize + gx;
+  if (opts.blocked(startIdx) || opts.blocked(goalIdx)) return null;
   const costOpts: AStarCostOpts = {
     ...(opts.routeKind ? { routeKind: opts.routeKind } : {}),
     maxSlope: opts.maxSlope,
@@ -191,15 +218,16 @@ const runAStarLeg = (
     size: opts.size,
     cellSize: opts.cellSize,
   };
-  scratch.begin(startIdx, goalIdx, Math.hypot(gx - sx, gz - sz));
+  const clearEndpoint = endpointGuard(opts, start, goal, startIdx, goalIdx);
+  scratch.begin(startIdx, Math.hypot(gx - sx, gz - sz));
   while (heap.size > 0) {
     const cur = heap.popIndex();
-    if (cur === goalIdx) break;
+    if (cur === goalIdx) return traceParentCells(parent, startIdx, goalIdx, opts, start, goal);
     if (tags[cur] === -scratch.generation) continue;
     tags[cur] = -scratch.generation;
-    relaxAStarNeighbors(opts, costOpts, cur, [gx, gz], scratch);
+    relaxAStarNeighbors(opts, costOpts, cur, [gx, gz], scratch, clearEndpoint);
   }
-  return traceParentCells(parent, startIdx, goalIdx, opts, start, goal);
+  return null;
 };
 
 const isLockedPoint = (
@@ -218,50 +246,6 @@ const isLockedPoint = (
     if (nearEnd) return false;
   }
   return opts.lockedPads[idx] === 1;
-};
-
-const clampLockedSpan = (
-  out: [number, number, number][],
-  a: number,
-  b: number,
-  limit: number,
-): void => {
-  if (b - a <= 1) return;
-  let spanLen = 0;
-  for (let i = a + 1; i <= b; i += 1) {
-    spanLen += Math.hypot(out[i]![0] - out[i - 1]![0], out[i]![2] - out[i - 1]![2]);
-  }
-  const dy = Math.abs(out[b]![1] - out[a]![1]);
-  const effLimit = spanLen > 1e-3 ? Math.max(limit, (dy / spanLen) * 1.001) : limit;
-  for (let pass = 0; pass < 16; pass += 1) {
-    for (let i = a + 1; i < b; i += 1) {
-      const prev = out[i - 1]!;
-      const cur = out[i]!;
-      const dPrev = Math.hypot(cur[0] - prev[0], cur[2] - prev[2]) * effLimit;
-      cur[1] = Math.max(prev[1] - dPrev, Math.min(prev[1] + dPrev, cur[1]));
-    }
-    for (let i = b - 1; i > a; i -= 1) {
-      const next = out[i + 1]!;
-      const cur = out[i]!;
-      const dNext = Math.hypot(cur[0] - next[0], cur[2] - next[2]) * effLimit;
-      cur[1] = Math.max(next[1] - dNext, Math.min(next[1] + dNext, cur[1]));
-    }
-  }
-};
-
-const clampPolylineSlopes = (
-  out: [number, number, number][],
-  limit: number,
-  locked: readonly boolean[],
-): void => {
-  const anchors = locked.map((v, i) => v || i === 0 || i === out.length - 1);
-  let start = 0;
-  while (start < out.length - 1) {
-    let end = start + 1;
-    while (end < out.length - 1 && !anchors[end]) end += 1;
-    clampLockedSpan(out, start, end, limit);
-    start = end;
-  }
 };
 
 const enforceInlandFloodFloors = (
@@ -389,20 +373,39 @@ const markSelfLegCorridor = (
   }
 };
 
-const routeSplinePoints = (opts: RoadRouteOptions, scratch: SearchScratch): [number, number][] => {
+type Path = [number, number][];
+const joinRoadLeg = (
+  raw: Path | null,
+  hit: ReturnType<typeof tryPickTunnelShortcut>,
+  smooth: (path: Path) => Path | null,
+): Path | null => {
+  if (hit) {
+    const enter = smooth(hit.inLeg);
+    const exit = smooth(hit.outLeg);
+    if (enter && exit)
+      return [...enter, ...hit.spine.map(([x, z]): [number, number] => [x, z]), ...exit];
+  }
+  return raw && smooth(raw);
+};
+
+const routeSplinePoints = (
+  opts: RoadRouteOptions,
+  scratch: SearchScratch,
+): [number, number][] | null => {
   scratch.selfAvoid.clear();
   const splinePts: [number, number][] = [];
+  const cell = (x: number, z: number) => {
+    const [gx, gz] = worldToCell(x, z, opts.gridSize, opts.size);
+    return gz * opts.gridSize + gx;
+  };
+  const solid = (x: number, z: number) => opts.blocked(cell(x, z));
   for (let i = 0; i < opts.waypoints.length - 1; i += 1) {
     const raw = runAStarLeg(opts.waypoints[i]!, opts.waypoints[i + 1]!, opts, scratch);
-    const rawHasWater = raw.some(([rx, rz]) => {
-      const [gx, gz] = worldToCell(rx, rz, opts.gridSize, opts.size);
-      return isWaterCell(opts.heights, opts.waterLevel, opts.seaLevel, gz * opts.gridSize + gx);
-    });
-    const legBlocked = (x: number, z: number): boolean => {
-      const [gx, gz] = worldToCell(x, z, opts.gridSize, opts.size);
-      const idx = gz * opts.gridSize + gx;
-      if (opts.blocked(idx) || opts.repelled(idx)) return true;
-      return !rawHasWater && isWaterCell(opts.heights, opts.waterLevel, opts.seaLevel, idx);
+    const wet = (idx: number) => isWaterCell(opts.heights, opts.waterLevel, opts.seaLevel, idx);
+    const rawHasWater = raw?.some(([x, z]) => wet(cell(x, z)));
+    const legBlocked = (x: number, z: number) => {
+      const idx = cell(x, z);
+      return opts.blocked(idx) || opts.repelled(idx) || (!rawHasWater && wet(idx));
     };
     const tunnelHit = tryPickTunnelShortcut(
       opts.waypoints[i]!,
@@ -415,13 +418,10 @@ const routeSplinePoints = (opts: RoadRouteOptions, scratch: SearchScratch): [num
       opts.size,
       opts.maxSlope,
     );
-    const leg = tunnelHit
-      ? [
-          ...smoothLegToSpline(tunnelHit.inLeg, opts.cellSize, opts.width, legBlocked),
-          ...tunnelHit.spine.map(([x, z]): [number, number] => [x, z]),
-          ...smoothLegToSpline(tunnelHit.outLeg, opts.cellSize, opts.width, legBlocked),
-        ]
-      : smoothLegToSpline(raw, opts.cellSize, opts.width, legBlocked);
+    const smooth = (path: [number, number][]) =>
+      smoothLegToSpline(path, opts.cellSize, opts.width, legBlocked, solid, opts.size);
+    const leg = joinRoadLeg(raw, tunnelHit, smooth);
+    if (!leg) return null;
     if (i < opts.waypoints.length - 2) {
       markSelfLegCorridor(scratch.selfAvoid, leg, opts.waypoints[i + 1]!, opts);
     }
