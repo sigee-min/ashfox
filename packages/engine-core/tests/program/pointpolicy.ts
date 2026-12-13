@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { generateRuntimeSdk, worldLightFixtures } from '../../src';
-import { godotPointPool } from '../support/nativewire/godot';
+import { godotPointPool } from '../support/nativewire/godotpoints';
 import {
   binWorldLights,
   selectNearbyLights,
@@ -130,3 +130,31 @@ root.traverse((node) => {
 assert.deepEqual(casters, [3]);
 lighting.dispose();
 assert.equal(root.children.length, 0);
+
+const load = runtime.slice(runtime.indexOf('func load_world_from_dict'));
+assert.match(
+  load,
+  /AshfoxWorldWire\.lights_error[\s\S]*?return null[\s\S]*?_index_point_sources[\s\S]*?AshfoxWorldHandle\.new[\s\S]*?_worlds\.append/,
+);
+const prefix = Array.from({ length: 256 }, (_, i) => light(String(i), 1));
+for (const field of ['nightLights', 'interiorLights', 'subterraneanLights']) {
+  assert.match(godotPointPool(runtime).index({ [field]: {} }), /must be a list/);
+  for (const bad of [
+    null,
+    { position: [0, 0] },
+    { position: [1, NaN, 2] },
+    { radius: Infinity },
+    { intensity: -Infinity },
+    { flicker: NaN },
+    { color: 1 },
+    { fixture: 'unknown' },
+    { enclosure: { min: [0, 0], max: [1, 2, 3] } },
+    { sourceKind: 'building', id: 42 },
+  ]) {
+    const candidate = godotPointPool(runtime);
+    const last = bad === null ? null : { ...light('last', 1), ...bad };
+    const message = candidate.index({ ...state, [field]: [...prefix, last] });
+    assert.ok(message.includes('worldState.' + field + '[256]'), message);
+    assert.deepEqual(candidate.select(vector(0), vector(1), 1, 4, 1).ids, []);
+  }
+}

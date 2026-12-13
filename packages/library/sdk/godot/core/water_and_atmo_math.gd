@@ -226,7 +226,10 @@
 	func _shelter_grid(cx: int, cz: int) -> Dictionary:
 		var key := "%d_%d" % [cx, cz]
 		if not _shelter_grids.has(key):
-			_shelter_grids[key] = _build_chunk_shelter_grid(_find_chunk_meta(cx, cz).get("boxColliders", []))
+			var meta := _find_chunk_meta(cx, cz)
+			if meta.is_empty():
+				return {}
+			_shelter_grids[key] = _build_chunk_shelter_grid(meta.get("boxColliders", []))
 		return _shelter_grids[key]
 
 	func _is_shelter_col_open(grid: Dictionary, gx: int, gz: int, y: float, check_neighbor: bool = true) -> bool:

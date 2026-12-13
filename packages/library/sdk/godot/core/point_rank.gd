@@ -5,46 +5,28 @@
 		var p: Array = data.position
 		return "%s:%d,%d,%d" % [placement, floorf(p[0] * scale + 0.5), floorf(p[1] * scale + 0.5), floorf(p[2] * scale + 0.5)]
 
-	static func _powered(data: Dictionary) -> bool:
-		if not AshfoxWorldWire._vec3(data.get("position")):
-			return false
-		for field in ["radius", "intensity"]:
-			if not AshfoxWorldWire._is_num(data.get(field)) or data[field] <= 0:
-				return false
-		return AshfoxWorldWire._is_num(data.get("flicker", 0))
-
-	static func _index_point_sources(state: Dictionary, bins: Dictionary) -> String:
+	static func _index_point_sources(state: Dictionary, bins: Dictionary) -> void:
 		var bin_metres: float = float(WORLD_POINT_LIGHT.binMetres)
 		var mounted := {}
 		var id := 0
-		for field in ["nightLights", "interiorLights", "subterraneanLights"]:
+		for field in AshfoxWorldWire.LIGHT_LISTS:
 			var outdoor: bool = field == "nightLights"
 			var scale: float = WORLD_POINT_LIGHT.outdoorRadius if outdoor else WORLD_POINT_LIGHT.interiorRadius
 			for data in state.get(field, []):
-				var fixture = data.get("fixture")
-				if not FIXTURE_WEIGHTS.has(fixture):
-					return "Unknown fixture in worldState.%s: %s" % [field, fixture]
-				var box = data.get("enclosure")
-				if data.has("enclosure") and not _valid_enclosure(box):
-					return "Invalid enclosure in worldState.%s" % field
-				if not _powered(data) or _duplicate_mount(data, mounted):
+				if data.radius <= 0 or data.intensity <= 0 or _duplicate_mount(data, mounted):
 					continue
 				var p: Array = data.position
 				var cell: Vector2i = Vector2i(floori(p[0] / bin_metres), floori(p[2] / bin_metres))
 				if not bins.has(cell):
 					bins[cell] = []
 				var entry := {"id": id, "position": Vector3(p[0], p[1], p[2]), "data": data, "outdoor": outdoor}
-				entry.box = box
-				entry.weight = FIXTURE_WEIGHTS[fixture]
+				entry.box = data.get("enclosure")
+				entry.weight = FIXTURE_WEIGHTS[data.fixture]
 				entry.reach = scale * data.radius
 				var shadow: Variant = data.get("shadow", WORLD_POINT_LIGHT.shadow)
 				entry.shadow = typeof(shadow) == TYPE_BOOL and shadow == true
 				bins[cell].append(entry)
 				id += 1
-		return ""
-
-	static func _valid_enclosure(box) -> bool:
-		return typeof(box) == TYPE_DICTIONARY and AshfoxWorldWire._vec3(box.get("min")) and AshfoxWorldWire._vec3(box.get("max"))
 
 	static func _duplicate_mount(data: Dictionary, mounted: Dictionary) -> bool:
 		if data.get("sourceKind") != "building":

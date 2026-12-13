@@ -428,23 +428,28 @@ func load_world_from_dict(data: Dictionary, base_dir: String = "", quality: Stri
 		push_error("Unknown look quality tier: " + quality)
 		return null
 	var wire_error := AshfoxWorldWire.manifest_error(data)
+	if wire_error == "":
+		wire_error = AshfoxWorldWire.lights_error(data.get("worldState", {}), FIXTURE_WEIGHTS)
 	if wire_error != "":
 		push_error("World manifest: " + wire_error)
 		return null
+	var life: Dictionary = data.get("worldState", {}).get("life", {})
+	var rows := []
+	var texture_error := AshfoxWorldHandle._ambient_rows(life, rows, AshfoxWorldHandle._ambient_limit())
+	if texture_error != "":
+		push_error(texture_error)
+		return null
 	var models := {}
-	if not AshfoxLifeModels.read(data.get("worldState", {}).get("life", {}), base_dir, models):
+	if not AshfoxLifeModels.read(life, base_dir, models):
 		push_error("World life sidecar missing or invalid")
 		return null
 	var bins := {}
-	var error := AshfoxWorldHandle._index_point_sources(data.get("worldState", {}), bins)
-	if error != "":
-		push_error(error)
-		return null
+	AshfoxWorldHandle._index_point_sources(data.get("worldState", {}), bins)
 	var handle := AshfoxWorldHandle.new(data, base_dir, self)
 	handle._bins = bins
 	handle.life_models = models
 	handle._initialize_look(quality)
-	handle._index_ambient()
+	handle._index_ambient(life, rows)
 	if data.has("ambience"):
 		handle._ambience = AmbiencePlayer.new(self, handle, handle._tier)
 	_worlds.append(handle)
