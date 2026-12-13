@@ -10,6 +10,7 @@ import { collectVaultCutsAtPoint } from './worldSubCuts';
 import { subterraneanIndex } from './worldSubIndex';
 import type { WaterGrid } from './worldWaterChutes';
 
+type SubWaterGrid = Pick<WaterGrid, 'product' | 'originX' | 'originZ' | 'stepM' | 'n'>;
 const WATER_UV_METRES = 8;
 
 interface SubWaterCell {
@@ -20,7 +21,7 @@ interface SubWaterCell {
   readonly lz: number;
 }
 
-const emitSubWaterQuad = (grid: WaterGrid, buf: GreedyMeshBuffers, w: SubWaterCell): void => {
+const emitSubWaterQuad = (grid: SubWaterGrid, buf: GreedyMeshBuffers, w: SubWaterCell): void => {
   const x0 = grid.originX + w.lx * grid.stepM;
   const z0 = grid.originZ + w.lz * grid.stepM;
   const x1 = x0 + grid.stepM;
@@ -65,16 +66,16 @@ const emitSubWaterQuad = (grid: WaterGrid, buf: GreedyMeshBuffers, w: SubWaterCe
   buf.skyAccess!.push(w.sky, w.sky, w.sky, w.sky);
 };
 
-const sampleSubWaterCell = (grid: WaterGrid, lx: number, lz: number): SubWaterCell | null => {
+const sampleSubWaterCell = (grid: SubWaterGrid, lx: number, lz: number): SubWaterCell | null => {
   const wx = grid.originX + (lx + 0.5) * grid.stepM;
   const wz = grid.originZ + (lz + 0.5) * grid.stepM;
   const cuts = collectVaultCutsAtPoint(grid.product, wx, wz, grid.stepM);
   if (cuts.length === 0) return null;
   const wl = subterraneanIndex(grid.product).waterLevelAt(wx, wz);
   if (!Number.isFinite(wl)) return null;
-  const cut = cuts[0]!;
+  const cut = cuts.find((c) => wl > c.floorY + 0.05 && wl < c.ceilingY - 0.5);
+  if (!cut) return null;
   const depth = wl - cut.floorY;
-  if (depth <= 0.05 || wl >= cut.ceilingY - 0.5) return null;
   return {
     wy: wl,
     depth,
@@ -85,8 +86,8 @@ const sampleSubWaterCell = (grid: WaterGrid, lx: number, lz: number): SubWaterCe
 };
 
 /** Emits subterranean water surfaces inside flooded cave segments and chambers. */
-export const emitSubterraneanWater = (grid: WaterGrid, buf: GreedyMeshBuffers): void => {
-  if (!grid.product.caves.some((c) => c.waterLevel !== undefined) || !buf.skyAccess) return;
+export const emitSubterraneanWater = (grid: SubWaterGrid, buf: GreedyMeshBuffers): void => {
+  if (!subterraneanIndex(grid.product).hasWater || !buf.skyAccess) return;
   const cells: SubWaterCell[] = [];
   for (let z = 0; z < grid.n; z += 1) {
     for (let x = 0; x < grid.n; x += 1) {

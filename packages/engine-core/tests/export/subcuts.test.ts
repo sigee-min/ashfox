@@ -1,3 +1,7 @@
+import { compileSubterraneanCaves } from '../../src/compiler/world/subterranean';
+import { detectCenoteWaterfalls } from '../../src/compiler/world/subExtras';
+import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
+import { emitSubterraneanWater } from '../../src/export/targets/gltf/world/worldSubWater';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import type {
@@ -41,7 +45,6 @@ const cave: WorldCompiledCave = {
   profile: 'masonry_vault',
   lighting: 'lantern',
   connectRoads: true,
-  waterLevel: 2,
   entrance: [-5, 0, -4],
   direction: [1, 0],
   radius: 1,
@@ -59,8 +62,8 @@ const cave: WorldCompiledCave = {
     },
   ],
   segments: [
-    segment(-8, 0, -4, 1),
-    { ...segment(8, 0, -4, 1), roadSurface: 'dirt' },
+    { ...segment(-8, 0, -4, 1), waterLevel: 2 },
+    { ...segment(8, 0, -4, 1), waterLevel: 2, roadSurface: 'dirt' },
     { ...segment(12, -9, -4, 1), breakBefore: true, branchId: 'spur' },
     { ...segment(15, -9, -4, 1), branchId: 'spur' },
   ],
@@ -190,8 +193,9 @@ for (const [i, chunk] of chunks.entries()) {
   for (const [lod, { attributes }] of waterPrimitives.entries()) {
     for (const key of ['_SKY_ACCESS', '_SKY_EXPOSURE'] as const) {
       const index = attributes[key];
-      // The fully exposed coarsest water primitive in chunk 1 needs no sky streams.
-      if (i === 1 && lod === 2) {
+      // Only LOD0 reaches the wet tunnel ends. Chunk 1 also shelters surface rain at LOD1.
+      const sheltered = lod === 0 || (i === 1 && lod === 1 && key === '_SKY_EXPOSURE');
+      if (!sheltered) {
         assert.equal(index, undefined, key);
         continue;
       }
@@ -218,9 +222,10 @@ for (const [i, chunk] of chunks.entries()) {
 // Water materials carry only the resolved body index and flow speed (#1174).
 // Mixed-LOD seam skirts add terrain faces to both chunk GLBs (#1300).
 // One-sided boundary normals change the terrain in both chunks.
+// The dry lower chamber no longer supplies water to the upper tunnel.
 assert.deepEqual(chunks.map(digestChunk), [
-  '6596b217afb00ca44ea5887df40b7f3fd99aff31bd37d95b09fe3e2725889be4',
-  'd4b86fb8f6b1afed60f1b3cb71a267ff629c37c5400d1cfc089c0bd4ac329925',
+  '234b866e1b02a7c37820daef909247d874ba9b7c6a59e998a87ae59db5d305ad',
+  '525546898d5ae54c5fa8aecf119d929068352dade7c948187afdaffef926ccd4',
 ]);
 
 // A coalesced prop in an emitted subterranean span uses the very ASUB bytes delivered to runtime.
@@ -359,3 +364,45 @@ assert.deepEqual(
   collectVaultCutsAtPoint({ ...base, caves: [wide, cave, wide] }, 0, -4).map((cut) => cut.floorY),
   [-30, 0, -10, -30],
 );
+
+const testLocalWater = () => {
+  const unit = parseWorldSource(
+    `ashfox 1
+world pool {
+ terrain { size=128u; chunk_size=64u; }
+ cave flooded { entrance=(-30,0,0); path=(-26,0,0); water_level=10;
+ chamber lake {at=(0,0,0); size=(6,6,6); skylight=3;} }
+}`,
+    'pool.ashfox',
+  );
+  const heights = new Float32Array(129 ** 2).fill(8);
+  const { caves } = compileSubterraneanCaves(unit, heights, 129, 128, 1);
+  const local = caves[0]!;
+  assert.equal(local.chambers[0]!.waterLevel, 4.5);
+  const falls = detectCenoteWaterfalls(caves, [], new Float32Array(129 ** 2).fill(8), 129, 128);
+  assert.equal(falls[0]!.bottom[1], 4.5);
+  assert.equal(falls[0]!.drop, 3.5);
+  const sample = (c: WorldCompiledCave, x: number) => {
+    const buf = { ...createTerrainMeshBuffers(), colors: [] };
+    emitSubterraneanWater(
+      { product: { ...base, caves: [c] }, originX: x - 0.5, originZ: -0.5, n: 1, stepM: 1 },
+      buf,
+    );
+    return buf.positions.filter((_, i) => i % 3 === 1);
+  };
+  assert.deepEqual(sample(local, 0), [4.5, 4.5, 4.5, 4.5]);
+  const adjacent = {
+    ...local,
+    chambers: [],
+    segments: [
+      { ...segment(0, 0, 0, 3), waterLevel: 3.5 },
+      { ...segment(1, -1, 0, 3), waterLevel: 2.5 },
+      { ...segment(2, 4, 0, 3), waterLevel: 3.5 },
+    ],
+  };
+  assert.deepEqual(sample(adjacent, 0), [3.5, 3.5, 3.5, 3.5]);
+  assert.deepEqual(sample(adjacent, 1), [2.5, 2.5, 2.5, 2.5]);
+  assert.deepEqual(sample(adjacent, 2), []);
+  assert.deepEqual(sample({ ...local, segments: [], chambers: [] }, 0), []);
+};
+testLocalWater();

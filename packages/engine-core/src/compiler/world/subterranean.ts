@@ -1,3 +1,5 @@
+import { WORLD_CAVE_MAX_RASTER_CELLS } from '../../project/world/limits';
+import { failWorldBounds } from '../../project/world/parseSpec';
 import { clamp } from '@ashfox/internal-contracts';
 import type {
   WorldCaveProfile,
@@ -14,9 +16,11 @@ import type {
   WorldSubterraneanSocket,
 } from './contract';
 import { type HeightGrid, gridWorldCoord, sampleGridBilinear } from './noise';
-import { indexCaveOpenings, clampOverburdenAndWater } from './subExtras';
+import { localWater, indexCaveOpenings, clampOverburdenAndWater } from './subExtras';
 import {
   buildCavePortals,
+  planDock,
+  branchRadius,
   clampCavePt,
   createCaveSplinePlanner,
   dockToSocket,
@@ -74,31 +78,72 @@ interface TerrainEdits {
   readonly write: (index: number, value: number) => void;
 }
 
+const APRON_MARGIN = 2.2;
+
+const planRasters = (
+  source: WorldSourceUnit,
+  sockets: readonly WorldSubterraneanSocket[],
+  gridSize: number,
+  size: number,
+  cellSize: number,
+) => {
+  let remaining = WORLD_CAVE_MAX_RASTER_CELLS;
+  return source.caves.map((spec) => {
+    const reserve = (point: readonly [number, number, number], radius: number) => {
+      const gx = Math.round((point[0] + size / 2) / cellSize);
+      const gz = Math.round((point[2] + size / 2) / cellSize);
+      const r = Math.min(gridSize, Math.max(1, Math.ceil(radius / cellSize)));
+      const x0 = Math.max(0, gx - r),
+        x1 = Math.min(gridSize - 1, gx + r);
+      const z0 = Math.max(0, gz - r),
+        z1 = Math.min(gridSize - 1, gz + r);
+      remaining -= Math.max(0, x1 - x0 + 1) * Math.max(0, z1 - z0 + 1);
+      if (!(remaining >= 0))
+        failWorldBounds(
+          spec.file,
+          spec.span,
+          `at most ${WORLD_CAVE_MAX_RASTER_CELLS} cumulative cave raster cells per world`,
+          `cave ${spec.name} exceeds the raster budget`,
+        );
+      return { x0, x1, z0, z1 };
+    };
+    const aprons: RasterBounds[] = [];
+    const portal = (pt: WorldCaveSpec['entrance'], radius: number) => {
+      const dock = planDock(pt, sockets);
+      aprons.push(reserve(dock.position, radius + APRON_MARGIN));
+      return dock;
+    };
+    const entrance = portal(spec.entrance, spec.radius);
+    const exit = spec.exit && portal(spec.exit, spec.radius);
+    const branches = spec.branches.map((br) => br.exit && portal(br.exit, branchRadius(spec, br)));
+    const shafts = spec.chambers.map((ch) =>
+      ch.skylight > 0 ? reserve(ch.at, ch.skylight) : undefined,
+    );
+    return { spec, entrance, exit, branches, aprons, shafts };
+  });
+};
+
+interface RasterBounds {
+  readonly x0: number;
+  readonly x1: number;
+  readonly z0: number;
+  readonly z1: number;
+}
+type CavePlan = ReturnType<typeof planRasters>[number];
+
 const gradePortalApron = (
   portal: WorldCavePortal,
   heights: TerrainEdits,
   portalMask: Uint8Array,
   gridSize: number,
   size: number,
-  cellSize: number,
+  { x0, x1, z0, z1 }: RasterBounds,
 ): void => {
-  const half = size * 0.5;
-  const gx0 = Math.round((portal.position[0] + half) / cellSize);
-  const gz0 = Math.round((portal.position[2] + half) / cellSize);
-  const apronR = portal.radius + 2.2;
-  const radCells = Math.min(gridSize, Math.max(1, Math.ceil(apronR / cellSize)));
+  const apronR = portal.radius + APRON_MARGIN;
   const targetY = portal.position[1];
-  for (
-    let nz = Math.max(0, gz0 - radCells);
-    nz <= Math.min(gridSize - 1, gz0 + radCells);
-    nz += 1
-  ) {
+  for (let nz = z0; nz <= z1; nz++) {
     const wz = gridWorldCoord(nz, gridSize, size);
-    for (
-      let nx = Math.max(0, gx0 - radCells);
-      nx <= Math.min(gridSize - 1, gx0 + radCells);
-      nx += 1
-    ) {
+    for (let nx = x0; nx <= x1; nx++) {
       const [dx, dz] = [
         gridWorldCoord(nx, gridSize, size) - portal.position[0],
         wz - portal.position[2],
@@ -127,24 +172,11 @@ const carveSkylightShaft = (
   portalMask: Uint8Array,
   gridSize: number,
   size: number,
-  cellSize: number,
+  { x0, x1, z0, z1 }: RasterBounds,
 ): void => {
-  if (ch.skylight <= 0) return;
-  const half = size * 0.5;
-  const gx0 = Math.round((ch.center[0] + half) / cellSize);
-  const gz0 = Math.round((ch.center[2] + half) / cellSize);
-  const radCells = Math.min(gridSize, Math.max(1, Math.ceil(ch.skylight / cellSize)));
-  for (
-    let nz = Math.max(0, gz0 - radCells);
-    nz <= Math.min(gridSize - 1, gz0 + radCells);
-    nz += 1
-  ) {
+  for (let nz = z0; nz <= z1; nz++) {
     const wz = gridWorldCoord(nz, gridSize, size);
-    for (
-      let nx = Math.max(0, gx0 - radCells);
-      nx <= Math.min(gridSize - 1, gx0 + radCells);
-      nx += 1
-    ) {
+    for (let nx = x0; nx <= x1; nx++) {
       const d = Math.hypot(gridWorldCoord(nx, gridSize, size) - ch.center[0], wz - ch.center[2]);
       if (d > ch.skylight) continue;
       const idx = nz * gridSize + nx;
@@ -188,7 +220,7 @@ const compileChambers = (
       rz: ch.size[2],
       skylight: ch.skylight,
       pillars: ch.pillars,
-      ...(spec.waterLevel !== undefined ? { waterLevel: Math.min(spec.waterLevel, cl - 1.5) } : {}),
+      ...localWater(spec.waterLevel, cl),
     };
   });
 };
@@ -246,9 +278,7 @@ const emitSegments = (
         ceilingY: cl,
         profile: spec.profile,
         ...(branchId !== undefined ? { branchId, breakBefore } : {}),
-        ...(spec.waterLevel !== undefined
-          ? { waterLevel: Math.min(spec.waterLevel, cl - 1.5) }
-          : {}),
+        ...localWater(spec.waterLevel, cl),
       });
       breakBefore = false;
     }
@@ -271,7 +301,6 @@ const formatCompiledCave = (
   profile: spec.profile,
   lighting: spec.lighting,
   connectRoads: spec.connectRoads,
-  ...(spec.waterLevel !== undefined ? { waterLevel: spec.waterLevel } : {}),
   entrance: entPos,
   ...(exitPos ? { exit: exitPos } : {}),
   direction: dir,
@@ -291,29 +320,39 @@ const carveCaveOpenings = (
   cavePortalMask: Uint8Array,
   gridSize: number,
   size: number,
-  cellSize: number,
+  plan: CavePlan,
 ): void => {
-  for (const p of portals) gradePortalApron(p, edits, cavePortalMask, gridSize, size, cellSize);
-  for (const ch of chambers)
-    carveSkylightShaft(ch, edits, cavePortalMask, gridSize, size, cellSize);
+  portals.forEach((p, i) =>
+    gradePortalApron(p, edits, cavePortalMask, gridSize, size, plan.aprons[i]!),
+  );
+  plan.shafts.forEach((bounds, i) => {
+    if (bounds) carveSkylightShaft(chambers[i]!, edits, cavePortalMask, gridSize, size, bounds);
+  });
 };
 
 const planCave = (
-  spec: WorldCaveSpec,
+  plan: CavePlan,
   heights: HeightGrid,
   edits: TerrainEdits,
   cavePortalMask: Uint8Array,
   gridSize: number,
   size: number,
-  cellSize: number,
-  sockets: readonly WorldSubterraneanSocket[],
   planSpline: ReturnType<typeof createCaveSplinePlanner>,
 ): (() => WorldCompiledCave) => {
+  const { spec } = plan;
   const crownH = spec.height ?? DEFAULT_CROWN_HEIGHT[spec.profile];
-  const entDock = dockToSocket(spec.entrance, spec.hasExplicitY, heights, gridSize, size, sockets);
-  const exitDock = spec.exit
-    ? dockToSocket(spec.exit, spec.exitHasY, heights, gridSize, size, sockets)
-    : undefined;
+  const entDock = dockToSocket(
+    spec.entrance,
+    spec.hasExplicitY,
+    heights,
+    gridSize,
+    size,
+    plan.entrance,
+  );
+  const exitDock =
+    spec.exit && plan.exit
+      ? dockToSocket(spec.exit, spec.exitHasY, heights, gridSize, size, plan.exit)
+      : undefined;
   const ctrls = resolveSplineControls(spec, entDock.pos, exitDock?.pos, heights, gridSize, size);
   const lastPrev = ctrls[Math.max(0, ctrls.length - 2)] ?? entDock.pos;
   const { portals, dir } = buildCavePortals(
@@ -327,8 +366,8 @@ const planCave = (
     crownH,
   );
   const sample = planSpline(ctrls, spec.file, spec.span, `cave ${spec.name}`);
-  const branches = spec.branches.map((br) =>
-    planBranchSegments(spec, br, crownH, heights, gridSize, size, sockets, planSpline),
+  const branches = spec.branches.map((br, i) =>
+    planBranchSegments(spec, br, crownH, heights, gridSize, size, plan.branches[i], planSpline),
   );
   const mainCount = portals.length;
   for (const br of branches) if (br.portal) portals.push(br.portal);
@@ -336,7 +375,7 @@ const planCave = (
   // Preserve the published main portals, skylights, branch exits ordering.
   const openings = buildCaveOpenings(portals.slice(0, mainCount), chambers);
   openings.push(...buildCaveOpenings(portals.slice(mainCount), []));
-  carveCaveOpenings(portals, chambers, edits, cavePortalMask, gridSize, size, cellSize);
+  carveCaveOpenings(portals, chambers, edits, cavePortalMask, gridSize, size, plan);
   const spans = [{ sample, branchId: undefined, radius: spec.radius, height: crownH }, ...branches];
   return () =>
     formatCompiledCave(
@@ -369,7 +408,7 @@ export const compileSubterraneanCaves = (
   // Replay float32 apron edits in source order so each spline sees only earlier caves.
   const staged = new Map<number, number>();
   const read = (index: number) => staged.get(index) ?? heights[index]!;
-  const plans = source.caves.map((spec) => {
+  const plans = planRasters(source, sockets, gridSize, size, cellSize).map((plan) => {
     const patch = new Map<number, number>();
     const write = (index: number, value: number) => {
       const rounded = Math.fround(value);
@@ -378,17 +417,7 @@ export const compileSubterraneanCaves = (
       staged.set(index, rounded);
     };
     const edits = { read, write };
-    const emit = planCave(
-      spec,
-      read,
-      edits,
-      cavePortalMask,
-      gridSize,
-      size,
-      cellSize,
-      sockets,
-      planSpline,
-    );
+    const emit = planCave(plan, read, edits, cavePortalMask, gridSize, size, planSpline);
     return { emit, patch };
   });
   staged.clear();

@@ -89,3 +89,6 @@ export const worldHorizonOuterHalf = (size: number, chunkSize: number): number =
   const targetHalf = Math.ceil(WORLD_HORIZON_OUTER_RADIUS_M / cs);
   return Math.max(activeHalf + 4, Math.min(WORLD_HORIZON_OUTER_MAX_CHUNKS_HALF, targetHalf)) * cs;
 };
+
+/** Clipped apron and shaft rectangles, counting repeated visits across the whole world. */
+export const WORLD_CAVE_MAX_RASTER_CELLS = 4_194_304;

@@ -166,6 +166,10 @@ class WorldSubterraneanIndex {
   private readonly cuts: SubterraneanBins<Cut>;
   private readonly portals: SubterraneanBins<CavePortal>;
   private readonly nodes: SubterraneanBins<CaveNode>;
+  private wet = false;
+  get hasWater(): boolean {
+    return this.wet;
+  }
   private colliderEnvelope = EMPTY_BOUNDS;
 
   constructor(product: WorldProduct) {
@@ -188,6 +192,8 @@ class WorldSubterraneanIndex {
       previous = segment;
     }
     for (const chamber of cave.chambers) {
+      if (chamber.waterLevel !== undefined && chamber.waterLevel > chamber.center[1])
+        this.wet = true;
       const [x, , z] = chamber.center;
       this.cuts.add(conservativeAround(x, z, chamber.rx, chamber.rz), {
         kind: 'chamber',
@@ -215,7 +221,8 @@ class WorldSubterraneanIndex {
       this.colliderEnvelope,
       padBounds(around(x, z, b.radius), 2),
     );
-    if (cave.waterLevel !== undefined || (cave.connectRoads && !b.branchId)) {
+    if (b.waterLevel !== undefined && b.waterLevel > b.floorY) this.wet = true;
+    if (b.waterLevel !== undefined || (cave.connectRoads && !b.branchId)) {
       this.nodes.add(conservativeAround(x, z, b.radius + ROAD_FLAG_PADDING), { cave, segment: b });
     }
     if (!a || b.breakBefore) return;
@@ -272,25 +279,29 @@ class WorldSubterraneanIndex {
     return 1 | (portal ? 2 : 0) | (road ? 4 : 0);
   }
 
-  waterLevelAt(x: number, z: number): number {
+  private segmentWaterAt(x: number, z: number): number {
     let level = -Infinity;
+    let nearest = Infinity;
     for (const {
-      value: { cave, segment },
+      value: { segment },
     } of this.nodes.query(around(x, z, 0))) {
-      if (cave.waterLevel === undefined) continue;
-      if (
-        Math.hypot(x - segment.center[0], z - segment.center[2]) <=
-        segment.radius + WATER_LEVEL_PADDING
-      )
-        level = Math.max(level, cave.waterLevel);
-    }
-    for (const { value } of this.cutsNear(x, z, 0)) {
-      if (value.kind !== 'chamber' || value.cave.waterLevel === undefined) continue;
-      const { center, rx, rz } = value.chamber;
-      if (Math.hypot((x - center[0]) / rx, (z - center[2]) / rz) <= 1)
-        level = Math.max(level, value.cave.waterLevel);
+      if (segment.waterLevel === undefined) continue;
+      const distance = Math.hypot(x - segment.center[0], z - segment.center[2]);
+      if (distance > segment.radius + WATER_LEVEL_PADDING || distance >= nearest) continue;
+      nearest = distance;
+      level = segment.waterLevel > segment.floorY ? segment.waterLevel : -Infinity;
     }
     return level;
+  }
+
+  waterLevelAt(x: number, z: number): number {
+    for (const { value } of this.cutsNear(x, z, 0)) {
+      if (value.kind !== 'chamber') continue;
+      const { center, rx, rz, waterLevel } = value.chamber;
+      if (waterLevel !== undefined && Math.hypot((x - center[0]) / rx, (z - center[2]) / rz) <= 1)
+        return waterLevel > center[1] ? waterLevel : -Infinity;
+    }
+    return this.segmentWaterAt(x, z);
   }
 
   portalsIn(bounds: WorldXzBounds): readonly WorldCavePortal[] {

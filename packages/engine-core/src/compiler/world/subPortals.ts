@@ -86,22 +86,29 @@ export const clampCavePt = (
   return [clamp(pt[0], -h, h), pt[1], clamp(pt[2], -h, h)];
 };
 
+export const branchRadius = (spec: WorldCaveSpec, br: WorldCaveSpec['branches'][number]) =>
+  br.radius ?? Math.max(2.2, spec.radius * 0.78);
+
+export const planDock = (pt: CavePoint, sockets: readonly WorldSubterraneanSocket[]) => {
+  const socket = sockets.find(
+    (sk) => Math.hypot(pt[0] - sk.position[0], pt[2] - sk.position[2]) <= 6,
+  );
+  return { position: socket?.position ?? pt, socket };
+};
+
 export const dockToSocket = (
   pt: readonly [number, number, number],
   hasY: boolean,
   heights: HeightGrid,
   gridSize: number,
   size: number,
-  sockets: readonly WorldSubterraneanSocket[],
-): { readonly pos: readonly [number, number, number]; readonly socketId?: string } => {
-  for (const sk of sockets) {
-    if (Math.hypot(pt[0] - sk.position[0], pt[2] - sk.position[2]) <= 6.0) {
-      return {
-        pos: [sk.position[0], hasY ? pt[1] : sk.position[1], sk.position[2]],
-        socketId: `${sk.placementAlias}.${sk.id}`,
-      };
-    }
-  }
+  { socket: sk }: ReturnType<typeof planDock>,
+): { readonly pos: CavePoint; readonly socketId?: string } => {
+  if (sk)
+    return {
+      pos: [sk.position[0], hasY ? pt[1] : sk.position[1], sk.position[2]],
+      socketId: `${sk.placementAlias}.${sk.id}`,
+    };
   const h = sampleGridBilinear(heights, gridSize, size, pt[0], pt[2]);
   return { pos: [pt[0], hasY ? pt[1] : h - 0.5, pt[2]] };
 };
@@ -175,18 +182,17 @@ export const planBranchSegments = (
   heights: HeightGrid,
   gridSize: number,
   size: number,
-  sockets: readonly WorldSubterraneanSocket[],
+  dock: ReturnType<typeof planDock> | undefined,
   planSpline: ReturnType<typeof createCaveSplinePlanner>,
 ) => {
   const fromY = br.fromHasY
     ? br.from[1]
     : sampleGridBilinear(heights, gridSize, size, br.from[0], br.from[2]) - 4.0;
   const fromPt: readonly [number, number, number] = [br.from[0], fromY, br.from[2]];
-  const bRadius = br.radius ?? Math.max(2.2, spec.radius * 0.78);
+  const bRadius = branchRadius(spec, br);
   const bHeight = br.height ?? Math.max(3.0, crownH * 0.85);
-  const ex = br.exit
-    ? dockToSocket(br.exit, br.exitHasY, heights, gridSize, size, sockets)
-    : undefined;
+  const ex =
+    br.exit && dock ? dockToSocket(br.exit, br.exitHasY, heights, gridSize, size, dock) : undefined;
   const ctrls = [
     fromPt,
     ...br.path.map((p, idx) =>

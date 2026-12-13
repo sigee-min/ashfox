@@ -215,7 +215,8 @@ world sub_river_guard {
     parseWorldSource(CENOTE_AND_PROFILES_WORLD, 'sub_profiles.ashfox'),
   );
   assert.ok(
-    profProd.caves[0]!.waterLevel !== undefined && profProd.caves[1]!.profile === 'timbered_mine',
+    profProd.caves[0]!.chambers[0]!.waterLevel !== undefined &&
+      profProd.caves[1]!.profile === 'timbered_mine',
   );
   const caveLights =
     profProd.worldState.subterraneanLights?.filter((l) => l.sourceKind === 'cave') ?? [];
