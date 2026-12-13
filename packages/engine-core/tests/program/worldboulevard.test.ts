@@ -404,7 +404,18 @@ const testBoulevardGradingExclusionsAndEndCapBlend = (): void => {
   env.lockedPads[lockedIdx] = 1;
   env.heights[lockedIdx] = 32;
 
-  stampBoulevardPaving(sec, env, buildingsMask);
+  let probes = 0;
+  const tracked = new Proxy(buildingsMask, {
+    get(target, key) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) probes++;
+      return Reflect.get(target, key, target);
+    },
+  });
+  stampBoulevardPaving(sec, env, tracked);
+  assert.ok(probes > 0 && probes < total, `expected corridor-only mask reads, got ${probes}`);
+  const crossing = gridCellIndex(env, -3, 0);
+  assert.equal(env.lockedPads[crossing], 1);
+  assert.ok(env.roadMask[crossing]! > 0.97, 'new locks allow this section’s crosswalk');
 
   assert.equal(env.heights[wetIdx], 19, 'wet cell height must not be mutated');
   assert.equal(env.lockedPads[wetIdx], 0, 'wet cell must not be locked');
@@ -433,6 +444,9 @@ const testBoulevardGradingExclusionsAndEndCapBlend = (): void => {
     `expected smooth end cap, got ${endMidY} -> ${endOuterY}`,
   );
   assert.equal(endBeyondY, 30, 'terrain beyond length+2m end cap must remain original');
+  env.roadSurface[crossing] = 0;
+  stampBoulevardPaving(sec, env, tracked);
+  assert.equal(env.roadSurface[crossing], 0, 'next section respects the previous locks');
 };
 
 testSignalClearance();

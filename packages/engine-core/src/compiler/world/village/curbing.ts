@@ -17,6 +17,7 @@ import {
   gridCellIndex,
   isWetCell,
   type PlannedVillage,
+  type BuildingMask,
   type VillageTerrainEnv,
 } from './contract';
 
@@ -69,7 +70,7 @@ const stampPlazaCell = (
 
 const stampForecourtCell = (
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  buildingsMask: BuildingMask,
   wx: number,
   wz: number,
   maskVal: number,
@@ -109,7 +110,7 @@ const resolveForecourtSample = (
 export const bakeEntryForecourt = (
   entry: PlannedVillage['entries'][number],
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  buildingsMask: BuildingMask,
   regime?: CivilRegime,
 ): void => {
   const p = entry.placement;
@@ -184,7 +185,7 @@ export const buildRoadCoreLock = (
 export const bakePlazaSurface = (
   village: PlannedVillage,
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  buildingsMask: BuildingMask,
   roadCoreLock?: Uint8Array,
 ): void => {
   const rad = village.plazaRadius + 2.0;
@@ -251,7 +252,7 @@ const sampleNeighborHeightBand = (
 const isLaneCellLocked = (
   env: VillageTerrainEnv,
   idx: number,
-  buildingsMask?: Uint8Array,
+  buildingsMask?: BuildingMask,
   roadCoreLock?: Uint8Array,
 ): boolean => {
   if (isWetCell(env, idx) || roadCoreLock?.[idx] || buildingsMask?.[idx]) return true;
@@ -336,7 +337,7 @@ const collectLaneCells = (
 export const gradeLaneOneBlockSteps = (
   points: readonly (readonly [number, number, number])[],
   env: VillageTerrainEnv,
-  buildingsMask?: Uint8Array,
+  buildingsMask?: BuildingMask,
   roadCoreLock?: Uint8Array,
 ): void => {
   const isLocked = (idx: number): boolean =>
@@ -359,7 +360,7 @@ export const gradeLaneOneBlockSteps = (
 
 const applyLaneCurbIdx = (
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  buildingsMask: BuildingMask,
   idx: number,
   isCurb: boolean,
 ): void => {
@@ -375,7 +376,7 @@ const stampLaneCurbSegment = (
   b: readonly [number, number, number],
   halfW: number,
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  buildingsMask: BuildingMask,
   sidewalkW: number,
 ): void => {
   rasterizePavingSegment(env, a[0], a[2], b[0], b[2], halfW, (innerW) => {
@@ -393,11 +394,11 @@ export const bakeLaneCurbBorders = (
   village: Pick<PlannedVillage, 'regime' | 'entries'>,
   lane: WorldCompiledLane,
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  buildingsMask: BuildingMask,
 ): void => {
   if (village.regime !== 'modern_urban') return;
   if (!lane.targetAlias) {
-    bakeModernUrbanCurbBorders(lane, env, buildingsMask);
+    bakeModernUrbanCurbBorders(lane, env, (idx) => Boolean(buildingsMask[idx]));
     return;
   }
   const halfW = lane.width * 0.5;

@@ -7,6 +7,7 @@ import {
   isWetCell,
   type PlannedVillage,
   type StreetEdge,
+  type BuildingMask,
   type VillageTerrainEnv,
   type Xz,
 } from './contract';
@@ -32,7 +33,7 @@ const resolveLockedStripElevs = (
   pts: readonly Xz[],
   env: VillageTerrainEnv,
   endY: number | undefined,
-  buildingsMask: Uint8Array | undefined,
+  buildingsMask: BuildingMask | undefined,
   roadCoreLock: Uint8Array | undefined,
 ): (number | null)[] =>
   pts.map((p, i) => {
@@ -57,7 +58,7 @@ const smoothAndClampStripElevations = (
   pts: readonly Xz[],
   env: VillageTerrainEnv,
   endY?: number,
-  buildingsMask?: Uint8Array,
+  buildingsMask?: BuildingMask,
   roadCoreLock?: Uint8Array,
 ): number[] => {
   const locked = resolveLockedStripElevs(pts, env, endY, buildingsMask, roadCoreLock);
@@ -83,7 +84,7 @@ const paintStripIdx = (
   sy: number,
   surface: number,
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  buildingsMask: BuildingMask,
   bestDist: Map<number, number>,
   roadCoreLock?: Uint8Array,
 ): void => {
@@ -106,7 +107,7 @@ const paintStripSegment = (
   halfW: number,
   surface: number,
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  buildingsMask: BuildingMask,
   bestDist: Map<number, number>,
   roadCoreLock?: Uint8Array,
 ): void => {
@@ -132,7 +133,7 @@ const stampStreetStrip = (
   width: number,
   surface: number,
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  buildingsMask: BuildingMask,
   endY?: number,
   roadCoreLock?: Uint8Array,
 ): readonly (readonly [number, number, number])[] => {
@@ -165,7 +166,7 @@ const buildStreetLane = (
   edge: StreetEdge,
   village: PlannedVillage,
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  buildingsMask: BuildingMask,
 ): WorldCompiledLane => {
   const pts = stampStreetStrip(edge.points, edge.width, edge.surface, env, buildingsMask);
   gradeLaneOneBlockSteps(pts, env, buildingsMask);
@@ -281,7 +282,7 @@ const buildDoorConnectorLane = (
   village: PlannedVillage,
   entry: PlannedVillage['entries'][number],
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  buildingsMask: BuildingMask,
 ): WorldCompiledLane => {
   const door = entry.doorThreshold;
   const target = nearestStreetPoint(village, door, entry.placement);
@@ -384,7 +385,7 @@ const collectExclusionMasks = (
 const gradeAllLanesSimultaneously = (
   lanes: readonly WorldCompiledLane[],
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  buildingsMask: BuildingMask,
   roadCoreLock?: Uint8Array,
 ): void => {
   for (let pass = 0; pass < 4; pass += 1) {

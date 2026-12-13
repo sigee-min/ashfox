@@ -34,7 +34,7 @@ const LAND_USE_PRIORITY: Readonly<Record<WorldLandUse, number>> = {
 };
 
 /**
- * Canopy/footprint exclusion radius in metres for scatter assets: catalog trees reserve half
+ * Unit-scale canopy/footprint exclusion radius in metres for scatter assets: catalog trees reserve half
  * their `TreeSpeciesMeta` crown spread, every other prop `1.5m`.
  */
 export const scatterPropRadius = (asset: string): number => treeCrownRadiusM(asset) ?? 1.5;
@@ -431,24 +431,27 @@ const classifyCell = (
   return LAND_USE_CODE[landUse];
 };
 
-const gridBoundsRange = (inp: LandUseBuildInputs): readonly [number, number, number, number] => {
+export const gridBoundsRange = (
+  inp: Pick<LandUseBuildInputs, 'gridSize' | 'size' | 'cellSize'>,
+  bounds: WorldXzBounds | undefined,
+): readonly [number, number, number, number] => {
   const maxIdx = inp.gridSize - 1;
-  if (!inp.bounds) return [0, maxIdx, 0, maxIdx];
+  if (!bounds) return [0, maxIdx, 0, maxIdx];
   const half = inp.size * 0.5;
   const toGrid = (w: number, roundFn: (x: number) => number) =>
     Math.max(0, Math.min(maxIdx, roundFn((w + half) / inp.cellSize)));
   return [
-    toGrid(inp.bounds.minX, Math.floor),
-    toGrid(inp.bounds.maxX, Math.ceil),
-    toGrid(inp.bounds.minZ, Math.floor),
-    toGrid(inp.bounds.maxZ, Math.ceil),
+    toGrid(bounds.minX, Math.floor),
+    toGrid(bounds.maxX, Math.ceil),
+    toGrid(bounds.minZ, Math.floor),
+    toGrid(bounds.maxZ, Math.ceil),
   ];
 };
 
 /** Builds the single-authority per-cell `WorldLandUseMask` for scatter, flora, and village passes. */
 export const buildWorldLandUseMask = (inp: LandUseBuildInputs): WorldLandUseMask => {
   const cells = new Uint8Array(inp.gridSize * inp.gridSize);
-  const [gx0, gx1, gz0, gz1] = gridBoundsRange(inp);
+  const [gx0, gx1, gz0, gz1] = gridBoundsRange(inp, inp.bounds);
   const worldAt = (cell: number) => gridWorldCoord(cell, inp.gridSize, inp.size);
   const [minX, maxX, minZ, maxZ] = [worldAt(gx0), worldAt(gx1), worldAt(gz0), worldAt(gz1)];
   const bins = indexGeometry(inp.settlements, { minX, maxX, minZ, maxZ });

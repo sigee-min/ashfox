@@ -210,6 +210,27 @@ ${ALL_TREE_IMPORTS}
   region wood { landform = continent; at = (0, 0); radius = 120; elevation = 20; climate = temperate; blend = 0; }
   scatter wild { asset = wild_tree; biome = any; density = 0.3; min_spacing = 7; avoid = [settlements]; }
 }`;
+// Uncatalogued props keep their authored scale. Stamped trees consume the same random draw.
+const scaleProbe = (asset: string, scale: number) => {
+  const source = PALETTE_SRC.replace(
+    'asset = wild_tree;',
+    `asset = ${asset}; scale = (${scale}, ${scale});`,
+  );
+  return compileTestWorld(parseWorldSource(source, 'scale_probe.ashfox')).scatters;
+};
+const oak = scaleProbe('english_oak', 2);
+assert.ok(oak.length > 1);
+assert.ok(oak.every((s) => s.scale === 1));
+for (const [name, scale] of [
+  ['quartz_marker', 0.5],
+  ['reed_bundle', 3],
+] as const) {
+  assert.equal(scatterPropRadius(name), 1.5);
+  assert.deepEqual(
+    scaleProbe(name, scale),
+    oak.map((s) => ({ ...s, asset: name, scale })),
+  );
+}
 const paletteProd = compileTestWorld(parseWorldSource(PALETTE_SRC, 'palette_probe.ashfox'));
 assert.ok(paletteProd.scatters.length >= 10, 'palette places trees');
 for (const s of paletteProd.scatters) {

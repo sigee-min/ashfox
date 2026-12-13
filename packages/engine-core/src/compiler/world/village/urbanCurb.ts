@@ -48,7 +48,7 @@ export const rasterizePavingSegment = (
 
 const applyUrbanCurbIdx = (
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  isProtected: (idx: number) => boolean,
   idx: number,
   dist: number,
   curbEdge: number,
@@ -56,7 +56,7 @@ const applyUrbanCurbIdx = (
   along: number,
   totalLen: number,
 ): void => {
-  if (buildingsMask[idx] || isWetCell(env, idx)) return;
+  if (isProtected(idx) || isWetCell(env, idx)) return;
   const isCurbBand = dist <= curbEdge;
   const isDrain = isCurbBand && along >= 3 && along <= totalLen - 3 && Math.floor(along) % 12 === 6;
   const targetMask = isDrain ? 0.85 : isCurbBand ? 0.84 : dist <= curbEnd ? 0.78 : 0.42;
@@ -74,7 +74,7 @@ const stampUrbanCurbSegment = (
   b: readonly [number, number, number],
   halfW: number,
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  isProtected: (idx: number) => boolean,
   sidewalkW: number,
   alongStart: number,
   totalLen: number,
@@ -88,7 +88,7 @@ const stampUrbanCurbSegment = (
       paint: (idx, dist, t) =>
         applyUrbanCurbIdx(
           env,
-          buildingsMask,
+          isProtected,
           idx,
           dist,
           curbEdge,
@@ -105,7 +105,7 @@ const stampUrbanCurbSegment = (
 export const bakeModernUrbanCurbBorders = (
   lane: WorldCompiledLane,
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  isProtected: (idx: number) => boolean,
 ): void => {
   const halfW = lane.width * 0.5;
   const sidewalkW = lane.sidewalkWidthM ?? 0;
@@ -121,7 +121,7 @@ export const bakeModernUrbanCurbBorders = (
       lane.points[i]!,
       halfW,
       env,
-      buildingsMask,
+      isProtected,
       sidewalkW,
       along,
       totalLen,
