@@ -80,11 +80,17 @@ assert.equal(Math.abs(coc(15, 20, 'natural_eye')), 0);
 assert.equal(coc(300, 20, 'natural_eye'), 0);
 testEyeAdaptation();
 
-function postFixture(quality: LookQualityTier, width: number, height: number, manual = false) {
+function postFixture(
+  quality: LookQualityTier,
+  width: number,
+  height: number,
+  manual = false,
+  baseEv = -0.75,
+) {
   const scene = new THREE.Scene();
   const { renderer, targets } = mockRenderer(scene, width, height);
   const camera = new THREE.PerspectiveCamera(38, width / height, 0.25, 1000);
-  const intent = testCamera(-0.75, {
+  const intent = testCamera(baseEv, {
     preset: 'portrait_subject',
     ev_compensation: 0.25,
     exposure_mode: manual ? 'manual' : 'auto',
@@ -95,6 +101,7 @@ function postFixture(quality: LookQualityTier, width: number, height: number, ma
     input?: unknown;
     reflection?: THREE.Texture;
     bias?: number;
+    range?: number[];
     meter?: number[];
     tile?: number;
   }[] = [];
@@ -113,6 +120,7 @@ function postFixture(quality: LookQualityTier, width: number, height: number, ma
         uniforms?.tAdaptedExposure?.value,
       reflection: uniforms?.tReflection?.value,
       bias: uniforms?.uExposureBias?.value,
+      range: uniforms?.uEvRange?.value.toArray(),
       meter: uniforms?.uMeterSize?.value.toArray(),
       tile: material?.defines.ASHFOX_METER_TILE,
     });
@@ -233,6 +241,22 @@ function assertGraph(quality: LookQualityTier, width: number, height: number): v
 for (const tier of Object.keys(LOOK_QUALITY_TIERS) as LookQualityTier[]) {
   assertGraph(tier, 1920, 1080);
   assertGraph(tier, 2560, 1440);
+}
+for (const base of [1024, Number.MAX_VALUE, -Number.MAX_VALUE, -122.26, 122.76]) {
+  assert.throws(() => postFixture('mobile', 127, 133, false, base), /targetEv/);
+}
+for (const base of [-122.25, 122.75]) {
+  const { draws, post } = postFixture('mobile', 127, 133, false, base);
+  const bias = draws.at(-1)?.bias;
+  const range = draws.find(({ name }) => name === 'AshfoxExposureAdapt')?.range;
+  assert.equal(bias, base + 0.25);
+  assert.deepEqual(range, [-4, 4]);
+  for (const endpoint of range) {
+    const ev = Math.fround(Math.fround(bias) + Math.fround(endpoint));
+    const multiplier = Math.fround(2 ** ev / Math.fround(0.6));
+    assert.ok(Number.isFinite(multiplier) && multiplier > 0);
+  }
+  post.dispose();
 }
 const manual = postFixture('mobile', 127, 133, true);
 assert.ok(manual.draws.every(({ name }) => !name.includes('Exposure') && !name.includes('Dof')));

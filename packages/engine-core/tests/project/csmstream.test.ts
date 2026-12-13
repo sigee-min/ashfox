@@ -228,13 +228,13 @@ const assertDefaultPostExposure = async (): Promise<void> => {
   const { renderer, exposures } = mockRenderer(scene);
   const runtime = createAshfoxRuntime({ scene, camera, renderer, loader: await makeLoader() });
   try {
-    const cameraSpawn = testCamera(-0.5, { preset: 'fixed_exposure', ev_compensation: 0.25 });
+    const cameraSpawn = testCamera(126.75, { preset: 'fixed_exposure', ev_compensation: 0.25 });
     const world = await runtime.loadWorld(manifest.id, {
       manifest: { ...manifest, cameraSpawn },
       streamSidecars: false,
     });
     assert.equal(world.post?.isEnabled(), true);
-    const exposure = 2 ** cameraSpawn.camera.exposure.targetEv;
+    const exposure = 2 ** 127;
     for (const stage of ['golden_hour', 'noon', 'night'] as const) {
       world.setTimeStage(stage);
       assert.equal(world.render(camera), true);
