@@ -1,7 +1,7 @@
 import { smoothstep } from '@ashfox/internal-contracts';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { pushQuadDepth, pushQuadFlat, type GreedyMeshBuffers } from './worldBuffer';
-import { WATER_FLUSH_OFFSET } from './worldColumns';
+import { oceanSurface } from '../../../../compiler/world/waterSurface';
 import type { RiserDir } from './worldRisers';
 
 const WATER_UV_METRES = 8;
@@ -79,7 +79,7 @@ const seedMarineDist = (
         largeLakes.some((l) => Math.hypot(wx - l.center[0], wz - l.center[1]) <= l.radius + 4);
       if (!seaSeed && !lakeSeed) continue;
       distM[i] = 0;
-      basinY[i] = seaSeed ? hf.seaLevel + WATER_FLUSH_OFFSET : wl;
+      basinY[i] = seaSeed ? oceanSurface(hf.seaLevel) : wl;
       seedCount += 1;
     }
   }

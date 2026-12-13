@@ -2,6 +2,16 @@ import standard from '../../../../library/sdk/spec/worldFlora.json';
 import { virtualLibraryLogicalPath } from '../stdlib/resolve';
 import type { DirectoryFile } from './contract';
 
+export const FLORA_CELL_PX = 64;
+
+export const assertFloraCanvas = (id: string, width: number, height: number): void => {
+  if (width !== FLORA_CELL_PX || height !== FLORA_CELL_PX) {
+    throw new Error(
+      `Flora sprite "${id}" must be ${FLORA_CELL_PX}x${FLORA_CELL_PX}, got ${width}x${height}`,
+    );
+  }
+};
+
 export type FloraCellId = string;
 export const WORLD_FLORA_SOURCES = Object.freeze(standard.cells);
 export const FLORA_CATALOG_PATH = 'assets/sprites/flora/catalog.ashfox';

@@ -405,6 +405,7 @@ const compileGroundLayer = (source: WorldSourceUnit, inputs: WorldCompileInputs)
 
 /** Compiles a parsed `WorldSourceUnit` into a deterministic 1m-quantized voxel `WorldProduct`. */
 export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs): WorldProduct => {
+  const flora = compileWorldFloraFields(inputs.floraSprites);
   const cameraViews = resolveWorldCameraViews(source, inputs);
   const { macro, compiled } = compileGroundLayer(source, inputs);
   const play = compileWorldPlayLayer(
@@ -434,7 +435,7 @@ export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs
       inputs.water,
     ),
     ...catalogs,
-    ...compileWorldFloraFields(inputs.floraSprites),
+    ...flora,
     heightfield: play.heightfield,
     landUse: compiled.landUse,
     lakes: compiled.hydro.lakes,

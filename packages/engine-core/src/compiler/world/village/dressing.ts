@@ -191,8 +191,14 @@ export const reseatVillageProps = (
     sampleVoxelColumnElevation(heights, gridSize, size, chunkSize, x, z);
   return settlements.map((s) => {
     if (!s.village) return s;
+    let retainedKerbs = 0;
     const props = s.village.props
-      .filter((p) => p.kind !== 'kerb' || isKerbSeated(p, levelAt))
+      .filter((p) => {
+        if (p.kind !== 'kerb') return true;
+        if (!isKerbSeated(p, levelAt)) return false;
+        retainedKerbs++;
+        return true;
+      })
       .map((p) =>
         isWorldPropAsset(p.asset) && propSpecOf(p.asset).hangs
           ? p
@@ -205,6 +211,14 @@ export const reseatVillageProps = (
               ] as const,
             },
       );
-    return { ...s, village: { ...s.village, props } };
+    const report = s.village.placementReport;
+    const kerb = report?.props.kerb;
+    const village = { ...s.village, props };
+    if (!report || !kerb || kerb.placed === retainedKerbs) return { ...s, village };
+    const placementReport = {
+      ...report,
+      props: { ...report.props, kerb: { ...kerb, placed: retainedKerbs } },
+    };
+    return { ...s, village: { ...village, placementReport } };
   });
 };

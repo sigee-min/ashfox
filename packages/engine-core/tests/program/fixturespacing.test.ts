@@ -4,7 +4,17 @@ import type {
   WorldHeightfield,
   WorldVillageProp,
 } from '../../src/compiler/world/contract';
-import { createDressingClearance, dressingRoads } from '../../src/compiler/world/village/clearance';
+import {
+  firstStreetTreeObstacleViolation,
+  streetObstacleShape,
+  indexPoiObstacles,
+} from '../../src/compiler/world/village/streetTreeObstacles';
+import { STANDARD_FIXTURES } from '../../src/compiler/world/village/propCatalog';
+import {
+  createDressingClearance,
+  treeCrownBlocked,
+  dressingRoads,
+} from '../../src/compiler/world/village/clearance';
 import {
   gridCellIndex,
   type PlannedVillage,
@@ -126,6 +136,75 @@ const makeCtx = (streetGraph: Partial<PlannedVillage['streetGraph']> = {}): Dres
     trees: { available: ['urban_street_tree'], shrubs: false, file: 'spacing_probe.ashfox' },
   };
 };
+
+const testIndexedCrowns = (): void => {
+  const street = 'urban_street_tree',
+    court = 'orchard_tree';
+  const at: Xz = [13.5, -0.5];
+  for (const [dx, dz] of [
+    [4, 2],
+    [4, 3],
+    [5, 1],
+    [3, 3],
+    [4, 0],
+    [6, 0],
+  ] as const) {
+    const other: Xz = [at[0] + dx, at[1] + dz];
+    for (const [a, b] of [
+      [street, court],
+      [court, street],
+      [street, street],
+      [court, court],
+    ] as const) {
+      const prop = {
+        kind: 'tree',
+        id: 'prior',
+        asset: a,
+        position: [13.9, 0, -0.2] as const,
+        facingDeg: 0,
+        scale: 1,
+      };
+      const shape = streetObstacleShape(prop, STANDARD_FIXTURES)!;
+      const expected =
+        a === court && b === court
+          ? Math.hypot(dx, dz) < 6
+          : firstStreetTreeObstacleViolation(
+              [other],
+              { ...prop, asset: a === court || b === court ? court : street },
+              STANDARD_FIXTURES,
+            ) !== null;
+      for (const reserved of [false, true]) {
+        const { clearance } = createDressingClearance(
+          { entries: [], retainingWalls: [] },
+          [],
+          () => [],
+          [],
+          reserved ? [shape] : [],
+        );
+        if (!reserved) clearance.recordMount(prop);
+        assert.equal(
+          treeCrownBlocked(clearance, other, b, 0.3),
+          expected,
+          `${a} ${b} ${dx} ${dz} ${reserved}`,
+        );
+      }
+    }
+  }
+};
+testIndexedCrowns();
+
+{
+  const tree = { asset: 'urban_street_tree', position: [0, 0, 0] as const };
+  const lamp = { asset: 'modern_streetlight', position: tree.position, scale: 64 };
+  const at: Xz = [0.5, 0.5];
+  const query = indexPoiObstacles([tree, lamp, tree], STANDARD_FIXTURES);
+  assert.equal(query(at, 0), 'lamp head');
+  assert.equal(query(at, 2), 'neighbouring tree crown');
+  assert.equal(
+    indexPoiObstacles([tree, tree], STANDARD_FIXTURES)(at, 0),
+    'neighbouring tree crown',
+  );
+}
 
 // The crown gate now owns every tree site (not just the arterial's pose filter).
 const testTreeClearance = (): void => {

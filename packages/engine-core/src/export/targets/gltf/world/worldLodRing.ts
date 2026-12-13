@@ -1,3 +1,4 @@
+import { oceanSurface } from '../../../../compiler/world/waterSurface';
 import { smoothstep } from '@ashfox/internal-contracts';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import {
@@ -401,8 +402,7 @@ export const appendOuterHorizonRings = (product: WorldProduct, dst: OuterHorizon
   const padChunks = Math.max(1, Math.round((worldHorizonOuterHalf(hf.size, cs) - half) / cs));
   const minC = -padChunks;
   const maxC = hf.chunksPerAxis - 1 + padChunks;
-  const waterY =
-    product.source.terrain.edge === 'ocean' ? Math.ceil((hf.seaLevel + 0.35) / 0.25) * 0.25 : null;
+  const waterY = product.source.terrain.edge === 'ocean' ? oceanSurface(hf.seaLevel) : null;
   for (let cz = minC; cz <= maxC; cz += 1) {
     const insideZ = cz >= 0 && cz < hf.chunksPerAxis;
     for (let cx = minC; cx <= maxC; cx += 1) {

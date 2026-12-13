@@ -2,13 +2,15 @@ import type { DirectoryFile } from '../../project/directory/contract';
 import { parseSpriteSource, type SpriteSourceUnit } from '../../project/sprite/source';
 import type { SpriteProduct } from '../sprite/contract';
 import {
+  assertFloraCanvas,
   FLORA_CATALOG_PATH,
   floraSourcePaths,
   FLORA_CELL_IDS,
   type FloraCellId,
 } from '../../project/directory/worldFlora';
 import { resolveImportPath } from '../../project/stdlib/resolve';
-import { compileDirectorySprite, createSpriteLookupCache } from './sprite';
+import { readCanvasDims } from '../../project/sprite/readLayer';
+import { prepareDirectorySprite, createSpriteLookupCache } from './sprite';
 
 const projectCells = (files: ReadonlyMap<string, DirectoryFile>) => {
   const cells = new Map<FloraCellId, string>();
@@ -46,19 +48,28 @@ export const resolveWorldFloraSprites = (
   readonly floraSprites: ReadonlyMap<FloraCellId, SpriteProduct>;
   readonly paths: readonly string[];
 } => {
+  const pending = [];
   const floraSprites = new Map<FloraCellId, SpriteProduct>();
   const paths: string[] = filesByPath.has(FLORA_CATALOG_PATH) ? [FLORA_CATALOG_PATH] : [];
   const cache = createSpriteLookupCache();
   for (const [id, spritePath] of floraSourcePaths(projectCells(filesByPath))) {
     if (!filesByPath.has(spritePath)) continue;
-    const compiled = compileDirectorySprite(filesByPath, spritePath, parsed, cache);
-    if (!compiled.result.ok) {
+    const prepared = prepareDirectorySprite(filesByPath, spritePath, parsed, cache);
+    if (!prepared.ok)
       throw new Error(
-        `Failed to compile flora sprite ${spritePath}: ${compiled.result.diagnostics[0]?.actual ?? 'invalid sprite'}`,
+        `Failed to compile flora sprite ${spritePath}: ${prepared.result.diagnostics[0]?.actual}`,
       );
-    }
-    floraSprites.set(id, compiled.result.products[0]!);
-    paths.push(...compiled.paths);
+    assertFloraCanvas(spritePath, ...readCanvasDims(spritePath, prepared.canvas));
+    pending.push({ id, spritePath, compile: prepared.compile });
+    paths.push(...prepared.paths);
+  }
+  for (const { id, spritePath, compile } of pending) {
+    const result = compile();
+    if (!result.ok)
+      throw new Error(
+        `Failed to compile flora sprite ${spritePath}: ${result.diagnostics[0]?.actual ?? 'invalid sprite'}`,
+      );
+    floraSprites.set(id, result.products[0]!);
   }
   return { floraSprites, paths };
 };

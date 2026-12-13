@@ -77,7 +77,7 @@ const collectAuthoredCoords = (
   for (const l of unit.landmarks)
     add(`landmark ${l.name}`, l, [
       [l.at[0], l.at[2]],
-      ...l.visibilityFrom.map((v) => [v[0], v[2]] as const),
+      ...l.visibilityFrom.map(({ pos: v }) => [v[0], v[2]] as const),
     ]);
   for (const z of unit.zones)
     add(`zone ${z.name}`, z, [

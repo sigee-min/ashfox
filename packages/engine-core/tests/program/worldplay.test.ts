@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
+import { compileLandmarks } from '../../src/compiler/world/landmark';
 import { compileWorldZones } from '../../src/compiler/world/encounters';
 import type { WorldCompiledSettlement } from '../../src/compiler/world/contract';
 import crypto from 'node:crypto';
@@ -64,6 +65,23 @@ world ridge_block {
     }
   }
 }`;
+
+{
+  const source = parseWorldSource(
+    OCCLUDED_WORLD.replace('[(-44, 0)]', '[(-44, 0), (-44, 0, 0), (-44, -2.125, 0), (-44, 14, 0)]'),
+    'observers.ashfox',
+  );
+  const [landmark] = compileLandmarks(source, new Float32Array(33 ** 2).fill(10), 33, 128);
+  assert.deepEqual(
+    landmark!.sightlines.map((s) => [s.from[1], s.visible]),
+    [
+      [11.7, true],
+      [0, false],
+      [-2.125, false],
+      [14, true],
+    ],
+  );
+}
 
 const BARREN_WORLD = `ashfox 1
 world bare_isle {

@@ -7,14 +7,13 @@ const raycastLandmarkLos = (
   heights: Float32Array,
   gridSize: number,
   size: number,
-  fromRaw: readonly [number, number, number],
+  { pos: fromRaw, hasY }: WorldSourceUnit['landmarks'][number]['visibilityFrom'][number],
   target: readonly [number, number, number],
 ): WorldSightlineCheck => {
-  const fromY =
-    fromRaw[1] > 0
-      ? fromRaw[1]
-      : sampleGridBilinear(heights, gridSize, size, fromRaw[0], fromRaw[2]) + 1.7;
-  const from: readonly [number, number, number] = [fromRaw[0], round2(fromY), fromRaw[2]];
+  const fromY = hasY
+    ? fromRaw[1]
+    : round2(sampleGridBilinear(heights, gridSize, size, fromRaw[0], fromRaw[2]) + 1.7);
+  const from: readonly [number, number, number] = [fromRaw[0], fromY, fromRaw[2]];
   const dist = Math.hypot(target[0] - from[0], target[2] - from[2]);
   const cellStep = Math.max(1, (size / Math.max(2, gridSize - 1)) * 0.5);
   const steps = Math.max(2, Math.floor(dist / cellStep));
