@@ -2,6 +2,7 @@ import { compareText } from '@ashfox/internal-contracts';
 import type { Artifact } from '../../bundle/contract';
 import { digest } from '../../shared/digest';
 import { relativePackUri } from './glbCodec';
+import { embeddedPngBytes, rangeKey } from './glbView';
 import type { PropRewriteTarget } from './worldRewrite';
 
 const rewriteParsedGlbImages = (
@@ -10,15 +11,18 @@ const rewriteParsedGlbImages = (
 ): boolean => {
   const { gltf, binChunk } = target;
   if (!gltf.images?.length || !gltf.bufferViews?.length) return false;
+  const paths = new Map<string, string>();
   let changed = false;
   gltf.images = gltf.images.map((img) => {
-    if (img.bufferView === undefined || img.mimeType !== 'image/png') return img;
-    const bv = gltf.bufferViews![img.bufferView];
-    if (!bv || (bv.buffer !== undefined && bv.buffer !== 0)) return img;
-    const start = bv.byteOffset ?? 0;
-    const pngBytes = binChunk.slice(start, start + bv.byteLength);
-    const texPath = `textures/${digest(pngBytes).slice(0, 12)}.png`;
-    if (!sharedByPath.has(texPath)) sharedByPath.set(texPath, pngBytes);
+    const bytes = embeddedPngBytes(img, gltf.bufferViews, binChunk);
+    if (!bytes) return img;
+    const key = rangeKey(bytes);
+    let texPath = paths.get(key);
+    if (!texPath) {
+      texPath = `textures/${digest(bytes).slice(0, 12)}.png`;
+      paths.set(key, texPath);
+      if (!sharedByPath.has(texPath)) sharedByPath.set(texPath, new Uint8Array(bytes));
+    }
     changed = true;
     return {
       uri: relativePackUri(target.path, texPath),

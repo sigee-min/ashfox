@@ -330,8 +330,11 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   and validates before any file or texture loads, and `sdk/worldWire.ts` projects the tables into the Godot and Unity
   `AshfoxGameWire` validators.
 - **World prop atlases**: Asset-build checks padded PNG dimensions before decoding, caches
-  at most one page of opaque base pixels per build, and checks each prop's shared UV bounds
-  against individual material transforms. On overflow, MaxRects keeps the fitted prefix
+  at most one page of opaque base pixels per build, and scans UV bounds once per accessor
+  with one decode per eligible buffer view. Each prop's UV rewrite must fit the 64 MiB
+  decoded view budget across edited views and distinct cloned transforms. The packer
+  checks this before editing the prop. Shared PNG extraction hashes checked BIN ranges
+  and retains one copy per output path. On overflow, MaxRects keeps the fitted prefix
   in place while trying remaining slots in key order, then attempts one compact layout
   of the selected slots. Skipped props keep their original bytes.
 - **Hooks**: parsed and validated in `hooks/` (`schema`, `anchor`, `volume`, `cue`,

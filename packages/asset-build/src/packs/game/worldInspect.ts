@@ -8,14 +8,17 @@ import {
 } from '@ashfox/engine-core/exports/atlas';
 import { digest } from '../../shared/digest';
 import {
-  readVec2Accessor,
+  groupVec2Layouts,
+  scanVec2,
   type GlbJson,
+  type Vec2Layout,
   type GlbMaterial,
   type GlbPrimitive,
   type GlbSampler,
   type GlbTextureInfo,
   type GlbTextureTransform,
 } from './glbCodec';
+import { decodeViewBytes, embeddedPngBytes, rangeKey } from './glbView';
 import { decodePackPng, isOpaqueRgba, type DecodedPng } from './raster';
 import type { PropRewriteTarget } from './worldRewrite';
 
@@ -80,7 +83,7 @@ const createPixelCache = (maxAtlasSize: number) => {
 export const createAtlasInspection = (padding: number, limit: number) => {
   const maxAtlasSize = maxAtlasPageSize(limit);
   const { pixels, opaqueBase, clear } = createPixelCache(maxAtlasSize);
-  const inspect = (bytes: Uint8Array, needsOpacity: boolean): EmbeddedPng | null => {
+  const metadata = (bytes: Uint8Array) => {
     const size = readPngBytesDimensions(bytes);
     if (
       !size ||
@@ -88,30 +91,43 @@ export const createAtlasInspection = (padding: number, limit: number) => {
       size.height + 2 * padding > maxAtlasSize
     )
       return null;
+    return { bytes, ...size, key: rangeKey(bytes) };
+  };
+  const inspect = (
+    source: NonNullable<ReturnType<typeof metadata>>,
+    needsOpacity: boolean,
+  ): EmbeddedPng | null => {
+    const { bytes, width, height } = source;
     const hash = digest(bytes);
     if (!needsOpacity)
-      return validatePngBytes(bytes) ? { bytes, ...size, hash, opaque: undefined } : null;
+      return validatePngBytes(bytes) ? { bytes, width, height, hash, opaque: undefined } : null;
     const opaque = opaqueBase(bytes, hash);
-    return opaque === null ? null : { bytes, ...size, hash, opaque };
+    return opaque === null ? null : { bytes, width, height, hash, opaque };
   };
-  return { padding, maxAtlasSize, pixels, inspect, clear } as const;
+  return { padding, maxAtlasSize, pixels, metadata, inspect, clear } as const;
 };
 export type AtlasInspection = ReturnType<typeof createAtlasInspection>;
 
-const readEmbeddedPng = (
-  gltf: GlbJson,
-  binChunk: Uint8Array,
-  imageIndex: number,
-  needsOpacity: boolean,
-  inspection: AtlasInspection,
-): EmbeddedPng | null => {
-  const img = gltf.images?.[imageIndex];
-  if (!img || img.bufferView === undefined || img.mimeType !== 'image/png') return null;
-  const bv = gltf.bufferViews?.[img.bufferView];
-  if (!bv || (bv.buffer ?? 0) !== 0 || bv.extensions?.EXT_meshopt_compression) return null;
-  const start = bv.byteOffset ?? 0;
-  const bytes = binChunk.subarray(start, start + bv.byteLength);
-  return inspection.inspect(bytes, needsOpacity);
+const imageReader = ({ gltf, binChunk }: PropRewriteTarget, inspection: AtlasInspection) => {
+  const sources = new Map<number, ReturnType<AtlasInspection['metadata']>>();
+  const bases = new Set<string>();
+  const images = new Map<string, EmbeddedPng | null>();
+  const available = (source: number | undefined) => {
+    if (source === undefined) return true;
+    if (!sources.has(source)) {
+      const bytes = embeddedPngBytes(gltf.images?.[source], gltf.bufferViews, binChunk);
+      sources.set(source, bytes && inspection.metadata(bytes));
+    }
+    return Boolean(sources.get(source));
+  };
+  const markBase = (source: number) => bases.add(sources.get(source)!.key);
+  const read = (source: number) => {
+    const meta = sources.get(source)!;
+    const { key } = meta;
+    if (!images.has(key)) images.set(key, inspection.inspect(meta, bases.has(key)));
+    return images.get(key)!;
+  };
+  return { available, markBase, read };
 };
 
 const readTextureSource = (gltf: GlbJson, texIndex: number): TextureSource | null => {
@@ -173,41 +189,45 @@ const groupPrimitivesByMaterial = (
   return map;
 };
 
-const readBounds = (prop: PropRewriteTarget, index: number) => {
-  const uv = readVec2Accessor(prop.gltf, prop.binChunk, index);
-  if (!uv || uv.length === 0) return null;
+const readBounds = (layout: Vec2Layout, raw: Uint8Array) => {
   let minU = Infinity,
     minV = Infinity,
     maxU = -Infinity,
     maxV = -Infinity;
-  for (let i = 0; i < uv.length; i += 2) {
-    minU = Math.min(minU, uv[i]!);
-    maxU = Math.max(maxU, uv[i]!);
-    minV = Math.min(minV, uv[i + 1]!);
-    maxV = Math.max(maxV, uv[i + 1]!);
-  }
+  scanVec2(layout, raw, (u, v) => {
+    minU = Math.min(minU, u);
+    minV = Math.min(minV, v);
+    maxU = Math.max(maxU, u);
+    maxV = Math.max(maxV, v);
+  });
   return { minU, minV, maxU, maxV };
 };
 
-// Rotation is rejected by the material reader, so checking both endpoints
-// per axis is sufficient even when the material applies a negative scale.
-const createBoundsReader = (prop: PropRewriteTarget) => {
-  const bounds = new Map<number, ReturnType<typeof readBounds>>();
-  return (prim: GlbPrimitive) => {
+const primitiveUvs = (primitives: ReadonlySet<GlbPrimitive>) => {
+  const indices = new Set<number>();
+  for (const prim of primitives) {
     if (prim.extensions && Object.keys(prim.extensions).length > 0) return null;
     const index = prim.attributes.TEXCOORD_0;
     if (index === undefined || prim.attributes.TEXCOORD_1 !== undefined) return null;
-    if (!bounds.has(index)) bounds.set(index, readBounds(prop, index));
-    return bounds.get(index);
-  };
+    indices.add(index);
+  }
+  return indices;
 };
-const createUvCheck = (prop: PropRewriteTarget) => {
-  const forPrimitive = createBoundsReader(prop);
-  return (primitives: ReadonlySet<GlbPrimitive>, transform?: GlbTextureTransform) => {
+
+const createUvCheck = (prop: PropRewriteTarget, indices: ReadonlySet<number>) => {
+  const bounds = new Map<number, ReturnType<typeof readBounds>>();
+  const groups = groupVec2Layouts(prop.gltf, indices, () => {});
+  for (const [view, layouts] of groups) {
+    const raw = decodeViewBytes(prop.gltf.bufferViews![view]!, prop.binChunk);
+    if (!raw) continue;
+    for (const [idx, layout] of layouts) bounds.set(idx, readBounds(layout, raw));
+  }
+  // Rotation is rejected, so endpoints suffice even for negative scales.
+  return (indices: ReadonlySet<number>, transform?: GlbTextureTransform) => {
     const [ox, oy] = transform?.offset ?? [0, 0];
     const [sx, sy] = transform?.scale ?? [1, 1];
-    for (const prim of primitives) {
-      const b = forPrimitive(prim);
+    for (const idx of indices) {
+      const b = bounds.get(idx);
       if (
         !b ||
         !isUnitUv(b.minU * sx + ox, b.minV * sy + oy) ||
@@ -215,7 +235,7 @@ const createUvCheck = (prop: PropRewriteTarget) => {
       )
         return false;
     }
-    return primitives.size > 0;
+    return indices.size > 0;
   };
 };
 
@@ -257,10 +277,8 @@ const isSupportedOcclusion = (
 
 const readMaterialCandidate = (
   gltf: GlbJson,
-  checkUvs: ReturnType<typeof createUvCheck>,
   matIndex: number,
   mat: GlbMaterial,
-  primitives: ReadonlySet<GlbPrimitive>,
 ): MaterialCandidate | null => {
   if (hasUnsupportedMaterialData(mat)) return null;
   const pbr = mat.pbrMetallicRoughness;
@@ -275,7 +293,6 @@ const readMaterialCandidate = (
   const mr = readAuxSource(gltf, pbr.metallicRoughnessTexture, base.filter, transform);
   const normal = readAuxSource(gltf, mat.normalTexture, base.filter, transform);
   if (mr === null || normal === null) return null;
-  if (!checkUvs(primitives, transform)) return null;
   return { matIndex, pbr, transform, filter: base.filter, sources: [base.imageIndex, mr, normal] };
 };
 
@@ -336,20 +353,29 @@ const inspectMaterialCandidate = (
   return buildEligibleMaterial(propIndex, candidate, base, mr, normal);
 };
 
-const collectMaterialCandidates = (prop: PropRewriteTarget) => {
+const collectMaterialCandidates = (prop: PropRewriteTarget, inspection: AtlasInspection) => {
   const primitivesByMaterial = groupPrimitivesByMaterial(prop.gltf);
-  const checkUvs = createUvCheck(prop);
-  const candidates: MaterialCandidate[] = [];
-  const baseSources = new Set<number>();
+  const images = imageReader(prop, inspection);
+  const candidates: { candidate: MaterialCandidate; indices: ReadonlySet<number> }[] = [];
+  const allIndices = new Set<number>();
   (prop.gltf.materials ?? []).forEach((mat, matIndex) => {
     const primitives = primitivesByMaterial.get(matIndex);
     if (!primitives) return;
-    const candidate = readMaterialCandidate(prop.gltf, checkUvs, matIndex, mat, primitives);
-    if (!candidate) return;
-    candidates.push(candidate);
-    baseSources.add(candidate.sources[0]);
+    const candidate = readMaterialCandidate(prop.gltf, matIndex, mat);
+    if (!candidate || !candidate.sources.every(images.available)) return;
+    const indices = primitiveUvs(primitives);
+    if (!indices) return;
+    candidates.push({ candidate, indices });
+    for (const idx of indices) allIndices.add(idx);
   });
-  return { candidates, baseSources };
+  const check = createUvCheck(prop, allIndices);
+  const accepted: MaterialCandidate[] = [];
+  for (const { candidate, indices } of candidates) {
+    if (!check(indices, candidate.transform)) continue;
+    images.markBase(candidate.sources[0]);
+    accepted.push(candidate);
+  }
+  return { candidates: accepted, readImage: images.read };
 };
 
 /** Inspect one GLB's opaque, non-tiling materials for shared atlas packing. */
@@ -358,17 +384,7 @@ export const inspectPropMaterials = (
   propIndex: number,
   inspection: AtlasInspection,
 ): EligibleMaterial[] => {
-  const { gltf, binChunk } = prop;
-  const { candidates, baseSources } = collectMaterialCandidates(prop);
-  // An image used in any base slot needs opacity inspection even if first seen as an auxiliary.
-  const images = new Map<number, EmbeddedPng | null>();
-  const readImage = (source: number) => {
-    const cached = images.get(source);
-    if (cached !== undefined) return cached;
-    const image = readEmbeddedPng(gltf, binChunk, source, baseSources.has(source), inspection);
-    images.set(source, image);
-    return image;
-  };
+  const { candidates, readImage } = collectMaterialCandidates(prop, inspection);
   const eligible: EligibleMaterial[] = [];
   for (const candidate of candidates) {
     const material = inspectMaterialCandidate(candidate, propIndex, readImage);
