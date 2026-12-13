@@ -493,7 +493,7 @@ const expectBuildReplayTiming = (document: ProjectDocument): void => {
   }
 
   idle.durationSeconds = 30.1;
-  void assertModelReplayPreflight(document);
+  test('model replay enforces budgets before planning', () => assertModelReplayPreflight(document));
 }
 
 console.log('replay timing ok');
