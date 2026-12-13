@@ -72,35 +72,9 @@ export const collectNodeTextureUsage = (document: ProjectDocument): NodeTextureU
   return { planeTextureIds, nonPlaneTextureIds, tiledTextureIds };
 };
 
-const resampleRgba = (
-  src: ArrayLike<number>,
-  sw: number,
-  sh: number,
-  dw: number,
-  dh: number,
-): ArrayLike<number> => {
-  if (sw === dw && sh === dh) return src;
-  const out = new Uint8Array(dw * dh * 4);
-  for (let y = 0; y < dh; y += 1) {
-    const sy = Math.min(sh - 1, Math.floor((y * sh) / dh));
-    for (let x = 0; x < dw; x += 1) {
-      const sx = Math.min(sw - 1, Math.floor((x * sw) / dw));
-      const si = (sy * sw + sx) * 4;
-      const di = (y * dw + x) * 4;
-      out[di] = src[si]!;
-      out[di + 1] = src[si + 1]!;
-      out[di + 2] = src[si + 2]!;
-      out[di + 3] = src[si + 3]!;
-    }
-  }
-  return out;
-};
-
 interface ResolvedTexRgba {
   readonly tex: TextureAsset;
   readonly base: Uint8Array;
-  readonly mr?: ArrayLike<number>;
-  readonly normal?: ArrayLike<number>;
   readonly masked: boolean;
 }
 
@@ -121,17 +95,9 @@ const resolveTextureRgba = (
     if (!decoded || decoded.width !== tex.width || decoded.height !== tex.height) return null;
     baseBytes = decoded.rgba;
   }
-  const mrDec = tex.pbr?.metallicRoughness;
-  const nDec = tex.pbr?.normal;
   return {
     tex,
     base: baseBytes,
-    ...(mrDec
-      ? { mr: resampleRgba(mrDec.rgba, mrDec.width, mrDec.height, tex.width, tex.height) }
-      : {}),
-    ...(nDec
-      ? { normal: resampleRgba(nDec.rgba, nDec.width, nDec.height, tex.width, tex.height) }
-      : {}),
     masked: planeTextureIds.has(tex.id),
   };
 };
@@ -241,10 +207,22 @@ const paintBucketEntries = (
     if (mrRgba) {
       const r = Math.round((entry.tex.pbr?.roughness ?? 0.88) * 255);
       const m = Math.round((entry.tex.pbr?.metallic ?? 0) * 255);
-      blitAtlasAuxChannel(mrRgba, w, entry.mr, p, ATLAS_PAD_PX, [255, r, m, 255]);
+      blitAtlasAuxChannel(mrRgba, w, entry.tex.pbr?.metallicRoughness, p, ATLAS_PAD_PX, [
+        255,
+        r,
+        m,
+        255,
+      ]);
     }
     if (normRgba) {
-      blitAtlasAuxChannel(normRgba, w, entry.normal, p, ATLAS_PAD_PX, [128, 128, 255, 255]);
+      blitAtlasAuxChannel(
+        normRgba,
+        w,
+        entry.tex.pbr?.normal,
+        p,
+        ATLAS_PAD_PX,
+        [128, 128, 255, 255],
+      );
     }
   }
 };
@@ -330,9 +308,11 @@ const assembleBucketAtlas = (
   const [w, h] = [layout.width, layout.height];
   const hasMasked = entries.some((e) => e.masked);
   const baseRgba = new Uint8Array(w * h * 4);
-  const needsMr = entries.some((e) => e.mr !== undefined) || hasDifferingScalarPbr(entries);
+  const needsMr =
+    entries.some((e) => e.tex.pbr?.metallicRoughness !== undefined) ||
+    hasDifferingScalarPbr(entries);
   const mrRgba = needsMr ? new Uint8Array(w * h * 4) : undefined;
-  const normRgba = entries.some((e) => e.normal !== undefined)
+  const normRgba = entries.some((e) => e.tex.pbr?.normal !== undefined)
     ? new Uint8Array(w * h * 4)
     : undefined;
   paintBucketEntries(

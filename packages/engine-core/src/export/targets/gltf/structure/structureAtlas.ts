@@ -2,6 +2,7 @@ import { appendQuadBounds, type UvRemapRect } from '../../../../compiler/structu
 import type { StructureBakedBatch } from '../../../../compiler/structure/contract';
 import {
   appendDemotedFullBatch,
+  countMultiQuadSavings,
   createMeshBatchBuffers,
   finalizeMeshBatchBuffers,
 } from '../../../../compiler/structure/mesh/atlasDemote';
@@ -265,6 +266,29 @@ const packSourcesWithFallback = (
   ];
 };
 
+// Cap subdivision per layer before allocating streams. Each expanded quad
+// needs 44 doubles and six indices in the builder, another 50 numbers on
+// publication and up to 16 bounds. Allow for doubled builder capacity.
+const EXPANSION_BYTES_PER_QUAD = 2 * (44 * 8 + 6 * 4) + (50 + 16) * 8;
+const EXPANSION_BUDGET = 4 * 1024 * 1024;
+
+const partitionSources = (sources: readonly LayerDrawSource[]) => {
+  const packable: LayerDrawSource[] = [];
+  const standalone: LayerDrawSource[] = [];
+  let remaining = EXPANSION_BUDGET;
+  for (const source of sources) {
+    const quads = source.needsDemote
+      ? source.indices.length / 6 + countMultiQuadSavings(source.uvs)
+      : 0;
+    const bytes = quads * EXPANSION_BYTES_PER_QUAD;
+    if (source.slice && bytes <= remaining) {
+      remaining -= bytes;
+      packable.push(source);
+    } else standalone.push(source);
+  }
+  return { packable, standalone };
+};
+
 const packSingleLayer = (
   layer: 'opaque' | 'cutout' | 'emissive',
   layerBatches: readonly StructureBakedBatch[],
@@ -280,8 +304,7 @@ const packSingleLayer = (
     return layerBatches;
   }
   const sources = collectLayerSources(layerBatches, layerProps, textures);
-  const packable = sources.filter((source) => source.slice);
-  const standalone = sources.filter((source) => !source.slice);
+  const { packable, standalone } = partitionSources(sources);
   return [
     ...packSourcesWithFallback(
       layer,

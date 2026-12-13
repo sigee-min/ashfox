@@ -310,7 +310,7 @@ export const partitionStructureProps = (
   product: StructureProduct,
   modelTexRemap: ReadonlyMap<CompiledModel, ReadonlyMap<string, string>>,
   textures: Readonly<Record<string, TextureAsset>>,
-  bakeUniqueStatic: boolean,
+  includeLods: boolean,
 ): {
   readonly bakedStaticPrims: readonly BakedStaticPropPrimitive[];
   readonly bakedLod1Prims: readonly BakedStaticPropPrimitive[];
@@ -333,9 +333,7 @@ export const partitionStructureProps = (
   const propGroups: PropInstanceGroup[] = [];
   for (const entry of byModel.values()) {
     const isStaticUnique =
-      bakeUniqueStatic &&
-      entry.group.length === 1 &&
-      Object.keys(entry.model.animations).length === 0;
+      entry.group.length === 1 && Object.keys(entry.model.animations).length === 0;
     if (isStaticUnique) {
       bakedUniqueModels.add(entry.model);
       bakedStaticPrims.push(
@@ -351,12 +349,9 @@ export const partitionStructureProps = (
       propGroups.push(entry);
     }
   }
-  const bakedLod1Prims = collectLod1BakedStaticProps(
-    product,
-    bakedUniqueModels,
-    modelTexRemap,
-    textures,
-  );
+  const bakedLod1Prims = includeLods
+    ? collectLod1BakedStaticProps(product, bakedUniqueModels, modelTexRemap, textures)
+    : [];
   return { bakedStaticPrims, bakedLod1Prims, propGroups };
 };
 

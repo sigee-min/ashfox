@@ -5,14 +5,23 @@ uniform float uAshfoxSunElevation;
 uniform float uAshfoxPomFadeStart;
 uniform float uAshfoxPomFadeEnd;
 
+vec4 ashfoxAtlasBounds(vec2 uv, vec4 face) {
+  return face + floor(uv).xyxy;
+}
+
+float ashfoxAtlasEdgeFade(vec2 uv, vec4 bounds, vec2 size) {
+  vec2 edge = min(uv - bounds.xy, bounds.zw - uv) * size;
+  return smoothstep(1.0, 2.0, min(edge.x, edge.y));
+}
+
 // @section atlas_setup
 #include <logdepthbuf_fragment>
 vec2 ashfoxUv = vRoughnessMapUv;
 vec2 ashfoxDx = dFdx(ashfoxUv);
 vec2 ashfoxDy = dFdy(ashfoxUv);
 vec2 ashfoxSize = vec2(textureSize(roughnessMap, 0));
-vec2 ashfoxEdge = min(ashfoxUv - vAshfoxBounds.xy, vAshfoxBounds.zw - ashfoxUv) * ashfoxSize;
-float ashfoxFade = smoothstep(1.0, 2.0, min(ashfoxEdge.x, ashfoxEdge.y));
+vec4 ashfoxFace = ashfoxAtlasBounds(ashfoxUv, vAshfoxBounds);
+float ashfoxFade = ashfoxAtlasEdgeFade(ashfoxUv, ashfoxFace, ashfoxSize);
 float ashfoxSunTransmission = 1.0;
 // Dual basis converts view-space metres to atlas UV, including mirrored and rotated faces.
 vec3 ashfoxX = -dFdx(vViewPosition);
@@ -31,7 +40,7 @@ if (ashfoxDepth > 0.0) {
   vec3 viewRay = ashfoxV * frame;
   viewRay.xy = uvBasis * viewRay.xy;
   vec2 inset = 0.5 / ashfoxSize;
-  vec4 bounds = vAshfoxBounds + vec4(inset, -inset);
+  vec4 bounds = ashfoxFace + vec4(inset, -inset);
   vec3 hit = ashfoxTerrainPomUv(ashfoxUv, ashfoxDx, ashfoxDy, viewRay, 0.0, ashfoxDepth, false, bounds);
   #if ASHFOX_POM_SHADOW_STEPS > 0 && NUM_DIR_LIGHTS > 0
     vec3 sunRay = directionalLights[0].direction * frame;

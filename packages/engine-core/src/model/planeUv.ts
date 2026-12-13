@@ -18,11 +18,9 @@ const rotateTextureCorners = (corners: Quad<Vec2>, rotation: 0 | 90 | 180 | 270)
 };
 
 interface CanonicalPlaneUvTransform {
-  readonly uv: [number, number];
-  readonly uvSize: [number, number];
+  readonly start: Vec2;
+  readonly end: Vec2;
   readonly rotation: 0 | 90 | 180 | 270;
-  readonly mirrorU: boolean;
-  readonly mirrorV: boolean;
 }
 
 /** Shared rectangle-level lowering consumed by Bedrock and the glTF corner
@@ -32,17 +30,16 @@ export const canonicalPlaneTextureUvTransform = (
   face: CubeFace,
 ): CanonicalPlaneUvTransform | undefined => {
   if (!face.enabled || face.uv === undefined) return undefined;
-  const width = face.uv[2] - face.uv[0];
-  const height = face.uv[3] - face.uv[1];
+  const [u0, v0, u1, v1] = face.uv;
   const orientation = plane.basis.orientation;
+  const [left, right] = orientation === 'mirror-u' ? [u1, u0] : [u0, u1];
+  const [top, bottom] = orientation === 'mirror-v' ? [v1, v0] : [v0, v1];
   const rotation = (((face.rotation ?? 0) + (orientation === 'rotate-90' ? 90 : 0)) % 360) as
     0 | 90 | 180 | 270;
   return Object.freeze({
-    uv: [face.uv[0], face.uv[1]] as [number, number],
-    uvSize: [width, height] as [number, number],
+    start: [left, top] as Vec2,
+    end: [right, bottom] as Vec2,
     rotation,
-    mirrorU: orientation === 'mirror-u',
-    mirrorV: orientation === 'mirror-v',
   });
 };
 
@@ -54,10 +51,8 @@ export const canonicalPlaneTextureUvCorners = (
 ): Quad<Vec2> | undefined => {
   const transform = canonicalPlaneTextureUvTransform(plane, face);
   if (transform === undefined) return undefined;
-  const [u, v] = transform.uv;
-  const [width, height] = transform.uvSize;
-  const [left, right] = transform.mirrorU ? [u + width, u] : [u, u + width];
-  const [top, bottom] = transform.mirrorV ? [v + height, v] : [v, v + height];
+  const [left, top] = transform.start;
+  const [right, bottom] = transform.end;
   const base: Quad<Vec2> = [
     [left, bottom],
     [right, bottom],

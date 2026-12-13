@@ -155,9 +155,10 @@ const compilePlaneUv = (
   for (const [direction, face] of entries) {
     const transform = canonicalPlaneTextureUvTransform(plane, face);
     if (transform === undefined) continue;
-    const uvEntry: MinecraftGeometryFaceUv = {
-      uv: [...transform.uv],
-      uv_size: [...transform.uvSize],
+    const { start, end } = transform;
+    uv[direction] = {
+      uv: [...start],
+      uv_size: [end[0] - start[0], end[1] - start[1]],
       ...(transform.rotation === 0
         ? {}
         : {
@@ -165,15 +166,6 @@ const compilePlaneUv = (
           }),
       ...(face.materialInstance ? { material_instance: face.materialInstance } : {}),
     };
-    if (transform.mirrorU) {
-      uvEntry.uv[0] += transform.uvSize[0];
-      uvEntry.uv_size[0] *= -1;
-    }
-    if (transform.mirrorV) {
-      uvEntry.uv[1] += transform.uvSize[1];
-      uvEntry.uv_size[1] *= -1;
-    }
-    uv[direction] = uvEntry;
   }
   return uv;
 };

@@ -132,13 +132,13 @@ const assertBounceOcclusion = (): void => {
 
 const baselines: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   cliff_archive: {
-    COLOR_0: '12391a8d6619f9085d365db5f67c4ab2798d9a4e7f83b81557e1e51c59ec4d47',
-    NORMAL: '2360186f8330007a6f3e33faccbb1fdeb68157982c8d24dbb8c18415d4535626',
-    POSITION: 'e135051bffd02b110300535fda678272b556b5a4a7a8e685371bfe5116838aa4',
-    TANGENT: '465cb3a84b3fe08042d98969e384f7f9ba5c03d3c541e11ee251943ebea2af53',
-    TEXCOORD_0: 'e9743512125c3dd2cc0de0d1ba457769c9c5d87f33cd8a4cd9b949cc048fc6d1',
-    _POM_BOUNDS: 'd1da5e10208ff105b2aa0f2e146f748670d2209edb4a2090d7ce78173854c3cf',
-    indices: 'a1cafa827fd91d3d09111a5e4dc16dba18fd1de3e0e51d2630a87ed7cab3ffc8',
+    COLOR_0: '0f58463533e72d233c9971ce15977a34791fbd3225022b6765ff87c9d461cc93',
+    NORMAL: 'd4f9f6e5e6a9ee2f7eacee62ae85f5499dd684145641d502d4d22ac64b1cfc30',
+    POSITION: 'db0ded78533ede05bd623223d6c9912909eeb840aa7dc92c57ebd4d72f6e1e8d',
+    TANGENT: 'd978b604153c324191b11863d7382f8efb052cb53ab6afc5d4e6240052a14ad5',
+    TEXCOORD_0: '72c79a96fd7aff6a3cb22608fedfbb00f840e36c26da43bd27ba814909b5d5ca',
+    _POM_BOUNDS: '7ede924433a9005c1df4e9ef060d79f7a0a46e1fcff5fd1595a2c89fa60ddd66',
+    indices: '7513a6a2aa6b8742fe4adfcac8e3306bee4b660c7b93b342d3a50099f0803b99',
   },
   kiln_hall: {
     COLOR_0: '1bd072541bc9ca56ebcc2b61a169158a5ca8e00447efe543d09ac79906b4271b',

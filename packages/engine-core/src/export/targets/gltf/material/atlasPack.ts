@@ -98,6 +98,13 @@ export const remapUvsByRect = (
   return out;
 };
 
+interface AtlasPlacement {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 /** Copy an RGBA buffer into a target atlas rect with clamped border bleed padding. */
 export const blitPaddedRgba = (
   dst: Uint8Array,
@@ -110,12 +117,36 @@ export const blitPaddedRgba = (
   pad: number,
   forceOpaqueAlpha: boolean,
 ): void => {
-  for (let dy = -pad; dy < srcH + pad; dy += 1) {
-    const sy = Math.max(0, Math.min(srcH - 1, dy));
+  copyAtlasMap(
+    dst,
+    dstW,
+    src,
+    srcW,
+    srcH,
+    { x: px, y: py, width: srcW, height: srcH },
+    pad,
+    forceOpaqueAlpha,
+  );
+};
+
+// Apply the same nearest-neighbour mapping to model and structure maps. Clamp
+// in destination space so padding duplicates the last sampled texel when shrinking.
+const copyAtlasMap = (
+  dst: Uint8Array,
+  dstW: number,
+  src: ArrayLike<number>,
+  srcW: number,
+  srcH: number,
+  { x: px, y: py, width, height }: AtlasPlacement,
+  pad: number,
+  forceOpaqueAlpha: boolean,
+): void => {
+  for (let dy = -pad; dy < height + pad; dy += 1) {
+    const sy = Math.floor((Math.max(0, Math.min(height - 1, dy)) * srcH) / height);
     const dstRow = (py + dy) * dstW;
     const srcRow = sy * srcW;
-    for (let dx = -pad; dx < srcW + pad; dx += 1) {
-      const sx = Math.max(0, Math.min(srcW - 1, dx));
+    for (let dx = -pad; dx < width + pad; dx += 1) {
+      const sx = Math.floor((Math.max(0, Math.min(width - 1, dx)) * srcW) / width);
       const si = (srcRow + sx) * 4;
       const di = (dstRow + px + dx) * 4;
       dst[di] = src[si]!;
@@ -171,11 +202,13 @@ export const wrapCanonicalRgba = (
 export const blitAtlasAuxChannel = (
   dst: Uint8Array,
   atlasW: number,
-  src: ArrayLike<number> | undefined,
-  p: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+  src:
+    | { readonly width: number; readonly height: number; readonly rgba: ArrayLike<number> }
+    | undefined,
+  p: AtlasPlacement,
   pad: number,
   fallback: readonly [number, number, number, number],
 ): void => {
-  if (src) blitPaddedRgba(dst, atlasW, src, p.width, p.height, p.x, p.y, pad, false);
+  if (src) copyAtlasMap(dst, atlasW, src.rgba, src.width, src.height, p, pad, false);
   else fillPaddedSolidRgba(dst, atlasW, p.width, p.height, p.x, p.y, pad, fallback);
 };

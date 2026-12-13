@@ -356,11 +356,12 @@ export const buildStructureGltf = (
 ): BuiltStructureGltf => {
   const writer = new GltfBinaryWriter({ deferVertexCache: isMeshoptEncoderReady() });
   const { textures: rawTextures, modelTexRemap } = collectUsedTextures(product);
+  const includeLods = options.includeLods !== false;
   const { bakedStaticPrims, bakedLod1Prims, propGroups } = partitionStructureProps(
     product,
     modelTexRemap,
     rawTextures,
-    true,
+    includeLods,
   );
   const collapsed = collapseStructureShellAndInterior(product, rawTextures, bakedStaticPrims);
   const ordered = collectOrderedStructureTextures(
@@ -396,7 +397,7 @@ export const buildStructureGltf = (
     enc.samplers,
     enc.gltfTextures,
     scene.customBounds,
-    options.includeLods !== false,
+    includeLods,
     bakedLod1Prims,
     collectLod1PropTex(bakedLod1Prims),
   );

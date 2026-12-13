@@ -1,3 +1,6 @@
+import { evaluateKernel, type GlslValue } from '../support/glslkernel';
+import { publishReadonly } from '../../src/readonlyBuffer';
+import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { WORLD_LIGHT_ST_ATTRIBUTE } from '../../../library/sdk/spec/worldManifest';
@@ -82,6 +85,97 @@ const width = (i: number) => split.pomBounds[i + 2]! - split.pomBounds[i]!;
 assert.equal(width(0), width(16) * 0.75);
 assert.equal(width(32), width(16) * 0.5);
 
+// An over-budget layer must retain the original streams before welding.
+for (const side of [64, 128, 256]) {
+  const large = { ...tiled, uvs: [side, 0, 0, 0, 0, side, side, side] };
+  const result = collapseStructureBatches([large], textures, [], 'large');
+  assert.equal(result.batches[0], large);
+  assert.equal(result.preEncoded.size, 0);
+  assert.equal(result.batches[0]!.positions.length, 12);
+  const mixed = collapseStructureBatches([large, tiled], textures, [prop], 'mixed');
+  assert.equal(mixed.batches.length, 2);
+  assert.equal(mixed.batches[1], large);
+  assert.equal(mixed.batches[0]!.positions.length, 48);
+}
+const makeMap = (width: number, height: number, seed: number) => ({
+  width,
+  height,
+  rgba: publishReadonly(
+    Uint8Array.from({ length: width * height * 4 }, (_, i) => (i * 31 + seed) % 251),
+  ),
+});
+const baseColor = makeMap(16, 16, 0);
+const baseProp = {
+  ...prop,
+  uvs: [0, 0, 1, 0, 1, 1, 0, 1],
+  texture: {
+    ...texture,
+    width: 16,
+    height: 16,
+    pbr: { baseColor, roughness: 1, metallic: 1, pomDepthM: 0.04 },
+  },
+};
+for (const [w, h] of [
+  [8, 8],
+  [32, 32],
+  [8, 32],
+  [16, 16],
+] as const) {
+  const metallicRoughness = makeMap(w, h, 7);
+  const normal = makeMap(h, w, 43);
+  const mapped = {
+    ...baseProp,
+    texture: { ...baseProp.texture, pbr: { ...baseProp.texture.pbr, metallicRoughness, normal } },
+  };
+  const result = collapseStructureBatches([], {}, [mapped], 'maps');
+  const batch = result.batches[0]!;
+  const packed = result.preEncoded.get(batch.textureId)!;
+  for (const [png, map] of [
+    [packed.mrPng, metallicRoughness],
+    [packed.normalPng, normal],
+  ] as const) {
+    const image = decodePngBytesRgba(png!)!;
+    const left = batch.uvs[0]! * image.width;
+    const top = batch.uvs[1]! * image.height;
+    for (let y = -1; y <= 16; y++)
+      for (let x = -1; x <= 16; x++) {
+        const index = (v: number, n: number) => Math.floor((Math.min(15, Math.max(0, v)) * n) / 16);
+        const src = (index(y, map.height) * map.width + index(x, map.width)) * 4;
+        const dst = ((top + y) * image.width + left + x) * 4;
+        for (let c = 0; c < 4; c++) assert.equal(image.rgba[dst + c], map.rgba[src + c]);
+      }
+  }
+}
+const reliefProp = {
+  ...baseProp,
+  texture: {
+    ...baseProp.texture,
+    id: 'relief',
+    pbr: {
+      ...baseProp.texture.pbr,
+      pomDepthM: 0.02,
+      metallicRoughness: {
+        width: 16,
+        height: 16,
+        rgba: publishReadonly(new Uint8Array(1024).fill(128)),
+      },
+    },
+  },
+};
+for (const props of [[baseProp], [baseProp, reliefProp], [reliefProp, baseProp]]) {
+  const result = collapseStructureBatches([], {}, props, 'depth');
+  const batch = result.batches[0]!;
+  const mixed = props.length === 2;
+  assert.equal(result.textures[batch.textureId]!.pbr?.pomDepthM, mixed ? 0.02 : undefined);
+  if (!mixed) assert.equal(batch.pomBounds.length, 0);
+  else {
+    const flat = props.indexOf(baseProp) * 16;
+    assert.deepEqual(batch.pomBounds.slice(flat, flat + 16), new Array(16).fill(0));
+    const live = 16 - flat;
+    assert.ok(batch.pomBounds[live + 2]! > batch.pomBounds[live]!);
+  }
+}
+
 function atlasMesh(hasHeight = true, hasBounds = true, depth = 0.04) {
   const map = new THREE.DataTexture(new Uint8Array(64), 4, 4);
   const material = new THREE.MeshStandardMaterial({ map, roughnessMap: hasHeight ? map : null });
@@ -108,6 +202,28 @@ function compile(material: THREE.MeshStandardMaterial) {
   return shader;
 }
 
+function checkTileSamples(shader: string) {
+  for (const tile of [-3, 0, 2]) {
+    const uv = [tile + 0.5, 0.5 - tile];
+    const bounds = evaluateKernel(shader, 'ashfoxAtlasBounds', [uv, [0, 0, 1, 1]]);
+    assert.deepEqual(bounds, [tile, -tile || 0, tile + 1, 1 - tile]);
+    const fade = (x: number, rect: GlslValue = bounds) =>
+      evaluateKernel(shader, 'ashfoxAtlasEdgeFade', [[x + tile, uv[1]!], rect, [16, 16]]);
+    assert.equal(fade(0.5), 1);
+    assert.equal(fade(0), 0);
+    assert.equal(fade(1.5 / 16), 0.5);
+    for (const offset of [-0.25, 0.25]) {
+      assert.deepEqual(evaluateKernel(shader, 'ashfoxPomClamp', [uv, [offset, 0], 0.125, bounds]), [
+        tile + 0.5 + offset / 2,
+        uv[1],
+      ]);
+    }
+    const partial = evaluateKernel(shader, 'ashfoxAtlasBounds', [uv, [0.25, 0.125, 0.75, 0.875]]);
+    assert.equal(fade(0.75, partial), 0);
+    assert.equal(fade(0.5, partial), 1);
+  }
+}
+
 function program(hasHeight: boolean, hasBounds: boolean, depth: number) {
   const mesh = atlasMesh(hasHeight, hasBounds, depth);
   const { material, geometry } = mesh;
@@ -118,6 +234,7 @@ function program(hasHeight: boolean, hasBounds: boolean, depth: number) {
     assert.equal(material.customProgramCacheKey().includes('|pom:'), enabled);
     assert.equal(shader.fragmentShader.includes('ashfoxTerrainPomUv'), enabled);
     if (enabled) {
+      checkTileSamples(shader.fragmentShader);
       // The area guard must stay inside the positive-depth path for exact edge lighting.
       assert.match(shader.fragmentShader, /if \(ashfoxDepth > 0\.0\) \{\s+float area =/);
       geometry.deleteAttribute(POM_BOUNDS_ATTRIBUTE.toLowerCase());
@@ -199,7 +316,7 @@ function checkRebind() {
 }
 checkRebind();
 
-function checkGlb(glb: Uint8Array, compressed: boolean) {
+function checkGlb(glb: Uint8Array, compressed: boolean, expected = 2) {
   const length = new DataView(glb.buffer, glb.byteOffset).getUint32(12, true);
   const doc = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + length))) as GltfDocument;
   const bin = glb.subarray(28 + length);
@@ -242,12 +359,21 @@ function checkGlb(glb: Uint8Array, compressed: boolean) {
       }
       assert.ok(unique.size >= 2);
     }
-  assert.equal(textured, 2);
+  assert.equal(textured, expected);
 }
+const clipped = {
+  ...product,
+  bakedMesh: {
+    ...product.bakedMesh,
+    batches: [{ ...tiled, uvs: [0.25, 8, 0.25, 0, 24.5, 0, 24.5, 8] }],
+  },
+};
+checkGlb(buildStructureGlbBytes(clipped, { includeLods: false }), false, 1);
 checkGlb(buildStructureGlbBytes(product), false);
 const pending = waitForMeshoptEncoder().then(() => {
   const glb = buildStructureGlbBytes(product);
   assert.deepEqual(glb, buildStructureGlbBytes(product));
   checkGlb(glb, true);
+  checkGlb(buildStructureGlbBytes(clipped, { includeLods: false }), true, 1);
 });
 globalThis.__ashfoxEngineTestPromises?.push(pending);

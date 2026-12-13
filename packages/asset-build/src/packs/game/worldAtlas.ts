@@ -111,25 +111,18 @@ const blitSlotAuxLayers = (
   normalRgba: Uint8Array | null,
 ): void => {
   if (mrRgba) {
-    blitAtlasAuxChannel(
-      mrRgba,
-      width,
-      data.mr ? decodeSlotImage(data.mr).rgba : undefined,
-      rect,
-      pad,
-      [
-        255,
-        Math.round(clamp01(data.roughnessFactor) * 255),
-        Math.round(clamp01(data.metallicFactor) * 255),
-        255,
-      ],
-    );
+    blitAtlasAuxChannel(mrRgba, width, data.mr ? decodeSlotImage(data.mr) : undefined, rect, pad, [
+      255,
+      Math.round(clamp01(data.roughnessFactor) * 255),
+      Math.round(clamp01(data.metallicFactor) * 255),
+      255,
+    ]);
   }
   if (normalRgba) {
     blitAtlasAuxChannel(
       normalRgba,
       width,
-      data.normal ? decodeSlotImage(data.normal).rgba : undefined,
+      data.normal ? decodeSlotImage(data.normal) : undefined,
       rect,
       pad,
       [128, 128, 255, 255],
