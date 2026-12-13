@@ -35,10 +35,34 @@ function pointPoolSource(runtime: string) {
   );
 }
 
+function rankWork() {
+  let comparisons = 0;
+  let entries = 0;
+  let peak = 0;
+  return {
+    reset() {
+      comparisons = entries = peak = 0;
+    },
+    compare() {
+      comparisons++;
+    },
+    change(delta: number) {
+      entries += delta;
+      peak = Math.max(peak, entries);
+    },
+    read: () => ({ comparisons, peak }),
+  };
+}
+
 export function godotPointPool(runtime: string) {
-  const source = pointPoolSource(runtime);
+  const source = pointPoolSource(runtime)
+    .replace('items.splice(i, 0, entry);', '$& work.change(1);')
+    .replace('items.pop();', '$& work.change(-1);')
+    .replace(/function _before\([^)]*\) \{/, '$& work.compare();');
+  const work = rankWork();
   const primitives = {
     ...bindings,
+    work,
     PointSchedule: godotSchedule(runtime),
     _bins: Object.create(null),
     Vector2i: (x: number, z: number) => [x, z].join(','),
@@ -66,7 +90,9 @@ export function godotPointPool(runtime: string) {
       if (!error) pool._index_point_sources(state, primitives._bins);
       return error;
     },
+    work: work.read,
     select: (focus: object, forward: object, level: number, count: number, budget: number) => {
+      work.reset();
       const entries = pool._nearby(focus, forward, level, count);
       const active = pool._point_activity(entries, budget);
       return {

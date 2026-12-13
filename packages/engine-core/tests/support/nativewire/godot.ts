@@ -153,6 +153,7 @@ const gdStatement = (line: string): Statement => {
     ) ||
     line === 'views.clear()' ||
     line.startsWith('push_error(') ||
+    /^(?:_lock\.(?:lock|unlock)|_render_view)\(/.test(line) ||
     line.startsWith('_insert_rank(') ||
     line.startsWith('order(') ||
     /^(?:player\.(?:play|stop)|stream\.set_meta|_(?:release|select|start|prune|transition)|erase)\(/.test(

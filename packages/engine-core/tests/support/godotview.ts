@@ -163,6 +163,103 @@ function cameraPrecision(shader: string) {
   assert.throws(() => readResolvedCamera(mismatch), /targetEv/);
 }
 
+function cameraHistory(shader: string) {
+  const post = runtime.slice(
+    runtime.indexOf('class CameraPost:'),
+    runtime.indexOf('\tfunc read_lens_state('),
+  );
+  assert.match(
+    post,
+    /_lock\.lock\(\)\s+_params = PackedFloat32Array\(\[[^\]]*\]\)\s+_configured_generation = _pending_generation\s+_lock\.unlock\(\)/,
+  );
+  assert.match(
+    post,
+    /_lock\.lock\(\)\s+var params: PackedFloat32Array = _params\.duplicate\(\)\s+var generation: int = _configured_generation\s+_lock\.unlock\(\)/,
+  );
+  assert.match(post, /_render_view\(buffers, index, params.duplicate\(\), generation, size\)/);
+  assert.match(post, /params: PackedFloat32Array, generation: int, size: Vector2i/);
+  assert.match(post, /params\[2\] = _history_reset\(view, generation\)/);
+  assert.match(post, /_params = PackedFloat32Array\(\[\s+0, dt, 0, float\(e.mode == "auto"\)/);
+  assert.match(shader, /float stage, dt, reset, automatic;/);
+  assert.match(shader, /focus = track && c.reset == 0.0/);
+  assert.match(shader, /ev = c.reset > 0.0/);
+
+  const boundary = 2 ** 24;
+  assert.equal(Math.fround(boundary), Math.fround(boundary + 1));
+  const views = [{ generation: -1 }, { generation: -1 }];
+  const frames: number[][] = [];
+  const history = cameraPost(post, boundary - 1, (index, params, generation) => {
+    const view = views[index]!;
+    const reset = history._history_reset(view, generation);
+    frames.push([index, params[15]!, view.generation, reset]);
+  });
+  const data = {
+    get_render_scene_buffers: () => ({
+      get_view_count: () => views.length,
+      get_internal_size: () => ({ x: 1920, y: 1080 }),
+    }),
+    get_render_scene_data: () => ({ get_cam_projection: () => ({ y: { y: 1 } }) }),
+  };
+  function render(distance: number, generation: number, reset: number) {
+    history._render_callback(1, data);
+    assert.deepEqual(
+      frames.splice(0),
+      views.map((_, i) => [i, distance, generation, reset]),
+    );
+  }
+  for (let generation = boundary - 1; generation <= boundary + 2; generation++) {
+    const distance = generation - boundary + 4;
+    if (generation > boundary - 1) {
+      history.reset_history();
+      render(distance - 1, generation - 1, 0);
+    }
+    const { camera } = testCamera(0, { focus: 'distance', distance });
+    history.configure(camera, Object.values(LOOK_QUALITY_TIERS)[0]!, { x: -1, y: -1 }, 0.01, {
+      near: 0.1,
+      far: 100,
+    });
+    render(distance, generation, 1);
+    render(distance, generation, 0);
+  }
+}
+
+// Execute the emitted publication and callback paths up to the GPU boundary.
+function cameraPost(
+  post: string,
+  initial: number,
+  renderView: (index: number, params: Float32Array, generation: number) => void,
+) {
+  const params = post.slice(post.indexOf('\tvar _lock:'), post.indexOf('\tfunc _prepare('));
+  const callback = post.slice(post.indexOf('\tfunc _render_callback('));
+  const source = (params + callback)
+    .replace('var _pending_generation: int = 0', 'var _pending_generation: int = ' + initial)
+    .replace(
+      /: (Mutex|PackedFloat32Array|Vector2|Camera3D|RenderData|RenderSceneBuffersRD|Projection)\b/g,
+      '',
+    )
+    .replace(' as RenderSceneBuffersRD', '')
+    .replace(/PackedFloat32Array\(\[[\s\S]*?\]\)/, (array) => array.replace(/\s+/g, ' '))
+    .replaceAll('.duplicate()', '.slice()');
+  const code = transpileClass('History', source.split('\n'));
+  const primitives = {
+    ...bindings,
+    Mutex: { new: () => ({ lock() {}, unlock() {} }) },
+    PackedFloat32Array: (values: number[] = []) => new Float32Array(values),
+    EFFECT_CALLBACK_TYPE_POST_TRANSPARENT: 1,
+    _prepare: () => true,
+    _render_view: (_buffers: object, index: number, params: Float32Array, generation: number) =>
+      renderView(index, params, generation),
+  };
+  return new Function(...Object.keys(primitives), code + '\nreturn History;')(
+    ...Object.values(primitives),
+  ) as {
+    reset_history(): void;
+    configure(intent: object, tier: object, uv: object, dt: number, camera: object): void;
+    _render_callback(kind: number, data: object): void;
+    _history_reset(view: { generation: number }, generation: number): number;
+  };
+}
+
 function cameraVectors() {
   const shader: string = JSON.parse(runtime.match(/^const CAMERA_COMPUTE := (.*)$/m)![1]!);
   const kernel = fs.readFileSync(
@@ -171,6 +268,7 @@ function cameraVectors() {
   );
   assert.ok(shader.includes(kernel.trim()));
   cameraPrecision(shader);
+  cameraHistory(shader);
   for (const [name, args, result] of [
     ['ashfoxAdaptExposure', [1, -1, 3, 2, 0.25], 0.5],
     ['ashfoxAdaptExposure', [-1, 1, 3, 2, 0.25], -0.25],
