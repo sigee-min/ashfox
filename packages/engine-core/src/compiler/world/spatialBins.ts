@@ -1,3 +1,5 @@
+import { MinHeap } from '../../math/minHeap';
+
 export interface WorldXzBounds {
   readonly minX: number;
   readonly maxX: number;
@@ -115,6 +117,34 @@ export class WorldSpatialBins<T> {
 
   someBounds(bounds: WorldXzBounds, accept: (value: T) => boolean): boolean {
     return this.someIn(bounds, accept, 'occupied') === true;
+  }
+
+  /** Merge local bins by insertion order. Copies of a spanning entry arrive consecutively. */
+  someInOrder(bounds: WorldXzBounds, accept: (value: T) => boolean): boolean {
+    const bins: BinEntry<T>[][] = [];
+    this.search(bounds, (x, z) => {
+      const bin = this.rows.get(z)?.get(x);
+      if (bin) bins.push(bin);
+    });
+    if (bins.length === 0) return false;
+    if (bins.length === 1) return bins[0]!.some((entry) => accept(entry.value));
+
+    const heads = new MinHeap(bins.length);
+    const offsets = new Uint32Array(bins.length);
+    bins.forEach((bin, index) => heads.push(index, bin[0]!.order));
+    let previous: BinEntry<T> | undefined;
+    while (heads.size) {
+      const index = heads.popIndex();
+      const bin = bins[index]!;
+      const offset = offsets[index]!;
+      const entry = bin[offset]!;
+      if (entry !== previous && accept(entry.value)) return true;
+      previous = entry;
+      offsets[index] = offset + 1;
+      const next = bin[offset + 1];
+      if (next) heads.push(index, next.order);
+    }
+    return false;
   }
 
   /** Earliest-inserted entry inside `bounds` that `accept` admits; scans bins without sorting. */

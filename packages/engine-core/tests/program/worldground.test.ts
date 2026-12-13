@@ -200,4 +200,34 @@ for (const facingDeg of [0, 45, 90, 180, 270]) {
     }),
   );
   assert.deepEqual(visited, ['first', 'second']);
+
+  const wide = { ...site, position: [16, 0, 8], footprint: [12, 4] } as const;
+  const bins = new PriorPlacements();
+  const candidates = (
+    [
+      [16, 13],
+      [20, 8],
+      [12, 8],
+    ] as const
+  ).map(([x, z]) => ({
+    ...hut,
+    position: [x, 20, z] as const,
+    footprint: [2, 2] as const,
+  }));
+  for (const candidate of candidates) bins.add(candidate);
+  const exhaustive: number[] = [];
+  const expected = candidates.some((p) => {
+    exhaustive.push(p.position[0]);
+    return placementsOverlap(wide, p);
+  });
+  const actual: number[] = [];
+  assert.equal(
+    bins.some(wide, (p) => {
+      actual.push(p.position[0]);
+      return placementsOverlap(wide, p);
+    }),
+    expected,
+  );
+  assert.deepEqual(exhaustive, [16, 20]);
+  assert.deepEqual(actual, exhaustive);
 }
