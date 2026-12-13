@@ -137,15 +137,11 @@ assert.equal(falloffs.size, LOOK_PRESET_IDS.length, 'each authored std falloff i
   );
   reject({ ...doc.atmosphere, bloom: { threshold: 1, intensity: Infinity } }, /atmosphere.bloom/);
   reject({ ...doc.atmosphere, clouds: { ...doc.atmosphere.clouds, layers: 2 } }, /clouds/);
-  const { alpenglow: _drop, ...withoutAlpenglow } = doc.atmosphere;
-  reject(withoutAlpenglow, /alpenglow/);
-  const { fogHeightFalloff: _falloff, ...withoutFalloff } = doc.atmosphere;
-  reject(withoutFalloff, /fogHeightFalloff/);
+  for (const key of ['alpenglow', 'fogHeightFalloff', 'sunKeyRgb', 'exposureEv']) {
+    const { [key]: omitted, ...rest } = doc.atmosphere;
+    reject(rest, new RegExp(key));
+  }
   reject({ ...doc.atmosphere, fogHeightFalloff: -1 }, /fogHeightFalloff/);
-  const { sunKeyRgb: _sun, ...withoutSun } = doc.atmosphere;
-  reject(withoutSun, /sunKeyRgb/);
-  const { exposureEv: _ev, ...withoutEv } = doc.atmosphere;
-  reject(withoutEv, /exposureEv/);
   reject({ ...doc.atmosphere, nightEmissiveGain: -0.5 }, /nightEmissiveGain/);
 }
 
@@ -262,22 +258,16 @@ assert.equal(falloffs.size, LOOK_PRESET_IDS.length, 'each authored std falloff i
   const modulePath = 'assets/module/mylook.ashfox';
   const worldPath = 'assets/worlds/dusk_vale.ashfox';
   const moduleSource = `ashfox 1\nmodule mylook {\n${dusk}\n  }\n}\n`;
-  const files = new Map(
-    [
-      [modulePath, moduleSource],
-      [
-        worldPath,
-        world(
-          '  import "../module/mylook.ashfox" as mylook;\n  look { preset = mylook.Dusk; fog_density = 0.003; }',
-          'dusk_vale',
-        ),
-      ],
-      ...Array.from(
-        STD_LOOK_LIBRARY,
-        ([spec, src]) => [virtualLibraryLogicalPath(spec), src] as const,
-      ),
-    ].map(([p, source]) => [p!, { path: p!, source: source! }] as const),
-  );
+  const files = new Map([[modulePath, { path: modulePath, source: moduleSource }]]);
+  const preset = '  look { preset = mylook.Dusk; fog_density = 0.003; }';
+  files.set(worldPath, {
+    path: worldPath,
+    source: world('  import "../module/mylook.ashfox" as mylook;\n' + preset, 'dusk_vale'),
+  });
+  for (const [spec, source] of STD_LOOK_LIBRARY) {
+    const path = virtualLibraryLogicalPath(spec);
+    files.set(path, { path, source });
+  }
   const prepared = prepareDirectoryWorld(files, worldPath, []);
   assert.equal(prepared.world.look.preset, 'mylook.Dusk');
   assert.equal(prepared.world.cameraViews.camera.exposure.exposureEv, 1.5);
@@ -303,19 +293,34 @@ assert.equal(falloffs.size, LOOK_PRESET_IDS.length, 'each authored std falloff i
       WORLD_AMBIENCE_STD_MODULE,
     ],
   );
-  // A user design missing a look field fails closed at the `preset` line.
-  const partial = new Map(files);
-  partial.set(modulePath, {
-    path: modulePath,
-    source: `ashfox 1\nmodule mylook {\n  export design Dusk {\n    zenith: color = #20304a;\n  }\n}\n`,
-  });
-  expectWorldError(() => prepareDirectoryWorld(partial, worldPath, []), 4, /^Dusk\.horizon$/);
-
   const prepareLook = (source: string) => {
     const inputs = new Map(files);
     inputs.set(modulePath, { path: modulePath, source });
     return prepareDirectoryWorld(inputs, worldPath, []).world.look;
   };
+  const partial = 'ashfox 1\nmodule mylook { export design Dusk { zenith: color = #20304a; } }';
+  expectWorldError(() => prepareLook(partial), 4, /^Dusk\.horizon$/);
+  const field = 'cloud_coverage: ratio = 40%;';
+  const simple = 'cloud_coverage = 0.4;';
+  const checked = moduleSource.replace(field, simple + ' check valid = Dusk.cloud_coverage > 0;');
+  assert.equal(prepareLook(checked).clouds.coverage, 0.4);
+  for (const [before, after, expected] of [
+    ['cloud_coverage: ratio = 2;', field, /unique.*cloud_coverage/],
+    [field, simple, /unique.*cloud_coverage/],
+    [simple, field, /unique.*cloud_coverage/],
+    [field, field, /unique.*cloud_coverage/],
+    [field, 'bogus: ratio = 1 extra;', /field or named check/],
+    [field, 'bogus;', /field or named check/],
+    [field, 'check bogus;', /field or named check/],
+    ['export design Dusk {}', 'export design Dusk', /unique.*Dusk/],
+  ] as const) {
+    const source = moduleSource.replace(
+      after.startsWith('export') ? after : field,
+      before + '\n' + after,
+    );
+    const line = source.slice(0, source.lastIndexOf(after)).split('\n').length;
+    expectWorldError(() => prepareLook(source), line, expected, modulePath);
+  }
   for (const stage of WORLD_TIME_STAGES) {
     const source = moduleSource
       .replace('fog_height_falloff: ratio = 0.023;', 'fog_height_falloff: ratio = 0;')
@@ -482,10 +487,8 @@ assert.ok(
     LOOK_QUALITY_TIERS.balanced.ambientDistanceM > LOOK_QUALITY_TIERS.mobile.ambientDistanceM &&
     LOOK_QUALITY_TIERS.mobile.ambientDistanceM > 0,
 );
-assert.equal('csmCascades' in WORLD_ATMO_TUNING, false);
-assert.equal('sunDayIntensity' in WORLD_ATMO_TUNING, false);
-assert.equal('hemiDayIntensity' in WORLD_ATMO_TUNING, false);
-assert.equal('sceneEnvIntensity' in WORLD_ATMO_TUNING, false);
+for (const key of ['csmCascades', 'sunDayIntensity', 'hemiDayIntensity', 'sceneEnvIntensity'])
+  assert.equal(key in WORLD_ATMO_TUNING, false);
 assert.ok(Object.isFrozen(LOOK_QUALITY_TIERS) && Object.isFrozen(LOOK_QUALITY_TIERS.mobile));
 
 console.log('world look authority tests ok');
