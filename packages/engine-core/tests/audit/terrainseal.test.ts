@@ -480,10 +480,10 @@ const arch = terrainMetrics(
   compileTestWorld(parseWorldSource(ARCHIPELAGO_WORLD, 'archipelago.ashfox')),
 );
 assert.ok(arch.gate.passed, arch.gate.message);
-// The resolver places 412 oak and cypress stamps and fits the last three
-// west_tradeway decks at y=12. At x=-128, chunks (0,2) and (1,2) need
-// 30 and 20 LOD1 skirts. Pin each tier so changes cannot cancel out.
-assert.deepEqual(arch.unlitSkirtsByLod, [0, 49 + 30 + 20, 162]);
+// Sampling the continuous west_tradeway grade before rounding columns gives
+// chunks (0,2) and (1,2) at x=-128 21 and 22 LOD1 skirts, 20 and 30 LOD2.
+// Pin each tier so changes cannot cancel out.
+assert.deepEqual(arch.unlitSkirtsByLod, [0, 37 + 21 + 22, 90 + 20 + 30]);
 assert.ok(arch.indices.after > arch.indices.before);
 assert.ok(arch.positions.after > arch.positions.before);
 assert.ok((arch.indices.after - arch.indices.before) * 200 <= arch.indices.before);

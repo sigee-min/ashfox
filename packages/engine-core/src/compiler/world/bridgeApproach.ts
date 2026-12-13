@@ -36,7 +36,8 @@ const stampHeight = (env: ApproachStampEnv, idx: number, py: number): void => {
   const dryFloor = Math.ceil(
     Math.max(env.floodFloor?.[idx] ?? -1e6, env.seaLevel + 0.88, wl > -1e5 ? wl + 0.88 : -1e6),
   );
-  env.heights[idx] = Math.max(Math.round(py), dryFloor);
+  // Keep the continuous grade until voxel columns sample the interpolated height.
+  env.heights[idx] = Math.max(py, dryFloor);
 };
 
 const LIP_MASK = Math.fround(0.88);
