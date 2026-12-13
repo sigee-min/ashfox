@@ -266,6 +266,20 @@ ${paths.join('\n')}
   assert.ok(locked.every((v) => !v) && mask.every((v) => !v) && heights.every((v) => v === 10));
   const charge = createRoadBudget({ gridSize: 129, cellSize: 1, size: 128 }, file);
   const road = { item: source.roads[0]!, regime: undefined } as const;
+  const preflight = createRoadBudget({ gridSize: 129, cellSize: 1, size: 128 }, file);
+  // The first clipped step underestimates the interior steps. Reject before any route is resolved.
+  assert.throws(() => {
+    for (const item of source.roads.slice(0, 36)) {
+      preflight(
+        { item, regime: undefined },
+        [
+          [-60, 0],
+          [60, 0],
+        ],
+        'waypoints',
+      );
+    }
+  }, overBudget);
   const detour = Array.from({ length: 1501 }, (_, i): Xz => [i % 2, 0]);
   const ferry = { item: { ...source.routes[0]!, kind: 'ferry' as const }, regime: undefined };
   for (const stage of ['waypoints', 'resolved'] as const) charge(ferry, detour, stage);

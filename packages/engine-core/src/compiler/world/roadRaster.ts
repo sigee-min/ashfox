@@ -65,10 +65,23 @@ interface Grid {
 const segmentCost = (a: Point, b: Point, grid: Parameters<typeof gradeBounds>[2], reach: number) =>
   area(gradeBounds(a, b, grid)) + area(slabBounds(a, b, reach, grid.size));
 
+const stepPoint = ([x, z]: Xz, [bx, bz]: Xz, t: number): Point =>
+  t === 1 ? [bx, 0, bz] : [x + (bx - x) * t, 0, z + (bz - z) * t];
+
 /** Estimate straight legs at spline spacing before A*. Each resolved pass independently
  * charges the actual clipped rectangles, including visits to previously covered cells. */
 export const createRoadBudget = (grid: Grid, file: string) => {
   let remaining = WORLD_ROAD_MAX_RASTER_CELLS;
+  const charge = (path: RoadPath, cost: number) => {
+    remaining -= cost;
+    if (remaining < 0)
+      failWorldLayout(
+        file,
+        path.item.span,
+        `at most ${WORLD_ROAD_MAX_RASTER_CELLS} cumulative road raster cells per world`,
+        path.item.name,
+      );
+  };
   return (path: RoadPath, points: readonly Xz[], stage: 'waypoints' | 'resolved') => {
     if (!roadTraits(path).grade) return;
     const stamp = { ...grid, profile: roadProfile(path, grid.cellSize) };
@@ -78,16 +91,12 @@ export const createRoadBudget = (grid: Grid, file: string) => {
       const [bx, bz] = points[i]!;
       const count =
         stage === 'waypoints' ? roadSegmentCount(Math.hypot(bx - x, bz - z), grid.cellSize) : 1;
-      const a: Point = [x, 0, z];
-      const b: Point = count === 1 ? [bx, 0, bz] : [x + (bx - x) / count, 0, z + (bz - z) / count];
-      remaining -= count * segmentCost(a, b, stamp, reach);
-      if (remaining < 0)
-        failWorldLayout(
-          file,
-          path.item.span,
-          `at most ${WORLD_ROAD_MAX_RASTER_CELLS} cumulative road raster cells per world`,
-          path.item.name,
-        );
+      let a: Point = [x, 0, z];
+      for (let step = 1; step <= count; step++) {
+        const b = stepPoint(points[i - 1]!, points[i]!, step / count);
+        charge(path, segmentCost(a, b, stamp, reach));
+        a = b;
+      }
     }
   };
 };
