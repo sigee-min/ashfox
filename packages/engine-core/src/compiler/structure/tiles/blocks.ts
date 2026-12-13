@@ -33,6 +33,7 @@ type BlockEmissiveKind = 'soul' | 'lantern' | 'hearth' | 'furnace' | 'torch';
 
 /** Closed block semantics: the single authority every structure consumer reads. */
 export interface BlockDescriptor extends BlockPhysicsFlags {
+  readonly keys: readonly string[];
   readonly shape: BlockShapeKind;
   readonly layer: BlockRenderLayer;
   readonly zone: BlockZoneKind;
@@ -58,12 +59,10 @@ export interface BlockDescriptor extends BlockPhysicsFlags {
 }
 
 type BlockExtra = Partial<Omit<BlockDescriptor, 'doorOpen' | 'light' | 'shape' | 'standable'>>;
-
 type Derived =
   keyof BlockPhysicsFlags | 'light' | 'material' | 'interact' | 'emissive' | 'doorOpen';
-
 const seal = (
-  base: Omit<BlockDescriptor, Derived | 'framing' | 'glazed' | 'pillar'>,
+  base: Omit<BlockDescriptor, Derived | 'keys' | 'framing' | 'glazed' | 'pillar'>,
   extra: BlockExtra | undefined,
 ): BlockDescriptor => {
   const side = extra?.side ?? base.side;
@@ -72,6 +71,7 @@ const seal = (
   return Object.freeze({
     ...base,
     ...extra,
+    keys: extra?.keys ?? traits?.keys ?? [],
     emissive: resolved,
     light: resolved !== null,
     doorOpen: null,
@@ -137,9 +137,7 @@ const FURNITURE_SHAPES = new Set<BlockShapeKind>([
   'anvil',
   'table',
 ]);
-type ShapeTraits = Pick<BlockExtra, 'emissive' | 'interact'> & {
-  readonly keys?: readonly string[];
-};
+type ShapeTraits = Pick<BlockExtra, 'emissive' | 'interact' | 'keys'>;
 const connections = ['north', 'east', 'south', 'west', 'waterlogged'];
 const SHAPE_TRAITS: Partial<Record<BlockShapeKind, ShapeTraits>> = {
   stair: { keys: ['facing', 'half', 'shape', 'waterlogged'] },
@@ -163,7 +161,7 @@ export const inheritableKeys = (desc: BlockDescriptor): readonly string[] => {
   if (desc.pillar) return ['axis'];
   if (desc.interact === HEATING.interact) return ['facing', 'lit'];
   if (desc.shape === 'slab' && !desc.furniture) return ['type', 'waterlogged'];
-  return SHAPE_TRAITS[desc.shape]?.keys ?? [];
+  return desc.keys;
 };
 
 const shapeBlock = (shape: BlockShapeKind, tile: string, extra?: BlockExtra): BlockDescriptor =>
@@ -392,6 +390,8 @@ const INTERIOR_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
   'minecraft:hay_block': full('hay_side', undefined, undefined, undefined, { pillar: true }),
 };
 
+const SIGN: BlockExtra = { passable: true, keys: ['rotation', 'waterlogged'] };
+const BANNER: BlockExtra = { passable: true, keys: ['rotation'] };
 const EXTENDED_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
   'minecraft:andesite': full('polished_andesite'),
   'minecraft:tuff': full('tuff'),
@@ -422,8 +422,8 @@ const EXTENDED_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
   'minecraft:lectern': shapeBlock('table', 'spruce_planks', { top: 'oak_planks', layer: 'opaque' }),
   'minecraft:brewing_stand': shapeBlock('pot', 'iron_bars', { interact: 'workstation' }),
   'minecraft:armor_stand': shapeBlock('chain', 'oak_planks'),
-  'minecraft:oak_sign': shapeBlock('chain', 'oak_planks', { passable: true }),
-  'minecraft:red_banner': shapeBlock('chain', 'carpet_red', { passable: true }),
+  'minecraft:oak_sign': shapeBlock('chain', 'oak_planks', SIGN),
+  'minecraft:red_banner': shapeBlock('chain', 'carpet_red', BANNER),
 };
 
 const LEAF: BlockExtra = { layer: 'cutout', solidOpaque: false };
