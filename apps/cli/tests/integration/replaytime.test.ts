@@ -156,7 +156,7 @@ const runReplayWiring = async () => {
     'model replay GIF delays come from the plan',
   );
 };
-void runReplayWiring();
+test('model replay poses and encodes every planned frame', runReplayWiring);
 
 // 2c. Wiring: the VFX replay and structure turntable use the same time rules
 //     (their renderers need WebGL, so their sources are checked for the shared helpers).
@@ -383,6 +383,7 @@ const expectBuildReplayTiming = (document: ProjectDocument): void => {
       scene: new THREE.Scene(),
       camera: new THREE.PerspectiveCamera(),
       forward: document.settings.forward,
+      focusTarget: new THREE.Vector3(),
       width: 640,
       height: 360,
       environment: { prepare() {}, render: () => samples.push(poseSeconds) },
@@ -495,5 +496,3 @@ const expectBuildReplayTiming = (document: ProjectDocument): void => {
   idle.durationSeconds = 30.1;
   test('model replay enforces budgets before planning', () => assertModelReplayPreflight(document));
 }
-
-console.log('replay timing ok');
