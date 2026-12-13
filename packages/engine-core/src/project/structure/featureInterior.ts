@@ -1,7 +1,7 @@
 import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
 import { assertClosedChoice } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
-import { OPTIONAL_ROOF_MATERIALS } from './contract';
+import { DECK_ROOF_STYLES, OPTIONAL_ROOF_MATERIALS } from './contract';
 import type {
   MirrorAxis,
   RoofChimneySpec,
@@ -34,7 +34,6 @@ import {
 } from './grammar';
 
 const STAIR_STYLES = new Set(['straight', 'l_turn', 'u_turn', 'spiral']);
-const DECK_ROOF_STYLES = new Set<RoofStyle>(['flat_parapet', 'cantilever', 'armored_bulkhead']);
 export const ROOF_STYLES = new Set<RoofStyle>([
   'gable',
   'hip',

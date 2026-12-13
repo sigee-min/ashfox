@@ -116,6 +116,9 @@ const emitRoom = (
   const { state, ownerPath, frame } = ctx;
   const { bounds, edges } = expandRoomForJetty(footprint, envelope, floor.jetty);
   if (bounds !== footprint) assertRoomBounds(ctx, op.name, bounds);
+  if (state.rooms.has(op.name)) ctx.fail('structure.duplicate-room', `Duplicate room "${op.name}"`);
+  const prev = state.overlappingRoom(bounds);
+  if (prev) ctx.fail('structure.room-overlap', `Room "${op.name}" overlaps room "${prev.name}"`);
   const meta = emitRoomShell(
     {
       name: op.name,
@@ -130,11 +133,9 @@ const emitRoom = (
       ceiling: op.ceiling,
     },
     ownerPath,
-    state.rooms,
     (p, s, a) => ctx.putVoxel(p, transformBlockState(s, frame), a),
     (p, s, a) => ctx.putUnprotected(p, transformBlockState(s, frame), a),
     (k, o, p) => ctx.resolvePalette(k, p, o),
-    (c, m) => ctx.fail(c, m),
   );
   if (Object.keys(edges).length > 0) emitRoomJetty(state, ownerPath, op, bounds, edges);
   state.registerRoom(meta);

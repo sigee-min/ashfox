@@ -7,6 +7,13 @@ import {
   StructureInputError,
   WorldInputError,
 } from '../../src/index';
+import { emitRoof } from '../../src/compiler/structure/roof/roof';
+import {
+  emitFlatParapetRoof,
+  emitCantileverRoof,
+  emitArmoredBulkheadRoof,
+} from '../../src/compiler/structure/roof/roofDeck';
+import { DECK_ROOF_STYLES, type IntVec3 } from '../../src/project/structure/contract';
 import type { StructureSourceUnit } from '../../src/project/structure/contract';
 import { loadBundledStdLibrary } from '../../../asset-build/src/node/stdlib';
 
@@ -248,6 +255,49 @@ for (const style of ['flat_parapet', 'cantilever'] as const) {
       'deck_ok.ashfox',
     ),
   );
+}
+
+const deckEmitters = {
+  flat_parapet: emitFlatParapetRoof,
+  cantilever: emitCantileverRoof,
+  armored_bulkhead: emitArmoredBulkheadRoof,
+};
+const deckSource = (style: string) =>
+  wrapRoom(
+    'deck',
+    '',
+    `roof { on = hall; style = ${style}; stair = stair; ridge = ridge; }`,
+    ROOF_PALETTE,
+  );
+assert.throws(
+  () => parseStructureSource(deckSource('unknown'), 'deck.ashfox'),
+  StructureInputError,
+);
+for (const style of DECK_ROOF_STYLES) {
+  parseStructureSource(deckSource(style), 'deck.ashfox');
+  const op = {
+    style,
+    axis: 'z',
+    from: [1, 1, 1],
+    to: [9, 5, 9],
+    pitch: 'standard',
+    overhang: 0,
+    stair: 'minecraft:spruce_stairs',
+    ridge: 'minecraft:stone',
+  } as const;
+  const resolve = (state: string) => ({ state, assetAlias: null });
+  const expected: IntVec3[] = [];
+  deckEmitters[style](op, op.from, op.to, () => {}, resolve, 'deck', expected);
+  const actual = emitRoof(
+    op,
+    new Map(),
+    () => {},
+    () => {},
+    resolve,
+    'deck',
+  );
+  assert.ok(expected.length > 0);
+  assert.deepEqual(actual.roofCells, expected, style);
 }
 
 // #62 & #73: World landmark height, zone at/radius/4-tuple, and flat patrol_routes fail closed across K >= 2 worlds.

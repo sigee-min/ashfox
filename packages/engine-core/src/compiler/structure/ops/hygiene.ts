@@ -7,7 +7,6 @@ import type {
 import { parseBlockState } from '../../../project/structure/state';
 import type { StructureCustomPlacement } from '../contract';
 import { readFacing } from '../gridQuery';
-import type { EvalState } from '../weather/weathering';
 
 export const buildCustomPlacementsFromTags = (
   size: IntVec3,
@@ -71,29 +70,35 @@ const collectWeatheringRefs = (
   }
 };
 
+const collectRoofRefs = (op: Extract<StructureOp, { op: 'roof' }>, keys: Set<string>): void => {
+  addDefined(keys, [op.stair, op.ridge, op.trim, op.gable]);
+  for (const chimney of op.chimneys ?? []) keys.add(chimney.block);
+  for (const dormer of op.dormers ?? []) if (dormer.windowBlock) keys.add(dormer.windowBlock);
+};
+
 const collectSimpleOpRefs = (
   op: StructureOp,
   keys: Set<string>,
   imports: Set<string>,
-  prefabs?: Set<string>,
-): boolean => {
+  prefabs: Set<string>,
+): void => {
   if (op.op === 'place') {
     const [head, tail] = op.prefab.split('.');
     if (tail) imports.add(head!);
-    else prefabs?.add(head!);
-  } else if (op.op === 'roof') addDefined(keys, [op.stair, op.ridge, op.trim, op.gable]);
-  else if (op.op === 'room') addDefined(keys, [op.plinth, op.floor, op.wall, op.frame, op.ceiling]);
+    else prefabs.add(head!);
+  } else if (op.op === 'roof') {
+    collectRoofRefs(op, keys);
+  } else if (op.op === 'room')
+    addDefined(keys, [op.plinth, op.floor, op.wall, op.frame, op.ceiling]);
   else if (op.op === 'staircase') addDefined(keys, [op.stair, op.landing, op.rail]);
   else if ('block' in op && typeof op.block === 'string') keys.add(op.block);
-  else return false;
-  return true;
 };
 
 const collectOpStaticRefs = (
   op: StructureOp,
   keys: Set<string>,
   imports: Set<string>,
-  prefabs?: Set<string>,
+  prefabs: Set<string>,
 ): void => {
   if (op.op === 'repeat' || op.op === 'mirror' || op.op === 'floor') {
     for (const child of op.ops) collectOpStaticRefs(child, keys, imports, prefabs);
@@ -102,50 +107,43 @@ const collectOpStaticRefs = (
   else collectSimpleOpRefs(op, keys, imports, prefabs);
 };
 
-/**
- * Records the palette keys, imports and local prefabs of ops a zero-count `repeat` skips, so a
- * per-design gate that switches a form off never turns that form's references into unused-key,
- * unused-import or unused-prefab errors. Skipped local prefabs count as used, and their own ops
- * are walked the same way; a prefab nothing references still fails hygiene.
- */
-export const markSkippedOpRefs = (
-  state: Pick<EvalState, 'units' | 'rootPath' | 'usedPaletteKeys' | 'usedImports' | 'usedPrefabs'>,
+interface ReferenceState {
+  readonly units: ReadonlyMap<string, ResolvedStructureUnit>;
+  readonly rootPath: string;
+  readonly usedPaletteKeys: ReadonlyMap<string, Set<string>>;
+  readonly usedImports: ReadonlyMap<string, Set<string>>;
+}
+
+// Static references follow the same unit fallback and asset ownership as live writes.
+export const markPaletteReference = (state: ReferenceState, ownerPath: string, key: string) => {
+  const owner = key in state.units.get(ownerPath)!.palette ? ownerPath : state.rootPath;
+  const entry = state.units.get(owner)!.palette[key];
+  if (entry) state.usedPaletteKeys.get(owner)?.add(key);
+  if (entry?.kind === 'asset') state.usedImports.get(owner)?.add(entry.alias);
+  return owner;
+};
+
+// A skipped group and an uncalled module export have the same static dependencies.
+export const markStaticRefs = (
+  state: ReferenceState & { readonly usedPrefabs: ReadonlyMap<string, Set<string>> },
   ownerPath: string,
   ops: readonly StructureOp[],
+  prefabIds = new Set<string>(),
 ): void => {
   const keys = new Set<string>();
   const imports = new Set<string>();
-  const prefabIds = new Set<string>();
   for (const op of ops) collectOpStaticRefs(op, keys, imports, prefabIds);
-  const localPrefabs = state.units.get(ownerPath)?.prefabs ?? [];
+  const unit = state.units.get(ownerPath)!;
+  const localPrefabs = prefabIds.size ? new Map(unit.prefabs.map((p) => [p.id, p])) : undefined;
   // Set iteration visits ids added mid-loop exactly once, so nested and cyclic refs terminate.
   for (const id of prefabIds) {
-    const prefab = localPrefabs.find((p) => p.id === id);
+    const prefab = localPrefabs?.get(id);
     if (!prefab) continue;
     state.usedPrefabs.get(ownerPath)?.add(id);
     for (const op of prefab.ops) collectOpStaticRefs(op, keys, imports, prefabIds);
   }
-  const ownPalette = state.units.get(ownerPath)?.palette ?? {};
-  for (const key of keys) {
-    const owner = key in ownPalette ? ownerPath : state.rootPath;
-    state.usedPaletteKeys.get(owner)?.add(key);
-  }
+  for (const key of keys) markPaletteReference(state, ownerPath, key);
   for (const alias of imports) state.usedImports.get(ownerPath)?.add(alias);
-};
-
-const collectExportedModuleRefs = (
-  unit: ResolvedStructureUnit,
-  paletteKeys: Set<string>,
-  imports: Set<string>,
-): void => {
-  for (const prefab of unit.prefabs) {
-    if (!prefab.exported) continue;
-    for (const op of prefab.ops) collectOpStaticRefs(op, paletteKeys, imports);
-  }
-  for (const key of paletteKeys) {
-    const entry = unit.palette[key];
-    if (entry?.kind === 'asset') imports.add(entry.alias);
-  }
 };
 
 const checkStructureUnitHygiene = (
@@ -160,8 +158,8 @@ const checkStructureUnitHygiene = (
   const imports = new Set(usedImports.get(filePath));
   for (const alias of unit.hookAliases ?? []) imports.add(alias);
   if (unit.look?.preset.kind === 'design') imports.add(unit.look.preset.alias);
-  const paletteKeys = new Set(usedPaletteKeys.get(filePath));
-  if (filePath !== rootPath) collectExportedModuleRefs(unit, paletteKeys, imports);
+  const paletteKeys = usedPaletteKeys.get(filePath)!;
+
   const badImport = unit.imports.find((imp) => !imports.has(imp.alias));
   if (badImport) fail(filePath, 'structure.unused-import', `Unused import "${badImport.alias}"`);
   const badKey = Object.keys(unit.palette).find((key) => !paletteKeys.has(key));
@@ -234,6 +232,19 @@ export const verifyReachableHygiene = (
   fail: (owner: string, code: string, message: string) => never,
 ): void => {
   const reachable = collectReachableUnits(rootPath, units, relative);
+  // Finish collecting root fallback keys before checking any unit.
+  for (const path of reachable) {
+    if (path === rootPath) continue;
+    const unit = units.get(path)!;
+    const exports = new Set<string>();
+    for (const prefab of unit.prefabs) if (prefab.exported) exports.add(prefab.id);
+    markStaticRefs(
+      { units, rootPath, usedImports, usedPaletteKeys, usedPrefabs },
+      path,
+      [],
+      exports,
+    );
+  }
   for (const [filePath, unit] of units) {
     if (reachable.has(filePath))
       checkStructureUnitHygiene(

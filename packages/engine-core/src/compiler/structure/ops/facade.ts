@@ -76,35 +76,50 @@ const buildWallFrame = (room: StructureRoomMeta, wall: CardinalFacing): WallFram
 
 type FacadeTarget = Omit<FacadeEvalContext, 'put' | 'carve'>;
 
-const resolveUOffsets = (
-  ctx: FacadeTarget,
-  frame: WallFrame,
-  spec: FacadeOpeningSpec,
-): readonly number[] => {
+const resolveUOffsets = (ctx: FacadeTarget, frame: WallFrame, spec: FacadeOpeningSpec) => {
   const p = spec.placement;
   if (p.mode === 'at') {
     const base = p.at === 'center' ? Math.floor((frame.spanLen - spec.width) / 2) : p.at;
-    return [base + (p.offset ?? 0)];
+    return { start: base + (p.offset ?? 0), step: 0, count: 1 };
   }
   if (p.mode === 'symmetric') {
     const left = p.offset;
     const right = frame.spanLen - spec.width - p.offset;
-    if (left === right) return [left];
+    if (left === right) return { start: left, step: 0, count: 1 };
     if (left + spec.width > right)
       ctx.fail('structure.opening-overlap', `Symmetric overlap on ${ctx.room.name}.${ctx.wall}`);
-    return [left, right];
+    return { start: left, step: right - left, count: 2 };
   }
-  if (p.count === 1) return [Math.floor((frame.spanLen - spec.width) / 2)];
+  if (p.count === 1)
+    return { start: Math.floor((frame.spanLen - spec.width) / 2), step: 0, count: 1 };
   const step = Math.floor((frame.spanLen - 2 * p.margin - spec.width) / (p.count - 1));
   if (step < spec.width)
     ctx.fail(
       'structure.facade-out-of-bounds',
       `Repeat out of bounds on ${ctx.room.name}.${ctx.wall}`,
     );
-  return Array.from({ length: p.count }, (_, i) => p.margin + i * step);
+  return { start: p.margin, step, count: p.count };
 };
 
-const checkOpeningBounds = (
+const assertOpeningBounds = (
+  ctx: FacadeTarget,
+  frame: WallFrame,
+  u0: number,
+  last: number,
+  y0: number,
+  spec: FacadeOpeningSpec,
+): void => {
+  const u1 = last + spec.width - 1;
+  const y1 = y0 + spec.height - 1;
+  if (u0 < 0 || u1 >= frame.spanLen || y0 < frame.minY || y1 > frame.maxY) {
+    ctx.fail(
+      'structure.facade-out-of-bounds',
+      `Opening out of bounds on ${ctx.room.name}.${ctx.wall}`,
+    );
+  }
+};
+
+const openingMeta = (
   ctx: FacadeTarget,
   frame: WallFrame,
   u0: number,
@@ -113,12 +128,6 @@ const checkOpeningBounds = (
 ): StructureOpeningMeta => {
   const u1 = u0 + spec.width - 1;
   const y1 = y0 + spec.height - 1;
-  if (u0 < 0 || u1 >= frame.spanLen || y0 < frame.minY || y1 > frame.maxY) {
-    ctx.fail(
-      'structure.facade-out-of-bounds',
-      `Opening out of bounds on ${ctx.room.name}.${ctx.wall}`,
-    );
-  }
   const [sx0, sz0] = frame.cellAt(u0);
   const [sx1, sz1] = frame.cellAt(u1);
   const meta: StructureOpeningMeta = {
@@ -325,17 +334,33 @@ export const stageFacadeTarget = (
   plan: Pick<ReturnType<typeof createOpeningPlan>, 'reserve' | 'stage'>,
 ): readonly StructureOpeningMeta[] => {
   const frame = buildWallFrame(ctx.room, ctx.wall);
-  const expanded = openings.flatMap((spec) => {
+  // Merge ordered runs by wall position. Only the next offset of each run is pending.
+  type Run = { spec: FacadeOpeningSpec; y0: number; step: number; count: number; order: number };
+  const pending: Run[][] = [];
+  openings.forEach((spec, order) => {
     const y0 = frame.minY + (spec.yOffset ?? (spec.kind === 'window' ? 1 : 0));
-    return resolveUOffsets(ctx, frame, spec).map((u0) => ({
-      spec,
-      u0,
-      y0,
-      meta: checkOpeningBounds(ctx, frame, u0, y0, spec),
-    }));
+    const { start, step, count } = resolveUOffsets(ctx, frame, spec);
+    assertOpeningBounds(ctx, frame, start, start + (count - 1) * step, y0, spec);
+    (pending[start] ??= []).push({ spec, y0, step, count, order });
   });
-  expanded.sort((a, b) => a.u0 - b.u0 || a.y0 - b.y0);
-  for (const { meta } of expanded) plan.reserve(meta);
+  const expanded: {
+    meta: StructureOpeningMeta;
+    spec: FacadeOpeningSpec;
+    u0: number;
+    y0: number;
+  }[] = [];
+  for (let u0 = 0; u0 < pending.length; u0++) {
+    const runs = pending[u0];
+    if (!runs) continue;
+    runs.sort((a, b) => a.y0 - b.y0 || a.order - b.order);
+    for (const run of runs) {
+      const { spec, y0, step } = run;
+      const meta = openingMeta(ctx, frame, u0, y0, spec);
+      plan.reserve(meta);
+      expanded.push({ meta, spec, u0, y0 });
+      if (--run.count > 0) (pending[u0 + step] ??= []).push(run);
+    }
+  }
   return expanded.map(({ meta, spec, u0, y0 }) => {
     const { put, carve, finish } = plan.stage(meta);
     const bayGlazingFootprint = emitSingleOpening({ ...ctx, put, carve }, frame, u0, y0, spec);
@@ -368,22 +393,6 @@ const inferRoomAcousticSpace = (
   if (kind === 'tower' || (wallKey && /stone|brick|cobble|deepslate/u.test(wallKey)))
     return 'stone_hall';
   return 'timber_room';
-};
-
-const assertNoRoomOverlap = (
-  name: string,
-  from: IntVec3,
-  to: IntVec3,
-  existingRooms: ReadonlyMap<string, StructureRoomMeta>,
-  fail: (code: string, message: string) => never,
-): void => {
-  if (existingRooms.has(name)) fail('structure.duplicate-room', `Duplicate room "${name}"`);
-  for (const prev of existingRooms.values()) {
-    if (from[1] >= prev.to[1] || to[1] <= prev.from[1]) continue;
-    const ox = from[0] + 1 <= prev.to[0] - 1 && to[0] - 1 >= prev.from[0] + 1;
-    const oz = from[2] + 1 <= prev.to[2] - 1 && to[2] - 1 >= prev.from[2] + 1;
-    if (ox && oz) fail('structure.room-overlap', `Room "${name}" overlaps room "${prev.name}"`);
-  }
 };
 
 const fillRoomVertical = (
@@ -458,7 +467,6 @@ const fillRoomColumn = (
 export const emitRoomShell = (
   spec: RoomShellSpec,
   ownerPath: string,
-  existingRooms: ReadonlyMap<string, StructureRoomMeta>,
   put: (pos: IntVec3, state: string, assetAlias: string | null) => void,
   putUnprotected: (pos: IntVec3, state: string, assetAlias: string | null) => void,
   resolve: (
@@ -466,9 +474,7 @@ export const emitRoomShell = (
     ownerPath: string,
     pos: IntVec3,
   ) => { readonly state: string; readonly assetAlias: string | null },
-  fail: (code: string, message: string) => never,
 ): StructureRoomMeta => {
-  assertNoRoomOverlap(spec.name, spec.from, spec.to, existingRooms, fail);
   for (let z = spec.from[2]; z <= spec.to[2]; z += 1) {
     for (let x = spec.from[0]; x <= spec.to[0]; x += 1) {
       fillRoomColumn(spec, ownerPath, x, z, put, putUnprotected, resolve);

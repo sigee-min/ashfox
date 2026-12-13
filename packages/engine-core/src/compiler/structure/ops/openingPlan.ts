@@ -17,10 +17,10 @@ const coreConflict = (
   pos: IntVec3,
   fail: Fail,
 ): never => {
-  const at = 'kind' in prev ? prev.from : pos;
+  const prior = 'kind' in prev ? ` with ${prev.room}.${prev.wall} ${prev.kind}` : '';
   return fail(
     'structure.opening-overlap',
-    `Opening conflict on ${meta.room}.${meta.wall} at ${at}`,
+    `Opening conflict on ${meta.room}.${meta.wall} at ${pos}${prior}`,
   );
 };
 

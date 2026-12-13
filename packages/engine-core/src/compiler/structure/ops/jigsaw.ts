@@ -1,3 +1,4 @@
+import { markPaletteReference } from './hygiene';
 import { evaluationBlockAt } from '../meta/blockPhysics';
 import { publishReadonly } from '../../../readonlyBuffer';
 import type {
@@ -358,14 +359,11 @@ export const preparePaletteEntry = (
     assertCatalogBlock(ownerPath, keyOrState);
     return { state: keyOrState, assetAlias: null };
   }
-  const ownerUnit = state.units.get(ownerPath)!;
-  const rootUnit = state.units.get(state.rootPath)!;
-  const targetOwner = keyOrState in ownerUnit.palette ? ownerPath : state.rootPath;
-  const entry = ownerUnit.palette[keyOrState] ?? rootUnit.palette[keyOrState];
+  const targetOwner = markPaletteReference(state, ownerPath, keyOrState);
+  const entry = state.units.get(targetOwner)!.palette[keyOrState];
   if (!entry) {
     return failEval(ownerPath, 'structure.unknown-block', `Unknown palette key "${keyOrState}"`);
   }
-  state.usedPaletteKeys.get(targetOwner)?.add(keyOrState);
   if (entry.kind === 'mix') return (pos) => resolveNamedEntry(state, targetOwner, entry, pos);
   return resolveNamedEntry(state, targetOwner, entry, [0, 0, 0]);
 };
@@ -388,7 +386,6 @@ const resolveNamedEntry = (
     };
   }
   assertCatalogBlock(targetOwner, entry.fallback);
-  state.usedImports.get(targetOwner)?.add(entry.alias);
   return { state: entry.fallback, assetAlias: `${targetOwner}#${entry.alias}` };
 };
 

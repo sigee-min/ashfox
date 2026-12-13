@@ -8,7 +8,6 @@ import {
 } from '../ops/octagon';
 
 interface DeckRoofSpec {
-  readonly style: 'flat_parapet' | 'cantilever' | 'armored_bulkhead';
   readonly axis: 'x' | 'z';
   readonly stair: string;
   readonly trim?: string;
