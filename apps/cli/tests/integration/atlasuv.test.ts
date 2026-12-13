@@ -58,7 +58,27 @@ const forbidAllocations = () => {
   };
 };
 
-const checkInvalid = (compressed: Uint8Array) => {
+const checkInvalidFilters = (
+  compressed: Uint8Array,
+  packed: () => GlbBufferView,
+  directDecode: typeof engine.decodeMeshoptGltfView,
+) => {
+  for (const filter of ['UNKNOWN', '', null, 'OCTAHEDRAL', 'QUATERNION']) {
+    const invalid = packed();
+    const descriptor = invalid.extensions!.EXT_meshopt_compression!;
+    Object.assign(descriptor, { filter });
+    assert.equal(readVec2Accessor(fixture(invalid), compressed, 0), null);
+    assert.equal(directDecode(compressed, descriptor), null);
+  }
+  for (const mode of ['INDICES', 'TRIANGLES'] as const) {
+    assert.equal(
+      directDecode(compressed, { mode, count: 3, byteStride: 4, filter: 'EXPONENTIAL' }),
+      null,
+    );
+  }
+};
+
+const checkInvalid = (compressed: Uint8Array, padded: Uint8Array) => {
   const ext = { ...spec, buffer: 0, byteOffset: 0, byteLength: compressed.length };
   const packed = (patch: Partial<typeof ext> = {}): GlbBufferView => ({
     ...view,
@@ -85,6 +105,14 @@ const checkInvalid = (compressed: Uint8Array) => {
       reject(fixture({ ...view, byteStride }), raw);
       reject(fixture(packed({ byteStride })));
     }
+    const misaligned = { ...accessor, byteOffset: 1 };
+    reject(fixture(view, misaligned), raw);
+    reject(fixture(packed(), misaligned));
+    reject(fixture({ ...view, byteOffset: 1 }), padded);
+    reject(fixture({ ...packed(), byteOffset: 1 }));
+    reject(fixture({ ...view, byteOffset: 3 }, misaligned), padded);
+    reject(fixture({ ...view, byteStride: 9 }, { ...accessor, byteOffset: 0 }), raw);
+    checkInvalidFilters(compressed, packed, directDecode);
     reject(fixture(view), raw.subarray(1));
     reject(fixture({ ...view, byteLength: 0 }), raw.subarray(0, 0));
     reject(fixture({ ...view, byteLength: 23 }), raw);
@@ -144,7 +172,16 @@ const main = async () => {
   assert.deepEqual(readVec2Accessor(fixture({ ...view, byteOffset: 4 }), padded, 0), expected);
   const limit = engine.MAX_DECODED_VIEW_BYTES;
   assert.equal(engine.meshoptDecodedSize({ ...spec, count: limit / 8, byteStride: 8 }), limit);
-  checkInvalid(compressed);
+  for (const byteStride of [4, 8]) {
+    assert.equal(
+      engine.meshoptDecodedSize({ ...spec, byteStride, filter: 'OCTAHEDRAL' }),
+      2 * byteStride,
+    );
+  }
+  assert.equal(engine.meshoptDecodedSize({ ...spec, byteStride: 8, filter: 'QUATERNION' }), 16);
+  assert.equal(engine.meshoptDecodedSize({ ...spec, filter: 'EXPONENTIAL' }), 24);
+  assert.equal(engine.meshoptDecodedSize({ ...spec, filter: 'NONE' }), 24);
+  checkInvalid(compressed, padded);
 };
 main().catch((error) => {
   console.error(error);

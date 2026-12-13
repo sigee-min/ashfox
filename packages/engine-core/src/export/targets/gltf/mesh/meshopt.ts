@@ -1,3 +1,4 @@
+import { meshoptDecodedSize, type MeshoptViewSpec } from './meshoptSpec';
 import { groupFaceTriangles } from './meshoptFaces';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 
@@ -13,6 +14,8 @@ import {
   WORLD_LIGHT_ST_ATTRIBUTE,
   WORLD_SKY_EDGE_ATTRIBUTE,
 } from '../../../../../../../packages/library/sdk/spec/worldManifest';
+
+export { MAX_DECODED_VIEW_BYTES, meshoptDecodedSize, type MeshoptViewSpec } from './meshoptSpec';
 
 interface ReorderCandidate {
   vertexView: number;
@@ -351,14 +354,6 @@ const reorderMeshData = (compiled: CompiledGltf): CompiledGltf => {
   return binary ? { ...compiled, binary } : compiled;
 };
 
-/** Descriptor for encoding or decoding a single `EXT_meshopt_compression` bufferView. */
-export interface MeshoptViewSpec {
-  readonly count: number;
-  readonly byteStride: number;
-  readonly mode: 'ATTRIBUTES' | 'TRIANGLES' | 'INDICES';
-  readonly filter?: 'NONE' | 'OCTAHEDRAL' | 'QUATERNION' | 'EXPONENTIAL';
-}
-
 const meshoptInit: {
   encoderReady: boolean;
   decoderReady: boolean;
@@ -418,19 +413,6 @@ const isMeshoptDecoderReady = (): boolean => {
   } catch {
     return false;
   }
-};
-
-/** Limit each decoded view and expanded UV array to 64 MiB. */
-export const MAX_DECODED_VIEW_BYTES = 64 * 1024 * 1024;
-
-export const meshoptDecodedSize = ({ count, byteStride, mode }: MeshoptViewSpec): number | null => {
-  if (!Number.isSafeInteger(count) || count <= 0 || !Number.isSafeInteger(byteStride)) return null;
-  if (mode === 'ATTRIBUTES') {
-    if (byteStride <= 0 || byteStride > 256 || byteStride % 4 !== 0) return null;
-  } else if ((mode !== 'INDICES' && mode !== 'TRIANGLES') || (byteStride !== 2 && byteStride !== 4))
-    return null;
-  const size = count * byteStride;
-  return size <= MAX_DECODED_VIEW_BYTES ? size : null;
 };
 
 /** Decodes an `EXT_meshopt_compression` glTF bufferView slice into raw unpacked bytes. */

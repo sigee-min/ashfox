@@ -5,7 +5,7 @@ import {
   parseGlbContainer,
 } from '@ashfox/engine-core/exports/atlas';
 import { align4, clamp01 } from '@ashfox/internal-contracts';
-import { decodeViewBytes, toMeshoptSpec, type GlbBufferView } from './glbView';
+import { decodeViewBytes, type GlbBufferView } from './glbView';
 
 export type { GlbBufferView } from './glbView';
 
@@ -270,6 +270,9 @@ const isSupportedVec2Accessor = (acc: NonNullable<GlbJson['accessors']>[number])
   acc.count! * 8 <= MAX_DECODED_VIEW_BYTES &&
   (acc.componentType === 5126 || (acc.componentType === 5123 && Boolean(acc.normalized)));
 
+const isComponentAligned = (offset: number, viewOffset: number, stride: number, bytes: number) =>
+  offset % bytes === 0 && (offset + viewOffset) % bytes === 0 && stride % bytes === 0;
+
 const resolveVec2AccessorLayout = (gltf: GlbJson, accessorIdx: number) => {
   const acc = gltf.accessors?.[accessorIdx];
   if (!acc || !isSupportedVec2Accessor(acc)) return null;
@@ -290,6 +293,12 @@ const resolveVec2AccessorLayout = (gltf: GlbJson, accessorIdx: number) => {
   if (
     !Number.isSafeInteger(span.start) ||
     span.start < 0 ||
+    !isComponentAligned(
+      span.start,
+      bv.byteOffset ?? 0,
+      stride,
+      COMPONENT_BYTES[acc.componentType!]!,
+    ) ||
     !Number.isSafeInteger(span.end) ||
     span.end > bv.byteLength
   ) {
@@ -395,7 +404,7 @@ const appendRewrittenView = (
     bv.byteOffset = append(raw);
     return;
   }
-  const encoded = encodeMeshoptGltfView(raw, toMeshoptSpec(meshopt));
+  const encoded = encodeMeshoptGltfView(raw, meshopt);
   if (!encoded) throw new Error('Cannot recompress rewritten GLB UV bufferView');
   meshopt.byteOffset = append(encoded);
   meshopt.byteLength = encoded.byteLength;

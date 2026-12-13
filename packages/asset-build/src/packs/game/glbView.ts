@@ -11,26 +11,13 @@ export interface GlbBufferView {
   byteStride?: number;
   target?: number;
   extensions?: {
-    EXT_meshopt_compression?: {
+    EXT_meshopt_compression?: MeshoptViewSpec & {
       buffer: number;
       byteOffset: number;
       byteLength: number;
-      byteStride: number;
-      count: number;
-      mode: string;
-      filter?: string;
     };
   };
 }
-
-export const toMeshoptSpec = (
-  meshopt: NonNullable<NonNullable<GlbBufferView['extensions']>['EXT_meshopt_compression']>,
-): MeshoptViewSpec => ({
-  count: meshopt.count,
-  byteStride: meshopt.byteStride,
-  mode: meshopt.mode as MeshoptViewSpec['mode'],
-  ...(meshopt.filter ? { filter: meshopt.filter as MeshoptViewSpec['filter'] } : {}),
-});
 
 const fitsRange = (offset: number, length: number, capacity: number): boolean =>
   Number.isSafeInteger(offset) &&
@@ -56,8 +43,7 @@ export const decodeViewBytes = (bv: GlbBufferView, binChunk: Uint8Array): Uint8A
   ) {
     return null;
   }
-  const spec = toMeshoptSpec(meshopt);
-  if (meshoptDecodedSize(spec) !== bv.byteLength) return null;
+  if (meshoptDecodedSize(meshopt) !== bv.byteLength) return null;
   const compressed = binChunk.subarray(meshopt.byteOffset, meshopt.byteOffset + meshopt.byteLength);
-  return decodeMeshoptGltfView(compressed, spec);
+  return decodeMeshoptGltfView(compressed, meshopt);
 };
