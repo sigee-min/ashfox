@@ -1,4 +1,4 @@
-import { LOOK_PRESET_IDS, type ResolvedLook } from '../../../../library/sdk/spec/look';
+import { LOOK_PRESET_IDS, type ResolvedLook } from '../../../../packages/library/sdk/spec/look';
 import type { DeclaredPreviewSpec } from '@ashfox/engine-core';
 import {
   LOOK_QUALITY_TIERS,

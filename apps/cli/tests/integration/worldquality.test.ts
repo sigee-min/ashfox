@@ -121,7 +121,7 @@ function checkDeclarations(): void {
 // Observe the actual SDK draw state without changing the renderer or the requested tier.
 const probe = `
 import { Material } from 'three';
-import { getActiveWorldPostLook } from '../../../../library/sdk/three/core/worldAtmo';
+import { getActiveWorldPostLook } from '../../../../packages/library/sdk/three/core/worldAtmo';
 import { load as loadWorld, capture } from '@ashfox/render-core/observation/browser';
 export { capture };
 let frame;

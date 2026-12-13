@@ -4,7 +4,10 @@ import {
   LOOK_QUALITY_TIERS,
   type LookQualityTier,
 } from '../../../../../packages/library/sdk/spec/look';
-import { type CameraOverrides, type ResolvedCamera } from '../../../../../packages/library/sdk/spec/camera';
+import {
+  type CameraOverrides,
+  type ResolvedCamera,
+} from '../../../../../packages/library/sdk/spec/camera';
 import type { ProgramToken } from '../program/syntax/lex';
 import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
 import { ashfoxScalarExprValue } from '../program/syntax/blockLowering';
