@@ -2,98 +2,102 @@
   "contract": "sound:stereo-fx-whoosh-waveguide-cascade:pcm16",
   "results": [
     {
-      "name": "sword_slash",
+      "name": "evening_marsh",
       "variant": "alternate",
-      "frames": 25920,
-      "playback": {
-        "kind": "oneshot"
-      },
-      "sha256": "e7512a9ffa43cad9b908bf99ab5129ca59b0418d67c75de4420c69d573f44e38"
-    },
-    {
-      "name": "sword_slash",
-      "variant": "base",
-      "frames": 25920,
-      "playback": {
-        "kind": "oneshot"
-      },
-      "sha256": "45d6886c72d76fa8f9425b6fd81929994c59dd7a1d8a6f25086332a7780f2c9d"
-    },
-    {
-      "name": "claw_hit",
-      "variant": "alternate",
-      "frames": 27840,
-      "playback": {
-        "kind": "oneshot"
-      },
-      "sha256": "6ae5f1077c979cdf532a7d819ce575a72ef4aafd71c7517a53da068b558f68de"
-    },
-    {
-      "name": "claw_hit",
-      "variant": "base",
-      "frames": 27840,
-      "playback": {
-        "kind": "oneshot"
-      },
-      "sha256": "ca197beb421e691e9edcd7fc715f863c77a6538100464a29af1ba2653d6a0f31"
-    },
-    {
-      "name": "footsteps",
-      "variant": "alternate",
-      "frames": 103200,
-      "playback": {
-        "kind": "oneshot"
-      },
-      "sha256": "8de4d0bef730ddd681c9742374d0ab6ffcde4d8d339572c1acf23b122e5a8d06"
-    },
-    {
-      "name": "footsteps",
-      "variant": "base",
-      "frames": 103200,
-      "playback": {
-        "kind": "oneshot"
-      },
-      "sha256": "1c93d5f958106c4e100a71f75582e2a82d9b45d01f7b2e865e17fec32bffe13a"
-    },
-    {
-      "name": "fire_loop",
-      "variant": "alternate",
-      "frames": 111360,
+      "frames": 174720,
       "playback": {
         "kind": "loop",
         "startFrame": 0,
-        "endFrame": 111360
+        "endFrame": 174720
       },
-      "sha256": "012ba3da31295fac0b69d8cfc481dc31fd53fd0397279135d14f42a92aa3e7d3"
+      "sha256": "33cc6a3b855d61094528402de1fb3c0e3778279c4ec9159e4c5263d3ca479468"
     },
     {
-      "name": "fire_loop",
+      "name": "evening_marsh",
       "variant": "base",
-      "frames": 111360,
+      "frames": 174720,
       "playback": {
         "kind": "loop",
         "startFrame": 0,
-        "endFrame": 111360
+        "endFrame": 174720
       },
-      "sha256": "450d59e7bc30024c3befc4906881bf6376e5ffe32aec4a3972bad2c8d12c4162"
+      "sha256": "7df27306068689513ade22164e57e09b36ac3938d32c63ea00145b48e20a3ac6"
     },
     {
-      "name": "griffin_call",
+      "name": "ferry_bell",
       "variant": "alternate",
-      "frames": 67200,
+      "frames": 134400,
       "playback": {
         "kind": "oneshot"
       },
-      "sha256": "5a68f24051d906545f56fad9dfa5c43a0aa6e34a5caae70adf23027f2bb2d955"
+      "sha256": "2ec1e079e4fce2f2c8921d685d5712c8f39d6c6a841f42e0a9272f4d9dcf89ac"
     },
     {
-      "name": "griffin_call",
+      "name": "ferry_bell",
       "variant": "base",
-      "frames": 67200,
+      "frames": 134400,
       "playback": {
         "kind": "oneshot"
       },
-      "sha256": "351a41f54c2eaba521837ad95982039424d1a497a6e31ef4fb0eef66adc467e7"
+      "sha256": "b5e2a82051791404293ce0c446cde08c28e1e2b01f740a06211fc171e612fcd3"
+    },
+    {
+      "name": "glass_chime",
+      "variant": "alternate",
+      "frames": 91200,
+      "playback": {
+        "kind": "oneshot"
+      },
+      "sha256": "40837fd2e875539151f0aa9e8b79c2e682247b18302faddc7e5ccde3665c5522"
+    },
+    {
+      "name": "glass_chime",
+      "variant": "base",
+      "frames": 91200,
+      "playback": {
+        "kind": "oneshot"
+      },
+      "sha256": "467236e4c9186cb5bf078c32969e45122c6d8533f5f8b4d6a6084fc04d0e2bfd"
+    },
+    {
+      "name": "leaf_steps",
+      "variant": "alternate",
+      "frames": 57600,
+      "playback": {
+        "kind": "oneshot"
+      },
+      "sha256": "d901535b4ed08ec38d81481378b5c6588057a7b9ab1a43bad6220af23a6300c8"
+    },
+    {
+      "name": "leaf_steps",
+      "variant": "base",
+      "frames": 57600,
+      "playback": {
+        "kind": "oneshot"
+      },
+      "sha256": "93e78a6b589e6abb7eb585a4860d6d52700ded802e158dd86c9e11bd484eb9b9"
+    },
+    {
+      "name": "wind_tunnel",
+      "variant": "alternate",
+      "frames": 174720,
+      "playback": {
+        "kind": "loop",
+        "startFrame": 0,
+        "endFrame": 174720
+      },
+      "sha256": "e94d54801688e4b157adee45a8167ead93708eb5db62a458d99b443dd8c24729"
+    },
+    {
+      "name": "wind_tunnel",
+      "variant": "base",
+      "frames": 174720,
+      "playback": {
+        "kind": "loop",
+        "startFrame": 0,
+        "endFrame": 174720
+      },
+      "sha256": "32e3a2cfb1d333f04a38061cda95dd5ed6fe7afc7c2fc5f41530f399a88f902f"
     }
   ]
 }

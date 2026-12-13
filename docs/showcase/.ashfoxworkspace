@@ -1,0 +1,823 @@
+{
+  "format": "ashfox-workspace",
+  "version": 2,
+  "name": "ashfox_showcase",
+  "packages": [
+    {
+      "name": "models",
+      "root": "assets/models",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [
+          {
+            "name": "climbing_gecko",
+            "path": "climbing_gecko.ashfox"
+          },
+          {
+            "name": "clockwork_tram",
+            "path": "clockwork_tram.ashfox"
+          },
+          {
+            "name": "gliding_ray",
+            "path": "gliding_ray.ashfox"
+          },
+          {
+            "name": "orchard_automaton",
+            "path": "orchard_automaton.ashfox"
+          },
+          {
+            "name": "tideline_heron",
+            "path": "tideline_heron.ashfox"
+          }
+        ],
+        "modules": [
+          {
+            "subpath": "./climbing_gecko_finish",
+            "path": "finishes/climbing_gecko.ashfox"
+          },
+          {
+            "subpath": "./clockwork_tram_finish",
+            "path": "finishes/clockwork_tram.ashfox"
+          },
+          {
+            "subpath": "./gliding_ray_finish",
+            "path": "finishes/gliding_ray.ashfox"
+          },
+          {
+            "subpath": "./orchard_automaton_finish",
+            "path": "finishes/orchard_automaton.ashfox"
+          },
+          {
+            "subpath": "./tide_light",
+            "path": "props/tide_light.ashfox"
+          }
+        ],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "sprites",
+      "root": "assets/sprites",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [
+          {
+            "name": "column_basalt",
+            "path": "column_basalt.ashfox"
+          },
+          {
+            "name": "enamel_meter",
+            "path": "enamel_meter.ashfox"
+          },
+          {
+            "name": "glazed_courtyard",
+            "path": "glazed_courtyard.ashfox"
+          },
+          {
+            "name": "moss_brick",
+            "path": "moss_brick.ashfox"
+          },
+          {
+            "name": "reed_mat",
+            "path": "reed_mat.ashfox"
+          },
+          {
+            "name": "seed_pouch",
+            "path": "seed_pouch.ashfox"
+          },
+          {
+            "name": "shell_badge",
+            "path": "shell_badge.ashfox"
+          },
+          {
+            "name": "stitched_panel",
+            "path": "stitched_panel.ashfox"
+          },
+          {
+            "name": "tidal_mud",
+            "path": "tidal_mud.ashfox"
+          },
+          {
+            "name": "wayfinder_dial",
+            "path": "wayfinder_dial.ashfox"
+          }
+        ],
+        "modules": [],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "vfx",
+      "root": "assets/vfx",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [
+          {
+            "name": "aurora_pulse",
+            "path": "aurora_pulse.ashfox"
+          },
+          {
+            "name": "firefly_spiral",
+            "path": "firefly_spiral.ashfox"
+          },
+          {
+            "name": "prismatic_ripple",
+            "path": "prismatic_ripple.ashfox"
+          },
+          {
+            "name": "sand_eddy",
+            "path": "sand_eddy.ashfox"
+          },
+          {
+            "name": "spore_bloom",
+            "path": "spore_bloom.ashfox"
+          }
+        ],
+        "modules": [],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "sounds",
+      "root": "assets/sounds",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [
+          {
+            "name": "evening_marsh",
+            "path": "evening_marsh.ashfox"
+          },
+          {
+            "name": "ferry_bell",
+            "path": "ferry_bell.ashfox"
+          },
+          {
+            "name": "glass_chime",
+            "path": "glass_chime.ashfox"
+          },
+          {
+            "name": "leaf_steps",
+            "path": "leaf_steps.ashfox"
+          },
+          {
+            "name": "wind_tunnel",
+            "path": "wind_tunnel.ashfox"
+          }
+        ],
+        "modules": [],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "structures",
+      "root": "assets/structures",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [
+          {
+            "name": "carousel_pavilion",
+            "path": "carousel_pavilion.ashfox"
+          },
+          {
+            "name": "cliff_archive",
+            "path": "cliff_archive.ashfox"
+          },
+          {
+            "name": "hillside_greenhouse",
+            "path": "hillside_greenhouse.ashfox"
+          },
+          {
+            "name": "kiln_hall",
+            "path": "kiln_hall.ashfox"
+          },
+          {
+            "name": "tidal_observatory",
+            "path": "tidal_observatory.ashfox"
+          }
+        ],
+        "modules": [
+          {
+            "subpath": "./pomona",
+            "path": "trees/pomona.ashfox"
+          },
+          {
+            "subpath": "./evaporite",
+            "path": "nature/evaporite.ashfox"
+          },
+          {
+            "subpath": "./lock",
+            "path": "civil/lock.ashfox"
+          }
+        ],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "worlds",
+      "root": "assets/worlds",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [
+          {
+            "name": "dawn_salt_flats",
+            "path": "dawn_salt_flats.ashfox"
+          },
+          {
+            "name": "floating_orchard",
+            "path": "floating_orchard.ashfox"
+          },
+          {
+            "name": "geothermal_terraces",
+            "path": "geothermal_terraces.ashfox"
+          },
+          {
+            "name": "lantern_harbor",
+            "path": "lantern_harbor.ashfox"
+          },
+          {
+            "name": "monsoon_canal",
+            "path": "monsoon_canal.ashfox"
+          }
+        ],
+        "modules": [],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "quay",
+      "root": "assets/module/quay",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [],
+        "modules": [
+          {
+            "subpath": "./quay",
+            "path": "quay.ashfox"
+          }
+        ],
+        "dependencies": []
+      }
+    }
+  ],
+  "include": [
+    "assets/**/*.ashfox"
+  ],
+  "ignore": [
+    "assets/drafts/**"
+  ],
+  "build": {
+    "directory": "dist/build"
+  },
+  "exports": [
+    {
+      "name": "climbing_gecko",
+      "entry": {
+        "packageName": "models",
+        "entryName": "climbing_gecko"
+      },
+      "format": "glb",
+      "directory": "dist/models/climbing_gecko"
+    },
+    {
+      "name": "clockwork_tram",
+      "entry": {
+        "packageName": "models",
+        "entryName": "clockwork_tram"
+      },
+      "format": "glb",
+      "directory": "dist/models/clockwork_tram"
+    },
+    {
+      "name": "gliding_ray",
+      "entry": {
+        "packageName": "models",
+        "entryName": "gliding_ray"
+      },
+      "format": "glb",
+      "directory": "dist/models/gliding_ray"
+    },
+    {
+      "name": "orchard_automaton",
+      "entry": {
+        "packageName": "models",
+        "entryName": "orchard_automaton"
+      },
+      "format": "glb",
+      "directory": "dist/models/orchard_automaton"
+    },
+    {
+      "name": "tideline_heron",
+      "entry": {
+        "packageName": "models",
+        "entryName": "tideline_heron"
+      },
+      "format": "glb",
+      "directory": "dist/models/tideline_heron"
+    },
+    {
+      "name": "column_basalt",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "column_basalt"
+      },
+      "format": "png",
+      "directory": "dist/sprites/column_basalt"
+    },
+    {
+      "name": "enamel_meter",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "enamel_meter"
+      },
+      "format": "png",
+      "directory": "dist/sprites/enamel_meter"
+    },
+    {
+      "name": "glazed_courtyard",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "glazed_courtyard"
+      },
+      "format": "png",
+      "directory": "dist/sprites/glazed_courtyard"
+    },
+    {
+      "name": "moss_brick",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "moss_brick"
+      },
+      "format": "png",
+      "directory": "dist/sprites/moss_brick"
+    },
+    {
+      "name": "reed_mat",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "reed_mat"
+      },
+      "format": "png",
+      "directory": "dist/sprites/reed_mat"
+    },
+    {
+      "name": "seed_pouch",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "seed_pouch"
+      },
+      "format": "png",
+      "directory": "dist/sprites/seed_pouch"
+    },
+    {
+      "name": "shell_badge",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "shell_badge"
+      },
+      "format": "png",
+      "directory": "dist/sprites/shell_badge"
+    },
+    {
+      "name": "stitched_panel",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "stitched_panel"
+      },
+      "format": "png",
+      "directory": "dist/sprites/stitched_panel"
+    },
+    {
+      "name": "tidal_mud",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "tidal_mud"
+      },
+      "format": "png",
+      "directory": "dist/sprites/tidal_mud"
+    },
+    {
+      "name": "wayfinder_dial",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "wayfinder_dial"
+      },
+      "format": "png",
+      "directory": "dist/sprites/wayfinder_dial"
+    },
+    {
+      "name": "aurora_pulse",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "aurora_pulse"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/aurora_pulse"
+    },
+    {
+      "name": "firefly_spiral",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "firefly_spiral"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/firefly_spiral"
+    },
+    {
+      "name": "prismatic_ripple",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "prismatic_ripple"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/prismatic_ripple"
+    },
+    {
+      "name": "sand_eddy",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "sand_eddy"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/sand_eddy"
+    },
+    {
+      "name": "spore_bloom",
+      "entry": {
+        "packageName": "vfx",
+        "entryName": "spore_bloom"
+      },
+      "format": "glb",
+      "directory": "dist/vfx/spore_bloom"
+    },
+    {
+      "name": "evening_marsh",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "evening_marsh"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/evening_marsh"
+    },
+    {
+      "name": "ferry_bell",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "ferry_bell"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/ferry_bell"
+    },
+    {
+      "name": "glass_chime",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "glass_chime"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/glass_chime"
+    },
+    {
+      "name": "leaf_steps",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "leaf_steps"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/leaf_steps"
+    },
+    {
+      "name": "wind_tunnel",
+      "entry": {
+        "packageName": "sounds",
+        "entryName": "wind_tunnel"
+      },
+      "format": "wav",
+      "directory": "dist/sounds/wind_tunnel"
+    },
+    {
+      "name": "carousel_pavilion",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "carousel_pavilion"
+      },
+      "format": "glb",
+      "directory": "dist/structures/carousel_pavilion"
+    },
+    {
+      "name": "cliff_archive",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "cliff_archive"
+      },
+      "format": "glb",
+      "directory": "dist/structures/cliff_archive"
+    },
+    {
+      "name": "hillside_greenhouse",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "hillside_greenhouse"
+      },
+      "format": "glb",
+      "directory": "dist/structures/hillside_greenhouse"
+    },
+    {
+      "name": "kiln_hall",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "kiln_hall"
+      },
+      "format": "glb",
+      "directory": "dist/structures/kiln_hall"
+    },
+    {
+      "name": "tidal_observatory",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "tidal_observatory"
+      },
+      "format": "glb",
+      "directory": "dist/structures/tidal_observatory"
+    },
+    {
+      "name": "dawn_salt_flats",
+      "entry": {
+        "packageName": "worlds",
+        "entryName": "dawn_salt_flats"
+      },
+      "format": "glb",
+      "directory": "dist/worlds/dawn_salt_flats"
+    },
+    {
+      "name": "floating_orchard",
+      "entry": {
+        "packageName": "worlds",
+        "entryName": "floating_orchard"
+      },
+      "format": "glb",
+      "directory": "dist/worlds/floating_orchard"
+    },
+    {
+      "name": "geothermal_terraces",
+      "entry": {
+        "packageName": "worlds",
+        "entryName": "geothermal_terraces"
+      },
+      "format": "glb",
+      "directory": "dist/worlds/geothermal_terraces"
+    },
+    {
+      "name": "lantern_harbor",
+      "entry": {
+        "packageName": "worlds",
+        "entryName": "lantern_harbor"
+      },
+      "format": "glb",
+      "directory": "dist/worlds/lantern_harbor"
+    },
+    {
+      "name": "monsoon_canal",
+      "entry": {
+        "packageName": "worlds",
+        "entryName": "monsoon_canal"
+      },
+      "format": "glb",
+      "directory": "dist/worlds/monsoon_canal"
+    }
+  ],
+  "packs": [
+    {
+      "name": "coastal_gallery",
+      "format": "game_assets",
+      "directory": "dist/coastal_gallery",
+      "archive": true,
+      "audio": "wav",
+      "unitsPerMeter": 1,
+      "pixelsPerUnit": 16,
+      "spriteFilter": "nearest",
+      "assets": [
+        {
+          "id": "models.climbing_gecko",
+          "source": "climbing_gecko",
+          "path": "models/climbing_gecko"
+        },
+        {
+          "id": "models.clockwork_tram",
+          "source": "clockwork_tram",
+          "path": "models/clockwork_tram"
+        },
+        {
+          "id": "models.gliding_ray",
+          "source": "gliding_ray",
+          "path": "models/gliding_ray"
+        },
+        {
+          "id": "models.orchard_automaton",
+          "source": "orchard_automaton",
+          "path": "models/orchard_automaton"
+        },
+        {
+          "id": "models.tideline_heron",
+          "source": "tideline_heron",
+          "path": "models/tideline_heron"
+        },
+        {
+          "id": "sprites.column_basalt",
+          "source": "column_basalt",
+          "path": "sprites/column_basalt"
+        },
+        {
+          "id": "sprites.enamel_meter",
+          "source": "enamel_meter",
+          "path": "sprites/enamel_meter"
+        },
+        {
+          "id": "sprites.glazed_courtyard",
+          "source": "glazed_courtyard",
+          "path": "sprites/glazed_courtyard"
+        },
+        {
+          "id": "sprites.moss_brick",
+          "source": "moss_brick",
+          "path": "sprites/moss_brick"
+        },
+        {
+          "id": "sprites.reed_mat",
+          "source": "reed_mat",
+          "path": "sprites/reed_mat"
+        },
+        {
+          "id": "sprites.seed_pouch",
+          "source": "seed_pouch",
+          "path": "sprites/seed_pouch"
+        },
+        {
+          "id": "sprites.shell_badge",
+          "source": "shell_badge",
+          "path": "sprites/shell_badge"
+        },
+        {
+          "id": "sprites.stitched_panel",
+          "source": "stitched_panel",
+          "path": "sprites/stitched_panel"
+        },
+        {
+          "id": "sprites.tidal_mud",
+          "source": "tidal_mud",
+          "path": "sprites/tidal_mud"
+        },
+        {
+          "id": "sprites.wayfinder_dial",
+          "source": "wayfinder_dial",
+          "path": "sprites/wayfinder_dial"
+        },
+        {
+          "id": "vfx.aurora_pulse",
+          "source": "aurora_pulse",
+          "path": "vfx/aurora_pulse"
+        },
+        {
+          "id": "vfx.firefly_spiral",
+          "source": "firefly_spiral",
+          "path": "vfx/firefly_spiral"
+        },
+        {
+          "id": "vfx.prismatic_ripple",
+          "source": "prismatic_ripple",
+          "path": "vfx/prismatic_ripple"
+        },
+        {
+          "id": "vfx.sand_eddy",
+          "source": "sand_eddy",
+          "path": "vfx/sand_eddy"
+        },
+        {
+          "id": "vfx.spore_bloom",
+          "source": "spore_bloom",
+          "path": "vfx/spore_bloom"
+        },
+        {
+          "id": "sounds.evening_marsh",
+          "source": "evening_marsh",
+          "path": "sounds/evening_marsh"
+        },
+        {
+          "id": "sounds.ferry_bell",
+          "source": "ferry_bell",
+          "path": "sounds/ferry_bell"
+        },
+        {
+          "id": "sounds.glass_chime",
+          "source": "glass_chime",
+          "path": "sounds/glass_chime"
+        },
+        {
+          "id": "sounds.leaf_steps",
+          "source": "leaf_steps",
+          "path": "sounds/leaf_steps"
+        },
+        {
+          "id": "sounds.wind_tunnel",
+          "source": "wind_tunnel",
+          "path": "sounds/wind_tunnel"
+        },
+        {
+          "id": "structures.carousel_pavilion",
+          "source": "carousel_pavilion",
+          "path": "structures/carousel_pavilion"
+        },
+        {
+          "id": "structures.cliff_archive",
+          "source": "cliff_archive",
+          "path": "structures/cliff_archive"
+        },
+        {
+          "id": "structures.hillside_greenhouse",
+          "source": "hillside_greenhouse",
+          "path": "structures/hillside_greenhouse"
+        },
+        {
+          "id": "structures.kiln_hall",
+          "source": "kiln_hall",
+          "path": "structures/kiln_hall"
+        },
+        {
+          "id": "structures.tidal_observatory",
+          "source": "tidal_observatory",
+          "path": "structures/tidal_observatory"
+        }
+      ]
+    },
+    {
+      "name": "coastal_audio",
+      "format": "game_assets",
+      "directory": "dist/coastal_audio",
+      "archive": true,
+      "audio": "ogg",
+      "unitsPerMeter": 1,
+      "pixelsPerUnit": 16,
+      "spriteFilter": "nearest",
+      "assets": [
+        {
+          "id": "sounds.evening_marsh",
+          "source": "evening_marsh",
+          "path": "sounds/evening_marsh"
+        },
+        {
+          "id": "sounds.ferry_bell",
+          "source": "ferry_bell",
+          "path": "sounds/ferry_bell"
+        },
+        {
+          "id": "sounds.glass_chime",
+          "source": "glass_chime",
+          "path": "sounds/glass_chime"
+        },
+        {
+          "id": "sounds.leaf_steps",
+          "source": "leaf_steps",
+          "path": "sounds/leaf_steps"
+        },
+        {
+          "id": "sounds.wind_tunnel",
+          "source": "wind_tunnel",
+          "path": "sounds/wind_tunnel"
+        }
+      ]
+    },
+    {
+      "name": "voxel_game",
+      "format": "game_assets",
+      "directory": "dist/voxel_game",
+      "archive": true,
+      "audio": "wav",
+      "unitsPerMeter": 1,
+      "pixelsPerUnit": 16,
+      "spriteFilter": "nearest",
+      "assets": [
+        {
+          "id": "models.tideline_heron",
+          "source": "tideline_heron",
+          "path": "models/tideline_heron"
+        },
+        {
+          "id": "sprites.wayfinder_dial",
+          "source": "wayfinder_dial",
+          "path": "sprites/wayfinder_dial"
+        },
+        {
+          "id": "sounds.glass_chime",
+          "source": "glass_chime",
+          "path": "sounds/glass_chime"
+        }
+      ]
+    }
+  ]
+}

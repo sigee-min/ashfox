@@ -1,19 +1,22 @@
-import { worldLifeModels } from '../../../../library/sdk/spec/lifeModels';
+import { worldLifeModels } from '../../../../packages/library/sdk/spec/lifeModels';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
 import {
   createWorldLifeController,
   type AshfoxWorldLifeMeta,
-} from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import type { GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
 import type { InstancedWorldProp } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { validateSinglePreview } from '../../src/project/directory/previewDecl';
 import { syntheticNpcKit } from '../support/npckit';
-import { loadShowcasePropModelsCached } from '../support/propbundle';
-import { compileShowcaseWorld } from '../support/showworld';
+import type { CompiledModel } from '../../src/model/compiled';
+import { testModelWorkspace } from '../support/propbundle';
+import { compileDirectoryWorkspace } from '../support/camera';
+import { loadStdLibsCached } from '../support/stdlibs';
+import { transitGrid } from '../support/district';
 
 const MODERN_LIFE: AshfoxWorldLifeMeta = {
   ambientEmitters: [],
@@ -128,7 +131,7 @@ const testWorldPreviewStageValidation = (): void => {
       },
     },
     new Set(),
-    'metro_crossing.ashfox',
+    'transit.ashfox',
   );
   assert.equal(spec.stage, 'night');
   assert.deepEqual(spec.position, [-1.5, 26.8, 42]);
@@ -140,7 +143,7 @@ const testWorldPreviewStageValidation = (): void => {
         'world',
         { name: 'bad_stage', properties: { stage: 'silhouette' } },
         new Set(),
-        'metro_crossing.ashfox',
+        'transit.ashfox',
       ),
     /Invalid stage/,
   );
@@ -150,7 +153,7 @@ const testWorldPreviewStageValidation = (): void => {
         'world',
         { name: 'half_cam', properties: { position: [0, 10, 0] } },
         new Set(),
-        'metro_crossing.ashfox',
+        'transit.ashfox',
       ),
     /position and target must be specified together/,
   );
@@ -166,12 +169,12 @@ const testWorldPreviewStageValidation = (): void => {
   );
 };
 
-const testMetroCrossingCompilation = (): void => {
-  const product = compileShowcaseWorld('metro_crossing');
-  const crossing = product.settlements.find((s) => s.name === 'central_crossing');
+const testTransitGridCompilation = (): void => {
+  const product = transitGrid();
+  const crossing = product.settlements.find((s) => s.name === 'station');
   assert.equal(crossing?.regime, 'modern_urban');
   const life = product.worldState?.life;
-  assert.ok(life && life.residents.length > 0, 'metro_crossing has commuters');
+  assert.ok(life && life.residents.length > 0, 'transit has commuters');
   assert.ok(
     life.residents.every((r) => r.trade === 'commuter'),
     'all modern_urban residents have commuter trade',
@@ -181,10 +184,10 @@ const testMetroCrossingCompilation = (): void => {
     ['npc_commuter_casual', 'npc_commuter_coat', 'npc_commuter_suit'],
     'commuters render as the imported commuter archetypes',
   );
-  assert.ok((life.vehicles?.length ?? 0) > 0, 'metro_crossing compiles arterial lane vehicles');
+  assert.ok((life.vehicles?.length ?? 0) > 0, 'transit compiles arterial lane vehicles');
   assert.ok(
     crossing?.village?.props.some((p) => p.kind === 'parked_vehicle'),
-    'metro_crossing places curbside parked vehicles',
+    'transit places curbside parked vehicles',
   );
 };
 
@@ -309,6 +312,34 @@ const toColorRgbKeys = (rgbList: readonly (readonly [number, number, number])[])
   return keys;
 };
 
+// Change only the painted panels, leaving the post faces available for instancing.
+const sedanPaints = () => {
+  const models = new Map<string, CompiledModel>();
+  for (const [name, coat] of [
+    ['parked_sedan', '#275aca'],
+    ['parked_sedan_ochre', '#ff892a'],
+  ] as const) {
+    const { cfg, files } = testModelWorkspace(['parked_sedan'], true);
+    const painted = files.map((f) => ({
+      path: f.path.replace('parked_sedan', name),
+      source: f.source
+        .replace('model parked_sedan', 'model ' + name)
+        .replace('palette { rim =', 'palette { enamel = ramp(' + coat + ', metal); rim =')
+        .replace('chart body box { fill = coat;', 'chart body box { fill = enamel;'),
+    }));
+    const result = compileDirectoryWorkspace(
+      cfg.replaceAll('parked_sedan', name),
+      painted,
+      loadStdLibsCached(),
+    );
+    assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+    const product = result.products[0]!;
+    assert.equal(product.kind, 'model');
+    models.set(name, product.model);
+  }
+  return models;
+};
+const paints = sedanPaints();
 const exportSedans = (sedans: readonly InstancedWorldProp[], useInstancing = true) => {
   const writer = new GltfBinaryWriter();
   const meshes: GltfMesh[] = [];
@@ -321,7 +352,7 @@ const exportSedans = (sedans: readonly InstancedWorldProp[], useInstancing = tru
     nodes,
     [0, 1, 2],
     { solid: 0, emissive: -1 },
-    loadShowcasePropModelsCached(),
+    paints,
     useInstancing,
   );
   return { writer, meshes, nodes };
@@ -374,6 +405,6 @@ const testParkedSedanModelExport = (): void => {
 testVehicleAnimationAndHeadlights();
 testOpenTrackEndpointReset();
 testWorldPreviewStageValidation();
-testMetroCrossingCompilation();
+testTransitGridCompilation();
 testParkedSedanModelExport();
 console.log('modern living city commuters, vehicles, and world preview stage tests passed');

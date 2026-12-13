@@ -1,0 +1,38 @@
+ashfox 1
+world geothermal_terraces {
+  import "../structures/nature/evaporite.ashfox" as natural_boulder;
+
+  terrain {
+    seed = 664; size = 128u; chunk_size = 64u; streaming = true;
+    sea_level = 0; ocean_floor = -9; edge = landlocked;
+    erosion { hydraulic = 0.34; thermal = 0.24; }
+    hydrology { rivers = 0; lakes = true; }
+  }
+  look {
+    preset = sunlit_voxel; sun_elevation = 29deg; sun_azimuth = 301deg;
+    clouds { altitude = 108; coverage = 0.39; }
+    valley_mist { altitude = 19; density = 0.58; }
+  }
+  preview vista { camera = perspective; position = (12, 52, 23); target = (-3, 28, 0); camera { fov = 62; } stage = noon; weather = ashfall; width = 720; height = 432; }
+  preview crossing { camera = perspective; position = (0, 38, 17); target = (0, 31, -10); camera { fov = 68; } stage = noon; weather = ashfall; width = 720; height = 432; }
+
+  region rim {
+    landform = caldera; at = (0, 0); radius = 58; elevation = 54;
+    climate = volcanic; blend = 12; ruggedness = 0.48;
+  }
+
+  region springs {
+    landform = basin; at = (-9, 10); radius = 28; elevation = 19;
+    climate = temperate; blend = 12; ruggedness = 0.24;
+  }
+
+  road switchback {
+    from = (-22, 29); through = [(4, 30), (19, 23)]; to = (22, -14);
+    width = 4; max_slope = 0.24; surface = stone;
+  }
+
+  scatter travertine {
+    asset = granite_boulder; biome = any; density = 0.19; min_spacing = 8;
+    avoid = [settlements, roads, water, cliffs];
+  }
+}

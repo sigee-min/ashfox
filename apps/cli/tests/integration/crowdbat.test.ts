@@ -1,3 +1,4 @@
+import { BEDROCK_ACTOR_SOURCE } from './support/actor';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -30,26 +31,11 @@ const makeWorkspaceConfig = (): string =>
             format: 'ashfox-package',
             version: 1,
             entries: [
-              { name: 'goblin_archer', path: 'goblin_archer.ashfox' },
-              { name: 'gelatin_slime', path: 'gelatin_slime.ashfox' },
-              { name: 'wall_lantern', path: 'wall_lantern.ashfox' },
+              { name: 'tideline_heron', path: 'tideline_heron.ashfox' },
+              { name: 'climbing_gecko', path: 'climbing_gecko.ashfox' },
+              { name: 'bedrock_actor', path: 'bedrock_actor.ashfox' },
             ],
-            modules: [],
-            dependencies: [{ name: 'shared_modules' }],
-          },
-        },
-        {
-          name: 'shared_modules',
-          root: 'assets/module/goblin',
-          manifest: {
-            format: 'ashfox-package',
-            version: 1,
-            entries: [],
-            modules: [
-              { subpath: './goblin_kit', path: 'goblin_kit.ashfox' },
-              { subpath: './goblin_archer_kit', path: 'goblin_archer_kit.ashfox' },
-              { subpath: './goblin_archer_skins', path: 'goblin_archer_skins.ashfox' },
-            ],
+            modules: [{ subpath: './finish', path: 'finishes/climbing_gecko.ashfox' }],
             dependencies: [],
           },
         },
@@ -60,22 +46,22 @@ const makeWorkspaceConfig = (): string =>
       sdk: ['three', 'unity', 'godot'],
       exports: [
         {
-          name: 'goblin_archer',
-          entry: { packageName: 'models', entryName: 'goblin_archer' },
+          name: 'tideline_heron',
+          entry: { packageName: 'models', entryName: 'tideline_heron' },
           format: 'glb',
-          directory: 'dist/archer',
+          directory: 'dist/heron',
         },
         {
-          name: 'slime_opt',
-          entry: { packageName: 'models', entryName: 'gelatin_slime' },
+          name: 'gecko_opt',
+          entry: { packageName: 'models', entryName: 'climbing_gecko' },
           format: 'glb',
-          directory: 'dist/slime_opt',
+          directory: 'dist/gecko_opt',
         },
         {
-          name: 'wall_lantern',
-          entry: { packageName: 'models', entryName: 'wall_lantern' },
+          name: 'bedrock_actor',
+          entry: { packageName: 'models', entryName: 'bedrock_actor' },
           format: 'glb',
-          directory: 'dist/lantern',
+          directory: 'dist/statue',
         },
       ],
       packs: [
@@ -89,8 +75,8 @@ const makeWorkspaceConfig = (): string =>
           pixelsPerUnit: 16,
           spriteFilter: 'nearest',
           assets: [
-            { id: 'creature.goblin_archer', source: 'goblin_archer', path: 'models/archer' },
-            { id: 'prop.lantern', source: 'wall_lantern', path: 'models/lantern' },
+            { id: 'creature.tideline_heron', source: 'tideline_heron', path: 'models/heron' },
+            { id: 'prop.statue', source: 'bedrock_actor', path: 'models/statue' },
           ],
         },
       ],
@@ -104,31 +90,18 @@ const main = (): void => {
   try {
     const wsDir = path.join(temp, 'ws');
     fs.mkdirSync(path.join(wsDir, 'assets/models'), { recursive: true });
-    fs.mkdirSync(path.join(wsDir, 'assets/module/goblin'), { recursive: true });
-    fs.copyFileSync(
-      path.join(REPO_ROOT, 'showcase/assets/models/goblin_archer.ashfox'),
-      path.join(wsDir, 'assets/models/goblin_archer.ashfox'),
-    );
-    fs.writeFileSync(
-      path.join(wsDir, 'assets/models/gelatin_slime.ashfox'),
-      fs
-        .readFileSync(path.join(REPO_ROOT, 'showcase/assets/models/gelatin_slime.ashfox'), 'utf8')
-        .replace('profile = creature;', 'profile = creature; crowd = true; crowd_fps = 30;'),
-    );
-    fs.copyFileSync(
-      path.join(REPO_ROOT, 'showcase/assets/models/wall_lantern.ashfox'),
-      path.join(wsDir, 'assets/models/wall_lantern.ashfox'),
-    );
-    for (const mod of [
-      'goblin_kit.ashfox',
-      'goblin_archer_kit.ashfox',
-      'goblin_archer_skins.ashfox',
-    ]) {
-      fs.copyFileSync(
-        path.join(REPO_ROOT, 'showcase/assets/module/goblin', mod),
-        path.join(wsDir, 'assets/module/goblin', mod),
-      );
+    const models = path.join(REPO_ROOT, 'docs/showcase/assets/models');
+    fs.mkdirSync(path.join(wsDir, 'assets/models/finishes'));
+    for (const file of ['climbing_gecko.ashfox', 'finishes/climbing_gecko.ashfox']) {
+      fs.copyFileSync(path.join(models, file), path.join(wsDir, 'assets/models', file));
     }
+    fs.writeFileSync(
+      path.join(wsDir, 'assets/models/tideline_heron.ashfox'),
+      fs
+        .readFileSync(path.join(models, 'tideline_heron.ashfox'), 'utf8')
+        .replace('crowd = true;', 'crowd = true; crowd_fps = 30;'),
+    );
+    fs.writeFileSync(path.join(wsDir, 'assets/models/bedrock_actor.ashfox'), BEDROCK_ACTOR_SOURCE);
     const wsPath = path.join(wsDir, '.ashfoxworkspace');
     fs.writeFileSync(wsPath, makeWorkspaceConfig());
 
@@ -143,28 +116,28 @@ const main = (): void => {
     };
     assert.equal(parsedA.ok, true);
 
-    const archerDir = parsedA.result.exports.find((e) => e.id === 'goblin_archer')!.directory;
-    const slimeOptDir = parsedA.result.exports.find((e) => e.id === 'slime_opt')!.directory;
-    const lanternDir = parsedA.result.exports.find((e) => e.id === 'wall_lantern')!.directory;
+    const heronDir = parsedA.result.exports.find((e) => e.id === 'tideline_heron')!.directory;
+    const geckoOptDir = parsedA.result.exports.find((e) => e.id === 'gecko_opt')!.directory;
+    const statueDir = parsedA.result.exports.find((e) => e.id === 'bedrock_actor')!.directory;
     const gameDir = parsedA.result.exports.find((e) => e.id === 'voxel_game')!.directory;
 
     // 1. Crowd-enabled model emits deterministic .bat.bin + .bat.json (portable & optimized); non-crowd has zero overhead.
-    const archerBatJsonPath = path.join(archerDir, 'goblin_archer.bat.json');
-    const archerBatBinPath = path.join(archerDir, 'goblin_archer.bat.bin');
-    assert.ok(fs.existsSync(archerBatJsonPath), 'missing goblin_archer.bat.json');
-    assert.ok(fs.existsSync(archerBatBinPath), 'missing goblin_archer.bat.bin');
+    const heronBatJsonPath = path.join(heronDir, 'tideline_heron.bat.json');
+    const heronBatBinPath = path.join(heronDir, 'tideline_heron.bat.bin');
+    assert.ok(fs.existsSync(heronBatJsonPath), 'missing tideline_heron.bat.json');
+    assert.ok(fs.existsSync(heronBatBinPath), 'missing tideline_heron.bat.bin');
     assert.ok(
-      fs.existsSync(path.join(slimeOptDir, 'slime_opt.bat.bin')),
-      'missing optimized slime_opt.bat.bin',
+      fs.existsSync(path.join(geckoOptDir, 'gecko_opt.bat.bin')),
+      'missing optimized gecko_opt.bat.bin',
     );
     assert.ok(
-      fs.existsSync(path.join(slimeOptDir, 'slime_opt.bat.json')),
-      'missing optimized slime_opt.bat.json',
+      fs.existsSync(path.join(geckoOptDir, 'gecko_opt.bat.json')),
+      'missing optimized gecko_opt.bat.json',
     );
-    assert.equal(fs.existsSync(path.join(lanternDir, 'wall_lantern.bat.bin')), false);
-    assert.equal(fs.existsSync(path.join(lanternDir, 'wall_lantern.bat.json')), false);
+    assert.equal(fs.existsSync(path.join(statueDir, 'bedrock_actor.bat.bin')), false);
+    assert.equal(fs.existsSync(path.join(statueDir, 'bedrock_actor.bat.json')), false);
 
-    const batMeta = JSON.parse(fs.readFileSync(archerBatJsonPath, 'utf8')) as {
+    const batMeta = JSON.parse(fs.readFileSync(heronBatJsonPath, 'utf8')) as {
       schemaVersion: number;
       boneCount: number;
       texelsPerBone: number;
@@ -174,7 +147,7 @@ const main = (): void => {
       format: string;
       clips: Record<string, { startRow: number; frameCount: number }>;
     };
-    const batBinA = fs.readFileSync(archerBatBinPath);
+    const batBinA = fs.readFileSync(heronBatBinPath);
     assert.equal(batMeta.schemaVersion, 1);
     assert.equal(batMeta.format, 'rgba16f');
     assert.equal(batMeta.fps, 30);
@@ -198,12 +171,12 @@ const main = (): void => {
         files: Array<{ path: string; sha256: string; byteLength: number }>;
       }>;
     };
-    const archerEntry = manifest.assets.find((a) => a.id === 'creature.goblin_archer')!;
-    const lanternEntry = manifest.assets.find((a) => a.id === 'prop.lantern')!;
-    assert.ok(archerEntry.crowd, 'expected crowd metadata on creature.goblin_archer');
-    assert.equal(lanternEntry.crowd, undefined);
-    assert.deepEqual(Buffer.from(unzipped[archerEntry.crowd.texture]!), batBinA);
-    const texFileRecord = archerEntry.files.find((f) => f.path === archerEntry.crowd!.texture);
+    const heronEntry = manifest.assets.find((a) => a.id === 'creature.tideline_heron')!;
+    const statueEntry = manifest.assets.find((a) => a.id === 'prop.statue')!;
+    assert.ok(heronEntry.crowd, 'expected crowd metadata on creature.tideline_heron');
+    assert.equal(statueEntry.crowd, undefined);
+    assert.deepEqual(Buffer.from(unzipped[heronEntry.crowd.texture]!), batBinA);
+    const texFileRecord = heronEntry.files.find((f) => f.path === heronEntry.crowd!.texture);
     assert.ok(texFileRecord);
     assert.equal(crypto.createHash('sha256').update(batBinA).digest('hex'), texFileRecord.sha256);
 

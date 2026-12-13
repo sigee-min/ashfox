@@ -2,7 +2,7 @@ import {
   cameraFieldError,
   readCameraOverrides,
   type CameraOverrides,
-} from '../../../../../library/sdk/spec/camera';
+} from '../../../../../packages/library/sdk/spec/camera';
 import type { ProgramToken } from '../program/syntax/lex';
 import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
 import { ashfoxScalarExprValue } from '../program/syntax/blockLowering';
@@ -30,7 +30,11 @@ const addCameraField = (
   fields[key] = value;
 };
 
-export const parseCameraTokens = (tokens: readonly ProgramToken[], start: number, file: string) => {
+export const parseCameraTokens = (
+  tokens: readonly ProgramToken[],
+  start: number,
+  file: string,
+): { camera: CameraOverrides; nextIndex: number } => {
   const fields: Record<string, unknown> = Object.create(null);
   let i = expectTok(tokens, start, '{', file);
   while (tokens[i] && tokens[i]!.value !== '}') {

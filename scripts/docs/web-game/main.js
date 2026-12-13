@@ -32,7 +32,7 @@ try {
   light.position.set(3, 5, 4);
   scene.add(light);
 
-  const creature = asset(manifest, 'creature.griffin_boss');
+  const creature = asset(manifest, 'models.tideline_heron');
   const model = await new GLTFLoader()
     .setMeshoptDecoder(MeshoptDecoder)
     .loadAsync(file(creature.model));
@@ -64,10 +64,10 @@ try {
   select.onchange = playClip;
   playClip();
 
-  const item = asset(manifest, 'item.iron_sword');
+  const item = asset(manifest, 'sprites.wayfinder_dial');
   document.querySelector('#item').src = file(item.image);
 
-  const sound = asset(manifest, 'sfx.claw_hit');
+  const sound = asset(manifest, 'sounds.glass_chime');
   let variant = 0;
   let activeAudio;
   window.addEventListener('pagehide', () => activeAudio?.pause());

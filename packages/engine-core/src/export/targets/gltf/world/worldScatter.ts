@@ -1,4 +1,4 @@
-import { SCATTER_WET_PROBE_Y } from '../../../../../../../library/sdk/spec/wetness';
+import { SCATTER_WET_PROBE_Y } from '../../../../../../../packages/library/sdk/spec/wetness';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfMaterial, GltfPrimitive } from '../contract';
 import { compileGltfPrimitive } from '../mesh/primitive';

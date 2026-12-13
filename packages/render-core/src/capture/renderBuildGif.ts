@@ -1,6 +1,6 @@
 import type { ProjectDocument } from '@ashfox/engine-core';
 
-import { computeRenderedSceneBounds } from '../../../../library/sdk/three/adapters/v185';
+import { computeRenderedSceneBounds } from '../../../../packages/library/sdk/three/adapters/v185';
 import type { CameraMode } from '../cameraPresets';
 import { yieldCaptureFrame } from '../captureAbort';
 import { frameCaptureObject, requiredCaptureForward } from '../captureSurface';

@@ -1,15 +1,15 @@
+import { district } from '../support/district';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
-import { WORLD_NPC_ARCHETYPES } from '../../../../library/sdk/spec/worldManifest';
+import { WORLD_NPC_ARCHETYPES } from '../../../../packages/library/sdk/spec/worldManifest';
 import {
   createWorldLifeController,
   worldLifeModels,
   loadWorldNpcKit,
-} from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import { realNpcKit, syntheticNpcLoader } from '../support/npckit';
-import { compileShowcaseWorld } from '../support/showworld';
 import { LIFE, meshOf, lifeOf, run } from '../support/worldlife';
 
 /** Count the visible Three draw ranges, not crowd handles or hidden material slots. */
@@ -143,7 +143,7 @@ const BOX_MAN =
   /PERSON_BOXES|ashfoxWorldLife_person|aOutfit|aAccent|createLifeSmoke|ashfoxWorldSmoke/;
 
 const testNoBoxManResidue = (): void => {
-  const sdk = path.resolve(__dirname, '../../../../library/sdk/three');
+  const sdk = path.resolve(__dirname, '../../../../packages/library/sdk/three');
   const files = (fs.readdirSync(sdk, { recursive: true }) as string[]).filter((f) =>
     f.endsWith('.ts'),
   );
@@ -157,7 +157,7 @@ const testNoBoxManResidue = (): void => {
 
 /** The compiled contract drives the runtime as it is, with no adapter between them. */
 const testCompiledVillageMoves = async (): Promise<void> => {
-  const { life: compiled, timeStages } = compileShowcaseWorld('thornhold_basin').worldState;
+  const { life: compiled, timeStages } = district().worldState;
   const kit = await realNpcKit(worldLifeModels(compiled));
   const life = createWorldLifeController(new THREE.Group(), compiled, {
     npcs: kit,

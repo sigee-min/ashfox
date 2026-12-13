@@ -28,11 +28,15 @@ const buildCrowdBatFiles = (
       ]
     : [];
 
+type GlbBundleContent = Pick<ExportBundle, 'target' | 'rootPath' | 'entrypoints'> & {
+  readonly files: readonly [ReturnType<typeof encodeOwnedGlb>, ...ExportFile[]];
+};
+
 export const glbBundleContent = (
   modelPath: string,
   compiled: CompiledGltf,
   sidecars: readonly ExportFile[],
-) => {
+): GlbBundleContent => {
   const { target, artifact } = exportTargetDescriptorForPreset('glb');
   const modelFile = encodeOwnedGlb(
     {
@@ -46,7 +50,7 @@ export const glbBundleContent = (
     target,
     rootPath: artifact.rootPath,
     entrypoints: [modelFile.path],
-    files: [modelFile, ...sidecars] as const,
+    files: [modelFile, ...sidecars],
   };
 };
 

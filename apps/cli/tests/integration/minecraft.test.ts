@@ -1,4 +1,5 @@
-'use strict';
+import { BEDROCK_ACTOR_SOURCE } from './support/actor';
+('use strict');
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,7 +22,7 @@ const success = (result: ReturnType<typeof run>) => {
   return result.result;
 };
 const copyShowcase = (destination: string) => {
-  fs.cpSync(path.join(root, 'showcase'), destination, {
+  fs.cpSync(path.join(root, 'docs/showcase'), destination, {
     recursive: true,
     filter: (file) =>
       !file.split(path.sep).some((part) => part === 'dist' || part === '.ashfox-cache'),
@@ -74,9 +75,8 @@ interface Selection {
   readonly modules: readonly string[];
 }
 const KEEP: Readonly<Record<string, Selection>> = {
-  models: { entries: ['rune_bricks', 'griffin_boss', 'bedrock_actor'], modules: [] },
-  sprites: { entries: ['iron_sword'], modules: [] },
-  griffin_plumage: { entries: [], modules: ['./plumage'] },
+  models: { entries: ['rune_bricks', 'tideline_heron', 'bedrock_actor'], modules: [] },
+  sprites: { entries: ['seed_pouch'], modules: [] },
 };
 const trimWorkspace = (config: { packages: WorkspacePackage[]; include: string[] }) => {
   config.packages = config.packages.filter((pkg) => Object.hasOwn(KEEP, pkg.name));
@@ -171,85 +171,11 @@ try {
     assert.deepEqual(fs.readFileSync(current), pointer);
   }
   write(config, original);
-  // Animated native models must retain clips in actor targets, and fail for Java blocks.
+  // Actor targets keep animation. Java block exports reject geometry outside block bounds.
   const actors = path.join(temp, 'actors');
   copyShowcase(actors);
   const bedrockActorPath = path.join(actors, 'assets/models/bedrock_actor.ashfox');
-  fs.writeFileSync(
-    bedrockActorPath,
-    `ashfox 1
-model bedrock_actor {
-  rig contract ActorRig {
-    joint root { parent = none; role = root; channels = rotation; }
-    joint body { parent = root; role = torso; channels = rotation; }
-    joint head { parent = body; role = head; channels = rotation; }
-    joint arm_l { parent = body; role = arm; channels = rotation; }
-    joint arm_r { parent = body; role = arm; channels = rotation; }
-  }
-  skeleton ActorSkel implements ActorRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-    bind body { parent_origin = (0u, 8u, 0u); }
-    bind head { parent_origin = (0u, 18u, 0u); }
-    bind arm_l { parent_origin = (-5u, 16u, 0u); }
-    bind arm_r { parent_origin = (5u, 16u, 0u); }
-  }
-  surface contract ActorSkin {
-    chart base box { coverage = opaque; }
-    chart torso box { coverage = opaque; }
-    chart head box { coverage = opaque; }
-    chart arm box { coverage = opaque; }
-    material = opaque;
-  }
-  surface skin: ActorSkin {
-    material = opaque;
-    texture atlas {
-      density = 2;
-      background = bg; background_alpha = 255;
-      palette {
-        bg = #141820;
-        stone = (#48515e, #667282, #8996a8);
-        body = (#3d526b, #5a7799, #7ea1c9);
-        gold = (#8c621c, #c9922c, #f0c254);
-      }
-      chart base box { fill = stone; roughness = 0.80; grain = soft; pattern border { paint = gold; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } }
-      chart torso box { fill = body; roughness = 0.72; grain = soft; pattern gradient { to = stone; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.35; radius = 0.6u; } }
-      chart head box { fill = gold; roughness = 0.32; metallic = 0.85; grain = none; pattern border { paint = stone; width = 1px; edges = all; } }
-      chart arm box { fill = body; roughness = 0.72; grain = soft; pattern gradient { to = gold; axis = y; space = local; soft = 0.25; } }
-      grain soft { seed = 91; }
-      tone painterly;
-    }
-  }
-  component Actor {
-    requires rig skeleton: ActorRig;
-    requires surface coat: ActorSkin;
-    bind bone root to skeleton.root;
-    bind bone body to skeleton.body;
-    bind bone head to skeleton.head;
-    bind bone arm_l to skeleton.arm_l;
-    bind bone arm_r to skeleton.arm_r;
-    geometry {
-      bone root {
-        cube plinth { origin = (-5u, 0u, -5u); size = (10u, 8u, 10u); surface = coat.base; }
-        bone body {
-          cube chest { origin = (-4u, 8u, -3u); size = (8u, 10u, 6u); surface = coat.torso; }
-          bone head { cube skull { origin = (-3u, 18u, -3u); size = (6u, 6u, 6u); surface = coat.head; } }
-          bone arm_l { cube limb_l { origin = (-7u, 10u, -1.5u); size = (3u, 8u, 3u); surface = coat.arm; } }
-          bone arm_r { cube limb_r { origin = (4u, 10u, -1.5u); size = (3u, 8u, 3u); surface = coat.arm; } }
-        }
-      }
-    }
-  }
-  motion idle for ActorRig {
-    duration = 2s; fps = 24; loop = loop; rest_relative = true;
-    track head.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 1s = (0deg, 8deg, 0deg) linear; key 2s = (0deg, 0deg, 0deg) linear; }
-  }
-  settings { density = 16; forward = north; profile = prop; }
-  skeleton = ActorSkel;
-  motions = [idle];
-  use Actor as actor { skeleton = ActorRig; coat = skin; }
-}
-`,
-  );
+  fs.writeFileSync(bedrockActorPath, BEDROCK_ACTOR_SOURCE);
   const actorConfig = path.join(actors, '.ashfoxworkspace'),
     workspace = read(actorConfig);
   workspace.packages
@@ -283,12 +209,16 @@ model bedrock_actor {
   }
   success(run('check', path.join(actors, 'dist/build')));
   const actorPointer = fs.readFileSync(path.join(actors, 'dist/build/current.json'));
+  const heron = path.join(actors, 'assets/models/tideline_heron.ashfox');
+  const birdSource = fs.readFileSync(heron, 'utf8');
+  fs.writeFileSync(heron, birdSource.replace('25u, -17u', '25u, -40u'));
   workspace.exports[0].format = 'java_block';
-  workspace.exports[0].entry = { packageName: 'models', entryName: 'griffin_boss' };
+  workspace.exports[0].entry = { packageName: 'models', entryName: 'tideline_heron' };
   write(actorConfig, workspace);
   assert.equal(run('build', actorConfig).ok, false);
   assert.deepEqual(fs.readFileSync(path.join(actors, 'dist/build/current.json')), actorPointer);
-  workspace.exports[0].entry = { packageName: 'sprites', entryName: 'iron_sword' };
+  fs.writeFileSync(heron, birdSource);
+  workspace.exports[0].entry = { packageName: 'sprites', entryName: 'seed_pouch' };
   write(actorConfig, workspace);
   assert.equal(run('check', actorConfig).ok, false);
   console.log(

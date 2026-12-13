@@ -5,8 +5,8 @@ import {
   DEFAULT_LOOK_PRESET,
   type LookPresetId,
   type ResolvedLook,
-} from '../../../../library/sdk/spec/look';
-import { readResolvedLook } from '../../../../library/sdk/spec/lookWire';
+} from '../../../../packages/library/sdk/spec/look';
+import { readResolvedLook } from '../../../../packages/library/sdk/spec/lookWire';
 import {
   buildStructureGlbBytes,
   compileModelGlbBytes,
@@ -26,7 +26,7 @@ import { loadSlicedShowcaseWorkspace, loadStdLibsCached } from '../support/showc
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const STD_LOOK_SOURCE = fs.readFileSync(
-  path.join(REPO_ROOT, virtualLibraryLogicalPath(WORLD_LOOK_STD_MODULE)),
+  path.join(REPO_ROOT, 'packages', virtualLibraryLogicalPath(WORLD_LOOK_STD_MODULE)),
   'utf8',
 );
 
@@ -77,7 +77,7 @@ const readRepoOrExtra =
     const own = extra.get(logicalPath);
     if (own !== undefined) return own;
     if (!logicalPath.startsWith('library/std/')) return undefined;
-    const file = path.join(REPO_ROOT, logicalPath);
+    const file = path.join(REPO_ROOT, 'packages', logicalPath);
     return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
   };
 
@@ -105,8 +105,8 @@ const assertGlbLookAndInvariance = (
 
 const testDefaultLookAndGlbInvariance = async (): Promise<void> => {
   const { cfg, files } = loadSlicedShowcaseWorkspace({
-    models: ['treasure_chest'],
-    structures: ['dungeon_gate'],
+    models: ['tideline_heron'],
+    structures: ['tidal_observatory'],
   });
   const compiled = compileDirectoryWorkspace(cfg, files, loadStdLibsCached());
   assert.ok(compiled.ok, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
@@ -140,7 +140,7 @@ const injectIntoAsset = (
   importLine = '',
 ): { readonly path: string; readonly source: string }[] =>
   files.map((file) => {
-    const match = file.source.match(/((?:model treasure_chest|structure dungeon_gate)\s*\{)/u);
+    const match = file.source.match(/((?:model tideline_heron|structure tidal_observatory)\s*\{)/u);
     if (!match) return file;
     const withImport = importLine
       ? file.source.replace(match[1]!, `${match[1]!}\n  ${importLine}`)
@@ -162,8 +162,8 @@ const testEqualLookAcrossKinds = (): void => {
   const worldLook = testWorldLook(worldUnit, 'probe.ashfox');
 
   const { cfg, files } = loadSlicedShowcaseWorkspace({
-    models: ['treasure_chest'],
-    structures: ['dungeon_gate'],
+    models: ['tideline_heron'],
+    structures: ['tidal_observatory'],
   });
   const libraries = loadStdLibsCached();
   const compiled = compileDirectoryWorkspace(cfg, injectIntoAsset(files, lookBlock), libraries);
@@ -199,28 +199,34 @@ const testEqualLookAcrossKinds = (): void => {
   const parsedCfg = JSON.parse(cfg) as {
     packages: Array<{
       root: string;
-      manifest: { modules: Array<{ subpath: string; path: string }> };
+      manifest: { entries: readonly unknown[]; modules: Array<{ subpath: string; path: string }> };
     }>;
   };
   const customCfg = JSON.stringify({
     ...parsedCfg,
-    packages: parsedCfg.packages.map((pkg) => ({
-      ...pkg,
-      manifest: {
-        ...pkg.manifest,
-        modules: [
-          ...pkg.manifest.modules,
-          { subpath: './custom_look', path: 'custom_look.ashfox' },
-        ],
-      },
-    })),
+    packages: parsedCfg.packages.map((pkg) =>
+      pkg.manifest.entries.length === 0
+        ? pkg
+        : {
+            ...pkg,
+            manifest: {
+              ...pkg.manifest,
+              modules: [
+                ...pkg.manifest.modules,
+                { subpath: './custom_look', path: 'custom_look.ashfox' },
+              ],
+            },
+          },
+    ),
   });
   const customFiles = [
     ...injectIntoAsset(files, customLookBlock, customImport),
-    ...parsedCfg.packages.map((pkg) => ({
-      path: path.posix.join(pkg.root, 'custom_look.ashfox'),
-      source: customModule,
-    })),
+    ...parsedCfg.packages
+      .filter((pkg) => pkg.manifest.entries.length > 0)
+      .map((pkg) => ({
+        path: path.posix.join(pkg.root, 'custom_look.ashfox'),
+        source: customModule,
+      })),
   ];
   const compiledCustom = compileDirectoryWorkspace(customCfg, customFiles, libraries);
   assert.ok(compiledCustom.ok, compiledCustom.ok ? '' : JSON.stringify(compiledCustom.diagnostics));

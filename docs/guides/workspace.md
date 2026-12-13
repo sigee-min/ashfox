@@ -33,13 +33,12 @@ items/
       shared.ashfox
     sprites/
       apple.ashfox
-      iron_sword.ashfox
   build/                  derived compiler output
   exports/                delivery artifacts
 ```
 
 Download and extract [the showcase project](/downloads/showcase.zip), or inspect
-`showcase/.ashfoxworkspace` alongside `showcase/assets/` and built-in `"std/..."` modules (`ashfox library std list`).
+`docs/showcase/.ashfoxworkspace` alongside `docs/showcase/assets/` and built-in `"std/..."` modules (`ashfox library std list`).
 Keep the configuration and sources together in Git.
 
 From the extracted example folder:
@@ -47,12 +46,12 @@ From the extracted example folder:
 ```sh
 npx --no-install ashfox check .ashfoxworkspace
 npx --no-install ashfox build .ashfoxworkspace --json
-npx --no-install ashfox check build
+npx --no-install ashfox check dist/build
 ```
 
 The CLI returns the immutable bundle and export paths. Resolve the selected build
-through `build/current.json`; do not guess a bundle hash or select by modification
-time. Generated `build/` and `exports/` folders are excluded from Git in this example.
+through `dist/build/current.json`; do not guess a bundle hash or select by modification
+time. The showcase writes the build and exports under `dist/`.
 
 ## Root configuration
 

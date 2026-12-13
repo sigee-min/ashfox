@@ -1,3 +1,4 @@
+import { assertBridgeAlignmentAndClearance } from '../support/bridgeclearance';
 import assert from 'node:assert/strict';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildChunkBoxColliders } from '../../src/export/targets/gltf/world/worldColliders';
@@ -22,6 +23,7 @@ ${VILLAGE_TREE_IMPORTS}
 
 const testModernUrban = (): void => {
   const prod = compileAndAudit(MODERN_SRC, 'metro_grid.ashfox');
+  assertBridgeAlignmentAndClearance(prod);
   const s = prod.settlements.find((it) => it.name === 'downtown')!;
   assert.equal(s.regime, 'modern_urban');
   const v = s.village!;

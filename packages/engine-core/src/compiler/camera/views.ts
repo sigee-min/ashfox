@@ -1,6 +1,9 @@
 import type { WorldSourceUnit } from '../../project/world/contract';
-import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
-import type { CameraOverrides, ResolvedCamera } from '../../../../../library/sdk/spec/camera';
+import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
+import type {
+  CameraOverrides,
+  ResolvedCamera,
+} from '../../../../../packages/library/sdk/spec/camera';
 import type { RawDeclaredPreview, DeclaredPreviewSpec } from '../../project/directory/previewDecl';
 import type { AssetDeclarations } from '../../project/directory/declarations';
 import type { CameraResolver } from './resolve';

@@ -5,7 +5,7 @@ import { reviveTransportBytes } from '@ashfox/internal-contracts';
 import {
   computeRenderedSceneBounds,
   prepareAshfoxTemplate,
-} from '../../../library/sdk/three/adapters/v185';
+} from '../../../packages/library/sdk/three/adapters/v185';
 import { createObservationDiorama } from './diorama';
 import { disposeGlbTree, parseGlbBytes } from './glbLoad';
 import { glbLook } from './viewportEnvironment';
@@ -44,7 +44,7 @@ export interface StructureSceneBuildOptions {
 }
 
 export interface StructureSceneHandle {
-  readonly look: import('../../../library/sdk/spec/look').ResolvedLook | undefined;
+  readonly look: import('../../../packages/library/sdk/spec/look').ResolvedLook | undefined;
   readonly root: THREE.Group;
   readonly bounds: THREE.Box3;
   readonly dispose: () => void;

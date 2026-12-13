@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { LineBasicMaterial, PerspectiveCamera } from 'three';
 import { createRainStreaks, rainShelter } from '../../../../../packages/render-core/src/worldLook';
 import { decodePngBytesRgba } from '@ashfox/engine-core';
@@ -15,9 +16,30 @@ import {
   type SharedViews,
   type WorldShot,
 } from './worldcapture';
-import { saveWorldCaptureArtifacts } from './worldgates';
+import { saveWorldCaptureArtifacts, streetFile } from './worldgates';
 
-const worlds = path.resolve(__dirname, '../../../../../showcase/assets/worlds');
+type Scene = Parameters<typeof saveWorldCaptureArtifacts>[0];
+const fixture = (world: Scene) => {
+  if (world === 'district' || world === 'transit') {
+    return streetFile(world, 32);
+  }
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-water-'));
+  process.once('exit', () => fs.rmSync(temp, { recursive: true, force: true }));
+  const file = path.join(temp, world + '.ashfox');
+  const shot = (name: string, stage: string) =>
+    `preview ${name} { camera = perspective; stage = ${stage}; position = (${coast ? 25 : 19}, 11, 4); target = (12, 5, 1); width = 640; height = 400; }`;
+  const coast = world === 'coast';
+  fs.writeFileSync(
+    file,
+    `ashfox 1
+world ${world} {
+ terrain { size = 64u; chunk_size = 32u; seed = ${coast ? 13 : 21}; edge = ocean; sea_level = 6; hydrology { rivers = 0; lakes = false; } }
+ ${coast ? shot('harbor_day', 'noon') + shot('harbor_dusk', 'golden_hour') + shot('harbor_night', 'night') : shot('alpine_lake_shore', 'noon')}
+ region delta { landform = island; at = (0, 0); radius = 20; elevation = 12; climate = ${coast ? 'temperate' : 'tundra'}; }
+}`,
+  );
+  return file;
+};
 
 type Capture = Awaited<ReturnType<typeof startWorldCapture>>;
 type Image = NonNullable<ReturnType<typeof decodePngBytesRgba>>;
@@ -59,14 +81,12 @@ const verifyChunkBytes = (bytes: number) => {
 };
 
 const frames = async (
-  world: string,
+  world: Scene,
   names: SharedViews,
   plan: (shot: Capture['shot']) => readonly WorldShot[],
   expectedQuality?: WorldShot['look']['quality'],
 ) => {
-  const file = world + '.ashfox';
-  assert.ok(fs.readdirSync(worlds).includes(file), 'Missing showcase world ' + file);
-  const capture = await startWorldCapture(path.join(worlds, file), names);
+  const capture = await startWorldCapture(fixture(world), names);
   try {
     const { browser, bundle, assets } = capture;
     const { maxChunkGlbBytes } = checkWorldChunkByteBudget(bundle);
@@ -155,8 +175,7 @@ const measure = (
 };
 type Grade = ReturnType<typeof measure>;
 
-// SwiftShader noon baselines (8-bit RGB): ocean 45.4 and alpine 64.4 cyan excess.
-// The submerged steps retain 6.5–7.8 green levels of horizontal detail and a 30+ luma spread.
+// Measure cyan excess and submerged step contrast on both shores.
 const verifyWater = (day: Grade, cyanLimit: number) => {
   assert.ok(day.cyan < cyanLimit, 'excess cyan');
   assert.ok(day.detail > 1.5 && day.p95 > day.median + 15, 'lost submerged detail');
@@ -179,7 +198,7 @@ const verifyRoom = (dry: Grade, wet: Grade) => {
 
 const harbor = async () => {
   const names = ['harbor_day', 'harbor_dusk', 'harbor_night'] as const;
-  const images = await frames('aethelgard_openworld', names, (shot) => {
+  const images = await frames('coast', names, (shot) => {
     const views = names.map(shot);
     assert.deepEqual(
       views.map((view) => view.stage),
@@ -196,7 +215,7 @@ const harbor = async () => {
 
 const alpine = async () => {
   const name = 'alpine_lake_shore';
-  const [image] = await frames('frostspire_basin', [name], (shot) => {
+  const [image] = await frames('alpine', [name], (shot) => {
     const view = shot(name);
     assert.equal(view.stage, 'noon');
     return [view];
@@ -207,7 +226,7 @@ const alpine = async () => {
 };
 
 const avenue = async () => {
-  const [image] = await frames('metro_crossing', ['day_avenue_rain'], (shot) => {
+  const [image] = await frames('transit', ['day_avenue_rain'], (shot) => {
     const rain = shot('day_avenue_rain');
     const day = shot('day_avenue');
     assert.equal(day.stage, 'noon');
@@ -223,9 +242,12 @@ const avenue = async () => {
   assert.ok(measure(image!).detail > 0.1);
 };
 
-// The fixed 640x400 indoor preview looks at the rear window. Leave the frame
-// edges out of both samples. The ceiling, pillar, walls, stairs
-// and floor surround the one opening with a direct view of outside rain.
+// The lodge has a rear window and a foreshortened side window. Exclude
+// five pixels around their frames from both precipitation samples.
+const throughWindow = (x: number, y: number, inset: number) =>
+  (x >= 240 + inset && x < 400 - inset && y >= 105 + inset && y < 210 - inset) ||
+  (x >= 524 + inset && y >= 77 - (x - 524) * 0.56 + inset && y < 214 + (x - 524) * 0.06 - inset);
+
 const verifyParticles = (wet: Image, hidden: Image) => {
   assert.equal(wet.width, 640);
   assert.equal(wet.height, 400);
@@ -241,8 +263,8 @@ const verifyParticles = (wet: Image, hidden: Image) => {
         Math.abs(wet.rgba[i + 1]! - hidden.rgba[i + 1]!) +
         Math.abs(wet.rgba[i + 2]! - hidden.rgba[i + 2]!);
       if (signal <= 1) continue;
-      if (x >= 169 && x < 219 && y >= 145 && y < 192) exposed++;
-      else if (x < 164 || x >= 224 || y < 140 || y >= 197) sheltered++;
+      if (throughWindow(x, y, 5)) exposed++;
+      else if (!throughWindow(x, y, -5)) sheltered++;
     }
   }
   console.log({ sheltered, exposed });
@@ -252,7 +274,7 @@ const verifyParticles = (wet: Image, hidden: Image) => {
 
 const pair =
   (
-    world: string,
+    world: Scene,
     names: readonly [string, string],
     wetness: number,
     rain: number,
@@ -283,8 +305,8 @@ const pair =
   };
 
 const shelter = async () => {
-  const name = 'tavern_interior_rain';
-  const [wet, hidden] = await frames('thornhold_basin', [name], (shot) => {
+  const name = 'lodge_rain';
+  const [wet, hidden] = await frames('district', [name], (shot) => {
     // Compare depth-tested streaks before the post stack spreads window light
     // onto adjacent indoor pixels. Both frames retain the same wet materials.
     const view = { ...shot(name), transparent: true };
@@ -334,7 +356,7 @@ const particleBoundaries = () => {
   const blank = { width: 640, height: 400, rgba: new Uint8Array(640 * 400 * 4) };
   const wet = { ...blank, rgba: blank.rgba.slice() };
   assert.throws(() => verifyParticles(wet, blank), /missing exterior/);
-  wet.rgba[(150 * 640 + 210) * 4] = 2;
+  wet.rgba[(150 * 640 + 300) * 4] = 2;
   verifyParticles(wet, blank);
   wet.rgba[(43 * 640 + 285) * 4 + 2] = 2;
   assert.throws(() => verifyParticles(wet, blank), /inside shelter/);
@@ -387,30 +409,9 @@ export const optics = {
   harbor,
   alpine,
   avenue,
-  neon: pair(
-    'metro_crossing',
-    ['night_neon', 'night_neon_rain'],
-    0.9,
-    0.7,
-    [0.5, 0.65, 0.75],
-    verifyStreet,
-  ),
-  plaza: pair(
-    'thornhold_basin',
-    ['plaza_night', 'plaza_night_rain'],
-    0.9,
-    0.7,
-    foreground,
-    verifyStreet,
-  ),
+  neon: pair('transit', ['asphalt', 'asphalt_rain'], 0.9, 0.7, [0.45, 0.85, 0.68], verifyStreet),
+  plaza: pair('district', ['paving', 'paving_rain'], 0.9, 0.7, foreground, verifyStreet),
   shelter,
-  tavern: pair(
-    'thornhold_basin',
-    ['tavern_interior_dry', 'tavern_interior_rain'],
-    1,
-    0.8,
-    [0, 1, 0],
-    verifyRoom,
-  ),
+  tavern: pair('district', ['lodge', 'lodge_rain'], 1, 0.8, [0, 1, 0], verifyRoom),
   metrics: boundaries,
 };

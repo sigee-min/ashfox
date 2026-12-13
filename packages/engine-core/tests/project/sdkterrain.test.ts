@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../../library/sdk/spec/look';
-import { bindWorldRootPom } from '../../../../library/sdk/three/adapters/v185';
+import {
+  LOOK_QUALITY_TIERS,
+  type LookQualityTier,
+} from '../../../../packages/library/sdk/spec/look';
+import { bindWorldRootPom } from '../../../../packages/library/sdk/three/adapters/v185';
 import {
   deduplicateWorldMaterials,
   initPartTextures,
-} from '../../../../library/sdk/three/core/worldFlora';
+} from '../../../../packages/library/sdk/three/core/worldFlora';
 import { requireArrayBinding } from '../../../../scripts/tests/terrainArray';
 
 const terrainArray = {

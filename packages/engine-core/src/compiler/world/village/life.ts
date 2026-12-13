@@ -4,8 +4,8 @@ import {
   type AmbientPresetId,
   type WorldAmbientPreset,
   type WorldAmbientPresetMap,
-} from '../../../../../../library/sdk/spec/ambient';
-import type { WorldAmbientEmitter } from '../../../../../../library/sdk/spec/worldManifest';
+} from '../../../../../../packages/library/sdk/spec/ambient';
+import type { WorldAmbientEmitter } from '../../../../../../packages/library/sdk/spec/worldManifest';
 import type { ResolvedWorldAmbient } from '../ambientDesign';
 import type { WorldCompiledSettlement, WorldCompiledPoi, WorldScatterInstance } from '../contract';
 import type { WorldLightEnclosure, WorldWeatherPresetSpec } from '../contractWorldEnv';

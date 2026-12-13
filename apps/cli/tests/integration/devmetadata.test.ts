@@ -8,20 +8,34 @@ import { createDevEvaluator } from '../../src/dev/evaluate';
 
 const root = path.resolve(__dirname, '../../../..');
 const cli = path.join(root, 'apps/cli/dist/ashfox.cjs');
-const ingot = 'assets/sprites/items/arcane_ingot.ashfox';
-const cobble = 'assets/sprites/tiles/mossy_cobble.ashfox';
-const ingotId = 'items/arcane_ingot';
-const cobbleId = 'tiles/mossy_cobble';
+const ingot = 'assets/sprites/items/seed_pouch.ashfox';
+const cobble = 'assets/sprites/tiles/moss_brick.ashfox';
+const ingotId = 'items/seed_pouch';
+const cobbleId = 'tiles/moss_brick';
 
 const writeWorkspace = (dir: string): string => {
   const packages = [
-    { name: 'items', entry: 'arcane_ingot', file: ingot },
-    { name: 'tiles', entry: 'mossy_cobble', file: cobble },
+    { name: 'items', entry: 'seed_pouch', file: ingot },
+    { name: 'tiles', entry: 'moss_brick', file: cobble },
   ];
   for (const { entry, file } of packages) {
     const destination = path.join(dir, file);
     fs.mkdirSync(path.dirname(destination), { recursive: true });
-    fs.copyFileSync(path.join(root, 'showcase/assets/sprites', entry + '.ashfox'), destination);
+    const source = fs.readFileSync(
+      path.join(root, 'docs/showcase/assets/sprites', entry + '.ashfox'),
+      'utf8',
+    );
+    fs.writeFileSync(
+      destination,
+      file === ingot
+        ? source
+        : source
+            .replace(
+              'sprite moss_brick {',
+              'sprite moss_brick {\n  import "std/sprite/tile/stone" as stone;',
+            )
+            .replace('material = tint_a; shade', 'material = stone.mortar_dark; shade'),
+    );
   }
   const config = path.join(dir, '.ashfoxworkspace');
   fs.writeFileSync(
@@ -93,7 +107,7 @@ const main = async (): Promise<void> => {
     // An edit outside the selected closure invalidates just that file's metadata.
     const cobbleFile = path.join(directory, cobble);
     const original = fs.readFileSync(cobbleFile, 'utf8');
-    const changed = original.replace('seed = 37;', 'seed = 38;');
+    const changed = original.replace('seed = 54;', 'seed = 55;');
     assert.notEqual(changed, original);
     fs.writeFileSync(cobbleFile, changed);
     assert.equal((await evaluator.evaluate()).state.ok, true);
@@ -122,8 +136,8 @@ const main = async (): Promise<void> => {
     fs.writeFileSync(
       cobbleFile,
       changed.replace(
-        'sprite mossy_cobble {',
-        'sprite mossy_cobble {\n  import "./missing.ashfox" as missing;',
+        'sprite moss_brick {',
+        'sprite moss_brick {\n  import "./missing.ashfox" as missing;',
       ),
     );
     const failed = await evaluator.evaluate();

@@ -250,7 +250,7 @@ const checkCacheIdentity = (closures, unprovable, repoRoot) => {
       'package-lock.json',
       'packages/asset-build/package.json',
       'packages/asset-build/README.md',
-      'library/sdk/spec/adoption.json',
+      'packages/library/sdk/spec/adoption.json',
       'scripts/tests/tsRegister.js',
     ]) {
       const target = path.join(root, file);
@@ -261,7 +261,12 @@ const checkCacheIdentity = (closures, unprovable, repoRoot) => {
       const after = hash(closures);
       for (const domain of SHOWCASE_DOMAINS) assert.notEqual(before[domain], after[domain], file);
     }
-    const sound = path.join(root, 'showcase/assets/sounds/sword_slash.ashfox');
+    const packedSound = closures.domains.sounds.files.find(
+      (file) =>
+        file.startsWith('docs/showcase/assets/sounds/') && closures.domains.packs.fileSet.has(file),
+    );
+    assert.ok(packedSound);
+    const sound = path.join(root, packedSound);
     fs.mkdirSync(path.dirname(sound), { recursive: true });
     fs.writeFileSync(sound, 'before');
     const beforeSound = hash(closures);

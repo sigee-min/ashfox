@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
+import { PLAYABLE_WORLD } from '../support/sealworlds';
+import { hamletFiles, HAMLET_WORLD_PATH } from '../support/hamlet';
+import { showcaseEntryNames } from '../support/showcasecache';
+import { compileShowcaseWorld } from '../support/showworld';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import {
   assertWorldResidentModels,
@@ -12,20 +14,14 @@ import { navSurfaceY, worldGridIndex } from '../../src/compiler/world/walkabilit
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
 
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const SHOWCASE_WORLDS = ['frostspire_basin', 'thornhold_basin', 'aethelgard_openworld'] as const;
-
-const compileShowcaseWorld = (name: string): WorldProduct => {
-  const entryPath = `assets/worlds/${name}.ashfox`;
-  const readSource = (logicalPath: string): string =>
-    fs.readFileSync(path.join(REPO_ROOT, 'showcase', logicalPath), 'utf8');
-  const unit = parseWorldSource(readSource(entryPath), entryPath);
-  const models = resolveWorldModelImports(unit, entryPath, readSource);
-  assert.ok(models.byArchetype.size > 0, `${name}: resident model imports recognized`);
-  const world = compileTestWorld(unit);
-  assert.ok(world.worldState.life?.archetypes.length, `${name}: residents consume model imports`);
-  assertWorldResidentModels(unit, world, entryPath, models);
-  return world;
+const assertResidentImports = (): void => {
+  const files = new Map(hamletFiles().map((f) => [f.path, f.source]));
+  const unit = parseWorldSource(files.get(HAMLET_WORLD_PATH)!, HAMLET_WORLD_PATH);
+  const models = resolveWorldModelImports(unit, HAMLET_WORLD_PATH, (p) => files.get(p));
+  assert.ok(models.byArchetype.size > 0, 'resident model imports recognized');
+  const world = compileTestWorld(unit, { cottage: [7, 5, 7] }, { cottage: 'dwelling' });
+  assert.ok(world.worldState.life?.archetypes.length, 'residents consume model imports');
+  assertWorldResidentModels(unit, world, HAMLET_WORLD_PATH, models);
 };
 
 const assertZeroDammedRiverCells = (prod: WorldProduct, label: string): void => {
@@ -100,8 +96,8 @@ const assertBridgeIntegrity = (prod: WorldProduct, label: string, b: WorldCompil
   }
 };
 
-const verifyShowcaseWorld = (name: string): void => {
-  const prod = compileShowcaseWorld(name);
+const verifyWorld = (prod: WorldProduct): void => {
+  const name = prod.id;
   const audit = evaluateWorldAudit(prod);
   const failed = audit.hardGates.filter((g) => !g.passed).map((g) => `${g.id}: ${g.message}`);
   assert.equal(audit.passed, true, `${name} failed audit gates: ${failed.join(', ')}`);
@@ -122,7 +118,7 @@ const verifyShowcaseWorld = (name: string): void => {
       );
     }
   }
-  assert.ok(prod.crossings.length >= 2, `${name}: expected >= 2 river crossings`);
+
   assert.ok(
     prod.crossings.every((c) => c.bridged),
     `${name}: all river crossings must be bridged`,
@@ -130,5 +126,20 @@ const verifyShowcaseWorld = (name: string): void => {
   for (const b of prod.bridges) assertBridgeIntegrity(prod, name, b);
 };
 
-for (const name of SHOWCASE_WORLDS) verifyShowcaseWorld(name);
+assertResidentImports();
+// Keep the authored arch and exercise two auto-bridged crossings on a second watershed.
+const river = (source: string) => compileTestWorld(parseWorldSource(source, 'river.ashfox'));
+const authored = river(PLAYABLE_WORLD);
+assert.ok(authored.bridges.some((b) => b.name === 'river_arch'));
+verifyWorld(authored);
+const paired = river(
+  PLAYABLE_WORLD.replace('seed = 55', 'seed = 57').replace(/  bridge river_arch[^}]*}/, ''),
+);
+assert.ok(paired.crossings.length >= 2, 'multiple river crossings');
+assert.ok(
+  paired.settlements.some((s) => s.placements.length),
+  'buildings near river system',
+);
+verifyWorld(paired);
+for (const id of showcaseEntryNames('worlds')) verifyWorld(compileShowcaseWorld(id));
 console.log('world showcase tests ok');

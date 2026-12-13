@@ -72,17 +72,17 @@ const cli = (folder, ...args) =>
 
 const verifyStarterExports = async (starter) => {
   const buildSpecs = [
-    ['assets/models/wall_lantern.ashfox', 'wall_lantern.glb', 'glTF'],
-    ['assets/sprites/iron_sword.ashfox', 'iron_sword.png', '\x89PNG'],
-    ['assets/sounds/claw_hit.ashfox', 'claw_hit/base.wav', 'RIFF'],
+    ['assets/models/tideline_heron.ashfox', 'tideline_heron.glb', 'glTF'],
+    ['assets/sprites/wayfinder_dial.ashfox', 'wayfinder_dial.png', '\x89PNG'],
+    ['assets/sounds/glass_chime.ashfox', 'glass_chime/base.wav', 'RIFF'],
   ];
   const captureSpecs = process.argv.includes('--capture')
-    ? ['assets/models/wall_lantern.ashfox', 'assets/sprites/iron_sword.ashfox']
+    ? ['assets/models/tideline_heron.ashfox', 'assets/sprites/wayfinder_dial.ashfox']
     : [];
   const [checkedRaw] = await Promise.all([
     run(
       'npx',
-      ['--no-install', 'ashfox', 'check', 'assets/sprites/iron_sword.ashfox', '--json'],
+      ['--no-install', 'ashfox', 'check', 'assets/sprites/wayfinder_dial.ashfox', '--json'],
       starter,
     ),
     ...buildSpecs.map(async ([source, artifact, magic]) => {
@@ -154,9 +154,9 @@ const buildWebGame = async (packagedCli) => {
     fs.readFileSync(path.join(webGameDir, 'public/game-assets/assets.json'), 'utf8'),
   );
   assert.equal(webManifest.format, 'ashfox-game-assets');
-  assert.ok(webManifest.assets.some((a) => a.id === 'creature.griffin_boss'));
-  assert.ok(webManifest.assets.some((a) => a.id === 'item.iron_sword'));
-  assert.ok(webManifest.assets.some((a) => a.id === 'sfx.claw_hit'));
+  assert.ok(webManifest.assets.some((a) => a.id === 'models.tideline_heron'));
+  assert.ok(webManifest.assets.some((a) => a.id === 'sprites.wayfinder_dial'));
+  assert.ok(webManifest.assets.some((a) => a.id === 'sounds.glass_chime'));
 };
 
 const main = async () => {

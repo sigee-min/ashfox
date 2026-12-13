@@ -3,8 +3,11 @@ import {
   WORLD_FLOCK_MODEL,
   WORLD_VEHICLE_MODELS,
   worldModelFiles,
-} from '../../../../library/sdk/spec/lifeModels';
-import { WORLD_NPC_ARCHETYPES, worldNpcFile } from '../../../../library/sdk/spec/worldManifest';
+} from '../../../../packages/library/sdk/spec/lifeModels';
+import {
+  WORLD_NPC_ARCHETYPES,
+  worldNpcFile,
+} from '../../../../packages/library/sdk/spec/worldManifest';
 import { readSdkCoreFile } from './library';
 
 const lifePaths = Object.fromEntries(

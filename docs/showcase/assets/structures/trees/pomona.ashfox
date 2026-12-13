@@ -1,0 +1,23 @@
+ashfox 1
+structure orchard_tree {
+  role = tree;
+  size = (6b, 10b, 6b);
+  origin_y = -2;
+  outputs = [glb, java_structure];
+  params { shoulder = 4; crest = 6; end = 5; }
+  export design apple_full { shoulder: int = 4; crest: int = 6; end: int = 5; }
+  export design pear_pyramidal { shoulder: int = 4; crest: int = 7; end: int = 4; }
+  export design plum_compact { shoulder: int = 3; crest: int = 5; end: int = 4; }
+  palette {
+    stock = "minecraft:oak_log[axis=y]";
+    limb = "minecraft:oak_log[axis=x]";
+    crown = "minecraft:oak_leaves";
+    fruit = "minecraft:berry_leaves";
+  }
+  box { from = (3b, -2b, 3b); to = (3b, shoulder, 3b); block = stock; }
+  box { from = (2b, 3b, 3b); to = (4b, 3b, 3b); block = limb; }
+  box { from = (1b, shoulder, 2b); to = (end, shoulder, 4b); block = fruit; }
+  box { from = (2b, shoulder, 1b); to = (4b, shoulder, end); block = fruit; }
+  box { from = (2b, shoulder, 2b); to = (4b, crest - 1, 4b); block = crown; }
+  box { from = (3b, crest, 2b); to = (3b, crest, 3b); block = fruit; }
+}

@@ -9,12 +9,12 @@ export const checkHeroAndWorkspaces = async ({
   landingHtml,
   failures,
 }) => {
-  const heroModel = await readFile(path.join(outputRoot, 'media/catalog/griffin-boss.glb'));
+  const heroModel = await readFile(path.join(outputRoot, 'media/catalog/tideline-heron.glb'));
   if (heroModel.subarray(0, 4).toString('ascii') !== 'glTF') {
     failures.push('Live model must be a real GLB');
   }
   const heroJson = JSON.parse(heroModel.subarray(20, 20 + heroModel.readUInt32LE(12)).toString());
-  for (const name of ['idle', 'wing_display', 'wing_flap']) {
+  for (const name of ['idle', 'fish']) {
     if (!heroJson.animations?.some((clip) => clip.name === name)) {
       failures.push(`Missing live motion: ${name}`);
     }
@@ -38,10 +38,8 @@ export const checkHeroAndWorkspaces = async ({
     failures.push('apps/site/public must not own a workspace copy');
   }
   if (
-    !/data-stage-model="\/media\/catalog\/goblin-wolf-rider\.glb\?v=[a-f0-9]{12}"/.test(
-      landingHtml,
-    ) ||
-    !landingHtml.includes('/blob/main/showcase/assets/models/goblin_wolf_rider.ashfox"')
+    !/data-stage-model="\/media\/catalog\/tideline-heron\.glb\?v=[a-f0-9]{12}"/.test(landingHtml) ||
+    !landingHtml.includes('/blob/main/docs/showcase/assets/models/tideline_heron.ashfox"')
   ) {
     failures.push('Landing must offer the actual model and example source');
   }
@@ -50,8 +48,8 @@ export const checkHeroAndWorkspaces = async ({
 export const checkReadmeShowcase = async (repositoryRoot, failures) => {
   const rootReadme = await readFile(path.join(repositoryRoot, 'README.md'), 'utf8');
   for (const requiredReadmeReference of [
-    'showcase/assets/models/griffin_boss.ashfox',
-    'showcase/',
+    'docs/showcase/assets/models/tideline_heron.ashfox',
+    'docs/showcase/',
     'https://ashfox.io/assets/',
     'https://ashfox.io/docs/guides/cli/',
   ]) {
@@ -60,7 +58,7 @@ export const checkReadmeShowcase = async (repositoryRoot, failures) => {
     }
   }
   for (const forbidden of [
-    'assets/showcase/',
+    'assets/docs/showcase/',
     'assets/exports/',
     'assets/docs/',
     'assets/readme/',

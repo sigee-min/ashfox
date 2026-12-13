@@ -19,12 +19,12 @@ const executable = path.join(__dirname, '../../dist/ashfox.cjs');
 fs.mkdirSync(path.join(project, 'assets/sprites'), { recursive: true });
 fs.mkdirSync(path.join(project, 'assets/sounds'), { recursive: true });
 fs.copyFileSync(
-  path.join(root, 'showcase/assets/sprites/iron_sword.ashfox'),
-  path.join(project, 'assets/sprites/iron_sword.ashfox'),
+  path.join(root, 'docs/showcase/assets/sprites/seed_pouch.ashfox'),
+  path.join(project, 'assets/sprites/seed_pouch.ashfox'),
 );
 fs.copyFileSync(
-  path.join(root, 'showcase/assets/sounds/claw_hit.ashfox'),
-  path.join(project, 'assets/sounds/claw_hit.ashfox'),
+  path.join(root, 'docs/showcase/assets/sounds/leaf_steps.ashfox'),
+  path.join(project, 'assets/sounds/leaf_steps.ashfox'),
 );
 const original: Record<string, any> = {
   format: 'ashfox-workspace',
@@ -37,7 +37,7 @@ const original: Record<string, any> = {
       manifest: {
         format: 'ashfox-package',
         version: 1,
-        entries: [{ name: 'iron_sword', path: 'iron_sword.ashfox' }],
+        entries: [{ name: 'seed_pouch', path: 'seed_pouch.ashfox' }],
         modules: [],
         dependencies: [],
       },
@@ -48,7 +48,7 @@ const original: Record<string, any> = {
       manifest: {
         format: 'ashfox-package',
         version: 1,
-        entries: [{ name: 'claw_hit', path: 'claw_hit.ashfox' }],
+        entries: [{ name: 'leaf_steps', path: 'leaf_steps.ashfox' }],
         modules: [],
         dependencies: [],
       },
@@ -59,14 +59,14 @@ const original: Record<string, any> = {
   build: { directory: 'dist/build' },
   exports: [
     {
-      name: 'iron_sword',
-      entry: { packageName: 'sprites', entryName: 'iron_sword' },
+      name: 'seed_pouch',
+      entry: { packageName: 'sprites', entryName: 'seed_pouch' },
       format: 'png',
       directory: 'dist/sprites',
     },
     {
-      name: 'claw_hit',
-      entry: { packageName: 'sounds', entryName: 'claw_hit' },
+      name: 'leaf_steps',
+      entry: { packageName: 'sounds', entryName: 'leaf_steps' },
       format: 'wav',
       directory: 'dist/sounds',
     },
@@ -85,13 +85,13 @@ const original: Record<string, any> = {
       },
       itemDefinitions: 'modern',
       archive: true,
-      icon: 'iron_sword',
+      icon: 'seed_pouch',
       models: [],
-      items: [{ source: 'iron_sword', id: 'demo:iron_sword', parent: 'handheld' }],
+      items: [{ source: 'seed_pouch', id: 'demo:seed_pouch', parent: 'handheld' }],
       sounds: [
         {
-          source: 'claw_hit',
-          id: 'demo:combat.claw_hit',
+          source: 'leaf_steps',
+          id: 'demo:combat.leaf_steps',
           replace: true,
           subtitle: null,
           volume: 1,
@@ -221,7 +221,7 @@ const main = async () => {
   const pack = first.exports.find((e: { id: string }) => e.id === 'game_pack'),
     files = unzipSync(fs.readFileSync(path.join(pack.directory, 'game_pack.zip')));
   const definitions = JSON.parse(String(Buffer.from(files['assets/demo/sounds.json']).toString()));
-  const event = definitions['combat.claw_hit'];
+  const event = definitions['combat.leaf_steps'];
   assert.equal(event.replace, true);
   assert.equal(event.sounds.length, 2);
   for (const sound of event.sounds) {
@@ -292,12 +292,15 @@ const main = async () => {
   write(selected);
   const second = success(run('build')).exports.find((e: { id: string }) => e.id === 'game_pack');
   const stereoOgg = fs.readFileSync(
-    path.join(second.directory, `resource-pack/assets/demo/sounds/combat.claw_hit/${variant}.ogg`),
+    path.join(
+      second.directory,
+      `resource-pack/assets/demo/sounds/combat.leaf_steps/${variant}.ogg`,
+    ),
   );
   assert.equal((await decodeVorbis(stereoOgg)).channels, 2, 'explicit stereo keeps both channels');
   const settings = JSON.parse(
     String(fs.readFileSync(path.join(second.directory, 'resource-pack/assets/demo/sounds.json'))),
-  )['combat.claw_hit'];
+  )['combat.leaf_steps'];
   assert.equal(settings.sounds.length, 1);
   assert.equal(settings.sounds[0].weight, 3);
   assert.equal(settings.sounds[0].volume, 0.5);
@@ -313,7 +316,7 @@ const main = async () => {
     unitsPerMeter: 1,
     pixelsPerUnit: 16,
     spriteFilter: 'nearest',
-    assets: [{ id: 'sound.hit', source: 'claw_hit', path: 'audio/hit' }],
+    assets: [{ id: 'sound.hit', source: 'leaf_steps', path: 'audio/hit' }],
   });
   write(selected);
   const engine = success(run('build')).exports.find((e: { id: string }) => e.id === 'engine');

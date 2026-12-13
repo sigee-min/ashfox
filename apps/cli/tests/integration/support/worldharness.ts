@@ -4,7 +4,7 @@ import {
   createAshfoxWorldPost,
   isWorldWaterMesh,
   mountAshfoxWorldWater,
-} from '../../../../../library/sdk/three/adapters/v185';
+} from '../../../../../packages/library/sdk/three/adapters/v185';
 import { createRainStreaks } from '../../../../../packages/render-core/src/worldLook';
 import { ObservationOutput } from '../../../../../packages/render-core/src/worldOutput';
 import { WorldObservationRenderer } from '../../../../../packages/render-core/src/worldRender';

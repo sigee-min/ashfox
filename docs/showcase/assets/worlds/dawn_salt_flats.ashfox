@@ -1,0 +1,40 @@
+ashfox 1
+world dawn_salt_flats {
+  import "../structures/nature/evaporite.ashfox" as natural_boulder;
+
+  terrain {
+    seed = 417; size = 128u; chunk_size = 64u; streaming = true;
+    sea_level = 0; ocean_floor = -9; edge = landlocked;
+    erosion { hydraulic = 0.34; thermal = 0.24; }
+    hydrology { rivers = 0; lakes = false; }
+  }
+  look {
+    preset = golden_hour; sun_elevation = 8deg; sun_azimuth = 78deg;
+    clouds { altitude = 108; coverage = 0.15; }
+    valley_mist { altitude = 12; density = 0.17; }
+  }
+  preview vista { camera = perspective; position = (-22, 7, 11); target = (32, 9, -7); camera { fov = 52; } stage = dawn; weather = clear; width = 720; height = 432; }
+  preview crossing { camera = perspective; position = (-14, 5, 8); target = (32, 5, -4); camera { fov = 65; } stage = dawn; weather = clear; width = 720; height = 432; }
+
+  region salt_pan {
+    landform = basin; at = (0, 0); radius = 60; elevation = 9;
+    climate = arid; blend = 12; ruggedness = 0.05;
+  }
+
+  region chalk {
+    landform = ridged_spire; at = (-41, -28); radius = 23; elevation = 33;
+    climate = tundra; blend = 12; ruggedness = 0.4;
+  }
+
+  road salt_run {
+    from = (-46, 25); through = [(-21, 9), (16, 5)]; to = (49, -13);
+    width = 4; max_slope = 0.24; surface = sand;
+  }
+
+  landmark needle { kind = monolith; at = (-40, -26); elevation = 38; }
+
+  scatter salt_crystals {
+    asset = glacial_boulder; biome = any; density = 0.12; min_spacing = 12;
+    avoid = [settlements, roads, water, cliffs];
+  }
+}

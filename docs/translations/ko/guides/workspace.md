@@ -12,13 +12,13 @@ CLI는 가장 가까운 `.ashfoxworkspace`를 위로 탐색하며 Git 루트나 
 
 {{source-code:1}}
 
-[쇼케이스 프로젝트](/downloads/showcase.zip)를 내려받아 압축을 풀거나 저장소의 `showcase/.ashfoxworkspace`·`showcase/assets/`·내장 `"std/..."` 모듈(`ashfox library std list`)을 참고하세요. 설정과 원본을 함께 Git에 보관하세요.
+[쇼케이스 프로젝트](/downloads/showcase.zip)를 내려받아 압축을 풀거나 저장소의 `docs/showcase/.ashfoxworkspace`·`docs/showcase/assets/`·내장 `"std/..."` 모듈(`ashfox library std list`)을 참고하세요. 설정과 원본을 함께 Git에 보관하세요.
 
 압축을 푼 예제 폴더에서 실행합니다.
 
 {{source-code:2}}
 
-CLI는 불변 번들과 출력 경로를 반환합니다. `build/current.json`으로 선택된 빌드를 확인하세요. 번들 해시를 추측하거나 수정 시각으로 고르지 마세요. 이 예제의 생성 폴더 `build/`와 `exports/`는 Git에서 제외됩니다.
+CLI는 불변 번들과 출력 경로를 반환합니다. `dist/build/current.json`으로 선택된 빌드를 확인하세요. 번들 해시를 추측하거나 수정 시각으로 고르지 마세요. 쇼케이스는 빌드와 출력 파일을 `dist/` 아래에 저장합니다.
 
 ## 루트 설정
 

@@ -13,8 +13,8 @@ fs.mkdirSync(path.join(project, 'assets/sprites'), { recursive: true });
 fs.mkdirSync(path.join(project, 'assets/models'), { recursive: true });
 fs.mkdirSync(path.join(project, 'assets/sounds'), { recursive: true });
 fs.copyFileSync(
-  path.join(root, 'showcase/assets/sprites/iron_sword.ashfox'),
-  path.join(project, 'assets/sprites/iron_sword.ashfox'),
+  path.join(root, 'docs/showcase/assets/sprites/seed_pouch.ashfox'),
+  path.join(project, 'assets/sprites/seed_pouch.ashfox'),
 );
 fs.writeFileSync(
   path.join(project, 'assets/models/rune_bricks.ashfox'),
@@ -44,8 +44,8 @@ model rune_bricks {
 }`,
 );
 fs.copyFileSync(
-  path.join(root, 'showcase/assets/sounds/claw_hit.ashfox'),
-  path.join(project, 'assets/sounds/claw_hit.ashfox'),
+  path.join(root, 'docs/showcase/assets/sounds/leaf_steps.ashfox'),
+  path.join(project, 'assets/sounds/leaf_steps.ashfox'),
 );
 const original: Record<string, any> = {
   format: 'ashfox-workspace',
@@ -58,7 +58,7 @@ const original: Record<string, any> = {
       manifest: {
         format: 'ashfox-package',
         version: 1,
-        entries: [{ name: 'iron_sword', path: 'iron_sword.ashfox' }],
+        entries: [{ name: 'seed_pouch', path: 'seed_pouch.ashfox' }],
         modules: [],
         dependencies: [],
       },
@@ -80,7 +80,7 @@ const original: Record<string, any> = {
       manifest: {
         format: 'ashfox-package',
         version: 1,
-        entries: [{ name: 'claw_hit', path: 'claw_hit.ashfox' }],
+        entries: [{ name: 'leaf_steps', path: 'leaf_steps.ashfox' }],
         modules: [],
         dependencies: [],
       },
@@ -91,8 +91,8 @@ const original: Record<string, any> = {
   build: { directory: 'dist/build' },
   exports: [
     {
-      name: 'iron_sword',
-      entry: { packageName: 'sprites', entryName: 'iron_sword' },
+      name: 'seed_pouch',
+      entry: { packageName: 'sprites', entryName: 'seed_pouch' },
       format: 'png',
       directory: 'dist/sprites',
     },
@@ -114,8 +114,8 @@ const original: Record<string, any> = {
       directory: 'dist/block_slab',
     },
     {
-      name: 'claw_hit',
-      entry: { packageName: 'sounds', entryName: 'claw_hit' },
+      name: 'leaf_steps',
+      entry: { packageName: 'sounds', entryName: 'leaf_steps' },
       format: 'wav',
       directory: 'dist/sounds',
     },
@@ -134,9 +134,9 @@ const original: Record<string, any> = {
       },
       itemDefinitions: 'modern',
       archive: true,
-      icon: 'iron_sword',
+      icon: 'seed_pouch',
       models: ['marker', 'marker_slab'],
-      items: [{ source: 'iron_sword', id: 'minecraft:iron_sword', parent: 'handheld' }],
+      items: [{ source: 'seed_pouch', id: 'minecraft:seed_pouch', parent: 'handheld' }],
       sounds: [],
     },
   ],
@@ -170,14 +170,14 @@ try {
   );
   assert.ok(files['pack.png']);
   const item = JSON.parse(
-    String(Buffer.from(files['assets/minecraft/items/iron_sword.json']).toString()),
+    String(Buffer.from(files['assets/minecraft/items/seed_pouch.json']).toString()),
   );
-  assert.equal(item.model.model, 'minecraft:item/iron_sword');
+  assert.equal(item.model.model, 'minecraft:item/seed_pouch');
   const model = JSON.parse(
-    String(Buffer.from(files['assets/minecraft/models/item/iron_sword.json']).toString()),
+    String(Buffer.from(files['assets/minecraft/models/item/seed_pouch.json']).toString()),
   );
-  assert.equal(model.textures.layer0, 'minecraft:item/iron_sword');
-  assert.ok(files['assets/minecraft/textures/item/iron_sword.png']);
+  assert.equal(model.textures.layer0, 'minecraft:item/seed_pouch');
+  assert.ok(files['assets/minecraft/textures/item/seed_pouch.png']);
   assert.ok(files['assets/minecraft/blockstates/stone.json']);
   // Two distinct block models merge; only assets/ files reach the pack (no lineage/hooks).
   assert.ok(files['assets/minecraft/blockstates/stone_slab.json']);
@@ -272,12 +272,12 @@ try {
   const other = combined.exports.find((e: { id: string }) => e.id === 'second_pack').directory;
   assert.ok(fs.existsSync(path.join(other, 'second_pack.zip')));
   assert.ok(
-    fs.existsSync(path.join(other, 'resource-pack/assets/minecraft/items/iron_sword.json')),
+    fs.existsSync(path.join(other, 'resource-pack/assets/minecraft/items/seed_pouch.json')),
   );
   const modern = combined.exports.find((e: { id: string }) => e.id === 'game_pack').directory;
   assert.equal(fs.existsSync(path.join(modern, 'game_pack.zip')), false);
   assert.ok(
-    fs.existsSync(path.join(modern, 'resource-pack/assets/minecraft/items/iron_sword.json')),
+    fs.existsSync(path.join(modern, 'resource-pack/assets/minecraft/items/seed_pouch.json')),
   );
   assert.deepEqual(
     JSON.parse(String(fs.readFileSync(path.join(modern, 'resource-pack/pack.mcmeta')))).pack,

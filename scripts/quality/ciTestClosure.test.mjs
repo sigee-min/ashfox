@@ -5,16 +5,10 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { ALWAYS_UNIT_BUDGET, buildTestClosureIndex, selectTestUnits } from './ciTestClosure.mjs';
 import { scanRuntimeReads } from './ciRuntimeReads.mjs';
-import {
-  assertExactPartition,
-  planAffectedJobs,
-  readCaptureGroups,
-  readChangedFiles,
-} from './ciShardPlan.mjs';
-
+import { assertExactPartition, planAffectedJobs } from './ciAssignments.mjs';
+import { readCaptureGroups } from './ciInventory.mjs';
 const require = createRequire(import.meta.url);
 const {
   affectedEffectfulModules,
@@ -22,14 +16,8 @@ const {
   eagerModuleClosure,
   resolveModuleClosure,
 } = require('./moduleGraph');
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const ALL = {
-  engine: true,
-  cli: true,
-  products: true,
-  site: true,
-  sound: true,
-};
+const ROOT = path.resolve(import.meta.dirname, '../..');
+const ALL = { engine: true, cli: true, products: true, site: true, sound: true };
 const NONE = Object.fromEntries(Object.keys(ALL).map((key) => [key, false]));
 const makeUnit = (kind, id) => ({ kind, id, cost: 1, exclusive: false });
 
@@ -73,15 +61,7 @@ assert.deepEqual(graphFixture({ 'entry.ts': "import type { Other } from './barre
   'inner.ts',
   'type.ts',
 ]);
-const wholeBarrel = [
-  'barrel.ts',
-  'effect.ts',
-  'entry.ts',
-  'inner.ts',
-  'leaf.ts',
-  'other.ts',
-  'type.ts',
-];
+const wholeBarrel = 'barrel.ts effect.ts entry.ts inner.ts leaf.ts other.ts type.ts'.split(' ');
 for (const source of [
   "import * as mod from './barrel';",
   "void import('./barrel');",
@@ -236,50 +216,50 @@ const scan = (source) =>
   scanRuntimeReads(path.join(ROOT, 'packages/engine-core/tests/fixture.test.ts'), source, ROOT);
 assert.deepEqual(
   scan(
-    "import { readFileSync } from 'node:fs'; readFileSync('showcase/assets/worlds/village.ashfox');",
+    "import { readFileSync } from 'node:fs'; readFileSync('docs/showcase/assets/worlds/village.ashfox');",
   ).roots,
-  new Set(['showcase']),
+  new Set(['docs/showcase/assets/worlds/village.ashfox']),
 );
 // Finding 4: unknown path segments must fail closed unless statically confined to the inferred root.
 assert.equal(
   scan(
-    "import fs from 'fs'; import path from 'path'; fs.readdirSync(path.join('library/std', name));",
+    "import fs from 'fs'; import path from 'path'; fs.readdirSync(path.join('packages/library/std', name));",
   ).always,
   true,
 );
 assert.equal(
   scan(
-    "import fs from 'fs'; import path from 'path'; fs.readFileSync(path.resolve('library/std', suppliedPath));",
+    "import fs from 'fs'; import path from 'path'; fs.readFileSync(path.resolve('packages/library/std', suppliedPath));",
   ).always,
   true,
 );
 assert.equal(
   scan(
-    "import fs from 'fs'; import path from 'path'; fs.readFileSync(path.resolve('library/std', '/abs/showcase/a.ashfox'));",
+    "import fs from 'fs'; import path from 'path'; fs.readFileSync(path.resolve('packages/library/std', '/abs/showcase/a.ashfox'));",
   ).always,
   true,
 );
 assert.equal(
   scan(
-    "import fs from 'fs'; import path from 'path'; fs.readFileSync(path.join('library/std', `../${suppliedPath}`));",
+    "import fs from 'fs'; import path from 'path'; fs.readFileSync(path.join('packages/library/std', `../${suppliedPath}`));",
   ).always,
   true,
 );
 assert.deepEqual(
   scan(
-    "import fs from 'fs'; import path from 'path'; const dir = 'library/std'; for (const e of fs.readdirSync(dir)) fs.readFileSync(path.join(dir, e));",
+    "import fs from 'fs'; import path from 'path'; const dir = 'packages/library/std'; for (const e of fs.readdirSync(dir)) fs.readFileSync(path.join(dir, e));",
   ),
-  { roots: new Set(['library/std']), spawnsCli: false, always: false },
+  { roots: new Set(['packages/library/std']), spawnsCli: false, always: false },
 );
 assert.equal(scan("import { readFileSync as read } from 'fs'; read(getPath());").always, true);
 assert.equal(scan("const { readFileSync: read } = require('fs'); read(getPath());").always, true);
 assert.equal(
-  scan("import fs from 'fs'; let file = 'showcase/a'; file = dynamic; fs.readFileSync(file);")
+  scan("import fs from 'fs'; let file = 'docs/showcase/a'; file = dynamic; fs.readFileSync(file);")
     .always,
   true,
 );
 assert.equal(
-  scan("import fs from 'fs'; fs.readFileSync('library/std/example.ashfox');").always,
+  scan("import fs from 'fs'; fs.readFileSync('packages/library/std/example.ashfox');").always,
   false,
 );
 
@@ -295,9 +275,10 @@ assert.deepEqual(scan("import { readFileSync } from 'node:fs'; readFileSync(0, '
 });
 assert.equal(scan("import fs from 'node:fs'; fs.readFileSync(3, 'utf8');").always, true);
 assert.deepEqual(
-  scan("import fs from 'fs'; const { readFileSync: read } = fs; read('library/std/a.ashfox');")
-    .roots,
-  new Set(['library/std']),
+  scan(
+    "import fs from 'fs'; const { readFileSync: read } = fs; read('packages/library/std/a.ashfox');",
+  ).roots,
+  new Set(['packages/library/std/a.ashfox']),
 );
 
 const makeFixtureTree = (root, sources) => {
@@ -341,7 +322,7 @@ try {
     [b]: "import { world } from '../src/index';",
     [c]: "import { world } from '../src/compiler/world/compile';",
     [reader]:
-      "import { readFileSync } from 'node:fs'; readFileSync('showcase/assets/worlds/example.ashfox');",
+      "import { readFileSync } from 'node:fs'; readFileSync('docs/showcase/assets/worlds/example.ashfox');",
     [unknown]: "import { readFileSync } from 'node:fs'; readFileSync(pathFromEnvironment);",
     [dyn]: 'import(pathFromEnvironment);',
     [`${cli}/src/main.ts`]: "import { world } from '@ashfox/engine-core';",
@@ -365,35 +346,46 @@ try {
     planAffectedJobs(units, flags, new Set(), files, groups, ix);
   const selected = (result, kind) => result.jobs.flatMap((job) => job[kind]).sort();
   const leafPlan = plan([leaf]);
+  const other = 'docs/showcase/assets/worlds/other.ashfox';
+  assert.deepEqual(selected(plan([other]), 'engine'), [dyn, unknown].sort());
+  const mixed = plan([leaf, world]);
+  assert.deepEqual(mixed, plan([world, leaf, world]));
+  assert.deepEqual(mixed.summary.excluded, ['engine:' + reader]);
+  assert.deepEqual(
+    mixed.summary.included,
+    units
+      .filter((unit) => unit.id !== reader)
+      .map((unit) => unit.kind + ':' + unit.id)
+      .sort(),
+  );
+  const testOnly = plan([cliDirect]);
+  assert.deepEqual(testOnly.summary.included, ['cli:' + cliDirect]);
+  assert.deepEqual(
+    testOnly.jobs.flatMap((job) => job.cli),
+    [cliDirect],
+  );
   assert.deepEqual(selected(leafPlan, 'engine'), [a, dyn, unknown].sort());
   assert.deepEqual(selected(leafPlan, 'cli'), [cliDirect]);
   assert.deepEqual(selected(leafPlan, 'capture'), []);
   assert.equal(leafPlan.summary.alwaysCounts.capture, 0);
   assert.deepEqual(selected(plan([world]), 'engine'), [b, c, dyn, unknown].sort());
   assert.deepEqual(selected(plan([world]), 'capture'), ['capture']);
-  // Finding 5: CLI build embedded release-data inputs select CLI subprocess units.
+  const moduleOnly = plan(['docs/showcase/assets/models/finishes/climbing_gecko.ashfox']);
+  assert.deepEqual(selected(moduleOnly, 'capture'), ['capture']);
+  assert.deepEqual(selected(moduleOnly, 'cli'), []);
   assert.deepEqual(selected(plan(['scripts/release/stable.json']), 'capture'), ['capture']);
   // CLI build helpers importing scripts/quality/manifest resolve cleanly instead of forcing always.
   assert.deepEqual(selected(plan(['scripts/quality/manifest/index.js']), 'capture'), ['capture']);
   assert.deepEqual(
-    selected(plan(['showcase/assets/worlds/example.ashfox']), 'engine'),
+    selected(plan(['docs/showcase/assets/worlds/example.ashfox']), 'engine'),
     [dyn, reader, unknown].sort(),
   );
   assert.deepEqual(
     selected(plan([`${engine}/package.json`]), 'engine'),
     [a, b, dyn, unknown].sort(),
   );
-  assert.deepEqual(selected(plan([leaf], { ...NONE, engine: true }), 'cli'), []);
-  for (const raw of ['null', '[]', '', '{broken', '[null]']) {
-    const full = plan(readChangedFiles('pull_request', raw), NONE);
-    assert.equal(full.summary.selectedByKind.engine, 6);
-    assert.equal(full.summary.selectedByKind.cli, 1);
-    assert.equal(full.summary.selectedByKind.capture, 1);
-  }
-  assert.deepEqual(
-    plan(readChangedFiles('push', JSON.stringify([leaf])), NONE).summary.selectedByKind,
-    { engine: 6, cli: 1, capture: 1 },
-  );
+  assert.deepEqual(selected(plan([leaf], { ...NONE, engine: true }), 'cli'), [cliDirect]);
+  assert.deepEqual(plan(null, NONE).summary.selectedByKind, { engine: 6, cli: 1, capture: 1 });
   // Literal require.resolve() is a dependency when used as a subprocess preload.
   const subprocess = test('subprocess');
   writeFileSync(
@@ -441,16 +433,16 @@ try {
   const mutatedCatalogTest = test('mutatedcatalog');
   makeFixtureTree(scratch, {
     [`${engine}/tests/cycleA.ts`]:
-      "import { B } from './cycleB'; export const A = false ? B : 'library/std/a.ashfox';",
+      "import { B } from './cycleB'; export const A = false ? B : 'packages/library/std/a.ashfox';",
     [`${engine}/tests/cycleB.ts`]:
-      "import { A } from './cycleA'; export const B = false ? A : 'library/std/b.ashfox';",
+      "import { A } from './cycleA'; export const B = false ? A : 'packages/library/std/b.ashfox';",
     [cyclicTest]: "import fs from 'node:fs'; import { A } from './cycleA'; fs.readFileSync(A);",
     [mutatedCatalogTest]:
-      "import fs from 'node:fs'; const catalog = [{ file: 'library/std/a.ashfox' }]; catalog[0].file = 'showcase/a.ashfox'; for (const entry of catalog) fs.readFileSync(entry.file);",
+      "import fs from 'node:fs'; const catalog = [{ file: 'packages/library/std/a.ashfox' }]; catalog[0].file = 'docs/showcase/a.ashfox'; for (const entry of catalog) fs.readFileSync(entry.file);",
   });
   const round2Sel = selectTestUnits(
     [makeUnit('engine', cyclicTest), makeUnit('engine', mutatedCatalogTest)],
-    ['showcase/a.ashfox'],
+    ['docs/showcase/a.ashfox'],
     groups,
     buildTestClosureIndex(scratch),
   );
@@ -482,19 +474,24 @@ const list = (runner, args) =>
 const realGroups = readCaptureGroups();
 const realUnits = [
   ...list('packages/engine-core/run.js', []).map((id) => makeUnit('engine', id)),
-  ...list('apps/cli/run.js', ['core']).map((id) => makeUnit('cli', id)),
+  ...list('apps/cli/run.js', ['default']).map((id) => makeUnit('cli', id)),
   ...Object.keys(realGroups).map((id) => makeUnit('capture', id)),
 ];
 const leaf = 'packages/engine-core/src/animation/playback.ts';
-const real = selectTestUnits(realUnits, [leaf], realGroups, buildTestClosureIndex(ROOT));
+const index = buildTestClosureIndex(ROOT);
+const real = selectTestUnits(realUnits, [leaf], realGroups, index);
+const sdk = 'packages/library/sdk/spec/lifeModels.ts';
+const sdkSelection = selectTestUnits(realUnits, [sdk], realGroups, index);
+for (const unit of realUnits) {
+  const { files } = index.resolveUnit(unit, realGroups);
+  if (![...files].some((file) => /\/support\/(propmodel|streets)\.ts$/.test(file))) continue;
+  assert.equal(sdkSelection.reasons[unit.kind + ':' + unit.id], sdk, unit.id);
+}
 for (const [kind, cap] of Object.entries(ALWAYS_UNIT_BUDGET)) {
   assert.ok(
     real.alwaysCounts[kind] <= cap,
     `${kind} always count ${real.alwaysCounts[kind]} exceeds ratchet ${cap}`,
   );
 }
-assert.ok(
-  real.selectedByKind.engine / real.totalByKind.engine < 0.25,
-  'leaf engine closure selects <25%',
-);
+assert.ok(real.selectedByKind.engine / real.totalByKind.engine < 0.25);
 console.log('ciTestClosure tests ok');

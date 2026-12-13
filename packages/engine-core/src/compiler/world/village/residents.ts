@@ -12,7 +12,7 @@ import type { VillageWalk } from './walkGrid';
 import {
   WORLD_TIME_STAGES,
   type WorldNpcArchetype,
-} from '../../../../../../library/sdk/spec/worldManifest';
+} from '../../../../../../packages/library/sdk/spec/worldManifest';
 
 /** Enough people to fill a market street without one behind every window. */
 const MAX_RESIDENTS = 24;

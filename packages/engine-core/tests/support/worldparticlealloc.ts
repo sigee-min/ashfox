@@ -3,13 +3,13 @@ import { readFileSync } from 'node:fs';
 import inspector from 'node:inspector';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import type { WorldAmbientPresetMap } from '../../../../library/sdk/spec/ambient';
+import type { WorldAmbientPresetMap } from '../../../../packages/library/sdk/spec/ambient';
 import {
   WORLD_HEIGHT_BIN_LAYOUT,
   WORLD_MANIFEST_SCHEMA_VERSION,
   type WorldAmbientEmitter,
-} from '../../../../library/sdk/spec/worldManifest';
-import { createAshfoxRuntime } from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/spec/worldManifest';
+import { createAshfoxRuntime } from '../../../../packages/library/sdk/three/adapters/v185';
 import { cameraLookingAt } from './worldparticles';
 
 interface Fixture {
@@ -44,7 +44,7 @@ const collectWorldUpdateIds = (
   const url = node.callFrame.url.replace(/\\/g, '/');
   const fn = node.callFrame.functionName;
   const nextUpdate =
-    inUpdate || (url.endsWith('/library/sdk/three/core/world.ts') && fn === 'update');
+    inUpdate || (url.endsWith('/packages/library/sdk/three/core/world.ts') && fn === 'update');
   // Native frames (including Math.min/max/sqrt) have no URL: attribute them to their caller's
   // module, but never exempt callees that have a module of their own.
   const modulePath = url || ownerModule;
@@ -71,7 +71,7 @@ const summarizeAllocationProfile = (profile: SamplingProfile) => {
     if (ALLOCATION_ALLOWLIST.some((path) => site.modulePath.endsWith(path))) {
       addonBytes += sample.size;
     } else {
-      if (site.modulePath.endsWith('/library/sdk/three/core/worldParticles.ts')) {
+      if (site.modulePath.endsWith('/packages/library/sdk/three/core/worldParticles.ts')) {
         particleBytes += sample.size;
       }
       const key = `${site.modulePath}:${site.name}`;
@@ -83,8 +83,8 @@ const summarizeAllocationProfile = (profile: SamplingProfile) => {
 
 // Deterministic ownership regression: only the SDK world update subtree counts.
 const testAllocationAttribution = (): void => {
-  const particle = '/library/sdk/three/core/worldParticles.ts';
-  const world = '/library/sdk/three/core/world.ts';
+  const particle = '/packages/library/sdk/three/core/worldParticles.ts';
+  const world = '/packages/library/sdk/three/core/world.ts';
   const addon = '/node_modules/three/examples/jsm/csm/CSM.js';
   const frame = (
     id: number,
@@ -345,7 +345,7 @@ const assertIntegratedBudget = (integratedAlloc: Awaited<ReturnType<MeasureAlloc
     `integrated world.update over ${INTEGRATED_FRAMES} frames: vendored CSM addon ${integratedAlloc.addonBytes} B (reported only), particle-owned ${integratedAlloc.particleBytes} B`,
   );
   const particleSites = [...integratedAlloc.bySite].filter(([site]) =>
-    site.includes('/library/sdk/three/core/worldParticles.ts:'),
+    site.includes('/packages/library/sdk/three/core/worldParticles.ts:'),
   );
   assert.equal(
     integratedAlloc.particleBytes,

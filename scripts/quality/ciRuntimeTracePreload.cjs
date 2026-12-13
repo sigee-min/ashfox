@@ -50,6 +50,7 @@ if (TRACE_DIR) {
   const trackedExports = new WeakMap();
   let currentUnit = null;
   let loaded = new Set();
+  let visited = new WeakSet();
   let reads = new Set();
   let namespaceReads = new Set();
   let descendantActivity = false;
@@ -75,16 +76,19 @@ if (TRACE_DIR) {
     fs.appendFileSync(outFile, `${JSON.stringify(record)}\n`);
     currentUnit = null;
     loaded = new Set();
+    visited = new WeakSet();
     reads = new Set();
     namespaceReads = new Set();
     descendantActivity = false;
   };
 
-  const recordLoadedTree = (mod, visited) => {
-    if (!mod || !mod.filename || visited.has(mod.filename)) return;
-    visited.add(mod.filename);
+  // Cached imports share subtrees. Walk each module once per unit. Later
+  // requires pass through patchedLoad, and cache replacements have new identities.
+  const recordLoadedTree = (mod) => {
+    if (!mod || !mod.filename || visited.has(mod)) return;
+    visited.add(mod);
     if (isRepoFile(mod.filename)) loaded.add(norm(mod.filename));
-    for (const child of mod.children ?? []) recordLoadedTree(child, visited);
+    for (const child of mod.children ?? []) recordLoadedTree(child);
   };
 
   const wrapExports = (exportsObj, rel) => {
@@ -94,20 +98,24 @@ if (TRACE_DIR) {
       const desc = Object.getOwnPropertyDescriptor(exportsObj, key);
       if (!desc || !desc.configurable || typeof desc.get !== 'function') continue;
       const origGet = desc.get;
+      // Raster loops can read the same export millions of times. Record a leaf
+      // once per unit, but always invoke live getters and follow barrel reads.
+      let recorded = -1;
       Object.defineProperty(exportsObj, key, {
         configurable: true,
         enumerable: desc.enumerable,
         set: desc.set,
         get() {
-          const prevInner = innerGetterFired;
           innerGetterFired = false;
           try {
             const value = origGet.call(this);
-            if (!innerGetterFired && currentUnit) reads.add(`${rel}\0${key}`);
+            if (!innerGetterFired && currentUnit && recorded !== seq) {
+              reads.add(`${rel}\0${key}`);
+              recorded = seq;
+            }
             return value;
           } finally {
             innerGetterFired = true;
-            if (prevInner) innerGetterFired = true;
           }
         },
       });
@@ -162,7 +170,7 @@ if (TRACE_DIR) {
     } else if (currentUnit && rel) {
       loaded.add(rel);
       const cached = Module._cache[resolved];
-      if (cached) recordLoadedTree(cached, new Set());
+      if (cached) recordLoadedTree(cached);
     }
     return origLoad.call(this, request, parent, isMain);
   };

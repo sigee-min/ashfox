@@ -1,0 +1,31 @@
+ashfox 1
+vfx firefly_spiral {
+  duration = 2s; fps = 24; loop = once;
+  palette { core = #ffffb7; mid = #e0ad35; edge = #308854; smoke = #154068; }
+  preview peak { time = 0.86s; background = dark; azimuth = 26; elevation = 27; width = 512; height = 512; }
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+
+  element thread : ribbon {
+    at = 0.05s..1.78s; blend = additive; color = edge;
+    points = [(5u, 0u, 0u), (0u, 3u, 5u), (-5u, 6u, 0u), (0u, 9u, -5u), (5u, 12u, 0u), (0u, 15u, 5u)];
+    width_start = 0.8u; width_end = 0.15u; profile = crossed; spin = 260deg;
+    alpha = 0 -> 0.88 ease_out -> 0 ease_in;
+  }
+
+  element wink : dome {
+    at = 0.57s..1.42s; blend = additive; color = core;
+    shape = sphere; radius = 2u; subdiv = 1; position = (0u, 9u, 0u);
+    texture starburst { spikes = 6; seed = 88; } scale = 0.1 -> 1 -> 0.1;
+    alpha = 0 -> 0.88 ease_out -> 0 ease_in;
+  }
+
+  emitter swarm : voxel_burst {
+    at = 0s..0.69s; count = 15; seed = 321;
+    shape = ring(5u); particle = cross_card; blend = additive;
+    speed = 6u..14u; life = 0.91s..1.29s;
+    gravity = 4u; drag = 0.9;
+    vortex { axis = (0, 1, 0); center = (0u, 6u, 0u); strength = 21; }
+    size_over_life = 0.3u -> 1.4u -> 0u;
+    color_over_life = core -> mid -> edge;
+  }
+}

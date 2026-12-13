@@ -1,3 +1,4 @@
+import { compileTestModels } from '../support/propbundle';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
@@ -19,8 +20,8 @@ import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 // The showcase entries these draw-call checks inspect; one slice compiles them once.
 const compileDrawCallShowcase = () =>
   sliceShowcaseWorkspaceCached({
-    models: ['knight_paladin', 'palisade_wall'],
-    structures: ['tavern', 'blacksmith'],
+    models: ['tideline_heron'],
+    structures: ['cliff_archive', 'kiln_hall'],
   });
 const validator = require('gltf-validator') as {
   validateBytes: (data: Uint8Array) => Promise<{
@@ -37,23 +38,23 @@ const parseGlbJson = (glb: Uint8Array): Record<string, unknown> => {
   >;
 };
 
-const testKnightPaladinAndTavernDrawCalls = async (): Promise<void> => {
+const testHeronAndArchiveDrawCalls = async (): Promise<void> => {
   const compiled = compileDrawCallShowcase();
 
-  const paladin = compiled.products.find(
-    (p) => p.kind === 'model' && p.entry.entryName === 'knight_paladin',
+  const heron = compiled.products.find(
+    (p) => p.kind === 'model' && p.entry.entryName === 'tideline_heron',
   );
-  assert.ok(paladin && paladin.kind === 'model');
+  assert.ok(heron && heron.kind === 'model');
   const opened = openAssetProject({
-    workspace: paladin.workspace,
-    entry: paladin.entry,
-    identity: { id: 'knight_paladin', revision: 'r1', createdAt: '2026-01-01T00:00:00.000Z' },
+    workspace: heron.workspace,
+    entry: heron.entry,
+    identity: { id: 'tideline_heron', revision: 'r1', createdAt: '2026-01-01T00:00:00.000Z' },
   });
   assert.equal(opened.ok, true);
   if (!opened.ok) return;
   const doc = opened.project.document;
   const texByKey = new Map(Object.values(doc.textures).map((t) => [t.source.key, t]));
-  const adapted = adaptProjectForExport(doc, { target: 'glb', modelPath: 'knight_paladin' });
+  const adapted = adaptProjectForExport(doc, { target: 'glb', modelPath: 'tideline_heron' });
   const validated = validateExportTarget(adapted, { profileId: 'gltf.2', errorMessage: 'err' });
   const bundle = await exportGltfResolved(validated.document, opened.project.build, {
     resolveBlob: async (ref) => {
@@ -66,7 +67,7 @@ const testKnightPaladinAndTavernDrawCalls = async (): Promise<void> => {
   const glbFile = bundle.files.find((f) => f.kind === 'binary' && f.role === 'model');
   assert.ok(glbFile && glbFile.kind === 'binary');
   const metrics = inspectGlbPerformance(glbFile.data);
-  assert.ok(metrics.drawCalls <= 2, `Expected knight_paladin DC <= 2, got ${metrics.drawCalls}`);
+  assert.ok(metrics.drawCalls <= 2, `Expected tideline_heron DC <= 2, got ${metrics.drawCalls}`);
   assert.ok(metrics.samplerCount <= 2, `Expected samplers <= 2, got ${metrics.samplerCount}`);
   assert.equal(metrics.lod2DrawCalls, 1);
   const nonSizeViolations = evaluateGlbPerformance(glbFile.data, 'creature').violations.filter(
@@ -116,20 +117,17 @@ const testKnightPaladinAndTavernDrawCalls = async (): Promise<void> => {
     'Static part should merge into skinned mesh',
   );
 
-  // Verify tavern structure draw calls & LOD1 opaque collapse
-  const tavern = compiled.products.find(
-    (p) => p.kind === 'structure' && p.entry.entryName === 'tavern',
+  // Verify archive structure draw calls & LOD1 opaque collapse
+  const archive = compiled.products.find(
+    (p) => p.kind === 'structure' && p.entry.entryName === 'cliff_archive',
   );
-  assert.ok(tavern && tavern.kind === 'structure');
-  const tGlb = buildStructureGlbBytes(tavern.structure);
+  assert.ok(archive && archive.kind === 'structure');
+  const tGlb = buildStructureGlbBytes(archive.structure);
   const tMetrics = inspectGlbPerformance(tGlb);
-  assert.ok(
-    tMetrics.drawCalls <= 10,
-    `Expected tavern DC <= 10 (was 15), got ${tMetrics.drawCalls}`,
-  );
+  assert.ok(tMetrics.drawCalls <= 10, `Expected archive DC <= 10, got ${tMetrics.drawCalls}`);
   assert.ok(
     tMetrics.samplerCount <= 2,
-    `Expected tavern samplers <= 2, got ${tMetrics.samplerCount}`,
+    `Expected archive samplers <= 2, got ${tMetrics.samplerCount}`,
   );
   assert.equal(tMetrics.lod2DrawCalls, 1);
   const tRep = await validator.validateBytes(tGlb);
@@ -137,10 +135,7 @@ const testKnightPaladinAndTavernDrawCalls = async (): Promise<void> => {
 };
 
 const testUniqueStaticPropBakesIntoStructureMeshAndLod1 = async (): Promise<void> => {
-  const compiled = compileDrawCallShowcase();
-  const barrier = compiled.products.find(
-    (p) => p.kind === 'model' && p.entry.entryName === 'palisade_wall',
-  );
+  const barrier = compileTestModels(['village_wall']).get('village_wall');
   assert.ok(barrier && barrier.kind === 'model');
 
   const baseSrc = `ashfox 1
@@ -202,20 +197,18 @@ structure prop_hall {
 
 const testLod1PreservesDistinctVoxelAtlas = async (): Promise<void> => {
   const compiled = compileDrawCallShowcase();
-  const barrier = compiled.products.find(
-    (p) => p.kind === 'model' && p.entry.entryName === 'palisade_wall',
-  );
+  const barrier = compileTestModels(['village_wall']).get('village_wall');
   assert.ok(barrier && barrier.kind === 'model');
-  const blacksmith = compiled.products.find(
-    (p) => p.kind === 'structure' && p.entry.entryName === 'blacksmith',
+  const kiln = compiled.products.find(
+    (p) => p.kind === 'structure' && p.entry.entryName === 'kiln_hall',
   );
-  assert.ok(blacksmith && blacksmith.kind === 'structure');
+  assert.ok(kiln && kiln.kind === 'structure');
   const inst = {
     assetKey: 'crate',
     translation: [0, 1, 0] as const,
     rotation: 0 as const,
   };
-  const baseStruct = blacksmith.structure;
+  const baseStruct = kiln.structure;
   const withProp = {
     ...baseStruct,
     customModels: { ...baseStruct.customModels, crate: barrier.model },
@@ -276,10 +269,7 @@ const testLod1PreservesDistinctVoxelAtlas = async (): Promise<void> => {
 };
 
 const testScalarPbrDiffAndOversizedAtlasFallback = async (): Promise<void> => {
-  const compiled = compileDrawCallShowcase();
-  const barrier = compiled.products.find(
-    (p) => p.kind === 'model' && p.entry.entryName === 'palisade_wall',
-  );
+  const barrier = compileTestModels(['village_wall']).get('village_wall');
   assert.ok(barrier && barrier.kind === 'model');
   const opened = openAssetProject({
     workspace: barrier.workspace,
@@ -460,7 +450,7 @@ const testScalarPbrDiffAndOversizedAtlasFallback = async (): Promise<void> => {
 };
 
 const main = async (): Promise<void> => {
-  await testKnightPaladinAndTavernDrawCalls();
+  await testHeronAndArchiveDrawCalls();
   await testUniqueStaticPropBakesIntoStructureMeshAndLod1();
   await testLod1PreservesDistinctVoxelAtlas();
   await testScalarPbrDiffAndOversizedAtlasFallback();

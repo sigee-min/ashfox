@@ -11,7 +11,7 @@ import {
 } from '../../src';
 import { decodePrimitive, parseGlb } from './blockglb';
 
-const STD_DIR = path.join(path.resolve(__dirname, '../../../..'), 'library', 'std');
+const STD_DIR = path.join(path.resolve(__dirname, '../../../..'), 'packages/library/std');
 
 const loadStd = (dir: string, rel = '', out = new Map<string, string>()): Map<string, string> => {
   for (const entry of fs
@@ -241,9 +241,9 @@ assertOk(
   'models/log_test.ashfox',
   `ashfox 1\nmodel log_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.FallenLogSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart bark box { fill = tone; } chart bark_top box { fill = tone; } chart hollow box { fill = tone; } chart stub box { fill = tone; } chart moss box { fill = tone; } chart fungus box { fill = tone; } } }\n  use fol.FallenLog as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
 );
-const assertNoFloating = (spec: string, entry: string, file: string, src: string): void => {
+const assertNoFloating = (spec: string, entry: string, file: string, src: string) => {
   const res = assertOk(spec, entry, file, src);
-  if (!res.ok) return;
+  assert.ok(res.ok);
   const prod = res.products.find((p) => p.kind === 'model');
   assert.ok(prod && prod.kind === 'model');
   const audit = evaluateAssetQuality(prod);
@@ -251,9 +251,10 @@ const assertNoFloating = (spec: string, entry: string, file: string, src: string
   assert.equal(gate?.passed, true, `${spec}: ${gate?.message ?? 'missing gate'}`);
   const buried = audit.hardGates.find((g) => g.id === 'no_buried_hidden_cubes');
   assert.equal(buried?.passed, true, `${spec}: ${buried?.message ?? 'missing buried gate'}`);
+  return res;
 };
 
-assertNoFloating(
+const berryRes = assertNoFloating(
   'std/model/nature/foliage#BerryBush',
   'bush_test',
   'models/bush_test.ashfox',
@@ -411,20 +412,7 @@ const verifyFoliageCrossGlbs = async (): Promise<void> => {
   await assertOrthogonalCrossGlb('FernCluster', fernRes, 8);
   await assertOrthogonalCrossGlb('Reeds', reedRes);
   await assertTwoSidedMaskedPlanes('GrassTuft', grassRes);
-  const berrySrc = fs.readFileSync(
-    path.join(
-      path.resolve(__dirname, '../../../..'),
-      'showcase/assets/models/berry_thicket.ashfox',
-    ),
-    'utf8',
-  );
-  const berryRes = assertOk(
-    'showcase/assets/models/berry_thicket',
-    'berry_thicket',
-    'models/berry_thicket.ashfox',
-    berrySrc,
-  );
-  await assertTwoSidedMaskedPlanes('berry_thicket', berryRes);
+  await assertTwoSidedMaskedPlanes('BerryBush', berryRes);
   assert.ok(
     fs.statSync(path.join(STD_DIR, 'model', 'nature', 'foliage.ashfox')).size <= 20000,
     'foliage.ashfox stays <= 20,000 bytes',

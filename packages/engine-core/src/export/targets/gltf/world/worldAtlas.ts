@@ -1,4 +1,4 @@
-import { validPomDepth } from '../../../../../../../library/sdk/spec/surface';
+import { validPomDepth } from '../../../../../../../packages/library/sdk/spec/surface';
 import { createLazyValue } from '../../../../lazy';
 import {
   DEFAULT_ASHFOX_SETTINGS,

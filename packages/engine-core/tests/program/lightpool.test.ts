@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { WORLD_ATMO_TUNING } from '../../../../library/sdk/spec/atmo';
+import { WORLD_ATMO_TUNING } from '../../../../packages/library/sdk/spec/atmo';
 import {
   type AshfoxWorldLightFixture,
   type AshfoxWorldNightLight,
@@ -9,7 +9,7 @@ import {
   createWorldLighting,
   lampGlowLevel,
   selectNearbyLights,
-} from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import {
   placeSettlementStructures,
   type SettlementPlacement,

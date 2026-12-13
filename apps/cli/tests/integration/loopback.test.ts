@@ -79,7 +79,7 @@ const assertCapabilityDenials = async (port: number, tokenPrefix: string): Promi
     '/000000000000000000000000000000000000000000000000/world.world.json',
     `${tokenPrefix}/../world.world.json`,
     '/chunks/c_0_0.glb',
-    '/structures/tavern.glb',
+    '/structures/kiln_hall.glb',
   ]) {
     const nullRes = await rawRequest(port, badPath, { origin: 'null' });
     assert.equal(nullRes.status, 403, `expected 403 for Origin: null on ${badPath}`);
@@ -123,7 +123,7 @@ const assertCapabilityReads = async (port: number, tokenPrefix: string): Promise
   assert.equal(viewerPreflight.acao, 'null');
   assert.equal(viewerPreflight.vary, 'Origin');
 
-  const directRead = await rawRequest(port, `${tokenPrefix}/structures/tavern.glb`);
+  const directRead = await rawRequest(port, `${tokenPrefix}/structures/kiln_hall.glb`);
   assert.equal(directRead.status, 200);
   assert.equal(directRead.acao, undefined);
   assert.equal(directRead.body, 'glTF-structure');
@@ -133,7 +133,7 @@ const testCapabilityLoopbackGuard = async (): Promise<void> => {
   const files = new Map<string, string>([
     ['world.world.json', '{"id":"demo"}'],
     ['chunks/c_0_0.glb', 'glTF-chunk'],
-    ['structures/tavern.glb', 'glTF-structure'],
+    ['structures/kiln_hall.glb', 'glTF-structure'],
   ]);
   const handle = await startLoopbackServer({
     requireCapability: true,

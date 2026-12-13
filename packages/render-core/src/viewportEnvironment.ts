@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import {
   createAshfoxWorldAtmosphere,
   createAshfoxWorldPost,
-} from '../../../library/sdk/three/adapters/v185';
-import type { LookQualityTier, ResolvedLook } from '../../../library/sdk/spec/look';
-import { atmosphereFromLook } from '../../../library/sdk/spec/lookAtmosphere';
-import { readResolvedLook } from '../../../library/sdk/spec/lookWire';
+} from '../../../packages/library/sdk/three/adapters/v185';
+import type { LookQualityTier, ResolvedLook } from '../../../packages/library/sdk/spec/look';
+import { atmosphereFromLook } from '../../../packages/library/sdk/spec/lookAtmosphere';
+import { readResolvedLook } from '../../../packages/library/sdk/spec/lookWire';
 import { deriveTimeStages } from '../../engine-core/src/compiler/world/atmoLook';
 
 export interface StudioOptions {

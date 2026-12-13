@@ -1,7 +1,7 @@
 /**
  * Canonical fail-closed `.world.json` wire schema, validator and `.height.bin`
  * decoder for the world exporter in `worldChunk.ts`. The host-neutral source
- * lives in `library/sdk/spec/worldManifest.ts` so the SDK generators can
+ * lives in `packages/library/sdk/spec/worldManifest.ts` so the SDK generators can
  * project it; every engine-core and runtime consumer imports it from here or
  * through `@ashfox/engine-core/exports/worldSdk`.
  */
@@ -21,5 +21,5 @@ export {
   type WorldAtmosphereWire,
   type WorldManifestWire,
   type WorldTimeStage,
-} from '../../../../../../../library/sdk/spec/worldManifest';
-export type { WorldAmbienceWire } from '../../../../../../../library/sdk/spec/ambience';
+} from '../../../../../../../packages/library/sdk/spec/worldManifest';
+export type { WorldAmbienceWire } from '../../../../../../../packages/library/sdk/spec/ambience';

@@ -1,4 +1,4 @@
-import { WORLD_LIVESTOCK } from '../../../../../../library/sdk/spec/lifeModels';
+import { WORLD_LIVESTOCK } from '../../../../../../packages/library/sdk/spec/lifeModels';
 import type { WorldCompiledSettlement } from '../contract';
 import {
   distToPlacementBox,
@@ -12,7 +12,7 @@ import type { WorldAnimal, WorldLifeLoop } from './lifeTypes';
 import {
   WORLD_TIME_STAGES,
   type WorldTimeStage,
-} from '../../../../../../library/sdk/spec/worldManifest';
+} from '../../../../../../packages/library/sdk/spec/worldManifest';
 import { traceLoop, type LifeSpot } from './lifeLoop';
 import { buildingRoleProfile } from './roles';
 import type { VillageWalk } from './walkGrid';

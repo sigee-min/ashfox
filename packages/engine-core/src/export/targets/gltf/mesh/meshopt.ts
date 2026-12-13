@@ -3,7 +3,7 @@ import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import type { CompiledGltf } from '../build';
 import type { GltfAccessor, GltfBufferView, GltfDocument } from '../contract';
 import { encodeMeshoptBufferViews } from './meshoptEncode';
-import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../../../../../library/sdk/spec/worldManifest';
+import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../../../../../packages/library/sdk/spec/worldManifest';
 
 interface ReorderCandidate {
   vertexView: number;

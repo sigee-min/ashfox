@@ -264,16 +264,16 @@ const testLandingLabels = async (viewer, metrics, locale, expected) => {
 };
 
 const testStudioLabels = async (viewer, metrics, locale, expected, generic, deferred) => {
-  const title = { textContent: assetTitle(locale, 'goblin_wolf_rider') };
+  const title = { textContent: assetTitle(locale, 'tideline_heron') };
   const host = titleHost(metrics, title, '[data-studio-stage]', '[data-inspector-title]');
   const mount = (file, domain = 'model') =>
     viewer.mount(host, `https://example.test/${file}.glb`, { domain });
-  const ctrl = await mount('goblin_wolf_rider');
+  const ctrl = await mount('tideline_heron');
   assert.ok(ctrl);
   try {
     assert.equal(canvasLabel(host), expected(title.textContent));
-    title.textContent = assetTitle(locale, 'tavern');
-    const next = mount('tavern', 'structure');
+    title.textContent = assetTitle(locale, 'tidal_observatory');
+    const next = mount('tidal_observatory', 'structure');
     assert.equal(
       canvasLabel(host),
       expected(title.textContent),
@@ -294,7 +294,7 @@ const testStudioLabels = async (viewer, metrics, locale, expected, generic, defe
     assert.equal(await mount('untitled'), ctrl);
     assert.equal(canvasLabel(host), generic);
 
-    title.textContent = assetTitle(locale, 'flame_cleave');
+    title.textContent = assetTitle(locale, 'spore_bloom');
     assert.equal(await mount('missing', 'vfx'), null);
     assert.equal(
       canvasLabel(host),

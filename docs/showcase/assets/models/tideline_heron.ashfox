@@ -1,0 +1,194 @@
+ashfox 1
+model tideline_heron {
+  export surface contract HeroFinish {
+    material = opaque;
+    chart shank box { coverage = opaque; }
+    chart heel box { coverage = opaque; }
+    chart toe box { coverage = opaque; }
+    chart breast box { coverage = opaque; }
+    chart mantle box { coverage = opaque; }
+    chart tailfan box { coverage = opaque; }
+    chart fold box { coverage = opaque; }
+    chart quill box { coverage = opaque; }
+    chart rise box { coverage = opaque; }
+    chart bend box { coverage = opaque; }
+    chart throat box { coverage = opaque; }
+    chart skull box { coverage = opaque; }
+    chart crown box { coverage = opaque; }
+    chart crest box { coverage = opaque; }
+    chart eye box { coverage = opaque; }
+    chart pupil box { coverage = opaque; }
+    chart beak box { coverage = opaque; }
+    chart point box { coverage = opaque; }
+  }
+  export surface hero_paint: HeroFinish {
+    material = opaque;
+    texture atlas {
+      density = 2; background = ink; background_alpha = 255;
+      palette {
+        ink = ramp(#273649, cool);
+        coat = ramp(#83aac1, organic);
+        light = ramp(#f7efdb, warm);
+        trim = ramp(#e39838, metal);
+        signal = ramp(#ffc44d, vivid);
+        shade = ramp(#425877, stone);
+      }
+      chart shank box { fill = trim; grain = soft; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
+      chart heel box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart toe box { fill = trim; grain = soft; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
+      chart breast box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
+      chart mantle box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart tailfan box { fill = ink; grain = soft; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart fold box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart quill box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart rise box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
+      chart bend box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart throat box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
+      chart skull box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
+      chart crown box { fill = ink; grain = soft; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart crest box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart eye box { fill = signal; grain = none; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart pupil box { fill = ink; grain = soft; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      chart beak box { fill = trim; grain = soft; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
+      chart point box { fill = signal; grain = none; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+      tone painterly;
+      grain soft { seed = 43; }
+    }
+  }
+
+  export rig contract HeroRig {
+    joint root { parent = none; role = root; channels = rotation; }
+    joint fan { parent = root; role = tail; channels = rotation; }
+    joint wings { parent = root; role = body; channels = rotation; }
+    joint neck { parent = root; role = neck; channels = rotation; }
+    joint head { parent = neck; role = head; channels = rotation; }
+    joint bill { parent = head; role = head; channels = rotation; }
+  }
+
+  export skeleton HeroFrame implements HeroRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind fan { parent_origin = (0u, 14u, 5u); }
+    bind wings { parent_origin = (0u, 14u, -3u); }
+    bind neck { parent_origin = (0u, 15u, -4u); }
+    bind head { parent_origin = (0u, 9u, 1u); }
+    bind bill { parent_origin = (0u, 1u, -4u); }
+  }
+
+  export component HeroForm {
+    requires rig rigging: HeroRig;
+    requires surface finish: HeroFinish;
+    bind bone root to rigging.root;
+    bind bone fan to rigging.fan;
+    bind bone wings to rigging.wings;
+    bind bone neck to rigging.neck;
+    bind bone head to rigging.head;
+    bind bone bill to rigging.bill;
+    geometry {
+      bone root {
+        cube shank { origin = (-2.5u, 1u, -1u); size = (1u, 11u, 1u); surface = finish.shank; mirror_x = other_shank; }
+        cube heel { origin = (-3u, 5u, -1.5u); size = (2u, 2u, 2u); surface = finish.heel; mirror_x = other_heel; }
+        cube toe { origin = (-3u, 0u, -4u); size = (2u, 1u, 5u); surface = finish.toe; mirror_x = other_toe; pivot = (-2u, 0.5u, -1.5u); rotation = (0deg, 16deg, 0deg); }
+        cube breast { origin = (-3u, 10u, -6u); size = (6u, 6u, 11u); surface = finish.breast; pivot = (0u, 13u, -0.5u); rotation = (-9deg, 0deg, 0deg); }
+        cube mantle { origin = (-4u, 12u, -4u); size = (8u, 5u, 10u); surface = finish.mantle; }
+        bone fan {
+          cube tailfan { origin = (-2u, 13u, 5u); size = (4u, 2u, 5u); surface = finish.tailfan; pivot = (0.0u, 14.0u, 7.5u); rotation = (-10deg, 0deg, 0deg); }
+        }
+        bone wings {
+          cube fold { origin = (-5u, 12u, -3u); size = (2u, 4u, 10u); surface = finish.fold; mirror_x = other_fold; pivot = (-4.0u, 14.0u, 2.0u); rotation = (-10deg, 0deg, 0deg); }
+          cube quill { origin = (-5.5u, 14u, -2u); size = (1u, 2u, 7u); surface = finish.quill; mirror_x = other_quill; pivot = (-5.0u, 15.0u, 1.5u); rotation = (-13deg, 0deg, 0deg); }
+        }
+        bone neck {
+          cube rise { origin = (-1.5u, 14u, -6u); size = (3u, 6u, 3u); surface = finish.rise; pivot = (0.0u, 17.0u, -4.5u); rotation = (12deg, 0deg, 0deg); }
+          cube bend { origin = (-1.5u, 18u, -5u); size = (3u, 3u, 4u); surface = finish.bend; pivot = (0u, 19.5u, -3u); rotation = (12deg, 0deg, 0deg); }
+          cube throat { origin = (-1u, 20u, -4u); size = (2u, 5u, 3u); surface = finish.throat; pivot = (0.0u, 22.5u, -2.5u); rotation = (-12deg, 0deg, 0deg); }
+          bone head {
+            cube skull { origin = (-2u, 24u, -7u); size = (4u, 4u, 6u); surface = finish.skull; }
+            cube crown { origin = (-2.5u, 27u, -6u); size = (5u, 1u, 7u); surface = finish.crown; pivot = (0u, 27.5u, -2.5u); rotation = (-7deg, 0deg, 0deg); }
+            cube crest { origin = (-1u, 27u, 0u); size = (2u, 1u, 5u); surface = finish.crest; pivot = (0.0u, 27.5u, 2.5u); rotation = (-15deg, 0deg, 0deg); }
+            cube eye { origin = (-2.5u, 25.5u, -6u); size = (1u, 2u, 2u); surface = finish.eye; mirror_x = other_eye; }
+            cube pupil { origin = (-3u, 25.5u, -6u); size = (1u, 2u, 2u); surface = finish.pupil; mirror_x = other_pupil; }
+            bone bill {
+              cube beak { origin = (-1u, 24u, -13u); size = (2u, 2u, 7u); surface = finish.beak; }
+              cube point { origin = (-0.5u, 25u, -17u); size = (1u, 1u, 4u); surface = finish.point; }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  export motion fish for HeroRig {
+    duration = 2s; fps = 24; loop = loop;
+    track fan.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 0.5s = (8deg, 0deg, 0deg) linear;
+      key 1s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (-8deg, 0deg, 0deg) linear;
+      key 2s = (0deg, 0deg, 0deg) linear;
+    }
+    track wings.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 0.5s = (-5deg, 0deg, 0deg) linear;
+      key 1s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (5deg, 0deg, 0deg) linear;
+      key 2s = (0deg, 0deg, 0deg) linear;
+    }
+    track neck.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 0.5s = (-14deg, 0deg, 0deg) linear;
+      key 1s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (14deg, 0deg, 0deg) linear;
+      key 2s = (0deg, 0deg, 0deg) linear;
+    }
+    track head.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 0.5s = (19deg, 12deg, 0deg) linear;
+      key 1s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (-19deg, -12deg, 0deg) linear;
+      key 2s = (0deg, 0deg, 0deg) linear;
+    }
+    track bill.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 0.5s = (5deg, 0deg, 0deg) linear;
+      key 1s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (-5deg, 0deg, 0deg) linear;
+      key 2s = (0deg, 0deg, 0deg) linear;
+    }
+  }
+
+  export motion idle for HeroRig {
+    duration = 3s; fps = 24; loop = loop;
+    track fan.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (3deg, 0deg, 0deg) linear;
+      key 3s = (0deg, 0deg, 0deg) linear;
+    }
+    track wings.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (-2deg, 0deg, 0deg) linear;
+      key 3s = (0deg, 0deg, 0deg) linear;
+    }
+    track neck.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (-5deg, 0deg, 0deg) linear;
+      key 3s = (0deg, 0deg, 0deg) linear;
+    }
+    track head.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (6deg, 4deg, 0deg) linear;
+      key 3s = (0deg, 0deg, 0deg) linear;
+    }
+    track bill.rotation {
+      key 0s = (0deg, 0deg, 0deg) linear;
+      key 1.5s = (2deg, 0deg, 0deg) linear;
+      key 3s = (0deg, 0deg, 0deg) linear;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; crowd = true; }
+  skeleton = HeroFrame;
+  motions = [idle, fish];
+  use HeroForm as body { rigging = HeroRig; finish = hero_paint; }
+  preview portrait { clip = "fish"; time = 0.5; azimuth = 36; elevation = 18; }
+  preview movement { kind = gif; clip = "fish"; }
+}

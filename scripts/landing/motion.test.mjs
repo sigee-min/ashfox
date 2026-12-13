@@ -11,8 +11,8 @@ import { createHudState } from '../../apps/site/src/studio/stage/hud.js';
 const require = createRequire(import.meta.url);
 const { buildSync } = require('esbuild');
 const { SDK_TEXT_LOADERS } = require(path.join(repoRoot, 'scripts/shared/sdkLibrary.js'));
-const MODEL_URL = '/media/goblin-wolf-rider.glb';
-const VFX_URL = '/media/flame-cleave.glb';
+const MODEL_URL = '/media/tideline-heron.glb';
+const VFX_URL = '/media/spore-bloom.glb';
 
 const bundleMotion = async (tempDir) => {
   const outfile = path.join(tempDir, 'motion-unit.bundle.mjs');
@@ -141,15 +141,15 @@ const makeRigRoot = (THREE) => {
 const testUnitReducedStart = (THREE, createMotionController, modelClips, vfxClips) => {
   const query = makeReducedQuery(true);
   const model = createMotionController(query);
-  model.attach(makeRigRoot(THREE), modelClips, 'mounted_gallop');
-  assert.equal(model.getState().activeClip, 'mounted_gallop');
+  model.attach(makeRigRoot(THREE), modelClips, 'fish');
+  assert.equal(model.getState().activeClip, 'fish');
   assert.equal(model.getState().playing, false);
   model.update(0.3);
   assert.equal(model.getState().time, 0);
 
   const vfx = createMotionController(query);
-  vfx.attach(makeRigRoot(THREE), vfxClips, 'flame_cleave');
-  assert.equal(vfx.getState().activeClip, 'flame_cleave');
+  vfx.attach(makeRigRoot(THREE), vfxClips, 'spore_bloom');
+  assert.equal(vfx.getState().activeClip, 'spore_bloom');
   assert.equal(vfx.getState().playing, false);
   vfx.replay({ auto: true });
   assert.equal(vfx.getState().playing, false);
@@ -169,11 +169,11 @@ const testUnitReducedStart = (THREE, createMotionController, modelClips, vfxClip
 const testUnitToggleAndUserOverride = (THREE, createMotionController, modelClips, vfxClips) => {
   const query = makeReducedQuery(false);
   const model = createMotionController(query);
-  model.attach(makeRigRoot(THREE), modelClips, 'mounted_gallop');
+  model.attach(makeRigRoot(THREE), modelClips, 'fish');
   assert.equal(model.getState().playing, true);
 
   const vfx = createMotionController(query);
-  vfx.attach(makeRigRoot(THREE), vfxClips, 'flame_cleave');
+  vfx.attach(makeRigRoot(THREE), vfxClips, 'spore_bloom');
   vfx.update(0.5);
   assert.equal(vfx.getState().playing, false, 'one-shot VFX stops at end');
   vfx.replay({ auto: true });
@@ -285,8 +285,8 @@ const setupLandingHarness = (metrics, initialReduced, glbByUrl) => {
     },
   };
   const stage = makeFakeElement('section', metrics);
-  const model = makeSceneHost(metrics, 'model', MODEL_URL, 'mounted_gallop');
-  const vfx = makeSceneHost(metrics, 'vfx', VFX_URL, 'flame_cleave');
+  const model = makeSceneHost(metrics, 'model', MODEL_URL, 'fish');
+  const vfx = makeSceneHost(metrics, 'vfx', VFX_URL, 'spore_bloom');
   const hosts = [model.host, vfx.host];
 
   const matchMediaFn = (query) =>
@@ -398,14 +398,14 @@ const runLiveLandingCase = async (tempDir, landingSource, glbByUrl, initialReduc
     );
     const modelCtrl = mounted.get(harness.modelHost);
     const vfxCtrl = mounted.get(harness.vfxHost);
-    assert.equal(modelCtrl.getState().activeClip, 'mounted_gallop');
-    assert.equal(vfxCtrl.getState().activeClip, 'flame_cleave');
+    assert.equal(modelCtrl.getState().activeClip, 'fish');
+    assert.equal(vfxCtrl.getState().activeClip, 'spore_bloom');
     if (initialReduced) assertReducedInitialCase(harness, modelCtrl, vfxCtrl);
     else {
       await assertNoPreferenceToggleCase(harness, modelCtrl, vfxCtrl);
       harness.reducedQuery.setMatches(false);
       await baseMountScene(harness.modelHost, VFX_URL, { domain: 'vfx' });
-      assert.equal(modelCtrl.getState().activeClip, 'flame_cleave');
+      assert.equal(modelCtrl.getState().activeClip, 'spore_bloom');
       await testStudioPendingCommands(makeFakeElement('div', metrics));
     }
     modelCtrl.dispose();
@@ -425,17 +425,17 @@ const testStudioPendingCommands = async (host) => {
     {},
   );
   const entry = (domain, outputHref, clips) => ({ domain, outputHref, meta: { clips } });
-  const oneShot = entry('vfx', VFX_URL, ['flame_cleave', 'mounted_gallop']);
+  const oneShot = entry('vfx', VFX_URL, ['spore_bloom', 'fish']);
   const handshake = Promise.withResolvers();
   window.ashfoxWhenViewer = () => handshake.promise;
-  const first = stage.load(entry('model', MODEL_URL, ['idle', 'mounted_gallop']));
-  stage.selectClip('mounted_gallop');
+  const first = stage.load(entry('model', MODEL_URL, ['idle', 'fish']));
+  stage.selectClip('fish');
   stage.setCameraPreset('front');
   stage.setCameraMode('orbit');
   handshake.resolve({ status: 'ready', viewer });
   await first;
   const ctrl = stage.state.controller;
-  assert.equal(ctrl.getState().activeClip, 'mounted_gallop');
+  assert.equal(ctrl.getState().activeClip, 'fish');
   assert.equal(ctrl.getState().cameraPreset, 'front');
   const second = stage.load(oneShot);
   await Promise.resolve();
@@ -446,7 +446,7 @@ const testStudioPendingCommands = async (host) => {
   stage.setPlaying(true);
   await second;
   assert.equal(stage.state.controller, ctrl, 'same host must reuse the viewer');
-  assert.equal(ctrl.getState().activeClip, 'flame_cleave', 'new asset chooses its own default');
+  assert.equal(ctrl.getState().activeClip, 'spore_bloom', 'new asset chooses its own default');
   assert.equal(ctrl.getState().cameraPreset, 'side');
   assert.equal(ctrl.getState().playing, true);
   assert.equal(ctrl.getState().progress, 0, 'playing after an end seek restarts the one-shot');
@@ -466,11 +466,8 @@ const testStudioPendingCommands = async (host) => {
 const tempDir = await mkdtemp(path.join(tmpdir(), 'ashfox-motion-reduced-'));
 try {
   const { THREE, createMotionController } = await bundleMotion(tempDir);
-  const modelClips = [
-    makeClip(THREE, 'idle', 1.0, 'loop'),
-    makeClip(THREE, 'mounted_gallop', 1.0, 'loop'),
-  ];
-  const vfxClips = [makeClip(THREE, 'flame_cleave', 0.4, 'hold_on_last_frame')];
+  const modelClips = [makeClip(THREE, 'idle', 1.0, 'loop'), makeClip(THREE, 'fish', 1.0, 'loop')];
+  const vfxClips = [makeClip(THREE, 'spore_bloom', 0.4, 'hold_on_last_frame')];
   testUnitReducedStart(THREE, createMotionController, modelClips, vfxClips);
   testUnitToggleAndUserOverride(THREE, createMotionController, modelClips, vfxClips);
   testAutomaticReplayAfterExplicit(THREE, createMotionController, vfxClips);
@@ -481,14 +478,14 @@ try {
       MODEL_URL,
       makeAnimatedGlb([
         { name: 'idle', ashfoxLoop: 'loop' },
-        { name: 'mounted_gallop', ashfoxLoop: 'loop' },
+        { name: 'fish', ashfoxLoop: 'loop' },
       ]),
     ],
     [
       VFX_URL,
       makeAnimatedGlb([
-        { name: 'flame_cleave', ashfoxLoop: 'hold_on_last_frame' },
-        { name: 'mounted_gallop', ashfoxLoop: 'loop' },
+        { name: 'spore_bloom', ashfoxLoop: 'hold_on_last_frame' },
+        { name: 'fish', ashfoxLoop: 'loop' },
       ]),
     ],
   ]);

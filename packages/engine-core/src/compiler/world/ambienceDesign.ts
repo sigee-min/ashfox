@@ -6,8 +6,8 @@ import {
   type AmbienceEmitterShape,
   type AmbiencePresetId,
   type WorldAmbienceLayerWire,
-} from '../../../../../library/sdk/spec/ambience';
-import { AMBIENT_STAGE_BITS } from '../../../../../library/sdk/spec/ambient';
+} from '../../../../../packages/library/sdk/spec/ambience';
+import { AMBIENT_STAGE_BITS } from '../../../../../packages/library/sdk/spec/ambient';
 import type { Vec3 } from '../../model/identity';
 import type { AshfoxExpr, AshfoxStatement } from '../../project/program/syntax/blockAst';
 import { parseAshfoxTokens } from '../../project/program/syntax/blockParser';

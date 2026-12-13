@@ -1,16 +1,14 @@
+import { compileTestModels } from '../support/propbundle';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
   StructureInputError,
   buildStructureBakedMesh,
-  compileDirectoryWorkspace,
   compileStructureUnits,
   decodeStructureNbt,
   exportStructureGltfResolved,
   parseStructureSource,
-  virtualLibrarySpecifierFromPath,
-  type CompiledModel,
   type StructureSourceUnit,
 } from '../../src/index';
 import {
@@ -21,18 +19,6 @@ import { testStructureSource } from '../support/structuresource';
 
 const validator = require('gltf-validator');
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-
-const loadStdLibs = (): Map<string, string> => {
-  const stdDir = path.join(REPO_ROOT, 'library/std');
-  const out = new Map<string, string>();
-  for (const rel of fs.readdirSync(stdDir, { recursive: true }) as string[]) {
-    if (!rel.endsWith('.ashfox')) continue;
-    const spec = virtualLibrarySpecifierFromPath(`library/std/${rel.replaceAll(path.sep, '/')}`);
-    if (spec) out.set(spec, fs.readFileSync(path.join(stdDir, rel), 'utf8'));
-  }
-  return out;
-};
-const STD_LIBS = loadStdLibs();
 
 const relativePosix = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
@@ -96,12 +82,20 @@ const testParserAndSemanticDsl = (): void => {
   );
 
   const semanticSrc = fs.readFileSync(
-    path.join(REPO_ROOT, 'showcase/assets/structures/tavern.ashfox'),
+    path.join(REPO_ROOT, 'docs/showcase/assets/structures/cliff_archive.ashfox'),
     'utf8',
   );
-  const sem = parseStructureSource(semanticSrc, 'tavern.ashfox');
-  assert.equal([sem.kind, sem.density, sem.seed, sem.params.w].join(','), 'structure,2,404,19');
-  assert.equal(sem.palette.stone_brick?.kind, 'mix');
+  const sem = parseStructureSource(
+    semanticSrc
+      .replace('seed =', 'params { w = 13; } seed =')
+      .replace(
+        /}\s*$/,
+        'weathering { rust_streak { target = wall; into = accent; rate = 10%; length = 2b; } } }',
+      ),
+    'cliff_archive.ashfox',
+  );
+  assert.equal([sem.kind, sem.density, sem.seed, sem.params.w].join(','), 'structure,2,992,13');
+  assert.equal(sem.palette.base?.kind, 'mix');
   assert.ok(sem.ops.some((op) => op.op === 'floor'));
   assert.ok(sem.ops.some((op) => op.op === 'staircase'));
   assert.ok(sem.ops.some((op) => op.op === 'roof'));
@@ -126,40 +120,6 @@ const testLowLevelGridAndHonestBareAudit = (): void => {
   const center = decoded.blocks.find((b) => b.pos[0] === 4 && b.pos[1] === 2 && b.pos[2] === 4);
   assert.ok(center);
   assert.equal(decoded.palette[center.state]?.Name, 'minecraft:air');
-};
-
-const compileWallLanternFixture = (): CompiledModel => {
-  const fixturePath = path.join(REPO_ROOT, 'showcase/assets/models/wall_lantern.ashfox');
-  const fixtureSrc = fs.readFileSync(fixturePath, 'utf8');
-  const modelRes = compileDirectoryWorkspace(
-    JSON.stringify({
-      format: 'ashfox-workspace',
-      version: 2,
-      name: 'p',
-      packages: [
-        {
-          name: 'p',
-          root: 'assets/models',
-          manifest: {
-            format: 'ashfox-package',
-            version: 1,
-            entries: [{ name: 'wall_lantern', path: 'wall_lantern.ashfox' }],
-            modules: [],
-            dependencies: [],
-          },
-        },
-      ],
-      include: ['assets/**/*.ashfox'],
-      ignore: [],
-      build: { directory: 'build' },
-      exports: [],
-    }),
-    [{ path: 'assets/models/wall_lantern.ashfox', source: fixtureSrc }],
-    STD_LIBS,
-  );
-  assert.equal(modelRes.ok, true);
-  return (modelRes.products[0] as Extract<(typeof modelRes.products)[number], { kind: 'model' }>)
-    .model;
 };
 
 const validateGltfBinary = async (
@@ -196,7 +156,7 @@ structure s {
       e instanceof StructureInputError && e.detail.code === 'structure.unused-palette',
   );
 
-  const pillarModel = compileWallLanternFixture();
+  const pillarModel = compileTestModels(['wall_lantern']).get('wall_lantern')!.model;
   const customSrc = `ashfox 1
 structure s {
   import "./wall_lantern.ashfox" as rp;
@@ -341,25 +301,25 @@ const testCanonicalWorkspaceShowcases = (): void => {
     assert.ok(isTree || product.structure.playableMeta.zones.length > 0);
   }
   const byName = new Map(structs.map((p) => [p.entry.entryName, p] as const));
-  for (const k of ['tavern', 'blacksmith', 'timber_house']) {
+  for (const k of ['cliff_archive', 'kiln_hall', 'tidal_observatory']) {
     const p = byName.get(k);
     assert.ok(p?.kind === 'structure' && (p.structure.interiorAudits?.length ?? 0) >= 1, k);
   }
-  const [tavern, smith, townhouse] = [
-    byName.get('tavern')!,
-    byName.get('blacksmith')!,
-    byName.get('timber_house')!,
+  const [archive, smith, tower] = [
+    byName.get('cliff_archive')!,
+    byName.get('kiln_hall')!,
+    byName.get('tidal_observatory')!,
   ];
-  if (tavern.kind === 'structure') {
-    assert.deepEqual(tavern.structure.grid.size, [19, 22, 17]);
-    assert.ok(tavern.structure.bakedMesh.batches.length <= 24);
+  if (archive.kind === 'structure') {
+    assert.deepEqual(archive.structure.grid.size, [13, 24, 18]);
+    assert.ok(archive.structure.bakedMesh.batches.length <= 24);
   }
   if (smith.kind === 'structure') {
-    assert.deepEqual(smith.structure.grid.size, [16, 19, 15]);
+    assert.deepEqual(smith.structure.grid.size, [17, 24, 14]);
   }
-  if (townhouse.kind === 'structure') {
-    assert.deepEqual(townhouse.structure.grid.size, [14, 25, 13]);
-    assert.ok(townhouse.structure.hooks?.anchors.length);
+  if (tower.kind === 'structure') {
+    assert.deepEqual(tower.structure.grid.size, [13, 24, 14]);
+    assert.ok(tower.structure.hooks?.anchors.length);
   }
 };
 

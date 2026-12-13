@@ -8,24 +8,31 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
 /**
  * Measured per-unit test durations (ms), refreshed from `main` push runs by the ci.yml
- * `quality` job's timing steps. It is the only balancing input: `scripts/quality/ciShardPlan.mjs` packs
+ * `quality` job's timing steps. It is the only balancing input: `scripts/quality/ciPlan.mjs` packs
  * CI units into the `tests (k)` jobs by LPT over these durations (an unmeasured unit fails
  * the plan), and runners order their pool longest first; locally, a unit without an entry
  * weighs the suite median.
  */
-const TIMING_MANIFEST = 'config/ci-test-timings.json';
+const TIMING_MANIFEST = 'scripts/config/ci-test-timings.json';
 
 const repoRelative = (file) => path.relative(REPO_ROOT, file).split(path.sep).join('/');
 
-const readTimingManifest = (file = path.join(REPO_ROOT, TIMING_MANIFEST)) => {
-  const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+const timingManifest = (manifest) => {
   if (manifest?.version !== 1 || typeof manifest.suites !== 'object' || !manifest.suites) {
     throw new Error(
       `${TIMING_MANIFEST}: expected { version: 1, suites: { <suite>: { <unit>: ms } } }`,
     );
   }
-  return manifest;
+  // Tracked seeds carry estimates before any successful main observations.
+  const { history = {} } = manifest;
+  if (!history || typeof history !== 'object' || Array.isArray(history)) {
+    throw new Error(`${TIMING_MANIFEST}: expected a history map`);
+  }
+  return { ...manifest, history };
 };
+
+const readTimingManifest = (file = path.join(REPO_ROOT, TIMING_MANIFEST)) =>
+  timingManifest(JSON.parse(fs.readFileSync(file, 'utf8')));
 
 const median = (values) => {
   if (values.length === 0) return 1;
@@ -35,7 +42,7 @@ const median = (values) => {
 };
 
 /** LPT weight for one suite's test files: measured ms, or the suite median when unmeasured. */
-const timingWeight = (suite, manifest = readTimingManifest()) => {
+const timingWeight = (suite, manifest = readTimingManifest(process.env.ASHFOX_CI_TIMINGS)) => {
   const units = manifest.suites[suite];
   if (!units) throw new Error(`${TIMING_MANIFEST}: missing suite "${suite}"`);
   const fallback = median(Object.values(units));
@@ -131,5 +138,6 @@ module.exports = Object.freeze({
   poolSize,
   readTimingManifest,
   repoRelative,
+  timingManifest,
   timingWeight,
 });

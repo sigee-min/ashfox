@@ -73,7 +73,7 @@ model fox {
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.CreatureSkeleton;
   motions = [rig.idle, rig.run, rig.pounce];
-  use body.FoxBody { skeleton = rig.CreatureRig; skin = surface.red_fox; }
+  use body.FoxBody { skeleton = rig.CreatureRig; skin = surface.russet; }
 }`;
   const modelRes = parseAshfoxProgram(modelSrc, 'fox.ashfox');
   assert.equal(modelRes.diagnostics.length, 0, JSON.stringify(modelRes.diagnostics));
@@ -81,7 +81,7 @@ model fox {
   assert.equal(modelRes.file?.top.name, 'fox');
 
   const spriteSrc = `ashfox 1
-sprite iron_sword {
+sprite icon_probe {
   import "../module/shared.ashfox" as shared;
   profile = item;
   canvas = (32px, 32px);
@@ -98,7 +98,7 @@ sprite iron_sword {
   assert.equal(spriteRes.file?.top.kind, 'sprite');
 
   const soundSrc = `ashfox 1
-sound sword_slash {
+sound swing_probe {
   import "../std/audio/foley.ashfox" as foley;
   profile = impact;
   duration = 0.56s;
@@ -145,7 +145,7 @@ sound sword_slash {
   }
 
   const structureSrc = `ashfox 1
-structure tavern {
+structure room_probe {
   import "../std/arch/medieval.ashfox" as med;
   density = 2; seed = 404; size = (19b, 22b, 17b);
   outputs = [java_structure, glb];
@@ -165,12 +165,12 @@ structure tavern {
     }
   }
 }`;
-  const structureRes = parseAshfoxProgram(structureSrc, 'tavern.ashfox');
+  const structureRes = parseAshfoxProgram(structureSrc, 'room_probe.ashfox');
   assert.equal(structureRes.diagnostics.length, 0, JSON.stringify(structureRes.diagnostics));
   assert.equal(structureRes.file?.top.kind, 'structure');
 
   const vfxSrc = `ashfox 1
-vfx flame_cleave {
+vfx spark_probe {
   import "../std/vfx/palettes.ashfox" as pal;
   duration = 0.65s; fps = 30; loop = once;
   palette = pal.EmberSolar;

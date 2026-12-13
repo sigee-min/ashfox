@@ -36,7 +36,7 @@ const config = JSON.stringify({
         format: 'ashfox-package',
         version: 1,
         dependencies: [],
-        entries: [{ name: 'flame_cleave', path: 'vfx/flame_cleave.ashfox' }],
+        entries: [{ name: 'spark_probe', path: 'vfx/spark_probe.ashfox' }],
         modules: [{ subpath: './palettes', path: 'module/palettes.ashfox' }],
       },
     },
@@ -46,8 +46,8 @@ const config = JSON.stringify({
   build: { directory: 'dist/build' },
   exports: [
     {
-      name: 'flame_cleave',
-      entry: { packageName: 'vfx_pipe', entryName: 'flame_cleave' },
+      name: 'spark_probe',
+      entry: { packageName: 'vfx_pipe', entryName: 'spark_probe' },
       format: 'glb',
       directory: 'dist/vfx',
     },
@@ -66,7 +66,7 @@ module palettes {
 `;
 
 const vfxSource = `ashfox 1
-vfx flame_cleave {
+vfx spark_probe {
   import "../module/palettes.ashfox" as pal;
 
   duration = 0.65s;
@@ -108,7 +108,7 @@ vfx flame_cleave {
 
 const compiled = compileDirectoryWorkspace(config, [
   { path: 'assets/module/palettes.ashfox', source: palSource },
-  { path: 'assets/vfx/flame_cleave.ashfox', source: vfxSource },
+  { path: 'assets/vfx/spark_probe.ashfox', source: vfxSource },
 ]);
 assert.equal(compiled.ok, true, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
 if (compiled.ok) {

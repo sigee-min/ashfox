@@ -9,7 +9,7 @@ const {
 const { collectDirectoryFiles, readJson, sha256 } = require('../shared');
 
 const repoRoot = path.resolve(__dirname, '../..');
-const skillRoot = path.join(repoRoot, 'skills', 'ashfox');
+const skillRoot = path.join(repoRoot, 'docs/skills', 'ashfox');
 const releaseFileDefinitions = [
   {
     path: 'SKILL.md',
@@ -98,7 +98,7 @@ const createSkillDescriptor = ({ release, archive, files }) => ({
   release,
   specificationUrl: 'https://agentskills.io/specification',
   documentationUrl: 'https://ashfox.io/docs/guides/agent-workflow/',
-  sourceUrl: 'https://github.com/sigee-min/ashfox/tree/main/skills/ashfox',
+  sourceUrl: 'https://github.com/sigee-min/ashfox/tree/main/docs/skills/ashfox',
   packages: {
     agentSkill: packageDescriptor(
       'https://ashfox.io/skills/ashfox/ashfox.skill',

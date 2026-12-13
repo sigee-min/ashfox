@@ -2,8 +2,8 @@ import {
   LOOK_PRESET_IDS,
   type LookPresetId,
   type ResolvedLook,
-} from '../../../../../library/sdk/spec/look';
-import { readResolvedLook } from '../../../../../library/sdk/spec/lookWire';
+} from '../../../../../packages/library/sdk/spec/look';
+import { readResolvedLook } from '../../../../../packages/library/sdk/spec/lookWire';
 import type { LookBlockSpec } from '../../project/directory/lookDecl';
 import { assertClosedChoice } from '../../project/program/syntax/blockLowering';
 import type { SourceSpan } from '../../project/source/contract';

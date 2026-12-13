@@ -1,3 +1,4 @@
+import { compileActors } from '../support/actors';
 import assert from 'node:assert/strict';
 import { bakeClip, evaluateMotionQuality, type BakedClip, type ClipSpec } from '../../src';
 import type { RigJoint, SkinBonePoints } from '../../src/animation/contract';
@@ -10,7 +11,6 @@ import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
 import { poseBonesAt, buildChannelLookup, transformObb } from '../../src/audit/model/poseObb';
 import { sampleComposedQuaternionChannel } from '../../src/animation/numericChannel';
 import { IDENTITY_QUAT, quatAngleDeg, quatFromEulerXyzDeg } from '../../src/animation/quat';
-import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 
 const makeQuadJoints = (): readonly RigJoint[] => [
   {
@@ -292,22 +292,15 @@ const toNumVec3 = (v: AnimationVec3): Vec3 => [
   typeof v[2] === 'number' ? v[2] : 0,
 ];
 
-// 4. All 6 showcase quadrupeds pass all hard motion audit gates & bipeds pass death pinning + sprint smoothness.
+// 4. Audit standard quadruped gaits and both biped proportions.
 {
-  const quadrupeds = [
-    'red_fox',
-    'fox_scout',
-    'timber_wolf',
-    'war_horse',
-    'brown_bear',
-    'tabby_cat',
-  ];
-  // Only the audited quadrupeds and bipeds compile, through the shared sliced showcase cache.
-  const bipeds = ['adventurer_ranger', 'goblin_raider'];
-  const ws = sliceShowcaseWorkspaceCached({ models: [...quadrupeds, ...bipeds] });
-  for (const name of quadrupeds) {
-    const prod = ws.products.find((p) => p.kind === 'model' && p.entry.entryName === name);
-    assert.ok(prod && prod.kind === 'model', `missing ${name}`);
+  const products = compileActors();
+  const quadrupeds = products.filter((p) =>
+    Object.values(p.model.animations).some((c) => c.name === 'quad_walk'),
+  );
+  assert.equal(quadrupeds.length, 3);
+  for (const prod of quadrupeds) {
+    const name = prod.model.name;
     const scene = analyzeSceneGeometry(prod.model.scene, prod.model.textures);
     const clips: BakedClip[] = Object.values(prod.model.animations).map((c) => ({
       id: c.id,
@@ -344,10 +337,10 @@ const toNumVec3 = (v: AnimationVec3): Vec3 => [
   }
 
   for (const [modelName, deathClips] of [
-    ['adventurer_ranger', ['biped_death_front', 'biped_death_back']],
-    ['goblin_raider', ['biped_death_front']],
+    ['bipedskeleton', ['biped_death_front', 'biped_death_back']],
+    ['goblinbipedskeleton', ['biped_death_front']],
   ] as const) {
-    const prod = ws.products.find((p) => p.kind === 'model' && p.entry.entryName === modelName);
+    const prod = products.find((p) => p.kind === 'model' && p.entry.entryName === modelName);
     assert.ok(prod && prod.kind === 'model', `missing ${modelName}`);
     const scene = analyzeSceneGeometry(prod.model.scene, prod.model.textures);
     const restW = poseBonesAt(prod.model.scene.nodes, new Map(), 0);
@@ -370,7 +363,7 @@ const toNumVec3 = (v: AnimationVec3): Vec3 => [
         `${modelName}::${clipName} finalMinY=${finalMinY.toFixed(2)}u`,
       );
     }
-    if (modelName === 'adventurer_ranger') {
+    if (modelName === 'bipedskeleton') {
       const sprint = Object.values(prod.model.animations).find((a) => a.name === 'biped_sprint');
       assert.ok(sprint);
       const armCh = Object.values(sprint.channels).find(

@@ -5,7 +5,7 @@ import {
   type AshfoxWorldManifest,
   createAshfoxRuntime,
   getWorldLighting,
-} from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import { disposeGlbTree } from '../../../render-core/src/glbLoad';
 import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
 

@@ -1,3 +1,7 @@
+import { classifyStaticTasks } from './classifyCiChanges.mjs';
+import { CHECK_RECORDS, matrixFor, planDigest } from './ciContract.mjs';
+import { isStandard } from './ciTiers.mjs';
+import { executionBudgets } from './ciTimings.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
@@ -20,7 +24,8 @@ import {
   prepareTraceEnvironment,
   validateRuntimeTrace,
 } from './ciRuntimeTrace.mjs';
-import { assertExactPartition, CI_PLAN } from './ciShardPlan.mjs';
+import { assertExactPartition, planAffectedJobs } from './ciAssignments.mjs';
+import { CI_PLAN } from './ciTestBudget.mjs';
 import { scanRuntimeReads } from './ciRuntimeReads.mjs';
 import { buildTestClosureIndex, selectTestUnits } from './ciTestClosure.mjs';
 import { assertWorkflowGuards, jobBlocks } from './ciWorkflow.mjs';
@@ -37,7 +42,7 @@ const run = (...args) =>
     env: {
       ...process.env,
       ASHFOX_TEST_FILES: path.join(scratch, 'unused-shard-list.json'),
-      ASHFOX_TEST_SHARD: '2/7',
+      ASHFOX_TEST_SHARD: '2/3',
     },
   });
 
@@ -46,23 +51,23 @@ const testCallbackCatalogs = () => {
     scanRuntimeReads(path.join(root, math), `import fs from 'node:fs'; ${body}`, root);
   for (const [catalog, callback, read] of [
     [
-      "[{ file: 'library/std/a.ashfox' }]",
-      "catalog.forEach((_entry, i, entries) => { entries[i].file = 'showcase/a.ashfox'; });",
+      "[{ file: 'packages/library/std/a.ashfox' }]",
+      "catalog.forEach((_entry, i, entries) => { entries[i].file = 'docs/showcase/a.ashfox'; });",
       'fs.readFileSync(entry.file);',
     ],
     [
-      "[{ file: 'library/std/a.ashfox' }]",
-      "catalog.map((entry) => { const alias = entry; alias.file = 'showcase/a.ashfox'; });",
+      "[{ file: 'packages/library/std/a.ashfox' }]",
+      "catalog.map((entry) => { const alias = entry; alias.file = 'docs/showcase/a.ashfox'; });",
       'fs.readFileSync(entry.file);',
     ],
     [
-      "['library/std/a.ashfox']",
-      "catalog.reduce((_result, _entry, i, entries) => { entries[i] = 'showcase/a.ashfox'; }, null);",
+      "['packages/library/std/a.ashfox']",
+      "catalog.reduce((_result, _entry, i, entries) => { entries[i] = 'docs/showcase/a.ashfox'; }, null);",
       'fs.readFileSync(entry);',
     ],
     [
-      "['library/std/a.ashfox']",
-      "catalog.forEach(function () { arguments[2][0] = 'showcase/a.ashfox'; });",
+      "['packages/library/std/a.ashfox']",
+      "catalog.forEach(function () { arguments[2][0] = 'docs/showcase/a.ashfox'; });",
       'fs.readFileSync(entry);',
     ],
   ]) {
@@ -74,9 +79,9 @@ const testCallbackCatalogs = () => {
   }
   assert.deepEqual(
     scan(
-      "const catalog = ['library/std/a.ashfox']; catalog.forEach((entry) => fs.readFileSync(entry));",
+      "const catalog = ['packages/library/std/a.ashfox']; catalog.forEach((entry) => fs.readFileSync(entry));",
     ),
-    { roots: new Set(['library/std']), spawnsCli: false, always: false },
+    { roots: new Set(['packages/library/std/a.ashfox']), spawnsCli: false, always: false },
   );
 };
 
@@ -84,23 +89,23 @@ const testWorkflow = () => {
   const workflow = readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8');
   assertWorkflowGuards(workflow);
   const jobs = new Map(jobBlocks(workflow).map(({ id, text }) => [id, text]));
-  assert.doesNotMatch(jobs.get('static'), /ciRuntimeTrace|runtime-trace/);
-  const tests = jobs.get('tests');
-  assert.match(tests, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
-  assert.match(tests, /needs\.prepare\.outputs\.runtime_trace == 'true'/);
-  assert.match(tests, /timeout-minutes: 15/);
-  assert.match(tests, /working-directory: trace-head/);
+  assert.equal(jobs.has('static'), false);
+  const tests = jobs.get('tests1');
+  assert.equal(tests.match(/uses: actions\/checkout@/g)?.length, 1);
+  assert.doesNotMatch(tests, /trace-head|npm ci|ciRuntimeTrace\.mjs --shard/);
+  assert.match(jobs.get('prepare'), /runtime_trace: .*steps\.plan\.outputs\.runtime_trace/);
   assert.match(
     tests,
-    /ciRuntimeTrace\.mjs --shard "\$\{\{ matrix\.shard \}\}\/\$\{\{ needs\.prepare\.outputs\.test_count \}\}"/,
+    /ASHFOX_TRACE_PR_HEAD: .*runtime_trace == 'true'.*github\.event\.pull_request\.head\.sha/,
   );
-  assert.match(tests, /steps\.runtime-trace\.outcome == 'failure'/);
-  assert.match(tests, /name: ci-runtime-trace-part-.*matrix\.shard/);
+  assert.match(tests, /steps\.units\.outcome == 'failure'/);
+  assert.match(tests, /name: ci-runtime-trace-part-.*github\.sha.*env\.SHARD/);
   assert.match(tests, /overwrite: true\n +if-no-files-found: error/);
   const quality = jobs.get('quality');
-  assert.match(quality, /needs\.tests\.result == 'success'/);
-  assert.match(quality, /name: ci-runtime-trace-full-.*github\.run_attempt/);
-  assert.match(quality, /pattern: ci-runtime-trace-part-.*-\*/);
+  for (const n of [1, 2, 3])
+    assert.ok(quality.includes('needs.tests' + n + ".result == 'success'"));
+  assert.match(quality, /name: ci-runtime-trace-full-.*github\.sha.*github\.run_attempt/);
+  assert.match(quality, /pattern: ci-runtime-trace-part-.*github\.sha.*-\*/);
   assert.match(quality, /separate-directories: true/);
 };
 
@@ -121,24 +126,29 @@ const runPreloadFixture = (name, source) => {
   mkdirSync(records);
   copyFileSync(preload, localPreload);
   symlinkSync(path.join(root, 'node_modules'), path.join(dir, 'node_modules'), 'junction');
-  write(math, "require('../../src/math/vec3.ts').cleanVec3;");
+  write(
+    math,
+    `
+    const vector = require('../../src/math/vec3.ts');
+    const add = Set.prototype.add;
+    let count = 0;
+    Set.prototype.add = function (value) {
+      if (value === 'packages/engine-core/src/math/vec3.ts\\0cleanVec3') count++;
+      return add.call(this, value);
+    };
+    if (vector.cleanVec3 === vector.cleanVec3 || count !== 1) throw Error('expected one trace for two live reads');
+    Set.prototype.add = add;
+  `,
+  );
   write(
     'packages/engine-core/src/math/vec3.ts',
-    "Object.defineProperty(exports, 'cleanVec3', { configurable: true, enumerable: true, get: () => true });",
+    "Object.defineProperty(exports, 'cleanVec3', { configurable: true, enumerable: true, get: () => ({}) });",
   );
   write(descendantModule, 'exports.color = true;');
-  write(
-    'packages/engine-core/src/barrel.ts',
-    transformSync("export * from './textures/colorSpace.ts';", {
-      format: 'cjs',
-    }).code,
-  );
-  write(
-    'packages/engine-core/src/mixed.ts',
-    transformSync("export * from './textures/colorSpace.ts'; export const local = 1;", {
-      format: 'cjs',
-    }).code,
-  );
+  const reexport = "export * from './textures/colorSpace.ts';";
+  const cjs = (source) => transformSync(source, { format: 'cjs' }).code;
+  write('packages/engine-core/src/barrel.ts', cjs(reexport));
+  write('packages/engine-core/src/mixed.ts', cjs(reexport + ' export const local = 1;'));
   const fixture = `
     const { createRequire } = require('node:module');
     const [runner, testFile, target] = process.argv.slice(1);
@@ -291,6 +301,115 @@ const testEffectAndReadValidation = () => {
   assert.equal(validate({ ...record, namespaceReads: [leaf] }).ok, true);
 };
 
+const testTracePlanning = () => {
+  const units = [
+    { kind: 'engine', id: math, cost: 1, exclusive: false },
+    { kind: 'cli', id: 'apps/cli/tests/integration/example.test.ts', cost: 1, exclusive: false },
+  ];
+  const { jobs } = planAffectedJobs(
+    units,
+    { engine: false, cli: false },
+    new Set(),
+    ['README.md'],
+    {},
+    undefined,
+    CI_PLAN,
+    true,
+  );
+  assert.deepEqual(
+    jobs.flatMap((job) => job.engine),
+    [math],
+  );
+  assert.deepEqual(
+    jobs.flatMap((job) => job.cli),
+    [],
+  );
+};
+
+import tiers from '../config/ci-tiers.json' with { type: 'json' };
+const tierKey = (id) =>
+  id.startsWith('#')
+    ? 'capture:' + id.slice(1)
+    : (id.startsWith('apps/') ? 'cli:' : 'engine:') + id;
+const traceFixture = (prHeadSha) => {
+  const rest = listEngineUnits()
+    .filter(isStandard)
+    .filter((file) => file !== math);
+  const jobs = [[math], rest.slice(0, 1), rest.slice(1)].map((engine) => ({
+    engine,
+    load: engine.length,
+    cli: [],
+    capture: [],
+  }));
+  const changedFiles = [math];
+  const scope = { ...classifyStaticTasks(changedFiles), changedFiles };
+  return {
+    version: 2,
+    projects: [],
+    head: prHeadSha,
+    base: '',
+    expectedJobs: CHECK_RECORDS,
+    jobs,
+    scope,
+    trace: true,
+    matrix: matrixFor(jobs, scope.flags),
+    budgets: executionBudgets('standard'),
+    tier: 'standard',
+    event: 'pull_request',
+    cacheInputs: { 'node-nm': '^fixture$' },
+    nightlyOnly: Object.keys(tiers.nightly).map(tierKey).sort(),
+    selection: {
+      excluded: tiers.standard
+        .map(tierKey)
+        .filter((key) => !key.startsWith('engine:'))
+        .sort(),
+      included: jobs.flatMap((job) => job.engine.map((id) => 'engine:' + id)).sort(),
+    },
+  };
+};
+const testPlannedTrace = () => {
+  const plan = path.join(scratch, 'plan.json');
+
+  const mergeSha = execFileSync('git', ['rev-parse', 'HEAD'], {
+    cwd: root,
+    encoding: 'utf8',
+  }).trim();
+  const prHeadSha = mergeSha;
+  const execution = traceFixture(prHeadSha);
+  writeFileSync(plan, JSON.stringify(execution));
+  const output = execFileSync(process.execPath, ['scripts/quality/ciTestJob.mjs'], {
+    cwd: root,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      GITHUB_EVENT_NAME: execution.event,
+      ASHFOX_CI_PLAN: plan,
+      SHARD: '1',
+      RUNNER_TEMP: scratch,
+      GITHUB_SHA: mergeSha,
+      ASHFOX_TRACE_PR_HEAD: prHeadSha,
+      ASHFOX_CI_HEAD_SHA: prHeadSha,
+      ASHFOX_CI_BASE_SHA: '',
+      ASHFOX_CI_PLAN_DIGEST: planDigest(execution),
+    },
+  });
+  assert.equal(output.match(/engine-core tests ok/g)?.length, 1);
+  const dir = path.join(scratch, 'ashfox-runtime-trace');
+  const traceFile = path.join(dir, 'runtime-trace.json');
+  const trace = JSON.parse(readFileSync(traceFile, 'utf8'));
+  const validation = JSON.parse(
+    readFileSync(path.join(dir, 'runtime-trace-validation.json'), 'utf8'),
+  );
+  for (const record of [trace, validation]) {
+    assert.equal(record.mergeSha, mergeSha);
+    assert.equal(record.prHeadSha, prHeadSha);
+    assert.equal(record.shard, '1/3');
+  }
+  assert.deepEqual(Object.keys(trace.units), [math]);
+  assert.equal(validation.ok, true);
+  assert.match(run('--validate-only', traceFile), /units=1\/1 .*ok=true/);
+};
+
 const testNativeTraceEnvironment = () => {
   const fixtureRoot = path.join(scratch, 'native-env');
   const write = fixtureWriter(fixtureRoot);
@@ -331,12 +450,21 @@ try {
   testShardValidation();
   testEffectAndReadValidation();
   testNativeTraceEnvironment();
+  testTracePlanning();
+  testPlannedTrace();
   const namespace = runPreloadFixture('namespace', 'Object.keys(require(target));');
   assert.deepEqual(namespace.namespaceReads, [descendantModule]);
   assert.ok(namespace.loaded.includes(descendantModule));
   const barrel = runPreloadFixture(
     'barrel',
-    "require(target.replace('textures/colorSpace', 'barrel'));",
+    `
+    const file = target.replace('textures/colorSpace', 'barrel');
+    require(file);
+    const mod = require.cache[file];
+    require(file);
+    Object.defineProperty(mod, 'children', { get() { throw Error('repeated subtree walk'); } });
+    require(file);
+  `,
   );
   assert.ok(barrel.loaded.includes(descendantModule));
   assert.ok(!barrel.loaded.includes('scripts/quality/ciRuntimeTracePreload.cjs'));
@@ -354,9 +482,7 @@ try {
   );
   assert.deepEqual(explicit.namespaceReads, ['packages/engine-core/src/mixed.ts']);
 
-  const code = `
-    const code = 'require(' + JSON.stringify(target) + ');';
-  `;
+  const code = `const code = "require(" + JSON.stringify(target) + ");";`;
   for (const [name, launch] of [
     ['child', "require('node:child_process').execFileSync(process.execPath, ['-e', code]);"],
     ['worker', "new (require('node:worker_threads').Worker)(code, { eval: true, execArgv: [] });"],

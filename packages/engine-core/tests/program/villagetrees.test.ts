@@ -23,12 +23,12 @@ import { getChunkBlockProps } from '../../src/export/targets/gltf/world/worldTre
 import { planTreeStamp } from '../../src/export/targets/gltf/world/worldTreePlan';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
-import { compileShowcaseWorld } from '../support/showworld';
+import { transitGrid } from '../support/district';
 import { TOWN_SRC } from '../support/towns';
 import {
   assertGeneratedStreetPoiClearance,
   assertSettlementTreeTiers,
-  assertShowcaseVillageTrees,
+  assertVillageTrees,
   auditStreetCrowns,
   chunkOriginFor,
   densityGateOf,
@@ -242,8 +242,8 @@ assert.ok(
 // 3. The micro-voxel street tree prop is gone; boulevards plant real `urban_street_tree`s.
 assert.equal(isWorldPropAsset('street_tree_grate'), false);
 assert.ok(!Object.keys(WORLD_PROP_CATALOG).some((k) => /(^|_)tree(_|$)/.test(k)), 'no prop tree');
-const metro = compileShowcaseWorld('metro_crossing');
-const cbd = compileShowcaseWorld('cbd_towers');
+const metro = transitGrid();
+const cbd = transitGrid(48);
 const street = TREE_SCALE_TIERS.street;
 
 auditStreetCrowns(metro);
@@ -461,11 +461,11 @@ assert.equal(badStreetScatterGate?.passed, false);
 assert.match(badStreetScatterGate!.message, /street crown intersects settlement/);
 
 // 4. Chunk GLB budget with the village and street trees stamped; villagetrees2 covers the
-// remaining showcase worlds.
+// medieval districts.
 const run = async (): Promise<void> => {
   await waitForMeshoptEncoder();
-  assertShowcaseVillageTrees(metro);
-  // Modern urban yard=0 boundary: adding a yard tree to metro_crossing fails closed.
+  assertVillageTrees(metro);
+  // Modern urban yard=0 boundary: adding a yard tree to transit fails closed.
   const metroBadYard = withSettlementProps(metro, (props) => [
     ...props,
     {
@@ -479,7 +479,7 @@ const run = async (): Promise<void> => {
   ]);
   const metroBadGate = densityGateOf(metroBadYard);
   assert.equal(metroBadGate.passed, false, 'modern_urban yard tree fails village_tree_density');
-  assert.ok(metroBadGate.targets.includes('central_crossing:yard_count_high'));
+  assert.ok(metroBadGate.targets.includes('station:yard_count_high'));
   console.log('villagetrees: village dressing plants imported catalog species, fail closed');
 };
 const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })

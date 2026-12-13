@@ -8,7 +8,7 @@ import {
   getWorldLighting,
   initPartTextures,
   resolveRelUrl,
-} from '../../../library/sdk/three/adapters/v185';
+} from '../../../packages/library/sdk/three/adapters/v185';
 
 const INTERIOR_PROP_CULL_M = 64;
 

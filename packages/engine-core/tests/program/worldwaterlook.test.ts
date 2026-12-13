@@ -1,3 +1,4 @@
+import { showcaseEntryNames } from '../support/showcasecache';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,9 +7,9 @@ import {
   WATER_FOAM_STYLES,
   WATER_PRESET_IDS,
   WORLD_WATER_DEFAULT_SETTINGS,
-} from '../../../../library/sdk/spec/water';
-import type { ResolvedWater } from '../../../../library/sdk/spec/worldManifest';
-import { createAshfoxWaterMaterial } from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/spec/water';
+import type { ResolvedWater } from '../../../../packages/library/sdk/spec/worldManifest';
+import { createAshfoxWaterMaterial } from '../../../../packages/library/sdk/three/adapters/v185';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import { moduleOnlyViolation } from '../../src/project/directory/canonicalLayout';
@@ -22,9 +23,9 @@ import { compileWithStdLook, testWorldWater } from '../support/look';
 import { compileShowcaseWorld } from '../support/showworld';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const SHOWCASE_WORLDS_DIR = path.join(REPO_ROOT, 'showcase/assets/worlds');
+
 const STD_WATER_PATH = virtualLibraryLogicalPath(WORLD_WATER_STD_MODULE);
-const STD_WATER_SOURCE = fs.readFileSync(path.join(REPO_ROOT, STD_WATER_PATH), 'utf8');
+const STD_WATER_SOURCE = fs.readFileSync(path.join(REPO_ROOT, 'packages', STD_WATER_PATH), 'utf8');
 
 const PRESET_SET = new Set<string>(WATER_PRESET_IDS);
 const KIND_SET = new Set<string>(WATER_BODY_KINDS);
@@ -114,11 +115,7 @@ const testStdWaterPresets = (): void => {
 
 // 2. AC1: Every water body in every showcase world resolves through the rules with no per-world code.
 const testShowcaseWorldWaterResolution = (): void => {
-  const worldIds = fs
-    .readdirSync(SHOWCASE_WORLDS_DIR)
-    .filter((f) => f.endsWith('.ashfox'))
-    .map((f) => f.replace(/\.ashfox$/, ''))
-    .sort();
+  const worldIds = showcaseEntryNames('worlds');
   assert.ok(worldIds.length > 0, 'showcase worlds exist');
 
   let totalBodies = 0;

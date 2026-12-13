@@ -2,7 +2,7 @@ import type { Vec3 } from '../../../model/identity';
 import type { WorldVillageProp } from '../contract';
 import type { Xz } from './contract';
 import type { WorldLifeActivity, WorldLifeLoop, WorldLifeStop } from './lifeTypes';
-import type { WorldTimeStage } from '../../../../../../library/sdk/spec/worldManifest';
+import type { WorldTimeStage } from '../../../../../../packages/library/sdk/spec/worldManifest';
 import { isWorldPropAsset, propSpecOf } from './propCatalog';
 import type { VillageWalk } from './walkGrid';
 

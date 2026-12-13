@@ -58,7 +58,7 @@ const checkStudioPreviewLabels = async ({ d, q, until, check }) => {
   const catalog = JSON.parse(q('#asset-catalog-data').textContent);
   const suffix = lang === 'ko' ? '인터랙티브 3D 미리 보기' : 'interactive 3D preview';
   const host = q('[data-inspector-3d]');
-  for (const id of ['treasure_chest', 'wall_lantern']) {
+  for (const id of ['clockwork_tram', 'tideline_heron']) {
     openCard(q, id);
     const title = catalog.find((entry) => entry.id === id).name[lang];
     await until(
@@ -99,7 +99,7 @@ const runStudioDeeplinkChecks = async ({ w, d, q, until, check }) => {
   w.addEventListener('unhandledrejection', (event) => pageErrors.push(String(event.reason)));
   await until(
     () => q('[data-studio-app]')?.dataset.studioMode === 'stage' && q('[data-stage-3d]'),
-    'Deep-link ?asset=griffin_boss did not open stage',
+    'Deep-link ?asset=tideline_heron did not open stage',
   );
   check(
     q('[data-studio-gallery]').hidden &&
@@ -110,7 +110,7 @@ const runStudioDeeplinkChecks = async ({ w, d, q, until, check }) => {
   check(pageErrors.length === 0, `Uncaught deeplink page errors: ${pageErrors.join('; ')}`);
   check(d.documentElement.scrollWidth <= w.innerWidth + 1, 'Deep-link horizontal overflow');
   document.documentElement.dataset.result = 'passed';
-  document.querySelector('#status').textContent = 'passed: studio ?asset=griffin_boss deep-link';
+  document.querySelector('#status').textContent = 'passed: studio ?asset=tideline_heron deep-link';
 };
 
 export const studioHarness = wrapHarness({
@@ -126,7 +126,7 @@ export const studioHarness = wrapHarness({
 });
 
 export const studioDeeplinkHarness = wrapHarness({
-  src: '/assets/?asset=griffin_boss',
+  src: '/assets/?asset=tideline_heron',
   helpers: { runStudioDeeplinkChecks },
   entry: 'runStudioDeeplinkChecks',
 });

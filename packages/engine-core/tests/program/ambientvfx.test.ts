@@ -1,13 +1,21 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { AMBIENT_PRESET_IDS, WORLD_AMBIENT_TUNING } from '../../../../library/sdk/spec/ambient';
-import type { WorldAmbientEmitter } from '../../../../library/sdk/spec/worldManifest';
+import {
+  AMBIENT_PRESET_IDS,
+  WORLD_AMBIENT_TUNING,
+} from '../../../../packages/library/sdk/spec/ambient';
+import type { WorldAmbientEmitter } from '../../../../packages/library/sdk/spec/worldManifest';
 import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
 import { pickWorldAmbientPresets } from '../../src/compiler/world/village/life';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import { inspectNativeSource } from '../../src/project/directory/source';
+import { WorldInputError, parseWorldSource, worldSourceImports } from '../../src/project/world';
+import { compileShowcaseWorld } from '../support/showworld';
+import { showcaseEntryNames } from '../support/showcasecache';
+import { district } from '../support/district';
+import { linkedRooms, streamProbe } from '../support/acoustic';
 import {
   WORLD_AMBIENCE_STD_MODULE,
   WORLD_AMBIENT_STD_MODULE,
@@ -18,12 +26,13 @@ import {
   extractSourceImports,
   virtualLibraryLogicalPath,
 } from '../../src/project/stdlib/resolve';
-import { WorldInputError, parseWorldSource, worldSourceImports } from '../../src/project/world';
-import { compileShowcaseWorld } from '../support/showworld';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const STD_AMBIENT_PATH = virtualLibraryLogicalPath(WORLD_AMBIENT_STD_MODULE);
-const STD_AMBIENT_SOURCE = fs.readFileSync(path.join(REPO_ROOT, STD_AMBIENT_PATH), 'utf8');
+const STD_AMBIENT_SOURCE = fs.readFileSync(
+  path.join(REPO_ROOT, 'packages', STD_AMBIENT_PATH),
+  'utf8',
+);
 
 const countByPreset = (
   emitters: readonly WorldAmbientEmitter[],
@@ -322,139 +331,116 @@ const testWorldManifestClosedSchema = (): void => {
   }
 };
 
-// 3. AC 2, AC 3, AC 4: Four showcase worlds fixture assertions, manifest size <= 16 KiB, cap, determinism.
-const testShowcaseWorldsAmbient = (): void => {
-  const worlds = [
-    'thornhold_basin',
-    'aethelgard_openworld',
-    'frostspire_basin',
-    'metro_crossing',
-  ] as const;
-  for (const id of worlds) {
-    const w = compileShowcaseWorld(id);
-    const life = w.worldState.life;
-    assert.ok(life, `${id} has worldState.life`);
-    assert.equal('smoke' in life, false, `${id} has no legacy smoke field`);
-    const emitters = life.ambientEmitters;
-    assert.ok(emitters.length > 0, `${id} emits WorldAmbientEmitter entries`);
-
-    const bytes = Buffer.byteLength(JSON.stringify(emitters), 'utf8');
-    assert.equal(
-      new Set(emitters.map((e) => e.seed)).size,
-      emitters.length,
-      `${id} unique emitter seeds`,
-    );
-    assert.ok(bytes <= 16384, `${id} ambientEmitters size ${bytes} B <= 16 KiB`);
-    const chunkPeak = maxPerChunk(emitters, w.heightfield.chunkSize, w.heightfield.chunksPerAxis);
-    assert.ok(
-      chunkPeak <= WORLD_AMBIENT_TUNING.maxEmittersPerChunk,
-      `${id} max emitters per chunk ${chunkPeak} <= ${WORLD_AMBIENT_TUNING.maxEmittersPerChunk}`,
-    );
-
-    const manifestJson = buildWorldManifestJson(w, [], false, []);
-    readWorldManifest(JSON.parse(manifestJson));
-
-    const props = [
-      ...w.pois,
-      ...w.settlements.flatMap((s) => s.village?.props ?? []),
-      ...w.scatters,
-    ];
-    // These area counts are tied to the actual authored showcase terrain, not a union of worlds.
-    const areaCounts = {
-      thornhold_basin: [10, 27, 1, 7],
-      aethelgard_openworld: [14, 19, 8, 6],
-      frostspire_basin: [5, 16, 1, 5],
-      metro_crossing: [0, 32, 5, 4],
-    }[id];
-    const counts = countByPreset(emitters);
-    assert.deepEqual(
-      ['firefly', 'leaf_fall', 'shore_mist', 'sun_dust'].map((preset) => counts[preset] ?? 0),
-      areaCounts,
-      `${id} biome/shaft volume counts`,
-    );
-    // Camera-local weather precipitation replaces legacy world-space rain/snow box emitters (#807);
-    // authored presets remain projected in `ambientPresets` for the runtime weather controller.
-    assert.equal(counts.rain ?? 0, 0, `${id} emits no world-space rain box emitter`);
-    assert.equal(counts.snow ?? 0, 0, `${id} emits no world-space snow box emitter`);
-    const presets = w.worldState.life?.ambientPresets ?? {};
-    for (const [kind, preset] of [
-      ['rain', 'rain'],
-      ['snow', 'snow'],
-    ] as const) {
-      const hasKind = w.worldState.weatherPresets.some(
-        (p) => p.precipKind === kind && p.precipIntensity > 0,
-      );
-      assert.equal(Boolean(presets[preset]), hasKind, `${id} projects ${preset} weather preset`);
-    }
-    const hearths = props.filter((p) => p.asset === 'village_hearth').length;
-    const fountains = props.filter((p) => p.asset === 'village_fountain').length;
-    assert.equal(counts.hearth_flame ?? 0, hearths, `${id} authored/generated hearth count`);
-    assert.equal(counts.ember ?? 0, hearths, `${id} ember count`);
-    assert.equal(counts.fountain_mist ?? 0, fountains, `${id} fountain count`);
-    assert.equal(counts.splash ?? 0, fountains, `${id} splash count`);
-    // Preserve the original 64u showcase regions across streaming grid changes.
-    const { size } = w.heightfield;
-    const region = (v: number) => Math.floor((v + size / 2) / 64);
-    const flowerRegions = new Set(
-      props
-        .filter((p) =>
-          [
-            'blossom_maple',
-            'orchard_tree',
-            'village_garden',
-            'stone_planter',
-            'flower_trough',
-          ].includes(p.asset),
-        )
-        .map((p) => [region(p.position[0]), region(p.position[2])].join()),
-    );
-    const petals = emitters.flatMap((e) =>
-      e.preset === 'petal_fall' && e.shape === 'box'
-        ? [[region(e.min[0]), region(e.min[2])].join()]
-        : [],
-    );
-    assert.deepEqual(petals.sort(), [...flowerRegions].sort(), `${id} flower regions`);
-    if (id === 'metro_crossing' || id === 'aethelgard_openworld') {
-      assert.ok(
-        w.scatters.some((p) => p.asset === 'blossom_maple'),
-        `${id} has actual blossom trees`,
-      );
-      assert.ok((counts.petal_fall ?? 0) > 0, `${id} emits petals`);
-    }
-    assert.ok((counts.sun_dust ?? 0) >= 1, `${id} emits sun_dust`);
-    assert.ok(presets.rain, `${id} projects rain preset for camera-local VFX`);
-    if (id === 'thornhold_basin') {
-      assert.ok((counts.chimney_smoke ?? 0) >= 8, 'thornhold emits chimney_smoke');
-      assert.ok((counts.firefly ?? 0) >= 1, 'thornhold emits firefly');
-      assert.ok(
-        (counts.leaf_fall ?? 0) + (counts.petal_fall ?? 0) >= 1,
-        'thornhold emits foliage fall',
-      );
-    }
-    if (id === 'aethelgard_openworld') {
-      assert.ok(
-        (counts.hearth_flame ?? 0) >= 1 && (counts.ember ?? 0) >= 1,
-        'aethelgard emits hearth',
-      );
-      assert.ok((counts.fountain_mist ?? 0) >= 1, 'aethelgard emits fountain_mist');
-      assert.ok((counts.shore_mist ?? 0) >= 1, 'aethelgard emits shore_mist');
-      assert.ok(presets.snow, 'aethelgard projects snow preset for camera-local VFX');
-    }
-    if (id === 'metro_crossing') {
-      assert.ok(
-        (counts.fountain_mist ?? 0) >= 1 && (counts.splash ?? 0) >= 1,
-        'metro emits fountain',
-      );
-    }
-  }
-  // AC 4: Determinism across two independent compiles.
-  const first = buildWorldManifestJson(compileShowcaseWorld('aethelgard_openworld'), [], false, []);
-  const second = buildWorldManifestJson(
-    compileShowcaseWorld('aethelgard_openworld'),
-    [],
-    false,
-    [],
+type World = ReturnType<typeof compileShowcaseWorld>;
+const assertAmbient = (w: World) => {
+  const id = w.id;
+  const life = w.worldState.life;
+  if (life) assert.equal('smoke' in life, false, id);
+  const emitters = life?.ambientEmitters ?? [];
+  const bytes = Buffer.byteLength(JSON.stringify(emitters), 'utf8');
+  assert.equal(
+    new Set(emitters.map((e) => e.seed)).size,
+    emitters.length,
+    `${id} unique emitter seeds`,
   );
+  assert.ok(bytes <= 16384, `${id} ambientEmitters size ${bytes} B <= 16 KiB`);
+  const chunkPeak = maxPerChunk(emitters, w.heightfield.chunkSize, w.heightfield.chunksPerAxis);
+  assert.ok(
+    chunkPeak <= WORLD_AMBIENT_TUNING.maxEmittersPerChunk,
+    `${id} max emitters per chunk ${chunkPeak} <= ${WORLD_AMBIENT_TUNING.maxEmittersPerChunk}`,
+  );
+
+  const manifestJson = buildWorldManifestJson(w, [], false, []);
+  readWorldManifest(JSON.parse(manifestJson));
+
+  const counts = countByPreset(emitters);
+
+  assertWeather(w, counts);
+  assertPropEmitters(w, counts, emitters);
+  return counts;
+};
+
+type Counts = ReturnType<typeof countByPreset>;
+const assertWeather = (w: World, counts: Counts) => {
+  const id = w.id;
+  // Camera-local weather precipitation replaces legacy world-space rain/snow box emitters (#807);
+  // authored presets remain projected in `ambientPresets` for the runtime weather controller.
+  assert.equal(counts.rain ?? 0, 0, `${id} emits no world-space rain box emitter`);
+  assert.equal(counts.snow ?? 0, 0, `${id} emits no world-space snow box emitter`);
+  const presets = w.worldState.life?.ambientPresets ?? {};
+  for (const [kind, preset] of [
+    ['rain', 'rain'],
+    ['snow', 'snow'],
+  ] as const) {
+    const hasKind = w.worldState.weatherPresets.some(
+      (p) => p.precipKind === kind && p.precipIntensity > 0,
+    );
+    assert.equal(Boolean(presets[preset]), hasKind, `${id} projects ${preset} weather preset`);
+  }
+};
+const assertPropEmitters = (
+  w: World,
+  counts: Counts,
+  emitters: Parameters<typeof countByPreset>[0],
+) => {
+  const id = w.id;
+  const props = [...w.pois, ...w.settlements.flatMap((s) => s.village?.props ?? []), ...w.scatters];
+  const hearths = props.filter((p) => p.asset === 'village_hearth').length;
+  const fountains = props.filter((p) => p.asset === 'village_fountain').length;
+  assert.equal(counts.hearth_flame ?? 0, hearths, `${id} authored/generated hearth count`);
+  assert.equal(counts.ember ?? 0, hearths, `${id} ember count`);
+  assert.equal(counts.fountain_mist ?? 0, fountains, `${id} fountain count`);
+  assert.equal(counts.splash ?? 0, fountains, `${id} splash count`);
+  // Preserve the original 64u showcase regions across streaming grid changes.
+  const { size } = w.heightfield;
+  const region = (v: number) => Math.floor((v + size / 2) / 64);
+  const flowerRegions = new Set(
+    props
+      .filter((p) =>
+        [
+          'blossom_maple',
+          'orchard_tree',
+          'village_garden',
+          'stone_planter',
+          'flower_trough',
+        ].includes(p.asset),
+      )
+      .map((p) => [region(p.position[0]), region(p.position[2])].join()),
+  );
+  const petals = emitters.flatMap((e) =>
+    e.preset === 'petal_fall' && e.shape === 'box'
+      ? [[region(e.min[0]), region(e.min[2])].join()]
+      : [],
+  );
+  assert.deepEqual(petals.sort(), [...flowerRegions].sort(), `${id} flower regions`);
+};
+
+const testShowcaseWorldsAmbient = () => {
+  const expected: Readonly<Record<string, Counts>> = {
+    dawn_salt_flats: { firefly: 1, shore_mist: 4 },
+    floating_orchard: { leaf_fall: 4, petal_fall: 4, shore_mist: 4 },
+    geothermal_terraces: {},
+    lantern_harbor: { leaf_fall: 2, shore_mist: 4 },
+    monsoon_canal: { shore_mist: 1 },
+  };
+  for (const id of showcaseEntryNames('worlds')) {
+    const world = compileShowcaseWorld(id);
+    assert.deepEqual(assertAmbient(world), expected[id], id);
+    const manifest = buildWorldManifestJson(world, [], false, []);
+    assert.equal(manifest, buildWorldManifestJson(compileShowcaseWorld(id), [], false, []), id);
+  }
+  const town = assertAmbient(district());
+  assert.ok((town.chimney_smoke ?? 0) >= 8);
+  assert.ok((town.sun_dust ?? 0) > 0);
+  assert.ok((town.fountain_mist ?? 0) > 0 && (town.splash ?? 0) > 0);
+  const stream = assertAmbient(streamProbe());
+  assert.ok((stream.hearth_flame ?? 0) > 0 && (stream.ember ?? 0) > 0);
+  const court = linkedRooms();
+  const flowers = assertAmbient(court);
+  assert.ok(court.scatters.some((p) => p.asset === 'blossom_maple'));
+  assert.ok((flowers.petal_fall ?? 0) > 0);
+  const first = buildWorldManifestJson(court, [], false, []);
+  const second = buildWorldManifestJson(linkedRooms(), [], false, []);
   assert.equal(first, second, 'two compiles produce byte-identical manifests');
 };
 

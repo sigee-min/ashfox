@@ -8,7 +8,7 @@ import {
   type DirectoryFile,
 } from '../../src';
 
-const STD_DIR = path.join(path.resolve(__dirname, '../../../..'), 'library', 'std');
+const STD_DIR = path.join(path.resolve(__dirname, '../../../..'), 'packages/library/std');
 
 const loadStdLibs = (): Map<string, string> => {
   const out = new Map<string, string>();

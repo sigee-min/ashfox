@@ -468,7 +468,8 @@ const arch = terrainMetrics(
   compileTestWorld(parseWorldSource(ARCHIPELAGO_WORLD, 'archipelago.ashfox')),
 );
 assert.ok(arch.gate.passed, arch.gate.message);
-assert.equal(arch.unlitSkirts, 498);
+// The archipelago uses the fixture tree catalog for its oak and cypress stamps.
+assert.equal(arch.unlitSkirts, 232);
 assert.ok(arch.indices.after > arch.indices.before);
 assert.ok(arch.positions.after > arch.positions.before);
 assert.ok((arch.indices.after - arch.indices.before) * 200 <= arch.indices.before);

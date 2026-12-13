@@ -19,13 +19,13 @@ const root = path.resolve(__dirname, '../../../..');
 
 const FIXTURES = [
   {
-    name: 'arcane_ingot',
-    file: path.join(root, 'showcase/assets/sprites/arcane_ingot.ashfox'),
+    name: 'seed_pouch',
+    file: path.join(root, 'docs/showcase/assets/sprites/seed_pouch.ashfox'),
     profile: 'item',
   },
   {
-    name: 'mossy_cobble',
-    file: path.join(root, 'showcase/assets/sprites/mossy_cobble.ashfox'),
+    name: 'moss_brick',
+    file: path.join(root, 'docs/showcase/assets/sprites/moss_brick.ashfox'),
     profile: 'tile',
   },
 ] as const;
@@ -165,7 +165,7 @@ const createPreviewFixture = async () => {
     'profile = item;',
     'preview silhouette_only { stage = silhouette; }\n  preview shade_only { stage = shade; }\n  preview default { stage = grain; }\n  preview final_only { stage = final; }\n  preview inspect_sheet { sheet = inspect; }\n  profile = item;',
   );
-  const input = { name: 'arcane_ingot.ashfox', source };
+  const input = { name: 'seed_pouch.ashfox', source };
   const snapshot = sealObservation(input);
   const product = checkSnapshot(snapshot).products[0];
   assert.ok(product?.kind === 'sprite');

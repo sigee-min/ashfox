@@ -30,28 +30,27 @@ my-game/
   .gitignore                ignores /build/ and /node_modules/
   assets.mjs                game build adapter, tracked
   assets/
-    models/fox/
-      fox.ashfox            model entry
-      body.ashfox           imported geometry module
-      rig.ashfox            imported skeleton and motions
-      surface.ashfox        imported appearance module
+    models/
+      tideline_heron.ashfox    self-contained model
+      climbing_gecko.ashfox    model entry
+      finishes/
+        climbing_gecko.ashfox  imported surface
     sprites/
-      sword.ashfox          sprite entry
+      wayfinder_dial.ashfox    sprite entry
     sounds/
-      claw_hit.ashfox       sound entry
+      glass_chime.ashfox       sound entry
     structures/
-      watchtower.ashfox     structure entry
-    module/
-      shared.ashfox         shared sprite module
-      furnishings.ashfox    shared structure module
+      tidal_observatory.ashfox structure entry
+    module/quay/
+      quay.ashfox              imported structure module
   build/
     assets/
       compiler/             canonical bundles and current.json
       exports/
-        creatures/fox/      immutable delivery bundles
-        items/iron_sword/
-        sounds/claw_hit/
-        structures/watchtower/
+        models/tideline_heron/      immutable delivery bundles
+        items/wayfinder_dial/
+        sounds/glass_chime/
+        structures/tidal_observatory/
 ```
 
 Keep source, imported modules, workspace code, integration code and toolchain
@@ -70,7 +69,7 @@ Observation commands (`check`, `render`) can pass standalone sources with `--std
 
 ```js
 const items = [
-  { name: 'iron_sword', path: 'sword.ashfox' },
+  { name: 'wayfinder_dial', path: 'wayfinder_dial.ashfox' },
 ];
 
 export default {
@@ -132,7 +131,7 @@ Keep small related sprites together. Extract a shared module when assets actuall
 share a contract, not merely because their files look similar.
 
 Folders organize editing. Package/entry names select compilation. Export IDs are
-the adapter contract. In the starter, `items_iron_sword` stays stable even if its
+the adapter contract. In the starter, `items_wayfinder_dial` stays stable even if its
 source moves. Sprite entry names must match the sprite's declared ID. Register
 every selected file as an entry or reachable module; importing a module does not
 make it a separate export. Avoid duplicate catalogs of the same asset list.
@@ -165,10 +164,10 @@ the build response. It then resolves files inside that exact immutable bundle.
 ```js
 import { buildAssets } from './assets.mjs';
 const built = buildAssets();
-const asset = built.catalog.assets.find(item => item.id === 'items_iron_sword');
-if (!asset) throw new Error('Missing required sword');
+const asset = built.catalog.assets.find(item => item.id === 'items_wayfinder_dial');
+if (!asset) throw new Error('Missing required dial');
 const png = asset.files.find(file => file.path.endsWith('.png'));
-if (!png) throw new Error('Missing sword PNG');
+if (!png) throw new Error('Missing dial PNG');
 const relative = png.path.slice(`assets/${asset.id}/`.length);
 const source = built.file(asset.id, relative);
 // Pass source to the game's resource copy/import step.

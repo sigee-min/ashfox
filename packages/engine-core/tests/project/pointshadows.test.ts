@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import vectors from '../../../../library/sdk/spec/pointShadowVectors.json';
-import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
+import vectors from '../../../../packages/library/sdk/spec/pointShadowVectors.json';
+import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import {
   POINT_SHADOW_FADE_FRAMES,
   POINT_SHADOW_MAX_AGE,
@@ -9,11 +9,11 @@ import {
   pointShadowFaceMask,
   pointShadowChangeMask,
   type PointShadowBounds,
-} from '../../../../library/sdk/spec/pointShadows';
-import '../../../../library/sdk/three/adapters/v185';
-import { createWorldLighting } from '../../../../library/sdk/three/core/worldLights';
-import { createWorldPointShadows } from '../../../../library/sdk/three/core/worldPointShadows';
-import { createPointShadowRenderer } from '../../../../library/sdk/three/adapters/v185/pointShadowFace';
+} from '../../../../packages/library/sdk/spec/pointShadows';
+import '../../../../packages/library/sdk/three/adapters/v185';
+import { createWorldLighting } from '../../../../packages/library/sdk/three/core/worldLights';
+import { createWorldPointShadows } from '../../../../packages/library/sdk/three/core/worldPointShadows';
+import { createPointShadowRenderer } from '../../../../packages/library/sdk/three/adapters/v185/pointShadowFace';
 import { mockRenderer, renderShadowDraws } from '../support/csmrenderer';
 
 const light = { position: [0, 0, 0] as const, radius: 10 };

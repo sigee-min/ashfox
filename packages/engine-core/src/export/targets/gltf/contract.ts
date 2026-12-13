@@ -1,6 +1,6 @@
-import type { ResolvedCamera } from '../../../../../../library/sdk/spec/camera';
-import type { ResolvedLook } from '../../../../../../library/sdk/spec/look';
-import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../../../../library/sdk/spec/worldManifest';
+import type { ResolvedCamera } from '../../../../../../packages/library/sdk/spec/camera';
+import type { ResolvedLook } from '../../../../../../packages/library/sdk/spec/look';
+import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../../../../packages/library/sdk/spec/worldManifest';
 import type { HooksDocument } from '../../../hooks/contract';
 import type { ModelArmorMeta, ModelRigMeta } from '../../../hooks/armor/contract';
 import type { BoneNode, MotionCue } from '../../../model';

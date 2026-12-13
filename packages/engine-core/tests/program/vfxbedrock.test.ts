@@ -185,7 +185,7 @@ const base = presets.find(([, r]) => r.emitters.length > 0)![1];
 {
   const recipe = {
     ...base,
-    name: 'flame_cleave',
+    name: 'spark_probe',
     emitters: ['sparks', 'Sparks', 'SPARKS', 'sparks_2'].map((id, seed) => ({
       ...base.emitters[0]!,
       id,
@@ -197,11 +197,11 @@ const base = presets.find(([, r]) => r.emitters.length > 0)![1];
     const { particles } = lowerBedrockParticles(recipe);
     assert.deepEqual(
       particles.map(({ path }) => path),
-      names.map((name) => `particles/flame_cleave_${name}.particle.json`),
+      names.map((name) => `particles/spark_probe_${name}.particle.json`),
     );
     assert.deepEqual(
       particles.map(({ spec }) => spec.particle_effect.description.identifier),
-      names.map((name) => `ashfox:flame_cleave_${name}`),
+      names.map((name) => `ashfox:spark_probe_${name}`),
     );
   }
 }

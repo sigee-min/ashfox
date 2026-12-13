@@ -15,9 +15,9 @@ import {
 import { partitionScatterByCost } from '../../src/export/targets/gltf/world/worldScatterInst';
 import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
 import { readAccessor } from './blockglb';
-import { loadShowcasePropModelsCached } from '../support/propbundle';
+import { testPropModels } from '../support/propbundle';
 
-const propModels = loadShowcasePropModelsCached();
+const propModels = testPropModels();
 
 // #362: merged scatter uses TEXCOORD_1.x; GPU-instanced scatter keeps a split-free wire partition.
 const mkProp = (x: number, asset: WorldPropAsset = 'village_lantern'): InstancedWorldProp => ({

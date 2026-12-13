@@ -1,4 +1,4 @@
-import { queryChunkWetExposure } from '../../../../library/sdk/spec/wetness';
+import { queryChunkWetExposure } from '../../../../packages/library/sdk/spec/wetness';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,9 +8,9 @@ import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/wor
 import {
   createAshfoxWorldAtmosphere,
   type AshfoxWorldChunkHandle,
-} from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import { parseGlb, readAccessor } from '../program/blockglb';
-import { compileShowcaseWorld } from '../support/showworld';
+import { district } from '../support/district';
 import { evaluateKernel } from '../support/glslkernel';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
@@ -58,9 +58,9 @@ const decodeMeshoptAttrsV0 = (src: Uint8Array, count: number, stride: number): U
   return dst;
 };
 
-// 1. Finding 1: Exported indoor/outdoor terrain & under-bridge water _SKY_EXPOSURE + native bindings.
+// 1. Finding 1: Exported indoor/outdoor terrain _SKY_EXPOSURE + native bindings.
 {
-  const prod = compileShowcaseWorld('thornhold_basin');
+  const prod = district();
   const hf = prod.heightfield;
   const toChunk = (v: number) => Math.floor((v + hf.size * 0.5) / hf.chunkSize);
   const firstPlace = prod.settlements.flatMap((s) => s.placements)[0]!;
@@ -157,7 +157,7 @@ const decodeMeshoptAttrsV0 = (src: Uint8Array, count: number, stride: number): U
 
 // 3. Finding 4: Local shoreline map (elevated inland lake, unrelated same-Y ground, sheltered dry floor).
 {
-  const src = `${readRepo('library/sdk/shader-core/noise.core.glsl')}\n${readRepo('library/sdk/shader-core/wetness.core.glsl')}`;
+  const src = `${readRepo('packages/library/sdk/shader-core/noise.core.glsl')}\n${readRepo('packages/library/sdk/shader-core/wetness.core.glsl')}`;
   const scene = new THREE.Scene();
   const atmo = createAshfoxWorldAtmosphere(scene);
   const grid = {
@@ -230,10 +230,10 @@ const decodeMeshoptAttrsV0 = (src: Uint8Array, count: number, stride: number): U
   const sdks = generateAllRuntimeSdks(['world.demo']);
   const gdRuntime = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
   const csTerrain = readRepo(
-    'library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',
+    'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',
   );
   const csLeaf = sdks.unity.find((f) => f.fileName === 'AshfoxWorldLeafBlock.shader')!.content;
-  const csCrowd = readRepo('library/sdk/unity/adapters/v6/shaders/AshfoxCrowdSkin.shader');
+  const csCrowd = readRepo('packages/library/sdk/unity/adapters/v6/shaders/AshfoxCrowdSkin.shader');
 
   assert.match(
     gdRuntime,
@@ -256,7 +256,7 @@ const decodeMeshoptAttrsV0 = (src: Uint8Array, count: number, stride: number): U
   assert.match(csRuntime, /ShaderPropertyFlags\.Gamma[\s\S]*?Mathf\.GammaToLinearSpace/);
   assert.match(csCrowd, /o\.vSkyExposure = saturate\(st\.z\);/);
 
-  const core = `${readRepo('library/sdk/shader-core/noise.core.glsl')}\n${readRepo('library/sdk/shader-core/wetness.core.glsl')}`;
+  const core = `${readRepo('packages/library/sdk/shader-core/noise.core.glsl')}\n${readRepo('packages/library/sdk/shader-core/wetness.core.glsl')}`;
   const evalAdapterSurface = (
     skyExp: number,
     wetLevel: number,

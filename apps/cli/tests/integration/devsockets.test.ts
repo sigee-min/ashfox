@@ -1,7 +1,7 @@
 import { stubStudio } from './support/devstudio';
 import { presetLook } from '../../src/observe/studioLook';
 import assert from 'node:assert/strict';
-import path from 'node:path';
+import { BEDROCK_ACTOR_SOURCE } from './support/actor';
 import * as THREE from 'three';
 import { startDevServer, type DevServerPayload } from '../../src/dev/server';
 import {
@@ -26,10 +26,8 @@ import type {
 } from '../../../../packages/render-core/src/glbModel';
 import { buildDevView } from '../../src/dev/viewerState';
 import { extractModelGlbMeta, renderMedia } from '../../src/observe/operations';
-import { prepare, readObservationFileSnapshot } from '../../src/observe/prepare';
+import { prepare, sealObservation } from '../../src/observe/prepare';
 import { observeDevEvents } from './support/devevents';
-
-const root = path.resolve(__dirname, '../../../..');
 
 const makeStubEl = () => {
   const el = {
@@ -160,7 +158,7 @@ const mountDevModelMeta = async (
     ...devView,
     revision: 1,
     auditDelta: null,
-    selected: 'showcase/sellsword_footman',
+    selected: 'models/bedrock_actor',
     products: [],
   };
   const refresh = createDevViewerRefresher(ctx, {
@@ -184,7 +182,7 @@ const mountDevModelMeta = async (
 
 const verifyDevViewerSockets = async (
   modelFile: string,
-  snapshot: ReturnType<typeof readObservationFileSnapshot>,
+  snapshot: ReturnType<typeof sealObservation>,
   prepared: ReturnType<typeof prepare>,
 ): Promise<void> => {
   const devView = buildDevView(modelFile, snapshot);
@@ -405,8 +403,19 @@ const verifyDevViewerEvents = async (): Promise<void> => {
 };
 
 const main = async (): Promise<void> => {
-  const modelFile = path.join(root, 'showcase/assets/models/sellsword_footman.ashfox');
-  const snapshot = readObservationFileSnapshot(modelFile);
+  const modelFile = 'bedrock_actor.ashfox';
+  const source = BEDROCK_ACTOR_SOURCE.replace(
+    'rig contract ActorRig {',
+    'socket contract Grip {} rig contract ActorRig {',
+  ).replace(
+    'joint root {',
+    `socket hand: Grip {
+      joint = arm_r; capacity = one;
+      frame { origin = (0u, -6u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    joint root {`,
+  );
+  const snapshot = sealObservation({ name: modelFile, source });
   const prepared = prepare(snapshot);
   await verifyDevViewerSockets(modelFile, snapshot, prepared);
   assert.ok(prepared.document);

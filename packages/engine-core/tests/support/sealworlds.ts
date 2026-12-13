@@ -1,12 +1,12 @@
 import { NATURAL_PROP_IMPORTS, VILLAGE_TREE_IMPORTS } from './world';
 
-export const FROSTSPIRE_WORLD = `ashfox 1
-world frostspire_basin {
+export const RIVER_PROBE_WORLD = `ashfox 1
+world river_probe {
   import "../structures/trees/english_oak.ashfox" as english_oak;
 ${NATURAL_PROP_IMPORTS}
-  import "./tavern.ashfox" as tavern;
-  import "./guild_hall.ashfox" as guild_hall;
-  import "./watchtower.ashfox" as watchtower;
+  import "./shelter.ashfox" as shelter;
+  import "./depot.ashfox" as depot;
+  import "./outlook.ashfox" as outlook;
   terrain {
     size = 256u;
     chunk_size = 64u;
@@ -50,8 +50,8 @@ ${NATURAL_PROP_IMPORTS}
     dressing = low;
     infill = false;
     buildings {
-      tavern as north_tavern { offset = (-4, 0, -4); facing = south; }
-      guild_hall as hall { offset = (8, 0, 6); facing = west; }
+      shelter as north_shelter { offset = (-4, 0, -4); facing = south; }
+      depot as hall { offset = (8, 0, 6); facing = west; }
     }
   }
   settlement spire_outpost {
@@ -64,7 +64,7 @@ ${NATURAL_PROP_IMPORTS}
     dressing = low;
     infill = false;
     buildings {
-      watchtower as gate_tower { offset = (0, 0, 0); facing = south; }
+      outlook as gate_tower { offset = (0, 0, 0); facing = south; }
     }
   }
   road king_road {

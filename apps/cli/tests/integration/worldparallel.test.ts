@@ -1,4 +1,4 @@
-import { loadShowcasePropModelsCached } from '../../../../packages/engine-core/tests/support/propbundle';
+import { testPropModels } from '../../../../packages/engine-core/tests/support/propbundle';
 import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
 import { resolveWorldAmbience } from '../../../../packages/engine-core/src/compiler/world/ambienceDesign';
 import { resolveWorldAmbient } from '../../../../packages/engine-core/src/compiler/world/ambientDesign';
@@ -38,7 +38,7 @@ const runTests = async (): Promise<void> => {
     ambience: resolveWorldAmbience(WORLD_ENTRY, readWorldSource).ambience,
     structures: resolved.structures,
     trees: resolved.trees,
-    models: loadShowcasePropModelsCached(),
+    models: testPropModels(),
     file: WORLD_ENTRY,
   });
   assert.ok(product.trees?.english_oak, 'imported oak species reaches the product');

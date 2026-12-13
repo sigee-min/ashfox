@@ -7,11 +7,11 @@ import {
   spliceGeneratedBlocks,
   type ShaderCoreDialect,
   type ShaderCoreModule,
-} from '../../../../library/sdk/shader-core/emit';
-import { SURFACE_CLASSES, SURFACE_TUNING } from '../../../../library/sdk/spec/surface';
+} from '../../../../packages/library/sdk/shader-core/emit';
+import { SURFACE_CLASSES, SURFACE_TUNING } from '../../../../packages/library/sdk/spec/surface';
 import { evaluateKernel, type GlslValue } from '../support/glslkernel';
 
-const CORE_DIR = path.resolve(__dirname, '../../../../library/sdk/shader-core');
+const CORE_DIR = path.resolve(__dirname, '../../../../packages/library/sdk/shader-core');
 const source = (module: ShaderCoreModule): string =>
   fs.readFileSync(path.join(CORE_DIR, `${module}.core.glsl`), 'utf8');
 const vec = (value: GlslValue): readonly number[] => value as readonly number[];
@@ -49,7 +49,7 @@ for (const module of SHADER_CORE_MODULES) {
     );
     assert.ok(
       first.startsWith(
-        `// Generated from library/sdk/shader-core/${module}.core.glsl (${dialect})`,
+        `// Generated from packages/library/sdk/shader-core/${module}.core.glsl (${dialect})`,
       ),
     );
     assert.ok(

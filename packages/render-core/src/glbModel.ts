@@ -27,7 +27,7 @@ import {
   readAshfoxRigMeta,
   resolveSocketMount,
   validateEquipBinding,
-} from '../../../library/sdk/three/adapters/v185';
+} from '../../../packages/library/sdk/three/adapters/v185';
 import { glbLook } from './viewportEnvironment';
 import { decorateAshfoxSceneOverlay } from './sceneOverlay';
 
@@ -63,7 +63,7 @@ interface ModelGlbSceneOptions {
 type LoadModelGlbOptions = ModelGlbCompileOptions & ModelGlbSceneOptions;
 
 export interface GlbModelHandle {
-  readonly look: import('../../../library/sdk/spec/look').ResolvedLook | undefined;
+  readonly look: import('../../../packages/library/sdk/spec/look').ResolvedLook | undefined;
   readonly root: THREE.Group;
   readonly gltfRoot: THREE.Group;
   readonly selectable: THREE.Object3D[];

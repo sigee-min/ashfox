@@ -1,0 +1,205 @@
+type LinearRgb = readonly [number, number, number];
+
+/** Canonical engine-agnostic water tuning contract (Layer 1 spec SSOT). */
+export interface WaterTuningSpec {
+  readonly defaultFlowSpeed: number;
+  readonly defaultClarity: number;
+  readonly defaultWaveHeight: number;
+  readonly defaultRefraction: number;
+  readonly defaultFoamStrength: number;
+  readonly defaultCausticsStrength: number;
+  readonly defaultGodRayStrength: number;
+  readonly defaultUnderwaterClarity: number;
+  readonly ior: number;
+  readonly uvMetres: number;
+  readonly ripplePx: number;
+  readonly normalScale: number;
+  readonly roughness: number;
+  readonly baseColor: readonly [number, number, number];
+  readonly baseAlphaFallback: number;
+  readonly shoreFoamMaxDepth: number;
+  readonly shoreMacroFreq: number;
+  readonly shoreDetailFreq: number;
+  readonly shoreThresholdMin: number;
+  readonly shoreThresholdMax: number;
+  readonly shorePulseAmp: number;
+  readonly shoreEdgeBias: number;
+  readonly rapidsSlopeMin: number;
+  readonly rapidsSlopeMax: number;
+  readonly rapidsFlowMin: number;
+  readonly rapidsFlowMax: number;
+  readonly rapidsMacroFreq: number;
+  readonly rapidsDetailFreq: number;
+  readonly rapidsThresholdMin: number;
+  readonly rapidsThresholdMax: number;
+  readonly fallVertMin: number;
+  readonly fallVertMax: number;
+  readonly fallBaseWeight: number;
+  readonly fallStreakWeight: number;
+  readonly foamColor: readonly [number, number, number];
+  readonly peakFoamOpacity: number;
+  readonly foamAlphaBoostMax: number;
+  readonly streakHighlightGain: number;
+  readonly flowStrideMeters: number;
+  readonly flowPhaseRate: number;
+  readonly flowAlongFreq: number;
+  readonly flowAcrossFreq: number;
+  readonly streakAlongFreq: number;
+  readonly streakAcrossFreq: number;
+  readonly fresnelF0: number;
+  readonly fresnelMax: number;
+  readonly minSurfaceAlpha: number;
+  readonly extinctionPerMeter: LinearRgb;
+  readonly marineExtinctionPerMeter: LinearRgb;
+  readonly shallowScatter: LinearRgb;
+  readonly deepScatter: LinearRgb;
+  readonly sssTint: LinearRgb;
+  readonly contactFoamDepthM: number;
+  readonly cascadeThicknessM: number;
+  readonly boilApronMeters: number;
+  readonly cascadeCoreAlphaMin: number;
+  readonly cascadeCoreAlphaMax: number;
+  readonly bloomSafeMaxLum: number;
+  readonly snellCritCos: number;
+  readonly underwaterExtinction: readonly [number, number, number];
+  readonly underwaterTint: readonly [number, number, number];
+  readonly toksvigDistMeters: number;
+  readonly toksvigRoughnessGain: number;
+  readonly pomFadeStartM: number;
+  readonly pomFadeEndM: number;
+  readonly pomMidTierMaxM: number;
+  readonly pomHeightScale: number;
+}
+
+/** Schlick normal-incidence reflectance of an air/water interface (IOR 1.33). */
+const WATER_FRESNEL_F0 = 0.02;
+
+/** Grazing Schlick reflectance ceiling shared by every engine (no artificial 0.72 cap). */
+const WATER_FRESNEL_MAX = 0.96;
+
+/** Surface alpha floor that keeps clear shallows transparent over the refracted bed. */
+const WATER_MIN_SURFACE_ALPHA = 0.06;
+
+const WATER_TOKSVIG_DIST_M = 38.0;
+const WATER_TOKSVIG_ROUGHNESS_GAIN = 0.28;
+
+/** Closed std water preset ids (`packages/library/std/core/water/presets.ashfox`). */
+export const WATER_PRESET_IDS = [
+  'alpine_stream',
+  'temperate_river',
+  'clear_lake',
+  'murky_pond',
+  'tropical_lagoon',
+  'coastal_shallow',
+  'deep_ocean',
+  'open_ocean',
+  'swamp',
+  'urban_fountain',
+] as const;
+export type WaterPresetId = (typeof WATER_PRESET_IDS)[number];
+
+/** Closed water-body kind taxonomy used by derivation rules and `ResolvedWater`. */
+export const WATER_BODY_KINDS = [
+  'river',
+  'stream',
+  'lake',
+  'pond',
+  'ocean',
+  'waterfall',
+  'fountain',
+  'canal',
+] as const;
+export type WaterBodyKind = (typeof WATER_BODY_KINDS)[number];
+
+/** Closed foam surface styles carried on `ResolvedWater`. */
+export const WATER_FOAM_STYLES = ['none', 'contact', 'surf', 'rapids'] as const;
+export type WaterFoamStyle = (typeof WATER_FOAM_STYLES)[number];
+
+/** Three.js layer index dedicated to water composite rendering (`1 << 2`). */
+export const ASHFOX_WATER_COMPOSITE_LAYER = 2;
+
+/**
+ * Single cross-engine tuning authority for water look, flow, and restrained foam
+ * across Three.js GLSL, Unity HLSL, Godot GDShader, glTF water look, and landing viewer.
+ */
+export const WORLD_WATER_TUNING: WaterTuningSpec = Object.freeze({
+  defaultFlowSpeed: 1.0,
+  defaultClarity: 0.7,
+  defaultWaveHeight: 1.0,
+  defaultRefraction: 0.5,
+  defaultFoamStrength: 0.65,
+  defaultCausticsStrength: 0.45,
+  defaultGodRayStrength: 0.35,
+  defaultUnderwaterClarity: 0.75,
+  ior: 1.33,
+  uvMetres: 8,
+  ripplePx: 128,
+  normalScale: 0.45,
+  roughness: 0.06,
+  baseColor: Object.freeze([0.033, 0.171, 0.262] as const),
+  baseAlphaFallback: 0.78,
+  shoreFoamMaxDepth: 0.06,
+  shoreMacroFreq: 6.5,
+  shoreDetailFreq: 15.5,
+  shoreThresholdMin: 0.56,
+  shoreThresholdMax: 0.84,
+  shorePulseAmp: 0.06,
+  shoreEdgeBias: 0.14,
+  rapidsSlopeMin: 0.22,
+  rapidsSlopeMax: 0.65,
+  rapidsFlowMin: 1.52,
+  rapidsFlowMax: 2.45,
+  rapidsMacroFreq: 6.5,
+  rapidsDetailFreq: 13.5,
+  rapidsThresholdMin: 0.6,
+  rapidsThresholdMax: 0.86,
+  fallVertMin: 0.5,
+  fallVertMax: 0.85,
+  fallBaseWeight: 0.2,
+  fallStreakWeight: 0.45,
+  foamColor: Object.freeze([0.88, 0.94, 0.98] as const),
+  peakFoamOpacity: 0.28,
+  foamAlphaBoostMax: 0.42,
+  streakHighlightGain: 0.1,
+  flowStrideMeters: 7.0,
+  flowPhaseRate: 0.16,
+  flowAlongFreq: 0.32,
+  flowAcrossFreq: 1.85,
+  streakAlongFreq: 0.22,
+  streakAcrossFreq: 2.4,
+  fresnelF0: WATER_FRESNEL_F0,
+  fresnelMax: WATER_FRESNEL_MAX,
+  minSurfaceAlpha: WATER_MIN_SURFACE_ALPHA,
+  extinctionPerMeter: Object.freeze([0.62, 0.28, 0.24] as const),
+  marineExtinctionPerMeter: Object.freeze([0.48, 0.072, 0.032] as const),
+  shallowScatter: Object.freeze([0.06, 0.052, 0.03] as const),
+  deepScatter: Object.freeze([0.004, 0.012, 0.03] as const),
+  sssTint: Object.freeze([0.05, 0.085, 0.075] as const),
+  contactFoamDepthM: 0.38,
+  cascadeThicknessM: 0.18,
+  boilApronMeters: 0.9,
+  cascadeCoreAlphaMin: 0.54,
+  cascadeCoreAlphaMax: 0.66,
+  bloomSafeMaxLum: 1.18,
+  snellCritCos: 0.6614,
+  underwaterExtinction: Object.freeze([0.22, 0.065, 0.038] as const),
+  underwaterTint: Object.freeze([0.025, 0.19, 0.27] as const),
+  toksvigDistMeters: WATER_TOKSVIG_DIST_M,
+  toksvigRoughnessGain: WATER_TOKSVIG_ROUGHNESS_GAIN,
+  pomFadeStartM: 5.0,
+  pomFadeEndM: 10.0,
+  pomMidTierMaxM: 120.0,
+  pomHeightScale: 0.035,
+});
+
+/** Default per-world water look settings derived from {@link WORLD_WATER_TUNING}. */
+export const WORLD_WATER_DEFAULT_SETTINGS = Object.freeze({
+  flowSpeed: WORLD_WATER_TUNING.defaultFlowSpeed,
+  clarity: WORLD_WATER_TUNING.defaultClarity,
+  waveHeight: WORLD_WATER_TUNING.defaultWaveHeight,
+  refraction: WORLD_WATER_TUNING.defaultRefraction,
+  foamStrength: WORLD_WATER_TUNING.defaultFoamStrength,
+  causticsStrength: WORLD_WATER_TUNING.defaultCausticsStrength,
+  godRayStrength: WORLD_WATER_TUNING.defaultGodRayStrength,
+  underwaterClarity: WORLD_WATER_TUNING.defaultUnderwaterClarity,
+});

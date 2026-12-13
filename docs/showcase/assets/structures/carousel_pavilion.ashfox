@@ -1,0 +1,83 @@
+ashfox 1
+structure carousel_pavilion {
+  import "../module/quay/quay.ashfox" as quay;
+  seed = 993; density = 2; role = hall;
+  size = (15b, 24b, 16b);
+  outputs = [java_structure, glb];
+  preview exterior { sheet = exterior; }
+  preview interior { sheet = interior; }
+  preview cutaway { sheet = cutaway; }
+
+  palette {
+    accent = "minecraft:red_terracotta";
+    highlight = "minecraft:gold_block";
+    base = mix("minecraft:stone_bricks" * 82%, "minecraft:cobblestone" * 18%);
+    wall = "minecraft:white_terracotta";
+    boards = "minecraft:oak_planks";
+    post = "minecraft:oak_log[axis=y]";
+    beam = "minecraft:oak_log[axis=x]";
+    pane = "minecraft:glass_pane";
+    ledge = "minecraft:oak_slab[type=top]";
+    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    tiles = "minecraft:cherry_stairs";
+    lip = "minecraft:birch_stairs";
+    crown = "minecraft:oak_slab[type=bottom]";
+    lamp = "minecraft:lantern[hanging=false]";
+    step = "minecraft:cobblestone_stairs[facing=north,half=bottom]";
+  }
+
+  place quay.QuayBeacon { at = (2b, 0b, 14b); rotate = 0; }
+  place quay.QuayBeacon { at = (12b, 0b, 14b); rotate = 0; }
+
+  floor ground {
+    y = 0b; height = 5b;
+    room gallery {
+      from = (2b, 2b); size = (11b, 11b); kind = hall; shape = octagon;
+      plinth = base; wall = wall; floor = boards; ceiling = boards; frame = post;
+      interior {
+        dna { arch = japanese; mood = zen_daylight; }
+        architecture { ceiling = coffered; baseboard = trim; }
+        centerpiece {
+          on = center; low_table platform { size = (2, 2); }
+          cushion { on = west; } cushion { on = east; }
+          story tea_ceremony { on = platform; }
+        }
+        cabinet porcelain { on = north; }
+        display_case prizes { on = east; }
+        pendant light { on = center; drop = 0.8; }
+        lighting { contact_ao_strength = 0.41; }
+      }
+    }
+    facade gallery.south {
+      door {
+        at = center; width = 1b; height = 2b; block = door; hinge = left;
+        frame = post; lintel = beam;
+        porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
+      }
+    }
+    facade daylight {
+      on = [gallery.west, gallery.east, gallery.north];
+      window { at = center; width = 3b; height = 2b; y_offset = 1b; glass = pane; sill = ledge; lintel = beam; }
+    }
+  }
+
+  roof {
+    on = gallery; style = pyramid; axis = z; pitch = steep; overhang = 1b;
+    stair = tiles; trim = lip; ridge = crown; gable = wall; under_eave = true;
+  }
+
+  box { from = (4b, 1b, 4b); to = (4b, 4b, 4b); block = highlight; }
+  box { from = (3b, 2b, 4b); to = (5b, 2b, 4b); block = accent; }
+  set { at = (5b, 3b, 4b); block = accent; }
+  box { from = (10b, 1b, 4b); to = (10b, 4b, 4b); block = highlight; }
+  box { from = (9b, 2b, 4b); to = (11b, 2b, 4b); block = accent; }
+  set { at = (11b, 3b, 4b); block = accent; }
+  box { from = (4b, 1b, 10b); to = (4b, 4b, 10b); block = highlight; }
+  box { from = (3b, 2b, 10b); to = (5b, 2b, 10b); block = accent; }
+  set { at = (5b, 3b, 10b); block = accent; }
+  box { from = (10b, 1b, 10b); to = (10b, 4b, 10b); block = highlight; }
+  box { from = (9b, 2b, 10b); to = (11b, 2b, 10b); block = accent; }
+  set { at = (11b, 3b, 10b); block = accent; }
+  zone ticket_court : std.courtyard { from = (1b, 0b, 13b); to = (13b, 3b, 15b); enclosure = semi_open; shape = rect; pool = "ticket_court"; }
+  anchor entrance : std.entry { room = gallery; wall = south; normal = south; pool = "coast:carousel_pavilion"; target = "landing"; }
+}

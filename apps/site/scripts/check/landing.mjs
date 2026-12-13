@@ -9,8 +9,7 @@ const REQUIRED_LANDING_MARKUP = [
   'class="landing-page"',
   'id="start"',
   'data-hero-world',
-  'data-world-src="/media/catalog/worlds/aethelgard-openworld/window.world.json?v=',
-  'data-world-structures=',
+  'data-world-src="/media/catalog/worlds/lantern-harbor/window.world.json?v=',
   'id="stage"',
   'data-scene="model"',
   'data-scene="structure"',
@@ -18,7 +17,7 @@ const REQUIRED_LANDING_MARKUP = [
   'data-scene="vfx"',
   'data-scene="sprite"',
   'data-scene="sound"',
-  'data-stage-motion="mounted_gallop"',
+  'data-stage-motion="fish"',
   'data-stage-section="interior"',
   'data-scene-typed',
   'data-scene-progress',
@@ -70,12 +69,12 @@ const REQUIRED_KO_MARKUP = [
 ];
 
 const VISUAL_MEDIA_PATTERNS = [
-  /data-stage-model="\/media\/catalog\/goblin-wolf-rider\.glb\?v=[a-f0-9]{12}"/,
-  /data-stage-model="\/media\/catalog\/tavern\.glb\?v=[a-f0-9]{12}"/,
-  /data-stage-model="\/media\/catalog\/worlds\/thornhold-basin\/window\.world\.json\?v=[a-f0-9]{12}"/,
-  /data-stage-model="\/media\/catalog\/flame-cleave\.glb\?v=[a-f0-9]{12}"/,
-  /src="\/media\/catalog\/heater-shield\.png\?v=[a-f0-9]{12}"/,
-  /data-stage-audio="\/media\/catalog\/day-theme\.wav\?v=[a-f0-9]{12}"/,
+  /data-stage-model="\/media\/catalog\/tideline-heron\.glb\?v=[a-f0-9]{12}"/,
+  /data-stage-model="\/media\/catalog\/tidal-observatory\.glb\?v=[a-f0-9]{12}"/,
+  /data-stage-model="\/media\/catalog\/worlds\/floating-orchard\/window\.world\.json\?v=[a-f0-9]{12}"/,
+  /data-stage-model="\/media\/catalog\/spore-bloom\.glb\?v=[a-f0-9]{12}"/,
+  /src="\/media\/catalog\/wayfinder-dial\.png\?v=[a-f0-9]{12}"/,
+  /data-stage-audio="\/media\/catalog\/evening-marsh\.wav\?v=[a-f0-9]{12}"/,
 ];
 
 const checkStudioFingerprints = async (outputRoot, studioHtml, failures) => {
@@ -211,7 +210,7 @@ export const checkLandingCopyAndHeaders = async ({
   }
   for (const visualPattern of VISUAL_MEDIA_PATTERNS) {
     if (!visualPattern.test(landingHtml)) {
-      failures.push(`Five-domain visual showcase missing versioned media: ${visualPattern}`);
+      failures.push(`Landing showcase missing versioned media: ${visualPattern}`);
     }
   }
   const headersContent = await readFile(path.join(outputRoot, '_headers'), 'utf8');

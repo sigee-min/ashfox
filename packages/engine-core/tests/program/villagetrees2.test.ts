@@ -1,15 +1,15 @@
+import { district } from '../support/district';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
-import { compileShowcaseWorld } from '../support/showworld';
-import { assertShowcaseVillageTrees } from '../support/villagetrees';
+import { assertVillageTrees } from '../support/villagetrees';
 
 // Split from villagetrees.test.ts (#345, #506): density gate, planted spaces and chunk GLB
-// budget in every remaining showcase world.
+// budget in every remaining fixture world.
 const run = async (): Promise<void> => {
   await waitForMeshoptEncoder();
-  for (const id of ['aethelgard_openworld', 'frostspire_basin', 'thornhold_basin']) {
-    assertShowcaseVillageTrees(compileShowcaseWorld(id));
+  for (const id of ['plaza_ring', 'crossroads', 'main_street']) {
+    assertVillageTrees(district(id));
   }
-  console.log('villagetrees2: showcase world village trees pass density and the GLB budget');
+  console.log('villagetrees2: fixture world village trees pass density and the GLB budget');
 };
 const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
   .__ashfoxEngineTestPromises;

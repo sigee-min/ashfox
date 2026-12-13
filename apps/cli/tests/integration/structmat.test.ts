@@ -1,13 +1,6 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import * as THREE from 'three';
-import {
-  buildStructureGlbBytes,
-  compileDirectoryWorkspace,
-  virtualLibrarySpecifierFromPath,
-  type CompiledModel,
-} from '@ashfox/engine-core';
+import { buildStructureGlbBytes, type CompiledModel } from '@ashfox/engine-core';
 import { projectStructurePayload } from '../../src/observe/operations';
 import { buildStructureScene } from '@ashfox/render-core';
 import {
@@ -18,62 +11,10 @@ import {
 } from '../../../../packages/render-core/src/threeGuards';
 import { exportProject } from '../../../../packages/engine-core/tests/export/fixture';
 
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const loadStdLibs = (dir: string, rel: string, out: Map<string, string>): Map<string, string> => {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    const next = rel ? `${rel}/${e.name}` : e.name;
-    if (e.isDirectory()) loadStdLibs(path.join(dir, e.name), next, out);
-    else if (e.name.endsWith('.ashfox')) {
-      const spec = virtualLibrarySpecifierFromPath(`library/std/${next}`);
-      if (spec) out.set(spec, fs.readFileSync(path.join(dir, e.name), 'utf8'));
-    }
-  }
-  return out;
-};
+import { sliceShowcaseWorkspaceCached } from '../../../../packages/engine-core/tests/support/showcasecache';
 
 const runChecks = async (): Promise<void> => {
-  const showcase = path.join(REPO_ROOT, 'showcase');
-  const compiled = compileDirectoryWorkspace(
-    JSON.stringify({
-      format: 'ashfox-workspace',
-      version: 2,
-      name: 'structmat',
-      packages: [
-        {
-          name: 'structures',
-          root: 'assets/structures',
-          manifest: {
-            format: 'ashfox-package',
-            version: 1,
-            entries: [{ name: 'tavern', path: 'tavern.ashfox' }],
-            modules: [],
-            dependencies: [],
-          },
-        },
-        {
-          name: 'models',
-          root: 'assets/models',
-          manifest: {
-            format: 'ashfox-package',
-            version: 1,
-            entries: [{ name: 'wall_lantern', path: 'wall_lantern.ashfox' }],
-            modules: [],
-            dependencies: [],
-          },
-        },
-      ],
-      include: ['assets/**/*.ashfox'],
-      ignore: [],
-      build: { directory: 'dist/build' },
-      exports: [],
-    }),
-    ['assets/structures/tavern.ashfox', 'assets/models/wall_lantern.ashfox'].map((p) => ({
-      path: p,
-      source: fs.readFileSync(path.join(showcase, p), 'utf8'),
-    })),
-    loadStdLibs(path.join(REPO_ROOT, 'library/std'), '', new Map()),
-  );
-  assert.equal(compiled.ok, true, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
+  const compiled = sliceShowcaseWorkspaceCached({ structures: ['hillside_greenhouse'] });
   const prod = compiled.ok ? compiled.products.find((p) => p.kind === 'structure') : undefined;
   assert.ok(prod?.kind === 'structure');
   const { structure } = prod;

@@ -1,6 +1,7 @@
+import { district } from '../support/district';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { injectAshfoxTerrainArrayShader } from '../../../../library/sdk/three/adapters/v185';
+import { injectAshfoxTerrainArrayShader } from '../../../../packages/library/sdk/three/adapters/v185';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { gridWorldCoord } from '../../src/compiler/world/noise';
 import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
@@ -37,7 +38,6 @@ import {
   type AshfoxTerrainEmissiveLayer,
 } from '../../src/exports/worldSdk';
 import { parseWorldSource } from '../../src/project/world';
-import { compileShowcaseWorld } from '../support/showworld';
 import { TOWN_SRC } from '../support/towns';
 import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
 
@@ -310,7 +310,7 @@ assert.ok(raisedCurbQuads > 0, `0.18m raised curb quads emitted (${raisedCurbQua
 assert.ok(raisedSidewalkQuads > 0, `0.18m raised sidewalk quads emitted (${raisedSidewalkQuads})`);
 assert.ok(recessedDrainQuads > 0, `0.06m recessed drain quads emitted (${recessedDrainQuads})`);
 
-// 4. Non-modern regimes emit ZERO modern urban road tiles (zero regression on medieval & thornhold_basin).
+// 4. Non-modern regimes emit ZERO modern urban road tiles (zero regression on medieval & district).
 const medieval = compileTestWorld(
   parseWorldSource(TOWN_SRC, 'medieval_town.ashfox'),
   {},
@@ -322,15 +322,15 @@ const medievalTileCounts = countResolvedTiles(medieval);
 for (const tile of URBAN_TERRAIN_TILES) {
   assert.equal(medievalTileCounts.get(tile) ?? 0, 0, `medieval_town omits ${tile}`);
 }
-const thornhold = compileShowcaseWorld('thornhold_basin');
+const millbank = district();
 assert.equal(
-  evaluateWorldAudit(thornhold).hardGates.filter((g) => !g.passed).length,
+  evaluateWorldAudit(millbank).hardGates.filter((g) => !g.passed).length,
   0,
-  'thornhold_basin passes all hard gates',
+  'district passes all hard gates',
 );
-const thornholdTiles = countResolvedTiles(thornhold);
+const millbankTiles = countResolvedTiles(millbank);
 for (const tile of URBAN_TERRAIN_TILES) {
-  assert.equal(thornholdTiles.get(tile) ?? 0, 0, `thornhold_basin omits ${tile}`);
+  assert.equal(millbankTiles.get(tile) ?? 0, 0, `district omits ${tile}`);
 }
 
 // 5. Owning-structure mullion resolution works cleanly even when medieval & modern settlements overlap.
@@ -342,15 +342,15 @@ assert.equal(resolveWindowFrameLayerForRegime('medieval_town', 'concrete_glass')
 assert.equal(resolveWindowFrameLayerForRegime('medieval_town', 'modular_alloy'), anodizedLayer);
 assert.equal(resolveWindowFrameLayerForRegime('medieval_town', 'timber_stone'), timberLayer);
 
-const medSettle = thornhold.settlements[0]!;
+const medSettle = millbank.settlements[0]!;
 const modernSettle = urbanA.settlements.find((s) => s.regime === 'modern_urban')!;
 const medBuilding = medSettle.placements.find((p) => {
-  const grid = thornhold.structures?.[p.structure]?.grid;
+  const grid = millbank.structures?.[p.structure]?.grid;
   return grid && grid.states.some((st) => st.includes('glass'));
 })!;
 // Place the modern settlement center right on top of the medieval building to prove no distance guessing.
 const overlapProduct = {
-  ...thornhold,
+  ...millbank,
   settlements: [
     { ...medSettle, placements: [medBuilding] },
     {

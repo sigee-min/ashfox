@@ -14,9 +14,9 @@ const SDK_TEXT_LOADERS = Object.freeze({
   '.gd': 'text',
 });
 
-/** Collects raw source files under `<repoRoot>/library/sdk/<target>/v<major>/**` as normalized text. */
+/** Collects raw source files under `<repoRoot>/packages/library/sdk/<target>/v<major>/**` as normalized text. */
 const loadSdkLibraryBundle = (repoRoot) => {
-  const sdkRoot = path.join(repoRoot, 'library', 'sdk');
+  const sdkRoot = path.join(repoRoot, 'packages/library/sdk');
   const entries = {};
   if (!fs.existsSync(sdkRoot)) return entries;
   for (const { relative, fullPath } of collectDirectoryFiles(sdkRoot, {

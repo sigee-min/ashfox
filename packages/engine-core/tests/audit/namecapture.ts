@@ -1,3 +1,4 @@
+import { compileActors } from '../support/actors';
 import assert from 'node:assert/strict';
 import * as rig from '../../src/compiler/program/asset/canonicalRig';
 import * as retarget from '../../src/animation/retarget';
@@ -7,7 +8,7 @@ import * as textures from '../../src/compiler/program/asset/texture/prepare';
 import * as roles from '../../src/compiler/program/asset/texture/rolePbr';
 import { readGrainModeProperty } from '../../src/compiler/program/asset/texture/face';
 import {
-  loadShowcaseWorkspaceCached,
+  showcaseEntryNames,
   loadSlicedShowcaseWorkspace,
   loadStdLibsCached,
 } from '../support/showcasecache';
@@ -84,16 +85,12 @@ function material(
 }
 
 function compileModels() {
-  const { cfg } = loadShowcaseWorkspaceCached();
-  const entries = JSON.parse(cfg).packages.find((p: { name: string }) => p.name === 'models')
-    .manifest.entries as { name: string }[];
-  const slice = loadSlicedShowcaseWorkspace({
-    models: entries.map((e) => e.name),
-  });
+  const entries = showcaseEntryNames('models');
+  const slice = loadSlicedShowcaseWorkspace({ models: entries });
   const result = compileDirectoryWorkspace(slice.cfg, slice.files, loadStdLibsCached());
   assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
-  assert.ok(result.products.length >= entries.length);
-  return result.products;
+  assert.ok(result.products.length === entries.length);
+  return [...result.products, ...compileActors()];
 }
 
 const recordDefaults =
@@ -134,7 +131,12 @@ function captureMaterials<T>(surfaces: Map<string, ReturnType<typeof material>>,
   return observe(textures, 'prepareTexture', onPrepare, withCharts);
 }
 
-export function capture() {
+export function capture(): {
+  products: ReturnType<typeof compileModels>;
+  rigs: Map<string, ReturnType<typeof correction>[]>;
+  surfaces: Map<string, ReturnType<typeof material>>;
+  partition: NonNullable<Parameters<typeof sprawl.solveFloorSprawl>[2]>;
+} {
   const rigs = new Map<string, ReturnType<typeof correction>[]>();
   const surfaces = new Map<string, ReturnType<typeof material>>();
   let clips: ReturnType<typeof correction>[] = [];

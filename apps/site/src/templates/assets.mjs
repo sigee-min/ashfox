@@ -6,7 +6,7 @@ import { PAGE_SIZE } from '../studio/gallery.js';
 import { NINE_SLICE_PREVIEW_BOUNDS } from '../studio/stage2d.js';
 import { pageShell } from './shell.mjs';
 
-const DOMAIN_ORDER = ['all', 'model', 'structure', 'world', 'vfx', 'sprite', 'tile', 'sound'];
+import { DOMAINS as DOMAIN_ORDER } from '../studio/state.js';
 
 const domainCounts = (catalog) => {
   const counts = {

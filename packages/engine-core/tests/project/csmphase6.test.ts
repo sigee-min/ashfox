@@ -1,21 +1,24 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { WORLD_ATMO_TUNING } from '../../../../library/sdk/spec/atmo';
-import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../../library/sdk/spec/look';
+import { WORLD_ATMO_TUNING } from '../../../../packages/library/sdk/spec/atmo';
+import {
+  LOOK_QUALITY_TIERS,
+  type LookQualityTier,
+} from '../../../../packages/library/sdk/spec/look';
 import {
   WORLD_LIGHT_BAKE,
   WORLD_LIGHT_BAKE_ATTRIBUTE,
-} from '../../../../library/sdk/spec/worldManifest';
+} from '../../../../packages/library/sdk/spec/worldManifest';
 import {
   createAshfoxWorldAtmosphere,
   createWorldLighting,
-} from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import {
   computeCsmSplits,
   computeStageEmissiveGain,
-} from '../../../../library/sdk/three/core/worldAtmoMath';
-import { LIGHT_ACTIVE_RANGE_M } from '../../../../library/sdk/three/core/worldLights';
-import type { AshfoxWorldNightLight } from '../../../../library/sdk/three/core/worldTypes';
+} from '../../../../packages/library/sdk/three/core/worldAtmoMath';
+import { LIGHT_ACTIVE_RANGE_M } from '../../../../packages/library/sdk/three/core/worldLights';
+import type { AshfoxWorldNightLight } from '../../../../packages/library/sdk/three/core/worldTypes';
 import { GOLDEN, NIGHT, NOON, baseAtmosphere } from '../support/worldatmo';
 
 const TIERS: readonly LookQualityTier[] = ['mobile', 'balanced', 'high', 'ultra'];

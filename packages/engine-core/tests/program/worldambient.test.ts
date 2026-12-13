@@ -1,3 +1,4 @@
+import { district } from '../support/district';
 import assert from 'node:assert/strict';
 
 import { voxelAt } from '../../src/compiler/structure/gridQuery';
@@ -11,7 +12,6 @@ import {
 import type { WorldLifeState } from '../../src/compiler/world/village/lifeTypes';
 import { parseWorldSource } from '../../src/project/world';
 import { assertEveryoneWalks } from '../support/lifewalk';
-import { compileShowcaseWorld } from '../support/showworld';
 import { TOWN_SRC } from '../support/towns';
 import { compileTestWorld } from '../support/world';
 
@@ -54,7 +54,7 @@ const testResidentsKeepRealHours = (w: WorldProduct): void => {
   }
   const trades = new Set(residents.map((r) => r.trade));
   for (const trade of ['villager', 'farmer', 'smith', 'shopkeeper', 'innkeeper', 'guard'] as const)
-    assert.ok(trades.has(trade), `thornhold has a ${trade}`);
+    assert.ok(trades.has(trade), `millbank has a ${trade}`);
 };
 
 const testAnimalsStayHome = (w: WorldProduct): void => {
@@ -81,7 +81,7 @@ const testSmokeLeavesRealChimneys = (w: WorldProduct): void => {
   for (const e of smoke) {
     assert.equal(e.shape, 'point');
     assert.ok(e.position, 'chimney_smoke emitter has point position');
-    const owner = settlementOf(w, 'thornhold').placements.find((q) => {
+    const owner = settlementOf(w, 'millbank').placements.find((q) => {
       const [lx, lz] = placementLocalOffset(q, e.position![0], e.position![2]);
       return Math.abs(lx) <= q.footprint[0] * 0.5 + 1 && Math.abs(lz) <= q.footprint[1] * 0.5 + 1;
     });
@@ -102,20 +102,20 @@ const testSmokeLeavesRealChimneys = (w: WorldProduct): void => {
     assert.equal(e.stageMask, 15);
   }
   assert.ok(chimneys >= 8, `${chimneys} chimneys smoke`);
-  for (const structure of ['artisan_shop', 'slate_row_house']) {
-    const placements = settlementOf(w, 'thornhold').placements.filter(
+  for (const structure of ['store', 'terrace']) {
+    const placements = settlementOf(w, 'millbank').placements.filter(
       (placement) => placement.structure === structure,
     );
-    assert.ok(placements.length > 0, `Thornhold places ${structure}`);
+    assert.ok(placements.length > 0, `Millbank places ${structure}`);
     for (const placement of placements) {
       assert.ok(
-        smoke.some((e) => e.lightRef?.startsWith(`thornhold/${placement.alias}/`)),
+        smoke.some((e) => e.lightRef?.startsWith(`millbank/${placement.alias}/`)),
         `${placement.alias} vents its hearth through its chimney`,
       );
     }
   }
-  const cold = settlementOf(w, 'thornhold').placements.filter(
-    (p) => !smoke.some((e) => e.lightRef?.startsWith(`thornhold/${p.alias}/`)),
+  const cold = settlementOf(w, 'millbank').placements.filter(
+    (p) => !smoke.some((e) => e.lightRef?.startsWith(`millbank/${p.alias}/`)),
   );
   const lit = new Set(
     (w.worldState.interiorLights ?? [])
@@ -131,13 +131,13 @@ const testSmokeLeavesRealChimneys = (w: WorldProduct): void => {
 const testEveryPlaceSoundsLikeItself = (w: WorldProduct): void => {
   const { emitters, enclosures, beds, presets } = w.ambience;
   const presetsUsed = new Set([...emitters.map((e) => e.preset), ...beds.map((b) => b.preset)]);
-  assert.ok(presetsUsed.has('forge'), 'thornhold forge emits forge');
-  assert.ok(presetsUsed.has('tavern_murmur'), 'thornhold tavern emits tavern_murmur');
-  assert.ok(presetsUsed.has('hearth_fire'), 'thornhold hearths emit hearth_fire');
-  assert.ok(presetsUsed.has('plaza_crowd'), 'thornhold settlement emits plaza_crowd');
-  assert.ok(presetsUsed.has('farmyard'), 'thornhold farmyard emits farmyard');
-  assert.ok(enclosures.length > 0, 'thornhold emits indoor room enclosures');
-  assert.ok(beds.length > 0, 'thornhold emits carved outdoor beds');
+  assert.ok(presetsUsed.has('forge'), 'millbank forge emits forge');
+  assert.ok(presetsUsed.has('tavern_murmur'), 'millbank tavern emits tavern_murmur');
+  assert.ok(presetsUsed.has('hearth_fire'), 'millbank hearths emit hearth_fire');
+  assert.ok(presetsUsed.has('plaza_crowd'), 'millbank settlement emits plaza_crowd');
+  assert.ok(presetsUsed.has('farmyard'), 'millbank farmyard emits farmyard');
+  assert.ok(enclosures.length > 0, 'millbank emits indoor room enclosures');
+  assert.ok(beds.length > 0, 'millbank emits carved outdoor beds');
   for (const id of presetsUsed) {
     const def = presets[id];
     assert.ok(def, `preset ${id} declared in manifest ambience.presets`);
@@ -151,16 +151,16 @@ const testEveryPlaceSoundsLikeItself = (w: WorldProduct): void => {
   assert.equal(new Set(seeds).size, seeds.length, 'emitter seeds are unique');
 };
 
-const thornhold = compileShowcaseWorld('thornhold_basin');
-testResidentsKeepRealHours(thornhold);
-testAnimalsStayHome(thornhold);
-testSmokeLeavesRealChimneys(thornhold);
-testEveryPlaceSoundsLikeItself(thornhold);
-for (const id of ['thornhold_basin', 'aethelgard_openworld', 'frostspire_basin']) {
-  const w = id === thornhold.id ? thornhold : compileShowcaseWorld(id);
+const millbank = district('crossroads');
+testResidentsKeepRealHours(millbank);
+testAnimalsStayHome(millbank);
+testSmokeLeavesRealChimneys(millbank);
+testEveryPlaceSoundsLikeItself(millbank);
+for (const plan of ['plaza_ring', 'main_street']) {
+  const w = district(plan);
   assertEveryoneWalks(w, lifeOf(w));
 }
-
+assertEveryoneWalks(millbank, lifeOf(millbank));
 const roughTown = (): WorldProduct =>
   compileTestWorld(
     parseWorldSource(TOWN_SRC.replace(/seed = \d+/, 'seed = 259'), 'rough_town.ashfox'),

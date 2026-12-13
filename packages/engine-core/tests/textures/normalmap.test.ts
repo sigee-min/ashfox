@@ -28,7 +28,7 @@ const validator = require('gltf-validator') as {
 };
 
 const loadStdLibs = (): Map<string, string> => {
-  const stdDir = path.resolve(__dirname, '../../../../library/std');
+  const stdDir = path.resolve(__dirname, '../../../../packages/library/std');
   const out = new Map<string, string>();
   for (const rel of fs.readdirSync(stdDir, { recursive: true }) as string[]) {
     if (!rel.endsWith('.ashfox')) continue;
@@ -412,16 +412,17 @@ model main {
   }
 
   // Structure GLB with tile normals + TANGENT
-  const tavernSlice = loadSlicedShowcaseWorkspace({ structures: ['tavern'] });
-  const sc = compileDirectoryWorkspace(tavernSlice.cfg, tavernSlice.files, loadStdLibsCached());
+  const hallSlice = loadSlicedShowcaseWorkspace({ structures: ['kiln_hall'] });
+  const sc = compileDirectoryWorkspace(hallSlice.cfg, hallSlice.files, loadStdLibsCached());
   assert.equal(sc.ok, true, sc.ok ? '' : JSON.stringify(sc.diagnostics));
   if (sc.ok) {
     const prod = sc.products.find((p) => p.kind === 'structure');
-    if (prod?.kind === 'structure') {
+    assert.ok(prod, 'expected a compiled structure');
+    if (prod.kind === 'structure') {
       const bundle = await exportStructureGltfResolved(
         prod.structure,
-        'tavern',
-        testStructureSource('tavern'),
+        'kiln_hall',
+        testStructureSource('kiln_hall'),
       );
       const glbFile = bundle.files.find((f) => f.path.endsWith('.glb'));
       assert.ok(glbFile && glbFile.kind === 'binary');

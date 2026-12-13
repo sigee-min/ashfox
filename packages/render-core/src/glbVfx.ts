@@ -7,10 +7,10 @@ import {
   applyAshfoxLoop,
   isAshfoxLoopClip,
   prepareAshfoxTemplate,
-} from '../../../library/sdk/three/adapters/v185';
+} from '../../../packages/library/sdk/three/adapters/v185';
 
 export interface VfxObservationPayload {
-  readonly look: import('../../../library/sdk/spec/look').ResolvedLook;
+  readonly look: import('../../../packages/library/sdk/spec/look').ResolvedLook;
   readonly glb: Uint8Array;
   readonly durationSeconds: number;
   readonly loop: CompiledVfx['loop'];

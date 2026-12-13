@@ -13,9 +13,9 @@ import {
   buildTowerProxyMesh,
   type TowerProxyMesh,
 } from '../../src/export/targets/gltf/world/worldTowerProxy';
-import { worldWindowNight } from '../../src/export/targets/gltf/world/worldWindowLod';
+import { assertTowerDraw } from '../support/towerdraw';
 import { waitForMeshoptEncoder } from '../../src/index';
-import { compileTowerProxyWorld, glbJson } from '../support/towerproxy';
+import { compileTowerProxyWorld } from '../support/towerproxy';
 
 // #503: far-field tower proxies merge into one draw on one material inside the horizon export and
 // stay chunk-confined, so the runtime hides them exactly where streamed chunks show real towers.
@@ -78,26 +78,7 @@ const testSingleDraw = (product: WorldProduct, mesh: TowerProxyMesh): void => {
   assert.equal(triangles, towers * TOWER_PROXY_TRIANGLES);
   assert.ok(triangles <= towers * 24, '<= 24 triangles per tower');
   const glb = buildWorldHorizonGlb(product);
-  const json = glbJson(glb);
-  const proxies = json.meshes.filter((m) => m.name.endsWith('_tower_proxy'));
-  assert.equal(proxies.length, 1, 'one proxy mesh');
-  assert.equal(proxies[0]!.primitives.length, 1, 'exactly 1 draw call');
-  const used = proxies[0]!.primitives.map((p) => json.materials[p.material]!);
-  assert.equal(used.length, 1, 'exactly 1 material');
-  assert.equal(used[0]!.name, 'world_tower_proxy');
-  assert.ok(used[0]!.emissiveTexture, 'emissive window-band tint');
-  const glow = used[0]!.extras?.ashfoxWindowGlow;
-  assert.ok(glow && glow.length === 3 && glow.some((c) => c > 0), 'stage-scheduled window glow');
-  const night = worldWindowNight(product);
-  assert.deepEqual(
-    used[0]!.emissiveFactor,
-    glow.map((c) => c * night),
-    'baked tint follows the default stage night weight',
-  );
-  assert.ok(
-    !used[0]!.extensions?.KHR_materials_unlit,
-    'lit by the shared aerial chain, no custom fog',
-  );
+  assertTowerDraw(product, glb);
   assert.deepEqual(buildWorldHorizonGlb(product), glb, 'deterministic horizon bytes');
 };
 

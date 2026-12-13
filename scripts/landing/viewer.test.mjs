@@ -58,10 +58,10 @@ try {
       export {
         computeRenderedSceneBounds,
         framePerspectiveOptically,
-      } from ${JSON.stringify(path.join(repoRoot, 'library/sdk/three/adapters/v185/index.ts'))};
+      } from ${JSON.stringify(path.join(repoRoot, 'packages/library/sdk/three/adapters/v185/index.ts'))};
       export { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
       export { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-      export { sharedTexturePlugin } from ${JSON.stringify(path.join(repoRoot, 'library/sdk/three/adapters/v185/index.ts'))};
+      export { sharedTexturePlugin } from ${JSON.stringify(path.join(repoRoot, 'packages/library/sdk/three/adapters/v185/index.ts'))};
     `,
   );
 
@@ -122,7 +122,7 @@ try {
     assert.deepEqual(bone.scale.toArray(), [2, 2, 2]);
   }
 
-  // 2. Motion controller clip switching (red_fox tail_wag -> quad_idle / quad_trot)
+  // 2. Motion controller clip switching (climbing_gecko tail_wag -> quad_idle / quad_trot)
   {
     const makeFoxScene = () => {
       const root = new THREE.Group();

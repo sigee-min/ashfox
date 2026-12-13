@@ -1,4 +1,4 @@
-import { createWetShelterSampler } from '../../../../../library/sdk/spec/wetness';
+import { createWetShelterSampler } from '../../../../../packages/library/sdk/spec/wetness';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { compileStructureUnits, parseStructureSource } from '../../../src';
@@ -25,10 +25,10 @@ import { buildVoxelRegionMesh } from '../../../src/export/targets/gltf/world/wor
 import { appendCoalescedChunkScatter } from '../../../src/export/targets/gltf/world/worldScatterMerge';
 import type { GltfMesh, GltfNode } from '../../../src/export/targets/gltf/contract';
 import { parseGlb, readAccessor, readAccessorBytes } from '../../program/blockglb';
-import { loadShowcasePropModelsCached } from '../propbundle';
+import { testPropModels } from '../propbundle';
 import { compileTestWorld } from '../world';
-import { bindStaticScatterWetExposure } from '../../../../../library/sdk/three/core/worldWetExposure';
-import type { AshfoxWorldManifest } from '../../../../../library/sdk/three/core/worldTypes';
+import { bindStaticScatterWetExposure } from '../../../../../packages/library/sdk/three/core/worldWetExposure';
+import type { AshfoxWorldManifest } from '../../../../../packages/library/sdk/three/core/worldTypes';
 
 const roofProduct = (): WorldProduct => {
   const file = 'roof.ashfox';
@@ -245,7 +245,7 @@ export const wetFixture = () => {
   const product = roofProduct();
   const bundle = buildWorldGltfBundle(product);
   const exported = JSON.parse(bundle.manifestJson) as AshfoxWorldManifest;
-  const manifest = {
+  const manifest: AshfoxWorldManifest = {
     ...exported,
     worldState: {
       ...exported.worldState!,
@@ -382,7 +382,7 @@ const mixedWater = (query: (x: number, y: number, z: number) => number) => {
     nodes,
     [1, 2, 3],
     { solid: 2, emissive: -1 },
-    loadShowcasePropModelsCached(),
+    testPropModels(),
     true,
     query,
   );

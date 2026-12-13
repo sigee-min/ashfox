@@ -51,14 +51,14 @@ try {
     export { THREE };
     export { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     export { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-    export { sharedTexturePlugin } from ${JSON.stringify(path.join(repoRoot, 'library/sdk/three/adapters/v185/index.ts'))};
+    export { sharedTexturePlugin } from ${JSON.stringify(path.join(repoRoot, 'packages/library/sdk/three/adapters/v185/index.ts'))};
     export { MAX_CACHE_BYTES, clearGlbCache, fetchGlbBuffer, getGlbCacheStats } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/glbCache.ts'))};
     export { createLodController } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/lodController.ts'))};
     export { loadWorldFromManifestUrl } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/worldLoader.ts'))};
-    export { readWorldManifest } from ${JSON.stringify(path.join(repoRoot, 'library/sdk/spec/worldManifest.ts'))};
+    export { readWorldManifest } from ${JSON.stringify(path.join(repoRoot, 'packages/library/sdk/spec/worldManifest.ts'))};
     export { WORLD_WIRE_FIXTURE } from ${JSON.stringify(path.join(repoRoot, 'packages/engine-core/tests/project/worldwirefix.ts'))};
-    export { createAshfoxWorldPost as createWorldPost } from ${JSON.stringify(path.join(repoRoot, 'library/sdk/three/adapters/v185/index.ts'))};
-    export { createAshfoxWorldAtmosphere as createWorldAtmosphere } from ${JSON.stringify(path.join(repoRoot, 'library/sdk/three/adapters/v185/index.ts'))};
+    export { createAshfoxWorldPost as createWorldPost } from ${JSON.stringify(path.join(repoRoot, 'packages/library/sdk/three/adapters/v185/index.ts'))};
+    export { createAshfoxWorldAtmosphere as createWorldAtmosphere } from ${JSON.stringify(path.join(repoRoot, 'packages/library/sdk/three/adapters/v185/index.ts'))};
   `,
   );
 
@@ -212,7 +212,7 @@ try {
               new THREE.BoxGeometry(0.4, 0.6, 0.4),
               new THREE.MeshStandardMaterial({ name: 'world_scatter' }),
             ),
-            { name: 'village_lantern' },
+            { name: 'fixture_light' },
           );
           g.add(floraMesh, microProp);
           return { scene: g };
@@ -229,7 +229,7 @@ try {
       assert.ok(ahead >= 0 && behind >= 0);
       assert.equal(cam.layers.mask & (1 << 1), 1 << 1, 'camera enables Layer 1 detail mask');
       const floraMesh = res.scene.getObjectByName('chunk_flora');
-      const microProp = res.scene.getObjectByName('village_lantern');
+      const microProp = res.scene.getObjectByName('fixture_light');
       assert.equal(floraMesh.layers.mask, 1 << 1, 'flora assigned to Layer 1');
       assert.equal(microProp.layers.mask, 1 << 1, 'micro prop assigned to Layer 1');
       const shader = {
@@ -393,10 +393,10 @@ try {
     const rText = (p) => readFile(path.join(repoRoot, p), 'utf8');
     const [controlsSrc, loadHelpSrc, viewerSrc, postSrc, rendererAdapterSrc] = await Promise.all([
       rText('scripts/landing/viewer/controls.js'),
-      rText('library/sdk/three/core/helpers.ts'),
+      rText('packages/library/sdk/three/core/helpers.ts'),
       rText('scripts/landing/viewer.js'),
-      rText('library/sdk/three/core/worldPost.ts'),
-      rText('library/sdk/three/adapters/v185/rendererAdapter.ts'),
+      rText('packages/library/sdk/three/core/worldPost.ts'),
+      rText('packages/library/sdk/three/adapters/v185/rendererAdapter.ts'),
     ]);
     assert.match(controlsSrc, /computeWorldFrustumPlanes/);
     assert.match(loadHelpSrc, /near:\s*0\.25/);

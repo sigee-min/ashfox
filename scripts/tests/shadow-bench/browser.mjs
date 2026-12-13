@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
-import { createAshfoxRuntime } from '../../../library/sdk/three/adapters/v185';
+import { LOOK_QUALITY_TIERS } from '../../../packages/library/sdk/spec/look';
+import { createAshfoxRuntime } from '../../../packages/library/sdk/three/adapters/v185';
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
@@ -432,11 +432,9 @@ async function runWorld(id, stage, whole) {
 globalThis.runShadowBench = async () => {
   const results = [];
   const whole = new URLSearchParams(location.search).get('mode') === 'aggregate';
-  for (const [id, stage] of [
-    ['aethelgard_openworld', 'noon'],
-    ['metro_crossing', 'night'],
-  ]) {
-    results.push(await runWorld(id, stage, whole));
+  if (!SHOWCASE_WORLDS.length) throw Error('No public worlds to benchmark');
+  for (const id of SHOWCASE_WORLDS) {
+    for (const stage of ['noon', 'night']) results.push(await runWorld(id, stage, whole));
   }
   return results;
 };

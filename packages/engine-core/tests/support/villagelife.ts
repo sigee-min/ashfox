@@ -3,7 +3,7 @@ import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { measureLotOccupancy } from '../../src/audit/world/villageLife';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import { compileShowcaseWorld } from './showworld';
+import { district } from './district';
 
 const propCount = (prod: WorldProduct, settlement: string, kind: string): number =>
   prod.settlements.find((s) => s.name === settlement)!.village!.props.filter((p) => p.kind === kind)
@@ -19,7 +19,7 @@ const YARD_KINDS = [
   'woodpile',
 ] as const;
 
-/** A showcase village is densely housed, dressed by kind, and inside the bounds its author drew. */
+/** A fixture village is densely housed, dressed by kind, and inside the bounds its author drew. */
 const assertLivedIn = (prod: WorldProduct, name: string, minBuildings: number): void => {
   const s = prod.settlements.find((x) => x.name === name)!;
   const { lots, filled } = measureLotOccupancy(s);
@@ -43,14 +43,11 @@ const assertLivedIn = (prod: WorldProduct, name: string, minBuildings: number): 
 };
 
 /**
- * One showcase world passes every hard gate, each named village is lived in, and its farm
+ * One fixture world passes every hard gate, each named village is lived in, and its farm
  * plots grow crops. Each world runs as its own test file so no single unit sets the tail.
  */
-export const assertShowcaseVillages = (
-  id: string,
-  villages: Readonly<Record<string, number>>,
-): void => {
-  const prod = compileShowcaseWorld(id);
+export const assertDistrict = (id: string, villages: Readonly<Record<string, number>>): void => {
+  const prod = district(id);
   const { hardGates } = evaluateWorldAudit(prod, buildWorldGltfBundle(prod));
   const failed = hardGates.filter((g) => !g.passed);
   assert.deepEqual(failed, [], `${id} passes every hard gate`);

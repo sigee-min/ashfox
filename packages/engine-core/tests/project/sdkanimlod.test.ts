@@ -3,7 +3,10 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
-import { ANIM_CULL_DISTANCE, DEFAULT_LOD_DISTANCES } from '../../../../library/sdk/spec/runtime';
+import {
+  ANIM_CULL_DISTANCE,
+  DEFAULT_LOD_DISTANCES,
+} from '../../../../packages/library/sdk/spec/runtime';
 import { generateRuntimeSdk } from '../../src';
 import { dryWorld, gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 

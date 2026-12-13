@@ -1,5 +1,6 @@
+import { STUB_SIZES } from '../support/towerproxy';
 import assert from 'node:assert/strict';
-import { loadCbdBoulevard } from '../support/cbdboulevard';
+import { boulevardProbe } from '../support/highrise';
 import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
 import type {
   WorldCompiledSettlement,
@@ -22,13 +23,7 @@ import { compileWithStdLook } from '../support/look';
 
 // #503: a boulevard `streetwall` lines both frontages with stacked towers on 16b and 32b podiums.
 
-const MODULES = ['cbd_podium_lobby', 'cbd_slab_podium', 'cbd_curtain_shaft', 'cbd_crown'];
-const STUB_SIZES = {
-  cbd_podium_lobby: [16, 9, 16],
-  cbd_slab_podium: [32, 9, 16],
-  cbd_curtain_shaft: [16, 5, 16],
-  cbd_crown: [16, 9, 16],
-} as const;
+const MODULES = Object.keys(STUB_SIZES);
 
 const failsWith = (code: string) => (error: unknown) =>
   error instanceof WorldInputError && error.detail.code === code;
@@ -36,7 +31,7 @@ const failsWith = (code: string) => (error: unknown) =>
 const world = (boulevard: string, wall: string): string =>
   `ashfox 1
 world wall_probe {
-  ${MODULES.map((m) => `import "../structures/cbd/${m}.ashfox" as ${m};`).join('\n  ')}
+  ${MODULES.map((m) => `import "../structures/blocks/${m}.ashfox" as ${m};`).join('\n  ')}
   terrain { size = 704u; chunk_size = 64u; seed = 7; hydrology { rivers = 0; lakes = false; } }
   region core { landform = continent; at = (0, 0); radius = 340; elevation = 24; climate = temperate; blend = 20; }
   boulevard avenue {
@@ -47,8 +42,7 @@ world wall_probe {
   }
 }`;
 
-const WALL =
-  'podiums = [cbd_slab_podium, cbd_podium_lobby]; variants = [cbd_curtain_shaft]; crown = cbd_crown;';
+const WALL = 'podiums = [concourse, foyer]; variants = [storey]; crown = attic;';
 const AXIS = 'from = (0, -320); to = (0, 320);';
 
 const wallOf = (product: WorldProduct): WorldCompiledSettlement =>
@@ -57,7 +51,7 @@ const wallOf = (product: WorldProduct): WorldCompiledSettlement =>
 const modulesOf = (product: WorldProduct) => ({
   podiumWidths: [32, 16],
   shaftWidth: 16,
-  depth: product.structures!.cbd_podium_lobby!.size[2],
+  depth: product.structures!.foyer!.size[2],
 });
 
 const crossesZebra = (section: BoulevardSection, a: number, b: number): boolean =>
@@ -92,8 +86,8 @@ const assertClearOfSection = (section: BoulevardSection, wall: WorldCompiledSett
   }
 };
 
-const testShowcaseStreetwall = (): WorldProduct => {
-  const { unit, options } = loadCbdBoulevard();
+const testCompiledStreetwall = (): WorldProduct => {
+  const { unit, options } = boulevardProbe();
   const product = compileWithStdLook(unit, options);
   const again = compileWithStdLook(unit, options);
   assert.equal(JSON.stringify(wallOf(product)), JSON.stringify(wallOf(again)), 'deterministic');
@@ -307,7 +301,7 @@ const testBoundaries = (): void => {
   const bad: readonly [string, string][] = [
     [`${WALL} height = 3;`, 'world.syntax'],
     [`${WALL} floors = (30, 30);`, 'world.syntax'],
-    ['variants = [cbd_curtain_shaft]; crown = cbd_crown;', 'world.syntax'],
+    ['variants = [storey]; crown = attic;', 'world.syntax'],
   ];
   for (const [body, code] of bad) {
     assert.throws(
@@ -362,7 +356,7 @@ const run = async (): Promise<void> => {
   await waitForMeshoptEncoder();
   testWidePodiumRule();
   testBoundaries();
-  testChunkBudget(testShowcaseStreetwall());
+  testChunkBudget(testCompiledStreetwall());
   console.log('streetwall tests ok');
 };
 

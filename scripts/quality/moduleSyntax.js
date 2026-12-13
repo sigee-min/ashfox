@@ -84,7 +84,7 @@ const moduleHasEffects = (sourceFile) =>
   sourceFile.parseDiagnostics.length > 0 || sourceFile.statements.some(statementEffect);
 const addImport = (stmt, resolve, info) => {
   if (!ts.isStringLiteral(stmt.moduleSpecifier)) return;
-  const target = resolve(stmt.moduleSpecifier.text);
+  const target = resolve(stmt.moduleSpecifier.text, !stmt.importClause?.isTypeOnly);
   if (!target) return;
   const clause = stmt.importClause;
   const bindings = clause?.namedBindings;
@@ -119,7 +119,7 @@ const addExport = (stmt, resolve, info) => {
       for (const entry of clause.elements) info.local.add(entry.name.text);
     return;
   }
-  const target = resolve(stmt.moduleSpecifier.text);
+  const target = resolve(stmt.moduleSpecifier.text, !stmt.isTypeOnly);
   if (!clause) info.stars.push(target);
   else if (ts.isNamespaceExport(clause)) info.named.set(clause.name.text, { target, names: null });
   else
@@ -168,7 +168,7 @@ const addDynamicLoads = (sf, resolve, info, resolveDynamic) => {
       const specifiers = arg && ts.isStringLiteralLike(arg) ? [arg.text] : resolveDynamic?.(node);
       if (!specifiers?.length) info.unknown = true;
       for (const specifier of specifiers ?? []) {
-        const target = resolve(specifier);
+        const target = resolve(specifier, Boolean(arg && ts.isStringLiteralLike(arg)));
         if (target) {
           info.imports.push({ target, names: null });
           if (!ts.isPropertyAccessExpression(node.expression)) namespaceCalls.add(node);
@@ -187,7 +187,7 @@ const addDynamicLoads = (sf, resolve, info, resolveDynamic) => {
       ts.isLiteralTypeNode(node.argument) &&
       ts.isStringLiteralLike(node.argument.literal)
     ) {
-      const target = resolve(node.argument.literal.text);
+      const target = resolve(node.argument.literal.text, false);
       if (target) info.imports.push({ target, names: null });
     }
     if (

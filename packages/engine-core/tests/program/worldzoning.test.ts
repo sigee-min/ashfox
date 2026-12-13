@@ -1,6 +1,5 @@
+import { district } from '../support/district';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { distToPlacementBox } from '../../src/compiler/world/footprint';
 import {
@@ -16,45 +15,9 @@ import {
 } from '../../src/export/targets/gltf/world/worldColumns';
 import { buildChunkFloraMesh } from '../../src/export/targets/gltf/world/worldFlora';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
-import type { StructureRole } from '../../src/project/structure/contract';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
 import { decodePrimitive, parseGlb } from './blockglb';
-
-const SHOWCASE_STRUCTS: Readonly<Record<string, readonly [number, number, number]>> = {
-  tavern: [19, 22, 17],
-  blacksmith: [16, 19, 15],
-  timber_house: [14, 25, 13],
-  thatch_cottage: [12, 18, 11],
-  dungeon_gate: [18, 18, 18],
-  stone_chapel: [18, 34, 11],
-  hay_barn: [16, 18, 12],
-  watchtower: [11, 25, 11],
-  mercenary_camp: [28, 12, 24],
-  narrow_cottage: [8, 11, 9],
-  loft_cottage: [8, 15, 10],
-  brick_row_house: [7, 15, 10],
-  slate_row_house: [6, 19, 10],
-  artisan_shop: [8, 15, 10],
-  homestead: [8, 11, 9],
-};
-const SHOWCASE_ROLES: Readonly<Record<string, StructureRole>> = {
-  tavern: 'inn',
-  blacksmith: 'forge',
-  timber_house: 'dwelling',
-  thatch_cottage: 'dwelling',
-  stone_chapel: 'chapel',
-  hay_barn: 'barn',
-  watchtower: 'watchtower',
-  dungeon_gate: 'gate',
-  mercenary_camp: 'camp',
-  narrow_cottage: 'dwelling',
-  loft_cottage: 'dwelling',
-  brick_row_house: 'row_house',
-  slate_row_house: 'row_house',
-  artisan_shop: 'shop',
-  homestead: 'farmhouse',
-};
 
 const assertZoningClean = (prod: WorldProduct, label: string): void => {
   assert.ok(prod.landUse, `${label} emits WorldLandUseMask`);
@@ -101,17 +64,8 @@ const assertHorizonContained = (glb: Uint8Array, prod: WorldProduct, label: stri
   }
 };
 
-const showcaseWorldDir = path.resolve(__dirname, '../../../../showcase/assets/worlds');
-for (const file of [
-  'aethelgard_openworld.ashfox',
-  'frostspire_basin.ashfox',
-  'thornhold_basin.ashfox',
-]) {
-  const unit = parseWorldSource(
-    fs.readFileSync(path.join(showcaseWorldDir, file), 'utf8'),
-    `assets/worlds/${file}`,
-  );
-  const prod = compileTestWorld(unit, SHOWCASE_STRUCTS, SHOWCASE_ROLES);
+for (const file of ['plaza_ring', 'crossroads', 'main_street']) {
+  const prod = district(file);
   assertZoningClean(prod, file);
   const { step, n } = worldLod0ColumnGrid(prod.heightfield);
   const scratch = ensureChunkColumnScratch(null, n * n);

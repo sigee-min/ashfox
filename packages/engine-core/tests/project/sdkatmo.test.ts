@@ -5,7 +5,7 @@ import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
 import { generateAllRuntimeSdks } from '../../src';
-import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
+import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import {
   WORLD_ATMO_TUNING,
   WORLD_SKY_FRAGMENT_GLSL,
@@ -15,7 +15,7 @@ import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 import type {
   AshfoxWorldAtmosphere,
   AshfoxWorldTimeStage,
-} from '../../../../library/sdk/three/core/worldTypes';
+} from '../../../../packages/library/sdk/three/core/worldTypes';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -102,7 +102,7 @@ const run = async (): Promise<void> => {
     path.join(REPO_ROOT, 'packages/render-core/src/worldRender.ts'),
     'utf8',
   );
-  assert.match(renderWorldSrc, /library\/sdk\/three\/adapters\/v185/);
+  assert.match(renderWorldSrc, /packages\/library\/sdk\/three\/adapters\/v185/);
   assert.match(renderWorldSrc, /\bcreateAshfoxWorldAtmosphere\b/);
   assert.match(renderWorldSrc, /\bcreateAshfoxWorldPost\b/);
   assert.match(renderWorldSrc, /\bmountAshfoxWorldWater\b/);

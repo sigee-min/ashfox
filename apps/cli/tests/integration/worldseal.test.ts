@@ -19,7 +19,6 @@ const DEPENDENCIES = [
   TAVERN,
   SHARED,
   ...GREENVALE_PROP_FILES,
-  'models/livestock/flock_bird.ashfox',
   'structures/trees/scots_pine.ashfox',
   'structures/civil/bridge_arch.ashfox',
   'structures/civil/bridge_timber.ashfox',
@@ -34,7 +33,7 @@ const createInputs = (temp: string) => {
     original.replace('std/structure/arch/medieval', './medieval.ashfox'),
   );
   fs.copyFileSync(
-    path.resolve(__dirname, '../../../../library/std/structure/arch/medieval.ashfox'),
+    path.resolve(__dirname, '../../../../packages/library/std/structure/arch/medieval.ashfox'),
     path.join(root, SHARED),
   );
   const files = Object.fromEntries(

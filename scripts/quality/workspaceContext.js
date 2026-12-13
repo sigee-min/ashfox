@@ -123,7 +123,7 @@ const createWorkspaceContext = (repoRoot = path.resolve(__dirname, '..', '..')) 
     return list;
   };
 
-  const deadcodeProgram = (tsconfigName = 'config/tsconfig.deadcode.json') => {
+  const deadcodeProgram = (tsconfigName = 'scripts/config/tsconfig.deadcode.json') => {
     let program = programCache.get(tsconfigName);
     if (!program) {
       const cfg = compilerConfig(tsconfigName);

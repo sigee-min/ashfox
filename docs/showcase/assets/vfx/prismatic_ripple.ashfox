@@ -1,0 +1,38 @@
+ashfox 1
+vfx prismatic_ripple {
+  duration = 1.2s; fps = 24; loop = once;
+  palette { core = #fffcb5; mid = #29bee5; edge = #9236ca; smoke = #422960; }
+  preview peak { time = 0.48s; background = dark; azimuth = 26; elevation = 27; width = 512; height = 512; }
+  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
+
+  element violet : ring {
+    at = 0s..0.86s; blend = additive; color = edge;
+    radius = 6u..8u; segments = 12; ripple_amp = 0.12; ripple_freq = 5;
+    position = (0u, 0u, 0u); spin = 75deg; scale = 0.1 -> 1 -> 2;
+    alpha = 0 -> 0.88 ease_out -> 0 ease_in;
+  }
+
+  element cyan : ring {
+    at = 0.12s..1s; blend = additive; color = mid;
+    radius = 6u..8u; segments = 12; ripple_amp = 0.12; ripple_freq = 5;
+    position = (0u, 1u, 0u); spin = -65deg; scale = 0.1 -> 1 -> 2;
+    alpha = 0 -> 0.88 ease_out -> 0 ease_in;
+  }
+
+  element lemon : ring {
+    at = 0.24s..1.18s; blend = additive; color = core;
+    radius = 6u..8u; segments = 12; ripple_amp = 0.12; ripple_freq = 5;
+    position = (0u, 2u, 0u); spin = 95deg; scale = 0.1 -> 1 -> 2;
+    alpha = 0 -> 0.88 ease_out -> 0 ease_in;
+  }
+
+  emitter drops : voxel_burst {
+    at = 0.09s..0.31s; count = 15; seed = 352;
+    shape = ring(6u); particle = shard; blend = additive;
+    speed = 5u..12u; life = 0.35s..0.75s;
+    gravity = -22u; drag = 0.9;
+    velocity_stretch = 1.2;
+    size_over_life = 0.65u -> 0.4u -> 0u;
+    color_over_life = core -> mid -> edge;
+  }
+}

@@ -1,10 +1,10 @@
 'use strict';
-
 const assert = require('node:assert/strict');
 const {
   DOMAINS,
   canonical,
   classifyReceiptFile,
+  collectAllDomains,
   compareReports,
   productDigest,
   runOraclePasses,
@@ -18,11 +18,7 @@ const {
   narrowSnapshotToDomains,
   selectProductScope,
 } = require('./productSubset');
-const {
-  formatDomainSummary,
-  hashDomainClosures,
-  parseChangedFilesEnv,
-} = require('./oracleCacheSeed');
+const { formatDomainSummary, hashDomainClosures } = require('./oracleCacheSeed');
 const {
   KNOWN_ISSUES,
   formatGateReport,
@@ -37,7 +33,6 @@ const path = require('node:path');
 const { zipSync } = require('fflate');
 const { register } = require('../tests/tsRegister');
 const { checkPerDomainEntries } = require('./domainEntries.test');
-
 const report = (inputs) => ({ format: 'ashfox-product-oracle', version: 1, inputs });
 const built = (input, sha) => ({ input, ok: true, files: [{ path: 'assets/a.png', sha256: sha }] });
 assert.deepEqual(canonical({ b: 1, a: [new Uint8Array([1])] }), {
@@ -60,7 +55,7 @@ for (const [left, right, expected] of [
   assert.deepEqual(compareReports(report(left), report(right)), expected);
 }
 
-assert.deepEqual(showcaseInputs(), ['showcase/.ashfoxworkspace']);
+assert.deepEqual(showcaseInputs(), ['docs/showcase/.ashfoxworkspace']);
 assert.deepEqual(DOMAINS, 'models sprites vfx sounds structures worlds packs std'.split(' '));
 
 // Regression (#R2-22): every receipt file and product kind has exactly one domain; no default bucket.
@@ -116,10 +111,7 @@ const fakeValidator = {
 const pack = zipSync({ 'm/m.glb': new Uint8Array(1), 'm/tex a.png': new Uint8Array(1) });
 
 const checkClosedWorkspace = (snapshot) => {
-  const extra = {
-    ...snapshot.files.find((f) => f.path === 'assets/sounds/arcane_cast.ashfox'),
-    path: 'assets/sounds/unused.ashfox',
-  };
+  const extra = { path: 'assets/sounds/unused.ashfox', source: 'ashfox 1\nmodule unused {}\n' };
   const undeclared = { ...snapshot, files: [...snapshot.files, extra] };
   assert.throws(() => narrowSnapshotToDomains(undeclared, ['sounds'], []), {
     code: 'source.invalid',
@@ -128,15 +120,7 @@ const checkClosedWorkspace = (snapshot) => {
   config.packages
     .find((pkg) => pkg.name === 'sounds')
     .manifest.modules.push({ subpath: './unused', path: 'unused.ashfox' });
-  const moduleSource = snapshot.files
-    .find((f) => f.path === 'library/std/sound/combat/blade.ashfox')
-    .source.replace('module blade', 'module unused');
-  const unused = {
-    ...undeclared,
-    files: [...snapshot.files, { ...extra, source: moduleSource }],
-    config,
-    configuration: JSON.stringify(config),
-  };
+  const unused = { ...undeclared, config, configuration: JSON.stringify(config) };
   assert.throws(() => narrowSnapshotToDomains(unused, ['sounds'], []), {
     code: 'source.unused',
     message:
@@ -147,12 +131,12 @@ const checkClosedWorkspace = (snapshot) => {
 const checkJavaPack = (root, snapshot, engine) => {
   const config = structuredClone(snapshot.config);
   config.exports.push({
-    name: 'lantern_java',
-    entry: { packageName: 'models', entryName: 'wall_lantern' },
+    name: 'tram_java',
+    entry: { packageName: 'models', entryName: 'clockwork_tram' },
     format: 'java_block',
     namespace: 'ashfox',
-    modelPath: 'wall_lantern',
-    directory: 'dist/java_lantern',
+    modelPath: 'clockwork_tram',
+    directory: 'dist/java_tram',
   });
   config.packs.push({
     name: 'java_pack',
@@ -162,13 +146,13 @@ const checkJavaPack = (root, snapshot, engine) => {
     metadata: { format: 'range', description: 'fixture', minFormat: [88, 0], maxFormat: [88, 0] },
     itemDefinitions: 'modern',
     archive: true,
-    icon: 'iron_sword',
-    models: ['lantern_java'],
-    items: [{ source: 'ruby_potion', id: 'ashfox:ruby_potion', parent: 'generated' }],
+    icon: 'shell_badge',
+    models: ['tram_java'],
+    items: [{ source: 'seed_pouch', id: 'ashfox:seed_pouch', parent: 'generated' }],
     sounds: [
       {
-        source: 'arcane_cast',
-        id: 'ashfox:arcane_cast',
+        source: 'leaf_steps',
+        id: 'ashfox:leaf_steps',
         replace: true,
         subtitle: null,
         volume: 1,
@@ -183,121 +167,116 @@ const checkJavaPack = (root, snapshot, engine) => {
   const java = { ...snapshot, config: engine.readDirectoryWorkspace(configuration), configuration };
   const closures = buildDomainClosures({ root, snapshot: java });
   assertDomainClosures(closures, java);
-  for (const file of 'models/wall_lantern sprites/iron_sword sprites/ruby_potion sounds/arcane_cast'.split(
+  for (const file of 'models/clockwork_tram sprites/shell_badge sprites/seed_pouch sounds/leaf_steps'.split(
     ' ',
   ))
     assert.ok(
-      selectProductScope([`showcase/assets/${file}.ashfox`], closures).packs.includes('java_pack'),
+      selectProductScope([`docs/showcase/assets/${file}.ashfox`], closures).packs.includes(
+        'java_pack',
+      ),
       file,
     );
   const sliced = narrowSnapshotToDomains(java, ['packs'], ['java_pack']).snapshot.config;
-  const packNames = sliced.packs.map((p) => p.name);
-  assert.deepEqual(packNames, ['java_pack']);
+  assert.deepEqual(
+    sliced.packs.map((p) => p.name),
+    ['java_pack'],
+  );
   const exportNames = new Set(sliced.exports.map((exp) => exp.name));
-  for (const name of ['lantern_java', 'iron_sword', 'ruby_potion', 'arcane_cast'])
+  for (const name of ['tram_java', 'shell_badge', 'seed_pouch', 'leaf_steps'])
     assert.ok(exportNames.has(name), name);
 };
 
-const checkDeterminism = async (build, engine, snapshot, closures, slashScope) => {
-  const names = ['sword_slash', 'storm', 'arcane_cast'];
-  const slim = build.narrowSnapshotToEntries(
-    snapshot,
-    names.map((name) => `assets/sounds/${name}.ashfox`),
-  );
+const mutateFile = (pass, id) => {
+  const copy = structuredClone(pass);
+  copy.receipt.files.find((file) => file.path.startsWith(`assets/${id}/`)).sha256 = 'bad';
+  return copy;
+};
+const dropAsset = (pass, id) => {
+  const copy = structuredClone(pass);
+  copy.catalog.assets = copy.catalog.assets.filter((asset) => asset.id !== id);
+  return copy;
+};
+const determinismFixture = (build, snapshot) => {
+  const names = ['glass_chime', 'ferry_bell', 'leaf_steps'];
+  const entries = names.map((name) => `assets/sounds/${name}.ashfox`);
+  const slim = build.narrowSnapshotToEntries(snapshot, entries);
   const pack = snapshot.config.packs.find((p) => p.name === 'voxel_game');
   const config = {
     ...slim.config,
     exports: snapshot.config.exports.filter((exp) => names.includes(exp.name)),
-    packs: [{ ...pack, assets: pack.assets.filter((asset) => asset.source === 'sword_slash') }],
+    packs: [{ ...pack, assets: pack.assets.filter((asset) => asset.source === 'glass_chime') }],
   };
   const fixture = { ...slim, config, configuration: JSON.stringify(config) };
+  return { names, fixture };
+};
+const checkScopedPasses = async (build, fixture, chimeScope, options, names) => {
+  // Scoped PR run checks every asset in affected domains and packs without touching live std.
+  const passes = [];
+  const realBuild = {
+    compileNodeBundle: async (...args) => {
+      const result = await build.compileNodeBundle(...args);
+      passes.push(result);
+      return result;
+    },
+  };
+  assert.equal(await runOraclePasses(realBuild, null, fixture, chimeScope, options), true);
+  assert.equal(passes.length, 2);
+  for (const pass of passes) {
+    assert.deepEqual(
+      pass.catalog.assets.map((asset) => asset.id).sort(),
+      [...names, 'voxel_game'].sort(),
+    );
+    for (const name of ['glass_chime', 'leaf_steps', 'voxel_game'])
+      assert.ok(pass.receipt.files.some((file) => file.path.startsWith(`assets/${name}/`)));
+  }
+  return passes;
+};
+const checkDeterminism = async (build, engine, snapshot, closures, chimeScope) => {
+  const { names, fixture } = determinismFixture(build, snapshot);
   const stdDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-std-fixture-'));
   fs.mkdirSync(path.join(stdDir, 'core'), { recursive: true });
   fs.writeFileSync(path.join(stdDir, 'core/fixture.ashfox'), 'ashfox 1\nmodule fixture {}\n');
   const options = { glb: false, determinism: true, stdDir };
-  const seenStd = [];
-  const spyEngine = {
-    ...engine,
-    virtualLibrarySpecifierFromPath: (p) => (
-      seenStd.push(p),
-      engine.virtualLibrarySpecifierFromPath(p)
-    ),
-  };
   const runPair = (first, second, runScope, onSnap) => {
     let i = 0;
     const stub = { compileNodeBundle: async (snap) => (onSnap?.(snap), i++ ? second : first) };
-    return runOraclePasses(stub, spyEngine, fixture, runScope, options);
+    return runOraclePasses(stub, engine, fixture, runScope, options);
   };
-  const mutateFile = (pass, id) => {
-    const copy = structuredClone(pass);
-    copy.receipt.files.find((file) => file.path.startsWith(`assets/${id}/`)).sha256 = 'bad';
-    return copy;
-  };
-  const dropAsset = (pass, id) => {
-    const copy = structuredClone(pass);
-    copy.catalog.assets = copy.catalog.assets.filter((asset) => asset.id !== id);
-    return copy;
-  };
-  const saved = [
-    ['ASHFOX_ORACLE_NOCACHE', process.env.ASHFOX_ORACLE_NOCACHE],
-    ['ASHFOX_CI_EVENT', process.env.ASHFOX_CI_EVENT],
-  ];
+  const saved = process.env.ASHFOX_ORACLE_NOCACHE;
   process.env.ASHFOX_ORACLE_NOCACHE = '1';
   try {
-    // Scoped PR run checks every asset in affected domains and packs without touching live std.
-    process.env.ASHFOX_CI_EVENT = 'pull_request';
-    const passes = [];
-    const realBuild = {
-      compileNodeBundle: async (...args) => {
-        const result = await build.compileNodeBundle(...args);
-        passes.push(result);
-        return result;
-      },
-    };
-    assert.equal(await runOraclePasses(realBuild, spyEngine, fixture, slashScope, options), true);
-    assert.deepEqual(seenStd, []);
-    assert.equal(passes.length, 2);
-    for (const pass of passes) {
-      assert.deepEqual(
-        pass.catalog.assets.map((asset) => asset.id).sort(),
-        [...names, 'voxel_game'].sort(),
-      );
-      for (const name of ['sword_slash', 'arcane_cast', 'voxel_game'])
-        assert.ok(pass.receipt.files.some((file) => file.path.startsWith(`assets/${name}/`)));
-    }
-    for (const id of ['sword_slash', 'arcane_cast', 'voxel_game'])
-      assert.equal(await runPair(passes[0], mutateFile(passes[1], id), slashScope), false);
+    const passes = await checkScopedPasses(build, fixture, chimeScope, options, names);
+    for (const id of ['glass_chime', 'leaf_steps', 'voxel_game'])
+      assert.equal(await runPair(passes[0], mutateFile(passes[1], id), chimeScope), false);
     await assert.rejects(
-      runPair(passes[0], dropAsset(passes[1], 'voxel_game'), slashScope),
+      runPair(passes[0], dropAsset(passes[1], 'voxel_game'), chimeScope),
       /output coverage mismatch.*voxel_game/,
     );
 
     // Full-scope run checks pass-2 non-preferred coverage using the self-contained std fixture.
-    process.env.ASHFOX_CI_EVENT = 'push';
-    const mainEnv = {
-      ASHFOX_CI_EVENT: 'push',
-      ASHFOX_CI_CHANGED_FILES: '["showcase/assets/sounds/storm.ashfox"]',
-    };
-    const mainScope = selectProductScope(parseChangedFilesEnv(mainEnv), closures);
-    assert.equal(selectProductScope(parseChangedFilesEnv({}), closures).reason, 'full-scope');
+    const mainScope = selectProductScope(null, closures);
     assert.equal(mainScope.reason, 'full-scope');
     assert.deepEqual(mainScope.domains, [...DOMAINS]);
     const mainSnaps = [];
     const okMain = await runPair(passes[0], passes[1], mainScope, (snap) => mainSnaps.push(snap));
     assert.equal(okMain, true);
     assert.equal(mainSnaps.length, 2);
-    assert.deepEqual([...new Set(seenStd)], ['library/std/core/fixture.ashfox']);
+    const scope = { domains: ['std'] };
+    const opts = { rawSnapshot: fixture, scope, stdDir };
+    const { reports } = await collectAllDomains(build, engine, opts);
+    const paths = reports.std.inputs[0].modules.map((m) => m.path);
+    assert.deepEqual(paths, ['packages/library/std/core/fixture.ashfox']);
     const pass2Entries = mainSnaps[1].config.packages[0].manifest.entries.map((e) => e.name).sort();
     assert.deepEqual(pass2Entries, [...names].sort());
-    assert.equal(await runPair(passes[0], mutateFile(passes[1], 'arcane_cast'), mainScope), false);
+    assert.equal(await runPair(passes[0], mutateFile(passes[1], 'leaf_steps'), mainScope), false);
     await assert.rejects(
-      runPair(passes[0], dropAsset(passes[1], 'arcane_cast'), mainScope),
-      /output coverage mismatch.*arcane_cast/,
+      runPair(passes[0], dropAsset(passes[1], 'leaf_steps'), mainScope),
+      /output coverage mismatch.*leaf_steps/,
     );
   } finally {
     fs.rmSync(stdDir, { recursive: true, force: true });
-    for (const [key, value] of saved)
-      value === undefined ? delete process.env[key] : (process.env[key] = value);
+    if (saved === undefined) delete process.env.ASHFOX_ORACLE_NOCACHE;
+    else process.env.ASHFOX_ORACLE_NOCACHE = saved;
   }
 };
 
@@ -309,15 +288,15 @@ const runScopedDomainCases = (activeDomains, cases) => {
 };
 
 const DOMAIN_CASE_SPECS = [
-  ['worlds', ['metro_crossing', 'thornhold_basin'], false, 'library/std/core/look/presets.ashfox'],
-  ['sounds', ['storm', 'arcane_cast'], true, null],
-  ['sprites', ['iron_sword'], true, null],
-  ['vfx', ['flame_cleave'], true, null],
-  ['structures', ['tavern'], false, null],
+  ['worlds', ['lantern_harbor', 'floating_orchard'], false, 'library/std/core/look/presets.ashfox'],
+  ['sounds', ['ferry_bell', 'leaf_steps'], true, null],
+  ['sprites', ['shell_badge'], true, null],
+  ['vfx', ['spore_bloom'], true, null],
+  ['structures', ['kiln_hall'], false, null],
 ];
 
 const perDomainCases = (fullSnap) => {
-  const checkDomain = (domain, expected, exact, stdFile) => {
+  const checkDomain = (domain, expected, exact, dependency) => {
     const res = narrowSnapshotToDomains(fullSnap, [domain], []);
     assert.equal(res.narrowed, true);
     const pkgNames = res.snapshot.config.packages.map((p) => p.name);
@@ -326,39 +305,41 @@ const perDomainCases = (fullSnap) => {
     const names = pkg.manifest.entries.map((e) => e.name);
     for (const entry of expected) assert.ok(names.includes(entry), `${domain}:${entry}`);
     assert.deepEqual(res.snapshot.config.packs, []);
-    if (!stdFile) return;
-    const orig = fullSnap.files.find((f) => f.path === stdFile);
-    assert.ok(orig, stdFile);
+    if (!dependency) return;
+    const orig = fullSnap.files.find((f) => f.path === dependency);
+    assert.ok(orig, dependency);
     assert.equal(
-      res.snapshot.files.find((f) => f.path === stdFile),
+      res.snapshot.files.find((f) => f.path === dependency),
       orig,
     );
   };
   return {
     ...Object.fromEntries(
-      DOMAIN_CASE_SPECS.map(([domain, expected, exact, stdFile]) => [
+      DOMAIN_CASE_SPECS.map(([domain, expected, exact, dependency]) => [
         domain,
-        () => checkDomain(domain, expected, exact, stdFile),
+        () => checkDomain(domain, expected, exact, dependency),
       ]),
     ),
     models: () => {
-      checkDomain('models', ['goblin_raider'], false, 'library/std/model/rig/biped.ashfox');
-      const dropped = fullSnap.files.filter((f) => f.path !== 'library/std/model/rig/biped.ashfox');
-      assert.throws(
-        () => narrowSnapshotToDomains({ ...fullSnap, files: dropped }, ['models'], []),
-        {
-          code: 'source.import',
-          message:
-            /^Unresolved import "std\/model\/rig\/biped" from "assets\/models\/[^"]+\.ashfox"$/,
-        },
+      const finish = 'assets/models/finishes/clockwork_tram.ashfox';
+      checkDomain('models', ['clockwork_tram'], false, finish);
+      const files = fullSnap.files.map((file) =>
+        file.path === 'assets/models/clockwork_tram.ashfox'
+          ? { ...file, source: file.source.replace('./finishes/clockwork_tram', './missing') }
+          : file,
       );
+      assert.throws(() => narrowSnapshotToDomains({ ...fullSnap, files }, ['models'], []), {
+        code: 'source.import',
+        message:
+          /^Unresolved import "\.\/missing\.ashfox" from "assets\/models\/clockwork_tram\.ashfox"$/,
+      });
     },
     packs: () => {
-      const { packs } = narrowSnapshotToDomains(fullSnap, ['sounds', 'packs'], ['survival_ogg'])
+      const { packs } = narrowSnapshotToDomains(fullSnap, ['sounds', 'packs'], ['coastal_audio'])
         .snapshot.config;
       assert.deepEqual(
         packs.map((p) => p.name),
-        ['survival_ogg'],
+        ['coastal_audio'],
       );
     },
     std: () => assert.equal(narrowSnapshotToDomains(fullSnap, ['std'], []).snapshot, null),
@@ -388,32 +369,44 @@ const main = async () => {
   register();
   const build = require('@ashfox/asset-build');
   const engine = require('@ashfox/engine-core');
-  const { readSnapshot } = build;
   const root = path.resolve(__dirname, '../..');
-  const fullSnap = readSnapshot(path.join(root, 'showcase/.ashfoxworkspace'));
+  const fullSnap = build.readSnapshot(path.join(root, 'docs/showcase/.ashfoxworkspace'));
   const closures = buildDomainClosures({ root, snapshot: fullSnap });
   assertDomainClosures(closures, fullSnap);
 
   // AC1: Per-domain input closure and scope selection (hard-cut #1081).
   const scopeOf = (files) => selectProductScope(files, closures);
-  const stormScope = scopeOf(['showcase/assets/sounds/storm.ashfox']);
-  assert.deepEqual(stormScope.domains, ['sounds', 'packs']);
-  assert.deepEqual(stormScope.packs, ['survival_ogg', 'voxel_game']);
-  const slashScope = scopeOf(['showcase/assets/sounds/sword_slash.ashfox']);
-  assert.deepEqual([slashScope.domains, slashScope.packs], [['sounds', 'packs'], ['voxel_game']]);
-  const unboundScope = scopeOf(['showcase/assets/sounds/arcane_cast.ashfox']);
+  const sounds = fullSnap.config.packages.find((p) => p.name === 'sounds');
+  for (const { name, path } of sounds.manifest.entries) {
+    const scope = scopeOf([`docs/showcase/${sounds.root}/${path}`]);
+    const bound = fullSnap.config.packs.filter((p) => p.assets.some((a) => a.source === name));
+    assert.deepEqual(scope.domains, ['sounds', 'packs'], name);
+    assert.deepEqual(scope.packs, bound.map((p) => p.name).sort(), name);
+  }
+  // Every showcase sound is packed. Keep one singly bound and one unbound for scope probes.
+  const config = structuredClone(fullSnap.config);
+  for (const pack of config.packs)
+    if (pack.name !== 'voxel_game')
+      pack.assets = pack.assets.filter((a) => !['glass_chime', 'leaf_steps'].includes(a.source));
+  const snapshot = { ...fullSnap, config, configuration: JSON.stringify(config) };
+  const probes = buildDomainClosures({ root, snapshot });
+  const probeScope = (id) =>
+    selectProductScope([`docs/showcase/assets/sounds/${id}.ashfox`], probes);
+  const chimeScope = probeScope('glass_chime');
+  assert.deepEqual([chimeScope.domains, chimeScope.packs], [['sounds', 'packs'], ['voxel_game']]);
+  const unboundScope = probeScope('leaf_steps');
   assert.deepEqual([unboundScope.domains, unboundScope.packs], [['sounds'], []]);
   // #1313 shares the std look resolver across models, structures, and worlds.
-  const lookScope = scopeOf(['library/std/core/look/presets.ashfox']);
+  const lookScope = scopeOf(['packages/library/std/core/look/presets.ashfox']);
   assert.deepEqual(lookScope.domains, ['models', 'structures', 'worlds', 'packs', 'std']);
-  const themeScope = scopeOf(['library/std/core/theme/medieval_kingdom.ashfox']);
-  assert.deepEqual(themeScope.domains, ['sounds', 'std']);
+  const theme = 'packages/library/std/core/theme/medieval_kingdom.ashfox';
+  assert.deepEqual(scopeOf([theme]).domains, ['std']);
   assert.deepEqual(scopeOf(['packages/engine-core/src/compiler/world/compile.ts']).domains, [
     'worlds',
   ]);
   for (const fullFile of [
-    'library/sdk/spec/adoption.json',
-    'library/sdk/spec/worldManifest.ts',
+    'packages/library/sdk/spec/adoption.json',
+    'packages/library/sdk/spec/worldManifest.ts',
     'packages/internal-contracts/src/index.js',
     'packages/asset-build/package.json',
     'unknown-product-input.toml',
@@ -427,36 +420,38 @@ const main = async () => {
   });
   assert.equal(unprovable.unprovable, true);
   assert.deepEqual(
-    selectProductScope(['showcase/assets/sounds/arcane_cast.ashfox'], unprovable).domains,
+    selectProductScope(['docs/showcase/assets/sounds/leaf_steps.ashfox'], unprovable).domains,
     [...DOMAINS],
   );
   assert.deepEqual(scopeOf(['README.md']).domains, []);
   checkClosedWorkspace(fullSnap);
   checkJavaPack(root, fullSnap, engine);
-  const activeScope = selectProductScope(parseChangedFilesEnv(process.env), closures);
+  const activeScope = process.env.ASHFOX_CI_PLAN
+    ? require('./ciProducts').readOraclePlan()
+    : scopeOf(null);
   await checkPerDomainEntries(closures, fullSnap, root, activeScope.domains.includes('models'));
-  await checkDeterminism(build, engine, fullSnap, closures, slashScope);
+  await checkDeterminism(build, engine, snapshot, probes, chimeScope);
 
   // AC2: Dropping a domain entry point from its closure fails the guard test.
-  const dropFile = (group, key, target) => ({
-    ...closures,
-    [group]: {
-      ...closures[group],
-      [key]: {
-        ...closures[group][key],
-        fileSet: new Set(closures[group][key].files.filter((f) => f !== target)),
-      },
-    },
-  });
+  const dropFile = (group, key, target) => {
+    const entry = closures[group][key];
+    const fileSet = new Set(entry.fileSet);
+    assert.ok(fileSet.delete(target), target);
+    return { ...closures, [group]: { ...closures[group], [key]: { ...entry, fileSet } } };
+  };
   const badDomain = dropFile('domains', 'sounds', DOMAIN_ENGINE_ENTRIES.sounds[0]);
-  const badPack = dropFile('packs', 'survival_ogg', 'showcase/assets/sounds/storm.ashfox');
+  const badPack = dropFile(
+    'packs',
+    'coastal_audio',
+    'docs/showcase/assets/sounds/ferry_bell.ashfox',
+  );
   assert.throws(
     () => assertDomainClosures(badDomain, fullSnap),
     /Domain "sounds" closure is missing engine entry/,
   );
   assert.throws(
     () => assertDomainClosures(badPack, fullSnap),
-    /Pack "survival_ogg" closure is missing bound entry/,
+    /Pack "coastal_audio" closure is missing bound entry/,
   );
 
   // Summary formatting, per-domain cache hashes, and scoped per-domain showcase checks.

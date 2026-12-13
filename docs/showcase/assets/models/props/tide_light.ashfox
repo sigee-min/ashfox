@@ -1,0 +1,64 @@
+ashfox 1
+model village_lantern {
+  export rig contract BuoyStand {
+    joint root { parent = none; role = root; channels = (position, rotation, scale); }
+  }
+  export skeleton BuoyPole implements BuoyStand {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+  export surface contract Bronze {
+    material = opaque;
+    chart copper box { coverage = opaque; }
+    chart ring box { coverage = opaque; }
+    chart foot box { coverage = opaque; }
+    chart shaft box { coverage = opaque; }
+    chart finial box { coverage = opaque; }
+    chart mast box { coverage = opaque; }
+  }
+  export surface contract BuoyGlass {
+    material = opaque;
+    chart lens box { coverage = opaque; }
+  }
+  export surface verdigris: Bronze {
+    material = opaque;
+    texture metalwork {
+      density = 2; background = dark; background_alpha = 255;
+      palette { dark = ramp(#24223c, cool); patina = ramp(#297775, metal); brass = ramp(#e39841, metal); }
+      chart copper box { fill = patina; grain = clustered; pattern border { paint = brass; width = 1px; edges = bottom; } }
+      chart ring box { fill = patina; grain = clustered; pattern border { paint = brass; width = 1px; edges = bottom; } }
+      chart foot box { fill = patina; grain = clustered; pattern border { paint = brass; width = 1px; edges = bottom; } }
+      chart shaft box { fill = dark; grain = soft; pattern border { paint = patina; width = 2px; edges = top; } }
+      chart finial box { fill = dark; grain = soft; pattern border { paint = patina; width = 2px; edges = top; } }
+      chart mast box { fill = dark; grain = soft; pattern border { paint = patina; width = 2px; edges = top; } }
+    }
+  }
+  export surface amber_glow: BuoyGlass {
+    material = opaque;
+    texture fresnel {
+      density = 2; background = flame; background_alpha = 255; render_mode = emissive;
+      palette { flame = ramp(#ffe09b, warm); gold = ramp(#ffa337, warm); }
+      chart lens box { fill = flame; grain = soft; pattern border { paint = gold; width = 2px; edges = bottom; } }
+    }
+  }
+  export component Buoy {
+    requires rig frame: BuoyStand;
+    requires surface metal: Bronze;
+    requires surface glow: BuoyGlass;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube foot { origin = (-5u, 0u, -5u); size = (10u, 4u, 10u); surface = metal.foot; }
+        cube socket { origin = (-3u, 4u, -3u); size = (6u, 10u, 6u); surface = metal.shaft; }
+        cube ring { origin = (-4u, 14u, -4u); size = (8u, 2u, 8u); surface = metal.ring; }
+        cube mast { origin = (-2u, 16u, -2u); size = (4u, 26u, 4u); surface = metal.mast; }
+        cube sill { origin = (-5u, 42u, -5u); size = (10u, 2u, 10u); surface = metal.copper; }
+        cube globe { origin = (-4u, 44u, -4u); size = (8u, 10u, 8u); surface = glow.lens; }
+        cube hood { origin = (-5u, 54u, -5u); size = (10u, 2u, 10u); surface = metal.copper; }
+        cube finial { origin = (-2u, 56u, -2u); size = (4u, 2u, 4u); surface = metal.finial; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = BuoyPole;
+  use Buoy as lamp { frame = BuoyStand; metal = verdigris; glow = amber_glow; }
+}

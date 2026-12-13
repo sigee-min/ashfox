@@ -4,7 +4,7 @@
 
 ## 정적 소품으로 시작하기
 
-`showcase/assets/models/wall_lantern.ashfox`, `showcase/assets/models/treasure_chest.ashfox`, 또는 [스타터 다운로드](/downloads/starter.zip)에서 시작하세요. 내장 표준 라이브러리 모듈은 `ashfox library std list model` 및 `ashfox library std list core`로 조회할 수 있습니다. 에셋 폴더에서 실행하세요.
+`docs/showcase/assets/models/tideline_heron.ashfox`, `docs/showcase/assets/models/climbing_gecko.ashfox`, 또는 [스타터 다운로드](/downloads/starter.zip)에서 시작하세요. 내장 표준 라이브러리 모듈은 `ashfox library std list model` 및 `ashfox library std list core`로 조회할 수 있습니다. 에셋 폴더에서 실행하세요.
 
 {{source-code:0}}
 
@@ -28,26 +28,11 @@ GLB는 엔진용 모델이고 PNG는 그 모델의 관찰 이미지입니다. �
 
 | 프로파일    | 예제                                                 | 보여주는 구성                                                                                                                   |
 | ----------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `prop`      | `showcase/assets/models/wall_lantern.ashfox`       | `taper`/`wedge` 브래킷과 PBR 금속 광택이 적용된 발광 컷아웃 랜턴 소품                                         |
-| `prop`      | `showcase/assets/models/treasure_chest.ashfox`     | `"std/model/prop/container"`와 `std/core/hook/loot` 훅을 사용하는 모듈형 소품                                 |
-| `prop`      | `showcase/assets/models/arcane_staff.ashfox`       | `"std/model/weapon/staff"`(`MageStaffSurface`) 기반 `-Z` 전방 `HandGrip` 아케인 지팡이 소품                    |
-| `prop`      | `showcase/assets/models/iron_helm.ashfox`          | `"std/model/armor/helm"`(`HeadHelmSocket`) 소켓 호환 판금 투구                                                |
-| `creature`  | `showcase/assets/models/archmage.ashfox`           | `"std/model/rig/biped"`, `"std/model/motion/humanoid/staff"`, 예복과 `-Z` `main_hand` 지팡이를 갖춘 대마법사  |
-| `creature`  | `showcase/assets/models/goblin_raider.ashfox`      | `"std/model/rig/biped"`, `"std/model/motion/humanoid/onehand_melee"`, 표정 스왑, 캡슐 충돌체를 갖춘 이족 크리처 |
-| `creature`  | `showcase/assets/models/goblin_pyromancer.ashfox`  | 공용 `"std/*"` 모듈 위에서 팔레트·무기·VFX/사운드 큐만 교체한 변형 크리처                                     |
-| `creature`  | `showcase/assets/models/griffin_boss.ashfox`       | `"std/model/rig/winged_quadruped"`, 3단 상향 독수리 날개, 측면 눈, 꼬리 물리 적용 보스 크리처                 |
-| `creature`  | `showcase/assets/models/red_fox.ashfox`            | `"std/model/rig/quadruped"`, 볼·꼬리 `plane` 털, 3단 관절 뒷다리, 꼬리 스프링 물리 적용 여우                  |
-| `structure` | `showcase/assets/structures/tavern.ashfox`         | 복층 목조 선술집, 런타임 조명 기구를 갖춘 실내, `LootSpawn`/`DoorPortal` 훅                                   |
-| `structure` | `showcase/assets/structures/blacksmith.ashfox`     | 개방형 화로 아치, 모루 실내, 굴뚝 불티를 갖춘 대장간                                                          |
-| `structure` | `showcase/assets/structures/thatch_cottage.ashfox` | 벽난로 실내와 마을 정착지 훅을 갖춘 목조·초가 오두막                                                          |
-| `structure` | `showcase/assets/structures/timber_house.ashfox`   | `"std/structure/arch/medieval"`과 가구 배치가 적용된 2층 목조 가옥                                            |
-| `structure` | `showcase/assets/structures/narrow_cottage.ashfox` | 길 쪽으로 박공을 낸 폭 8블록의 단칸 초가집 |
-| `structure` | `showcase/assets/structures/loft_cottage.ashfox` | 폭 8블록의 황토색 2층 오두막 |
-| `structure` | `showcase/assets/structures/brick_row_house.ashfox` | 옆집과 벽을 맞대는 폭 7블록의 벽돌 주택 |
-| `structure` | `showcase/assets/structures/slate_row_house.ashfox` | 슬레이트 지붕을 얹은 폭 6블록의 높은 연립주택 |
-| `structure` | `showcase/assets/structures/artisan_shop.ashfox` | 길가 판매대 위에 줄무늬 차양을 단 폭 8블록의 상점 주택 |
-| `structure` | `showcase/assets/structures/homestead.ashfox` | 마을 가장자리에 어울리는 폭 8블록의 단층 농가 |
-| `structure` | `showcase/assets/structures/dungeon_gate.ashfox`   | `"std/structure/dungeon/{corridor,chamber,trap_gate}"`와 `TrapPlate` 훅을 갖춘 모듈형 던전 관문               |
+| `creature` | `docs/showcase/assets/models/tideline_heron.ashfox` | 한 골격에 대기 동작과 사냥 동작 연결 |
+| `creature` | `docs/showcase/assets/models/climbing_gecko.ashfox` | 마감 모듈 분리와 팔다리 대칭 |
+| `creature` | `docs/showcase/assets/models/gliding_ray.ashfox` | 로컬 피벗을 중심으로 움직이는 지느러미 |
+| `prop` | `docs/showcase/assets/models/orchard_automaton.ashfox` | 관절로 움직이는 수확 장치 |
+| `prop` | `docs/showcase/assets/models/clockwork_tram.ashfox` | 고정된 전차 위에서 움직이는 집전기 |
 
 `std/model/` 아래 표준 키트(`rig/{biped,quadruped,winged,winged_quadruped,slime,mushroom}`, `motion/{humanoid/*,quadruped,winged,monster_cute,nature}`, `armor/{helm,cuirass,shield}`, `weapon/{sword,axe,bow,staff,shield,polearm,dagger}`, `nature/{foliage,rock}`)도 함께 제공되며 `ashfox library std list model`로 전체를 조회할 수 있습니다.
 
@@ -65,7 +50,7 @@ GLB는 엔진용 모델이고 PNG는 그 모델의 관찰 이미지입니다. �
 
 ## 애니메이션 크리처 만들기
 
-[쇼케이스 프로젝트](/downloads/showcase.zip)를 풀고 `assets/models/griffin_boss.ashfox`와 `assets/models/`를 참고합니다. 진입점이 import한 모듈 파일도 함께 보관하고, 설정된 프로젝트로 복사할 때 패키지·모듈 항목을 유지하세요. import한 모듈을 재사용하려면 그 소스 파일도 필요합니다. 진입점만으로 완전한 백업이 되지는 않습니다.
+[쇼케이스 프로젝트](/downloads/showcase.zip)를 풀고 `assets/models/climbing_gecko.ashfox`와 `assets/models/`를 참고합니다. 진입점이 import한 모듈 파일도 함께 보관하고, 설정된 프로젝트로 복사할 때 패키지·모듈 항목을 유지하세요. import한 모듈을 재사용하려면 그 소스 파일도 필요합니다. 진입점만으로 완전한 백업이 되지는 않습니다.
 
 [애니메이션](animation.md)을 따라 이름 있는 동작을 할당합니다. 일반 게임 번들은 `assets.json`에 출력 클립 이름과 길이를 기록합니다. 재생 시점은 게임 코드가 결정합니다. CLI는 애니메이션 이름에서 공격 타이밍·이동 상태·사운드 이벤트 바인딩을 추론하지 않습니다.
 

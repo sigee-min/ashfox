@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { DirectoryFile } from '../../src/project/directory/contract';
-import { WORLD_PROP_IDS } from '../../src/project/world/propIds';
+import { extractSourceImports } from '../../src/project/stdlib';
 import { compileDirectoryWorkspace } from './camera';
 import { loadStdLibsCached } from './stdlibs';
 import type { VfxRecipe } from '../../src/vfx/contract';
@@ -45,7 +45,7 @@ export const loadShowcaseWorkspaceCached = (): {
   readonly files: readonly DirectoryFile[];
 } => {
   if (cachedShowcaseInput) return cachedShowcaseInput;
-  const dir = path.join(repoRoot(), 'showcase');
+  const dir = path.join(repoRoot(), 'docs/showcase');
   const files: DirectoryFile[] = [];
   walkAshfoxFiles(path.join(dir, 'assets'), 'assets', files);
   cachedShowcaseInput = deepFreeze({
@@ -147,6 +147,13 @@ interface RawShowcaseConfig {
   readonly [k: string]: unknown;
 }
 
+export const showcaseEntryNames = (name: string): string[] => {
+  const workspace = JSON.parse(loadShowcaseWorkspaceCached().cfg) as RawShowcaseConfig;
+  const pkg = workspace.packages.find((p) => p.name === name);
+  assert.ok(pkg, name);
+  return pkg.manifest.entries.map((entry) => entry.name);
+};
+
 const joinPkgPath = (root: string, rel: string): string => {
   const clean = rel.replace(/^\.\//, '');
   return root ? `${root}/${clean}` : clean;
@@ -192,11 +199,7 @@ const traceShowcaseReachable = (
       queue.push(filePath);
     }
   };
-  const expandedTargets: Record<string, readonly string[]> = { ...targetsByPackage };
-  if ((targetsByPackage.worlds?.length ?? 0) > 0 && pkgByName.has('models')) {
-    expandedTargets.models = [...new Set([...(targetsByPackage.models ?? []), ...WORLD_PROP_IDS])];
-  }
-  for (const [pkgName, entryNames] of Object.entries(expandedTargets)) {
+  for (const [pkgName, entryNames] of Object.entries(targetsByPackage)) {
     const pkg = pkgByName.get(pkgName);
     if (!pkg) throw new Error(`Unknown showcase package: ${pkgName}`);
     for (const entryName of entryNames) {
@@ -209,8 +212,7 @@ const traceShowcaseReachable = (
   while (queue.length > 0) {
     const current = queue.pop()!;
     const source = fileByPath.get(current)?.source ?? '';
-    for (const match of source.matchAll(/\bimport\s+"([^"]+)"/g)) {
-      const spec = match[1]!;
+    for (const spec of extractSourceImports(source)) {
       if (spec.startsWith('std/')) continue;
       if (spec.startsWith('./') || spec.startsWith('../')) {
         const targetPath = path.posix.normalize(path.posix.join(path.posix.dirname(current), spec));
@@ -244,8 +246,8 @@ const traceShowcaseReachable = (
 export const loadSlicedShowcaseWorkspace = (
   targetsByPackage: Readonly<Record<string, readonly string[]>>,
   options: { readonly keepExports?: boolean } = {},
+  { cfg, files } = loadShowcaseWorkspaceCached(),
 ): { readonly cfg: string; readonly files: readonly DirectoryFile[] } => {
-  const { cfg, files } = loadShowcaseWorkspaceCached();
   const parsed = JSON.parse(cfg) as RawShowcaseConfig;
   const fileByPath = new Map(files.map((f) => [f.path, f]));
   const { keptEntries, keptModules, visitedFiles } = traceShowcaseReachable(
@@ -305,103 +307,19 @@ export const compileShowcaseFullBenchOnly = (): DirectorySuccess => {
   return compileDirectoryDiskCached(cfg, files, loadStdLibsCached());
 };
 
-/**
- * Drops the declared modules no kept entry reaches: a subset that keeps a package but not the
- * entries that import its modules (e.g. structure kits only worlds stamp) must not declare them.
- */
-const pruneUnreachedModules = (
-  packages: readonly RawShowcasePackage[],
-  files: readonly DirectoryFile[],
-): RawShowcasePackage[] => {
-  const targets = Object.fromEntries(
-    packages.map((p) => [p.name, p.manifest.entries.map((e) => e.name)]),
-  );
-  const fileByPath = new Map(files.map((f) => [f.path, f]));
-  const { keptModules } = traceShowcaseReachable({ packages }, fileByPath, targets);
-  const pruned = packages
-    .map((pkg) => {
-      const modules = (pkg.manifest.modules ?? []).filter((m) =>
-        keptModules.has(`${pkg.name}:${m.subpath}`),
-      );
-      return { ...pkg, manifest: { ...pkg.manifest, modules } };
-    })
-    .filter((pkg) => pkg.manifest.entries.length > 0 || pkg.manifest.modules.length > 0);
-  const keptNames = new Set(pruned.map((p) => p.name));
-  return pruned.map((pkg) => ({
-    ...pkg,
-    manifest: {
-      ...pkg.manifest,
-      dependencies: (pkg.manifest.dependencies ?? []).filter((d) => keptNames.has(d.name)),
-    },
-  }));
-};
-const compileShowcaseFilteredCached = (
-  includePackage: (pkg: RawShowcasePackage) => RawShowcasePackage | null,
-  includeFile: (file: DirectoryFile) => boolean,
-): DirectorySuccess => {
-  const { cfg, files } = loadShowcaseWorkspaceCached();
-  const parsed = JSON.parse(cfg) as RawShowcaseConfig;
-  const keptPackages = pruneUnreachedModules(
-    parsed.packages.map(includePackage).filter((pkg): pkg is RawShowcasePackage => pkg !== null),
-    files.filter(includeFile),
-  );
-  const declared = new Set(
-    keptPackages.flatMap((p) =>
-      [...p.manifest.entries, ...(p.manifest.modules ?? [])].map((e) =>
-        joinPkgPath(p.root, e.path),
-      ),
-    ),
-  );
-  const keptFiles = files.filter((f) => includeFile(f) && declared.has(f.path));
-  const subsetCfg = JSON.stringify({
-    ...parsed,
-    packages: keptPackages,
-    exports: [],
-    packs: [],
-  });
-  return compileDirectoryDiskCached(subsetCfg, keptFiles, loadStdLibsCached());
-};
+let cachedShowcaseVfx: Readonly<Record<string, VfxRecipe>> | undefined;
 
-const SHOWCASE_VFX_NAMES = [
-  'flame_cleave',
-  'arcane_shockwave',
-  'lightning_strike',
-  'hearth_embers',
-] as const;
-
-export type ShowcaseVfxPresetName = (typeof SHOWCASE_VFX_NAMES)[number];
-
-let cachedShowcaseVfx: Readonly<Record<ShowcaseVfxPresetName, VfxRecipe>> | null = null;
-
-export const compileShowcaseVfxRecipesCached = (): Readonly<
-  Record<ShowcaseVfxPresetName, VfxRecipe>
-> => {
+export const compileShowcaseVfxRecipesCached = (): Readonly<Record<string, VfxRecipe>> => {
   if (cachedShowcaseVfx) return cachedShowcaseVfx;
-  const wanted = new Set<string>(SHOWCASE_VFX_NAMES);
-  const compiled = compileShowcaseFilteredCached(
-    (p) => {
-      if (p.root !== 'assets/vfx') return null;
-      return {
-        ...p,
-        manifest: {
-          ...p.manifest,
-          entries: p.manifest.entries.filter((e) => wanted.has(e.name)),
-        },
-      };
-    },
-    (f) =>
-      f.path.startsWith('assets/vfx/') &&
-      SHOWCASE_VFX_NAMES.some((name) => f.path === `assets/vfx/${name}.ashfox`),
-  );
-  const out: Partial<Record<ShowcaseVfxPresetName, VfxRecipe>> = {};
+  const names = showcaseEntryNames('vfx');
+  const compiled = sliceShowcaseWorkspaceCached({ vfx: names });
+  const recipes: Record<string, VfxRecipe> = {};
   for (const product of compiled.products) {
-    if (product.kind === 'vfx' && wanted.has(product.vfx.name)) {
-      out[product.vfx.name as ShowcaseVfxPresetName] = product.recipe;
-    }
+    assert.equal(product.kind, 'vfx');
+    recipes[product.entry.entryName] = product.recipe;
   }
-  for (const name of SHOWCASE_VFX_NAMES) {
-    assert.ok(out[name], `Missing compiled showcase VFX recipe ${name}`);
-  }
-  cachedShowcaseVfx = deepFreeze(out as Record<ShowcaseVfxPresetName, VfxRecipe>);
+  assert.deepEqual(Object.keys(recipes).sort(), names.sort());
+  assert.equal(names.length, 5);
+  cachedShowcaseVfx = deepFreeze(recipes);
   return cachedShowcaseVfx;
 };

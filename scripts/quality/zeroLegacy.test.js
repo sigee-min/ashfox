@@ -40,7 +40,7 @@ try {
   );
   writeFile(
     fixture,
-    'library/sdk/three/core/worldAtmoMath.ts',
+    'packages/library/sdk/three/core/worldAtmoMath.ts',
     'export const clamp01 = (v: number) => Math.max(0, Math.min(1, v));\n',
   );
   writeFile(
@@ -60,32 +60,32 @@ try {
   );
   writeFile(
     fixture,
-    'library/sdk/three/core/worldPost.ts',
+    'packages/library/sdk/three/core/worldPost.ts',
     'export function createAshfoxWorldPost() { return {}; }\n',
   );
   writeFile(
     fixture,
-    'library/sdk/unity/core/ManifestAndStream.cs',
+    'packages/library/sdk/unity/core/ManifestAndStream.cs',
     'public sealed class AshfoxRuntime {}\n',
   );
   writeFile(fixture, 'packages/render-core/src/worldLoader.ts', 'export const load = () => 1;\n');
   writeFile(fixture, 'scripts/landing/viewer/scene.js', 'export const initScene = () => {};\n');
-  writeFile(fixture, 'library/std/core/sample.ashfox', 'ashfox 1\nmodule sample {}\n');
-  writeFile(fixture, 'showcase/assets/worlds/sample.ashfox', 'ashfox 1\nworld sample {}\n');
+  writeFile(fixture, 'packages/library/std/core/sample.ashfox', 'ashfox 1\nmodule sample {}\n');
+  writeFile(fixture, 'docs/showcase/assets/worlds/sample.ashfox', 'ashfox 1\nworld sample {}\n');
   // Valid multi-line non-model DSL properties (VFX direction, Sprite amount/colors/base, Sound amount/roughness) must pass
   writeFile(
     fixture,
-    'showcase/assets/vfx/valid_dissolve.ashfox',
+    'docs/showcase/assets/vfx/valid_dissolve.ashfox',
     'ashfox 1\nvfx valid_dissolve {\n  element arc : slash_arc {\n    dissolve directional_wipe {\n      direction = 90;\n    }\n  }\n}\n',
   );
   writeFile(
     fixture,
-    'showcase/assets/sprites/valid_gem.ashfox',
+    'docs/showcase/assets/sprites/valid_gem.ashfox',
     'ashfox 1\nsprite valid_gem {\n  export material gem {\n    ramp {\n      mode = explicit;\n      base = #6a7078;\n      colors = [#222222, #6a7078, #aaaaaa];\n    }\n  }\n  rect body {\n    grain {\n      amount = 1;\n    }\n  }\n}\n',
   );
   writeFile(
     fixture,
-    'showcase/assets/sounds/valid_hit.ashfox',
+    'docs/showcase/assets/sounds/valid_hit.ashfox',
     'ashfox 1\nsound valid_hit {\n  voice hit : vocal {\n    roughness = raw_curve;\n    drive : tape {\n      amount = 2;\n    }\n  }\n}\n',
   );
   writeFile(fixture, 'docs/language/worlds.md', '# Worlds\nUses canonical `ashfoxTier`.\n');
@@ -94,7 +94,7 @@ try {
     'docs/language/vfx.md',
     '# VFX\n```ashfox\nashfox 1\nvfx wipe {\n  element e : ring {\n    dissolve directional_wipe { direction = 90; }\n  }\n}\n```\n',
   );
-  writeFile(fixture, 'skills/ashfox/SKILL.md', '# Ashfox\nUse `buildings { ... }`.\n');
+  writeFile(fixture, 'docs/skills/ashfox/SKILL.md', '# Ashfox\nUse `buildings { ... }`.\n');
 
   assert.deepStrictEqual(
     zeroLegacyViolations(fixture),
@@ -185,12 +185,12 @@ try {
     'export const old = 1;\n',
   );
   writeFile(fixture, 'scripts/landing/viewer/lod.js', 'export const old = 1;\n');
-  writeFile(fixture, 'library/std/structure/furnish/lighting.ashfox', 'ashfox 1\n');
-  writeFile(fixture, 'library/std/structure/furnish/seating.ashfox', 'ashfox 1\n');
-  writeFile(fixture, 'library/std/structure/furnish/storage.ashfox', 'ashfox 1\n');
-  writeFile(fixture, 'library/std/structure/interior/tavern.ashfox', 'ashfox 1\n');
-  writeFile(fixture, 'library/std/structure/interior/workshop.ashfox', 'ashfox 1\n');
-  writeFile(fixture, 'library/std/vfx/weapon/tracer.ashfox', 'ashfox 1\n');
+  writeFile(fixture, 'packages/library/std/structure/furnish/lighting.ashfox', 'ashfox 1\n');
+  writeFile(fixture, 'packages/library/std/structure/furnish/seating.ashfox', 'ashfox 1\n');
+  writeFile(fixture, 'packages/library/std/structure/furnish/storage.ashfox', 'ashfox 1\n');
+  writeFile(fixture, 'packages/library/std/structure/interior/tavern.ashfox', 'ashfox 1\n');
+  writeFile(fixture, 'packages/library/std/structure/interior/workshop.ashfox', 'ashfox 1\n');
+  writeFile(fixture, 'packages/library/std/vfx/weapon/tracer.ashfox', 'ashfox 1\n');
   writeFile(
     fixture,
     'packages/engine-core/src/compiler/structure/interior/compoundChild.ts',
@@ -224,17 +224,17 @@ try {
       'packages/engine-core/src/textures/procedural/shootDilation.ts',
       'packages/render-core/src/msftLod.ts',
       'scripts/landing/viewer/lod.js',
-      'library/std/structure/furnish/lighting.ashfox',
-      'library/std/structure/furnish/seating.ashfox',
-      'library/std/structure/furnish/storage.ashfox',
-      'library/std/structure/interior/tavern.ashfox',
-      'library/std/structure/interior/workshop.ashfox',
-      'library/std/vfx/weapon/tracer.ashfox',
+      'packages/library/std/structure/furnish/lighting.ashfox',
+      'packages/library/std/structure/furnish/seating.ashfox',
+      'packages/library/std/structure/furnish/storage.ashfox',
+      'packages/library/std/structure/interior/tavern.ashfox',
+      'packages/library/std/structure/interior/workshop.ashfox',
+      'packages/library/std/vfx/weapon/tracer.ashfox',
     ],
   );
   assert.ok(RETIRED_FILES.length >= 49, 'retired file registry covers all deleted legacy modules');
 
-  // 3. Retired legacy tokens in production source, .ashfox, docs/, and skills/ashfox/ must fail
+  // 3. Retired legacy tokens in production source, .ashfox, docs/, and docs/skills/ashfox/ must fail
   writeFile(
     fixture,
     'packages/engine-core/src/export/bad.ts',
@@ -242,19 +242,23 @@ try {
   );
   writeFile(
     fixture,
-    'library/std/core/bad.ashfox',
+    'packages/library/std/core/bad.ashfox',
     'ashfox 1\n// prop_bark_top grass_lip moss_lip snow_lip\n',
   );
   writeFile(
     fixture,
-    'showcase/assets/worlds/bad.ashfox',
+    'docs/showcase/assets/worlds/bad.ashfox',
     'ashfox 1\n// MSFT_screencoverage KHR_materials_ior\n',
   );
   writeFile(fixture, 'docs/language/bad.md', 'Legacy `MSFT_lod` and `KHR_materials_ior`.\n');
-  writeFile(fixture, 'skills/ashfox/SKILL.md', 'Legacy `MSFT_lod` and `world_foliage_mask`.\n');
   writeFile(
     fixture,
-    'library/sdk/three/core/worldPost.ts',
+    'docs/skills/ashfox/SKILL.md',
+    'Legacy `MSFT_lod` and `world_foliage_mask`.\n',
+  );
+  writeFile(
+    fixture,
+    'packages/library/sdk/three/core/worldPost.ts',
     'export const post = new EffectComposer(renderer);\n',
   );
   writeFile(
@@ -264,22 +268,22 @@ try {
   );
   writeFile(
     fixture,
-    'library/sdk/unity/core/ManifestAndStream.cs',
+    'packages/library/sdk/unity/core/ManifestAndStream.cs',
     'renderer.SetPropertyBlock(mpb);\nrenderer.GetPropertyBlock(mpb);\n',
   );
   writeFile(
     fixture,
-    'showcase/assets/structures/bad.ashfox',
+    'docs/showcase/assets/structures/bad.ashfox',
     'ashfox 1\nstructure bad {\n  furnish hall { hang { block = oak; } }\n}\n// TavernBar HearthDining SmithyBay AlchemyStation BenchRow FeastTable HearthBench ChestRack PantryShelf CryptChamber BossVault CornerHall CrossHall BossGate\n',
   );
   writeFile(
     fixture,
-    'showcase/assets/sprites/bad.ashfox',
+    'docs/showcase/assets/sprites/bad.ashfox',
     'ashfox 1\nsprite bad {\n  round_rect body {}\n  chamfer_box trim {}\n  use {}\n}\n',
   );
   writeFile(
     fixture,
-    'showcase/assets/models/bad_model_props.ashfox',
+    'docs/showcase/assets/models/bad_model_props.ashfox',
     'ashfox 1\nmodel bad_model {\n  amount = 1;\n  colors = [#111111];\n  direction = 90;\n}\n',
   );
   writeFile(
@@ -289,7 +293,7 @@ try {
   );
   writeFile(
     fixture,
-    'showcase/assets/sounds/bad.ashfox',
+    'docs/showcase/assets/sounds/bad.ashfox',
     'ashfox 1\nsound bad {\n  voice a : modal_plate {}\n  voice b : aero_whoosh {}\n  voice c : impulse_burst {}\n  fn helper() {}\n}\n',
   );
   writeFile(
@@ -307,11 +311,11 @@ try {
   assert.ok(tokenFindings.includes('scripts/landing/viewer/bad.js:decodeBase64Glb'));
   assert.ok(tokenFindings.includes('scripts/landing/viewer/bad.js:writeSpecimenCardSvg'));
   assert.ok(tokenFindings.includes('scripts/landing/viewer/bad.js:previewHref'));
-  assert.ok(tokenFindings.includes('showcase/assets/sounds/bad.ashfox:modal_plate'));
-  assert.ok(tokenFindings.includes('showcase/assets/sounds/bad.ashfox:aero_whoosh'));
-  assert.ok(tokenFindings.includes('showcase/assets/sounds/bad.ashfox:impulse_burst'));
-  assert.ok(tokenFindings.includes('showcase/assets/sprites/bad.ashfox:round_rect'));
-  assert.ok(tokenFindings.includes('showcase/assets/sprites/bad.ashfox:chamfer_box'));
+  assert.ok(tokenFindings.includes('docs/showcase/assets/sounds/bad.ashfox:modal_plate'));
+  assert.ok(tokenFindings.includes('docs/showcase/assets/sounds/bad.ashfox:aero_whoosh'));
+  assert.ok(tokenFindings.includes('docs/showcase/assets/sounds/bad.ashfox:impulse_burst'));
+  assert.ok(tokenFindings.includes('docs/showcase/assets/sprites/bad.ashfox:round_rect'));
+  assert.ok(tokenFindings.includes('docs/showcase/assets/sprites/bad.ashfox:chamfer_box'));
   // Non-model exemption holes are permanently closed across K >= 2 non-model domains,
   // while model-only property rules still reject retired syntax on model files.
   const syntaxFiles = new Set(
@@ -319,14 +323,14 @@ try {
   );
   assert.ok(syntaxFiles.has('docs/language/structures.md'));
   assert.ok(syntaxFiles.has('docs/language/worlds.md'));
-  assert.ok(syntaxFiles.has('showcase/assets/sounds/bad.ashfox'));
-  assert.ok(syntaxFiles.has('showcase/assets/structures/bad.ashfox'));
-  assert.ok(syntaxFiles.has('showcase/assets/sprites/bad.ashfox'));
-  assert.ok(syntaxFiles.has('showcase/assets/models/bad_model_props.ashfox'));
+  assert.ok(syntaxFiles.has('docs/showcase/assets/sounds/bad.ashfox'));
+  assert.ok(syntaxFiles.has('docs/showcase/assets/structures/bad.ashfox'));
+  assert.ok(syntaxFiles.has('docs/showcase/assets/sprites/bad.ashfox'));
+  assert.ok(syntaxFiles.has('docs/showcase/assets/models/bad_model_props.ashfox'));
   // Valid non-model files with direction=/amount=/colors=/base=/roughness= must never trip
-  assert.equal(syntaxFiles.has('showcase/assets/vfx/valid_dissolve.ashfox'), false);
-  assert.equal(syntaxFiles.has('showcase/assets/sprites/valid_gem.ashfox'), false);
-  assert.equal(syntaxFiles.has('showcase/assets/sounds/valid_hit.ashfox'), false);
+  assert.equal(syntaxFiles.has('docs/showcase/assets/vfx/valid_dissolve.ashfox'), false);
+  assert.equal(syntaxFiles.has('docs/showcase/assets/sprites/valid_gem.ashfox'), false);
+  assert.equal(syntaxFiles.has('docs/showcase/assets/sounds/valid_hit.ashfox'), false);
   assert.equal(syntaxFiles.has('docs/language/vfx.md'), false);
 
   // 4. Duplicate utility declarations across K >= 2 production scopes (packages, apps, scripts, three sdk) must fail
@@ -349,15 +353,19 @@ try {
     'scripts/quality/dupWalker.js',
     'const sourceFiles = () => [];\nconst escapeHtml = (v) => String(v);\n',
   );
-  writeFile(fixture, 'library/sdk/three/core/dupMath.ts', 'const clamp01 = (v: number) => v;\n');
+  writeFile(
+    fixture,
+    'packages/library/sdk/three/core/dupMath.ts',
+    'const clamp01 = (v: number) => v;\n',
+  );
   assert.deepStrictEqual(
     duplicateUtilityViolations(fixture).map((v) => `${v.file}:${v.line}:${v.name}`),
     [
       'apps/cli/src/dup.ts:1:compareText',
-      'library/sdk/three/core/dupMath.ts:1:clamp01',
       'packages/engine-core/src/export/dup.ts:1:clamp01',
       'packages/engine-core/src/export/dup.ts:2:fnv1a32',
       'packages/engine-core/src/export/dup.ts:3:mulberry32',
+      'packages/library/sdk/three/core/dupMath.ts:1:clamp01',
       'scripts/quality/dupWalker.js:1:sourceFiles',
       'scripts/quality/dupWalker.js:2:escapeHtml',
     ],
@@ -439,7 +447,7 @@ try {
     );
     writeFile(
       aliasFixture,
-      'showcase/assets/worlds/revived.ashfox',
+      'docs/showcase/assets/worlds/revived.ashfox',
       'poi p { asset = pear_tree; }\npoi q { asset = street_tree_grate; }\n',
     );
     const found = retiredTokenViolations(aliasFixture).map((v) => v.token);

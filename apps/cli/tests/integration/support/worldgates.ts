@@ -1,8 +1,9 @@
+import { writeStreet, type Street } from './streets';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { LifeWalker } from '../../../../../library/sdk/three/adapters/v185';
+import { LifeWalker } from '../../../../../packages/library/sdk/three/adapters/v185';
 import type { WorldProduct } from '@ashfox/engine-core';
 import type { prepare } from '../../../src/observe/prepare';
 import {
@@ -21,9 +22,13 @@ import {
 } from './nightgrade';
 import { verifyNpcCloseup, verifyNpcGateBoundaries } from './npcgrade';
 
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-streets-'));
+process.once('exit', () => fs.rmSync(temp, { recursive: true, force: true }));
+export const streetFile = (world: Street, chunkSize?: 32 | 64) =>
+  writeStreet(temp, world, chunkSize);
 const root = path.resolve(__dirname, '../../../../..');
 const NPC_CLOSEUP = 'npc_closeup';
-/** Measured night_neon baseline: 5790 leaf px; retain at least 60%. */
+/** Minimum visible canopy area in the street crop. */
 const MIN_STREET_TREE_LEAF_PX = 3500;
 
 /** The render's first noon frame must actually contain the authored subject at its stop. */
@@ -50,12 +55,12 @@ const verifyCloseupStop = (world: WorldProduct, shot: WorldShot, id: string): vo
   const facing =
     (Math.sin(walker.heading) * (cx - x) + Math.cos(walker.heading) * (cz - z)) /
     Math.hypot(cx - x, cz - z);
-  // Authored showcase humanoids face north (-Z) before the runtime yaw is applied.
+  // Fixture humanoids face north (-Z) before the runtime yaw is applied.
   assert.ok(facing < -0.65, `${id}: camera must face the authored resident`);
 };
 
 export const saveWorldCaptureArtifacts = (
-  world: string,
+  world: Street | 'coast' | 'alpine',
   names: readonly string[],
   frames: readonly Buffer[],
 ): void => {
@@ -66,7 +71,7 @@ export const saveWorldCaptureArtifacts = (
 };
 
 interface CaptureGate {
-  readonly world: string;
+  readonly world: Street;
   readonly day: string;
   readonly night: string;
   readonly resident: string;
@@ -89,7 +94,7 @@ const planStreetShots = (
   assert.equal(dayShot.stage, 'noon');
   assert.equal(nightShot.stage, 'night');
   verifyStreetDistance(nightShot, gate.night);
-  if (gate.world === 'metro_crossing') {
+  if (gate.world === 'transit') {
     const alley = declaredWorldShot(prepared, 'back_alley');
     assert.equal(alley.stage, 'golden_hour');
     verifyStreetDistance(alley, 'back_alley');
@@ -116,12 +121,12 @@ const planNpcShots = (
 };
 
 /** Existing Metro neon and street-tree thresholds remain additive to the cross-world street gate. */
-const verifyStreetMetrics = (world: string, day: Buffer, night: Buffer): void => {
+const verifyStreetMetrics = (world: Street, day: Buffer, night: Buffer): void => {
   const dayMetrics = measureFrame(day);
   const nightMetrics = measureFrame(night);
   console.log(`${world} street metrics`, { day: dayMetrics, night: nightMetrics });
   verifyNightGrade(dayMetrics, nightMetrics, world);
-  if (world === 'metro_crossing') {
+  if (world === 'transit') {
     assert.ok(
       nightMetrics.neonPx > 120,
       `night_neon must contain saturated emissive neon/headlight pixels (got ${nightMetrics.neonPx})`,
@@ -155,7 +160,7 @@ const streetPair = (gate: CaptureGate): CapturePair => {
 const npcPair = (gate: CaptureGate): CapturePair => {
   verifyNpcGateBoundaries();
   assert.doesNotMatch(
-    fs.readFileSync(path.join(root, 'library/sdk/three/core/worldLifeCast.ts'), 'utf8'),
+    fs.readFileSync(path.join(root, 'packages/library/sdk/three/core/worldLifeCast.ts'), 'utf8'),
     /PERSON_BOXES/,
   );
   return {
@@ -168,12 +173,12 @@ const npcPair = (gate: CaptureGate): CapturePair => {
 };
 
 const captureGate = async (
-  world: string,
+  world: Street,
   names: readonly string[],
   plan: Parameters<typeof captureWorldFrames>[1],
   options: Parameters<typeof captureWorldFrames>[2],
 ): Promise<Buffer[]> => {
-  const source = path.join(root, 'showcase/assets/worlds', `${world}.ashfox`);
+  const source = streetFile(world);
   const frames = await captureWorldFrames(source, plan, options);
   saveWorldCaptureArtifacts(world, names, frames);
   for (const frame of frames) {
@@ -185,7 +190,7 @@ const captureGate = async (
 
 /** Each comparison pair shares one compiled world and real WebGL capture. */
 const testWorldCapture = async (
-  world: string,
+  world: Street,
   pair: CapturePair,
   lifeShadow: boolean,
 ): Promise<void> => {
@@ -198,25 +203,25 @@ const testWorldCapture = async (
   pair.verify(first, second);
 };
 
-const THORNHOLD_GATE: CaptureGate = {
-  world: 'thornhold_basin',
+const DISTRICT_GATE: CaptureGate = {
+  world: 'district',
   day: 'plaza_day',
   night: 'plaza_night',
-  resident: 'resident_thornhold_widow_cottage',
+  resident: 'resident_millbank_lot_10',
   sameFraming: true,
 };
 
 const METRO_GATE: CaptureGate = {
-  world: 'metro_crossing',
+  world: 'transit',
   day: 'day_avenue',
   night: 'night_neon',
-  resident: 'resident_central_crossing_neon_ramen_shop',
+  resident: 'resident_station_lot_3',
   sameFraming: false,
 };
 
-// The shadow audit only needs the manifest and resident sidecars. Run it once for Thornhold.
-export const testThornholdLifeShadow = async (): Promise<void> => {
-  const file = path.join(root, 'showcase/assets/worlds', `${THORNHOLD_GATE.world}.ashfox`);
+// The shadow audit only needs the manifest and resident sidecars. Run it once for District.
+export const testDistrictLifeShadow = async (): Promise<void> => {
+  const file = streetFile(DISTRICT_GATE.world);
   const capture = await startWorldCapture(file, [NPC_CLOSEUP]);
   try {
     await auditLifeShadow(capture.browser, capture.assets.manifestUrl);
@@ -225,8 +230,8 @@ export const testThornholdLifeShadow = async (): Promise<void> => {
   }
 };
 
-export const testThornholdPlaza = async (period: 'day' | 'night'): Promise<void> => {
-  const gate = THORNHOLD_GATE;
+export const testDistrictPlaza = async (period: 'day' | 'night'): Promise<void> => {
+  const gate = DISTRICT_GATE;
   verifyNightGateBoundaries();
   const [frame] = await captureGate(
     gate.world,
@@ -240,8 +245,8 @@ export const testThornholdPlaza = async (period: 'day' | 'night'): Promise<void>
   verifyPlazaGrade(period, metrics);
 };
 
-export const testThornholdNpc = (): Promise<void> =>
-  testWorldCapture(THORNHOLD_GATE.world, npcPair(THORNHOLD_GATE), false);
+export const testDistrictNpc = (): Promise<void> =>
+  testWorldCapture(DISTRICT_GATE.world, npcPair(DISTRICT_GATE), false);
 
 export const testMetroNightCaptures = (): Promise<void> =>
   testWorldCapture(METRO_GATE.world, streetPair(METRO_GATE), false);

@@ -135,9 +135,9 @@ const verifyWorkspaceOverlap = (noisyTile: string, sprite: string): Snapshot => 
   const assets = path.join(workspace, 'assets/sprites');
   fs.mkdirSync(assets, { recursive: true });
   fs.copyFileSync(noisyTile, path.join(assets, 'noisy_tile.ashfox'));
-  fs.copyFileSync(sprite, path.join(assets, 'iron_sword.ashfox'));
+  fs.copyFileSync(sprite, path.join(assets, 'seed_pouch.ashfox'));
   const config = path.join(workspace, '.ashfoxworkspace');
-  const names = ['noisy_tile', 'iron_sword'];
+  const names = ['noisy_tile', 'seed_pouch'];
   fs.writeFileSync(
     config,
     JSON.stringify({
@@ -349,10 +349,10 @@ const verifyIntegration = (): Snapshot => {
   const project = path.join(temp, 'project');
   fs.mkdirSync(path.join(project, 'assets/sprites'), { recursive: true });
   fs.copyFileSync(
-    path.join(root, 'showcase/assets/sprites/iron_sword.ashfox'),
-    path.join(project, 'assets/sprites/iron_sword.ashfox'),
+    path.join(root, 'docs/showcase/assets/sprites/seed_pouch.ashfox'),
+    path.join(project, 'assets/sprites/seed_pouch.ashfox'),
   );
-  const sprite = path.join(project, 'assets/sprites/iron_sword.ashfox');
+  const sprite = path.join(project, 'assets/sprites/seed_pouch.ashfox');
 
   const checkOk = runCli(['check', sprite, '--json'], {
     ASHFOX_BLOCKS_TILE_PX: '64',

@@ -1,11 +1,15 @@
+import { showcaseEntryNames } from '../support/showcasecache';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import * as THREE from 'three';
-import type { WorldAmbientPresetMap } from '../../../../library/sdk/spec/ambient';
-import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../../library/sdk/spec/look';
-import type { WorldAmbientEmitter } from '../../../../library/sdk/spec/worldManifest';
-import { createWorldParticlesController } from '../../../../library/sdk/three/adapters/v185';
+import type { WorldAmbientPresetMap } from '../../../../packages/library/sdk/spec/ambient';
+import {
+  LOOK_QUALITY_TIERS,
+  type LookQualityTier,
+} from '../../../../packages/library/sdk/spec/look';
+import type { WorldAmbientEmitter } from '../../../../packages/library/sdk/spec/worldManifest';
+import { createWorldParticlesController } from '../../../../packages/library/sdk/three/adapters/v185';
 import { compileShowcaseWorld } from '../support/showworld';
 import { ALL_STD_PRESETS, cameraLookingAt } from '../support/worldparticles';
 
@@ -16,12 +20,7 @@ const testTierBudgetsAndDrawCalls = (): {
   readonly emitters: readonly WorldAmbientEmitter[];
   readonly presets: WorldAmbientPresetMap;
 } => {
-  const worlds = [
-    'thornhold_basin',
-    'aethelgard_openworld',
-    'frostspire_basin',
-    'metro_crossing',
-  ] as const;
+  const worlds = showcaseEntryNames('worlds');
   let densestEmitters: readonly WorldAmbientEmitter[] = [];
   let densestPresets: WorldAmbientPresetMap = {};
   for (const id of worlds) {

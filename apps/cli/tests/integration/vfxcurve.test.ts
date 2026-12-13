@@ -11,7 +11,7 @@ import { loadVfxGlbScene } from '@ashfox/render-core';
 const vfx = compileVfxRecipe({
   schema: 'ashfox 1',
   kind: 'vfx',
-  name: 'flame_cleave',
+  name: 'easing_probe',
   durationSeconds: 0.65,
   fps: 30,
   loop: 'once',
@@ -50,7 +50,7 @@ const runChecks = async () => {
   const scene = await loadVfxGlbScene(emitVfxGlb(vfx));
   try {
     const slash = vfx.elements.find((el) => el.id === 'main_slash');
-    assert.ok(slash, 'flame_cleave keeps its main_slash element');
+    assert.ok(slash, 'easing_probe keeps its main_slash element');
     const slashNode = scene.root.getObjectByName('vfx_el_main_slash');
     assert.ok(slashNode, 'canonical VFX GLB exposes vfx_el_main_slash node');
     const { startTime, endTime, scaleCurve, alphaCurve } = slash;

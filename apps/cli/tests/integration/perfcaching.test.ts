@@ -21,19 +21,6 @@ process.env.ASHFOX_JOBS = PARALLEL_JOBS;
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
 const TOOLCHAIN = 'ashfox-perfcaching-test:1';
-const CACHE_PROBE_EXPORTS = new Set([
-  'red_fox',
-  'goblin_raider',
-  'iron_sword',
-  'ruby_potion',
-  'oak_planks',
-  'claw_hit',
-  'sword_slash',
-  'footsteps',
-  'fire_loop',
-  'griffin_call',
-]);
-
 const assertBundlesIdentical = (
   label: string,
   left: CompiledBundle,
@@ -57,12 +44,14 @@ const assertBundlesIdentical = (
 
 const copyShowcaseProbe = (dest: string): string => {
   // Exercise the cache with real models, sprites, audio and a pack on every cold build.
-  const source = path.join(REPO_ROOT, 'showcase');
+  const source = path.join(REPO_ROOT, 'docs/showcase');
   const configPath = path.join(dest, '.ashfoxworkspace');
   const snapshot = readSnapshot(path.join(source, '.ashfoxworkspace'));
   const { config } = snapshot;
-  const exports = config.exports.filter((target) => CACHE_PROBE_EXPORTS.has(target.name));
-  assert.equal(exports.length, CACHE_PROBE_EXPORTS.size);
+  const exports = config.exports.filter((target) =>
+    ['sprites', 'sounds', 'models'].includes(target.entry.packageName),
+  );
+  const selected = new Set(exports.map((target) => target.name));
   const entryPaths = exports.map(({ entry }) => {
     const pkg = config.packages.find((candidate) => candidate.name === entry.packageName)!;
     const file = pkg.manifest.entries.find((candidate) => candidate.name === entry.entryName)!;
@@ -75,11 +64,13 @@ const copyShowcaseProbe = (dest: string): string => {
       ? [
           {
             ...pack,
-            assets: pack.assets.filter((asset) => CACHE_PROBE_EXPORTS.has(asset.source)),
+            assets: pack.assets.filter((asset) => selected.has(asset.source)),
           },
         ]
       : [],
   );
+  assert.equal(packs.length, 1);
+  assert.ok(packs[0]!.assets.length >= 3);
   for (const file of probe.files) {
     const target = path.join(dest, file.path);
     fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -180,11 +171,8 @@ const verifySingleFileEditIncremental = async (
 ): Promise<void> => {
   const itemsDir = path.join(tempRoot, 'edit-items');
   const itemsCfg = copyCachedWorkspace(cachedShowcaseDir, itemsDir);
-  const swordPath = path.join(itemsDir, 'assets/sprites/iron_sword.ashfox');
-  fs.writeFileSync(
-    swordPath,
-    fs.readFileSync(swordPath, 'utf8').replace('seed = 7;', 'seed = 19;'),
-  );
+  const pouchPath = path.join(itemsDir, 'assets/sprites/seed_pouch.ashfox');
+  fs.writeFileSync(pouchPath, fs.readFileSync(pouchPath, 'utf8').replace('#964933', '#a65943'));
   const editedItemsSnap = readSnapshot(itemsCfg);
   const tItems = performance.now();
   const incItems = await compileNodeBundle(editedItemsSnap, TOOLCHAIN);
@@ -203,10 +191,10 @@ const verifySingleFileEditIncremental = async (
 
   const soundsDir = path.join(tempRoot, 'edit-sounds');
   const soundsCfg = copyCachedWorkspace(cachedShowcaseDir, soundsDir);
-  const clawPath = path.join(soundsDir, 'assets/sounds/claw_hit.ashfox');
+  const stepsPath = path.join(soundsDir, 'assets/sounds/leaf_steps.ashfox');
   fs.writeFileSync(
-    clawPath,
-    fs.readFileSync(clawPath, 'utf8').replace('seed = 42;', 'seed = 142;'),
+    stepsPath,
+    fs.readFileSync(stepsPath, 'utf8').replace('seed = 361;', 'seed = 142;'),
   );
   const editedSoundsSnap = readSnapshot(soundsCfg);
   const tSounds = performance.now();
@@ -226,8 +214,8 @@ const verifySingleFileEditIncremental = async (
 
   const creaturesDir = path.join(tempRoot, 'edit-creatures');
   const creaturesCfg = copyCachedWorkspace(cachedShowcaseDir, creaturesDir);
-  const foxPath = path.join(creaturesDir, 'assets/models/red_fox.ashfox');
-  fs.writeFileSync(foxPath, fs.readFileSync(foxPath, 'utf8') + '\n// edit comment\n');
+  const rayPath = path.join(creaturesDir, 'assets/models/gliding_ray.ashfox');
+  fs.writeFileSync(rayPath, fs.readFileSync(rayPath, 'utf8') + '\n// edit comment\n');
   const editedCreaturesSnap = readSnapshot(creaturesCfg);
   const incCreatures = await compileNodeBundle(editedCreaturesSnap, TOOLCHAIN);
   const freshCreatures = await compileNodeBundle(editedCreaturesSnap, TOOLCHAIN, undefined, {
@@ -288,13 +276,13 @@ const verifySpriteTargetCache = async (
       directory: string;
     }[];
   };
-  const swordExp = rawCfg.exports.find((e) => e.name === 'iron_sword')!;
+  const pouchExp = rawCfg.exports.find((e) => e.name === 'seed_pouch')!;
   const mutatedCfg = {
     ...rawCfg,
     exports: [
-      ...rawCfg.exports.filter((e) => e.name !== 'iron_sword'),
-      { ...swordExp, name: 'crisp_sword', directory: 'exports/crisp_sword' },
-      { ...swordExp, name: 'sword_clone', directory: 'exports/sword_clone' },
+      ...rawCfg.exports.filter((e) => e.name !== 'seed_pouch'),
+      { ...pouchExp, name: 'crisp_pouch', directory: 'exports/crisp_pouch' },
+      { ...pouchExp, name: 'pouch_clone', directory: 'exports/pouch_clone' },
     ],
     packs: [],
   };
@@ -318,9 +306,8 @@ const SPLIT_STD_WORKSPACE = {
         version: 1,
         entries: [],
         modules: [
-          { subpath: './fur', path: 'fox_fur.ashfox' },
-          { subpath: './goblin_kit', path: 'goblin_kit.ashfox' },
-          { subpath: './goblin_skins', path: 'goblin_skins.ashfox' },
+          { subpath: './ray', path: 'ray.ashfox' },
+          { subpath: './gecko', path: 'gecko.ashfox' },
         ],
         dependencies: [],
       },
@@ -332,8 +319,8 @@ const SPLIT_STD_WORKSPACE = {
         format: 'ashfox-package',
         version: 1,
         entries: [
-          { name: 'red_fox', path: 'red_fox.ashfox' },
-          { name: 'goblin_raider', path: 'goblin_raider.ashfox' },
+          { name: 'gliding_ray', path: 'gliding_ray.ashfox' },
+          { name: 'climbing_gecko', path: 'climbing_gecko.ashfox' },
         ],
         modules: [],
         dependencies: [{ name: 'shared' }],
@@ -345,16 +332,16 @@ const SPLIT_STD_WORKSPACE = {
   build: { directory: 'dist/build' },
   exports: [
     {
-      name: 'red_fox',
-      entry: { packageName: 'models', entryName: 'red_fox' },
+      name: 'gliding_ray',
+      entry: { packageName: 'models', entryName: 'gliding_ray' },
       format: 'glb',
-      directory: 'dist/red_fox',
+      directory: 'dist/gliding_ray',
     },
     {
-      name: 'goblin_raider',
-      entry: { packageName: 'models', entryName: 'goblin_raider' },
+      name: 'climbing_gecko',
+      entry: { packageName: 'models', entryName: 'climbing_gecko' },
       format: 'glb',
-      directory: 'dist/goblin_raider',
+      directory: 'dist/climbing_gecko',
     },
   ],
 };
@@ -365,30 +352,25 @@ const verifySplitSharedStdProbe = async (tempRoot: string): Promise<void> => {
   fs.mkdirSync(path.join(dir, 'assets/models'), { recursive: true });
   const cfgPath = path.join(dir, '.ashfoxworkspace');
   fs.writeFileSync(cfgPath, JSON.stringify(SPLIT_STD_WORKSPACE, null, 2));
-  fs.copyFileSync(
-    path.join(REPO_ROOT, 'showcase/assets/module/fox/fox_fur.ashfox'),
-    path.join(dir, 'assets/module/shared/fox_fur.ashfox'),
-  );
-  fs.copyFileSync(
-    path.join(REPO_ROOT, 'showcase/assets/module/goblin/goblin_kit.ashfox'),
-    path.join(dir, 'assets/module/shared/goblin_kit.ashfox'),
-  );
-  fs.copyFileSync(
-    path.join(REPO_ROOT, 'showcase/assets/module/goblin/goblin_skins.ashfox'),
-    path.join(dir, 'assets/module/shared/goblin_skins.ashfox'),
-  );
-  fs.writeFileSync(
-    path.join(dir, 'assets/models/red_fox.ashfox'),
-    fs
-      .readFileSync(path.join(REPO_ROOT, 'showcase/assets/models/red_fox.ashfox'), 'utf8')
-      .replace('"fox_fur/fur"', '"shared/fur"'),
-  );
-  fs.writeFileSync(
-    path.join(dir, 'assets/models/goblin_raider.ashfox'),
-    fs
-      .readFileSync(path.join(REPO_ROOT, 'showcase/assets/models/goblin_raider.ashfox'), 'utf8')
-      .replaceAll('"shared_modules/', '"shared/'),
-  );
+  const models = path.join(REPO_ROOT, 'docs/showcase/assets/models');
+  for (const [name, finish] of [
+    ['gliding_ray', 'ray'],
+    ['climbing_gecko', 'gecko'],
+  ] as const) {
+    fs.copyFileSync(
+      path.join(models, 'finishes', name + '.ashfox'),
+      path.join(dir, 'assets/module/shared', finish + '.ashfox'),
+    );
+    const source = fs
+      .readFileSync(path.join(models, name + '.ashfox'), 'utf8')
+      .replace('./finishes/' + name + '.ashfox', 'shared/' + finish)
+      .replace('as inks;', 'as inks;\n  import "std/core/hook/world" as world_hook;')
+      .replace(
+        '  settings {',
+        `  anchor spawn_${finish} : world_hook.SpawnPoint { bone = root; kind = creature; tag = "${finish}"; }\n  settings {`,
+      );
+    fs.writeFileSync(path.join(dir, 'assets/models', name + '.ashfox'), source);
+  }
   const snap = readSnapshot(cfgPath);
   const nodeCold = await compileNodeBundle(snap, TOOLCHAIN, undefined, {
     noCache: true,
@@ -406,8 +388,8 @@ const verifySplitSharedStdProbe = async (tempRoot: string): Promise<void> => {
   });
   assertBundlesIdentical('settings override cache invalidation', settingsCold, settingsWarm);
 
-  const furPath = path.join(dir, 'assets/module/shared/fox_fur.ashfox');
-  fs.writeFileSync(furPath, fs.readFileSync(furPath, 'utf8') + '\n// dep edit\n');
+  const rayModule = path.join(dir, 'assets/module/shared/ray.ashfox');
+  fs.writeFileSync(rayModule, fs.readFileSync(rayModule, 'utf8') + '\n// dep edit\n');
   const depSnap = readSnapshot(cfgPath);
   const depWarm = await compileNodeBundle(depSnap, TOOLCHAIN);
   const depCold = await compileNodeBundle(depSnap, TOOLCHAIN, undefined, {
@@ -415,48 +397,48 @@ const verifySplitSharedStdProbe = async (tempRoot: string): Promise<void> => {
   });
   assertBundlesIdentical('dependency module edit invalidation', depCold, depWarm);
 
-  const foxPath = path.join(dir, 'assets/models/red_fox.ashfox');
-  const goblinPath = path.join(dir, 'assets/models/goblin_raider.ashfox');
-  const origFox = fs.readFileSync(foxPath, 'utf8');
-  const origGoblin = fs.readFileSync(goblinPath, 'utf8');
+  const rayPath = path.join(dir, 'assets/models/gliding_ray.ashfox');
+  const geckoPath = path.join(dir, 'assets/models/climbing_gecko.ashfox');
+  const raySource = fs.readFileSync(rayPath, 'utf8');
+  const geckoSource = fs.readFileSync(geckoPath, 'utf8');
   const dupBlock =
     '\n  anchor dup_spawn : world_hook.SpawnPoint { bone = root; kind = creature; radius = 8.0; tag = "dup"; }\n}\n';
-  fs.writeFileSync(foxPath, origFox.replace(/\}\s*$/u, dupBlock));
-  fs.writeFileSync(goblinPath, origGoblin.replace(/\}\s*$/u, dupBlock));
+  fs.writeFileSync(rayPath, raySource.replace(/\}\s*$/u, dupBlock));
+  fs.writeFileSync(geckoPath, geckoSource.replace(/\}\s*$/u, dupBlock));
   await assert.rejects(
     () => compileNodeBundle(readSnapshot(cfgPath), TOOLCHAIN),
     /Duplicate inline anchor block/u,
   );
-  fs.writeFileSync(foxPath, origFox);
-  fs.writeFileSync(goblinPath, origGoblin);
+  fs.writeFileSync(rayPath, raySource);
+  fs.writeFileSync(geckoPath, geckoSource);
 
-  const kitPath = path.join(dir, 'assets/module/shared/goblin_kit.ashfox');
-  const origFur = fs.readFileSync(furPath, 'utf8');
-  const origKit = fs.readFileSync(kitPath, 'utf8');
+  const geckoModule = path.join(dir, 'assets/module/shared/gecko.ashfox');
+  const rayFinish = fs.readFileSync(rayModule, 'utf8');
+  const geckoFinish = fs.readFileSync(geckoModule, 'utf8');
   fs.writeFileSync(
-    furPath,
-    origFur.replace(/\}\s*$/u, '\n  export surface contract DupCA {}\n}\n'),
+    rayModule,
+    rayFinish.replace(/\}\s*$/u, '\n  export surface contract DupCA {}\n}\n'),
   );
   fs.writeFileSync(
-    kitPath,
-    origKit.replace(/\}\s*$/u, '\n  export surface contract DupCB {}\n}\n'),
+    geckoModule,
+    geckoFinish.replace(/\}\s*$/u, '\n  export surface contract DupCB {}\n}\n'),
   );
   const dupPalA =
-    '\n  surface dup_pal_a : fur.DupCA {\n    material = double;\n    texture atlas {\n      density = 2; atlas = (16px, 16px); background = dup_a; background_alpha = 0;\n      palette { dup_a = #112233; dup_b = #445566; }\n      tone painterly;\n    }\n  }\n}\n';
+    '\n  surface dup_pal_a : inks.DupCA {\n    material = double;\n    texture atlas {\n      density = 2; atlas = (16px, 16px); background = dup_a; background_alpha = 0;\n      palette { dup_a = #112233; dup_b = #445566; }\n      tone painterly;\n    }\n  }\n}\n';
   const dupPalB =
-    '\n  surface dup_pal_b : kit.DupCB {\n    material = double;\n    texture atlas {\n      density = 2; atlas = (16px, 16px); background = dup_a; background_alpha = 0;\n      palette { dup_b = #445566; dup_a = #112233; }\n      tone painterly;\n    }\n  }\n}\n';
-  fs.writeFileSync(foxPath, origFox.replace(/\}\s*$/u, dupPalA));
-  fs.writeFileSync(goblinPath, origGoblin.replace(/\}\s*$/u, dupPalB));
+    '\n  surface dup_pal_b : inks.DupCB {\n    material = double;\n    texture atlas {\n      density = 2; atlas = (16px, 16px); background = dup_a; background_alpha = 0;\n      palette { dup_b = #445566; dup_a = #112233; }\n      tone painterly;\n    }\n  }\n}\n';
+  fs.writeFileSync(rayPath, raySource.replace(/\}\s*$/u, dupPalA));
+  fs.writeFileSync(geckoPath, geckoSource.replace(/\}\s*$/u, dupPalB));
   await assert.rejects(
     () => compileNodeBundle(readSnapshot(cfgPath), TOOLCHAIN),
     /Duplicate inline palette block/u,
   );
-  fs.writeFileSync(foxPath, origFox);
-  fs.writeFileSync(goblinPath, origGoblin);
-  fs.writeFileSync(furPath, origFur);
-  fs.writeFileSync(kitPath, origKit);
+  fs.writeFileSync(rayPath, raySource);
+  fs.writeFileSync(geckoPath, geckoSource);
+  fs.writeFileSync(rayModule, rayFinish);
+  fs.writeFileSync(geckoModule, geckoFinish);
 
-  fs.rmSync(furPath);
+  fs.rmSync(rayModule);
   const deletedSnap = readSnapshot(cfgPath);
   await assert.rejects(() => compileNodeBundle(deletedSnap, TOOLCHAIN));
 };

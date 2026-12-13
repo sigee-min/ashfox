@@ -211,16 +211,16 @@ for (let i = 0; i < sphereMesh.positions.length; i += 3) {
 
 // 4. Closed contract reader, .vfx.json + Bedrock .particle.json lowering, & VFX audit gates.
 const SHOWCASE_VFX = compileShowcaseVfxRecipesCached();
-assert.throws(() => readVfxRecipe({ ...SHOWCASE_VFX.flame_cleave, unknownField: true }));
-const compiled = compileVfxRecipe(SHOWCASE_VFX.flame_cleave);
+assert.throws(() => readVfxRecipe({ ...SHOWCASE_VFX.spore_bloom, unknownField: true }));
+const compiled = compileVfxRecipe(SHOWCASE_VFX.spore_bloom);
 const runtimeSpec = emitVfxRuntimeSpec(compiled);
 assert.equal(runtimeSpec.schema, 'ashfox 1');
 assert.equal(runtimeSpec.kind, 'vfx');
 assert.ok(runtimeSpec.palette.core.oklch.l >= 0.9);
-const bedrock = lowerBedrockParticles(SHOWCASE_VFX.flame_cleave).particles;
-assert.equal(bedrock.length, SHOWCASE_VFX.flame_cleave.emitters.length);
+const bedrock = lowerBedrockParticles(SHOWCASE_VFX.spore_bloom).particles;
+assert.equal(bedrock.length, SHOWCASE_VFX.spore_bloom.emitters.length);
 assert.equal(bedrock[0]!.spec.format_version, '1.10.0');
-assert.equal(bedrock[0]!.spec.particle_effect.description.identifier, 'ashfox:flame_cleave_sparks');
+assert.equal(bedrock[0]!.spec.particle_effect.description.identifier, 'ashfox:spore_bloom_pollen');
 
 const goodAudit = auditVfx(compiled);
 assert.equal(goodAudit.passed, true, JSON.stringify(goodAudit));
@@ -235,7 +235,7 @@ assert.equal(overBudgetAudit.passed, false);
 assert.ok(overBudgetAudit.hardGateFailures.length >= 2);
 
 const dimCompiled = compileVfxRecipe({
-  ...SHOWCASE_VFX.flame_cleave,
+  ...SHOWCASE_VFX.spore_bloom,
   palette: { name: 'Dim', core: '#666666', mid: '#555555', edge: '#444444', smoke: '#222222' },
 });
 const dimAudit = auditVfx(dimCompiled);

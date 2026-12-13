@@ -1,12 +1,14 @@
+import { propSource } from '../support/propmodel';
+import { treeSource } from '../support/stamps';
 import { mock } from 'node:test';
 const sourceLexer: typeof import('../../src/project/source/lexer') = require('../../src/project/source/lexer');
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
-import { createAshfoxWorldAtmosphere as createAtmo } from '../../../../library/sdk/three/adapters/v185';
-import { LOOK_PRESET_IDS, LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
-import { WORLD_TIME_STAGES } from '../../../../library/sdk/spec/worldManifest';
+import { createAshfoxWorldAtmosphere as createAtmo } from '../../../../packages/library/sdk/three/adapters/v185';
+import { LOOK_PRESET_IDS, LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
+import { WORLD_TIME_STAGES } from '../../../../packages/library/sdk/spec/worldManifest';
 import { prepareDirectoryWorld } from '../../src/compiler/directory/world';
 import type { WorldProduct } from '../../src/compiler/world';
 import { deriveTimeStages } from '../../src/compiler/world/atmoLook';
@@ -31,7 +33,7 @@ import { STD_LOOK_LIBRARY, compileWithStdLook, testWorldLook } from '../support/
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const STD_LOOK_PATH = virtualLibraryLogicalPath(WORLD_LOOK_STD_MODULE);
-const STD_LOOK_SOURCE = fs.readFileSync(path.join(REPO_ROOT, STD_LOOK_PATH), 'utf8');
+const STD_LOOK_SOURCE = fs.readFileSync(path.join(REPO_ROOT, 'packages', STD_LOOK_PATH), 'utf8');
 
 const world = (body: string, id = 'look_probe'): string => `ashfox 1
 world ${id} {
@@ -363,19 +365,12 @@ structure hall {
   box { from = (0b, 0b, 0b); to = (7b, 0b, 3b); block = stone; }
 }`,
   });
-  for (const assetPath of [
-    'assets/models/livestock/flock_bird.ashfox',
-    'assets/models/props/parked_sedan.ashfox',
-    'assets/models/props/parked_van.ashfox',
-    'assets/models/props/urban_taxi.ashfox',
-    'assets/structures/trees/urban_street_tree.ashfox',
-    virtualLibraryLogicalPath('std/structure/tree/palette'),
-  ]) {
-    const repoPath = assetPath.startsWith('assets/') ? `showcase/${assetPath}` : assetPath;
-    urban.set(assetPath, {
-      path: assetPath,
-      source: fs.readFileSync(path.join(REPO_ROOT, repoPath), 'utf8'),
-    });
+  const tree = 'assets/structures/trees/urban_street_tree.ashfox';
+  urban.set(tree, { path: tree, source: treeSource('urban_street_tree') });
+  for (const id of ['flock_bird', 'parked_sedan', 'parked_van', 'urban_taxi']) {
+    const folder = id === 'flock_bird' ? 'livestock' : 'props';
+    const assetPath = `assets/models/${folder}/${id}.ashfox`;
+    urban.set(assetPath, { path: assetPath, source: propSource(id) });
   }
   urban.set(worldPath, {
     path: worldPath,

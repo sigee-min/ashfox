@@ -1,3 +1,4 @@
+import { district } from '../support/district';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
@@ -36,7 +37,6 @@ import {
 import { emitChunkSubVoxels } from '../../src/export/targets/gltf/world/worldSubVoxel';
 import { parseWorldSource } from '../../src/project/world';
 import { parseGlb, readAccessor } from './blockglb';
-import { compileShowcaseWorld } from '../support/showworld';
 import { compileTestWorld } from '../support/world';
 
 const gltfValidator = createRequire(__filename)('gltf-validator') as {
@@ -371,10 +371,10 @@ const firstSettlementChunk = (prod: WorldProduct): readonly [number, number] => 
 };
 
 const testShowcaseChunkGlb = async (): Promise<void> => {
-  const prod = compileShowcaseWorld('thornhold_basin');
+  const prod = district();
   const [cx, cz] = firstSettlementChunk(prod);
   const chunk = buildWorldChunkArtifact(prod, cx, cz);
-  assert.ok(chunk.glbBytes.length <= MAX_CHUNK_GLB_BYTES, 'showcase chunk GLB within budget');
+  assert.ok(chunk.glbBytes.length <= MAX_CHUNK_GLB_BYTES, 'fixture chunk GLB within budget');
   const exposure = attributeBytes(chunk.glbBytes, '_SKY_EXPOSURE');
   assert.ok(exposure.length > 0, 'a settlement chunk emits _SKY_EXPOSURE on world_terrain');
   const levels = new Set(exposure.flatMap((b) => [...b]));

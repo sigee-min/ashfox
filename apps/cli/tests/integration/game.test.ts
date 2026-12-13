@@ -1,4 +1,5 @@
 'use strict';
+import { BEDROCK_ACTOR_SOURCE } from './support/actor';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,28 +13,30 @@ const root = path.resolve(__dirname, '../../../..'),
 const project = path.join(temp, 'project'),
   config = path.join(project, '.ashfoxworkspace');
 fs.mkdirSync(path.join(project, 'assets/models'), { recursive: true });
-fs.mkdirSync(path.join(project, 'assets/module/griffin'), { recursive: true });
+fs.mkdirSync(path.join(project, 'assets/module/ray'), { recursive: true });
 fs.mkdirSync(path.join(project, 'assets/sprites'), { recursive: true });
 fs.mkdirSync(path.join(project, 'assets/sounds'), { recursive: true });
-fs.copyFileSync(
-  path.join(root, 'showcase/assets/models/griffin_boss.ashfox'),
-  path.join(project, 'assets/models/griffin_boss.ashfox'),
+fs.writeFileSync(
+  path.join(project, 'assets/models/gliding_ray.ashfox'),
+  fs
+    .readFileSync(path.join(root, 'docs/showcase/assets/models/gliding_ray.ashfox'), 'utf8')
+    .replace('./finishes/gliding_ray.ashfox', 'gliding_ray_finish/paint'),
 );
 fs.copyFileSync(
-  path.join(root, 'showcase/assets/module/griffin/griffin_plumage.ashfox'),
-  path.join(project, 'assets/module/griffin/griffin_plumage.ashfox'),
+  path.join(root, 'docs/showcase/assets/models/finishes/gliding_ray.ashfox'),
+  path.join(project, 'assets/module/ray/gliding_ray_finish.ashfox'),
+);
+fs.writeFileSync(
+  path.join(project, 'assets/models/bedrock_actor.ashfox'),
+  BEDROCK_ACTOR_SOURCE.replace(/  motion idle[^]*?\n  }\n/, '').replace('motions = [idle];', ''),
 );
 fs.copyFileSync(
-  path.join(root, 'showcase/assets/models/wall_lantern.ashfox'),
-  path.join(project, 'assets/models/wall_lantern.ashfox'),
+  path.join(root, 'docs/showcase/assets/sprites/seed_pouch.ashfox'),
+  path.join(project, 'assets/sprites/seed_pouch.ashfox'),
 );
 fs.copyFileSync(
-  path.join(root, 'showcase/assets/sprites/iron_sword.ashfox'),
-  path.join(project, 'assets/sprites/iron_sword.ashfox'),
-);
-fs.copyFileSync(
-  path.join(root, 'showcase/assets/sounds/claw_hit.ashfox'),
-  path.join(project, 'assets/sounds/claw_hit.ashfox'),
+  path.join(root, 'docs/showcase/assets/sounds/leaf_steps.ashfox'),
+  path.join(project, 'assets/sounds/leaf_steps.ashfox'),
 );
 const original: Record<string, any> = {
   format: 'ashfox-workspace',
@@ -47,21 +50,21 @@ const original: Record<string, any> = {
         format: 'ashfox-package',
         version: 1,
         entries: [
-          { name: 'griffin_boss', path: 'griffin_boss.ashfox' },
-          { name: 'wall_lantern', path: 'wall_lantern.ashfox' },
+          { name: 'gliding_ray', path: 'gliding_ray.ashfox' },
+          { name: 'bedrock_actor', path: 'bedrock_actor.ashfox' },
         ],
         modules: [],
-        dependencies: [{ name: 'griffin_plumage' }],
+        dependencies: [{ name: 'gliding_ray_finish' }],
       },
     },
     {
-      name: 'griffin_plumage',
-      root: 'assets/module/griffin',
+      name: 'gliding_ray_finish',
+      root: 'assets/module/ray',
       manifest: {
         format: 'ashfox-package',
         version: 1,
         entries: [],
-        modules: [{ subpath: './plumage', path: 'griffin_plumage.ashfox' }],
+        modules: [{ subpath: './paint', path: 'gliding_ray_finish.ashfox' }],
         dependencies: [],
       },
     },
@@ -71,7 +74,7 @@ const original: Record<string, any> = {
       manifest: {
         format: 'ashfox-package',
         version: 1,
-        entries: [{ name: 'iron_sword', path: 'iron_sword.ashfox' }],
+        entries: [{ name: 'seed_pouch', path: 'seed_pouch.ashfox' }],
         modules: [],
         dependencies: [],
       },
@@ -82,7 +85,7 @@ const original: Record<string, any> = {
       manifest: {
         format: 'ashfox-package',
         version: 1,
-        entries: [{ name: 'claw_hit', path: 'claw_hit.ashfox' }],
+        entries: [{ name: 'leaf_steps', path: 'leaf_steps.ashfox' }],
         modules: [],
         dependencies: [],
       },
@@ -93,26 +96,26 @@ const original: Record<string, any> = {
   build: { directory: 'dist/build' },
   exports: [
     {
-      name: 'griffin',
-      entry: { packageName: 'models', entryName: 'griffin_boss' },
+      name: 'ray',
+      entry: { packageName: 'models', entryName: 'gliding_ray' },
       format: 'glb',
-      directory: 'dist/griffin',
+      directory: 'dist/ray',
     },
     {
       name: 'marker',
-      entry: { packageName: 'models', entryName: 'wall_lantern' },
+      entry: { packageName: 'models', entryName: 'bedrock_actor' },
       format: 'glb',
       directory: 'dist/props',
     },
     {
-      name: 'iron_sword',
-      entry: { packageName: 'sprites', entryName: 'iron_sword' },
+      name: 'seed_pouch',
+      entry: { packageName: 'sprites', entryName: 'seed_pouch' },
       format: 'png',
       directory: 'dist/sprites',
     },
     {
-      name: 'claw_hit',
-      entry: { packageName: 'sounds', entryName: 'claw_hit' },
+      name: 'leaf_steps',
+      entry: { packageName: 'sounds', entryName: 'leaf_steps' },
       format: 'wav',
       directory: 'dist/sounds',
     },
@@ -128,10 +131,10 @@ const original: Record<string, any> = {
       pixelsPerUnit: 16,
       spriteFilter: 'nearest',
       assets: [
-        { id: 'creature.griffin', source: 'griffin', path: 'models/griffin' },
+        { id: 'creature.ray', source: 'ray', path: 'models/ray' },
         { id: 'prop.marker', source: 'marker', path: 'models/marker' },
-        { id: 'item.iron_sword', source: 'iron_sword', path: 'sprites/iron_sword' },
-        { id: 'sfx.claw_hit', source: 'claw_hit', path: 'audio/claw_hit' },
+        { id: 'item.seed_pouch', source: 'seed_pouch', path: 'sprites/seed_pouch' },
+        { id: 'sfx.leaf_steps', source: 'leaf_steps', path: 'audio/leaf_steps' },
       ],
     },
   ],
@@ -252,7 +255,7 @@ const main = async () => {
       );
     }
     if (asset.kind === 'sprite') {
-      assert.equal(asset.width, 128);
+      assert.equal(asset.width, 64);
       assert.equal(asset.pixelsPerUnit, 16);
       assert.equal(asset.filter, 'nearest');
     }
@@ -316,7 +319,7 @@ const main = async () => {
     archive: false,
     icon: null,
     models: [],
-    items: [{ source: 'iron_sword', id: 'demo:sword', parent: 'handheld' }],
+    items: [{ source: 'seed_pouch', id: 'demo:pouch', parent: 'handheld' }],
     sounds: [],
   });
   write(selected);
@@ -340,12 +343,12 @@ const main = async () => {
     fs.existsSync(
       path.join(
         changed.exports.find((e: { id: string }) => e.id === 'minecraft').directory,
-        'resource-pack/assets/demo/items/sword.json',
+        'resource-pack/assets/demo/items/pouch.json',
       ),
     ),
   );
   const optimized = load(changed).manifest.assets.find(
-    (a: { id: string }) => a.id === 'creature.griffin',
+    (a: { id: string }) => a.id === 'creature.ray',
   );
   assert.ok(optimized.requiredExtensions.includes('EXT_meshopt_compression'));
   console.log(

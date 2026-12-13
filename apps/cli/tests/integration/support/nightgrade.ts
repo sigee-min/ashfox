@@ -10,8 +10,8 @@ interface FrameMetrics {
   readonly leafPx: number;
 }
 
-/** Night neon frame crop of the unoccluded Metro arterial street tree at (-6.5, 15.5). */
-const STREET_TREE_CROP = [350, 180, 470, 310] as const;
+/** Both tiers of the foreground street tree on the left of night_neon. */
+const STREET_TREE_CROP = [0, 388, 338, 583] as const;
 
 export const displayLuma = (r: number, g: number, b: number): number =>
   0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -73,7 +73,7 @@ export const verifyNightGrade = (
   );
 };
 
-// SwiftShader measured 141.35 at noon and 96.47 at night. Separate jobs cannot
+// Separate jobs cannot
 // share frames. A common floor guarantees night < 72% of the actual noon frame.
 const PLAZA_DAY_FLOOR = 138;
 

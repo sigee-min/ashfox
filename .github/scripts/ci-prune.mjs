@@ -1,0 +1,74 @@
+import { execFileSync } from 'node:child_process';
+const { REPO, RUN_HEAD, FAMILIES, NM_KEY, ORACLE_KEYS } = process.env;
+const gh = (args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+const live = gh(['api', 'repos/' + REPO + '/git/ref/heads/main', '--jq', '.object.sha']).trim();
+if (live !== RUN_HEAD) process.exit(0);
+const main = 'refs/heads/main';
+const retired = [/(^|-)showcase-test-/, /^ci-test-timings-(?!v2-)/, /(^|-)oracle-[0-9a-f]{64}$/];
+const families = Object.entries(JSON.parse(FAMILIES)).map(([family, pattern]) => [
+  family,
+  new RegExp(pattern),
+]);
+const oracleKeys = JSON.parse(ORACLE_KEYS || '[]');
+if (!Array.isArray(oracleKeys) || oracleKeys.length === 0)
+  throw new Error('Missing per-domain ORACLE_KEYS');
+const currentKeys = [NM_KEY, ...oracleKeys];
+const telemetryFamily = 'ci-test-timings-v2';
+const current = new Map();
+for (const [family, pattern] of families) {
+  if (family === telemetryFamily) continue;
+  const keys = currentKeys.filter((key) => key && pattern.test(key));
+  if (keys.length !== 1) throw new Error('Missing or ambiguous current key for ' + family);
+  current.set(family, keys[0]);
+}
+if (current.size !== currentKeys.length) throw new Error('Unexpected cache family count');
+const entries = gh([
+  'api',
+  '--paginate',
+  'repos/' + REPO + '/actions/caches?per_page=100',
+  '--jq',
+  '.actions_caches[]',
+])
+  .split('\n')
+  .filter(Boolean)
+  .map((line) => JSON.parse(line));
+const groups = new Map();
+const doomed = [];
+for (const entry of entries) {
+  const family = families.find(([, pattern]) => pattern.test(entry.key))?.[0];
+  if (entry.ref.startsWith('refs/pull/') || retired.some((pattern) => pattern.test(entry.key))) {
+    doomed.push(entry);
+  } else if (family) {
+    if (!groups.has(family)) groups.set(family, []);
+    groups.get(family).push(entry);
+  }
+}
+for (const [family] of families) {
+  const group = groups.get(family) ?? [];
+  const candidates = group.filter(
+    (entry) =>
+      entry.ref === main && (family === telemetryFamily || entry.key === current.get(family)),
+  );
+  candidates.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
+  if (!candidates.length) throw new Error('Current main cache missing: ' + family);
+  doomed.push(...group.filter((entry) => entry.id !== candidates[0].id));
+}
+if (gh(['api', 'repos/' + REPO + '/git/ref/heads/main', '--jq', '.object.sha']).trim() !== RUN_HEAD)
+  process.exit(0);
+for (const entry of doomed) {
+  gh(['api', '-X', 'DELETE', 'repos/' + REPO + '/actions/caches/' + entry.id]);
+  console.log('Deleted ' + entry.key + ' (' + entry.ref + ')');
+}
+const size = (list) => list.reduce((sum, entry) => sum + entry.size_in_bytes, 0) / 1024 ** 3;
+const kept = entries.filter((entry) => !doomed.includes(entry));
+console.log(
+  'Cache: ' +
+    entries.length +
+    ' entries ' +
+    size(entries).toFixed(2) +
+    ' GiB -> ' +
+    kept.length +
+    ' entries ' +
+    size(kept).toFixed(2) +
+    ' GiB',
+);

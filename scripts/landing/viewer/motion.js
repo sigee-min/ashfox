@@ -8,7 +8,7 @@ import {
 import {
   applyAshfoxLoop,
   isAshfoxLoopClip,
-} from '../../../library/sdk/three/adapters/v185/index.ts';
+} from '../../../packages/library/sdk/three/adapters/v185/index.ts';
 
 export const createMotionController = (reducedQuery) => {
   let mixer = null;

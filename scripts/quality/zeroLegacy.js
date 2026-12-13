@@ -23,19 +23,19 @@ const DEFAULT_REPO_ROOT = path.resolve(__dirname, '..', '..');
 
 const PRODUCTION_CODE_RE = /\.(?:[cm]?js|tsx?|glsl|cs|gd)$/u;
 const CONTENT_SCAN_RE = /\.(?:ashfox|md)$/u;
-const CONTENT_SCAN_ROOTS = Object.freeze(['library/std', 'showcase', 'docs', 'skills/ashfox']);
+const CONTENT_SCAN_ROOTS = Object.freeze(['packages/library/std', 'docs']);
 const ROOT_GUIDANCE_FILES = Object.freeze([
   'README.md',
   '.github/CONTRIBUTING.md',
-  'config/development-manifest.json',
-  'config/development-manifest.schema.json',
+  'scripts/config/development-manifest.json',
+  'scripts/config/development-manifest.schema.json',
 ]);
 
 /** Canonical SSOT owners for monitored shared utilities; any other declaration fails. */
 const DUPLICATE_UTILITY_OWNERS = Object.freeze({
   clamp01: new Set([
     'packages/internal-contracts/src/index.js',
-    'library/sdk/three/core/worldAtmoMath.ts',
+    'packages/library/sdk/three/core/worldAtmoMath.ts',
   ]),
   clampByte: new Set(['packages/internal-contracts/src/index.js']),
   compareText: new Set(['packages/internal-contracts/src/index.js']),
@@ -90,7 +90,7 @@ const workspaceSrcRoots = (repoRoot) => {
 };
 
 const productionSourceFiles = (repoRoot) => {
-  const codeRoots = [...workspaceSrcRoots(repoRoot), 'library/sdk', 'scripts/landing'];
+  const codeRoots = [...workspaceSrcRoots(repoRoot), 'packages/library/sdk', 'scripts/landing'];
   const files = [];
   collectMatchedFiles(repoRoot, codeRoots, PRODUCTION_CODE_RE, files);
   collectMatchedFiles(repoRoot, CONTENT_SCAN_ROOTS, CONTENT_SCAN_RE, files);
@@ -119,10 +119,13 @@ const retiredTokenViolations = (repoRoot) => {
   for (const { abs, rel } of productionSourceFiles(repoRoot)) {
     const text = fs.readFileSync(abs, 'utf8');
     scanTokenMatches(text, rel, GLOBAL_LEGACY_TOKEN_RE, findings);
-    if (rel.startsWith('library/sdk/three/') || rel.startsWith('packages/render-core/src/')) {
+    if (
+      rel.startsWith('packages/library/sdk/three/') ||
+      rel.startsWith('packages/render-core/src/')
+    ) {
       scanTokenMatches(text, rel, THREE_POST_LEGACY_RE, findings);
     }
-    if (rel.startsWith('library/sdk/unity/') && rel.endsWith('.cs')) {
+    if (rel.startsWith('packages/library/sdk/unity/') && rel.endsWith('.cs')) {
       scanTokenMatches(text, rel, UNITY_PROPBLOCK_RE, findings);
     }
     findings.push(...scanRetiredContractViolations(rel, text));
@@ -168,7 +171,7 @@ const scanFileDuplicateUtilities = (abs, rel, findings) => {
 };
 
 const duplicateUtilityViolations = (repoRoot) => {
-  const roots = [...workspaceSrcRoots(repoRoot), 'library/sdk/three', 'scripts'];
+  const roots = [...workspaceSrcRoots(repoRoot), 'packages/library/sdk/three', 'scripts'];
   const files = [];
   collectMatchedFiles(repoRoot, roots, /\.(?:[cm]?js|tsx?)$/u, files);
   const findings = [];

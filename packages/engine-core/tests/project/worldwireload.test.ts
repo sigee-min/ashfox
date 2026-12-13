@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { createAshfoxRuntime } from '../../../../library/sdk/three/adapters/v185';
+import { createAshfoxRuntime } from '../../../../packages/library/sdk/three/adapters/v185';
 import { worldChunkFile } from '../../src/exports/worldSdk';
 import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
 

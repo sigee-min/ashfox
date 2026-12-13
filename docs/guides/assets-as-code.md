@@ -19,8 +19,7 @@ add an optional `.ashfoxworkspace` when you need shared selection or delivery
 settings. See [project configuration](workspace.md).
 
 Move from an item to a creature with the source-backed examples on
-[the homepage](https://ashfox.io/#frontier). The Griffin demonstrates articulated
-wings and six motions; the fox and goblin provide smaller animated examples.
+[the homepage](https://ashfox.io/#stage). The heron uses the same articulated neck and bill for resting and fishing.
 Inspect the source and the exported model together. Build replays reconstruct
 finished assets; they are not recordings of an agent's editing process.
 

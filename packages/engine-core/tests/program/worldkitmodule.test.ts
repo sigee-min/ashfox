@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 import { compileDirectoryWorkspace } from '../support/camera';
-import { loadShowcasePropWorkspace, loadShowcaseModelWorkspace } from '../support/propbundle';
+import { testPropWorkspace, testModelWorkspace } from '../support/propbundle';
 import { livestockEntries, livestockImports } from '../support/livestock';
 import { testTreePackage } from '../support/trees';
 import { VILLAGE_TREE_IMPORTS } from '../support/world';
@@ -31,7 +31,7 @@ ${livestockImports}
 
 const compileKitWorkspace = (
   moduleIds: readonly string[],
-  props = loadShowcaseModelWorkspace(livestockEntries.map((e) => e.name)),
+  props = testModelWorkspace(livestockEntries.map((e) => e.name)),
 ) =>
   compileDirectoryWorkspace(
     JSON.stringify({
@@ -81,7 +81,7 @@ const compileKitWorkspace = (
 
 const reached = compileKitWorkspace(
   ['hall'],
-  loadShowcasePropWorkspace(livestockEntries.map((e) => e.name)),
+  testPropWorkspace(livestockEntries.map((e) => e.name)),
 );
 assert.equal(reached.ok, true, JSON.stringify(reached.ok ? '' : reached.diagnostics));
 if (reached.ok) {

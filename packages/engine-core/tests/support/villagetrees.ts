@@ -41,7 +41,9 @@ export const assertSettlementTreeTiers = (product: WorldProduct): void => {
   }
 };
 
-export const densityGateOf = (product: WorldProduct) =>
+export const densityGateOf = (
+  product: WorldProduct,
+): ReturnType<typeof collectCivilAuditGates>[number] =>
   collectCivilAuditGates(product, createCivilPathQueries(product)).find(
     (g) => g.id === 'village_tree_density',
   )!;
@@ -52,10 +54,10 @@ const glbJson = (bytes: Uint8Array): { materials?: { name?: string }[] } => {
 };
 
 /**
- * #506 density gate and planted spaces for one showcase world, then the chunk GLB budget with
+ * #506 density gate and planted spaces for one settlement world, then the chunk GLB budget with
  * its village and street trees stamped.
  */
-export const assertShowcaseVillageTrees = (product: WorldProduct): void => {
+export const assertVillageTrees = (product: WorldProduct): void => {
   assertSettlementTreeTiers(product);
   const gate = densityGateOf(product);
   assert.equal(gate.passed, true, `${product.id} passes village_tree_density: ${gate.message}`);
@@ -68,7 +70,7 @@ export const assertShowcaseVillageTrees = (product: WorldProduct): void => {
     trees.some(({ p }) => villageTreeSpaceOf(p.id) === 'alley'),
     `${product.id} plants alley trees`,
   );
-  if (product.id !== 'metro_crossing') {
+  if (product.settlements.some((s) => s.regime !== 'modern_urban')) {
     assert.ok(
       trees.some(({ p }) => villageTreeSpaceOf(p.id) === 'yard'),
       `${product.id} plants yard trees`,

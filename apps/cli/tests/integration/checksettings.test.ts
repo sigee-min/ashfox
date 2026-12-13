@@ -7,7 +7,7 @@ import { SETTINGS_DESCRIPTORS, type evaluateSpriteQuality } from '@ashfox/engine
 
 const cli = path.join(__dirname, '../../dist/ashfox.cjs');
 const tileSource = fs.readFileSync(
-  path.resolve(__dirname, '../../../../showcase/assets/sprites/mossy_cobble.ashfox'),
+  path.resolve(__dirname, '../../../../docs/showcase/assets/sprites/moss_brick.ashfox'),
   'utf8',
 );
 const worldSource = `ashfox 1
@@ -72,7 +72,7 @@ const assertInvalidSettings = (input: CliInput): void => {
 };
 
 const verifyStandaloneAudit = (temp: string): void => {
-  const inputs = sourceInputs(temp, 'mossy_cobble.ashfox', tileSource);
+  const inputs = sourceInputs(temp, 'moss_brick.ashfox', tileSource);
   for (const input of inputs) {
     const baseline = run('check', input).result;
     const strict = run('check', input, { ASHFOX_AUDIT_MAX_TILE_NOISE_RATE: '0' }).result;
@@ -108,7 +108,7 @@ const verifyStandaloneCompilation = (temp: string): void => {
 
 const writeWorkspace = (root: string): string => {
   fs.mkdirSync(path.join(root, 'assets/sprites'), { recursive: true });
-  fs.writeFileSync(path.join(root, 'assets/sprites/mossy_cobble.ashfox'), tileSource);
+  fs.writeFileSync(path.join(root, 'assets/sprites/moss_brick.ashfox'), tileSource);
   const config = path.join(root, '.ashfoxworkspace');
   fs.writeFileSync(
     config,
@@ -123,7 +123,7 @@ const writeWorkspace = (root: string): string => {
           manifest: {
             format: 'ashfox-package',
             version: 1,
-            entries: [{ name: 'mossy_cobble', path: 'mossy_cobble.ashfox' }],
+            entries: [{ name: 'moss_brick', path: 'moss_brick.ashfox' }],
             modules: [],
             dependencies: [],
           },
@@ -134,10 +134,10 @@ const writeWorkspace = (root: string): string => {
       build: { directory: 'dist/build' },
       exports: [
         {
-          name: 'mossy_cobble',
-          entry: { packageName: 'sprites', entryName: 'mossy_cobble' },
+          name: 'moss_brick',
+          entry: { packageName: 'sprites', entryName: 'moss_brick' },
           format: 'png',
-          directory: 'dist/mossy_cobble',
+          directory: 'dist/moss_brick',
         },
       ],
       settings: { audit: { maxTileNoiseRate: 0 } },

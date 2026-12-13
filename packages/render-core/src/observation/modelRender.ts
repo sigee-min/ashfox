@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { ProjectDocument } from '@ashfox/engine-core';
-import { computeRenderedSceneBounds } from '../../../../library/sdk/three/adapters/v185';
+import { computeRenderedSceneBounds } from '../../../../packages/library/sdk/three/adapters/v185';
 import { applyCameraPreset, applySignedProjectViewPreset } from '../cameraPresets';
 import { replayClipTime, STILL_FRAME_PLAN, type ReplayFramePlan } from '../capture/replayTiming';
 import { type createCaptureSurface } from '../captureSurface';

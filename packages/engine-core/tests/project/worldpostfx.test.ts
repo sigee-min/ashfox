@@ -6,11 +6,11 @@ import {
   LOOK_QUALITY_TIERS,
   type LookQualitySpec,
   type LookQualityTier,
-} from '../../../../library/sdk/spec/look';
+} from '../../../../packages/library/sdk/spec/look';
 import {
   createAshfoxWorldAtmosphere,
   createAshfoxWorldPost,
-} from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import { mockRenderer, targetBytes } from '../support/csmrenderer';
 import { evaluateKernel, type GlslValue } from '../support/glslkernel';
 import { baseAtmosphere, testCamera } from '../support/worldatmo';
@@ -437,7 +437,7 @@ function testAuthoredLook(): void {
 function testRetiredTuning(): void {
   const repo = path.resolve(__dirname, '../../../..');
   const adoption = JSON.parse(
-    fs.readFileSync(path.join(repo, 'library/sdk/spec/adoption.json'), 'utf8'),
+    fs.readFileSync(path.join(repo, 'packages/library/sdk/spec/adoption.json'), 'utf8'),
   );
   const staged = {
     unity: [
@@ -464,7 +464,7 @@ function testRetiredTuning(): void {
   }
   const retired =
     /\b(?:bloomStrength|bloomRadius|bloomThreshold|gradeVibrance|gradeContrast|gradeShadowTint|gradeHighlightTint|gradeVignette|acesExposure|WORLD_GRADE_SHADER_SPEC)\b/;
-  for (const base of ['library/sdk', 'packages/engine-core/src']) {
+  for (const base of ['packages/library/sdk', 'packages/engine-core/src']) {
     for (const entry of fs.readdirSync(path.join(repo, base), {
       recursive: true,
       withFileTypes: true,

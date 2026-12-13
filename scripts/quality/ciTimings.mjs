@@ -3,20 +3,36 @@ import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import unitTimings from '../tests/unitTimings.js';
-import { CI_PLAN, spreadPercent } from './ciShardPlan.mjs';
+import { CI_PLAN, spreadPercent, standardDeadline } from './ciTestBudget.mjs';
 
 const { TIMING_MANIFEST, readTimingManifest } = unitTimings;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-/** Straggler rule (#516): target 90 s, block at over 120 s when attributable. */
+/** Warn on slow units and bound the standalone product oracle. */
 export const UNIT_BUDGET_MS = Object.freeze({ target: 90_000, block: 120_000 });
+
+const caseId = (file) => (file.includes('#') ? file.slice(file.indexOf('#')) : file);
+
+// Execution deadlines from the tracked cold profile. Never derive a deadline from live
+// telemetry, retries, or user-provided runner options.
+export const executionBudgets = (tier) => {
+  const { suites } = readTimingManifest();
+  const cases = {};
+  for (const suite of ['engine-core', 'cli']) {
+    for (const [file, seed] of Object.entries(suites[suite])) {
+      cases[caseId(file)] = tier === 'nightly' ? 900_000 : standardDeadline(seed);
+    }
+  }
+  // PR #1743 measured 73 s for all eight domains cold and 0.5 s for GLB validation.
+  // A cache miss makes both passes cold because pass two always bypasses the cache.
+  const products = Math.ceil((2 * 73_000 + 500) * 1.05);
+  return { ...UNIT_BUDGET_MS, cases, delivery: 9000, products };
+};
 
 const USAGE = [
   'Usage: node scripts/quality/ciTimings.mjs <command>',
-  '  budget <timings-dir|record.json...>          check units using ASHFOX_CI_EVENT and ASHFOX_CI_CHANGED_FILES',
   '  merge <timings-dir> [--base <f>] [--out <f>] refresh the timing manifest from main shard timings',
   '  overlay <telemetry.json> --out <file>        overlay cached telemetry onto tracked seed timings',
-  '  report <timings-dir> --plan <file>           predictions, per-unit deviations, test wall and CPU',
 ].join('\n');
 
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
@@ -205,9 +221,9 @@ export const formatReport = (records, jobs, manifest) => {
   return `${lines.join('\n')}\n`;
 };
 
-const budgetContext = ({ eventName, changedFiles, manifest }) => {
+const budgetContext = ({ eventName, changedFiles, manifest, cases }) => {
   if (eventName !== 'pull_request' && eventName !== 'push') {
-    throw new Error('Unit budget requires ASHFOX_CI_EVENT (pull_request or push)');
+    throw new Error('Unit budget requires plan event (pull_request or push)');
   }
   if (
     eventName === 'pull_request' &&
@@ -219,6 +235,7 @@ const budgetContext = ({ eventName, changedFiles, manifest }) => {
     eventName,
     changedFiles: new Set(eventName === 'pull_request' ? changedFiles : []),
     manifest,
+    cases,
   };
 };
 
@@ -226,14 +243,15 @@ const budgetDiagnostic = (suite, unit, ms, context) => {
   const seed = context.manifest.suites[suite]?.[unit];
   const main = context.eventName === 'push';
   const estimate = main ? observe(context.manifest, suite, unit, ms).value : ms;
-  const blocked =
-    estimate > UNIT_BUDGET_MS.block && (main || changedUnit(unit, context.changedFiles));
-  if (!blocked && ms <= UNIT_BUDGET_MS.target) return null;
-  const over = ms > UNIT_BUDGET_MS.block || blocked;
+  const limit = context.cases[caseId(unit)];
+  if (!Number.isSafeInteger(limit)) throw new Error('Missing case limit for ' + unit);
+  const blocked = estimate > limit && (main || changedUnit(unit, context.changedFiles));
+  const over = ms > limit || blocked;
+  if (!over && ms <= UNIT_BUDGET_MS.target) return null;
   const details = [
     `seed ${seed === undefined ? 'unavailable' : seconds(seed)}`,
     ...(main ? [`updated estimate ${seconds(estimate)}`] : []),
-    over ? `limit ${UNIT_BUDGET_MS.block / 1000} s` : `target ${UNIT_BUDGET_MS.target / 1000} s`,
+    over ? `limit ${limit / 1000} s` : `target ${UNIT_BUDGET_MS.target / 1000} s`,
     ...(!main && over && !blocked ? ['untouched by PR'] : []),
   ];
   const severity = blocked ? 'error' : 'warning';
@@ -268,11 +286,6 @@ export const runBudget = (records, inputs, log = console.log) => {
   }
 };
 
-const readBudgetRecords = (targets) =>
-  targets.flatMap((target) =>
-    target.endsWith('.json') ? [readJson(target)] : readShardTimings(target),
-  );
-
 const validHistory = (entry) =>
   Array.isArray(entry?.samples) &&
   entry.samples.length > 0 &&
@@ -285,8 +298,8 @@ const validHistory = (entry) =>
 // A restored cache can only refine tracked units. A different runner or
 // topology starts cold, without counting a seed as a successful observation.
 export const overlayTimings = (tracked, telemetry, exists = (_unit) => true) => {
-  const suites = {};
-  const history = {};
+  const result = unitTimings.timingManifest({ version: 1, profile, suites: {} });
+  const { suites, history } = result;
   const comparable = telemetry?.version === 1 && telemetry.profile === profile;
   for (const [suite, base] of Object.entries(tracked.suites)) {
     suites[suite] = {};
@@ -300,7 +313,7 @@ export const overlayTimings = (tracked, telemetry, exists = (_unit) => true) => 
       suites[suite][unit] = estimatedMs(seed, stats);
     }
   }
-  return { version: 1, profile, history, suites };
+  return result;
 };
 
 const readOptionalManifest = (file) => {
@@ -340,21 +353,6 @@ const mergeCommand = (target, flags) => {
 
 const main = (argv) => {
   const [command, target, ...rest] = argv;
-  if (command === 'budget' && target) {
-    return runBudget(readBudgetRecords(argv.slice(1)), {
-      eventName: process.env.ASHFOX_CI_EVENT,
-      changedFiles: JSON.parse(process.env.ASHFOX_CI_CHANGED_FILES || 'null'),
-      // The tests job has already downloaded the overlaid manifest used by the merge command.
-      manifest: readTimingManifest(),
-    });
-  }
-  if (command === 'report' && target) {
-    const { plan } = parseFlags(rest);
-    if (!plan) throw new Error(USAGE);
-    return process.stdout.write(
-      formatReport(readShardTimings(target), readJson(plan).jobs, readTimingManifest()),
-    );
-  }
   if (command === 'merge' && target) return mergeCommand(target, parseFlags(rest));
   if (command === 'overlay' && target) {
     const flags = parseFlags(rest);

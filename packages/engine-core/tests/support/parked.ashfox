@@ -1,0 +1,43 @@
+ashfox 1
+// Parked four-door sedan with glazed cabin, bumpers and emissive head and tail lights from std/model/prop/modern_urban.
+model parked {
+  import "std/model/prop/modern_urban" as prop;
+  import "./sedan.ashfox" as sedan;
+  surface frame_skin: sedan.SedanFrame {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = prop.ModernUrbanParams.rubber_base;
+        aluminum = (prop.ModernUrbanParams.aluminum_shadow, prop.ModernUrbanParams.aluminum_base, prop.ModernUrbanParams.aluminum_highlight);
+        enamel = (prop.ModernUrbanParams.enamel_shadow, prop.ModernUrbanParams.enamel_base, prop.ModernUrbanParams.enamel_highlight);
+        glass = (prop.ModernUrbanParams.glass_shadow, prop.ModernUrbanParams.glass_base, prop.ModernUrbanParams.glass_highlight);
+        paint = paint_ramp;
+        rubber = (prop.ModernUrbanParams.rubber_shadow, prop.ModernUrbanParams.rubber_base, prop.ModernUrbanParams.rubber_highlight);
+        steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
+      }
+      // Grain varies with the compiled variant. Keep unpainted charts identical for world instancing.
+      chart wheel box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = none; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart body box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart cabin box { fill = glass; roughness = 0.10; metallic = 0.05; grain = none; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern border { paint = enamel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart roof box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart bumper box { fill = aluminum; roughness = 0.34; metallic = 0.55; grain = none; pattern gradient { to = rubber; axis = y; space = model; soft = 0.35; } pattern border { paint = rubber; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.UrbanPropSkeleton;
+  use sedan.ParkedSedan as body { skeleton = prop.UrbanPropRig; skin = frame_skin; glow = sedan.vehicle_lamps; }
+
+  variant sedan { paint_ramp = (#6e1518, #a3232a, #cf4d52); }
+  variant sedan_blue { paint_ramp = (#202b40, #384a6b, #607699); }
+  variant sedan_charcoal { paint_ramp = (#26282c, #3d424d, #636974); }
+  variant sedan_green { paint_ramp = (#1a4036, #336157, #67928a); }
+  variant sedan_silver { paint_ramp = (#747c86, #adb8c7, #d6e0ed); }
+  variant sedan_taxi { paint_ramp = (#9b7012, #e6b422, #ffe171); }
+  variant sedan_white { paint_ramp = (#a6aab2, #dbdee3, #ffffff); }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

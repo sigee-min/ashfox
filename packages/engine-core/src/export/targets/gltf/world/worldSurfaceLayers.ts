@@ -1,4 +1,4 @@
-import { SURFACE_CLASSES } from '../../../../../../../library/sdk/spec/surface';
+import { SURFACE_CLASSES } from '../../../../../../../packages/library/sdk/spec/surface';
 import {
   ATLAS_SLOT_COUNT,
   atlasSlotIndex,

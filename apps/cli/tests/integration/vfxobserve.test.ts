@@ -13,8 +13,8 @@ import { renderMedia } from '../../src/observe/operations';
 import { prepareObservation, sealObservation } from '../../src/observe/prepare';
 
 const fixtures = [
-  { name: 'hearth_embers', loop: 'loop', duration: 1.2, view: 'flipbook', gif: false },
-  { name: 'arcane_shockwave', loop: 'once', duration: 0.8, view: 'animation', gif: true },
+  { name: 'prismatic_ripple', loop: 'loop', duration: 1.2, view: 'flipbook', gif: false },
+  { name: 'spore_bloom', loop: 'once', duration: 1.6, view: 'animation', gif: true },
 ] as const;
 
 type Fixture = (typeof fixtures)[number];
@@ -75,7 +75,8 @@ const verifyCapture = async (
 const verifyFixture = async (fixture: Fixture): Promise<void> => {
   const name = fixture.name + '.ashfox';
   const source = fs
-    .readFileSync(path.resolve(__dirname, '../../../../showcase/assets/vfx', name), 'utf8')
+    .readFileSync(path.resolve(__dirname, '../../../../docs/showcase/assets/vfx', name), 'utf8')
+    .replace('loop = once;', `loop = ${fixture.loop};`)
     .replace('  preview peak {', '  preview animation { kind = gif; fps = 8; }\n  preview peak {');
   const snapshot = sealObservation({ source, name });
   // Trace the actual emitter used by directory compilation, not just the CLI-facing barrel.

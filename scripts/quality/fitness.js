@@ -6,7 +6,7 @@ const { getSourceAst } = require('./astCache');
 
 const SCRIPT_AND_SITE_ROOTS = ['apps/site/src', 'apps/site/scripts', 'scripts'];
 const SOURCE_ROOTS = ['packages', 'apps', 'scripts'];
-const ASHFOX_SOURCE_ROOTS = ['library', 'showcase'];
+const ASHFOX_SOURCE_ROOTS = ['packages/library', 'docs/showcase'];
 const VIEWER_PRIVILEGE_ROOTS = ['scripts/landing/viewer', 'apps/site'];
 const CODE_EXTENSIONS = /\.(?:[cm]?js|tsx?)$/u;
 const ASHFOX_EXTENSION = /\.ashfox$/u;
@@ -34,18 +34,18 @@ const INLINE_SDK_SHADER_PATTERN =
   /\b(?:gl_FragColor|gl_Position|shader_type|HLSLPROGRAM|CGPROGRAM|void\s+main\s*\(|ALBEDO\s*=|SV_Target)\b/u;
 const INLINE_SDK_ARRAY_MIN_LINES = 15;
 const EPIC_WATER_MODULE_TARGETS = Object.freeze([
-  'library/std/core/water',
-  'library/sdk/spec/water.ts',
+  'packages/library/std/core/water',
+  'packages/library/sdk/spec/water.ts',
   'packages/engine-core/src/compiler/world/waterLook.ts',
   'packages/engine-core/src/export/targets/gltf/world/worldWaterLook.ts',
-  'library/sdk/three/core/worldWater.ts',
-  'library/sdk/three/core/worldWaterMount.ts',
-  'library/sdk/three/core/worldFlora.ts',
-  'library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl',
-  'library/sdk/three/adapters/v185/shaders/worldWater.vert.glsl',
-  'library/sdk/shader-core/waterOptics.core.glsl',
-  'library/sdk/shader-core/waterSurface.core.glsl',
-  'library/sdk/shader-core/waterCausticsV1.core.glsl',
+  'packages/library/sdk/three/core/worldWater.ts',
+  'packages/library/sdk/three/core/worldWaterMount.ts',
+  'packages/library/sdk/three/core/worldFlora.ts',
+  'packages/library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl',
+  'packages/library/sdk/three/adapters/v185/shaders/worldWater.vert.glsl',
+  'packages/library/sdk/shader-core/waterOptics.core.glsl',
+  'packages/library/sdk/shader-core/waterSurface.core.glsl',
+  'packages/library/sdk/shader-core/waterCausticsV1.core.glsl',
 ]);
 
 const walkFilesByPattern = (root, repoRoot, pattern) => {
@@ -248,7 +248,7 @@ const ashfoxLineLengthViolations = (repoRoot, maxLength = MAX_ASHFOX_LINE_LENGTH
 };
 
 const showcaseWorldIds = (repoRoot) => {
-  const dir = path.join(repoRoot, 'showcase/assets/worlds');
+  const dir = path.join(repoRoot, 'docs/showcase/assets/worlds');
   if (!fs.existsSync(dir)) return [];
   return fs
     .readdirSync(dir)

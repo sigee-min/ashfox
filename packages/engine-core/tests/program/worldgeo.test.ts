@@ -9,8 +9,8 @@ import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 const sha256 = (data: Uint8Array | string): string =>
   crypto.createHash('sha256').update(data).digest('hex');
 
-const FROSTSPIRE_SOURCE = `ashfox 1
-world frostspire_basin {
+const TERRAIN_CONTRACT_SOURCE = `ashfox 1
+world terrain_contract {
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
   import "../structures/nature/natural_boulder.ashfox" as natural_boulder;
   import "./keep.ashfox" as keep;
@@ -122,9 +122,9 @@ world frostspire_basin {
 }`;
 
 const testParserAndClosedContracts = (): void => {
-  const unit = parseWorldSource(FROSTSPIRE_SOURCE, 'frostspire.ashfox');
+  const unit = parseWorldSource(TERRAIN_CONTRACT_SOURCE, 'terrain_contract.ashfox');
   assert.equal(unit.kind, 'world');
-  assert.equal(unit.id, 'frostspire_basin');
+  assert.equal(unit.id, 'terrain_contract');
   assert.equal(unit.caves.length, 1);
   assert.equal(unit.caves[0]!.profile, 'karst_cavern');
   assert.equal(unit.bridges.length, 1);
@@ -228,7 +228,7 @@ world lf_${lf} {
 };
 
 const testDeterminismAndInvariants = (): void => {
-  const unit = parseWorldSource(FROSTSPIRE_SOURCE, 'frostspire.ashfox');
+  const unit = parseWorldSource(TERRAIN_CONTRACT_SOURCE, 'terrain_contract.ashfox');
   const a = compileTestWorld(unit);
   const b = compileTestWorld(unit);
 

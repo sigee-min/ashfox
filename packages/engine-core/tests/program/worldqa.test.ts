@@ -9,7 +9,7 @@ import { isPointOnBridgeDeck } from '../../src/compiler/world/bridgeDeck';
 import { compileTestWorld } from '../support/world';
 import {
   ARCHIPELAGO_WORLD,
-  FROSTSPIRE_WORLD,
+  CAMERA_BASIN_WORLD,
   quickWorld,
   sampleWorldHeightAt,
   sampleWorldSurfaceAt,
@@ -40,7 +40,7 @@ import {
 const QA_DIR = process.env.ASHFOX_WORLD_QA_DIR ?? '';
 
 const runQaTests = (): void => {
-  const frostProd = compileTestWorld(parseWorldSource(FROSTSPIRE_WORLD, 'frostspire.ashfox'));
+  const frostProd = compileTestWorld(parseWorldSource(CAMERA_BASIN_WORLD, 'camera_basin.ashfox'));
   const archProd = compileTestWorld(parseWorldSource(ARCHIPELAGO_WORLD, 'archipelago.ashfox'));
   const defaultFogWorld = quickWorld(
     'default_fog',
@@ -413,7 +413,7 @@ const runCaveAndMistChecks = (): void => {
 
 const runCameraSpawnAndPlayableBoundsChecks = (): void => {
   const fixtures: readonly [string, WorldProduct][] = [
-    ['basin', compileTestWorld(parseWorldSource(FROSTSPIRE_WORLD, 'frostspire.ashfox'))],
+    ['basin', compileTestWorld(parseWorldSource(CAMERA_BASIN_WORLD, 'camera_basin.ashfox'))],
     [
       'ocean',
       quickWorld(

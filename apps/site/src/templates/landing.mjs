@@ -52,7 +52,11 @@ const renderHero = (t, locale, assets, world) => `
   </section>`;
 
 const renderSpriteGallery = (t, item, byId) => {
-  const sprites = item.gallery.map((id) => byId.get(id)).filter((entry) => entry?.outputHref);
+  const sprites = [
+    byId.get(item.id),
+    ...[...byId.values()].filter((entry) => entry.domain === 'sprite' && entry.id !== item.id),
+    [...byId.values()].find((entry) => entry.domain === 'tile'),
+  ].filter((entry) => entry?.outputHref);
   return `<ul class="stage-sprites">
         ${sprites
           .map(

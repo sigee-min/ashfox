@@ -1,6 +1,6 @@
 import { horizonDrawBudget } from '../../src/audit/world/drawBudget';
 import assert from 'node:assert/strict';
-import { createAshfoxWaterMaterial } from '../../../../library/sdk/three/adapters/v185';
+import { createAshfoxWaterMaterial } from '../../../../packages/library/sdk/three/adapters/v185';
 import {
   DEFAULT_ASHFOX_SETTINGS,
   buildTerrainPbrAtlas,

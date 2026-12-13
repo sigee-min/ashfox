@@ -42,7 +42,7 @@ export const compileWorldLivingState = (
   { settlements, boulevards, feat, civil, scatters, hydro }: WorldLivingLayout,
   { heightfield }: WorldLivingPlayLayer,
   structures: Readonly<Record<string, WorldStructureRef>> | undefined,
-) =>
+): ReturnType<typeof compileLivingWorldState> =>
   compileLivingWorldState(
     look,
     ambient,

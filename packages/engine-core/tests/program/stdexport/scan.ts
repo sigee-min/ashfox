@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { virtualLibrarySpecifierFromPath } from '../../../src';
 
-/** Lightweight token scan of `library/std` used by the std export gates (tests only). */
+/** Lightweight token scan of `packages/library/std` used by the std export gates (tests only). */
 export interface StdToken {
   readonly value: string;
   readonly kind: 'id' | 'str' | 'sym' | 'num';
@@ -23,6 +23,7 @@ export interface StdExport {
   readonly spec: string;
   readonly kind: string;
   readonly name: string;
+  readonly requiredUnits?: readonly string[];
   readonly forRef?: StdRef;
   readonly implementsRef?: StdRef;
   readonly body: readonly StdToken[];
@@ -37,7 +38,7 @@ export interface StdModule {
 }
 
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
-const STD_DIR = path.join(REPO_ROOT, 'library', 'std');
+const STD_DIR = path.join(REPO_ROOT, 'packages/library/std');
 const TOKEN_RE =
   /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:[^"\\]|\\.)*"|[A-Za-z_][A-Za-z0-9_]*|[0-9][0-9.]*[A-Za-z%]*|\S/gu;
 
@@ -88,12 +89,23 @@ const parseExport = (
   let kind = tokens[i++]!.value;
   if (tokens[i]?.value === 'contract') kind = `${kind} ${tokens[i++]!.value}`;
   const name = tokens[i++]!.value;
+  const requiredUnits: string[] = [];
   let forRef: StdRef | undefined;
   let implementsRef: StdRef | undefined;
   while (tokens[i]!.value !== '{') {
     const word = tokens[i]!.value;
-    if (word === '(') i = matchClose(tokens, i) + 1;
-    else if (word === 'for' || word === 'implements') {
+    if (word === '(') {
+      const close = matchClose(tokens, i);
+      for (let j = i + 1; j < close; j++) {
+        if (
+          tokens[j]!.value === 'param' &&
+          tokens[j + 3]?.value === 'unit' &&
+          tokens[j + 4]?.value !== '='
+        )
+          requiredUnits.push(tokens[j + 1]!.value);
+      }
+      i = close + 1;
+    } else if (word === 'for' || word === 'implements') {
       const [ref, next] = readRef(tokens, i + 1);
       if (word === 'for') forRef = resolveRef(spec, imports, ref);
       else implementsRef = resolveRef(spec, imports, ref);
@@ -105,6 +117,7 @@ const parseExport = (
     spec,
     kind,
     name,
+    requiredUnits,
     ...(forRef ? { forRef } : {}),
     ...(implementsRef ? { implementsRef } : {}),
     body: tokens.slice(i + 1, close),
@@ -145,7 +158,7 @@ const walk = (dir: string, rel = '', out: string[] = []): string[] => {
   return out;
 };
 
-/** Scans every `library/std/**` module into token-level export records. */
+/** Scans every `packages/library/std/**` module into token-level export records. */
 export const scanStdLibrary = (): ReadonlyMap<string, StdModule> => {
   const modules = new Map<string, StdModule>();
   for (const rel of walk(STD_DIR)) {
@@ -240,32 +253,4 @@ export const findExport = (modules: ReadonlyMap<string, StdModule>, ref: StdRef)
   const hit = modules.get(ref.spec)?.exports.find((e) => e.name === ref.name);
   if (!hit) throw new Error(`Unresolved std export ${ref.spec}#${ref.name}`);
   return hit;
-};
-
-const SHOWCASE_DIR = path.join(REPO_ROOT, 'showcase');
-
-/** `spec#Name` for every std export a showcase source references as `alias.Name`. */
-export const showcaseStdRefs = (): ReadonlySet<string> => {
-  const refs = new Set<string>();
-  for (const rel of walk(SHOWCASE_DIR)) {
-    const tokens = tokenize(fs.readFileSync(path.join(SHOWCASE_DIR, rel), 'utf8'));
-    const aliases = new Map<string, string>();
-    for (let i = 0; i + 3 < tokens.length; i += 1) {
-      const spec = tokens[i + 1]!.value;
-      if (
-        tokens[i]!.value === 'import' &&
-        spec.startsWith('std/') &&
-        tokens[i + 2]!.value === 'as'
-      ) {
-        aliases.set(tokens[i + 3]!.value, spec);
-      }
-    }
-    for (let i = 0; i + 2 < tokens.length; i += 1) {
-      const spec = aliases.get(tokens[i]!.value);
-      if (spec && tokens[i + 1]!.value === '.' && tokens[i + 2]!.kind === 'id') {
-        refs.add(`${spec}#${tokens[i + 2]!.value}`);
-      }
-    }
-  }
-  return refs;
 };

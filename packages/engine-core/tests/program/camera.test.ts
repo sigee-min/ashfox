@@ -14,9 +14,12 @@ import {
 } from '../support/showcasecache';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { CAMERA_PRESET_IDS, readResolvedCamera } from '../../../../library/sdk/spec/camera';
-import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
-import { readWorldManifest } from '../../../../library/sdk/spec/worldManifest';
+import {
+  CAMERA_PRESET_IDS,
+  readResolvedCamera,
+} from '../../../../packages/library/sdk/spec/camera';
+import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
+import { readWorldManifest } from '../../../../packages/library/sdk/spec/worldManifest';
 import { createCameraLookup } from '../../src/compiler/directory/resources';
 import { compileDirectoryWorkspace as compileRaw } from '../../src/exports/workspace';
 import { ASHFOX_WORKSPACE_FORMAT, ASHFOX_WORKSPACE_VERSION } from '../../src/project/workspace';
@@ -351,13 +354,13 @@ countResolvers(() => {
 
 const testAssetGlbs = async (): Promise<void> => {
   const { cfg, files } = loadSlicedShowcaseWorkspace({
-    models: ['treasure_chest'],
-    structures: ['dungeon_gate'],
+    models: ['tideline_heron'],
+    structures: ['tidal_observatory'],
   });
   const libraries = loadStdLibsCached();
   const withPreview = files.map((file) => ({
     ...file,
-    source: /(?:model treasure_chest|structure dungeon_gate)\s*\{/.test(file.source)
+    source: /(?:model tideline_heron|structure tidal_observatory)\s*\{/.test(file.source)
       ? file.source.replace(
           /\}\s*$/,
           'preview camera_probe { camera = perspective; camera { fov = 60; } }\n}',

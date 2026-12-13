@@ -3,7 +3,7 @@ import {
   LOOK_ANCHOR_STAGES,
   type LookAnchorStage,
   type LookRgb8,
-} from '../../../../../library/sdk/spec/look';
+} from '../../../../../packages/library/sdk/spec/look';
 import type {
   AshfoxExpr,
   AshfoxNumberExpr,

@@ -11,9 +11,9 @@ import {
   type StudioOptions,
 } from '../../../../packages/render-core/src/viewportEnvironment';
 import { mockRenderer } from '../../../../packages/engine-core/tests/support/csmrenderer';
-import { atmosphereFromLook } from '../../../../library/sdk/spec/lookAtmosphere';
-import { getActiveWorldPostLook } from '../../../../library/sdk/three/core/worldAtmo';
-import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
+import { atmosphereFromLook } from '../../../../packages/library/sdk/spec/lookAtmosphere';
+import { getActiveWorldPostLook } from '../../../../packages/library/sdk/three/core/worldAtmo';
+import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
 import { captureStudio, presetLook } from '../../src/observe/studioLook';
 

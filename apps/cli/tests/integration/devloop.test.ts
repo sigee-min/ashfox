@@ -1,3 +1,4 @@
+import { writeDevImports } from './support/devimports';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -24,12 +25,11 @@ interface State {
 }
 
 const writeWorkspace = (dir: string): { config: string; sprite: string; vfx: string } => {
-  const sprite = path.join(dir, 'assets/sprites/arcane_ingot.ashfox');
-  const vfx = path.join(dir, 'assets/vfx/arcane_shockwave.ashfox');
+  const sprite = path.join(dir, 'assets/sprites/seed_pouch.ashfox');
+  const vfx = path.join(dir, 'assets/vfx/prismatic_ripple.ashfox');
   fs.mkdirSync(path.dirname(sprite), { recursive: true });
   fs.mkdirSync(path.dirname(vfx), { recursive: true });
-  fs.copyFileSync(path.join(root, 'showcase/assets/sprites/arcane_ingot.ashfox'), sprite);
-  fs.copyFileSync(path.join(root, 'showcase/assets/vfx/arcane_shockwave.ashfox'), vfx);
+  writeDevImports(root, sprite, vfx);
   const pkg = (name: string, file: string, entry: string) => ({
     name,
     root: `assets/${name}`,
@@ -49,18 +49,18 @@ const writeWorkspace = (dir: string): { config: string; sprite: string; vfx: str
       version: 2,
       name: 'devloop',
       packages: [
-        pkg('sprites', 'arcane_ingot.ashfox', 'arcane_ingot'),
-        pkg('vfx', 'arcane_shockwave.ashfox', 'arcane_shockwave'),
+        pkg('sprites', 'seed_pouch.ashfox', 'seed_pouch'),
+        pkg('vfx', 'prismatic_ripple.ashfox', 'prismatic_ripple'),
       ],
       include: ['assets/**/*.ashfox'],
       ignore: [],
       build: { directory: 'dist/build' },
       exports: [
         {
-          name: 'arcane_ingot',
-          entry: { packageName: 'sprites', entryName: 'arcane_ingot' },
+          name: 'seed_pouch',
+          entry: { packageName: 'sprites', entryName: 'seed_pouch' },
           format: 'png',
-          directory: 'dist/sprites/arcane_ingot',
+          directory: 'dist/sprites/seed_pouch',
         },
       ],
     }),
@@ -136,7 +136,7 @@ const verifyDirectoryRemoval = async (
     read.mock.restore();
   }
   const bundleCompiles = stats().bundleCompiles;
-  edit(sprite, 'seed = 32;', 'seed = 33;');
+  edit(sprite, '#964934', '#964935');
   const rebuilt = await waitForRevision(
     url,
     revision.revision,
@@ -176,18 +176,18 @@ const verifyDirectoryReplacedWithFile = async (
   );
   try {
     fs.mkdirSync(replaced);
-    const first = await waitForRevision(url, state.revision);
+    const first = await waitForRevision(url, state.revision, () => swappedOnRead);
     assert.ok(swappedOnRead, 'the scan must enumerate the directory before it becomes a file');
     assert.equal(first.ok, true);
 
     fs.rmSync(replaced, { force: true });
     fs.mkdirSync(child, { recursive: true });
-    const second = await waitForRevision(url, first.revision);
+    const second = await waitForRevision(url, first.revision, () => swappedOnAttach);
     assert.ok(swappedOnAttach, 'the scan must read the child before its ancestor becomes a file');
     assert.equal(second.ok, true);
 
     const bundleCompiles = stats().bundleCompiles;
-    edit(sprite, 'seed = 33;', 'seed = 34;');
+    edit(sprite, '#964935', '#964936');
     const rebuilt = await waitForRevision(
       url,
       second.revision,
@@ -225,7 +225,7 @@ const verifyTransientWatchLimit = async (
     assert.equal(afterLimit.ok, true);
 
     const bundleCompiles = stats().bundleCompiles;
-    edit(sprite, 'seed = 34;', 'seed = 35;');
+    edit(sprite, '#964936', '#964937');
     const rebuilt = await waitForRevision(
       url,
       afterLimit.revision,
@@ -288,7 +288,7 @@ const verifyUnknownEntry = (config: string): void => {
       error.code === 'dev.entry' &&
       error.exitCode === 2 &&
       error.message === `Unknown dev entry "vfx/missing"` &&
-      error.hint === 'Declared entries: sprites/arcane_ingot, vfx/arcane_shockwave',
+      error.hint === 'Declared entries: sprites/seed_pouch, vfx/prismatic_ripple',
   );
 };
 
@@ -300,15 +300,15 @@ const verifyDeclaredImportFailures = async (): Promise<void> => {
     const resourcePath = 'library/std/sprite/item/resource.ashfox';
     const moduleFile = path.join(temp, resourcePath);
     fs.mkdirSync(path.dirname(moduleFile), { recursive: true });
-    fs.copyFileSync(path.join(root, resourcePath), moduleFile);
+    fs.copyFileSync(path.join(root, 'packages', resourcePath), moduleFile);
     const evaluator = createDevEvaluator(files.config, cli, controller.signal);
     let good = await evaluator.evaluate();
     assert.equal(good.state.ok, true);
     assert.ok(good.assetUpdate);
     assert.ok([...good.distFiles.keys()].some((file) => file.endsWith('.png')));
     verifyUnknownEntry(files.config);
-    const spriteId = 'sprites/arcane_ingot';
-    const vfxId = 'vfx/arcane_shockwave';
+    const spriteId = 'sprites/seed_pouch';
+    const vfxId = 'vfx/prismatic_ripple';
     const cases = [
       [vfxId, files.vfx, 'std/vfx/element/arcane', './missing.ashfox'],
       [spriteId, files.sprite, 'std/sprite/item/resource', 'std/sprite/item/missing_import'],
@@ -398,9 +398,9 @@ const main = async (): Promise<void> => {
     let state = await readState(session.url);
     assert.deepEqual(
       state.products.map((p) => p.id),
-      ['sprites/arcane_ingot', 'vfx/arcane_shockwave'],
+      ['sprites/seed_pouch', 'vfx/prismatic_ripple'],
     );
-    assert.equal(state.selected, 'sprites/arcane_ingot');
+    assert.equal(state.selected, 'sprites/seed_pouch');
     assert.equal(state.kind, 'sprite');
     assert.ok(state.png);
     assert.deepEqual(session.stats(), { viewCompiles: 1, bundleCompiles: 1 });
@@ -408,9 +408,9 @@ const main = async (): Promise<void> => {
     // Selecting another entry previews it; the unchanged workspace bundle is not rebuilt.
     const select = (id: string) =>
       fetch(`${session.url}/api/select?entry=${encodeURIComponent(id)}`, { method: 'POST' });
-    assert.equal((await select('vfx/arcane_shockwave')).status, 202);
+    assert.equal((await select('vfx/prismatic_ripple')).status, 202);
     state = await waitForRevision(session.url, state.revision);
-    assert.equal(state.selected, 'vfx/arcane_shockwave');
+    assert.equal(state.selected, 'vfx/prismatic_ripple');
     assert.equal(state.kind, 'vfx');
     assert.ok(state.vfx);
     assert.deepEqual(session.stats(), { viewCompiles: 2, bundleCompiles: 1 });
@@ -421,11 +421,11 @@ const main = async (): Promise<void> => {
     const unknown = await select('vfx/missing');
     assert.equal(unknown.status, 404);
     assert.deepEqual(await unknown.json(), { ok: false, message: 'Unknown entry: vfx/missing' });
-    assert.equal((await select('sprites/arcane_ingot')).status, 202);
+    assert.equal((await select('sprites/seed_pouch')).status, 202);
     state = await waitForRevision(session.url, state.revision);
     assert.equal(state.kind, 'sprite');
     assert.deepEqual(session.stats(), { viewCompiles: 2, bundleCompiles: 1 });
-    assert.match(await latestUrl(session.url), /^\/dist\/sprites\/arcane_ingot\/.+\.png$/);
+    assert.match(await latestUrl(session.url), /^\/dist\/sprites\/seed_pouch\/.+\.png$/);
 
     // Saving an entry outside the selected closure recompiles only the bundle, and inside that
     // bundle job the unchanged sprite entry is a disk-cache hit (its record is not rewritten).
@@ -433,7 +433,7 @@ const main = async (): Promise<void> => {
     const recordsBefore = entryRecords(cacheDir);
     assert.ok(recordsBefore.size > 0, 'cold bundle wrote no per-entry cache records');
     let before = stats();
-    edit(files.vfx, 'duration = 0.80s;', 'duration = 0.82s;');
+    edit(files.vfx, 'duration = 1.2s;', 'duration = 1.22s;');
     let waited = await waitResponsive(state.revision, before);
     state = waited.state;
     assert.equal(state.ok, true);
@@ -448,11 +448,11 @@ const main = async (): Promise<void> => {
 
     // Saving the selected entry compiles its closure once for the view and once for the bundle.
     before = stats();
-    edit(files.sprite, 'seed = 31;', 'seed = 32;');
+    edit(files.sprite, '#964933', '#964934');
     waited = await waitResponsive(state.revision, before);
     state = waited.state;
     assert.equal(state.ok, true);
-    assert.equal(state.selected, 'sprites/arcane_ingot');
+    assert.equal(state.selected, 'sprites/seed_pouch');
     assert.deepEqual(session.stats(), { viewCompiles: 3, bundleCompiles: 3 });
     const recordsEdited = entryRecords(cacheDir);
     assert.ok(recordsEdited.size > recordsAfter.size, 'edited sprite wrote no new cache record');
@@ -462,8 +462,8 @@ const main = async (): Promise<void> => {
     // Two viewers opened on different `?entry=` values: each asserts its request once, then
     // adopts the session's selection, so refreshes settle instead of re-selecting forever.
     const tabs = [
-      createEntryIntent('sprites/arcane_ingot'),
-      createEntryIntent('vfx/arcane_shockwave'),
+      createEntryIntent('sprites/seed_pouch'),
+      createEntryIntent('vfx/prismatic_ripple'),
     ];
     let selects = 0;
     for (let round = 0; round < 3; round += 1) {
@@ -477,7 +477,7 @@ const main = async (): Promise<void> => {
       }
     }
     assert.equal(selects, 1);
-    assert.equal(state.selected, 'vfx/arcane_shockwave');
+    assert.equal(state.selected, 'vfx/prismatic_ripple');
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal((await readState(session.url)).revision, state.revision);
 

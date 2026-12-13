@@ -8,23 +8,21 @@ import { spawnSync } from 'node:child_process';
 const root = path.resolve(__dirname, '../../../..');
 const cli = path.join(__dirname, '../../dist/ashfox.cjs');
 const stageTmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-audit-')));
-const foxEntry = path.join(stageTmp, 'red_fox.ashfox');
-fs.writeFileSync(
-  foxEntry,
-  fs
-    .readFileSync(path.join(root, 'showcase/assets/models/red_fox.ashfox'), 'utf8')
-    .replace('"fox_fur/fur"', '"./fox_fur.ashfox"'),
+const heronEntry = path.join(stageTmp, 'tideline_heron.ashfox');
+fs.copyFileSync(path.join(root, 'docs/showcase/assets/models/tideline_heron.ashfox'), heronEntry);
+const tramEntry = path.join(stageTmp, 'clockwork_tram.ashfox');
+fs.copyFileSync(path.join(root, 'docs/showcase/assets/models/clockwork_tram.ashfox'), tramEntry);
+fs.cpSync(
+  path.join(root, 'docs/showcase/assets/models/finishes'),
+  path.join(stageTmp, 'finishes'),
+  {
+    recursive: true,
+  },
 );
-fs.copyFileSync(
-  path.join(root, 'showcase/assets/module/fox/fox_fur.ashfox'),
-  path.join(stageTmp, 'fox_fur.ashfox'),
-);
-const lanternEntry = path.join(stageTmp, 'wall_lantern.ashfox');
-fs.copyFileSync(path.join(root, 'showcase/assets/models/wall_lantern.ashfox'), lanternEntry);
-const spriteEntry = path.join(stageTmp, 'iron_sword.ashfox');
-fs.copyFileSync(path.join(root, 'showcase/assets/sprites/iron_sword.ashfox'), spriteEntry);
-const soundEntry = path.join(stageTmp, 'claw_hit.ashfox');
-fs.copyFileSync(path.join(root, 'showcase/assets/sounds/claw_hit.ashfox'), soundEntry);
+const spriteEntry = path.join(stageTmp, 'seed_pouch.ashfox');
+fs.copyFileSync(path.join(root, 'docs/showcase/assets/sprites/seed_pouch.ashfox'), spriteEntry);
+const soundEntry = path.join(stageTmp, 'leaf_steps.ashfox');
+fs.copyFileSync(path.join(root, 'docs/showcase/assets/sounds/leaf_steps.ashfox'), soundEntry);
 
 const run = (args: string[], opts?: string | { cwd?: string; input?: string }) =>
   spawnSync(process.execPath, [cli, ...args], {
@@ -51,7 +49,7 @@ async function main() {
   ]);
   assert.ok(doctorJson.outputs.includes('glb'));
 
-  const checked = run(['check', foxEntry]);
+  const checked = run(['check', heronEntry]);
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
   const checkEnvelope = JSON.parse(checked.stdout);
   assert.equal(checkEnvelope.format, 'ashfox-cli-result');
@@ -65,9 +63,9 @@ async function main() {
   assert.equal(report.pillars.length, 3);
   assert.equal(report.hardGates.length, 17);
 
-  const retiredCheckProfile = run(['check', foxEntry, '--profile', 'prop']);
+  const retiredCheckProfile = run(['check', heronEntry, '--profile', 'prop']);
   assert.equal(retiredCheckProfile.status, 2);
-  const retiredCheckThreshold = run(['check', foxEntry, '--threshold', '10']);
+  const retiredCheckThreshold = run(['check', heronEntry, '--threshold', '10']);
   assert.equal(retiredCheckThreshold.status, 2);
   const retiredSpriteNode = run(['check', spriteEntry, '--node', 'body']);
   assert.equal(retiredSpriteNode.status, 2);
@@ -109,10 +107,11 @@ module shared {
   assert.equal(spritePass.status, 0, spritePass.stdout + spritePass.stderr);
   assert.equal(JSON.parse(spritePass.stdout).result.audit.passed, true);
 
-  const soundWithPreview = fs
-    .readFileSync(path.join(root, 'showcase/assets/sounds/griffin_call.ashfox'), 'utf8')
-    .replace('profile = creature;', 'preview inspect { sheet = inspect; }\n  profile = creature;');
-  const soundPass = run(['check', '--stdin', '--name', 'griffin_call.ashfox'], {
+  const soundWithPreview = fs.readFileSync(
+    path.join(root, 'docs/showcase/assets/sounds/glass_chime.ashfox'),
+    'utf8',
+  );
+  const soundPass = run(['check', '--stdin', '--name', 'glass_chime.ashfox'], {
     input: soundWithPreview,
   });
   assert.equal(soundPass.status, 0, soundPass.stdout + soundPass.stderr);
@@ -134,7 +133,7 @@ module shared {
           'render',
           '--stdin',
           '--name',
-          'griffin_call.ashfox',
+          'glass_chime.ashfox',
           '--view',
           'inspect',
           '--output',
@@ -150,13 +149,13 @@ module shared {
     fs.rmSync(dirTmp, { recursive: true, force: true });
   }
 
-  const lanternCheck = run(['check', lanternEntry]);
-  assert.equal(lanternCheck.status, 0, lanternCheck.stdout + lanternCheck.stderr);
-  const lanternReport = JSON.parse(lanternCheck.stdout).result.audit;
-  assert.equal(lanternReport.profile, 'prop');
-  assert.equal(lanternReport.passed, true);
+  const tramCheck = run(['check', tramEntry]);
+  assert.equal(tramCheck.status, 0, tramCheck.stdout + tramCheck.stderr);
+  const tramReport = JSON.parse(tramCheck.stdout).result.audit;
+  assert.equal(tramReport.profile, 'prop');
+  assert.equal(tramReport.passed, true);
 
-  const retiredRenderSheet = run(['render', foxEntry, '--sheet', 'bogus']);
+  const retiredRenderSheet = run(['render', heronEntry, '--sheet', 'bogus']);
   assert.equal(retiredRenderSheet.status, 2);
 
   for (const retired of [

@@ -2,8 +2,7 @@ import { compileDirectoryWorkspace } from '../../../../packages/engine-core/test
 ('use strict');
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
+import { BEDROCK_ACTOR_SOURCE } from './support/actor';
 import { mock } from 'node:test';
 import { openModelProject } from '../../../../packages/asset-build/src/bundle/delivery/model';
 import { deliverProductTarget } from '../../../../packages/asset-build/src/bundle/delivery/registry';
@@ -14,19 +13,38 @@ const engine: typeof import('@ashfox/engine-core/exports/nonWorld') = require('@
 const hashing: typeof import('../../../../packages/engine-core/src/provenance/digest') = require('../../../../packages/engine-core/src/provenance/digest');
 const composition: typeof import('../../../../packages/engine-core/src/textures/textureRecipe/composition') = require('../../../../packages/engine-core/src/textures/textureRecipe/composition');
 const pngDeflate: typeof import('../../../../packages/engine-core/src/textures/textureRecipe/pngDeflate') = require('../../../../packages/engine-core/src/textures/textureRecipe/pngDeflate');
-const fixturePath = 'assets/models/wall_lantern.ashfox';
-const source = fs.readFileSync(path.join(__dirname, '../../../../showcase', fixturePath), 'utf8');
+const fixturePath = 'assets/models/bedrock_actor.ashfox';
+const source = BEDROCK_ACTOR_SOURCE.replace(
+  'component Actor {',
+  `
+  surface contract Cap { chart top box { coverage = opaque; } material = opaque; }
+  surface brass: Cap {
+    material = opaque;
+    texture atlas {
+      background = bg; background_alpha = 255;
+      palette { bg = #141820; trim = (#742c17, #bd7432, #efa858); }
+      chart top box { fill = trim; grain = soft; roughness = 0.5; }
+    }
+  }
+  component Actor {
+    requires surface accent: Cap;`,
+)
+  .replace(
+    'cube skull {',
+    'cube cap { origin = (-3u, 24u, -3u); size = (6u, 1u, 6u); surface = accent.top; } cube skull {',
+  )
+  .replace('coat = skin;', 'coat = skin; accent = brass;');
 const files = resolveStdLibraryFiles([{ path: fixturePath, source }]);
 const { configJson: configuration } = engine.buildStandaloneWorkspace({
-  entries: [{ name: 'wall_lantern', path: fixturePath }],
+  entries: [{ name: 'bedrock_actor', path: fixturePath }],
   filePaths: files.map((file) => file.path),
 });
 const first = {
-  name: 'lantern',
+  name: 'statue',
   format: 'glb',
-  directory: 'dist/lantern',
+  directory: 'dist/statue',
 } as const;
-const second = { ...first, name: 'lantern_alias', directory: 'dist/alias' };
+const second = { ...first, name: 'statue_alias', directory: 'dist/alias' };
 const task = { kind: 'build-model' as const, configuration, files };
 
 const raster = mock.fn(engine.rasterizeTexture);
@@ -186,7 +204,7 @@ const assertFailureIsolation = async () => {
   });
   await assert.rejects(
     deliverProductTarget(second, product, context),
-    /lantern_alias.*injected budget/,
+    /statue_alias.*injected budget/,
   );
   assert.equal(budget.mock.callCount(), 1);
   assertTextureCounts(0);
@@ -196,79 +214,6 @@ const assertFailureIsolation = async () => {
   assert.equal(budget.mock.callCount(), 2);
   assertTextureCounts(0);
 };
-
-const BEDROCK_ACTOR_SOURCE = `ashfox 1
-model bedrock_actor {
-  rig contract ActorRig {
-    joint root { parent = none; role = root; channels = rotation; }
-    joint body { parent = root; role = torso; channels = rotation; }
-    joint head { parent = body; role = head; channels = rotation; }
-    joint arm_l { parent = body; role = arm; channels = rotation; }
-    joint arm_r { parent = body; role = arm; channels = rotation; }
-  }
-  skeleton ActorSkel implements ActorRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-    bind body { parent_origin = (0u, 8u, 0u); }
-    bind head { parent_origin = (0u, 18u, 0u); }
-    bind arm_l { parent_origin = (-5u, 16u, 0u); }
-    bind arm_r { parent_origin = (5u, 16u, 0u); }
-  }
-  surface contract ActorSkin {
-    chart base box { coverage = opaque; }
-    chart torso box { coverage = opaque; }
-    chart head box { coverage = opaque; }
-    chart arm box { coverage = opaque; }
-    material = opaque;
-  }
-  surface skin: ActorSkin {
-    material = opaque;
-    texture atlas {
-      density = 2;
-      background = bg; background_alpha = 255;
-      palette {
-        bg = #141820;
-        stone = (#48515e, #667282, #8996a8);
-        body = (#3d526b, #5a7799, #7ea1c9);
-        gold = (#8c621c, #c9922c, #f0c254);
-      }
-      chart base box { fill = stone; roughness = 0.80; grain = soft; pattern border { paint = gold; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } }
-      chart torso box { fill = body; roughness = 0.72; grain = soft; pattern gradient { to = stone; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.35; radius = 0.6u; } }
-      chart head box { fill = gold; roughness = 0.32; metallic = 0.85; grain = none; pattern border { paint = stone; width = 1px; edges = all; } }
-      chart arm box { fill = body; roughness = 0.72; grain = soft; pattern gradient { to = gold; axis = y; space = local; soft = 0.25; } }
-      grain soft { seed = 91; }
-      tone painterly;
-    }
-  }
-  component Actor {
-    requires rig skeleton: ActorRig;
-    requires surface coat: ActorSkin;
-    bind bone root to skeleton.root;
-    bind bone body to skeleton.body;
-    bind bone head to skeleton.head;
-    bind bone arm_l to skeleton.arm_l;
-    bind bone arm_r to skeleton.arm_r;
-    geometry {
-      bone root {
-        cube plinth { origin = (-5u, 0u, -5u); size = (10u, 8u, 10u); surface = coat.base; }
-        bone body {
-          cube chest { origin = (-4u, 8u, -3u); size = (8u, 10u, 6u); surface = coat.torso; }
-          bone head { cube skull { origin = (-3u, 18u, -3u); size = (6u, 6u, 6u); surface = coat.head; } }
-          bone arm_l { cube limb_l { origin = (-7u, 10u, -1.5u); size = (3u, 8u, 3u); surface = coat.arm; } }
-          bone arm_r { cube limb_r { origin = (4u, 10u, -1.5u); size = (3u, 8u, 3u); surface = coat.arm; } }
-        }
-      }
-    }
-  }
-  motion idle for ActorRig {
-    duration = 2s; fps = 24; loop = loop; rest_relative = true;
-    track head.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 1s = (0deg, 8deg, 0deg) linear; key 2s = (0deg, 0deg, 0deg) linear; }
-  }
-  settings { density = 16; forward = north; profile = prop; }
-  skeleton = ActorSkel;
-  motions = [idle];
-  use Actor as actor { skeleton = ActorRig; coat = skin; }
-}
-`;
 
 const assertMinecraftMultiTargetCache = async () => {
   const actorPath = 'assets/models/bedrock_actor.ashfox';

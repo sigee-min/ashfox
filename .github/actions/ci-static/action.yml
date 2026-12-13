@@ -1,0 +1,32 @@
+name: CI static
+description: Validate the prepared checkout and publish static task timings
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/type-cache
+      with:
+        operation: restore
+    - name: Run static gates
+      env:
+        ASHFOX_CLI_PREBUILT: '1'
+        ASHFOX_COMMIT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        # The outer static pool already occupies the available CPUs.
+        ASHFOX_JOBS: '1'
+        ASHFOX_STATIC_TIMINGS_OUT: ${{ runner.temp }}/ashfox-static-timings/static-tasks.json
+      shell: bash
+      run: node scripts/quality/runParallelChecks.js static
+    - name: Upload static task timings
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v7.0.1
+      with:
+        name: timings-static-a${{ github.run_attempt }}
+        path: ${{ runner.temp }}/ashfox-static-timings/static-tasks.json
+        if-no-files-found: ${{ job.status == 'success' && 'error' || 'warn' }}
+        retention-days: 14
+    - uses: ./.github/actions/live-main
+      if: env.CI_ON_MAIN_PUSH == 'true'
+      id: live
+    - uses: ./.github/actions/type-cache
+      if: env.CI_ON_MAIN_PUSH == 'true' && steps.live.outputs.current == 'true'
+      with:
+        operation: save

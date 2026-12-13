@@ -16,7 +16,7 @@ network lookup, automatic version selection, or authoring of generated files.
 ## Configuration
 
 Download and extract [the showcase project](/downloads/showcase.zip), or inspect
-`showcase/.ashfoxworkspace` for the repository's configured pack build.
+`docs/showcase/.ashfoxworkspace` for source exports. Add your own `marker` block export before using this pack.
 It declares the sources and exports, then uses this pack declaration:
 
 ```json
@@ -33,15 +33,15 @@ It declares the sources and exports, then uses this pack declaration:
   },
   "itemDefinitions": "modern",
   "archive": true,
-  "icon": "iron_sword",
+  "icon": "wayfinder_dial",
   "models": ["marker"],
   "items": [
-    { "source": "iron_sword", "id": "minecraft:iron_sword", "parent": "handheld" }
+    { "source": "wayfinder_dial", "id": "minecraft:compass", "parent": "handheld" }
   ],
   "sounds": [
     {
-      "source": "claw_hit",
-      "id": "demo:combat.claw_hit",
+      "source": "glass_chime",
+      "id": "demo:harbor.glass_chime",
       "replace": true,
       "subtitle": null,
       "volume": 1,
@@ -121,15 +121,15 @@ directory are:
 resource-pack/
   pack.mcmeta
   pack.png
-  assets/minecraft/items/iron_sword.json
-  assets/minecraft/models/item/iron_sword.json
-  assets/minecraft/textures/item/iron_sword.png
+  assets/minecraft/items/compass.json
+  assets/minecraft/models/item/compass.json
+  assets/minecraft/textures/item/compass.png
   assets/minecraft/models/block/stone.json
   assets/minecraft/blockstates/stone.json
   assets/minecraft/items/stone.json
   assets/minecraft/textures/block/ashfox/stone.png
   assets/demo/sounds.json
-  assets/demo/sounds/combat.claw_hit/<variant>.ogg
+  assets/demo/sounds/harbor.glass_chime/<variant>.ogg
 game_pack.zip
 ```
 
@@ -167,18 +167,18 @@ Built-in WASM Vorbis encoding uses a fixed stream serial and is byte-determinist
 Copy the returned `game_pack.zip` into your client’s `resourcepacks` folder and
 enable it in Resource Packs. For a folder installation, copy `resource-pack`
 with `pack.mcmeta` directly inside it. Test using the exact version configured
-for your project. The example changes the iron sword appearance and stone model;
+for your project. The example changes the compass appearance and stone model;
 its custom sound event must be triggered by the game or a command.
 
 In a test world with commands enabled:
 
 1. Enable this pack above other packs that replace the same resources. Reload
    resources after replacing an installed pack.
-2. Run `/give @s minecraft:iron_sword` and inspect its inventory icon and held view.
+2. Run `/give @s minecraft:compass` and inspect its inventory icon and held view.
 3. Run `/give @s minecraft:stone`, place it, and inspect the replacement marker model.
-4. Run `/playsound demo:combat.claw_hit master @s ~ ~ ~ 1 1` near the player.
+4. Run `/playsound demo:harbor.glass_chime master @s ~ ~ ~ 1 1` near the player.
    Repeat to hear the selected variants. Ensure the master volume is audible.
-5. Disable the pack and compare the sword and stone with their original appearance.
+5. Disable the pack and compare the compass and stone with their original appearance.
 
 If the event is missing, check `assets/demo/sounds.json` and its referenced OGG
 paths inside the ZIP. If the pack is rejected, compare `pack.mcmeta` with the

@@ -9,7 +9,7 @@ import {
 } from '../../src/project/world/contract';
 
 import type { StructureRole } from '../../src/project/structure/contract';
-import { VILLAGE_TREE_SPECIES, loadTestShowcaseCatalog } from './trees';
+import { VILLAGE_TREE_SPECIES, loadTestStampCatalog } from './trees';
 import { compileWithStdLook } from './look';
 
 type Size3 = readonly [number, number, number];
@@ -32,12 +32,12 @@ export const NATURAL_PROP_IMPORTS = NATURAL_PROP_FAMILIES.map(
   (id) => `  import "../structures/nature/${id}.ashfox" as ${id};`,
 ).join('\n');
 
-/** The real showcase fort and bridge kits (with every `alias.design` slice), keyed by alias. */
-export const testWorldKits = (): WorldStructureCatalog => loadTestShowcaseCatalog().kits;
+/** The fixture fort and bridge kits (with every `alias.design` slice), keyed by alias. */
+export const testWorldKits = (): WorldStructureCatalog => loadTestStampCatalog().kits;
 
 /**
  * Resolves every non-stamping world import alias to a stub structure of that id, plus the real
- * showcase fort and bridge kits (every test world may grow forts or bridges).
+ * fixture fort and bridge kits (every test world may grow forts or bridges).
  */
 export const testWorldStructures = (
   unit: WorldSourceUnit,
@@ -55,9 +55,9 @@ export const testWorldStructures = (
       }),
   ]);
 
-/** The showcase tree catalog restricted to the species the test world imports by species id. */
+/** The fixture tree catalog restricted to the species the test world imports by species id. */
 export const testWorldTrees = (unit: WorldSourceUnit): WorldTreeCatalog => {
-  const catalog = loadTestShowcaseCatalog().trees;
+  const catalog = loadTestStampCatalog().trees;
   return Object.fromEntries(
     unit.entryImports.flatMap((i) => {
       const id = TREE_SPECIES_IDS.find((s) => s === i.alias);
@@ -66,9 +66,9 @@ export const testWorldTrees = (unit: WorldSourceUnit): WorldTreeCatalog => {
   );
 };
 
-/** The showcase natural prop catalog restricted to the families the test world imports. */
+/** The fixture natural prop catalog restricted to the families the test world imports. */
 export const testWorldNaturalProps = (unit: WorldSourceUnit): WorldNaturalCatalog => {
-  const catalog = loadTestShowcaseCatalog().naturalProps;
+  const catalog = loadTestStampCatalog().naturalProps;
   return Object.fromEntries(
     unit.entryImports.flatMap((i) => {
       const id = NATURAL_PROP_FAMILIES.find((f) => f === i.alias);

@@ -77,6 +77,22 @@ const placement: WorldCompiledPlacement = {
   ],
 };
 
+const kits = testWorldKits();
+const haloKits = [
+  { structure: 'fort_bastion_tower', x: -32, edgeX: -33, baseY: 250 },
+  { structure: 'fort_gatehouse', x: 0, edgeX: 32, baseY: 270 },
+].map(({ structure, x, edgeX, baseY }) => {
+  const [width, height, depth] = kits.get(structure)!.size;
+  const center = edgeX < x ? edgeX + 1 - width / 2 : edgeX + width / 2;
+  const kit = {
+    structure,
+    position: [center, baseY, -15.5] as const,
+    facingDeg: 0 as const,
+    footprint: [width, depth] as const,
+  };
+  return { x, edgeX, baseY, kitTopY: baseY + height, kit };
+});
+
 const settlement: WorldCompiledSettlement = {
   name: 'boundary',
   at: [0, -16],
@@ -119,21 +135,7 @@ const settlement: WorldCompiledSettlement = {
           topY: 280,
         },
       ],
-      // Real showcase fort kits whose footprints reach only the neighbouring chunk's halo cell.
-      kit: [
-        {
-          structure: 'fort_bastion_tower',
-          position: [-34.5, 250, -15.5],
-          facingDeg: 0,
-          footprint: [5, 5],
-        },
-        {
-          structure: 'fort_gatehouse',
-          position: [35.5, 270, -15.5],
-          facingDeg: 0,
-          footprint: [7, 7],
-        },
-      ],
+      kit: haloKits.map(({ kit }) => kit),
     },
   },
 };
@@ -141,7 +143,7 @@ const settlement: WorldCompiledSettlement = {
 const world: WorldProduct = {
   ...base,
   settlements: [settlement],
-  structures: { ...modules, ...Object.fromEntries(testWorldKits()) },
+  structures: { ...modules, ...Object.fromEntries(kits) },
 };
 
 const volumeAt = (product: WorldProduct, x: number, z: number, step = 1): ChunkVoxelVolume => {
@@ -189,10 +191,7 @@ for (const step of [1, 4]) {
 
 // A fort kit stamp whose footprint reaches the halo raises that chunk's top to the kit top, and
 // stamps its blocks into the halo column.
-for (const [x, edgeX, kitTopY] of [
-  [-32, -33, 250 + 13],
-  [0, 32, 270 + 12],
-] as const) {
+for (const { x, edgeX, baseY, kitTopY } of haloKits) {
   const volume = volumeAt(world, x, -32);
   assert.equal(
     volume.minY + volume.height,
@@ -201,7 +200,7 @@ for (const [x, edgeX, kitTopY] of [
   );
   stampWorldArchBlocks(volume, world);
   let haloBlocks = 0;
-  for (let y = kitTopY - 12; y < kitTopY; y += 1) {
+  for (let y = baseY; y < kitTopY; y += 1) {
     for (let z = -19; z <= -13; z += 1)
       if (getLayerWorld(volume, edgeX, y, z) !== 0) haloBlocks += 1;
   }

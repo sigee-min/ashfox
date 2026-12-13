@@ -5,7 +5,7 @@ import {
   createAshfoxWorldAtmosphere,
   type AshfoxManifest,
   type AshfoxWorldManifest,
-} from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import { gameWireFixture } from '../support/gamewire';
 
 const compileMat = (mat: THREE.MeshStandardMaterial) => {

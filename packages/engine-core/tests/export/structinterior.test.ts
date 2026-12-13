@@ -1,3 +1,4 @@
+import { compileTestModels } from '../support/propbundle';
 import assert from 'node:assert/strict';
 import {
   buildStructureGlbBytes,
@@ -16,53 +17,16 @@ import { getLayerLocal } from '../../src/export/targets/gltf/world/worldChunkVol
 import type { WorldStructureRef } from '../../src/compiler/world/contract';
 import { placementWorldPoint } from '../../src/compiler/world/footprint';
 import { makeTestChunkVolume } from '../support/chunkvolume';
-import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
+import { showcaseEntryNames } from '../support/showcasecache';
 import { VILLAGE_TREE_IMPORTS, testWorldTrees } from '../support/world';
 import { compileWithStdLook } from '../support/look';
 
-const validator = require('gltf-validator') as {
-  validateBytes: (data: Uint8Array) => Promise<{
-    issues: { numErrors: number; numWarnings: number; messages: unknown[] };
-  }>;
-};
-
-interface ParsedGlb {
-  readonly nodes: readonly {
-    readonly name?: string;
-    readonly mesh?: number;
-    readonly children?: readonly number[];
-    readonly extras?: {
-      readonly ashfoxRole?: string;
-      readonly cullDistanceM?: number;
-      readonly castShadowInWorld?: boolean;
-    };
-    readonly extensions?: { readonly EXT_mesh_gpu_instancing?: unknown };
-  }[];
-  readonly meshes: readonly {
-    readonly name?: string;
-    readonly primitives: readonly {
-      readonly attributes: Readonly<Record<string, number>>;
-      readonly indices?: number;
-    }[];
-  }[];
-  readonly accessors: readonly { readonly count: number }[];
-}
-
-const parseGlb = (glb: Uint8Array): ParsedGlb => {
-  const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
-  return JSON.parse(
-    new TextDecoder().decode(glb.subarray(20, 20 + dv.getUint32(12, true))),
-  ) as ParsedGlb;
-};
-
-const meshVertCount = (doc: ParsedGlb, meshIdx: number | undefined): number => {
-  if (meshIdx === undefined) return 0;
-  return (doc.meshes[meshIdx]?.primitives ?? []).reduce(
-    (sum, p) => sum + (doc.accessors[p.attributes.POSITION!]?.count ?? 0),
-    0,
-  );
-};
-
+import {
+  testShowcaseInteriorsInGlb,
+  validator,
+  parseGlb,
+  meshVertCount,
+} from '../support/interiorglb';
 const makeTestVolume = (
   originX: number,
   originZ: number,
@@ -72,13 +36,9 @@ const makeTestVolume = (
 ) => makeTestChunkVolume({ originX, originZ, n, minY, height });
 
 const testOrthogonalShellAndLosslessInteriorSplit = async (): Promise<void> => {
-  const compiled = sliceShowcaseWorkspaceCached({ models: ['palisade_wall', 'wall_lantern'] });
-  const uniqueModel = compiled.products.find(
-    (p) => p.kind === 'model' && p.entry.entryName === 'palisade_wall',
-  );
-  const repeatModel = compiled.products.find(
-    (p) => p.kind === 'model' && p.entry.entryName === 'wall_lantern',
-  );
+  const models = compileTestModels(['village_wall', 'wall_lantern']);
+  const uniqueModel = models.get('village_wall');
+  const repeatModel = models.get('wall_lantern');
   assert.ok(uniqueModel?.kind === 'model' && repeatModel?.kind === 'model');
 
   const src = `ashfox 1
@@ -243,46 +203,7 @@ ${VILLAGE_TREE_IMPORTS}
   );
 };
 
-const INTERIOR_STRUCTURES = [
-  'tavern',
-  'blacksmith',
-  'stone_chapel',
-  'watchtower',
-  'thatch_cottage',
-  'timber_house',
-  'hay_barn',
-  'dungeon_gate',
-  'mercenary_camp',
-];
-
-const testShowcaseInteriorsInGlb = async (): Promise<void> => {
-  const compiled = sliceShowcaseWorkspaceCached({ structures: INTERIOR_STRUCTURES });
-  for (const name of INTERIOR_STRUCTURES) {
-    const entry = compiled.products.find(
-      (p) => p.kind === 'structure' && p.entry.entryName === name,
-    );
-    assert.ok(entry?.kind === 'structure', `missing showcase structure ${name}`);
-    const glb = buildStructureGlbBytes(entry.structure);
-    const doc = parseGlb(glb);
-    const intGroup = doc.nodes.find((n) => n.name === `${name}_interior_props`);
-    assert.ok(intGroup, `${name} exports ${name}_interior_props`);
-    assert.equal(intGroup.extras?.cullDistanceM, 64);
-    const intMesh = (intGroup.children ?? [])
-      .map((i) => doc.nodes[i])
-      .find((n) => n?.name === `${name}_interior_mesh`);
-    assert.ok(
-      intMesh && meshVertCount(doc, intMesh.mesh) > 1000,
-      `${name} interior mesh preserves rich 1/16 sub-voxel + furniture geometry`,
-    );
-    const rep = await validator.validateBytes(glb);
-    assert.equal(rep.issues.numErrors, 0, `${name} errors: ${JSON.stringify(rep.issues.messages)}`);
-    assert.equal(
-      rep.issues.numWarnings,
-      0,
-      `${name} warnings: ${JSON.stringify(rep.issues.messages)}`,
-    );
-  }
-};
+const INTERIOR_STRUCTURES = showcaseEntryNames('structures');
 
 const testInfillCatalogKeyAndBasements = (): void => {
   const ref: WorldStructureRef = {
@@ -322,7 +243,7 @@ ${VILLAGE_TREE_IMPORTS}
 
 const main = async (): Promise<void> => {
   await testOrthogonalShellAndLosslessInteriorSplit();
-  await testShowcaseInteriorsInGlb();
+  await testShowcaseInteriorsInGlb(INTERIOR_STRUCTURES);
   testInfillCatalogKeyAndBasements();
   console.log('structure lossless interior split tests ok');
 };

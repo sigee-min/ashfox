@@ -81,10 +81,10 @@ const checkPerDomainEntries = async (closures, fullSnap, root, checkWorkers = tr
   }
 
   for (const kind of ['model', 'sprite', 'sound', 'structure']) {
-    assert.ok(closures.packs.voxel_game.fileSet.has(repoEntry(root, kind)));
+    assert.ok(closures.packs.coastal_gallery.fileSet.has(repoEntry(root, kind)));
   }
-  assert.ok(closures.packs.survival_ogg.fileSet.has(repoEntry(root, 'sound')));
-  assert.equal(closures.packs.survival_ogg.fileSet.has(repoEntry(root, 'model')), false);
+  assert.ok(closures.packs.coastal_audio.fileSet.has(repoEntry(root, 'sound')));
+  assert.equal(closures.packs.coastal_audio.fileSet.has(repoEntry(root, 'model')), false);
 
   // AC2(a): Changing a file under compiler/world/** selects only domains whose entry reaches it.
   const worldCompilerFiles = repositoryFiles(root).filter((file) =>
@@ -129,7 +129,7 @@ const checkPerDomainEntries = async (closures, fullSnap, root, checkWorkers = tr
   assert.equal(missingTableClosures.domains.models.proven, false);
   for (const probeFile of [
     'packages/engine-core/src/compiler/world/compile.ts',
-    'showcase/assets/sounds/arcane_cast.ashfox',
+    'docs/showcase/assets/sounds/evening_marsh.ashfox',
     'README.md',
   ]) {
     assert.deepEqual(
@@ -147,7 +147,8 @@ const checkPerDomainEntries = async (closures, fullSnap, root, checkWorkers = tr
   });
   assert.equal(omittedClosures.unprovable, true);
   assert.deepEqual(
-    selectProductScope(['showcase/assets/sounds/arcane_cast.ashfox'], omittedClosures).domains,
+    selectProductScope(['docs/showcase/assets/sounds/evening_marsh.ashfox'], omittedClosures)
+      .domains,
     [...DOMAINS],
   );
 
@@ -169,7 +170,7 @@ const checkPerDomainEntries = async (closures, fullSnap, root, checkWorkers = tr
   if (checkWorkers) {
     await checkNarrowWorkers(fullSnap);
     await checkMixedScopeWorkers(root, fullSnap, closures);
-    await checkWorldScopeWorkers(root, fullSnap, closures);
+    await checkWorldScopeWorkers(root, fullSnap);
   }
   console.log('ashfox per-domain build entry tests ok');
 };
@@ -179,18 +180,21 @@ const repoEntry = (root, kind) => relativeTo(root, require.resolve(resolveDomain
 
 const tinyWorldSnapshot = (fullSnap, { entries = [], trees = [], packs = [] }) => {
   const { narrowSnapshotToEntries } = require('../../packages/asset-build/src/node/planLayout');
+  const { treeSource } = require('../../packages/engine-core/tests/support/stamps');
+  const treeEntries = trees.map((name) => ({ name, path: 'trees/' + name + '.ashfox' }));
   const world = fullSnap.config.packages.find((pkg) => pkg.name === 'worlds');
   const worldEntry = { name: 'tiny_isle', path: 'tiny_isle.ashfox' };
   const config = {
     ...fullSnap.config,
-    packages: fullSnap.config.packages.map((pkg) =>
-      pkg === world ? { ...world, manifest: { ...world.manifest, entries: [worldEntry] } } : pkg,
-    ),
+    packages: fullSnap.config.packages.map((pkg) => {
+      const added = pkg === world ? [worldEntry] : pkg.name === 'structures' ? treeEntries : [];
+      if (!added.length) return pkg;
+      const manifest = pkg.manifest;
+      return { ...pkg, manifest: { ...manifest, entries: [...manifest.entries, ...added] } };
+    }),
     exports: [
-      ...fullSnap.config.exports.filter(
-        (exp) =>
-          entries.includes(`${exp.entry.packageName}/${exp.name}`) ||
-          (exp.entry.packageName === 'structures' && trees.includes(exp.name)),
+      ...fullSnap.config.exports.filter((exp) =>
+        entries.includes(`${exp.entry.packageName}/${exp.name}`),
       ),
       {
         name: 'tiny_isle',
@@ -204,6 +208,10 @@ const tinyWorldSnapshot = (fullSnap, { entries = [], trees = [], packs = [] }) =
   const worldPath = `${world.root}/${worldEntry.path}`;
   const files = [
     ...fullSnap.files,
+    ...treeEntries.map(({ name, path }) => ({
+      path: 'assets/structures/' + path,
+      source: treeSource(name),
+    })),
     {
       path: worldPath,
       source: `ashfox 1
@@ -215,20 +223,22 @@ world tiny_isle {
 }`,
     },
   ];
-  const sliced = narrowSnapshotToEntries(
-    { ...fullSnap, config, configuration: JSON.stringify(config), files },
-    [
-      ...entries.map((name) => `assets/${name}.ashfox`),
-      ...trees.map((name) => `assets/structures/trees/${name}.ashfox`),
-      worldPath,
-    ],
-  );
+  // The closure proof needs every domain package before the world-only slice.
+  const complete = { ...fullSnap, config, configuration: JSON.stringify(config), files };
+  const sliced = narrowSnapshotToEntries(complete, [
+    ...entries.map((name) => `assets/${name}.ashfox`),
+    ...treeEntries.map((e) => 'assets/structures/' + e.path),
+    worldPath,
+  ]);
   const scoped = {
     ...sliced.config,
     exports: config.exports,
     packs: config.packs,
   };
-  return { ...sliced, config: scoped, configuration: JSON.stringify(scoped) };
+  return {
+    complete,
+    rawSnapshot: { ...sliced, config: scoped, configuration: JSON.stringify(scoped) },
+  };
 };
 
 const captureWorkerBundles = async (work) => {
@@ -353,18 +363,23 @@ const checkWorkerDispatch = async (kind, tasks, rejected) => {
 const checkMixedScopeWorkers = async (root, fullSnap, closures) => {
   const scope = selectProductScope(
     [
-      'showcase/assets/models/treasure_chest.ashfox',
-      'showcase/assets/sounds/storm.ashfox',
+      'docs/showcase/assets/models/climbing_gecko.ashfox',
+      'docs/showcase/assets/sounds/ferry_bell.ashfox',
       'packages/engine-core/src/compiler/world/compile.ts',
     ],
     closures,
   );
   // Use one real pack binding. It must share the same sound worker as the sounds report.
-  const packs = ['survival_ogg'];
+  const packs = ['coastal_audio'];
+  const sounds = ['evening_marsh', 'ferry_bell', 'glass_chime', 'leaf_steps', 'wind_tunnel'];
   assert.deepEqual(scope.domains, ['models', 'sounds', 'worlds', 'packs']);
   assert.ok(scope.packs.includes(packs[0]));
-  const rawSnapshot = tinyWorldSnapshot(fullSnap, {
-    entries: ['models/treasure_chest', 'models/wall_lantern', 'sounds/storm', 'sounds/arcane_cast'],
+  const { rawSnapshot } = tinyWorldSnapshot(fullSnap, {
+    entries: [
+      'models/climbing_gecko',
+      'models/tideline_heron',
+      ...sounds.map((name) => 'sounds/' + name),
+    ],
     packs,
   });
   const builds = await captureWorkerBundles(async () => {
@@ -376,11 +391,11 @@ const checkMixedScopeWorkers = async (root, fullSnap, closures) => {
     assert.deepEqual(Object.keys(reports), scope.domains);
     assert.deepEqual(
       reports.models.inputs[0].assets.map((asset) => asset.id),
-      ['treasure_chest', 'wall_lantern'],
+      ['climbing_gecko', 'tideline_heron'],
     );
     assert.deepEqual(
       reports.sounds.inputs[0].assets.map((asset) => asset.id),
-      ['arcane_cast', 'storm'],
+      sounds,
     );
     assert.deepEqual(
       reports.worlds.inputs[0].assets.map((asset) => asset.id),
@@ -418,7 +433,7 @@ const checkMixedScopeWorkers = async (root, fullSnap, closures) => {
     );
     if (kind === 'sound') {
       assert.deepEqual(
-        files.filter((file) => !closures.packs.survival_ogg.fileSet.has(file)),
+        files.filter((file) => !closures.packs.coastal_audio.fileSet.has(file)),
         [],
         packs[0],
       );
@@ -434,14 +449,15 @@ const workerInputs = (builds, root, kind) => {
     .filter((file) => file.startsWith('packages/') && !file.includes('/node_modules/'));
 };
 
-const checkWorldScopeWorkers = async (root, fullSnap, closures) => {
+const checkWorldScopeWorkers = async (root, fullSnap) => {
+  const structures = ['english_oak', 'scots_pine'];
+  const { complete, rawSnapshot } = tinyWorldSnapshot(fullSnap, { trees: structures });
+  const closures = buildDomainClosures({ root, snapshot: complete });
   const scope = selectProductScope(
     ['packages/engine-core/src/compiler/world/compile.ts'],
     closures,
   );
   assert.deepEqual(scope.domains, ['worlds']);
-  const structures = ['english_oak', 'scots_pine'];
-  const rawSnapshot = tinyWorldSnapshot(fullSnap, { trees: structures });
   const { snapshot } = narrowSnapshotToDomains(rawSnapshot, scope.domains, scope.packs);
   const structurePackage = snapshot.config.packages.find((pkg) => pkg.name === 'structures');
   assert.deepEqual(
@@ -470,7 +486,7 @@ const checkWorldScopeWorkers = async (root, fullSnap, closures) => {
 if (require.main === module) {
   const root = path.resolve(__dirname, '../..');
   const { readSnapshot } = require('@ashfox/asset-build/entries/pack');
-  const fullSnap = readSnapshot(path.join(root, 'showcase/.ashfoxworkspace'));
+  const fullSnap = readSnapshot(path.join(root, 'docs/showcase/.ashfoxworkspace'));
   const closures = buildDomainClosures({ root, snapshot: fullSnap });
   assertDomainClosures(closures, fullSnap);
   checkPerDomainEntries(closures, fullSnap, root).catch((error) => {

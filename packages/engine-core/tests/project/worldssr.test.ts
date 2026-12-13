@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as THREE from 'three';
-import { bindReceiverMask, setReceiverPass } from '../../../../library/sdk/three/core/worldSsr';
+import {
+  bindReceiverMask,
+  setReceiverPass,
+} from '../../../../packages/library/sdk/three/core/worldSsr';
 import { mockRenderer } from '../support/csmrenderer';
 import path from 'node:path';
 import {
@@ -10,13 +13,16 @@ import {
 } from '../../src/sdk/unity/tuning';
 import { buildGodotWaterDefines, buildGodotRuntimeTuningConsts } from '../../src/sdk/godot/tuning';
 import { evaluateKernel } from '../support/glslkernel';
-import { emitShaderCore } from '../../../../library/sdk/shader-core/emit';
-import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
+import { emitShaderCore } from '../../../../packages/library/sdk/shader-core/emit';
+import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 
 const repo = path.resolve(__dirname, '../../../..');
-const core = fs.readFileSync(path.join(repo, 'library/sdk/shader-core/ssr.core.glsl'), 'utf8');
+const core = fs.readFileSync(
+  path.join(repo, 'packages/library/sdk/shader-core/ssr.core.glsl'),
+  'utf8',
+);
 const adapter = fs.readFileSync(
-  path.join(repo, 'library/sdk/three/adapters/v185/shaders/worldSsrCore.glsl'),
+  path.join(repo, 'packages/library/sdk/three/adapters/v185/shaders/worldSsrCore.glsl'),
   'utf8',
 );
 assert.ok(adapter.includes(emitShaderCore('ssr', core, 'glsl')));
@@ -82,8 +88,8 @@ for (const transparent of [false, true]) {
 const retired =
   /\b(?:ASHFOX_REFL_DETAIL_LAYER|AshfoxReflectionTier|maxReflectionTier|reflectionTierIndex|reflectionTier|uAshfoxReflectionTier|puddle_env|worldWaterPlanar|reflRT|renderReflection|invalidateReflection|uPlanarReflMap|uHasPlanarRefl|planar[A-Z]\w*|reflMax\w*|reflMicroPropRadiusM)\b/;
 for (const dir of [
-  'library/sdk/spec',
-  'library/sdk/three',
+  'packages/library/sdk/spec',
+  'packages/library/sdk/three',
   'packages/render-core/src',
   'packages/engine-core/src/project/directory',
   'apps/cli/src/observe',
@@ -100,7 +106,10 @@ for (const dir of [
       assert.doesNotMatch(source, /\breflections\b/, file);
   }
 }
-assert.equal(fs.existsSync(path.join(repo, 'library/sdk/three/core/worldWaterPlanar.ts')), false);
+assert.equal(
+  fs.existsSync(path.join(repo, 'packages/library/sdk/three/core/worldWaterPlanar.ts')),
+  false,
+);
 
 const constants = (...parts: string[]) =>
   parts

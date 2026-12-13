@@ -4,14 +4,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
 import { generateRuntimeSdk } from '../../src';
-import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
+import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { WORLD_GRADE_FRAGMENT_GLSL } from '../../src/exports/worldSdk';
 import {
   buildChunkLodGroup,
   createAshfoxWorldAtmosphere,
   createAshfoxWorldPost,
   mountAshfoxWorldWater as mountWorldWater,
-} from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import { createLodController } from '../../../render-core/src/lodController';
 import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
 import { mockFramebufferBlit } from '../support/csmrenderer';
@@ -39,7 +39,7 @@ const assertTuningAndZeroComposer = (): void => {
   assert.equal(LOOK_QUALITY_TIERS.ultra.shadowFilter, 'pcss');
 
   const worldPostSrc = fs.readFileSync(
-    path.join(REPO_ROOT, 'library/sdk/three/core/worldPost.ts'),
+    path.join(REPO_ROOT, 'packages/library/sdk/three/core/worldPost.ts'),
     'utf8',
   );
   for (const banned of [

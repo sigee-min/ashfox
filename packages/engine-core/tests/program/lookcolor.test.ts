@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { readResolvedLook } from '../../../../library/sdk/spec/lookWire';
-import { readWorldManifest } from '../../../../library/sdk/spec/worldManifest';
-import { resolveWorldAtmoStage } from '../../../../library/sdk/three/core/worldAtmoMath';
+import { readResolvedLook } from '../../../../packages/library/sdk/spec/lookWire';
+import { readWorldManifest } from '../../../../packages/library/sdk/spec/worldManifest';
+import { resolveWorldAtmoStage } from '../../../../packages/library/sdk/three/core/worldAtmoMath';
 import { resolveLook } from '../../src/compiler/look/resolve';
 import { deriveTimeStages } from '../../src/compiler/world/atmoLook';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';

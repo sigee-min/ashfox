@@ -1,3 +1,4 @@
+import { compileActors } from '../support/actors';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -335,10 +336,10 @@ assert.equal(
   true,
 );
 
-// 8. Live showcase sky_harpy passes no_overhanging_expression_slots and full audit
+// 8. Standard articulated bodies with expression slots pass the full audit.
 const repoRoot = path.resolve(__dirname, '../../../..');
 const loadStdLibs = (
-  dir = path.join(repoRoot, 'library/std'),
+  dir = path.join(repoRoot, 'packages/library/std'),
   rel = '',
   out = new Map<string, string>(),
 ): Map<string, string> => {
@@ -353,35 +354,18 @@ const loadStdLibs = (
   }
   return out;
 };
-const harpySrc = fs.readFileSync(
-  path.join(repoRoot, 'showcase/assets/models/sky_harpy.ashfox'),
-  'utf8',
+const bodies = compileActors().filter((p) =>
+  Object.values(p.model.animations).some((c) => c.name === 'quad_walk'),
 );
-const harpyCompiled = compileDirectoryWorkspace(
-  workspaceConfig('sky_harpy', 'sky_harpy.ashfox'),
-  [{ path: 'assets/models/sky_harpy.ashfox', source: harpySrc }],
-  loadStdLibs(),
-);
-assert.equal(
-  harpyCompiled.ok,
-  true,
-  harpyCompiled.ok ? '' : JSON.stringify(harpyCompiled.diagnostics),
-);
-const harpyProd = harpyCompiled.products[0];
-assert.equal(harpyProd?.kind, 'model');
-const harpyReport = evaluateAssetQuality({
-  model: harpyProd.model,
-  telemetry: harpyProd.telemetry,
-});
-assert.equal(
-  harpyReport.hardGates.find((g) => g.id === 'no_overhanging_expression_slots')?.passed,
-  true,
-);
-assert.equal(
-  harpyReport.passed,
-  true,
-  JSON.stringify(harpyReport.hardGates.filter((g) => !g.passed)),
-);
+assert.equal(bodies.length, 3);
+for (const product of bodies) {
+  const report = evaluateAssetQuality(product);
+  assert.equal(
+    report.hardGates.find((g) => g.id === 'no_overhanging_expression_slots')?.passed,
+    true,
+  );
+  assert.ok(report.passed, JSON.stringify(report.hardGates.filter((g) => !g.passed)));
+}
 
 // Rotated joint floating-part suggestedFix transforms world delta into authored coordinates
 const buildRotatedFloat = (fx: number, fy: number, fz: number): string => `ashfox 1

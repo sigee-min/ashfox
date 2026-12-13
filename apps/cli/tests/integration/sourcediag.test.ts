@@ -23,14 +23,14 @@ interface Diagnostic {
 
 try {
   const assets = path.join(temp, 'assets');
-  fs.cpSync(path.join(root, 'showcase/assets'), assets, { recursive: true });
+  fs.cpSync(path.join(root, 'docs/showcase/assets'), assets, { recursive: true });
   for (const [rel, domain] of [
-    ['models/wall_lantern.ashfox', 'model'],
-    ['sprites/oak_planks.ashfox', 'sprite'],
-    ['sounds/fire_loop.ashfox', 'sound'],
-    ['vfx/flame_cleave.ashfox', 'vfx'],
-    ['structures/watchtower.ashfox', 'structure'],
-    ['worlds/frostspire_basin.ashfox', 'world'],
+    ['models/tideline_heron.ashfox', 'model'],
+    ['sprites/column_basalt.ashfox', 'sprite'],
+    ['sounds/wind_tunnel.ashfox', 'sound'],
+    ['vfx/sand_eddy.ashfox', 'vfx'],
+    ['structures/kiln_hall.ashfox', 'structure'],
+    ['worlds/floating_orchard.ashfox', 'world'],
   ] as const) {
     const file = path.join(assets, rel);
     const original = fs.readFileSync(file, 'utf8');

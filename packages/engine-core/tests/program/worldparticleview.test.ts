@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
-import type { WorldAmbientEmitter } from '../../../../library/sdk/spec/worldManifest';
-import { createWorldParticlesController } from '../../../../library/sdk/three/adapters/v185';
+import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
+import type { WorldAmbientEmitter } from '../../../../packages/library/sdk/spec/worldManifest';
+import { createWorldParticlesController } from '../../../../packages/library/sdk/three/adapters/v185';
 import { ALL_STD_PRESETS, cameraLookingAt, disposeWebGLRenderer } from '../support/worldparticles';
 
 /** Minimal WebGL2 stub context for exercising Three.js r185 WebGLRenderer instanced draws and disposal. */

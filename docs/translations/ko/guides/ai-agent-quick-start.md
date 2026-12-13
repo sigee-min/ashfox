@@ -6,13 +6,11 @@
 
 {{source-code:0}}
 
-이미지 뷰어로 `dist/iron_sword/exports/` 아래에 생성된 PNG(`iron_sword.png`)를 여세요. 바로 이미지 에셋으로 쓸 수 있는 투명한 16×16 아이템입니다. 이 단계에는 브라우저나 오디오 인코더가 필요 없습니다.
-
-`sword.ashfox`는 `../module/shared.ashfox`를 가져오므로 표준 `assets/` 레이아웃을 함께 보관하세요.
+이미지 뷰어로 `assets/sprites/dist/wayfinder_dial/exports/` 아래에 생성된 PNG(`wayfinder_dial.png`)를 여세요. 바로 이미지 에셋으로 쓸 수 있는 투명한 64×64 아이템입니다. 이 단계에는 브라우저나 오디오 인코더가 필요 없습니다.
 
 ## 2. 원하는 각도에서 보기
 
-Chrome 또는 Chromium이 설치되어 있다면 `fox.ashfox`에 이름 붙은 `preview` 블록을 선언하고 `--view`로 렌더링하세요.
+Chrome 또는 Chromium이 설치되어 있다면 `assets/models/tideline_heron.ashfox`에 이름 붙은 `preview` 블록이 있으므로 `--view`로 렌더링하세요.
 
 {{source-code:1}}
 
@@ -23,8 +21,8 @@ Chrome 또는 Chromium이 설치되어 있다면 `fox.ashfox`에 이름 붙은 `
 파일과 명령에 접근할 수 있는 에이전트에게 요청하세요.
 
 ```text
-실루엣과 크기를 유지하면서 검날을 더 밝게 만들어라.
-sword.ashfox와 가져오는 shared.ashfox를 읽고 원본만 편집해라.
+실루엣과 크기를 유지하면서 나침반 테두리를 더 밝게 만들어라.
+assets/sprites/wayfinder_dial.ashfox를 읽고 원본만 편집해라.
 원래 크기와 확대 상태(preview)를 검사하고 캡처해라.
 다시 빌드하고 무엇이 바뀌었는지 설명해라.
 ```

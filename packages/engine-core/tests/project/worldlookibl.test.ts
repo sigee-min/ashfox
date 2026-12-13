@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import type { WorldAtmosphereWire } from '../../../../library/sdk/spec/worldManifest';
-import { createAshfoxWorldAtmosphere } from '../../../../library/sdk/three/adapters/v185';
-import type { AshfoxWorldTimeStage } from '../../../../library/sdk/three/core/worldTypes';
+import type { WorldAtmosphereWire } from '../../../../packages/library/sdk/spec/worldManifest';
+import { createAshfoxWorldAtmosphere } from '../../../../packages/library/sdk/three/adapters/v185';
+import type { AshfoxWorldTimeStage } from '../../../../packages/library/sdk/three/core/worldTypes';
 import { GOLDEN, NIGHT, NOON, baseAtmosphere, testCamera } from '../support/worldatmo';
 
 const assertLookDrivenSunIblExposure = (): void => {

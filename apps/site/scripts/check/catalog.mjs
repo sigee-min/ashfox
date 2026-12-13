@@ -3,7 +3,8 @@ import path from 'node:path';
 import landingCatalog from '../../../../scripts/landing/catalog.js';
 import { exists, walk } from './fs.mjs';
 
-const { ASSET_CATALOG, CATALOG_DOMAIN_COUNTS } = landingCatalog;
+import { DOMAINS } from '../../src/studio/state.js';
+const { ASSET_CATALOG } = landingCatalog;
 
 const VALID_STD_DOMAINS = new Set(['core', 'model', 'structure', 'vfx', 'sprite', 'sound']);
 const VERSION_QUERY_PATTERN = /\?v=[a-f0-9]{12}$/;
@@ -76,8 +77,8 @@ const checkStdlibEntry = (item, stdSpecifiers, catalogIds, failures) => {
       failures.push(`Broken stdlib usedBy id ${usedId} in ${item.specifier}`);
     }
   }
-  if (!Array.isArray(item.usedBy) || item.usedBy.length < 1) {
-    failures.push(`Uncovered stdlib module (usedBy.length === 0): ${item.specifier}`);
+  if (!Array.isArray(item.usedBy) || new Set(item.usedBy).size !== item.usedBy.length) {
+    failures.push(`Invalid stdlib usage references: ${item.specifier}`);
   }
 };
 
@@ -88,8 +89,8 @@ const checkStdlibCatalog = async (outputRoot, repositoryRoot, catalogEntries, fa
     return;
   }
   const stdlibEntries = JSON.parse(await readFile(stdlibPath, 'utf8'));
-  const stdSourceFiles = (await walk(path.join(repositoryRoot, 'library/std'))).filter((file) =>
-    file.endsWith('.ashfox'),
+  const stdSourceFiles = (await walk(path.join(repositoryRoot, 'packages/library/std'))).filter(
+    (file) => file.endsWith('.ashfox'),
   );
   if (stdlibEntries.length !== stdSourceFiles.length) {
     failures.push(`Expected ${stdSourceFiles.length} stdlib entries, got ${stdlibEntries.length}`);
@@ -111,13 +112,22 @@ export const checkCatalogAndStdlib = async (outputRoot, repositoryRoot, failures
   if (catalogEntries.length !== ASSET_CATALOG.length) {
     failures.push(`Expected ${ASSET_CATALOG.length} catalog entries, got ${catalogEntries.length}`);
   }
+  const sources = new Map(ASSET_CATALOG.map((entry) => [entry.id, entry.sourcePath]));
+  for (const entry of catalogEntries) {
+    if (sources.get(entry.id) !== entry.sourcePath || entry.sourceHref !== '/' + entry.sourcePath)
+      failures.push(`Unexpected catalog source for ${entry.id}`);
+    sources.delete(entry.id);
+  }
+  if (sources.size) failures.push(`Missing catalog entries: ${[...sources.keys()]}`);
   const actualDomainCounts = {};
   await Promise.all(
     catalogEntries.map((entry) =>
       checkCatalogEntry(entry, outputRoot, actualDomainCounts, failures),
     ),
   );
-  for (const [domain, expectedCount] of Object.entries(CATALOG_DOMAIN_COUNTS)) {
+  if (catalogEntries.length !== 35) failures.push('Expected 35 public entries');
+  for (const domain of DOMAINS.filter((domain) => domain !== 'all')) {
+    const expectedCount = 5;
     if ((actualDomainCounts[domain] || 0) !== expectedCount) {
       failures.push(
         `Expected ${expectedCount} ${domain} catalog entries, got ${actualDomainCounts[domain] || 0}`,

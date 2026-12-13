@@ -1,3 +1,4 @@
+import { compileCradle } from '../support/cradle';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import {
@@ -63,52 +64,30 @@ const pointInBoxCollider = (pt: readonly [number, number, number], c: ModelColli
   assert.equal(meta.colliders.length, 1, '3x3x3 solid cube should merge into 1 collider');
 }
 
-// 2. Showcase collider regressions: planes excluded, hollow cavities & walkways preserved.
-// Only these three showcase entries are asserted; their reachable slice compiles the same
-// products without the full showcase core.
-const compiled = sliceShowcaseWorkspaceCached({
-  models: ['berry_thicket', 'treasure_chest'],
-  structures: ['tavern'],
-});
-if (compiled.ok) {
-  // Berry thicket excludes decorative planes (top leaf cards reach >0.9m while cube AABB stops at 0.84m)
-  const thicket = compiled.products.find(
-    (p) => p.kind === 'model' && p.entry.entryName === 'berry_thicket',
-  );
-  assert.ok(thicket && thicket.kind === 'model');
-  const thicketCols = computeModelColliders(thicket.model, thicket.telemetry);
-  assert.ok(thicketCols.colliders.length >= 1 && thicketCols.colliders.length <= 8);
-  assert.ok(
-    thicketCols.aabb.max[1] < 0.86,
-    'berry_thicket colliders fit compact bush volume without protruding cards',
-  );
-
-  // Treasure chest keeps openable interior cavity & lid separate from base
-  const chest = compiled.products.find(
-    (p) => p.kind === 'model' && p.entry.entryName === 'treasure_chest',
-  );
-  assert.ok(chest && chest.kind === 'model');
-  const chestCols = computeModelColliders(chest.model, chest.telemetry);
-  assert.ok(chestCols.colliders.length > 1, 'treasure_chest must NOT collapse to 1 sealed AABB');
-  const chestInteriorPt: readonly [number, number, number] = [0, 5 / 16, 0];
+// 2. Decorative planes do not collide, the hollow frame and doorway stay clear.
+{
+  const cradle = compileCradle();
+  const frame = computeModelColliders(cradle.model, cradle.telemetry);
+  assert.ok(frame.colliders.length > 1 && frame.colliders.length <= 8);
+  assert.equal(frame.aabb.max[1], 12 / 16, 'the pennant above the frame is decorative');
+  assert.ok(frame.colliders.some((c) => pointInBoxCollider([6 / 16, 5 / 16, 0], c)));
   assert.equal(
-    chestCols.colliders.some((c) => pointInBoxCollider(chestInteriorPt, c)),
+    frame.colliders.some((c) => pointInBoxCollider([0, 5 / 16, 0], c)),
     false,
-    'treasure_chest interior cavity must remain unsealed',
   );
-
-  // Tavern colliders stay bounded with all clear_path_cells & doorways unobstructed. Stairs,
+  const compiled = sliceShowcaseWorkspaceCached({ structures: ['cliff_archive'] });
+  // Archive colliders stay bounded with all clear_path_cells & doorways unobstructed. Stairs,
   // slabs, panes and fences collide by block shape (stepped treads, not unit cubes), which
   // costs boxes on stair roofs; the cap bounds that growth.
-  const tavern = compiled.products.find(
-    (p) => p.kind === 'structure' && p.entry.entryName === 'tavern',
+  const archive = compiled.products.find(
+    (p) => p.kind === 'structure' && p.entry.entryName === 'cliff_archive',
   );
-  assert.ok(tavern && tavern.kind === 'structure');
+  assert.ok(archive && archive.kind === 'structure');
   assert.ok(
-    tavern.structure.playableMeta.colliders.length <= 600,
-    `Expected tavern colliders <= 600, got ${tavern.structure.playableMeta.colliders.length}`,
+    archive.structure.playableMeta.colliders.length <= 600,
+    `Expected archive colliders <= 600, got ${archive.structure.playableMeta.colliders.length}`,
   );
-  assert.equal(tavern.structure.audit.passed, true);
+  assert.equal(archive.structure.audit.passed, true);
 }
 
 const unionTwo = (a: GreedyCluster['box'], b: GreedyCluster['box']): GreedyCluster['box'] => ({

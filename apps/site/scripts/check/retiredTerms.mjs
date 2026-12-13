@@ -15,17 +15,15 @@ const RETIRED_CONTRACT_SCOPES = [
   'packages/engine-core/src',
   'packages/internal-contracts/src',
   'docs',
-  'showcase',
-  'library/std',
-  'skills/ashfox',
+  'packages/library/std',
 ];
 
 // Release history records removed contracts; only current guidance is checked.
 const RETIRED_CONTRACT_FILES = [
   'README.md',
   '.github/CONTRIBUTING.md',
-  'config/development-manifest.json',
-  'config/development-manifest.schema.json',
+  'scripts/config/development-manifest.json',
+  'scripts/config/development-manifest.schema.json',
 ];
 
 const checkRetiredSourceFile = async (file, failures) => {

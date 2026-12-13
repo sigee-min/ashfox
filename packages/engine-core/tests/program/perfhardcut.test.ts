@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { generateRuntimeSdk, parseWorldSource } from '../../src';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import { prepareAshfoxTemplate } from '../../../../library/sdk/three/adapters/v185';
+import { prepareAshfoxTemplate } from '../../../../packages/library/sdk/three/adapters/v185';
 import { compileTestWorld } from '../support/world';
 import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 import { PERF_VILLAGE_SIZES, VILLAGE_SRC } from '../support/sealworlds';

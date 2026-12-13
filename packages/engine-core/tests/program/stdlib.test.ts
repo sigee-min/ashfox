@@ -16,7 +16,7 @@ import {
   type DirectoryFile,
 } from '../../src';
 
-const STD_DIR = path.join(path.resolve(__dirname, '../../../..'), 'library', 'std');
+const STD_DIR = path.join(path.resolve(__dirname, '../../../..'), 'packages/library/std');
 
 const walkStdDisk = (
   dir: string,
@@ -39,11 +39,11 @@ const walkStdDisk = (
 };
 
 const virtualLibs = walkStdDisk(STD_DIR);
-// Every `.ashfox` source under library/std is exactly one canonical stdlib module.
+// Every `.ashfox` source under packages/library/std is exactly one canonical stdlib module.
 const stdSourceFiles = fs
   .readdirSync(STD_DIR, { recursive: true, encoding: 'utf8' })
   .filter((name) => name.endsWith('.ashfox'));
-assert.ok(stdSourceFiles.length > 0, 'Expected stdlib sources under library/std');
+assert.ok(stdSourceFiles.length > 0, 'Expected stdlib sources under packages/library/std');
 assert.equal(
   virtualLibs.size,
   stdSourceFiles.length,

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 import { evaluateAssetQuality, type AssetQualityProfile, type AuditReport } from '../../src';
 import { compileDirectoryWorkspace } from '../support/camera';
-import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
+import { showcaseEntryNames, sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 
 const workspaceConfig = (): string =>
   JSON.stringify({
@@ -406,42 +406,13 @@ assert.ok(
   JSON.stringify(badProfile.diagnostics),
 );
 
-const showcaseCompiled = sliceShowcaseWorkspaceCached({
-  models: [
-    'red_fox',
-    'goblin_raider',
-    'goblin_pyromancer',
-    'griffin_boss',
-    'archmage',
-    'arcane_staff',
-    'wall_lantern',
-  ],
-});
-const compileFile = (entryName: string) => {
-  const prod = showcaseCompiled.products.find(
-    (p) => p.kind === 'model' && p.entry.entryName === entryName,
-  );
-  assert.ok(prod && prod.kind === 'model', `Missing showcase model ${entryName}`);
-  return evaluateAssetQuality({ model: prod.model, telemetry: prod.telemetry });
-};
-
-const foxReport = compileFile('red_fox');
-const goblinReport = compileFile('goblin_raider');
-const pyroReport = compileFile('goblin_pyromancer');
-const griffinReport = compileFile('griffin_boss');
-const archmageReport = compileFile('archmage');
-const arcaneStaffReport = compileFile('arcane_staff');
-const lanternReport = compileFile('wall_lantern');
-
-for (const [name, report] of [
-  ['fox', foxReport],
-  ['goblin', goblinReport],
-  ['pyro', pyroReport],
-  ['griffin', griffinReport],
-  ['archmage', archmageReport],
-  ['arcane_staff', arcaneStaffReport],
-  ['lantern', lanternReport],
-] as const) {
+const names = showcaseEntryNames('models');
+const showcaseCompiled = sliceShowcaseWorkspaceCached({ models: names });
+assert.equal(showcaseCompiled.products.length, names.length);
+for (const prod of showcaseCompiled.products) {
+  assert.equal(prod.kind, 'model');
+  const name = prod.entry.entryName;
+  const report = evaluateAssetQuality(prod);
   assert.equal(
     report.passed,
     true,
@@ -452,5 +423,5 @@ for (const [name, report] of [
 }
 
 console.log(
-  `calibration ok: Lv0=${lv0.score} Lv1=${lv1.score} Lv2=${lv2.score} Lv3=${lv3.score} Lv4=${lv4.score} fox=${foxReport.score} goblin=${goblinReport.score} pyro=${pyroReport.score} griffin=${griffinReport.score} archmage=${archmageReport.score} arcane_staff=${arcaneStaffReport.score} lantern=${lanternReport.score}`,
+  `calibration ok: Lv0=${lv0.score} Lv1=${lv1.score} Lv2=${lv2.score} Lv3=${lv3.score} Lv4=${lv4.score}`,
 );

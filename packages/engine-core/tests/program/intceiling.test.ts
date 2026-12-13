@@ -1,3 +1,5 @@
+import { compileShowcaseStructure } from '../support/showworld';
+import { showcaseEntryNames } from '../support/showcasecache';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -209,152 +211,30 @@ const testExposedCompiledHeadroom = (): void => {
   }
 };
 
-// Stair rail cells and molding reflect successful placements only (#1577).
-// The showcase snapshots include emitter-derived lights (#1010), resolved wall decoration
-// (#1002), and layouts with doorway clearance and shared group offsets (#928).
 const BASELINE_ASSET_HASHES: Readonly<Record<string, string>> = {
-  'artisan_shop.ashfox': '3271d7c0e552c66b389be9224790705577530b5d59cd941224486f3a38282d55',
-  'blacksmith.ashfox': '16346d00411d7f97d2afc1dedfbb465ca8495c7243b6b5fff14f7865593c9eee',
-  'brick_row_house.ashfox': 'b5fab6de5fcbc8abbe658caf901ee00a317fea1b104170b8dac359bfd6ef7c48',
-  'cbd/cbd_crown.ashfox': '04614efaacb1d3ecf43e2b54baf4a6cfba0989c4d39d0cd7f54cd9aa3f68a5c3',
-  'cbd/cbd_curtain_shaft.ashfox':
-    '68fa91013df8cbe5cba890477696f3cb0549f17cbd1288a7eecc3b55cb5155a0',
-  'cbd/cbd_podium_lobby.ashfox': '18af473c75b7f17293a990724f68c144cdcb9ec74631b804aa9c5874f1e66062',
-  'cbd/cbd_slab_podium.ashfox': '861be8a2bcb17b2b7ace0ba1d758655fa300dfd98d557f59adf8a10b7ed1289a',
-  'dungeon_gate.ashfox': '8524481ce18abbca1ed700a3a415bcf1236378725965ed50d04bd9b7fbbaf4df',
-  'hay_barn.ashfox': 'ca9ccca0853da51135984197797d02973739c7deabf6e52edd3652ab739adb27',
-  'homestead.ashfox': '8e7e3c9167ef6cc3a89bf7e161082eb2286d385219ca821c8d3bca7e3b8bec9d',
-  'loft_cottage.ashfox': 'd09e5a8ebcb65adbf2aa1afc8e2e9b021e34901f6b7b7f640efd696cd942e1bf',
-  'modern_corner_cafe.ashfox': '4abfde3aa934145a7e7d1bae5fc7f469acc4c597e9f51e15a473cea59642a185',
-  'modern_office_tower.ashfox': 'b10676e08eb700c00b75b1bd1f8b9dfc51da30be72880b7ab8cca5ed24d204d6',
-  'modern_transit_hub.ashfox': 'dfa0d45a227ed25dc07a60800e0e5ac0a6abbc5a95e96f41fb7aa48d191fcbc0',
-  'narrow_cottage.ashfox': 'f8f90615869f656f6c65619654bb546cc0d19a60d169d9471b70b06941ffa86f',
-  'slate_row_house.ashfox': 'b715958c52148befaf0817851cef7199c945587029c3e780a7694c6b99ca6313',
-  'stone_chapel.ashfox': '0df77724ac5bec3f7d19ffc5fe573656cef000857c76c7d33f395313bb752ee9',
-  // The tavern's two bay windows emit connected front and side replacement panes.
-  'tavern.ashfox': '739b9119cea2ea42fc9d010d8c6f071726bb6e55b53481daae7e40980888636f',
-  'thatch_cottage.ashfox': 'faab8362b02405d77d8e955262f6d8edcf8a92e49fcd615f23ba3adb372945fd',
-  'timber_house.ashfox': '8f9d820b0ca936b8547842e67336017ec7bc1241d3bd1135a6839d4e661d2117',
-  'watchtower.ashfox': '679223b4244e6547cf5df916580a9f13158e8c8e3904aa8858e1a610c421c2cb',
+  'carousel_pavilion.ashfox': '020335d8417fe9a6576d8eae4988b7d196e9e85fd7814c64d9cf75d1b225cfc3',
+  'cliff_archive.ashfox': '919f399b820aca0b70974a55baa9a8822abb109f0c79c723c815b9c2aeae27fb',
+  'hillside_greenhouse.ashfox': '604f4b3bda4a1f8dbc0c0c5d4ac7eb1672a7011567ca681dc8e35c5a636b4ec6',
+  'kiln_hall.ashfox': '86ee8360ab5f394b3a71754789372311b60afce0404b425da11a6087a1f893a0',
+  'tidal_observatory.ashfox': '8418a662ada596fdc0d086003c6b82c9df9c547b184274ebe4e8097c262b8a20',
 };
-
-const EMPTY_ASSETS = new Set([
-  'civil/bridge_arch.ashfox',
-  'civil/bridge_ford.ashfox',
-  'civil/bridge_girder.ashfox',
-  'civil/bridge_timber.ashfox',
-  'civil/fort_bastion_tower.ashfox',
-  'civil/fort_gatehouse.ashfox',
-  'nature/deadfall.ashfox',
-  'nature/natural_boulder.ashfox',
-  'nature/shrub_hedge.ashfox',
-  'oak_sapling.ashfox',
-  'trees/alpine_snag.ashfox',
-  'trees/blossom_maple.ashfox',
-  'trees/english_oak.ashfox',
-  'trees/norway_spruce.ashfox',
-  'trees/orchard_tree.ashfox',
-  'trees/savanna_cypress.ashfox',
-  'trees/scots_pine.ashfox',
-  'trees/silver_birch.ashfox',
-  'trees/urban_street_tree.ashfox',
-  'trees/weeping_willow.ashfox',
-]);
-
-const EXPOSED_ROOMS = new Set([
-  'mercenary_camp/supply_tent',
-  'modern_alley_shophouse/alley_bar',
-  'modern_midrise_mixed/apt_4',
-  'modern_midrise_mixed/retail',
-]);
-
-// A mixed asset cannot use the whole-asset hash. Test each room independently instead.
-const MIXED_ROOM_HASHES: Readonly<Record<string, string>> = {
-  'mercenary_camp/command_tent': 'c4348ec317f8b7062b69ee0aeec892cf6c3a0fac1b6feeeab9dea82a03bf5c2f',
-  'mercenary_camp/barracks_tent':
-    'ded564dc822c8ee5aa32462d1411ad56b742a2e4bf0b31020596eb6aac281c71',
-  'modern_alley_shophouse/loft_flat':
-    '6a9619c49472d9c81a889c7da81621aa93ea39c70ff30de6dc96a752697eb49b',
-  'modern_midrise_mixed/apt_2': '183e1c769fc05feb6017f02d27e678eafa8995125bc9c74f3fc596724ac443cc',
-  'modern_midrise_mixed/apt_3': '106a732cab7b58471ebca903154c534a0217aafe87dd1f9a3e5c7e71fe189a38',
-  'modern_midrise_mixed/apt_5': '4053a302f0b72b1a84beb9495826eedf3dae35b812116b80cdc436ea71f959e1',
-};
-
-// Score, physical minimum headroom, reachable cell count and comfort coverage.
 const BASELINE_ROOM_METRICS: Readonly<Record<string, readonly number[]>> = {
-  'artisan_shop/shop': [93, 2.2625, 21, 0],
-  'artisan_shop/chamber': [92, 2.3812499999999996, 24, 0],
-  'blacksmith/smithy': [96, 3.25, 38, 1],
-  'blacksmith/shop': [96, 2, 27, 0.9259259259259259],
-  'blacksmith/loft': [93, 2, 28, 0.35714285714285715],
-  'brick_row_house/parlour': [91, 2.2625, 18, 0],
-  'brick_row_house/chamber': [91, 2.3812499999999996, 16, 0],
-  'cbd/cbd_crown/plant_room': [86, 2.5125, 33, 0],
-  'cbd/cbd_curtain_shaft/suite_low': [86, 2.5125, 136, 0],
-  'cbd/cbd_podium_lobby/lobby': [87, 5.0125, 94, 1],
-  'cbd/cbd_slab_podium/slab_lobby': [87, 5.0125, 249, 1],
-  'dungeon_gate/gate_hall': [96, 2, 50, 0.96],
-  'dungeon_gate/trap_vestibule': [96, 3, 13, 1],
-  'dungeon_gate/upper_watch': [96, 3.2624999999999993, 19, 1],
-  'hay_barn/threshing_floor': [95, 4.25, 35, 1],
-  'hay_barn/stall': [93, 4.2625, 16, 1],
-  'homestead/hearth': [87, 2.38125, 10, 0],
-  'loft_cottage/hearth': [86, 2, 11, 0],
-  'loft_cottage/chamber': [89, 2.3812499999999996, 12, 0],
-  'mercenary_camp/command_tent': [88, 2.2625, 30, 0.23333333333333334],
-  'mercenary_camp/barracks_tent': [86, 2.75, 10, 0.2],
-  'mercenary_camp/supply_tent': [84, 2.2625, 9, 0.2222222222222222],
-  'modern_alley_shophouse/alley_bar': [84, 2, 26, 0],
-  'modern_alley_shophouse/loft_flat': [85, 2.5125, 27, 0],
-  'modern_corner_cafe/cafe_floor': [87, 2, 22, 0],
-  'modern_corner_cafe/studio': [93, 2.5125, 29, 0],
-  'modern_midrise_mixed/retail': [82, 2, 52, 0],
-  'modern_midrise_mixed/apt_2': [91, 2, 47, 0],
-  'modern_midrise_mixed/apt_3': [89, 2, 45, 0],
-  'modern_midrise_mixed/apt_4': [84, 2, 46, 0],
-  'modern_midrise_mixed/apt_5': [93, 2.5124999999999993, 51, 0],
-  'modern_office_tower/lobby': [86, 2, 54, 0.9629629629629629],
-  'modern_office_tower/suite_2': [86, 2, 47, 0],
-  'modern_office_tower/penthouse': [88, 2.424999999999997, 28, 0],
-  'modern_transit_hub/concourse': [87, 2, 80, 0.975],
-  'modern_transit_hub/gallery': [85, 2.5124999999999993, 79, 0],
-  'narrow_cottage/hearth': [85, 2.38125, 9, 0],
-  'slate_row_house/parlour': [91, 2, 15, 0],
-  'slate_row_house/chamber': [86, 2.3812499999999996, 10, 0],
-  'stone_chapel/nave': [100, 4.75, 59, 1],
-  'stone_chapel/tower_base': [99, 2, 13, 0.9230769230769231],
-  'stone_chapel/ringing_chamber': [87, 3, 5, 1],
-  'tavern/taproom': [100, 3, 60, 1],
-  'tavern/snug': [98, 2.75, 9, 0.8888888888888888],
-  'tavern/inn_hall': [89, 2.2624999999999993, 74, 0],
-  'tavern/inn_suite': [93, 2, 13, 0.15384615384615385],
-  'thatch_cottage/hearth': [91, 2.38125, 22, 0],
-  'timber_house/kitchen': [94, 2, 36, 0.9722222222222222],
-  'timber_house/chamber': [89, 2.2624999999999993, 52, 0.36538461538461536],
-  'watchtower/guard_post': [99, 2, 19, 0.9473684210526315],
-  'watchtower/armory': [90, 3, 9, 1],
-  'watchtower/lookout': [89, 2.2624999999999993, 42, 0.30952380952380953],
+  'carousel_pavilion/gallery': [88, 3.675, 57, 1],
+  'cliff_archive/gallery': [93, 2, 62, 0.9516129032258065],
+  'cliff_archive/scriptorium': [86, 2.4124999999999996, 65, 0],
+  'hillside_greenhouse/gallery': [93, 3.2125000000000004, 81, 1],
+  'kiln_hall/gallery': [94, 3.2125000000000004, 63, 1],
+  'tidal_observatory/gallery': [93, 4.2125, 38, 1],
 };
 
 const testShowcaseInvarianceAndHeadroomGate = (): void => {
   const root = path.resolve(__dirname, '../../../..');
-  const stdUnits = loadAshfoxDir(path.join(root, 'library/std'), 'std');
-  const assetUnits = loadAshfoxDir(path.join(root, 'showcase/assets'), 'assets');
+  const stdUnits = loadAshfoxDir(path.join(root, 'packages/library/std'), 'std');
+  const assetUnits = loadAshfoxDir(path.join(root, 'docs/showcase/assets'), 'assets');
   const baseUnits = new Map<string, StructureSourceUnit>([...stdUnits, ...assetUnits]);
 
-  const structDir = path.join(root, 'showcase/assets/structures');
-  const files: string[] = [];
-  const walk = (d: string, prefix: string): void => {
-    for (const ent of fs.readdirSync(d, { withFileTypes: true })) {
-      const full = path.join(d, ent.name);
-      const key = prefix ? `${prefix}/${ent.name}` : ent.name;
-      if (ent.isDirectory()) walk(full, key);
-      else if (ent.name.endsWith('.ashfox')) files.push(key);
-    }
-  };
-  walk(structDir, '');
-  files.sort();
-
+  const structDir = path.join(root, 'docs/showcase/assets/structures');
+  const files = showcaseEntryNames('structures').map((name) => name + '.ashfox');
   const digest = (interiors: unknown): string =>
     crypto
       .createHash('sha256')
@@ -365,11 +245,10 @@ const testShowcaseInvarianceAndHeadroomGate = (): void => {
   let checkedUnsetAssets = 0;
   let checkedExplicitFull = 0;
   const seenRooms = new Set<string>();
-  const seenExposed = new Set<string>();
 
   for (const relFile of files) {
     const entryKey = `assets/structures/${relFile}`;
-    const prod = compileStructureUnits(entryKey, baseUnits, {}, rel);
+    const prod = compileShowcaseStructure(relFile).structure;
     for (const room of prod.grid.interiors ?? []) {
       roomCount += 1;
       const roomKey = `${relFile.replace(/\.ashfox$/, '')}/${room.room_id}`;
@@ -377,23 +256,17 @@ const testShowcaseInvarianceAndHeadroomGate = (): void => {
       seenRooms.add(roomKey);
       const baseline = BASELINE_ROOM_METRICS[roomKey];
       assert.ok(baseline, `missing baseline for ${roomKey}`);
-      if (room.input.architecture.ceiling_finish === 'exposed') {
-        assert.ok(EXPOSED_ROOMS.has(roomKey), `unexpected exposed room ${roomKey}`);
-        seenExposed.add(roomKey);
-      } else {
-        assert.deepEqual(
-          [
-            room.audit.score,
-            room.audit.metrics.min_headroom_b,
-            room.ir.clear_path_cells.length,
-            room.audit.metrics.comfortable_headroom_ratio,
-          ],
-          baseline,
-          `${roomKey} metrics must match the historical baseline`,
-        );
-        const mixedHash = MIXED_ROOM_HASHES[roomKey];
-        if (mixedHash) assert.equal(digest(room), mixedHash, roomKey);
-      }
+      assert.equal(room.input.architecture.ceiling_finish, undefined);
+      assert.deepEqual(
+        [
+          room.audit.score,
+          room.audit.metrics.min_headroom_b,
+          room.ir.clear_path_cells.length,
+          room.audit.metrics.comfortable_headroom_ratio,
+        ],
+        baseline,
+        `${roomKey} metrics must match the historical baseline`,
+      );
       assert.ok(
         room.audit.score >= 85,
         `${relFile}/${room.room_id} score ${room.audit.score} < 85`,
@@ -407,7 +280,7 @@ const testShowcaseInvarianceAndHeadroomGate = (): void => {
     const raw = fs.readFileSync(path.join(structDir, relFile), 'utf8');
     if (raw.includes('ceiling_finish')) continue;
     checkedUnsetAssets += 1;
-    const expected = EMPTY_ASSETS.has(relFile) ? digest([]) : BASELINE_ASSET_HASHES[relFile];
+    const expected = BASELINE_ASSET_HASHES[relFile];
     assert.ok(expected, `missing pre-finish asset snapshot for ${relFile}`);
     assert.equal(digest(prod.grid.interiors), expected, `${relFile} pre-finish asset hash`);
     const withExplicitFull = raw.replace(
@@ -426,12 +299,14 @@ const testShowcaseInvarianceAndHeadroomGate = (): void => {
     );
   }
 
-  assert.equal(roomCount, 52, `expected 52 showcase rooms, got ${roomCount}`);
+  assert.equal(roomCount, 6);
   assert.deepEqual([...seenRooms].sort(), Object.keys(BASELINE_ROOM_METRICS).sort());
-  assert.deepEqual([...seenExposed].sort(), [...EXPOSED_ROOMS].sort());
-  assert.equal(checkedUnsetAssets, Object.keys(BASELINE_ASSET_HASHES).length + EMPTY_ASSETS.size);
-  assert.equal(checkedUnsetAssets, 41);
-  assert.equal(checkedExplicitFull, 15, 'must compile every applicable explicit-full alternative');
+  assert.equal(checkedUnsetAssets, Object.keys(BASELINE_ASSET_HASHES).length);
+  assert.equal(
+    checkedExplicitFull,
+    files.length,
+    'every structure must compile its explicit-full alternative',
+  );
 };
 
 testCeilingFinishParsing();

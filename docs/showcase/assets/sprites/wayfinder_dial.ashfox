@@ -1,0 +1,107 @@
+ashfox 1
+sprite wayfinder_dial {
+  export material tint_a { ramp { mode = auto; base = #293449; preset = warm; } }
+  export material tint_b { ramp { mode = auto; base = #f1af48; preset = warm; } }
+  export material tint_c { ramp { mode = auto; base = #157579; preset = warm; } }
+  export material tint_d { ramp { mode = auto; base = #fff3c3; preset = warm; } }
+  export material tint_e { ramp { mode = auto; base = #ff5e39; preset = warm; } }
+  export material tint_f { ramp { mode = auto; base = #67eace; preset = warm; } }
+
+  profile = icon;
+  canvas = (64px, 64px);
+  preview inspect { sheet = inspect; }
+
+  ellipse rim {
+    cx = 32px; cy = 32px; rx = 28px; ry = 28px;
+    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  ellipse dial {
+    cx = 32px; cy = 32px; rx = 24px; ry = 24px;
+    material = tint_a; shade { form = flat; }
+  }
+  ellipse lagoon {
+    cx = 32px; cy = 32px; rx = 16px; ry = 16px;
+    material = tint_c; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  capsule hour_0 {
+    from = (49.0px, 32.0px); to = (54.0px, 32.0px); radius = 1px;
+    material = tint_d; shade { form = flat; }
+  }
+  capsule hour_1 {
+    from = (50.48px, 39.65px); to = (52.33px, 40.42px); radius = 1px;
+    material = tint_d; shade { form = flat; }
+  }
+  capsule hour_2 {
+    from = (46.14px, 46.14px); to = (47.56px, 47.56px); radius = 1px;
+    material = tint_d; shade { form = flat; }
+  }
+  capsule hour_3 {
+    from = (39.65px, 50.48px); to = (40.42px, 52.33px); radius = 1px;
+    material = tint_d; shade { form = flat; }
+  }
+  capsule hour_4 {
+    from = (32.0px, 49.0px); to = (32.0px, 54.0px); radius = 1px;
+    material = tint_d; shade { form = flat; }
+  }
+  capsule hour_5 {
+    from = (24.35px, 50.48px); to = (23.58px, 52.33px); radius = 1px;
+    material = tint_d; shade { form = flat; }
+  }
+  capsule hour_6 {
+    from = (17.86px, 46.14px); to = (16.44px, 47.56px); radius = 1px;
+    material = tint_d; shade { form = flat; }
+  }
+  capsule hour_7 {
+    from = (13.52px, 39.65px); to = (11.67px, 40.42px); radius = 1px;
+    material = tint_d; shade { form = flat; }
+  }
+  capsule hour_8 {
+    from = (15.0px, 32.0px); to = (10.0px, 32.0px); radius = 1px;
+    material = tint_d; shade { form = flat; }
+  }
+  capsule hour_9 {
+    from = (13.52px, 24.35px); to = (11.67px, 23.58px); radius = 1px;
+    material = tint_d; shade { form = flat; }
+  }
+  capsule hour_10 {
+    from = (17.86px, 17.86px); to = (16.44px, 16.44px); radius = 1px;
+    material = tint_d; shade { form = flat; }
+  }
+  capsule hour_11 {
+    from = (24.35px, 13.52px); to = (23.58px, 11.67px); radius = 1px;
+    material = tint_d; shade { form = flat; }
+  }
+  capsule hour_12 {
+    from = (32.0px, 15.0px); to = (32.0px, 10.0px); radius = 1px;
+    material = tint_d; shade { form = flat; }
+  }
+  capsule hour_13 {
+    from = (39.65px, 13.52px); to = (40.42px, 11.67px); radius = 1px;
+    material = tint_d; shade { form = flat; }
+  }
+  capsule hour_14 {
+    from = (46.14px, 17.86px); to = (47.56px, 16.44px); radius = 1px;
+    material = tint_d; shade { form = flat; }
+  }
+  capsule hour_15 {
+    from = (50.48px, 24.35px); to = (52.33px, 23.58px); radius = 1px;
+    material = tint_d; shade { form = flat; }
+  }
+  polygon south {
+    points = [(19px, 51px), (26px, 28px), (38px, 36px)];
+    material = tint_f; shade { form = flat; }
+  }
+  polygon north {
+    points = [(45px, 13px), (26px, 28px), (38px, 36px)];
+    material = tint_e; shade { form = flat; }
+  }
+  polygon light {
+    points = [(45px, 13px), (32px, 32px), (26px, 28px)];
+    material = tint_d; shade { form = flat; }
+  }
+  ellipse pivot {
+    cx = 32px; cy = 32px; rx = 4px; ry = 4px;
+    material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
+  }
+  outline edge { mode = sel_out; strength = 2; inner_rim = true; }
+}

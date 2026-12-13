@@ -78,7 +78,7 @@ export const createTestServer = (root) => {
         response.end(await renderPrebuiltFixture(root));
         return;
       }
-      if (state.missingModel && /^\/media\/catalog\/goblin-wolf-rider\.glb$/.test(url.pathname)) {
+      if (state.missingModel && /^\/media\/catalog\/tideline-heron\.glb$/.test(url.pathname)) {
         response.writeHead(404).end();
         return;
       }
