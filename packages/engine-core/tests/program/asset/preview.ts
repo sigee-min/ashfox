@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { parseAssetSource } from '../../../src/project/program/asset/parse';
 import { parsePreviewTokens } from '../../../src/project/program/asset/preview';
 import { lexProgramSource, type ProgramToken } from '../../../src/project/program/syntax/lex';
 import { expandStaticForTokens } from '../../../src/project/program/syntax/staticFor';
@@ -79,3 +80,32 @@ for (const prefix of ['', ';']) {
     assert.equal(result.tokens.length - 1, MAX_STATIC_FOR_TOKENS);
   }
 }
+
+for (const [field, value] of [
+  ['constructor', 'foo'],
+  ['__proto__', '"x"'],
+  ['toString', 'front'],
+  ['unknown', 'foo'],
+] as const) {
+  const assignment = `${field} = ${value};`;
+  const source = `ashfox 1
+model sample { preview { width = 32; ${assignment} } }`;
+  const parsed = parseAssetSource(source);
+  assert.equal(parsed.unit, null);
+  assert.equal(parsed.diagnostics.length, 1);
+  const [issue] = parsed.diagnostics;
+  assert.ok(issue);
+  assert.equal(issue.code, 'asset.invalid-declaration');
+  assert.equal(issue.actual, field);
+  assert.match(issue.message, /Expected preview field/);
+  assert.equal(source.slice(issue.span.start.offset, issue.span.end.offset), assignment);
+}
+assert.deepEqual(
+  read('camera = front; clip = customIdle; texture = "custom skin"; textures = true;'),
+  {
+    camera: 'front',
+    clip: 'customIdle',
+    texture: 'custom skin',
+    textures: true,
+  },
+);

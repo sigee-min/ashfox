@@ -23,6 +23,11 @@ const boundedDecimal = (text: string) => {
   return exactDecimal(compact.slice(0, end) + (/[1-9]/u.test(compact.slice(end)) ? '1' : ''));
 };
 
+const isPreviewEnum = (key: string): boolean => {
+  const { fields } = modelPreviewSchema;
+  return Object.hasOwn(fields, key) && fields[key]!.type.kind === 'enum';
+};
+
 const previewInput = (
   key: string,
   token: ProgramToken,
@@ -55,7 +60,7 @@ const previewInput = (
   if (token.kind === 'identifier' && (value === 'true' || value === 'false'))
     return { kind: 'boolean', value: value === 'true', span };
   return {
-    kind: modelPreviewSchema.fields[key]?.type.kind === 'enum' ? 'path' : 'string',
+    kind: isPreviewEnum(key) ? 'path' : 'string',
     value,
     span,
   };
