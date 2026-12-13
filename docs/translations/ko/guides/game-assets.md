@@ -9,10 +9,11 @@ Minecraft 팩은 여러 전달 대상 중 하나입니다. 일반 복셀·로우
 알베도는 sRGB로 작성합니다. 월드 색 보정은 선형 HDR 색상에 카메라의 목표 노출값(EV)을 적용합니다. 카메라가 없으면 룩의 EV를 사용합니다. 이어서 Khronos PBR Neutral 톤 매핑과 지정한 차가운 색조·따뜻한 색조를 적용하고, 18% 회색을 기준으로 휘도 대비를 조정합니다. 화면에 표시하기 전에 채도를 압축합니다. 디스플레이 전송 함수는 한 번만 적용합니다.
 
 - Three.js는 월드 후처리 패스와 65³ 반정밀도 부동소수점 LUT를 사용합니다. 캔버스 패스에서 sRGB로 인코딩합니다.
-- Unity 6에서는 선형 색 공간과 HDR을 사용합니다. 후처리 전에 URP Full Screen Pass Renderer Feature를 하나 추가하고 Color를 가져오도록 설정합니다. `AshfoxWorldGrade.shader`의 `Ashfox/WorldGrade` 셰이더를 사용하는 머티리얼을 지정합니다. 후처리 볼륨을 인수로 전달해 `ConfigureWorldAtmosphere`를 호출합니다. 활성 월드가 전역 색 보정 매개변수를 제공합니다.
+- Unity 6에서는 선형 색 공간과 HDR을 사용하고 카메라 후처리를 켠 뒤 전역 URP Volume을 설정합니다. 추가 광원은 픽셀 단위로 계산하도록 설정하고 렌더러에 Screen Space Ambient Occlusion을 추가합니다. `world.SetQuality("high")`와 `world.ConfigureWorldAtmosphere(sun, skyMaterial, volume)`을 호출합니다. SDK는 전용 프로파일에 ACES, Bloom, Color Adjustments, Split Toning, Vignette를 적용합니다. 색 보정이 두 번 적용되지 않도록 기존 WorldGrade 전체 화면 패스를 제거합니다.
+  플레이어 빌드에 `Hidden/Ashfox/PointDepth`를 비롯한 생성된 셰이더를 포함합니다. 청크와 구조물을 등록할 때 GLB 바이트를 전달합니다. 임포터는 정점 순서를 유지하고 Unity UV 채널 5(`TEXCOORD5`)를 `_LIGHT_ST` 원본 바이트 전용으로 남겨 두어야 합니다. SDK는 보간 전에 색조와 블록 조명을 디코딩합니다. `world.ApplyGlbLook(bytes)`로 GLB의 룩을 선택합니다. 매 프레임 `runtime.Update(delta, camera)`를 호출해 표면의 젖은 정도와 그림자를 갱신합니다.
 - Godot 4.3 이상에서는 Forward+를 사용하고 `configure_world_atmosphere`에 WorldEnvironment를 전달합니다. 컴포지터가 투명도 처리 후 리졸브된 HDR 색상을 보정합니다. Unity와 Godot은 화면에 표시할 때 디스플레이 전송 함수를 적용합니다.
 
-Unity와 Godot용 어댑터는 모두 색 보정 전에 선형 HDR 공간에서 블룸을 추출하고 합성합니다. URP Bloom, Godot Glow, 다른 톤 매퍼와 추가 색상 조정 기능은 꺼 둡니다. 모델과 SDK를 함께 다시 빌드합니다.
+Unity와 Godot용 어댑터는 모두 색 보정 전에 선형 HDR 공간에서 블룸을 추출하고 합성합니다. Godot Glow와 추가 톤 매퍼는 꺼 둡니다. 모델과 SDK를 함께 다시 빌드합니다.
 
 조명을 받는 `painterly` 표면에서는 보호되지 않은 색상 램프의 알베도에 변화를 줍니다. 오클루전은 ORM에 유지합니다. 명시한 PBR 설정은 차트 이름에서 독립된 토큰으로 쓰인 `steel` 등의 재질 단서보다 우선합니다. 차트 이름이 `blade`뿐이면 중립 기본값을 사용합니다. 팔레트 역할별 색조 깊이 감사에서는 같은 역할 안에 눈에 띄게 구분되는 색조가 모여 일관된 영역을 이루는지 확인합니다.
 
