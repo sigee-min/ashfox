@@ -21,7 +21,6 @@ import {
   testKnightArmorCapture,
   testKnightFlipbookCapture,
 } from './support/armorcapture';
-import { captureShowcaseWorld } from './support/showcasecapture';
 import { captureWorldFrames } from './support/worldcapture';
 import { measureFrame, verifyLitStreet } from './support/nightgrade';
 import {
@@ -427,11 +426,6 @@ const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
       await testModelSheetEncodes(browser);
       await testStudioLooks(root, browser);
     }),
-  'showcase-1': () => captureShowcaseWorld(1, 5),
-  'showcase-2': () => captureShowcaseWorld(2, 5, 160),
-  'showcase-3': () => captureShowcaseWorld(3, 5),
-  'showcase-4': () => captureShowcaseWorld(4, 5),
-  'showcase-5': () => captureShowcaseWorld(5, 5),
   'world-road': () => testWorldTextures('road'),
   'world-barn': () => testWorldTextures('barn'),
   'world-tavern': () => testWorldTextures('tavern'),

@@ -2,24 +2,18 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { decodePngBytesRgba } from '@ashfox/engine-core';
-import { checkWorldQuantAndDraws } from '../../../../../packages/engine-core/src/audit/world/chunkPerf';
-import { checkChunkDrawBudget } from '../../../../../packages/engine-core/src/audit/world/drawBudget';
-import { verifyChunkBytes } from './graphics';
-import { SHOWCASE, roundRobinPart, showcaseWorldFiles } from './showcaseslice';
-import { captureWorldFrames, declaredWorldShot, type WorldShot } from './worldcapture';
+import { checkWorldQuantAndDraws } from '../../../../packages/engine-core/src/audit/world/chunkPerf';
+import { checkChunkDrawBudget } from '../../../../packages/engine-core/src/audit/world/drawBudget';
+import { verifyChunkBytes } from './support/graphics';
+import { SHOWCASE, roundRobinPart, showcaseWorldFiles } from './support/showcaseslice';
+import { captureWorldFrames, declaredWorldShot, type WorldShot } from './support/worldcapture';
 
-const countSourceFiles = (dir: string): number => {
-  let count = 0;
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (!entry.isDirectory()) count++;
-    else if (
-      dir !== SHOWCASE ||
-      !['dist', '.ashfox-cache', '.ashfox-cache-domains'].includes(entry.name)
-    ) {
-      count += countSourceFiles(path.join(dir, entry.name));
-    }
-  }
-  return count;
+const countSourceFiles = (): number => {
+  const excluded = new Set(['dist', '.ashfox-cache', '.ashfox-cache-domains']);
+  return fs.readdirSync(SHOWCASE, { recursive: true, withFileTypes: true }).filter((entry) => {
+    const relative = path.relative(SHOWCASE, entry.parentPath);
+    return !entry.isDirectory() && !excluded.has(relative.split(path.sep)[0]!);
+  }).length;
 };
 
 const verifyFrame = (bytes: Buffer, shot: WorldShot, label: string) => {
@@ -77,14 +71,23 @@ const captureFile = async (file: string, maxEdge?: number) => {
   assert.ok(!frames[0]!.equals(frames[1]!), file + ' returned identical camera frames');
 };
 
-export const captureShowcaseWorld = async (
-  index: number,
-  total: number,
-  maxEdge?: number,
-): Promise<void> => {
-  const count = countSourceFiles(SHOWCASE);
+const main = async () => {
+  const count = countSourceFiles();
   assert.ok(count < 512, `Showcase has ${count} files, expected fewer than 512`);
-  const files = roundRobinPart(showcaseWorldFiles(), index, total);
-  assert.ok(files.length, 'Empty showcase capture partition ' + index);
-  for (const file of files) await captureFile(file, maxEdge);
+  const registry = require('./captureGroups.json') as Readonly<Record<string, string>>;
+  const groups = Object.keys(registry).filter((key) => registry[key] === path.basename(__filename));
+  const requested = process.env.ASHFOX_CAPTURE_GROUP;
+  const worlds = showcaseWorldFiles();
+  for (const group of requested ? [requested] : groups) {
+    const index = groups.indexOf(group) + 1;
+    assert.equal(group, 'showcase-' + index);
+    const files = roundRobinPart(worlds, index, groups.length);
+    assert.ok(files.length, 'Empty showcase capture partition ' + index);
+    for (const file of files) await captureFile(file, group === 'showcase-2' ? 160 : undefined);
+  }
 };
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
