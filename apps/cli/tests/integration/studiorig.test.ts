@@ -1,3 +1,4 @@
+import { validateSinglePreview } from '../../../../packages/engine-core/src/project/directory/previewDecl';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -266,3 +267,39 @@ const runPartNodeCheck = async (): Promise<void> => {
   console.log('studio rig parity tests passed');
 };
 void runPartNodeCheck();
+
+for (const kind of ['model', 'structure', 'world', 'sprite', 'vfx', 'sound'] as const) {
+  for (const sheet of [
+    'inspect',
+    'turnaround',
+    'exterior',
+    'interior',
+    'cutaway',
+    'flipbook',
+  ] as const) {
+    const declaration = () =>
+      validateSinglePreview(
+        kind,
+        { name: 'sample', properties: { sheet } },
+        new Set(),
+        'test.ashfox',
+      );
+    const cli = () =>
+      resolveValidatedPreviewView(
+        kind,
+        { outputs: [], previews: [{ name: 'sample', sheet }] },
+        'sample',
+        false,
+      );
+    const allowed =
+      kind === 'structure' ||
+      (kind !== 'world' &&
+        (sheet === 'inspect' ||
+          sheet === 'flipbook' ||
+          (kind === 'model' && sheet === 'turnaround')));
+    for (const check of [declaration, cli]) {
+      if (allowed) assert.doesNotThrow(check, kind + ' ' + sheet);
+      else assert.throws(check, /sheet/, kind + ' ' + sheet);
+    }
+  }
+}

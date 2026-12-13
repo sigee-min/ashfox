@@ -1,10 +1,11 @@
 import { readDeclaration } from '@ashfox/internal-contracts';
 import {
   modelPreviewSchema,
+  ModelPreview,
   assertPreviewKey,
   type RawDeclaredPreview,
 } from '../../directory/previewDecl';
-import { expectTok, failDecl, readScalarToken } from '../../directory/declTokens';
+import { isDeclSymbol, expectTok, failDecl, readScalarToken } from '../../directory/declTokens';
 import { assertNewCameraBlock, parseCameraTokens } from '../../directory/cameraDecl';
 import type { ProgramToken } from '../syntax/lex';
 import { exactDecimal } from '../syntax/expression';
@@ -44,9 +45,10 @@ export const parsePreviewTokens = (
 ): { readonly preview: RawDeclaredPreview; readonly nextIndex: number } => {
   let i = startIndex;
   let name = 'default';
-  if (tokens[i]?.value !== '{') {
+  if (!isDeclSymbol(tokens[i], '{')) {
     const nameTok = tokens[i];
-    if (nameTok?.kind !== 'identifier') failDecl(file, 'Expected preview view name or "{"');
+    if (nameTok?.kind !== 'identifier')
+      failDecl(file, 'Expected preview view name or "{"', nameTok?.span);
     name = nameTok.value;
     i += 1;
   }
@@ -54,10 +56,10 @@ export const parsePreviewTokens = (
   const entries: Parameters<typeof readDeclaration>[1]['entries'][number][] = [];
   const fieldSpans: Record<string, SourceSpan> = Object.create(null);
   let camera: RawDeclaredPreview['camera'];
-  while (tokens[i] && tokens[i]!.value !== '}') {
+  while (tokens[i] && !isDeclSymbol(tokens[i], '}')) {
     const keyTok = tokens[i];
-    if (keyTok?.kind !== 'identifier') failDecl(file, 'Expected preview field name');
-    if (keyTok.value === 'camera' && tokens[i + 1]?.value === '{') {
+    if (keyTok?.kind !== 'identifier') failDecl(file, 'Expected preview field name', keyTok?.span);
+    if (keyTok.value === 'camera' && isDeclSymbol(tokens[i + 1], '{')) {
       assertNewCameraBlock(camera, file, keyTok.span);
       const nested = parseCameraTokens(tokens, i + 1, file);
       camera = nested.camera;
@@ -79,19 +81,12 @@ export const parsePreviewTokens = (
   }
   i = expectTok(tokens, i, '}', file);
   fieldSpans[''] = { start: tokens[startIndex]!.span.start, end: tokens[i - 1]!.span.end };
-  const result = readDeclaration(
-    modelPreviewSchema,
+  const preview = new ModelPreview(
+    name,
     { entries, span: fieldSpans[''] },
-    { schemas: {}, imports: new Set() },
+    fieldSpans,
+    camera,
+    file,
   );
-  const error = result.diagnostics[0];
-  if (error)
-    failDecl(
-      file,
-      error.message +
-        (error.suggestions?.length ? ' Did you mean "' + error.suggestions[0] + '"?' : ''),
-      error.span,
-    );
-  const properties = result.value!;
-  return { preview: { name, properties, fieldSpans, ...(camera ? { camera } : {}) }, nextIndex: i };
+  return { preview, nextIndex: i };
 };

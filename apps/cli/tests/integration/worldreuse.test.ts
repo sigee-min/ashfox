@@ -49,7 +49,7 @@ world multiview_water_probe {
 const VIEWS = ['water_opaque', 'water_transparent'] as const;
 
 const checkFoggedRain = async (browser: ChromeRenderer): Promise<void> => {
-  const result = (await browser.evaluate('WorldTextureTest.verifyFoggedRainTransparentSrgb()')) as {
+  const result = (await browser.evaluate('WorldTextureTest.verifyFoggedRainCoverage()')) as {
     readonly foregroundPixels: number;
     readonly fogShiftMax: number;
     readonly maxChannelDelta: number;
@@ -58,7 +58,7 @@ const checkFoggedRain = async (browser: ChromeRenderer): Promise<void> => {
   assert.ok(result.fogShiftMax >= 15, `expected active fog color shift, got ${result.fogShiftMax}`);
   assert.ok(
     result.maxChannelDelta <= 1,
-    `ObservationOutput fogged transparent rain diverged from native sRGB by ${result.maxChannelDelta}`,
+    `ObservationOutput fogged transparent rain diverged from SDK coverage output by ${result.maxChannelDelta}`,
   );
 };
 
@@ -146,7 +146,8 @@ describe('world render reuse', () => {
     assert.deepEqual(counts, [0, 0, 0, 0]);
   });
 
-  it('matches native sRGB for transparent rain with fog', () => checkFoggedRain(capture!.browser));
+  it('matches SDK coverage output for transparent rain with fog', () =>
+    checkFoggedRain(capture!.browser));
   it('preserves frame parity between nearby water elevations', () =>
     checkWaterElevation(capture!.browser));
   it('preserves PNG parity and disposes ripple textures on scope change', () =>

@@ -9,7 +9,6 @@ import {
   bindReceiverMask,
   computeWorldFrustumPlanes,
   createAshfoxWorldAtmosphere,
-  createAshfoxWorldPost,
   createWorldLifeController,
   isWorldWaterMesh,
   worldLifeModels,
@@ -25,7 +24,7 @@ import { disposeGlbTree } from './glbLoad';
 import type { WorldObservationLook, WorldObservationPayload } from './observation/contract';
 import { loadWorldFromManifestUrl } from './worldLoader';
 import { ObservationStage, createRainStreaks, rainShelter } from './worldLook';
-import { ObservationOutput, drawTransparentWorld } from './worldOutput';
+import { ObservationOutput } from './worldOutput';
 
 const loadGlb = (loader: GLTFLoader, url: string): Promise<{ readonly scene: THREE.Group }> =>
   new Promise((resolve, reject) => {
@@ -69,10 +68,7 @@ const createWorldRenderer = (
     preserveDrawingBuffer: true,
     alpha: true,
   });
-  // Observation renders write either into linear HDR post targets (whose grade shader encodes
-  // sRGB directly) or through ObservationOutput.renderTransparent (which selects sRGB transfer
-  // in-shader). Keeping the renderer linear prevents Three's program cache key from splitting
-  // world materials across srgb and srgb-linear when views switch between transparent and opaque.
+  // The HDR grade shader encodes sRGB for both backgrounds.
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -136,7 +132,7 @@ interface WorldRenderHost {
   readonly scene: THREE.Scene;
   readonly renderer: THREE.WebGLRenderer;
   readonly atmo: Atmosphere;
-  readonly post: ReturnType<typeof createAshfoxWorldPost>;
+  readonly output: ObservationOutput;
 }
 
 interface CaptureHooks {
@@ -163,7 +159,6 @@ class ObservationWorld {
   private activeLook?: string;
   private readonly originalMeta: Readonly<Record<string, unknown>>;
   private activeState?: AshfoxWorldStateMeta;
-  private readonly output = new ObservationOutput();
   private readonly rainMaterial = new THREE.LineBasicMaterial({
     color: 0xd8e4f0,
     transparent: true,
@@ -271,7 +266,7 @@ class ObservationWorld {
       });
       this.updateWater(first);
       onPrepared?.({ worldRoot: this.root, lifeGroup: life.group });
-      this.bindOutput(life, first, onPrepared);
+      this.pinPrecision(life, first, onPrepared);
       const shadowView = this.prepareShadows(camera, stageName, onPrepared);
       this.draw(payload, camera, look, windSpeed, hooks?.onRain);
       this.lastShadowView = shadowView;
@@ -328,7 +323,7 @@ class ObservationWorld {
     this.water.update(first ? 1.2 : 0, this.host.atmo.getWaterEnv());
   }
 
-  private bindOutput(
+  private pinPrecision(
     life: ReturnType<typeof createWorldLifeController>,
     first: boolean,
     onPrepared?: WorldPreparedHook,
@@ -336,7 +331,6 @@ class ObservationWorld {
     const root = first || onPrepared ? this.root : life.group;
     if (root === life.group && (this.staticShadows || !root.children.length)) return;
     pinWorldPrecision(root);
-    this.output.bindRoot(root);
   }
 
   private prepareShadows(
@@ -361,19 +355,15 @@ class ObservationWorld {
     windSpeed: number,
     onRain: CaptureHooks['onRain'],
   ): void {
-    const { scene, renderer, post } = this.host;
+    const { scene, output } = this.host;
     const rain = createRainStreaks(camera, look.rain, windSpeed, this.rainMaterial, this.sheltered);
     if (rain) {
       bindReceiverMask(this.rainMaterial);
-      this.output.bind(this.rainMaterial);
       scene.add(rain);
     }
     try {
       if (rain) onRain?.(rain);
-      post.setEnabled(!payload.transparent);
-      if (payload.transparent)
-        drawTransparentWorld(renderer, scene, camera, this.water, this.output);
-      else post.render(camera, 0);
+      output.render(camera, Boolean(payload.transparent));
     } finally {
       if (rain) {
         rain.removeFromParent();
@@ -415,14 +405,9 @@ export class WorldObservationRenderer {
     const scene = new THREE.Scene();
     const renderer = this.renderer;
     const atmo = createAshfoxWorldAtmosphere(scene, renderer, { quality });
-    try {
-      const post = createAshfoxWorldPost(renderer, scene, { quality });
-      this.host = { quality, scene, renderer, atmo, post };
-      return this.host;
-    } catch (error) {
-      atmo.dispose();
-      throw error;
-    }
+    const output = new ObservationOutput(renderer, scene, quality);
+    this.host = { quality, scene, renderer, atmo, output };
+    return this.host;
   }
 
   async capture(
@@ -464,7 +449,7 @@ export class WorldObservationRenderer {
   private releaseHost(): void {
     if (!this.host) return;
     this.releaseWorld();
-    this.host.post.dispose();
+    this.host.output.dispose();
     this.host.atmo.dispose();
     this.host = undefined;
   }

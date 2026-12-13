@@ -117,9 +117,62 @@ function checkLighting(frame: Buffer, prior: Buffer, name: string, preset: strin
   assert.ok(different > 50, `${name} ${preset} must change foreground lighting`);
 }
 
+async function checkSheetFocus(browser: ChromeRenderer, name: string, source: string) {
+  const structure = name === 'stone_pad';
+  const capture = async (options: string, scale = 1) => {
+    const block = `preview sample {
+      width = ${192 * scale}; height = ${160 * scale}; background = transparent;
+      camera { preset = portrait_subject; focus = subject; aperture = 0.5; max_coc_px = 12; exposure_mode = auto; }
+      ${options}
+    }`;
+    const fixture = { name: name + '.ashfox', files: {}, source: source.replace('{', '{' + block) };
+    const asset = prepare(sealObservation(fixture), { previewViews: ['sample'] });
+    const media = await renderMedia(asset, 'sample', browser, new AbortController().signal);
+    const image = decodePngBytesRgba(media.bytes);
+    assert.ok(image);
+    return Buffer.from(image.rgba);
+  };
+  const sheet = await capture('sheet = turnaround;', 2);
+  const angles = [
+    structure ? 'azimuth = 180; elevation = 12;' : 'camera = front;',
+    `camera = perspective; azimuth = 45; elevation = ${structure ? 22 : 20};`,
+  ];
+  for (const [column, angle] of angles.entries()) {
+    const single = await capture(angle);
+    // Exclude badges and the two-pixel grid dividers.
+    for (let y = 25; y < 159; y++) {
+      const start = (y * 384 + column * 192 + 1) * 4;
+      const reference = (y * 192 + 1) * 4;
+      assert.ok(
+        sheet
+          .subarray(start, start + 190 * 4)
+          .equals(single.subarray(reference, reference + 190 * 4)),
+        `${name} tile ${column} row ${y}`,
+      );
+    }
+  }
+}
+
 export async function testStudioLooks(root: string, browser: ChromeRenderer) {
   await waitForMeshoptEncoder();
   for (const [name, source] of studioSources) {
+    await checkSheetFocus(browser, name, source);
+    const fixture = studioFixture(name, source, 'sunlit_voxel');
+    const lens = (fov: number, ev: number) =>
+      studioFrame(
+        browser,
+        {
+          ...fixture,
+          source: fixture.source.replace(
+            'preview sample {',
+            `preview sample { camera { fov = ${fov}; exposure_mode = manual; ev_compensation = ${ev}; }`,
+          ),
+        },
+        'sample',
+      );
+    const normal = await lens(30, 0);
+    assert.notDeepEqual(await lens(60, 0), normal, name + ' changes projection');
+    checkLighting(await lens(30, -1), normal, name, 'manual exposure');
     const frames: Buffer[] = [];
     for (const preset of studioPresets) {
       const frame = await studioFrame(browser, studioFixture(name, source, preset), 'sample');

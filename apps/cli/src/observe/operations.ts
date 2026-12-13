@@ -207,7 +207,14 @@ const mediaPayload = (asset: Prepared, v: ViewOptions): unknown => {
 export const renderWorldTopMedia = (
   world: Parameters<typeof renderWorldTopMapPng>[0],
   v: ViewOptions,
-): Uint8Array => renderWorldTopMapPng(world, v.width, v.height, v.background === 'transparent');
+): Uint8Array =>
+  renderWorldTopMapPng(
+    world,
+    v.width,
+    v.height,
+    v.background === 'transparent',
+    v.resolvedCamera?.exposure.targetEv,
+  );
 
 const assertMediaBudget = (bytes: number): void => {
   if (bytes > MEDIA_LIMIT_BYTES)

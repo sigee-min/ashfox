@@ -1,5 +1,5 @@
 import { type BinEntry, WorldSpatialBins } from './spatialBins';
-import { clamp01, round2 } from '@ashfox/internal-contracts';
+import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldCompiledBridge, WorldCompiledRoad } from './contract';
 
 /** Snaps any 2D vector onto the nearest cardinal unit direction (`+X | -X | +Z | -Z`). */
@@ -135,11 +135,7 @@ const buildDeckIndex = (bridges: readonly WorldCompiledBridge[]) => {
   const candidates = deckCandidates(bridges, 0);
   const lookup: DeckLookup = (x, z) =>
     candidates(x, z).find(({ value }) => isPointOnBridgeDeck(value, x, z))?.value;
-  const onRoad = (name: string, x: number, z: number) =>
-    candidates(x, z).find(
-      ({ value }) => value.roadName === name && isPointOnBridgeDeck(value, x, z),
-    )?.value;
-  return { lookup, onRoad };
+  return { lookup, candidates };
 };
 
 const getDeckIndex = (bridges: readonly WorldCompiledBridge[]) => {
@@ -167,21 +163,16 @@ const isTangentAligned = (
   return Math.abs((dx / len) * deck.direction[0] + (dz / len) * deck.direction[1]) >= 0.45;
 };
 
-/** Clamps every road polyline point that lies on a deck of that road to that deck's surface profile. */
-export const alignRoadsToBridgeDecks = (
-  roads: readonly WorldCompiledRoad[],
-  bridges: readonly WorldCompiledBridge[],
-): readonly WorldCompiledRoad[] => {
-  if (!bridges.length) return roads;
-  const { onRoad } = getDeckIndex(bridges);
-  return roads.map((road) => {
-    let points: WorldCompiledRoad['points'][number][] | undefined;
-    for (const [i, p] of road.points.entries()) {
-      const deck = onRoad(road.name, p[0], p[2]);
-      if (!deck || !isTangentAligned(road.points, i, deck)) continue;
-      points ??= road.points.slice();
-      points[i] = [p[0], round2(bridgeDeckHeightAt(deck, p[0], p[2])), p[2]];
-    }
-    return points ? { ...road, points } : road;
+/** The owning road can return across its own deck at a different elevation. */
+export const projectRoadDecks = (road: WorldCompiledRoad, own: readonly WorldCompiledBridge[]) => {
+  const { candidates } = getDeckIndex(own);
+  const locked: boolean[] = [];
+  const points = road.points.map(([x, y, z], i): [number, number, number] => {
+    const deck = candidates(x, z).find(
+      ({ value }) => isPointOnBridgeDeck(value, x, z) && isTangentAligned(road.points, i, value),
+    )?.value;
+    locked.push(i === 0 || i === road.points.length - 1 || deck !== undefined);
+    return [x, deck ? bridgeDeckHeightAt(deck, x, z) : y, z];
   });
+  return { points, locked };
 };

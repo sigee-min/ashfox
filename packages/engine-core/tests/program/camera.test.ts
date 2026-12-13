@@ -1,3 +1,5 @@
+import { parsePreviewTokens } from '../../src/project/program/asset/preview';
+import { lexProgramSource } from '../../src/project/program/syntax/lex';
 import { mock } from 'node:test';
 const sourceLexer: typeof import('../../src/project/source/lexer') = require('../../src/project/source/lexer');
 import {
@@ -437,3 +439,55 @@ const testAssetGlbs = async (): Promise<void> => {
   }
 };
 globalThis.__ashfoxEngineTestPromises?.push(testAssetGlbs());
+
+{
+  const parse = (source: string) =>
+    parsePreviewTokens(lexProgramSource(source).tokens, 1, 'preview.ashfox').preview;
+  for (const block of ['preview { width = 16; }', 'preview named { camera { fov = 60; } }']) {
+    for (const match of block.matchAll(/[{}=;]/g)) {
+      const index = match.index;
+      const broken = block.slice(0, index) + '"' + match[0] + '"' + block.slice(index + 1);
+      assert.throws(
+        () => parse(broken),
+        (err: unknown) =>
+          err instanceof SourceFailureError &&
+          err.diagnostics[0]?.location?.span?.start.offset === index,
+        broken,
+      );
+    }
+  }
+  const valid = parse('preview { clip = ";"; camera { fov = 60; } }');
+  assert.equal(valid.properties.clip, ';');
+  assert.equal(valid.camera?.fov, 60);
+}
+
+for (const camera of [
+  { fov: 40 },
+  { aperture: 8 },
+  { distance: 4 },
+  { focus: 'subject' as const },
+  { max_coc_px: 3 },
+]) {
+  assert.throws(
+    () =>
+      validateSinglePreview(
+        'world',
+        { name: 'top', properties: { camera: 'top' }, camera },
+        new Set(),
+        'map.ashfox',
+      ),
+    /Top-down maps/,
+  );
+}
+
+{
+  for (const bad of ['15', '2049', '16.00000000000000001']) {
+    const text = `preview { width = ${bad}; }`;
+    assert.throws(
+      () => parsePreviewTokens(lexProgramSource(text).tokens, 1, 'bad.ashfox'),
+      (err: unknown) =>
+        err instanceof SourceFailureError &&
+        err.diagnostics[0]?.location?.span?.start.offset === text.indexOf(bad),
+    );
+  }
+}

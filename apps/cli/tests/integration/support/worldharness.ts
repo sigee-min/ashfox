@@ -115,11 +115,8 @@ export function countNonOpaqueWorldPixels(): number[] {
   }
 }
 
-/**
- * Compares a fogged transparent rainy draw through ObservationOutput against a native-sRGB
- * WebGLRenderer draw so fog_fragment and colorspace_fragment stay in the same color space.
- */
-export const verifyFoggedRainTransparentSrgb = (): {
+/** Compare transparent rain against the SDK coverage pass with fog applied in linear HDR. */
+export const verifyFoggedRainCoverage = (): {
   readonly foregroundPixels: number;
   readonly fogShiftMax: number;
   readonly maxChannelDelta: number;
@@ -143,34 +140,34 @@ export const verifyFoggedRainTransparentSrgb = (): {
   if (!rain) throw new Error('expected rain streaks');
   scene.add(rain);
 
+  const output = new ObservationOutput(glRenderer, scene, 'high');
+  const post = createAshfoxWorldPost(glRenderer, scene, { quality: 'high', alpha: 'coverage' });
   try {
-    glRenderer.render(scene, camera);
+    post.setEnabled(true);
+    post.render(camera, 0);
     const unfogged = readProbePixels(glRenderer);
 
     scene.fog = new THREE.FogExp2(0x7c98b8, 0.08);
-    glRenderer.render(scene, camera);
-    const nativeSrgb = readProbePixels(glRenderer);
+    post.render(camera, 0);
+    const reference = readProbePixels(glRenderer);
 
-    const output = new ObservationOutput();
-    output.bindRoot(scene);
-    output.renderTransparent(glRenderer, scene, camera);
+    output.render(camera, true);
     const observed = readProbePixels(glRenderer);
 
     let foregroundPixels = 0;
     let fogShiftMax = 0;
     let maxChannelDelta = 0;
-    for (let i = 0; i < nativeSrgb.length; i += 4) {
-      if (nativeSrgb[i + 3]! > 0) foregroundPixels++;
+    for (let i = 0; i < reference.length; i += 4) {
+      if (reference[i + 3]! > 0) foregroundPixels++;
       for (let c = 0; c < 4; c++) {
-        fogShiftMax = Math.max(fogShiftMax, Math.abs(nativeSrgb[i + c]! - unfogged[i + c]!));
-        maxChannelDelta = Math.max(
-          maxChannelDelta,
-          Math.abs(observed[i + c]! - nativeSrgb[i + c]!),
-        );
+        fogShiftMax = Math.max(fogShiftMax, Math.abs(reference[i + c]! - unfogged[i + c]!));
+        maxChannelDelta = Math.max(maxChannelDelta, Math.abs(observed[i + c]! - reference[i + c]!));
       }
     }
     return { foregroundPixels, fogShiftMax, maxChannelDelta };
   } finally {
+    output.dispose();
+    post.dispose();
     rain.geometry.dispose();
     material.dispose();
     glRenderer.dispose();

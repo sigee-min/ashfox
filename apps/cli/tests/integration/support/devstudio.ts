@@ -6,6 +6,7 @@ export const stubStudio: ViewerContext['createStudioEnvironment'] = (_renderer, 
   scene.add(key);
   return {
     prepare() {},
+    setCamera() {},
     render() {},
     rebake() {},
     setBackdrop() {},

@@ -104,8 +104,22 @@ const run = async (): Promise<void> => {
   );
   assert.match(renderWorldSrc, /packages\/library\/sdk\/three\/adapters\/v185/);
   assert.match(renderWorldSrc, /\bcreateAshfoxWorldAtmosphere\b/);
-  assert.match(renderWorldSrc, /\bcreateAshfoxWorldPost\b/);
   assert.match(renderWorldSrc, /\bmountAshfoxWorldWater\b/);
+
+  // Perspective previews delegate both alpha modes to the same SDK post pass.
+  assert.match(renderWorldSrc, /import \{ ObservationOutput \} from '\.\/worldOutput'/);
+  assert.match(renderWorldSrc, /\bnew ObservationOutput\(/);
+  assert.match(renderWorldSrc, /\boutput\.render\(camera, Boolean\(payload\.transparent\)\)/);
+  const outputSrc = fs.readFileSync(
+    path.join(REPO_ROOT, 'packages/render-core/src/worldOutput.ts'),
+    'utf8',
+  );
+  assert.match(
+    outputSrc,
+    /import \{ createAshfoxWorldPost \} from '\.\.\/\.\.\/library\/sdk\/three\/adapters\/v185'/,
+  );
+  assert.match(outputSrc, /\bcreateAshfoxWorldPost\(/);
+  assert.match(outputSrc, /alpha: transparent \? 'coverage' : 'receiver'/);
 
   // 3. Three.js atmosphere executes cleanly in Node without WebGL renderer
   const transpiled = ts.transpileModule(threeTs, {

@@ -5,7 +5,7 @@ import {
   type WorldProduct,
 } from '../../../../compiler/world/contract';
 import type { ResolvedLook } from '../../../../../../../packages/library/sdk/spec/look';
-import { clamp01 } from '@ashfox/internal-contracts';
+import { clamp01, srgbChannelToLinear, linearChannelToSrgb } from '@ashfox/internal-contracts';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { sampleVoxelColumnWater } from './worldColumns';
@@ -329,7 +329,11 @@ export const renderWorldTopMapPng = (
   widthPx = 512,
   heightPx = widthPx,
   transparent = false,
+  exposureEv = 0,
 ): Uint8Array => {
+  const gain = 2 ** exposureEv;
+  const expose = (channel: number) =>
+    gain === 1 ? channel : 255 * linearChannelToSrgb(srgbChannelToLinear(channel / 255) * gain);
   const w = Math.max(16, Math.round(widthPx));
   const h = Math.max(16, Math.round(heightPx));
   const hf = product.heightfield;
@@ -346,7 +350,7 @@ export const renderWorldTopMapPng = (
       const inBounds = Math.abs(wx) <= half && Math.abs(wz) <= half;
       if (!inBounds && transparent) continue;
       const [r, g, b] = inBounds ? shadeTopDownPixel(product, wx, wz, sunDir) : [14, 18, 24];
-      setPixel(rgba, w, h, px, py, r, g, b);
+      setPixel(rgba, w, h, px, py, expose(r), expose(g), expose(b));
     }
   }
   drawMapOverlays(product, rgba, w, h);

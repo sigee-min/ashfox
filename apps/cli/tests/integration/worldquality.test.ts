@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { waitForMeshoptEncoder } from '@ashfox/engine-core';
+import { decodePngBytesRgba, waitForMeshoptEncoder } from '@ashfox/engine-core';
 import { LOOK_QUALITY_TIERS } from '@ashfox/engine-core/exports/worldSdk';
 import { build, type BuildOptions } from 'esbuild';
 import { deriveTimeStages } from '../../../../packages/engine-core/src/compiler/world/atmoLook';
@@ -19,7 +19,8 @@ import { ChromeRenderer } from '../../src/observe/chrome';
 import { renderMedia } from '../../src/observe/operations';
 import { prepareObservation, sealObservation } from '../../src/observe/prepare';
 
-const views = ['lagoon', 'reef', 'inlet', 'sunset', 'flags', 'reset'] as const;
+const views = ['lagoon', 'reef', 'inlet', 'sunset', 'flags', 'reset', 'dim'] as const;
+const transparentViews = ['clear_normal', 'clear_dim'] as const;
 const preview = (name: string, options: string) => `
   preview ${name} {
     camera = perspective;
@@ -34,6 +35,12 @@ const preview = (name: string, options: string) => `
     rain = 0.25;
     ${options}
   }`;
+
+const transparentPreview = (name: string, ev: number) =>
+  preview(name, 'background = transparent;').replace(
+    'fov = 52;',
+    `fov = 52; exposure_mode = manual; ev_compensation = ${ev};`,
+  );
 
 const source = `ashfox 1
 world tidal_glass {
@@ -52,6 +59,9 @@ world tidal_glass {
   ${preview(views[3], '')}
   ${preview(views[4], 'look = overcast_moody; quality = mobile;')}
   ${preview(views[5], '')}
+  ${preview(views[6], '').replace('fov = 52;', 'fov = 52; exposure_mode = manual; ev_compensation = -2;')}
+  ${transparentPreview(transparentViews[0], 0)}
+  ${transparentPreview(transparentViews[1], -2)}
   region island {
     landform = island;
     at = (0, 0);
@@ -171,7 +181,9 @@ async function bundleObserver(): Promise<string> {
 
 async function verifyShots(file: string, browser: ChromeRenderer): Promise<string> {
   const snapshot = sealObservation({ file });
-  const asset = await prepareObservation(snapshot, { previewViews: views });
+  const asset = await prepareObservation(snapshot, {
+    previewViews: [...views, ...transparentViews],
+  });
   assert.ok(asset.worldView);
   assert.equal(new Set(asset.worldView.bundles.values()).size, 1);
   const signal = new AbortController().signal;
@@ -240,6 +252,24 @@ async function verifyShots(file: string, browser: ChromeRenderer): Promise<strin
   assert.notEqual(frames[3], frames[0]);
   assert.equal(frames[4], frames[3]);
   assert.equal(frames[5], frames[0]);
+  assert.notEqual(frames[6], frames[5]);
+  const foreground = async (name: string) => {
+    const media = await renderMedia(asset, name, browser, signal);
+    const image = decodePngBytesRgba(media.bytes);
+    assert.ok(image);
+    const alpha = image.rgba.filter((_, i) => i % 4 === 3);
+    assert.ok(alpha.includes(0) && alpha.includes(255));
+    let rgb = 0;
+    for (let i = 0; i < image.rgba.length; i += 4) {
+      if (image.rgba[i + 3] === 255)
+        rgb += image.rgba[i]! + image.rgba[i + 1]! + image.rgba[i + 2]!;
+    }
+    return { alpha, rgb };
+  };
+  const normal = await foreground(transparentViews[0]);
+  const dim = await foreground(transparentViews[1]);
+  assert.deepEqual(dim.alpha, normal.alpha);
+  assert.ok(dim.rgb < normal.rgb, 'manual -2 EV darkens transparent world foreground');
   checkStagePolicy(asset.worldView.world.look);
   return frames[3]!;
 }

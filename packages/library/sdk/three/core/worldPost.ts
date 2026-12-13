@@ -282,7 +282,9 @@ class WorldPostPass implements AshfoxWorldPost {
     const look = getActiveWorldPostLook(scene);
     const intent = this.options?.camera ?? look?.camera;
     const target = this.scaledSceneTarget(intent);
-    const reg = ud.__ashfoxWaterPostRegistry;
+    // The refraction pass writes SSR weights into alpha. For coverage, blend water
+    // with the foreground on its normal scene layer instead.
+    const reg = this.coverage ? undefined : ud.__ashfoxWaterPostRegistry;
     const waterVisible = hasVisibleWaterInFrustum(
       reg,
       camera,
