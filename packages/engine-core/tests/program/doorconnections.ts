@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import { isPointInPlacement } from '../../src/compiler/world/footprint';
 import {
   doorObstructions,
-  nearestStreetPoint,
+  indexStreetPoints,
 } from '../../src/compiler/world/village/doorConnections';
-import { reassertVillagePlazaSurface } from '../../src/compiler/world/village/lanes';
+import {
+  compileVillageLanes,
+  reassertVillagePlazaSurface,
+} from '../../src/compiler/world/village/lanes';
 import {
   gridCellIndex,
   type PlannedVillage,
@@ -36,14 +39,15 @@ const exhaustive = (entry: Entry, entries: readonly Entry[], points: readonly Xz
       score = d;
     }
   }
-  return best;
+  return { target: best, score };
 };
 
 const scoreDoors = (entries: readonly Entry[], points: readonly Xz[]) => {
   const blocked = doorObstructions(entries);
   const graph = { ...village.streetGraph, edges: [{ ...village.streetGraph.edges[0]!, points }] };
   const plan = { ...village, entries, streetGraph: graph };
-  return entries.map((e) => nearestStreetPoint(plan, e.doorThreshold, e.placement, blocked));
+  const nearest = indexStreetPoints(plan);
+  return entries.map((e) => nearest(e, blocked));
 };
 
 const verifyDestinations = () => {
@@ -68,8 +72,41 @@ const verifyDestinations = () => {
       destinations,
       entries.map((e) => exhaustive(e, entries, points)),
     );
-    assert.equal(destinations[0], points[entries.length - 1]);
+    assert.equal(destinations[0]!.target, points[entries.length - 1]);
   }
+};
+
+const streetProbes = (n: number) => {
+  let probes = 0;
+  const entries = Array.from({ length: n }, (_, i) => {
+    const x = (i % 16) * 30,
+      z = Math.floor(i / 16) * 30;
+    return {
+      ...base,
+      doorThreshold: [x, z] as const,
+      placement: { ...base.placement, position: [x + 5, 12, z] as const },
+    };
+  });
+  const points = entries.map(
+    ({ doorThreshold: [x, z] }) =>
+      new Proxy([x - 1, z] as const, {
+        get(target, key, receiver) {
+          if (key === '0' || key === '1') probes++;
+          return Reflect.get(target, key, receiver);
+        },
+      }),
+  );
+  const edge = { ...village.streetGraph.edges[0]!, points };
+  const nearest = indexStreetPoints({
+    ...village,
+    entries,
+    streetGraph: { ...village.streetGraph, edges: [edge] },
+  });
+  const blocked = doorObstructions(entries);
+  probes = 0;
+  entries.forEach((entry, i) => assert.equal(nearest(entry, blocked).target, points[i]));
+  assert.ok(probes > 0 && probes < 100 * n);
+  return probes;
 };
 
 const visits = (n: number) => {
@@ -155,8 +192,99 @@ const verifyPaint = (n: number) => {
   assert.deepEqual(env.roadMask, reference.roadMask);
 };
 
+const connector = (depth: number, wetX?: number, obstacle: Xz = [-5, 8]) => {
+  const env = makeEnv(65, 64);
+  if (wetX !== undefined) {
+    const idx = gridCellIndex(env, wetX, 8);
+    env.riverMask[idx] = 1;
+    env.baseHeights[idx] = env.seaLevel;
+  }
+  const other = {
+    ...base,
+    placement: {
+      ...base.placement,
+      alias: 'other',
+      position: [obstacle[0], 12, obstacle[1]] as const,
+      footprint: [2, depth] as const,
+    },
+  };
+  const edge = {
+    ...village.streetGraph.edges[0]!,
+    points: [
+      [-16, 8],
+      [-14, 8],
+    ] as const,
+  };
+  const plan = {
+    ...village,
+    entries: depth ? [base, other] : [base],
+    streetGraph: { ...village.streetGraph, edges: [edge] },
+  };
+  const result = compileVillageLanes(plan, env);
+  const path = result.lanes.find((l) => l.targetAlias === 'hall');
+  if (!path) {
+    assert.equal(env.roadMask[gridCellIndex(env, -10, 8)], 0, 'no partial approach');
+    return undefined;
+  }
+  const points = path.points.map(([x, , z]) => [x, z] as const);
+  for (const [i, [x, z]] of points.entries()) {
+    const [ax, az] = points[i - 1] ?? [x, z];
+    for (const t of [0, 0.5, 1]) {
+      const idx = gridCellIndex(env, ax + (x - ax) * t, az + (z - az) * t);
+      assert.ok(env.roadMask[idx]! >= 0.9);
+    }
+  }
+  return points;
+};
+
+const verifyDetours = () => {
+  assert.equal(connector(0, 4), undefined, 'wet door');
+  assert.equal(connector(0, -8), undefined, 'wet approach');
+  assert.equal(connector(80), undefined, 'no bypass inside the map');
+  assert.deepEqual(
+    connector(2, undefined, [3, 7])?.at(-1),
+    [4, 9],
+    'meet the dry edge of a partly occupied doorway',
+  );
+  const straight = Array.from({ length: 19 }, (_, i) => [i - 14, 8]);
+  assert.deepEqual(connector(0), straight);
+  assert.deepEqual(connector(2), [
+    ...straight.slice(0, 8),
+    [-7, 9],
+    [-8, 10],
+    [-8, 11],
+    [-7, 11],
+    [-6, 11],
+    [-5, 11],
+    [-3, 11],
+    [-2, 11],
+    [-2, 10],
+    [-3, 9],
+    ...straight.slice(11),
+  ]);
+};
+
 export const verifyDoors = () => {
+  verifyDetours();
   verifyDestinations();
+  for (const points of [
+    [],
+    [
+      [4, 9],
+      [4, 7],
+    ],
+    [
+      [8, 8],
+      [10, 8],
+    ],
+    [
+      [7, 8],
+      [-300, 8],
+    ],
+  ] as const) {
+    assert.deepEqual(scoreDoors([base], points), [exhaustive(base, [base], points)]);
+  }
+  assert.ok(streetProbes(512) < 3 * streetProbes(256));
   assert.ok(visits(64) < 2.2 * visits(32));
   for (const n of [16, 32]) verifyPaint(n);
 };

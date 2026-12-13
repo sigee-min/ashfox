@@ -1,5 +1,5 @@
 import type { WorldCompiledLane, WorldCompiledRoad, WorldVillageExclusionMask } from '../contract';
-import { nearestStreetPoint, buildDoorWaypoints, doorObstructions } from './doorConnections';
+import { indexStreetPoints, buildDoorWaypoints, doorObstructions } from './doorConnections';
 import { sampleGridBilinear } from '../noise';
 import {
   clampAboveNeighborWater,
@@ -16,7 +16,7 @@ import {
   bakeLaneCurbBorders,
   bakePlazaSurface,
   buildRoadCoreLock,
-  gradeLaneOneBlockSteps,
+  prepareLaneGrade,
 } from './curbing';
 import { buildVillageFootprintMask, sealPlacementPads } from './padSeal';
 import {
@@ -27,7 +27,7 @@ import {
   repaveStreetOrder,
   stampModernUrbanRoadMarkings,
 } from './paving';
-import { detourGraphEdgesAroundEntries } from './streetDetour';
+import { detourDoorPath } from './streetDetour';
 import { rasterizePavingSegment } from './urbanCurb';
 
 type StripPoint = Xz | WorldCompiledLane['points'][number];
@@ -196,7 +196,7 @@ const buildStreetLane = (
   buildingsMask: BuildingMask,
 ): WorldCompiledLane => {
   const pts = stampStreetStrip(edge.points, edge.width, edge.surface, env, buildingsMask);
-  gradeLaneOneBlockSteps(pts, env, buildingsMask);
+  prepareLaneGrade(pts, env, buildingsMask)();
   const isModern = village.regime === 'modern_urban';
   const compiled: WorldCompiledLane = {
     id: edge.id,
@@ -226,40 +226,50 @@ const sampleDoorLaneMidPoints = (waypoints: readonly Xz[]): readonly Xz[] => {
   return midPts;
 };
 
+// A neighbouring footprint can occupy a corner of the threshold. The
+// connector may meet the same doorway one metre to either side, within its
+// half-width. Never shift a wet threshold onto dry land.
+const doorApproaches = (
+  entry: Entry,
+  env: VillageTerrainEnv,
+  mask: BuildingMask,
+): readonly Xz[] => {
+  const door = entry.doorThreshold;
+  const idx = gridCellIndex(env, ...door);
+  if (isWetCell(env, idx)) return [];
+  if (!mask[idx]) return [door];
+  const rad = (entry.placement.facingDeg * Math.PI) / 180;
+  const dx = Math.round(Math.cos(rad)),
+    dz = -Math.round(Math.sin(rad));
+  return [
+    [door[0] + dx, door[1] + dz],
+    [door[0] - dx, door[1] - dz],
+  ];
+};
+
 const buildDoorConnectorLane = (
   village: PlannedVillage,
   entry: Entry,
+  nearest: ReturnType<typeof indexStreetPoints>,
   blocked: ReturnType<typeof doorObstructions>,
   byAlias: ReadonlyMap<string, Entry>,
   env: VillageTerrainEnv,
   buildingsMask: BuildingMask,
-): WorldCompiledLane => {
-  const door = entry.doorThreshold;
-  const target = nearestStreetPoint(village, door, entry.placement, blocked);
-  const doorIdx = gridCellIndex(env, door[0], door[1]);
-  if (!env.lockedPads[doorIdx] && !isWetCell(env, doorIdx))
-    env.heights[doorIdx] = entry.placement.padElevation;
-  const rawMid = sampleDoorLaneMidPoints(buildDoorWaypoints(target, door, entry, blocked));
-  const detoured = detourGraphEdgesAroundEntries(
-    env,
-    [
-      {
-        id: 'door_tmp',
-        fromId: 'st',
-        toId: 'door',
-        rank: 'alley',
-        width: 2.4,
-        points: rawMid,
-        surface: 0,
-        isStepped: false,
-      },
-    ],
-    village.entries,
-    true,
-    true,
-  );
-  const midPts = detoured[0]?.points ?? rawMid;
+): WorldCompiledLane | null => {
+  const { target } = nearest(entry, blocked);
   const path = { targetAlias: entry.placement.alias, rank: 'alley', width: 2.4 } as const;
+  let midPts: readonly Xz[] | null = null;
+  for (const door of doorApproaches(entry, env, buildingsMask)) {
+    const rawMid = sampleDoorLaneMidPoints(buildDoorWaypoints(target, door, entry, blocked));
+    midPts = detourDoorPath(rawMid, village.entries, env, buildingsMask, path.width);
+    if (midPts) break;
+  }
+  if (!midPts) return null;
+  const threshold = gridCellIndex(env, ...entry.doorThreshold);
+  const doorIdx = buildingsMask[threshold]
+    ? gridCellIndex(env, ...midPts[midPts.length - 1]!)
+    : threshold;
+  if (!env.lockedPads[doorIdx]) env.heights[doorIdx] = entry.placement.padElevation;
   const pts = stampStreetStrip(
     midPts,
     path.width,
@@ -268,7 +278,7 @@ const buildDoorConnectorLane = (
     buildingsMask,
     entry.placement.padElevation,
   );
-  gradeLaneOneBlockSteps(pts, env, buildingsMask);
+  prepareLaneGrade(pts, env, buildingsMask)();
   const compiled: WorldCompiledLane = {
     id: `lane:${village.name}:${entry.placement.alias}`,
     ...path,
@@ -338,8 +348,13 @@ const gradeAllLanesSimultaneously = (
   buildingsMask: BuildingMask,
   roadCoreLock?: Uint8Array,
 ): void => {
+  const grades = lanes.map((lane) =>
+    prepareLaneGrade(lane.points, env, buildingsMask, roadCoreLock),
+  );
   for (let pass = 0; pass < 4; pass += 1) {
-    for (const lane of lanes) gradeLaneOneBlockSteps(lane.points, env, buildingsMask, roadCoreLock);
+    let changed = false;
+    for (const grade of grades) if (grade()) changed = true;
+    if (!changed) break;
   }
 };
 
@@ -393,10 +408,20 @@ export const compileVillageLanes = (
   const lanes: WorldCompiledLane[] = village.streetGraph.edges.map((edge) =>
     buildStreetLane(edge, village, env, buildingsMask),
   );
+  const nearest = indexStreetPoints(village);
   const blocked = doorObstructions(village.entries);
   const byAlias = firstEntries(village.entries);
   for (const entry of village.entries) {
-    lanes.push(buildDoorConnectorLane(village, entry, blocked, byAlias, env, buildingsMask));
+    const connector = buildDoorConnectorLane(
+      village,
+      entry,
+      nearest,
+      blocked,
+      byAlias,
+      env,
+      buildingsMask,
+    );
+    if (connector) lanes.push(connector);
   }
   gradeAllLanesSimultaneously(lanes, env, buildingsMask);
   sealPlacementPads(village, env);
