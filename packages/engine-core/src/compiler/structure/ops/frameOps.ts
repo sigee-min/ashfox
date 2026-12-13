@@ -148,7 +148,7 @@ export const runWeatherAndSocketOp = (
         size: state.size,
         voxels: state.voxels,
         states: state.states,
-        rooms: [...state.rooms.values()],
+        rooms: state.rooms,
         chimneyTops: state.chimneyTops,
         openings: state.openings,
         protectedAir: state.protectedAir,
