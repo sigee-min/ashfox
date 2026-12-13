@@ -162,7 +162,7 @@ export const hangEaveLamps = (ctx: DressingCtx, yard: BuildingYard): boolean => 
       {
         id: `lantern_eave_${p.alias}_${used.length - hung}`,
         asset: 'eave_lantern',
-        levelY: p.padElevation,
+        levelY: p.position[1],
       },
       {
         at: yardPoint(yard, m[0], m[1] + EAVE_LAMP_OFFSET_M),

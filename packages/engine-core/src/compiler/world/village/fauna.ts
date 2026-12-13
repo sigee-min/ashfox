@@ -7,6 +7,7 @@ import {
   placementLocalOffset,
   type PlacementBox,
 } from '../footprint';
+import { WorldSpatialBins } from '../spatialBins';
 import { hash2d, type Xz } from './contract';
 import type { WorldAnimal, WorldLifeLoop } from './lifeTypes';
 import {
@@ -36,18 +37,21 @@ const FORAGE_SPOTS = 4;
 const MIN_YARD_CELLS = 8;
 
 /** Hens scratch behind and beside their own house, never in a neighbour's yard. */
-const henYards = (s: WorldCompiledSettlement): readonly AnimalYard[] =>
-  s.placements.flatMap((p): readonly AnimalYard[] => {
+const henYards = (s: WorldCompiledSettlement): readonly AnimalYard[] => {
+  const bins = new WorldSpatialBins<PlacementBox>(HEN_RANGE_M * 2);
+  for (const p of s.placements) bins.add(placementBounds(p), p);
+  return s.placements.flatMap((p): readonly AnimalYard[] => {
     const kit = buildingRoleProfile(p.role).yard;
     const [x, , z] = p.position;
     const keepsHens = kit === 'farm' || (kit === 'cottage' && hash2d(x, z, 719) < HEN_SHARE);
     if (!keepsHens) return [];
     const isOwnGround = (cx: number, cz: number): boolean => {
+      if (placementLocalOffset(p, cx, cz)[1] >= p.footprint[1] * 0.5) return false;
+      // The home box bounds the search. Only a strictly closer neighbour can displace it.
       const d = distToPlacementBox(p, cx, cz);
-      return (
-        placementLocalOffset(p, cx, cz)[1] < p.footprint[1] * 0.5 &&
-        s.placements.every((q) => q === p || distToPlacementBox(q, cx, cz) >= d)
-      );
+      return bins
+        .queryRadius(cx, cz, d)
+        .every((q) => q === p || distToPlacementBox(q, cx, cz) >= d);
     };
     const footprint: Xz = [p.footprint[0] + HEN_RANGE_M * 2, p.footprint[1] + HEN_RANGE_M * 2];
     return [
@@ -60,6 +64,7 @@ const henYards = (s: WorldCompiledSettlement): readonly AnimalYard[] =>
       },
     ];
   });
+};
 
 const pastures = (s: WorldCompiledSettlement): readonly AnimalYard[] =>
   (s.village?.farmPlots ?? [])

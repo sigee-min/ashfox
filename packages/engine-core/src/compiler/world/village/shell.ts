@@ -32,8 +32,23 @@ export const isMasonry = (
   return block.solidOpaque;
 };
 
-const isOpenColumn = (grid: Grid, x: number, z: number): boolean => {
-  const y = groundLayer(grid);
+const gridCell = (
+  placement: WorldCompiledPlacement,
+  grid: Grid,
+  wx: number,
+  wy: number,
+  wz: number,
+) => {
+  const [ox, oy, oz] = structureFrameOffset(grid);
+  const [lx, lz] = placementLocalOffset(placement, wx, wz);
+  return [
+    Math.floor(lx - ox),
+    Math.floor(wy - placement.position[1] - oy),
+    Math.floor(lz - oz),
+  ] as const;
+};
+
+const isOpenColumn = (grid: Grid, x: number, y: number, z: number): boolean => {
   for (let h = 0; h < HEADROOM; h += 1) if (!isOpenVoxel(grid, x, y + h, z)) return false;
   return true;
 };
@@ -49,9 +64,8 @@ export const isUnbuiltGround = (
   if (!isPointInPlacement(entry.placement, wx, wz)) return true;
   const grid = entry.structureRef?.grid;
   if (!grid) return false;
-  const [ox, , oz] = structureFrameOffset(grid);
-  const [lx, lz] = placementLocalOffset(entry.placement, wx, wz);
-  return isOpenColumn(grid, Math.floor(lx - ox), Math.floor(lz - oz));
+  const { placement } = entry;
+  return isOpenColumn(grid, ...gridCell(placement, grid, wx, placement.padElevation, wz));
 };
 
 /** Outward heading of a wall in the building's own frame; the front looks along +Z. */
@@ -100,7 +114,7 @@ const wallCell = (
   for (let i = 0; i <= MAX_RECESS; i += 1) {
     const at = nx + nz > 0 ? depth - 1 - i : i;
     const [x, z] = nx !== 0 ? [at, along] : [along, at];
-    if (isOpenColumn(grid, x, z)) continue;
+    if (isOpenColumn(grid, x, y, z)) continue;
     if (!isMasonry(ref, grid, x, y, z)) return null;
     return { face: depth * 0.5 - i, blind: isMasonry(ref, grid, x, y + 1, z) };
   }
@@ -160,16 +174,12 @@ export const buildingAt = (
   wz: number,
 ): WallHit => {
   if (!isPointInPlacement(placement, wx, wz)) return 'open';
-  const above = wy - placement.padElevation;
   const grid = structureRef?.grid;
-  if (!structureRef || !grid) return above < (structureRef?.size[1] ?? 0) * 0.5 ? 'solid' : 'open';
-  const [ox, , oz] = structureFrameOffset(grid);
-  const [lx, lz] = placementLocalOffset(placement, wx, wz);
-  const [x, y, z] = [
-    Math.floor(lx - ox),
-    groundLayer(grid) + Math.floor(above),
-    Math.floor(lz - oz),
-  ];
+  if (!grid) {
+    const above = wy - placement.position[1];
+    return above >= 0 && above < (structureRef?.size[1] ?? 0) * 0.5 ? 'solid' : 'open';
+  }
+  const [x, y, z] = gridCell(placement, grid, wx, wy, wz);
   if (isOpenVoxel(grid, x, y, z)) return 'open';
   return isMasonry(structureRef, grid, x, y, z) ? 'solid' : 'fragile';
 };

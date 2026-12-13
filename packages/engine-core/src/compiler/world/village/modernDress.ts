@@ -252,7 +252,7 @@ const mountUrbanStorefrontSigns = (ctx: DressingCtx, yard: BuildingYard, flip: 1
   const awningHalfD = propSpecOf('shop_awning').half[1];
   tryMountProp(
     ctx,
-    { id: `shop_awning_${alias}`, asset: 'shop_awning', levelY: p.padElevation },
+    { id: `shop_awning_${alias}`, asset: 'shop_awning', levelY: p.position[1] },
     { at: yardPoint(yard, yard.doorX, yard.wall.z + awningHalfD), facingDeg: p.facingDeg },
   );
   const vertHalfD = propSpecOf('neon_sign_vertical').half[1];
@@ -265,7 +265,7 @@ const mountUrbanStorefrontSigns = (ctx: DressingCtx, yard: BuildingYard, flip: 1
     {
       id: `neon_vert_${alias}`,
       asset: 'neon_sign_vertical',
-      levelY: p.padElevation,
+      levelY: p.position[1],
     },
     { at: neonVertAt, facingDeg: p.facingDeg },
   );
@@ -282,7 +282,7 @@ const mountUrbanStorefrontSigns = (ctx: DressingCtx, yard: BuildingYard, flip: 1
         {
           id: `neon_horiz_${alias}`,
           asset: 'neon_sign_horizontal',
-          levelY: p.padElevation + cand.dy,
+          levelY: p.position[1] + cand.dy,
         },
         { at: yardPoint(yard, cand.x, yard.wall.z + horizHalf[1]), facingDeg: p.facingDeg },
       )

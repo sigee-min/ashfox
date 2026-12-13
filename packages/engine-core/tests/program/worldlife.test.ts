@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { planAnimals } from '../../src/compiler/world/village/fauna';
+import type { VillageWalk } from '../../src/compiler/world/village/walkGrid';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import {
@@ -71,3 +73,63 @@ testUnknownPropIsReportedNotDrawn();
 assertTierPlanShapes('settlements');
 testOverfullVillageIsDiagnosed();
 console.log('worldlife tests ok');
+
+// The shared strip at x = 0.5 is equidistant from both walls. The farm keeps ties.
+const testHenYard = (count: number): void => {
+  const sample = { settlement: 'farm', padElevation: 0, maxClearanceDelta: 0 };
+  const farm = {
+    ...sample,
+    alias: 'home',
+    structure: 'home',
+    role: 'farmhouse',
+    position: [-4, 0, 0],
+    footprint: [4, 12],
+    facingDeg: 0,
+  } as const;
+  const shop = {
+    ...sample,
+    alias: 'store',
+    structure: 'store',
+    role: 'shop',
+    position: [5, 0, 0],
+    footprint: [12, 4],
+    facingDeg: 90,
+  } as const;
+  let reads = 0;
+  const remote = Array.from({ length: count }, (_, i) => ({
+    ...shop,
+    position: [1000 + i * 16, 0, 0] as const,
+    get footprint() {
+      reads++;
+      return shop.footprint;
+    },
+  }));
+  const walk: VillageWalk = {
+    cellAt: (x, z) => (Math.abs(x - 0.5) <= 1 && Math.abs(z) < 5 ? (x + 0.5) * 10 + z + 4.5 : -1),
+    isOpen: (c) => c >= 0,
+    isPaved: () => false,
+    pointOf: (c) => [Math.floor(c / 10) - 0.5, 0, (c % 10) - 4.5],
+    patchFrom: (_, cells) => {
+      assert.deepEqual(
+        [...cells!].sort((a, b) => a - b),
+        Array.from({ length: 20 }, (_, i) => i),
+      );
+      return new Set(cells);
+    },
+    pathTo: (a, b) => [a, b],
+  };
+  const settlement = {
+    name: 'farm',
+    at: [0, 0],
+    radius: 40,
+    safeZone: 40,
+    padElevation: 0,
+  } as const;
+  const expected = planAnimals({ ...settlement, placements: [farm, shop] }, () => walk);
+  assert.equal(expected.length, 4);
+  const actual = planAnimals({ ...settlement, placements: [shop, ...remote, farm] }, () => walk);
+  assert.deepEqual(actual, expected);
+  assert.equal(reads, count, 'distant footprints are read once to build the index');
+};
+testHenYard(256);
+testHenYard(512);
