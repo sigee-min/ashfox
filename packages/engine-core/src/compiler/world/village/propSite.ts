@@ -6,6 +6,7 @@ import type {
   WorldVillageProp,
 } from '../contract';
 import {
+  contactBox,
   distSegmentToPlacementBox,
   distToPlacementBox,
   placementBounds,
@@ -16,7 +17,7 @@ import {
 import { landUseAt } from '../landUse';
 import { blockCentre } from '../columnGrid';
 import { columnLevel, type PlacementResolver } from '../placement';
-import { groundGeometry, reserveFixture } from '../placementFacts';
+import { groundGeometry, mountOffset, reserveFixture } from '../placementFacts';
 import { growPlacementBox, intersectingCells, PROP_GAP_M, type GridCellHit } from '../siteGeometry';
 import {
   TREE_SCALE_TIERS,
@@ -53,7 +54,7 @@ interface PropRequest extends Pick<WorldVillageProp, 'id' | 'farmDressing' | 'ow
   readonly levelY?: number;
   /** A flourish for roomy yards: a lot too tight for it is not a failed request. */
   readonly optional?: true;
-  /** Boundary panels butt against each other instead of keeping the usual gap. */
+  /** Boundary panels and tiled beds butt against each other instead of keeping the usual gap. */
   readonly joins?: true;
   /** Stands right against a wall, on any ground the building's own blocks leave open. */
   readonly flush?: true;
@@ -77,7 +78,7 @@ export interface DressingCtx {
   readonly trees: VillageTreeScope;
 }
 
-const JOINT_GAP_M = -0.09;
+const JOINT_GAP_M = 0;
 const WALL_GAP_M = 0.22;
 const MAX_PROP_STEP_M = 1;
 const DOORWAY_CLEAR_M = 2.4;
@@ -302,7 +303,11 @@ const pushProp = (
 ): boolean => {
   const geometry = groundGeometry(ctx.clearance.fixtures, prop.asset, 1);
   if (ctx.resolver.reserveAsset(prop.id, prop.asset, box, geometry, 1)) return false;
-  ctx.clearance.recordGround(box, { ...prop, position: box.position, scale: 1 });
+  ctx.clearance.recordGround(contactBox(box, geometry), {
+    ...prop,
+    position: box.position,
+    scale: 1,
+  });
   return true;
 };
 
@@ -327,10 +332,11 @@ export const placeProp = (
   for (const pose of poses) {
     const facingDeg = ((pose.facingDeg % 360) + 360) % 360;
     const box = ctx.resolver.ground(pose.at, facingDeg, geometry);
-    const levelY = req.levelY ?? box.position[1];
+    const contact = contactBox(box, geometry);
+    const levelY = req.levelY ?? contact.position[1];
     const gapM = req.joins ? JOINT_GAP_M : PROP_GAP_M;
-    if (!isSiteClear(ctx, box, req.zone ?? 'ground', levelY, gapM, req.flush)) continue;
-    if (crowdsDressing(ctx, req.asset, box)) continue;
+    if (!isSiteClear(ctx, contact, req.zone ?? 'ground', levelY, gapM, req.flush)) continue;
+    if (crowdsDressing(ctx, req.asset, contact)) continue;
     if (
       !pushProp(
         ctx,
@@ -346,7 +352,7 @@ export const placeProp = (
     )
       continue;
     count(ctx, kind, true);
-    return { at: [box.position[0], box.position[2]], facingDeg };
+    return { at: [contact.position[0], contact.position[2]], facingDeg };
   }
   if (!req.optional) count(ctx, kind, false);
   return null;
@@ -373,12 +379,17 @@ export const tryMountProp = (
   const spanY: Xz = [levelY - halfRise + lo, levelY + halfRise + hi];
   if (!isMountSiteClear(ctx, box, spanY, req.overheadSpan === true)) return false;
   const { at, facingDeg } = pose;
+  const [dx, , dz] = mountOffset(
+    groundGeometry(ctx.clearance.fixtures, req.asset, 1),
+    box.facingDeg,
+    req.stretchX,
+  );
   const { kind, emitsLight } = ctx.clearance.fixtures[req.asset];
   const prop: WorldVillageProp = {
     id: req.id,
     kind,
     asset: req.asset,
-    position: [at[0], levelY, at[1]],
+    position: [at[0] - dx, levelY, at[1] - dz],
     facingDeg: ((facingDeg % 360) + 360) % 360,
     scale: 1,
     ...(req.stretchX ? { stretchX: req.stretchX } : {}),

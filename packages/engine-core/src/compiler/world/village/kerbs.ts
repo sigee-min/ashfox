@@ -1,6 +1,5 @@
 import { packCellKey } from '../../structure/tiles/voxelKey';
 import {
-  blockCentre,
   columnAddress,
   columnCoordinate,
   worldLod0ColumnGrid,
@@ -25,7 +24,7 @@ const AROUND: readonly Xz[] = [
   [0, -1],
 ];
 
-type Ground = 'framed' | 'street' | 'verge';
+type Ground = 'framed' | 'street' | 'verge' | 'outside';
 
 const centerOf = (grid: ColumnGrid, [x, z]: Xz): Xz => {
   const { step } = worldLod0ColumnGrid(grid);
@@ -47,8 +46,7 @@ const createSurvey = (ctx: DressingCtx): ((col: Xz) => Ground) => {
   const inBed = createBedTest(ctx.props);
   const main = ctx.lanes.filter((l) => l.rank === 'avenue' && !l.targetAlias);
   const others = [...ctx.lanes.filter((l) => !main.includes(l)), ...ctx.roads];
-  const known = new Map<number, Ground>();
-  const classify = (at: Xz): Ground => {
+  return memoizeGround(ctx, (at: Xz): Ground => {
     const fromCenter = Math.hypot(at[0] - c[0], at[1] - c[1]);
     const onMain = main.some((l) => isWithin(at, l));
     if (center !== 'none' && fromCenter <= paved) {
@@ -56,16 +54,24 @@ const createSurvey = (ctx: DressingCtx): ((col: Xz) => Ground) => {
       return inBed(at, fromCenter, Math.min(...off)) ? 'verge' : 'framed';
     }
     if (onMain) return 'framed';
-    return others.some((l) => isWithin(at, l)) ? 'street' : 'verge';
-  };
-  return (col) => {
+    if (others.some((l) => isWithin(at, l))) return 'street';
+    const reach = worldLod0ColumnGrid(ctx.env).step;
+    if (fromCenter < ctx.village.plazaRadius + reach) return 'verge';
+    return main.some(
+      (l) => distToPolyline2d(at[0], at[1], l.points) < l.width / 2 + reach * 1.5 + CLEAR_M,
+    )
+      ? 'verge'
+      : 'outside';
+  });
+};
+
+const memoizeGround = (ctx: DressingCtx, classify: (at: Xz) => Ground) => {
+  const known = new Map<number, Ground>();
+  return (col: Xz) => {
     const key = packCellKey(col[0], col[1]);
     const seen = known.get(key);
     if (seen) return seen;
-    const [x, z] = centerOf(ctx.env, col);
-    const { size, cellSize } = ctx.env;
-    const node = (v: number) => Math.round((v + size / 2) / cellSize) * cellSize - size / 2;
-    const ground = classify([node(x), node(z)]);
+    const ground = classify(centerOf(ctx.env, col));
     known.set(key, ground);
     return ground;
   };
@@ -112,23 +118,23 @@ const isKerbClear = (ctx: DressingCtx, box: PlacementBox): boolean => {
 };
 
 /** Sets one kerbstone on the far side of a framed column, unless the ground or a passer-by objects. */
-const setKerb = (ctx: DressingCtx, here: Xz, [dx, dz]: Xz): void => {
-  const off = worldLod0ColumnGrid(ctx.env).step;
-  const at = blockCentre(ctx.env, [here[0] + dx * off, here[1] + dz * off]);
-  if (groundY(ctx.env, here) !== groundY(ctx.env, at)) return;
-  if (
-    groundY(ctx.env, here) !==
-    groundY(ctx.env, [at[0] + Math.abs(dx) * off, at[1] + Math.abs(dz) * off])
-  )
-    return;
+const setKerb = (ctx: DressingCtx, col: Xz, [dx, dz]: Xz): void => {
+  const at = centerOf(ctx.env, col);
+  const levelY = groundY(ctx.env, at);
+  const step = worldLod0ColumnGrid(ctx.env).step;
+  for (const side of [-1, 1]) {
+    if (
+      groundY(ctx.env, [at[0] + (dx * side * step) / 2, at[1] + (dz * side * step) / 2]) !== levelY
+    )
+      return;
+  }
   const facingDeg = dx !== 0 ? 90 : 0;
   const box: PlacementBox = {
-    position: [at[0], 0, at[1]],
+    position: [at[0], levelY, at[1]],
     facingDeg,
-    footprint: [KERB_HALF[0] * 2 - 0.1, KERB_HALF[1] * 2],
+    footprint: [KERB_HALF[0] * 2, KERB_HALF[1] * 2],
   };
   if (!isKerbClear(ctx, box)) return;
-  const levelY = groundY(ctx.env, here);
   placeProp(
     ctx,
     {
@@ -149,10 +155,14 @@ const setKerb = (ctx: DressingCtx, here: Xz, [dx, dz]: Xz): void => {
  */
 export const layKerbs = (ctx: DressingCtx): void => {
   const groundOf = createSurvey(ctx);
-  for (const col of framedColumns(ctx, groundOf)) {
-    for (const side of AROUND) {
-      if (groundOf([col[0] + side[0], col[1] + side[1]]) !== 'verge') continue;
-      setKerb(ctx, centerOf(ctx.env, col), side);
+  const framed = framedColumns(ctx, groundOf);
+  for (const offset of [1, 2]) {
+    for (const col of framed) {
+      for (const side of AROUND) {
+        const next: Xz = [col[0] + offset * side[0], col[1] + offset * side[1]];
+        if (groundOf(next) !== 'verge') continue;
+        setKerb(ctx, next, side);
+      }
     }
   }
 };

@@ -104,14 +104,14 @@ const planLife = (world: WorldProduct, s: WorldCompiledSettlement) => {
 const residentDigests = new Map([
   [
     'high_citadel castle_citadel',
-    '18f715059f1ed42c15f5dc4833b58da6892a32f7400d1d3f27eee37c95760b85',
+    'bbe8bbe09dfac33e7c77798c42c55cba911d1ce0642e57da6fa7d3a9bc87086f',
   ],
-  ['high_citadel modern_urban', 'e7dacc8b5384794f2ed8b5c0fb3190ba4bdd1c9f6b310f25038b13178931ac09'],
+  ['high_citadel modern_urban', '007227922b3e5228d8dcebaf84ab6ff5566a4663f114ef648ea9c08f8730b06d'],
   [
     'river_hamlet medieval_town',
-    'd8b88c16c2c1fe1f361eae1966007d9c10a3d0e712617e28c1153c86b1071cd5',
+    '08a2f57820ffc8fc79c37430c113cf4e4996d45743752f33ab5679c5aad34882',
   ],
-  ['river_hamlet modern_urban', 'b029ccbdd1791d40ca1ebdbfb6adf2586739d3dca0f494690392ca60ea412c06'],
+  ['river_hamlet modern_urban', '05e9054b6d35cf278f37e62796ba71463207be872905a3fb24a85d8dc4227c9d'],
 ]);
 
 const testOnlyChosenWalksAreSearched = (world: WorldProduct, s: WorldCompiledSettlement): void => {
@@ -341,6 +341,20 @@ const city = compileTestWorld(
   {},
   { tavern: 'inn', thatch_cottage: 'dwelling' },
 );
+const dressing = city.settlements.flatMap((s) => s.village?.props ?? []);
+for (const [kind, minimum] of Object.entries({
+  kerb: 178,
+  fence: 128,
+  crop: 25,
+  lantern: 45,
+  bench: 22,
+  bunting: 2,
+})) {
+  assert.ok(
+    dressing.filter((p) => p.kind === kind).length >= minimum,
+    kind + ' retains supported sites',
+  );
+}
 const crowded = city.settlements.filter((s) => s.village).map((s) => crowd(city, s));
 assert.ok(crowded.length >= 2);
 testResidentProps(crowded[0]!);
@@ -369,7 +383,7 @@ assert.equal(
   createHash('sha256')
     .update(JSON.stringify([city.worldState.life?.animals, city.worldState.life?.residents]))
     .digest('hex'),
-  'fe9e5c640b5b747ded6f9c8a4075563a394f639b8292e83ecba6dffeaa927f7d',
+  'da06f5846a4fb53e19750e3a1192c969a6b52ffb5722868e319181c4c6f5cdba',
 );
 
 // Inactive streetwalls have no village, but can still have tower placements.

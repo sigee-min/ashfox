@@ -1,3 +1,4 @@
+import { worldLod0ColumnGrid } from '../columnGrid';
 import type { PlotPoint } from './plotTransform';
 import { placementsOverlap, type PlacementBox } from '../footprint';
 import type { WorldCompiledFarmPlot } from '../contractCivil';
@@ -66,7 +67,15 @@ const placeBoundary = (
 ): void => {
   const facingDeg = boundaryFacing(a, b);
   panelRun(a, b).forEach((at, i) => {
-    if (isBoundaryShared(ctx, at, facingDeg)) return;
+    const { step } = worldLod0ColumnGrid(ctx.env);
+    const theta = (facingDeg * Math.PI) / 180;
+    const poses = [0, 1, -1, 2].flatMap((offset) => {
+      const point: Xz = [
+        at[0] + offset * step * Math.sin(theta),
+        at[1] + offset * step * Math.cos(theta),
+      ];
+      return isBoundaryShared(ctx, point, facingDeg) ? [] : [{ at: point, facingDeg }];
+    });
     const asset = i === gateAt ? 'village_gate' : boundaryAsset(ctx);
     const { kind } = propSpecOf(asset);
     placeProp(
@@ -77,7 +86,7 @@ const placeBoundary = (
         joins: true,
         ...(plotId === undefined ? {} : { farmDressing: { plotId, role: 'boundary' } }),
       },
-      [{ at, facingDeg }],
+      poses,
     );
   });
 };

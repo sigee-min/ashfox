@@ -1,3 +1,4 @@
+import { placementWorldDirection } from './footprint';
 import type { WorldKitStamp } from './contractCivil';
 import { stackedPlacements, structureTop } from './village/towerStack';
 import { scaleGeometry } from './placementShape';
@@ -89,6 +90,11 @@ export const addStructures = (
   return issues;
 };
 
+export const mountOffset = (geometry: PlacementGeometry, facingDeg: number, stretchX = 1) => {
+  const [x, , z] = geometry.pivot;
+  return placementWorldDirection({ facingDeg }, [x * stretchX, 0, z]);
+};
+
 export const reserveFixture = (
   resolver: PlacementResolver,
   fixtures: FixtureCatalog,
@@ -100,9 +106,11 @@ export const reserveFixture = (
   if (!spec?.hangs) return resolver.reserveAsset(id, p.asset, p, geometry, p.scale);
   const [lo, hi] = spec.mountHeightM ?? [0, 0];
   const [w, d] = geometry.footprint;
+  const [dx, , dz] = mountOffset(geometry, p.facingDeg, p.stretchX);
+  const [x, y, z] = p.position;
   return resolver.reserveMount(
     id,
-    { ...p, footprint: [w * (p.stretchX ?? 1), d] },
+    { ...p, position: [x + dx, y, z + dz], footprint: [w * (p.stretchX ?? 1), d] },
     [lo * p.scale, hi * p.scale],
     p.riseY ?? 0,
     p.stretchX !== undefined,

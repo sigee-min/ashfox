@@ -21,9 +21,9 @@ const edge = 1e-7;
 
 const wallContact = (entry: Building, [x, y, z]: Point, [dx, , dz]: Point): boolean => {
   const grid = entry.structureRef.grid;
-  if (!grid) return false;
   const [u, v] = placementLocalOffset(entry.placement, x, z);
-  const [ox, , oz] = structureFrameOffset(grid);
+  const [w, d] = entry.placement.footprint;
+  const [ox, , oz] = grid ? structureFrameOffset(grid) : ([-w / 2, 0, -d / 2] as const);
   const atFace = (a: number) => Math.abs(a - Math.round(a)) < edge;
   if (!atFace(u - ox) && !atFace(v - oz)) return false;
   return (

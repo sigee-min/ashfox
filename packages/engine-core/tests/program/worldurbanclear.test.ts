@@ -57,7 +57,7 @@ const makeBuildingEntry = (
 });
 
 const addWall = (ctx: ReturnType<typeof makeCtx>, depth: number) => {
-  const b = makeBuildingEntry('support', 0, -depth - 2, 4, 4, 6);
+  const b = makeBuildingEntry('support', 0.5, -depth - 2, 4, 4, 6);
   const file = 'support.ashfox';
   const src = parseStructureSource(
     `ashfox 1
