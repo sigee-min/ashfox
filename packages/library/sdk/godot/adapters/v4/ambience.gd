@@ -169,7 +169,7 @@ class AmbiencePlayer:
 				_release(key)
 				changed = true
 				continue
-			var blend := 1.0 if clock >= voice.end else dt / (voice.end - clock + dt)
+			var blend: float = 1.0 if clock >= voice.end else dt / (voice.end - clock + dt)
 			voice.gain = lerpf(voice.gain, voice.target, blend)
 			voice.player.volume_db = linear_to_db(maxf(voice.gain, 1e-6))
 			voice.player.global_position = mix.position(voice.choice.track.source, point)
