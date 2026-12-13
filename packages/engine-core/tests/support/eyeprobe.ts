@@ -394,7 +394,7 @@ export const verifyTones = (model: CompiledModel, head: CubeNode) => {
       id,
       faces: { ...head.faces, north: { ...head.faces.north, uv: [x, 0, x + 2, 1] } },
     };
-    return { ...box, nodeId: id };
+    return { ...box, nodeId: id, parentId: i === 1 ? 'child' : box.parentId };
   });
   let visits = 0;
   const details = ['#ffffff', '#ffffff', '#000000'].map((color, i) => ({
@@ -410,12 +410,15 @@ export const verifyTones = (model: CompiledModel, head: CubeNode) => {
     alpha: 255,
   }));
   const atlas = { ...tex, raster: { ...tex.raster!, canvasDetails: details } };
-  const profile = eye
-    .createEyeProfiles(
-      { ...model, scene: { ...model.scene, nodes }, textures: { [tex.id]: atlas } },
-      { ...geometry, obbs },
-    )
-    .profileFor(box);
+  const profiles = eye.createEyeProfiles(
+    { ...model, scene: { ...model.scene, nodes }, textures: { [tex.id]: atlas } },
+    { ...geometry, obbs, boneParents: new Map([['child', box.parentId]]) },
+  );
+  const child = profiles.profileFor(obbs[1]!);
+  assert.ok(Math.abs(child.bodyL - hexToOklch('#ffffff').l) < 1e-9);
+  assert.ok(!child.matchesTone(hexToOklch('#000000')));
+  const profile = profiles.profileFor(box);
+  assert.ok(profile.matchesTone(hexToOklch('#000000')));
   assert.equal(visits, 3);
   assert.ok(Math.abs(profile.bodyL - (hexToOklch('#ffffff').l * 4) / 5) < 1e-9);
   assert.ok(profile.matchesTone(hexToOklch('#ffffff')));

@@ -14,6 +14,30 @@ export const eyeBoundsOverlap = (a: EyeBounds, b: EyeBounds) =>
 type Axis<T> = readonly [(item: T) => number, (item: T) => number, number];
 type Intersects<Q> = (query: Q, low: readonly number[], high: readonly number[]) => boolean;
 
+// In-place heapsort keeps the same single permutation even on hostile inputs.
+const sortRange = <T>(items: T[], start: number, end: number, center: (item: T) => number) => {
+  const sift = (root: number, limit: number) => {
+    const item = items[start + root]!;
+    while (2 * root + 1 < limit) {
+      let child = 2 * root + 1;
+      if (child + 1 < limit && center(items[start + child + 1]!) > center(items[start + child]!))
+        child++;
+      if (center(item) >= center(items[start + child]!)) break;
+      items[start + root] = items[start + child]!;
+      root = child;
+    }
+    items[start + root] = item;
+  };
+  const size = end - start;
+  for (let i = (size >>> 1) - 1; i >= 0; i--) sift(i, size);
+  for (let i = size - 1; i > 0; i--) {
+    const max = items[start]!;
+    items[start] = items[start + i]!;
+    items[start + i] = max;
+    sift(0, i);
+  }
+};
+
 // Three-way quickselect keeps coincident projections together and only revisits
 // the side containing the median. Leaves share the same private permutation.
 const selectMedian = <T>(
@@ -24,7 +48,14 @@ const selectMedian = <T>(
   [low, high]: Axis<T>,
 ) => {
   const center = (item: T) => low(item) + high(item);
+  // Limit total partition visits, even if every middle pivot is an extreme.
+  // Sorting only the unresolved range bounds this split by O(n log n).
+  let budget = 4 * (end - start);
   while (end - start > 1) {
+    budget -= end - start;
+    if (budget < 0) {
+      return sortRange(items, start, end, center);
+    }
     const pivot = center(items[(start + end) >>> 1]!);
     let left = start,
       right = end,
