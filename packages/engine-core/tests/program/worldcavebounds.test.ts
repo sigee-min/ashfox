@@ -1,3 +1,6 @@
+import * as carve from '../../src/compiler/world/carve';
+import type { compileWorldFeatures } from '../../src/compiler/world/compileFeatures';
+import { compileTestWorld } from '../support/world';
 import { rasterBounds } from '../../src/compiler/world/subRaster';
 import { mock } from 'node:test';
 import {
@@ -67,7 +70,7 @@ const testAcceptedSampleOrder = (): void => {
   cave tunnel {
     entrance = (0, ${lower}, 0);
     path = [(2.5, ${lower}, 0), (2.5, ${lower}, 0), (2.5, ${lower}, 2)];
-    chamber hall { at = (0, ${upper}, 0); }
+    chamber hall { at = (0, ${upper - 6}, 0); }
     branch spur { from = (0, 0); path = (2, 0); exit = (4, 0); }
   }`);
   const { caves } = compile(source);
@@ -324,3 +327,56 @@ const testLightRuns = (): void => {
   );
 };
 testLightRuns();
+
+type Layout = Parameters<typeof compileWorldFeatures>[6];
+type PartialPass<K extends keyof Layout['cavePass']> = Omit<Layout, 'cavePass'> & {
+  cavePass: Pick<Layout['cavePass'], K>;
+};
+const rejectsPartial: [
+  PartialPass<'caves'> extends Layout ? never : true,
+  PartialPass<'cavePortalMask'> extends Layout ? never : true,
+] = [true, true];
+assert.ok(rejectsPartial.every(Boolean));
+
+const testSingleCarve = () => {
+  const spy = mock.fn(carve.compileCaves);
+  const getter = mock.getter(require('../../src/compiler/world/carve'), 'compileCaves', () => spy);
+  try {
+    const product = compileTestWorld(
+      parseWorldSource(world('cave tunnel { entrance = (0,0); path = (4,0); }'), file),
+    );
+    assert.equal(product.caves.length, 1);
+    assert.equal(spy.mock.callCount(), 1);
+  } finally {
+    getter.mock.restore();
+  }
+};
+testSingleCarve();
+
+const chamberWorld = (at: string, height: number, skylight = 2) =>
+  world(`
+  cave first { entrance = (-24,-8,0); path = (-18,-8,0); }
+  cave second { entrance = (0,0); path = (4,0);
+    chamber hall { at = ${at}; size = (8,${height},8); skylight = ${skylight}; }
+  }`);
+for (const source of [
+  chamberWorld('(8,0)', 100000000),
+  chamberWorld('(8,0)', upper - 3),
+  chamberWorld('(8,0)', upper - 3, 0),
+  chamberWorld(`(8,${upper - 5},0)`, 6),
+]) {
+  const heights = new Float32Array(gridSize ** 2);
+  assert.throws(
+    () => compile(source, heights),
+    (err) => {
+      assert.ok(err instanceof WorldInputError);
+      assert.equal(err.diagnostics[0]?.code, 'world.bounds');
+      assert.equal(err.diagnostics[0]?.location?.line, 7);
+      return true;
+    },
+  );
+  assert.ok(heights.every((h) => h === 0));
+}
+assert.equal(compile(chamberWorld('(8,0)', upper - 4)).caves[1]!.chambers[0]!.center[1], lower);
+const acceptedHall = compile(chamberWorld(`(8,${upper - 6},0)`, 6)).caves[1]!.chambers[0]!;
+assert.equal(acceptedHall.center[1] + acceptedHall.height, upper);

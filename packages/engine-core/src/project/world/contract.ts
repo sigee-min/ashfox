@@ -340,6 +340,7 @@ interface WorldCaveCoordSpec {
 }
 
 export interface WorldCaveChamberSpec {
+  readonly span: SourceSpan;
   readonly id: string;
   readonly at: readonly [number, number, number];
   readonly hasExplicitY: boolean;

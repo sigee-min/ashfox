@@ -1,8 +1,10 @@
+import { cubeFaceCorners, FACE_UV_WEIGHTS } from '../../model/faceTexel';
+import { CUBE_FACE_DIRECTIONS } from '../../model/scene';
 import { cross3, dot3, scale3, sub3 } from '../../math/vec3';
 import type { UvRect, Vec2, Vec3 } from '../../model/identity';
 import { buildPrimitivePolygons, evalPolygonFaceUvs } from '../../model/primitives';
 import type { CanonicalTextureRaster } from '../../textures/textureRecipe/raster';
-import type { AuditObb } from './primObb';
+import { primitivePointToModel, type AuditObb } from './primObb';
 
 export type RasterLookup = (id: string) => CanonicalTextureRaster | undefined;
 type Blocker = (point: Vec3) => boolean;
@@ -61,13 +63,23 @@ const polygonSampler =
       );
   };
 
+const surfacePolygons = (surface: NonNullable<AuditObb['eyeSurface']>) => {
+  if (!('from' in surface)) return buildPrimitivePolygons(surface.node);
+  return CUBE_FACE_DIRECTIONS.map((direction) => ({
+    direction,
+    vertices: cubeFaceCorners(direction, surface.from, surface.to),
+    uvWeights: FACE_UV_WEIGHTS,
+  }));
+};
+
 const buildSurface = (
-  { node, toModel }: NonNullable<AuditObb['eyeSurface']>,
+  surface: NonNullable<AuditObb['eyeSurface']>,
   ray: Vec3,
   lookup: RasterLookup,
 ): Blocker => {
   const triangles: Blocker[] = [];
-  for (const poly of buildPrimitivePolygons(node)) {
+  const { node, chain } = surface;
+  for (const poly of surfacePolygons(surface)) {
     const face = node.faces[poly.direction];
     if (!face.enabled) continue;
     const raster = face.textureId ? lookup(face.textureId) : undefined;
@@ -80,7 +92,7 @@ const buildSurface = (
             evalPolygonFaceUvs(poly.uvWeights, rect, face.rotation ?? 0, 1, 1),
           )
         : () => () => true;
-    const vertices = poly.vertices.map(toModel);
+    const vertices = poly.vertices.map((point) => primitivePointToModel(node, chain, point));
     for (let i = 1; i + 1 < vertices.length; i++) {
       const hit = triangle(ray, vertices[0]!, vertices[i]!, vertices[i + 1]!, sample(i));
       if (hit) triangles.push(hit);

@@ -1,3 +1,4 @@
+import { decodeUnitNumber } from '../../src/project/program/syntax/blockLowering';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -291,6 +292,12 @@ module test {
 const valid = sample('gain=0.5; stages=[day,dusk]; interval=(250ms,2s);', 'check good = true;');
 for (const parse of [parseAssetSource, parseAshfoxProgram]) {
   assert.deepEqual(parse(valid).diagnostics, []);
+  assert.deepEqual(parse(valid.replace('gain=0.5', 'gain=1')).diagnostics, []);
+  const literal = '1.00000000000000001';
+  const excess = valid.replace('gain=0.5', 'gain=' + literal);
+  const diagnostic = parse(excess).diagnostics[0]!;
+  assert.equal(diagnostic.actual, literal);
+  assert.equal(excess.slice(diagnostic.span.start.offset, diagnostic.span.end.offset), literal);
   for (const malformed of [
     'check good;',
     'check good =;',
@@ -392,6 +399,64 @@ assert.deepEqual(tagged('unregistered.new_tag').value, {
   count: 2,
 });
 assert.equal(tagged('bad..tag').value, null);
+
+const countLiteral = (numerator: bigint, denominator: bigint, text: string) =>
+  ({
+    kind: 'number',
+    numerator,
+    denominator,
+    text,
+    unit: 'plain',
+    rawUnit: '',
+    span,
+  }) as const;
+const readCount = (value: ReturnType<typeof countLiteral>) =>
+  readDeclaration(
+    schema,
+    {
+      span,
+      entries: [
+        { key: 'label', span, value: { kind: 'path', value: 'item', span } },
+        { key: 'count', span, value },
+      ],
+    },
+    { schemas: {}, imports: new Set() },
+  );
+const denominator = 10n ** 17n;
+const excessCount = readCount(countLiteral(denominator + 1n, denominator, '1.00000000000000001'));
+assert.equal(excessCount.value, null);
+assert.equal(excessCount.diagnostics[0]?.span, span);
+assert.equal(excessCount.diagnostics[0]?.actual, '1.00000000000000001');
+assert.equal(readCount(countLiteral(denominator, denominator, '1')).value?.count, 1);
+for (const [unit, rawUnit, numerator, divisor] of [
+  ['millisecond', 'ms', 250n, 1n],
+  ['second', 's', 1n, 4n],
+  ['ratio', '%', 25n, 1n],
+  ['hertz', 'khz', 1n, 4000n],
+] as const) {
+  const expr = { ...countLiteral(numerator, divisor, '0.25'), unit, rawUnit };
+  assert.deepEqual(decodeUnitNumber(expr, 'any'), { ok: true, value: 0.25 });
+  const scaled = readDeclaration(
+    {
+      ...schema,
+      fields: {
+        value: {
+          type: {
+            kind: 'number',
+            unit: unit === 'millisecond' ? 'second' : unit,
+            min: 0.25,
+            max: 0.25,
+          },
+          optional: false,
+          doc: 'scaled',
+        },
+      },
+    },
+    { span, entries: [{ key: 'value', span, value: expr }] },
+    { schemas: {}, imports: new Set() },
+  );
+  assert.equal(scaled.value?.value, 0.25);
+}
 
 console.log('cross-module and schema-bound design resolution tests ok');
 

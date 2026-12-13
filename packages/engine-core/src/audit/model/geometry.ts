@@ -1,9 +1,7 @@
 import { compareText } from '@ashfox/internal-contracts';
-import { add3, sub3 } from '../../math/vec3';
 import type { Vec3 } from '../../model/identity';
 import {
   CUBE_FACE_DIRECTIONS,
-  cubeGeometryPivot,
   cubeGeometryRotation,
   cubeUnrotatedBounds,
   type CubeNode,
@@ -15,7 +13,6 @@ import {
   type WedgeNode,
 } from '../../model/scene';
 import { expressionSlotPlacement, isExpressionVariantNode } from '../../model/expression';
-import { canonicalRotatePoint } from '../../model/transform';
 import type { TextureAsset } from '../../model/texture';
 import { effectivelyVisibleGraphNodeIds } from '../../sceneVisibility';
 import { buildObbBroadPhase, type ObbBroadPhase } from './broadPhase';
@@ -27,6 +24,7 @@ import {
   hasAngledRotation,
   isOpaqueFace,
   isSolidCubeFace,
+  primitivePointToModel,
   toModelSpace,
   type AuditFaceBinding,
   type AuditObb,
@@ -57,14 +55,6 @@ const boneChain = (
   return chain;
 };
 
-const cubeLocalPoint = (node: CubeNode, point: Vec3): Vec3 => {
-  const pivot = cubeGeometryPivot(node);
-  const rel = sub3(point, pivot);
-  return node.geometryMode === 'oriented-box'
-    ? add3(canonicalRotatePoint(rel, cubeGeometryRotation(node)), pivot)
-    : rel;
-};
-
 const planeLocalPoint = (node: PlaneNode, u: number, v: number, n: number): Vec3 => {
   const { uAxis: ux, vAxis: vx, normal: nx } = node.basis;
   const p = node.transform.pivot;
@@ -83,16 +73,14 @@ const cubeObb = (
   const b = cubeUnrotatedBounds(node);
   const f = [b.from[0] - node.inflate, b.from[1] - node.inflate, b.from[2] - node.inflate] as const;
   const t = [b.to[0] + node.inflate, b.to[1] + node.inflate, b.to[2] + node.inflate] as const;
-  const mapPt = (pt: Vec3): Vec3 => toModelSpace(cubeLocalPoint(node, pt), chain);
+  const mapPt = (pt: Vec3): Vec3 => primitivePointToModel(node, chain, pt);
   const angled =
     hasAngledRotation(cubeGeometryRotation(node)) ||
     chain.some((entry) => hasAngledRotation(entry.transform.rotation));
   const opaque = CUBE_FACE_DIRECTIONS.every((dir) => isOpaqueFace(node.faces[dir], opacityCache));
-  const solidOccluder =
-    CUBE_FACE_DIRECTIONS.some((dir) => node.faces[dir].enabled) &&
-    CUBE_FACE_DIRECTIONS.every(
-      (dir) => !node.faces[dir].enabled || isSolidCubeFace(node.faces[dir], opacityCache),
-    );
+  const solidOccluder = CUBE_FACE_DIRECTIONS.every((dir) =>
+    isSolidCubeFace(node.faces[dir], opacityCache),
+  );
   return {
     ...buildObbFromBasisPoints(
       node.id,
@@ -108,6 +96,7 @@ const cubeObb = (
       'cube',
     ),
     ...(solidOccluder ? { solidOccluder: true } : {}),
+    ...(!opaque ? { eyeSurface: { node, from: f, to: t, chain } } : {}),
     primRotation: cubeGeometryRotation(node),
   };
 };

@@ -16,19 +16,7 @@ const ZERO_SPAN = Object.freeze({
   end: Object.freeze({ offset: 0, line: 1, column: 1 }),
 });
 
-const exactDecimalParts = (numText) => {
-  const match = /^(?:([0-9]+)(?:\.([0-9]+))?|\.([0-9]+))(?:[eE]([+-]?[0-9]+))?$/.exec(numText);
-  if (!match) return null;
-  const whole = match[1] ?? '0';
-  const frac = match[2] ?? match[3] ?? '';
-  const exp = match[4] ? Number.parseInt(match[4], 10) : 0;
-  if (!Number.isSafeInteger(exp) || Math.abs(exp) > 100) return null;
-  const digits = BigInt(whole + frac);
-  const scale = exp - frac.length;
-  return scale >= 0
-    ? { numerator: digits * 10n ** BigInt(scale), denominator: 1n }
-    : { numerator: digits, denominator: 10n ** BigInt(-scale) };
-};
+const { exactDecimalParts } = require('./exact');
 
 const readNumToken = (src, pos) => {
   NUMBER_RE.lastIndex = pos;

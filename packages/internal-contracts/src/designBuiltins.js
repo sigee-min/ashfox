@@ -183,4 +183,5 @@ module.exports = {
   evalDesignBuiltinCall,
   evalDesignMember,
   makeDesignNumber,
+  compareDesignNums,
 };

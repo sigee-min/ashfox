@@ -1,3 +1,5 @@
+import { WORLD_HEIGHT_LIMIT, withinWorldHeight } from '../../project/world/limits';
+import { failWorldBounds } from '../../project/world/parseSpec';
 import { reserveCutCoverage } from './subCoverage';
 import { clamp } from '@ashfox/internal-contracts';
 import type {
@@ -160,6 +162,14 @@ const compileChambers = (
             size,
             nearPortal,
           );
+    if (!withinWorldHeight(fl) || !withinWorldHeight(cl) || cl <= fl) {
+      return failWorldBounds(
+        spec.file,
+        ch.span,
+        `chamber ${ch.id} floor < ceiling within [-${WORLD_HEIGHT_LIMIT}, ${WORLD_HEIGHT_LIMIT}]`,
+        `floor ${fl}, ceiling ${cl}`,
+      );
+    }
     return {
       id: ch.id,
       center: [ch.at[0], fl, ch.at[2]],

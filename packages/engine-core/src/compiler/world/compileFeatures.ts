@@ -3,7 +3,7 @@ import type { WorldSourceUnit } from '../../project/world/contract';
 import { quantizeVoxelHeights } from './biome';
 import { alignRoadsToBridgeDecks, indexBridgeDecks } from './bridgeDeck';
 import { gradeBridgeApproaches } from './bridgeApproach';
-import { compileCaves, detectWaterfalls } from './carve';
+import { type compileCaves, detectWaterfalls } from './carve';
 import type { WorldCompiledBridge, WorldCompiledCave, WorldCompiledSettlement } from './contract';
 import { attachRoadSurfacesToCaves, enforceCaveOverburden } from './subExtras';
 import { sampleRoadTunnelFloorAt } from './tunnelRoute';
@@ -118,10 +118,8 @@ const prepareTerrainForQuantize = (
   settlements: readonly WorldCompiledSettlement[],
   lockedPads: Uint8Array,
   roadMask: Float32Array,
-  preCaves?: { readonly caves: readonly WorldCompiledCave[]; readonly cavePortalMask: Uint8Array },
+  { caves, cavePortalMask }: ReturnType<typeof compileCaves>,
 ) => {
-  const { caves, cavePortalMask } =
-    preCaves ?? compileCaves(source, heights, gridSize, size, cellSize, settlements);
   applyProtectedCragFracture(
     heights,
     gridSize,
@@ -161,7 +159,7 @@ const finalizeCompiledSettlements = (
     readonly roads: ReturnType<typeof compileRoadFeatures>['roads'];
     readonly bridges: ReturnType<typeof compileRoadFeatures>['bridges'];
   },
-  caves: readonly WorldCompiledCave[] = [],
+  caves: readonly WorldCompiledCave[],
 ): readonly WorldCompiledSettlement[] => {
   sealSettlementLaneSteps(
     layout.settlements,
@@ -197,8 +195,7 @@ type WorldFeaturesLayout = {
   readonly lockedPads: Uint8Array;
   readonly roadMask: Float32Array;
   readonly floodFloor?: Float32Array;
-  readonly caves?: readonly WorldCompiledCave[];
-  readonly cavePortalMask?: Uint8Array;
+  readonly cavePass: ReturnType<typeof compileCaves>;
 };
 
 export const compileWorldFeatures = (
@@ -210,10 +207,6 @@ export const compileWorldFeatures = (
   hydro: ReturnType<typeof compileHydrology>,
   layout: WorldFeaturesLayout,
 ) => {
-  const preCaves =
-    layout.caves && layout.cavePortalMask
-      ? { caves: layout.caves, cavePortalMask: layout.cavePortalMask }
-      : undefined;
   const { caves, cavePortalMask } = prepareTerrainForQuantize(
     source,
     heights,
@@ -224,7 +217,7 @@ export const compileWorldFeatures = (
     layout.settlements,
     layout.lockedPads,
     layout.roadMask,
-    preCaves,
+    layout.cavePass,
   );
   const roadFeat = compileRoadFeatures(
     source,

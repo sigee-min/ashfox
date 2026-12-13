@@ -4,6 +4,7 @@ import { visibleTexel } from '../../src/audit/model/eyeVisibility';
 import {
   IDENTITY_TRANSFORM,
   type PlaneNode,
+  type CubeNode,
   type WedgeNode,
   type CylinderNode,
 } from '../../src/model/scene';
@@ -285,7 +286,10 @@ for (const [sample, bounds] of [
 }
 
 // Probe individual north-face rays against a 4x4 chart with one asymmetric hole.
-const probe = (blocker: PlaneNode | WedgeNode | CylinderNode, hole: number | 'clear' | 'solid') => {
+const probe = (
+  blocker: CubeNode | PlaneNode | WedgeNode | CylinderNode,
+  hole: number | 'clear' | 'solid',
+) => {
   const nodes = { ...model.scene.nodes, [blocker.id]: blocker };
   const scene = { ...model.scene, nodes };
   const geometry = analyzeSceneGeometry(scene, model.textures);
@@ -408,5 +412,32 @@ for (const [x, mirror, offset] of [
       ratio >= 0.3 && ratio <= 0.68,
       JSON.stringify({ roll, offset, ratio }),
     );
+  }
+}
+
+// The central ray travels north. A Y turn swaps the intersected pair of faces.
+const off = { ...chart, enabled: false };
+const roof = { north: off, south: off, east: off, west: off, down: off, up: chart };
+for (const angle of [0, 90, 180, 270]) {
+  const cube: CubeNode = {
+    ...base,
+    kind: 'cube',
+    geometryMode: 'axis-box',
+    inflate: 0,
+    mirror: false,
+    boxUv: false,
+    bounds: { from: [-2, -2, -2], to: [2, 2, 2] },
+    transform: { ...IDENTITY_TRANSFORM, position: [0, 3, -7], rotation: [0, angle, 0] },
+    faces: roof,
+  };
+  const clear = (node: CubeNode) => probe(node, 'solid')(0.5, 0.5) !== undefined;
+  assert.ok(clear(cube));
+  assert.ok(!clear({ ...cube, faces }));
+  for (const side of ['north', 'south', 'east', 'west'] as const) {
+    const intersects =
+      angle % 180 === 0 ? side === 'north' || side === 'south' : side === 'east' || side === 'west';
+    const partial: CubeNode = { ...cube, faces: { ...roof, [side]: chart } };
+    assert.equal(clear(partial), !intersects, `${angle} ${side}`);
+    assert.notEqual(probe(partial, 'clear')(0.5, 0.5), undefined);
   }
 }

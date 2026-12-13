@@ -3,6 +3,8 @@ import type { Vec3 } from '../../model/identity';
 import {
   CUBE_FACE_DIRECTIONS,
   PLANE_FACE_DIRECTIONS,
+  cubeGeometryPivot,
+  cubeGeometryRotation,
   type CubeFace,
   type CubeNode,
   type CylinderNode,
@@ -42,10 +44,10 @@ export interface AuditObb {
   readonly solidPlane: boolean;
   readonly opaque: boolean;
   readonly solidOccluder?: boolean;
-  readonly eyeSurface?: {
-    readonly node: CylinderNode | WedgeNode;
-    readonly toModel: (point: Vec3) => Vec3;
-  };
+  readonly eyeSurface?: { readonly chain: readonly SceneNode[] } & (
+    | { readonly node: CylinderNode | WedgeNode }
+    | { readonly node: CubeNode; readonly from: Vec3; readonly to: Vec3 }
+  );
   readonly primRotation?: Vec3;
   readonly isExpression?: boolean;
   readonly expressionPlacement?: ExpressionPlacement;
@@ -78,6 +80,24 @@ export const toModelSpace = (localPoint: Vec3, chain: readonly SceneNode[]): Vec
     );
   }
   return point;
+};
+
+const cubeLocalPoint = (node: CubeNode, point: Vec3): Vec3 => {
+  const pivot = cubeGeometryPivot(node);
+  const rel = sub3(point, pivot);
+  return node.geometryMode === 'oriented-box'
+    ? add3(canonicalRotatePoint(rel, cubeGeometryRotation(node)), pivot)
+    : rel;
+};
+
+export const primitivePointToModel = (
+  node: CubeNode | TaperNode | CylinderNode | WedgeNode,
+  chain: readonly SceneNode[],
+  point: Vec3,
+): Vec3 => {
+  const local =
+    node.kind === 'cube' ? cubeLocalPoint(node, point) : sub3(point, node.transform.pivot);
+  return toModelSpace(local, chain);
 };
 
 export const hasAngledRotation = (rot: Vec3): boolean => rot.some((deg) => Math.abs(deg) >= 2.5);
@@ -244,7 +264,7 @@ export const customPrimObb = (
   opacityCache: ReadonlyMap<string, TextureOpacityInfo>,
 ): AuditObb => {
   const { from, to, angled } = customPrimBounds(node);
-  const mapPt = (pt: Vec3): Vec3 => toModelSpace(sub3(pt, node.transform.pivot), chain);
+  const mapPt = (pt: Vec3): Vec3 => primitivePointToModel(node, chain, pt);
   const opaque =
     node.kind === 'taper' &&
     CUBE_FACE_DIRECTIONS.every((dir) => isOpaqueFace(node.faces[dir], opacityCache));
@@ -262,7 +282,7 @@ export const customPrimObb = (
       opaque,
       node.kind,
     ),
-    ...(node.kind === 'taper' ? {} : { eyeSurface: { node, toModel: mapPt } }),
+    ...(node.kind === 'taper' ? {} : { eyeSurface: { node, chain } }),
     primRotation: node.transform.rotation,
   };
 };

@@ -280,6 +280,7 @@ const compileLayoutCivilBlocks = (
   feat: ReturnType<typeof compileWorldFeatures>,
 ) =>
   compileWorldCivilBlocks({
+    rejectFoundation: rejectWorldBounds(inputs.file),
     settlements: feat.settlements,
     structures: inputs.structures,
     bridges: feat.bridges,
@@ -303,7 +304,7 @@ const WORLD_HEAD_SPAN = {
   end: { line: 1, column: 1, offset: 0 },
 };
 
-const rejectBridge =
+const rejectWorldBounds =
   (file: string) =>
   (name: string, expected: string): never =>
     failWorldBounds(file, WORLD_HEAD_SPAN, expected, name);
@@ -328,14 +329,13 @@ const compileLayoutFeatures = (
 ) => {
   const { gridSize, cellSize, heights, size, lockedPads } = pass.env;
   const features = compileWorldFeatures(source, heights, gridSize, size, cellSize, hydro, {
-    rejectBridge: rejectBridge(inputs.file),
+    rejectBridge: rejectWorldBounds(inputs.file),
     settlements: pass.settlements,
     roadNet: pass.roadNet,
     lockedPads,
     roadMask: pass.roadMask,
     floodFloor,
-    caves: pass.cavePass.caves,
-    cavePortalMask: pass.cavePass.cavePortalMask,
+    cavePass: pass.cavePass,
   });
   const feat = {
     ...features,
@@ -447,7 +447,7 @@ export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs
       compiled.feat.bridges,
       play.heightfield,
       worldKitLookup(inputs),
-      rejectBridge(inputs.file),
+      rejectWorldBounds(inputs.file),
     ),
     caves: compiled.feat.caves,
     pois: compiled.feat.pois,
