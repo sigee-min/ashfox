@@ -244,7 +244,7 @@ export const assertTreePoiClearance = (
 ): void => {
   const fixtures = terrain.fixtures ?? STANDARD_FIXTURES;
   let poiViolation: ReturnType<typeof indexPoiObstacles> | undefined;
-  const generatedStreetTrees = fixedStreetTreeCentres(settlements, []);
+  const generatedStreetTrees = fixedStreetTreeCentres(terrain, settlements, []);
   for (const [i, p] of source.pois.entries()) {
     if (forestCrownIntersectsSettlement(p.asset, p.at[0], p.at[2], settlements)) {
       failWorldLayout(file, p.span, `poi ${p.name} forest tree crown outside settlements`, p.asset);

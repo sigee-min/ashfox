@@ -19,6 +19,7 @@ const isBlockStampedScatterAsset = (asset: string): boolean =>
 
 type ScatterHeightfield = Pick<
   WorldHeightfield,
+  | 'chunkSize'
   | 'size'
   | 'cellSize'
   | 'gridSize'
@@ -105,6 +106,7 @@ export const createScatterPolicies = (env: ScatterEnvironment) => {
     env.roads,
     env.pois ?? [],
     env.fixtures ?? STANDARD_FIXTURES,
+    env.heightfield,
   );
   return (rule: WorldScatterSpec): ScatterPolicy => {
     const blockStamped = isBlockStampedScatterAsset(rule.asset);

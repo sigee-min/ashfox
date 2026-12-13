@@ -168,10 +168,7 @@ const retryNearby = (
   z: number,
   tryAt: (x: number, z: number) => WorldScatterInstance | null,
 ) => {
-  const { step } = worldLod0ColumnGrid({
-    ...ctx.heightfield,
-    chunkSize: ctx.source.terrain.chunkSize,
-  });
+  const { step } = worldLod0ColumnGrid(ctx.heightfield);
   for (const [dx, dz] of nearbyCells(step, ctx.rule.minSpacing)) {
     if (ctx.retries.remaining-- <= 0) break;
     const next = tryAt(x + dx, z + dz);
@@ -310,6 +307,7 @@ export const generateWorldScatter = (
     fixtures,
     heightfield: {
       size: source.terrain.size,
+      chunkSize: source.terrain.chunkSize,
       gridSize,
       cellSize: source.terrain.size / (gridSize - 1),
       seaLevel: source.terrain.seaLevel,
@@ -320,8 +318,7 @@ export const generateWorldScatter = (
       cavePortalMask,
     },
   };
-  const resolver =
-    shared ?? new PlacementResolver({ ...env.heightfield, chunkSize: source.terrain.chunkSize });
+  const resolver = shared ?? new PlacementResolver(env.heightfield);
   const policyFor = createScatterPolicies(env);
   const streetObstacles = createStreetTreeObstacleIndex(fixtures);
   return source.scatters.flatMap((rule) =>

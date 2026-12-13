@@ -10,8 +10,8 @@ import { roadClearanceIndex } from '../scatterGeometry';
 import { WorldBoundsIndex, radiusBounds } from '../spatialBins';
 import { expandBounds, segmentBounds } from './clearance';
 import { hitsSettlementFootprint } from '../landUse';
-import { columnLevel } from '../placement';
-import { blockCentre } from '../columnGrid';
+import { columnLevel, placementCenter } from '../placement';
+import { blockCentre, type ColumnGrid } from '../columnGrid';
 import {
   growPlacementBox,
   intersectingCells,
@@ -279,18 +279,18 @@ export const streetTreeSiteViolation = (rawAt: Xz, env: StreetTreeCheckEnv): str
 
 /** Collects snapped XZ centres of every fixed street-tier tree (settlement dressing + POIs). */
 export const fixedStreetTreeCentres = (
+  grid: ColumnGrid,
   settlements: readonly WorldCompiledSettlement[],
   pois: readonly StreetTreeObstacle[],
 ): readonly Xz[] => {
   const out: Xz[] = [];
+  const add = ({ asset, position: [x, , z] }: StreetTreeObstacle) => {
+    if (isStreetTreeAsset(asset)) out.push(placementCenter(grid, [x, z], [1, 1], 0));
+  };
   for (const s of settlements) {
-    for (const p of s.village?.props ?? []) {
-      if (isStreetTreeAsset(p.asset)) out.push([p.position[0], p.position[2]]);
-    }
+    for (const p of s.village?.props ?? []) add(p);
   }
-  for (const p of pois) {
-    if (isStreetTreeAsset(p.asset)) out.push([p.position[0], p.position[2]]);
-  }
+  for (const p of pois) add(p);
   return out;
 };
 
@@ -312,10 +312,11 @@ export const createStreetScatterExclusion = (
   roads: readonly WorldCompiledRoad[],
   pois: readonly StreetTreeObstacle[],
   fixtures: FixtureCatalog,
+  grid: ColumnGrid,
 ) => {
   const fixedTrees = createLazyValue(() => {
     const index = createStreetTreePointBins(fixtures);
-    for (const at of fixedStreetTreeCentres(settlements, pois)) index.add(at);
+    for (const at of fixedStreetTreeCentres(grid, settlements, pois)) index.add(at);
     return index;
   });
   const site = { settlements, roads, poiViolation: indexPoiObstacles(pois, fixtures), fixtures };

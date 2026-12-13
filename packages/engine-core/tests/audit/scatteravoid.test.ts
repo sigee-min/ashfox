@@ -43,14 +43,7 @@ const generate = (product: WorldProduct, rule: WorldScatterSpec) => {
   );
 };
 
-interface Fixture {
-  readonly product: WorldProduct;
-  readonly rule: WorldScatterSpec;
-  readonly probe: WorldScatterInstance;
-  readonly x: number;
-  readonly z: number;
-  readonly idx: number;
-}
+type Fixture = ReturnType<typeof probeFor>;
 
 const fixture = (seed: number, chunkQuads: number): Fixture => {
   const source = parseWorldSource(
@@ -82,11 +75,14 @@ world scatter_audit {
     },
     landUse: { ...base.landUse, cells: new Uint8Array(count) },
   };
+  return probeFor(product, rule);
+};
+const probeFor = (product: WorldProduct, rule: WorldScatterSpec) => {
   const instances = generate(product, rule);
   assert.equal(instances.length, 1);
   const probe = instances[0]!;
   const [x, , z] = probe.position;
-  return { product, rule, probe, x, z, idx: worldGridIndex(hf, x, z) };
+  return { product, rule, probe, x, z, idx: worldGridIndex(product.heightfield, x, z) };
 };
 
 const assertAudit = (
@@ -135,7 +131,9 @@ const withGridValue = (
   value: number,
 ): WorldProduct => {
   const values = new Float32Array(f.product.heightfield[field]);
-  values[field === 'normals' ? f.idx * 3 + 1 : f.idx] = value;
+  if (field === 'heights')
+    values.fill(value); // Keep the entire scaled base supported.
+  else values[field === 'normals' ? f.idx * 3 + 1 : f.idx] = value;
   return withHeightfield(f, { [field]: values });
 };
 
@@ -304,8 +302,7 @@ const withCaveOpening = (
 const assertPaletteClearance = (f: Fixture): void => {
   const edge = withSettlement(f, settlementAt(f, 5));
   assertParity(f, edge, { ...f.rule, asset: 'english_oak' }, 'forest crown intersects settlement');
-  const rule = { ...f.rule, asset: 'wild_tree' };
-  const placed = generate(f.product, rule)[0]!;
+  const { rule, probe: placed } = f;
   assert.equal(placed.asset, 'silver_birch');
   const paletteRadius = scatterPropRadius(rule.asset);
   assert.ok(paletteRadius > scatterPropRadius(placed.asset));
@@ -320,9 +317,10 @@ const assertMandatoryParity = (f: Fixture): void => {
     assertParity(f, withBuilding(f, offset), f.rule, offset < 5.75 ? 'building clearance' : null);
   }
   // A block-stamped natural prop reserves its unscaled radius despite the authored scale range.
-  const stamped = { ...f.rule, asset: 'granite_boulder' };
+  const rock = probeFor(f.product, { ...f.rule, asset: 'granite_boulder' });
   for (const offset of [4.24, 4.25, 4.26]) {
-    assertParity(f, withBuilding(f, offset), stamped, offset < 4.25 ? 'building clearance' : null);
+    const reason = offset < 4.25 ? 'building clearance' : null;
+    assertParity(rock, withBuilding(rock, offset), rock.rule, reason);
   }
   // Both portal and skylight openings require 2 + 3 + 2.2 m clearance.
   for (const kind of ['portal', 'skylight'] as const) {
@@ -476,7 +474,7 @@ const assertFixedStreetTreeParity = (f: Fixture, populated: boolean): void => {
     );
   }
   assert.equal(scans, 3, 'each settlement prop list and the POI list are scanned once');
-  assertParity(f, product, lampRule, clearance);
+  assertParity(probeFor(f.product, lampRule), product, lampRule, clearance);
 };
 
 const fixtures = [fixture(3, 16), fixture(17, 32)];
@@ -486,14 +484,14 @@ assertFixedStreetTreeParity(fixtures[0]!, true);
 assert.deepEqual(
   fixtures.map((f) => [f.x, f.z, f.idx]),
   [
-    [0.5, 0.5, 16 * 33 + 16],
-    [-24.5, 10.5, 43 * 65 + 8],
+    [1, 1, 17 * 33 + 17],
+    [-24, 11, 43 * 65 + 8],
   ],
 );
 for (const f of fixtures) {
   assertBridgeCenterline(f);
   assertAuthoredParity(f);
   assertMandatoryParity(f);
-  assertPaletteClearance(f);
+  assertPaletteClearance(probeFor(f.product, { ...f.rule, asset: 'wild_tree' }));
 }
 assertPolylineGeometry();
