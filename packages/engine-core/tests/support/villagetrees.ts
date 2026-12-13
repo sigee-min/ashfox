@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { assertBeaconGeometry } from './beaconglb';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
 import { collectCivilAuditGates, createCivilPathQueries } from '../../src/audit/world/civilAudit';
@@ -387,7 +388,12 @@ structure tavern {
 
 const entry = 'assets/worlds/quartz.ashfox';
 
-const compileBeacon = (files: ReturnType<typeof createBeaconWorld>, x: number, facing: number) => {
+const compileBeacon = (
+  files: ReturnType<typeof createBeaconWorld>,
+  x: number,
+  facing: number,
+  scale = 1,
+) => {
   files.set(entry, {
     path: entry,
     source: `ashfox 1
@@ -399,7 +405,7 @@ world quartz {
   scatter trees { asset = urban_street_tree; biome = any; density = 0.4; min_spacing = 2; avoid = []; }
   scatter lights { asset = quartz_path_beacon; biome = any; density = 0.4; min_spacing = 2; avoid = []; }
   poi tree { asset = urban_street_tree; at = (0.5, 0.5); }
-  poi beacon { asset = quartz_path_beacon; at = (${x}, 0.5); facing = ${facing}; }
+  poi beacon { asset = quartz_path_beacon; at = (${x}, 0.5); facing = ${facing}; scale = ${scale}; }
 }`,
   });
   return prepareDirectoryWorld(files, entry, []).world;
@@ -434,6 +440,7 @@ export const assertCustomFixtureClearance = (base: string): void => {
   const nearMiss = compileBeacon(files, edge + 0.01, 90);
   assert.equal(nearMiss.pois[1]?.asset, 'quartz_path_beacon');
   assertBeaconScatter(nearMiss);
+  assertBeaconGeometry(compileBeacon(files, 8.25, 90, 1.5));
   assert.equal(compileBeacon(files, edge - 0.01, 0).pois.length, 2);
   for (const facing of [90, 0]) {
     const unit = parseWorldSource(

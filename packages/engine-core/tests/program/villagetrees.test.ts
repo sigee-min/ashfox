@@ -375,7 +375,6 @@ expectStreetPoiFail(
   `  poi a { asset = urban_street_tree; at = (${clearSite[0]}, ${clearSite[1]}); }\n  poi lamp { asset = modern_streetlight; at = (${clearSite[0] + 1.5}, ${clearSite[1]}); }`,
   /lamp head/,
 );
-assertCustomFixtureClearance(URBAN_POI_BASE);
 assertCrownCorners(URBAN_POI_BASE, civic);
 assertGeneratedStreetPoiClearance((poi) => compileStreet(poi, URBAN_MIXED_BASE));
 const clearGroundY = sampleVoxelColumnElevation(
@@ -468,6 +467,7 @@ assert.match(badStreetScatterGate!.message, /street crown intersects settlement/
 // medieval districts.
 const run = async (): Promise<void> => {
   await waitForMeshoptEncoder();
+  assertCustomFixtureClearance(URBAN_POI_BASE);
   assertVillageTrees(metro);
   // Modern urban yard=0 boundary: adding a yard tree to transit fails closed.
   const metroBadYard = withSettlementProps(metro, (props) => [

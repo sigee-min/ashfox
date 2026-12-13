@@ -8,7 +8,8 @@ interface PropSpec {
   readonly emitsLight?: true;
   /** The elevated fixture envelope also occupies street-tree crown height. */
   readonly blocksCrown?: true;
-  readonly fixtureHeightM?: number;
+  /** Compiled structure ID and height for a project-defined fixture. */
+  readonly structure?: { readonly id: string; readonly heightM: number };
   /** Height that stops a walker, for pieces that stand alone in open paving. */
   readonly solidM?: number;
   /** Fixed to a wall above head height; it needs no ground of its own. */
@@ -145,4 +146,4 @@ export const fixtureSpecOf = (fixtures: FixtureCatalog, asset: string): PropSpec
 
 export const blocksStreetCrown = (spec: PropSpec, scale: number): boolean =>
   spec.blocksCrown === true ||
-  (spec.fixtureHeightM ?? 0) * scale > TREE_SCALE_TIERS.street.minClearanceM;
+  (spec.structure?.heightM ?? 0) * scale > TREE_SCALE_TIERS.street.minClearanceM;

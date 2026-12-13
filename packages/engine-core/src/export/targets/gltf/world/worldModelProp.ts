@@ -6,6 +6,10 @@
  * tiles (1 shared `world_scatter` material, 1 shared `world_scatter_emissive` material,
  * zero embedded prop PNGs) with `WeakMap` memoization.
  */
+import { buildStructureBakedMesh } from '../../../../compiler/structure/mesh/greedyMesh';
+import { computeStructureLighting } from '../../../../compiler/structure/mesh/lighting';
+import { describeBlockState } from '../../../../compiler/structure/tiles/blocks';
+import type { WorldStructureRef } from '../../../../compiler/world/contract';
 import { clamp, compareText } from '@ashfox/internal-contracts';
 import type { ProjectDocument, SceneNode } from '../../../../model';
 import type { CompiledModel } from '../../../../model/compiled';
@@ -47,14 +51,14 @@ export interface PropGeometry {
   readonly indices: readonly number[];
 }
 
-/** Axis-aligned bounds in meters with `min[1] === 0` after rest-pose grounding. */
+/** Axis-aligned bounds in metres relative to the placement origin. */
 export interface PropBounds {
   readonly min: readonly [number, number, number];
   readonly max: readonly [number, number, number];
   readonly size: readonly [number, number, number];
 }
 
-/** Flattened scatter geometry bundle for a compiled `.ashfox` model. */
+/** Flattened scatter geometry for a compiled model or structure. */
 export interface ModelPropBundle {
   readonly solid: PropGeometry;
   readonly emissive?: PropGeometry;
@@ -75,9 +79,11 @@ interface FlattenedPrim {
   readonly emissive: boolean;
 }
 
+type PropRaster = CanonicalTextureRaster | TexturePbrMapRaster;
+
 interface RasterSampleCache {
-  readonly doc: ProjectDocument;
-  readonly rasters: Map<string, CanonicalTextureRaster>;
+  readonly rasterize: (tex: TextureAsset) => PropRaster;
+  readonly rasters: Map<string, PropRaster>;
 }
 
 const DEFAULT_ALBEDO: LinearRgb = linearFactor(0.75, 0.75, 0.75);
@@ -185,8 +191,9 @@ const expandBoundsFromPositions = (
   }
 };
 
-const computeGroundedBounds = (
+const computePropBounds = (
   prims: readonly FlattenedPrim[],
+  ground: boolean,
 ): { readonly yOffset: number; readonly bounds: PropBounds } => {
   const lo: [number, number, number] = [Infinity, Infinity, Infinity];
   const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
@@ -194,22 +201,22 @@ const computeGroundedBounds = (
   if (!Number.isFinite(lo[1])) {
     return { yOffset: 0, bounds: { min: [0, 0, 0], max: [0, 0, 0], size: [0, 0, 0] } };
   }
-  const yOffset = -lo[1];
+  const yOffset = ground ? -lo[1] : 0;
   const maxGroundedY = hi[1] + yOffset;
   return {
     yOffset,
     bounds: {
-      min: [lo[0], 0, lo[2]],
+      min: [lo[0], lo[1] + yOffset, lo[2]],
       max: [hi[0], maxGroundedY, hi[2]],
-      size: [hi[0] - lo[0], maxGroundedY, hi[2] - lo[2]],
+      size: [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]],
     },
   };
 };
 
-const getRaster = (cache: RasterSampleCache, tex: TextureAsset): CanonicalTextureRaster => {
+const getRaster = (cache: RasterSampleCache, tex: TextureAsset): PropRaster => {
   const existing = cache.rasters.get(tex.id);
   if (existing) return existing;
-  const raster = rasterizeTexture(cache.doc, tex);
+  const raster = cache.rasterize(tex);
   cache.rasters.set(tex.id, raster);
   return raster;
 };
@@ -222,7 +229,7 @@ const texelIndex = (u: number, v: number, width: number, height: number): number
 
 const addTexelSample = (
   avg: ReturnType<typeof createSrgbTexelAverage>,
-  raster: CanonicalTextureRaster,
+  raster: PropRaster,
   u: number,
   v: number,
 ): void => {
@@ -356,18 +363,54 @@ export const compileModelToPropBundle = (model: CompiledModel): ModelPropBundle 
   if (cached) return cached;
   const doc = compiledModelToProjectDocument(model);
   const prims = collectFlattenedPrimitives(doc, model);
-  const { yOffset, bounds } = computeGroundedBounds(prims);
+  const { yOffset, bounds } = computePropBounds(prims, true);
+  const bundle = flattenProp(prims, bounds, yOffset, (tex) => rasterizeTexture(doc, tex));
+  bundleCache.set(model, bundle);
+  return bundle;
+};
+
+const flattenProp = (
+  prims: readonly FlattenedPrim[],
+  bounds: PropBounds,
+  yOffset: number,
+  rasterize: RasterSampleCache['rasterize'],
+): ModelPropBundle => {
   const solidDraft = createDraft();
   const emissiveDraft = createDraft();
-  const cache: RasterSampleCache = { doc, rasters: new Map() };
+  const cache: RasterSampleCache = { rasterize, rasters: new Map() };
   for (const item of prims) {
     emitFlattenedPrimitive(item, item.emissive ? emissiveDraft : solidDraft, yOffset, cache);
   }
-  const bundle: ModelPropBundle = {
+  return {
     solid: finishDraft(solidDraft),
     ...(emissiveDraft.indices.length > 0 ? { emissive: finishDraft(emissiveDraft) } : {}),
     bounds,
   };
-  bundleCache.set(model, bundle);
+};
+
+const structureBundles = new WeakMap<WorldStructureRef, ModelPropBundle>();
+
+/** Baked structure batches already use the centred footprint and authored ground plane. */
+export const compileStructurePropBundle = (ref: WorldStructureRef): ModelPropBundle | undefined => {
+  const cached = structureBundles.get(ref);
+  if (cached) return cached;
+  const { grid } = ref;
+  if (!grid) return undefined;
+  const descriptors = ref.blockDescriptors ?? grid.states.map(describeBlockState);
+  const { lighting } = computeStructureLighting(grid, descriptors);
+  const mesh = buildStructureBakedMesh(grid, lighting, {}, { descriptors });
+  const prims = mesh.batches.map((prim) => ({
+    prim,
+    tex: mesh.textures[prim.textureId],
+    emissive: prim.layer === 'emissive',
+  }));
+  if (!prims.some(({ prim }) => prim.indices.length > 0)) return undefined;
+  const { bounds, yOffset } = computePropBounds(prims, false);
+  const bundle = flattenProp(prims, bounds, yOffset, (tex) => {
+    const raster = tex.pbr?.baseColor;
+    if (!raster) throw new Error(`Missing structure atlas base color for "${tex.id}".`);
+    return raster;
+  });
+  structureBundles.set(ref, bundle);
   return bundle;
 };

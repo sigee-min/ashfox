@@ -82,7 +82,11 @@ export const worldFixtures = (
     if (ref.role !== 'prop')
       failWorldImport(file, span, 'role = prop structure for a fixture', asset);
     const [w, h, d] = ref.size;
-    project.set(asset, { kind: ref.id, half: [w / 2, d / 2], fixtureHeightM: h });
+    project.set(asset, {
+      kind: 'structure',
+      half: [w / 2, d / 2],
+      structure: { id: ref.id, heightM: h },
+    });
   }
   return project.size
     ? { ...STANDARD_FIXTURES, ...Object.fromEntries(project) }
