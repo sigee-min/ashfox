@@ -1,3 +1,4 @@
+import { modelSchemas } from '../../../../project/program/syntax/modelSchema';
 import type {
   ProgramProperty,
   ProgramTextureChart,
@@ -163,7 +164,7 @@ const readGradientSpec = (
 ): GradientSpec | null => {
   const entries = properties(
     statement.properties,
-    ['from', 'to', 'axis', 'space', 'soft'],
+    Object.keys(modelSchemas.patterns.gradient!.fields),
     statement.span,
     report.path,
     propertyIssue(report),

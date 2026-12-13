@@ -1,4 +1,4 @@
-import { geometryKinds } from './geometryKinds';
+import { geometryKinds } from '../../../project/program/asset/geometryKinds';
 import { freeze } from '../../../immutable';
 import type { SourceSpan } from '../../../project/source/contract';
 import { docsHint, formatDidYouMean } from '../../../project/source/suggest';

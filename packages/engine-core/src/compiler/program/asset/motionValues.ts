@@ -57,20 +57,8 @@ export const buildCuePayload = (
 ): CueEvent['payload'] => {
   if (props.length === 0) return undefined;
   const entries: Record<string, CueScalar> = {};
-  const seen = new Set<string>();
   let valid = true;
   for (const prop of props) {
-    if (seen.has(prop.name)) {
-      context.issue(
-        state.path,
-        prop.span,
-        'asset.duplicate-property',
-        `Duplicate cue field "${prop.name}".`,
-      );
-      valid = false;
-      continue;
-    }
-    seen.add(prop.name);
     const value = evalCueProp(context, state, prop.value);
     if (value === null) valid = false;
     else entries[prop.name] = value;

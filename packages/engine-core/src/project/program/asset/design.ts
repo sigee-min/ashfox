@@ -1,27 +1,19 @@
+import { schemas, choice } from '../syntax/modelReader';
 import { parseNamedBlock } from '../syntax/blockParser';
 import { BlockAbort, type BlockParserState } from '../syntax/blockCursor';
 import { extractExportedDesignData } from '../syntax/designExtract';
 import { freeze } from '../../../immutable';
-import type { ProgramExpr } from '../syntax/contract';
-import type { SourceSpan } from '../../source/contract';
 import type {
   AssetDesignCheck,
   AssetDesignDecl,
   AssetDesignField,
   AssetValueType,
 } from './contract';
-import { isSnakeCase, join, type AssetReader, type Token } from './parserSupport';
-import { docsHint, formatDidYouMean } from '../../source/suggest';
+import { isSnakeCase, join, type AssetReader } from './parserSupport';
+import { docsHint } from '../../source/suggest';
 import { toSnakeCaseTrap } from '@ashfox/internal-contracts';
 
-interface AssetValueTypeReader {
-  readonly id: (message?: string) => Token;
-  readonly match: (token: string) => boolean;
-  readonly expect: (token: string, message: string) => Token;
-  readonly fail: (code: string, message: string, token: Token, hint?: string) => void;
-}
-
-export const parseAssetValueType = (reader: AssetValueTypeReader): AssetValueType => {
+export const parseAssetValueType = (reader: AssetReader): AssetValueType => {
   const first = reader.id('Expected a closed value type.');
   let value = first.value;
   if (reader.match('<')) {
@@ -30,56 +22,22 @@ export const parseAssetValueType = (reader: AssetValueTypeReader): AssetValueTyp
     value += '<' + inner.value + '>';
   }
   const normalized = value === 'number' ? 'ratio' : value;
-  const allowed: readonly string[] = [
-    'unit',
-    'texel',
-    'degree',
-    'second',
-    'ratio',
-    'bool',
-    'color',
-    'integer',
-    'string',
-    'vec2<unit>',
-    'vec2<ratio>',
-    'vec3<unit>',
-    'vec3<degree>',
-    'vec3<ratio>',
-    'vec2<texel>',
-    'texel_rect',
-  ];
-  if (!allowed.includes(normalized))
-    reader.fail(
-      'asset.invalid-slot-type',
-      `Unsupported closed value type "${value}".${formatDidYouMean(value, allowed)}`,
-      first,
-      docsHint('model'),
-    );
-  return (allowed.includes(normalized) ? normalized : 'unit') as AssetValueType;
+  return choice(reader, schemas.valueType, 'type', { value: normalized, span: first.span });
 };
 
-interface AssetDesignReader {
-  readonly take: () => Token;
-  readonly id: (message: string) => Token;
-  readonly count: () => void;
-  readonly matchWord: (word: string) => boolean;
-  readonly expect: (token: string, message: string) => Token;
-  readonly valueType: () => AssetValueType;
-  readonly expression: () => ProgramExpr;
-  readonly finish: () => void;
-  readonly block: (read: () => void) => void;
-  readonly blockEnd: () => SourceSpan;
-  readonly fail: (code: string, message: string, token?: Token, hint?: string) => void;
-}
-
-const parseAssetDesign = (reader: AssetDesignReader, exported: boolean): AssetDesignDecl => {
+export const readAssetDesignDecl = (
+  reader: AssetReader,
+  exported: boolean,
+  count: () => void,
+  matchWord: (word: string) => boolean,
+): AssetDesignDecl => {
   const start = reader.take();
   const id = reader.id('Expected a design name.');
   const fields: AssetDesignField[] = [];
   const checks: AssetDesignCheck[] = [];
   reader.block(() => {
-    reader.count();
-    const check = reader.matchWord('check');
+    count();
+    const check = matchWord('check');
     const name = reader.id('Expected a design field or check name.');
     if (!isSnakeCase(name.value)) {
       const snake = toSnakeCaseTrap(name.value);
@@ -109,31 +67,6 @@ const parseAssetDesign = (reader: AssetDesignReader, exported: boolean): AssetDe
     span: join(start.span, reader.blockEnd()),
   });
 };
-
-export const readAssetDesignDecl = (
-  reader: AssetReader,
-  exported: boolean,
-  count: () => void,
-  matchWord: (word: string) => boolean,
-): AssetDesignDecl =>
-  parseAssetDesign(
-    {
-      take: reader.take,
-      id: reader.id,
-      count,
-      matchWord,
-      expect: reader.expect,
-      valueType: reader.valueType,
-      expression: reader.expression,
-      finish: reader.finish,
-      block: (read) => {
-        reader.block(read);
-      },
-      blockEnd: reader.blockEnd,
-      fail: reader.fail,
-    },
-    exported,
-  );
 
 export const readSchemaDesign = (
   state: BlockParserState,

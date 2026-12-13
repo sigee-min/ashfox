@@ -8,12 +8,12 @@ import {
   type CameraOverrides,
   type ResolvedCamera,
 } from '../../../../../packages/library/sdk/spec/camera';
-import type { ProgramToken } from '../program/syntax/lex';
+
 import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
 import { ashfoxScalarExprValue } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
-import { expectTok, failDecl, readScalarToken } from './declTokens';
-import { assertNewCameraBlock, lowerCameraFromBlock, parseCameraTokens } from './cameraDecl';
+import { failDecl } from './declTokens';
+import { lowerCameraFromBlock } from './cameraDecl';
 import { formatDidYouMean } from '../source/suggest';
 import { validateModelBuildPreview } from './buildPreview';
 import {
@@ -21,7 +21,7 @@ import {
   type WorldTimeStage,
 } from '../../../../../packages/library/sdk/spec/timeStages';
 
-import type { LanguageUnit } from '@ashfox/internal-contracts';
+import { type DeclSchema, type FieldType, type LanguageUnit } from '@ashfox/internal-contracts';
 
 export type DeclaredAssetKind = Exclude<LanguageUnit, 'module'>;
 
@@ -111,37 +111,37 @@ const MODEL_STRUCTURE_PREVIEW_KEYS = new Set([
   'mode',
 ]);
 
-const KNOWN_PREVIEW_KEYS = new Set([
-  'kind',
-  'width',
-  'height',
-  'camera',
-  'azimuth',
-  'elevation',
-  'zoom',
-  'look',
-  'quality',
-  'background',
-  'sheet',
-  'mode',
-  'clip',
-  'time',
-  'fps',
-  'duration',
-  'wireframe',
-  'skeleton',
-  'textures',
-  'texture',
-  'scale',
-  'stage',
-  'variant',
-  'cutaway',
-  'position',
-  'target',
-  ...WORLD_WEATHER_KEYS,
+const previewField = (type: FieldType) => ({ type, optional: true, doc: type.kind });
+const previewFields = Object.fromEntries([
+  ...Object.entries(PREVIEW_ENUMS).map(
+    ([key, values]) => [key, previewField({ kind: 'enum', values })] as const,
+  ),
+  ...Object.entries(PREVIEW_NUMERIC_RANGES).map(
+    ([key, [min, max, integer]]) =>
+      [key, previewField({ kind: 'number', unit: 'none', min, max, integer })] as const,
+  ),
+  ...['wireframe', 'skeleton', 'textures'].map(
+    (key) => [key, previewField({ kind: 'bool' })] as const,
+  ),
+  ...['clip', 'texture', 'variant', 'stage'].map(
+    (key) => [key, previewField({ kind: 'string' })] as const,
+  ),
 ]);
-
-const assertPreviewKey = (key: string, file: string, span?: SourceSpan): void => {
+export const modelPreviewSchema: DeclSchema = Object.freeze({
+  id: 'preview',
+  doc: 'model',
+  since: 1,
+  fields: Object.freeze(
+    Object.fromEntries(
+      Object.entries(previewFields).filter(
+        ([key]) =>
+          !WORLD_WEATHER_KEYS.has(key) && !['cutaway', 'scale', 'variant', 'stage'].includes(key),
+      ),
+    ),
+  ),
+});
+const KNOWN_PREVIEW_KEYS = new Set([...Object.keys(previewFields), 'position', 'target']);
+export const assertPreviewKey = (key: string, file: string, span?: SourceSpan): void => {
   if (key === 'fov') failDecl(file, 'preview fov is removed; use camera { fov = … }', span);
 };
 
@@ -153,46 +153,6 @@ const assertNewPreviewField = (
 ): void => {
   assertPreviewKey(key, file, span);
   if (Object.hasOwn(properties, key)) failDecl(file, `Duplicate preview field "${key}"`, span);
-};
-
-/** Parses a `preview [name] { ... }` token sequence into raw preview properties. */
-export const parsePreviewTokens = (
-  tokens: readonly ProgramToken[],
-  startIndex: number,
-  file: string,
-): { readonly preview: RawDeclaredPreview; readonly nextIndex: number } => {
-  let i = startIndex;
-  let name = 'default';
-  if (tokens[i]?.value !== '{') {
-    const nameTok = tokens[i];
-    if (nameTok?.kind !== 'identifier') failDecl(file, 'Expected preview view name or "{"');
-    name = nameTok.value;
-    i += 1;
-  }
-  i = expectTok(tokens, i, '{', file);
-  const properties: Record<string, unknown> = {};
-  const fieldSpans: Record<string, SourceSpan> = Object.create(null);
-  let camera: CameraOverrides | undefined;
-  while (tokens[i] && tokens[i]!.value !== '}') {
-    const keyTok = tokens[i];
-    if (keyTok?.kind !== 'identifier') failDecl(file, 'Expected preview field name');
-    if (keyTok.value === 'camera' && tokens[i + 1]?.value === '{') {
-      assertNewCameraBlock(camera, file, keyTok.span);
-      const nested = parseCameraTokens(tokens, i + 1, file);
-      camera = nested.camera;
-      i = nested.nextIndex;
-      continue;
-    }
-    assertNewPreviewField(properties, keyTok.value, file, keyTok.span);
-    i = expectTok(tokens, i + 1, '=', file);
-    const scalar = readScalarToken(tokens, i, file);
-    properties[keyTok.value] = scalar.value;
-    i = expectTok(tokens, scalar.nextIndex, ';', file);
-    fieldSpans[keyTok.value] = { start: keyTok.span.start, end: tokens[i - 1]!.span.end };
-  }
-  i = expectTok(tokens, i, '}', file);
-  fieldSpans[''] = { start: tokens[startIndex]!.span.start, end: tokens[i - 1]!.span.end };
-  return { preview: { name, properties, fieldSpans, ...(camera ? { camera } : {}) }, nextIndex: i };
 };
 
 const validatePreviewValue = (

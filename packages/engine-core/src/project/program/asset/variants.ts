@@ -1,3 +1,4 @@
+import { modelSchemas } from '../syntax/modelSchema';
 import type { DamageStateKind, ModelDamageStateMeta } from '../../../model/hitzone';
 import { lexProgramSource, type ProgramToken } from '../syntax/lex';
 import { expandStaticForTokens } from '../syntax/staticFor';
@@ -48,8 +49,6 @@ const findBindingSemi = (
   return closeIdx;
 };
 
-const DAMAGE_META_KEYS = new Set(['state', 'break_vfx', 'break_sound']);
-
 const extractVariantDamageMeta = (
   raw: ReadonlyMap<string, readonly ProgramToken[]>,
 ): Omit<ModelDamageStateMeta, 'baseId'> | undefined => {
@@ -57,9 +56,8 @@ const extractVariantDamageMeta = (
   const vfxTok = raw.get('break_vfx')?.[0];
   const sfxTok = raw.get('break_sound')?.[0];
   if (!stateTok && !vfxTok && !sfxTok) return undefined;
-  const rawState = stateTok?.value ?? 'intact';
   const state: DamageStateKind =
-    rawState === 'damaged' || rawState === 'destroyed' ? rawState : 'intact';
+    modelSchemas.variant.fields.state.type.values.find((v) => v === stateTok?.value) ?? 'intact';
   return Object.freeze({
     state,
     ...(vfxTok?.kind === 'string' ? { breakVfx: vfxTok.value } : {}),
@@ -84,7 +82,7 @@ const readVariantBindings = (
       const semi = findBindingSemi(tokens, i + 2, closeIdx);
       const val = tokens.slice(i + 2, semi);
       raw.set(key.value, val);
-      if (!DAMAGE_META_KEYS.has(key.value)) bindings.set(key.value, val);
+      if (!Object.hasOwn(modelSchemas.variant.fields, key.value)) bindings.set(key.value, val);
       i = semi + 1;
       continue;
     }

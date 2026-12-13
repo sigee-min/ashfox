@@ -1,3 +1,4 @@
+import { modelSchemas } from '../../../project/program/syntax/modelSchema';
 import { freeze } from '../../../immutable';
 import { docsHint, formatDidYouMean } from '../../../project/source/suggest';
 import type {
@@ -35,36 +36,6 @@ import {
 } from './motionPass';
 import { exactLess, withinDuration } from './motionValues';
 import { buildCombatOps, buildCues } from './motionCombat';
-
-const properties = (
-  context: AssemblyContext,
-  state: AssemblyState,
-  declaration: AssetMotionDecl,
-): ReadonlyMap<string, AssetPropertyDecl> => {
-  const result = new Map<string, AssetPropertyDecl>();
-  const allowed = new Set(['duration', 'fps', 'loop', 'rest_relative']);
-  for (const property of declaration.properties) {
-    if (!allowed.has(property.name)) {
-      context.issue(
-        state.path,
-        property.span,
-        'asset.invalid-motion-property',
-        `Unknown motion property "${property.name}".${formatDidYouMean(property.name, [...allowed])}`,
-        docsHint('animation'),
-      );
-    }
-    if (result.has(property.name)) {
-      context.issue(
-        state.path,
-        property.span,
-        'asset.duplicate-motion-property',
-        `Motion property "${property.name}" is declared more than once.`,
-      );
-    }
-    result.set(property.name, property);
-  }
-  return result;
-};
 
 const value = (
   context: AssemblyContext,
@@ -206,17 +177,15 @@ const readMotionLoop = (
 ): TypedMotion['loop'] | null => {
   const loopExpr = fields.get('loop')?.value;
   const loopName = loopExpr?.kind === 'name' ? loopExpr.value : null;
-  if (loopName === 'once' || loopName === 'loop' || loopName === 'hold_on_last_frame') {
-    return loopName;
-  }
-  const suggestion = loopName
-    ? formatDidYouMean(loopName, ['once', 'loop', 'hold_on_last_frame'])
-    : '';
+  const allowed = modelSchemas.motion.fields.loop.type.values;
+  const match = allowed.find((name) => name === loopName);
+  if (match) return match;
+  const suggestion = loopName ? formatDidYouMean(loopName, allowed) : '';
   context.issue(
     state.path,
     loopExpr?.span ?? declaration.span,
     'asset.invalid-motion-loop',
-    `Motion loop must be once, loop, or hold_on_last_frame.${suggestion}`,
+    `Motion loop must be one of ${allowed.join(', ')}.${suggestion}`,
     docsHint('animation'),
   );
   return null;
@@ -265,7 +234,7 @@ const validateMotionHeader = (
   state: AssemblyState,
   declaration: AssetMotionDecl,
 ): ValidatedMotionHeader | null => {
-  const fields = properties(context, state, declaration);
+  const fields = new Map(declaration.properties.map((p) => [p.name, p]));
   const durationValue = value(context, state, fields.get('duration'), 'second', declaration);
   const fpsValue = value(context, state, fields.get('fps'), 'integer', declaration);
   const restField = fields.get('rest_relative');

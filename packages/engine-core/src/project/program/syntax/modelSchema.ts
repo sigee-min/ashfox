@@ -1,0 +1,247 @@
+import { geometryKinds } from '../asset/geometryKinds';
+import type { DeclSchema, FieldType } from '@ashfox/internal-contracts';
+import { deepFreeze } from '../../../immutable';
+import {
+  GAIT_KINDS,
+  GAIT_FOOT_ROLES,
+  GAIT_JOINT_ROLES,
+  WAVE_KINDS,
+} from '../../../animation/contract';
+import { PBR_KEYS, CHART_PROPERTY_KEYS, STAMP_USE_KEYS } from './contract';
+
+const field = <const T extends FieldType>(
+  type: T,
+  optional = true,
+  code = 'invalid-property',
+  missing = code,
+) => ({ type, optional, code, missing, doc: type.kind });
+const choices = <const T extends readonly string[]>(
+  values: T,
+  code?: string,
+  optional = true,
+  missing?: string,
+) => field({ kind: 'enum', values }, optional, code, missing);
+const ref = (missing?: string) => field({ kind: 'ref', target: 'export' }, !missing, missing);
+const tag = field({ kind: 'tag' });
+const text = field({ kind: 'string' });
+// Exact expressions remain source-owned until design elaboration and HIR type checking.
+export const expressionField = { ...text, doc: 'Source expression', expression: true } as const;
+const expressions = (...names: string[]) =>
+  Object.fromEntries(names.map((name) => [name, expressionField]));
+const channels = choices(['position', 'rotation', 'scale'], 'invalid-motion-property', false);
+const capacity = choices(
+  ['one', 'many'],
+  'invalid-socket-capacity',
+  false,
+  'missing-socket-capacity',
+);
+const handedness = { ...choices(['right', 'left'], 'invalid-handedness'), default: 'right' };
+const layout = choices(['box', 'flat'], 'invalid-chart-layout', false);
+const compass = ['north', 'south', 'east', 'west'] as const;
+const mode = choices(['base', 'override', 'additive']);
+const timing = expressions('joint', 'at');
+const patterns = {
+  blotch: expressions('paint', 'scale', 'density', 'phase'),
+  gradient: expressions('from', 'to', 'axis', 'space', 'soft'),
+  border: expressions('paint', 'width', 'edges'),
+  stripe: expressions('paint', 'axis', 'period', 'width', 'phase'),
+  ao: expressions('strength', 'radius'),
+  edge: expressions('strength', 'width', 'mode'),
+};
+const schema = <const F extends DeclSchema['fields']>(id: string, fields: F, domain = 'model') =>
+  ({ id, doc: domain, since: 1, fields }) as const satisfies DeclSchema;
+const rig = <const F extends DeclSchema['fields']>(id: string, fields: F) =>
+  schema(id, fields, 'rig');
+const surface = <const F extends DeclSchema['fields']>(id: string, fields: F) =>
+  schema(id, fields, 'surface');
+const motion = <const F extends DeclSchema['fields']>(id: string, fields: F) =>
+  schema(id, fields, 'animation');
+export const geometrySchemas = deepFreeze(
+  Object.fromEntries(
+    Object.entries(geometryKinds).map(([id, { role, fields, option }]) => [
+      id,
+      schema(id, {
+        ...expressions(...Object.keys(fields)),
+        ...(role === 'primitive' ? { mirror_x: expressionField } : {}),
+        ...(option ? { [option.name]: choices(option.allowed, 'invalid-geometry-property') } : {}),
+      }),
+    ]),
+  ),
+);
+export const modelSchemas = deepFreeze({
+  assembly: schema('model', {
+    skeleton: { ...ref(), duplicate: 'duplicate-skeleton' },
+    motions: {
+      ...field({ kind: 'list', of: ref().type, maxItems: Number.MAX_SAFE_INTEGER }),
+      duplicate: 'duplicate-motions',
+    },
+  }),
+  use: schema('use', {}),
+  secondaryFields: motion(
+    'secondary properties',
+    expressions('stiffness', 'damping', 'gravity', 'drag', 'lag'),
+  ),
+  settings: schema('settings', {
+    ...expressions('density', 'crowd', 'crowd_fps'),
+    forward: choices(compass, 'invalid-forward', false),
+    profile: choices(['creature', 'prop', 'block'], 'invalid-profile'),
+  }),
+  hitzone: schema('hitzone', {
+    bone: ref('missing-hitzone-bone'),
+    shape: { ...choices(['box', 'capsule', 'sphere'], 'invalid-hitzone-shape'), default: 'box' },
+    multiplier: expressionField,
+    tag,
+  }),
+  variant: schema('variant', {
+    state: choices(['intact', 'damaged', 'destroyed'], 'invalid-damage-state'),
+    break_vfx: text,
+    break_sound: text,
+  }),
+  connect: schema('connect', {
+    from: ref('missing-socket-endpoint'),
+    to: ref('missing-socket-endpoint'),
+  }),
+  port: schema('port', {
+    domain: choices(['rig', 'surface', 'socket'], 'invalid-port-domain', false),
+  }),
+  provided: schema('provided socket', { capacity }),
+  frame: rig('frame', expressions('origin', 'x', 'y', 'z')),
+  joint: rig('joint', {
+    parent: ref(),
+    role: tag,
+    mirror: ref(),
+    channels: field(
+      { kind: 'list', of: channels.type, maxItems: Number.MAX_SAFE_INTEGER },
+      false,
+      'invalid-joint-channels',
+      'missing-joint-channels',
+    ),
+  }),
+  limits: rig('limits', expressions('pitch', 'yaw', 'roll')),
+  socket: rig('socket', { joint: ref('missing-socket-joint'), capacity }),
+  anchor: rig('anchor', { joint: ref('missing-anchor-joint'), offset: expressionField }),
+  ik_limb: rig('ik_limb', {
+    chain: expressionField,
+    end_effector: ref(),
+    pole: expressionField,
+    ground: expressionField,
+    mirror: ref(),
+  }),
+  bind: rig('bind', { parent_origin: expressionField }),
+  socketContract: rig('socket contract', { handedness }),
+  rig: rig('rig contract', { handedness }),
+  chartAbi: surface('surface chart', {
+    width: expressionField,
+    height: expressionField,
+    coverage: {
+      ...choices(['opaque', 'binary', 'optional'], 'invalid-coverage'),
+      default: 'opaque',
+    },
+  }),
+  layout: surface('chart layout', { layout }),
+  surface: surface('surface', {
+    material: choices(['opaque', 'cutout', 'double'], 'invalid-material'),
+  }),
+  material: surface('material', expressions(...PBR_KEYS)),
+  texture: surface('texture', {
+    ...expressions('atlas', 'background', 'background_alpha', 'density', ...PBR_KEYS),
+    render_mode: choices(['default', 'emissive'], 'texture.invalid-render-mode'),
+  }),
+  palette: surface('palette', {}),
+  chart: surface('chart', expressions(...CHART_PROPERTY_KEYS)),
+  face: surface('chart face', expressions('fill', 'mirror', 'grain')),
+  direction: surface('face direction', {
+    direction: choices([...compass, 'up', 'down'], 'invalid-face'),
+  }),
+  grain: surface('grain', { seed: expressionField }),
+  grainKind: surface('grain algorithm', {
+    algorithm: choices(
+      ['clustered', 'soft', 'fur', 'wood', 'cloth', 'brushed', 'none'],
+      'invalid-grain',
+    ),
+  }),
+  tone: surface('tone', { mode: choices(['voxel', 'painterly'], 'invalid-tone') }),
+  pattern: surface('pattern', {
+    algorithm: choices(Object.keys(patterns) as (keyof typeof patterns)[], 'invalid-pattern'),
+  }),
+  patterns: Object.fromEntries(
+    Object.entries(patterns).map(([name, fields]) => [name, surface(name, fields)]),
+  ),
+  stamp: surface('stamp use', expressions(...STAMP_USE_KEYS)),
+  motion: motion('motion', {
+    ...expressions('duration', 'fps', 'rest_relative'),
+    loop: choices(['once', 'loop', 'hold_on_last_frame'], 'invalid-motion-loop'),
+  }),
+  layer: motion('layer', { mode, ...expressions('mask', 'weight', 'mirror') }),
+  cuePayload: motion('cue payload', {}),
+  gaitKind: motion('gait kind', { kind: choices(GAIT_KINDS) }),
+  gait: motion(
+    'gait',
+    expressions(
+      'stride',
+      'lift',
+      'bounce',
+      'hip_sway',
+      'counter_twist',
+      'lean',
+      'arm_swing',
+      'footstep_sound',
+      'left_foot_anchor',
+      'right_foot_anchor',
+      ...GAIT_FOOT_ROLES,
+      ...GAIT_JOINT_ROLES,
+    ),
+  ),
+  track: motion('track', { channel: channels }),
+  wave: motion('wave', { axis: choices(['x', 'y', 'z']), kind: choices(WAVE_KINDS) }),
+  curve: motion('curve', {
+    name: choices(
+      [
+        'linear',
+        'step',
+        'catmullrom',
+        'smooth',
+        'ease_in',
+        'ease_out',
+        'ease_in_out',
+        'cubic',
+        'snap',
+        'anticipate',
+        'overshoot',
+        'bounce',
+        'elastic',
+      ],
+      'missing-interpolation',
+    ),
+  }),
+  ik: motion('ik', expressions('foot_lock', 'contact')),
+  secondary: motion('secondary', { target: choices(['chain', 'joint']) }),
+  cue: motion('cue', { kind: choices(['sound', 'vfx', 'event']) }),
+  squash: motion('squash', { ...timing, ...expressions('duration', 'pivot', 'amount', 'axis') }),
+  smear: motion('smear', { ...timing, ...expressions('stretch', 'axis') }),
+  recoil: motion('recoil', { ...timing, ...expressions('impulse', 'decay') }),
+  hitstop: motion('hitstop', { ...timing, ...expressions('hold', 'shake') }),
+  valueType: schema('value type', {
+    type: choices(
+      [
+        'unit',
+        'texel',
+        'degree',
+        'second',
+        'ratio',
+        'bool',
+        'color',
+        'integer',
+        'string',
+        'vec2<unit>',
+        'vec2<ratio>',
+        'vec3<unit>',
+        'vec3<degree>',
+        'vec3<ratio>',
+        'vec2<texel>',
+        'texel_rect',
+      ],
+      'invalid-slot-type',
+    ),
+  }),
+});

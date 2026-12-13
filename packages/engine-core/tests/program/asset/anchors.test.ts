@@ -131,7 +131,10 @@ reject('at = (0px, 0px); anchor = center;', 'asset.texture.stamp-placement');
 reject('anchor = center; offset = (0.5px, 0px);', 'asset.texture.invalid-vector');
 reject('anchor = center; offset = (0px, 0px); protect = -1px;', 'asset.texture.invalid-protection');
 reject('anchor = center; offset = (0px, 0px); protect = 0.5px;', 'asset.texture.invalid-integer');
-reject('anchor = center; anchor = top; offset = (0px, 0px);', 'asset.texture.duplicate-property');
+reject(
+  'anchor = center; anchor = top; offset = (0px, 0px);',
+  'workspace.source.texture.duplicate-property',
+);
 
 // Flip transforms stamp contents inside the same 3 by 2 placement rectangle.
 {

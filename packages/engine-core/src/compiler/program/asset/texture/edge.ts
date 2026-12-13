@@ -1,3 +1,4 @@
+import { modelSchemas } from '../../../../project/program/syntax/modelSchema';
 import type {
   ProgramProperty,
   ProgramTextureChart,
@@ -114,7 +115,7 @@ export const applyEdgePattern = (
 ): boolean => {
   const entries = properties(
     statement.properties,
-    ['strength', 'width', 'mode'],
+    Object.keys(modelSchemas.patterns.edge!.fields),
     statement.span,
     report.path,
     propertyIssue(report),

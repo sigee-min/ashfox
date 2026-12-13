@@ -2,7 +2,7 @@ import { readDeclaration } from '@ashfox/internal-contracts';
 import type { AshfoxBlock, AshfoxMapEntry, AshfoxStatement } from './blockAst';
 import type { BlockParserState } from './blockCursor';
 import { extractDesignCheck } from './designExtract';
-import { LANGUAGE_SCHEMAS, type TypedDesign } from './schemas';
+import { declarationSchemas, type TypedDesign } from './schemas';
 
 const reportInvalidDesignStatement = (state: BlockParserState, stmt: AshfoxStatement): void => {
   const check = stmt.kind === 'bare' && stmt.stmtKind === 'check';
@@ -36,7 +36,7 @@ export const readTypedDesign = (
   const result = readDeclaration(
     schema,
     { entries, span: block.span },
-    { schemas: LANGUAGE_SCHEMAS, imports: state.imports },
+    { schemas: declarationSchemas.design, imports: state.imports },
   );
   for (const diagnostic of result.diagnostics)
     state.diagnostics.push({ ...diagnostic, path: state.path });

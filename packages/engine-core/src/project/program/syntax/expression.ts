@@ -41,7 +41,7 @@ const UNITS: Readonly<Partial<Record<string, ProgramNumberExpr['unit']>>> = Obje
   '%': 'ratio',
 });
 
-const exactDecimal = (
+export const exactDecimal = (
   text: string,
 ): {
   readonly numerator: bigint;

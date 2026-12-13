@@ -1,4 +1,4 @@
-import { geometryKinds } from './geometryKinds';
+import { geometryKinds } from '../../../project/program/asset/geometryKinds';
 import type { AssetQualityProfile } from '../../../model/compiled';
 import type {
   AssetDeclaration,

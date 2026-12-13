@@ -1,5 +1,5 @@
-import { parseGeometryPayload, type AssetGeometryReader } from './geometry';
-import { docsHint, formatDidYouMean } from '../../source/suggest';
+import { schemas, readFields, choice } from '../syntax/modelReader';
+import { parseGeometryPayload } from './geometry';
 import type {
   AssetComponentDecl,
   AssetComponentJointBind,
@@ -7,62 +7,17 @@ import type {
   AssetComponentSocketBind,
   AssetFrameDecl,
   AssetGeometryPayload,
-  AssetGeometrySurfaceBind,
   AssetPortDecl,
 } from './contract';
 import {
-  isOneOf,
   join,
   readBraced,
   readProperty,
   readSingleEntry,
   readUniqueFrame,
-  valueName,
   type AssetReader,
   type Token,
 } from './parserSupport';
-
-const readGeometrySurfaceBinding = (reader: AssetReader): AssetGeometrySurfaceBind => {
-  const start = reader.expectWord('surface', 'Expected surface.');
-  reader.expect('=', 'Expected = in a surface chart binding.');
-  const surfacePort = reader.id('Expected a surface port name.');
-  reader.expect('.', 'Surface chart bindings require <surface-port>.<chart>.');
-  const chart = reader.id('Expected a surface chart name.');
-  reader.finish();
-  return Object.freeze({
-    kind: 'geometry-surface-bind',
-    surfacePort: surfacePort.value,
-    chart: chart.value,
-    span: join(start.span, chart.span),
-  });
-};
-
-const geometryReader = (reader: AssetReader): AssetGeometryReader => ({
-  current: () => reader.current(),
-  end: () => reader.end(),
-  take: () => reader.take(),
-  check: (value) => reader.check(value),
-  checkWord: (value) => reader.checkWord(value),
-  match: (value) => reader.match(value),
-  expect: (value, message) => reader.expect(value, message),
-  id: (message) => reader.id(message),
-  assignment: () => reader.assignment(),
-  expression: () => reader.expression(),
-  property: () => {
-    const value = readProperty(reader);
-    return Object.freeze({
-      kind: 'geometry-property',
-      name: value.name,
-      value: value.value,
-      span: value.span,
-    });
-  },
-  surfaceBinding: () => readGeometrySurfaceBinding(reader),
-  fail: (code, message, token) => reader.fail(code, message, token),
-  enterDepth: (token) => reader.enter(token),
-  leaveDepth: () => reader.leave(),
-  recover: () => reader.recover(),
-});
 
 const readPortCapacity = (
   reader: AssetReader,
@@ -71,17 +26,12 @@ const readPortCapacity = (
   id: Token,
 ): { readonly capacity: AssetPortDecl['capacity']; readonly terminated: boolean } => {
   if (!reader.checkWord('capacity')) {
-    if (domain === 'socket' && direction === 'provides') {
-      reader.failSpan(
-        'asset.missing-socket-capacity',
-        'Provided socket ports require an explicit capacity = one|many declaration.',
-        id.span,
-      );
-    }
+    if (domain === 'socket' && direction === 'provides')
+      readFields(reader, schemas.provided, [], id.span);
     return { capacity: null, terminated: false };
   }
   const property = readProperty(reader);
-  const raw = valueName(property.value);
+
   if (domain !== 'socket' || direction !== 'provides') {
     reader.failSpan(
       'asset.invalid-socket-capacity',
@@ -90,30 +40,14 @@ const readPortCapacity = (
     );
     return { capacity: null, terminated: true };
   }
-  if (!isOneOf(['one', 'many'] as const, raw)) {
-    reader.failSpan(
-      'asset.invalid-socket-capacity',
-      `Socket capacity must be one or many.${raw ? formatDidYouMean(raw, ['one', 'many']) : ''}`,
-      property.value.span,
-      docsHint('model'),
-    );
-    return { capacity: null, terminated: true };
-  }
-  return { capacity: raw, terminated: true };
+  const { capacity = null } = readFields(reader, schemas.provided, [property], id.span);
+  return { capacity, terminated: true };
 };
 
 const readPort = (reader: AssetReader, direction: AssetPortDecl['direction']): AssetPortDecl => {
   const start = reader.take();
   const domainToken = reader.id('Expected a port domain.');
-  const domain = domainToken.value as AssetPortDecl['domain'];
-  if (!isOneOf(['rig', 'surface', 'socket'] as const, domain)) {
-    reader.fail(
-      'asset.invalid-port-domain',
-      `Port domain must be rig, surface, or socket.${formatDidYouMean(domain, ['rig', 'surface', 'socket'])}`,
-      domainToken,
-      docsHint('model'),
-    );
-  }
+  const domain = choice(reader, schemas.port, 'domain', domainToken);
   const id = reader.id('Expected a port name.');
   reader.expect(':', 'Expected : and a port type.');
   const type = reader.qualified('Expected a port type name.');
@@ -183,15 +117,10 @@ const readComponentSocketBind = (reader: AssetReader): AssetComponentSocketBind 
   reader.expectWord('bone', 'Component socket bindings target a geometry bone.');
   const geometryBone = reader.id('Expected a geometry bone name.');
   let frame: AssetFrameDecl | null = null;
-  const close = readBraced(
-    reader,
-    'Expected { to begin a component socket binding.',
-    'Expected } to close a component socket binding.',
-    () => {
-      if (reader.checkWord('frame')) frame = readUniqueFrame(reader, frame);
-      else reader.scopeError('component socket binding');
-    },
-  );
+  const close = readBraced(reader, 'a component socket binding', () => {
+    if (reader.checkWord('frame')) frame = readUniqueFrame(reader, frame);
+    else reader.scopeError('component socket binding');
+  });
   return Object.freeze({
     kind: 'component-socket-bind',
     port: port.value,
@@ -222,7 +151,7 @@ const readComponentEntry = (reader: AssetReader, state: ComponentState): void =>
       state.geometry,
       'asset.duplicate-geometry',
       'A component may contain only one geometry block.',
-      () => parseGeometryPayload(geometryReader(reader), reader.take()),
+      () => parseGeometryPayload(reader, reader.take()),
     );
   } else reader.scopeError('component');
 };
@@ -238,12 +167,7 @@ export const parseComponent = (reader: AssetReader, exported: boolean): AssetCom
     geometry: null,
   };
   readHeaderParams(reader, state);
-  const close = readBraced(
-    reader,
-    'Expected { to begin a component.',
-    'Expected } to close a component.',
-    () => readComponentEntry(reader, state),
-  );
+  const close = readBraced(reader, 'a component', () => readComponentEntry(reader, state));
   return Object.freeze({
     kind: 'component',
     exported,

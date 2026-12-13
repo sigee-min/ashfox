@@ -1,4 +1,5 @@
-import { WAVE_KINDS } from '../../../animation/contract';
+import { schemas, readFields, choice } from '../syntax/modelReader';
+import { docsHint } from '../../source/suggest';
 import type { SourceSpan } from '../../source/contract';
 import type { ProgramExpr } from '../syntax/contract';
 import type {
@@ -21,10 +22,8 @@ import type {
   AssetWaveArgDecl,
   AssetWaveBindingDecl,
 } from './contract';
-import { docsHint, formatDidYouMean } from '../../source/suggest';
-import { isOneOf, join, nameOr, readBraced, readProperty, type AssetReader } from './parserSupport';
+import { join, nameOr, readBraced, readProperty, type AssetReader } from './parserSupport';
 import {
-  CURVE_NAMES,
   readChannelName,
   readCombatOp,
   readCue,
@@ -54,12 +53,15 @@ const readOptionalCurve = (
   required: boolean,
 ): AssetCurveDecl => {
   const current = reader.current();
-  if (current.kind === 'identifier' && isOneOf(CURVE_NAMES, current.value)) {
+  if (
+    current.kind === 'identifier' &&
+    (required || schemas.curve.fields.name.type.values.some((name) => name === current.value))
+  ) {
     const token = reader.take();
     const { args, end } = readCurveArgs(reader);
     return Object.freeze({
       kind: 'curve',
-      name: token.value as AssetCurveName,
+      name: choice(reader, schemas.curve, 'name', token),
       args,
       span: join(token.span, end ?? token.span),
     });
@@ -109,14 +111,9 @@ const readTrack = (reader: AssetReader): AssetTrackDecl => {
   reader.expect('.', 'Tracks require .position, .rotation, or .scale.');
   const property = readChannelName(reader, 'track');
   const keyframes: AssetKeyframeDecl[] = [];
-  const close = readBraced(
-    reader,
-    'Expected { to begin a track.',
-    'Expected } to close a track.',
-    () => {
-      keyframes.push(readKeyframe(reader));
-    },
-  );
+  const close = readBraced(reader, 'a track', () => {
+    keyframes.push(readKeyframe(reader));
+  });
   return Object.freeze({
     kind: 'track',
     target,
@@ -152,7 +149,7 @@ const invalidWaveCall = (reader: AssetReader, start: SourceSpan): never => {
   }
   reader.failSpan(
     'asset.invalid-property',
-    `Expected a wave call to one of ${WAVE_KINDS.join(', ')}.`,
+    `Expected a wave call to one of ${schemas.wave.fields.kind.type.values.join(', ')}.`,
     join(start, end),
     docsHint('animation'),
   );
@@ -167,19 +164,11 @@ const readWaveBinding = (reader: AssetReader): AssetWaveBindingDecl => {
   let axis: 'x' | 'y' | 'z' = 'x';
   if (reader.match('.')) {
     const axisTok = reader.id('Expected wave axis x, y, or z.');
-    if (isOneOf(['x', 'y', 'z'] as const, axisTok.value)) axis = axisTok.value;
-    else {
-      reader.fail(
-        'asset.invalid-property',
-        `Unknown axis "${axisTok.value}".${formatDidYouMean(axisTok.value, ['x', 'y', 'z'])}`,
-        axisTok,
-        docsHint('animation'),
-      );
-    }
+    axis = choice(reader, schemas.wave, 'axis', axisTok);
   }
   reader.expect('=', 'Expected = in wave declaration.');
   const first = reader.current();
-  if (first.kind !== 'identifier' || !isOneOf(WAVE_KINDS, first.value)) {
+  if (first.kind !== 'identifier') {
     return invalidWaveCall(reader, first.span);
   }
   reader.take();
@@ -193,7 +182,10 @@ const readWaveBinding = (reader: AssetReader): AssetWaveBindingDecl => {
     target,
     property,
     axis,
-    waveKind: first.value,
+    waveKind: choice(reader, schemas.wave, 'kind', {
+      value: first.value,
+      span: join(first.span, endSpan),
+    }),
     args: Object.freeze(args),
     scale,
     span: join(start.span, endSpan),
@@ -215,14 +207,9 @@ const readPose = (reader: AssetReader): AssetPoseDecl => {
   const start = reader.expectWord('pose', 'Expected pose.');
   const id = reader.id('Expected pose name.');
   const entries: AssetPoseEntryDecl[] = [];
-  const close = readBraced(
-    reader,
-    'Expected { to begin a pose.',
-    'Expected } to close a pose.',
-    () => {
-      entries.push(readPoseEntry(reader));
-    },
-  );
+  const close = readBraced(reader, 'a pose', () => {
+    entries.push(readPoseEntry(reader));
+  });
   return Object.freeze({
     kind: 'pose',
     id: id.value,
@@ -284,7 +271,7 @@ const readGaitBlock = (reader: AssetReader, state: LayerBodyState): void => {
   const kind = reader.id('Expected gait kind.');
   state.gaitKind = kind.value;
   state.gaitSpan = start.span;
-  const close = readBraced(reader, 'Expected { to begin gait.', 'Expected } to close gait.', () => {
+  const close = readBraced(reader, 'gait', () => {
     if (reader.assignment()) state.gaitProps.push(readProperty(reader));
     else reader.scopeError('gait');
   });
@@ -294,16 +281,13 @@ const readGaitBlock = (reader: AssetReader, state: LayerBodyState): void => {
 const readLayer = (reader: AssetReader): AssetMotionLayerDecl => {
   const start = reader.expectWord('layer', 'Expected layer.');
   const id = reader.id('Expected layer name.');
-  let mode: AssetMotionLayerDecl['mode'] = isOneOf(
-    ['base', 'override', 'additive'] as const,
-    id.value,
-  )
-    ? id.value
-    : 'base';
+  const modes = schemas.layer.fields.mode.type.values;
+  let mode: AssetMotionLayerDecl['mode'] = modes.find((m) => m === id.value) ?? 'base';
   let gaitKind: string | null = null;
   if (reader.match(':')) {
     const spec = reader.id('Expected layer mode or gait kind.');
-    if (isOneOf(['base', 'override', 'additive'] as const, spec.value)) mode = spec.value;
+    const selected = modes.find((m) => m === spec.value);
+    if (selected) mode = selected;
     else gaitKind = spec.value;
   }
   const args = readArgProperties(reader);
@@ -318,7 +302,7 @@ const readLayer = (reader: AssetReader): AssetMotionLayerDecl => {
   };
   let endSpan = id.span;
   if (reader.check('{')) {
-    endSpan = readBraced(reader, 'Expected { to begin layer.', 'Expected } to close layer.', () => {
+    endSpan = readBraced(reader, 'layer', () => {
       if (reader.checkWord('track')) state.tracks.push(readTrack(reader));
       else if (reader.checkWord('wave')) state.waves.push(readWaveBinding(reader));
       else if (reader.checkWord('at')) state.poseKeys.push(readPoseKey(reader));
@@ -329,33 +313,17 @@ const readLayer = (reader: AssetReader): AssetMotionLayerDecl => {
   } else {
     reader.finish();
   }
-  return buildLayerDecl(id.value, mode, state, join(start.span, endSpan));
+  const layer = buildLayerDecl(id.value, mode, state, join(start.span, endSpan));
+  readFields(reader, schemas.layer, layer.properties, id.span);
+  readLayerGait(reader, layer.gait);
+  return layer;
 };
 
-const GAIT_PROP_NAMES = new Set([
-  'stride',
-  'lift',
-  'bounce',
-  'hip_sway',
-  'counter_twist',
-  'lean',
-  'arm_swing',
-  'frequency',
-  'phase',
-  'foot_l',
-  'foot_r',
-  'thigh_l',
-  'thigh_r',
-  'shin_l',
-  'shin_r',
-  'arm_l',
-  'arm_r',
-  'pelvis',
-  'torso',
-  'head',
-]);
-
-const LAYER_OWN_PROPS = new Set(['mode', 'mask', 'weight', 'mirror']);
+const readLayerGait = (reader: AssetReader, gait: AssetMotionLayerDecl['gait']) => {
+  if (!gait) return;
+  choice(reader, schemas.gaitKind, 'kind', { value: gait.kind, span: gait.span });
+  readFields(reader, schemas.gait, gait.properties, gait.span);
+};
 
 const classifyLayerProp = (
   prop: AssetPropertyDecl,
@@ -367,8 +335,8 @@ const classifyLayerProp = (
     if (name !== null && name.length > 0) state.gaitKind = name;
     return;
   }
-  const isGaitScoped = GAIT_PROP_NAMES.has(prop.name) || state.gaitKind !== null;
-  if (!isGaitScoped || LAYER_OWN_PROPS.has(prop.name)) {
+  const isGaitScoped = Object.hasOwn(schemas.gait.fields, prop.name) || state.gaitKind !== null;
+  if (!isGaitScoped || Object.hasOwn(schemas.layer.fields, prop.name)) {
     layerProps.push(prop);
     return;
   }
@@ -455,11 +423,14 @@ export const parseMotion = (reader: AssetReader, exported: boolean): AssetMotion
     combatOps: [],
     cues: [],
   };
-  const close = readBraced(
+  const close = readBraced(reader, 'a motion', () => readMotionStatement(reader, state));
+  readFields(
     reader,
-    'Expected { to begin a motion.',
-    'Expected } to close a motion.',
-    () => readMotionStatement(reader, state),
+    schemas.motion,
+    state.properties,
+    id.span,
+    'invalid-motion-property',
+    'duplicate-motion-property',
   );
   return Object.freeze({
     kind: 'motion',

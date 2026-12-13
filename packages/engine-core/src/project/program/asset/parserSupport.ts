@@ -1,3 +1,4 @@
+import { schemas, readFields } from '../syntax/modelReader';
 import type { ProgramExpr } from '../syntax/contract';
 import type { ProgramToken } from '../syntax/lex';
 import type { SourceSpan } from '../../source/contract';
@@ -5,7 +6,8 @@ import { docsHint, formatDidYouMean } from '../../source/suggest';
 import { compareText, toSnakeCaseTrap } from '@ashfox/internal-contracts';
 import { parseOutputsTokens, type RawDeclaredOutput } from '../../directory/declarations';
 import type { LookBlockSpec } from '../../directory/lookDecl';
-import { parsePreviewTokens, type RawDeclaredPreview } from '../../directory/previewDecl';
+import { parsePreviewTokens } from './preview';
+import type { RawDeclaredPreview } from '../../directory/previewDecl';
 import {
   ASHFOX_ASSET_GRAMMAR,
   type AssetDeclaration,
@@ -23,6 +25,7 @@ export type Token = ProgramToken;
 export class ParserAbort extends Error {}
 
 export interface AssetReader {
+  readonly source: string;
   readonly current: () => Token;
   readonly end: () => boolean;
   readonly take: () => Token;
@@ -69,12 +72,6 @@ export const propertyValue = (
   name: string,
 ): ProgramExpr | undefined => values.find((entry) => entry.name === name)?.value;
 
-/** Narrows a raw name to one of the allowed literals. */
-export const isOneOf = <T extends string>(
-  allowed: readonly T[],
-  value: string | null,
-): value is T => value !== null && (allowed as readonly string[]).includes(value);
-
 export const badName = (token: Token): boolean =>
   token.kind !== 'identifier' ||
   token.value.includes('$') ||
@@ -90,19 +87,14 @@ export const qualifiedFromName = (name: string | null, span: SourceSpan): AssetQ
   });
 
 /** Reads `{ ... }` with nesting accounting until `}` or EOF and returns the closing token. */
-export const readBraced = (
-  reader: AssetReader,
-  openMessage: string,
-  closeMessage: string,
-  body: () => void,
-): Token => {
-  reader.expect('{', openMessage);
+export const readBraced = (reader: AssetReader, scope: string, body: () => void): Token => {
+  reader.expect('{', 'Expected { to begin ' + scope + '.');
   reader.enter();
   try {
     while (!reader.check('}') && !reader.end()) {
       body();
     }
-    return reader.expect('}', closeMessage);
+    return reader.expect('}', 'Expected } to close ' + scope + '.');
   } finally {
     reader.leave();
   }
@@ -182,78 +174,22 @@ export const readProperty = (reader: AssetReader): AssetPropertyDecl => {
 
 export const readProperties = (reader: AssetReader, scope: string): AssetPropertyDecl[] => {
   const values: AssetPropertyDecl[] = [];
-  readBraced(
-    reader,
-    'Expected { to begin a property block.',
-    'Expected } to close a property block.',
-    () => {
-      if (reader.assignment()) values.push(readProperty(reader));
-      else reader.scopeError(scope);
-    },
-  );
+  readBraced(reader, 'a property block', () => {
+    if (reader.assignment()) values.push(readProperty(reader));
+    else reader.scopeError(scope);
+  });
   return values;
-};
-
-const scopeDomain = (scope: string): string => {
-  if (scope.includes('rig') || scope.includes('socket') || scope.includes('bind')) return 'rig';
-  if (scope.includes('surface') || scope.includes('chart')) return 'surface';
-  if (scope.includes('motion')) return 'motion';
-  return 'model';
-};
-
-export const checkClosedProperties = (
-  reader: AssetReader,
-  values: readonly AssetPropertyDecl[],
-  allowed: readonly string[],
-  scope: string,
-  domain = scopeDomain(scope),
-): void => {
-  const seen = new Set<string>();
-  for (const property of values) {
-    if (!allowed.includes(property.name)) {
-      reader.failSpan(
-        'asset.invalid-property',
-        `Property "${property.name}" is not allowed in ${scope}.${formatDidYouMean(property.name, allowed)}`,
-        property.span,
-        docsHint(domain),
-      );
-    } else if (seen.has(property.name)) {
-      reader.failSpan(
-        'asset.duplicate-property',
-        'Property "' + property.name + '" is declared more than once in ' + scope + '.',
-        property.span,
-      );
-    } else {
-      seen.add(property.name);
-    }
-  }
 };
 
 const readFrame = (reader: AssetReader): AssetFrameDecl => {
   const start = reader.expectWord('frame', 'Expected frame.');
   const values = readProperties(reader, 'frame');
-  checkClosedProperties(reader, values, ['origin', 'x', 'y', 'z'], 'frame');
+  readFields(reader, schemas.frame, values, start.span);
   return Object.freeze({
     kind: 'frame',
     properties: Object.freeze(values),
     span: join(start.span, reader.prevSpan()),
   });
-};
-
-export const frameOrNull = (
-  values: readonly AssetPropertyDecl[],
-  start: SourceSpan,
-): AssetFrameDecl | null => {
-  const axes = values.filter(
-    (entry) => entry.name === 'x' || entry.name === 'y' || entry.name === 'z',
-  );
-  return axes.length === 0
-    ? null
-    : Object.freeze({
-        kind: 'frame',
-        properties: Object.freeze(axes),
-        span: join(start, axes[axes.length - 1]!.span),
-      });
 };
 
 export const readNamedAssignment = (reader: AssetReader, name: string): AssetQualifiedName => {

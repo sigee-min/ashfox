@@ -1,6 +1,7 @@
 'use strict';
 
 module.exports = Object.freeze([
+  'packages/engine-core/src/compiler/program/asset/geometryKinds.ts',
   ...[
     'worldBridge.ts',
     'worldBridgeArch.ts',

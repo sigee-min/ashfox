@@ -1,3 +1,4 @@
+import { modelSchemas } from '../../../../project/program/syntax/modelSchema';
 import type {
   ProgramProperty,
   ProgramTextureChart,
@@ -114,7 +115,7 @@ const readPatternProperties = (
 ): Readonly<Record<'paint' | 'scale' | 'density' | 'phase', ProgramProperty>> | null => {
   const entries = properties(
     statement.properties,
-    ['paint', 'scale', 'density', 'phase'],
+    Object.keys(modelSchemas.patterns.blotch!.fields),
     statement.span,
     report.path,
     propertyIssue(report),

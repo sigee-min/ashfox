@@ -1,3 +1,4 @@
+import { modelSchemas } from '../../../../project/program/syntax/modelSchema';
 import { MAX_TEXTURE_WORK } from '../../../../textures/limits';
 import type {
   ProgramProperty,
@@ -179,7 +180,7 @@ const readAoParams = (
 ): Readonly<{ readonly strength: number; readonly radius: number }> | null => {
   const entries = properties(
     statement.properties,
-    ['strength', 'radius'],
+    Object.keys(modelSchemas.patterns.ao!.fields),
     statement.span,
     report.path,
     propertyIssue(report),

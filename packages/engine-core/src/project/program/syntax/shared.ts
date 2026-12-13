@@ -114,6 +114,8 @@ export interface ProgramTextureMask {
 }
 
 export interface ProgramTextureReader {
+  readonly source: string;
+  readonly failSpan: (code: string, message: string, span: SourceSpan, hint?: string) => void;
   readonly mask: (this: ProgramTextureReader) => ProgramTextureMask;
   readonly qualified: () => AssetQualifiedName;
   readonly current: () => Token;

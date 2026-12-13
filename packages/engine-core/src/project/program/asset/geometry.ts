@@ -1,111 +1,82 @@
 import { freeze } from '../../../immutable';
-import type { ProgramExpr } from '../syntax/contract';
-import type { ProgramToken } from '../syntax/lex';
-import type { SourceSpan } from '../../source/contract';
+import { join, readBraced, readProperty, type AssetReader, type Token } from './parserSupport';
 import type {
   AssetGeometryBlock,
   AssetGeometryPayload,
-  AssetGeometryProperty,
   AssetGeometrySurfaceBind,
   AssetGeometryStatement,
 } from './contract';
+import { geometryKinds, isSlotVariant } from './geometryKinds';
+import { declarationSchemas } from '../syntax/schemas';
+import { namedFields, readFields } from '../syntax/modelReader';
 
-export interface AssetGeometryReader {
-  readonly current: () => ProgramToken;
-  readonly end: () => boolean;
-  readonly take: () => ProgramToken;
-  readonly check: (value: string) => boolean;
-  readonly checkWord: (value: string) => boolean;
-  readonly match: (value: string) => boolean;
-  readonly expect: (value: string, message: string) => ProgramToken;
-  readonly id: (message: string) => ProgramToken;
-  readonly assignment: () => boolean;
-  readonly expression: () => ProgramExpr;
-  readonly property: () => AssetGeometryProperty;
-  readonly surfaceBinding: () => AssetGeometrySurfaceBind;
-  readonly fail: (code: string, message: string, token?: ProgramToken) => void;
-  readonly enterDepth: (token?: ProgramToken) => void;
-  readonly leaveDepth: () => void;
-  readonly recover: () => void;
-}
+const readGeometrySurfaceBinding = (reader: AssetReader): AssetGeometrySurfaceBind => {
+  const start = reader.expectWord('surface', 'Expected surface.');
+  reader.expect('=', 'Expected = in a surface chart binding.');
+  const surfacePort = reader.id('Expected a surface port name.');
+  reader.expect('.', 'Surface chart bindings require <surface-port>.<chart>.');
+  const chart = reader.id('Expected a surface chart name.');
+  reader.finish();
+  return Object.freeze({
+    kind: 'geometry-surface-bind',
+    surfacePort: surfacePort.value,
+    chart: chart.value,
+    span: join(start.span, chart.span),
+  });
+};
 
-const join = (left: SourceSpan, right: SourceSpan): SourceSpan =>
-  Object.freeze({ start: left.start, end: right.end });
+const statements = (reader: AssetReader) => {
+  const items: AssetGeometryStatement[] = [];
+  const close = readBraced(reader, 'geometry', () => {
+    const token = reader.current();
+    if (reader.checkWord('surface')) items.push(readGeometrySurfaceBinding(reader));
+    else if (reader.assignment())
+      items.push(freeze({ ...readProperty(reader), kind: 'geometry-property' as const }));
+    else if (token.kind === 'identifier' && Object.hasOwn(geometryKinds, token.value))
+      items.push(block(reader));
+    else {
+      reader.fail('asset.invalid-geometry-scope', 'Expected a geometry node or property.');
+      reader.recover();
+    }
+  });
+  return { statements: freeze(items), close };
+};
 
-const keywords = new Set([
-  'bone',
-  'cube',
-  'plane',
-  'taper',
-  'wedge',
-  'cylinder',
-  'expression_slot',
-  'locator',
-  'face',
-]);
-
-const block = (reader: AssetGeometryReader): AssetGeometryBlock => {
+const block = (reader: AssetReader): AssetGeometryBlock => {
   const start = reader.take();
   const keyword = start.value as AssetGeometryBlock['keyword'];
   const id = reader.id('Expected a geometry node name.').value;
-  reader.expect('{', 'Expected { to begin a geometry node.');
-  reader.enterDepth(start);
-  const statements: AssetGeometryStatement[] = [];
-  try {
-    while (!reader.check('}') && !reader.end()) {
-      if (reader.checkWord('surface')) statements.push(reader.surfaceBinding());
-      else if (reader.assignment()) statements.push(reader.property());
-      else if (reader.current().kind === 'identifier' && keywords.has(reader.current().value))
-        statements.push(block(reader));
-      else {
-        reader.fail(
-          'asset.invalid-geometry-scope',
-          'Only geometry nodes and properties are allowed in a component geometry block.',
-        );
-        reader.recover();
-      }
-    }
-    const close = reader.expect('}', 'Expected } to close a geometry node.');
-    return freeze({
-      kind: 'geometry-block',
-      keyword,
-      id,
-      statements: freeze(statements),
-      span: join(start.span, close.span),
-    });
-  } finally {
-    reader.leaveDepth();
-  }
+  const body = statements(reader);
+  const props = body.statements.filter((s) => s.kind === 'geometry-property');
+  const base = declarationSchemas.geometry[keyword]!;
+  const schema =
+    keyword === 'expression_slot'
+      ? namedFields(
+          base,
+          props.filter((p) => isSlotVariant(p.name)),
+        )
+      : base;
+  readFields(
+    reader,
+    schema,
+    props,
+    start.span,
+    'invalid-geometry-property',
+    'duplicate-geometry-property',
+  );
+  return freeze({
+    kind: 'geometry-block',
+    keyword,
+    id,
+    statements: body.statements,
+    span: join(start.span, body.close.span),
+  });
 };
-
-export const parseGeometryPayload = (
-  reader: AssetGeometryReader,
-  start: ProgramToken,
-): AssetGeometryPayload => {
-  reader.expect('{', 'Expected { to begin component geometry.');
-  reader.enterDepth(start);
-  const statements: AssetGeometryStatement[] = [];
-  try {
-    while (!reader.check('}') && !reader.end()) {
-      if (reader.checkWord('surface')) statements.push(reader.surfaceBinding());
-      else if (reader.assignment()) statements.push(reader.property());
-      else if (reader.current().kind === 'identifier' && keywords.has(reader.current().value))
-        statements.push(block(reader));
-      else {
-        reader.fail(
-          'asset.invalid-geometry-scope',
-          'Component geometry accepts only bone, cube, plane, locator, face, and properties.',
-        );
-        reader.recover();
-      }
-    }
-    const close = reader.expect('}', 'Expected } to close component geometry.');
-    return freeze({
-      kind: 'geometry',
-      statements: freeze(statements),
-      span: join(start.span, close.span),
-    });
-  } finally {
-    reader.leaveDepth();
-  }
+export const parseGeometryPayload = (reader: AssetReader, start: Token): AssetGeometryPayload => {
+  const body = statements(reader);
+  return freeze({
+    kind: 'geometry',
+    statements: body.statements,
+    span: join(start.span, body.close.span),
+  });
 };
