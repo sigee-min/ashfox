@@ -1,3 +1,4 @@
+import { exceeds, isSoundDecimal, roundedScalar, type SoundScalar } from './scalar';
 import {
   readDeclaration,
   loweredBlock,
@@ -60,24 +61,36 @@ export const soundBlock = (
     'unknown field' + soundDidYouMean(key, error.expected?.fields ?? []),
   );
 };
-export const number = (
+export const scalar = (
   value: unknown,
   min: number,
-  max: number,
+  max: SoundScalar,
   path: string,
   integer = false,
-): number => {
+): SoundScalar => {
   const result = readLiteral(
-    { kind: 'number', unit: 'none', min, max, integer },
-    literalExpression(value),
+    { kind: 'number', unit: 'none', min, ...(typeof max === 'number' ? { max } : {}), integer },
+    isSoundDecimal(value) ? value.expression : literalExpression(value),
   );
-  if (!result.value)
+  if (
+    !result.value ||
+    !(typeof value === 'number' || isSoundDecimal(value)) ||
+    (isSoundDecimal(max) && exceeds(value, max))
+  )
     return fail(
       path,
       `expected ${integer ? 'integer ' : ''}${min}..${max}; received ${String(value)}`,
     );
-  return result.value.value as number;
+  return value;
 };
+
+export const number = (
+  value: unknown,
+  min: number,
+  max: SoundScalar,
+  path: string,
+  integer = false,
+): number => roundedScalar(scalar(value, min, max, path, integer));
 
 export const bool = (value: unknown, path: string): boolean => {
   if (typeof value !== 'boolean') return fail(path, `expected boolean; received ${String(value)}`);

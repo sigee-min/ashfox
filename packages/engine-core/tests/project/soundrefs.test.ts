@@ -61,6 +61,18 @@ const compile = (entrySource = entry, kitSource = kit) =>
     { path: kitPath, source: kitSource },
   ]);
 
+const precise = entry.replace('100ms', '100.000000000000001ms');
+const worker = prepareDirectorySound(
+  new Map([
+    [entryPath, { path: entryPath, source: precise }],
+    [kitPath, { path: kitPath, source: kit.replace('50ms', '50.000000000000001ms') }],
+  ]),
+  entryPath,
+).resolvedRecipe;
+assert.equal(worker.duration, 0.1);
+assert.deepEqual(JSON.parse(JSON.stringify(worker)), worker);
+assert.equal(compile(entry, kit.replace('50ms', '19.99999999999999999ms')).ok, false);
+
 const valid = compile();
 assert.ok(valid.ok, valid.ok ? undefined : JSON.stringify(valid.diagnostics));
 const product = valid.products[0];

@@ -1,3 +1,4 @@
+import { scaleDecimal, type SoundDecimal } from './scalar';
 import { readAshfoxUnitSuffix } from '@ashfox/internal-contracts';
 import { soundDidYouMean } from './validate';
 
@@ -23,43 +24,46 @@ interface UnitCursor {
   name(): string;
 }
 
-const UNIT_SCALE: Record<UnitDim, Record<string, number>> = {
-  sec: { ms: 0.001, s: 1 },
-  ms: { ms: 1, s: 1000 },
-  hz: { hz: 1, khz: 1000 },
-  db: { db: 1 },
-  lufs: { lufs: 1, db: 1 },
-  cents: { cents: 1, st: 100 },
-  st: { st: 1, cents: 0.01 },
-  raw: { '%': 0.01 },
-  any: { ms: 1, s: 1, hz: 1, khz: 1, db: 1, lufs: 1, cents: 1, st: 1, '%': 1 },
+const UNITS: Record<UnitDim, readonly string[]> = {
+  sec: ['s', 'ms'],
+  ms: ['ms', 's'],
+  hz: ['hz', 'khz'],
+  db: ['db'],
+  lufs: ['lufs', 'db'],
+  cents: ['cents', 'st'],
+  st: ['st', 'cents'],
+  raw: ['', '%'],
+  any: [],
 };
 
 export const readNumberAndUnit = (
   cursor: UnitCursor,
-): { readonly num: number; readonly unit?: string } => {
+): { readonly num: string; readonly unit?: string } => {
   const numStr = cursor.match(/^[+-]?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/, 'expected number');
   const suf = readAshfoxUnitSuffix(cursor.source, cursor.offset);
-  if (!suf) return { num: Number(numStr) };
+  if (!suf) return { num: numStr };
   cursor.offset = suf.next;
-  return { num: Number(numStr), unit: suf.unit };
+  return { num: numStr, unit: suf.unit };
 };
 
 export const convertUnitValue = (
-  value: number,
+  value: string,
   unit: string | undefined,
   dim: UnitDim,
   fail: (msg: string) => never,
-): number => {
-  if (dim === 'any') return value;
-  if (!unit) return dim === 'raw' ? value : fail(`unit required for ${dim}`);
-  const f = UNIT_SCALE[dim][unit];
-  if (f !== undefined) return value * f;
-  const suggestion = soundDidYouMean(unit, Object.keys(UNIT_SCALE[dim]));
+): number | SoundDecimal => {
+  const units = UNITS[dim];
+  if (dim === 'any') return scaleDecimal(value, '', '', fail);
+  if (!unit && dim !== 'raw') return fail(`unit required for ${dim}`);
+  if (units.includes(unit ?? '')) return scaleDecimal(value, unit ?? '', units[0]!, fail);
+  const suggestion = soundDidYouMean(unit!, units);
   return fail(`unit "${unit}" is invalid for ${dim}${suggestion}`);
 };
 
-export const parseUnitScalar = (cursor: UnitCursor, dim: UnitDim): number | ParamValue => {
+export const parseUnitScalar = (
+  cursor: UnitCursor,
+  dim: UnitDim,
+): number | SoundDecimal | ParamValue => {
   const next = cursor.peek();
   if (next === '{') cursor.fail('sound.legacy-syntax: bracketed object syntax removed in ashfox 1');
   if (/^[a-zA-Z_]/.test(next)) {
