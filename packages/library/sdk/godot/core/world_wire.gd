@@ -147,9 +147,9 @@ class AshfoxWorldWire:
 				return err
 			if not presets.has(item.preset) or item.stageMask > 15:
 				return label + " requires a resolved preset and stageMask in 1..15"
-			var chimney: bool = item.preset == "chimney_smoke"
-			if chimney != item.has("radius") or (chimney and item.shape != "point"):
-				return label + " invalid chimney radius or shape"
+			var needs_radius: bool = AMBIENT_RULES[item.preset].requiresRadius
+			if needs_radius != item.has("radius") or (needs_radius and item.shape != "point"):
+				return label + " invalid preset radius or shape"
 			if item.shape == "point":
 				if not item.has("position") or item.has("min") or item.has("max"):
 					return label + " requires only position"

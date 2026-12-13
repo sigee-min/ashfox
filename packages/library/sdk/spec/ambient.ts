@@ -11,22 +11,51 @@
  */
 import { WORLD_TIME_STAGES, type WorldTimeStage } from './timeStages.ts';
 
-/** Shipped `std/core/vfx/ambient` effect preset ids. */
-export const AMBIENT_PRESET_IDS = [
-  'hearth_flame',
-  'ember',
-  'chimney_smoke',
-  'firefly',
-  'sun_dust',
-  'leaf_fall',
-  'petal_fall',
-  'fountain_mist',
-  'shore_mist',
-  'splash',
-  'rain',
-  'snow',
-] as const;
-export type AmbientPresetId = (typeof AMBIENT_PRESET_IDS)[number];
+/** Initial velocity in m/s and emitter constraints shared by engine runtimes. */
+export interface AmbientPresetRule {
+  readonly motion: { readonly initSpeedY: number; readonly spreadSpeed: number };
+  readonly weather: string;
+  readonly requiresRadius: boolean;
+}
+
+const ambientMotion = (initSpeedY: number, spreadSpeed: number, weather = '') =>
+  Object.freeze({
+    motion: Object.freeze({ initSpeedY, spreadSpeed }),
+    weather,
+    requiresRadius: false,
+  });
+
+const rainCondition = 'rain';
+export const AMBIENT_PRESET_RULES = Object.freeze({
+  hearth_flame: ambientMotion(0.35, 0.14),
+  ember: ambientMotion(0.55, 0.32),
+  chimney_smoke: Object.freeze({ ...ambientMotion(0.35, 0.12), requiresRadius: true }),
+  firefly: ambientMotion(0.05, 0.18),
+  sun_dust: ambientMotion(0, 0.06),
+  leaf_fall: ambientMotion(-0.1, 0.22),
+  petal_fall: ambientMotion(-0.08, 0.24),
+  fountain_mist: ambientMotion(0.25, 0.36),
+  shore_mist: ambientMotion(0.08, 0.22),
+  splash: ambientMotion(1.85, 0.85),
+  [rainCondition]: ambientMotion(-2.5, 0.15, rainCondition),
+  snow: ambientMotion(-0.2, 0.25, 'snowstorm'),
+});
+export type AmbientPresetId = keyof typeof AMBIENT_PRESET_RULES;
+export const AMBIENT_PRESET_IDS = Object.freeze(
+  Object.keys(AMBIENT_PRESET_RULES) as AmbientPresetId[],
+);
+export type AmbientRadiusPreset = {
+  [Id in AmbientPresetId]: (typeof AMBIENT_PRESET_RULES)[Id]['requiresRadius'] extends true
+    ? Id
+    : never;
+}[AmbientPresetId];
+
+/** Compiler weather boxes require a nonempty condition between prefix and preset suffix. */
+export function ambientRetirement(preset: string) {
+  // Use the common ECMAScript/PCRE subset. The final assertion also excludes trailing newlines.
+  const literal = preset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return { shape: 'box', pattern: '^weather_[\\s\\S]+_' + literal + '(?![\\s\\S])' } as const;
+}
 
 /** Geometric emitter volume shapes supported by `WorldAmbientEmitter`. */
 export const AMBIENT_EMITTER_SHAPES = ['point', 'box', 'surface'] as const;

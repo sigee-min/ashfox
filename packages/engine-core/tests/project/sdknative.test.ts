@@ -1,4 +1,3 @@
-import { AMBIENT_ENGINE_KINEMATICS } from '../../../../packages/library/sdk/three/core/worldParticles';
 import assert from 'node:assert/strict';
 import vectors from '../../../../packages/library/sdk/spec/pointShadowVectors.json';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
@@ -397,16 +396,6 @@ assert.deepEqual(
   ],
 );
 
-const speeds = JSON.parse(gdRuntime.split('const PARTICLE_SPEEDS := ')[1]!.split('\n')[0]!);
-assert.deepEqual(
-  speeds,
-  Object.fromEntries(
-    Object.entries(AMBIENT_ENGINE_KINEMATICS).map(([id, value]) => [
-      id,
-      [value.initSpeedY, value.spreadSpeed],
-    ]),
-  ),
-);
 const emittedTiers = JSON.parse(
   gdRuntime.split('const LOOK_QUALITY_TIERS := ')[1]!.split('\n')[0]!,
 );

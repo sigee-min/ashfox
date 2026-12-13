@@ -14,7 +14,7 @@
 
 import { isWorldTimeStage } from './timeStages.ts';
 import { worldLifeModels } from './lifeModels.ts';
-import type { AmbientPresetId } from './ambient.ts';
+import type { AmbientPresetId, AmbientRadiusPreset } from './ambient.ts';
 import { checkLifeAmbientEmitters } from './ambientWire.ts';
 import { type WorldAmbienceWire } from './ambience.ts';
 import { checkWorldAmbience } from './ambienceWire.ts';
@@ -208,15 +208,15 @@ type AmbientPoint = {
 export type WorldAmbientEmitter = AmbientEmitterBase &
   (
     | (AmbientPoint & {
-        readonly preset: 'chimney_smoke';
+        readonly preset: AmbientRadiusPreset;
         readonly radius: number;
       })
     | (AmbientPoint & {
-        readonly preset: Exclude<AmbientPresetId, 'chimney_smoke'>;
+        readonly preset: Exclude<AmbientPresetId, AmbientRadiusPreset>;
         readonly radius?: never;
       })
     | {
-        readonly preset: Exclude<AmbientPresetId, 'chimney_smoke'>;
+        readonly preset: Exclude<AmbientPresetId, AmbientRadiusPreset>;
         readonly shape: 'box' | 'surface';
         readonly min: readonly [number, number, number];
         readonly max: readonly [number, number, number];

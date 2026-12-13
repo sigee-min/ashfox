@@ -4,7 +4,11 @@ import * as THREE from 'three';
 import {
   WORLD_AMBIENT_TUNING,
   type AmbientBlendMode,
+  AMBIENT_PRESET_RULES,
+  AMBIENT_PRESET_IDS,
   type AmbientPresetId,
+  ambientRetirement,
+  type AmbientPresetRule,
   type AmbientSpriteShape,
   type AmbientTuningSpec,
   type WorldAmbientPreset,
@@ -16,11 +20,12 @@ import { threeAdapter } from './adapter';
 import { lifeHash, type LifeGroundPoint } from './worldLifeWalk';
 import { refreshWorldTransform, WorldFrameClock } from './worldFrame';
 
-/** Engine-only initial velocity kinematics kept distinct from authored `std/core/vfx/ambient` presets. */
-export interface AmbientEngineKinematics {
-  readonly initSpeedY: number;
-  readonly spreadSpeed: number;
-}
+export type AmbientEngineKinematics = AmbientPresetRule['motion'];
+export const AMBIENT_ENGINE_KINEMATICS = Object.freeze(
+  Object.fromEntries(
+    AMBIENT_PRESET_IDS.map((id) => [id, AMBIENT_PRESET_RULES[id].motion]),
+  ) as Record<AmbientPresetId, AmbientEngineKinematics>,
+);
 
 export interface AshfoxWorldParticleStats {
   readonly quality: LookQualityTier;
@@ -101,19 +106,17 @@ export function createWorldParticleBudget(
   };
 }
 
-/**
- * Returns true for compiler-generated legacy world-space weather box emitters
- * (`seed: "weather_<condition>_<preset>"`) superseded by camera-local weather VFX.
- */
+const retirementRules = new Map(
+  AMBIENT_PRESET_IDS.map((id) => {
+    const { shape, pattern } = ambientRetirement(id);
+    return [id, { shape, seed: new RegExp(pattern) }] as const;
+  }),
+);
+
+/** Legacy compiler boxes are superseded by camera-local weather VFX. */
 export function isRetiredWeatherEmitter(emitter: WorldAmbientEmitter): boolean {
-  if (emitter.shape !== 'box') return false;
-  const prefix = 'weather_';
-  const suffix = `_${emitter.preset}`;
-  return (
-    emitter.seed.startsWith(prefix) &&
-    emitter.seed.endsWith(suffix) &&
-    emitter.seed.length > prefix.length + suffix.length
-  );
+  const rule = retirementRules.get(emitter.preset)!;
+  return emitter.shape === rule.shape && rule.seed.test(emitter.seed);
 }
 
 export interface AshfoxWorldParticlesOptions {
@@ -142,23 +145,6 @@ export interface AshfoxWorldParticlesController {
   getStats(): AshfoxWorldParticleStats;
   dispose(): void;
 }
-
-/** Engine-only kinematics per preset id (authored fields come solely from `worldState.life.ambientPresets`). */
-export const AMBIENT_ENGINE_KINEMATICS: Readonly<Record<AmbientPresetId, AmbientEngineKinematics>> =
-  Object.freeze({
-    hearth_flame: Object.freeze({ initSpeedY: 0.35, spreadSpeed: 0.14 }),
-    ember: Object.freeze({ initSpeedY: 0.55, spreadSpeed: 0.32 }),
-    chimney_smoke: Object.freeze({ initSpeedY: 0.35, spreadSpeed: 0.12 }),
-    firefly: Object.freeze({ initSpeedY: 0.05, spreadSpeed: 0.18 }),
-    sun_dust: Object.freeze({ initSpeedY: 0, spreadSpeed: 0.06 }),
-    leaf_fall: Object.freeze({ initSpeedY: -0.1, spreadSpeed: 0.22 }),
-    petal_fall: Object.freeze({ initSpeedY: -0.08, spreadSpeed: 0.24 }),
-    fountain_mist: Object.freeze({ initSpeedY: 0.25, spreadSpeed: 0.36 }),
-    shore_mist: Object.freeze({ initSpeedY: 0.08, spreadSpeed: 0.22 }),
-    splash: Object.freeze({ initSpeedY: 1.85, spreadSpeed: 0.85 }),
-    rain: Object.freeze({ initSpeedY: -2.5, spreadSpeed: 0.15 }),
-    snow: Object.freeze({ initSpeedY: -0.2, spreadSpeed: 0.25 }),
-  });
 
 const PARTICLE_SPRITE_CODES: Readonly<Record<AmbientSpriteShape, number>> = Object.freeze({
   puff: 0,
@@ -246,10 +232,6 @@ interface ParticleRuntimeScratch {
   cullValid: boolean;
 }
 
-function particleWeatherGate(preset: AmbientPresetId): string {
-  return preset === 'rain' ? 'rain' : preset === 'snow' ? 'snowstorm' : '';
-}
-
 function particleBaseCount(emitter: WorldAmbientEmitter, preset: WorldAmbientPreset): number {
   const raw = preset.spawnRate * preset.lifetime * emitter.rateScale;
   if (emitter.shape === 'point') return Math.max(1, Math.min(256, Math.round(raw)));
@@ -269,7 +251,7 @@ function writeParticleEmitterRow(
 ): void {
   const base = row * PARTICLE_TEX_COLS * 4;
   const shapeCode = emitter.shape === 'point' ? 0 : emitter.shape === 'box' ? 1 : 2;
-  const radius = emitter.preset === 'chimney_smoke' ? emitter.radius : 0.22;
+  const radius = emitter.radius ?? 0.22;
   const isPoint = emitter.shape === 'point';
   data[base + 0] = isPoint ? emitter.position[0] : emitter.min[0];
   data[base + 1] = isPoint ? emitter.position[1] : emitter.min[1];
@@ -342,7 +324,7 @@ function buildPackedAmbientEmitter(
   const dispMaxY = Math.max(0, vy0, vy1) * d1 + Math.max(0, preset.buoyancy * d2);
   const curlPad = 4 * Math.max(0, preset.curlStrength) * Math.min(1, safeLife * 0.85);
   const isPoint = emitter.shape === 'point';
-  const radius = emitter.preset === 'chimney_smoke' ? emitter.radius : 0.22;
+  const radius = emitter.radius ?? 0.22;
   const radiusBoost = isPoint ? Math.min(1.8, Math.max(1.0, radius / 0.5)) : 1.0;
   const spritePad = 1.45 * Math.max(preset.sizeStart, preset.sizeEnd, 0) * radiusBoost * 1.2;
   const padXZ = horizSpread + curlPad;
@@ -358,7 +340,7 @@ function buildPackedAmbientEmitter(
       bucketIndex,
       priority: 0,
       shapeCode: 0,
-      weatherGate: particleWeatherGate(emitter.preset),
+      weatherGate: AMBIENT_PRESET_RULES[emitter.preset].weather,
       stageMask: emitter.stageMask,
       baseCount: particleBaseCount(emitter, preset),
       distMinX: x,
@@ -385,7 +367,7 @@ function buildPackedAmbientEmitter(
     bucketIndex,
     priority: 1,
     shapeCode: emitter.shape === 'box' ? 1 : 2,
-    weatherGate: particleWeatherGate(emitter.preset),
+    weatherGate: AMBIENT_PRESET_RULES[emitter.preset].weather,
     stageMask: emitter.stageMask,
     baseCount: particleBaseCount(emitter, preset),
     distMinX: minX,

@@ -1,4 +1,9 @@
 import {
+  AMBIENT_PRESET_RULES,
+  ambientRetirement,
+  type AmbientPresetRule,
+} from '../../../../../packages/library/sdk/spec/ambient';
+import {
   WORLD_ATMOSPHERE_WIRE,
   RESOLVED_LOOK_WIRE,
   LOOK_SKY_WIRE,
@@ -12,7 +17,7 @@ import {
 } from '../../../../../packages/library/sdk/spec/lookWire';
 import {
   WORLD_AMBIENT_PRESET_WIRE,
-  WORLD_AMBIENT_EMITTER_WIRE,
+  ambientEmitterWire,
 } from '../../../../../packages/library/sdk/spec/ambientWire';
 import { readSdkCoreFile } from '../library';
 import {
@@ -95,8 +100,21 @@ const buildGodotGameWireRules = (): string => {
   ].join('\n');
 };
 
+type AmbientRules = Readonly<Record<string, AmbientPresetRule>>;
+
+const buildAmbientRules = (rules: AmbientRules): string => {
+  const projected = Object.fromEntries(
+    Object.entries(rules).map(([id, rule]) => [id, { ...rule, retirement: ambientRetirement(id) }]),
+  );
+  const tables = tableRows({
+    AmbientPreset: WORLD_AMBIENT_PRESET_WIRE,
+    AmbientEmitter: ambientEmitterWire(Object.keys(rules)),
+  });
+  return buildGodotWireRules(tables) + '\n\tconst AMBIENT_RULES := ' + JSON.stringify(projected);
+};
+
 /** The `AshfoxWorldWire` and `AshfoxGameWire` inner classes with rule tables projected from the spec. */
-const buildMainGodotWire = (): string =>
+const buildMainGodotWire = (rules: AmbientRules): string =>
   injectRequiredMarker(
     injectRequiredMarker(
       extractMarkedSection(
@@ -106,7 +124,7 @@ const buildMainGodotWire = (): string =>
         'world wire in world_wire.gd',
       ),
       '\t# @ashfox:world-wire-rules',
-      `${buildGodotWireRules([...worldWireTables(), ...tableRows({ AmbientPreset: WORLD_AMBIENT_PRESET_WIRE, AmbientEmitter: WORLD_AMBIENT_EMITTER_WIRE }), ...tableRows({ WORLD_ATMOSPHERE: WORLD_ATMOSPHERE_WIRE, RESOLVED_LOOK: RESOLVED_LOOK_WIRE, LOOK_SKY: LOOK_SKY_WIRE, LOOK_SUN: LOOK_SUN_WIRE, LOOK_BOUNCE: LOOK_BOUNCE_WIRE, LOOK_FOG: LOOK_FOG_WIRE, LOOK_CLOUDS: LOOK_CLOUDS_WIRE, LOOK_VALLEY_MIST: LOOK_VALLEY_MIST_WIRE, LOOK_GRADE: LOOK_GRADE_WIRE, LOOK_BLOOM: LOOK_BLOOM_WIRE })])}\n\tconst TIME_STAGES := ${JSON.stringify(worldWireTimeStages())}`,
+      `${buildGodotWireRules([...worldWireTables(), ...tableRows({ WORLD_ATMOSPHERE: WORLD_ATMOSPHERE_WIRE, RESOLVED_LOOK: RESOLVED_LOOK_WIRE, LOOK_SKY: LOOK_SKY_WIRE, LOOK_SUN: LOOK_SUN_WIRE, LOOK_BOUNCE: LOOK_BOUNCE_WIRE, LOOK_FOG: LOOK_FOG_WIRE, LOOK_CLOUDS: LOOK_CLOUDS_WIRE, LOOK_VALLEY_MIST: LOOK_VALLEY_MIST_WIRE, LOOK_GRADE: LOOK_GRADE_WIRE, LOOK_BLOOM: LOOK_BLOOM_WIRE })])}\n${buildAmbientRules(rules)}\n\tconst TIME_STAGES := ${JSON.stringify(worldWireTimeStages())}`,
       'world_wire.gd',
     ),
     '\t# @ashfox:game-wire-rules',
@@ -114,9 +132,9 @@ const buildMainGodotWire = (): string =>
     'world_wire.gd',
   );
 
-export const buildGodotWire = (): string =>
+export const buildGodotWire = (rules: AmbientRules = AMBIENT_PRESET_RULES): string =>
   [
-    buildMainGodotWire(),
+    buildMainGodotWire(rules),
     injectRequiredMarker(
       readSdkCoreFile('godot', 'ambience_wire.gd'),
       '\t# @ashfox:ambience-wire-rules',

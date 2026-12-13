@@ -29,22 +29,34 @@
 		if items.is_empty():
 			return
 		var image := Image.create(8 * mini(items.size(), 128), ceili(items.size() / 128.0), false, Image.FORMAT_RGBAF)
+		var filters: Dictionary = {}
 		var row := 0
 		for point in [true, false]:
 			for item in items:
 				if (item.shape == "point") != point:
 					continue
-				if item.shape == "box" and item.seed.begins_with("weather_") and item.seed.ends_with("_" + item.preset):
+				if _retired_ambient(item, filters):
 					continue
 				_pack_ambient(image, row, item, point)
 				row += 1
 		_vfx_texture = ImageTexture.create_from_image(image)
 
+	static func _retired_ambient(item: Dictionary, filters: Dictionary) -> bool:
+		var rule: Dictionary = AshfoxWorldWire.AMBIENT_RULES[item.preset].retirement
+		if item.shape != rule.shape:
+			return false
+		if not filters.has(item.preset):
+			var regex := RegEx.new()
+			regex.compile(rule.pattern)
+			filters[item.preset] = regex
+		var filter_regex: RegEx = filters[item.preset]
+		return filter_regex.search(item.seed) != null
+
 	func _pack_ambient(image: Image, row: int, item: Dictionary, point: bool) -> void:
 		var p: Dictionary = _vfx_presets[item.preset]
 		var pos := _vfx_position(item.position if point else item.min)
 		var span := Vector3.ONE * float(item.get("radius", 0.22)) if point else _vfx_position(item.max) - pos
-		var speed: Array = PARTICLE_SPEEDS[item.preset]
+		var speed: Dictionary = AshfoxWorldWire.AMBIENT_RULES[item.preset].motion
 		var start := Color(p.colorStart).srgb_to_linear()
 		var end := Color(p.colorEnd).srgb_to_linear()
 		start.a = p.alphaStart
@@ -54,7 +66,7 @@
 			Color(span.x, span.y, span.z, _vfx_hash(item.seed, row)),
 			Color(p.lifetime, p.sizeStart, p.sizeEnd, p.buoyancy),
 			Color(p.drag, p.windCoupling * PARTICLE_WIND, p.curlStrength, p.emissiveGain),
-			start, end, Color(speed[0], speed[1], p.softFade, float(p.lit and _tier.ambientLit))
+			start, end, Color(speed.initSpeedY, speed.spreadSpeed, p.softFade, float(p.lit and _tier.ambientLit))
 		]
 		for i in range(values.size()):
 			image.set_pixel((row % 128) * 8 + i, row >> 7, values[i])
@@ -145,9 +157,8 @@
 		if seen.has(entry.row) or (entry.mask & stage) == 0:
 			return
 		seen[entry.row] = true
-		if entry.preset == "rain" and active_weather != "rain":
-			return
-		if entry.preset == "snow" and active_weather != "snowstorm":
+		var weather: String = AshfoxWorldWire.AMBIENT_RULES[entry.preset].weather
+		if weather != "" and active_weather != weather:
 			return
 		var box: AABB = entry.bounds
 		var distance := eye.distance_to(eye.clamp(box.position, box.end))
