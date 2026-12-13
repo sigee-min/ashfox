@@ -113,11 +113,13 @@ export const oceanColumn = (product: WorldProduct, x: number, z: number) => {
   return { height, waterLevel: oceanSurface(hf.seaLevel) };
 };
 
-export const oceanExtent = (hf: WorldProduct['heightfield']) => {
+export const oceanPadding = (hf: WorldProduct['heightfield']) => {
   const half = hf.size / 2;
-  const rings = Math.max(
+  return Math.max(
     1,
     Math.round((worldHorizonOuterHalf(hf.size, hf.chunkSize) - half) / hf.chunkSize),
   );
-  return half + rings * hf.chunkSize;
 };
+
+export const oceanExtent = (hf: WorldProduct['heightfield']) =>
+  hf.size / 2 + oceanPadding(hf) * hf.chunkSize;
