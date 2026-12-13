@@ -99,7 +99,7 @@
       "packages/engine-core/tests/export/datasnapshot.test.ts": 30,
       "packages/engine-core/tests/export/drawcallopt.test.ts": 26425,
       "packages/engine-core/tests/export/faceuvparity.test.ts": 56,
-      "packages/engine-core/tests/export/gamewire.test.ts": 746,
+      "packages/engine-core/tests/export/gamewire.test.ts": 10636,
       "packages/engine-core/tests/export/glbenvelope.test.ts": 2000,
       "packages/engine-core/tests/export/glbtransfer.test.ts": 2000,
       "packages/engine-core/tests/export/gltfanimbudget.test.ts": 802,

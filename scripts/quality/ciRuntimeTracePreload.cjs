@@ -50,6 +50,7 @@ if (TRACE_DIR) {
   const trackedExports = new WeakMap();
   let currentUnit = null;
   let loaded = new Set();
+  let visited = new WeakSet();
   let reads = new Set();
   let namespaceReads = new Set();
   let descendantActivity = false;
@@ -75,16 +76,19 @@ if (TRACE_DIR) {
     fs.appendFileSync(outFile, `${JSON.stringify(record)}\n`);
     currentUnit = null;
     loaded = new Set();
+    visited = new WeakSet();
     reads = new Set();
     namespaceReads = new Set();
     descendantActivity = false;
   };
 
-  const recordLoadedTree = (mod, visited) => {
-    if (!mod || !mod.filename || visited.has(mod.filename)) return;
-    visited.add(mod.filename);
+  // Cached imports share subtrees. Walk each module once per unit. Later
+  // requires pass through patchedLoad, and cache replacements have new identities.
+  const recordLoadedTree = (mod) => {
+    if (!mod || !mod.filename || visited.has(mod)) return;
+    visited.add(mod);
     if (isRepoFile(mod.filename)) loaded.add(norm(mod.filename));
-    for (const child of mod.children ?? []) recordLoadedTree(child, visited);
+    for (const child of mod.children ?? []) recordLoadedTree(child);
   };
 
   const wrapExports = (exportsObj, rel) => {
@@ -166,7 +170,7 @@ if (TRACE_DIR) {
     } else if (currentUnit && rel) {
       loaded.add(rel);
       const cached = Module._cache[resolved];
-      if (cached) recordLoadedTree(cached, new Set());
+      if (cached) recordLoadedTree(cached);
     }
     return origLoad.call(this, request, parent, isMain);
   };

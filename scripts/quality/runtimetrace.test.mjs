@@ -145,18 +145,10 @@ const runPreloadFixture = (name, source) => {
     "Object.defineProperty(exports, 'cleanVec3', { configurable: true, enumerable: true, get: () => ({}) });",
   );
   write(descendantModule, 'exports.color = true;');
-  write(
-    'packages/engine-core/src/barrel.ts',
-    transformSync("export * from './textures/colorSpace.ts';", {
-      format: 'cjs',
-    }).code,
-  );
-  write(
-    'packages/engine-core/src/mixed.ts',
-    transformSync("export * from './textures/colorSpace.ts'; export const local = 1;", {
-      format: 'cjs',
-    }).code,
-  );
+  const reexport = "export * from './textures/colorSpace.ts';";
+  const cjs = (source) => transformSync(source, { format: 'cjs' }).code;
+  write('packages/engine-core/src/barrel.ts', cjs(reexport));
+  write('packages/engine-core/src/mixed.ts', cjs(reexport + ' export const local = 1;'));
   const fixture = `
     const { createRequire } = require('node:module');
     const [runner, testFile, target] = process.argv.slice(1);
@@ -465,7 +457,14 @@ try {
   assert.ok(namespace.loaded.includes(descendantModule));
   const barrel = runPreloadFixture(
     'barrel',
-    "require(target.replace('textures/colorSpace', 'barrel'));",
+    `
+    const file = target.replace('textures/colorSpace', 'barrel');
+    require(file);
+    const mod = require.cache[file];
+    require(file);
+    Object.defineProperty(mod, 'children', { get() { throw Error('repeated subtree walk'); } });
+    require(file);
+  `,
   );
   assert.ok(barrel.loaded.includes(descendantModule));
   assert.ok(!barrel.loaded.includes('scripts/quality/ciRuntimeTracePreload.cjs'));
