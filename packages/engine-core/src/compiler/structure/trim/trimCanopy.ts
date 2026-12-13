@@ -1,4 +1,4 @@
-import { headerSection } from './header';
+import { bracketArmInterval, headerSection } from './header';
 import { OPPOSITE } from '../gridQuery';
 import type { StructureOpeningMeta } from '../contract';
 import { isInteriorRoomAirCell } from '../interior/roomMask';
@@ -57,11 +57,11 @@ const emitBracketArm = (
   const c = prof.slots.canopy;
   const { depth: dLo, cap: dHi, split: ySplit, top } = headerSection(prof.slots.opening);
   const backSkip = DIR_BIT[OPPOSITE[op.wall]];
+  const arm = bracketArmInterval(c, dHi);
   if (c.style === 'flat_cantilever') {
-    const armD = Math.min(9, c.projection - 2);
     return emitOutwardBox(t, pos, op.wall, [
-      0,
-      armD,
+      arm.start,
+      arm.end,
       uA,
       uB,
       top,
@@ -70,11 +70,10 @@ const emitBracketArm = (
       backSkip | DIR_BIT.up,
     ]);
   }
-  const armD = Math.min(9.5, c.projection - 2);
   return (
     emitOutwardBox(t, pos, op.wall, [
-      dHi,
-      armD,
+      arm.start,
+      arm.end,
       uA,
       uB,
       ySplit,

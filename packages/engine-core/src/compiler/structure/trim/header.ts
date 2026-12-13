@@ -1,6 +1,6 @@
-import type { TrimProfile } from './trimProfile';
+import type { FacadeCraftSlots } from './trimSlotPresets';
 
-export const headerSection = (o: TrimProfile['slots']['opening']) => {
+export const headerSection = (o: FacadeCraftSlots['opening']) => {
   const depth = o.headerDepth;
   switch (o.headerStyle) {
     case 'timber_lintel':
@@ -41,3 +41,8 @@ export const headerSection = (o: TrimProfile['slots']['opening']) => {
       };
   }
 };
+
+export const bracketArmInterval = (canopy: FacadeCraftSlots['canopy'], cap: number) =>
+  canopy.style === 'flat_cantilever'
+    ? { start: 0, end: Math.min(9, canopy.projection - 2) }
+    : { start: cap, end: Math.min(9.5, canopy.projection - 2) };

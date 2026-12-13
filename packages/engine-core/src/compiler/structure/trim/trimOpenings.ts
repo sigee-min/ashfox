@@ -13,7 +13,7 @@ import {
   type TrimCtx,
   type V3,
 } from './trimEaves';
-import { resolveRoomTrimProfile, type TrimProfile } from './trimProfile';
+import { resolveHeaderAccent, resolveRoomTrimProfile, type TrimProfile } from './trimProfile';
 import { emitWindowExtras } from './trimWinSills';
 
 const emitOpeningJambs = (
@@ -168,17 +168,18 @@ const emitHeaderCrown = (
       upper,
       backSkip | DIR_BIT.down,
     ]);
-  if (o.headerStyle === 'beveled_frame' && prof.family === 'scifi' && prof.accentTile) {
+  const accent = resolveHeaderAccent(prof);
+  if (accent) {
     count += emitOutwardBox(t, pos, op.wall, [
       dTop,
-      d - 0.2,
+      accent.depth,
       rx0,
       rx1,
       4.2,
       5.4,
-      prof.accentTile,
+      accent.tile,
       backSkip,
-      prof.accentLayer,
+      accent.layer,
     ]);
   }
   return count;

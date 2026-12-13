@@ -18,6 +18,12 @@ import {
 import { cacheBlockState } from '../../src/compiler/structure/mesh/faceTexture';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { emitArchitecturalTrims } from '../../src/compiler/structure/trim/trim';
+import { MAX_STRUCTURE_DIM } from '../../src/project/structure/contract';
+import {
+  MAX_HEADER_DEPTH,
+  TrimProfileRegistry,
+  resolveTrimProfile,
+} from '../../src/compiler/structure/trim/trimProfile';
 import { DIR_BIT, emitStructureTrimBox } from '../../src/compiler/structure/trim/trimEaves';
 import type { StructureGrid, StructureLightingField } from '../../src/compiler/structure/contract';
 
@@ -294,30 +300,96 @@ const assertBatchUvsOneToOne = (batch: BatchDraft): void => {
   }
 };
 
+const compileHouse = (source = TWO_STORY_RUSTIC_SRC) =>
+  compileStructureUnits(
+    'house.ashfox',
+    new Map<string, StructureSourceUnit>([
+      ['house.ashfox', parseStructureSource(source, 'house.ashfox')],
+    ]),
+    {},
+    relPosix,
+  );
+
+const customHeader = (headerDepth: number, arch = 'medieval') => {
+  const base = resolveTrimProfile(arch);
+  const opening = { ...base.slots.opening, headerDepth, headerTile: 'custom_header' };
+  return { ...base, arch: 'custom', slots: { ...base.slots, opening } };
+};
+
+const testHeaderDepth = (): void => {
+  const valid = { ...customHeader(3.75), arch: 'valid' };
+  for (const depth of [NaN, Infinity, -Infinity, 0, -1, MAX_HEADER_DEPTH + 0.001, 1e9]) {
+    assert.throws(() => new TrimProfileRegistry([valid, customHeader(depth)]), {
+      name: 'RangeError',
+      message: /custom.*headerDepth/,
+    });
+  }
+  assert.throws(() => resolveTrimProfile('valid'), /Unknown trim profile/);
+  assert.throws(() => new TrimProfileRegistry([customHeader(1.4, 'scifi')]), /header accent/);
+  const shallow = customHeader(3.75);
+  shallow.slots.canopy = { ...shallow.slots.canopy, projection: 6 };
+  assert.throws(() => new TrimProfileRegistry([shallow]), /canopy bracket/);
+
+  const { grid, lighting } = compileHouse(TWO_STORY_RUSTIC_SRC.replace('hall.south', 'hall.north'));
+  const door = grid.openings.find((op) => op.kind === 'door' && op.wall === 'north')!;
+  for (const depth of [3.75, MAX_HEADER_DEPTH]) {
+    const profile = new TrimProfileRegistry([customHeader(depth)]).get('custom');
+    const ctx = makeMeshCtx({ ...grid, interiors: [], openings: [door] }, lighting);
+    emitArchitecturalTrims(ctx, makeScratch(), profile);
+    const batch = ctx.batches.get('opaque', 'custom_header');
+    const z = batch.positions.toArray().filter((_, i) => i % 3 === 2);
+    assert.equal(Math.min(...z), door.from[2] - grid.size[2] / 2 - depth / 16);
+    assertBatchUvsOneToOne(batch);
+  }
+};
+
+const testSouthHeaderBoundary = (): void => {
+  const { grid, lighting } = compileHouse();
+  const door = grid.openings.find((op) => op.kind === 'door' && op.wall === 'south')!;
+  const halfStep = 8 * Number.EPSILON;
+  for (const depth of [Number.EPSILON, halfStep])
+    assert.throws(() => new TrimProfileRegistry([customHeader(depth)]), /custom.*headerDepth/);
+
+  const profile = new TrimProfileRegistry([customHeader(halfStep * 2)]).get('custom');
+  const ctx = makeMeshCtx({ ...grid, interiors: [], openings: [door] }, lighting);
+  emitArchitecturalTrims(ctx, makeScratch(), profile);
+  const positions = ctx.batches.get('opaque', 'custom_header').positions.toArray();
+  const x = positions.filter((_, i) => i % 3 === 0);
+  assert.ok(Math.max(...x) - Math.min(...x) > 1, 'south header must span multiple blocks');
+};
+
+const testSubdivisionBudget = (): void => {
+  const { grid, lighting } = compileHouse();
+  const ctx = makeMeshCtx(grid, lighting);
+  const emit = (lo: number, hi: number) =>
+    emitStructureTrimBox(
+      ctx,
+      makeScratch(),
+      [2, 5, 12],
+      [2, 5, 13],
+      { from: [lo, 0, 0], to: [hi, 4, 4] },
+      'timber_trim',
+      ~DIR_BIT.up,
+    );
+  const limit = MAX_STRUCTURE_DIM + 2;
+  assert.throws(() => emit(0, Infinity), RangeError);
+  assert.throws(() => emit(0, 1e9), RangeError);
+  assert.throws(() => emit(1, 1 + limit * 16), /budget/);
+  assert.throws(() => emit(2 ** 57, 2 ** 57 + 64), /advance/);
+  assert.equal(ctx.batches.get('opaque', 'timber_trim').positions.length, 0);
+  assert.equal(emit(0, limit * 16), limit);
+};
+
 const testFlowerBoxFlushOnWallAndTrimRoom = (): void => {
   const room = compileTrimRoom();
   assertFlowerBoxesFlush(room.grid, emitTrimBatches(room.grid, room.lighting), 'trim_room');
 
-  const house = compileStructureUnits(
-    'house.ashfox',
-    new Map<string, StructureSourceUnit>([
-      ['house.ashfox', parseStructureSource(TWO_STORY_RUSTIC_SRC, 'house.ashfox')],
-    ]),
-    {},
-    relPosix,
-  );
+  const house = compileHouse();
   assertFlowerBoxesFlush(house.grid, emitTrimBatches(house.grid, house.lighting), 'house');
 };
 
 const testMultiBlockTrimUvAndNoInternalCaps = (): void => {
-  const house = compileStructureUnits(
-    'house.ashfox',
-    new Map<string, StructureSourceUnit>([
-      ['house.ashfox', parseStructureSource(TWO_STORY_RUSTIC_SRC, 'house.ashfox')],
-    ]),
-    {},
-    relPosix,
-  );
+  const house = compileHouse();
   const batches = emitTrimBatches(house.grid, house.lighting);
   for (const tile of [
     'timber_trim',
@@ -347,14 +419,7 @@ const testMultiBlockTrimUvAndNoInternalCaps = (): void => {
 };
 
 const testSubdividedTrimAoContinuity = (): void => {
-  const house = compileStructureUnits(
-    'house.ashfox',
-    new Map<string, StructureSourceUnit>([
-      ['house.ashfox', parseStructureSource(TWO_STORY_RUSTIC_SRC, 'house.ashfox')],
-    ]),
-    {},
-    relPosix,
-  );
+  const house = compileHouse();
   // Sample beside ground corner wall (x=2, y=1, z=12) where neighbors create non-uniform AO across all 6 faces.
   const ctx = makeMeshCtx(house.grid, house.lighting);
   emitStructureTrimBox(
@@ -409,6 +474,9 @@ const testSubdividedTrimAoContinuity = (): void => {
 };
 
 const main = async (): Promise<void> => {
+  testHeaderDepth();
+  testSouthHeaderBoundary();
+  testSubdivisionBudget();
   testFlowerBoxFlushOnWallAndTrimRoom();
   testMultiBlockTrimUvAndNoInternalCaps();
   testSubdividedTrimAoContinuity();

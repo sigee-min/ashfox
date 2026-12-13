@@ -1,6 +1,6 @@
 import { nativeVoxelAt } from '../gridQuery';
 import { CUBE_FACE_FRAMES, mapCubeFaces } from '../../../model/scene';
-import type { CardinalFacing } from '../../../project/structure/contract';
+import { MAX_STRUCTURE_DIM, type CardinalFacing } from '../../../project/structure/contract';
 import { CARDINALS, DIRS6, OPPOSITE, voxelAt } from '../gridQuery';
 import { pushQuad, writeSpecBoxBounds, type MeshCtx, type NonFullScratch } from '../mesh/batch';
 import type { BlockRenderLayer } from '../tiles/blocks';
@@ -89,12 +89,20 @@ const writeSubQuadColors = (
   }
 };
 
+// A belt can wrap around both ends of a full-width wall.
+const MAX_TRIM_SEGMENTS = MAX_STRUCTURE_DIM + 2;
+
 const splitTrimAxis = (min16: number, max16: number): readonly (readonly [number, number])[] => {
-  if (max16 - min16 <= 16 + 1e-6) return [[min16, max16]];
+  const span = max16 - min16;
+  if (!Number.isFinite(span) || span <= 0 || span > MAX_TRIM_SEGMENTS * 16 + 1e-6)
+    throw new RangeError('Invalid trim subdivision span');
+  if (span <= 16 + 1e-6) return [[min16, max16]];
   const out: [number, number][] = [];
   let cur = min16;
   while (cur < max16 - 1e-6) {
     const next = Math.min(max16, (Math.floor((cur + 1e-6) / 16) + 1) * 16);
+    if (next <= cur) throw new RangeError('Trim subdivision failed to advance');
+    if (out.length >= MAX_TRIM_SEGMENTS) throw new RangeError('Trim subdivision budget exceeded');
     if (next - cur > 1e-6) out.push([cur, next]);
     cur = next;
   }
