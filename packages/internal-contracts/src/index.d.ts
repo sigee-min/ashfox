@@ -145,11 +145,12 @@ export declare const readAshfoxUnitSuffix: (
   offset: number,
 ) => { readonly unit: string; readonly next: number } | null;
 
-import type { DeclSchema, DesignUnit } from './language';
+import type { DeclSchema, DesignUnit, FieldType } from './language';
 export type {
   DeclSchema,
   DesignUnit,
   FieldType,
+  HookLiteralType,
   RefTarget,
   LanguageDescription,
   LanguageUnit,
@@ -416,7 +417,7 @@ interface DeclarationDiagnostic extends DiagnosticDetails {
   readonly message: string;
   readonly span: LineTableSpan;
 }
-type DeclarationExpression = { readonly span: LineTableSpan } & (
+export type DeclarationExpression = { readonly span: LineTableSpan } & (
   | Extract<DesignAstExpr, { kind: 'number' }>
   | { readonly kind: 'string' | 'color' | 'path'; readonly value: string }
   | { readonly kind: 'boolean'; readonly value: boolean }
@@ -427,7 +428,19 @@ type DeclarationExpression = { readonly span: LineTableSpan } & (
     }
   | { readonly kind: 'tuple' | 'list'; readonly elements: readonly DeclarationExpression[] }
   | { readonly kind: 'map'; readonly entries: readonly DeclarationEntry[] }
-  | { readonly kind: 'binary' | 'range' | 'transition' | 'call' | 'member' }
+  | { readonly kind: 'binary' | 'call' | 'member' }
+  | { readonly kind: 'child'; readonly key: string }
+  | { readonly kind: 'invalid' }
+  | { readonly kind: 'scalar'; readonly value: number }
+  | {
+      readonly kind: 'range';
+      readonly min: DeclarationExpression;
+      readonly max: DeclarationExpression;
+    }
+  | {
+      readonly kind: 'transition';
+      readonly steps: readonly { readonly value: DeclarationExpression }[];
+    }
 );
 interface DeclarationEntry {
   readonly key: string;
@@ -448,3 +461,17 @@ export declare function readDeclaration(
   readonly value: Readonly<Record<string, unknown>> | null;
   readonly diagnostics: readonly DeclarationDiagnostic[];
 };
+
+export declare function blockSchema(
+  id: string,
+  required: readonly string[],
+  optional?: readonly string[],
+): DeclSchema;
+export declare function loweredBlock(
+  record: Readonly<Record<string, unknown>>,
+): Parameters<typeof readDeclaration>[1];
+export declare function literalExpression(value: unknown): DeclarationExpression;
+export declare function readLiteral(
+  type: FieldType,
+  value: DeclarationExpression,
+): ReturnType<typeof readDeclaration>;

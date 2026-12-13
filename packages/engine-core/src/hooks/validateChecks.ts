@@ -1,11 +1,15 @@
-import { compareText } from '@ashfox/internal-contracts';
+import {
+  compareText,
+  readDeclaration,
+  type DeclarationExpression,
+  type DeclSchema,
+} from '@ashfox/internal-contracts';
 import type { Vec2, Vec3 } from '../model/identity';
 import { ASHFOX_UNITS, docsHint, formatDidYouMean, suggestUnit } from '../project/source/suggest';
 import type {
   HookAstValue,
   HookCompiledValue,
   HookDiagnostic,
-  HookFieldType,
   HookNumberUnit,
   HookParentRef,
   HookPropAssignment,
@@ -65,56 +69,6 @@ export const isValidAssetReference = (raw: string): boolean => {
 export const isValidMcBlockState = (raw: string): boolean => MC_BLOCK_STATE_RE.test(raw);
 export const isValidMcBlockTemplate = (raw: string): boolean => MC_BLOCK_TEMPLATE_RE.test(raw);
 
-const checkNumberBounds = (
-  ctx: ValidationContext,
-  val: number,
-  type: Extract<HookFieldType, { kind: 'int' | 'float' }>,
-  span: HookSourceSpan,
-  propName: string,
-): boolean => {
-  if (!Number.isFinite(val)) {
-    pushDiag(
-      ctx,
-      'hooks.invalid-property-type',
-      `Property "${propName}" must be finite.`,
-      span,
-      propName,
-    );
-    return false;
-  }
-  if (type.kind === 'int' && !Number.isInteger(val)) {
-    pushDiag(
-      ctx,
-      'hooks.invalid-property-type',
-      `Property "${propName}" must be an integer.`,
-      span,
-      propName,
-    );
-    return false;
-  }
-  if (type.min !== undefined && val < type.min) {
-    pushDiag(
-      ctx,
-      'hooks.out-of-range',
-      `Property "${propName}" (${val}) is below ${type.min}.`,
-      span,
-      propName,
-    );
-    return false;
-  }
-  if (type.max !== undefined && val > type.max) {
-    pushDiag(
-      ctx,
-      'hooks.out-of-range',
-      `Property "${propName}" (${val}) exceeds ${type.max}.`,
-      span,
-      propName,
-    );
-    return false;
-  }
-  return true;
-};
-
 const checkAssetValue = (ctx: ValidationContext, val: HookAstValue, propName: string): boolean => {
   if (val.kind !== 'ref' && val.kind !== 'string') {
     pushDiag(
@@ -152,30 +106,6 @@ const checkAssetValue = (ctx: ValidationContext, val: HookAstValue, propName: st
   return true;
 };
 
-const checkUnionValue = (
-  ctx: ValidationContext,
-  field: HookSchemaField,
-  values: readonly string[],
-  val: HookAstValue,
-): boolean => {
-  if (val.kind !== 'ref') {
-    pushDiag(
-      ctx,
-      'hooks.invalid-property-type',
-      `Property "${field.name}" must be an unquoted enum identifier.`,
-      val.span,
-      field.name,
-    );
-    return false;
-  }
-  if (!values.includes(val.value)) {
-    const msg = `Property "${field.name}" value "${val.value}" is not in enum(${values.join(', ')}).${formatDidYouMean(val.value, values)}`;
-    pushDiag(ctx, 'hooks.invalid-union-value', msg, val.span, val.value);
-    return false;
-  }
-  return true;
-};
-
 const pushInvalidUnit = (
   ctx: ValidationContext,
   field: HookSchemaField,
@@ -187,20 +117,6 @@ const pushInvalidUnit = (
   const msg = `Property "${field.name}" expects unit ${field.unit}, got ${got}.${didYouMean}`;
   pushDiag(ctx, 'hooks.invalid-property-unit', msg, span, field.name);
   return undefined;
-};
-
-/** Validate a numeric literal and return its magnitude in the field's declared unit. */
-const resolveNumberValue = (
-  ctx: ValidationContext,
-  field: HookSchemaField,
-  type: Extract<HookFieldType, { kind: 'int' | 'float' }>,
-  val: Extract<HookAstValue, { kind: 'number' }>,
-): number | undefined => {
-  const value = field.unit
-    ? convertHookNumber(val.raw ?? val.value, val.unit, field.unit)
-    : val.value;
-  if (value === undefined) return pushInvalidUnit(ctx, field, val.unit, val.span);
-  return checkNumberBounds(ctx, value, type, val.span, field.name) ? value : undefined;
 };
 
 /** Validate a vector literal and convert its components to the field's declared unit. */
@@ -221,30 +137,145 @@ const resolveVectorValue = (
     : Object.freeze([converted[0]!, converted[1]!, converted[2]!] as const);
 };
 
-/** Validate a literal against its field and return the compiled value, or `undefined` if rejected. */
-const resolveFieldValue = (
+const hookInput = (
   ctx: ValidationContext,
-  field: HookSchemaField,
+  field: HookSchemaField | undefined,
   val: HookAstValue,
-): HookCompiledValue | undefined => {
-  const { type } = field;
-  if (type.kind === 'union') {
-    return checkUnionValue(ctx, field, type.values, val) ? val.value : undefined;
+): DeclarationExpression => {
+  const { span } = val;
+  if (val.kind === 'number') {
+    const value = field?.unit
+      ? convertHookNumber(val.raw ?? val.value, val.unit, field.unit)
+      : val.value;
+    if (value === undefined && field) pushInvalidUnit(ctx, field, val.unit, span);
+    return { kind: 'scalar', value: value ?? val.value, span };
   }
-  if (type.kind === 'asset') return checkAssetValue(ctx, val, field.name) ? val.value : undefined;
-  if (type.kind === 'int' || type.kind === 'float') {
-    if (val.kind === 'number') return resolveNumberValue(ctx, field, type, val);
-  } else if (type.kind === 'vec2' || type.kind === 'vec3') {
-    if (val.kind === type.kind) return resolveVectorValue(ctx, field, val);
-  } else if (val.kind === type.kind) return val.value;
+  if (val.kind === 'vec2' || val.kind === 'vec3') {
+    const parts = field ? resolveVectorValue(ctx, field, val) : val.value;
+    return {
+      kind: 'tuple',
+      elements: (parts ?? val.value).map((value) => ({ kind: 'scalar', value, span })),
+      span,
+    };
+  }
+
+  if (val.kind === 'bool') return { kind: 'boolean', value: val.value, span };
+  return { kind: val.kind === 'ref' ? 'path' : 'string', value: val.value, span };
+};
+
+type Issue = ReturnType<typeof readDeclaration>['diagnostics'][number];
+const reportField = (
+  ctx: ValidationContext,
+  d: Issue,
+  prop: HookPropAssignment | undefined,
+  span: HookSourceSpan,
+) => {
+  const name = d.actual ?? '';
+  if (d.expected?.type === 'unique field')
+    return pushDiag(
+      ctx,
+      'hooks.duplicate-property',
+      `Duplicate property "${name}".`,
+      prop?.span ?? span,
+      name,
+    );
+  if (d.expected?.fields) {
+    if (!prop) {
+      const key = d.expected.fields[0]!;
+      return pushDiag(
+        ctx,
+        'hooks.missing-required-property',
+        `Missing required property "${key}".`,
+        span,
+        key,
+      );
+    }
+    return pushDiag(
+      ctx,
+      'hooks.unknown-property',
+      `Unknown property "${name}".${formatDidYouMean(name, d.expected.fields)}`,
+      prop?.span ?? span,
+      name,
+    );
+  }
+  if (!prop) return;
+  const { value } = prop;
+  if (d.expected?.type === 'union' && value.kind === 'ref') {
+    const values = d.expected.allowed ?? [];
+    return pushDiag(
+      ctx,
+      'hooks.invalid-union-value',
+      `Property "${prop.name}" value "${value.value}" is not in enum(${values.join(', ')}).${formatDidYouMean(value.value, values)}`,
+      value.span,
+      value.value,
+    );
+  }
+  const bounds = d.expected?.range;
+  const outside =
+    bounds &&
+    value.kind === 'number' &&
+    Number.isFinite(Number(name)) &&
+    (Number(name) < bounds[0] || Number(name) > bounds[1]);
   pushDiag(
     ctx,
-    'hooks.invalid-property-type',
-    `Property "${field.name}" must be ${type.kind}.`,
-    val.span,
-    field.name,
+    outside ? 'hooks.out-of-range' : 'hooks.invalid-property-type',
+    `Property "${prop.name}": ${d.message}`,
+    value.span,
+    prop.name,
   );
-  return undefined;
+};
+
+const hookValues = (
+  ctx: ValidationContext,
+  id: string,
+  fields: readonly HookSchemaField[],
+  props: readonly HookPropAssignment[],
+  span: HookSourceSpan,
+) => {
+  const byName = new Map(fields.map((f) => [f.name, f]));
+  const schema: DeclSchema = {
+    id,
+    since: 1,
+    doc: 'hooks',
+    fields: Object.fromEntries(
+      fields.map((f) => [
+        f.name,
+        {
+          type: f.type,
+          optional: f.optional,
+          doc: f.name,
+          ...(f.defaultValue ? { default: f.defaultValue.value } : {}),
+        },
+      ]),
+    ),
+  };
+  // Generated hooks can share offsets. Each assignment needs its own diagnostic identity.
+  const bySpan = new Map<Issue['span'], HookPropAssignment>();
+  const before = ctx.diagnostics.length;
+  const entries = props.map((prop) => {
+    if (
+      byName.get(prop.name)?.type.kind === 'asset' &&
+      (prop.value.kind === 'ref' || prop.value.kind === 'string')
+    )
+      checkAssetValue(ctx, prop.value, prop.name);
+    const span = { ...prop.span };
+    const value = {
+      ...hookInput(ctx, byName.get(prop.name), prop.value),
+      span: { ...prop.value.span },
+    };
+    bySpan.set(span, prop);
+    bySpan.set(value.span, prop);
+    return { key: prop.name, span, value };
+  });
+  const result = readDeclaration(
+    schema,
+    { entries, span },
+    { schemas: {}, imports: ctx.importAliases },
+  );
+  for (const d of result.diagnostics) reportField(ctx, d, bySpan.get(d.span), span);
+  return (ctx.diagnostics.length === before ? result.value : {}) as Readonly<
+    Record<string, HookCompiledValue>
+  >;
 };
 
 const validateSchemaDecl = (ctx: ValidationContext, schema: HookSchemaDecl): void => {
@@ -295,7 +326,14 @@ const validateSchemaDecl = (ctx: ValidationContext, schema: HookSchemaDecl): voi
         field.name,
       );
     }
-    if (field.defaultValue !== undefined) resolveFieldValue(ctx, field, field.defaultValue);
+    if (field.defaultValue !== undefined)
+      hookValues(
+        ctx,
+        schema.id,
+        [field],
+        [{ name: field.name, value: field.defaultValue, span: field.span }],
+        field.span,
+      );
   }
 };
 
@@ -406,60 +444,6 @@ export const checkParentValid = (
   }
 };
 
-const applyFieldDefaults = (
-  ctx: ValidationContext,
-  schema: HookSchemaDecl,
-  assigned: ReadonlySet<string>,
-  raw: Record<string, HookCompiledValue>,
-  span: HookSourceSpan,
-): void => {
-  for (const field of schema.fields) {
-    if (assigned.has(field.name)) continue;
-    if (field.defaultValue !== undefined) raw[field.name] = field.defaultValue.value;
-    else if (!field.optional) {
-      pushDiag(
-        ctx,
-        'hooks.missing-required-property',
-        `Missing required property "${field.name}".`,
-        span,
-        field.name,
-      );
-    }
-  }
-};
-
-const collectPropAssignments = (
-  ctx: ValidationContext,
-  schema: HookSchemaDecl,
-  assignments: readonly HookPropAssignment[],
-  raw: Record<string, HookCompiledValue>,
-): Set<string> => {
-  const fieldMap = new Map(schema.fields.map((f) => [f.name, f]));
-  const assigned = new Set<string>();
-  for (const prop of assignments) {
-    if (assigned.has(prop.name)) {
-      pushDiag(
-        ctx,
-        'hooks.duplicate-property',
-        `Duplicate property "${prop.name}".`,
-        prop.span,
-        prop.name,
-      );
-      continue;
-    }
-    assigned.add(prop.name);
-    const field = fieldMap.get(prop.name);
-    if (!field) {
-      const msg = `Unknown property "${prop.name}".${formatDidYouMean(prop.name, [...fieldMap.keys()])}`;
-      pushDiag(ctx, 'hooks.unknown-property', msg, prop.span, prop.name);
-      continue;
-    }
-    const value = resolveFieldValue(ctx, field, prop.value);
-    if (value !== undefined) raw[prop.name] = value;
-  }
-  return assigned;
-};
-
 export const compilePropsAgainstSchema = (
   ctx: ValidationContext,
   schemaId: string,
@@ -486,9 +470,7 @@ export const compilePropsAgainstSchema = (
       schemaId,
     );
   }
-  const raw: Record<string, HookCompiledValue> = {};
-  const assigned = collectPropAssignments(ctx, schema, assignments, raw);
-  applyFieldDefaults(ctx, schema, assigned, raw, span);
+  const raw = hookValues(ctx, schema.id, schema.fields, assignments, span);
   const sorted = Object.fromEntries(Object.entries(raw).sort(([a], [b]) => compareText(a, b)));
   return {
     canonicalSchema: schema.id,

@@ -4,6 +4,32 @@
 const RETIRED_FILES = require('./retiredFiles');
 
 const GLOBAL_LEGACY_TOKENS = Object.freeze([
+  // #1401: shared declaration schemas own field checks.
+  'lowerTileScalar',
+  'readRecord',
+  'readChoice',
+  'VFX_KEYS',
+  'VfxKeyTable',
+  'assertVfxKey',
+  'addVfxProp',
+  'readStepField',
+  'VARY_SPEC',
+  'STEP_SCALARS',
+  'REPEAT_SPEC',
+  'MASTER_SPEC',
+  'LOOP_SPEC',
+  'SPACE_SPEC',
+  'parseKeyedBlock',
+  'readKeyedVal',
+  'KeyedField',
+  'VOICE_TYPES',
+  'ROOT_REQUIRED',
+  'applyFieldDefaults',
+  'collectPropAssignments',
+  'resolveFieldValue',
+  'checkUnionValue',
+  'checkNumberBounds',
+  'resolveNumberValue',
   // #1400: model and module declaration schemas own closed fields and mechanism choices.
   'checkClosedProperties',
   'isOneOf',

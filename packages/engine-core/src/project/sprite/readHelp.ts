@@ -1,3 +1,10 @@
+import {
+  readDeclaration,
+  loweredBlock,
+  readLiteral,
+  literalExpression,
+  type DeclSchema,
+} from '@ashfox/internal-contracts';
 import { docsHint, formatDidYouMean } from '../source/suggest';
 import { SpriteInputError } from './contract';
 
@@ -23,31 +30,26 @@ export const failSprite = (
   });
 };
 
-export const readRecord = (
+export const spriteObject = (file: string, value: unknown, pointer: string): RecordValue => {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    return failSprite(file, pointer, 'record', value);
+  return value as RecordValue;
+};
+export const spriteBlock = (
   file: string,
   value: unknown,
   pointer: string,
-  required?: readonly string[],
-  optional: readonly string[] = [],
+  schema: DeclSchema,
 ): RecordValue => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return failSprite(file, pointer, 'record', value);
-  }
-  const record = value as RecordValue;
-  if (!required) return record;
-  const allowedList = [...required, ...optional];
-  const allowed = new Set(allowedList);
-  for (const key of Object.keys(record)) {
-    if (!allowed.has(key)) failSprite(file, `${pointer}/${key}`, 'allowed key', key, allowedList);
-  }
-  for (const key of required) {
-    if (!Object.hasOwnProperty.call(record, key)) {
-      failSprite(file, pointer, `required key ${key}`, Object.keys(record));
-    }
-  }
-  return record;
+  const record = spriteObject(file, value, pointer);
+  const problem = readDeclaration(schema, loweredBlock(record), { schemas: {}, imports: new Set() })
+    .diagnostics[0];
+  if (!problem) return record;
+  const key = problem.actual!;
+  if (key.startsWith('missing ') && problem.expected?.type === 'expression')
+    return failSprite(file, pointer, 'required key ' + key.slice(8), Object.keys(record));
+  return failSprite(file, pointer + '/' + key, 'allowed key', key, problem.expected?.fields);
 };
-
 export const readList = (file: string, value: unknown, pointer: string, max: number): unknown[] => {
   if (!Array.isArray(value) || value.length > max) {
     return failSprite(file, pointer, `array <= ${max}`, value);
@@ -62,7 +64,12 @@ export const readInt = (
   min: number,
   max: number,
 ): number => {
-  if (!Number.isSafeInteger(value) || (value as number) < min || (value as number) > max) {
+  if (
+    !readLiteral(
+      { kind: 'number', unit: 'none', min, max, integer: true },
+      literalExpression(value),
+    ).value
+  ) {
     return failSprite(file, pointer, `integer ${min}..${max}`, value);
   }
   return value as number;
@@ -75,27 +82,29 @@ export const readNum = (
   min: number,
   max: number,
 ): number => {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
+  if (!readLiteral({ kind: 'number', unit: 'none', min, max }, literalExpression(value)).value) {
     return failSprite(file, pointer, `number ${min}..${max}`, value);
   }
-  return value;
+  return value as number;
 };
 
 export const readBool = (file: string, value: unknown, pointer: string): boolean => {
-  if (typeof value !== 'boolean') return failSprite(file, pointer, 'boolean', value);
-  return value;
+  if (!readLiteral({ kind: 'bool' }, literalExpression(value)).value)
+    return failSprite(file, pointer, 'boolean', value);
+  return value as boolean;
 };
 
-export const readChoice = <T extends string>(
+export const spriteEnum = <T extends string>(
   file: string,
   value: unknown,
   pointer: string,
   choices: readonly T[],
 ): T => {
-  if (typeof value !== 'string' || !choices.includes(value as T)) {
+  const result = readLiteral({ kind: 'enum', values: choices }, literalExpression(value));
+  if (!result.value) {
     return failSprite(file, pointer, choices.join(' | '), value, choices);
   }
-  return value as T;
+  return result.value.value as T;
 };
 
 export const readId = (file: string, value: unknown, pointer: string): string => {

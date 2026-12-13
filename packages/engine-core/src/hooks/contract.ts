@@ -1,3 +1,4 @@
+import type { HookLiteralType } from '@ashfox/internal-contracts';
 import type { SourcePosition } from '../project/source/contract';
 import type { ModelColliderSet } from '../model/collider';
 import type { ModelDamageStateMeta } from '../model/hitzone';
@@ -46,15 +47,7 @@ export interface HookDiagnostic {
   readonly span: HookSourceSpan;
 }
 
-export type HookFieldType =
-  | Readonly<{ kind: 'string' }>
-  | Readonly<{ kind: 'int'; min?: number; max?: number }>
-  | Readonly<{ kind: 'float'; min?: number; max?: number }>
-  | Readonly<{ kind: 'bool' }>
-  | Readonly<{ kind: 'union'; values: readonly string[] }>
-  | Readonly<{ kind: 'vec2' }>
-  | Readonly<{ kind: 'vec3' }>
-  | Readonly<{ kind: 'asset' }>;
+export type HookFieldType = HookLiteralType;
 
 export type HookCompiledValue = string | number | boolean | Vec2 | Vec3;
 

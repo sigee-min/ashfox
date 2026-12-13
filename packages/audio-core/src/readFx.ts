@@ -1,6 +1,7 @@
+import { soundSchemas } from './schema';
 import { type VoiceFxItem } from './contract';
 import { FX_BOUNDS } from './fxBounds';
-import { bool, choice, closed, fail, list, number } from './validate';
+import { bool, choice, soundBlock, fail, list, number } from './validate';
 
 const readOptNum = (
   record: Record<string, unknown>,
@@ -12,7 +13,7 @@ const readOptNum = (
   record[key] !== undefined ? number(record[key], min, max, `${path}.${key}`) : undefined;
 
 const readChorusFx = (f: Record<string, unknown>, path: string): VoiceFxItem => {
-  closed(f, ['kind', 'mix'], path, ['rate', 'depth']);
+  soundBlock(f, soundSchemas.chorus, path);
   const rate = readOptNum(f, 'rate', ...FX_BOUNDS.modulationRate, path);
   const depth = readOptNum(f, 'depth', ...FX_BOUNDS.chorusDepth, path);
   return {
@@ -24,7 +25,7 @@ const readChorusFx = (f: Record<string, unknown>, path: string): VoiceFxItem => 
 };
 
 const readPhaserFx = (f: Record<string, unknown>, path: string): VoiceFxItem => {
-  closed(f, ['kind', 'mix'], path, ['rate', 'stages']);
+  soundBlock(f, soundSchemas.phaser, path);
   const rate = readOptNum(f, 'rate', ...FX_BOUNDS.modulationRate, path);
   const stages =
     f.stages !== undefined
@@ -39,7 +40,7 @@ const readPhaserFx = (f: Record<string, unknown>, path: string): VoiceFxItem => 
 };
 
 const readDelayFx = (f: Record<string, unknown>, path: string): VoiceFxItem => {
-  closed(f, ['kind', 'mix', 'timeMs'], path, ['feedback', 'damping', 'pingPong']);
+  soundBlock(f, soundSchemas.delay, path);
   const feedback = readOptNum(f, 'feedback', ...FX_BOUNDS.delayFeedback, path);
   const damping = readOptNum(f, 'damping', ...FX_BOUNDS.delayDamping, path);
   const pingPong = f.pingPong !== undefined ? bool(f.pingPong, `${path}.pingPong`) : undefined;
@@ -54,7 +55,7 @@ const readDelayFx = (f: Record<string, unknown>, path: string): VoiceFxItem => {
 };
 
 const readShimmerFx = (f: Record<string, unknown>, path: string): VoiceFxItem => {
-  closed(f, ['kind', 'mix'], path, ['feedback', 'shiftSemitones']);
+  soundBlock(f, soundSchemas.shimmer, path);
   const feedback = readOptNum(f, 'feedback', ...FX_BOUNDS.shimmerFeedback, path);
   const shiftSemitones = readOptNum(f, 'shiftSemitones', ...FX_BOUNDS.shimmerShiftSemitones, path);
   return {
