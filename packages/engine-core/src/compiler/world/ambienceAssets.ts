@@ -7,6 +7,7 @@ import {
   type WorldAmbienceWire,
 } from '../../../../../packages/library/sdk/spec/ambience';
 import type { DirectoryFile } from '../../project/directory/contract';
+import type { DirectoryFileIndex } from '../directory/imports';
 import { compilePreparedSound, prepareDirectorySound } from '../directory/sound';
 import type { AmbienceLayerSpec, ResolvedWorldAmbience } from './ambienceDesign';
 
@@ -116,13 +117,15 @@ const synthAmbienceSoundSource = (target: LayerSoundTarget): string => {
 
 const compileLayerSound = (
   target: LayerSoundTarget,
-  sourceFiles: ReadonlyMap<string, DirectoryFile>,
+  files: Map<string, DirectoryFile>,
 ): AmbienceCompiledSound => {
   const entryPath = `assets/sounds/${target.id.replace(/\//gu, '_')}.ashfox`;
   const source = synthAmbienceSoundSource(target);
-  const entry = { path: entryPath, source };
-  const files = { get: (path: string) => (path === entryPath ? entry : sourceFiles.get(path)) };
+  const previous = files.get(entryPath);
+  files.set(entryPath, { path: entryPath, source });
   const prepared = prepareDirectorySound(files, entryPath);
+  if (previous) files.set(entryPath, previous);
+  else files.delete(entryPath);
   const compiled = compilePreparedSound(prepared, entryPath);
   return Object.freeze({ id: target.id, sounds: compiled.sounds });
 };
@@ -134,10 +137,11 @@ const compileLayerSound = (
 export const compileAmbienceSoundAssets = (
   ambience: WorldAmbienceWire,
   resolved: ResolvedWorldAmbience,
-  sourceFiles: ReadonlyMap<string, DirectoryFile>,
+  sourceFiles: DirectoryFileIndex,
 ): readonly AmbienceCompiledSound[] => {
+  const files = new Map(sourceFiles);
   const out: AmbienceCompiledSound[] = collectLayerTargets(ambience, resolved).map((target) =>
-    compileLayerSound(target, sourceFiles),
+    compileLayerSound(target, files),
   );
   for (const [space, assetId] of Object.entries(ambience.reverb ?? {}).sort(([a], [b]) =>
     compareText(a, b),

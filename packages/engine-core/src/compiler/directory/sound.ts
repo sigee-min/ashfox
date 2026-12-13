@@ -1,5 +1,5 @@
 import { SourceInputError } from '../../project/source/failure';
-import { assetImportResolver } from './imports';
+import { assetImportResolver, type DirectoryFileIndex } from './imports';
 import { ImportDepth } from './importDepth';
 import { readUnit } from './cache';
 import {
@@ -17,7 +17,6 @@ import {
   type SoundProduct,
   type SoundSourceUnit,
 } from '@ashfox/audio-core';
-import type { DirectoryFile } from '../../project/directory/contract';
 import { countNonEmptySourceLines } from '../sourceLines';
 
 const relativePath = assetImportResolver(
@@ -28,7 +27,7 @@ const relativePath = assetImportResolver(
 );
 
 interface SoundGraphState {
-  readonly files: Pick<ReadonlyMap<string, DirectoryFile>, 'get'>;
+  readonly files: DirectoryFileIndex;
   readonly entryPath: string;
   readonly parsed: Map<string, SoundSourceUnit> | undefined;
   readonly units: Map<string, SoundSourceUnit>;
