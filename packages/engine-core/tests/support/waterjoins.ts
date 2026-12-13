@@ -6,16 +6,18 @@ import { parseWorldSource } from '../../src/project/world';
 import { compileWithStdLook } from '../support/look';
 import { evalWaterGerstner, readGlbWaterVertices, type GlbWaterVertex } from '../support/winding';
 
-const base = compileWithStdLook(
-  parseWorldSource(
-    `ashfox 1
+const fixture = (size: number) =>
+  compileWithStdLook(
+    parseWorldSource(
+      `ashfox 1
 world water_join {
- terrain { size = 128u; chunk_size = 64u; sea_level = 0; ocean_floor = -18; edge = ocean; seed = 77; hydrology { rivers = 0; lakes = false; } }
+ terrain { size = ${2 * size}u; chunk_size = ${size}u; sea_level = 0; ocean_floor = -18; edge = ocean; seed = 77; hydrology { rivers = 0; lakes = false; } }
  region island { landform = basin; at = (0, 0); radius = 38; elevation = 24; climate = temperate; blend = 12; }
 }`,
-    'water_join.ashfox',
-  ),
-);
+      'water_join.ashfox',
+    ),
+  );
+const base = fixture(64);
 const hf = base.heightfield;
 const heights = hf.heights.map((_, i) => ((i % hf.gridSize) * hf.cellSize < 64 ? 0 : -12));
 const riverMask = hf.riverMask.map((_, i) =>
@@ -104,7 +106,7 @@ const decode = (glb: Uint8Array, suffix: string, extent: number) => {
   const vertices = readGlbWaterVertices(glb, suffix, indices);
   return { ...checkSurface(vertices, indices, extent), indices };
 };
-function checkSurface(vertices: V[], indices: ArrayLike<number>, extent: number, swap = false) {
+function checkSurface(vertices: V[], indices: ArrayLike<number>, extent: number, swapSize = 0) {
   const edges = new Map<string, Edge[]>();
   let area = 0;
   for (let i = 0; i < indices.length; i += 3) {
@@ -135,15 +137,18 @@ function checkSurface(vertices: V[], indices: ArrayLike<number>, extent: number,
       // Each original edge was already animated above. Only retest joins
       // during swaps, including the four-way corner and the ocean perimeter.
       if (
-        !swap ||
+        !swapSize ||
         [a, b].every(
-          (v) => Math.abs(v.x) <= 64 && Math.abs(v.z) <= 64 && (v.x % 64 === 0 || v.z % 64 === 0),
+          (v) =>
+            Math.abs(v.x) <= swapSize &&
+            Math.abs(v.z) <= swapSize &&
+            (v.x % swapSize === 0 || v.z % swapSize === 0),
         )
       )
         compare(list[0]!, [b, a]);
     }
   }
-  assert.equal(rim.size, 256);
+  assert.equal(rim.size, extent === 8400 ? 256 : 4 * extent);
   return { edges, vertices, rim };
 }
 const far = decode(bundle.horizonGlbBytes, '_horizon_water', 8400);
@@ -205,7 +210,11 @@ for (const change of [{ z: -6.99 }, { depth: 0.25 }, { motion: [1.5, 0.35, 1.1] 
 
 // Use the actual SDK's index rewrite, including partial loads, eviction and
 // reverse reload. Check only the submitted draw range, never stale index tails.
-const checkSwaps = () => {
+const checkSwaps = (
+  hf: typeof base.heightfield,
+  far: ReturnType<typeof decode>,
+  chunks: ReturnType<typeof decode>[][],
+) => {
   const source = new THREE.BufferGeometry();
   source.setAttribute(
     'position',
@@ -230,7 +239,7 @@ const checkSwaps = () => {
         for (const id of part.indices) indices.push(id + base);
         vertices.push(...part.vertices);
       }
-      const result = checkSurface(vertices, indices, 8400, true);
+      const result = checkSurface(vertices, indices, 8400, hf.chunkSize);
       assert.deepEqual([...result.rim.keys()].sort(), [...far.rim.keys()].sort());
     }
   } finally {
@@ -239,7 +248,7 @@ const checkSwaps = () => {
     mesh.material.dispose();
   }
 };
-checkSwaps();
+checkSwaps(hf, far, chunks);
 
 // The native render probes swap decoded samples while keeping the LOD0 oracle fixed.
 export const seamSamples = [-8, -32].flatMap((z) => {
@@ -256,3 +265,37 @@ export const seamSamples = [-8, -32].flatMap((z) => {
     },
   );
 });
+
+// A quarter chunk spans 16.5 base columns. Every perimeter segment must
+// have an opposite ocean edge and an identical animated horizon substitute.
+const checkPerimeter = (size: number) => {
+  const model = fixture(size);
+  const field = model.heightfield;
+  const wet = buildWorldGltfBundle({
+    ...model,
+    heightfield: {
+      ...field,
+      oceanFloor: -300,
+      heights: field.heights.map(() => -12),
+      waterLevel: field.waterLevel.map(() => 0.88),
+    },
+  });
+  const horizon = decode(wet.horizonGlbBytes, '_horizon_water', 8400);
+  assert.equal(wet.chunks.length, 4);
+  const parts = wet.chunks.map((chunk) =>
+    [0, 1, 2].map((lod) => {
+      const part = decode(chunk.glbBytes, `_LOD${lod}_water`, size);
+      for (const [k, e] of part.rim) {
+        const pair = horizon.edges.get(k);
+        assert.ok(pair && pair.length === 2, k);
+        compare(
+          e,
+          pair.find(([a]) => key(a) === key(e[0]))!,
+        );
+      }
+      return part;
+    }),
+  );
+  checkSwaps(field, horizon, parts);
+};
+checkPerimeter(66);

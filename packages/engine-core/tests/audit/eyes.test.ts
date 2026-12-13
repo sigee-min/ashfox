@@ -1,3 +1,4 @@
+import { checkScale, emptyCharts } from '../support/eyescale';
 import assert from 'node:assert/strict';
 import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
 import { visibleTexel, indexEyeScene } from '../../src/audit/model/eyeVisibility';
@@ -20,11 +21,11 @@ import {
   animated,
   rayCounts,
   overlappingRays,
-  queryComparisons,
   buildWork,
   boundsWork,
   toneWork,
   verifyTones,
+  queryComparisons,
 } from '../support/eyeprobe';
 import { createEyeProfiles } from '../../src/audit/model/eyeAudit';
 import { eyeFailure } from '../../src/audit/model/eyeEvidence';
@@ -123,7 +124,6 @@ const erased = {
 assert.equal(gate({ ...model, textures: { [texture.id]: erased } }).passed, false);
 
 // A quarter turn moves the left iris out of the readable height band.
-
 const head = Object.values(model.scene.nodes).find(
   (n) => n.kind === 'cube' && n.id.endsWith('/alpha'),
 );
@@ -209,7 +209,6 @@ const ornament = portrait
   .replace('width = 3px;', 'width = 2px;')
   .replace('at = (2px,4px)', 'at = (0px,0px)');
 rejected(ornament);
-
 rejected(ornament.replace('12u,-3u)', '5u,-3u)'));
 rejected(broad.replace('3u,3u,-3u)', '3u,12u,-3u)'));
 
@@ -492,3 +491,8 @@ assert.ok(largeBuild.boxesRead < smallBuild.boxesRead * 3);
 assert.ok(boundsWork(2048) < 3 * boundsWork(1024));
 assert.ok(toneWork(512) < 3 * toneWork(256));
 verifyTones(model, head);
+checkScale(model);
+const few = emptyCharts(model, 256),
+  many = emptyCharts(model, 512);
+assert.equal(few.calls + many.calls, 0);
+assert.ok(many.reads < 3 * few.reads);

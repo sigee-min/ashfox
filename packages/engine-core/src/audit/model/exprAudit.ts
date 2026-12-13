@@ -88,6 +88,33 @@ export const boneIsOrDescendsFrom = (
   return false;
 };
 
+const appendOwned = <T>(groups: Map<string, T[]>, parent: string | null, item: T) => {
+  if (parent === null) return;
+  const group = groups.get(parent) ?? [];
+  group.push(item);
+  groups.set(parent, group);
+};
+
+// Group solids once, then visit only the requested subtree. Restore scene
+// order so ties and floating-point sums agree with a scene-order traversal.
+export const indexOwnedSolids = (scene: AuditSceneGeometry) => {
+  const children = new Map<string, string[]>();
+  for (const [id, parent] of scene.boneParents ?? []) appendOwned(children, parent, id);
+  const solids = scene.obbs.filter((box) => !box.isPlane && !box.isExpression);
+  const direct = new Map<string, number[]>();
+  solids.forEach((box, i) => appendOwned(direct, box.parentId, i));
+  return (owner: string | null) => {
+    if (owner === null) return solids;
+    const pending = new Set([owner]);
+    const indices: number[] = [];
+    for (const id of pending) {
+      for (const i of direct.get(id) ?? []) indices.push(i);
+      for (const child of children.get(id) ?? []) pending.add(child);
+    }
+    return indices.sort((a, b) => a - b).map((i) => solids[i]!);
+  };
+};
+
 const boneOwnedSolids = (
   ownerId: string | null,
   solids: readonly AuditObb[],

@@ -162,7 +162,7 @@ const neighborColumnStep = (hf: WorldProduct['heightfield'], wx: number, wz: num
   const subN =
     cx >= 0 && cx < hf.chunksPerAxis && cz >= 0 && cz < hf.chunksPerAxis
       ? 4
-      : outerChunkSubSteps(cx, cz, hf.chunksPerAxis, cs);
+      : outerChunkSubSteps(cx, cz, hf);
   return cs / Math.max(1, Math.min(subN, cs));
 };
 
@@ -272,7 +272,7 @@ const emitOuterChunkTile = (
   cs: number,
   waterY: number | null,
 ): void => {
-  const subN = outerChunkSubSteps(cx, cz, product.heightfield.chunksPerAxis, cs);
+  const subN = outerChunkSubSteps(cx, cz, product.heightfield);
   const step = cs / subN;
   const ox = -half + cx * cs;
   const oz = -half + cz * cs;

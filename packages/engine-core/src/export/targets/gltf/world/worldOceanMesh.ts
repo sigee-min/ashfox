@@ -28,7 +28,7 @@ const nextStep = (product: WorldProduct, x: number, z: number) => {
   const hf = product.heightfield;
   const tile = (v: number) => Math.floor((v + hf.size / 2) / hf.chunkSize);
   if (Math.max(Math.abs(x), Math.abs(z)) < hf.size / 2) return chunkLodSteps(hf)[0]!;
-  return hf.chunkSize / outerChunkSubSteps(tile(x), tile(z), hf.chunksPerAxis, hf.chunkSize);
+  return hf.chunkSize / outerChunkSubSteps(tile(x), tile(z), hf);
 };
 
 const edge = (

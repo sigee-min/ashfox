@@ -1,3 +1,4 @@
+import { indexEyeBounds } from './eyeBounds';
 import { createLazyValue } from '../../lazy';
 import { poseBonesAt } from './poseObb';
 import { visibleTexel, indexEyeScene } from './eyeVisibility';
@@ -59,7 +60,7 @@ const sample = (stats: Samples, raster: CanonicalTextureRaster, i: number, y: nu
 
 const measurePixels = (
   raster: CanonicalTextureRaster,
-  pixels: ReadonlySet<number> | null,
+  pixels: readonly number[] | undefined,
   x0: number,
   y0: number,
   w: number,
@@ -78,14 +79,17 @@ const measurePixels = (
     profile,
     sumY: 0,
   };
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      const i = (y0 + y) * raster.width + x0 + x;
-      if (pixels && !pixels.has(i)) continue;
-      if ((raster.rgba.at(i * 4 + 3) ?? 0) < 128) continue;
-      const ySample = visible((x + 0.5) / w, (y + 0.5) / h);
-      if (ySample !== undefined) sample(stats, raster, i, ySample);
-    }
+  const visit = (i: number, x: number, y: number) => {
+    if ((raster.rgba.at(i * 4 + 3) ?? 0) < 128) return;
+    const ySample = visible((x + 0.5) / w, (y + 0.5) / h);
+    if (ySample !== undefined) sample(stats, raster, i, ySample);
+  };
+  if (pixels) {
+    for (const i of pixels) visit(i, (i % raster.width) - x0, Math.floor(i / raster.width) - y0);
+  } else {
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) visit((y0 + y) * raster.width + x0 + x, x, y);
+  }
   return stats;
 };
 
@@ -128,19 +132,63 @@ export interface EyeFindings {
   readonly color: () => ReturnType<typeof findNeonEyeSlots>;
 }
 
-const indexStamps = (model: CompiledModel) => {
-  type Chart = { bounds: readonly number[]; pixels: ReadonlySet<number> };
-  const charts = new Map<string, Chart[]>();
-  for (const { textureId, bounds, pixels } of model.faceRig?.eyes ?? []) {
+// Preserve row-major sample order without copying already ordered lists.
+const orderedPixels = (pixels: readonly number[]) => {
+  if (pixels.every((i, k) => k === 0 || i > pixels[k - 1]!)) return pixels;
+  const sorted = pixels.slice().sort((a, b) => a - b);
+  let count = 0;
+  for (const i of sorted) if (count === 0 || sorted[count - 1] !== i) sorted[count++] = i;
+  sorted.length = count;
+  return sorted;
+};
+
+interface Stamp {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+  readonly order: number;
+  readonly pixels: () => readonly number[];
+}
+
+// Preserve the first containing declaration, including erased charts. A later
+// overlapping chart must never replace an empty selection.
+export const indexStamps = (model: CompiledModel) => {
+  const charts = new Map<string, Stamp[]>();
+  for (const {
+    textureId,
+    bounds: [x0, y0, x1, y1],
+    pixels,
+  } of model.faceRig?.eyes ?? []) {
     const group = charts.get(textureId) ?? [];
-    group.push({ bounds, pixels: new Set(pixels) });
+    group.push({
+      x0,
+      y0,
+      x1,
+      y1,
+      pixels: createLazyValue(() => orderedPixels(pixels)),
+      order: group.length,
+    });
     charts.set(textureId, group);
   }
-  return (id: string, x: number, y: number, w: number, h: number) =>
-    charts
-      .get(id)
-      ?.find(({ bounds: b }) => x >= b[0]! && y >= b[1]! && x + w <= b[2]! && y + h <= b[3]!)
-      ?.pixels;
+  const indexes = new Map([...charts].map(([id, group]) => [id, indexEyeBounds(group)]));
+  return (id: string, x0: number, y0: number, w: number, h: number) => {
+    const x1 = x0 + w,
+      y1 = y0 + h;
+    let first: Stamp | undefined;
+    indexes.get(id)?.({ x0, y0, x1, y1 }, (chart) => {
+      if (first && first.order <= chart.order) return false;
+      if (x0 >= chart.x0 && y0 >= chart.y0 && x1 <= chart.x1 && y1 <= chart.y1) first = chart;
+      return first?.order === 0;
+    });
+    if (!first) return;
+    const width = model.textures[id]!.width;
+    return first.pixels().filter((i) => {
+      const x = i % width,
+        y = Math.floor(i / width);
+      return x >= x0 && x < x1 && y >= y0 && y < y1;
+    });
+  };
 };
 
 const readable = (
@@ -160,8 +208,6 @@ const readable = (
     y0 = Math.min(uv[1], uv[3]);
   const w = Math.abs(uv[2] - uv[0]),
     h = Math.abs(uv[3] - uv[1]);
-  const pixels = stamps(textureId, x0, y0, w, h);
-  if (!slot && !pixels) return;
   const texture = model.textures[textureId];
   if (
     !texture ||
@@ -173,20 +219,13 @@ const readable = (
     y0 + h > texture.height
   )
     return false;
+  const pixels = stamps(textureId, x0, y0, w, h);
+  if (pixels ? !pixels.length : !slot) return;
   const view = visibleTexel(box, binding, model, index(), lookup);
   if (!view) return;
   const raster = lookup(textureId);
   if (!raster) return;
-  const stats = measurePixels(
-    raster,
-    pixels ?? null,
-    x0,
-    y0,
-    w,
-    h,
-    findings.profileFor(box),
-    view.visible,
-  );
+  const stats = measurePixels(raster, pixels, x0, y0, w, h, findings.profileFor(box), view.visible);
   const fraction = stats.count / (w * h);
   if (!enoughContrast(stats, binding.worldArea * fraction)) return false;
   if (

@@ -7,7 +7,7 @@ import {
   sampleGridBilinear,
   warpedRidged2d,
 } from '../../../../compiler/world/noise';
-import { worldHorizonOuterHalf } from '../../../../project/world/limits';
+import { chunkLodSteps, worldHorizonOuterHalf } from '../../../../project/world/limits';
 const sampleBorderHeight = (hf: WorldProduct['heightfield'], wx: number, wz: number): number => {
   const half = hf.size * 0.5;
   const cx = Math.max(-half, Math.min(half, wx));
@@ -79,15 +79,19 @@ export const sampleOuterHeight = (product: WorldProduct, wx: number, wz: number)
 export const outerChunkSubSteps = (
   cx: number,
   cz: number,
-  chunksPerAxis: number,
-  cs: number,
+  hf: WorldProduct['heightfield'],
 ): number => {
+  const { chunkSize: cs, chunksPerAxis } = hf;
   if (cs < 64) return 1;
   const distX = cx < 0 ? -cx : cx >= chunksPerAxis ? cx - chunksPerAxis + 1 : 0;
   const distZ = cz < 0 ? -cz : cz >= chunksPerAxis ? cz - chunksPerAxis + 1 : 0;
   const distChunks = Math.max(distX, distZ);
-  if (distChunks === 1) return 4;
-  return distChunks <= 2 ? 2 : 1;
+  if (distChunks > 2) return 1;
+  // Both rings must nest on whole LOD0 intervals. The bed, halo and
+  // mesh then agree on each column even when a quarter chunk would not.
+  const columns = Math.round(cs / chunkLodSteps(hf)[0]!);
+  if (distChunks === 1 && columns % 4 === 0) return 4;
+  return columns % 2 === 0 ? 2 : 1;
 };
 
 /** Outer terrain is voxelized by virtual chunk. Query its actual column at either
@@ -98,7 +102,7 @@ export const oceanColumn = (product: WorldProduct, x: number, z: number) => {
   const half = hf.size / 2;
   const cs = hf.chunkSize;
   const tile = (v: number) => Math.floor((v + half) / cs);
-  const step = cs / outerChunkSubSteps(tile(x), tile(z), hf.chunksPerAxis, cs);
+  const step = cs / outerChunkSubSteps(tile(x), tile(z), hf);
   const centre = (v: number) => (Math.floor((v + half) / step) + 0.5) * step - half;
   if (Math.max(Math.abs(x), Math.abs(z)) > oceanExtent(hf))
     return { height: hf.oceanFloor, waterLevel: oceanSurface(hf.seaLevel) };

@@ -1,3 +1,4 @@
+import { createLazyValue } from '../../lazy';
 import { indexBodyTones } from './eyeTones';
 import { indexEyeBounds } from './eyeBounds';
 import type { UvRect } from '../../model/identity';
@@ -8,7 +9,7 @@ import type { TextureAlphaMask, TextureAsset, TextureCanvasDetail } from '../../
 import { hexToOklch, type OklchColor } from '../../textures/oklch';
 import type { AuditSuggestedFix } from '../contract';
 import type { AuditSceneGeometry } from './geometry';
-import { boneIsOrDescendsFrom } from './exprAudit';
+import { indexOwnedSolids } from './exprAudit';
 import type { AuditObb } from './primObb';
 
 interface NeonEyeDetail {
@@ -95,8 +96,8 @@ const indexDetails = (details: readonly TextureCanvasDetail[]) => {
 const collectTonesForUv = (
   details: readonly TextureCanvasDetail[],
   uv: readonly [number, number, number, number],
-  tones: Map<string, OklchColor>,
-): { readonly sumL: number; readonly count: number } => {
+) => {
+  const tones = new Map<string, OklchColor>();
   let sumL = 0;
   let count = 0;
   for (const d of details) {
@@ -108,22 +109,16 @@ const collectTonesForUv = (
     sumL += ok.l * area;
     count += area;
   }
-  return { sumL, count };
+  return { sumL, count, tones };
 };
 
 const ownedNorthFace = (
   obb: AuditObb,
-  expr: AuditObb,
   model: CompiledModel,
-  boneParents?: ReadonlyMap<string, string | null>,
 ): {
   readonly tex: TextureAsset;
   readonly uv: readonly [number, number, number, number];
 } | null => {
-  if (obb.isPlane || obb.isExpression) return null;
-  if (expr.parentId !== null && !boneIsOrDescendsFrom(obb.parentId, expr.parentId, boneParents)) {
-    return null;
-  }
   const node = model.scene.nodes[obb.nodeId];
   if (!node || (node.kind !== 'cube' && node.kind !== 'taper')) return null;
   const face = (node as CubeNode | TaperNode).faces.north;
@@ -132,30 +127,23 @@ const ownedNorthFace = (
   return tex ? { tex, uv: face.uv } : null;
 };
 
+type ChartStats = ReturnType<typeof collectTonesForUv>;
 const buildProfile = (
-  detailsFor: (tex: TextureAsset, uv: UvRect) => readonly TextureCanvasDetail[],
-  expr: AuditObb,
-  model: CompiledModel,
-  scene: AuditSceneGeometry,
+  solids: readonly AuditObb[],
+  chartFor: (obb: AuditObb) => ChartStats | undefined,
 ) => {
   const tones = new Map<string, OklchColor>();
-  const charts = new Map<TextureAsset, Map<string, ReturnType<typeof collectTonesForUv>>>();
+  const seen = new Set<ChartStats>();
   let sumL = 0;
   let count = 0;
-  for (const obb of scene.obbs) {
-    const north = ownedNorthFace(obb, expr, model, scene.boneParents);
-    if (!north) continue;
-    const { tex, uv } = north;
-    let cache = charts.get(tex);
-    if (!cache) charts.set(tex, (cache = new Map()));
-    const key = uv.join(',');
-    let stats = cache.get(key);
-    if (!stats) {
-      stats = collectTonesForUv(detailsFor(tex, uv), uv, tones);
-      cache.set(key, stats);
-    }
+  for (const obb of solids) {
+    const stats = chartFor(obb);
+    if (!stats) continue;
     sumL += stats.sumL;
     count += stats.count;
+    if (seen.has(stats)) continue;
+    seen.add(stats);
+    for (const [key, tone] of stats.tones) tones.set(key, tone);
   }
   return {
     bodyL: count > 0 ? sumL / count : 0.55,
@@ -174,10 +162,26 @@ export const createEyeProfiles = (model: CompiledModel, scene: AuditSceneGeometr
     }
     return query(uv);
   };
+  const owned = createLazyValue(() => indexOwnedSolids(scene));
+  const charts = new Map<TextureAsset, Map<string, ChartStats>>();
+  const chartFor = (obb: AuditObb) => {
+    const north = ownedNorthFace(obb, model);
+    if (!north) return;
+    const { tex, uv } = north;
+    let cache = charts.get(tex);
+    if (!cache) charts.set(tex, (cache = new Map()));
+    const key = uv.join(',');
+    let stats = cache.get(key);
+    if (!stats) {
+      stats = collectTonesForUv(detailsFor(tex, uv), uv);
+      cache.set(key, stats);
+    }
+    return stats;
+  };
   const profileFor = (box: AuditObb) => {
     let result = profiles.get(box.parentId);
     if (!result) {
-      result = buildProfile(detailsFor, box, model, scene);
+      result = buildProfile(owned()(box.parentId), chartFor);
       profiles.set(box.parentId, result);
     }
     return result;
