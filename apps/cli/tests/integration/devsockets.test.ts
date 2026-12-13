@@ -90,7 +90,7 @@ const makeStubModel = (): GlbModelHandle => {
   const root = new THREE.Group();
   return {
     root,
-    look: presetLook('day'),
+    look: presetLook('sunlit_voxel'),
     gltfRoot: root,
     selectable: [],
     objectsByAshfoxId: new Map(),

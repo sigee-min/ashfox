@@ -1,4 +1,6 @@
 import {
+  LOOK_PRESET_IDS,
+  type LookPresetId,
   LOOK_QUALITY_TIERS,
   type LookQualityTier,
 } from '../../../../../packages/library/sdk/spec/look';
@@ -32,7 +34,7 @@ export interface DeclaredPreviewSpec {
   readonly azimuth?: number;
   readonly elevation?: number;
   readonly zoom?: number;
-  readonly environment?: 'studio' | 'day' | 'evening' | 'night';
+  readonly look?: LookPresetId;
   readonly background?: 'environment' | 'transparent' | 'checker' | 'light' | 'dark';
   readonly sheet?: 'turnaround' | 'inspect' | 'exterior' | 'cutaway' | 'interior' | 'flipbook';
   readonly mode?: 'motion' | 'turntable' | 'build';
@@ -69,7 +71,7 @@ const SPRITE_PREVIEW_STAGES = ['final', 'silhouette', 'shade', 'grain'] as const
 const PREVIEW_ENUMS = {
   kind: ['still', 'gif'],
   camera: ['perspective', 'native', 'front', 'back', 'left', 'right', 'top', 'bottom'],
-  environment: ['studio', 'day', 'evening', 'night'],
+  look: LOOK_PRESET_IDS,
   background: ['environment', 'transparent', 'checker', 'light', 'dark'],
   sheet: ['turnaround', 'inspect', 'exterior', 'cutaway', 'interior', 'flipbook'],
   mode: ['motion', 'turntable', 'build'],
@@ -92,8 +94,8 @@ const PREVIEW_NUMERIC_RANGES: Readonly<Record<string, readonly [number, number, 
   rain: [0, 1, false],
 };
 
-/** World-only look keys; any other asset kind fails closed. */
-const WORLD_LOOK_KEYS = new Set(['quality', 'weather', 'wetness', 'rain']);
+/** World-only weather keys; any other asset kind fails closed. */
+const WORLD_WEATHER_KEYS = new Set(['weather', 'wetness', 'rain']);
 
 const MODEL_STRUCTURE_PREVIEW_KEYS = new Set([
   'camera',
@@ -117,7 +119,8 @@ const KNOWN_PREVIEW_KEYS = new Set([
   'azimuth',
   'elevation',
   'zoom',
-  'environment',
+  'look',
+  'quality',
   'background',
   'sheet',
   'mode',
@@ -135,7 +138,7 @@ const KNOWN_PREVIEW_KEYS = new Set([
   'cutaway',
   'position',
   'target',
-  ...WORLD_LOOK_KEYS,
+  ...WORLD_WEATHER_KEYS,
 ]);
 
 const assertPreviewKey = (key: string, file: string, span?: SourceSpan): void => {
@@ -272,6 +275,27 @@ const validateWorldCameraKey = (
   return val;
 };
 
+const assertPreviewDomain = (
+  kind: DeclaredAssetKind,
+  key: string,
+  file: string,
+  span?: SourceSpan,
+): void => {
+  if ((key === 'look' || key === 'quality') && (kind === 'sprite' || kind === 'sound'))
+    failDecl(file, `${key} requires a 3D asset`, span);
+  if (WORLD_WEATHER_KEYS.has(key) && kind !== 'world') {
+    failDecl(file, `${key} requires world asset`, span);
+  }
+  if (
+    MODEL_STRUCTURE_PREVIEW_KEYS.has(key) &&
+    kind !== 'model' &&
+    kind !== 'structure' &&
+    !isAuxiliaryPreviewAllowed(kind, key)
+  ) {
+    failDecl(file, `${key} requires model or structure asset`, span);
+  }
+};
+
 const validatePreviewField = (
   kind: DeclaredAssetKind,
   key: string,
@@ -295,17 +319,7 @@ const validatePreviewField = (
   if (key === 'position' || key === 'target') {
     return validateWorldCameraKey(kind, key, val, file, span);
   }
-  if (WORLD_LOOK_KEYS.has(key) && kind !== 'world') {
-    failDecl(file, `${key} requires world asset`, span);
-  }
-  if (
-    MODEL_STRUCTURE_PREVIEW_KEYS.has(key) &&
-    kind !== 'model' &&
-    kind !== 'structure' &&
-    !isAuxiliaryPreviewAllowed(kind, key)
-  ) {
-    failDecl(file, `${key} requires model or structure asset`, span);
-  }
+  assertPreviewDomain(kind, key, file, span);
   return validatePreviewValue(key, val, file, span);
 };
 
@@ -319,8 +333,6 @@ const WORLD_SUPPORTED_BACKGROUNDS = new Set(['environment', 'transparent']);
 const assertWorldPreviewSpec = (out: DeclaredPreviewSpec, file: string): void => {
   if (out.sheet !== undefined)
     failDecl(file, `world preview does not support sheet = "${out.sheet}"`);
-  if (out.environment !== undefined)
-    failDecl(file, `world preview does not support environment = "${out.environment}"`);
   if (out.fps !== undefined || out.duration !== undefined)
     failDecl(file, 'world preview does not support fps or duration');
   if (out.background !== undefined && !WORLD_SUPPORTED_BACKGROUNDS.has(out.background))

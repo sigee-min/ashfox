@@ -233,7 +233,6 @@ try {
     ],
   );
   assert.ok(RETIRED_FILES.length >= 49, 'retired file registry covers all deleted legacy modules');
-
   // 3. Retired legacy tokens in production source, .ashfox, docs/, and docs/skills/ashfox/ must fail
   writeFile(
     fixture,
@@ -302,7 +301,10 @@ try {
     '# Structures\nUse `compound_place` or `fn build()`.\n',
   );
   writeFile(fixture, 'docs/language/worlds.md', '# Worlds\nmacro spawn() {}\n');
+  writeFile(fixture, 'docs/showcase/assets/models/old.ashfox', 'environment = evening;');
+  writeFile(fixture, 'apps/cli/src/old.ts', "type Retired = ViewOptions['environment'];");
   const allTokenAndContractViolations = retiredTokenViolations(fixture);
+  assert.equal(allTokenAndContractViolations.filter((v) => v.kind === 'retired-capture').length, 2);
   const tokenFindings = allTokenAndContractViolations
     .filter((v) => v.kind === 'retired-token')
     .map((v) => `${v.file}:${v.token}`);

@@ -20,7 +20,9 @@ import {
 } from '@ashfox/engine-core';
 import {
   resolveWorldObservationLook,
+  type RenderControls,
   type ViewOptions,
+  type WorldObservationPayload,
 } from '@ashfox/render-core/observation/contract';
 import { assertObservationActive } from './cancellation';
 import type { ChromeRenderer } from './chrome';
@@ -157,7 +159,7 @@ export const projectVfxPayload = (
   product: Extract<NonNullable<Prepared['product']>, { kind: 'vfx' }>,
 ) =>
   ({
-    look: presetLook('night'),
+    look: presetLook('moonlit_lantern'),
     glb: product.glb,
     durationSeconds: product.vfx.durationSeconds,
     loop: product.vfx.loop,
@@ -183,7 +185,7 @@ const mediaPayload = (asset: Prepared, v: ViewOptions): unknown => {
       return {
         ...structurePayload(asset.product.structure, v),
         studio: captureStudio(v, asset.product.look),
-        ...(v.sheet === 'exterior' ? { twilight: presetLook('evening') } : {}),
+        ...(v.sheet === 'exterior' ? { twilight: presetLook('golden_hour') } : {}),
       };
     }
     return modelMediaPayload(asset, v);
@@ -285,8 +287,9 @@ const renderWorldWebglMedia = async (
         ...(v.fov !== undefined ? { fovDeg: v.fov } : {}),
         ...(v.stage !== 'final' ? { stage: v.stage } : {}),
         look: resolveWorldObservationLook(v),
+        ...(v.look ? { resolvedLook: presetLook(v.look) } : {}),
         transparent: v.background === 'transparent',
-      },
+      } satisfies WorldObservationPayload,
     },
     v,
     false,
@@ -311,12 +314,14 @@ export const renderMedia = async (
   viewName: string,
   renderer: ChromeRenderer,
   signal: AbortSignal,
+  controls?: RenderControls,
 ): Promise<Media> => {
   const { view: v, gif } = resolveValidatedPreviewView(
     asset.kind,
     asset.declarations,
     viewName,
     Boolean(asset.equipment),
+    controls,
   );
   assertObservationActive(signal);
   if (v.sheet === 'inspect' && asset.kind === 'sprite') {

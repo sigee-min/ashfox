@@ -151,12 +151,20 @@ export const CLI_USAGE: Readonly<Record<CliVerb, VerbUsage>> = Object.freeze({
   },
   render: {
     synopsis:
-      'render <input> [--view <name> ...] [--output <file-or-dir>] [--stdin] [--input-json] [--name <name>]',
+      'render <input> [--view <name> ...] [--look <preset>] [--quality <tier>] [--output <file-or-dir>] [--stdin] [--input-json] [--name <name>]',
     summary: 'Render declared PNG/GIF preview views',
     options: [
       {
         flag: '--view <name>',
         description: 'Declared preview block (default: default; repeatable for worlds only)',
+      },
+      {
+        flag: '--look <preset>',
+        description: 'Override the 3D preview lighting preset',
+      },
+      {
+        flag: '--quality <tier>',
+        description: 'Override the 3D preview quality tier (default: high)',
       },
       {
         flag: '--output <file-or-dir>',
