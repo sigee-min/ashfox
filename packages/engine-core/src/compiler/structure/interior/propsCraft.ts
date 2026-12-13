@@ -97,10 +97,15 @@ export const buildCookingStoveBoxes = (
   ]);
 };
 
-export const buildPotRackBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>
-  toBoxes([
-    ['chain_l', 2.4, 6.5, 7.4, 3.4, 14.0, 8.6, mat.metal],
-    ['chain_r', w16 - 3.4, 6.5, 7.4, w16 - 2.4, 14.0, 8.6, mat.metal],
+export const buildPotRackBoxes = (
+  w16: number,
+  mat: StyleMaterials,
+  drop = 0.75,
+): readonly LocalBoxDraft[] => {
+  const top = Math.max(6.6, drop * 16);
+  return toBoxes([
+    ['chain_l', 2.4, 6.5, 7.4, 3.4, top, 8.6, mat.metal],
+    ['chain_r', w16 - 3.4, 6.5, 7.4, w16 - 2.4, top, 8.6, mat.metal],
     ['bar_f', 1.4, 5.4, 5.4, w16 - 1.4, 6.5, 6.4, mat.metal],
     ['bar_b', 1.4, 5.4, 9.6, w16 - 1.4, 6.5, 10.6, mat.metal],
     ['cross_l', 1.8, 5.4, 5.4, 2.8, 6.5, 10.6, mat.metal],
@@ -109,6 +114,7 @@ export const buildPotRackBoxes = (w16: number, mat: StyleMaterials): readonly Lo
     ['pot_b', w16 * 0.5 - 2.0, 0.6, 5.8, w16 * 0.5 + 2.0, 5.4, 9.8, mat.metal],
     ['ladle', w16 - 5.4, 1.8, 7.2, w16 - 4.0, 5.4, 8.6, 'copper_block'],
   ]);
+};
 
 export const buildWashstandBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[] =>
   toBoxes([
