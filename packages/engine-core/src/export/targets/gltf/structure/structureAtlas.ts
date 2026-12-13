@@ -15,8 +15,7 @@ import {
 import type { TextureAsset } from '../../../../model/texture';
 import type { PackedAtlasLayout } from '../../../../textures/atlas/contract';
 import { packShelfAtlas } from '../../../../textures/atlas/pack';
-import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
-import { blitAtlasAuxChannel, blitPaddedRgba, wrapCanonicalRgba } from '../material/atlasPack';
+import { blitAtlasAuxChannel, blitPaddedRgba, encodeAtlasPng } from '../material/atlasPack';
 import {
   batchNeedsDemote,
   collectLayerSources,
@@ -96,9 +95,9 @@ const packLayerSlices = (
     rects.set(s.id, { u0: p.x / w, v0: p.y / h, uSpan: p.width / w, vSpan: p.height / h });
     blitLayerSlice(s, p, w, depth, layer === 'opaque', baseRgba, mrRgba, normRgba);
   }
-  const basePng = encodeCanonicalPng(wrapCanonicalRgba(w, h, baseRgba));
-  const mrPng = mrRgba ? encodeCanonicalPng(wrapCanonicalRgba(w, h, mrRgba)) : undefined;
-  const normalPng = normRgba ? encodeCanonicalPng(wrapCanonicalRgba(w, h, normRgba)) : undefined;
+  const basePng = encodeAtlasPng(w, h, baseRgba);
+  const mrPng = mrRgba ? encodeAtlasPng(w, h, mrRgba) : undefined;
+  const normalPng = normRgba ? encodeAtlasPng(w, h, normRgba) : undefined;
   return {
     rects,
     asset: {

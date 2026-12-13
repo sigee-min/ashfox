@@ -16,10 +16,12 @@ export type { AtlasPlacement } from '../textures/atlas/contract';
 export {
   blitAtlasAuxChannel,
   blitPaddedRgba,
-  wrapCanonicalRgba,
+  encodeAtlasPng,
 } from '../export/targets/gltf/material/atlasPack';
 export { encodeGlbContainer, parseGlbContainer } from '../export/targets/gltf/mesh/glb';
 export {
+  MAX_DECODED_VIEW_BYTES,
+  meshoptDecodedSize,
   decodeMeshoptGltfView,
   encodeMeshoptGltfView,
   type MeshoptViewSpec,

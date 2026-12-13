@@ -420,13 +420,27 @@ const isMeshoptDecoderReady = (): boolean => {
   }
 };
 
+/** Limit each decoded view and expanded UV array to 64 MiB. */
+export const MAX_DECODED_VIEW_BYTES = 64 * 1024 * 1024;
+
+export const meshoptDecodedSize = ({ count, byteStride, mode }: MeshoptViewSpec): number | null => {
+  if (!Number.isSafeInteger(count) || count <= 0 || !Number.isSafeInteger(byteStride)) return null;
+  if (mode === 'ATTRIBUTES') {
+    if (byteStride <= 0 || byteStride > 256 || byteStride % 4 !== 0) return null;
+  } else if ((mode !== 'INDICES' && mode !== 'TRIANGLES') || (byteStride !== 2 && byteStride !== 4))
+    return null;
+  const size = count * byteStride;
+  return size <= MAX_DECODED_VIEW_BYTES ? size : null;
+};
+
 /** Decodes an `EXT_meshopt_compression` glTF bufferView slice into raw unpacked bytes. */
 export const decodeMeshoptGltfView = (
   compressed: Uint8Array,
   spec: MeshoptViewSpec,
 ): Uint8Array | null => {
-  if (!isMeshoptDecoderReady() || spec.count < 0 || spec.byteStride <= 0) return null;
-  const decoded = new Uint8Array(spec.count * spec.byteStride);
+  const size = meshoptDecodedSize(spec);
+  if (!size || !compressed.byteLength || !isMeshoptDecoderReady()) return null;
+  const decoded = new Uint8Array(size);
   try {
     MeshoptDecoder.decodeGltfBuffer(
       decoded,

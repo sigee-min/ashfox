@@ -1,9 +1,7 @@
 import {
   decodePngBytesRgba,
-  encodeCanonicalPng,
   extendPaddedAtlas,
   packMaxRectsAtlas,
-  wrapCanonicalRgba,
   type AtlasPlacement,
 } from '@ashfox/engine-core/exports/atlas';
 import { compareText, nextPow2 } from '@ashfox/internal-contracts';
@@ -31,9 +29,7 @@ interface PackedRects {
 /** Decode PNG bytes, or `null` when the engine-core reader rejects the layout. */
 export const decodePackPng = (bytes: Uint8Array): DecodedPng | null => decodePngBytesRgba(bytes);
 
-/** Encode dense RGBA8 pixels with the engine-core canonical PNG encoder. */
-export const encodePackPng = (width: number, height: number, rgba: Uint8Array): Uint8Array =>
-  encodeCanonicalPng(wrapCanonicalRgba(width, height, rgba));
+export { encodeAtlasPng as encodePackPng } from '@ashfox/engine-core/exports/atlas';
 
 /** Returns true when every pixel has full opacity (alpha === 255). */
 export const isOpaqueRgba = (rgba: Uint8Array): boolean => {

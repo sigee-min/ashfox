@@ -1,4 +1,5 @@
 import { compareText, nextPow2 } from '@ashfox/internal-contracts';
+import { isTextureDimension, TEXTURE_MAX_RESOLUTION } from '../limits';
 import {
   DEFAULT_ATLAS_PADDING_POLICY,
   resolveAtlasPadding,
@@ -230,13 +231,11 @@ const computeItemBounds = (
     if (slotW > maxSlotW) maxSlotW = slotW;
     if (slotH > maxSlotH) maxSlotH = slotH;
   }
-  const minRequiredW =
-    maxSlotW > 0 ? maxSlotW - resolved.gutterPx + 2 * resolved.borderMarginPx : resolved.minDim;
-  const target = Math.max(
-    resolved.minDim,
-    minRequiredW,
-    Math.ceil(Math.sqrt(totalSlotArea * 1.05)),
-  );
+  // Slots include the trailing gutter, but the page has two outer margins.
+  const edge = 2 * resolved.borderMarginPx - resolved.gutterPx;
+  const innerHeight = resolved.maxDim - edge;
+  const minAreaWidth = innerHeight > 0 ? Math.ceil(totalSlotArea / innerHeight) : Infinity;
+  const target = Math.max(maxSlotW, minAreaWidth) + edge;
   const minItemHeight =
     maxSlotH > 0 ? maxSlotH - resolved.gutterPx + 2 * resolved.borderMarginPx : 0;
   return {
@@ -303,6 +302,33 @@ const searchAutoSizedLayout = (
   return best;
 };
 
+const assertUniqueIds = (items: readonly AtlasRectInput[]): void => {
+  const seen = new Set<string>();
+  for (const { id } of items) {
+    if (seen.has(id)) throw new RangeError(`Duplicate atlas slot id "${id}".`);
+    seen.add(id);
+  }
+};
+
+const resolvePage = (policy: AtlasPaddingPolicy): ResolvedAtlasPadding | null => {
+  const maxDim = policy.maxDim ?? TEXTURE_MAX_RESOLUTION;
+  const minDim = policy.minDim ?? Math.min(16, maxDim);
+  const explicitSize = policy.explicitSize;
+  if (!isTextureDimension(minDim) || !isTextureDimension(maxDim) || minDim > maxDim) return null;
+  if (explicitSize) {
+    const [width, height] = explicitSize;
+    if (
+      !isTextureDimension(width) ||
+      !isTextureDimension(height) ||
+      width > maxDim ||
+      height > maxDim
+    ) {
+      return null;
+    }
+  }
+  return resolveAtlasPadding({ ...policy, minDim, maxDim });
+};
+
 /**
  * Deterministically packs rectangles onto a power-of-2 texture grid using
  * MaxRects Best-Short-Side-Fit with explicit `AtlasPaddingPolicy`.
@@ -312,10 +338,9 @@ export const packMaxRectsAtlas = (
   policy: AtlasPaddingPolicy = DEFAULT_ATLAS_PADDING_POLICY,
   observer?: MaxRectsPackObserver,
 ): PackedAtlasLayout | null => {
-  const resolved = resolveAtlasPadding({
-    minDim: 16,
-    ...policy,
-  });
+  const resolved = resolvePage(policy);
+  if (!resolved) return null;
+  assertUniqueIds(items);
   const sorted = sortMaxRectItems(items);
   if (resolved.explicitSize !== null) {
     const [ew, eh] = resolved.explicitSize;

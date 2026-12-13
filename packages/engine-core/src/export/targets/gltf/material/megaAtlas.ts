@@ -5,7 +5,6 @@ import { resolvePackedAtlasFilter } from '../../../../model/textureFilter';
 import { effectivelyVisibleSceneNodeIds } from '../../../../sceneVisibility';
 import type { PackedAtlasLayout } from '../../../../textures/atlas/contract';
 import { packShelfAtlas } from '../../../../textures/atlas/pack';
-import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import {
   canonicalRgbaBackingBuffer,
   rasterizeTexture,
@@ -16,7 +15,7 @@ import {
   blitAtlasAuxChannel,
   blitPaddedRgba,
   ensureGltfSampler,
-  wrapCanonicalRgba,
+  encodeAtlasPng,
   type MegaAtlasRect,
 } from './atlasPack';
 import type { GltfBinaryWriter } from '../mesh/binary';
@@ -119,7 +118,7 @@ const pushAtlasPngImage = (
   images: GltfImage[],
   gltfTextures: GltfTexture[],
 ): number => {
-  const png = encodeCanonicalPng(wrapCanonicalRgba(width, height, rgba));
+  const png = encodeAtlasPng(width, height, rgba);
   const imgIdx =
     images.push({ bufferView: writer.addBufferView(png), mimeType: 'image/png', name: label }) - 1;
   return gltfTextures.push({ sampler: samplerIdx, source: imgIdx, name: label }) - 1;
