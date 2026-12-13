@@ -1,3 +1,4 @@
+import type { TypedDesign } from './schemas';
 import { ASHFOX_TOP_KINDS, type DesignUnit } from '@ashfox/internal-contracts';
 import type { SourceDiagnostic, SourceSpan } from '../../source/contract';
 import type { ProgramBinaryOperator } from './contract';
@@ -163,6 +164,7 @@ export interface AshfoxNamedBlock {
   readonly blockKind: string;
   readonly qualifier: string | null;
   readonly name: string | null;
+  readonly typedDesign: TypedDesign | null;
   readonly typeRef: string | null;
   readonly implementsRef: string | null;
   readonly forRef: string | null;
@@ -181,7 +183,11 @@ export interface AshfoxAssignStmt {
 
 export type AshfoxBareItem =
   | { readonly kind: 'expr'; readonly value: AshfoxExpr }
-  | { readonly kind: 'symbol'; readonly value: '=' | ':' | '?'; readonly span: SourceSpan };
+  | {
+      readonly kind: 'symbol';
+      readonly value: '=' | ':' | '?';
+      readonly span: SourceSpan;
+    };
 
 export interface AshfoxBareStmt {
   readonly kind: 'bare';
