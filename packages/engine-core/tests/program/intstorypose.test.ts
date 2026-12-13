@@ -259,7 +259,7 @@ const testAstLoweringImplicitVsExplicitFacing = (): void => {
   const floorStory = solved.resolved_room.stories?.find((s) => s.id === 'floor_story');
   assert.deepEqual(floorStory?.center_xz_16, [88, 88]);
   assert.equal(floorStory?.facing, 'west');
-  assert.equal(floorStory?.surface_y_16, 2 * U);
+  assert.equal(floorStory?.surface_y_16, (roomMeta.from[1] + 1) * U);
   assert.deepEqual(solved.circulation.blocked_story_ids, []);
   assert.equal(solved.circulation.passed, true);
 };
