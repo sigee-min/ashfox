@@ -1,18 +1,7 @@
 import * as THREE from 'three';
-import { GAME_NESTED_WIRES, GAME_WIRE_LIMITS } from '../../spec/gameManifest';
-import { wireRecordError } from '../../spec/wire';
+import { crowdClipError, GAME_WIRE_LIMITS } from '../../spec/gameManifest';
 import type { AshfoxCrowdMeta } from './types';
 import { threeAdapter } from './adapter';
-
-function crowdClips(meta: AshfoxCrowdMeta) {
-  return new Map(
-    Object.entries(meta.clips).filter(
-      ([name, clip]) =>
-        wireRecordError(clip, GAME_NESTED_WIRES.GameCrowdClip, name, true) === null &&
-        clip.startRow + clip.frameCount <= meta.height,
-    ),
-  );
-}
 
 export function validCrowdSlot(index: number, capacity: number): boolean {
   return Number.isInteger(index) && index >= 0 && index < capacity;
@@ -84,7 +73,7 @@ export function setCrowdRecord(
 }
 
 export interface CrowdSkinBinding {
-  readonly clips: ReturnType<typeof crowdClips>;
+  readonly clips: ReadonlyMap<string, AshfoxCrowdMeta['clips'][string]>;
   readonly words: Uint16Array;
   readonly batTex: THREE.DataTexture;
   readonly timeRef: { value: number };
@@ -98,6 +87,8 @@ export function createCrowdBinding(
 ): CrowdSkinBinding {
   if (crowd.schemaVersion !== GAME_WIRE_LIMITS.crowdBatVersion)
     throw new Error(`Unsupported BAT schemaVersion for ${id}`);
+  const error = crowdClipError(crowd.clips, crowd.height, id);
+  if (error !== null) throw new Error(error);
   const expected = crowd.width * crowd.height * 4;
   if (batWords.length < expected) throw new Error(`Ashfox BAT texture truncated for ${id}`);
   const batTex = new THREE.DataTexture(
@@ -113,7 +104,7 @@ export function createCrowdBinding(
   batTex.flipY = false;
   batTex.needsUpdate = true;
   return {
-    clips: crowdClips(crowd),
+    clips: new Map(Object.entries(crowd.clips)),
     words: batWords,
     batTex,
     timeRef: { value: 0 },
@@ -121,4 +112,22 @@ export function createCrowdBinding(
       ? new THREE.Vector3(crowd.normalScale[0], crowd.normalScale[1], crowd.normalScale[2])
       : new THREE.Vector3(1, 1, 1),
   };
+}
+
+export function crowdDrawCalls(mesh: THREE.InstancedMesh): number {
+  if (!mesh.visible || !mesh.count) return 0;
+  const { geometry, material } = mesh;
+  const { start, count } = geometry.drawRange;
+  const end = Math.min(
+    start + count,
+    geometry.index?.count ?? geometry.attributes.position?.count ?? 0,
+  );
+  if (start >= end) return 0;
+  if (!Array.isArray(material)) return Number(material.visible);
+  let calls = 0;
+  for (const group of geometry.groups) {
+    if (!material[group.materialIndex ?? 0]?.visible) continue;
+    if (Math.max(start, group.start) < Math.min(end, group.start + group.count)) calls++;
+  }
+  return calls;
 }

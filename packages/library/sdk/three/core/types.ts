@@ -274,6 +274,7 @@ export interface AshfoxCrowdHandle {
   readonly meshes: readonly THREE.InstancedMesh[];
   readonly capacity: number;
   readonly count: number;
+  /** Visible nonempty draw ranges under this root for one main pass, before camera culling. */
   readonly drawCalls: number;
   readonly clipNames: readonly string[];
   setMatrix(index: number, matrix: THREE.Matrix4): void;

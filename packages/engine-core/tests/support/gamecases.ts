@@ -399,8 +399,11 @@ export const manifestCases = (): readonly ManifestCase[] => [
     [
       ['structure max safe dimension', withAsset(2, { size: [MAX, 6, 4] })],
       ['crowd max safe count', crowdWith({ height: MAX })],
-      ['crowd clip max safe index', crowdClipWith({ startRow: MAX })],
-      ['crowd clip max safe count', crowdClipWith({ frameCount: MAX })],
+      ['crowd clip max safe index', crowdClipWith({ id: MAX })],
+      [
+        'crowd clip max safe count',
+        crowdWith({ height: MAX, clips: { idle: { ...MODEL.crowd.clips.idle, frameCount: MAX } } }),
+      ],
       ['file max safe index', withAsset(0, { files: [fileRec('sprites/ui/panel.png', MAX)] })],
       ['sound loop minimum', soundFrames(2400, true)],
       ...[1, 2399, 2400, 287999, 288000, 1440000].map(

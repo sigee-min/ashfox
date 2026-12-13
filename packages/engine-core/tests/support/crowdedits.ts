@@ -147,7 +147,7 @@ export function checkCrowdEdits(source: THREE.Mesh, meta: AshfoxCrowdMeta) {
   const template = { scene: new THREE.Group().add(source), animations: [] };
   const idle = { ...meta.clips.idle!, frameCount: 1 };
   const jump = { ...idle, id: 1, startRow: 1, frameCount: 2 };
-  const clips = { idle, jump, broken: { ...idle, startRow: 99 } };
+  const clips = { idle, jump };
   const words = Uint16Array.from(
     [0, 8, 12, 80].flatMap((y) => [1, 0, 0, 0, 0, 1, 0, y, 0, 0, 1, 0]),
     (v) => THREE.DataUtils.toHalfFloat(v),
@@ -157,6 +157,8 @@ export function checkCrowdEdits(source: THREE.Mesh, meta: AshfoxCrowdMeta) {
     createCrowdGroup('mixed', template, { ...meta, height: 4, clips: entries }, words, n, scene, {
       defaultClip: 'constructor',
     });
+  assert.throws(() => create(4, { ...clips, broken: { ...jump, startRow: 3 } }), /clips\.broken/);
+  assert.equal(scene.children.length, 0);
   const small = create(4, clips);
   assert.deepEqual(small.clipNames, ['idle', 'jump']);
   assert.equal(playbackBuffers(small).clip.getY(0), 1);

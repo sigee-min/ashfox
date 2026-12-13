@@ -1,3 +1,5 @@
+import { readGameAssetsManifest } from '../../src/sdk/gameManifest';
+import { VALID } from '../support/gamecases';
 import { district } from '../support/district';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -34,9 +36,44 @@ const testNpcSidecarsFailClosed = async (): Promise<void> => {
   );
   assert.equal(broken.held(), 0, 'templates loaded before the failure are released');
   const served = syntheticNpcLoader();
+  let buffers = 0;
+  const { fetchFn } = served.loader;
+  await assert.rejects(
+    loadWorldNpcKit(['npc_guard'], {
+      ...served.loader,
+      fetchFn: async (input) => {
+        const result = await fetchFn(input);
+        if (String(input).endsWith('.json')) {
+          const meta = await result.json();
+          meta.clips.work.frameCount++;
+          return Response.json(meta);
+        }
+        result.arrayBuffer = async () => {
+          buffers++;
+          return new ArrayBuffer(0);
+        };
+        return result;
+      },
+    }),
+    /npc_guard\.clips\.work.*height/,
+  );
+  assert.equal(buffers, 0);
+  assert.equal(served.held(), 0);
   const kit = await loadWorldNpcKit(['npc_farmer', 'npc_guard'], served.loader);
   assert.deepEqual([...kit.archetypes.keys()], ['npc_farmer', 'npc_guard']);
   assert.equal(served.held(), 2);
+  const { crowd } = kit.archetypes.get('npc_guard')!;
+  const manifest = (startRow: number) => {
+    const doc = JSON.parse(JSON.stringify(VALID));
+    doc.assets[1].crowd = {
+      ...crowd,
+      clips: { ...crowd.clips, work: { ...crowd.clips.work, startRow } },
+    };
+    return doc;
+  };
+  assert.doesNotThrow(() => readGameAssetsManifest(manifest(6)));
+  for (const row of [7, Number.MAX_SAFE_INTEGER])
+    assert.throws(() => readGameAssetsManifest(manifest(row)), /crowd\.clips\.work.*height/);
   kit.release();
   kit.release();
   assert.equal(served.held(), 0, 'release is idempotent');

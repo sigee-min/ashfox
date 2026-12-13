@@ -295,6 +295,7 @@ for (const order of [
     4,
     mixedRoot,
   );
+  assert.equal(mixed.drawCalls, 3);
   assert.equal(mixed.meshes.length, 3, 'one instanced mesh per distinct shadow input');
   const visibleOf = (inst: THREE.InstancedMesh): THREE.Material[] =>
     (inst.material as THREE.Material[]).filter((m) => m.visible);
@@ -384,6 +385,17 @@ for (const size of [32, 64]) {
     new THREE.Group(),
   );
   assert.equal(split.meshes.length, size);
+  assert.equal(split.drawCalls, size * 2);
+  const first = split.meshes[0]!;
+  assert.ok(Array.isArray(first.material));
+  first.material[0]!.visible = false;
+  assert.equal(split.drawCalls, size * 2 - 1);
+  first.visible = false;
+  assert.equal(split.drawCalls, size * 2 - 2);
+  first.visible = true;
+  first.geometry.setDrawRange(3, 3);
+  assert.equal(split.drawCalls, size * 2 - 2);
+  first.geometry.setDrawRange(0, Infinity);
   assert.equal(new Set(split.meshes.map((m) => m.geometry.attributes.position)).size, 1);
   assert.equal(new Set(split.meshes.map((m) => m.instanceMatrix)).size, 1);
   let releases = 0;
@@ -407,8 +419,13 @@ for (const size of [32, 64]) {
     for (const mat of m.material) mat.addEventListener('dispose', release);
     m.geometry.addEventListener('dispose', release);
   });
+  split.meshes[1]!.geometry.clearGroups();
+  assert.equal(split.drawCalls, size * 2 - 3);
+  split.setCount(0);
+  assert.equal(split.drawCalls, 0);
   split.dispose();
   split.dispose();
+  assert.equal(split.drawCalls, 0);
   assert.equal(releases, 5 * size);
   assert.equal(source.geometry.groups.length, size * 2);
 }

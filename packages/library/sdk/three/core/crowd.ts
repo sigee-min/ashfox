@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   createCrowdBinding,
+  crowdDrawCalls,
   type CrowdSkinBinding,
   queueCrowdSlot,
   setCrowdRecord,
@@ -287,7 +288,10 @@ class BatCrowd implements AshfoxCrowdHandle {
   readonly root = new THREE.Group();
   readonly meshes: THREE.InstancedMesh[];
   readonly clipNames: string[];
-  readonly drawCalls: number;
+  get drawCalls(): number {
+    if (!this.root.visible) return 0;
+    return this.meshes.reduce((calls, mesh) => calls + crowdDrawCalls(mesh), 0);
+  }
   private readonly instances: CrowdInstances;
   private readonly clip: THREE.InstancedBufferAttribute;
   private readonly state: THREE.InstancedBufferAttribute;
@@ -334,7 +338,6 @@ class BatCrowd implements AshfoxCrowdHandle {
       );
     });
 
-    this.drawCalls = this.meshes.length;
     const name = defaultName && this.clips.has(defaultName) ? defaultName : this.clipNames[0];
     const identity = new THREE.Matrix4();
     for (let i = 0; i < capacity; i++) {
@@ -469,7 +472,9 @@ export function createCrowdGroup(
     get count() {
       return handle.count;
     },
-    drawCalls: handle.drawCalls,
+    get drawCalls() {
+      return handle.drawCalls;
+    },
     clipNames: handle.clipNames,
     setMatrix: handle.setMatrix,
     setTransform: handle.setTransform.bind(handle),
