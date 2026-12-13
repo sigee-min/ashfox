@@ -19,7 +19,7 @@ import type { GltfDocument } from '../../src/export/targets/gltf/contract';
 import { parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import {
   collectMergedCaveAndBasementIntervals,
-  collectVaultCutsAtPoint,
+  visitCutsAtPoint,
 } from '../../src/export/targets/gltf/world/worldSubCuts';
 import { subterraneanIndex } from '../../src/export/targets/gltf/world/worldSubIndex';
 import {
@@ -137,12 +137,18 @@ const product: WorldProduct = {
   settlements: [settlement],
 };
 
+const sampleVaults = (world: WorldProduct, x: number, z: number, step = 1) => {
+  const cuts: Parameters<Parameters<typeof visitCutsAtPoint>[4]>[0][] = [];
+  visitCutsAtPoint(world, x, z, step, (cut) => cuts.push(cut));
+  return cuts;
+};
+
 const digestSamples = (world: WorldProduct): string => {
   const hash = createHash('sha256');
   for (const step of [1, 2, 4]) {
     for (let z = -10; z <= 2; z += 0.25) {
       for (let x = -10; x <= 17; x += 0.25) {
-        hash.update(JSON.stringify(collectVaultCutsAtPoint(world, x, z, step)));
+        hash.update(JSON.stringify(sampleVaults(world, x, z, step)));
         hash.update(JSON.stringify(collectMergedCaveAndBasementIntervals(world, x, z, step)));
       }
     }
@@ -337,7 +343,7 @@ const measureSamples = (distantCount: number) => {
   const index = subterraneanIndex(world);
   Object.assign(reads, { segment: 0, chamber: 0, basement: 0, portal: 0 });
   const fine = collectMergedCaveAndBasementIntervals(world, 0, -4);
-  const coarse = collectVaultCutsAtPoint(world, 0, -2, 4);
+  const coarse = sampleVaults(world, 0, -2, 4);
   assert.equal(subterraneanIndex(world), index);
   assert.deepEqual(collectMergedCaveAndBasementIntervals(world, 0, 48, 4), []);
   return { fine, coarse, reads };
@@ -365,7 +371,7 @@ const wide: WorldCompiledCave = {
   chambers: [{ ...cave.chambers[0]!, center: [0, -30, -4], rx: 1e12, rz: 1e12 }],
 };
 assert.deepEqual(
-  collectVaultCutsAtPoint({ ...base, caves: [wide, cave, wide] }, 0, -4).map((cut) => cut.floorY),
+  sampleVaults({ ...base, caves: [wide, cave, wide] }, 0, -4).map((cut) => cut.floorY),
   [-30, 0, -10, -30],
 );
 

@@ -209,18 +209,6 @@ export const visitCutsAtPoint = (
   }
 };
 
-/** Collects raw cave/chamber vault cuts intersecting `(wx, wz)`. */
-export const collectVaultCutsAtPoint = (
-  product: WorldProduct,
-  wx: number,
-  wz: number,
-  stepM = 1,
-): readonly VaultCutSample[] => {
-  const out: VaultCutSample[] = [];
-  visitCutsAtPoint(product, wx, wz, stepM, (cut) => out.push(cut));
-  return out;
-};
-
 /** Merges raw `[floorY, ceilingY]` cave + basement intervals at `(wx, wz)`. */
 export const collectMergedCaveAndBasementIntervals = (
   product: WorldProduct,
