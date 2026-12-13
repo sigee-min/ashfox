@@ -7,7 +7,10 @@ import { MEDIA_LIMIT_BYTES, renderMedia } from '../../src/observe/operations';
 import { prepare, readObservationFileSnapshot } from '../../src/observe/prepare';
 
 const verifyMediaBudget = async (): Promise<void> => {
-  const source = path.resolve(__dirname, '../../../../docs/showcase/assets/sprites/seed_pouch.ashfox');
+  const source = path.resolve(
+    __dirname,
+    '../../../../docs/showcase/assets/sprites/seed_pouch.ashfox',
+  );
   const asset = prepare(readObservationFileSnapshot(source), { previewViews: ['default'] });
   const renderer = new ChromeRenderer();
   mock.method(renderer, 'start', async () => {});

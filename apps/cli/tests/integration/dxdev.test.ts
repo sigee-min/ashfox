@@ -345,7 +345,10 @@ const main = async (): Promise<void> => {
     await testDevWatchAndInspect(temp);
     Object.assign(globalThis, { ASHFOX_DEV_VIEWER_BUNDLE: '' });
     const modelPath = path.join(temp, 'tideline_heron.ashfox');
-    fs.copyFileSync(path.join(root, 'docs/showcase/assets/models/tideline_heron.ashfox'), modelPath);
+    fs.copyFileSync(
+      path.join(root, 'docs/showcase/assets/models/tideline_heron.ashfox'),
+      modelPath,
+    );
     await testDevBrowserFailure(modelPath, path.join(temp, 'missing-browser'), [], /ENOENT/);
     await testDevBrowserFailure(
       modelPath,

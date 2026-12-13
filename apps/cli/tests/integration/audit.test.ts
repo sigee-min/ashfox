@@ -12,9 +12,13 @@ const heronEntry = path.join(stageTmp, 'tideline_heron.ashfox');
 fs.copyFileSync(path.join(root, 'docs/showcase/assets/models/tideline_heron.ashfox'), heronEntry);
 const tramEntry = path.join(stageTmp, 'clockwork_tram.ashfox');
 fs.copyFileSync(path.join(root, 'docs/showcase/assets/models/clockwork_tram.ashfox'), tramEntry);
-fs.cpSync(path.join(root, 'docs/showcase/assets/models/finishes'), path.join(stageTmp, 'finishes'), {
-  recursive: true,
-});
+fs.cpSync(
+  path.join(root, 'docs/showcase/assets/models/finishes'),
+  path.join(stageTmp, 'finishes'),
+  {
+    recursive: true,
+  },
+);
 const spriteEntry = path.join(stageTmp, 'seed_pouch.ashfox');
 fs.copyFileSync(path.join(root, 'docs/showcase/assets/sprites/seed_pouch.ashfox'), spriteEntry);
 const soundEntry = path.join(stageTmp, 'leaf_steps.ashfox');

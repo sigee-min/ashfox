@@ -311,7 +311,10 @@ try {
   const loneDir = path.join(temp, 'lone');
   fs.mkdirSync(loneDir, { recursive: true });
   const lone = path.join(loneDir, 'spore_bloom.ashfox');
-  fs.copyFileSync(path.join(__dirname, '../../../../docs/showcase/assets/vfx/spore_bloom.ashfox'), lone);
+  fs.copyFileSync(
+    path.join(__dirname, '../../../../docs/showcase/assets/vfx/spore_bloom.ashfox'),
+    lone,
+  );
   const loneCheck = runCli(['check', lone, '--json', '--no-cache']);
   assert.equal(loneCheck.status, 0, loneCheck.stdout + loneCheck.stderr);
   assert.deepEqual(codes(loneCheck.stdout), ['vfx.bedrock.unsupported']);

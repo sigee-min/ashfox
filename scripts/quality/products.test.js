@@ -286,7 +286,12 @@ const runScopedDomainCases = (activeDomains, cases) => {
 };
 
 const DOMAIN_CASE_SPECS = [
-  ['worlds', ['lantern_harbor', 'floating_orchard'], false, 'packages/library/std/core/look/presets.ashfox'],
+  [
+    'worlds',
+    ['lantern_harbor', 'floating_orchard'],
+    false,
+    'packages/library/std/core/look/presets.ashfox',
+  ],
   ['sounds', ['ferry_bell', 'leaf_steps'], true, null],
   ['sprites', ['shell_badge'], true, null],
   ['vfx', ['spore_bloom'], true, null],
@@ -388,7 +393,8 @@ const main = async () => {
       pack.assets = pack.assets.filter((a) => !['glass_chime', 'leaf_steps'].includes(a.source));
   const snapshot = { ...fullSnap, config, configuration: JSON.stringify(config) };
   const probes = buildDomainClosures({ root, snapshot });
-  const probeScope = (id) => selectProductScope([`docs/showcase/assets/sounds/${id}.ashfox`], probes);
+  const probeScope = (id) =>
+    selectProductScope([`docs/showcase/assets/sounds/${id}.ashfox`], probes);
   const chimeScope = probeScope('glass_chime');
   assert.deepEqual([chimeScope.domains, chimeScope.packs], [['sounds', 'packs'], ['voxel_game']]);
   const unboundScope = probeScope('leaf_steps');
@@ -437,7 +443,11 @@ const main = async () => {
     return { ...closures, [group]: { ...closures[group], [key]: { ...entry, fileSet } } };
   };
   const badDomain = dropFile('domains', 'sounds', DOMAIN_ENGINE_ENTRIES.sounds[0]);
-  const badPack = dropFile('packs', 'coastal_audio', 'docs/showcase/assets/sounds/ferry_bell.ashfox');
+  const badPack = dropFile(
+    'packs',
+    'coastal_audio',
+    'docs/showcase/assets/sounds/ferry_bell.ashfox',
+  );
   assert.throws(
     () => assertDomainClosures(badDomain, fullSnap),
     /Domain "sounds" closure is missing engine entry/,

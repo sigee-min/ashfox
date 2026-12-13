@@ -147,7 +147,8 @@ const checkPerDomainEntries = async (closures, fullSnap, root, checkWorkers = tr
   });
   assert.equal(omittedClosures.unprovable, true);
   assert.deepEqual(
-    selectProductScope(['docs/showcase/assets/sounds/evening_marsh.ashfox'], omittedClosures).domains,
+    selectProductScope(['docs/showcase/assets/sounds/evening_marsh.ashfox'], omittedClosures)
+      .domains,
     [...DOMAINS],
   );
 
