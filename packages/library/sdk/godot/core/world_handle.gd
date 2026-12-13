@@ -26,7 +26,6 @@ class AshfoxWorldHandle:
 	var _wet_surface: float = 0.0
 	var _wet_puddle: float = 0.0
 	var _wet_ripple_time: float = 0.0
-	var _wet_reflection_tier: String = "puddle_env"
 	var _shore_tex: ImageTexture = null
 	var _shore_bounds: Vector4 = Vector4.ZERO
 	var _shore_range: Vector4 = Vector4(0.0, 1.0, 0.0, 0.0)
@@ -39,11 +38,7 @@ class AshfoxWorldHandle:
 	var _world_env: WorldEnvironment = null
 	var _sky_mat: ShaderMaterial = null
 	var _sky_time: float = 0.0
-	var _refl_viewport: SubViewport = null
-	var _refl_cam: Camera3D = null
 	var _water_plane_y: float = 0.0
-	var _refl_downsample: int = 2
-	var _water_cull_mask: int = 2
 	var _water_meshes: Array[MeshInstance3D] = []
 	var _water_shader_mats: Array[ShaderMaterial] = []
 	var _water_base_mats: Array[BaseMaterial3D] = []
@@ -61,11 +56,6 @@ class AshfoxWorldHandle:
 	var _water_grid_y: PackedFloat32Array = PackedFloat32Array()
 	var _water_grid_w: int = 0
 	var _has_water_grid: bool = false
-	var _has_cached_refl: bool = false
-	var _last_refl_pos: Vector3 = Vector3.ZERO
-	var _last_refl_quat: Quaternion = Quaternion.IDENTITY
-	var _last_refl_water_y: float = 0.0
-	var _refl_skip_frames: int = 0
 	var _uw_fog_saved: bool = false
 	var _saved_fog_enabled: bool = false
 	var _saved_fog_color: Color = Color.WHITE
@@ -145,3 +135,33 @@ class AshfoxWorldHandle:
 		return mname + ("|lod12" if lod12 else "|lod0")
 
 	# @ashfox:water-grid
+
+	var _ssr: WaterSsr
+	var _ssr_stack: Compositor
+
+	func _detach_ssr() -> void:
+		if _ssr == null:
+			return
+		var effects := _ssr_stack.compositor_effects
+		effects.erase(_ssr)
+		_ssr_stack.compositor_effects = effects
+		_ssr.enabled = false
+		RenderingServer.call_on_render_thread(_ssr.release)
+		_ssr = null
+		_ssr_stack = null
+
+	func _bind_ssr(env: Environment) -> void:
+		env.ssr_enabled = false
+		if _tier.ssrScale <= 0 or RenderingServer.get_current_rendering_method() != "forward_plus":
+			return
+		if _world_env.compositor == null:
+			_world_env.compositor = Compositor.new()
+		if _ssr_stack == _world_env.compositor:
+			return
+		_detach_ssr()
+		_ssr_stack = _world_env.compositor
+		_ssr = WaterSsr.new()
+		_ssr.tier = _tier
+		var effects := _ssr_stack.compositor_effects
+		effects.push_front(_ssr)
+		_ssr_stack.compositor_effects = effects

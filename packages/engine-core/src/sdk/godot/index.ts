@@ -98,6 +98,13 @@ const composePointLights = (major: SdkMajor<'godot'>): string =>
     readSdkAdapterFile('godot', major, 'points.gd'),
   );
 
+const composeSsr = (major: SdkMajor<'godot'>): string =>
+  [
+    `const SSR_SHADER := ${JSON.stringify(readSdkAdapterFile('godot', major, 'shaders/ssr.glsl'))}`,
+    readSdkCoreFile('godot', 'ssr.gd'),
+    readSdkAdapterFile('godot', major, 'ssr.gd'),
+  ].join('\n');
+
 const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): string => {
   const waterAtmoSrc = composeCore('water_and_atmo_math.gd', ['weather']);
   const worldBatch = godotSection(
@@ -114,6 +121,8 @@ const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): stri
   ])
     .replace('# @ashfox:ambient-types', ambientClasses(major))
     .replace('# @ashfox:ambient-runtime', ambientRuntime(major))
+    .replace('# @ashfox:ssr', () => composeSsr(major))
+    .replace('\t# @ashfox:water\n', readSdkCoreFile('godot', 'water.gd'))
     .replace('# @ashfox:point-schedule', readSdkCoreFile('godot', 'point_schedule.gd'))
     .replace('\t# @ashfox:look', readSdkCoreFile('godot', 'look.gd'))
     .replace('\t# @ashfox:lighting', readSdkAdapterFile('godot', major, 'lighting.gd'))
@@ -180,11 +189,12 @@ const emitGodotSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     ...(options?.classPrefix ? { classPrefix: options.classPrefix } : {}),
   });
   const skyShader = readSdkAdapterFile('godot', major, 'shaders/ashfox_world_sky.gdshader');
-  const waterShader = readSdkAdapterFile(
-    'godot',
-    major,
-    'shaders/ashfox_world_water.gdshader',
-  ).replace('// @ashfox:tuning', buildGodotWaterDefines());
+  const waterShader = readSdkAdapterFile('godot', major, 'shaders/ashfox_world_water.gdshader')
+    .replace('// @ashfox:tuning', buildGodotWaterDefines())
+    .replace(
+      '// @ashfox:fragment',
+      readSdkAdapterFile('godot', major, 'shaders/water_fragment.glsl'),
+    );
   const adapterSrc = readSdkAdapterFile('godot', major, `adapter_${major}.gd`);
   const runtimeRaw = composeGodotRuntime(
     major,
@@ -201,7 +211,13 @@ const emitGodotSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     Object.freeze({
       target: 'godot',
       fileName: 'ashfox_runtime.gd',
-      content: manifestComment + runtimeRaw + hookSuffix,
+      content:
+        manifestComment +
+        runtimeRaw.replace(
+          '# @ashfox:water-source',
+          () => `const WATER_SHADER := ${JSON.stringify(waterShader)}`,
+        ) +
+        hookSuffix,
     }),
     Object.freeze({ target: 'godot', fileName: 'ashfox_actor.gd', content: actorRaw }),
     Object.freeze({

@@ -8,7 +8,9 @@ const LOD1_DISTANCE := 18.0
 const LOD2_DISTANCE := 45.0
 const ANIM_CULL_DISTANCE := 80.0
 # @ashfox:tuning-consts
+# @ashfox:water-source
 # @ashfox:shaders
+# @ashfox:ssr
 
 var manifest: Dictionary = {}
 var _assets_by_id: Dictionary = {}

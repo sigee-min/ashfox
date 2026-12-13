@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { generateRuntimeSdk } from '../../src';
 import * as THREE from 'three';
 import {
   bindReceiverMask,
@@ -25,6 +26,61 @@ const adapter = fs.readFileSync(
   path.join(repo, 'packages/library/sdk/three/adapters/v185/shaders/worldSsrCore.glsl'),
   'utf8',
 );
+const runtime = generateRuntimeSdk('godot')[0]!.content;
+const emitted = (name: string): string =>
+  JSON.parse(
+    runtime
+      .split('\n')
+      .find((line) => line.startsWith('const ' + name + ' := '))!
+      .split(' := ')
+      .slice(1)
+      .join(' := '),
+  );
+const compute = emitted('SSR_SHADER');
+const tiers: typeof LOOK_QUALITY_TIERS = JSON.parse(
+  runtime
+    .split('\n')
+    .find((line) => line.startsWith('const LOOK_QUALITY_TIERS := '))!
+    .slice('const LOOK_QUALITY_TIERS := '.length),
+);
+assert.ok(compute.includes(emitShaderCore('ssr', core, 'gdshader')));
+assert.equal(runtime.match(/extends CompositorEffect/g)?.length, 1);
+for (const token of [
+  '_bind_ssr(env)',
+  'env.ssr_enabled = false',
+  'needs_normal_roughness = true',
+  'EFFECT_CALLBACK_TYPE_POST_TRANSPARENT',
+  '_tier.ssrScale <= 0',
+  'plan.sizes.back() != size',
+  'rd.compute_list_add_barrier(list)',
+  'effects.erase(_ssr)',
+  'rd.free_rid(hierarchy)',
+  'rd.free_rid(reflection)',
+  'rd.free_rid(shader)',
+  'rd.free_rid(sampler)',
+])
+  assert.ok(runtime.includes(token), token);
+for (const token of [
+  'reduceDepth(pixel, params.stage)',
+  'tracePixel(pixel)',
+  'src.rgb += weight * upsample',
+  'ashfoxSsrReceiverWeight(roughness, dot(normal, params.viewUp.xyz))',
+  'i < params.iterations',
+  'i < params.refine',
+])
+  assert.ok(compute.includes(token), token);
+for (const [uv, dz, depth, facing, golden] of [
+  [[0.5, 0.5], 0, 10, 1, 1],
+  [[0.08, 0.5], 0.06, 10, 0.125, 0.125],
+  [[0.1, 0], 0, 2, 1, 0],
+  [[0.2, 0.3], -0.04, 1, 1, 0.5],
+  [[0.5, 0.5], 0, 1, -1, 0],
+] as const) {
+  for (const source of [adapter, compute]) {
+    const actual = Number(evaluateKernel(source, 'ashfoxSsrConfidence', [uv, dz, depth, facing]));
+    assert.ok(Math.abs(actual - golden) <= 1e-4);
+  }
+}
 assert.ok(adapter.includes(emitShaderCore('ssr', core, 'glsl')));
 for (const [tier, scale, iterations, refine, levels] of [
   ['ultra', 0.5, 48, 4, 5],
@@ -32,7 +88,38 @@ for (const [tier, scale, iterations, refine, levels] of [
   ['balanced', 0.25, 12, 2, 3],
   ['mobile', 0, 0, 0, 0],
 ] as const) {
-  const spec = LOOK_QUALITY_TIERS[tier];
+  const spec = tiers[tier];
+  assert.deepEqual(spec, LOOK_QUALITY_TIERS[tier]);
+  // Packed R32F Hi-Z and a single RGBA16F trace are reused by all views.
+  for (const [width, height] of [
+    [1920, 1080],
+    [1919, 1079],
+    [1, 1],
+  ] as const) {
+    let w: number = width,
+      h: number = height,
+      rows = 0,
+      passes = 0;
+    while (passes < spec.ssrHizLevels) {
+      w = Math.ceil(w / 2);
+      h = Math.ceil(h / 2);
+      rows += h;
+      passes++;
+      if (w === 1 && h === 1) break;
+    }
+    const pixels =
+      scale === 0
+        ? 0
+        : Math.max(1, Math.floor(width * spec.ssrScale)) *
+          Math.max(1, Math.floor(height * spec.ssrScale));
+    const bytes = 4 * Math.ceil(width / 2) * rows + 8 * pixels;
+    assert.ok(bytes <= { ultra: 8200000, high: 8200000, balanced: 4700000, mobile: 0 }[tier]);
+    assert.ok(
+      pixels * spec.ssrMaxIterations <=
+        { ultra: 24883200, high: 14515200, balanced: 1555200, mobile: 0 }[tier],
+    );
+    assert.ok(passes <= levels);
+  }
   assert.deepEqual(
     [spec.ssrScale, spec.ssrMaxIterations, spec.ssrRefineSteps, spec.ssrHizLevels],
     [scale, iterations, refine, levels],
@@ -90,6 +177,8 @@ const retired =
 for (const dir of [
   'packages/library/sdk/spec',
   'packages/library/sdk/three',
+  'packages/library/sdk/godot',
+  'packages/engine-core/src/sdk/godot',
   'packages/render-core/src',
   'packages/engine-core/src/project/directory',
   'apps/cli/src/observe',
@@ -98,10 +187,16 @@ for (const dir of [
     recursive: true,
     withFileTypes: true,
   })) {
-    if (!entry.isFile() || !/\.(ts|glsl|json)$/.test(entry.name)) continue;
+    if (!entry.isFile() || !/\.(ts|glsl|gd|gdshader|gdshaderinc|json)$/.test(entry.name)) continue;
     const file = path.join(entry.parentPath, entry.name);
     const source = fs.readFileSync(file, 'utf8');
     assert.doesNotMatch(source, retired, file);
+    if (dir.endsWith('/godot'))
+      assert.doesNotMatch(
+        source,
+        /planar|_refl_|refl_max|reflection_tier|reflection_tex|waterCausticsV1/i,
+        file,
+      );
     if (['previewDecl.ts', 'contract.ts', 'weather.ts'].includes(entry.name))
       assert.doesNotMatch(source, /\breflections\b/, file);
   }
@@ -126,12 +221,4 @@ assert.deepEqual(constants(buildUnityWaterHlslDefines(), buildUnityRuntimeTuning
   '        public const float ReflMicroPropRadiusM = 1.25f;',
   '        public const float PlanarClipBiasM = 0.03f;',
 ]);
-assert.deepEqual(constants(buildGodotWaterDefines(), buildGodotRuntimeTuningConsts()), [
-  '#define ASHFOX_WATER_PLANAR_VALID_MIN_M 0.15',
-  '#define ASHFOX_WATER_PLANAR_VALID_MAX_M 0.55',
-  '#define ASHFOX_WATER_PLANAR_REFL_DISTORT 0.042',
-  'const ASHFOX_REFL_DETAIL_MASK: int = 1 << 1',
-  'const ASHFOX_REFL_MAX_FAR_M: float = 220.0',
-  'const ASHFOX_REFL_MAX_RES_PX: int = 512',
-  'const ASHFOX_REFL_MICRO_PROP_RADIUS_M: float = 1.25',
-]);
+assert.deepEqual(constants(buildGodotWaterDefines(), buildGodotRuntimeTuningConsts()), []);

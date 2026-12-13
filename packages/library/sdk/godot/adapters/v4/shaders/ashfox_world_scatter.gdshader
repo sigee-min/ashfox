@@ -18,7 +18,6 @@ uniform float uAshfoxRainIntensity = 0.0;
 uniform float uAshfoxSurfaceWetness = 0.0;
 uniform float uAshfoxPuddleCoverage = 0.0;
 uniform float uAshfoxRippleTime = 0.0;
-uniform float uAshfoxReflectionTier = 1.0;
 instance uniform float entity_sky_exposure = -1.0;
 instance uniform bool scatter_instance_buffer = false;
 uniform bool actor_material = false;
@@ -254,7 +253,7 @@ void fragment() {
 			vec3 rip_n = ashfoxWetRippleNormal(v_wet_world_pos.xz * 0.65, uAshfoxRippleTime, uAshfoxRainIntensity, vec2(ASHFOX_WET_RIPPLE_FREQ, ASHFOX_WET_RIPPLE_SPEED));
 			wn = normalize(mix(wn, rip_n, clamp(puddle_mask * 0.45, 0.0, 0.45)));
 		}
-		if (uAshfoxReflectionTier > 0.5 && puddle_mask > 0.001) {
+		if (puddle_mask > 0.001) {
 			SPECULAR = mix(0.5, 0.82, puddle_mask);
 		}
 	}

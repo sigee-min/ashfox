@@ -72,7 +72,12 @@ function unityProbe(source) {
     );
 }
 
-function godotProbe(source) {
+function godotProbe(source, runtime) {
+  const line = runtime.split('\n').find((row) => row.startsWith('const SSR_SHADER := '));
+  const compute = JSON.parse(line.slice('const SSR_SHADER := '.length));
+  const kernel = compute.match(
+    /\/\/ @ashfox:generated-start ssr[\s\S]*?\/\/ @ashfox:generated-end ssr/,
+  )[0];
   const end = source.indexOf('\n}', source.indexOf('void vertex()'));
   assert.ok(end > 0 && source.slice(0, end).includes('v_world_norm = wn;'));
   return (
@@ -81,7 +86,8 @@ function godotProbe(source) {
       .replace(/render_mode .*;/, 'render_mode unshaded, cull_disabled, fog_disabled;')
       .replace(
         'void vertex()',
-        `uniform vec3 expected_position;
+        `${kernel}
+      uniform vec3 expected_position;
       uniform vec3 expected_normal;
       varying vec3 actual;
       void vertex()`,
@@ -93,6 +99,11 @@ function godotProbe(source) {
     void fragment() {
       bool p = distance(actual, expected_position) < 0.0002 && distance(v_world_pos, expected_position) < 0.0002;
       bool n = distance(v_world_norm, expected_normal) < 0.0002;
+      float hit = ashfoxSsrConfidence(vec2(0.08, 0.5), 0.06, 10.0, 0.125);
+      float miss = ashfoxSsrConfidence(vec2(0.0, 0.5), 0.0, 10.0, 1.0);
+      vec3 trans = ashfoxWaterTransmittance(vec3(0.2, 0.4, 0.6), 1.5, 1.0);
+      p = p && abs(hit - 0.125) <= 0.0001 && abs(miss) <= 0.0001;
+      p = p && distance(trans, vec3(0.60653066, 0.36787944, 0.22313016)) <= 0.0001;
       ALBEDO = vec3(p ? 0.0 : 1.0, p && n ? 1.0 : 0.0, n ? 0.0 : 1.0);
     }`
   );
@@ -101,7 +112,8 @@ function godotProbe(source) {
 function prepare(dir, engine, shader) {
   require('../../../../../../scripts/tests/tsRegister');
   const { generateRuntimeSdk } = require('../../../../src');
-  const source = generateRuntimeSdk(engine).find((file) => file.fileName === shader).content;
+  const sdk = generateRuntimeSdk(engine);
+  const source = sdk.find((file) => file.fileName === shader).content;
   const copy = (src, dst) => fs.copyFileSync(path.join(__dirname, src), path.join(dir, dst));
   const write = (file, text) => fs.writeFileSync(path.join(dir, file), text);
   const samples = vectors();
@@ -133,7 +145,10 @@ function prepare(dir, engine, shader) {
   }
   write('project.godot', 'config_version=5\n[application]\nconfig/name="WaterParity"\n');
   write(shader, source);
-  write('probe.gdshader', godotProbe(source));
+  write(
+    'probe.gdshader',
+    godotProbe(source, sdk.find((file) => file.fileName === 'ashfox_runtime.gd').content),
+  );
   copy('water.gd', 'water.gd');
   return ['--path', dir, '--resolution', '64x64', '--script', 'res://water.gd'];
 }

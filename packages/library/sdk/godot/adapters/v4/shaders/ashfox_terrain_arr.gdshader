@@ -32,7 +32,6 @@ uniform float uAshfoxRainIntensity = 0.0;
 uniform float uAshfoxSurfaceWetness = 0.0;
 uniform float uAshfoxPuddleCoverage = 0.0;
 uniform float uAshfoxRippleTime = 0.0;
-uniform float uAshfoxReflectionTier = 1.0;
 uniform float sub_opening_count = 0.0;
 uniform vec4 sub_openings[32];
 uniform float sub_zone_count = 0.0;
@@ -557,9 +556,7 @@ void fragment() {
 			float f2 = f1 * f1;
 			float sheen = ashfoxWetVerticalSheen(rain_wet, up_facing, f2 * f2, ASHFOX_WET_VERTICAL_SHEEN);
 			rough = clamp(rough - sheen * 0.25, ASHFOX_WET_MIN_ROUGHNESS, 1.0);
-			if (uAshfoxReflectionTier > 0.5) {
-				SPECULAR = mix(0.5, 0.85, clamp(max(puddle_mask, sheen), 0.0, 1.0));
-			}
+			SPECULAR = mix(0.5, 0.85, clamp(max(puddle_mask, sheen), 0.0, 1.0));
 		}
 	}
 	ALBEDO = mix(col, vAshfoxAerial.rgb, vAshfoxAerial.a);

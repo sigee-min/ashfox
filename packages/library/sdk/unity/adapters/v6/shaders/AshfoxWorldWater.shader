@@ -327,7 +327,7 @@ Shader "Ashfox/WorldWater"
             // @ashfox:generated-end waterOptics
             // @ashfox:generated-start waterSurface
             // Generated from packages/library/sdk/shader-core/waterSurface.core.glsl (hlsl); do not edit.
-            // Water surface v2 kernels: thickness-scaled refraction, sun-driven cellular caustics, and procedural foam.
+            // Water surface kernels: thickness-scaled refraction, sun-driven cellular caustics, and procedural foam.
             // Requires noise and waterOptics.
 
             // Screen-space refraction offset in pixels: grows with water thickness, clamped to maxPx, zero at contact.

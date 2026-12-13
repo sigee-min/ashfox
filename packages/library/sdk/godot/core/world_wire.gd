@@ -183,6 +183,17 @@ class AshfoxWorldWire:
 		var err := _record_error(doc, MANIFEST, "manifest", true)
 		if err != "":
 			return err
+		var ids := {}
+		for i in range(doc.get("water", []).size()):
+			var body = doc.water[i]
+			err = _record_error(body, WATER, "water[%d]" % i, true)
+			if err != "":
+				return err
+			if ids.has(body.id):
+				return "water[%d] duplicates id %s" % [i, body.id]
+			if body.clarity > 1 or body.underwaterClarity > 1:
+				return "water[%d] requires clarity in [0,1]" % i
+			ids[body.id] = true
 		if doc.has("atmosphere"):
 			err = look_error(doc.atmosphere, false)
 			if err != "":

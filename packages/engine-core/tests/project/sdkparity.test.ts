@@ -267,11 +267,11 @@ for (const s of [
   ),
   gdRuntime.slice(
     gdRuntime.indexOf('func _push_flora_param('),
-    gdRuntime.indexOf('func _bind_water_layers_cached('),
+    gdRuntime.indexOf('func _apply_underwater_fog('),
   ),
   gdRuntime.slice(
-    gdRuntime.indexOf('func _has_visible_water_in_frustum('),
-    gdRuntime.indexOf('static func build_terrain_texture_array('),
+    gdRuntime.indexOf('func _render_callback('),
+    gdRuntime.indexOf('var manifest: Dictionary = {}'),
   ),
 ]) {
   assert.ok(s.length > 0 && !/GetComponentsInChildren|while not stack\.is_empty/.test(s));

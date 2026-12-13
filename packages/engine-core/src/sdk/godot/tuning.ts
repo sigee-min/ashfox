@@ -30,7 +30,6 @@ import {
   WORLD_LIGHT_BAKE,
   WORLD_FACE_EDGE,
 } from '../../../../../packages/library/sdk/spec/worldManifest';
-import { STAGED_PLANAR } from '../planar';
 
 const T = WORLD_WATER_TUNING;
 const A = WORLD_ATMO_TUNING;
@@ -65,6 +64,7 @@ export const buildGodotWaterDefines = (): string => {
     ['ASHFOX_WATER_CAUSTICS_STRENGTH', w.causticsStrength.toFixed(2)],
     ['ASHFOX_WATER_GOD_RAY_STRENGTH', w.godRayStrength.toFixed(2)],
     ['ASHFOX_WATER_UNDERWATER_CLARITY', w.underwaterClarity.toFixed(2)],
+    ['ASHFOX_WATER_UV_METRES', f(T.uvMetres)],
     ['ASHFOX_WATER_FLOW_PHASE_RATE', f(T.flowPhaseRate)],
     ['ASHFOX_WATER_FLOW_ALONG_FREQ', f(T.flowAlongFreq)],
     ['ASHFOX_WATER_FLOW_ACROSS_FREQ', f(T.flowAcrossFreq)],
@@ -76,9 +76,6 @@ export const buildGodotWaterDefines = (): string => {
     ['ASHFOX_WATER_DEFAULT_GOD_RAYS', f(T.defaultGodRayStrength)],
     ['ASHFOX_WATER_FRESNEL_F0', f(T.fresnelF0)],
     ...godotWaterOpticsDefines(),
-    ['ASHFOX_WATER_PLANAR_VALID_MIN_M', f(STAGED_PLANAR.validMinM)],
-    ['ASHFOX_WATER_PLANAR_VALID_MAX_M', f(STAGED_PLANAR.validMaxM)],
-    ['ASHFOX_WATER_PLANAR_REFL_DISTORT', f(STAGED_PLANAR.distort)],
     ['ASHFOX_WATER_DEFAULT_CLARITY', f(T.defaultClarity)],
     ['ASHFOX_WATER_TOKSVIG_ROUGHNESS_GAIN', f(T.toksvigRoughnessGain)],
     ['ASHFOX_WATER_STREAK_ALONG_FREQ', f(T.streakAlongFreq)],
@@ -168,10 +165,6 @@ export const buildGodotRuntimeTuningConsts = (): string => {
     `const ASHFOX_VFX_ELEMENT_PREFIX := ${JSON.stringify(VFX_ELEMENT_MATERIAL_PREFIX)}`,
     `const ASHFOX_VFX_BURST_PREFIX := ${JSON.stringify(VFX_BURST_MATERIAL_PREFIX)}`,
     `const ASHFOX_WATER_DEFAULT_FLOW_UPDATE_SPEED := ${0.08 * DEFAULT_ASHFOX_SETTINGS.water.flowSpeed}`,
-    `const ASHFOX_REFL_DETAIL_MASK: int = 1 << ${STAGED_PLANAR.detailLayer}`,
-    `const ASHFOX_REFL_MAX_FAR_M: float = ${f(STAGED_PLANAR.maxFarM)}`,
-    `const ASHFOX_REFL_MAX_RES_PX: int = ${STAGED_PLANAR.maxResPx}`,
-    `const ASHFOX_REFL_MICRO_PROP_RADIUS_M: float = ${f(STAGED_PLANAR.microPropRadiusM)}`,
     `const LOOK_QUALITY_TIERS := ${JSON.stringify(LOOK_QUALITY_TIERS)}`,
     `const WORLD_POINT_LIGHT := ${JSON.stringify(WORLD_POINT_LIGHT)}`,
     `const FIXTURE_WEIGHTS := ${JSON.stringify(Object.fromEntries(worldLightFixtures.entries()))}`,

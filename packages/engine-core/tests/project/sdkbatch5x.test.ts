@@ -86,7 +86,7 @@ assert.match(csRegisterChunk, /AttachChunkColliders\(/);
 assert.match(csRegisterChunk, /AttachLodGroups\(/);
 assert.match(cs, /cameraPosition \?\? \(Camera\.main != null/);
 
-// 4. Godot v4: visibility_range LOD0/1/2 + MultiMeshInstance3D settlements + tiered CSM + 512px reflection
+// 4. Godot v4: visibility_range LOD0/1/2 + MultiMeshInstance3D settlements + tiered CSM + tiered SSR
 assert.match(gd, /const LOD0_END_M: float = 48\.0/);
 assert.match(gd, /const LOD1_END_M: float = 128\.0/);
 assert.match(gd, /const INTERIOR_CULL_DIST_M: float = 64\.0/);
@@ -101,9 +101,7 @@ assert.match(gd, /VISIBILITY_RANGE_FADE_DISABLED/);
 assert.match(gd, /SHADOW_PARALLEL_2_SPLITS/);
 assert.match(gd, /^\s*_tier = LOOK_QUALITY_TIERS\[quality\]$/m);
 assert.match(gd, /^\s*_sun_light\.directional_shadow_max_distance = _tier\.csmMaxFar$/m);
-assert.match(gd, /const REFL_MAX_RES_PX: int = 512/);
-assert.match(gd, /mesh_lod_threshold\s*=\s*4\.0/);
-assert.match(gd, /is_position_in_frustum\(/);
+assert.match(gd, /tier\.ssrScale/);
 assert.match(gd, /MultiMeshInstance3D\.new\(\)/);
 assert.match(gd, /extract_interior_parts\(/);
 assert.equal(/build_structure_multimesh_batches/.test(gd), false);

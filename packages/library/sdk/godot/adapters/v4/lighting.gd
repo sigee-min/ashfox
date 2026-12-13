@@ -3,6 +3,8 @@
 			push_error("Supply a world atmosphere or apply_glb_look first")
 			return
 		_sun_light = sun_light
+		if _world_env != world_env:
+			_detach_ssr()
 		_world_env = world_env
 		if sky_shader != null:
 			_sky_mat = ShaderMaterial.new()
@@ -76,6 +78,7 @@
 		return _grade_texture
 
 	func _bind_post(env: Environment) -> void:
+		_bind_ssr(env)
 		env.tonemap_mode = Environment.TONE_MAPPER_ACES
 		env.tonemap_exposure = pow(2.0, _look.exposureEv)
 		env.glow_enabled = _tier.bloomMips > 0 and _look.bloom.intensity > 0

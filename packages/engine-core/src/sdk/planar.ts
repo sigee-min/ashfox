@@ -1,4 +1,4 @@
-// Retire with the Unity (#1177) and Godot (#1178) migrations to SSR.
+// Retire with the Unity (#1177) migration to SSR.
 export const STAGED_PLANAR = Object.freeze({
   detailLayer: 1,
   validMinM: 0.15,

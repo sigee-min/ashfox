@@ -33,7 +33,6 @@
 			_bind_streamed_scatter(node)
 		if not water_out.is_empty():
 			_rebuild_shore_map_texture()
-		_has_cached_refl = false
 
 	func update_collider_ring(focus: Vector3) -> void:
 		if _disposed:
@@ -136,9 +135,10 @@
 			var cur: Node = stack.pop_back()
 			if cur is MeshInstance3D:
 				var mi := cur as MeshInstance3D
-				var mat := mi.get_active_material(0)
-				if mat is ShaderMaterial:
-					_apply_subterranean_params_to_mat(mat as ShaderMaterial, info)
+				for surface in range(_surface_count(mi)):
+					var mat := mi.get_active_material(surface)
+					if mat is ShaderMaterial:
+						_apply_subterranean_params_to_mat(mat as ShaderMaterial, info)
 			for ch in cur.get_children():
 				stack.append(ch)
 
@@ -164,7 +164,6 @@
 		var n = entry.get("node", null)
 		if n != null and is_instance_valid(n):
 			n.queue_free()
-		_has_cached_refl = false
 		return true
 
 	func chunks_in_radius(pos: Vector3, view_radius: float = 160.0) -> Array:

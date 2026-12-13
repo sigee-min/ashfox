@@ -15,12 +15,7 @@
         "prefix": "STAGED_PLANAR"
       }
     ],
-    "godot": [
-      {
-        "issue": 1178,
-        "prefix": "STAGED_PLANAR"
-      }
-    ]
+    "godot": []
   },
   "pending": {
     "three": {
@@ -140,7 +135,6 @@
         "defaultRefraction",
         "defaultUnderwaterClarity",
         "ior",
-        "uvMetres",
         "ripplePx",
         "normalScale",
         "baseColor",
@@ -159,32 +153,7 @@
         "cascadeThicknessM",
         "boilApronMeters"
       ],
-      "resolvedWater": [
-        "id",
-        "kind",
-        "preset",
-        "extinctionPerMeter",
-        "shoreExtinctionPerMeter",
-        "scatterAlbedo",
-        "fresnelF0",
-        "fresnelMax",
-        "minSurfaceAlpha",
-        "ggxRoughness",
-        "toksvigDistMeters",
-        "toksvigRoughnessGain",
-        "refractionStrength",
-        "causticStrength",
-        "foamStyle",
-        "foamStrength",
-        "foamBandWidthM",
-        "foamPersistenceS",
-        "waveScale",
-        "choppiness",
-        "flowSpeedScale",
-        "clarity",
-        "godRayStrength",
-        "underwaterClarity"
-      ],
+      "resolvedWater": ["id", "kind", "preset"],
       "ambience": [
         "indoorOutdoorBedAttenDb",
         "indoorOutdoorBedLpfHz",
