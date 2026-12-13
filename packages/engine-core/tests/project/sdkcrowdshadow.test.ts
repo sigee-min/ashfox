@@ -1,3 +1,4 @@
+import { checkCrowdEdits } from '../support/crowdedits';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createPointCasterIndex } from '../../../../packages/library/sdk/three/core/shadowCasters';
@@ -469,3 +470,5 @@ for (const size of [32, 64]) {
   }
   handle.dispose();
 }
+
+checkCrowdEdits(mixedMesh([mixedBody, mixedEyes, mixedMouth]), CROWD);

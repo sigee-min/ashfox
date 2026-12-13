@@ -81,6 +81,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'worldAmbience.ts',
   'shadowCasters.ts',
   'crowdBounds.ts',
+  'crowdUpdates.ts',
   'crowd.ts',
   'hotReload.ts',
   'sprite.ts',
