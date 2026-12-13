@@ -1,3 +1,4 @@
+import { soundSchemas } from './schema';
 import {
   SOUND_PROFILES,
   SPACE_PRESETS,
@@ -17,7 +18,7 @@ import { validatePlan, type SoundBudget } from './plan';
 import { readControl, readGainControl, readVoiceFilter } from './readControl';
 import { readVoiceFx } from './readFx';
 import { readSource } from './readSource';
-import { bool, choice, closed, fail, freeze, id, list, number, ordered } from './validate';
+import { bool, choice, soundBlock, fail, freeze, id, list, number, ordered } from './validate';
 
 const VARY_BOUNDS = {
   timing: [-0.5, 0.5, 0, 0],
@@ -47,7 +48,7 @@ const readVary = (raw: unknown, at: string): Required<SoundVary> => {
   if (raw === undefined) {
     return { timing: [0, 0], pitchCents: [0, 0], gain: [1, 1], duration: [1, 1] };
   }
-  const vary = closed(raw, [], at, ['timing', 'pitchCents', 'gain', 'duration']);
+  const vary = soundBlock(raw, soundSchemas.vary, at);
   return {
     timing: readVaryRange(vary, 'timing', at),
     pitchCents: readVaryRange(vary, 'pitchCents', at),
@@ -63,11 +64,7 @@ const readStep = (
   voices: Set<string>,
   referenced: Set<string>,
 ): SoundStep => {
-  const step = closed(rawStep, ['id', 'voice', 'at', 'duration'], at, [
-    'gain',
-    'pitchCents',
-    'vary',
-  ]);
+  const step = soundBlock(rawStep, soundSchemas.step, at);
   const stepId = id(step.id, at + '.id', steps);
   const voice = id(step.voice, at + '.voice');
   if (!voices.has(voice)) fail(at + '.voice', `unknown voice ${voice}`);
@@ -93,13 +90,13 @@ const readSequences = (
   const sequences = ordered(list(rawSequences, 1, 32, 'recipe.sequences')).map(
     ({ raw, index: i }) => {
       const p = `recipe.sequences[${i}]`;
-      const s = closed(raw, ['id', 'start', 'steps'], p, ['repeat']);
+      const s = soundBlock(raw, soundSchemas.sequence, p);
       const seqId = id(s.id, p + '.id', ids);
       const start = number(s.start, 0, 30, p + '.start');
       const r =
         s.repeat === undefined
           ? { count: 1, period: 0 }
-          : closed(s.repeat, ['count', 'period'], p + '.repeat');
+          : soundBlock(s.repeat, soundSchemas.repeat, p + '.repeat');
       const count = number(r.count, 1, 64, p + '.repeat.count', true);
       const period = number(
         r.period,
@@ -120,11 +117,11 @@ const readSequences = (
 const readPlayback = (raw: unknown, duration: number): SoundRecipe['playback'] => {
   const playback = raw as Record<string, unknown> | null;
   if (playback?.kind === 'oneshot') {
-    closed(playback, ['kind'], 'recipe.playback');
+    soundBlock(playback, soundSchemas.oneshot, 'recipe.playback');
     return { kind: 'oneshot' };
   }
   if (playback?.kind === 'loop') {
-    closed(playback, ['kind', 'start', 'end', 'crossfade'], 'recipe.playback');
+    soundBlock(playback, soundSchemas.loop, 'recipe.playback');
     return {
       kind: 'loop',
       start: number(playback.start, 0, duration, 'recipe.playback.start'),
@@ -145,7 +142,7 @@ const readOptNum = (
   record[key] !== undefined ? number(record[key], min, max, `${path}.${key}`) : undefined;
 
 const readVoiceEq = (raw: unknown, path: string): VoiceEqSpec => {
-  const eq = closed(raw, [], path, ['low', 'mid', 'high']);
+  const eq = soundBlock(raw, soundSchemas.eq, path);
   if (Object.keys(eq).length === 0) fail(path, 'eq requires at least one band');
   const out: {
     low?: { hz: number; db: number };
@@ -153,14 +150,14 @@ const readVoiceEq = (raw: unknown, path: string): VoiceEqSpec => {
     high?: { hz: number; db: number };
   } = {};
   if (eq.low !== undefined) {
-    const low = closed(eq.low, ['hz', 'db'], `${path}.low`);
+    const low = soundBlock(eq.low, soundSchemas.low, `${path}.low`);
     out.low = {
       hz: number(low.hz, 20, 1000, `${path}.low.hz`),
       db: number(low.db, -18, 18, `${path}.low.db`),
     };
   }
   if (eq.mid !== undefined) {
-    const mid = closed(eq.mid, ['hz', 'db'], `${path}.mid`, ['q']);
+    const mid = soundBlock(eq.mid, soundSchemas.mid, `${path}.mid`);
     const q = readOptNum(mid, 'q', 0.3, 10, `${path}.mid`);
     out.mid = {
       hz: number(mid.hz, 100, 8000, `${path}.mid.hz`),
@@ -169,7 +166,7 @@ const readVoiceEq = (raw: unknown, path: string): VoiceEqSpec => {
     };
   }
   if (eq.high !== undefined) {
-    const high = closed(eq.high, ['hz', 'db'], `${path}.high`);
+    const high = soundBlock(eq.high, soundSchemas.high, `${path}.high`);
     out.high = {
       hz: number(high.hz, 1000, 18000, `${path}.high.hz`),
       db: number(high.db, -18, 18, `${path}.high.db`),
@@ -180,7 +177,7 @@ const readVoiceEq = (raw: unknown, path: string): VoiceEqSpec => {
 
 const readVoiceDrive = (raw: unknown, path: string): VoiceDriveSpec => {
   if (typeof raw === 'number') return number(raw, 0, 10, path);
-  const d = closed(raw, ['amount', 'mode'], path);
+  const d = soundBlock(raw, soundSchemas.drive, path);
   return {
     amount: number(d.amount, 0, 10, `${path}.amount`),
     mode: choice(d.mode, DRIVE_MODES, `${path}.mode`),
@@ -188,7 +185,7 @@ const readVoiceDrive = (raw: unknown, path: string): VoiceDriveSpec => {
 };
 
 const readVoiceExciter = (raw: unknown, path: string): VoiceExciterSpec => {
-  const e = closed(raw, ['amount'], path, ['freq', 'air']);
+  const e = soundBlock(raw, soundSchemas.exciter, path);
   const freq = readOptNum(e, 'freq', 1200, 8000, path);
   const air = readOptNum(e, 'air', 0, 1, path);
   return {
@@ -199,7 +196,7 @@ const readVoiceExciter = (raw: unknown, path: string): VoiceExciterSpec => {
 };
 
 const readVoiceDuck = (raw: unknown, path: string): VoiceDuckSpec => {
-  const d = closed(raw, ['by', 'amount', 'releaseMs'], path);
+  const d = soundBlock(raw, soundSchemas.duck, path);
   return {
     by: id(d.by, `${path}.by`),
     amount: number(d.amount, 0, 1, `${path}.amount`),
@@ -208,7 +205,7 @@ const readVoiceDuck = (raw: unknown, path: string): VoiceDuckSpec => {
 };
 
 const readVoiceDrift = (raw: unknown, path: string, channels: 1 | 2): VoiceDriftSpec => {
-  const d = closed(raw, ['depth', 'target'], path, ['rate', 'seed']);
+  const d = soundBlock(raw, soundSchemas.drift, path);
   const target = choice(d.target, DRIFT_TARGETS, `${path}.target`);
   if (channels === 1 && target === 'pan') {
     fail(`${path}.target`, 'pan drift requires channels = 2');
@@ -231,18 +228,7 @@ const readVoiceEntry = (
   voiceIds: Set<string>,
 ): SoundVoice => {
   const p = `recipe.voices[${i}]`;
-  const v = closed(raw, ['id', 'source', 'gain'], p, [
-    'highpass',
-    'lowpass',
-    'filter',
-    'eq',
-    'drive',
-    'exciter',
-    'fx',
-    'pan',
-    'duck',
-    'drift',
-  ]);
+  const v = soundBlock(raw, soundSchemas.voice, p);
   const pan = v.pan !== undefined ? readControl(v.pan, -1, 1, p + '.pan', true) : undefined;
   if (pan !== undefined && channels === 1 && (typeof pan !== 'number' || pan !== 0)) {
     fail(p + '.pan', 'pan requires channels = 2');
@@ -283,15 +269,7 @@ const readVoices = (
 
 const readSpace = (raw: unknown): SoundRecipe['space'] | undefined => {
   if (raw === undefined) return undefined;
-  const s = closed(raw, [], 'recipe.space', [
-    'preset',
-    'mix',
-    'decay',
-    'damping',
-    'size',
-    'preDelayMs',
-    'width',
-  ]);
+  const s = soundBlock(raw, soundSchemas.space, 'recipe.space');
   if (Object.keys(s).length === 0) {
     fail('recipe.space', 'space requires preset or at least one parameter');
   }
@@ -314,29 +292,8 @@ const readSpace = (raw: unknown): SoundRecipe['space'] | undefined => {
   };
 };
 
-const ROOT_REQUIRED = [
-  'id',
-  'profile',
-  'duration',
-  'sample_rate',
-  'seed',
-  'variants',
-  'output',
-  'voices',
-  'sequences',
-  'playback',
-] as const;
-
 const readRecipeOutput = (raw: unknown, channels: 1 | 2): MasterSpec => {
-  const output = closed(raw, ['gainDb', 'peakDb'], 'recipe.output', [
-    'targetLufs',
-    'punch',
-    'warmth',
-    'air',
-    'glue',
-    'width',
-    'limit',
-  ]);
+  const output = soundBlock(raw, soundSchemas.master, 'recipe.output');
   const gainDb = number(output.gainDb, -48, 24, 'recipe.output.gainDb');
   const peakDb = number(output.peakDb, -12, -0.5, 'recipe.output.peakDb');
   const targetLufs = readOptNum(output, 'targetLufs', -30, -6, 'recipe.output');
@@ -373,7 +330,7 @@ const readRecipeVariants = (rawVariants: unknown): SoundRecipe['variants'] => {
   const variants = new Set<string>();
   return ordered(list(rawVariants, 1, 8, 'recipe.variants')).map(({ raw, index: i }) => {
     const p = `recipe.variants[${i}]`;
-    const v = closed(raw, ['id', 'seed'], p);
+    const v = soundBlock(raw, soundSchemas.variant, p);
     return {
       id: id(v.id, p + '.id', variants),
       seed: number(v.seed, 1, 0xffffffff, p + '.seed', true),
@@ -384,7 +341,7 @@ const readRecipeVariants = (rawVariants: unknown): SoundRecipe['variants'] => {
 export const readRecipeWithBudget = (
   input: unknown,
 ): { readonly recipe: SoundRecipe; readonly budget: SoundBudget } => {
-  const root = closed(input, ROOT_REQUIRED, 'recipe', ['channels', 'space']);
+  const root = soundBlock(input, soundSchemas.recipe, 'recipe');
   const recipeId = id(root.id, 'recipe.id');
   const profile = choice(root.profile, SOUND_PROFILES, 'recipe.profile');
   const duration = number(root.duration, 0.05, 30, 'recipe.duration');

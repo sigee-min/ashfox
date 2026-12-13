@@ -1,3 +1,5 @@
+import { readDeclaration, type DeclSchema } from '@ashfox/internal-contracts';
+import { declarationSchemas } from '../program/syntax/schemas';
 import type { VfxDissolveMode, VfxTextureKind } from '../../vfx/contract';
 import type {
   AshfoxAssignStmt,
@@ -9,55 +11,30 @@ import type {
 import { assertClosedChoice } from '../program/syntax/blockLowering';
 import { failVfx } from './expr';
 
-/**
- * Closed key schema for every VFX source block. This table is the single authority
- * for which keys the readers accept; docs/language/vfx.md documents the same keys.
- */
-export const VFX_KEYS = {
-  root: ['duration', 'fps', 'loop', 'palette'],
-  palette: ['core', 'mid', 'edge', 'smoke'],
-  element: ['at', 'blend', 'color', 'position', 'rotation', 'spin', 'scale', 'alpha'],
-  slash_arc: ['radius', 'arc', 'pitch', 'segments', 'tip_taper', 'crossed'],
-  ribbon: ['points', 'width_start', 'width_end', 'profile'],
-  ring: ['radius', 'segments', 'bevel', 'ripple_amp', 'ripple_freq'],
-  beam: ['start', 'end', 'width', 'style', 'jagged', 'forks', 'fork_depth', 'seed'],
-  dome: ['shape', 'radius', 'inner_radius', 'height', 'subdiv'],
-  texture: [
-    'width',
-    'height',
-    'seed',
-    'posterize',
-    'bristles',
-    'spikes',
-    'runes',
-    'rings',
-    'curl_scale',
-    'tint',
-  ],
-  dissolve: ['frames', 'edge_width', 'edge_glow', 'seed', 'direction'],
-  emitter: [
-    'at',
-    'seed',
-    'count',
-    'shape',
-    'particle',
-    'speed',
-    'life',
-    'gravity',
-    'drag',
-    'turbulence',
-    'size_over_life',
-    'color_over_life',
-    'velocity_stretch',
-    'spin_speed',
-    'blend',
-  ],
-  vortex: ['axis', 'center', 'strength', 'radial_pull'],
-  ground: ['y', 'bounce', 'friction'],
-} as const satisfies Readonly<Record<string, readonly string[]>>;
+const schemas = declarationSchemas.vfx;
+type VfxKind = keyof typeof schemas;
+export const recipeFields = schemas.root.fields;
+const scope = { schemas, imports: new Set<string>() };
 
-type VfxKeyTable = keyof typeof VFX_KEYS;
-
+export const readVfxAssignments = (
+  statements: readonly AshfoxAssignStmt[],
+  file: string,
+  schema: DeclSchema = schemas.root,
+): Map<string, AshfoxExpr> => {
+  const entries = statements.map(({ path: key, value, span }) => ({ key, value, span }));
+  if (!entries.length) return new Map();
+  const result = readDeclaration(schema, { entries, span: entries[0]!.span }, scope);
+  const error = result.diagnostics[0];
+  if (error)
+    return failVfx(
+      file,
+      error.span,
+      error.expected?.type === 'unique field' ? 'unique key' : 'known ' + schema.id + ' key',
+      error.actual ?? '',
+      error.expected?.fields,
+    );
+  return new Map(Object.entries(result.value!) as [string, AshfoxExpr][]);
+};
 interface InheritedBody {
   readonly kind: 'inherited';
   readonly base: AshfoxBlock;
@@ -74,31 +51,6 @@ interface VfxBlockProps {
   readonly blocks: Map<string, AshfoxNamedBlock>;
 }
 
-/** Rejects a key outside one closed VFX key table. */
-export const assertVfxKey = (
-  key: string,
-  table: VfxKeyTable,
-  file: string,
-  span: AshfoxNamedBlock['span'],
-): void => {
-  const allowed: readonly string[] = VFX_KEYS[table];
-  if (!allowed.includes(key)) failVfx(file, span, `known ${table} key`, key, allowed);
-};
-
-const addVfxProp = (
-  stmt: AshfoxAssignStmt,
-  allowed: ReadonlySet<string>,
-  tables: readonly VfxKeyTable[],
-  props: Map<string, AshfoxExpr>,
-  file: string,
-): void => {
-  if (!allowed.has(stmt.path)) {
-    failVfx(file, stmt.span, `known ${tables.join('/')} key`, stmt.path, [...allowed]);
-  }
-  if (props.has(stmt.path)) failVfx(file, stmt.span, 'unique key', stmt.path);
-  props.set(stmt.path, stmt.value);
-};
-
 const failVfxChild = (stmt: AshfoxStatement, childKinds: readonly string[], file: string) =>
   failVfx(
     file,
@@ -109,26 +61,33 @@ const failVfxChild = (stmt: AshfoxStatement, childKinds: readonly string[], file
   );
 
 /**
- * Reads one VFX block's assignments and nested blocks against a closed key table.
+ * Reads one VFX block's assignments and nested blocks against a declaration schema.
  * Unknown keys, duplicate keys, and unknown or repeated nested blocks are diagnostics.
  */
 const readBody = (
   block: AshfoxBlock,
   file: string,
-  tables: readonly VfxKeyTable[],
+  tables: readonly VfxKind[],
   childKinds: readonly string[],
 ): VfxBlockProps => {
-  const allowed = new Set<string>(tables.flatMap((t) => VFX_KEYS[t]));
-  const props = new Map<string, AshfoxExpr>();
+  const schema =
+    tables.length === 1
+      ? schemas[tables[0]!]
+      : {
+          ...schemas.element,
+          id: tables.join('/'),
+          fields: Object.assign({}, ...tables.map((k) => schemas[k].fields)),
+        };
+  const assignments: AshfoxAssignStmt[] = [];
   const blocks = new Map<string, AshfoxNamedBlock>();
   for (const stmt of block.statements) {
-    if (stmt.kind === 'assign') addVfxProp(stmt, allowed, tables, props, file);
+    if (stmt.kind === 'assign') assignments.push(stmt);
     else if (stmt.kind !== 'named-block' || !childKinds.includes(stmt.blockKind)) {
       failVfxChild(stmt, childKinds, file);
     } else if (blocks.has(stmt.blockKind)) failVfx(file, stmt.span, 'unique block', stmt.blockKind);
     else blocks.set(stmt.blockKind, stmt);
   }
-  return { props, blocks };
+  return { props: readVfxAssignments(assignments, file, schema), blocks };
 };
 
 const TEXTURE_KINDS: readonly VfxTextureKind[] = [
@@ -152,7 +111,7 @@ export const readTextureKind = (stmt: AshfoxNamedBlock, file: string) =>
 export const readDissolveMode = (stmt: AshfoxNamedBlock, file: string) =>
   assertClosedChoice(stmt.name ?? '', DISSOLVE_MODES, file, stmt.span, 'dissolve mode', failVfx);
 
-const validateReplacedChild = (stmt: AshfoxNamedBlock, kind: VfxKeyTable, file: string): void => {
+const validateReplacedChild = (stmt: AshfoxNamedBlock, kind: VfxKind, file: string): void => {
   if (kind === 'texture') readTextureKind(stmt, file);
   if (kind === 'dissolve') readDissolveMode(stmt, file);
   readBody(stmt.block, file, [kind], []);
@@ -162,8 +121,8 @@ const validateReplacedChild = (stmt: AshfoxNamedBlock, kind: VfxKeyTable, file: 
 export const readVfxBlock = (
   block: AshfoxBlock | InheritedBody,
   file: string,
-  tables: readonly VfxKeyTable[],
-  childKinds: readonly VfxKeyTable[] = [],
+  tables: readonly VfxKind[],
+  childKinds: readonly VfxKind[] = [],
 ): VfxBlockProps => {
   if (block.kind === 'block') return readBody(block, file, tables, childKinds);
   const base = readBody(block.base, block.ownerPath, tables, childKinds);

@@ -1,3 +1,4 @@
+import { declarationSchemas } from '../program/syntax/schemas';
 import {
   MAX_PART_SCALE,
   SPRITE_PROFILES,
@@ -13,7 +14,7 @@ import {
   readAlphaOpt,
   readBool,
   readCanvasDims,
-  readChoice,
+  spriteEnum,
   readFeatherOpt,
   readGrain,
   readId,
@@ -25,7 +26,8 @@ import {
   readNineSlice,
   readNum,
   readPoint,
-  readRecord,
+  spriteObject,
+  spriteBlock,
   readShade,
   type RecordValue,
 } from './readLayer';
@@ -84,7 +86,7 @@ const readClip = (
   const clip =
     layer.clip === undefined
       ? fallback
-      : readChoice(ctx.file, layer.clip, `${pointer}/clip`, ['canvas', 'occupied']);
+      : spriteEnum(ctx.file, layer.clip, `${pointer}/clip`, ['canvas', 'occupied']);
   // A named target takes precedence over both explicit and default clip modes.
   return target.clip_to === undefined ? { clip } : target;
 };
@@ -95,13 +97,7 @@ const readPartLayer = (
   id: string,
   pointer: string,
 ): SpriteLayer => {
-  readRecord(
-    ctx.file,
-    layer,
-    pointer,
-    ['id', 'op', 'mask', 'material', 'at', 'shade'],
-    ['scale', 'grain', 'mirror', 'pattern', 'clip_to', 'inset', 'alpha', 'feather'],
-  );
+  spriteBlock(ctx.file, layer, pointer, declarationSchemas.sprite.part);
   const maskName = typeof layer.mask === 'string' ? layer.mask : '';
   const mask =
     ctx.masks.get(maskName) ?? failSprite(ctx.file, `${pointer}/mask`, 'declared mask', layer.mask);
@@ -148,7 +144,7 @@ const readShapeOrFillLayer = (
   pointer: string,
 ): SpriteLayer | null => {
   if (op === 'fill') {
-    readRecord(ctx.file, layer, pointer, ['id', 'op', 'material', 'pattern'], ['grain', 'alpha']);
+    spriteBlock(ctx.file, layer, pointer, declarationSchemas.sprite.fill);
     const alpha = readAlphaOpt(ctx.file, layer.alpha, `${pointer}/alpha`);
     ctx.priorClipTargets.add(id);
     return {
@@ -161,13 +157,7 @@ const readShapeOrFillLayer = (
     };
   }
   if (op === 'shape') {
-    readRecord(
-      ctx.file,
-      layer,
-      pointer,
-      ['id', 'op', 'shape', 'material', 'shade'],
-      ['grain', 'mirror', 'pattern', 'clip', 'clip_to', 'inset', 'alpha', 'feather'],
-    );
+    spriteBlock(ctx.file, layer, pointer, declarationSchemas.sprite.shape);
     const alpha = readAlphaOpt(ctx.file, layer.alpha, `${pointer}/alpha`);
     const feather = readFeatherOpt(ctx.file, layer.feather, `${pointer}/feather`);
     const clip = readClip(ctx, layer, pointer, 'canvas');
@@ -197,8 +187,8 @@ const readOutlineLayer = (
   id: string,
   pointer: string,
 ): SpriteLayer => {
-  readRecord(ctx.file, layer, pointer, ['id', 'op', 'mode'], ['strength', 'inner_rim']);
-  const mode = readChoice(ctx.file, layer.mode, `${pointer}/mode`, ['sel_out', 'dark']);
+  spriteBlock(ctx.file, layer, pointer, declarationSchemas.sprite.outline);
+  const mode = spriteEnum(ctx.file, layer.mode, `${pointer}/mode`, ['sel_out', 'dark']);
   return {
     id,
     op: 'outline',
@@ -222,13 +212,7 @@ const readDirectLayer = (
   pointer: string,
 ): SpriteLayer => {
   if (op === 'pattern') {
-    readRecord(
-      ctx.file,
-      layer,
-      pointer,
-      ['id', 'op', 'material', 'pattern'],
-      ['clip', 'clip_to', 'inset', 'alpha'],
-    );
+    spriteBlock(ctx.file, layer, pointer, declarationSchemas.sprite.pattern);
     const alpha = readAlphaOpt(ctx.file, layer.alpha, `${pointer}/alpha`);
     const clip = readClip(ctx, layer, pointer, 'occupied');
     return {
@@ -241,7 +225,7 @@ const readDirectLayer = (
     };
   }
   if (op === 'outline') return readOutlineLayer(ctx, layer, id, pointer);
-  readRecord(ctx.file, layer, pointer, ['id', 'op', 'shape'], ['mirror', 'clip_to', 'inset']);
+  spriteBlock(ctx.file, layer, pointer, declarationSchemas.sprite.erase);
   const clipRef = readClipRef(ctx, layer, pointer);
   return {
     id,
@@ -258,11 +242,11 @@ const readLayer = (
   seen: Set<string>,
   pointer: string,
 ): SpriteLayer => {
-  const layer = readRecord(ctx.file, raw, pointer);
+  const layer = spriteObject(ctx.file, raw, pointer);
   const id = readId(ctx.file, layer.id, `${pointer}/id`);
   if (seen.has(id)) failSprite(ctx.file, `${pointer}/id`, 'unique layer id', id);
   seen.add(id);
-  const op = readChoice(ctx.file, layer.op, `${pointer}/op`, [
+  const op = spriteEnum(ctx.file, layer.op, `${pointer}/op`, [
     'fill',
     'shape',
     'part',
@@ -279,18 +263,12 @@ const readLayer = (
 
 /** Validates and freezes a Sprite v3 analytical SDF document directly in memory. */
 export const readSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): SpriteDocument => {
-  const root = readRecord(file, raw, '', ['masks', 'materials', 'item']);
+  const root = spriteBlock(file, raw, '', declarationSchemas.sprite.document);
   const masks = readMasks(file, root.masks);
   const materials = readMaterials(file, root.materials);
-  const itemRaw = readRecord(
-    file,
-    root.item,
-    '/item',
-    ['id', 'profile', 'layers'],
-    ['canvas', 'slice'],
-  );
+  const itemRaw = spriteBlock(file, root.item, '/item', declarationSchemas.sprite.item);
   const id = readId(file, itemRaw.id, '/item/id');
-  const profile = readChoice(file, itemRaw.profile, '/item/profile', SPRITE_PROFILES);
+  const profile = spriteEnum(file, itemRaw.profile, '/item/profile', SPRITE_PROFILES);
   const [width, height] = readCanvasDims(file, itemRaw.canvas);
   const slice = readNineSlice(file, itemRaw.slice, profile, width, height);
   const ctx: SpriteReadContext = {

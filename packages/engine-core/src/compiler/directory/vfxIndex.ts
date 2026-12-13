@@ -5,7 +5,7 @@ import type {
 } from '../../project/program/syntax/blockAst';
 import type { VfxSourceUnit } from '../../project/vfx/contract';
 import { failVfx, type VfxParamEnv } from '../../project/vfx/expr';
-import type { VfxDeclaration } from '../../project/vfx/keys';
+import type { VfxDeclaration } from '../../project/vfx/declarations';
 import type { VfxPalette } from '../../vfx/contract';
 
 export interface VfxScope {

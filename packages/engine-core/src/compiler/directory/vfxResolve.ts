@@ -7,7 +7,7 @@ import { collectBlockAssigns } from '../../project/program/syntax/blockLowering'
 import type { VfxSourceUnit } from '../../project/vfx/contract';
 import { readVfxEmitter } from '../../project/vfx/emitters';
 import { failVfx, type VfxParamEnv } from '../../project/vfx/expr';
-import { assertVfxKey, VFX_KEYS, type VfxDeclaration } from '../../project/vfx/keys';
+import { recipeFields, type VfxDeclaration } from '../../project/vfx/declarations';
 import { buildVfxRecipe, readVfxElement } from '../../project/vfx/source';
 import type { VfxElementSpec, VfxEmitterSpec, VfxPalette, VfxRecipe } from '../../vfx/contract';
 import {
@@ -47,7 +47,7 @@ const assertUseOverrideKeys = (
   withRoot: boolean,
   file: string,
 ): void => {
-  const allowed = [...Object.keys(params), ...(withRoot ? VFX_KEYS.root : [])];
+  const allowed = [...Object.keys(params), ...(withRoot ? Object.keys(recipeFields) : [])];
   for (const child of stmt.block?.statements ?? []) {
     if (child.kind === 'assign' && !allowed.includes(child.path)) {
       failVfx(file, child.span, 'declared param or root key', child.path, allowed);
@@ -115,7 +115,6 @@ const expandRecipeUse = (
   const writeRoot = rootWriter(parts, owner, env);
   for (const stmt of recipe.block.statements) {
     if (stmt.kind === 'assign') {
-      assertVfxKey(stmt.path, 'root', owner, stmt.span);
       if (!parts.props.has(stmt.path)) writeRoot(stmt.path, stmt.value);
     } else if (
       stmt.kind === 'named-block' &&
@@ -150,7 +149,7 @@ const applyUseStatement = (
   if (!recipe) return addBlock(block, scope.path, idx, env, overrides, parts);
   expandRecipeUse(recipe, scope.path, idx, env, overrides, parts);
   for (const [key, value] of overrides) {
-    if (!(VFX_KEYS.root as readonly string[]).includes(key)) continue;
+    if (!Object.hasOwn(recipeFields, key)) continue;
     parts.props.set(key, value);
     if (key === 'palette') parts.palette = { owner: file, env: entryEnv };
   }

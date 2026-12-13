@@ -43,12 +43,12 @@ import {
   type VfxParamEnv,
 } from './expr';
 import {
-  assertVfxKey,
+  readVfxAssignments,
   readTextureKind,
   readDissolveMode,
   readVfxBlock,
   type VfxDeclaration,
-} from './keys';
+} from './declarations';
 
 const hasPathPaletteColor = (props: ReadonlyMap<string, AshfoxExpr>): boolean =>
   ['core', 'mid', 'edge', 'smoke'].some((k) => props.get(k)?.kind === 'path');
@@ -244,7 +244,13 @@ const collectExportedVfxDecl = (decl: AshfoxNamedBlock, file: string, acc: Colle
     setUniqueEntry(acc.emitterBlocks, id, decl, file, decl.span, 'unique exported emitter name');
   } else if (decl.blockKind === 'recipe') {
     // Check each recipe before inheritance can mask duplicates. Named elements may repeat.
-    collectBlockAssigns(decl.block, file, failVfx, true);
+    const assignments: AshfoxAssignStmt[] = [];
+    for (const stmt of decl.block.statements) {
+      if (stmt.kind === 'assign') assignments.push(stmt);
+      else if (stmt.kind !== 'named-block')
+        failVfx(file, stmt.span, 'property assignment', stmt.kind);
+    }
+    readVfxAssignments(assignments, file);
     setUniqueEntry(acc.recipeBlocks, id, decl, file, decl.span, 'unique exported recipe name');
   } else {
     failVfx(file, decl.span, 'exported palette, element, emitter, or recipe', decl.blockKind);
@@ -268,11 +274,6 @@ const collectNamedVfxStmt = (stmt: AshfoxNamedBlock, file: string, acc: Collecte
     ]);
 };
 
-const collectRootAssign = (stmt: AshfoxAssignStmt, file: string, acc: CollectedVfx): void => {
-  assertVfxKey(stmt.path, 'root', file, stmt.span);
-  setUniqueEntry(acc.props, stmt.path, stmt.value, file, stmt.span, 'unique key');
-};
-
 const collectVfxStatements = (
   statements: readonly AshfoxStatement[],
   file: string,
@@ -292,7 +293,10 @@ const collectVfxStatements = (
     entryElements: [],
     entryEmitters: [],
     uses: [],
-    props: new Map(),
+    props: readVfxAssignments(
+      statements.filter((s): s is AshfoxAssignStmt => s.kind === 'assign' && s.path !== 'outputs'),
+      file,
+    ),
   };
   for (const stmt of statements) {
     const outputs = lowerOutputsStmt(stmt, file);
@@ -301,7 +305,7 @@ const collectVfxStatements = (
     else if (stmt.kind === 'export') collectExportedVfxDecl(stmt.declaration, file, acc);
     else if (stmt.kind === 'named-block') collectNamedVfxStmt(stmt, file, acc);
     else if (stmt.kind === 'bare' && stmt.stmtKind === 'use') acc.uses.push(stmt);
-    else if (stmt.kind === 'assign') collectRootAssign(stmt, file, acc);
+    else if (stmt.kind === 'assign') continue;
     else failVfx(file, stmt.span, 'vfx statement', stmt.kind);
   }
   const { designs: extracted, checks } = extractExportedDesignData(

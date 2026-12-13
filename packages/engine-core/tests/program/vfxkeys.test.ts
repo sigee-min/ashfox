@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { compileDirectoryVfx } from '../../src/compiler/directory/vfx';
 import { VfxInputError } from '../../src/project/vfx/contract';
-import { VFX_KEYS } from '../../src/project/vfx/keys';
+import { declarationSchemas } from '../../src/project/program/syntax/schemas';
 import { parseVfxSource } from '../../src/project/vfx/source';
 import { compileVfxRecipe } from '../../src/vfx/compile';
 
@@ -98,6 +98,26 @@ assert.equal(
   2,
 );
 assert.equal(compileWith(`${pal} use lib.burst() { duration = 1s; }`).recipe.durationSeconds, 1);
+assert.throws(
+  () =>
+    parseVfxSource(
+      `ashfox 1
+module lib {
+  export recipe burst {
+    fps 30;
+  }
+}`,
+      'module/lib.ashfox',
+    ),
+  (err: unknown) =>
+    err instanceof VfxInputError &&
+    err.detail.code === 'vfx.syntax' &&
+    err.detail.file === 'module/lib.ashfox' &&
+    err.detail.expected === 'property assignment' &&
+    err.detail.span?.start.line === 4 &&
+    err.detail.span.start.column === 5,
+  'an unused exported recipe must reject a missing equals sign',
+);
 const layered = lib.replace(
   'export recipe burst {',
   'export recipe defaults { duration = 0.7s; } export recipe burst {',
@@ -198,8 +218,8 @@ assert.throws(
 );
 
 const docs = readFileSync(join(__dirname, '../../../../docs/language/vfx.md'), 'utf8');
-for (const [table, keys] of Object.entries(VFX_KEYS)) {
-  for (const key of keys) {
+for (const [table, schema] of Object.entries(declarationSchemas.vfx)) {
+  for (const key of Object.keys(schema.fields)) {
     // A key must open a code span (`key`, `key = ...`) or sit in a `{ a; key; }` list, not prose.
     assert.ok(
       new RegExp(`\`${key}[\`;= ]|[{;] ${key} ?[;=]`).test(docs),

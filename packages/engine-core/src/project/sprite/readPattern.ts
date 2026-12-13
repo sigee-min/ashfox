@@ -1,11 +1,13 @@
+import { declarationSchemas } from '../program/syntax/schemas';
 import type { SpritePatternSpec } from './contract';
 import {
   failSprite,
   readBool,
-  readChoice,
+  spriteEnum,
   readInt,
   readNum,
-  readRecord,
+  spriteObject,
+  spriteBlock,
   type RecordValue,
 } from './readLayer';
 
@@ -30,20 +32,20 @@ const readPatternFirst = (
   pointer: string,
 ): SpritePatternSpec | null => {
   if (kind === 'solid') {
-    readRecord(file, p, pointer, ['kind']);
+    spriteBlock(file, p, pointer, declarationSchemas.sprite.solid);
     return { kind };
   }
   if (kind === 'gradient') {
-    readRecord(file, p, pointer, ['kind', 'axis'], ['to_material', 'dither']);
+    spriteBlock(file, p, pointer, declarationSchemas.sprite.gradient);
     return {
       kind,
-      axis: readChoice(file, p.axis, `${pointer}/axis`, ['x', 'y', 'radial']),
+      axis: spriteEnum(file, p.axis, `${pointer}/axis`, ['x', 'y', 'radial']),
       to_material: optMat(file, p.to_material, materials, `${pointer}/to_material`),
       dither: p.dither === undefined ? false : readBool(file, p.dither, `${pointer}/dither`),
     };
   }
   if (kind === 'blotch') {
-    readRecord(file, p, pointer, ['kind', 'scale', 'density', 'seed'], ['to_material']);
+    spriteBlock(file, p, pointer, declarationSchemas.sprite.blotch);
     return {
       kind,
       scale: readInt(file, p.scale, `${pointer}/scale`, 1, 128),
@@ -53,12 +55,12 @@ const readPatternFirst = (
     };
   }
   if (kind === 'stripe') {
-    readRecord(file, p, pointer, ['kind', 'axis', 'period', 'width'], ['offset', 'to_material']);
+    spriteBlock(file, p, pointer, declarationSchemas.sprite.stripe);
     const period = readInt(file, p.period, `${pointer}/period`, 2, 256);
     const width = readInt(file, p.width, `${pointer}/width`, 1, period - 1);
     return {
       kind,
-      axis: readChoice(file, p.axis, `${pointer}/axis`, ['x', 'y', 'diag_pos', 'diag_neg']),
+      axis: spriteEnum(file, p.axis, `${pointer}/axis`, ['x', 'y', 'diag_pos', 'diag_neg']),
       period,
       width,
       offset: p.offset === undefined ? 0 : readInt(file, p.offset, `${pointer}/offset`, -256, 256),
@@ -76,13 +78,7 @@ const readBrickOrPlank = (
   pointer: string,
 ): SpritePatternSpec => {
   if (kind === 'brick') {
-    readRecord(
-      file,
-      p,
-      pointer,
-      ['kind', 'width', 'height', 'seed'],
-      ['mortar', 'stagger', 'mortar_material'],
-    );
+    spriteBlock(file, p, pointer, declarationSchemas.sprite.brick);
     const w = readInt(file, p.width, `${pointer}/width`, 2, 256);
     return {
       kind,
@@ -97,7 +93,7 @@ const readBrickOrPlank = (
       mortar_material: optMat(file, p.mortar_material, materials, `${pointer}/mortar_material`),
     };
   }
-  readRecord(file, p, pointer, ['kind', 'height', 'seed'], ['joint', 'mortar_material']);
+  spriteBlock(file, p, pointer, declarationSchemas.sprite.plank);
   return {
     kind,
     height: readInt(file, p.height, `${pointer}/height`, 2, 128),
@@ -113,9 +109,9 @@ const readDither = (
   materials: ReadonlySet<string>,
   pointer: string,
 ): SpritePatternSpec => {
-  const mode = readChoice(file, p.mode, `${pointer}/mode`, ['bayer', 'cluster']);
+  const mode = spriteEnum(file, p.mode, `${pointer}/mode`, ['bayer', 'cluster']);
   if (mode === 'bayer') {
-    readRecord(file, p, pointer, ['kind', 'mode', 'density'], ['to_material']);
+    spriteBlock(file, p, pointer, declarationSchemas.sprite.bayer);
     return {
       kind: 'dither',
       mode,
@@ -123,7 +119,7 @@ const readDither = (
       to_material: optMat(file, p.to_material, materials, `${pointer}/to_material`),
     };
   }
-  readRecord(file, p, pointer, ['kind', 'mode', 'density'], ['seed', 'to_material']);
+  spriteBlock(file, p, pointer, declarationSchemas.sprite.cluster);
   return {
     kind: 'dither',
     mode,
@@ -144,13 +140,7 @@ const readPatternSecond = (
     return readBrickOrPlank(file, p, kind, materials, pointer);
   }
   if (kind === 'voronoi') {
-    readRecord(
-      file,
-      p,
-      pointer,
-      ['kind', 'cells', 'seed'],
-      ['jitter', 'edge_width', 'edge_material'],
-    );
+    spriteBlock(file, p, pointer, declarationSchemas.sprite.voronoi);
     return {
       kind,
       cells: readInt(file, p.cells, `${pointer}/cells`, 2, 128),
@@ -164,7 +154,7 @@ const readPatternSecond = (
   if (kind === 'dither') {
     return readDither(file, p, materials, pointer);
   }
-  readRecord(file, p, pointer, ['kind', 'count', 'seed'], ['crack_material']);
+  spriteBlock(file, p, pointer, declarationSchemas.sprite.crack);
   return {
     kind: 'crack',
     count: readInt(file, p.count, `${pointer}/count`, 1, 32),
@@ -206,8 +196,8 @@ export const readPattern = (
   materials: ReadonlySet<string>,
   pointer: string,
 ): SpritePatternSpec => {
-  const p = readRecord(file, raw, pointer);
-  const kind = readChoice(file, p.kind, `${pointer}/kind`, [
+  const p = spriteObject(file, raw, pointer);
+  const kind = spriteEnum(file, p.kind, `${pointer}/kind`, [
     'solid',
     'gradient',
     'blotch',

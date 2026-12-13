@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { readDeclaration, type DeclSchema } from '@ashfox/internal-contracts';
+import {
+  readDeclaration,
+  type DeclSchema,
+  type DeclarationExpression,
+  type FieldType,
+} from '@ashfox/internal-contracts';
 import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { parseAshfoxProgram } from '../../src/project/program/syntax/blockParser';
 import { parseFailureError, SourceFailureError } from '../../src/project/source/failure';
@@ -389,3 +394,29 @@ assert.deepEqual(tagged('unregistered.new_tag').value, {
 assert.equal(tagged('bad..tag').value, null);
 
 console.log('cross-module and schema-bound design resolution tests ok');
+
+const readSeries = (kind: 'range' | 'transition', value: DeclarationExpression) => {
+  const of: FieldType = { kind: 'number', unit: 'none', min: 0, max: 1 };
+  const field = { type: { kind, of }, doc: 'series', optional: false };
+  return readDeclaration(
+    { ...schema, fields: { series: field } },
+    { span, entries: [{ key: 'series', span, value }] },
+    { schemas: {}, imports: new Set() },
+  );
+};
+const endpoint = (value: number) => ({ kind: 'scalar' as const, value, span });
+for (const high of [1, 1.01]) {
+  const min = endpoint(0),
+    max = endpoint(high);
+  for (const result of [
+    readSeries('range', { kind: 'range', min, max, span }),
+    readSeries('transition', { kind: 'transition', steps: [{ value: min }, { value: max }], span }),
+  ]) {
+    assert.deepEqual(result.value, high === 1 ? { series: [0, 1] } : null);
+    assert.equal(result.diagnostics.length, high === 1 ? 0 : 1);
+  }
+}
+assert.equal(
+  readSeries('transition', { kind: 'transition', steps: [{ value: endpoint(0) }], span }).value,
+  null,
+);

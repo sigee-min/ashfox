@@ -35,7 +35,13 @@ const {
   skipAshfoxSpace,
 } = require('./lexical');
 const { parseDesignExpr } = require('./designParse');
-const { createDeclarationReader } = require('./declSchema');
+const {
+  blockSchema,
+  loweredBlock,
+  createLiteralReader,
+  literalExpression,
+  createDeclarationReader,
+} = require('./declSchema');
 const { crc32 } = require('./crc32');
 const { forEachPixelFontDot } = require('./pixelFont');
 const { MIME_BY_EXT, escapeHtml, mimeTypeForPath } = require('./http');
@@ -409,6 +415,10 @@ module.exports = {
   readAshfoxString,
   readAshfoxUnitSuffix,
   readDeclaration,
+  blockSchema,
+  loweredBlock,
+  readLiteral: createLiteralReader(readDeclaration),
+  literalExpression,
   renderWaveformSvg,
   resolveCrossModuleDesigns,
   resolveDesignFields,

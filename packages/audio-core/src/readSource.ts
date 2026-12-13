@@ -1,3 +1,4 @@
+import { soundSchemas } from './schema';
 import {
   GRANULAR_TEXTURES,
   MATERIAL_PRESETS,
@@ -17,7 +18,7 @@ import {
   type WhooshSource,
 } from './contract';
 import { readControl, readOptNum } from './readControl';
-import { choice, closed, fail, list, number } from './validate';
+import { choice, soundBlock, fail, list, number } from './validate';
 
 const VOWEL_TOKENS = new Set(['oo', 'ah', 'aa', 'eh', 'ee', 'ih', 'oh', 'uh', 'aw', 'er']);
 const WAVEGUIDE_MODELS = ['string', 'blade', 'creak', 'pipe'] as const;
@@ -61,19 +62,7 @@ const readVocalFormants = (
 };
 
 const readVocalSource = (s: Record<string, unknown>, path: string): VocalSource => {
-  closed(s, ['kind', 'pitch'], path, [
-    'vowels',
-    'formants',
-    'bandwidths',
-    'breath',
-    'jitter',
-    'roughness',
-    'growl',
-    'chest',
-    'nasal',
-    'rattle',
-    'bite',
-  ]);
+  soundBlock(s, soundSchemas.vocal, path);
   const pitch = readControl(s.pitch, 50, 1200, `${path}.pitch`);
   const vowels =
     s.vowels !== undefined ? readVowelTrajectory(s.vowels, `${path}.vowels`) : undefined;
@@ -105,13 +94,7 @@ const readVocalSource = (s: Record<string, unknown>, path: string): VocalSource 
 };
 
 const readChirpSource = (s: Record<string, unknown>, path: string): ChirpSource => {
-  closed(s, ['kind', 'pitch', 'brightness'], path, [
-    'trillHz',
-    'trillCents',
-    'trillDepth',
-    'breath',
-    'jitterCents',
-  ]);
+  soundBlock(s, soundSchemas.chirp, path);
   const pitch = readControl(s.pitch, 300, 8000, `${path}.pitch`);
   const brightness = readControl(s.brightness, 0, 1, `${path}.brightness`, true);
   const trillHz = readOptNum(s, 'trillHz', 0, 100, path);
@@ -132,24 +115,13 @@ const readChirpSource = (s: Record<string, unknown>, path: string): ChirpSource 
 };
 
 const readNoiseSource = (s: Record<string, unknown>, path: string): NoiseSource => {
-  closed(s, ['kind', 'color'], path);
+  soundBlock(s, soundSchemas.noise, path);
   const color = choice(s.color, ['white', 'pink', 'brown'], `${path}.color`);
   return { kind: 'noise', color };
 };
 
 const readMaterialSource = (s: Record<string, unknown>, path: string): MaterialSource => {
-  closed(s, ['kind', 'material', 'pitch'], path, [
-    'size',
-    'hardness',
-    'damping',
-    'brightness',
-    'modes',
-    'strike',
-    'bounces',
-    'twinBeat',
-    'splash',
-    'stereoSpread',
-  ]);
+  soundBlock(s, soundSchemas.material, path);
   const material = choice(s.material, MATERIAL_PRESETS, `${path}.material`);
   const pitch = readControl(s.pitch, 20, 4000, `${path}.pitch`);
   const size = readOptNum(s, 'size', 0.25, 4, path);
@@ -187,15 +159,7 @@ const readMaterialSource = (s: Record<string, unknown>, path: string): MaterialS
 };
 
 const readGranularSource = (s: Record<string, unknown>, path: string): GranularSource => {
-  closed(s, ['kind', 'texture', 'density'], path, [
-    'grainMs',
-    'pitch',
-    'spread',
-    'burstiness',
-    'turbulence',
-    'stereoWidth',
-    'itdMs',
-  ]);
+  soundBlock(s, soundSchemas.granular, path);
   const texture = choice(s.texture, GRANULAR_TEXTURES, `${path}.texture`);
   const density = readControl(s.density, 1, 500, `${path}.density`, true);
   const grainMs = readOptNum(s, 'grainMs', 3, 150, path);
@@ -221,7 +185,7 @@ const readGranularSource = (s: Record<string, unknown>, path: string): GranularS
 };
 
 const readOscSource = (s: Record<string, unknown>, path: string): OscSource => {
-  closed(s, ['kind', 'waveform', 'pitch'], path, ['pulseWidth', 'unison', 'detuneCents']);
+  soundBlock(s, soundSchemas.osc, path);
   const waveform = choice(
     s.waveform,
     ['sine', 'triangle', 'saw', 'square', 'pulse'],
@@ -247,7 +211,7 @@ const readOscSource = (s: Record<string, unknown>, path: string): OscSource => {
 };
 
 const readFmSource = (s: Record<string, unknown>, path: string): FmSource => {
-  closed(s, ['kind', 'pitch', 'ratio', 'index'], path, ['vibratoHz', 'vibratoCents']);
+  soundBlock(s, soundSchemas.fm, path);
   const pitch = readControl(s.pitch, 40, 3000, `${path}.pitch`);
   const index = readControl(s.index, 0, 6, `${path}.index`, true);
   const ratio = number(s.ratio, 0.25, 8, `${path}.ratio`);
@@ -264,7 +228,7 @@ const readFmSource = (s: Record<string, unknown>, path: string): FmSource => {
 };
 
 const readWhooshSource = (s: Record<string, unknown>, path: string): WhooshSource => {
-  closed(s, ['kind', 'velocity'], path, ['thickness', 'doppler', 'sweepPan', 'noiseTone']);
+  soundBlock(s, soundSchemas.whoosh, path);
   const velocity = readControl(s.velocity, 0, 4, `${path}.velocity`, true);
   const thickness = readOptNum(s, 'thickness', 0.005, 2, path);
   const doppler = readOptNum(s, 'doppler', 0, 1, path);
@@ -282,12 +246,7 @@ const readWhooshSource = (s: Record<string, unknown>, path: string): WhooshSourc
 };
 
 const readWaveguideSource = (s: Record<string, unknown>, path: string): WaveguideSource => {
-  closed(s, ['kind', 'model', 'pitch'], path, [
-    'damping',
-    'stiffness',
-    'bowPressure',
-    'brightness',
-  ]);
+  soundBlock(s, soundSchemas.waveguide, path);
   const model = choice(s.model, WAVEGUIDE_MODELS, `${path}.model`);
   const pitch = readControl(s.pitch, 20, 8000, `${path}.pitch`);
   const damping = readOptNum(s, 'damping', 0, 1, path);
@@ -306,15 +265,7 @@ const readWaveguideSource = (s: Record<string, unknown>, path: string): Waveguid
 };
 
 const readShockwaveSource = (s: Record<string, unknown>, path: string): ShockwaveSource => {
-  closed(s, ['kind', 'pitch'], path, [
-    'riseMs',
-    'durationMs',
-    'punch',
-    'crack',
-    'tail',
-    'drive',
-    'stereoSpread',
-  ]);
+  soundBlock(s, soundSchemas.shockwave, path);
   const pitch = readControl(s.pitch, 20, 2000, `${path}.pitch`);
   const riseMs = readOptNum(s, 'riseMs', 0.1, 2, path);
   const durationMs = readOptNum(s, 'durationMs', 1, 30, path);
@@ -337,14 +288,7 @@ const readShockwaveSource = (s: Record<string, unknown>, path: string): Shockwav
 };
 
 const readParticlesSource = (s: Record<string, unknown>, path: string): ParticlesSource => {
-  closed(s, ['kind', 'texture', 'density'], path, [
-    'impulseMs',
-    'pitch',
-    'spread',
-    'burstiness',
-    'crispness',
-    'stereoWidth',
-  ]);
+  soundBlock(s, soundSchemas.particles, path);
   const texture = choice(s.texture, PARTICLE_TEXTURES, `${path}.texture`);
   const density = readControl(s.density, 10, 4000, `${path}.density`, true);
   const impulseMs = readOptNum(s, 'impulseMs', 0.2, 3.5, path);

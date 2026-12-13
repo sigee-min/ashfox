@@ -1,3 +1,4 @@
+import { declarationSchemas } from '../program/syntax/schemas';
 import { spriteNineSliceError } from '../../sdk/gameManifest';
 import { RAMP_PRESETS, relativeLuminance, type RampPreset } from '../../textures/oklch';
 import {
@@ -20,12 +21,13 @@ import {
 import {
   failSprite,
   readBool,
-  readChoice,
+  spriteEnum,
   readId,
   readInt,
   readList,
   readNum,
-  readRecord,
+  spriteObject,
+  spriteBlock,
   type RecordValue,
 } from './readHelp';
 import { readShape } from '../../textures/shape/readShape';
@@ -33,12 +35,13 @@ import { readShape } from '../../textures/shape/readShape';
 export {
   failSprite,
   readBool,
-  readChoice,
+  spriteEnum,
   readId,
   readInt,
   readList,
   readNum,
-  readRecord,
+  spriteObject,
+  spriteBlock,
   type RecordValue,
 };
 
@@ -59,7 +62,7 @@ export const readPoint = (
 };
 
 export const readMirror = (file: string, raw: unknown, pointer: string): MirrorMode =>
-  raw === undefined ? 'none' : readChoice(file, raw, pointer, ['none', 'x', 'y', 'xy']);
+  raw === undefined ? 'none' : spriteEnum(file, raw, pointer, ['none', 'x', 'y', 'xy']);
 
 const readShadeAxis = (
   file: string,
@@ -96,19 +99,13 @@ const readLitShadeFields = (
     model === 'emboss' ||
     model === 'gold' ||
     model === 'ui_9slice';
-  readRecord(
+  spriteBlock(
     file,
     s,
     pointer,
-    axisRequired ? ['form', 'light', 'contrast', 'axis'] : ['form', 'light', 'contrast'],
-    [
-      'model',
-      'specular',
-      ...(axisOptional ? ['axis'] : []),
-      ...(supportsBevelWidth ? ['bevel_width'] : []),
-    ],
+    declarationSchemas.sprite.lit(axisRequired, axisOptional, supportsBevelWidth),
   );
-  const light = readChoice(
+  const light = spriteEnum(
     file,
     s.light,
     `${pointer}/light`,
@@ -139,8 +136,8 @@ export const readShade = (
   maxH: number,
   pointer: string,
 ): SpriteShade => {
-  const s = readRecord(file, raw, pointer);
-  const form = readChoice(file, s.form, `${pointer}/form`, [
+  const s = spriteObject(file, raw, pointer);
+  const form = spriteEnum(file, s.form, `${pointer}/form`, [
     'flat',
     'round',
     'bevel',
@@ -148,10 +145,10 @@ export const readShade = (
     'facet',
   ]);
   const model =
-    s.model === undefined ? undefined : readChoice(file, s.model, `${pointer}/model`, SHADE_MODELS);
+    s.model === undefined ? undefined : spriteEnum(file, s.model, `${pointer}/model`, SHADE_MODELS);
   if (form === 'flat') {
     if (model === undefined || model === 'standard') {
-      readRecord(file, s, pointer, ['form'], ['model']);
+      spriteBlock(file, s, pointer, declarationSchemas.sprite.flat);
       return model ? { form, model } : { form };
     }
     return { form, model, ...readLitShadeFields(file, s, maxW, maxH, pointer, false, model) };
@@ -166,22 +163,17 @@ export const readShade = (
 
 export const readGrain = (file: string, raw: unknown, pointer: string): SpriteGrain => {
   if (raw === undefined) return DISABLED_GRAIN;
-  const g = readRecord(file, raw, pointer);
-  const mode = readChoice(file, g.mode, `${pointer}/mode`, [
+  const g = spriteObject(file, raw, pointer);
+  const mode = spriteEnum(file, g.mode, `${pointer}/mode`, [
     'none',
     'clustered',
     'soft',
     'directional',
   ]);
-  readRecord(
-    file,
-    g,
-    pointer,
-    mode === 'directional' ? ['mode', 'axis', 'amount', 'seed'] : ['mode', 'amount', 'seed'],
-  );
+  spriteBlock(file, g, pointer, declarationSchemas.sprite.grain(mode));
   const axis =
     mode === 'directional'
-      ? readChoice(file, g.axis, `${pointer}/axis`, ['horizontal', 'vertical', 'diagonal'])
+      ? spriteEnum(file, g.axis, `${pointer}/axis`, ['horizontal', 'vertical', 'diagonal'])
       : undefined;
   const amount = readInt(file, g.amount, `${pointer}/amount`, 0, 2);
   const seed = readInt(file, g.seed, `${pointer}/seed`, 0, 0xffffffff);
@@ -211,17 +203,17 @@ export const readFeatherOpt = (
 ): number | undefined => (value === undefined ? undefined : readNum(file, value, pointer, 0, 48));
 
 const readMaterialRamp = (file: string, raw: unknown, pointer: string): SpriteMaterial['ramp'] => {
-  const ramp = readRecord(file, raw, pointer);
-  const mode = readChoice(file, ramp.mode, `${pointer}/mode`, ['explicit', 'auto']);
+  const ramp = spriteObject(file, raw, pointer);
+  const mode = spriteEnum(file, ramp.mode, `${pointer}/mode`, ['explicit', 'auto']);
   if (mode === 'auto') {
-    readRecord(file, ramp, pointer, ['mode', 'base', 'preset']);
+    spriteBlock(file, ramp, pointer, declarationSchemas.sprite.auto);
     return {
       mode: 'auto',
       base: readColor(file, ramp.base, `${pointer}/base`),
-      preset: readChoice(file, ramp.preset, `${pointer}/preset`, RAMP_PRESETS) as RampPreset,
+      preset: spriteEnum(file, ramp.preset, `${pointer}/preset`, RAMP_PRESETS) as RampPreset,
     };
   }
-  readRecord(file, ramp, pointer, ['mode', 'colors']);
+  spriteBlock(file, ramp, pointer, declarationSchemas.sprite.explicit);
   const colors = readList(file, ramp.colors, `${pointer}/colors`, 5).map((entry, idx) =>
     readColor(file, entry, `${pointer}/colors/${idx}`),
   );
@@ -250,7 +242,7 @@ export const readMaterials = (file: string, raw: unknown): readonly SpriteMateri
   const seen = new Set<string>();
   return readList(file, raw, '/materials', 64).map((entry, index) => {
     const pointer = `/materials/${index}`;
-    const r = readRecord(file, entry, pointer, ['id', 'ramp']);
+    const r = spriteBlock(file, entry, pointer, declarationSchemas.sprite.material);
     const id = readId(file, r.id, `${pointer}/id`);
     if (seen.has(id)) failSprite(file, `${pointer}/id`, 'unique id', id);
     seen.add(id);
@@ -262,13 +254,7 @@ export const readMasks = (file: string, raw: unknown): ReadonlyMap<string, Sprit
   const seen = new Map<string, SpriteMask>();
   readList(file, raw, '/masks', 64).forEach((entry, index) => {
     const pointer = `/masks/${index}`;
-    const r = readRecord(
-      file,
-      entry,
-      pointer,
-      ['id', 'width', 'height'],
-      ['shape', 'shapes', 'mirror'],
-    );
+    const r = spriteBlock(file, entry, pointer, declarationSchemas.sprite.mask);
     const id = readId(file, r.id, `${pointer}/id`);
     if (seen.has(id)) failSprite(file, `${pointer}/id`, 'unique id', id);
     const width = readInt(file, r.width, `${pointer}/width`, 1, 256);
@@ -301,15 +287,15 @@ const readMaskShapeEntry = (
   height: number,
   sPtr: string,
 ): SpriteMask['shapes'][number] => {
-  const rec = readRecord(file, item, sPtr);
+  const rec = spriteObject(file, item, sPtr);
   if (!('shape' in rec)) {
     return { shape: readShape(file, rec, width, height, sPtr), mode: 'add' };
   }
-  readRecord(file, rec, sPtr, ['shape'], ['mode']);
+  spriteBlock(file, rec, sPtr, declarationSchemas.sprite.maskShape);
   const mode =
     rec.mode === undefined
       ? 'add'
-      : readChoice(file, rec.mode, `${sPtr}/mode`, ['add', 'subtract']);
+      : spriteEnum(file, rec.mode, `${sPtr}/mode`, ['add', 'subtract']);
   return { shape: readShape(file, rec.shape, width, height, `${sPtr}/shape`), mode };
 };
 
@@ -361,7 +347,7 @@ export const readNineSlice = (
       ? { left: raw[0], right: raw[1], top: raw[2], bottom: raw[3] }
       : failSprite(file, '/item/slice', '(left, right, top, bottom)', raw)
     : (() => {
-        const rec = readRecord(file, raw, '/item/slice', ['left', 'right', 'top', 'bottom']);
+        const rec = spriteBlock(file, raw, '/item/slice', declarationSchemas.sprite.slice);
         return { left: rec.left, right: rec.right, top: rec.top, bottom: rec.bottom };
       })();
   const err = spriteNineSliceError(candidate, { width, height }, '/item/slice');
