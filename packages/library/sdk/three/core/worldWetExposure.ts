@@ -14,19 +14,21 @@ const SCRATCH_MAT = new THREE.Matrix4();
 const SCRATCH_POS = new THREE.Vector3();
 const SCRATCH_SCALE = new THREE.Vector3();
 const SCRATCH_QUAT = new THREE.Quaternion();
+const wetByMatrix = new WeakMap<THREE.InstancedBufferAttribute, THREE.InstancedBufferAttribute>();
+
 /** Ensures an `InstancedMesh` owns its per-instance `aAshfoxWetExposure` attribute before compile. */
 export function ensureInstancedWetExposureAttr(
   mesh: THREE.InstancedMesh,
 ): THREE.InstancedBufferAttribute {
-  const existing = mesh.geometry.getAttribute('aAshfoxWetExposure');
-  if (existing instanceof THREE.InstancedBufferAttribute && existing.count === mesh.count) {
-    return existing;
+  const capacity = Math.max(1, mesh.instanceMatrix.count);
+  let attr = wetByMatrix.get(mesh.instanceMatrix);
+  if (!attr || attr.count !== capacity) {
+    attr = new THREE.InstancedBufferAttribute(new Float32Array(capacity).fill(1), 1);
+    attr.setUsage(THREE.DynamicDrawUsage);
+    wetByMatrix.set(mesh.instanceMatrix, attr);
   }
-  const values = new Float32Array(Math.max(1, mesh.count));
-  values.fill(1);
-  const attr = new THREE.InstancedBufferAttribute(values, 1);
-  attr.setUsage(THREE.DynamicDrawUsage);
-  mesh.geometry.setAttribute('aAshfoxWetExposure', attr);
+  if (mesh.geometry.getAttribute('aAshfoxWetExposure') !== attr)
+    mesh.geometry.setAttribute('aAshfoxWetExposure', attr);
   return attr;
 }
 
