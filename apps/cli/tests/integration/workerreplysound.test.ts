@@ -85,7 +85,7 @@ const assertSoundReply = async (probe: Probe, entry: PlannedEntry, auditTarget: 
 
 runReplyTest('worker sound replies and quality audit ok', async (probe) => {
   const source = fs.readFileSync(
-    path.join(__dirname, '../../../../showcase/assets/sounds/leaf_steps.ashfox'),
+    path.join(__dirname, '../../../../docs/showcase/assets/sounds/leaf_steps.ashfox'),
     'utf8',
   );
   const good = plannedSound('leaf_steps', source);

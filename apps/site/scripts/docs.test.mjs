@@ -39,7 +39,7 @@ try {
   await writeFile(path.join(fixture, 'README.md'), readme);
   await writeFile(
     path.join(fixture, 'architecture/syntax.md'),
-    '# Syntax\n\n## Units\n\n[Example](../../showcase/assets/models/tideline_heron.ashfox)\n\n[External](https://example.com/readme.md)',
+    '# Syntax\n\n## Units\n\n[Example](../showcase/assets/models/tideline_heron.ashfox)\n\n[External](https://example.com/readme.md)',
   );
   await writeFile(path.join(fixture, 'architecture/internal.md'), '# Private codebase');
   const ko = localeRegistry.locales.find((locale) => locale.code === 'ko');
@@ -122,10 +122,10 @@ await Promise.all(
 console.log('public docs catalog, navigation, links, and publication boundaries verified');
 
 await Promise.all([
-  ...['showcase/assets/sprites/wayfinder_dial.ashfox', 'showcase/.ashfoxworkspace'].map(
+  ...['docs/showcase/assets/sprites/wayfinder_dial.ashfox', 'docs/showcase/.ashfoxworkspace'].map(
     async (relative) => {
       assert.deepEqual(
-        await readFile(path.join(siteRoot, 'dist', relative)),
+        await readFile(path.join(siteRoot, 'dist', path.relative('docs', relative))),
         await readFile(path.resolve(siteRoot, '../..', relative)),
       );
     },

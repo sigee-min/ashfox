@@ -13,8 +13,8 @@
     "packages/render-core"
   ],
   "scripts": {
-    "format": "prettier --config config/prettier.config.js --ignore-path config/.prettierignore --write \"{apps,packages,scripts,config}/**/*.{ts,tsx,js,mjs,cjs}\"",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p config/tsconfig.tests.json --noEmit",
+    "format": "prettier --config scripts/config/prettier.config.js --ignore-path scripts/config/.prettierignore --write \"{apps,packages,scripts}/**/*.{ts,tsx,js,mjs,cjs}\"",
+    "typecheck": "node scripts/quality/ciTypes.mjs",
     "build": "npm run build:cli && ASHFOX_CLI_PREBUILT=1 npm run build:public",
     "build:cli": "npm --workspace @ashfox/cli run build",
     "build:public": "npm --workspace @ashfox/site run build && node scripts/public/build.js && node scripts/public/test.js",
@@ -34,6 +34,7 @@
     "quality": "npm run build:cli && npm run test:skill && npm run test:audio-core && ASHFOX_CLI_PREBUILT=1 npm run test:cli && ASHFOX_CLI_PREBUILT=1 npm run test:site && npm run test:engine-core && node scripts/public/build.js && node scripts/public/test.js && npm run quality:check && node scripts/quality/deadcode.test.js && node scripts/quality/deadcode.js && npm run quality:products && node scripts/quality/audit.js && ASHFOX_CLI_PREBUILT=1 npm run release:validate"
   },
   "devDependencies": {
+    "@actions/cache": "6.3.0",
     "@types/node": "^24.13.4",
     "ajv": "^8.20.0",
     "esbuild": "^0.28.1",

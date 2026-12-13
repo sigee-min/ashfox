@@ -90,7 +90,7 @@ const main = (): void => {
   try {
     const wsDir = path.join(temp, 'ws');
     fs.mkdirSync(path.join(wsDir, 'assets/models'), { recursive: true });
-    const models = path.join(REPO_ROOT, 'showcase/assets/models');
+    const models = path.join(REPO_ROOT, 'docs/showcase/assets/models');
     fs.mkdirSync(path.join(wsDir, 'assets/models/finishes'));
     for (const file of ['climbing_gecko.ashfox', 'finishes/climbing_gecko.ashfox']) {
       fs.copyFileSync(path.join(models, file), path.join(wsDir, 'assets/models', file));

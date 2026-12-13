@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import {
   WORLD_LIGHT_BAKE,
   WORLD_LIGHT_BAKE_ATTRIBUTE,
-} from '../../../../library/sdk/spec/worldManifest';
+} from '../../../../packages/library/sdk/spec/worldManifest';
 import type { StructureProduct } from '../../src/compiler/structure/contract';
 import { prepareStructureLightBake } from '../../src/compiler/structure/mesh/lightBake';
 import { structureFrameOffset } from '../../src/compiler/structure/meta/frame';

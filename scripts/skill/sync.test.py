@@ -14,7 +14,7 @@ from unittest.mock import patch
 sys.dont_write_bytecode = True
 repo_root = Path(__file__).resolve().parents[2]
 release_root = Path(sys.argv[1]).resolve() / "skills" / "ashfox"
-module_path = repo_root / "skills" / "ashfox" / "scripts" / "sync.py"
+module_path = repo_root / "docs" / "skills" / "ashfox" / "scripts" / "sync.py"
 spec = importlib.util.spec_from_file_location("ashfox_skill_sync", module_path)
 if spec is None or spec.loader is None:
     raise RuntimeError("Could not load the ashfox skill sync module.")

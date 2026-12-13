@@ -59,7 +59,7 @@ const implicitFiles = implicitStdModules('model').map((specifier) => {
   const logicalPath = virtualLibraryLogicalPath(specifier);
   return {
     path: logicalPath,
-    source: fs.readFileSync(path.resolve(__dirname, '../../../..', logicalPath), 'utf8'),
+    source: fs.readFileSync(path.resolve(__dirname, '../../../../packages', logicalPath), 'utf8'),
   };
 });
 const implicitPaths = implicitFiles.map((file) => file.path);
@@ -362,15 +362,17 @@ const verifyDiskSnapshotChanges = (
   trace.assertCalls([], []);
 };
 
-const verifyDiskReadAndPlan = (root: string): void => {
+const verifyDiskReadAndPlan = (repo: string): void => {
+  // The workspace's local std directory is also the repository's bundled library.
+  const root = path.join(repo, 'packages');
   const input = writeWorkspace(root, ['assets/**/*.ashfox', Z]);
   writeSource(root, B, bSource);
   for (const file of implicitFiles) writeSource(root, file.path, file.source);
-  writeSource(root, 'package.json', '{}');
+  writeSource(repo, 'package.json', '{}');
   const libraryRoot = path.join(root, 'library/std');
   const originalStat = fs.statSync;
   // In the isolated child, hide the source checkout's bundled root to exercise
-  // the actual disk fallback to cwd, where the workspace is also the repository.
+  // the actual disk fallback to cwd, where the two std roots coincide.
   const stat = mock.method(fs, 'statSync', (target: fs.PathLike, options?: fs.StatOptions) => {
     if (
       typeof target === 'string' &&
@@ -400,7 +402,7 @@ const verifyDiskReadAndPlan = (root: string): void => {
     const cold = readSnapshot(input);
     trace.assertCalls(diskDirectories, allOpened);
     assert.ok(
-      stat.mock.calls.some((call) => call.arguments[0] === path.join(root, 'package.json')),
+      stat.mock.calls.some((call) => call.arguments[0] === path.join(repo, 'package.json')),
     );
     assert.deepEqual(cold.files, expected);
     assert.deepEqual(readSnapshot(input), cold);

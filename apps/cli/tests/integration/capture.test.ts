@@ -35,10 +35,10 @@ import {
 
 const root = path.resolve(__dirname, '../../../..'),
   cli = path.join(__dirname, '../../dist/ashfox.cjs');
-const heron = path.join(root, 'showcase/assets/models/tideline_heron.ashfox'),
-  gecko = path.join(root, 'showcase/assets/models/climbing_gecko.ashfox'),
-  dial = path.join(root, 'showcase/assets/sprites/wayfinder_dial.ashfox'),
-  pavilion = path.join(root, 'showcase/assets/structures/carousel_pavilion.ashfox');
+const heron = path.join(root, 'docs/showcase/assets/models/tideline_heron.ashfox'),
+  gecko = path.join(root, 'docs/showcase/assets/models/climbing_gecko.ashfox'),
+  dial = path.join(root, 'docs/showcase/assets/sprites/wayfinder_dial.ashfox'),
+  pavilion = path.join(root, 'docs/showcase/assets/structures/carousel_pavilion.ashfox');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-capture-test-'));
 
 interface RunResult {

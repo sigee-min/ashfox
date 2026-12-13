@@ -238,9 +238,9 @@ structure shrine_hut {
 ## Check, preview sheets, and build
 
 ```sh
-npx --no-install ashfox check showcase/.ashfoxworkspace --json
-npx --no-install ashfox render --view cutaway showcase/assets/structures/tidal_observatory.ashfox --output observatory_cutaway.png
-npx --no-install ashfox build showcase/.ashfoxworkspace --json
+npx --no-install ashfox check docs/showcase/.ashfoxworkspace --json
+npx --no-install ashfox render --view cutaway docs/showcase/assets/structures/tidal_observatory.ashfox --output observatory_cutaway.png
+npx --no-install ashfox build docs/showcase/.ashfoxworkspace --json
 ```
 
 Built-in `"std/structure/..."` architecture (`medieval`), tree (`tree/palette` species bark/leaf designs, `tree/anatomy` oak-bark `RootFlare`, `ButtressFlare`, `Bough` and `Twig` prefabs) and modular dungeon (`dungeon/corridor`, `dungeon/chamber`, `dungeon/trap_gate` with `TrapPlate` hook) modules are available via `ashfox library std list structure`. Standalone `ashfox build` honors declared `outputs = [...];` (or `outputs { ... }`) and defaults to producing `.nbt` (`java_structure`) plus `1 block = 1.0m` `.glb` and `.structure.json` (`PlayableStructureMeta` colliders, semantic zones, lights, sockets, and interactables) from the same `.ashfox` source. GLB builds apply hidden-face and trim strip culling, sub-voxel atlas batching, GPU instancing (`EXT_mesh_gpu_instancing`) for repeated custom props, and 3-tier semantic LOD (`_LOD0`, `_LOD1` simplified envelope `<= 25%` tris, `<= 60%` for `role = tree` cutout crowns, `_LOD2` single-draw vertex-color horizon hull with `extras.ashfoxTier` and `extras.ashfoxLod`). Structures target `<= 18` draw calls / `<= 18,000` tris / `<= 350 KB` (`<= 28` draw calls / `<= 45,000` tris / `<= 1.1 MB` for `compound`). Every non-tree structure must pass six hard gates (`visible_geometry`, `ground_contact`, `structural_continuity`, `playable_circulation`, `weatherproof_enclosure`, `valid_minecraft_ids`) and score `>= 75/100` (`>= 85` `excellent`) across four pillars (`architecture`, `facade`, `interior`, `craft`). Declare `preview exterior { sheet = exterior; }`, `preview cutaway { sheet = cutaway; }`, or `preview interior { sheet = interior; }` to inspect architectural elevations, per-floor horizontal cuts, and room-centered eye-level views. Unused palette keys, unused imports, or unused private prefabs are rejected at compile time.

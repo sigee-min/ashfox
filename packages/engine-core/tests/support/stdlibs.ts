@@ -25,7 +25,7 @@ export const loadStdLibsCached = (): ReadonlyMap<string, string> => {
   if (cachedStdLibs) return cachedStdLibs;
   const out = new Map<string, string>();
   const root = repoRoot();
-  collectStdLibs(path.join(root, 'library/std'), '', out);
+  collectStdLibs(path.join(root, 'packages/library/std'), '', out);
   cachedStdLibs = out;
   return out;
 };

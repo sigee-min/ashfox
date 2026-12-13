@@ -79,7 +79,7 @@ const assertJavaOneshotAccepted = async (pack: JavaResourcePack) => {
   const directory = path.join(temp, 'oneshot');
   fs.mkdirSync(directory);
   const input = path.join(directory, 'leaf_steps.ashfox');
-  fs.copyFileSync(path.join(root, 'showcase/assets/sounds/leaf_steps.ashfox'), input);
+  fs.copyFileSync(path.join(root, 'docs/showcase/assets/sounds/leaf_steps.ashfox'), input);
   const base = readSingleSnapshot(input).config;
   const request: JavaResourcePack = {
     ...pack,
@@ -164,7 +164,7 @@ const assertSoundColdWarmParity = (): void => {
     'ashfox 1\nmodule audio_hooks {\n  export schema AiHearing : meta { field radius : float(0..120); }\n}\n',
   );
   const stepsSource = fs
-    .readFileSync(path.join(root, 'showcase/assets/sounds/leaf_steps.ashfox'), 'utf8')
+    .readFileSync(path.join(root, 'docs/showcase/assets/sounds/leaf_steps.ashfox'), 'utf8')
     .replace(
       'sound leaf_steps {',
       'sound leaf_steps {\n  import "../module/audio_hooks.ashfox" as ah;',
@@ -198,7 +198,7 @@ const assertSoundColdWarmParity = (): void => {
 
 const main = async () => {
   const input = path.join(temp, 'wind_tunnel.ashfox');
-  fs.copyFileSync(path.join(root, 'showcase/assets/sounds/wind_tunnel.ashfox'), input);
+  fs.copyFileSync(path.join(root, 'docs/showcase/assets/sounds/wind_tunnel.ashfox'), input);
   const capabilities = success('doctor', '--json').result.sound;
   assert.ok(capabilities.features.includes('loops'));
   assert.equal(capabilities.output, 'fixed-gain');

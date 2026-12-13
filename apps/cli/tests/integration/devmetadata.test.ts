@@ -22,7 +22,7 @@ const writeWorkspace = (dir: string): string => {
     const destination = path.join(dir, file);
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     const source = fs.readFileSync(
-      path.join(root, 'showcase/assets/sprites', entry + '.ashfox'),
+      path.join(root, 'docs/showcase/assets/sprites', entry + '.ashfox'),
       'utf8',
     );
     fs.writeFileSync(

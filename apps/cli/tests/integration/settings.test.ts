@@ -349,7 +349,7 @@ const verifyIntegration = (): Snapshot => {
   const project = path.join(temp, 'project');
   fs.mkdirSync(path.join(project, 'assets/sprites'), { recursive: true });
   fs.copyFileSync(
-    path.join(root, 'showcase/assets/sprites/seed_pouch.ashfox'),
+    path.join(root, 'docs/showcase/assets/sprites/seed_pouch.ashfox'),
     path.join(project, 'assets/sprites/seed_pouch.ashfox'),
   );
   const sprite = path.join(project, 'assets/sprites/seed_pouch.ashfox');

@@ -101,11 +101,11 @@ const publicEntryFiles = (root) =>
 
 const threeSdkEntryFiles = (root) => {
   const candidates = [
-    'library/sdk/three/adapters/v185/index.ts',
-    'library/sdk/three/core/runtime.ts',
-    'library/sdk/three/core/types.ts',
-    'library/sdk/three/core/worldTypes.ts',
-    'library/sdk/three/core/spriteTypes.ts',
+    'packages/library/sdk/three/adapters/v185/index.ts',
+    'packages/library/sdk/three/core/runtime.ts',
+    'packages/library/sdk/three/core/types.ts',
+    'packages/library/sdk/three/core/worldTypes.ts',
+    'packages/library/sdk/three/core/spriteTypes.ts',
   ];
   return candidates.filter((rel) => fs.existsSync(path.join(root, rel)));
 };
@@ -182,7 +182,7 @@ const checkedSourcePrefixes = Object.freeze([
   'packages/render-core/src/',
   'packages/engine-core/src/',
   'packages/internal-contracts/src/',
-  'library/sdk/three/',
+  'packages/library/sdk/three/',
 ]);
 
 const isCheckedSource = (file) => checkedSourcePrefixes.some((prefix) => file.startsWith(prefix));
@@ -190,7 +190,7 @@ const isCheckedSource = (file) => checkedSourcePrefixes.some((prefix) => file.st
 const main = async () => {
   const { createWorkspaceContext } = require('./workspaceContext');
   const ctx = createWorkspaceContext(repoRoot);
-  const program = ctx.deadcodeProgram('config/tsconfig.deadcode.json');
+  const program = ctx.deadcodeProgram('scripts/config/tsconfig.deadcode.json');
   const scripts = repositoryScripts();
   const entryFiles = new Set([
     ...publicEntryFiles(repoRoot),

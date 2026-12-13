@@ -157,30 +157,30 @@ const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const countLines = (rel: string): number =>
   fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8').split('\n').length;
 
-assert.equal(fs.existsSync(path.join(REPO_ROOT, 'library/sdk/godot/v4')), false);
-assert.equal(fs.existsSync(path.join(REPO_ROOT, 'library/sdk/unity/v6')), false);
+assert.equal(fs.existsSync(path.join(REPO_ROOT, 'packages/library/sdk/godot/v4')), false);
+assert.equal(fs.existsSync(path.join(REPO_ROOT, 'packages/library/sdk/unity/v6')), false);
 
 const godotCoreLoc = [
-  'library/sdk/godot/core/manifest_and_stream.gd',
-  'library/sdk/godot/core/water_and_atmo_math.gd',
-  'library/sdk/godot/core/actor_core.gd',
-  'library/sdk/godot/core/world_batch.gd',
-  'library/sdk/godot/core/world_wire.gd',
+  'packages/library/sdk/godot/core/manifest_and_stream.gd',
+  'packages/library/sdk/godot/core/water_and_atmo_math.gd',
+  'packages/library/sdk/godot/core/actor_core.gd',
+  'packages/library/sdk/godot/core/world_batch.gd',
+  'packages/library/sdk/godot/core/world_wire.gd',
 ].reduce((sum, rel) => sum + countLines(rel), 0);
-const godotAdapterLoc = countLines('library/sdk/godot/adapters/v4/adapter_v4.gd');
+const godotAdapterLoc = countLines('packages/library/sdk/godot/adapters/v4/adapter_v4.gd');
 assert.ok(
   godotAdapterLoc / (godotCoreLoc + godotAdapterLoc) <= 0.15,
   `Godot v4 adapter bridge must stay <= 15% of Godot SDK LOC (${godotAdapterLoc}/${godotCoreLoc + godotAdapterLoc})`,
 );
 
 const unityCoreFiles = [
-  'library/sdk/unity/core/ManifestAndStream.cs',
-  'library/sdk/unity/core/WaterAndAtmoMath.cs',
-  'library/sdk/unity/core/ActorCore.cs',
-  'library/sdk/unity/core/WorldWire.cs',
+  'packages/library/sdk/unity/core/ManifestAndStream.cs',
+  'packages/library/sdk/unity/core/WaterAndAtmoMath.cs',
+  'packages/library/sdk/unity/core/ActorCore.cs',
+  'packages/library/sdk/unity/core/WorldWire.cs',
 ];
 const unityCoreLoc = unityCoreFiles.reduce((sum, rel) => sum + countLines(rel), 0);
-const unityAdapterLoc = countLines('library/sdk/unity/adapters/v6/AdapterV6.cs');
+const unityAdapterLoc = countLines('packages/library/sdk/unity/adapters/v6/AdapterV6.cs');
 assert.ok(
   unityAdapterLoc / (unityCoreLoc + unityAdapterLoc) <= 0.15,
   `Unity v6 adapter bridge must stay <= 15% of Unity SDK LOC (${unityAdapterLoc}/${unityCoreLoc + unityAdapterLoc})`,
@@ -188,11 +188,11 @@ assert.ok(
 
 // Layer 2 core must remain free of version-specific rendering/binding APIs owned by Layer 3 adapters.
 const godotCoreFiles = [
-  'library/sdk/godot/core/manifest_and_stream.gd',
-  'library/sdk/godot/core/water_and_atmo_math.gd',
-  'library/sdk/godot/core/actor_core.gd',
-  'library/sdk/godot/core/world_batch.gd',
-  'library/sdk/godot/core/world_wire.gd',
+  'packages/library/sdk/godot/core/manifest_and_stream.gd',
+  'packages/library/sdk/godot/core/water_and_atmo_math.gd',
+  'packages/library/sdk/godot/core/actor_core.gd',
+  'packages/library/sdk/godot/core/world_batch.gd',
+  'packages/library/sdk/godot/core/world_wire.gd',
 ];
 const GODOT_FORBIDDEN_CORE_API =
   /\bset_shader_parameter\s*\(|SubViewport\.(?:UPDATE_|new\b)|render_target_update_mode|\benv\.fog_(?:enabled|light_color|density)\b/;
@@ -205,7 +205,7 @@ for (const rel of godotCoreFiles) {
   );
 }
 const godotAdapterSrc = fs.readFileSync(
-  path.join(REPO_ROOT, 'library/sdk/godot/adapters/v4/adapter_v4.gd'),
+  path.join(REPO_ROOT, 'packages/library/sdk/godot/adapters/v4/adapter_v4.gd'),
   'utf8',
 );
 assert.match(godotAdapterSrc, /set_shader_parameter\s*\(/);
@@ -223,7 +223,7 @@ for (const rel of unityCoreFiles) {
   );
 }
 const unityAdapterSrc = fs.readFileSync(
-  path.join(REPO_ROOT, 'library/sdk/unity/adapters/v6/AdapterV6.cs'),
+  path.join(REPO_ROOT, 'packages/library/sdk/unity/adapters/v6/AdapterV6.cs'),
   'utf8',
 );
 assert.match(unityAdapterSrc, /\bShader\.SetGlobal/);

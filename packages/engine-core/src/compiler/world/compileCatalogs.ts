@@ -6,7 +6,7 @@ import type { WorldNaturalCatalog } from './naturalCatalog';
 import type { AshfoxSettingsOverride } from '../../settings';
 import type { WorldStructureCatalog, WorldStructureRef } from './contract';
 import type { WorldTreeCatalog } from './treeVariant';
-import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
+import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
 import type { ResolvedWorldAmbience } from './ambienceDesign';
 import type { ResolvedWorldAmbient } from './ambientDesign';
 import type { ResolvedWorldWaterLibrary } from './waterLook';

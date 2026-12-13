@@ -1,4 +1,4 @@
-import { puddleTargetFor } from '../../../library/sdk/spec/wetness';
+import { puddleTargetFor } from '../../../packages/library/sdk/spec/wetness';
 import * as THREE from 'three';
 import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -17,7 +17,7 @@ import {
   type AshfoxWorldLifeMeta,
   type AshfoxWorldNpcKit,
   type AshfoxWorldStateMeta,
-} from '../../../library/sdk/three/adapters/v185';
+} from '../../../packages/library/sdk/three/adapters/v185';
 import { disposeGlbTree } from './glbLoad';
 import type { WorldObservationLook, WorldObservationPayload } from './observation/contract';
 import { loadWorldFromManifestUrl } from './worldLoader';

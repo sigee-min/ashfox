@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
-import { emitShaderCore } from '../../../../library/sdk/shader-core/emit';
-import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../../library/sdk/spec/look';
-import { SURFACE_CLASSES } from '../../../../library/sdk/spec/surface';
+import { emitShaderCore } from '../../../../packages/library/sdk/shader-core/emit';
+import {
+  LOOK_QUALITY_TIERS,
+  type LookQualityTier,
+} from '../../../../packages/library/sdk/spec/look';
+import { SURFACE_CLASSES } from '../../../../packages/library/sdk/spec/surface';
 import {
   ASHFOX_SURFACE_CLASS_COUNT,
   ASHFOX_SURFACE_CLASS_UNIFORMS,
@@ -17,12 +20,11 @@ import {
   resolveAshfoxTerrainArray,
   terrainSurfaceClassIndex,
   terrainVariationToMask,
-} from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import { generateAllRuntimeSdks } from '../../src';
 import { atlasSlotIndex } from '../../src/export/targets/gltf/world/worldAtlas';
 import { WORLD_SURFACE_LAYERS } from '../../src/export/targets/gltf/world/worldSurfaceLayers';
-
-const CORE_DIR = path.resolve(__dirname, '../../../../library/sdk/shader-core');
+const CORE_DIR = path.resolve(__dirname, '../../../../packages/library/sdk/shader-core');
 const surfaceGlsl =
   `${emitShaderCore('noise', fs.readFileSync(path.join(CORE_DIR, 'noise.core.glsl'), 'utf8'), 'glsl')}\n` +
   emitShaderCore(
@@ -38,7 +40,6 @@ const kernelBody = (src: string, name: string): string => {
   for (; depth > 0; end += 1) depth += src[end] === '{' ? 1 : src[end] === '}' ? -1 : 0;
   return src.slice(head.index + head[0].length, end - 1);
 };
-
 const compileHash21 = (): ((x: number, y: number) => number) => {
   const noiseSrc = fs.readFileSync(path.join(CORE_DIR, 'noise.core.glsl'), 'utf8');
   const noise = kernelBody(noiseSrc, 'ashfoxHash21')
@@ -57,7 +58,6 @@ const compileHash21 = (): ((x: number, y: number) => number) => {
     `const f = Math.fround; const fract = v => f(v - Math.floor(v)); ${noise}`,
   ) as (x: number, y: number) => number;
 };
-
 const hash21 = compileHash21();
 
 const compileBlockHash = (): ((cell: readonly [number, number, number]) => number) => {

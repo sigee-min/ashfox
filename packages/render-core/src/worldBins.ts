@@ -4,7 +4,7 @@ import {
   type WorldManifestWire,
   worldChunkFile,
 } from '@ashfox/engine-core/exports/worldSdk';
-import { resolveRelUrl } from '../../../library/sdk/three/adapters/v185';
+import { resolveRelUrl } from '../../../packages/library/sdk/three/adapters/v185';
 
 /** Fetches and decodes every chunk `.height.bin` through the canonical little-endian wire decoder. */
 export const loadWorldHeightBins = async (

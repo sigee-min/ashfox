@@ -12,6 +12,7 @@ const ASHFOX_GENERATED_DIRS = Object.freeze([
   'node_modules',
   '.ashfox',
   '.ashfox-cache',
+  '.ashfox-cache-domains',
 ]);
 
 const readJson = (filePath) => JSON.parse(fs.readFileSync(filePath, 'utf8'));

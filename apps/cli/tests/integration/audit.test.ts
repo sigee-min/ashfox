@@ -9,16 +9,20 @@ const root = path.resolve(__dirname, '../../../..');
 const cli = path.join(__dirname, '../../dist/ashfox.cjs');
 const stageTmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-audit-')));
 const heronEntry = path.join(stageTmp, 'tideline_heron.ashfox');
-fs.copyFileSync(path.join(root, 'showcase/assets/models/tideline_heron.ashfox'), heronEntry);
+fs.copyFileSync(path.join(root, 'docs/showcase/assets/models/tideline_heron.ashfox'), heronEntry);
 const tramEntry = path.join(stageTmp, 'clockwork_tram.ashfox');
-fs.copyFileSync(path.join(root, 'showcase/assets/models/clockwork_tram.ashfox'), tramEntry);
-fs.cpSync(path.join(root, 'showcase/assets/models/finishes'), path.join(stageTmp, 'finishes'), {
-  recursive: true,
-});
+fs.copyFileSync(path.join(root, 'docs/showcase/assets/models/clockwork_tram.ashfox'), tramEntry);
+fs.cpSync(
+  path.join(root, 'docs/showcase/assets/models/finishes'),
+  path.join(stageTmp, 'finishes'),
+  {
+    recursive: true,
+  },
+);
 const spriteEntry = path.join(stageTmp, 'seed_pouch.ashfox');
-fs.copyFileSync(path.join(root, 'showcase/assets/sprites/seed_pouch.ashfox'), spriteEntry);
+fs.copyFileSync(path.join(root, 'docs/showcase/assets/sprites/seed_pouch.ashfox'), spriteEntry);
 const soundEntry = path.join(stageTmp, 'leaf_steps.ashfox');
-fs.copyFileSync(path.join(root, 'showcase/assets/sounds/leaf_steps.ashfox'), soundEntry);
+fs.copyFileSync(path.join(root, 'docs/showcase/assets/sounds/leaf_steps.ashfox'), soundEntry);
 
 const run = (args: string[], opts?: string | { cwd?: string; input?: string }) =>
   spawnSync(process.execPath, [cli, ...args], {
@@ -104,7 +108,7 @@ module shared {
   assert.equal(JSON.parse(spritePass.stdout).result.audit.passed, true);
 
   const soundWithPreview = fs.readFileSync(
-    path.join(root, 'showcase/assets/sounds/glass_chime.ashfox'),
+    path.join(root, 'docs/showcase/assets/sounds/glass_chime.ashfox'),
     'utf8',
   );
   const soundPass = run(['check', '--stdin', '--name', 'glass_chime.ashfox'], {

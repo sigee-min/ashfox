@@ -129,7 +129,7 @@ const checkPerDomainEntries = async (closures, fullSnap, root, checkWorkers = tr
   assert.equal(missingTableClosures.domains.models.proven, false);
   for (const probeFile of [
     'packages/engine-core/src/compiler/world/compile.ts',
-    'showcase/assets/sounds/evening_marsh.ashfox',
+    'docs/showcase/assets/sounds/evening_marsh.ashfox',
     'README.md',
   ]) {
     assert.deepEqual(
@@ -147,7 +147,8 @@ const checkPerDomainEntries = async (closures, fullSnap, root, checkWorkers = tr
   });
   assert.equal(omittedClosures.unprovable, true);
   assert.deepEqual(
-    selectProductScope(['showcase/assets/sounds/evening_marsh.ashfox'], omittedClosures).domains,
+    selectProductScope(['docs/showcase/assets/sounds/evening_marsh.ashfox'], omittedClosures)
+      .domains,
     [...DOMAINS],
   );
 
@@ -362,8 +363,8 @@ const checkWorkerDispatch = async (kind, tasks, rejected) => {
 const checkMixedScopeWorkers = async (root, fullSnap, closures) => {
   const scope = selectProductScope(
     [
-      'showcase/assets/models/climbing_gecko.ashfox',
-      'showcase/assets/sounds/ferry_bell.ashfox',
+      'docs/showcase/assets/models/climbing_gecko.ashfox',
+      'docs/showcase/assets/sounds/ferry_bell.ashfox',
       'packages/engine-core/src/compiler/world/compile.ts',
     ],
     closures,
@@ -485,7 +486,7 @@ const checkWorldScopeWorkers = async (root, fullSnap) => {
 if (require.main === module) {
   const root = path.resolve(__dirname, '../..');
   const { readSnapshot } = require('@ashfox/asset-build/entries/pack');
-  const fullSnap = readSnapshot(path.join(root, 'showcase/.ashfoxworkspace'));
+  const fullSnap = readSnapshot(path.join(root, 'docs/showcase/.ashfoxworkspace'));
   const closures = buildDomainClosures({ root, snapshot: fullSnap });
   assertDomainClosures(closures, fullSnap);
   checkPerDomainEntries(closures, fullSnap, root).catch((error) => {

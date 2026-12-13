@@ -82,7 +82,7 @@ const testParserAndSemanticDsl = (): void => {
   );
 
   const semanticSrc = fs.readFileSync(
-    path.join(REPO_ROOT, 'showcase/assets/structures/cliff_archive.ashfox'),
+    path.join(REPO_ROOT, 'docs/showcase/assets/structures/cliff_archive.ashfox'),
     'utf8',
   );
   const sem = parseStructureSource(

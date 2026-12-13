@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { virtualLibrarySpecifierFromPath } from '../../../src';
 
-/** Lightweight token scan of `library/std` used by the std export gates (tests only). */
+/** Lightweight token scan of `packages/library/std` used by the std export gates (tests only). */
 export interface StdToken {
   readonly value: string;
   readonly kind: 'id' | 'str' | 'sym' | 'num';
@@ -38,7 +38,7 @@ export interface StdModule {
 }
 
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
-const STD_DIR = path.join(REPO_ROOT, 'library', 'std');
+const STD_DIR = path.join(REPO_ROOT, 'packages/library/std');
 const TOKEN_RE =
   /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:[^"\\]|\\.)*"|[A-Za-z_][A-Za-z0-9_]*|[0-9][0-9.]*[A-Za-z%]*|\S/gu;
 
@@ -158,7 +158,7 @@ const walk = (dir: string, rel = '', out: string[] = []): string[] => {
   return out;
 };
 
-/** Scans every `library/std/**` module into token-level export records. */
+/** Scans every `packages/library/std/**` module into token-level export records. */
 export const scanStdLibrary = (): ReadonlyMap<string, StdModule> => {
   const modules = new Map<string, StdModule>();
   for (const rel of walk(STD_DIR)) {

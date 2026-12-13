@@ -9,6 +9,7 @@ import {
   collectReads,
   evalPropOnNode,
   isRead,
+  sliceRead,
   isStdinRead,
   isSafeRelLiteral,
   ITER_METHODS,
@@ -107,7 +108,7 @@ class RuntimeReadScanner {
 
   recordRead(node, env, depth) {
     const input = unwrap(node.arguments[0]);
-    if (isStdinRead(node, input, this.ns, this.direct)) return;
+    if (sliceRead(this, input) || isStdinRead(node, input, this.ns, this.direct)) return;
     this.always =
       recordPaths(this.evalExpr(input, env, depth), this.repoRoot, this.roots) || this.always;
   }

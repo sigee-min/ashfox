@@ -1,8 +1,11 @@
-export { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
+export { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { WORLD_ATMO_TUNING, WORLD_WATER_TUNING } from '../settings';
-import { THREE_V185_SHADERS } from '../../../../library/sdk/three/adapters/v185/shaderAdapter';
+import { THREE_V185_SHADERS } from '../../../../packages/library/sdk/three/adapters/v185/shaderAdapter';
 
-export { worldNpcFile, type WorldNpcFileKind } from '../../../../library/sdk/spec/worldManifest';
+export {
+  worldNpcFile,
+  type WorldNpcFileKind,
+} from '../../../../packages/library/sdk/spec/worldManifest';
 export { WORLD_WEATHER_PRESETS } from '../compiler/world/weather';
 
 export {
@@ -34,7 +37,7 @@ export {
   type WorldAmbienceLayerWire,
   type WorldAmbiencePresetWire,
   type WorldAmbienceWire,
-} from '../../../../library/sdk/spec/ambience';
+} from '../../../../packages/library/sdk/spec/ambience';
 export {
   WORLD_MANIFEST_SCHEMA_VERSION,
   WORLD_TIME_STAGES,
@@ -61,7 +64,7 @@ export {
   type ResolvedWorldAtmoStage,
   type WorldAtmoStageInput,
   type WorldAtmoStateInput,
-} from '../../../../library/sdk/three/core/worldAtmoMath';
+} from '../../../../packages/library/sdk/three/core/worldAtmoMath';
 export {
   MAX_ASHFOX_EMISSIVE_LAYERS,
   computeUnderwaterBlend,
@@ -69,7 +72,7 @@ export {
   sliceAtlasToArrayBuffer,
   type AshfoxTerrainArrayMeta,
   type AshfoxTerrainEmissiveLayer,
-} from '../../../../library/sdk/three/core/worldWaterMath';
+} from '../../../../packages/library/sdk/three/core/worldWaterMath';
 
 export {
   WORLD_AERIAL_FRAG_BODY,
@@ -84,7 +87,7 @@ export {
   WORLD_FLORA_VERT_PARS,
   WORLD_FOLIAGE_NORM_FRAG,
   patchThreeTerrainArrayShaderSource,
-} from '../../../../library/sdk/three/adapters/v185/shaderAdapter';
+} from '../../../../packages/library/sdk/three/adapters/v185/shaderAdapter';
 
 export const WORLD_SKY_VERTEX_GLSL = THREE_V185_SHADERS.worldSkyVert;
 export const WORLD_SKY_FRAGMENT_GLSL =

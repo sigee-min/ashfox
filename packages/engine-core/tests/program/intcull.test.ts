@@ -371,7 +371,7 @@ const testPartitionCulling = (): void => {
 
 const compileTrimRoom = () => {
   const dir = path.resolve(__dirname, '../support/interior');
-  const stdDir = path.resolve(__dirname, '../../../../library/std');
+  const stdDir = path.resolve(__dirname, '../../../../packages/library/std');
   const stdLibs = new Map<string, string>();
   for (const rel of fs.readdirSync(stdDir, { recursive: true }) as string[]) {
     if (!rel.endsWith('.ashfox')) continue;

@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const { readJson, sha256 } = require('../shared');
 const root = path.resolve(__dirname, '../..');
-const workspace = readJson(path.join(root, 'showcase/.ashfoxworkspace'));
+const workspace = readJson(path.join(root, 'docs/showcase/.ashfoxworkspace'));
 const sounds = workspace.packages.find((pkg) => pkg.name === 'sounds');
 const samples = sounds.manifest.entries;
 const goldenPath = path.join(__dirname, 'sound-golden.json');
@@ -42,7 +42,7 @@ const assertSoundCapabilities = (run) => {
 };
 
 const verifySoundSample = (run, soundsDir, { name, path: sourcePath }) => {
-  const source = fs.readFileSync(path.join(root, 'showcase', sounds.root, sourcePath), 'utf8');
+  const source = fs.readFileSync(path.join(root, 'docs/showcase', sounds.root, sourcePath), 'utf8');
   const input = path.join(soundsDir, name + '.ashfox');
   fs.writeFileSync(input, source);
   const inspected = JSON.parse(run(['check', input])).result;

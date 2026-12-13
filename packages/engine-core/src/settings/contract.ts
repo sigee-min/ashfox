@@ -1,5 +1,5 @@
 import { deepFreeze } from '../immutable';
-import { WORLD_WATER_DEFAULT_SETTINGS } from '../../../../library/sdk/spec/water';
+import { WORLD_WATER_DEFAULT_SETTINGS } from '../../../../packages/library/sdk/spec/water';
 
 export type BlockTilePx = 16 | 32 | 64 | 128;
 export type VillageDressingLevel = 'low' | 'medium' | 'high';

@@ -20,7 +20,7 @@ import {
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 const readStd = (rel: string): { path: string; source: string } => ({
   path: `library/std/${rel}`,
-  source: fs.readFileSync(path.join(REPO_ROOT, 'library', 'std', rel), 'utf8'),
+  source: fs.readFileSync(path.join(REPO_ROOT, 'packages/library/std', rel), 'utf8'),
 });
 
 const STD_FILES = [

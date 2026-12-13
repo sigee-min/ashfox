@@ -53,17 +53,17 @@ See the [CLI Reference](https://ashfox.io/docs/guides/cli/), [Runtime SDKs guide
 
 ## Showcase & Reproducible Sources
 
-Inspect the native `.ashfox` sources in the [showcase workspace](showcase/) or preview the compiled 3D, 2D, and audio outputs live in [Asset Studio](https://ashfox.io/assets/):
+Inspect the native `.ashfox` sources in the [showcase workspace](docs/showcase/) or preview the compiled 3D, 2D, and audio outputs live in [Asset Studio](https://ashfox.io/assets/):
 
 | Asset | Domain | Source | Live Preview |
 | --- | --- | --- | --- |
-| Tideline heron | Model | [tideline_heron.ashfox](showcase/assets/models/tideline_heron.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=tideline_heron) |
-| Tidal observatory | Structure | [tidal_observatory.ashfox](showcase/assets/structures/tidal_observatory.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=tidal_observatory) |
-| Lantern harbor | World | [lantern_harbor.ashfox](showcase/assets/worlds/lantern_harbor.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=lantern_harbor) |
-| Spore bloom | VFX | [spore_bloom.ashfox](showcase/assets/vfx/spore_bloom.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=spore_bloom) |
-| Wayfinder dial | Sprite | [wayfinder_dial.ashfox](showcase/assets/sprites/wayfinder_dial.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=wayfinder_dial) |
-| Reed mat | Tile | [reed_mat.ashfox](showcase/assets/sprites/reed_mat.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=reed_mat) |
-| Evening marsh | Sound | [evening_marsh.ashfox](showcase/assets/sounds/evening_marsh.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=evening_marsh) |
+| Tideline heron | Model | [tideline_heron.ashfox](docs/showcase/assets/models/tideline_heron.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=tideline_heron) |
+| Tidal observatory | Structure | [tidal_observatory.ashfox](docs/showcase/assets/structures/tidal_observatory.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=tidal_observatory) |
+| Lantern harbor | World | [lantern_harbor.ashfox](docs/showcase/assets/worlds/lantern_harbor.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=lantern_harbor) |
+| Spore bloom | VFX | [spore_bloom.ashfox](docs/showcase/assets/vfx/spore_bloom.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=spore_bloom) |
+| Wayfinder dial | Sprite | [wayfinder_dial.ashfox](docs/showcase/assets/sprites/wayfinder_dial.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=wayfinder_dial) |
+| Reed mat | Tile | [reed_mat.ashfox](docs/showcase/assets/sprites/reed_mat.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=reed_mat) |
+| Evening marsh | Sound | [evening_marsh.ashfox](docs/showcase/assets/sounds/evening_marsh.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=evening_marsh) |
 
 [Documentation](docs/README.md) ·
 [DSL Reference](docs/language/README.md) ·

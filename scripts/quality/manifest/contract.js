@@ -2,8 +2,8 @@
 
 const { compareText: textCompare } = require('../../shared');
 
-const DEVELOPMENT_MANIFEST_FILENAME = 'config/development-manifest.json';
-const DEVELOPMENT_MANIFEST_SCHEMA_FILENAME = 'config/development-manifest.schema.json';
+const DEVELOPMENT_MANIFEST_FILENAME = 'scripts/config/development-manifest.json';
+const DEVELOPMENT_MANIFEST_SCHEMA_FILENAME = 'scripts/config/development-manifest.schema.json';
 const DEVELOPMENT_MANIFEST_SCHEMA_REFERENCE = './development-manifest.schema.json';
 const DEVELOPMENT_MANIFEST_SCHEMA_VERSION = 1;
 

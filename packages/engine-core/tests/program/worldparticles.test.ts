@@ -2,19 +2,19 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
-import { AMBIENT_PRESET_IDS } from '../../../../library/sdk/spec/ambient';
-import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
+import { AMBIENT_PRESET_IDS } from '../../../../packages/library/sdk/spec/ambient';
+import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import {
   WORLD_HEIGHT_BIN_LAYOUT,
   WORLD_MANIFEST_SCHEMA_VERSION,
   readWorldManifest,
   type WorldAmbientEmitter,
-} from '../../../../library/sdk/spec/worldManifest';
+} from '../../../../packages/library/sdk/spec/worldManifest';
 import {
   AMBIENT_ENGINE_KINEMATICS,
   createWorldLifeController,
   createWorldParticlesController,
-} from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import { generateRuntimeSdk } from '../../src';
 import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
 import { pickWorldAmbientPresets } from '../../src/compiler/world/village/life';
@@ -28,7 +28,7 @@ import {
 
 // 1. AC 1: createLifeSmoke and ashfoxWorldSmoke are completely deleted from Three SDK and output.
 const testHardCutNoCreateLifeSmoke = (): void => {
-  const threeDir = path.join(REPO_ROOT, 'library/sdk/three');
+  const threeDir = path.join(REPO_ROOT, 'packages/library/sdk/three');
   const files = (fs.readdirSync(threeDir, { recursive: true }) as string[]).filter(
     (f) => f.endsWith('.ts') || f.endsWith('.glsl'),
   );

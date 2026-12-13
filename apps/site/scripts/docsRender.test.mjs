@@ -437,7 +437,7 @@ const verifyQueryLinks = async () => {
     const koRoot = path.join(root, 'translations/ko');
     await Promise.all([root, koRoot].map((d) => mkdir(path.join(d, 'sub'), { recursive: true })));
     const readme = `# Start\n\n[frag](sub/target.md#Unit%20Types) [qonly](sub/target.md?mode=one) [qfrag](sub/target.md?mode=one#Unit%20Types)\n\n[enc](sub/target.md?hash=%23&q=%3F#Unit%20Types) [encq](sub/target.md?hash=%23&q=%3F) [litq](sub/target.md?a=1?b=2#Unit%20Types)\n\n[fragq](sub/target.md#Unit%20Types?extra=1) [ref][t] ![img][t]\n\n[t]: sub/target.md?mode=one#Unit%20Types`;
-    const target = `# Target\n\n## Unit Types\n\n[back](../README.md?tab=cli#Start) [show](../../showcase/assets/models/tideline_heron.ashfox?v=1#top)\n\n[ext](https://example.com/b.md?mode=one#Head) [root](/docs/target/?mode=one#Unit%20Types)\n\n[q](?mode=one#Head) [qenc](?hash=%23&q=%3F) [f](#Units) [asset](diagram.png?from=target.md#top)`;
+    const target = `# Target\n\n## Unit Types\n\n[back](../README.md?tab=cli#Start) [show](../showcase/assets/models/tideline_heron.ashfox?v=1#top)\n\n[ext](https://example.com/b.md?mode=one#Head) [root](/docs/target/?mode=one#Unit%20Types)\n\n[q](?mode=one#Head) [qenc](?hash=%23&q=%3F) [f](#Units) [asset](diagram.png?from=target.md#top)`;
     const pages = [
       { source: 'README.md', route: '/docs/' },
       { source: 'sub/target.md', route: '/docs/target/' },

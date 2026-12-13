@@ -1,11 +1,11 @@
-import { worldLifeModels } from '../../../../library/sdk/spec/lifeModels';
+import { worldLifeModels } from '../../../../packages/library/sdk/spec/lifeModels';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
 import {
   createWorldLifeController,
   type AshfoxWorldLifeMeta,
-} from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import type { GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';

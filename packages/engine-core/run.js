@@ -4,7 +4,7 @@ const path = require('node:path');
 const { register } = require('../../scripts/tests/tsRegister');
 const { discoverTests, parseShardSpec, selectTests } = require('../../scripts/tests/discovery');
 const { prepareFixtureCompilerHash } = require('../../scripts/tests/fixtureCompiler');
-const { runParallelPool } = require('../../scripts/tests/pool');
+const { runParallelPool, monitor, serve, detached } = require('../../scripts/tests/pool');
 const { createTimingRecorder, poolSize, timingWeight } = require('../../scripts/tests/unitTimings');
 
 const parseRunnerArgs = (argv) => {
@@ -77,35 +77,16 @@ const runTestFile = async (file) => {
   }
 };
 
-const runChildWorker = () => {
+const runChildWorker = async () => {
   register();
   const { MeshoptEncoder, MeshoptDecoder } = require('meshoptimizer');
-  process.on('message', async (msg) => {
-    // Never force exit(0): disconnect and let pending work drain, so a late
-    // failure still decides this worker's exit code.
-    if (!msg || msg.type === 'exit') {
-      process.disconnect();
-      return;
-    }
-    if (msg.type !== 'run') return;
-    // Fixture compile, load and wait time of this unit (tests/support/fixturecache.ts).
+  await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready]);
+  serve(async (file) => {
     globalThis.__ashfoxFixtureStats = { compileMs: 0, compileCpuMs: 0, waitMs: 0, loadMs: 0 };
-    try {
-      await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready]);
-      await runTestFile(msg.file);
-      const code = failedExitCode();
-      if (code !== null) throw new Error(`test set process.exitCode=${code}`);
-      process.send({
-        type: 'done',
-        file: msg.file,
-        ok: true,
-        fixture: globalThis.__ashfoxFixtureStats,
-      });
-    } catch (error) {
-      const detail = error && error.stack ? error.stack : String(error);
-      process.exitCode = 1;
-      process.send({ type: 'done', file: msg.file, ok: false, error: detail });
-    }
+    await runTestFile(file);
+    const code = failedExitCode();
+    if (code !== null) throw new Error(`test set process.exitCode=${code}`);
+    return globalThis.__ashfoxFixtureStats;
   });
 };
 
@@ -122,12 +103,10 @@ const runInProcess = async (selected) => {
 
 const createPoolWorker = (state) => {
   const child = fork(__filename, [], {
+    detached,
     env: { ...process.env, ASHFOX_ENGINE_WORKER: '1' },
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   });
-  const ran = [];
-  let current = null;
-  let startedAt = 0;
   let out = '';
   let err = '';
   const flush = () => {
@@ -142,45 +121,7 @@ const createPoolWorker = (state) => {
   child.stderr.on('data', (chunk) => {
     err += String(chunk);
   });
-  const dispatchNext = () => {
-    if (state.failed || state.queue.length === 0) {
-      current = null;
-      if (child.connected) child.send({ type: 'exit' });
-      return;
-    }
-    current = state.queue.shift();
-    ran.push(current);
-    flush();
-    startedAt = performance.now();
-    child.send({ type: 'run', file: current });
-  };
-  child.on('message', (msg) => {
-    if (!msg || msg.type !== 'done') return;
-    current = null;
-    flush();
-    if (!msg.ok) {
-      state.fail(new Error(`Test failed (${msg.file}):\n${msg.error}`));
-      return;
-    }
-    state.recorder.unit(msg.file, performance.now() - startedAt, msg.fixture);
-    state.completed += 1;
-    dispatchNext();
-  });
-  child.on('close', (code, signal) => {
-    flush();
-    if (state.failed) return;
-    if (current) {
-      state.fail(new Error(`Test worker exited unexpectedly (${code}) during ${current}`));
-    } else if (code !== 0) {
-      state.fail(
-        new Error(
-          `Test worker exited with ${code ?? signal} after its files finished; ` +
-            `a late async failure escaped the promise registry in one of:\n${ran.join('\n')}`,
-        ),
-      );
-    } else state.workerClosed();
-  });
-  return { child, dispatchNext };
+  return monitor(child, state, flush);
 };
 
 // `--list` prints the repository-relative files a shard owns; CI proves shard coverage with it.
@@ -191,10 +132,6 @@ const printTestList = (files) => {
 };
 
 const main = async () => {
-  if (process.env.ASHFOX_ENGINE_WORKER === '1') {
-    runChildWorker();
-    return;
-  }
   const testsDir = process.env.ASHFOX_ENGINE_TEST_DIR || path.join(__dirname, 'tests');
   const tests = discoverTests(testsDir);
   const weight = timingWeight('engine-core');
@@ -215,7 +152,7 @@ const main = async () => {
   // One pool per runner sized to the CPUs; `--jobs 1` is the in-process debugging mode.
   const jobs = Math.min(options.jobs, selected.length);
   const recorder = createTimingRecorder('engine-core');
-  if (options.jobs === 1) await runInProcess(selected);
+  if (options.jobs === 1 && !process.env.ASHFOX_CASE_LIMITS) await runInProcess(selected);
   else {
     await runParallelPool({
       tests: selected,

@@ -41,7 +41,7 @@ const parseGlbJson = (bytes: Uint8Array) => {
 
 const actorModelSource = (): string => {
   const lantern = fs.readFileSync(
-    path.join(REPO_ROOT, 'showcase/assets/models/tideline_heron.ashfox'),
+    path.join(REPO_ROOT, 'docs/showcase/assets/models/tideline_heron.ashfox'),
     'utf8',
   );
   return lantern

@@ -8,7 +8,10 @@ import * as THREE from 'three';
 import { compileModelGlbBytes, openAssetProject, type ProjectDocument } from '@ashfox/engine-core';
 import { compileDirectoryWorkspace } from '../../../../packages/engine-core/tests/support/camera';
 import { loadModelGlbScene, type ModelGlbMetaOptions } from '@ashfox/render-core';
-import { AshfoxEquipError, collectAnchors } from '../../../../library/sdk/three/adapters/v185';
+import {
+  AshfoxEquipError,
+  collectAnchors,
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import { collectMemoryDependencies, sealObservation } from '../../src/observe/prepare';
 import { resolveRenderEquipment } from '../../src/observe/equipment';
 import { readInput } from '../../src/observe/read';
@@ -28,7 +31,7 @@ const loadStdFiles = (): { path: string; source: string }[] => {
       }
     }
   };
-  walk(path.join(REPO_ROOT, 'library', 'std'), '');
+  walk(path.join(REPO_ROOT, 'packages/library/std'), '');
   return out;
 };
 

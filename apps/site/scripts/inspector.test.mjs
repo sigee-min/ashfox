@@ -23,7 +23,7 @@ const initShell = (globals) => {
 const entry = (id) => ({
   id,
   domain: 'model',
-  sourcePath: `showcase/${id}.ashfox`,
+  sourcePath: `docs/showcase/${id}.ashfox`,
   sourceHref: `/source/${id}.ashfox`,
   outputHref: `/media/catalog/${id}.glb`,
 });

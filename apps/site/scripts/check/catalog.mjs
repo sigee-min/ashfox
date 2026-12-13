@@ -89,8 +89,8 @@ const checkStdlibCatalog = async (outputRoot, repositoryRoot, catalogEntries, fa
     return;
   }
   const stdlibEntries = JSON.parse(await readFile(stdlibPath, 'utf8'));
-  const stdSourceFiles = (await walk(path.join(repositoryRoot, 'library/std'))).filter((file) =>
-    file.endsWith('.ashfox'),
+  const stdSourceFiles = (await walk(path.join(repositoryRoot, 'packages/library/std'))).filter(
+    (file) => file.endsWith('.ashfox'),
   );
   if (stdlibEntries.length !== stdSourceFiles.length) {
     failures.push(`Expected ${stdSourceFiles.length} stdlib entries, got ${stdlibEntries.length}`);

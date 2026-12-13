@@ -7,7 +7,7 @@ import {
   type CameraPresetId,
   type CameraViewKind,
   type ResolvedCamera,
-} from '../../../../../library/sdk/spec/camera';
+} from '../../../../../packages/library/sdk/spec/camera';
 import { failDecl } from '../../project/directory/declTokens';
 import type { AshfoxExpr } from '../../project/program/syntax/blockAst';
 import { ashfoxScalarExprValue } from '../../project/program/syntax/blockLowering';

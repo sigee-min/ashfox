@@ -1,4 +1,4 @@
-import { worldLifeModels } from '../../../../library/sdk/spec/lifeModels';
+import { worldLifeModels } from '../../../../packages/library/sdk/spec/lifeModels';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,7 +7,7 @@ import {
   createWorldLifeController,
   type AshfoxWorldLifeMeta,
   type AshfoxWorldLifeOptions,
-} from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import { NPC_CLIP_ORDER, NPC_CLIP_ROWS, syntheticNpcKit } from './npckit';
 import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
 import { pickWorldAmbientPresets } from '../../src/compiler/world/village/life';
@@ -18,7 +18,10 @@ import {
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const STD_AMBIENT_PATH = virtualLibraryLogicalPath(WORLD_AMBIENT_STD_MODULE);
-const STD_AMBIENT_SOURCE = fs.readFileSync(path.join(REPO_ROOT, STD_AMBIENT_PATH), 'utf8');
+const STD_AMBIENT_SOURCE = fs.readFileSync(
+  path.join(REPO_ROOT, 'packages', STD_AMBIENT_PATH),
+  'utf8',
+);
 const RESOLVED_AMBIENT = resolveWorldAmbient('worldlifesdk.ashfox', (p) =>
   p === STD_AMBIENT_PATH ? STD_AMBIENT_SOURCE : undefined,
 ).ambient;

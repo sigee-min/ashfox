@@ -1,5 +1,11 @@
-import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../../../library/sdk/spec/look';
-import { type CameraOverrides, type ResolvedCamera } from '../../../../../library/sdk/spec/camera';
+import {
+  LOOK_QUALITY_TIERS,
+  type LookQualityTier,
+} from '../../../../../packages/library/sdk/spec/look';
+import {
+  type CameraOverrides,
+  type ResolvedCamera,
+} from '../../../../../packages/library/sdk/spec/camera';
 import type { ProgramToken } from '../program/syntax/lex';
 import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
 import { ashfoxScalarExprValue } from '../program/syntax/blockLowering';
@@ -8,7 +14,10 @@ import { expectTok, failDecl, readScalarToken } from './declTokens';
 import { assertNewCameraBlock, lowerCameraFromBlock, parseCameraTokens } from './cameraDecl';
 import { formatDidYouMean } from '../source/suggest';
 import { validateModelBuildPreview } from './buildPreview';
-import { isWorldTimeStage, type WorldTimeStage } from '../../../../../library/sdk/spec/timeStages';
+import {
+  isWorldTimeStage,
+  type WorldTimeStage,
+} from '../../../../../packages/library/sdk/spec/timeStages';
 
 export type DeclaredAssetKind = 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
 

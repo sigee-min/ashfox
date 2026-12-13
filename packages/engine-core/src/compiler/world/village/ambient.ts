@@ -1,5 +1,5 @@
-import type { WorldAmbienceWire } from '../../../../../../library/sdk/spec/ambience';
-import type { WorldAmbientEmitter } from '../../../../../../library/sdk/spec/worldManifest';
+import type { WorldAmbienceWire } from '../../../../../../packages/library/sdk/spec/ambience';
+import type { WorldAmbientEmitter } from '../../../../../../packages/library/sdk/spec/worldManifest';
 import { collectAudioAmbience, type AmbienceCollectInput } from './ambientAudio';
 import type { LitBuilding } from './ambientShared';
 import { collectVisualAmbientEmitters, type AmbientCollectContext } from './ambientVisual';

@@ -235,8 +235,8 @@ structure opal_court {
 // Every minecraft: block the std library and showcase author must resolve directly.
 {
   const files = [
-    ...collectAshfox(path.join(REPO_ROOT, 'library/std')),
-    ...collectAshfox(path.join(REPO_ROOT, 'showcase')),
+    ...collectAshfox(path.join(REPO_ROOT, 'packages/library/std')),
+    ...collectAshfox(path.join(REPO_ROOT, 'docs/showcase')),
   ];
   assert.ok(files.length > 100, `expected std+showcase sources, got ${files.length}`);
   const missing = new Set<string>();

@@ -7,7 +7,7 @@ import { SETTINGS_DESCRIPTORS, type evaluateSpriteQuality } from '@ashfox/engine
 
 const cli = path.join(__dirname, '../../dist/ashfox.cjs');
 const tileSource = fs.readFileSync(
-  path.resolve(__dirname, '../../../../showcase/assets/sprites/moss_brick.ashfox'),
+  path.resolve(__dirname, '../../../../docs/showcase/assets/sprites/moss_brick.ashfox'),
   'utf8',
 );
 const worldSource = `ashfox 1

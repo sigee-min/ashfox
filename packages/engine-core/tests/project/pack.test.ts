@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readDirectoryWorkspace, isDirectorySource } from '../../src';
-const file = path.resolve(__dirname, '../../../../showcase/.ashfoxworkspace');
+const file = path.resolve(__dirname, '../../../../docs/showcase/.ashfoxworkspace');
 const original = JSON.parse(fs.readFileSync(file, 'utf8'));
 original.exports.push({
   name: 'clockwork_tram_java_block',

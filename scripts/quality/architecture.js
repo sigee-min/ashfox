@@ -77,7 +77,6 @@ const workspacePackagesIn = (scope) =>
 
 const workspacePackages = architecturePolicy.workspaceSourceScopes.flatMap(workspacePackagesIn);
 const ownerWorkspaces = architecturePolicy.workspaceSourceScopes.flatMap(workspaceOwnersIn);
-const sourceRoots = workspacePackages.map(({ sourceRoot }) => sourceRoot);
 const maxFileLines = qualityPolicy.maxSourceFileLines;
 const maxFileStemLength = qualityPolicy.maxCodeFileStemLength;
 const maxFunctionLines = qualityPolicy.maxFunctionLines;
@@ -388,7 +387,7 @@ const reportArchitectureFindings = (findings) => {
   printFindings(
     findings.inlineSdkStrings,
     (f) =>
-      `architecture: forbidden inline shader/SDK string array in ${f.file} (use library/sdk/* files)`,
+      `architecture: forbidden inline shader/SDK string array in ${f.file} (use packages/library/sdk/* files)`,
   );
   printFindings(
     findings.oversizedScriptSiteFiles,

@@ -6,8 +6,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const WORKFLOW_PATH = '.github/workflows/ci.yml';
 const ACTION_PATH = '.github/actions/setup-workspace/action.yml';
 
-/** Privileged controllers cannot check out a repository or execute its code. */
-const WRITE_JOBS = Object.freeze(['review-reset', 'quality']);
+/** No checkout. Only live main may fetch its two SHA-pinned control modules. */
+const WRITE_JOBS = Object.freeze(['quality']);
 const CONTROL_ACTIONS =
   /^actions\/(?:setup-node|download-artifact|upload-artifact\/merge|cache\/save)@/;
 const MAIN_PUSH = /env\.CI_ON_MAIN_PUSH == 'true'/;
@@ -64,13 +64,32 @@ const saveTemplate = (step, steps) => {
 
 const hasWrite = (text) => /:\s*['\"]?write(?:-all)?['\"]?\s*(?:[,}#]|$)/m.test(text);
 
+const controllerCommands = new Set([
+  'node "$RUNNER_TEMP/ci-merge.mjs"',
+  'node "$RUNNER_TEMP/ci-prune.mjs" >> "$GITHUB_STEP_SUMMARY"',
+  `|
+          for controller in ci-merge.mjs ci-prune.mjs; do
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/.github/scripts/$controller?ref=$GITHUB_SHA" > "$RUNNER_TEMP/$controller"
+          done`,
+]);
+
+const isMainController = (step, run) => {
+  if (run.includes('$RUNNER_TEMP/ci-') || run.includes('/contents/.github/scripts/')) {
+    if (stepIf(step) !== "env.CI_ON_MAIN_PUSH == 'true' && steps.main.outputs.live == 'true'")
+      throw new Error('Controller requires current main');
+    if (!controllerCommands.has(run)) throw new Error('Invalid main controller command');
+    return true;
+  }
+  return false;
+};
 const assertControlSteps = ({ id, text }) => {
   for (const step of stepBlocks(text, 6)) {
     const action = /^\s*(?:- )?uses: (.+)$/m.exec(step)?.[1];
     if (action && !CONTROL_ACTIONS.test(action)) {
       throw new Error(`${WORKFLOW_PATH}: ${id} privileged job cannot use ${action}`);
     }
-    const run = step.split(/^\s+(?:- )?run: ?/m)[1] ?? '';
+    const run = step.split(/^\s+(?:- )?run: ?/m)[1]?.trim() ?? '';
+    if (isMainController(step, run)) continue;
     if (
       /\b(?:scripts\/|apps\/|packages\/|npm\b|pnpm\b|yarn\b|git\s+(?:checkout|clone)|source\b)/.test(
         run,
@@ -106,15 +125,25 @@ const assertPermissions = (workflow, jobs) => {
 };
 
 /** `{ family: template }` of every cache save, asserting the single write switch per saver. */
+const assertCacheGuard = (id, step) => {
+  if (
+    !MAIN_PUSH.test(stepIf(step)) ||
+    !stepIf(step).includes(
+      id === 'quality'
+        ? "steps.publish.outputs.live == 'true'"
+        : "steps.live.outputs.current == 'true'",
+    )
+  ) {
+    throw new Error(`${WORKFLOW_PATH}: ${id} saves a cache off CI_ON_MAIN_PUSH`);
+  }
+};
 const cacheSavers = (jobs, action) => {
   const savers = [];
   for (const { id, text } of jobs) {
     const steps = stepBlocks(text, 6);
     for (const step of steps) {
       if (/uses: actions\/cache\/save@/.test(step)) {
-        if (!MAIN_PUSH.test(stepIf(step))) {
-          throw new Error(`${WORKFLOW_PATH}: ${id} saves a cache off CI_ON_MAIN_PUSH`);
-        }
+        assertCacheGuard(id, step);
         savers.push(saveTemplate(step, steps));
       }
       if (/uses: \.\/\.github\/actions\/setup-workspace/.test(step) && /save-cache:/.test(step)) {
@@ -134,7 +163,11 @@ const actionSavers = (action) => {
     .filter((step) => /uses: actions\/cache\/save@/.test(step))
     .map((step) => {
       const condition = stepIf(step);
-      if (!/inputs\.save-cache == 'true'/.test(condition) || /github\./.test(condition)) {
+      if (
+        !condition.includes("steps.live.outputs.current == 'true'") ||
+        !/inputs\.save-cache == 'true'/.test(condition) ||
+        /github\./.test(condition)
+      ) {
         throw new Error(`${ACTION_PATH}: save must be gated by the save-cache input alone`);
       }
       return saveTemplate(step, steps);
@@ -166,6 +199,21 @@ const liveCacheFamilies = (workflow, action) => {
   return Object.fromEntries(families);
 };
 
+// Composite steps run on their caller's VM. Inspect their cache keys and
+// permissions alongside the calling job without adding any check records.
+export const expandWorkSteps = (workflow) =>
+  workflow.replace(
+    /^      - uses: \.\/\.github\/actions\/ci-(static|products|delivery)\n(?:        .*\n)*/gm,
+    (_, name) => {
+      const action = readFileSync(
+        path.join(ROOT, '.github/actions', 'ci-' + name, 'action.yml'),
+        'utf8',
+      );
+      const steps = action.split('  steps:\n')[1];
+      return steps.replace(/^    /gm, '      ');
+    },
+  );
+
 const readAction = () => readFileSync(path.join(ROOT, ACTION_PATH), 'utf8');
 
 /**
@@ -185,5 +233,30 @@ export const assertWorkflowGuards = (workflow, action = readAction()) => {
   const jobs = jobBlocks(workflow);
   assertPermissions(workflow, jobs);
   assertNodeModulesKey(workflow, action);
-  return liveCacheFamilies(workflow, action);
+  return liveCacheFamilies(expandWorkSteps(workflow), action);
+};
+
+export const assertCheckRecords = (workflow, matrix) => {
+  const jobs = jobBlocks(workflow);
+  if (/^ {4}(uses|strategy):/m.test(workflow))
+    throw new Error('Unexpected matrix or reusable workflow');
+  const records = jobs.map(({ id, text }) => {
+    const name = /^    name: (.+)$/m.exec(text)?.[1];
+    if (!id.startsWith('tests')) return name ?? id;
+    const index = Number(id.slice(5)) - 1;
+    const shard = matrix.include[index]?.shard;
+    if (!shard || index !== shard - 1) throw new Error('Unexpected check records');
+    const row = 'fromJSON(needs.prepare.outputs.matrix).include[' + index + ']';
+    if (
+      !text.includes('    if: ' + row + '.run\n') ||
+      !text.includes('toJSON(' + row + ')') ||
+      !text.includes('    SHARD: ' + shard + '\n')
+    )
+      throw new Error('Invalid test matrix');
+    return name;
+  });
+  const expected = ['prepare', 'products', 'tests (1)', 'tests (2)', 'tests (3)', 'quality'];
+  if (records.join('|') !== expected.join('|') || matrix.include.length !== records.length - 3)
+    throw new Error('Unexpected check records ' + records);
+  return records;
 };

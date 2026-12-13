@@ -11,7 +11,7 @@ import {
   mountAshfoxWorldWater as mountWorldWater,
   resolveAshfoxTerrainArray,
   resolveCameraWaterSample,
-} from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
 import { mockFramebufferBlit } from '../support/csmrenderer';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';

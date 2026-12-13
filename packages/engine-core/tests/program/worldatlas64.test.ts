@@ -39,7 +39,7 @@ const files = new Map<string, DirectoryFile>();
 for (const mod of NON_WORLD_TILE_MODULES) {
   const spec = `std/sprite/tile/${mod}`;
   const logicalPath = virtualLibraryLogicalPath(spec);
-  const source = fs.readFileSync(path.join(REPO_ROOT, logicalPath), 'utf8');
+  const source = fs.readFileSync(path.join(REPO_ROOT, 'packages', logicalPath), 'utf8');
   files.set(logicalPath, { path: logicalPath, source });
 }
 

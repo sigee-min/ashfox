@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { getWorldLighting, registerSharedTextures } from '../../../library/sdk/three/adapters/v185';
+import {
+  getWorldLighting,
+  registerSharedTextures,
+} from '../../../packages/library/sdk/three/adapters/v185';
 import { isThreeInstancedMesh, isThreeTexture } from './threeGuards';
 
 type MeshoptDecoderType = Parameters<GLTFLoader['setMeshoptDecoder']>[0] & {

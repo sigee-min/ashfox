@@ -1,0 +1,9 @@
+name: TypeScript project cache
+description: Restore or publish matched declarations and incremental metadata
+inputs:
+  operation:
+    required: true
+    description: restore or save
+runs:
+  using: node24
+  main: index.mjs

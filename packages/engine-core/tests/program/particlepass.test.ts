@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
+import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import {
   createWorldParticlesController,
   THREE_V185_ADAPTER,
-} from '../../../../library/sdk/three/adapters/v185';
-import { WorldParticlePass } from '../../../../library/sdk/three/core/worldParticlePass';
-import type { WorldVolumeLighting } from '../../../../library/sdk/three/core/worldVolume';
+} from '../../../../packages/library/sdk/three/adapters/v185';
+import { WorldParticlePass } from '../../../../packages/library/sdk/three/core/worldParticlePass';
+import type { WorldVolumeLighting } from '../../../../packages/library/sdk/three/core/worldVolume';
 import { ALL_STD_PRESETS } from '../support/worldparticles';
 
 const scene = new THREE.Scene();

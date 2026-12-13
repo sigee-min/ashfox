@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
-import '../../../../library/sdk/three/adapters/v185';
-import { createWorldPointShadows } from '../../../../library/sdk/three/core/worldPointShadows';
-import { markPointCasterDynamic } from '../../../../library/sdk/three/core/shadowCasters';
-import { createPointShadowRenderer } from '../../../../library/sdk/three/adapters/v185/pointShadowFace';
+import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
+import '../../../../packages/library/sdk/three/adapters/v185';
+import { createWorldPointShadows } from '../../../../packages/library/sdk/three/core/worldPointShadows';
+import { markPointCasterDynamic } from '../../../../packages/library/sdk/three/core/shadowCasters';
+import { createPointShadowRenderer } from '../../../../packages/library/sdk/three/adapters/v185/pointShadowFace';
 import { mockRenderer, renderShadowDraws } from '../support/csmrenderer';
 
 function assertGlobalPerFrameBudgetCap(): void {

@@ -33,7 +33,12 @@ structure opal_kiln {
 
 const { ambient } = resolveWorldAmbient(file, () =>
   fs.readFileSync(
-    path.resolve(__dirname, '../../../..', virtualLibraryLogicalPath(WORLD_AMBIENT_STD_MODULE)),
+    path.resolve(
+      __dirname,
+      '../../../..',
+      'packages',
+      virtualLibraryLogicalPath(WORLD_AMBIENT_STD_MODULE),
+    ),
     'utf8',
   ),
 );

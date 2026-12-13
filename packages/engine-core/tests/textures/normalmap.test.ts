@@ -28,7 +28,7 @@ const validator = require('gltf-validator') as {
 };
 
 const loadStdLibs = (): Map<string, string> => {
-  const stdDir = path.resolve(__dirname, '../../../../library/std');
+  const stdDir = path.resolve(__dirname, '../../../../packages/library/std');
   const out = new Map<string, string>();
   for (const rel of fs.readdirSync(stdDir, { recursive: true }) as string[]) {
     if (!rel.endsWith('.ashfox')) continue;

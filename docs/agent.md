@@ -60,7 +60,7 @@ and the smallest user action needed; do not claim setup or review succeeded.
 ## Read the references before authoring
 
 The installed CLI is self-describing and carries the full embedded documentation
-and standard library (`library/std/*`) offline:
+and standard library (`packages/library/std/*`) offline:
 
 ```sh
 npx --no-install ashfox docs                         # List canonical documentation topics
@@ -75,7 +75,7 @@ npx --no-install ashfox library std eject <module>   # Copy module into assets/m
 You can also read [repository layout](https://ashfox.io/docs/guides/repository-layout/) and
 [execution modes](https://ashfox.io/docs/guides/choose-a-format/), or browse the
 [DSL overview](https://ashfox.io/docs/language/reference/) and showcase assets under
-`showcase/`. Follow their linked examples and import `"std/..."` modules directly.
+`docs/showcase/`. Follow their linked examples and import `"std/..."` modules directly.
 
 | Task | Required reading |
 | --- | --- |

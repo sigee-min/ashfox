@@ -1,6 +1,6 @@
 import { round2 } from '@ashfox/internal-contracts';
-import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
-import { WORLD_TIME_STAGES } from '../../../../../library/sdk/spec/timeStages';
+import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
+import { WORLD_TIME_STAGES } from '../../../../../packages/library/sdk/spec/timeStages';
 import type { WorldTimeStageSpec } from './contract';
 
 type Rgb = readonly [number, number, number];

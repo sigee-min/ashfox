@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { mountAshfoxWorldWater } from '../../../library/sdk/three/adapters/v185';
+import type { mountAshfoxWorldWater } from '../../../packages/library/sdk/three/adapters/v185';
 
 const OBSERVATION_FOG_FRAGMENT = THREE.ShaderChunk.fog_fragment.replace(
   'mix( gl_FragColor.rgb, fogColor, fogFactor )',

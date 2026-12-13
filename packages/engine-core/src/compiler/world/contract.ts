@@ -1,7 +1,7 @@
 import type { CameraViews } from '../camera/views';
-import type { WorldAmbienceWire } from '../../../../../library/sdk/spec/ambience';
-import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
-import type { ResolvedWater } from '../../../../../library/sdk/spec/worldManifest';
+import type { WorldAmbienceWire } from '../../../../../packages/library/sdk/spec/ambience';
+import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
+import type { ResolvedWater } from '../../../../../packages/library/sdk/spec/worldManifest';
 import type {
   WorldBiomeId,
   WorldBridgeStyle,

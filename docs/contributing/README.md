@@ -5,7 +5,7 @@ assets, configure an asset workspace or integrate build outputs into a game,
 start with the [Ashfox user documentation](../README.md).
 
 Read [.github/CONTRIBUTING.md](../../.github/CONTRIBUTING.md) for repository setup and verification.
-The [development manifest](../../config/development-manifest.json) remains the repository
+The [development manifest](../../scripts/config/development-manifest.json) remains the repository
 rule authority; these guides explain workflows without defining parallel policy.
 
 | Contributor task | Guide |

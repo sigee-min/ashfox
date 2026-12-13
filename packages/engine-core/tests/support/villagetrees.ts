@@ -41,7 +41,9 @@ export const assertSettlementTreeTiers = (product: WorldProduct): void => {
   }
 };
 
-export const densityGateOf = (product: WorldProduct) =>
+export const densityGateOf = (
+  product: WorldProduct,
+): ReturnType<typeof collectCivilAuditGates>[number] =>
   collectCivilAuditGates(product, createCivilPathQueries(product)).find(
     (g) => g.id === 'village_tree_density',
   )!;

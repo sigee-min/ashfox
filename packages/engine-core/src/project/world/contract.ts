@@ -1,10 +1,10 @@
-import type { CameraOverrides } from '../../../../../library/sdk/spec/camera';
+import type { CameraOverrides } from '../../../../../packages/library/sdk/spec/camera';
 import { SourceInputError, type SourceInputDetail } from '../source/failure';
 import type { RawDeclaredOutput } from '../directory/declarations';
 import type { LookBlockSpec } from '../directory/lookDecl';
 import type { RawDeclaredPreview } from '../directory/previewDecl';
 import type { SourceSpan } from '../source/contract';
-import type { WaterFoamStyle, WaterPresetId } from '../../../../../library/sdk/spec/water';
+import type { WaterFoamStyle, WaterPresetId } from '../../../../../packages/library/sdk/spec/water';
 import type { WorldBoulevardSpec } from './boulevard/contract';
 import type { WorldZoneSpec } from './zone/contract';
 

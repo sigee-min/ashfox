@@ -4,14 +4,14 @@ import {
   wetShelterChunkAt,
   type WetShelterPartition,
   type ShelterColumnGrid,
-} from '../../../library/sdk/spec/wetness';
+} from '../../library/sdk/spec/wetness';
 import { WORLD_WEATHER_PRESETS } from '@ashfox/engine-core/exports/worldSdk';
 import type {
   AshfoxWorldChunkMeta,
   AshfoxWorldStateMeta,
   createAshfoxWorldAtmosphere,
   createWorldLifeController,
-} from '../../../library/sdk/three/adapters/v185';
+} from '../../../packages/library/sdk/three/adapters/v185';
 import type { WorldObservationLook, WorldObservationPayload } from './observation/contract';
 
 type Atmosphere = Pick<

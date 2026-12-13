@@ -9,7 +9,7 @@ import {
   type SoundSourceUnit,
 } from '../../src';
 
-const STD_SOUND_DIR = path.resolve(__dirname, '../../../../library/std/sound');
+const STD_SOUND_DIR = path.resolve(__dirname, '../../../../packages/library/std/sound');
 
 const loadModule = (rel: string): SoundSourceUnit => {
   const full = path.join(STD_SOUND_DIR, rel);

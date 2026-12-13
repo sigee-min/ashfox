@@ -11,7 +11,7 @@ import {
 } from '../../src';
 import { decodePrimitive, parseGlb } from './blockglb';
 
-const STD_DIR = path.join(path.resolve(__dirname, '../../../..'), 'library', 'std');
+const STD_DIR = path.join(path.resolve(__dirname, '../../../..'), 'packages/library/std');
 
 const loadStd = (dir: string, rel = '', out = new Map<string, string>()): Map<string, string> => {
   for (const entry of fs

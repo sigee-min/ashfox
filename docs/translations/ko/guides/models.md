@@ -4,7 +4,7 @@
 
 ## 정적 소품으로 시작하기
 
-`showcase/assets/models/tideline_heron.ashfox`, `showcase/assets/models/climbing_gecko.ashfox`, 또는 [스타터 다운로드](/downloads/starter.zip)에서 시작하세요. 내장 표준 라이브러리 모듈은 `ashfox library std list model` 및 `ashfox library std list core`로 조회할 수 있습니다. 에셋 폴더에서 실행하세요.
+`docs/showcase/assets/models/tideline_heron.ashfox`, `docs/showcase/assets/models/climbing_gecko.ashfox`, 또는 [스타터 다운로드](/downloads/starter.zip)에서 시작하세요. 내장 표준 라이브러리 모듈은 `ashfox library std list model` 및 `ashfox library std list core`로 조회할 수 있습니다. 에셋 폴더에서 실행하세요.
 
 {{source-code:0}}
 
@@ -28,11 +28,11 @@ GLB는 엔진용 모델이고 PNG는 그 모델의 관찰 이미지입니다. �
 
 | 프로파일    | 예제                                                 | 보여주는 구성                                                                                                                   |
 | ----------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `creature` | `showcase/assets/models/tideline_heron.ashfox` | 한 골격에 대기 동작과 사냥 동작 연결 |
-| `creature` | `showcase/assets/models/climbing_gecko.ashfox` | 마감 모듈 분리와 팔다리 대칭 |
-| `creature` | `showcase/assets/models/gliding_ray.ashfox` | 로컬 피벗을 중심으로 움직이는 지느러미 |
-| `prop` | `showcase/assets/models/orchard_automaton.ashfox` | 관절로 움직이는 수확 장치 |
-| `prop` | `showcase/assets/models/clockwork_tram.ashfox` | 고정된 전차 위에서 움직이는 집전기 |
+| `creature` | `docs/showcase/assets/models/tideline_heron.ashfox` | 한 골격에 대기 동작과 사냥 동작 연결 |
+| `creature` | `docs/showcase/assets/models/climbing_gecko.ashfox` | 마감 모듈 분리와 팔다리 대칭 |
+| `creature` | `docs/showcase/assets/models/gliding_ray.ashfox` | 로컬 피벗을 중심으로 움직이는 지느러미 |
+| `prop` | `docs/showcase/assets/models/orchard_automaton.ashfox` | 관절로 움직이는 수확 장치 |
+| `prop` | `docs/showcase/assets/models/clockwork_tram.ashfox` | 고정된 전차 위에서 움직이는 집전기 |
 
 `std/model/` 아래 표준 키트(`rig/{biped,quadruped,winged,winged_quadruped,slime,mushroom}`, `motion/{humanoid/*,quadruped,winged,monster_cute,nature}`, `armor/{helm,cuirass,shield}`, `weapon/{sword,axe,bow,staff,shield,polearm,dagger}`, `nature/{foliage,rock}`)도 함께 제공되며 `ashfox library std list model`로 전체를 조회할 수 있습니다.
 

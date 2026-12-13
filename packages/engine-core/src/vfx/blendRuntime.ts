@@ -1,4 +1,4 @@
-import { VFX_RUNTIME_BLEND } from '../../../../library/sdk/spec/vfx';
+import { VFX_RUNTIME_BLEND } from '../../../../packages/library/sdk/spec/vfx';
 import type { VfxBlendMode } from './contract';
 
 /**

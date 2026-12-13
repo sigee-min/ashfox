@@ -1,9 +1,9 @@
 // Browser entry for the optional sdkambience.test.ts evidence render.
-import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
-import { WORLD_AMBIENCE_TUNING } from '../../../../library/sdk/spec/ambience';
+import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
+import { WORLD_AMBIENCE_TUNING } from '../../../../packages/library/sdk/spec/ambience';
 import * as THREE from 'three';
-import { createSoundService } from '../../../../library/sdk/three/core/soundPool';
-import { createWorldAmbience } from '../../../../library/sdk/three/core/worldAmbience';
+import { createSoundService } from '../../../../packages/library/sdk/three/core/soundPool';
+import { createWorldAmbience } from '../../../../packages/library/sdk/three/core/worldAmbience';
 import { encodeWav } from '../../../audio-core/src/wav';
 
 const rate = 48000;

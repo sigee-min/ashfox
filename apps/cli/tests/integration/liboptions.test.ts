@@ -35,8 +35,8 @@ for (const badArgs of [
   ['library', 'std', 'catalog', '--to', 'assets/module'],
   ['library', 'search', 'biped', '--to', 'assets/module'],
   ['library', 'std', 'search', 'biped', '--to', 'assets/module'],
-  ['library', 'list', '--workspace', 'showcase/.ashfoxworkspace'],
-  ['library', 'std', 'eject', 'model/rig/biped', '--workspace', 'showcase/.ashfoxworkspace'],
+  ['library', 'list', '--workspace', 'docs/showcase/.ashfoxworkspace'],
+  ['library', 'std', 'eject', 'model/rig/biped', '--workspace', 'docs/showcase/.ashfoxworkspace'],
   ['library', 'std', 'catalog', '--domain', 'model'],
 ]) {
   const bad = runCli(badArgs);
@@ -77,9 +77,9 @@ const repeatCatalog = runCli([
   'std',
   'catalog',
   '--workspace',
-  'showcase/.ashfoxworkspace',
+  'docs/showcase/.ashfoxworkspace',
   '--workspace',
-  'showcase/.ashfoxworkspace',
+  'docs/showcase/.ashfoxworkspace',
   '--json',
 ]);
 assert.equal(repeatCatalog.status, 0, repeatCatalog.stderr);

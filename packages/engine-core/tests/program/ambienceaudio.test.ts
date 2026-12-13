@@ -19,8 +19,8 @@ import {
   type AmbienceReverbSpace,
   type WorldAmbiencePresetWire,
   type WorldAmbienceWire,
-} from '../../../../library/sdk/spec/ambience';
-import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
+} from '../../../../packages/library/sdk/spec/ambience';
+import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import {
   ambienceReverbAssetId,
   compileAmbienceSoundAssets,
@@ -151,7 +151,10 @@ const testMixerVectorsAndTiers = (): void => {
     { ultra: 48, high: 32, balanced: 24, mobile: 12 },
   );
   const vectors = JSON.parse(
-    fs.readFileSync(path.join(REPO_ROOT, 'library/sdk/spec/ambience.vectors.json'), 'utf8'),
+    fs.readFileSync(
+      path.join(REPO_ROOT, 'packages/library/sdk/spec/ambience.vectors.json'),
+      'utf8',
+    ),
   );
   const tol: number = vectors.tolerance;
   for (const v of vectors.distanceGain) {

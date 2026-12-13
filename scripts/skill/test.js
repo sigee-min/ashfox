@@ -55,7 +55,7 @@ try {
       '-c',
       [
         'from pathlib import Path',
-        'source = Path("skills/ashfox/scripts/sync.py").read_text()',
+        'source = Path("docs/skills/ashfox/scripts/sync.py").read_text()',
         'compile(source, "sync.py", "exec")',
       ].join('; '),
     ],

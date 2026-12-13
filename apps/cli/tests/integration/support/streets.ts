@@ -4,7 +4,7 @@ import { WORLD_PROP_IDS } from '../../../../../packages/engine-core/src/project/
 import {
   WORLD_FAUNA_CLIPS,
   WORLD_VEHICLE_MODELS,
-} from '../../../../../library/sdk/spec/lifeModels';
+} from '../../../../../packages/library/sdk/spec/lifeModels';
 import {
   districtFiles,
   districtSource,

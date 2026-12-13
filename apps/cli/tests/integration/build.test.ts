@@ -28,15 +28,15 @@ fs.mkdirSync(path.join(project, 'assets/models'), { recursive: true });
 fs.mkdirSync(path.join(project, 'assets/sprites'), { recursive: true });
 fs.mkdirSync(path.join(project, 'assets/sounds'), { recursive: true });
 fs.copyFileSync(
-  path.join(root, 'showcase/assets/models/tideline_heron.ashfox'),
+  path.join(root, 'docs/showcase/assets/models/tideline_heron.ashfox'),
   path.join(project, 'assets/models/tideline_heron.ashfox'),
 );
 fs.copyFileSync(
-  path.join(root, 'showcase/assets/sprites/seed_pouch.ashfox'),
+  path.join(root, 'docs/showcase/assets/sprites/seed_pouch.ashfox'),
   path.join(project, 'assets/sprites/seed_pouch.ashfox'),
 );
 fs.copyFileSync(
-  path.join(root, 'showcase/assets/sounds/leaf_steps.ashfox'),
+  path.join(root, 'docs/showcase/assets/sounds/leaf_steps.ashfox'),
   path.join(project, 'assets/sounds/leaf_steps.ashfox'),
 );
 const config = path.join(project, '.ashfoxworkspace');

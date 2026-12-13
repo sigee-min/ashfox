@@ -8,7 +8,9 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const { collectWorldPackage } = require(path.join(repoRoot, 'scripts/landing/build/compile.js'));
-const { worldChunkFile } = require(path.join(repoRoot, 'library/sdk/spec/worldManifest.ts'));
+const { worldChunkFile } = require(
+  path.join(repoRoot, 'packages/library/sdk/spec/worldManifest.ts'),
+);
 
 const makeMinimalGlb = (triangles) => {
   const doc = {

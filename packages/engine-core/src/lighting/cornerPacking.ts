@@ -1,7 +1,7 @@
 import {
   WORLD_LIGHT_BAKE,
   type WorldLightBakeSpec,
-} from '../../../../library/sdk/spec/worldManifest';
+} from '../../../../packages/library/sdk/spec/worldManifest';
 
 // The cached sample reserves five bits each for the tint triple and block light.
 const FIELD_BITS = 5;

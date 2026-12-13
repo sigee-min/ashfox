@@ -16,7 +16,7 @@ const implicitPaths = implicitStdModules('model').map(virtualLibraryLogicalPath)
 const implicitSources = Object.fromEntries(
   implicitPaths.map((file) => [
     file,
-    fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n'),
+    fs.readFileSync(path.join(root, 'packages', file), 'utf8').replace(/\r\n/g, '\n'),
   ]),
 );
 
@@ -189,9 +189,9 @@ try {
   verifyCachedDepthLimit(path.join(temp, 'depth'));
   verifyDiamondSnapshots(path.join(temp, 'diamond'));
   for (const [folder, file, kind] of [
-    ['showcase/assets', 'sprites/seed_pouch.ashfox', 'sprite'],
-    ['showcase/assets', 'models/tideline_heron.ashfox', 'model'],
-    ['showcase/assets', 'sounds/leaf_steps.ashfox', 'sound'],
+    ['docs/showcase/assets', 'sprites/seed_pouch.ashfox', 'sprite'],
+    ['docs/showcase/assets', 'models/tideline_heron.ashfox', 'model'],
+    ['docs/showcase/assets', 'sounds/leaf_steps.ashfox', 'sound'],
   ]) {
     const baseDir = path.join(temp, kind, folder.endsWith('/assets') ? 'assets' : '');
     fs.cpSync(path.join(root, folder), baseDir, { recursive: true });
@@ -261,7 +261,7 @@ try {
   fs.writeFileSync(pouch, original);
   // Relative imports resolve by exact name on every OS, not by the host's case folding.
   const gateDir = path.join(temp, 'gate/assets');
-  fs.cpSync(path.join(root, 'showcase/assets'), gateDir, { recursive: true });
+  fs.cpSync(path.join(root, 'docs/showcase/assets'), gateDir, { recursive: true });
   const gate = path.join(gateDir, 'structures/kiln_hall.ashfox');
   const gateSource = fs.readFileSync(gate, 'utf8');
   fs.writeFileSync(gate, gateSource.replace('../module/quay/quay', '../module/quay/Quay'));

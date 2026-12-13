@@ -105,7 +105,7 @@ const isAmbientDeclarationUsed = (text, importSpecs) => {
  */
 const orphanDeclarationFiles = ({
   repoRoot,
-  scopeRoots = ['packages', 'library/sdk/three', 'apps', 'scripts'],
+  scopeRoots = ['packages', 'apps', 'scripts'],
   declaredTypes = packageTypeTargets(repoRoot),
   importSpecs = collectRepoImportSpecifiers(repoRoot, scopeRoots),
 }) => {
@@ -136,7 +136,7 @@ const collectInvokedScriptPaths = (repoRoot) => {
     'apps/site/scripts/viewer.test.mjs',
     'packages/engine-core/package.json',
     'packages/audio-core/package.json',
-    'scripts/quality/runParallelChecks.js',
+    'scripts/quality/ciGroups.js',
     'scripts/landing/build.js',
     'scripts/docs/build.js',
   ];
@@ -261,7 +261,7 @@ const scriptAndSiteFindings = ({ repoRoot }) => {
     }
   }
   const unreachable = jsFiles.filter((rel) => !visited.has(rel)).sort(compareText);
-  const allRepoCode = ['packages', 'apps', 'scripts', 'library'].flatMap((scope) =>
+  const allRepoCode = ['packages', 'apps', 'scripts'].flatMap((scope) =>
     walkFiles(path.join(repoRoot, scope), repoRoot, (rel) => CODE_FILE_RE.test(rel)),
   );
   const tokenIndex = allRepoCode.map((rel) => ({

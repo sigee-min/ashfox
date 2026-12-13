@@ -1,7 +1,7 @@
 import {
   createWetShelterSampler,
   type WetShelterChunk,
-} from '../../../../../../../library/sdk/spec/wetness';
+} from '../../../../../../../packages/library/sdk/spec/wetness';
 import { chunkLodSteps } from './worldBorder';
 import { collectChunkOverhangColliders } from './worldMesh';
 import type { WorldProduct } from '../../../../compiler/world/contract';

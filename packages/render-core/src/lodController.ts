@@ -3,7 +3,7 @@ import {
   readAshfoxLodMeta,
   readLodDistances,
   visitTierRoots,
-} from '../../../library/sdk/three/adapters/v185';
+} from '../../../packages/library/sdk/three/adapters/v185';
 import { measureBaseGeometry, measureNodesGeometry, type MeshGeomStats } from './lodStats';
 
 interface LodState {

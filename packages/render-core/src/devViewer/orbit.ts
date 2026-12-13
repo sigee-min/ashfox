@@ -3,7 +3,7 @@ import {
   type WorldMetaView,
   computePlayableWorldBounds,
   computeRenderedSceneBounds,
-} from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import type { DevInspectRef, OrbitState, ViewerContext } from './contract';
 import { renderInspectSelection } from './dom';
 

@@ -30,14 +30,11 @@
     "noUnusedParameters": true
   },
   "include": [
-    "packages/engine-core/src/**/*",
-    "packages/internal-contracts/src/**/*",
-    "packages/audio-core/src/**/*",
-    "packages/asset-build/src/**/*",
-    "apps/cli/src/**/*",
-    "packages/render-core/src/**/*",
-    "library/sdk/three/**/*.ts",
-    "library/sdk/spec/**/*.ts",
-    "library/sdk/shader-core/**/*.ts"
+    "apps/*/src/**/*",
+    "packages/*/src/**/*",
+    "packages/library/sdk/**/*.ts",
+    "apps/*/tests/**/*.ts",
+    "packages/*/tests/**/*.ts",
+    "scripts/tests/**/*.ts"
   ]
 }

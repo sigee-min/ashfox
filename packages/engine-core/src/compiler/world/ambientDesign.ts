@@ -7,7 +7,7 @@ import {
   type AmbientPresetId,
   type AmbientSpriteShape,
   type WorldAmbientPreset,
-} from '../../../../../library/sdk/spec/ambient';
+} from '../../../../../packages/library/sdk/spec/ambient';
 import type { Vec3 } from '../../model/identity';
 import type { AshfoxExpr } from '../../project/program/syntax/blockAst';
 import { decodeUnitNumber } from '../../project/program/syntax/blockLowering';

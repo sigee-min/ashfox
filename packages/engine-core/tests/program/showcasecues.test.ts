@@ -6,7 +6,7 @@ import * as path from 'node:path';
 // VFX entry that workspace declares. Std motion cues are held to the std cue vocabulary by the
 // std export gate; ids the showcase writes itself have no excuse to resolve to nothing.
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const SHOWCASE = path.join(REPO_ROOT, 'showcase');
+const SHOWCASE = path.join(REPO_ROOT, 'docs/showcase');
 
 interface Manifest {
   readonly packages: readonly {

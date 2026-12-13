@@ -43,7 +43,7 @@ const loadStdFiles = (): { path: string; source: string }[] => {
       }
     }
   };
-  walk(path.join(REPO_ROOT, 'library', 'std'), '');
+  walk(path.join(REPO_ROOT, 'packages/library/std'), '');
   return out;
 };
 

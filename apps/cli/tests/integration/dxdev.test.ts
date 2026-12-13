@@ -48,7 +48,7 @@ const testGaplessOggLoop = async (temp: string): Promise<void> => {
   const loopDir = path.join(temp, 'ogg-loop');
   fs.mkdirSync(loopDir, { recursive: true });
   const soundPath = path.join(loopDir, 'wind_tunnel.ashfox');
-  fs.copyFileSync(path.join(root, 'showcase/assets/sounds/wind_tunnel.ashfox'), soundPath);
+  fs.copyFileSync(path.join(root, 'docs/showcase/assets/sounds/wind_tunnel.ashfox'), soundPath);
   const baseConfig = readSnapshot(soundPath).config;
   const configPath = path.join(loopDir, '.ashfoxworkspace');
   fs.writeFileSync(
@@ -122,7 +122,7 @@ const testDevWatchAndInspect = async (temp: string): Promise<void> => {
   const devDir = path.join(temp, 'dev-watch');
   fs.mkdirSync(devDir, { recursive: true });
   const modelPath = path.join(devDir, 'tideline_heron.ashfox');
-  fs.copyFileSync(path.join(root, 'showcase/assets/models/tideline_heron.ashfox'), modelPath);
+  fs.copyFileSync(path.join(root, 'docs/showcase/assets/models/tideline_heron.ashfox'), modelPath);
   const child = spawn(process.execPath, [cli, 'dev', modelPath, '--port', '0', '--no-open'], {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -282,7 +282,7 @@ const testDevSelectedAuditScore = async (temp: string): Promise<void> => {
   fs.mkdirSync(path.join(devDir, 'assets/models'), { recursive: true });
   fs.mkdirSync(path.join(devDir, 'assets/structures'), { recursive: true });
   const modelPath = path.join(devDir, 'assets/models/tideline_heron.ashfox');
-  fs.copyFileSync(path.join(root, 'showcase/assets/models/tideline_heron.ashfox'), modelPath);
+  fs.copyFileSync(path.join(root, 'docs/showcase/assets/models/tideline_heron.ashfox'), modelPath);
   fs.writeFileSync(
     path.join(devDir, 'assets/structures/stone_pad.ashfox'),
     'ashfox 1\nstructure stone_pad {\n  size = (5b, 3b, 5b);\n  data_version = 3955;\n' +
@@ -345,7 +345,10 @@ const main = async (): Promise<void> => {
     await testDevWatchAndInspect(temp);
     Object.assign(globalThis, { ASHFOX_DEV_VIEWER_BUNDLE: '' });
     const modelPath = path.join(temp, 'tideline_heron.ashfox');
-    fs.copyFileSync(path.join(root, 'showcase/assets/models/tideline_heron.ashfox'), modelPath);
+    fs.copyFileSync(
+      path.join(root, 'docs/showcase/assets/models/tideline_heron.ashfox'),
+      modelPath,
+    );
     await testDevBrowserFailure(modelPath, path.join(temp, 'missing-browser'), [], /ENOENT/);
     await testDevBrowserFailure(
       modelPath,

@@ -53,7 +53,7 @@ const resolveShard = (shard) => {
 /**
  * LPT over measured weights into `total` buckets. An item matching `exclusive` takes the
  * least-loaded bucket that holds no other exclusive item, so each exclusive item owns its own
- * bucket. Returns every bucket as `{ load, items }`; `ciShardPlan.mjs` packs CI jobs with it.
+ * bucket. Returns every bucket as `{ load, items }`; `ciPlan.mjs` packs CI jobs with it.
  */
 const packByWeight = (items, total, weight, exclusive = () => false, key = (item) => item) => {
   const buckets = Array.from({ length: total }, () => ({ load: 0, items: [], exclusive: false }));

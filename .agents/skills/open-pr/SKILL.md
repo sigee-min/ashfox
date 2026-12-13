@@ -9,12 +9,12 @@ description: >-
 # Open PR
 
 Repository workflow runbook for changing Ashfox itself. For authoring `.ashfox`
-assets, use [the published asset skill](../../../skills/ashfox/SKILL.md) instead.
+assets, use [the published asset skill](../../../docs/skills/ashfox/SKILL.md) instead.
 
 ## Steps
 
 1. **Read authority files first**:
-   - [development-manifest.json](../../../config/development-manifest.json) for engineering,
+   - [development-manifest.json](../../../scripts/config/development-manifest.json) for engineering,
      workflow, commit, and quality rules.
    - [codebase.md](../../../docs/architecture/codebase.md) for ownership and
      dependency boundaries.

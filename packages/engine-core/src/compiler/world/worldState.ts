@@ -1,6 +1,6 @@
 import { round2 } from '@ashfox/internal-contracts';
-import type { WorldAmbienceWire } from '../../../../../library/sdk/spec/ambience';
-import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
+import type { WorldAmbienceWire } from '../../../../../packages/library/sdk/spec/ambience';
+import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
 import { computeStructureLighting } from '../structure/mesh/lighting';
 import { describeBlockState } from '../structure/tiles/blocks';
 import type { ResolvedWorldAmbience } from './ambienceDesign';

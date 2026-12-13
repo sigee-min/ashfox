@@ -22,7 +22,7 @@ const loadDocsBundle = () => {
 };
 
 const loadStdLibraryBundle = () => {
-  const stdRoot = path.join(repoRoot, 'library', 'std');
+  const stdRoot = path.join(repoRoot, 'packages/library/std');
   const entries = {};
   if (!fs.existsSync(stdRoot)) return entries;
   for (const { relative, fullPath } of collectDirectoryFiles(stdRoot, {

@@ -17,7 +17,7 @@ import { testStructureSource } from '../support/structuresource';
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
 const loadStdLibs = (
-  dir = path.join(REPO_ROOT, 'library/std'),
+  dir = path.join(REPO_ROOT, 'packages/library/std'),
   rel = '',
   out = new Map<string, string>(),
 ): Map<string, string> => {

@@ -263,7 +263,7 @@ const verifySnapshotLexerAndSprites = (heron: CompiledModel): void => {
   assert.equal(Object.isFrozen(frozen.a[1]), true);
 
   const heronMain = fs.readFileSync(
-    path.join(REPO_ROOT, 'showcase/assets/models/tideline_heron.ashfox'),
+    path.join(REPO_ROOT, 'docs/showcase/assets/models/tideline_heron.ashfox'),
     'utf8',
   );
   const lexed = lexProgramSource(heronMain);
@@ -379,7 +379,7 @@ const runBenchmarks = (heron: CompiledModel, vc: ReturnType<typeof verifyStructu
   const modelJson = canonicalJsonString(heron);
   const modelBytes = Buffer.from(modelJson, 'utf8');
   const heronSrc = fs.readFileSync(
-    path.join(REPO_ROOT, 'showcase/assets/models/tideline_heron.ashfox'),
+    path.join(REPO_ROOT, 'docs/showcase/assets/models/tideline_heron.ashfox'),
     'utf8',
   );
   const lexAfter = bench(() => lexProgramSource(heronSrc), 20);

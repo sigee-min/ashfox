@@ -25,7 +25,7 @@ const starter = Object.fromEntries(
 );
 starter['package.json'] = Buffer.from('{"name":"my-ashfox-assets","private":true}\n');
 writeZip('starter.zip', encodeZip(starter));
-const showcaseFiles = sources('showcase');
+const showcaseFiles = sources('docs/showcase');
 const showcaseBytes = encodeZip(showcaseFiles);
 for (const name of ['showcase', 'items', 'game-assets', 'resource-pack']) {
   writeZip(`${name}.zip`, showcaseBytes);
@@ -91,7 +91,7 @@ const filterWebGamePackage = (pkg, scope, keptFiles, showcaseFiles) => {
 const buildWebGameAssets = (showcaseFiles) => {
   const ws = JSON.parse(showcaseFiles['.ashfoxworkspace'].toString('utf8'));
   const pack = (ws.packs ?? []).find((p) => p.name === 'voxel_game');
-  if (!pack) throw new Error('Missing voxel_game pack in showcase/.ashfoxworkspace');
+  if (!pack) throw new Error('Missing voxel_game pack in docs/showcase/.ashfoxworkspace');
   const exportNames = new Set(pack.assets.map((a) => a.source));
   const keptExports = ws.exports.filter((e) => exportNames.has(e.name));
   const scope = collectKeptWebGameScope(ws, keptExports, showcaseFiles);

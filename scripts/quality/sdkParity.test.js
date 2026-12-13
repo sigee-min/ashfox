@@ -39,10 +39,10 @@ const makeFixture = () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-sdk-parity-'));
   fixtures.push(root);
   const kernel = fs.readFileSync(
-    path.join(REPO_ROOT, 'library/sdk/shader-core/noise.core.glsl'),
+    path.join(REPO_ROOT, 'packages/library/sdk/shader-core/noise.core.glsl'),
     'utf8',
   );
-  writeFile(root, 'library/sdk/shader-core/noise.core.glsl', kernel);
+  writeFile(root, 'packages/library/sdk/shader-core/noise.core.glsl', kernel);
   writeFile(
     root,
     'packages/engine-core/src/sdk/index.ts',
@@ -51,30 +51,30 @@ const makeFixture = () => {
   for (const engine of ['three', 'godot', 'unity']) {
     const tuningFile = engine === 'three' ? 'index.ts' : 'tuning.ts';
     writeFile(root, `packages/engine-core/src/sdk/${engine}/${tuningFile}`, ATMO_GENERATOR);
-    writeFile(root, `library/sdk/${engine}/runtime.txt`, 'ignored');
+    writeFile(root, `packages/library/sdk/${engine}/runtime.txt`, 'ignored');
   }
   writeFile(
     root,
-    'library/sdk/three/v1/uniforms.ts',
+    'packages/library/sdk/three/v1/uniforms.ts',
     "material.uniforms['uAshfoxRainIntensity'].value = rain;\n",
   );
   writeFile(
     root,
-    'library/sdk/godot/v1/rain.gd',
+    'packages/library/sdk/godot/v1/rain.gd',
     'material.set_shader_parameter("uAshfoxRainIntensity", rain)\n',
   );
   writeFile(
     root,
-    'library/sdk/unity/v1/Rain.cs',
+    'packages/library/sdk/unity/v1/Rain.cs',
     'static readonly int U = Shader.PropertyToID("uAshfoxRainIntensity");\n',
   );
   return root;
 };
 
 const shaderFiles = {
-  three: 'library/sdk/three/v1/world.glsl',
-  godot: 'library/sdk/godot/v1/world.gdshader',
-  unity: 'library/sdk/unity/v1/World.hlsl',
+  three: 'packages/library/sdk/three/v1/world.glsl',
+  godot: 'packages/library/sdk/godot/v1/world.gdshader',
+  unity: 'packages/library/sdk/unity/v1/World.hlsl',
 };
 
 const stale =
@@ -163,13 +163,13 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
     "godot: spec atmo key 'cloudCoverage' is not bound by the SDK and not staged",
   ]);
   const adoption = { pending: { godot: { atmo: ['cloudCoverage'] } } };
-  writeFile(root, 'library/sdk/spec/adoption.json', JSON.stringify(adoption));
+  writeFile(root, 'packages/library/sdk/spec/adoption.json', JSON.stringify(adoption));
   const staged = run(root);
   assert.deepEqual(staged.errors, []);
   assert.equal(staged.pending, 1);
   adoption.pending.three = { atmo: ['skyRadius'], water: ['ior'] };
   adoption.pending.godot.atmo.push('notAKey');
-  writeFile(root, 'library/sdk/spec/adoption.json', JSON.stringify(adoption));
+  writeFile(root, 'packages/library/sdk/spec/adoption.json', JSON.stringify(adoption));
   const errors = run(root).errors.join('\n');
   assert.match(errors, /three\.atmo 'skyRadius' is adopted; remove it from pending/);
   assert.match(errors, /unknown spec group 'water'/);
@@ -205,15 +205,19 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
       '',
     ].join('\n'),
   );
-  writeFile(root, 'library/sdk/three/v1/runtime.ts', 'meta.cloudCoverage = A.cloudCoverage;\n');
   writeFile(
     root,
-    'library/sdk/three/v1/uniforms.ts',
+    'packages/library/sdk/three/v1/runtime.ts',
+    'meta.cloudCoverage = A.cloudCoverage;\n',
+  );
+  writeFile(
+    root,
+    'packages/library/sdk/three/v1/uniforms.ts',
     "// 'uAshfoxRainIntensity'\nconst u = 'uAshfoxRainIntensityDebug';\n",
   );
   writeFile(
     root,
-    'library/sdk/three/v1/world.glsl',
+    'packages/library/sdk/three/v1/world.glsl',
     '// uniform float uAshfoxRainIntensity;\nuniform float uAshfoxRainIntensityDebug;\n',
   );
   assert.deepEqual(run(root).errors, [
@@ -231,24 +235,28 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
   );
   writeFile(
     root,
-    'library/sdk/three/v1/runtime.ts',
+    'packages/library/sdk/three/v1/runtime.ts',
     'export const SDK_DEFAULT_ATMO: Spec = {\n  nested: { skyRadius: 1 },\n  cloudCoverage: 0.5,\n};\n',
   );
-  writeFile(root, 'library/sdk/three/v1/uniforms.ts', '');
-  writeFile(root, 'library/sdk/three/v1/world.glsl', 'uniform highp float uAshfoxRainIntensity;\n');
-  writeFile(root, 'library/sdk/godot/v1/rain.gd', '# "uAshfoxRainIntensity"\n');
+  writeFile(root, 'packages/library/sdk/three/v1/uniforms.ts', '');
   writeFile(
     root,
-    'library/sdk/godot/v1/world.gdshader',
+    'packages/library/sdk/three/v1/world.glsl',
+    'uniform highp float uAshfoxRainIntensity;\n',
+  );
+  writeFile(root, 'packages/library/sdk/godot/v1/rain.gd', '# "uAshfoxRainIntensity"\n');
+  writeFile(
+    root,
+    'packages/library/sdk/godot/v1/world.gdshader',
     'uniform float uAshfoxRainIntensity : hint_range(0, 1);\n',
   );
-  writeFile(root, 'library/sdk/unity/v1/Rain.cs', '');
-  writeFile(root, 'library/sdk/unity/v1/World.hlsl', 'float uAshfoxRainIntensity;\n');
+  writeFile(root, 'packages/library/sdk/unity/v1/Rain.cs', '');
+  writeFile(root, 'packages/library/sdk/unity/v1/World.hlsl', 'float uAshfoxRainIntensity;\n');
   assert.deepEqual(run(root).errors, []);
-  writeFile(root, 'library/sdk/unity/v1/World.hlsl', '');
+  writeFile(root, 'packages/library/sdk/unity/v1/World.hlsl', '');
   writeFile(
     root,
-    'library/sdk/unity/v1/Rain.ts',
+    'packages/library/sdk/unity/v1/Rain.ts',
     'const m = { uniforms: { uAshfoxRainIntensity: { value: 0 } } };\n',
   );
   assert.deepEqual(run(root).errors, []);
@@ -263,7 +271,7 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
   const uniformError = (engine) =>
     `${engine}: spec wetnessUniforms uniform 'uAshfoxRainIntensity' is not bound by the SDK and not staged`;
   const generator = 'packages/engine-core/src/sdk/godot/tuning.ts';
-  const host = 'library/sdk/godot/v1/rain.ts';
+  const host = 'packages/library/sdk/godot/v1/rain.ts';
   const errorsFor = (engine) => runSdkParity({ root }).errors.filter((e) => e.startsWith(engine));
 
   for (const source of [
@@ -284,7 +292,7 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
     assert.ok(!errorsFor('godot').includes(wetnessKeyError('godot')), source);
   }
   writeFile(root, generator, '');
-  writeFile(root, 'library/sdk/godot/v1/rain.gd', '');
+  writeFile(root, 'packages/library/sdk/godot/v1/rain.gd', '');
 
   for (const source of [
     "const name = 'uAshfoxRainIntensity';\n",
@@ -318,8 +326,8 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
     [host, 'const shader = `uniform float uAshfoxRainIntensity;`;\n'],
     [host, "const doc = 'uniform float uAshfoxRainIntensity;';\n"],
     [host, 'const hlsl = "float uAshfoxRainIntensity;";\n'],
-    ['library/sdk/godot/v1/rain.gd', 'var code = "uniform float uAshfoxRainIntensity;"\n'],
-    ['library/sdk/godot/v1/Rain.cs', 'const string S = "float uAshfoxRainIntensity;";\n'],
+    ['packages/library/sdk/godot/v1/rain.gd', 'var code = "uniform float uAshfoxRainIntensity;"\n'],
+    ['packages/library/sdk/godot/v1/Rain.cs', 'const string S = "float uAshfoxRainIntensity;";\n'],
     [generator, 'const shader = `uniform float uAshfoxRainIntensity;`;\n'],
     [generator, 'const U = WETNESS_UNIFORMS;\nconst s = "uniform float ${U.rainIntensity};";\n'],
     [generator, 'const s = `uniform float ${OTHER_UNIFORMS.rainIntensity};`;\n'],
@@ -338,12 +346,12 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
     writeFile(root, file, '');
   }
   const shaderSources = [
-    ['library/sdk/godot/v1/world.gdshader', 'uniform float uAshfoxRainIntensity;\n'],
+    ['packages/library/sdk/godot/v1/world.gdshader', 'uniform float uAshfoxRainIntensity;\n'],
     [
-      'library/sdk/godot/v1/world.gdshaderinc',
+      'packages/library/sdk/godot/v1/world.gdshaderinc',
       'uniform float uAshfoxRainIntensity : hint_range(0, 1);\n',
     ],
-    ['library/sdk/godot/v1/World.hlsl', 'float uAshfoxRainIntensity;\n'],
+    ['packages/library/sdk/godot/v1/World.hlsl', 'float uAshfoxRainIntensity;\n'],
   ];
   for (const [file, source] of shaderSources) {
     writeFile(root, file, source);
@@ -385,7 +393,7 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
     (sum, engine) =>
       sum +
       countFiles(path.join(REPO_ROOT, 'packages/engine-core/src/sdk', engine)) +
-      countFiles(path.join(REPO_ROOT, 'library/sdk', engine)),
+      countFiles(path.join(REPO_ROOT, 'packages/library/sdk', engine)),
     0,
   );
   const result = runSdkParity();

@@ -7,13 +7,13 @@ import { classifyPreviewScope } from '../quality/classifyCiChanges.mjs';
 const TRUSTED_PR_AUTHORS = Object.freeze(['sigee-min', 'nAhYUN22']);
 
 const previewViews = () => {
-  const root = new URL('../../showcase/', import.meta.url);
+  const root = new URL('../../docs/showcase/', import.meta.url);
   const workspace = JSON.parse(readFileSync(new URL('.ashfoxworkspace', root), 'utf8'));
   const worlds = workspace.packages.find((pkg) => pkg.name === 'worlds');
   const entries = worlds.manifest.entries;
   if (entries.length < 2) throw new Error('Preview needs two distinct worlds');
   return [entries[0], entries.at(-1)].map((entry, index) => {
-    const world = path.posix.join('showcase', worlds.root, entry.path);
+    const world = path.posix.join('docs/showcase', worlds.root, entry.path);
     const source = readFileSync(new URL(`../../${world}`, import.meta.url), 'utf8');
     const views = [...source.matchAll(/^\s*preview\s+(\w+)\s*\{/gmu)];
     const view = views[index]?.[1];

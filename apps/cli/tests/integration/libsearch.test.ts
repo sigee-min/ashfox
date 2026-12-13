@@ -272,11 +272,11 @@ assert.equal(zeroTextOut.status, 0, zeroTextOut.stderr);
 assert.match(zeroTextOut.stdout, /No modules matched/);
 
 // 2. Assert 100% of all library/std/ modules are retrievable via targeted search queries.
-// Every `.ashfox` source under library/std is exactly one canonical stdlib module.
+// Every `.ashfox` source under packages/library/std is exactly one canonical stdlib module.
 const stdSourceCount = fs
-  .readdirSync(path.join(root, 'library/std'), { recursive: true, encoding: 'utf8' })
+  .readdirSync(path.join(root, 'packages/library/std'), { recursive: true, encoding: 'utf8' })
   .filter((name) => name.endsWith('.ashfox')).length;
-assert.ok(stdSourceCount > 0, 'Expected stdlib sources under library/std');
+assert.ok(stdSourceCount > 0, 'Expected stdlib sources under packages/library/std');
 const bundled = loadBundledStdLibrary();
 const descriptors = listVirtualLibraries(bundled);
 assert.equal(

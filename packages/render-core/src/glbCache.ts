@@ -5,7 +5,7 @@ import {
   prepareAshfoxTemplate,
   registerSharedTextures,
   trackSharedTextureUrlQuery,
-} from '../../../library/sdk/three/adapters/v185';
+} from '../../../packages/library/sdk/three/adapters/v185';
 
 type MeshoptDecoderType = Parameters<GLTFLoader['setMeshoptDecoder']>[0] & {
   useWorkers?: (count: number) => void;

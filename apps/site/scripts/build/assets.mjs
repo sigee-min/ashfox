@@ -11,7 +11,7 @@ import { buildStdlibCatalog } from '../stdlib.mjs';
 import { buildSocialCardPng } from './socialPng.mjs';
 
 const require = createRequire(import.meta.url);
-const { readWorldManifest } = require('../../../../library/sdk/spec/worldManifest.ts');
+const { readWorldManifest } = require('../../../../packages/library/sdk/spec/worldManifest.ts');
 const execFileAsync = promisify(execFile);
 
 const CSS_FILES = ['tokens.css', 'shell.css', 'landing.css', 'studio.css', 'docs.css'];

@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { VOLUMETRIC } from '../../../../library/sdk/spec/ambient';
-import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../../library/sdk/spec/look';
+import { VOLUMETRIC } from '../../../../packages/library/sdk/spec/ambient';
+import {
+  LOOK_QUALITY_TIERS,
+  type LookQualityTier,
+} from '../../../../packages/library/sdk/spec/look';
 import {
   createAshfoxWorldAtmosphere,
   createAshfoxWorldPost,
   createWorldLighting,
   getActiveWorldPostLook,
-} from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import { mockFramebufferBlit } from './csmrenderer';
 
 const HALO_FAR = {

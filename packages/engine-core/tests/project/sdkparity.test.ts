@@ -3,24 +3,25 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
 import { emptyHooksDocument, generateRuntimeSdk, type HooksDocument } from '../../src';
-import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../../library/sdk/spec/look';
+import {
+  LOOK_QUALITY_TIERS,
+  type LookQualityTier,
+} from '../../../../packages/library/sdk/spec/look';
 import { validateTextures } from '../../src/validation/document/textures';
 import {
   bindWorldRootPom,
   bindChunkFloraMeshes,
   floraCoverage,
-} from '../../../../library/sdk/three/adapters/v185';
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import { patchThreeTerrainArrayShaderSource } from '../../src/exports/worldSdk';
 import type { GltfDocument, GltfNode } from '../../src/export/targets/gltf/contract';
 import { appendHooksToGltfDocument } from '../../src/export/targets/gltf/hooksEmit';
 import { multiplyMat4, trsMat4, type Mat4 } from '../../src/export/targets/gltf/mesh/transform';
-
 /**
  * Cross-engine SDK parity: the GLB hook nodes are the one authority for anchor and
  * hitzone placement, clip extras are the one authority for cues and loop mode, and the
  * Unity SDK crosses glTF space with one conversion rule.
  */
-
 // 1. Conformance fixture: a rest-rotated bone chain (arm rotated 90 deg about Z).
 const SIN45 = Math.SQRT1_2;
 const nodes: GltfNode[] = [
@@ -69,7 +70,6 @@ const hooks: HooksDocument = {
     ],
   },
 } as unknown as HooksDocument;
-
 const out = appendHooksToGltfDocument(document, hooks, { unitScale: 1 / 16 });
 const worldOf = (index: number): Mat4 => {
   const chain: number[] = [];
@@ -96,7 +96,6 @@ const nodeIndex = (name: string): number => {
   assert.ok(idx >= 0, `missing ${name}`);
   return idx;
 };
-
 for (const [name, expected] of [
   ['anchor_hand_tip', [0.5, 1.5, 0.125]],
   ['hitzone_forearm', [0.25, 1.25, 0.1]],
@@ -226,9 +225,11 @@ assert.ok(diagHeights[60]! > diagHeights[50]! && diagHeights[50]! > diagHeights[
 const rootDir = path.resolve(__dirname, '../../../..');
 const readRepo = (rel: string) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
 const csTerrainArr = readRepo(
-  'library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',
+  'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',
 );
-const gdTerrainArr = readRepo('library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader');
+const gdTerrainArr = readRepo(
+  'packages/library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader',
+);
 const { vertexShader: pomVertex, fragmentShader: threePom } = patchThreeTerrainArrayShaderSource(
   THREE.ShaderLib.standard.vertexShader,
   THREE.ShaderLib.standard.fragmentShader,
@@ -243,7 +244,10 @@ assert.match(threePom, /vAshfoxTView[\s\S]*textureGrad\(uAshfoxTerrainOrmhArr/);
 assert.match(csTerrainArr, /vAshfoxMacroVal[\s\S]*SampleLevel\(sampler_OrmhArr/);
 assert.match(gdTerrainArr, /vAshfoxMacroVal[\s\S]*textureLod\(ormh_arr/);
 assert.match(gdRuntime, /textureLod\(ormh_arr/);
-assert.equal(readRepo('library/sdk/three/core/worldPost.ts').includes('scene.traverse'), false);
+assert.equal(
+  readRepo('packages/library/sdk/three/core/worldPost.ts').includes('scene.traverse'),
+  false,
+);
 for (const s of [
   csRuntime.slice(
     csRuntime.indexOf('public void UpdateWater('),
@@ -297,7 +301,7 @@ assert.match(gdRuntime, /_stamp_water_mesh[\s\S]*Mesh\.ARRAY_VERTEX/);
 assert.equal(gdRuntime.includes('_stamp_water_aabb'), false);
 
 // #696 and #697 will adopt these functions. Until then only generated blocks may reference them.
-const pomKernel = readRepo('library/sdk/shader-core/terrainPom.core.glsl');
+const pomKernel = readRepo('packages/library/sdk/shader-core/terrainPom.core.glsl');
 const pomFunctions = [...pomKernel.matchAll(/(?:float|vec2) (ashfoxPom\w+)\(/g)];
 assert.ok(pomFunctions.length >= 7);
 for (const shader of [csTerrainArr, gdTerrainArr]) {

@@ -1,3 +1,4 @@
+import { assertTowerDraw } from '../support/towerdraw';
 import { horizonDrawBudget } from '../../src/audit/world/drawBudget';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
@@ -50,6 +51,7 @@ const testHorizonDrawBudget = (
   bareGlb: Uint8Array,
 ): void => {
   const towersGlb = buildWorldHorizonGlb(towers);
+  assertTowerDraw(towers, towersGlb);
   const towerBudget = horizonDrawBudget(
     towers,
     readWorldManifest(JSON.parse(buildWorldManifestJson(towers, [], false, []))),

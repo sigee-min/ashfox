@@ -33,7 +33,7 @@ const createInputs = (temp: string) => {
     original.replace('std/structure/arch/medieval', './medieval.ashfox'),
   );
   fs.copyFileSync(
-    path.resolve(__dirname, '../../../../library/std/structure/arch/medieval.ashfox'),
+    path.resolve(__dirname, '../../../../packages/library/std/structure/arch/medieval.ashfox'),
     path.join(root, SHARED),
   );
   const files = Object.fromEntries(

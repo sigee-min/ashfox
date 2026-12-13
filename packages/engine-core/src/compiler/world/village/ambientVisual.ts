@@ -2,8 +2,8 @@ import { compareText, round2 } from '@ashfox/internal-contracts';
 import {
   WORLD_AMBIENT_TUNING,
   type AmbientPresetId,
-} from '../../../../../../library/sdk/spec/ambient';
-import type { WorldAmbientEmitter } from '../../../../../../library/sdk/spec/worldManifest';
+} from '../../../../../../packages/library/sdk/spec/ambient';
+import type { WorldAmbientEmitter } from '../../../../../../packages/library/sdk/spec/worldManifest';
 import type { Vec3 } from '../../../model/identity';
 import type { IntVec3 } from '../../../project/structure/contract';
 import type { PlayableLight } from '../../structure/contract';

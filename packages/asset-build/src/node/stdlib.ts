@@ -62,8 +62,9 @@ const readGlobalStdLibrary = (): ReadonlyMap<string, string> | null => {
   return normalizeStdEntries(Object.entries(embedded));
 };
 
+const REPO_STD_ROOT = 'packages/library/std';
 const hasRepoLibraryDir = (dir: string): boolean => {
-  const stdDir = path.join(dir, LOCAL_STD_ROOT);
+  const stdDir = path.join(dir, REPO_STD_ROOT);
   try {
     return (
       fs.statSync(stdDir).isDirectory() && fs.statSync(path.join(dir, 'package.json')).isFile()
@@ -86,7 +87,7 @@ const findRepoRootFrom = (startDir: string): string | null => {
 const findRepoLibraryRoot = (): string | null => {
   const moduleDir = typeof __dirname !== 'undefined' ? __dirname : process.cwd();
   const root = findRepoRootFrom(moduleDir) ?? findRepoRootFrom(process.cwd());
-  return root ? path.join(root, LOCAL_STD_ROOT) : null;
+  return root ? path.join(root, REPO_STD_ROOT) : null;
 };
 
 // A workspace scan can subscribe to the same bounded read for an explicitly included file.
@@ -224,7 +225,7 @@ const resolveBundledStdLibrary = (
   return cachedDiskStdLibrary.entries;
 };
 
-/** Loads the bundled standard library from `ASHFOX_STD_LIBRARY` or walks `<repoRoot>/library/std`. */
+/** Loads the bundled standard library from `ASHFOX_STD_LIBRARY` or walks `<repoRoot>/packages/library/std`. */
 export const loadBundledStdLibrary = (): ReadonlyMap<string, string> =>
   resolveBundledStdLibrary([]);
 

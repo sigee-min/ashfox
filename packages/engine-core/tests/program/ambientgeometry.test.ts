@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
-import { WORLD_AMBIENT_TUNING } from '../../../../library/sdk/spec/ambient';
-import type { WorldAmbientEmitter } from '../../../../library/sdk/spec/worldManifest';
-import { createWorldLifeController } from '../../../../library/sdk/three/adapters/v185';
+import { WORLD_AMBIENT_TUNING } from '../../../../packages/library/sdk/spec/ambient';
+import type { WorldAmbientEmitter } from '../../../../packages/library/sdk/spec/worldManifest';
+import { createWorldLifeController } from '../../../../packages/library/sdk/three/adapters/v185';
 import type { WorldCompileInputs } from '../../src/compiler/world/compileCatalogs';
 import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
 import {
@@ -41,7 +41,12 @@ const requiredAmbient: undefined extends WorldCompileInputs['ambient'] ? false :
 assert.equal(requiredAmbient, true);
 
 const STD_AMBIENT_SOURCE = fs.readFileSync(
-  path.resolve(__dirname, '../../../..', virtualLibraryLogicalPath(WORLD_AMBIENT_STD_MODULE)),
+  path.resolve(
+    __dirname,
+    '../../../..',
+    'packages',
+    virtualLibraryLogicalPath(WORLD_AMBIENT_STD_MODULE),
+  ),
   'utf8',
 );
 

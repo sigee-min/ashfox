@@ -119,7 +119,7 @@ const buildEntryRecord = (entry, compiled, paths) => {
     ...(media.alternatePeaks ? { alternatePeaks: media.alternatePeaks } : {}),
     ...(entry.peakTimeSec !== undefined ? { peakTimeSec: entry.peakTimeSec } : {}),
     sourcePath: asset.sourcePath,
-    sourceHref: `/${asset.sourcePath}`,
+    sourceHref: `/${asset.sourcePath.replace(/^docs\//, '')}`,
     outputHref: withVersion(`/media/catalog/${asset.outputFile}`, asset.bytes),
     thumbHref: media.thumbHref,
     alternateHref: media.alternateHref,

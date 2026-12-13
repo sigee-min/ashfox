@@ -21,7 +21,7 @@ import {
 } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import { decodePrimitive, parseGlb } from './blockglb';
 import { compileTestWorld } from '../support/world';
-import { SURFACE_CLASSES } from '../../../../library/sdk/spec/surface';
+import { SURFACE_CLASSES } from '../../../../packages/library/sdk/spec/surface';
 import { WORLD_SURFACE_LAYERS } from '../../src/export/targets/gltf/world/worldSurfaceLayers';
 
 const assertExhaustiveStrata = (): void => {

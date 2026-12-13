@@ -9,7 +9,7 @@ import {
 import { resolveWorldAmbience } from '../../src/compiler/world/ambienceDesign';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { STD_LOOK_LIBRARY } from './look';
-import type { WorldAmbienceWire } from '../../../../library/sdk/spec/ambience';
+import type { WorldAmbienceWire } from '../../../../packages/library/sdk/spec/ambience';
 
 function renderFixture() {
   const files = new Map(

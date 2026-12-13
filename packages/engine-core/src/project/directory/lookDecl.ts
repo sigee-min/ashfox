@@ -1,9 +1,9 @@
-import { isLookHex } from '../../../../../library/sdk/spec/lookWire';
+import { isLookHex } from '../../../../../packages/library/sdk/spec/lookWire';
 import {
   DEFAULT_LOOK_PRESET,
   LOOK_PRESET_IDS,
   type LookPresetId,
-} from '../../../../../library/sdk/spec/look';
+} from '../../../../../packages/library/sdk/spec/look';
 import type {
   AshfoxBlock,
   AshfoxExpr,

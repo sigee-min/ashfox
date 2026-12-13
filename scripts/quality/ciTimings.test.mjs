@@ -3,10 +3,11 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildTestUnits, packTestJobs } from './ciShardPlan.mjs';
+import { buildTestUnits, packTestJobs } from './ciAssignments.mjs';
 import unitTimings from '../tests/unitTimings.js';
 import {
   UNIT_BUDGET_MS,
+  executionBudgets,
   fixtureLines,
   formatReport,
   mergeTimings,
@@ -49,11 +50,17 @@ const budgetInputs = (eventName, changedFiles, suites = {}) => ({
   changedFiles,
   manifest: { version: 1, suites },
 });
+// Keep attribution tests on a fixed boundary independent of tracked seeds.
+const runFixtureBudget = (records, inputs, log) => {
+  const ids = records.flatMap(({ units }) => Object.keys(units));
+  const cases = Object.fromEntries(ids.map((id) => [id.replace(/^.*#/, '#'), 120_000]));
+  runBudget(records, { cases, ...inputs }, log);
+};
 const verdict = (records, inputs) => {
   const lines = [];
   let error = '';
   try {
-    runBudget(records, inputs, (line) => lines.push(line));
+    runFixtureBudget(records, inputs, (line) => lines.push(line));
   } catch (caught) {
     error = caught.message;
   }
@@ -79,6 +86,15 @@ const seeds = {
   cli: { [worker]: 39_000, [metro]: 49_000 },
   'engine-core': { [world]: 84_000 },
 };
+// Run 49026276777 passed the capture deadline but failed the old flat report limit.
+const { cases } = executionBudgets('standard');
+for (const event of ['pull_request', 'push']) {
+  const inputs = { ...budgetInputs(event, [capture], manifest.suites), cases };
+  const report = (ms) => verdict([{ suite: 'cli', units: { [metro]: ms } }], inputs);
+  assert.equal(report(124_500).error, '');
+  assert.equal(report(cases['#metro-night']).error, '');
+  assert.match(report(cases['#metro-night'] + 1).error, /^1 test unit/);
+}
 const untouched = verdict(samples, budgetInputs('pull_request', ['README.md'], seeds));
 assert.equal(untouched.error, '');
 assert.deepEqual(errors(untouched), []);
@@ -108,6 +124,7 @@ for (const [changedFile, blockedUnit] of [
 
 // Fixture ownership is exact: the SDK fixture files belong to the atomic test,
 // not its similarly named neighbor. Shared helpers and prefix collisions do not attribute.
+
 const atomic = 'packages/engine-core/tests/project/sdkarmoratomic.test.ts';
 const armor = 'packages/engine-core/tests/project/sdkarmor.test.ts';
 const parser = 'packages/engine-core/tests/program/asset/parser.test.ts';
@@ -179,6 +196,22 @@ assert.deepEqual(
   [['a'], ['b']],
 );
 assert.deepEqual(pack(ties), pack(ties.toReversed()));
+// Replay skewed histories through the production estimator and packer, including
+// a cold unit with a conservative seed and an outlier in the bounded window.
+const durations = [643, 339, 250, 210, 180, 145, 123, 110, 90, 70, 50, 45, 35, 30, 25, 20, 16, 10];
+const engine = durations.map((_, i) => 'unit-' + i);
+const series = (delta) =>
+  Object.fromEntries(engine.map((id, i) => [id, (durations[i] + delta) * 100]));
+let timing = { version: 1, suites: { 'engine-core': { ...series(0), cold: 9000 } } };
+for (const delta of [0, 2, 4, 80])
+  timing = mergeTimings(timing, [{ suite: 'engine-core', units: series(delta) }]);
+const replayUnits = buildTestUnits({ engine: [...engine, 'cold'], cli: [] }, timing, {}, new Set());
+const replayJobs = pack(replayUnits);
+assert.deepEqual(replayJobs, pack(replayUnits.toReversed()));
+assert.deepEqual(replayJobs.flatMap((job) => job.engine).sort(), [...engine, 'cold'].sort());
+assert.equal(replayJobs.length, 3);
+const loads = replayJobs.map((job) => job.load);
+assert.ok(Math.max(...loads) - Math.min(...loads) < 500);
 // PR target and limit are both strictly greater-than comparisons.
 const boundary = verdict(
   [{ suite: 's', units: { a: 90_000, b: 90_001, c: 120_000, d: 120_001 } }],
@@ -193,18 +226,18 @@ assert.match(
   verdict(samples, budgetInputs('pull_request', null, seeds)).error,
   /requires the classifier changed-file list/,
 );
-assert.match(verdict(samples, budgetInputs('', [], seeds)).error, /requires ASHFOX_CI_EVENT/);
+assert.match(verdict(samples, budgetInputs('', [], seeds)).error, /requires plan event/);
 
 // Parity (#522): every record meets the same 120 s gate; a blocked record checked first
-// never hides an over-budget unit in a later one (tests-4-cli once masked tests-4-engine).
+// never hides an over-budget unit in a later one (tests-3-cli once masked tests-3-engine).
 const parityLog = [];
 assert.throws(
   () =>
-    runBudget(
+    runFixtureBudget(
       [
-        { slot: 'tests-4-cli', units: { first: 132_746 } },
-        { slot: 'tests-4-engine', units: { later: 145_139, ok: 1_000 } },
-        { slot: 'tests-4-capture', units: { fine: 2_000 } },
+        { slot: 'tests-3-cli', units: { first: 132_746 } },
+        { slot: 'tests-3-engine', units: { later: 145_139, ok: 1_000 } },
+        { slot: 'tests-3-capture', units: { fine: 2_000 } },
       ],
       budgetInputs('pull_request', ['first', 'later']),
       (line) => parityLog.push(line),
@@ -218,9 +251,13 @@ assert.deepEqual(
     'later took 145.1 s (seed unavailable, limit 120 s)',
   ],
 );
-assert.ok(parityLog.includes('unit budget ok: 1 units in tests-4-capture'));
+assert.ok(parityLog.includes('unit budget ok: 1 units in tests-3-capture'));
 assert.doesNotThrow(() =>
-  runBudget([{ slot: 'x', units: { a: 120_000 } }], budgetInputs('pull_request', ['a']), () => {}),
+  runFixtureBudget(
+    [{ slot: 'x', units: { a: 120_000 } }],
+    budgetInputs('pull_request', ['a']),
+    () => {},
+  ),
 );
 
 // Shared fixture compile and wait are reported per unit, beside (and inside) its wall time.
@@ -277,6 +314,14 @@ try {
   const history = mergeTimings({ version: 1, suites: {} }, [
     { suite: 's', units: { x: 500, y: 100 } },
   ]);
+  const seedFile = path.join(dir, 'seed.json');
+  for (const section of [undefined, {}]) {
+    const seed = { version: 1, suites: { s: { x: 500, y: 100 } }, history: section };
+    writeFileSync(seedFile, JSON.stringify(seed));
+    const coldReport = formatReport(records, jobs, readTimingManifest(seedFile));
+    assert.match(coldReport, /x` \| 0 \| 500 \| 0 \| 90000/);
+  }
+  rmSync(seedFile);
   const report = formatReport(records, jobs, history);
   assert.match(report, /tests \(1\) \| 98\.0 s \| 100\.0 s \| 80%/);
   assert.match(report, /x` \| 1 \| 500 \| 0 \| 90000/);
@@ -299,7 +344,7 @@ try {
     { slot: 'tests-2-engine', units: { overA: 121_000, overB: 125_000 } },
   ];
   const budgetDir = path.join(dir, 'budget');
-  const nested = budgetRecords.map((record, index) => {
+  budgetRecords.forEach((record, index) => {
     const shardDir = path.join(budgetDir, `timings-tests-${index + 1}-a10`);
     mkdirSync(shardDir, { recursive: true });
     const file = path.join(shardDir, `shard-${index}.json`);
@@ -315,69 +360,20 @@ try {
     verdict(readShardTimings(budgetDir), parityInputs),
     verdict(budgetRecords, parityInputs),
   );
-  // Exercise the actual prepare output and tests-job budget inputs, not a second diff detector.
-  const githubOutput = path.join(dir, 'detected.txt');
-  const detector = spawnSync(
-    process.execPath,
-    [
-      path.join(import.meta.dirname, 'classifyCiChanges.mjs'),
-      '--event',
-      'pull_request',
-      '--files',
-      'overA,overB',
-      '--github-output',
-      githubOutput,
-    ],
-    { encoding: 'utf8' },
-  );
-  assert.equal(detector.status, 0, detector.stderr);
-  const changedFiles = readFileSync(githubOutput, 'utf8')
-    .split('\n')
-    .find((line) => line.startsWith('changed_files='))
-    .slice('changed_files='.length);
-  assert.deepEqual(JSON.parse(changedFiles), parityInputs.changedFiles);
-  const cli = (eventName, files, ...targets) =>
-    spawnSync(
-      process.execPath,
-      [path.join(import.meta.dirname, 'ciTimings.mjs'), 'budget', ...targets],
-      {
-        encoding: 'utf8',
-        env: {
-          ...process.env,
-          ASHFOX_CI_EVENT: eventName,
-          ASHFOX_CI_CHANGED_FILES: files,
-        },
-      },
-    );
-  const fromDir = cli('pull_request', changedFiles, budgetDir);
-  const fromFiles = cli('pull_request', changedFiles, ...nested);
-  assert.equal(fromDir.status, 1);
-  assert.match(fromDir.stderr, /2 test unit\(s\) exceed their budget/);
-  assert.deepEqual(
-    [fromFiles.status, fromFiles.stdout, fromFiles.stderr],
-    [fromDir.status, fromDir.stdout, fromDir.stderr],
-  );
-  assert.equal(cli('pull_request', changedFiles, nested[0]).status, 0);
-  const missingDiff = cli('pull_request', 'null', nested[0]);
-  assert.equal(missingDiff.status, 1);
-  assert.match(missingDiff.stderr, /requires the classifier changed-file list/);
-
-  // The main command reads the same timing manifest as merge. Choose a sample
-  // exactly at the cold estimate boundary and one millisecond beyond it.
-  const worldRecord = path.join(dir, 'world.json');
   const boundarySample = UNIT_BUDGET_MS.block;
   for (const delta of [0, 1]) {
-    writeFileSync(
-      worldRecord,
-      JSON.stringify({
-        suite: 'engine-core',
-        slot: 'tests-2-engine',
-        units: { [world]: boundarySample + delta },
-      }),
+    const result = verdict(
+      [
+        {
+          suite: 'engine-core',
+          slot: 'tests-2-engine',
+          units: { [world]: boundarySample + delta },
+        },
+      ],
+      budgetInputs('push', null, manifest.suites),
     );
-    const result = cli('push', 'null', worldRecord);
-    assert.equal(result.status, delta, result.stderr);
-    assert.match(result.stdout, /updated estimate/);
+    assert.equal(errors(result).length, delta);
+    assert.match(result.lines.join(' '), /updated estimate/);
   }
 
   // Overlay: valid cached telemetry overrides matching test files, preserves tracked entries
@@ -419,11 +415,7 @@ try {
   }
 
   // Exercise the data-only workflow handoff with equal estimates and changing histories.
-  const workflow = readFileSync(path.join(repo, '.github/workflows/ci.yml'), 'utf8');
-  const step = workflow
-    .split('name: Merge unit timings into telemetry')[1]
-    .split("<<'NODE'")[1]
-    .split('\n          NODE')[0];
+  const step = path.join(repo, '.github/scripts/ci-merge.mjs');
   const cache = path.join(dir, 'ashfox-ci-timings');
   mkdirSync(cache);
   const base = replay([100]);
@@ -435,7 +427,7 @@ try {
     writeFileSync(path.join(folder, 'telemetry.json'), JSON.stringify(merged));
   };
   const combine = () =>
-    spawnSync(process.execPath, ['--input-type=module', '-e', step], {
+    spawnSync(process.execPath, [step], {
       env: { ...process.env, RUNNER_TEMP: dir, SHARD_COUNT: '2' },
       encoding: 'utf8',
     });
@@ -449,7 +441,7 @@ try {
   save(2, { a: 70 });
   assert.match(combine().stderr, /Overlapping shard telemetry/);
 
-  // CLI overlay writes to --out without mutating tracked config/ci-test-timings.json.
+  // CLI overlay writes to --out without mutating tracked scripts/config/ci-test-timings.json.
   const overlayOut = path.join(dir, 'overlaid.json');
   const overlayRes = spawnSync(
     process.execPath,
@@ -464,7 +456,15 @@ try {
   );
   assert.equal(overlayRes.status, 0, overlayRes.stderr);
   assert.match(overlayRes.stdout, /tracked seeds only/);
-  assert.deepEqual(readTimingManifest(overlayOut), overlayTimings(readTimingManifest(), null));
+  const seeded = readTimingManifest(overlayOut);
+  assert.deepEqual(seeded, overlayTimings(readTimingManifest(), null));
+  // Whole delivery steps are fixed shard costs outside the per-test unit budget.
+  for (const track of ['site', 'docs']) {
+    const key = `.github/actions/ci-delivery/action.yml#${track}`;
+    const ms = manifest.suites.delivery[key];
+    assert.ok(Number.isFinite(ms) && ms > 0);
+    assert.equal(seeded.suites.delivery[key], ms);
+  }
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

@@ -19,11 +19,11 @@ fs.mkdirSync(path.join(project, 'assets/sounds'), { recursive: true });
 fs.writeFileSync(
   path.join(project, 'assets/models/gliding_ray.ashfox'),
   fs
-    .readFileSync(path.join(root, 'showcase/assets/models/gliding_ray.ashfox'), 'utf8')
+    .readFileSync(path.join(root, 'docs/showcase/assets/models/gliding_ray.ashfox'), 'utf8')
     .replace('./finishes/gliding_ray.ashfox', 'gliding_ray_finish/paint'),
 );
 fs.copyFileSync(
-  path.join(root, 'showcase/assets/models/finishes/gliding_ray.ashfox'),
+  path.join(root, 'docs/showcase/assets/models/finishes/gliding_ray.ashfox'),
   path.join(project, 'assets/module/ray/gliding_ray_finish.ashfox'),
 );
 fs.writeFileSync(
@@ -31,11 +31,11 @@ fs.writeFileSync(
   BEDROCK_ACTOR_SOURCE.replace(/  motion idle[^]*?\n  }\n/, '').replace('motions = [idle];', ''),
 );
 fs.copyFileSync(
-  path.join(root, 'showcase/assets/sprites/seed_pouch.ashfox'),
+  path.join(root, 'docs/showcase/assets/sprites/seed_pouch.ashfox'),
   path.join(project, 'assets/sprites/seed_pouch.ashfox'),
 );
 fs.copyFileSync(
-  path.join(root, 'showcase/assets/sounds/leaf_steps.ashfox'),
+  path.join(root, 'docs/showcase/assets/sounds/leaf_steps.ashfox'),
   path.join(project, 'assets/sounds/leaf_steps.ashfox'),
 );
 const original: Record<string, any> = {

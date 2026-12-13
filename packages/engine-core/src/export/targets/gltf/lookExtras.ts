@@ -1,5 +1,5 @@
-import type { ResolvedLook } from '../../../../../../library/sdk/spec/look';
-import { readResolvedLook } from '../../../../../../library/sdk/spec/lookWire';
+import type { ResolvedLook } from '../../../../../../packages/library/sdk/spec/look';
+import { readResolvedLook } from '../../../../../../packages/library/sdk/spec/lookWire';
 import type { GltfDocument } from './contract';
 
 /** Writes the compiler-owned look record without replacing other Ashfox extras. */

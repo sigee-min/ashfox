@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { LifeWalker } from '../../../../../library/sdk/three/adapters/v185';
+import { LifeWalker } from '../../../../../packages/library/sdk/three/adapters/v185';
 import type { WorldProduct } from '@ashfox/engine-core';
 import type { prepare } from '../../../src/observe/prepare';
 import {
@@ -160,7 +160,7 @@ const streetPair = (gate: CaptureGate): CapturePair => {
 const npcPair = (gate: CaptureGate): CapturePair => {
   verifyNpcGateBoundaries();
   assert.doesNotMatch(
-    fs.readFileSync(path.join(root, 'library/sdk/three/core/worldLifeCast.ts'), 'utf8'),
+    fs.readFileSync(path.join(root, 'packages/library/sdk/three/core/worldLifeCast.ts'), 'utf8'),
     /PERSON_BOXES/,
   );
   return {

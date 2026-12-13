@@ -285,13 +285,20 @@ const GLOBAL_PRODUCT_EXACT = new Set([
   'package.json',
   'package-lock.json',
   'tsconfig.json',
-  ...['products.js', 'products.test.js', 'productSubset.js', 'gltfGate.js', 'moduleGraph.js'].map(
-    (f) => `scripts/quality/${f}`,
-  ),
+  ...[
+    'products.js',
+    'products.test.js',
+    'productSubset.js',
+    'productSlice.js',
+    'gltfGate.js',
+    'moduleGraph.js',
+  ].map((f) => `scripts/quality/${f}`),
+  'scripts/quality/ciProducts.js',
   'scripts/quality/domainEntries.test.js',
   'scripts/quality/oracleCacheSeed.js',
   'scripts/quality/oracleCacheSeed.test.js',
   'scripts/quality/classifyCiChanges.mjs',
+  'scripts/quality/ciGroups.js',
   'scripts/quality/runParallelChecks.js',
   'scripts/quality/taskTelemetry.js',
   'scripts/tests/unitTimings.js',
@@ -299,7 +306,9 @@ const GLOBAL_PRODUCT_EXACT = new Set([
   'scripts/tests/tsRegister.js',
 ]);
 const GLOBAL_PRODUCT_PREFIXES = Object.freeze(
-  '.github/ scripts/shared/ packages/internal-contracts/ library/sdk/ apps/cli/'.split(' '),
+  '.github/ scripts/shared/ packages/internal-contracts/ packages/library/sdk/ apps/cli/'.split(
+    ' ',
+  ),
 );
 const isGlobalProductInput = (file) =>
   GLOBAL_PRODUCT_EXACT.has(file) ||
@@ -348,18 +357,6 @@ const hashDomainClosures = (closures, domains, toolchain, root) => {
   return hashes;
 };
 
-const parseChangedFilesEnv = (env = process.env) => {
-  if (env.ASHFOX_CI_EVENT !== 'pull_request') return null;
-  const raw = env.ASHFOX_CI_CHANGED_FILES;
-  if (!raw || raw === 'null') return null;
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
-};
-
 const formatDomainSummary = (scope, domains) => {
   const selected = new Set(scope.domains);
   const rows = domains.map(
@@ -386,7 +383,6 @@ module.exports = Object.freeze({
   hydrateDomainCaches,
   listCacheEntries,
   logDiskCacheReuse,
-  parseChangedFilesEnv,
   readTouchedEntries,
   repositoryFiles,
   stageDomainCaches,

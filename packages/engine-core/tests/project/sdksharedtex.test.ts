@@ -9,7 +9,7 @@ import { generateRuntimeSdk, parseWorldSource } from '../../src';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { registerHeadlessImageSource } from '../../../render-core/src/glbLoad';
 import { createLodController } from '../../../render-core/src/lodController';
-import { registerSharedTextures } from '../../../../library/sdk/three/adapters/v185';
+import { registerSharedTextures } from '../../../../packages/library/sdk/three/adapters/v185';
 import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 import { compileWithStdLook } from '../support/look';
 

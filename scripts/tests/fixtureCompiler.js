@@ -36,7 +36,7 @@ const compilerSourceHash = (root) => {
     'packages/engine-core/src',
     'packages/audio-core/src',
     'packages/internal-contracts/src',
-    'library/std',
+    'packages/library/std',
   ]) {
     hashDirectoryTree(path.join(root, rel), rel, hash);
   }

@@ -45,7 +45,7 @@ export const loadShowcaseWorkspaceCached = (): {
   readonly files: readonly DirectoryFile[];
 } => {
   if (cachedShowcaseInput) return cachedShowcaseInput;
-  const dir = path.join(repoRoot(), 'showcase');
+  const dir = path.join(repoRoot(), 'docs/showcase');
   const files: DirectoryFile[] = [];
   walkAshfoxFiles(path.join(dir, 'assets'), 'assets', files);
   cachedShowcaseInput = deepFreeze({

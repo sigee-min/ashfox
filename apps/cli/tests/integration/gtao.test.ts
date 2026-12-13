@@ -183,7 +183,10 @@ async function verifyFixtures(browser: ChromeRenderer) {
 }
 
 it('keeps GTAO planes smooth across depth texels and occludes only nearby contacts', async () => {
-  const dir = path.resolve(__dirname, '../../../../library/sdk/three/adapters/v185/shaders');
+  const dir = path.resolve(
+    __dirname,
+    '../../../../packages/library/sdk/three/adapters/v185/shaders',
+  );
   const shaders = ['worldGrade.vert.glsl', 'worldGtao.frag.glsl'].map((file) =>
     fs.readFileSync(path.join(dir, file), 'utf8'),
   );

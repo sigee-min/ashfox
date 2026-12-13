@@ -55,8 +55,8 @@ const makeWorldEntry = (id, structures) => ({
   domain: 'world',
   name: { en: id, ko: id },
   specs: { en: 'World', ko: '월드' },
-  sourcePath: 'showcase/assets/worlds/floating_orchard.ashfox',
-  sourceHref: '/showcase/assets/worlds/floating_orchard.ashfox',
+  sourcePath: 'docs/showcase/assets/worlds/floating_orchard.ashfox',
+  sourceHref: '/docs/showcase/assets/worlds/floating_orchard.ashfox',
   outputHref: `/media/catalog/worlds/${id}/world.json?v=abc123`,
   ...(structures ? { structures } : {}),
 });

@@ -1,5 +1,5 @@
-import { WORLD_LIFE_WIRE } from '../../../../library/sdk/spec/worldManifest';
-import { WORLD_AMBIENCE_WIRES } from '../../../../library/sdk/spec/ambienceWire';
+import { WORLD_LIFE_WIRE } from '../../../../packages/library/sdk/spec/worldManifest';
+import { WORLD_AMBIENCE_WIRES } from '../../../../packages/library/sdk/spec/ambienceWire';
 import {
   WORLD_CHUNK_WIRE,
   WORLD_HEIGHT_BIN_WIRE,

@@ -18,16 +18,13 @@ export const TEMP_ENV_RE =
   /process\.env\.(?:ASHFOX_FIXTURE_CACHE_DIR|TMPDIR)\b|process\.env\[FIXTURE_CACHE_DIR_ENV\]/;
 // A branch that exits on a failed prefix check declares the data root below it.
 export const ROOT_GUARD =
-  /^if\s*\(\s*!(\w+)\.startsWith\(\s*['"]((?:library|showcase)\/[^'"]*)['"]\s*\)\s*\)\s*(?:\{\s*)?(?:return|continue)\b/;
+  /^if\s*\(\s*!(\w+)\.startsWith\(\s*['"]((?:library|packages\/library|docs\/showcase)\/[^'"]*)['"]\s*\)\s*\)\s*(?:\{\s*)?(?:return|continue)\b/;
 
 export const normRel = (p) => p.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
 export const toRepoRel = (abs, root) => {
   const rel = normRel(path.relative(root, abs));
   return !rel || rel.startsWith('..') || path.isAbsolute(rel) ? null : rel;
 };
-const normRoot = (rel) =>
-  ['showcase', 'library/std', 'library/sdk'].find((r) => rel === r || rel.startsWith(`${r}/`)) ??
-  rel;
 const modKind = (m) =>
   ({ fs: 'fs', path: 'path', os: 'os' })[m.replace(/^node:|\/(?:promises|posix)$/g, '')];
 export const unwrap = (e) => (e && WRAPS.has(e.kind) ? unwrap(e.expression) : e);
@@ -175,6 +172,25 @@ export const isRead = (node, ns, direct) => {
 };
 
 // File descriptor 0 is the subprocess's stdin, not a repository path.
+// The slice reader follows declared workspace entries and imports in a
+// temporary copy. Keep unknown expressions outside that contract conservative.
+export const sliceRead = (scanner, input) => {
+  if (
+    toRepoRel(scanner.file, scanner.repoRoot) !==
+    'apps/cli/tests/integration/support/showcaseslice.ts'
+  )
+    return false;
+  if (
+    !/^(?:file|dir|f|path\.join\((?:root|SHOWCASE), pkg\.root, entry\.path\)|path\.join\(root, '\.ashfoxworkspace'\))$/.test(
+      input?.getText(scanner.sf),
+    )
+  )
+    return false;
+  scanner.roots.add('docs/showcase');
+  scanner.roots.add('packages/library/std');
+  return true;
+};
+
 export const isStdinRead = (node, input, ns, direct) => {
   const method = callMember(node, ns, direct);
   return (
@@ -266,7 +282,7 @@ export const recordPaths = (values, repoRoot, roots) => {
     if (atom === 'T') continue;
     const rel = toRepoRel(path.resolve(repoRoot, atom.slice(2)), repoRoot);
     if (!rel) unresolved = true;
-    else roots.add(normRoot(rel));
+    else roots.add(rel);
   }
   return unresolved;
 };

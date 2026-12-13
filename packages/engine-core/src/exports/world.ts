@@ -19,4 +19,7 @@ export {
   worldChunkFile,
   type WorldManifestWire,
 } from '../export/targets/gltf/world/worldManifest';
-export { worldNpcFile, type WorldNpcFileKind } from '../../../../library/sdk/spec/worldManifest';
+export {
+  worldNpcFile,
+  type WorldNpcFileKind,
+} from '../../../../packages/library/sdk/spec/worldManifest';

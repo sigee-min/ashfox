@@ -124,6 +124,6 @@ export async function testStudioLooks(root: string, browser: ChromeRenderer) {
     }
   }
   const name = 'spore_bloom.ashfox';
-  const source = fs.readFileSync(path.join(root, 'showcase/assets/vfx', name), 'utf8');
+  const source = fs.readFileSync(path.join(root, 'docs/showcase/assets/vfx', name), 'utf8');
   await studioFrame(browser, { name, source }, 'peak');
 }

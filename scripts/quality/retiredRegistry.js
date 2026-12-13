@@ -70,19 +70,19 @@ const RETIRED_FILES = Object.freeze([
   ...['msftLod.js', 'lod.js', 'cache.js', 'sharedTextures.js'].map(
     (name) => `scripts/landing/viewer/${name}`,
   ),
-  'library/sdk/three/core/worldSunShafts.ts',
-  'library/std/structure/furnish/lighting.ashfox',
-  'library/std/structure/furnish/seating.ashfox',
-  'library/std/structure/furnish/storage.ashfox',
-  'library/std/structure/interior/tavern.ashfox',
-  'library/std/structure/interior/workshop.ashfox',
-  'library/std/vfx/weapon/tracer.ashfox',
+  'packages/library/sdk/three/core/worldSunShafts.ts',
+  'packages/library/std/structure/furnish/lighting.ashfox',
+  'packages/library/std/structure/furnish/seating.ashfox',
+  'packages/library/std/structure/furnish/storage.ashfox',
+  'packages/library/std/structure/interior/tavern.ashfox',
+  'packages/library/std/structure/interior/workshop.ashfox',
+  'packages/library/std/vfx/weapon/tracer.ashfox',
   // #357: flat Three.js v185 runtime and legacy tuning generator replaced by three/core + adapters/v185.
-  'library/sdk/three/v185',
+  'packages/library/sdk/three/v185',
   'packages/engine-core/src/sdk/three/tuning.ts',
   // #358: flat Godot v4 and Unity v6 runtimes replaced by {godot,unity}/core + adapters/{v4,v6}.
-  'library/sdk/godot/v4',
-  'library/sdk/unity/v6',
+  'packages/library/sdk/godot/v4',
+  'packages/library/sdk/unity/v6',
 ]);
 
 const GLOBAL_LEGACY_TOKENS = Object.freeze([

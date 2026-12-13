@@ -377,11 +377,11 @@ const main = async (): Promise<void> => {
     fs.mkdirSync(path.join(wsDir, 'assets/models'), { recursive: true });
     fs.mkdirSync(path.join(wsDir, 'assets/sounds'), { recursive: true });
     fs.copyFileSync(
-      path.join(REPO_ROOT, 'showcase/assets/models/tideline_heron.ashfox'),
+      path.join(REPO_ROOT, 'docs/showcase/assets/models/tideline_heron.ashfox'),
       path.join(wsDir, 'assets/models/tideline_heron.ashfox'),
     );
     fs.copyFileSync(
-      path.join(REPO_ROOT, 'showcase/assets/sounds/wind_tunnel.ashfox'),
+      path.join(REPO_ROOT, 'docs/showcase/assets/sounds/wind_tunnel.ashfox'),
       path.join(wsDir, 'assets/sounds/wind_tunnel.ashfox'),
     );
     const wsPath = path.join(wsDir, '.ashfoxworkspace');

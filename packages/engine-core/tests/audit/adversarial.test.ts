@@ -339,7 +339,7 @@ assert.equal(
 // 8. Standard articulated bodies with expression slots pass the full audit.
 const repoRoot = path.resolve(__dirname, '../../../..');
 const loadStdLibs = (
-  dir = path.join(repoRoot, 'library/std'),
+  dir = path.join(repoRoot, 'packages/library/std'),
   rel = '',
   out = new Map<string, string>(),
 ): Map<string, string> => {

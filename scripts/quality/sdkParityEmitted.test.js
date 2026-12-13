@@ -142,7 +142,7 @@ const makeFixture = () => {
       for (const [rel, text] of Object.entries(options.uncomposed)) writeFile(root, rel, text);
     }
     if (options.adoption) {
-      writeFile(root, 'library/sdk/spec/adoption.json', JSON.stringify(options.adoption));
+      writeFile(root, 'packages/library/sdk/spec/adoption.json', JSON.stringify(options.adoption));
     }
     writeFile(
       root,
@@ -380,7 +380,7 @@ const makeFixture = () => {
     ifaceError('unity', 'AshfoxAssetActor', 'Equip'),
   ]);
 
-  // Negative: valid public declarations sitting in uncomposed library/sdk files do not satisfy emitted check.
+  // Negative: valid public declarations sitting in uncomposed packages/library/sdk files do not satisfy emitted check.
   const uncomposedRes = runInterfaceFixture(
     {
       three: [{ fileName: 'ashfox-three.ts', content: '' }],
@@ -389,10 +389,10 @@ const makeFixture = () => {
     },
     {
       uncomposed: {
-        'library/sdk/three/core/unused.ts': threeSdk(),
-        'library/sdk/godot/core/unused.gd':
+        'packages/library/sdk/three/core/unused.ts': threeSdk(),
+        'packages/library/sdk/godot/core/unused.gd':
           'class_name AshfoxRuntime\nclass AshfoxWorldHandle:\n\tfunc set_time_stage(stage: String) -> void:\n\t\tpass\n',
-        'library/sdk/unity/core/Unused.cs':
+        'packages/library/sdk/unity/core/Unused.cs':
           'public sealed class AshfoxWorldHandle { public void SetTimeStage(string stage) {} }\n',
       },
       requiredInterface: {
@@ -489,7 +489,7 @@ const makeFixture = () => {
     { adoption: stagedAdoption },
   );
   assert.deepEqual(staleRes.errors, [
-    "library/sdk/spec/adoption.json: three.interface 'setWetness' is adopted; remove it from pending",
+    "packages/library/sdk/spec/adoption.json: three.interface 'setWetness' is adopted; remove it from pending",
   ]);
 }
 

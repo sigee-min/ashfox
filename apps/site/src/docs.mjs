@@ -108,8 +108,8 @@ const resolveDestination = (href, relativePath, routes) => {
   const resolved = path.posix.normalize(
     path.posix.join(path.posix.dirname(toPosix(relativePath)), targetPath),
   );
-  if (resolved.startsWith('../showcase/')) {
-    return `/${resolved.slice(3)}${query}${hash}`;
+  if (resolved.startsWith('showcase/')) {
+    return `/${resolved}${query}${hash}`;
   }
   if (!/\.md$/i.test(targetPath)) return href;
   const anchor = hash ? `#${slugify(decodeURIComponent(hash.slice(1)))}` : '';

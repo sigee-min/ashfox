@@ -104,11 +104,11 @@ const builtCatalog = JSON.parse(
 
 {
   const unitySdk = readFileSync(
-    path.join(repoRoot, 'library/sdk/unity/core/ManifestAndStream.cs'),
+    path.join(repoRoot, 'packages/library/sdk/unity/core/ManifestAndStream.cs'),
     'utf8',
   );
   const godotSdk = readFileSync(
-    path.join(repoRoot, 'library/sdk/godot/core/manifest_and_stream.gd'),
+    path.join(repoRoot, 'packages/library/sdk/godot/core/manifest_and_stream.gd'),
     'utf8',
   );
   for (const name of ['LoadWorldFromStreamingAssets', 'ChunksInRadius']) {

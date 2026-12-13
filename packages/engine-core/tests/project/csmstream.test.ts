@@ -1,21 +1,24 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../../library/sdk/spec/look';
-import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../../library/sdk/spec/worldManifest';
+import {
+  LOOK_QUALITY_TIERS,
+  type LookQualityTier,
+} from '../../../../packages/library/sdk/spec/look';
+import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../../packages/library/sdk/spec/worldManifest';
 import {
   createAshfoxRuntime,
   createAshfoxWorldAtmosphere,
   createAshfoxWorldPost,
   createWorldLighting,
-} from '../../../../library/sdk/three/adapters/v185';
-import type { ThreeCsm } from '../../../../library/sdk/three/core/adapter';
+} from '../../../../packages/library/sdk/three/adapters/v185';
+import type { ThreeCsm } from '../../../../packages/library/sdk/three/core/adapter';
 import type {
   AshfoxWorldManifest,
   AshfoxWorldNightLight,
   AshfoxWorldLoadOptions,
   AshfoxWorldTimeStage,
-} from '../../../../library/sdk/three/core/worldTypes';
+} from '../../../../packages/library/sdk/three/core/worldTypes';
 import { testCamera } from '../support/worldatmo';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 import { mockRenderer, renderShadowDraws, targetBytes } from '../support/csmrenderer';

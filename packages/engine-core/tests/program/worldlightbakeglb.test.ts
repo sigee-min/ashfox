@@ -5,7 +5,7 @@ import { cornerPacking, createCornerPacking } from '../../src/lighting/cornerPac
 import {
   WORLD_LIGHT_BAKE,
   WORLD_LIGHT_BAKE_ATTRIBUTE,
-} from '../../../../library/sdk/spec/worldManifest';
+} from '../../../../packages/library/sdk/spec/worldManifest';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { worldChunkIndex, worldChunkOrigin } from '../../src/compiler/world/walkability';
 import { chunkLodBlockSizes, chunkLodSteps } from '../../src/export/targets/gltf/world/worldBorder';

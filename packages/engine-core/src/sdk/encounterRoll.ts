@@ -1,4 +1,7 @@
-import { ENCOUNTER_SEED_MIX, ENCOUNTER_XORSHIFT } from '../../../../library/sdk/spec/runtime';
+import {
+  ENCOUNTER_SEED_MIX,
+  ENCOUNTER_XORSHIFT,
+} from '../../../../packages/library/sdk/spec/runtime';
 /**
  * The one deterministic world encounter roll. The reference below and the Three.js, Godot and
  * Unity SDK helpers all draw from the same xorshift32 stream in the same order (entry, count,

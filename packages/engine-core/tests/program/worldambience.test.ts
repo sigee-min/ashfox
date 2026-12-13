@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { WorldAmbienceWire } from '../../../../library/sdk/spec/ambience';
+import type { WorldAmbienceWire } from '../../../../packages/library/sdk/spec/ambience';
 import { compileGamePack } from '@ashfox/asset-build';
 import { readGameAssetManifest } from '../../../asset-build/src/packs/game/read';
 import type { Artifact, CatalogAsset } from '../../../asset-build/src/bundle/contract';

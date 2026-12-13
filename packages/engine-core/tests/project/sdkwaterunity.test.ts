@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ShaderCoreModule } from '../../../../library/sdk/shader-core/emit';
+import type { ShaderCoreModule } from '../../../../packages/library/sdk/shader-core/emit';
 import { evaluateKernel, type GlslValue } from '../support/glslkernel';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const readRepo = (rel: string): string => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
 const coreSource = (module: ShaderCoreModule): string =>
-  readRepo(`library/sdk/shader-core/${module}.core.glsl`);
+  readRepo(`packages/library/sdk/shader-core/${module}.core.glsl`);
 
 // 7. Unity binds live stage sun and sky to water materials, including ones already bound.
 {
   const cs = [
-    readRepo('library/sdk/unity/core/ManifestAndStream.cs'),
-    readRepo('library/sdk/unity/core/WaterAndAtmoMath.cs'),
-    readRepo('library/sdk/unity/adapters/v6/AdapterV6.cs'),
+    readRepo('packages/library/sdk/unity/core/ManifestAndStream.cs'),
+    readRepo('packages/library/sdk/unity/core/WaterAndAtmoMath.cs'),
+    readRepo('packages/library/sdk/unity/adapters/v6/AdapterV6.cs'),
   ].join('\n');
   const method = (name: string): string => {
     const head = new RegExp(`\\b(?:public|private)[^\\n(]*\\b${name}\\([^)]*\\)\\s*\\{`).exec(cs);
@@ -57,7 +57,7 @@ const coreSource = (module: ShaderCoreModule): string =>
     /_waterMatSet\.Add\(r\.sharedMaterial\)\) \{ _waterMaterials\.Add\(r\.sharedMaterial\); ApplyWaterAtmosphere\(r\.sharedMaterial\); \}/,
     'scene-discovered water materials receive the current stage',
   );
-  const shader = readRepo('library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader');
+  const shader = readRepo('packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader');
   for (const prop of ['_SunDir', '_SunColor', '_SkyColor', '_HorizonColor']) {
     assert.match(shader, new RegExp(`float4 ${prop};`), `${prop} is a per-material property`);
   }
@@ -65,7 +65,9 @@ const coreSource = (module: ShaderCoreModule): string =>
 
 // 8. Unity final composite (#499): one opaque forward pass after opaques over the captured scene.
 {
-  const unityWater = readRepo('library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader');
+  const unityWater = readRepo(
+    'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader',
+  );
   const subShaders = unityWater.split(/\n {4}SubShader\n/).slice(1);
   assert.equal(subShaders.length, 2, 'URP and Built-in SubShaders');
   const states = subShaders.map((sub) => {
@@ -196,7 +198,7 @@ const coreSource = (module: ShaderCoreModule): string =>
 
 // 9. Unity requests the URP camera opaque texture and degrades once, loudly, when it is missing.
 {
-  const cs = readRepo('library/sdk/unity/adapters/v6/AdapterV6.cs');
+  const cs = readRepo('packages/library/sdk/unity/adapters/v6/AdapterV6.cs');
   const body = (name: string): string => {
     const start = cs.search(new RegExp(`private (?:static )?\\w+ ${name}\\(\\)`));
     assert.ok(start > 0, `${name} declared`);

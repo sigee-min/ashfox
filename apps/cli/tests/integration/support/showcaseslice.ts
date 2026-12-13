@@ -10,7 +10,7 @@ import { runJson } from './clispawn';
 // A slice keeps its seed entries plus every source they import; nothing is listed by hand.
 
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
-const SHOWCASE = path.join(REPO_ROOT, 'showcase');
+const SHOWCASE = path.join(REPO_ROOT, 'docs/showcase');
 
 interface ManifestFile {
   readonly path: string;

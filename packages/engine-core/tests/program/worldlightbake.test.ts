@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { WORLD_LIGHT_BAKE } from '../../../../library/sdk/spec/worldManifest';
+import { WORLD_LIGHT_BAKE } from '../../../../packages/library/sdk/spec/worldManifest';
 import { blockOwnerRadius } from '../../src/export/targets/gltf/world/worldBlockLight';
 import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
 import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';

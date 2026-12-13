@@ -49,7 +49,7 @@ const main = (): void => {
       for (const rel of c.fixtures) {
         const target = path.join(dir, rel);
         fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.copyFileSync(path.join(REPO_ROOT, 'showcase', rel), target);
+        fs.copyFileSync(path.join(REPO_ROOT, 'docs/showcase', rel), target);
       }
       const entry = path.join(dir, c.entry);
 

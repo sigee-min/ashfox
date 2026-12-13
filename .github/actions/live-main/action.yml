@@ -1,0 +1,18 @@
+name: Check main head
+description: Authorize shared cache publication only for the current main push
+outputs:
+  current:
+    description: Whether this push still owns main
+    value: ${{ steps.check.outputs.current }}
+runs:
+  using: composite
+  steps:
+    - id: check
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        live=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+        if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main && "$GITHUB_SHA" == "$live" ]]; then
+          echo 'current=true' >> "$GITHUB_OUTPUT"
+        fi

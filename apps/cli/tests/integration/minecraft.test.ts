@@ -22,7 +22,7 @@ const success = (result: ReturnType<typeof run>) => {
   return result.result;
 };
 const copyShowcase = (destination: string) => {
-  fs.cpSync(path.join(root, 'showcase'), destination, {
+  fs.cpSync(path.join(root, 'docs/showcase'), destination, {
     recursive: true,
     filter: (file) =>
       !file.split(path.sep).some((part) => part === 'dist' || part === '.ashfox-cache'),

@@ -4,22 +4,22 @@ import { fileURLToPath } from 'node:url';
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
 const tests = [
-  'docs.test.mjs',
-  'docsRender.test.mjs',
-  'docsFences.test.mjs',
-  'locales.test.mjs',
-  'viewer.test.mjs',
-  'studio.test.mjs',
-  'studioSound.test.mjs',
-  'stage3d.test.mjs',
-  'stageAudio.test.mjs',
-  'thumbSpec.test.mjs',
-  'check.mjs',
+  'apps/site/scripts/docs.test.mjs',
+  'apps/site/scripts/docsRender.test.mjs',
+  'apps/site/scripts/docsFences.test.mjs',
+  'apps/site/scripts/locales.test.mjs',
+  'apps/site/scripts/viewer.test.mjs',
+  'apps/site/scripts/studio.test.mjs',
+  'apps/site/scripts/studioSound.test.mjs',
+  'apps/site/scripts/stage3d.test.mjs',
+  'apps/site/scripts/stageAudio.test.mjs',
+  'apps/site/scripts/thumbSpec.test.mjs',
+  'apps/site/scripts/check.mjs',
 ];
 
 const runScript = (file) =>
   new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [path.join(scriptsDir, file)], {
+    const child = spawn(process.execPath, [path.resolve(scriptsDir, '../../..', file)], {
       cwd: path.resolve(scriptsDir, '..'),
       env: { ...process.env, ASHFOX_CLI_PREBUILT: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],

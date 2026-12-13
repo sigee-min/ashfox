@@ -376,7 +376,7 @@ const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-outp
 const main = async (): Promise<void> => {
   const ws = path.join(temp, 'ws');
   fs.mkdirSync(path.join(ws, 'assets/models'), { recursive: true });
-  const lantern = path.join(REPO_ROOT, 'showcase/assets/models/tideline_heron.ashfox');
+  const lantern = path.join(REPO_ROOT, 'docs/showcase/assets/models/tideline_heron.ashfox');
   fs.copyFileSync(lantern, path.join(ws, 'assets/models/tideline_heron.ashfox'));
   const cfg = path.join(ws, '.ashfoxworkspace');
   fs.writeFileSync(cfg, workspace());
@@ -473,7 +473,7 @@ const main = async (): Promise<void> => {
   // R4-26: two standalone sources declaring one asset id cannot share dist/<id>.
   const solo = path.join(temp, 'solo/assets/models');
   fs.mkdirSync(solo, { recursive: true });
-  fs.cpSync(path.join(REPO_ROOT, 'showcase/assets'), path.join(temp, 'solo/assets'), {
+  fs.cpSync(path.join(REPO_ROOT, 'docs/showcase/assets'), path.join(temp, 'solo/assets'), {
     recursive: true,
     filter: (p) => !p.includes(`${path.sep}dist`),
   });

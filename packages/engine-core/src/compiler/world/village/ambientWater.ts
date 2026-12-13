@@ -2,7 +2,7 @@ import { round2 } from '@ashfox/internal-contracts';
 import type {
   WorldAmbienceEmitter,
   WorldAmbienceEnclosure,
-} from '../../../../../../library/sdk/spec/ambience';
+} from '../../../../../../packages/library/sdk/spec/ambience';
 import type { Vec3 } from '../../../model/identity';
 import type { AmbienceWaterRule, ResolvedWorldAmbience } from '../ambienceDesign';
 import type { WorldHeightfield, WorldRiver, WorldWaterfall } from '../contract';

@@ -7,16 +7,16 @@ import { evaluateKernel, type GlslValue } from '../support/glslkernel';
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const readRepo = (rel: string): string => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
 
-const FRAG = readRepo('library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl');
+const FRAG = readRepo('packages/library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl');
 const AUTHORED_FRAG = FRAG.replace(
   /\/\/ @ashfox:generated-start (\w+)[\s\S]*?\/\/ @ashfox:generated-end \1/g,
   '',
 );
 
 const KERNEL_SRC = [
-  readRepo('library/sdk/shader-core/noise.core.glsl'),
-  readRepo('library/sdk/shader-core/waterOptics.core.glsl'),
-  readRepo('library/sdk/shader-core/waterSurface.core.glsl'),
+  readRepo('packages/library/sdk/shader-core/noise.core.glsl'),
+  readRepo('packages/library/sdk/shader-core/waterOptics.core.glsl'),
+  readRepo('packages/library/sdk/shader-core/waterSurface.core.glsl'),
 ].join('\n');
 const FRAG_KERNEL_SRC = KERNEL_SRC + '\n' + AUTHORED_FRAG;
 

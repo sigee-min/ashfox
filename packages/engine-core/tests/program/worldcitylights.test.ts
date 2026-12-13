@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { createWorldLighting } from '../../../../library/sdk/three/adapters/v185';
+import { createWorldLighting } from '../../../../packages/library/sdk/three/adapters/v185';
 import { resolveUrbanNightLightProfile } from '../../src/compiler/world/fixtureLights';
 
 // Colored non-flickering urban night point lights & maxLights = 16 pool.

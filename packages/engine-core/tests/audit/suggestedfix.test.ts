@@ -19,7 +19,7 @@ type StructureLightingField = StructureProduct['lighting'];
 const repoRoot = path.resolve(__dirname, '../../../..');
 
 const loadStdLibs = (
-  dir = path.join(repoRoot, 'library/std'),
+  dir = path.join(repoRoot, 'packages/library/std'),
   rel = '',
   out = new Map<string, string>(),
 ): Map<string, string> => {
