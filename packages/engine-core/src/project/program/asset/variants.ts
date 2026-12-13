@@ -314,6 +314,15 @@ export const planModelVariants = (
   };
 };
 
+const createSourceCharge = () => {
+  const budget = new WorkspaceSourceBudget(DEFAULT_WORKSPACE_LIMITS);
+  return (file: string, text: string) => {
+    budget.charge(text);
+    if (budget.exceeded)
+      throw new SourceFailureError(budget.violations.map((rule) => ({ ...rule, file })));
+  };
+};
+
 export const emitModelVariants = (
   plans: ReadonlyMap<string, VariantPlan>,
   retained: readonly { readonly path: string; readonly source: string }[],
@@ -330,12 +339,7 @@ export const emitModelVariants = (
       throw new SourceFailureError([{ ...rule, file }]);
     }
   }
-  const budget = new WorkspaceSourceBudget(limits);
-  const charge = (file: string, text: string) => {
-    budget.charge(text);
-    if (budget.exceeded)
-      throw new SourceFailureError(budget.violations.map((rule) => ({ ...rule, file })));
-  };
+  const charge = createSourceCharge();
   for (const file of retained) charge(file.path, file.source);
   const emitted = new Map<string, readonly ElaboratedVariantSource[]>();
   for (const [path, plan] of plans)
@@ -352,5 +356,8 @@ export const elaborateModelVariants = (
 ): readonly ElaboratedVariantSource[] => {
   const plan = planModelVariants(source, path);
   if (!plan) return Object.freeze([]);
-  return emitModelVariants(new Map([[path, plan]]), [], 0).get(path)!;
+  // Standalone callers seal each variant separately. Bound the retained text here
+  // and count entries and files only when assembling a shared workspace.
+  const charge = createSourceCharge();
+  return plan.emit((text) => charge(path, text));
 };

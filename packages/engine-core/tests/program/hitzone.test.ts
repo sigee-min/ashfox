@@ -348,9 +348,9 @@ const runAsync = async (): Promise<void> => {
       Array.from({ length: count }, (_, i) => `variant v${i} { state = intact; }`).join('\n') + '}',
     );
   assert.equal(elaborateModelVariants(matrix(limits.maxEntries), path).length, limits.maxEntries);
-  const overflow = compileDirectoryWorkspace(wsConfig, [
-    { path, source: matrix(limits.maxEntries + 1) },
-  ]);
+  const separate = matrix(limits.maxEntries + 1);
+  assert.equal(elaborateModelVariants(separate, path).length, limits.maxEntries + 1);
+  const overflow = compileDirectoryWorkspace(wsConfig, [{ path, source: separate }]);
   assert.ok(!overflow.ok);
   assert.equal(overflow.diagnostics[0]?.code, 'workspace.budget.entries');
 
