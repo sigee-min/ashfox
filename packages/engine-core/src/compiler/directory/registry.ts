@@ -30,6 +30,7 @@ import type { ModelCompileProduct } from './models';
 import { assertSoundWorkspaceBudget, resolveDirectoryHooks, type DirectoryFailure } from './hooks';
 import { compilePreparedSound, prepareSoundGraph } from './sound';
 import { compileDirectorySprite } from './sprite';
+import { assetProfileId } from '../assets/assetProfile';
 import { compileDirectoryStructure } from './structure';
 import { compileDirectoryVfx } from './vfx';
 
@@ -48,6 +49,7 @@ export type NonWorldDirectoryProduct = EntryProductBase &
     | {
         readonly kind: 'structure';
         readonly structure: StructureProduct;
+        readonly assetProfile: StructureProduct['assetProfile'];
         readonly camera: ResolvedCamera;
         readonly look: ResolvedLook;
         /** Compiled own `export design` variants keyed by stable design name (declaration order). */
@@ -245,6 +247,7 @@ const compileStructureDomain = (
     ctx.evaluateStructureAudit,
     ctx.packages,
     ctx.cache,
+    assetProfileId(entry.entry),
   );
   const cameraResolver = ctx.cameraFor(ctx.filesByPath.get(CAMERA_PATH)?.source);
   const cameraViews = resolveCameraViews(
@@ -278,6 +281,7 @@ const compileStructureDomain = (
       entry: selector,
       sourcePath,
       structure: result.structure,
+      assetProfile: result.structure.assetProfile,
       camera: cameraViews.camera,
       look,
       variants: result.variants,

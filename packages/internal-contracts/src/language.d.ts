@@ -6,6 +6,7 @@ export type DesignUnit =
   | 'unit'
   | 'texel'
   | 'block'
+  | 'metre'
   | 'hertz'
   | 'decibel'
   | 'lufs'

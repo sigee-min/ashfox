@@ -311,6 +311,7 @@
     "packages/engine-core/tests/program/asset/traversal.test.ts",
     "packages/engine-core/tests/program/asset/value.test.ts",
     "packages/engine-core/tests/program/asset/valuewidth.test.ts",
+    "packages/engine-core/tests/program/assettraits.test.ts",
     "packages/engine-core/tests/program/atlasbleed.test.ts",
     "packages/engine-core/tests/program/atlasdemote.test.ts",
     "packages/engine-core/tests/program/atlasnormal.test.ts",

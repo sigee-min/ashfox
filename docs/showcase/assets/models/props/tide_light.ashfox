@@ -1,6 +1,7 @@
 ashfox 1
 model village_lantern{
 import "std/core/material/metal"{buoy_dark,buoy_flame,buoy_patina};
+traits{tags=[lantern,lighting,metal];}
 export rig contract BuoyStand{
  joint root{parent=none;role=root;channels=(position,rotation,scale);}
 }

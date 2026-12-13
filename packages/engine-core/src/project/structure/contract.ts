@@ -1,6 +1,7 @@
-import type { SourceImport } from '../program/syntax/blockAst';
+import type { CardinalFacing } from './facings';
+import type { AssetTraits } from '../program/syntax/schemas';
 import { SourceInputError, type SourceInputDetail } from '../source/failure';
-import type { AshfoxExpr } from '../program/syntax/blockAst';
+import type { AshfoxExpr, SourceImport } from '../program/syntax/blockAst';
 import type { DesignCheck } from '../program/syntax/designExtract';
 import type { ProgramToken } from '../program/syntax/lex';
 import type { RawDeclaredOutput } from '../directory/declarations';
@@ -51,7 +52,7 @@ type SocketSchema = (typeof SOCKET_SCHEMAS)[number];
 const socketSchemas: ReadonlySet<string> = new Set(SOCKET_SCHEMAS);
 export const isSocketSchema = (schema: string): schema is SocketSchema => socketSchemas.has(schema);
 
-export type CardinalFacing = 'north' | 'south' | 'east' | 'west';
+export type { CardinalFacing };
 export type BlockRotation = 0 | 90 | 180 | 270;
 export type MirrorAxis = 'x' | 'z';
 export type RepeatAxis = 'x' | 'y' | 'z';
@@ -328,6 +329,7 @@ export interface StructureSourceUnit<Ref extends StructureDesignRef = StructureD
   readonly hookAliases?: readonly string[];
   readonly outputs: readonly RawDeclaredOutput[];
   readonly previews: readonly RawDeclaredPreview[];
+  readonly traits: AssetTraits;
   readonly look?: LookBlockSpec;
   readonly params: Readonly<Record<string, StructureParamValue | Ref>>;
   /** Source expression of every scalar param, re-evaluated in order for `designs` variants. */

@@ -2,21 +2,8 @@
 
 const ASHFOX_TOP_KINDS = Object.freeze(['module', 'model', 'sprite', 'sound', 'structure', 'vfx']);
 
-const ASHFOX_UNIT_SUFFIXES = Object.freeze([
-  's',
-  'ms',
-  'deg',
-  'u',
-  'px',
-  'b',
-  'hz',
-  'khz',
-  'db',
-  'lufs',
-  'st',
-  'cents',
-  '%',
-]);
+const { SHORT_TO_DESIGN_UNIT } = require('./designExpr');
+const ASHFOX_UNIT_SUFFIXES = Object.freeze(Object.keys(SHORT_TO_DESIGN_UNIT).filter(Boolean));
 
 const ASHFOX_LANGUAGE_KEYWORDS = Object.freeze([
   'ashfox',
@@ -33,6 +20,7 @@ const ASHFOX_LANGUAGE_KEYWORDS = Object.freeze([
   'world',
   'hooks',
   'design',
+  'traits',
   'check',
   'rig',
   'skeleton',

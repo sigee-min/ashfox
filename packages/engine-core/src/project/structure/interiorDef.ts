@@ -1,6 +1,6 @@
 import type { SourceSpan } from '../source/contract';
 
-type CardinalFacing = 'north' | 'south' | 'east' | 'west';
+import type { CardinalFacing } from './facings';
 type IntVec2 = readonly [number, number];
 
 export const STYLE_DNA_ARCHES = [

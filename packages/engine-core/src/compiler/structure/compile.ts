@@ -1,3 +1,4 @@
+import { buildAssetProfile } from '../assets/assetProfile';
 import { hasHooksContent } from '../../hooks/resolve';
 import type { HooksDocument } from '../../hooks/contract';
 import type { CompiledModel } from '../../model/compiled';
@@ -110,6 +111,7 @@ export const compileStructureUnits = (
   evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
   resolveHooks?: (grid: StructureGrid) => HooksDocument | undefined,
   tileTextureCache?: Map<string, TextureAsset>,
+  profileId = rootPath,
 ): StructureProduct => {
   const root = requireStructureEntry(rootPath, units);
   return compileEvaluatedStructure(
@@ -120,6 +122,7 @@ export const compileStructureUnits = (
     evaluateAudit,
     resolveHooks,
     tileTextureCache,
+    profileId,
   );
 };
 
@@ -131,6 +134,7 @@ export const compileEvaluatedStructure = (
   evaluateAudit: StructureAuditEvaluator,
   resolveHooks?: (grid: StructureGrid) => HooksDocument | undefined,
   tileTextureCache?: Map<string, TextureAsset>,
+  profileId = rootPath,
 ): StructureProduct => {
   const gridHooks = resolveSocketAnchors(grid, mergeInteriorHooks(grid, resolveHooks?.(grid)));
   const hooks = toStructureFrame(grid, gridHooks);
@@ -151,6 +155,12 @@ export const compileEvaluatedStructure = (
   const audit = evaluateAudit(grid, prefabUses, lighting, bakedMesh, playableMeta.lights);
   return {
     id: root.id,
+    assetProfile: buildAssetProfile(
+      profileId,
+      root.traits,
+      { kind: 'structure', mesh: bakedMesh, models: customModels },
+      hooks,
+    ),
     grid,
     customModels,
     nbt,

@@ -1,3 +1,4 @@
+import { DEFAULT_TRAITS, type AssetTraits } from '../../../project/program/syntax/schemas';
 import { compareText } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
 import type { RawDeclaredOutput } from '../../../project/directory/declarations';
@@ -29,6 +30,7 @@ type CandidateProduct = Extract<CompileAssetWorkspaceDetailedResult, { readonly 
   readonly entry: WorkspaceEntrySelector;
   readonly outputs: readonly RawDeclaredOutput[];
   readonly previews: readonly RawDeclaredPreview[];
+  readonly traits: AssetTraits;
   readonly look: LookBlockSpec;
 };
 type CompileWorkspaceCandidateResult =
@@ -116,6 +118,7 @@ const compiledProduct = (
     ...compiled,
     outputs: rootUnit.kind === 'asset' ? rootUnit.outputs : [],
     previews: rootUnit.kind === 'asset' ? rootUnit.previews : [],
+    traits: rootUnit.kind === 'asset' ? rootUnit.traits : DEFAULT_TRAITS,
     look: rootUnit.kind === 'asset' ? rootUnit.look : defaultLookBlock(rootUnit.span),
   };
 };

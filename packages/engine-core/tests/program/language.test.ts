@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describeLanguage, virtualLibraryLogicalPath } from '../../src';
+import { parseStructureSource } from '../../src/project/structure/parse';
 import { LANGUAGE_SCHEMAS } from '../../src/project/program/syntax/schemas';
 import { parseAshfoxProgram } from '../../src/project/program/syntax/blockParser';
 import { extractExportedDesignData } from '../../src/project/program/syntax/designExtract';
@@ -19,8 +20,15 @@ const schemas = new Map(
 );
 const presets = STD_LOOK_LIBRARY.get(WORLD_AMBIENCE_STD_MODULE)!;
 const body = presets.slice(presets.indexOf('{') + 1, presets.lastIndexOf('}'));
-for (const { id, example, fields } of language.declarations) {
+for (const { id, example, fields, kinds } of language.declarations) {
   assert.deepEqual(fields, schemas.get(id)?.fields);
+  if (id === LANGUAGE_SCHEMAS.asset_traits.id) {
+    assert.deepEqual(kinds, ['model', 'structure']);
+    const parse = (source: string) => parseStructureSource(source, 'sample.ashfox');
+    assert.equal(parse(example).traits.clearance, 0.5);
+    assert.throws(() => parse(example.replace('0.5m', '-1m')));
+    continue;
+  }
   const parsed = parseAshfoxProgram(example);
   assert.deepEqual(parsed.diagnostics, []);
   assert.ok(parsed.file);

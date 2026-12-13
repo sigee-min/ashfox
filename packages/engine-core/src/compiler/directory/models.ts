@@ -1,3 +1,5 @@
+import type { AssetProfile } from '../assets/contract';
+import { assetProfileId, buildAssetProfile } from '../assets/assetProfile';
 import type { ResolvedCamera } from '../../../../../packages/library/sdk/spec/camera';
 import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
 import type { CameraResolver } from '../camera/resolve';
@@ -41,7 +43,7 @@ import type { AssetBuildIdentity } from '../../project/asset';
 import type { ModelDamageStateMeta } from '../../model/hitzone';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import { compileWorkspaceCandidate } from '../program/asset/workspaceCompile';
-import { computeModelColliders } from '../../model/collider';
+import { measureModelPhysics, type ModelColliderSet } from '../../model/collider';
 import { buildHooksBoneContext, emptyHooksDocument } from '../../hooks/resolve';
 import { buildModuleAliasMap, collectHookModuleClosure, resolveDirectoryHooks } from './hooks';
 import { mergeRigFrames } from './rigFrames';
@@ -61,6 +63,7 @@ const modelProductBrand: unique symbol = Symbol('compiled-directory-model');
 export interface ModelCompileProduct {
   readonly [modelProductBrand]: true;
   readonly kind: 'model';
+  readonly assetProfile: AssetProfile;
   readonly entry: WorkspaceEntrySelector;
   readonly sourcePath: string;
   readonly model: CompiledModel;
@@ -150,11 +153,9 @@ const entryKey = (entry: WorkspaceEntrySelector): string =>
 const mergeModelHooks = (
   model: CompiledModel,
   resolved: HooksDocument | undefined,
-  telemetry?: AssetAuthoringTelemetry,
-  damageState?: ModelDamageStateMeta,
+  colliders: ModelColliderSet,
 ): HooksDocument | undefined => {
-  const colliders = computeModelColliders(model, telemetry);
-  const effectiveDamageState = damageState ?? model.damageState;
+  const effectiveDamageState = model.damageState;
   const hasExtra = colliders.colliders.length > 0 || effectiveDamageState !== undefined;
   if (!hasExtra) return resolved;
   const baseHooks = resolved ?? emptyHooksDocument(model.name);
@@ -194,6 +195,36 @@ const duplicateRigFrameFailure = (duplicate: string, file: string): ModelCompile
 const modelLookReader = ({ packages }: DirectoryWorkspace) =>
   createLookDesignReader((owner, spec) => resolveWorkspaceImport(packages, owner, spec, true));
 
+const modelInputs = (expanded: ExpandedVariantModels, workspace: AuthoredAssetWorkspace) => {
+  const { modelEntries, filesByPath } = expanded;
+  const modelSources = new Map(modelEntries.map((e) => [entryKey(e.entry), e.path]));
+  const wsFiles = new Map(workspace.files.map((f) => [f.path, f.source]));
+  const readLookDesign = modelLookReader(expanded.config);
+  const readLook = (p: string) => wsFiles.get(p) ?? filesByPath.get(p)?.source;
+  return { modelSources, readLookDesign, readLook };
+};
+
+const resolvePlacement = (
+  model: CompiledModel,
+  authored: AssetAuthoringTelemetry | undefined,
+  virtualPath: string,
+  sourcePath: string,
+  files: Files,
+  aliases: ReadonlyMap<string, string>,
+) => {
+  const bones = buildHooksBoneContext(model.scene.nodes);
+  const resolved = resolveDirectoryHooks(virtualPath, files, undefined, bones, aliases);
+  if (resolved.failure) return { failure: resolved.failure };
+  const framed = mergeRigFrames(model.name, resolved.hooks, authored, bones);
+  if (framed.duplicate !== undefined) {
+    return { failure: duplicateRigFrameFailure(framed.duplicate, sourcePath) };
+  }
+  const { parts, colliders } = measureModelPhysics(model, authored);
+  const hooks = mergeModelHooks(model, framed.hooks, colliders);
+  const telemetry = attachWeaponMetaTelemetry(authored, hooks);
+  return { parts, hooks, telemetry };
+};
+
 const pushModelProducts = (
   checkedProducts: ReturnType<typeof compileWorkspaceCandidate> & { readonly ok: true },
   expanded: ExpandedVariantModels,
@@ -201,32 +232,27 @@ const pushModelProducts = (
   output: ModelCompileOutput,
   cameraResolver: CameraResolver,
 ): ModelCompileFailure | null => {
-  const { modelEntries, filesByPath, originPaths, damageStates } = expanded;
-  const modelSources = new Map(modelEntries.map((e) => [entryKey(e.entry), e.path]));
-  const wsFiles = new Map(checkedProducts.workspace.files.map((f) => [f.path, f.source]));
-  const readLookDesign = modelLookReader(expanded.config);
-  const readLook = (p: string) => wsFiles.get(p) ?? filesByPath.get(p)?.source;
+  const { filesByPath, originPaths, damageStates } = expanded;
+  const { workspace } = checkedProducts;
+  const { modelSources, readLookDesign, readLook } = modelInputs(expanded, workspace);
   for (const result of checkedProducts.products) {
-    const key = entryKey(result.entry);
+    const { entry, traits } = result;
+    const key = entryKey(entry);
     const virtualPath = modelSources.get(key)!;
     const sourcePath = originPaths.get(key) ?? virtualPath;
     const damageState = damageStates.get(key);
     const model = damageState ? Object.freeze({ ...result.model, damageState }) : result.model;
-    const boneContext = buildHooksBoneContext(model.scene.nodes);
-    const resolvedHooks = resolveDirectoryHooks(
+    const placement = resolvePlacement(
+      model,
+      result.telemetry,
       virtualPath,
+      sourcePath,
       filesByPath,
-      undefined,
-      boneContext,
       moduleAliases,
     );
-    if (resolvedHooks.failure) return resolvedHooks.failure;
-    const framed = mergeRigFrames(model.name, resolvedHooks.hooks, result.telemetry, boneContext);
-    if (framed.duplicate !== undefined) {
-      return duplicateRigFrameFailure(framed.duplicate, sourcePath);
-    }
-    const hooks = mergeModelHooks(model, framed.hooks, result.telemetry, damageState);
-    const telemetry = attachWeaponMetaTelemetry(result.telemetry, hooks);
+    if (placement.failure) return placement.failure;
+    const { parts, hooks, telemetry } = placement;
+    const geometry = { kind: 'model', parts } as const;
     const cameraViews = resolveCameraViews(cameraResolver, 'model', 0, result.previews, sourcePath);
     const { look } = resolveLook(result.look, sourcePath, readLook, readLookDesign);
     const declarations = attachPreviewCameras(
@@ -237,10 +263,11 @@ const pushModelProducts = (
       sealModelProduct(
         {
           kind: 'model',
-          entry: result.entry,
+          assetProfile: buildAssetProfile(assetProfileId(entry), traits, geometry, hooks),
+          entry,
           sourcePath,
           model,
-          workspace: checkedProducts.workspace,
+          workspace,
           camera: cameraViews.camera,
           look,
           declarations,

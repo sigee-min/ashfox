@@ -1,4 +1,6 @@
 import { SourceFailureError } from '../source/failure';
+import { readAssetTraits } from '../program/syntax/designReader';
+import { DEFAULT_TRAITS, type AssetTraits } from '../program/syntax/schemas';
 import { deepFreeze } from '../../immutable';
 import { lowerOutputsStmt, type RawDeclaredOutput } from '../directory/declarations';
 import { bindLookBlock, parseLookBlock, type ParsedLookBlock } from '../directory/lookDecl';
@@ -51,6 +53,7 @@ interface StructureDraft {
   readonly aliases: Set<string>;
   readonly outputs: RawDeclaredOutput[];
   readonly previews: RawDeclaredPreview[];
+  traits: AssetTraits | null;
   look: ParsedLookBlock | null;
   readonly params: Record<string, StructureParamValue | StructureDesignRef>;
   readonly paramSources: Record<string, StructureScalarExpr>;
@@ -278,6 +281,17 @@ const readNamedDecl = (stmt: AshfoxNamedBlock, exported: boolean, draft: Structu
   if (exported || draft.kind === 'module') {
     failAst(draft.file, stmt.span, 'export prefab declaration', stmt.blockKind);
   }
+  readEntryBlock(stmt, draft);
+};
+
+const readEntryBlock = (stmt: AshfoxNamedBlock, draft: StructureDraft): void => {
+  if (stmt.blockKind === 'traits') {
+    if (draft.traits) failAst(draft.file, stmt.span, 'single traits block', 'duplicate');
+    draft.traits = readAssetTraits(stmt, draft.file, (message, span) =>
+      failAst(draft.file, span, 'asset_traits', message),
+    );
+    return;
+  }
   if (stmt.blockKind === 'preview') {
     draft.previews.push(lowerPreviewFromBlock(stmt, draft.file));
     return;
@@ -298,6 +312,7 @@ const readNamedDecl = (stmt: AshfoxNamedBlock, exported: boolean, draft: Structu
     'outputs',
     'preview',
     'look',
+    'traits',
     ...STRUCTURE_OP_KINDS,
   ]);
 };
@@ -353,6 +368,7 @@ const createStructureDraft = (file: string, kind: 'structure' | 'module'): Struc
   aliases: new Set(),
   outputs: [],
   previews: [],
+  traits: null,
   look: null,
   params: {},
   paramSources: {},
@@ -389,6 +405,7 @@ const buildStructureUnit = (
     ...(hookAliases.length > 0 ? { hookAliases } : {}),
     outputs: draft.outputs,
     previews: draft.previews,
+    traits: draft.traits ?? DEFAULT_TRAITS,
     ...(look ? { look } : {}),
     params: draft.params,
     ...(paramSources ? { paramSources } : {}),

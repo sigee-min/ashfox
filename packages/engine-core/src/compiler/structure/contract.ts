@@ -1,3 +1,4 @@
+import type { AssetProfile } from '../assets/contract';
 import type { ReadonlyInt32Array } from '../../readonlyBuffer';
 import type { AuditQualityGrade, AuditSubmetricShape } from '@ashfox/internal-contracts';
 import type { AuditSuggestedFix } from '../../audit/contract';
@@ -327,6 +328,7 @@ export interface EvaluatedStructureResult {
 }
 
 export interface StructureProduct {
+  readonly assetProfile: AssetProfile;
   readonly id: string;
   readonly grid: StructureGrid;
   readonly customModels: Readonly<Record<string, CompiledModel>>;

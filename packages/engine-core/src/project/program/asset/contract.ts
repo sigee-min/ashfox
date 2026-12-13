@@ -1,3 +1,4 @@
+import type { AssetTraits } from '../syntax/schemas';
 import type { TypedDesign } from '../syntax/schemas';
 import type { ChartBody, ProgramExpr, SourceTexture } from '../syntax/contract';
 import type { SourceSpan } from '../../source/contract';
@@ -361,6 +362,7 @@ interface AssetRootUnit {
   readonly declarations: readonly AssetDeclaration[];
   readonly outputs: readonly RawDeclaredOutput[];
   readonly previews: readonly RawDeclaredPreview[];
+  readonly traits: AssetTraits;
   readonly look: LookBlockSpec;
   readonly span: SourceSpan;
 }

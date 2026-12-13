@@ -147,6 +147,16 @@ const firstStandardMaterial = (handle: GlbModelHandle) => {
   return material;
 };
 
+test('headless model loads retain embedded GLB texture bindings', async () => {
+  const load = await compileModelGlbScene(exportProject().document);
+  const handle = await load({ showTextures: true });
+  try {
+    assert.ok(firstStandardMaterial(handle).map?.isTexture);
+  } finally {
+    handle.dispose();
+  }
+});
+
 test('build GIF compiles once and reveals independent clay and textured parts', async (t) => {
   const source = VALID_ASSET_SOURCE.replace(
     'cube torso {',

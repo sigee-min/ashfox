@@ -1,4 +1,5 @@
 import { ashfoxNumberRatio } from '@ashfox/internal-contracts';
+import { CARDINAL_FACINGS } from './facings';
 import type {
   AshfoxAssignStmt,
   AshfoxBlock,
@@ -49,7 +50,6 @@ export interface AttrEntry {
 const SCALAR_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'block']);
 const NUM_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'block', 'degree']);
 const NUM_PCT_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'block', 'degree', 'ratio']);
-const FACINGS: readonly CardinalFacing[] = ['north', 'south', 'east', 'west'];
 
 const formatBinaryExpr = (op: string, left: AshfoxExpr, right: AshfoxExpr, file: string): string =>
   `(${exprToScalar(left, file)} ${op} ${exprToScalar(right, file)})`;
@@ -384,7 +384,7 @@ export const asFacing = (
 ): CardinalFacing =>
   assertClosedChoice(
     String(entry?.value),
-    FACINGS,
+    CARDINAL_FACINGS,
     file,
     entry?.span ?? span,
     'north|south|east|west',

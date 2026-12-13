@@ -108,6 +108,7 @@ export const compileStructureDesignVariants = (
   evaluateAudit: StructureAuditEvaluator,
   resolveHooks?: (grid: StructureGrid) => HooksDocument | undefined,
   tileTextureCache?: Map<string, TextureAsset>,
+  profileId = rootPath,
 ): ReadonlyMap<string, StructureProduct> => {
   const out = new Map<string, StructureProduct>();
   for (const [designName, variant] of designVariants(rootPath, units, relative)) {
@@ -122,6 +123,7 @@ export const compileStructureDesignVariants = (
         evaluateAudit,
         resolveHooks,
         tileTextureCache,
+        `${profileId}#${designName}`,
       ),
     );
   }
