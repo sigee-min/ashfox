@@ -2,6 +2,8 @@
 
 const NUMERIC_DESIGN_BUILTINS = Object.freeze(new Set(['abs', 'min', 'max', 'clamp']));
 
+const multiply = (a, b) => a * b;
+
 const gcdBigInt = (a, b) => {
   let x = a < 0n ? -a : a;
   let y = b < 0n ? -b : b;
@@ -13,21 +15,21 @@ const gcdBigInt = (a, b) => {
   return x === 0n ? 1n : x;
 };
 
-const makeDesignNumber = (numerator, denominator, unit, rawUnit = '') => {
+const makeDesignNumber = (numerator, denominator, unit, rawUnit = '', product = multiply) => {
   if (denominator === 0n) return null;
   let num = numerator;
   let den = denominator;
   let normUnit = unit;
   if (unit === 'millisecond') {
-    den *= 1000n;
+    den = product(den, 1000n);
     normUnit = 'second';
   } else if (unit === 'hertz' && rawUnit === 'khz') {
-    num *= 1000n;
+    num = product(num, 1000n);
   } else if (unit === 'cent') {
-    den *= 100n;
+    den = product(den, 100n);
     normUnit = 'semitone';
   } else if (unit === 'ratio' && rawUnit === '%') {
-    den *= 100n;
+    den = product(den, 100n);
   }
   if (den < 0n) {
     num = -num;
@@ -45,21 +47,22 @@ const isVec3OfUnit = (val, unit) =>
   val.items.length === 3 &&
   val.items.every((item) => item.kind === 'number' && item.unit === unit);
 
-const compareDesignNums = (a, b) => {
-  const diff = a.numerator * b.denominator - b.numerator * a.denominator;
-  return diff < 0n ? -1 : diff > 0n ? 1 : 0;
+const compareDesignNums = (a, b, product = multiply) => {
+  const left = product(a.numerator, b.denominator);
+  const right = product(b.numerator, a.denominator);
+  return left < right ? -1 : left > right ? 1 : 0;
 };
 
-const evalMinMax = (kind, nums) => {
+const evalMinMax = (kind, nums, product) => {
   let picked = nums[0];
   for (let i = 1; i < nums.length; i += 1) {
-    const cmp = compareDesignNums(nums[i], picked);
+    const cmp = compareDesignNums(nums[i], picked, product);
     if (kind === 'min' ? cmp < 0 : cmp > 0) picked = nums[i];
   }
   return picked;
 };
 
-const evalNumericBuiltin = (callee, args) => {
+const evalNumericBuiltin = (callee, args, product) => {
   const validCount =
     callee === 'abs'
       ? args.length === 1
@@ -79,9 +82,13 @@ const evalNumericBuiltin = (callee, args) => {
   }
   if (callee === 'clamp') {
     const [target, lo, hi] = args;
-    return compareDesignNums(target, lo) < 0 ? lo : compareDesignNums(target, hi) > 0 ? hi : target;
+    return compareDesignNums(target, lo, product) < 0
+      ? lo
+      : compareDesignNums(target, hi, product) > 0
+        ? hi
+        : target;
   }
-  return evalMinMax(callee, args);
+  return evalMinMax(callee, args, product);
 };
 
 const evalVecBuiltin = (arity, args) => {
@@ -91,16 +98,16 @@ const evalVecBuiltin = (arity, args) => {
   return { kind: 'tuple', items: args };
 };
 
-const evalTexelsBuiltin = (args) => {
+const evalTexelsBuiltin = (args, product) => {
   const [point, ppu] = args;
   if (args.length !== 2 || !isNumVal(point) || !isNumVal(ppu)) return null;
   if (point.unit !== 'unit' || point.numerator < 0n) return null;
   if (ppu.unit !== 'plain' || ppu.denominator !== 1n || ppu.numerator <= 0n) return null;
-  const res = makeDesignNumber(point.numerator * ppu.numerator, point.denominator, 'texel');
+  const res = makeDesignNumber(product(point.numerator, ppu.numerator), point.denominator, 'texel');
   return res && res.denominator === 1n ? res : null;
 };
 
-const evalMirrorBuiltin = (axis, args) => {
+const evalMirrorBuiltin = (axis, args, product) => {
   const [point, plane] = args;
   if (
     args.length !== 2 ||
@@ -113,8 +120,9 @@ const evalMirrorBuiltin = (axis, args) => {
   const items = point.items.map((p, i) =>
     i === axis
       ? makeDesignNumber(
-          2n * plane.numerator * p.denominator - p.numerator * plane.denominator,
-          plane.denominator * p.denominator,
+          product(product(2n, plane.numerator), p.denominator) -
+            product(p.numerator, plane.denominator),
+          product(plane.denominator, p.denominator),
           'unit',
         )
       : p,
@@ -122,7 +130,7 @@ const evalMirrorBuiltin = (axis, args) => {
   return items.some((x) => x === null) ? null : { kind: 'tuple', items };
 };
 
-const evalBoxOriginBuiltin = (args) => {
+const evalBoxOriginBuiltin = (args, product) => {
   const [point, size, align] = args;
   if (
     args.length !== 3 ||
@@ -139,8 +147,9 @@ const evalBoxOriginBuiltin = (args) => {
     const a = align.items[i];
     if (s.numerator <= 0n || a.numerator < 0n || a.numerator > a.denominator) return null;
     const coord = makeDesignNumber(
-      p.numerator * s.denominator * a.denominator - s.numerator * a.numerator * p.denominator,
-      p.denominator * s.denominator * a.denominator,
+      product(product(p.numerator, s.denominator), a.denominator) -
+        product(product(s.numerator, a.numerator), p.denominator),
+      product(product(p.denominator, s.denominator), a.denominator),
       'unit',
     );
     if (!coord) return null;
@@ -150,25 +159,25 @@ const evalBoxOriginBuiltin = (args) => {
 };
 
 const BUILTIN_HANDLERS = Object.freeze({
-  abs: (args) => evalNumericBuiltin('abs', args),
-  min: (args) => evalNumericBuiltin('min', args),
-  max: (args) => evalNumericBuiltin('max', args),
-  clamp: (args) => evalNumericBuiltin('clamp', args),
+  abs: (args, product) => evalNumericBuiltin('abs', args, product),
+  min: (args, product) => evalNumericBuiltin('min', args, product),
+  max: (args, product) => evalNumericBuiltin('max', args, product),
+  clamp: (args, product) => evalNumericBuiltin('clamp', args, product),
   vec2: (args) => evalVecBuiltin(2, args),
   vec3: (args) => evalVecBuiltin(3, args),
   texels: evalTexelsBuiltin,
-  mirror_x: (args) => evalMirrorBuiltin(0, args),
-  mirror_y: (args) => evalMirrorBuiltin(1, args),
-  mirror_z: (args) => evalMirrorBuiltin(2, args),
+  mirror_x: (args, product) => evalMirrorBuiltin(0, args, product),
+  mirror_y: (args, product) => evalMirrorBuiltin(1, args, product),
+  mirror_z: (args, product) => evalMirrorBuiltin(2, args, product),
   box_origin: evalBoxOriginBuiltin,
 });
 
 /** Evaluates supported Ashfox built-in calls inside design fields and check expressions. */
-const evalDesignBuiltinCall = (callee, args) => {
+const evalDesignBuiltinCall = (callee, args, product = multiply) => {
   const handler = Object.prototype.hasOwnProperty.call(BUILTIN_HANDLERS, callee)
     ? BUILTIN_HANDLERS[callee]
     : undefined;
-  return handler ? handler(args) : null;
+  return handler ? handler(args, product) : null;
 };
 
 /** Evaluates vector axis member access (.x, .y, .z) inside design expressions. */
@@ -179,6 +188,7 @@ const evalDesignMember = (obj, member) => {
 };
 
 module.exports = {
+  multiply,
   NUMERIC_DESIGN_BUILTINS,
   evalDesignBuiltinCall,
   evalDesignMember,

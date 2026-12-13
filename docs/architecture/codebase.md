@@ -280,6 +280,9 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   Sound literals retain exact decimal values through unit conversion, integer checks and
   bounds validation. Recipe diagnostics use source declaration indexes even when validation
   sorts names. Worker recipes carry validated numeric values in source order.
+  Sound design evaluation bounds each rational product by the sum of operand bit lengths
+  (4,096 bits) and charges their product against 67,108,864 bit pairs per local or
+  cross-module evaluation. Excess work reports `sound.design-budget` at the owning field or check.
   World ambience presets require distinct sound import aliases. The compiler reports
   the second import before resolving voices.
 - **Structure**: parsed in `project/structure/`, evaluated via `StructureOpContext`

@@ -345,8 +345,8 @@ const parseSoundDesignDecl = (cursor: SoundCursor, draft: SoundUnitDraft): void 
     if (field === 'check') {
       const name = cursor.name();
       cursor.take('=');
-      const offset = cursor.offset;
-      checks.push(parseSoundDesignCheckExpr(name, readToSemicolon(cursor), offset));
+      cursor.space();
+      checks.push(parseSoundDesignCheckExpr(name, cursor.offset, readToSemicolon(cursor)));
       return;
     }
     cursor.take(':');
