@@ -1,3 +1,4 @@
+// Matched CI measurement for #1951.
 /**
  * The one clip playback-time rule for previews and captures, matching engine playback:
  * `loop` wraps, `once` and `hold_on_last_frame` stop on (and hold) the last frame.
