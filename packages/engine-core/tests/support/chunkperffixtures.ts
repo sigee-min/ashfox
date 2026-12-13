@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { showcaseEntryNames } from './showcasecache';
 import type { GltfMesh } from '../../src/export/targets/gltf/contract';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
@@ -107,6 +108,10 @@ type Group = keyof typeof groups;
 type Region = ReturnType<typeof buildChunkLods>['lod0'];
 
 const exportedCounts = (region: Region, tier: 0 | 1 | 2) => {
+  const { positions: coordinates, faceEdge, faceSt } = region.terrain;
+  const vertexCount = coordinates.length / 3;
+  assert.equal(faceEdge?.length, vertexCount * 2, `LOD${tier} face-edge bytes`);
+  assert.equal(faceSt?.length, vertexCount * 2, `LOD${tier} face extent bytes`);
   let indices = 0,
     positions = 0;
   // Vertex cache ordering cannot change accessor counts. Keep the export weld.
@@ -149,6 +154,8 @@ const removeSkirts = ({ terrain, skirts }: Region): boolean => {
     terrain.skyAccess,
     terrain.skyExposure,
     terrain.lightBake,
+    terrain.faceEdge,
+    terrain.faceSt,
   ]) {
     if (!stream?.length) continue;
     const stride = stream.length / vertices;
