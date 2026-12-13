@@ -41,9 +41,9 @@ Model renders accept repeated `--equip <slot>=<path-or-id>` bindings and an `equ
 
 ## Declare `preview` views in `.ashfox`
 
-Model and structure previews use the asset's compiled `look` when `environment = studio`. The `day`, `evening`, and `night` settings select `sunlit_voxel`, `golden_hour`, and `moonlit_lantern`. Exterior sheets default to day with a golden-hour twilight panel. VFX default to night. Setting `background = transparent` hides the sky while keeping its lighting.
+For a 3D model, structure, VFX or world view, try `ashfox render fox.ashfox --look golden_hour --quality high`. Each flag overrides its matching `preview` field. If you omit both the flag and field for `look`, the render uses the asset's lighting. VFX default to `moonlit_lantern`. Renders default to `high` quality and the interactive viewer uses `balanced`. Setting `background = transparent` hides the sky while keeping its lighting.
 
-Instead of asset-specific CLI flags, declare one or more named `preview` blocks inside any `model`, `sprite`, `sound`, or `structure` entry and select one with `--view <name>` (defaulting to `default`):
+Declare named `preview` blocks inside an asset entry and select one with `--view <name>` (defaulting to `default`).
 
 ```text
 model fox {
@@ -69,19 +69,20 @@ Use new filenames when repeating these commands. Sound checking returns compiled
 | `sheet`                             | `turnaround` (`FRONT`, `3/4`, `SIDE`, `BACK` for model/structure) or `inspect` (pure-CPU `1x/zoom/silhouette/luma/palette` for sprites/tiles; pure-CPU `waveform/spectrogram/6-band/variants` for sounds) |
 | `azimuth`, `elevation`, `zoom`      | Orbit angles (`-360..360`, `-89..89`) and zoom (`0.1..10`) (model/structure)                                                                                                                              |
 | `width`, `height`                   | Integer `16..2048` (defaults `640x360` for model/structure/waveform)                                                                                                                                      |
-| `environment`, `background`         | `studio`/`day`/`evening`/`night`; `environment`/`transparent`/`checker`/`light`/`dark`                                                                                                                    |
+| `look`                              | `sunlit_voxel`, `golden_hour`, `modern_daylight`, `moonlit_lantern`, `overcast_moody`                                                                                                                     |
+| `background`                        | `environment`/`transparent`/`checker`/`light`/`dark`                                                                                                                                                      |
 | `clip`, `time`                      | Clip ID/name and seconds (model)                                                                                                                                                                          |
 | `mode`, `fps`, `duration`           | GIF mode (`motion`, `turntable`, `build`), `fps` (`1..30`), `duration` (`0.01..30`)                                                                                                                       |
 | `wireframe`, `skeleton`, `textures` | Booleans controlling model overlays                                                                                                                                                                       |
 | `texture`                           | Render one model texture atlas as PNG                                                                                                                                                                     |
 | `scale`                             | Integer `1..32` nearest-neighbor scaling (sprites and texture atlases)                                                                                                                                    |
-| `stage`                             | Sprite `final`, `silhouette`, `shade`, `grain`                                                                                                                                                            |
+| `stage`                             | Sprite `final`, `silhouette`, `shade`, `grain` or world `dawn`, `noon`, `golden_hour`, `night`                                                                                                            |
 | `variant`                           | Sound variant ID (defaults to first compiled variant)                                                                                                                                                     |
 | `cutaway`                           | Structure horizontal slice height Y (`1..64`)                                                                                                                                                             |
-| `quality`                           | World WebGL views accept SDK tiers `ultra`, `high` (default), `balanced`, and `mobile`. The tier controls water, atmosphere, and post-processing. CPU top views reject this field.                        |
+| `quality`                           | 3D views accept `ultra`, `high`, `balanced`, and `mobile`. World CPU top views reject both `look` and `quality`.                                                                                          |
 | `weather`, `wetness`, `rain`        | World perspective views accept `clear`, `rain`, `snowstorm`, or `ashfall`. Wetness and rain range from 0 to 1.                                                                                            |
 
-Top views use a CPU map and reject all three weather fields. Perspective views default to clear weather. Rain defaults to the rain preset intensity in rainy weather and zero otherwise. Wetness defaults to the rain intensity. Wet surfaces darken and become smoother. Opaque captures use the high quality tier for screen-space reflections on smooth surfaces, including water and wet pavement. Reflections fade into sky lighting near screen edges. Transparent views retain haze but skip post-processing.
+Top views use a CPU map and reject all three weather fields. Perspective views default to clear weather. Rain defaults to the rain preset intensity in rainy weather and zero otherwise. Wetness defaults to the rain intensity. Wet surfaces darken and become smoother. Opaque captures default to the high quality tier for screen-space reflections on smooth surfaces, including water and wet pavement. Reflections fade into sky lighting near screen edges. Transparent views retain haze but skip post-processing.
 
 Limits are 300 frames and 100 million rendered pixels per GIF. Build replay uses fixed `640x360` and targets `10` fps. Idle motion uses GIF centisecond timing to preserve the clip duration to the format’s precision.
 

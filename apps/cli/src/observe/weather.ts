@@ -9,16 +9,22 @@ const fail = (message: string): never => {
   throw new BuildFailure('observe.option', message, 2);
 };
 
-/** Fail-closed world-only look options. */
-export const assertWorldWeatherOptions = (kind: Prepared['kind'], v: ViewOptions): void => {
-  if ([v.quality, v.weather, v.wetness, v.rain].every((x) => x === undefined)) return;
-  if (v.quality !== undefined) {
-    if (kind !== 'world') fail('quality requires a world source');
-    if (v.camera === 'top') fail('world preview with camera = "top" does not support quality');
+const assertLightingOptions = (kind: Prepared['kind'], v: ViewOptions): void => {
+  if (v.quality !== undefined || v.look !== undefined) {
+    if (kind === 'sprite' || kind === 'sound') fail('look and quality require a 3D source');
+    if (kind === 'world' && v.camera === 'top')
+      fail('world preview with camera = "top" does not support quality or look');
   }
-  if (kind !== 'world') fail('weather, wetness, and rain require a world source');
-  if (v.camera === 'top')
-    fail('world preview with camera = "top" does not support weather, wetness, or rain');
+};
+
+/** Only 3D views use lighting and only world views use weather. */
+export const assertWorldWeatherOptions = (kind: Prepared['kind'], v: ViewOptions): void => {
+  assertLightingOptions(kind, v);
+  if (v.weather !== undefined || v.wetness !== undefined || v.rain !== undefined) {
+    if (kind !== 'world') fail('weather, wetness, and rain require a world source');
+    if (v.camera === 'top')
+      fail('world preview with camera = "top" does not support weather, wetness, or rain');
+  }
   try {
     validateWorldObservationLook(v);
   } catch (error) {

@@ -92,7 +92,7 @@ const verifyFixture = async (fixture: Fixture): Promise<void> => {
     assert.equal(product.vfx.loop, fixture.loop);
     assert.equal(product.vfx.durationSeconds, fixture.duration);
     const payload = {
-      look: presetLook('night'),
+      look: presetLook('moonlit_lantern'),
       glb: product.glb,
       durationSeconds: fixture.duration,
       loop: fixture.loop,

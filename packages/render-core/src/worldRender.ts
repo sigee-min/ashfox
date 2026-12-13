@@ -1,3 +1,5 @@
+import { atmosphereFromLook } from '../../../packages/library/sdk/spec/lookAtmosphere';
+import { captureWorldState } from './captureStages';
 import { puddleTargetFor } from '../../../packages/library/sdk/spec/wetness';
 import * as THREE from 'three';
 import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -156,7 +158,10 @@ const pinWorldPrecision = (root: THREE.Object3D): void => {
 };
 
 class ObservationWorld {
-  private readonly stage = new ObservationStage();
+  private stage = new ObservationStage();
+  private activePreset?: string;
+  private readonly originalMeta: Readonly<Record<string, unknown>>;
+  private activeState?: AshfoxWorldStateMeta;
   private readonly output = new ObservationOutput();
   private readonly rainMaterial = new THREE.LineBasicMaterial({
     color: 0xd8e4f0,
@@ -180,6 +185,8 @@ class ObservationWorld {
     private readonly npcs: AshfoxWorldNpcKit | undefined,
     private readonly sheltered: ReturnType<typeof rainShelter>,
   ) {
+    this.originalMeta = root.userData.worldMeta;
+    this.activeState = state;
     const life = state?.life;
     root.traverse((obj) => {
       if (isWorldWaterMesh(obj)) this.waterMeshes.push([obj, obj.material]);
@@ -217,11 +224,31 @@ class ObservationWorld {
     }
   }
 
+  // Keep the loaded chunks and life controller when a sequence changes lighting.
+  private selectLook(payload: WorldObservationPayload): void {
+    const look = payload.resolvedLook;
+    if (this.activePreset === look?.preset) return;
+    this.activePreset = look?.preset;
+    this.activeState = this.state && captureWorldState(this.state, look);
+    this.root.userData.worldMeta = look
+      ? {
+          ...this.originalMeta,
+          atmosphere: atmosphereFromLook(look),
+          worldState: this.activeState,
+        }
+      : this.originalMeta;
+    this.stage = new ObservationStage();
+    this.lastShadowView = undefined;
+    // An explicit stage is applied and baked by ObservationStage immediately below.
+    if (this.attached && !payload.stage) this.host.atmo.resetStage();
+  }
+
   render(payload: WorldObservationPayload, aspect: number, hooks?: CaptureHooks): void {
     const onPrepared = hooks?.onPrepared;
     const { scene, renderer, atmo } = this.host;
     if (!this.attached) scene.add(this.root);
     const { look } = payload;
+    this.selectLook(payload);
     const camera = buildObservationCamera(this.root, payload, aspect);
     const life = this.acquireLife();
     try {
@@ -229,7 +256,7 @@ class ObservationWorld {
       this.attachScene(camera, life, first);
       const { stageName, windSpeed } = this.stage.apply(
         atmo,
-        this.state,
+        this.activeState,
         payload.stage,
         look,
         life,
