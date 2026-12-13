@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
+import { WorldSpatialBins, type WorldXzBounds } from '../../src/compiler/world/spatialBins';
+import { parseWorldSource, WorldInputError } from '../../src/project/world';
+import { WORLD_TERRAIN_SIZE_MAX } from '../../src/project/world/limits';
 import { createDressingClearance, dressingRoads } from '../../src/compiler/world/village/clearance';
-import { gridCellIndex, type PlannedVillage } from '../../src/compiler/world/village/contract';
+import {
+  gridCellIndex,
+  type PlannedVillage,
+  type StreetGraphPlan,
+  type Xz,
+} from '../../src/compiler/world/village/contract';
 import { urbanJunctions, JUNCTION_PAD } from '../../src/compiler/world/village/junctions';
 import { dressModernUrban } from '../../src/compiler/world/village/modernDress';
 import { keepRoadway, stampModernUrbanRoadMarkings } from '../../src/compiler/world/village/paving';
@@ -116,4 +125,107 @@ for (const [x, z, width] of [
   }
   saved.restore();
   assert.ok(env.roadSurface.every((s) => s === 0));
+}
+
+for (const kind of ['road', 'route']) {
+  const parse = (width: number) =>
+    parseWorldSource(
+      `ashfox 1
+world lanes {
+  terrain { size = 128u; chunk_size = 64u; chunk_quads = 64; }
+  ${kind} lane { from = (-16, 0); to = (16, 0); width = ${width}; }
+}`,
+      'assets/worlds/lanes.ashfox',
+    );
+  const source = parse(WORLD_TERRAIN_SIZE_MAX);
+  assert.equal([...source.roads, ...source.routes][0]!.width, WORLD_TERRAIN_SIZE_MAX);
+  for (const width of [WORLD_TERRAIN_SIZE_MAX + 1, 65_536]) {
+    assert.throws(
+      () => parse(width),
+      (error) =>
+        error instanceof WorldInputError &&
+        error.message.includes(`${kind} width <= ${WORLD_TERRAIN_SIZE_MAX}`),
+    );
+  }
+}
+
+const plazas = (sites: readonly { pos: Xz; width: number }[]): StreetGraphPlan => ({
+  ...base.streetGraph,
+  nodes: sites.map(({ pos }, i) => ({ id: String(i), kind: 'plaza', elevation: 12, pos })),
+  edges: sites.flatMap(({ pos, width }, i) =>
+    [-1, 1].map((sign) => ({
+      ...base.streetGraph.edges[0]!,
+      id: `arm-${i}-${sign}`,
+      fromId: String(i),
+      toId: `end-${i}-${sign}`,
+      width,
+      points: [pos, [pos[0], pos[1] + sign * 8] as Xz],
+    })),
+  ),
+});
+
+const sites = Array.from({ length: 512 }, (_, i) => ({
+  pos: [i * 128 - 16, -32] as Xz,
+  width: [6, 31, 32, 62][i % 4]!,
+}));
+const graph = plazas([...sites, { pos: [-131072, 0], width: 65_536 }]);
+const buildIndex = () => {
+  const add = WorldSpatialBins.prototype.add;
+  const inserts = mock.method(
+    WorldSpatialBins.prototype,
+    'add',
+    function (this: WorldSpatialBins<unknown>, bounds: WorldXzBounds, value: unknown) {
+      // Fail before a regression can expand the widest plaza into millions of cells.
+      assert.equal(bounds.minX, bounds.maxX);
+      assert.equal(bounds.minZ, bounds.maxZ);
+      add.call(this, bounds, value);
+    },
+  );
+  try {
+    const index = urbanJunctions(graph);
+    assert.equal(urbanJunctions(graph), index);
+    assert.equal(inserts.mock.callCount(), graph.nodes.length);
+    return index;
+  } finally {
+    inserts.mock.restore();
+  }
+};
+const junctions = buildIndex();
+assert.deepEqual(
+  junctions.ordered.map((ix) => ix.node),
+  graph.nodes,
+);
+const boundary = urbanJunctions(plazas([{ pos: [-1e-15, 0], width: 31 }]));
+for (const pad of Object.values(JUNCTION_PAD)) {
+  const compare = (x: number, z: number, index = junctions) => {
+    const expected = index.ordered.some(
+      ({ node, boxHalf }) => Math.hypot(node.pos[0] - x, node.pos[1] - z) <= boxHalf + pad,
+    );
+    assert.equal(index.near(x, z, pad), expected, `${x},${z} pad ${pad}`);
+  };
+  compare(18.6, 0, boundary);
+  for (const delta of [-1e-8, 0, 1e-8]) {
+    compare(-16 + delta, -32 - delta);
+    for (const {
+      node: {
+        pos: [x, z],
+      },
+      boxHalf,
+    } of junctions.ordered.slice(-5)) {
+      compare(x, z + (boxHalf + pad) + delta);
+      compare(x - (boxHalf + pad) + delta, z);
+      compare(x + boxHalf + pad, z + boxHalf + pad);
+    }
+  }
+  const extreme = urbanJunctions(
+    plazas([
+      { pos: [0, 0], width: Number.MAX_VALUE },
+      { pos: [Number.MAX_VALUE, 0], width: 6 },
+      { pos: [Number.MAX_VALUE, -128], width: 2 ** 1023 },
+    ]),
+  );
+  assert.ok(extreme.near(Number.MAX_VALUE / 2, 0, pad));
+  assert.ok(!extreme.near(-Number.MAX_VALUE, 0, pad));
+  assert.ok(extreme.near(Number.MAX_VALUE, 0, pad));
+  assert.ok(extreme.near(Number.MAX_VALUE, -128, pad));
 }

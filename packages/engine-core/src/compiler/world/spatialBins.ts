@@ -34,13 +34,16 @@ export class WorldSpatialBins<T> {
     const z0 = Math.floor(bounds.minZ / this.span);
     const z1 = Math.floor(bounds.maxZ / this.span);
     if (!(x0 <= x1 && z0 <= z1)) return false;
-    const area = (x1 - x0 + 1) * (z1 - z0 + 1);
+    const width = x1 - x0 + 1;
+    const depth = z1 - z0 + 1;
+    const area = width * depth;
     if (maxBins === 'occupied' && area > Math.max(64, this.count))
       return this.visitOccupied({ minX: x0, maxX: x1, minZ: z0, maxZ: z1 }, visitBin);
     if (typeof maxBins === 'number' && area > maxBins) return undefined;
-    for (let z = z0; z <= z1; z += 1) {
-      for (let x = x0; x <= x1; x += 1) {
-        if (visitBin(x, z)) return true;
+    // Count offsets so even a single point beyond the safe integer range advances.
+    for (let dz = 0; dz < depth; dz += 1) {
+      for (let dx = 0; dx < width; dx += 1) {
+        if (visitBin(x0 + dx, z0 + dz)) return true;
       }
     }
     return false;
@@ -90,7 +93,11 @@ export class WorldSpatialBins<T> {
     return this.query(radiusBounds(x, z, radius));
   }
 
-  private someIn(bounds: WorldXzBounds, accept: (value: T) => boolean, maxBins: number) {
+  private someIn(
+    bounds: WorldXzBounds,
+    accept: (value: T) => boolean,
+    maxBins: number | 'occupied',
+  ) {
     return this.visit(
       bounds,
       (x, z) => {
@@ -103,7 +110,7 @@ export class WorldSpatialBins<T> {
   }
 
   someRadius(x: number, z: number, radius: number, accept: (value: T) => boolean): boolean {
-    return this.someIn(radiusBounds(x, z, radius), accept, Infinity) === true;
+    return this.someIn(radiusBounds(x, z, radius), accept, 'occupied') === true;
   }
 
   /** Earliest-inserted entry inside `bounds` that `accept` admits; scans bins without sorting. */
@@ -209,10 +216,12 @@ export class WorldReachTieredBins<T> {
    */
   someNear(x: number, z: number, pad: number, accept: (value: T) => boolean): boolean {
     for (const span of this.spans) {
+      // A coordinate difference can round down to the inclusive radius. Expand only the search.
+      const radius = (span + pad) * (1 + Number.EPSILON);
       if (
         span === WORLD_REACH_OVERFLOW_SPAN
           ? this.overflow.some(accept)
-          : this.tiers.get(span)!.someRadius(x, z, span + pad, accept)
+          : this.tiers.get(span)!.someRadius(x, z, radius, accept)
       )
         return true;
     }
