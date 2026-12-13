@@ -131,20 +131,20 @@ const assertBounceOcclusion = (): void => {
 
 const baselines: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   cliff_archive: {
-    COLOR_0: '75053b733b1bd9f592335956dd75cb6611d1e0bb9ee3775f3d293e35be810c95',
+    COLOR_0: 'e3a68878a6f833f6ba2f3eaa2ac7dc64193b39dfe56b7243b6e44ce12963d647',
     NORMAL: '7943112b8b05843f81bec9af603b46421d6ea862b9326b6062034b94eac54940',
-    POSITION: 'd54d54299f28bdd19aef3bb4b951eb9af17ad87cd4edd0b556fdddbbfcc4b6e4',
+    POSITION: '2391f0ef3874ff67cfb9dc9eebd6c98549f487c20a6a3a3c79135a665918c289',
     TANGENT: 'fe5de041cbed90069ba7a7e1711df0c162b47aee85b987b3d01e0bb056e71ca3',
-    TEXCOORD_0: 'f6beaa62317df2a88f700500013205338318ddffa648fb7e348b8254ae5f2804',
-    indices: '081cd67429cc7608469122807e8c83a455298248f6f6691e0663abe790320fff',
+    TEXCOORD_0: '7a730fcb4f52f6de00da3b61eb71cfded540eb701869bb8bbe452fb1f992f09c',
+    indices: '3d7d04f918a64c8b5b7863006d7861c007f20175edaa800149064e84617b6790',
   },
   kiln_hall: {
-    COLOR_0: '0f627ddf3f6366614008c0b7c6af4a41ba54a5ae0f8bbcc9fa7e7e305511585d',
-    NORMAL: '1aa091df287fd30efd60fe64daaee0b7bcf696b983c6b0d7bd742eaa1385cd5a',
-    POSITION: 'b419b02a83ed1da8afc70d519e2d4fc60bebc07a7d241e7869633de168570f04',
-    TANGENT: '1616e56b3fe2342ca7bfb8236720f45e435cef00ebfc2916d98f6a492162f4e1',
-    TEXCOORD_0: 'a6a408d1e8dc0e46034d67f5c4bb91bddd1a697abd8bc6f1f5702f67603c99c5',
-    indices: 'a32df886635648af69a8ba42490f87591f4e2e6c115b7b45caffac58f08958e5',
+    COLOR_0: '87c433dc47419377866c1c7c5037391be8fcce14c20d77bb8c56fc16ce314395',
+    NORMAL: 'f2b16f761eee4ffd9d32bfa53b816e7a6c7b7e705b68b71394d4efa691ee63cc',
+    POSITION: 'c147150f445b205a6490cc4e1d38f6cdc5bedc2269d57d19617982ab19106551',
+    TANGENT: '33fb9b0ac9a8db156f367ae54d80191c03554abdf9c440dde52811010c196566',
+    TEXCOORD_0: '3932c54682145a1d9659197aff06eff376957c133128a6ed915ea82399a7a5e6',
+    indices: '830e2d40c61545e4107fae8a9b2bea863aad5cde99ed0ca74053dad91be7fd10',
   },
 };
 const streamDigests = (bytes: Uint8Array): Record<string, string> => {

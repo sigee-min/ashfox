@@ -78,7 +78,6 @@ export const voxelAt = (
   return grid.voxels[(y * d + z) * w + x]!;
 };
 
-
 /** Native feature probes exclude asset fallbacks. Occupancy still uses voxelAt. */
 export const nativeVoxelAt = (grid: StructureGrid, x: number, y: number, z: number): number => {
   const v = voxelAt(grid, x, y, z);

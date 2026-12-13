@@ -1,6 +1,5 @@
 import { buildCustomPlacementsFromTags } from '../../src/compiler/structure/ops/hygiene';
 import { sampleVertexWeather } from '../../src/compiler/structure/weather/vertexWeather';
-import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { applyWeatheringRules } from '../../src/compiler/structure/weather/weathering';
 import type { WeatheringContext } from '../../src/compiler/structure/weather/weatherCtx';
 import assert from 'node:assert/strict';
@@ -289,19 +288,7 @@ weathering {ground_moss {target=base; into=moss; height=0b; rate=100%;}}
 }`);
   const tint = (y: number) => {
     const out = { r: 0, g: 0, b: 0, bucket: 0 };
-    sampleVertexWeather(
-      grid,
-      grid.states.map(describeBlockState),
-      lighting,
-      0,
-      y,
-      0,
-      -1,
-      y,
-      0,
-      'west',
-      out,
-    );
+    sampleVertexWeather(grid, lighting, 0, y, 0, -1, y, 0, 'west', out);
     return out.bucket;
   };
   assert.equal(grid.states[grid.voxels[depth * 9]!], 'minecraft:cobblestone');
