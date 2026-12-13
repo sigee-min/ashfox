@@ -1,3 +1,4 @@
+import { atlasMaterialKey, shareWorldAtlas } from './atlasPom';
 import type { LookQualitySpec } from '../../spec/look';
 import * as THREE from 'three';
 import { threeAdapter } from './adapter';
@@ -715,7 +716,7 @@ function worldMaterialKey(mat: THREE.Material, isLod12: boolean): string {
   const progKey = threeAdapter().materialHooks.read(mat).cacheKey;
   const prog = progKey ? progKey.call(mat) : '';
   const meta = `${JSON.stringify(ud?.ashfoxTerrainArray ?? null)}|${JSON.stringify(ud?.ashfoxWater ?? null)}|${JSON.stringify(ud?.ashfoxFlora ?? null)}`;
-  return `${mat.type}|${mat.name}|${isLod12 ? 1 : 0}|${matScalarSignature(mat)}|${texSig}|${prog}|${meta}`;
+  return `${mat.type}|${mat.name}|${isLod12 ? 1 : 0}|${matScalarSignature(mat)}|${texSig}|${prog}|${atlasMaterialKey(mat)}|${meta}`;
 }
 
 function canDeduplicateMat(mat: THREE.Material | null | undefined): mat is THREE.Material {
@@ -761,6 +762,7 @@ export function deduplicateWorldMaterials(
       }
       if (canon !== m) {
         changed = true;
+        if (!superseded.has(m)) shareWorldAtlas(m, canon, partRoot);
         superseded.add(m);
       }
       return canon;

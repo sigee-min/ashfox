@@ -6,7 +6,11 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { generateRuntimeSdk, parseWorldSource } from '../../src';
-import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
+import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
+import {
+  buildWorldGltfBundle,
+  type WorldChunkArtifact,
+} from '../../src/export/targets/gltf/world/worldGltf';
 import { registerHeadlessImageSource } from '../../../render-core/src/glbLoad';
 import { createLodController } from '../../../render-core/src/lodController';
 import { registerSharedTextures } from '../../../../packages/library/sdk/three/adapters/v185';
@@ -73,7 +77,7 @@ const normTexOf = (mat: THREE.MeshStandardMaterial): THREE.Texture | undefined =
 
 const verifyRenderCoreNormals = async (
   manager: THREE.LoadingManager,
-  chunks: readonly { readonly glbBytes: Uint8Array }[],
+  chunks: readonly WorldChunkArtifact[],
 ): Promise<void> => {
   const decoder =
     (
@@ -87,13 +91,13 @@ const verifyRenderCoreNormals = async (
   const rcLoader = registerSharedTextures(
     registerHeadlessImageSource(new GLTFLoader(manager)).setMeshoptDecoder(decoder),
   );
-  const parseChunk = (bytes: Uint8Array) =>
+  const parseChunk = ({ glbBytes: bytes, glbPath }: WorldChunkArtifact) =>
     rcLoader.parseAsync(
       bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
-      BASE,
+      `${BASE}${path.posix.dirname(glbPath)}/`,
     );
-  const rcFirst = await parseChunk(chunks[0]!.glbBytes);
-  const rcSecond = await parseChunk(chunks[1]!.glbBytes);
+  const rcFirst = await parseChunk(chunks[0]!);
+  const rcSecond = await parseChunk(chunks[1]!);
   const rcNormA = normTexOf(terrainMaterial(rcFirst.scene));
   const rcNormB = normTexOf(terrainMaterial(rcSecond.scene));
   assert.ok(rcNormA && rcNormA === rcNormB, 'render-core must attach and share __ashfoxNormalTex');
@@ -140,18 +144,24 @@ const run = async (): Promise<void> => {
   ]);
   if (bundle.canopyGlbBytes) files.set(`${BASE}world_canopy.glb`, bundle.canopyGlbBytes);
   for (const ch of bundle.chunks) files.set(`${BASE}${ch.glbPath}`, ch.glbBytes);
+  for (const texture of bundle.textures) files.set(`${BASE}${texture.path}`, texture.bytes);
 
   const imageLoads: string[] = [];
   const disposed = new Map<THREE.Texture, number>();
   const manager = new THREE.LoadingManager();
-  manager.addHandler(/(\.png$)|(^blob:)/i, {
-    load: (url: string, onLoad: (tex: THREE.Texture) => void) => {
-      imageLoads.push(url);
-      const tex = new THREE.Texture();
-      tex.addEventListener('dispose', () => disposed.set(tex, (disposed.get(tex) ?? 0) + 1));
-      onLoad(tex);
-    },
-  } as unknown as THREE.Loader);
+  const textureLoader = new THREE.Loader<THREE.Texture>(manager);
+  textureLoader.load = (url, onLoad) => {
+    imageLoads.push(url);
+    const bytes = files.get(url);
+    assert.ok(bytes instanceof Uint8Array, `unexpected texture load: ${url}`);
+    const image = decodePngBytesRgba(bytes);
+    assert.ok(image, `invalid texture: ${url}`);
+    const tex = new THREE.DataTexture(image.rgba, image.width, image.height);
+    tex.flipY = true; // Match TextureLoader so the glTF flipY assertion exercises the loader.
+    tex.addEventListener('dispose', () => disposed.set(tex, (disposed.get(tex) ?? 0) + 1));
+    onLoad(tex);
+  };
+  manager.addHandler(/\.png$/i, textureLoader);
   const real = registerHeadlessImageSource(new GLTFLoader(manager));
   const loader = {
     loadAsync: (url: string) => {
@@ -199,6 +209,8 @@ const run = async (): Promise<void> => {
   const first = terrainMaterial(chunkA?.lod);
   const second = terrainMaterial(chunkB?.lod);
 
+  assert.ok(first.userData.__ashfoxTerrainArr instanceof THREE.DataArrayTexture);
+  assert.equal(first.userData.__ashfoxTerrainArr, second.userData.__ashfoxTerrainArr);
   const firstNorm = normTexOf(first);
   const secondNorm = normTexOf(second);
   assert.equal(first.map, second.map, 'base atlas must be one texture across chunks');
@@ -221,7 +233,7 @@ const run = async (): Promise<void> => {
   for (const tex of atlases) {
     assert.equal(disposed.get(tex), 1, 'atlas disposed once with its last chunk');
   }
-  await verifyRenderCoreNormals(manager, [a, b]);
+  await verifyRenderCoreNormals(manager, bundle.chunks);
   verifyNestedTierStats();
   assert.deepEqual(Object.getOwnPropertyDescriptor(globalThis, 'self'), selfBefore);
 };

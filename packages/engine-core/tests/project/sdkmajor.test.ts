@@ -115,6 +115,7 @@ const runPomRebindTest = (sdkMod: Record<string, unknown>): void => {
   const sharedMat = new THREE.MeshPhysicalMaterial({ map: atlas });
   sharedMat.userData.ashfoxTerrainArray = {
     cols: 2,
+    rows: 1,
     pomDepthM: [0.03, 0.03],
     layerCount: 2,
     tilePx: 2,

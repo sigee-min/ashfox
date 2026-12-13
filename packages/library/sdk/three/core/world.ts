@@ -10,7 +10,7 @@ import {
 } from '../../spec/wetness';
 import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
 import { threeAdapter } from './adapter';
-import { applyWorldLens, setWorldCamera, setWorldQuality } from './worldIntent';
+import { applyWorldLens, setWorldCamera, readWorldQuality } from './worldIntent';
 import type { ResolvedCamera } from '../../spec/camera';
 import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
 import { readWorldManifest } from '../../spec/worldManifest';
@@ -105,7 +105,7 @@ function createWorldHandle(
   canopyTpl: AshfoxTemplate | undefined,
   npcs: AshfoxWorldNpcKit | undefined,
   streamSidecars: boolean,
-  worldOpts: AshfoxWorldLoadOptions | undefined,
+  worldOpts: AshfoxWorldLoadOptions & { readonly quality: LookQualityTier },
   runtimeRenderer: THREE.WebGLRenderer | undefined,
   runtimeCamera: THREE.Camera | undefined,
   rollback: (() => void)[],
@@ -133,7 +133,7 @@ function createWorldHandle(
     seaLevel: manifest.seaLevel,
     worldState: manifest.worldState,
   };
-  let quality = worldOpts?.quality ?? 'balanced';
+  let quality = worldOpts.quality;
   let activeCamera: ResolvedCamera | undefined;
   let attachedCamera = worldOpts?.camera ?? runtimeCamera;
   const particleBudget = createWorldParticleBudget(quality);
@@ -512,7 +512,7 @@ function createWorldHandle(
     },
     setQuality(tier) {
       if (disposed || quality === tier) return;
-      quality = setWorldQuality(tier, (next) => next);
+      quality = readWorldQuality(tier);
       weatherVfx.setQuality(quality);
       lighting.setQuality(quality, scene);
       updateWorldPomQuality(root, quality);
@@ -839,6 +839,9 @@ export function createWorldLoader(
     worldOpts?: AshfoxWorldLoadOptions,
   ): Promise<AshfoxWorldHandle> => {
     if (isDisposed()) throw new Error('Ashfox runtime disposed');
+    const { quality: initial = 'balanced' } = opts;
+    const { quality: requested = initial } = worldOpts ?? {};
+    const quality = readWorldQuality(requested);
     let worldUrl: string | undefined = worldOpts?.manifest ? undefined : idOrUrl;
     if (!worldOpts?.manifest) {
       const manifest = opts.manifest || opts.manifestUrl ? await getManifest() : null;
@@ -884,11 +887,7 @@ export function createWorldLoader(
     try {
       if (canopyUrl) canopyTpl = await templates.acquire(canopyUrl);
       npcs = await loadWorldNpcs(worldManifest, worldUrl, templates, fetchFn);
-      const ambience = await createWorldAmbience(
-        pool,
-        worldManifest.ambience,
-        worldOpts?.quality ?? opts.quality ?? 'balanced',
-      );
+      const ambience = await createWorldAmbience(pool, worldManifest.ambience, quality);
       if (ambience) rollback.push(ambience.dispose);
       if (isDisposed()) throw new Error('Ashfox runtime disposed');
       handle = createWorldHandle(
@@ -903,7 +902,7 @@ export function createWorldLoader(
         canopyTpl,
         npcs,
         worldOpts?.streamSidecars !== false,
-        worldOpts?.quality || !opts.quality ? worldOpts : { ...worldOpts, quality: opts.quality },
+        { ...worldOpts, quality },
         opts.renderer,
         opts.camera,
         rollback,

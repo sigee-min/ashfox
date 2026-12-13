@@ -1,3 +1,8 @@
+import { POM_BOUNDS_ATTRIBUTE } from '../../../library/sdk/spec/surface';
+import { bindThreeAdapter, threeAdapter } from '../../../library/sdk/three/core/adapter';
+import { WORLD_WATER_TUNING } from '../../../library/sdk/spec/water';
+
+import { resolveAshfoxTerrainArray } from '../../../library/sdk/three/core/worldWaterPom';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
@@ -14,6 +19,7 @@ import { requireArrayBinding } from '../../../../scripts/tests/terrainArray';
 
 const terrainArray = {
   cols: 2,
+  rows: 1,
   tilePx: 1,
   layerCount: 2,
   uvScale: 1,
@@ -194,4 +200,249 @@ for (const [first, second] of [
   for (const texture of mesh.userData.__ashfoxArrCache.values()) texture.dispose();
   mesh.geometry.dispose();
   atlas.dispose();
+}
+
+function terrainShader(material: THREE.Material) {
+  const shader = {
+    ...THREE.ShaderLib.physical,
+    uniforms: {},
+  } as THREE.WebGLProgramParametersWithUniforms;
+  material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+  return shader;
+}
+
+function terrainMesh() {
+  const atlas = makeTerrainAtlas();
+  const material = new THREE.MeshPhysicalMaterial({ map: atlas, roughnessMap: atlas });
+  material.userData.ashfoxTerrainArray = terrainArray;
+  return new THREE.Mesh(new THREE.PlaneGeometry(), material);
+}
+
+// #2075 Validate every map before reading even the first pixel or creating an array.
+{
+  let reads = 0;
+  let allocations = 0;
+  const image = {
+    width: 2,
+    height: 1,
+    get data() {
+      reads++;
+      return new Uint8Array(8);
+    },
+  };
+  const mesh = terrainMesh();
+  const { material } = mesh;
+  material.map!.image = image;
+  const OriginalBytes = Uint8Array;
+  try {
+    globalThis.Uint8Array = new Proxy(OriginalBytes, {
+      construct(target, args) {
+        allocations++;
+        return Reflect.construct(target, args);
+      },
+    });
+    for (const invalid of [
+      { tilePx: 2 },
+      { tilePx: 0 },
+      { cols: 1 },
+      { rows: 0 },
+      { cols: 1.5 },
+      { rows: 2 },
+      { tilePx: Number.MAX_SAFE_INTEGER + 1 },
+    ]) {
+      material.userData.ashfoxTerrainArray = { ...terrainArray, ...invalid };
+      assert.throws(() => resolveAshfoxTerrainArray(material), /atlas dimensions/);
+    }
+    material.userData.ashfoxTerrainArray = terrainArray;
+    image.width = 4097;
+    image.height = 4096;
+    assert.throws(() => resolveAshfoxTerrainArray(material), /atlas dimensions/);
+    image.width = 2;
+    image.height = 1;
+    material.normalMap = new THREE.DataTexture(new OriginalBytes(4), 1, 1);
+    assert.throws(() => resolveAshfoxTerrainArray(material), /atlas dimensions/);
+    assert.equal(reads, 0);
+    assert.equal(allocations, 0);
+    material.normalMap.dispose();
+    material.normalMap = null;
+    material.roughnessMap = null;
+    material.map = new THREE.DataTexture(Uint8Array.of(1, 2, 3, 4, 5, 6, 7, 8), 2, 1);
+    allocations = 0;
+    const bundle = resolveAshfoxTerrainArray(material)!;
+    assert.equal(allocations, 1);
+    assert.deepEqual(bundle.base.image.data, OriginalBytes.of(1, 2, 3, 4, 5, 6, 7, 8));
+    bundle.base.dispose();
+    material.map = new THREE.DataTexture(new Uint8Array(7), 2, 1);
+    assert.throws(() => resolveAshfoxTerrainArray(material, mesh), /Truncated/);
+  } finally {
+    globalThis.Uint8Array = OriginalBytes;
+    material.dispose();
+    mesh.geometry.dispose();
+  }
+}
+
+// #2076 Count every slot read, including reads from intermediate replacement arrays.
+for (const count of [16, 32]) {
+  const atlas = makeTerrainAtlas();
+  let disposals = 0;
+  const sources = Array.from({ length: count }, () => {
+    const mat = new THREE.MeshStandardMaterial({ map: atlas });
+    mat.userData.ashfoxTerrainArray = terrainArray;
+    mat.addEventListener('dispose', () => disposals++);
+    return mat;
+  });
+  const excluded = new THREE.MeshBasicMaterial();
+  let visits = 0;
+  let writes = 0;
+  const observe = (items: THREE.Material[]) =>
+    new Proxy(items, {
+      get(target, key, receiver) {
+        if (typeof key === 'string' && Number.isInteger(Number(key))) visits++;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+  let slots = observe([...sources, excluded, sources[0]!]);
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(), slots);
+  Object.defineProperty(mesh, 'material', {
+    get: () => slots,
+    set: (next: THREE.Material[]) => {
+      writes++;
+      slots = observe(next);
+    },
+  });
+  const shared = new THREE.Mesh(mesh.geometry, sources[0]!);
+  const horizon = new THREE.Mesh(mesh.geometry, sources[1]!);
+  horizon.userData.ashfoxRole = 'horizon';
+  mesh.add(shared, horizon);
+  bindWorldRootPom(mesh);
+  assert.equal(writes, 1);
+  assert.ok(visits <= 3 * slots.length);
+  assert.equal(disposals, count - 1);
+  assert.equal(slots[count], excluded);
+  assert.equal(slots[0], slots.at(-1));
+  assert.equal(shared.material, slots[0]);
+  assert.equal(horizon.material, sources[1]);
+  assert.equal(new Set(slots.slice(0, count)).size, count);
+  for (const mat of new Set(slots)) mat.dispose();
+  horizon.material.dispose();
+  atlas.dispose();
+  mesh.geometry.dispose();
+}
+
+// #2078 Same-tier and cross-tier refreshes keep the atlas and update already linked uniforms.
+{
+  const original = threeAdapter();
+  let constructions = 0;
+  bindThreeAdapter({
+    ...original,
+    materialHooks: {
+      ...original.materialHooks,
+      createArrayTexture(...args) {
+        constructions++;
+        return original.materialHooks.createArrayTexture(...args);
+      },
+    },
+  });
+  try {
+    const mesh = terrainMesh();
+    const { material } = mesh;
+    const sun = { value: 0.8 };
+    bindWorldRootPom(mesh, mesh, { quality: 'high', sunElevation: sun });
+    const initial = terrainShader(material);
+    const cache = mesh.userData.__ashfoxArrCache as Map<string, THREE.DataArrayTexture>;
+    const arrays = [...cache.values()];
+    assert.equal(arrays.length, 2);
+    for (const quality of ['high', 'balanced'] as const) {
+      const version = material.version;
+      const next = { value: 0.2 };
+      const waterTuning = {
+        ...WORLD_WATER_TUNING,
+        pomFadeStartM: quality === 'high' ? 4 : 8,
+        pomFadeEndM: 16,
+      };
+      bindWorldRootPom(mesh, mesh, { quality, sunElevation: next, waterTuning });
+      if (quality === 'high') assert.equal(material.version, version);
+      next.value = 0.45;
+      sun.value = 0;
+      for (const shader of [initial, terrainShader(material)]) {
+        assert.equal(shader.uniforms.uAshfoxSunElevation!.value, next.value);
+        assert.equal(shader.uniforms.uAshfoxPomFadeStart!.value, waterTuning.pomFadeStartM);
+        assert.equal(shader.uniforms.uAshfoxPomFadeEnd!.value, 16);
+        assert.equal(shader.uniforms.uAshfoxTerrainBaseArr!.value, arrays[0]);
+        assert.equal(shader.uniforms.uAshfoxTerrainOrmhArr!.value, arrays[1]);
+      }
+      assert.equal(cache.size, 2);
+      assert.equal(constructions, 2);
+    }
+    for (const array of arrays) array.dispose();
+    material.dispose();
+    mesh.geometry.dispose();
+  } finally {
+    bindThreeAdapter(original);
+  }
+}
+
+// #2079 The shader header and key distinguish the same cutoff changes in either order.
+for (const cutoffs of [
+  [120, 73.5],
+  [73.5, 120],
+]) {
+  const mesh = terrainMesh();
+  const { material } = mesh;
+  bindWorldRootPom(mesh);
+  const defaultKey = material.customProgramCacheKey();
+  for (const pomMidTierMaxM of cutoffs) {
+    const waterTuning = { ...WORLD_WATER_TUNING, pomMidTierMaxM, pomFadeStartM: 8 };
+    bindWorldRootPom(mesh, mesh, { waterTuning });
+    assert.equal(
+      material.customProgramCacheKey() === defaultKey,
+      pomMidTierMaxM === WORLD_WATER_TUNING.pomMidTierMaxM,
+    );
+    const literal = Number.isInteger(pomMidTierMaxM)
+      ? pomMidTierMaxM + '.0'
+      : String(pomMidTierMaxM);
+    assert.ok(
+      terrainShader(material).fragmentShader.includes(
+        '#define ASHFOX_POM_MID_TIER_MAX_M ' + literal + '\n',
+      ),
+    );
+  }
+  material.dispose();
+  mesh.geometry.dispose();
+}
+
+// #2077 Mobile has no relief hook, but deduplication must preserve future atlas bindings.
+for (const reverse of [false, true]) {
+  const roughnessMap = makeTerrainAtlas();
+  const shared = new THREE.MeshStandardMaterial({ name: 'stone', roughnessMap });
+  shared.userData.pomDepthM = 0.03;
+  const bounds = new THREE.PlaneGeometry();
+  bounds.setAttribute(
+    POM_BOUNDS_ATTRIBUTE.toLowerCase(),
+    new THREE.Uint16BufferAttribute(new Uint16Array(16), 4, true),
+  );
+  const bounded = new THREE.Mesh(bounds, shared);
+  const unbounded = new THREE.Mesh(new THREE.PlaneGeometry(), shared);
+  const flat = new THREE.Mesh(
+    bounds,
+    new THREE.MeshStandardMaterial({ name: 'stone', roughnessMap }),
+  );
+  const shallow = new THREE.Mesh(bounds, shared.clone());
+  shallow.material.userData.pomDepthM = 0.01;
+  const meshes = [bounded, unbounded, shallow, flat];
+  const chunk = new THREE.Group().add(...(reverse ? meshes.reverse() : meshes));
+  const world = new THREE.Group().add(chunk);
+  bindWorldRootPom(chunk, world, { quality: 'mobile' });
+  deduplicateWorldMaterials(chunk, world);
+  for (const mesh of meshes)
+    assert.equal(terrainShader(mesh.material).uniforms.uAshfoxAtlasDepth, undefined);
+  updateWorldPomQuality(world, 'high');
+  assert.equal(terrainShader(bounded.material).uniforms.uAshfoxAtlasDepth?.value, 0.03);
+  assert.equal(terrainShader(unbounded.material).uniforms.uAshfoxAtlasDepth, undefined);
+  assert.equal(terrainShader(flat.material).uniforms.uAshfoxAtlasDepth, undefined);
+  assert.equal(terrainShader(shallow.material).uniforms.uAshfoxAtlasDepth?.value, 0.01);
+  for (const mesh of meshes) mesh.material.dispose();
+  bounds.dispose();
+  unbounded.geometry.dispose();
+  roughnessMap.dispose();
 }
