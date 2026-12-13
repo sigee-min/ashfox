@@ -10,6 +10,7 @@ const ANIM_CULL_DISTANCE := 80.0
 # @ashfox:tuning-consts
 # @ashfox:water-source
 # @ashfox:shaders
+# @ashfox:resolved-water
 # @ashfox:ssr
 
 var manifest: Dictionary = {}

@@ -134,7 +134,7 @@ const buildMainGodotWire = (rules: AmbientRules): string =>
     'world_wire.gd',
   );
 
-const resolvedWaterClass = (): string => {
+export const resolvedWaterClass = (): string => {
   const fields = Object.entries(WORLD_WATER_WIRE);
   const fieldType = (kind: string): string => {
     if (kind === 'vec3') return 'Vector3';
@@ -157,7 +157,6 @@ const resolvedWaterClass = (): string => {
 export const buildGodotWire = (rules: AmbientRules = AMBIENT_PRESET_RULES): string =>
   [
     buildMainGodotWire(rules),
-    resolvedWaterClass(),
     injectRequiredMarker(
       readSdkCoreFile('godot', 'ambience_wire.gd'),
       '\t# @ashfox:ambience-wire-rules',

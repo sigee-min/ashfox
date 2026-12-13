@@ -22,7 +22,7 @@ import {
   buildGodotWaterDefines,
   buildGodotWetnessDefines,
 } from './tuning';
-import { buildGodotWire } from './worldWire';
+import { buildGodotWire, resolvedWaterClass } from './worldWire';
 import { extractMarkedSection, injectRequiredMarker } from '../worldWire';
 
 const godotSection = (source: string, tag: string, label: string): string =>
@@ -121,6 +121,7 @@ const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): stri
   ])
     .replace('# @ashfox:ambient-types', ambientClasses(major))
     .replace('# @ashfox:ambient-runtime', ambientRuntime(major))
+    .replace('# @ashfox:resolved-water', resolvedWaterClass())
     .replace('# @ashfox:ssr', () => composeSsr(major))
     .replace('\t# @ashfox:water\n', readSdkCoreFile('godot', 'water.gd'))
     .replace('# @ashfox:point-schedule', readSdkCoreFile('godot', 'point_schedule.gd'))

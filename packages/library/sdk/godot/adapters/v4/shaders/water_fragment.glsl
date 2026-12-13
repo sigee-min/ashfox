@@ -171,7 +171,7 @@ void fragment() {
   float sssWeight = clamp(v_wave_crest * 0.75 + crestMask * 0.95 + fallMask * 0.45, 0.0, 1.2);
   body += ashfoxWaterSss(V, L, sunIrrad, vec3(ASHFOX_WATER_SSS_TINT), sssWeight * (0.35 + 0.65 * clarityValue));
 
-  float reflAccess = smoothstep(0.18, 0.35, skyAccess) * step(0.25, skyAccess);
+  float reflAccess = smoothstep(0.18, 0.35, v_sky_access) * step(0.25, v_sky_access);
   vec3 R = reflect(-V, N);
   R.y = max(R.y, 0.03);
   vec3 envRefl = sampleSkyFallback(R, L);
