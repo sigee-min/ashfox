@@ -204,6 +204,7 @@
     "packages/engine-core/tests/export/datasnapshot.test.ts",
     "packages/engine-core/tests/export/drawcallopt.test.ts",
     "packages/engine-core/tests/export/faceuvparity.test.ts",
+    "packages/engine-core/tests/export/foliage.test.ts",
     "packages/engine-core/tests/export/gamewire.test.ts",
     "packages/engine-core/tests/export/glbenvelope.test.ts",
     "packages/engine-core/tests/export/glbtransfer.test.ts",
