@@ -265,6 +265,29 @@ for (const [facingDeg, expected] of [
     'ordered crops, gates, fences and hedges at ' + facingDeg,
   );
 }
+
+// At slot 2's -0.45 nudge, Math.cos differs by one ULP across Node builds.
+// Check the original formula at each affected index before hashing with the
+// cosine from the 5f6b58b fixture. Keep every other coordinate and the order exact.
+const referenceSites = (sites: ReturnType<typeof planVillageTrees>) => {
+  const angle = (27 * Math.PI) / 180 + Math.PI / 4 + Math.PI - 0.45;
+  const referenceCos = -0.6919302627429424;
+  const result = [...sites];
+  const tree = sites[2]!;
+  const spots = [...tree.spots];
+  for (const [index, radius] of [
+    [42, 7.5],
+    [51, 8.5],
+    [60, 9.5],
+  ] as const) {
+    const [x, z] = spots[index]!;
+    assert.equal(z, -4 + Math.cos(angle) * radius);
+    spots[index] = [x, -4 + referenceCos * radius];
+  }
+  result[2] = { ...tree, spots };
+  return result;
+};
+
 // The first tree ring crosses zero radius on small plazas. Keep signed radii and retry order.
 for (const [plazaRadius, expectedSites, expectedProps] of [
   [
@@ -287,7 +310,11 @@ for (const [plazaRadius, expectedSites, expectedProps] of [
   const sites = planVillageTrees(village, 'rural', 79, ['orchard_tree']);
   const ctx = makeContext(village, false);
   dressPlaza(ctx, sites);
-  assert.equal(digest(sites), expectedSites, 'ordered tree candidates at radius ' + plazaRadius);
+  assert.equal(
+    digest(plazaRadius === 7 ? referenceSites(sites) : sites),
+    expectedSites,
+    'ordered tree candidates at radius ' + plazaRadius,
+  );
   assert.equal(
     digest(ctx.props),
     expectedProps,
