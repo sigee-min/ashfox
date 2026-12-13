@@ -52,7 +52,10 @@ const emissionLayers = (records: readonly Surface[]) =>
 
 const sourceTables = new WeakMap<Catalog, ReturnType<typeof buildSourceTable>>();
 const buildSourceTable = (world: Catalog) => {
-  const records = [...world.surfaces].sort((a, b) => compareText(a.id, b.id));
+  // Keep source slots grouped by declaring module. Packed chunks still sort visible IDs globally.
+  const records = [...world.surfaces].sort(
+    (a, b) => compareText(a.file, b.file) || compareText(a.id, b.id),
+  );
   const indices = new Map<string, number>();
   for (const [i, r] of records.entries()) {
     indices.set(r.id, i);

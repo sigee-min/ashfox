@@ -1,6 +1,7 @@
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import {
   buildStructureGlbBytes,
+  entrySourceImports,
   inspectNativeSource,
   joinPackagePath,
   mergeVirtualLibraryFiles,
@@ -91,14 +92,14 @@ const collectImportClosure = (
 ): Set<string> => {
   const seen = new Set<string>();
   const queue = [...entryPaths];
-  const structure = includesStructure(entryPaths, filesByPath);
+  const kind = includesStructure(entryPaths, filesByPath) ? 'structure' : 'model';
   while (queue.length > 0) {
     const cur = queue.pop()!;
     const file = cur === sources.sourcePath || seen.has(cur) ? undefined : filesByPath.get(cur);
     if (!file) continue;
     seen.add(cur);
     const meta = inspectNativeSource(file.source, cur);
-    for (const spec of (structure ? meta.structureImports : meta.cameraImports) ?? meta.imports) {
+    for (const spec of entrySourceImports(meta, kind)) {
       const target = resolveWorkspaceImport(sources.workspace.packages, cur, spec, true);
       if (target) queue.push(target);
     }

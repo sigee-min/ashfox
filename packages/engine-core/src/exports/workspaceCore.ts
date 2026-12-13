@@ -94,6 +94,7 @@ export {
 } from '../project/directory/canonicalLayout';
 export {
   collectEntryClosure,
+  entrySourceImports,
   workspaceEntryDeclarations,
   joinPackagePath,
   resolvePackageImport,

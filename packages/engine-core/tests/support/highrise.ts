@@ -1,3 +1,4 @@
+import { mergeVirtualLibraryFiles } from '../../src/project/stdlib/imports';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
@@ -79,9 +80,16 @@ const blocks = new Map(
   }),
 );
 
+const blockFiles = new Map(
+  mergeVirtualLibraryFiles([...blocks.values()], loadStdLibsCached(), (path, source) => ({
+    path,
+    source,
+  })).map((file) => [file.path, file]),
+);
+
 export const compileBlock = (name: string): ReturnType<typeof compileDirectoryStructure> =>
   compileDirectoryStructure(
-    blocks,
+    blockFiles,
     'structures/blocks/' + name + '.ashfox',
     evaluateStructureQuality,
     [],

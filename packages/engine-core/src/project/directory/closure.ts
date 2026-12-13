@@ -150,6 +150,15 @@ class ClosureStack {
   }
 }
 
+export const entrySourceImports = (
+  owner: NativeSourceMetadata,
+  kind: NativeSourceMetadata['kind'],
+): readonly string[] => {
+  if (kind === 'structure') return owner.structureImports ?? owner.imports;
+  if (kind === 'model') return owner.cameraImports ?? owner.imports;
+  return owner.imports;
+};
+
 const enqueueClosureImports = (
   { path: cur, meta: owner, allowPkg }: ClosureSource,
   packages: Packages,
@@ -157,13 +166,7 @@ const enqueueClosureImports = (
   queue: ClosureStack,
   kind: DeclaredAssetKind,
 ): ClosureFailure | null => {
-  const imports =
-    kind === 'structure'
-      ? (owner.structureImports ?? owner.imports)
-      : kind === 'model'
-        ? (owner.cameraImports ?? owner.imports)
-        : owner.imports;
-  for (const spec of imports) {
+  for (const spec of entrySourceImports(owner, kind)) {
     const target = resolveWorkspaceImport(packages, cur, spec, allowPkg);
     const meta = target ? metaByPath.get(target) : undefined;
     if (!target || !meta) {
