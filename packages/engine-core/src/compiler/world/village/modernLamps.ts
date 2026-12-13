@@ -82,7 +82,7 @@ const runLampPass = (ctx: DressingCtx, intersections: UrbanJunctions, pass: Lamp
 };
 
 /**
- * Dedicated `modern_urban` street lighting, placed before the boulevard furniture so lamps keep
+ * Dedicated `modern_urban` street lighting, placed before bus stops so lamps keep
  * their kerb spots: staggered arterial streetlights clear of crossings and the bus stop, then
  * lamps along secondary streets and back alleys so every street reads lit at dusk and night.
  */

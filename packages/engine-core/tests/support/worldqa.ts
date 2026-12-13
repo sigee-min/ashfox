@@ -28,7 +28,7 @@ world camera_basin {
   road king_road { from = greenvale; through = [(-16, 30), (26, 8)]; to = spire_outpost; width = 5; max_slope = 0.24; surface = cobble; }
   bridge west_arch { on = king_road; at = (-38, 38); span = 12; style = arch; }
   cave frost_grotto { entrance = (-18, 18); path = [(-6, 8), (4, 0)]; radius = 4; profile = karst_cavern; lighting = crystal; }
-  poi waystone_west { asset = rune_pillar; at = (-36, 38); facing = east; scale = 1.2; }
+  poi waystone_west { asset = rune_pillar; at = (-32, 38); facing = east; scale = 1.2; }
   scatter oak_grove { asset = english_oak; biome = [temperate_forest, temperate_grass]; density = 0.16; min_spacing = 7; avoid = [settlements, roads, water, cliffs]; cluster { radius = 14; count = 4; spacing = 5; } }
 }`;
 

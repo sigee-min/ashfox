@@ -30,8 +30,8 @@ const deckBounds = (grid: ColumnGrid, plan: ResolvedBridgePlan) => {
   return { x0, x1, z0, z1 };
 };
 
-/** At a bend, keep the far bank and shorten the generated approach in even
- * increments until its end clears the crossing deck. Preserve the minimum span. */
+/** At a bend, shorten the generated approach in even increments. For an odd
+ * overlap, trim one cell at the far bank to avoid a gap at the crossing. */
 export const fitBridgeBends = (grid: ColumnGrid, plans: ResolvedBridgePlan[]) => {
   const reserved = plans.filter((p) => !p.auto).map((p) => deckBounds(grid, p));
   for (const [index, plan] of plans.entries()) {
@@ -44,7 +44,7 @@ export const fitBridgeBends = (grid: ColumnGrid, plans: ResolvedBridgePlan[]) =>
     if (!fits(plan)) {
       for (let shift = 1; shift <= plan.span / 2; shift++) {
         const span = snapEvenBridgeSpan(plan.span - 2 * shift);
-        const candidate = [shift, -shift]
+        const candidate = [shift - 1, 1 - shift, shift, -shift]
           .map((d): ResolvedBridgePlan => ({
             ...plan,
             span,

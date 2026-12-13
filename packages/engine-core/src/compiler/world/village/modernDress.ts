@@ -390,8 +390,11 @@ const dressCurbsideVehicles = (ctx: DressingCtx, intersections: UrbanJunctions):
 export const dressModernUrban = (ctx: DressingCtx, yards: readonly BuildingYard[]): void => {
   const intersections = urbanJunctions(ctx.village.streetGraph);
   dressUrbanIntersections(ctx, intersections);
+  // Sparse boulevards have no bus stops. Reserve their few grate pits before lamp fallbacks.
+  const sparse = ctx.village.dressing === 'low';
+  if (sparse) dressArterialBoulevards(ctx, intersections);
   dressStreetLamps(ctx, intersections);
-  dressArterialBoulevards(ctx, intersections);
+  if (!sparse) dressArterialBoulevards(ctx, intersections);
   dressSecondaryAndAlleys(ctx, intersections);
   dressCurbsideVehicles(ctx, intersections);
   for (const yard of yards) {
