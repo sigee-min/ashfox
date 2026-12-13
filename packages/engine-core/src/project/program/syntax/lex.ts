@@ -452,10 +452,22 @@ export const recoverUnitDiagnostics = (
     )
   )
     return diagnostics;
-  const suffixEnds = new Set(diagnostics.map((d) => d.span.end.offset));
+  // Dropped characters leave the parser looking at the next token, across any trivia.
+  const suffixEnds = new Set<number>();
+  const recoveryStarts = new Set<number>();
+  let index = 0;
+  for (const issue of diagnostics) {
+    const end = issue.span.end.offset;
+    if (issue.code === 'program.invalid-number-unit') {
+      suffixEnds.add(end);
+      continue;
+    }
+    while (index < tokens.length && tokens[index]!.span.start.offset < end) index++;
+    if (tokens[index]) recoveryStarts.add(tokens[index]!.span.start.offset);
+  }
   const additional = parse().filter((d) => {
     if (d.code.endsWith('.invalid-number-unit')) return !suffixEnds.has(d.span.end.offset);
-    return !suffixEnds.has(d.span.start.offset);
+    return !recoveryStarts.has(d.span.start.offset) && !suffixEnds.has(d.span.start.offset);
   });
   return rootDiagnostics(
     [...diagnostics, ...additional].sort((a, b) => a.span.start.offset - b.span.start.offset),

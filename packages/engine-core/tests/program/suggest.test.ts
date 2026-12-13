@@ -454,24 +454,33 @@ process.stdout.write('suggest: fuzzy suggestions, case traps, and domain hints p
   assert.ok(broken(unit('vfx', 'duraton = nope;')).every((d) => !d.fix));
   assert.equal(broken(unit('model', 'settings {forward = ; profile = ;}')).length, 2);
   assert.equal(broken(unit('vfx', 'x = (; y = ;')).length, 2);
-  assert.equal(broken(unit('vfx', 'x = ; y = @; z = ;')).length, 3);
-  const keys = Array.from({ length: 5 }, (_, i) => 'bad_' + i + ' = 1;').join(' ');
+  const checkOffsets = (source: string, roots: RegExp) => {
+    const expected = Array.from(source.matchAll(roots), (m) => m.index);
+    const actual = broken(source).map((d) => d.location!.span!.start.offset);
+    assert.deepEqual(actual, expected);
+  };
+  for (const kind of ['vfx', 'world']) {
+    const roots = /(?<= = )[@;]/g;
+    checkOffsets(unit(kind, 'x = ; y = @; z = ;'), roots);
+    checkOffsets(unit(kind, 'x = @ ; ' + assignmentErrors(19)), roots);
+    for (const gap of ['', ' ', ' /* comment */ ', ' // comment\n']) {
+      checkOffsets(unit(kind, 'x = @' + gap + '; y = ;'), roots);
+    }
+  }
+  const elements = (n: number) =>
+    Array.from({ length: n }, (_, i) => 'element e' + i + ' : beam { widht = 1; }').join(' ');
+  checkOffsets(unit('vfx', 'bad_root = 1; ' + elements(4)), /bad_root|widht/g);
   for (const kind of ['sprite', 'structure', 'world', 'sound', 'vfx']) {
-    const problems = broken(unit(kind, keys));
+    const problems = broken(unit(kind, invalidKeys));
     assert.equal(problems.length, 5, JSON.stringify(problems));
-    assert.ok(
-      problems.every((d) => d.expected?.fields?.length),
-      kind,
-    );
+    const hasFields = problems.every((d) => d.expected?.fields?.length);
+    assert.ok(hasFields, kind);
   }
   for (const [kind, body] of [
     ['sound', 'voice a : osc { pitc = 1; wrong = ";}"; } master {bad = 1; foo = 2;} bar = 3;'],
     ['model', 'preview { widt = 45; } preview b {hight = 42;} wrong; bad; last;'],
     ['model', 'design params { x: wat = 1; y: wat = 2; z: wat = 3; } bad; last;'],
-    [
-      'vfx',
-      Array.from({ length: 5 }, (_, i) => 'element e' + i + ' : beam { widht = 1; }').join(' '),
-    ],
+    ['vfx', elements(5)],
   ] as const) {
     const issues = broken(unit(kind, body));
     assert.equal(issues.length, 5, JSON.stringify(issues));

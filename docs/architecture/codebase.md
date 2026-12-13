@@ -19,6 +19,12 @@ shared by the block parser and design expressions) are owned by `@ashfox/interna
 workspace snapshots are an internal compiler projection, not a fallback when
 opening a directory project's root configuration.
 
+The block parser reports up to 20 independent errors per file. The world reader
+normalizes its header before invoking the same bounded recovery. The lexer tracks
+the next token after a discarded character so whitespace and comments cannot
+turn one invalid expression into two reports. The VFX reader collects root and
+entry field errors together before resolving the palette and building a recipe.
+
 `AssetProject` is the transient host session. It binds host id/revision/time,
 one validated workspace head, one explicit entry selector, the exact build
 identity, and one derived `ProjectDocument`. The document remains the mature

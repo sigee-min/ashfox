@@ -453,10 +453,15 @@ export const parseAshfoxTokens = (
   });
 };
 
-const PROGRAM_TOKEN_LIMIT = 32_000;
+export const parseAshfoxProgram = (source: string, path = 'main.ashfox'): AshfoxParseResult =>
+  parseLexedProgram(lexProgramSource(source), source, path);
 
-export const parseAshfoxProgram = (source: string, path = 'main.ashfox'): AshfoxParseResult => {
-  const lexical = lexProgramSource(source);
+export const parseLexedProgram = (
+  lexical: ReturnType<typeof lexProgramSource>,
+  source: string,
+  path: string,
+): AshfoxParseResult => {
+  const tokenLimit = 32_000;
   if (lexical.diagnostics.length > 0) {
     return freeze({
       path,
@@ -466,13 +471,13 @@ export const parseAshfoxProgram = (source: string, path = 'main.ashfox'): Ashfox
       diagnostics: freeze(
         recoverUnitDiagnostics(
           lexical,
-          PROGRAM_TOKEN_LIMIT,
+          tokenLimit,
           () => parseAshfoxTokens(lexical.tokens, source, path).diagnostics,
         ).map((entry) => freeze({ ...entry, path })),
       ),
     });
   }
-  if (lexical.tokens.length > PROGRAM_TOKEN_LIMIT) {
+  if (lexical.tokens.length > tokenLimit) {
     return freeze({
       path,
       source,

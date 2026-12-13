@@ -11,7 +11,7 @@ import {
   type ParsedLookBlock,
 } from '../directory/lookDecl';
 import type { AshfoxNamedBlock, AshfoxTopDecl } from '../program/syntax/blockAst';
-import { parseAshfoxTokens } from '../program/syntax/blockParser';
+import { parseLexedProgram } from '../program/syntax/blockParser';
 import { lexProgramSource } from '../program/syntax/lex';
 import { assertWellFormedSourceText } from '../workspace/path';
 import type { SourceSpan } from '../source/contract';
@@ -249,17 +249,6 @@ const handleNamedBlock = (stmt: AshfoxNamedBlock, draft: WorldDraft): void => {
 const parseTopWorldDecl = (source: string, file: string): AshfoxTopDecl => {
   assertWellFormedSourceText(source);
   const lexical = lexProgramSource(source);
-  if (lexical.diagnostics.length > 0) {
-    const d = lexical.diagnostics[0]!;
-    return failWorld(
-      file,
-      d.span,
-      'valid ashfox 1 world source',
-      d.message,
-      undefined,
-      lexical.diagnostics,
-    );
-  }
   const tokens = [...lexical.tokens];
   const isWorldTop =
     tokens[0]?.value === 'ashfox' &&
@@ -267,7 +256,7 @@ const parseTopWorldDecl = (source: string, file: string): AshfoxTopDecl => {
     tokens[2]?.kind === 'identifier' &&
     tokens[2].value === 'world';
   if (isWorldTop) tokens[2] = { ...tokens[2]!, value: 'module' };
-  const parsed = parseAshfoxTokens(tokens, source, file);
+  const parsed = parseLexedProgram({ ...lexical, tokens }, source, file);
   if (parsed.diagnostics.length > 0 || parsed.file === null) {
     const first = parsed.diagnostics[0];
     return failWorld(
