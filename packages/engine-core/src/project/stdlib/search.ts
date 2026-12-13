@@ -73,6 +73,9 @@ const passesFilters = (mod: IndexedModule, options?: VirtualLibrarySearchOptions
 const hasAny = (variants: readonly string[], set: ReadonlySet<string>): boolean =>
   variants.some((v) => set.has(v));
 
+const EXACT_EXPORT_SCORE = 40;
+const STEM_EXPORT_SCORE = 14;
+
 const scoreExportMatch = (
   mod: IndexedModule,
   qToken: string,
@@ -83,14 +86,18 @@ const scoreExportMatch = (
   let extra = 0;
   for (const exp of mod.indexedExports) {
     let pts = 0;
-    if (exp.normalizedName === qToken) pts = 40;
+    if (exp.normalizedName === qToken) pts = EXACT_EXPORT_SCORE;
     else if (exp.tokens.has(qToken)) pts = 22;
-    else if (hasAny(qVariants, exp.variants)) pts = 14;
+    else if (hasAny(qVariants, exp.variants)) pts = STEM_EXPORT_SCORE;
     if (pts === 0) continue;
     matchedExports.add(exp.name);
     if (pts > best) best = pts;
     else extra = Math.min(3, extra + 1);
   }
+  // Parts of surface names often identify objects that use the material.
+  // Keep full export matches strong and cap partial catalog hits at the stem weight.
+  if (mod.desc.category === 'surface' && best < EXACT_EXPORT_SCORE)
+    return Math.min(best, STEM_EXPORT_SCORE);
   return best + extra;
 };
 
