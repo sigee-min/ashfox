@@ -222,6 +222,7 @@
       "packages/engine-core/tests/program/boulevardgrammar.test.ts": 29,
       "packages/engine-core/tests/program/bracescan.test.ts": 8,
       "packages/engine-core/tests/program/camera.test.ts": 7955,
+      "packages/engine-core/tests/program/caveindex.test.ts": 348,
       "packages/engine-core/tests/program/chartmask.test.ts": 120,
       "packages/engine-core/tests/program/chimney.test.ts": 1500,
       "packages/engine-core/tests/program/chimneyframe.test.ts": 120,

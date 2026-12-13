@@ -92,3 +92,24 @@ export const worldHorizonOuterHalf = (size: number, chunkSize: number): number =
   const targetHalf = Math.ceil(WORLD_HORIZON_OUTER_RADIUS_M / cs);
   return Math.max(activeHalf + 4, Math.min(WORLD_HORIZON_OUTER_MAX_CHUNKS_HALF, targetHalf)) * cs;
 };
+
+/** Allow 32 full 1024² layers across all underground output grids, counting overlaps. */
+export const WORLD_MAX_CUT_CELLS = 32 * WORLD_MAX_TERRAIN_COLUMNS ** 2;
+export const subResolution = (chunkQuads: number) => Math.min(64, Math.max(8, chunkQuads));
+interface ColumnGrid {
+  readonly size: number;
+  readonly chunkSize: number;
+  readonly gridSize: number;
+}
+/** Nominal block size of every exported chunk LOD, finest first: the base step doubled per level. */
+export const chunkLodBlockSizes = (hf: ColumnGrid): readonly number[] => {
+  const base = computeWorldBaseStep(hf.size, hf.chunkSize, hf.gridSize);
+  return [base, base * 2, base * 4];
+};
+
+/**
+ * Real mesh step of every exported chunk LOD, finest first: the nominal block size fitted to a
+ * whole number of columns per chunk exactly as `buildVoxelRegionMesh` does.
+ */
+export const chunkLodSteps = (hf: ColumnGrid): readonly number[] =>
+  chunkLodBlockSizes(hf).map((step) => hf.chunkSize / Math.max(1, Math.round(hf.chunkSize / step)));

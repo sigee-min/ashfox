@@ -1,3 +1,4 @@
+import { cutPadding } from '../../../../compiler/world/subCoverage';
 import { clamp, clamp01 } from '@ashfox/internal-contracts';
 import type {
   WorldCaveChamber,
@@ -194,7 +195,7 @@ export const visitCutsAtPoint = (
   addBasement?: (interval: [number, number]) => void,
 ): void => {
   const index = subterraneanIndex(product);
-  const boost = stepM > 1 ? stepM * 0.35 : 0;
+  const boost = cutPadding(stepM);
   let boostedCaves: BoostedCaves | undefined;
   const getBoostedCaves = (): BoostedCaves =>
     (boostedCaves ??= index.boostedCaves(wx, wz, stepM * 0.65));

@@ -10,6 +10,13 @@ export interface BinEntry<T> {
   readonly value: T;
 }
 
+export const radiusBounds = (x: number, z: number, rx: number, rz = rx): WorldXzBounds => ({
+  minX: x - rx,
+  maxX: x + rx,
+  minZ: z - rz,
+  maxZ: z + rz,
+});
+
 /** XZ bins with inclusive boundaries and stable insertion order across regional queries. */
 export class WorldSpatialBins<T> {
   private readonly rows = new Map<number, Map<number, BinEntry<T>[]>>();
@@ -20,20 +27,41 @@ export class WorldSpatialBins<T> {
   private visit(
     bounds: WorldXzBounds,
     visitBin: (x: number, z: number) => boolean | void,
-    maxBins = Infinity,
+    maxBins: number | 'occupied' = Infinity,
   ): boolean | undefined {
     const x0 = Math.floor(bounds.minX / this.span);
     const x1 = Math.floor(bounds.maxX / this.span);
     const z0 = Math.floor(bounds.minZ / this.span);
     const z1 = Math.floor(bounds.maxZ / this.span);
     if (!(x0 <= x1 && z0 <= z1)) return false;
-    if ((x1 - x0 + 1) * (z1 - z0 + 1) > maxBins) return undefined;
+    const area = (x1 - x0 + 1) * (z1 - z0 + 1);
+    if (maxBins === 'occupied' && area > Math.max(64, this.count))
+      return this.visitOccupied({ minX: x0, maxX: x1, minZ: z0, maxZ: z1 }, visitBin);
+    if (typeof maxBins === 'number' && area > maxBins) return undefined;
     for (let z = z0; z <= z1; z += 1) {
       for (let x = x0; x <= x1; x += 1) {
         if (visitBin(x, z)) return true;
       }
     }
     return false;
+  }
+
+  private visitOccupied(
+    bounds: WorldXzBounds,
+    visitBin: (x: number, z: number) => boolean | void,
+  ): boolean {
+    for (const [z, row] of this.rows) {
+      if (z < bounds.minZ || z > bounds.maxZ) continue;
+      for (const x of row.keys()) {
+        if (x >= bounds.minX && x <= bounds.maxX && visitBin(x, z)) return true;
+      }
+    }
+    return false;
+  }
+
+  private search(bounds: WorldXzBounds, visitBin: (x: number, z: number) => boolean | void): void {
+    // A large authored radius can cover more empty bins than there are entries.
+    this.visit(bounds, visitBin, 'occupied');
   }
 
   add(bounds: WorldXzBounds, value: T): void {
@@ -59,18 +87,29 @@ export class WorldSpatialBins<T> {
   }
 
   queryRadius(x: number, z: number, radius: number): readonly T[] {
-    return this.query({
-      minX: x - radius,
-      maxX: x + radius,
-      minZ: z - radius,
-      maxZ: z + radius,
-    });
+    return this.query(radiusBounds(x, z, radius));
+  }
+
+  private someIn(bounds: WorldXzBounds, accept: (value: T) => boolean, maxBins: number) {
+    return this.visit(
+      bounds,
+      (x, z) => {
+        const bin = this.rows.get(z)?.get(x);
+        if (bin) for (const entry of bin) if (accept(entry.value)) return true;
+        return false;
+      },
+      maxBins,
+    );
+  }
+
+  someRadius(x: number, z: number, radius: number, accept: (value: T) => boolean): boolean {
+    return this.someIn(radiusBounds(x, z, radius), accept, Infinity) === true;
   }
 
   /** Earliest-inserted entry inside `bounds` that `accept` admits; scans bins without sorting. */
   findFirst(bounds: WorldXzBounds, accept: (value: T) => boolean): T | undefined {
     let best: BinEntry<T> | undefined;
-    this.visit(bounds, (x, z) => {
+    this.search(bounds, (x, z) => {
       const bin = this.rows.get(z)?.get(x);
       if (!bin) return;
       for (const entry of bin) {
@@ -89,21 +128,12 @@ export class WorldSpatialBins<T> {
    * The predicate must reject out-of-range entries in either path.
    */
   some(bounds: WorldXzBounds, allValues: readonly T[], accept: (value: T) => boolean): boolean {
-    const matchesInBins = this.visit(
-      bounds,
-      (x, z) =>
-        this.rows
-          .get(z)
-          ?.get(x)
-          ?.some((entry) => accept(entry.value)),
-      allValues.length,
-    );
-    return matchesInBins ?? allValues.some(accept);
+    return this.someIn(bounds, accept, allValues.length) ?? allValues.some(accept);
   }
 
   query(bounds: WorldXzBounds): readonly T[] {
     const entries = new Set<BinEntry<T>>();
-    this.visit(bounds, (x, z) => {
+    this.search(bounds, (x, z) => {
       this.rows
         .get(z)
         ?.get(x)
@@ -179,13 +209,12 @@ export class WorldReachTieredBins<T> {
    */
   someNear(x: number, z: number, pad: number, accept: (value: T) => boolean): boolean {
     for (const span of this.spans) {
-      const candidates =
+      if (
         span === WORLD_REACH_OVERFLOW_SPAN
-          ? this.overflow
-          : this.tiers.get(span)!.queryRadius(x, z, span + pad);
-      for (const value of candidates) {
-        if (accept(value)) return true;
-      }
+          ? this.overflow.some(accept)
+          : this.tiers.get(span)!.someRadius(x, z, span + pad, accept)
+      )
+        return true;
     }
     return false;
   }

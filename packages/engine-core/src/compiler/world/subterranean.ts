@@ -1,3 +1,4 @@
+import { reserveCutCoverage } from './subCoverage';
 import { clamp } from '@ashfox/internal-contracts';
 import type {
   WorldCaveProfile,
@@ -22,7 +23,7 @@ import {
   dockToSocket,
   planBranchSegments,
 } from './subPortals';
-import { apronRadius, rasterBounds, reserveCaveRaster } from './subRaster';
+import { APRON_INSET, APRON_BLEND, type CaveRaster, reserveCaveRaster } from './subRaster';
 
 const DEFAULT_CROWN_HEIGHT: Readonly<Record<WorldCaveProfile, number>> = {
   karst_cavern: 4.5,
@@ -31,10 +32,15 @@ const DEFAULT_CROWN_HEIGHT: Readonly<Record<WorldCaveProfile, number>> = {
   bored_tunnel: 4.8,
 };
 
-const collectSubSockets = (
+function* subSockets(
   settlements: readonly WorldCompiledSettlement[],
-): readonly WorldSubterraneanSocket[] =>
-  settlements.flatMap((s) => s.placements.flatMap((p) => p.subterraneanSockets ?? []));
+): Iterable<WorldSubterraneanSocket> {
+  for (const settlement of settlements) {
+    for (const placement of settlement.placements) {
+      if (placement.subterraneanSockets) yield* placement.subterraneanSockets;
+    }
+  }
+}
 
 const resolveSplineControls = (
   spec: WorldCaveSpec,
@@ -46,10 +52,9 @@ const resolveSplineControls = (
 ): readonly (readonly [number, number, number])[] => {
   const pts: (readonly [number, number, number])[] = [entrance];
   const rawWaypoints = spec.path.map((p, idx) => {
+    if (p.hasY || (spec.connectRoads && exit)) return p.pos;
     const h = sampleGridBilinear(heights, gridSize, size, p.pos[0], p.pos[2]);
-    return p.hasY
-      ? p.pos
-      : ([p.pos[0], Math.min(h - 4.5, entrance[1] - (idx + 1) * 1.4), p.pos[2]] as const);
+    return [p.pos[0], Math.min(h - 4.5, entrance[1] - (idx + 1) * 1.4), p.pos[2]] as const;
   });
   if (spec.connectRoads && exit) {
     const totalDx = exit[0] - entrance[0];
@@ -81,11 +86,9 @@ const gradePortalApron = (
   portalMask: Uint8Array,
   gridSize: number,
   size: number,
-  cellSize: number,
+  { bounds, reach: apronR }: CaveRaster['portals'][number],
 ): void => {
-  const apronR = apronRadius(portal.radius);
   const targetY = portal.position[1];
-  const bounds = rasterBounds(portal.position, apronR, gridSize, size, cellSize);
   for (let nz = bounds.minZ; nz <= bounds.maxZ; nz++) {
     const wz = gridWorldCoord(nz, gridSize, size);
     for (let nx = bounds.minX; nx <= bounds.maxX; nx++) {
@@ -97,11 +100,11 @@ const gradePortalApron = (
       const d = Math.hypot(dx, dz);
       if (d > apronR) continue;
       const idx = nz * gridSize + nx;
-      if (d <= portal.radius + 0.6) {
+      if (d <= portal.radius + APRON_INSET) {
         portalMask[idx] = (portalMask[idx]! | 1) as number;
         heights.write(idx, Math.min(heights.read(idx), targetY));
       } else {
-        const blend = (d - (portal.radius + 0.6)) / 1.6;
+        const blend = (d - (portal.radius + APRON_INSET)) / APRON_BLEND;
         heights.write(
           idx,
           heights.read(idx) * blend + Math.min(heights.read(idx), targetY) * (1 - blend),
@@ -117,10 +120,8 @@ const carveSkylightShaft = (
   portalMask: Uint8Array,
   gridSize: number,
   size: number,
-  cellSize: number,
+  bounds: CaveRaster['shafts'][number]['bounds'],
 ): void => {
-  if (ch.skylight <= 0) return;
-  const bounds = rasterBounds(ch.center, ch.skylight, gridSize, size, cellSize);
   for (let nz = bounds.minZ; nz <= bounds.maxZ; nz++) {
     const wz = gridWorldCoord(nz, gridSize, size);
     for (let nx = bounds.minX; nx <= bounds.maxX; nx++) {
@@ -267,11 +268,13 @@ const carveCaveOpenings = (
   cavePortalMask: Uint8Array,
   gridSize: number,
   size: number,
-  cellSize: number,
+  raster: CaveRaster,
 ): void => {
-  for (const p of portals) gradePortalApron(p, edits, cavePortalMask, gridSize, size, cellSize);
-  for (const ch of chambers)
-    carveSkylightShaft(ch, edits, cavePortalMask, gridSize, size, cellSize);
+  raster.portals.forEach((footprint, i) =>
+    gradePortalApron(portals[i]!, edits, cavePortalMask, gridSize, size, footprint),
+  );
+  for (const { index, bounds } of raster.shafts)
+    carveSkylightShaft(chambers[index]!, edits, cavePortalMask, gridSize, size, bounds);
 };
 
 const planCave = (
@@ -281,15 +284,19 @@ const planCave = (
   cavePortalMask: Uint8Array,
   gridSize: number,
   size: number,
-  cellSize: number,
-  sockets: readonly WorldSubterraneanSocket[],
+  raster: CaveRaster,
   planSpline: ReturnType<typeof createCaveSplinePlanner>,
 ): (() => WorldCompiledCave) => {
+  const label = `cave ${spec.name}`;
+  planSpline.check(1 + spec.path.length + Number(!!spec.exit), spec.file, spec.span, label);
   const crownH = spec.height ?? DEFAULT_CROWN_HEIGHT[spec.profile];
-  const entDock = dockToSocket(spec.entrance, spec.hasExplicitY, heights, gridSize, size, sockets);
-  const exitDock = spec.exit
-    ? dockToSocket(spec.exit, spec.exitHasY, heights, gridSize, size, sockets)
-    : undefined;
+  const dock = (
+    point: WorldCaveSpec['entrance'],
+    hasY: boolean,
+    socket: WorldSubterraneanSocket | undefined,
+  ) => dockToSocket(point, hasY, heights, gridSize, size, socket);
+  const entDock = dock(spec.entrance, spec.hasExplicitY, raster.entrance);
+  const exitDock = spec.exit && dock(spec.exit, spec.exitHasY, raster.exit);
   const ctrls = resolveSplineControls(spec, entDock.pos, exitDock?.pos, heights, gridSize, size);
   const lastPrev = ctrls[Math.max(0, ctrls.length - 2)] ?? entDock.pos;
   const { portals, dir } = buildCavePortals(
@@ -302,9 +309,9 @@ const planCave = (
     lastPrev,
     crownH,
   );
-  const sample = planSpline(ctrls, spec.file, spec.span, `cave ${spec.name}`);
-  const branches = spec.branches.map((br) =>
-    planBranchSegments(spec, br, crownH, heights, gridSize, size, sockets, planSpline),
+  const sample = planSpline.plan(ctrls, spec.file, spec.span, label);
+  const branches = spec.branches.map((br, i) =>
+    planBranchSegments(spec, br, crownH, heights, gridSize, size, raster.branches[i], planSpline),
   );
   const mainCount = portals.length;
   for (const br of branches) if (br.portal) portals.push(br.portal);
@@ -312,7 +319,7 @@ const planCave = (
   // Preserve the published main portals, skylights, branch exits ordering.
   const openings = buildCaveOpenings(portals.slice(0, mainCount), chambers);
   openings.push(...buildCaveOpenings(portals.slice(mainCount), []));
-  carveCaveOpenings(portals, chambers, edits, cavePortalMask, gridSize, size, cellSize);
+  carveCaveOpenings(portals, chambers, edits, cavePortalMask, gridSize, size, raster);
   const spans = [{ sample, branchId: undefined, radius: spec.radius, height: crownH }, ...branches];
   return () =>
     formatCompiledCave(
@@ -335,18 +342,19 @@ export const compileSubterraneanCaves = (
   size: number,
   cellSize: number,
   settlements: readonly WorldCompiledSettlement[] = [],
+  file = source.id,
 ): {
   readonly caves: readonly WorldCompiledCave[];
   readonly cavePortalMask: Uint8Array;
 } => {
   const cavePortalMask = new Uint8Array(gridSize * gridSize);
-  const sockets = collectSubSockets(settlements);
-  reserveCaveRaster(source.caves, sockets, gridSize, size, cellSize);
+  const sockets = subSockets(settlements);
+  const rasters = reserveCaveRaster(source.caves, sockets, gridSize, size, cellSize);
   const planSpline = createCaveSplinePlanner();
   // Replay float32 apron edits in source order so each spline sees only earlier caves.
   const staged = new Map<number, number>();
   const read = (index: number) => staged.get(index) ?? heights[index]!;
-  const plans = source.caves.map((spec) => {
+  const plans = source.caves.map((spec, i) => {
     const patch = new Map<number, number>();
     const write = (index: number, value: number) => {
       const rounded = Math.fround(value);
@@ -362,8 +370,7 @@ export const compileSubterraneanCaves = (
       cavePortalMask,
       gridSize,
       size,
-      cellSize,
-      sockets,
+      rasters[i]!,
       planSpline,
     );
     return { emit, patch };
@@ -375,6 +382,7 @@ export const compileSubterraneanCaves = (
     patch.clear();
     return cave;
   });
+  reserveCutCoverage(source, caves, settlements, gridSize, size, file);
   staged.forEach((value, index) => {
     heights[index] = value;
   });

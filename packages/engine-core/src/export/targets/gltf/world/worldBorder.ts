@@ -1,5 +1,5 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { computeWorldBaseStep } from '../../../../project/world/limits';
+export { chunkLodBlockSizes, chunkLodSteps } from '../../../../project/world/limits';
 import { lodColumnCentre, lodColumnHeight } from './worldColumns';
 
 /** Block layers the wall on the outer edge of the world reaches below its column top. */
@@ -7,19 +7,6 @@ const WORLD_RIM_DEPTH = 4;
 
 export const worldRimBottom = (hf: WorldProduct['heightfield'], columnTop: number): number =>
   Math.min(columnTop - WORLD_RIM_DEPTH, hf.heightMin - 4, hf.seaLevel - 24, hf.oceanFloor - 4);
-
-/** Nominal block size of every exported chunk LOD, finest first: the base step doubled per level. */
-export const chunkLodBlockSizes = (hf: WorldProduct['heightfield']): readonly number[] => {
-  const base = computeWorldBaseStep(hf.size, hf.chunkSize, hf.gridSize);
-  return [base, base * 2, base * 4];
-};
-
-/**
- * Real mesh step of every exported chunk LOD, finest first: the nominal block size fitted to a
- * whole number of columns per chunk exactly as `buildVoxelRegionMesh` does.
- */
-export const chunkLodSteps = (hf: WorldProduct['heightfield']): readonly number[] =>
-  chunkLodBlockSizes(hf).map((step) => hf.chunkSize / Math.max(1, Math.round(hf.chunkSize / step)));
 
 /**
  * Min-wall rule for a region-border wall: its bottom is the lowest top that any LOD of the

@@ -238,6 +238,7 @@ const compileSettlementAndRoadPass = (
     source.terrain.size,
     cellSize,
     villages.settlements,
+    inputs.file,
   );
   const roadNet = compileRoadNetwork(
     source,

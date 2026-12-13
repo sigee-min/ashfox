@@ -6,7 +6,18 @@ import type {
   WorldPlacementBasement,
   WorldProduct,
 } from '../../../../compiler/world/contract';
-import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/spatialBins';
+import {
+  includeBounds,
+  conservativeAround,
+  segmentBounds,
+  chamberBounds,
+  basementFootprint,
+} from '../../../../compiler/world/subCoverage';
+import {
+  radiusBounds as around,
+  WorldSpatialBins,
+  type WorldXzBounds,
+} from '../../../../compiler/world/spatialBins';
 
 interface SegmentPair {
   readonly kind: 'segment';
@@ -55,25 +66,6 @@ const EMPTY_BOUNDS: WorldXzBounds = {
 
 const PORTAL_FLAG_PADDING = 1.5;
 const ROAD_FLAG_PADDING = 1;
-
-const includeBounds = (a: WorldXzBounds, b: WorldXzBounds): WorldXzBounds => ({
-  minX: Math.min(a.minX, b.minX),
-  maxX: Math.max(a.maxX, b.maxX),
-  minZ: Math.min(a.minZ, b.minZ),
-  maxZ: Math.max(a.maxZ, b.maxZ),
-});
-
-const around = (x: number, z: number, rx: number, rz = rx): WorldXzBounds => ({
-  minX: x - rx,
-  maxX: x + rx,
-  minZ: z - rz,
-  maxZ: z + rz,
-});
-
-const conservativeAround = (x: number, z: number, rx: number, rz = rx): WorldXzBounds => {
-  const slack = Number.EPSILON * 4 * Math.max(1, Math.abs(x), Math.abs(z), rx, rz);
-  return around(x, z, rx + slack, rz + slack);
-};
 
 const padBounds = (bounds: WorldXzBounds, padding: number): WorldXzBounds => ({
   minX: bounds.minX - padding,
@@ -195,7 +187,7 @@ class WorldSubterraneanIndex {
     for (const chamber of cave.chambers) {
       if (chamber.waterLevel !== undefined) this.wet = true;
       const [x, , z] = chamber.center;
-      this.cuts.add(conservativeAround(x, z, chamber.rx, chamber.rz), {
+      this.cuts.add(chamberBounds(chamber), {
         kind: 'chamber',
         cave,
         chamber,
@@ -226,22 +218,12 @@ class WorldSubterraneanIndex {
       this.nodes.add(conservativeAround(x, z, b.radius + ROAD_FLAG_PADDING), { cave, segment: b });
     }
     if (!a || b.breakBefore) return;
-    const radius = Math.max(0.5, a.radius, b.radius);
-    const bounds = includeBounds(
-      conservativeAround(a.center[0], a.center[2], radius),
-      conservativeAround(x, z, radius),
-    );
-    this.cuts.add(bounds, { kind: 'segment', cave, a, b });
+    this.cuts.add(segmentBounds(a, b), { kind: 'segment', cave, a, b });
   }
 
   private addBasement(volume: WorldPlacementBasement): void {
-    const rad = (volume.facingDeg * Math.PI) / 180;
-    const cos = Math.cos(rad);
-    const sin = Math.sin(rad);
-    const [hx, hz] = volume.halfExtents;
-    const rx = Math.abs(cos) * hx + Math.abs(sin) * hz;
-    const rz = Math.abs(sin) * hx + Math.abs(cos) * hz;
-    this.cuts.add(conservativeAround(volume.center[0], volume.center[1], rx, rz), {
+    const { bounds, cos, sin } = basementFootprint(volume);
+    this.cuts.add(bounds, {
       kind: 'basement',
       volume,
       cos,

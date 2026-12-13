@@ -16,10 +16,11 @@ export const compileCaves = (
   size: number,
   cellSize: number,
   settlements: readonly WorldCompiledSettlement[] = [],
+  file = source.id,
 ): {
   readonly caves: readonly WorldCompiledCave[];
   readonly cavePortalMask: Uint8Array;
-} => compileSubterraneanCaves(source, heights, gridSize, size, cellSize, settlements);
+} => compileSubterraneanCaves(source, heights, gridSize, size, cellSize, settlements, file);
 
 /** Detects pure geometric waterfalls plus coupled cenote skylight waterfall plunges. */
 export const detectWaterfalls = (
