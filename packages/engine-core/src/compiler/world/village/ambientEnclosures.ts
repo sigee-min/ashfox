@@ -12,7 +12,12 @@ import type {
 } from '../../structure/contract';
 import { structureFrameOffset } from '../../structure/meta/frame';
 import type { WorldCompiledCave, WorldCompiledSettlement } from '../contract';
-import { WorldSpatialBins } from '../spatialBins';
+import {
+  WorldReachTieredBins,
+  type BinEntry,
+  type WorldSpatialBins,
+  type WorldXzBounds,
+} from '../spatialBins';
 import { placedBox } from '../lightEnclosure';
 import type { LitBuilding } from './ambientShared';
 
@@ -32,15 +37,22 @@ export interface EnclosureIndex extends Pick<
 const ENCLOSURE_BIN_M = 16;
 
 export const indexEnclosures = (enclosures: readonly WorldAmbienceEnclosure[]): EnclosureIndex => {
-  const bins = new WorldSpatialBins<WorldAmbienceEnclosure>(ENCLOSURE_BIN_M);
-  for (const enclosure of enclosures) {
-    const { min, max } = enclosure;
-    bins.add({ minX: min[0], maxX: max[0], minZ: min[2], maxZ: max[2] }, enclosure);
-  }
+  // A cave may dwarf the world. Store its minimum corner once, regardless of its area.
+  const bins = new WorldReachTieredBins<BinEntry<WorldAmbienceEnclosure>>(ENCLOSURE_BIN_M);
+  enclosures.forEach((value, order) => {
+    const { min, max } = value;
+    const reach = Math.max(max[0] - min[0], max[2] - min[2]);
+    bins.add(min[0], min[2], reach, { order, value });
+  });
+  const spans = bins.spansFrom(0);
+  const candidates = ({ minX, maxX, minZ, maxZ }: WorldXzBounds) =>
+    spans
+      .flatMap((span) => bins.queryTier(span, { minX: minX - span, maxX, minZ: minZ - span, maxZ }))
+      .sort((a, b) => a.order - b.order);
   return {
     size: enclosures.length,
-    at: (x, z) => bins.at(x, z),
-    query: (bounds) => bins.query(bounds),
+    at: (x, z) => candidates({ minX: x, maxX: x, minZ: z, maxZ: z }),
+    query: (bounds) => candidates(bounds).map(({ value }) => value),
   };
 };
 

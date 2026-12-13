@@ -370,6 +370,31 @@ const localQueries = (remote: number) => {
 };
 assert.equal(localQueries(256), localQueries(0));
 
+// A world-spanning tunnel must remain searchable at both extremes alongside fine room bins.
+const tunnel: WorldAmbienceEnclosure = {
+  ...enclosure,
+  min: [-1_000_000, -4, -1_000_000],
+  max: [1_000_000, 8, 1_000_000],
+};
+const roomInside: WorldAmbienceEnclosure = { ...enclosure, min: [-2, 0, -2], max: [2, 4, 2] };
+const mixed = indexEnclosures([tunnel, roomInside]);
+assert.equal(enclosureIndexAt(mixed, tunnel.min), 0);
+assert.equal(enclosureIndexAt(mixed, tunnel.max), 0);
+assert.equal(enclosureIndexAt(mixed, [0, 1, 0]), 1);
+assert.equal(enclosureIndexAt(mixed, [1_000_001, 1, 0]), -1);
+assert.deepEqual(mixed.query({ minX: -1, maxX: 1, minZ: -1, maxZ: 1 }), [tunnel, roomInside]);
+assert.deepEqual(
+  carveBedAgainstEnclosures(
+    {
+      min: [999_980, 0, 999_980],
+      max: [1_000_000, 4, 1_000_000],
+      clipPlanes: [],
+    },
+    mixed,
+  ),
+  [],
+);
+
 const repeatedRooms = (count: number) => {
   const base = smokeBuilding('house', 0, 'inn', 0);
   let visits = 0;
