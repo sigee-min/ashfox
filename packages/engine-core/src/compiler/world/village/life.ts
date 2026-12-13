@@ -10,13 +10,12 @@ import { createLazyValue } from '../../../lazy';
 import type { ResolvedWorldAmbient } from '../ambientDesign';
 import type { WorldCompiledSettlement, WorldCompiledPoi, WorldScatterInstance } from '../contract';
 import type { WorldLightEnclosure, WorldWeatherPresetSpec } from '../contractWorldEnv';
-import type { WorldWalkContext } from '../walkability';
 import { collectAmbientEmitters, type LitBuilding } from './ambient';
 import { planAnimals } from './fauna';
 import type { WorldBirdFlock, WorldLifeState } from './lifeTypes';
 import { planResidents } from './residents';
 import { planVehicles } from './vehicles';
-import { createVillageWalk } from './walkGrid';
+import { createVillageWalk, type VillageWalkContext } from './walkGrid';
 
 export interface RoofedBuilding extends LitBuilding {
   readonly roofY: number;
@@ -97,7 +96,7 @@ export const pickWorldAmbientPresets = (
  * building, prop or field that exists, so a village without a fire has no smoke.
  */
 export const compileWorldLife = (
-  walkCtx: WorldWalkContext,
+  walkCtx: VillageWalkContext,
   buildingsBySettlement: ReadonlyMap<string, readonly RoofedBuilding[]>,
   ambient: ResolvedWorldAmbient,
   pois: readonly WorldCompiledPoi[],
@@ -110,7 +109,7 @@ export const compileWorldLife = (
     const getWalk = createLazyValue(() => createVillageWalk(walkCtx, s));
     const animals = planAnimals(s, getWalk);
     return {
-      residents: planResidents(s, getWalk),
+      residents: planResidents(s, getWalk, walkCtx.fixtures),
       animals,
       flocks: birdsOver(s, buildings),
       vehicles: planVehicles(s),

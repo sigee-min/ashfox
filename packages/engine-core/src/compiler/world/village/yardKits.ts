@@ -134,6 +134,7 @@ const dressYard = (ctx: DressingCtx, yard: BuildingYard, kit: YardKit, lit: bool
       ctx,
       {
         id: `${kind}_${p.alias}_${i + 1}`,
+        ownerAlias: p.alias,
         asset: it.asset,
         levelY: p.padElevation,
         ...(it.share ? { optional: true } : {}),

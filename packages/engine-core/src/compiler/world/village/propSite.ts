@@ -50,7 +50,7 @@ export interface PropPose {
   readonly facingDeg: number;
 }
 
-interface PropRequest extends Pick<WorldVillageProp, 'id' | 'farmDressing'> {
+interface PropRequest extends Pick<WorldVillageProp, 'id' | 'farmDressing' | 'ownerAlias'> {
   readonly asset: WorldPropAsset;
   readonly zone?: PropZone;
   /** Ground the prop must stay level with, usually its building's pad. */
@@ -335,6 +335,11 @@ const pushProp = (
   });
 };
 
+const propOwnership = ({ ownerAlias, farmDressing }: PropRequest) => ({
+  ...(ownerAlias !== undefined ? { ownerAlias } : {}),
+  ...(farmDressing ? { farmDressing } : {}),
+});
+
 /** Stands a requested prop on the first clear pose and records whether it found one. */
 export const placeProp = (
   ctx: DressingCtx,
@@ -359,7 +364,7 @@ export const placeProp = (
         kind,
         asset: req.asset,
         facingDeg: box.facingDeg,
-        ...(req.farmDressing ? { farmDressing: req.farmDressing } : {}),
+        ...propOwnership(req),
         ...(emitsLight ? { emitsLight } : {}),
       },
       box,

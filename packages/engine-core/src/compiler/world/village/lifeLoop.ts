@@ -1,9 +1,8 @@
 import type { Vec3 } from '../../../model/identity';
 import type { WorldVillageProp } from '../contract';
 import type { Xz } from './contract';
-import type { WorldLifeActivity, WorldLifeLoop, WorldLifeStop } from './lifeTypes';
+import type { PropSide, WorldLifeActivity, WorldLifeLoop, WorldLifeStop } from './lifeTypes';
 import type { WorldTimeStage } from '../../../../../../packages/library/sdk/spec/worldManifest';
-import { isWorldPropAsset, propSpecOf } from './propCatalog';
 import type { VillageWalk } from './walkGrid';
 
 /** A cell where something is done. */
@@ -19,9 +18,6 @@ export interface LifeSpot {
 export const headingDeg = ([ax, az]: Xz, [bx, bz]: Xz): number =>
   (Math.round((Math.atan2(bx - ax, bz - az) * 180) / Math.PI) + 360) % 360;
 
-/** Local sides of a prop in the order people prefer to stand at it. */
-type PropSide = 'front' | 'left' | 'right' | 'back';
-
 const SIDE_DIR: Readonly<Record<PropSide, Xz>> = {
   front: [0, 1],
   left: [-1, 0],
@@ -34,10 +30,9 @@ const STAND_OFF_M = [0.55, 0.9, 1.3] as const;
 export const cellsBeside = (
   walk: VillageWalk,
   prop: WorldVillageProp,
+  half: Xz,
   sides: readonly PropSide[],
 ): readonly number[] => {
-  if (!isWorldPropAsset(prop.asset)) return [];
-  const { half } = propSpecOf(prop.asset);
   const rad = (prop.facingDeg * Math.PI) / 180;
   const [c, s] = [Math.cos(rad), Math.sin(rad)];
   return sides.flatMap((side) => {

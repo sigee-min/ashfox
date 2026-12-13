@@ -411,7 +411,12 @@ const run = async (): Promise<void> => {
 
     // WalkGrid check: plaza center is open and walkable.
     const walk = createVillageWalk(
-      { heightfield: hf, bridges: prodA.bridges, settlements: prodA.settlements },
+      {
+        fixtures: prodA.fixtures,
+        heightfield: hf,
+        bridges: prodA.bridges,
+        settlements: prodA.settlements,
+      },
       s,
     );
     const plazaCell = walk.cellAt(village.plazaCenter[0] + 2, village.plazaCenter[1] + 2);

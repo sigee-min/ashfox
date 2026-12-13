@@ -4,9 +4,15 @@ import type {
   WorldVillageProp,
 } from '../contract';
 import { hash2d, type Xz } from './contract';
-import type { WorldLifeActivity, WorldLifeLoop, WorldResident, WorldTrade } from './lifeTypes';
+import type {
+  ResidentPursuit,
+  Destination,
+  WorldLifeLoop,
+  WorldResident,
+  WorldTrade,
+} from './lifeTypes';
 import { cellsBeside, headingDeg, traceLoop, type LifeSpot } from './lifeLoop';
-import { BENCH_SEAT } from './propCatalog';
+import { BENCH_SEAT, fixtureSpecOf, type FixtureCatalog } from './propCatalog';
 import { buildingRoleProfile, type YardKit } from './roles';
 import type { VillageWalk } from './walkGrid';
 import {
@@ -28,37 +34,6 @@ const TRADES: Readonly<Record<YardKit, WorldTrade | null>> = {
   none: null,
 };
 
-interface Pursuit {
-  readonly activity: WorldLifeActivity;
-  readonly dwellS: number;
-  readonly sides: Parameters<typeof cellsBeside>[2];
-  /** Seated people look the way the seat does; everyone else looks at what they are doing. */
-  readonly outward?: true;
-}
-
-const ALL_SIDES = ['front', 'left', 'right', 'back'] as const;
-const CHORE: Pursuit = { activity: 'chores', dwellS: 14, sides: ALL_SIDES };
-
-/** What a villager does at each kind of prop. */
-const PURSUITS: Readonly<Record<string, Pursuit>> = {
-  well: { activity: 'draw_water', dwellS: 12, sides: ALL_SIDES },
-  fountain: { activity: 'draw_water', dwellS: 12, sides: ALL_SIDES },
-  market_stall: { activity: 'browse', dwellS: 15, sides: ['front', 'left', 'right'] },
-  bench: { activity: 'sit', dwellS: 30, sides: ['front'], outward: true },
-  notice_board: { activity: 'read_notices', dwellS: 10, sides: ['front'] },
-  bus_shelter: { activity: 'watch', dwellS: 16, sides: ['front'] },
-  vending_machine: { activity: 'browse', dwellS: 10, sides: ['front'] },
-  cafe_table_set: { activity: 'browse', dwellS: 18, sides: ALL_SIDES },
-  anvil: { activity: 'smith', dwellS: 40, sides: ALL_SIDES },
-  coal_pile: CHORE,
-  trough: CHORE,
-  woodpile: CHORE,
-  garden: CHORE,
-  laundry: CHORE,
-  crates: CHORE,
-  barrels: CHORE,
-  hay: CHORE,
-};
 const YARD_WORK: Readonly<Record<WorldTrade, readonly string[]>> = {
   villager: ['garden', 'laundry', 'woodpile'],
   farmer: ['hay', 'garden', 'woodpile'],
@@ -94,58 +69,48 @@ const largestNeighbourhood = (walk: VillageWalk, doors: readonly number[]): Read
   return best;
 };
 
-type Destination = 'water' | 'notices' | 'shopping' | 'rest' | 'morning' | 'midday';
-
-const DESTINATIONS: Readonly<Record<string, readonly Destination[]>> = {
-  well: ['water'],
-  fountain: ['water', 'morning'],
-  notice_board: ['notices'],
-  market_stall: ['shopping'],
-  bench: ['rest', 'midday'],
-  bus_shelter: ['morning'],
-  vending_machine: ['morning', 'midday'],
-  cafe_table_set: ['midday'],
-};
-
-const YARD_KINDS = new Set(Object.values(YARD_WORK).flat());
+interface ResidentFixture {
+  readonly prop: WorldVillageProp;
+  readonly half: Xz;
+  readonly pursuit: ResidentPursuit;
+}
 
 class SettlementLife {
   private readonly destinations = new Map<Destination, (readonly LifeSpot[])[]>();
-  private readonly yards = new Map<string, WorldVillageProp>();
+  private readonly yards = new Map<string, Map<string, ResidentFixture>>();
 
   private readonly hub: ReadonlySet<number>;
-  private readonly spots = new Map<string, readonly LifeSpot[]>();
 
   constructor(
     private readonly walk: VillageWalk,
     props: readonly WorldVillageProp[],
     doors: readonly number[],
+    fixtures: FixtureCatalog,
   ) {
     this.hub = largestNeighbourhood(walk, doors);
     for (const prop of props) {
-      const groups = DESTINATIONS[prop.kind];
-      if (groups) this.addDestination(prop, groups);
-      this.indexYard(prop);
+      const spec = fixtureSpecOf(fixtures, prop.asset);
+      if (!spec?.pursuit) continue;
+      const fixture = { prop, half: spec.half, pursuit: spec.pursuit };
+      if (spec.pursuit.groups.length) this.addDestination(fixture);
+      if (prop.ownerAlias !== undefined) this.indexYard(prop.ownerAlias, fixture);
     }
   }
 
-  private addDestination(prop: WorldVillageProp, groups: readonly Destination[]): void {
-    const spots = this.spotsOf(prop);
+  private indexYard(owner: string, fixture: ResidentFixture): void {
+    const { kind } = fixture.prop;
+    const yard = this.yards.get(owner);
+    if (!yard) this.yards.set(owner, new Map([[kind, fixture]]));
+    else if (!yard.has(kind)) yard.set(kind, fixture);
+  }
+
+  private addDestination(fixture: ResidentFixture): void {
+    const spots = this.spotsOf(fixture);
     if (!spots.length) return;
-    for (const group of groups) {
+    for (const group of fixture.pursuit.groups) {
       const list = this.destinations.get(group);
       if (list) list.push(spots);
       else this.destinations.set(group, [spots]);
-    }
-  }
-
-  private indexYard(prop: WorldVillageProp): void {
-    // Aliases can contain underscores. Preserve first-prefix ownership even if unreachable.
-    const { id } = prop;
-    if (!YARD_KINDS.has(prop.kind)) return;
-    for (let i = id.indexOf('_', prop.kind.length + 1); i >= 0; i = id.indexOf('_', i + 1)) {
-      const prefix = id.slice(0, i);
-      if (!this.yards.has(prefix)) this.yards.set(prefix, prop);
     }
   }
 
@@ -153,25 +118,16 @@ class SettlementLife {
     return this.hub.has(cell) ? { cell, ...look } : null;
   }
 
-  private spotsOf(prop: WorldVillageProp): readonly LifeSpot[] {
-    const known = this.spots.get(prop.id);
-    if (known) return known;
-    const pursuit = PURSUITS[prop.kind];
-    const made = !pursuit
-      ? []
-      : cellsBeside(this.walk, prop, pursuit.sides).flatMap((cell) => {
-          const [x, , z] = this.walk.pointOf(cell);
-          const facingDeg = pursuit.outward
-            ? Math.round(prop.facingDeg)
-            : headingDeg([x, z], [prop.position[0], prop.position[2]]);
-          const { activity, dwellS } = pursuit;
-          const seat = activity === 'sit' ? seatContact(prop) : undefined;
-          return (
-            this.spotAt(cell, { activity, dwellS, facingDeg, ...(seat ? { seat } : {}) }) ?? []
-          );
-        });
-    this.spots.set(prop.id, made);
-    return made;
+  private spotsOf({ prop, half, pursuit }: ResidentFixture): readonly LifeSpot[] {
+    return cellsBeside(this.walk, prop, half, pursuit.sides).flatMap((cell) => {
+      const [x, , z] = this.walk.pointOf(cell);
+      const facingDeg = pursuit.outward
+        ? Math.round(prop.facingDeg)
+        : headingDeg([x, z], [prop.position[0], prop.position[2]]);
+      const { activity, dwellS } = pursuit;
+      const seat = activity === 'sit' ? seatContact(prop) : undefined;
+      return this.spotAt(cell, { activity, dwellS, facingDeg, ...(seat ? { seat } : {}) }) ?? [];
+    });
   }
 
   /** The `turn`-th place in the village to pursue something, so neighbours spread out. */
@@ -184,9 +140,11 @@ class SettlementLife {
 
   /** Work waiting in one building's own yard. */
   own(alias: string, kinds: readonly string[]): readonly LifeSpot[] {
+    const yard = this.yards.get(alias);
+    if (!yard) return [];
     return kinds.flatMap((kind) => {
-      const prop = this.yards.get(`${kind}_${alias}`);
-      return prop ? this.spotsOf(prop).slice(0, 1) : [];
+      const fixture = yard.get(kind);
+      return fixture ? this.spotsOf(fixture).slice(0, 1) : [];
     });
   }
 }
@@ -387,12 +345,13 @@ const archetypeOf = (trade: WorldTrade, id: string): WorldNpcArchetype =>
 export const planResidents = (
   s: WorldCompiledSettlement,
   getWalk: () => VillageWalk,
+  fixtures: FixtureCatalog,
 ): readonly WorldResident[] => {
   if (!s.village || !s.placements.some((p) => p.doorThreshold)) return [];
   const walk = getWalk();
   const doors = s.placements.map((p) => doorCell(walk, p)).filter((c) => walk.isOpen(c));
   if (doors.length === 0) return [];
-  const life = new SettlementLife(walk, s.village.props, doors);
+  const life = new SettlementLife(walk, s.village.props, doors, fixtures);
   if (s.regime === 'modern_urban') return planModernCommuters(s, walk, life);
   return planVillageResidents(s, walk, life);
 };

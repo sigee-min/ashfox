@@ -5,6 +5,10 @@ import type { WorldProduct } from '../../src/compiler/world';
 import type { WorldCompiledSettlement, WorldVillageProp } from '../../src/compiler/world/contract';
 import { largestYardPatch, planAnimals } from '../../src/compiler/world/village/fauna';
 import type { WorldLifeLoop } from '../../src/compiler/world/village/lifeTypes';
+import {
+  STANDARD_FIXTURES,
+  type FixtureCatalog,
+} from '../../src/compiler/world/village/propCatalog';
 import { planResidents } from '../../src/compiler/world/village/residents';
 import { createVillageWalk, type VillageWalk } from '../../src/compiler/world/village/walkGrid';
 import { parseWorldSource } from '../../src/project/world';
@@ -91,7 +95,7 @@ const stepsOf = (people: readonly { readonly loops: readonly WorldLifeLoop[] }[]
 
 const planLife = (world: WorldProduct, s: WorldCompiledSettlement) => {
   const log = logged(createVillageWalk(world, s));
-  const residents = planResidents(s, () => log.walk);
+  const residents = planResidents(s, () => log.walk, world.fixtures);
   const { paths, steps, patches } = log;
   return { residents, animals: planAnimals(s, () => log.walk), paths, steps, patches };
 };
@@ -211,6 +215,7 @@ const isolatedDoors = (s: WorldCompiledSettlement, size: number) => {
   const residents = planResidents(
     { ...s, placements, regime: 'modern_urban', village: { ...s.village!, props: [] } },
     () => walk,
+    STANDARD_FIXTURES,
   );
   assert.deepEqual(
     residents.map((r) => r.home),
@@ -224,7 +229,7 @@ const isolatedDoors = (s: WorldCompiledSettlement, size: number) => {
 
 const remoteMarket = (world: WorldProduct, s: WorldCompiledSettlement, size: number) => {
   const walk = createVillageWalk(world, s);
-  const expected = planResidents(s, () => walk);
+  const expected = planResidents(s, () => walk, world.fixtures);
   let visits = 0;
   const extra = Array.from({ length: size }, (_, i): WorldVillageProp => ({
     id: `market_stall_far_${i}`,
@@ -241,10 +246,94 @@ const remoteMarket = (world: WorldProduct, s: WorldCompiledSettlement, size: num
     },
   });
   assert.deepEqual(
-    planResidents({ ...s, village: { ...s.village!, props } }, () => walk),
+    planResidents({ ...s, village: { ...s.village!, props } }, () => walk, world.fixtures),
     expected,
   );
   assert.equal(visits, props.length);
+};
+
+const residentFixture = (s: WorldCompiledSettlement) => {
+  const fixtures: FixtureCatalog = {
+    ...STANDARD_FIXTURES,
+    spring: {
+      kind: 'spring',
+      half: [2, 1],
+      pursuit: { groups: ['water'], activity: 'draw_water', dwellS: 23, sides: ['right'] },
+    },
+  };
+  const cells = new Set(Array.from({ length: 100 }, (_, i) => i));
+  const walk: VillageWalk = {
+    cellAt: (x) => Math.round(x),
+    pointOf: (x) => [x, 0, 0],
+    isOpen: (x) => cells.has(x),
+    isPaved: () => true,
+    patchFrom: () => cells,
+    pathTo: (a, b) => [a, b],
+  };
+  const placements = ['house_east', 'house', 'other', 'last'].map((alias, i) => ({
+    ...s.placements[0]!,
+    alias,
+    role: 'dwelling' as const,
+    doorThreshold: [i, 0] as const,
+  }));
+  const prop = (asset: string, x: number): WorldVillageProp => ({
+    id: asset,
+    kind: fixtures[asset]!.kind,
+    asset,
+    position: [x, 0, 0],
+    scale: 1,
+    facingDeg: 0,
+  });
+  const garden = (ownerAlias: string, i: number, x: number): WorldVillageProp => ({
+    ...prop('village_garden', x),
+    ownerAlias,
+    id: `garden_${ownerAlias}_${i}`,
+  });
+  const gardens = [
+    garden('house_east', 0, 50),
+    garden('house_east', 1, 60),
+    garden('house', 0, 70),
+    garden('house', 1, 80),
+  ];
+  const spring = prop('spring', 10);
+  const well = prop('village_well', 30);
+  return { spring, well, gardens, fixtures, placements, walk };
+};
+
+const testResidentProps = (s: WorldCompiledSettlement): void => {
+  const { spring, well, gardens, fixtures, placements, walk } = residentFixture(s);
+  for (const sources of [
+    [spring, well],
+    [well, spring],
+  ]) {
+    const residents = planResidents(
+      {
+        ...s,
+        placements,
+        regime: 'medieval_town',
+        village: { ...s.village!, props: [...sources, ...gardens] },
+      },
+      () => walk,
+      fixtures,
+    );
+    const visits = residents.map(({ home, loops }) => {
+      const dawn = loops.find((loop) => loop.stages.includes('dawn'))!;
+      const water = dawn.stops.find((stop) => stop.activity === 'draw_water')!;
+      const chores = dawn.stops
+        .filter((stop) => stop.activity === 'chores')
+        .map((stop) => dawn.points[stop.at]![0]);
+      assert.deepEqual(chores, home === 'house_east' ? [50] : home === 'house' ? [70] : []);
+      return [dawn.points[water.at]![0], water.dwellS];
+    });
+    // The spring uses its right edge. The well rotates from its front to its left.
+    const right = [13, 23],
+      front = [30, 12],
+      left = [28, 12];
+    assert.deepEqual(
+      visits,
+      sources[0] === spring ? [right, front, right, left] : [front, right, left, right],
+    );
+  }
 };
 
 const city = compileTestWorld(
@@ -254,6 +343,7 @@ const city = compileTestWorld(
 );
 const crowded = city.settlements.filter((s) => s.village).map((s) => crowd(city, s));
 assert.ok(crowded.length >= 2);
+testResidentProps(crowded[0]!);
 const added = crowded.flatMap((s) => s.village!.props.filter((p) => p.id.includes('_crowd_')));
 assert.ok(added.length >= MIN_CANDIDATES, `${added.length} candidate destinations`);
 for (const n of [64, 128]) {
@@ -280,7 +370,7 @@ const { village: omitted, ...wall } = crowded[0]!;
 const inactive = { ...wall, regime: 'modern_urban' as const };
 const unexpectedGrid = (): never => assert.fail('inactive settlement requested a walk');
 assert.deepEqual(planAnimals(inactive, unexpectedGrid), []);
-assert.deepEqual(planResidents(inactive, unexpectedGrid), []);
+assert.deepEqual(planResidents(inactive, unexpectedGrid, city.fixtures), []);
 
 const testLocalBlocks = (count: number): void => {
   let reads = 0;

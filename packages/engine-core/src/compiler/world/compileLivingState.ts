@@ -1,5 +1,6 @@
 import type { WorldCompileInputs } from './compileCatalogs';
 import type {
+  WorldProduct,
   WorldCompiledCave,
   WorldCompiledLandmark,
   WorldCompiledPoi,
@@ -13,7 +14,7 @@ import type { ShoreMasks } from './village/shorePaths';
 import type { WorldWalkContext } from './walkability';
 import { compileLivingWorldState } from './worldState';
 
-interface WorldLivingLayout {
+interface WorldLivingLayout extends Pick<WorldProduct, 'fixtures'> {
   readonly settlements: WorldWalkContext['settlements'];
   readonly boulevards: readonly BoulevardSection[];
   readonly feat: {
@@ -39,7 +40,7 @@ interface WorldLivingPlayLayer {
 /** Compiles world living state and declarative ambience from compiled world layout layers. */
 export const compileWorldLivingState = (
   { look, ambient, ambience }: Pick<WorldCompileInputs, 'look' | 'ambient' | 'ambience'>,
-  { settlements, boulevards, feat, civil, scatters, hydro }: WorldLivingLayout,
+  { fixtures, settlements, boulevards, feat, civil, scatters, hydro }: WorldLivingLayout,
   { heightfield }: WorldLivingPlayLayer,
   structures: Readonly<Record<string, WorldStructureRef>> | undefined,
 ): ReturnType<typeof compileLivingWorldState> =>
@@ -48,6 +49,7 @@ export const compileWorldLivingState = (
     ambient,
     ambience,
     {
+      fixtures,
       heightfield,
       settlements,
       bridges: feat.bridges,

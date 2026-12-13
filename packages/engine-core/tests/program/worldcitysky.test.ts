@@ -368,7 +368,12 @@ ${VILLAGE_TREE_IMPORTS}
     compiledWorld.look,
     testWorldAmbient('city.ashfox'),
     testWorldAmbience('city.ashfox'),
-    { heightfield: compiledWorld.heightfield, settlements: hydrated.settlements, bridges: [] },
+    {
+      fixtures: compiledWorld.fixtures,
+      heightfield: compiledWorld.heightfield,
+      settlements: hydrated.settlements,
+      bridges: [],
+    },
     [
       {
         name: 'alley_neon',

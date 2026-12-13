@@ -41,7 +41,7 @@ import { isWorldPropAsset, propSpecOf } from './village/propCatalog';
 import { collectWorldAmbience } from './village/ambient';
 import type { BoulevardSection } from './village/boulevard/contract';
 import type { ShoreMasks } from './village/shorePaths';
-import type { WorldWalkContext } from './walkability';
+import type { VillageWalkContext } from './village/walkGrid';
 import { WORLD_WEATHER_PRESETS } from './weather';
 
 const appendSettlementLights = (s: WorldCompiledSettlement, lights: WorldNightLight[]): void => {
@@ -242,7 +242,7 @@ export const compileLivingWorldState = (
   look: ResolvedLook,
   ambient: ResolvedWorldAmbient,
   ambienceRules: ResolvedWorldAmbience,
-  walk: WorldWalkContext,
+  walk: VillageWalkContext,
   pois: readonly WorldCompiledPoi[],
   landmarks: readonly WorldCompiledLandmark[],
   scatters: readonly WorldScatterInstance[],

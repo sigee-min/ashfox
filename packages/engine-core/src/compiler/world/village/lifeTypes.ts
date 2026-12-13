@@ -19,6 +19,17 @@ export type WorldLifeActivity =
   | 'watch'
   | 'forage';
 
+export type Destination = 'water' | 'notices' | 'shopping' | 'rest' | 'morning' | 'midday';
+export type PropSide = 'front' | 'left' | 'right' | 'back';
+
+export interface ResidentPursuit {
+  readonly groups: readonly Destination[];
+  readonly activity: WorldLifeActivity;
+  readonly dwellS: number;
+  readonly sides: readonly PropSide[];
+  readonly outward?: true;
+}
+
 export interface WorldLifeStop {
   /** Index into the loop's points. */
   readonly at: number;
