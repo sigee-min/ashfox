@@ -428,7 +428,7 @@ const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
       await testStudioLooks(root, browser);
     }),
   'showcase-1': () => captureShowcaseWorld(1, 5),
-  'showcase-2': () => captureShowcaseWorld(2, 5),
+  'showcase-2': () => captureShowcaseWorld(2, 5, 160),
   'showcase-3': () => captureShowcaseWorld(3, 5),
   'showcase-4': () => captureShowcaseWorld(4, 5),
   'showcase-5': () => captureShowcaseWorld(5, 5),

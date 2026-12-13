@@ -39,7 +39,19 @@ const verifyFrame = (bytes: Buffer, shot: WorldShot, label: string) => {
   assert.ok(max - min > 10, label + ' is blank or nearly uniform');
 };
 
-const captureFile = async (file: string) => {
+// Bound software rasterization on the standard partition while keeping both camera poses.
+const captureSize = (shot: WorldShot, maxEdge?: number): WorldShot => {
+  const edge = Math.max(shot.width, shot.height);
+  if (!maxEdge || edge <= maxEdge) return shot;
+  const scale = maxEdge / edge;
+  return {
+    ...shot,
+    width: Math.max(1, Math.round(shot.width * scale)),
+    height: Math.max(1, Math.round(shot.height * scale)),
+  };
+};
+
+const captureFile = async (file: string, maxEdge?: number) => {
   const names = ['vista', 'crossing'];
   const shots: WorldShot[] = [];
   const frames = await captureWorldFrames(
@@ -55,7 +67,7 @@ const captureFile = async (file: string) => {
       ]) {
         assert.ok(gate.passed, file + ' ' + gate.message);
       }
-      for (const name of names) shots.push(declaredWorldShot(prepared, name));
+      for (const name of names) shots.push(captureSize(declaredWorldShot(prepared, name), maxEdge));
       return shots;
     },
     { auditGraphics: true },
@@ -65,10 +77,14 @@ const captureFile = async (file: string) => {
   assert.ok(!frames[0]!.equals(frames[1]!), file + ' returned identical camera frames');
 };
 
-export const captureShowcaseWorld = async (index: number, total: number): Promise<void> => {
+export const captureShowcaseWorld = async (
+  index: number,
+  total: number,
+  maxEdge?: number,
+): Promise<void> => {
   const count = countSourceFiles(SHOWCASE);
   assert.ok(count < 512, `Showcase has ${count} files, expected fewer than 512`);
   const files = roundRobinPart(showcaseWorldFiles(), index, total);
   assert.ok(files.length, 'Empty showcase capture partition ' + index);
-  for (const file of files) await captureFile(file);
+  for (const file of files) await captureFile(file, maxEdge);
 };
