@@ -1,3 +1,4 @@
+import { encodeChunkSubBin } from '../../src/export/targets/gltf/world/worldSubSidecar';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { detectCenoteWaterfalls } from '../../src/compiler/world/subExtras';
 import { compileSubterraneanCaves } from '../../src/compiler/world/subterranean';
@@ -439,3 +440,32 @@ const testLocalPools = (): void => {
   assert.deepEqual(waterVertices({ ...base, caves: [] }, 0), []);
 };
 testLocalPools();
+
+// Compare a budgeted, full-width flooded cut to the same two authored endpoints.
+const testWidePassage = () => {
+  const parsed = parseWorldSource(
+    `ashfox 1
+world wide {
+ terrain { size = 64u; chunk_size = 32u; }
+ cave vault { entrance = (0,0,0); path = (1,0,0); radius = 64; height = 5; water_level = 2; profile = masonry_vault; }
+}`,
+    'wide.ashfox',
+  );
+  const { caves } = compileSubterraneanCaves(parsed, new Float32Array(65 ** 2).fill(20), 65, 64, 1);
+  const actual = { ...base, caves };
+  const reference = {
+    ...base,
+    caves: [
+      { ...caves[0]!, segments: [0, 1].map((x) => ({ ...segment(x, 0, 0, 64), waterLevel: 2 })) },
+    ],
+  };
+  for (const x of [-16, 16]) {
+    assert.deepEqual(sampleVaults(actual, x, 0), sampleVaults(reference, x, 0));
+    assert.deepEqual(waterVertices(actual, x), [2, 2, 2, 2]);
+  }
+  const encode = (world: WorldProduct) => encodeChunkSubBin(world, -32, -32);
+  const spans = encode(actual);
+  assert.ok(spans && spans.spanCount > 0);
+  assert.deepEqual(spans, encode(reference));
+};
+testWidePassage();

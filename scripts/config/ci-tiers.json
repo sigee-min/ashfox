@@ -347,6 +347,7 @@
     "packages/engine-core/tests/program/boulevardgrammar.test.ts",
     "packages/engine-core/tests/program/bracescan.test.ts",
     "packages/engine-core/tests/program/camera.test.ts",
+    "packages/engine-core/tests/program/caveindex.test.ts",
     "packages/engine-core/tests/program/chartmask.test.ts",
     "packages/engine-core/tests/program/chimney.test.ts",
     "packages/engine-core/tests/program/chimneyframe.test.ts",

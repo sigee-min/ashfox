@@ -11,7 +11,7 @@ import type {
   WorldWaterfall,
 } from './contract';
 import type { WorldLightEnclosure } from './contractWorldEnv';
-import { WorldReachTieredBins } from './spatialBins';
+import { WorldReachTieredBins, WorldSpatialBins, radiusBounds } from './spatialBins';
 import { type HeightGrid, sampleGridBilinear } from './noise';
 
 const LIGHT_COLOR: Readonly<Record<WorldCaveLighting, string>> = {
@@ -32,14 +32,32 @@ const LIGHT_SPEC: Readonly<Record<WorldCaveLighting, readonly [number, number]>>
 
 export const indexCaveOpenings = (openings: readonly WorldCaveOpening[]) => {
   const bins = new WorldReachTieredBins<{ x: number; z: number; reach: number }>(8);
+  // At identical centres the largest disc contains every smaller opening.
+  const centers = new Map<number, Map<number, number>>();
   for (const opening of openings) {
     const [x, , z] = opening.position;
     const reach =
       opening.kind === 'skylight' ? opening.radius + 1 : Math.max(5.5, opening.radius * 1.85);
-    bins.add(x, z, reach, { x, z, reach });
+    let row = centers.get(z);
+    if (!row) {
+      row = new Map();
+      centers.set(z, row);
+    }
+    row.set(x, Math.max(row.get(x) ?? 0, reach));
+  }
+  for (const [z, row] of centers) {
+    for (const [x, reach] of row) bins.add(x, z, reach, { x, z, reach });
   }
   return (wx: number, wz: number) =>
-    bins.someNear(wx, wz, 0, ({ x, z, reach }) => Math.hypot(wx - x, wz - z) <= reach);
+    bins.someNear(
+      wx,
+      wz,
+      0,
+      ({ x, z, reach }) =>
+        Math.abs(wx - x) <= reach &&
+        Math.abs(wz - z) <= reach &&
+        Math.hypot(wx - x, wz - z) <= reach,
+    );
 };
 
 /** Enforces minimum rock overburden `ceilingY <= surfaceBedY - 3.0m` outside portals/skylights. */
@@ -102,18 +120,28 @@ export const enforceCaveOverburden = (
   });
 };
 
+type NetworkPoint<T> = { readonly owner: T; readonly point: readonly [number, number, number] };
+const indexNetwork = <T extends WorldCompiledRoad | WorldRiver>(network: readonly T[]) => {
+  const bins = new WorldSpatialBins<NetworkPoint<T>>(8);
+  for (const owner of network)
+    for (const point of owner.points) bins.addPoint(point[0], point[2], { owner, point });
+  return bins;
+};
+
 export const attachRoadSurfacesToCaves = (
   caves: readonly WorldCompiledCave[],
   roads: readonly WorldCompiledRoad[],
 ): readonly WorldCompiledCave[] => {
-  if (caves.length === 0 || roads.length === 0) return caves;
+  if (caves.length === 0 || roads.length === 0 || !caves.some((c) => c.connectRoads)) return caves;
+  const bins = indexNetwork(roads);
   return caves.map((c) => {
     if (!c.connectRoads) return c;
-    const hitRoad = roads.find((r) =>
-      r.points.some(
-        (rp) => Math.hypot(rp[0] - c.entrance[0], rp[2] - c.entrance[2]) <= c.radius + 4.0,
-      ),
-    );
+    const [x, , z] = c.entrance;
+    const reach = c.radius + 4;
+    const hitRoad = bins.findFirst(
+      radiusBounds(x, z, reach),
+      ({ point }) => Math.hypot(point[0] - x, point[2] - z) <= reach,
+    )?.owner;
     if (!hitRoad) return c;
     return {
       ...c,
@@ -126,7 +154,7 @@ export const attachRoadSurfacesToCaves = (
 const findChamberRimStream = (
   ch: WorldCaveChamber,
   poolY: number,
-  rivers: readonly WorldRiver[],
+  streams: WorldSpatialBins<NetworkPoint<WorldRiver>>,
   waterLevel: Float32Array,
   gridSize: number,
   size: number,
@@ -139,15 +167,14 @@ const findChamberRimStream = (
   let bestDist = Infinity;
   let riverId = 'cenote';
   let width = 2.0;
-  for (const r of rivers) {
-    for (const p of r.points) {
-      const d = Math.hypot(p[0] - ch.center[0], p[2] - ch.center[2]);
-      if (d >= ch.skylight * 0.7 && d <= ch.skylight + 3.5 && p[1] - poolY >= 3.0 && d < bestDist) {
-        bestDist = d;
-        bestPt = p;
-        riverId = r.id;
-        width = Math.min(4.0, Math.max(1.4, r.width));
-      }
+  const reach = ch.skylight + 3.5;
+  for (const { owner: r, point: p } of streams.queryRadius(ch.center[0], ch.center[2], reach)) {
+    const d = Math.hypot(p[0] - ch.center[0], p[2] - ch.center[2]);
+    if (d >= ch.skylight * 0.7 && d <= reach && p[1] - poolY >= 3.0 && d < bestDist) {
+      bestDist = d;
+      bestPt = p;
+      riverId = r.id;
+      width = Math.min(4.0, Math.max(1.4, r.width));
     }
   }
   if (!bestPt) {
@@ -174,11 +201,13 @@ export const detectCenoteWaterfalls = (
   size: number,
 ): readonly WorldWaterfall[] => {
   const out: WorldWaterfall[] = [];
+  let streams: WorldSpatialBins<NetworkPoint<WorldRiver>> | undefined;
   for (const cave of caves) {
     for (const ch of cave.chambers) {
       if (ch.skylight <= 0) continue;
       const poolY = ch.waterLevel ?? ch.center[1];
-      const hit = findChamberRimStream(ch, poolY, rivers, waterLevel, gridSize, size);
+      streams ??= indexNetwork(rivers);
+      const hit = findChamberRimStream(ch, poolY, streams, waterLevel, gridSize, size);
       if (!hit) continue;
       const dx = ch.center[0] - hit.pt[0];
       const dz = ch.center[2] - hit.pt[2];

@@ -1,3 +1,4 @@
+import { subResolution } from '../../../../project/world/limits';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { computePointSkyAccess } from './worldSkyLight';
 import { collectMergedCaveAndBasementIntervals } from './worldSubCuts';
@@ -62,7 +63,7 @@ export const encodeChunkSubBin = (
   originZ: number,
 ): { readonly subRes: number; readonly spanCount: number; readonly bytes: Uint8Array } | null => {
   const { chunkQuads, chunkSize } = product.heightfield;
-  const subRes = Math.min(64, Math.max(8, chunkQuads));
+  const subRes = subResolution(chunkQuads);
   if (
     !subterraneanIndex(product).hasCutsIn({
       minX: originX,

@@ -50,7 +50,16 @@ function* sampleCaveSpline(
 /** Reserve the exact sample count before evaluating a spline at ~1m intervals. */
 export const createCaveSplinePlanner = () => {
   let remaining = WORLD_CAVE_MAX_SAMPLES;
-  return (
+  const check = (count: number, file: string, span: SourceSpan, label: string) => {
+    if (!(count <= remaining))
+      failWorldBounds(
+        file,
+        span,
+        `at most ${WORLD_CAVE_MAX_SAMPLES} cumulative cave spline samples per world`,
+        `${label} exceeds the remaining sample budget (${remaining})`,
+      );
+  };
+  const plan = (
     controls: readonly CavePoint[],
     file: string,
     span: SourceSpan,
@@ -65,17 +74,11 @@ export const createCaveSplinePlanner = () => {
       count += steps;
       spanSteps.push(steps);
     }
-    if (!(count <= remaining)) {
-      return failWorldBounds(
-        file,
-        span,
-        `at most ${WORLD_CAVE_MAX_SAMPLES} cumulative cave spline samples per world`,
-        `${label} exceeds the remaining sample budget (${remaining})`,
-      );
-    }
+    check(count, file, span, label);
     remaining -= count;
     return () => sampleCaveSpline(controls, spanSteps);
   };
+  return { check, plan };
 };
 
 export const clampCavePt = (
@@ -86,9 +89,6 @@ export const clampCavePt = (
   return [clamp(pt[0], -h, h), pt[1], clamp(pt[2], -h, h)];
 };
 
-export const portalSocket = (pt: CavePoint, sockets: readonly WorldSubterraneanSocket[]) =>
-  sockets.find((sk) => Math.hypot(pt[0] - sk.position[0], pt[2] - sk.position[2]) <= 6);
-
 export const branchRadius = (spec: WorldCaveSpec, br: WorldCaveSpec['branches'][number]) =>
   br.radius ?? Math.max(2.2, spec.radius * 0.78);
 
@@ -98,16 +98,15 @@ export const dockToSocket = (
   heights: HeightGrid,
   gridSize: number,
   size: number,
-  sockets: readonly WorldSubterraneanSocket[],
+  sk: WorldSubterraneanSocket | undefined,
 ): { readonly pos: readonly [number, number, number]; readonly socketId?: string } => {
-  const sk = portalSocket(pt, sockets);
   if (sk)
     return {
       pos: [sk.position[0], hasY ? pt[1] : sk.position[1], sk.position[2]],
       socketId: `${sk.placementAlias}.${sk.id}`,
     };
-  const h = sampleGridBilinear(heights, gridSize, size, pt[0], pt[2]);
-  return { pos: [pt[0], hasY ? pt[1] : h - 0.5, pt[2]] };
+  if (hasY) return { pos: pt };
+  return { pos: [pt[0], sampleGridBilinear(heights, gridSize, size, pt[0], pt[2]) - 0.5, pt[2]] };
 };
 
 export const buildCavePortals = (
@@ -179,18 +178,18 @@ export const planBranchSegments = (
   heights: HeightGrid,
   gridSize: number,
   size: number,
-  sockets: readonly WorldSubterraneanSocket[],
+  sk: WorldSubterraneanSocket | undefined,
   planSpline: ReturnType<typeof createCaveSplinePlanner>,
 ) => {
+  const label = `branch ${spec.name}.${br.id}`;
+  planSpline.check(1 + br.path.length + Number(!!br.exit), spec.file, br.span, label);
   const fromY = br.fromHasY
     ? br.from[1]
     : sampleGridBilinear(heights, gridSize, size, br.from[0], br.from[2]) - 4.0;
   const fromPt: readonly [number, number, number] = [br.from[0], fromY, br.from[2]];
   const bRadius = branchRadius(spec, br);
   const bHeight = br.height ?? Math.max(3.0, crownH * 0.85);
-  const ex = br.exit
-    ? dockToSocket(br.exit, br.exitHasY, heights, gridSize, size, sockets)
-    : undefined;
+  const ex = br.exit ? dockToSocket(br.exit, br.exitHasY, heights, gridSize, size, sk) : undefined;
   const ctrls = [
     fromPt,
     ...br.path.map((p, idx) =>
@@ -198,7 +197,7 @@ export const planBranchSegments = (
     ),
     ...(ex ? [ex.pos] : []),
   ];
-  const sample = planSpline(ctrls, spec.file, br.span, `branch ${spec.name}.${br.id}`);
+  const sample = planSpline.plan(ctrls, spec.file, br.span, label);
   const portal = ex
     ? branchExitPortal(spec, br, ex, ctrls[ctrls.length - 2]!, bRadius, bHeight)
     : undefined;
