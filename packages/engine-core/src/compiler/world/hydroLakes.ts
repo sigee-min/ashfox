@@ -164,25 +164,6 @@ export const extractLakes = (
   return lakes;
 };
 
-const stampPondCell = (
-  nIdx: number,
-  distM: number,
-  radiusM: number,
-  pondLevel: number,
-  heights: Float32Array,
-  waterLevel: Float32Array,
-  lakeMask: Uint8Array,
-  lockedPads: Uint8Array,
-): boolean => {
-  if (distM > radiusM || lockedPads[nIdx]) return false;
-  const t = 1 - clamp01(distM / radiusM);
-  const bedTarget = pondLevel - (0.95 + t * 1.4);
-  if (heights[nIdx]! > bedTarget) heights[nIdx] = bedTarget;
-  lakeMask[nIdx] = 1;
-  if (pondLevel > waterLevel[nIdx]!) waterLevel[nIdx] = pondLevel;
-  return true;
-};
-
 /** Carves and floods a natural terminus tarn/pond for inland-terminating rivers in landlocked basins. */
 export const carveTerminusPond = (
   termIdx: number,
@@ -202,42 +183,41 @@ export const carveTerminusPond = (
   const cx = Math.max(margin, Math.min(gridSize - 1 - margin, rawX));
   const cz = Math.max(margin, Math.min(gridSize - 1 - margin, rawZ));
   const radiusM = Math.min(8.5, Math.max(4.5, 3.2 + Math.sqrt(flow) * 0.25));
-  const radCells = Math.max(2, Math.ceil(radiusM / cellSize));
-  const pondLevel = Math.floor(heights[cz * gridSize + cx]!) + 0.85;
-  let cells = 0;
-  let member = -1;
-  for (let dz = -radCells; dz <= radCells; dz += 1) {
-    const nz = cz + dz;
-    if (nz <= 0 || nz >= gridSize - 1) continue;
-    for (let dx = -radCells; dx <= radCells; dx += 1) {
-      const nx = cx + dx;
-      if (nx <= 0 || nx >= gridSize - 1) continue;
-      if (
-        stampPondCell(
-          nz * gridSize + nx,
-          Math.hypot(dx, dz) * cellSize,
-          radiusM,
-          pondLevel,
-          heights,
-          waterLevel,
-          lakeMask,
-          lockedPads,
-        )
-      ) {
-        member = nz * gridSize + nx;
-        cells += 1;
-      }
-    }
+  const member = cz * gridSize + cx;
+  if (cx >= gridSize - 1 || cz >= gridSize - 1 || lockedPads[member]) return;
+  const pondLevel = Math.floor(heights[member]!) + 0.85;
+
+  // Use the same connectivity as containment, with scratch space local to the pond.
+  const reach = Math.min(gridSize - 1, Math.ceil(radiusM / cellSize));
+  const width = 2 * reach + 1;
+  const work = lakeWorkspace(width * width);
+  const start = reach * width + reach;
+  const left = cx - reach;
+  const top = cz - reach;
+  const cellCount = collectBasin(work, 0, start, width, (i) => {
+    const x = left + (i % width);
+    const z = top + Math.floor(i / width);
+    if (x <= 0 || z <= 0 || x >= gridSize - 1 || z >= gridSize - 1) return false;
+    return !lockedPads[z * gridSize + x] && Math.hypot(x - cx, z - cz) * cellSize <= radiusM;
+  });
+  for (let k = 0; k < cellCount; k++) {
+    const i = work.cells[k]!;
+    const x = left + (i % width);
+    const z = top + Math.floor(i / width);
+    const idx = z * gridSize + x;
+    const t = 1 - clamp01((Math.hypot(x - cx, z - cz) * cellSize) / radiusM);
+    const bedTarget = pondLevel - (0.95 + t * 1.4);
+    if (heights[idx]! > bedTarget) heights[idx] = bedTarget;
+    lakeMask[idx] = 1;
+    if (pondLevel > waterLevel[idx]!) waterLevel[idx] = pondLevel;
   }
-  if (cells > 0) {
-    lakes.push({
-      member,
-      lake: {
-        id: `lake_${lakes.length + 1}`,
-        center: [gridWorldCoord(cx, gridSize, size), gridWorldCoord(cz, gridSize, size)],
-        radius: radiusM,
-        cellCount: cells,
-      },
-    });
-  }
+  lakes.push({
+    member,
+    lake: {
+      id: `lake_${lakes.length + 1}`,
+      center: [gridWorldCoord(cx, gridSize, size), gridWorldCoord(cz, gridSize, size)],
+      radius: radiusM,
+      cellCount,
+    },
+  });
 };

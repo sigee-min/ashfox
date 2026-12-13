@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { compileHydrology } from '../../src/compiler/world/hydrology';
 import { buildOceanMask, visitPerimeter } from '../../src/compiler/world/hydroFlow';
-import { collectBasin, lakeWorkspace } from '../../src/compiler/world/hydroLakes';
+import { containLakes } from '../../src/compiler/world/hydrologyProfile';
+import {
+  carveTerminusPond,
+  collectBasin,
+  lakeWorkspace,
+  type LakeSeed,
+} from '../../src/compiler/world/hydroLakes';
 
 for (const n of [1, 2, 7, 1025]) {
   const border: number[] = [];
@@ -153,4 +159,46 @@ for (const separation of ['diagonal', 'locked', 'edge']) {
     for (let i = 0; i < n * n; i++)
       if (result.lakeMask[i]) assert.equal(result.waterLevel[i], result.lakes[0]!.waterLevel);
   }
+}
+
+for (const split of [false, true]) {
+  const n = 17;
+  const center = 8 * n + 8;
+  const heights = new Float32Array(n * n).fill(30);
+  const waterLevel = new Float32Array(n * n).fill(-1e6);
+  const lakeMask = new Uint8Array(n * n);
+  const lockedPads = new Uint8Array(n * n);
+  const seeds: LakeSeed[] = [];
+  // Only the southern edge touches the low bank.
+  heights[center + 5 * n] = 10;
+  if (split) lockedPads.fill(1, 9 * n, 10 * n);
+  carveTerminusPond(center, 1, heights, waterLevel, lakeMask, lockedPads, seeds, n, n - 1, 1);
+  containLakes(
+    {
+      heights,
+      waterLevel,
+      lakeMask,
+      lockedPads,
+      gridSize: n,
+      cellSize: 1,
+      oceanMask: new Uint8Array(n * n),
+      riverMask: new Float32Array(n * n),
+    },
+    lakeWorkspace(n * n),
+  );
+
+  assert.equal(seeds.length, 1);
+  const { member, lake } = seeds[0]!;
+  const level = waterLevel[member];
+  assert.equal(level, waterLevel[center]);
+  assert.equal(level, Math.fround(split ? 29.88 : 9.88));
+  let count = 0;
+  for (let i = 0; i < n * n; i++) {
+    const z = Math.floor(i / n);
+    const inside = Math.hypot((i % n) - 8, z - 8) <= 4.5 && (!split || z <= 8);
+    assert.equal(lakeMask[i], Number(inside));
+    assert.equal(waterLevel[i], inside ? level : -1e6);
+    if (inside) count++;
+  }
+  assert.equal(lake.cellCount, count);
 }
