@@ -1,3 +1,7 @@
+import {
+  MAX_CROWD_BAT_AXIS_TEXELS,
+  MAX_CROWD_BAT_BYTES,
+} from '../../export/targets/gltf/animation/crowdLayout';
 import { godotLifeModels } from '../lifeModels';
 import {
   resolveSdkMajor,
@@ -110,6 +114,10 @@ const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): stri
     .replace('\t# @ashfox:look', readSdkCoreFile('godot', 'look.gd'))
     .replace('\t# @ashfox:lighting', readSdkAdapterFile('godot', major, 'lighting.gd'))
     .replace('\t# @ashfox:points', composePointLights(major))
+    .replace(
+      '# @ashfox:bat-limits',
+      `const BAT_MAX_AXIS := ${MAX_CROWD_BAT_AXIS_TEXELS}\nconst BAT_MAX_BYTES := ${MAX_CROWD_BAT_BYTES}`,
+    )
     .replace('# @ashfox:life-models', godotLifeModels())
     .replace('# @ashfox:tuning-consts', buildGodotRuntimeTuningConsts())
     .replace('# @ashfox:shaders', buildGodotShaderConsts(major))

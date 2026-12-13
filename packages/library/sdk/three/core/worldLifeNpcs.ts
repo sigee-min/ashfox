@@ -126,6 +126,7 @@ const NPC_SCRATCH = {
 class NpcTroupe {
   readonly handle: AshfoxCrowdHandle;
   private readonly clips: Int8Array;
+  private readonly hidden: Uint8Array;
 
   constructor(
     archetype: string,
@@ -152,6 +153,7 @@ class NpcTroupe {
       const shade = (n: number): number => 0.84 + lifeHash(w.id, n) * 0.16;
       this.handle.setInstanceColor(i, shade(3), shade(4), shade(5));
     });
+    this.hidden = new Uint8Array(walkers.length);
     this.clips = new Int8Array(walkers.length).fill(-1);
   }
 
@@ -162,14 +164,17 @@ class NpcTroupe {
     for (let i = 0; i < this.walkers.length; i += 1) {
       const w = this.walkers[i]!;
       const size = lifeWithinReach(w, viewer, reach) ? w.shown : 0;
+      const clip = npcClipOf(w);
+      if (clip !== this.clips[i]) {
+        this.clips[i] = clip;
+        this.handle.play(i, NPC_CLIPS[clip]!, { phase: lifeHash(w.id, 7) * 2 });
+      }
+      if (size === 0 && this.hidden[i]) continue;
+      this.hidden[i] = Number(size === 0);
       if (size > 0) isAnyoneOut = true;
       s.turn.setFromAxisAngle(s.up, w.heading);
       s.scale.setScalar(size);
       this.handle.setMatrix(i, s.matrix.compose(w.visualPosition, s.turn, s.scale));
-      const clip = npcClipOf(w);
-      if (clip === this.clips[i]) continue;
-      this.clips[i] = clip;
-      this.handle.play(i, NPC_CLIPS[clip]!, { phase: lifeHash(w.id, 7) * 2 });
     }
     this.handle.root.visible = isAnyoneOut;
     this.handle.update(dt);

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { createPointCasterIndex } from '../../../../packages/library/sdk/three/core/shadowCasters';
 import {
   type AshfoxCrowdMeta,
   createAshfoxWorldAtmosphere,
@@ -298,7 +299,15 @@ for (const order of [
   const byName = new Map(mixed.meshes.map((m) => [visibleOf(m)[0]!.name, m]));
   const geom = mixed.meshes[0]!.geometry;
   for (const inst of mixed.meshes) {
-    assert.equal(inst.geometry, geom, 'split meshes share one geometry');
+    assert.equal(inst.geometry.attributes.position, geom.attributes.position);
+    assert.equal(inst.geometry.index, geom.index);
+    assert.deepEqual(inst.geometry.groups, [
+      {
+        start: order.findIndex((m) => m.name === visibleOf(inst)[0]!.name) * 6,
+        count: 6,
+        materialIndex: 0,
+      },
+    ]);
     assert.equal(visibleOf(inst).length, 1);
   }
   assert.ok(byName.get('mixed_body')!.instanceColor, 'opaque body stays tintable');
@@ -354,3 +363,109 @@ for (let cycle = 0; cycle < 4; cycle += 1) {
   assert.equal(csmShaders.has(cycleMat), false, 'disposed crowd materials leave the CSM');
 }
 atmo.detach();
+
+// Shared cutouts retain local groups in source order, with no placeholder slots.
+for (const size of [32, 64]) {
+  const maps = Array.from({ length: size }, () => new THREE.Texture());
+  const mats = [...maps, ...maps].map(
+    (map) => new THREE.MeshStandardMaterial({ map, alphaTest: 0.5 }),
+  );
+  const source = mixedMesh(mats);
+  source.geometry.clearGroups();
+  mats.forEach((_, i) => source.geometry.addGroup(0, 3, i));
+  const split = createCrowdGroup(
+    'maps',
+    { scene: new THREE.Group().add(source), animations: [] },
+    CROWD,
+    new Uint16Array(24),
+    2,
+    new THREE.Group(),
+  );
+  assert.equal(split.meshes.length, size);
+  assert.equal(new Set(split.meshes.map((m) => m.geometry.attributes.position)).size, 1);
+  assert.equal(new Set(split.meshes.map((m) => m.instanceMatrix)).size, 1);
+  let releases = 0;
+  const release = () => {
+    releases++;
+  };
+  for (const map of maps) map.addEventListener('dispose', release);
+  source.geometry.addEventListener('dispose', release);
+  split.meshes.forEach((m, i) => {
+    assert.ok(Array.isArray(m.material));
+    assert.equal(m.material.length, 2);
+    assert.deepEqual(
+      m.geometry.groups.map((g) => g.materialIndex),
+      [0, 1],
+    );
+    assert.equal(m.instanceColor, null);
+    for (const shadow of [m.customDepthMaterial!, m.customDistanceMaterial!]) {
+      assert.equal((shadow as THREE.MeshDepthMaterial).map, maps[i]);
+      shadow.addEventListener('dispose', release);
+    }
+    for (const mat of m.material) mat.addEventListener('dispose', release);
+    m.geometry.addEventListener('dispose', release);
+  });
+  split.dispose();
+  split.dispose();
+  assert.equal(releases, 5 * size);
+  assert.equal(source.geometry.groups.length, size * 2);
+}
+
+// Count-only changes update both picking and dynamic shadow bounds immediately.
+{
+  const parent = new THREE.Scene();
+  const source = mixedMesh([mixedBody, mixedEyes]);
+  source.geometry.clearGroups();
+  source.geometry.addGroup(0, 36, 0);
+  source.geometry.addGroup(0, 3, 1);
+  const handle = createCrowdGroup(
+    'bounds',
+    { scene: new THREE.Group().add(source), animations: [] },
+    CROWD,
+    new Uint16Array(24),
+    10000,
+    parent,
+  );
+  const mesh = handle.meshes[0]!;
+  const index = createPointCasterIndex();
+  const camera = new THREE.PerspectiveCamera();
+  const collect = () => [...index.collect(parent, camera, () => {})];
+  collect();
+  let reads = 0;
+  for (const part of handle.meshes) {
+    const get = part.getMatrixAt.bind(part);
+    part.getMatrixAt = (i, m) => {
+      reads++;
+      return get(i, m);
+    };
+  }
+  mesh.instanceMatrix.clearUpdateRanges();
+  handle.setTransform(32, [42, 0, 0], [0, Math.PI / 2, 0], [2, 1, 1]);
+  handle.commit();
+  assert.deepEqual(mesh.instanceMatrix.updateRanges, [{ start: 512, count: 16 }]);
+  assert.ok(collect().every((s) => s.bounds.max[0]! >= 42));
+  assert.equal(reads, 32);
+  const ray = new THREE.Raycaster(new THREE.Vector3(42, 0, 10), new THREE.Vector3(0, 0, -1));
+  for (const n of [33, 32, 31, 0, 33]) {
+    handle.setCount(n);
+    assert.equal(mesh.boundingSphere!.isEmpty(), n === 0);
+    assert.equal(mesh.boundingSphere!.containsPoint(new THREE.Vector3(42, 0, 0)), n === 33);
+    assert.equal(
+      ray.intersectObject(mesh).some((hit) => hit.instanceId === 32),
+      n === 33,
+    );
+    assert.ok(collect().every((s) => s.bounds.max[0]! >= 42 === (n === 33)));
+  }
+  handle.setCount(0);
+  handle.setTransform(9999, [-100, 2, 0]);
+  handle.commit();
+  assert.ok(mesh.boundingSphere!.isEmpty());
+  handle.setCount(10000);
+  for (const part of handle.meshes) {
+    const box = part.boundingBox!.clone();
+    part.computeBoundingBox();
+    assert.ok(box.equals(part.boundingBox!));
+    assert.ok(part.boundingSphere!.containsPoint(new THREE.Vector3(-100, 2, 0)));
+  }
+  handle.dispose();
+}

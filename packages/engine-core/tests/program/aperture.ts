@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   bakeModelCrowdBat,
+  sha256ByteDigest,
   float16ToFloat32,
   compileModelGlbBytes,
   evaluateAssetQuality,
@@ -295,6 +296,11 @@ function checkMovingPanels(document: ProjectDocument) {
     fps: 10,
   });
   assert.ok(bat);
+  // Full visible-tree reference, including static ancestors and the switch directory.
+  assert.equal(
+    sha256ByteDigest(bat.binary),
+    'sha256:a5a368fafb9951cc027a03f9ef8f9910afa3f247531733403896260962efe0d2',
+  );
   verifyPanelFrames(bat, move.targetNodeId);
   for (const count of [128, 256]) {
     const nodes = { ...document.scene.nodes };

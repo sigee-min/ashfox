@@ -112,6 +112,15 @@ const testVehicleAnimationAndHeadlights = (): void => {
 
   // Commuters render as their BAT crowd and never carry a medieval night lantern.
   assert.ok(life.group.getObjectByName('life_npc_commuter_suit_crowd'), 'commuter crowd created');
+  const commuter = life.group.getObjectByName('life_npc_commuter_suit_crowd')!.children[0];
+  assert.ok(commuter instanceof THREE.InstancedMesh);
+  const far = { x: 1e6, z: 1e6 };
+  life.update(0.1, 'noon', undefined, far);
+  const hiddenVersion = commuter.instanceMatrix.version;
+  life.update(0.1, 'noon', undefined, far);
+  assert.equal(commuter.instanceMatrix.version, hiddenVersion);
+  life.update(0.1, 'noon');
+  assert.ok(commuter.instanceMatrix.version > hiddenVersion);
   const lanterns = life.group.getObjectByName('ashfoxWorldLife_lanterns');
   assert.ok(lanterns instanceof THREE.InstancedMesh);
   assert.equal(lanterns.count, 0, 'modern commuter does not carry medieval lantern at night');

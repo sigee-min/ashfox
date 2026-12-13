@@ -36,6 +36,7 @@ func dispose() -> void:
 	for crowd in _crowds:
 		crowd.dispose()
 	_crowds.clear()
+	_bat_cache.clear()
 	for world in _worlds:
 		world.dispose()
 	_worlds.clear()
@@ -184,31 +185,87 @@ static func _build_crowd_shader_code(transparency_mode: int = BaseMaterial3D.TRA
 	frag += "}"
 	return header + CROWD_SHADER_BASE + "\n" + frag
 
+# @ashfox:bat-limits
+static func _valid_bat_size(data: PackedByteArray, width: int, height: int) -> bool:
+	return width > 0 and width <= BAT_MAX_AXIS and width % 3 == 0 and height > 0 and height <= BAT_MAX_AXIS and data.size() <= BAT_MAX_BYTES and data.size() == width * height * 8
+
 static func load_bat_texture(bat_bytes: PackedByteArray, width: int, height: int) -> ImageTexture:
+	if not _valid_bat_size(bat_bytes, width, height):
+		return null
 	var img := Image.create_from_data(width, height, false, Image.FORMAT_RGBAH, bat_bytes)
 	return ImageTexture.create_from_image(img)
 
-static func _compute_bat_aabb(bat_img: Image, rest_aabb: AABB) -> AABB:
-	if bat_img == null:
-		return rest_aabb
-	var bones := int(float(bat_img.get_width()) / 3.0)
-	var rows := bat_img.get_height()
-	if bones <= 0 or rows <= 0:
-		return rest_aabb
+# Clips tile a dense prefix. Lookup texels and the panel directory follow it.
+static func _bat_affine_rows(clips: Dictionary, height: int) -> int:
+	var spans := {}
+	for clip in clips.values():
+		if not clip is Dictionary or not AshfoxWorldWire._whole(clip.get("startRow"), 0) or not AshfoxWorldWire._whole(clip.get("frameCount"), 1):
+			return 0
+		var start := int(clip.startRow)
+		var frames := int(clip.frameCount)
+		if spans.has(start) or start + frames > height:
+			return 0
+		spans[start] = frames
+	var rows := 0
+	for i in range(spans.size()):
+		if not spans.has(rows):
+			return 0
+		rows += int(spans[rows])
+	return rows
+
+class BatSample:
+	var data: PackedByteArray
+	var rows: int
+	var texture: ImageTexture
+	var boxes := {}
+
+# Keep a bounded runtime-local cache. Snapshot caller-owned bytes so replacing
+# a sidecar in place invalidates both its GPU upload and its rest-box results.
+var _bat_cache: Array[BatSample] = []
+
+func _bat_sample(data: PackedByteArray, width: int, height: int, clips: Dictionary) -> BatSample:
+	if not _valid_bat_size(data, width, height):
+		return null
+	var rows := _bat_affine_rows(clips, height)
+	if rows == 0:
+		return null
+	var size := data.size()
+	for entry in _bat_cache:
+		if entry.rows == rows and entry.texture.get_width() == width and entry.data == data:
+			_bat_cache.erase(entry)
+			_bat_cache.append(entry)
+			return entry
+		size += entry.data.size()
+	while _bat_cache.size() >= 8 or size > BAT_MAX_BYTES:
+		size -= _bat_cache[0].data.size()
+		_bat_cache.pop_front()
+	var sample := BatSample.new()
+	sample.data = data.duplicate()
+	sample.rows = rows
+	sample.texture = load_bat_texture(sample.data, width, height)
+	_bat_cache.append(sample)
+	return sample
+
+static func _compute_bat_aabb(sample: BatSample, rest_aabb: AABB) -> AABB:
+	if sample.boxes.has(rest_aabb):
+		return sample.boxes[rest_aabb]
+	var bones := int(float(sample.texture.get_width()) / 3.0)
+	var data := sample.data
 	var center := rest_aabb.get_center()
 	var ext := rest_aabb.size * 0.5
 	var out_aabb := rest_aabb
-	for r in range(rows):
+	for r in range(sample.rows):
 		for b in range(bones):
-			var c0 := bat_img.get_pixel(b * 3, r)
-			var c1 := bat_img.get_pixel(b * 3 + 1, r)
-			var c2 := bat_img.get_pixel(b * 3 + 2, r)
-			var r0 := Vector3(c0.r, c0.g, c0.b)
-			var r1 := Vector3(c1.r, c1.g, c1.b)
-			var r2 := Vector3(c2.r, c2.g, c2.b)
-			var tc := Vector3(r0.dot(center) + c0.a, r1.dot(center) + c1.a, r2.dot(center) + c2.a)
+			var off := (r * bones + b) * 24
+			var r0 := Vector3(data.decode_half(off), data.decode_half(off + 2), data.decode_half(off + 4))
+			var r1 := Vector3(data.decode_half(off + 8), data.decode_half(off + 10), data.decode_half(off + 12))
+			var r2 := Vector3(data.decode_half(off + 16), data.decode_half(off + 18), data.decode_half(off + 20))
+			var tc := Vector3(r0.dot(center) + data.decode_half(off + 6), r1.dot(center) + data.decode_half(off + 14), r2.dot(center) + data.decode_half(off + 22))
 			var te := Vector3(r0.abs().dot(ext), r1.abs().dot(ext), r2.abs().dot(ext))
 			out_aabb = out_aabb.merge(AABB(tc - te, te * 2.0))
+	if sample.boxes.size() >= 32:
+		sample.boxes.clear()
+	sample.boxes[rest_aabb] = out_aabb
 	return out_aabb
 
 static func _extract_surface_appearance(mesh: Mesh, surface_idx: int) -> Dictionary:
@@ -231,39 +288,7 @@ static func _crowd_vec3(value: Variant, fallback: Vector3) -> Vector3:
 	return fallback
 
 
-func create_crowd(asset_id: String, mesh: Mesh, bat_bytes: PackedByteArray, world: AshfoxWorldHandle, width: int = 0, height: int = 0, clips: Dictionary = {}, parent: Node3D = null, capacity: int = 256, material: ShaderMaterial = null) -> CrowdHandle:
-	if world == null or world._disposed or not _worlds.has(world):
-		push_error("Crowd requires a live owning world")
-		return null
-	var crowd_meta: Dictionary = _assets_by_id.get(asset_id, {}).get("crowd", {})
-	var tex_w: int = width if width > 0 else int(crowd_meta.get("width", 0))
-	var tex_h: int = height if height > 0 else int(crowd_meta.get("height", 0))
-	var clip_map: Dictionary = clips if not clips.is_empty() else crowd_meta.get("clips", {})
-	var norm_scale := _crowd_vec3(crowd_meta.get("normalScale", []), Vector3.ONE)
-	var bat_img := Image.create_from_data(tex_w, tex_h, false, Image.FORMAT_RGBAH, bat_bytes)
-	var bat_tex := ImageTexture.create_from_image(bat_img)
-	var mm_mesh := mesh.duplicate() as Mesh if mesh != null else null
-	var rest_aabb := mm_mesh.get_aabb() if mm_mesh != null else AABB()
-	var anim_aabb := _compute_bat_aabb(bat_img, rest_aabb)
-	var cull_margin := 0.0
-	if mm_mesh != null:
-		if "custom_aabb" in mm_mesh:
-			mm_mesh.set("custom_aabb", anim_aabb)
-		else:
-			var lo := rest_aabb.position - anim_aabb.position
-			var hi := (anim_aabb.position + anim_aabb.size) - (rest_aabb.position + rest_aabb.size)
-			cull_margin = maxf(0.0, maxf(maxf(lo.x, lo.y), maxf(lo.z, maxf(hi.x, maxf(hi.y, hi.z)))))
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_custom_data = true
-	mm.use_colors = true
-	mm.mesh = mm_mesh
-	mm.instance_count = maxi(0, capacity)
-	mm.visible_instance_count = 0
-	var node := MultiMeshInstance3D.new()
-	node.name = asset_id + "_crowd"
-	node.extra_cull_margin = cull_margin
-	node.multimesh = mm
+func _crowd_materials(node: MultiMeshInstance3D, mesh: Mesh, bat_tex: ImageTexture, norm_scale: Vector3, material: ShaderMaterial) -> Array:
 	var mats: Array = []
 	if material != null:
 		var owned := material.duplicate() as ShaderMaterial
@@ -287,8 +312,46 @@ func create_crowd(asset_id: String, mesh: Mesh, bat_bytes: PackedByteArray, worl
 			if surf_count <= 1:
 				node.material_override = surf_mat
 			else:
-				mm_mesh.surface_set_material(s, surf_mat)
+				node.multimesh.mesh.surface_set_material(s, surf_mat)
 			mats.append(surf_mat)
+	return mats
+
+func create_crowd(asset_id: String, mesh: Mesh, bat_bytes: PackedByteArray, world: AshfoxWorldHandle, width: int = 0, height: int = 0, clips: Dictionary = {}, parent: Node3D = null, capacity: int = 256, material: ShaderMaterial = null) -> CrowdHandle:
+	if world == null or world._disposed or not _worlds.has(world):
+		push_error("Crowd requires a live owning world")
+		return null
+	var crowd_meta: Dictionary = _assets_by_id.get(asset_id, {}).get("crowd", {})
+	var tex_w: int = width if width != 0 else int(crowd_meta.get("width", 0))
+	var tex_h: int = height if height != 0 else int(crowd_meta.get("height", 0))
+	var clip_map: Dictionary = clips if not clips.is_empty() else crowd_meta.get("clips", {})
+	var norm_scale := _crowd_vec3(crowd_meta.get("normalScale", []), Vector3.ONE)
+	var sample := _bat_sample(bat_bytes, tex_w, tex_h, clip_map)
+	if sample == null:
+		return null
+	var bat_tex := sample.texture
+	var mm_mesh := mesh.duplicate() as Mesh if mesh != null else null
+	var rest_aabb := mm_mesh.get_aabb() if mm_mesh != null else AABB()
+	var anim_aabb := _compute_bat_aabb(sample, rest_aabb)
+	var cull_margin := 0.0
+	if mm_mesh != null:
+		if "custom_aabb" in mm_mesh:
+			mm_mesh.set("custom_aabb", anim_aabb)
+		else:
+			var lo := rest_aabb.position - anim_aabb.position
+			var hi := (anim_aabb.position + anim_aabb.size) - (rest_aabb.position + rest_aabb.size)
+			cull_margin = maxf(0.0, maxf(maxf(lo.x, lo.y), maxf(lo.z, maxf(hi.x, maxf(hi.y, hi.z)))))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.use_colors = true
+	mm.mesh = mm_mesh
+	mm.instance_count = maxi(0, capacity)
+	mm.visible_instance_count = 0
+	var node := MultiMeshInstance3D.new()
+	node.name = asset_id + "_crowd"
+	node.extra_cull_margin = cull_margin
+	node.multimesh = mm
+	var mats := _crowd_materials(node, mesh, bat_tex, norm_scale, material)
 	(parent if parent != null else self).add_child(node)
 	var primary_mat: ShaderMaterial = mats[0] if not mats.is_empty() else null
 	var handle := CrowdHandle.new(node, primary_mat, mats, bat_tex, clip_map)
@@ -316,7 +379,7 @@ class CrowdHandle:
 		material = mat
 		materials = mat_list
 		bat_texture = tex
-		clips = clip_map
+		clips = clip_map.duplicate(true)
 		var keys := clips.keys()
 		keys.sort()
 		if not keys.is_empty():

@@ -1,15 +1,11 @@
 import * as THREE from 'three';
-import { markPointCasterDynamic, markPointCasterMotion } from './shadowCasters';
+import { CrowdBounds } from './crowdBounds';
+import { bindPointCasterBox, markPointCasterDynamic, markPointCasterMotion } from './shadowCasters';
 import { threeAdapter, type ThreeProgramHook } from './adapter';
 import { INSTANCE_SCRATCH, isSecondaryLod, type AshfoxTemplate } from './assets';
 import { splitAerialMaterialState } from './helpers';
 import { ensureInstancedWetExposureAttr } from './worldWetExposure';
-import type {
-  AshfoxCrowdClipMeta,
-  AshfoxCrowdHandle,
-  AshfoxCrowdMeta,
-  AshfoxCrowdOptions,
-} from './types';
+import type { AshfoxCrowdHandle, AshfoxCrowdMeta, AshfoxCrowdOptions } from './types';
 
 const CROWD_SKIN_KEY = 'ashfox-crowd-bat-v5';
 const CROWD_RIGID_KEY = 'ashfox-crowd-rigid-v1';
@@ -136,28 +132,167 @@ function shadowInputKey(surface: THREE.Material): string {
   return `cutout|${t.map?.uuid ?? ''}|${t.alphaMap?.uuid ?? ''}|${surface.alphaTest}`;
 }
 
-// Partition material slots into groups that may share one instanced mesh and shadow caster.
-function partitionSlots(sources: readonly THREE.Material[]): number[][] {
-  const byKey = new Map<string, number[]>();
-  sources.forEach((m, slot) => {
-    const key = shadowInputKey(m);
-    const slots = byKey.get(key);
-    if (slots) slots.push(slot);
-    else byKey.set(key, [slot]);
-  });
-  return [...byKey.values()];
+interface CrowdPartition {
+  readonly geometry: THREE.BufferGeometry;
+  readonly materials: THREE.Material[];
 }
 
-export function createCrowdGroup(
+// The crowd owns one attribute copy per source. Geometry views only own their
+// group lists and are always disposed together, never with the template.
+function partitionCrowdMesh(mesh: THREE.Mesh, binding: CrowdSkinBinding, hasSkin: boolean) {
+  const base = mesh.geometry.clone();
+  const sources = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  const byKey = new Map<string, CrowdPartition>();
+  const slots = sources.map((surface) => {
+    const key = shadowInputKey(surface);
+    let part = byKey.get(key);
+    if (!part) {
+      const geometry = byKey.size ? new THREE.BufferGeometry() : base;
+      if (geometry !== base) {
+        geometry.index = base.index;
+        geometry.attributes = { ...base.attributes };
+        geometry.morphAttributes = base.morphAttributes;
+        geometry.morphTargetsRelative = base.morphTargetsRelative;
+        geometry.setDrawRange(base.drawRange.start, base.drawRange.count);
+      }
+      geometry.clearGroups();
+      part = { geometry, materials: [] };
+      byKey.set(key, part);
+    }
+    const local = part.materials.push(patchCrowdMaterial(surface, binding, hasSkin)) - 1;
+    return { part, local };
+  });
+  for (const group of mesh.geometry.groups) {
+    const slot = slots[group.materialIndex ?? 0];
+    if (slot) slot.part.geometry.addGroup(group.start, group.count, slot.local);
+  }
+  return byKey.values();
+}
+
+class CrowdInstances {
+  readonly meshes: THREE.InstancedMesh[] = [];
+  readonly tinted: THREE.InstancedBufferAttribute[] = [];
+  private readonly materials: THREE.Material[] = [];
+  private readonly batches: {
+    source: THREE.InstancedMesh;
+    offset: THREE.Matrix4;
+    bounds: CrowdBounds;
+    parts: THREE.InstancedMesh[];
+  }[] = [];
+  private first = Infinity;
+  private last = -1;
+
+  constructor(
+    private readonly capacity: number,
+    private readonly binding: CrowdSkinBinding,
+    private readonly clip: THREE.InstancedBufferAttribute,
+    private readonly state: THREE.InstancedBufferAttribute,
+  ) {}
+
+  add(mesh: THREE.Mesh, offset: THREE.Matrix4, name: string, root: THREE.Group): void {
+    const hasSkin = Boolean(
+      mesh.geometry.attributes.skinIndex && mesh.geometry.attributes.skinWeight,
+    );
+    const parts: THREE.InstancedMesh[] = [];
+    for (const { geometry, materials } of partitionCrowdMesh(mesh, this.binding, hasSkin)) {
+      geometry.setAttribute('aBatClip', this.clip);
+      geometry.setAttribute('aBatState', this.state);
+      const surface = materials[0]!;
+      const material = Array.isArray(mesh.material) ? materials : surface;
+      this.materials.push(...materials);
+      const inst = new THREE.InstancedMesh(geometry, material, parts.length ? 0 : this.capacity);
+      if (parts.length) inst.instanceMatrix = parts[0]!.instanceMatrix;
+      inst.count = this.capacity;
+      inst.name = parts.length ? name + '_' + parts.length : name;
+      inst.frustumCulled = false;
+      inst.castShadow = true;
+      inst.receiveShadow = true;
+      ensureInstancedWetExposureAttr(inst);
+      markPointCasterDynamic(inst);
+      if (hasSkin) {
+        const [depth, distance] = createCrowdShadowMaterials(surface, this.binding);
+        inst.customDepthMaterial = depth;
+        inst.customDistanceMaterial = distance;
+        this.materials.push(depth, distance);
+      }
+      if (!isCutout(surface)) {
+        inst.instanceColor = new THREE.InstancedBufferAttribute(
+          new Float32Array(this.capacity * 3).fill(1),
+          3,
+        );
+        inst.instanceColor.setUsage(THREE.DynamicDrawUsage);
+        this.tinted.push(inst.instanceColor);
+      }
+      parts.push(inst);
+      this.meshes.push(inst);
+      root.add(inst);
+    }
+    const source = parts[0];
+    if (!source) return;
+    const bounds = new CrowdBounds(source);
+    for (const part of parts) {
+      part.geometry.boundingBox = source.geometry.boundingBox;
+      part.geometry.boundingSphere = source.geometry.boundingSphere;
+      part.boundingBox = new THREE.Box3();
+      part.boundingSphere = new THREE.Sphere();
+      bindPointCasterBox(part, part.boundingBox);
+    }
+    this.batches.push({ source, offset, bounds, parts });
+  }
+
+  setMatrix = (index: number, matrix: THREE.Matrix4): void => {
+    if (!Number.isInteger(index) || index < 0 || index >= this.capacity) return;
+    for (const { source, offset, bounds } of this.batches) {
+      source.setMatrixAt(index, INSTANCE_SCRATCH.world.multiplyMatrices(matrix, offset));
+      bounds.invalidate(index);
+    }
+    this.first = Math.min(index, this.first);
+    this.last = Math.max(index, this.last);
+  };
+
+  commit(count: number, countChanged = false): void {
+    if (this.last < 0 && !countChanged) return;
+    for (const { source, bounds, parts } of this.batches) {
+      if (this.last >= 0) {
+        const attr = source.instanceMatrix;
+        // Coalesce outstanding writes even while the root is hidden and no upload runs.
+        const pending = attr.updateRanges[0];
+        const start = Math.min(this.first * 16, pending?.start ?? Infinity);
+        const end = Math.max((this.last + 1) * 16, pending ? pending.start + pending.count : 0);
+        attr.clearUpdateRanges();
+        attr.addUpdateRange(start, end - start);
+        attr.needsUpdate = true;
+      }
+      const extent = bounds.resolve(count);
+      for (const mesh of parts) {
+        mesh.count = count;
+        mesh.boundingBox!.copy(extent.box);
+        mesh.boundingSphere!.copy(extent.sphere);
+      }
+    }
+    this.first = Infinity;
+    this.last = -1;
+  }
+
+  dispose(): void {
+    for (const mesh of this.meshes) {
+      mesh.removeFromParent();
+      mesh.customDepthMaterial = undefined;
+      mesh.customDistanceMaterial = undefined;
+      mesh.dispose();
+      mesh.geometry.dispose();
+    }
+    for (const m of this.materials) m.dispose();
+    this.binding.batTex.dispose();
+    this.meshes.length = this.tinted.length = this.batches.length = this.materials.length = 0;
+  }
+}
+
+function createCrowdBinding(
   id: string,
-  template: AshfoxTemplate,
   crowd: AshfoxCrowdMeta,
   batWords: Uint16Array,
-  maxCount: number,
-  parent: THREE.Object3D,
-  opts?: Pick<AshfoxCrowdOptions, 'defaultClip'>,
-): AshfoxCrowdHandle {
-  const capacity = Math.max(0, Math.floor(maxCount));
+): CrowdSkinBinding {
   const expected = crowd.width * crowd.height * 4;
   if (batWords.length < expected) throw new Error(`Ashfox BAT texture truncated for ${id}`);
   const batTex = new THREE.DataTexture(
@@ -172,222 +307,189 @@ export function createCrowdGroup(
   batTex.generateMipmaps = false;
   batTex.flipY = false;
   batTex.needsUpdate = true;
-  const clipNames = Object.keys(crowd.clips).sort();
-  const fallbackName =
-    opts?.defaultClip && crowd.clips[opts.defaultClip] ? opts.defaultClip : clipNames[0];
-  const defaultClip = fallbackName ? crowd.clips[fallbackName] : undefined;
-  const clipData = new Float32Array(capacity * 4);
-  const stateData = new Float32Array(capacity * 4);
-  const clipAttr = new THREE.InstancedBufferAttribute(clipData, 4);
-  clipAttr.setUsage(THREE.DynamicDrawUsage);
-  const stateAttr = new THREE.InstancedBufferAttribute(stateData, 4);
-  stateAttr.setUsage(THREE.DynamicDrawUsage);
-  const root = new THREE.Group();
-  root.name = `${id}_crowd`;
-  const meshes: THREE.InstancedMesh[] = [];
-  const offsets: THREE.Matrix4[] = [];
-  const tinted: THREE.InstancedBufferAttribute[] = [];
-  const ownedGeoms: THREE.BufferGeometry[] = [];
-  const ownedMats: THREE.Material[] = [];
-  let hiddenSlot: THREE.MeshBasicMaterial | undefined;
-  const binding: CrowdSkinBinding = {
+  return {
     batTex,
     timeRef: { value: 0 },
     normScale: crowd.normalScale
       ? new THREE.Vector3(crowd.normalScale[0], crowd.normalScale[1], crowd.normalScale[2])
       : new THREE.Vector3(1, 1, 1),
   };
-  const timeRef = binding.timeRef;
-  template.scene.updateMatrixWorld(true);
-  const toRoot = template.scene.matrixWorld.clone().invert();
-  template.scene.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh || !obj.visible || isSecondaryLod(obj, template.scene)) return;
-    const geom = mesh.geometry.clone();
-    geom.setAttribute('aBatClip', clipAttr);
-    geom.setAttribute('aBatState', stateAttr);
-    ownedGeoms.push(geom);
-    const hasSkin = Boolean(geom.attributes.skinIndex && geom.attributes.skinWeight);
-    const sources = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const patched = sources.map((m) => patchCrowdMaterial(m, binding, hasSkin));
-    ownedMats.push(...patched);
-    const partitions = Array.isArray(mesh.material) ? partitionSlots(sources) : [[0]];
-    const offset = toRoot.clone().multiply(mesh.matrixWorld);
-    partitions.forEach((slots, part) => {
-      let material: THREE.Material | THREE.Material[] = patched[0]!;
-      if (Array.isArray(mesh.material)) {
-        if (partitions.length === 1) material = patched;
-        else {
-          if (!hiddenSlot) {
-            hiddenSlot = new THREE.MeshBasicMaterial({ visible: false });
-            hiddenSlot.userData = { ashfoxCrowdBat: true };
-            ownedMats.push(hiddenSlot);
-          }
-          const hidden = hiddenSlot;
-          material = patched.map((m, slot) => (slots.includes(slot) ? m : hidden));
-        }
-      }
-      const surface = sources[slots[0]!]!;
-      const inst = new THREE.InstancedMesh(geom, material, capacity);
-      const baseName = `${mesh.name || id}_crowd_instances`;
-      inst.name = part === 0 ? baseName : `${baseName}_${part}`;
-      inst.frustumCulled = false;
-      inst.count = capacity;
-      inst.castShadow = true;
-      inst.receiveShadow = true;
-      ensureInstancedWetExposureAttr(inst);
-      markPointCasterDynamic(inst);
-      if (hasSkin) {
-        const [depth, distance] = createCrowdShadowMaterials(surface, binding);
-        inst.customDepthMaterial = depth;
-        inst.customDistanceMaterial = distance;
-        ownedMats.push(depth, distance);
-      }
-      if (!isCutout(surface)) {
-        inst.instanceColor = new THREE.InstancedBufferAttribute(
-          new Float32Array(capacity * 3).fill(1),
-          3,
-        );
-        inst.instanceColor.setUsage(THREE.DynamicDrawUsage);
-        tinted.push(inst.instanceColor);
-      }
-      meshes.push(inst);
-      offsets.push(offset);
-      root.add(inst);
+}
+
+class BatCrowd implements AshfoxCrowdHandle {
+  readonly root = new THREE.Group();
+  readonly meshes: THREE.InstancedMesh[];
+  readonly clipNames: string[];
+  readonly drawCalls: number;
+  private readonly instances: CrowdInstances;
+  private readonly clip: THREE.InstancedBufferAttribute;
+  private readonly state: THREE.InstancedBufferAttribute;
+  private readonly timeRef: { value: number };
+  private activeCount: number;
+  private dirtyAnim = false;
+  private dirtyColor = false;
+  private disposed = false;
+
+  constructor(
+    readonly id: string,
+    template: AshfoxTemplate,
+    private readonly crowd: AshfoxCrowdMeta,
+    batWords: Uint16Array,
+    readonly capacity: number,
+    defaultName: string | undefined,
+  ) {
+    const binding = createCrowdBinding(id, crowd, batWords);
+    this.timeRef = binding.timeRef;
+    this.activeCount = capacity;
+    this.clipNames = Object.keys(crowd.clips).sort();
+    this.clip = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(
+      THREE.DynamicDrawUsage,
+    );
+    this.state = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(
+      THREE.DynamicDrawUsage,
+    );
+    this.instances = new CrowdInstances(capacity, binding, this.clip, this.state);
+    this.meshes = this.instances.meshes;
+    this.root.name = id + '_crowd';
+    template.scene.updateMatrixWorld(true);
+    const toRoot = template.scene.matrixWorld.clone().invert();
+    template.scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || !obj.visible || isSecondaryLod(obj, template.scene)) return;
+      this.instances.add(
+        mesh,
+        toRoot.clone().multiply(mesh.matrixWorld),
+        (mesh.name || id) + '_crowd_instances',
+        this.root,
+      );
     });
-  });
-  let activeCount = capacity;
-  let dirtyMatrix = false;
-  let dirtyAnim = false;
-  let dirtyColor = false;
-  let disposed = false;
-  const writeClip = (
-    index: number,
-    clip: AshfoxCrowdClipMeta,
-    loopFlag: boolean,
-    phase: number,
-    speed: number,
-  ): void => {
-    const off = index * 4;
-    clipData[off] = clip.startRow;
-    clipData[off + 1] = clip.frameCount;
-    clipData[off + 2] = clip.durationSeconds;
-    clipData[off + 3] = loopFlag ? 1 : 0;
-    stateData[off] = timeRef.value - phase;
-    stateData[off + 1] = speed;
-    stateData[off + 2] = 0;
-    stateData[off + 3] = 0;
-    dirtyAnim = true;
-  };
-  const setMatrix = (index: number, matrix: THREE.Matrix4): void => {
-    if (index < 0 || index >= capacity) return;
-    for (let i = 0; i < meshes.length; i += 1) {
-      meshes[i]!.setMatrixAt(index, INSTANCE_SCRATCH.world.multiplyMatrices(matrix, offsets[i]!));
+
+    this.drawCalls = this.meshes.length;
+    const name = defaultName && crowd.clips[defaultName] ? defaultName : this.clipNames[0];
+    const identity = new THREE.Matrix4();
+    for (let i = 0; i < capacity; i++) {
+      this.setMatrix(i, identity);
+      if (name) this.play(i, name);
     }
-    dirtyMatrix = true;
-  };
-  const tintChannel = (v: number): number =>
-    Number.isFinite(v) ? Math.min(1, Math.max(CROWD_TINT_MIN, v)) : 1;
-  const identity = new THREE.Matrix4();
-  for (let i = 0; i < capacity; i += 1) {
-    setMatrix(i, identity);
-    if (defaultClip) writeClip(i, defaultClip, defaultClip.loop === 'loop', 0, 1);
+    this.commit();
+    // Three uploads the full buffer at creation without clearing queued ranges.
+    for (const mesh of this.meshes) mesh.instanceMatrix.clearUpdateRanges();
   }
-  const commit = (): void => {
-    if (dirtyMatrix) {
-      for (const m of meshes) {
-        m.instanceMatrix.needsUpdate = true;
-        m.computeBoundingSphere();
-      }
-      dirtyMatrix = false;
+
+  get count() {
+    return this.activeCount;
+  }
+
+  setMatrix = (index: number, matrix: THREE.Matrix4): void =>
+    this.instances.setMatrix(index, matrix);
+
+  setTransform(
+    index: number,
+    position: readonly [number, number, number],
+    rotation?: readonly [number, number, number],
+    scale?: readonly [number, number, number],
+  ): void {
+    const s = INSTANCE_SCRATCH;
+    s.pos.set(...position);
+    s.quat.setFromEuler(rotation ? s.euler.set(...rotation) : s.euler.set(0, 0, 0));
+    s.scale.set(scale?.[0] ?? 1, scale?.[1] ?? 1, scale?.[2] ?? 1);
+    this.setMatrix(index, s.matrix.compose(s.pos, s.quat, s.scale));
+  }
+
+  play(index: number, name: string, opts?: Parameters<AshfoxCrowdHandle['play']>[2]): boolean {
+    if (index < 0 || index >= this.capacity) return false;
+    const clip = this.crowd.clips[name];
+    if (!clip) return false;
+    this.clip.setXYZW(
+      index,
+      clip.startRow,
+      clip.frameCount,
+      clip.durationSeconds,
+      (opts?.loop ?? clip.loop === 'loop') ? 1 : 0,
+    );
+    this.state.setXYZW(index, this.timeRef.value - (opts?.phase ?? 0), opts?.speed ?? 1, 0, 0);
+    this.dirtyAnim = true;
+    return true;
+  }
+
+  setInstanceColor(index: number, r: number, g: number, b: number): void {
+    if (index < 0 || index >= this.capacity) return;
+    const tr = crowdTint(r),
+      tg = crowdTint(g),
+      tb = crowdTint(b);
+    for (const attr of this.instances.tinted) attr.setXYZ(index, tr, tg, tb);
+    this.dirtyColor = true;
+  }
+
+  setCount(nextCount: number): void {
+    if (Number.isNaN(nextCount)) return;
+    const count = Math.max(0, Math.min(this.capacity, Math.floor(nextCount)));
+    if (count === this.activeCount) return;
+    this.activeCount = count;
+    this.instances.commit(count, true);
+  }
+
+  update(dt: number): void {
+    if (dt > 0) {
+      this.timeRef.value += dt;
+      for (const mesh of this.meshes) if (mesh.customDistanceMaterial) markPointCasterMotion(mesh);
     }
-    if (dirtyAnim) {
-      clipAttr.needsUpdate = true;
-      stateAttr.needsUpdate = true;
-      dirtyAnim = false;
+    this.commit();
+  }
+
+  commit = (): void => {
+    this.instances.commit(this.activeCount);
+    if (this.dirtyAnim) {
+      this.clip.needsUpdate = true;
+      this.state.needsUpdate = true;
+      this.dirtyAnim = false;
     }
-    if (dirtyColor) {
-      for (const attr of tinted) attr.needsUpdate = true;
-      dirtyColor = false;
+    if (this.dirtyColor) {
+      for (const attr of this.instances.tinted) attr.needsUpdate = true;
+      this.dirtyColor = false;
     }
   };
-  commit();
-  parent.add(root);
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.root.removeFromParent();
+    this.instances.dispose();
+  }
+}
+
+const crowdTint = (v: number): number =>
+  Number.isFinite(v) ? Math.min(1, Math.max(CROWD_TINT_MIN, v)) : 1;
+
+export function createCrowdGroup(
+  id: string,
+  template: AshfoxTemplate,
+  crowd: AshfoxCrowdMeta,
+  batWords: Uint16Array,
+  maxCount: number,
+  parent: THREE.Object3D,
+  opts?: Pick<AshfoxCrowdOptions, 'defaultClip'>,
+): AshfoxCrowdHandle {
+  const capacity = Math.max(0, Math.floor(maxCount));
+  const handle = new BatCrowd(id, template, crowd, batWords, capacity, opts?.defaultClip);
+  parent.add(handle.root);
   return {
     id,
-    root,
-    meshes,
+    root: handle.root,
+    meshes: handle.meshes,
     capacity,
     get count() {
-      return activeCount;
+      return handle.count;
     },
-    drawCalls: meshes.length,
-    clipNames,
-    setMatrix,
-    setTransform(index, position, rotation, scale) {
-      const s = INSTANCE_SCRATCH;
-      s.pos.set(position[0], position[1], position[2]);
-      s.quat.setFromEuler(
-        rotation ? s.euler.set(rotation[0], rotation[1], rotation[2]) : s.euler.set(0, 0, 0),
-      );
-      s.scale.set(scale?.[0] ?? 1, scale?.[1] ?? 1, scale?.[2] ?? 1);
-      setMatrix(index, s.matrix.compose(s.pos, s.quat, s.scale));
-    },
-    play(index, clipName, playOpts) {
-      if (index < 0 || index >= capacity) return false;
-      const clip = crowd.clips[clipName];
-      if (!clip) return false;
-      writeClip(
-        index,
-        clip,
-        playOpts?.loop ?? clip.loop === 'loop',
-        playOpts?.phase ?? 0,
-        playOpts?.speed ?? 1,
-      );
-      return true;
-    },
-    setInstanceColor(index, r, g, b) {
-      if (index < 0 || index >= capacity || tinted.length === 0) return;
-      const off = index * 3;
-      const tr = tintChannel(r);
-      const tg = tintChannel(g);
-      const tb = tintChannel(b);
-      for (const attr of tinted) {
-        const arr = attr.array as Float32Array;
-        arr[off] = tr;
-        arr[off + 1] = tg;
-        arr[off + 2] = tb;
-      }
-      dirtyColor = true;
-    },
-    setCount(nextCount) {
-      activeCount = Math.max(0, Math.min(capacity, Math.floor(nextCount)));
-      for (const m of meshes) m.count = activeCount;
-    },
-    update(dt) {
-      if (dt > 0) {
-        timeRef.value += dt;
-        for (const mesh of meshes) if (mesh.customDistanceMaterial) markPointCasterMotion(mesh);
-      }
-      if (dirtyMatrix || dirtyAnim || dirtyColor) commit();
-    },
-    commit,
-    dispose() {
-      if (disposed) return;
-      disposed = true;
-      root.removeFromParent();
-      for (const m of meshes) {
-        m.customDepthMaterial = undefined;
-        m.customDistanceMaterial = undefined;
-        m.dispose();
-      }
-      for (const g of ownedGeoms) g.dispose();
-      for (const m of ownedMats) m.dispose();
-      batTex.dispose();
-      meshes.length = 0;
-      tinted.length = 0;
-      ownedGeoms.length = 0;
-      ownedMats.length = 0;
-    },
+    drawCalls: handle.drawCalls,
+    clipNames: handle.clipNames,
+    setMatrix: handle.setMatrix,
+    setTransform: handle.setTransform.bind(handle),
+    play: handle.play.bind(handle),
+    setCount: handle.setCount.bind(handle),
+    setInstanceColor: handle.setInstanceColor.bind(handle),
+    commit: handle.commit,
+    update: handle.update.bind(handle),
+    dispose: handle.dispose.bind(handle),
   };
 }

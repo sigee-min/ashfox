@@ -295,6 +295,7 @@ const prepareNodeSampler = (
   id: string,
   channels: NodeChannelSet | undefined,
   rest: NodeRestMaps,
+  local: number[],
 ): NodeMatrixSampler => {
   const restPos = rest.restTranslationById.get(id) ?? [0, 0, 0];
   const restRot = rest.restRotationById.get(id) ?? [0, 0, 0];
@@ -315,7 +316,11 @@ const prepareNodeSampler = (
       restValue: restScale,
     });
   const rotation = prepareRotation(channels?.rotation, restRot);
-  return (time) => trsMat4(pos?.(time) ?? restPos, rotation(time), scale?.(time) ?? restScale);
+  const sample = (time: number) =>
+    trsMat4(pos?.(time) ?? restPos, rotation(time), scale?.(time) ?? restScale, local);
+  if (channels) return sample;
+  const fixed = sample(0);
+  return () => fixed;
 };
 
 const indexClipChannels = (clip: AnimationClip): ReadonlyMap<string, NodeChannelSet> => {
@@ -336,28 +341,35 @@ const indexClipChannels = (clip: AnimationClip): ReadonlyMap<string, NodeChannel
   return byNode;
 };
 
-/** Evaluates world matrices for all visible scene nodes at one clip timestamp. */
-const sampleClipWorldMatricesAtTime = (
-  rest: NodeRestMaps,
-  samplersByNode: ReadonlyMap<string, NodeMatrixSampler>,
-  timeSeconds: number,
-): ReadonlyMap<string, Mat4> => {
-  const worldById = new Map<string, Mat4>();
+// Resolve ancestors once, in parent-first order. Every step writes into a
+// stable matrix so shared parents and joint output slots need no frame map.
+const prepareClipPose = (rest: NodeRestMaps, clip: AnimationClip, jointIds: readonly string[]) => {
+  const channels = indexClipChannels(clip);
+  const worlds = new Map<string, Mat4>();
+  const steps: ((time: number) => void)[] = [];
   const resolve = (id: string): Mat4 => {
-    const cached = worldById.get(id);
-    if (cached) return cached;
+    const known = worlds.get(id);
+    if (known) return known;
     const node = rest.byId.get(id);
     if (!node) return identityMat4();
-    const local = samplersByNode.get(id)!(timeSeconds);
-    const world =
-      node.parentId && rest.byId.has(node.parentId)
-        ? multiplyMat4(resolve(node.parentId), local)
-        : local;
-    worldById.set(id, world);
+    const parent = node.parentId ? resolve(node.parentId) : null;
+    const world = new Array<number>(16);
+    const local = prepareNodeSampler(
+      id,
+      channels.get(id),
+      rest,
+      parent ? new Array<number>(16) : world,
+    );
+    if (parent) steps.push((time) => multiplyMat4(parent, local(time), world));
+    else steps.push(local);
+    worlds.set(id, world);
     return world;
   };
-  for (const node of rest.orderedNodes) resolve(node.id);
-  return worldById;
+  const joints = jointIds.map(resolve);
+  return (time: number) => {
+    for (const step of steps) step(time);
+    return joints;
+  };
 };
 
 const writeSkinRowToBat = (
@@ -365,11 +377,11 @@ const writeSkinRowToBat = (
   rowIndex: number,
   width: number,
   skin: ResolvedCrowdSkin,
-  worldById: ReadonlyMap<string, Mat4>,
+  joints: readonly Mat4[],
+  mat: number[],
 ): void => {
   for (let boneIdx = 0; boneIdx < skin.jointIds.length; boneIdx += 1) {
-    const world = worldById.get(skin.jointIds[boneIdx]!) ?? identityMat4();
-    const mat = multiplyMat4(world, skin.inverseBindMatrices[boneIdx]!);
+    multiplyMat4(joints[boneIdx]!, skin.inverseBindMatrices[boneIdx]!, mat);
     for (let row = 0; row < TEXELS_PER_BONE; row += 1) {
       const texelX = boneIdx * TEXELS_PER_BONE + row;
       const offset = (rowIndex * width + texelX) * BYTES_PER_RGBA16F;
@@ -397,17 +409,11 @@ const renderBatBinary = (
   const binary = new Uint8Array(layout.byteLength);
   const view = new DataView(binary.buffer);
   for (const { clip, startRow, frameCount } of layout.clips) {
-    const channelsByNode = indexClipChannels(clip);
-    const samplersByNode = new Map(
-      rest.orderedNodes.map((node) => [
-        node.id,
-        prepareNodeSampler(node.id, channelsByNode.get(node.id), rest),
-      ]),
-    );
+    const pose = prepareClipPose(rest, clip, skin.jointIds);
+    const scratch = new Array<number>(16);
     for (let f = 0; f < frameCount; f += 1) {
       const t = frameCount <= 1 ? 0 : (f / (frameCount - 1)) * clip.durationSeconds;
-      const worldById = sampleClipWorldMatricesAtTime(rest, samplersByNode, t);
-      writeSkinRowToBat(view, startRow + f, layout.width, skin, worldById);
+      writeSkinRowToBat(view, startRow + f, layout.width, skin, pose(t), scratch);
     }
   }
   return binary;

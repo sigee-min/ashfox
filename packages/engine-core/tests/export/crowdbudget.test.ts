@@ -177,3 +177,36 @@ const pending = run();
 (
   globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
 ).__ashfoxEngineTestPromises?.push(pending);
+
+// Unrelated visible roots are visited during setup only, regardless of sample count.
+{
+  const doc = crowdProject([1]).document;
+  const leaf = Object.values(doc.scene.nodes).find((n) => n.kind === 'cube')!;
+  for (const size of [1024, 2048]) {
+    let visits = 0;
+    const nodes = { ...doc.scene.nodes };
+    const roots = [...doc.scene.roots];
+    for (let i = 0; i < size; i++) {
+      const id = 'leaf_' + i;
+      nodes[id] = {
+        ...leaf,
+        id,
+        get parentId() {
+          visits++;
+          return null;
+        },
+      };
+      roots.push(id);
+    }
+    const scene = { ...doc.scene, nodes, roots };
+    const bake = (fps: number) => {
+      visits = 0;
+      const bat = bakeModelCrowdBat({ ...doc, scene }, undefined, { fps })!;
+      assert.equal(bat.metadata.height, fps + 1);
+      return visits;
+    };
+    const setup = bake(1);
+    assert.ok(setup >= size);
+    assert.equal(bake(120), setup);
+  }
+}

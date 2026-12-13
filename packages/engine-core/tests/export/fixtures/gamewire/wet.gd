@@ -256,6 +256,40 @@ func verify_points(runtime: AshfoxRuntime, data: Dictionary) -> void:
 	check(world._casters.is_empty() and world._depth_root.get_child_count() == 0, "night unload releases proxy immediately")
 	world.dispose()
 
+func verify_bat(runtime: AshfoxRuntime, world: AshfoxRuntime.AshfoxWorldHandle) -> void:
+	var data := PackedByteArray()
+	data.resize(48)
+	for off in [0, 10, 20, 24, 34, 44]:
+		data.encode_half(off, 1.0)
+	data.encode_half(30, 2.0)
+	var clips := {"b":{"startRow":1,"frameCount":1},"a":{"startRow":0,"frameCount":1}}
+	var rest := AABB(Vector3(-1,-1,-100), Vector3(2,2,200))
+	var plain := runtime._bat_sample(data,3,2,clips)
+	var expected := AshfoxRuntime._compute_bat_aabb(plain,rest)
+	check(expected.size.x == 4.0,"second clip contributes")
+	data.resize(96)
+	data.encode_half(52, 1.0)
+	data.encode_half(76, -1.0)
+	var panels := runtime._bat_sample(data,3,4,clips)
+	check(AshfoxRuntime._compute_bat_aabb(panels,rest) == expected,"lookup and directory ignored")
+	var repeated := runtime._bat_sample(data.duplicate(),3,4,clips)
+	check(repeated == panels and repeated.boxes[rest] == expected,"reuse decoded box and texture")
+	check(AshfoxRuntime._compute_bat_aabb(repeated,AABB()).size.x == 2.0,"different rest box")
+	var shorter := runtime._bat_sample(data,3,4,{"a":clips.a})
+	check(AshfoxRuntime._compute_bat_aabb(shorter,rest) == rest,"changed affine range invalidates")
+	var before := runtime._bat_cache.size()
+	var overlap := {"a":{"startRow":0,"frameCount":2},"b":clips.b}
+	check(runtime._bat_sample(data,3,4,overlap) == null,"reject overlapping clips")
+	for bad in [[-1,1],[0,0],[0,5],[0.5,1],[1,1],[0,1.5]]:
+		var invalid := {"a":{"startRow":bad[0],"frameCount":bad[1]}}
+		check(runtime.create_crowd("bad",BoxMesh.new(),data,world,3,4,invalid) == null,"reject invalid range")
+	check(runtime._bat_sample(data,4,3,clips) == null and runtime._bat_sample(data,3,3,clips) == null,"reject invalid width or bytes")
+	check(runtime._bat_cache.size() == before,"reject before upload")
+	data.encode_half(30, 9.0)
+	var changed := runtime._bat_sample(data,3,4,clips)
+	check(AshfoxRuntime._compute_bat_aabb(changed,rest).size.x == 11.0,"changed bytes invalidate")
+	check(AshfoxRuntime._compute_bat_aabb(panels,rest) == expected,"original snapshot retained")
+
 func _run() -> void:
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://wet.json"))
 	var runtime := AshfoxRuntime.new()
@@ -263,6 +297,7 @@ func _run() -> void:
 	verify_grades(runtime, data)
 	verify_points(runtime, data)
 	var world := runtime.load_world_from_dict(data["manifest"])
+	verify_bat(runtime, world)
 	var other_doc: Dictionary = data["manifest"].duplicate(true)
 	for meta in other_doc["chunks"]:
 		meta["boxColliders"] = []
@@ -387,8 +422,12 @@ func _run() -> void:
 	var bat := PackedByteArray()
 	bat.resize(24)
 	var clips := {"idle":{"startRow":0,"frameCount":1,"durationSeconds":1}}
+	var first_texture: Texture2D
 	for i in range(3):
 		var crowd := runtime.create_crowd("crowd",BoxMesh.new(),bat,world,3,1,clips,translated,2)
+		if i == 0:
+			first_texture = crowd.bat_texture
+		check(first_texture == crowd.bat_texture, "repeated creation reuses the BAT")
 		crowd.add(Transform3D.IDENTITY)
 		crowd.add(Transform3D(Basis.IDENTITY,Vector3(-6,0,0)))
 		runtime.update(0.01)
