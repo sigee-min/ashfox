@@ -198,9 +198,10 @@ const alpine = async () => {
 };
 
 const avenue = async () => {
-  const [image] = await frames('transit', ['day_avenue_rain'], (shot) => {
-    const rain = shot('day_avenue_rain');
-    const day = shot('day_avenue');
+  const names = ['day_avenue_rain', 'day_avenue'] as const;
+  const [image] = await frames('transit', names, (shot) => {
+    const rain = shot(names[0]);
+    const day = shot(names[1]);
     assert.equal(day.stage, 'noon');
     assert.deepEqual({ ...rain, look: day.look }, day);
     assert.deepEqual(rain.look, {
