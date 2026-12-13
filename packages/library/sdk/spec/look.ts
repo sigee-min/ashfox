@@ -28,6 +28,7 @@ export type LookQualityTier = 'ultra' | 'high' | 'balanced' | 'mobile';
 
 /** Per-tier runtime budget every engine SDK picks from. */
 export interface LookQualitySpec {
+  /** Requested cascade count. The native adapter maps unsupported counts to available modes. */
   readonly csmCascades: 1 | 2 | 3 | 4;
   readonly csmMapSize: 1024 | 2048;
   readonly csmMaxFar: number;

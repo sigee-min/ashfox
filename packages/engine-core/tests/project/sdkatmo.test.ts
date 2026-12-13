@@ -1,3 +1,4 @@
+import { verifyGodotBindings } from './godotbindings';
 import { verifyGrade } from './grade';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -66,7 +67,7 @@ const run = async (): Promise<void> => {
   assert.match(csRuntime, /Tonemapping.*"None"/s);
 
   assert.match(gdRuntime, /func configure_world_atmosphere\(/);
-  assert.match(gdRuntime, /SHADOW_PARALLEL_2_SPLITS/);
+  verifyGodotBindings(gdRuntime);
   assert.match(gdRuntime, /TONE_MAPPER_LINEAR/);
   assert.match(gdRuntime, /fog_aerial_perspective/);
   for (const [name, spec] of Object.entries({ LOOK_QUALITY_TIERS, WORLD_ATMO_TUNING })) {
@@ -95,7 +96,6 @@ const run = async (): Promise<void> => {
   }
   assert.match(gdRuntime, /e\.targetEv, e\.minEv, e\.maxEv/);
   assert.match(gdRuntime, /exp2\(c\.bias \+ ev\)/);
-  assert.match(gdRuntime, /SHADOW_PARALLEL_4_SPLITS if _tier.csmCascades > 2/);
   assert.match(gdRuntime, /shadow_blur = .*_tier.shadowFilter/);
   assert.match(gdRuntime, /directional_shadow_max_distance = _tier.csmMaxFar/);
   assert.doesNotMatch(
