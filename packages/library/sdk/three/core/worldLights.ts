@@ -222,13 +222,13 @@ export function createWorldLighting(
   state?: AshfoxWorldStateMeta,
   options?: WorldLightingOptions,
 ) {
+  const index = binWorldLights(state);
   const group = new THREE.Group();
   group.name = 'ashfoxWorldLights';
   root.add(group);
   let { count, shadows, faceBudget } = resolveLightPoolBudget(state, options);
   let pointShadows = createWorldPointShadows(faceBudget);
   let slots = Array.from({ length: count }, () => createPointSlot(group));
-  const index = binWorldLights(state);
   let selection = createLightSelectionScratch(count);
   const location = new THREE.Vector3();
   const ahead = new THREE.Vector3();
@@ -237,6 +237,17 @@ export function createWorldLighting(
   let stage = state?.defaultStage ?? 'noon';
   const lightTime = new WorldFrameClock();
   let initial = true;
+  const clearSlots = () => {
+    initial = true;
+    for (const slot of slots) {
+      pointShadows.replaceSource(slot.light);
+      slot.source = undefined;
+      slot.power = 0;
+      slot.light.visible = false;
+      slot.light.intensity = 0;
+      slot.light.castShadow = false;
+    }
+  };
   const controller = {
     addInteriorLights: index.addInteriorLights,
     hasBuildingLight: index.hasBuildingLight,
@@ -285,14 +296,7 @@ export function createWorldLighting(
     /** Start an independent still capture, with a fresh light-slot assignment. */
     reset() {
       lightTime.value = 0;
-      initial = true;
-      for (const slot of slots) {
-        pointShadows.replaceSource(slot.light);
-        slot.source = undefined;
-        slot.power = 0;
-        slot.light.visible = false;
-        slot.light.castShadow = false;
-      }
+      clearSlots();
     },
     update(camera: THREE.Camera | undefined, dt: number) {
       if (!camera) return;
@@ -307,6 +311,7 @@ export function createWorldLighting(
       root.worldToLocal(ahead).sub(location);
       const outdoor = outdoorLightLevel(stage, state?.atmosphereProfile);
       const nearby = rankNearbyLights(index, location, ahead, count, outdoor, selection);
+      if (!nearby) return clearSlots();
       let shadowCount = 0;
       for (let i = 0; i < nearby.size; i += 1) {
         const entry = nearby.values[i]!;

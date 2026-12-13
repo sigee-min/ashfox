@@ -82,3 +82,18 @@ const small = sparse(64),
   large = sparse(128);
 assert.ok(large < 3 * small, `${small} to ${large} containment checks`);
 console.log(`Mounted light containment checks: ${small} to ${large}`);
+
+const live = binWorldLights({ ...state, interiorLights: [good[1]!] });
+const picks = () => selectNearbyLights(live, new THREE.Vector3(), new THREE.Vector3(1, 0, 0), 4, 1);
+const before = picks();
+const prefix = good[0]!;
+const unknown = { ...prefix, fixture: 'unregistered' };
+assert.throws(() => live.addInteriorLights([prefix, unknown].values()), /unknown "fixture"/);
+assert.equal(live.hasBuildingLight(prefix.id), false);
+assert.deepEqual(picks(), before);
+live.addInteriorLights([prefix].values());
+assert.equal(live.hasBuildingLight(prefix.id), true);
+assert.deepEqual(
+  picks().map(({ source }) => source.data),
+  good,
+);

@@ -1,4 +1,5 @@
 import './mountlights';
+import './lightbounds';
 import type {
   WorldNightLight,
   WorldWeatherPresetSpec,
@@ -68,16 +69,18 @@ const INTERIOR = Array.from({ length: 12 }, (_, i) =>
   light(`room_${i}`, 'interior', [12 + (i % 3) * 2, 2, i * 3 - 18]),
 );
 
-const index = () => {
-  const lights = binWorldLights({
-    defaultStage: 'night',
-    timeStages: [],
-    weatherPresets: [],
+const nightState = {
+  defaultStage: 'night',
+  timeStages: [],
+  weatherPresets: [],
+  nightLights: AHEAD,
+} as const;
+const index = () =>
+  binWorldLights({
+    ...nightState,
     nightLights: [...AHEAD, ...BEHIND, ...NEON],
     interiorLights: INTERIOR,
   });
-  return lights;
-};
 
 const testForwardStreetLampsWin = (): void => {
   const at = new THREE.Vector3(0, 1.7, 0);
@@ -104,9 +107,7 @@ const testForwardStreetLampsWin = (): void => {
   assert.ok(noon.length > 0 && noon.every((id) => id.startsWith('room_')));
   // Lights past the active range never take a slot, whatever their own radius.
   const far = binWorldLights({
-    defaultStage: 'night',
-    timeStages: [],
-    weatherPresets: [],
+    ...nightState,
     nightLights: [{ ...AHEAD[0]!, radius: 400, position: [0, 3, LIGHT_ACTIVE_RANGE_M + 1] }],
   });
   assert.equal(selectNearbyLights(far, at, forward, 16, 1).length, 0);
@@ -126,9 +127,7 @@ const oneSlot = (
   const lighting = createWorldLighting(
     root,
     {
-      defaultStage: 'night',
-      timeStages: [],
-      weatherPresets: [],
+      ...nightState,
       nightLights,
       ...indoor,
     },
@@ -183,26 +182,24 @@ const testIndoorReserve = (): void => {
 
 /** JSON manifests are not type-checked: a light without a known fixture fails at load. */
 const testFixtureContract = (): void => {
+  const root = new THREE.Group();
+  const child = new THREE.Group();
+  root.add(child);
+  let attachments = 0;
+  root.addEventListener('childadded', () => attachments++);
   const load = (field: 'nightLights' | 'interiorLights', bad: unknown) => () =>
-    createWorldLighting(new THREE.Group(), {
-      defaultStage: 'night',
-      timeStages: [],
-      weatherPresets: [],
-      nightLights: [],
-      [field]: [bad as AshfoxWorldNightLight],
-    });
+    createWorldLighting(root, { ...nightState, [field]: [bad as AshfoxWorldNightLight] });
   const { fixture: _, ...missing } = light('old_lamp', 'street_lamp', [0, 3, 10]);
   assert.throws(
     load('nightLights', missing),
     /World light "old_lamp" in worldState\.nightLights is missing "fixture"/,
   );
-  assert.throws(
-    load('interiorLights', {
-      ...light('torch', 'interior', [0, 2, 0]),
-      fixture: 'torch',
-    }),
-    /World light "torch" in worldState\.interiorLights has unknown "fixture" "torch"/,
-  );
+  const unknown = load('interiorLights', light('torch', 'torch', [0, 2, 0]));
+  for (let i = 0; i < 2; i++)
+    assert.throws(
+      unknown,
+      /World light "torch" in worldState\.interiorLights has unknown "fixture" "torch"/,
+    );
   assert.throws(
     load('interiorLights', {
       ...light('box', 'interior', [0, 2, 0]),
@@ -210,6 +207,12 @@ const testFixtureContract = (): void => {
     }),
     /World light "box" in worldState\.interiorLights has an invalid "enclosure"/,
   );
+  assert.equal(attachments, 0);
+  assert.deepEqual(root.children, [child]);
+  const retry = createWorldLighting(root, nightState);
+  assert.equal(attachments, 1);
+  retry.dispose();
+  assert.deepEqual(root.children, [child]);
 };
 
 /** Sixteen door lanterns 15-18 m ahead must not crowd out four street lamps 25-60 m ahead. */
