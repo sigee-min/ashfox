@@ -433,16 +433,13 @@ const readWorldEntry = (
     new Map(),
     cache?.structureUnits,
   );
+  const { ambient } = resolveWorldAmbient(entryPath, readSource);
+  const { water } = resolveWorldWaterModule(entryPath, readSource);
+  const { ambience } = resolveWorldAmbience(entryPath, readSource, scope);
+  for (const path of lookPaths) paths.add(path);
   return {
-    unit,
-    readSource,
-    lookPaths,
-    viewContext,
-    previews,
-    resolved,
-    scope,
-    surfaces,
-    paths,
+    unit, readSource, previews, resolved, paths,
+    inputs: { surfaces, ...viewContext, ambient, water, ambience },
   };
 };
 
@@ -456,22 +453,15 @@ export const planDirectoryWorld = (
   cameraFor = createCameraLookup(),
   request?: WorldPreviewRequest,
 ): DirectoryWorldPlan => {
-  const { unit, readSource, lookPaths, viewContext, previews, resolved, scope, surfaces, paths } =
-    readWorldEntry(filesByPath, entryPath, packages, cache, cameraFor, request);
+  const entry = readWorldEntry(filesByPath, entryPath, packages, cache, cameraFor, request);
+  const { unit, readSource, previews, resolved, paths } = entry;
   const modelImports = resolveWorldModelImports(unit, entryPath, readSource, (source, path) =>
     inspectCachedSource(source, path, cache),
   );
   const flora = resolveWorldFloraSprites(filesByPath, cache?.spriteUnits);
-  const { ambient } = resolveWorldAmbient(entryPath, readSource);
-  const { water } = resolveWorldWaterModule(entryPath, readSource);
-  for (const path of [...lookPaths, ...flora.paths]) paths.add(path);
-  const { ambience } = resolveWorldAmbience(entryPath, readSource, scope);
+  for (const path of flora.paths) paths.add(path);
   const inputs = {
-    surfaces,
-    ...viewContext,
-    ambient,
-    water,
-    ambience,
+    ...entry.inputs,
     structures: resolved.structures,
     trees: resolved.trees,
     naturalProps: resolved.naturalProps,
