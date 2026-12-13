@@ -1,8 +1,10 @@
+import type { PlacementResolver } from './placement';
+import { markStreetTreeGrateCell } from './village/streetTreeSite';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import type { WorldCompiledSettlement, WorldStructureCatalog } from './contract';
 import { compileStreetwalls } from './streetwallStage';
 import type { VillageTerrainEnv } from './village';
-import { planBoulevard, type BoulevardSection } from './village/boulevard/plan';
+import { furnishSection, planBoulevard, type BoulevardSection } from './village/boulevard/plan';
 import type { PlannedVillage } from './village/contract';
 import { buildBuildingMask } from './village/padSeal';
 import { stampBoulevardPaving } from './village/boulevardPaving';
@@ -35,3 +37,25 @@ export const compileBoulevards = (
   });
   return { boulevards, streetwalls };
 };
+
+export const furnishBoulevards = (
+  sections: readonly BoulevardSection[],
+  source: WorldSourceUnit,
+  env: VillageTerrainEnv,
+  resolver: PlacementResolver,
+  file: string,
+) =>
+  sections.map((s, i) => {
+    const section = furnishSection(
+      s,
+      source.boulevards[i]!,
+      resolver,
+      source.terrain.seed + i,
+      file,
+    );
+    for (const {
+      position: [x, , z],
+    } of section.treePits)
+      markStreetTreeGrateCell(env, [x, z]);
+    return section;
+  });

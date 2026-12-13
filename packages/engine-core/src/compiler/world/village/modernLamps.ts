@@ -1,3 +1,4 @@
+import { worldLod0ColumnGrid } from '../columnGrid';
 import type { WorldCompiledLane } from '../contract';
 import { JUNCTION_PAD, type UrbanJunctions } from './junctions';
 import { propSpecOf } from './propCatalog';
@@ -48,14 +49,32 @@ const LAMP_PASSES: readonly LampPass[] = [
 const isBusStopSpot = (sample: LaneSample): boolean =>
   sample.totalLen >= 10 && Math.abs(sample.dist - sample.totalLen * 0.5) <= BUS_STOP_CLEAR_M;
 
-const runLampPass = (ctx: DressingCtx, intersections: UrbanJunctions, pass: LampPass): void => {
+const lampPoses = (
+  ctx: DressingCtx,
+  intersections: UrbanJunctions,
+  pass: LampPass,
+  sample: LaneSample,
+  lane: WorldCompiledLane,
+  idx: number,
+) => {
   const halfDepth = propSpecOf('modern_streetlight').half[1];
+  const step = worldLod0ColumnGrid(ctx.env).step;
+  return [0, step, -step, 2 * step, -2 * step].flatMap((shift) => {
+    const at = [
+      sample.at[0] + sample.dir[0] * shift,
+      sample.at[1] + sample.dir[1] * shift,
+    ] as const;
+    if (intersections.near(...at, pass.crossingPadM)) return [];
+    return curbPoses({ ...sample, at }, lane.width, halfDepth, idx % 2 === 0 ? 1 : -1);
+  });
+};
+const runLampPass = (ctx: DressingCtx, intersections: UrbanJunctions, pass: LampPass): void => {
   let seq = 0;
   for (const lane of ctx.lanes.filter(pass.lanes)) {
     sampleLanePoints(lane, pass.stepM).forEach((sample, idx) => {
       if (intersections.near(sample.at[0], sample.at[1], pass.crossingPadM)) return;
       if (pass.keepBusStop && isBusStopSpot(sample)) return;
-      const poses = curbPoses(sample, lane.width, halfDepth, idx % 2 === 0 ? 1 : -1);
+      const poses = lampPoses(ctx, intersections, pass, sample, lane, idx);
       const id = `${pass.idPrefix}_${seq + 1}`;
       if (placeProp(ctx, { id, asset: 'modern_streetlight', optional: true }, poses)) seq += 1;
     });

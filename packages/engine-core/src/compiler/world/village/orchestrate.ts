@@ -15,7 +15,8 @@ import {
   type PlannedVillage,
   type VillageTerrainEnv,
 } from './contract';
-import { compileVillageDressing, reseatVillageProps } from './dressing';
+import type { PlacementResolver } from '../placement';
+import { compileVillageDressing } from './dressing';
 import type { VillageTreeScope } from './treeUse';
 import { fitRetainingWalls, traceStaircases } from './groundworks';
 import { compileVillageLanes, reassertVillagePlazaSurface } from './lanes';
@@ -138,18 +139,31 @@ export const compileCivilSettlements = (
   return { settlements, planned };
 };
 
-/** Re-asserts street/plaza surfaces, updates gate portal Ys, and dresses props after external roads route. */
+export const prepareVillageSurfaces = (
+  settlements: readonly WorldCompiledSettlement[],
+  planned: ReadonlyMap<string, PlannedVillage>,
+  env: VillageTerrainEnv,
+  roads: readonly WorldCompiledRoad[],
+) => {
+  for (const s of settlements) {
+    const plan = planned.get(s.name);
+    if (plan && s.village) reassertVillagePlazaSurface(plan, s.village.lanes, env, roads);
+  }
+};
+
+/** Dress only after the final column and road passes. */
 export const finalizeCivilSettlements = (
   settlements: readonly WorldCompiledSettlement[],
   planned: ReadonlyMap<string, PlannedVillage>,
   env: VillageTerrainEnv,
   roads: readonly WorldCompiledRoad[],
   trees: VillageTreeScope,
+  resolver: PlacementResolver,
 ): readonly WorldCompiledSettlement[] =>
   settlements.map((s) => {
     const plan = planned.get(s.name);
     if (!plan || !s.village) return s;
-    reassertVillagePlazaSurface(plan, s.village.lanes, env, roads);
+
     const levelAt = (x: number, z: number) =>
       Math.round(sampleGridBilinear(env.heights, env.gridSize, env.size, x, z));
     const retainingWalls = fitRetainingWalls(plan.retainingWalls, s.village.lanes, levelAt);
@@ -160,6 +174,7 @@ export const finalizeCivilSettlements = (
       s.village.exclusionMasks,
       roads,
       trees,
+      resolver,
       settlements,
     );
     return {
@@ -197,7 +212,7 @@ const reseatFortification = (
   };
 };
 
-/** Reseats village props, lanes, plinths, and fortifications onto final quantized voxel columns. */
+/** Reseats lanes, plinths, and fortifications onto final quantized voxel columns. */
 export const finalizeVillageColumns = (
   settlements: readonly WorldCompiledSettlement[],
   heights: Float32Array,
@@ -207,7 +222,7 @@ export const finalizeVillageColumns = (
 ): readonly WorldCompiledSettlement[] => {
   const colY = (x: number, z: number) =>
     sampleVoxelColumnElevation(heights, gridSize, size, chunkSize, x, z);
-  return reseatVillageProps(settlements, heights, gridSize, size, chunkSize).map((s) => {
+  return settlements.map((s) => {
     if (!s.village) return s;
     const lanes = s.village.lanes.map((lane) => ({
       ...lane,

@@ -186,6 +186,7 @@ const flatEnv = (size: number): VillageTerrainEnv => {
   const cells = gridSize * gridSize;
   const heights = new Float32Array(cells).fill(20);
   return {
+    chunkSize: 32,
     heights,
     baseHeights: new Float32Array(heights),
     riverMask: new Float32Array(cells),

@@ -1,12 +1,12 @@
 import { packCellKey } from '../../structure/tiles/voxelKey';
-import type { WorldVillageProp } from '../contract';
+import { blockCentre, worldLod0ColumnGrid } from '../columnGrid';
 import type { PlacementBox } from '../footprint';
 import { isPointInPlacement, placementsOverlap } from '../footprint';
 import { distToPolyline2d, landUseAt } from '../landUse';
 import { gridCellIndex, hash2d, isWetCell, type Xz } from './contract';
 import { propSpecOf } from './propCatalog';
 import { pointBounds } from './clearance';
-import { groundY, mountProp, type DressingCtx } from './propSite';
+import { groundY, placeProp, type DressingCtx } from './propSite';
 import { createBedTest, pavedSquareM } from './streetWear';
 
 const KERB_HALF: Xz = propSpecOf('kerb_stone').half;
@@ -98,9 +98,14 @@ const isKerbClear = (ctx: DressingCtx, box: PlacementBox): boolean => {
 
 /** Sets one kerbstone on the far side of a framed column, unless the ground or a passer-by objects. */
 const setKerb = (ctx: DressingCtx, here: Xz, [dx, dz]: Xz): void => {
-  const off = 0.5 + KERB_HALF[1];
-  const at: Xz = [here[0] + dx * off, here[1] + dz * off];
-  if (groundY(ctx.env, here) !== groundY(ctx.env, [here[0] + dx, here[1] + dz])) return;
+  const off = worldLod0ColumnGrid(ctx.env).step;
+  const at = blockCentre(ctx.env, [here[0] + dx * off, here[1] + dz * off]);
+  if (groundY(ctx.env, here) !== groundY(ctx.env, at)) return;
+  if (
+    groundY(ctx.env, here) !==
+    groundY(ctx.env, [at[0] + Math.abs(dx) * off, at[1] + Math.abs(dz) * off])
+  )
+    return;
   if (hash2d(at[0], at[1], 751) < LOST_SHARE) return;
   const facingDeg = dx !== 0 ? 90 : 0;
   const box: PlacementBox = {
@@ -110,20 +115,18 @@ const setKerb = (ctx: DressingCtx, here: Xz, [dx, dz]: Xz): void => {
   };
   if (!isKerbClear(ctx, box)) return;
   const levelY = groundY(ctx.env, here);
-  mountProp(
+  placeProp(
     ctx,
-    { id: `kerb_${ctx.props.length}`, asset: 'kerb_stone', levelY },
-    { at, facingDeg },
+    {
+      id: `kerb_${ctx.props.length}`,
+      asset: 'kerb_stone',
+      levelY,
+      optional: true,
+      joins: true,
+      zone: 'paved',
+    },
+    [{ at, facingDeg }],
   );
-};
-
-/** Whether the ground either side of a laid kerb still meets it, once the terrain is final. */
-export const isKerbSeated = (
-  { position: [x, , z], facingDeg }: Pick<WorldVillageProp, 'position' | 'facingDeg'>,
-  levelAt: (x: number, z: number) => number,
-): boolean => {
-  const [dx, dz] = facingDeg === 90 ? [0.5, 0] : [0, 0.5];
-  return levelAt(x - dx, z - dz) === levelAt(x + dx, z + dz);
 };
 
 /**

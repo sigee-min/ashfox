@@ -1,0 +1,240 @@
+import { PlacementSolids } from './placementSolids';
+import { placementWorldPoint } from './footprint';
+import {
+  columnAddress,
+  columnCoordinate,
+  worldLod0ColumnGrid,
+  type ColumnGrid,
+} from './columnGrid';
+import { columnGridIndex, columnTopHeight, type ColumnTerrain } from './columnTop';
+import {
+  placementBounds,
+  placementsOverlap,
+  placementWorldDirection,
+  type PlacementBox,
+} from './footprint';
+
+type Xz = readonly [number, number];
+type Point = PlacementBox['position'];
+export type PlacementTerrain = ColumnGrid & ColumnTerrain;
+
+export interface PlacementGeometry {
+  readonly footprint: Xz;
+  readonly pivot: Point;
+  readonly height: number;
+}
+
+interface Cell {
+  readonly x: number;
+  readonly z: number;
+}
+
+interface Occupant {
+  readonly box: PlacementBox;
+  readonly anchors: readonly Occupant[];
+  readonly source: string;
+  readonly bottom: number;
+  readonly top: number;
+}
+
+const epsilon = 1e-8;
+
+export const columnLevel = (terrain: PlacementTerrain, x: number, z: number): number => {
+  const idx = columnGridIndex(terrain, x, z);
+  return columnTopHeight(terrain, idx, x, z);
+};
+
+/** Align the centre of the rotated support pattern, then restore the model origin. */
+export const placementCenter = (grid: ColumnGrid, at: Xz, footprint: Xz, facingDeg: number): Xz => {
+  const { step } = worldLod0ColumnGrid(grid);
+  const b = placementBounds({ position: [0, 0, 0], footprint, facingDeg });
+  const align = (v: number, extent: number) => {
+    const count = Math.max(1, Math.ceil(extent / step - epsilon));
+    const first = Math.round((v + grid.size / 2) / step - count / 2 + epsilon);
+    return columnCoordinate(grid, first, step) + ((count - 1) * step) / 2;
+  };
+  return [align(at[0], b.maxX - b.minX), align(at[1], b.maxZ - b.minZ)];
+};
+
+const cellsFor = function* (grid: ColumnGrid, box: PlacementBox): Generator<Cell> {
+  const { step } = worldLod0ColumnGrid(grid);
+  const b = placementBounds(box);
+  const index = (value: number) => columnAddress(grid, value, step);
+  const coord = (i: number) => columnCoordinate(grid, i, step);
+  const cardinal = box.facingDeg % 90 === 0;
+  const maxX = index(b.maxX - epsilon),
+    maxZ = index(b.maxZ - epsilon);
+  for (let z = index(b.minZ); z <= maxZ; z++) {
+    for (let x = index(b.minX); x <= maxX; x++) {
+      if (
+        cardinal ||
+        placementsOverlap(box, {
+          position: [coord(x), 0, coord(z)],
+          facingDeg: 0,
+          footprint: [step, step],
+        })
+      )
+        yield { x, z };
+    }
+  }
+};
+
+export const placementError = (source: string, { x, z }: Cell, reason: string): string =>
+  source + ' cell (' + x + ', ' + z + '): ' + reason;
+
+export class PlacementResolver {
+  readonly solids = new PlacementSolids();
+  private readonly occupied = new Map<number, Occupant[]>();
+  private readonly step: number;
+  private readonly width: number;
+
+  constructor(private readonly terrain: PlacementTerrain) {
+    this.step = worldLod0ColumnGrid(terrain).step;
+    this.width = Math.round(terrain.size / this.step);
+  }
+
+  private level({ x, z }: Cell): number {
+    const coord = (i: number) => columnCoordinate(this.terrain, i, this.step);
+    return columnLevel(this.terrain, coord(x), coord(z));
+  }
+
+  ground(at: Xz, facingDeg: number, geometry: PlacementGeometry): PlacementBox {
+    const { footprint, pivot } = geometry;
+    const [x, z] = placementCenter(this.terrain, at, footprint, facingDeg);
+    const [dx, dy, dz] = placementWorldDirection({ facingDeg }, pivot);
+    const position: Point = [x, 0, z];
+    const first = cellsFor(this.terrain, { position, facingDeg, footprint }).next().value;
+    const y = first ? this.level(first) : NaN;
+    return { position: [x - dx, y - dy, z - dz], facingDeg, footprint };
+  }
+
+  private check(cell: Cell, claim: Occupant, ground: boolean): string | null {
+    const { x, z } = cell;
+    if (x < 0 || z < 0 || x >= this.width || z >= this.width) return 'missing support column';
+    const y = this.level(cell);
+    if (!Number.isFinite(y)) return 'missing column height';
+    if (y > claim.bottom + epsilon) return 'buried below column top ' + y;
+    if (ground && y < claim.bottom - epsilon) return 'floating above column top ' + y;
+    const conflict = this.occupied
+      .get(z * this.width + x)
+      ?.find(
+        (o) =>
+          o.bottom < claim.top - epsilon &&
+          o.top > claim.bottom + epsilon &&
+          !claim.anchors.includes(o) &&
+          !o.anchors.some((a) => claim.anchors.includes(a)),
+      );
+    return conflict ? 'occupied by ' + conflict.source : null;
+  }
+
+  /** Validate every cell before publishing any part of a reservation. */
+  reserveGround(
+    source: string,
+    pose: Pick<PlacementBox, 'position' | 'facingDeg'>,
+    geometry: PlacementGeometry,
+  ): string | null {
+    const { position, facingDeg } = pose;
+    const { footprint, pivot, height } = geometry;
+    const [dx, dy, dz] = placementWorldDirection(pose, pivot);
+    const [x, y, z] = [position[0] + dx, position[1] + dy, position[2] + dz];
+    const cell = {
+      x: columnAddress(this.terrain, x, this.step),
+      z: columnAddress(this.terrain, z, this.step),
+    };
+    if (
+      ![x, y, z, facingDeg, height, ...footprint].every(Number.isFinite) ||
+      Math.min(height, ...footprint) <= 0
+    )
+      return placementError(source, cell, 'invalid geometry or transform');
+    const [cx, cz] = placementCenter(this.terrain, [x, z], footprint, facingDeg);
+    if (Math.abs(cx - x) > epsilon || Math.abs(cz - z) > epsilon)
+      return placementError(source, cell, 'off-grid base');
+    const box: PlacementBox = { position: [x, y, z], footprint, facingDeg };
+    return this.commit(box, { source, bottom: y, top: y + height, box, anchors: [] }, true);
+  }
+
+  private address([x, , z]: Point): Cell {
+    return {
+      x: columnAddress(this.terrain, x, this.step),
+      z: columnAddress(this.terrain, z, this.step),
+    };
+  }
+
+  private anchor(point: Point, level: number) {
+    const { x, z } = this.address(point);
+    return this.occupied.get(z * this.width + x)?.find((o) => {
+      const [ax, , az] = o.box.position;
+      return (
+        Math.hypot(ax - point[0], az - point[2]) < epsilon &&
+        Math.abs(o.bottom - level) < epsilon &&
+        o.top >= point[1]
+      );
+    });
+  }
+
+  private spanAnchors(box: PlacementBox, hi: number, rise: number) {
+    const anchors: Occupant[] = [];
+    const endpoint = (sign: number) => {
+      const level = box.position[1] + (sign * rise) / 2;
+      const point = placementWorldPoint(box, [
+        (sign * box.footprint[0]) / 2,
+        hi + (sign * rise) / 2,
+        0,
+      ]);
+      const anchor = this.anchor(point, level);
+      if (anchor) {
+        anchors.push(anchor);
+        return anchor;
+      }
+      return this.solids.wall(point, placementWorldDirection(box, [sign, 0, 0]));
+    };
+    const a = endpoint(-1),
+      b = endpoint(1);
+    return a && b && a !== b ? anchors : null;
+  }
+
+  reserveMount(
+    source: string,
+    box: PlacementBox,
+    [lo, hi]: Xz,
+    rise: number,
+    span: boolean,
+  ): string | null {
+    const cell = this.address(box.position);
+    const bottom = box.position[1] + lo - Math.abs(rise) / 2;
+    const top = box.position[1] + hi + Math.abs(rise) / 2;
+    if (
+      ![...box.position, box.facingDeg, ...box.footprint, bottom, top].every(Number.isFinite) ||
+      Math.min(...box.footprint, hi - lo) <= 0
+    )
+      return placementError(source, cell, 'invalid mount geometry');
+    const anchors = span ? this.spanAnchors(box, hi, rise) : [];
+    if (!anchors) return placementError(source, cell, 'unanchored span');
+    if (!span) {
+      const point = placementWorldPoint(box, [0, hi - epsilon, -box.footprint[1] / 2]);
+      const inward = placementWorldDirection(box, [0, 0, -1]);
+      if (!this.solids.wall(point, inward))
+        return placementError(source, cell, 'off supporting face');
+    }
+    return this.commit(box, { source, bottom, top, box, anchors }, false);
+  }
+
+  private commit(box: PlacementBox, claim: Occupant, ground: boolean): string | null {
+    const obstacle = this.solids.conflict(box, claim.bottom, claim.top);
+    if (obstacle)
+      return placementError(claim.source, this.address(box.position), 'intrudes into ' + obstacle);
+    const keys: number[] = [];
+    for (const cell of cellsFor(this.terrain, box)) {
+      const reason = this.check(cell, claim, ground);
+      if (reason) return placementError(claim.source, cell, reason);
+      keys.push(cell.z * this.width + cell.x);
+    }
+    if (!keys.length) return placementError(claim.source, { x: NaN, z: NaN }, 'empty support');
+    for (const key of keys) {
+      const row = this.occupied.get(key) ?? [];
+      row.push(claim);
+      this.occupied.set(key, row);
+    }
+    return null;
+  }
+}

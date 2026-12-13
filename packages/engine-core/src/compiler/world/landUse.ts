@@ -14,7 +14,7 @@ import {
   type PlacementBox,
 } from './footprint';
 import { gridWorldCoord } from './noise';
-import { blockCentre } from './siteGeometry';
+
 import { WorldReachTieredBins, WorldSpatialBins, type WorldXzBounds } from './spatialBins';
 import { resolveTreeAsset, TREE_SPECIES_META, treeCrownRadiusM } from './treeCatalog';
 import { isWaterCell } from './walkability';
@@ -291,7 +291,7 @@ export const forestCrownIntersectsSettlement = (
 ): boolean => {
   const id = resolveTreeAsset(asset);
   if (id === null || TREE_SPECIES_META[id].tier !== 'forest') return false;
-  return hitsSettlementFootprint(...blockCentre([wx, wz]), treeCrownRadiusM(id)!, settlements);
+  return hitsSettlementFootprint(wx, wz, treeCrownRadiusM(id)!, settlements);
 };
 
 const expandBox = (

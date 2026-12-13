@@ -1,3 +1,4 @@
+import { PlacementResolver } from '../../placement';
 import { deepFreeze } from '../../../../immutable';
 import type {
   WorldBoulevardMedian,
@@ -186,7 +187,7 @@ export const planBoulevard = (
   const sidewalks = buildSidewalks(frame, curbOffset, spec);
   const { treePits, slots, crossingSignals } = placeBoulevardFurniture(
     frame,
-    gradeProfile,
+    new PlacementResolver(terrain),
     spec,
     curbOffset,
     seed,
@@ -217,5 +218,30 @@ export const planBoulevard = (
       polylines: [sidewalks[0].frontageLine, sidewalks[1].frontageLine] as const,
       depth: spec.frontageSetback,
     },
+  });
+};
+
+export const furnishSection = (
+  section: BoulevardSection,
+  spec: WorldBoulevardSpec,
+  resolver: PlacementResolver,
+  seed: number,
+  file: string,
+) => {
+  const frame = buildAxisFrame(spec.from, spec.to);
+  const curb = section.sidewalks[0].curbOffset;
+  const { treePits, slots, crossingSignals } = placeBoulevardFurniture(
+    frame,
+    resolver,
+    spec,
+    curb,
+    seed,
+    file,
+  );
+  return deepFreeze({
+    ...section,
+    treePits,
+    furnitureSlots: slots,
+    crossings: buildCrossings(frame, crossingSignals, section.median.halfWidth, curb),
   });
 };

@@ -1,6 +1,7 @@
 import { testTable } from '../support/atlas';
+import { compileStructureUnits, parseStructureSource } from '../../src';
 import assert from 'node:assert/strict';
-import type { WorldCompiledLane, WorldVillageProp } from '../../src/compiler/world/contract';
+import type { WorldCompiledLane } from '../../src/compiler/world/contract';
 import type { PlacementBox } from '../../src/compiler/world/footprint';
 import {
   gridCellIndex,
@@ -9,7 +10,6 @@ import {
 import {
   dressModernUrban,
   mountUtilityWireSpan,
-  registerWireSites,
 } from '../../src/compiler/world/village/modernDress';
 import { propSpecOf } from '../../src/compiler/world/village/propCatalog';
 import { placeProp, tryMountProp } from '../../src/compiler/world/village/propSite';
@@ -24,7 +24,7 @@ import {
 import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
 import { testPropModels } from '../support/propbundle';
 import { makeCtx, SIZE, GRID_SIZE, GROUND_Y, CELL_SIZE } from '../support/dressing';
-import { reseatVillageProps } from '../../src/compiler/world/village/dressing';
+
 const makeBuildingEntry = (
   alias: string,
   x: number,
@@ -55,105 +55,24 @@ const makeBuildingEntry = (
     end: { line: 1, column: 1, offset: 0 },
   },
 });
-const customSpans = (wire: WorldVillageProp) => {
-  const custom = registerWireSites(
-    { ...wire, id: 'crossing', asset: 'copper_line', kind: 'cable', position: [0, GROUND_Y, 8] },
-    [
-      [-4, 8],
-      [4, 8],
-    ],
+
+const addWall = (ctx: ReturnType<typeof makeCtx>, depth: number) => {
+  const b = makeBuildingEntry('support', 0, -depth - 2, 4, 4, 6);
+  const file = 'support.ashfox';
+  const src = parseStructureSource(
+    `ashfox 1
+ structure support {
+ size = (4b, 6b, 4b);
+ palette { stone = "minecraft:stone"; }
+ floor main { y = 0b; height = 5b;
+ room hall { from = (0b, 0b); size = (4b, 4b); kind = living; floor = stone; wall = stone; ceiling = stone; }
+ }
+ }`,
+    file,
   );
-  const flat = registerWireSites(
-    { ...custom, id: 'level', asset: 'fiber_line', position: [-8, GROUND_Y, 8] },
-    [
-      [-12, 8],
-      [-4, 8],
-    ],
-  );
-  return { custom, flat };
+  const { grid } = compileStructureUnits(file, new Map([[file, src]]), {}, (_owner, spec) => spec);
+  ctx.resolver.solids.add(b.placement, { id: 'support', size: grid.size, grid });
 };
-
-const wireSettlement = () => {
-  const ctx = makeCtx({
-    lanes: [
-      {
-        id: 'cross',
-        rank: 'alley',
-        width: 3,
-        points: [
-          [-10, 20, 0],
-          [10, 20, 0],
-        ],
-      },
-    ],
-  });
-  dressModernUrban(ctx, []);
-  const wires = ctx.props.filter((p) => p.asset === 'utility_wire');
-  assert.ok(wires.length >= 2);
-  const { custom, flat } = customSpans(wires[0]!);
-  ctx.tally.set('cable', { requested: 3, placed: 2 });
-  const placementReport = {
-    ...ctx.village.placement,
-    authoredRadius: 28,
-    props: Object.fromEntries(ctx.tally),
-  };
-  const settlement = {
-    ...ctx.village,
-    padElevation: GROUND_Y,
-    placements: [],
-    village: {
-      ...ctx.village,
-      lanes: ctx.lanes,
-      plinths: [],
-      props: [...ctx.props, custom, flat],
-      exclusionMasks: [],
-      placementReport,
-    },
-  };
-  return { settlement, wires, custom, flat, env: ctx.env };
-};
-
-const checkFinalWires = (): void => {
-  const { settlement, wires, custom, flat, env } = wireSettlement();
-  for (const step of [0, 1, -1, 2]) {
-    const heights = Float32Array.from(
-      env.heights,
-      (_, i) => GROUND_Y + (i % GRID_SIZE > GRID_SIZE / 2 ? step : 0),
-    );
-    const result = reseatVillageProps([settlement], heights, GRID_SIZE, SIZE, 32)[0]!.village!;
-    const poles = result.props.filter((p) => p.asset === 'utility_pole');
-    const spans = result.props.filter((p) => p.asset === 'utility_wire');
-    assert.equal(spans.length, wires.length - Number(step === 2));
-    assert.equal(result.placementReport!.props.utility_wire!.placed, spans.length);
-    const crossing = result.props.find((p) => p.id === custom.id);
-    if (step === 2) assert.equal(crossing, undefined);
-    else {
-      assert.ok(crossing);
-      assert.equal(crossing.position[1], GROUND_Y + step / 2);
-      assert.equal(crossing.riseY ?? 0, step);
-    }
-    const level = result.props.find((p) => p.id === flat.id);
-    assert.deepEqual(level, flat);
-    assert.deepEqual(result.placementReport!.props.cable, {
-      requested: 3,
-      placed: step === 2 ? 1 : 2,
-    });
-    if (step === 0) assert.deepEqual(spans, wires);
-    for (const [i, w] of wires.entries()) {
-      const a = poles[i]!.position[1];
-      const b = poles[i + 1]!.position[1];
-      const span = spans.find((p) => p.id === w.id);
-      if (Math.abs(b - a) > 1) assert.equal(span, undefined);
-      else {
-        assert.ok(span);
-        assert.equal(span.position[1] - (span.riseY ?? 0) / 2, a);
-        assert.equal(span.position[1] + (span.riseY ?? 0) / 2, b);
-      }
-    }
-  }
-};
-checkFinalWires();
-
 const run = (): void => {
   // 1. Between-sample narrow crosswalk cell inside a wide ground prop footprint is rejected.
   {
@@ -224,6 +143,7 @@ const run = (): void => {
       footprint: [1.3, 2.5],
     };
     const ctx = makeCtx({ keepClear: [doorBox] });
+    addWall(ctx, 0.55);
     // shop_awning mountHeightM is [2.76, 3.36]. At levelY = GROUND_Y - 1, minY = GROUND_Y + 1.76 < GROUND_Y + 2.4 -> rejected.
     const rejectedLow = tryMountProp(
       ctx,
@@ -272,6 +192,7 @@ const run = (): void => {
         ],
       },
     });
+    addWall(ctxLowWall, 0.25);
     assert.equal(
       tryMountProp(
         ctxLowWall,
@@ -297,6 +218,7 @@ const run = (): void => {
         ],
       },
     });
+    addWall(ctxTallWall, 0.25);
     assert.equal(
       tryMountProp(
         ctxTallWall,

@@ -1,3 +1,4 @@
+import { PlacementResolver } from '../../src/compiler/world/placement';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { WORLD_CROPS } from '../../../library/sdk/content/worldCrops';
@@ -35,6 +36,7 @@ const PLOTS = (
 const makeEnv = (): VillageTerrainEnv => {
   const n = GRID_SIZE * GRID_SIZE;
   return {
+    chunkSize: 32,
     heights: new Float32Array(n).fill(GROUND_Y),
     baseHeights: new Float32Array(n).fill(GROUND_Y),
     riverMask: new Float32Array(n),
@@ -109,6 +111,7 @@ const makeContext = (village: PlannedVillage, refuseContents: boolean): Dressing
       cells: new Uint8Array(GRID_SIZE * GRID_SIZE).fill(1),
     },
     ...createDressingClearance(village, [], dressingRoads(env, []), protectedBoxes),
+    resolver: new PlacementResolver(env),
     masks: [],
     tally: new Map(),
     trees: { available: ['orchard_tree'], shrubs: true, file: 'farm.ashfox' },

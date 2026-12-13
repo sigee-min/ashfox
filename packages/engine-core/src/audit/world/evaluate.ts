@@ -31,7 +31,9 @@ import {
 import { checkNavGrounding, checkRoadCrossings } from './navigation';
 import { collectSettlementHardGates, type SettlementAuditGateId } from './settlementGates';
 
+import { placementViolations } from '../../compiler/world/placementFacts';
 type WorldAuditGateId =
+  | 'block_placement'
   | 'pad_clearance'
   | 'road_slope'
   | 'scatter_avoidance'
@@ -413,6 +415,15 @@ const checkVillageWalkability = (product: WorldProduct): WorldAuditGateResult =>
   };
 };
 
+const checkPlacements = (world: WorldProduct): WorldAuditGateResult => {
+  const targets = placementViolations(world);
+  return {
+    id: 'block_placement',
+    passed: !targets.length,
+    message: targets.length ? targets.join(', ') : 'Placements occupy supported cells.',
+    targets,
+  };
+};
 const collectWorldGates = (product: WorldProduct, bundle?: WorldGltfBundle) => {
   const civilQueries = createCivilPathQueries(product);
   const pad = checkPadClearance(product);
@@ -428,6 +439,7 @@ const collectWorldGates = (product: WorldProduct, bundle?: WorldGltfBundle) => {
   const zoneSafe = checkZoneSafety(product);
   const crossing = checkRoadCrossings(product);
   const hardGates = [
+    checkPlacements(product),
     pad.gate,
     road.gate,
     scatter.gate,

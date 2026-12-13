@@ -28,6 +28,7 @@ import type {
 } from '../../src/compiler/world/village/contract';
 
 const roadEnv: VillageTerrainEnv = {
+  chunkSize: 32,
   heights: new Float32Array(4),
   baseHeights: new Float32Array(4),
   riverMask: new Float32Array(4),

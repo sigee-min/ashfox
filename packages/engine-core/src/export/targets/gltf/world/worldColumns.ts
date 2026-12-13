@@ -5,11 +5,12 @@ import {
   hasStandingWater,
   waterSurface,
 } from '../../../../compiler/world/waterSurface';
+import { columnTopHeight, columnGridIndex } from '../../../../compiler/world/columnTop';
+import { lodColumnCentre } from '../../../../compiler/world/columnGrid';
+export { columnGridIndex } from '../../../../compiler/world/columnTop';
+export { worldLod0ColumnGrid, lodColumnCentre } from '../../../../compiler/world/columnGrid';
 export { WATER_FLUSH_OFFSET } from '../../../../compiler/world/waterSurface';
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { sampleGridBilinear } from '../../../../compiler/world/noise';
-import { worldChunkIndex, worldChunkOrigin } from '../../../../compiler/world/walkability';
-import { computeWorldBaseStep } from '../../../../project/world/limits';
 import {
   DEFAULT_BIOME_IDX,
   classifyWaterBand,
@@ -63,9 +64,6 @@ export const ensureChunkColumnScratch = (
 export const isWetColumn = (height: number, waterLevel: number): boolean =>
   waterLevel >= height + WATER_FLUSH_OFFSET - 1e-4;
 
-const clampGridCoord = (val: number, maxGrid: number): number =>
-  val < 0 ? 0 : val > maxGrid ? maxGrid : val;
-
 /**
  * QA colour band of a resolved column (-1 = dry). Wetness is the column rule above; the band
  * comes from the full-resolution `worldWaterBands` grid, so the QA map agrees across chunks. A
@@ -81,69 +79,6 @@ const resolveColumnWaterBand = (
   if (!isWetColumn(height, waterLevel)) return -1;
   const band = worldWaterBands(hf)[idx]!;
   return band >= 0 ? band : classifyWaterBand(waterLevel - height, true);
-};
-
-/**
- * The LOD0 voxel column grid of every chunk: `n x n` columns of `step` metres. It is the one
- * authority shared by the LOD0 mesher and the chunk `.height.bin` sidecar.
- */
-export const worldLod0ColumnGrid = (
-  hf: WorldProduct['heightfield'],
-): { readonly baseStep: number; readonly n: number; readonly step: number } => {
-  const baseStep = computeWorldBaseStep(hf.size, hf.chunkSize, hf.gridSize);
-  const n = Math.max(1, Math.round(hf.chunkSize / baseStep));
-  return { baseStep, n, step: hf.chunkSize / n };
-};
-
-const maxWetNeighborLevel = (
-  hf: WorldProduct['heightfield'],
-  idx: number,
-  wx: number,
-  wz: number,
-): number => {
-  const half = hf.size * 0.5;
-  const cellSize = hf.size / (hf.gridSize - 1);
-  const gx = Math.max(0, Math.min(hf.gridSize - 1.0001, (wx + half) / cellSize));
-  const gz = Math.max(0, Math.min(hf.gridSize - 1.0001, (wz + half) / cellSize));
-  const [x0, z0] = [Math.floor(gx), Math.floor(gz)];
-  let maxWater = -Infinity;
-  const check = (ci: number) => {
-    const wl = hf.waterLevel[ci]!;
-    if (hasStandingWater(wl, Math.round(hf.heights[ci]!)) && wl > maxWater) maxWater = wl;
-  };
-  for (const dz of [0, 1]) {
-    const row = (z0 + dz) * hf.gridSize;
-    for (const dx of [0, 1]) check(row + x0 + dx);
-  }
-  const ix = idx % hf.gridSize;
-  const iz = (idx - ix) / hf.gridSize;
-  if (ix > 0) check(idx - 1);
-  if (ix + 1 < hf.gridSize) check(idx + 1);
-  if (iz > 0) check(idx - hf.gridSize);
-  if (iz + 1 < hf.gridSize) check(idx + hf.gridSize);
-  return maxWater;
-};
-
-/**
- * Top block height of the voxel column at (wx, wz) whose nearest heightfield cell is `idx`:
- * the bilinear 1m elevation, clamped down to the cell floor when wetted and clamped up away from
- * bilinear sub-water pull-down on dry shore cells so shorelines stay watertight.
- */
-const columnTopHeight = (
-  hf: WorldProduct['heightfield'],
-  idx: number,
-  wx: number,
-  wz: number,
-): number => {
-  const rawH = Math.round(sampleGridBilinear(hf.heights, hf.gridSize, hf.size, wx, wz));
-  const bedTop = Math.round(hf.heights[idx]!);
-  if (hasStandingWater(hf.waterLevel[idx]!, bedTop)) return Math.min(rawH, bedTop);
-  const maxWet = maxWetNeighborLevel(hf, idx, wx, wz);
-  if (maxWet > rawH - 0.05) {
-    if (bedTop > rawH) return Math.max(rawH, Math.min(bedTop, Math.ceil(maxWet)));
-    if (bedTop === hf.seaLevel) return hf.seaLevel + 1;
-  }
-  return rawH;
 };
 
 interface VoxelColumnSample {
@@ -173,37 +108,6 @@ export const sampleVoxelColumnWater = (
     waterLevel,
     band: resolveColumnWaterBand(hf, idx, height, waterLevel),
   };
-};
-
-/** Nearest heightfield cell of world (wx, wz): the cell a voxel column centred there reads. */
-export const columnGridIndex = (
-  hf: WorldProduct['heightfield'],
-  wx: number,
-  wz: number,
-): number => {
-  const half = hf.size * 0.5;
-  const invCell = 1 / hf.cellSize;
-  const maxGrid = hf.gridSize - 1;
-  const gx = clampGridCoord(Math.round((wx + half) * invCell), maxGrid);
-  const gz = clampGridCoord(Math.round((wz + half) * invCell), maxGrid);
-  return gz * hf.gridSize + gx;
-};
-
-/**
- * Centre, along one axis, of the column that a chunk meshed at `stepM` shows at world coordinate
- * `w`. The column grid is anchored at the origin of the chunk that owns `w`, with the same
- * arithmetic as `fillChunkColumnScratch`, so the centre equals the one that chunk meshes.
- * `stepM` must be a real mesh step (`chunkSize / n`, see `chunkLodSteps`).
- */
-export const lodColumnCentre = (
-  hf: WorldProduct['heightfield'],
-  w: number,
-  stepM: number,
-): number => {
-  const origin = worldChunkOrigin(hf, worldChunkIndex(hf, w));
-  const n = Math.max(1, Math.round(hf.chunkSize / stepM));
-  const i = Math.max(0, Math.min(n - 1, Math.floor((w - origin) / stepM + 1e-9)));
-  return origin + (i + 0.5) * stepM;
 };
 
 /**

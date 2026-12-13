@@ -1,6 +1,6 @@
 import type { WorldScatterInstance } from '../contract';
 import { placementsOverlap, type PlacementBox } from '../footprint';
-import { blockCentre, growPlacementBox, PROP_GAP_M } from '../siteGeometry';
+import { growPlacementBox, PROP_GAP_M } from '../siteGeometry';
 import { WorldReachTieredBins, WorldSpatialBins } from '../spatialBins';
 import { TREE_SCALE_TIERS, TREE_SPECIES_META, resolveTreeAsset } from '../treeCatalog';
 import type { StreetObstacleShape, Xz } from './contract';
@@ -80,7 +80,7 @@ export const streetObstacleShape = (
   const id = resolveTreeAsset(obs.asset);
   if (id !== null) {
     const species = TREE_SPECIES_META[id];
-    const at = blockCentre([obs.position[0], obs.position[2]]);
+    const at = [obs.position[0], obs.position[2]] as const;
     if (species.tier !== 'street') {
       return { kind: 'tree', species, at, radius: species.maxSpreadM / 2 };
     }
@@ -132,7 +132,7 @@ const streetTreeObstacleViolation = (
   rawAt: Xz,
   shape: StreetObstacleShape | null,
 ): 'neighbouring tree crown' | 'lamp head' | 'ground prop' | null => {
-  const at = blockCentre(rawAt);
+  const at = rawAt;
   const crown = streetCrownBox(at);
   return obstacleStreetViolation(
     at,
@@ -281,7 +281,7 @@ export const createStreetTreeObstacleIndex = (
     },
     hits: (candidate, excludeId) => {
       if (isStreetTreeAsset(candidate.asset)) {
-        const at = blockCentre([candidate.position[0], candidate.position[2]]);
+        const at = [candidate.position[0], candidate.position[2]] as const;
         return obstacles.someNear(
           at[0],
           at[1],

@@ -13,13 +13,15 @@ import {
   type WorldScatterInstance,
 } from './contract';
 import { hitsSettlementFootprint } from './landUse';
-import { hash2d, sampleVoxelColumnElevation } from './noise';
+import { hash2d } from './noise';
 import {
   createScatterPolicies,
   type ScatterEnvironment,
   type ScatterPolicy,
 } from './scatterPolicy';
-import { blockCentre } from './siteGeometry';
+
+import { PlacementResolver } from './placement';
+import { groundGeometry } from './placementFacts';
 import { classifyTreeAsset, pickTreePaletteSpecies, type TreeSpeciesId } from './treeCatalog';
 import {
   createStreetTreeObstacleIndex,
@@ -78,6 +80,8 @@ const hasTooCloseNeighbor = (
 };
 
 interface ScatterCtx extends ScatterEnvironment {
+  readonly resolver: PlacementResolver;
+  readonly fixtures: FixtureCatalog;
   readonly rule: WorldScatterSpec;
   readonly policy: ScatterPolicy;
   /** Imported catalog species a `wild_tree` rule draws from; absent for every other asset. */
@@ -123,11 +127,7 @@ const expandClusterGrove = (
     const dist = sampleClusterDistance(cluster.spacing, cluster.radius, rng);
     const wx = Math.max(-half, Math.min(half, seedInst.position[0] + Math.cos(angle) * dist));
     const wz = Math.max(-half, Math.min(half, seedInst.position[2] + Math.sin(angle) * dist));
-    const [sx, sz] = blockCentre([wx, wz]);
-    if (Math.hypot(sx - seedInst.position[0], sz - seedInst.position[2]) > cluster.radius) {
-      continue;
-    }
-    const m = tryPlaceCandidate(ctx, wx, wz, buckets, placed, cell, rng, cluster.spacing);
+    const m = tryPlaceCandidate(ctx, wx, wz, buckets, placed, cell, rng, seedInst);
     if (m) members.push(m);
   }
   return { members, attemptsUsed };
@@ -148,14 +148,23 @@ const tryPlaceCandidate = (
   placed: [number, number][],
   cell: number,
   rng: () => number,
-  spacingOverride?: number,
+  parent?: WorldScatterInstance,
 ): WorldScatterInstance | null => {
   const { size } = ctx.source.terrain;
   const half = size * 0.5;
-  const [sx, sz] = blockCentre([wx, wz]);
+  const scale = resolveScatterScale(ctx, rng);
+  const rotationY = (Math.floor(rng() * 4) & 3) * (Math.PI * 0.5);
+  const geometry = groundGeometry(ctx.fixtures, ctx.rule.asset, scale);
+  const box = ctx.resolver.ground([wx, wz], (rotationY * 180) / Math.PI, geometry);
+  const [sx, , sz] = box.position;
   const gc = Math.floor((sx + half) / cell);
   const gr = Math.floor((sz + half) / cell);
-  const spacing = Math.max(1e-3, spacingOverride ?? ctx.rule.minSpacing);
+  if (
+    parent &&
+    Math.hypot(sx - parent.position[0], sz - parent.position[2]) > ctx.rule.cluster!.radius
+  )
+    return null;
+  const spacing = Math.max(1e-3, parent ? ctx.rule.cluster!.spacing : ctx.rule.minSpacing);
   if (hasTooCloseNeighbor(buckets, placed, gr, gc, sx, sz, spacing, cell)) return null;
   const hIdx = worldGridIndex(ctx.heightfield, sx, sz);
   const biome = WORLD_BIOME_IDS[ctx.biomes[hIdx]!]!;
@@ -165,28 +174,17 @@ const tryPlaceCandidate = (
   if (ctx.streetObstacles.hits({ asset, position: [sx, 0, sz], scale: ctx.policy.maxScale })) {
     return null;
   }
+  if (ctx.resolver.reserveGround(ctx.rule.name, box, geometry)) return null;
   const key = `${gr}:${gc}`;
   const bucket = buckets.get(key) ?? [];
   bucket.push(placed.length);
   buckets.set(key, bucket);
   placed.push([sx, sz]);
-  const scale = resolveScatterScale(ctx, rng);
-  const elevation =
-    Math.round(
-      sampleVoxelColumnElevation(
-        ctx.heightfield.heights,
-        ctx.heightfield.gridSize,
-        size,
-        ctx.source.terrain.chunkSize,
-        sx,
-        sz,
-      ),
-    ) || 0;
   const inst: WorldScatterInstance = {
     scatterName: ctx.rule.name,
     asset,
-    position: [sx, elevation, sz],
-    rotationY: (Math.floor(rng() * 4) & 3) * (Math.PI * 0.5),
+    position: box.position,
+    rotationY,
     scale,
     biome,
   };
@@ -255,6 +253,7 @@ export const generateWorldScatter = (
   treeSpecies: readonly TreeSpeciesId[] = [],
   pois: readonly Pick<WorldCompiledPoi, 'asset' | 'position' | 'facingDeg' | 'scale'>[] = [],
   fixtures: FixtureCatalog = STANDARD_FIXTURES,
+  shared?: PlacementResolver,
 ): readonly WorldScatterInstance[] => {
   const env: ScatterEnvironment = {
     settlements,
@@ -275,11 +274,15 @@ export const generateWorldScatter = (
       cavePortalMask,
     },
   };
+  const resolver =
+    shared ?? new PlacementResolver({ ...env.heightfield, chunkSize: source.terrain.chunkSize });
   const policyFor = createScatterPolicies(env);
   const streetObstacles = createStreetTreeObstacleIndex(fixtures);
   return source.scatters.flatMap((rule) =>
     scatterSingleRule({
       ...env,
+      resolver,
+      fixtures,
       rule,
       policy: policyFor(rule),
       ...(classifyTreeAsset(rule.asset).kind === 'palette' ? { palette: treeSpecies } : {}),

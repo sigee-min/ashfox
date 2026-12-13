@@ -1,3 +1,4 @@
+import { placementCenter } from '../placement';
 import { hitsGameplayAnchor } from './reservations';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { StructureRole } from '../../../project/structure/contract';
@@ -12,7 +13,6 @@ import type {
   WorldStructureRef,
 } from '../contract';
 import {
-  alignPlacementCenter,
   distSegmentToPlacementBox,
   distToPlacementBox,
   isPointInPlacement,
@@ -158,7 +158,7 @@ export const siteBoxAt = (
   },
 ): SiteBox => {
   const facingDeg = snapCardinalDeg(facing);
-  const [x, z] = alignPlacementCenter([cx, cz], req.footprint, facingDeg, -env.size / 2);
+  const [x, z] = placementCenter(env, [cx, cz], req.footprint, facingDeg);
   return {
     position: [x, 0, z],
     facingDeg,

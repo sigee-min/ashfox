@@ -1,4 +1,5 @@
 import type { RoadRouteOptions } from '../../src/compiler/world/astar';
+import { PlacementResolver } from '../../src/compiler/world/placement';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { WorldSpatialBins, type WorldXzBounds } from '../../src/compiler/world/spatialBins';
@@ -87,6 +88,7 @@ for (const limit of [1, 2]) {
         gridSize: env.gridSize,
         cells: new Uint8Array(env.roadMask.length).fill(1),
       },
+      resolver: new PlacementResolver(env),
       masks: [],
       tally: new Map(),
       trees: { available: ['urban_street_tree'], shrubs: false, file: 'junction.ashfox' },

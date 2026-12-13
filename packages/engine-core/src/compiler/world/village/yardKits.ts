@@ -3,7 +3,7 @@ import type { WorldPropAsset } from './propCatalog';
 import { propSpecOf } from './propCatalog';
 import { signMounts } from './facade';
 import { plantYardCorners } from './greenery';
-import { mountProp, placeProp, type DressingCtx } from './propSite';
+import { tryMountProp, placeProp, type DressingCtx } from './propSite';
 import { buildingRoleProfile, type YardKit } from './roles';
 import {
   anchorPoses,
@@ -110,8 +110,8 @@ const hangTradeSign = (ctx: DressingCtx, yard: BuildingYard, kit: YardKit): bool
   const mount = structureRef && signMounts(structureRef)[0];
   if (mount) {
     const at = yardPoint(yard, mount[0], mount[1] + SIGN_REACH_M);
-    mountProp(ctx, { id, asset, levelY: p.position[1] }, { at, facingDeg: p.facingDeg });
-    return true;
+    if (tryMountProp(ctx, { id, asset, levelY: p.position[1] }, { at, facingDeg: p.facingDeg }))
+      return true;
   }
   const { half } = propSpecOf('village_sign');
   const poses = (['door', 'front', 'side'] as const).flatMap((a) => anchorPoses(yard, a, half, 1));

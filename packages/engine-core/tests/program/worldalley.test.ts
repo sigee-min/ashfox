@@ -11,7 +11,7 @@ import { distToPlacementBox, placementWorldPoint } from '../../src/compiler/worl
 import { distToPolyline2d } from '../../src/compiler/world/landUse';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 import { bakeLaneCurbBorders } from '../../src/compiler/world/village/curbing';
-import { reseatVillageProps } from '../../src/compiler/world/village/dressing';
+
 import type { VillageTerrainEnv } from '../../src/compiler/world/village/contract';
 import { firstWallWidth } from '../../src/compiler/world/village/wallBase';
 import { wearStreets } from '../../src/compiler/world/village/streetWear';
@@ -151,7 +151,7 @@ const testLinesAreTiedToWallsOverhead = (w: WorldProduct, s: Settlement): number
     assert.ok(Math.min(...ys) >= 3.6 && Math.max(...ys) <= 4.8, `${p.id} hangs clear of heads`);
     const reach = propSpecOf(p.asset as 'bunting_long').half[0] * p.stretchX!;
     const held = [-1, 1].map((end) => {
-      const at = placementWorldPoint(p, [end * (reach - 0.02), 0, 0]);
+      const at = placementWorldPoint(p, [end * (reach + 0.02), 0, 0]);
       return entries.find((e) => buildingAt(e, at[0], p.position[1] + 4.55, at[2]) === 'solid');
     });
     assert.ok(held[0] && held[1] && held[0] !== held[1], `${s.name} ${p.id} joins two houses`);
@@ -192,6 +192,7 @@ const testAuthoredHairpin = (): void => {
   const gridSize = 64;
   const data = gridSize ** 2;
   const env: VillageTerrainEnv = {
+    chunkSize: 32,
     gridSize,
     size: gridSize,
     cellSize: 1,
@@ -262,65 +263,6 @@ const testAuthoredHairpin = (): void => {
   assert.ok(env.roadMask[edge]! > 0, 'modern streets still paint the edge');
 };
 
-const testRetainedKerbs = (s: Settlement): void => {
-  const village = s.village!;
-  const props = [0, 8].map((x) => ({
-    kind: 'kerb',
-    asset: 'kerb_stone',
-    id: String(x),
-    scale: 1,
-    facingDeg: 90,
-    position: [x, 7, 0] as const,
-  }));
-  const placementReport = {
-    ...village.placementReport!,
-    props: { kerb: { requested: 3, placed: 2 } },
-  };
-  for (const stepped of [true, false]) {
-    const heights = Float32Array.from({ length: 65 ** 2 }, (_, i) =>
-      stepped && i % 65 > 32 ? 11 : 7,
-    );
-    const [result] = reseatVillageProps(
-      [{ ...s, village: { ...village, props, placementReport } }],
-      heights,
-      65,
-      64,
-      32,
-    );
-    const kept = result!.village!;
-    assert.deepEqual(
-      kept.props.map((p) => p.id),
-      stepped ? ['8'] : ['0', '8'],
-    );
-    assert.deepEqual(kept.placementReport!.props.kerb, { requested: 3, placed: kept.props.length });
-    assert.equal(placementReport.props.kerb.placed, 2);
-  }
-};
-
-const testSuspendedPropsKeepAnchors = (s: Settlement): void => {
-  const village = s.village!;
-  const props = village.props.filter((p) => p.kind === 'eave_lantern' || p.kind === 'bunting');
-  const anchors = props.map((p) => ({
-    ...p,
-    position: [p.position[0], 14, p.position[2]] as const,
-  }));
-  assert.ok(anchors.some((p) => p.kind === 'eave_lantern'));
-  assert.ok(anchors.some((p) => p.kind === 'bunting'));
-  const heights = new Float32Array(192 ** 2).fill(7);
-  const [result] = reseatVillageProps(
-    [{ ...s, village: { ...village, props: anchors } }],
-    heights,
-    192,
-    192,
-    32,
-  );
-  assert.deepEqual(
-    result?.village?.props,
-    anchors,
-    'changed columns leave wall and span elevations intact',
-  );
-};
-
 // A repeated choice retains its weight. Reject array methods and count
 // indexed reads so even a first fit cannot eagerly copy the remaining choices.
 {
@@ -367,8 +309,7 @@ for (const plan of ['plaza_ring', 'crossroads', 'main_street']) {
     testNobodyIsBlocked(s);
     testKerbsFrameMainStreets(w, s);
     testLanternsHangUnderEaves(w, s);
-    testRetainedKerbs(s);
-    testSuspendedPropsKeepAnchors(s);
+
     lines += testLinesAreTiedToWallsOverhead(w, s);
   }
   testInstancedGroupsAreCapped(w);

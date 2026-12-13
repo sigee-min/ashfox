@@ -11,7 +11,7 @@ import {
 } from '../../src/compiler/world/footprint';
 import { hitsSettlementFootprint } from '../../src/compiler/world/landUse';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
-import { blockCentre, PROP_GAP_M } from '../../src/compiler/world/siteGeometry';
+import { PROP_GAP_M } from '../../src/compiler/world/siteGeometry';
 import {
   resolveTreeAsset,
   TREE_SCALE_TIERS,
@@ -226,7 +226,7 @@ export const auditStreetCrowns = (product: WorldProduct): void => {
   const street = TREE_SCALE_TIERS.street;
   const allTrees = placedTreesOf(product).map((t) => ({
     ...t,
-    centre: blockCentre([t.position[0], t.position[2]]),
+    centre: [t.position[0], t.position[2]] as const,
     speciesId: resolveTreeAsset(t.asset)!,
   }));
   const streetTrees = allTrees.filter((t) => isStreetTreeAsset(t.asset));

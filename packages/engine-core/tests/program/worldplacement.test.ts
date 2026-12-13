@@ -381,3 +381,129 @@ const sparsePacked = packWorldBoxes([
 ]);
 assert.equal(sparsePacked.length, sparse.length, 'sparse packing still merges coplanar runs');
 assert.deepEqual(sparsePacked[0]?.max, [2, 1, 1]);
+
+import { PlacementResolver } from '../../src/compiler/world/placement';
+import { worldLod0ColumnGrid, blockCentre } from '../../src/compiler/world/columnGrid';
+import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
+import { compileShowcaseWorld } from '../support/showworld';
+
+const flatColumns = (size = 16, chunkSize = 8, gridSize = 33) => ({
+  size,
+  chunkSize,
+  gridSize,
+  cellSize: size / (gridSize - 1),
+  seaLevel: 0,
+  heights: new Float32Array(gridSize ** 2).fill(5),
+  waterLevel: new Float32Array(gridSize ** 2).fill(-10),
+});
+
+{
+  const terrain = flatColumns();
+  const resolver = new PlacementResolver(terrain);
+  const geometry = { footprint: [2, 1], height: 2, pivot: [0, 0, 0] } as const;
+  const pose = resolver.ground([0, -0.4], 0, geometry);
+  assert.deepEqual(pose.position, [0, 5, -0.5]);
+  for (const [dx, dy, reason] of [
+    [0.5, 0, /off-grid/],
+    [0, -0.1, /buried/],
+    [0, 0.1, /floating/],
+  ] as const) {
+    const failure = resolver.reserveGround(
+      'custom',
+      { position: [dx, 5 + dy, -0.5], facingDeg: 0 },
+      geometry,
+    );
+    assert.match(failure!, reason);
+    assert.match(failure!, /custom cell/);
+  }
+  terrain.heights[15 * 33 + 17] = 4;
+  assert.match(resolver.reserveGround('slope', pose, geometry)!, /floating/);
+  terrain.heights.fill(5);
+  assert.equal(resolver.reserveGround('first', pose, geometry), null);
+  assert.match(resolver.reserveGround('conflict', pose, geometry)!, /occupied by first/);
+  assert.match(
+    resolver.reserveGround('edge', { position: [8, 5, 0.5], facingDeg: 0 }, geometry)!,
+    /missing support/,
+  );
+  assert.match(resolver.reserveMount('absent', pose, [2, 3], 0, false)!, /off supporting face/);
+  assert.match(resolver.reserveMount('span', pose, [2, 3], 0, true)!, /unanchored span/);
+  const pivot = { ...geometry, pivot: [0.25, -1, 0.5] as const };
+  const rotated = resolver.ground([-3.2, 0], 90, pivot);
+  assert.deepEqual(rotated.position, [-4, 6, 0.25]);
+  assert.equal(resolver.reserveGround('rotated', rotated, pivot), null);
+}
+{
+  const terrain = flatColumns(1300, 130, 401);
+  const { step, n } = worldLod0ColumnGrid(terrain);
+  assert.equal(n, 43);
+  assert.equal(step, 130 / 43);
+  const resolver = new PlacementResolver(terrain);
+  const g = { footprint: [2 * step, 3 * step], pivot: [0, 0, 0], height: 1 } as const;
+  const box = resolver.ground([-130, 0], 0, g);
+  assert.ok(Math.abs(box.position[0] + 130) < 1e-8);
+  assert.deepEqual(box, resolver.ground([-130, 0], 0, g));
+  assert.equal(resolver.reserveGround('seam', box, g), null);
+  const [x, z] = blockCentre(terrain, [-130, 0]);
+  assert.match(
+    resolver.reserveGround(
+      'adjacent',
+      { position: [x, 5, z], facingDeg: 0 },
+      { ...g, footprint: [1, 1] },
+    )!,
+    /occupied/,
+  );
+}
+{
+  const world = compileShowcaseWorld('lantern_harbor');
+  const [first, ...rest] = world.pois;
+  const [x, y, z] = first!.position;
+  for (const position of [
+    [x + 0.5, y, z],
+    [x, y + 1, z],
+    [x, y - 1, z],
+  ] as const) {
+    const audit = evaluateWorldAudit({ ...world, pois: [{ ...first!, position }, ...rest] });
+    assert.equal(audit.hardGates.find((g) => g.id === 'block_placement')?.passed, false);
+  }
+}
+assert.throws(
+  () =>
+    compileWithStdLook(
+      parseWorldSource(
+        `ashfox 1
+ world pinned {terrain { size = 64u; chunk_size = 64u; seed = 7; hydrology { rivers = 0; lakes = false; } }
+ poi pinned_y { asset = modern_bollard; at = (2.5, 42, 2.5); } }`,
+        'pinned.ashfox',
+      ),
+    ),
+  /pinned_y cell.*floating/,
+);
+
+import { worldFixtures } from '../../src/compiler/world/compileCatalogs';
+import { groundGeometry } from '../../src/compiler/world/placementFacts';
+{
+  const file = 'custom.ashfox';
+  const source = parseWorldSource(
+    `ashfox 1
+ world custom {
+ import "./reed.ashfox" as reed;
+ terrain { size = 64u; chunk_size = 64u; seed = 7; hydrology { rivers = 0; lakes = false; } }
+ poi stand { asset = reed; at = (0, 0); facing = east; scale = 2; }
+ }`,
+    file,
+  );
+  const catalog = worldFixtures(
+    source,
+    new Map([['reed', { id: 'reed', size: [2, 4, 3], role: 'prop' }]]),
+    file,
+  );
+  const facts = groundGeometry(catalog, 'reed', source.pois[0]!.scale);
+  assert.deepEqual(facts.footprint, [4, 6]);
+  const resolver = new PlacementResolver(flatColumns());
+  const pose = resolver.ground([0, 0], 90, facts);
+  assert.equal(resolver.reserveGround('stand', pose, facts), null);
+  assert.match(
+    resolver.reserveGround('crossing', { ...pose, position: [4, 5, 0] }, facts)!,
+    /occupied by stand/,
+  );
+}

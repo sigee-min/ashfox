@@ -12,7 +12,6 @@ import { expandBounds, segmentBounds } from './clearance';
 import { hitsSettlementFootprint } from '../landUse';
 import { sampleVoxelColumnElevation } from '../noise';
 import {
-  blockCentre,
   growPlacementBox,
   intersectingCells,
   pathHalfClearance,
@@ -129,7 +128,7 @@ export const checkStreetPlantingElevation = (
   groundY: number,
   terrain: Pick<StreetTreeTerrainView, 'heights' | 'gridSize' | 'size' | 'chunkSize'>,
 ): 'planting elevation' | null => {
-  const at = blockCentre(rawAt);
+  const at = rawAt;
   const expectedY = sampleVoxelColumnElevation(
     terrain.heights,
     terrain.gridSize,
@@ -138,7 +137,7 @@ export const checkStreetPlantingElevation = (
     at[0],
     at[1],
   );
-  return Math.round(groundY) === expectedY ? null : 'planting elevation';
+  return groundY === expectedY ? null : 'planting elevation';
 };
 
 interface Site {
@@ -272,7 +271,7 @@ const staticViolation = (site: Site, env: StreetTreeCheckEnv): string | null => 
  * scatter policy, and audits. Returns the first violated requirement or `null` when clear.
  */
 export const streetTreeSiteViolation = (rawAt: Xz, env: StreetTreeCheckEnv): string | null => {
-  const at = blockCentre(rawAt);
+  const at = rawAt;
   const crown = streetCrownBox(at);
   const paddedCrown = growPlacementBox(crown, PROP_GAP_M);
   const pit = streetPitBox(at);
@@ -293,11 +292,11 @@ export const fixedStreetTreeCentres = (
   const out: Xz[] = [];
   for (const s of settlements) {
     for (const p of s.village?.props ?? []) {
-      if (isStreetTreeAsset(p.asset)) out.push(blockCentre([p.position[0], p.position[2]]));
+      if (isStreetTreeAsset(p.asset)) out.push([p.position[0], p.position[2]]);
     }
   }
   for (const p of pois) {
-    if (isStreetTreeAsset(p.asset)) out.push(blockCentre([p.position[0], p.position[2]]));
+    if (isStreetTreeAsset(p.asset)) out.push([p.position[0], p.position[2]]);
   }
   return out;
 };
@@ -329,7 +328,7 @@ export const createStreetScatterExclusion = (
   const site = { settlements, roads, poiViolation: indexPoiObstacles(pois, fixtures), fixtures };
   return (asset: string, wx: number, wz: number, maxScale: number) => {
     if (isStreetTreeAsset(asset)) {
-      return streetTreeScatterExclusion(blockCentre([wx, wz]), site);
+      return streetTreeScatterExclusion([wx, wz], site);
     }
     const candidate: StreetTreeObstacle = { asset, position: [wx, 0, wz], scale: maxScale };
     return fixedTrees().hits(candidate) ? 'street crown clearance' : null;

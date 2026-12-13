@@ -26,21 +26,6 @@ const rotatedHalfSize = (p: PlacementBox): Xz => {
   return [(Math.abs(c) * w + Math.abs(s) * d) / 2, (Math.abs(s) * w + Math.abs(c) * d) / 2];
 };
 
-/** Seal the centered mount at the voxel origin selected by the placement compiler. */
-export const alignPlacementCenter = (
-  center: Xz,
-  footprint: PlacementBox['footprint'],
-  facingDeg: WorldPlacementFacing,
-  gridOrigin: number,
-): Xz => {
-  const swap = facingDeg === 90 || facingDeg === 270;
-  const hw = footprint[swap ? 1 : 0] / 2;
-  const hd = footprint[swap ? 0 : 1] / 2;
-  const align = (value: number, half: number) =>
-    gridOrigin + Math.floor(Math.round(value) - half - gridOrigin) + half;
-  return [align(center[0], hw), align(center[1], hd)];
-};
-
 export const placementBounds = (p: PlacementBox): WorldXzBounds => {
   const [x, , z] = p.position;
   const [hw, hd] = rotatedHalfSize(p);

@@ -96,7 +96,7 @@ world terrain_contract {
   }
   poi gate_lantern {
     asset = village_lantern;
-    at = (-42, 42);
+    at = (-42, 42.5);
     facing = east;
     scale = 1.1;
   }
@@ -394,14 +394,13 @@ const testPoiVoxelGroundingAndClusterSpacing = (): void => {
 world poi_slope {
   terrain { size = 64u; chunk_size = 64u; seed = 7; hydrology { rivers = 0; lakes = false; } }
   region ridge { landform = continent; at = (14, 0); radius = 30; elevation = 48; climate = temperate; }
-  poi auto_y { asset = village_lantern; at = (0, 0); }
-  poi pinned_y { asset = town_signpost; at = (2, 42, 2); }
+  poi auto_y { asset = modern_bollard; at = (0.5, 0.5); }
 }`,
       'poi_slope.ashfox',
     ),
   );
   const autoPoi = slopeWorld.pois.find((p) => p.name === 'auto_y')!;
-  const pinnedPoi = slopeWorld.pois.find((p) => p.name === 'pinned_y')!;
+
   assert.equal(
     autoPoi.position[1],
     sampleVoxelColumnElevation(
@@ -413,8 +412,6 @@ world poi_slope {
       autoPoi.position[2],
     ),
   );
-  assert.equal(pinnedPoi.position[1], 42);
-
   const clusterSeedWorld = compileTestWorld(
     parseWorldSource(
       `ashfox 1

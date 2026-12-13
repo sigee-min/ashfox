@@ -7,12 +7,11 @@ import type {
   BoulevardCrossing,
   BoulevardFurnitureKind,
   BoulevardFurnitureSlot,
-  BoulevardGradeSample,
   BoulevardSide,
   BoulevardTreePit,
 } from './contract';
-import { sampleBoulevardGradeY, worldPoint, type AxisFrame } from './frame';
-import { CIVIL_REGIME_PROFILES } from '../regime';
+import { worldPoint, type AxisFrame } from './frame';
+import type { PlacementResolver, PlacementGeometry } from '../../placement';
 
 interface OccupiedSpan {
   readonly side: BoulevardSide;
@@ -67,13 +66,48 @@ interface SlotContext {
   readonly file: string;
   readonly span: WorldBoulevardSpec['span'];
   readonly frame: AxisFrame;
-  readonly gradeProfile: readonly BoulevardGradeSample[];
+  readonly resolver: PlacementResolver;
   readonly crossings: readonly number[];
   readonly furnOffset: number;
   readonly occupied: OccupiedSpan[];
   readonly slots: BoulevardFurnitureSlot[];
 }
 
+export const boulevardGeometry = (length: number, width: number): PlacementGeometry => ({
+  footprint: [length, width],
+  pivot: [0, 0, 0],
+  height: 1,
+});
+export const boulevardFacing = ({ axis }: Pick<AxisFrame, 'axis'>) =>
+  (Math.atan2(-axis[1], axis[0]) * 180) / Math.PI;
+
+const claimSite = (
+  ctx: SlotContext,
+  id: string,
+  side: BoulevardSide,
+  target: number,
+  halfLength: number,
+  halfWidth: number,
+  shifts: readonly number[],
+) => {
+  const sign = side === 'right' ? 1 : -1;
+  const frame = ctx.frame;
+  const geometry = boulevardGeometry(halfLength * 2, halfWidth * 2);
+  for (const shift of shifts) {
+    const at = worldPoint(frame, target + shift, sign * ctx.furnOffset);
+    const box = ctx.resolver.ground(at, boulevardFacing(frame), geometry);
+    const dx = box.position[0] - frame.from[0],
+      dz = box.position[2] - frame.from[1];
+    const station = dx * frame.axis[0] + dz * frame.axis[1];
+    const offset = dx * frame.right[0] + dz * frame.right[1];
+    const half = halfLength + SLOT_CLEARANCE_MARGIN;
+    if (!isStationClear(side, station, half, frame.length, ctx.crossings, ctx.occupied)) continue;
+    if (ctx.resolver.reserveGround(id, box, geometry)) continue;
+    ctx.occupied.push({ side, minStation: station - half, maxStation: station + half });
+    return { id, side, station, offset, position: box.position };
+  }
+  return undefined;
+};
 const tryPlaceSlot = (
   ctx: SlotContext,
   kind: BoulevardFurnitureKind,
@@ -82,39 +116,17 @@ const tryPlaceSlot = (
   halfLength: number,
   halfWidth: number,
 ): BoulevardFurnitureSlot | undefined => {
-  if (
-    !isStationClear(
-      side,
-      station,
-      halfLength + SLOT_CLEARANCE_MARGIN,
-      ctx.frame.length,
-      ctx.crossings,
-      ctx.occupied,
-    )
-  ) {
-    return undefined;
-  }
-  const sign = side === 'right' ? 1 : -1;
-  const offset = sign * ctx.furnOffset;
-  const [wx, wz] = worldPoint(ctx.frame, station, offset);
-  const y =
-    sampleBoulevardGradeY(ctx.gradeProfile, station) +
-    CIVIL_REGIME_PROFILES.modern_urban.curbHeightM;
-  ctx.occupied.push({
-    side,
-    minStation: station - halfLength - SLOT_CLEARANCE_MARGIN,
-    maxStation: station + halfLength + SLOT_CLEARANCE_MARGIN,
-  });
-  const slot: BoulevardFurnitureSlot = {
-    id: `${kind}_${side}_${ctx.slots.length}`,
-    kind,
+  const site = claimSite(
+    ctx,
+    `${kind}_${side}_${ctx.slots.length}`,
     side,
     station,
-    offset,
-    position: [wx, y, wz],
     halfLength,
     halfWidth,
-  };
+    [0, 1, -1, 2, -2],
+  );
+  if (!site) return undefined;
+  const slot: BoulevardFurnitureSlot = { ...site, kind, halfLength, halfWidth };
   ctx.slots.push(slot);
   return slot;
 };
@@ -139,29 +151,33 @@ const requireSignal = (
 };
 
 const placeCrossingFurniture = (ctx: SlotContext, name: string): readonly CrossingSignals[] =>
-  ctx.crossings.map((station): CrossingSignals => {
-    const right = requireSignal(ctx, name, station, 'right');
-    const left = requireSignal(ctx, name, station, 'left');
-    tryPlaceSlot(ctx, 'ped_signal', 'right', left.station, 0.3, 0.3);
-    tryPlaceSlot(ctx, 'ped_signal', 'left', right.station, 0.3, 0.3);
-    tryPlaceSlot(
-      ctx,
-      'bollard',
-      'right',
-      station - BOLLARD_OFFSET_FROM_CROSSING,
-      BOLLARD_HALF_LENGTH,
-      BOLLARD_HALF_LENGTH,
-    );
-    tryPlaceSlot(
-      ctx,
-      'bollard',
-      'left',
-      station + BOLLARD_OFFSET_FROM_CROSSING,
-      BOLLARD_HALF_LENGTH,
-      BOLLARD_HALF_LENGTH,
-    );
-    return { distance: station, signalAnchors: [left.position, right.position] };
-  });
+  ctx.crossings
+    .map((station) => {
+      const right = requireSignal(ctx, name, station, 'right');
+      const left = requireSignal(ctx, name, station, 'left');
+      return { left, right, station };
+    })
+    .map(({ station, left, right }): CrossingSignals => {
+      tryPlaceSlot(ctx, 'ped_signal', 'right', left.station, 0.3, 0.3);
+      tryPlaceSlot(ctx, 'ped_signal', 'left', right.station, 0.3, 0.3);
+      tryPlaceSlot(
+        ctx,
+        'bollard',
+        'right',
+        station - BOLLARD_OFFSET_FROM_CROSSING,
+        BOLLARD_HALF_LENGTH,
+        BOLLARD_HALF_LENGTH,
+      );
+      tryPlaceSlot(
+        ctx,
+        'bollard',
+        'left',
+        station + BOLLARD_OFFSET_FROM_CROSSING,
+        BOLLARD_HALF_LENGTH,
+        BOLLARD_HALF_LENGTH,
+      );
+      return { distance: station, signalAnchors: [left.position, right.position] };
+    });
 
 const placeTransitFurniture = (ctx: SlotContext, seed: number): void => {
   const len = ctx.frame.length;
@@ -179,31 +195,14 @@ const placeTreePitsAndBayFurniture = (
   medianKind: WorldBoulevardMedian,
 ): readonly BoulevardTreePit[] => {
   const pits: BoulevardTreePit[] = [];
-  const curbY = CIVIL_REGIME_PROFILES.modern_urban.curbHeightM;
+
   const pitHalf = TREE_PIT_SIZE * 0.5;
   const sides: readonly BoulevardSide[] = ['left', 'right'];
   for (const side of sides) {
-    const sign = side === 'right' ? 1 : -1;
-    const offset = sign * ctx.furnOffset;
     let bay = 0;
     for (let s = treePitch * 0.5; s <= ctx.frame.length - treePitch * 0.5; s += treePitch) {
-      if (isStationClear(side, s, pitHalf + 0.25, ctx.frame.length, ctx.crossings, ctx.occupied)) {
-        const [wx, wz] = worldPoint(ctx.frame, s, offset);
-        const y = sampleBoulevardGradeY(ctx.gradeProfile, s) + curbY;
-        ctx.occupied.push({
-          side,
-          minStation: s - pitHalf - 0.25,
-          maxStation: s + pitHalf + 0.25,
-        });
-        pits.push({
-          id: `tree_${side}_${pits.length}`,
-          side,
-          station: s,
-          offset,
-          position: [wx, y, wz],
-          size: TREE_PIT_SIZE,
-        });
-      }
+      const site = claimSite(ctx, `tree_${side}_${pits.length}`, side, s, pitHalf, pitHalf, [0]);
+      if (site) pits.push({ ...site, size: TREE_PIT_SIZE });
       const mid = s + treePitch * 0.5;
       if (bay % 2 === 0) tryPlaceSlot(ctx, 'lamp', side, mid, 0.35, 0.35);
       else if (bay % 4 === 1) tryPlaceSlot(ctx, 'bench', side, mid, 0.9, 0.45);
@@ -220,7 +219,7 @@ const placeTreePitsAndBayFurniture = (
  */
 export const placeBoulevardFurniture = (
   frame: AxisFrame,
-  gradeProfile: readonly BoulevardGradeSample[],
+  resolver: PlacementResolver,
   spec: Pick<WorldBoulevardSpec, 'span' | 'name' | 'crossings' | 'treePitch' | 'median'>,
   curbOffset: number,
   seed: number,
@@ -234,7 +233,7 @@ export const placeBoulevardFurniture = (
     file,
     span: spec.span,
     frame,
-    gradeProfile,
+    resolver,
     crossings: spec.crossings,
     furnOffset: curbOffset + FURNITURE_CENTER_FROM_CURB,
     occupied: [],

@@ -188,6 +188,7 @@ const snapshotIdentity = (prod: WorldProduct, settlementName: string) => {
   const cells = gridSize ** 2;
   const heights = new Float32Array(cells).fill(24);
   const env: VillageTerrainEnv = {
+    chunkSize: 32,
     size,
     gridSize,
     cellSize: 1,

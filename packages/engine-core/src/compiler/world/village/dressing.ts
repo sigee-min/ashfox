@@ -7,15 +7,15 @@ import type {
   WorldVillageProp,
 } from '../contract';
 import { buildWorldLandUseMask } from '../landUse';
-import { sampleVoxelColumnElevation } from '../noise';
+import type { PlacementResolver } from '../placement';
 import { createDressingClearance, dressingRoads } from './clearance';
 import type { PlannedVillage, VillageTerrainEnv } from './contract';
 import { dressFields } from './fieldDress';
-import { isKerbSeated, layKerbs } from './kerbs';
-import { reseatUtilityWire } from './modernDress';
+import { layKerbs } from './kerbs';
+
 import { hangStreetLines } from './overhead';
 import { buildVillageFootprintMask } from './padSeal';
-import { isWorldPropAsset, propSpecOf } from './propCatalog';
+
 import type { DressingCtx } from './propSite';
 import type { VillageTreeScope } from './treeUse';
 import {
@@ -74,6 +74,7 @@ const createDressingContext = (
   roads: readonly WorldCompiledRoad[],
   yards: readonly BuildingYard[],
   trees: VillageTreeScope,
+  resolver: PlacementResolver,
   allSettlements?: readonly WorldCompiledSettlement[],
 ): DressingCtx => {
   const masks = [...buildParcelMasks(village), ...laneMasks];
@@ -100,6 +101,7 @@ const createDressingContext = (
     },
   });
   return {
+    resolver,
     village,
     env,
     lanes,
@@ -136,6 +138,7 @@ export const compileVillageDressing = (
   laneMasks: readonly WorldVillageExclusionMask[],
   roads: readonly WorldCompiledRoad[],
   trees: VillageTreeScope,
+  resolver: PlacementResolver,
   allSettlements?: readonly WorldCompiledSettlement[],
 ): {
   readonly props: readonly WorldVillageProp[];
@@ -151,6 +154,7 @@ export const compileVillageDressing = (
     roads,
     yards,
     trees,
+    resolver,
     allSettlements,
   );
   if (village.entries.length > 0 || village.center !== 'none') {
@@ -178,51 +182,4 @@ export const compileVillageDressing = (
     exclusionMasks: ctx.masks,
     report: Object.fromEntries([...ctx.tally].sort(([a], [b]) => (a < b ? -1 : 1))),
   };
-};
-
-const seatProp = (
-  p: WorldVillageProp,
-  levelAt: (x: number, z: number) => number,
-): WorldVillageProp | null => {
-  const span = reseatUtilityWire(p, levelAt);
-  if (span !== undefined) return span;
-  if (p.kind === 'kerb' && !isKerbSeated(p, levelAt)) return null;
-  if (isWorldPropAsset(p.asset) && propSpecOf(p.asset).hangs) return p;
-  const [x, , z] = p.position;
-  return { ...p, position: [x, levelAt(x, z), z] };
-};
-
-const seatSettlement = (
-  s: WorldCompiledSettlement,
-  levelAt: (x: number, z: number) => number,
-): WorldCompiledSettlement => {
-  if (!s.village) return s;
-  const props: WorldVillageProp[] = [];
-  const report = s.village.placementReport;
-  const counts = { ...report?.props };
-  for (const p of s.village.props) {
-    const seated = seatProp(p, levelAt);
-    if (seated) {
-      props.push(seated);
-      continue;
-    }
-    const row = counts[p.kind];
-    if (row) counts[p.kind] = { ...row, placed: row.placed - 1 };
-  }
-  const village = { ...s.village, props };
-  if (!report) return { ...s, village };
-  return { ...s, village: { ...village, placementReport: { ...report, props: counts } } };
-};
-
-/** Seat fixtures and attached wires on final columns, dropping invalid kerbs and spans. */
-export const reseatVillageProps = (
-  settlements: readonly WorldCompiledSettlement[],
-  heights: Float32Array,
-  gridSize: number,
-  size: number,
-  chunkSize: number,
-): readonly WorldCompiledSettlement[] => {
-  const levelAt = (x: number, z: number): number =>
-    sampleVoxelColumnElevation(heights, gridSize, size, chunkSize, x, z);
-  return settlements.map((s) => seatSettlement(s, levelAt));
 };

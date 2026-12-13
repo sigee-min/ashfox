@@ -309,13 +309,13 @@ assert.equal(
   JSON.stringify(modern.settlements[0]!.village!.props),
   'lamp placement is deterministic',
 );
-// Final seating leaves poles 15 and 16 two metres apart vertically, excluding utility_wire_8 (#1898).
+// Pin accepted grid poses and the corresponding grate surface together.
 assert.equal(
   createHash('sha256')
     .update(JSON.stringify(modern.settlements[0]!.village!.props))
     .update(modern.heightfield.roadSurface)
     .digest('hex'),
-  'bd33962a5b68531f43dbf160ec5a03c667419fd075207ebb574bf2a93eb7afa2',
+  'bf9f5a958ac5725768404ba31b07b29c37291e659d7e575bbb3ece1af4fc672a',
 );
 
 for (const count of [64, 128]) {
