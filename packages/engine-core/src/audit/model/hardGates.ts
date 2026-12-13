@@ -3,17 +3,12 @@ import type { AssetQualityProfile, CompiledModel } from '../../model/compiled';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import type { AuditGateResult } from '../contract';
 import type { CraftFloorReport } from './craftFloor';
-import {
-  findOccludedExpressionDetails,
-  findOverhangingExpressionDetails,
-  findPinprickEyeSlots,
-} from './exprAudit';
-import { findNeonEyeSlots } from './eyeAudit';
+import type { EyeFindings } from './eyeEvidence';
 import type { AuditSceneGeometry } from './geometry';
 import type { AuditRasterStats } from '../raster/rasterStats';
 import { evaluateJointIntegrityGate } from './jointIntegrity';
 import { findFloatingComponents, findBuriedCubes } from './silhouette';
-import { poseBonesAt, type PosedTransform } from './poseObb';
+import type { PosedTransform } from './poseObb';
 import {
   buildBuriedSuggestedFix,
   buildFloatingSuggestedFix,
@@ -132,11 +127,7 @@ const preGrainGate = (
   };
 };
 
-const expressionOverhangGate = (
-  scene: AuditSceneGeometry,
-  restWorld: ReadonlyMap<string, PosedTransform>,
-): AuditGateResult => {
-  const details = findOverhangingExpressionDetails(scene, 0.5, restWorld);
+const expressionOverhangGate = (details: ReturnType<EyeFindings['overhang']>): AuditGateResult => {
   const firstFix = details[0]?.suggestedFix;
   return {
     id: 'no_overhanging_expression_slots',
@@ -152,10 +143,8 @@ const expressionOverhangGate = (
 };
 
 const expressionOcclusionGate = (
-  scene: AuditSceneGeometry,
-  restWorld: ReadonlyMap<string, PosedTransform>,
+  details: ReturnType<EyeFindings['occlusion']>,
 ): AuditGateResult => {
-  const details = findOccludedExpressionDetails(scene, restWorld);
   const firstFix = details[0]?.suggestedFix;
   return {
     id: 'no_occluded_expression_slots',
@@ -306,8 +295,6 @@ const spatialGates = (
       fix: 'Remove or expose inner cubes completely hidden inside larger opaque cubes.',
       ...(buriedFix ? { suggestedFix: buriedFix } : {}),
     },
-    expressionOverhangGate(scene, restWorld),
-    expressionOcclusionGate(scene, restWorld),
   ];
 };
 
@@ -357,11 +344,7 @@ const antiNoiseCoherenceGate = (raster: AuditRasterStats): AuditGateResult => {
   };
 };
 
-const expressionEyeSizeGate = (
-  model: CompiledModel,
-  scene: AuditSceneGeometry,
-): AuditGateResult => {
-  const details = findPinprickEyeSlots(model, scene);
+const expressionEyeSizeGate = (details: ReturnType<EyeFindings['size']>): AuditGateResult => {
   const first = details[0];
   return {
     id: 'readable_expression_eye_size',
@@ -376,11 +359,7 @@ const expressionEyeSizeGate = (
   };
 };
 
-const expressionNaturalEyeGate = (
-  model: CompiledModel,
-  scene: AuditSceneGeometry,
-): AuditGateResult => {
-  const details = findNeonEyeSlots(model, scene);
+const expressionNaturalEyeGate = (details: ReturnType<EyeFindings['color']>): AuditGateResult => {
   const first = details[0];
   return {
     id: 'natural_eye_chromaticity',
@@ -406,7 +385,7 @@ export const evaluateHardGates = (
   model: CompiledModel,
   rawTelemetry?: AssetAuthoringTelemetry,
 ): readonly AuditGateResult[] => {
-  const restWorld = poseBonesAt(model.scene.nodes, new Map(), 0);
+  const { eyes } = craft;
   const eye = craft.checks.find((c) => c.id === 'craft.eyePlacement')!;
   const issue = firstSurfaceIssue(model.scene);
   return [
@@ -424,9 +403,11 @@ export const evaluateHardGates = (
       targets: eye.targets,
       fix: eye.fix,
     },
-    ...spatialGates(profile, scene, restWorld, rawTelemetry),
-    expressionEyeSizeGate(model, scene),
-    expressionNaturalEyeGate(model, scene),
+    ...spatialGates(profile, scene, eyes.restWorld(), rawTelemetry),
+    expressionOverhangGate(eyes.overhang()),
+    expressionOcclusionGate(eyes.occlusion()),
+    expressionEyeSizeGate(eyes.size()),
+    expressionNaturalEyeGate(eyes.color()),
     evaluateHandheldGripGate(model, scene, rawTelemetry),
     evaluateNoBakedHandheldWeaponsGate(model, scene, rawTelemetry),
     ...evaluateVehicleCabinGates(model, scene, rawTelemetry),

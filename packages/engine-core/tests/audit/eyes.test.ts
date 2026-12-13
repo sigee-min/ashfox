@@ -7,71 +7,22 @@ import {
   type CubeNode,
   type WedgeNode,
   type CylinderNode,
+  type TaperNode,
 } from '../../src/model/scene';
 import { sealCanonicalRgba } from '../../src/textures/textureRecipe/raster';
 import { evaluateAssetQuality } from '../../src';
-import { compileDirectoryWorkspace } from '../support/camera';
+import {
+  compile,
+  source,
+  visor,
+  expressionSource,
+  countDetectors,
+  animated,
+  rayCounts,
+} from '../support/eyeprobe';
+import { createEyeProfiles } from '../../src/audit/model/eyeAudit';
+import { eyeFailure } from '../../src/audit/model/eyeEvidence';
 
-const config = JSON.stringify({
-  format: 'ashfox-workspace',
-  version: 1,
-  name: 'eyes',
-  packages: [
-    {
-      name: 'eyes',
-      root: 'assets/models',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        dependencies: [],
-        entries: [{ name: 'main', path: 'main.ashfox' }],
-        modules: [],
-      },
-    },
-  ],
-  include: ['assets/**/*.ashfox'],
-  ignore: [],
-  build: { directory: 'dist/build' },
-  exports: [],
-});
-const compile = (source: string) =>
-  compileDirectoryWorkspace(config, [{ path: 'assets/models/main.ashfox', source }]);
-const source = `ashfox 1
-model main {
-  rig contract R { joint a { parent = none; role = root; channels = rotation; } }
-  skeleton S implements R { bind a { parent_origin = (0u,0u,0u); } }
-  surface contract Skin {
-    material = opaque;
-    chart stone box { coverage = opaque; }
-    chart bead box { coverage = opaque; }
-  }
-  surface coat: Skin {
-    material = opaque;
-    texture atlas {
-      density = 2; background = bg; background_alpha = 255;
-      palette { bg = #151921; pale = ramp(#cebc98, warm); dark = ramp(#233140, cool); }
-      stamp marks {
-        size = (8px,4px);
-        rect ring { x = 0px; y = 0px; width = 3px; height = 4px; mirror = x; fill = dark; }
-        rect core { x = 1px; y = 1px; width = 1px; height = 2px; mirror = x; fill = pale; }
-      }
-      chart stone box { fill = pale; face north { stamp marks { at = (2px,4px); face_role = eye; protect = true; } } }
-      chart bead box { fill = dark; }
-    }
-  }
-  component C {
-    requires rig sk: R;
-    requires surface paint: Skin;
-    bind bone a to sk.a;
-    geometry { bone a {
-      cube alpha { origin = (-3u,0u,-3u); size = (6u,6u,6u); surface = paint.stone; }
-      cube beta { origin = (-2u,1u,-4u); size = (1u,1u,1u); mirror_x = gamma; surface = paint.bead; }
-    } }
-  }
-  settings { density = 16; forward = north; profile = creature; }
-  skeleton = S;
-  use C as c { sk = R; paint = coat; }
-}`;
 const valid = compile(source);
 assert.ok(valid.ok, JSON.stringify(valid.ok ? null : valid.diagnostics));
 const product = valid.products[0]!;
@@ -109,7 +60,7 @@ for (const invalid of [
     JSON.stringify(result.diagnostics),
   );
 }
-assert.ok(compile(unrelated.replace('profile = creature', 'profile = prop')).ok);
+
 assert.equal(gate({ ...model, faceRig: undefined }).passed, false);
 assert.equal(
   gate({
@@ -124,6 +75,25 @@ assert.equal(
 
 const nonCreature = unrelated.replace('profile = creature', 'profile = prop');
 assert.ok(compile(nonCreature.replace('profile = prop', 'profile = block')).ok);
+
+const accepted = (input: string) => {
+  const result = compile(input);
+  assert.ok(result.ok, JSON.stringify(result.ok ? null : result.diagnostics));
+  const product = result.products[0]!;
+  assert.ok(product.kind === 'model');
+  assert.ok(gate(product.model).passed);
+  return product.model;
+};
+const prop = accepted(nonCreature);
+assert.equal(
+  evaluateAssetQuality({ model: prop }, { profile: 'creature' }).hardGates.find(
+    (g) => g.id === 'visible_texture_eyes',
+  )!.passed,
+  false,
+);
+const inferred = animated(prop);
+assert.equal(evaluateAssetQuality({ model: inferred }).profile, 'creature');
+assert.equal(gate(inferred).passed, false);
 const character = nonCreature.replace('role = root', 'role = head');
 const noFace = compile(character);
 assert.ok(
@@ -169,14 +139,6 @@ for (const rotation of [0, 90, 180, 270] as const) {
   assert.equal(gate(shifted).passed, rotation === 0 || rotation === 180);
 }
 
-const accepted = (input: string) => {
-  const result = compile(input);
-  assert.ok(result.ok, JSON.stringify(result.ok ? null : result.diagnostics));
-  const product = result.products[0]!;
-  assert.ok(product.kind === 'model');
-  assert.ok(gate(product.model).passed);
-  return product.model;
-};
 const rejected = (input: string) => {
   const result = compile(input);
   assert.ok(
@@ -185,23 +147,6 @@ const rejected = (input: string) => {
   );
 };
 
-const visor = (mask: string) =>
-  source
-    .replaceAll('material = opaque;', 'material = cutout;')
-    .replace('background_alpha = 255', 'background_alpha = 0')
-    .replace(
-      'chart bead box { coverage',
-      'chart shield flat { coverage = binary; } chart bead box { coverage',
-    )
-    .replace(
-      'chart bead box { fill',
-      `chart shield flat { mask { ${mask} } fill = dark; } chart bead box { fill`,
-    )
-    .replace(
-      'cube alpha',
-      `plane visor { origin = (3u,0u,-5u); size = (6u,6u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); surface = paint.shield; }
-  cube alpha`,
-    );
 const open = accepted(
   visor(`
   rect top { x = 0px; y = 0px; width = 6px; height = 2px; mirror = y; }
@@ -287,8 +232,9 @@ for (const [sample, bounds] of [
 
 // Probe individual north-face rays against a 4x4 chart with one asymmetric hole.
 const probe = (
-  blocker: CubeNode | PlaneNode | WedgeNode | CylinderNode,
+  blocker: CubeNode | PlaneNode | WedgeNode | CylinderNode | TaperNode,
   hole: number | 'clear' | 'solid',
+  onLookup = () => {},
 ) => {
   const nodes = { ...model.scene.nodes, [blocker.id]: blocker };
   const scene = { ...model.scene, nodes };
@@ -300,7 +246,10 @@ const probe = (
   const bytes = new Uint8Array(64).fill(hole === 'clear' ? 0 : 255);
   if (typeof hole === 'number') bytes[hole * 4 + 3] = 0;
   const raster = { width: 4, height: 4, rgba: sealCanonicalRgba(bytes) };
-  return visibleTexel(box, binding, { ...model, scene }, geometry, () => raster)!.visible;
+  return visibleTexel(box, binding, { ...model, scene }, geometry, () => {
+    onLookup();
+    return raster;
+  })!.visible;
 };
 const chart = { enabled: true, textureId: texture.id, uv: [0, 0, 4, 4] as const };
 const base = {
@@ -348,6 +297,25 @@ const wedge: WedgeNode = {
   mirror: false,
   bounds: { from: [-3, 0, -6], to: [3, 6, -4] },
 };
+for (const reversed of [false, true]) {
+  const taper: TaperNode = {
+    ...base,
+    kind: 'taper',
+    faces,
+    axis: 'y',
+    topScale: [0.2, 0.2],
+    ...(reversed ? { reversed: true } : {}),
+    inflate: 0,
+    mirror: false,
+    bounds: wedge.bounds,
+  };
+  const visible = probe(taper, 'solid');
+  const y = reversed ? 0.875 : 0.125;
+  assert.notEqual(visible(0.125, y), undefined);
+  assert.equal(visible(0.125, 1 - y), undefined);
+  assert.equal(visible(0.5, y), undefined);
+  assert.notEqual(probe(taper, 'clear')(0.5, y), undefined);
+}
 const cylinder: CylinderNode = {
   ...base,
   kind: 'cylinder',
@@ -372,29 +340,16 @@ for (const [x, mirror, offset] of [
   [4, '', -2],
   [0, 'mirror = x;', 0],
 ] as const) {
-  const face = accepted(
-    source
-      .replace('role = root', 'role = head')
-      .replaceAll('material = opaque;', 'material = cutout;')
-      .replace('background_alpha = 255', 'background_alpha = 0')
-      .replace('size = (8px,4px)', 'size = (12px,4px)')
-      .replace(/face north { stamp marks .*} }/, '}')
-      .replace('chart bead box { coverage = opaque;', 'chart eyes flat { coverage = binary;')
-      .replace(
-        'chart bead box { fill = dark; }',
-        `chart eyes flat {
-        mask { rect iris { x = ${x}px; y = 2px; width = 2px; height = 2px; ${mirror} } }
-        fill = dark; stamp marks { at = (0px,4px); }
-      }`,
-      )
-      .replace(
-        /cube beta .*}/,
-        `expression_slot eyes {
-        origin = (3u,0u,-3u); size = (6u,6u);
-        u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = paint.eyes;
-      }`,
-      ),
+  const face = accepted(expressionSource(x, mirror));
+  assert.deepEqual(
+    countDetectors(() => assert.ok(gate(face).passed)),
+    [1, 1, 1, 1],
   );
+  const slot = Object.values(face.scene.nodes).find((n) => n.kind === 'plane')!;
+  const shifted = {
+    ...slot,
+    transform: { ...slot.transform, position: [slot.transform.position[0] + 1, 0, -3] as const },
+  };
   const bone = face.scene.nodes[face.faceRig!.heads[0]!];
   assert.ok(bone?.kind === 'bone');
   for (const roll of [55, -55]) {
@@ -404,6 +359,17 @@ for (const [x, mirror, offset] of [
       [bone.id]: { ...bone, transform: { ...bone.transform, rotation } },
     };
     const rolled: typeof model = { ...face, scene: { ...face.scene, nodes } };
+    const misplaced = {
+      ...rolled,
+      scene: { ...rolled.scene, nodes: { ...nodes, [slot.id]: shifted } },
+    };
+    const failure = evaluateAssetQuality({ model: misplaced }).hardGates.find(
+      (g) => g.id === 'no_overhanging_expression_slots',
+    )!;
+    assert.deepEqual(failure.targets, [slot.id]);
+    assert.equal(failure.suggestedFix?.target, slot.id);
+    assert.deepEqual(failure.suggestedFix?.delta, [-1, 0, 0]);
+    assert.equal(gate(misplaced).message, eyeFailure(misplaced));
     const angle = (roll * Math.PI) / 180;
     const skullHeight = 6 * (Math.abs(Math.sin(angle)) + Math.cos(angle));
     const ratio = 0.5 + (offset * Math.sin(angle)) / skullHeight;
@@ -441,3 +407,64 @@ for (const angle of [0, 90, 180, 270]) {
     assert.notEqual(probe(partial, 'clear')(0.5, 0.5), undefined);
   }
 }
+
+const geometry = analyzeSceneGeometry(model.scene, model.textures);
+const owner = geometry.obbs[0]!;
+const profiles = createEyeProfiles(model, geometry);
+assert.equal(profiles.profileFor(owner), profiles.profileFor({ ...owner, nodeId: 'other' }));
+assert.notEqual(profiles.profileFor(owner), createEyeProfiles(model, geometry).profileFor(owner));
+let comparisons = 0;
+const details = Array.from({ length: 256 }, (_, i) => ({
+  id: String(i),
+  color: '#000000',
+  alpha: 255,
+  get x() {
+    comparisons++;
+    return (255 - i) * 2;
+  },
+  y: 0,
+  width: 3,
+  height: 2,
+}));
+const exhaustive = details.map((d) => ({ ...d }));
+const atlas = { ...texture, raster: { ...texture.raster!, canvasDetails: details } };
+for (let x = 1; x < 512; x += 2)
+  assert.deepEqual(
+    profiles.detailsFor(atlas, [x + 1, 2, x, 0]),
+    exhaustive.filter((d) => d.x <= x + 1 && d.x + d.width >= x),
+  );
+assert.ok(comparisons < details.length * 16);
+assert.ok(rayCounts(model, head, 0) > 0);
+for (const size of [16, 32]) assert.equal(rayCounts(model, head, size), 0);
+assert.equal(rayCounts({ ...model, textures: { [texture.id]: erased } }, head, 0), 0);
+let reads = 0;
+const raster = Object.freeze({
+  ...texture.raster!,
+  get background() {
+    reads++;
+    return texture.raster!.background;
+  },
+});
+const frozen = { ...model, textures: { [texture.id]: { ...texture, raster } } };
+assert.equal(eyeFailure(frozen), undefined);
+const first = reads;
+assert.ok(first > 0);
+assert.equal(eyeFailure(frozen), undefined);
+assert.equal(reads, first);
+
+let requests = 0;
+for (const position of [
+  [3, 0, 8],
+  [30, 0, -5],
+  [7, 0, -5],
+] as const) {
+  const plane = {
+    ...visorNode,
+    id: 'c/a/beta',
+    transform: { ...visorNode.transform, position },
+  };
+  probe(plane, 'solid', () => {
+    requests++;
+  })(0.5, 0.5);
+}
+assert.equal(requests, 0);

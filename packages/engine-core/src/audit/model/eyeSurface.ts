@@ -50,17 +50,22 @@ const triangle = (
 };
 
 const polygonSampler =
-  (raster: CanonicalTextureRaster, rect: UvRect, uv: readonly Vec2[]) => (i: number) => {
+  (lookup: RasterLookup, id: string, rect: UvRect, uv: readonly Vec2[]) => (i: number) => {
     const a = uv[0]!,
       b = uv[i]!,
       c = uv[i + 1]!;
-    return (s: number, t: number) =>
-      opaqueSample(
-        raster,
-        rect,
-        a[0] + s * (b[0] - a[0]) + t * (c[0] - a[0]),
-        a[1] + s * (b[1] - a[1]) + t * (c[1] - a[1]),
+    return (s: number, t: number) => {
+      const raster = lookup(id);
+      return (
+        !raster ||
+        opaqueSample(
+          raster,
+          rect,
+          a[0] + s * (b[0] - a[0]) + t * (c[0] - a[0]),
+          a[1] + s * (b[1] - a[1]) + t * (c[1] - a[1]),
+        )
       );
+    };
   };
 
 const surfacePolygons = (surface: NonNullable<AuditObb['eyeSurface']>) => {
@@ -82,12 +87,13 @@ const buildSurface = (
   for (const poly of surfacePolygons(surface)) {
     const face = node.faces[poly.direction];
     if (!face.enabled) continue;
-    const raster = face.textureId ? lookup(face.textureId) : undefined;
+
     const rect = face.uv;
     const sample =
-      rect && raster
+      rect && face.textureId
         ? polygonSampler(
-            raster,
+            lookup,
+            face.textureId,
             rect,
             evalPolygonFaceUvs(poly.uvWeights, rect, face.rotation ?? 0, 1, 1),
           )
