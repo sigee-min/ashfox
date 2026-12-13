@@ -93,35 +93,35 @@ Ashfox DSL은 모델·픽셀 스프라이트·사운드·VFX·구조물·월드�
 
 One imported ambient voice with spatial and temporal controls.
 
-| 필드       | 타입과 제약 조건                                                                                                | 선택 여부 | 기본값  | 설명                                      |
-| ---------- | --------------------------------------------------------------------------------------------------------------- | --------- | ------- | ----------------------------------------- |
-| `sound`    | `{"kind":"ref","target":"export"}`                                                                              | false     | —       | Imported voice.                           |
-| `gain`     | `{"kind":"number","unit":"none","min":5e-324,"max":1}`                                                          | false     | —       | Linear gain.                              |
-| `radius`   | `{"kind":"vec2","unit":"none"}`                                                                                 | false     | —       | Inner and outer radii in metres.          |
-| `stages`   | `{"kind":"list","of":{"kind":"enum","values":["dawn","noon","golden_hour","night","day","dusk"]},"maxItems":6}` | false     | —       | Active time stages.                       |
-| `weather`  | `{"kind":"vec2","unit":"none"}`                                                                                 | true      | `[0,0]` | Rain and wind coupling.                   |
-| `interval` | `{"kind":"vec2","unit":"second"}`                                                                               | true      | —       | Minimum and maximum delays. Omit to loop. |
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `sound` | `{"kind":"ref","target":"export"}` | false | — | Imported voice. |
+| `gain` | `{"kind":"number","unit":"none","min":5e-324,"max":1}` | false | — | Linear gain. |
+| `radius` | `{"kind":"vec2","unit":"none"}` | false | — | Inner and outer radii in metres. |
+| `stages` | `{"kind":"list","of":{"kind":"enum","values":["dawn","noon","golden_hour","night","day","dusk"]},"maxItems":6}` | false | — | Active time stages. |
+| `weather` | `{"kind":"vec2","unit":"none"}` | true | `[0,0]` | Rain and wind coupling. |
+| `interval` | `{"kind":"vec2","unit":"second"}` | true | — | Minimum and maximum delays. Omit to loop. |
 
 ### `ambience_preset`
 
 Layers mixed for one world ambience preset.
 
-| 필드     | 타입과 제약 조건                                                                 | 선택 여부 | 기본값 | 설명                  |
-| -------- | -------------------------------------------------------------------------------- | --------- | ------ | --------------------- |
-| `layers` | `{"kind":"list","of":{"kind":"record","schema":"ambience_layer"},"maxItems":64}` | false     | —      | Ordered sound layers. |
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `layers` | `{"kind":"list","of":{"kind":"record","schema":"ambience_layer"},"maxItems":64}` | false | — | Ordered sound layers. |
 
 ### `asset_traits`
 
 Placement facts declared on a model or structure.
 
-| 필드         | 타입과 제약 조건                                                                             | 선택 여부 | 기본값     | 설명                       |
-| ------------ | -------------------------------------------------------------------------------------------- | --------- | ---------- | -------------------------- |
-| `tags`       | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}`                                         | true      | `[]`       | Open selection tags.       |
-| `mount`      | `{"kind":"enum","values":["ground","wall","ceiling","surface","span"]}`                      | true      | `"ground"` | Attachment constraint.     |
-| `collision`  | `{"kind":"enum","values":["solid","walkable","flat","overhang","none"]}`                     | true      | `"solid"`  | Placement collision class. |
-| `access`     | `{"kind":"list","of":{"kind":"enum","values":["north","south","east","west"]},"maxItems":4}` | true      | `[]`       | Sides to keep reachable.   |
-| `clearance`  | `{"kind":"number","unit":"metre","min":0}`                                                   | true      | `0`        | Free space in metres.      |
-| `join`       | `{"kind":"enum","values":["none","run","corner"]}`                                           | true      | `"none"`   | Permitted joining mode.    |
-| `activities` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}`                                         | true      | `[]`       | Open activity tags.        |
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `tags` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | true | `[]` | Open selection tags. |
+| `mount` | `{"kind":"enum","values":["ground","wall","ceiling","surface","span"]}` | true | `"ground"` | Attachment constraint. |
+| `collision` | `{"kind":"enum","values":["solid","walkable","flat","overhang","none"]}` | true | `"solid"` | Placement collision class. |
+| `access` | `{"kind":"list","of":{"kind":"enum","values":["north","south","east","west"]},"maxItems":4}` | true | `[]` | Sides to keep reachable. |
+| `clearance` | `{"kind":"number","unit":"metre","min":0}` | true | `0` | Free space in metres. |
+| `join` | `{"kind":"enum","values":["none","run","corner"]}` | true | `"none"` | Permitted joining mode. |
+| `activities` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | true | `[]` | Open activity tags. |
 
 <!-- ashfox:schema:end -->
