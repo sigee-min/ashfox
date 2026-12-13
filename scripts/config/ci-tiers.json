@@ -150,6 +150,7 @@
     "packages/engine-core/tests/audit/facadeopenings.test.ts",
     "packages/engine-core/tests/audit/facenoise.test.ts",
     "packages/engine-core/tests/audit/farmdressing.test.ts",
+    "packages/engine-core/tests/audit/finishes.test.ts",
     "packages/engine-core/tests/audit/handgrip.test.ts",
     "packages/engine-core/tests/audit/handgripaxis.test.ts",
     "packages/engine-core/tests/audit/heightintegrity.test.ts",

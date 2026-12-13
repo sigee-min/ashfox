@@ -6,12 +6,12 @@ export surface hero_paint{
  texture atlas{
   density=2;background=ink;background_alpha=255;
   palette{
-   ink=ramp(#303446,cool);
-   coat=ramp(#ae3435,organic);
-   light=ramp(#ffe19d,warm);
-   trim=ramp(#c18743,metal);
-   signal=ramp(#ff9c26,vivid);
-   shade=ramp(#306273,stone);
+   ink=ramp(#383838,cool);
+   coat=ramp(#a45348,warm);
+   light=ramp(#eae0cb,warm);
+   trim=ramp(#bc884d,metal);
+   signal=ramp(#d79949,vivid);
+   shade=ramp(#693b32,warm);
   }
   chart deck:enamel_ink{}
   chart sill:enamel_coat{}

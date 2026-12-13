@@ -1,18 +1,18 @@
 ashfox 1
 module gliding_ray_finish{
 import "std/model/face/expressions" as lids;
-import "std/core/material/metal"{enamel_coat,enamel_light,enamel_shade,enamel_trim};
+import "std/core/material/natural"{natural_coat,natural_light,natural_shade,natural_trim};
 export surface hero_paint{
  material=opaque;
  texture atlas{
   density=2;background=ink;background_alpha=255;
   palette{
-   ink=ramp(#242f53,cool);
-   coat=ramp(#31629a,organic);
-   light=ramp(#b1e4da,warm);
-   trim=ramp(#71dfd9,metal);
-   signal=ramp(#fdc273,vivid);
-   shade=ramp(#283f76,stone);
+   ink=ramp(#243451,cool);
+   coat=ramp(#3f7399,organic);
+   light=ramp(#c1e1da,warm);
+   trim=ramp(#77bdb5,organic);
+   signal=ramp(#d8a462,vivid);
+   shade=ramp(#304c74,stone);
   }
   stamp row = lids.lid_row(coat);
   stamp half = lids.lid_half(coat);
@@ -23,9 +23,9 @@ export surface hero_paint{
    rect pupil{x=1px;y=1px;width=4px;height=2px;fill=ink;}
    rect glint{x=3px;y=1px;width=1px;height=1px;fill=light;}
   }
-  chart keel:enamel_light{}
-  chart mantle:enamel_coat{}
-  chart ridge:enamel_shade{}
+  chart keel:natural_light{}
+  chart mantle:natural_coat{}
+  chart ridge:natural_shade{}
   chart gaze flat{fill=ink;stamp glance{face_role=eye;at=(0px,0px);protect=true;}}
   chart lowered flat {
     fill = ink;
@@ -48,22 +48,22 @@ export surface hero_paint{
     fill = ink;
     stamp contact { at = (1px, 0px); protect = true; }
   }
-  chart lobe:enamel_trim{}
-  chart gill:enamel_shade{}
-  chart port_web:enamel_coat{}
-  chart port_fleck:enamel_trim{}
-  chart port_spot:enamel_light{}
-  chart port_lip:enamel_trim{}
-  chart port_blade:enamel_shade{}
-  chart port_tip:enamel_trim{}
-  chart starboard_web:enamel_coat{}
-  chart starboard_fleck:enamel_trim{}
-  chart starboard_spot:enamel_light{}
-  chart starboard_lip:enamel_trim{}
-  chart starboard_blade:enamel_shade{}
-  chart starboard_tip:enamel_trim{}
-  chart tail:enamel_coat{}
-  chart tip:enamel_trim{}
+  chart lobe:natural_trim{}
+  chart gill:natural_shade{}
+  chart port_web:natural_coat{}
+  chart port_fleck:natural_trim{}
+  chart port_spot:natural_light{}
+  chart port_lip:natural_trim{}
+  chart port_blade:natural_shade{}
+  chart port_tip:natural_trim{}
+  chart starboard_web:natural_coat{}
+  chart starboard_fleck:natural_trim{}
+  chart starboard_spot:natural_light{}
+  chart starboard_lip:natural_trim{}
+  chart starboard_blade:natural_shade{}
+  chart starboard_tip:natural_trim{}
+  chart tail:natural_coat{}
+  chart tip:natural_trim{}
   tone painterly;
   grain soft{seed=43;}
  }

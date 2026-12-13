@@ -35,6 +35,13 @@ Styled charts default to box layout. Use `chart badge flat : bright {}` for a pl
 A pattern replaces the inherited pattern of that kind in place. Use `fill.shadow`,
 `fill.base` and `fill.light` in paint fields to sample the final ramp.
 
+For skin and wings, import `natural_coat` from `std/core/material/natural` and
+provide a `coat` ramp. Its soft grain, edge tones and underside shadow follow
+that ramp. Metallic stays at zero. For painted hardware, `enamel_coat` from
+`std/core/material/metal` bevels the existing color. The edge pattern skips
+faces narrower or shorter than three texels. Use `polished_trim` with a
+`trim` ramp for exposed metal.
+
 For a single finish, write `surface paint { ... }` and `requires surface skin: paint;`.
 The compiler infers the chart layout and binary coverage for masked charts. For
 interchangeable finishes, declare a shared `surface contract` and name it after

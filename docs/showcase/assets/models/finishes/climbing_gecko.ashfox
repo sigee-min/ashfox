@@ -1,19 +1,22 @@
 ashfox 1
 module climbing_gecko_finish{
 import "std/model/face/expressions" as lids;
-import "std/core/material/metal"{enamel_coat,enamel_light,enamel_shade,enamel_signal,enamel_trim};
+import "std/core/material/natural"{natural_coat,natural_light,natural_shade,natural_signal,natural_trim};
+style dorsal_coat : natural_coat {
+  face up { pattern gradient { to = fill.light; axis = z; space = local; soft = 0.35; } }
+}
 export surface hero_paint{
  material=opaque;
  texture atlas{
   density=2;background=ink;background_alpha=255;
   palette{
-   ink=ramp(#273a43,cool);
-   coat=ramp(#78b242,organic);
-   light=ramp(#fbea92,warm);
+   ink=ramp(#22402c,cool);
+   coat=ramp(#789951,organic);
+   light=ramp(#e6dfbf,warm);
    amber=#c28b55;
-   trim=ramp(#eb9e43,metal);
-   signal=ramp(#d05131,vivid);
-   shade=ramp(#277b67,stone);
+   trim=ramp(#c79b60,organic);
+   signal=ramp(#d17d41,vivid);
+   shade=ramp(#396d47,stone);
   }
   stamp row = lids.lid_row(coat);
   stamp half = lids.lid_half(coat);
@@ -24,14 +27,14 @@ export surface hero_paint{
    rect pupil{x=2px;y=0px;width=2px;height=4px;fill=ink;}
    rect glint{x=3px;y=1px;width=1px;height=1px;fill=light;}
   }
-  chart belly:enamel_light{}
-  chart back:enamel_coat{}
-  chart band_0:enamel_shade{}
-  chart band_1:enamel_shade{}
-  chart band_2:enamel_shade{}
-  chart skull:enamel_coat{}
-  chart jaw:enamel_light{}
-  chart snout:enamel_coat{}
+  chart belly:natural_light{}
+  chart back:dorsal_coat{}
+  chart band_0:natural_shade{}
+  chart band_1:natural_shade{}
+  chart band_2:natural_shade{}
+  chart skull:dorsal_coat{}
+  chart jaw:natural_light{}
+  chart snout:natural_coat{}
   chart gaze flat{fill=ink;stamp glance{face_role=eye;at=(0px,0px);protect=true;}}
   chart lowered flat {
     fill = ink;
@@ -53,29 +56,29 @@ export surface hero_paint{
     fill = ink;
     stamp contact { at = (1px, 0px); protect = true; }
   }
-  chart left_fore_thigh:enamel_coat{}
-  chart left_fore_wrist:enamel_shade{}
-  chart left_fore_pad:enamel_trim{}
-  chart left_fore_toe_0:enamel_light{}
-  chart left_fore_toe_1:enamel_light{}
-  chart left_hind_thigh:enamel_coat{}
-  chart left_hind_wrist:enamel_shade{}
-  chart left_hind_pad:enamel_trim{}
-  chart left_hind_toe_0:enamel_light{}
-  chart left_hind_toe_1:enamel_light{}
-  chart right_fore_thigh:enamel_coat{}
-  chart right_fore_wrist:enamel_shade{}
-  chart right_fore_pad:enamel_trim{}
-  chart right_fore_toe_0:enamel_light{}
-  chart right_fore_toe_1:enamel_light{}
-  chart right_hind_thigh:enamel_coat{}
-  chart right_hind_wrist:enamel_shade{}
-  chart right_hind_pad:enamel_trim{}
-  chart right_hind_toe_0:enamel_light{}
-  chart right_hind_toe_1:enamel_light{}
-  chart tail:enamel_coat{}
-  chart tip:enamel_shade{}
-  chart flag:enamel_signal{}
+  chart left_fore_thigh:natural_coat{}
+  chart left_fore_wrist:natural_shade{}
+  chart left_fore_pad:natural_trim{}
+  chart left_fore_toe_0:natural_light{}
+  chart left_fore_toe_1:natural_light{}
+  chart left_hind_thigh:natural_coat{}
+  chart left_hind_wrist:natural_shade{}
+  chart left_hind_pad:natural_trim{}
+  chart left_hind_toe_0:natural_light{}
+  chart left_hind_toe_1:natural_light{}
+  chart right_fore_thigh:natural_coat{}
+  chart right_fore_wrist:natural_shade{}
+  chart right_fore_pad:natural_trim{}
+  chart right_fore_toe_0:natural_light{}
+  chart right_fore_toe_1:natural_light{}
+  chart right_hind_thigh:natural_coat{}
+  chart right_hind_wrist:natural_shade{}
+  chart right_hind_pad:natural_trim{}
+  chart right_hind_toe_0:natural_light{}
+  chart right_hind_toe_1:natural_light{}
+  chart tail:dorsal_coat{}
+  chart tip:natural_shade{}
+  chart flag:natural_signal{}
   tone painterly;
   grain soft{seed=43;}
  }

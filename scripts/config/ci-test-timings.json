@@ -51,6 +51,7 @@
       "packages/engine-core/tests/audit/facadeopenings.test.ts": 100,
       "packages/engine-core/tests/audit/facenoise.test.ts": 13,
       "packages/engine-core/tests/audit/farmdressing.test.ts": 481,
+      "packages/engine-core/tests/audit/finishes.test.ts": 4383,
       "packages/engine-core/tests/audit/handgrip.test.ts": 11031,
       "packages/engine-core/tests/audit/handgripaxis.test.ts": 2910,
       "packages/engine-core/tests/audit/heightintegrity.test.ts": 1225,
