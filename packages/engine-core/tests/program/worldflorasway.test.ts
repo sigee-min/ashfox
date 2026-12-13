@@ -339,7 +339,7 @@ const verifyGodotFloraSun = (runtime: string): void => {
   assert.match(body('_push_aerial_params'), /_push_aerial_to_list\(_flora_mats\)/);
   assert.match(
     body('_push_aerial_to_list'),
-    /var sm := mats\[i\][\s\S]*_apply_aerial_params_to_mat\(sm\)/,
+    /var sm: ShaderMaterial = mats\[i\][\s\S]*_apply_aerial_params_to_mat\(sm\)/,
   );
   assert.match(
     body('_apply_aerial_params_to_mat'),
