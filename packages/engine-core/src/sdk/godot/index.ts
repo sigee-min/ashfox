@@ -149,6 +149,12 @@ const composeGrade = (major: SdkMajor<'godot'>): string =>
     ),
   );
 
+const composeAdapterRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): string =>
+  [
+    godotSection(adapterSrc, 'adapter-runtime', `adapter runtime in adapter_${major}.gd`),
+    composeGrade(major),
+  ].join('\n');
+
 const composeWorldRuntime = (major: SdkMajor<'godot'>): string =>
   composeCore('manifest_and_stream.gd', [
     'ambience_math',
@@ -186,10 +192,7 @@ const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): stri
   runtime = injectRequiredMarker(
     runtime,
     '# @ashfox:adapter-runtime',
-    [
-      godotSection(adapterSrc, 'adapter-runtime', `adapter runtime in adapter_${major}.gd`),
-      composeGrade(major),
-    ].join('\n'),
+    composeAdapterRuntime(major, adapterSrc),
     'manifest_and_stream.gd',
   );
   runtime = injectRequiredMarker(
