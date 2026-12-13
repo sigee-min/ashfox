@@ -676,6 +676,7 @@
       "apps/cli/tests/integration/equipment.test.ts": 2757,
       "apps/cli/tests/integration/exports.test.ts": 22930,
       "apps/cli/tests/integration/exportwarn.test.ts": 5447,
+      "apps/cli/tests/integration/floracache.test.ts": 13613,
       "apps/cli/tests/integration/forestcapture.test.ts#forest": 35684,
       "apps/cli/tests/integration/game.test.ts": 8265,
       "apps/cli/tests/integration/gameaudio.test.ts": 1870,
