@@ -311,7 +311,7 @@ assert.equal(falloffs.size, LOOK_PRESET_IDS.length, 'each authored std falloff i
     [field, field, /unique.*cloud_coverage/],
     [field, 'bogus: ratio = 1 extra;', /field or named check/],
     [field, 'bogus;', /field or named check/],
-    [field, 'check bogus;', /field or named check/],
+    [field, 'check bogus;', /^named design check$/],
     ['export design Dusk {}', 'export design Dusk', /unique.*Dusk/],
   ] as const) {
     const source = moduleSource.replace(
