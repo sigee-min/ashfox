@@ -33,7 +33,7 @@ const MODELS = [
   {
     name: 'tideline_heron',
     module: 'plumes',
-    parameter: '#273649',
+    parameter: '#24364b',
     color: '#707880',
   },
 ] as const;

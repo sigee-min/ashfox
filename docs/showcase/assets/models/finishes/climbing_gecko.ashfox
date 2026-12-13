@@ -2,6 +2,9 @@ ashfox 1
 module climbing_gecko_finish{
 import "std/model/face/expressions" as lids;
 import "std/core/material/natural"{natural_coat,natural_light,natural_shade,natural_signal,natural_trim};
+style dorsal_coat : natural_coat {
+  face up { pattern gradient { to = fill.light; axis = z; space = local; soft = 0.35; } }
+}
 export surface hero_paint{
  material=opaque;
  texture atlas{
@@ -25,11 +28,11 @@ export surface hero_paint{
    rect glint{x=3px;y=1px;width=1px;height=1px;fill=light;}
   }
   chart belly:natural_light{}
-  chart back:natural_coat{}
+  chart back:dorsal_coat{}
   chart band_0:natural_shade{}
   chart band_1:natural_shade{}
   chart band_2:natural_shade{}
-  chart skull:natural_coat{}
+  chart skull:dorsal_coat{}
   chart jaw:natural_light{}
   chart snout:natural_coat{}
   chart gaze flat{fill=ink;stamp glance{face_role=eye;at=(0px,0px);protect=true;}}
@@ -73,7 +76,7 @@ export surface hero_paint{
   chart right_hind_pad:natural_trim{}
   chart right_hind_toe_0:natural_light{}
   chart right_hind_toe_1:natural_light{}
-  chart tail:natural_coat{}
+  chart tail:dorsal_coat{}
   chart tip:natural_shade{}
   chart flag:natural_signal{}
   tone painterly;
