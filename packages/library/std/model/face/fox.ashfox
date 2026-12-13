@@ -1,96 +1,85 @@
 ashfox 1
-module fox {
-  export surface contract FoxFaceSurface {
-    chart neutral flat { coverage = binary; }
-    chart blink flat { coverage = binary; }
-    chart fierce flat { coverage = binary; }
-    chart hurt flat { coverage = binary; }
-    material = cutout;
-  }
-
-  export surface fox_clever: FoxFaceSurface {
-    material = cutout;
-    texture atlas {
-      density = 2;
-      atlas = (128px, 128px);
-      background = void;
-      background_alpha = 0;
-      palette {
-        void = #000000;
-        coat = (#ca5a24, #d9642c, #e6733b);
-        coat_deep = (#9c3d18, #ad461e, #bf5226);
-        eye_dark = #1f1412;
-        eye_amber = #734222;
-        eye_glint = #f0e8da;
-        brow_soft = #e6d0b2;
-        hurt_red = #b84238;
-      }
-      stamp eyes_neutral {
-        size = (10px, 4px);
-        rect brow_soft { x = 0px; y = 0px; width = 3px; height = 1px; mirror = x; fill = brow_soft; }
-        rect eye_dark { x = 0px; y = 1px; width = 1px; height = 3px; mirror = x; fill = eye_dark; }
-        dot eye_glint { at = (1px, 1px); mirror = x; fill = eye_glint; }
-        rect eye_amber { x = 2px; y = 1px; width = 1px; height = 2px; mirror = x; fill = eye_amber; }
-        rect eye_dark_2 { x = 1px; y = 2px; width = 1px; height = 2px; mirror = x; fill = eye_dark; }
-        dot eye_dark_3 { at = (2px, 3px); mirror = x; fill = eye_dark; }
-      }
-      stamp eyes_blink {
-        size = (10px, 4px);
-        rect eye_dark { x = 0px; y = 3px; width = 3px; height = 1px; mirror = x; fill = eye_dark; }
-      }
-      stamp eyes_fierce {
-        size = (10px, 4px);
-        rect brow_soft { x = 1px; y = 0px; width = 2px; height = 1px; mirror = x; fill = brow_soft; }
-        rect eye_dark { x = 0px; y = 1px; width = 1px; height = 3px; mirror = x; fill = eye_dark; }
-        dot eye_glint { at = (1px, 1px); mirror = x; fill = eye_glint; }
-        rect eye_amber { x = 2px; y = 1px; width = 1px; height = 2px; mirror = x; fill = eye_amber; }
-        dot eye_amber_2 { at = (1px, 2px); mirror = x; fill = eye_amber; }
-        rect eye_dark_2 { x = 1px; y = 3px; width = 2px; height = 1px; mirror = x; fill = eye_dark; }
-      }
-      stamp eyes_hurt {
-        size = (10px, 4px);
-        dot eye_dark { at = (1px, 0px); mirror = x; fill = eye_dark; }
-        dot hurt_red { at = (0px, 1px); mirror = x; fill = hurt_red; }
-        rect eye_dark_2 { x = 2px; y = 1px; width = 1px; height = 2px; mirror = x; fill = eye_dark; }
-        dot eye_dark_3 { at = (0px, 2px); mirror = x; fill = eye_dark; }
-      }
-      chart neutral flat {
-        mask {
-          rect panel1 { mirror = x; x = 1px; y = 1px; width = 1.5px; height = 2px; }
-        }
-        fill = coat;
-        grain = none;
-        stamp eyes_neutral { at = (2px, 2px); protect = true; }
-      }
-      chart blink flat {
-        mask {
-          rect panel1 { mirror = x; x = 1px; y = 2.5px; width = 1.5px; height = 0.5px; }
-        }
-        fill = coat;
-        grain = none;
-        stamp eyes_blink { at = (2px, 2px); protect = true; }
-      }
-      chart fierce flat {
-        mask {
-          rect panel1 { mirror = x; x = 1px; y = 1.5px; width = 1.5px; height = 1.5px; }
-          rect panel2 { mirror = x; x = 1.5px; y = 1px; width = 1px; height = 0.5px; }
-        }
-        fill = coat;
-        grain = none;
-        stamp eyes_fierce { at = (2px, 2px); protect = true; }
-      }
-      chart hurt flat {
-        mask {
-          rect panel1 { mirror = x; x = 1px; y = 1.5px; width = 0.5px; height = 1px; }
-          rect panel2 { mirror = x; x = 2px; y = 1.5px; width = 0.5px; height = 1px; }
-          rect panel3 { mirror = x; x = 1.5px; y = 1px; width = 0.5px; height = 0.5px; }
-        }
-        fill = coat;
-        grain = none;
-        stamp eyes_hurt { at = (2px, 2px); protect = true; }
-      }
-      grain none;
-      tone painterly;
-    }
-  }
+module fox{
+style expression{fill=coat;}
+export surface fox_clever{
+material=cutout;
+texture atlas{
+density=2;
+atlas=(128px,128px);
+background=void;
+background_alpha=0;
+palette{
+void=#000000;
+coat=(#ca5a24,#d9642c,#e6733b);
+coat_deep=(#9c3d18,#ad461e,#bf5226);
+eye_dark=#1f1412;
+eye_amber=#734222;
+eye_glint=#f0e8da;
+brow_soft=#e6d0b2;
+hurt_red=#b84238;
+}
+stamp eyes_neutral{
+size=(10px,4px);
+rect brow_soft{x=0px;y=0px;width=3px;height=1px;mirror=x;fill=brow_soft;}
+rect eye_dark{x=0px;y=1px;width=1px;height=3px;mirror=x;fill=eye_dark;}
+dot eye_glint{at=(1px,1px);mirror=x;fill=eye_glint;}
+rect eye_amber{x=2px;y=1px;width=1px;height=2px;mirror=x;fill=eye_amber;}
+rect eye_dark_2{x=1px;y=2px;width=1px;height=2px;mirror=x;fill=eye_dark;}
+dot eye_dark_3{at=(2px,3px);mirror=x;fill=eye_dark;}
+}
+stamp eyes_blink{
+size=(10px,4px);
+rect eye_dark{x=0px;y=3px;width=3px;height=1px;mirror=x;fill=eye_dark;}
+}
+stamp eyes_fierce{
+size=(10px,4px);
+rect brow_soft{x=1px;y=0px;width=2px;height=1px;mirror=x;fill=brow_soft;}
+rect eye_dark{x=0px;y=1px;width=1px;height=3px;mirror=x;fill=eye_dark;}
+dot eye_glint{at=(1px,1px);mirror=x;fill=eye_glint;}
+rect eye_amber{x=2px;y=1px;width=1px;height=2px;mirror=x;fill=eye_amber;}
+dot eye_amber_2{at=(1px,2px);mirror=x;fill=eye_amber;}
+rect eye_dark_2{x=1px;y=3px;width=2px;height=1px;mirror=x;fill=eye_dark;}
+}
+stamp eyes_hurt{
+size=(10px,4px);
+dot eye_dark{at=(1px,0px);mirror=x;fill=eye_dark;}
+dot hurt_red{at=(0px,1px);mirror=x;fill=hurt_red;}
+rect eye_dark_2{x=2px;y=1px;width=1px;height=2px;mirror=x;fill=eye_dark;}
+dot eye_dark_3{at=(0px,2px);mirror=x;fill=eye_dark;}
+}
+chart neutral flat:expression{
+mask{
+rect panel1{mirror=x;x=1px;y=1px;width=1.5px;height=2px;}
+}
+grain=none;
+stamp eyes_neutral{at=(2px,2px);protect=true;}
+}
+chart blink flat:expression{
+mask{
+rect panel1{mirror=x;x=1px;y=2.5px;width=1.5px;height=0.5px;}
+}
+grain=none;
+stamp eyes_blink{at=(2px,2px);protect=true;}
+}
+chart fierce flat:expression{
+mask{
+rect panel1{mirror=x;x=1px;y=1.5px;width=1.5px;height=1.5px;}
+rect panel2{mirror=x;x=1.5px;y=1px;width=1px;height=0.5px;}
+}
+grain=none;
+stamp eyes_fierce{at=(2px,2px);protect=true;}
+}
+chart hurt flat:expression{
+mask{
+rect panel1{mirror=x;x=1px;y=1.5px;width=0.5px;height=1px;}
+rect panel2{mirror=x;x=2px;y=1.5px;width=0.5px;height=1px;}
+rect panel3{mirror=x;x=1.5px;y=1px;width=0.5px;height=0.5px;}
+}
+grain=none;
+stamp eyes_hurt{at=(2px,2px);protect=true;}
+}
+grain none;
+tone painterly;
+}
+}
 }

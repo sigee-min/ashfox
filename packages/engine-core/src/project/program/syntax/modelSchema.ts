@@ -179,6 +179,7 @@ export const modelSchemas = deepFreeze({
     ),
   }),
   tone: surface('tone', { mode: choices(['voxel', 'painterly'], 'invalid-tone') }),
+  removal: surface('pattern removal', { value: choices(['none']) }),
   pattern: surface('pattern', {
     algorithm: choices(Object.keys(patterns) as (keyof typeof patterns)[], 'invalid-pattern'),
   }),

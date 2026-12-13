@@ -1,188 +1,182 @@
 ashfox 1
 model climbing_gecko {
-  import "./finishes/climbing_gecko.ashfox" as inks;
-
-  export rig contract HeroRig {
-    joint root { parent = none; role = root; channels = rotation; }
-    joint head { parent = root; role = head; channels = rotation; }
-    joint left_fore { parent = root; role = leg; channels = rotation; }
-    joint left_hind { parent = root; role = leg; channels = rotation; }
-    joint right_fore { parent = root; role = leg; channels = rotation; }
-    joint right_hind { parent = root; role = leg; channels = rotation; }
-    joint tail_base { parent = root; role = tail; channels = rotation; }
-    joint curl { parent = tail_base; role = tail; channels = rotation; }
+import "./finishes/climbing_gecko.ashfox" as inks;
+export rig contract HeroRig{
+ joint root{parent=none;role=root;channels=rotation;}
+ joint head{parent=root;role=head;channels=rotation;}
+ joint left_fore{parent=root;role=leg;channels=rotation;}
+ joint left_hind{parent=root;role=leg;channels=rotation;}
+ joint right_fore{parent=root;role=leg;channels=rotation;}
+ joint right_hind{parent=root;role=leg;channels=rotation;}
+ joint tail_base{parent=root;role=tail;channels=rotation;}
+ joint curl{parent=tail_base;role=tail;channels=rotation;}
+}
+export skeleton HeroFrame implements HeroRig{
+ bind root{parent_origin=(0,0,0);}
+ bind head{parent_origin=(0,3u,-5u);}
+ bind left_fore{parent_origin=(-2u,2u,-4u);}
+ bind left_hind{parent_origin=(-2u,2u,4u);}
+ bind right_fore{parent_origin=(2u,2u,-4u);}
+ bind right_hind{parent_origin=(2u,2u,4u);}
+ bind tail_base{parent_origin=(0,3u,6u);}
+ bind curl{parent_origin=(0,-1u,6u);}
+}
+export component HeroForm{
+ requires rig rigging:HeroRig;
+ requires surface finish:inks.hero_paint;
+ bind bone root to rigging.root;
+ bind bone head to rigging.head;
+ bind bone left_fore to rigging.left_fore;
+ bind bone left_hind to rigging.left_hind;
+ bind bone right_fore to rigging.right_fore;
+ bind bone right_hind to rigging.right_hind;
+ bind bone tail_base to rigging.tail_base;
+ bind bone curl to rigging.curl;
+ geometry{
+  bone root{
+   cube belly{origin=(-3u,0,-6u);size=(6u,2u,12u);surface=finish.belly;}
+   cube back{origin=(-3u,2u,-6u);size=(6u,3u,13u);surface=finish.back;}
+   cube band_0{origin=(-2u,5u,-4u);size=(4u,1u,1u);surface=finish.band_0;}
+   cube band_1{origin=(-2u,5u,0);size=(4u,1u,1u);surface=finish.band_1;}
+   cube band_2{origin=(-2u,5u,4u);size=(4u,1u,1u);surface=finish.band_2;}
+   bone head{
+    cube skull{origin=(-4u,1u,-11u);size=(8u,4u,5u);surface=finish.skull;}
+    cube jaw{origin=(-2.5u,1u,-12u);size=(5u,1u,1u);surface=finish.jaw;}
+    cube snout{origin=(-3u,2u,-13u);size=(6u,2u,3u);surface=finish.snout;pivot=(0,3u,-11.5u);rotation=(-10deg,0,0);}
+    expression_slot gaze{origin=(4u,2u,-10.5u);size=(3u,2u);placement=lateral_pair;neutral=finish.gaze;}
+   }
+   bone left_fore{
+    cube left_fore_thigh{origin=(-7u,1u,-5u);size=(5u,2u,3u);surface=finish.left_fore_thigh;pivot=(-4.5u,2.0u,-3.5u);rotation=(0,18deg,0);}
+    cube left_fore_wrist{origin=(-7u,1.5u,-8u);size=(2u,2u,5u);surface=finish.left_fore_wrist;}
+    cube left_fore_pad{origin=(-8u,0,-9u);size=(4u,2u,3u);surface=finish.left_fore_pad;}
+    cube left_fore_toe_0{origin=(-4.5u,0.5u,-10u);size=(1u,1u,3u);surface=finish.left_fore_toe_0;pivot=(-4u,0.5u,-8.5u);rotation=(0,22deg,0);}
+    cube left_fore_toe_1{origin=(-7.5u,0.5u,-10u);size=(1u,1u,3u);surface=finish.left_fore_toe_1;pivot=(-7u,0.5u,-8.5u);rotation=(0,-22deg,0);}
+   }
+   bone left_hind{
+    cube left_hind_thigh{origin=(-7u,1u,3u);size=(5u,2u,3u);surface=finish.left_hind_thigh;pivot=(-4.5u,2.0u,4.5u);rotation=(0,18deg,0);}
+    cube left_hind_wrist{origin=(-7u,1.5u,4u);size=(2u,2u,5u);surface=finish.left_hind_wrist;}
+    cube left_hind_pad{origin=(-8u,0,7u);size=(4u,2u,3u);surface=finish.left_hind_pad;}
+    cube left_hind_toe_0{origin=(-4.5u,0.5u,8u);size=(1u,1u,3u);surface=finish.left_hind_toe_0;pivot=(-4u,0.5u,9.5u);rotation=(0,-22deg,0);}
+    cube left_hind_toe_1{origin=(-7.5u,0.5u,8u);size=(1u,1u,3u);surface=finish.left_hind_toe_1;pivot=(-7u,0.5u,9.5u);rotation=(0,22deg,0);}
+   }
+   bone right_fore{
+    cube right_fore_thigh{origin=(2u,1u,-5u);size=(5u,2u,3u);surface=finish.right_fore_thigh;pivot=(4.5u,2.0u,-3.5u);rotation=(0,-18deg,0);}
+    cube right_fore_wrist{origin=(5u,1.5u,-8u);size=(2u,2u,5u);surface=finish.right_fore_wrist;}
+    cube right_fore_pad{origin=(4u,0,-9u);size=(4u,2u,3u);surface=finish.right_fore_pad;}
+    cube right_fore_toe_0{origin=(3.5u,0.5u,-10u);size=(1u,1u,3u);surface=finish.right_fore_toe_0;pivot=(4u,0.5u,-8.5u);rotation=(0,-22deg,0);}
+    cube right_fore_toe_1{origin=(6.5u,0.5u,-10u);size=(1u,1u,3u);surface=finish.right_fore_toe_1;pivot=(7u,0.5u,-8.5u);rotation=(0,22deg,0);}
+   }
+   bone right_hind{
+    cube right_hind_thigh{origin=(2u,1u,3u);size=(5u,2u,3u);surface=finish.right_hind_thigh;pivot=(4.5u,2.0u,4.5u);rotation=(0,-18deg,0);}
+    cube right_hind_wrist{origin=(5u,1.5u,4u);size=(2u,2u,5u);surface=finish.right_hind_wrist;}
+    cube right_hind_pad{origin=(4u,0,7u);size=(4u,2u,3u);surface=finish.right_hind_pad;}
+    cube right_hind_toe_0{origin=(3.5u,0.5u,8u);size=(1u,1u,3u);surface=finish.right_hind_toe_0;pivot=(4u,0.5u,9.5u);rotation=(0,22deg,0);}
+    cube right_hind_toe_1{origin=(6.5u,0.5u,8u);size=(1u,1u,3u);surface=finish.right_hind_toe_1;pivot=(7u,0.5u,9.5u);rotation=(0,-22deg,0);}
+   }
+   bone tail_base{
+    cube tail{origin=(-2u,1u,6u);size=(4u,4u,7u);surface=finish.tail;pivot=(0.0u,3.0u,9.5u);rotation=(-9deg,0,0);}
+    bone curl{
+     cube tip{origin=(-1u,1u,12u);size=(2u,2u,9u);surface=finish.tip;pivot=(0.0u,2.0u,16.5u);rotation=(10deg,0,0);}
+     cube flag{origin=(-0.5u,1u,20u);size=(1u,1u,4u);surface=finish.flag;}
+    }
+   }
   }
-
-  export skeleton HeroFrame implements HeroRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-    bind head { parent_origin = (0u, 3u, -5u); }
-    bind left_fore { parent_origin = (-2u, 2u, -4u); }
-    bind left_hind { parent_origin = (-2u, 2u, 4u); }
-    bind right_fore { parent_origin = (2u, 2u, -4u); }
-    bind right_hind { parent_origin = (2u, 2u, 4u); }
-    bind tail_base { parent_origin = (0u, 3u, 6u); }
-    bind curl { parent_origin = (0u, -1u, 6u); }
-  }
-
-  export component HeroForm {
-    requires rig rigging: HeroRig;
-    requires surface finish: inks.HeroFinish;
-    bind bone root to rigging.root;
-    bind bone head to rigging.head;
-    bind bone left_fore to rigging.left_fore;
-    bind bone left_hind to rigging.left_hind;
-    bind bone right_fore to rigging.right_fore;
-    bind bone right_hind to rigging.right_hind;
-    bind bone tail_base to rigging.tail_base;
-    bind bone curl to rigging.curl;
-    geometry {
-      bone root {
-        cube belly { origin = (-3u, 0u, -6u); size = (6u, 2u, 12u); surface = finish.belly; }
-        cube back { origin = (-3u, 2u, -6u); size = (6u, 3u, 13u); surface = finish.back; }
-        cube band_0 { origin = (-2u, 5u, -4u); size = (4u, 1u, 1u); surface = finish.band_0; }
-        cube band_1 { origin = (-2u, 5u, 0u); size = (4u, 1u, 1u); surface = finish.band_1; }
-        cube band_2 { origin = (-2u, 5u, 4u); size = (4u, 1u, 1u); surface = finish.band_2; }
-        bone head {
-          cube skull { origin = (-4u, 1u, -11u); size = (8u, 4u, 5u); surface = finish.skull; }
-          cube jaw { origin = (-2.5u, 1u, -12u); size = (5u, 1u, 1u); surface = finish.jaw; }
-          cube snout { origin = (-3u, 2u, -13u); size = (6u, 2u, 3u); surface = finish.snout; pivot = (0u, 3u, -11.5u); rotation = (-10deg, 0deg, 0deg); }
-          expression_slot gaze { origin = (4u, 2u, -10.5u); size = (3u, 2u); placement = lateral_pair; neutral = finish.gaze; }
-        }
-        bone left_fore {
-          cube left_fore_thigh { origin = (-7u, 1u, -5u); size = (5u, 2u, 3u); surface = finish.left_fore_thigh; pivot = (-4.5u, 2.0u, -3.5u); rotation = (0deg, 18deg, 0deg); }
-          cube left_fore_wrist { origin = (-7u, 1.5u, -8u); size = (2u, 2u, 5u); surface = finish.left_fore_wrist; }
-          cube left_fore_pad { origin = (-8u, 0u, -9u); size = (4u, 2u, 3u); surface = finish.left_fore_pad; }
-          cube left_fore_toe_0 { origin = (-4.5u, 0.5u, -10u); size = (1u, 1u, 3u); surface = finish.left_fore_toe_0; pivot = (-4u, 0.5u, -8.5u); rotation = (0deg, 22deg, 0deg); }
-          cube left_fore_toe_1 { origin = (-7.5u, 0.5u, -10u); size = (1u, 1u, 3u); surface = finish.left_fore_toe_1; pivot = (-7u, 0.5u, -8.5u); rotation = (0deg, -22deg, 0deg); }
-        }
-        bone left_hind {
-          cube left_hind_thigh { origin = (-7u, 1u, 3u); size = (5u, 2u, 3u); surface = finish.left_hind_thigh; pivot = (-4.5u, 2.0u, 4.5u); rotation = (0deg, 18deg, 0deg); }
-          cube left_hind_wrist { origin = (-7u, 1.5u, 4u); size = (2u, 2u, 5u); surface = finish.left_hind_wrist; }
-          cube left_hind_pad { origin = (-8u, 0u, 7u); size = (4u, 2u, 3u); surface = finish.left_hind_pad; }
-          cube left_hind_toe_0 { origin = (-4.5u, 0.5u, 8u); size = (1u, 1u, 3u); surface = finish.left_hind_toe_0; pivot = (-4u, 0.5u, 9.5u); rotation = (0deg, -22deg, 0deg); }
-          cube left_hind_toe_1 { origin = (-7.5u, 0.5u, 8u); size = (1u, 1u, 3u); surface = finish.left_hind_toe_1; pivot = (-7u, 0.5u, 9.5u); rotation = (0deg, 22deg, 0deg); }
-        }
-        bone right_fore {
-          cube right_fore_thigh { origin = (2u, 1u, -5u); size = (5u, 2u, 3u); surface = finish.right_fore_thigh; pivot = (4.5u, 2.0u, -3.5u); rotation = (0deg, -18deg, 0deg); }
-          cube right_fore_wrist { origin = (5u, 1.5u, -8u); size = (2u, 2u, 5u); surface = finish.right_fore_wrist; }
-          cube right_fore_pad { origin = (4u, 0u, -9u); size = (4u, 2u, 3u); surface = finish.right_fore_pad; }
-          cube right_fore_toe_0 { origin = (3.5u, 0.5u, -10u); size = (1u, 1u, 3u); surface = finish.right_fore_toe_0; pivot = (4u, 0.5u, -8.5u); rotation = (0deg, -22deg, 0deg); }
-          cube right_fore_toe_1 { origin = (6.5u, 0.5u, -10u); size = (1u, 1u, 3u); surface = finish.right_fore_toe_1; pivot = (7u, 0.5u, -8.5u); rotation = (0deg, 22deg, 0deg); }
-        }
-        bone right_hind {
-          cube right_hind_thigh { origin = (2u, 1u, 3u); size = (5u, 2u, 3u); surface = finish.right_hind_thigh; pivot = (4.5u, 2.0u, 4.5u); rotation = (0deg, -18deg, 0deg); }
-          cube right_hind_wrist { origin = (5u, 1.5u, 4u); size = (2u, 2u, 5u); surface = finish.right_hind_wrist; }
-          cube right_hind_pad { origin = (4u, 0u, 7u); size = (4u, 2u, 3u); surface = finish.right_hind_pad; }
-          cube right_hind_toe_0 { origin = (3.5u, 0.5u, 8u); size = (1u, 1u, 3u); surface = finish.right_hind_toe_0; pivot = (4u, 0.5u, 9.5u); rotation = (0deg, 22deg, 0deg); }
-          cube right_hind_toe_1 { origin = (6.5u, 0.5u, 8u); size = (1u, 1u, 3u); surface = finish.right_hind_toe_1; pivot = (7u, 0.5u, 9.5u); rotation = (0deg, -22deg, 0deg); }
-        }
-        bone tail_base {
-          cube tail { origin = (-2u, 1u, 6u); size = (4u, 4u, 7u); surface = finish.tail; pivot = (0.0u, 3.0u, 9.5u); rotation = (-9deg, 0deg, 0deg); }
-          bone curl {
-            cube tip { origin = (-1u, 1u, 12u); size = (2u, 2u, 9u); surface = finish.tip; pivot = (0.0u, 2.0u, 16.5u); rotation = (10deg, 0deg, 0deg); }
-            cube flag { origin = (-0.5u, 1u, 20u); size = (1u, 1u, 4u); surface = finish.flag; }
-          }
-        }
-      }
-    }
-  }
-
-  export motion climb for HeroRig {
-    duration = 2s; fps = 24; loop = loop;
-    track head.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 0.5s = (8deg, 14deg, 0deg) linear;
-      key 1s = (0deg, 0deg, 0deg) linear;
-      key 1.5s = (-8deg, -14deg, 0deg) linear;
-      key 2s = (0deg, 0deg, 0deg) linear;
-    }
-    track left_fore.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 0.5s = (0deg, 22deg, 0deg) linear;
-      key 1s = (0deg, 0deg, 0deg) linear;
-      key 1.5s = (0deg, -22deg, 0deg) linear;
-      key 2s = (0deg, 0deg, 0deg) linear;
-    }
-    track left_hind.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 0.5s = (0deg, -22deg, 0deg) linear;
-      key 1s = (0deg, 0deg, 0deg) linear;
-      key 1.5s = (0deg, 22deg, 0deg) linear;
-      key 2s = (0deg, 0deg, 0deg) linear;
-    }
-    track right_fore.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 0.5s = (0deg, -22deg, 0deg) linear;
-      key 1s = (0deg, 0deg, 0deg) linear;
-      key 1.5s = (0deg, 22deg, 0deg) linear;
-      key 2s = (0deg, 0deg, 0deg) linear;
-    }
-    track right_hind.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 0.5s = (0deg, 22deg, 0deg) linear;
-      key 1s = (0deg, 0deg, 0deg) linear;
-      key 1.5s = (0deg, -22deg, 0deg) linear;
-      key 2s = (0deg, 0deg, 0deg) linear;
-    }
-    track tail_base.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 0.5s = (0deg, -16deg, 0deg) linear;
-      key 1s = (0deg, 0deg, 0deg) linear;
-      key 1.5s = (0deg, 16deg, 0deg) linear;
-      key 2s = (0deg, 0deg, 0deg) linear;
-    }
-    track curl.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 0.5s = (0deg, -25deg, 0deg) linear;
-      key 1s = (0deg, 0deg, 0deg) linear;
-      key 1.5s = (0deg, 25deg, 0deg) linear;
-      key 2s = (0deg, 0deg, 0deg) linear;
-    }
-  }
-
-  export motion idle for HeroRig {
-    duration = 3s; fps = 24; loop = loop;
-    track head.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 1.5s = (3deg, 5deg, 0deg) linear;
-      key 3s = (0deg, 0deg, 0deg) linear;
-    }
-    track left_fore.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 1.5s = (0deg, 7deg, 0deg) linear;
-      key 3s = (0deg, 0deg, 0deg) linear;
-    }
-    track left_hind.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 1.5s = (0deg, -7deg, 0deg) linear;
-      key 3s = (0deg, 0deg, 0deg) linear;
-    }
-    track right_fore.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 1.5s = (0deg, -7deg, 0deg) linear;
-      key 3s = (0deg, 0deg, 0deg) linear;
-    }
-    track right_hind.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 1.5s = (0deg, 7deg, 0deg) linear;
-      key 3s = (0deg, 0deg, 0deg) linear;
-    }
-    track tail_base.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 1.5s = (0deg, -5deg, 0deg) linear;
-      key 3s = (0deg, 0deg, 0deg) linear;
-    }
-    track curl.rotation {
-      key 0s = (0deg, 0deg, 0deg) linear;
-      key 1.5s = (0deg, -8deg, 0deg) linear;
-      key 3s = (0deg, 0deg, 0deg) linear;
-    }
-  }
-
+ }
+}
+export motion climb for HeroRig {
+ duration=2s;fps=24;loop=loop;
+ track head.rotation{
+  key 0s=(0,0,0)linear;
+  key 0.5s=(8deg,14deg,0)linear;
+  key 1s=(0,0,0)linear;
+  key 1.5s=(-8deg,-14deg,0)linear;
+  key 2s=(0,0,0)linear;
+ }
+ track left_fore.rotation{
+  key 0s=(0,0,0)linear;
+  key 0.5s=(0,22deg,0)linear;
+  key 1s=(0,0,0)linear;
+  key 1.5s=(0,-22deg,0)linear;
+  key 2s=(0,0,0)linear;
+ }
+ track left_hind.rotation{
+  key 0s=(0,0,0)linear;
+  key 0.5s=(0,-22deg,0)linear;
+  key 1s=(0,0,0)linear;
+  key 1.5s=(0,22deg,0)linear;
+  key 2s=(0,0,0)linear;
+ }
+ track right_fore.rotation{
+  key 0s=(0,0,0)linear;
+  key 0.5s=(0,-22deg,0)linear;
+  key 1s=(0,0,0)linear;
+  key 1.5s=(0,22deg,0)linear;
+  key 2s=(0,0,0)linear;
+ }
+ track right_hind.rotation{
+  key 0s=(0,0,0)linear;
+  key 0.5s=(0,22deg,0)linear;
+  key 1s=(0,0,0)linear;
+  key 1.5s=(0,-22deg,0)linear;
+  key 2s=(0,0,0)linear;
+ }
+ track tail_base.rotation{
+  key 0s=(0,0,0)linear;
+  key 0.5s=(0,-16deg,0)linear;
+  key 1s=(0,0,0)linear;
+  key 1.5s=(0,16deg,0)linear;
+  key 2s=(0,0,0)linear;
+ }
+ track curl.rotation{
+  key 0s=(0,0,0)linear;
+  key 0.5s=(0,-25deg,0)linear;
+  key 1s=(0,0,0)linear;
+  key 1.5s=(0,25deg,0)linear;
+  key 2s=(0,0,0)linear;
+ }
+}
+export motion idle for HeroRig {
+ duration=3s;fps=24;loop=loop;
+ track head.rotation{
+  key 0s=(0,0,0)linear;
+  key 1.5s=(3deg,5deg,0)linear;
+  key 3s=(0,0,0)linear;
+ }
+ track left_fore.rotation{
+  key 0s=(0,0,0)linear;
+  key 1.5s=(0,7deg,0)linear;
+  key 3s=(0,0,0)linear;
+ }
+ track left_hind.rotation{
+  key 0s=(0,0,0)linear;
+  key 1.5s=(0,-7deg,0)linear;
+  key 3s=(0,0,0)linear;
+ }
+ track right_fore.rotation{
+  key 0s=(0,0,0)linear;
+  key 1.5s=(0,-7deg,0)linear;
+  key 3s=(0,0,0)linear;
+ }
+ track right_hind.rotation{
+  key 0s=(0,0,0)linear;
+  key 1.5s=(0,7deg,0)linear;
+  key 3s=(0,0,0)linear;
+ }
+ track tail_base.rotation{
+  key 0s=(0,0,0)linear;
+  key 1.5s=(0,-5deg,0)linear;
+  key 3s=(0,0,0)linear;
+ }
+ track curl.rotation{
+  key 0s=(0,0,0)linear;
+  key 1.5s=(0,-8deg,0)linear;
+  key 3s=(0,0,0)linear;
+ }
+}
   settings { density = 16; forward = north; profile = creature; crowd = true; }
-  skeleton = HeroFrame;
-  motions = [idle, climb];
-  use HeroForm as body { rigging = HeroRig; finish = inks.hero_paint; }
-  preview portrait { clip = "climb"; time = 0.5; azimuth = 36; elevation = 18; }
-  preview movement { kind = gif; clip = "climb"; }
+skeleton=HeroFrame;
+motions=[idle,climb];
+use HeroForm as body{rigging=HeroRig;finish=inks.hero_paint;}
+preview portrait{clip="climb";time=0.5;azimuth=36;elevation=18;}
+preview movement{kind=gif;clip="climb";}
 }

@@ -1,93 +1,82 @@
 ashfox 1
-module slime {
-  export surface contract SlimeFaceSurface {
-    chart neutral flat { coverage = binary; }
-    chart blink flat { coverage = binary; }
-    chart fierce flat { coverage = binary; }
-    chart hurt flat { coverage = binary; }
-    material = cutout;
-  }
-
-  export surface slime_cute: SlimeFaceSurface {
-    material = cutout;
-    texture atlas {
-      density = 2;
-      atlas = (128px, 128px);
-      background = void;
-      background_alpha = 0;
-      palette {
-        void = #000000;
-        jelly = (#2f8a57, #52c47d, #98f0b3);
-        deep = (#1f5c3a, #378f5d, #68c78d);
-        eye = #14221d;
-        glint = #edf2ef;
-        blush = #eb8e9c;
-      }
-      stamp face_neutral {
-        size = (10px, 4px);
-        rect eye { x = 0px; y = 0px; width = 3px; height = 1px; mirror = x; fill = eye; }
-        dot glint { at = (0px, 1px); mirror = x; fill = glint; }
-        rect eye_2 { x = 1px; y = 1px; width = 2px; height = 2px; mirror = x; fill = eye; }
-        dot eye_3 { at = (0px, 2px); mirror = x; fill = eye; }
-        dot blush { at = (0px, 3px); mirror = x; fill = blush; }
-      }
-      stamp face_blink {
-        size = (10px, 3px);
-        rect eye { x = 1px; y = 1px; width = 2px; height = 1px; mirror = x; fill = eye; }
-        dot blush { at = (0px, 2px); mirror = x; fill = blush; }
-      }
-      stamp face_fierce {
-        size = (10px, 3px);
-        rect deep { x = 0px; y = 0px; width = 2px; height = 1px; mirror = x; fill = deep; }
-        rect eye { x = 1px; y = 1px; width = 1px; height = 2px; mirror = x; fill = eye; }
-        dot glint { at = (2px, 1px); mirror = x; fill = glint; }
-        dot eye_2 { at = (2px, 2px); mirror = x; fill = eye; }
-      }
-      stamp face_hurt {
-        size = (10px, 3px);
-        dot eye { at = (1px, 0px); mirror = y; fill = eye; }
-        dot eye_2 { at = (3px, 0px); mirror = y; fill = eye; }
-        dot eye_3 { at = (6px, 0px); mirror = y; fill = eye; }
-        dot eye_4 { at = (8px, 0px); mirror = y; fill = eye; }
-        dot eye_5 { at = (2px, 1px); mirror = x; fill = eye; }
-      }
-      chart neutral flat {
-        mask {
-          rect panel1 { mirror = x; x = 0.5px; y = 1px; width = 1.5px; height = 1.5px; }
-          rect panel2 { mirror = x; x = 0.5px; y = 2.5px; width = 0.5px; height = 0.5px; }
-        }
-        fill = jelly;
-        stamp face_neutral { at = (1px, 2px); protect = true; }
-      }
-      chart blink flat {
-        mask {
-          rect panel1 { mirror = x; x = 1px; y = 1.5px; width = 1px; height = 0.5px; }
-          rect panel2 { mirror = x; x = 0.5px; y = 2px; width = 0.5px; height = 0.5px; }
-        }
-        fill = jelly;
-        stamp face_blink { at = (1px, 2px); protect = true; }
-      }
-      chart fierce flat {
-        mask {
-          rect panel1 { mirror = x; x = 1px; y = 1.5px; width = 1px; height = 1px; }
-          rect panel2 { mirror = x; x = 0.5px; y = 1px; width = 1px; height = 0.5px; }
-        }
-        fill = jelly;
-        stamp face_fierce { at = (1px, 2px); protect = true; }
-      }
-      chart hurt flat {
-        mask {
-          rect panel1 { mirror = x; x = 1px; y = 1px; width = 0.5px; height = 0.5px; }
-          rect panel2 { mirror = x; x = 1px; y = 2px; width = 0.5px; height = 0.5px; }
-          rect panel3 { mirror = x; x = 1.5px; y = 1.5px; width = 0.5px; height = 0.5px; }
-          rect panel4 { mirror = x; x = 2px; y = 1px; width = 0.5px; height = 0.5px; }
-          rect panel5 { mirror = x; x = 2px; y = 2px; width = 0.5px; height = 0.5px; }
-        }
-        fill = jelly;
-        stamp face_hurt { at = (1px, 2px); protect = true; }
-      }
-      grain soft { seed = 6101; }
-      tone painterly;
-    }
-  }
+module slime{
+style expression{fill=jelly;}
+export surface slime_cute{
+material=cutout;
+texture atlas{
+density=2;
+atlas=(128px,128px);
+background=void;
+background_alpha=0;
+palette{
+void=#000000;
+jelly=(#2f8a57,#52c47d,#98f0b3);
+deep=(#1f5c3a,#378f5d,#68c78d);
+eye=#14221d;
+glint=#edf2ef;
+blush=#eb8e9c;
+}
+stamp face_neutral{
+size=(10px,4px);
+rect eye{x=0px;y=0px;width=3px;height=1px;mirror=x;fill=eye;}
+dot glint{at=(0px,1px);mirror=x;fill=glint;}
+rect eye_2{x=1px;y=1px;width=2px;height=2px;mirror=x;fill=eye;}
+dot eye_3{at=(0px,2px);mirror=x;fill=eye;}
+dot blush{at=(0px,3px);mirror=x;fill=blush;}
+}
+stamp face_blink{
+size=(10px,3px);
+rect eye{x=1px;y=1px;width=2px;height=1px;mirror=x;fill=eye;}
+dot blush{at=(0px,2px);mirror=x;fill=blush;}
+}
+stamp face_fierce{
+size=(10px,3px);
+rect deep{x=0px;y=0px;width=2px;height=1px;mirror=x;fill=deep;}
+rect eye{x=1px;y=1px;width=1px;height=2px;mirror=x;fill=eye;}
+dot glint{at=(2px,1px);mirror=x;fill=glint;}
+dot eye_2{at=(2px,2px);mirror=x;fill=eye;}
+}
+stamp face_hurt{
+size=(10px,3px);
+dot eye{at=(1px,0px);mirror=y;fill=eye;}
+dot eye_2{at=(3px,0px);mirror=y;fill=eye;}
+dot eye_3{at=(6px,0px);mirror=y;fill=eye;}
+dot eye_4{at=(8px,0px);mirror=y;fill=eye;}
+dot eye_5{at=(2px,1px);mirror=x;fill=eye;}
+}
+chart neutral flat:expression{
+mask{
+rect panel1{mirror=x;x=0.5px;y=1px;width=1.5px;height=1.5px;}
+rect panel2{mirror=x;x=0.5px;y=2.5px;width=0.5px;height=0.5px;}
+}
+stamp face_neutral{at=(1px,2px);protect=true;}
+}
+chart blink flat:expression{
+mask{
+rect panel1{mirror=x;x=1px;y=1.5px;width=1px;height=0.5px;}
+rect panel2{mirror=x;x=0.5px;y=2px;width=0.5px;height=0.5px;}
+}
+stamp face_blink{at=(1px,2px);protect=true;}
+}
+chart fierce flat:expression{
+mask{
+rect panel1{mirror=x;x=1px;y=1.5px;width=1px;height=1px;}
+rect panel2{mirror=x;x=0.5px;y=1px;width=1px;height=0.5px;}
+}
+stamp face_fierce{at=(1px,2px);protect=true;}
+}
+chart hurt flat:expression{
+mask{
+rect panel1{mirror=x;x=1px;y=1px;width=0.5px;height=0.5px;}
+rect panel2{mirror=x;x=1px;y=2px;width=0.5px;height=0.5px;}
+rect panel3{mirror=x;x=1.5px;y=1.5px;width=0.5px;height=0.5px;}
+rect panel4{mirror=x;x=2px;y=1px;width=0.5px;height=0.5px;}
+rect panel5{mirror=x;x=2px;y=2px;width=0.5px;height=0.5px;}
+}
+stamp face_hurt{at=(1px,2px);protect=true;}
+}
+grain soft{seed=6101;}
+tone painterly;
+}
+}
 }

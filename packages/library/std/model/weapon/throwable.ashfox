@@ -1,11 +1,11 @@
 ashfox 1
-module throwable {
-  export surface contract PipeBombSurface {
-    chart casing box { coverage = opaque; }
-    chart endcap box { coverage = opaque; }
-    chart timer box { coverage = opaque; }
-    chart beacon box { coverage = opaque; }
-    chart fuse box { coverage = opaque; }
-    material = double;
-  }
+module throwable{
+export surface contract PipeBombSurface{
+chart casing box{}
+chart endcap box{}
+chart timer box{}
+chart beacon box{}
+chart fuse box{}
+material=double;
+}
 }

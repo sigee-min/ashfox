@@ -16,13 +16,8 @@ module wood {
     edge_wear: ratio = 0.15;
   }
 
-  export surface contract WoodSurface {
-    chart plank box { coverage = opaque; }
-    chart bark box { coverage = opaque; }
-    material = opaque;
-  }
 
-  export surface oak_timber: WoodSurface {
+  export surface oak_timber {
     material opaque {
       roughness = 0.68;
       metallic = 0.0;
@@ -38,17 +33,16 @@ module wood {
         oak = (#4a3121, #7d5538, #ad7c55);
         bark = (#2e2119, #4d382a, #70533f);
       }
-      chart plank box {
+      chart plank: timber_grain {
         fill = oak;
-        grain = wood;
         pattern stripe { paint = bark; axis = x; period = 4px; width = 1px; }
         pattern ao { strength = 0.4; radius = 0.7u; }
       }
-      chart bark box {
+      chart bark: timber_grain {
         fill = bark;
-        grain = wood;
         pattern blotch { paint = oak; scale = (2px, 2px, 2px); density = 0.35; phase = 0; }
       }
     }
   }
+  export style timber_grain { grain = wood; }
 }

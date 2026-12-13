@@ -1,68 +1,46 @@
 ashfox 1
-module gliding_ray_finish {
-  export surface contract HeroFinish {
-    material = opaque;
-    chart keel box { coverage = opaque; }
-    chart mantle box { coverage = opaque; }
-    chart ridge box { coverage = opaque; }
-    chart gaze flat { coverage = opaque; }
-    chart lobe box { coverage = opaque; }
-    chart gill box { coverage = opaque; }
-    chart port_web box { coverage = opaque; }
-    chart port_fleck box { coverage = opaque; }
-    chart port_spot box { coverage = opaque; }
-    chart port_lip box { coverage = opaque; }
-    chart port_blade box { coverage = opaque; }
-    chart port_tip box { coverage = opaque; }
-    chart starboard_web box { coverage = opaque; }
-    chart starboard_fleck box { coverage = opaque; }
-    chart starboard_spot box { coverage = opaque; }
-    chart starboard_lip box { coverage = opaque; }
-    chart starboard_blade box { coverage = opaque; }
-    chart starboard_tip box { coverage = opaque; }
-    chart tail box { coverage = opaque; }
-    chart tip box { coverage = opaque; }
+module gliding_ray_finish{
+import "std/core/material/metal"{enamel_coat,enamel_light,enamel_shade,enamel_trim};
+export surface hero_paint{
+ material=opaque;
+ texture atlas{
+  density=2;background=ink;background_alpha=255;
+  palette{
+   ink=ramp(#242f53,cool);
+   coat=ramp(#31629a,organic);
+   light=ramp(#b1e4da,warm);
+   trim=ramp(#71dfd9,metal);
+   signal=ramp(#fdc273,vivid);
+   shade=ramp(#283f76,stone);
   }
-  export surface hero_paint: HeroFinish {
-    material = opaque;
-    texture atlas {
-      density = 2; background = ink; background_alpha = 255;
-      palette {
-        ink = ramp(#242f53, cool);
-        coat = ramp(#31629a, organic);
-        light = ramp(#b1e4da, warm);
-        trim = ramp(#71dfd9, metal);
-        signal = ramp(#fdc273, vivid);
-        shade = ramp(#283f76, stone);
-      }
-      stamp glance {
-        size = (6px, 4px);
-        rect iris { x = 1px; y = 0px; width = 4px; height = 4px; fill = trim; }
-        rect pupil { x = 1px; y = 1px; width = 4px; height = 2px; fill = ink; }
-        rect glint { x = 3px; y = 1px; width = 1px; height = 1px; fill = light; }
-      }
-      chart keel box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
-      chart mantle box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart ridge box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart gaze flat { fill = ink; stamp glance { face_role = eye; at = (0px, 0px); protect = true; } }
-      chart lobe box { fill = trim; grain = soft; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
-      chart gill box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart port_web box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart port_fleck box { fill = trim; grain = soft; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
-      chart port_spot box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
-      chart port_lip box { fill = trim; grain = soft; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
-      chart port_blade box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart port_tip box { fill = trim; grain = soft; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
-      chart starboard_web box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart starboard_fleck box { fill = trim; grain = soft; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
-      chart starboard_spot box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
-      chart starboard_lip box { fill = trim; grain = soft; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
-      chart starboard_blade box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart starboard_tip box { fill = trim; grain = soft; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
-      chart tail box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart tip box { fill = trim; grain = soft; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
-      tone painterly;
-      grain soft { seed = 43; }
-    }
+  stamp glance{
+   size=(6px,4px);
+   rect iris{x=1px;y=0px;width=4px;height=4px;fill=trim;}
+   rect pupil{x=1px;y=1px;width=4px;height=2px;fill=ink;}
+   rect glint{x=3px;y=1px;width=1px;height=1px;fill=light;}
   }
+  chart keel:enamel_light{}
+  chart mantle:enamel_coat{}
+  chart ridge:enamel_shade{}
+  chart gaze flat{fill=ink;stamp glance{face_role=eye;at=(0px,0px);protect=true;}}
+  chart lobe:enamel_trim{}
+  chart gill:enamel_shade{}
+  chart port_web:enamel_coat{}
+  chart port_fleck:enamel_trim{}
+  chart port_spot:enamel_light{}
+  chart port_lip:enamel_trim{}
+  chart port_blade:enamel_shade{}
+  chart port_tip:enamel_trim{}
+  chart starboard_web:enamel_coat{}
+  chart starboard_fleck:enamel_trim{}
+  chart starboard_spot:enamel_light{}
+  chart starboard_lip:enamel_trim{}
+  chart starboard_blade:enamel_shade{}
+  chart starboard_tip:enamel_trim{}
+  chart tail:enamel_coat{}
+  chart tip:enamel_trim{}
+  tone painterly;
+  grain soft{seed=43;}
+ }
+}
 }

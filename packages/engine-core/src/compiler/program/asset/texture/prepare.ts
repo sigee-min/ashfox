@@ -1,3 +1,4 @@
+import { lowerInlinePaint } from './inline';
 import { modelSchemas } from '../../../../project/program/syntax/modelSchema';
 import type {
   ProgramProperty,
@@ -371,14 +372,15 @@ export const prepareTexture = (
     report,
   );
   if (resources === null) return null;
+  const inline = lowerInlinePaint(payload, resources.palette, context, report);
   const layout = prepareCharts(
-    payload,
+    inline.payload,
     contract,
     targetAtlas ?? header.explicitAtlas,
     header.density,
     usages,
     context,
-    resources.palette,
+    inline.palette,
     header.defaultPbr,
     report,
     blocks.grain.algorithm,
@@ -394,7 +396,7 @@ export const prepareTexture = (
     renderMode: header.renderMode,
     background: resources.background,
     backgroundAlpha: header.backgroundAlpha,
-    palette: resources.palette,
+    palette: inline.palette,
     stamps: resources.stamps,
     charts: layout.charts,
     grain: blocks.grain,

@@ -1,17 +1,19 @@
 # Model texture specification
 
-A model surface has two declarations: a contract describing the charts and
-material ABI, and a concrete surface implementing that contract with material
-and pixels. These textures are distinct from the standalone [sprite grammar](sprites.md).
+A concrete surface owns its texture and material. Its charts define an inferred
+contract unless the surface names a shared contract. Masked charts infer binary
+coverage. Other charts default to opaque. See [reusable chart styles](../guides/models.md#reuse-a-chart-style)
+for inheritance, paint tones and pattern replacement. Blotch patterns default
+to one texel per axis and phase zero.
 
 ## Contract and implementation
 
-| Scope | Declaration | Requirement |
-| --- | --- | --- |
+| Scope                   | Declaration                        | Requirement                                                               |
+| ----------------------- | ---------------------------------- | ------------------------------------------------------------------------- |
 | `surface contract Skin` | `chart name box { coverage = …; }` | Optional `width`/`height`; omitted sizes are inferred from bound geometry |
-| Contract | `material = opaque;` | `opaque`, `cutout` or `double` |
-| `surface red: Skin` | `material = opaque;` | Must implement the contract's material |
-| Surface | `texture atlas { … }` | One explicit texture recipe |
+| Contract                | `material = opaque;`               | `opaque`, `cutout` or `double`                                            |
+| `surface red: Skin`     | `material = opaque;`               | Must implement the contract's material                                    |
+| Surface                 | `texture atlas { … }`              | One explicit texture recipe                                               |
 
 Use a concrete [complete model surface](model.md#complete-source) as a starting
 point. Widths, heights and origins can consume [design values](values.md).
@@ -20,19 +22,19 @@ bound; matching spelling alone does not make distinct contracts equal.
 
 ## Texture recipe fields
 
-| Statement | Meaning |
-| --- | --- |
-| `atlas = (16px, 8px);` | Optional texture dimensions in whole texels, from 1 to 4,096 per axis. Omit for deterministic auto-packing. |
-| `density = 2;` | Optional atlas PPU multiplier (`1`, `2`, or `4`; defaults to `1`, `2` recommended for `creature`/`prop`) |
-| `render_mode = emissive;` | Optional surface shading (`default` or `emissive` self-lit glow for lantern cores/eyes/runes) |
-| `background = shade;` | Palette role used outside charts |
-| `background_alpha = 255;` | Integer alpha in `[0,255]` |
-| `palette { shade = #2e2420; coat = ramp(#c94f2a, warm); }` | Flat colors, 3-color ramps `(#shadow, #base, #light)`, or OKLCH hue-shifted presets `ramp(#hex, warm|cool|metal|gem|wood|stone|organic|cloth|emissive|vivid)`; the authored base is kept exactly as the middle tone (keep darks above `luma >= 0.14`) |
-| `chart body box { fill = coat; }` | Chart recipe; omit `origin` to auto-pack, optionally set `grain = clustered\|soft\|fur\|wood\|cloth\|brushed\|none;` |
+| Statement                                                                                                                                                   | Meaning                                                                                                                                                                                                                                                                       |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `atlas = (16px, 8px);`                                                                                                                                      | Optional texture dimensions in whole texels, from 1 to 4,096 per axis. Omit for deterministic auto-packing.                                                                                                                                                                   |
+| `density = 2;`                                                                                                                                              | Optional atlas PPU multiplier (`1`, `2`, or `4`; defaults to `1`, `2` recommended for `creature`/`prop`)                                                                                                                                                                      |
+| `render_mode = emissive;`                                                                                                                                   | Optional surface shading (`default` or `emissive` self-lit glow for lantern cores/eyes/runes)                                                                                                                                                                                 |
+| `background = shade;`                                                                                                                                       | Palette role used outside charts                                                                                                                                                                                                                                              |
+| `background_alpha = 255;`                                                                                                                                   | Integer alpha in `[0,255]`                                                                                                                                                                                                                                                    |
+| `palette { shade = #2e2420; coat = ramp(#c94f2a, warm); }`                                                                                                  | Flat colors, 3-color ramps `(#shadow, #base, #light)`, or OKLCH hue-shifted presets `ramp(#hex, warm                                                                                                                                                                          | cool | metal | gem | wood | stone | organic | cloth | emissive | vivid)`; the authored base is kept exactly as the middle tone (keep darks above `luma >= 0.14`) |
+| `chart body box { fill = coat; }`                                                                                                                           | Chart recipe; omit `origin` to auto-pack, optionally set `grain = clustered\|soft\|fur\|wood\|cloth\|brushed\|none;`                                                                                                                                                          |
 | `material opaque { roughness = 0.72; metallic = 0.15; }` / `chart body box { fill = coat; roughness = 0.25; metallic = 0.92; roughness_variation = 0.08; }` | Optional PBR parameters: `roughness` (`0..1`, default `0.88`), `metallic` (`0..1`, default `0.0`), `roughness_variation` (`0..0.3`). Uniform surfaces emit scalar glTF factors only; mixed PBR synthesizes one shared MetallicRoughness+AO PNG per atlas (0 extra draw calls) |
-| `grain clustered\|soft\|fur\|wood\|cloth\|brushed\|none { seed = 23; }` | Optional texture-level default grain (`seed` optional; defaults to `none` when omitted) |
-| `tone voxel\|painterly;` | Optional shading mode for unlit `render_mode = emissive` textures (`voxel` directional flat tones or `painterly` gentle form-following contour gradient); lit textures ignore it because the engine shades each face from its normal |
-| `stamp eye { size = (2px, 2px); rect shade { x = 0px; y = 0px; width = 2px; height = 1px; fill = shade; } dot shade_2 { at = (0px, 1px); fill = shade; } }` | Reusable layered stamp |
+| `grain clustered\|soft\|fur\|wood\|cloth\|brushed\|none { seed = 23; }`                                                                                     | Optional texture-level default grain (`seed` optional; defaults to `none` when omitted)                                                                                                                                                                                       |
+| `tone voxel\|painterly;`                                                                                                                                    | Optional shading mode for unlit `render_mode = emissive` textures (`voxel` directional flat tones or `painterly` gentle form-following contour gradient); lit textures ignore it because the engine shades each face from its normal                                          |
+| `stamp eye { size = (2px, 2px); rect shade { x = 0px; y = 0px; width = 2px; height = 1px; fill = shade; } dot shade_2 { at = (0px, 1px); fill = shade; } }` | Reusable layered stamp                                                                                                                                                                                                                                                        |
 
 Geometry references the required surface port and chart with
 `surface = skin.body;`. A cube or plane requires exactly one such binding.
@@ -55,14 +57,14 @@ atlas origin.
 
 A chart or face supports five deterministic patterns:
 
-| Pattern | Required & optional properties | Purpose |
-| --- | --- | --- |
-| `pattern blotch` | `paint`, `scale` (`vec3<texel>` 1–128), `density` (`ratio` 0–1), `phase` | Organic spotted fur/stone clusters |
-| `pattern gradient` | `to`, `axis` (`u\|v\|x\|y\|z`), optional `from`, `space` (`local\|model`), `soft` (`ratio`) | Organic 2px-clustered contour transition (belly/dorsal/model-wide shading) |
-| `pattern border` | `paint`, optional `width` (`1px`–`16px`), `edges` (`all\|top\|bottom\|sides`) | Trim, belts, armor outlines, wood frames |
-| `pattern stripe` | `paint`, `axis` (`u\|v\|x\|y\|z`), `period`, optional `width`, `phase` | Feathers, ribs, fur striping, planks |
-| `pattern edge` | `paint`, optional `width`, `mode` (`highlight\|darken`) | Subtle directional top/left rim or crevice edge tint across painted chart regions |
-| `pattern ao` | optional `strength` (`ratio` 0–1), `radius` (`unit` or `texel` <= 16) | 3D contact ambient occlusion from adjacent geometry |
+| Pattern            | Required & optional properties                                                              | Purpose                                                                           |
+| ------------------ | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `pattern blotch`   | `paint`, `scale` (`vec3<texel>` 1–128), `density` (`ratio` 0–1), `phase`                    | Organic spotted fur/stone clusters                                                |
+| `pattern gradient` | `to`, `axis` (`u\|v\|x\|y\|z`), optional `from`, `space` (`local\|model`), `soft` (`ratio`) | Organic 2px-clustered contour transition (belly/dorsal/model-wide shading)        |
+| `pattern border`   | `paint`, optional `width` (`1px`–`16px`), `edges` (`all\|top\|bottom\|sides`)               | Trim, belts, armor outlines, wood frames                                          |
+| `pattern stripe`   | `paint`, `axis` (`u\|v\|x\|y\|z`), `period`, optional `width`, `phase`                      | Feathers, ribs, fur striping, planks                                              |
+| `pattern edge`     | `paint`, optional `width`, `mode` (`highlight\|darken`)                                     | Subtle directional top/left rim or crevice edge tint across painted chart regions |
+| `pattern ao`       | optional `strength` (`ratio` 0–1), `radius` (`unit` or `texel` <= 16)                       | 3D contact ambient occlusion from adjacent geometry                               |
 
 `blotch`, `gradient`, `border`, `stripe`, and `edge` patterns must precede `stamp`
 placement. `ao` accumulates pure-CPU 3D crease occlusion. Lit textures carry it
@@ -113,13 +115,13 @@ chart head box {
 }
 ```
 
-| Placement property | Allowed value / semantics |
-| --- | --- |
-| `at` | Explicit `vec2<texel>` placement; use instead of anchor/offset |
-| `anchor` | `top_left`, `top`, `top_right`, `left`, `center`, `right`, `bottom_left`, `bottom`, `bottom_right` |
-| `offset` | Required with an anchor; signed texel offset, right/down positive |
-| `flip` | `none` (default), `x`, `y`, `xy`; reflects contents within the stamp rectangle |
-| `protect` | `true` (default, protects stamped cells), `false` (allows tone/grain modulation), or nonnegative `texel` margin |
+| Placement property | Allowed value / semantics                                                                                       |
+| ------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `at`               | Explicit `vec2<texel>` placement; use instead of anchor/offset                                                  |
+| `anchor`           | `top_left`, `top`, `top_right`, `left`, `center`, `right`, `bottom_left`, `bottom`, `bottom_right`              |
+| `offset`           | Required with an anchor; signed texel offset, right/down positive                                               |
+| `flip`             | `none` (default), `x`, `y`, `xy`; reflects contents within the stamp rectangle                                  |
+| `protect`          | `true` (default, protects stamped cells), `false` (allows tone/grain modulation), or nonnegative `texel` margin |
 
 Placement never scales the stamp. The complete stamp and protection rectangle
 must fit the face. Center placement that falls on half a texel fails rather than

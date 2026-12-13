@@ -1,72 +1,48 @@
 ashfox 1
-module orchard_automaton_finish {
-  export surface contract HeroFinish {
-    material = opaque;
-    chart boot box { coverage = opaque; }
-    chart shin box { coverage = opaque; }
-    chart belt box { coverage = opaque; }
-    chart tunic box { coverage = opaque; }
-    chart collar box { coverage = opaque; }
-    chart bib box { coverage = opaque; }
-    chart heart box { coverage = opaque; }
-    chart hamper box { coverage = opaque; }
-    chart band box { coverage = opaque; }
-    chart apple box { coverage = opaque; }
-    chart hood box { coverage = opaque; }
-    chart gaze flat { coverage = opaque; }
-    chart stalk box { coverage = opaque; }
-    chart leaf box { coverage = opaque; }
-    chart socket box { coverage = opaque; }
-    chart shaft box { coverage = opaque; }
-    chart palm box { coverage = opaque; }
-    chart fang box { coverage = opaque; }
-    chart thumb box { coverage = opaque; }
-    chart cuff box { coverage = opaque; }
-    chart arm box { coverage = opaque; }
-    chart mitt box { coverage = opaque; }
+module orchard_automaton_finish{
+import "std/core/material/metal"{enamel_coat,enamel_ink,enamel_light,enamel_shade,enamel_signal,polished_trim};
+export surface hero_paint{
+ material=opaque;
+ texture atlas{
+  density=2;background=ink;background_alpha=255;
+  palette{
+   ink=ramp(#303546,cool);
+   coat=ramp(#52856b,organic);
+   light=ramp(#f3cc82,warm);
+   amber=#c28b55;
+   trim=ramp(#c98142,metal);
+   signal=ramp(#e85331,vivid);
+   shade=ramp(#635147,stone);
   }
-  export surface hero_paint: HeroFinish {
-    material = opaque;
-    texture atlas {
-      density = 2; background = ink; background_alpha = 255;
-      palette {
-        ink = ramp(#303546, cool);
-        coat = ramp(#52856b, organic);
-        light = ramp(#f3cc82, warm);
-        amber = #c28b55;
-        trim = ramp(#c98142, metal);
-        signal = ramp(#e85331, vivid);
-        shade = ramp(#635147, stone);
-      }
-      stamp glance {
-        size = (12px, 6px);
-        rect ring { x = 1px; y = 1px; width = 4px; height = 4px; mirror = x; fill = amber; }
-        rect lens { x = 2px; y = 2px; width = 2px; height = 2px; mirror = x; fill = light; }
-      }
-      chart boot box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart shin box { fill = trim; roughness = 0.28; metallic = 0.76; grain = brushed; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } }
-      chart belt box { fill = ink; grain = soft; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart tunic box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart collar box { fill = trim; roughness = 0.28; metallic = 0.76; grain = brushed; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } }
-      chart bib box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
-      chart heart box { fill = signal; grain = none; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart hamper box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart band box { fill = trim; roughness = 0.28; metallic = 0.76; grain = brushed; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } }
-      chart apple box { fill = signal; grain = none; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart hood box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart gaze flat { fill = ink; stamp glance { face_role = eye; at = (0px, 0px); protect = true; } }
-      chart stalk box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart leaf box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart socket box { fill = trim; roughness = 0.28; metallic = 0.76; grain = brushed; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } }
-      chart shaft box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart palm box { fill = ink; grain = soft; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart fang box { fill = trim; roughness = 0.28; metallic = 0.76; grain = brushed; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } }
-      chart thumb box { fill = trim; roughness = 0.28; metallic = 0.76; grain = brushed; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } }
-      chart cuff box { fill = trim; roughness = 0.28; metallic = 0.76; grain = brushed; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } }
-      chart arm box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart mitt box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      tone painterly;
-      grain soft { seed = 43; }
-    }
+  stamp glance{
+   size=(12px,6px);
+   rect ring{x=1px;y=1px;width=4px;height=4px;mirror=x;fill=amber;}
+   rect lens{x=2px;y=2px;width=2px;height=2px;mirror=x;fill=light;}
   }
+  chart boot:enamel_shade{}
+  chart shin:polished_trim{}
+  chart belt:enamel_ink{}
+  chart tunic:enamel_coat{}
+  chart collar:polished_trim{}
+  chart bib:enamel_light{}
+  chart heart:enamel_signal{}
+  chart hamper:enamel_shade{}
+  chart band:polished_trim{}
+  chart apple:enamel_signal{}
+  chart hood:enamel_coat{}
+  chart gaze flat{fill=ink;stamp glance{face_role=eye;at=(0px,0px);protect=true;}}
+  chart stalk:enamel_shade{}
+  chart leaf:enamel_coat{}
+  chart socket:polished_trim{}
+  chart shaft:enamel_shade{}
+  chart palm:enamel_ink{}
+  chart fang:polished_trim{}
+  chart thumb:polished_trim{}
+  chart cuff:polished_trim{}
+  chart arm:enamel_shade{}
+  chart mitt:enamel_coat{}
+  tone painterly;
+  grain soft{seed=43;}
+ }
+}
 }

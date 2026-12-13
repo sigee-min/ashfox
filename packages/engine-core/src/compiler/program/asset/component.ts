@@ -75,7 +75,25 @@ const buildPorts = (
         `Component port "${port.id}" is declared more than once.`,
       );
     }
-    const target = context.resolve(state, port.type, portKind(port.domain));
+    const target = context.resolve(
+      state,
+      port.type,
+      port.domain === 'surface' ? undefined : portKind(port.domain),
+    );
+    if (
+      port.domain === 'surface' &&
+      target &&
+      target.declaration.kind !== 'surface-contract' &&
+      !(target.declaration.kind === 'surface' && target.declaration.contract === null)
+    ) {
+      context.issue(
+        state.path,
+        port.span,
+        'asset.symbol-kind',
+        'Expected a shared contract or a surface with an inferred contract.',
+      );
+      continue;
+    }
     if (target === null) continue;
     const typed = freeze({
       direction: port.direction,

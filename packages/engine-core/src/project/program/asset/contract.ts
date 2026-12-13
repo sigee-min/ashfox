@@ -1,5 +1,5 @@
 import type { TypedDesign } from '../syntax/schemas';
-import type { ProgramExpr, ProgramTextureDecl } from '../syntax/contract';
+import type { ChartBody, ProgramExpr, SourceTexture } from '../syntax/contract';
 import type { SourceSpan } from '../../source/contract';
 import type { AssetQualityProfile } from '../../../model/compiled';
 import type { HitZoneShape } from '../../../model/hitzone';
@@ -146,12 +146,18 @@ export interface AssetSurfaceContractDecl {
   readonly span: SourceSpan;
 }
 
+export interface AssetStyleDecl extends ChartBody {
+  readonly kind: 'style';
+  readonly exported: boolean;
+  readonly id: string;
+  readonly span: SourceSpan;
+}
 export interface AssetSurfaceDecl {
   readonly kind: 'surface';
   readonly exported: boolean;
   readonly id: string;
-  readonly contract: AssetQualifiedName;
-  readonly texture: ProgramTextureDecl | null;
+  readonly contract: AssetQualifiedName | null;
+  readonly texture: SourceTexture | null;
   readonly material: 'opaque' | 'cutout' | 'double' | null;
   readonly materialProperties?: readonly AssetPropertyDecl[];
   readonly span: SourceSpan;
@@ -163,7 +169,7 @@ export interface AssetChartAbiDecl {
   readonly layout: 'box' | 'flat';
   readonly width: ProgramExpr | null;
   readonly height: ProgramExpr | null;
-  readonly coverage: 'opaque' | 'binary' | 'optional' | null;
+  readonly coverage: 'opaque' | 'binary' | 'optional';
   readonly span: SourceSpan;
 }
 
@@ -334,6 +340,7 @@ export type AssetDeclaration =
   | AssetRigContractDecl
   | AssetSkeletonDecl
   | AssetSurfaceContractDecl
+  | AssetStyleDecl
   | AssetSurfaceDecl
   | AssetComponentDecl
   | AssetMotionDecl

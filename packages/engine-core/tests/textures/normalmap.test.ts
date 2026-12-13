@@ -390,7 +390,7 @@ model main {
   skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
   component Body {
     requires rig skeleton: R;
-    requires surface skin: wood.WoodSurface;
+    requires surface skin: wood.oak_timber;
     bind bone root to skeleton.root;
     geometry {
       bone root {

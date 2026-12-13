@@ -4,50 +4,46 @@ module foliage{
 import "std/model/motion/nature" as nat;
 export surface contract GrassSurface{chart blade flat{coverage=optional;}material=double;}
 export surface contract FernSurface{chart frond flat{coverage=optional;}material=double;}
-export surface contract ReedSurface{chart stalk box{coverage=opaque;}chart cattail box{coverage=opaque;}chart blade flat{coverage=optional;}material=double;}
-export surface contract FallenLogSurface{chart bark box{coverage=opaque;}chart bark_top box{coverage=opaque;}chart hollow box{coverage=opaque;}chart stub box{coverage=opaque;}chart moss box{coverage=opaque;}chart fungus box{coverage=opaque;}material=double;}
-export surface contract ShrubSurface{chart stem box{coverage=opaque;}chart leaf_low flat{coverage=optional;}chart leaf_mid flat{coverage=optional;}chart leaf_top flat{coverage=optional;}material=double;}
-export surface contract BushSurface{chart stem box{coverage=opaque;}chart leaf_low flat{coverage=optional;}chart leaf_mid flat{coverage=optional;}chart leaf_top flat{coverage=optional;}chart berry flat{coverage=optional;}material=double;}
-export surface contract HedgeSurface{chart stem box{coverage=opaque;}chart leaf_low flat{coverage=optional;}chart leaf_top flat{coverage=optional;}material=double;}
-export surface contract TreeSurface{chart bark box{coverage=opaque;}chart crown_low flat{coverage=optional;}chart crown_mid flat{coverage=optional;}chart crown_top flat{coverage=optional;}material=double;}
-
+export surface contract ReedSurface{chart stalk box{}chart cattail box{}chart blade flat{coverage=optional;}material=double;}
+export surface contract FallenLogSurface{chart bark box{}chart bark_top box{}chart hollow box{}chart stub box{}chart moss box{}chart fungus box{}material=double;}
+export surface contract ShrubSurface{chart stem box{}chart leaf_low flat{coverage=optional;}chart leaf_mid flat{coverage=optional;}chart leaf_top flat{coverage=optional;}material=double;}
+export surface contract BushSurface{chart stem box{}chart leaf_low flat{coverage=optional;}chart leaf_mid flat{coverage=optional;}chart leaf_top flat{coverage=optional;}chart berry flat{coverage=optional;}material=double;}
+export surface contract HedgeSurface{chart stem box{}chart leaf_low flat{coverage=optional;}chart leaf_top flat{coverage=optional;}material=double;}
+export surface contract TreeSurface{chart bark box{}chart crown_low flat{coverage=optional;}chart crown_mid flat{coverage=optional;}chart crown_top flat{coverage=optional;}material=double;}
 export component GrassTuft(param tuft_scale:ratio=1){
 requires rig skeleton:nat.FoliageRig;requires surface skin:GrassSurface;
 bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
-geometry{bone R{bone T{bone C{bone xcross{pivot=(0u,0u,0u);rotation=(0deg,45deg,0deg);
-plane a{origin=(-8u*tuft_scale,0u,0u);size=(16u*tuft_scale,16u*tuft_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.blade;}
-plane b{origin=(0u,0u,-8u*tuft_scale);size=(16u*tuft_scale,16u*tuft_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.blade;}
+geometry{bone R{bone T{bone C{bone xcross{pivot=(0,0,0);rotation=(0,45deg,0);
+plane a{origin=(-8u*tuft_scale,0,0);size=(16u*tuft_scale,16u*tuft_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.blade;}
+plane b{origin=(0,0,-8u*tuft_scale);size=(16u*tuft_scale,16u*tuft_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.blade;}
 }}}}}}
-
 export component FernCluster(param fern_scale:ratio=1){
 requires rig skeleton:nat.FoliageRig;requires surface skin:FernSurface;
 bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
-geometry{bone R{bone T{bone C{bone xcross{pivot=(0u,0u,0u);rotation=(0deg,45deg,0deg);
-plane a{origin=(-8u*fern_scale,0u,0u);size=(16u*fern_scale,16u*fern_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.frond;}
-plane b{origin=(0u,0u,-8u*fern_scale);size=(16u*fern_scale,16u*fern_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.frond;}
+geometry{bone R{bone T{bone C{bone xcross{pivot=(0,0,0);rotation=(0,45deg,0);
+plane a{origin=(-8u*fern_scale,0,0);size=(16u*fern_scale,16u*fern_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.frond;}
+plane b{origin=(0,0,-8u*fern_scale);size=(16u*fern_scale,16u*fern_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.frond;}
 }}}}}}
-
 export component Reeds(param reed_scale:ratio=1){
 requires rig skeleton:nat.FoliageRig;requires surface skin:ReedSurface;
 bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
 geometry{bone R{bone T{bone C{
-cube sa{origin=(-2u*reed_scale,0u,-2u*reed_scale);size=(1u*reed_scale,16u*reed_scale,1u*reed_scale);surface=skin.stalk;}
-cube sb{origin=(1u*reed_scale,0u,-1u*reed_scale);size=(1u*reed_scale,16u*reed_scale,1u*reed_scale);surface=skin.stalk;}
-cube sc{origin=(0u,0u,1u*reed_scale);size=(1u*reed_scale,16u*reed_scale,1u*reed_scale);surface=skin.stalk;}
+cube sa{origin=(-2u*reed_scale,0,-2u*reed_scale);size=(1u*reed_scale,16u*reed_scale,1u*reed_scale);surface=skin.stalk;}
+cube sb{origin=(1u*reed_scale,0,-1u*reed_scale);size=(1u*reed_scale,16u*reed_scale,1u*reed_scale);surface=skin.stalk;}
+cube sc{origin=(0,0,1u*reed_scale);size=(1u*reed_scale,16u*reed_scale,1u*reed_scale);surface=skin.stalk;}
 cube ha{origin=(-2.5u*reed_scale,13u*reed_scale,-2.5u*reed_scale);size=(2u*reed_scale,4u*reed_scale,2u*reed_scale);surface=skin.cattail;}
 cube hc{origin=(-0.5u*reed_scale,13u*reed_scale,0.5u*reed_scale);size=(2u*reed_scale,4u*reed_scale,2u*reed_scale);surface=skin.cattail;}
-bone xcross{pivot=(0u,0u,0u);rotation=(0deg,45deg,0deg);
-plane ba{origin=(-8u*reed_scale,0u,0u);size=(16u*reed_scale,16u*reed_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.blade;}
-plane bb{origin=(0u,0u,-8u*reed_scale);size=(16u*reed_scale,16u*reed_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.blade;}
+bone xcross{pivot=(0,0,0);rotation=(0,45deg,0);
+plane ba{origin=(-8u*reed_scale,0,0);size=(16u*reed_scale,16u*reed_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.blade;}
+plane bb{origin=(0,0,-8u*reed_scale);size=(16u*reed_scale,16u*reed_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.blade;}
 }}}}}}
-
 export component FallenLog(param log_scale:ratio=1){
 requires rig skeleton:nat.FoliageRig;requires surface skin:FallenLogSurface;
 bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
 geometry{bone R{
-cube wn{origin=(-11u*log_scale,0u,-4u*log_scale);size=(22u,5u,2u);surface=skin.bark;}
-cube ws{origin=(-11u*log_scale,0u,2u*log_scale);size=(22u,5u,2u);surface=skin.bark;}
-cube fl{origin=(-10u*log_scale,0u,-2u*log_scale);size=(20u,2u,4u);surface=skin.hollow;}
+cube wn{origin=(-11u*log_scale,0,-4u*log_scale);size=(22u,5u,2u);surface=skin.bark;}
+cube ws{origin=(-11u*log_scale,0,2u*log_scale);size=(22u,5u,2u);surface=skin.bark;}
+cube fl{origin=(-10u*log_scale,0,-2u*log_scale);size=(20u,2u,4u);surface=skin.hollow;}
 bone T{
 cube rf{origin=(-11u*log_scale,5u*log_scale,-3.5u*log_scale);size=(22u,2u,7u);surface=skin.bark_top;}
 cube sb{origin=(3.5u*log_scale,6.5u*log_scale,-2.5u*log_scale);size=(3u,3u,3u);surface=skin.stub;}
@@ -59,12 +55,11 @@ cube fa{origin=(-6.5u*log_scale,3.5u*log_scale,-5.5u*log_scale);size=(4u,1u,2u);
 cube fb{origin=(-3u*log_scale,2.2u*log_scale,-5.2u*log_scale);size=(4u,1u,2u);surface=skin.fungus;}
 cube fc{origin=(5.5u*log_scale,2.8u*log_scale,-5.2u*log_scale);size=(4u,1u,2u);surface=skin.fungus;}
 }}}}}
-
 export component Bush(param bush_scale:ratio=1){
 requires rig skeleton:nat.FoliageRig;requires surface skin:ShrubSurface;
 bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
 geometry{bone R{
-cube s0{origin=(-1.5u*bush_scale,0u,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_scale,3u*bush_scale);surface=skin.stem;}
+cube s0{origin=(-1.5u*bush_scale,0,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_scale,3u*bush_scale);surface=skin.stem;}
 cube s1{origin=(-1.5u*bush_scale,3u*bush_scale,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_scale,3u*bush_scale);surface=skin.stem;}
 cube bw{origin=(-4.5u*bush_scale,3u*bush_scale,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_scale,3u*bush_scale);mirror_x=be;surface=skin.stem;}
 bone T{bone C{
@@ -78,12 +73,11 @@ plane ml{origin=(-4u*bush_scale,5u*bush_scale,-4u*bush_scale);size=(8u*bush_scal
 plane mr{origin=(4u*bush_scale,5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_mid;}
 plane tt{origin=(-4u*bush_scale,13u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,0,1);surface=skin.leaf_top;}
 }}}}}
-
 export component BerryBush(param bush_scale:ratio=1){
 requires rig skeleton:nat.FoliageRig;requires surface skin:BushSurface;
 bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
 geometry{bone R{
-cube s0{origin=(-1.5u*bush_scale,0u,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_scale,3u*bush_scale);surface=skin.stem;}
+cube s0{origin=(-1.5u*bush_scale,0,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_scale,3u*bush_scale);surface=skin.stem;}
 cube s1{origin=(-1.5u*bush_scale,3u*bush_scale,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_scale,3u*bush_scale);surface=skin.stem;}
 cube bw{origin=(-4.5u*bush_scale,3u*bush_scale,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_scale,3u*bush_scale);mirror_x=be;surface=skin.stem;}
 bone T{bone C{
@@ -101,30 +95,28 @@ plane bb{origin=(-4u*bush_scale,2.5u*bush_scale,-4.1u*bush_scale);size=(8u*bush_
 plane bl{origin=(-4.1u*bush_scale,2.5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.berry;}
 plane br{origin=(4.1u*bush_scale,2.5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.berry;}
 }}}}}
-
 export component Hedge(param hedge_scale:ratio=1){
 requires rig skeleton:nat.FoliageRig;requires surface skin:HedgeSurface;
 bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
 geometry{bone R{
-cube sc{origin=(-1u*hedge_scale,0u,-1u*hedge_scale);size=(2u*hedge_scale,10u*hedge_scale,2u*hedge_scale);surface=skin.stem;}
-cube sl{origin=(-6u*hedge_scale,0u,-1u*hedge_scale);size=(2u*hedge_scale,10u*hedge_scale,2u*hedge_scale);mirror_x=sr;surface=skin.stem;}
+cube sc{origin=(-1u*hedge_scale,0,-1u*hedge_scale);size=(2u*hedge_scale,10u*hedge_scale,2u*hedge_scale);surface=skin.stem;}
+cube sl{origin=(-6u*hedge_scale,0,-1u*hedge_scale);size=(2u*hedge_scale,10u*hedge_scale,2u*hedge_scale);mirror_x=sr;surface=skin.stem;}
 bone T{bone C{
-plane hfl{origin=(-8u*hedge_scale,0u,4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane hfr{origin=(0u,0u,4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane hbl{origin=(-8u*hedge_scale,0u,-4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane hbr{origin=(0u,0u,-4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane hl{origin=(-8u*hedge_scale,0u,-4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane hr{origin=(8u*hedge_scale,0u,-4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_low;}
+plane hfl{origin=(-8u*hedge_scale,0,4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
+plane hfr{origin=(0,0,4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
+plane hbl{origin=(-8u*hedge_scale,0,-4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
+plane hbr{origin=(0,0,-4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
+plane hl{origin=(-8u*hedge_scale,0,-4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_low;}
+plane hr{origin=(8u*hedge_scale,0,-4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_low;}
 plane ht{origin=(-8u*hedge_scale,10u*hedge_scale,-4u*hedge_scale);size=(16u*hedge_scale,8u*hedge_scale);u_axis=(1,0,0);v_axis=(0,0,1);surface=skin.leaf_top;}
 }}}}}
-
 export component OakTree(param tree_scale:ratio=1){
 requires rig skeleton:nat.FoliageRig;requires surface skin:TreeSurface;
 bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
 geometry{bone R{
-cube t0{origin=(-3u*tree_scale,0u,-3u*tree_scale);size=(6u*tree_scale,6u*tree_scale,6u*tree_scale);surface=skin.bark;}
+cube t0{origin=(-3u*tree_scale,0,-3u*tree_scale);size=(6u*tree_scale,6u*tree_scale,6u*tree_scale);surface=skin.bark;}
 cube t1{origin=(-3u*tree_scale,6u*tree_scale,-3u*tree_scale);size=(6u*tree_scale,6u*tree_scale,6u*tree_scale);surface=skin.bark;}
-cube rw{origin=(-9u*tree_scale,0u,-3u*tree_scale);size=(6u*tree_scale,6u*tree_scale,6u*tree_scale);mirror_x=re;surface=skin.bark;}
+cube rw{origin=(-9u*tree_scale,0,-3u*tree_scale);size=(6u*tree_scale,6u*tree_scale,6u*tree_scale);mirror_x=re;surface=skin.bark;}
 bone T{
 cube t2{origin=(-3u*tree_scale,12u*tree_scale,-3u*tree_scale);size=(6u*tree_scale,6u*tree_scale,6u*tree_scale);surface=skin.bark;}
 cube t3{origin=(-3u*tree_scale,18u*tree_scale,-3u*tree_scale);size=(6u*tree_scale,6u*tree_scale,6u*tree_scale);surface=skin.bark;}
@@ -142,12 +134,11 @@ plane ml{origin=(-6u*tree_scale,20u*tree_scale,-6u*tree_scale);size=(12u*tree_sc
 plane mr{origin=(6u*tree_scale,20u*tree_scale,-6u*tree_scale);size=(12u*tree_scale,8u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_mid;}
 plane tt{origin=(-6u*tree_scale,28u*tree_scale,-6u*tree_scale);size=(12u*tree_scale,12u*tree_scale);u_axis=(1,0,0);v_axis=(0,0,1);surface=skin.crown_top;}
 }}}}}
-
 export component BirchTree(param tree_scale:ratio=1){
 requires rig skeleton:nat.FoliageRig;requires surface skin:TreeSurface;
 bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
 geometry{bone R{
-cube t0{origin=(-2u*tree_scale,0u,-2u*tree_scale);size=(4u*tree_scale,6u*tree_scale,4u*tree_scale);surface=skin.bark;}
+cube t0{origin=(-2u*tree_scale,0,-2u*tree_scale);size=(4u*tree_scale,6u*tree_scale,4u*tree_scale);surface=skin.bark;}
 cube t1{origin=(-2u*tree_scale,6u*tree_scale,-2u*tree_scale);size=(4u*tree_scale,6u*tree_scale,4u*tree_scale);surface=skin.bark;}
 bone T{
 cube t2{origin=(-2u*tree_scale,12u*tree_scale,-2u*tree_scale);size=(4u*tree_scale,6u*tree_scale,4u*tree_scale);surface=skin.bark;}
@@ -165,12 +156,11 @@ plane ml{origin=(-4u*tree_scale,24u*tree_scale,-4u*tree_scale);size=(8u*tree_sca
 plane mr{origin=(4u*tree_scale,24u*tree_scale,-4u*tree_scale);size=(8u*tree_scale,6u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_mid;}
 plane tt{origin=(-4u*tree_scale,30u*tree_scale,-4u*tree_scale);size=(8u*tree_scale,8u*tree_scale);u_axis=(1,0,0);v_axis=(0,0,1);surface=skin.crown_top;}
 }}}}}
-
 export component PineTree(param tree_scale:ratio=1){
 requires rig skeleton:nat.FoliageRig;requires surface skin:TreeSurface;
 bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
 geometry{bone R{
-cube t0{origin=(-2.5u*tree_scale,0u,-2.5u*tree_scale);size=(5u*tree_scale,6u*tree_scale,5u*tree_scale);surface=skin.bark;}
+cube t0{origin=(-2.5u*tree_scale,0,-2.5u*tree_scale);size=(5u*tree_scale,6u*tree_scale,5u*tree_scale);surface=skin.bark;}
 cube t1{origin=(-2.5u*tree_scale,6u*tree_scale,-2.5u*tree_scale);size=(5u*tree_scale,6u*tree_scale,5u*tree_scale);surface=skin.bark;}
 cube t2{origin=(-2.5u*tree_scale,12u*tree_scale,-2.5u*tree_scale);size=(5u*tree_scale,6u*tree_scale,5u*tree_scale);surface=skin.bark;}
 bone T{

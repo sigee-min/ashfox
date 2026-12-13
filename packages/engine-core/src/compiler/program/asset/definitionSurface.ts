@@ -1,3 +1,4 @@
+import type { ChartResolver } from './styles';
 import type { ProgramTextureStampDecl } from '../../../project/program/syntax/contract';
 import { freeze } from '../../../immutable';
 import type {
@@ -90,15 +91,7 @@ const buildSurfaceContractCharts = (
       );
     }
     const sizes = optionalChartSizes(chart, state.path, context.issue);
-    if (chart.coverage === null) {
-      context.issue(
-        state.path,
-        chart.span,
-        'asset.missing-coverage',
-        'Surface charts require an explicit coverage policy.',
-      );
-    }
-    if (sizes !== null && chart.coverage !== null) {
+    if (sizes !== null) {
       charts[chart.id] = freeze({
         id: chart.id,
         layout: chart.layout,
@@ -112,12 +105,31 @@ const buildSurfaceContractCharts = (
   return freeze(charts);
 };
 
+const inferredContract = (
+  surface: AssetSurfaceDecl,
+  texture: AssetUnloweredTextureSource | null,
+): AssetSurfaceContractDecl => ({
+  ...surface,
+  kind: 'surface-contract',
+  charts: (texture?.payload.statements ?? [])
+    .filter((s) => s.kind === 'chart')
+    .map((chart) => ({
+      kind: 'chart-abi',
+      id: chart.id,
+      layout: chart.layout,
+      width: null,
+      height: null,
+      coverage: chart.statements.some((s) => s.kind === 'mask') ? 'binary' : 'opaque',
+      span: chart.span,
+    })),
+});
+
 export const buildSurfaceContract = (
   context: AssemblyContext,
   state: AssemblyState,
   entry: AssemblyEntry,
+  declaration: AssetSurfaceContractDecl,
 ): TypedSurfaceContract | null => {
-  const declaration = entry.declaration as AssetSurfaceContractDecl;
   if (declaration.material === null) {
     context.issue(
       state.path,
@@ -134,18 +146,6 @@ export const buildSurfaceContract = (
     material: declaration.material,
     span: declaration.span,
   });
-};
-
-const mapChanged = <T>(entries: readonly T[], resolve: (entry: T) => T): readonly T[] => {
-  let changed: T[] | undefined;
-  for (let i = 0; i < entries.length; i++) {
-    const original = entries[i]!;
-    const resolved = resolve(original);
-    if (original === resolved) continue;
-    changed ??= entries.slice();
-    changed[i] = resolved;
-  }
-  return changed ? freeze(changed) : entries;
 };
 
 const resolveStamp = (
@@ -177,43 +177,46 @@ const resolveStamp = (
 };
 
 const resolveTextureResources = (
-  texture: AssetUnloweredTextureSource['payload'],
+  texture: NonNullable<AssetSurfaceDecl['texture']>,
   context: AssemblyContext,
   state: AssemblyState,
+  resolveChart: ChartResolver,
 ): AssetUnloweredTextureSource['payload'] => {
-  const statements = mapChanged(texture.statements, (chart) => {
-    if (chart.kind === 'stamp-decl') return resolveStamp(chart, context, state);
-    if (chart.kind !== 'chart') return chart;
-    const children = mapChanged(chart.statements, (stmt) => {
-      if (stmt.kind !== 'mask' || stmt.source.kind === 'inline') return stmt;
-      const decl = context.resolve(state, stmt.source, 'mask')?.declaration;
-      if (decl?.kind !== 'mask') return stmt;
-      return freeze({ ...stmt, source: freeze({ kind: 'inline' as const, shapes: decl.shapes }) });
-    });
-    return children === chart.statements ? chart : freeze({ ...chart, statements: children });
+  const statements = texture.statements.map((item) => {
+    if (item.kind === 'stamp-decl') return resolveStamp(item, context, state);
+    if (item.kind !== 'chart') return item;
+    return resolveChart(state, item);
   });
-  return statements === texture.statements ? texture : freeze({ ...texture, statements });
+  return freeze({ ...texture, statements: freeze(statements) });
 };
 
 export const buildSurface = (
   context: AssemblyContext,
   state: AssemblyState,
   entry: AssemblyEntry,
-  contracts: Readonly<Record<string, TypedSurfaceContract>>,
+  contracts: Record<string, TypedSurfaceContract>,
+  resolveChart: ChartResolver,
 ): TypedSurface | null => {
   const declaration = entry.declaration as AssetSurfaceDecl;
-  const contractEntry = context.resolve(state, declaration.contract, 'surface-contract');
-  const contract = contractEntry === null ? null : contracts[contractEntry.symbol.key];
-  if (contractEntry === null) return null;
-  if (contract === null || contract === undefined) {
-    context.issue(
-      state.path,
-      declaration.contract.span,
-      'asset.internal-reference',
-      'Resolved surface contract is missing from the typed HIR index.',
-    );
-    return null;
-  }
+  const contractEntry =
+    declaration.contract === null
+      ? entry
+      : context.resolve(state, declaration.contract, 'surface-contract');
+  if (!contractEntry) return null;
+  const textureSource: AssetUnloweredTextureSource | null =
+    declaration.texture === null
+      ? null
+      : freeze({
+          kind: 'unlowered-texture-source',
+          payload: resolveTextureResources(declaration.texture, context, state, resolveChart),
+          span: declaration.texture.span,
+        });
+  const contract =
+    declaration.contract === null
+      ? buildSurfaceContract(context, state, entry, inferredContract(declaration, textureSource))
+      : contracts[contractEntry.symbol.key];
+  if (!contract) return null;
+  if (declaration.contract === null) contracts[entry.symbol.key] = contract;
   if (declaration.material === null || declaration.material !== contract.material) {
     context.issue(
       state.path,
@@ -222,14 +225,6 @@ export const buildSurface = (
       'A concrete surface must explicitly use its contract material.',
     );
   }
-  const textureSource: AssetUnloweredTextureSource | null =
-    declaration.texture === null
-      ? null
-      : freeze({
-          kind: 'unlowered-texture-source',
-          payload: resolveTextureResources(declaration.texture, context, state),
-          span: declaration.texture.span,
-        });
   validateConcreteSurfaceCharts(
     textureSource,
     contract,

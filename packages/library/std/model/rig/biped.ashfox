@@ -1,250 +1,238 @@
 ashfox 1
-module biped {
-  import "std/model/armor/slots" as armor;
-
-  export socket contract HandGrip {
-  }
-
-  export socket contract CapeMount {
-  }
-
-  export socket contract HeadMount {
-  }
-
-  export rig contract BipedRig {
-    joint root { parent = none; role = root; channels = (rotation, scale); }
-    joint pelvis { parent = root; role = pelvis; channels = (position, rotation); }
-    joint spine { parent = pelvis; role = body; channels = rotation; }
-    joint chest { parent = spine; role = body; channels = rotation; }
-    joint neck { parent = chest; role = body; channels = rotation; }
-    joint head { parent = neck; role = head; channels = rotation; }
-    joint left_arm { parent = chest; role = arm; channels = rotation; mirror = right_arm; }
-    joint left_forearm { parent = left_arm; role = arm; channels = rotation; mirror = right_forearm; }
-    joint left_hand { parent = left_forearm; role = arm; channels = rotation; mirror = right_hand; }
-    joint right_arm { parent = chest; role = arm; channels = rotation; mirror = left_arm; }
-    joint right_forearm { parent = right_arm; role = arm; channels = rotation; mirror = left_forearm; }
-    joint right_hand { parent = right_forearm; role = arm; channels = rotation; mirror = left_hand; }
-    joint weapon { parent = right_hand; role = weapon; channels = rotation; }
-    joint left_leg { parent = pelvis; role = leg; channels = rotation; mirror = right_leg; }
-    joint left_shin { parent = left_leg; role = leg; channels = rotation; mirror = right_shin; }
-    joint left_foot { parent = left_shin; role = leg; channels = rotation; mirror = right_foot; }
-    joint right_leg { parent = pelvis; role = leg; channels = rotation; mirror = left_leg; }
-    joint right_shin { parent = right_leg; role = leg; channels = rotation; mirror = left_shin; }
-    joint right_foot { parent = right_shin; role = leg; channels = rotation; mirror = left_foot; }
-
-    chain spine = [pelvis, spine, chest, neck, head];
-    chain arm_l = [left_arm, left_forearm, left_hand];
-    chain arm_r = [right_arm, right_forearm, right_hand];
-    chain leg_l = [left_leg, left_shin, left_foot];
-    chain leg_r = [right_leg, right_shin, right_foot];
-
-    anchor weapon_tip { joint = weapon; offset = (0u, 0u, -14u); }
-    anchor foot_l { joint = left_foot; offset = (0u, -1.5u, 0u); }
-    anchor foot_r { joint = right_foot; offset = (0u, -1.5u, 0u); }
-
-    socket main_hand: HandGrip {
-      joint = weapon;
-      capacity = one;
-      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    }
-    socket off_hand: HandGrip {
-      joint = left_hand;
-      capacity = one;
-      frame { origin = (0u, -1.5u, -1u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    }
-    socket back_mount: CapeMount {
-      joint = chest;
-      capacity = one;
-      frame { origin = (0u, 5.5u, 2.2u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    }
-    socket head_mount: HeadMount {
-      joint = head;
-      capacity = one;
-      frame { origin = (0u, 7u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    }
-    socket armor_head: armor.ArmorSlot {
-      joint = head;
-      capacity = one;
-      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    }
-    socket armor_chest: armor.ArmorSlot {
-      joint = chest;
-      capacity = one;
-      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    }
-    socket armor_shoulder_l: armor.ArmorSlot {
-      joint = left_arm;
-      capacity = one;
-      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    }
-    socket armor_shoulder_r: armor.ArmorSlot {
-      joint = right_arm;
-      capacity = one;
-      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    }
-    socket armor_arm_l: armor.ArmorSlot {
-      joint = left_forearm;
-      capacity = one;
-      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    }
-    socket armor_arm_r: armor.ArmorSlot {
-      joint = right_forearm;
-      capacity = one;
-      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    }
-    socket armor_hand_l: armor.ArmorSlot {
-      joint = left_hand;
-      capacity = one;
-      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    }
-    socket armor_hand_r: armor.ArmorSlot {
-      joint = right_hand;
-      capacity = one;
-      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    }
-    socket armor_waist: armor.ArmorSlot {
-      joint = pelvis;
-      capacity = one;
-      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    }
-    socket armor_back: armor.ArmorSlot {
-      joint = chest;
-      capacity = one;
-      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    }
-    socket armor_leg_l: armor.ArmorSlot {
-      joint = left_leg;
-      capacity = one;
-      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    }
-    socket armor_leg_r: armor.ArmorSlot {
-      joint = right_leg;
-      capacity = one;
-      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    }
-    socket armor_foot_l: armor.ArmorSlot {
-      joint = left_foot;
-      capacity = one;
-      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    }
-    socket armor_foot_r: armor.ArmorSlot {
-      joint = right_foot;
-      capacity = one;
-      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    }
-  }
-
-  export skeleton BipedSkeleton implements BipedRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-    bind pelvis { parent_origin = (0u, 12u, 0u); }
-    bind spine { parent_origin = (0u, 2u, 0u); }
-    bind chest { parent_origin = (0u, 3.5u, 0u); }
-    bind neck { parent_origin = (0u, 6u, 0u); }
-    bind head { parent_origin = (0u, 1.5u, 0u); }
-    bind left_arm { parent_origin = (-5.5u, 4.5u, 0u); }
-    bind left_forearm { parent_origin = (0u, -5.5u, 0u); }
-    bind left_hand { parent_origin = (0u, -4.5u, 0u); }
-    bind right_arm { parent_origin = (5.5u, 4.5u, 0u); }
-    bind right_forearm { parent_origin = (0u, -5.5u, 0u); }
-    bind right_hand { parent_origin = (0u, -4.5u, 0u); }
-    bind weapon { parent_origin = (0u, -1.5u, -0.5u); }
-    bind left_leg { parent_origin = (-2u, 0u, 0u); }
-    bind left_shin { parent_origin = (0u, -6u, 0u); }
-    bind left_foot { parent_origin = (0u, -4.5u, 0u); }
-    bind right_leg { parent_origin = (2u, 0u, 0u); }
-    bind right_shin { parent_origin = (0u, -6u, 0u); }
-    bind right_foot { parent_origin = (0u, -4.5u, 0u); }
-  }
-
-  // Compact hunched goblin proportions (~30u total) on the canonical BipedRig.
-  export skeleton GoblinBipedSkeleton implements BipedRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-    bind pelvis { parent_origin = (0u, 11.5u, 0u); }
-    bind spine { parent_origin = (0u, 2.5u, 0u); }
-    bind chest { parent_origin = (0u, 3.2u, 0u); }
-    bind neck { parent_origin = (0u, 5.4u, -0.5u); }
-    bind head { parent_origin = (0u, 1u, -0.5u); }
-    bind left_arm { parent_origin = (-5.5u, 4.2u, 0u); }
-    bind left_forearm { parent_origin = (0u, -5u, 0u); }
-    bind left_hand { parent_origin = (0u, -4u, 0u); }
-    bind right_arm { parent_origin = (5.5u, 4.2u, 0u); }
-    bind right_forearm { parent_origin = (0u, -5u, 0u); }
-    bind right_hand { parent_origin = (0u, -4u, 0u); }
-    bind weapon { parent_origin = (0u, -1.5u, -1u); }
-    bind left_leg { parent_origin = (-2.2u, 0u, 0u); }
-    bind left_shin { parent_origin = (0u, -5.5u, 0u); }
-    bind left_foot { parent_origin = (0u, -4.5u, 0u); }
-    bind right_leg { parent_origin = (2.2u, 0u, 0u); }
-    bind right_shin { parent_origin = (0u, -5.5u, 0u); }
-    bind right_foot { parent_origin = (0u, -4.5u, 0u); }
-  }
-
-  // Stocky broad-chested dwarf proportions (~26u total) on the canonical BipedRig.
-  export skeleton DwarfBipedSkeleton implements BipedRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-    bind pelvis { parent_origin = (0u, 7u, 0u); }
-    bind spine { parent_origin = (0u, 1.8u, 0u); }
-    bind chest { parent_origin = (0u, 2.6u, 0u); }
-    bind neck { parent_origin = (0u, 4.4u, 0u); }
-    bind head { parent_origin = (0u, 0.8u, 0u); }
-    bind left_arm { parent_origin = (-8.6u, 3.8u, 0u); }
-    bind left_forearm { parent_origin = (0u, -4.5u, 0u); }
-    bind left_hand { parent_origin = (0u, -3.6u, 0u); }
-    bind right_arm { parent_origin = (8.6u, 3.8u, 0u); }
-    bind right_forearm { parent_origin = (0u, -4.5u, 0u); }
-    bind right_hand { parent_origin = (0u, -3.6u, 0u); }
-    bind weapon { parent_origin = (0u, -1.35u, -1.1u); }
-    bind left_leg { parent_origin = (-2.7u, 0u, 0u); }
-    bind left_shin { parent_origin = (0u, -3.5u, 0u); }
-    bind left_foot { parent_origin = (0u, -2.2u, 0u); }
-    bind right_leg { parent_origin = (2.7u, 0u, 0u); }
-    bind right_shin { parent_origin = (0u, -3.5u, 0u); }
-    bind right_foot { parent_origin = (0u, -2.2u, 0u); }
-  }
-
-  // 1.5x Warlord frame on the canonical BipedRig.
-  export skeleton WarlordBipedSkeleton implements BipedRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-    bind pelvis { parent_origin = (0u, 18u, 0u); }
-    bind spine { parent_origin = (0u, 3u, 0u); }
-    bind chest { parent_origin = (0u, 5.5u, 0u); }
-    bind neck { parent_origin = (0u, 9u, -2u); }
-    bind head { parent_origin = (0u, 3.5u, -2u); }
-    bind left_arm { parent_origin = (-12.5u, 7u, 0u); }
-    bind left_forearm { parent_origin = (0u, -11u, 0u); }
-    bind left_hand { parent_origin = (0u, -10u, 0u); }
-    bind right_arm { parent_origin = (12.5u, 7u, 0u); }
-    bind right_forearm { parent_origin = (0u, -11u, 0u); }
-    bind right_hand { parent_origin = (0u, -10u, 0u); }
-    bind weapon { parent_origin = (0u, -1.75u, 0u); }
-    bind left_leg { parent_origin = (-4.5u, 0u, 0u); }
-    bind left_shin { parent_origin = (0u, -9.5u, 0u); }
-    bind left_foot { parent_origin = (0u, -6u, 0u); }
-    bind right_leg { parent_origin = (4.5u, 0u, 0u); }
-    bind right_shin { parent_origin = (0u, -9.5u, 0u); }
-    bind right_foot { parent_origin = (0u, -6u, 0u); }
-  }
-
-  // 3.5m hunched Troll frame on the canonical BipedRig.
-  export skeleton TrollBipedSkeleton implements BipedRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-    bind pelvis { parent_origin = (0u, 22u, 0u); }
-    bind spine { parent_origin = (0u, 4u, 0u); }
-    bind chest { parent_origin = (0u, 7u, -1u); }
-    bind neck { parent_origin = (0u, 10u, -4u); }
-    bind head { parent_origin = (0u, 1u, -6u); }
-    bind left_arm { parent_origin = (-13u, 8u, -1u); }
-    bind left_forearm { parent_origin = (-2u, -12u, 0u); }
-    bind left_hand { parent_origin = (0u, -15u, -1u); }
-    bind right_arm { parent_origin = (13u, 8u, -1u); }
-    bind right_forearm { parent_origin = (2u, -12u, 0u); }
-    bind right_hand { parent_origin = (0u, -15u, -1u); }
-    bind weapon { parent_origin = (0u, -4u, -0.5u); }
-    bind left_leg { parent_origin = (-6u, 0u, 0u); }
-    bind left_shin { parent_origin = (-0.5u, -11u, -1u); }
-    bind left_foot { parent_origin = (0u, -8u, 1u); }
-    bind right_leg { parent_origin = (6u, 0u, 0u); }
-    bind right_shin { parent_origin = (0.5u, -11u, -1u); }
-    bind right_foot { parent_origin = (0u, -8u, 1u); }
-  }
+module biped{
+import "std/model/armor/slots" as armor;
+export socket contract HandGrip{
+}
+export socket contract CapeMount{
+}
+export socket contract HeadMount{
+}
+export rig contract BipedRig{
+joint root{parent=none;role=root;channels=(rotation,scale);}
+joint pelvis{parent=root;role=pelvis;channels=(position,rotation);}
+joint spine{parent=pelvis;role=body;channels=rotation;}
+joint chest{parent=spine;role=body;channels=rotation;}
+joint neck{parent=chest;role=body;channels=rotation;}
+joint head{parent=neck;role=head;channels=rotation;}
+joint left_arm{parent=chest;role=arm;channels=rotation;mirror=right_arm;}
+joint left_forearm{parent=left_arm;role=arm;channels=rotation;mirror=right_forearm;}
+joint left_hand{parent=left_forearm;role=arm;channels=rotation;mirror=right_hand;}
+joint right_arm{parent=chest;role=arm;channels=rotation;mirror=left_arm;}
+joint right_forearm{parent=right_arm;role=arm;channels=rotation;mirror=left_forearm;}
+joint right_hand{parent=right_forearm;role=arm;channels=rotation;mirror=left_hand;}
+joint weapon{parent=right_hand;role=weapon;channels=rotation;}
+joint left_leg{parent=pelvis;role=leg;channels=rotation;mirror=right_leg;}
+joint left_shin{parent=left_leg;role=leg;channels=rotation;mirror=right_shin;}
+joint left_foot{parent=left_shin;role=leg;channels=rotation;mirror=right_foot;}
+joint right_leg{parent=pelvis;role=leg;channels=rotation;mirror=left_leg;}
+joint right_shin{parent=right_leg;role=leg;channels=rotation;mirror=left_shin;}
+joint right_foot{parent=right_shin;role=leg;channels=rotation;mirror=left_foot;}
+chain spine=[pelvis,spine,chest,neck,head];
+chain arm_l=[left_arm,left_forearm,left_hand];
+chain arm_r=[right_arm,right_forearm,right_hand];
+chain leg_l=[left_leg,left_shin,left_foot];
+chain leg_r=[right_leg,right_shin,right_foot];
+anchor weapon_tip{joint=weapon;offset=(0,0,-14u);}
+anchor foot_l{joint=left_foot;offset=(0,-1.5u,0);}
+anchor foot_r{joint=right_foot;offset=(0,-1.5u,0);}
+socket main_hand:HandGrip{
+joint=weapon;
+capacity=one;
+frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+}
+socket off_hand:HandGrip{
+joint=left_hand;
+capacity=one;
+frame{origin=(0,-1.5u,-1u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+}
+socket back_mount:CapeMount{
+joint=chest;
+capacity=one;
+frame{origin=(0,5.5u,2.2u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+}
+socket head_mount:HeadMount{
+joint=head;
+capacity=one;
+frame{origin=(0,7u,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+}
+socket armor_head:armor.ArmorSlot{
+joint=head;
+capacity=one;
+frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+}
+socket armor_chest:armor.ArmorSlot{
+joint=chest;
+capacity=one;
+frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+}
+socket armor_shoulder_l:armor.ArmorSlot{
+joint=left_arm;
+capacity=one;
+frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+}
+socket armor_shoulder_r:armor.ArmorSlot{
+joint=right_arm;
+capacity=one;
+frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+}
+socket armor_arm_l:armor.ArmorSlot{
+joint=left_forearm;
+capacity=one;
+frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+}
+socket armor_arm_r:armor.ArmorSlot{
+joint=right_forearm;
+capacity=one;
+frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+}
+socket armor_hand_l:armor.ArmorSlot{
+joint=left_hand;
+capacity=one;
+frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+}
+socket armor_hand_r:armor.ArmorSlot{
+joint=right_hand;
+capacity=one;
+frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+}
+socket armor_waist:armor.ArmorSlot{
+joint=pelvis;
+capacity=one;
+frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+}
+socket armor_back:armor.ArmorSlot{
+joint=chest;
+capacity=one;
+frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+}
+socket armor_leg_l:armor.ArmorSlot{
+joint=left_leg;
+capacity=one;
+frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+}
+socket armor_leg_r:armor.ArmorSlot{
+joint=right_leg;
+capacity=one;
+frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+}
+socket armor_foot_l:armor.ArmorSlot{
+joint=left_foot;
+capacity=one;
+frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+}
+socket armor_foot_r:armor.ArmorSlot{
+joint=right_foot;
+capacity=one;
+frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+}
+}
+export skeleton BipedSkeleton implements BipedRig{
+bind root{parent_origin=(0,0,0);}
+bind pelvis{parent_origin=(0,12u,0);}
+bind spine{parent_origin=(0,2u,0);}
+bind chest{parent_origin=(0,3.5u,0);}
+bind neck{parent_origin=(0,6u,0);}
+bind head{parent_origin=(0,1.5u,0);}
+bind left_arm{parent_origin=(-5.5u,4.5u,0);}
+bind left_forearm{parent_origin=(0,-5.5u,0);}
+bind left_hand{parent_origin=(0,-4.5u,0);}
+bind right_arm{parent_origin=(5.5u,4.5u,0);}
+bind right_forearm{parent_origin=(0,-5.5u,0);}
+bind right_hand{parent_origin=(0,-4.5u,0);}
+bind weapon{parent_origin=(0,-1.5u,-0.5u);}
+bind left_leg{parent_origin=(-2u,0,0);}
+bind left_shin{parent_origin=(0,-6u,0);}
+bind left_foot{parent_origin=(0,-4.5u,0);}
+bind right_leg{parent_origin=(2u,0,0);}
+bind right_shin{parent_origin=(0,-6u,0);}
+bind right_foot{parent_origin=(0,-4.5u,0);}
+}
+// Compact hunched goblin proportions (~30u total) on the canonical BipedRig.
+export skeleton GoblinBipedSkeleton implements BipedRig{
+bind root{parent_origin=(0,0,0);}
+bind pelvis{parent_origin=(0,11.5u,0);}
+bind spine{parent_origin=(0,2.5u,0);}
+bind chest{parent_origin=(0,3.2u,0);}
+bind neck{parent_origin=(0,5.4u,-0.5u);}
+bind head{parent_origin=(0,1u,-0.5u);}
+bind left_arm{parent_origin=(-5.5u,4.2u,0);}
+bind left_forearm{parent_origin=(0,-5u,0);}
+bind left_hand{parent_origin=(0,-4u,0);}
+bind right_arm{parent_origin=(5.5u,4.2u,0);}
+bind right_forearm{parent_origin=(0,-5u,0);}
+bind right_hand{parent_origin=(0,-4u,0);}
+bind weapon{parent_origin=(0,-1.5u,-1u);}
+bind left_leg{parent_origin=(-2.2u,0,0);}
+bind left_shin{parent_origin=(0,-5.5u,0);}
+bind left_foot{parent_origin=(0,-4.5u,0);}
+bind right_leg{parent_origin=(2.2u,0,0);}
+bind right_shin{parent_origin=(0,-5.5u,0);}
+bind right_foot{parent_origin=(0,-4.5u,0);}
+}
+// Stocky broad-chested dwarf proportions (~26u total) on the canonical BipedRig.
+export skeleton DwarfBipedSkeleton implements BipedRig{
+bind root{parent_origin=(0,0,0);}
+bind pelvis{parent_origin=(0,7u,0);}
+bind spine{parent_origin=(0,1.8u,0);}
+bind chest{parent_origin=(0,2.6u,0);}
+bind neck{parent_origin=(0,4.4u,0);}
+bind head{parent_origin=(0,0.8u,0);}
+bind left_arm{parent_origin=(-8.6u,3.8u,0);}
+bind left_forearm{parent_origin=(0,-4.5u,0);}
+bind left_hand{parent_origin=(0,-3.6u,0);}
+bind right_arm{parent_origin=(8.6u,3.8u,0);}
+bind right_forearm{parent_origin=(0,-4.5u,0);}
+bind right_hand{parent_origin=(0,-3.6u,0);}
+bind weapon{parent_origin=(0,-1.35u,-1.1u);}
+bind left_leg{parent_origin=(-2.7u,0,0);}
+bind left_shin{parent_origin=(0,-3.5u,0);}
+bind left_foot{parent_origin=(0,-2.2u,0);}
+bind right_leg{parent_origin=(2.7u,0,0);}
+bind right_shin{parent_origin=(0,-3.5u,0);}
+bind right_foot{parent_origin=(0,-2.2u,0);}
+}
+// 1.5x Warlord frame on the canonical BipedRig.
+export skeleton WarlordBipedSkeleton implements BipedRig{
+bind root{parent_origin=(0,0,0);}
+bind pelvis{parent_origin=(0,18u,0);}
+bind spine{parent_origin=(0,3u,0);}
+bind chest{parent_origin=(0,5.5u,0);}
+bind neck{parent_origin=(0,9u,-2u);}
+bind head{parent_origin=(0,3.5u,-2u);}
+bind left_arm{parent_origin=(-12.5u,7u,0);}
+bind left_forearm{parent_origin=(0,-11u,0);}
+bind left_hand{parent_origin=(0,-10u,0);}
+bind right_arm{parent_origin=(12.5u,7u,0);}
+bind right_forearm{parent_origin=(0,-11u,0);}
+bind right_hand{parent_origin=(0,-10u,0);}
+bind weapon{parent_origin=(0,-1.75u,0);}
+bind left_leg{parent_origin=(-4.5u,0,0);}
+bind left_shin{parent_origin=(0,-9.5u,0);}
+bind left_foot{parent_origin=(0,-6u,0);}
+bind right_leg{parent_origin=(4.5u,0,0);}
+bind right_shin{parent_origin=(0,-9.5u,0);}
+bind right_foot{parent_origin=(0,-6u,0);}
+}
+// 3.5m hunched Troll frame on the canonical BipedRig.
+export skeleton TrollBipedSkeleton implements BipedRig{
+bind root{parent_origin=(0,0,0);}
+bind pelvis{parent_origin=(0,22u,0);}
+bind spine{parent_origin=(0,4u,0);}
+bind chest{parent_origin=(0,7u,-1u);}
+bind neck{parent_origin=(0,10u,-4u);}
+bind head{parent_origin=(0,1u,-6u);}
+bind left_arm{parent_origin=(-13u,8u,-1u);}
+bind left_forearm{parent_origin=(-2u,-12u,0);}
+bind left_hand{parent_origin=(0,-15u,-1u);}
+bind right_arm{parent_origin=(13u,8u,-1u);}
+bind right_forearm{parent_origin=(2u,-12u,0);}
+bind right_hand{parent_origin=(0,-15u,-1u);}
+bind weapon{parent_origin=(0,-4u,-0.5u);}
+bind left_leg{parent_origin=(-6u,0,0);}
+bind left_shin{parent_origin=(-0.5u,-11u,-1u);}
+bind left_foot{parent_origin=(0,-8u,1u);}
+bind right_leg{parent_origin=(6u,0,0);}
+bind right_shin{parent_origin=(0.5u,-11u,-1u);}
+bind right_foot{parent_origin=(0,-8u,1u);}
+}
 }

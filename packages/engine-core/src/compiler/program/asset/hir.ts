@@ -1,3 +1,4 @@
+import { directNames } from './imports';
 import { compareText } from '@ashfox/internal-contracts';
 import type { AssetDeclaration, AssetDiagnostic } from '../../../project/program/asset/contract';
 import type {
@@ -28,17 +29,20 @@ import {
 } from './assembly';
 import { buildRigContract, buildSkeleton, buildSocketContract } from './definition';
 import { buildSurface, buildSurfaceContract } from './definitionSurface';
+import { resolveStyles } from './styles';
 import { buildComponent } from './component';
 import { buildMotion } from './motion';
 import { elaborateAssetDesigns } from './design';
 import { compareDiagnostics, nullRecord } from './diagnostics';
 
 interface BuildState extends AssemblyState {
+  readonly direct: ReadonlySet<string>;
   readonly file: WorkspaceCompilationFile;
 }
 
 interface BuildSession {
   readonly diagnostics: AssetDiagnostic[];
+  readonly direct: Map<AssemblyState, ReadonlySet<string>>;
   states: ReadonlyMap<string, BuildState>;
   declarations: number;
   treeNodes: number;
@@ -104,6 +108,7 @@ const indexState = (
     path: file.identity.path,
     file,
     imports: new Map(importTargets),
+    direct: directNames(file),
     symbols,
     exports,
   });
@@ -143,11 +148,13 @@ const resolveFor =
   (session: BuildSession, issue: AssemblyContext['issue']): AssemblyContext['resolve'] =>
   (state, name, expected) => {
     let entry: AssemblyEntry | undefined;
-    if (name.segments.length === 1) entry = state.symbols.get(name.segments[0]!);
-    else if (name.segments.length === 2) {
-      const targetKey = state.imports.get(name.segments[0]!);
+    const head = name.segments[0]!;
+    const direct = session.direct.get(state)?.has(head);
+    if (name.segments.length === 1 && !direct) entry = state.symbols.get(head);
+    else if (name.segments.length === (direct ? 1 : 2)) {
+      const targetKey = state.imports.get(head);
       const target = targetKey === undefined ? undefined : session.states.get(targetKey);
-      entry = target?.exports.get(name.segments[1]!);
+      entry = target?.exports.get(name.segments.at(-1)!);
     }
     if (entry === undefined) {
       issue(
@@ -312,10 +319,14 @@ const buildDeclarations = (
   const surfaceContracts = collect<TypedSurfaceContract>(
     states,
     'surface-contract',
-    (state, entry) => buildSurfaceContract(context, state, entry),
+    (state, entry) =>
+      entry.declaration.kind === 'surface-contract'
+        ? buildSurfaceContract(context, state, entry, entry.declaration)
+        : null,
   );
+  const resolveChart = resolveStyles(context, states, entriesOf(states, 'style'));
   const surfaces = collect<TypedSurface>(states, 'surface', (state, entry) =>
-    buildSurface(context, state, entry, surfaceContracts),
+    buildSurface(context, state, entry, surfaceContracts, resolveChart),
   );
   const components = collect<TypedComponent>(states, 'component', (state, entry) =>
     buildComponent(context, state, entry, rigs, socketContracts, surfaceContracts),
@@ -380,6 +391,7 @@ export const buildAssetHir = (closure: WorkspaceCompilationClosure): AssetHirRes
   const diagnostics: AssetDiagnostic[] = [];
   const mutableSession: BuildSession = {
     diagnostics,
+    direct: new Map(),
     states: new Map(),
     declarations: 0,
     treeNodes: 0,
@@ -393,6 +405,7 @@ export const buildAssetHir = (closure: WorkspaceCompilationClosure): AssetHirRes
     if (diagnostics.length > 0) throw new AssetBudgetAbort();
     const states = createStates(elaborated, mutableSession, issue);
     mutableSession.states = states;
+    for (const state of states.values()) mutableSession.direct.set(state, state.direct);
     const context: AssemblyContext = freeze({
       issue,
       resolve: resolveFor(mutableSession, issue),

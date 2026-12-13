@@ -27,6 +27,7 @@ module creatures {
   // reusable declarations go here
 }
 ```
+
 ```text
 ashfox 1
 model fox {
@@ -41,9 +42,8 @@ unit per source file. Start every file with `ashfox 1`.
 ### Imports and names
 
 Imports use a quoted relative path (`"./animation.ashfox"`) or built-in standard-library
-path (`"std/model/rig/biped"`) and a local alias. A declaration from an imported
-file is written as `alias.name`; a declaration in the same unit uses its local
-name.
+path ("std/model/rig/biped"). Use an alias and qualify declarations as `alias.name`,
+or import selected names directly with `import "std/core/material/metal" { worn_steel, brass };`.
 
 **Snippet — importing a reusable animation module:**
 
@@ -63,16 +63,16 @@ must use.
 
 Assignments use `name = expression;`. Common literal units are:
 
-| Literal | Meaning |
-| --- | --- |
-| `4u` | model units for positions and sizes |
-| `16px` or `16tx` | texture pixels |
-| `12deg` | rotation degrees |
-| `1.5s` | motion time in seconds |
-| `0.5` or `50%` | scale or strength ratio |
-| `16` | an integer, such as density or fps |
-| `true`, `false` | a boolean |
-| `#d16b3a` | a color |
+| Literal          | Meaning                             |
+| ---------------- | ----------------------------------- |
+| `4u`             | model units for positions and sizes |
+| `16px` or `16tx` | texture pixels                      |
+| `12deg`          | rotation degrees                    |
+| `1.5s`           | motion time in seconds              |
+| `0.5` or `50%`   | scale or strength ratio             |
+| `16`             | an integer, such as density or fps  |
+| `true`, `false`  | a boolean                           |
+| `#d16b3a`        | a color                             |
 
 Vectors use parentheses, for example `(0u, 4u, 0u)`,
 `(0deg, 10deg, 0deg)`, or `(1, 1, 1)`. Expressions can use
@@ -96,7 +96,7 @@ The supported declaration families are:
 ### Components and geometry
 
 A component owns a reusable geometry tree. A usual model component requires
-one rig contract and one surface contract, binds its geometry bones to rig
+a rig contract and a shared or inferred surface contract, binds its geometry bones to rig
 joints, and assigns a chart to every cube or plane.
 
 **Snippet — a rig-bound component:**
@@ -120,17 +120,17 @@ export component CreatureBody {
 
 Geometry nodes may be nested as follows:
 
-| Node | Required properties | Useful optional properties |
-| --- | --- | --- |
-| `bone` | none | `position`, `rotation`, `pivot`, `visible` |
-| `cube` | `origin`, `size`, one surface chart | `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x` |
-| `plane` | `origin`, `size`, `u_axis`, `v_axis`, one surface chart | `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
-| `taper` | `origin`, `size`, `top_scale`, one surface chart | `axis` (`x\|y\|z`, default `y`), `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x` |
-| `wedge` | `origin`, `size`, one surface chart | `slope` (`north\|south\|east\|west`, default `north`), `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x` |
-| `cylinder` | `origin`, `radius`, `height`, one surface chart | `sides` (`6\|8\|12`, default `8`), `axis` (`x\|y\|z`, default `y`), `radius_top` (default `radius`), `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
-| `expression_slot` | `origin`, `size`, `u_axis`, `v_axis`, `neutral` + named variant flat charts | `position`, `rotation`, `pivot`, `visible` |
-| `locator` | none | `position`, `rotation`, `visible` |
-| `face` inside a cube | none | `enabled`, `rotation` |
+| Node                 | Required properties                                                         | Useful optional properties                                                                                                                                  |
+| -------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bone`               | none                                                                        | `position`, `rotation`, `pivot`, `visible`                                                                                                                  |
+| `cube`               | `origin`, `size`, one surface chart                                         | `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                                                                                 |
+| `plane`              | `origin`, `size`, `u_axis`, `v_axis`, one surface chart                     | `position`, `rotation`, `pivot`, `visible`, `mirror_x`                                                                                                      |
+| `taper`              | `origin`, `size`, `top_scale`, one surface chart                            | `axis` (`x\|y\|z`, default `y`), `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                                                |
+| `wedge`              | `origin`, `size`, one surface chart                                         | `slope` (`north\|south\|east\|west`, default `north`), `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                          |
+| `cylinder`           | `origin`, `radius`, `height`, one surface chart                             | `sides` (`6\|8\|12`, default `8`), `axis` (`x\|y\|z`, default `y`), `radius_top` (default `radius`), `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
+| `expression_slot`    | `origin`, `size`, `u_axis`, `v_axis`, `neutral` + named variant flat charts | `position`, `rotation`, `pivot`, `visible`                                                                                                                  |
+| `locator`            | none                                                                        | `position`, `rotation`, `visible`                                                                                                                           |
+| `face` inside a cube | none                                                                        | `enabled`, `rotation`                                                                                                                                       |
 
 Bones can contain bones, cubes, planes, tapers, wedges, cylinders, expression slots, and locators. Cubes can contain face
 blocks named `north`, `south`, `east`, `west`, `up`, or `down`. A face rotation
@@ -156,7 +156,7 @@ bone.
 
 ### Surface contracts and surfaces
 
-A surface contract declares the named charts that geometry may use. Atlas
+A [style](../guides/models.md#reuse-a-chart-style) supplies reusable fields and patterns. A surface without a colon infers its own contract. A shared surface contract declares the named charts that geometry may use. Atlas
 dimensions and chart `width`/`height` may be omitted for deterministic compiler
 auto-inference and auto-packing from bound geometry dimensions, or specified
 explicitly when an external layout must be locked.
@@ -193,7 +193,7 @@ export surface warm_fur: Fur {
 }
 ```
 
-Contracts can declare `box` or `flat` charts. Chart coverage is `opaque`,
+Contracts can declare `box` or `flat` charts. Chart coverage defaults to opaque. Allowed values are `opaque`,
 `binary`, or `optional`; material is `opaque`, `cutout`, or `double`. Texture
 recipes declare a background, palette, and charts, with optional `grain`
 (`clustered`, `soft`, or `none`, overridable per chart or face) and `tone`

@@ -233,12 +233,13 @@ export const readImportDecl = (reader: AssetReader, sourcePath: string): AssetIm
   if (path.kind !== 'string') {
     reader.fail('asset.invalid-import-path', 'Imports require a quoted relative path.', path);
   } else reader.take();
-  reader.expectWord('as', 'Expected as after an import path.');
+  const mode = reader.expectWord('as', 'Expected an alias or a group of imported names.');
   const alias = reader.id('Expected an import alias.');
   reader.finish();
   return Object.freeze({
     kind: 'import',
     path: path.value,
+    binding: 'binding' in mode && mode.binding === 'direct' ? 'direct' : 'namespace',
     alias: alias.value,
     ref: Object.freeze({ path: sourcePath, span: path.span }),
     span: join(start.span, alias.span),
@@ -297,6 +298,7 @@ const UNIT_SCOPE_DECLS = [
   'skeleton',
   'mask',
   'stamp',
+  'style',
   'surface',
   'component',
   'motion',

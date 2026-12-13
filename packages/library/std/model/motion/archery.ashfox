@@ -1,28 +1,27 @@
 ashfox 1
-module archery {
-  import "std/model/weapon/bow" as bow;
-
-  export motion bow_flex_draw for bow.BowRig {
-  duration=0.65s;fps=30;loop=hold_on_last_frame;rest_relative=true;
-  track upper_limb.rotation{key 0s=(0,0,0) smooth;key 0.3s=(11deg,0,0) smooth;key 0.65s=(22deg,0,0) ease_out;}
-  track lower_limb.rotation{key 0s=(0,0,0) smooth;key 0.3s=(-11deg,0,0) smooth;key 0.65s=(-22deg,0,0) ease_out;}
-  track string_upper.rotation{key 0s=(0,0,0) smooth;key 0.3s=(-31.2deg,0,0) smooth;key 0.65s=(-61.6deg,0,0) ease_out;}
-  track string_upper.scale{key 0s=(1,1,1) smooth;key 0.3s=(1,0.995,1) smooth;key 0.65s=(1,1.102,1) ease_out;}
-  track string_lower.rotation{key 0s=(0,0,0) smooth;key 0.3s=(31.2deg,0,0) smooth;key 0.65s=(61.6deg,0,0) ease_out;}
-  track string_lower.scale{key 0s=(1,1,1) smooth;key 0.3s=(1,0.995,1) smooth;key 0.65s=(1,1.102,1) ease_out;}
-  track arrow.position{key 0s=(0u,0u,0u) smooth;key 0.3s=(0u,0u,4u) smooth;key 0.65s=(0u,0u,8u) ease_out;}
-  cue 0.05s sound "bow_draw" at nock_point;
-    }
-  export motion bow_flex_release for bow.BowRig {
-  duration=0.45s;fps=60;loop=once;rest_relative=true;
-  track upper_limb.rotation{key 0s=(22deg,0,0) snap;key 0.06s=(-5deg,0,0) ease_out;key 0.14s=(4deg,0,0) smooth;key 0.26s=(-1.5deg,0,0) smooth;key 0.45s=(0,0,0) smooth;}
-  track lower_limb.rotation{key 0s=(-22deg,0,0) snap;key 0.06s=(5deg,0,0) ease_out;key 0.14s=(-4deg,0,0) smooth;key 0.26s=(1.5deg,0,0) smooth;key 0.45s=(0,0,0) smooth;}
-  track string_upper.rotation{key 0s=(-61.6deg,0,0) snap;key 0.06s=(10deg,0,0) ease_out;key 0.14s=(-6deg,0,0) smooth;key 0.26s=(2deg,0,0) smooth;key 0.45s=(0,0,0) smooth;}
-  track string_upper.scale{key 0s=(1,1.102,1) snap;key 0.06s=(1,1,1) ease_out;key 0.45s=(1,1,1) linear;}
-  track string_lower.rotation{key 0s=(61.6deg,0,0) snap;key 0.06s=(-10deg,0,0) ease_out;key 0.14s=(6deg,0,0) smooth;key 0.26s=(-2deg,0,0) smooth;key 0.45s=(0,0,0) smooth;}
-  track string_lower.scale{key 0s=(1,1.102,1) snap;key 0.06s=(1,1,1) ease_out;key 0.45s=(1,1,1) linear;}
-  track arrow.position{key 0s=(0u,0u,8u) snap;key 0.06s=(0u,0u,-20u) linear;key 0.16s=(0u,0u,-42u) step;key 0.45s=(0u,0u,0u) linear;}
-  cue 0.02s sound "bow_release" at bow_grip;
-  cue 0.04s vfx "arrow_streak" at arrow_tip;
-  }
+module archery{
+import "std/model/weapon/bow" as bow;
+export motion bow_flex_draw for bow.BowRig{
+duration=0.65s;fps=30;loop=hold_on_last_frame;rest_relative=true;
+track upper_limb.rotation{key 0s=(0,0,0)smooth;key 0.3s=(11deg,0,0)smooth;key 0.65s=(22deg,0,0)ease_out;}
+track lower_limb.rotation{key 0s=(0,0,0)smooth;key 0.3s=(-11deg,0,0)smooth;key 0.65s=(-22deg,0,0)ease_out;}
+track string_upper.rotation{key 0s=(0,0,0)smooth;key 0.3s=(-31.2deg,0,0)smooth;key 0.65s=(-61.6deg,0,0)ease_out;}
+track string_upper.scale{key 0s=(1,1,1)smooth;key 0.3s=(1,0.995,1)smooth;key 0.65s=(1,1.102,1)ease_out;}
+track string_lower.rotation{key 0s=(0,0,0)smooth;key 0.3s=(31.2deg,0,0)smooth;key 0.65s=(61.6deg,0,0)ease_out;}
+track string_lower.scale{key 0s=(1,1,1)smooth;key 0.3s=(1,0.995,1)smooth;key 0.65s=(1,1.102,1)ease_out;}
+track arrow.position{key 0s=(0,0,0)smooth;key 0.3s=(0,0,4u)smooth;key 0.65s=(0,0,8u)ease_out;}
+cue 0.05s sound "bow_draw" at nock_point;
+}
+export motion bow_flex_release for bow.BowRig{
+duration=0.45s;fps=60;loop=once;rest_relative=true;
+track upper_limb.rotation{key 0s=(22deg,0,0) snap;key 0.06s=(-5deg,0,0)ease_out;key 0.14s=(4deg,0,0)smooth;key 0.26s=(-1.5deg,0,0)smooth;key 0.45s=(0,0,0)smooth;}
+track lower_limb.rotation{key 0s=(-22deg,0,0) snap;key 0.06s=(5deg,0,0)ease_out;key 0.14s=(-4deg,0,0)smooth;key 0.26s=(1.5deg,0,0)smooth;key 0.45s=(0,0,0)smooth;}
+track string_upper.rotation{key 0s=(-61.6deg,0,0) snap;key 0.06s=(10deg,0,0)ease_out;key 0.14s=(-6deg,0,0)smooth;key 0.26s=(2deg,0,0)smooth;key 0.45s=(0,0,0)smooth;}
+track string_upper.scale{key 0s=(1,1.102,1) snap;key 0.06s=(1,1,1)ease_out;key 0.45s=(1,1,1)linear;}
+track string_lower.rotation{key 0s=(61.6deg,0,0) snap;key 0.06s=(-10deg,0,0)ease_out;key 0.14s=(6deg,0,0)smooth;key 0.26s=(-2deg,0,0)smooth;key 0.45s=(0,0,0)smooth;}
+track string_lower.scale{key 0s=(1,1.102,1) snap;key 0.06s=(1,1,1)ease_out;key 0.45s=(1,1,1)linear;}
+track arrow.position{key 0s=(0,0,8u) snap;key 0.06s=(0,0,-20u)linear;key 0.16s=(0,0,-42u)step;key 0.45s=(0,0,0)linear;}
+cue 0.02s sound "bow_release" at bow_grip;
+cue 0.04s vfx "arrow_streak" at arrow_tip;
+}
 }
