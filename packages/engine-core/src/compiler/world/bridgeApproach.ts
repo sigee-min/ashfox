@@ -155,11 +155,11 @@ const gradeSingleRoadApproaches = (
   const { points: pts, locked } = projectRoadDecks(road, env.own);
   const limit = Math.min(0.24, road.maxSlopeLimit * 0.78);
   clampPolylineSlopes(pts, limit, locked);
-  const changed = pts.map((p, i) => {
-    p[1] = round2(p[1]);
-    return p[1] !== road.points[i]![1];
-  });
+  // Stamp the graded profile before rounding for output. Rounding can move a
+  // segment across a voxel midpoint or flag an untouched sample as changed.
+  const changed = pts.map((p, i) => p[1] !== road.points[i]![1]);
   stampApproachTerrain(env, pts, changed, road.width);
+  for (const p of pts) p[1] = round2(p[1]);
   return { ...road, points: pts };
 };
 
