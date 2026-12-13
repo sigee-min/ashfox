@@ -128,7 +128,7 @@ class CameraPost:
 			return
 		_lock.lock()
 		var params: PackedFloat32Array = _params.duplicate()
-		var generation: int = _generation
+		var generation: int = _configured_generation
 		_lock.unlock()
 		var buffers: RenderSceneBuffersRD = data.get_render_scene_buffers() as RenderSceneBuffersRD
 		if params.is_empty() or buffers == null or not _prepare():

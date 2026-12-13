@@ -1,10 +1,11 @@
 	var _lock: Mutex = Mutex.new()
 	var _params: PackedFloat32Array = PackedFloat32Array()
-	var _generation: int = 0
+	var _pending_generation: int = 0
+	var _configured_generation: int = 0
 
 	func reset_history() -> void:
 		_lock.lock()
-		_generation += 1
+		_pending_generation += 1
 		_lock.unlock()
 
 	static func _history_reset(view: Dictionary, generation: int) -> float:
@@ -23,4 +24,5 @@
 			tier.dofTaps, intent.maxCocPx, intent.aperture, intent.distance,
 			uv.x, uv.y, 0, 0, camera.near, camera.far, 0, 0
 		])
+		_configured_generation = _pending_generation
 		_lock.unlock()
