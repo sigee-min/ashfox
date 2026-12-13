@@ -212,7 +212,7 @@ const scatterSingleRule = (ctx: ScatterCtx): WorldScatterInstance[] => {
   const placed: [number, number][] = [];
   const results: WorldScatterInstance[] = [];
   const targetCount = Math.max(1, Math.round((size * size * ctx.rule.density) / 140));
-  const maxAttempts = Math.min(8000, Math.max(12, targetCount * 6));
+  const maxAttempts = Math.min(8000, Math.max(12, targetCount * 24));
   for (let attempt = 0; attempt < maxAttempts && results.length < targetCount; attempt += 1) {
     const inst = tryPlaceCandidate(
       ctx,

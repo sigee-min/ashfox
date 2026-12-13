@@ -13,7 +13,8 @@ structure natural_boulder {
     vein = "minecraft:smooth_stone";
     crust = "minecraft:quartz_block";
   }
-  box { from = (0b, 0b, 1b); to = (ledge, 0b, 3b); block = foot; }
-  box { from = (1b, 0b, 2b); to = (3b, 1b, 4b); block = vein; }
+  box { from = (2b, 0b, 2b); to = (3b, 0b, 3b); block = foot; }
+  box { from = (0b, 1b, 1b); to = (ledge, 1b, 3b); block = foot; }
+  box { from = (1b, 1b, 2b); to = (3b, 1b, 4b); block = vein; }
   box { from = (2b, 1b, 1b); to = (3b, height, 2b); block = crust; }
 }
