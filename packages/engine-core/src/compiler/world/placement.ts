@@ -115,6 +115,20 @@ export class PlacementResolver {
     return null;
   }
 
+  /** Integer displacements with exactly the requested radius, including diagonal pairs. */
+  ringOffsets(radius: number): readonly Xz[] {
+    const units = radius / this.step;
+    const limit = Math.min(this.width - 1, Math.floor(units + epsilon));
+    const offsets: Xz[] = [];
+    for (let dx = -limit; dx <= limit; dx++) {
+      const dz = Math.round(Math.sqrt(Math.max(0, units * units - dx * dx)));
+      if (dz > limit || Math.abs(Math.hypot(dx, dz) * this.step - radius) > epsilon) continue;
+      offsets.push([dx * this.step, dz * this.step]);
+      if (dz) offsets.push([dx * this.step, -dz * this.step]);
+    }
+    return offsets;
+  }
+
   private level({ x, z }: Cell): number {
     const coord = (i: number) => columnCoordinate(this.terrain, i, this.step);
     return columnLevel(this.terrain, coord(x), coord(z));

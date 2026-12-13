@@ -306,7 +306,7 @@ const forestSite = PALETTE_SRC.replace('asset = wild_tree', 'asset = english_oak
 const fixedForest = (x: number): string =>
   forestSite.replace(
     '  scatter wild',
-    `  poi old_oak { asset = english_oak; at = (${x + 0.5}, 0.5); }\n  scatter wild`,
+    `  poi old_oak { asset = english_oak; at = (${x + 0.5}, 2.5); }\n  scatter wild`,
   );
 // The snapped POI stem is outside the 12m settlement on both sites; its 8.5m crown
 // crosses the boundary only on the near one. The same check gates generated scatter.

@@ -406,7 +406,7 @@ world quartz {
   scatter trees { asset = urban_street_tree; biome = any; density = 0.4; min_spacing = 2; avoid = []; }
   scatter lights { asset = quartz_path_beacon; biome = any; density = 0.4; min_spacing = 2; avoid = []; }
   poi tree { asset = urban_street_tree; at = (0.5, 0.5); }
-  poi beacon { asset = quartz_path_beacon; at = (${x}, ${facing === 0 || scale > 1 ? 1 : 0.5}); facing = ${facing}; scale = ${scale}; }
+  poi beacon { asset = quartz_path_beacon; at = (${x}, ${scale > 1 ? 4 : facing === 0 ? 1 : 0.5}); facing = ${facing}; scale = ${scale}; }
 }`,
   });
   return prepareDirectoryWorld(files, entry, []).world;
@@ -441,7 +441,7 @@ export const assertCustomFixtureClearance = (base: string): void => {
   const nearMiss = compileBeacon(files, Math.ceil(edge), 90);
   assert.equal(nearMiss.pois[1]?.asset, 'quartz_path_beacon');
   assertBeaconScatter(nearMiss);
-  assertBeaconGeometry(compileBeacon(files, 8.75, 90, 1.5));
+  assertBeaconGeometry(compileBeacon(files, 11.75, 90, 1.5));
   assert.equal(compileBeacon(files, Math.floor(edge) + 0.5, 0).pois.length, 2);
   for (const facing of [90, 0]) {
     const unit = parseWorldSource(

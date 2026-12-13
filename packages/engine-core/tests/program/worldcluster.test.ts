@@ -85,7 +85,20 @@ assert.ok(validStats.seeds >= 2, `expected >= 2 cluster seeds, got ${validStats.
 assert.ok(validStats.members >= 4, `expected >= 4 cluster members, got ${validStats.members}`);
 
 // Boundary case: spacing == radius must be accepted and stay on the exact ring.
-const exactRingSource = makeClusterSource('radius = 5; count = 6; spacing = 5;', 30, 23);
+// Five metres is inside the mature oak canopy. Keep that collision case and exercise
+// the very same lattice and density with compact street crowns that actually fit.
+const oakRing = makeClusterSource('radius = 5; count = 6; spacing = 5;', 30, 23);
+const crowded = compileTestWorld(parseWorldSource(oakRing, 'oak_ring.ashfox'));
+const tight = assertClusterBounds(crowded.scatters, 30, 5, 5);
+assert.ok(tight.seeds >= 2);
+assert.equal(tight.members, 0, 'overlapping mature crowns cannot share a voxel');
+const roomy = makeClusterSource('radius = 10; count = 6; spacing = 10;', 30, 23);
+const oakFirst = compileTestWorld(parseWorldSource(roomy, 'roomy.ashfox'));
+const oakSecond = compileTestWorld(parseWorldSource(roomy, 'roomy.ashfox'));
+assert.deepEqual(oakFirst.scatters, oakSecond.scatters);
+const oakStats = assertClusterBounds(oakFirst.scatters, 30, 10, 10);
+assert.ok(oakStats.seeds >= 2 && oakStats.members >= 1);
+const exactRingSource = oakRing.replaceAll('english_oak', 'urban_street_tree');
 const ringFirst = compileTestWorld(parseWorldSource(exactRingSource, 'ring_cluster.ashfox'));
 const ringSecond = compileTestWorld(parseWorldSource(exactRingSource, 'ring_cluster.ashfox'));
 assert.deepEqual(ringFirst.scatters, ringSecond.scatters);

@@ -133,6 +133,13 @@ const sites = [
 
 const worldWith = (ref: WorldStructureRef, chunkSize = 64): WorldProduct => {
   const size = chunkSize === 65 ? 195 : 128;
+  const aligned = (value: number, width: number) => value + ((size + width) % 2) / 2;
+  const houses = sites.map(([facing, degrees, x, z]) => {
+    const [w, , d] = ref.size;
+    const across = aligned(x, degrees % 180 ? d : w);
+    const depth = aligned(z, degrees % 180 ? w : d);
+    return `house as house_${facing} { at = (${across}, ${depth}); facing = ${facing}; }`;
+  });
   const source = parseWorldSource(
     `ashfox 1
 world frame_probe {
@@ -143,7 +150,7 @@ world frame_probe {
   settlement village {
     at = (0, 0); radius = 45; center = none; infill = false; dressing = low;
     buildings {
-      ${sites.map(([facing, , x, z]) => `house as house_${facing} { at = (${x}, ${z}); facing = ${facing}; }`).join('\n')}
+      ${houses.join('\n')}
     }
   }
 }`,
@@ -400,6 +407,10 @@ const flatColumns = (size = 16, chunkSize = 8, gridSize = 33) => ({
 {
   const terrain = flatColumns();
   const resolver = new PlacementResolver(terrain);
+  const ring = resolver.ringOffsets(5);
+  assert.equal(ring.length, 12);
+  assert.ok(ring.every(([x, z]) => Math.hypot(x, z) === 5));
+  assert.deepEqual(resolver.ringOffsets(0.5), []);
   const geometry = { footprint: [2, 1], height: 2, pivot: [0, 0, 0] } as const;
   const pose = resolver.ground([0, -0.4], 0, geometry);
   assert.deepEqual(pose.position, [0, 5, -0.5]);

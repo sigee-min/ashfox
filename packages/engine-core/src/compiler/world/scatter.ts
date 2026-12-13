@@ -117,17 +117,24 @@ const expandClusterGrove = (
   ) {
     return { members: [], attemptsUsed: 0 };
   }
+  const ring =
+    cluster.spacing === cluster.radius ? ctx.resolver.ringOffsets(cluster.radius) : undefined;
+  const start = ring ? Math.floor(rng() * ring.length) : 0;
   const half = ctx.source.terrain.size * 0.5 - 4;
   const members: WorldScatterInstance[] = [];
   const target = Math.min(cluster.count - 1, remainingItems);
-  const limit = Math.min(target * 4, remainingAttempts);
+  const limit = Math.min(ring?.length ?? target * 4, remainingAttempts);
   let attemptsUsed = 0;
   for (let i = 0; i < limit && members.length < target; i += 1) {
     attemptsUsed += 1;
     const angle = rng() * Math.PI * 2;
     const dist = sampleClusterDistance(cluster.spacing, cluster.radius, rng);
-    const wx = Math.max(-half, Math.min(half, seedInst.position[0] + Math.cos(angle) * dist));
-    const wz = Math.max(-half, Math.min(half, seedInst.position[2] + Math.sin(angle) * dist));
+    const [dx, dz] = ring?.[(i + start) % ring.length] ?? [
+      Math.cos(angle) * dist,
+      Math.sin(angle) * dist,
+    ];
+    const wx = Math.max(-half, Math.min(half, seedInst.position[0] + dx));
+    const wz = Math.max(-half, Math.min(half, seedInst.position[2] + dz));
     const m = tryPlaceCandidate(ctx, wx, wz, buckets, placed, cell, rng, seedInst);
     if (m) members.push(m);
   }

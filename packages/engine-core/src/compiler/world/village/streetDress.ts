@@ -158,9 +158,11 @@ const dressModernPlaza = (
 /** Lamps, seats, stalls, a notice board and shade trees around the green. */
 export const dressPlaza = (ctx: DressingCtx, treeSites: readonly VillageTreeSite[]): void => {
   const { dressing, plazaRadius: r, parcels } = ctx.village;
-  // Below two crown widths of radius, reserve the compact plaza rim for trees before lamps.
+  // Below two crown widths and a pit of radius, reserve the compact plaza rim for trees before lamps.
   const reserveCrowns =
-    isModern(ctx) && dressing !== 'low' && r < 2 * TREE_SCALE_TIERS.street.maxSpreadM;
+    isModern(ctx) &&
+    dressing !== 'low' &&
+    r <= 2 * TREE_SCALE_TIERS.street.maxSpreadM + TREE_SCALE_TIERS.street.pitWidthM;
   if (!reserveCrowns) dressPlazaLamps(ctx);
   if (dressing === 'low') return;
   dressPlazaSeats(ctx);

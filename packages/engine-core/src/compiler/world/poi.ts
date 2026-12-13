@@ -1,4 +1,5 @@
-import { groundGeometry } from './placementFacts';
+import { failWorldLayout } from '../../project/world/parseSpec';
+import { groundGeometry, reservePoi } from './placementFacts';
 import type { PlacementResolver } from './placement';
 import type { FixtureCatalog } from './village/propCatalog';
 import type { WorldSourceUnit } from '../../project/world/contract';
@@ -279,3 +280,22 @@ export const compileExplicitPois = (
       : resolver.seat([p.at[0], p.at[2]], facingDeg, geometry).position;
     return { name, asset, facingDeg, scale, position };
   });
+
+export const reserveExplicitPois = (
+  source: WorldSourceUnit,
+  pois: readonly WorldCompiledPoi[],
+  resolver: PlacementResolver,
+  fixtures: FixtureCatalog,
+  file: string,
+): void => {
+  for (const [i, poi] of pois.entries()) {
+    const violation = reservePoi(resolver, fixtures, poi);
+    if (violation)
+      failWorldLayout(
+        file,
+        source.pois[i]!.span,
+        'a supported, unoccupied block placement',
+        violation,
+      );
+  }
+};
