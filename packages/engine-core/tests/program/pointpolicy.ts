@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { generateRuntimeSdk, worldLightFixtures } from '../../src';
 import { godotPointPool } from '../support/nativewire/godotpoints';
+import { WORLD_POINT_LIGHT } from '../../../library/sdk/spec/lightFixtures';
 import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
 import {
   POINT_SHADOW_NEAR_M,
@@ -87,6 +88,36 @@ assert.match(
   godotPointPool(runtime).index({ ...state, nightLights: [light('unknown', 1, 'missing')] }),
   /Unknown fixture/,
 );
+
+// One bin, equal weights and no view bias make stable distance order exhaustive.
+function denseSelection(n: number, count: number) {
+  const nightLights = Array.from({ length: n }, (_, i) =>
+    light('street/' + i, 1 + Math.floor((n - 1 - i) / 2) / n),
+  );
+  const interiorLights = Array.from({ length: n }, (_, i) => ({
+    ...room,
+    id: 'room' + i + '/a',
+  }));
+  const dense = godotPointPool(runtime);
+  assert.equal(dense.index({ nightLights, interiorLights }), '');
+  const reserve = Math.max(1, Math.floor(count / WORLD_POINT_LIGHT.reserveShare));
+  const byDistance = (a: AshfoxWorldNightLight, b: AshfoxWorldNightLight) =>
+    a.position[0] - b.position[0];
+  const expected = [
+    ...nightLights.sort(byDistance).slice(0, count - reserve),
+    ...interiorLights.sort(byDistance).slice(0, reserve),
+  ].map((v) => v.id);
+  assert.deepEqual(dense.select(vector(0), vector(0), 1, count, 0).ids, expected);
+  const work = dense.work();
+  assert.ok(work.peak >= count && work.peak <= count * 2 + reserve);
+  assert.ok(work.comparisons >= n);
+  return work.comparisons;
+}
+for (const count of [4, 16]) {
+  const small = denseSelection(512, count);
+  const large = denseSelection(1024, count);
+  assert.ok(large <= 2.1 * small, JSON.stringify({ small, large }));
+}
 
 const malformed = godotPointPool(runtime);
 assert.equal(
