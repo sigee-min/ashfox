@@ -42,6 +42,29 @@ for (const [field, literal] of [
     assert.throws(() => parseSoundSource(invalid), new RegExp('recipe[.]' + field + ': expected'));
   }
 }
+for (const param of [false, true]) {
+  const loop = (duration: string, end: string) =>
+    parseSoundSource(
+      source
+        .replace('1s;', param ? 'length;' : duration + ';')
+        .replace(
+          'profile =',
+          param ? `params { length = ${duration}; stop = ${end}; } profile =` : 'profile =',
+        )
+        .replace('master {', `loop { at = 0s..${param ? 'stop' : end}; } master {`),
+    );
+  const longer = '1.00000000000000001s';
+  assert.equal(loop(longer, longer).playback.kind, 'loop');
+  assert.equal(loop(longer, '1000.00000000000001ms').playback.kind, 'loop');
+  assert.throws(() => loop('0.99999999999999999s', '1s'), /recipe\.playback\.end: expected/);
+  assert.throws(() => loop(longer, '1000.00000000000002ms'), /recipe\.playback\.end: expected/);
+
+  const gain = '1.00000000000000001';
+  const reversed = source
+    .replace('profile =', param ? `params { low = ${gain}; } profile =` : 'profile =')
+    .replace('100ms;', `100ms; vary_gain = ${param ? 'low' : gain}..1;`);
+  assert.throws(() => parseSoundSource(reversed), /vary\.gain: minimum .* exceeds maximum/);
+}
 assert.deepEqual(parseSoundSource(source.replace('48000hz', '48khz')), recipe);
 assert.deepEqual(
   parseSoundSource(

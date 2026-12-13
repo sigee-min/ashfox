@@ -1,5 +1,6 @@
 import {
   ashfoxNumberRatio,
+  compareDesignNums,
   exactDecimalParts,
   makeDesignNumber,
   SHORT_TO_DESIGN_UNIT,
@@ -21,7 +22,25 @@ export class SoundDecimal {
 }
 export const isSoundDecimal = (value: unknown): value is SoundDecimal =>
   value instanceof SoundDecimal;
-export const roundedScalar = (value: unknown) => (isSoundDecimal(value) ? value.rounded : value);
+
+export type SoundScalar = number | SoundDecimal;
+
+const ratio = (value: SoundScalar) => {
+  if (isSoundDecimal(value)) return value.expression;
+  const parts = exactDecimalParts(String(Math.abs(value)), 324)!;
+  return value < 0 ? { ...parts, numerator: -parts.numerator } : parts;
+};
+
+export const exceeds = (left: SoundScalar, right: SoundScalar) =>
+  typeof left === 'number' && typeof right === 'number'
+    ? left > right
+    : compareDesignNums(ratio(left), ratio(right)) > 0;
+
+export function roundedScalar(value: SoundScalar): number;
+export function roundedScalar(value: unknown): unknown;
+export function roundedScalar(value: unknown) {
+  return isSoundDecimal(value) ? value.rounded : value;
+}
 
 export const scaleDecimal = (
   text: string,

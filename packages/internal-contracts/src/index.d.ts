@@ -260,6 +260,7 @@ export declare const SHORT_TO_DESIGN_UNIT: Readonly<Record<string, DesignUnit>>;
 type Rational = { readonly numerator: bigint; readonly denominator: bigint };
 export declare function exactDecimalParts(text: string, maxExponent?: number): Rational | null;
 export declare const ashfoxNumberRatio: (value: Rational) => number;
+export declare const compareDesignNums: (a: Rational, b: Rational) => number;
 export declare const makeDesignNumber: (
   numerator: bigint,
   denominator: bigint,

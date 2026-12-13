@@ -16,6 +16,7 @@ const {
   NUMERIC_DESIGN_BUILTINS,
   evalDesignBuiltinCall,
   evalDesignMember,
+  compareDesignNums,
   makeDesignNumber,
 } = require('./designBuiltins');
 const {
@@ -413,6 +414,7 @@ module.exports = {
   linearChannelToSrgb,
   exactDecimalParts,
   ashfoxNumberRatio,
+  compareDesignNums,
   makeDesignNumber,
   mimeTypeForPath,
   modInt,
