@@ -19,7 +19,6 @@
 			_camera_effect.reset_history()
 		elif not _look.is_empty():
 			_attach_post()
-		_apply_atmosphere_stage()
 		return true
 
 	func apply_glb_camera(glb: PackedByteArray, subject: Node3D = null) -> bool:
@@ -32,26 +31,41 @@
 
 	var _original_compositor: Compositor
 	var _post_compositor: Compositor
+	var _grade_effect: CompositorEffect
 
 	func _detach_post() -> void:
 		if is_instance_valid(_world_env) and _world_env.compositor == _post_compositor:
 			_world_env.compositor = _original_compositor
+		_grade_effect = null
 		_post_compositor = null
 		_original_compositor = null
 
 	func _attach_post() -> void:
 		if not is_instance_valid(_world_env):
 			return
-		_detach_post()
-		_original_compositor = _world_env.compositor
-		_post_compositor = Compositor.new()
 		var effects: Array[CompositorEffect] = []
-		if _original_compositor != null:
-			effects.assign(_original_compositor.compositor_effects)
 		if _camera_effect != null:
 			effects.append(_camera_effect)
 		effects.append(WorldGrade.new(_grade_parameters()))
-		(effects.back() as WorldGrade).camera = _camera_effect
+		var grade: CompositorEffect = effects.back()
+		(grade as WorldGrade).camera = _camera_effect
+		# Preserve the live stack, including reflection and volume effects.
+		if _post_compositor != null and _world_env.compositor == _post_compositor:
+			var stack := _post_compositor.compositor_effects
+			var index := stack.find(_grade_effect)
+			if index >= 0:
+				stack[index] = grade
+				if _camera_effect != null and not stack.has(_camera_effect):
+					stack.insert(index, _camera_effect)
+				_post_compositor.compositor_effects = stack
+				_grade_effect = grade
+				return
+		_detach_post()
+		_original_compositor = _world_env.compositor
+		_post_compositor = Compositor.new()
+		_grade_effect = grade
+		if _original_compositor != null:
+			effects = _original_compositor.compositor_effects + effects
 		_post_compositor.compositor_effects = effects
 		_world_env.compositor = _post_compositor
 
@@ -99,7 +113,6 @@
 		if _camera_effect == null:
 			_camera_effect = CameraPost.new()
 			_attach_post()
-			_apply_atmosphere_stage()
 		if _camera_node != camera:
 			_restore_lens()
 			_camera_node = camera

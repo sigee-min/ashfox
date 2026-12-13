@@ -16,10 +16,18 @@
 				viewport.msaa_3d = {0: Viewport.MSAA_DISABLED, 2: Viewport.MSAA_2X, 4: Viewport.MSAA_4X}[_tier.msaaSamples]
 				viewport.scaling_3d_scale = _tier.renderScale
 
+	# Godot has no three-split mode. Round high up to four to preserve shadow coverage.
+	const SHADOW_MODES := {
+		1: DirectionalLight3D.SHADOW_ORTHOGONAL,
+		2: DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS,
+		3: DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS,
+		4: DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS,
+	}
+
 	func _bind_lighting(sun: Dictionary, fill: Dictionary) -> void:
 		if _sun_light != null:
 			_sun_light.shadow_enabled = true
-			_sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if _tier.csmCascades > 2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			_sun_light.directional_shadow_mode = SHADOW_MODES[_tier.csmCascades]
 			_sun_light.directional_shadow_max_distance = _tier.csmMaxFar
 			_sun_light.directional_shadow_blend_splits = true
 			_sun_light.shadow_blur = 2.0 if _tier.shadowFilter == "pcss" else 1.0
