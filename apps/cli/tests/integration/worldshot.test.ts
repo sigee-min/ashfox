@@ -1,3 +1,4 @@
+import './groupedcamera';
 import { renderWorldTopMedia } from '../../src/observe/operations';
 import { prepareWorldSnapshot } from '@ashfox/asset-build';
 import { sealObservation } from '../../src/observe/prepare';

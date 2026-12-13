@@ -4,7 +4,7 @@ export const directNames = (file: WorkspaceCompilationFile) =>
   new Set(file.unit.imports.filter((i) => i.binding === 'direct').map((i) => i.alias));
 export const validateBindings = (
   file: WorkspaceCompilationFile,
-  files: ReadonlyMap<string, WorkspaceCompilationFile>,
+  exportsByFile: ReadonlyMap<string, ReadonlySet<string>>,
   imports: ReadonlyMap<string, string> | undefined,
   issue: HirIssue,
 ) => {
@@ -12,7 +12,7 @@ export const validateBindings = (
   for (const item of file.unit.imports) {
     if (item.binding !== 'direct') continue;
     const target = imports?.get(item.alias);
-    if (!target || !files.get(target)?.exportedNames.includes(item.alias))
+    if (!target || !exportsByFile.get(target)?.has(item.alias))
       issue(
         file.identity.path,
         item.span,

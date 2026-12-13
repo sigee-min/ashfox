@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import { parsePreviewTokens } from '../../../src/project/program/asset/preview';
+import { lexProgramSource, type ProgramToken } from '../../../src/project/program/syntax/lex';
+import { expandStaticForTokens } from '../../../src/project/program/syntax/staticFor';
+import { MAX_STATIC_FOR_TOKENS } from '../../../src/project/program/syntax/staticForExpr';
+import { SourceFailureError } from '../../../src/project/source/failure';
+
+const parse = (tokens: readonly ProgramToken[]) =>
+  parsePreviewTokens(tokens, 1, 'main.ashfox').preview.properties;
+const read = (text: string) => parse(lexProgramSource('preview { ' + text + ' }').tokens);
+function rejected(tokens: readonly ProgramToken[]) {
+  try {
+    parse(tokens);
+  } catch (error) {
+    assert.ok(error instanceof SourceFailureError);
+    return error.diagnostics;
+  }
+  assert.fail('Expected a preview diagnostic');
+}
+
+for (const field of ['clip', 'texture']) {
+  for (const value of ['1s', '-1s', '-2px']) {
+    const text = 'preview { ' + field + ' = ' + value + '; }';
+    const [issue] = rejected(lexProgramSource(text).tokens);
+    assert.equal(issue?.actual, value);
+    const span = issue?.location?.span;
+    assert.ok(span);
+    assert.equal(text.slice(span.start.offset, span.end.offset), value);
+    assert.equal(read(field + ' = "' + value + '";')[field], value);
+  }
+}
+assert.deepEqual(read('width=0016.0; elevation=-.5; zoom=.1;'), {
+  width: 16,
+  elevation: -0.5,
+  zoom: 0.1,
+});
+const zeros = '0'.repeat(18000);
+assert.equal(read('width=16.' + zeros + ';').width, 16);
+assert.throws(() => read('width=16.' + zeros + '1;'), SourceFailureError);
+assert.throws(() => read('azimuth=-360.' + zeros + '1;'), SourceFailureError);
+assert.throws(() => read('time=-0.' + zeros + '1;'), SourceFailureError);
+assert.throws(() => read('width=16; width=-2s;'), /unique field/);
+assert.throws(() => read('unknown=-2s;'), /preview field/);
+assert.throws(() => read('widt=-2s;'), /preview field/);
+const midpoint = '1.00000000000000011102230246251565404236316680908203125';
+assert.equal(read('zoom=' + midpoint + zeros + ';').zoom, 1);
+assert.equal(read('zoom=' + midpoint + zeros + '1;').zoom, 1 + Number.EPSILON);
+
+for (const repeats of [2, 120]) {
+  const text =
+    'preview { for i in 0..' + repeats + ' { for j in 0..120 { width = 1' + zeros + '; } } }';
+  const expanded = expandStaticForTokens(lexProgramSource(text).tokens);
+  assert.deepEqual(expanded.diagnostics, []);
+  let reads = 0;
+  const tokens = expanded.tokens.map((t) =>
+    t.kind === 'number'
+      ? {
+          ...t,
+          get value() {
+            reads++;
+            return t.value;
+          },
+        }
+      : t,
+  );
+  const errors = rejected(tokens);
+  assert.equal(errors[0]?.location?.span?.start.offset, text.indexOf('1' + zeros));
+  assert.equal(errors.length, 1);
+  assert.equal(reads, 1);
+}
+
+// 125 * 128 assignments of four tokens. One leading delimiter exceeds the limit.
+for (const prefix of ['', ';']) {
+  const text = prefix + 'for i in 0..125 { for j in 0..128 { width = 16; } }';
+  const result = expandStaticForTokens(lexProgramSource(text).tokens);
+  if (prefix) assert.equal(result.diagnostics[0]?.code, 'program.static-for-token-budget');
+  else {
+    assert.deepEqual(result.diagnostics, []);
+    assert.equal(result.tokens.length - 1, MAX_STATIC_FOR_TOKENS);
+  }
+}

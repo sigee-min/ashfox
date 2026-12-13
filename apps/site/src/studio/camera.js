@@ -70,19 +70,33 @@ function openBlock(stack, before, previous, start) {
   }
 }
 
-// Only the last three tokens can form a scalar assignment or block header.
+// Keep only the innermost scalar's span so edits preserve groups and comments.
+function scalarAssignment(tokens) {
+  if (tokens.length < 3 || tokens[1].literal || tokens[1].text !== '=') return;
+  let left = 2,
+    right = tokens.length - 1;
+  while (
+    left < right &&
+    !tokens[left].literal &&
+    tokens[left].text === '(' &&
+    !tokens[right].literal &&
+    tokens[right].text === ')'
+  ) {
+    left++;
+    right--;
+  }
+  if (left === right) return { key: tokens[0].text, value: tokens[left] };
+}
+
 function readStatement(source, offset) {
-  let first, second, last;
+  const tokens = [];
   while (offset < source.length) {
     const start = skipSpace(source, offset);
     if (start === source.length) break;
     const token = tokenAt(source, start);
     offset = token.end;
-    if (!token.literal && '{};'.includes(token.text))
-      return { first, second, last, delimiter: token };
-    first = second;
-    second = last;
-    last = token;
+    if (!token.literal && '{};'.includes(token.text)) return { tokens, delimiter: token };
+    tokens.push(token);
   }
   throw new Error('Expected a world');
 }
@@ -98,17 +112,18 @@ function closeBlock(stack, end) {
 function indexSource(source) {
   const stack = [];
   for (let offset = 0; offset < source.length;) {
-    const { first, second, last, delimiter } = readStatement(source, offset);
+    const { tokens, delimiter } = readStatement(source, offset);
     offset = delimiter.end;
     if (delimiter.text === '{') {
-      const child = openBlock(stack, second, last, delimiter.start);
+      const child = openBlock(stack, tokens.at(-2), tokens.at(-1), delimiter.start);
       if (child) stack.push(child);
       else offset = skipBlock(source, offset);
     } else if (delimiter.text === '}') {
       const block = closeBlock(stack, delimiter.start);
       if (block.previews) return { source, world: block };
-    } else if (first && second.text === '=') {
-      stack.at(-1)?.fields?.set(first.text, last);
+    } else {
+      const field = scalarAssignment(tokens);
+      if (field) stack.at(-1)?.fields?.set(field.key, field.value);
     }
   }
   throw new Error('Expected a world');
@@ -138,19 +153,19 @@ export function writeWorldPreview(source, name, key, value) {
 }
 
 const isLensField = (key) => key === 'preset' || key === 'focus';
+const fieldBlock = (view, key) => (isLensField(key) ? view?.lens : view);
 
 function editField({ source, world }, name, key, value) {
   if (!Object.hasOwn(choices, key) || !choices[key].includes(value))
     throw new Error('Invalid preview selection');
   const view = world.previews.get(name);
   if (!view && name !== 'default') throw new Error('Unknown preview');
-  const camera = isLensField(key);
-  const block = camera ? view?.lens : view;
+  const block = fieldBlock(view, key);
   const field = block?.fields.get(key);
   if (field) return source.slice(0, field.start) + value + source.slice(field.end);
   const at = (block ?? view ?? world).end;
   let line = key + ' = ' + value + ';';
-  if (camera && !block) line = 'camera { ' + line + ' }';
+  if (isLensField(key) && !block) line = 'camera { ' + line + ' }';
   if (!view) line = 'preview { ' + line + ' }';
   return source.slice(0, at) + ' ' + line + ' ' + source.slice(at);
 }
@@ -228,7 +243,7 @@ function renderControls(panel, revision, name, select, change) {
       ),
     );
   for (const [key, values] of Object.entries(choices)) {
-    const block = isLensField(key) ? view?.lens : view;
+    const block = fieldBlock(view, key);
     const value = block?.fields.get(key)?.text ?? '';
     controls.push(
       selector(key, ['', ...values], value, (next) =>

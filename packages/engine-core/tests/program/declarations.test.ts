@@ -1,3 +1,4 @@
+import './soundscope';
 import assert from 'node:assert/strict';
 import { inspectNativeSource, validateCapturePreview } from '../../src';
 import { compileDirectoryWorkspace, testCameraResolver } from '../support/camera';

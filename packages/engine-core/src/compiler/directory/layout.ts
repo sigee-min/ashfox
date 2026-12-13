@@ -1,7 +1,8 @@
 import { resolveWorkspaceImport } from '../../project/directory/closure';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { inspectLayoutSource, type NativeSourceMetadata } from '../../project/directory/source';
-import { validateLayoutFiles, validateLayoutGraph } from '../../project/directory/canonicalLayout';
+import { validateLayoutGraph } from '../../project/directory/layoutGraph';
+import { validateLayoutFiles } from '../../project/directory/canonicalLayout';
 import type { DirectoryWorkspaceCache } from './cache';
 
 export const inspectCachedSource = (
@@ -30,7 +31,7 @@ export const validateCanonicalLayout = (
     inspected.set(path, meta);
     return meta;
   });
-  const violation = fileViolation ?? validateLayoutGraph(inspected, entryPaths);
+  const violation = fileViolation ?? validateLayoutGraph(inspected, entryPaths, config.packages);
   if (violation) throw new Error(`${violation.path}: ${violation.code}: ${violation.message}`);
 };
 
