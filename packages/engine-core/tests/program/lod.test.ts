@@ -245,22 +245,30 @@ const testGlbContainerAndMixedLod1 = async (): Promise<void> => {
     .filter((p) => p.kind === 'cube')
     .sort((a, b) => b.volume - a.volume)[0]!.id;
   const sampleCube = doc.scene.nodes[largestCubeId]!;
-  const staticCube = {
+  assert.ok(sampleCube.kind === 'cube' && sampleCube.geometryMode === 'axis-box');
+  const { from, to } = sampleCube.bounds;
+  // Two tiers increase the 55% LOD1 budget by at least one whole cube.
+  const pedestal = [-2, -4].map((y, i) => ({
     ...structuredClone(sampleCube),
-    id: 'static_pedestal',
-    name: 'static_pedestal',
-    transform: { ...sampleCube.transform, position: [0, -8, 0] as const },
+    id: `static_pedestal_${i}`,
+    name: `static_pedestal_${i}`,
+    bounds: { from: [from[0], y, from[2]] as const, to: [to[0], y + 2, to[2]] as const },
     parentId: null,
-  };
+  }));
   const hybridDoc = {
-    ...structuredClone(doc),
+    ...doc,
     id: 'hybrid',
     scene: {
-      ...structuredClone(doc.scene),
-      roots: [...doc.scene.roots, staticCube.id],
-      nodes: { ...structuredClone(doc.scene.nodes), [staticCube.id]: staticCube },
+      ...doc.scene,
+      roots: [...doc.scene.roots, ...pedestal.map((cube) => cube.id)],
+      nodes: {
+        ...doc.scene.nodes,
+        ...Object.fromEntries(pedestal.map((cube) => [cube.id, cube])),
+      },
     },
   };
+  const reduced = buildModelLod1Document(hybridDoc);
+  for (const cube of pedestal) assert.ok(reduced.scene.nodes[cube.id]);
   const hybridBundle = await exportGltfResolved(
     adaptProjectForExport(hybridDoc, { target: 'glb', modelPath: 'hybrid' }),
     opened.project.build,

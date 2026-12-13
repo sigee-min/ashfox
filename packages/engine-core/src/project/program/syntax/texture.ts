@@ -15,7 +15,7 @@ import type {
   ProgramTextureTone,
   ProgramTextureStatement,
 } from './contract';
-import { CHART_PROPERTY_KEYS } from './contract';
+import { CHART_PROPERTY_KEYS, STAMP_USE_KEYS } from './contract';
 import type { ProgramToken } from './lex';
 
 type Token = ProgramToken;
@@ -174,13 +174,7 @@ const stampUse = (reader: ProgramTextureReader): ProgramTextureStampUse => {
   const properties = reader.block(() => {
     const propertyStart = reader.current();
     const property = reader.property('stamp');
-    return invalidProperty(
-      reader,
-      property,
-      ['at', 'anchor', 'offset', 'protect', 'flip'],
-      'stamp use',
-      propertyStart,
-    );
+    return invalidProperty(reader, property, STAMP_USE_KEYS, 'stamp use', propertyStart);
   });
   return freeze({
     kind: 'stamp',

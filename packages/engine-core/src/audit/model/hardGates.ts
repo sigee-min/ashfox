@@ -1,3 +1,4 @@
+import { firstSurfaceIssue } from '../../model/measurement/coplanar';
 import type { AssetQualityProfile, CompiledModel } from '../../model/compiled';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import type { AuditGateResult } from '../contract';
@@ -406,7 +407,23 @@ export const evaluateHardGates = (
   rawTelemetry?: AssetAuthoringTelemetry,
 ): readonly AuditGateResult[] => {
   const restWorld = poseBonesAt(model.scene.nodes, new Map(), 0);
+  const eye = craft.checks.find((c) => c.id === 'craft.eyePlacement')!;
+  const issue = firstSurfaceIssue(model.scene);
   return [
+    {
+      id: 'no_coplanar_overlap',
+      passed: !issue,
+      message: issue?.message ?? 'No overlapping coplanar cube faces.',
+      targets: issue?.targets ?? [],
+      fix: 'Partition shared exterior surfaces and verify rest transforms.',
+    },
+    {
+      id: 'visible_texture_eyes',
+      passed: !eye.blocking,
+      message: eye.summary,
+      targets: eye.targets,
+      fix: eye.fix,
+    },
     ...spatialGates(profile, scene, restWorld, rawTelemetry),
     expressionEyeSizeGate(model, scene),
     expressionNaturalEyeGate(model, scene),

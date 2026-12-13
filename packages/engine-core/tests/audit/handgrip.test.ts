@@ -1,3 +1,4 @@
+import { eyePalette, eyeStamp, eyeFace } from '../support/eyes';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -99,12 +100,12 @@ model main {
     material = opaque;
     texture atlas {
       density = 1; atlas = (128px, 128px); background = bg; background_alpha = 255;
-      palette { bg = #101218; steel = (#485260, #788496, #adbacc); cloth = (#283850, #40587a, #6888b0); }
+      palette { ${eyePalette} bg = #101218; steel = (#485260, #788496, #adbacc); cloth = (#283850, #40587a, #6888b0); }
       chart hips box { fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } }
       chart waist box { fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } }
       chart chest box { fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } }
       chart neck box { fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } }
-      chart head box { fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } }
+      ${eyeStamp} chart head box { fill = cloth; pattern border { paint = steel; width = 1px; edges = all; } ${eyeFace(2, 3)} }
       chart arm box { fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
       chart forearm box { fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
       chart hand box { fill = steel; pattern border { paint = cloth; width = 1px; edges = all; } }
@@ -142,9 +143,9 @@ model main {
     geometry {
       bone root {
         bone pelvis {
-          cube hips { origin = (-4u, 11u, -2.5u); size = (8u, 3u, 5u); surface = skin.hips; }
+          cube hips { origin = (-4u, 11u, -2u); size = (8u, 3u, 4u); surface = skin.hips; }
           bone spine {
-            cube waist { origin = (-4u, 13.7u, -2.5u); size = (8u, 4u, 5u); surface = skin.waist; }
+            cube waist { origin = (-4u, 14u, -2.5u); size = (8u, 4u, 5u); surface = skin.waist; }
             bone chest {
               cube chest { origin = (-4.5u, 17.2u, -3u); size = (9u, 6u, 6u); surface = skin.chest; }
               bone neck {
@@ -152,18 +153,18 @@ model main {
                 bone head { cube skull { origin = (-4u, 24.6u, -4u); size = (8u, 8u, 8u); surface = skin.head; } }
               }
               bone left_arm {
-                cube arm_l { origin = (-7u, 16.2u, -1.5u); size = (3u, 6u, 3u); surface = skin.arm; }
+                cube arm_l { origin = (-7u, 18u, -2u); size = (3u, 6u, 4u); surface = skin.arm; }
                 bone left_forearm {
-                  cube forearm_l { origin = (-7u, 12.1u, -1.5u); size = (3u, 5u, 3u); surface = skin.forearm; }
-                  bone left_hand { cube hand_l { origin = (-7u, 9.5u, -1.5u); size = (3u, 3u, 3u); surface = skin.hand; } }
+                  cube forearm_l { origin = (-7u, 12u, -2u); size = (3u, 6u, 4u); surface = skin.forearm; }
+                  bone left_hand { cube hand_l { origin = (-7u, 9u, -2u); size = (3u, 3u, 4u); surface = skin.hand; } }
                 }
               }
               bone right_arm {
-                cube arm_r { origin = (4u, 16.2u, -1.5u); size = (3u, 6u, 3u); surface = skin.arm; }
+                cube arm_r { origin = (4u, 18u, -2u); size = (3u, 6u, 4u); surface = skin.arm; }
                 bone right_forearm {
-                  cube forearm_r { origin = (4u, 12.1u, -1.5u); size = (3u, 5u, 3u); surface = skin.forearm; }
+                  cube forearm_r { origin = (4u, 12u, -2u); size = (3u, 6u, 4u); surface = skin.forearm; }
                   bone right_hand {
-                    cube hand_r { origin = (4u, 9.5u, -1.5u); size = (3u, 3u, 3u); surface = skin.hand; }
+                    cube hand_r { origin = (4u, 9u, -2u); size = (3u, 3u, 4u); surface = skin.hand; }
                     bone weapon {}
                   }
                 }
@@ -171,14 +172,14 @@ model main {
             }
           }
           bone left_leg {
-            cube leg_l { origin = (-4u, 5.9u, -2u); size = (4u, 6u, 4u); surface = skin.leg; }
+            cube leg_l { origin = (-4u, 6u, -2u); size = (4u, 5u, 4u); surface = skin.leg; }
             bone left_shin {
               cube shin_l { origin = (-4u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.shin; }
               bone left_foot { cube foot_l { origin = (-4u, 0u, -3u); size = (4u, 2u, 5u); surface = skin.foot; } }
             }
           }
           bone right_leg {
-            cube leg_r { origin = (0u, 5.9u, -2u); size = (4u, 6u, 4u); surface = skin.leg; }
+            cube leg_r { origin = (0u, 6u, -2u); size = (4u, 5u, 4u); surface = skin.leg; }
             bone right_shin {
               cube shin_r { origin = (0u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.shin; }
               bone right_foot { cube foot_r { origin = (0u, 0u, -3u); size = (4u, 2u, 5u); surface = skin.foot; } }
@@ -206,13 +207,13 @@ model main {
 // 1. Canonical grip centered in handle & palm passes
 const validWeapon = `
   cube grip { origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; }
-  cube receiver { origin = (-1u, 1u, -8u); size = (2u, 3u, 10u); surface = skin.receiver; }
+  cube receiver { origin = (-1u, 2u, -8u); size = (2u, 3u, 10u); surface = skin.receiver; }
 `;
 assert.equal(gateResult(makeBipedModel({ weaponBlock: validWeapon })).passed, true);
 
 // 2. Unaligned pistol grip (receiver at origin, grip 3u below) fails handheld_grip_alignment
 const offsetGripWeapon = `
-  cube receiver { origin = (-1u, -2u, -8u); size = (2u, 3u, 10u); surface = skin.receiver; }
+  cube receiver { origin = (-1u, -2u, -8u); size = (2u, 2u, 10u); surface = skin.receiver; }
   cube grip { origin = (-1u, -5u, 1u); size = (2u, 3u, 2u); surface = skin.grip; }
 `;
 assert.equal(gateResult(makeBipedModel({ weaponBlock: offsetGripWeapon })).passed, false);
@@ -231,7 +232,7 @@ assert.equal(
 // 4. Severe rest body-piercing weapon hold fails handheld_grip_alignment
 const piercingRestWeapon = `
   cube grip { origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; }
-  cube barrel { origin = (-12u, 0u, -1u); size = (13u, 2u, 2u); surface = skin.receiver; }
+  cube barrel { origin = (-12u, 2u, -1u); size = (13u, 2u, 2u); surface = skin.receiver; }
 `;
 assert.equal(gateResult(makeBipedModel({ weaponBlock: piercingRestWeapon })).passed, false);
 
@@ -363,7 +364,7 @@ for (const opts of [
     motionBlock: `motion pierce_test for biped.BipedRig { duration = 1.0s; fps = 24; loop = loop; rest_relative = true; track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.5s = (0deg, 0deg, -70deg) linear; key 1.0s = (0deg, 0deg, 0deg) linear; } }`,
   },
   {
-    weaponBlock: `cube grip { origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; } cube spear_shaft { origin = (-8u, 0u, -1u); size = (40u, 2u, 2u); surface = skin.receiver; }`,
+    weaponBlock: `cube grip { origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; } cube spear_shaft { origin = (-8u, 2u, -1u); size = (40u, 2u, 2u); surface = skin.receiver; }`,
   },
   {
     weaponBlock: longSword,

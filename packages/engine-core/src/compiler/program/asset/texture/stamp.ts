@@ -1,3 +1,4 @@
+import { STAMP_USE_KEYS } from '../../../../project/program/syntax/contract';
 import type {
   ProgramProperty,
   ProgramTextureStampUse,
@@ -156,6 +157,7 @@ const paintStampCell = (
   x: number,
   y: number,
   roleName: string,
+  eye: boolean,
   palette: ReadonlyMap<string, PaletteRole>,
   protectCells: boolean,
   report: TextureReporter,
@@ -173,6 +175,7 @@ const paintStampCell = (
   if (id === null) return;
   if (protectCells) paintStamp(grid, region.x + x, region.y + y, id, 2);
   else paint(grid, region.x + x, region.y + y, id, 2);
+  if (eye) grid.eyePixels.add((region.y + y) * grid.width + region.x + x);
 };
 
 const paintStampCells = (
@@ -182,6 +185,7 @@ const paintStampCells = (
   y: number,
   stamp: TextureStamp,
   flip: StampFlip,
+  eye: boolean,
   palette: ReadonlyMap<string, PaletteRole>,
   protectCells: boolean,
   report: TextureReporter,
@@ -199,6 +203,7 @@ const paintStampCells = (
         x + targetColumn,
         y + targetRow,
         cell.role,
+        eye,
         palette,
         protectCells,
         report,
@@ -265,6 +270,13 @@ const resolveStampPlacement = (
   return { coords, flip, positionSpan: placement.position.value.span };
 };
 
+const eyeRole = (role: ProgramProperty | undefined, report: TextureReporter) => {
+  if (!role) return false;
+  if (role.value.kind === 'name' && role.value.value === 'eye') return true;
+  report.report(role.span, 'asset.texture.invalid-face-role', 'face_role must be eye.');
+  return false;
+};
+
 /** Place a pixel stamp in the owning face's local integer grid. */
 export const stampUse = (
   statement: ProgramTextureStampUse,
@@ -286,7 +298,7 @@ export const stampUse = (
   }
   const entries = properties(
     statement.properties,
-    ['at', 'anchor', 'offset', 'protect', 'flip'],
+    STAMP_USE_KEYS,
     statement.span,
     report.path,
     propertyIssue(report),
@@ -294,6 +306,8 @@ export const stampUse = (
   if (entries === null) return;
   const resolved = resolveStampPlacement(entries, statement, region, stamp, context, report);
   if (resolved === null) return;
+  const eye = eyeRole(entries.get('face_role'), report);
+  if (eye) grid.eyeDeclared = true;
   const protect = entries.get('protect');
   const policy = readProtectPolicy(protect, region, context, report, statement.span);
   if (policy === null) return;
@@ -316,6 +330,7 @@ export const stampUse = (
     y,
     stamp,
     resolved.flip,
+    eye,
     palette,
     policy.protectCells,
     report,

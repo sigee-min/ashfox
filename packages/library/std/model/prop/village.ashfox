@@ -135,12 +135,12 @@ module village {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube block_l { origin = (-7.5u, 0u, -2u); size = (5u, 2u, 3u); pivot = (-5u, 0u, -0.5u); rotation = (0deg, 3deg, 0deg); mirror_x = block_r; surface = skin.block; }
+        cube block_l { origin = (-7.75u, 0u, -2u); size = (5u, 2u, 3u); pivot = (-5.25u, 0u, -0.5u); rotation = (0deg, 3deg, 0deg); mirror_x = block_r; surface = skin.block; }
         cube block_c { origin = (-2.5u, 0u, -2u); size = (5u, 2u, 3u); surface = skin.block; }
-        wedge cap_l { origin = (-7.5u, 2u, -2u); size = (5u, 1u, 3u); slope = north; pivot = (-5u, 2u, -0.5u); rotation = (0deg, 3deg, 0deg); mirror_x = cap_r; surface = skin.cap; }
+        wedge cap_l { origin = (-7.75u, 2u, -2u); size = (5u, 1u, 3u); slope = north; pivot = (-5.25u, 2u, -0.5u); rotation = (0deg, 3deg, 0deg); mirror_x = cap_r; surface = skin.cap; }
         wedge cap_c { origin = (-2.5u, 2u, -2u); size = (5u, 1u, 3u); slope = north; surface = skin.cap; }
-        cube sett_o { origin = (-7u, 0u, 1.2u); size = (2u, 1u, 1u); pivot = (-6u, 0u, 1.7u); rotation = (0deg, 12deg, 0deg); mirror_x = sett_or; surface = skin.sett; }
-        cube sett_i { origin = (-3u, 0u, 1.2u); size = (2u, 1u, 1u); pivot = (-2u, 0u, 1.7u); rotation = (0deg, -9deg, 0deg); mirror_x = sett_ir; surface = skin.sett; }
+        cube sett_o { origin = (-7u, 0u, 1.5u); size = (2u, 1u, 1u); pivot = (-6u, 0u, 2u); rotation = (0deg, 12deg, 0deg); mirror_x = sett_or; surface = skin.sett; }
+        cube sett_i { origin = (-3u, 0u, 1.5u); size = (2u, 1u, 1u); pivot = (-2u, 0u, 2u); rotation = (0deg, -9deg, 0deg); mirror_x = sett_ir; surface = skin.sett; }
       }
     }
   }
@@ -229,7 +229,7 @@ module village {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube post_l { origin = (-1u, 0u, -1u) - vec3(span / 2, 0u, 0u); size = vec3(2u, h, 2u); mirror_x = post_r; surface = skin.post; }
+        cube post_l { origin = (-1u, 1u, -1u) - vec3(span / 2, 0u, 0u); size = vec3(2u, h - 1u, 2u); mirror_x = post_r; surface = skin.post; }
         cube foot_l { origin = (-2u, 0u, -3u) - vec3(span / 2, 0u, 0u); size = (4u, 1u, 6u); mirror_x = foot_r; surface = skin.foot; }
       }
     }

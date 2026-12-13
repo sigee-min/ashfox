@@ -18,19 +18,16 @@ export interface AuditAnatomyReport {
 
 interface OverlapPolicy {
   readonly maxContainmentRatio: number;
-  readonly checkZFight: boolean;
 }
 
 /** Principled socket insertion allows direct bone parent-child joins up to 72% containment. */
 const DIRECT_JOINT_SOCKET_POLICY: OverlapPolicy = {
   maxContainmentRatio: 0.72,
-  checkZFight: true,
 };
 
 /** Same-bone siblings and unrelated parts keep strict 25% severe overlap protection. */
 const GENERAL_OVERLAP_POLICY: OverlapPolicy = {
   maxContainmentRatio: 0.25,
-  checkZFight: true,
 };
 
 const isDirectBoneParentChild = (
@@ -131,29 +128,6 @@ const cubeContainmentRatio = (small: AuditObb, large: AuditObb): number => {
   return inside / 27;
 };
 
-const aabbOverlap1D = (aMin: number, aMax: number, bMin: number, bMax: number): number =>
-  Math.max(0, Math.min(aMax, bMax) - Math.max(aMin, bMin));
-
-const hasZFightingPair = (a: AuditObb, b: AuditObb): boolean => {
-  if (a.angled || b.angled) return false;
-  for (let axis = 0; axis < 3; axis += 1) {
-    const gapSameMin = Math.abs(a.aabbMin[axis]! - b.aabbMin[axis]!);
-    const gapSameMax = Math.abs(a.aabbMax[axis]! - b.aabbMax[axis]!);
-    if (gapSameMin >= 0.02 && gapSameMax >= 0.02) continue;
-    const o1 = (axis + 1) % 3;
-    const o2 = (axis + 2) % 3;
-    const areaOverlap =
-      aabbOverlap1D(a.aabbMin[o1]!, a.aabbMax[o1]!, b.aabbMin[o1]!, b.aabbMax[o1]!) *
-      aabbOverlap1D(a.aabbMin[o2]!, a.aabbMax[o2]!, b.aabbMin[o2]!, b.aabbMax[o2]!);
-    const minFaceArea = Math.min(
-      (a.aabbMax[o1]! - a.aabbMin[o1]!) * (a.aabbMax[o2]! - a.aabbMin[o2]!),
-      (b.aabbMax[o1]! - b.aabbMin[o1]!) * (b.aabbMax[o2]! - b.aabbMin[o2]!),
-    );
-    if (minFaceArea > 0.1 && areaOverlap / minFaceArea > 0.5) return true;
-  }
-  return false;
-};
-
 const aabbsDisjoint = (a: AuditObb, b: AuditObb, tol: number): boolean =>
   a.aabbMax[0] < b.aabbMin[0] - tol ||
   b.aabbMax[0] < a.aabbMin[0] - tol ||
@@ -162,19 +136,16 @@ const aabbsDisjoint = (a: AuditObb, b: AuditObb, tol: number): boolean =>
   a.aabbMax[2] < b.aabbMin[2] - tol ||
   b.aabbMax[2] < a.aabbMin[2] - tol;
 
-const overlapKind = (
+const hasSevereOverlap = (
   a: AuditObb,
   b: AuditObb,
   boneParents?: ReadonlyMap<string, string | null>,
-): { readonly severe: boolean; readonly zFight: boolean } => {
-  if (aabbsDisjoint(a, b, 0.02)) return { severe: false, zFight: false };
+): boolean => {
+  if (aabbsDisjoint(a, b, 0.02)) return false;
   const policy = resolveOverlapPolicy(a, b, boneParents);
   const small = a.volume <= b.volume ? a : b;
   const large = a.volume <= b.volume ? b : a;
-  return {
-    severe: cubeContainmentRatio(small, large) > policy.maxContainmentRatio,
-    zFight: policy.checkZFight && hasZFightingPair(a, b),
-  };
+  return cubeContainmentRatio(small, large) > policy.maxContainmentRatio;
 };
 
 const aabbSeparationDelta = (
@@ -203,7 +174,6 @@ const aabbSeparationDelta = (
 const buildOverlapSuggestedFix = (
   a: AuditObb,
   b: AuditObb,
-  zFightOnly: boolean,
   restWorld: ReadonlyMap<string, PosedTransform>,
 ): AuditSuggestedFix => {
   const small = a.volume <= b.volume ? a : b;
@@ -213,23 +183,20 @@ const buildOverlapSuggestedFix = (
     small,
     small.parentId ? restWorld.get(small.parentId) : undefined,
   );
-  const kind = zFightOnly ? 'coplanar Z-fighting' : 'severe cube overlap';
   return {
     target: small.nodeId,
     field: 'origin',
     delta,
-    hint: `Shift "${small.nodeId}" by (${delta[0]}u, ${delta[1]}u, ${delta[2]}u) to resolve ${kind} with "${large.nodeId}".`,
+    hint: `Shift "${small.nodeId}" by (${delta[0]}u, ${delta[1]}u, ${delta[2]}u) to resolve severe cube overlap with "${large.nodeId}".`,
   };
 };
 
 interface OverlapAcc {
   severeCount: number;
-  zFightCount: number;
   firstI: number;
   firstJ: number;
   firstA?: AuditObb;
   firstB?: AuditObb;
-  firstZFightOnly: boolean;
 }
 
 const recordOverlapPair = (
@@ -240,16 +207,13 @@ const recordOverlapPair = (
   acc: OverlapAcc,
   boneParents?: ReadonlyMap<string, string | null>,
 ): void => {
-  const pair = overlapKind(a, b, boneParents);
-  if (pair.severe) acc.severeCount += 1;
-  if (pair.zFight) acc.zFightCount += 1;
-  if (!pair.severe && !pair.zFight) return;
+  if (!hasSevereOverlap(a, b, boneParents)) return;
+  acc.severeCount += 1;
   if (idxA < acc.firstI || (idxA === acc.firstI && idxB < acc.firstJ)) {
     acc.firstI = idxA;
     acc.firstJ = idxB;
     acc.firstA = a;
     acc.firstB = b;
-    acc.firstZFightOnly = !pair.severe;
   }
 };
 
@@ -270,10 +234,8 @@ const computeOverlapSummary = (
   }
   const acc: OverlapAcc = {
     severeCount: 0,
-    zFightCount: 0,
     firstI: Infinity,
     firstJ: Infinity,
-    firstZFightOnly: false,
   };
   forEachCandidatePair(
     scene.broadPhase,
@@ -286,13 +248,12 @@ const computeOverlapSummary = (
     eligible,
   );
   const intersectPenalty = ramp(acc.severeCount, 0, 2.5) * 0.65;
-  const zFightPenalty = ramp(acc.zFightCount, 0, 2) * 0.35;
   const suggestedFix =
     acc.firstA && acc.firstB
-      ? buildOverlapSuggestedFix(acc.firstA, acc.firstB, acc.firstZFightOnly, restWorld)
+      ? buildOverlapSuggestedFix(acc.firstA, acc.firstB, restWorld)
       : undefined;
   return {
-    penalty: Math.min(1, intersectPenalty + zFightPenalty),
+    penalty: Math.min(1, intersectPenalty),
     ...(suggestedFix ? { suggestedFix } : {}),
   };
 };

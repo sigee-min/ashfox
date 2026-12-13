@@ -56,13 +56,13 @@ model knight {
     bind root { parent_origin = (0u, 0u, 0u); }
     bind head { parent_origin = (0u, 10u, 0u); }
   }
-  surface contract KnightSurface { chart body box { coverage = opaque; } material = opaque; }
+  surface contract KnightSurface { chart helmet box { coverage = opaque; } chart body box { coverage = opaque; } material = opaque; }
   surface plate: KnightSurface {
     material = opaque;
     texture atlas {
       density = 2; background = shade; background_alpha = 255;
       palette { shade = #2b303a; steel = (#5c6678, #8d9bb0, #c8d4e6); }
-      chart body box { fill = steel; grain = soft; }
+      stamp pair { size = (4px, 2px); rect iris { x = 0px; y = 0px; width = 2px; height = 2px; mirror = x; fill = shade; } dot glint { at = (0px, 0px); mirror = x; fill = steel; } } chart body box { fill = steel; grain = soft; } chart helmet box { fill = steel; grain = soft; face north { stamp pair { face_role = eye; at = (2px, 3px); } } }
     }
   }
   component KnightBody {
@@ -72,7 +72,7 @@ model knight {
     bind bone head to skeleton.head;
     geometry {
       bone root { cube torso { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.body; } }
-      bone head { cube skull { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.body; } }
+      bone head { cube skull { origin = (-2u, 4u, -2u); size = (4u, 4u, 4u); surface = skin.helmet; } }
     }
   }
   settings { density = 16; forward = north; profile = prop; }

@@ -158,7 +158,7 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
     geometry.nodes,
     rig.roots,
     animations,
-    textures.plans.map((plan) => plan.texture),
+    textures.plans,
     textures.resolution,
     location,
     rig.expressionSpecsByClipId,

@@ -1,3 +1,4 @@
+import { smallHead, smallFace, eyePalette } from '../support/eyes';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -34,9 +35,9 @@ model ${name} {
   settings { density = 16; forward = north; profile = prop; }
   skeleton = r.${rig.split('.')[1]}Skeleton;
   motions = [m.${motion.split('.')[1]}];
-  surface contract S { chart b box { coverage = opaque; } material = opaque; }
-  surface skin: S { material = opaque; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart b box { fill = tone; } } }
-  component C { requires rig s: r.${rig.split('.')[1]}Rig; requires surface u: S; bind bone ${root} to s.${root}; geometry { bone ${root} { cube c { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = u.b; } } } }
+  surface contract S { chart portrait box { coverage = opaque; } chart b box { coverage = opaque; } material = opaque; }
+  surface skin: S { material = opaque; texture atlas { density = 2; background = void; background_alpha = 255; palette { ${eyePalette} void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart b box { fill = tone; } ${smallFace} ${smallHead} } }
+  component C { requires rig s: r.${rig.split('.')[1]}Rig; requires surface u: S; bind bone ${root} to s.${root}; bind bone head to s.head; geometry { bone head { cube skull { origin = (-1u, 23u, -1u); size = (2u, 2u, 2u); surface = u.portrait; } } bone ${root} { cube c { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = u.b; } } } }
   use C as main { s = r.${rig.split('.')[1]}Rig; u = skin; }
 }`;
 
@@ -142,7 +143,7 @@ model ${name} {
   motions = [hover];
   surface contract Srf { chart b box { coverage = opaque; } material = opaque; }
   surface skin: Srf { material = opaque; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart b box { fill = tone; } } }
-  component C { requires rig s: R; requires surface u: Srf; bind bone root to s.root; bind bone rotor_1 to s.rotor_1; bind bone rotor_2 to s.rotor_2; geometry { bone root { cube hub { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = u.b; } bone rotor_1 { cube b1 { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = u.b; } } bone rotor_2 { cube b2 { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = u.b; } } } } }
+  component C { requires rig s: R; requires surface u: Srf; bind bone root to s.root; bind bone rotor_1 to s.rotor_1; bind bone rotor_2 to s.rotor_2; geometry { bone root { cube hub { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = u.b; } bone rotor_1 { cube b1 { origin = (3u, 3u, -1u); size = (2u, 2u, 2u); surface = u.b; } } bone rotor_2 { cube b2 { origin = (-5u, 3u, -1u); size = (2u, 2u, 2u); surface = u.b; } } } } }
   use C as main { s = R; u = skin; }
 }`;
 

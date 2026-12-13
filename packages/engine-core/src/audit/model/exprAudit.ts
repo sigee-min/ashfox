@@ -321,9 +321,8 @@ interface PinprickEyeDetail {
   readonly suggestedFix: AuditSuggestedFix;
 }
 
-const EYE_SLOT_IGNORE_RE = /mouth|jaw|lip|blush/i;
-const MIN_EYE_AREA_U2 = 2.0;
-const MIN_EYE_SKULL_RATIO = 0.04;
+export const MIN_EYE_AREA_U2 = 2.0;
+export const MIN_EYE_SKULL_RATIO = 0.04;
 
 const findMaskedNeutralChart = (
   node: PlaneNode,
@@ -351,7 +350,7 @@ const countMaskOpaqueBits = (bits: string): number => {
   return ones;
 };
 
-const maxOwnedSkullProjArea = (
+export const maxOwnedSkullProjArea = (
   expr: AuditObb,
   cubes: readonly AuditObb[],
   boneParents?: ReadonlyMap<string, string | null>,
@@ -406,7 +405,7 @@ export const findPinprickEyeSlots = (
   const seen = new Set<string>();
   const out: PinprickEyeDetail[] = [];
   for (const expr of exprObbs) {
-    if (seen.has(expr.nodeId) || EYE_SLOT_IGNORE_RE.test(expr.nodeId)) continue;
+    if (seen.has(expr.nodeId)) continue;
     seen.add(expr.nodeId);
     const detail = evaluatePinprickEyeSlot(expr, model, cubes, scene.boneParents);
     if (detail) out.push(detail);

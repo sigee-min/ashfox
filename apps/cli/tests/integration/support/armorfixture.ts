@@ -1,3 +1,8 @@
+import {
+  smallFace,
+  smallHead,
+  eyePalette,
+} from '../../../../../packages/engine-core/tests/support/eyes';
 import { prepare, sealObservation } from '../../../src/observe/prepare';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -64,13 +69,14 @@ model ${name} {
   import "std/model/rig/${kind.toLowerCase()}" as rig;
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.${kind}Skeleton;
-  surface contract S { chart body box { coverage = opaque; } material = opaque; }
+  surface contract S { chart portrait box { coverage = opaque; } chart body box { coverage = opaque; } material = opaque; }
   surface skin: S {
     material = opaque;
     texture atlas {
-      density = 1; background = bg; background_alpha = 255;
-      palette { bg = #181a1f; base = (#872b21, #c44928, #fc8941); }
-      chart body box { fill = base; roughness = 0.85; grain = soft; }
+      density = 2; background = bg; background_alpha = 255;
+      palette { ${eyePalette} bg = #181a1f; tone = (#872b21, #c44928, #fc8941); }
+      ${smallFace} ${smallHead}
+      chart body box { fill = tone; roughness = 0.85; grain = soft; }
     }
   }
   component Body {
@@ -78,7 +84,7 @@ model ${name} {
     requires surface k: S;
     ${joints.map((j) => `bind bone ${j} to s.${j};`).join(' ')}
     geometry {
-      ${joints.map((j) => `bone ${j} { cube ref_${j} { origin = (${corners.get(j) ?? '-1u,-1u,-1u'}); size = (2u,2u,2u); surface = k.body; } }`).join(' ')}
+      ${joints.map((j, i) => `bone ${j} { cube ref_${j} { origin = (${corners.get(j) ?? `-1u,${3 * i}u,-1u`}); size = (2u,2u,2u); surface = k.${j === 'head' ? 'portrait' : 'body'}; } }`).join(' ')}
     }
   }
   use Body as body { s = rig.${rig}; k = skin; }

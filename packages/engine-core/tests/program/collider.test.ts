@@ -1,3 +1,4 @@
+import { eyeFace, eyePalette, wideEyeStamp } from '../support/eyes';
 import assert from 'node:assert/strict';
 import { computeModelColliders, generateAllRuntimeSdks } from '../../src';
 import { compileDirectoryWorkspace } from '../support/camera';
@@ -47,8 +48,9 @@ model main {
     material = opaque;
     texture tex {
       background = bg; background_alpha = 255;
-      palette { bg = #333333; stone = (#666666, #888888, #aaaaaa); }
-      chart body box { fill = stone; }
+      palette { ${profile === 'creature' ? eyePalette : ''} bg = #333333; stone = (#666666, #888888, #aaaaaa); }
+      ${profile === 'creature' ? wideEyeStamp : ''}
+      chart body box { fill = stone; ${profile === 'creature' ? eyeFace(0, 10) : ''} }
     }
   }
   component Body {

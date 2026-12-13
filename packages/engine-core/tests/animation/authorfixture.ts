@@ -1,3 +1,4 @@
+import { eyePalette, eyeStamp, eyeFace } from '../support/eyes';
 import { openAssetProject } from '../../src';
 import type { AnimationClip, ProjectDocument } from '../../src/model';
 import { workspaceFixture } from '../project/workspace/fixtures';
@@ -36,13 +37,13 @@ const RIG = `
     bind right_shin { parent_origin = (0u, -4u, 0u); }
     bind right_foot { parent_origin = (0u, -4u, 0u); }
   }
-  surface contract Skin { chart body box { coverage = opaque; } material = opaque; }
+  surface contract Skin { chart skull box { coverage = opaque; } chart body box { coverage = opaque; } material = opaque; }
   surface skin : Skin {
     material = opaque;
     texture atlas {
       atlas = (32px, 32px); density = 1; background = fur; background_alpha = 255;
-      palette { fur = (#6e4219, #8b5a2b, #ab7644); }
-      chart body box { fill = fur; grain = none; }
+      palette { ${eyePalette} fur = (#6e4219, #8b5a2b, #ab7644); }
+      ${eyeStamp} chart skull box { fill = fur; ${eyeFace(0, 1)} } chart body box { fill = fur; grain = none; }
     }
   }
   component Body {
@@ -57,7 +58,7 @@ const RIG = `
       bone root {
         cube hub { origin = (-1u, 7u, -1u); size = (2u, 2u, 2u); surface = s.body; }
         bone pelvis {
-          bone torso { bone head {} bone arm_l {} bone arm_r {} }
+          bone torso { bone head { cube skull { origin = (-2u,14u,-2u); size = (4u,4u,4u); surface = s.skull; } } bone arm_l {} bone arm_r {} }
           bone left_thigh { bone left_shin { bone left_foot {} } }
           bone right_thigh { bone right_shin { bone right_foot {} } }
         }

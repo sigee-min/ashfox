@@ -328,16 +328,7 @@ const testTrimShapeOutput = (baseGrid: StructureGrid, lighting: StructureLightin
     [0, 'polished_andesite', 'emissive', 'window_glow'],
     [8, 'riveted_iron', 'cutout', 'glass'],
   ] as const) {
-    assertMaterialFace(
-      mesh,
-      grid,
-      interior,
-      'opaque',
-      trim,
-      [3 + dx, 1, 3],
-      [0, 3, 2],
-      [1.5, 6, 2],
-    );
+    assertMaterialFace(mesh, grid, interior, 'opaque', trim, [3 + dx, 1, 3], [0, 3, 2], [1, 4, 2]);
     assertMaterialFace(
       mesh,
       grid,
@@ -358,34 +349,44 @@ const testTrimShapeOutput = (baseGrid: StructureGrid, lighting: StructureLightin
       [0, 0, 13],
       [2.5, 16, 13],
     );
-    assertMaterialFace(
-      mesh,
-      grid,
-      shell,
-      'opaque',
-      trim,
-      [5 + dx, 2, 5],
-      [7.25, 0, 6.75],
-      [8.75, 16, 6.75],
-    );
-    assertMaterialFace(
-      mesh,
-      grid,
-      shell,
-      glazingLayer,
-      glazingTile,
-      [5 + dx, 2, 5],
-      [0, 0, 7],
-      [16, 16, 7],
-    );
+    const pane: Vec3 = [5 + dx, 2, 5];
+    // The horizontal bar owns the crossing. Four separate panes meet the trim.
+    assertMaterialFace(mesh, grid, shell, 'opaque', trim, pane, [0, 7.25, 6.75], [16, 8.75, 6.75]);
+    for (const [low, high] of [
+      [0, 7.25],
+      [8.75, 16],
+    ] as const) {
+      assertMaterialFace(
+        mesh,
+        grid,
+        shell,
+        'opaque',
+        trim,
+        pane,
+        [7.25, low, 6.75],
+        [8.75, high, 6.75],
+      );
+      for (const [left, right] of [
+        [0, 7.25],
+        [8.75, 16],
+      ] as const) {
+        assertMaterialFace(
+          mesh,
+          grid,
+          shell,
+          glazingLayer,
+          glazingTile,
+          pane,
+          [left, low, 7],
+          [right, high, 7],
+        );
+      }
+    }
   }
 
-  // Frozen geometry/material-UV oracle captured from the pre-optimization
-  // mesher at 90756213dd449d1ed75f176cdfb65ae890c4d4ce. Unlike counts from
-  // another run of the current mesher, these cover every emitted quad,
-  // including its vertex positions, normals, winding and atlas coordinates.
-  assert.equal(mesh.rawFaceCount, 348);
-  assert.equal(mesh.mergedQuadCount, 348);
+  // Pin the partitioned quads including positions, normals, winding and atlas coordinates.
+  assert.equal(mesh.rawFaceCount, 612);
+  assert.equal(mesh.mergedQuadCount, 612);
   assert.deepEqual(
     mesh.batches.map((batch) => [
       batch.textureId,
@@ -399,29 +400,29 @@ const testTrimShapeOutput = (baseGrid: StructureGrid, lighting: StructureLightin
         'struct_atlas_cutout',
         'cutout',
         'shell',
-        6,
-        '420071206ff20a48b5099664a26e0da6eba445ebb9eb0dc49088ee33f3e1f489',
+        24,
+        '92d1e8e8a8433fbccc67932e3752d3adec3f7c878d69b672cbc0ce9e53db58db',
       ],
       [
         'struct_atlas_emissive',
         'emissive',
         'shell',
-        6,
-        '97737431c7678d4e59863d05f6bdf86ee934d31d59ef4e0eaaf6f8d3540a82d1',
+        24,
+        'd81b27562757dcb1da8aa85c2f231171ee6427221ff53d88cfd8b2373fa332ae',
       ],
       [
         'struct_atlas_opaque',
         'opaque',
         'shell',
-        96,
-        '8462d8e22c6eb36bf463d0a389df32005369860d257a3bb976a9fc3ccf4c1a02',
+        156,
+        'ec49f2909591b3afcbb746fc312948d1680b1c15765619079e99d74af5233235',
       ],
       [
         'struct_interior_atlas_opaque',
         'opaque',
         'interior',
-        240,
-        '246f482087ddb21ad8cd8323d3fad85be0d09e61a2c996847ecf7504ef99674c',
+        408,
+        'b0db5ffc205da9b957c1b3c4c2a39de4ea3a5de94599353bc4cebcd70cc32fe6',
       ],
     ],
   );

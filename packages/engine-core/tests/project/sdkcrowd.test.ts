@@ -1,3 +1,4 @@
+import { eyePalette, eyeStamp, eyeFace } from '../support/eyes';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -50,8 +51,8 @@ const buildSkinnedRigDocument = (): ProjectDocument => {
     '    material = opaque;',
     '    texture atlas {',
     '      background = bg; background_alpha = 255;',
-    '      palette { bg = #282c34; tone = (#4c566a, #6f7c91, #9aa8bd); }',
-    '      chart box_map box { fill = tone; }',
+    `      palette { ${eyePalette} bg = #282c34; tone = (#4c566a, #6f7c91, #9aa8bd); }`,
+    `      ${eyeStamp} chart box_map box { fill = tone; ${eyeFace(0, 2)} }`,
     '      chart limb_map box { fill = tone; }',
     '    }',
     '  }',

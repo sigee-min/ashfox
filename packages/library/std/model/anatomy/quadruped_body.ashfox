@@ -204,7 +204,7 @@ module quadruped_body {
             cube spine_block { origin = (-3u, 8u, -2.5u); size = (6u, 6u, 4u); surface = skin.spine; }
             bone chest {
               cube chest_block { origin = (-4u, 8u, -8.5u); size = (8u, 6u, 6u); surface = skin.chest; }
-              cube chest_mane { origin = (-3u, 8.3u, -9.2u); size = (6u, 5u, 1u); surface = skin.accent; }
+              cube chest_mane { origin = (-3u, 7.5u, -9.2u); size = (6u, 5u, 1u); surface = skin.accent; }
               bone neck {
                 cube neck_block { origin = (-2.5u, 10.8u, -10.6u); size = (5u, 4u, 4u); pivot = (0u, 12.2u, -8.5u); rotation = (-14deg, 0deg, 0deg); surface = skin.neck; }
                 bone head {
@@ -230,7 +230,7 @@ module quadruped_body {
                     surface = skin.tuft;
                   }
                   bone jaw {
-                    cube lower_jaw { origin = (-1.5u, 13u, -13.2u-3u*muzzle_len); size = (3u, 1u, 3u); surface = skin.muzzle; }
+                    cube lower_jaw { origin = (-1.5u, 13u, -13.5u-3u*muzzle_len); size = (3u, 1u, 3u); surface = skin.muzzle; }
                   }
                   bone ear_l {
                     cube left_ear { origin = (-3u, 18.8u+0.3u*ear_height, -10u); size = (2u, 2u, 1u); pivot = (-2u, 18.8u, -9.5u); rotation = (-4deg, 0deg, -8deg); surface = skin.ear; }
@@ -243,7 +243,7 @@ module quadruped_body {
               bone front_left_upper {
                 cube front_left_upper_seg { origin = (-3.8u, 3.8u, -7u); size = (2u, 5u, 2u); pivot = (-2.8u, 8.5u, -6u); rotation = (4deg, 0deg, 0deg); surface = skin.limb_upper; }
                 bone front_left_lower {
-                  cube front_left_lower_seg { origin = (-3.8u, 1.4u, -6.7u); size = (2u, 3u, 2u); surface = skin.limb_lower; }
+                  cube front_left_lower_seg { origin = (-3.5u, 1.4u, -6.7u); size = (2u, 3u, 2u); surface = skin.limb_lower; }
                   bone front_left_paw {
                     cube front_left_paw_seg { origin = (-3.8u, 0.1u, -7.6u); size = (2u, 2u, 3u); surface = skin.paw; }
                   }
@@ -252,7 +252,7 @@ module quadruped_body {
               bone front_right_upper {
                 cube front_right_upper_seg { origin = (1.8u, 3.8u, -7u); size = (2u, 5u, 2u); pivot = (2.8u, 8.5u, -6u); rotation = (4deg, 0deg, 0deg); surface = skin.limb_upper; }
                 bone front_right_lower {
-                  cube front_right_lower_seg { origin = (1.8u, 1.4u, -6.7u); size = (2u, 3u, 2u); surface = skin.limb_lower; }
+                  cube front_right_lower_seg { origin = (1.5u, 1.4u, -6.7u); size = (2u, 3u, 2u); surface = skin.limb_lower; }
                   bone front_right_paw {
                     cube front_right_paw_seg { origin = (1.8u, 0.1u, -7.6u); size = (2u, 2u, 3u); surface = skin.paw; }
                   }
@@ -273,7 +273,7 @@ module quadruped_body {
             cube back_left_thigh_seg { origin = (-3.7u, 4.4u, 4.2u); size = (2u, 5u, 3u); pivot = (-2.7u, 9u, 5.7u); rotation = (6deg, 0deg, 0deg); surface = skin.thigh; }
             bone back_left_hock {
               cube back_left_hock_seg { origin = (-3.6u, 2.6u, 4.9u); size = (2u, 3u, 2u); pivot = (-2.6u, 4.5u, 5.9u); rotation = (-10deg, 0deg, 0deg); surface = skin.limb_lower; }
-              cube back_left_hock_seg_2 { origin = (-3.6u, 1.4u, 4.2u); size = (2u, 3u, 2u); pivot = (-2.6u, 1.6u, 5.2u); rotation = (10deg, 0deg, 0deg); surface = skin.limb_lower; }
+              cube back_left_hock_seg_2 { origin = (-3.3u, 1.4u, 4.2u); size = (2u, 3u, 2u); pivot = (-2.6u, 1.6u, 5.2u); rotation = (10deg, 0deg, 0deg); surface = skin.limb_lower; }
               bone back_left_paw {
                 cube back_left_paw_seg { origin = (-3.6u, 0.1u, 3.2u); size = (2u, 2u, 3u); surface = skin.paw; }
               }
@@ -283,7 +283,7 @@ module quadruped_body {
             cube back_right_thigh_seg { origin = (1.7u, 4.4u, 4.2u); size = (2u, 5u, 3u); pivot = (2.7u, 9u, 5.7u); rotation = (6deg, 0deg, 0deg); surface = skin.thigh; }
             bone back_right_hock {
               cube back_right_hock_seg { origin = (1.6u, 2.6u, 4.9u); size = (2u, 3u, 2u); pivot = (2.6u, 4.5u, 5.9u); rotation = (-10deg, 0deg, 0deg); surface = skin.limb_lower; }
-              cube back_right_hock_seg_2 { origin = (1.6u, 1.4u, 4.2u); size = (2u, 3u, 2u); pivot = (2.6u, 1.6u, 5.2u); rotation = (10deg, 0deg, 0deg); surface = skin.limb_lower; }
+              cube back_right_hock_seg_2 { origin = (1.3u, 1.4u, 4.2u); size = (2u, 3u, 2u); pivot = (2.6u, 1.6u, 5.2u); rotation = (10deg, 0deg, 0deg); surface = skin.limb_lower; }
               bone back_right_paw {
                 cube back_right_paw_seg { origin = (1.6u, 0.1u, 3.2u); size = (2u, 2u, 3u); surface = skin.paw; }
               }

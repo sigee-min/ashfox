@@ -35,30 +35,29 @@ model gliding_ray {
     geometry {
       bone root {
         cube keel { origin = (-2u, 0u, -5u); size = (4u, 2u, 12u); surface = finish.keel; }
-        cube mantle { origin = (-5u, 2u, -7u); size = (10u, 3u, 15u); surface = finish.mantle; }
+        cube mantle { origin = (-5u, 2u, -9u); size = (10u, 3u, 17u); surface = finish.mantle; }
         cube ridge { origin = (-3u, 5u, -4u); size = (6u, 1u, 9u); surface = finish.ridge; }
-        cube eye { origin = (-5u, 4u, -6u); size = (2u, 2u, 3u); surface = finish.eye; mirror_x = other_eye; }
-        cube spark { origin = (-5u, 4u, -7u); size = (2u, 2u, 1u); surface = finish.spark; mirror_x = other_spark; }
-        cube lobe { origin = (-5u, 1u, -12u); size = (2u, 2u, 6u); surface = finish.lobe; mirror_x = other_lobe; pivot = (-4.0u, 2.0u, -9.0u); rotation = (15deg, 0deg, 0deg); }
+        expression_slot gaze { origin = (5u, 2.5u, -9u); size = (3u, 2u); placement = lateral_pair; neutral = finish.gaze; }
+        cube lobe { origin = (-4.5u, 1u, -12u); size = (2u, 2u, 6u); surface = finish.lobe; mirror_x = other_lobe; pivot = (-3.5u, 2.0u, -9.0u); rotation = (15deg, 0deg, 0deg); }
         cube gill { origin = (-3u, 0.5u, -4u); size = (1u, 1u, 4u); surface = finish.gill; mirror_x = other_gill; }
         bone port {
-          cube port_web { origin = (-12u, 2u, -5u); size = (8u, 2u, 12u); surface = finish.port_web; pivot = (-8u, 3u, 1u); rotation = (0deg, -9deg, 0deg); }
+          cube port_web { origin = (-12u, 2u, -5u); size = (8u, 2u, 12u); surface = finish.port_web; pivot = (-8u, 3u, 1u); rotation = (0deg, -9deg, -4deg); }
           cube port_fleck { origin = (-10u, 4u, -3u); size = (3u, 1u, 2u); surface = finish.port_fleck; pivot = (-8.5u, 4.5u, -2u); rotation = (0deg, -9deg, 0deg); }
           cube port_spot { origin = (-13u, 4u, 2u); size = (2u, 1u, 2u); surface = finish.port_spot; pivot = (-12u, 4.5u, 3u); rotation = (0deg, -9deg, 0deg); }
-          cube port_lip { origin = (-10u, 2u, -6u); size = (5u, 2u, 2u); surface = finish.port_lip; pivot = (-7.5u, 3u, -5u); rotation = (0deg, -9deg, 0deg); }
+          cube port_lip { origin = (-10u, 2u, -6u); size = (5u, 2u, 2u); surface = finish.port_lip; pivot = (-7.5u, 3u, -5u); rotation = (0deg, -9deg, 8deg); }
           bone port_tip {
-            cube port_blade { origin = (-18u, 2u, -2u); size = (7u, 2u, 9u); surface = finish.port_blade; pivot = (-14.5u, 3u, 2.5u); rotation = (0deg, -16deg, 0deg); }
-            cube port_tip { origin = (-22u, 2u, 1u); size = (5u, 1u, 7u); surface = finish.port_tip; pivot = (-19.5u, 2.5u, 4.5u); rotation = (0deg, -16deg, 0deg); }
+            cube port_blade { origin = (-18u, 2u, -2u); size = (7u, 2u, 9u); surface = finish.port_blade; pivot = (-14.5u, 3u, 2.5u); rotation = (0deg, -16deg, -10deg); }
+            cube port_tip { origin = (-22u, 2u, 1u); size = (5u, 1u, 7u); surface = finish.port_tip; pivot = (-19.5u, 2.5u, 4.5u); rotation = (0deg, -16deg, -18deg); }
           }
         }
         bone starboard {
-          cube starboard_web { origin = (4u, 2u, -5u); size = (8u, 2u, 12u); surface = finish.starboard_web; pivot = (8u, 3u, 1u); rotation = (0deg, 9deg, 0deg); }
+          cube starboard_web { origin = (4u, 2u, -5u); size = (8u, 2u, 12u); surface = finish.starboard_web; pivot = (8u, 3u, 1u); rotation = (0deg, 9deg, 4deg); }
           cube starboard_fleck { origin = (7u, 4u, -3u); size = (3u, 1u, 2u); surface = finish.starboard_fleck; pivot = (8.5u, 4.5u, -2u); rotation = (0deg, 9deg, 0deg); }
           cube starboard_spot { origin = (11u, 4u, 2u); size = (2u, 1u, 2u); surface = finish.starboard_spot; pivot = (12u, 4.5u, 3u); rotation = (0deg, 9deg, 0deg); }
-          cube starboard_lip { origin = (5u, 2u, -6u); size = (5u, 2u, 2u); surface = finish.starboard_lip; pivot = (7.5u, 3u, -5u); rotation = (0deg, 9deg, 0deg); }
+          cube starboard_lip { origin = (5u, 2u, -6u); size = (5u, 2u, 2u); surface = finish.starboard_lip; pivot = (7.5u, 3u, -5u); rotation = (0deg, 9deg, -8deg); }
           bone starboard_tip {
-            cube starboard_blade { origin = (11u, 2u, -2u); size = (7u, 2u, 9u); surface = finish.starboard_blade; pivot = (14.5u, 3u, 2.5u); rotation = (0deg, 16deg, 0deg); }
-            cube starboard_tip { origin = (17u, 2u, 1u); size = (5u, 1u, 7u); surface = finish.starboard_tip; pivot = (19.5u, 2.5u, 4.5u); rotation = (0deg, 16deg, 0deg); }
+            cube starboard_blade { origin = (11u, 2u, -2u); size = (7u, 2u, 9u); surface = finish.starboard_blade; pivot = (14.5u, 3u, 2.5u); rotation = (0deg, 16deg, 10deg); }
+            cube starboard_tip { origin = (17u, 2u, 1u); size = (5u, 1u, 7u); surface = finish.starboard_tip; pivot = (19.5u, 2.5u, 4.5u); rotation = (0deg, 16deg, 18deg); }
           }
         }
         bone tail {

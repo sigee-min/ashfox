@@ -251,23 +251,24 @@ model main {
   connect b.head_mount -> hc.mount;
 }`;
 
-assert.equal(
-  gateFailed(
-    exprModel(
-      `expression_slot face { origin = (3u, 10u, -12.5u); size = (6u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = skin.eye; }`,
-    ),
-    'no_overhanging_expression_slots',
+const checkOverhang = (source: string) => {
+  const res = compileDirectoryWorkspace(workspaceConfig(), [
+    { path: 'assets/models/main.ashfox', source },
+  ]);
+  assert.ok(
+    !res.ok && res.diagnostics.some((d) => d.code === 'asset.missing-visible-eyes'),
+    JSON.stringify(res.ok ? null : res.diagnostics),
+  );
+};
+checkOverhang(
+  exprModel(
+    `expression_slot face { origin = (3u, 10u, -12.5u); size = (6u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = skin.eye; }`,
   ),
-  true,
 );
-assert.equal(
-  gateFailed(
-    exprModel(
-      `expression_slot face { origin = (-4.05u, 10u, -4u); size = (5u, 4u); u_axis = (0u,0u,1u); v_axis = (0u,1u,0u); placement = lateral_pair; neutral = skin.eye; }`,
-    ),
-    'no_overhanging_expression_slots',
+checkOverhang(
+  exprModel(
+    `expression_slot face { origin = (-4.05u, 10u, -4u); size = (5u, 4u); u_axis = (0u,0u,1u); v_axis = (0u,1u,0u); placement = lateral_pair; neutral = skin.eye; }`,
   ),
-  true,
 );
 const flushExpr = compile(
   exprModel(
@@ -282,13 +283,21 @@ assert.equal(
 );
 const siblingSpanExpr = compile(
   exprModel(
-    `expression_slot face { origin = (2u, 6.5u, -10.08u); size = (4u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = skin.eye; }`,
+    `expression_slot face { origin = (2u, 10u, -10.08u); size = (4u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = skin.eye; }`,
     `cube jaw { origin = (-3u, -2u, -5u); size = (6u, 2u, 4u); surface = skin.jaw; }`,
   ),
 );
+// Slide the valid panel down across the skull/jaw seam for the direct support audit.
+
+const { scene } = siblingSpanExpr.model;
+const slot = scene.nodes['b/root/head/face/neutral']!;
+const span = { ...slot, transform: { ...slot.transform, position: [2, 6.5, -10.1] as const } };
 assert.equal(
   evaluateAssetQuality({
-    model: siblingSpanExpr.model,
+    model: {
+      ...siblingSpanExpr.model,
+      scene: { ...scene, nodes: { ...scene.nodes, [slot.id]: span } },
+    },
     telemetry: siblingSpanExpr.telemetry,
   }).hardGates.find((g) => g.id === 'no_overhanging_expression_slots')?.passed,
   true,
@@ -313,7 +322,7 @@ const cornerWrapExpr = compile(
     `expression_slot face { placement = corner_wrap; size = (3u, 3u); neutral = skin.eye; }`,
   ).replace(
     'bone head { expression_slot face',
-    'bone head { cube local_skull { origin = (-4u, 8u, -5u); size = (8u, 8u, 8u); surface = skin.body; } expression_slot face',
+    'bone head { cube local_skull { origin = (-4u, 16u, -5u); size = (8u, 8u, 8u); surface = skin.body; } expression_slot face',
   ),
 );
 assert.equal(
@@ -323,17 +332,13 @@ assert.equal(
   }).hardGates.find((g) => g.id === 'no_overhanging_expression_slots')?.passed,
   true,
 );
-assert.equal(
-  gateFailed(
-    exprModel(
-      `expression_slot face { placement = corner_wrap; size = (3u, 3u); position = (0u, 4u, 0u); neutral = skin.eye; }`,
-    ).replace(
-      'bone head { expression_slot face',
-      'bone head { cube local_skull { origin = (-4u, 8u, -5u); size = (8u, 8u, 8u); surface = skin.body; } expression_slot face',
-    ),
-    'no_overhanging_expression_slots',
+checkOverhang(
+  exprModel(
+    `expression_slot face { placement = corner_wrap; size = (3u, 3u); position = (0u, 4u, 0u); neutral = skin.eye; }`,
+  ).replace(
+    'bone head { expression_slot face',
+    'bone head { cube local_skull { origin = (-4u, 16u, -5u); size = (8u, 8u, 8u); surface = skin.body; } expression_slot face',
   ),
-  true,
 );
 
 // 8. Standard articulated bodies with expression slots pass the full audit.

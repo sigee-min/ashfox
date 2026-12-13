@@ -100,7 +100,7 @@ ${PARTS.map((part) => `      ${chart(`${part}_map`)}`).join('\n')}
       render_mode = emissive;
       density = 2; background = bg; background_alpha = 0;
       palette { bg = #282c34; tone = (${tone}); deep = (#353c4a, #3b4252, #414a5a); }
-      chart visor flat { mask { rect strip { x = 0px; y = 0px; width = 5px; height = 1px; } } fill = tone; }
+      chart visor flat { mask { rect strip { x = 0px; y = 0px; width = 6px; height = 2px; } } fill = tone; pattern border { paint = deep; width = 1px; edges = top; } }
     }
   }
   component Body {
@@ -111,12 +111,12 @@ ${PARTS.map((part) => `      ${chart(`${part}_map`)}`).join('\n')}
     bind bone b_leg to r.leg;
     geometry {
       bone b_root {
-        cube torso { origin = (-2u, 8u, -2u); size = (4u, 6u, 4u); surface = u.torso_map; }
+        cube torso { origin = (-2u, 9u, -2u); size = (4u, 5u, 4u); surface = u.torso_map; }
         cube belt { origin = (-2.5u, 8u, -2.5u); size = (5u, 1u, 5u); surface = u.belt_map; }
         cube arm_l { origin = (2u, 9u, -1u); size = (2u, 5u, 2u); pivot = (2u, 14u, 0u); rotation = (0deg, 0deg, 22.5deg); mirror_x = arm_r; surface = u.arm_map; }
         bone b_head {
           cube head { origin = (-1.5u, 14u, -1.5u); size = (3u, 3u, 3u); surface = u.head_map; }
-          plane visor { origin = (-1.5u, 15u, -1.6u); size = (3u, 1u); u_axis = (1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = v.visor; }
+          expression_slot visor { origin = (1.5u, 15u, -1.5u); size = (3u, 1u); u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u); neutral = v.visor; }
           cube hat { origin = (-2u, 17u, -2u); size = (4u, 1u, 4u); surface = u.hat_map; }
         }
         bone b_leg {

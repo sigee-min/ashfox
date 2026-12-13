@@ -12,7 +12,7 @@ import { primitiveLocalVertices } from '../primitives';
 import { canonicalRotatePoint } from '../transform';
 import type { GeometryMeasurementRequest, MeasurementResult } from './contract';
 
-const cubeLocalCorners = (node: Extract<SceneNode, { kind: 'cube' }>): readonly Vec3[] => {
+export const cubeLocalCorners = (node: Extract<SceneNode, { kind: 'cube' }>): readonly Vec3[] => {
   const bounds = cubeUnrotatedBounds(node);
   const pivot = cubeGeometryPivot(node);
   const points: Vec3[] = [];
@@ -20,11 +20,7 @@ const cubeLocalCorners = (node: Extract<SceneNode, { kind: 'cube' }>): readonly 
     for (const y of [bounds.from[1] - node.inflate, bounds.to[1] + node.inflate]) {
       for (const z of [bounds.from[2] - node.inflate, bounds.to[2] + node.inflate]) {
         const point = sub3([x, y, z], pivot);
-        points.push(
-          node.geometryMode === 'oriented-box'
-            ? add3(canonicalRotatePoint(point, cubeGeometryRotation(node)), pivot)
-            : point,
-        );
+        points.push(point);
       }
     }
   }
@@ -68,7 +64,7 @@ const isValidMeasurementRequest = (request: GeometryMeasurementRequest): boolean
   request.tolerance >= 0 &&
   ['node', 'subtree'].includes(request.scope);
 
-const buildParentChain = (
+export const buildParentChain = (
   nodesById: ProjectDocument['scene']['nodes'],
   node: SceneNode,
   requestNodeId: string,
@@ -113,6 +109,23 @@ const buildParentChain = (
   return { ok: true, chain, seen };
 };
 
+export const restPoint = (local: Vec3, chain: readonly SceneNode[]): Vec3 => {
+  let point = local;
+  for (let index = 0; index < chain.length; index += 1) {
+    const owner = chain[index]!;
+    const parent = chain[index + 1];
+    const translation = sub3(nodeOrigin(owner), parent ? nodeOrigin(parent) : [0, 0, 0]);
+    point = add3(
+      canonicalRotatePoint(
+        mul3(point, owner.transform.scale),
+        owner.kind === 'cube' ? cubeGeometryRotation(owner) : owner.transform.rotation,
+      ),
+      translation,
+    );
+  }
+  return point;
+};
+
 const accumulateNodeBounds = (
   node: SceneNode,
   chain: readonly SceneNode[],
@@ -121,16 +134,7 @@ const accumulateNodeBounds = (
   requestNodeId: string,
 ): MeasurementResult | null => {
   for (const local of localCorners(node)) {
-    let point = local;
-    for (let index = 0; index < chain.length; index += 1) {
-      const owner = chain[index]!;
-      const parent = chain[index + 1];
-      const translation = sub3(nodeOrigin(owner), parent ? nodeOrigin(parent) : [0, 0, 0]);
-      point = add3(
-        canonicalRotatePoint(mul3(point, owner.transform.scale), owner.transform.rotation),
-        translation,
-      );
-    }
+    const point = restPoint(local, chain);
     if (!point.every(Number.isFinite)) return measurementFail(requestNodeId, 'invalid_geometry');
     for (let axis = 0; axis < 3; axis += 1) {
       min[axis] = Math.min(min[axis]!, point[axis]!);

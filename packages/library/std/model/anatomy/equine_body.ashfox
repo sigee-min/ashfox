@@ -51,7 +51,7 @@ module equine_body {
                   surface = skin.neck;
                 }
                 cube neck_block_2 {
-                  origin = (-1u, 15.2u+leg_ext, -7.2u);
+                  origin = (-1u, 14.5u+leg_ext, -7.2u);
                   size = (2u, 11u, 2u);
                   pivot = (0u, 15.5u+leg_ext, -9.5u);
                   rotation = (-20deg*neck_lift+mane_fullness*1.5deg-1.5deg, 0deg, 0deg);
@@ -62,9 +62,9 @@ module equine_body {
                   plane cheek_tuft_l { origin = (-1.5u, 24.4u+leg_ext, -17.54u); size = (3u, 3u); u_axis = (1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = skin.tuft; }
                   expression_slot face { size = (6u, 3u); placement = lateral_pair; neutral = skin.face_neutral; blink = skin.face_blink; alert = skin.face_alert; }
                   cube snout { origin = (-2u, 22.8u+leg_ext, -22.5u); size = (4u, 2u, 5u); surface = skin.muzzle; }
-                  cube nose_tip { origin = (-2u, 23.2u+leg_ext, -23.3u); size = (4u, 2u, 1u); surface = skin.nose; }
+                  cube nose_tip { origin = (-2u, 23.2u+leg_ext, -23.5u); size = (4u, 2u, 1u); surface = skin.nose; }
                   bone jaw {
-                    cube lower_jaw { origin = (-2u, 20.9u+leg_ext, -22u); size = (4u, 2u, 5u); surface = skin.muzzle; }
+                    cube lower_jaw { origin = (-2u, 20.8u+leg_ext, -22u); size = (4u, 2u, 5u); surface = skin.muzzle; }
                   }
                   bone ear_l {
                     cube left_ear {

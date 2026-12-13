@@ -39,13 +39,13 @@ module rock {
     geometry {
       bone root {
         cube strata_base_core { origin = (-4.5u * rock_scale, 0u, -3.5u * rock_scale); size = (9u, 5u, 7u); surface = skin.base; }
-        cube strata_base_w { origin = (-11.8u * rock_scale, 0u, -3.5u * rock_scale); size = (9u, 5u, 7u); pivot = (-7.3u * rock_scale, 2.5u * rock_scale, 0u); rotation = (0deg, 90deg, 0deg); surface = skin.base; }
-        cube strata_base_n { origin = (-5.5u * rock_scale, 0u, -9.8u * rock_scale); size = (9u, 5u, 7u); surface = skin.base; }
-        cube strata_base_s { origin = (-3.5u * rock_scale, 0u, 2.8u * rock_scale); size = (9u, 5u, 7u); surface = skin.base; }
+        cube strata_base_w { origin = (-11.8u * rock_scale, 0u, -3.5u * rock_scale); size = (9u, 5u, 7u); pivot = (-7.3u * rock_scale, 2.5u * rock_scale, 0u); rotation = (8deg, 90deg, -4deg); surface = skin.base; }
+        cube strata_base_n { origin = (-5.5u * rock_scale, 0u, -9.8u * rock_scale); size = (9u, 5u, 7u); pivot = (-1u * rock_scale, 2.5u * rock_scale, -6.3u * rock_scale); rotation = (-7deg, 0deg, 4deg); surface = skin.base; }
+        cube strata_base_s { origin = (-3.5u * rock_scale, 0u, 2.8u * rock_scale); size = (9u, 5u, 7u); pivot = (1u * rock_scale, 2.5u * rock_scale, 6.3u * rock_scale); rotation = (8deg, 0deg, 3deg); surface = skin.base; }
 
         cube strata_base_e { origin = (4.5u * rock_scale, 0u, -2.5u * rock_scale); size = (6u, 4u, 5u); pivot = (7.5u * rock_scale, 2u * rock_scale, 0u); rotation = (0deg, 90deg, 0deg); surface = skin.facet; }
         cube ledge_mid_core { origin = (-3u * rock_scale, 4.6u * rock_scale, -2.5u * rock_scale); size = (6u, 4u, 5u); surface = skin.facet; }
-        cube ledge_mid_w { origin = (-9u * rock_scale, 4.4u * rock_scale, -2u * rock_scale); size = (6u, 4u, 5u); pivot = (-6u * rock_scale, 6.4u * rock_scale, 0.5u * rock_scale); rotation = (0deg, 90deg, 0deg); surface = skin.facet; }
+        cube ledge_mid_w { origin = (-9u * rock_scale, 4.4u * rock_scale, -2u * rock_scale); size = (6u, 4u, 5u); pivot = (-6u * rock_scale, 6.4u * rock_scale, 0.5u * rock_scale); rotation = (0deg, 80deg, 0deg); surface = skin.facet; }
         cube ledge_mid_se { origin = (1.5u * rock_scale, 3.8u * rock_scale, 2u * rock_scale); size = (6u, 4u, 5u); surface = skin.facet; }
 
         cube ledge_mid_ne { origin = (2u * rock_scale, 4.4u * rock_scale, -5.5u * rock_scale); size = (5u, 3u, 4u); surface = skin.slab; }
@@ -55,7 +55,7 @@ module rock {
         cube moss_ledge_sw { origin = (-8u * rock_scale, 7.8u * rock_scale, 0.5u * rock_scale); size = (4u, 2u, 4u); surface = skin.cap; }
         cube moss_ledge_e { origin = (3.5u * rock_scale, 7u * rock_scale, -2.5u * rock_scale); size = (4u, 2u, 4u); surface = skin.cap; }
 
-        cube scree_sw { origin = (-9.5u * rock_scale, 0u, 3.8u * rock_scale); size = (3u, 2u, 3u); surface = skin.scree; }
+        cube scree_sw { origin = (-9.5u * rock_scale, 0u, 3.8u * rock_scale); size = (3u, 2u, 3u); pivot = (-8u * rock_scale, 1u * rock_scale, 5.3u * rock_scale); rotation = (-8deg, 10deg, 6deg); surface = skin.scree; }
         cube scree_se { origin = (5.4u * rock_scale, 0u, 3.2u * rock_scale); size = (3u, 2u, 3u); surface = skin.scree; }
         cube scree_nw { origin = (-7u * rock_scale, 0u, -8.8u * rock_scale); size = (3u, 2u, 3u); surface = skin.scree; }
       }
@@ -69,22 +69,22 @@ module rock {
     geometry {
       bone root {
         cube strata_low_core { origin = (-6u * slab_scale, 0u, -4u * slab_scale); size = (12u, 4u, 8u); surface = skin.base; }
-        cube strata_low_w { origin = (-14.5u * slab_scale, 0u, -3.5u * slab_scale); size = (12u, 4u, 8u); pivot = (-8.5u * slab_scale, 2u * slab_scale, 0.5u * slab_scale); rotation = (0deg, 90deg, 0deg); surface = skin.base; }
-        cube strata_low_s { origin = (-5u * slab_scale, 0u, 3.2u * slab_scale); size = (12u, 4u, 8u); surface = skin.base; }
+        cube strata_low_w { origin = (-14.5u * slab_scale, 0u, -3.5u * slab_scale); size = (12u, 4u, 8u); pivot = (-8.5u * slab_scale, 2u * slab_scale, 0.5u * slab_scale); rotation = (6deg, 90deg, -4deg); surface = skin.base; }
+        cube strata_low_s { origin = (-5u * slab_scale, 0u, 3.2u * slab_scale); size = (12u, 4u, 8u); pivot = (1u * slab_scale, 2u * slab_scale, 7.2u * slab_scale); rotation = (7deg, 0deg, -3deg); surface = skin.base; }
 
-        cube strata_low_e { origin = (4.8u * slab_scale, 0u, -2.5u * slab_scale); size = (8u, 4u, 6u); pivot = (8.8u * slab_scale, 2u * slab_scale, 0.5u * slab_scale); rotation = (0deg, 90deg, 0deg); surface = skin.facet; }
+        cube strata_low_e { origin = (4.8u * slab_scale, 0u, -2.5u * slab_scale); size = (8u, 4u, 6u); pivot = (8.8u * slab_scale, 2u * slab_scale, 0.5u * slab_scale); rotation = (-6deg, 90deg, 4deg); surface = skin.facet; }
         cube strata_mid_core { origin = (-5.5u * slab_scale, 3.6u * slab_scale, -3.5u * slab_scale); size = (8u, 4u, 6u); surface = skin.facet; }
         cube strata_mid_w { origin = (-12.8u * slab_scale, 3.6u * slab_scale, -2.5u * slab_scale); size = (8u, 4u, 6u); pivot = (-8.8u * slab_scale, 5.6u * slab_scale, 0.5u * slab_scale); rotation = (0deg, 90deg, 0deg); surface = skin.facet; }
-        cube strata_mid_e { origin = (2u * slab_scale, 3.6u * slab_scale, -2u * slab_scale); size = (8u, 4u, 6u); surface = skin.facet; }
+        cube strata_mid_e { origin = (2u * slab_scale, 3.6u * slab_scale, -2u * slab_scale); size = (8u, 4u, 6u); pivot = (6u * slab_scale, 5.6u * slab_scale, 1u * slab_scale); rotation = (0deg, -8deg, 5deg); surface = skin.facet; }
 
         cube overhang_w { origin = (-12u * slab_scale, 7.2u * slab_scale, -3u * slab_scale); size = (7u, 3u, 5u); surface = skin.slab; }
-        cube crest_shelf_e { origin = (-0.5u * slab_scale, 7.2u * slab_scale, -3.5u * slab_scale); size = (7u, 3u, 5u); pivot = (3u * slab_scale, 8.7u * slab_scale, -1u * slab_scale); rotation = (0deg, 90deg, 0deg); surface = skin.slab; }
+        cube crest_shelf_e { origin = (-0.5u * slab_scale, 7.2u * slab_scale, -3.5u * slab_scale); size = (7u, 3u, 5u); pivot = (3u * slab_scale, 8.7u * slab_scale, -1u * slab_scale); rotation = (0deg, 80deg, 0deg); surface = skin.slab; }
         cube crest_step_nw { origin = (-9u * slab_scale, 9.8u * slab_scale, -2.5u * slab_scale); size = (7u, 3u, 5u); surface = skin.slab; }
 
         cube moss_shelf_w { origin = (-8u * slab_scale, 9.6u * slab_scale, 0.5u * slab_scale); size = (5u, 2u, 4u); surface = skin.cap; }
-        cube moss_shelf_e { origin = (0.5u * slab_scale, 9.8u * slab_scale, -2.5u * slab_scale); size = (5u, 2u, 4u); pivot = (3u * slab_scale, 10.8u * slab_scale, -0.5u * slab_scale); rotation = (0deg, 90deg, 0deg); surface = skin.cap; }
+        cube moss_shelf_e { origin = (0.5u * slab_scale, 9.8u * slab_scale, -2.5u * slab_scale); size = (5u, 2u, 4u); pivot = (3u * slab_scale, 10.8u * slab_scale, -0.5u * slab_scale); rotation = (0deg, 12deg, 0deg); surface = skin.cap; }
 
-        cube talus_nw { origin = (-7u * slab_scale, 0u, -6.8u * slab_scale); size = (3u, 2u, 3u); surface = skin.scree; }
+        cube talus_nw { origin = (-7u * slab_scale, 0u, -6.8u * slab_scale); size = (3u, 2u, 3u); pivot = (-5.5u * slab_scale, 1u * slab_scale, -5.3u * slab_scale); rotation = (-12deg, 15deg, 4deg); surface = skin.scree; }
         cube talus_se { origin = (6.8u * slab_scale, 0u, 3.5u * slab_scale); size = (3u, 2u, 3u); surface = skin.scree; }
         cube talus_sw { origin = (-11u * slab_scale, 0u, 6.2u * slab_scale); size = (3u, 2u, 3u); surface = skin.scree; }
       }
@@ -98,15 +98,15 @@ module rock {
     geometry {
       bone root {
         cube rock_core_base { origin = (-4.5u * vein_scale, 0u, -0.5u * vein_scale); size = (9u, 5u, 7u); surface = skin.base; }
-        cube rock_south_buttress { origin = (-3u * vein_scale, 0u, 5.6u * vein_scale); size = (9u, 5u, 7u); surface = skin.base; }
-        cube rock_west_base { origin = (-12u * vein_scale, 0u, -3u * vein_scale); size = (9u, 5u, 7u); pivot = (-7.5u * vein_scale, 2.5u * vein_scale, 0.5u * vein_scale); rotation = (0deg, 90deg, 0deg); surface = skin.base; }
+        cube rock_south_buttress { origin = (-3u * vein_scale, 0u, 5.6u * vein_scale); size = (9u, 5u, 7u); pivot = (1.5u * vein_scale, 2.5u * vein_scale, 9.1u * vein_scale); rotation = (8deg, 0deg, 4deg); surface = skin.base; }
+        cube rock_west_base { origin = (-12u * vein_scale, 0u, -3u * vein_scale); size = (9u, 5u, 7u); pivot = (-7.5u * vein_scale, 2.5u * vein_scale, 0.5u * vein_scale); rotation = (7deg, 82deg, -5deg); surface = skin.base; }
 
         cube rock_east_base { origin = (4.2u * vein_scale, 0u, -1.5u * vein_scale); size = (6u, 4u, 5u); pivot = (7.2u * vein_scale, 2u * vein_scale, 1u * vein_scale); rotation = (0deg, 90deg, 0deg); surface = skin.facet; }
-        cube rock_mid_back { origin = (-2.5u * vein_scale, 4.6u * vein_scale, 1.5u * vein_scale); size = (6u, 4u, 5u); surface = skin.facet; }
+        cube rock_mid_back { origin = (-2.5u * vein_scale, 4.6u * vein_scale, 1.5u * vein_scale); size = (6u, 4u, 5u); pivot = (0.5u * vein_scale, 6.6u * vein_scale, 4u * vein_scale); rotation = (-6deg, 10deg, 0deg); surface = skin.facet; }
         cube rock_mid_west { origin = (-9.5u * vein_scale, 4.4u * vein_scale, -2u * vein_scale); size = (6u, 4u, 5u); pivot = (-6.5u * vein_scale, 6.4u * vein_scale, 0.5u * vein_scale); rotation = (0deg, 90deg, 0deg); surface = skin.facet; }
         cube rock_mid_s { origin = (-1u * vein_scale, 4.6u * vein_scale, 5.8u * vein_scale); size = (6u, 4u, 5u); surface = skin.facet; }
 
-        cube rock_north_apron { origin = (-4.5u * vein_scale, 0u, -4.2u * vein_scale); size = (8u, 3u, 4u); surface = skin.apron; }
+        cube rock_north_apron { origin = (-4.5u * vein_scale, 0u, -4.2u * vein_scale); size = (8u, 3u, 4u); pivot = (-0.5u * vein_scale, 1.5u * vein_scale, -2.2u * vein_scale); rotation = (-8deg, 0deg, -4deg); surface = skin.apron; }
         cube rock_apron_step { origin = (-2.5u * vein_scale, 2.6u * vein_scale, -4.2u * vein_scale); size = (8u, 3u, 4u); surface = skin.apron; }
 
         cube rock_mid_east { origin = (3.8u * vein_scale, 3.6u * vein_scale, -2u * vein_scale); size = (5u, 3u, 4u); pivot = (6.3u * vein_scale, 5.1u * vein_scale, 0u); rotation = (0deg, 90deg, 0deg); surface = skin.slab; }
@@ -114,11 +114,11 @@ module rock {
         cube rock_crest_peak { origin = (0u, 10.8u * vein_scale, 1u * vein_scale); size = (5u, 3u, 4u); pivot = (2.5u * vein_scale, 12.3u * vein_scale, 3u * vein_scale); rotation = (0deg, 90deg, 0deg); surface = skin.slab; }
 
         cube moss_pocket_w { origin = (-8.5u * vein_scale, 8.2u * vein_scale, -1.5u * vein_scale); size = (4u, 2u, 4u); surface = skin.moss; }
-        cube moss_shelf_e { origin = (4.2u * vein_scale, 6.4u * vein_scale, -2.5u * vein_scale); size = (4u, 2u, 4u); surface = skin.moss; }
+        cube moss_shelf_e { origin = (4.2u * vein_scale, 6.4u * vein_scale, -2.5u * vein_scale); size = (4u, 2u, 4u); pivot = (6.2u * vein_scale, 7.4u * vein_scale, -0.5u * vein_scale); rotation = (0deg, 12deg, 0deg); surface = skin.moss; }
 
         cube scree_nw { origin = (-7.5u * vein_scale, 0u, -6.8u * vein_scale); size = (3u, 2u, 3u); surface = skin.scree; }
         cube scree_ne { origin = (3.4u * vein_scale, 0u, -5.2u * vein_scale); size = (3u, 2u, 3u); surface = skin.scree; }
-        cube scree_sw { origin = (-6.8u * vein_scale, 0u, 5.5u * vein_scale); size = (3u, 2u, 3u); surface = skin.scree; }
+        cube scree_sw { origin = (-6.8u * vein_scale, 0u, 5.5u * vein_scale); size = (3u, 2u, 3u); pivot = (-5.3u * vein_scale, 1u * vein_scale, 7u * vein_scale); rotation = (-8deg, 10deg, 6deg); surface = skin.scree; }
 
         cube fissure_vein { origin = (-2u * vein_scale, 3.8u * vein_scale, -2.2u * vein_scale); size = (5u, 3u, 4u); surface = skin.seam; }
         cube seam_spur_w { origin = (-6.2u * vein_scale, 3.4u * vein_scale, -2.8u * vein_scale); size = (5u, 3u, 4u); surface = skin.seam; }

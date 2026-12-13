@@ -20,7 +20,7 @@ ${minRig}
       density = 1;
       background = base;
       background_alpha = 255;
-      palette { base = (#663311, #885533, #aa7755); hi = (#774422, #aa7744, #ddaa77); }
+      palette { base = (#663311, #885533, #aa7755); hi = (#b29778, #e2c199, #f1e0cc); }
       chart c box { fill = base; grain = none; pattern border { paint = hi; width = 1px; edges = all; } }
       tone painterly;
     }
@@ -47,7 +47,7 @@ assert.ok(diagnosticCodes(monolithicRes).includes('asset.monolithic-entry'));
 
 const hosts = {
   cube: 'size = (4u, 1u, 4u); face north { enabled = true; }',
-  plane: 'size = (2u, 2u); u_axis = (1u,0u,0u); v_axis = (0u,1u,0u);',
+  plane: 'size = (4u, 1u); u_axis = (1u,0u,0u); v_axis = (0u,1u,0u);',
   taper: 'size = (4u, 1u, 4u); top_scale = (0.5, 0.5); axis = y;',
   wedge: 'size = (4u, 1u, 4u); slope = north;',
   cylinder: 'radius = 2u; height = 1u; axis = y;',
@@ -62,15 +62,18 @@ const geometryResult = (geometry: string) =>
           'chart c box { coverage',
           'chart eye flat { coverage = opaque; } chart c box { coverage',
         )
-        .replace('chart c box { fill', 'chart eye flat { fill = base; } chart c box { fill')
-        .replace('  component Body', '  design D { width: unit = 2u; }\n  component Body'),
+        .replace(
+          'chart c box { fill',
+          'chart eye flat { fill = base; pattern border { paint = hi; width = 1px; edges = sides; } } chart c box { fill',
+        )
+        .replace('  component Body', '  design D { width: unit = 4u; }\n  component Body'),
     },
   ]);
 const slot = (extra: string) =>
-  `expression_slot eyes { size = (D.width, 2u); neutral = skin.eye; ${extra} }`;
+  `expression_slot eyes { size = (D.width, 1u); neutral = skin.eye; ${extra} }`;
 const mixed = Object.entries(hosts)
   .map(([host, fields]) => {
-    const block = `${host} shape_${host} { origin = (0u, 0u, 0u); ${fields}`;
+    const block = `${host} shape_${host} { origin = (${host === 'cube' ? 6 : 14}u, 0u, 0u); ${fields}`;
     for (const bindings of ['', 'surface = skin.c; surface = skin.c;']) {
       const result = geometryResult(`${block} ${bindings} }`);
       assert.equal(result.ok, false);
@@ -87,7 +90,7 @@ const mixed = Object.entries(hosts)
     return `${block} surface = skin.${host === 'plane' ? 'eye' : 'c'}; }`;
   })
   .join('\n');
-const nested = `bone limb { locator tip {} ${mixed} ${slot('placement = front;')} }`;
+const nested = `bone limb { locator tip {} ${mixed} ${slot('placement = front; origin = (10u,0u,0u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u);')} }`;
 for (const count of [19, 20]) {
   const result = geometryResult(nested + creatureCubeLines(count - 5));
   const diagnostics = result.ok ? [] : result.diagnostics;
@@ -152,7 +155,12 @@ assert.ok(diagnosticCodes(propOverLineLimit).includes('asset.monolithic-entry'))
 assert.equal(propOverLineLimit.ok, false);
 assert.ok(propOverLineLimit.diagnostics.some((d) => d.message.includes('221 non-empty lines')));
 
-const unseen = geometryResult(creatureCubeLines(1) + slot('aurora = skin.eye;'));
+const unseen = geometryResult(
+  creatureCubeLines(1) +
+    slot(
+      'aurora = skin.eye; placement = front; origin = (2u,0u,-2u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u);',
+    ),
+);
 assert.ok(unseen.ok, unseen.ok ? '' : JSON.stringify(unseen.diagnostics));
 
 console.log('geomhygiene ok');

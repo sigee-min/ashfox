@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import path from 'node:path';
 import {
   buildPrimitivePolygons,
   encodeCanonicalPng,
@@ -250,7 +249,7 @@ const testFacialExpressions = async (): Promise<void> => {
   const src = baseRigAndSettings(
     `cube head { origin = (-2u, 4u, -2u); size = (4u, 4u, 4u); surface = skin.head; }
      expression_slot face {
-       origin = (-2u, 4u, -2u);
+       origin = (2u, 4u, -2u);
        size = (4u, 4u);
        u_axis = (-1u, 0u, 0u);
        v_axis = (0u, 1u, 0u);
@@ -271,7 +270,7 @@ const testFacialExpressions = async (): Promise<void> => {
          background = bg; background_alpha = 0;
          palette { bg = #000000; fur = (#a85820, #c96f2d, #e08d45); eye = (#10161e, #182028, #283644); jaw = (#a82820, #d94136, #f06050); }
          chart head box { fill = fur; }
-         chart face_neutral flat { fill = eye; }
+         chart face_neutral flat { fill = eye; pattern border { paint = fur; width = 1px; edges = top; } }
          chart face_blink flat { fill = fur; }
          chart face_roar flat { fill = jaw; }
        }

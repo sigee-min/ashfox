@@ -225,7 +225,7 @@ if (!overflow.ok) {
 
 const customMirror = compileSingle(
   mirrorSource(`cube jasper {
-    origin = (-0.5u, 0u, 0u);
+    origin = (-4.5u, 0u, 0u);
     size = (2u, 3u, 1u);
     mirror_x = jasper_copy;
     surface = skin.ear;

@@ -37,7 +37,7 @@ const loadStdLibs = (
 
 const virtualLibs = loadStdLibs();
 
-const compileModel = (source: string) => {
+const compileModel = (source: string, displace = false) => {
   const cfg =
     '{"format":"ashfox-workspace","version":2,"name":"suggested-fix-test","packages":[{"name":"suggested-fix-test","root":"assets/models","manifest":{"format":"ashfox-package","version":1,"dependencies":[],"entries":[{"name":"main","path":"main.ashfox"}],"modules":[]}}],"include":["assets/**/*.ashfox"],"ignore":[],"build":{"directory":"dist/build"},"exports":[]}';
   const res = compileDirectoryWorkspace(
@@ -48,7 +48,17 @@ const compileModel = (source: string) => {
   assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
   const product = res.products[0];
   assert.equal(product?.kind, 'model');
-  return evaluateAssetQuality({ model: product.model, telemetry: product.telemetry });
+  const { model } = product;
+  if (!displace) return evaluateAssetQuality({ model, telemetry: product.telemetry });
+  const plane = model.scene.nodes['b/root/head/face/neutral']!;
+  const moved = { ...plane, transform: { ...plane.transform, position: [3, 10, -7.52] as const } };
+  return evaluateAssetQuality({
+    model: {
+      ...model,
+      scene: { ...model.scene, nodes: { ...model.scene.nodes, [plane.id]: moved } },
+    },
+    telemetry: product.telemetry,
+  });
 };
 
 const assertSuggestedFixShape = (fix: AuditSuggestedFix | undefined): AuditSuggestedFix => {
@@ -221,7 +231,7 @@ model main {
         cube base { origin = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; }
         bone head {
           cube skull { origin = (-4u, 8u, -5u); size = (8u, 8u, 8u); surface = skin.body; }
-          expression_slot face { origin = (3u, 10u, -7.5u); size = (6u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = skin.eye; }
+          expression_slot face { origin = (3u, 10u, -5u); size = (6u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = skin.eye; }
         }
       }
     }
@@ -230,8 +240,8 @@ model main {
   skeleton = S;
   use Body as b { skeleton = R; skin = s; }
 }`;
-  const first = compileModel(exprSource);
-  const second = compileModel(exprSource);
+  const first = compileModel(exprSource, true);
+  const second = compileModel(exprSource, true);
   assert.equal(JSON.stringify(first), JSON.stringify(second));
   const overhangGate = first.hardGates.find((g) => g.id === 'no_overhanging_expression_slots')!;
   assert.equal(overhangGate.passed, false);
@@ -239,7 +249,7 @@ model main {
   assert.equal(fix.target, 'b/root/head/face/neutral');
   assert.equal(fix.field, 'origin');
   assert.deepEqual(fix.delta, [0, 0, 2.52]);
-  const corrected = compileModel(exprSource.replace('-7.5u', '-5u'));
+  const corrected = compileModel(exprSource);
   assert.equal(
     corrected.hardGates.find((g) => g.id === 'no_overhanging_expression_slots')?.passed,
     true,

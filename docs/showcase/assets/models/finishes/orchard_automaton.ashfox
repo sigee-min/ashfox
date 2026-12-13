@@ -13,8 +13,7 @@ module orchard_automaton_finish {
     chart band box { coverage = opaque; }
     chart apple box { coverage = opaque; }
     chart hood box { coverage = opaque; }
-    chart visor box { coverage = opaque; }
-    chart lens box { coverage = opaque; }
+    chart gaze flat { coverage = opaque; }
     chart stalk box { coverage = opaque; }
     chart leaf box { coverage = opaque; }
     chart socket box { coverage = opaque; }
@@ -34,9 +33,15 @@ module orchard_automaton_finish {
         ink = ramp(#303546, cool);
         coat = ramp(#52856b, organic);
         light = ramp(#f3cc82, warm);
+        amber = #c28b55;
         trim = ramp(#c98142, metal);
         signal = ramp(#e85331, vivid);
         shade = ramp(#635147, stone);
+      }
+      stamp glance {
+        size = (12px, 6px);
+        rect ring { x = 1px; y = 1px; width = 4px; height = 4px; mirror = x; fill = amber; }
+        rect lens { x = 2px; y = 2px; width = 2px; height = 2px; mirror = x; fill = light; }
       }
       chart boot box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
       chart shin box { fill = trim; roughness = 0.28; metallic = 0.76; grain = brushed; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } }
@@ -49,8 +54,7 @@ module orchard_automaton_finish {
       chart band box { fill = trim; roughness = 0.28; metallic = 0.76; grain = brushed; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } }
       chart apple box { fill = signal; grain = none; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
       chart hood box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart visor box { fill = ink; grain = soft; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart lens box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
+      chart gaze flat { fill = ink; stamp glance { face_role = eye; at = (0px, 0px); protect = true; } }
       chart stalk box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
       chart leaf box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
       chart socket box { fill = trim; roughness = 0.28; metallic = 0.76; grain = brushed; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } }

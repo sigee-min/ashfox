@@ -1,3 +1,8 @@
+import {
+  wideEyeStamp,
+  eyeFace,
+  eyePalette,
+} from '../../../../../packages/engine-core/tests/support/eyes';
 export const BEDROCK_ACTOR_SOURCE = `ashfox 1
 model bedrock_actor {
   rig contract ActorRig {
@@ -26,7 +31,7 @@ model bedrock_actor {
     texture atlas {
       density = 2;
       background = bg; background_alpha = 255;
-      palette {
+      palette { ${eyePalette}
         bg = #141820;
         stone = (#48515e, #667282, #8996a8);
         body = (#3d526b, #5a7799, #7ea1c9);
@@ -34,7 +39,8 @@ model bedrock_actor {
       }
       chart base box { fill = stone; roughness = 0.80; grain = soft; pattern border { paint = gold; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } }
       chart torso box { fill = body; roughness = 0.72; grain = soft; pattern gradient { to = stone; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.35; radius = 0.6u; } }
-      chart head box { fill = gold; roughness = 0.32; metallic = 0.85; grain = none; pattern border { paint = stone; width = 1px; edges = all; } }
+      ${wideEyeStamp}
+      chart head box { fill = gold; roughness = 0.32; metallic = 0.85; grain = none; ${eyeFace(2, 4)} }
       chart arm box { fill = body; roughness = 0.72; grain = soft; pattern gradient { to = gold; axis = y; space = local; soft = 0.25; } }
       grain soft { seed = 91; }
       tone painterly;

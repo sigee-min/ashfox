@@ -114,7 +114,10 @@ export const checkCatalogAndStdlib = async (outputRoot, repositoryRoot, failures
   }
   const sources = new Map(ASSET_CATALOG.map((entry) => [entry.id, entry.sourcePath]));
   for (const entry of catalogEntries) {
-    if (sources.get(entry.id) !== entry.sourcePath || entry.sourceHref !== '/' + entry.sourcePath)
+    if (
+      sources.get(entry.id) !== entry.sourcePath ||
+      entry.sourceHref !== '/' + path.posix.relative('docs', entry.sourcePath)
+    )
       failures.push(`Unexpected catalog source for ${entry.id}`);
     sources.delete(entry.id);
   }

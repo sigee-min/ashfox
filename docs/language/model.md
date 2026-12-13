@@ -142,6 +142,10 @@ slope swaps, and a plane keeps its front face on the reflected side. A cylinder 
 mirrors its geometry and reuses its chart unmirrored. `mirror = true` on a cube, taper,
 or wedge mirrors that node's face UVs in place.
 `taper`, `wedge`, and `cylinder` export cleanly to glTF/GLB (`LOD0`/`LOD1`/`LOD2`) and fail closed on Minecraft block/actor targets (`java_block`/`bedrock`/`geckolib5`).
+Give creatures and characters with a `head` joint role readable eyes. Use an active `expression_slot` with contrasting paint, or bind a stamp on a visible face with `stamp glance { face_role = eye; at = (2px, 1px); protect = true; }`. Declare the stamp in the texture first. The binding belongs to the placement. Hidden or overwritten marks and projecting cubes cannot supply eyes.
+
+The compiler and model audit reject outward cube faces sharing any coplanar area, even across joints or rotations. Trim the intersection or split the pieces at the seam. Opposite internal faces and edge contacts are valid.
+
 An `expression_slot` lowers variant quads at a `0.02u` surface offset sharing the single atlas (0 extra draw calls) and switches via `motion` `expression <slot> { at 0.00s = neutral; at 1.45s..1.58s = blink; }` tracks baked into glTF `STEP` `scale` keyframes.
 
 `cube` sizes and `plane` sizes must be positive. A plane's `size` is a two
@@ -349,7 +353,7 @@ standalone entry and workspace:
 ### Creature art direction & craft floor
 
 - **Use `cube` + subtle `15deg`–`22.5deg` angles + `plane` tufts/feathers** for creature heads, chests, limbs, and fluffy tails. Never place 45° `wedge` blocks on muzzles, snouts, jaws, chests, or boots, and never use a bare `cylinder` for a furry or feathered tail.
-- **Eye placement**: keep `expression_slot` and eye stamps within `38%–64%` of head skull height (never `> 68%` forehead eyes). Use `placement = lateral_pair` (once enabled) or lateral skull faces for birds, griffins, and dragons rather than narrow front cross-eyes.
+- **Eye placement**: keep `expression_slot` and eye stamps within `38%–64%` of head skull height (never `> 68%` forehead eyes). Use `placement = lateral_pair` or lateral skull faces for birds, griffins, and dragons rather than narrow front cross-eyes.
 - **Rig fidelity & PBR**: choose `"std/model/rig/winged_quadruped"` for 4-legged winged beasts (never amputate legs or collapse wings into horizontal T-pose slabs), keep metallic (`>= 0.6`) base albedo luminance `>= 0.42`, and keep matte (`< 0.2`) surfaces `<= 0.94`.
 
 ## Complete source

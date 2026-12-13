@@ -196,39 +196,14 @@ const refContainment = (small: AuditObb, large: AuditObb): number => {
   return inside / 27;
 };
 
-const refZFight = (a: AuditObb, b: AuditObb): boolean => {
-  if (a.angled || b.angled) return false;
-  for (let axis = 0; axis < 3; axis += 1) {
-    const gMin = Math.abs(a.aabbMin[axis]! - b.aabbMin[axis]!);
-    const gMax = Math.abs(a.aabbMax[axis]! - b.aabbMax[axis]!);
-    if (gMin >= 0.02 && gMax >= 0.02) continue;
-    const o1 = (axis + 1) % 3;
-    const o2 = (axis + 2) % 3;
-    const ov1 = Math.max(
-      0,
-      Math.min(a.aabbMax[o1]!, b.aabbMax[o1]!) - Math.max(a.aabbMin[o1]!, b.aabbMin[o1]!),
-    );
-    const ov2 = Math.max(
-      0,
-      Math.min(a.aabbMax[o2]!, b.aabbMax[o2]!) - Math.max(a.aabbMin[o2]!, b.aabbMin[o2]!),
-    );
-    const minArea = Math.min(
-      (a.aabbMax[o1]! - a.aabbMin[o1]!) * (a.aabbMax[o2]! - a.aabbMin[o2]!),
-      (b.aabbMax[o1]! - b.aabbMin[o1]!) * (b.aabbMax[o2]! - b.aabbMin[o2]!),
-    );
-    if (minArea > 0.1 && (ov1 * ov2) / minArea > 0.5) return true;
-  }
-  return false;
-};
-
 const refOverlapPair = (
   a: AuditObb,
   b: AuditObb,
   boneParents?: ReadonlyMap<string, string | null>,
-): { readonly severe: boolean; readonly zFight: boolean } => {
+): boolean => {
   for (let k = 0; k < 3; k += 1) {
     if (a.aabbMax[k]! < b.aabbMin[k]! - 0.02 || b.aabbMax[k]! < a.aabbMin[k]! - 0.02) {
-      return { severe: false, zFight: false };
+      return false;
     }
   }
   const direct =
@@ -240,13 +215,10 @@ const refOverlapPair = (
   const maxRatio = direct ? 0.72 : 0.25;
   const small = a.volume <= b.volume ? a : b;
   const large = a.volume <= b.volume ? b : a;
-  return {
-    severe: refContainment(small, large) > maxRatio,
-    zFight: refZFight(a, b),
-  };
+  return refContainment(small, large) > maxRatio;
 };
 
-const refFirstFixTarget = (a: AuditObb, b: AuditObb, zFightOnly: boolean): string => {
+const refFirstFixTarget = (a: AuditObb, b: AuditObb): string => {
   const small = a.volume <= b.volume ? a : b;
   const large = a.volume <= b.volume ? b : a;
   let bestShift = 0.05;
@@ -265,8 +237,7 @@ const refFirstFixTarget = (a: AuditObb, b: AuditObb, zFightOnly: boolean): strin
   }
   const delta: [number, number, number] = [0, 0, 0];
   delta[bestAxis] = round2(bestShift);
-  const kind = zFightOnly ? 'coplanar Z-fighting' : 'severe cube overlap';
-  return `${small.nodeId}|${delta.join(',')}|${kind}|${large.nodeId}`;
+  return `${small.nodeId}|${delta.join(',')}|${large.nodeId}`;
 };
 
 const refOverlap = (
@@ -280,19 +251,15 @@ const refOverlap = (
   const used = structural.length > 0 ? structural : obbs;
   const cubes = used.filter((o) => !o.isPlane && o.opaque);
   let severeCount = 0;
-  let zFightCount = 0;
   let firstSig: string | undefined;
   for (let i = 0; i < cubes.length; i += 1) {
     for (let j = i + 1; j < cubes.length; j += 1) {
-      const p = refOverlapPair(cubes[i]!, cubes[j]!, boneParents);
-      if (p.severe) severeCount += 1;
-      if (p.zFight) zFightCount += 1;
-      if (!firstSig && (p.severe || p.zFight)) {
-        firstSig = refFirstFixTarget(cubes[i]!, cubes[j]!, !p.severe);
-      }
+      if (!refOverlapPair(cubes[i]!, cubes[j]!, boneParents)) continue;
+      severeCount += 1;
+      firstSig ??= refFirstFixTarget(cubes[i]!, cubes[j]!);
     }
   }
-  const penalty = Math.min(1, ramp(severeCount, 0, 2.5) * 0.65 + ramp(zFightCount, 0, 2) * 0.35);
+  const penalty = Math.min(1, ramp(severeCount, 0, 2.5) * 0.65);
   return { penalty, ...(firstSig ? { firstSig } : {}) };
 };
 
@@ -300,14 +267,12 @@ const fixSignature = (
   fix: ReturnType<typeof analyzeAnatomy>['overlapSuggestedFix'],
 ): string | undefined => {
   if (!fix || !fix.delta) return undefined;
-  const kind = fix.hint.includes('coplanar Z-fighting')
-    ? 'coplanar Z-fighting'
-    : 'severe cube overlap';
+  assert.match(fix.hint, /severe cube overlap/);
   const match = /with "([^"]+)"\.$/.exec(fix.hint);
-  return `${fix.target}|${fix.delta.join(',')}|${kind}|${match?.[1] ?? ''}`;
+  return `${fix.target}|${fix.delta.join(',')}|${match?.[1] ?? ''}`;
 };
 
-// 1. Explicit boundary cases: out-of-X-order first-fix, equal-height burial tie-break, margin, Z-fight
+// 1. Explicit boundary cases: out-of-X-order first-fix, equal-height burial tie-break, margin
 const boneParents = new Map<string, string | null>([
   ['root', null],
   ['child', 'root'],

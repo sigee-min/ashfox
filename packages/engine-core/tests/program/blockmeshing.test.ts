@@ -22,14 +22,11 @@ import { shapeBoxSpecs } from '../../src/compiler/structure/mesh/shapes';
 import { doorHingeCorner, torchBoxes } from '../../src/compiler/structure/mesh/subvoxel';
 import { rotateBox, type LocalBoxSpec } from '../../src/compiler/structure/mesh/subvoxelBox';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
-
 const FACINGS = ['north', 'east', 'south', 'west'] as const;
-
 const boxesOf = (state: string): readonly LocalBoxSpec[] => {
   const cached = cacheBlockState(state);
   return shapeBoxSpecs(describeBlockState(state), cached.parsed, cached.facing);
 };
-
 const extent = (boxes: readonly LocalBoxSpec[], axis: 0 | 1 | 2): readonly [number, number] => [
   Math.min(...boxes.map((b) => b.from[axis])),
   Math.max(...boxes.map((b) => b.to[axis])),
@@ -160,7 +157,6 @@ const occupancy = (boxes: readonly LocalBoxSpec[], height = 16): string => {
       }
   return cells.join('');
 };
-
 const mirrorBoxes = (boxes: readonly LocalBoxSpec[], axis: 'x' | 'z'): LocalBoxSpec[] => {
   const a = axis === 'x' ? 0 : 2;
   return boxes.map((b) => {
@@ -170,7 +166,6 @@ const mirrorBoxes = (boxes: readonly LocalBoxSpec[], axis: 'x' | 'z'): LocalBoxS
     return { ...b, from, to };
   });
 };
-
 const testMirrorChirality = (): void => {
   const shapes = ['straight', 'inner_left', 'inner_right', 'outer_left', 'outer_right'];
   for (const axis of ['x', 'z'] as const) {
@@ -212,7 +207,6 @@ interface ConnectionCase {
   readonly up?: string;
   readonly above?: string;
 }
-
 const CONNECTION_CASES: readonly ConnectionCase[] = [
   {
     state: 'oak_fence',
@@ -280,17 +274,14 @@ const CONNECTION_CASES: readonly ConnectionCase[] = [
     expected: ['false', 'false', 'false', 'false'],
   },
 ];
-
 const OFFSETS: readonly (readonly [number, number])[] = [
   [0, -1],
   [1, 0],
   [0, 1],
   [-1, 0],
 ];
-
 const centerOf = (i: number): IntVec3 =>
   i === CONNECTION_CASES.length - 1 ? [0, 1, 0] : [4 * i + 2, 1, 2];
-
 const setBlock = ([x, y, z]: IntVec3, state: string): string =>
   `set { at = (${x}b, ${y}b, ${z}b); block = "minecraft:${state}"; }`;
 
@@ -416,17 +407,25 @@ const testSolvedConnections = (): void => {
 const hasNorthCap = (product: StructureProduct, [x, y, z]: IntVec3): boolean => {
   const [w, , d] = product.grid.size;
   const origin = [x - w / 2, y, z - d / 2];
-  return product.bakedMesh.batches.some(({ positions, normals }) => {
+  const spans: [number, number][] = [];
+  for (const { positions, normals } of product.bakedMesh.batches) {
     for (let i = 0; i < positions.length; i += 12) {
       if (normals[i + 2] !== -1) continue;
       const [xs, ys, zs] = [0, 1, 2].map((a) =>
         [0, 3, 6, 9].map((j) => positions[i + j + a]! - origin[a]!),
       );
       const onPlane = zs!.every((v) => v === 0) && Math.min(...xs!) > 0 && Math.max(...xs!) < 1;
-      if (onPlane && Math.min(...ys!) === 0 && Math.max(...ys!) === 1) return true;
+      if (onPlane) spans.push([Math.min(...ys!), Math.max(...ys!)]);
     }
-    return false;
-  });
+  }
+  // Partitioned glass and the middle rail together span the full end cap.
+  let end = 0;
+  for (const [lo, hi] of spans.sort(([a], [b]) => a - b)) {
+    assert.equal(lo, end, 'gap or overlap in pane end cap');
+    end = hi;
+  }
+  if (spans.length) assert.equal(end, 1);
+  return spans.length > 0;
 };
 
 const testAsymmetricPaneEndFaces = (): void => {

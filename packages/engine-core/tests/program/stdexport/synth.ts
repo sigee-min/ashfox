@@ -1,8 +1,9 @@
+import { rigPortrait } from '../../support/eyes';
 import {
   componentProvides,
   componentRequires,
   findExport,
-  rigRootJoint,
+  rigJoint,
   surfaceCharts,
   type StdExport,
   type StdModule,
@@ -26,7 +27,8 @@ export interface SynthEntry {
 
 type Modules = ReadonlyMap<string, StdModule>;
 
-const TONE = 'palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); }';
+const TONE =
+  'palette { ink = ramp(#182030, cool); void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); }';
 const FRAME = 'frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }';
 const HOST_RIG =
   'rig contract HostRig { joint root { parent = none; role = root; channels = rotation; } }\n' +
@@ -67,9 +69,11 @@ const surfaceInstance = (modules: Modules, imports: Imports, id: string, ref: St
   const fills = charts
     .map(([chart, kind, cover]) => {
       const mask =
-        cover === 'binary'
-          ? 'mask { rect full { x = 0px; y = 0px; width = 256px; height = 256px; } } '
-          : '';
+        cover === 'binary' && kind === 'flat'
+          ? 'pattern border { paint = ink; width = 1px; edges = top; } mask { rect panel { x = 1px; y = 0px; width = 2px; height = 256px; } } '
+          : cover === 'binary'
+            ? 'mask { rect full { x = 0px; y = 0px; width = 256px; height = 256px; } } '
+            : '';
       return `chart ${chart} ${kind} { ${mask}fill = tone; }`;
     })
     .join(' ');
@@ -82,14 +86,24 @@ interface RigChoice {
   readonly root: string;
 }
 
-const rigChoice = (modules: Modules, imports: Imports, rig: StdRef | undefined): RigChoice => {
+const rigChoice = (
+  modules: Modules,
+  imports: Imports,
+  rig: StdRef | undefined,
+  motion = false,
+): RigChoice => {
   if (!rig)
     return { decls: `  ${HOST_RIG}\n  skeleton = HostSkeleton;`, rigRef: 'HostRig', root: 'root' };
   const skeleton = imports.ref(skeletonFor(modules, rig));
+  const contract = findExport(modules, rig);
+  const root = rigJoint(contract, 'parent', 'none');
+  if (!root) throw new Error(`${rig.spec}#${rig.name}: rig contract has no root joint`);
+  const head = rigJoint(contract, 'role', 'head');
   return {
-    decls: `  skeleton = ${skeleton};`,
+    decls: `  skeleton = ${skeleton};
+${head && motion ? rigPortrait(imports.ref(rig), head, 256) : ''}`,
     rigRef: imports.ref(rig),
-    root: rigRootJoint(findExport(modules, rig)),
+    root,
   };
 };
 
@@ -99,13 +113,19 @@ const hostComponent = (rig: RigChoice, sockets: readonly [string, string][]) => 
   return (
     `  component Host { requires rig s: ${rig.rigRef}; requires surface u: HostSurface; ${provides.join(' ')} ` +
     `bind bone hb to s.${rig.root}; ${binds.join(' ')} ` +
-    'geometry { bone hb { cube c { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = u.b; } } } }\n' +
+    'geometry { bone hb { cube c { origin = (-2u, -32u, -2u); size = (4u, 4u, 4u); surface = u.b; } } } }\n' +
     `  use Host as host { s = ${rig.rigRef}; u = host_skin; }`
   );
 };
 
 const modelEntry = (name: string, imports: Imports, body: string): string =>
   `ashfox 1\nmodel ${name} {\n${imports.lines()}\n  settings { density = 16; forward = north; profile = prop; }\n${body}\n}`;
+
+// Space flags and laundry across a line and keep slats inside their five-unit pitch.
+const sampleDimensions = new Map([
+  ['span', 32],
+  ['slat_w', 4],
+]);
 
 const refKey = (ref: StdRef) => `${ref.spec}#${ref.name}`;
 
@@ -162,7 +182,9 @@ const componentEntry = (modules: Modules, decls: readonly StdExport[], name: str
         }
       }
     }
-    const units = decl.requiredUnits?.map((param) => `${param} = 12u`).join(', ');
+    const units = decl.requiredUnits
+      ?.map((param) => `${param} = ${sampleDimensions.get(param) ?? 12}u`)
+      .join(', ');
     const params = units ? `(${units})` : '';
     uses.push(
       `  use ${imports.ref({ spec: decl.spec, name: decl.name })}${params} as c${at} { ${args.join(' ')} }`,
@@ -212,7 +234,7 @@ export const componentFamilyEntry = (
 const motionEntry = (modules: Modules, decl: StdExport, name: string): string => {
   if (!decl.forRef) throw new Error(`${decl.spec}#${decl.name}: motion without rig target`);
   const imports = new Imports();
-  const rig = rigChoice(modules, imports, decl.forRef);
+  const rig = rigChoice(modules, imports, decl.forRef, true);
   const motion = imports.ref({ spec: decl.spec, name: decl.name });
   const body = [rig.decls, `  motions = [${motion}];`, `  ${HOST_SURFACE}`, hostComponent(rig, [])];
   return modelEntry(name, imports, body.join('\n'));

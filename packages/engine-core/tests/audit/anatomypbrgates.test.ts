@@ -1,3 +1,4 @@
+import { eyePalette, wideEyeStamp, eyeFace } from '../support/eyes';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -159,7 +160,7 @@ model main {
     track front_left_upper.rotation { key 0s = (0deg,0deg,0deg) linear; key 0.3s = (25deg,0deg,0deg) linear; key 0.6s = (0deg,0deg,0deg) linear; }
   }
   surface contract S {
-    chart torso box { coverage = opaque; }
+    chart skull box { coverage = opaque; } chart torso box { coverage = opaque; }
     chart limb box { coverage = opaque; }
     chart shoulder box { coverage = opaque; }
     chart lower box { coverage = opaque; }
@@ -170,8 +171,8 @@ model main {
     material = opaque;
     texture t {
       density = 2; background = bg; background_alpha = 255;
-      palette { bg = #22252b; coat = (#596373, #6d788c, #828fa6); trim = (#cfd5de, #dde2ea, #edf0f5); }
-      chart torso box { fill = coat; pattern ao { strength = 0.3; radius = 0.8u; } }
+      palette { ${eyePalette} bg = #22252b; coat = (#596373, #6d788c, #828fa6); trim = (#cfd5de, #dde2ea, #edf0f5); }
+      ${wideEyeStamp} chart skull box { fill = coat; ${eyeFace(0, 2)} } chart torso box { fill = coat; pattern ao { strength = 0.3; radius = 0.8u; } }
       chart limb box { fill = coat; pattern gradient { to = trim; axis = y; space = local; soft = 0.15; } }
       chart shoulder box { fill = trim; pattern ao { strength = 0.3; radius = 0.6u; } }
       chart lower box { fill = trim; pattern ao { strength = 0.3; radius = 0.6u; } }
@@ -191,20 +192,20 @@ model main {
     bind bone back_right_thigh to skeleton.back_right_thigh; bind bone back_right_hock to skeleton.back_right_hock; bind bone back_right_paw to skeleton.back_right_paw;
     geometry {
       bone root { bone pelvis {
-        cube p { origin = (-3u, 8u, 1u); size = (6u, 5u, 6u); surface = skin.torso; }
+        cube p { origin = (-3u, 8u, 2u); size = (6u, 5u, 6u); surface = skin.torso; }
         bone spine { cube s { origin = (-3u, 8u, -4u); size = (6u, 5u, 6u); surface = skin.torso; }
           bone chest {
-            cube c { origin = (-3u, 8u, -9u); size = (6u, 5u, 6u); surface = skin.torso; }
-            bone neck { bone head { bone jaw {} bone ear_l {} bone ear_r {} } }
+            cube c { origin = (-3u, 8u, -10u); size = (6u, 5u, 6u); surface = skin.torso; }
+            bone neck { bone head { cube skull { origin = (-2u,13u,-10u); size = (4u,4u,4u); surface = skin.skull; } bone jaw {} bone ear_l {} bone ear_r {} } }
             bone front_left_upper {
               cube fl_u { origin = (-3.5u, 4u, -7u); size = (2u, 5u, 2u); surface = skin.limb; }
               cube detached_shoulder { origin = (-6.2u, 9.2u, -7.2u); size = (2u, 3u, 3u); surface = skin.shoulder; }
-              bone front_left_lower { cube fl_l { origin = (-3.5u, 1.2u, -7u); size = (2u, 4u, 2u); surface = skin.lower; }
+              bone front_left_lower { cube fl_l { origin = (-3.5u, 2u, -7u); size = (2u, 2u, 2u); surface = skin.lower; }
                 bone front_left_paw { cube fl_p { origin = (-3.5u, 0u, -7.2u); size = (2u, 2u, 2u); surface = skin.paw; } }
               }
             }
             bone front_right_upper { cube fr_u { origin = (1.5u, 4u, -7u); size = (2u, 5u, 2u); surface = skin.limb; }
-              bone front_right_lower { cube fr_l { origin = (1.5u, 1.2u, -7u); size = (2u, 4u, 2u); surface = skin.lower; }
+              bone front_right_lower { cube fr_l { origin = (1.5u, 2u, -7u); size = (2u, 2u, 2u); surface = skin.lower; }
                 bone front_right_paw { cube fr_p { origin = (1.5u, 0u, -7.2u); size = (2u, 2u, 2u); surface = skin.paw; } }
               }
             }
@@ -212,12 +213,12 @@ model main {
         }
         bone tail_base { bone tail_mid { bone tail_tip {} } }
         bone back_left_thigh { cube bl_t { origin = (-3.5u, 4u, 4u); size = (2u, 5u, 2u); surface = skin.limb; }
-          bone back_left_hock { cube bl_h { origin = (-3.5u, 1.2u, 4u); size = (2u, 4u, 2u); surface = skin.lower; }
+          bone back_left_hock { cube bl_h { origin = (-3.5u, 2u, 4u); size = (2u, 2u, 2u); surface = skin.lower; }
             bone back_left_paw { cube bl_p { origin = (-3.5u, 0u, 3.8u); size = (2u, 2u, 2u); surface = skin.paw; } }
           }
         }
         bone back_right_thigh { cube br_t { origin = (1.5u, 4u, 4u); size = (2u, 5u, 2u); surface = skin.limb; }
-          bone back_right_hock { cube br_h { origin = (1.5u, 1.2u, 4u); size = (2u, 4u, 2u); surface = skin.lower; }
+          bone back_right_hock { cube br_h { origin = (1.5u, 2u, 4u); size = (2u, 2u, 2u); surface = skin.lower; }
             bone back_right_paw { cube br_p { origin = (1.5u, 0u, 3.8u); size = (2u, 2u, 2u); surface = skin.paw; } }
           }
         }
@@ -306,10 +307,10 @@ model main {
     material = opaque;
     texture t {
       density = 2; background = bg; background_alpha = 255;
-      palette { bg = #22252b; steel = (#a0acb8, #bcc7d4, #d6e0eb); cloth = (#3e5442, #4d6952, #5f8065); }
+      palette { ${eyePalette} bg = #22252b; steel = (#a0acb8, #bcc7d4, #d6e0eb); cloth = (#3e5442, #4d6952, #5f8065); }
       chart body box { fill = steel; roughness = 0.88; metallic = 0.90; pattern ao { strength = 0.3; radius = 0.6u; } }
       chart hip box { fill = cloth; pattern ao { strength = 0.25; radius = 0.5u; } }
-      chart head box { fill = cloth; pattern ao { strength = 0.25; radius = 0.5u; } }
+      ${wideEyeStamp} chart head box { fill = cloth; pattern ao { strength = 0.25; radius = 0.5u; } ${eyeFace(4, 6)} }
       chart leg box { fill = cloth; pattern ao { strength = 0.25; radius = 0.5u; } }
       chart plate box { fill = cloth; pattern ao { strength = 0.25; radius = 0.5u; } }
       tone painterly;
@@ -353,8 +354,8 @@ assert.equal(
 );
 
 // 4. Pinprick 2x1 eyes fail readable_expression_eye_size while crisp 3x3 expressive eyes pass.
-const makeEyeScaleModel = (cov: string, layers: string) =>
-  compileModel(`ashfox 1
+const eyeSource = (cov: string, layers: string) =>
+  `ashfox 1
 model main {
   rig contract R { joint root { parent = none; role = root; channels = rotation; } joint head { parent = root; role = head; channels = rotation; } }
   skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } bind head { parent_origin = (0u, 10u, 0u); } }
@@ -379,13 +380,31 @@ model main {
   settings { density = 16; forward = north; profile = creature; }
   skeleton = S;
   use Char as c { skeleton = R; skin = s; }
-}`);
-
+}`;
 const eyeGatePassed = (cov: string, layers: string, id: string) => {
-  const m = makeEyeScaleModel(cov, layers);
-  return evaluateAssetQuality({ model: m.model, telemetry: m.telemetry }).hardGates.find(
-    (g) => g.id === id,
-  )?.passed;
+  const m = compileModel(eyeSource(boldCov, boldEye('a')));
+  const invalid = cov === pinCov || layers === boldEye('neon');
+  if (invalid) {
+    assert.throws(() => compileModel(eyeSource(cov, layers)), /asset.missing-visible-eyes/);
+  }
+  const textures = Object.fromEntries(
+    Object.entries(m.model.textures).map(([key, tex]) => {
+      const raster = tex.raster!;
+      const alphaMasks = raster.alphaMasks?.map((mask) =>
+        cov === pinCov ? { ...mask, bits: '1'.padEnd(mask.bits.length, '0') } : mask,
+      );
+      const canvasDetails = raster.canvasDetails.map((d) =>
+        invalid && cov === boldCov && d.color.toLowerCase() === '#6b3b1c'
+          ? { ...d, color: '#00ffff' }
+          : d,
+      );
+      return [key, { ...tex, raster: { ...raster, alphaMasks, canvasDetails } }];
+    }),
+  );
+  return evaluateAssetQuality({
+    model: { ...m.model, textures },
+    telemetry: m.telemetry,
+  }).hardGates.find((g) => g.id === id)?.passed;
 };
 const boldEye = (iris: string) =>
   `size = (10px, 3px); rect ink_k { x = 0px; y = 0px; width = 1px; height = 3px; mirror = x; fill = k; } dot ink_w { at = (1px, 0px); mirror = x; fill = w; } rect iris { x = 2px; y = 0px; width = 1px; height = 2px; mirror = x; fill = ${iris}; } dot iris_2 { at = (1px, 1px); mirror = x; fill = ${iris}; } rect ink_k_2 { x = 1px; y = 2px; width = 2px; height = 1px; mirror = x; fill = k; }`;
@@ -413,7 +432,7 @@ model main {
   skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
   surface contract Kit { chart cloth_head box { coverage = opaque; } chart cloth_brim box { coverage = opaque; } material = opaque; }
   surface s: Kit { material = opaque; texture t { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #000000; skin = (#c89a7e, #d4a68a, #deb296); cap = (#2c4c34, #3d6647, #52825e); } chart cloth_head box { fill = skin; } chart cloth_brim box { fill = cap; } tone painterly; } }
-  component Char { requires rig skeleton: R; requires surface skin: Kit; bind bone root to skeleton.root; geometry { bone root { ${bodyCubes} cube brim { origin = (-4u, 6u, -5u); size = (8u, 2u, 9u); surface = skin.cloth_brim; } } } }
+  component Char { requires rig skeleton: R; requires surface skin: Kit; bind bone root to skeleton.root; geometry { bone root { ${bodyCubes} cube brim { origin = (-5u, 7u, -5u); size = (10u, 2u, 10u); surface = skin.cloth_brim; } } } }
   settings { density = 16; forward = north; profile = prop; } skeleton = S; use Char as c { skeleton = R; skin = s; }
 }`);
   const node = Object.values(compiled.model.scene.nodes).find(

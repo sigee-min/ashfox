@@ -1,4 +1,5 @@
-import { isExpressionVariantNode, expressionSlotPlacement } from '../../model/expression';
+import { eyeFailure, eyeFix, marginalEyes } from './eyeEvidence';
+import { isExpressionVariantNode } from '../../model/expression';
 import type { AssetQualityProfile, CompiledModel } from '../../model/compiled';
 import { resolveModelViewAxes, type ModelViewAxes } from '../../model/identity';
 import type { BoneNode } from '../../model/scene';
@@ -124,79 +125,16 @@ const checkPrimitiveAppropriateness = (
   );
 };
 
-const findSkullBounds = (
-  obbs: readonly AuditObb[],
-  bones: readonly BoneNode[],
-): { readonly minY: number; readonly maxY: number } | null => {
-  const headBoneIds = new Set(
-    bones.filter((b) => /(?:^|[/_])head$/i.test(b.id) || /head/i.test(b.name)).map((b) => b.id),
-  );
-  const solids = obbs.filter((o) => !o.isPlane);
-  const skull =
-    solids.find((o) => /(?:^|\/)skull$/i.test(o.nodeId)) ??
-    solids
-      .filter(
-        (o) =>
-          (o.parentId !== null && headBoneIds.has(o.parentId)) || /head/i.test(leafName(o.nodeId)),
-      )
-      .sort((a, b) => b.volume - a.volume)[0];
-  if (!skull) return null;
-  return { minY: skull.aabbMin[1], maxY: skull.aabbMax[1] };
-};
-
-const evalEyeSlot = (
-  obb: AuditObb,
-  model: CompiledModel,
-  skull: { readonly minY: number; readonly maxY: number },
-  skullH: number,
-  hasWings: boolean,
-): { readonly bad: boolean; readonly blocking: boolean } => {
-  const ratio = ((obb.aabbMin[1] + obb.aabbMax[1]) * 0.5 - skull.minY) / skullH;
-  const outBand = ratio < 0.38 || ratio > 0.64;
-  const frontWing = hasWings && expressionSlotPlacement(model.scene.nodes[obb.nodeId]!) === 'front';
-  return {
-    bad: outBand || frontWing,
-    blocking: frontWing || ratio > 0.68 || ratio < 0.3,
-  };
-};
-
-const checkEyePlacement = (
-  profile: AssetQualityProfile,
-  model: CompiledModel,
-  scene: AuditSceneGeometry,
-  bones: readonly BoneNode[],
-): CraftFloorCheck => {
-  const passDefault = passCheck('craft.eyePlacement', 'Eye placement within natural skull band.');
-  if (profile !== 'creature') return passDefault;
-  const skull = findSkullBounds(scene.obbs, bones);
-  const exprObbs = scene.obbs.filter((o) => {
-    if (/(?:mouth|jaw|lip|blush)/i.test(o.nodeId)) return false;
-    const node = model.scene.nodes[o.nodeId];
-    return node !== undefined && isExpressionVariantNode(node);
-  });
-  if (!skull || exprObbs.length === 0) return passDefault;
-  const hasWings = bones.some((b) => /wing/i.test(b.id) || /wing/i.test(b.name));
-  const skullH = Math.max(0.1, skull.maxY - skull.minY);
-  const hits = exprObbs.map((o) => ({
-    id: o.nodeId,
-    ...evalEyeSlot(o, model, skull, skullH, hasWings),
-  }));
-  const unique = [...new Set(hits.filter((h) => h.bad).map((h) => h.id))];
-  if (unique.length === 0) return passDefault;
-  const blocking = hits.some((h) => h.blocking);
-  return {
-    id: 'craft.eyePlacement',
-    passed: false,
-    blocking,
-    lostPoints: blocking ? 5 : 2,
-    summary: hasWings
-      ? `Winged/head eye placement outside 38%..64% skull height or using front cross-eyes (${unique.slice(0, 3).join(', ')}).`
-      : `Eye expression_slot outside 38%..64% skull height (${unique.slice(0, 3).join(', ')}).`,
-    targets: unique.slice(0, 6),
-    fix: hasWings
-      ? 'Use placement = lateral_pair on expression_slot and place eyes at 42%..58% of skull height.'
-      : 'Lower eye expression_slot to 38%..64% of skull height.',
-  };
+const checkEyePlacement = (model: CompiledModel, scene: AuditSceneGeometry): CraftFloorCheck => {
+  const failure = eyeFailure(model, scene, true);
+  if (failure === marginalEyes)
+    return {
+      ...failCheck('craft.eyePlacement', 2, failure, model.faceRig?.heads ?? [], eyeFix),
+      blocking: false,
+    };
+  return failure
+    ? failCheck('craft.eyePlacement', 5, failure, model.faceRig?.heads ?? [], eyeFix)
+    : passCheck('craft.eyePlacement', 'Facial evidence requirements satisfied.');
 };
 
 const axisSpan = (obbs: readonly AuditObb[], axis: 0 | 2): number =>
@@ -428,7 +366,7 @@ export const evaluateCraftFloor = (
   const axes = resolveModelViewAxes(model.forward);
   const checks: readonly CraftFloorCheck[] = [
     checkPrimitiveAppropriateness(profile, scene.obbs),
-    checkEyePlacement(profile, model, scene, bones),
+    checkEyePlacement(model, scene),
     checkWingedProportions(profile, axes, scene, bones),
     checkLimbCoherence(profile, axes, scene, bones),
     checkPbrHeadroom(raster.badPbrHeadroomTargets),

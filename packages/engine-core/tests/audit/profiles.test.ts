@@ -234,7 +234,7 @@ ${minRig}
       bone root {
         cube base { origin = (-3u, 0u, -3u); size = (6u, 1u, 6u); surface = skin.base; }
         cube arm { origin = (-3u, 1u, -1u); size = (2u, 6u, 2u); surface = skin.arm; }
-        cube top_arm { origin = (-3u, 7u, -1u); size = (6u, 2u, 2u); pivot = (-2u, 7u, 0u); rotation = (0deg, 0deg, 22.5deg); surface = skin.top_arm; }
+        cube top_arm { origin = (-3u, 7u, -0.5u); size = (6u, 2u, 1u); pivot = (-2u, 7u, 0u); rotation = (0deg, 0deg, 22.5deg); surface = skin.top_arm; }
         cube shade { origin = (1u, 6u, -2u); size = (4u, 3u, 4u); surface = skin.shade; }
       }
     }
@@ -254,8 +254,8 @@ assert.equal(metricScore(boxyProp, 'form.silhouette').score, 0);
 
 // Filled silhouettes receive partial credit for real edges and open space.
 for (const [name, score] of [
-  ['clockwork_tram', 8.21],
-  ['orchard_automaton', 4.8],
+  ['clockwork_tram', 8.26],
+  ['orchard_automaton', 7.32],
 ] as const) {
   const report = props.get(name);
   assert.ok(report?.passed, name);

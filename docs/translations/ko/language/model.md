@@ -78,6 +78,10 @@ component는 재사용 형상 트리를 소유합니다. 보통 rig contract·su
 | `locator` | 없음 | `position`, `rotation`, `visible` |
 | cube 안 `face` | 없음 | `enabled`, `rotation` |
 
+생물과 `head` 역할의 관절이 있는 캐릭터에는 눈이 보여야 합니다. 대비가 뚜렷한 활성 `expression_slot`을 쓰거나 텍스처에 스탬프를 정의한 뒤 보이는 면에 `stamp glance { face_role = eye; at = (2px, 1px); protect = true; }`로 배치하세요. 가려지거나 덧칠된 무늬와 돌출된 큐브는 눈으로 인정되지 않습니다.
+
+컴파일러와 모델 감사는 관절이나 회전이 달라도 같은 평면에서 바깥쪽 면이 겹치는 큐브를 거부합니다. 겹친 부분을 잘라 내거나 이음매에서 분할하세요. 반대 방향의 내부 면과 모서리 접촉은 허용됩니다.
+
 bone에는 bone·cube·plane·taper·wedge·cylinder·expression_slot·locator가 들어갑니다. cube에는 `north`, `south`, `east`, `west`, `up`, `down` face가 들어가며 면 회전은 `0`, `90`, `180`, `270`입니다. `cube`, `plane`, `taper`, `wedge`, `cylinder`에 `mirror_x = <id>;`를 주면 `x = 0` 대칭 형제 노드를 합성합니다. `taper`, `wedge`, `cylinder`는 glTF/GLB(`LOD0`/`LOD1`/`LOD2`)로 내보낼 수 있으며 Minecraft 블록/액터 대상(`java_block`/`bedrock`/`geckolib5`)에서는 명시적으로 실패합니다. `expression_slot`은 단일 아틀라스를 공유하는 `0.02u` 오프셋 평면(추가 드로우 콜 0)을 생성하며 `motion` 안의 `expression <slot> { at 0.00s = neutral; at 1.45s..1.58s = blink; }` 트랙이 glTF `STEP` `scale` 키프레임으로 베이크됩니다.
 
 cube·plane 크기는 양수여야 합니다. plane의 size는 unit 두 성분이고 `u_axis`·`v_axis`는 서로 다른 부호 있는 단위 축입니다. 바인딩된 본은 이미 rig에서 배치를 받으므로 충돌하는 position·rotation·pivot을 추가하지 마세요.

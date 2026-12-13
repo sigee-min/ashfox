@@ -1,3 +1,6 @@
+import { eyeFailure } from '../../../audit/model/eyeEvidence';
+import type { AssetTexturePlan } from './texture/contract';
+import { firstSurfaceIssue } from '../../../model/measurement/coplanar';
 import { canonicalJsonString } from '../../../canonicalJson';
 import { deepFreeze } from '../../../immutable';
 import type { CompiledModel } from '../../../model/compiled';
@@ -226,6 +229,61 @@ const resolveCompiledHitzones = (
   return { hitzones, diagnostics };
 };
 
+const surfaceDiagnostics = (
+  model: CompiledModel,
+  ir: InstantiatedAssetIr,
+  location: RootLocation,
+): WorkspaceDiagnostic[] => {
+  const issue = firstSurfaceIssue(model.scene);
+  if (!issue) {
+    const failure = eyeFailure(model);
+    return failure ? [rootDiagnostic(location, 'asset.missing-visible-eyes', failure)] : [];
+  }
+  const pending = ir.instances.flatMap((instance) => instance.geometry);
+  while (pending.length) {
+    const node = pending.pop()!;
+    if (node.id === issue.targets[0]) {
+      return [
+        rootDiagnostic(
+          { ...location, path: node.sourcePath, span: node.span },
+          'asset.invalid-surface-overlap',
+          issue.message,
+        ),
+      ];
+    }
+    pending.push(...node.children);
+  }
+  return [rootDiagnostic(location, 'asset.invalid-surface-overlap', issue.message)];
+};
+
+const faceRigOf = (
+  ir: InstantiatedAssetIr,
+  plans: readonly AssetTexturePlan[],
+): CompiledModel['faceRig'] => {
+  const heads = ir.bones.filter((b) => b.role === 'head').map((b) => b.id);
+  const winged = ir.bones.some((b) => b.role === 'wing');
+  const eyes = plans.flatMap((plan) =>
+    Object.values(plan.charts).flatMap((chart) => {
+      if (!chart.eyePixels) return [];
+      const pixels = chart.eyePixels.map(
+        (i) =>
+          (chart.origin[1] + Math.floor(i / chart.width)) * plan.texture.width +
+          chart.origin[0] +
+          (i % chart.width),
+      );
+      const [x, y] = chart.origin;
+      return [
+        {
+          textureId: plan.texture.id,
+          bounds: [x, y, x + chart.width, y + chart.height] as const,
+          pixels,
+        },
+      ];
+    }),
+  );
+  return heads.length || eyes.length || winged ? { heads, winged, eyes } : undefined;
+};
+
 /** Index scene nodes, check parent cycles and bindings, and assemble the frozen CompiledModel. */
 export const finalizeCompiledModel = (
   ir: InstantiatedAssetIr,
@@ -233,13 +291,17 @@ export const finalizeCompiledModel = (
   geometryNodes: readonly SceneNode[],
   roots: readonly string[],
   animations: Readonly<Record<string, AnimationClip>>,
-  textures: readonly TextureAsset[],
+  plans: readonly AssetTexturePlan[],
   resolution: readonly [number, number],
   location: RootLocation,
   expressionSpecsByClipId: Readonly<Record<string, readonly ExpressionMotionSlotSpec[]>> = {},
 ): FinalizeModelResult => {
+  const faceRig = faceRigOf(ir, plans);
   const orderedNodes = [...rigNodes, ...geometryNodes].sort((l, r) => compareText(l.id, r.id));
-  const texResult = buildTextureRecord(textures, location);
+  const texResult = buildTextureRecord(
+    plans.map((plan) => plan.texture),
+    location,
+  );
   if (!texResult.ok) return texResult;
   const nodeRecord = Object.fromEntries(orderedNodes.map((node) => [node.id, node]));
   const animationRecord = mergeClipExpressionSpecs(animations, nodeRecord, expressionSpecsByClipId);
@@ -257,6 +319,7 @@ export const finalizeCompiledModel = (
     id: `model:${sha256Digest(ir.asset.key).slice('sha256:'.length)}`,
     name: ir.asset.name,
     forward: ir.settings.forward,
+    ...(faceRig ? { faceRig } : {}),
     ...(ir.settings.profile !== null && ir.settings.profile !== undefined
       ? { profile: ir.settings.profile }
       : {}),
@@ -268,6 +331,7 @@ export const finalizeCompiledModel = (
     animations: animationRecord,
     ...(hitzones.length > 0 ? { hitzones: Object.freeze(hitzones) } : {}),
   };
+  if (!allDiagnostics.length) allDiagnostics.push(...surfaceDiagnostics(model, ir, location));
   return allDiagnostics.length > 0
     ? deepFreeze({ ok: false as const, diagnostics: allDiagnostics })
     : deepFreeze({ ok: true as const, model });

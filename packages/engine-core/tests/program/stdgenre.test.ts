@@ -1,3 +1,4 @@
+import { eyePalette, smallFace, smallHead } from '../support/eyes';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -66,7 +67,7 @@ assertOk(
   'std/model/motion/humanoid/lifecycle+std/model/anatomy/human_body',
   'life_m',
   'models/life_m.ashfox',
-  `ashfox 1\nmodel life_m {\n  import "std/model/rig/biped" as rig;\n  import "std/model/anatomy/human_body" as hb;\n  import "std/model/motion/humanoid/lifecycle" as life;\n  settings { density = 16; forward = north; profile = creature; }\n  skeleton = rig.BipedSkeleton;\n  motions = [life.biped_hit_light, life.biped_hit_heavy, life.biped_guard_break, life.biped_stun_loop, life.biped_death_front, life.biped_death_back, life.biped_getup, life.biped_spawn, life.biped_interact_use, life.biped_pickup, life.biped_consume_item, life.biped_victory];\n  surface skin: hb.HumanBodySurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${['pelvis', 'belt', 'waist', 'chest', 'chest_detail', 'shoulder', 'neck', 'head', 'jaw', 'brow', 'ear', 'upper_arm', 'forearm', 'hand', 'thumb', 'thigh', 'shin', 'boot_cuff', 'boot', 'sole'].map((c) => `chart ${c} box { fill = tone; }`).join(' ')} } }\n  surface face_s: hb.HumanFaceSurface { material = cutout; texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 0; palette { void = #000000; tone = (#3c4252, #6f7991, #abb6cf); } ${['neutral', 'blink', 'happy', 'angry', 'hurt'].map((c) => `chart ${c} flat { fill = tone; mask { rect full { x = 0px; y = 0px; width = 6px; height = 4px; } } }`).join(' ')} } }\n  use hb.HumanBody as body { skeleton = rig.BipedRig; skin = skin; face_surf = face_s; }\n}`,
+  `ashfox 1\nmodel life_m {\n  import "std/model/rig/biped" as rig;\n  import "std/model/anatomy/human_body" as hb;\n  import "std/model/motion/humanoid/lifecycle" as life;\n  settings { density = 16; forward = north; profile = creature; }\n  skeleton = rig.BipedSkeleton;\n  motions = [life.biped_hit_light, life.biped_hit_heavy, life.biped_guard_break, life.biped_stun_loop, life.biped_death_front, life.biped_death_back, life.biped_getup, life.biped_spawn, life.biped_interact_use, life.biped_pickup, life.biped_consume_item, life.biped_victory];\n  surface skin: hb.HumanBodySurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${['pelvis', 'belt', 'waist', 'chest', 'chest_detail', 'shoulder', 'neck', 'head', 'jaw', 'brow', 'ear', 'upper_arm', 'forearm', 'hand', 'thumb', 'thigh', 'shin', 'boot_cuff', 'boot', 'sole'].map((c) => `chart ${c} box { fill = tone; }`).join(' ')} } }\n  surface face_s: hb.HumanFaceSurface { material = cutout; texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 0; palette { void = #000000; tone = (#3c4252, #6f7991, #abb6cf); ink = ramp(#182030, cool); } ${['neutral', 'blink', 'happy', 'angry', 'hurt'].map((c) => `chart ${c} flat { fill = tone; pattern border { paint = ink; width = 1px; edges = top; } mask { rect full { x = 0px; y = 0px; width = 6px; height = 4px; } } }`).join(' ')} } }\n  use hb.HumanBody as body { skeleton = rig.BipedRig; skin = skin; face_surf = face_s; }\n}`,
 );
 assertOk(
   'std/model/motion/quadruped',
@@ -95,12 +96,12 @@ model wing_mot {
   settings { density = 16; forward = north; profile = creature; }
   skeleton = winged.WingedSkeleton;
   motions = [wm.wing_glide];
-  surface contract BodySurf { chart b box { coverage = opaque; } material = opaque; }
-  surface skin: BodySurf { material = opaque; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart b box { fill = tone; } } }
+  surface contract BodySurf { chart portrait box { coverage = opaque; } chart b box { coverage = opaque; } material = opaque; }
+  surface skin: BodySurf { material = opaque; texture atlas { density = 2; background = void; background_alpha = 255; palette { ${eyePalette} void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${smallFace} ${smallHead} chart b box { fill = tone; } } }
   component Body {
     requires rig s: winged.WingedRig; requires surface u: BodySurf;
     bind bone root to s.root; bind bone torso to s.torso; bind bone head to s.head; bind bone left_wing to s.left_wing; bind bone left_wing_tip to s.left_wing_tip; bind bone right_wing to s.right_wing; bind bone right_wing_tip to s.right_wing_tip; bind bone tail to s.tail; bind bone left_leg to s.left_leg; bind bone right_leg to s.right_leg;
-    geometry { bone root { cube r { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = u.b; } bone torso { cube t { origin = (-1u, 8u, -1u); size = (2u, 2u, 2u); surface = u.b; } bone head { cube h { origin = (-1u, 13u, -1u); size = (2u, 2u, 2u); surface = u.b; } } bone left_wing { cube lw { origin = (-5u, 10u, -1u); size = (2u, 2u, 2u); surface = u.b; } bone left_wing_tip { cube lwt { origin = (-8u, 10u, -1u); size = (2u, 2u, 2u); surface = u.b; } } } bone right_wing { cube rw { origin = (2u, 10u, -1u); size = (2u, 2u, 2u); surface = u.b; } bone right_wing_tip { cube rwt { origin = (5u, 10u, -1u); size = (2u, 2u, 2u); surface = u.b; } } } bone tail { cube tl { origin = (-1u, 8u, 2u); size = (2u, 2u, 2u); surface = u.b; } } bone left_leg { cube ll { origin = (-2u, 4u, -1u); size = (2u, 2u, 2u); surface = u.b; } } bone right_leg { cube rl { origin = (0u, 4u, -1u); size = (2u, 2u, 2u); surface = u.b; } } } } }
+    geometry { bone root { cube r { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = u.b; } bone torso { cube t { origin = (-1u, 8u, -1u); size = (2u, 2u, 2u); surface = u.b; } bone head { cube h { origin = (-1u, 13u, -1u); size = (2u, 2u, 2u); surface = u.portrait; } } bone left_wing { cube lw { origin = (-5u, 10u, -1u); size = (2u, 2u, 2u); surface = u.b; } bone left_wing_tip { cube lwt { origin = (-8u, 10u, -1u); size = (2u, 2u, 2u); surface = u.b; } } } bone right_wing { cube rw { origin = (2u, 10u, -1u); size = (2u, 2u, 2u); surface = u.b; } bone right_wing_tip { cube rwt { origin = (5u, 10u, -1u); size = (2u, 2u, 2u); surface = u.b; } } } bone tail { cube tl { origin = (-1u, 8u, 2u); size = (2u, 2u, 2u); surface = u.b; } } bone left_leg { cube ll { origin = (-2u, 4u, -1u); size = (2u, 2u, 2u); surface = u.b; } } bone right_leg { cube rl { origin = (0u, 4u, -1u); size = (2u, 2u, 2u); surface = u.b; } } } } }
   }
   use Body as main { s = winged.WingedRig; u = skin; }
 }`,
@@ -119,7 +120,7 @@ model helm_c {
   component H {
     requires rig s: h.HelmRig; requires surface u: h.HelmSurface;
     bind bone root to s.root; bind bone visor to s.visor;
-    geometry { bone root { cube d { origin = (-4u, 0u, -4u); size = (8u, 6u, 8u); surface = u.dome; } cube r { origin = (-4u, 0u, -4u); size = (8u, 1u, 8u); surface = u.rim; } cube c { origin = (-1u, 6u, -3u); size = (2u, 2u, 6u); surface = u.crest; } cube k { origin = (-4u, 0u, -2u); size = (1u, 3u, 4u); surface = u.cheek; } cube n { origin = (-3u, 0u, 3u); size = (6u, 3u, 1u); surface = u.neck; } bone visor { cube v { origin = (-3u, 2u, -5u); size = (6u, 2u, 1u); surface = u.visor; } } } }
+    geometry { bone root { cube d { origin = (-4u, 0u, -4u); size = (8u, 6u, 8u); surface = u.dome; } cube r { origin = (-4u, -1u, -4u); size = (8u, 1u, 8u); surface = u.rim; } cube c { origin = (-1u, 6u, -3u); size = (2u, 2u, 6u); surface = u.crest; } cube k { origin = (-5u, 0u, -2u); size = (1u, 3u, 4u); surface = u.cheek; } cube n { origin = (-3u, 0u, 4u); size = (6u, 3u, 1u); surface = u.neck; } bone visor { cube v { origin = (-3u, 2u, -5u); size = (6u, 2u, 1u); surface = u.visor; } } } }
   }
   use H as main { s = h.HelmRig; u = skin; }
 }`,
@@ -139,7 +140,7 @@ model cuir_c {
   component C {
     requires rig s: R; requires surface u: cu.CuirassSurface;
     bind bone root to s.root;
-    geometry { bone root { cube b { origin = (-4u, 0u, -3u); size = (8u, 8u, 6u); surface = u.breastplate; } cube t { origin = (-3u, 8u, -2u); size = (6u, 1u, 4u); surface = u.trim; } cube st { origin = (-4u, 0u, -3u); size = (8u, 1u, 6u); surface = u.strap; } cube p { origin = (-6u, 6u, -2u); size = (2u, 2u, 4u); surface = u.pauldron; } cube rm { origin = (4u, 6u, -2u); size = (2u, 2u, 4u); surface = u.rim; } } }
+    geometry { bone root { cube b { origin = (-4u, 0u, -3u); size = (8u, 8u, 6u); surface = u.breastplate; } cube t { origin = (-3u, 8u, -2u); size = (6u, 1u, 4u); surface = u.trim; } cube st { origin = (-4u, -1u, -3u); size = (8u, 1u, 6u); surface = u.strap; } cube p { origin = (-6u, 6u, -2u); size = (2u, 2u, 4u); surface = u.pauldron; } cube rm { origin = (4u, 6u, -2u); size = (2u, 2u, 4u); surface = u.rim; } } }
   }
   use C as main { s = R; u = skin; }
 }`,
