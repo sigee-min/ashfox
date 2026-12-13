@@ -7,7 +7,6 @@ import {
   type DeclarationExpression,
   type DeclSchema,
   positionInLineTable,
-  spanInLineTable,
   readAshfoxIdent,
   readAshfoxString,
   skipAshfoxSpace,
