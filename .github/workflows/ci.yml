@@ -262,7 +262,7 @@ jobs:
       - name: Aggregate quality jobs and every test shard
         if: ${{ always() }}
         env:
-          CANCELLED: ${{ cancelled() }}
+          CANCELLED: ${{ job.status == 'cancelled' }}
           NEEDS: ${{ toJSON(needs) }}
           SKIPPABLE: ${{ needs.prepare.outputs.quality_skippable }}
           TRACE_REQUIRED: ${{ needs.prepare.outputs.runtime_trace }}
