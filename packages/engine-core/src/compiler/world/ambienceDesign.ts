@@ -109,23 +109,36 @@ const readStr = (
 };
 
 const stageBits: Readonly<Record<string, number>> = AMBIENT_STAGE_BITS;
-const parseStageMask = (stages: readonly string[], file: string, label: string): number => {
+const parseStageMask = (
+  stages: readonly string[],
+  file: string,
+  label: string,
+  span: SourceSpan,
+): number => {
   let mask = 0;
   for (const part of stages) {
     const bit = stageBits[part];
     if (!Number.isInteger(bit) || part === 'all')
-      failWorld(file, ZERO_SPAN, `${label} stage token`, part);
+      failWorld(file, span, `${label} stage token`, part);
     mask |= bit;
   }
   return mask;
 };
 
-const parseModuleImports = (
+const validateModuleAndReadImports = (
   statements: readonly AshfoxStatement[],
   file: string,
 ): Readonly<Record<string, string>> => {
   const out: Record<string, string> = {};
   for (const stmt of statements) {
+    if (
+      stmt.kind === 'export' &&
+      stmt.declaration.blockKind === 'design' &&
+      !stmt.declaration.typedDesign
+    ) {
+      const field = stmt.declaration.block.statements.find((field) => field.kind === 'assign');
+      if (field) failWorld(file, field.span, 'typed ambience rule field', field.path);
+    }
     if (stmt.kind !== 'import') continue;
     if (!isVirtualLibrarySpecifier(stmt.path) || !stmt.path.startsWith('std/sound/')) {
       failWorld(file, stmt.span, 'std/sound/* import specifier', stmt.path);
@@ -159,7 +172,7 @@ const resolveLayer = (
   if (intervalS && (intervalS[0] <= 0 || intervalS[0] >= intervalS[1]))
     failWorld(file, ZERO_SPAN, name + ' increasing positive interval', String(intervalS));
   if (!stages.length) failWorld(file, ZERO_SPAN, name + ' nonempty stages', '[]');
-  const stageMask = parseStageMask(stages, file, name);
+  const stageMask = parseStageMask(stages, file, name, ZERO_SPAN);
   return Object.freeze({
     moduleSpecifier: imports[alias!]!,
     voice: voice!,
@@ -191,17 +204,38 @@ const parsePresetDesign = (
   return Object.freeze({ id, layers, stageMask });
 };
 
-const parsePropEntry = (raw: string, file: string, propId: string): AmbiencePropRule => {
-  const [preset, coords] = raw.split(':');
-  if (!preset || !isAmbiencePresetId(preset) || !coords) {
-    failWorld(file, ZERO_SPAN, `PropRules.${propId} "<preset>:x,y,z"`, raw);
-  }
-  const parts = coords.split(',').map(Number);
-  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) {
-    failWorld(file, ZERO_SPAN, `PropRules.${propId} finite vec3 offset`, coords);
-  }
-  const offset: Vec3 = [parts[0]!, parts[1]!, parts[2]!];
-  return Object.freeze({ preset: preset as AmbiencePresetId, offset });
+const ruleComponents = (
+  raw: string,
+  count: number,
+  file: string,
+  span: SourceSpan,
+  label: string,
+) => {
+  const parts = raw.split(':');
+  const preset = parts[0]!;
+  if (parts.length !== count || parts.some((part) => !part.trim()) || !isAmbiencePresetId(preset))
+    return failWorld(
+      file,
+      span,
+      `${label} with ${count} nonempty colon-separated components starting with a preset`,
+      raw,
+    );
+  return { preset, parts };
+};
+
+const parsePropEntry = (
+  raw: string,
+  file: string,
+  propId: string,
+  span: SourceSpan,
+): AmbiencePropRule => {
+  const label = 'PropRules.' + propId;
+  const { preset, parts } = ruleComponents(raw, 2, file, span, label);
+  const coords = parts[1]!.split(',');
+  if (coords.length !== 3 || coords.some((n) => !n.trim() || !Number.isFinite(Number(n))))
+    return failWorld(file, span, label + ' finite vec3 offset', raw);
+  const offset: Vec3 = [Number(coords[0]), Number(coords[1]), Number(coords[2])];
+  return Object.freeze({ preset, offset });
 };
 
 const parsePropRules = (
@@ -213,7 +247,7 @@ const parsePropRules = (
     if (!isWorldPropAsset(propId)) failWorld(file, expr.span, 'WORLD_PROP_CATALOG id', propId);
     const raw = readStr(fields, propId, file, 'PropRules');
     out[propId] = Object.freeze(
-      raw.split('|').map((item) => parsePropEntry(item.trim(), file, propId)),
+      raw.split('|').map((item) => parsePropEntry(item.trim(), file, propId, expr.span)),
     );
   }
   return Object.freeze(out);
@@ -247,26 +281,14 @@ const parseAreaList = (
   raw: string,
   file: string,
   label: string,
+  span: SourceSpan,
 ): readonly AmbienceAreaRuleEntry[] =>
   Object.freeze(
-    raw
-      .split('|')
-      .map((item) => item.trim())
-      .filter(Boolean)
-      .map((entry) => {
-        const [preset, stages] = entry.split(':');
-        if (!preset || !isAmbiencePresetId(preset) || !stages) {
-          failWorld(file, ZERO_SPAN, `${label} "<preset>:<stages>"`, entry);
-        }
-        return Object.freeze({
-          preset: preset as AmbiencePresetId,
-          stageMask: parseStageMask(
-            stages.split(',').map((s) => s.trim()),
-            file,
-            label,
-          ),
-        });
-      }),
+    raw.split('|').map((item) => {
+      const { preset, parts } = ruleComponents(item.trim(), 2, file, span, label);
+      const stages = parts[1]!.split(',').map((stage) => stage.trim());
+      return Object.freeze({ preset, stageMask: parseStageMask(stages, file, label, span) });
+    }),
   );
 
 const parseAreaRules = (fields: ReadonlyMap<string, AshfoxExpr>, file: string) => {
@@ -278,6 +300,7 @@ const parseAreaRules = (fields: ReadonlyMap<string, AshfoxExpr>, file: string) =
       readStr(fields, key, file, 'AreaRules'),
       file,
       `AreaRules.${key}`,
+      expr.span,
     );
     if (key.startsWith('biome_')) biomeRules[key.slice('biome_'.length)] = entries;
     else if (key.startsWith('area_')) areaKindRules[key.slice('area_'.length)] = entries;
@@ -300,37 +323,36 @@ const parseWaterRule = (
   file: string,
 ): AmbienceWaterRule => {
   const raw = readStr(fields, key, file, 'WaterRules');
-  const [preset, shape, flowStr, extra] = raw.split(':');
-  const minFlow = Number(flowStr);
-  if (
-    extra !== undefined ||
-    !preset ||
-    !isAmbiencePresetId(preset) ||
-    !shape ||
-    !isAmbienceShape(shape) ||
-    !Number.isFinite(minFlow) ||
-    minFlow < 0
-  ) {
-    failWorld(file, ZERO_SPAN, `WaterRules.${key} "<preset>:<shape>:<minFlow>"`, raw);
-  }
-  return Object.freeze({
-    preset: preset as AmbiencePresetId,
-    shape: shape as AmbienceEmitterShape,
-    minFlow,
-  });
+  const span = fields.get(key)!.span;
+  const label = 'WaterRules.' + key;
+  const { preset, parts } = ruleComponents(raw, 3, file, span, label);
+  const shape = parts[1]!;
+  const minFlow = Number(parts[2]);
+  if (!isAmbienceShape(shape) || !Number.isFinite(minFlow) || minFlow < 0)
+    return failWorld(file, span, label + ' "<preset>:<shape>:<minFlow>"', raw);
+  return Object.freeze({ preset, shape, minFlow });
 };
 
 const parseWaterRules = (
   fields: ReadonlyMap<string, AshfoxExpr>,
   file: string,
-): AmbienceWaterRuleSet =>
-  Object.freeze({
-    riverHighFlow: parseWaterRule(fields, 'river_high_flow', file),
-    riverLowFlow: parseWaterRule(fields, 'river_low_flow', file),
-    waterfall: parseWaterRule(fields, 'waterfall', file),
-    lake: parseWaterRule(fields, 'lake', file),
-    oceanShore: parseWaterRule(fields, 'ocean_shore', file),
+): AmbienceWaterRuleSet => {
+  const remaining = new Map(fields);
+  const take = (key: string) => {
+    const rule = parseWaterRule(remaining, key, file);
+    remaining.delete(key);
+    return rule;
+  };
+  const rules = Object.freeze({
+    riverHighFlow: take('river_high_flow'),
+    riverLowFlow: take('river_low_flow'),
+    waterfall: take('waterfall'),
+    lake: take('lake'),
+    oceanShore: take('ocean_shore'),
   });
+  for (const [key, expr] of remaining) failWorld(file, expr.span, 'known WaterRules field', key);
+  return rules;
+};
 
 const parseWeatherRules = (
   fields: ReadonlyMap<string, AshfoxExpr>,
@@ -365,12 +387,12 @@ const parseAmbienceModule = (source: string, modulePath: string): ResolvedWorldA
   }
   const top = parsed.file?.top;
   if (!top || top.kind !== 'module') failWorld(modulePath, ZERO_SPAN, 'module declaration', 'none');
-  const imports = parseModuleImports(top!.block.statements, modulePath);
+  const imports = validateModuleAndReadImports(top!.block.statements, modulePath);
   const { designs, typedDesigns } = extractExportedDesignData(
     top!.block.statements,
     (design, check, span) =>
       failWorld(modulePath, span, `design check ${design}.${check} to resolve to true`, 'failed'),
-    undefined,
+    (span, expected, actual) => failWorld(modulePath, span, expected, actual),
     { unitKey: modulePath },
   );
   const presets = {} as Record<AmbiencePresetId, AmbiencePresetSpec>;
