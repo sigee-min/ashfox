@@ -262,7 +262,7 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		sm.set_shader_parameter("block_light_gain", _block_gain)
 		sm.set_shader_parameter("stage_light_scale", _stage_scale)
 		sm.set_shader_parameter("fog_height_falloff", _look.fogHeightFalloff)
-		sm.set_shader_parameter("fog_ref_y", manifest.get("waterLevel", 0))
+		sm.set_shader_parameter("fog_ref_y", manifest.get("seaLevel", 0.0))
 		var mist: Dictionary = _look.get("valleyMist", {})
 		sm.set_shader_parameter("valley_mist", Vector2(mist.get("altitude", 0), mist.get("density", 0) * 0.004))
 

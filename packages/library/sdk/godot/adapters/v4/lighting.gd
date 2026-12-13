@@ -53,7 +53,7 @@
 			env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 			env.fog_light_color = _aerial_fog_color
 			env.fog_density = _aerial_fog_density
-			env.fog_height = manifest.get("waterLevel", 0)
+			env.fog_height = manifest.get("seaLevel", 0.0)
 			env.fog_height_density = _look.fogHeightFalloff
 			env.fog_aerial_perspective = clampf(_aerial_fog_density * WORLD_ATMO_TUNING.aerialFarMeters, 0, 1)
 			env.fog_sun_scatter = _look.mieHalo
