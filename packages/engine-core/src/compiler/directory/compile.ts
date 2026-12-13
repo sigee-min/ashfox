@@ -1,5 +1,4 @@
-import { resolveWorldPreviews, type WorldPreviewRequest } from '../camera/observation';
-import { CAMERA_PATH } from './resources';
+import type { WorldPreviewRequest } from '../camera/observation';
 import { attachPreviewCameras } from '../camera/views';
 import { validateAssetDeclarations } from '../../project/directory/declarations';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
@@ -102,18 +101,20 @@ export const prepareWorldWorkspaceEntry = (
       prep.cache,
       undefined,
       prep.cameraFor,
+      request,
     );
     if (prepared.unit.id !== target.entry.entryName) {
       throw new Error(`Entry name must match world id: ${target.path}`);
     }
     const world = attachSingleWorldPropModels(config, filesByPath, target.path, prepared, prep);
     const declarations = attachPreviewCameras(
-      validateAssetDeclarations(
-        'world',
-        prepared.unit.outputs,
-        prepared.unit.previews,
-        target.path,
-      ),
+      prepared.previews ??
+        validateAssetDeclarations(
+          'world',
+          prepared.unit.outputs,
+          prepared.unit.previews,
+          target.path,
+        ),
       world.cameraViews,
     );
     return {
@@ -122,15 +123,7 @@ export const prepareWorldWorkspaceEntry = (
       config,
       entry: target.entry,
       sourcePath: target.path,
-      declarations: request
-        ? resolveWorldPreviews(declarations, request, {
-            unit: prepared.unit,
-            look: world.look,
-            file: target.path,
-            resolver: prep.cameraFor(filesByPath.get(CAMERA_PATH)?.source),
-            readSource: (path) => filesByPath.get(path)?.source,
-          })
-        : declarations,
+      declarations,
       unit: prepared.unit,
       world,
       propModelSources: prepared.propModelSources,

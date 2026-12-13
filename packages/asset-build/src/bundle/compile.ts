@@ -3,7 +3,7 @@ import {
   compileDirectoryWorkspace,
   prepareWorldWorkspaceEntry,
 } from '@ashfox/engine-core/exports/world';
-import type { Snapshot } from './contract';
+import { BuildFailure, type Snapshot } from './contract';
 import { failureFromDiagnostics } from './failure';
 
 export { makeTransientSnapshot } from './compileCore';
@@ -35,6 +35,11 @@ export const prepareWorldSnapshot = (
     settings,
     request,
   );
-  if (!prepared.ok) throw failureFromDiagnostics(prepared.diagnostics);
+  if (!prepared.ok) {
+    const failure = prepared.diagnostics[0];
+    if (failure?.code === 'observe.view' || failure?.code === 'observe.option')
+      throw new BuildFailure(failure.code, failure.message, 2);
+    throw failureFromDiagnostics(prepared.diagnostics);
+  }
   return prepared;
 };
