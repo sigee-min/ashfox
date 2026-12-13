@@ -85,8 +85,8 @@ const measurePixels = (
     for (let x = 0; x < w; x++) {
       const i = (y0 + y) * raster.width + x0 + x;
       if (pixels && !pixels.has(i)) continue;
-      const t = visible((x + 0.5) / w, (y + 0.5) / h);
-      if (t !== undefined) sample(stats, raster, i, t);
+      const ySample = visible((x + 0.5) / w, (y + 0.5) / h);
+      if (ySample !== undefined) sample(stats, raster, i, ySample);
     }
   return stats;
 };
@@ -175,15 +175,15 @@ const readable = (
     !naturalEyeColor(stats.maxChroma, stats.glowing / stats.total)
   )
     return;
-  const height = 1 - stats.sumY / stats.count;
+  const meanY = stats.sumY / stats.count;
   if (!slot)
     return binding.worldArea * fraction >= MIN_EYE_SKULL_RATIO * view.skullArea
-      ? height
+      ? 1 - meanY
       : undefined;
-  return slotHeight(box, scene, binding.worldArea * fraction, height);
+  return slotHeight(box, scene, binding.worldArea * fraction, meanY);
 };
 
-const slotHeight = (box: AuditObb, scene: AuditSceneGeometry, area: number, height: number) => {
+const slotHeight = (box: AuditObb, scene: AuditSceneGeometry, area: number, worldY: number) => {
   const solids = scene.obbs.filter((o) => !o.isPlane);
   if (
     area <
@@ -199,8 +199,7 @@ const slotHeight = (box: AuditObb, scene: AuditSceneGeometry, area: number, heig
     )
     .sort((a, b) => b.volume - a.volume)[0];
   if (!support) return;
-  const y = box.center[1] + (height * 2 - 1) * box.half[1] * box.ay[1];
-  return (y - support.aabbMin[1]) / (support.aabbMax[1] - support.aabbMin[1]);
+  return (worldY - support.aabbMin[1]) / (support.aabbMax[1] - support.aabbMin[1]);
 };
 
 const candidate = (box: AuditObb, direction: string) =>

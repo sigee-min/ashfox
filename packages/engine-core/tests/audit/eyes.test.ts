@@ -361,3 +361,52 @@ for (const blocker of [wedge, cylinder]) {
   assert.notEqual(visible(0.125, 0.125), undefined, 'empty corner inside the bounding box');
   assert.notEqual(probe(blocker, 'clear')(0.625, 0.625), undefined);
 }
+
+// The two 2u-wide masks share a local height and sit 2u either side of the skull center.
+for (const [x, mirror, offset] of [
+  [0, '', 2],
+  [4, '', -2],
+  [0, 'mirror = x;', 0],
+] as const) {
+  const face = accepted(
+    source
+      .replace('role = root', 'role = head')
+      .replaceAll('material = opaque;', 'material = cutout;')
+      .replace('background_alpha = 255', 'background_alpha = 0')
+      .replace('size = (8px,4px)', 'size = (12px,4px)')
+      .replace(/face north { stamp marks .*} }/, '}')
+      .replace('chart bead box { coverage = opaque;', 'chart eyes flat { coverage = binary;')
+      .replace(
+        'chart bead box { fill = dark; }',
+        `chart eyes flat {
+        mask { rect iris { x = ${x}px; y = 2px; width = 2px; height = 2px; ${mirror} } }
+        fill = dark; stamp marks { at = (0px,4px); }
+      }`,
+      )
+      .replace(
+        /cube beta .*}/,
+        `expression_slot eyes {
+        origin = (3u,0u,-3u); size = (6u,6u);
+        u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = paint.eyes;
+      }`,
+      ),
+  );
+  const bone = face.scene.nodes[face.faceRig!.heads[0]!];
+  assert.ok(bone?.kind === 'bone');
+  for (const roll of [55, -55]) {
+    const rotation = [0, 0, roll] as const;
+    const nodes: typeof model.scene.nodes = {
+      ...face.scene.nodes,
+      [bone.id]: { ...bone, transform: { ...bone.transform, rotation } },
+    };
+    const rolled: typeof model = { ...face, scene: { ...face.scene, nodes } };
+    const angle = (roll * Math.PI) / 180;
+    const skullHeight = 6 * (Math.abs(Math.sin(angle)) + Math.cos(angle));
+    const ratio = 0.5 + (offset * Math.sin(angle)) / skullHeight;
+    assert.equal(
+      gate(rolled).passed,
+      ratio >= 0.3 && ratio <= 0.68,
+      JSON.stringify({ roll, offset, ratio }),
+    );
+  }
+}
