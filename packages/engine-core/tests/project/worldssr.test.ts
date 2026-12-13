@@ -47,9 +47,12 @@ assert.ok(compute.includes(emitShaderCore('ssr', core, 'gdshader')));
 assert.deepEqual(runtime.match(/class \w+ extends CompositorEffect/g)?.sort(), [
   'class AmbientVolume extends CompositorEffect',
   'class WaterSsr extends CompositorEffect',
+  'class WorldGrade extends CompositorEffect',
 ]);
 for (const token of [
   '_bind_ssr(env)',
+  'effects.push_front(_ssr)',
+  'effects.append(WorldGrade.new(_grade_parameters()))',
   'env.ssr_enabled = false',
   'needs_normal_roughness = true',
   'RenderingServer.frame_pre_draw.connect(_sync_water_receivers)',

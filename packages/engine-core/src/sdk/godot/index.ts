@@ -152,6 +152,7 @@ const composeGrade = (major: SdkMajor<'godot'>): string =>
 const composeAdapterRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): string =>
   [
     godotSection(adapterSrc, 'adapter-runtime', `adapter runtime in adapter_${major}.gd`),
+    readSdkCoreFile('godot', 'grade.gd'),
     composeGrade(major),
   ].join('\n');
 
