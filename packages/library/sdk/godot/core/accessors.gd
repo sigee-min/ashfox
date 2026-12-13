@@ -31,12 +31,21 @@
 		last[k] = prev
 		return pos
 
+	static func _meshopt_block_size(stride: int) -> int:
+		return mini(256, int(8192 / stride) & ~15)
+
+	static func _meshopt_min_bytes(count: int, stride: int) -> int:
+		var block_size := _meshopt_block_size(stride)
+		var headers := int(count / block_size) * ((block_size + 63) >> 6)
+		headers += ((count % block_size) + 63) >> 6
+		return 1 + maxi(32, stride) + headers * stride
+
 	static func decode_meshopt_attributes_v0(src: PackedByteArray, count: int, stride: int) -> PackedByteArray:
 		if stride <= 0 or stride > 256 or stride % 4 != 0 or count <= 0 or count > MAX_VIEW_BYTES / stride:
 			return PackedByteArray()
 		if src.size() < 1 + stride or src[0] != 0xA0:
 			return PackedByteArray()
-		var block_size: int = mini(256, int(8192 / stride) & ~15)
+		var block_size: int = _meshopt_block_size(stride)
 		var dst := PackedByteArray()
 		if dst.resize(count * stride) != OK:
 			return PackedByteArray()
@@ -112,7 +121,7 @@
 			return PackedByteArray()
 		if _index(mo.get("byteStride")) != stride or stride % 4 != 0 or _index(mo.get("count")) != count or layout.length != stride * count:
 			return PackedByteArray()
-		if start < 0 or length < 1 + maxi(32, stride) + ((count + 63) >> 6) * stride or length > MAX_VIEW_BYTES or start + length > data.size():
+		if start < 0 or length < _meshopt_min_bytes(count, stride) or length > MAX_VIEW_BYTES or start + length > data.size():
 			return PackedByteArray()
 		if data[start] != 0xA0:
 			return PackedByteArray()

@@ -18,7 +18,25 @@ const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const readRepo = (rel: string): string => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
 
 function checkBakeBinding(runtime: string) {
-  const bake = godotBake(runtime);
+  let calls = 0;
+  const bake = godotBake(runtime, (src, count, stride) => {
+    calls++;
+    assert.ok(count <= 65);
+    return decodeMeshoptAttrsV0(src, count, stride);
+  });
+  const view = (count: number, length: number) => {
+    const stride = 240;
+    const data = new Uint8Array(length);
+    data[0] = 0xa0;
+    const mo = { mode: 'ATTRIBUTES', buffer: 0, byteStride: stride, count, byteLength: length };
+    return bake._compressed_view(mo, { stride, count, length: stride * count }, data, {}, 0);
+  };
+  assert.equal(view(262144, 983281).length, 0);
+  assert.equal(view(65, 960).length, 0);
+  assert.equal(calls, 0);
+  assert.equal(view(64, 721).length, 64 * 240);
+  assert.equal(view(65, 961).length, 65 * 240);
+  assert.equal(calls, 2);
   const unlit = { attributes: { POSITION: 0 } };
   const lit = { attributes: { _LIGHT_ST: 1 } };
   assert.deepEqual(Object.keys(bake._mesh_streams([unlit, unlit, lit], 2)), []);
