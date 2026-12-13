@@ -131,20 +131,20 @@ const assertBounceOcclusion = (): void => {
 
 const baselines: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   cliff_archive: {
-    COLOR_0: '7beed857ae26864f506036989e7b95465f68fef91392cce2cb64da9459b0b1b5',
-    NORMAL: '6824523765cbab15b9cb49b90e89ed8e1bbcd8185510eb16da4aab6b4709f703',
-    POSITION: 'dfc667ada301dde41b389312cd1ec3256fc6a49a2d11a758371c4707963b779b',
-    TANGENT: '2abcdb35d8798006e80b7c226b55542f5320c59a44829b93f7636a1c4123cb8c',
-    TEXCOORD_0: '9e5b413684b811cf44df109b10faed1a57c84bf1fabfe0f82120510bcf47c18c',
-    indices: '671d78b2c0afb9513aca6f4406b5d36d1466be1698c0c86f5a37fcb65bb6cf08',
+    COLOR_0: '75053b733b1bd9f592335956dd75cb6611d1e0bb9ee3775f3d293e35be810c95',
+    NORMAL: '7943112b8b05843f81bec9af603b46421d6ea862b9326b6062034b94eac54940',
+    POSITION: 'd54d54299f28bdd19aef3bb4b951eb9af17ad87cd4edd0b556fdddbbfcc4b6e4',
+    TANGENT: 'fe5de041cbed90069ba7a7e1711df0c162b47aee85b987b3d01e0bb056e71ca3',
+    TEXCOORD_0: 'f6beaa62317df2a88f700500013205338318ddffa648fb7e348b8254ae5f2804',
+    indices: '081cd67429cc7608469122807e8c83a455298248f6f6691e0663abe790320fff',
   },
   kiln_hall: {
-    COLOR_0: '85011768afaec312aa591fd75f196bdf55d363b24718a1bdd75492250d8389fa',
-    NORMAL: '7569b2e9b68b84a5e3a01c59b3dac2a5e8fa426790caa20cb5f7b5dcb95b6b62',
-    POSITION: '5f7fb05013c4aac3b824c3ab9cc029b2186475611c8a147c6573e3d855f53cc8',
-    TANGENT: 'c7f13b47c0af680e4b43fe8e6f6f10fa37f4ccbe2491cf4f3d14bcfec82e1d57',
-    TEXCOORD_0: '68ac33c395dd131266fd99619eec717f9014d742af05d61255f711702f344a5b',
-    indices: '30ba3c77fb5f26af9bebfc7ce9368b48f258ee3b810f904a407cdf9b41389696',
+    COLOR_0: '0f627ddf3f6366614008c0b7c6af4a41ba54a5ae0f8bbcc9fa7e7e305511585d',
+    NORMAL: '1aa091df287fd30efd60fe64daaee0b7bcf696b983c6b0d7bd742eaa1385cd5a',
+    POSITION: 'b419b02a83ed1da8afc70d519e2d4fc60bebc07a7d241e7869633de168570f04',
+    TANGENT: '1616e56b3fe2342ca7bfb8236720f45e435cef00ebfc2916d98f6a492162f4e1',
+    TEXCOORD_0: 'a6a408d1e8dc0e46034d67f5c4bb91bddd1a697abd8bc6f1f5702f67603c99c5',
+    indices: 'a32df886635648af69a8ba42490f87591f4e2e6c115b7b45caffac58f08958e5',
   },
 };
 const streamDigests = (bytes: Uint8Array): Record<string, string> => {

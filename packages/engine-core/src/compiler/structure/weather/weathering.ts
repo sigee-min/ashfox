@@ -1,4 +1,4 @@
-import { visitRoomCorners } from '../ops/octagon';
+import { visitRoomCorners } from '../ops/corners';
 import { createRoomIndex, type RoomIndex } from '../ops/roomIndex';
 import {
   STRUCTURE_BOUNDS_EXPECTED,

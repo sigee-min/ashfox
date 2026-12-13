@@ -1,11 +1,7 @@
+import { visitRoomCorners } from '../ops/corners';
 import type { IntVec3 } from '../../../project/structure/contract';
 import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
-import {
-  classifyFootprintCell,
-  visitRoomCorners,
-  visitFootprintBoxes,
-  visitRoomInteriorBoxes,
-} from '../ops/octagon';
+import { classifyFootprintCell, visitFootprintBoxes, visitRoomInteriorBoxes } from '../ops/octagon';
 
 export interface WeatheringExclusions {
   readonly isRoomInterior: (x: number, y: number, z: number) => boolean;

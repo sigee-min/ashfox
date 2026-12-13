@@ -24,7 +24,7 @@ const cornerDist = (x: number, z: number, x0: number, x1: number, z0: number, z1
   Math.min(x - x0 + (z - z0), x1 - x + (z - z0), x - x0 + (z1 - z), x1 - x + (z1 - z));
 
 type CellRole = 'outside' | 'perimeter' | 'interior';
-type RoomFootprint = Pick<StructureRoomMeta, 'from' | 'to' | 'shape'>;
+export type RoomFootprint = Pick<StructureRoomMeta, 'from' | 'to' | 'shape'>;
 
 const rowInset = (from: IntVec3, to: IntVec3, shape: RoomFootprint['shape'], dz: number): number =>
   shape === 'octagon'
@@ -59,19 +59,6 @@ export const visitFootprintBoxes = (
     const inset = rowInset(from, to, shape, Math.min(z - from[2], to[2] - z));
     visit([from[0] + inset, from[1], z], [to[0] - inset, to[1], z]);
   }
-};
-
-export const visitRoomCorners = (
-  { from, to, shape }: RoomFootprint,
-  visit: (x: number, z: number) => void,
-): void => {
-  if (shape === 'octagon') {
-    visitRoomPerimeter({ from, to, shape }, (x, z) => {
-      if (isFootprintCorner(x, z, from, to, shape)) visit(x, z);
-    });
-    return;
-  }
-  for (const z of [from[2], to[2]]) for (const x of [from[0], to[0]]) visit(x, z);
 };
 
 /** Enumerates just the perimeter, using the same footprint row bounds as classification. */
