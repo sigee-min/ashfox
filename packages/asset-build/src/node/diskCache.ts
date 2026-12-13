@@ -7,10 +7,12 @@ import {
   ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
   SPRITE_POLICY,
   hasSettingsOverride,
+  virtualLibraryLogicalPath,
   type AshfoxSettingsOverride,
   type SdkTarget,
 } from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
+import flora from '../../../library/sdk/spec/worldFlora.json';
 import { digest, json } from '../shared/digest';
 import { readRegularFileBounded } from './boundedRead';
 import './nodeHash';
@@ -72,7 +74,10 @@ const hashCompilerSources = (assetBuildNodeDir: string): string => {
   ];
   const files: string[] = [];
   for (const root of roots) collectTsFiles(root, files);
-  const hash = crypto.createHash('sha256');
+  // Source builds load these atlas inputs separately from the TypeScript compiler.
+  files.push(path.join(packagesRoot, virtualLibraryLogicalPath(flora.materialModule)));
+  for (const cell of flora.cells) files.push(path.join(packagesRoot, 'engine-core', cell.path));
+  const hash = crypto.createHash('sha256').update(json(flora));
   for (const file of files) {
     hash.update(path.relative(packagesRoot, file));
     hash.update('\0');
