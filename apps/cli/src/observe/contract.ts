@@ -69,7 +69,9 @@ type SpritePrepared =
       readonly rgba: Uint8Array;
       readonly audit: SpriteAudit;
     };
+export type PreviewIndex = ReadonlyMap<string, AssetDeclarations['previews'][number]>;
 export interface WorldViewPrepared {
+  readonly previews: PreviewIndex;
   readonly world: WorldProduct;
   readonly bundles: ReadonlyMap<string, WorldGltfBundle>;
   readonly sourcePath: string;

@@ -328,6 +328,7 @@ export const renderMedia = async (
     viewName,
     Boolean(asset.equipment),
     controls,
+    asset.worldView?.previews,
   );
   assertObservationActive(signal);
   if (v.sheet === 'inspect' && asset.kind === 'sprite') {

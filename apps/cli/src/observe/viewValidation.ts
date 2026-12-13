@@ -7,7 +7,7 @@ import {
   type RenderControls,
   type ViewOptions,
 } from '@ashfox/render-core/observation/contract';
-import type { Prepared } from './contract';
+import type { Prepared, PreviewIndex } from './contract';
 import { assertWorldWeatherOptions } from './weather';
 import { buildPreviewView, WORLD_DIRECTIONAL_AZIMUTH } from './worldView';
 
@@ -123,6 +123,15 @@ const assertRenderOptions = (
     throw new BuildFailure('observe.option', 'variant requires a sound source', 2);
 };
 
+export const indexPreviews = ({ previews }: Prepared['declarations']): PreviewIndex => {
+  const index = new Map<string, (typeof previews)[number]>();
+  for (const spec of previews) {
+    const name = spec.name;
+    if (!index.has(name)) index.set(name, spec);
+  }
+  return index;
+};
+
 /** Resolves and validates a declared preview view and its render options for an asset kind. */
 export const resolveValidatedPreviewView = (
   kind: Prepared['kind'],
@@ -130,8 +139,9 @@ export const resolveValidatedPreviewView = (
   viewName: string,
   hasEquipment: boolean,
   controls?: RenderControls,
+  previews = indexPreviews(declarations),
 ): { readonly view: ViewOptions; readonly gif: boolean } => {
-  const spec = declarations.previews.find((p) => p.name === viewName);
+  const spec = previews.get(viewName);
   if (!spec && viewName !== 'default') {
     const declared = ['default', ...declarations.previews.map((p) => p.name)];
     throw new BuildFailure(
