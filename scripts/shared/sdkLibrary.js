@@ -5,12 +5,20 @@ const path = require('node:path');
 const flora = require('../../packages/library/sdk/spec/worldFlora.json');
 const { collectDirectoryFiles } = require('./index');
 
-const SDK_TEXT_EXTENSIONS = Object.freeze(['.glsl', '.shader', '.gdshader', '.cs', '.gd']);
+const SDK_TEXT_EXTENSIONS = Object.freeze([
+  '.glsl',
+  '.shader',
+  '.gdshader',
+  '.gdshaderinc',
+  '.cs',
+  '.gd',
+]);
 const SDK_BUNDLE_EXTENSIONS = Object.freeze(['.ts', ...SDK_TEXT_EXTENSIONS]);
 const SDK_TEXT_LOADERS = Object.freeze({
   '.glsl': 'text',
   '.shader': 'text',
   '.gdshader': 'text',
+  '.gdshaderinc': 'text',
   '.cs': 'text',
   '.gd': 'text',
 });

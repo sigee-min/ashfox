@@ -25,7 +25,7 @@ const ambientMotion = (initSpeedY: number, spreadSpeed: number, weather = '') =>
     requiresRadius: false,
   });
 
-const rainCondition = 'rain';
+export const AMBIENT_RAIN_CONDITION = 'rain';
 export const AMBIENT_PRESET_RULES = Object.freeze({
   hearth_flame: ambientMotion(0.35, 0.14),
   ember: ambientMotion(0.55, 0.32),
@@ -37,7 +37,7 @@ export const AMBIENT_PRESET_RULES = Object.freeze({
   fountain_mist: ambientMotion(0.25, 0.36),
   shore_mist: ambientMotion(0.08, 0.22),
   splash: ambientMotion(1.85, 0.85),
-  [rainCondition]: ambientMotion(-2.5, 0.15, rainCondition),
+  [AMBIENT_RAIN_CONDITION]: ambientMotion(-2.5, 0.15, AMBIENT_RAIN_CONDITION),
   snow: ambientMotion(-0.2, 0.25, 'snowstorm'),
 });
 export type AmbientPresetId = keyof typeof AMBIENT_PRESET_RULES;

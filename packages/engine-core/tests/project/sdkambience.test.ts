@@ -107,12 +107,23 @@ for (const v of vectors.crossEnclosureOcclusion) {
   near(hit.occlusion.gain, v.expected.gain);
   near(hit.occlusion.lowPassHz, v.expected.lowPassHz);
 }
-const weather = createAmbienceMixer({
+const weatherLayer = { ...layer, rainCoupling: 1, windCoupling: 0.5 };
+const ordinary = createAmbienceMixer({
   ...wire,
   emitters: [],
   beds: [{ ...bed, preset: 'rain_bed' }],
-  presets: { rain_bed: { layers: [{ ...layer, rainCoupling: 1, windCoupling: 0.5 }] } },
+  presets: { rain_bed: { layers: [weatherLayer] } },
 });
+const weather = createAmbienceMixer({
+  ...wire,
+  emitters: [],
+  beds: [{ ...bed, region: 'weather:rain' }],
+  presets: { river_flow: { layers: [weatherLayer] } },
+});
+for (const rain of [0, 0.5, 1]) {
+  near(ordinary([-2, 0, 0], 'noon', rain, 0)[0].gain, 1 + rain);
+  near(weather([-2, 0, 0], 'noon', rain, 0)[0]?.gain ?? 0, rain * (1 + rain));
+}
 assert.equal(weather([-2, 0, 0], 'noon', 0, 1).length, 0);
 assert.equal(weather([-2, 0, 0], 'night', 1, 1).length, 0);
 assert.ok(
@@ -365,7 +376,9 @@ async function deferredBed() {
   const camera = new THREE.PerspectiveCamera();
   const limit = LOOK_QUALITY_TIERS.mobile.ambientVoicesMax;
   const emitters = Array.from({ length: limit }, (_, i) => ({ ...point, seed: String(i) }));
-  const beds = [{ ...bed, max: room.max, preset: 'rain_bed' as const, stageMask: 1 }];
+  const beds = [
+    { ...bed, max: room.max, region: 'weather:rain', preset: 'rain_bed' as const, stageMask: 1 },
+  ];
   const presets = { ...wire.presets, rain_bed: { layers: [{ ...layer, stageMask: 1 }] } };
   const player = await createWorldAmbience(
     pool,

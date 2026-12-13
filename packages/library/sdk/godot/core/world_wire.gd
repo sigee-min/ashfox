@@ -99,6 +99,8 @@ class AshfoxWorldWire:
 			seen[key] = true
 		return ""
 
+	# @ashfox:camera-wire
+
 	static func look_error(doc, nested: bool) -> String:
 		var label := "look" if nested else "atmosphere"
 		var err := _record_error(doc, RESOLVED_LOOK if nested else WORLD_ATMOSPHERE, label, true)
@@ -194,6 +196,9 @@ class AshfoxWorldWire:
 			if body.clarity > 1 or body.underwaterClarity > 1:
 				return "water[%d] requires clarity in [0,1]" % i
 			ids[body.id] = true
+		err = _camera_records_error(doc)
+		if err != "":
+			return err
 		if doc.has("atmosphere"):
 			err = look_error(doc.atmosphere, false)
 			if err != "":

@@ -7,7 +7,36 @@
 	func _initialize_look(quality: String) -> void:
 		_tier = LOOK_QUALITY_TIERS[quality]
 		_look = manifest.get("atmosphere", {})
+		_camera_intent = manifest.get("cameraSpawn", {}).get("camera", {}).duplicate(true)
 		_apply_atmosphere_stage()
+
+	func configure_world_atmosphere(sun_light: DirectionalLight3D = null, world_env: WorldEnvironment = null, sky_shader: Shader = null) -> void:
+		if _look.is_empty():
+			push_error("Supply a world atmosphere or apply_glb_look first")
+			return
+		_sun_light = sun_light
+		if _world_env != world_env:
+			_detach_ssr()
+			_detach_camera()
+		_world_env = world_env
+		_configure_sky(sky_shader)
+		_apply_atmosphere_stage()
+
+	func set_quality(quality: String) -> bool:
+		if _disposed or not LOOK_QUALITY_TIERS.has(quality):
+			return false
+		if _tier == LOOK_QUALITY_TIERS[quality]:
+			return true
+		_detach_ssr()
+		_tier = LOOK_QUALITY_TIERS[quality]
+		_push_water_param("uWaterCausticOctaves", float(_tier.waterCausticOctaves))
+		if _tier.volumetricScale <= 0:
+			_detach_volume()
+		if _ambience != null:
+			_ambience.set_budget(_tier)
+		if not _look.is_empty():
+			configure_world_atmosphere(_sun_light, _world_env)
+		return true
 
 	func quality_budget() -> Dictionary:
 		return _tier.duplicate(true)
@@ -72,6 +101,22 @@
 				image.set_pixel(red, green, pixel * _grade_cool.lerp(_grade_warm, pixel.get_luminance()))
 		return image
 
+	var _grade_texture: ImageTexture3D
+
+	func _grade_correction() -> ImageTexture3D:
+		var cool := _grade_tint(_look.grade.coolRgb)
+		var warm := _grade_tint(_look.grade.warmRgb)
+		if _grade_texture != null and cool == _grade_cool and warm == _grade_warm:
+			return _grade_texture
+		_grade_cool = cool
+		_grade_warm = warm
+		var slices: Array[Image] = []
+		for blue in range(GRADE_SIZE):
+			slices.append(_grade_slice(blue))
+		_grade_texture = ImageTexture3D.new()
+		_grade_texture.create(Image.FORMAT_RGBAH, GRADE_SIZE, GRADE_SIZE, GRADE_SIZE, false, slices)
+		return _grade_texture
+
 	func _resolve_active_stage() -> Dictionary:
 		if not _anchor.is_empty() and active_time_stage == _anchor.stage:
 			return _anchor
@@ -123,6 +168,19 @@
 		var energy := (1 + float(t.hemiDayBoost) * day + boost * (1 - day)) * float(sun.fill)
 		return {"sky": sky, "ground": ground, "energy": energy * ambient.get_luminance()}
 
+	func _push_sky_params(fill: Dictionary) -> void:
+		_push_sky_param("zenith_color", _aerial_sky_color)
+		_push_sky_param("horizon_color", _aerial_horizon_color)
+		_push_sky_param("haze_color", _aerial_fog_color)
+		_push_sky_param("ground_color", fill.ground)
+		_push_sky_param("sun_dir", _aerial_sun_dir)
+		_push_sky_param("sun_color", _aerial_sun_color)
+		_push_sky_param("cloud_cover", _look.clouds.coverage)
+		_push_sky_param("cloud_altitude", _look.clouds.altitude)
+		_push_sky_param("cloud_layers", _tier.cloudLayers)
+		_push_sky_param("mie_halo", _look.mieHalo)
+		_push_sky_param("alpenglow", _look.alpenglow)
+
 	func _apply_atmosphere_stage() -> void:
 		if _look.is_empty() or _disposed:
 			return
@@ -134,5 +192,7 @@
 		_aerial_fog_density = maxf(0, stage.get("fogDensity", _look.get("fogDensity"))) * _active_weather_mult()
 		_flora_sun_dir = _aerial_sun_dir
 		_has_aerial_params = true
-		_bind_lighting(sun, _resolve_fill(stage, sun))
+		var fill := _resolve_fill(stage, sun)
+		_push_sky_params(fill)
+		_bind_lighting(sun, fill)
 		_push_aerial_params()

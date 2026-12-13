@@ -33,7 +33,7 @@ const format = (template: string, value: unknown): string => {
 };
 
 // The GDScript Variant/container operations below are language primitives, not wire rules.
-const bindings = {
+export const bindings = {
   ...Object.fromEntries(
     ['INT', 'FLOAT', 'ARRAY', 'DICTIONARY', 'STRING', 'BOOL'].map((k) => [
       `TYPE_${k}`,
@@ -47,6 +47,14 @@ const bindings = {
   bool: Boolean,
   is_finite: Number.isFinite,
   floorf: Math.floor,
+  floori: Math.floor,
+  ceili: Math.ceil,
+  roundi: Math.round,
+  maxi: Math.max,
+  mini: Math.min,
+  maxf: Math.max,
+  sqrt: Math.sqrt,
+  clampf: (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi)),
   roundf: (v: number) => Math.sign(v) * Math.round(Math.abs(v)),
   gd_append: (v: unknown[], item: unknown) => {
     v.push(item);
@@ -89,7 +97,7 @@ const argsOf = (parameters: string): string =>
     .filter(Boolean)
     .map((arg) => {
       const match =
-        /^\s*(\w+)(?:: (?:Array|Dictionary|String|int|float|bool|Vector3|AABB|Image|RegEx))?\s*$/.exec(
+        /^\s*(\w+)(?:: (?:Array|Dictionary|Variant|String|int|float|bool|Vector3|AABB|Image|RegEx))?\s*$/.exec(
           arg,
         );
       assert.ok(match, `Unsupported GDScript parameter: ${arg}`);
@@ -119,6 +127,8 @@ const gdStatement = (line: string): Statement => {
   if (variable) return { js: `let ${variable[1]} = ${gdExpression(variable[2]!)}` };
   const branch = /^if (.+):$/.exec(line);
   if (branch) return { js: `if (${gdExpression(branch[1]!)}) {`, close: '}' };
+  const assignment = /^(\w+(?:\.\w+)*(?:\[[^\]]+\])? [|&+-]?= )(.+)$/.exec(line);
+  if (assignment) return { js: assignment[1]! + gdExpression(assignment[2]!) };
   if (line === 'else:') return { js: 'else {', close: '}' };
   if (line.startsWith('elif '))
     return { js: 'else if (' + gdExpression(line.slice(5, -1)) + ') {', close: '}' };
@@ -137,8 +147,10 @@ const gdStatement = (line: string): Statement => {
     ) ||
     line.startsWith('_insert_rank(') ||
     line.startsWith('order(') ||
-    /^\w+\.(?:resize|fill|sort_custom|splice|pop)\(/.test(line) ||
-    /^\w+(?:\.\w+)?(?:\[[^\]]+\])? [|&+-]?= /.test(line)
+    /^(?:player\.(?:play|stop)|stream\.set_meta|_(?:release|select|start|prune|transition)|erase)\(/.test(
+      line,
+    ) ||
+    /^\w+\.(?:resize|fill|sort_custom|splice|pop)\(/.test(line)
   )
     return { js: gdExpression(line) };
   if (line === 'continue') return { js: line };
@@ -146,7 +158,7 @@ const gdStatement = (line: string): Statement => {
   throw new Error(`Unsupported GDScript statement: ${line}`);
 };
 
-const transpileClass = (name: string, lines: readonly string[]): string => {
+export const transpileClass = (name: string, lines: readonly string[]): string => {
   const output = [`const ${name} = (() => {`];
   const members: string[] = [];
   const stack: string[] = [''];
@@ -224,9 +236,6 @@ export function godotSchedule(runtime: string) {
   const primitives = {
     ...bindings,
     ids: (v: object) => Object.keys(v).map(Number),
-    maxi: Math.max,
-    maxf: Math.max,
-    clampf: (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi)),
     subtract: (a: number[], b: number[]) => a.map((v, i) => v - b[i]!),
     nearestVector: (a: number[], b: number[]) => a.map((v, i) => Math.max(v, -b[i]!, 0)),
     order: (items: unknown[], less: (a: unknown, b: unknown) => boolean) =>
@@ -252,9 +261,6 @@ export function godotParticleBudget(runtime: string) {
   const source = transpileClass('ParticleBudget', block[1]!.split('\n'));
   const primitives = {
     ...bindings,
-    mini: Math.min,
-    roundi: Math.round,
-    floori: Math.floor,
     clampi: (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n)),
   };
   return new Function(...Object.keys(primitives), source + '\nreturn ParticleBudget;')(
@@ -265,7 +271,7 @@ export function godotParticleBudget(runtime: string) {
   };
 }
 
-const ambientBody = (source: string, name: string) => {
+export const ambientBody = (source: string, name: string) => {
   const start = source.indexOf('func ' + name + '(');
   assert.ok(start >= 0, name);
   return '\t' + source.slice(start, source.indexOf('\n\n', start));
@@ -308,13 +314,6 @@ const ambientPrimitives = {
   gd_get: (v: unknown, key: string, fallback: unknown) => dictionary(v)[key] ?? fallback,
   range: (a: number, b?: number) =>
     Array.from({ length: b === undefined ? a : b - a }, (_, i) => i + (b === undefined ? 0 : a)),
-  mini: Math.min,
-  maxi: Math.max,
-  maxf: Math.max,
-  ceili: Math.ceil,
-  roundi: Math.round,
-  sqrt: Math.sqrt,
-  clampf: (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v)),
   clampi: (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v)),
   RegEx: {
     new: () => {
@@ -413,10 +412,6 @@ export function godotPointPool(runtime: string) {
   const primitives = {
     ...bindings,
     _bins: Object.create(null),
-    floori: Math.floor,
-    ceili: Math.ceil,
-    maxi: Math.max,
-    sqrt: Math.sqrt,
     Vector2i: (x: number, z: number) => [x, z].join(','),
     Vector3: (x: number, y: number, z: number) => [x, y, z],
     AshfoxWorldWire: {
@@ -446,5 +441,55 @@ export function godotPointPool(runtime: string) {
         shadows: entries.filter((e) => active[e.id]).map((e) => e.data.id),
       };
     },
+  };
+}
+
+export function godotStops(probe: string) {
+  const method = probe.match(/^func _matches_stops[\s\S]*?(?=^func )/m)![0];
+  const source = transpileClass(
+    'Probe',
+    method
+      .trim()
+      .split('\n')
+      .map((line) => '\t' + line),
+  );
+  const primitives = { ...bindings, STOPS: JSON.parse(probe.match(/^const STOPS := (.*)$/m)![1]!) };
+  return new Function(...Object.keys(primitives), source + '\nreturn Probe._matches_stops;')(
+    ...Object.values(primitives),
+  ) as (stops: unknown[]) => boolean;
+}
+
+// Run the emitted scalar and array operations with the same dialect as the point scheduler.
+export function godotAmbience(runtime: string) {
+  const body = runtime.split('class AmbienceMath:')[1]!.split('class AmbienceGrid:')[0]!;
+  const masked = maskLiterals(
+    body
+      .replace('choices.sort_custom(before)', 'order(choices, before)')
+      .replace('choices.resize(limit)', 'choices.length = limit'),
+  );
+  const source = masked.restore(transpileClass('AmbienceMath', masked.code.split('\n')));
+  const primitives = {
+    ...bindings,
+    INF: Infinity,
+    exp: Math.exp,
+    pow: Math.pow,
+    minf: Math.min,
+    AMBIENCE_RAIN_REGION: JSON.parse(runtime.match(/^const AMBIENCE_RAIN_REGION := (.*)$/m)![1]!),
+    WORLD_AMBIENCE_TUNING: JSON.parse(runtime.match(/^const WORLD_AMBIENCE_TUNING := (.*)$/m)![1]!),
+    order: (items: unknown[], less: (a: unknown, b: unknown) => boolean) =>
+      items.sort((a, b) => (less(a, b) ? -1 : less(b, a) ? 1 : 0)),
+  };
+  return new Function(...Object.keys(primitives), source + '\nreturn AmbienceMath;')(
+    ...Object.values(primitives),
+  ) as {
+    distance_gain(d: number, inner: number, outer: number): number;
+    project(point: number[], points: number[][]): unknown;
+    outdoor(openness: number | null): Record<string, number>;
+    acoustic_room(room: object): object;
+    rain_gate(source: object, rain: number): number;
+    boundary(listener: number, emitter: number, rooms: object[]): Record<string, number>;
+    alpha(dt: number, seconds: number): number;
+    priority(input: object): number;
+    winners<T>(choices: T[], limit: number): T[];
   };
 }

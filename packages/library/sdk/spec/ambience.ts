@@ -125,6 +125,9 @@ export interface WorldAmbienceEnclosure {
   readonly adjacent: readonly number[];
 }
 
+/** Compiler and runtime share the weather condition carried by a bed's region. */
+export const ambienceWeatherRegion = (condition: string) => `weather:${condition}`;
+
 /** Area-wide outdoor ambience bed bound to a world region or global weather layer. */
 export interface WorldAmbienceBed {
   readonly preset: AmbiencePresetId;

@@ -1,3 +1,6 @@
+import { CAMERA_LENS_WIRE, CAMERA_EXPOSURE_WIRE } from '../../../../library/sdk/spec/camera';
+import { WORLD_SPAWN_WIRE, WORLD_PREVIEW_WIRE } from '../../../../library/sdk/spec/worldManifest';
+import { wireRequired } from '../../../../library/sdk/spec/wire';
 import {
   AMBIENT_PRESET_RULES,
   ambientRetirement,
@@ -46,6 +49,10 @@ const GODOT_CONST_NAMES: Readonly<Record<string, string>> = {
   LOOK_VALLEY_MIST: 'LOOK_VALLEY_MIST',
   LOOK_GRADE: 'LOOK_GRADE',
   LOOK_BLOOM: 'LOOK_BLOOM',
+  SPAWN: 'SPAWN',
+  PREVIEW: 'PREVIEW',
+  CAMERA: 'CAMERA',
+  EXPOSURE: 'EXPOSURE',
   Manifest: 'MANIFEST',
   HeightBin: 'HEIGHT_BIN',
   Chunk: 'CHUNK',
@@ -126,7 +133,7 @@ const buildMainGodotWire = (rules: AmbientRules): string =>
         'world wire in world_wire.gd',
       ),
       '\t# @ashfox:world-wire-rules',
-      `${buildGodotWireRules([...worldWireTables(), ...tableRows({ WATER: WORLD_WATER_WIRE, WORLD_ATMOSPHERE: WORLD_ATMOSPHERE_WIRE, RESOLVED_LOOK: RESOLVED_LOOK_WIRE, LOOK_SKY: LOOK_SKY_WIRE, LOOK_SUN: LOOK_SUN_WIRE, LOOK_BOUNCE: LOOK_BOUNCE_WIRE, LOOK_FOG: LOOK_FOG_WIRE, LOOK_CLOUDS: LOOK_CLOUDS_WIRE, LOOK_VALLEY_MIST: LOOK_VALLEY_MIST_WIRE, LOOK_GRADE: LOOK_GRADE_WIRE, LOOK_BLOOM: LOOK_BLOOM_WIRE })])}\n${buildAmbientRules(rules)}\n\tconst TIME_STAGES := ${JSON.stringify(worldWireTimeStages())}`,
+      `${buildGodotWireRules([...worldWireTables(), ...tableRows({ WATER: WORLD_WATER_WIRE, SPAWN: WORLD_SPAWN_WIRE, PREVIEW: WORLD_PREVIEW_WIRE, CAMERA: { ...CAMERA_LENS_WIRE, exposure: wireRequired('record') }, EXPOSURE: CAMERA_EXPOSURE_WIRE, WORLD_ATMOSPHERE: WORLD_ATMOSPHERE_WIRE, RESOLVED_LOOK: RESOLVED_LOOK_WIRE, LOOK_SKY: LOOK_SKY_WIRE, LOOK_SUN: LOOK_SUN_WIRE, LOOK_BOUNCE: LOOK_BOUNCE_WIRE, LOOK_FOG: LOOK_FOG_WIRE, LOOK_CLOUDS: LOOK_CLOUDS_WIRE, LOOK_VALLEY_MIST: LOOK_VALLEY_MIST_WIRE, LOOK_GRADE: LOOK_GRADE_WIRE, LOOK_BLOOM: LOOK_BLOOM_WIRE })])}\n${buildAmbientRules(rules)}\n\tconst TIME_STAGES := ${JSON.stringify(worldWireTimeStages())}`,
       'world_wire.gd',
     ),
     '\t# @ashfox:game-wire-rules',
@@ -156,7 +163,10 @@ export const resolvedWaterClass = (): string => {
 
 export const buildGodotWire = (rules: AmbientRules = AMBIENT_PRESET_RULES): string =>
   [
-    buildMainGodotWire(rules),
+    buildMainGodotWire(rules).replace(
+      '\t# @ashfox:camera-wire',
+      readSdkCoreFile('godot', 'camera_wire.gd'),
+    ),
     injectRequiredMarker(
       readSdkCoreFile('godot', 'ambience_wire.gd'),
       '\t# @ashfox:ambience-wire-rules',

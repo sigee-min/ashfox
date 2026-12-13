@@ -20,6 +20,8 @@ const REQUIRED_INTERFACE_METHODS = Object.freeze({
   godot: Object.freeze([
     Object.freeze({ owner: 'AshfoxWorldHandle', method: 'set_time_stage' }),
     Object.freeze({ owner: 'AshfoxWorldHandle', method: 'set_weather' }),
+    Object.freeze({ owner: 'AshfoxWorldHandle', method: 'set_camera' }),
+    Object.freeze({ owner: 'AshfoxWorldHandle', method: 'set_quality' }),
     Object.freeze({ owner: 'AshfoxWorldHandle', method: 'set_wetness' }),
     Object.freeze({ owner: 'AshfoxActor', method: 'equip' }),
     Object.freeze({ owner: 'AshfoxActor', method: 'set_damage_state' }),

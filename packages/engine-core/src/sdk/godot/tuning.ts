@@ -1,4 +1,6 @@
 import { WORLD_POINT_LIGHT, worldLightFixtures } from '../../../../library/sdk/spec/lightFixtures';
+import { AMBIENCE_RAIN_REGION } from '../../../../library/sdk/spec/ambienceWire';
+import { WORLD_AMBIENCE_TUNING } from '../../../../library/sdk/spec/ambience';
 import {
   DEFAULT_ASHFOX_SETTINGS,
   WORLD_ATMO_TUNING,
@@ -165,6 +167,8 @@ export const buildGodotRuntimeTuningConsts = (): string => {
     `const ASHFOX_VFX_ELEMENT_PREFIX := ${JSON.stringify(VFX_ELEMENT_MATERIAL_PREFIX)}`,
     `const ASHFOX_VFX_BURST_PREFIX := ${JSON.stringify(VFX_BURST_MATERIAL_PREFIX)}`,
     `const ASHFOX_WATER_DEFAULT_FLOW_UPDATE_SPEED := ${0.08 * DEFAULT_ASHFOX_SETTINGS.water.flowSpeed}`,
+    `const AMBIENCE_RAIN_REGION := ${JSON.stringify(AMBIENCE_RAIN_REGION)}`,
+    `const WORLD_AMBIENCE_TUNING := ${JSON.stringify(WORLD_AMBIENCE_TUNING)}`,
     `const LOOK_QUALITY_TIERS := ${JSON.stringify(LOOK_QUALITY_TIERS)}`,
     `const WORLD_POINT_LIGHT := ${JSON.stringify(WORLD_POINT_LIGHT)}`,
     `const FIXTURE_WEIGHTS := ${JSON.stringify(Object.fromEntries(worldLightFixtures.entries()))}`,

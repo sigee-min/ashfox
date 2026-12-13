@@ -11,7 +11,7 @@ import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { STD_LOOK_LIBRARY } from './look';
 import type { WorldAmbienceWire } from '../../../../packages/library/sdk/spec/ambience';
 
-function renderFixture() {
+export function renderFixture() {
   const files = new Map(
     [...STD_LOOK_LIBRARY].map(([spec, source]) => {
       const path = virtualLibraryLogicalPath(spec);

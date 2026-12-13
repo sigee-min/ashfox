@@ -400,21 +400,19 @@ const checkWorldLife = (state: unknown): void => {
     failWorldWire('worldState.life.archetypes lists an archetype no resident uses');
 };
 
+export const WORLD_SPAWN_WIRE = {
+  position: wireRequired('vec3'),
+  target: wireRequired('vec3'),
+  fovDeg: wireRequired('positive'),
+  minDistance: wireRequired('positive'),
+  maxDistance: wireRequired('positive'),
+  camera: wireRequired('record'),
+};
+export const WORLD_PREVIEW_WIRE = { name: wireRequired('text'), camera: wireRequired('record') };
+
 const checkWorldCameraRecords = (doc: Readonly<Record<string, unknown>>): void => {
   if (doc.cameraSpawn !== undefined) {
-    const spawn = checkWireRecord(
-      doc.cameraSpawn,
-      {
-        position: wireRequired('vec3'),
-        target: wireRequired('vec3'),
-        fovDeg: wireRequired('positive'),
-        minDistance: wireRequired('positive'),
-        maxDistance: wireRequired('positive'),
-        camera: wireRequired('record'),
-      },
-      'cameraSpawn',
-      true,
-    );
+    const spawn = checkWireRecord(doc.cameraSpawn, WORLD_SPAWN_WIRE, 'cameraSpawn', true);
     const camera = readResolvedCamera(spawn.camera);
     if (camera.viewKind !== 'world_spawn')
       failWorldWire('cameraSpawn.camera must resolve a world_spawn view');
@@ -424,12 +422,7 @@ const checkWorldCameraRecords = (doc: Readonly<Record<string, unknown>>): void =
   if (!Array.isArray(doc.previews)) return;
   const names = new Set<unknown>();
   for (const preview of doc.previews) {
-    const entry = checkWireRecord(
-      preview,
-      { name: wireRequired('text'), camera: wireRequired('record') },
-      'preview',
-      true,
-    );
+    const entry = checkWireRecord(preview, WORLD_PREVIEW_WIRE, 'preview', true);
     const camera = readResolvedCamera(entry.camera);
     if (camera.viewKind !== 'world_preview')
       failWorldWire('preview.camera must resolve a world_preview view');

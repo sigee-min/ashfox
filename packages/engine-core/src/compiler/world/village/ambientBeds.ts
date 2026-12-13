@@ -1,7 +1,8 @@
 import { round2 } from '@ashfox/internal-contracts';
-import type {
-  AmbiencePresetId,
-  WorldAmbienceBed,
+import {
+  ambienceWeatherRegion,
+  type AmbiencePresetId,
+  type WorldAmbienceBed,
 } from '../../../../../../packages/library/sdk/spec/ambience';
 import type { Vec3 } from '../../../model/identity';
 import type { ResolvedWorldAmbience } from '../ambienceDesign';
@@ -286,7 +287,7 @@ const weatherLayers = (
     return [
       {
         preset,
-        region: `weather:${condition}`,
+        region: ambienceWeatherRegion(condition),
         gainScale,
         stageMask,
         seed: `bed_weather_${condition}`,

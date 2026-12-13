@@ -247,6 +247,10 @@
 		if _disposed:
 			return
 		_disposed = true
+		_detach_camera()
+		if _ambience != null:
+			_ambience.dispose()
+			_ambience = null
 		life_models.clear()
 		_restore_water_fog()
 		_detach_ssr()
