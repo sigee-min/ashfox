@@ -79,7 +79,11 @@ const buildGodotShaderConsts = (major: SdkMajor<'godot'>): string => {
   ].join('\n');
 };
 
-const composeCore = (name: string, parts: readonly string[]): string =>
+const composeCore = (
+  name: string,
+  parts: readonly string[],
+  template = readSdkCoreFile('godot', name),
+): string =>
   parts.reduce(
     (source, part) =>
       injectRequiredMarker(
@@ -88,20 +92,13 @@ const composeCore = (name: string, parts: readonly string[]): string =>
         readSdkCoreFile('godot', part + '.gd').trimEnd(),
         name,
       ),
-    readSdkCoreFile('godot', name),
+    template,
   );
 
-const composePointLights = (major: SdkMajor<'godot'>): string =>
-  ['point_lights', 'point_rank', 'casters'].reduce(
-    (source, part) =>
-      injectRequiredMarker(
-        source,
-        `# @ashfox:${part}`,
-        readSdkCoreFile('godot', part + '.gd').trimEnd(),
-        'points.gd',
-      ),
-    readSdkAdapterFile('godot', major, 'points.gd'),
-  );
+const composeAdapter = (major: SdkMajor<'godot'>, name: string, parts: readonly string[]): string =>
+  composeCore(name, parts, readSdkAdapterFile('godot', major, name));
+
+const godotBatLimits = `const BAT_MAX_AXIS := ${MAX_CROWD_BAT_AXIS_TEXELS}\nconst BAT_MAX_BYTES := ${MAX_CROWD_BAT_BYTES}`;
 
 const waterReceiver = (major: SdkMajor<'godot'>): string => {
   const read = (file: string) => readSdkAdapterFile('godot', major, 'shaders/' + file);
@@ -158,17 +155,17 @@ const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): stri
     .replace('# @ashfox:resolved-water', resolvedWaterClass())
     .replace('# @ashfox:ssr', () => composeSsr(major))
     .replace('\t# @ashfox:water\n', readSdkCoreFile('godot', 'water.gd'))
-    .replace('# @ashfox:camera-effect', readSdkAdapterFile('godot', major, 'camera.gd'))
+    .replace('# @ashfox:camera-effect', composeAdapter(major, 'camera.gd', ['camera_params']))
     .replace('# @ashfox:spatial-player', readSdkAdapterFile('godot', major, 'ambience.gd'))
     .replace('\t# @ashfox:camera-view', readSdkCoreFile('godot', 'camera.gd'))
     .replace('# @ashfox:point-schedule', readSdkCoreFile('godot', 'point_schedule.gd'))
     .replace('\t# @ashfox:look', readSdkCoreFile('godot', 'look.gd'))
     .replace('\t# @ashfox:lighting', readSdkAdapterFile('godot', major, 'lighting.gd'))
-    .replace('\t# @ashfox:points', composePointLights(major))
     .replace(
-      '# @ashfox:bat-limits',
-      `const BAT_MAX_AXIS := ${MAX_CROWD_BAT_AXIS_TEXELS}\nconst BAT_MAX_BYTES := ${MAX_CROWD_BAT_BYTES}`,
+      '\t# @ashfox:points',
+      composeAdapter(major, 'points.gd', ['point_lights', 'point_rank', 'casters']),
     )
+    .replace('# @ashfox:bat-limits', godotBatLimits)
     .replace('# @ashfox:life-models', godotLifeModels())
     .replace('# @ashfox:tuning-consts', buildGodotRuntimeTuningConsts)
     .replace('# @ashfox:shaders', buildGodotShaderConsts(major))

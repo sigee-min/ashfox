@@ -65,6 +65,10 @@ func get_asset_entry(asset_id: String) -> Dictionary:
 func register_audio_stream(sound_id: String, stream: AudioStream) -> void:
 	_audio_streams[sound_id] = stream
 
+func _prepare_sound(sound_id: String) -> void:
+	if not _audio_streams.has(sound_id):
+		load_audio_stream(sound_id, _manifest_dir)
+
 func _primary_variant(sound_id: String) -> Dictionary:
 	var variants: Array = _assets_by_id.get(sound_id, {}).get("variants", [])
 	return variants[0] if variants.size() > 0 else {}
@@ -394,8 +398,6 @@ func update(dt: float, camera_or_pos: Variant = null) -> void:
 # @ashfox:ambience
 
 # @ashfox:camera-effect
-
-# @ashfox:spatial-player
 
 # @ashfox:point-schedule
 

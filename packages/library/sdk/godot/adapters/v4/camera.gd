@@ -7,9 +7,6 @@ class CameraPost:
 	var _linear := RID()
 	var _nearest := RID()
 	var _views := {}
-	var _lock := Mutex.new()
-	var _params := PackedFloat32Array()
-	var _generation := 0
 	var _failed := false
 
 	func _init() -> void:
@@ -17,23 +14,7 @@ class CameraPost:
 		access_resolved_color = true
 		access_resolved_depth = true
 
-	func reset_history() -> void:
-		_lock.lock()
-		_generation += 1
-		_lock.unlock()
-
-	func configure(intent: Dictionary, tier: Dictionary, uv: Vector2, dt: float, camera: Camera3D) -> void:
-		var e: Dictionary = intent.exposure
-		var scale: float = tier.dofScale if intent.maxCocPx > 0 else 0.0
-		_lock.lock()
-		_params = PackedFloat32Array([
-			0, dt, _generation, float(e.mode == "auto"),
-			e.targetEv, e.minEv, e.maxEv, float(e.metering == "center_weighted"),
-			e.brightenEvPerSec, e.darkenEvPerSec, tier.exposureMeterScale, scale,
-			tier.dofTaps, intent.maxCocPx, intent.aperture, intent.distance,
-			uv.x, uv.y, 0, 0, camera.near, camera.far, 0, 0
-		])
-		_lock.unlock()
+# @ashfox:camera_params
 
 	func _prepare() -> bool:
 		if _failed or _pipeline.is_valid():
