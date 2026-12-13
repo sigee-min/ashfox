@@ -7,7 +7,10 @@ import { buildTestUnits, planTestRun, packTestJobs } from './ciAssignments.mjs';
 import { matrixFor, CHECK_RECORDS } from './ciContract.mjs';
 import { readCaptureGroups, readPoolSubjects, readVolatileUnits } from './ciInventory.mjs';
 import { executionBudgets, mergeTimings, overlayTimings } from './ciTimings.mjs';
-import { jobPhases, runPhase } from './ciTestJob.mjs';
+import { EventEmitter } from 'node:events';
+import { mock } from 'node:test';
+import deadline from '../tests/deadline.js';
+import { jobPhases, phaseLimits, runPhase } from './ciTestJob.mjs';
 import packing from '../tests/packing.js';
 import unitTimings from '../tests/unitTimings.js';
 
@@ -214,6 +217,39 @@ for (const [name, elapsed] of [
 assert.equal(standardDeadline(371), 61113);
 assert.equal(standardDeadline(67602), 262806);
 assert.ok(budgets.cases['#metro-night'] > 124500);
+
+// Replay a completion beyond the cold budget and a hung worker without waiting minutes.
+const checkExecutionDeadline = () => {
+  const file = 'packages/engine-core/tests/program/worldgltf2.test.ts';
+  const seed = manifest.suites['engine-core'][file];
+  const budget = standardDeadline(seed);
+  const phase = { files: [file] };
+  const [[, ms]] = phaseLimits(phase, { tier: 'standard', budgets });
+  assert.equal(ms, Math.ceil(budget * 1.5));
+  assert.equal(budgets.cases[file], budget);
+  assert.deepEqual(phaseLimits(phase, { tier: 'nightly', budgets: executionBudgets('nightly') }), [
+    [file, 900_000],
+  ]);
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    for (const elapsed of [budget + 1, ms + 1]) {
+      const child = new EventEmitter();
+      let failure;
+      deadline.supervise(child, file, ms, (error) => {
+        failure = error;
+      });
+      mock.timers.tick(elapsed);
+      child.emit('close');
+      mock.timers.tick(ms);
+      if (elapsed < ms) assert.equal(failure, undefined);
+      else assert.match(failure.message, /timed out/);
+    }
+  } finally {
+    mock.timers.reset();
+  }
+};
+checkExecutionDeadline();
+
 const standard = planTestRun(
   manifest,
   {

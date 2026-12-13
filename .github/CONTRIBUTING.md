@@ -114,11 +114,11 @@ pull requests. Preview runs separately and retains its own trust boundary.
 Register each new unit in `scripts/config/ci-tiers.json` and seed its time in
 `scripts/config/ci-test-timings.json`. Each Nightly-only unit needs a standard
 test exercising the same assertion. Scheduled discovery runs both tiers plus
-the full product, site build and browser checks. Standard workers and timing
-reports share the deadline calculated by `standardDeadline` in
-`scripts/quality/ciTestBudget.mjs` at three times each tracked seed plus
-60 seconds for startup. PR site and
-documentation contracts each have 9 seconds. The product oracle and both
+the full product, site build and browser checks. The standard planner and timing reports use
+`standardDeadline` in `scripts/quality/ciTestBudget.mjs` at three times each
+tracked seed plus 60 seconds for startup. Standard file workers get 50% extra
+wall time for runner contention. Capture groups retain the planned limit.
+PR site and documentation contracts each have 9 seconds. The product oracle and both
 cold product passes have separate budgets. Shard estimates use pooled timings, exclusive captures,
 delivery work and an allowance for one cold outlier. Two minutes of each
 standard job timeout cover setup, transfers and teardown. Prepare publishes

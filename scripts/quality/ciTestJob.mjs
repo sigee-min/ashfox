@@ -154,12 +154,23 @@ const reportShard = (plan, dir) => {
   });
 };
 
+// Concurrent heavy files can exceed the cold estimate (run 49049408560).
+// Allow 50% extra wall time only for standard file execution. Packing and
+// timing reports still use the original case budgets, even when a worker finishes.
+export const phaseLimits = (phase, plan) => {
+  const ids = phase.files ?? ['#' + phase.env.ASHFOX_CAPTURE_GROUP];
+  const factor = phase.files && plan.tier === 'standard' ? 1.5 : 1;
+  return ids.map((id) => {
+    const ms = plan.budgets.cases[id];
+    if (!Number.isSafeInteger(ms) || ms <= 0) throw new Error('Missing case limit for ' + id);
+    return [id, Math.ceil(ms * factor)];
+  });
+};
+
 const writePhaseInputs = (phases, plan, listDir) => {
   for (const phase of phases) {
     if (plan.cold) phase.env.ASHFOX_CI_TIMINGS = path.join(ROOT, timing.TIMING_MANIFEST);
-    const ids = phase.files ?? ['#' + phase.env.ASHFOX_CAPTURE_GROUP];
-    const limits = ids.map((id) => [id, plan.budgets.cases[id]]);
-    if (limits.some(([, ms]) => !Number.isSafeInteger(ms))) throw new Error('Missing case limit');
+    const limits = phaseLimits(phase, plan);
     phase.env.ASHFOX_CASE_LIMITS = path.join(listDir, phase.slot + '.limits.json');
     writeFileSync(phase.env.ASHFOX_CASE_LIMITS, JSON.stringify(Object.fromEntries(limits)));
     // Keep the phase backstop inclusive of startup and shutdown. Workers
