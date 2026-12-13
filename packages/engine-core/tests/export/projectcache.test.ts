@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
 import { snapshotAssetProject } from '../../src/export/pipeline/projectSnapshot';
+import { VALID_ASSET_SOURCE } from '../program/asset/fixture';
 import { exportProject } from './fixture';
 
-const original = exportProject(undefined, 'sealed-export');
+// Request a nonuniform raster explicitly. Clustered grain alone implies no PBR material.
+const texturedSource = VALID_ASSET_SOURCE.replace(
+  'fill = body;',
+  'fill = body; roughness_variation = 0.08;',
+);
+const original = exportProject(texturedSource, 'sealed-export');
 const first = snapshotAssetProject(original);
 assert.notEqual(first.document, original.document);
 assert.ok(Object.isFrozen(first.document.scene.nodes));
