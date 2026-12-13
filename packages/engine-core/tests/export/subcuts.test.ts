@@ -1,3 +1,4 @@
+import { checkSubSampling } from './subsampling';
 import { encodeChunkSubBin } from '../../src/export/targets/gltf/world/worldSubSidecar';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { detectCenoteWaterfalls } from '../../src/compiler/world/subExtras';
@@ -469,3 +470,5 @@ world wide {
   assert.deepEqual(spans, encode(reference));
 };
 testWidePassage();
+
+checkSubSampling(product);

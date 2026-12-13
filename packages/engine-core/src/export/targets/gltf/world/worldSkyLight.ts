@@ -1,5 +1,6 @@
 import { clamp } from '@ashfox/internal-contracts';
-import type { WorldProduct } from '../../../../compiler/world/contract';
+import { WorldReachTieredBins } from '../../../../compiler/world/spatialBins';
+import type { WorldCaveOpening, WorldProduct } from '../../../../compiler/world/contract';
 
 interface BuildingFootprintBox {
   readonly cx: number;
@@ -243,6 +244,24 @@ export const caveMaskCeilingAt = (
   return top;
 };
 
+const SKY_FLOOR = 0.03;
+const SKY_DECAY_M = 11;
+const SKY_REACH = -SKY_DECAY_M * Math.log(SKY_FLOOR);
+const OPENINGS = new WeakMap<WorldProduct['caves'], WorldReachTieredBins<WorldCaveOpening>>();
+
+const openingIndex = (caves: WorldProduct['caves']) => {
+  const cached = OPENINGS.get(caves);
+  if (cached) return cached;
+  const bins = new WorldReachTieredBins<WorldCaveOpening>(SKY_REACH);
+  for (const cave of caves) {
+    for (const op of cave.openings) {
+      bins.add(op.position[0], op.position[2], op.radius + SKY_REACH, op);
+    }
+  }
+  OPENINGS.set(caves, bins);
+  return bins;
+};
+
 const minCaveOpeningDist = (
   caves: WorldProduct['caves'],
   wx: number,
@@ -250,15 +269,15 @@ const minCaveOpeningDist = (
   wz: number,
 ): number => {
   let best = Infinity;
-  for (const c of caves) {
-    for (const op of c.openings) {
-      const dRim = Math.max(
-        0,
-        Math.hypot(wx - op.position[0], wy - op.position[1], wz - op.position[2]) - op.radius,
-      );
-      if (dRim < best) best = dRim;
-    }
-  }
+  openingIndex(caves).someNear(wx, wz, 0, ({ position, radius }) => {
+    const dx = wx - position[0];
+    const dy = wy - position[1];
+    const dz = wz - position[2];
+    const reach = radius + SKY_REACH;
+    if (Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dz)) > reach) return false;
+    best = Math.min(best, Math.max(0, Math.hypot(dx, dy, dz) - radius));
+    return best === 0;
+  });
   return best;
 };
 
@@ -278,6 +297,5 @@ export const computePointSkyAccess = (
   const inSub = forceSubterranean || isPointInsideAnyCave(caves, wx, wy, wz);
   if (!inSub) return 1.0;
   const bestDist = minCaveOpeningDist(caves, wx, wy, wz);
-  if (!Number.isFinite(bestDist)) return 0.03;
-  return clamp(Math.exp(-bestDist / 11.0), 0.03, 1.0);
+  return clamp(Math.exp(-bestDist / SKY_DECAY_M), SKY_FLOOR, 1.0);
 };

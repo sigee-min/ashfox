@@ -1,4 +1,5 @@
 import { round2 } from '@ashfox/internal-contracts';
+import { colliderAxis, colliderCenter } from '../../../../compiler/world/subCoverage';
 import { bridgeDeckHeightAt } from '../../../../compiler/world/bridgeDeck';
 import { sampleGridBilinear } from '../../../../compiler/world/noise';
 import {
@@ -241,7 +242,7 @@ const appendCaveBoundaryWalls = (
   const hf = product.heightfield;
   for (const [dx, dz] of CARDINAL_DIRS) {
     const [nx, nz] = [gx + dx, gz + dz];
-    const [nwx, nwz] = [nx + 0.5, nz + 0.5];
+    const [nwx, nwz] = [colliderCenter(nx), colliderCenter(nz)];
     const nSurfY = sampleGridBilinear(hf.heights, hf.gridSize, hf.size, nwx, nwz);
     if (nSurfY <= floorY + 0.5) continue;
     const nCuts = collectMergedCaveAndBasementIntervals(product, nwx, nwz, 1);
@@ -267,7 +268,7 @@ const appendCaveCellColliders = (
   wallSeen: Set<string>,
   out: WorldBoxCollider[],
 ): void => {
-  const [wx, wz] = [gx + 0.5, gz + 0.5];
+  const [wx, wz] = [colliderCenter(gx), colliderCenter(gz)];
   const cuts = collectMergedCaveAndBasementIntervals(product, wx, wz, 1);
   if (cuts.length === 0) return;
   const hf = product.heightfield;
@@ -321,20 +322,23 @@ const collectCaveColliderBoxes = (
       ],
     });
   }
+  const x = colliderAxis(x0, spanM);
+  const z = colliderAxis(z0, spanM);
   const {
     minX: gx0,
     maxX: gx1,
     minZ: gz0,
     maxZ: gz1,
   } = index.colliderBounds({
-    minX: Math.floor(x0),
-    maxX: Math.floor(x0 + spanM) - 1,
-    minZ: Math.floor(z0),
-    maxZ: Math.floor(z0 + spanM) - 1,
+    minX: x.origin,
+    maxX: x.origin + (x.count - 1) * x.step,
+    minZ: z.origin,
+    maxZ: z.origin + (z.count - 1) * z.step,
   });
   const wallSeen = new Set<string>();
-  for (let gz = gz0; gz <= gz1; gz += 1) {
-    for (let gx = gx0; gx <= gx1; gx += 1) appendCaveCellColliders(product, gx, gz, wallSeen, out);
+  for (let gz = gz0; gz <= gz1; gz += z.step) {
+    for (let gx = gx0; gx <= gx1; gx += x.step)
+      appendCaveCellColliders(product, gx, gz, wallSeen, out);
   }
 };
 

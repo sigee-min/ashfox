@@ -43,16 +43,31 @@ export const basementFootprint = (volume: WorldPlacementBasement) => {
   return { bounds: conservativeAround(volume.center[0], volume.center[1], rx, rz), cos, sin };
 };
 
+interface SampleAxis {
+  readonly origin: number;
+  readonly step: number;
+  readonly count: number;
+}
+
+// Collider columns occupy whole metre cells between the two floored edges.
+export const colliderAxis = (start: number, span: number): SampleAxis => {
+  const origin = Math.floor(start);
+  return { origin, step: 1, count: Math.floor(start + span) - origin };
+};
+
+export const colliderCenter = (cell: number) => cell + 0.5;
+
 // Charge each clipped cell centre once per cut per output grid, even at identical resolutions.
-const coverageGrid = (size: number, step: number, pad: number) => {
-  const n = Math.round(size / step);
+const coverageGrid = ({ origin, step, count }: SampleAxis, pad: number) => {
   const axis = (lo: number, hi: number) => {
-    const first = Math.max(0, Math.ceil((lo - pad + size / 2) / step - 0.5));
-    const last = Math.min(n - 1, Math.floor((hi + pad + size / 2) / step - 0.5));
+    const first = Math.max(0, Math.ceil((lo - pad - origin) / step - 0.5));
+    const last = Math.min(count - 1, Math.floor((hi + pad - origin) / step - 0.5));
     return Math.max(0, last - first + 1);
   };
   return (b: WorldXzBounds) => axis(b.minX, b.maxX) * axis(b.minZ, b.maxZ);
 };
+
+export const colliderCoverage = (size: number) => coverageGrid(colliderAxis(-size / 2, size), 0);
 
 export const reserveCutCoverage = (
   source: WorldSourceUnit,
@@ -63,12 +78,12 @@ export const reserveCutCoverage = (
   file: string,
 ) => {
   const { chunkSize, chunkQuads } = source.terrain;
+  const centered = (step: number, pad: number) =>
+    coverageGrid({ origin: -size / 2, step, count: Math.round(size / step) }, pad);
   const grids = [
-    coverageGrid(size, 1, 0),
-    coverageGrid(size, chunkSize / subResolution(chunkQuads), 0),
-    ...chunkLodSteps({ size, gridSize, chunkSize }).map((step) =>
-      coverageGrid(size, step, cutPadding(step)),
-    ),
+    colliderCoverage(size),
+    centered(chunkSize / subResolution(chunkQuads), 0),
+    ...chunkLodSteps({ size, gridSize, chunkSize }).map((step) => centered(step, cutPadding(step))),
   ];
   let remaining = WORLD_MAX_CUT_CELLS;
   const reserve = (
