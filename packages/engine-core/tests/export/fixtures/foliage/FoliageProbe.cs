@@ -1,5 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
+using Ashfox.Runtime;
+using GLTFast;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -7,35 +11,91 @@ using UnityEditor.SceneManagement;
 
 public static class FoliageProbe
 {
-    public static void Check()
+    static readonly string World = Path.GetFullPath(Path.Combine(Application.dataPath, "../.world"));
+
+    public static async void Check()
     {
-        foreach (string name in new[] { "leaf", "flora" })
+        try
         {
-            string path = "Assets/" + name + ".png";
-            var importer = (TextureImporter)AssetImporter.GetAtPath(path);
-            importer.isReadable = importer.mipmapEnabled = importer.sRGBTexture = true;
-            importer.alphaIsTransparency = false;
-            importer.textureCompression = TextureImporterCompression.Uncompressed;
-            importer.mipmapFilter = TextureImporterMipFilter.BoxFilter;
-            importer.SaveAndReimport();
-            var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
-            byte[] raw = File.ReadAllBytes(Path.Combine(Application.dataPath, "..", name + ".rgba"));
-            if (texture.mipmapCount < 5) throw new Exception("Missing mip chain");
-            for (int level = 0; level <= 4; level++)
-                CheckLevel(texture, raw, level);
+            await Import();
+            File.WriteAllText(Path.Combine(World, "passed"), "ok");
+            EditorApplication.Exit(0);
         }
-        CheckShadows();
+        catch (Exception error)
+        {
+            Debug.LogException(error);
+            EditorApplication.Exit(1);
+        }
     }
 
-    static void CheckShadows()
+    static async Task Import()
     {
         EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-        var shader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/AshfoxWorldFoliageMask.shader");
-        if (!shader || !shader.isSupported || ShaderUtil.ShaderHasError(shader))
-            throw new Exception("Generated foliage shader unavailable");
-        var material = new Material(shader) {
-            mainTexture = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/flora.png")
-        };
+        var runtime = new GameObject("Runtime").AddComponent<AshfoxRuntime>();
+        var world = runtime.LoadWorldFromJson(File.ReadAllText(Path.Combine(World, "foliage.world.json")), World);
+        string path = Path.Combine(World, "chunks/c_0_0");
+        byte[] bytes = File.ReadAllBytes(path + ".glb");
+        var chunk = new GameObject("Chunk");
+        using var importer = new GltfImport();
+        var settings = new ImportSettings { GenerateMipMaps = true, TexturesReadable = true };
+        if (!await importer.LoadGltfBinary(bytes, new Uri(path + ".glb"), settings) ||
+            !await importer.InstantiateMainSceneAsync(chunk.transform))
+            throw new Exception("glTFast failed to import foliage chunk");
+        var inputs = ImportedSurfaces(chunk);
+        world.RegisterChunk(0, 0, chunk, File.ReadAllBytes(path + ".nav.bin"),
+            File.ReadAllBytes(path + ".height.bin"), glb: bytes);
+        Renderer ground = null, leaf = null;
+        foreach (var (renderer, slot, texture, isGround) in inputs)
+        {
+            var bound = renderer.sharedMaterials[slot];
+            CheckBinding(renderer, bound, texture, isGround);
+            if (isGround) ground = renderer;
+            else leaf = renderer;
+        }
+        if (!ground || !leaf) throw new Exception("Missing registered ground or leaf renderer");
+        chunk.SetActive(false);
+        CheckShadows(ground);
+    }
+
+    static List<(Renderer, int, Texture, bool)> ImportedSurfaces(GameObject chunk)
+    {
+        var inputs = new List<(Renderer, int, Texture, bool)>();
+        foreach (var renderer in chunk.GetComponentsInChildren<Renderer>(true))
+        {
+            var materials = renderer.sharedMaterials;
+            for (int slot = 0; slot < materials.Length; slot++)
+            {
+                var mat = materials[slot];
+                if (!mat) continue;
+                string name = mat.name.Replace(" (Instance)", "");
+                if (name != "world_flora_mask" && name != "world_leaf_block") continue;
+                var texture = mat.HasProperty("baseColorTexture") ? mat.GetTexture("baseColorTexture") : mat.mainTexture;
+                inputs.Add((renderer, slot, texture, name == "world_flora_mask"));
+            }
+        }
+        return inputs;
+    }
+
+    static void CheckBinding(Renderer renderer, Material mat, Texture imported, bool ground)
+    {
+        string shader = ground ? "Ashfox/WorldFoliageMask" : "Ashfox/WorldLeafBlock";
+        if (mat.shader.name != shader || !mat.shader.isSupported || ShaderUtil.ShaderHasError(mat.shader) ||
+            mat.GetFloat("_Cutoff") != 0.5f || (!ground && mat.GetFloat("_IsOpaque") != 0) ||
+            renderer.shadowCastingMode != ShadowCastingMode.Off || !renderer.receiveShadows)
+            throw new Exception("Wrong foliage binding for " + mat.name);
+        var texture = mat.GetTexture("_MainTex") as Texture2D;
+        byte[] raw = File.ReadAllBytes(Path.Combine(World, ground ? "flora.rgba" : "leaf.rgba"));
+        if (!texture || texture != imported || texture.mipmapCount < 5 || texture.width != texture.height ||
+            texture.width * texture.height * 4 != raw.Length)
+            throw new Exception("Missing or incorrect mip chain for " + mat.name);
+        for (int level = 0; level <= 4; level++)
+            CheckLevel(texture, raw, level);
+    }
+
+    static void CheckShadows(Renderer source)
+    {
+        var material = source.sharedMaterial;
+        var shader = material.shader;
         QualitySettings.shadows = ShadowQuality.All;
         QualitySettings.shadowDistance = 30;
         QualitySettings.pixelLightCount = 1;
@@ -52,8 +112,8 @@ public static class FoliageProbe
             card.transform.localScale = Vector3.one * 2;
             var renderer = card.GetComponent<Renderer>();
             renderer.sharedMaterial = material;
-            renderer.shadowCastingMode = ShadowCastingMode.Off;
-            renderer.receiveShadows = true;
+            renderer.shadowCastingMode = source.shadowCastingMode;
+            renderer.receiveShadows = source.receiveShadows;
         }
         var blocker = GameObject.CreatePrimitive(PrimitiveType.Cube);
         blocker.transform.position = new Vector3(-1, 2.5f, -2.5f);
