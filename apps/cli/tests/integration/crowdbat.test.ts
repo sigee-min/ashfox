@@ -92,15 +92,13 @@ const main = (): void => {
     fs.mkdirSync(path.join(wsDir, 'assets/models'), { recursive: true });
     const models = path.join(REPO_ROOT, 'docs/showcase/assets/models');
     fs.mkdirSync(path.join(wsDir, 'assets/models/finishes'));
-    for (const file of ['climbing_gecko.ashfox', 'finishes/climbing_gecko.ashfox']) {
+    for (const file of [
+      'climbing_gecko.ashfox',
+      'finishes/climbing_gecko.ashfox',
+      'tideline_heron.ashfox',
+    ]) {
       fs.copyFileSync(path.join(models, file), path.join(wsDir, 'assets/models', file));
     }
-    fs.writeFileSync(
-      path.join(wsDir, 'assets/models/tideline_heron.ashfox'),
-      fs
-        .readFileSync(path.join(models, 'tideline_heron.ashfox'), 'utf8')
-        .replace('crowd = true;', 'crowd = true; crowd_fps = 30;'),
-    );
     fs.writeFileSync(path.join(wsDir, 'assets/models/bedrock_actor.ashfox'), BEDROCK_ACTOR_SOURCE);
     const wsPath = path.join(wsDir, '.ashfoxworkspace');
     fs.writeFileSync(wsPath, makeWorkspaceConfig());
@@ -150,7 +148,7 @@ const main = (): void => {
     const batBinA = fs.readFileSync(heronBatBinPath);
     assert.equal(batMeta.schemaVersion, 1);
     assert.equal(batMeta.format, 'rgba16f');
-    assert.equal(batMeta.fps, 30);
+    assert.equal(batMeta.fps, 60);
     assert.equal(batMeta.width, batMeta.boneCount * 3);
     assert.equal(batBinA.length, batMeta.width * batMeta.height * 8);
     assert.ok(Object.keys(batMeta.clips).length > 0);
