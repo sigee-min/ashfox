@@ -1,3 +1,8 @@
+import { fixture } from '../support/trimprobe';
+import { collectStructureLighting } from '../../src/compiler/world/worldState';
+import { compileWorldLife } from '../../src/compiler/world/village/life';
+import { placementWorldPoint } from '../../src/compiler/world/footprint';
+import { roomFrameBox, placedBox } from '../../src/compiler/world/lightEnclosure';
 import { STUB_SIZES } from '../support/towerproxy';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -11,7 +16,7 @@ import { buildPlacementWindowToneGrid } from '../../src/export/targets/gltf/worl
 import { waitForMeshoptEncoder } from '../../src/index';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
-import { compileWithStdLook } from '../support/look';
+import { compileWithStdLook, testWorldAmbient } from '../support/look';
 import { compileBlock, readBlock as readAsset } from '../support/highrise';
 import type {
   WorldCompiledPlacement,
@@ -22,9 +27,6 @@ import {
   ensureChunkColumnScratch,
   fillChunkColumnScratch,
 } from '../../src/export/targets/gltf/world/worldColumns';
-
-// #502: a `tower` building stacks a podium, `floors` shaft repeats and a crown on one footprint
-// through the existing structure stamping path, and fails closed at the tower's source span.
 
 const MODULES = ['foyer', 'storey', 'attic'] as const;
 
@@ -109,6 +111,36 @@ const testStubComposition = (): void => {
   assert.throws(() => compileTestWorld(tall, STUB_SIZES), failsWith('world.layout'), 'height');
   const noDesign = parseWorldSource(world(tower(2, 'storey.mauve')), 'w.ashfox');
   assert.throws(() => compileTestWorld(noDesign, STUB_SIZES), failsWith('world.import'), 'design');
+};
+
+const testStackLights = () => {
+  const product = compileTestWorld(parseWorldSource(world(tower(2)), 'w.ashfox'), STUB_SIZES);
+  const base = towerPlacement(product);
+  const room = fixture.interiors![0]!;
+  const hook = room.playable_meta.hooks.find((h) => h.kind === 'toggle_light')!;
+  const playable_meta = { ...room.playable_meta, hooks: [hook] };
+  const grid = { ...fixture, interiors: [{ ...room, playable_meta }] };
+  const ref = { grid, id: 'storey', size: grid.size };
+  const result = collectStructureLighting(product.settlements, {
+    foyer: { ...ref, id: 'foyer', grid: { ...grid, interiors: [] } },
+    storey: ref,
+    attic: { ...ref, id: 'attic' },
+  });
+  assert.equal(result.interiorLights.length, 3);
+  assert.equal(result.sunlitRooms.length, 3);
+  for (const [i, p] of stackedPlacements([base]).slice(1).entries()) {
+    const light = result.interiorLights[i]!;
+    assert.equal(light.id, `downtown/spire_one/${i + 1}/${hook.light_id}`);
+    const [x, y, z] = hook.position;
+    assert.deepEqual(light.position, placementWorldPoint(p, [x - 7.5, y, z - 7.5]));
+    const { min, max } = placedBox(p, roomFrameBox(grid, room));
+    assert.deepEqual(result.sunlitRooms[i], { min: [min[0], min[1] + 1, min[2]], max });
+  }
+  const ambient = testWorldAmbient('w.ashfox');
+  const { buildingsBySettlement: buildings, sunlitRooms: rooms } = result;
+  assert.equal(buildings.get('downtown')!.length, 1);
+  const life = compileWorldLife(product, buildings, ambient, [], [], rooms);
+  assert.deepEqual(life!.residents, product.worldState.life!.residents);
 };
 
 const testAuthoredModules = (): void => {
@@ -443,6 +475,7 @@ const run = async (): Promise<void> => {
   testDesignModuleReads();
   testGrammar();
   testStubComposition();
+  testStackLights();
   testAuthoredModules();
   testDesignCatalog();
   testPlacementHeightLimit();

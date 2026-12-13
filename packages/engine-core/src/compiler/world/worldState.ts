@@ -1,7 +1,7 @@
 import { round2 } from '@ashfox/internal-contracts';
 import type { WorldAmbienceWire } from '../../../../../packages/library/sdk/spec/ambience';
 import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
-import { computeStructureLighting } from '../structure/mesh/lighting';
+import { collectStructureLights } from '../structure/mesh/lighting';
 import { describeBlockState } from '../structure/tiles/blocks';
 import type { ResolvedWorldAmbience } from './ambienceDesign';
 import type { ResolvedWorldAmbient } from './ambientDesign';
@@ -27,12 +27,18 @@ import {
   resolveUrbanNightLightProfile,
 } from './fixtureLights';
 import { placementWorldPoint } from './footprint';
-import { lightEnclosure, placedBox, roomFrameBox, type StructureGrid } from './lightEnclosure';
+import {
+  indexLightEnclosures,
+  placedLightEnclosure,
+  placedBox,
+  roomFrameBox,
+  type StructureGrid,
+} from './lightEnclosure';
 import { collectCaveSubterraneanLights } from './subExtras';
-import { placementRoofY } from './village/towerStack';
+import { placementRoofY, stackedPlacements } from './village/towerStack';
 import { compileWorldLife, type RoofedBuilding } from './village/life';
 import { isWorldPropAsset, propSpecOf } from './village/propCatalog';
-import { collectWorldAmbience, type LitBuilding } from './village/ambient';
+import { collectWorldAmbience } from './village/ambient';
 import type { BoulevardSection } from './village/boulevard/contract';
 import type { ShoreMasks } from './village/shorePaths';
 import type { WorldWalkContext } from './walkability';
@@ -124,10 +130,12 @@ const appendSunlitRooms = (
   }
 };
 
-const localStructureLights = (ref: WorldStructureRef): LitBuilding['lights'] => {
-  if (!ref.grid) return [];
-  const blocks = ref.blockDescriptors ?? ref.grid.states.map(describeBlockState);
-  return computeStructureLighting(ref.grid, blocks).lights;
+const localStructureLights = (grid: StructureGrid, ref: WorldStructureRef) => {
+  const blocks = ref.blockDescriptors ?? grid.states.map(describeBlockState);
+  const lights = collectStructureLights(grid, blocks);
+  if (!lights.length) return [];
+  const enclosure = indexLightEnclosures(grid);
+  return lights.map((light) => ({ ...light, box: enclosure(light.position) }));
 };
 
 /** Flame flicker of a structure light by kind; modern urban settlements hold every light steady. */
@@ -139,13 +147,14 @@ const STRUCTURE_LIGHT_FLICKER: Readonly<Record<string, number>> = {
 
 const placeStructureLights = (
   prefix: string,
-  { placement, grid, lights: descriptors }: LitBuilding,
+  placement: WorldCompiledPlacement,
+  descriptors: ReturnType<typeof localStructureLights>,
   out: WorldNightLight[],
   modernUrban: boolean,
 ): void => {
   for (const light of descriptors) {
     const key = light.kind === 'hearth';
-    const enclosure = lightEnclosure(grid, placement, light.position);
+    const enclosure = light.box && placedLightEnclosure(placement, light.box);
     const flicker = modernUrban ? 0 : (STRUCTURE_LIGHT_FLICKER[light.kind] ?? 0);
     out.push({
       id: `${prefix}/${light.id}`,
@@ -162,51 +171,43 @@ const placeStructureLights = (
   }
 };
 
-/** Finds the compiled buildings of a settlement, lighting each distinct structure once. */
-const createBuildingIndex = (
-  settlements: readonly WorldCompiledSettlement[],
+/** Stamp every rendered module, but keep one life and ambience record per building. */
+export const collectStructureLighting = (
+  settlements: readonly Pick<WorldCompiledSettlement, 'name' | 'regime' | 'placements'>[],
   structures: Readonly<Record<string, WorldStructureRef>> | undefined,
-): ReadonlyMap<string, readonly RoofedBuilding[]> => {
-  const localLights = new Map<WorldStructureRef, LitBuilding['lights']>();
-  return new Map(
-    settlements.map((s) => [
-      s.name,
-      s.placements.flatMap((placement) => {
-        const ref = structures?.[placement.structure];
-        if (!structures || !ref?.grid) return [];
-        const lights = localLights.get(ref) ?? localStructureLights(ref);
-        localLights.set(ref, lights);
-        return [
-          {
-            placement,
-            grid: ref.grid,
-            lights,
-            roofY: placementRoofY(placement, structures),
-          },
-        ];
-      }),
-    ]),
-  );
-};
-
-const collectStructureLighting = (
-  settlements: readonly WorldCompiledSettlement[],
-  buildingsBySettlement: ReturnType<typeof createBuildingIndex>,
-): {
-  readonly interiorLights: readonly WorldNightLight[];
-  readonly sunlitRooms: readonly WorldLightEnclosure[];
-} => {
+) => {
+  const cache = new Map<StructureGrid, ReturnType<typeof localStructureLights>>();
+  const buildingsBySettlement = new Map<string, RoofedBuilding[]>();
   const interiorLights: WorldNightLight[] = [];
   const sunlitRooms: WorldLightEnclosure[] = [];
   for (const settlement of settlements) {
-    const modernUrban = settlement.regime === 'modern_urban';
-    for (const building of buildingsBySettlement.get(settlement.name) ?? []) {
-      const prefix = `${settlement.name}/${building.placement.alias}`;
-      placeStructureLights(prefix, building, interiorLights, modernUrban);
-      appendSunlitRooms(sunlitRooms, building.placement, building.grid);
+    const buildings: RoofedBuilding[] = [];
+    buildingsBySettlement.set(settlement.name, buildings);
+    if (!structures) continue;
+    const bases = new Set(settlement.placements);
+    for (const placement of stackedPlacements(settlement.placements)) {
+      const ref = structures[placement.structure];
+      if (!ref?.grid) continue;
+      const grid = ref.grid;
+      let lights = cache.get(grid);
+      if (!lights) {
+        lights = localStructureLights(grid, ref);
+        cache.set(grid, lights);
+      }
+      if (bases.has(placement))
+        buildings.push({ placement, grid, lights, roofY: placementRoofY(placement, structures) });
+      const prefix = `${settlement.name}/${placement.alias}`;
+      placeStructureLights(
+        prefix,
+        placement,
+        lights,
+        interiorLights,
+        settlement.regime === 'modern_urban',
+      );
+      appendSunlitRooms(sunlitRooms, placement, grid);
     }
   }
-  return { interiorLights, sunlitRooms };
+  return { buildingsBySettlement, interiorLights, sunlitRooms };
 };
 
 const presentClimates = (climates: Uint8Array): ReadonlySet<string> => {
@@ -251,11 +252,10 @@ export const compileLivingWorldState = (
 ): LivingWorldResult => {
   const { settlements, heightfield } = walk;
   const present = presentClimates(heightfield.climates);
-  const buildingsBySettlement = createBuildingIndex(settlements, structures);
   const weatherPresets = weatherPresetsForClimates(present);
-  const { interiorLights, sunlitRooms } = collectStructureLighting(
+  const { buildingsBySettlement, interiorLights, sunlitRooms } = collectStructureLighting(
     settlements,
-    buildingsBySettlement,
+    structures,
   );
   const life = compileWorldLife(
     walk,
