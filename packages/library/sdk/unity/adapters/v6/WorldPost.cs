@@ -94,14 +94,7 @@
             Shader.SetGlobalFloat("_AshfoxPomShadowSteps", _tier.pomShadowSteps);
             Shader.SetGlobalFloat("_AshfoxPomEnable", 1f);
             var asset = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
-            if (asset == null)
-            {
-                QualitySettings.shadowCascades = _tier.csmCascades;
-                QualitySettings.shadowDistance = _tier.csmMaxFar;
-                QualitySettings.shadowCascade2Split = _tier.splits[0];
-                return;
-            }
-            if (asset.GetType().Name != "UniversalRenderPipelineAsset") return;
+            if (asset?.GetType().Name != "UniversalRenderPipelineAsset") return;
             WriteMember(asset, "shadowCascadeCount", _tier.csmCascades);
             WriteMember(asset, "shadowDistance", (float)_tier.csmMaxFar);
             WriteMember(asset, "shadowDepthBias", _tier.shadowDepthBias);

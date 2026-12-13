@@ -441,7 +441,6 @@ function testRetiredTuning(): void {
   );
   const staged = {
     unity: [
-      { issue: 696, prefix: 'STAGED_UNITY_POST_' },
       { issue: 1177, prefix: 'STAGED_UNITY_PLANAR_' },
       { issue: 1177, prefix: 'STAGED_PLANAR' },
     ],
@@ -469,6 +468,7 @@ function testRetiredTuning(): void {
       if (!entry.isFile() || entry.name.endsWith('.json')) continue;
       const file = path.join(entry.parentPath, entry.name);
       const source = fs.readFileSync(file, 'utf8');
+      assert.doesNotMatch(source, /STAGED_UNITY_POST_/, path.relative(repo, file));
       assert.doesNotMatch(source, retired, path.relative(repo, file));
       for (const [prefix, files] of owners) {
         assert.equal(source.includes(prefix), files.has(file), path.relative(repo, file));

@@ -7,15 +7,24 @@ const sdks = generateAllRuntimeSdks(ASSET_IDS);
 const cs = sdks.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
 const gd = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
 
-// 1. Unity v6: 100% SRP Batcher & GPU Instancing + 2-cascade 145m CSM + 512px frustum-gated reflection
+// 1. Unity v6: 100% SRP Batcher & GPU Instancing + tiered URP CSM + 512px frustum-gated reflection
 assert.equal(cs.includes('SetPropertyBlock'), false, 'Unity must have 0 SetPropertyBlock calls');
 assert.equal(cs.includes('GetPropertyBlock'), false, 'Unity must have 0 GetPropertyBlock calls');
 assert.equal(cs.includes('_floraPropBlock'), false, 'Unity must delete _floraPropBlock');
 assert.match(cs, /Shader\.SetGlobalFloat\("_AshfoxFloraTime"/);
 assert.match(cs, /Shader\.SetGlobalFloat\("_AshfoxWaterTime"/);
 assert.match(cs, /enableInstancing\s*=\s*true/);
-assert.match(cs, /QualitySettings\.shadowCascades\s*=\s*2;/);
-assert.match(cs, /QualitySettings\.shadowDistance\s*=\s*145f;/);
+assert.doesNotMatch(cs, /QualitySettings\.shadow(?:Cascade|Distance)/);
+assert.deepEqual(
+  cs
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => /"shadow(?:CascadeCount|Distance)"/.test(line)),
+  [
+    'WriteMember(asset, "shadowCascadeCount", _tier.csmCascades);',
+    'WriteMember(asset, "shadowDistance", (float)_tier.csmMaxFar);',
+  ],
+);
 assert.match(cs, /reflMaxResolutionPx\s*=\s*AshfoxWorldBatch\.ReflMaxResolutionPx/);
 assert.match(cs, /ReflMaxResolutionPx\s*=\s*512;/);
 assert.match(cs, /GeometryUtility\.TestPlanesAABB\(/);
