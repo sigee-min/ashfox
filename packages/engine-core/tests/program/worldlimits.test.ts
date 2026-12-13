@@ -1,6 +1,13 @@
+import { verifyRoadQueries } from './roadqueries';
+import { detectRoadCrossings } from '../../src/compiler/world/crossings';
+import {
+  isTerrainWalkable,
+  isPointInOpenWater,
+  navSurfaceY,
+} from '../../src/compiler/world/walkability';
 import { loadTestStampCatalog } from '../support/trees';
 import { attachBridgeKits } from '../../src/compiler/world/bridgeKit';
-import { indexBridgeDecks, findBridgeDeckAt } from '../../src/compiler/world/bridgeDeck';
+import { indexBridgeDecks, isPointOnBridgeDeck } from '../../src/compiler/world/bridgeDeck';
 import {
   measureRoadTerrainSlope,
   sampleGridBilinear,
@@ -315,10 +322,11 @@ const decks: WorldCompiledBridge[] = [
   { ...deck, direction: [0, -1] },
   { ...deck, position: [22, 0, 0] },
 ];
+const exhaustive = (x: number, z: number) => decks.find((b) => isPointOnBridgeDeck(b, x, z));
 const lookup = indexBridgeDecks(decks);
 const points = Array.from({ length: 65 }, (_, i) => [i - 32, 0, 0] as const);
-for (const [x, , z] of points) assert.equal(lookup(x, z), findBridgeDeckAt(decks, x, z));
-for (const z of [-6, -2, 0, 2, 6, 6.001]) assert.equal(lookup(0, z), findBridgeDeckAt(decks, 0, z));
+for (const [x, , z] of points) assert.equal(lookup(x, z), exhaustive(x, z));
+for (const z of [-6, -2, 0, 2, 6, 6.001]) assert.equal(lookup(0, z), exhaustive(0, z));
 const slope = (at: typeof lookup) =>
   measureRoadTerrainSlope(
     points,
@@ -331,22 +339,62 @@ const slope = (at: typeof lookup) =>
   );
 assert.equal(
   slope(lookup),
-  slope((x, z) => findBridgeDeckAt(decks, x, z)),
+  slope((x, z) => exhaustive(x, z)),
 );
 let checks = 0;
-const distant = indexBridgeDecks(
-  Array.from({ length: 128 }, (_, i) => ({
-    ...deck,
-    position: [100 + i * 32, 0, 0] as const,
-    get direction() {
-      checks++;
-      return deck.direction;
-    },
-  })),
-);
+const remote = Array.from({ length: 128 }, (_, i) => ({
+  ...deck,
+  position: [100 + i * 32, 0, 0] as const,
+  get direction() {
+    checks++;
+    return deck.direction;
+  },
+}));
+const distant = indexBridgeDecks(remote);
 checks = 0;
 for (const [x, , z] of points) assert.equal(distant(x, z), undefined);
 assert.equal(checks, 0);
+
+const water = {
+  ...flat,
+  seaLevel: 1,
+  lakes: [],
+  rivers: [],
+  riverMask: new Float32Array(flat.heights.length),
+};
+const wetRoad = {
+  kind: 'road',
+  name: 'lane',
+  width: 4,
+  surface: 'stone',
+  maxSlopeLimit: 0.2,
+  actualMaxSlope: 0,
+  points,
+} as const;
+const walk = { heightfield: water, bridges: remote, settlements: [] };
+for (const [x, , z] of points) {
+  assert.equal(isTerrainWalkable(walk, x, z), false);
+  assert.equal(isPointInOpenWater(walk, x, z), true);
+  navSurfaceY(walk, x, z);
+}
+assert.equal(detectRoadCrossings([wetRoad], remote, water)[0]?.bridged, false);
+assert.equal(checks, 0);
+const shared = [{ ...deck, position: [0, 5, 0] as const }, ...decks];
+assert.equal(navSurfaceY({ ...walk, bridges: shared }, 0, 0), 5);
+const bank = {
+  ...wetRoad,
+  points: [
+    [-6, 0, 2],
+    [6, 0, 2],
+  ] as const,
+};
+assert.equal(detectRoadCrossings([bank], shared, water)[0]?.bridged, true);
+assert.equal(
+  detectRoadCrossings([{ ...bank, points: [...bank.points, [6.01, 0, 2]] }], shared, water)[0]
+    ?.bridged,
+  false,
+);
+verifyRoadQueries(parseWorldSource(world('size = 128u;'), 'probe.ashfox'));
 
 const snapshotProbe = (populated: boolean) => {
   const unit = parseWorldSource(

@@ -103,21 +103,55 @@ export const findBridgeDeckAt = (
   bridges: readonly WorldCompiledBridge[],
   wx: number,
   wz: number,
-): WorldCompiledBridge | undefined => bridges.find((b) => isPointOnBridgeDeck(b, wx, wz));
+): WorldCompiledBridge | undefined => indexBridgeDecks(bridges)(wx, wz);
 
-// Road samples query a single bin. Keep exact oriented tests in source order.
-export const indexBridgeDecks = (bridges: readonly WorldCompiledBridge[]) => {
-  const bins = new WorldSpatialBins<WorldCompiledBridge>(16);
-  for (const bridge of bridges) {
-    const [x, , z] = bridge.position;
-    const [dx, dz] = bridge.direction;
-    const rx = (Math.abs(dx) * bridge.span + Math.abs(dz) * bridge.width) * 0.5;
-    const rz = (Math.abs(dz) * bridge.span + Math.abs(dx) * bridge.width) * 0.5;
-    bins.add({ minX: x - rx, maxX: x + rx, minZ: z - rz, maxZ: z + rz }, bridge);
+// Keep a bounded number of bin insertions even for a wide inherited deck.
+export const deckCandidates = <T extends BridgeDeckFootprint>(
+  decks: readonly T[],
+  margin: number,
+) => {
+  const span = decks.reduce((size, b) => Math.max(size, b.span / 32, b.width / 32), 16);
+  const bins = new WorldSpatialBins<T>(span);
+  const empty: readonly never[] = [];
+  for (const deck of decks) {
+    const [x, , z] = deck.position;
+    const [dx, dz] = deck.direction;
+    const along = deck.span * 0.5 + margin;
+    const across = deck.width * 0.5 + margin;
+    const rx = Math.abs(dx) * along + Math.abs(dz) * across;
+    const rz = Math.abs(dz) * along + Math.abs(dx) * across;
+    bins.add({ minX: x - rx, maxX: x + rx, minZ: z - rz, maxZ: z + rz }, deck);
   }
-  return (x: number, z: number) =>
-    bins.at(x, z)?.find(({ value }) => isPointOnBridgeDeck(value, x, z))?.value;
+  return (x: number, z: number) => bins.at(x, z) ?? empty;
 };
+
+type DeckLookup = (x: number, z: number) => WorldCompiledBridge | undefined;
+const deckIndexes = new WeakMap<
+  readonly WorldCompiledBridge[],
+  ReturnType<typeof buildDeckIndex>
+>();
+
+const buildDeckIndex = (bridges: readonly WorldCompiledBridge[]) => {
+  const candidates = deckCandidates(bridges, 0);
+  const lookup: DeckLookup = (x, z) =>
+    candidates(x, z).find(({ value }) => isPointOnBridgeDeck(value, x, z))?.value;
+  const onRoad = (name: string, x: number, z: number) =>
+    candidates(x, z).find(
+      ({ value }) => value.roadName === name && isPointOnBridgeDeck(value, x, z),
+    )?.value;
+  return { lookup, onRoad };
+};
+
+const getDeckIndex = (bridges: readonly WorldCompiledBridge[]) => {
+  const cached = deckIndexes.get(bridges);
+  if (cached) return cached;
+  const index = buildDeckIndex(bridges);
+  deckIndexes.set(bridges, index);
+  return index;
+};
+
+export const indexBridgeDecks = (bridges: readonly WorldCompiledBridge[]): DeckLookup =>
+  getDeckIndex(bridges).lookup;
 
 const isTangentAligned = (
   pts: readonly (readonly [number, number, number])[],
@@ -137,20 +171,17 @@ const isTangentAligned = (
 export const alignRoadsToBridgeDecks = (
   roads: readonly WorldCompiledRoad[],
   bridges: readonly WorldCompiledBridge[],
-): readonly WorldCompiledRoad[] =>
-  bridges.length === 0
-    ? roads
-    : roads.map((road) => {
-        const own = bridges.filter((b) => b.roadName === road.name);
-        return own.length === 0
-          ? road
-          : {
-              ...road,
-              points: road.points.map((p, i) => {
-                const deck = findBridgeDeckAt(own, p[0], p[2]);
-                return deck && isTangentAligned(road.points, i, deck)
-                  ? ([p[0], round2(bridgeDeckHeightAt(deck, p[0], p[2])), p[2]] as const)
-                  : p;
-              }),
-            };
-      });
+): readonly WorldCompiledRoad[] => {
+  if (!bridges.length) return roads;
+  const { onRoad } = getDeckIndex(bridges);
+  return roads.map((road) => {
+    let points: WorldCompiledRoad['points'][number][] | undefined;
+    for (const [i, p] of road.points.entries()) {
+      const deck = onRoad(road.name, p[0], p[2]);
+      if (!deck || !isTangentAligned(road.points, i, deck)) continue;
+      points ??= road.points.slice();
+      points[i] = [p[0], round2(bridgeDeckHeightAt(deck, p[0], p[2])), p[2]];
+    }
+    return points ? { ...road, points } : road;
+  });
+};

@@ -1,3 +1,4 @@
+import { indexRoute, type RouteIndex } from './roadSamples';
 import type { ResolvedBridgePlan } from './bridgeSynth';
 import {
   arcLength2d,
@@ -27,37 +28,14 @@ const isGateCliffUnlocked = (
   return nearFirst || nearLast;
 };
 
-const interiorWaypointSet = (pts: readonly Pt2[], opts: SwitchbackOpts): Set<number> => {
-  const locked = new Set<number>();
-  for (const w of opts.waypoints.slice(1, -1)) {
-    let [bestIdx, bestDist] = [-1, 2.5];
-    for (let i = 1; i < pts.length - 1; i += 1) {
-      const d = Math.hypot(pts[i]![0] - w[0], pts[i]![1] - w[1]);
-      if (d <= bestDist) [bestIdx, bestDist] = [i, d];
-    }
-    if (bestIdx > 0) locked.add(bestIdx);
-  }
-  return locked;
-};
-
-const isWaypointAnchored = (
-  p: Pt2,
-  i: number,
-  wpLocks: ReadonlySet<number>,
-  opts: SwitchbackOpts,
-): boolean =>
-  opts.maxSlope < 0.3
-    ? wpLocks.has(i)
-    : opts.waypoints.some((w) => Math.hypot(p[0] - w[0], p[1] - w[1]) <= 2.5);
-
 const buildAnchorMask = (
   pts: readonly Pt2[],
   plans: readonly ResolvedBridgePlan[],
   opts: SwitchbackOpts,
+  route: RouteIndex,
 ): boolean[] => {
   const firstEndY = sampleSafeElev(pts[0]!, opts);
   const lastEndY = sampleSafeElev(pts[pts.length - 1]!, opts);
-  const wpLocks = interiorWaypointSet(pts, opts);
   return pts.map((p, i) => {
     if (i === 0 || i === pts.length - 1) return true;
     const idx = worldGridIndex(opts, p[0], p[1]);
@@ -66,7 +44,7 @@ const buildAnchorMask = (
     }
     if (isWaterCell(opts.heights, opts.waterLevel, opts.seaLevel, idx)) return true;
     if (opts.riverMask[idx]! >= 0.08 || plans.some((b) => isNearBridge(p, b))) return true;
-    return isWaypointAnchored(p, i, wpLocks, opts);
+    return route.anchored(p, i);
   });
 };
 
@@ -136,39 +114,42 @@ const anchorSpanElevs = (
   return Math.abs(db - da) > Math.abs(rawB - rawA) ? [da, db] : [rawA, rawB];
 };
 
+interface DetourSearch {
+  readonly targetSlope: number;
+  readonly goalSlope: number;
+  readonly plans: readonly ResolvedBridgePlan[];
+  readonly opts: SwitchbackOpts;
+  readonly route: RouteIndex;
+}
+
+const measureSpan = (pts: readonly Pt2[], i: number, j: number, search: DetourSearch) => {
+  const span = pts.slice(i, j + 1);
+  const len = arcLength2d(span);
+  const [yStart, yEnd] = anchorSpanElevs(pts[i]!, pts[j]!, search.plans, search.opts);
+  return { span, i, j, len, yStart, yEnd, dy: Math.abs(yEnd - yStart) };
+};
+
 const lengthenSteepSpan = (
-  pts2d: readonly Pt2[],
-  i: number,
-  j: number,
+  measured: ReturnType<typeof measureSpan>,
   dy: number,
-  targetSlope: number,
-  goalSlope: number,
-  plans: readonly ResolvedBridgePlan[],
-  opts: SwitchbackOpts,
-  prevOut: readonly Pt2[],
+  search: DetourSearch,
 ): readonly Pt2[] => {
-  const span = pts2d.slice(i, j + 1);
-  const others =
-    opts.maxSlope < 0.3
-      ? [
-          ...prevOut.slice(0, Math.max(0, prevOut.length - 6)),
-          ...pts2d.slice(Math.min(pts2d.length, j + 6)),
-        ]
-      : [...pts2d.slice(0, Math.max(0, i - 20)), ...pts2d.slice(Math.min(pts2d.length, j + 20))];
-  const [yStart, yEnd] = anchorSpanElevs(span[0]!, span[span.length - 1]!, plans, opts);
+  const { span, i, j, len, yStart, yEnd } = measured;
+  const { targetSlope, goalSlope, plans, opts, route } = search;
+  const others = route.excluding(i, j);
   const fullGoal = pickGentleDetour(span, dy / goalSlope, yStart, yEnd, others, plans, opts);
   if (fullGoal !== span || opts.maxSlope === 0.3) return fullGoal;
   const full = pickGentleDetour(span, dy / targetSlope, yStart, yEnd, others, plans, opts);
   if (full !== span || opts.maxSlope <= 0.3) return full;
-  const len = arcLength2d(span);
   const m = findStraightSubSpanEnd(span);
   if (m < 5 || len >= dy / (opts.maxSlope * 0.96)) return span;
   const sub = span.slice(0, m + 1);
-  const extraNeed = dy / targetSlope - (len - arcLength2d(sub));
-  const subOthers = [...others, ...span.slice(Math.min(span.length, m + 6))];
+  const subLen = arcLength2d(sub);
+  const extraNeed = dy / targetSlope - (len - subLen);
+  const subOthers = route.excluding(i, j, i + m + 6);
   const bent = pickGentleDetour(
     sub,
-    Math.max(arcLength2d(sub) + 4, extraNeed),
+    Math.max(subLen + 4, extraNeed),
     sampleSafeElev(sub[0]!, opts),
     sampleSafeElev(sub[sub.length - 1]!, opts),
     subOthers,
@@ -182,20 +163,16 @@ const tryLengthenSuffix = (
   pts2d: readonly Pt2[],
   start: number,
   end: number,
-  goalSlope: number,
-  targetSlope: number,
-  plans: readonly ResolvedBridgePlan[],
-  opts: SwitchbackOpts,
+  search: DetourSearch,
 ): boolean => {
+  const { targetSlope, goalSlope, plans, opts, route } = search;
   if (end - start < 4) return false;
   const sub = pts2d.slice(start, end + 1);
   const subLen = arcLength2d(sub);
   if (subLen < 4) return false;
   const [yA, yB] = [sampleSafeElev(sub[0]!, opts), sampleSafeElev(sub[sub.length - 1]!, opts)];
   const dy = Math.max(Math.abs(yB - yA), subLen * targetSlope * 1.15);
-  const lo = Math.max(0, start - 20);
-  const hi = Math.min(pts2d.length, end + 20);
-  const others = [...pts2d.slice(0, lo), ...pts2d.slice(hi)];
+  const others = route.excluding(start, end);
   return (
     pickGentleDetour(sub, dy / goalSlope, yA, yB, others, plans, opts) !== sub ||
     pickGentleDetour(sub, dy / targetSlope, yA, yB, others, plans, opts) !== sub
@@ -203,18 +180,14 @@ const tryLengthenSuffix = (
 };
 
 const pickSteepSplit = (
+  split: number,
   pts2d: readonly Pt2[],
   i: number,
   j: number,
-  targetSlope: number,
-  goalSlope: number,
-  plans: readonly ResolvedBridgePlan[],
-  opts: SwitchbackOpts,
+  search: DetourSearch,
 ): number => {
-  const split = findSlopeBottleNeckAnchor(pts2d, i, j, opts.maxSlope * 1.02, opts);
-  if (split >= j) return j;
   for (const k of [split, Math.floor((i + split) * 0.5)]) {
-    if (k > i && tryLengthenSuffix(pts2d, k, j, goalSlope, targetSlope, plans, opts)) {
+    if (k > i && tryLengthenSuffix(pts2d, k, j, search)) {
       return k;
     }
   }
@@ -225,37 +198,32 @@ const appendGentleSpan = (
   pts2d: readonly Pt2[],
   i: number,
   anchors: readonly boolean[],
-  targetSlope: number,
-  goalSlope: number,
-  plans: readonly ResolvedBridgePlan[],
-  opts: SwitchbackOpts,
+  search: DetourSearch,
   out: Pt2[],
 ): number => {
+  const { opts, targetSlope } = search;
   let j = i + 1;
   while (j < pts2d.length - 1 && !anchors[j]) j += 1;
-  const rawLen = arcLength2d(pts2d.slice(i, j + 1));
-  const [rawYA, rawYB] = anchorSpanElevs(pts2d[i]!, pts2d[j]!, plans, opts);
-  const rawDy = Math.abs(rawYB - rawYA);
+  let measured = measureSpan(pts2d, i, j, search);
   let forceDetour = false;
-  if (rawLen > 0 && rawDy / rawLen <= targetSlope) {
-    const nextJ = pickSteepSplit(pts2d, i, j, targetSlope, goalSlope, plans, opts);
-    forceDetour =
-      nextJ === j && findSlopeBottleNeckAnchor(pts2d, i, j, opts.maxSlope * 1.02, opts) < j;
-    j = nextJ;
+  if (measured.len > 0 && measured.dy / measured.len <= targetSlope) {
+    const split = findSlopeBottleNeckAnchor(pts2d, i, j, opts.maxSlope * 1.02, opts);
+    if (split < j) {
+      const next = pickSteepSplit(split, pts2d, i, j, search);
+      forceDetour = next === j;
+      if (!forceDetour) measured = measureSpan(pts2d, i, next, search);
+    }
   }
-  const span = pts2d.slice(i, j + 1);
-  const len = arcLength2d(span);
-  const [spanYA, spanYB] = anchorSpanElevs(span[0]!, span[span.length - 1]!, plans, opts);
-  const dy = Math.abs(spanYB - spanYA);
+  const { span, len, dy } = measured;
   const effDy = forceDetour ? Math.max(dy, len * targetSlope * 1.2) : dy;
-  if (j - i >= 4 && len >= 4 && effDy / len > targetSlope) {
-    const bent = lengthenSteepSpan(pts2d, i, j, effDy, targetSlope, goalSlope, plans, opts, out);
-    const nextPts = bent === span ? span : resampleByArcLength2d(bent, Math.max(1, opts.cellSize));
+  if (measured.j - i >= 4 && len >= 4 && effDy / len > targetSlope) {
+    const bent = lengthenSteepSpan(measured, effDy, search);
+    const nextPts = resampleByArcLength2d(bent, Math.max(1, opts.cellSize));
     out.push(...nextPts.slice(1));
   } else {
     out.push(...span.slice(1));
   }
-  return j;
+  return measured.j;
 };
 
 /** Lengthens over-steep overland spans between locked portals/bridges via dry S-curve switchbacks. */
@@ -265,13 +233,16 @@ export const ensureGentleSpans = (
   opts: SwitchbackOpts,
 ): readonly Pt2[] => {
   if (pts2d.length < 6) return pts2d;
-  const anchors = buildAnchorMask(pts2d, plans, opts);
+  const route = indexRoute(pts2d, opts);
+  const anchors = buildAnchorMask(pts2d, plans, opts, route);
   const out: Pt2[] = [pts2d[0]!];
   const targetSlope = Math.max(0.05, opts.maxSlope * 0.94);
   const goalSlope = Math.max(0.045, opts.maxSlope * 0.8);
+  const search = { opts, plans, route, targetSlope, goalSlope };
   let i = 0;
   while (i < pts2d.length - 1) {
-    i = appendGentleSpan(pts2d, i, anchors, targetSlope, goalSlope, plans, opts, out);
+    i = appendGentleSpan(pts2d, i, anchors, search, out);
+    route.accept(out);
   }
   return out;
 };

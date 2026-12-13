@@ -3,7 +3,7 @@ import type { WorldSourceUnit, WorldWaypointRef } from '../../project/world/cont
 import { failWorldLayout } from '../../project/world/parseSpec';
 import type { WorldCompiledSettlement } from './contract';
 import type { WorldGatePortal } from './contractCivil';
-import { isPointInPlacement, type PlacementBox } from './footprint';
+import { isPointInPlacement, placementBounds, type PlacementBox } from './footprint';
 import { gridWorldCoord } from './noise';
 
 export type Xz = readonly [number, number];
@@ -217,30 +217,47 @@ export const assertWaypointsClearOfBuildings = (
   }
 };
 
-const markPlacementCells = (
-  out: Uint8Array,
+const ROAD_MARGIN = 1.35;
+const ALIGNMENT_MARGIN = 0.4;
+interface BuildingMasks {
+  readonly buildings: Uint8Array;
+  readonly tightBuildings: Uint8Array;
+}
+
+export const markPlacementCells = (
+  out: BuildingMasks,
   p: PlacementBox,
   gridSize: number,
   size: number,
-  margin: number,
 ): void => {
-  const reach = Math.hypot(p.footprint[0], p.footprint[1]) * 0.5 + margin;
-  for (let gz = 0; gz < gridSize; gz += 1) {
+  // Pad in local space before rotating so the outer corners survive the broad phase.
+  const bounds = placementBounds({
+    position: p.position,
+    facingDeg: p.facingDeg,
+    footprint: [p.footprint[0] + 2 * ROAD_MARGIN, p.footprint[1] + 2 * ROAD_MARGIN],
+  });
+  const grid = (v: number) => ((v + size / 2) * (gridSize - 1)) / size;
+  const x0 = Math.max(0, Math.floor(grid(bounds.minX)));
+  const x1 = Math.min(gridSize - 1, Math.ceil(grid(bounds.maxX)));
+  const z0 = Math.max(0, Math.floor(grid(bounds.minZ)));
+  const z1 = Math.min(gridSize - 1, Math.ceil(grid(bounds.maxZ)));
+  for (let gz = z0; gz <= z1; gz += 1) {
     const wz = gridWorldCoord(gz, gridSize, size);
-    if (Math.abs(wz - p.position[2]) > reach) continue;
-    for (let gx = 0; gx < gridSize; gx += 1) {
+    for (let gx = x0; gx <= x1; gx += 1) {
       const wx = gridWorldCoord(gx, gridSize, size);
-      if (isPointInPlacement(p, wx, wz, margin)) out[gz * gridSize + gx] = 1;
+      if (!isPointInPlacement(p, wx, wz, ROAD_MARGIN)) continue;
+      const index = gz * gridSize + gx;
+      out.buildings[index] = 1;
+      if (isPointInPlacement(p, wx, wz, ALIGNMENT_MARGIN)) out.tightBuildings[index] = 1;
     }
   }
 };
 
 const markFortCells = (
-  out: Uint8Array,
+  out: BuildingMasks,
   s: WorldCompiledSettlement,
   gridSize: number,
   size: number,
-  margin: number,
 ): void => {
   for (const t of s.village?.fortification?.towers ?? []) {
     markPlacementCells(
@@ -252,7 +269,6 @@ const markFortCells = (
       },
       gridSize,
       size,
-      margin,
     );
   }
   for (const w of s.village?.fortification?.wallSegments ?? []) {
@@ -268,7 +284,6 @@ const markFortCells = (
       },
       gridSize,
       size,
-      margin,
     );
   }
 };
@@ -278,12 +293,14 @@ export const markBuildingCells = (
   settlements: readonly WorldCompiledSettlement[],
   gridSize: number,
   size: number,
-  margin: number,
-): Uint8Array => {
-  const out = new Uint8Array(gridSize * gridSize);
+): BuildingMasks => {
+  const out = {
+    buildings: new Uint8Array(gridSize * gridSize),
+    tightBuildings: new Uint8Array(gridSize * gridSize),
+  };
   for (const s of settlements) {
-    for (const p of s.placements) markPlacementCells(out, p, gridSize, size, margin);
-    markFortCells(out, s, gridSize, size, margin);
+    for (const p of s.placements) markPlacementCells(out, p, gridSize, size);
+    markFortCells(out, s, gridSize, size);
   }
   return out;
 };

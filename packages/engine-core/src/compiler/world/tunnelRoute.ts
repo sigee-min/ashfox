@@ -1,4 +1,4 @@
-import type { WorldCaveSegment, WorldCompiledCave } from './contract';
+import type { WorldCompiledCave } from './contract';
 import { sampleGridBilinear } from './noise';
 import { WorldReachTieredBins } from './spatialBins';
 
@@ -34,10 +34,14 @@ const polylineDistAndCost = (
   return total;
 };
 
+const shortcuts = new WeakMap<readonly WorldCompiledCave[], readonly TunnelShortcutEdge[]>();
+
 /** Extracts bidirectional portal shortcut edges for `connect_roads = true` through-tunnels. */
 export const buildCaveTunnelShortcuts = (
   caves: readonly WorldCompiledCave[],
 ): readonly TunnelShortcutEdge[] => {
+  const cached = shortcuts.get(caves);
+  if (cached) return cached;
   const out: TunnelShortcutEdge[] = [];
   for (const c of caves) {
     if (!c.connectRoads || !c.exit) continue;
@@ -59,6 +63,7 @@ export const buildCaveTunnelShortcuts = (
       lengthM,
     });
   }
+  shortcuts.set(caves, out);
   return out;
 };
 
@@ -68,21 +73,7 @@ export const sampleTunnelElevAt = (
   wx: number,
   wz: number,
 ): number | null => {
-  if (!tunnels?.length) return null;
-  for (const t of tunnels) {
-    const rad = t.portalRadius + 2.5;
-    let bestD = Infinity;
-    let bestY = 0;
-    for (const p of t.spine3d) {
-      const d = Math.hypot(wx - p[0], wz - p[2]);
-      if (d < bestD) {
-        bestD = d;
-        bestY = p[1];
-      }
-    }
-    if (bestD <= rad) return bestY;
-  }
-  return null;
+  return tunnels?.length ? tunnelSampler(tunnels)(wx, wz, 'route') : null;
 };
 
 const isInsideSpineHalfPlanes = (
@@ -110,81 +101,41 @@ export const isInsideTunnelOverburden = (
   wx: number,
   wz: number,
 ): boolean => {
-  if (!tunnels?.length) return false;
-  for (const t of tunnels) {
-    if (t.spine2d.length < 2) continue;
-    if (
-      !isInsideSpineHalfPlanes(
-        wx,
-        wz,
-        t.p0,
-        t.spine2d[1]!,
-        t.p1,
-        t.spine2d[t.spine2d.length - 2]!,
-        0.5,
-      )
-    ) {
-      continue;
-    }
-    if (t.spine2d.some((p) => Math.hypot(wx - p[0], wz - p[1]) <= t.portalRadius + 2.5)) {
-      return true;
-    }
-  }
-  return false;
+  return !!tunnels?.length && tunnelSampler(tunnels)(wx, wz, 'grade') !== null;
 };
 
+type TunnelQuery = 'route' | 'grade' | 'floor';
 type RoadTunnelFloorSampler = (wx: number, wz: number) => number | null;
-
-type Xz = readonly [number, number];
-
-interface RoadTunnelSpine {
-  readonly order: number;
-  readonly reach: number;
-  readonly first: Xz;
-  readonly second: Xz;
-  readonly last: Xz;
-  readonly prevLast: Xz;
-}
+type TunnelSampler = (wx: number, wz: number, query: TunnelQuery) => number | null;
 
 interface RoadTunnelSample {
-  readonly spine: RoadTunnelSpine;
-  readonly segment: WorldCaveSegment;
+  readonly order: number;
+  readonly tunnel: TunnelShortcutEdge;
+  readonly point: readonly [number, number, number];
 }
 
-const centerXz = (s: WorldCaveSegment): Xz => [s.center[0], s.center[2]];
-
-const buildRoadTunnelIndex = (
-  caves: readonly WorldCompiledCave[],
-): WorldReachTieredBins<RoadTunnelSample> => {
-  const bins = new WorldReachTieredBins<RoadTunnelSample>(16);
-  for (const [order, c] of caves.entries()) {
-    if (!c.connectRoads || !c.exit) continue;
-    const mainSegs = c.segments.filter((s) => !s.branchId);
-    if (mainSegs.length < 2) continue;
-    const spine: RoadTunnelSpine = {
-      order,
-      reach: c.radius + 2.5,
-      first: centerXz(mainSegs[0]!),
-      second: centerXz(mainSegs[1]!),
-      last: centerXz(mainSegs[mainSegs.length - 1]!),
-      prevLast: centerXz(mainSegs[mainSegs.length - 2]!),
-    };
-    for (const segment of mainSegs) {
-      const [x, , z] = segment.center;
-      bins.add(x, z, spine.reach, { spine, segment });
-    }
-  }
-  return bins;
+const insidePortals = (t: TunnelShortcutEdge, x: number, z: number, query: TunnelQuery) => {
+  if (query === 'route') return true;
+  const pts = t.spine2d;
+  if (pts.length < 2) return false;
+  const grade = query === 'grade';
+  return isInsideSpineHalfPlanes(
+    x,
+    z,
+    grade ? t.p0 : pts[0]!,
+    pts[1]!,
+    grade ? t.p1 : pts[pts.length - 1]!,
+    pts[pts.length - 2]!,
+    grade ? 0.5 : 0,
+  );
 };
-
-const isInsideRoadTunnel = (spine: RoadTunnelSpine, wx: number, wz: number): boolean =>
-  isInsideSpineHalfPlanes(wx, wz, spine.first, spine.second, spine.last, spine.prevLast, 0);
 
 const sampleTunnelIndex = (
   bins: WorldReachTieredBins<RoadTunnelSample>,
   spans: readonly number[],
   wx: number,
   wz: number,
+  query: TunnelQuery,
 ): number | null => {
   let bestOrder = Infinity;
   let bestD = Infinity;
@@ -196,35 +147,50 @@ const sampleTunnelIndex = (
       minZ: wz - span,
       maxZ: wz + span,
     });
-    for (const { spine, segment } of candidates) {
-      if (spine.order > bestOrder) continue;
-      const [x, , z] = segment.center;
+    for (const { order, tunnel, point } of candidates) {
+      if (order > bestOrder) continue;
+      const [x, , z] = point;
       const d = Math.hypot(wx - x, wz - z);
-      if (!(d <= spine.reach) || (spine.order === bestOrder && d >= bestD)) continue;
-      if (!isInsideRoadTunnel(spine, wx, wz)) continue;
+      if (!(d <= tunnel.portalRadius + 2.5) || (order === bestOrder && d >= bestD)) continue;
+      if (!insidePortals(tunnel, wx, wz, query)) continue;
       // Cave precedence is authored order, not nearest cave. Within a cave the
       // tier's stable insertion order preserves the first sample on a distance tie.
-      bestOrder = spine.order;
+      bestOrder = order;
       bestD = d;
-      bestY = segment.floorY;
+      bestY = point[1];
     }
   }
   return bestY;
 };
 
-const ROAD_TUNNEL_SAMPLERS = new WeakMap<readonly WorldCompiledCave[], RoadTunnelFloorSampler>();
+const samplers = new WeakMap<readonly TunnelShortcutEdge[], TunnelSampler>();
 
-/** Compiles the immutable main-spine query once per cave inventory. */
+// The shortcut and cave inventories share the same immutable main-spine index.
+const tunnelSampler = (tunnels: readonly TunnelShortcutEdge[]): TunnelSampler => {
+  const cached = samplers.get(tunnels);
+  if (cached) return cached;
+  const bins = new WorldReachTieredBins<RoadTunnelSample>(16);
+  for (const [order, tunnel] of tunnels.entries()) {
+    for (const point of tunnel.spine3d) {
+      bins.add(point[0], point[2], tunnel.portalRadius + 2.5, { order, tunnel, point });
+    }
+  }
+  const spans = bins.spansFrom(0);
+  const sample: TunnelSampler = (wx, wz, query) => sampleTunnelIndex(bins, spans, wx, wz, query);
+  samplers.set(tunnels, sample);
+  return sample;
+};
+
+const floors = new WeakMap<readonly WorldCompiledCave[], RoadTunnelFloorSampler>();
 export const getRoadTunnelFloorSampler = (
   caves: readonly WorldCompiledCave[],
 ): RoadTunnelFloorSampler => {
-  const cached = ROAD_TUNNEL_SAMPLERS.get(caves);
+  const cached = floors.get(caves);
   if (cached) return cached;
-  const bins = buildRoadTunnelIndex(caves);
-  const spans = bins.spansFrom(0);
-  const sample: RoadTunnelFloorSampler = (wx, wz) => sampleTunnelIndex(bins, spans, wx, wz);
-  ROAD_TUNNEL_SAMPLERS.set(caves, sample);
-  return sample;
+  const sample = tunnelSampler(buildCaveTunnelShortcuts(caves));
+  const floor: RoadTunnelFloorSampler = (x, z) => sample(x, z, 'floor');
+  floors.set(caves, floor);
+  return floor;
 };
 
 /** Samples compiled cave floor Y across `connectRoads` through-tunnels. */
