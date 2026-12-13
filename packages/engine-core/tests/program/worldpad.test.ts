@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { buildingAt, isUnbuiltGround } from '../../src/compiler/world/village/shell';
-import { districtFiles } from '../support/district';
+import { storefront } from '../support/district';
 import { compileWithStdLook } from '../support/look';
 import type { WorldCompiledPlacement, WorldStructureRef } from '../../src/compiler/world/contract';
 import {
@@ -27,9 +27,9 @@ import {
 } from '../support/world';
 
 const sites = [
-  ['east', 90, 2.6, 0, -24],
-  ['north', 180, 0, 24, 0],
-  ['west', 270, -2.6, 0, 24],
+  ['east', 90, 3, 0.5, -23.5],
+  ['north', 180, 0, 24.5, 0.5],
+  ['west', 270, -3, 0.5, 24.5],
 ] as const;
 const source = parseWorldSource(
   `ashfox 1
@@ -131,10 +131,10 @@ assert.equal(heights[center - 1], 46);
 
 const file = 'worlds/facade.ashfox';
 const shopSites = [
-  ['south', -24, 3, 0],
-  ['east', 0, -3, -24],
-  ['north', 24, 0, 0],
-  ['west', 0, 3, 24],
+  ['south', -23.5, 3, 0],
+  ['east', 0, -1, -23.5],
+  ['north', 24.5, 0, 0],
+  ['west', 0, 3, 24.5],
 ] as const;
 const compileShops = (modern: boolean) => {
   const unit = parseWorldSource(
@@ -159,7 +159,7 @@ world facade {
     testSurfaces,
     { ...unit, entryImports: unit.entryImports.filter((i) => i.alias === 'store') },
     file,
-    (path) => districtFiles.get(path),
+    () => storefront,
   );
   return compileWithStdLook(unit, {
     file,

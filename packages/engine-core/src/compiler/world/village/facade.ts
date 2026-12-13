@@ -44,6 +44,25 @@ const streetFace = (grid: Grid, x: number, y: number): number => {
  * Points on the front wall face that can carry a hanging sign, nearest the street door first, in
  * the structure frame: solid behind the bracket, open where the board swings, and in plain view.
  */
+export const frontFaces = (
+  ref: WorldStructureRef,
+  height: number,
+  target: number,
+): readonly Xz[] => {
+  const { grid } = ref;
+  if (!grid) return [];
+  const [ox, oy, oz] = structureFrameOffset(grid);
+  const layer = Math.ceil(height - oy) - 1;
+  return spanOf(0, grid.size[0] - 1)
+    .flatMap((x) => {
+      const z = streetFace(grid, x, layer);
+      return z >= 0 && isMasonry(ref, grid, x, layer, z)
+        ? [[x + 0.5 + ox, z + 1 + oz] as const]
+        : [];
+    })
+    .sort(([a], [b]) => Math.abs(a - target) - Math.abs(b - target));
+};
+
 export const signMounts = (ref: WorldStructureRef): readonly Xz[] => {
   const { grid } = ref;
   const door = grid && streetDoors(grid)[0];

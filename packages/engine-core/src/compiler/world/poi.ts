@@ -1,7 +1,6 @@
-import { groundGeometry, reservePoi } from './placementFacts';
+import { groundGeometry } from './placementFacts';
 import type { PlacementResolver } from './placement';
 import type { FixtureCatalog } from './village/propCatalog';
-import { failWorldLayout } from '../../project/world/parseSpec';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import { snapBridgeDirection } from './bridgeDeck';
 import { buildBridgePierCoords, orderRoadBridges, type ResolvedBridgePlan } from './bridgeSynth';
@@ -271,7 +270,6 @@ export const compileExplicitPois = (
   source: WorldSourceUnit,
   resolver: PlacementResolver,
   fixtures: FixtureCatalog,
-  file: string,
 ): readonly WorldCompiledPoi[] =>
   source.pois.map((p) => {
     const { name, asset, facingDeg, scale } = p;
@@ -279,9 +277,5 @@ export const compileExplicitPois = (
     const position = p.hasExplicitY
       ? p.at
       : resolver.seat([p.at[0], p.at[2]], facingDeg, geometry).position;
-    const poi = { name, asset, facingDeg, scale, position };
-    const violation = reservePoi(resolver, fixtures, poi);
-    if (violation)
-      failWorldLayout(file, p.span, 'a supported, unoccupied block placement', violation);
-    return poi;
+    return { name, asset, facingDeg, scale, position };
   });

@@ -306,7 +306,7 @@ const forestSite = PALETTE_SRC.replace('asset = wild_tree', 'asset = english_oak
 const fixedForest = (x: number): string =>
   forestSite.replace(
     '  scatter wild',
-    `  poi old_oak { asset = english_oak; at = (${x}, 0); }\n  scatter wild`,
+    `  poi old_oak { asset = english_oak; at = (${x + 0.5}, 0.5); }\n  scatter wild`,
   );
 // The snapped POI stem is outside the 12m settlement on both sites; its 8.5m crown
 // crosses the boundary only on the near one. The same check gates generated scatter.
@@ -317,7 +317,7 @@ assert.throws(
     err.detail.code === 'world.layout' &&
     /poi old_oak forest tree crown outside settlements/.test(err.message),
 );
-const clearForest = compileTestWorld(parseWorldSource(fixedForest(21), 'clear.ashfox'));
+const clearForest = compileTestWorld(parseWorldSource(fixedForest(24), 'clear.ashfox'));
 assert.equal(clearForest.pois.find((p) => p.name === 'old_oak')?.asset, 'english_oak');
 assert.ok(clearForest.scatters.length > 0, 'forest scatter outside settlements');
 for (const s of clearForest.scatters) {

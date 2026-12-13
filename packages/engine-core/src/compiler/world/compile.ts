@@ -1,5 +1,6 @@
+import { failWorldLayout } from '../../project/world/parseSpec';
 import { compileExplicitPois } from './poi';
-import { addStructures, placementViolations } from './placementFacts';
+import { reservePoi, addStructures, placementViolations } from './placementFacts';
 import { PlacementResolver } from './placement';
 import type { FixtureCatalog } from './village/propCatalog';
 import { resolveWorldCameraViews } from '../camera/views';
@@ -346,12 +347,19 @@ const compileLayoutFeatures = (
   const settlements = attachFortKits(raw.settlements, kit, pass.env);
   const bridges = attachBridgeKits(raw.bridges, pass.env, kit, rejectWorldBounds(inputs.file));
   addStructures(resolver, settlements, structures ?? {}, bridges);
-  const features = {
-    ...raw,
-    settlements,
-    bridges,
-    pois: compileExplicitPois(source, resolver, pass.env.fixtures, inputs.file),
-  };
+  const pois = compileExplicitPois(source, resolver, pass.env.fixtures);
+  assertTreePoiClearance(source, pois, settlements, raw.roads, pass.env, inputs.file);
+  for (const [i, poi] of pois.entries()) {
+    const violation = reservePoi(resolver, pass.env.fixtures, poi);
+    if (violation)
+      failWorldLayout(
+        inputs.file,
+        source.pois[i]!.span,
+        'a supported, unoccupied block placement',
+        violation,
+      );
+  }
+  const features = { ...raw, settlements, bridges, pois };
   const boulevards = furnishBoulevards(pass.boulevards, source, pass.env, resolver, inputs.file);
   const dressed = finalizeCivilSettlements(
     features.settlements,

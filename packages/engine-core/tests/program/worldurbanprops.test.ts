@@ -30,7 +30,10 @@ import { parseGlb, readAccessor } from './blockglb';
 import { parseWorldSource } from '../../src/project/world';
 import { sedanModels, testPropModels } from '../support/propbundle';
 import { TOWN_SRC } from '../support/towns';
-import { compileTestWorld } from '../support/world';
+import { storefront } from '../support/district';
+import { resolveWorldStructures } from '../../src/compiler/directory/world';
+import { compileWithStdLook } from '../support/look';
+import { testWorldKits, testWorldTrees, compileTestWorld } from '../support/world';
 import { MODERN_CITY_SRC } from '../support/sealworlds';
 
 const MODERN_PHASE2_PROPS = [
@@ -283,8 +286,19 @@ const run = async (): Promise<void> => {
 
   // 3. dressModernUrban populates avenues, alleys, frontages, and plazas deterministically.
   const src = parseWorldSource(MODERN_CITY_SRC, 'urban_phase2_probe.ashfox');
-  const prodA = compileTestWorld(src);
-  const prodB = compileTestWorld(src);
+  const { structures } = resolveWorldStructures(
+    { ...src, entryImports: src.entryImports.filter((i) => i.alias === 'timber_house') },
+    'worlds/urban_phase2_probe.ashfox',
+    () => storefront,
+  );
+  const compileCity = () =>
+    compileWithStdLook(src, {
+      file: 'worlds/urban_phase2_probe.ashfox',
+      trees: testWorldTrees(src),
+      structures: new Map([...testWorldKits(), ...structures]),
+    });
+  const prodA = compileCity();
+  const prodB = compileCity();
   assert.equal(prodA.settlements.length, 2, 'K = 2 modern_urban settlements');
   assert.deepEqual(
     prodA.settlements.map((s) => s.village?.props ?? []),

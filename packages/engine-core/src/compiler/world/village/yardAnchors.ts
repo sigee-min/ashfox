@@ -132,10 +132,19 @@ export const anchorPoses = (
     back: () => backPoses(yard, half, flip),
     yard: () => yardPoses(yard, half, flip),
   }[anchor]();
-  return local.map(([x, z, turn]) => ({
+  const poses = local.map(([x, z, turn]) => ({
     at: yardPoint(yard, x, z),
     facingDeg: yard.entry.placement.facingDeg + turn,
   }));
+  if (anchor === 'yard' || anchor === 'door') return poses;
+  // A snapped candidate can lose its wall gap. Retry the next row along the outward normal.
+  return [
+    ...poses,
+    ...local.map(([x, z, turn]) => ({
+      at: yardPoint(yard, x + Math.sign(turn % 180), z + (turn === 180 ? -1 : turn === 0 ? 1 : 0)),
+      facingDeg: yard.entry.placement.facingDeg + turn,
+    })),
+  ];
 };
 
 /** Open spots behind and beside a building, farthest from its walls first. */

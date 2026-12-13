@@ -1,6 +1,6 @@
 import type { WorldCompiledLane } from '../contract';
 import { hash2d, type Xz } from './contract';
-import { signMounts } from './facade';
+import { frontFaces } from './facade';
 import {
   urbanJunctions,
   JUNCTION_PAD,
@@ -258,47 +258,31 @@ const dressSecondaryAndAlleys = (ctx: DressingCtx, intersections: UrbanJunctions
 const mountUrbanStorefrontSigns = (ctx: DressingCtx, yard: BuildingYard, flip: 1 | -1): void => {
   const { placement: p, structureRef } = yard.entry;
   const alias = p.alias;
-  const awningHalfD = propSpecOf('shop_awning').half[1];
-  tryMountProp(
-    ctx,
-    { id: `shop_awning_${alias}`, asset: 'shop_awning', levelY: p.position[1] },
-    { at: yardPoint(yard, yard.doorX, yard.wall.z + awningHalfD), facingDeg: p.facingDeg },
-  );
-  const vertHalfD = propSpecOf('neon_sign_vertical').half[1];
-  const mount = structureRef && signMounts(structureRef)[0];
-  const neonVertAt = mount
-    ? yardPoint(yard, mount[0], mount[1] + vertHalfD)
-    : yardPoint(yard, flip * Math.max(0.8, yard.wall.x - 0.6), yard.wall.z + vertHalfD);
-  tryMountProp(
-    ctx,
-    {
-      id: `neon_vert_${alias}`,
-      asset: 'neon_sign_vertical',
-      levelY: p.position[1],
-    },
-    { at: neonVertAt, facingDeg: p.facingDeg },
-  );
-  const horizHalf = propSpecOf('neon_sign_horizontal').half;
-  const horizCandidates: readonly { readonly x: number; readonly dy: number }[] = [
-    { x: -flip * Math.max(0.5, yard.wall.x * 0.35), dy: 0.7 },
-    { x: yard.doorX, dy: 0.7 },
-    { x: -flip * Math.max(yard.wall.x - horizHalf[0], 0), dy: 0 },
-  ];
-  for (const cand of horizCandidates) {
-    if (
-      tryMountProp(
+  if (!structureRef) return;
+  const mount = (
+    asset: WorldPropAsset,
+    prefix: string,
+    target: number,
+    dy: number,
+    overDoor = false,
+  ) => {
+    const spec = ctx.clearance.fixtures[asset];
+    const height = spec.mountHeightM![1] + dy;
+    const faces = frontFaces(structureRef, height, target);
+    return faces.some(([x, z]) => {
+      if (overDoor && Math.abs(x - yard.doorX) > spec.half[0]) return false;
+      return tryMountProp(
         ctx,
-        {
-          id: `neon_horiz_${alias}`,
-          asset: 'neon_sign_horizontal',
-          levelY: p.position[1] + cand.dy,
-        },
-        { at: yardPoint(yard, cand.x, yard.wall.z + horizHalf[1]), facingDeg: p.facingDeg },
-      )
-    ) {
-      break;
-    }
-  }
+        { id: prefix + alias, asset, levelY: p.position[1] + dy },
+        { at: yardPoint(yard, x, z + spec.half[1]), facingDeg: p.facingDeg },
+      );
+    });
+  };
+  const awning = mount('shop_awning', 'shop_awning_', yard.doorX, 0, true);
+  mount('neon_sign_vertical', 'neon_vert_', flip * yard.wall.x, 0);
+  const target = -flip * yard.wall.x;
+  if (!awning || !mount('neon_sign_horizontal', 'neon_horiz_', target, 0.7))
+    mount('neon_sign_horizontal', 'neon_horiz_', target, 0);
 };
 
 const dressUrbanFrontage = (ctx: DressingCtx, yard: BuildingYard, flip: 1 | -1): void => {
