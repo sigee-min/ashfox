@@ -121,6 +121,12 @@ export interface AssetExpressionEntryDecl {
   readonly startTime: ProgramExpr;
   readonly endTime: ProgramExpr | null;
   readonly variant: string;
+  readonly aperture: Readonly<{
+    stages: readonly string[];
+    close: ProgramExpr;
+    reopen: ProgramExpr;
+    stagger: ProgramExpr;
+  }> | null;
   readonly span: SourceSpan;
 }
 

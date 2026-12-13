@@ -1,5 +1,6 @@
 ashfox 1
 model gliding_ray {
+import "std/model/face/expressions" as lids;
 import "./finishes/gliding_ray.ashfox" as inks;
 export rig contract HeroRig{
  joint root{parent=none;role=root;channels=rotation;}
@@ -34,7 +35,7 @@ export component HeroForm{
    cube keel{origin=(-2u,0,-5u);size=(4u,2u,12u);surface=finish.keel;}
    cube mantle{origin=(-5u,2u,-9u);size=(10u,3u,17u);surface=finish.mantle;}
    cube ridge{origin=(-3u,5u,-4u);size=(6u,1u,9u);surface=finish.ridge;}
-   expression_slot gaze{origin=(5u,2.5u,-9u);size=(3u,2u);placement=lateral_pair;neutral=finish.gaze;}
+   expression_slot gaze{origin=(5u,2.5u,-9u);size=(3u,2u);placement=lateral_pair;neutral=finish.gaze; lowered = finish.lowered; half = finish.half; slit = finish.slit; shut = finish.shut;}
    cube lobe{origin=(-4.5u,1u,-12u);size=(2u,2u,6u);surface=finish.lobe;mirror_x=other_lobe;pivot=(-3.5u,2.0u,-9.0u);rotation=(15deg,0,0);}
    cube gill{origin=(-3u,0.5u,-4u);size=(1u,1u,4u);surface=finish.gill;mirror_x=other_gill;}
    bone port{
@@ -68,6 +69,9 @@ export component HeroForm{
 }
 export motion glide for HeroRig {
  duration=2s;fps=24;loop=loop;
+ expression gaze {
+   at 1.12s..1.18s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.018s;
+ }
  track port.rotation{
   key 0s=(0,0,0)linear;
   key 0.5s=(0,0,-18deg)linear;
@@ -113,6 +117,9 @@ export motion glide for HeroRig {
 }
 export motion idle for HeroRig {
  duration=3s;fps=24;loop=loop;
+ expression gaze {
+   at 2.04s..2.1s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.018s;
+ }
  track port.rotation{
   key 0s=(0,0,0)linear;
   key 1.5s=(0,0,-6deg)linear;
@@ -144,7 +151,7 @@ export motion idle for HeroRig {
   key 3s=(0,0,0)linear;
  }
 }
-  settings { density = 16; forward = north; profile = creature; crowd = true; }
+  settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 60; }
 skeleton=HeroFrame;
 motions=[idle,glide];
 use HeroForm as body{rigging=HeroRig;finish=inks.hero_paint;}

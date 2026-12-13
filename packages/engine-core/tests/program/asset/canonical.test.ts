@@ -456,6 +456,7 @@ if (valid.ok) {
   };
   const entries = Array.from({ length: 257 }, (_, index) => ({
     variant: `missing${index}`,
+    aperture: null,
     startTime: number(0n, 'second'),
     endTime: null,
     span: sourceSpan('x'.repeat(257), index, index + 1),

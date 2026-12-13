@@ -66,23 +66,25 @@ component는 재사용 형상 트리를 소유합니다. 보통 rig contract·su
 
 형상 노드는 다음처럼 중첩합니다.
 
-| 노드              | 필수 속성                                                         | 유용한 선택 속성                                                                                                                                         |
-| ----------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bone`            | 없음                                                              | `position`, `rotation`, `pivot`, `visible`                                                                                                               |
-| `cube`            | `origin`, `size`, surface chart 하나                              | `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                                                                              |
-| `plane`           | `origin`, `size`, `u_axis`, `v_axis`, surface chart 하나          | `position`, `rotation`, `pivot`, `visible`, `mirror_x`                                                                                                   |
-| `taper`           | `origin`, `size`, `top_scale`, surface chart 하나                 | `axis` (`x\|y\|z`, 기본값 `y`), `position`, `rotation`, `pivot`, `visible`, `mirror_x`                                                                   |
-| `wedge`           | `origin`, `size`, surface chart 하나                              | `slope` (`north\|south\|east\|west`, 기본값 `north`), `position`, `rotation`, `pivot`, `visible`, `mirror_x`                                             |
-| `cylinder`        | `origin`, `radius`, `height`, surface chart 하나                  | `sides` (`6\|8\|12`, 기본값 `8`), `axis` (`x\|y\|z`, 기본값 `y`), `radius_top` (기본값 `radius`), `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
-| `expression_slot` | `origin`, `size`, `u_axis`, `v_axis`, `neutral` 및 변형 flat 차트 | `position`, `rotation`, `pivot`, `visible`                                                                                                               |
-| `locator`         | 없음                                                              | `position`, `rotation`, `visible`                                                                                                                        |
-| cube 안 `face`    | 없음                                                              | `enabled`, `rotation`                                                                                                                                    |
+| 노드              | 필수 속성                                                            | 유용한 선택 속성                                                                                                                                         |
+| ----------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bone`            | 없음                                                                 | `position`, `rotation`, `pivot`, `visible`                                                                                                               |
+| `cube`            | `origin`, `size`, surface chart 하나                                 | `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                                                                              |
+| `plane`           | `origin`, `size`, `u_axis`, `v_axis`, surface chart 하나             | `position`, `rotation`, `pivot`, `visible`, `mirror_x`                                                                                                   |
+| `taper`           | `origin`, `size`, `top_scale`, surface chart 하나                    | `axis` (`x\|y\|z`, 기본값 `y`), `position`, `rotation`, `pivot`, `visible`, `mirror_x`                                                                   |
+| `wedge`           | `origin`, `size`, surface chart 하나                                 | `slope` (`north\|south\|east\|west`, 기본값 `north`), `position`, `rotation`, `pivot`, `visible`, `mirror_x`                                             |
+| `cylinder`        | `origin`, `radius`, `height`, surface chart 하나                     | `sides` (`6\|8\|12`, 기본값 `8`), `axis` (`x\|y\|z`, 기본값 `y`), `radius_top` (기본값 `radius`), `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
+| `expression_slot` | `origin`, `size`, `u_axis`, `v_axis`, 이름이 지정된 표정별 평면 차트 | `position`, `rotation`, `pivot`, `visible`                                                                                                               |
+| `locator`         | 없음                                                                 | `position`, `rotation`, `visible`                                                                                                                        |
+| cube 안 `face`    | 없음                                                                 | `enabled`, `rotation`                                                                                                                                    |
 
 `head` 역할의 관절이 있는 생물과 캐릭터는 눈이 또렷하게 보이도록 만드세요. 색 대비가 뚜렷한 활성 `expression_slot`을 사용하거나, 텍스처에 스탬프를 먼저 선언한 뒤 보이는 면에 `stamp glance { face_role = eye; at = (2px, 1px); protect = true; }`처럼 배치하세요. `face_role = eye`는 스탬프를 배치할 때 지정합니다. 가려지거나 덧칠된 무늬와 돌출된 큐브는 눈으로 인정되지 않습니다. 별도의 얼굴 패널에 눈 스탬프를 찍어도 됩니다. 눈 무늬는 두개골 윤곽 안에 두고, 보이는 부분이 두개골 투영 면적의 4% 이상을 차지하도록 하세요. 컷아웃 바이저를 씌울 때는 눈 위치에 구멍을 내세요.
 
 큐브의 바깥쪽 면이 같은 평면에서 조금이라도 겹치면 관절이나 회전 각도가 달라도 컴파일과 모델 감사에서 오류가 발생합니다. 겹친 부분을 잘라 내거나 이음매를 따라 부품을 나누세요. 서로 반대 방향을 향하는 내부 면이 맞닿거나 모서리끼리만 닿는 경우는 허용됩니다.
 
-bone에는 bone·cube·plane·taper·wedge·cylinder·expression_slot·locator가 들어갑니다. cube에는 `north`, `south`, `east`, `west`, `up`, `down` face가 들어가며 면 회전은 `0`, `90`, `180`, `270`입니다. `cube`, `plane`, `taper`, `wedge`, `cylinder`에 `mirror_x = <id>;`를 주면 `x = 0` 대칭 형제 노드를 합성합니다. `taper`, `wedge`, `cylinder`는 glTF/GLB(`LOD0`/`LOD1`/`LOD2`)로 내보낼 수 있으며 Minecraft 블록/액터 대상(`java_block`/`bedrock`/`geckolib5`)에서는 명시적으로 실패합니다. `expression_slot`은 단일 아틀라스를 공유하는 `0.02u` 오프셋 평면(추가 드로우 콜 0)을 생성하며 `motion` 안의 `expression <slot> { at 0.00s = neutral; at 1.45s..1.58s = blink; }` 트랙이 glTF `STEP` `scale` 키프레임으로 베이크됩니다.
+bone에는 bone·cube·plane·taper·wedge·cylinder·expression_slot·locator가 들어갑니다. cube에는 `north`, `south`, `east`, `west`, `up`, `down` face가 들어가며 면 회전은 `0`, `90`, `180`, `270`입니다. `cube`, `plane`, `taper`, `wedge`, `cylinder`에 `mirror_x = <id>;`를 주면 `x = 0` 대칭 형제 노드를 합성합니다. `taper`, `wedge`, `cylinder`는 glTF/GLB(`LOD0`/`LOD1`/`LOD2`)로 내보낼 수 있으며 Minecraft 블록/액터 대상(`java_block`/`bedrock`/`geckolib5`)에서는 명시적으로 실패합니다.
+
+`expression_slot`의 기본 표정은 `neutral`입니다. `neutral`이 없으면 첫 번째 표정을 사용합니다. `expression_slot`은 단일 아틀라스를 공유하는 `0.02u` 오프셋 평면(추가 드로우 콜 0)을 생성하며 `motion` 안의 `expression <slot> { at 0.00s = neutral; at 1.45s..1.49s = shut via (lowered, half, slit) close 0.084s reopen 0.156s stagger 0.009s; }` 트랙이 glTF `STEP` `scale` 키프레임으로 베이크됩니다.
 
 cube·plane 크기는 양수여야 합니다. plane의 size는 unit 두 성분이고 `u_axis`·`v_axis`는 서로 다른 부호 있는 단위 축입니다. 바인딩된 본은 이미 rig에서 배치를 받으므로 충돌하는 position·rotation·pivot을 추가하지 마세요.
 

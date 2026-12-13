@@ -56,15 +56,15 @@ export const createMotionController = (reducedQuery) => {
     if (!clip) return null;
     const next = mixer.clipAction(clip);
     const nextScaleNames = clipAnimatedScaleNodeNames(clip);
-    const bothAnimateExpr =
-      hasAnimatedExpressions(activeClipScaleNames) && hasAnimatedExpressions(nextScaleNames);
+    const animatesExpressions =
+      hasAnimatedExpressions(activeClipScaleNames) || hasAnimatedExpressions(nextScaleNames);
     const shouldCrossfade = Boolean(
       action &&
       action !== next &&
       !instant &&
       !reducedQuery.matches &&
       isPlaying(nextPlayback) &&
-      !bothAnimateExpr,
+      !animatesExpressions,
     );
     if (action !== next) {
       if (!shouldCrossfade) {

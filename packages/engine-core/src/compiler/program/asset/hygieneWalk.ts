@@ -303,6 +303,11 @@ const walkMotion = (
     for (const entry of exp.entries) {
       walkExpr(entry.startTime, refs);
       walkExpr(entry.endTime, refs);
+      if (entry.aperture) {
+        walkExpr(entry.aperture.close, refs);
+        walkExpr(entry.aperture.reopen, refs);
+        walkExpr(entry.aperture.stagger, refs);
+      }
     }
   }
   walkMotionExtras(decl, refs);
