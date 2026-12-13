@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { gradeBridgeBankPairs } from '../../src/compiler/world/bridgeBanks';
+import { lockJunctionPlateaus } from '../../src/compiler/world/roadJunctions';
+import { DRY_WATER_LEVEL, oceanSurface } from '../../src/compiler/world/waterSurface';
 import { computeFloodFloorGrid } from '../../src/compiler/world/hydroSite';
 
 const WATER_FLUSH_OFFSET = 0.88;
@@ -297,3 +300,63 @@ const testMaxGridBoundedWorkAndDiskBoundary = (): void => {
 testExactParityAcrossRadiiAndBorders();
 testWetCellFilteringAndSnappingSemantics();
 testMaxGridBoundedWorkAndDiskBoundary();
+
+const testGradingFloodFloor = (): void => {
+  const gridSize = 9;
+  const size = 8;
+  const cellSize = 1;
+  const count = gridSize * gridSize;
+  const center = Math.floor(count / 2);
+  const bankA = center - 3;
+  const bankB = center + 3;
+  const axis = [-4, -2, 0, 2, 4];
+  const roads = [
+    { pts2d: axis.map((x) => [x, 0] as const), width: 1, grade: true },
+    { pts2d: axis.map((z) => [0, z] as const), width: 1, grade: true },
+  ];
+
+  // The fractional case crosses a deck rounding boundary only after ocean snapping.
+  for (const seaLevel of [2, 2.0625]) {
+    const supplied = new Float32Array(count);
+    supplied[bankA] = 2.25;
+    supplied[bankB] = seaLevel === 2 ? 4.5 : 2.5;
+    supplied[center] = 2.375;
+    for (const floodFloor of [undefined, supplied]) {
+      const heights = new Float32Array(count).fill(seaLevel + 0.125);
+      const waterLevel = new Float32Array(count).fill(DRY_WATER_LEVEL);
+      const riverMask = new Float32Array(count);
+      const lockedPads = new Uint8Array(count);
+      gradeBridgeBankPairs([{ at: [0, 0], direction: [1, 0], span: 6, width: 2, style: 'ford' }], {
+        heights,
+        waterLevel,
+        riverMask,
+        lockedPads,
+        gridSize,
+        size,
+        cellSize,
+        seaLevel,
+        ...(floodFloor && { floodFloor }),
+      });
+      lockJunctionPlateaus(
+        roads,
+        heights,
+        waterLevel,
+        riverMask,
+        floodFloor,
+        lockedPads,
+        gridSize,
+        size,
+        cellSize,
+        seaLevel,
+      );
+      const ocean = oceanSurface(seaLevel);
+      const deck = Math.ceil(floodFloor ? Math.max(supplied[bankA]!, supplied[bankB]!) : ocean);
+      assert.deepEqual(
+        [heights[bankA], heights[bankB], heights[center]],
+        [deck, deck, Math.fround(floodFloor ? supplied[center]! : ocean)],
+      );
+    }
+  }
+};
+
+testGradingFloodFloor();

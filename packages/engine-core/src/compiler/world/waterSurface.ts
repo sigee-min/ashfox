@@ -11,6 +11,12 @@ const snappedSurface = (raw: number, top: number): number =>
 export const oceanSurface = (seaLevel: number): number =>
   snappedSurface(Math.fround(seaLevel + WATER_FLUSH_OFFSET), Math.round(seaLevel));
 
+export const floodFloorAt = (
+  floodFloor: Float32Array | undefined,
+  index: number,
+  seaLevel: number,
+): number => floodFloor?.[index] ?? oceanSurface(seaLevel);
+
 /** Planning may assume sea coverage before raw water exists. Export uses only recorded water. */
 export const waterSurface = (raw: number, height: number, seaFallback: number | null): number => {
   const top = Math.round(height);
