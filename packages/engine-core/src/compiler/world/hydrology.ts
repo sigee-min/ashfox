@@ -1,7 +1,7 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldHydrologySpec, WorldTerrainEdge } from '../../project/world/contract';
 import type { WorldLake, WorldRiver } from './contract';
-import { buildOceanMask, computeFlowAccum, priorityFloodFill } from './hydroFlow';
+import { BLOCKED_RECEIVER, buildOceanMask, computeFlowAccum, priorityFloodFill } from './hydroFlow';
 import { carveTerminusPond, extractLakes, lakeWorkspace, type LakeSeed } from './hydroLakes';
 import { WATER_FLUSH_OFFSET as FLUSH_OFFSET, DRY_WATER_LEVEL } from './waterSurface';
 import { gridWorldCoord } from './noise';
@@ -91,7 +91,7 @@ interface RiverTraceCtx extends WaterRegion {
   readonly preCarveHeights: Float32Array;
   readonly flow: Float32Array;
   readonly downstream: Int32Array;
-  readonly claimed: Uint16Array;
+  readonly claimed: Uint8Array;
   readonly lakes: LakeSeed[];
   readonly size: number;
   readonly seaLevel: number;
@@ -108,84 +108,44 @@ const isGridBorder = (idx: number, gridSize: number): boolean => {
 const hasSeaTerminus = (cur: number, ctx: RiverTraceCtx): boolean =>
   ctx.edge === 'ocean' && (ctx.oceanMask[cur] === 1 || ctx.preCarveHeights[cur]! <= ctx.seaLevel);
 
-const previewStepReason = (
-  cur: number,
-  steps: number,
+type RiverEnd =
+  | { readonly kind: 'water' | 'confluence'; readonly idx: number; readonly height: number }
+  | { readonly kind: 'edge' | 'flat' };
+
+const planRiverPath = (
+  startIdx: number,
   ctx: RiverTraceCtx,
-): 'sea' | 'lake' | 'confluence' | 'edge' | 'flat' | null => {
-  if (ctx.lakeMask[cur]) return 'lake';
-  if (hasSeaTerminus(cur, ctx)) return 'sea';
-  const next = ctx.downstream[cur]!;
-  if (next < 0) return 'flat';
-  if (isGridBorder(next, ctx.gridSize)) return 'edge';
-  if (ctx.claimed[next]! > 0 && steps > 4) return 'confluence';
+  channel: number[],
+): RiverEnd | null => {
+  channel.length = 0;
+  let cur = startIdx;
+  while (channel.length < ctx.gridSize * 2) {
+    if (ctx.lockedPads[cur]) return null;
+    const water = riverTerminus(cur, channel.length, ctx);
+    if (water) return water;
+    channel.push(cur);
+    const next = ctx.downstream[cur]!;
+    if (next === BLOCKED_RECEIVER) return null;
+    if (next < 0) return { kind: 'flat' };
+    if (isGridBorder(next, ctx.gridSize)) return { kind: 'edge' };
+    cur = next;
+  }
   return null;
 };
 
-const previewRiverPath = (startIdx: number, ctx: RiverTraceCtx) => {
-  let cur = startIdx;
-  let steps = 0;
-  let endReason: 'sea' | 'lake' | 'confluence' | 'edge' | 'flat' = 'flat';
-  while (steps < ctx.gridSize * 2 && cur >= 0) {
-    steps += 1;
-    const reason = previewStepReason(cur, steps, ctx);
-    if (reason) {
-      endReason = reason;
-      break;
-    }
-    cur = ctx.downstream[cur]!;
-  }
-  return { steps, endReason };
+const riverTerminus = (cur: number, length: number, ctx: RiverTraceCtx): RiverEnd | null => {
+  if (ctx.lakeMask[cur]) return { kind: 'water', idx: cur, height: ctx.heights[cur]! };
+  if (hasSeaTerminus(cur, ctx)) return { kind: 'water', idx: cur, height: ctx.seaLevel };
+  if (length > 4 && ctx.claimed[cur])
+    return { kind: 'confluence', idx: cur, height: ctx.heights[cur]! };
+  return null;
 };
 
-const finishRiverStep = (
-  cur: number,
-  riverNum: number,
-  maxFlow: number,
-  stepCount: number,
-  points: [number, number, number][],
-  ctx: RiverTraceCtx,
-): number => {
-  if (hasSeaTerminus(cur, ctx)) return -1;
-  const next = ctx.downstream[cur]!;
-  if (next < 0 || (ctx.edge === 'landlocked' && isGridBorder(next, ctx.gridSize))) {
-    carveTerminusPond(
-      cur,
-      maxFlow,
-      ctx.heights,
-      ctx.waterLevel,
-      ctx.lakeMask,
-      ctx.lockedPads,
-      ctx.lakes,
-      ctx.gridSize,
-      ctx.size,
-      ctx.cellSize,
-    );
-    return -1;
-  }
-  if (ctx.edge === 'ocean' && isGridBorder(next, ctx.gridSize)) return -1;
-  const owner = ctx.claimed[next]!;
-  if (owner > 0 && owner !== riverNum && stepCount > 4) {
-    const nx = next % ctx.gridSize;
-    const nz = (next - nx) / ctx.gridSize;
-    points.push([
-      gridWorldCoord(nx, ctx.gridSize, ctx.size),
-      ctx.heights[next]!,
-      gridWorldCoord(nz, ctx.gridSize, ctx.size),
-    ]);
-    return -1;
-  }
-  return next;
-};
-
-const claimRiverBank = (idx: number, riverNum: number, claimed: Uint16Array, gridSize: number) => {
-  const cx = idx % gridSize;
-  const cz = (idx - cx) / gridSize;
-  claimed[idx] = riverNum;
-  for (const d of [-1, 1]) {
-    if (cx + d >= 0 && cx + d < gridSize && claimed[idx + d] === 0) claimed[idx + d] = riverNum;
-    if (cz + d >= 0 && cz + d < gridSize && claimed[idx + d * gridSize] === 0)
-      claimed[idx + d * gridSize] = riverNum;
+const claimRiverBank = (idx: number, ctx: RiverTraceCtx) => {
+  const { claimed, gridSize, lockedPads, waterLevel } = ctx;
+  for (const offset of [0, -1, 1, -gridSize, gridSize]) {
+    const bank = idx + offset;
+    if (!lockedPads[bank] && waterLevel[bank]! > DRY_WATER_LEVEL) claimed[bank] = 1;
   }
 };
 
@@ -199,64 +159,52 @@ const riverCarveDepth = (flow: number, highRelief: boolean): number => {
   return highRelief ? Math.min(3.8, 0.9 + s * 0.085) : Math.min(2.4, 0.8 + s * 0.06);
 };
 
-const traceRiverLoop = (
-  startIdx: number,
-  riverNum: number,
-  ctx: RiverTraceCtx,
-  steps: RiverStep[],
-  tailPoints: [number, number, number][],
-): number => {
-  let cur = startIdx;
-  let maxFlow = ctx.flow[cur]!;
-  for (let step = 0; step < ctx.gridSize * 2 && cur >= 0; step += 1) {
-    const cx = cur % ctx.gridSize;
-    const cz = (cur - cx) / ctx.gridSize;
-    const [wx, wz] = [
-      gridWorldCoord(cx, ctx.gridSize, ctx.size),
-      gridWorldCoord(cz, ctx.gridSize, ctx.size),
-    ];
-    if (ctx.lakeMask[cur]) {
-      tailPoints.push([wx, ctx.heights[cur]!, wz]);
-      break;
-    }
-    if (hasSeaTerminus(cur, ctx)) {
-      tailPoints.push([wx, ctx.seaLevel, wz]);
-      break;
-    }
-    const flow = ctx.flow[cur]!;
-    const carveDepth = riverCarveDepth(flow, ctx.highRelief);
-    const radiusM = Math.max(
-      ctx.cellSize * 1.45,
-      riverWidthM(flow, ctx.highRelief) * (ctx.highRelief ? 0.72 : 0.7),
-    );
-    steps.push({
-      cx,
-      cz,
-      idx: cur,
-      wx,
-      wz,
-      radiusM,
-      carveDepth,
-      bankCap: measureStepBankCap(ctx, cx, cz, radiusM),
-      preH: ctx.preCarveHeights[cur]!,
-    });
-    maxFlow = Math.max(maxFlow, flow);
-    const next = finishRiverStep(cur, riverNum, maxFlow, steps.length, tailPoints, ctx);
-    claimRiverBank(cur, riverNum, ctx.claimed, ctx.gridSize);
-    cur = next;
-  }
-  return maxFlow;
+const riverStep = (cur: number, ctx: RiverTraceCtx): RiverStep => {
+  const cx = cur % ctx.gridSize;
+  const cz = (cur - cx) / ctx.gridSize;
+  const flow = ctx.flow[cur]!;
+  const radiusM = Math.max(
+    ctx.cellSize * 1.45,
+    riverWidthM(flow, ctx.highRelief) * (ctx.highRelief ? 0.72 : 0.7),
+  );
+  return {
+    cx,
+    cz,
+    idx: cur,
+    wx: gridWorldCoord(cx, ctx.gridSize, ctx.size),
+    wz: gridWorldCoord(cz, ctx.gridSize, ctx.size),
+    radiusM,
+    carveDepth: riverCarveDepth(flow, ctx.highRelief),
+    bankCap: measureStepBankCap(ctx, cx, cz, radiusM),
+    preH: ctx.preCarveHeights[cur]!,
+  };
 };
 
-const traceSingleRiver = (
-  startIdx: number,
-  riverNum: number,
+const carveRiver = (
+  channel: readonly number[],
+  end: RiverEnd,
   id: string,
   ctx: RiverTraceCtx,
-): WorldRiver | null => {
-  const steps: RiverStep[] = [];
-  const tailPoints: [number, number, number][] = [];
-  const maxFlow = traceRiverLoop(startIdx, riverNum, ctx, steps, tailPoints);
+): WorldRiver => {
+  let maxFlow = 0;
+  const steps = channel.map((idx) => {
+    maxFlow = Math.max(maxFlow, ctx.flow[idx]!);
+    return riverStep(idx, ctx);
+  });
+  if (!('idx' in end) && ctx.edge === 'landlocked') {
+    carveTerminusPond(
+      channel[channel.length - 1]!,
+      maxFlow,
+      ctx.heights,
+      ctx.waterLevel,
+      ctx.lakeMask,
+      ctx.lockedPads,
+      ctx.lakes,
+      ctx.gridSize,
+      ctx.size,
+      ctx.cellSize,
+    );
+  }
   const { pools, plunges } = buildPoolAndDropProfile(steps, ctx);
   const points: [number, number, number][] = [];
   for (let k = 0; k < steps.length; k += 1) {
@@ -274,12 +222,17 @@ const traceSingleRiver = (
         true,
       );
     }
+    claimRiverBank(s.idx, ctx);
     points.push([s.wx, ctx.heights[s.idx]!, s.wz]);
   }
-  points.push(...tailPoints);
-  return points.length >= 6
-    ? { id, points, maxFlow, width: riverWidthM(maxFlow, ctx.highRelief) }
-    : null;
+  if ('idx' in end) {
+    points.push([
+      gridWorldCoord(end.idx % ctx.gridSize, ctx.gridSize, ctx.size),
+      end.height,
+      gridWorldCoord(Math.floor(end.idx / ctx.gridSize), ctx.gridSize, ctx.size),
+    ]);
+  }
+  return { id, points, maxFlow, width: riverWidthM(maxFlow, ctx.highRelief) };
 };
 
 const collectRiverSources = (ctx: RiverTraceCtx): number[] => {
@@ -307,31 +260,22 @@ const pickRiversPass = (
   minSep: number,
   state: PickState,
 ): void => {
+  const channel: number[] = [];
   for (let i = 0; i < sources.length && state.rivers.length < state.maxRivers; i += 1) {
     const startIdx = sources[i]!;
     const sx = startIdx % ctx.gridSize;
     const sz = (startIdx - sx) / ctx.gridSize;
     const busy =
-      ctx.claimed[startIdx]! > 0 ||
+      ctx.claimed[startIdx] ||
       state.picked.some(([px, pz]) => Math.hypot(px - sx, pz - sz) < minSep);
     if (busy) continue;
-    const p = previewRiverPath(startIdx, ctx);
-    const usable =
-      p.steps >= 6 &&
-      (ctx.edge === 'ocean'
-        ? p.endReason !== 'flat'
-        : !(p.endReason === 'edge' && p.steps < state.minEdgeRun));
-    if (!usable) continue;
-    const river = traceSingleRiver(
-      startIdx,
-      state.rivers.length + 1,
-      `river_${state.rivers.length + 1}`,
-      ctx,
-    );
-    if (river) {
-      state.picked.push([sx, sz]);
-      state.rivers.push(river);
-    }
+    const end = planRiverPath(startIdx, ctx, channel);
+    if (!end || channel.length + Number(end.kind === 'water') < 6) continue;
+    if (ctx.edge === 'ocean' && end.kind === 'flat') continue;
+    if (ctx.edge === 'landlocked' && end.kind === 'edge' && channel.length < state.minEdgeRun)
+      continue;
+    state.picked.push([sx, sz]);
+    state.rivers.push(carveRiver(channel, end, `river_${state.rivers.length + 1}`, ctx));
   }
 };
 
@@ -412,10 +356,10 @@ export const compileHydrology = (
   if (preCarveHeights) {
     const ctx: RiverTraceCtx = {
       ...region,
-      ...computeFlowAccum(filled, moisture, gridSize),
+      ...computeFlowAccum(filled, moisture, lockedPads, gridSize),
       hasChannel: false,
       preCarveHeights,
-      claimed: new Uint16Array(count),
+      claimed: new Uint8Array(count),
       lakes: seeds,
       size,
       seaLevel,

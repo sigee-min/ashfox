@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { detectWaterfalls } from '../../src/compiler/world/carve';
+import { DRY_WATER_LEVEL } from '../../src/compiler/world/waterSurface';
 import { compileHydrology } from '../../src/compiler/world/hydrology';
 import { buildOceanMask, visitPerimeter } from '../../src/compiler/world/hydroFlow';
 import { containLakes } from '../../src/compiler/world/hydrologyProfile';
@@ -201,4 +203,82 @@ for (const split of [false, true]) {
     if (inside) count++;
   }
   assert.equal(lake.cellCount, count);
+}
+
+// Only the moist columns accumulate enough flow to start above sea level.
+const slope = (lockedPads: Uint8Array, edge: 'landlocked' | 'ocean' = 'ocean', columns = [16]) => {
+  const n = 33;
+  const heights = Float32Array.from(lockedPads, (_, i) => 2 * (26 - Math.floor(i / n)));
+  const before = heights.slice();
+  const moisture = Float32Array.from(lockedPads, (_, i) => Number(columns.includes(i % n)));
+  const hydro = compileHydrology(
+    heights,
+    moisture,
+    n,
+    32,
+    1,
+    0,
+    { lakes: 0, rivers: 1 },
+    edge,
+    lockedPads,
+  );
+  for (let i = 0; i < lockedPads.length; i++) {
+    if (!lockedPads[i]) continue;
+    assert.equal(heights[i], before[i]);
+    assert.equal(hydro.waterLevel[i], DRY_WATER_LEVEL);
+    assert.equal(hydro.riverMask[i], 0);
+  }
+  const falls = detectWaterfalls(hydro.rivers, [], hydro.waterLevel, n, 32);
+  const index = ([x, , z]: readonly number[]) => (z! + 16) * n + x! + 16;
+  for (const river of hydro.rivers) {
+    for (const point of river.points) {
+      assert.equal(lockedPads[index(point)], 0);
+      assert.ok(hydro.waterLevel[index(point)]! > DRY_WATER_LEVEL);
+    }
+  }
+  for (const fall of falls) {
+    assert.equal(lockedPads[index(fall.top)], 0);
+    assert.equal(lockedPads[index(fall.bottom)], 0);
+  }
+  return { hydro, falls, heights, before };
+};
+
+for (const edge of ['landlocked', 'ocean'] as const) {
+  const locks = new Uint8Array(33 * 33).fill(1, 20 * 33, 23 * 33);
+  const { hydro, falls, heights, before } = slope(locks, edge);
+  assert.deepEqual(hydro.rivers, []);
+  assert.deepEqual(hydro.lakes, []);
+  assert.deepEqual(falls, []);
+  assert.deepEqual(heights, before);
+  assert.equal(hydro.riverMask.some(Boolean), false);
+}
+{
+  const locks = new Uint8Array(33 * 33);
+  const clear = slope(locks);
+  assert.equal(clear.hydro.rivers.length, 1);
+  const path = clear.hydro.rivers[0]!.points;
+  assert.equal(path.length, 15);
+  assert.ok(path.every(([x, , z], i) => x === 0 && z === i - 4));
+  assert.ok(clear.falls.length > 0);
+  for (const row of [20, 26]) {
+    const pad = locks.slice();
+    pad[row * 33 + 16] = 1;
+    const diverted = slope(pad);
+    assert.deepEqual(diverted, slope(pad));
+    const points = diverted.hydro.rivers[0]!.points;
+    assert.equal(points.length, path.length);
+    assert.equal(points[row - 12]![0], -1);
+    assert.ok(diverted.falls.length > 0);
+  }
+}
+
+{
+  // The first candidate dead-ends. Its adjacent source must still be available.
+  const pad = new Uint8Array(33 * 33).fill(1, 20 * 33 + 15, 20 * 33 + 18);
+  const { hydro } = slope(pad, 'ocean', [16, 17]);
+  assert.equal(hydro.rivers.length, 1);
+  const points = hydro.rivers[0]!.points;
+  assert.equal(points[0]![0], 1);
+  assert.equal(points[0]![2], -4);
+  assert.equal(points[8]![0], 2);
 }
