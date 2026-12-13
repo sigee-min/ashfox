@@ -287,7 +287,7 @@ import { TREE_BARK_BLOCKS } from '../../src/compiler/structure/tiles/treeBlocks'
   }));
   const position = [-step / 2, 5, step * 2.5] as const;
   const scatter = { ...treeAt('english_oak', -1, 2), position };
-  const observed = new Set<number>();
+  const observed = new Set<string>();
   for (let seed = 0; seed < 512 && observed.size < 2; seed++) {
     const product = {
       ...base,
@@ -298,7 +298,7 @@ import { TREE_BARK_BLOCKS } from '../../src/compiler/structure/tiles/treeBlocks'
     };
     const expected = planTreeStamp(product, scatter.asset, -1, 2)!;
     if (expected.yEmbed !== -1 || expected.rotSteps % 2) continue;
-    observed.add(variants.indexOf(expected.variant));
+    observed.add(expected.variant.design);
     const resolver = new PlacementResolver(heightfield, product);
     const shape = stampGeometry(expected);
     assert.equal(shape.parts!.length, 3);

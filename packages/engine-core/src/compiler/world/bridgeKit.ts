@@ -8,11 +8,12 @@ import { columnLevel, type PlacementTerrain } from './placement';
 import { blockCentre, columnAddress, worldLod0ColumnGrid, type ColumnGrid } from './columnGrid';
 
 /** Named `export design` slices every `bridge_<style>` kit structure authors. */
+const deckSlice = 'deck_slice';
 type BridgeKitDesign =
   | 'abutment'
   | 'pier_cap'
   | 'pier_shaft'
-  | 'deck_slice'
+  | typeof deckSlice
   | 'arch_haunch'
   | 'railing'
   | 'railing_lantern';
@@ -88,7 +89,7 @@ const emitBridgeCell = (ctx: BridgeKitCtx, k: number, a: number): void => {
   const across = ctx.across[a]!;
   const wx = Math.round(bridge.position[0] + dx * along - dz * across);
   const wz = Math.round(bridge.position[2] + dz * along + dx * across);
-  ctx.put('deck_slice', wx, deckY - 1, wz);
+  ctx.put(deckSlice, wx, deckY - 1, wz);
   const isPier = ctx.pierSet.has(k);
   const isSide = a === 0 || a === ctx.widthBlocks - 1;
   if (isPier && (bridge.style !== 'timber' || isSide)) emitPier(ctx, k, wx, wz);
@@ -195,7 +196,7 @@ export const attachBridgeKits = (
       hf,
       groundAt,
       (design, x, y, z, count = 1) => {
-        if (design === 'deck_slice' && groundAt(x, z) > y + 1)
+        if (design === deckSlice && groundAt(x, z) > y + 1)
           reject(bridge.name, 'high bank above deck at cell ' + blockCentre(hf, [x, z]).join(','));
         const ref = kit(`${alias}.${design}`);
         for (let i = 0; i < count; i++) {
@@ -207,6 +208,16 @@ export const attachBridgeKits = (
     );
     return { ...bridge, kit: out };
   });
+};
+
+const lowerBank = (hf: PlacementTerrain, cx: number, cz: number, deck: number) => {
+  const lower = (v: number) => Math.floor((v + hf.size / 2) / hf.cellSize);
+  for (const i of [lower(cx), lower(cx) + 1]) {
+    for (const j of [lower(cz), lower(cz) + 1]) {
+      const index = j * hf.gridSize + i;
+      hf.heights[index] = Math.min(hf.heights[index]!, deck);
+    }
+  }
 };
 
 /** Lower high banks before measuring any pier. The four interpolation samples
@@ -223,18 +234,12 @@ export const cutBridgeBanks = (
       hf,
       () => deck,
       (design, x, _, z) => {
-        if (design !== 'deck_slice') return;
+        if (design !== deckSlice) return;
         const [cx, cz] = blockCentre(hf, [x, z]);
         if (Math.max(Math.abs(cx), Math.abs(cz)) >= hf.size / 2)
           reject(bridge.name, 'missing bridge cell ' + [cx, cz].join(','));
         if (columnLevel(hf, cx, cz) <= deck) return;
-        const lower = (v: number) => Math.floor((v + hf.size / 2) / hf.cellSize);
-        for (const i of [lower(cx), lower(cx) + 1]) {
-          for (const j of [lower(cz), lower(cz) + 1]) {
-            const index = j * hf.gridSize + i;
-            hf.heights[index] = Math.min(hf.heights[index]!, deck);
-          }
-        }
+        lowerBank(hf, cx, cz, deck);
       },
       reject,
     );
