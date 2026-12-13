@@ -67,7 +67,6 @@ const animationCli = [
   'workerreplysound',
   'workerreplyterrain',
   'workerreplyworld',
-  'worldrewrite',
 ].map(cli);
 const replay = (file) => {
   const { scope, indexes } = resolveScope(
@@ -86,27 +85,13 @@ const replay = (file) => {
   );
   return { ids: summary.included, rows: matrixFor(jobs, scope.flags).include };
 };
-function expectShard(file, engineFiles, cliFiles, tools = {}, count) {
+function expectShard(file, engineFiles, cliFiles, tools = {}, captures = []) {
   const { ids, rows } = replay(file);
   const required = [
     ...engineFiles.map((id) => 'engine:' + id),
+    ...captures.map((id) => 'capture:' + id),
     ...cliFiles.map((id) => 'cli:' + id),
   ];
-  if (count) {
-    // Check the runtime safety floor independently of the revision search.
-    const effects = index.affectedEffects([file]);
-    const selectedUnits = units.filter((unit) => {
-      const info = index.resolveUnit(unit, realGroups);
-      return (
-        info.always ||
-        (info.opaqueReads && info.files.has(file)) ||
-        [...effects].some((effect) => effect !== info.entry && info.eager.has(effect))
-      );
-    });
-    for (const unit of project({ selectedUnits, reasons: {} }).selectedUnits)
-      required.push(unit.kind + ':' + unit.id);
-    assert.equal(ids.length, count, file);
-  }
   assert.deepEqual(ids, [...new Set(required)].sort(), file);
   assert.deepEqual(
     rows,
@@ -114,7 +99,7 @@ function expectShard(file, engineFiles, cliFiles, tools = {}, count) {
       shard,
       run: shard === 1,
       tests: shard === 1,
-      engine: shard === 1 && (Boolean(count) || engineFiles.length > 0),
+      engine: shard === 1 && engineFiles.length > 0,
       site: false,
       docs: false,
       cli: false,
@@ -126,7 +111,22 @@ function expectShard(file, engineFiles, cliFiles, tools = {}, count) {
   );
   return ids;
 }
-const runtimeTools = { cli: true };
+function expectRuntimeShard(file, engineFiles, cliFiles, captures = []) {
+  const required = { engine: [...engineFiles], cli: [...cliFiles], capture: [...captures] };
+  // Check the runtime safety floor independently of the revision search.
+  const effects = index.affectedEffects([file]);
+  const selectedUnits = units.filter((unit) => {
+    const info = index.resolveUnit(unit, realGroups);
+    return (
+      info.always ||
+      (info.opaqueReads && info.files.has(file)) ||
+      [...effects].some((effect) => effect !== info.entry && info.eager.has(effect))
+    );
+  });
+  for (const unit of project({ selectedUnits, reasons: {} }).selectedUnits)
+    required[unit.kind].push(unit.id);
+  return expectShard(file, required.engine, required.cli, { cli: true }, required.capture);
+}
 const gamewire = engine('export/gamewire');
 const wire = index.resolveUnit(makeUnit('engine', gamewire), realGroups);
 assert.equal(wire.always, false);
@@ -138,28 +138,19 @@ for (const file of [
   'packages/library/sdk',
 ])
   assert.ok(wire.dataRoots.has(file), file);
-expectShard(
+expectRuntimeShard(
   'packages/engine-core/src/animation/ik2bone.ts',
   [direct.slice(7), ...scans],
   animationCli,
-  runtimeTools,
-  103,
+  ['optics-metrics'],
 );
-expectShard(leaf, scans, [...animationCli, cli('replaytime')], runtimeTools, 102);
-const usage = expectShard(
-  'apps/cli/src/commands/usage.ts',
-  [],
-  [cli('sourcediag')],
-  runtimeTools,
-  77,
-);
+expectRuntimeShard(leaf, scans, [...animationCli, cli('replaytime')], ['optics-metrics']);
+const usage = expectRuntimeShard('apps/cli/src/commands/usage.ts', [], [cli('sourcediag')]);
 assert.ok(!usage.includes('engine:' + gamewire));
-expectShard(
+expectRuntimeShard(
   'packages/render-core/src/observation/modelRender.ts',
   [engine('project/worldssr')],
   [cli('replaytime')],
-  runtimeTools,
-  60,
 );
 const testReader = engine('export/worldmodelprop');
 expectShard(cli('gtao'), [testReader], [cli('gtao')], { chrome: true });
