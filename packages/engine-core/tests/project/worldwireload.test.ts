@@ -365,11 +365,15 @@ function assertAtlasTier(root: THREE.Object3D, tier: LookQualityTier) {
   assert.equal(material.customProgramCacheKey().includes('|pom:'), steps > 0);
   if (steps) assert.ok(shader.fragmentShader.includes('#define ASHFOX_POM_STEPS ' + steps + '\n'));
   else assert.ok(!shader.fragmentShader.includes('ASHFOX_ATLAS_POM'));
-  return material;
+  return { material, vertex: shader.vertexShader, fragment: shader.fragmentShader };
 }
 
 // #2077 Existing and new chunks agree even if relief starts disabled.
-async function testAtlasStream(runtimeTier?: LookQualityTier, override?: LookQualityTier) {
+async function testAtlasStream(
+  runtimeTier?: LookQualityTier,
+  override?: LookQualityTier,
+  enableAtmosphere = false,
+) {
   const runtime = createAshfoxRuntime({
     scene: new THREE.Scene(),
     quality: runtimeTier,
@@ -389,25 +393,31 @@ async function testAtlasStream(runtimeTier?: LookQualityTier, override?: LookQua
     const world = await runtime.loadWorld('atlas', {
       manifest: manifest as never,
       quality: override,
-      enableAtmosphere: false,
+      enableAtmosphere,
       streamSidecars: false,
     });
     const first = await world.loadChunk(0, 0);
     assert.ok(first);
     const initial = override ?? runtimeTier ?? 'balanced';
-    const material = assertAtlasTier(first.root, initial);
+    const { material } = assertAtlasTier(first.root, initial);
     const next = initial === 'mobile' ? 'high' : 'mobile';
     world.setQuality(next);
     const second = await world.loadChunk(1, 0);
     assert.ok(second);
-    const other = assertAtlasTier(second.root, next);
-    assertAtlasTier(first.root, next);
-    assert.equal(material.customProgramCacheKey(), other.customProgramCacheKey());
+    const { material: other, ...fresh } = assertAtlasTier(second.root, next);
+    const { material: rendered, ...existing } = assertAtlasTier(first.root, next);
+    assert.equal(rendered.customProgramCacheKey(), other.customProgramCacheKey());
+    assert.deepEqual(existing, fresh);
+    if (enableAtmosphere) {
+      assert.match(rendered.customProgramCacheKey(), /\|aerial$/);
+      assert.notEqual(rendered, other);
+    }
     assert.ok(world.unloadChunk(1, 0));
     const version = other.version;
     world.setQuality(initial);
     assertAtlasTier(first.root, initial);
     assert.equal(other.version, version);
+    if (enableAtmosphere) return;
     material.dispose();
     const disposed = material.version;
     world.setQuality(next);
@@ -449,6 +459,7 @@ async function testInitialQuality() {
   await testAtlasStream();
   await testAtlasStream('mobile');
   await testAtlasStream('mobile', 'high');
+  await testAtlasStream('high', undefined, true);
 }
 
 const run = async (): Promise<void> => {

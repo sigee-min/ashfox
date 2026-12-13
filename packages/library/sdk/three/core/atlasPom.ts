@@ -3,6 +3,7 @@ import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
 import { validPomDepth, POM_BOUNDS_ATTRIBUTE, POM_BOUNDS_LAYOUT } from '../../spec/surface';
 import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../spec/water';
 import { threeAdapter, type ThreeProgramHook } from './adapter';
+import type { AshfoxAerialMaterialState } from './helpers';
 
 interface AtlasSettings {
   quality: LookQualityTier;
@@ -73,6 +74,12 @@ function removeAtlasHook(mat: THREE.Material): void {
   const binding = pomBindings.get(mat);
   if (!binding?.atlas) return;
   threeAdapter().materialHooks.install(mat, binding.base);
+  // Atmosphere reuses the retained base hooks when it clones this source after a tier change.
+  const aerial: AshfoxAerialMaterialState = mat.userData;
+  if (aerial.__ashfoxAerialBound) {
+    aerial.__ashfoxBaseCompile = binding.base.compile;
+    aerial.__ashfoxBaseKey = binding.base.cacheKey;
+  }
   pomBindings.delete(mat);
   mat.needsUpdate = true;
 }
