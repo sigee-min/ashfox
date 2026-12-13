@@ -1,3 +1,4 @@
+import { indexPlacements } from './placementIndex';
 import type { SourceSpan } from '../../project/source/contract';
 import type { WorldSourceUnit, WorldWaypointRef } from '../../project/world/contract';
 import { failWorldLayout } from '../../project/world/parseSpec';
@@ -20,59 +21,6 @@ const refCenter = (
   ref.kind === 'point'
     ? ref.at
     : (settlements.get(ref.name)?.at ?? regions.get(ref.name) ?? failMissingAnchor(ref.name));
-
-const closestIndexFrom = (pts2d: readonly Xz[], wp: Xz, from: number): number => {
-  let bestIdx = from;
-  let bestDist = Infinity;
-  for (let i = from; i < pts2d.length; i += 1) {
-    const d = Math.hypot(pts2d[i]![0] - wp[0], pts2d[i]![1] - wp[1]);
-    if (d < bestDist) {
-      bestDist = d;
-      bestIdx = i;
-    }
-  }
-  return bestIdx;
-};
-
-const findLegForPoint = (pts2d: readonly Xz[], waypoints: readonly Xz[], target: Xz): number => {
-  const wpIndices: number[] = [0];
-  let cursor = 0;
-  for (let w = 1; w < waypoints.length - 1; w += 1) {
-    cursor = closestIndexFrom(pts2d, waypoints[w]!, cursor);
-    wpIndices.push(cursor);
-  }
-  wpIndices.push(pts2d.length - 1);
-  const bestP = closestIndexFrom(pts2d, target, 0);
-  for (let w = 0; w < wpIndices.length - 1; w += 1) {
-    if (bestP <= wpIndices[w + 1]!) return w;
-  }
-  return Math.max(0, waypoints.length - 2);
-};
-
-/** Inserts any missed authored `bridge` waypoints into the nearest leg along `pts2d`; returns `null` when none missed. */
-export const insertMissedBridgeWaypoints = (
-  pts2d: readonly Xz[],
-  waypoints: readonly Xz[],
-  bridges: readonly {
-    readonly x: number;
-    readonly z: number;
-    readonly width: number;
-  }[],
-): Xz[] | null => {
-  const out = [...waypoints];
-  let changed = false;
-  for (const b of bridges) {
-    const minD = pts2d.reduce(
-      (best, p) => Math.min(best, Math.hypot(p[0] - b.x, p[1] - b.z)),
-      Infinity,
-    );
-    if (minD <= Math.max(2.0, b.width * 0.4)) continue;
-    const leg = findLegForPoint(pts2d, out, [b.x, b.z]);
-    out.splice(leg + 1, 0, [b.x, b.z]);
-    changed = true;
-  }
-  return changed ? out : null;
-};
 
 const pickBestGate = (
   s: WorldCompiledSettlement,
@@ -196,24 +144,30 @@ export const resolveRoadWaypoints = (
   return out;
 };
 
-/** Fails cleanly if any resolved road waypoint lands inside an authored building footprint. */
+function* roadBuildings(settlements: readonly WorldCompiledSettlement[]) {
+  for (const site of settlements) {
+    for (const placement of site.placements) yield { site, placement };
+  }
+}
+
+export const indexRoadBuildings = (settlements: readonly WorldCompiledSettlement[]) =>
+  indexPlacements(roadBuildings(settlements), 0);
+
 export const assertWaypointsClearOfBuildings = (
   road: { readonly name: string; readonly span: SourceSpan },
   waypoints: readonly Xz[],
-  settlements: ReadonlyMap<string, WorldCompiledSettlement>,
+  buildingAt: ReturnType<typeof indexRoadBuildings>,
   file: string,
 ): void => {
   for (const [x, z] of waypoints) {
-    for (const s of settlements.values()) {
-      const hit = s.placements.find((p) => isPointInPlacement(p, x, z));
-      if (!hit) continue;
+    const hit = buildingAt(x, z);
+    if (hit)
       failWorldLayout(
         file,
         road.span,
         `road ${road.name} waypoint clear of placed structures`,
-        `(${x}, ${z}) inside ${s.name}.${hit.alias}`,
+        `(${x}, ${z}) inside ${hit.site.name}.${hit.placement.alias}`,
       );
-    }
   }
 };
 

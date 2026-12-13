@@ -93,7 +93,7 @@ const planes = buildExpressionVariantPlanes(
   })),
 );
 const visibility = compileExpressionChannels(
-  [{ slot: 'prism', entries: [{ startTime: 0.5, endTime: null, variant: 'glowing' }] }],
+  [{ slot: 'prism', entries: [{ startTime: 0.5, endTime: null, variant: 'glowing' }], paired: [] }],
   Object.fromEntries(planes.map((plane) => [plane.id, plane])),
 );
 assert.deepEqual(

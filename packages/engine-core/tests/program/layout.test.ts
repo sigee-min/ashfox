@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import type { NativeSourceMetadata } from '../../src/project/directory/source';
+import type { DirectoryWorkspace } from '../../src/project/directory/contract';
 import { createDirectoryWorkspaceCache } from '../../src/compiler/directory/cache';
 import { validateCanonicalLayout } from '../../src/compiler/directory/layout';
 import {
@@ -271,5 +273,148 @@ assert.equal(sharedModuleViolation('assets/sprites/m.ashfox', 2)?.code, 'layout.
     /^Error: assets\/module\/a\.ashfox: layout\.module-only:/,
   );
 }
+
+// Multi-entry closures share package declarations and select roots per metadata snapshot.
+const source = (
+  kind: NativeSourceMetadata['kind'],
+  imports: string[] = [],
+): NativeSourceMetadata => ({ kind, imports, id: 'asset', outputs: [] });
+
+const measuredPackages = (
+  worlds: readonly string[],
+  numbers: readonly number[],
+  read: () => void,
+): DirectoryWorkspace['packages'] => [
+  {
+    name: 'app',
+    root: '',
+    manifest: {
+      format: 'ashfox-package',
+      version: 1,
+      dependencies: [],
+      entries: [...worlds, 'main.ashfox', 'prop.ashfox'].map((path) => ({
+        name: path,
+        get path() {
+          read();
+          return path;
+        },
+      })),
+      modules: [],
+    },
+  },
+  {
+    name: '@team/lib',
+    root: 'lib',
+    manifest: {
+      format: 'ashfox-package',
+      version: 1,
+      dependencies: [],
+      entries: [],
+      modules: numbers.map((i) => ({
+        get subpath() {
+          read();
+          return './m' + i;
+        },
+        get path() {
+          read();
+          return 'm' + i + '.ashfox';
+        },
+      })),
+    },
+  },
+];
+
+const declarationReads = (count: number) => {
+  let reads = 0;
+  const meta = new Map<string, NativeSourceMetadata>();
+  const numbers = Array.from({ length: count }, (_, i) => i);
+  const worlds = numbers.map((i) => 'world' + i + '.ashfox');
+  const paths = numbers.map((i) => 'lib/m' + i + '.ashfox');
+  for (const world of worlds) meta.set(world, source('world'));
+  for (const path of paths) meta.set(path, source('module'));
+  meta.set(
+    'main.ashfox',
+    source(
+      'model',
+      numbers.map((i) => '@team/lib/m' + i),
+    ),
+  );
+  let selections = 0;
+  meta.set('prop.ashfox', {
+    ...source('model'),
+    get variantIds() {
+      selections++;
+      return ['parked_sedan_blue'];
+    },
+  });
+  const packages = measuredPackages(worlds, numbers, () => {
+    reads++;
+  });
+  assert.deepEqual(collectEntryClosure('main.ashfox', packages, meta), {
+    ok: true,
+    kind: 'model',
+    paths: ['main.ashfox', ...paths].sort(),
+  });
+  for (const world of worlds)
+    assert.deepEqual(collectEntryClosure(world, packages, meta), {
+      ok: true,
+      kind: 'world',
+      paths: ['prop.ashfox', world],
+    });
+  assert.equal(selections, 1, 'select eligible props once across all worlds');
+  const changed = new Map(meta).set('prop.ashfox', source('model'));
+  assert.deepEqual(collectEntryClosure(worlds[0]!, packages, changed), {
+    ok: true,
+    kind: 'world',
+    paths: [worlds[0]],
+  });
+  return reads;
+};
+// Each entry path plus each module path and subpath is read once, even on metadata replacement.
+for (const n of [64, 128]) assert.equal(declarationReads(n), 3 * n + 2);
+
+const packages: DirectoryWorkspace['packages'] = [
+  {
+    name: 'lib',
+    root: '',
+    manifest: {
+      format: 'ashfox-package',
+      version: 1,
+      dependencies: [],
+      entries: [],
+      modules: [
+        { subpath: './shared', path: 'shared.ashfox' },
+        { subpath: './unused', path: 'unused.ashfox' },
+      ],
+    },
+  },
+];
+const graph = new Map([
+  ['main.ashfox', source('model', ['./left.ashfox', './right.ashfox'])],
+  ['left.ashfox', source('module', ['lib/shared'])],
+  ['right.ashfox', source('module', ['./shared.ashfox'])],
+  ['shared.ashfox', source('module', ['./main.ashfox'])],
+  ['unused.ashfox', source('module', ['./missing.ashfox'])],
+]);
+assert.deepEqual(collectEntryClosure('main.ashfox', packages, graph), {
+  ok: true,
+  kind: 'model',
+  paths: ['left.ashfox', 'main.ashfox', 'right.ashfox', 'shared.ashfox'],
+});
+
+// The last import reaches an already pending source before the broken left branch.
+const broken = new Map(graph)
+  .set('main.ashfox', source('model', ['lib/shared', './left.ashfox', './right.ashfox']))
+  .set('left.ashfox', source('module', ['./missing.ashfox']))
+  .set('shared.ashfox', source('module', ['lib/missing']));
+assert.deepEqual(collectEntryClosure('main.ashfox', packages, broken), {
+  ok: false,
+  failure: {
+    code: 'source.import',
+    file: 'shared.ashfox',
+    specifier: 'lib/missing',
+    message: 'Unresolved import "lib/missing" from "shared.ashfox"',
+  },
+});
 
 console.log('canonical boilerplate layout rules ok');

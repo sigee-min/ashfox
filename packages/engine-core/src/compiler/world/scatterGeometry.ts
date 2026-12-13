@@ -108,18 +108,14 @@ export const createScatterGeometry = (
   }
   return {
     hitsOpening: (x: number, z: number, r: number) =>
-      openings
-        .query(near(x, z, r + 2.2))
-        .some(
-          ({ value: op }) =>
-            Math.hypot(x - op.position[0], z - op.position[2]) <= op.radius + r + 2.2,
-        ),
+      openings.some(
+        near(x, z, r + 2.2),
+        (op) => Math.hypot(x - op.position[0], z - op.position[2]) <= op.radius + r + 2.2,
+      ),
     hitsBuilding: (x: number, z: number, r: number) =>
-      buildings
-        .query(near(x, z, r + 0.75))
-        .some(({ value }) => distToPlacementBox(value, x, z) < r + 0.75),
+      buildings.some(near(x, z, r + 0.75), (box) => distToPlacementBox(box, x, z) < r + 0.75),
     hitsSettlement: (x: number, z: number) =>
-      sites.query(radiusBounds(x, z, 0)).some(({ value }) => value(x, z)),
+      sites.some(radiusBounds(x, z, 0), (contains) => contains(x, z)),
     avoidedPath: (x: number, z: number, avoid: readonly WorldScatterAvoid[]) =>
       avoidedPath(paths, x, z, avoid),
   };

@@ -5,6 +5,7 @@ import type { WorldSourceUnit, WorldWaypointRef } from '../../project/world/cont
 import { failWorldBounds, failWorldLayout } from '../../project/world/parseSpec';
 import { isInsideWorldSquare } from '../../project/world/validate';
 import type { SourceSpan } from '../../project/source/contract';
+import { insertMissedBridgeWaypoints } from './bridgeWaypoints';
 import { createRoadRouter } from './astar';
 import type { ResolvedBridgePlan } from './bridgeSynth';
 import type {
@@ -27,7 +28,7 @@ import { lockJunctionPlateaus } from './roadJunctions';
 import {
   assertWaypointsClearOfBuildings,
   createRoadRepulsion,
-  insertMissedBridgeWaypoints,
+  indexRoadBuildings,
   markBuildingCells,
   resolveRoadWaypoints,
   type Xz,
@@ -176,6 +177,7 @@ export const routeBlocker = (ctx: RoadCompileCtx, item: RoadItem, waypoints: rea
 };
 
 interface RoutingContext extends RoadCompileCtx {
+  readonly buildingAt: ReturnType<typeof indexRoadBuildings>;
   readonly route: ReturnType<typeof createRoadRouter>;
   readonly repulsion: ReturnType<typeof createRoadRepulsion>;
 }
@@ -189,20 +191,20 @@ const resolveEntryPath = (ctx: RoutingContext, entry: RoadPath, waypoints: reado
   const plan = (points: readonly Xz[]) => {
     const repelled = ctx.repulsion(points);
     const blocked = routeBlocker(ctx, item, points);
-    const pts2d = ctx.route(buildRouteOpts(ctx, entry, points, bridges, blocked, repelled));
-    if (!pts2d)
+    const spline = ctx.route(buildRouteOpts(ctx, entry, points, bridges, blocked, repelled));
+    if (!spline)
       return failWorldLayout(
         ctx.file,
         item.span,
         `clear path for ${kind} ${item.name}`,
         `unreachable waypoints ${points.map((p) => p.join(', ')).join(' to ')}`,
       );
-    return { waypoints: points, pts2d, repelled, blocked };
+    return { waypoints: points, ...spline, repelled, blocked };
   };
   const first = plan(waypoints);
-  const adjusted = grade ? insertMissedBridgeWaypoints(first.pts2d, waypoints, bridges) : null;
+  const adjusted = grade ? insertMissedBridgeWaypoints(first, waypoints, bridges) : null;
   if (!adjusted) return first;
-  assertWaypointsClearOfBuildings(item, adjusted, ctx.settlements, ctx.file);
+  assertWaypointsClearOfBuildings(item, adjusted, ctx.buildingAt, ctx.file);
   return plan(adjusted);
 };
 
@@ -211,7 +213,7 @@ const prepareEntry = (ctx: RoutingContext, item: RoadItem) => {
   const regime = inferRoadRegime(item, refs, ctx.settlements);
   const { grade } = roadTraits({ item, regime });
   const initWaypoints = resolveRoadWaypoints(refs, item.name, ctx.regions, ctx.settlements, !grade);
-  assertWaypointsClearOfBuildings(item, initWaypoints, ctx.settlements, ctx.file);
+  assertWaypointsClearOfBuildings(item, initWaypoints, ctx.buildingAt, ctx.file);
   return {
     item,
     regime,
@@ -251,6 +253,7 @@ const buildRoadCompileCtx = (
   file: string,
   caves: readonly WorldCompiledCave[],
 ): RoutingContext => ({
+  buildingAt: indexRoadBuildings(settlements),
   route: createRoadRouter(gridSize),
   repulsion: createRoadRepulsion(source, gridSize),
   source,

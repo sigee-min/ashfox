@@ -26,7 +26,7 @@ const describe = (type) => {
 const report = (ctx, span, expected, actual, candidates = []) => {
   const suggestions = candidates
     .filter((name) => Math.abs(actual.length - name.length) <= 2)
-    .map((name) => ({ name, distance: ctx.distance(actual, name) }))
+    .map((name) => ({ name, distance: ctx.distance(actual, name, 2) }))
     .filter((item) => item.distance <= 2)
     .sort((a, b) => a.distance - b.distance)
     .slice(0, 3)

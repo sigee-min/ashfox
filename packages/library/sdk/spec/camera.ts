@@ -71,6 +71,11 @@ const CAMERA_EXPOSURE_WIRE = {
   darkenEvPerSec: wireRequired('positive'),
   metering: wireRequired('enum', CAMERA_METERING_MODES),
 };
+// Whole stops that keep exp2(EV) normal and exp2(EV) / 0.6 finite in float32.
+const checkExposureEv = (field: string, ev: number): void => {
+  if (ev < -126 || ev > 127) throw new Error(field + ' must be in [-126, 127]');
+};
+
 const checkCameraBounds = (camera: Readonly<Record<string, unknown>>): void => {
   if (Number(camera.fov) < 15 || Number(camera.fov) > 110)
     throw new Error('camera.fov must be in [15, 110]');
@@ -91,8 +96,14 @@ function assertResolvedCamera(value: unknown): asserts value is ResolvedCamera {
   checkCameraBounds(value);
   if (Number(exposure.minEv) > Number(exposure.maxEv))
     throw new Error('camera.exposure minEv exceeds maxEv');
-  if (Number(exposure.targetEv) !== Number(exposure.exposureEv) + Number(exposure.evCompensation))
+  const target = Number(exposure.targetEv);
+  if (target !== Number(exposure.exposureEv) + Number(exposure.evCompensation))
     throw new Error('camera.exposure targetEv must equal exposureEv plus evCompensation');
+  checkExposureEv('camera.exposure.targetEv', target);
+  if (exposure.mode === 'auto') {
+    checkExposureEv('camera.exposure.targetEv + minEv', target + Number(exposure.minEv));
+    checkExposureEv('camera.exposure.targetEv + maxEv', target + Number(exposure.maxEv));
+  }
 }
 /** Closed reader shared by compilation and the world wire schema. */
 export const readResolvedCamera = (value: unknown): ResolvedCamera => {
@@ -122,6 +133,7 @@ export const cameraFieldError = (key: string, value: unknown): string | null => 
   const error = wireRecordError({ [key]: value }, { [key]: rule }, 'camera', true);
   if (error) return error;
   try {
+    if (key === 'ev_compensation') checkExposureEv('camera.ev_compensation', Number(value));
     checkCameraBounds({ [key === 'max_coc_px' ? 'maxCocPx' : key]: value });
   } catch (err) {
     return String(err);

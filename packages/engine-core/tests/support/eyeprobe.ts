@@ -1,7 +1,9 @@
+import { indexBodyTones } from '../../src/audit/model/eyeTones';
+import { hexToOklch } from '../../src/textures/oklch';
 import assert from 'node:assert/strict';
 import { indexEyeBounds } from '../../src/audit/model/eyeBounds';
 import { surfaceBlocker } from '../../src/audit/model/eyeSurface';
-import { visibleTexel } from '../../src/audit/model/eyeVisibility';
+import { visibleTexel, indexEyeScene } from '../../src/audit/model/eyeVisibility';
 import { sealCanonicalRgba } from '../../src/textures/textureRecipe/raster';
 import * as expr from '../../src/audit/model/exprAudit';
 import * as eye from '../../src/audit/model/eyeAudit';
@@ -218,7 +220,7 @@ export const overlappingRays = (model: CompiledModel, head: CubeNode, cube: Cube
     box,
     binding,
     { ...model, scene },
-    { ...geometry, obbs: [box, ...layers] },
+    indexEyeScene({ ...geometry, obbs: [box, ...layers] }),
     lookup,
   )!;
   return (x: number, y: number) => {
@@ -266,4 +268,155 @@ export const queryComparisons = (size: number) => {
   }
   assert.ok(comparisons >= size);
   return comparisons;
+};
+
+export const buildWork = (model: CompiledModel, head: CubeNode, size: number) => {
+  const geometry = analyzeSceneGeometry(model.scene, model.textures);
+  const base = geometry.obbs.find((o) => o.nodeId === head.id)!;
+  const north = geometry.enabledFaces.find((f) => f.nodeId === head.id && f.direction === 'north')!;
+  let cornersRead = 0,
+    boxesRead = 0;
+  const obbs = Array.from({ length: size }, (_, i) => {
+    const shift = ([x, y, z]: readonly [number, number, number]) => [x + 10 * i, y, z] as const;
+    const corners = base.corners.map(shift),
+      min = shift(base.aabbMin);
+    return {
+      ...base,
+      nodeId: String(i),
+      center: shift(base.center),
+      aabbMax: shift(base.aabbMax),
+      get corners() {
+        cornersRead++;
+        return corners;
+      },
+      get aabbMin() {
+        boxesRead++;
+        return min;
+      },
+    };
+  });
+  const index = indexEyeScene({ ...geometry, obbs });
+  const headed = { ...model, faceRig: { ...model.faceRig!, heads: [base.parentId!] } };
+  const views = obbs.map((box) => visibleTexel(box, north, headed, index, () => undefined)!);
+  const work = { cornersRead, boxesRead };
+  for (const view of views) assert.equal(view.visible(0.5, 0.5), 0.5);
+  assert.deepEqual({ cornersRead, boxesRead }, work);
+  return work;
+};
+
+export const boundsWork = (size: number) => {
+  let copied = 0,
+    reads = 0;
+  class Entries extends Array<{ x0: number; x1: number; y0: number; y1: number; id: number }> {
+    override slice(start?: number, end?: number) {
+      const result = super.slice(start, end);
+      copied += result.length;
+      return result;
+    }
+  }
+  const items = new Entries();
+  for (let i = 0; i < size; i++) {
+    const x = (i * 71) % size,
+      y = (i * 43) % size;
+    items.push({
+      id: i,
+      get x0() {
+        reads++;
+        return x;
+      },
+      x1: x + size,
+      y0: y,
+      y1: y + size,
+    });
+  }
+  const visit = indexEyeBounds(Object.freeze(items));
+  const buildReads = reads;
+  assert.equal(copied, size);
+  for (const x of [0, 1, size / 2, size, 2 * size]) {
+    const query = { x0: x, x1: x, y0: x, y1: x };
+    const hits: number[] = [];
+    visit(query, (item) => {
+      hits.push(item.id);
+      return false;
+    });
+    assert.deepEqual(
+      hits.sort((a, b) => a - b),
+      Array.from(items)
+        .filter((t) => t.x0 <= x && t.x1 >= x && t.y0 <= x && t.y1 >= x)
+        .map((t) => t.id),
+    );
+  }
+  let calls = 0;
+  assert.ok(visit({ x0: size, x1: size, y0: size, y1: size }, () => ++calls === 1));
+  assert.equal(calls, 1);
+  return buildReads;
+};
+
+export const toneWork = (size: number) => {
+  let reads = 0;
+  const tones = Array.from({ length: size }, (_, i) => ({
+    l: 0.4 + (i / size) * 0.2,
+    c: i % 2 === 0 ? 0.08 : 0.3,
+    get h() {
+      reads++;
+      return (i / size) * 360;
+    },
+  }));
+  const matches = indexBodyTones(tones);
+  for (let i = 0; i < size; i++) {
+    const sample = { l: 0.5, c: 0.2, h: (i / size) * 360 };
+    assert.equal(matches(sample), false);
+    const first = reads;
+    assert.equal(matches({ ...sample }), false);
+    assert.equal(reads, first);
+  }
+  return reads;
+};
+
+export const verifyTones = (model: CompiledModel, head: CubeNode) => {
+  const match = indexBodyTones(Array.from({ length: 16 }, (_, i) => ({ l: 0, c: 0, h: 359 - i })));
+  for (const h of [1, 24, 359]) assert.ok(match({ l: 0.1, c: 0.04, h }));
+  for (const [l, c, h] of [
+    [0.10001, 0, 1],
+    [0, 0.04001, 1],
+    [0, 0, 24.001],
+  ] as const)
+    assert.ok(!match({ l, c, h }));
+  const tex = model.textures[head.faces.north.textureId!]!;
+  const geometry = analyzeSceneGeometry(model.scene, model.textures);
+  const box = geometry.obbs.find((o) => o.nodeId === head.id)!;
+  const nodes = { ...model.scene.nodes };
+  const obbs = [0, 1, 2].map((i) => {
+    const id = 'test' + i;
+    const x = i === 2 ? 2 : 0;
+    nodes[id] = {
+      ...head,
+      id,
+      faces: { ...head.faces, north: { ...head.faces.north, uv: [x, 0, x + 2, 1] } },
+    };
+    return { ...box, nodeId: id };
+  });
+  let visits = 0;
+  const details = ['#ffffff', '#ffffff', '#000000'].map((color, i) => ({
+    id: String(i),
+    get color() {
+      visits++;
+      return color;
+    },
+    x: i === 2 ? 2 : 0,
+    y: 0,
+    width: 2,
+    height: 1,
+    alpha: 255,
+  }));
+  const atlas = { ...tex, raster: { ...tex.raster!, canvasDetails: details } };
+  const profile = eye
+    .createEyeProfiles(
+      { ...model, scene: { ...model.scene, nodes }, textures: { [tex.id]: atlas } },
+      { ...geometry, obbs },
+    )
+    .profileFor(box);
+  assert.equal(visits, 3);
+  assert.ok(Math.abs(profile.bodyL - (hexToOklch('#ffffff').l * 4) / 5) < 1e-9);
+  assert.ok(profile.matchesTone(hexToOklch('#ffffff')));
 };

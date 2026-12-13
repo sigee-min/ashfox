@@ -1,10 +1,11 @@
+import { indexBodyTones } from './eyeTones';
 import { indexEyeBounds } from './eyeBounds';
 import type { UvRect } from '../../model/identity';
 import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../model/compiled';
 import type { CubeNode, PlaneNode, TaperNode } from '../../model/scene';
 import type { TextureAlphaMask, TextureAsset, TextureCanvasDetail } from '../../model/texture';
-import { hexToOklch } from '../../textures/oklch';
+import { hexToOklch, type OklchColor } from '../../textures/oklch';
 import type { AuditSuggestedFix } from '../contract';
 import type { AuditSceneGeometry } from './geometry';
 import { boneIsOrDescendsFrom } from './exprAudit';
@@ -19,11 +20,7 @@ interface NeonEyeDetail {
   readonly suggestedFix: AuditSuggestedFix;
 }
 
-interface BodyTone {
-  readonly l: number;
-  readonly c: number;
-  readonly h: number;
-}
+type ToneMatch = ReturnType<typeof indexBodyTones>;
 
 interface EyeOklchSample {
   readonly maxChroma: number;
@@ -98,15 +95,16 @@ const indexDetails = (details: readonly TextureCanvasDetail[]) => {
 const collectTonesForUv = (
   details: readonly TextureCanvasDetail[],
   uv: readonly [number, number, number, number],
-  outTones: BodyTone[],
+  tones: Map<string, OklchColor>,
 ): { readonly sumL: number; readonly count: number } => {
   let sumL = 0;
   let count = 0;
   for (const d of details) {
     const area = detailOverlapArea(d, uv);
     if (area <= 0) continue;
-    const ok = hexToOklch(d.color);
-    outTones.push(ok);
+    const key = d.color.toLowerCase();
+    const ok = tones.get(key) ?? hexToOklch(key);
+    tones.set(key, ok);
     sumL += ok.l * area;
     count += area;
   }
@@ -139,18 +137,30 @@ const buildProfile = (
   expr: AuditObb,
   model: CompiledModel,
   scene: AuditSceneGeometry,
-): { readonly bodyL: number; readonly skullTones: readonly BodyTone[] } => {
-  const skullTones: BodyTone[] = [];
+) => {
+  const tones = new Map<string, OklchColor>();
+  const charts = new Map<TextureAsset, Map<string, ReturnType<typeof collectTonesForUv>>>();
   let sumL = 0;
   let count = 0;
   for (const obb of scene.obbs) {
     const north = ownedNorthFace(obb, expr, model, scene.boneParents);
     if (!north) continue;
-    const stats = collectTonesForUv(detailsFor(north.tex, north.uv), north.uv, skullTones);
+    const { tex, uv } = north;
+    let cache = charts.get(tex);
+    if (!cache) charts.set(tex, (cache = new Map()));
+    const key = uv.join(',');
+    let stats = cache.get(key);
+    if (!stats) {
+      stats = collectTonesForUv(detailsFor(tex, uv), uv, tones);
+      cache.set(key, stats);
+    }
     sumL += stats.sumL;
     count += stats.count;
   }
-  return { bodyL: count > 0 ? sumL / count : 0.55, skullTones };
+  return {
+    bodyL: count > 0 ? sumL / count : 0.55,
+    matchesTone: indexBodyTones([...tones.values()]),
+  };
 };
 
 export const createEyeProfiles = (model: CompiledModel, scene: AuditSceneGeometry) => {
@@ -189,14 +199,6 @@ const isOpaqueMaskPixel = (mask: TextureAlphaMask, px: number, py: number): bool
   );
 };
 
-const matchesBodyTone = (ok: BodyTone, skullTones: readonly BodyTone[]): boolean =>
-  skullTones.some((sc) => {
-    const dh = Math.abs(ok.h - sc.h);
-    return (
-      Math.abs(ok.l - sc.l) <= 0.1 && Math.abs(ok.c - sc.c) <= 0.04 && Math.min(dh, 360 - dh) <= 25
-    );
-  });
-
 const countMaskOverlapPixels = (
   mask: TextureAlphaMask,
   ox0: number,
@@ -218,7 +220,7 @@ const accumulateEyeDetail = (
   mask: TextureAlphaMask,
   uv: readonly [number, number, number, number],
   bodyL: number,
-  skullTones: readonly BodyTone[],
+  matchesTone: ToneMatch,
   acc: EyeSampleAcc,
 ): void => {
   if (d.alpha < 128) return;
@@ -230,18 +232,18 @@ const accumulateEyeDetail = (
   const pixels = countMaskOverlapPixels(mask, ox0, ox1, oy0, oy1);
   if (pixels === 0) return;
   const ok = hexToOklch(d.color);
-  recordEyeColor(ok, bodyL, skullTones, acc, pixels);
+  recordEyeColor(ok, bodyL, matchesTone, acc, pixels);
 };
 
 export const recordEyeColor = (
-  ok: BodyTone,
+  ok: OklchColor,
   bodyL: number,
-  skullTones: readonly BodyTone[],
+  matchesTone: ToneMatch,
   acc: EyeSampleAcc,
   pixels: number,
 ) => {
   acc.total += pixels;
-  const isNeutral = ok.l < 0.3 || (ok.l >= 0.85 && ok.c < 0.045) || matchesBodyTone(ok, skullTones);
+  const isNeutral = ok.l < 0.3 || (ok.l >= 0.85 && ok.c < 0.045) || matchesTone(ok);
   if (isNeutral) return;
   if (ok.c > acc.maxChroma) acc.maxChroma = ok.c;
   if (ok.l > acc.maxLightness) acc.maxLightness = ok.l;
@@ -258,10 +260,10 @@ const sampleEyeOklch = (
   mask: TextureAlphaMask,
   uv: readonly [number, number, number, number],
   bodyL: number,
-  skullTones: readonly BodyTone[],
+  matchesTone: ToneMatch,
 ): EyeOklchSample | null => {
   const acc: EyeSampleAcc = { total: 0, glowing: 0, maxChroma: 0, maxLightness: 0 };
-  for (const d of details) accumulateEyeDetail(d, mask, uv, bodyL, skullTones, acc);
+  for (const d of details) accumulateEyeDetail(d, mask, uv, bodyL, matchesTone, acc);
   return acc.total > 0
     ? {
         maxChroma: acc.maxChroma,
@@ -286,7 +288,7 @@ const evaluateNeonEyeSlot = (
     found.mask,
     found.uv,
     profile.bodyL,
-    profile.skullTones,
+    profile.matchesTone,
   );
   if (!stats || naturalEyeColor(stats.maxChroma, stats.glowingRatio)) return null;
   return {

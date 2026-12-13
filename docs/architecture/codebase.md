@@ -252,6 +252,9 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   Eye visibility uses the same plane corner order and UVs as Java and glTF export
   (`model/planeUv.ts`). Open cubes, cylinders and wedges sample alpha at ray hits on enabled
   exported polygons, so empty corners of the bounds remain visible.
+  Eye audits share a scene bounds index across stamps and cache skull support by
+  owner and orientation. Repeated faces retain their overlap weights in body lightness.
+  Color matching searches distinct tones with circular hue distance.
 - **Sprite**: parsed in `project/sprite/`, compiled with OKLCH hue-shifted ramps,
   parametric shapes/masks, 2D patterns, selective outlines, and bounded grain in
   `compiler/sprite/`, evaluated via pure-CPU `audit/sprite/` quality gates, and
@@ -260,6 +263,9 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   the repeated assignment.
 - **Sound**: parsed in `project/sound/`, synthesized through pure true-stereo DSP in
   `packages/audio-core` (`sourceFactory.ts` source registry), and checked against profile budgets (`impact | foley | creature | magic | ui | ambient`).
+  Sound literals retain exact decimal values through unit conversion, integer checks and
+  bounds validation. Recipe diagnostics use source declaration indexes even when validation
+  sorts names. Worker recipes carry validated numeric values in source order.
   World ambience presets require distinct sound import aliases. The compiler reports
   the second import before resolving voices.
 - **Structure**: parsed in `project/structure/`, evaluated via `StructureOpContext`
@@ -276,6 +282,9 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   audited in `audit/world/`, animated by the standalone Three.js module `packages/library/sdk/three/v185/worldLife.ts` (not yet in the generated SDK bundle), exported across `export/targets/gltf/world/` (`worldGltf.ts`, `worldChunk.ts`, `worldMesh.ts`, `worldBuffer.ts`,
   `worldColumns.ts`, `worldPyramid.ts`, `worldLodRing.ts`, `worldSurfaceTable.ts`, `worldRisers.ts`, `worldWater.ts`, `worldScatter.ts`, `worldAtlas.ts`, `worldCanopy.ts`, `worldQa.ts`,
   `worldQaCam.ts`; 3D world capture runs on real WebGL in `packages/render-core/src/worldRender.ts`), and parallelized across chunks via `asset-build` (`worldShared.ts`, `worldChunkPool.ts`).
+  Ocean horizon tiles use the same resolved column wetness as the water halo.
+  The extension samples each side by integer chunk index so fractional chunk
+  sizes produce one ray at each corner.
   World compilation validates chamber floors and ceilings within ±512 metres before
   applying terrain edits. Feature placement consumes the original carve and portal mask.
   Foundations reserve their full block count before emission, with a per-world budget
@@ -288,6 +297,9 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   a profile with `buildUrbanNightLight` and generating the Three.js SDK. Each ID has one positive finite weight.
   The generated SDK includes those registrations and accepts additional registrations before
   loading lights. The pool ranks lights by weighted distance and rejects unknown IDs.
+  It skips fixtures with invalid coordinates or nonpositive or nonfinite power. Repeated
+  structure placements share local enclosure queries. Compiled fixtures take precedence
+  over matching runtime mounts.
   The `.world.json` wire schema, fail-closed `readWorldManifest` validator and little-endian `decodeWorldHeightBin` live in
   `packages/library/sdk/spec/worldManifest.ts`. Engine-core re-exports them from `export/targets/gltf/world/worldManifest.ts` and `exports/worldSdk`, the Three.js SDK inlines the module, and
   the Godot and Unity generators (`sdk/{godot,unity}/worldWire.ts`) project its rule tables into `AshfoxWorldWire`. Render-core, the site build and every SDK loader validate through it.

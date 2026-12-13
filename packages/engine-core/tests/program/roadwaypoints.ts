@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import { insertMissedBridgeWaypoints } from '../../src/compiler/world/bridgeWaypoints';
+import {
+  assertWaypointsClearOfBuildings,
+  indexRoadBuildings,
+  type Xz,
+} from '../../src/compiler/world/roadWaypoints';
+import { validateWorldRoutes } from '../../src/project/world/validate';
+import { WorldInputError, parseWorldSource } from '../../src/project/world';
+import { makeFixtureVillage } from '../support/worldpaving';
+import { exhaustiveBounds } from './worldbinwork';
+
+const file = 'routes.ashfox';
+const source = parseWorldSource(
+  `ashfox 1
+world names {
+ terrain { size = 64u; chunk_size = 32u; seed = 3; }
+ region land { landform = continent; at = (0, 0); radius = 30; elevation = 10; climate = temperate; }
+ road lane { from = (-20, 0); to = (20, 0); width = 4; surface = stone; }
+ route trailway { kind = trail; from = land; to = (20, 12); width = 3; surface = dirt; }
+}`,
+  file,
+);
+const road = source.roads[0]!;
+
+const checkSuggestions = (n: number) => {
+  const regions = Array.from({ length: n }, (_, i) => ({
+    ...source.regions[0]!,
+    name: i ? 'ridge' + i : 'land',
+  }));
+  const roads = Array.from({ length: n }, () => road);
+  const routes = Array.from({ length: n }, () => source.routes[0]!);
+  const original = Set.prototype[Symbol.iterator];
+  let copies = 0;
+  Set.prototype[Symbol.iterator] = function () {
+    if (this.has('land')) copies++;
+    return original.call(this);
+  };
+  try {
+    validateWorldRoutes({ ...source, roads, routes }, regions, new Set(), file);
+    assert.equal(copies, 0);
+    const invalid = { ...road, from: { kind: 'anchor', name: 'landd' } as const };
+    assert.throws(
+      () => validateWorldRoutes({ ...source, roads: [invalid] }, regions, new Set(), file),
+      (e) =>
+        e instanceof WorldInputError &&
+        e.detail.file === file &&
+        e.detail.actual === 'landd Did you mean "land"?' &&
+        e.detail.span?.start.line === 1 &&
+        e.detail.span.start.column === 1,
+    );
+    assert.ok(copies > 0, 'missing anchor enumerates suggestions');
+  } finally {
+    Set.prototype[Symbol.iterator] = original;
+  }
+};
+
+const bridge = (x: number, z: number) => ({ x, z, width: 4 });
+const spline = {
+  pts2d: [
+    [0, 0],
+    [100, 0],
+    [100, 100],
+  ],
+  legEnds: [1, 2],
+} as const;
+const misses = [bridge(90, 30), bridge(20, 6), bridge(20, -6), bridge(70, 10), bridge(50, 2)];
+const adjusted = insertMissedBridgeWaypoints(spline, spline.pts2d, misses)!;
+assert.deepEqual(adjusted, [
+  [0, 0],
+  [20, -6],
+  [20, 6],
+  [70, 10],
+  [100, 0],
+  [90, 30],
+  [100, 100],
+]);
+assert.deepEqual(insertMissedBridgeWaypoints(spline, spline.pts2d, misses.reverse()), adjusted);
+assert.equal(insertMissedBridgeWaypoints(spline, spline.pts2d, [bridge(45, 0)]), null);
+
+const measureMerge = (n: number) => {
+  let reads = 0,
+    tailReads = 0;
+  const points = Array.from({ length: n + 1 }, (_, i): Xz => [i * 10, 0]);
+  const pts2d = new Proxy(points, {
+    get(target, key, receiver) {
+      if (key !== 'length') reads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  const waypoints = new Proxy(points, {
+    get(target, key, receiver) {
+      if (key !== 'length') tailReads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  const legEnds = points.slice(1).map((_, i) => i + 1);
+  const bridges = Array.from({ length: n }, (_, i) => bridge(9 - i / n, 6));
+  const merged = insertMissedBridgeWaypoints({ pts2d, legEnds }, waypoints, bridges)!;
+  assert.equal(merged.length, 2 * n + 1);
+  assert.deepEqual(merged.slice(n + 1), points.slice(1));
+  assert.equal(tailReads, n + 1);
+  assert.ok(reads <= 5 * n);
+  return reads;
+};
+
+const { village } = makeFixtureVillage('medieval_town', 0, 0);
+const building = village.entries[0]!.placement;
+const verifyClearance = (n: number) => {
+  let visits = 0;
+  const distant = Array.from({ length: n }, (_, i) => ({
+    ...building,
+    get position() {
+      visits++;
+      return [i * 20, 12, 1000] as const;
+    },
+  }));
+  const rotated = {
+    ...building,
+    alias: 'first',
+    position: [20, 12, 8] as const,
+    footprint: [4, 10] as const,
+    facingDeg: 90 as const,
+  };
+  const sites = [
+    { ...village, name: 'one', padElevation: 12, placements: distant },
+    {
+      ...village,
+      name: 'two',
+      padElevation: 12,
+      placements: [rotated, { ...rotated, alias: 'second', footprint: [20, 20] as const }],
+    },
+  ];
+  const test = () => {
+    const at = indexRoadBuildings(sites);
+    const clear = Array.from({ length: n }, (_, i): Xz => [i, -100]);
+    assertWaypointsClearOfBuildings(road, clear, at, file);
+    assert.equal(at(25, 10)?.placement.alias, 'first');
+    assert.equal(at(25.01, 10)?.placement.alias, 'second');
+    assert.throws(
+      () => assertWaypointsClearOfBuildings(road, adjusted, at, file),
+      (e) =>
+        e instanceof WorldInputError &&
+        e.detail.actual === '(20, 6) inside two.first' &&
+        e.detail.span === road.span,
+    );
+  };
+  test();
+  assert.ok(visits <= 2 * n);
+  exhaustiveBounds(test);
+  assert.ok(visits >= n * n);
+};
+
+export const verifyWaypoints = () => {
+  for (const n of [32, 64]) {
+    checkSuggestions(n);
+    verifyClearance(n);
+  }
+  const small = measureMerge(128);
+  assert.ok(measureMerge(256) <= 2.1 * small);
+};

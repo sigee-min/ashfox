@@ -1,7 +1,7 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { chunkLodSteps } from './worldBorder';
 import type { GreedyMeshBuffers } from './worldBuffer';
-import { oceanExtent, outerChunkSubSteps } from './worldOceanBed';
+import { oceanExtent, oceanPadding, outerChunkSubSteps } from './worldOceanBed';
 import { buildWaterGrid, createCornerTable, resolveSharedCorner } from './worldWaterChutes';
 
 type Point = readonly [number, number];
@@ -72,6 +72,7 @@ export const appendOceanExtension = (product: WorldProduct, buf: GreedyMeshBuffe
   if (product.source.terrain.edge !== 'ocean') return;
   const hf = product.heightfield;
   const r = oceanExtent(hf);
+  const side = hf.chunksPerAxis + 2 * oceanPadding(hf);
   const scale = Math.max(4200, r + 2048) / r;
   const ids: number[] = [];
   for (const [dx, dz] of [
@@ -80,7 +81,8 @@ export const appendOceanExtension = (product: WorldProduct, buf: GreedyMeshBuffe
     [0, -1],
     [-1, 0],
   ] as const) {
-    for (let u = -r; u < r; u += hf.chunkSize) {
+    for (let i = 0; i < side; i++) {
+      const u = i * hf.chunkSize - r;
       const x = dx * u - dz * r;
       const z = dz * u + dx * r;
       const far: Point = [x * scale, z * scale];

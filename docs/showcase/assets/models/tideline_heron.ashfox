@@ -1,5 +1,6 @@
 ashfox 1
 model tideline_heron {
+  import "std/model/face/expressions" as lids;
   import "std/core/material/metal"{enamel_coat,enamel_ink,enamel_light,enamel_shade,enamel_signal,enamel_trim};
   export surface hero_paint{
    material=opaque;
@@ -14,6 +15,9 @@ model tideline_heron {
      signal=ramp(#ffc44d,vivid);
      shade=ramp(#425877,stone);
     }
+    stamp row = lids.lid_row(light);
+    stamp half = lids.lid_half(light);
+    stamp contact = lids.lid_contact(light, ink);
     stamp glance{
      size=(6px,4px);
      rect iris{x=1px;y=0px;width=4px;height=4px;fill=amber;}
@@ -35,6 +39,10 @@ model tideline_heron {
     chart crown:enamel_ink{}
     chart crest:enamel_shade{}
     chart gaze flat{fill=ink;stamp glance{face_role=eye;at=(0px,0px);protect=true;}}
+    chart lowered flat { fill = ink; stamp glance { at = (0px, 0px); protect = true; } stamp row { at = (1px, 0px); protect = true; } }
+    chart half flat { fill = ink; stamp glance { at = (0px, 0px); protect = true; } stamp half { at = (1px, 0px); protect = true; } }
+    chart slit flat { fill = ink; stamp glance { at = (0px, 0px); protect = true; } stamp half { at = (1px, 0px); protect = true; } stamp row { at = (1px, 3px); protect = true; } }
+    chart shut flat { fill = ink; stamp contact { at = (1px, 0px); protect = true; } }
     chart beak:enamel_trim{}
     chart point:enamel_signal{}
     tone painterly;
@@ -90,7 +98,7 @@ model tideline_heron {
             cube skull { origin = (-2u, 24u, -7u); size = (4u, 4u, 6u); surface = finish.skull; }
             cube crown { origin = (-2.5u, 28u, -6u); size = (5u, 1u, 7u); surface = finish.crown; pivot = (0u, 28.5u, -2.5u); rotation = (-7deg, 0deg, 0deg); }
             cube crest { origin = (-1u, 28.5u, 0u); size = (2u, 1u, 5u); surface = finish.crest; pivot = (0.0u, 29u, 2.5u); rotation = (-15deg, 0deg, 0deg); }
-            expression_slot gaze { origin = (2u, 25u, -6.5u); size = (3u, 2u); placement = lateral_pair; neutral = finish.gaze; }
+            expression_slot gaze { origin = (2u, 25u, -6.5u); size = (3u, 2u); placement = lateral_pair; neutral = finish.gaze; lowered = finish.lowered; half = finish.half; slit = finish.slit; shut = finish.shut; }
             bone bill {
               cube beak { origin = (-1u, 24u, -13u); size = (2u, 2u, 6u); surface = finish.beak; }
               cube point { origin = (-0.5u, 25u, -17u); size = (1u, 1u, 4u); surface = finish.point; }
@@ -103,6 +111,9 @@ model tideline_heron {
 
   export motion fish for HeroRig {
     duration = 2s; fps = 24; loop = loop;
+    expression gaze {
+      at 0.56s..0.598s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0.009s;
+    }
     track fan.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;
       key 0.5s = (8deg, 0deg, 0deg) linear;
@@ -142,6 +153,9 @@ model tideline_heron {
 
   export motion idle for HeroRig {
     duration = 3s; fps = 24; loop = loop;
+    expression gaze {
+      at 1.28s..1.315s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0.009s;
+    }
     track fan.rotation {
       key 0s = (0deg, 0deg, 0deg) linear;
       key 1.5s = (3deg, 0deg, 0deg) linear;
@@ -169,7 +183,7 @@ model tideline_heron {
     }
   }
 
-  settings { density = 16; forward = north; profile = creature; crowd = true; }
+  settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 60; }
   skeleton = HeroFrame;
   motions = [idle, fish];
   use HeroForm as body { rigging = HeroRig; finish = hero_paint; }

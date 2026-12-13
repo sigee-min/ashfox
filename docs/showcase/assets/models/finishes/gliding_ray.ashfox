@@ -1,5 +1,6 @@
 ashfox 1
 module gliding_ray_finish{
+import "std/model/face/expressions" as lids;
 import "std/core/material/metal"{enamel_coat,enamel_light,enamel_shade,enamel_trim};
 export surface hero_paint{
  material=opaque;
@@ -13,6 +14,9 @@ export surface hero_paint{
    signal=ramp(#fdc273,vivid);
    shade=ramp(#283f76,stone);
   }
+  stamp row = lids.lid_row(coat);
+  stamp half = lids.lid_half(coat);
+  stamp contact = lids.lid_contact(coat, shade);
   stamp glance{
    size=(6px,4px);
    rect iris{x=1px;y=0px;width=4px;height=4px;fill=trim;}
@@ -23,6 +27,27 @@ export surface hero_paint{
   chart mantle:enamel_coat{}
   chart ridge:enamel_shade{}
   chart gaze flat{fill=ink;stamp glance{face_role=eye;at=(0px,0px);protect=true;}}
+  chart lowered flat {
+    fill = ink;
+    stamp glance { at = (0px, 0px); protect = true; }
+    stamp row { at = (1px, 0px); protect = true; }
+  }
+  chart half flat {
+    fill = ink;
+    stamp glance { at = (0px, 0px); protect = true; }
+    stamp row { at = (1px, 0px); protect = true; }
+    stamp row { at = (1px, 3px); protect = true; }
+  }
+  chart slit flat {
+    fill = ink;
+    stamp glance { at = (0px, 0px); protect = true; }
+    stamp half { at = (1px, 0px); protect = true; }
+    stamp row { at = (1px, 3px); protect = true; }
+  }
+  chart shut flat {
+    fill = ink;
+    stamp contact { at = (1px, 0px); protect = true; }
+  }
   chart lobe:enamel_trim{}
   chart gill:enamel_shade{}
   chart port_web:enamel_coat{}

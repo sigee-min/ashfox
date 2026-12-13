@@ -1,10 +1,10 @@
-import { modelSchemas } from '../../../project/program/syntax/modelSchema';
 import type { Fraction } from './hirValues';
 import { withinDuration } from './motionValues';
 import { compareText } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
 import { formatDidYouMean } from '../../../project/source/suggest';
 import {
+  LAYER_MODES,
   GAIT_DEFAULT_FOOT_ANCHORS,
   GAIT_DEFAULT_IDS,
   GAIT_FOOT_ROLES,
@@ -22,7 +22,6 @@ import type { SourceSpan } from '../../../project/source/contract';
 import type { AssemblyContext, AssemblyState } from './assembly';
 import type { TypedRigContract } from './contract';
 
-const LAYER_MODES = modelSchemas.layer.fields.mode.type.values;
 /** Report a rig joint that lacks the channel an authored operation writes. */
 export const checkJointChannel = (
   context: AssemblyContext,
@@ -132,8 +131,9 @@ const readLayerMode = (
   prop: AssetPropertyDecl,
   fallback: LayerProps['mode'],
 ): LayerProps['mode'] => {
-  const value = nameValue(prop.value);
-  if (value === null || !(LAYER_MODES as readonly string[]).includes(value)) {
+  const name = nameValue(prop.value);
+  const value = LAYER_MODES.find((mode) => mode === name);
+  if (value === undefined) {
     context.issue(
       state.path,
       prop.span,
@@ -151,7 +151,7 @@ const readLayerMode = (
     );
     return fallback;
   }
-  return value as LayerProps['mode'];
+  return value;
 };
 
 const readLayerMirror = (

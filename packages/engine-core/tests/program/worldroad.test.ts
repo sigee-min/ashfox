@@ -1,3 +1,4 @@
+import { verifyWaypoints } from './roadwaypoints';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { RIVER_PROBE_WORLD, PLAYABLE_WORLD } from '../support/sealworlds';
@@ -58,6 +59,7 @@ world names {
   );
 };
 testPathNames();
+verifyWaypoints();
 
 const testSplineRoadsAndThreeBandGrading = (): void => {
   const unit = parseWorldSource(
