@@ -1,3 +1,4 @@
+import type { UvRemapRect } from './faceBounds';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
 
@@ -15,13 +16,6 @@ interface ReadableMeshBatch {
   readonly uvs: ArrayLike<number>;
   readonly colors: ArrayLike<number>;
   readonly indices: ArrayLike<number>;
-}
-
-interface UvRemapRect {
-  readonly u0: number;
-  readonly v0: number;
-  readonly uSpan: number;
-  readonly vSpan: number;
 }
 
 interface AxisSplit {

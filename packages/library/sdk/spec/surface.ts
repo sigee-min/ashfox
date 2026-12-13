@@ -77,6 +77,17 @@ export const SURFACE_TUNING = Object.freeze({
   detailScaleM: 0.08,
 } satisfies SurfaceTuningSpec);
 
+/** Atlas UV rectangle (minU, minV, maxU, maxV) shared by all vertices of one face. */
+export const POM_BOUNDS_ATTRIBUTE = '_POM_BOUNDS';
+export const POM_BOUNDS_LAYOUT = Object.freeze({
+  type: 'VEC4',
+  componentType: 5123,
+  normalized: true,
+  byteStride: 8,
+  components: 4,
+  max: 65535,
+} as const);
+
 /** Relief is expressed in metres on a one-metre voxel face. */
 export function validPomDepth(depth: unknown): depth is number {
   return typeof depth === 'number' && depth > 0 && depth <= 0.05;

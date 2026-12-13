@@ -111,6 +111,9 @@ const buildStructLod1 = (
       undefined,
       undefined,
       sampleLight(b),
+      collapsed.textures[b.textureId]?.pbr?.pomDepthM && b.pomBounds.length
+        ? b.pomBounds
+        : undefined,
     ),
   );
   return {

@@ -1,7 +1,7 @@
 import type { AmbientTuningSpec } from '../../../spec/ambient';
 import type { AtmoTuningSpec } from '../../../spec/atmo';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../../spec/look';
-import { SURFACE_TUNING } from '../../../spec/surface';
+import { POM_BOUNDS_ATTRIBUTE, SURFACE_TUNING } from '../../../spec/surface';
 import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../../spec/water';
 import { WETNESS_TUNING } from '../../../spec/wetness';
 import { WORLD_LIGHT_BAKE, type WorldLightBakeSpec } from '../../../spec/worldManifest';
@@ -36,6 +36,7 @@ import worldParticlesFragGlsl from './shaders/worldParticles.frag.glsl';
 import worldParticlesVertGlsl from './shaders/worldParticles.vert.glsl';
 import worldWeatherFragGlsl from './shaders/worldWeather.frag.glsl';
 import worldWeatherVertGlsl from './shaders/worldWeather.vert.glsl';
+import atlasPomGlsl from './shaders/atlasPom.glsl';
 import worldPomGlsl from './shaders/worldPom.glsl';
 import worldShadowBakeGlsl from './shaders/worldShadowBake.glsl';
 import worldSkyFragGlsl from './shaders/worldSky.frag.glsl';
@@ -156,6 +157,7 @@ function buildLightBakeHeader(bake: WorldLightBakeSpec = WORLD_LIGHT_BAKE): stri
 
 const AERIAL_SECTIONS = parseGlslSections(worldAerialGlsl);
 const FLORA_SECTIONS = parseGlslSections(worldFloraGlsl);
+const ATLAS_SECTIONS = parseGlslSections(atlasPomGlsl);
 const POM_SECTIONS = parseGlslSections(worldPomGlsl);
 const SHADOW_BAKE_SECTIONS = parseGlslSections(worldShadowBakeGlsl);
 
@@ -185,7 +187,7 @@ export function patchThreeTerrainArrayShaderSource(
   quality: LookQualitySpec = LOOK_QUALITY_TIERS.balanced,
 ): ThreeShaderSources {
   const vertPars = POM_SECTIONS.arr_vert_pars!;
-  const fragPars = `${buildPomTuningHeader(waterTuning, quality)}${SHARED_NOISE}\n${AERIAL_SECTIONS.surface_pars!}\n${POM_SECTIONS.arr_frag_pars!}`;
+  const fragPars = `${buildPomTuningHeader(waterTuning, quality)}${SHARED_NOISE}\n${AERIAL_SECTIONS.surface_pars!}\n${POM_SECTIONS.arr_frag_pars!}\n${POM_SECTIONS.pom_shared!}\n${POM_SECTIONS.terrain_surface!}`;
   return {
     vertexShader: vertexShader
       .replace('#include <common>', `#include <common>\n${vertPars}`)
@@ -203,6 +205,41 @@ export function patchThreeTerrainArrayShaderSource(
       .replace('#include <opaque_fragment>', POM_SECTIONS.arr_coat_frag!)
       .replace('#include <aomap_fragment>', POM_SECTIONS.arr_ao_frag!)
       .replace('#include <emissivemap_fragment>', POM_SECTIONS.arr_emissive_frag!),
+  };
+}
+
+function patchAtlasPom(
+  vertexShader: string,
+  fragmentShader: string,
+  water: WaterTuningSpec,
+  quality: LookQualitySpec,
+): ThreeShaderSources {
+  const attribute = POM_BOUNDS_ATTRIBUTE.toLowerCase();
+  const header = [
+    buildPomTuningHeader(water, quality),
+    SHARED_NOISE,
+    AERIAL_SECTIONS.surface_pars,
+    '#define ASHFOX_ATLAS_POM',
+    ATLAS_SECTIONS.atlas_pars,
+    POM_SECTIONS.pom_shared,
+  ].join('\n');
+  return {
+    vertexShader: vertexShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nattribute vec4 ' + attribute + ';\nflat varying vec4 vAshfoxBounds;',
+      )
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvAshfoxBounds = ' + attribute + ';'),
+    fragmentShader: fragmentShader
+      .replace(
+        '#include <roughnessmap_pars_fragment>',
+        '#include <roughnessmap_pars_fragment>\n' + header,
+      )
+      .replace('#include <logdepthbuf_fragment>', ATLAS_SECTIONS.atlas_setup!)
+      .replace(
+        '#include <aomap_fragment>',
+        '#ifdef USE_AOMAP\nfloat ashfoxStrength=mix(aoMapIntensity,1.0-ashfoxPomAo(0.0),ashfoxFade);\n#define aoMapIntensity ashfoxStrength\n#endif\n#include <aomap_fragment>',
+      ),
   };
 }
 
@@ -268,5 +305,6 @@ export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
   gradeHeader: buildGradeTuningHeader,
   particlesHeader: buildParticlesTuningHeader,
   lightBakeHeader: buildLightBakeHeader,
+  patchAtlasPom,
   patchTerrainArray: patchThreeTerrainArrayShaderSource,
 });

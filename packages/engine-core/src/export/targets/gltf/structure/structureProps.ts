@@ -1,3 +1,4 @@
+import { propFaceBounds } from '../../../../compiler/structure/mesh/faceBounds';
 import type { StructureProduct } from '../../../../compiler/structure/contract';
 import type { ProjectDocument, SceneNode } from '../../../../model';
 import type { CompiledModel } from '../../../../model/compiled';
@@ -164,6 +165,11 @@ const bakeCustomModelMesh = (
           : g.material,
       undefined,
       (matIdx) => matIdx !== undefined && ctx.matReg.materials[matIdx]?.normalTexture !== undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      g.texMeta?.tex.pbr?.pomDepthM && g.uvs ? propFaceBounds(g.uvs, g.indices) : undefined,
     ),
   );
   return { mesh: { name: assetKey, primitives }, bounds };

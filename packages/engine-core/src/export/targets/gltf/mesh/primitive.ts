@@ -11,6 +11,10 @@ import {
 } from './vertexLayout';
 import { weldPrimitiveGeometry } from './weld';
 import { quantizeUnitByte } from './unitByte';
+import {
+  POM_BOUNDS_ATTRIBUTE,
+  POM_BOUNDS_LAYOUT,
+} from '../../../../../../../packages/library/sdk/spec/surface';
 import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../../../../../packages/library/sdk/spec/worldManifest';
 
 interface PrimitiveStreams {
@@ -22,6 +26,7 @@ interface PrimitiveStreams {
   readonly waterCascade?: ArrayLike<number> | undefined;
   readonly skyAccess?: ArrayLike<number> | undefined;
   readonly skyExposure?: ArrayLike<number> | undefined;
+  readonly pomBounds?: ArrayLike<number> | undefined;
   readonly lightBake?: ArrayLike<number> | undefined;
   readonly joints: ArrayLike<number> | undefined;
   readonly colors: ArrayLike<number> | undefined;
@@ -59,6 +64,7 @@ const remapStreams = (
   waterCascade: remapOptional(streams.waterCascade, vertexCount, remap),
   skyAccess: remapOptional(streams.skyAccess, vertexCount, remap),
   skyExposure: remapOptional(streams.skyExposure, vertexCount, remap),
+  pomBounds: remapOptional(streams.pomBounds, vertexCount, remap),
   lightBake: remapOptional(streams.lightBake, vertexCount, remap),
   joints: remapOptional(streams.joints, vertexCount, remap),
   colors: remapOptional(streams.colors, vertexCount, remap),
@@ -112,6 +118,7 @@ const preparePrimitiveStreams = (
           skyAccess: streams.skyAccess,
           skyExposure: streams.skyExposure,
           lightBake: streams.lightBake,
+          pomBounds: streams.pomBounds,
           joints: streams.joints,
           colors: streams.colors,
           tangents: streams.tangents,
@@ -130,6 +137,7 @@ const preparePrimitiveStreams = (
           skyAccess: welded.skyAccess,
           skyExposure: welded.skyExposure,
           lightBake: welded.lightBake,
+          pomBounds: welded.pomBounds,
           joints: welded.joints,
           colors: welded.colors,
           tangents: welded.tangents,
@@ -266,6 +274,18 @@ const addLightBakeAttribute = (writer: GltfBinaryWriter, bytes: ArrayLike<number
   return writer.state.accessors.length - 1;
 };
 
+function addPomBounds(writer: GltfBinaryWriter, values: ArrayLike<number>): number {
+  const { byteStride, components, max, ...layout } = POM_BOUNDS_LAYOUT;
+  const data = Uint16Array.from(values, (v) => Math.round(v * max));
+  const bufferView = writer.addBufferView(new Uint8Array(data.buffer));
+  Object.assign(writer.state.bufferViews[bufferView]!, { target: 34962, byteStride });
+  return (
+    writer.state.accessors.push({ ...layout, bufferView, count: data.length / components }) - 1
+  );
+}
+
+const pomAttribute = (writer: GltfBinaryWriter, streams: PrimitiveStreams) =>
+  streams.pomBounds ? { [POM_BOUNDS_ATTRIBUTE]: addPomBounds(writer, streams.pomBounds) } : {};
 const buildPrimitiveAttributes = (
   writer: GltfBinaryWriter,
   streams: PrimitiveStreams,
@@ -306,6 +326,7 @@ const buildPrimitiveAttributes = (
     ...(skyAccessAcc !== undefined ? { _SKY_ACCESS: skyAccessAcc } : {}),
     ...(skyExposureAcc !== undefined ? { _SKY_EXPOSURE: skyExposureAcc } : {}),
     ...(lightBakeAcc !== undefined ? { [WORLD_LIGHT_BAKE_ATTRIBUTE]: lightBakeAcc } : {}),
+    ...pomAttribute(writer, streams),
     ...vertexColorAttribute(attr.color),
     ...(attr.joints !== undefined && attr.weights !== undefined
       ? { JOINTS_0: attr.joints, WEIGHTS_0: attr.weights }
@@ -329,6 +350,7 @@ export const compileGltfPrimitive = (
   skyAccess?: ArrayLike<number>,
   skyExposure?: ArrayLike<number>,
   lightBake?: ArrayLike<number>,
+  pomBounds?: ArrayLike<number>,
 ): GltfPrimitive => {
   const streams = preparePrimitiveStreams(
     {
@@ -341,6 +363,7 @@ export const compileGltfPrimitive = (
       skyAccess,
       skyExposure,
       lightBake,
+      pomBounds,
       joints,
       colors: colors?.values,
       tangents,
@@ -370,6 +393,7 @@ export const compileQuantizedGltfPrimitive = (
   skyAccess?: ArrayLike<number>,
   skyExposure?: ArrayLike<number>,
   lightBake?: ArrayLike<number>,
+  pomBounds?: ArrayLike<number>,
 ): GltfPrimitive => {
   const qPositions = normalizePositionsWithBounds(positions, bounds);
   const uvResult = uvs !== undefined ? encodeQuantizedUvs(uvs) : undefined;
@@ -395,5 +419,6 @@ export const compileQuantizedGltfPrimitive = (
     skyAccess,
     skyExposure,
     lightBake,
+    pomBounds,
   );
 };

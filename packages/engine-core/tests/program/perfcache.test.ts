@@ -164,6 +164,7 @@ const verifyAtlasSliceBoundary = (): void => {
   const batch = {
     layer: 'opaque' as const,
     textureId: tex.id,
+    pomBounds: [],
     positions: [],
     normals: [],
     uvs: [],

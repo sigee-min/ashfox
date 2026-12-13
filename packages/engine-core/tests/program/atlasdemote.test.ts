@@ -430,6 +430,7 @@ structure demote_parity {
   const one4 = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1];
   const rotBatch: StructureBakedBatch = {
     layer: 'opaque',
+    pomBounds: [],
     textureId: texRot.id,
     positions: [0, 0, 0, 3, 0, 0, 3, 2, 0, 0, 2, 0],
     normals: nz4,
@@ -439,6 +440,7 @@ structure demote_parity {
   };
   const slabBatch: StructureBakedBatch = {
     layer: 'opaque',
+    pomBounds: [],
     textureId: texSlab.id,
     positions: [
       0, 0, 0, 3, 0, 0, 3, 0.5, 0, 0, 0.5, 0, 4, 0, 0, 4.5, 0, 0, 4.5, 0.25, 0, 4, 0.25, 0,

@@ -12,6 +12,7 @@ export interface WeldMeshInput {
   readonly skyExposure?: ArrayLike<number>;
   /** `_LIGHT_BAKE` bytes (`0..255`, 4 per vertex), derived from position and normal; does not change the weld key. */
   readonly lightBake?: ArrayLike<number>;
+  readonly pomBounds?: ArrayLike<number>;
   readonly colors?: ArrayLike<number>;
   readonly tangents?: ArrayLike<number>;
   readonly joints?: ArrayLike<number>;
@@ -34,6 +35,7 @@ interface WeldedMeshResult {
   readonly skyAccess?: ArrayLike<number>;
   readonly skyExposure?: ArrayLike<number>;
   readonly lightBake?: ArrayLike<number>;
+  readonly pomBounds?: ArrayLike<number>;
   readonly colors?: ArrayLike<number>;
   readonly tangents?: ArrayLike<number>;
   readonly joints?: ArrayLike<number>;
@@ -129,6 +131,7 @@ const resolveAttributeLayout = (input: WeldMeshInput): AttributeLayout => {
     [input.waterCascade, n * 3, 'WeldMeshInput waterCascade must match VEC3 vertex count.'],
     [input.skyAccess, n, 'WeldMeshInput skyAccess must match SCALAR vertex count.'],
     [input.skyExposure, n, 'WeldMeshInput skyExposure must match SCALAR vertex count.'],
+    [input.pomBounds, n * 4, 'WeldMeshInput pomBounds must match VEC4 vertex count.'],
     [input.lightBake, n * 4, 'WeldMeshInput lightBake must match VEC4 vertex count.'],
     [input.tangents, n * 4, 'WeldMeshInput tangents must match VEC4 vertex count.'],
     [input.weights, n * 4, 'WeldMeshInput weights must match VEC4 vertex count.'],
@@ -148,6 +151,7 @@ const hashVertex = (input: WeldMeshInput, layout: AttributeLayout, v: number): n
   let h: number = FNV1A_OFFSET;
   h = hashSlice(h, input.positions, v * 3, 3);
   h = hashSlice(h, input.normals, v * 3, 3);
+  if (input.pomBounds) h = hashSlice(h, input.pomBounds, v * 4, 4);
   if (input.uvs) h = hashSlice(h, input.uvs, v * 2, 2);
   if (input.uv1) h = hashSlice(h, input.uv1, v * 2, 2);
   if (input.waterDepth) h = hashFloat(h, input.waterDepth[v]!);
@@ -217,6 +221,7 @@ const verticesEqual = (
 ): boolean =>
   sliceEq(input.positions, a * 3, b * 3, 3) &&
   sliceEq(input.normals, a * 3, b * 3, 3) &&
+  optionalSliceEq(input.pomBounds, a, b, 4) &&
   optionalSliceEq(input.uvs, a, b, 2) &&
   optionalSliceEq(input.uv1, a, b, 2) &&
   optionalSliceEq(input.waterDepth, a, b, 1) &&
@@ -392,6 +397,7 @@ const buildUnchangedResult = (
   ...(input.waterCascade ? { waterCascade: input.waterCascade } : {}),
   ...(input.skyAccess ? { skyAccess: input.skyAccess } : {}),
   ...(input.skyExposure ? { skyExposure: input.skyExposure } : {}),
+  ...(input.pomBounds ? { pomBounds: input.pomBounds } : {}),
   ...(input.lightBake ? { lightBake: input.lightBake } : {}),
   ...(input.colors && layout.colorStride > 0 ? { colors: input.colors } : {}),
   ...(input.tangents ? { tangents: input.tangents } : {}),
@@ -405,6 +411,8 @@ const buildUnchangedResult = (
   removedDegenerateTriangles: 0,
 });
 
+const copyBounds = (input: WeldMeshInput, order: Uint32Array, outVerts: number) =>
+  input.pomBounds ? { pomBounds: copyStridedFloat64(input.pomBounds, order, outVerts, 4) } : {};
 /** Welds identical vertices by spatial + attribute hash and strips degenerate triangles. */
 export const weldIndexedMesh = (input: WeldMeshInput): WeldedMeshResult => {
   const layout = resolveAttributeLayout(input);
@@ -434,6 +442,7 @@ export const weldIndexedMesh = (input: WeldMeshInput): WeldedMeshResult => {
     ...(input.skyExposure
       ? { skyExposure: copyStridedFloat64(input.skyExposure, order, outVerts, 1) }
       : {}),
+    ...copyBounds(input, order, outVerts),
     ...(input.lightBake
       ? { lightBake: copyStridedFloat64(input.lightBake, order, outVerts, 4) }
       : {}),

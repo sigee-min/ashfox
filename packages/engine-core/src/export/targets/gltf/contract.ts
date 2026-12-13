@@ -1,5 +1,6 @@
 import type { ResolvedCamera } from '../../../../../../packages/library/sdk/spec/camera';
 import type { ResolvedLook } from '../../../../../../packages/library/sdk/spec/look';
+import { POM_BOUNDS_ATTRIBUTE } from '../../../../../../packages/library/sdk/spec/surface';
 import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../../../../packages/library/sdk/spec/worldManifest';
 import type { HooksDocument } from '../../../hooks/contract';
 import type { ModelArmorMeta, ModelRigMeta } from '../../../hooks/armor/contract';
@@ -73,6 +74,7 @@ export interface GltfPrimitive {
     TEXCOORD_0?: number;
     TEXCOORD_1?: number;
     [WORLD_LIGHT_BAKE_ATTRIBUTE]?: number;
+    [POM_BOUNDS_ATTRIBUTE]?: number;
     _WATER_DEPTH?: number;
     _WATER_CASCADE?: number;
     _SKY_ACCESS?: number;

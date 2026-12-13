@@ -1,3 +1,4 @@
+import { propFaceBounds } from '../../../../compiler/structure/mesh/faceBounds';
 import type { StructureBakedBatch } from '../../../../compiler/structure/contract';
 import { DEMOTE_UV_EPS } from '../../../../compiler/structure/mesh/atlasDemote';
 import {
@@ -42,6 +43,7 @@ export interface SourceRgbaSlice {
 }
 
 export interface LayerDrawSource {
+  readonly pomBounds: readonly number[];
   readonly texId: string;
   readonly positions: ArrayLike<number>;
   readonly normals: ArrayLike<number>;
@@ -152,6 +154,7 @@ const propToDrawSource = (
 ): LayerDrawSource => {
   const vCount = prop.positions.length / 3;
   return {
+    pomBounds: prop.texture?.pbr?.pomDepthM ? propFaceBounds(prop.uvs, prop.indices) : [],
     texId: prop.texture?.id ?? '',
     positions: prop.positions,
     normals: prop.normals,
@@ -174,6 +177,7 @@ export const collectLayerSources = (
     const needsDemote = batchNeedsDemote(raw);
     return {
       texId: raw.textureId,
+      pomBounds: raw.pomBounds,
       positions: raw.positions,
       normals: raw.normals,
       uvs: raw.uvs.length > 0 ? raw.uvs : defaultUvs(raw.positions.length / 3),
