@@ -219,23 +219,12 @@ import { packShelfAtlas, packUniformGridAtlas } from '../../src/textures/atlas/p
     readonly height: number;
     readonly placements: Map<string, { x: number; y: number; width: number; height: number }>;
   }> | null => {
-    let totalArea = 0;
-    let maxSlotW = 0;
-    for (const item of items) {
-      const slotW = item.width + gutterPx;
-      totalArea += slotW * (item.height + gutterPx);
-      if (slotW > maxSlotW) maxSlotW = slotW;
-    }
-    const minReqW = maxSlotW > 0 ? maxSlotW - gutterPx + 2 * borderMarginPx : minDim;
-    const target = Math.max(minDim, minReqW, Math.ceil(Math.sqrt(totalArea * 1.05)));
-    let startWidth = minDim;
-    while (startWidth < target && startWidth < maxDim) startWidth *= 2;
     let best: {
       width: number;
       height: number;
       placements: Map<string, { x: number; y: number; width: number; height: number }>;
     } | null = null;
-    for (let width = startWidth; width <= maxDim; width *= 2) {
+    for (let width = minDim; width <= maxDim; width *= 2) {
       const packed = packOracle(items, width, maxDim, gutterPx, borderMarginPx);
       if (packed === null) continue;
       let height = minDim;
@@ -263,6 +252,20 @@ import { packShelfAtlas, packUniformGridAtlas } from '../../src/textures/atlas/p
   for (const [id, expected] of oracleAuto.placements) {
     assert.deepEqual(autoForward.placements.get(id), expected);
     assert.deepEqual(autoReversed.placements.get(id), expected);
+  }
+
+  const padded = { gutterPx: 4, borderMarginPx: 2, minDim: 16, maxDim: 2048 };
+  for (const [width, height] of [
+    [12, 2044],
+    [2044, 12],
+    [60, 60],
+  ] as const) {
+    const slots = [{ id: 'tile', width, height }];
+    const page = packMaxRectsAtlas(slots, padded);
+    assert.deepEqual(page, oracleAutoBest(slots, 4, 2, 16, 2048));
+    assert.ok(page);
+    assert.deepEqual([page.width, page.height], [width + 4, height + 4]);
+    assert.deepEqual(page.placements.get('tile'), { x: 2, y: 2, width, height });
   }
 
   // Empty input stays valid and deterministic.
@@ -314,4 +317,39 @@ import { packShelfAtlas, packUniformGridAtlas } from '../../src/textures/atlas/p
   });
   assert.ok(autoPacked);
   assert.equal(autoAttempts, 1, `auto-sizing ran ${autoAttempts} pack attempts`);
+}
+
+{
+  const policy = { gutterPx: 4, borderMarginPx: 2, maxDim: 16 };
+  const tile = { id: 'tile', width: 12, height: 12 };
+  const observer = { onPackAttempt: () => assert.fail('invalid input reached placement') };
+  for (const size of [0, -1, 15.5, 17, 32, Infinity, NaN]) {
+    for (const explicitSize of [
+      [size, 16],
+      [16, size],
+      [size, size],
+    ] as const) {
+      assert.equal(packMaxRectsAtlas([tile], { ...policy, explicitSize }, observer), null);
+    }
+  }
+  for (const bounds of [{ maxDim: 0 }, { maxDim: 16.5 }, { minDim: 32 }, { minDim: 0 }]) {
+    assert.equal(packMaxRectsAtlas([tile], { ...policy, ...bounds }, observer), null);
+  }
+  for (const explicitSize of [null, [16, 16]] as const) {
+    const options = { ...policy, explicitSize };
+    const packed = packMaxRectsAtlas([tile], options);
+    assert.ok(packed);
+    assert.deepEqual([packed.width, packed.height], [16, 16]);
+    assert.deepEqual(packed.placements.get('tile'), { x: 2, y: 2, width: 12, height: 12 });
+    assert.equal(packMaxRectsAtlas([{ ...tile, width: 13 }], options), null);
+    assert.throws(
+      () => packMaxRectsAtlas([tile, { ...tile, width: 1 }], options, observer),
+      /Duplicate atlas slot id "tile"/,
+    );
+    const pair = ['b', 'a'].map((id) => ({ id, width: 4, height: 4 }));
+    const result = packMaxRectsAtlas(pair, options);
+    assert.ok(result);
+    assert.deepEqual([...result.placements.keys()], ['a', 'b']);
+    assert.deepEqual(result, packMaxRectsAtlas(pair.reverse(), options));
+  }
 }

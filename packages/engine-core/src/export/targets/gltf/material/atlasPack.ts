@@ -1,5 +1,7 @@
 import type { TextureFilter } from '../../../../model/textureFilter';
-import type { CanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
+import { exactByteLength } from '../../../../textures/limits';
+import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
+import { sealCanonicalRgba } from '../../../../textures/textureRecipe/raster';
 import type { GltfSampler } from '../contract';
 
 export interface MegaAtlasRect {
@@ -180,23 +182,13 @@ const fillPaddedSolidRgba = (
   }
 };
 
-/** Wrap raw RGBA bytes as a frozen CanonicalTextureRaster for PNG encoding. */
-export const wrapCanonicalRgba = (
-  width: number,
-  height: number,
-  bytes: Uint8Array,
-): CanonicalTextureRaster => ({
-  width,
-  height,
-  rgba: Object.freeze({
-    length: bytes.length,
-    at: (i: number) => bytes[i]!,
-    copy: () => new Uint8Array(bytes),
-    *[Symbol.iterator]() {
-      for (let i = 0; i < bytes.length; i += 1) yield bytes[i]!;
-    },
-  }),
-});
+/** Consume a finished RGBA8 page synchronously. No raster or writable alias escapes. */
+export const encodeAtlasPng = (width: number, height: number, bytes: Uint8Array): Uint8Array => {
+  if (exactByteLength(bytes) !== width * height * 4) {
+    throw new RangeError('Atlas pixels must contain exactly four bytes per texel.');
+  }
+  return encodeCanonicalPng({ width, height, rgba: sealCanonicalRgba(bytes) });
+};
 
 /** Blit an auxiliary atlas channel image or fill with a solid fallback RGBA value. */
 export const blitAtlasAuxChannel = (

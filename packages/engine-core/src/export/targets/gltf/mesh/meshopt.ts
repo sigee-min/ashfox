@@ -1,3 +1,4 @@
+import { meshoptDecodedSize, type MeshoptViewSpec } from './meshoptSpec';
 import { groupFaceTriangles } from './meshoptFaces';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 
@@ -13,6 +14,8 @@ import {
   WORLD_LIGHT_ST_ATTRIBUTE,
   WORLD_SKY_EDGE_ATTRIBUTE,
 } from '../../../../../../../packages/library/sdk/spec/worldManifest';
+
+export { MAX_DECODED_VIEW_BYTES, meshoptDecodedSize, type MeshoptViewSpec } from './meshoptSpec';
 
 interface ReorderCandidate {
   vertexView: number;
@@ -351,14 +354,6 @@ const reorderMeshData = (compiled: CompiledGltf): CompiledGltf => {
   return binary ? { ...compiled, binary } : compiled;
 };
 
-/** Descriptor for encoding or decoding a single `EXT_meshopt_compression` bufferView. */
-export interface MeshoptViewSpec {
-  readonly count: number;
-  readonly byteStride: number;
-  readonly mode: 'ATTRIBUTES' | 'TRIANGLES' | 'INDICES';
-  readonly filter?: 'NONE' | 'OCTAHEDRAL' | 'QUATERNION' | 'EXPONENTIAL';
-}
-
 const meshoptInit: {
   encoderReady: boolean;
   decoderReady: boolean;
@@ -425,8 +420,9 @@ export const decodeMeshoptGltfView = (
   compressed: Uint8Array,
   spec: MeshoptViewSpec,
 ): Uint8Array | null => {
-  if (!isMeshoptDecoderReady() || spec.count < 0 || spec.byteStride <= 0) return null;
-  const decoded = new Uint8Array(spec.count * spec.byteStride);
+  const size = meshoptDecodedSize(spec);
+  if (!size || !compressed.byteLength || !isMeshoptDecoderReady()) return null;
+  const decoded = new Uint8Array(size);
   try {
     MeshoptDecoder.decodeGltfBuffer(
       decoded,

@@ -625,6 +625,7 @@
       "packages/engine-core/tests/project/worldweathervfx.test.ts": 150,
       "packages/engine-core/tests/project/worldwireload.test.ts": 177,
       "packages/engine-core/tests/textures/atlaspack.test.ts": 61,
+      "packages/engine-core/tests/textures/atlaspng.test.ts": 59,
       "packages/engine-core/tests/textures/color.test.ts": 4,
       "packages/engine-core/tests/textures/colorauthority.test.ts": 626,
       "packages/engine-core/tests/textures/crackpattern.test.ts": 164,
@@ -641,6 +642,7 @@
     },
     "cli": {
       "apps/cli/tests/integration/armorequip.test.ts": 7548,
+      "apps/cli/tests/integration/atlasuv.test.ts": 3774,
       "apps/cli/tests/integration/audit.test.ts": 31779,
       "apps/cli/tests/integration/build.test.ts": 23235,
       "apps/cli/tests/integration/cachemetadata.test.ts": 12153,

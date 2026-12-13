@@ -1,30 +1,13 @@
 import {
-  decodeMeshoptGltfView,
+  MAX_DECODED_VIEW_BYTES,
   encodeGlbContainer,
   encodeMeshoptGltfView,
   parseGlbContainer,
-  type MeshoptViewSpec,
 } from '@ashfox/engine-core/exports/atlas';
 import { align4, clamp01 } from '@ashfox/internal-contracts';
+import { decodeViewBytes, type GlbBufferView } from './glbView';
 
-export interface GlbBufferView {
-  buffer?: number;
-  byteOffset?: number;
-  byteLength: number;
-  byteStride?: number;
-  target?: number;
-  extensions?: {
-    EXT_meshopt_compression?: {
-      buffer: number;
-      byteOffset: number;
-      byteLength: number;
-      byteStride: number;
-      count: number;
-      mode: string;
-      filter?: string;
-    };
-  };
-}
+export type { GlbBufferView } from './glbView';
 
 interface GlbImage {
   bufferView?: number;
@@ -278,48 +261,57 @@ export const accessorByteSpan = (gltf: GlbJson, idx: number) => {
   };
 };
 
-const toMeshoptSpec = (
-  meshopt: NonNullable<NonNullable<GlbBufferView['extensions']>['EXT_meshopt_compression']>,
-): MeshoptViewSpec => ({
-  count: meshopt.count,
-  byteStride: meshopt.byteStride,
-  mode: meshopt.mode as MeshoptViewSpec['mode'],
-  ...(meshopt.filter ? { filter: meshopt.filter as MeshoptViewSpec['filter'] } : {}),
-});
-
-const decodeViewBytes = (bv: GlbBufferView, binChunk: Uint8Array): Uint8Array | null => {
-  const meshopt = bv.extensions?.EXT_meshopt_compression;
-  if (!meshopt) {
-    const start = bv.byteOffset ?? 0;
-    return binChunk.subarray(start, start + bv.byteLength);
-  }
-  if (meshopt.buffer !== 0) return null;
-  const compressed = binChunk.subarray(meshopt.byteOffset, meshopt.byteOffset + meshopt.byteLength);
-  return decodeMeshoptGltfView(compressed, toMeshoptSpec(meshopt));
-};
-
 const isSupportedVec2Accessor = (acc: NonNullable<GlbJson['accessors']>[number]): boolean =>
   acc.bufferView !== undefined &&
   !acc.sparse &&
   acc.type === 'VEC2' &&
-  Boolean(acc.count) &&
+  Number.isSafeInteger(acc.count) &&
+  acc.count! > 0 &&
+  acc.count! * 8 <= MAX_DECODED_VIEW_BYTES &&
   (acc.componentType === 5126 || (acc.componentType === 5123 && Boolean(acc.normalized)));
+
+const isComponentAligned = (offset: number, viewOffset: number, stride: number, bytes: number) =>
+  offset % bytes === 0 && (offset + viewOffset) % bytes === 0 && stride % bytes === 0;
 
 const resolveVec2AccessorLayout = (gltf: GlbJson, accessorIdx: number) => {
   const acc = gltf.accessors?.[accessorIdx];
   if (!acc || !isSupportedVec2Accessor(acc)) return null;
-  const bv = gltf.bufferViews?.[acc.bufferView!];
-  const meshopt = bv?.extensions?.EXT_meshopt_compression;
-  if (!bv || (meshopt ? meshopt.buffer !== 0 : (bv.buffer ?? 0) !== 0)) return null;
-  const compSize = acc.componentType === 5126 ? 4 : 2;
+  const span = accessorByteSpan(gltf, accessorIdx);
+  if (!span) return null;
+  const bv = gltf.bufferViews![span.bv]!;
+  const meshopt = bv.extensions?.EXT_meshopt_compression;
+  const stride = span.stride ?? span.elemBytes;
+  if (
+    !Number.isSafeInteger(stride) ||
+    stride < span.elemBytes ||
+    stride > 256 ||
+    stride % 4 !== 0
+  ) {
+    return null;
+  }
+  if (meshopt && bv.byteStride !== undefined && bv.byteStride !== stride) return null;
+  if (
+    !Number.isSafeInteger(span.start) ||
+    span.start < 0 ||
+    !isComponentAligned(
+      span.start,
+      bv.byteOffset ?? 0,
+      stride,
+      COMPONENT_BYTES[acc.componentType!]!,
+    ) ||
+    !Number.isSafeInteger(span.end) ||
+    span.end > bv.byteLength
+  ) {
+    return null;
+  }
   return {
     acc,
     bv,
     meshopt,
     count: acc.count!,
     isFloat: acc.componentType === 5126,
-    stride: meshopt?.byteStride ?? bv.byteStride ?? compSize * 2,
-    baseOffset: acc.byteOffset ?? 0,
+    stride,
+    baseOffset: span.start,
   };
 };
 
@@ -412,7 +404,7 @@ const appendRewrittenView = (
     bv.byteOffset = append(raw);
     return;
   }
-  const encoded = encodeMeshoptGltfView(raw, toMeshoptSpec(meshopt));
+  const encoded = encodeMeshoptGltfView(raw, meshopt);
   if (!encoded) throw new Error('Cannot recompress rewritten GLB UV bufferView');
   meshopt.byteOffset = append(encoded);
   meshopt.byteLength = encoded.byteLength;
