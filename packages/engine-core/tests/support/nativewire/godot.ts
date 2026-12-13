@@ -47,6 +47,14 @@ const bindings = {
   bool: Boolean,
   is_finite: Number.isFinite,
   floorf: Math.floor,
+  floori: Math.floor,
+  ceili: Math.ceil,
+  roundi: Math.round,
+  maxi: Math.max,
+  mini: Math.min,
+  maxf: Math.max,
+  sqrt: Math.sqrt,
+  clampf: (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi)),
   roundf: (v: number) => Math.sign(v) * Math.round(Math.abs(v)),
   gd_append: (v: unknown[], item: unknown) => {
     v.push(item);
@@ -224,9 +232,6 @@ export function godotSchedule(runtime: string) {
   const primitives = {
     ...bindings,
     ids: (v: object) => Object.keys(v).map(Number),
-    maxi: Math.max,
-    maxf: Math.max,
-    clampf: (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi)),
     subtract: (a: number[], b: number[]) => a.map((v, i) => v - b[i]!),
     nearestVector: (a: number[], b: number[]) => a.map((v, i) => Math.max(v, -b[i]!, 0)),
     order: (items: unknown[], less: (a: unknown, b: unknown) => boolean) =>
@@ -252,9 +257,6 @@ export function godotParticleBudget(runtime: string) {
   const source = transpileClass('ParticleBudget', block[1]!.split('\n'));
   const primitives = {
     ...bindings,
-    mini: Math.min,
-    roundi: Math.round,
-    floori: Math.floor,
     clampi: (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n)),
   };
   return new Function(...Object.keys(primitives), source + '\nreturn ParticleBudget;')(
@@ -308,13 +310,6 @@ const ambientPrimitives = {
   gd_get: (v: unknown, key: string, fallback: unknown) => dictionary(v)[key] ?? fallback,
   range: (a: number, b?: number) =>
     Array.from({ length: b === undefined ? a : b - a }, (_, i) => i + (b === undefined ? 0 : a)),
-  mini: Math.min,
-  maxi: Math.max,
-  maxf: Math.max,
-  ceili: Math.ceil,
-  roundi: Math.round,
-  sqrt: Math.sqrt,
-  clampf: (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v)),
   clampi: (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v)),
   RegEx: {
     new: () => {
@@ -413,10 +408,6 @@ export function godotPointPool(runtime: string) {
   const primitives = {
     ...bindings,
     _bins: Object.create(null),
-    floori: Math.floor,
-    ceili: Math.ceil,
-    maxi: Math.max,
-    sqrt: Math.sqrt,
     Vector2i: (x: number, z: number) => [x, z].join(','),
     Vector3: (x: number, y: number, z: number) => [x, y, z],
     AshfoxWorldWire: {
@@ -476,14 +467,9 @@ export function godotAmbience(runtime: string) {
   const primitives = {
     ...bindings,
     INF: Infinity,
-    sqrt: Math.sqrt,
     exp: Math.exp,
     pow: Math.pow,
-    maxi: Math.max,
-    mini: Math.min,
     minf: Math.min,
-    maxf: Math.max,
-    clampf: (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi)),
     AMBIENCE_RAIN_REGION: JSON.parse(runtime.match(/^const AMBIENCE_RAIN_REGION := (.*)$/m)![1]!),
     WORLD_AMBIENCE_TUNING: JSON.parse(runtime.match(/^const WORLD_AMBIENCE_TUNING := (.*)$/m)![1]!),
     order: (items: unknown[], less: (a: unknown, b: unknown) => boolean) =>
