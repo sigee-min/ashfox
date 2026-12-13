@@ -336,9 +336,24 @@ function createWorldHandle(
     }
   };
   let initRenderer = worldOpts?.renderer ?? runtimeRenderer;
+  const attachPost = (renderer: THREE.WebGLRenderer, enabled: boolean): void => {
+    post = createAshfoxWorldPost(renderer, scene, { quality });
+    post.setEnabled(enabled);
+    const spec = LOOK_QUALITY_TIERS[quality];
+    floraEnvironment.alphaToCoverage = floraCoverage(
+      spec,
+      threeAdapter().renderer.selectHdrSamples(renderer, spec.msaaSamples),
+    );
+    for (const mat of floraClones.values()) {
+      if (mat.name === 'world_scatter' || mat.alphaTest <= 0) continue;
+      mat.alphaToCoverage = floraEnvironment.alphaToCoverage;
+      mat.needsUpdate = true;
+    }
+  };
   const attachAtmosphere = (
     renderer?: THREE.WebGLRenderer,
     camera?: THREE.Camera,
+    atmosphereEnabled = true,
   ): AshfoxWorldAtmosphere => {
     if (renderer) initRenderer = renderer;
     if (camera) attachedCamera = camera;
@@ -349,7 +364,7 @@ function createWorldHandle(
         wetnessController: wetness,
       });
       atmosphere.attach(root, camera);
-      atmosphere.setEnabled(true);
+      atmosphere.setEnabled(atmosphereEnabled);
       atmosphere.setShoreGrid(waterMeshes.size > 0 ? underwater.getWaterGrid() : null);
       for (const entity of dynamicEntities) {
         prepareDynamicEntityWetExposure(entity);
@@ -365,20 +380,6 @@ function createWorldHandle(
           weatherMultiplier: weather?.fogMultiplier ?? 1,
           bake: true,
         });
-      }
-    }
-    if (renderer && !post && worldOpts?.enablePost !== false) {
-      post = createAshfoxWorldPost(renderer, scene, { quality });
-      post.setEnabled(true);
-      const spec = LOOK_QUALITY_TIERS[quality];
-      floraEnvironment.alphaToCoverage = floraCoverage(
-        spec,
-        threeAdapter().renderer.selectHdrSamples(renderer, spec.msaaSamples),
-      );
-      for (const mat of floraClones.values()) {
-        if (mat.name === 'world_scatter' || mat.alphaTest <= 0) continue;
-        mat.alphaToCoverage = floraEnvironment.alphaToCoverage;
-        mat.needsUpdate = true;
       }
     }
     syncWaterAtmo();
@@ -516,18 +517,22 @@ function createWorldHandle(
       lighting.setQuality(quality, scene);
       updateWorldPomQuality(root, quality);
       ambience?.setQuality(quality);
-      const attached = Boolean(atmosphere);
+      const attached = atmosphere?.isAttached();
+      const atmosphereEnabled = atmosphere?.isActive();
+      const postEnabled = post?.isEnabled();
       post?.dispose();
       post = undefined;
       atmosphere?.dispose();
       atmosphere = undefined;
-      for (const entry of ownedWaterMats.values()) {
-        entry.surface.dispose();
-        for (const variant of entry.variants.values()) variant.dispose();
+      // Geometry variants share the surface uniforms, including each body's authored ripple map.
+      for (const { surface } of ownedWaterMats.values()) {
+        surface.uniforms.uWaterCausticOctaves!.value =
+          LOOK_QUALITY_TIERS[quality].waterCausticOctaves;
       }
-      ownedWaterMats.clear();
-      syncWaterBinding();
-      if (attached) attachAtmosphere(initRenderer, attachedCamera);
+      if (attached) {
+        attachAtmosphere(initRenderer, attachedCamera, atmosphereEnabled);
+      }
+      if (initRenderer && postEnabled !== undefined) attachPost(initRenderer, postEnabled);
     },
     setTimeStage(stage) {
       const hit = manifest.worldState?.timeStages.find((s) => s.stage === stage);
@@ -602,7 +607,11 @@ function createWorldHandle(
     updateFlora(dt) {
       if (!disposed && dt > 0) floraTimeUniform.advance(dt);
     },
-    attachAtmosphere,
+    attachAtmosphere(renderer, camera) {
+      const effect = attachAtmosphere(renderer, camera);
+      if (renderer && !post && worldOpts?.enablePost !== false) attachPost(renderer, true);
+      return effect;
+    },
     render: (camera) => {
       if (activeCamera) applyWorldLens(camera, activeCamera);
       if (post && post.render(camera)) return true;
@@ -778,7 +787,7 @@ function createWorldHandle(
     syncWaterBinding();
     (sceneUd.__ashfoxBeforeRender ??= []).push(beforeRenderHook);
     if (worldOpts?.enableAtmosphere ?? Boolean(initRenderer)) {
-      attachAtmosphere(initRenderer, worldOpts?.camera ?? runtimeCamera);
+      handle.attachAtmosphere(initRenderer, worldOpts?.camera ?? runtimeCamera);
     }
     return handle;
   } catch (err) {

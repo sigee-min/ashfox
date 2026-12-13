@@ -11,7 +11,7 @@ import {
   WORLD_SKY_FRAGMENT_GLSL,
   WORLD_WATER_TUNING,
 } from '../../src/exports/worldSdk';
-import { verifyDisableAtmosphereOpt } from '../support/worldintent';
+import { verifyWorldIntent } from '../support/worldintent';
 import type {
   AshfoxWorldAtmosphere,
   AshfoxWorldTimeStage,
@@ -199,13 +199,13 @@ const run = async (): Promise<void> => {
     noShadowAtmo.dispose();
     assert.equal(scene.getObjectByName('ashfoxWorldSunLight'), undefined);
     verifyNightFill(createAtmo);
+    await verifyWorldIntent(mod.exports);
   } finally {
     THREE.CubeCamera.prototype.update = origCubeUpdate;
     THREE.PMREMGenerator.prototype.fromCubemap = origFromCubemap;
   }
   origEnv.dispose();
   verifyPhase5QualityAndAtmo(mod.exports);
-  await verifyDisableAtmosphereOpt(mod.exports);
 };
 
 type CreateAtmo = (
