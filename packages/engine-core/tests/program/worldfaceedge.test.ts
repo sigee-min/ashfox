@@ -7,8 +7,13 @@ import {
 } from '../../../../packages/library/sdk/spec/worldManifest';
 import {
   atlasTileIndex,
+  isNaturalTerrainLayer,
   resolveAnyTileLayer,
 } from '../../src/export/targets/gltf/world/worldAtlas';
+import {
+  terrainContactFlags,
+  TERRAIN_TILE_METADATA,
+} from '../../src/export/targets/gltf/world/worldAtlasPbr';
 import {
   createTerrainMeshBuffers,
   pushTerrainQuad,
@@ -29,6 +34,8 @@ import { bakeSkyExposureField } from '../../src/export/targets/gltf/world/worldS
 import { buildWorldTerrainTextures } from '../../src/export/targets/gltf/world/worldChunk';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { parseWorldSource } from '../../src/project/world';
+import { ensureChunkColumnScratch } from '../../src/export/targets/gltf/world/worldColumns';
+import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
 import { makeTestChunkVolume } from '../support/chunkvolume';
 import { compileTestWorld } from '../support/world';
 import { parseGlb, readAccessorBytes } from './blockglb';
@@ -45,14 +52,34 @@ const TIMBER = resolveAnyTileLayer('arch_timber_frame');
 const GRASS = atlasTileIndex('grass_top');
 const DIRT = atlasTileIndex('dirt');
 
+const testTerrainContactMetadata = (): void => {
+  const remapped = {
+    ...TERRAIN_TILE_METADATA,
+    snow_top: { ...TERRAIN_TILE_METADATA.snow_top, module: 'stone' },
+    glacier_crust: { module: 'snow', natural: true },
+  } as const;
+  const tiles = [
+    'glacier_crust',
+    'snow_top',
+    'asphalt_road',
+    'concrete_slab',
+    'alpine_rock',
+  ] as const;
+  assert.deepEqual([...terrainContactFlags(tiles, remapped)], [1, 1, 0, 0, 1]);
+  for (const tile of ['asphalt_road', 'concrete_slab'] as const) {
+    assert.equal(isNaturalTerrainLayer(atlasTileIndex(tile)), false);
+  }
+};
+
 const makeVol = (n = 8, height = 10): ChunkVoxelVolume =>
   makeTestChunkVolume({ originX: 0, originZ: 0, n, minY: 0, height, skyLightFill: 255 });
 
-const setWaterTop = (vol: ChunkVoxelVolume, cx: number, cz: number, ly: number): void => {
-  const px = cx + 1;
-  const pz = cz + 1;
-  vol.waterTopLy[pz * vol.stride + px] = ly;
-  vol.wetCol[pz * vol.stride + px] = 1;
+const stampWater = (cx: number, cz: number, waterTop: number): ChunkVoxelVolume => {
+  const n = 8;
+  const scratch = ensureChunkColumnScratch(null, n * n + 1);
+  scratch.heights.fill(1);
+  scratch.waterTops[cz * n + cx] = waterTop;
+  return buildChunkVoxelVolume(minimalWorld, scratch, 0, 0, n, 1, 1, { minY: 0, maxY: 10 });
 };
 
 /** Direction vectors for each of the four face edges `(-U, +U, -V, +V)`. */
@@ -130,10 +157,9 @@ const testAllSevenEdgeKindsOnAllFourEdges = (): void => {
 
       // Kind 5: water contact (dry face meeting water in front-beside or beside cell).
       {
-        const vol = makeVol();
+        const vol = stampWater(cx + dx, cz + dz, ly + dy + 1);
         setVoxelLocal(vol, cx, ly, cz, STONE);
         setVoxelLocal(vol, cx - nx, ly - ny, cz - nz, STONE);
-        setWaterTop(vol, cx + dx, cz + dz, ly + dy);
         const kinds = unpackFaceEdgeKinds(faceEdgeClassifier(vol, faceIdx)(cx, ly, cz, STONE));
         assert.equal(kinds[edge], WORLD_FACE_EDGE.kindWaterContact, `kind 5 water (${label})`);
       }
@@ -158,16 +184,20 @@ const testAllSevenEdgeKindsOnAllFourEdges = (): void => {
     assert.equal(kinds[2], WORLD_FACE_EDGE.kindGroundContact, 'vertical bottom on dirt');
   }
 
-  // Submerged vertical pier wall crossing the waterline on +V is water contact on +V.
-  {
-    const vol = makeVol();
-    setVoxelLocal(vol, 3, 4, 3, STONE);
-    setVoxelLocal(vol, 3, 5, 3, STONE);
-    setWaterTop(vol, 3, 4, 4);
-    const submergedKinds = unpackFaceEdgeKinds(faceEdgeClassifier(vol, 2)(3, 4, 3, STONE));
-    assert.equal(submergedKinds[3], WORLD_FACE_EDGE.kindWaterContact, 'submerged +V waterline');
-    const dryAboveKinds = unpackFaceEdgeKinds(faceEdgeClassifier(vol, 2)(3, 5, 3, STONE));
-    assert.equal(dryAboveKinds[2], WORLD_FACE_EDGE.kindWaterContact, 'dry -V waterline');
+  // The pier crosses the surface between the last wet voxel and the first dry one.
+  for (const [waterTop, top] of [
+    [4, 3],
+    [4.5, 4],
+  ] as const) {
+    const vol = stampWater(3, 4, waterTop);
+    assert.equal(vol.waterTopLy[5 * vol.stride + 4], top);
+    for (let y = 3; y <= 6; y += 1) setVoxelLocal(vol, 3, y, 3, STONE);
+    const classify = faceEdgeClassifier(vol, 2);
+    const wet = unpackFaceEdgeKinds(classify(3, top, 3, STONE));
+    const dry = unpackFaceEdgeKinds(classify(3, top + 1, 3, STONE));
+    assert.equal(wet[3], WORLD_FACE_EDGE.kindWaterContact, 'submerged +V waterline');
+    assert.equal(dry[2], WORLD_FACE_EDGE.kindWaterContact, 'dry -V waterline');
+    assert.equal(dry[3], WORLD_FACE_EDGE.kindContinue, 'dry +V above waterline');
   }
 };
 
@@ -438,6 +468,7 @@ const testChunkGlbContractAndValidation = async (): Promise<void> => {
   assert.deepEqual([report.issues.numErrors, report.issues.numWarnings], [0, 0]);
 };
 
+testTerrainContactMetadata();
 testAllSevenEdgeKindsOnAllFourEdges();
 testGreedyMergeSplitsOnMixedOuterEdges();
 testUvRemapAndNonGreedyDefault();

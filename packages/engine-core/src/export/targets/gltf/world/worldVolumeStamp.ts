@@ -261,9 +261,10 @@ const recordColumnMeta = (
   isHalo: boolean,
 ): void => {
   vol.colTops[pIdx] = colTop;
-  const wet = isWetColumn(scratch.heights[cIdx]!, scratch.waterTops[cIdx]!);
+  const waterTop = scratch.waterTops[cIdx]!;
+  const wet = isWetColumn(scratch.heights[cIdx]!, waterTop);
   vol.wetCol[pIdx] = wet ? 1 : 0;
-  vol.waterTopLy[pIdx] = wet ? Math.floor((scratch.waterTops[cIdx]! - vol.minY) / vol.stepY) : -1;
+  vol.waterTopLy[pIdx] = wet ? Math.ceil((waterTop - vol.minY) / vol.stepY) - 1 : -1;
   if (vol.topRot90) vol.topRot90[pIdx] = isHalo ? 0 : (scratch.flags[cIdx]! & 16) !== 0 ? 1 : 0;
 };
 

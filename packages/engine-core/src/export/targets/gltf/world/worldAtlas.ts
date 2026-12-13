@@ -15,7 +15,8 @@ import {
   ARCH_SURFACE_ROLES,
   PROP_SURFACE_ROLES,
   TERRAIN_TILE_FAMILIES,
-  TILE_STD_MODULE,
+  TERRAIN_TILE_METADATA,
+  terrainContactFlags,
   appendArchTileSurfaces,
   appendPropTileSurfaces,
   type ArchSurfaceRole,
@@ -157,30 +158,17 @@ const SLOT_ALBEDO_TINTS: Readonly<Partial<Record<TerrainAtlasSlot, Rgb>>> = {
 
 /** Semantic surface group for a terrain atlas tile. */
 export const terrainTileModule = (tile: TerrainAtlasTile): TerrainTileModule =>
-  TILE_STD_MODULE[tile]!;
+  TERRAIN_TILE_METADATA[tile].module;
 
 export const ATLAS_SLOT_COUNT = ATLAS_SLOTS.length;
 
-const NATURAL_TERRAIN_MODULES: ReadonlySet<TerrainTileModule> = new Set([
-  'earth',
-  'ground',
-  terrainTileModule('snow_top'),
-  'foliage',
-  'gravel',
-  'cliff',
-  'basalt',
-  'cave',
-]);
-
-const NATURAL_TERRAIN_FLAGS = Uint8Array.from(ATLAS_SLOTS, (slot, idx) => {
-  if (idx >= PROP_SLOT_START) return 0;
-  const tile = slot.tile as TerrainAtlasTile;
-  return tile === 'alpine_rock' || NATURAL_TERRAIN_MODULES.has(TILE_STD_MODULE[tile]!) ? 1 : 0;
-});
+const NATURAL_TERRAIN_FLAGS = terrainContactFlags(
+  TERRAIN_ALBEDO_SLOTS.map(albedoTile),
+  TERRAIN_TILE_METADATA,
+);
 
 /** Whether an atlas layer belongs to a natural-terrain block category (ground, rock, soil, snow). */
-export const isNaturalTerrainLayer = (layer: number): boolean =>
-  layer >= 0 && layer < ATLAS_SLOT_COUNT && NATURAL_TERRAIN_FLAGS[layer] === 1;
+export const isNaturalTerrainLayer = (layer: number): boolean => NATURAL_TERRAIN_FLAGS[layer] === 1;
 
 export const isArchitectureAtlasLayer = (layer: number): boolean =>
   layer >= ARCH_SLOT_START && layer < ATLAS_SLOT_COUNT;
