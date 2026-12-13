@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { crossesAuthoredDeck, fitBridgeBends } from '../../src/compiler/world/bridgeColumns';
+import type { ResolvedBridgePlan } from '../../src/compiler/world/bridgeSynth';
 import type { WorldCompiledBridge, WorldProduct } from '../../src/compiler/world/contract';
 import type { WorldKitStamp } from '../../src/compiler/world/contractCivil';
 import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
@@ -22,6 +24,41 @@ import { compileWithStdLook } from '../support/look';
  * variable spans, ground their abutments and piers on the terrain, stamp identically in every
  * chunk that sees them (K >= 2), and fail closed when the kit is not imported.
  */
+
+// Crossings through a deck and bends meeting one side have different ownership.
+for (const sign of [-1, 1]) {
+  const grid = { size: 64, chunkSize: 32, gridSize: 65 };
+  const deck: ResolvedBridgePlan = {
+    name: 'arch',
+    onRoad: 'road',
+    at: [0, 0],
+    direction: [sign, 0],
+    span: 16,
+    width: 5,
+    style: 'arch',
+    auto: false,
+  };
+  const crossing: ResolvedBridgePlan = {
+    ...deck,
+    name: 'approach',
+    direction: [0, sign],
+    auto: true,
+  };
+  assert.equal(crossesAuthoredDeck(grid, crossing, [deck]), true);
+  assert.equal(
+    crossesAuthoredDeck(grid, { ...crossing, direction: [sign, 0] }, [
+      { ...deck, direction: [0, sign] },
+    ]),
+    true,
+  );
+  const bend: ResolvedBridgePlan = { ...crossing, at: [0, 8 * sign] };
+  assert.equal(crossesAuthoredDeck(grid, bend, [deck]), false);
+  const plans = [deck, bend];
+  fitBridgeBends(grid, plans);
+  assert.equal(plans[0], deck);
+  assert.equal(plans[1]!.span, 12);
+  assert.deepEqual(plans[1]!.at, [0, 9 * sign]);
+}
 
 const straitSource = (style: WorldBridgeStyle, span: number): string => `ashfox 1
 world strait_kits {

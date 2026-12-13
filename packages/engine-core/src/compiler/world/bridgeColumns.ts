@@ -30,6 +30,24 @@ const deckBounds = (grid: ColumnGrid, plan: ResolvedBridgePlan) => {
   return { x0, x1, z0, z1 };
 };
 
+// A generated span crossing both edges of an authored deck would split into
+// two disconnected approaches. Keep the authored crossing for road alignment.
+export const crossesAuthoredDeck = (
+  grid: ColumnGrid,
+  plan: ResolvedBridgePlan,
+  authored: readonly ResolvedBridgePlan[],
+) => {
+  if (!authored.length) return false;
+  const a = deckBounds(grid, plan);
+  return authored.some((deck) => {
+    if (Math.abs(plan.direction[0]) === Math.abs(deck.direction[0])) return false;
+    const b = deckBounds(grid, deck);
+    return plan.direction[0]
+      ? a.x0 < b.x0 && a.x1 > b.x1 && a.z0 >= b.z0 && a.z1 <= b.z1
+      : a.z0 < b.z0 && a.z1 > b.z1 && a.x0 >= b.x0 && a.x1 <= b.x1;
+  });
+};
+
 /** At a bend, shorten the generated approach in even increments. For an odd
  * overlap, trim one cell at the far bank to avoid a gap at the crossing. */
 export const fitBridgeBends = (grid: ColumnGrid, plans: ResolvedBridgePlan[]) => {

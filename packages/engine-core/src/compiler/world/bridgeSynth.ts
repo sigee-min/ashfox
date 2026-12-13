@@ -1,7 +1,7 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { WorldBridgeStyle } from '../../project/world/contract';
 import { deckWidth, type RoadBridge } from './roadBridges';
-import { fitBridgeBends } from './bridgeColumns';
+import { crossesAuthoredDeck, fitBridgeBends } from './bridgeColumns';
 import { gradeBridgeBankPairs } from './bridgeBanks';
 import {
   bridgeAxisNear,
@@ -384,6 +384,7 @@ const appendClusterBridgePlan = (
     );
     if (!rawPlan) continue;
     const plan = widenPlanToDryBanks(rawPlan, water);
+    if (crossesAuthoredDeck(water, plan, authored)) continue;
     const overlapIdx = out.findIndex((prev) => plansOverlap(prev, plan));
     if (overlapIdx >= 0) {
       const prev = out[overlapIdx]!;

@@ -255,6 +255,7 @@ const testDeterminismAndInvariants = (): void => {
   assert.equal(a.caves.length, 1);
   assert.ok(a.caves[0]!.walkableCells >= 6);
   assert.equal(a.bridges.length, 1);
+  assert.equal(a.bridges[0]!.name, 'river_arch');
   assert.equal(a.pois.length, 1);
   assert.ok(a.scatters.every((s) => s.asset === 'scots_pine' || s.asset === 'granite_boulder'));
 
