@@ -278,9 +278,7 @@ export const collectBlockAssigns = (
   return map;
 };
 
-/** Records an import declaration while rejecting duplicate aliases in the same unit. */
-export const addUniqueImport = (
-  imports: { path: string; alias: string }[],
+export const registerImportAlias = (
   aliases: Set<string>,
   stmt: AshfoxImportStmt,
   file: string,
@@ -290,6 +288,17 @@ export const addUniqueImport = (
     fail(file, stmt.span, 'unique import alias', stmt.alias);
   }
   aliases.add(stmt.alias);
+};
+
+/** Records an import declaration while rejecting duplicate aliases in the same unit. */
+export const addUniqueImport = (
+  imports: { path: string; alias: string }[],
+  aliases: Set<string>,
+  stmt: AshfoxImportStmt,
+  file: string,
+  fail: FailBlockSyntax,
+): void => {
+  registerImportAlias(aliases, stmt, file, fail);
   imports.push({ path: stmt.path, alias: stmt.alias });
 };
 

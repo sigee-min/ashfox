@@ -248,6 +248,9 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   `taper`/`wedge`/`cylinder` primitives, `model/collider.ts`, and `model/expression.ts`
   plus `animation/` solvers (`curves`, `quat`, `wave`, `gait`, `ik`, `spring`,
   `combat`, `layers`, `bake`, `motionExpr`).
+  Eye visibility uses the same plane corner order and UVs as Java and glTF export
+  (`model/planeUv.ts`). Cylinder and wedge blockers sample alpha at ray hits on the
+  exported polygons, so empty corners of the bounds remain visible.
 - **Sprite**: parsed in `project/sprite/`, compiled with OKLCH hue-shifted ramps,
   parametric shapes/masks, 2D patterns, selective outlines, and bounded grain in
   `compiler/sprite/`, evaluated via pure-CPU `audit/sprite/` quality gates, and
@@ -256,6 +259,8 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   the repeated assignment.
 - **Sound**: parsed in `project/sound/`, synthesized through pure true-stereo DSP in
   `packages/audio-core` (`sourceFactory.ts` source registry), and checked against profile budgets (`impact | foley | creature | magic | ui | ambient`).
+  World ambience presets require distinct sound import aliases. The compiler reports
+  the second import before resolving voices.
 - **Structure**: parsed in `project/structure/`, evaluated via `StructureOpContext`
   (`ops/opContext.ts`), shared grid directions/queries (`gridQuery.ts`), and the closed `STRUCTURE_OP_HANDLERS` lookup table across
   `ops/opsVoxel.ts`, `ops/opsArch.ts`, and `ops/opsTransform.ts` with modular

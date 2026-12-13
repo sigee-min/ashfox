@@ -257,6 +257,17 @@ const assertRuleFailure = (source: string, token: string) => {
     },
   );
 };
+const secondImport = 'import "std/sound/ambient/nature" as fire;';
+assertRuleFailure(
+  original.replace('as nature;', 'as fire;').replaceAll('nature.', 'fire.'),
+  secondImport,
+);
+const aliased = resolveRules((s) =>
+  s.replace('as nature;', 'as __proto__;').replaceAll('nature.', '__proto__.'),
+);
+assert.equal(aliased.presets.river_flow.layers[0]!.moduleSpecifier, 'std/sound/ambient/nature');
+assert.equal(aliased.presets.hearth_fire.layers[0]!.moduleSpecifier, 'std/sound/ambient/fire');
+assert.equal(Object.getPrototypeOf(aliased.imports), null);
 const hearth = 'hearth_fire:0,0.6,0';
 const flow = 'river_flow:polyline:6';
 const area = 'farmyard:day,dusk';

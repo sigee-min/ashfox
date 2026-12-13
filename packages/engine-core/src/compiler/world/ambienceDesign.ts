@@ -12,6 +12,7 @@ import {
 import { AMBIENT_STAGE_BITS } from '../../../../../packages/library/sdk/spec/ambient';
 import type { Vec3 } from '../../model/identity';
 import type { AshfoxExpr, AshfoxStatement } from '../../project/program/syntax/blockAst';
+import { registerImportAlias } from '../../project/program/syntax/blockLowering';
 import { parseAshfoxProgram } from '../../project/program/syntax/blockParser';
 import { extractExportedDesignData } from '../../project/program/syntax/designExtract';
 import type { SourceSpan } from '../../project/source/contract';
@@ -129,12 +130,14 @@ const readImports = (
   statements: readonly AshfoxStatement[],
   file: string,
 ): Readonly<Record<string, string>> => {
-  const out: Record<string, string> = {};
+  const aliases = new Set<string>();
+  const out: Record<string, string> = Object.create(null);
   for (const stmt of statements) {
     if (stmt.kind !== 'import') continue;
     if (!isVirtualLibrarySpecifier(stmt.path) || !stmt.path.startsWith('std/sound/')) {
       failWorld(file, stmt.span, 'std/sound/* import specifier', stmt.path);
     }
+    registerImportAlias(aliases, stmt, file, failWorld);
     out[stmt.alias] = stmt.path;
   }
   return Object.freeze(out);

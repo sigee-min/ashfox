@@ -15,7 +15,8 @@ import {
 import { cubeGeometryPivot, cubeGeometryRotation, cubeUnrotatedBounds } from '../../model';
 import { compileOpaqueCubeFaceOcclusion, type CubeFaceOcclusion } from '../occlusion/cube';
 import { buildVisibleChildIndex, type VisibleChildIndex } from './childIndex';
-import { canonicalPlaneTextureUvTransform, lowerCanonicalPlane } from './plane';
+import { canonicalPlaneTextureUvTransform } from '../../model/planeUv';
+import { lowerCanonicalPlane } from './plane';
 import { computeMinecraftVisibleBounds } from './visibleBounds';
 
 interface MinecraftGeometryFaceUv {

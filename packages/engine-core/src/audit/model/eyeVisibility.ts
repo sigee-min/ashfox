@@ -1,9 +1,11 @@
 import { largestSkullProjection, boneIsOrDescendsFrom } from './exprAudit';
 import type { AuditSceneGeometry } from './geometry';
 import { add3, dot3, scale3, sub3 } from '../../math/vec3';
-import { faceTexelToLocal } from '../../model/faceTexel';
+import { FACE_UV_WEIGHTS, faceTexelToLocal } from '../../model/faceTexel';
 import { projectCardinalBasis, type Vec3 } from '../../model/identity';
-import type { CanonicalTextureRaster } from '../../textures/textureRecipe/raster';
+import { canonicalPlaneTextureUvCorners, planeFaceOrder } from '../../model/planeUv';
+import { evalPolygonFaceUvs } from '../../model/primitives';
+import { opaqueSample, surfaceBlocker, type RasterLookup } from './eyeSurface';
 import type { CompiledModel } from '../../model/compiled';
 import { CUBE_FACE_FRAMES, type CubeFaceDirection } from '../../model/scene';
 import type { AuditFaceBinding, AuditObb } from './primObb';
@@ -30,26 +32,28 @@ const blocks = (origin: Vec3, normal: Vec3, other: AuditObb) => {
   return far > near + 1e-8;
 };
 
-const textureWeights = (
-  binding: Pick<AuditFaceBinding, 'nodeId' | 'face'>,
-  model: CompiledModel,
-) => {
+// Invert the chart at the stamp, whose inputs are normalized atlas coordinates.
+const textureWeights = (binding: AuditFaceBinding, model: CompiledModel) => {
   const node = model.scene.nodes[binding.nodeId];
-  const orientation = node?.kind === 'plane' ? node.basis.orientation : 'normal';
   const { uv, rotation } = binding.face;
-  const turns = ((rotation ?? 0) / 90 + (orientation === 'rotate-90' ? 1 : 0)) % 4;
-  return (s: number, t: number) => {
-    if (uv![2] < uv![0] !== (orientation === 'mirror-u')) s = 1 - s;
-    if (uv![3] < uv![1] !== (orientation === 'mirror-v')) t = 1 - t;
-    // Texture corner i + turns is bound to vertex i in the emitted quad.
-    for (let i = 0; i < turns; i++) [s, t] = [1 - t, s];
-    return [s, t] as const;
-  };
+  const corners =
+    node?.kind === 'plane'
+      ? canonicalPlaneTextureUvCorners(node, binding.face, 'front')!
+      : evalPolygonFaceUvs(FACE_UV_WEIGHTS, uv!, rotation ?? 0, 1, 1);
+  const [x, y] = corners[3]!,
+    [rightX, rightY] = corners[2]!,
+    [bottomX, bottomY] = corners[0]!;
+  const w = Math.abs(uv![2] - uv![0]),
+    h = Math.abs(uv![3] - uv![1]);
+  const u0 = (x - Math.min(uv![0], uv![2])) / w,
+    v0 = (y - Math.min(uv![1], uv![3])) / h;
+  return (u: number, v: number) =>
+    [
+      ((u - u0) * (rightX - x)) / w + ((v - v0) * (rightY - y)) / h,
+      ((u - u0) * (bottomX - x)) / w + ((v - v0) * (bottomY - y)) / h,
+    ] as const;
 };
 
-type RasterLookup = (id: string) => CanonicalTextureRaster | undefined;
-
-// Invert the same orthogonal texture mapping used to locate painted texels.
 const planeBlocker = (
   plane: AuditObb,
   normal: Vec3,
@@ -59,17 +63,15 @@ const planeBlocker = (
   const speed = dot3(normal, plane.az);
   const node = model.scene.nodes[plane.nodeId];
   if (node?.kind !== 'plane' || Math.abs(speed) < 1e-10) return () => false;
-  const face = speed > 0 ? node.faces.front : node.faces.back;
+  const direction = speed > 0 ? 'front' : 'back';
+  if (direction === 'back' && node.sidedness !== 'double') return () => false;
+  const face = node.faces[direction];
   if (!face.enabled) return () => false;
   const { uv, textureId } = face;
   const raster = textureId && lookup(textureId);
   if (!uv || !raster) return (point: Vec3) => blocks(point, normal, plane);
-  const map = textureWeights({ nodeId: node.id, face }, model);
-  const [x, y] = map(0, 0),
-    [ux, uy] = map(1, 0),
-    [vx, vy] = map(0, 1);
-  const texel = (a: number, b: number, t: number) =>
-    Math.min(Math.max(a, b) - 1, Math.floor(Math.min(a, b) + t * Math.abs(b - a)));
+  const corners = canonicalPlaneTextureUvCorners(node, face, direction)!;
+  const [bottom, , right, top] = planeFaceOrder(corners, direction);
   return (point: Vec3) => {
     const delta = sub3(point, plane.center);
     const distance = -dot3(delta, plane.az) / speed;
@@ -78,9 +80,9 @@ const planeBlocker = (
     const s = 0.5 + dot3(hit, plane.ax) / (2 * plane.half[0]);
     const t = 0.5 - dot3(hit, plane.ay) / (2 * plane.half[1]);
     if (s < 0 || s > 1 || t < 0 || t > 1) return false;
-    const u = texel(uv[0], uv[2], (s - x) * (ux - x) + (t - y) * (uy - y));
-    const v = texel(uv[1], uv[3], (s - x) * (vx - x) + (t - y) * (vy - y));
-    return (raster.rgba.at((v * raster.width + u) * 4 + 3) ?? 0) >= 128;
+    const u = top[0] + s * (right[0] - top[0]) + t * (bottom[0] - top[0]);
+    const v = top[1] + s * (right[1] - top[1]) + t * (bottom[1] - top[1]);
+    return opaqueSample(raster, uv, u, v);
   };
 };
 
@@ -125,13 +127,12 @@ const blockers = (
   model: CompiledModel,
   lookup: RasterLookup,
 ) =>
-  scene.obbs
-    .filter((o) => o !== box && (o.solidOccluder || o.opaque || (o.isPlane && !o.isExpression)))
-    .map((o) =>
-      o.isPlane
-        ? planeBlocker(o, normal, model, lookup)
-        : (point: Vec3) => blocks(point, normal, o),
-    );
+  scene.obbs.flatMap((o): ((point: Vec3) => boolean)[] => {
+    if (o === box) return [];
+    if (o.eyeSurface) return [surfaceBlocker(o, o.eyeSurface, normal, lookup)];
+    if (o.isPlane && !o.isExpression) return [planeBlocker(o, normal, model, lookup)];
+    return o.solidOccluder || o.opaque ? [(point) => blocks(point, normal, o)] : [];
+  });
 
 export const visibleTexel = (
   box: AuditObb,

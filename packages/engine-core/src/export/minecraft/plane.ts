@@ -1,5 +1,5 @@
 import { cross3 } from '../../math/vec3';
-import type { CubeFace, PlaneFaceDirection, PlaneNode, Vec2 } from '../../model';
+import type { PlaneNode } from '../../model';
 
 interface MinecraftPlaneLowering {
   readonly origin: [number, number, number];
@@ -12,86 +12,6 @@ const negate = (value: number): number => (Math.abs(value) <= 0.000001 ? 0 : -va
 
 const vectorKey = (value: readonly number[]): string =>
   value.map((entry) => (Object.is(entry, -0) ? 0 : entry)).join(',');
-
-const rotateTextureCorners = (
-  corners: readonly [Vec2, Vec2, Vec2, Vec2],
-  rotation: 0 | 90 | 180 | 270,
-): readonly [Vec2, Vec2, Vec2, Vec2] => {
-  const steps = rotation / 90;
-  return [
-    corners[steps % 4]!,
-    corners[(1 + steps) % 4]!,
-    corners[(2 + steps) % 4]!,
-    corners[(3 + steps) % 4]!,
-  ];
-};
-
-interface CanonicalPlaneUvTransform {
-  readonly uv: [number, number];
-  readonly uvSize: [number, number];
-  readonly rotation: 0 | 90 | 180 | 270;
-  readonly mirrorU: boolean;
-  readonly mirrorV: boolean;
-}
-
-/** Shared rectangle-level lowering consumed by Bedrock and the glTF corner
- * projector.  No target may reinterpret a plane basis independently. */
-export const canonicalPlaneTextureUvTransform = (
-  plane: PlaneNode,
-  face: CubeFace,
-): CanonicalPlaneUvTransform | undefined => {
-  if (!face.enabled || face.uv === undefined) return undefined;
-  const width = face.uv[2] - face.uv[0];
-  const height = face.uv[3] - face.uv[1];
-  const orientation = plane.basis.orientation;
-  const rotation = (((face.rotation ?? 0) + (orientation === 'rotate-90' ? 90 : 0)) % 360) as
-    0 | 90 | 180 | 270;
-  return Object.freeze({
-    uv: [face.uv[0], face.uv[1]] as [number, number],
-    uvSize: [width, height] as [number, number],
-    rotation,
-    mirrorU: orientation === 'mirror-u',
-    mirrorV: orientation === 'mirror-v',
-  });
-};
-
-/** One canonical pixel-corner chart for every plane exporter. */
-export const canonicalPlaneTextureUvCorners = (
-  plane: PlaneNode,
-  face: CubeFace,
-  direction: PlaneFaceDirection,
-): readonly [Vec2, Vec2, Vec2, Vec2] | undefined => {
-  if (!face.enabled || face.uv === undefined) return undefined;
-  const transform = canonicalPlaneTextureUvTransform(plane, face);
-  if (transform === undefined) return undefined;
-  const minimumU = transform.uv[0];
-  const minimumV = transform.uv[1];
-  const maximumU = minimumU + transform.uvSize[0];
-  const maximumV = minimumV + transform.uvSize[1];
-  const base: readonly [Vec2, Vec2, Vec2, Vec2] = [
-    [minimumU, maximumV],
-    [maximumU, maximumV],
-    [maximumU, minimumV],
-    [minimumU, minimumV],
-  ];
-  let corners = direction === 'front' ? base : ([base[1]!, base[0]!, base[3]!, base[2]!] as const);
-  if (transform.mirrorU) {
-    corners = [
-      [minimumU + maximumU - corners[0]![0], corners[0]![1]],
-      [minimumU + maximumU - corners[1]![0], corners[1]![1]],
-      [minimumU + maximumU - corners[2]![0], corners[2]![1]],
-      [minimumU + maximumU - corners[3]![0], corners[3]![1]],
-    ];
-  } else if (transform.mirrorV) {
-    corners = [
-      [corners[0]![0], minimumV + maximumV - corners[0]![1]],
-      [corners[1]![0], minimumV + maximumV - corners[1]![1]],
-      [corners[2]![0], minimumV + maximumV - corners[2]![1]],
-      [corners[3]![0], minimumV + maximumV - corners[3]![1]],
-    ];
-  }
-  return rotateTextureCorners(corners, transform.rotation);
-};
 
 /** Closed Bedrock lowering for every signed right-handed Minecraft plane
  * frame.  The table is deliberately exhaustive: geometry orientation must
