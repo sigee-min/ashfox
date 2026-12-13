@@ -5,6 +5,7 @@ import {
   countMultiQuadSavings,
   createMeshBatchBuffers,
   finalizeMeshBatchBuffers,
+  splitRepeatEdges,
 } from '../../../../compiler/structure/mesh/atlasDemote';
 import type { TextureAsset } from '../../../../model/texture';
 import type { PackedAtlasLayout } from '../../../../textures/atlas/contract';
@@ -168,6 +169,15 @@ const mergeLayerGeometry = (
   };
 };
 
+function standaloneBatch(batch: StructureBakedBatch): StructureBakedBatch {
+  if (!batch.pomBounds.length) return batch;
+  const geometry = splitRepeatEdges(batch);
+  if (!geometry) return batch;
+  const pomBounds: number[] = [];
+  appendQuadBounds(pomBounds, geometry.uvs);
+  return { ...batch, ...geometry, pomBounds };
+}
+
 const unpackedSourceBatches = (
   layer: 'opaque' | 'cutout' | 'emissive',
   sources: readonly LayerDrawSource[],
@@ -176,7 +186,7 @@ const unpackedSourceBatches = (
   const out: StructureBakedBatch[] = [];
   for (const src of sources) {
     if (src.rawBatch) {
-      out.push(src.rawBatch);
+      out.push(src.needsDemote ? standaloneBatch(src.rawBatch) : src.rawBatch);
       continue;
     }
     const texture = src.prop?.texture;
@@ -336,7 +346,7 @@ export const collapseStructureBatches = (
     );
     const lp = uniqueProps.filter((p) => p.layer === layer);
     if (!layers.has(layer) && lp.length === 0) {
-      outBatches.push(...lb);
+      outBatches.push(...lb.map(standaloneBatch));
       continue;
     }
     const maskedLp = layer === 'emissive' ? lp.filter((p) => p.masked) : [];
@@ -370,7 +380,7 @@ export const collapseStructureBatches = (
   }
   for (const b of batches) {
     if (b.layer !== 'opaque' && b.layer !== 'cutout' && b.layer !== 'emissive') {
-      outBatches.push(b);
+      outBatches.push(standaloneBatch(b));
     }
   }
   return { batches: outBatches, textures: nextTextures, preEncoded };

@@ -1,3 +1,5 @@
+import { buildStructureGltf } from '../../src/export/targets/gltf/structure/structureGltf';
+import { buildGlb } from '../../src/export/targets/gltf/mesh/glb';
 import { evaluateKernel, type GlslValue } from '../support/glslkernel';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
@@ -72,6 +74,23 @@ const tiled = {
   colors: new Array<number>(12).fill(1),
   pomBounds: repeat([0, 0, 1, 1]),
 };
+function repeatBatch(uvs: number[]) {
+  const pomBounds: number[] = [];
+  appendQuadBounds(pomBounds, uvs);
+  return { ...tiled, uvs, pomBounds };
+}
+const fractional = repeatBatch([0.25, 64, 0.25, 0, 64.5, 0, 64.5, 64]);
+const compact = collapseStructureBatches([fractional], textures, [], 'compact').batches[0]!;
+assert.deepEqual(
+  compact.uvs,
+  [0.25, 64, 0.25, 0, 1, 0, 1, 64, 1, 64, 1, 0, 64, 0, 64, 64, 64, 64, 64, 0, 64.5, 0, 64.5, 64],
+);
+const mirrored = repeatBatch([64.5, 0.75, -0.25, 0.75, -0.25, -64.5, 64.5, -64.5]);
+const corners = collapseStructureBatches([mirrored], textures, [], 'corners').batches[0]!;
+assert.equal(corners.indices.length, 9 * 6);
+assert.deepEqual(corners.pomBounds.slice(0, 4), [0, 0, 0.5, 0.75]);
+assert.deepEqual(corners.pomBounds.slice(-4), [0.75, 0.5, 1, 1]);
+
 const split = collapseStructureBatches([tiled], textures, [], 'tiles').batches[0]!;
 assert.equal(split.pomBounds.length, 48);
 for (let i = 0; i < 3; i++) {
@@ -87,7 +106,7 @@ assert.equal(width(32), width(16) * 0.5);
 
 // An over-budget layer must retain the original streams before welding.
 for (const side of [64, 128, 256]) {
-  const large = { ...tiled, uvs: [side, 0, 0, 0, 0, side, side, side] };
+  const large = repeatBatch([side, 0, 0, 0, 0, side, side, side]);
   const result = collapseStructureBatches([large], textures, [], 'large');
   assert.equal(result.batches[0], large);
   assert.equal(result.preEncoded.size, 0);
@@ -205,10 +224,11 @@ function compile(material: THREE.MeshStandardMaterial) {
 function checkTileSamples(shader: string) {
   for (const tile of [-3, 0, 2]) {
     const uv = [tile + 0.5, 0.5 - tile];
-    const bounds = evaluateKernel(shader, 'ashfoxAtlasBounds', [uv, [0, 0, 1, 1]]);
+    const raw = repeatBatch([tile, -tile, tile + 1, -tile, tile + 1, 1 - tile, tile, 1 - tile]);
+    const bounds = evaluateKernel(shader, 'ashfoxAtlasBounds', [uv, raw.pomBounds.slice(0, 4)]);
     assert.deepEqual(bounds, [tile, -tile || 0, tile + 1, 1 - tile]);
-    const fade = (x: number, rect: GlslValue = bounds) =>
-      evaluateKernel(shader, 'ashfoxAtlasEdgeFade', [[x + tile, uv[1]!], rect, [16, 16]]);
+    const fade = (x: number) =>
+      evaluateKernel(shader, 'ashfoxAtlasEdgeFade', [[x + tile, uv[1]!], bounds, [16, 16]]);
     assert.equal(fade(0.5), 1);
     assert.equal(fade(0), 0);
     assert.equal(fade(1.5 / 16), 0.5);
@@ -218,10 +238,54 @@ function checkTileSamples(shader: string) {
         uv[1],
       ]);
     }
-    const partial = evaluateKernel(shader, 'ashfoxAtlasBounds', [uv, [0.25, 0.125, 0.75, 0.875]]);
-    assert.equal(fade(0.75, partial), 0);
-    assert.equal(fade(0.5, partial), 1);
   }
+}
+
+function checkEdges(shader: string, faces: number[][]) {
+  for (let i = 0; i < faces.length; i++) {
+    const source = compact.pomBounds.slice(i * 16, i * 16 + 4);
+    assert.deepEqual(
+      faces[i],
+      source.map((x) => Math.round(x * POM_BOUNDS_LAYOUT.max) / POM_BOUNDS_LAYOUT.max),
+    );
+  }
+  for (const [index, x, fade] of [
+    [0, 0.26, 0],
+    [1, 32.5, 1],
+    [2, 64.49, 0],
+  ] as const) {
+    const uv = [x, 0.5];
+    const rect = evaluateKernel(shader, 'ashfoxAtlasBounds', [uv, faces[index]!]);
+    assert.equal(evaluateKernel(shader, 'ashfoxAtlasEdgeFade', [uv, rect, [16, 16]]), fade);
+  }
+  const origin = [64.45, 0.5];
+  const rect = evaluateKernel(shader, 'ashfoxAtlasBounds', [origin, faces[2]!]);
+  assert.ok(Array.isArray(rect));
+  const inset = rect.map((x, i) => x + (i < 2 ? 1 : -1) / 32);
+  const hit = evaluateKernel(shader, 'ashfoxPomClamp', [origin, [0.1, 0], 0.05, inset]);
+  assert.ok(Array.isArray(hit) && Math.abs(hit[0] - 64.46875) < 0.00001);
+  // Resolve uniforms and loop syntax for the scalar kernel interpreter.
+  const sun = shader
+    .replaceAll('ASHFOX_POM_SHADOW_STEPS', '4')
+    .replaceAll('uAshfoxSunElevation', '1.0')
+    .replaceAll('++i', 'i++')
+    .replaceAll('return 1.0;', '{ return 1.0; }');
+  const samples: number[] = [];
+  const light = evaluateKernel(
+    sun,
+    'ashfoxPomSun',
+    [[...hit, 1], origin, [1, 0, 1], 0, 0.05, 1, inset],
+    {
+      ashfoxPomFetch: (uv: GlslValue) => {
+        assert.ok(Array.isArray(uv));
+        samples.push(uv[0]);
+        return uv[0] > 0.5 ? 1 : 0;
+      },
+    },
+  );
+  assert.equal(samples.length, 4);
+  assert.ok(samples.every((x) => Math.abs(x - 0.46875) < 0.00001));
+  assert.equal(light, 1);
 }
 
 function program(hasHeight: boolean, hasBounds: boolean, depth: number) {
@@ -240,6 +304,7 @@ function program(hasHeight: boolean, hasBounds: boolean, depth: number) {
       geometry.deleteAttribute(POM_BOUNDS_ATTRIBUTE.toLowerCase());
       bindWorldRootPom(mesh, mesh, { quality: 'high' });
       assert.ok(!material.customProgramCacheKey().includes('|pom:'));
+      return shader.fragmentShader;
     }
   } finally {
     geometry.dispose();
@@ -247,7 +312,7 @@ function program(hasHeight: boolean, hasBounds: boolean, depth: number) {
     material.map!.dispose();
   }
 }
-program(true, true, 0.05);
+const shader = program(true, true, 0.05)!;
 program(true, true, 0.051);
 program(true, false, 0.04);
 program(false, true, 0.04);
@@ -316,10 +381,23 @@ function checkRebind() {
 }
 checkRebind();
 
-function checkGlb(glb: Uint8Array, compressed: boolean, expected = 2) {
+function viewReader(doc: GltfDocument, bin: Uint8Array, compressed: boolean) {
+  return (index: number) => {
+    const view = doc.bufferViews![doc.accessors![index]!.bufferView]!;
+    const ext = view.extensions?.EXT_meshopt_compression;
+    if (compressed) assert.ok(ext);
+    const raw = ext
+      ? decodeMeshoptGltfView(bin.subarray(ext.byteOffset, ext.byteOffset + ext.byteLength), ext)
+      : bin.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength);
+    assert.ok(raw);
+    return new Uint16Array(raw.buffer, raw.byteOffset, raw.byteLength / 2);
+  };
+}
+
+function checkGlb(glb: Uint8Array, compressed: boolean, expected = 2, repeatCount = 0) {
   const length = new DataView(glb.buffer, glb.byteOffset).getUint32(12, true);
   const doc = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + length))) as GltfDocument;
-  const bin = glb.subarray(28 + length);
+  const read = viewReader(doc, glb.subarray(28 + length), compressed);
   let textured = 0;
   for (const mesh of doc.meshes!)
     for (const prim of mesh.primitives) {
@@ -333,31 +411,42 @@ function checkGlb(glb: Uint8Array, compressed: boolean, expected = 2) {
       assert.equal(accessor.componentType, POM_BOUNDS_LAYOUT.componentType);
       assert.equal(accessor.normalized, true);
       assert.equal(accessor.count, doc.accessors![prim.attributes.POSITION]!.count);
-      const read = (index: number) => {
-        const view = doc.bufferViews![doc.accessors![index]!.bufferView]!;
-        const ext = view.extensions?.EXT_meshopt_compression;
-        if (compressed) assert.ok(ext);
-        const raw = ext
-          ? decodeMeshoptGltfView(
-              bin.subarray(ext.byteOffset, ext.byteOffset + ext.byteLength),
-              ext,
-            )
-          : bin.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength);
-        assert.ok(raw);
-        return new Uint16Array(raw.buffer, raw.byteOffset, raw.byteLength / 2);
-      };
       const values = read(id);
       const ids = read(prim.indices!);
       const face = (index: number) => values.slice(index * 4, index * 4 + 4);
       const unique = new Set<string>();
+      const uv = repeatCount ? doc.accessors![prim.attributes.TEXCOORD_0!] : undefined;
+      const spans = new Map<number, number[]>();
+      // The positive texture transform preserves the order of encoded U coordinates.
+      const coords = uv && read(prim.attributes.TEXCOORD_0!);
+      if (uv) assert.equal(uv.componentType, 5123);
+      const readU = (index: number) =>
+        coords![
+          (index * doc.bufferViews![uv!.bufferView]!.byteStride! + (uv!.byteOffset ?? 0)) / 2
+        ]!;
       for (let i = 0; i < ids.length; i += 3) {
         const rect = face(ids[i]!);
         assert.deepEqual(rect, face(ids[i + 1]!));
         assert.deepEqual(rect, face(ids[i + 2]!));
         assert.ok(rect[0]! < rect[2]! && rect[1]! < rect[3]!);
         unique.add(rect.join(','));
+        if (coords) {
+          const left = Math.min(readU(ids[i]!), readU(ids[i + 1]!), readU(ids[i + 2]!));
+          const normalized = Array.from(rect, (v) => v / POM_BOUNDS_LAYOUT.max);
+          assert.deepEqual(spans.get(left) ?? normalized, normalized);
+          spans.set(left, normalized);
+        }
       }
       assert.ok(unique.size >= 2);
+      if (repeatCount) {
+        assert.equal(accessor.count, repeatCount * 12);
+        assert.equal(unique.size, 3);
+        assert.equal(spans.size, 3);
+        checkEdges(
+          shader,
+          [...spans].sort(([a], [b]) => a - b).map(([, face]) => face),
+        );
+      }
     }
   assert.equal(textured, expected);
 }
@@ -365,12 +454,28 @@ const clipped = {
   ...product,
   bakedMesh: {
     ...product.bakedMesh,
-    batches: [{ ...tiled, uvs: [0.25, 8, 0.25, 0, 24.5, 0, 24.5, 8] }],
+    batches: [repeatBatch([0.25, 8, 0.25, 0, 24.5, 0, 24.5, 8])],
   },
 };
+// A single compact quad falls below meshopt's extension cost. Stack distinct
+// faces so both the bounds and indices are actually compressed.
+const copies = Array.from({ length: 32 }, (_, i) => i);
+const stack = {
+  ...fractional,
+  positions: copies.flatMap((z) => positions.map((x, i) => (i % 3 === 2 ? z : x))),
+  normals: copies.flatMap(() => normals),
+  colors: copies.flatMap(() => fractional.colors),
+  uvs: copies.flatMap(() => fractional.uvs),
+  indices: copies.flatMap((z) => quad.map((i) => i + 4 * z)),
+  pomBounds: copies.flatMap(() => fractional.pomBounds),
+};
+const large = { ...product, bakedMesh: { ...product.bakedMesh, batches: [stack] } };
+const { compiled } = buildStructureGltf(large, { includeLods: false });
+checkGlb(buildGlb(compiled.document, compiled.binary), false, 1, copies.length);
 checkGlb(buildStructureGlbBytes(clipped, { includeLods: false }), false, 1);
 checkGlb(buildStructureGlbBytes(product), false);
 const pending = waitForMeshoptEncoder().then(() => {
+  checkGlb(buildStructureGlbBytes(large, { includeLods: false }), true, 1, copies.length);
   const glb = buildStructureGlbBytes(product);
   assert.deepEqual(glb, buildStructureGlbBytes(product));
   checkGlb(glb, true);
