@@ -144,7 +144,7 @@ const putValleyAware = (
     placed.push([x, y, z]);
     return;
   }
-  if (prevMax >= 0 && prevMax < y) {
+  if (Number.isFinite(prevMax) && prevMax < y) {
     roofPut(x, y, z, state, alias);
     placed.push([x, y, z]);
     sealBuriedLower(access, x, prevMax, z, backing);
@@ -173,7 +173,7 @@ const backCellBelow = (
   z: number,
   minY: number,
 ): void => {
-  if (y < 1 || access.isInsideRoom(x, y - 1, z)) return;
+  if (!access.inBounds(x, y - 1, z) || access.isInsideRoom(x, y - 1, z)) return;
   const below = access.readVoxel(x, y - 1, z);
   if (y - 1 < minY) {
     if (below === null && hasAdjacentPriorRoofAt(access, x, y - 1, z)) {
@@ -213,13 +213,16 @@ const sealValleyCorners = (
 ): void => {
   for (const [vx, vy, vz] of valleyMiters) backCellBelow(access, backing, vx, vy, vz, minY);
   for (const [px, py, pz] of placed) {
-    if (access.prevRoofMaxY(px, pz) >= 0 && isValleyJunctionCell(access, px, py, pz)) {
+    if (Number.isFinite(access.prevRoofMaxY(px, pz)) && isValleyJunctionCell(access, px, py, pz)) {
       backCellBelow(access, backing, px, py, pz, minY);
     }
     for (const [dx, dz] of DIRS4) {
       const nx = px + dx;
       const nz = pz + dz;
-      if (access.prevRoofMaxY(nx, nz) >= 0 && isValleyJunctionCell(access, nx, py, nz)) {
+      if (
+        Number.isFinite(access.prevRoofMaxY(nx, nz)) &&
+        isValleyJunctionCell(access, nx, py, nz)
+      ) {
         backCellBelow(access, backing, nx, py, nz, minY);
       }
     }
@@ -312,27 +315,16 @@ const emitRakeColumnPair = (
   return false;
 };
 
-/** Orient stair soffits inward and preserve other under-eave materials. */
-export const emitUnderEaves = (
+const visitEaveEdges = (
   op: RoofOpInput,
   min: IntVec3,
   max: IntVec3,
-  put: VoxelSetter,
-  resolve: StateResolver,
-  owner: string,
+  place: (x: number, z: number, facing: CardinalFacing) => void,
 ): void => {
-  if (!op.underEave || min[1] < 1 || op.style === 'flat_parapet') return;
-  if (op.style === 'cantilever' && op.overhang === 0) return;
-  const ey = min[1] - 1;
-  const key = op.trim ?? op.stair;
-  const place = (x: number, z: number, facing: CardinalFacing): void => {
-    const { state } = resolve(key, owner, [x, ey, z]);
-    const soffit =
-      describeBlockState(state).shape === 'stair' ? withStairFacing(state, facing, 'top') : state;
-    put(x, ey, z, soffit, null);
-  };
   if (op.style !== 'gable' || op.axis === 'z') {
-    for (let z = min[2]; z <= max[2]; z += 1) {
+    // The north and south edges own shared corners. A soffit cannot overwrite another.
+    const inset = op.style === 'gable' ? 0 : 1;
+    for (let z = min[2] + inset; z <= max[2] - inset; z += 1) {
       place(min[0], z, 'east');
       place(max[0], z, 'west');
     }
@@ -343,6 +335,28 @@ export const emitUnderEaves = (
       place(x, max[2], 'north');
     }
   }
+};
+
+/** Orient stair soffits inward and preserve other under-eave materials. */
+export const emitUnderEaves = (
+  op: RoofOpInput,
+  min: IntVec3,
+  max: IntVec3,
+  put: VoxelSetter,
+  resolve: StateResolver,
+  owner: string,
+): void => {
+  if (!op.underEave || op.style === 'flat_parapet') return;
+  if (op.style === 'cantilever' && op.overhang === 0) return;
+  const ey = min[1] - 1;
+  const key = op.trim ?? op.stair;
+  const place = (x: number, z: number, facing: CardinalFacing): void => {
+    const { state } = resolve(key, owner, [x, ey, z]);
+    const soffit =
+      describeBlockState(state).shape === 'stair' ? withStairFacing(state, facing, 'top') : state;
+    put(x, ey, z, soffit, null);
+  };
+  visitEaveEdges(op, min, max, place);
 };
 
 const emitRakeSlice = (
@@ -379,12 +393,6 @@ const emitRakeSlice = (
   }
 };
 
-const canPlaceRakeSoffit = (op: RoofOpInput, x: number, y: number, z: number): boolean => {
-  if (y < 0) return false;
-  if (!op.access) return true;
-  return op.access.inBounds(x, y, z) && op.access.canPlace(x, y, z, 'soffit');
-};
-
 /** Emits inverted half=top soffit stairs under sloped gable overhangs. */
 export const emitGableRakeSoffits = (
   op: RoofOpInput,
@@ -396,9 +404,6 @@ export const emitGableRakeSoffits = (
   abut: AbuttingGableEnds,
 ): void => {
   if (!op.underEave || op.style !== 'gable' || op.overhang <= 0) return;
-  const soffitPut: VoxelSetter = (x, y, z, s, a) => {
-    if (canPlaceRakeSoffit(op, x, y, z)) put(x, y, z, s, a);
-  };
   const gableOffset = op.battlement ? Math.max(0, op.overhang - 1) : op.overhang;
   const alongX = op.axis === 'x';
   const [minU, maxU] = alongX ? [min[0], max[0]] : [min[2], max[2]];
@@ -412,7 +417,7 @@ export const emitGableRakeSoffits = (
     const isLeftOverhang = u < leftGable && !abut.abutMin;
     const isRightOverhang = u > rightGable && !abut.abutMax;
     if (isLeftOverhang || isRightOverhang) {
-      emitRakeSlice(u, min[1], max[1], minV, maxV, half, op, stairState, topRidge, soffitPut);
+      emitRakeSlice(u, min[1], max[1], minV, maxV, half, op, stairState, topRidge, put);
     }
   }
 };

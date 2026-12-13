@@ -1,7 +1,8 @@
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { CARDINALS } from '../gridQuery';
 import { isInteriorRoomAirCell } from '../interior/roomMask';
-import { emitRuns } from '../mesh/greedyMask';
+import { orderedRows, type RoofCandidates } from './trimCandidates';
+import { slabBoxSpec } from '../mesh/shapes';
 import type { LocalBoxSpec } from '../mesh/subvoxelBox';
 import { OUTWARD, isChimneyBrickTile } from '../mesh/subvoxelTrim';
 import { packVoxelKey } from '../tiles/voxelKey';
@@ -15,35 +16,14 @@ const isEmissiveCrownTile = (tileId: string): boolean =>
   tileId === 'lantern' ||
   tileId === 'soul_lantern';
 
-const isSlopedStair = (
-  t: TrimCtx,
-  x: number,
-  y: number,
-  z: number,
-  facing: CardinalFacing,
-): boolean => {
+const ridgeTop = (t: TrimCtx, x: number, y: number, z: number) => {
   const v = trimVox(t, x, y, z);
-  if (v <= 0 || t.ctx.descriptors[v]!.shape !== 'stair') return false;
-  const cached = t.ctx.parsedStates[v]!;
-  return cached.parsed.properties.half !== 'top' && cached.facing === facing;
-};
-
-const isRidgeCell = (t: TrimCtx, x: number, y: number, z: number, axisX: boolean): boolean => {
-  const v = trimVox(t, x, y, z);
-  if (v <= 0 || trimVox(t, x, y + 1, z) > 0) return false;
-  const desc = t.ctx.descriptors[v]!;
-  const isSlab = desc.shape === 'slab' && t.ctx.parsedStates[v]!.parsed.properties.type !== 'top';
-  if (!isSlab && desc.shape !== 'full') return false;
-  if (axisX) {
-    return (
-      (isSlopedStair(t, x, y - 1, z - 1, 'south') || isSlopedStair(t, x, y, z - 1, 'south')) &&
-      (isSlopedStair(t, x, y - 1, z + 1, 'north') || isSlopedStair(t, x, y, z + 1, 'north'))
-    );
-  }
-  return (
-    (isSlopedStair(t, x - 1, y - 1, z, 'east') || isSlopedStair(t, x - 1, y, z, 'east')) &&
-    (isSlopedStair(t, x + 1, y - 1, z, 'west') || isSlopedStair(t, x + 1, y, z, 'west'))
-  );
+  if (v <= 0 || trimVox(t, x, y + 1, z) > 0) return null;
+  const shape = t.ctx.descriptors[v]!.shape;
+  if (shape === 'full') return y + 1;
+  if (shape !== 'slab') return null;
+  const box = slabBoxSpec(t.ctx.parsedStates[v]!.parsed.properties);
+  return box.from[1] === 0 ? y + box.to[1] / 16 : null;
 };
 
 const emitRidgeFinial = (
@@ -73,8 +53,7 @@ const emitRidgeFinials = (
   emitY: number,
   yBase: number,
   axisX: boolean,
-  u0: number,
-  u1: number,
+  hasEnd: boolean,
   finialTile: string,
 ): number => {
   const [dx, dz] = [axisX ? 1 : 0, axisX ? 0 : 1];
@@ -90,7 +69,7 @@ const emitRidgeFinials = (
       finialTile,
     );
   }
-  if (u1 > u0 && trimVox(t, p1[0] + dx, y, p1[2] + dz) <= 0) {
+  if (hasEnd && trimVox(t, p1[0] + dx, y, p1[2] + dz) <= 0) {
     count += emitRidgeFinial(
       t,
       [p1[0], emitY, p1[2]],
@@ -111,17 +90,14 @@ const emitRidgeRun = (
   fixed: number,
   u0: number,
   u1: number,
-  seen: Set<number>,
+  top: number,
+  hasEnd: boolean,
 ): number => {
   const at = (u: number): V3 => [axisX ? u : fixed, y, axisX ? fixed : u];
-  for (let u = u0; u <= u1; u += 1) {
-    const c = at(u);
-    seen.add(packVoxelKey(c[0], y, c[2]));
-  }
   const [p0, p1] = [at(u0), at(u1)];
-  const isSlab = t.ctx.descriptors[trimVox(t, p0[0], y, p0[2])]!.shape === 'slab';
-  if (!isSlab && y + 1 >= t.ctx.maxY) return 0;
-  const [emitY, yBase] = isSlab ? [y, 8] : [y + 1, 0];
+  if (top >= t.ctx.maxY) return 0;
+  const emitY = Math.floor(top);
+  const yBase = (top - emitY) * 16;
   const mid = at(Math.floor((u0 + u1) / 2));
   const crown = resolveTrimProfileAt(t.ctx.grid, mid[0], y, mid[2], t.profile).slots.crown;
   const span = (u1 - u0 + 1) * 16;
@@ -133,45 +109,105 @@ const emitRidgeRun = (
   };
   return (
     emitTrimBox(t, [p0[0], emitY, p0[2]], [mid[0], emitY, mid[2]], beamSpec, DIR_BIT.down) +
-    emitRidgeFinials(t, p0, p1, y, emitY, yBase, axisX, u0, u1, crown.finialTile)
+    emitRidgeFinials(t, p0, p1, y, emitY, yBase, axisX, hasEnd, crown.finialTile)
   );
 };
 
-const emitRidgeAxisAtY = (
+type Stairs = RoofCandidates['stairs'];
+// The stair index uses outward directions. Either flank can be one level lower.
+function flanks(stairs: Stairs, y: number, dir: CardinalFacing, offset: number) {
+  const rows = new Map<number, Set<number>>();
+  for (const level of [y - 1, y]) {
+    for (const [fixed, cells] of stairs.get(level)?.rows.get(dir) ?? []) {
+      const v = fixed + offset;
+      const row = rows.get(v) ?? new Set<number>();
+      for (const u of cells) row.add(u);
+      rows.set(v, row);
+    }
+  }
+  return rows;
+}
+
+function ridgeCells(
   t: TrimCtx,
   y: number,
   axisX: boolean,
-  w: number,
-  d: number,
+  v: number,
+  row: Set<number>,
+  opposite: Set<number>,
   seen: Set<number>,
-): number => {
-  const vMax = axisX ? d : w;
-  const uMax = axisX ? w : d;
+) {
+  const cells: { u: number; top: number }[] = [];
+  for (const u of row) {
+    if (!opposite.has(u)) continue;
+    const x = axisX ? u : v,
+      z = axisX ? v : u;
+    const key = packVoxelKey(x, y, z);
+    if (seen.has(key)) continue;
+    const top = ridgeTop(t, x, y, z);
+    if (top === null) continue;
+    seen.add(key);
+    cells.push({ u, top });
+  }
+  return cells.sort((a, b) => a.u - b.u);
+}
+
+function emitRidgeRow(
+  t: TrimCtx,
+  y: number,
+  axisX: boolean,
+  v: number,
+  row: Set<number>,
+  opposite: Set<number>,
+  seen: Set<number>,
+) {
   let count = 0;
-  for (let v = 0; v < vMax; v += 1) {
-    count += emitRuns(
-      0,
-      uMax,
-      (u) => {
-        const [cx, cz] = axisX ? [u, v] : [v, u];
-        return !seen.has(packVoxelKey(cx, y, cz)) && isRidgeCell(t, cx, y, cz, axisX);
-      },
-      (u0, u1) => emitRidgeRun(t, axisX, y, v, u0, u1, seen),
-    );
+  const cells = ridgeCells(t, y, axisX, v, row, opposite, seen);
+  for (let i = 0; i < cells.length; i++) {
+    const { u: start, top } = cells[i]!;
+    const hasPrevious = cells[i - 1]?.u === start - 1;
+    while (cells[i + 1]?.u === cells[i]!.u + 1 && cells[i + 1]!.top === top) i++;
+    const end = cells[i]!.u;
+    const hasEnd = cells[i + 1]?.u !== end + 1 && (hasPrevious || end > start);
+    count += emitRidgeRun(t, axisX, y, v, start, end, top, hasEnd);
   }
   return count;
-};
+}
 
-const emitRidgeCrests = (t: TrimCtx): number => {
-  const [w, _h, d] = t.ctx.grid.size;
+function emitRidgeAxisAtY(
+  t: TrimCtx,
+  y: number,
+  axisX: boolean,
+  stairs: Stairs,
+  seen: Set<number>,
+) {
+  const low = flanks(stairs, y, axisX ? 'north' : 'west', 1);
+  if (!low.size) return 0;
+  const high = flanks(stairs, y, axisX ? 'south' : 'east', -1);
+  let count = 0;
+  for (const [v, row] of orderedRows(low)) {
+    const opposite = high.get(v);
+    if (!opposite) continue;
+    count += emitRidgeRow(t, y, axisX, v, row, opposite, seen);
+  }
+  return count;
+}
+
+function emitRidgeCrests(t: TrimCtx, stairs: Stairs) {
+  const levels = new Set<number>();
+  for (const y of stairs.keys()) {
+    levels.add(y);
+    levels.add(y + 1);
+  }
   const seen = new Set<number>();
   let count = 0;
-  for (let y = 2; y < t.ctx.maxY; y += 1) {
-    count += emitRidgeAxisAtY(t, y, true, w, d, seen);
-    count += emitRidgeAxisAtY(t, y, false, w, d, seen);
+  for (const y of [...levels].sort((a, b) => a - b)) {
+    if (y < 2 || y >= t.ctx.maxY) continue;
+    count += emitRidgeAxisAtY(t, y, true, stairs, seen);
+    count += emitRidgeAxisAtY(t, y, false, stairs, seen);
   }
   return count;
-};
+}
 
 const isParapetCandidate = (t: TrimCtx, x: number, y: number, z: number): TrimProfile | null => {
   if (y < 1 || y + 1 >= t.ctx.maxY) return null;
@@ -179,16 +215,6 @@ const isParapetCandidate = (t: TrimCtx, x: number, y: number, z: number): TrimPr
     return null;
   const desc = t.ctx.descriptors[trimVox(t, x, y, z)]!;
   if (isChimneyBrickTile(desc.top)) return null;
-  const aboveRoom = t.ctx.grid.rooms.some(
-    (r) =>
-      r.enclosed &&
-      x >= r.from[0] - 1 &&
-      x <= r.to[0] + 1 &&
-      z >= r.from[2] - 1 &&
-      z <= r.to[2] + 1 &&
-      y >= r.to[1],
-  );
-  if (!aboveRoom) return null;
   for (const dir of CARDINALS) {
     const nv = trimVox(t, x + OUTWARD[dir][0], y, z + OUTWARD[dir][1]);
     if (nv > 0 && t.ctx.descriptors[nv]!.shape === 'stair') return null;
@@ -237,6 +263,7 @@ const emitParapetCell = (
   y: number,
   z: number,
   prof: TrimProfile,
+  columns: ReadonlyMap<number, number>,
 ): number => {
   const exp = exposedMask(t, x, y, z);
   if (exp === 0) return 0;
@@ -252,6 +279,7 @@ const emitParapetCell = (
   for (const dir of CARDINALS) {
     if ((exp & DIR_BIT[dir]) !== 0) continue;
     const [ox, oz] = OUTWARD[dir];
+    if (y < (columns.get((z + oz) * t.ctx.grid.size[0] + x + ox) ?? Infinity)) continue;
     if (isParapetCandidate(t, x + ox, y, z + oz) && exposedMask(t, x + ox, y, z + oz) !== 0) {
       skip |= DIR_BIT[dir];
     }
@@ -262,25 +290,50 @@ const emitParapetCell = (
   );
 };
 
-const emitParapetLayer = (t: TrimCtx, y: number, w: number, d: number): number => {
+function parapetColumns(t: TrimCtx) {
+  const [w, , d] = t.ctx.grid.size;
+  const columns = new Map<number, number>();
+
+  for (const room of t.ctx.grid.rooms) {
+    if (!room.enclosed || room.to[1] >= t.ctx.maxY - 1) continue;
+    for (let z = Math.max(0, room.from[2] - 1); z <= Math.min(d - 1, room.to[2] + 1); z++) {
+      for (let x = Math.max(0, room.from[0] - 1); x <= Math.min(w - 1, room.to[0] + 1); x++) {
+        const key = z * w + x;
+        columns.set(key, Math.min(columns.get(key) ?? Infinity, room.to[1]));
+      }
+    }
+  }
+  return columns;
+}
+
+function emitParapetCopings(t: TrimCtx) {
+  const [w] = t.ctx.grid.size;
+  const columns = parapetColumns(t);
+  if (!columns.size) return 0;
+  const starts = new Map<number, number[]>();
   let count = 0;
-  for (let z = 0; z < d; z += 1) {
-    for (let x = 0; x < w; x += 1) {
+  for (const [cell, y] of columns) {
+    const start = Math.max(2, y);
+    const list = starts.get(start) ?? [];
+    list.push(cell);
+    starts.set(start, list);
+  }
+  const cells: number[] = [];
+  for (let y = 2; y < t.ctx.maxY - 1; y++) {
+    const added = starts.get(y);
+    if (added) {
+      for (const cell of added) cells.push(cell);
+      cells.sort((a, b) => a - b);
+    }
+    for (const cell of cells) {
+      const x = cell % w,
+        z = Math.floor(cell / w);
       const prof = isParapetCandidate(t, x, y, z);
-      if (prof) count += emitParapetCell(t, x, y, z, prof);
+      if (prof) count += emitParapetCell(t, x, y, z, prof, columns);
     }
   }
   return count;
-};
+}
 
-const emitParapetCopings = (t: TrimCtx): number => {
-  const [w, _h, d] = t.ctx.grid.size;
-  let count = 0;
-  for (let y = 2; y < t.ctx.maxY - 1; y += 1) {
-    count += emitParapetLayer(t, y, w, d);
-  }
-  return count;
-};
-
-/** Emit continuous roof ridge-cap beams, gable apex finials, and parapet coping caps. */
-export const emitRoofCrowns = (t: TrimCtx): number => emitRidgeCrests(t) + emitParapetCopings(t);
+export const emitRoofCrowns = (t: TrimCtx, stairs: Stairs) =>
+  emitRidgeCrests(t, stairs) + emitParapetCopings(t);

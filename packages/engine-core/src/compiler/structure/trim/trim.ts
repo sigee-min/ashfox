@@ -394,7 +394,7 @@ export const emitTrimBoxes = (
     emitGableWindows(t, roof.slopes, articulatedGables) +
     emitEntryCanopies(t) +
     emitRoofEavesAndBargeboards(t, roof.stairs) +
-    emitRoofCrowns(t) +
+    emitRoofCrowns(t, roof.stairs) +
     emitChimneyCaps(t, roof.bricks) +
     emitFacadeAccents(t)
   );

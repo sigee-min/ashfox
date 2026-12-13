@@ -245,7 +245,6 @@ export const runRoofOp = (
     pos?: IntVec3,
   ) => { readonly state: string; readonly assetAlias: string | null },
   fail: (code: string, msg: string) => never,
-  canPlace?: (x: number, y: number, z: number, kind: 'roof' | 'gable' | 'soffit') => boolean,
   access?: RoofVoxelAccess,
 ) => {
   const target = op.on ? roofBounds(op.on) : { from: explicitFrom!, to: explicitTo! };
@@ -265,7 +264,6 @@ export const runRoofOp = (
       gable: op.gable,
       underEave: op.underEave,
       battlement: op.battlement,
-      canPlace,
       access,
       dormers: op.dormers,
       chimneys: op.chimneys,

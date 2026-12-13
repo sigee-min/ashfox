@@ -1,3 +1,4 @@
+import { packVoxelKey } from '../tiles/voxelKey';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { VOXEL_AO_CURVE, voxelAoLevel } from '../../../math/voxelAo';
 import type { CubeFaceDirection } from '../../../model/scene';
@@ -12,96 +13,6 @@ export interface VertexWeatherSample {
   b: number;
   bucket: number;
 }
-
-interface ChimneyStackInfo {
-  readonly upperRoofY: number;
-  readonly tops: readonly IntVec3[];
-}
-
-const CHIMNEY_CACHE = new WeakMap<StructureGrid, ChimneyStackInfo>();
-
-const isChimneyMasonry = (desc: BlockDescriptor): boolean =>
-  desc.shape === 'full' &&
-  (desc.top === 'bricks' ||
-    desc.top === 'deepslate_bricks' ||
-    desc.top === 'deepslate_tiles' ||
-    desc.top === 'stone_bricks' ||
-    desc.top === 'cobblestone');
-
-const isTopCapOrAir = (
-  grid: StructureGrid,
-  descs: readonly BlockDescriptor[],
-  x: number,
-  y: number,
-  z: number,
-): boolean => {
-  const [w, h, d] = grid.size;
-  if (y >= h) return true;
-  const v = grid.voxels[(y * d + z) * w + x]!;
-  if (v <= 0) return true;
-  const shape = descs[v]!.shape;
-  return shape === 'slab' || shape === 'campfire';
-};
-
-const findUpperRoofY = (grid: StructureGrid, descs: readonly BlockDescriptor[]): number => {
-  const [w, h, d] = grid.size;
-  let upperRoofY = 0;
-  for (let i = 0; i < w * h * d; i += 1) {
-    const v = grid.voxels[i]!;
-    if (v <= 0 || descs[v]!.shape !== 'stair') continue;
-    const y = Math.floor(i / (w * d));
-    if (y > upperRoofY) upperRoofY = y;
-  }
-  return upperRoofY;
-};
-
-const findColumnChimneyTop = (
-  grid: StructureGrid,
-  descs: readonly BlockDescriptor[],
-  x: number,
-  z: number,
-  upperRoofY: number,
-): IntVec3 | null => {
-  const [w, h, d] = grid.size;
-  for (let y = h - 1; y >= upperRoofY; y -= 1) {
-    const v = grid.voxels[(y * d + z) * w + x]!;
-    if (v <= 0) continue;
-    if (isChimneyMasonry(descs[v]!) && isTopCapOrAir(grid, descs, x, y + 1, z)) {
-      return [x, y, z];
-    }
-    return null;
-  }
-  return null;
-};
-
-const scanRoofAndChimneys = (
-  grid: StructureGrid,
-  descs: readonly BlockDescriptor[],
-): ChimneyStackInfo => {
-  const upperRoofY = findUpperRoofY(grid, descs);
-  if (upperRoofY < 3) return { upperRoofY, tops: [] };
-  const [w, _h, d] = grid.size;
-  const tops: IntVec3[] = [];
-  for (let z = 0; z < d; z += 1) {
-    for (let x = 0; x < w; x += 1) {
-      const top = findColumnChimneyTop(grid, descs, x, z, upperRoofY);
-      if (top) tops.push(top);
-    }
-  }
-  return { upperRoofY, tops };
-};
-
-const chimneyInfoFor = (
-  grid: StructureGrid,
-  descs: readonly BlockDescriptor[],
-): ChimneyStackInfo => {
-  let cached = CHIMNEY_CACHE.get(grid);
-  if (!cached) {
-    cached = scanRoofAndChimneys(grid, descs);
-    CHIMNEY_CACHE.set(grid, cached);
-  }
-  return cached;
-};
 
 export const isInsideEnclosedRoom = (
   grid: StructureGrid,
@@ -131,24 +42,39 @@ const isExteriorSample = (
   return !isInsideEnclosedRoom(grid, sx, sy, sz);
 };
 
-const chimneySootLevel = (
-  grid: StructureGrid,
-  descs: readonly BlockDescriptor[],
-  x: number,
-  y: number,
-  z: number,
-): 0 | 1 | 2 => {
-  const info = chimneyInfoFor(grid, descs);
-  if (info.tops.length === 0 || y < info.upperRoofY - 1) return 0;
-  let best: 0 | 1 | 2 = 0;
-  for (const [tx, ty, tz] of info.tops) {
-    if (y < ty - 2 || y > ty + 1) continue;
-    const dist = Math.max(Math.abs(x - tx), Math.abs(z - tz));
-    if (dist <= 1 && y >= ty - 1) return 2;
-    if (dist <= 2) best = 1;
+type Soot = 0 | 1 | 2;
+const sootCache = new WeakMap<StructureGrid, ReadonlyMap<number, Soot>>();
+
+// Project each top onto the four elevations it can shade. Stacked chimneys
+// share the strongest level, so each sample needs at most 25 column probes.
+function sootIndex(grid: StructureGrid, tops: readonly IntVec3[]) {
+  const cached = sootCache.get(grid);
+  if (cached) return cached;
+  const levels = new Map<number, Soot>();
+  for (const [x, y, z] of tops) {
+    for (let dy = -2; dy <= 1; dy++) {
+      const key = packVoxelKey(x, y + dy, z);
+      if (dy !== -2 || !levels.has(key)) levels.set(key, dy === -2 ? 1 : 2);
+    }
+  }
+  sootCache.set(grid, levels);
+  return levels;
+}
+
+function chimneySootLevel(grid: StructureGrid, x: number, y: number, z: number): Soot {
+  if (!grid.chimneyTops?.length) return 0;
+  const levels = sootIndex(grid, grid.chimneyTops);
+  let best: Soot = 0;
+  for (let dx = -2; dx <= 2; dx++) {
+    for (let dz = -2; dz <= 2; dz++) {
+      const level = levels.get(packVoxelKey(x + dx, y, z + dz));
+      if (!level) continue;
+      if (level === 2 && Math.abs(dx) <= 1 && Math.abs(dz) <= 1) return 2;
+      best = 1;
+    }
   }
   return best;
-};
+}
 
 const blendMul = (
   out: VertexWeatherSample,
@@ -168,7 +94,6 @@ const blendMul = (
  */
 export const sampleVertexWeather = (
   grid: StructureGrid,
-  descs: readonly BlockDescriptor[],
   lighting: StructureLightingField,
   x: number,
   y: number,
@@ -185,7 +110,7 @@ export const sampleVertexWeather = (
   out.bucket = 0;
   if (!isExteriorSample(grid, lighting, sx, sy, sz)) return;
   const moss: 0 | 1 | 2 = dir === 'down' || y > 1 ? 0 : y === 0 ? 2 : 1;
-  const soot = chimneySootLevel(grid, descs, x, y, z);
+  const soot = chimneySootLevel(grid, x, y, z);
   if (moss > 0) blendMul(out, 0.89, 0.94, 0.86, moss === 2 ? 1 : 0.5);
   if (soot > 0) blendMul(out, 0.74, 0.73, 0.75, soot === 2 ? 1 : 0.55);
   out.bucket = (moss << 2) | soot;

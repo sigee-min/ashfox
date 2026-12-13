@@ -1,3 +1,4 @@
+import { failEval } from '../weather/weathering';
 import type {
   CardinalFacing,
   IntVec3,
@@ -39,46 +40,6 @@ const fillGableSpan = (
   }
 };
 
-const emitGableZCell = (
-  op: RoofOpInput,
-  lx: number,
-  rx: number,
-  y: number,
-  z: number,
-  level: number,
-  bounds: {
-    readonly minZ: number;
-    readonly maxZ: number;
-    readonly maxY: number;
-    readonly abutMin: boolean;
-    readonly abutMax: boolean;
-  },
-  put: VoxelSetter,
-  resolve: StateResolver,
-  owner: string,
-  cells: IntVec3[],
-): void => {
-  const isEnd = (z === bounds.minZ && !bounds.abutMin) || (z === bounds.maxZ && !bounds.abutMax);
-  const k = op.trim && isEnd ? op.trim : op.stair;
-  if (lx === rx) {
-    const r = resolve(op.ridge, owner, [lx, y, z]);
-    put(lx, y, z, r.state, r.assetAlias);
-    cells.push([lx, y, z]);
-    return;
-  }
-  const useSlab = op.pitch === 'shallow' && level % 2 === 1;
-  const lRes = resolve(useSlab ? op.ridge : k, owner, [lx, y, z]);
-  const rRes = resolve(useSlab ? op.ridge : k, owner, [rx, y, z]);
-  put(lx, y, z, useSlab ? lRes.state : withStairFacing(lRes.state, 'east'), null);
-  put(rx, y, z, useSlab ? rRes.state : withStairFacing(rRes.state, 'west'), null);
-  cells.push([lx, y, z], [rx, y, z]);
-  if (op.pitch === 'steep' && y + 1 <= bounds.maxY) {
-    put(lx, y + 1, z, withStairFacing(resolve(k, owner, [lx, y + 1, z]).state, 'east'), null);
-    put(rx, y + 1, z, withStairFacing(resolve(k, owner, [rx, y + 1, z]).state, 'west'), null);
-    cells.push([lx, y + 1, z], [rx, y + 1, z]);
-  }
-};
-
 const gablePlaneBounds = (
   op: RoofOpInput,
   minU: number,
@@ -88,77 +49,76 @@ const gablePlaneBounds = (
   return [Math.min(maxU, minU + off), Math.max(minU, maxU - off)];
 };
 
-const emitGableZ = (
+const emitGablePair = (
   op: RoofOpInput,
-  min: IntVec3,
-  max: IntVec3,
-  abut: AbuttingGableEnds,
-  put: VoxelSetter,
-  gablePut: VoxelSetter,
-  resolve: StateResolver,
-  owner: string,
-  cells: IntVec3[],
-): void => {
-  const half = Math.ceil((max[0] - min[0] + 1) / 2);
-  const bounds = { minZ: min[2], maxZ: max[2], maxY: max[1], ...abut };
-  const [gMinZ, gMaxZ] = gablePlaneBounds(op, min[2], max[2]);
-  for (let level = 0; level < half; level += 1) {
-    const lx = min[0] + level;
-    const rx = max[0] - level;
-    const y = min[1] + pitchStepY(op.pitch, level);
-    if (y > max[1]) break;
-    for (let z = min[2]; z <= max[2]; z += 1) {
-      emitGableZCell(op, lx, rx, y, z, level, bounds, put, resolve, owner, cells);
-      if (z === gMinZ || z === gMaxZ) {
-        fillGableSpan('z', z, y, lx, rx, op.gable, resolve, owner, gablePut);
-        if (op.pitch === 'steep' && y + 1 <= max[1] && lx < rx)
-          fillGableSpan('z', z, y + 1, lx, rx, op.gable, resolve, owner, gablePut);
-      }
-    }
-  }
-};
-
-const emitGableXCell = (
-  op: RoofOpInput,
-  x: number,
+  v: number,
   y: number,
-  nz: number,
-  sz: number,
-  level: number,
-  bounds: {
-    readonly minX: number;
-    readonly maxX: number;
-    readonly maxY: number;
-    readonly abutMin: boolean;
-    readonly abutMax: boolean;
-  },
+  low: number,
+  high: number,
+  key: string,
+  slab: boolean,
   put: VoxelSetter,
   resolve: StateResolver,
   owner: string,
   cells: IntVec3[],
-): void => {
-  const isEnd = (x === bounds.minX && !bounds.abutMin) || (x === bounds.maxX && !bounds.abutMax);
-  const k = op.trim && isEnd ? op.trim : op.stair;
-  if (nz === sz) {
-    const r = resolve(op.ridge, owner, [x, y, nz]);
-    put(x, y, nz, r.state, r.assetAlias);
-    cells.push([x, y, nz]);
+) => {
+  const alongX = op.axis === 'x';
+  const left: IntVec3 = alongX ? [v, y, low] : [low, y, v];
+  if (low === high) {
+    const ridge = resolve(op.ridge, owner, left);
+    put(...left, ridge.state, ridge.assetAlias);
+    cells.push(left);
     return;
   }
-  const useSlab = op.pitch === 'shallow' && level % 2 === 1;
-  const nRes = resolve(useSlab ? op.ridge : k, owner, [x, y, nz]);
-  const sRes = resolve(useSlab ? op.ridge : k, owner, [x, y, sz]);
-  put(x, y, nz, useSlab ? nRes.state : withStairFacing(nRes.state, 'south'), null);
-  put(x, y, sz, useSlab ? sRes.state : withStairFacing(sRes.state, 'north'), null);
-  cells.push([x, y, nz], [x, y, sz]);
-  if (op.pitch === 'steep' && y + 1 <= bounds.maxY) {
-    put(x, y + 1, nz, withStairFacing(resolve(k, owner, [x, y + 1, nz]).state, 'south'), null);
-    put(x, y + 1, sz, withStairFacing(resolve(k, owner, [x, y + 1, sz]).state, 'north'), null);
-    cells.push([x, y + 1, nz], [x, y + 1, sz]);
-  }
+  const right: IntVec3 = alongX ? [v, y, high] : [high, y, v];
+  const material = slab ? op.ridge : key;
+  const a = resolve(material, owner, left).state;
+  const b = resolve(material, owner, right).state;
+  put(...left, slab ? a : withStairFacing(a, alongX ? 'south' : 'east'), null);
+  put(...right, slab ? b : withStairFacing(b, alongX ? 'north' : 'west'), null);
+  cells.push(left, right);
 };
 
-const emitGableX = (
+const gableMaterial = (
+  op: RoofOpInput,
+  abut: AbuttingGableEnds,
+  fixed: number,
+  min: number,
+  max: number,
+) => {
+  const end = (fixed === min && !abut.abutMin) || (fixed === max && !abut.abutMax);
+  return end ? (op.trim ?? op.stair) : op.stair;
+};
+
+const emitGableRow = (
+  op: RoofOpInput,
+  min: IntVec3,
+  max: IntVec3,
+  abut: AbuttingGableEnds,
+  put: VoxelSetter,
+  gablePut: VoxelSetter,
+  resolve: StateResolver,
+  owner: string,
+  cells: IntVec3[],
+  level: number,
+  y: number,
+): void => {
+  const [u, v] = op.axis === 'x' ? ([2, 0] as const) : ([0, 2] as const);
+  const low = min[u] + level,
+    high = max[u] - level;
+  const slab = op.pitch === 'shallow' && level % 2 === 1;
+  const extra = op.pitch === 'steep' && y < max[1] && low < high;
+  const [front, back] = gablePlaneBounds(op, min[v], max[v]);
+  for (let fixed = min[v]; fixed <= max[v]; fixed++) {
+    const key = gableMaterial(op, abut, fixed, min[v], max[v]);
+    emitGablePair(op, fixed, y, low, high, key, slab, put, resolve, owner, cells);
+    if (extra) emitGablePair(op, fixed, y + 1, low, high, key, false, put, resolve, owner, cells);
+    if (fixed !== front && fixed !== back) continue;
+    fillGableSpan(op.axis, fixed, y, low, high, op.gable, resolve, owner, gablePut);
+    if (extra) fillGableSpan(op.axis, fixed, y + 1, low, high, op.gable, resolve, owner, gablePut);
+  }
+};
+const emitGable = (
   op: RoofOpInput,
   min: IntVec3,
   max: IntVec3,
@@ -169,22 +129,11 @@ const emitGableX = (
   owner: string,
   cells: IntVec3[],
 ): void => {
-  const half = Math.ceil((max[2] - min[2] + 1) / 2);
-  const bounds = { minX: min[0], maxX: max[0], maxY: max[1], ...abut };
-  const [gMinX, gMaxX] = gablePlaneBounds(op, min[0], max[0]);
-  for (let level = 0; level < half; level += 1) {
-    const nz = min[2] + level;
-    const sz = max[2] - level;
+  const u = op.axis === 'x' ? 2 : 0;
+  for (let level = 0; min[u] + level <= max[u] - level; level++) {
     const y = min[1] + pitchStepY(op.pitch, level);
     if (y > max[1]) break;
-    for (let x = min[0]; x <= max[0]; x += 1) {
-      emitGableXCell(op, x, y, nz, sz, level, bounds, put, resolve, owner, cells);
-      if (x === gMinX || x === gMaxX) {
-        fillGableSpan('x', x, y, nz, sz, op.gable, resolve, owner, gablePut);
-        if (op.pitch === 'steep' && y + 1 <= max[1] && nz < sz)
-          fillGableSpan('x', x, y + 1, nz, sz, op.gable, resolve, owner, gablePut);
-      }
-    }
+    emitGableRow(op, min, max, abut, put, gablePut, resolve, owner, cells, level, y);
   }
 };
 
@@ -297,8 +246,13 @@ const chimneyBounds = (
   min: IntVec3,
   max: IntVec3,
   rooms: ReadonlyMap<string, StructureRoomMeta>,
-): readonly [number, number, number] => {
-  const room = c.room ? rooms.get(c.room) : undefined;
+  owner: string,
+): IntVec3 => {
+  const room =
+    c.room === undefined
+      ? undefined
+      : (rooms.get(c.room) ??
+        failEval(owner, 'structure.unknown-room', `Unknown room "${c.room}"`));
   const firstX = room ? room.from[0] + 1 : min[0] + 1;
   const lastX = (room ? room.to[0] : max[0]) - c.width;
   const firstZ = room ? room.from[2] + 1 : min[2] + 1;
@@ -320,15 +274,12 @@ const chimneyBounds = (
 
 const emitChimney = (
   c: RoofChimneySpec,
-  min: IntVec3,
-  max: IntVec3,
+  [cx, cz, baseY]: IntVec3,
   peakY: number,
-  rooms: ReadonlyMap<string, StructureRoomMeta>,
   put: VoxelSetter,
   resolve: StateResolver,
   owner: string,
 ): IntVec3 => {
-  const [cx, cz, baseY] = chimneyBounds(c, min, max, rooms);
   const topY = peakY + c.rise;
   for (let y = baseY; y <= topY; y += 1) {
     for (let dx = 0; dx < c.width; dx += 1) {
@@ -404,9 +355,7 @@ const emitSlopedBody = (
     sMax = [max[0] - 1, max[1], max[2] - 1];
   }
   if (op.style === 'gable') {
-    if (op.axis === 'z')
-      emitGableZ(op, sMin, sMax, abut, roofPut, gablePut, resolve, ownerPath, roofCells);
-    else emitGableX(op, sMin, sMax, abut, roofPut, gablePut, resolve, ownerPath, roofCells);
+    emitGable(op, sMin, sMax, abut, roofPut, gablePut, resolve, ownerPath, roofCells);
     extendAbuttingGables(op, sMin, sMax, abut, roofPut, resolve, ownerPath, roofCells);
   } else
     emitHipPyramid(
@@ -422,6 +371,15 @@ const emitSlopedBody = (
     );
 };
 
+const roofWriters = (op: RoofOpInput, put: VoxelSetter) => {
+  const writer =
+    (kind: 'roof' | 'gable' | 'soffit'): VoxelSetter =>
+    (x, y, z, state, alias) => {
+      if (kind === 'soffit' && (op.access ? !op.access.inBounds(x, y, z) : y < 0)) return;
+      if (!op.access || op.access.canPlace(x, y, z, kind)) put(x, y, z, state, alias);
+    };
+  return { roofPut: writer('roof'), gablePut: writer('gable'), soffitPut: writer('soffit') };
+};
 export const emitRoof = (
   op: RoofOpInput,
   rooms: ReadonlyMap<string, StructureRoomMeta>,
@@ -430,10 +388,6 @@ export const emitRoof = (
   resolve: StateResolver,
   ownerPath: string,
 ): RoofEmitResult => {
-  resolve(op.stair, ownerPath, op.from);
-  resolve(op.ridge, ownerPath, op.from);
-  if (op.trim) resolve(op.trim, ownerPath, op.from);
-  if (op.gable) resolve(op.gable, ownerPath, op.from);
   const min: IntVec3 = [
     Math.min(op.from[0], op.to[0]) - op.overhang,
     Math.min(op.from[1], op.to[1]),
@@ -444,31 +398,41 @@ export const emitRoof = (
     Math.max(op.from[1], op.to[1]),
     Math.max(op.from[2], op.to[2]) + op.overhang,
   ];
+  // A frame only permutes and reflects XZ, so opposite corners bound the entire footprint.
+  if (op.access && (!op.access.inBounds(...min) || !op.access.inBounds(max[0], min[1], max[2]))) {
+    failEval(
+      ownerPath,
+      'structure.out-of-bounds',
+      `Roof footprint (${min}) to (${max}) outside grid`,
+    );
+  }
+  resolve(op.stair, ownerPath, op.from);
+  resolve(op.ridge, ownerPath, op.from);
+  if (op.trim) resolve(op.trim, ownerPath, op.from);
+  if (op.gable) resolve(op.gable, ownerPath, op.from);
+  const chimneys = op.chimneys?.map((c) => ({
+    c,
+    bounds: chimneyBounds(c, min, max, rooms, ownerPath),
+  }));
   const roofCells: IntVec3[] = [];
-  const roofPut: VoxelSetter = (x, y, z, s, a) => {
-    if (!op.canPlace || op.canPlace(x, y, z, 'roof')) put(x, y, z, s, a);
-  };
-  const gablePut: VoxelSetter = (x, y, z, s, a) => {
-    if (!op.canPlace || op.canPlace(x, y, z, 'gable')) put(x, y, z, s, a);
-  };
+  const { roofPut, gablePut, soffitPut } = roofWriters(op, put);
   const abut = detectAbuttingGableEnds(op, min, max);
   const valley = createValleyRoofSetter(op, roofPut, resolve, ownerPath);
   emitSlopedBody(op, min, max, abut, valley.put, gablePut, resolve, ownerPath, roofCells);
   valley.sealValleys(min[1]);
-  emitUnderEaves(op, min, max, roofPut, resolve, ownerPath);
-  emitGableRakeSoffits(op, min, max, put, resolve, ownerPath, abut);
+  emitUnderEaves(op, min, max, soffitPut, resolve, ownerPath);
+  emitGableRakeSoffits(op, min, max, soffitPut, resolve, ownerPath, abut);
   for (const d of op.dormers ?? [])
     emitDormer(d, op, min, max, put, carve, resolve, ownerPath, valley.sealDormerCell);
   const peakY = maxCellY(roofCells, min[1]);
-  const chimneyTops = (op.chimneys ?? []).map((c) =>
-    emitChimney(c, min, max, peakY, rooms, put, resolve, ownerPath),
-  );
+  const chimneyTops =
+    chimneys?.map(({ c, bounds }) => emitChimney(c, bounds, peakY, put, resolve, ownerPath)) ?? [];
   return {
     min,
     max,
     hasTrim: Boolean(op.trim),
     dormerCount: op.dormers?.length ?? 0,
-    chimneyCount: op.chimneys?.length ?? 0,
+    chimneyCount: chimneyTops.length,
     chimneyTops,
     roofCells,
   };

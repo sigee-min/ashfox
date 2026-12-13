@@ -4,7 +4,8 @@ import type {
   StructureOpeningMeta,
   StructureRoomMeta,
 } from '../../src/compiler/structure/contract';
-import { isInsideAnyRoom } from '../../src/compiler/structure/gridQuery';
+import { createRoomIndex } from '../../src/compiler/structure/ops/roomIndex';
+import { classifyRoomCell } from '../../src/compiler/structure/ops/octagon';
 import { canPlaceRoofCell } from '../../src/compiler/structure/ops/massing';
 import { buildWeatheringExclusions } from '../../src/compiler/structure/weather/exclusions';
 import { applyWeatheringRules } from '../../src/compiler/structure/weather/weathering';
@@ -133,7 +134,7 @@ const testExclusionsMatchPredicates = (): void => {
   for (let y = 0; y < h; y += 1) {
     for (let z = -1; z <= d; z += 1) {
       for (let x = -1; x <= w; x += 1) {
-        const interior = isInsideAnyRoom(rooms, x, y, z);
+        const interior = rooms.some((room) => classifyRoomCell(room, x, y, z) === 'interior');
         const nearOpening = openings.some(({ from, to }) =>
           [x, y, z].every((value, axis) => value >= from[axis]! - 1 && value <= to[axis]! + 1),
         );
@@ -150,7 +151,8 @@ const testExclusionsMatchPredicates = (): void => {
 const testChamferPerimeterIsNotInterior = (): void => {
   const size: IntVec3 = [22, 11, 26];
   const oct = room('oct', [2, 1, 3], [18, 6, 23], 'octagon');
-  const rooms = new Map([[oct.name, oct]]);
+  const rooms = createRoomIndex(size);
+  rooms.registerRoom(oct);
   const index = buildWeatheringExclusions(size, [oct], []);
   const roofMaxY = new Int16Array(size[0] * size[2]).fill(-1);
   const voxels = new Int32Array(size[0] * size[1] * size[2]);
@@ -168,12 +170,16 @@ const testChamferPerimeterIsNotInterior = (): void => {
   ];
   for (const [pos, interior] of cases) {
     const at = pos.join(',');
-    assert.equal(isInsideAnyRoom(rooms, ...pos), interior, at);
-    assert.equal(isInsideAnyRoom([oct], ...pos), interior, at);
+    assert.equal(rooms.isRoomInterior(...pos), interior, at);
+
     assert.equal(index.isRoomInterior(...pos), interior, at);
     assert.equal(index.blocksVinesOrRubble(...pos), interior, at);
     for (const kind of ['gable', 'soffit'] as const) {
-      assert.equal(canPlaceRoofCell(roofMaxY, voxels, size, rooms, pos, kind), !interior, at);
+      assert.equal(
+        canPlaceRoofCell(roofMaxY, voxels, size, rooms.isRoomInterior, pos, kind),
+        !interior,
+        at,
+      );
     }
   }
 };

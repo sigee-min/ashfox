@@ -206,21 +206,14 @@ const emitGableJambAt = (
   return emitTrussBox(t, g.ax, g.v, u, y, g.dir, 1.5, u0, u1, 0, 16, tile);
 };
 
-const emitSingleGableOpeningFrame = (
+const emitOpeningLintel = (
   t: TrimCtx,
   g: GableTriangle,
   op: GableOpeningRect,
   beamTile: string,
-  postTile: string,
-): number => {
+) => {
   let count = 0;
-  for (let y = op.y0; y <= op.y1; y += 1) {
-    const row = g.rows.find((r) => r.y === y);
-    if (!row) continue;
-    if (op.u0 - 1 >= row.u0) count += emitGableJambAt(t, g, op.u0 - 1, y, 12.4, 16, postTile);
-    if (op.u1 + 1 <= row.u1) count += emitGableJambAt(t, g, op.u1 + 1, y, 0, 3.6, postTile);
-  }
-  const lintelRow = g.rows.find((r) => r.y === op.y1 + 1);
+  const lintelRow = g.rows[op.y1 + 1 - g.yBase];
   if (!lintelRow) return count;
   const l0 = Math.max(lintelRow.u0, op.u0);
   const l1 = Math.min(lintelRow.u1, op.u1);
@@ -230,6 +223,23 @@ const emitSingleGableOpeningFrame = (
     }
   }
   return count;
+};
+
+const emitSingleGableOpeningFrame = (
+  t: TrimCtx,
+  g: GableTriangle,
+  op: GableOpeningRect,
+  beamTile: string,
+  postTile: string,
+): number => {
+  let count = 0;
+  for (let y = Math.max(op.y0, g.yBase); y <= Math.min(op.y1, g.yApex); y += 1) {
+    const row = g.rows[y - g.yBase]!;
+    if (op.u0 > row.u1 || op.u1 < row.u0) continue;
+    if (op.u0 - 1 >= row.u0) count += emitGableJambAt(t, g, op.u0 - 1, y, 12.4, 16, postTile);
+    if (op.u1 + 1 <= row.u1) count += emitGableJambAt(t, g, op.u1 + 1, y, 0, 3.6, postTile);
+  }
+  return count + emitOpeningLintel(t, g, op, beamTile);
 };
 
 const emitGableOpeningFrames = (
@@ -246,6 +256,58 @@ const emitGableOpeningFrames = (
   return count;
 };
 
+const STRUT_HALF_WIDTH = 1.4 / 16;
+
+// Clip the segment to a horizontal strip, then project its full extent onto U.
+const strutSpan = (
+  uA: number,
+  yA: number,
+  uB: number,
+  yB: number,
+  lo: number,
+  hi: number,
+): readonly [number, number] => {
+  const slope = (uB - uA) / (yB - yA);
+  const a = uA + (Math.max(yA, lo) - yA) * slope;
+  const b = uA + (Math.min(yB, hi) - yA) * slope;
+  return [Math.min(a, b), Math.max(a, b)];
+};
+
+const avoidsPanes = (
+  uA: number,
+  yA: number,
+  uB: number,
+  yB: number,
+  exclusions: readonly GableOpeningRect[],
+) => {
+  const pad = 0.15;
+  for (const ex of exclusions) {
+    const lo = ex.y0 - pad,
+      hi = ex.y1 + 1 + pad;
+    if (hi < yA || lo > yB) continue;
+    const [left, right] = strutSpan(uA, yA, uB, yB, lo, hi);
+    if (left <= ex.u1 + 1 + pad && right >= ex.u0 - pad) return false;
+  }
+  return true;
+};
+const clearStrutRow = (
+  t: TrimCtx,
+  g: GableTriangle,
+  y: number,
+  left: number,
+  right: number,
+  start: number | undefined,
+  end: number | undefined,
+) => {
+  const [ox, oz] = OUTWARD[g.dir];
+  for (let u = Math.floor(left); u <= Math.floor(right); u++) {
+    const x = g.ax ? u : g.v,
+      z = g.ax ? g.v : u;
+    if (!hasClearGableFace(t, x, y, z, ox, oz)) return false;
+    if (u !== start && u !== end && isWallFramingCell(t, x, y, z)) return false;
+  }
+  return true;
+};
 const isStrutPathClear = (
   t: TrimCtx,
   g: GableTriangle,
@@ -255,25 +317,13 @@ const isStrutPathClear = (
   yB: number,
   exclusions: readonly GableOpeningRect[],
 ): boolean => {
-  const [ox, oz] = OUTWARD[g.dir];
-  const samples = 10;
-  for (let i = 0; i <= samples; i += 1) {
-    const f = i / samples;
-    const u = uA + (uB - uA) * f;
-    const y = yA + (yB - yA) * f;
-    if (
-      exclusions.some(
-        (ex) => u >= ex.u0 - 0.15 && u <= ex.u1 + 1.15 && y >= ex.y0 - 0.15 && y <= ex.y1 + 1.15,
-      )
-    ) {
+  if (!avoidsPanes(uA, yA, uB, yB, exclusions)) return false;
+  for (let y = Math.floor(yA); y <= Math.floor(yB); y++) {
+    const [left, right] = strutSpan(uA, yA, uB, yB, y - STRUT_HALF_WIDTH, y + 1 + STRUT_HALF_WIDTH);
+    const start = y === Math.floor(yA) ? Math.floor(uA) : undefined;
+    const end = y === Math.floor(yB) ? Math.floor(uB) : undefined;
+    if (!clearStrutRow(t, g, y, left - STRUT_HALF_WIDTH, right + STRUT_HALF_WIDTH, start, end))
       return false;
-    }
-    const cu = Math.floor(u);
-    const cy = Math.floor(y);
-    const x = g.ax ? cu : g.v;
-    const z = g.ax ? g.v : cu;
-    if (!hasClearGableFace(t, x, cy, z, ox, oz)) return false;
-    if (i > 1 && i < samples - 1 && isWallFramingCell(t, x, cy, z)) return false;
   }
   return true;
 };
@@ -298,7 +348,7 @@ const emitOrientedStrut = (
     toWorld(uA, yA),
     toWorld(uB, yB),
     [ox, 0, oz],
-    1.4 / 16,
+    STRUT_HALF_WIDTH,
     1.3 / 16,
   );
   if (quads.length === 0) return 0;

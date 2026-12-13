@@ -1,3 +1,4 @@
+import type { RoomIndex } from './roomIndex';
 import type {
   CardinalFacing,
   FacadeOpeningSpec,
@@ -9,7 +10,7 @@ import {
   parseBlockState,
   withBlockProperties,
 } from '../../../project/structure/state';
-import { OPPOSITE, isInsideAnyRoom } from '../gridQuery';
+import { OPPOSITE } from '../gridQuery';
 import { isOctagonOutside } from './octagon';
 import type { BayGlazingFootprint, StructureRoomMeta } from '../contract';
 
@@ -411,7 +412,7 @@ export const canPlaceRoofCell = (
   roofMaxY: Int16Array,
   voxels: Int32Array,
   size: IntVec3,
-  rooms: ReadonlyMap<string, StructureRoomMeta>,
+  isRoomInterior: RoomIndex['isRoomInterior'],
   [x, y, z]: IntVec3,
   kind: 'roof' | 'gable' | 'soffit',
 ): boolean => {
@@ -420,11 +421,11 @@ export const canPlaceRoofCell = (
   const prev = roofMaxY[z * w + x]!;
   if (kind === 'soffit') {
     if (prev >= y || voxels[(y * d + z) * w + x]! > 0) return false;
-    return !isInsideAnyRoom(rooms, x, y, z);
+    return !isRoomInterior(x, y, z);
   }
   if (kind === 'gable') {
     if (prev >= y) return false;
-    return !isInsideAnyRoom(rooms, x, y, z);
+    return !isRoomInterior(x, y, z);
   }
   if (prev > y) return false;
   if (prev === y && voxels[(y * d + z) * w + x]! > 0) return false;

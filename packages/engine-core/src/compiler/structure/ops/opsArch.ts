@@ -215,7 +215,6 @@ const handleRoofOp = (ctx: StructureOpContext, op: Extract<StructureOp, { op: 'r
     (x, y, z) => ctx.putVoxel(toW([x, y, z]), 'minecraft:air', null),
     (k, o, p) => ctx.resolvePalette(k, p ?? [0, 0, 0], o),
     (c, m) => ctx.fail(c, m),
-    guard.canPlace,
     guard.access,
   );
   const worldCells = res.roofCells.map(toW);

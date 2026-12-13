@@ -207,7 +207,7 @@ const emitHipLevel = (
   owner: string,
   cells: IntVec3[],
 ): void => {
-  if (level > 0)
+  if (level > 0 && pitchStepY(pitch, level) > pitchStepY(pitch, level - 1))
     emitHipRing(y - 1, x0, x1, z0, z1, stairKey, ridgeKey, resolve, owner, put, cells, 'top');
   emitHipRing(y, x0, x1, z0, z1, stairKey, ridgeKey, resolve, owner, put, cells);
   if (pitch === 'steep' && y + 1 <= maxY) {

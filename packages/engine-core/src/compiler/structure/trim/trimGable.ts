@@ -347,18 +347,23 @@ const scanAuthoredGableRect = (
   return { u0, u1, y0, y1, authored: true };
 };
 
+const overlapsGable = (g: GableTriangle, rect: GableOpeningRect) => {
+  for (let y = Math.max(g.yBase, rect.y0); y <= Math.min(g.yApex, rect.y1); y++) {
+    const row = g.rows[y - g.yBase]!;
+    if (row.u0 <= rect.u1 && row.u1 >= rect.u0) return true;
+  }
+  return false;
+};
+
 const collectGridGableOpenings = (t: TrimCtx, g: GableTriangle): GableOpeningRect[] => {
   const rects: GableOpeningRect[] = [];
   for (const op of t.ctx.grid.openings) {
     const sameWall = op.wall === g.dir && (g.ax ? op.from[2] : op.from[0]) === g.v;
-    if (!sameWall || op.to[1] < g.yBase || op.from[1] > g.yApex) continue;
-    rects.push({
-      u0: g.ax ? op.from[0] : op.from[2],
-      u1: g.ax ? op.to[0] : op.to[2],
-      y0: op.from[1],
-      y1: op.to[1],
-      authored: true,
-    });
+    if (!sameWall) continue;
+    const u0 = g.ax ? op.from[0] : op.from[2];
+    const u1 = g.ax ? op.to[0] : op.to[2];
+    const rect = { u0, u1, y0: op.from[1], y1: op.to[1], authored: true };
+    if (overlapsGable(g, rect)) rects.push(rect);
   }
   return rects;
 };
@@ -366,8 +371,15 @@ const collectGridGableOpenings = (t: TrimCtx, g: GableTriangle): GableOpeningRec
 const collectGableOpenings = (t: TrimCtx, g: GableTriangle): readonly GableOpeningRect[] => {
   const rects = collectGridGableOpenings(t, g);
   const seen = new Set<string>();
-  const isAuthored = (u: number, y: number) =>
-    isOpeningCell(t, g.ax ? u : g.v, y, g.ax ? g.v : u) && !isRectMatch(rects, u, y);
+  const isAuthored = (u: number, y: number) => {
+    const row = g.rows[y - g.yBase]!;
+    return (
+      u >= row.u0 &&
+      u <= row.u1 &&
+      isOpeningCell(t, g.ax ? u : g.v, y, g.ax ? g.v : u) &&
+      !isRectMatch(rects, u, y)
+    );
+  };
   for (const row of g.rows) {
     for (let u = row.u0; u <= row.u1; u += 1) {
       if (seen.has(`${u}:${row.y}`) || !isAuthored(u, row.y)) continue;

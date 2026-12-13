@@ -15,7 +15,6 @@ import {
   type FrameTransform,
 } from '../weather/weathering';
 import { buildSocketMeta, isEmptyWrite, putVoxel, resolvePaletteEntry } from './jigsaw';
-import { isInsideAnyRoom } from '../gridQuery';
 import { canPlaceRoofCell, emitJettyApronAndCorbels, recordRoofMaxY } from './massing';
 import type { RoofVoxelAccess } from '../roof/roofTypes';
 import { mirrorBlockState, rotateBlockState } from '../../../project/structure/state';
@@ -235,7 +234,14 @@ export const getRoofGuard = (
   const toW = (c: IntVec3): IntVec3 => (worldPlaced ? c : applyFrame(c, frame));
   const [w, h, d] = state.size;
   const canPlace = (x: number, y: number, z: number, kind: 'roof' | 'gable' | 'soffit'): boolean =>
-    canPlaceRoofCell(roofMaxY!, state.voxels, state.size, state.rooms, toW([x, y, z]), kind);
+    canPlaceRoofCell(
+      roofMaxY!,
+      state.voxels,
+      state.size,
+      state.isRoomInterior,
+      toW([x, y, z]),
+      kind,
+    );
   const access: RoofVoxelAccess = {
     canPlace,
     readVoxel: (x, y, z) => readRoofVoxel(state, worldPlaced, frame, toW, x, y, z),
@@ -245,13 +251,14 @@ export const getRoofGuard = (
     },
     prevRoofMaxY: (x, z) => {
       const [wx, _wy, wz] = toW([x, 0, z]);
-      if (wx < 0 || wx >= w || wz < 0 || wz >= d) return -1;
+      if (wx < 0 || wx >= w || wz < 0 || wz >= d) return -Infinity;
       const maxY = roofMaxY![wz * w + wx]!;
-      return maxY < 0 || worldPlaced ? maxY : maxY - frame.offset[1];
+      if (maxY < 0) return -Infinity;
+      return worldPlaced ? maxY : maxY - frame.offset[1];
     },
     isInsideRoom: (x, y, z) => {
       const [wx, wy, wz] = toW([x, y, z]);
-      return isInsideAnyRoom(state.rooms, wx, wy, wz);
+      return state.isRoomInterior(wx, wy, wz);
     },
     forcePut: (x, y, z, b, a) =>
       putVoxel(
@@ -263,7 +270,6 @@ export const getRoofGuard = (
       ),
   };
   return {
-    canPlace,
     access,
     record: (cells: readonly IntVec3[]): void => recordRoofMaxY(roofMaxY!, state.size, cells),
   };

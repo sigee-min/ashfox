@@ -18,6 +18,118 @@ import { resolveTrimProfile } from '../../src/compiler/structure/trim/trimProfil
 import type { TrimArchKind } from '../../src/compiler/structure/trim/trimSlotPresets';
 import { compileOne, makeBuildingSource, validateGlb } from '../support/trimfixture';
 
+import { assertCrownCandidates, trimFixture, type Grid } from '../support/crown';
+import { publishReadonly } from '../../src/readonlyBuffer';
+import {
+  emitGableTrussFraming,
+  type GableTriangle,
+} from '../../src/compiler/structure/trim/trimGableTruss';
+
+function wallFixture(base: Grid, height: number) {
+  const grid: Grid = {
+    ...base,
+    size: [63, height, 1],
+    customTags: Array(63 * height).fill(null),
+    states: ['minecraft:air', 'minecraft:oak_planks'],
+    voxels: publishReadonly(new Int32Array(63 * height).fill(1)),
+    rooms: [],
+    interiors: [],
+    openings: [],
+  };
+  const rows = Array.from({ length: height }, (_, y) => ({ y, u0: 0, u1: 62 }));
+  const g: GableTriangle = {
+    dir: 'north',
+    ax: true,
+    v: 0,
+    yBase: 0,
+    yApex: height - 1,
+    uBase0: 0,
+    uBase1: 62,
+    rows,
+    masonryWall: false,
+  };
+  return { grid, g };
+}
+
+function assertStrutSpans(base: Grid) {
+  const { grid, g } = wallFixture(base, 2);
+  for (const pane of [-1, 3, 59]) {
+    const samples: number[] = [];
+    const t = trimFixture(grid, () => 1);
+    emitGableTrussFraming(
+      { ...t, emitStrut: (_, __, [x]) => samples.push(x) },
+      g,
+      t.profile,
+      pane < 0 ? [] : [{ u0: pane, u1: pane, y0: 0, y1: 0 }],
+    );
+    assert.deepEqual(
+      samples.filter((x) => x > 10 && x < 52),
+      pane < 0 ? [16, 46] : pane === 3 ? [46] : [16],
+    );
+  }
+}
+
+import { emitGableWindows } from '../../src/compiler/structure/trim/trimGable';
+import { indexRoofCandidates } from '../../src/compiler/structure/trim/trimCandidates';
+
+function assertSeparateGables(base: Grid) {
+  const cells = new Int32Array(15 * 4);
+  for (const y of [1, 2]) {
+    for (const start of [0, 8]) cells.set([2, 1, 1, 1, 1, 1, 2], 15 * y + start);
+  }
+  for (const x of [3, 11]) {
+    const grid: Grid = {
+      ...base,
+      size: [15, 4, 1],
+      rooms: [],
+      interiors: [],
+      states: ['minecraft:air', 'minecraft:oak_planks', 'minecraft:oak_stairs'],
+      voxels: publishReadonly(cells.slice()),
+      openings: [{ room: 'hall', kind: 'window', wall: 'north', from: [x, 1, 0], to: [x, 1, 0] }],
+    };
+    const vents: number[] = [],
+      jambs: number[] = [];
+    const t = trimFixture(grid, ([u], _, spec, tile) => {
+      if (tile === 'black_concrete') vents.push(u);
+      if (spec.from[2] === -1.5 && spec.to[1] === 16) jambs.push(u);
+      return 1;
+    });
+    const slopes = indexRoofCandidates(t.ctx).slopes;
+    emitGableWindows(t, new Map([['north', slopes.get('north')!]]));
+    assert.deepEqual(vents, [14 - x]);
+    assert.deepEqual(jambs, [x - 1, x + 1]);
+  }
+}
+function assertJambLimits(base: Grid) {
+  for (const height of [32, 128]) {
+    const { grid, g } = wallFixture(base, height);
+    for (const end of [height - 2, height + 10]) {
+      let reads = 0;
+      const rows = new Proxy(g.rows, {
+        get(target, key) {
+          reads++;
+          return Reflect.get(target, key);
+        },
+      });
+      const jambs: number[] = [],
+        lintels: number[] = [];
+      const t = trimFixture(grid, ([x, y], _, spec) => {
+        if (spec.from[2] === -1.5) (x === 3 ? lintels : jambs).push(y);
+        return 1;
+      });
+      emitGableTrussFraming(t, { ...g, rows }, t.profile, [
+        { u0: 3, u1: 3, y0: -10, y1: end, authored: true },
+      ]);
+
+      assert.deepEqual(
+        jambs,
+        Array.from({ length: Math.min(height, end + 1) }, (_, i) => [i, i]).flat(),
+      );
+      assert.deepEqual(lintels, end < height ? [height - 1] : []);
+      assert.ok(reads < height * 15);
+    }
+  }
+}
 const ALL_ARCHES: readonly TrimArchKind[] = [
   'medieval',
   'fantasy',
@@ -125,6 +237,10 @@ const testRusticTrim = async (): Promise<void> => {
     'rustic_craft.ashfox',
   );
   assert.ok((rustic.bakedMesh.trimCount ?? 0) > 80);
+  assertStrutSpans(rustic.grid);
+  assertSeparateGables(rustic.grid);
+  assertJambLimits(rustic.grid);
+  assertCrownCandidates(rustic.grid);
   const rusticTiles = emittedTrimTileKeys(rustic);
   assert.ok(rusticTiles.has('opaque:flower_box'), 'rustic should emit flower_box window accent');
   assert.ok(rusticTiles.has('opaque:cobblestone'), 'rustic should emit cobblestone plinth');

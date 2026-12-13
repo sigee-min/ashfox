@@ -56,12 +56,6 @@ export interface RoofOpInput {
   readonly gable?: string;
   readonly underEave?: boolean;
   readonly battlement?: boolean;
-  readonly canPlace?: (
-    x: number,
-    y: number,
-    z: number,
-    kind: 'roof' | 'gable' | 'soffit',
-  ) => boolean;
   readonly access?: RoofVoxelAccess;
   readonly dormers?: readonly RoofDormerSpec[];
   readonly chimneys?: readonly RoofChimneySpec[];

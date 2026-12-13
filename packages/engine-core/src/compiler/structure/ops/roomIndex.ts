@@ -1,3 +1,4 @@
+import { visitRoomInteriorBoxes } from './octagon';
 import type { IntVec3 } from '../../../project/structure/contract';
 import type { StructureRoomMeta } from '../contract';
 
@@ -7,6 +8,7 @@ interface RoofBounds {
 }
 
 export interface RoomIndex {
+  readonly isRoomInterior: (x: number, y: number, z: number) => boolean;
   readonly rooms: ReadonlyMap<string, StructureRoomMeta>;
   readonly registerRoom: (room: StructureRoomMeta) => void;
   readonly roofBounds: (on: string) => RoofBounds | undefined;
@@ -14,6 +16,17 @@ export interface RoomIndex {
 
 export const createRoomIndex = (size: IntVec3): RoomIndex => {
   const rooms = new Map<string, StructureRoomMeta>();
+  const [w, h, d] = size;
+  let interiors: Uint8Array | undefined;
+  const markInterior = ([x0, y0, z0]: IntVec3, [x1, y1, z1]: IntVec3) => {
+    interiors ??= new Uint8Array(w * h * d);
+    for (let y = y0; y <= y1; y++) {
+      for (let z = z0; z <= z1; z++) {
+        const row = (y * d + z) * w;
+        interiors.fill(1, row + x0, row + x1 + 1);
+      }
+    }
+  };
   let all: RoofBounds | undefined;
 
   const bounds = ({ from, to }: StructureRoomMeta, previous?: RoofBounds): RoofBounds => {
@@ -31,9 +44,18 @@ export const createRoomIndex = (size: IntVec3): RoomIndex => {
 
   return {
     rooms,
+    isRoomInterior: (x, y, z) =>
+      x >= 0 &&
+      x < w &&
+      y >= 0 &&
+      y < h &&
+      z >= 0 &&
+      z < d &&
+      interiors?.[(y * d + z) * w + x] === 1,
     registerRoom(room) {
       // Room shell validation rejects duplicate names before registration.
       rooms.set(room.name, room);
+      visitRoomInteriorBoxes(room, [0, d - 1], markInterior);
       all = bounds(room, all);
     },
     roofBounds(on) {

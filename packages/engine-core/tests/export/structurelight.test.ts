@@ -131,7 +131,7 @@ const assertBounceOcclusion = (): void => {
 
 const baselines: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   cliff_archive: {
-    COLOR_0: '0e2d89edbc90094090f45836efaf82972e30b5ab7b4b67870219b3b96b613fc9',
+    COLOR_0: '7beed857ae26864f506036989e7b95465f68fef91392cce2cb64da9459b0b1b5',
     NORMAL: '6824523765cbab15b9cb49b90e89ed8e1bbcd8185510eb16da4aab6b4709f703',
     POSITION: 'dfc667ada301dde41b389312cd1ec3256fc6a49a2d11a758371c4707963b779b',
     TANGENT: '2abcdb35d8798006e80b7c226b55542f5320c59a44829b93f7636a1c4123cb8c',
@@ -139,12 +139,12 @@ const baselines: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     indices: '671d78b2c0afb9513aca6f4406b5d36d1466be1698c0c86f5a37fcb65bb6cf08',
   },
   kiln_hall: {
-    COLOR_0: '446135a144533ae4d947acfada9088662ce5ea12fa05c1627953edd06c3ad22f',
-    NORMAL: '6d488c579c33b65e28609d41e65e2e5c7d4717afe3ac24cadbb8efe0180a6f46',
-    POSITION: '7c191b7785fb3665528cd0c84b9ed34f7ca187c25f3ee6ac1aff36c26af8522b',
-    TANGENT: 'df32a12c51ebbfc3b53d20e2322dd27c819a35c8704b61c0223ef59375ae86cf',
-    TEXCOORD_0: 'c0baa839b6670042e1a07173de84480df400fb408c64442042108e065b7a52d1',
-    indices: '66109321230223f871beec230afd84de897491912e790dd0683b807cf642b88b',
+    COLOR_0: '85011768afaec312aa591fd75f196bdf55d363b24718a1bdd75492250d8389fa',
+    NORMAL: '7569b2e9b68b84a5e3a01c59b3dac2a5e8fa426790caa20cb5f7b5dcb95b6b62',
+    POSITION: '5f7fb05013c4aac3b824c3ab9cc029b2186475611c8a147c6573e3d855f53cc8',
+    TANGENT: 'c7f13b47c0af680e4b43fe8e6f6f10fa37f4ccbe2491cf4f3d14bcfec82e1d57',
+    TEXCOORD_0: '68ac33c395dd131266fd99619eec717f9014d742af05d61255f711702f344a5b',
+    indices: '30ba3c77fb5f26af9bebfc7ce9368b48f258ee3b810f904a407cdf9b41389696',
   },
 };
 const streamDigests = (bytes: Uint8Array): Record<string, string> => {
