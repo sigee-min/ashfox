@@ -16,7 +16,7 @@ import {
 import type { RawDeclaredPreview } from '../../project/directory/previewDecl';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import type { SpriteSourceUnit } from '../../project/sprite/source';
-import { inputFailure, sourceFailures, type SourceFailure } from '../../project/source/failure';
+import { inputFailures, sourceFailures, type SourceFailure } from '../../project/source/failure';
 import type { Sha256Digest, WorkspaceEntrySelector } from '../../project/workspace';
 import type { CompiledVfx, VfxRecipe } from '../../vfx/contract';
 import type { BedrockParticlePack } from '../../vfx/bedrock';
@@ -174,7 +174,7 @@ const compileSpriteDomain = (
   if (!compiled.result.ok) {
     return {
       ok: false,
-      diagnostics: compiled.result.diagnostics.map(inputFailure),
+      diagnostics: compiled.result.diagnostics.flatMap(inputFailures),
     };
   }
   const sprite = compiled.result.products[0]!;

@@ -1,3 +1,7 @@
+import { inspectNativeSource } from '../../src/project/directory/source';
+import { sourceFailures, type SourceFailure } from '../../src/project/source/failure';
+import { declarationSchemas } from '../../src/project/program/syntax/schemas';
+import { RETIRED_SYNTAX } from '@ashfox/internal-contracts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -288,3 +292,190 @@ assert.equal(docsHint('model'), "Hint: run 'ashfox docs model'");
 }
 
 process.stdout.write('suggest: fuzzy suggestions, case traps, and domain hints passed\n');
+
+{
+  function broken(source: string): readonly SourceFailure[] {
+    try {
+      inspectNativeSource(source, 'a.ashfox');
+    } catch (error) {
+      const issues = sourceFailures(error);
+      assert.ok(issues && issues.length > 0, String(error));
+      for (const d of issues) {
+        const span = d.location?.span;
+        assert.ok(span, JSON.stringify(d));
+        assert.equal(d.location?.file, 'a.ashfox');
+        assert.ok(
+          span.start.offset >= 0 &&
+            span.end.offset >= span.start.offset &&
+            span.end.offset <= source.length,
+        );
+      }
+      return issues;
+    }
+    assert.fail(source);
+  }
+
+  const assignmentErrors = (count: number) =>
+    Array.from({ length: count }, (_, i) => 'bad_' + i + ' = ;').join('\n');
+  const unit = (kind: string, body: string) => `ashfox 1\n${kind} a {\n${body}\n}`;
+  const corpus = new Set<string>();
+  for (const kind of ['module', 'model', 'sound', 'sprite', 'structure', 'vfx', 'world']) {
+    for (const n of [1, 2, 3, 4, 5, 10, 20, 24]) {
+      const body =
+        kind === 'model' || kind === 'module'
+          ? Array.from({ length: n }, (_, i) => 'unknown_' + i + ';').join('\n')
+          : assignmentErrors(n);
+      const source = unit(kind, body);
+      corpus.add(source);
+      const issues = broken(source);
+      assert.deepEqual(issues, broken(source));
+      assert.equal(issues.length, Math.min(20, n), JSON.stringify(issues));
+      assert.ok(issues.every((d) => !d.fix));
+    }
+  }
+
+  const config = (names: readonly string[]) =>
+    JSON.stringify({
+      format: 'ashfox-workspace',
+      version: 1,
+      name: 'demo',
+      packages: [
+        {
+          name: 'demo',
+          root: 'assets/vfx',
+          manifest: {
+            format: 'ashfox-package',
+            version: 1,
+            entries: names.map((name) => ({ name, path: name + '.ashfox' })),
+            modules: [],
+            dependencies: [],
+          },
+        },
+      ],
+      include: ['**/*.ashfox'],
+      ignore: [],
+      build: { directory: 'dist/build' },
+      exports: [],
+    });
+  const good = fs.readFileSync(
+    path.resolve(__dirname, '../../../../docs/showcase/assets/vfx/sand_eddy.ashfox'),
+    'utf8',
+  );
+  const compile = (source: string) =>
+    compileDirectoryWorkspace(config(['sand_eddy']), [
+      { path: 'assets/vfx/sand_eddy.ashfox', source },
+    ]);
+  let fixed = 0;
+  let improved = 0;
+  for (const field of [
+    'duration',
+    'radius',
+    'alpha',
+    'position',
+    'bristles',
+    'frames',
+    'edge_glow',
+    'gravity',
+    'strength',
+    'radial_pull',
+  ]) {
+    assert.ok(good.includes(field + ' ='));
+    const typo = field.slice(0, -1);
+    const source = good.replace(field + ' =', typo + ' =');
+    corpus.add(source);
+    const problems = broken(source);
+    assert.equal(problems[0]?.actual, typo);
+    assert.ok(problems[0]?.expected?.fields?.includes(field));
+    assert.equal(problems[0]?.suggestions?.[0], field);
+    assert.match(problems[0]?.docs ?? '', /^ashfox docs vfx$/);
+    const fixes = problems
+      .flatMap((d) => (d.fix ? [d.fix] : []))
+      .sort((a, b) => b.span.start.offset - a.span.start.offset);
+    if (!fixes.length) continue;
+    fixed++;
+    let repaired = source;
+    for (const { span, replacement } of fixes) {
+      assert.equal(repaired.slice(span.start.offset, span.end.offset), typo);
+      repaired =
+        repaired.slice(0, span.start.offset) + replacement + repaired.slice(span.end.offset);
+    }
+    assert.equal(repaired, good);
+    const result = compile(repaired);
+    if (result.ok) improved++;
+    else
+      assert.ok(result.diagnostics.length <= problems.length, JSON.stringify(result.diagnostics));
+  }
+  assert.ok(corpus.size >= 60 && fixed >= 6, `${corpus.size} sources with ${fixed} repairs`);
+  assert.ok(improved >= 0.9 * fixed);
+
+  const typo = unit('model', 'settings { forwad = north; }');
+  const issues = broken(typo);
+  assert.equal(issues.length, 1);
+  assert.deepEqual(
+    issues[0]?.expected?.fields,
+    Object.keys(declarationSchemas.model.settings.fields),
+  );
+  assert.equal(issues[0]?.fix?.replacement, 'forward');
+  assert.equal(
+    broken(unit('model', 'settings { forwad = north; forward = south; }'))[0]?.fix,
+    undefined,
+  );
+  const invalidKeys = Array.from({ length: 5 }, (_, i) => 'unknown_' + i + ' = 1;').join(' ');
+  const files = ['a', 'b'].map((name) => ({
+    path: 'assets/vfx/' + name + '.ashfox',
+    source: unit('vfx', invalidKeys).replace('vfx a', 'vfx ' + name),
+  }));
+  const failed = compileDirectoryWorkspace(config(['a', 'b']), files);
+  assert.ok(!failed.ok);
+  assert.deepEqual(
+    failed.diagnostics.map((d) => d.file),
+    files.flatMap((f) => Array(5).fill(f.path)),
+  );
+  for (const d of failed.diagnostics)
+    assert.deepEqual(d.expected?.fields, Object.keys(declarationSchemas.vfx.root.fields));
+  for (const [old, replacement] of Object.entries(RETIRED_SYNTAX.sound)) {
+    const [issue] = broken(unit('sound', old + ' = 1;'));
+    assert.equal(issue?.code, 'sound.legacy-syntax');
+    assert.deepEqual(issue.suggestions, [replacement]);
+    assert.equal(issue.fix, undefined);
+  }
+  for (const body of ['forwad = invalid;', 'forwad = north; forwar = east;']) {
+    const errors = broken(unit('model', 'settings { ' + body + ' }'));
+    assert.ok(errors.every((d) => !d.fix));
+  }
+  assert.ok(broken(unit('vfx', 'duraton = nope;')).every((d) => !d.fix));
+  assert.equal(broken(unit('model', 'settings {forward = ; profile = ;}')).length, 2);
+  assert.equal(broken(unit('vfx', 'x = (; y = ;')).length, 2);
+  assert.equal(broken(unit('vfx', 'x = ; y = @; z = ;')).length, 3);
+  const keys = Array.from({ length: 5 }, (_, i) => 'bad_' + i + ' = 1;').join(' ');
+  for (const kind of ['sprite', 'structure', 'world', 'sound', 'vfx']) {
+    const problems = broken(unit(kind, keys));
+    assert.equal(problems.length, 5, JSON.stringify(problems));
+    assert.ok(
+      problems.every((d) => d.expected?.fields?.length),
+      kind,
+    );
+  }
+  for (const [kind, body] of [
+    ['sound', 'voice a : osc { pitc = 1; wrong = ";}"; } master {bad = 1; foo = 2;} bar = 3;'],
+    ['model', 'preview { widt = 45; } preview b {hight = 42;} wrong; bad; last;'],
+    ['model', 'design params { x: wat = 1; y: wat = 2; z: wat = 3; } bad; last;'],
+    [
+      'vfx',
+      Array.from({ length: 5 }, (_, i) => 'element e' + i + ' : beam { widht = 1; }').join(' '),
+    ],
+  ] as const) {
+    const issues = broken(unit(kind, body));
+    assert.equal(issues.length, 5, JSON.stringify(issues));
+  }
+  const hookSource = unit(
+    'model',
+    'anchor a : std.grip { facing = nort; shape = bax; } anchor b : std.grip { facing = westt; shape = bo; frame = abc; }',
+  );
+  const hookErrors = parseHooksSource(hookSource).diagnostics;
+  assert.equal(hookErrors.length, 5, JSON.stringify(hookErrors));
+  assert.ok(hookErrors.every((d) => d.span.end.offset > d.span.start.offset));
+  const hooks = parseHooksSource(unit('structure', 'anchor gate : std.entry { facing = nort; }'));
+  assert.equal(hooks.diagnostics[0]?.suggestions?.[0], 'north');
+  assert.equal(hooks.diagnostics[0]?.actual, 'nort');
+}

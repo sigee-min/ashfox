@@ -1,8 +1,9 @@
+import { declFailure } from '@ashfox/internal-contracts';
 import { readTypedDesign } from './designReader';
 import { freeze } from '../../../immutable';
-import { compareText, toSnakeCaseTrap } from '@ashfox/internal-contracts';
+import { choices, rootDiagnostics, compareText, toSnakeCaseTrap } from '@ashfox/internal-contracts';
 import { sourceSpan } from '../../source/lexer';
-import { docsHint, formatDidYouMean } from '../../source/suggest';
+import { docsHint, snakeDetails } from '../../source/suggest';
 import {
   ASHFOX_GRAMMAR,
   ASHFOX_TOP_KINDS,
@@ -298,13 +299,13 @@ const parseStatement = (s: BlockParserState, topLevel: boolean): AshfoxStatement
     const bad = currentTok(s);
     const raw = kebabSlice(s, kebabEnd);
     const snake = toSnakeCaseTrap(raw);
-    const didYouMean = snake !== null ? ` Did you mean "${snake}"?` : '';
     failAt(
       s,
       'program.invalid-key',
-      `Property key "${raw}" cannot use kebab-case; use snake_case.${didYouMean}`,
+      `Property key "${raw}" cannot use kebab-case; use snake_case.`,
       bad,
       docsHint('model'),
+      snakeDetails(raw, snake),
     );
     recoverStmt(s);
     return null;
@@ -361,9 +362,10 @@ const parseTopDecl = (s: BlockParserState): AshfoxTopDecl | null => {
     failAt(
       s,
       'program.expected-top-decl',
-      `Top-level declaration must be module, model, sprite, sound, structure, or vfx.${formatDidYouMean(kindTok.value, ASHFOX_TOP_KINDS)}`,
+      `Top-level declaration must be module, model, sprite, sound, structure, or vfx.`,
       kindTok,
       docsHint('model'),
+      choices(kindTok.value, ASHFOX_TOP_KINDS, 'unit'),
     );
     return null;
   }
@@ -416,7 +418,9 @@ export const parseAshfoxTokens = (
       source,
       grammar: ASHFOX_GRAMMAR,
       file: null,
-      diagnostics: freeze(expanded.diagnostics.map((entry) => freeze({ ...entry, path }))),
+      diagnostics: freeze(
+        rootDiagnostics(expanded.diagnostics).map((entry) => freeze({ ...entry, path })),
+      ),
     });
   }
   const state: BlockParserState = {
@@ -445,7 +449,7 @@ export const parseAshfoxTokens = (
     source,
     grammar: ASHFOX_GRAMMAR,
     file,
-    diagnostics: freeze(diagnostics),
+    diagnostics: freeze(rootDiagnostics(diagnostics)),
   });
 };
 
@@ -476,11 +480,12 @@ export const parseAshfoxProgram = (source: string, path = 'main.ashfox'): Ashfox
       file: null,
       diagnostics: freeze([
         freeze({
-          severity: 'error' as const,
-          code: 'program.token-limit',
-          message: 'Source contains too many tokens.',
+          ...declFailure(
+            'program.token-limit',
+            'Source contains too many tokens.',
+            sourceSpan(source, 0, source.length),
+          ),
           path,
-          span: sourceSpan(source, 0, source.length),
         }),
       ]),
     });

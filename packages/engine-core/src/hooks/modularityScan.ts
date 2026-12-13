@@ -1,3 +1,4 @@
+import { declFailure } from '@ashfox/internal-contracts';
 import { lexProgramSource, type ProgramToken } from '../project/program/syntax/lex';
 import { isVirtualLibrarySpecifier, virtualLibraryLogicalPath } from '../project/stdlib/resolve';
 import { sha256Digest } from '../provenance/digest';
@@ -74,9 +75,8 @@ export const hookGuardDiag = (
 ): HookDiagnostic => {
   const { file, start } = span;
   return Object.freeze({
+    ...declFailure(code, message, span),
     severity,
-    code,
-    message,
     file,
     line: start.line,
     column: start.column,

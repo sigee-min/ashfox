@@ -1,3 +1,4 @@
+import { sourceFailures, SourceFailureError, type SourceFailure } from '../source/failure';
 import { resolveImportPath, isStdLibraryLogicalPath } from '../stdlib/resolve';
 import type { DirectoryWorkspace } from './contract';
 import type { DeclaredAssetKind } from './previewDecl';
@@ -138,12 +139,23 @@ export const validateLayoutFiles = <T>(
   files: ReadonlyMap<string, T>,
   inspect: (file: T, path: string) => LayoutSource,
 ): CanonicalLayoutViolation | null => {
+  const errors: SourceFailure[] = [];
   for (const [path, file] of files) {
     const rootViolation = sourceRootViolation(path);
     if (rootViolation) return rootViolation;
-    const modViolation = moduleOnlyViolation(path, inspect(file, path).kind);
+    let meta;
+    try {
+      meta = inspect(file, path);
+    } catch (error) {
+      const failures = sourceFailures(error);
+      if (!failures) throw error;
+      errors.push(...failures);
+      continue;
+    }
+    const modViolation = moduleOnlyViolation(path, meta.kind);
     if (modViolation) return modViolation;
   }
+  if (errors.length) throw new SourceFailureError(errors);
   return null;
 };
 

@@ -1,3 +1,4 @@
+import { type DiagnosticDetails } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
 import type { ProgramExpr } from '../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../project/source/contract';
@@ -23,6 +24,7 @@ export type HirIssue = (
   code: string,
   message: string,
   hint?: string,
+  details?: DiagnosticDetails,
 ) => void;
 
 const report = (

@@ -67,7 +67,7 @@ const parseNumberExpr = (s: BlockParserState): AshfoxNumberExpr => {
     failAt(
       s,
       'program.invalid-number-unit',
-      `Unsupported numeric unit "${rawUnit}".${suggested ? ` Did you mean "${suggested}"?` : ''}`,
+      `Unsupported numeric unit "${rawUnit}".`,
       tok,
       docsHint('model'),
       {
@@ -204,7 +204,7 @@ const parseAtom = (s: BlockParserState): AshfoxExpr => {
   if (checkSym(s, '[')) return parseListExpr(s);
   if (checkSym(s, '{')) return parseInlineMap(s);
   failAt(s, 'program.expected-expression', 'Expected an expression.', tok);
-  takeTok(s);
+  if (!checkSym(s, ';') && !checkSym(s, '}')) takeTok(s);
   return freeze({
     kind: 'number',
     numerator: 0n,

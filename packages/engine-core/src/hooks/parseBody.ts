@@ -1,5 +1,6 @@
+import { choices } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../model/identity';
-import { docsHint, formatDidYouMean } from '../project/source/suggest';
+import { docsHint } from '../project/source/suggest';
 import type {
   HookAstValue,
   HookEnclosure,
@@ -15,6 +16,7 @@ import type { ProgramToken } from '../project/program/syntax/lex';
 import {
   fail,
   peek,
+  readHookStatement,
   readAstValue,
   readIdent,
   spanFrom,
@@ -149,8 +151,8 @@ const BODY_ATTRS: Readonly<
 > = {
   facing: (s, b, v) => {
     if (v.kind !== 'ref' || !isHookFacing(v.value)) {
-      const suggestion = v.kind === 'ref' ? formatDidYouMean(v.value, HOOK_FACING_NAMES) : '';
-      fail(s, 'hooks.syntax', `Invalid facing.${suggestion}`, peek(s, -1), docsHint('hooks'));
+      const suggestion = v.kind === 'ref' ? choices(v.value, HOOK_FACING_NAMES) : undefined;
+      fail(s, 'hooks.syntax', `Invalid facing.`, peek(s, -1), docsHint('hooks'), suggestion);
     } else b.facing = v.value;
   },
   normal: (s, b, v) => {
@@ -176,9 +178,10 @@ const BODY_ATTRS: Readonly<
       fail(
         s,
         'hooks.syntax',
-        `Invalid enclosure kind.${formatDidYouMean(text, [...ENCLOSURE_KINDS])}`,
+        `Invalid enclosure kind.`,
         peek(s, -1),
         docsHint('hooks'),
+        choices(text, ENCLOSURE_KINDS),
       );
     }
     b.enclosureKind = text as HookEnclosureKind;
@@ -191,8 +194,8 @@ const BODY_ATTRS: Readonly<
   },
   shape: (s, b, v) => {
     if (v.kind !== 'ref' || !ZONE_SHAPES.has(v.value)) {
-      const suggestion = v.kind === 'ref' ? formatDidYouMean(v.value, [...ZONE_SHAPES]) : '';
-      fail(s, 'hooks.syntax', `Invalid shape.${suggestion}`, peek(s, -1), docsHint('hooks'));
+      const suggestion = v.kind === 'ref' ? choices(v.value, [...ZONE_SHAPES]) : undefined;
+      fail(s, 'hooks.syntax', `Invalid shape.`, peek(s, -1), docsHint('hooks'), suggestion);
     } else b.shape = v.value as HookZoneShape;
   },
   clip: (s, b, v) => {
@@ -265,31 +268,33 @@ export const readHookBody = (
   }
   take(state, '{');
   while (peek(state).value !== '}' && peek(state).kind !== 'eof') {
-    const keyTok = readIdent(state, 'property name');
-    take(state, '=');
-    const val = readAstValue(state);
-    if (keyTok.value === 'at') readAtAttr(state, body, val);
-    else if (
-      keyTok.value === 'bone' ||
-      keyTok.value === 'room' ||
-      keyTok.value === 'floor' ||
-      keyTok.value === 'surface'
-    ) {
-      body.parent = Object.freeze({ kind: keyTok.value, id: asText(val, state, keyTok.value) });
-    } else if (keyTok.value === 'target' && declKind !== 'meta') {
-      const semi = peek(state);
-      body.props.push(
-        Object.freeze({ name: keyTok.value, value: val, span: spanFrom(state, keyTok, semi) }),
-      );
-    } else if (BODY_ATTRS[keyTok.value]) {
-      BODY_ATTRS[keyTok.value]!(state, body, val);
-    } else {
-      const semi = peek(state);
-      body.props.push(
-        Object.freeze({ name: keyTok.value, value: val, span: spanFrom(state, keyTok, semi) }),
-      );
-    }
-    take(state, ';');
+    readHookStatement(state, () => {
+      const keyTok = readIdent(state, 'property name');
+      take(state, '=');
+      const val = readAstValue(state);
+      if (keyTok.value === 'at') readAtAttr(state, body, val);
+      else if (
+        keyTok.value === 'bone' ||
+        keyTok.value === 'room' ||
+        keyTok.value === 'floor' ||
+        keyTok.value === 'surface'
+      ) {
+        body.parent = Object.freeze({ kind: keyTok.value, id: asText(val, state, keyTok.value) });
+      } else if (keyTok.value === 'target' && declKind !== 'meta') {
+        const semi = peek(state);
+        body.props.push(
+          Object.freeze({ name: keyTok.value, value: val, span: spanFrom(state, keyTok, semi) }),
+        );
+      } else if (BODY_ATTRS[keyTok.value]) {
+        BODY_ATTRS[keyTok.value]!(state, body, val);
+      } else {
+        const semi = peek(state);
+        body.props.push(
+          Object.freeze({ name: keyTok.value, value: val, span: spanFrom(state, keyTok, semi) }),
+        );
+      }
+      take(state, ';');
+    });
   }
   body.end = take(state, '}');
   if (body.fromVec && body.sizeVec && !body.toVec) {

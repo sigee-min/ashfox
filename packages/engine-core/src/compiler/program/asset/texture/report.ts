@@ -1,3 +1,4 @@
+import { type DiagnosticDetails } from '@ashfox/internal-contracts';
 import type { ProgramTextureDecl } from '../../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../../project/source/contract';
 import { TEXTURE_MAX_RESOLUTION } from '../../../../textures/limits';
@@ -15,7 +16,13 @@ export type TextureReporter = {
   readonly issue: AssetTextureIssue;
   bad: boolean;
   sinkFailed: boolean;
-  report: (span: SourceSpan, code: string, message: string, hint?: string) => void;
+  report: (
+    span: SourceSpan,
+    code: string,
+    message: string,
+    hint?: string,
+    details?: DiagnosticDetails,
+  ) => void;
 };
 
 export const createTextureReporter = (
@@ -28,11 +35,12 @@ export const createTextureReporter = (
     owner,
     bad: false,
     sinkFailed: false,
-    report: (span, code, message, hint) => result.issue(path, span, code, message, hint),
-    issue: (sourcePath, span, code, message, hint) => {
+    report: (span, code, message, hint, details) =>
+      result.issue(path, span, code, message, hint, details),
+    issue: (sourcePath, span, code, message, hint, details) => {
       result.bad = true;
       try {
-        issue(sourcePath, span, code, message, hint);
+        issue(sourcePath, span, code, message, hint, details);
       } catch (error) {
         result.sinkFailed = true;
         throw error;
@@ -44,8 +52,8 @@ export const createTextureReporter = (
 
 export const propertyIssue =
   (report: TextureReporter): AssetTextureIssue =>
-  (_path, span, code, message, hint): void =>
-    report.report(span, code, message, hint);
+  (_path, span, code, message, hint, details): void =>
+    report.report(span, code, message, hint, details);
 
 export const ownEntries = <T>(value: Readonly<Record<string, T>>): readonly [string, T][] =>
   Object.keys(value)

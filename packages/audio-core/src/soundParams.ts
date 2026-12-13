@@ -21,15 +21,16 @@ export const parseParamBlock = (
 ): Record<string, SoundParameter> => {
   cursor.take('{');
   const out: Record<string, SoundParameter> = Object.create(null);
-  while (cursor.peek() !== '}') {
+  cursor.statements(() => {
     const key = cursor.name();
-    if (/[A-Z]/.test(key)) cursor.fail(`sound.legacy-syntax: camelCase param "${key}" removed`);
+    if (/[A-Z]/.test(key))
+      cursor.fail(`camelCase param "${key}" removed`, undefined, undefined, 'sound.legacy-syntax');
     if (Object.hasOwn(out, key)) cursor.fail(`duplicate param ${key}`);
     cursor.take('=');
     out[key] = readParamValue(cursor);
     cursor.take(';');
     if (register) cursor.params.add(key);
-  }
+  });
   cursor.take('}');
   return out;
 };

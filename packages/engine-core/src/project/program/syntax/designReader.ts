@@ -1,3 +1,4 @@
+import { declFailure } from '@ashfox/internal-contracts';
 import { readDeclaration } from '@ashfox/internal-contracts';
 import type { AshfoxBlock, AshfoxMapEntry, AshfoxStatement } from './blockAst';
 import type { BlockParserState } from './blockCursor';
@@ -7,13 +8,13 @@ import { declarationSchemas, type TypedDesign } from './schemas';
 const reportInvalidDesignStatement = (state: BlockParserState, stmt: AshfoxStatement): void => {
   const check = stmt.kind === 'bare' && stmt.stmtKind === 'check';
   state.diagnostics.push({
-    code: check ? 'design.invalid-check' : 'design.invalid-field',
-    severity: 'error',
+    ...declFailure(
+      check ? 'design.invalid-check' : 'design.invalid-field',
+      check ? 'Expected "check name = expression;".' : 'Expected a schema field assignment.',
+      stmt.span,
+      { expected: { type: check ? 'check' : 'assignment' }, actual: stmt.kind },
+    ),
     path: state.path,
-    span: stmt.span,
-    message: check ? 'Expected "check name = expression;".' : 'Expected a schema field assignment.',
-    expected: { type: check ? 'check' : 'assignment' },
-    actual: stmt.kind,
   });
 };
 

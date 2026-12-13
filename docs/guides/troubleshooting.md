@@ -24,6 +24,20 @@ preserves the previous selected build.
 | `output.integrity` | A generated file is missing, changed or extra. Rebuild into a fresh owned destination; never edit hashes to hide corruption. |
 | Output looks old | Read the returned immutable directory or `current.json`, not the newest folder by timestamp. |
 
+## Read a source diagnostic
+
+Both `ashfox check --json` and `ashfox build --json` report independent source
+errors together, up to 20 per file. Use `location.file`, `line` and `column`
+to find the token. Lines and columns start at one. Span offsets count UTF-16
+code units from zero and exclude the end.
+
+A misspelled field has its original spelling in `actual`, the available names
+in `expected.fields` and the closest matches in `suggestions`. The `docs`
+command opens the declaration reference when available. A suggestion alone
+needs review. For a `fix`, replace only `fix.span` with `fix.replacement`.
+Apply edits from the highest offset down in each unchanged file and rerun
+`check`. Removed spellings remain errors.
+
 ## A model target rejects the asset
 
 `check` validates source, but `build` also validates the receiving format.

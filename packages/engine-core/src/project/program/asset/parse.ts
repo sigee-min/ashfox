@@ -1,3 +1,5 @@
+import { declFailure } from '@ashfox/internal-contracts';
+import { rootDiagnostics } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
 import { lexProgramSource, recoverUnitDiagnostics, type ProgramToken } from '../syntax/lex';
 import { expandStaticForTokens } from '../syntax/staticFor';
@@ -33,11 +35,12 @@ export const parseAssetSource = (source: string, path = 'main.ashfox'): AssetSou
       unit: null,
       diagnostics: freeze([
         freeze({
-          severity: 'error' as const,
-          code: 'asset.token-limit',
-          message: 'Asset source contains too many tokens.',
+          ...declFailure(
+            'asset.token-limit',
+            'Asset source contains too many tokens.',
+            sourceSpan(source, 0, source.length),
+          ),
           path,
-          span: sourceSpan(source, 0, source.length),
         }),
       ]),
     });
@@ -57,7 +60,7 @@ const parseAssetTokens = (
       grammar: ASHFOX_ASSET_GRAMMAR,
       unit: null,
       diagnostics: freeze(
-        expanded.diagnostics.map((entry) =>
+        rootDiagnostics(expanded.diagnostics).map((entry) =>
           freeze({ ...entry, code: entry.code.replace(/^(?:model|program)\./, 'asset.'), path }),
         ),
       ),

@@ -1,8 +1,9 @@
+import { type DiagnosticDetails } from '@ashfox/internal-contracts';
 import { BuildFailure, toBuildFailure, type FailureDiagnostic } from '@ashfox/asset-build';
 import type { SourceLocation } from '@ashfox/engine-core';
 import { formatCliResult, isOnboardingCommand } from './onboarding/cli';
 
-interface DiagnosticLike {
+interface DiagnosticLike extends DiagnosticDetails {
   readonly severity?: string;
   readonly code: string;
   readonly message: string;

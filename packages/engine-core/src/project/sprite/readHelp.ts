@@ -1,11 +1,15 @@
 import {
+  declFailure,
+  rootDiagnostics,
+  choices,
   readDeclaration,
   loweredBlock,
   readLiteral,
   literalExpression,
   type DeclSchema,
 } from '@ashfox/internal-contracts';
-import { docsHint, formatDidYouMean } from '../source/suggest';
+import { docsHint } from '../source/suggest';
+import { keySourceSpan } from '../source/spans';
 import { SpriteInputError } from './contract';
 
 export type RecordValue = Record<string, unknown>;
@@ -18,14 +22,13 @@ export const failSprite = (
   candidates?: readonly string[],
 ): never => {
   const actualText = String(actual).slice(0, 160);
-  const suggestion =
-    typeof actual === 'string' && candidates ? formatDidYouMean(actual, candidates) : '';
   throw new SpriteInputError({
     code: 'sprite.contract',
     file,
     pointer,
     expected,
-    actual: `${actualText}${suggestion}`,
+    actual: actualText,
+    ...(candidates && { details: choices(actualText, candidates, expected) }),
     hint: docsHint('sprite'),
   });
 };
@@ -42,13 +45,41 @@ export const spriteBlock = (
   schema: DeclSchema,
 ): RecordValue => {
   const record = spriteObject(file, value, pointer);
-  const problem = readDeclaration(schema, loweredBlock(record), { schemas: {}, imports: new Set() })
-    .diagnostics[0];
+  const block = loweredBlock(record);
+  const span = keySourceSpan(record, '')?.span ?? block.span;
+  const entries = block.entries.map((entry) => ({
+    ...entry,
+    span: keySourceSpan(record, entry.key)?.span ?? entry.span,
+  }));
+  const { diagnostics } = readDeclaration(
+    schema,
+    { span, entries },
+    { schemas: {}, imports: new Set() },
+  );
+  const problem = diagnostics[0];
   if (!problem) return record;
   const key = problem.actual!;
-  if (key.startsWith('missing ') && problem.expected?.type === 'expression')
-    return failSprite(file, pointer, 'required key ' + key.slice(8), Object.keys(record));
-  return failSprite(file, pointer + '/' + key, 'allowed key', key, problem.expected?.fields);
+  const missing = key.startsWith('missing ');
+  throw new SpriteInputError({
+    code: 'sprite.contract',
+    file,
+    pointer: missing ? pointer : pointer + '/' + key,
+    expected: missing ? 'required key ' + key.slice(8) : 'allowed key',
+    actual: key,
+    hint: docsHint('sprite'),
+    issues: rootDiagnostics(diagnostics).map((d) => {
+      const key = d.actual!;
+      const missing = key.startsWith('missing ');
+      const where = missing ? pointer : pointer + '/' + key;
+      const expected = missing ? 'required key ' + key.slice(8) : 'allowed key';
+      return declFailure(
+        'sprite.contract',
+        where + ': expected ' + expected + '; got ' + key,
+        d.span,
+        { ...d, docs: 'ashfox docs sprite' },
+      );
+    }),
+  });
 };
 export const readList = (file: string, value: unknown, pointer: string, max: number): unknown[] => {
   if (!Array.isArray(value) || value.length > max) {

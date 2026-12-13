@@ -1,4 +1,4 @@
-import { formatDidYouMean } from '../../../project/source/suggest';
+import { suggestionText } from '@ashfox/internal-contracts';
 import { parseBlockState } from '../../../project/structure/state';
 import { failEval } from '../weather/weathering';
 import { isKnownBlockState, knownBlockNames } from './blocks';
@@ -11,7 +11,7 @@ export const assertCatalogBlock = (file: string, state: string): void => {
   failEval(
     file,
     'structure.unknown-block',
-    `Block "${name}" is not in the structure block catalog.${formatDidYouMean(name, knownBlockNames(), 6)}`,
+    `Block "${name}" is not in the structure block catalog.${suggestionText(name, knownBlockNames(), 6)}`,
   );
 };
 
@@ -21,6 +21,6 @@ export const assertCatalogTile = (file: string, tileId: string): void => {
   failEval(
     file,
     'structure.unknown-tile',
-    `Tile "${tileId}" is not in the structure tile catalog.${formatDidYouMean(tileId, knownTileIds(), 4)}`,
+    `Tile "${tileId}" is not in the structure tile catalog.${suggestionText(tileId, knownTileIds(), 4)}`,
   );
 };

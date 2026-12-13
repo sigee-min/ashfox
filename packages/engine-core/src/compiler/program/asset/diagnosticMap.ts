@@ -1,3 +1,4 @@
+import { diagnosticDetails } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
 import type { SourceSpan } from '../../../project/source/contract';
@@ -62,6 +63,7 @@ export const mapWorkspaceDiagnostics = (
   diagnostics.map((item) =>
     Object.freeze({
       severity: 'error' as const,
+      ...diagnosticDetails(item),
       code: item.code,
       message: item.message,
       ...(item.hint !== undefined ? { hint: item.hint } : {}),

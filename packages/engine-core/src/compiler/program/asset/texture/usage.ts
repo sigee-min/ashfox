@@ -1,3 +1,4 @@
+import { declFailure, type DiagnosticDetails } from '@ashfox/internal-contracts';
 import { ASSET_BUDGET } from '../budgets';
 import { freeze } from '../../../../immutable';
 import { cylinderChartBox } from '../../../../model/cylinderLayout';
@@ -36,6 +37,7 @@ export const addIssue = (
   code: string,
   message: string,
   hint?: string,
+  details?: DiagnosticDetails,
 ): void => {
   const key =
     `${location.path}\u0000${location.span.start.offset}\u0000` +
@@ -44,11 +46,8 @@ export const addIssue = (
   seen.add(key);
   diagnostics.push(
     freeze({
-      severity: 'error',
+      ...declFailure(code, message, location.span, details),
       path: location.path,
-      span: location.span,
-      code,
-      message,
       ...(hint !== undefined ? { hint } : {}),
     }),
   );

@@ -216,8 +216,8 @@ const layoutSelectedSurfaces = (
       item.contract,
       surfaceUsages,
       item.path,
-      (path, span, code, message, hint) =>
-        addIssue(diagnostics, seen, { path, span }, code, message, hint),
+      (path, span, code, message, hint, details) =>
+        addIssue(diagnostics, seen, { path, span }, code, message, hint, details),
       scene,
     );
 

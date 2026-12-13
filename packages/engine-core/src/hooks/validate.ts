@@ -1,3 +1,4 @@
+import { rootDiagnostics } from '@ashfox/internal-contracts';
 import { compareText } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../model/identity';
 import {
@@ -347,6 +348,6 @@ export const validateHooksUnit = (
   return Object.freeze({
     ok: ctx.diagnostics.length === 0,
     document,
-    diagnostics: Object.freeze(ctx.diagnostics),
+    diagnostics: Object.freeze(rootDiagnostics(ctx.diagnostics)),
   });
 };

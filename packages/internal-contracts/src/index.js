@@ -284,80 +284,21 @@ const rankTopAuditDeductions = (gateDeductions, pillarDeductions, limit = 5) => 
   return [...gateDeductions, ...sorted].slice(0, limit);
 };
 
-// Three diagonal bands keep the previous two rows available for adjacent transpositions.
-const damerauLevenshtein = (left, right, limit = Math.max(left.length, right.length)) => {
-  if (left === right) return 0;
-  const width = Math.min(Math.floor(limit), Math.max(left.length, right.length));
-  const outside = width + 1;
-  if (Math.abs(left.length - right.length) > width) return outside;
-  if (right.length > left.length) return damerauLevenshtein(right, left, width);
-  const size = Math.min(right.length + 1, 2 * width + 1);
-  const rows = Array.from({ length: 3 }, () => new Uint32Array(size));
-  const start = (i) => Math.max(0, i - width);
-  const get = (i, j) => (Math.abs(i - j) > width ? outside : rows[i % 3][j - start(i)]);
-  for (let j = 0; j <= Math.min(width, right.length); j++) rows[0][j] = j;
-  for (let i = 1; i <= left.length; i++) {
-    const row = rows[i % 3];
-    if (i <= width) row[0] = i;
-    const end = Math.min(right.length, i + width);
-    for (let j = Math.max(1, start(i)); j <= end; j++) {
-      const cost = left[i - 1] === right[j - 1] ? 0 : 1;
-      let best = Math.min(get(i - 1, j) + 1, get(i, j - 1) + 1, get(i - 1, j - 1) + cost);
-      if (i > 1 && j > 1 && left[i - 1] === right[j - 2] && left[i - 2] === right[j - 1])
-        best = Math.min(best, get(i - 2, j - 2) + 1);
-      row[j - start(i)] = best;
-    }
-  }
-  return get(left.length, right.length);
-};
-
-const toSnakeCaseTrap = (raw) => {
-  if (!raw || (!raw.includes('-') && !/[A-Z]/.test(raw))) return null;
-  const converted = raw
-    .replace(/-/g, '_')
-    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
-    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
-    .toLowerCase()
-    .replace(/_+/g, '_')
-    .replace(/^_+|_+$/g, '');
-  return converted && converted !== raw ? converted : null;
-};
-
-const suggestClosest = (input, candidates, maxDistance = 2) => {
-  if (!input) return null;
-  const list = [...new Set(candidates)].filter(Boolean).sort(compareText);
-  if (list.length === 0) return null;
-  const trapped = toSnakeCaseTrap(input);
-  if (trapped !== null) {
-    const exactTrap = list.find((candidate) => candidate.toLowerCase() === trapped);
-    if (exactTrap !== undefined) return exactTrap;
-  }
-  const probe = (trapped ?? input).toLowerCase();
-  const rawLower = input.toLowerCase();
-  let best = null;
-  let bestDistance = maxDistance + 1;
-  for (const candidate of list) {
-    const candLower = candidate.toLowerCase();
-    const limit = Math.min(Math.floor(maxDistance), bestDistance - 1);
-    const distanceTo = (word) =>
-      Math.abs(word.length - candLower.length) > limit
-        ? Infinity
-        : damerauLevenshtein(word, candLower, limit);
-    const distance =
-      probe === rawLower ? distanceTo(probe) : Math.min(distanceTo(probe), distanceTo(rawLower));
-    if (distance === 0) return candidate;
-    if (distance <= maxDistance && distance < bestDistance) {
-      bestDistance = distance;
-      best = candidate;
-    }
-  }
-  return best;
-};
-
+const {
+  damerauLevenshtein,
+  suggestionText,
+  declFailure,
+  diagnosticDetails,
+  choices,
+  suggestClosest,
+  toSnakeCaseTrap,
+  RETIRED_SYNTAX,
+  rootDiagnostics,
+} = require('./diagnostic');
 const deterministicZipEntries = (entries, options) =>
   buildDeterministicZipEntries(entries, compareText, options);
 
-const readDeclaration = createDeclarationReader(damerauLevenshtein);
+const readDeclaration = createDeclarationReader();
 
 module.exports = {
   DETERMINISTIC_ZIP_MTIME,
@@ -447,6 +388,12 @@ module.exports = {
   sourceSpanFromLineTable,
   spanInLineTable,
   srgbChannelToLinear,
+  suggestionText,
+  declFailure,
+  diagnosticDetails,
+  choices,
+  RETIRED_SYNTAX,
+  rootDiagnostics,
   suggestClosest,
   toSnakeCaseTrap,
   utf8ContractByteLength,

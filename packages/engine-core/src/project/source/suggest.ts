@@ -41,27 +41,11 @@ export const suggestUnit = (
   return suggestClosest(rawUnit, allowedList, 2);
 };
 
-/** Formats `" Did you mean \"<match>\"?"` when a candidate matches within maxDistance. */
-export const formatDidYouMean = (
-  input: string,
-  candidates: Iterable<string>,
-  maxDistance = 2,
-): string => {
-  const match = suggestClosest(input, candidates, maxDistance);
-  return match === null ? '' : ` Did you mean "${match}"?`;
-};
+export const snakeDetails = (actual: string, snake: string | null) => ({
+  actual,
+  expected: { type: 'snake_case' },
+  ...(snake && { suggestions: [snake] }),
+});
 
 /** Returns a standardized CLI documentation hint for a domain. */
 export const docsHint = (domain: string): string => `Hint: run 'ashfox docs ${domain}'`;
-
-/** Appends a fuzzy suggestion and pairs it with the owning domain hint. */
-export const withSuggestion = (
-  message: string,
-  input: string,
-  candidates: Iterable<string>,
-  domain: string,
-  maxDistance = 2,
-): { readonly message: string; readonly hint: string } => ({
-  message: `${message}${formatDidYouMean(input, candidates, maxDistance)}`,
-  hint: docsHint(domain),
-});

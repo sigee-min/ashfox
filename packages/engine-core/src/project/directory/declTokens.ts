@@ -1,16 +1,33 @@
+import {
+  declFailure,
+  diagnosticDetails,
+  sourceSpanFromLineTable,
+  type DiagnosticDetails,
+} from '@ashfox/internal-contracts';
 import type { ProgramToken } from '../program/syntax/lex';
 import type { SourceSpan } from '../source/contract';
 import { SourceFailureError, sourceLocation } from '../source/failure';
 
 /** Throws a located `declaration.contract` source failure for an outputs/preview declaration. */
-export function failDecl(file: string, message: string, span?: SourceSpan): never {
-  const location = sourceLocation(file, span);
+export function failDecl(
+  file: string,
+  message: string,
+  span?: SourceSpan,
+  details?: DiagnosticDetails,
+): never {
+  const issue = declFailure(
+    'declaration.contract',
+    message,
+    span ?? sourceSpanFromLineTable('', 0, 0),
+    details,
+  );
   throw new SourceFailureError([
     {
-      code: 'declaration.contract',
+      ...diagnosticDetails(issue),
+      code: issue.code,
       file,
-      message,
-      ...(location ? { location } : {}),
+      message: issue.message,
+      ...(span && { location: sourceLocation(file, span)! }),
     },
   ]);
 }

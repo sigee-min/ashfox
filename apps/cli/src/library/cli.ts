@@ -1,3 +1,4 @@
+import { suggestionText } from '@ashfox/internal-contracts';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { BuildFailure, loadBundledStdLibrary } from '@ashfox/asset-build';
@@ -5,7 +6,6 @@ import { compareText } from '@ashfox/internal-contracts';
 import {
   describeVirtualModule,
   filterVirtualLibraries,
-  formatDidYouMean,
   listVirtualLibraries,
   searchVirtualLibraries,
   type VirtualModuleDescription,
@@ -198,7 +198,7 @@ const listNamespaces = (
 
 const assertKnownNamespace = (namespace: string): void => {
   if (namespace === LIBRARY_NAMESPACE) return;
-  const suggestion = formatDidYouMean(namespace, [LIBRARY_NAMESPACE]);
+  const suggestion = suggestionText(namespace, [LIBRARY_NAMESPACE]);
   throw new BuildFailure(
     'library.unknown-namespace',
     `Unknown library namespace "${namespace}".${suggestion}`,
@@ -218,7 +218,7 @@ const resolveModuleDescription = (
   const source = entries.get(specifier);
   if (typeof source !== 'string') {
     const moduleIds = listVirtualLibraries(entries).map((d) => d.id);
-    const suggestion = formatDidYouMean(normalized, moduleIds);
+    const suggestion = suggestionText(normalized, moduleIds);
     throw new BuildFailure(
       'library.unknown-module',
       `Unknown module "${rawModule}" in namespace "${namespace}".${suggestion}`,

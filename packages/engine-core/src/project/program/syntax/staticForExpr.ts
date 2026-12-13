@@ -1,3 +1,4 @@
+import { declFailure } from '@ashfox/internal-contracts';
 import type { SourceDiagnostic, SourceSpan } from '../../source/contract';
 import { ARITHMETIC_PRECEDENCE, tryParseBinaryExpr } from './exprCore';
 import { ALLOWED_NUMBER_UNITS, type ProgramToken } from './lex';
@@ -37,7 +38,7 @@ export const staticForError = (
   span: SourceSpan,
   hint?: string,
 ): SourceDiagnostic =>
-  Object.freeze({ severity: 'error', code, message, span, ...(hint ? { hint } : {}) });
+  Object.freeze({ ...declFailure(code, message, span), ...(hint ? { hint } : {}) });
 
 const parseNumericToken = (raw: string): StaticScalar | null => {
   const match = NUMBER_RE.exec(raw);

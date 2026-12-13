@@ -386,12 +386,11 @@ export const prepareSoundGraph = (
     relativePath,
     (owner, alias) => markImportUsed(state, owner, alias),
     (file, offset, msg): never => {
-      const { line, column } = sourceSpanFromLineTable(
-        files.get(file)!.source,
-        offset,
-        offset,
-      ).start;
-      throw new SoundSyntaxError(file, line, column, msg);
+      throw new SoundSyntaxError(
+        file,
+        sourceSpanFromLineTable(files.get(file)!.source, offset, offset),
+        msg,
+      );
     },
   );
   for (const [k, v] of resolvedDesigns) state.resolvedDesigns.set(k, v);

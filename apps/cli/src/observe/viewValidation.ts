@@ -1,9 +1,6 @@
+import { suggestionText } from '@ashfox/internal-contracts';
 import { BuildFailure } from '@ashfox/asset-build';
-import {
-  formatDidYouMean,
-  validateCapturePreview,
-  validateModelBuildPreview,
-} from '@ashfox/engine-core';
+import { validateCapturePreview, validateModelBuildPreview } from '@ashfox/engine-core';
 import { WORLD_TIME_STAGES } from '@ashfox/engine-core/exports/worldSdk';
 import {
   DEFAULT_VIEW,
@@ -139,7 +136,7 @@ export const resolveValidatedPreviewView = (
     const declared = ['default', ...declarations.previews.map((p) => p.name)];
     throw new BuildFailure(
       'observe.view',
-      `Unknown preview view: ${viewName}.${formatDidYouMean(viewName, declared)} Declared views: ${declared.join(', ')}`,
+      `Unknown preview view: ${viewName}.${suggestionText(viewName, declared)} Declared views: ${declared.join(', ')}`,
       2,
     );
   }

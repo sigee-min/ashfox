@@ -1,3 +1,4 @@
+import { type DiagnosticDetails } from '@ashfox/internal-contracts';
 import { declarationSchemas, type FieldValue } from './schemas';
 import { readDeclaration, type DeclSchema } from '@ashfox/internal-contracts';
 import type { SourceSpan } from '../../source/contract';
@@ -21,7 +22,13 @@ type Values<S extends ModelSchema> = {
 };
 interface Reader {
   readonly abort: () => never;
-  readonly failSpan: (code: string, message: string, span: SourceSpan, hint?: string) => void;
+  readonly failSpan: (
+    code: string,
+    message: string,
+    span: SourceSpan,
+    hint?: string,
+    details?: DiagnosticDetails,
+  ) => void;
 }
 type Property = ({ readonly name: string } | { readonly id: string }) & {
   readonly value: ProgramExpr;
@@ -99,7 +106,7 @@ const report = (
   invalid: string,
   duplicate: string,
 ) => {
-  const { expected, actual, span, suggestions } = d;
+  const { expected, actual, span } = d;
   const missing = actual?.startsWith('missing ') && expected?.fields?.[0];
   const key =
     missing ||
@@ -118,13 +125,15 @@ const report = (
       ? (field?.duplicate ?? duplicate)
       : ((missing ? field?.missing : field?.code) ?? invalid);
   const options = expected?.allowed ?? expected?.fields;
-  const hint = suggestions?.length ? ' Did you mean "' + suggestions[0] + '"?' : '';
   const details = options?.length ? ' Expected ' + options.join(' | ') + '.' : '';
   const message =
     code === 'duplicate-limit-axis'
       ? `Joint limit axis "${key}" may be declared only once per limits block.`
-      : `${schema.id} "${key}": ${d.message}${details}${hint}`;
-  reader.failSpan('asset.' + code, message, span, docsHint(schema.doc));
+      : `${schema.id} "${key}": Expected ${expected?.type}, got ${actual}.${details}`;
+  reader.failSpan('asset.' + code, message, span, docsHint(schema.doc), {
+    ...d,
+    docs: 'ashfox docs ' + schema.doc,
+  });
 };
 
 export const readFields = <S extends ModelSchema>(

@@ -1,3 +1,5 @@
+import { type DiagnosticDetails } from '@ashfox/internal-contracts';
+import { choices } from '@ashfox/internal-contracts';
 import type { ProgramExpr, ProgramProperty } from '../../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../../project/source/contract';
 import {
@@ -9,7 +11,7 @@ import {
 } from '../value/contract';
 import { compileAssetExpression } from '../value/compile';
 import { evaluateAssetExpression } from '../value/evaluate';
-import { docsHint, formatDidYouMean } from '../../../../project/source/suggest';
+import { docsHint } from '../../../../project/source/suggest';
 import type { AssetTextureIssue } from './contract';
 
 type ExpressionChoices = readonly ['ratio', undefined] | readonly ['bool', 'texel'];
@@ -33,8 +35,9 @@ const safeIssue = (
   code: string,
   message: string,
   hint?: string,
+  details?: DiagnosticDetails,
 ): void => {
-  issue(path, span, code, message, hint);
+  issue(path, span, code, message, hint, details);
 };
 
 const diagnosticText = (diagnostic: AssetValueDiagnostic): string => diagnostic.message;
@@ -141,8 +144,9 @@ const acceptProperty = (
       path,
       entry.span ?? ownerSpan,
       'asset.texture.unknown-property',
-      `Unknown texture property "${entry.name}".${formatDidYouMean(entry.name, [...allowedSet])}`,
+      `Unknown texture property "${entry.name}".`,
       docsHint('surface'),
+      choices(entry.name, [...allowedSet]),
     );
     valid = false;
   }

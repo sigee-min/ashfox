@@ -1,3 +1,4 @@
+import { diagnosticDetails } from '@ashfox/internal-contracts';
 import { BlockAbort, type BlockParserState } from '../syntax/blockCursor';
 import type { SourceSpan } from '../../source/contract';
 import { sourceFailures } from '../../source/failure';
@@ -12,7 +13,7 @@ import type {
 } from './contract';
 import { parseAssetValueType, readAssetDesignDecl, readSchemaDesign } from './design';
 import { docsHint } from '../../source/suggest';
-import { ParserCursor } from './parserCursor';
+import { ParserCursor, ParserLimit } from './parserCursor';
 import {
   HOOK_DECL_KINDS,
   ParserAbort,
@@ -21,10 +22,10 @@ import {
   consumeAssetHeader,
   freezeUnitDecl,
   join,
-  kebabKeyErrorMessage,
+  kebabDetails,
   readImportDecl,
   skipHookDeclaration,
-  unitScopeErrorMessage,
+  unitScopeDetails,
   type AssetReader,
 } from './parserSupport';
 import { parseRigContract, parseSkeleton, parseSocketContract } from './rig';
@@ -44,7 +45,7 @@ export class Parser extends ParserCursor {
     this.enter();
     const values: T[] = [];
     try {
-      while (!this.check('}') && !this.end()) values.push(read());
+      while (!this.check('}') && !this.end()) this.statement(() => values.push(read()));
       const close = this.expect('}', 'Expected } to close a block.');
       this.lastBlockEnd = close.span;
       return values;
@@ -68,8 +69,8 @@ export class Parser extends ParserCursor {
       check: (value) => this.check(value),
       match: (value) => this.match(value),
       checkWord: (value) => this.checkWord(value),
-      fail: (code, message, token, hint) => this.fail(code, message, token, hint),
-      failSpan: (code, message, span, hint) => this.failSpan(code, message, span, hint),
+      fail: (...args) => this.fail(...args),
+      failSpan: (...args) => this.failSpan(...args),
       expect: (value, message) => this.expect(value, message),
       expectWord: (value, message) => this.expectWord(value, message),
       enter: (token) => this.enter(token),
@@ -145,7 +146,13 @@ export class Parser extends ParserCursor {
     if (keyword === 'surface') return this.surfaceDeclaration(exported);
     if (keyword === 'component') return parseComponent(this.reader(), exported);
     if (keyword === 'motion') return parseMotion(this.reader(), exported);
-    this.fail('asset.invalid-scope', unitScopeErrorMessage(keyword), undefined, docsHint('model'));
+    this.fail(
+      'asset.invalid-scope',
+      `Statement "${keyword}" is not allowed in module or model unit scope.`,
+      undefined,
+      docsHint('model'),
+      unitScopeDetails(keyword),
+    );
     this.recover();
     return null;
   }
@@ -159,12 +166,23 @@ export class Parser extends ParserCursor {
   }
 
   private failDeclError(error: unknown): never {
-    const failure = sourceFailures(error)?.[0];
-    this.failSpan(
-      'asset.invalid-declaration',
-      failure?.message ?? (error instanceof Error ? error.message : 'Invalid block.'),
-      failure?.location?.span ?? this.current().span,
-    );
+    const failures = sourceFailures(error);
+    if (failures)
+      for (const failure of failures) {
+        this.diagnostics.push({
+          ...diagnosticDetails(failure),
+          code: 'asset.invalid-declaration',
+          severity: 'error',
+          message: failure.message,
+          path: this.path,
+          span: failure.location?.span ?? this.current().span,
+        });
+      }
+    else
+      this.fail(
+        'asset.invalid-declaration',
+        error instanceof Error ? error.message : 'Invalid block.',
+      );
     throw new ParserAbort();
   }
 
@@ -237,11 +255,24 @@ export class Parser extends ParserCursor {
     const tok = this.current();
     this.fail(
       'asset.invalid-key',
-      kebabKeyErrorMessage(this.tokens, this.index),
+      'kebab-case property keys are forbidden; use snake_case.',
       tok,
       docsHint('model'),
+      kebabDetails(this.tokens, this.index),
     );
     this.recover();
+  }
+
+  private statement(read: () => void): void {
+    const start = this.index;
+    try {
+      read();
+    } catch (error) {
+      if (!(error instanceof ParserAbort) || error instanceof ParserLimit) throw error;
+      this.index = start;
+      this.recover();
+    }
+    if (start === this.index) this.recover();
   }
 
   private unitBody(
@@ -256,15 +287,17 @@ export class Parser extends ParserCursor {
     assembly: ReturnType<typeof createAssemblyState> | null,
   ): void {
     while (!this.check('}') && !this.end()) {
-      if (this.kebabAssignment()) this.failKebabKey();
-      else if (this.checkWord('import')) imports.push(this.importDecl());
-      else if (this.unitDeclarationBlock(kind, decls)) continue;
-      else if (assembly !== null && this.isAssemblyStatement())
-        readAssemblyEntry(this.reader(), assembly);
-      else {
-        const declaration = this.declaration(this.matchWord('export'), imports);
-        if (declaration !== null) declarations.push(declaration);
-      }
+      this.statement(() => {
+        if (this.kebabAssignment()) this.failKebabKey();
+        else if (this.checkWord('import')) imports.push(this.importDecl());
+        else if (this.unitDeclarationBlock(kind, decls)) return;
+        else if (assembly !== null && this.isAssemblyStatement())
+          readAssemblyEntry(this.reader(), assembly);
+        else {
+          const declaration = this.declaration(this.matchWord('export'), imports);
+          if (declaration !== null) declarations.push(declaration);
+        }
+      });
     }
   }
 

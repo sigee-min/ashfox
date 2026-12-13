@@ -1,3 +1,5 @@
+import { afterStatement } from '../project/program/syntax/lex';
+import { declFailure, type DiagnosticDetails } from '@ashfox/internal-contracts';
 import type { Vec2, Vec3 } from '../model/identity';
 import { docsHint } from '../project/source/suggest';
 import type {
@@ -101,13 +103,12 @@ export const fail = (
   message: string,
   token = peek(state),
   hint?: string,
+  details?: DiagnosticDetails,
 ): never => {
   const span = toHookSpan(state.file, token.span);
   state.diagnostics.push(
     Object.freeze({
-      severity: 'error',
-      code,
-      message,
+      ...declFailure(code, message, span, details),
       file: state.file,
       line: span.start.line,
       column: span.start.column,
@@ -449,8 +450,10 @@ export const parseSchemaDecl = (state: ParseState, exported: boolean): void => {
   const fields: HookSchemaField[] = [];
   let mcBlock: string | undefined;
   while (peek(state).value !== '}' && peek(state).kind !== 'eof') {
-    if (peek(state).value === 'mc_block') mcBlock = readSchemaMcBlock(state);
-    else fields.push(readSchemaField(state));
+    readHookStatement(state, () => {
+      if (peek(state).value === 'mc_block') mcBlock = readSchemaMcBlock(state);
+      else fields.push(readSchemaField(state));
+    });
   }
   const endTok = take(state, '}');
   const names = resolveSchemaNames(raw, state.unitKind, state.unitId);
@@ -467,4 +470,15 @@ export const parseSchemaDecl = (state: ParseState, exported: boolean): void => {
       span: spanFrom(state, startTok, endTok),
     }),
   );
+};
+
+export const readHookStatement = (state: ParseState, read: () => void): void => {
+  const start = state.offset;
+  try {
+    read();
+  } catch (error) {
+    if (!(error instanceof ParseRecoveryError)) throw error;
+    state.offset = afterStatement(state.tokens, start);
+  }
+  if (state.offset === start && peek(state).kind !== 'eof') take(state);
 };

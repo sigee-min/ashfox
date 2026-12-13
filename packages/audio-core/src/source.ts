@@ -8,7 +8,7 @@ import {
 } from '@ashfox/internal-contracts';
 import type { SoundRecipe } from './contract';
 import { readRecipe } from './read';
-import { soundDidYouMean } from './validate';
+import { choices, RETIRED_SYNTAX } from '@ashfox/internal-contracts';
 import { applySoundDefaults, parseParamBlock, type SoundParameter } from './soundParams';
 import { SoundCursor, parseEnumIdent, soundAssignments } from './sourceBlock';
 import { parseUnitScalar, readNumberAndUnit, type ParamEntry, type UnitDim } from './soundUnits';
@@ -78,7 +78,7 @@ const parsePreview = (cursor: SoundCursor, start: number): SoundPreviewDraft => 
   cursor.take('{');
   const out: Record<string, unknown> = {};
   const offsets: Record<string, readonly [number, number]> = Object.create(null);
-  while (cursor.peek() !== '}') {
+  cursor.statements(() => {
     const fieldStart = cursor.offset;
     const k = cursor.name();
     if (Object.hasOwn(out, k)) cursor.fail(`duplicate field ${k}`);
@@ -92,7 +92,7 @@ const parsePreview = (cursor: SoundCursor, start: number): SoundPreviewDraft => 
     }
     cursor.take(';');
     offsets[k] = [fieldStart, cursor.offset];
-  }
+  });
   cursor.take('}');
   offsets[''] = [start, cursor.offset];
   return { name, properties: out, offsets };
@@ -118,7 +118,12 @@ const locateSoundPreviews = (
 
 const parseOutputsDecl = (cursor: SoundCursor): SoundOutputRaw[] => {
   if (!cursor.tryTake('='))
-    cursor.fail('sound.legacy-syntax: outputs requires "= [...];" in ashfox 1');
+    cursor.fail(
+      'outputs requires "= [...];" in ashfox 1',
+      undefined,
+      undefined,
+      'sound.legacy-syntax',
+    );
   cursor.take('[');
   const out: SoundOutputRaw[] = [];
   while (cursor.peek() !== ']') {
@@ -156,13 +161,21 @@ const parseVoiceDecl = (cursor: SoundCursor, exported: boolean, draft: SoundUnit
   checkExportScope(cursor, exported, draft);
   const id = cursor.name();
   if (!cursor.tryTake(':'))
-    cursor.fail('sound.legacy-syntax: voice requires ": <type>" in ashfox 1');
+    cursor.fail(
+      'voice requires ": <type>" in ashfox 1',
+      undefined,
+      undefined,
+      'sound.legacy-syntax',
+    );
   const rawType = cursor.name();
-  if (rawType === 'resonator') cursor.fail('sound.legacy-source: resonator is removed');
+  if (rawType === 'resonator')
+    cursor.fail('resonator is removed', undefined, undefined, 'sound.legacy-source');
   const sourceKind = SOUND_SOURCE_KINDS.includes(rawType)
     ? rawType
     : cursor.fail(
-        `unknown voice source type "${rawType}"${soundDidYouMean(rawType, SOUND_SOURCE_KINDS)}`,
+        `unknown voice source type "${rawType}"`,
+        undefined,
+        choices(rawType, SOUND_SOURCE_KINDS),
       );
   if (draft.voiceNames.has(id)) cursor.fail(`duplicate voice ${id}`);
   draft.voiceNames.add(id);
@@ -183,10 +196,16 @@ const parseSeqNamed = (cursor: SoundCursor, exported: boolean, draft: SoundUnitD
   cursor.spans.set(path, cursor.offset);
   if (cursor.tryTake('=')) {
     // `seq <id> = alias.seq_id;` instantiates an exported module sequence in the owning unit.
-    if (exported) cursor.fail('sound.seq-reference: export seq requires a body');
+    if (exported)
+      cursor.fail('export seq requires a body', undefined, undefined, 'sound.seq-reference');
     const ref = cursor.dotted();
     if (!/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/u.test(ref)) {
-      cursor.fail(`sound.seq-reference: expected alias.seq_id, got "${ref}"`);
+      cursor.fail(
+        `expected alias.seq_id, got "${ref}"`,
+        undefined,
+        undefined,
+        'sound.seq-reference',
+      );
     }
     cursor.take(';');
     draft.sequences.push({ exported, id, value: { $seq: ref } });
@@ -195,9 +214,6 @@ const parseSeqNamed = (cursor: SoundCursor, exported: boolean, draft: SoundUnitD
   draft.sequences.push({ exported, id, value: parseSeqDecl(cursor, `sequence.${id}`, path) });
 };
 
-const LEGACY_TOP_KEYS = new Set(
-  'voices sequences sequence output timeline oneshot sampleRate'.split(' '),
-);
 const BODY_BLOCKS: Record<string, readonly [string, (c: SoundCursor) => Record<string, unknown>]> =
   {
     space: ['space', parseSpaceBlock],
@@ -247,9 +263,16 @@ const parseSoundBodyStmt = (
   keyOffset: number,
   draft: SoundUnitDraft,
 ): void => {
-  if (LEGACY_TOP_KEYS.has(first))
+  if (Object.hasOwn(RETIRED_SYNTAX.sound, first))
     cursor.fail(
-      `sound.legacy-syntax: "${first}" is removed in ashfox 1${soundDidYouMean(first, SOUND_BODY_KEYS)}`,
+      `"${first}" is removed in ashfox 1`,
+      undefined,
+      {
+        actual: first,
+        expected: { type: 'sound', fields: SOUND_BODY_KEYS },
+        suggestions: [RETIRED_SYNTAX.sound[first]!],
+      },
+      'sound.legacy-syntax',
     );
   if (first === 'outputs') draft.outputs.push(...parseOutputsDecl(cursor));
   else if (first === 'preview') draft.previews.push(parsePreview(cursor, keyOffset));
@@ -258,12 +281,12 @@ const parseSoundBodyStmt = (
     draft.body.variants = Object.entries(soundAssignments(cursor, 'variants')).map(
       ([id, seed]) => ({ id, seed }),
     );
-  } else if (first in BODY_BLOCKS) {
+  } else if (Object.hasOwn(BODY_BLOCKS, first)) {
     const [field, fn] = BODY_BLOCKS[first]!;
     if (Object.hasOwn(draft.body, field)) cursor.fail(`duplicate ${first}`);
     draft.body[field] = fn(cursor);
-  } else if (first in ROOT_SCALARS) parseSoundScalar(cursor, first, keyOffset, draft);
-  else cursor.fail(`unknown recipe field "${first}"${soundDidYouMean(first, SOUND_BODY_KEYS)}`);
+  } else if (Object.hasOwn(ROOT_SCALARS, first)) parseSoundScalar(cursor, first, keyOffset, draft);
+  else cursor.fail(`unknown recipe field "${first}"`, undefined, choices(first, SOUND_BODY_KEYS));
 };
 
 const parseSoundImport = (cursor: SoundCursor, draft: SoundUnitDraft): void => {
@@ -315,14 +338,14 @@ const parseSoundDesignDecl = (cursor: SoundCursor, draft: SoundUnitDraft): void 
   const fields: Record<string, ParamEntry> = {};
   const rawDesigns: Record<string, DesignAstExpr> = {};
   const checks: SoundDesignCheck[] = [];
-  while (cursor.peek() !== '}') {
+  cursor.statements(() => {
     const field = cursor.name();
     if (field === 'check') {
       const name = cursor.name();
       cursor.take('=');
       const offset = cursor.offset;
       checks.push(parseSoundDesignCheckExpr(name, readToSemicolon(cursor), offset));
-      continue;
+      return;
     }
     cursor.take(':');
     const fieldType = cursor.name();
@@ -344,11 +367,11 @@ const parseSoundDesignDecl = (cursor: SoundCursor, draft: SoundUnitDraft): void 
               valStart,
             )
           : literalEntryToDesignAst(val, fieldType, valStart);
-      continue;
+      return;
     }
     cursor.offset = valStart;
     rawDesigns[field] = parseSoundDesignFieldExpr(readToSemicolon(cursor), fieldType, valStart);
-  }
+  });
   cursor.take('}');
   draft.pendingDesigns.push({ designId, fields, rawDesigns, checks });
 };
@@ -385,7 +408,7 @@ const MAX_SOUND_SOURCE_BYTES = 262144;
 
 export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSourceUnit => {
   if (exceedsUtf8ByteLimit(source, MAX_SOUND_SOURCE_BYTES))
-    throw new Error(`${file}: sound source exceeds 256 KiB`);
+    new SoundCursor('', file).fail('sound source exceeds 256 KiB');
   const cursor = new SoundCursor(source, file);
   for (const tok of ['ashfox', '1']) {
     cursor.take(tok);
@@ -415,7 +438,7 @@ export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSour
   };
   const id = cursor.name();
   cursor.take('{');
-  while (cursor.peek() !== '}') parseUnitStatement(cursor, draft);
+  cursor.statements(() => parseUnitStatement(cursor, draft));
   cursor.take('}');
   if (cursor.peek() !== '') cursor.fail('unexpected trailing source');
   resolvePendingSoundDesigns(

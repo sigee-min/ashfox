@@ -1,3 +1,4 @@
+import { type DiagnosticDetails } from '@ashfox/internal-contracts';
 import type { HookLiteralType } from '@ashfox/internal-contracts';
 import type { SourcePosition } from '../project/source/contract';
 import type { ModelColliderSet } from '../model/collider';
@@ -35,7 +36,7 @@ export interface HookSourceSpan {
   readonly end: SourcePosition;
 }
 
-export interface HookDiagnostic {
+export interface HookDiagnostic extends DiagnosticDetails {
   readonly severity: 'error' | 'warning';
   readonly code: string;
   readonly message: string;

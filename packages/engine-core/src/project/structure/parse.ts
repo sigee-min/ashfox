@@ -1,3 +1,4 @@
+import { SourceFailureError } from '../source/failure';
 import { deepFreeze } from '../../immutable';
 import { lowerOutputsStmt, type RawDeclaredOutput } from '../directory/declarations';
 import { bindLookBlock, parseLookBlock, type ParsedLookBlock } from '../directory/lookDecl';
@@ -25,7 +26,6 @@ import {
   MAX_STRUCTURE_DIM,
   STRUCTURE_BOUNDS_EXPECTED,
   STRUCTURE_ROLES,
-  StructureInputError,
   computeValidatedStructureVolume,
   type IntVec3,
   type StructureDensity,
@@ -407,23 +407,9 @@ const buildStructureUnit = (
 };
 
 export const parseStructureSource = (source: string, file: string): StructureSourceUnit => {
-  const top = parseAshfoxTop(
-    source,
-    file,
-    ['structure', 'module'],
-    (span, message) => {
-      throw new StructureInputError({
-        code: 'structure.syntax',
-        file,
-        span,
-        expected: 'valid ashfox 1 structure or module source',
-        actual: message,
-      });
-    },
-    failAst,
-  );
+  const top = parseAshfoxTop(source, file, ['structure', 'module'], failAst);
   const draft = createStructureDraft(file, top.kind);
-  for (const stmt of top.block.statements) readTopMember(stmt, draft);
+  SourceFailureError.readStatements(top.block.statements, (stmt) => readTopMember(stmt, draft));
   collectStructureDesigns(top.block.statements, draft);
   if (draft.kind === 'structure' && (draft.size === null || draft.ops.length === 0)) {
     failAst(file, top.span, 'size and structure operations', 'missing');

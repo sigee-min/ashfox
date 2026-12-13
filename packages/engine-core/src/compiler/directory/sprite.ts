@@ -2,7 +2,7 @@ import { assetImportResolver } from './imports';
 import { ImportDepth } from './importDepth';
 import { parseSpriteSource, type SpriteSourceUnit } from '../../project/sprite/source';
 import { SpriteInputError } from '../../project/sprite/contract';
-import { inputFailure, SourceFailureError } from '../../project/source/failure';
+import { inputFailures, SourceFailureError } from '../../project/source/failure';
 import { copySourceSpans } from '../../project/source/spans';
 import type { DirectoryFile } from '../../project/directory/contract';
 import { lowerDesignValue } from '../../project/program/syntax/designBuiltins';
@@ -396,7 +396,7 @@ export const compileExportedModuleTile = (
     modulePath,
   );
   if (!built.ok) {
-    throw new SourceFailureError(built.diagnostics.map(inputFailure));
+    throw new SourceFailureError(built.diagnostics.flatMap(inputFailures));
   }
   return {
     product: built.products[0]!,

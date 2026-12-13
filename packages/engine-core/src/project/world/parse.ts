@@ -1,3 +1,4 @@
+import { SourceFailureError } from '../source/failure';
 import type { WorldBoulevardSpec } from './boulevard/contract';
 import { deepFreeze } from '../../immutable';
 import { lowerOutputsStmt, type RawDeclaredOutput } from '../directory/declarations';
@@ -250,7 +251,14 @@ const parseTopWorldDecl = (source: string, file: string): AshfoxTopDecl => {
   const lexical = lexProgramSource(source);
   if (lexical.diagnostics.length > 0) {
     const d = lexical.diagnostics[0]!;
-    return failWorld(file, d.span, 'valid ashfox 1 world source', d.message);
+    return failWorld(
+      file,
+      d.span,
+      'valid ashfox 1 world source',
+      d.message,
+      undefined,
+      lexical.diagnostics,
+    );
   }
   const tokens = [...lexical.tokens];
   const isWorldTop =
@@ -270,6 +278,8 @@ const parseTopWorldDecl = (source: string, file: string): AshfoxTopDecl => {
       },
       'valid world syntax',
       first?.message ?? 'syntax error',
+      undefined,
+      parsed.diagnostics,
     );
   }
   if (!isWorldTop) return failWorld(file, parsed.file.top.span, 'world', parsed.file.top.kind);
@@ -387,7 +397,7 @@ export const worldSourceImports = (unit: WorldSourceUnit): readonly { readonly p
 export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSourceUnit => {
   const top = parseTopWorldDecl(source, file);
   const draft = createEmptyDraft(file);
-  for (const stmt of top.block.statements) {
+  SourceFailureError.readStatements(top.block.statements, (stmt) => {
     const outputs = lowerOutputsStmt(stmt, file);
     if (outputs !== null) draft.outputs.push(...outputs);
     else if (stmt.kind === 'import')
@@ -401,7 +411,7 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
     else if (stmt.kind === 'assign')
       failWorld(file, stmt.span, 'outputs assignment', stmt.path, ['outputs']);
     else failWorld(file, stmt.span, 'world block statement', stmt.kind);
-  }
+  });
   const baseTerrain = resolveBaseTerrain(draft);
   const regions = resolveWorldRegions(draft, baseTerrain.size);
   const terrain: WorldTerrainSpec = {

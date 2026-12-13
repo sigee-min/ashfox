@@ -1,6 +1,6 @@
 import { scaleDecimal, type SoundDecimal } from './scalar';
 import { readAshfoxUnitSuffix } from '@ashfox/internal-contracts';
-import { soundDidYouMean } from './validate';
+import { choices, type DiagnosticDetails } from '@ashfox/internal-contracts';
 
 export type UnitDim = 'sec' | 'ms' | 'hz' | 'db' | 'lufs' | 'cents' | 'st' | 'raw' | 'any';
 export interface ParamValue {
@@ -18,7 +18,7 @@ interface UnitCursor {
   offset: number;
   readonly source: string;
   readonly params: Set<string>;
-  fail(message: string): never;
+  fail(message: string, hint?: string, details?: DiagnosticDetails, code?: string): never;
   peek(): string;
   match(re: RegExp, msg: string): string;
   name(): string;
@@ -50,14 +50,13 @@ export const convertUnitValue = (
   value: string,
   unit: string | undefined,
   dim: UnitDim,
-  fail: (msg: string) => never,
+  fail: (msg: string, details?: DiagnosticDetails) => never,
 ): number | SoundDecimal => {
   const units = UNITS[dim];
   if (dim === 'any') return scaleDecimal(value, '', '', fail);
   if (!unit && dim !== 'raw') return fail(`unit required for ${dim}`);
   if (units.includes(unit ?? '')) return scaleDecimal(value, unit ?? '', units[0]!, fail);
-  const suggestion = soundDidYouMean(unit!, units);
-  return fail(`unit "${unit}" is invalid for ${dim}${suggestion}`);
+  return fail(`unit "${unit}" is invalid for ${dim}`, choices(unit!, units));
 };
 
 export const parseUnitScalar = (
@@ -65,7 +64,13 @@ export const parseUnitScalar = (
   dim: UnitDim,
 ): number | SoundDecimal | ParamValue => {
   const next = cursor.peek();
-  if (next === '{') cursor.fail('sound.legacy-syntax: bracketed object syntax removed in ashfox 1');
+  if (next === '{')
+    cursor.fail(
+      'bracketed object syntax removed in ashfox 1',
+      undefined,
+      undefined,
+      'sound.legacy-syntax',
+    );
   if (/^[a-zA-Z_]/.test(next)) {
     const w = cursor.name();
     return cursor.params.has(w)
@@ -73,5 +78,5 @@ export const parseUnitScalar = (
       : cursor.fail(`unexpected identifier "${w}"`);
   }
   const { num, unit } = readNumberAndUnit(cursor);
-  return convertUnitValue(num, unit, dim, (m) => cursor.fail(m));
+  return convertUnitValue(num, unit, dim, (m, d) => cursor.fail(m, undefined, d));
 };

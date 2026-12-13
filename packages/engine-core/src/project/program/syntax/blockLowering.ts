@@ -1,6 +1,12 @@
-import { ashfoxNumberRatio, makeDesignNumber } from '@ashfox/internal-contracts';
-import { ASHFOX_UNITS, docsHint, formatDidYouMean, suggestUnit } from '../../source/suggest';
-import type { SourceSpan } from '../../source/contract';
+import { sourceSpanFromLineTable as sourceSpan } from '@ashfox/internal-contracts';
+import {
+  choices,
+  type DiagnosticDetails,
+  ashfoxNumberRatio,
+  makeDesignNumber,
+} from '@ashfox/internal-contracts';
+import { docsHint } from '../../source/suggest';
+import type { SourceDiagnostic, SourceSpan } from '../../source/contract';
 import { assertWellFormedSourceText } from '../../workspace/path';
 import type {
   AshfoxAssignStmt,
@@ -32,6 +38,8 @@ export const isHookPassBare = (stmt: AshfoxStatement): boolean =>
   stmt.kind === 'bare' && stmt.stmtKind === 'mc_block';
 
 interface SyntaxIssueDetail {
+  readonly details?: DiagnosticDetails;
+  readonly issues?: readonly SourceDiagnostic[];
   readonly code: string;
   readonly file: string;
   readonly span: SourceSpan;
@@ -46,6 +54,7 @@ type FailBlockSyntax = (
   expected: string,
   actual: string,
   candidates?: readonly string[],
+  issues?: readonly SourceDiagnostic[],
 ) => never;
 
 /** Builds a standardized domain diagnostic detail with fuzzy suggestion and docs hint. */
@@ -57,35 +66,39 @@ const buildSyntaxDetail = (
   expected: string,
   actual: string,
   candidates?: readonly string[],
+  issues?: readonly SourceDiagnostic[],
 ): SyntaxIssueDetail => {
   const actualText = actual || 'EOF';
-  const suggestion = actual && candidates ? formatDidYouMean(actual, candidates) : '';
   return {
     code,
     file,
     span,
     expected,
-    actual: `${actualText}${suggestion}`,
+    actual: actualText,
+    ...(candidates && {
+      details: { ...choices(actual, candidates, expected), docs: 'ashfox docs ' + domain },
+    }),
+    ...(issues && { issues }),
     hint: docsHint(domain),
   };
 };
 
-/** Creates a domain-typed syntax failure helper backed by `formatDidYouMean` and `docsHint`. */
+/** Creates a domain-typed syntax failure helper with source-owned details. */
 export const createDomainFail =
   (
     code: string,
     domain: string,
     throwError: (detail: SyntaxIssueDetail) => never,
   ): FailBlockSyntax =>
-  (file, span, expected, actual, candidates) =>
-    throwError(buildSyntaxDetail(code, domain, file, span, expected, actual, candidates));
+  (file, span, expected, actual, candidates, issues) =>
+    throwError(buildSyntaxDetail(code, domain, file, span, expected, actual, candidates, issues));
 
 /** Validates source text, parses the `ashfox 1` block AST, and enforces the allowed top kinds. */
 export const parseAshfoxTop = <K extends AshfoxTopKind>(
   source: string,
   file: string,
   allowedKinds: readonly K[],
-  failParse: (span: SourceSpan, message: string) => never,
+
   failTopKind: FailBlockSyntax,
   expectedTop = allowedKinds.join(' or '),
 ): AshfoxTopDecl & { readonly kind: K } => {
@@ -93,9 +106,13 @@ export const parseAshfoxTop = <K extends AshfoxTopKind>(
   const parsed = parseAshfoxProgram(source, file);
   if (parsed.diagnostics.length > 0 || parsed.file === null) {
     const first = parsed.diagnostics[0];
-    return failParse(
-      first?.span ?? { start: { line: 1, column: 1 }, end: { line: 1, column: 1 } },
+    return failTopKind(
+      file,
+      first?.span ?? sourceSpan(source, 0, 0),
+      'valid ashfox 1 source',
       first?.message ?? 'syntax error',
+      undefined,
+      parsed.diagnostics,
     );
   }
   const top = parsed.file.top;
@@ -164,16 +181,6 @@ export const ashfoxScalarExprValue = (
   return { ok: false, kind: expr.kind };
 };
 
-/** Formats an expected-unit hint with a fuzzy unit suggestion when recognized. */
-export const suggestUnitExpected = (
-  baseExpected: string,
-  rawUnit: string,
-  allowed: readonly string[] = ASHFOX_UNITS,
-): string => {
-  const suggested = suggestUnit(rawUnit, allowed);
-  return suggested ? `${baseExpected}. Did you mean "${suggested}"?` : baseExpected;
-};
-
 /** Verifies every key belongs to a closed set of allowed property names, emitting suggestions. */
 export const assertClosedProps = (
   keys: Iterable<string>,
@@ -192,7 +199,7 @@ export const assertClosedProps = (
   }
 };
 
-/** Validates a closed string choice against allowed values, emitting `Did you mean` on failure. */
+/** Validates a closed string choice against allowed values, emitting suggestions on failure. */
 export const assertClosedChoice = <T extends string>(
   value: string,
   allowed: readonly T[] | ReadonlySet<T>,

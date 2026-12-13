@@ -6,25 +6,43 @@ import {
   literalExpression,
   type DeclSchema,
 } from '@ashfox/internal-contracts';
-import { suggestClosest } from '@ashfox/internal-contracts';
+import {
+  declFailure,
+  type DiagnosticDetails,
+  type LineTableSpan,
+} from '@ashfox/internal-contracts';
 
 export const SOUND_DOCS_HINT = "Hint: run 'ashfox docs sound'";
 
-export const soundDidYouMean = (unknown: string, candidates: readonly string[]): string => {
-  const best = suggestClosest(unknown, candidates);
-  return best === null ? '' : ` Did you mean "${best}"?`;
-};
-
-/** Sound source failure with a structured position; the message keeps `file:line:col: detail`. */
 export class SoundSyntaxError extends Error {
+  private readonly issues: ReturnType<typeof declFailure>[];
+  get diagnostics(): readonly ReturnType<typeof declFailure>[] {
+    return this.issues;
+  }
+  append(rest: readonly SoundSyntaxError[]) {
+    this.issues.push(
+      ...rest.flatMap((error) => error.diagnostics).slice(0, 20 - this.issues.length),
+    );
+  }
+  readonly line: number;
+  readonly column: number;
+  readonly detail: string;
   constructor(
     readonly file: string,
-    readonly line: number,
-    readonly column: number,
-    readonly detail: string,
+    span: LineTableSpan,
+    summary: string,
     readonly hint?: string,
+    details?: DiagnosticDetails,
+    code = 'sound.syntax',
   ) {
+    const issue = declFailure(code, summary, span, details);
+    const { line, column } = span.start;
+    const detail = (code === 'sound.syntax' ? '' : code + ': ') + issue.message;
     super(`${file}:${line}:${column}: ${detail}`);
+    this.detail = detail;
+    this.line = line;
+    this.column = column;
+    this.issues = [issue];
   }
 }
 
@@ -33,13 +51,26 @@ export class SoundError extends Error {
     readonly path: string,
     readonly detail: string,
     readonly hint?: string,
+    readonly details?: DiagnosticDetails,
   ) {
-    super(`sound.invalid: ${path}: ${detail}`);
+    super(
+      declFailure(
+        'sound.invalid',
+        `sound.invalid: ${path}: ${detail}`,
+        literalExpression(null).span,
+        details,
+      ).message,
+    );
   }
 }
 
-export const fail = (path: string, detail: string, hint = SOUND_DOCS_HINT): never => {
-  throw new SoundError(path, detail, hint);
+export const fail = (
+  path: string,
+  detail: string,
+  hint = SOUND_DOCS_HINT,
+  details?: DiagnosticDetails,
+): never => {
+  throw new SoundError(path, detail, hint, details);
 };
 
 export const soundBlock = (
@@ -56,10 +87,7 @@ export const soundBlock = (
   const key = error.actual!;
   if (error.expected?.type === 'expression')
     return fail(path + '.' + key.slice(8), 'missing field');
-  return fail(
-    path + '.' + key,
-    'unknown field' + soundDidYouMean(key, error.expected?.fields ?? []),
-  );
+  return fail(path + '.' + key, 'unknown field', undefined, error);
 };
 export const scalar = (
   value: unknown,
@@ -104,8 +132,12 @@ export const choice = <T extends string>(
 ): T => {
   const result = readLiteral({ kind: 'enum', values: choices }, literalExpression(value));
   if (!result.value) {
-    const suggestion = typeof value === 'string' ? soundDidYouMean(value, choices) : '';
-    return fail(path, `expected ${choices.join(' | ')}; received ${String(value)}${suggestion}`);
+    return fail(
+      path,
+      `expected ${choices.join(' | ')}; received ${String(value)}`,
+      undefined,
+      result.diagnostics[0],
+    );
   }
   return result.value.value as T;
 };

@@ -107,17 +107,7 @@ export interface LineTable {
   readonly starts: readonly number[];
 }
 
-export interface LineTablePosition {
-  readonly offset: number;
-  readonly line: number;
-  readonly column: number;
-}
-
-export interface LineTableSpan {
-  readonly start: LineTablePosition;
-  readonly end: LineTablePosition;
-}
-
+import type { LineTablePosition, LineTableSpan } from './diagnostic';
 export declare const createLineTable: (source: string) => LineTable;
 export declare const positionInLineTable: (table: LineTable, offset: number) => LineTablePosition;
 export declare const spanInLineTable: (
@@ -403,24 +393,34 @@ export declare const deterministicZipEntries: (
   options?: DeterministicZipOptions,
 ) => Record<string, [Uint8Array, DeterministicZipOptions & { readonly mtime: Date }]>;
 
-export interface DiagnosticDetails {
-  readonly expected?: {
-    readonly type: string;
-    readonly allowed?: readonly string[];
-    readonly fields?: readonly string[];
-    readonly range?: readonly [number, number];
-    readonly unit?: string;
-  };
-  readonly actual?: string;
-  readonly suggestions?: readonly string[];
-  readonly fix?: { readonly span: LineTableSpan; readonly replacement: string };
-}
-interface DeclarationDiagnostic extends DiagnosticDetails {
-  readonly severity: 'error';
-  readonly code: string;
-  readonly message: string;
-  readonly span: LineTableSpan;
-}
+import type { DiagnosticDetails, DeclarationDiagnostic } from './diagnostic';
+export * from './diagnostic';
+export declare const RETIRED_SYNTAX: {
+  readonly sound: Readonly<Record<string, string>>;
+} & Readonly<Record<'fov' | 'palette' | 'exciter' | 'source', string>>;
+export declare function suggestionText(
+  actual: string,
+  names: Iterable<string>,
+  limit?: number,
+): string;
+export declare function choices(
+  actual: string,
+  candidates: Iterable<string>,
+  type?: string,
+  maxDistance?: number,
+): DiagnosticDetails;
+export declare function diagnosticDetails(details: DiagnosticDetails): DiagnosticDetails;
+
+export declare function declFailure(
+  code: string,
+  summary: string,
+  span: LineTableSpan,
+  details?: DiagnosticDetails,
+): DeclarationDiagnostic;
+export declare function rootDiagnostics<
+  T extends { readonly code: string; readonly span: LineTableSpan },
+>(diagnostics: readonly T[]): T[];
+
 export type DeclarationExpression = { readonly span: LineTableSpan } & (
   | Extract<DesignAstExpr, { kind: 'number' }>
   | { readonly kind: 'string' | 'color' | 'path'; readonly value: string }

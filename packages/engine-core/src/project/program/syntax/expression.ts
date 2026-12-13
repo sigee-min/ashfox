@@ -1,3 +1,4 @@
+import { type DiagnosticDetails } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
 import { docsHint, suggestUnit } from '../../source/suggest';
 import type {
@@ -23,7 +24,13 @@ interface ProgramExpressionReader {
   readonly take: () => ProgramToken;
   readonly check: (value: string) => boolean;
   readonly match: (value: string) => boolean;
-  readonly fail: (code: string, message: string, token?: ProgramToken, hint?: string) => void;
+  readonly fail: (
+    code: string,
+    message: string,
+    token?: ProgramToken,
+    hint?: string,
+    details?: DiagnosticDetails,
+  ) => void;
   /** Optional parser-wide recursion accounting for fail-closed readers. */
   readonly enterDepth?: () => void;
   readonly leaveDepth?: () => void;
@@ -156,9 +163,14 @@ const numberLiteral = (reader: Reader, token: ProgramToken): ProgramExpr => {
     const suggested = suggestUnit(rawUnit, Object.keys(UNITS).filter(Boolean));
     reader.fail(
       'program.invalid-number-unit',
-      `Unsupported numeric unit "${rawUnit}".${suggested ? ` Did you mean "${suggested}"?` : ''}`,
+      `Unsupported numeric unit "${rawUnit}".`,
       token,
       docsHint('model'),
+      {
+        actual: rawUnit,
+        expected: { type: 'unit', allowed: Object.keys(UNITS).filter(Boolean) },
+        ...(suggested && { suggestions: [suggested] }),
+      },
     );
   }
   return freeze({
@@ -257,7 +269,7 @@ const primary = (reader: Reader): ProgramExpr => {
   const value = operand(reader, token);
   if (value !== null) return member(reader, value);
   reader.fail('program.expected-expression', 'Expected an expression.', token);
-  reader.take();
+  if (!reader.check(';') && !reader.check('}')) reader.take();
   return freeze({
     kind: 'number',
     numerator: 0n,

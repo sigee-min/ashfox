@@ -1,6 +1,7 @@
-import type { DiagnosticDetails } from '@ashfox/internal-contracts';
+import { afterStatement } from './lex';
+import { declFailure, type DiagnosticDetails } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
-import { docsHint } from '../../source/suggest';
+import { snakeDetails, docsHint } from '../../source/suggest';
 import { toSnakeCaseTrap } from '@ashfox/internal-contracts';
 import type { SourceSpan } from '../../source/contract';
 import type { AshfoxParseDiagnostic } from './blockAst';
@@ -54,10 +55,7 @@ export const failAt = (
 ): void => {
   s.diagnostics.push(
     freeze({
-      severity: 'error' as const,
-      ...details,
-      code,
-      message,
+      ...declFailure(code, message, tok.span, details),
       path: s.path,
       span: tok.span,
       ...(hint !== undefined ? { hint } : {}),
@@ -104,15 +102,7 @@ export const countStmt = (s: BlockParserState): void => {
 };
 
 export const recoverStmt = (s: BlockParserState): void => {
-  let braces = 0;
-  while (!atEnd(s)) {
-    const sym = currentTok(s).kind === 'symbol' ? currentTok(s).value : '';
-    if (braces === 0 && sym === '}') return;
-    takeTok(s);
-    if (sym === '{') braces += 1;
-    else if (sym === '}') braces -= 1;
-    if ((sym === '}' || sym === ';') && braces === 0) return;
-  }
+  s.index = afterStatement(s.tokens, s.index);
 };
 
 export const expectIdent = (
@@ -131,13 +121,13 @@ export const expectIdent = (
 export const validateSnakeKey = (s: BlockParserState, tok: ProgramToken): void => {
   if (SNAKE_CASE_RE.test(tok.value)) return;
   const snake = toSnakeCaseTrap(tok.value);
-  const didYouMean = snake !== null ? ` Did you mean "${snake}"?` : '';
   failAt(
     s,
     'program.invalid-key',
-    `Identifier "${tok.value}" must be snake_case in ashfox 1.${didYouMean}`,
+    `Identifier "${tok.value}" must be snake_case in ashfox 1.`,
     tok,
     docsHint('model'),
+    snakeDetails(tok.value, snake),
   );
 };
 

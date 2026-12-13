@@ -1,5 +1,5 @@
+import { choices } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
-import { formatDidYouMean } from '../../../project/source/suggest';
 import type { SourceSpan } from '../../../project/source/contract';
 import type {
   AssetAssemblyDecl,
@@ -72,7 +72,9 @@ const buildUseParameters = <S extends { readonly path: string }>(
         state.path,
         set.span,
         'asset.unknown-parameter',
-        `Component use sets an undeclared parameter "${set.id}".${formatDidYouMean(set.id, Object.keys(component.parameters))}`,
+        `Component use sets an undeclared parameter "${set.id}".`,
+        undefined,
+        choices(set.id, Object.keys(component.parameters)),
       );
       continue;
     }
@@ -115,7 +117,7 @@ const resolveUsePortBinding = <S extends { readonly path: string }>(
   const port = component.ports.find((candidate) => candidate.id === binding.port);
   if (port === undefined) {
     const portName = binding.port;
-    const suggestion = formatDidYouMean(
+    const suggestion = choices(
       portName,
       component.ports.map((p) => p.id),
     );
@@ -123,7 +125,9 @@ const resolveUsePortBinding = <S extends { readonly path: string }>(
       state.path,
       binding.span,
       'asset.unknown-port-binding',
-      `Component binding names an undeclared port "${portName}".${suggestion}`,
+      `Component binding names an undeclared port "${portName}".`,
+      undefined,
+      suggestion,
     );
     return null;
   }

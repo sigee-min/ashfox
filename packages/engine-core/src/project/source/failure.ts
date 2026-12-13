@@ -1,4 +1,4 @@
-import type { DiagnosticDetails } from '@ashfox/internal-contracts';
+import { declFailure, diagnosticDetails, type DiagnosticDetails } from '@ashfox/internal-contracts';
 import { SoundSyntaxError } from '@ashfox/audio-core';
 import type { WorkspaceDiagnostic } from '../workspace/diagnostic';
 import type { SourceDiagnostic, SourcePosition, SourceSpan } from './contract';
@@ -22,6 +22,8 @@ export interface SourceFailure extends DiagnosticDetails {
 
 /** Domain input detail; `span` is the only place a source position is carried. */
 export interface SourceInputDetail {
+  readonly issues?: readonly SourceDiagnostic[];
+  readonly details?: DiagnosticDetails;
   readonly code: string;
   readonly file: string;
   readonly pointer?: string;
@@ -31,17 +33,11 @@ export interface SourceInputDetail {
   readonly span?: SourceSpan;
 }
 
-const isRealSpan = (span: {
-  readonly start: SourcePosition;
-  readonly end: SourcePosition;
-}): boolean => span.start.offset !== 0 || span.end.offset !== 0 || span.start.line !== 1;
-
-/** Builds a location from a parser span; synthetic zero spans carry no position. */
 export const sourceLocation = (
   file: string,
   span: { readonly start: SourcePosition; readonly end: SourcePosition } | undefined,
 ): SourceLocation | undefined =>
-  span && isRealSpan(span)
+  span
     ? Object.freeze({
         file,
         line: span.start.line,
@@ -51,50 +47,95 @@ export const sourceLocation = (
     : undefined;
 
 /** Lowers a domain input detail to the closed failure; the single message format. */
-export const inputFailure = (detail: SourceInputDetail): SourceFailure => {
-  const location = sourceLocation(detail.file, detail.span);
+const inputFailure = (detail: SourceInputDetail): SourceFailure => {
+  const { file, code, actual, expected, pointer, hint, details } = detail;
+  const start = { offset: 0, line: 1, column: 1 };
+  const span = detail.span ?? { start, end: start };
+  const summary = `${pointer ? `${pointer}: ` : ''}expected ${expected}; got ${actual}`;
+  const d = declFailure(code, summary, span, { actual, expected: { type: expected }, ...details });
   return Object.freeze({
-    code: detail.code,
-    file: detail.file,
-    message: `${detail.pointer ? `${detail.pointer}: ` : ''}expected ${detail.expected}; got ${detail.actual}`,
-    ...(detail.hint !== undefined ? { hint: detail.hint } : {}),
-    ...(location ? { location } : {}),
+    ...diagnosticDetails(d),
+    code,
+    file,
+    message: d.message,
+    ...(hint && { hint }),
+    ...(detail.span && { location: sourceLocation(file, span)! }),
   });
 };
 
+export const inputFailures = (detail: SourceInputDetail): readonly SourceFailure[] =>
+  detail.issues?.length
+    ? detail.issues.map((d) => ({
+        ...diagnosticDetails(d),
+        code: detail.code,
+        file: detail.file,
+        message: d.message,
+        location: sourceLocation(detail.file, d.span)!,
+        ...(detail.hint && { hint: detail.hint }),
+      }))
+    : [inputFailure(detail)];
+
 /** Any error that carries closed source failures; the single type every host normalizes. */
 export class SourceFailureError extends Error {
-  constructor(readonly diagnostics: readonly SourceFailure[]) {
+  private issues: readonly SourceFailure[];
+  get diagnostics() {
+    return this.issues;
+  }
+  constructor(diagnostics: readonly SourceFailure[]) {
     super(diagnostics[0]?.message ?? 'Source failure');
     this.name = 'SourceFailureError';
+    this.issues = diagnostics;
+  }
+  // Deferred expressions require the domain reader to validate all edits together.
+  verifyFixes(source: string, accepts: (candidate: string) => boolean): void {
+    const edits = this.issues
+      .filter((d) => d.fix)
+      .sort((a, b) => b.fix!.span.start.offset - a.fix!.span.start.offset);
+    if (!edits.length) return;
+    let end = source.length;
+    const parts: string[] = [];
+    for (const d of edits) {
+      const { span, replacement } = d.fix!;
+      if (span.end.offset > end || source.slice(span.start.offset, span.end.offset) !== d.actual)
+        break;
+      parts.push(source.slice(span.end.offset, end), replacement);
+      end = span.start.offset;
+    }
+    if (parts.length === edits.length * 2) {
+      try {
+        if (accepts(source.slice(0, end) + parts.reverse().join(''))) return;
+      } catch (error) {
+        if (!(error instanceof SourceFailureError)) throw error;
+      }
+    }
+    this.issues = this.issues.map(({ fix, ...issue }) => issue);
+  }
+
+  /** Lower independent AST siblings, preserving the first domain error for typed callers. */
+  static readStatements<T>(entries: readonly T[], read: (entry: T) => void): void {
+    let first: SourceFailureError | undefined;
+    for (const entry of entries) {
+      try {
+        read(entry);
+      } catch (error) {
+        if (!(error instanceof SourceFailureError)) throw error;
+        if (first) first.issues = [...first.issues, ...error.diagnostics].slice(0, 20);
+        else first = error;
+        if (first.issues.length >= 20) break;
+      }
+    }
+    if (first) throw first;
   }
 }
 
 /** Base for domain input errors (sprite, structure, vfx, world). */
 export class SourceInputError extends SourceFailureError {
   constructor(readonly detail: SourceInputDetail) {
-    super([inputFailure(detail)]);
+    super(inputFailures(detail));
     // Thrown text keeps the hint inline for plain `error.message` readers; envelopes carry it apart.
     if (detail.hint !== undefined) this.message = `${this.message} ${detail.hint}`;
   }
 }
-
-const SOUND_CODE = /^(sound\.[a-z][a-z-]*):\s*/u;
-
-const soundFailure = (error: SoundSyntaxError): SourceFailure => {
-  const code = SOUND_CODE.exec(error.detail)?.[1];
-  return Object.freeze({
-    code: code ?? 'sound.syntax',
-    file: error.file,
-    message: code ? error.detail.slice(SOUND_CODE.exec(error.detail)![0].length) : error.detail,
-    ...(error.hint !== undefined ? { hint: error.hint } : {}),
-    location: Object.freeze({
-      file: error.file,
-      line: error.line,
-      column: error.column,
-    }),
-  });
-};
 
 /**
  * The single normalizer from thrown source errors to closed failures; every host (directory
@@ -102,7 +143,15 @@ const soundFailure = (error: SoundSyntaxError): SourceFailure => {
  */
 export const sourceFailures = (error: unknown): readonly SourceFailure[] | null => {
   if (error instanceof SourceFailureError && error.diagnostics.length > 0) return error.diagnostics;
-  if (error instanceof SoundSyntaxError) return [soundFailure(error)];
+  if (error instanceof SoundSyntaxError)
+    return error.diagnostics.map((d) => ({
+      ...diagnosticDetails(d),
+      code: d.code,
+      file: error.file,
+      message: d.message,
+      location: sourceLocation(error.file, d.span)!,
+      ...(error.hint && { hint: error.hint }),
+    }));
   return null;
 };
 
@@ -118,10 +167,7 @@ export const parseFailureError = (
       code: d.code,
       file,
       message: d.message,
-      ...(d.expected && { expected: d.expected }),
-      ...(d.actual !== undefined && { actual: d.actual }),
-      ...(d.suggestions && { suggestions: d.suggestions }),
-      ...(d.fix && { fix: d.fix }),
+      ...diagnosticDetails(d),
       ...(d.hint !== undefined ? { hint: d.hint } : {}),
       ...(location ? { location } : {}),
     });
@@ -148,6 +194,7 @@ export const workspaceFailures = (
     const file = d.source?.path ?? fallbackFile;
     const location = sourceLocation(file, d.source);
     return Object.freeze({
+      ...diagnosticDetails(d),
       code: d.code,
       file,
       message: d.message,

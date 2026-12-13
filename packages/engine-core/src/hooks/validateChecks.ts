@@ -1,3 +1,4 @@
+import { declFailure, type DiagnosticDetails, choices } from '@ashfox/internal-contracts';
 import {
   compareText,
   readDeclaration,
@@ -5,7 +6,7 @@ import {
   type DeclSchema,
 } from '@ashfox/internal-contracts';
 import type { Vec2, Vec3 } from '../model/identity';
-import { ASHFOX_UNITS, docsHint, formatDidYouMean, suggestUnit } from '../project/source/suggest';
+import { ASHFOX_UNITS, docsHint, suggestUnit } from '../project/source/suggest';
 import type {
   HookAstValue,
   HookCompiledValue,
@@ -44,20 +45,14 @@ export const pushDiag = (
   span: HookSourceSpan,
   token: string,
   hint = docsHint('hooks'),
+  details?: DiagnosticDetails,
 ): void => {
-  ctx.diagnostics.push(
-    Object.freeze({
-      severity: 'error',
-      code,
-      message,
-      hint,
-      file: span.file,
-      line: span.start.line,
-      column: span.start.column,
-      token,
-      span,
-    }),
-  );
+  const issue = declFailure(code, message, span, details);
+  const {
+    file,
+    start: { line, column },
+  } = span;
+  ctx.diagnostics.push(Object.freeze({ ...issue, hint, file, line, column, token, span }));
 };
 
 export const isValidAssetReference = (raw: string): boolean => {
@@ -113,13 +108,15 @@ const pushInvalidUnit = (
   span: HookSourceSpan,
 ): undefined => {
   const suggested = suggestUnit(got, [field.unit!, ...ASHFOX_UNITS]);
-  const didYouMean = suggested ? ` Did you mean "${suggested}"?` : '';
-  const msg = `Property "${field.name}" expects unit ${field.unit}, got ${got}.${didYouMean}`;
-  pushDiag(ctx, 'hooks.invalid-property-unit', msg, span, field.name);
+  const msg = `Property "${field.name}" expects unit ${field.unit}, got ${got}.`;
+  pushDiag(ctx, 'hooks.invalid-property-unit', msg, span, field.name, undefined, {
+    actual: got,
+    expected: { type: 'unit', unit: field.unit },
+    ...(suggested && { suggestions: [suggested] }),
+  });
   return undefined;
 };
 
-/** Validate a vector literal and convert its components to the field's declared unit. */
 const resolveVectorValue = (
   ctx: ValidationContext,
   field: HookSchemaField,
@@ -178,6 +175,8 @@ const reportField = (
       `Duplicate property "${name}".`,
       prop?.span ?? span,
       name,
+      undefined,
+      d,
     );
   if (d.expected?.fields) {
     if (!prop) {
@@ -188,26 +187,35 @@ const reportField = (
         `Missing required property "${key}".`,
         span,
         key,
+        undefined,
+        d,
       );
     }
     return pushDiag(
       ctx,
       'hooks.unknown-property',
-      `Unknown property "${name}".${formatDidYouMean(name, d.expected.fields)}`,
+      `Unknown property "${name}".`,
       prop?.span ?? span,
       name,
+      undefined,
+      d,
     );
   }
-  if (!prop) return;
+  if (prop) reportValue(ctx, d, prop);
+};
+const reportValue = (ctx: ValidationContext, d: Issue, prop: HookPropAssignment) => {
+  const name = d.actual ?? '';
   const { value } = prop;
   if (d.expected?.type === 'union' && value.kind === 'ref') {
     const values = d.expected.allowed ?? [];
     return pushDiag(
       ctx,
       'hooks.invalid-union-value',
-      `Property "${prop.name}" value "${value.value}" is not in enum(${values.join(', ')}).${formatDidYouMean(value.value, values)}`,
+      `Property "${prop.name}" value "${value.value}" is not in enum(${values.join(', ')}).`,
       value.span,
       value.value,
+      undefined,
+      d,
     );
   }
   const bounds = d.expected?.range;
@@ -222,6 +230,8 @@ const reportField = (
     `Property "${prop.name}": ${d.message}`,
     value.span,
     prop.name,
+    undefined,
+    d,
   );
 };
 
@@ -457,8 +467,16 @@ export const compilePropsAgainstSchema = (
 } => {
   const schema = ctx.schemas.get(schemaId);
   if (!schema) {
-    const msg = `Unknown hook schema "${schemaId}".${formatDidYouMean(schemaId, [...ctx.schemas.keys()])}`;
-    pushDiag(ctx, 'hooks.unknown-schema', msg, span, schemaId);
+    const msg = `Unknown hook schema "${schemaId}".`;
+    pushDiag(
+      ctx,
+      'hooks.unknown-schema',
+      msg,
+      span,
+      schemaId,
+      undefined,
+      choices(schemaId, ctx.schemas.keys(), 'schema'),
+    );
     return { canonicalSchema: schemaId, props: Object.freeze({}) };
   }
   if (!schema.targets.includes(targetKind)) {

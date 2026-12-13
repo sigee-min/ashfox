@@ -1,3 +1,4 @@
+import { diagnosticDetails } from '@ashfox/internal-contracts';
 import {
   isDeliveryPath,
   SPRITE_PROFILES,
@@ -247,6 +248,7 @@ export const verifyWorkspaceCueLinks = (
   const diagnostics = validateDirectoryCueLinks(config, { sounds, vfx, models });
   const mapped: FailureDiagnostic[] = diagnostics.map((d) => ({
     severity: d.severity,
+    ...diagnosticDetails(d),
     code: d.code,
     file: d.source?.path ?? '.ashfoxworkspace',
     message: d.message,

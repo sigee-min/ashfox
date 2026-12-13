@@ -1,3 +1,5 @@
+import { afterStatement } from '../syntax/lex';
+import { declFailure, type DiagnosticDetails } from '@ashfox/internal-contracts';
 import type { ProgramExpr } from '../syntax/contract';
 import { parseProgramExpression } from '../syntax/expression';
 import { PROGRAM_PARSE_NESTING_LIMIT } from '../../limits';
@@ -11,6 +13,8 @@ import {
   join,
   type Token,
 } from './parserSupport';
+
+export class ParserLimit extends ParserAbort {}
 
 /** Low-level token stream cursor, diagnostic recorder, and recovery primitives for asset parsing. */
 export class ParserCursor {
@@ -69,16 +73,26 @@ export class ParserCursor {
     return true;
   }
 
-  protected fail(code: string, message: string, token = this.current(), hint?: string): void {
-    this.failSpan(code, message, token.span, hint);
+  protected fail(
+    code: string,
+    message: string,
+    token = this.current(),
+    hint?: string,
+    details?: DiagnosticDetails,
+  ): void {
+    this.failSpan(code, message, token.span, hint, details);
   }
 
-  protected failSpan(code: string, message: string, span: SourceSpan, hint?: string): void {
+  protected failSpan(
+    code: string,
+    message: string,
+    span: SourceSpan,
+    hint?: string,
+    details?: DiagnosticDetails,
+  ): void {
     this.diagnostics.push(
       Object.freeze({
-        severity: 'error',
-        code,
-        message,
+        ...declFailure(code, message, span, details),
         path: this.path,
         span,
         ...(hint !== undefined ? { hint } : {}),
@@ -102,7 +116,7 @@ export class ParserCursor {
     this.depth += 1;
     if (this.depth > PROGRAM_PARSE_NESTING_LIMIT) {
       this.fail('asset.nesting-limit', 'Asset source nesting exceeds the parser limit.', token);
-      throw new ParserAbort();
+      throw new ParserLimit();
     }
   }
 
@@ -114,20 +128,12 @@ export class ParserCursor {
     this.declarations += 1;
     if (this.declarations > 4096) {
       this.fail('asset.declaration-limit', 'Asset source declares too many entries.');
-      throw new ParserAbort();
+      throw new ParserLimit();
     }
   }
 
   protected recover(): void {
-    let braces = 0;
-    while (!this.end()) {
-      const symbol = this.current().kind === 'symbol' ? this.current().value : '';
-      if (braces === 0 && symbol === '}') return;
-      this.take();
-      if (symbol === '{') braces += 1;
-      else if (symbol === '}') braces -= 1;
-      if ((symbol === '}' || symbol === ';') && braces === 0) return;
-    }
+    this.index = afterStatement(this.tokens, this.index);
   }
 
   protected scopeError(scope: string): void {
@@ -176,8 +182,8 @@ export class ParserCursor {
       take: () => this.take(),
       check: (value) => this.check(value),
       match: (value) => this.match(value),
-      fail: (code, message, token, hint) =>
-        this.fail(code.replace(/^(?:model|program)\./, 'asset.'), message, token, hint),
+      fail: (code, message, token, hint, details) =>
+        this.fail(code.replace(/^(?:model|program)\./, 'asset.'), message, token, hint, details),
       enterDepth: () => this.enter(),
       leaveDepth: () => this.leave(),
     });
