@@ -12,6 +12,7 @@ import {
   compileStructureUnits,
   parseStructureSource,
 } from '../../src/index';
+import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { parseGlb, readAccessorBytes } from '../program/blockglb';
 import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 import { validator } from '../support/structurelod';
@@ -131,12 +132,12 @@ const assertBounceOcclusion = (): void => {
 
 const baselines: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   cliff_archive: {
-    COLOR_0: 'f9dcd35fb560c208e79548860931854ad6cf19ceba604f42e53d22c8e889e135',
+    COLOR_0: 'bf424ef134671ad44ca306f9f867131ca9c1425e6c0b0a755f9fdc9b333e7c71',
     NORMAL: 'e63b08809a53ae69bdb374473a00db78f3112930b51964afa69735e813a1988d',
-    POSITION: '3a23cbcf4f6ef0bcd5ba53cf97329fbd1e8f8a19d9eaf4ce15142c2f9717391d',
+    POSITION: '7f16d68a63c3291e17c39b961c0d23248ef8e40a7e167a1efdaaba9a4fa60c01',
     TANGENT: '3fbaa5c3955585463224386fc1524ad5f59b28fa8f25668e6e09d33d606bf1bf',
-    TEXCOORD_0: '2ace3af6d711d29d11525c40bb7ec4e2fac5117c24519f2a9b3a17ce91cfc7c2',
-    indices: '59d108f440862fdf67aef303d300daee951df0dfa56b1c07f0828964a5259f22',
+    TEXCOORD_0: 'd51206dfb5d5ecdff8ea5cd1962ad156797d08e19b1fd3131d123dbbf9fffe29',
+    indices: '4af39632114cf6d829c707c49696fe444d45cb2c2e12ee53849c7379bf7dc74c',
   },
   kiln_hall: {
     COLOR_0: '46b3e4ae9af3d0ec0d141a4c82eeea0f7f23a2bc340430af982fe1902e935f9a',
@@ -204,6 +205,8 @@ const run = async (): Promise<void> => {
   assertRoomOcclusion();
   assertDoorOcclusion();
   assertBounceOcclusion();
+  // Pin the vertex and index ordering even when this is the first test in a worker.
+  await waitForMeshoptEncoder();
   const entries = Object.keys(baselines);
   const showcase = sliceShowcaseWorkspaceCached({ structures: entries });
   for (const name of entries) {
