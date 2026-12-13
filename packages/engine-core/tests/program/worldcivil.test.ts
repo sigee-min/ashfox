@@ -1,3 +1,6 @@
+import { compileExplicitBridges } from '../../src/compiler/world/poi';
+import type { WorldCompiledRoad } from '../../src/compiler/world/contract';
+
 import assert from 'node:assert/strict';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
@@ -296,6 +299,83 @@ const testDiagonalCrossSectionAndSlopeStepping = (): void => {
   assert.ok(curbs.length > 0, 'steep road stairs are flanked by stone_brick retaining curbs');
 };
 
+const deckFixture = () => {
+  const source = parseWorldSource(RURAL_SRC);
+  const road = (name: string, z: number): WorldCompiledRoad => ({
+    name,
+    kind: 'road',
+    surface: 'stone',
+    width: 4,
+    maxSlopeLimit: 0.35,
+    actualMaxSlope: 0,
+    points: [
+      [56, 0, z],
+      [-56, 0, z],
+    ],
+  });
+  const roads = [road('main', 0), road('side', 8)];
+  const plan = (name: string, x: number, z = 0) =>
+    ({
+      name,
+      onRoad: z ? 'side' : 'main',
+      at: [x, z],
+      direction: [-1, 0],
+      span: 8,
+      width: 4,
+      style: 'timber',
+      auto: false,
+    }) as const;
+  const a = plan('east', 32);
+  const b = plan('middle', 12);
+  const c = plan('west', -8);
+  const side = plan('nearby', 12, 8);
+  const isolated = plan('isolated', -32); // Exactly 16 units between endpoints.
+  return { source, roads, a, b, c, side, isolated };
+};
+
+const testDeckChains = (): void => {
+  const { source, roads, a, b, c, side, isolated } = deckFixture();
+  const compile = (plans: readonly (typeof a)[]) => {
+    const terrain = new Float32Array(129 * 129).fill(2);
+    terrain[64 * 129 + 56] = 8;
+    const writes: [number, number][] = [];
+    const tracked = new Proxy(terrain, {
+      set(target, key, value) {
+        writes.push([Number(key), value]);
+        return Reflect.set(target, key, value);
+      },
+    });
+    const bridges = compileExplicitBridges(source, tracked, roads, 129, plans);
+    for (const bridge of bridges) {
+      const y = bridge.name === isolated.name || bridge.name === side.name ? 2 : 8;
+      assert.equal(bridge.deckY, y);
+      assert.equal(bridge.position[1], y);
+      assert.deepEqual(bridge.deckEnds, [y, y]);
+      for (const [x, z] of bridge.spanEndpoints!) {
+        const index = (z + 64) * 129 + x + 64;
+        assert.deepEqual(
+          writes.filter(([cell]) => cell === index),
+          [[index, y]],
+        );
+      }
+    }
+    return { bridges, writes };
+  };
+  const expected = compile([a, b, c, side, isolated]);
+  assert.equal(expected.bridges.length, 5);
+  for (const [first, second, third] of [
+    [a, b, c],
+    [a, c, b],
+    [b, a, c],
+    [b, c, a],
+    [c, a, b],
+    [c, b, a],
+  ] as const) {
+    assert.deepEqual(compile([first, side, second, isolated, third]), expected);
+  }
+};
+
+testDeckChains();
 testRuralHamlet();
 testMedievalTown();
 testCastleCitadel();
