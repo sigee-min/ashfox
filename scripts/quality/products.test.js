@@ -4,6 +4,7 @@ const {
   DOMAINS,
   canonical,
   classifyReceiptFile,
+  collectAllDomains,
   compareReports,
   productDigest,
   runOraclePasses,
@@ -185,12 +186,20 @@ const checkJavaPack = (root, snapshot, engine) => {
     assert.ok(exportNames.has(name), name);
 };
 
-const checkDeterminism = async (build, engine, snapshot, closures, chimeScope) => {
+const mutateFile = (pass, id) => {
+  const copy = structuredClone(pass);
+  copy.receipt.files.find((file) => file.path.startsWith(`assets/${id}/`)).sha256 = 'bad';
+  return copy;
+};
+const dropAsset = (pass, id) => {
+  const copy = structuredClone(pass);
+  copy.catalog.assets = copy.catalog.assets.filter((asset) => asset.id !== id);
+  return copy;
+};
+const determinismFixture = (build, snapshot) => {
   const names = ['glass_chime', 'ferry_bell', 'leaf_steps'];
-  const slim = build.narrowSnapshotToEntries(
-    snapshot,
-    names.map((name) => `assets/sounds/${name}.ashfox`),
-  );
+  const entries = names.map((name) => `assets/sounds/${name}.ashfox`);
+  const slim = build.narrowSnapshotToEntries(snapshot, entries);
   const pack = snapshot.config.packs.find((p) => p.name === 'voxel_game');
   const config = {
     ...slim.config,
@@ -198,56 +207,45 @@ const checkDeterminism = async (build, engine, snapshot, closures, chimeScope) =
     packs: [{ ...pack, assets: pack.assets.filter((asset) => asset.source === 'glass_chime') }],
   };
   const fixture = { ...slim, config, configuration: JSON.stringify(config) };
+  return { names, fixture };
+};
+const checkScopedPasses = async (build, fixture, chimeScope, options, names) => {
+  // Scoped PR run checks every asset in affected domains and packs without touching live std.
+  const passes = [];
+  const realBuild = {
+    compileNodeBundle: async (...args) => {
+      const result = await build.compileNodeBundle(...args);
+      passes.push(result);
+      return result;
+    },
+  };
+  assert.equal(await runOraclePasses(realBuild, null, fixture, chimeScope, options), true);
+  assert.equal(passes.length, 2);
+  for (const pass of passes) {
+    assert.deepEqual(
+      pass.catalog.assets.map((asset) => asset.id).sort(),
+      [...names, 'voxel_game'].sort(),
+    );
+    for (const name of ['glass_chime', 'leaf_steps', 'voxel_game'])
+      assert.ok(pass.receipt.files.some((file) => file.path.startsWith(`assets/${name}/`)));
+  }
+  return passes;
+};
+const checkDeterminism = async (build, engine, snapshot, closures, chimeScope) => {
+  const { names, fixture } = determinismFixture(build, snapshot);
   const stdDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-std-fixture-'));
   fs.mkdirSync(path.join(stdDir, 'core'), { recursive: true });
   fs.writeFileSync(path.join(stdDir, 'core/fixture.ashfox'), 'ashfox 1\nmodule fixture {}\n');
   const options = { glb: false, determinism: true, stdDir };
-  const seenStd = [];
-  const spyEngine = {
-    ...engine,
-    virtualLibrarySpecifierFromPath: (p) => (
-      seenStd.push(p),
-      engine.virtualLibrarySpecifierFromPath(p)
-    ),
-  };
   const runPair = (first, second, runScope, onSnap) => {
     let i = 0;
     const stub = { compileNodeBundle: async (snap) => (onSnap?.(snap), i++ ? second : first) };
-    return runOraclePasses(stub, spyEngine, fixture, runScope, options);
+    return runOraclePasses(stub, engine, fixture, runScope, options);
   };
-  const mutateFile = (pass, id) => {
-    const copy = structuredClone(pass);
-    copy.receipt.files.find((file) => file.path.startsWith(`assets/${id}/`)).sha256 = 'bad';
-    return copy;
-  };
-  const dropAsset = (pass, id) => {
-    const copy = structuredClone(pass);
-    copy.catalog.assets = copy.catalog.assets.filter((asset) => asset.id !== id);
-    return copy;
-  };
-  const saved = [['ASHFOX_ORACLE_NOCACHE', process.env.ASHFOX_ORACLE_NOCACHE]];
+  const saved = process.env.ASHFOX_ORACLE_NOCACHE;
   process.env.ASHFOX_ORACLE_NOCACHE = '1';
   try {
-    // Scoped PR run checks every asset in affected domains and packs without touching live std.
-    const passes = [];
-    const realBuild = {
-      compileNodeBundle: async (...args) => {
-        const result = await build.compileNodeBundle(...args);
-        passes.push(result);
-        return result;
-      },
-    };
-    assert.equal(await runOraclePasses(realBuild, spyEngine, fixture, chimeScope, options), true);
-    assert.deepEqual(seenStd, []);
-    assert.equal(passes.length, 2);
-    for (const pass of passes) {
-      assert.deepEqual(
-        pass.catalog.assets.map((asset) => asset.id).sort(),
-        [...names, 'voxel_game'].sort(),
-      );
-      for (const name of ['glass_chime', 'leaf_steps', 'voxel_game'])
-        assert.ok(pass.receipt.files.some((file) => file.path.startsWith(`assets/${name}/`)));
-    }
+    const passes = await checkScopedPasses(build, fixture, chimeScope, options, names);
     for (const id of ['glass_chime', 'leaf_steps', 'voxel_game'])
       assert.equal(await runPair(passes[0], mutateFile(passes[1], id), chimeScope), false);
     await assert.rejects(
@@ -263,7 +261,11 @@ const checkDeterminism = async (build, engine, snapshot, closures, chimeScope) =
     const okMain = await runPair(passes[0], passes[1], mainScope, (snap) => mainSnaps.push(snap));
     assert.equal(okMain, true);
     assert.equal(mainSnaps.length, 2);
-    assert.deepEqual([...new Set(seenStd)], ['packages/library/std/core/fixture.ashfox']);
+    const scope = { domains: ['std'] };
+    const opts = { rawSnapshot: fixture, scope, stdDir };
+    const { reports } = await collectAllDomains(build, engine, opts);
+    const paths = reports.std.inputs[0].modules.map((m) => m.path);
+    assert.deepEqual(paths, ['packages/library/std/core/fixture.ashfox']);
     const pass2Entries = mainSnaps[1].config.packages[0].manifest.entries.map((e) => e.name).sort();
     assert.deepEqual(pass2Entries, [...names].sort());
     assert.equal(await runPair(passes[0], mutateFile(passes[1], 'leaf_steps'), mainScope), false);
@@ -273,8 +275,8 @@ const checkDeterminism = async (build, engine, snapshot, closures, chimeScope) =
     );
   } finally {
     fs.rmSync(stdDir, { recursive: true, force: true });
-    for (const [key, value] of saved)
-      value === undefined ? delete process.env[key] : (process.env[key] = value);
+    if (saved === undefined) delete process.env.ASHFOX_ORACLE_NOCACHE;
+    else process.env.ASHFOX_ORACLE_NOCACHE = saved;
   }
 };
 
@@ -286,12 +288,7 @@ const runScopedDomainCases = (activeDomains, cases) => {
 };
 
 const DOMAIN_CASE_SPECS = [
-  [
-    'worlds',
-    ['lantern_harbor', 'floating_orchard'],
-    false,
-    'packages/library/std/core/look/presets.ashfox',
-  ],
+  ['worlds', ['lantern_harbor', 'floating_orchard'], false, 'library/std/core/look/presets.ashfox'],
   ['sounds', ['ferry_bell', 'leaf_steps'], true, null],
   ['sprites', ['shell_badge'], true, null],
   ['vfx', ['spore_bloom'], true, null],

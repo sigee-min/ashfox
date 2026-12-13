@@ -198,18 +198,20 @@ const buildShowcaseDomainReports = async (build, { scope, rawSnapshot, noCache =
   return { reports, artifacts: bundle.artifacts, domainMap };
 };
 
-const buildStdDomainReport = (engine, stdDir = path.join(ROOT, 'packages/library/std')) => {
+const STD_LOGICAL_ROOT = 'library/std';
+const STD_ROOT = `packages/${STD_LOGICAL_ROOT}`;
+const buildStdDomainReport = (engine, stdDir = path.join(ROOT, STD_ROOT)) => {
   const modules = [];
   const modInputs = [];
   for (const rel of walkAshfoxFiles(stdDir)) {
-    const logicalPath = `library/std/${rel}`;
+    const logicalPath = `${STD_LOGICAL_ROOT}/${rel}`;
     const source = fs.readFileSync(path.join(stdDir, rel), 'utf8');
     const spec = engine.virtualLibrarySpecifierFromPath(logicalPath);
     if (!spec) throw new Error(`Non-canonical stdlib path: ${logicalPath}`);
     modInputs.push({ path: logicalPath, source });
     const desc = engine.describeVirtualModule(spec, source);
     modules.push({
-      path: logicalPath,
+      path: `${STD_ROOT}/${rel}`,
       specifier: spec,
       sha256: sha256(source),
       exports: desc.exports.map((e) => e.name).sort(compareText),
@@ -226,7 +228,7 @@ const buildStdDomainReport = (engine, stdDir = path.join(ROOT, 'packages/library
     toolchain: TOOLCHAIN,
     inputs: [
       {
-        input: 'packages/library/std',
+        input: STD_ROOT,
         ok: true,
         sourceHash: digestValue(modules.map((m) => [m.path, m.sha256])),
         modules,
