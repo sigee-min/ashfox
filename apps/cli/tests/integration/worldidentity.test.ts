@@ -22,7 +22,8 @@ import { STRUCTURES } from './support/worldparallel';
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-identity-'));
 const cache = { directory, enabled: true, fingerprint: 'fixed' };
-const props = testPropWorkspace(['cow', 'sheep']);
+// Recompile the same geometry across settings with minimal texture rasterization.
+const props = testPropWorkspace(['cow', 'sheep'], 1);
 const trees = testTreePackage();
 const source = `ashfox 1
 world amber_delta {

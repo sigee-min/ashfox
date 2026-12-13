@@ -8,10 +8,14 @@ import { fixtureModelPath, propSource, markerFile, finishFile, markerPackage } f
 import { compileDirectoryWorkspace } from './camera';
 import { loadStdLibsCached, type DirectorySuccess } from './showcasecache';
 
-export const testPropWorkspace = (extra: readonly string[] = []) =>
-  testModelWorkspace([...WORLD_PROP_IDS, ...extra]);
+export const testPropWorkspace = (extra: readonly string[] = [], textureDensity?: number) =>
+  testModelWorkspace([...WORLD_PROP_IDS, ...extra], false, textureDensity);
 
-export const testModelWorkspace = (models: readonly string[], asEntries = false) => {
+export const testModelWorkspace = (
+  models: readonly string[],
+  asEntries = false,
+  textureDensity?: number,
+) => {
   const root = 'assets/models';
   const names = [...new Set(models)];
   const entries = names.map((name) => ({ name, path: fixtureModelPath(name) }));
@@ -37,7 +41,7 @@ export const testModelWorkspace = (models: readonly string[], asEntries = false)
     path: `${root}/${path}`,
     source: propSource(name),
   }));
-  files.push(markerFile(), finishFile(names));
+  files.push(markerFile(), finishFile(names, textureDensity));
   return {
     cfg,
     packages,
