@@ -4,6 +4,21 @@
 const RETIRED_FILES = require('./retiredFiles');
 
 const GLOBAL_LEGACY_TOKENS = Object.freeze([
+  // #1400: model and module declaration schemas own closed fields and mechanism choices.
+  'checkClosedProperties',
+  'isOneOf',
+  'AssetGeometryReader',
+  'frameOrNull',
+  'readProfileSetting',
+  'readJointChannels',
+  'validateVariantDamageProps',
+  'assignMaterialMode',
+  'readRigHandedness',
+  'GAIT_PROP_NAMES',
+  'LAYER_OWN_PROPS',
+  'PATTERN_PROPERTIES',
+  'GRAIN_ALGORITHMS',
+  'JOINT_LIMIT_AXES',
   // #695: studio views consume the shared resolved look.
   'createGradientTexture',
   'NeutralToneMapping',

@@ -1,16 +1,12 @@
-import type { AssetGeometryBlock } from '../../../project/program/asset/contract';
-import type { AssetExpectedType } from './value/contract';
-import type { TypedGeometryStatement } from './contract';
-
-type GeometryKind = AssetGeometryBlock['keyword'];
-type OptionName = Extract<TypedGeometryStatement, { kind: 'typed-geometry-option' }>['name'];
+import type { AssetValueType } from './baseTypes';
+type OptionName = 'axis' | 'slope' | 'placement';
 export interface GeometryOption {
   readonly name: OptionName;
   readonly allowed: readonly string[];
 }
 interface Descriptor {
   readonly role: 'primitive' | 'node' | 'slot';
-  readonly fields: Readonly<Record<string, AssetExpectedType>>;
+  readonly fields: Readonly<Record<string, AssetValueType>>;
   readonly required: readonly string[];
   readonly option: GeometryOption | null;
 }
@@ -36,7 +32,7 @@ const planar = {
 } as const;
 const axis: GeometryOption = { name: 'axis', allowed: ['x', 'y', 'z'] };
 
-export const geometryKinds: Readonly<Record<GeometryKind, Descriptor>> = Object.freeze({
+const descriptors = {
   bone: { role: 'node', fields: pivoted, required: [], option: null },
   locator: { role: 'node', fields: transform, required: [], option: null },
   face: {
@@ -90,7 +86,9 @@ export const geometryKinds: Readonly<Record<GeometryKind, Descriptor>> = Object.
       allowed: ['front', 'lateral_pair', 'corner_wrap'],
     },
   },
-});
+} satisfies Record<string, Descriptor>;
+export const geometryKinds: Readonly<Record<keyof typeof descriptors, Descriptor>> =
+  Object.freeze(descriptors);
 
 const reservedOptions = new Set<string>(
   Object.values(geometryKinds).flatMap(({ option }) => (option ? [option.name] : [])),

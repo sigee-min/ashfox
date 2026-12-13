@@ -1,4 +1,4 @@
-import { geometryKinds } from '../../../src/compiler/program/asset/geometryKinds';
+import { geometryKinds } from '../../../src/project/program/asset/geometryKinds';
 import assert from 'node:assert/strict';
 import { propertyMap } from '../../../src/compiler/program/asset/geometrySupport';
 import type { InstantiatedGeometryNode } from '../../../src/compiler/program/asset/ir';

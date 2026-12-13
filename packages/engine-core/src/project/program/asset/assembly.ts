@@ -1,21 +1,17 @@
+import { schemas, readFields, namedFields } from '../syntax/modelReader';
 import type { SourceSpan } from '../../source/contract';
-import { docsHint, formatDidYouMean } from '../../source/suggest';
 import type {
   AssetAssemblyConnect,
   AssetAssemblyDecl,
   AssetAssemblyUse,
   AssetHitzoneDecl,
   AssetParamSetDecl,
-  AssetPropertyDecl,
   AssetQualifiedName,
   AssetSettingsDecl,
   AssetVariantDecl,
 } from './contract';
 import {
-  checkClosedProperties,
-  isOneOf,
   join,
-  nameOr,
   propertyValue,
   qualifiedFromName,
   readBraced,
@@ -54,29 +50,33 @@ const readAssemblyUse = (reader: AssetReader): AssetAssemblyUse => {
     : component.segments[component.segments.length - 1]!;
   let endSpan = reader.prevSpan();
   if (reader.check('{')) {
-    const close = readBraced(
-      reader,
-      'Expected { to begin component bindings.',
-      'Expected } to close component bindings.',
-      () => {
-        if (reader.assignment()) {
-          const property = readProperty(reader);
-          parameterSets.push(
-            Object.freeze({
-              kind: 'param-set',
-              id: property.name,
-              value: property.value,
-              span: property.span,
-            }),
-          );
-        } else reader.scopeError('asset component use');
-      },
-    );
+    const close = readBraced(reader, 'component bindings', () => {
+      if (reader.assignment()) {
+        const property = readProperty(reader);
+        parameterSets.push(
+          Object.freeze({
+            kind: 'param-set',
+            id: property.name,
+            value: property.value,
+            span: property.span,
+          }),
+        );
+      } else reader.scopeError('asset component use');
+    });
     endSpan = reader.match(';') ? reader.prevSpan() : close.span;
   } else {
     reader.finish();
     endSpan = reader.prevSpan();
   }
+  const props = parameterSets.map(({ id: name, value, span }) => ({ name, value, span }));
+  readFields(
+    reader,
+    namedFields(schemas.use, props),
+    props,
+    start.span,
+    'invalid-property',
+    'duplicate-parameter-set',
+  );
   return Object.freeze({
     kind: 'use',
     component,
@@ -92,6 +92,16 @@ const readConnect = (reader: AssetReader): AssetAssemblyConnect => {
   reader.expect('->', 'Expected -> in a socket connection.');
   const to = reader.qualified('Expected a target socket path.');
   reader.finish();
+  readFields(
+    reader,
+    schemas.connect,
+    Object.entries({ from, to }).map(([name, ref]) => ({
+      name,
+      span: ref.span,
+      value: { kind: 'name', value: ref.segments.join('.'), span: ref.span },
+    })),
+    start.span,
+  );
   return Object.freeze({
     kind: 'connect',
     from,
@@ -100,46 +110,16 @@ const readConnect = (reader: AssetReader): AssetAssemblyConnect => {
   });
 };
 
-const readProfileSetting = (
-  reader: AssetReader,
-  values: ReturnType<typeof readProperties>,
-): AssetSettingsDecl['profile'] => {
-  const expr = propertyValue(values, 'profile');
-  if (expr === undefined) return null;
-  const raw = nameOr(expr, '');
-  if (isOneOf(['creature', 'prop', 'block'] as const, raw)) return raw;
-  reader.failSpan(
-    'asset.invalid-profile',
-    `Asset settings profile must be creature|prop|block.${raw ? formatDidYouMean(raw, ['creature', 'prop', 'block']) : ''}`,
-    expr.span,
-    docsHint('model'),
-  );
-  return null;
-};
-
 const readSettings = (reader: AssetReader): AssetSettingsDecl => {
   const start = reader.expectWord('settings', 'Expected settings.');
   const values = readProperties(reader, 'asset settings');
-  checkClosedProperties(
+  const { forward = null, profile = null } = readFields(
     reader,
+    schemas.settings,
     values,
-    ['density', 'forward', 'profile', 'crowd', 'crowd_fps'],
-    'asset settings',
+    start.span,
   );
   const density = propertyValue(values, 'density') ?? null;
-  const forwardRaw = nameOr(propertyValue(values, 'forward'), '');
-  const forward = isOneOf(['north', 'south', 'east', 'west'] as const, forwardRaw)
-    ? forwardRaw
-    : null;
-  if (forward === null) {
-    reader.failSpan(
-      'asset.invalid-forward',
-      `Asset settings require forward = north|south|east|west.${forwardRaw ? formatDidYouMean(forwardRaw, ['north', 'south', 'east', 'west']) : ''}`,
-      propertyValue(values, 'forward')?.span ?? start.span,
-      docsHint('model'),
-    );
-  }
-  const profile = readProfileSetting(reader, values);
   const crowd = propertyValue(values, 'crowd') ?? null;
   const crowdFps = propertyValue(values, 'crowd_fps') ?? null;
   return Object.freeze({
@@ -179,51 +159,11 @@ export const createAssemblyState = (): AssemblyState => ({
   hitzones: [],
 });
 
-const textOrName = (prop: AssetPropertyDecl | undefined): string | null => {
-  if (!prop) return null;
-  if (prop.value.kind === 'string' || prop.value.kind === 'name') return prop.value.value;
-  return null;
-};
-
-const validateVariantDamageProps = (
-  reader: AssetReader,
-  properties: readonly AssetPropertyDecl[],
-): void => {
-  const stateExpr = propertyValue(properties, 'state');
-  if (stateExpr !== undefined) {
-    const raw = nameOr(stateExpr, '');
-    if (!isOneOf(['intact', 'damaged', 'destroyed'] as const, raw)) {
-      reader.failSpan(
-        'asset.invalid-damage-state',
-        `Variant state must be intact, damaged, or destroyed.${raw ? formatDidYouMean(raw, ['intact', 'damaged', 'destroyed']) : ''}`,
-        stateExpr.span,
-      );
-    }
-  }
-  for (const key of ['break_vfx', 'break_sound'] as const) {
-    const expr = propertyValue(properties, key);
-    if (expr !== undefined && expr.kind !== 'string') {
-      reader.failSpan('asset.invalid-property', `Variant ${key} must be a string.`, expr.span);
-    }
-  }
-};
-
 const readVariant = (reader: AssetReader): AssetVariantDecl => {
   const start = reader.expectWord('variant', 'Expected variant.');
   const id = reader.id('Expected variant name.');
   const properties = readProperties(reader, 'asset variant');
-  const seen = new Set<string>();
-  for (const prop of properties) {
-    if (seen.has(prop.name)) {
-      reader.failSpan(
-        'asset.duplicate-property',
-        `Property "${prop.name}" is declared more than once in variant "${id.value}".`,
-        prop.span,
-      );
-    }
-    seen.add(prop.name);
-  }
-  validateVariantDamageProps(reader, properties);
+  readFields(reader, namedFields(schemas.variant, properties), properties, id.span);
   return Object.freeze({
     kind: 'variant',
     id: id.value,
@@ -236,36 +176,14 @@ const readHitzone = (reader: AssetReader): AssetHitzoneDecl => {
   const start = reader.expectWord('hitzone', 'Expected hitzone.');
   const id = reader.id('Expected hitzone name.');
   const values = readProperties(reader, 'asset hitzone');
-  checkClosedProperties(reader, values, ['bone', 'shape', 'multiplier', 'tag'], 'asset hitzone');
-  const boneExpr = propertyValue(values, 'bone');
-  const boneName = nameOr(boneExpr, '');
-  if (!boneName) {
-    reader.failSpan('asset.missing-hitzone-bone', 'Hitzone requires bone = <bone>.', id.span);
-  }
-  const shapeExpr = propertyValue(values, 'shape');
-  const shapeRaw = nameOr(shapeExpr, 'box');
-  if (!isOneOf(['box', 'capsule', 'sphere'] as const, shapeRaw)) {
-    reader.failSpan(
-      'asset.invalid-hitzone-shape',
-      `Hitzone shape must be box, capsule, or sphere.${shapeRaw ? formatDidYouMean(shapeRaw, ['box', 'capsule', 'sphere']) : ''}`,
-      shapeExpr?.span ?? id.span,
-    );
-  }
-  const tagProp = values.find((p) => p.name === 'tag');
-  if (tagProp && textOrName(tagProp) === null) {
-    reader.failSpan(
-      'asset.invalid-property',
-      'Hitzone tag must be a name or string.',
-      tagProp.span,
-    );
-  }
+  const { bone, shape = 'box', tag = null } = readFields(reader, schemas.hitzone, values, id.span);
   return Object.freeze({
     kind: 'hitzone',
     id: id.value,
-    bone: qualifiedFromName(boneName || '', boneExpr?.span ?? id.span),
-    shape: isOneOf(['box', 'capsule', 'sphere'] as const, shapeRaw) ? shapeRaw : 'box',
+    bone: qualifiedFromName(bone ?? null, propertyValue(values, 'bone')?.span ?? id.span),
+    shape,
     multiplier: propertyValue(values, 'multiplier') ?? null,
-    tag: textOrName(tagProp),
+    tag,
     span: join(start.span, reader.blockEnd()),
   });
 };

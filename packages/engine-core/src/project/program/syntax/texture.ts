@@ -1,11 +1,10 @@
+import { schemas, readFields, choice, namedFields } from './modelReader';
 import { stampDeclaration } from './stamp';
 import type { ProgramTextureReader } from './shared';
 import { freeze } from '../../../immutable';
-import { docsHint, formatDidYouMean } from '../../source/suggest';
 import type { SourceSpan } from '../../source/contract';
 import type {
   ProgramChartStatement,
-  ProgramProperty,
   ProgramTextureChart,
   ProgramTextureChartFace,
   ProgramTextureGrain,
@@ -15,52 +14,20 @@ import type {
   ProgramTextureTone,
   ProgramTextureStatement,
 } from './contract';
-import { CHART_PROPERTY_KEYS, STAMP_USE_KEYS } from './contract';
-import type { ProgramToken } from './lex';
 
-type Token = ProgramToken;
 type ChartLayout = ProgramTextureChart['layout'];
-type FaceDirection = ProgramTextureChartFace['direction'];
+
 type ChartScope = 'chart' | 'face';
 
 const join = (left: SourceSpan, right: SourceSpan): SourceSpan =>
   Object.freeze({ start: left.start, end: right.end });
 
-const invalidProperty = (
-  reader: ProgramTextureReader,
-  property: ProgramProperty,
-  allowed: readonly string[],
-  scope: string,
-  token: Token,
-): ProgramProperty => {
-  if (!allowed.includes(property.name)) {
-    reader.fail(
-      'program.invalid-property',
-      `Property "${property.name}" is not allowed in ${scope} scope.${formatDidYouMean(property.name, allowed)}`,
-      token,
-      docsHint('surface'),
-    );
-  }
-  return property;
-};
-
-const GRAIN_ALGORITHMS = ['clustered', 'soft', 'fur', 'wood', 'cloth', 'brushed', 'none'] as const;
-type GrainAlgorithm = (typeof GRAIN_ALGORITHMS)[number];
-
 const grain = (reader: ProgramTextureReader): ProgramTextureGrain => {
   const start = reader.take();
-  const rawAlgorithm = reader.word('Expected a grain algorithm.');
-  if (!GRAIN_ALGORITHMS.includes(rawAlgorithm as GrainAlgorithm)) {
-    reader.fail(
-      'program.invalid-grain',
-      `Grain algorithm must be clustered, soft, fur, wood, cloth, brushed, or none.${formatDidYouMean(rawAlgorithm, GRAIN_ALGORITHMS)}`,
-      start,
-      docsHint('surface'),
-    );
-  }
-  const algorithm: GrainAlgorithm = GRAIN_ALGORITHMS.includes(rawAlgorithm as GrainAlgorithm)
-    ? (rawAlgorithm as GrainAlgorithm)
-    : 'clustered';
+  const algorithm = choice(reader, schemas.grainKind, 'algorithm', {
+    span: reader.current().span,
+    value: reader.word('Expected a grain algorithm.'),
+  });
   const current = reader.current();
   if (current.kind !== 'symbol' || current.value !== '{') {
     reader.finish();
@@ -71,22 +38,8 @@ const grain = (reader: ProgramTextureReader): ProgramTextureGrain => {
       span: join(start.span, reader.finishEnd()),
     });
   }
-  const properties = reader.block(() => {
-    const propertyStart = reader.current();
-    const property = reader.property('grain');
-    return invalidProperty(reader, property, ['seed'], 'grain', propertyStart);
-  });
-  const seen = new Set<string>();
-  for (const property of properties) {
-    if (seen.has(property.name)) {
-      reader.fail(
-        'program.duplicate-property',
-        'Grain property "' + property.name + '" is declared more than once.',
-        start,
-      );
-    }
-    seen.add(property.name);
-  }
+  const properties = reader.block(() => reader.property('grain'));
+  readFields(reader, schemas.grain, properties, start.span);
   return freeze({
     kind: 'grain',
     algorithm,
@@ -97,72 +50,36 @@ const grain = (reader: ProgramTextureReader): ProgramTextureGrain => {
 
 const tone = (reader: ProgramTextureReader): ProgramTextureTone => {
   const start = reader.take();
-  const mode = reader.word('Expected a texture tone mode.');
-  if (mode !== 'voxel' && mode !== 'painterly') {
-    reader.fail(
-      'program.invalid-tone',
-      `Texture tone mode must be voxel or painterly.${formatDidYouMean(mode, ['voxel', 'painterly'])}`,
-      start,
-      docsHint('surface'),
-    );
-  }
+  const mode = choice(reader, schemas.tone, 'mode', {
+    span: reader.current().span,
+    value: reader.word('Expected a texture tone mode.'),
+  });
   reader.finish();
   return freeze({
     kind: 'tone',
-    mode: mode === 'painterly' ? 'painterly' : 'voxel',
+    mode,
     span: join(start.span, reader.finishEnd()),
   });
 };
 
-const chartProperty = (reader: ProgramTextureReader, scope: ChartScope): ProgramProperty => {
-  const start = reader.current();
-  return invalidProperty(
-    reader,
-    reader.property(scope === 'face' ? 'chart-face' : 'chart'),
-    scope === 'face' ? ['fill', 'mirror', 'grain'] : CHART_PROPERTY_KEYS,
-    scope === 'face' ? 'chart face' : 'chart',
-    start,
-  );
-};
-
-const PATTERN_PROPERTIES: Readonly<Record<ProgramTexturePattern['algorithm'], readonly string[]>> =
-  Object.freeze({
-    blotch: ['paint', 'scale', 'density', 'phase'],
-    gradient: ['from', 'to', 'axis', 'space', 'soft'],
-    border: ['paint', 'width', 'edges'],
-    stripe: ['paint', 'axis', 'period', 'width', 'phase'],
-    ao: ['strength', 'radius'],
-    edge: ['strength', 'width', 'mode'],
-  });
-
 const pattern = (reader: ProgramTextureReader): ProgramTexturePattern => {
   const start = reader.take();
-  const rawAlgorithm = reader.word('Expected a pattern algorithm.');
-  const allowed = Object.prototype.hasOwnProperty.call(PATTERN_PROPERTIES, rawAlgorithm)
-    ? PATTERN_PROPERTIES[rawAlgorithm as ProgramTexturePattern['algorithm']]
-    : null;
-  if (allowed === null) {
-    reader.fail(
-      'program.invalid-pattern',
-      `Pattern algorithm must be blotch, gradient, border, stripe, ao, or edge.${formatDidYouMean(rawAlgorithm, Object.keys(PATTERN_PROPERTIES))}`,
-      start,
-      docsHint('surface'),
-    );
-  }
-  const properties = reader.block(() => {
-    const propertyStart = reader.current();
-    const property = reader.property('pattern');
-    return invalidProperty(
-      reader,
-      property,
-      allowed ?? PATTERN_PROPERTIES.blotch,
-      'pattern',
-      propertyStart,
-    );
+  const algorithm = choice(reader, schemas.pattern, 'algorithm', {
+    span: reader.current().span,
+    value: reader.word('Expected a pattern algorithm.'),
   });
+  const properties = reader.block(() => reader.property('pattern'));
+  readFields(
+    reader,
+    schemas.patterns[algorithm]!,
+    properties,
+    start.span,
+    'invalid-property',
+    'texture.duplicate-property',
+  );
   return freeze({
     kind: 'pattern',
-    algorithm: (allowed === null ? 'blotch' : rawAlgorithm) as ProgramTexturePattern['algorithm'],
+    algorithm,
     properties: freeze(properties),
     span: join(start.span, reader.blockEnd()),
   });
@@ -171,11 +88,15 @@ const pattern = (reader: ProgramTextureReader): ProgramTexturePattern => {
 const stampUse = (reader: ProgramTextureReader): ProgramTextureStampUse => {
   const start = reader.take();
   const id = reader.name('Expected a stamp name.');
-  const properties = reader.block(() => {
-    const propertyStart = reader.current();
-    const property = reader.property('stamp');
-    return invalidProperty(reader, property, STAMP_USE_KEYS, 'stamp use', propertyStart);
-  });
+  const properties = reader.block(() => reader.property('stamp'));
+  readFields(
+    reader,
+    schemas.stamp,
+    properties,
+    start.span,
+    'invalid-property',
+    'texture.duplicate-property',
+  );
   return freeze({
     kind: 'stamp',
     id,
@@ -190,15 +111,10 @@ const chartFace = (
   claimed: Set<string> | null,
 ): ProgramTextureChartFace => {
   const start = reader.take();
-  const direction = reader.word('Expected a box face direction.');
-  if (!['north', 'south', 'east', 'west', 'up', 'down'].includes(direction)) {
-    reader.fail(
-      'program.invalid-face',
-      `Unknown box face direction "${direction}".${formatDidYouMean(direction, ['north', 'south', 'east', 'west', 'up', 'down'])}`,
-      start,
-      docsHint('surface'),
-    );
-  }
+  const direction = choice(reader, schemas.direction, 'direction', {
+    span: reader.current().span,
+    value: reader.word('Expected a box face direction.'),
+  });
   if (claimed?.has(direction))
     reader.fail(
       'program.duplicate-face',
@@ -213,9 +129,17 @@ const chartFace = (
       start,
     );
   const statements = reader.block(() => chartStatement(reader, layout, 'face', null));
+  readFields(
+    reader,
+    schemas.face,
+    statements.filter((s) => s.kind === 'property'),
+    start.span,
+    'invalid-property',
+    'texture.duplicate-property',
+  );
   return freeze({
     kind: 'face',
-    direction: direction as FaceDirection,
+    direction,
     statements: freeze(statements),
     span: join(start.span, reader.blockEnd()),
   });
@@ -248,7 +172,6 @@ const chartStatement = (
   if (reader.checkWord('face')) {
     if (scope === 'face') {
       reader.fail('program.invalid-scope', 'Nested box face scopes are not allowed.');
-      return chartFace(reader, layout, claimed);
     }
     return chartFace(reader, layout, claimed);
   }
@@ -265,23 +188,26 @@ const chartStatement = (
     if (scope === 'face') reader.fail('program.invalid-scope', 'Masks belong to flat charts.');
     return reader.mask();
   }
-  return chartProperty(reader, scope);
+  return reader.property(scope);
 };
 
 const chart = (reader: ProgramTextureReader): ProgramTextureChart => {
   const start = reader.take();
   const id = reader.name('Expected a chart name.');
-  const layout = reader.word('Expected chart layout box or flat.');
-  if (layout !== 'box' && layout !== 'flat')
-    reader.fail(
-      'program.invalid-uv',
-      `Chart layout must be box or flat.${formatDidYouMean(layout, ['box', 'flat'])}`,
-      start,
-      docsHint('surface'),
-    );
-  const actualLayout: ChartLayout = layout === 'box' ? 'box' : 'flat';
+  const actualLayout = choice(reader, schemas.layout, 'layout', {
+    span: reader.current().span,
+    value: reader.word('Expected chart layout.'),
+  });
   const directions = new Set<string>();
   const statements = reader.block(() => chartStatement(reader, actualLayout, 'chart', directions));
+  readFields(
+    reader,
+    schemas.chart,
+    statements.filter((s) => s.kind === 'property'),
+    start.span,
+    'invalid-property',
+    'texture.duplicate-property',
+  );
   return freeze({
     kind: 'chart',
     id,
@@ -297,6 +223,14 @@ export const parseProgramTextureStatement = (
   if (reader.checkWord('palette')) {
     const start = reader.take();
     const properties = reader.block(() => reader.property('palette'));
+    readFields(
+      reader,
+      namedFields(schemas.palette, properties),
+      properties,
+      start.span,
+      'invalid-property',
+      'texture.duplicate-property',
+    );
     return freeze({
       kind: 'palette',
       properties: freeze(properties),

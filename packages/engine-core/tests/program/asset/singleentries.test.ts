@@ -90,3 +90,92 @@ for (const axis of ['pitch', 'yaw', 'roll']) {
     `Joint limit axis "${axis}" may be declared only once per limits block.`,
   );
 }
+
+const parseModel = (body: string) =>
+  parseAssetSource('ashfox 1 model Probe { ' + body + ' }', path);
+const texture = (body: string) => 'surface Coat: Skin { texture Atlas { ' + body + ' } }';
+const rigBody = (body: string) => 'rig contract Rig { ' + body + ' }';
+const motion = (body: string) => 'motion Run for Rig { ' + body + ' }';
+for (const body of [
+  'settings { forward = north; density = 4 * 4; profile = prop; } hitzone core { bone = Root; tag = "Upper Body"; }',
+  'connect body.socket -> tool.mount; variant alt { state = damaged; color = #123456; break_sound = "crack"; }',
+  'component Frame { geometry { bone Root { cylinder leg { axis = z; radius = 2u; } } } }',
+  rigBody(
+    'joint arm { channels = [position, rotation, scale]; role = wing; } socket grip: Tool { joint = arm; capacity = many; }',
+  ),
+  'surface contract Skin { chart a flat {} material = double; }',
+  texture(
+    'grain none; tone painterly; chart a box { face north { fill = wool; } pattern edge { width = 1px; } }',
+  ),
+  motion('track arm.rotation { key 0s = (0deg,0deg,0deg) smooth; } cue 0s event "new_tag";'),
+  'preview low { width = 16; height = 2048; fps = 1; zoom = 0.1; elevation = -89; }',
+  'preview high { width = 2048; height = 16; fps = 30; zoom = 10; elevation = 89; }',
+]) {
+  const parsed = parseModel(body);
+  assert.deepEqual(parsed.diagnostics, [], body);
+  assert.ok(parsed.unit);
+  assert.deepEqual(parsed, parseModel(body));
+}
+for (const [body, code] of [
+  ['settings { density = 16; }', 'invalid-forward'],
+  ['settings { forward = "north"; }', 'invalid-forward'],
+  ['settings { forward = north; profile = prpo; }', 'invalid-profile'],
+  ['settings { forward = north; constructor = 1; }', 'invalid-property'],
+  ['settings { forward = east; forward = west; }', 'duplicate-property'],
+  ['variant alt { state = other; }', 'invalid-damage-state'],
+  ['variant alt { break_sound = fx; }', 'invalid-property'],
+  ['hitzone a { tag = torso; }', 'missing-hitzone-bone'],
+  ['hitzone a { bone = "root"; }', 'missing-hitzone-bone'],
+  ['hitzone a { bone = arm; shape = circle; }', 'invalid-hitzone-shape'],
+  ['hitzone a { bone = arm; tag = 2; }', 'invalid-property'],
+  [rigBody('joint arm {}'), 'missing-joint-channels'],
+  [rigBody('joint arm { channels = [rotation, bend]; }'), 'invalid-joint-channels'],
+  [rigBody('socket grip: Tool { joint = arm; }'), 'missing-socket-capacity'],
+  [rigBody('socket grip: Tool { joint = arm; capacity = two; }'), 'invalid-socket-capacity'],
+  [rigBody('socket grip: Tool { capacity = one; }'), 'missing-socket-joint'],
+  [rigBody('anchor hand { offset = 1u; }'), 'missing-anchor-joint'],
+  [rigBody('handedness = left; handedness = right;'), 'duplicate-handedness'],
+  ['socket contract Grip { handedness = both; }', 'invalid-handedness'],
+  ['component A { requires type port: Rig; }', 'invalid-port-domain'],
+  ['component A { provides socket port: Grip; }', 'missing-socket-capacity'],
+  ['component A { geometry { cylinder c { axis = a; } } }', 'invalid-geometry-property'],
+  ['surface contract S { chart a round {} }', 'invalid-chart-layout'],
+  ['surface contract S { chart a box { coverage = full; } }', 'invalid-coverage'],
+  ['surface contract S { material = shiny; }', 'invalid-material'],
+  [texture('grain unknown;'), 'invalid-grain'],
+  [texture('grain soft { seed = 1; seed = 2; }'), 'duplicate-property'],
+  [texture('tone flat;'), 'invalid-tone'],
+  [texture('chart a box { face upper {} }'), 'invalid-face'],
+  [texture('chart a box { pattern edges {} }'), 'invalid-pattern'],
+  [texture('chart a box { pattern edge { paint = red; } }'), 'invalid-property'],
+  [texture('chart a flat { face north {} }'), 'invalid-scope'],
+  [texture('chart a box { stamp A {} }'), 'invalid-scope'],
+  [texture('chart a flat { coverage = 1; }'), 'retired-coverage'],
+  [texture('shade voxel;'), 'retired-syntax'],
+  [motion('track arm.twist {}'), 'invalid-motion-property'],
+  [motion('loop = looop;'), 'invalid-motion-loop'],
+  [motion('cue 0s effect "test";'), 'invalid-property'],
+  [motion('wave arm.rotation.w = breath();'), 'invalid-property'],
+  [motion('ik leg { lock = 1s; }'), 'invalid-property'],
+  [motion('secondary bone arm {}'), 'invalid-property'],
+  ...[
+    'width = 15',
+    'height = 2049',
+    'fps = 1.5',
+    'zoom = 0.09',
+    'elevation = -90',
+    'mode = other',
+    'width = 16; width = 32',
+    'unknown = true',
+  ].map((p) => ['preview { ' + p + '; }', 'invalid-declaration'] as const),
+] as const) {
+  const parsed = parseModel(body);
+  assert.equal(parsed.unit, null, body);
+  assert.deepEqual(
+    parsed.diagnostics.map((d) => d.code),
+    ['asset.' + code],
+    body,
+  );
+  assert.deepEqual(parsed.diagnostics, parseModel(body).diagnostics);
+  assert.equal(parsed.diagnostics[0]?.path, path);
+}

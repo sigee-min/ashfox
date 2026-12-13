@@ -1,4 +1,4 @@
-import { isSlotField } from './geometryKinds';
+import { isSlotField } from '../../../project/program/asset/geometryKinds';
 import { freeze } from '../../../immutable';
 import type {
   AssetDeclaration,

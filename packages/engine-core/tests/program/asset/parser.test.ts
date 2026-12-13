@@ -333,7 +333,7 @@ assert.equal(duplicateParameterResult.ok, false);
 if (!duplicateParameterResult.ok)
   assert.ok(
     duplicateParameterResult.diagnostics.some(
-      (entry) => entry.code === 'asset.duplicate-parameter-set',
+      (entry) => entry.code === 'workspace.source.duplicate-parameter-set',
     ),
   );
 

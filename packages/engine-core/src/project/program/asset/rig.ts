@@ -1,5 +1,5 @@
+import { schemas, readFields } from '../syntax/modelReader';
 import type { SourceSpan } from '../../source/contract';
-import { docsHint, formatDidYouMean } from '../../source/suggest';
 import type { ProgramExpr } from '../syntax/contract';
 import type {
   AssetAnchorDecl,
@@ -9,7 +9,6 @@ import type {
   AssetIkLimbDecl,
   AssetJointDecl,
   AssetJointLimitsDecl,
-  AssetMotionChannel,
   AssetPropertyDecl,
   AssetQualifiedName,
   AssetRigContractDecl,
@@ -18,14 +17,12 @@ import type {
   AssetSocketDecl,
 } from './contract';
 import {
-  checkClosedProperties,
-  frameOrNull,
-  isOneOf,
   join,
   nameOr,
   propertyValue,
   qualifiedFromName,
   readBraced,
+  readProperties,
   readProperty,
   readSingleEntry,
   readUniqueFrame,
@@ -42,40 +39,7 @@ const optionalTarget = (
   return qualifiedFromName(name, value?.span ?? fallbackSpan);
 };
 
-const readJointChannels = (
-  reader: AssetReader,
-  channelValue: ProgramExpr | undefined,
-  span: SourceSpan,
-): readonly AssetMotionChannel[] => {
-  if (channelValue === undefined) {
-    reader.failSpan(
-      'asset.missing-joint-channels',
-      'Every rig joint requires an explicit allowed channel set.',
-      span,
-    );
-    return Object.freeze([]);
-  }
-  const raw = channelValue.kind === 'vector' ? channelValue.values : [channelValue];
-  const channels: AssetMotionChannel[] = [];
-  for (const value of raw) {
-    const name = valueName(value);
-    if (isOneOf(['position', 'rotation', 'scale'] as const, name)) channels.push(name);
-    else {
-      reader.failSpan(
-        'asset.invalid-joint-channels',
-        `Joint channels must name position, rotation, and/or scale.${name ? formatDidYouMean(name, ['position', 'rotation', 'scale']) : ''}`,
-        value.span,
-        docsHint('rig'),
-      );
-    }
-  }
-  return Object.freeze(channels);
-};
-
-const JOINT_LIMIT_AXES = ['pitch', 'yaw', 'roll'] as const;
-type JointLimitAxis = (typeof JOINT_LIMIT_AXES)[number];
-type JointLimitRanges = Record<JointLimitAxis, AssetJointLimitsDecl[JointLimitAxis]>;
-
+type JointLimitRanges = Pick<AssetJointLimitsDecl, 'pitch' | 'yaw' | 'roll'>;
 const readLimitRange = (reader: AssetReader): readonly [ProgramExpr, ProgramExpr] => {
   reader.expect('=', 'Expected = in joint limit.');
   const min = reader.expression();
@@ -85,33 +49,24 @@ const readLimitRange = (reader: AssetReader): readonly [ProgramExpr, ProgramExpr
   return Object.freeze([min, max] as const);
 };
 
-const readJointLimit = (reader: AssetReader, ranges: JointLimitRanges): void => {
-  const axis = reader.id('Expected pitch, yaw, or roll in joint limits.');
-  if (!isOneOf(JOINT_LIMIT_AXES, axis.value)) {
-    readLimitRange(reader);
-    reader.fail('asset.invalid-property', `Unknown joint limit axis "${axis.value}".`, axis);
-    return;
-  }
-  ranges[axis.value] = readSingleEntry(
-    reader,
-    ranges[axis.value],
-    'asset.duplicate-limit-axis',
-    `Joint limit axis "${axis.value}" may be declared only once per limits block.`,
-    () => readLimitRange(reader),
-    axis,
-  );
-};
-
 const readJointLimits = (reader: AssetReader): AssetJointLimitsDecl => {
-  const start = reader.expectWord('limits', 'Expected limits.');
-  const ranges: JointLimitRanges = { pitch: null, yaw: null, roll: null };
-  const close = readBraced(
-    reader,
-    'Expected { to begin joint limits.',
-    'Expected } to close joint limits.',
-    () => readJointLimit(reader, ranges),
-  );
-  return Object.freeze({ kind: 'limits', ...ranges, span: join(start.span, close.span) });
+  const start = reader.take();
+  const ranges: Record<string, JointLimitRanges['pitch']> = Object.create(null);
+  const props: AssetPropertyDecl[] = [];
+  const close = readBraced(reader, 'joint limits', () => {
+    const axis = reader.id('Expected joint limit axis.');
+    const range = readLimitRange(reader);
+    props.push({ kind: 'property', name: axis.value, value: range[0], span: axis.span });
+    ranges[axis.value] = range;
+  });
+  readFields(reader, schemas.limits, props, start.span, 'invalid-property', 'duplicate-limit-axis');
+  return Object.freeze({
+    kind: 'limits',
+    pitch: ranges.pitch ?? null,
+    yaw: ranges.yaw ?? null,
+    roll: ranges.roll ?? null,
+    span: join(start.span, close.span),
+  });
 };
 
 const readJoint = (reader: AssetReader): AssetJointDecl => {
@@ -120,31 +75,20 @@ const readJoint = (reader: AssetReader): AssetJointDecl => {
   const values: AssetPropertyDecl[] = [];
   let frame: AssetFrameDecl | null = null;
   let limits: AssetJointLimitsDecl | null = null;
-  const close = readBraced(
-    reader,
-    'Expected { to begin a rig joint.',
-    'Expected } to close a rig joint.',
-    () => {
-      if (reader.checkWord('frame')) frame = readUniqueFrame(reader, frame);
-      else if (reader.checkWord('limits')) {
-        limits = readSingleEntry(
-          reader,
-          limits,
-          'asset.duplicate-joint-limits',
-          'A joint may contain only one limits block.',
-          () => readJointLimits(reader),
-        );
-      } else if (reader.assignment()) values.push(readProperty(reader));
-      else reader.scopeError('rig contract joint');
-    },
-  );
-  checkClosedProperties(
-    reader,
-    values,
-    ['parent', 'role', 'channels', 'mirror'],
-    'rig contract joint',
-  );
-  const channels = readJointChannels(reader, propertyValue(values, 'channels'), id.span);
+  const close = readBraced(reader, 'a rig joint', () => {
+    if (reader.checkWord('frame')) frame = readUniqueFrame(reader, frame);
+    else if (reader.checkWord('limits')) {
+      limits = readSingleEntry(
+        reader,
+        limits,
+        'asset.duplicate-joint-limits',
+        'A joint may contain only one limits block.',
+        () => readJointLimits(reader),
+      );
+    } else if (reader.assignment()) values.push(readProperty(reader));
+    else reader.scopeError('rig contract joint');
+  });
+  const { channels = [] } = readFields(reader, schemas.joint, values, id.span);
   const mirrorValue = propertyValue(values, 'mirror');
   const roleValue = propertyValue(values, 'role');
   return Object.freeze({
@@ -160,52 +104,39 @@ const readJoint = (reader: AssetReader): AssetJointDecl => {
   });
 };
 
+const framedBlock = (reader: AssetReader, scope: string) => {
+  const values: AssetPropertyDecl[] = [];
+  let frame: AssetFrameDecl | null = null;
+  const close = readBraced(reader, scope, () => {
+    if (reader.checkWord('frame')) frame = readUniqueFrame(reader, frame);
+    else if (reader.assignment()) values.push(readProperty(reader));
+    else reader.scopeError(scope);
+  });
+  return { frame, values, close };
+};
+
 const readSocket = (reader: AssetReader): AssetSocketDecl => {
   const start = reader.expectWord('socket', 'Expected socket.');
   const id = reader.id('Expected a socket name.');
   reader.expect(':', 'Expected : and a socket contract.');
   const contract = reader.qualified('Expected socket contract name.');
-  const values: AssetPropertyDecl[] = [];
-  let frame: AssetFrameDecl | null = null;
-  const close = readBraced(
+  const { values, frame, close } = framedBlock(reader, 'rig contract socket');
+  const { joint: jointName, capacity = 'one' } = readFields(
     reader,
-    'Expected { to begin a socket.',
-    'Expected } to close a socket.',
-    () => {
-      if (reader.checkWord('frame')) frame = readUniqueFrame(reader, frame);
-      else if (reader.assignment()) values.push(readProperty(reader));
-      else reader.scopeError('rig contract socket');
-    },
+    schemas.socket,
+    values,
+    id.span,
   );
-  checkClosedProperties(reader, values, ['joint', 'capacity'], 'rig contract socket');
-  const jointValue = propertyValue(values, 'joint');
-  const jointRaw = jointValue === undefined ? null : valueName(jointValue);
-  if (jointRaw === null)
-    reader.fail('asset.missing-socket-joint', 'A socket requires a local joint.', id);
-  const joint = qualifiedFromName(jointRaw, jointValue?.span ?? id.span);
-  const capacityValue = propertyValue(values, 'capacity');
-  const capacityRaw = nameOr(capacityValue, '');
-  if (capacityValue === undefined) {
-    reader.failSpan(
-      'asset.missing-socket-capacity',
-      'Rig sockets require an explicit capacity = one|many declaration.',
-      id.span,
-    );
-  }
-  if (!isOneOf(['one', 'many'] as const, capacityRaw)) {
-    reader.fail(
-      'asset.invalid-socket-capacity',
-      `Socket capacity must be one or many.${capacityRaw ? formatDidYouMean(capacityRaw, ['one', 'many']) : ''}`,
-      id,
-      docsHint('rig'),
-    );
-  }
+  const joint = qualifiedFromName(
+    jointName ?? null,
+    propertyValue(values, 'joint')?.span ?? id.span,
+  );
   return Object.freeze({
     kind: 'socket',
     id: id.value,
     contract,
     joint,
-    capacity: capacityRaw === 'many' ? 'many' : 'one',
+    capacity,
     frame,
     span: join(start.span, close.span),
   });
@@ -248,22 +179,8 @@ const readIkChainPair = (
 const readIkLimb = (reader: AssetReader): AssetIkLimbDecl => {
   const start = reader.expectWord('ik_limb', 'Expected ik_limb.');
   const id = reader.id('Expected an ik_limb name.');
-  const values: AssetPropertyDecl[] = [];
-  const close = readBraced(
-    reader,
-    'Expected { to begin an ik_limb.',
-    'Expected } to close an ik_limb.',
-    () => {
-      if (reader.assignment()) values.push(readProperty(reader));
-      else reader.scopeError('rig contract ik_limb');
-    },
-  );
-  checkClosedProperties(
-    reader,
-    values,
-    ['chain', 'end_effector', 'pole', 'ground', 'mirror'],
-    'rig contract ik_limb',
-  );
+  const values = readProperties(reader, 'rig contract ik_limb');
+  readFields(reader, schemas.ik_limb, values, id.span);
   const chain = readIkChainPair(reader, propertyValue(values, 'chain'), id.span);
   return Object.freeze({
     kind: 'ik-limb',
@@ -273,42 +190,28 @@ const readIkLimb = (reader: AssetReader): AssetIkLimbDecl => {
     pole: propertyValue(values, 'pole') ?? null,
     ground: propertyValue(values, 'ground') ?? null,
     mirror: optionalTarget(propertyValue(values, 'mirror'), id.span),
-    span: join(start.span, close.span),
+    span: join(start.span, reader.prevSpan()),
   });
 };
 
 const readAnchor = (reader: AssetReader): AssetAnchorDecl => {
   const start = reader.expectWord('anchor', 'Expected anchor.');
   const id = reader.id('Expected an anchor name.');
-  const values: AssetPropertyDecl[] = [];
-  const close = readBraced(
-    reader,
-    'Expected { to begin an anchor.',
-    'Expected } to close an anchor.',
-    () => {
-      if (reader.assignment()) values.push(readProperty(reader));
-      else reader.scopeError('rig contract anchor');
-    },
-  );
-  checkClosedProperties(reader, values, ['joint', 'offset'], 'rig contract anchor');
+  const values = readProperties(reader, 'rig contract anchor');
+  const { joint: jointName } = readFields(reader, schemas.anchor, values, id.span);
   const jointExpr = propertyValue(values, 'joint');
-  const jointName = jointExpr === undefined ? null : valueName(jointExpr);
-  if (jointName === null) {
-    reader.fail('asset.missing-anchor-joint', 'An anchor requires a local joint.', id);
-  }
   return Object.freeze({
     kind: 'anchor',
     id: id.value,
-    joint: qualifiedFromName(jointName, jointExpr?.span ?? id.span),
+    joint: qualifiedFromName(jointName ?? null, jointExpr?.span ?? id.span),
     offset: propertyValue(values, 'offset') ?? null,
-    span: join(start.span, close.span),
+    span: join(start.span, reader.prevSpan()),
   });
 };
 
 interface RigContractState {
   frame: AssetFrameDecl | null;
-  handedness: AssetRigContractDecl['handedness'] | null;
-  handednessSeen: boolean;
+  readonly properties: AssetPropertyDecl[];
   readonly joints: AssetJointDecl[];
   readonly sockets: AssetSocketDecl[];
   readonly chains: AssetChainDecl[];
@@ -316,30 +219,9 @@ interface RigContractState {
   readonly anchors: AssetAnchorDecl[];
 }
 
-const readRigHandedness = (reader: AssetReader, state: RigContractState): void => {
-  const value = readProperty(reader);
-  const raw = valueName(value.value);
-  if (state.handednessSeen) {
-    reader.failSpan(
-      'asset.duplicate-handedness',
-      'Rig handedness must be declared exactly once.',
-      value.span,
-    );
-  }
-  state.handednessSeen = true;
-  if (isOneOf(['right', 'left'] as const, raw)) state.handedness = raw;
-  else
-    reader.failSpan(
-      'asset.invalid-handedness',
-      `Rig handedness must be right or left.${raw ? formatDidYouMean(raw, ['right', 'left']) : ''}`,
-      value.value.span,
-      docsHint('rig'),
-    );
-};
-
 const readRigEntry = (reader: AssetReader, state: RigContractState): void => {
   if (reader.checkWord('frame')) state.frame = readUniqueFrame(reader, state.frame);
-  else if (reader.checkWord('handedness')) readRigHandedness(reader, state);
+  else if (reader.checkWord('handedness')) state.properties.push(readProperty(reader));
   else if (reader.checkWord('joint')) state.joints.push(readJoint(reader));
   else if (reader.checkWord('socket')) state.sockets.push(readSocket(reader));
   else if (reader.checkWord('chain')) state.chains.push(readChain(reader));
@@ -351,18 +233,7 @@ const readRigEntry = (reader: AssetReader, state: RigContractState): void => {
 const readBind = (reader: AssetReader): AssetBindDecl => {
   const start = reader.expectWord('bind', 'Expected bind.');
   const joint = reader.id('Expected a bound joint name.');
-  const values: AssetPropertyDecl[] = [];
-  let frame: AssetFrameDecl | null = null;
-  const close = readBraced(
-    reader,
-    'Expected { to begin a bind.',
-    'Expected } to close a bind.',
-    () => {
-      if (reader.checkWord('frame')) frame = readUniqueFrame(reader, frame);
-      else if (reader.assignment()) values.push(readProperty(reader));
-      else reader.scopeError('skeleton bind');
-    },
-  );
+  const { values, frame, close } = framedBlock(reader, 'skeleton bind');
   const ambiguous = propertyValue(values, 'origin');
   if (ambiguous) {
     reader.failSpan(
@@ -371,12 +242,12 @@ const readBind = (reader: AssetReader): AssetBindDecl => {
       ambiguous.span,
     );
   }
-  checkClosedProperties(reader, values, ['parent_origin'], 'skeleton bind');
+  readFields(reader, schemas.bind, values, joint.span);
   return Object.freeze({
     kind: 'bind',
     joint: joint.value,
     parentOrigin: propertyValue(values, 'parent_origin') ?? null,
-    frame: frame ?? frameOrNull(values, start.span),
+    frame,
     span: join(start.span, close.span),
   });
 };
@@ -387,34 +258,13 @@ export const parseSocketContract = (
 ): AssetSocketContractDecl => {
   const start = reader.expectWord('contract', 'Expected contract after socket.');
   const id = reader.id('Expected a socket contract name.');
-  const values: AssetPropertyDecl[] = [];
-  let frame: AssetFrameDecl | null = null;
-  const close = readBraced(
-    reader,
-    'Expected { to begin a socket contract.',
-    'Expected } to close a socket contract.',
-    () => {
-      if (reader.checkWord('frame')) frame = readUniqueFrame(reader, frame);
-      else if (reader.assignment()) values.push(readProperty(reader));
-      else reader.scopeError('socket contract');
-    },
-  );
-  checkClosedProperties(reader, values, ['handedness'], 'socket contract');
-  const handednessValue = propertyValue(values, 'handedness');
-  const handedness = nameOr(handednessValue, 'right');
-  if (!isOneOf(['right', 'left'] as const, handedness)) {
-    reader.fail(
-      'asset.invalid-handedness',
-      `Socket handedness must be right or left.${handedness ? formatDidYouMean(handedness, ['right', 'left']) : ''}`,
-      id,
-      docsHint('rig'),
-    );
-  }
+  const { values, frame, close } = framedBlock(reader, 'socket contract');
+  const { handedness = 'right' } = readFields(reader, schemas.socketContract, values, id.span);
   return Object.freeze({
     kind: 'socket-contract',
     exported,
     id: id.value,
-    handedness: handedness === 'left' ? 'left' : 'right',
+    handedness,
     frame,
     span: join(start.span, close.span),
   });
@@ -425,25 +275,27 @@ export const parseRigContract = (reader: AssetReader, exported: boolean): AssetR
   const id = reader.id('Expected a rig contract name.');
   const state: RigContractState = {
     frame: null,
-    handedness: null,
-    handednessSeen: false,
+    properties: [],
     joints: [],
     sockets: [],
     chains: [],
     ikLimbs: [],
     anchors: [],
   };
-  const close = readBraced(
-    reader,
-    'Expected { to begin a rig contract.',
-    'Expected } to close a rig contract.',
-    () => readRigEntry(reader, state),
-  );
+  const close = readBraced(reader, 'a rig contract', () => readRigEntry(reader, state));
   return Object.freeze({
     kind: 'rig-contract',
     exported,
     id: id.value,
-    handedness: state.handedness ?? 'right',
+    handedness:
+      readFields(
+        reader,
+        schemas.rig,
+        state.properties,
+        id.span,
+        'invalid-property',
+        'duplicate-handedness',
+      ).handedness ?? 'right',
     frame: state.frame,
     joints: Object.freeze(state.joints),
     sockets: Object.freeze(state.sockets),
@@ -460,15 +312,10 @@ export const parseSkeleton = (reader: AssetReader, exported: boolean): AssetSkel
   reader.expectWord('implements', 'Skeletons require implements <rig-contract>.');
   const implementsName = reader.qualified('Expected rig contract name.');
   const binds: AssetBindDecl[] = [];
-  const close = readBraced(
-    reader,
-    'Expected { to begin a skeleton.',
-    'Expected } to close a skeleton.',
-    () => {
-      if (reader.checkWord('bind')) binds.push(readBind(reader));
-      else reader.scopeError('skeleton');
-    },
-  );
+  const close = readBraced(reader, 'a skeleton', () => {
+    if (reader.checkWord('bind')) binds.push(readBind(reader));
+    else reader.scopeError('skeleton');
+  });
   return Object.freeze({
     kind: 'skeleton',
     exported,

@@ -1,3 +1,4 @@
+import { modelSchemas } from '../../../../project/program/syntax/modelSchema';
 import type {
   ProgramProperty,
   ProgramTextureDecl,
@@ -5,7 +6,6 @@ import type {
   ProgramTexturePalette,
   ProgramTextureStampDecl,
 } from '../../../../project/program/syntax/contract';
-import { PBR_KEYS } from '../../../../project/program/syntax/contract';
 import { docsHint, formatDidYouMean } from '../../../../project/source/suggest';
 import { TEXTURE_MAX_RESOLUTION } from '../../../../textures/limits';
 import type { TypedSurfaceContract } from '../contract';
@@ -37,15 +37,7 @@ const ALLOWED_TOP_STATEMENTS = new Set([
   'stamp-decl',
 ]);
 
-const TEXTURE_PROPERTY_KEYS = Object.freeze([
-  'atlas',
-  'background',
-  'background_alpha',
-  'density',
-  'render_mode',
-  ...PBR_KEYS,
-]);
-
+const TEXTURE_PROPERTY_KEYS = Object.keys(modelSchemas.texture.fields);
 const textureProperties = (
   payload: ProgramTextureDecl,
   report: TextureReporter,
@@ -92,18 +84,15 @@ const readRenderMode = (
   report: TextureReporter,
 ): 'default' | 'emissive' | null => {
   if (entry === undefined) return 'default';
-  if (
-    entry.value.kind === 'name' &&
-    (entry.value.value === 'default' || entry.value.value === 'emissive')
-  ) {
-    return entry.value.value;
-  }
   const raw = entry.value.kind === 'name' ? entry.value.value : '';
-  const suggestion = raw ? formatDidYouMean(raw, ['default', 'emissive']) : '';
+  const modes = modelSchemas.texture.fields.render_mode.type.values;
+  const mode = modes.find((m) => m === raw);
+  if (mode) return mode;
+  const suggestion = raw ? formatDidYouMean(raw, modes) : '';
   report.report(
     entry.value.span,
     'asset.texture.invalid-render-mode',
-    `Texture render_mode must be default or emissive.${suggestion}`,
+    `Texture render_mode must be one of ${modes.join(', ')}.${suggestion}`,
     docsHint('surface'),
   );
   return null;

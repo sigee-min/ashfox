@@ -1,9 +1,9 @@
+import { schemas, readFields, choice } from '../syntax/modelReader';
 import { readStampBody, readParameters } from '../syntax/stamp';
 import { readMask, readMaskShapes } from '../syntax/mask';
 import type { ProgramTextureDecl, ProgramTextureStatement } from '../syntax/contract';
 import { parseProgramTextureStatement } from '../syntax/texture';
 import type { ProgramTextureReader } from '../syntax/shared';
-import { docsHint, formatDidYouMean } from '../../source/suggest';
 import type {
   AssetStampDecl,
   AssetMaskDecl,
@@ -12,39 +12,24 @@ import type {
   AssetSurfaceContractDecl,
   AssetSurfaceDecl,
 } from './contract';
-import { PBR_KEYS } from '../syntax/contract';
+
 import {
-  checkClosedProperties,
-  isOneOf,
   join,
-  nameOr,
   propertyValue,
   readBraced,
   readProperties,
   readProperty,
-  valueName,
   type AssetReader,
 } from './parserSupport';
 
 const textureReader = (reader: AssetReader): ProgramTextureReader => ({
+  ...reader,
   mask() {
     return readMask(this);
   },
   qualified: () => reader.qualified('Expected texture resource name.'),
-  current: () => reader.current(),
-  take: () => reader.take(),
-  checkWord: (value) => reader.checkWord(value),
-  expect: (value, message) => reader.expect(value, message),
   fail: (code, message, token, hint) =>
     reader.fail(code.replace(/^(?:model|program)\./, 'asset.'), message, token, hint),
-  abort: () => reader.abort(),
-  name: (message) => reader.name(message),
-  word: (message) => reader.word(message),
-  expression: () => reader.expression(),
-  finish: () => reader.finish(),
-  finishEnd: () => reader.finishEnd(),
-  block: <T>(read: () => T): T[] => reader.block(read),
-  blockEnd: () => reader.blockEnd(),
   property: () => readProperty(reader),
 });
 
@@ -79,8 +64,17 @@ export const parseMask = (reader: AssetReader, exported: boolean): AssetMaskDecl
 const readTexture = (reader: AssetReader): ProgramTextureDecl => {
   const start = reader.expectWord('texture', 'Expected texture.');
   const id = reader.name('Expected a texture name.');
+  const texture = textureReader(reader);
   const statements = reader.block<ProgramTextureStatement>(() =>
-    parseProgramTextureStatement(textureReader(reader)),
+    parseProgramTextureStatement(texture),
+  );
+  readFields(
+    reader,
+    schemas.texture,
+    statements.filter((s) => s.kind === 'property'),
+    start.span,
+    'texture.unknown-property',
+    'texture.duplicate-property',
   );
   return Object.freeze({
     kind: 'texture',
@@ -94,33 +88,13 @@ const readChartAbi = (reader: AssetReader): AssetChartAbiDecl => {
   const start = reader.expectWord('chart', 'Expected chart.');
   const id = reader.id('Expected chart name.');
   const layoutToken = reader.id('Expected chart layout box or flat.');
-  const layout = layoutToken.value as AssetChartAbiDecl['layout'];
-  if (layout !== 'box' && layout !== 'flat') {
-    reader.fail(
-      'asset.invalid-chart-layout',
-      `Chart layout must be box or flat.${formatDidYouMean(layout, ['box', 'flat'])}`,
-      layoutToken,
-      docsHint('surface'),
-    );
-  }
+  const layout = choice(reader, schemas.layout, 'layout', layoutToken);
   const values = readProperties(reader, 'surface chart');
-  checkClosedProperties(reader, values, ['width', 'height', 'coverage'], 'surface chart');
-  const coverageRaw = nameOr(propertyValue(values, 'coverage'), 'opaque');
-  const coverage = isOneOf(['opaque', 'binary', 'optional'] as const, coverageRaw)
-    ? coverageRaw
-    : null;
-  if (coverage === null) {
-    reader.fail(
-      'asset.invalid-coverage',
-      `Chart coverage must be opaque, binary, or optional.${coverageRaw ? formatDidYouMean(coverageRaw, ['opaque', 'binary', 'optional']) : ''}`,
-      id,
-      docsHint('surface'),
-    );
-  }
+  const { coverage = null } = readFields(reader, schemas.chartAbi, values, id.span);
   return Object.freeze({
     kind: 'chart-abi',
     id: id.value,
-    layout: layout === 'flat' ? 'flat' : 'box',
+    layout,
     width: propertyValue(values, 'width') ?? null,
     height: propertyValue(values, 'height') ?? null,
     coverage,
@@ -133,23 +107,6 @@ interface MaterialState {
   materialSeen: boolean;
   materialProperties?: AssetPropertyDecl[];
 }
-
-const assignMaterialMode = (
-  reader: AssetReader,
-  state: MaterialState,
-  raw: string,
-  span: import('../../source/contract').SourceSpan,
-): void => {
-  if (isOneOf(['opaque', 'cutout', 'double'] as const, raw)) state.material = raw;
-  else {
-    reader.failSpan(
-      'asset.invalid-material',
-      `Surface material must be opaque, cutout, or double.${raw ? formatDidYouMean(raw, ['opaque', 'cutout', 'double']) : ''}`,
-      span,
-      docsHint('surface'),
-    );
-  }
-};
 
 const readMaterial = (
   reader: AssetReader,
@@ -169,17 +126,19 @@ const readMaterial = (
   if (allowPbrBlock && (reader.check('{') || reader.current().kind === 'identifier')) {
     if (reader.current().kind === 'identifier') {
       const mode = reader.id('Expected material mode opaque, cutout, or double.');
-      assignMaterialMode(reader, state, mode.value, mode.span);
+      state.material = choice(reader, schemas.surface, 'material', mode);
     }
     const props = readProperties(reader, 'surface material');
-    checkClosedProperties(reader, props, PBR_KEYS, 'surface material');
+    readFields(reader, schemas.material, props, start.span);
     state.materialProperties = [...props];
     return;
   }
   reader.expect('=', 'Expected = after material.');
   const value = reader.expression();
   reader.finish();
-  assignMaterialMode(reader, state, valueName(value) ?? '', value.span);
+  state.material =
+    readFields(reader, schemas.surface, [{ name: 'material', value, span: value.span }], start.span)
+      .material ?? null;
 };
 
 interface SurfaceContractState extends MaterialState {
@@ -223,11 +182,8 @@ export const parseSurfaceContract = (
     material: null,
     materialSeen: false,
   };
-  const close = readBraced(
-    reader,
-    'Expected { to begin a surface contract.',
-    'Expected } to close a surface contract.',
-    () => readSurfaceContractEntry(reader, state),
+  const close = readBraced(reader, 'a surface contract', () =>
+    readSurfaceContractEntry(reader, state),
   );
   return Object.freeze({
     kind: 'surface-contract',
@@ -251,12 +207,7 @@ export const parseSurface = (reader: AssetReader, exported: boolean): AssetSurfa
     materialSeen: false,
     materialProperties: [],
   };
-  const close = readBraced(
-    reader,
-    'Expected { to begin a surface.',
-    'Expected } to close a surface.',
-    () => readSurfaceEntry(reader, state),
-  );
+  const close = readBraced(reader, 'a surface', () => readSurfaceEntry(reader, state));
   return Object.freeze({
     kind: 'surface',
     exported,

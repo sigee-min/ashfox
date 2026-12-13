@@ -9,7 +9,6 @@ import type {
   AssetImportDecl,
   AssetSourceParseResult,
   AssetSourceUnit,
-  AssetValueType,
 } from './contract';
 import { parseAssetValueType, readAssetDesignDecl, readSchemaDesign } from './design';
 import { docsHint } from '../../source/suggest';
@@ -58,17 +57,9 @@ export class Parser extends ParserCursor {
     return this.lastBlockEnd ?? this.current().span;
   }
 
-  private valueType(): AssetValueType {
-    return parseAssetValueType({
-      id: (message) => this.id(message),
-      match: (value) => this.match(value),
-      expect: (value, message) => this.expect(value, message),
-      fail: (code, message, token) => this.fail(code, message, token),
-    });
-  }
-
   private reader(): AssetReader {
-    return {
+    const reader: AssetReader = {
+      source: this.source,
       current: () => this.current(),
       end: () => this.end(),
       take: () => this.take(),
@@ -96,8 +87,9 @@ export class Parser extends ParserCursor {
       name: (message) => this.name(message),
       block: <T>(read: () => T): T[] => this.block(read),
       blockEnd: () => this.blockEnd(),
-      valueType: () => this.valueType(),
+      valueType: () => parseAssetValueType(reader),
     };
+    return reader;
   }
 
   private importDecl(): AssetImportDecl {

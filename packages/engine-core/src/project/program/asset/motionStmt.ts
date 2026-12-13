@@ -1,9 +1,10 @@
+import { docsHint } from '../../source/suggest';
+import { schemas, readFields, choice } from '../syntax/modelReader';
 import type { SourceSpan } from '../../source/contract';
 import type { ProgramExpr } from '../syntax/contract';
 import type {
   AssetCombatOpDecl,
   AssetCueDecl,
-  AssetCurveName,
   AssetExpressionEntryDecl,
   AssetExpressionSlotTrackDecl,
   AssetMotionChannel,
@@ -11,37 +12,10 @@ import type {
   AssetPropertyDecl,
   AssetSecondaryDecl,
 } from './contract';
-import { docsHint, formatDidYouMean } from '../../source/suggest';
-import { isOneOf, join, readBraced, readProperty, type AssetReader } from './parserSupport';
+import { join, readBraced, readProperty, type AssetReader } from './parserSupport';
 
-export const CURVE_NAMES: readonly AssetCurveName[] = [
-  'linear',
-  'step',
-  'catmullrom',
-  'smooth',
-  'ease_in',
-  'ease_out',
-  'ease_in_out',
-  'cubic',
-  'snap',
-  'anticipate',
-  'overshoot',
-  'bounce',
-  'elastic',
-];
-
-export const readChannelName = (reader: AssetReader, scope: string): AssetMotionChannel => {
-  const token = reader.id(`Expected a ${scope} channel.`);
-  if (isOneOf(['position', 'rotation', 'scale'] as const, token.value)) return token.value;
-  reader.fail(
-    'asset.invalid-motion-property',
-    `Unsupported motion channel "${token.value}". Expected position, rotation, or scale.${formatDidYouMean(token.value, ['position', 'rotation', 'scale'])}`,
-    token,
-    docsHint('animation'),
-  );
-  return 'rotation';
-};
-
+export const readChannelName = (reader: AssetReader, scope: string): AssetMotionChannel =>
+  choice(reader, schemas.track, 'channel', reader.id('Expected a ' + scope + ' channel.'));
 export const readTargetPath = (reader: AssetReader, message: string): string => {
   const parts = [reader.id(message).value];
   while (reader.match('/')) parts.push(reader.id('Expected a target path segment.').value);
@@ -52,27 +26,20 @@ export const readMotionIk = (reader: AssetReader): AssetMotionIkDecl => {
   const start = reader.expectWord('ik', 'Expected ik.');
   const limb = reader.id('Expected ik limb name.');
   const footLocks: (readonly [ProgramExpr, ProgramExpr])[] = [];
-  const close = readBraced(
-    reader,
-    'Expected { to begin ik block.',
-    'Expected } to close ik block.',
-    () => {
-      const prop = reader.id('Expected foot_lock or contact in ik block.');
-      if (prop.value !== 'foot_lock' && prop.value !== 'contact') {
-        reader.fail(
-          'asset.invalid-property',
-          `Unknown ik property "${prop.value}".${formatDidYouMean(prop.value, ['foot_lock', 'contact'])}`,
-          prop,
-          docsHint('animation'),
-        );
-      }
-      reader.expect('=', 'Expected = in foot_lock.');
-      const startExpr = reader.expression();
-      const endExpr = reader.match('..') ? reader.expression() : startExpr;
-      reader.finish();
-      footLocks.push(Object.freeze([startExpr, endExpr] as const));
-    },
-  );
+  const close = readBraced(reader, 'ik block', () => {
+    const prop = reader.id('Expected foot_lock or contact in ik block.');
+    reader.expect('=', 'Expected = in foot_lock.');
+    const startExpr = reader.expression();
+    const endExpr = reader.match('..') ? reader.expression() : startExpr;
+    reader.finish();
+    readFields(
+      reader,
+      schemas.ik,
+      [{ name: prop.value, value: startExpr, span: prop.span }],
+      prop.span,
+    );
+    footLocks.push(Object.freeze([startExpr, endExpr] as const));
+  });
   return Object.freeze({
     kind: 'motion-ik',
     limb: limb.value,
@@ -84,26 +51,14 @@ export const readMotionIk = (reader: AssetReader): AssetMotionIkDecl => {
 export const readSecondary = (reader: AssetReader): AssetSecondaryDecl => {
   const start = reader.expectWord('secondary', 'Expected secondary.');
   const kindToken = reader.id('Expected chain or joint.');
-  const targetKind: 'chain' | 'joint' = kindToken.value === 'joint' ? 'joint' : 'chain';
-  if (kindToken.value !== 'chain' && kindToken.value !== 'joint') {
-    reader.fail(
-      'asset.invalid-property',
-      `Expected secondary chain or secondary joint.${formatDidYouMean(kindToken.value, ['chain', 'joint'])}`,
-      kindToken,
-      docsHint('animation'),
-    );
-  }
+  const targetKind = choice(reader, schemas.secondary, 'target', kindToken);
   const targetId = reader.id('Expected chain or joint identifier.');
   const properties: AssetPropertyDecl[] = [];
-  const close = readBraced(
-    reader,
-    'Expected { to begin secondary motion.',
-    'Expected } to close secondary motion.',
-    () => {
-      if (reader.assignment()) properties.push(readProperty(reader));
-      else reader.scopeError('secondary motion');
-    },
-  );
+  const close = readBraced(reader, 'secondary motion', () => {
+    if (reader.assignment()) properties.push(readProperty(reader));
+    else reader.scopeError('secondary motion');
+  });
+  readFields(reader, schemas.secondaryFields, properties, targetId.span);
   return Object.freeze({
     kind: 'secondary',
     targetKind,
@@ -111,35 +66,6 @@ export const readSecondary = (reader: AssetReader): AssetSecondaryDecl => {
     properties: Object.freeze(properties),
     span: join(start.span, close.span),
   });
-};
-
-const readCombatEntry = (
-  reader: AssetReader,
-  key: string,
-  keySpan: SourceSpan,
-  properties: AssetPropertyDecl[],
-): readonly [ProgramExpr, ProgramExpr] | null => {
-  const val = reader.expression();
-  if (reader.match('..')) {
-    const endVal = reader.expression();
-    if (key === 'at' || key === 'range') return Object.freeze([val, endVal] as const);
-    reader.failSpan(
-      'asset.invalid-property',
-      `Range not allowed for "${key}".`,
-      keySpan,
-      docsHint('animation'),
-    );
-    return null;
-  }
-  properties.push(
-    Object.freeze({
-      kind: 'property',
-      name: key,
-      value: val,
-      span: join(keySpan, val.span),
-    }),
-  );
-  return null;
 };
 
 const readCombatParenArgs = (reader: AssetReader, readEntry: () => void): SourceSpan => {
@@ -162,25 +88,48 @@ export const readCombatOp = (
     !reader.check('{') && !reader.check('(') ? readTargetPath(reader, 'Expected target.') : null;
   const properties: AssetPropertyDecl[] = [];
   let timeRange: readonly [ProgramExpr, ProgramExpr] | null = null;
-  const seen = new Set<string>();
-  if (target !== null) seen.add('joint');
+  const inputs: AssetPropertyDecl[] = [];
+  if (target !== null)
+    inputs.push({
+      kind: 'property',
+      name: 'joint',
+      value: { kind: 'name', value: target, span: start.span },
+      span: start.span,
+    });
   const readEntry = () => {
     const key = reader.id('Expected property name.');
     const field = key.value === 'range' ? 'at' : key.value;
-    if (seen.has(field)) {
-      reader.failSpan('asset.invalid-property', `Duplicate ${kind} property "${field}".`, key.span);
-    }
-    seen.add(field);
     reader.expect('=', 'Expected =.');
-    const range = readCombatEntry(reader, key.value, key.span, properties);
-    if (range) timeRange = range;
+    const value = reader.expression();
+    inputs.push({ kind: 'property', name: field, value, span: key.span });
+    if (!reader.match('..')) {
+      properties.push(
+        Object.freeze({
+          kind: 'property',
+          name: key.value,
+          value,
+          span: join(key.span, value.span),
+        }),
+      );
+      return;
+    }
+    const end = reader.expression();
+    if (field === 'at') timeRange = Object.freeze([value, end] as const);
+    else
+      reader.failSpan(
+        'asset.invalid-property',
+        `Range not allowed for "${key.value}".`,
+        key.span,
+        docsHint('animation'),
+      );
   };
   const endSpan = reader.match('(')
     ? readCombatParenArgs(reader, readEntry)
-    : readBraced(reader, `Expected { to begin ${kind}.`, `Expected } to close ${kind}.`, () => {
+    : readBraced(reader, kind, () => {
         readEntry();
         reader.finish();
       }).span;
+  readFields(reader, schemas[kind], inputs, start.span, 'invalid-property', 'invalid-property');
   return Object.freeze({
     kind,
     target,
@@ -195,17 +144,7 @@ export const readCue = (reader: AssetReader): AssetCueDecl => {
   const time = reader.expression();
   const endTime = reader.match('..') ? reader.expression() : null;
   const kindTok = reader.id('Expected cue kind (sound, vfx, or event).');
-  const cueKind = isOneOf(['sound', 'vfx', 'event'] as const, kindTok.value)
-    ? kindTok.value
-    : 'event';
-  if (!isOneOf(['sound', 'vfx', 'event'] as const, kindTok.value)) {
-    reader.fail(
-      'asset.invalid-property',
-      `Unknown cue kind "${kindTok.value}".${formatDidYouMean(kindTok.value, ['sound', 'vfx', 'event'])}`,
-      kindTok,
-      docsHint('animation'),
-    );
-  }
+  const cueKind = choice(reader, schemas.cue, 'kind', kindTok);
   const nameTok = reader.current();
   if (nameTok.kind !== 'string')
     reader.fail(
@@ -222,7 +161,7 @@ export const readCue = (reader: AssetReader): AssetCueDecl => {
   }
   const payload: AssetPropertyDecl[] = [];
   const endSpan = reader.check('{')
-    ? readBraced(reader, 'Expected {.', 'Expected }.', () => {
+    ? readBraced(reader, 'cue', () => {
         if (reader.assignment()) payload.push(readProperty(reader));
         else reader.scopeError('cue');
       }).span
@@ -261,14 +200,9 @@ export const readExpressionTrack = (reader: AssetReader): AssetExpressionSlotTra
   const start = reader.expectWord('expression', 'Expected expression.');
   const slot = reader.id('Expected expression slot name.').value;
   const entries: AssetExpressionEntryDecl[] = [];
-  const close = readBraced(
-    reader,
-    'Expected { to begin an expression schedule.',
-    'Expected } to close an expression schedule.',
-    () => {
-      entries.push(readExpressionEntry(reader));
-    },
-  );
+  const close = readBraced(reader, 'an expression schedule', () => {
+    entries.push(readExpressionEntry(reader));
+  });
   return Object.freeze({
     kind: 'expression-track',
     slot,

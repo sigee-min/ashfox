@@ -66,7 +66,7 @@ const added = rotationAt(
 assert.ok(Math.abs(pitchOf(added) - 50) < 0.5, `mode = additive adds (${pitchOf(added)})`);
 // R4-29: layer properties are closed and checked.
 for (const [body, code] of [
-  [`layer x { blend = 2; ${hold('head', 5)} }`, 'asset.invalid-property'],
+  [`layer x { blend = 2; ${hold('head', 5)} }`, 'workspace.source.invalid-property'],
   [`layer x { mask = [hed]; ${hold('head', 5)} }`, 'asset.motion-target'],
   [`layer x { weight = 1.5; ${hold('head', 5)} }`, 'asset.invalid-property'],
   [`layer x { mirror = flip; ${hold('head', 5)} }`, 'asset.invalid-property'],

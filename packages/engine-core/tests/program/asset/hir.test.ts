@@ -314,10 +314,7 @@ expectCode(
 );
 
 const cubeOffset = body.replace('cube body { origin', 'cube body { offset = (1u, 1u); origin');
-expectCode(
-  compileWorkspace(workspaceFor(root, { body: cubeOffset })),
-  'asset.invalid-geometry-property',
-);
+parserCode(cubeOffset, 'asset.invalid-geometry-property');
 
 const nestedCube = body.replace(
   'cube body { origin',

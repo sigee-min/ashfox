@@ -1,4 +1,8 @@
-import { geometryKinds, isSlotVariant, type GeometryOption } from './geometryKinds';
+import {
+  geometryKinds,
+  isSlotVariant,
+  type GeometryOption,
+} from '../../../project/program/asset/geometryKinds';
 import { freeze } from '../../../immutable';
 import { docsHint, formatDidYouMean } from '../../../project/source/suggest';
 import type {

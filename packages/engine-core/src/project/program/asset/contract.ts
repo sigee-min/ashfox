@@ -183,16 +183,7 @@ export interface AssetGeometrySurfaceBind {
 
 export interface AssetGeometryBlock {
   readonly kind: 'geometry-block';
-  readonly keyword:
-    | 'bone'
-    | 'cube'
-    | 'plane'
-    | 'taper'
-    | 'wedge'
-    | 'cylinder'
-    | 'expression_slot'
-    | 'locator'
-    | 'face';
+  readonly keyword: keyof typeof import('./geometryKinds').geometryKinds;
   readonly id: string;
   readonly statements: readonly AssetGeometryStatement[];
   readonly span: SourceSpan;

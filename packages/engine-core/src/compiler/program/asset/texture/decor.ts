@@ -1,3 +1,4 @@
+import { modelSchemas } from '../../../../project/program/syntax/modelSchema';
 import type {
   ProgramProperty,
   ProgramTextureChart,
@@ -134,7 +135,7 @@ export const applyBorderPattern = (
 ): boolean => {
   const entries = properties(
     statement.properties,
-    ['paint', 'width', 'edges'],
+    Object.keys(modelSchemas.patterns.border!.fields),
     statement.span,
     report.path,
     propertyIssue(report),
@@ -228,7 +229,7 @@ const readStripeConfig = (
 ): StripeConfig | null => {
   const entries = properties(
     statement.properties,
-    ['paint', 'axis', 'period', 'width', 'phase'],
+    Object.keys(modelSchemas.patterns.stripe!.fields),
     statement.span,
     report.path,
     propertyIssue(report),

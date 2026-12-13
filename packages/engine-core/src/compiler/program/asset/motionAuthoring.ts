@@ -1,3 +1,4 @@
+import { modelSchemas } from '../../../project/program/syntax/modelSchema';
 import type { Fraction } from './hirValues';
 import { withinDuration } from './motionValues';
 import { compareText } from '@ashfox/internal-contracts';
@@ -21,9 +22,7 @@ import type { SourceSpan } from '../../../project/source/contract';
 import type { AssemblyContext, AssemblyState } from './assembly';
 import type { TypedRigContract } from './contract';
 
-const LAYER_MODES = ['base', 'override', 'additive'] as const;
-const LAYER_PROPS = ['mode', 'weight', 'mask', 'mirror'] as const;
-
+const LAYER_MODES = modelSchemas.layer.fields.mode.type.values;
 /** Report a rig joint that lacks the channel an authored operation writes. */
 export const checkJointChannel = (
   context: AssemblyContext,
@@ -182,15 +181,6 @@ export const readLayerProps = (
   let mask: readonly string[] | null = null;
   let mirrorMode: LayerProps['mirrorMode'] = null;
   for (const prop of layer.properties) {
-    if (!(LAYER_PROPS as readonly string[]).includes(prop.name)) {
-      context.issue(
-        state.path,
-        prop.span,
-        'asset.invalid-property',
-        `Unknown layer property "${prop.name}".${formatDidYouMean(prop.name, LAYER_PROPS)}`,
-      );
-      continue;
-    }
     if (prop.name === 'mode') mode = readLayerMode(context, state, layer, prop, mode);
     else if (prop.name === 'mask') mask = readMask(context, state, rig, prop);
     else if (prop.name === 'mirror') mirrorMode = readLayerMirror(context, state, prop);
