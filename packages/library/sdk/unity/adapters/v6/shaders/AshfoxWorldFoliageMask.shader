@@ -16,12 +16,15 @@ Shader "Ashfox/WorldFoliageMask"
         AlphaToMask On
         Pass
         {
+            Tags { "LightMode"="ForwardBase" }
             HLSLPROGRAM
             #pragma target 3.0
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_instancing
+            #pragma multi_compile_fwdbase nolightmap nodirlightmap nodynlightmap novertexlight
             #include "UnityCG.cginc"
+            #include "AutoLight.cginc"
             // @ashfox:tuning
 
             sampler2D _MainTex;
@@ -191,7 +194,7 @@ Shader "Ashfox/WorldFoliageMask"
                 float4 pos : SV_POSITION;
                 float2 uv : TEXCOORD0;
                 fixed4 color : COLOR;
-                float3 vNorm : TEXCOORD1;
+                SHADOW_COORDS(1)
                 float3 worldNorm : TEXCOORD2;
                 float3 vViewDir : TEXCOORD3;
                 float vFloraFade : TEXCOORD4;
@@ -239,7 +242,7 @@ Shader "Ashfox/WorldFoliageMask"
                 o.pos = UnityObjectToClipPos(float4(v.vertex.xyz, 1.0));
                 o.uv = TRANSFORM_TEX(v.uv, _MainTex);
                 o.color = v.color * _Color;
-                o.vNorm = normalize(mul((float3x3)UNITY_MATRIX_IT_MV, v.normal));
+                TRANSFER_SHADOW(o);
                 float3 worldPos = mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1.0)).xyz;
                 o.worldNorm = normalize(mul((float3x3)unity_ObjectToWorld, v.normal));
                 float3 camVec = _WorldSpaceCameraPos - worldPos;
@@ -304,7 +307,10 @@ Shader "Ashfox/WorldFoliageMask"
                 float backDot = sssRaw * sssRaw;
                 float dayFade = max(0.15, saturate(sunDir.y * 1.5 + 0.35));
                 float3 sssTint = float3(0.58, 0.74, 0.24);
-                float3 lit = col.rgb * (lerp(float3(0.46, 0.54, 0.48), float3(1.05, 1.02, 0.94), ndl) + (lerp(float3(0.04, 0.06, 0.04), float3(0.10, 0.14, 0.06), hemiUp) + sssTint * (backDot * 0.45)) * dayFade);
+                float3 shade = float3(0.46, 0.54, 0.48);
+                float3 ambient = shade + lerp(float3(0.04, 0.06, 0.04), float3(0.10, 0.14, 0.06), hemiUp) * dayFade;
+                float3 direct = (float3(1.05, 1.02, 0.94) - shade) * ndl + sssTint * (backDot * 0.45 * dayFade);
+                float3 lit = col.rgb * (ambient + direct * SHADOW_ATTENUATION(i));
                 lit = lerp(lit, i.vAshfoxAerial.rgb, i.vAshfoxAerial.a);
                 return fixed4(lit, col.a);
             }

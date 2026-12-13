@@ -381,6 +381,11 @@ const verifySdkShaderParity = (): void => {
   assert.match(unitySh, /0\.34 \* yArm/);
   assert.match(unitySh, /_AshfoxSunDir/);
   assert.match(unitySh, /backDot/);
+  assert.match(unitySh, /"LightMode"="ForwardBase"/);
+  assert.match(unitySh, /#pragma multi_compile_fwdbase/);
+  assert.match(unitySh, /TRANSFER_SHADOW\(o\)/);
+  assert.match(unitySh, /ambient \+ direct \* SHADOW_ATTENUATION\(i\)/);
+  assert.doesNotMatch(unitySh, /ShadowCaster/);
   assert.match(unityLeafSh, /Shader "Ashfox\/WorldLeafBlock"/);
   assert.match(
     unityLeafSh,
