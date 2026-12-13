@@ -1,9 +1,11 @@
-import { readAshfoxIdent, readAshfoxString, skipAshfoxSpace } from '@ashfox/internal-contracts';
+import contracts from '@ashfox/internal-contracts';
 import {
   CAMERA_FOCUS_MODES,
   CAMERA_PRESET_IDS,
 } from '../../../../packages/library/sdk/spec/camera.ts';
 import { LOOK_PRESET_IDS, LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look.ts';
+
+const { readAshfoxIdent, readAshfoxString, skipAshfoxSpace } = contracts;
 
 // Index only block delimiters and scalar spans. Keep comments, string literals,
 // other previews and authored lens values byte-for-byte when editing one field.
