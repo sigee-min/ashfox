@@ -63,9 +63,9 @@ const settlement = (name: string, hut: string, x: number, z: number): string =>
     buildings { ${hut} as ${hut}_1 { at = (${x}, ${z}); facing = south; } }
   }`;
 
-/** The lantern hut sits 12 m west of the chunk seam `x = -32`; the clay hut is far away. */
-const LAMP_AT = [-44, -48] as const;
-const CLAY_AT = [40, 40] as const;
+/** The lantern hut sits 11.5 m west of the chunk seam `x = -32`; the clay hut is far away. */
+const LAMP_AT = [-43.5, -47.5] as const;
+const CLAY_AT = [40.5, 40.5] as const;
 const file = 'light_seam.ashfox';
 const source = parseWorldSource(
   `ashfox 1
@@ -193,7 +193,7 @@ const assertSeamAgrees = (k: number, west: number, z: number): number => {
 
 /**
  * Adjacent chunk exports agree on every shared vertex at every emitted LOD: across the seam the
- * lantern 12 m west of it lights (outside the east chunk's halo), and across the seam between
+ * lantern 11.5 m west of it lights (outside the east chunk's halo), and across the seam between
  * a seeded chunk and an unseeded one (the window gate closed).
  */
 const testAdjacentChunkExportsAgree = (): void => {

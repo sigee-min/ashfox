@@ -186,7 +186,7 @@ ${VILLAGE_TREE_IMPORTS}
   region valley { landform = continent; at = (0, 0); radius = 62; elevation = 40; climate = temperate; }
   settlement test_hamlet {
     at = (0, 0); radius = 16; center = none; infill = false; dressing = low;
-    buildings { cozy_hall as hall_1 { at = (0, 0); facing = south; } }
+    buildings { cozy_hall as hall_1 { at = (0.5, 0.5); facing = south; } }
   }
 }`,
     file,
