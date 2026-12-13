@@ -26,7 +26,7 @@ import { assertValidPropGeometry, compileTestModels } from '../support/propbundl
 
 import { propSource, markerFile, finishFile, markerPackage } from '../support/propmodel';
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const STD_ROOT = path.join(REPO_ROOT, 'library', 'std');
+const STD_ROOT = path.join(REPO_ROOT, 'packages/library/std');
 
 const walkAshfox = (dir: string, rel = '', out: DirectoryFile[] = []): DirectoryFile[] => {
   for (const entry of fs
@@ -37,7 +37,7 @@ const walkAshfox = (dir: string, rel = '', out: DirectoryFile[] = []): Directory
     if (entry.isDirectory()) walkAshfox(full, next, out);
     else if (entry.isFile() && entry.name.endsWith('.ashfox')) {
       out.push({
-        path: `packages/library/std/${next}`,
+        path: `library/std/${next}`,
         source: fs.readFileSync(full, 'utf8'),
       });
     }
@@ -435,11 +435,8 @@ for (const name of MEDIEVAL_PROPS) {
 
 const fixtureWorldPropIds = (): ReadonlySet<WorldPropAsset> => {
   const ids = new Set<WorldPropAsset>();
-  for (const root of [
-    'packages/engine-core/tests',
-    'apps/cli/tests',
-    'docs/showcase/assets/worlds',
-  ]) {
+  const worlds = 'docs/showcase/assets/worlds';
+  for (const root of ['packages/engine-core/tests', 'apps/cli/tests', worlds]) {
     const dir = path.join(REPO_ROOT, root);
     for (const file of fs.readdirSync(dir, {
       recursive: true,

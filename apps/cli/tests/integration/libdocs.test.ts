@@ -349,7 +349,7 @@ const writeCatalogOverrideFixture = (temp: string) => {
   // Local workspace overrides under packages/library/std/ take precedence over bundled std modules.
   const overrideDir = path.join(temp, 'std-override');
   fs.mkdirSync(path.join(overrideDir, 'assets/models'), { recursive: true });
-  fs.mkdirSync(path.join(overrideDir, 'packages/library/std/model/anatomy'), { recursive: true });
+  fs.mkdirSync(path.join(overrideDir, 'library/std/model/anatomy'), { recursive: true });
   const overrideWsPath = path.join(overrideDir, '.ashfoxworkspace');
   const configuration = JSON.stringify({
     format: 'ashfox-workspace',
@@ -379,7 +379,7 @@ const writeCatalogOverrideFixture = (temp: string) => {
     'ashfox 1\nmodel probe {\n  import "std/model/anatomy/human_body" as body;\n}\n',
   );
   fs.writeFileSync(
-    path.join(overrideDir, 'packages/library/std/model/anatomy/human_body.ashfox'),
+    path.join(overrideDir, 'library/std/model/anatomy/human_body.ashfox'),
     'ashfox 1\nmodule human_body {\n  import "std/model/rig/quadruped" as q;\n}\n',
   );
   return { overrideWsPath, configuration };

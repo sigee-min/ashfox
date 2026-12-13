@@ -26,7 +26,7 @@ const loadStdLibs = (
     const full = path.join(dir, e.name);
     if (e.isDirectory()) loadStdLibs(full, next, out);
     else if (e.isFile() && e.name.endsWith('.ashfox')) {
-      const spec = virtualLibrarySpecifierFromPath(`packages/library/std/${next}`);
+      const spec = virtualLibrarySpecifierFromPath(`library/std/${next}`);
       if (spec) out.set(spec, fs.readFileSync(full, 'utf8'));
     }
   }

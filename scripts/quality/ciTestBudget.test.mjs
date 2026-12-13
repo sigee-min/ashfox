@@ -83,8 +83,8 @@ assert.throws(
 );
 
 // Two heavy slots share a 100 s cold file and twelve later 80 s files.
-// The bound is 530 s average + 40 s tail + 130 s extra average work,
-// leaving 320 s for serial work. Light work can fill the other slots.
+// Replaying the cold file leaves 340 s for serial work. Adding thirty
+// medium files consumes another 160 s under the shared capacity limit.
 const pooled = (serial, backfill = []) =>
   packTestJobs(
     [
@@ -110,9 +110,10 @@ const backfill = Array.from({ length: 30 }, (_, i) => ({
   cost: 7500,
   observed: true,
 }));
-assert.doesNotThrow(() => pooled(320000));
-assert.doesNotThrow(() => pooled(320000, backfill));
-assert.throws(() => pooled(320001), /needs 1020001 ms/);
+assert.doesNotThrow(() => pooled(340000));
+assert.doesNotThrow(() => pooled(180000, backfill));
+assert.throws(() => pooled(180001, backfill), /needs 1020001 ms/);
+assert.throws(() => pooled(340001), /needs 1020001 ms/);
 
 const manifest = unitTimings.readTimingManifest();
 const units = buildTestUnits(

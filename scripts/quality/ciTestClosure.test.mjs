@@ -378,7 +378,7 @@ try {
   assert.equal(leafPlan.summary.alwaysCounts.capture, 0);
   assert.deepEqual(selected(plan([world]), 'engine'), [b, c, dyn, unknown].sort());
   assert.deepEqual(selected(plan([world]), 'capture'), ['capture']);
-  const moduleOnly = plan(['showcase/assets/models/finishes/climbing_gecko.ashfox']);
+  const moduleOnly = plan(['docs/showcase/assets/models/finishes/climbing_gecko.ashfox']);
   assert.deepEqual(selected(moduleOnly, 'capture'), ['capture']);
   assert.deepEqual(selected(moduleOnly, 'cli'), []);
   assert.deepEqual(selected(plan(['scripts/release/stable.json']), 'capture'), ['capture']);

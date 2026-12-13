@@ -73,7 +73,7 @@ export const readWorldSource = (file: string): string | undefined => {
   if (kit !== undefined) return kit;
   const stub = STRUCTURES.find(({ name }) => file === `assets/structures/${name}.ashfox`);
   if (stub) return stub.source;
-  if (!file.startsWith('packages/library/std/')) return undefined;
+  if (!file.startsWith('library/std/')) return undefined;
   return fs.readFileSync(path.join(REPO_ROOT, 'packages', file), 'utf8');
 };
 

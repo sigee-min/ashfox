@@ -115,7 +115,7 @@ interface BenchRow {
 }
 
 const verifyWorkspaceDeterminismAndBench = async (tempRoot: string): Promise<BenchRow> => {
-  const wsDir = path.join(tempRoot, 'docs/showcase');
+  const wsDir = path.join(tempRoot, 'showcase');
   const cfgPath = copyShowcaseProbe(wsDir);
   const snap = readSnapshot(cfgPath);
 
@@ -448,7 +448,7 @@ const main = async (): Promise<void> => {
   try {
     const { singleColdMs, parallelColdMs, warmMs, warmCheckMs } =
       await verifyWorkspaceDeterminismAndBench(tempRoot);
-    const cachedShowcaseDir = path.join(tempRoot, 'docs/showcase');
+    const cachedShowcaseDir = path.join(tempRoot, 'showcase');
     await verifySingleFileEditIncremental(tempRoot, cachedShowcaseDir);
     verifyCliFlagsAndDeterminism(tempRoot);
     await verifySpriteTargetCache(tempRoot, cachedShowcaseDir);

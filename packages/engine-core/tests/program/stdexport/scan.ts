@@ -162,7 +162,7 @@ const walk = (dir: string, rel = '', out: string[] = []): string[] => {
 export const scanStdLibrary = (): ReadonlyMap<string, StdModule> => {
   const modules = new Map<string, StdModule>();
   for (const rel of walk(STD_DIR)) {
-    const logicalPath = `packages/library/std/${rel}`;
+    const logicalPath = `library/std/${rel}`;
     const spec = virtualLibrarySpecifierFromPath(logicalPath);
     if (!spec) throw new Error(`Non-canonical std path ${logicalPath}`);
     const source = fs.readFileSync(path.join(STD_DIR, rel), 'utf8');

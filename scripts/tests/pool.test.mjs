@@ -63,13 +63,17 @@ const exercisePacking = () => {
     (file) => file,
   );
   const first = Array.from({ length: 4 }, () => queue.take());
-  assert.deepEqual(first, ['b', 'c', 'y', 'z']);
-  assert.equal(queue.take('b'), 'a');
-  assert.equal(queue.take('y'), 'x');
-  assert.equal(queue.take('x'), undefined);
-  assert.equal(queue.take('c'), 'd');
-  assert.equal(queue.take('a'), undefined);
-  assert.equal(queue.take('d'), undefined);
+  assert.deepEqual(first, ['b', 'y', 'c', undefined]);
+  assert.equal(queue.pending, true);
+  queue.release('y');
+  assert.equal(queue.take(), 'z');
+  assert.equal(queue.take(), 'x');
+  assert.equal(queue.take(), undefined);
+  queue.release('b');
+  assert.equal(queue.take(), 'a');
+  queue.release('c');
+  assert.equal(queue.take(), 'd');
+  assert.equal(queue.pending, false);
   const serial = packing.workQueue(
     files,
     1,
@@ -77,7 +81,10 @@ const exercisePacking = () => {
     (file) => file,
   );
   const order = [];
-  while (order.length < files.length) order.push(serial.take(order.at(-1)));
+  while (order.length < files.length) {
+    serial.release(order.at(-1));
+    order.push(serial.take());
+  }
   assert.deepEqual(order, ['b', 'c', 'a', 'd', 'y', 'z', 'x']);
 };
 

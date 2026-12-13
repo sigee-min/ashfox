@@ -297,7 +297,7 @@ const verifyDeclaredImportFailures = async (): Promise<void> => {
   const files = writeWorkspace(temp);
   const controller = new AbortController();
   try {
-    const resourcePath = 'packages/library/std/sprite/item/resource.ashfox';
+    const resourcePath = 'library/std/sprite/item/resource.ashfox';
     const moduleFile = path.join(temp, resourcePath);
     fs.mkdirSync(path.dirname(moduleFile), { recursive: true });
     fs.copyFileSync(path.join(root, 'packages', resourcePath), moduleFile);

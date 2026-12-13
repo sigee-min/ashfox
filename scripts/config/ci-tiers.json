@@ -73,7 +73,8 @@
     "apps/cli/tests/integration/perfcaching.test.ts",
     "apps/cli/tests/integration/readbudget.test.ts",
     "apps/cli/tests/integration/replaytime.test.ts",
-    "apps/cli/tests/integration/requestkey.test.ts",
+    "apps/cli/tests/integration/requestcache.test.ts",
+    "apps/cli/tests/integration/requestsettings.test.ts",
     "apps/cli/tests/integration/sdk.test.ts",
     "apps/cli/tests/integration/sdkhooks.test.ts",
     "apps/cli/tests/integration/sdkrealworld.test.ts",
@@ -574,13 +575,16 @@
     "packages/engine-core/tests/program/worldkits.test.ts",
     "packages/engine-core/tests/program/worldlanduse.test.ts",
     "packages/engine-core/tests/program/worldlife.test.ts",
+    "packages/engine-core/tests/program/worldlifecross.test.ts",
     "packages/engine-core/tests/program/worldlifecrowd.test.ts",
     "packages/engine-core/tests/program/worldlifepaths.test.ts",
+    "packages/engine-core/tests/program/worldlifeplaza.test.ts",
     "packages/engine-core/tests/program/worldlifesdk.test.ts",
-    "packages/engine-core/tests/program/worldlifethorn.test.ts",
     "packages/engine-core/tests/program/worldlightbake.test.ts",
     "packages/engine-core/tests/program/worldlightbakeglb.test.ts",
+    "packages/engine-core/tests/program/worldlightcross.test.ts",
     "packages/engine-core/tests/program/worldlighting.test.ts",
+    "packages/engine-core/tests/program/worldlightmain.test.ts",
     "packages/engine-core/tests/program/worldlightseam.test.ts",
     "packages/engine-core/tests/program/worldlimits.test.ts",
     "packages/engine-core/tests/program/worldlook.test.ts",
@@ -612,7 +616,7 @@
     "packages/engine-core/tests/program/worldstream.test.ts",
     "packages/engine-core/tests/program/worldstruct.test.ts",
     "packages/engine-core/tests/program/worldsubterranean.test.ts",
-    "packages/engine-core/tests/program/worldsurfacemetro.test.ts",
+    "packages/engine-core/tests/program/worldsurfacetab.test.ts",
     "packages/engine-core/tests/program/worldtreeimport.test.ts",
     "packages/engine-core/tests/program/worldtreeseam.test.ts",
     "packages/engine-core/tests/program/worldtreestamp.test.ts",
@@ -779,25 +783,13 @@
     "packages/engine-core/tests/audit/chunkperfbasin.test.ts": [
       "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
     ],
-    "packages/engine-core/tests/audit/chunkperfcity.test.ts": [
-      "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
-    ],
     "packages/engine-core/tests/audit/chunkperfinline.test.ts": [
       "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
     ],
     "packages/engine-core/tests/audit/chunkperflayouts.test.ts": [
       "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
     ],
-    "packages/engine-core/tests/audit/chunkperfmetro.test.ts": [
-      "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
-    ],
     "packages/engine-core/tests/audit/chunkperfplans.test.ts": [
-      "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
-    ],
-    "packages/engine-core/tests/audit/chunkperfthornhold.test.ts": [
-      "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
-    ],
-    "packages/engine-core/tests/audit/chunkperftowers.test.ts": [
       "packages/engine-core/tests/audit/chunkperfwalled.test.ts"
     ],
     "packages/engine-core/tests/audit/chunkperftown.test.ts": [
@@ -818,29 +810,8 @@
     "packages/engine-core/tests/program/worldcivil.test.ts": [
       "packages/engine-core/tests/program/worldcivil2.test.ts"
     ],
-    "packages/engine-core/tests/program/worldlifeaethel.test.ts": [
-      "packages/engine-core/tests/program/worldlifethorn.test.ts"
-    ],
     "packages/engine-core/tests/program/worldlifecities.test.ts": [
       "packages/engine-core/tests/program/worldlife.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldlightaethel.test.ts": [
-      "packages/engine-core/tests/program/worldlighting.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldlightfrost.test.ts": [
-      "packages/engine-core/tests/program/worldlighting.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldsurfaceaethel.test.ts": [
-      "packages/engine-core/tests/program/worldsurfacemetro.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldsurfacebasins.test.ts": [
-      "packages/engine-core/tests/program/worldsurfacemetro.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldz3aethel.test.ts": [
-      "packages/engine-core/tests/program/worldz3civil.test.ts"
-    ],
-    "packages/engine-core/tests/program/worldz3thorn.test.ts": [
-      "packages/engine-core/tests/program/worldz3civil.test.ts"
     ]
   }
 }

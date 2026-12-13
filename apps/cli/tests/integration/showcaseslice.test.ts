@@ -82,7 +82,7 @@ try {
     }),
   );
   const cfgPath = materializeShowcaseSlice(
-    path.join(tempDir, 'docs/showcase'),
+    path.join(tempDir, 'showcase'),
     ['models/pennant'],
     true,
     undefined,

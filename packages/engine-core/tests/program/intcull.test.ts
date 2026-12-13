@@ -375,7 +375,7 @@ const compileTrimRoom = () => {
   const stdLibs = new Map<string, string>();
   for (const rel of fs.readdirSync(stdDir, { recursive: true }) as string[]) {
     if (!rel.endsWith('.ashfox')) continue;
-    const spec = virtualLibrarySpecifierFromPath(`packages/library/std/${rel.replaceAll(path.sep, '/')}`);
+    const spec = virtualLibrarySpecifierFromPath(`library/std/${rel.replaceAll(path.sep, '/')}`);
     if (spec) stdLibs.set(spec, fs.readFileSync(path.join(stdDir, rel), 'utf8'));
   }
   const cfg = JSON.stringify({

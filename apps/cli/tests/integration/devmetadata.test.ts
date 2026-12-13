@@ -173,7 +173,7 @@ const main = async (): Promise<void> => {
     assertParses([]);
 
     // An edited module invalidates the selected closure without reparsing its importers.
-    const modulePath = 'packages/library/std/sprite/tile/stone.ashfox';
+    const modulePath = 'library/std/sprite/tile/stone.ashfox';
     const moduleFile = path.join(directory, modulePath);
     const module = readSnapshot(config).files.find((file) => file.path === modulePath);
     assert.ok(module);

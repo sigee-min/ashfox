@@ -91,6 +91,10 @@ const lifecycle = (child, state) => {
   arm('startup', undefined, state.startupMs);
   return {
     dispatch,
+    idle() {
+      cancel();
+      phase = 'idle';
+    },
     get phase() {
       return phase;
     },
@@ -122,14 +126,15 @@ const monitor = (child, state, flush) => {
   const ran = [];
   let current;
   const dispatchNext = () => {
-    current = state.queue.take(current);
+    current = state.queue.take();
     if (current) ran.push(current);
     watch.dispatch(current, ran.length, ran.at(-1));
   };
   const receive = (msg) => {
     if (watch.phase === 'startup' && msg?.type === 'ready') {
       trace(child, 'ready', state.queue.peek());
-      return dispatchNext();
+      watch.idle();
+      return state.ready(dispatchNext);
     }
     if (!current || msg?.seq !== ran.length || msg.file !== current) return;
     if (watch.phase === 'await-start' && msg.type === 'start') {
@@ -138,7 +143,10 @@ const monitor = (child, state, flush) => {
     if (watch.phase !== 'execution' || msg.type !== 'done') return;
     watch.done(msg);
     complete(state, msg, flush);
-    dispatchNext();
+    watch.idle();
+    state.queue.release(current);
+    current = undefined;
+    state.ready(dispatchNext);
   };
   child.on('error', state.fail);
   child.on('message', (msg) => {
@@ -167,7 +175,7 @@ const monitor = (child, state, flush) => {
 /**
  * Drives one persistent forked test-worker pool for a suite runner.
  *
- * Each lane runs longest first. Light files backfill workers while heavy slots are busy.
+ * Workers wait for capacity and drain only when no files remain queued.
  * `createWorker(state)` forks one worker and returns `{ child }`; the worker
  * reports through `state.completed`, `state.recorder`, `state.fail(error)` and
  * `state.workerClosed()`. Success needs every file done AND every worker drained cleanly;
@@ -186,6 +194,7 @@ const runParallelPool = ({
   new Promise((resolve, reject) => {
     const queue = workQueue(tests, workerCount, weight, repoRelative);
     const workers = [];
+    const idle = [];
     let closed = 0;
     const state = {
       startupMs,
@@ -194,6 +203,10 @@ const runParallelPool = ({
         process.env.ASHFOX_CASE_LIMITS &&
         JSON.parse(readFileSync(process.env.ASHFOX_CASE_LIMITS, 'utf8')),
       queue,
+      ready(dispatch) {
+        idle.push(dispatch);
+        while (idle.length && (!queue.pending || queue.peek())) idle.shift()();
+      },
       recorder,
       total: tests.length,
       completed: 0,
