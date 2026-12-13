@@ -1,5 +1,5 @@
 /** Closed projected bounds keep edge hits for the exact surface or UV test. */
-export interface EyeBounds {
+interface EyeBounds {
   readonly x0: number;
   readonly y0: number;
   readonly x1: number;
