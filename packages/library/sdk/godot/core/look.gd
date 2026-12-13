@@ -86,8 +86,12 @@
 		return Color(rgb[0], rgb[1], rgb[2])
 
 	func _grade_parameters() -> PackedByteArray:
-		# CameraPost already applies metered or manual exposure to the HDR scene.
-		var ev: float = float(_look.exposureEv) if _camera_intent.is_empty() else 0.0
+		# Only an attached CameraPost applies exposure before grading.
+		var ev: float = 0.0
+		if _camera_effect == null:
+			ev = float(_look.exposureEv)
+			if _anchor.is_empty() and not _camera_intent.is_empty():
+				ev = float(_camera_intent.exposure.targetEv)
 		var grade: Dictionary = _look.grade
 		var cool: Array = grade.coolRgb
 		var warm: Array = grade.warmRgb

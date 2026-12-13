@@ -17,7 +17,7 @@
 		_camera_subject = subject
 		if _camera_effect != null:
 			_camera_effect.reset_history()
-		if _camera_effect == null and not _look.is_empty():
+		elif not _look.is_empty():
 			_attach_post()
 		_apply_atmosphere_stage()
 		return true
@@ -48,9 +48,7 @@
 		var effects: Array[CompositorEffect] = []
 		if _original_compositor != null:
 			effects.assign(_original_compositor.compositor_effects)
-		if not _camera_intent.is_empty():
-			if _camera_effect == null:
-				_camera_effect = CameraPost.new()
+		if _camera_effect != null:
 			effects.append(_camera_effect)
 		effects.append(WorldGrade.new(_grade_parameters()))
 		_post_compositor.compositor_effects = effects
@@ -92,11 +90,15 @@
 			_detach_volume()
 		if _ambience != null:
 			_ambience.update(self, point, dt)
-		if _camera_effect == null:
+		if _camera_intent.is_empty() or not is_instance_valid(_world_env):
 			return
 		var camera: Camera3D = candidate if candidate is Camera3D else root.get_viewport().get_camera_3d()
 		if camera == null:
 			return
+		if _camera_effect == null:
+			_camera_effect = CameraPost.new()
+			_attach_post()
+			_apply_atmosphere_stage()
 		if _camera_node != camera:
 			_restore_lens()
 			_camera_node = camera
