@@ -1,11 +1,38 @@
-import type { FIXTURE_PRIORITY } from '../content/lightFixtures';
+import { WORLD_LIGHT_SEED } from '../content/lightFixtures';
 
-/**
- * What a night light is, so a runtime with a limited light pool can rank it: street lamps,
- * hearths and beacons light the open world; neon signs and small accents add colour; interior
- * and cave lights matter mostly from inside.
- */
-export type WorldLightFixture = keyof typeof FIXTURE_PRIORITY;
+/** A world light names a fixture registered before compilation or loading. */
+export type WorldLightFixture = string;
+
+function createWorldLightRegistry() {
+  const fixtures = new Map<
+    WorldLightFixture,
+    Readonly<{ id: WorldLightFixture; weight: number }>
+  >();
+  function register(id: WorldLightFixture, weight: number): void {
+    if (typeof id !== 'string' || !id.trim() || id !== id.trim())
+      throw new Error('Expected a nonempty fixture ID without surrounding whitespace');
+    if (!Number.isFinite(weight) || weight <= 0)
+      throw new Error(`Expected a positive finite ranking weight for fixture "${id}"`);
+    if (fixtures.has(id)) throw new Error(`Fixture "${id}" is already registered`);
+    fixtures.set(id, Object.freeze({ id, weight }));
+  }
+  for (const [id, weight] of WORLD_LIGHT_SEED) register(id, weight);
+  return Object.freeze({
+    register,
+    require(id: WorldLightFixture, owner = 'World light') {
+      const fixture = fixtures.get(id);
+      if (!fixture) throw new Error(`${owner} has unknown "fixture" ${JSON.stringify(id)}`);
+      return fixture;
+    },
+    entries: () =>
+      Array.from(fixtures.values(), ({ id, weight }) => [id, weight] as const).sort(([a], [b]) =>
+        a < b ? -1 : a > b ? 1 : 0,
+      ),
+  });
+}
+
+/** Register once before generating the SDK. Generated runtimes can also register local entries. */
+export const worldLightFixtures = createWorldLightRegistry();
 
 /** World-space box a viewer stands inside to be in the room or cave stretch a light serves. */
 export interface WorldLightEnclosure {

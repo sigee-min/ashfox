@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { createWorldLighting } from '../../../../packages/library/sdk/three/adapters/v185';
+import ts from 'typescript';
+import { buildUrbanNightLight, generateRuntimeSdk, worldLightFixtures } from '../../src';
+import {
+  binWorldLights,
+  selectNearbyLights,
+  createWorldLighting,
+} from '../../../../packages/library/sdk/three/adapters/v185';
 import { resolveUrbanNightLightProfile } from '../../src/compiler/world/fixtureLights';
 
 // Colored non-flickering urban night point lights & maxLights = 16 pool.
@@ -12,6 +18,60 @@ const streetProf = resolveUrbanNightLightProfile(
 );
 assert.ok(streetProf && ['#eef4ff', '#ffe6be'].includes(streetProf.color));
 assert.equal(streetProf.flicker, 0, 'modern_streetlight must not flicker');
+
+const generatedLighting = () => {
+  const source = generateRuntimeSdk('three')[0]!.content;
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  });
+  const sdk = {} as Pick<
+    typeof import('../../../library/sdk/three/adapters/v185'),
+    'binWorldLights' | 'selectNearbyLights' | 'worldLightFixtures'
+  >;
+  new Function('exports', 'require', outputText)(sdk, require);
+  return sdk;
+};
+
+const testRegisteredFixture = () => {
+  const pose = { position: [0, 0, 10] as const, facingDeg: 0, scale: 1 };
+  const compile = (fixture: string) =>
+    buildUrbanNightLight(fixture, pose, { ...streetProf!, fixture });
+  const id = 'harbor_signal';
+  assert.throws(() => compile(id), /unknown "fixture"/);
+  for (const invalid of [0, -1, Infinity, NaN])
+    assert.throws(() => worldLightFixtures.register(id, invalid), /positive finite/);
+  worldLightFixtures.register(id, 8);
+  assert.throws(() => worldLightFixtures.register(id, 1), /already registered/);
+  const signal = compile(id);
+  const street = compile('street_lamp');
+  const state = {
+    defaultStage: 'night',
+    timeStages: [],
+    weatherPresets: [],
+    nightLights: [street, signal],
+  } as const;
+  const generated = generatedLighting();
+  for (const sdk of [{ binWorldLights, selectNearbyLights }, generated]) {
+    const index = sdk.binWorldLights(state);
+    const picks = sdk.selectNearbyLights(
+      index,
+      new THREE.Vector3(),
+      new THREE.Vector3(0, 0, 1),
+      2,
+      1,
+    );
+    assert.equal(picks[0]?.source.data.fixture, id);
+    assert.equal(picks[0]!.score, picks[0]!.distance / 8);
+    assert.equal(picks[0]!.score, picks[1]!.score / 2);
+    assert.throws(
+      () => index.addInteriorLights([{ ...signal, fixture: 'toString' }]),
+      /unknown "fixture"/,
+    );
+  }
+  generated.worldLightFixtures.register('local_signal', 3);
+  generated.binWorldLights({ ...state, nightLights: [{ ...signal, fixture: 'local_signal' }] });
+};
+testRegisteredFixture();
 
 const neonColors = new Set<string>();
 for (let i = 0; i < 18; i += 1) {

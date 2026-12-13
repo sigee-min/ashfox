@@ -4,7 +4,10 @@
  */
 import { round2 } from '@ashfox/internal-contracts';
 import type { WorldNightLight, WorldVillageProp } from './contract';
-import type { WorldLightFixture } from './contractWorldEnv';
+import {
+  worldLightFixtures,
+  type WorldLightFixture,
+} from '../../../../library/sdk/spec/lightFixtures';
 
 const NEON_COLORS = ['#2ef2ff', '#ff4fd8', '#ffae33'] as const;
 const STREETLIGHT_COLORS = ['#eef4ff', '#ffe6be'] as const;
@@ -151,7 +154,7 @@ export const buildUrbanNightLight = (
   return {
     id,
     sourceKind: 'poi',
-    fixture: urban.fixture,
+    fixture: worldLightFixtures.require(urban.fixture, `World light "${id}"`).id,
     position: [
       round2(x + Math.sin(yaw) * reach),
       round2(y + urban.yOffset * pose.scale),
@@ -174,7 +177,7 @@ export const buildPropGlowLight = (id: string, prop: WorldVillageProp): WorldNig
   return {
     id,
     sourceKind: 'poi',
-    fixture: isHearth ? 'hearth' : 'door_lantern',
+    fixture: worldLightFixtures.require(isHearth ? 'hearth' : 'door_lantern').id,
     position: [round2(prop.position[0]), round2(prop.position[1] + 2.2), round2(prop.position[2])],
     color: isHearth ? '#ff9d47' : '#ffd28a',
     radius: isHearth ? 16 : 11,

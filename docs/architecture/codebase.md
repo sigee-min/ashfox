@@ -284,6 +284,10 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   Settlement entry links require a walkable anchor. Explicit ferry segments can cross open water.
   The compiler and Three.js share precipitation kinds and light fixture and enclosure types through
   `packages/library/sdk/spec/wetness.ts` and `packages/library/sdk/spec/lightFixtures.ts`.
+  Call `worldLightFixtures.register('harbor_signal', 8)` through engine-core before compiling
+  a profile with `buildUrbanNightLight` and generating the Three.js SDK. Each ID has one positive finite weight.
+  The generated SDK includes those registrations and accepts additional registrations before
+  loading lights. The pool ranks lights by weighted distance and rejects unknown IDs.
   The `.world.json` wire schema, fail-closed `readWorldManifest` validator and little-endian `decodeWorldHeightBin` live in
   `packages/library/sdk/spec/worldManifest.ts`. Engine-core re-exports them from `export/targets/gltf/world/worldManifest.ts` and `exports/worldSdk`, the Three.js SDK inlines the module, and
   the Godot and Unity generators (`sdk/{godot,unity}/worldWire.ts`) project its rule tables into `AshfoxWorldWire`. Render-core, the site build and every SDK loader validate through it.

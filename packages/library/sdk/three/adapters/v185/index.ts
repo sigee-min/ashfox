@@ -24,6 +24,7 @@ export * from '../../core/worldAtmo';
 export * from '../../core/worldAtmoMath';
 export * from '../../core/worldFlora';
 export * from '../../core/worldLife';
+export { worldLightFixtures } from '../../../spec/lightFixtures';
 export { worldLifeModels } from '../../../spec/lifeModels';
 export * from '../../core/worldLifeCast';
 export * from '../../core/worldLifeNpcs';

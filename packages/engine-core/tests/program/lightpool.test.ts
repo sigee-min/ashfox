@@ -24,15 +24,12 @@ import {
 type Same<A, B> = [A, B] extends [B, A] ? true : false;
 type Precip = WorldWeatherPresetSpec['precipKind'];
 const weather = ['none', 'rain', 'snow'] as const;
-type Fixture =
-  'street_lamp' | 'door_lantern' | 'hearth' | 'beacon' | 'neon' | 'accent' | 'interior' | 'cave';
 const coverage: [
   Same<Precip, NonNullable<AshfoxWorldWeatherPreset['precipKind']>>,
   Same<WorldNightLight['fixture'], AshfoxWorldLightFixture>,
   Same<Pick<WorldNightLight, 'enclosure'>, Pick<AshfoxWorldNightLight, 'enclosure'>>,
   Same<(typeof weather)[number], Precip>,
-  Same<Fixture, AshfoxWorldLightFixture>,
-] = [true, true, true, true, true];
+] = [true, true, true, true];
 assert.ok(coverage.every(Boolean));
 assert.deepEqual(
   weather.map((kind) => weatherRainTarget('clear', 1, kind)),

@@ -1,3 +1,4 @@
+import { worldLightFixtures } from '../../../../library/sdk/spec/lightFixtures';
 import { round2 } from '@ashfox/internal-contracts';
 import type { WorldAmbienceWire } from '../../../../../packages/library/sdk/spec/ambience';
 import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
@@ -85,7 +86,7 @@ const appendLandmarkAndPoiLights = (
     lights.push({
       id: `light_poi_${poi.name}`,
       sourceKind: 'poi',
-      fixture: 'accent',
+      fixture: worldLightFixtures.require('accent').id,
       position: [round2(poi.position[0]), round2(poi.position[1] + 2.2), round2(poi.position[2])],
       color: '#ffd28a',
       radius: 10,
@@ -97,7 +98,7 @@ const appendLandmarkAndPoiLights = (
     lights.push({
       id: `light_lm_${lm.name}`,
       sourceKind: 'landmark',
-      fixture: 'beacon',
+      fixture: worldLightFixtures.require('beacon').id,
       position: [round2(lm.position[0]), round2(lm.peakY), round2(lm.position[2])],
       color: '#ffe09c',
       radius: 42,
@@ -159,7 +160,7 @@ const placeStructureLights = (
     out.push({
       id: `${prefix}/${light.id}`,
       sourceKind: 'building',
-      fixture: 'interior',
+      fixture: worldLightFixtures.require('interior').id,
       position: placementWorldPoint(placement, light.position),
       color: light.color,
       intensity: light.intensity,
