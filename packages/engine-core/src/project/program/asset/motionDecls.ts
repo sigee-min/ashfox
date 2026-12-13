@@ -1,4 +1,4 @@
-import type { GaitKind, WaveKind } from '../../../animation/contract';
+import type { GaitKind, LayerBlendMode, WaveKind } from '../../../animation/contract';
 import type { ProgramExpr } from '../syntax/contract';
 import type { SourceSpan } from '../../source/contract';
 import type {
@@ -73,7 +73,7 @@ export interface AssetGaitDecl {
 export interface AssetMotionLayerDecl {
   readonly kind: 'layer';
   readonly id: string;
-  readonly mode: 'base' | 'override' | 'additive';
+  readonly mode: LayerBlendMode;
   readonly properties: readonly AssetPropertyDecl[];
   readonly gait: AssetGaitDecl | null;
   readonly tracks: readonly AssetTrackDecl[];

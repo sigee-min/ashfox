@@ -215,7 +215,6 @@ const validateWaypoints = (
   anchors: ReadonlySet<string>,
   file: string,
 ): void => {
-  const candidates = [...anchors];
   for (const ref of refs) {
     if (ref.kind === 'anchor' && !anchors.has(ref.name)) {
       failWorld(
@@ -226,7 +225,7 @@ const validateWaypoints = (
         },
         'declared settlement or region anchor',
         ref.name,
-        candidates,
+        [...anchors],
       );
     }
   }

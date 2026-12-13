@@ -1,7 +1,8 @@
+import { TRANSFORM_CHANNELS } from '../model/motion';
 import { ASSET_BUDGET } from '../compiler/program/asset/budgets';
 import { SPRING_SUBSTEP_HZ } from './spring';
 import { cleanZero } from '../math/vec3';
-import type { ClipSpec, JointChannelKind, LayerSpec, MotionPose, RigJoint } from './contract';
+import type { ClipSpec, LayerSpec, MotionPose, RigJoint } from './contract';
 import { collectCombatTransitions, evaluateHitstop, type CombatTransition } from './combat';
 import { ikLimbDependencies } from './ik';
 import { resolveTrackSource, sampleLayerTracks, trackKey } from './layerSample';
@@ -12,7 +13,6 @@ import { MotionTimingError, previousTime, trackClock, type TrackClock } from './
 
 const STEP_PRE_GAP_SEC = 0.0002;
 const BAKE_CLEAN = { epsilon: 1e-6, decimals: 6 } as const;
-const CHANNEL_PROPS: readonly JointChannelKind[] = ['position', 'rotation', 'scale'];
 
 const roundBakeTime = (t: number): number => cleanZero(t, BAKE_CLEAN);
 
@@ -149,7 +149,7 @@ const collectJointLayerTransitions = (
 ): void => {
   const { sourceId, antiphase } = resolveTrackSource(layer, joint);
   const clock = trackClock(state.duration, loop, antiphase);
-  for (const prop of CHANNEL_PROPS) {
+  for (const prop of TRANSFORM_CHANNELS) {
     const track = layer.tracksByKey.get(trackKey(sourceId, prop));
     if (track) {
       const sorted = [...track.keys].sort((a, b) => a.time - b.time);
@@ -204,7 +204,7 @@ const collectCombatSchedule = (clip: ClipSpec, state: ScheduleBuilder): void => 
 const jointJumpTimes = (state: ScheduleBuilder, jointIds: readonly string[]): Set<number> => {
   const times = new Set<number>();
   for (const jointId of jointIds) {
-    for (const prop of CHANNEL_PROPS) {
+    for (const prop of TRANSFORM_CHANNELS) {
       for (const t of state.jumpsByChannel.get(trackKey(jointId, prop)) ?? []) times.add(t);
     }
   }

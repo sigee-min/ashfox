@@ -4,6 +4,7 @@ import type {
   CurveSpec,
   GaitSpec,
   JointLimits,
+  LayerBlendMode,
   SecondarySpec,
   WaveSpec,
 } from '../../../animation/contract';
@@ -306,7 +307,7 @@ export interface TypedPoseKey {
 
 export interface TypedMotionLayer {
   readonly id: string;
-  readonly mode: 'base' | 'override' | 'additive';
+  readonly mode: LayerBlendMode;
   readonly weight: number;
   readonly mask: readonly string[] | null;
   readonly mirrorMode: 'antiphase' | 'sync' | null;

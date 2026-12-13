@@ -1,3 +1,4 @@
+import { TRANSFORM_CHANNELS } from '../model/motion';
 import { add3, mul3 } from '../math/vec3';
 import type {
   ClipSpec,
@@ -87,11 +88,9 @@ const addMirroredTouched = (
 ): void => {
   for (const joint of joints) {
     if (!joint.mirror) continue;
-    const own = (['position', 'rotation', 'scale'] as const).some((p) =>
-      tracks.has(trackKey(joint.id, p)),
-    );
+    const own = TRANSFORM_CHANNELS.some((p) => tracks.has(trackKey(joint.id, p)));
     if (own) continue;
-    for (const p of ['position', 'rotation', 'scale'] as const) {
+    for (const p of TRANSFORM_CHANNELS) {
       if (tracks.has(trackKey(joint.mirror, p))) touched.add(trackKey(joint.id, p));
     }
   }

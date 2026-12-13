@@ -1,7 +1,8 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { ChannelId, ClipId, EntityId, KeyframeId } from './identity';
 
-export type TransformChannelProperty = 'position' | 'rotation' | 'scale';
+export const TRANSFORM_CHANNELS = ['position', 'rotation', 'scale'] as const;
+export type TransformChannelProperty = (typeof TRANSFORM_CHANNELS)[number];
 type KeyframeInterpolation = 'linear' | 'step' | 'catmullrom';
 export type AnimationLoopMode = 'once' | 'loop' | 'hold_on_last_frame';
 
