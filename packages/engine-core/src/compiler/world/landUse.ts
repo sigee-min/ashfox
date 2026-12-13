@@ -72,7 +72,7 @@ interface LandUseBuildInputs {
 
 type LanePoint = WorldCompiledLane['points'][number];
 
-const distToSegment2d = (px: number, pz: number, a: LanePoint, b: LanePoint): number => {
+export const laneSegmentDistance = (px: number, pz: number, a: LanePoint, b: LanePoint): number => {
   const vx = b[0] - a[0];
   const vz = b[2] - a[2];
   const len2 = vx * vx + vz * vz;
@@ -85,10 +85,10 @@ const distToSegment2d = (px: number, pz: number, a: LanePoint, b: LanePoint): nu
  * An empty polyline has no centreline (Infinity); a singleton is a point.
  */
 export const distToPolyline2d = (px: number, pz: number, pts: readonly LanePoint[]): number => {
-  if (pts.length === 1) return distToSegment2d(px, pz, pts[0]!, pts[0]!);
+  if (pts.length === 1) return laneSegmentDistance(px, pz, pts[0]!, pts[0]!);
   let best = Infinity;
   for (let i = 1; i < pts.length; i += 1) {
-    best = Math.min(best, distToSegment2d(px, pz, pts[i - 1]!, pts[i]!));
+    best = Math.min(best, laneSegmentDistance(px, pz, pts[i - 1]!, pts[i]!));
   }
   return best;
 };
@@ -142,7 +142,7 @@ const boxShape = (kind: SettlementLandUse, box: PlacementBox, margin: number): S
   return { shape: 'box', kind, box: expanded, bounds: placementBounds(expanded) };
 };
 
-const maskBox = (mask: WorldVillageExclusionMask): PlacementBox => ({
+export const maskBox = (mask: WorldVillageExclusionMask): PlacementBox => ({
   position: [mask.center[0], 0, mask.center[1]],
   facingDeg: mask.rotationDeg,
   footprint: [mask.halfSize[0] * 2, mask.halfSize[1] * 2],
@@ -182,7 +182,7 @@ const shapeIntersectsCircle = (
       ? isPointInPlacement(s.box, wx, wz, 0)
       : distToPlacementBox(s.box, wx, wz) <= radius;
   }
-  return distToSegment2d(wx, wz, s.a, s.b) <= s.radius + radius;
+  return laneSegmentDistance(wx, wz, s.a, s.b) <= s.radius + radius;
 };
 
 interface SettlementGeometry {

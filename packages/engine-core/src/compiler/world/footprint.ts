@@ -47,10 +47,6 @@ export const placementBounds = (p: PlacementBox): WorldXzBounds => {
   return { minX: x - hw, maxX: x + hw, minZ: z - hd, maxZ: z + hd };
 };
 
-// Keep edge contact for the exact test, which owns the separation tolerance.
-export const placementBoundsOverlap = (a: WorldXzBounds, b: WorldXzBounds): boolean =>
-  a.minX <= b.maxX && b.minX <= a.maxX && a.minZ <= b.maxZ && b.minZ <= a.maxZ;
-
 export const placementWorldDirection = (
   p: Pick<PlacementBox, 'facingDeg'>,
   [x, y, z]: WorldCompiledPlacement['position'],

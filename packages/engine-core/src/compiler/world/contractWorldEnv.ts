@@ -308,12 +308,17 @@ export interface WorldZ3CivilBlocks {
   readonly roadShoulders: readonly WorldZ3BlockColumn[];
 }
 
-export interface WorldSightlineCheck {
+export type WorldSightlineCheck = {
   readonly from: readonly [number, number, number];
-  readonly visible: boolean;
-  readonly blocker?: readonly [number, number, number];
-  readonly requiredElevationDelta?: number;
-}
+} & (
+  | { readonly visible: true }
+  | {
+      readonly visible: false;
+      readonly blocker: readonly [number, number, number];
+      /** Null when the highest permitted elevation still leaves an obstruction. */
+      readonly requiredElevationDelta: number | null;
+    }
+);
 
 export interface WorldCompiledLandmark {
   readonly name: string;

@@ -6,6 +6,9 @@ import {
   placementsOverlap,
   type PlacementBox,
 } from '../footprint';
+import { roadClearanceIndex } from '../scatterGeometry';
+import { WorldBoundsIndex, radiusBounds } from '../spatialBins';
+import { expandBounds, segmentBounds } from './clearance';
 import { hitsSettlementFootprint } from '../landUse';
 import { sampleVoxelColumnElevation } from '../noise';
 import {
@@ -120,19 +123,6 @@ const checkStreetPitTerrain = (
   return null;
 };
 
-const polylineHitsBox = (
-  box: PlacementBox,
-  points: readonly (readonly [number, number, number])[],
-  margin: number,
-): boolean => {
-  for (let i = 1; i < points.length; i += 1) {
-    const a = points[i - 1]!;
-    const b = points[i]!;
-    if (distSegmentToPlacementBox(box, [a[0], a[2]], [b[0], b[2]]) < margin) return true;
-  }
-  return false;
-};
-
 /** Checks that an authored street-tree planting elevation matches its final ground column. */
 export const checkStreetPlantingElevation = (
   rawAt: Xz,
@@ -151,64 +141,96 @@ export const checkStreetPlantingElevation = (
   return Math.round(groundY) === expectedY ? null : 'planting elevation';
 };
 
-const settlementMasonryStreetViolation = (
-  at: Xz,
-  v: NonNullable<WorldCompiledSettlement['village']>,
-): string | null => {
+interface Site {
+  readonly at: Xz;
+  readonly crown: PlacementBox;
+  readonly pit: PlacementBox;
+  readonly paddedCrown: PlacementBox;
+  readonly paddedPit: PlacementBox;
+}
+
+type Checks = WorldBoundsIndex<(site: Site) => string | null>;
+type Village = NonNullable<WorldCompiledSettlement['village']>;
+
+const indexMasonry = (checks: Checks, v: Village) => {
   const reach = TREE_SCALE_TIERS.street.pitWidthM * 0.5 + 0.3;
-  if (
-    (v.fortification?.towers ?? []).some(
-      (t) => Math.hypot(at[0] - t.pos[0], at[1] - t.pos[1]) < t.radius + reach,
-    )
-  ) {
-    return 'tower masonry';
+  for (const t of v.fortification?.towers ?? []) {
+    checks.add(radiusBounds(...t.pos, t.radius), ({ at }) =>
+      Math.hypot(at[0] - t.pos[0], at[1] - t.pos[1]) < t.radius + reach ? 'tower masonry' : null,
+    );
   }
-  if (
-    (v.fortification?.wallSegments ?? []).some(
-      (w) => distToSegment2d(at, w.start, w.end) < w.thickness * 0.5 + reach,
-    )
-  ) {
-    return 'wall masonry';
+  for (const w of v.fortification?.wallSegments ?? []) {
+    const half = w.thickness * 0.5;
+    checks.add(expandBounds(segmentBounds(w.start, w.end), half), ({ at }) =>
+      distToSegment2d(at, w.start, w.end) < half + reach ? 'wall masonry' : null,
+    );
   }
-  if ((v.retainingWalls ?? []).some((w) => distToSegment2d(at, w.start, w.end) < reach)) {
-    return 'retaining wall';
+  for (const w of v.retainingWalls ?? []) {
+    checks.add(segmentBounds(w.start, w.end), ({ at }) =>
+      distToSegment2d(at, w.start, w.end) < reach ? 'retaining wall' : null,
+    );
   }
-  return null;
 };
 
-const settlementStreetViolation = (
-  at: Xz,
-  crown: PlacementBox,
-  paddedCrown: PlacementBox,
-  pit: PlacementBox,
-  paddedPit: PlacementBox,
-  s: WorldCompiledSettlement,
-  fixtures: FixtureCatalog,
-): string | null => {
-  if (s.placements.some((b) => placementsOverlap(crown, b))) return 'building facade';
-
-  const v = s.village;
-  if (!v) return null;
+const indexLanes = (checks: Checks, v: Village) => {
   for (const lane of v.lanes) {
+    const margin = pathHalfClearance(lane.width);
     const carriageway = lane.targetAlias === undefined;
-    const target = carriageway ? crown : pit;
-    if (polylineHitsBox(target, lane.points, pathHalfClearance(lane.width))) {
-      return carriageway ? 'lane carriageway' : 'door approach';
+    const reason = carriageway ? 'lane carriageway' : 'door approach';
+    for (let i = 1; i < lane.points.length; i++) {
+      const a = lane.points[i - 1]!,
+        b = lane.points[i]!;
+      const start: Xz = [a[0], a[2]],
+        end: Xz = [b[0], b[2]];
+      checks.add(expandBounds(segmentBounds(start, end), margin), ({ crown, pit }) => {
+        if (distSegmentToPlacementBox(carriageway ? crown : pit, start, end) < margin)
+          return reason;
+        return null;
+      });
     }
   }
-  const masonryHit = settlementMasonryStreetViolation(at, v);
-  if (masonryHit) return masonryHit;
-  for (const prop of v.props) {
-    const hit = obstacleStreetViolation(
-      at,
-      crown,
-      paddedCrown,
-      paddedPit,
-      streetObstacleShape(prop, fixtures),
+};
+
+const indexSettlement = (checks: Checks, s: WorldCompiledSettlement, fixtures: FixtureCatalog) => {
+  for (const b of s.placements)
+    checks.add(placementBounds(b), ({ crown }) =>
+      placementsOverlap(crown, b) ? 'building facade' : null,
     );
-    if (hit) return hit;
+  const v = s.village;
+  if (!v) return;
+  indexLanes(checks, v);
+  indexMasonry(checks, v);
+  for (const prop of v.props) {
+    const shape = streetObstacleShape(prop, fixtures);
+    if (!shape) continue;
+    const bounds =
+      shape.kind === 'fixture'
+        ? placementBounds(shape.box)
+        : radiusBounds(...shape.at, shape.species.maxSpreadM / 2);
+    checks.add(bounds, ({ at, crown, paddedCrown, paddedPit }) =>
+      obstacleStreetViolation(at, crown, paddedCrown, paddedPit, shape),
+    );
   }
-  return null;
+};
+
+const bySettlement = new WeakMap<
+  readonly WorldCompiledSettlement[],
+  WeakMap<FixtureCatalog, Checks>
+>();
+
+// Insertion order encodes settlement, feature and prop rejection priority across all tiers.
+const settlementChecks = (
+  settlements: readonly WorldCompiledSettlement[],
+  fixtures: FixtureCatalog,
+): Checks => {
+  const catalogs = bySettlement.get(settlements) ?? new WeakMap<FixtureCatalog, Checks>();
+  const cached = catalogs.get(fixtures);
+  if (cached) return cached;
+  const checks: Checks = new WorldBoundsIndex();
+  for (const settlement of settlements) indexSettlement(checks, settlement, fixtures);
+  catalogs.set(fixtures, checks);
+  bySettlement.set(settlements, catalogs);
+  return checks;
 };
 
 const terrainStreetViolation = (
@@ -225,29 +247,21 @@ const terrainStreetViolation = (
   return checkStreetPitTerrain(at, pit, terrain);
 };
 
-const roadCarriagewayViolation = (
-  crown: PlacementBox,
-  roads: readonly WorldCompiledRoad[],
-): 'road carriageway' | null =>
-  roads.some(
-    (road) =>
-      road.routeKind !== 'ferry' &&
-      polylineHitsBox(crown, road.points, pathHalfClearance(road.width)),
-  )
-    ? 'road carriageway'
-    : null;
-
-const firstSettlementStreetViolation = (
-  at: Xz,
-  crown: PlacementBox,
-  paddedCrown: PlacementBox,
-  pit: PlacementBox,
-  paddedPit: PlacementBox,
-  settlements: readonly WorldCompiledSettlement[],
-  fixtures: FixtureCatalog,
-): string | null => {
-  for (const s of settlements) {
-    const hit = settlementStreetViolation(at, crown, paddedCrown, pit, paddedPit, s, fixtures);
+const staticViolation = (site: Site, env: StreetTreeCheckEnv): string | null => {
+  const bounds = placementBounds(site.paddedCrown);
+  for (const {
+    value: { road, a, b },
+  } of roadClearanceIndex(env.roads).query(bounds)) {
+    if (road.routeKind === 'ferry' || road.points.length < 2) continue;
+    if (
+      distSegmentToPlacementBox(site.crown, [a[0], a[2]], [b[0], b[2]]) <
+      pathHalfClearance(road.width)
+    )
+      return 'road carriageway';
+  }
+  const checks = settlementChecks(env.settlements, env.fixtures ?? STANDARD_FIXTURES);
+  for (const { value: check } of checks.query(bounds)) {
+    const hit = check(site);
     if (hit) return hit;
   }
   return null;
@@ -258,7 +272,6 @@ const firstSettlementStreetViolation = (
  * scatter policy, and audits. Returns the first violated requirement or `null` when clear.
  */
 export const streetTreeSiteViolation = (rawAt: Xz, env: StreetTreeCheckEnv): string | null => {
-  const fixtures = env.fixtures ?? STANDARD_FIXTURES;
   const at = blockCentre(rawAt);
   const crown = streetCrownBox(at);
   const paddedCrown = growPlacementBox(crown, PROP_GAP_M);
@@ -266,16 +279,7 @@ export const streetTreeSiteViolation = (rawAt: Xz, env: StreetTreeCheckEnv): str
   const paddedPit = growPlacementBox(pit, PROP_GAP_M);
   return (
     terrainStreetViolation(at, pit, env.terrain, env.groundY) ??
-    roadCarriagewayViolation(crown, env.roads) ??
-    firstSettlementStreetViolation(
-      at,
-      crown,
-      paddedCrown,
-      pit,
-      paddedPit,
-      env.settlements,
-      fixtures,
-    ) ??
+    staticViolation({ at, crown, paddedCrown, pit, paddedPit }, env) ??
     env.poiViolation?.(at, env.excludePoiId) ??
     null
   );

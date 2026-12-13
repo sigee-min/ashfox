@@ -13,13 +13,8 @@ import type {
   WorldCompiledSettlement,
 } from './contract';
 import { buildCaveTunnelShortcuts } from './tunnelRoute';
-import { WorldSpatialBins, type WorldXzBounds } from './spatialBins';
-import {
-  placementBounds,
-  placementBoundsOverlap,
-  placementCorners,
-  placementsOverlap,
-} from './footprint';
+import { boundsOverlap, WorldSpatialBins, type WorldXzBounds } from './spatialBins';
+import { placementBounds, placementCorners, placementsOverlap } from './footprint';
 import {
   buildRouteOpts,
   gradeSingleRoutedEntry,
@@ -80,7 +75,7 @@ export const assertPlacementLayout = (
     const b = prior.findFirst(
       bounds,
       (candidate) =>
-        placementBoundsOverlap(bounds, candidate.bounds) &&
+        boundsOverlap(bounds, candidate.bounds) &&
         placementsOverlap(a.placement, candidate.placement),
     );
     if (b) {
