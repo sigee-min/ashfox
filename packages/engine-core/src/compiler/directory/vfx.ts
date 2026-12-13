@@ -25,7 +25,11 @@ interface CompiledVfxBundle {
   readonly paths: ReadonlySet<string>;
 }
 
-const resolveImportPath = assetImportResolver('vfx.import', VfxInputError);
+const resolveImportPath = assetImportResolver(
+  'vfx.import',
+  VfxInputError,
+  'existing VFX module file',
+);
 
 const unitDesignEnv = (
   unit: VfxSourceUnit,
@@ -72,20 +76,10 @@ const collectModules = (
           actual: imp.alias,
         });
       }
-      const path = resolveImportPath(owner, imp);
+      const path = resolveImportPath(owner, imp, files);
       imports.set(imp.alias, path);
       if (units.has(path)) continue;
-      const file = files.get(path);
-      if (!file) {
-        throw new VfxInputError({
-          code: 'vfx.import',
-          file: owner,
-          span: imp.pathSpan,
-          pointer: 'import',
-          expected: 'existing VFX module file',
-          actual: imp.path,
-        });
-      }
+      const file = files.get(path)!;
       paths.add(path);
       units.set(path, readUnit(parsed, parseVfxSource, file.source, path));
     }

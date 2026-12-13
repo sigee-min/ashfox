@@ -95,7 +95,12 @@ const visitStructureUnit = (
     }
     state.units.set(filePath, unit);
     for (const dep of unit.imports) {
-      visitStructureUnit(state, relativePath(filePath, dep), dep.alias, filePath);
+      visitStructureUnit(
+        state,
+        relativePath(filePath, dep, state.filesByPath),
+        dep.alias,
+        filePath,
+      );
     }
   });
 };

@@ -20,7 +20,12 @@ import {
 import type { DirectoryFile } from '../../project/directory/contract';
 import { countNonEmptySourceLines } from '../sourceLines';
 
-const relativePath = assetImportResolver('sound.invalid-import', SourceInputError);
+const relativePath = assetImportResolver(
+  'sound.invalid-import',
+  SourceInputError,
+  'existing sound module file',
+  'sound.missing',
+);
 
 interface SoundGraphState {
   readonly files: Pick<ReadonlyMap<string, DirectoryFile>, 'get'>;
@@ -59,7 +64,7 @@ const visitSoundUnit = (state: SoundGraphState, filePath: string): void => {
     if (filePath !== state.entryPath && unit.kind !== 'module') {
       throw new Error(`${filePath}: sound.expected-module: Import must refer to a sound module`);
     }
-    for (const dep of unit.imports) visitSoundUnit(state, relativePath(filePath, dep));
+    for (const dep of unit.imports) visitSoundUnit(state, relativePath(filePath, dep, state.files));
     state.units.set(filePath, unit);
   });
 };

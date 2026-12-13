@@ -90,7 +90,8 @@ const visitUnit = (graph: SpriteGraph, path: string): void => {
     graph.parsed.set(path, unit);
     if (path !== graph.entry && unit.kind !== 'module')
       throw new Error('Import must refer to a module: ' + path);
-    for (const dependency of unit.imports) visitUnit(graph, relative(path, dependency));
+    for (const dependency of unit.imports)
+      visitUnit(graph, relative(path, dependency, graph.files));
     graph.units.set(path, unit);
     indexUnitLookups(graph, path, unit);
   });
