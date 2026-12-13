@@ -1,3 +1,4 @@
+import { compareText } from '@ashfox/internal-contracts';
 import type { WorldBridgeStyle, WorldSourceUnit } from '../../project/world/contract';
 import { gradeBridgeBankPairs } from './bridgeBanks';
 import {
@@ -19,6 +20,7 @@ import {
   type ResolvedBridgePlan,
 } from './bridgeWiden';
 import type { CivilRegime, WorldLake } from './contract';
+import { indexNearestPoint } from './nearestPoint';
 import { sampleGridBilinear } from './noise';
 import { isWaterCell, worldGridIndex } from './walkability';
 
@@ -197,6 +199,32 @@ const isCoveredByAuthored = (
     if (!footprints.some((fp) => isPointOnBridgeDeck(fp, x, z))) return false;
   }
   return true;
+};
+
+// Resolve ties on sparse roads by distance along the local deck axis.
+export const orderRoadBridges = (
+  plans: ResolvedBridgePlan[],
+  points: readonly (Pt2 | readonly [number, number, number])[],
+): ResolvedBridgePlan[] => {
+  if (plans.length < 2) return plans;
+  const nearest = indexNearestPoint(
+    points.map((p, value) => ({
+      pos: [p[0], 0, p.length === 2 ? p[1] : p[2]] as const,
+      value,
+    })),
+  );
+  const ranked = plans.map((plan) => {
+    const [x, z] = plan.at;
+    const index = nearest([x, 0, z])?.value ?? 0;
+    const p = points[index];
+    const [dx, dz] = plan.direction;
+    const offset = (x - (p?.[0] ?? 0)) * dx + (z - (p?.at(-1) ?? 0)) * dz;
+    return { plan, index, offset };
+  });
+  ranked.sort(
+    (a, b) => a.index - b.index || a.offset - b.offset || compareText(a.plan.name, b.plan.name),
+  );
+  return ranked.map(({ plan }) => plan);
 };
 
 const buildAuthoredPlans = (
@@ -390,7 +418,10 @@ export const prepareRoadBridgesAndBanks = (
   regime: CivilRegime | undefined,
 ): readonly ResolvedBridgePlan[] => {
   const finePts = densifyPts2d(pts2d);
-  const authored = buildAuthoredPlans(source, roadName, roadWidth, finePts, water);
+  const authored = orderRoadBridges(
+    buildAuthoredPlans(source, roadName, roadWidth, finePts, water),
+    finePts,
+  );
   if (!gradeTerrain || finePts.length < 2) {
     gradeBridgeBankPairs(authored, water);
     return authored;
@@ -408,6 +439,9 @@ export const prepareRoadBridgesAndBanks = (
   );
   const out: ResolvedBridgePlan[] = [...authored];
   appendClusterBridgePlan(authored, clusters, roadName, roadWidth, finePts, water, regime, out);
-  gradeBridgeBankPairs(out, water);
-  return out;
+  const ordered = out.every((plan, i) => plan === authored[i])
+    ? out
+    : orderRoadBridges(out, finePts);
+  gradeBridgeBankPairs(ordered, water);
+  return ordered;
 };

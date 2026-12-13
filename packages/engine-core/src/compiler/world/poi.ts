@@ -1,6 +1,6 @@
 import type { WorldSourceUnit } from '../../project/world/contract';
 import { bridgeAxisNear, snapBridgeDirection } from './bridgeDeck';
-import { buildBridgePierCoords, type ResolvedBridgePlan } from './bridgeSynth';
+import { buildBridgePierCoords, orderRoadBridges, type ResolvedBridgePlan } from './bridgeSynth';
 import { snapBridgeAt, snapEvenBridgeSpan } from './bridgeWiden';
 import type { WorldCompiledBridge, WorldCompiledPoi, WorldCompiledRoad } from './contract';
 import { sampleGridBilinear, sampleVoxelColumnElevation } from './noise';
@@ -95,6 +95,8 @@ const snapBridgePlan = (plan: ResolvedBridgePlan) => {
   };
 };
 
+type Deck = WorldCompiledBridge & Required<Pick<WorldCompiledBridge, 'spanEndpoints' | 'deckY'>>;
+
 const compileSingleBridge = (
   plan: ResolvedBridgePlan,
   heights: Float32Array,
@@ -105,7 +107,7 @@ const compileSingleBridge = (
   floodFloor?: Float32Array,
   waterLevel?: Float32Array,
   riverMask?: Float32Array,
-): WorldCompiledBridge => {
+): Deck => {
   const { cardinal, cx, cz, span, widthBlocks, snapped } = snapBridgePlan(plan);
   const halfSpan = Math.floor(span * 0.5);
   const waterFloor = sampleSpanWaterFloor(snapped, heights, waterLevel, riverMask, gridSize, size);
@@ -180,148 +182,46 @@ const stampBridgeEndHeight = (
   }
 };
 
-const stampCoupledPairHeights = (
-  prev: WorldCompiledBridge,
-  cur: WorldCompiledBridge,
-  pEnd: readonly [number, number],
-  cStart: readonly [number, number],
-  heights: Float32Array,
-  gridSize: number,
-  size: number,
-  waterLevel?: Float32Array,
-  riverMask?: Float32Array,
-): void => {
-  stampBridgeEndHeight(
-    heights,
-    gridSize,
-    size,
-    pEnd[0],
-    pEnd[1],
-    prev.deckEnds[1],
-    waterLevel,
-    riverMask,
-  );
-  stampBridgeEndHeight(
-    heights,
-    gridSize,
-    size,
-    cStart[0],
-    cStart[1],
-    cur.deckEnds[0],
-    waterLevel,
-    riverMask,
-  );
-  stampBridgeEndHeight(
-    heights,
-    gridSize,
-    size,
-    cur.position[0] + cur.direction[0] * cur.span * 0.5,
-    cur.position[2] + cur.direction[1] * cur.span * 0.5,
-    cur.deckEnds[1],
-    waterLevel,
-    riverMask,
-  );
-};
-
-interface MutableBridge extends Omit<WorldCompiledBridge, 'deckEnds' | 'position' | 'deckY'> {
-  deckEnds: [number, number];
-  position: WorldCompiledBridge['position'];
-  deckY?: number;
-}
-
-const couplePair = (
-  prev: MutableBridge,
-  cur: MutableBridge,
-  maxS: number,
-  heights: Float32Array,
-  gridSize: number,
-  size: number,
-  waterLevel?: Float32Array,
-  riverMask?: Float32Array,
-): void => {
-  const pEnd = [
-    prev.position[0] + prev.direction[0] * prev.span * 0.5,
-    prev.position[2] + prev.direction[1] * prev.span * 0.5,
-  ] as const;
-  const cStart = [
-    cur.position[0] - cur.direction[0] * cur.span * 0.5,
-    cur.position[2] - cur.direction[1] * cur.span * 0.5,
-  ] as const;
-  if (Math.hypot(cStart[0] - pEnd[0], cStart[1] - pEnd[1]) >= 16) return;
-  const dropC = Math.max(1, Math.floor(cur.span * Math.min(0.24, maxS * 0.72)));
-  const mid = Math.round((prev.deckEnds[1] + cur.deckEnds[0]) * 0.5);
-  const lowEnd = Math.max(mid - dropC, cur.deckEnds[1] - 1);
-  const joinY = Math.max(prev.deckEnds[0], cur.deckEnds[0], Math.min(mid, lowEnd + dropC));
-  [prev.deckEnds[1], cur.deckEnds[0], cur.deckEnds[1]] = [joinY, joinY, joinY];
-  prev.deckEnds[0] = joinY;
-  prev.position = [prev.position[0], joinY, prev.position[2]];
-  prev.deckY = joinY;
-  cur.position = [cur.position[0], joinY, cur.position[2]];
-  cur.deckY = joinY;
-  stampCoupledPairHeights(prev, cur, pEnd, cStart, heights, gridSize, size, waterLevel, riverMask);
-};
-
-const coupleAdjacentBridges = (
-  compiled: WorldCompiledBridge[],
-  roadByName: ReadonlyMap<string, WorldCompiledRoad>,
-  heights: Float32Array,
-  gridSize: number,
-  size: number,
-  waterLevel?: Float32Array,
-  riverMask?: Float32Array,
-): WorldCompiledBridge[] => {
-  const out: MutableBridge[] = compiled.map((b) => ({
-    ...b,
-    deckEnds: [b.deckEnds[0], b.deckEnds[1]] as [number, number],
-  }));
-  for (let i = 1; i < out.length; i += 1) {
-    const [prev, cur] = [out[i - 1]!, out[i]!];
-    if (prev.roadName !== cur.roadName) continue;
-    const maxS = roadByName.get(cur.roadName)?.maxSlopeLimit ?? 0.35;
-    couplePair(prev, cur, maxS, heights, gridSize, size, waterLevel, riverMask);
+const orderBridgePlans = (
+  plans: readonly ResolvedBridgePlan[],
+  roads: ReadonlyMap<string, WorldCompiledRoad>,
+): readonly ResolvedBridgePlan[] => {
+  if (plans.length < 2) return plans;
+  const grouped = new Map<string, ResolvedBridgePlan[]>();
+  for (const plan of plans) {
+    const group = grouped.get(plan.onRoad);
+    if (group) group.push(plan);
+    else grouped.set(plan.onRoad, [plan]);
   }
-  return out;
+  return [...grouped.keys()]
+    .sort()
+    .flatMap((name) => orderRoadBridges(grouped.get(name)!, roads.get(name)?.points ?? []));
 };
 
-const stampResultBridgeAbutments = (
-  result: readonly WorldCompiledBridge[],
-  heights: Float32Array,
-  gridSize: number,
-  size: number,
-  waterLevel?: Float32Array,
-  riverMask?: Float32Array,
-): void => {
-  for (const b of result) {
-    const [endA, endB] = b.spanEndpoints ?? [
-      [
-        b.position[0] - b.direction[0] * b.span * 0.5,
-        b.position[2] - b.direction[1] * b.span * 0.5,
-      ],
-      [
-        b.position[0] + b.direction[0] * b.span * 0.5,
-        b.position[2] + b.direction[1] * b.span * 0.5,
-      ],
-    ];
-    stampBridgeEndHeight(
-      heights,
-      gridSize,
-      size,
-      endA[0],
-      endA[1],
-      b.deckEnds[0],
-      waterLevel,
-      riverMask,
-    );
-    stampBridgeEndHeight(
-      heights,
-      gridSize,
-      size,
-      endB[0],
-      endB[1],
-      b.deckEnds[1],
-      waterLevel,
-      riverMask,
-    );
+const connected = (prev: Deck, next: Deck): boolean => {
+  if (prev.roadName !== next.roadName) return false;
+  const [x, z] = prev.spanEndpoints[1];
+  const [u, v] = next.spanEndpoints[0];
+  return Math.hypot(x - u, z - v) < 16;
+};
+
+// Each flat deck imposes a lower bound on the entire contiguous run.
+const resolveDeckGroups = (decks: Deck[]): void => {
+  let start = 0;
+  while (start < decks.length) {
+    let end = start + 1;
+    let deckY = decks[start]!.deckY;
+    while (end < decks.length && connected(decks[end - 1]!, decks[end]!)) {
+      deckY = Math.max(deckY, decks[end]!.deckY);
+      end++;
+    }
+    for (let i = start; i < end; i++) {
+      const deck = decks[i]!;
+      if (deck.deckY === deckY) continue;
+      const [x, , z] = deck.position;
+      decks[i] = { ...deck, deckY, position: [x, deckY, z], deckEnds: [deckY, deckY] };
+    }
+    start = end;
   }
 };
 
@@ -356,7 +256,7 @@ export const compileExplicitBridges = (
         auto: false,
       };
     });
-  const compiled = plans.map((plan) =>
+  const compiled = orderBridgePlans(plans, roadByName).map((plan) =>
     compileSingleBridge(
       plan,
       heights,
@@ -369,17 +269,13 @@ export const compileExplicitBridges = (
       riverMask,
     ),
   );
-  const result = coupleAdjacentBridges(
-    compiled,
-    roadByName,
-    heights,
-    gridSize,
-    size,
-    waterLevel,
-    riverMask,
-  );
-  stampResultBridgeAbutments(result, heights, gridSize, size, waterLevel, riverMask);
-  return result;
+  resolveDeckGroups(compiled);
+  for (const deck of compiled) {
+    for (const [x, z] of deck.spanEndpoints) {
+      stampBridgeEndHeight(heights, gridSize, size, x, z, deck.deckY, waterLevel, riverMask);
+    }
+  }
+  return compiled;
 };
 
 /** Compiles ONLY explicitly authored `place` / `poi` declarations. */
