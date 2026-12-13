@@ -1,3 +1,5 @@
+import type { WORLD_CROPS } from '../../../../../packages/library/sdk/content/worldCrops';
+
 export interface WorldGatePortal {
   readonly id: string;
   readonly roadName: string;
@@ -91,7 +93,7 @@ export interface WorldCompiledFarmPlot {
   readonly facingDeg: number;
   readonly size: readonly [number, number];
   readonly elevation: number;
-  readonly cropKind: 'grain' | 'greens' | 'orchard' | 'pasture';
+  readonly cropKind: (typeof WORLD_CROPS)[number]['role'];
 }
 
 export interface WorldInfrastructureCollider {

@@ -12,6 +12,8 @@ import {
   type TreeSpeciesId,
 } from '../treeCatalog';
 import { hash2d, type PlannedVillage, type StreetEdge, type Xz } from './contract';
+import { laneLength } from './laneLength';
+import { plazaRing } from './plazaRing';
 import { placeTree, type DressingCtx } from './propSite';
 import { buildingRoleProfile, type YardKit } from './roles';
 import { buildingYard, treeSpots, type BuildingYard } from './yardAnchors';
@@ -64,7 +66,6 @@ export const VILLAGE_TREE_DENSITY: Readonly<
 const ALLEY_MIN_CLEAR_WIDTH_M = 2.5;
 const YARD_KITS_WITH_TREES: ReadonlySet<YardKit> = new Set(['cottage', 'farm', 'civic']);
 const ALLEY_RANKS: ReadonlySet<string> = new Set(['alley', 'stepped_alley', 'secondary']);
-const RING_NUDGES = [0, 0.15, -0.15, 0.3, -0.3, 0.45, -0.45, 0.6, -0.6] as const;
 
 const COURTYARD_SPECIES = {
   plaza: ['blossom_maple', 'orchard_tree'],
@@ -117,15 +118,6 @@ export const plazaAreaM2 = (plazaRadius: number): number => {
   return Math.PI * r * r;
 };
 
-const polylineLengthM = (points: readonly (readonly [number, number, number])[]): number => {
-  let len = 0;
-  for (let i = 1; i < points.length; i += 1) {
-    const [a, b] = [points[i - 1]!, points[i]!];
-    len += Math.hypot(b[0] - a[0], b[2] - a[2]);
-  }
-  return len;
-};
-
 /** Total area (m²) of eligible alley/secondary lanes with clear width >= 2.5 m. */
 export const alleyAreaM2 = (
   lanes: readonly Pick<WorldCompiledLane, 'targetAlias' | 'rank' | 'width' | 'points'>[],
@@ -133,7 +125,7 @@ export const alleyAreaM2 = (
   lanes.reduce((sum, lane) => {
     if (lane.targetAlias !== undefined || lane.width < ALLEY_MIN_CLEAR_WIDTH_M) return sum;
     if (!lane.rank || !ALLEY_RANKS.has(lane.rank)) return sum;
-    return sum + polylineLengthM(lane.points) * lane.width;
+    return sum + laneLength(lane.points) * lane.width;
   }, 0);
 
 const yardOpenAreaForPlacement = (
@@ -192,20 +184,6 @@ const pickSpecies = (
   return candidates[candidates.length - 1]!;
 };
 
-const ringSpots = (
-  center: Xz,
-  baseRad: number,
-  slot: number,
-  slots: number,
-  radii: readonly number[],
-): readonly Xz[] =>
-  radii.flatMap((r) =>
-    RING_NUDGES.map((n): Xz => {
-      const a = baseRad + (slot / slots) * Math.PI * 2 + n;
-      return [center[0] + Math.sin(a) * r, center[1] + Math.cos(a) * r];
-    }),
-  );
-
 const buildPlazaSite = (
   plan: PlannedVillage,
   regime: CivilRegime,
@@ -213,7 +191,6 @@ const buildPlazaSite = (
   index: number,
   available?: readonly TreeSpeciesId[],
 ): VillageTreeSite => {
-  const baseRad = (plan.mainAxisDeg * Math.PI) / 180 + Math.PI / 4;
   const r = plan.plazaRadius;
   const [px, pz] = plan.plazaCenter;
   const pool = REGIME_SPECIES[regime].plaza;
@@ -221,7 +198,7 @@ const buildPlazaSite = (
   const asset = pickSpecies(pool, plan.plazaElevation, available, roll);
   const radii = index === 0 ? [r - 1, r, r + 1] : [r + 0.5, r + 1.5, r + 2.5, r - 0.5];
   const slotOrder = index === 0 ? [0.5, 1.5, 2.5, 3.5] : [index + 0.5, index, index + 2];
-  const spots = slotOrder.flatMap((s) => ringSpots(plan.plazaCenter, baseRad, s, 4, radii));
+  const spots = slotOrder.flatMap((s) => plazaRing(plan, s, 4, radii, (at) => at));
   return {
     id: index === 0 ? 'tree_plaza' : `tree_plaza_${index + 1}`,
     space: 'plaza',

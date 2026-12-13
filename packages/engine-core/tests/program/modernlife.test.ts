@@ -1,3 +1,8 @@
+import type { WorldCompiledLane, WorldCompiledSettlement } from '../../src/compiler/world/contract';
+import { laneLength } from '../../src/compiler/world/village/laneLength';
+import { planVehicles } from '../../src/compiler/world/village/vehicles';
+import { alleyAreaM2 } from '../../src/compiler/world/village/villageTrees';
+
 import { worldLifeModels } from '../../../../packages/library/sdk/spec/lifeModels';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -169,10 +174,63 @@ const testWorldPreviewStageValidation = (): void => {
   );
 };
 
+const testLaneLength = (station: WorldCompiledSettlement): void => {
+  // A change of elevation alone contributes no horizontal travel or tree coverage.
+  for (const [points, expected] of [
+    [[], 0],
+    [[[2, 0, 1]], 0],
+    [
+      [
+        [0, 0, 0],
+        [0, 40, 0],
+      ],
+      0,
+    ],
+    [
+      [
+        [0, 0, 0],
+        [3, 40, 4],
+        [3, 40, 4],
+        [9.5, 40, 4],
+      ],
+      11.5,
+    ],
+    [
+      [
+        [0, 0, 0],
+        [3, 40, 4],
+        [3, 1, 4],
+        [10, 1, 4],
+      ],
+      12,
+    ],
+  ] as const) {
+    const road: WorldCompiledLane = { id: 'lane', rank: 'secondary', width: 4, points };
+    assert.equal(laneLength(points), expected);
+    assert.equal(alleyAreaM2([road]), expected * 4);
+    const loops = planVehicles({ ...station, village: { ...station.village!, lanes: [road] } });
+    assert.deepEqual(
+      loops.map((loop) => loop.points),
+      expected === 12
+        ? [
+            [
+              [-0.77, 0, 0.58],
+              [2.23, 40, 4.58],
+              [3, 1, 4.96],
+              [10, 1, 4.96],
+            ],
+          ]
+        : [],
+    );
+  }
+};
+
 const testTransitGridCompilation = (): void => {
   const product = transitGrid();
   const crossing = product.settlements.find((s) => s.name === 'station');
   assert.equal(crossing?.regime, 'modern_urban');
+  assert.ok(crossing?.village);
+  testLaneLength(crossing);
   const life = product.worldState?.life;
   assert.ok(life && life.residents.length > 0, 'transit has commuters');
   assert.ok(

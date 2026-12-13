@@ -3,6 +3,7 @@ import { TREE_SCALE_TIERS } from '../treeCatalog';
 import { hash2d, type PlannedVillage, type StreetEdge, type Xz } from './contract';
 import { isLampCovered } from './fixtureSpacing';
 import { dressModernUrban } from './modernDress';
+import { plazaRing } from './plazaRing';
 import type { WorldPropAsset } from './propCatalog';
 import { propSpecOf } from './propCatalog';
 import { placeProp, type DressingCtx, type PropPose } from './propSite';
@@ -15,28 +16,17 @@ const isModern = (ctx: DressingCtx): boolean => ctx.village.regime === 'modern_u
 const towardDeg = (from: Xz, to: Xz): number =>
   ((Math.atan2(to[0] - from[0], to[1] - from[1]) * 180) / Math.PI + 360) % 360;
 
-const ringPoint = (ctx: DressingCtx, angle: number, radius: number): Xz => [
-  ctx.village.plazaCenter[0] + Math.sin(angle) * radius,
-  ctx.village.plazaCenter[1] + Math.cos(angle) * radius,
-];
-
-const RING_NUDGES = [0, 0.15, -0.15, 0.3, -0.3, 0.45, -0.45, 0.6, -0.6] as const;
-
 /** Poses around a ring slot, all looking at the centerpiece. */
 const ringPoses = (
   ctx: DressingCtx,
   slot: number,
   slots: number,
   radii: readonly number[],
-): readonly PropPose[] => {
-  const base = (ctx.village.mainAxisDeg * Math.PI) / 180 + Math.PI / 4;
-  return radii.flatMap((r) =>
-    RING_NUDGES.map((n) => {
-      const at = ringPoint(ctx, base + (slot / slots) * Math.PI * 2 + n, r);
-      return { at, facingDeg: towardDeg(at, ctx.village.plazaCenter) };
-    }),
-  );
-};
+): readonly PropPose[] =>
+  plazaRing(ctx.village, slot, slots, radii, (at) => ({
+    at,
+    facingDeg: towardDeg(at, ctx.village.plazaCenter),
+  }));
 
 type SingleCenter = Exclude<PlannedVillage['center'], 'none'>;
 const CENTERPIECE: Readonly<Record<SingleCenter, WorldPropAsset>> = {

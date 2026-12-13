@@ -1,3 +1,4 @@
+import type { PlotPoint } from './plotTransform';
 import { placementsOverlap, type PlacementBox } from '../footprint';
 import type { WorldCompiledFarmPlot } from '../contractCivil';
 import { pointBounds } from './clearance';
@@ -97,14 +98,12 @@ export const encloseYard = (ctx: DressingCtx, yard: BuildingYard): void => {
 };
 
 /** Rings a field with the same boundary, its gate toward the village. */
-export const encloseField = (ctx: DressingCtx, plot: WorldCompiledFarmPlot): void => {
-  const rad = (plot.facingDeg * Math.PI) / 180;
-  const [c, s] = [Math.cos(rad), Math.sin(rad)];
+export const encloseField = (
+  ctx: DressingCtx,
+  plot: WorldCompiledFarmPlot,
+  corner: PlotPoint,
+): void => {
   const [hw, hd] = [plot.size[0] * 0.5 + 0.5, plot.size[1] * 0.5 + 0.5];
-  const corner = (x: number, z: number): Xz => [
-    plot.center[0] + c * x + s * z,
-    plot.center[1] - s * x + c * z,
-  ];
   const ring = [corner(-hw, -hd), corner(hw, -hd), corner(hw, hd), corner(-hw, hd)];
   const sides = ring.map((a, i) => ({ a, b: ring[(i + 1) % 4]! }));
   const toPlaza = ({ a, b }: { readonly a: Xz; readonly b: Xz }) =>
