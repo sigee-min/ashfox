@@ -2,6 +2,7 @@ import { gridWorldCoord, sampleGridBilinear } from './noise';
 import type { Xz } from './roadWaypoints';
 import { WorldReachTieredBins, WorldSpatialBins, type WorldXzBounds } from './spatialBins';
 import { worldGridIndex } from './walkability';
+import { floodFloorAt } from './waterSurface';
 
 const JUNCTION_MIN_BIN_SPAN_M = 8;
 const SPATIAL_QUERY_EPS_M = 1e-6;
@@ -185,7 +186,7 @@ const stampPlateauDisk = (
     return;
   }
   const jy = Math.max(
-    floodFloor?.[cIdx] ?? seaLevel + 0.88,
+    floodFloorAt(floodFloor, cIdx, seaLevel),
     sampleGridBilinear(heights, gridSize, size, jt.x, jt.z),
   );
   const half = size * 0.5;

@@ -1,6 +1,7 @@
 import type { WorldBridgeStyle } from '../../project/world/contract';
 import { gridWorldCoord, sampleGridBilinear } from './noise';
 import { isWaterCell, worldGridIndex } from './walkability';
+import { floodFloorAt } from './waterSurface';
 
 interface BankPlanSpec {
   readonly at: readonly [number, number];
@@ -110,8 +111,8 @@ const sampleBankMinY = (
   const isMidWet =
     water.riverMask[midIdx]! > 0.08 ||
     isWaterCell(water.heights, water.waterLevel, water.seaLevel, midIdx);
-  const floorA = water.floodFloor?.[idxA] ?? water.seaLevel + 0.88;
-  const floorB = water.floodFloor?.[idxB] ?? water.seaLevel + 0.88;
+  const floorA = floodFloorAt(water.floodFloor, idxA, water.seaLevel);
+  const floorB = floodFloorAt(water.floodFloor, idxB, water.seaLevel);
   const bedH = sampleGridBilinear(water.heights, water.gridSize, water.size, b.at[0], b.at[1]);
   const minBank = isMidWet
     ? bedH + (b.style === 'ford' ? 0.35 : 1.5) - Math.min(1.5, b.span * 0.08)
