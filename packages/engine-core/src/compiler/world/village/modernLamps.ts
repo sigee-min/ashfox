@@ -1,12 +1,11 @@
 import type { WorldCompiledLane } from '../contract';
-import type { UrbanIntersection } from './paving';
+import { JUNCTION_PAD, type UrbanJunctions } from './junctions';
 import { propSpecOf } from './propCatalog';
 import { placeProp, type DressingCtx } from './propSite';
 import {
   curbPoses,
   isArterialLane,
   isSecondaryOrAlley,
-  nearIntersection,
   sampleLanePoints,
   type LaneSample,
 } from './modernLane';
@@ -24,7 +23,7 @@ const BUS_STOP_CLEAR_M = 3.5;
 interface LampPass {
   readonly lanes: (lane: WorldCompiledLane) => boolean;
   readonly stepM: number;
-  readonly crossingPadM: number;
+  readonly crossingPadM: typeof JUNCTION_PAD.arterial | typeof JUNCTION_PAD.secondary;
   readonly keepBusStop: boolean;
   readonly idPrefix: string;
 }
@@ -33,14 +32,14 @@ const LAMP_PASSES: readonly LampPass[] = [
   {
     lanes: isArterialLane,
     stepM: ARTERIAL_LAMP_STAGGER_M,
-    crossingPadM: 2.9,
+    crossingPadM: JUNCTION_PAD.arterial,
     keepBusStop: true,
     idPrefix: 'arterial_modern_streetlight',
   },
   {
     lanes: isSecondaryOrAlley,
     stepM: SIDE_STREET_LAMP_PITCH_M,
-    crossingPadM: 2.6,
+    crossingPadM: JUNCTION_PAD.secondary,
     keepBusStop: false,
     idPrefix: 'side_modern_streetlight',
   },
@@ -49,16 +48,12 @@ const LAMP_PASSES: readonly LampPass[] = [
 const isBusStopSpot = (sample: LaneSample): boolean =>
   sample.totalLen >= 10 && Math.abs(sample.dist - sample.totalLen * 0.5) <= BUS_STOP_CLEAR_M;
 
-const runLampPass = (
-  ctx: DressingCtx,
-  intersections: readonly UrbanIntersection[],
-  pass: LampPass,
-): void => {
+const runLampPass = (ctx: DressingCtx, intersections: UrbanJunctions, pass: LampPass): void => {
   const halfDepth = propSpecOf('modern_streetlight').half[1];
   let seq = 0;
   for (const lane of ctx.lanes.filter(pass.lanes)) {
     sampleLanePoints(lane, pass.stepM).forEach((sample, idx) => {
-      if (nearIntersection(sample.at[0], sample.at[1], intersections, pass.crossingPadM)) return;
+      if (intersections.near(sample.at[0], sample.at[1], pass.crossingPadM)) return;
       if (pass.keepBusStop && isBusStopSpot(sample)) return;
       const poses = curbPoses(sample, lane.width, halfDepth, idx % 2 === 0 ? 1 : -1);
       const id = `${pass.idPrefix}_${seq + 1}`;
@@ -72,9 +67,6 @@ const runLampPass = (
  * their kerb spots: staggered arterial streetlights clear of crossings and the bus stop, then
  * lamps along secondary streets and back alleys so every street reads lit at dusk and night.
  */
-export const dressStreetLamps = (
-  ctx: DressingCtx,
-  intersections: readonly UrbanIntersection[],
-): void => {
+export const dressStreetLamps = (ctx: DressingCtx, intersections: UrbanJunctions): void => {
   for (const pass of LAMP_PASSES) runLampPass(ctx, intersections, pass);
 };

@@ -1,9 +1,14 @@
+import {
+  urbanJunctions,
+  JUNCTION_PAD,
+  type UrbanJunctions,
+  type UrbanIntersection,
+} from './junctions';
 import type { WorldCompiledLane } from '../contract';
 import {
   gridCellIndex,
   type PlannedVillage,
   type StreetEdge,
-  type StreetNode,
   type VillageTerrainEnv,
   type Xz,
 } from './contract';
@@ -94,55 +99,6 @@ export const repavePlaza = (
   }
 };
 
-export interface UrbanIntersection {
-  readonly node: StreetNode;
-  readonly boxHalf: number;
-  readonly branches: readonly { readonly edge: StreetEdge; readonly dir: Xz }[];
-}
-
-const edgeOutgoingDir = (edge: StreetEdge, fromStart: boolean): Xz | null => {
-  const pts = edge.points;
-  if (pts.length < 2) return null;
-  const a = fromStart ? pts[0]! : pts[pts.length - 1]!;
-  const b = fromStart ? pts[1]! : pts[pts.length - 2]!;
-  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  return len > 1e-4 ? [(b[0] - a[0]) / len, (b[1] - a[1]) / len] : null;
-};
-
-export const collectUrbanIntersections = (
-  village: PlannedVillage,
-): readonly UrbanIntersection[] => {
-  const byNode = new Map<string, { edge: StreetEdge; dir: Xz }[]>();
-  for (const edge of village.streetGraph.edges) {
-    const startDir = edgeOutgoingDir(edge, true);
-    if (startDir) {
-      const list = byNode.get(edge.fromId) ?? [];
-      list.push({ edge, dir: startDir });
-      byNode.set(edge.fromId, list);
-    }
-    const endDir = edgeOutgoingDir(edge, false);
-    if (endDir) {
-      const list = byNode.get(edge.toId) ?? [];
-      list.push({ edge, dir: endDir });
-      byNode.set(edge.toId, list);
-    }
-  }
-  const out: UrbanIntersection[] = [];
-  for (const node of village.streetGraph.nodes) {
-    const branches = byNode.get(node.id) ?? [];
-    if (branches.length < 2) continue;
-    const isCorner =
-      branches.length === 2 &&
-      Math.abs(
-        branches[0]!.dir[0] * branches[1]!.dir[0] + branches[0]!.dir[1] * branches[1]!.dir[1],
-      ) < 0.85;
-    if (branches.length < 3 && !isCorner && node.kind !== 'plaza') continue;
-    const maxW = Math.max(...branches.map((b) => b.edge.width));
-    out.push({ node, boxHalf: maxW * 0.5 + 0.5, branches });
-  }
-  return out;
-};
-
 const ROADWAY_MASK = 0.85;
 
 interface PavingGridBounds {
@@ -170,7 +126,7 @@ const expandWorldBox = (box: WorldBox, x: number, z: number, radius: number): vo
 
 const expandUrbanCrosswalkBounds = (box: WorldBox, village: PlannedVillage): void => {
   if (village.regime !== 'modern_urban') return;
-  for (const ix of collectUrbanIntersections(village)) {
+  for (const ix of urbanJunctions(village.streetGraph).ordered) {
     const maxCrosswalkHalfW = Math.max(1.2, ix.boxHalf - 0.85);
     expandWorldBox(
       box,
@@ -259,18 +215,9 @@ export const keepRoadway = (
   };
 };
 
-const isNearIntersection = (
-  wx: number,
-  wz: number,
-  intersections: readonly UrbanIntersection[],
-): boolean =>
-  intersections.some(
-    (ix) => Math.hypot(wx - ix.node.pos[0], wz - ix.node.pos[1]) <= ix.boxHalf + 2.6,
-  );
-
 const stampUrbanLaneCenter = (
   lane: WorldCompiledLane,
-  intersections: readonly UrbanIntersection[],
+  intersections: UrbanJunctions,
   env: VillageTerrainEnv,
   buildingsMask: Uint8Array,
 ): void => {
@@ -287,7 +234,7 @@ const stampUrbanLaneCenter = (
       const t = s / steps;
       const [wx, wz] = [a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t];
       const dist = arcLen + segLen * t;
-      if (isNearIntersection(wx, wz, intersections)) continue;
+      if (intersections.near(wx, wz, JUNCTION_PAD.secondary)) continue;
       const idx = gridCellIndex(env, wx, wz);
       if (buildingsMask[idx] || env.roadMask[idx]! < 0.9) continue;
       env.roadSurface[idx] =
@@ -343,9 +290,9 @@ export const stampModernUrbanRoadMarkings = (
 ): void => {
   if (village.regime !== 'modern_urban') return;
   const streets = lanes.filter((l) => l.targetAlias === undefined);
-  const intersections = collectUrbanIntersections(village);
+  const intersections = urbanJunctions(village.streetGraph);
   for (const lane of streets) stampUrbanLaneCenter(lane, intersections, env, buildingsMask);
-  stampUrbanCrosswalks(intersections, env, buildingsMask);
+  stampUrbanCrosswalks(intersections.ordered, env, buildingsMask);
 };
 
 /**

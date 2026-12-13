@@ -9,6 +9,7 @@ import {
   worldGridIndex,
   type WorldWalkContext,
 } from '../walkability';
+import { WorldSpatialBins } from '../spatialBins';
 import type { Xz } from './contract';
 import { isWorldPropAsset, propSpecOf } from './propCatalog';
 
@@ -122,6 +123,29 @@ const blockTop = (b: WorldZ3VoxelBlock): number => {
   return b.y + (isLow ? 0.5 : 1);
 };
 
+const civilBins = new WeakMap<readonly WorldZ3VoxelBlock[], WorldSpatialBins<WorldZ3VoxelBlock>>();
+
+/** Both slope sampling and masonry use the same local candidates, including neighbouring owners. */
+const localSurfaceContext = (ctx: WorldWalkContext, e: Extent): WorldWalkContext => {
+  const blocks = ctx.civilBlocks;
+  if (!blocks?.length) return ctx;
+  let bins = civilBins.get(blocks);
+  if (!bins) {
+    bins = new WorldSpatialBins<WorldZ3VoxelBlock>(16);
+    for (const block of blocks) {
+      if (block.kind !== 'foundation') bins.addPoint(block.x, block.z, block);
+    }
+    civilBins.set(blocks, bins);
+  }
+  const civilBlocks = bins.query({
+    minX: e.x0,
+    maxX: e.x0 + e.w - 1,
+    minZ: e.z0,
+    maxZ: e.z0 + e.d - 1,
+  });
+  return { ...ctx, civilBlocks };
+};
+
 /** Standing height of every cell: ground or deck, raised by whatever masonry is built on it. */
 const surfaceLevels = (ctx: WorldWalkContext, e: Extent): Float32Array => {
   const levels = new Float32Array(e.w * e.d);
@@ -131,7 +155,7 @@ const surfaceLevels = (ctx: WorldWalkContext, e: Extent): Float32Array => {
   const built = new Map<number, number>();
   for (const b of ctx.civilBlocks ?? []) {
     const [x, z] = [b.x - e.x0, b.z - e.z0];
-    if (b.kind === 'foundation' || x < 0 || z < 0 || x >= e.w || z >= e.d) continue;
+    if (x < 0 || z < 0 || x >= e.w || z >= e.d) continue;
     const cell = z * e.w + x;
     built.set(cell, Math.max(built.get(cell) ?? -Infinity, blockTop(b)));
   }
@@ -158,6 +182,7 @@ class SettlementWalk implements VillageWalk {
   private readonly cost: Float32Array;
   /** Scratch of the one search in progress: effort to the goal, and the next cell towards it. */
   private readonly dist: Float64Array;
+  private readonly visited: number[] = [];
   private readonly next: Int32Array;
   private readonly heap = new MinHeap(256);
 
@@ -165,9 +190,9 @@ class SettlementWalk implements VillageWalk {
     const e = extentOf(s, ctx.heightfield.size);
     this.e = e;
     this.solid = stampObstacles(s, e);
-    this.levels = surfaceLevels(ctx, e);
+    this.levels = surfaceLevels(localSurfaceContext(ctx, e), e);
     this.open = openCells(ctx, e, this.solid);
-    this.dist = new Float64Array(this.open.length);
+    this.dist = new Float64Array(this.open.length).fill(Infinity);
     this.next = new Int32Array(this.open.length);
     const { roadMask } = ctx.heightfield;
     this.cost = Float32Array.from(this.levels, (_, i) => {
@@ -252,7 +277,10 @@ class SettlementWalk implements VillageWalk {
   pathTo(from: number, goal: number, within?: ReadonlySet<number>): readonly number[] | null {
     if (!this.canUse(from, within) || !this.canUse(goal, within)) return null;
     const { dist, next, heap } = this;
-    dist.fill(Infinity);
+    // Include unsettled frontier cells from an early return as well as exhausted searches.
+    for (const cell of this.visited) dist[cell] = Infinity;
+    this.visited.length = 0;
+    this.visited.push(goal);
     heap.clear();
     dist[goal] = 0;
     next[goal] = -1;
@@ -272,6 +300,7 @@ class SettlementWalk implements VillageWalk {
       const to = cell + dz * this.e.w + dx;
       const total = dist[cell]! + this.stepCost(cell, dx, dz);
       if (!(total < dist[to]!) || (within && !within.has(to))) continue;
+      if (dist[to] === Infinity) this.visited.push(to);
       dist[to] = total;
       next[to] = cell;
       heap.push(to, total);

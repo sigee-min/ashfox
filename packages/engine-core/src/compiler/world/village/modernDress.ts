@@ -1,7 +1,12 @@
 import type { WorldCompiledLane } from '../contract';
 import { hash2d, type Xz } from './contract';
 import { signMounts } from './facade';
-import { collectUrbanIntersections, type UrbanIntersection } from './paving';
+import {
+  urbanJunctions,
+  JUNCTION_PAD,
+  type UrbanIntersection,
+  type UrbanJunctions,
+} from './junctions';
 import { propSpecOf, type WorldPropAsset } from './propCatalog';
 import { placeProp, placeTree, tryMountProp, type DressingCtx, type PropPose } from './propSite';
 import { anchorPoses, yardPoint, type BuildingYard } from './yardAnchors';
@@ -11,7 +16,6 @@ import {
   dirDeg,
   isArterialLane,
   isSecondaryOrAlley,
-  nearIntersection,
   sampleLanePoints,
   STREET_CROWN_M,
   type LaneSample,
@@ -79,13 +83,10 @@ const intersectionSignalPoses = (
 };
 
 /** Places traffic signals at 4-way, T-intersections, and arterial corners behind crosswalks. */
-const dressUrbanIntersections = (
-  ctx: DressingCtx,
-  intersections: readonly UrbanIntersection[],
-): void => {
+const dressUrbanIntersections = (ctx: DressingCtx, intersections: UrbanJunctions): void => {
   const maxPerIx = ctx.village.dressing === 'low' ? 2 : 4;
   let seq = 0;
-  for (const ix of intersections) {
+  for (const ix of intersections.ordered) {
     const hasArterial = ix.branches.some((b) => b.edge.rank === 'avenue' || b.edge.rank === 'ring');
     if (ix.branches.length < 3 && !hasArterial) continue;
     let placedHere = 0;
@@ -167,10 +168,7 @@ const dressArterialCurbPair = (
 };
 
 /** Alternating catalog street trees in grates and bollards, a mid-block bus shelter, and bins. */
-const dressArterialBoulevards = (
-  ctx: DressingCtx,
-  intersections: readonly UrbanIntersection[],
-): void => {
+const dressArterialBoulevards = (ctx: DressingCtx, intersections: UrbanJunctions): void => {
   const stepM =
     ctx.village.dressing === 'high' ? 4.8 : ctx.village.dressing === 'medium' ? 5.8 : 8.5;
   let seq = 0;
@@ -180,7 +178,7 @@ const dressArterialBoulevards = (
     let placedBus = ctx.village.dressing === 'low';
     for (let idx = 0; idx < samples.length; idx += 1) {
       const sample = samples[idx]!;
-      if (nearIntersection(sample.at[0], sample.at[1], intersections, 2.9)) continue;
+      if (intersections.near(sample.at[0], sample.at[1], JUNCTION_PAD.arterial)) continue;
       const isMid =
         !placedBus &&
         sample.totalLen >= 10 &&
@@ -203,7 +201,7 @@ interface AlleyCounters {
 const dressAlleyLane = (
   ctx: DressingCtx,
   lane: WorldCompiledLane,
-  intersections: readonly UrbanIntersection[],
+  intersections: UrbanJunctions,
   stepM: number,
   counters: AlleyCounters,
 ): void => {
@@ -211,7 +209,7 @@ const dressAlleyLane = (
   const binHalf = propSpecOf('urban_trash_bin').half[1];
   const lanePoles: AcceptedPole[] = [];
   sampleLanePoints(lane, stepM).forEach((sample, idx) => {
-    if (nearIntersection(sample.at[0], sample.at[1], intersections, 2.6)) return;
+    if (intersections.near(sample.at[0], sample.at[1], JUNCTION_PAD.secondary)) return;
     counters.poleSeq += 1;
     const placed = placeProp(
       ctx,
@@ -239,10 +237,7 @@ const dressAlleyLane = (
 };
 
 /** Utility pole cadence with pole-to-pole overhead wires along secondary streets & back-alleys + bins. */
-const dressSecondaryAndAlleys = (
-  ctx: DressingCtx,
-  intersections: readonly UrbanIntersection[],
-): void => {
+const dressSecondaryAndAlleys = (ctx: DressingCtx, intersections: UrbanJunctions): void => {
   const stepM =
     ctx.village.dressing === 'high' ? 6.5 : ctx.village.dressing === 'medium' ? 8.0 : 11.0;
   const counters: AlleyCounters = { poleSeq: 0, wireSeq: 0, binSeq: 0 };
@@ -375,10 +370,7 @@ const PARKED_CYCLE: readonly WorldPropAsset[] = [
 ];
 
 /** Places curbside parked sedans, vans, and delivery scooters clear of crosswalks and driveways. */
-const dressCurbsideVehicles = (
-  ctx: DressingCtx,
-  intersections: readonly UrbanIntersection[],
-): void => {
+const dressCurbsideVehicles = (ctx: DressingCtx, intersections: UrbanJunctions): void => {
   if (ctx.village.dressing === 'low') return;
   const stepM = ctx.village.dressing === 'high' ? 11.5 : 14.5;
   let seq = 0;
@@ -387,7 +379,7 @@ const dressCurbsideVehicles = (
     const samples = sampleLanePoints(lane, stepM);
     for (let idx = 0; idx < samples.length; idx += 1) {
       const sample = samples[idx]!;
-      if (nearIntersection(sample.at[0], sample.at[1], intersections, 4.8)) continue;
+      if (intersections.near(sample.at[0], sample.at[1], JUNCTION_PAD.vehicle)) continue;
       const asset = PARKED_CYCLE[(seq + idx) % PARKED_CYCLE.length]!;
       const halfAcross = propSpecOf(asset).half[0];
       const side: 1 | -1 = (idx & 1) === 0 ? 1 : -1;
@@ -403,7 +395,7 @@ const dressCurbsideVehicles = (
 
 /** Deterministic, collision-checked street, frontage, and back-alley dressing for `modern_urban`. */
 export const dressModernUrban = (ctx: DressingCtx, yards: readonly BuildingYard[]): void => {
-  const intersections = collectUrbanIntersections(ctx.village);
+  const intersections = urbanJunctions(ctx.village.streetGraph);
   dressUrbanIntersections(ctx, intersections);
   dressStreetLamps(ctx, intersections);
   dressArterialBoulevards(ctx, intersections);

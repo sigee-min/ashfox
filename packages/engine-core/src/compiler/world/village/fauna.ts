@@ -91,16 +91,24 @@ const yardGround = (walk: VillageWalk, yard: AnimalYard): readonly number[] => {
       if (yard.accepts(x, z)) cells.push(cell);
     }
   }
+  return largestYardPatch(walk, cells);
+};
+
+export const largestYardPatch = (
+  walk: Pick<VillageWalk, 'patchFrom'>,
+  cells: readonly number[],
+): readonly number[] => {
   const inYard = new Set(cells);
-  let best: readonly number[] = [];
-  while (inYard.size > best.length) {
-    const seed = inYard.values().next().value!;
+  let best: ReadonlySet<number> = new Set();
+  // Scan seeds once in reading order. A tie always belongs to the first patch.
+  for (const seed of cells) {
+    if (inYard.size <= best.size) break;
+    if (!inYard.has(seed)) continue;
     const reached = walk.patchFrom(seed, inYard);
-    const patch = [...inYard].filter((c) => reached.has(c));
-    for (const c of patch) inYard.delete(c);
-    if (patch.length > best.length) best = patch;
+    for (const cell of reached) inYard.delete(cell);
+    if (reached.size > best.size) best = reached;
   }
-  return best;
+  return cells.filter((cell) => best.has(cell));
 };
 
 const wander = (
@@ -128,10 +136,11 @@ const wander = (
 /** Hens behind farmhouses and some cottages, sheep or cattle on every pasture. */
 export const planAnimals = (
   s: WorldCompiledSettlement,
-  walk: VillageWalk,
+  getWalk: () => VillageWalk,
 ): readonly WorldAnimal[] => {
   if (s.regime === 'modern_urban') return [];
   return [...henYards(s), ...pastures(s)].flatMap((yard) => {
+    const walk = getWalk();
     const ground = yardGround(walk, yard);
     if (ground.length < MIN_YARD_CELLS) return [];
     return Array.from({ length: yard.count }, (_, i): readonly WorldAnimal[] => {

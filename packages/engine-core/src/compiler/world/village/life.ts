@@ -6,6 +6,7 @@ import {
   type WorldAmbientPresetMap,
 } from '../../../../../../packages/library/sdk/spec/ambient';
 import type { WorldAmbientEmitter } from '../../../../../../packages/library/sdk/spec/worldManifest';
+import { createLazyValue } from '../../../lazy';
 import type { ResolvedWorldAmbient } from '../ambientDesign';
 import type { WorldCompiledSettlement, WorldCompiledPoi, WorldScatterInstance } from '../contract';
 import type { WorldLightEnclosure, WorldWeatherPresetSpec } from '../contractWorldEnv';
@@ -106,10 +107,10 @@ export const compileWorldLife = (
 ): WorldLifeState | undefined => {
   const parts = walkCtx.settlements.map((s) => {
     const buildings = buildingsBySettlement.get(s.name) ?? [];
-    const walk = createVillageWalk(walkCtx, s);
-    const animals = planAnimals(s, walk);
+    const getWalk = createLazyValue(() => createVillageWalk(walkCtx, s));
+    const animals = planAnimals(s, getWalk);
     return {
-      residents: planResidents(s, walk),
+      residents: planResidents(s, getWalk),
       animals,
       flocks: birdsOver(s, buildings),
       vehicles: planVehicles(s),
