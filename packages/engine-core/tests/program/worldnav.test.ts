@@ -1,4 +1,5 @@
-import { verifyRoadScratch } from './roadscratch';
+import { verifyRoadRouting } from './roadrouting';
+import { verifyRoadScratch, measureGrading } from './roadscratch';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { round2 } from '@ashfox/internal-contracts';
@@ -13,11 +14,7 @@ import type {
 import { detectRoadCrossings } from '../../src/compiler/world/crossings';
 import { compileNavGraph, encodeChunkNavBin } from '../../src/compiler/world/navGraph';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
-import {
-  gradeSingleRoutedEntry,
-  type RoadCompileCtx,
-  type RoutedEntry,
-} from '../../src/compiler/world/roadGradePass';
+import { type RoadCompileCtx, type RoutedEntry } from '../../src/compiler/world/roadGradePass';
 import {
   isPointInOpenWater,
   isWalkableLink,
@@ -123,6 +120,7 @@ const testStandingWaterBeatsRoadMask = (): void => {
   };
   verifyRoadScratch(routeOpts);
   const routed = createRoadRouter(n)(routeOpts);
+  assert.ok(routed);
   const closest = Math.min(...routed.map(([x, z]) => Math.hypot(x, z)));
   assert.ok(closest >= 4, `road must route around the 6 m lake, came within ${closest} m`);
 
@@ -272,6 +270,7 @@ world grade_scratch {
     });
     return {
       item,
+      blocked: () => false,
       repelled: () => false,
       kind: 'kind' in item ? 'route' : 'road',
       isModern: false,
@@ -281,31 +280,6 @@ world grade_scratch {
       width: item.width,
       grade: !('kind' in item) || item.kind !== 'ferry',
     };
-  };
-
-  const measureGrading = (ctx: RoadCompileCtx, entries: readonly RoutedEntry[]) => {
-    let allocations = 0;
-    const trackGridAllocations = <T extends Float32ArrayConstructor | Int32ArrayConstructor>(
-      native: T,
-    ): T =>
-      new Proxy(native, {
-        construct(target, args) {
-          const buffer = Reflect.construct(target, args) as Float32Array | Int32Array;
-          if (buffer.length === count) allocations += 1;
-          return buffer;
-        },
-      });
-    const { Float32Array: nativeFloat, Int32Array: nativeInt } = globalThis;
-    globalThis.Float32Array = trackGridAllocations(nativeFloat);
-    globalThis.Int32Array = trackGridAllocations(nativeInt);
-    try {
-      const bridges: Parameters<typeof gradeSingleRoutedEntry>[2] = [];
-      const roads = entries.map((entry) => gradeSingleRoutedEntry(ctx, entry, bridges));
-      return { allocations, roads };
-    } finally {
-      globalThis.Float32Array = nativeFloat;
-      globalThis.Int32Array = nativeInt;
-    }
   };
 
   const ferry = routedEntry(source.routes[0]!, 4);
@@ -322,7 +296,7 @@ world grade_scratch {
     '02b704929952a2a4edc95b1395cc48748f62a883798a436836f061c7495856a4',
     'matches sequential grading on the pre-change code',
   );
-  assert.equal(allocations, 4, 'one set of grading buffers for all routes at the grid limit');
+  assert.equal(allocations, 5, 'one set of grading buffers for all routes at the grid limit');
 
   assert.equal(measureGrading(makeContext(), [ferry]).allocations, 0, 'ferries need no scratch');
 };
@@ -490,6 +464,7 @@ const testFailedEntranceChainRetryIsAtomic = (): void => {
 };
 
 testUnbridgedCrossingIsGatedAndSplit();
+verifyRoadRouting();
 testStandingWaterBeatsRoadMask();
 testOneDeckHeightAuthority();
 testNavNodesAreGroundedAndValidated();

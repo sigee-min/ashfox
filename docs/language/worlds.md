@@ -54,6 +54,8 @@ Trees are catalog structures. Import a `role = tree` species under its own speci
 
 Settlement placement aligns each rotated footprint to the world voxel grid, so the shell and mounted interior share the same position for both odd and even dimensions. Chunk metadata carries every exact, greedily merged collider box for the placed architecture. The mounted structure's playable metadata keeps interior prop collision. Walk through an authored doorway to enter a village building. Portals can connect to dungeons and other separate spaces. The chunk performance audit enforces the GLB byte budget, and the chunk metadata reports the complete box array and its count.
 
+Each road or route has its own waypoint clearances. If obstacles leave no path between waypoints, compilation reports `world.layout` on that declaration. Move the waypoint or open a gap in the obstruction.
+
 ### Look
 
 A world's look comes from one preset design in the standard library module `std/core/look/presets`: sky, sun, sky and ground bounce, fog, clouds, exposure, grade, bloom, block light and the anchor time stage. `look { preset = golden_hour; }` selects the `GoldenHour` design; the other block fields override that preset's sun and fog, and `clouds` / `valley_mist` replace its cloud deck or add a valley mist band. A world that imports its own look module can use `preset = mylook.Dusk;`, where `Dusk` is an exported design that declares every field of the std presets. An unknown preset or field fails with a `world.syntax` diagnostic at its line. The resolved look is written to the `.world.json` `atmosphere` record and drives the runtime time stages.

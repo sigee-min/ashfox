@@ -241,12 +241,15 @@ export interface WorldStructureInteriorProp {
 
 export type WorldZ3BlockShape = 'full' | 'stair' | 'slab' | 'wall' | 'fence' | 'lantern';
 
+export const ARCH_TILE = 'bridge_arch';
+export const SAND_TILE = 'beach_sand';
+
 export type WorldZ3TileRole =
   | 'cobble_road'
   | 'stone_brick'
   | 'mossy_stone_bricks'
   | 'moss'
-  | 'bridge_arch'
+  | typeof ARCH_TILE
   | 'bridge_timber'
   | 'spruce_timber'
   | 'spruce_planks'
@@ -257,7 +260,7 @@ export type WorldZ3TileRole =
   | 'dirt_path'
   | 'dirt'
   | 'riverbed_pebble'
-  | 'beach_sand'
+  | typeof SAND_TILE
   | 'lantern';
 
 export type WorldZ3AssemblyKind =

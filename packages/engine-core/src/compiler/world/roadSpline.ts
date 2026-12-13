@@ -202,25 +202,62 @@ const isPolylineBlocked = (
   return false;
 };
 
-/** Converts an 8-dir A* polyline into a Douglas-Peucker + Centripetal Catmull-Rom + arc-length resampled spline. */
+// Walk grid boundaries so a short crossing near a cell corner cannot fall between samples.
+const crossesSolid = (
+  a: readonly [number, number],
+  b: readonly [number, number],
+  cellSize: number,
+  size: number,
+  solid: (x: number, z: number) => boolean,
+) => {
+  const grid = (v: number) => (v + size / 2) / cellSize;
+  const x = grid(a[0]),
+    z = grid(a[1]);
+  const dx = grid(b[0]) - x,
+    dz = grid(b[1]) - z;
+  const sx = Math.sign(dx),
+    sz = Math.sign(dz);
+  let gx = Math.round(x),
+    gz = Math.round(z);
+  const endX = Math.round(grid(b[0])),
+    endZ = Math.round(grid(b[1]));
+  while (gx !== endX || gz !== endZ) {
+    const tx = gx === endX ? Infinity : (gx + sx * 0.5 - x) / dx;
+    const tz = gz === endZ ? Infinity : (gz + sz * 0.5 - z) / dz;
+    if (tx <= tz) gx += sx;
+    if (tz <= tx) gz += sz;
+    if (solid(gx * cellSize - size / 2, gz * cellSize - size / 2)) return true;
+  }
+  return false;
+};
+
+/** Converts a 16-dir A* polyline into a Douglas-Peucker + Centripetal Catmull-Rom + arc-length resampled spline. */
 export const smoothLegToSpline = (
   raw: readonly (readonly [number, number])[],
   cellSize: number,
   width: number,
-  isBlocked?: (x: number, z: number) => boolean,
-): [number, number][] => {
+  isBlocked: (x: number, z: number) => boolean,
+  solid: (x: number, z: number) => boolean,
+  size: number,
+): [number, number][] | null => {
+  const clear = (pts: readonly (readonly [number, number])[]) =>
+    pts.length > 0 &&
+    !solid(...pts[0]!) &&
+    pts.every((p, i) => !i || !crossesSolid(pts[i - 1]!, p, cellSize, size, solid));
   const eps = Math.max(2.0, Math.min(cellSize * 2.8, width * 0.7));
   const maxCtrlSpan = Math.max(12, cellSize * 7);
   const ctrl = relaxControlPoints2d(simplifyAndSubdivide2d(raw, eps, maxCtrlSpan), 2);
   const smoothed = resampleByArcLength2d(sampleCatmullRomCurve(ctrl, cellSize), cellSize);
-  if (!isBlocked || !isPolylineBlocked(smoothed, isBlocked, cellSize)) return smoothed;
+  if (!isPolylineBlocked(smoothed, isBlocked, cellSize) && clear(smoothed)) return smoothed;
   const tightCtrl = simplifyAndSubdivide2d(
     raw,
     Math.min(1.0, cellSize * 0.6),
     Math.max(8, cellSize * 4),
   );
   const tight = resampleByArcLength2d(sampleCatmullRomCurve(tightCtrl, cellSize), cellSize);
-  return isPolylineBlocked(tight, isBlocked, cellSize)
-    ? resampleByArcLength2d(raw, cellSize)
-    : tight;
+  if (!isPolylineBlocked(tight, isBlocked, cellSize) && clear(tight)) return tight;
+  // Repulsion and water are soft costs. Only solid obstacles invalidate the original route.
+  const resampled = resampleByArcLength2d(raw, cellSize);
+  if (clear(resampled)) return resampled;
+  return clear(raw) ? raw.map(([x, z]) => [x, z]) : null;
 };

@@ -1,3 +1,4 @@
+import { roadSurfaceAt } from '../../../../compiler/world/roadSurface';
 import {
   WORLD_BIOME_IDS,
   type WorldBiomeId,
@@ -173,9 +174,9 @@ const shadeTopDownPixel = (
   const biome = WORLD_BIOME_IDS[hf.biomes[idx]!] ?? 'temperate_grass';
   const rMask = hf.roadMask[idx]!;
   const rSurf = hf.roadSurface[idx]!;
-  const isAsphalt =
-    rSurf === 5 || rSurf === 7 || rSurf === 8 || rSurf === 12 || rSurf === 14 || rSurf === 15;
-  const isConcrete = rSurf === 6 || rSurf === 9 || rSurf === 10 || rSurf === 11 || rSurf === 13;
+  const mapColor = roadSurfaceAt(rSurf).mapColor;
+  const isAsphalt = mapColor === 'asphalt';
+  const isConcrete = mapColor === 'concrete';
   const roadCol: readonly [number, number, number] = isAsphalt
     ? [68, 72, 78]
     : isConcrete

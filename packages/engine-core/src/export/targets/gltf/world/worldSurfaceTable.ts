@@ -1,3 +1,4 @@
+import { roadSurfaceAt } from '../../../../compiler/world/roadSurface';
 import {
   WORLD_BIOME_IDS,
   type WorldBiomeId,
@@ -99,64 +100,13 @@ export const classifyWaterBand = (depth: number, shore: boolean): number => {
   return 3;
 };
 
-interface RoadCrossSectionProfile {
-  readonly coreMin: number;
-  readonly coreTile: TerrainAtlasTile;
-  readonly edgeMin: number;
-  readonly edgeTile: TerrainAtlasTile;
-  readonly topRot90?: boolean;
-}
-
-/**
- * Deterministic architectural road cross-section profiles keyed by encoded `roadSurface`:
- * `0 = cobble`, `1 = dirt`, `2 = stone`, `3 = gravel`, `4 = sand`, `5 = asphalt`, `6 = concrete`,
- * `7 = asphalt_lane_dashed`, `8 = asphalt_crosswalk`, `9 = sidewalk_paver`, `10 = curb_stone`,
- * `11 = storm_drain_grate`, `12 = manhole_cover`, `13 = tree_grate`,
- * `14 = asphalt_lane_dashed (E-W)`, `15 = asphalt_crosswalk (E-W)`.
- * Classifies each road column strictly by cross-section band (`roadMaskVal`) with zero random noise.
- */
-const ROAD_CROSS_SECTIONS: readonly RoadCrossSectionProfile[] = [
-  { coreMin: 0.52, coreTile: 'cobble_road', edgeMin: 0.36, edgeTile: 'bridge_arch' },
-  { coreMin: 0.6, coreTile: 'dirt_path', edgeMin: 0.36, edgeTile: 'dirt' },
-  { coreMin: 0.52, coreTile: 'bridge_arch', edgeMin: 0.36, edgeTile: 'bridge_arch' },
-  { coreMin: 0.6, coreTile: 'riverbed_pebble', edgeMin: 0.36, edgeTile: 'dirt_path' },
-  { coreMin: 0.6, coreTile: 'beach_sand', edgeMin: 0.36, edgeTile: 'dirt_path' },
-  { coreMin: 0.72, coreTile: 'asphalt_road', edgeMin: 0.42, edgeTile: 'concrete_slab' },
-  { coreMin: 0.42, coreTile: 'concrete_slab', edgeMin: 0.42, edgeTile: 'concrete_slab' },
-  { coreMin: 0.72, coreTile: 'asphalt_lane_dashed', edgeMin: 0.42, edgeTile: 'asphalt_road' },
-  { coreMin: 0.72, coreTile: 'asphalt_crosswalk', edgeMin: 0.42, edgeTile: 'asphalt_road' },
-  { coreMin: 0.42, coreTile: 'sidewalk_paver', edgeMin: 0.36, edgeTile: 'sidewalk_paver' },
-  { coreMin: 0.42, coreTile: 'curb_stone', edgeMin: 0.36, edgeTile: 'curb_stone' },
-  { coreMin: 0.42, coreTile: 'storm_drain_grate', edgeMin: 0.36, edgeTile: 'curb_stone' },
-  { coreMin: 0.72, coreTile: 'manhole_cover', edgeMin: 0.42, edgeTile: 'asphalt_road' },
-  { coreMin: 0.42, coreTile: 'tree_grate', edgeMin: 0.36, edgeTile: 'sidewalk_paver' },
-  {
-    coreMin: 0.72,
-    coreTile: 'asphalt_lane_dashed',
-    edgeMin: 0.42,
-    edgeTile: 'asphalt_road',
-    topRot90: true,
-  },
-  {
-    coreMin: 0.72,
-    coreTile: 'asphalt_crosswalk',
-    edgeMin: 0.42,
-    edgeTile: 'asphalt_road',
-    topRot90: true,
-  },
-  { coreMin: 0.72, coreTile: 'asphalt_lane_dashed', edgeMin: 0.42, edgeTile: 'asphalt_road' },
-  { coreMin: 0.72, coreTile: 'asphalt_crosswalk', edgeMin: 0.42, edgeTile: 'asphalt_road' },
-  { coreMin: 0.42, coreTile: 'curb_stone', edgeMin: 0.36, edgeTile: 'curb_stone' },
-  { coreMin: 0.42, coreTile: 'grass_top', edgeMin: 0.36, edgeTile: 'dirt' },
-];
-
 const ROAD_CROSS_SECTION_MIN_MASK = 0.36;
 
 const classifyRoadCrossSection = (
   roadMaskVal: number,
   roadSurfaceIdx: number,
 ): { readonly tile: TerrainAtlasTile; readonly topRot90: boolean } | null => {
-  const profile = ROAD_CROSS_SECTIONS[roadSurfaceIdx] ?? ROAD_CROSS_SECTIONS[0]!;
+  const profile = roadSurfaceAt(roadSurfaceIdx).section;
   if (roadMaskVal >= profile.coreMin) {
     return { tile: profile.coreTile, topRot90: profile.topRot90 === true };
   }

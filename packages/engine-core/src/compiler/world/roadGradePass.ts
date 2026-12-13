@@ -1,4 +1,5 @@
-import { WORLD_ROAD_SURFACES, type WorldSourceUnit } from '../../project/world/contract';
+import { surfaceIndexOf } from './roadSurface';
+import type { WorldSourceUnit } from '../../project/world/contract';
 import { sampleAndClampPolyline } from './astar';
 import { straightenBridgeDeckPoints, toDeckFootprints } from './bridgeAlign';
 import type { BridgeDeckFootprint } from './bridgeDeck';
@@ -37,6 +38,7 @@ export interface RoutedEntry {
   readonly pts2d: readonly Xz[];
   readonly width: number;
   readonly grade: boolean;
+  readonly blocked: (index: number) => boolean;
   readonly repelled: (index: number) => boolean;
 }
 
@@ -80,7 +82,7 @@ export const buildRouteOpts = (
   width: item.width,
   maxSlope: bridges.length > 0 ? item.maxSlope * 0.94 : item.maxSlope,
   surface: item.surface,
-  surfaceIndex: Math.max(0, WORLD_ROAD_SURFACES.indexOf(item.surface)),
+  surfaceIndex: surfaceIndexOf(item.surface),
   gradeTerrain: !('kind' in item) || item.kind !== 'ferry',
   heights: ctx.heights,
   roadMask: ctx.roadMask,
@@ -89,7 +91,6 @@ export const buildRouteOpts = (
   waterLevel: ctx.water.waterLevel,
   ...(ctx.water.floodFloor ? { floodFloor: ctx.water.floodFloor } : {}),
   lockedPads: ctx.lockedPads,
-  buildings: ctx.buildings,
   blocked,
   repelled,
   ...(ctx.caveTunnels.length > 0 ? { caveTunnels: ctx.caveTunnels } : {}),
@@ -139,7 +140,7 @@ const buildSwitchbackOpts = (
   ...(ctx.water.floodFloor ? { floodFloor: ctx.water.floodFloor } : {}),
   lockedPads: ctx.lockedPads,
   roadMask: ctx.roadMask,
-  buildings: ctx.buildings,
+  blocked: entry.blocked,
   repelled: entry.repelled,
   otherBridges,
   zones: ctx.source.zones.map((z) => z.bounds),
@@ -201,6 +202,8 @@ const alignEntryBridgesAndSwitchbacks = (
 };
 
 const createRoadGradeScratch = (sampleCount: number) => ({
+  generation: 0,
+  tags: new Uint32Array(sampleCount),
   baseHeights: new Float32Array(sampleCount),
   roadDist: new Float32Array(sampleCount),
   roadSegIdx: new Int32Array(sampleCount),
@@ -214,11 +217,11 @@ const buildRoadStampContext = (
   decks: readonly BridgeDeckFootprint[],
   scratch: RoadGradeScratch,
 ): RoadStampContext => {
-  // Earlier routes may have reshaped this corridor. Capture the terrain before this route stamps.
-  scratch.baseHeights.set(opts.heights);
-  scratch.roadDist.fill(Infinity);
-  scratch.roadSegIdx.fill(-1);
-  // Switchback scoring reads roadCoreY only after roadSegIdx is set by this route.
+  if (scratch.generation === 0xffffffff) {
+    scratch.tags.fill(0);
+    scratch.generation = 0;
+  }
+  scratch.generation++;
   return {
     ...scratch,
     profile: createRoadProfile(
@@ -236,7 +239,7 @@ const buildRoadStampContext = (
     waterLevel: opts.waterLevel,
     ...(opts.floodFloor ? { floodFloor: opts.floodFloor } : {}),
     lockedPads: opts.lockedPads,
-    buildings: opts.buildings,
+    blocked: opts.blocked,
     ...(opts.caveTunnels?.length
       ? {
           tunnelSkip: (wx: number, wz: number) =>
@@ -301,7 +304,7 @@ export const gradeSingleRoutedEntry = (
     waypoints,
     isModern,
     bridgeBoxes,
-    (index) => ctx.buildings[index] === 1,
+    entry.blocked,
     entry.repelled,
   );
   const graded = gradeRoutedPolyline(

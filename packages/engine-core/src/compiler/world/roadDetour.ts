@@ -15,7 +15,7 @@ export interface SwitchbackOpts {
   readonly floodFloor?: Float32Array;
   readonly lockedPads: Uint8Array;
   readonly roadMask?: Float32Array;
-  readonly buildings: Uint8Array;
+  readonly blocked: (index: number) => boolean;
   readonly repelled: (index: number) => boolean;
   readonly otherBridges?: readonly {
     readonly x: number;
@@ -83,7 +83,7 @@ const isCellClearForDetour = (
   }
   const idx = worldGridIndex(opts, x, z);
   if (
-    opts.buildings[idx] === 1 ||
+    opts.blocked(idx) ||
     opts.lockedPads[idx] === 1 ||
     opts.repelled(idx) ||
     (opts.roadMask?.[idx] ?? 0) >= 0.5
@@ -114,7 +114,7 @@ const isRoadBandClear = (
       if (Math.hypot(wx - px, wz - pz) > opts.roadWidth * 0.45) continue;
       const nIdx = nz * opts.gridSize + nx;
       if (
-        opts.buildings[nIdx] === 1 ||
+        opts.blocked(nIdx) ||
         opts.lockedPads[nIdx] === 1 ||
         opts.repelled(nIdx) ||
         (opts.roadMask?.[nIdx] ?? 0) >= 0.5 ||

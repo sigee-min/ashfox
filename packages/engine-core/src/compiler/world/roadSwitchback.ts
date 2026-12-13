@@ -40,7 +40,7 @@ const buildAnchorMask = (
     if (i === 0 || i === pts.length - 1) return true;
     const idx = worldGridIndex(opts, p[0], p[1]);
     if (opts.lockedPads[idx] === 1) {
-      return opts.buildings[idx] === 1 || !isGateCliffUnlocked(p, pts, opts, firstEndY, lastEndY);
+      return opts.blocked(idx) || !isGateCliffUnlocked(p, pts, opts, firstEndY, lastEndY);
     }
     if (isWaterCell(opts.heights, opts.waterLevel, opts.seaLevel, idx)) return true;
     if (opts.riverMask[idx]! >= 0.08 || plans.some((b) => isNearBridge(p, b))) return true;

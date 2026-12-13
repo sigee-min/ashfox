@@ -19,7 +19,7 @@ import { buildingAt, isUnbuiltGround } from '../../src/compiler/world/village/sh
 import { worldGridIndex } from '../../src/compiler/world/walkability';
 import { resolvePropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { partitionScatterByCost } from '../../src/export/targets/gltf/world/worldScatterInst';
-import { WORLD_ROAD_SURFACES } from '../../src/project/world/contract';
+import { roadSurfaceAt, surfaceIndexOf } from '../../src/compiler/world/roadSurface';
 
 type Settlement = WorldProduct['settlements'][number];
 type Village = NonNullable<Settlement['village']>;
@@ -59,7 +59,7 @@ const testStreetsAreIntimateAndPatched = (w: WorldProduct, s: Settlement): void 
       assert.ok(hf.roadMask[idx]! >= 0.36, `${s.name} ${lane.id} keeps a paved middle`);
       for (const off of [-2, -1, 0, 1, 2]) {
         const i = worldGridIndex(hf, x + off, z + off);
-        const name = hf.roadMask[i]! < 0.36 ? 'turf' : WORLD_ROAD_SURFACES[hf.roadSurface[i]!]!;
+        const name = hf.roadMask[i]! < 0.36 ? 'turf' : roadSurfaceAt(hf.roadSurface[i]!).name;
         laid.set(name, (laid.get(name) ?? 0) + 1);
         cells += 1;
       }
@@ -215,7 +215,7 @@ const testAuthoredHairpin = (): void => {
       [6, 10, 0],
     ],
   };
-  const sand = WORLD_ROAD_SURFACES.indexOf('sand');
+  const sand = surfaceIndexOf('sand');
   const onRoad = 32 * gridSize + 26;
   env.roadMask[onRoad] = 1;
   env.roadSurface[onRoad] = sand;
