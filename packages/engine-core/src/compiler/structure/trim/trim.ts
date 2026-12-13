@@ -231,7 +231,8 @@ const emitCornerPilasters = (t: TrimCtx, beltSet: ReadonlySet<number>): number =
   let count = 0;
   const seen = new Set<number>();
   for (const r of t.ctx.grid.rooms) {
-    if (!r.enclosed) continue;
+    // The paired strips require two perpendicular walls meeting at a box corner.
+    if (!r.enclosed || r.shape === 'octagon') continue;
     const prof = resolveRoomTrimProfile(t.ctx.grid, r.name, t.profile);
     if (!prof.slots.frame.alwaysCornerPilasters && !isTimberRoom(t.ctx.grid, t.ctx.descriptors, r))
       continue;

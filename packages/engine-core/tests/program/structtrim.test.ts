@@ -1,6 +1,9 @@
 import { assertPaneSlots, assertPaneIntervals, assertChimneyMasks } from '../support/trimdetails';
 import {
   baseProbe,
+  bareGrid,
+  trimProbe,
+  fixture,
   assertHeaderContacts,
   assertCorbels,
   assertTrimRuns,
@@ -22,7 +25,7 @@ import {
   isNearEnclosedRoom,
 } from '../../src/compiler/structure/weather/vertexWeather';
 import { emitPlinthCourses } from '../../src/compiler/structure/trim/trimPlinth';
-import { emitArchitecturalTrims } from '../../src/compiler/structure/trim/trim';
+import { emitArchitecturalTrims, emitTrimBoxes } from '../../src/compiler/structure/trim/trim';
 import { resolveTrimProfile } from '../../src/compiler/structure/trim/trimProfile';
 import type { TrimArchKind } from '../../src/compiler/structure/trim/trimSlotPresets';
 import { compileOne, makeBuildingSource, validateGlb } from '../support/trimfixture';
@@ -467,3 +470,22 @@ const pending = main().catch((err) => {
 const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
   .__ashfoxEngineTestPromises;
 if (Array.isArray(bucket)) bucket.push(pending);
+
+for (const shape of ['rect', 'octagon'] as const) {
+  const grid = bareGrid([9, 4, 9], ['minecraft:stone']);
+  for (const x of [1, 7])
+    for (const z of [1, 7]) for (let y = 0; y < 4; y++) grid.voxels[y * 81 + z * 9 + x] = 1;
+  const { t, boxes } = trimProbe({
+    ...grid,
+    rooms: [{ ...fixture.rooms[0]!, enclosed: true, shape, from: [1, 0, 1], to: [7, 3, 7] }],
+  });
+  const profile = resolveTrimProfile('desert');
+  emitTrimBoxes(t.ctx, t.emitBox, t.emitStrut, profile);
+  const pillars = boxes.filter(
+    (b) => b.p[1] === 0 && b.tile === profile.slots.frame.primaryTile && b.to[1] - b.from[1] > 32,
+  );
+  assert.deepEqual(
+    [...new Set(pillars.map((b) => b.p.join(',')))].sort(),
+    shape === 'rect' ? ['1,0,1', '1,0,7', '7,0,1', '7,0,7'] : [],
+  );
+}

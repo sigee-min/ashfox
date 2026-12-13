@@ -101,6 +101,27 @@ structure cozy_hall {
       ],
     },
   };
+  const levels = withProps.lodLevels!;
+  const retained = { ...levels.lod1, instances: withProps.bakedMesh.instances };
+  const reference = { ...withProps, lodLevels: { ...levels, lod1: retained } };
+  let reads = 0;
+  const observed = {
+    ...reference,
+    lodLevels: {
+      ...levels,
+      get lod1() {
+        reads++;
+        return retained;
+      },
+    },
+  };
+  const disabled = buildStructureGlbBytes(observed, { includeLods: false });
+  assert.equal(reads, 0);
+  assert.deepEqual(disabled, buildStructureGlbBytes(withProps, { includeLods: false }));
+  const enabled = buildStructureGlbBytes(observed, { includeLods: true });
+  assert.ok(reads > 0);
+  assert.deepEqual(enabled, buildStructureGlbBytes(reference));
+  assert.notDeepEqual(enabled, disabled);
   const glbBase = buildStructureGlbBytes(base);
   const glbProps = buildStructureGlbBytes(withProps);
   const docBase = parseGlb(glbBase);

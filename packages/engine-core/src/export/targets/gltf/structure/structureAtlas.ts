@@ -2,8 +2,10 @@ import { appendQuadBounds, type UvRemapRect } from '../../../../compiler/structu
 import type { StructureBakedBatch } from '../../../../compiler/structure/contract';
 import {
   appendDemotedFullBatch,
+  countMultiQuadSavings,
   createMeshBatchBuffers,
   finalizeMeshBatchBuffers,
+  splitRepeatEdges,
 } from '../../../../compiler/structure/mesh/atlasDemote';
 import type { TextureAsset } from '../../../../model/texture';
 import type { PackedAtlasLayout } from '../../../../textures/atlas/contract';
@@ -167,6 +169,15 @@ const mergeLayerGeometry = (
   };
 };
 
+function standaloneBatch(batch: StructureBakedBatch): StructureBakedBatch {
+  if (!batch.pomBounds.length) return batch;
+  const geometry = splitRepeatEdges(batch);
+  if (!geometry) return batch;
+  const pomBounds: number[] = [];
+  appendQuadBounds(pomBounds, geometry.uvs);
+  return { ...batch, ...geometry, pomBounds };
+}
+
 const unpackedSourceBatches = (
   layer: 'opaque' | 'cutout' | 'emissive',
   sources: readonly LayerDrawSource[],
@@ -175,7 +186,7 @@ const unpackedSourceBatches = (
   const out: StructureBakedBatch[] = [];
   for (const src of sources) {
     if (src.rawBatch) {
-      out.push(src.rawBatch);
+      out.push(src.needsDemote ? standaloneBatch(src.rawBatch) : src.rawBatch);
       continue;
     }
     const texture = src.prop?.texture;
@@ -265,6 +276,29 @@ const packSourcesWithFallback = (
   ];
 };
 
+// Cap subdivision per layer before allocating streams. Each expanded quad
+// needs 44 doubles and six indices in the builder, another 50 numbers on
+// publication and up to 16 bounds. Allow for doubled builder capacity.
+const EXPANSION_BYTES_PER_QUAD = 2 * (44 * 8 + 6 * 4) + (50 + 16) * 8;
+const EXPANSION_BUDGET = 4 * 1024 * 1024;
+
+const partitionSources = (sources: readonly LayerDrawSource[]) => {
+  const packable: LayerDrawSource[] = [];
+  const standalone: LayerDrawSource[] = [];
+  let remaining = EXPANSION_BUDGET;
+  for (const source of sources) {
+    const quads = source.needsDemote
+      ? source.indices.length / 6 + countMultiQuadSavings(source.uvs)
+      : 0;
+    const bytes = quads * EXPANSION_BYTES_PER_QUAD;
+    if (source.slice && bytes <= remaining) {
+      remaining -= bytes;
+      packable.push(source);
+    } else standalone.push(source);
+  }
+  return { packable, standalone };
+};
+
 const packSingleLayer = (
   layer: 'opaque' | 'cutout' | 'emissive',
   layerBatches: readonly StructureBakedBatch[],
@@ -280,8 +314,7 @@ const packSingleLayer = (
     return layerBatches;
   }
   const sources = collectLayerSources(layerBatches, layerProps, textures);
-  const packable = sources.filter((source) => source.slice);
-  const standalone = sources.filter((source) => !source.slice);
+  const { packable, standalone } = partitionSources(sources);
   return [
     ...packSourcesWithFallback(
       layer,
@@ -313,7 +346,7 @@ export const collapseStructureBatches = (
     );
     const lp = uniqueProps.filter((p) => p.layer === layer);
     if (!layers.has(layer) && lp.length === 0) {
-      outBatches.push(...lb);
+      outBatches.push(...lb.map(standaloneBatch));
       continue;
     }
     const maskedLp = layer === 'emissive' ? lp.filter((p) => p.masked) : [];
@@ -347,7 +380,7 @@ export const collapseStructureBatches = (
   }
   for (const b of batches) {
     if (b.layer !== 'opaque' && b.layer !== 'cutout' && b.layer !== 'emissive') {
-      outBatches.push(b);
+      outBatches.push(standaloneBatch(b));
     }
   }
   return { batches: outBatches, textures: nextTextures, preEncoded };

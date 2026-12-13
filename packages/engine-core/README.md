@@ -41,7 +41,11 @@ one depth per texture-array layer in `extras.ashfoxTerrainArray.pomDepthM`.
 Structure materials carry a single `extras.pomDepthM` for their atlas. The
 Three.js SDK uses the normalized unsigned-short `_POM_BOUNDS` VEC4 on each
 vertex (minimum U/V and maximum U/V) to confine displacement and sun shadows
-to the face. The outer texel stays flat. Meshes without bounds or height
+to the face. Large repeated surfaces can retain a separate material and
+compact geometry. Their relief and shadow bounds follow each repeat tile.
+The outer texel stays flat. Prop atlases sample auxiliary maps at their own
+resolution using nearest neighbours. A prop without a height map stays flat
+even when another prop in the atlas has relief. Meshes without bounds or height
 and the mobile tier use standard shading. Multiply
 the ORMH alpha sample by the corresponding depth to recover displacement in
 metres. The global `blocks.normalStrength` scales normal slopes independently.

@@ -7,7 +7,7 @@ import {
   type ReadonlyUint8Array,
 } from '../../../../readonlyBuffer';
 import { deepFreeze } from '../../../../immutable';
-import type { TextureAsset } from '../../../../model/texture';
+import type { TextureAsset, TexturePbrMapRaster } from '../../../../model/texture';
 import {
   canonicalRgbaBackingBuffer,
   rasterizeTextureSpec,
@@ -36,8 +36,8 @@ export interface SourceRgbaSlice {
   readonly height: number;
   readonly pomDepthM: number;
   readonly base: ReadonlyUint8Array;
-  readonly mr?: ReadonlyUint8Array;
-  readonly normal?: ReadonlyUint8Array;
+  readonly mr?: TexturePbrMapRaster;
+  readonly normal?: TexturePbrMapRaster;
   readonly roughness: number;
   readonly metallic: number;
 }
@@ -69,13 +69,13 @@ const extractSlice = (tex: TextureAsset): SourceRgbaSlice | undefined => {
   const mrDec = tex.pbr?.metallicRoughness;
   const nDec = tex.pbr?.normal;
   return {
-    pomDepthM: tex.pbr?.pomDepthM ?? 0,
+    pomDepthM: mrDec ? (tex.pbr?.pomDepthM ?? 0) : 0,
     id: tex.id,
-    width: tex.width,
-    height: tex.height,
+    width: tex.pbr?.baseColor?.width ?? tex.width,
+    height: tex.pbr?.baseColor?.height ?? tex.height,
     base,
-    ...(mrDec ? { mr: mrDec.rgba } : {}),
-    ...(nDec ? { normal: nDec.rgba } : {}),
+    ...(mrDec ? { mr: mrDec } : {}),
+    ...(nDec ? { normal: nDec } : {}),
     roughness: tex.pbr?.roughness ?? 0.88,
     metallic: tex.pbr?.metallic ?? 0,
   };
@@ -140,7 +140,9 @@ const resolveCachedSlice = (
 ): SourceRgbaSlice | undefined => {
   if (!tex) return undefined;
   const boundary = readonlyCache(sliceCache, (slice) =>
-    slice ? [slice.base, slice.mr, slice.normal].filter((view) => view !== undefined) : [],
+    slice
+      ? [slice.base, slice.mr?.rgba, slice.normal?.rgba].filter((view) => view !== undefined)
+      : [],
   );
   if (sliceCache.has(tex.id)) return boundary.get(tex.id);
   const slice = extractSlice(tex);
@@ -153,15 +155,16 @@ const propToDrawSource = (
   sliceCache: Map<string, SourceRgbaSlice | undefined>,
 ): LayerDrawSource => {
   const vCount = prop.positions.length / 3;
+  const slice = resolveCachedSlice(sliceCache, prop.texture);
   return {
-    pomBounds: prop.texture?.pbr?.pomDepthM ? propFaceBounds(prop.uvs, prop.indices) : [],
+    pomBounds: slice?.pomDepthM ? propFaceBounds(prop.uvs, prop.indices) : [],
     texId: prop.texture?.id ?? '',
     positions: prop.positions,
     normals: prop.normals,
     uvs: prop.uvs ?? defaultUvs(vCount),
     colors: buildSolidColors(vCount),
     indices: prop.indices,
-    slice: resolveCachedSlice(sliceCache, prop.texture),
+    slice,
     prop,
   };
 };

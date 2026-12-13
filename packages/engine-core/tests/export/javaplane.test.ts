@@ -1,3 +1,6 @@
+import { buildMinecraftGeometry } from '../../src/export/minecraft/geometry';
+import { compileGltfPlanePrimitiveData } from '../../src/export/targets/gltf/mesh/plane';
+import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import assert from 'node:assert/strict';
 import { adaptProjectForExport } from '../../src/export/adapter';
 import { ProjectExportError } from '../../src/export/contract';
@@ -164,3 +167,71 @@ assert.throws(
     ),
 );
 console.log('Java block export lowers basis planes end to end');
+
+// Golden pixel endpoints for an asymmetric chart and its reversal.
+for (const [orientation, uv, endpoints] of [
+  ['mirror-u', [1, 2, 7, 5], [7, 2, 1, 5]],
+  ['mirror-v', [1, 2, 7, 5], [1, 5, 7, 2]],
+  ['mirror-u', [7, 5, 1, 2], [1, 5, 7, 2]],
+  ['mirror-v', [7, 5, 1, 2], [7, 2, 1, 5]],
+] as const) {
+  for (const rotation of [0, 90, 180, 270] as const) {
+    const chart = { ...face, textureId, uv: [...uv] as typeof face.uv, rotation };
+    const node: PlaneNode = {
+      ...frontFacing,
+      basis: { ...frontFacing.basis, orientation },
+      faces: { front: chart, back: chart },
+    };
+    const doc = { ...base, scene: { ...base.scene, nodes: { [node.id]: node }, roots: [node.id] } };
+    const bedrock = buildMinecraftGeometry(doc, {
+      formatVersion: '1.21.0',
+      identifier: 'geometry.chart',
+    })['minecraft:geometry'][0]!.bones[0]!.cubes![0]!.uv;
+    assert.ok(!Array.isArray(bedrock));
+    const gltf = compileGltfPlanePrimitiveData(doc, node, {
+      writer: new GltfBinaryWriter(),
+      unitScale: 1,
+      materialByTextureId: new Map(),
+      singleSidedMaterialByTextureId: new Map(),
+    });
+    const tex = doc.textures[textureId]!;
+    const [l, t, r, b] = endpoints;
+    for (const side of ['front', 'back'] as const) {
+      const front = side === 'front';
+      const entry: NonNullable<typeof bedrock.south> = bedrock[front ? 'south' : 'north']!;
+      assert.deepEqual(entry.uv, [l, t]);
+      assert.deepEqual(entry.uv_size, [r - l, b - t]);
+      assert.equal(entry.uv_rotation ?? 0, rotation);
+      const markers = front
+        ? [
+            [l, b],
+            [r, b],
+            [r, t],
+            [l, t],
+          ]
+        : [
+            [r, b],
+            [l, b],
+            [l, t],
+            [r, t],
+          ];
+      const expected = markers.map((_, i) => markers[(i + rotation / 90) % 4]!);
+      const pixels = Array.from(gltf[front ? 0 : 1]!.uvs!, (n, i) =>
+        Math.round(n * (i % 2 ? tex.height : tex.width)),
+      );
+      assert.deepEqual(pixels, expected.flat());
+      const java = lowerJavaPlaneFace(node, javaPlaneBox(node), side)!;
+      const [x, y, X, Y] = java.uv;
+      const corners = [
+        [x, y],
+        [x, Y],
+        [X, Y],
+        [X, y],
+      ];
+      assert.deepEqual(
+        corners.map((_, i) => corners[(i + java.rotation / 90) % 4]),
+        [expected[3], ...expected.slice(0, 3)],
+      );
+    }
+  }
+}

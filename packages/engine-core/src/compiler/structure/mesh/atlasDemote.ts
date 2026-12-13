@@ -27,10 +27,10 @@ interface AxisSplit {
   readonly step: -1 | 0 | 1;
 }
 
-interface QuadUvPlan {
+interface QuadUvPlan<T = AxisSplit> {
   readonly rotated: boolean;
-  readonly alpha: AxisSplit;
-  readonly beta: AxisSplit;
+  readonly alpha: T;
+  readonly beta: T;
 }
 
 /** Tolerance outside [0, 1] before UV tiling demotion splits or wraps a quad. */
@@ -182,12 +182,13 @@ const pushSubQuadUvs = (
   pushRemappedUv(dst, la0, lb1, rect);
 };
 
-const pushSubdividedGrid = (
+const pushSubdividedGrid = <T extends { readonly count: number }>(
   dst: DemotableBatch,
   src: ReadableMeshBatch,
   vBase: number,
   idxStart: number,
-  plan: QuadUvPlan,
+  plan: QuadUvPlan<T>,
+  segment: (axis: T, i: number) => ReturnType<typeof axisSegment>,
   rect?: UvRemapRect,
 ): void => {
   const i0 = src.indices[idxStart]! - vBase;
@@ -207,9 +208,9 @@ const pushSubdividedGrid = (
   dst.uvs.ensure(cells * 8);
   dst.indices.ensure(cells * 6);
   for (let ib = 0; ib < plan.beta.count; ib += 1) {
-    const [b0, b1, lb0, lb1] = axisSegment(plan.beta, ib);
+    const [b0, b1, lb0, lb1] = segment(plan.beta, ib);
     for (let ia = 0; ia < plan.alpha.count; ia += 1) {
-      const [a0, a1, la0, la1] = axisSegment(plan.alpha, ia);
+      const [a0, a1, la0, la1] = segment(plan.alpha, ia);
       const outBase = dst.positions.length / 3;
       pushCornerAttr(dst.positions, src.positions, vp, a0, a1, b0, b1);
       for (let k = 0; k < 4; k += 1) dst.normals.push3(nx, ny, nz);
@@ -290,7 +291,60 @@ export const appendDemotedFullBatch = (
     if (plan.alpha.count === 1 && plan.beta.count === 1) {
       pushUnitDemotedQuad(dst, src, q, uOff, rect);
     } else {
-      pushSubdividedGrid(dst, src, q * 4, q * 6, plan, rect);
+      pushSubdividedGrid(dst, src, q * 4, q * 6, plan, axisSegment, rect);
     }
   }
 };
+
+// Standalone repeat textures need separate quads only for partial end tiles.
+// Keep absolute UVs so the sampler repeats across the single interior span.
+function repeatAxis(start: number, end: number) {
+  const lo = Math.min(start, end);
+  const hi = Math.max(start, end);
+  const first = Math.ceil(lo);
+  const last = Math.floor(hi);
+  const cuts = [lo];
+  if (first > lo && first < hi) cuts.push(first);
+  if (last > cuts[cuts.length - 1]! && last < hi) cuts.push(last);
+  cuts.push(hi);
+  if (start > end) cuts.reverse();
+  return { cuts, count: cuts.length - 1 };
+}
+
+function repeatSegment(
+  { cuts, count }: ReturnType<typeof repeatAxis>,
+  i: number,
+): ReturnType<typeof axisSegment> {
+  const start = cuts[0]!;
+  const delta = cuts[count]! - start;
+  const u = cuts[i]!;
+  const v = cuts[i + 1]!;
+  return [i === 0 ? 0 : (u - start) / delta, i === count - 1 ? 1 : (v - start) / delta, u, v];
+}
+
+function hasPartialRepeats(uvs: ArrayLike<number>): boolean {
+  for (let i = 0; i < uvs.length; i += 8) {
+    for (let j = i; j < i + 2; j++) {
+      const start = uvs[j]!;
+      const end = uvs[j + 4]!;
+      if (Number.isInteger(start) && Number.isInteger(end)) continue;
+      if (repeatAxis(start, end).count > 1) return true;
+    }
+  }
+  return false;
+}
+
+export function splitRepeatEdges(src: ReadableMeshBatch) {
+  if (!hasPartialRepeats(src.uvs)) return undefined;
+  const dst = createMeshBatchBuffers();
+  for (let q = 0; q < src.indices.length / 6; q++) {
+    const { rotated, alpha, beta } = planQuadUv(src.uvs, q * 8);
+    const plan = {
+      rotated,
+      alpha: repeatAxis(alpha.start, alpha.end),
+      beta: repeatAxis(beta.start, beta.end),
+    };
+    pushSubdividedGrid(dst, src, q * 4, q * 6, plan, repeatSegment);
+  }
+  return finalizeMeshBatchBuffers(dst);
+}
