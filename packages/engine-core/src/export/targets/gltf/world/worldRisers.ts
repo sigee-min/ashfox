@@ -31,19 +31,6 @@ export const RISER_DIRS: readonly RiserDir[] = [
   { dx: 0, dz: -1, axis: 'z', sign: -1 },
 ];
 
-const subtractInterval = (spans: readonly SolidInterval[], cut: SolidInterval): SolidInterval[] => {
-  const out: SolidInterval[] = [];
-  for (const [lo, hi] of spans) {
-    if (cut[1] <= lo || cut[0] >= hi) {
-      out.push([lo, hi]);
-      continue;
-    }
-    if (cut[0] > lo) out.push([lo, cut[0]]);
-    if (cut[1] < hi) out.push([cut[1], hi]);
-  }
-  return out;
-};
-
 /** Returns solid column Y intervals between `floor` and `top` after subtracting caves and basements. */
 export const columnSolidIntervals = (
   product: WorldProduct,
@@ -53,13 +40,16 @@ export const columnSolidIntervals = (
   floor: number,
   stepM = 1,
 ): readonly SolidInterval[] => {
-  let intervals: readonly SolidInterval[] = [[floor, top]];
-  const cuts = collectMergedCaveAndBasementIntervals(product, wx, wz, stepM);
-  for (const cut of cuts) {
-    if (cut[0] < top - 0.5 && cut[1] > cut[0] + 0.5) {
-      intervals = subtractInterval(intervals, cut);
-    }
+  const intervals: SolidInterval[] = [];
+  let cursor = floor;
+  for (const [lo, hi] of collectMergedCaveAndBasementIntervals(product, wx, wz, stepM)) {
+    if (lo >= top - 0.5) break;
+    if (hi <= lo + 0.5 || hi <= cursor) continue;
+    if (cursor < lo) intervals.push([cursor, lo]);
+    cursor = hi;
+    if (cursor >= top) return intervals;
   }
+  if (cursor < top) intervals.push([cursor, top]);
   return intervals;
 };
 

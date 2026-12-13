@@ -7,6 +7,7 @@ import type {
   WorldProduct,
 } from '../../../../compiler/world/contract';
 import {
+  colliderCenter,
   includeBounds,
   conservativeAround,
   segmentBounds,
@@ -276,10 +277,10 @@ class WorldSubterraneanIndex {
   colliderBounds(region: WorldXzBounds): WorldXzBounds {
     let local = EMPTY_BOUNDS;
     const centers = {
-      minX: region.minX + 0.5,
-      maxX: region.maxX + 0.5,
-      minZ: region.minZ + 0.5,
-      maxZ: region.maxZ + 0.5,
+      minX: colliderCenter(region.minX),
+      maxX: colliderCenter(region.maxX),
+      minZ: colliderCenter(region.minZ),
+      maxZ: colliderCenter(region.maxZ),
     };
     for (const { bounds } of this.cuts.query(centers)) local = includeBounds(local, bounds);
     // Basement colliders historically occupy only cells inside the cave collider envelope.
