@@ -1,3 +1,4 @@
+import { checkChartPacking } from './chartpacking';
 import { buildStructureGltf } from '../../src/export/targets/gltf/structure/structureGltf';
 import { buildGlb } from '../../src/export/targets/gltf/mesh/glb';
 import { evaluateKernel, type GlslValue } from '../support/glslkernel';
@@ -313,6 +314,7 @@ function program(hasHeight: boolean, hasBounds: boolean, depth: number) {
   }
 }
 const shader = program(true, true, 0.05)!;
+checkChartPacking(reliefProp.texture, shader);
 program(true, true, 0.051);
 program(true, false, 0.04);
 program(false, true, 0.04);

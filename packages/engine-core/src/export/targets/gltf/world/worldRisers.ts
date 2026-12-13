@@ -11,6 +11,7 @@ import {
   squareBounds,
 } from './worldRegion';
 import { collectMergedCaveAndBasementIntervals, type SolidInterval } from './worldSubCuts';
+import { subterraneanIndex } from './worldSubIndex';
 import { TERRAIN_SURFACE_STRATA } from './worldSurfaceTable';
 import { getChunkBlockProps } from './worldTreeIndex';
 
@@ -72,6 +73,8 @@ export const STRATA_INDICES: readonly (readonly [number, number, number])[] =
   });
 export const FALLBACK_STRATA = STRATA_INDICES[atlasTileIndex('alpine_cliff')]!;
 
+const supportedFloor = (y: number) => Math.floor(y) - 2;
+
 const expandCaveSegRange = (
   seg: WorldProduct['caves'][number]['segments'][number],
   region: WorldXzBounds,
@@ -79,8 +82,17 @@ const expandCaveSegRange = (
 ): void => {
   const bounds = squareBounds(seg.center[0], seg.center[2], seg.radius + 6);
   if (!intersectsWorldRegion(region, bounds)) return;
-  range[0] = Math.min(range[0], Math.floor(seg.floorY) - 2);
+  range[0] = Math.min(range[0], supportedFloor(seg.floorY));
   range[1] = Math.max(range[1], Math.ceil(seg.ceilingY) + 3);
+};
+
+const expandCaveRange = (product: WorldProduct, chunk: WorldXzBounds, range: [number, number]) => {
+  if (!product.caves.length) return;
+  const floor = subterraneanIndex(product).chamberFloorIn(chunk);
+  range[0] = Math.min(range[0], supportedFloor(floor));
+  for (const cave of product.caves) {
+    for (const segment of cave.segments) expandCaveSegRange(segment, chunk, range);
+  }
 };
 
 const expandPlacementYRange = (
@@ -96,7 +108,7 @@ const expandPlacementYRange = (
       footprint: [2 * b.halfExtents[0], 2 * b.halfExtents[1]],
     });
     if (intersectsWorldRegion(region, bounds)) {
-      range[0] = Math.min(range[0], Math.floor(b.minY) - 2);
+      range[0] = Math.min(range[0], supportedFloor(b.minY));
     }
   }
   if (!intersectsWorldRegion(region, placementBounds(p))) return;
@@ -130,9 +142,7 @@ export const expandVolumeWorldYRange = (
   range: [number, number],
 ): void => {
   const chunk = chunkRegion(ox, oz, spanM, 0);
-  for (const c of product.caves) {
-    for (const seg of c.segments) expandCaveSegRange(seg, chunk, range);
-  }
+  expandCaveRange(product, chunk, range);
   for (const b of product.civilBlocks ?? []) {
     if (!intersectsWorldRegion(chunk, squareBounds(b.x, b.z, 4))) continue;
     range[0] = Math.min(range[0], b.y - 2);

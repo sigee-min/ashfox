@@ -1,7 +1,12 @@
-import { appendQuadBounds, type UvRemapRect } from '../../../../compiler/structure/mesh/faceBounds';
+import {
+  appendQuadBounds,
+  appendPackedBounds,
+  type UvRemapRect,
+} from '../../../../compiler/structure/mesh/faceBounds';
 import type { StructureBakedBatch } from '../../../../compiler/structure/contract';
 import {
   appendDemotedFullBatch,
+  appendPackedBatch,
   countMultiQuadSavings,
   createMeshBatchBuffers,
   finalizeMeshBatchBuffers,
@@ -116,20 +121,6 @@ const packLayerSlices = (
   };
 };
 
-function remapBounds(out: number[], src: LayerDrawSource, rect: UvRemapRect): void {
-  if (!src.pomBounds.length) {
-    // A flat prop in a relief atlas has no displacement or crevice shading.
-    for (let i = 0; i < src.positions.length; i += 3) out.push(0, 0, 0, 0);
-    return;
-  }
-  for (let i = 0; i < src.pomBounds.length; i += 2) {
-    out.push(
-      rect.u0 + src.pomBounds[i]! * rect.uSpan,
-      rect.v0 + src.pomBounds[i + 1]! * rect.vSpan,
-    );
-  }
-}
-
 const mergeLayerGeometry = (
   layer: 'opaque' | 'cutout' | 'emissive',
   atlasId: string,
@@ -148,18 +139,8 @@ const mergeLayerGeometry = (
       if (relief) appendQuadBounds(pomBounds, dst.uvs.subarray(), start);
       continue;
     }
-    if (relief) remapBounds(pomBounds, src, rect);
-    const base = dst.positions.length / 3;
-    dst.positions.pushArray(src.positions);
-    dst.normals.pushArray(src.normals);
-    dst.colors.pushArray(src.colors);
-    dst.uvs.ensure(src.uvs.length);
-    for (let i = 0; i < src.uvs.length; i += 2) {
-      const u = src.uvs[i]!;
-      const v = src.uvs[i + 1]!;
-      dst.uvs.push2(rect.u0 + u * rect.uSpan, rect.v0 + v * rect.vSpan);
-    }
-    dst.indices.pushOffset(src.indices, base);
+    if (relief) appendPackedBounds(pomBounds, src.pomBounds, src.positions.length / 3, rect);
+    appendPackedBatch(dst, src, rect);
   }
   return {
     layer,
@@ -210,17 +191,19 @@ const unpackedSourceBatches = (
   return out;
 };
 
-const collectUniqueSlices = (sources: readonly LayerDrawSource[]): SourceRgbaSlice[] => {
+type PackableSource = LayerDrawSource & { readonly slice: SourceRgbaSlice };
+
+const collectUniqueSlices = (sources: readonly PackableSource[]): SourceRgbaSlice[] => {
   const unique = new Map<string, SourceRgbaSlice>();
   for (const src of sources) {
-    if (src.slice && !unique.has(src.slice.id)) unique.set(src.slice.id, src.slice);
+    if (!unique.has(src.slice.id)) unique.set(src.slice.id, src.slice);
   }
   return [...unique.values()];
 };
 
 const packSourcesWithFallback = (
   layer: 'opaque' | 'cutout' | 'emissive',
-  sources: readonly LayerDrawSource[],
+  sources: readonly PackableSource[],
   baseAtlasId: string,
   doubleSided: boolean,
   seqRef: { count: number },
@@ -228,7 +211,7 @@ const packSourcesWithFallback = (
   preEncoded: Map<string, PackedStructureLayerAsset>,
 ): StructureBakedBatch[] => {
   const sliceList = collectUniqueSlices(sources);
-  if (sliceList.length === 0) return unpackedSourceBatches(layer, sources, nextTextures);
+  if (sliceList.length === 0) return [];
   const layout = packShelfAtlas(
     sliceList.map((s) => ({ id: s.id, width: s.width, height: s.height })),
     { gutterPx: STRUCT_ATLAS_PAD * 2, borderMarginPx: STRUCT_ATLAS_PAD, minDim: 1 },
@@ -252,8 +235,9 @@ const packSourcesWithFallback = (
   if (sliceList.length < 2) return unpackedSourceBatches(layer, sources, nextTextures);
   const mid = Math.floor(sliceList.length / 2);
   const leftIds = new Set(sliceList.slice(0, mid).map((s) => s.id));
-  const left = sources.filter((s) => s.slice && leftIds.has(s.slice.id));
-  const right = sources.filter((s) => !s.slice || !leftIds.has(s.slice.id));
+  const left: PackableSource[] = [];
+  const right: PackableSource[] = [];
+  for (const source of sources) (leftIds.has(source.slice.id) ? left : right).push(source);
   return [
     ...packSourcesWithFallback(
       layer,
@@ -282,8 +266,10 @@ const packSourcesWithFallback = (
 const EXPANSION_BYTES_PER_QUAD = 2 * (44 * 8 + 6 * 4) + (50 + 16) * 8;
 const EXPANSION_BUDGET = 4 * 1024 * 1024;
 
+const hasSlice = (source: LayerDrawSource): source is PackableSource => source.slice !== undefined;
+
 const partitionSources = (sources: readonly LayerDrawSource[]) => {
-  const packable: LayerDrawSource[] = [];
+  const packable: PackableSource[] = [];
   const standalone: LayerDrawSource[] = [];
   let remaining = EXPANSION_BUDGET;
   for (const source of sources) {
@@ -291,7 +277,7 @@ const partitionSources = (sources: readonly LayerDrawSource[]) => {
       ? source.indices.length / 6 + countMultiQuadSavings(source.uvs)
       : 0;
     const bytes = quads * EXPANSION_BYTES_PER_QUAD;
-    if (source.slice && bytes <= remaining) {
+    if (hasSlice(source) && bytes <= remaining) {
       remaining -= bytes;
       packable.push(source);
     } else standalone.push(source);

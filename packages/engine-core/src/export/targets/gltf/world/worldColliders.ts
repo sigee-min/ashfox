@@ -24,7 +24,7 @@ import {
 } from './worldTreePlan';
 import { describeBlockState } from '../../../../compiler/structure/tiles/blocks';
 import { packWorldBoxes } from './worldBoxPacking';
-import { collectMergedCaveAndBasementIntervals } from './worldSubCuts';
+import { collectMergedCaveAndBasementIntervals, type SolidInterval } from './worldSubCuts';
 import { subterraneanIndex } from './worldSubIndex';
 
 export interface OverhangColliderBox {
@@ -223,56 +223,56 @@ const collectPropBoxes = (
   }
 };
 
-const CARDINAL_DIRS: readonly (readonly [number, number])[] = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-];
+interface CaveColumn {
+  readonly x: number;
+  readonly z: number;
+  readonly surface: number;
+  readonly cuts: readonly SolidInterval[];
+  walls?: Set<string>;
+}
 
-const appendCaveBoundaryWalls = (
-  product: WorldProduct,
-  gx: number,
-  gz: number,
-  floorY: number,
-  ceilingY: number,
-  wallSeen: Set<string>,
-  out: WorldBoxCollider[],
-): void => {
+const sampleCaveColumn = (product: WorldProduct, x: number, z: number): CaveColumn => {
   const hf = product.heightfield;
-  for (const [dx, dz] of CARDINAL_DIRS) {
-    const [nx, nz] = [gx + dx, gz + dz];
-    const [nwx, nwz] = [colliderCenter(nx), colliderCenter(nz)];
-    const nSurfY = sampleGridBilinear(hf.heights, hf.gridSize, hf.size, nwx, nwz);
-    if (nSurfY <= floorY + 0.5) continue;
-    const nCuts = collectMergedCaveAndBasementIntervals(product, nwx, nwz, 1);
-    if (nCuts.some((c) => c[0] < ceilingY - 0.4 && c[1] > floorY + 0.4)) continue;
-    const fMinY = snapFloor(floorY);
-    const cMaxY = snapCeil(Math.min(ceilingY, nSurfY));
-    if (cMaxY <= fMinY) continue;
-    const key = `${nx},${nz},${fMinY},${cMaxY}`;
-    if (wallSeen.has(key)) continue;
-    wallSeen.add(key);
-    out.push({
-      kind: 'cave_wall',
-      min: [nx, fMinY, nz],
-      max: [nx + 1, cMaxY, nz + 1],
-    });
-  }
+  const wx = colliderCenter(x),
+    wz = colliderCenter(z);
+  return {
+    x,
+    z,
+    surface: sampleGridBilinear(hf.heights, hf.gridSize, hf.size, wx, wz),
+    cuts: collectMergedCaveAndBasementIntervals(product, wx, wz, 1),
+  };
+};
+
+// Each directed edge has a monotone cursor. Merged cuts are ordered and disjoint,
+// so only the first interval ending above the current floor can overlap.
+const wallSweep = (column: CaveColumn) => {
+  const { x, z, surface, cuts } = column;
+  let cursor = 0;
+  return (floorY: number, ceilingY: number, out: WorldBoxCollider[]) => {
+    if (surface <= floorY + 0.5) return;
+    while (cursor < cuts.length && cuts[cursor]![1] <= floorY + 0.4) cursor++;
+    if (cursor < cuts.length && cuts[cursor]![0] < ceilingY - 0.4) return;
+    const bottom = snapFloor(floorY);
+    const top = snapCeil(Math.min(ceilingY, surface));
+    if (top <= bottom) return;
+    const key = bottom + ',' + top;
+    const walls = (column.walls ??= new Set<string>());
+    if (walls.has(key)) return;
+    walls.add(key);
+    out.push({ kind: 'cave_wall', min: [x, bottom, z], max: [x + 1, top, z + 1] });
+  };
 };
 
 const appendCaveCellColliders = (
-  product: WorldProduct,
-  gx: number,
-  gz: number,
-  wallSeen: Set<string>,
+  previous: readonly CaveColumn[],
+  row: readonly CaveColumn[],
+  next: readonly CaveColumn[],
+  i: number,
   out: WorldBoxCollider[],
 ): void => {
-  const [wx, wz] = [colliderCenter(gx), colliderCenter(gz)];
-  const cuts = collectMergedCaveAndBasementIntervals(product, wx, wz, 1);
-  if (cuts.length === 0) return;
-  const hf = product.heightfield;
-  const surfY = sampleGridBilinear(hf.heights, hf.gridSize, hf.size, wx, wz);
+  const { x: gx, z: gz, surface: surfY, cuts } = row[i]!;
+  if (!cuts.length) return;
+  const walls = [row[i + 1]!, row[i - 1]!, next[i]!, previous[i]!].map(wallSweep);
   for (const [floorY, ceilingY] of cuts) {
     if (ceilingY - floorY < 1.5 || floorY >= surfY - 0.5) continue;
     const fTop = snapFloor(floorY);
@@ -288,7 +288,7 @@ const appendCaveCellColliders = (
         max: [gx + 1, snapCeil(ceilingY + 1.0), gz + 1],
       });
     }
-    appendCaveBoundaryWalls(product, gx, gz, floorY, ceilingY, wallSeen, out);
+    for (const appendWall of walls) appendWall(floorY, ceilingY, out);
   }
 };
 
@@ -335,10 +335,17 @@ const collectCaveColliderBoxes = (
     minZ: z.origin,
     maxZ: z.origin + (z.count - 1) * z.step,
   });
-  const wallSeen = new Set<string>();
-  for (let gz = gz0; gz <= gz1; gz += z.step) {
-    for (let gx = gx0; gx <= gx1; gx += x.step)
-      appendCaveCellColliders(product, gx, gz, wallSeen, out);
+  if (gx1 < gx0 || gz1 < gz0) return;
+  // Retain just three rows including a one-cell halo across chunk boundaries.
+  const sampleRow = (gz: number) =>
+    Array.from({ length: gx1 - gx0 + 3 }, (_, i) => sampleCaveColumn(product, gx0 + i - 1, gz));
+  let previous = sampleRow(gz0 - 1);
+  let row = sampleRow(gz0);
+  for (let gz = gz0; gz <= gz1; gz++) {
+    const next = sampleRow(gz + 1);
+    for (let i = 1; i < row.length - 1; i++) appendCaveCellColliders(previous, row, next, i, out);
+    previous = row;
+    row = next;
   }
 };
 

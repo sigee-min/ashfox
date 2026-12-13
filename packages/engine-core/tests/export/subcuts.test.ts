@@ -1,3 +1,4 @@
+import { checkCaveColumns } from './cavecolumns';
 import { checkSubSampling } from './subsampling';
 import { encodeChunkSubBin } from '../../src/export/targets/gltf/world/worldSubSidecar';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
@@ -473,3 +474,5 @@ world wide {
 testWidePassage();
 
 checkSubSampling(product);
+
+checkCaveColumns(base, cave);

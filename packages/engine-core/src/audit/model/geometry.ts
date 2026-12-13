@@ -1,3 +1,4 @@
+import { planeCorner } from '../../model/planeCorner';
 import { compareText } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../model/identity';
 import {
@@ -55,16 +56,6 @@ const boneChain = (
   return chain;
 };
 
-const planeLocalPoint = (node: PlaneNode, u: number, v: number, n: number): Vec3 => {
-  const { uAxis: ux, vAxis: vx, normal: nx } = node.basis;
-  const p = node.transform.pivot;
-  return [
-    ux[0] * (u - p[0]) + vx[0] * (v - p[1]) + nx[0] * (n - p[2]),
-    ux[1] * (u - p[0]) + vx[1] * (v - p[1]) + nx[1] * (n - p[2]),
-    ux[2] * (u - p[0]) + vx[2] * (v - p[1]) + nx[2] * (n - p[2]),
-  ];
-};
-
 const cubeObb = (
   node: CubeNode,
   chain: readonly SceneNode[],
@@ -119,15 +110,15 @@ const planeObb = (
   chain: readonly SceneNode[],
   textures: Readonly<Record<string, TextureAsset>>,
 ): AuditObb => {
-  const mapPt = (u: number, v: number, n: number): Vec3 =>
-    toModelSpace(planeLocalPoint(node, u, v, n), chain);
+  const mapPt = (u: 0 | 1, v: 0 | 1, n: number): Vec3 =>
+    toModelSpace(planeCorner(node, u, v, n), chain);
   const expr = isExpressionVariantNode(node);
   return buildObbFromBasisPoints(
     node.id,
     node.parentId,
     mapPt(0, 0, -0.05),
-    mapPt(node.size[0], 0, -0.05),
-    mapPt(0, node.size[1], -0.05),
+    mapPt(1, 0, -0.05),
+    mapPt(0, 1, -0.05),
     mapPt(0, 0, 0.05),
     true,
     true,

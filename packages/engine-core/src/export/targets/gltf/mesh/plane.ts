@@ -1,3 +1,4 @@
+import { planeCorner } from '../../../../model/planeCorner';
 import type {
   PlaneFaceDirection,
   PlaneNode,
@@ -22,21 +23,6 @@ const faceUvs = (
   if (corners === undefined) return undefined;
   const raw = corners.flatMap(([u, v]) => [u / texture.width, v / texture.height]);
   return insetChartUvs(raw, texture.width, texture.height, uvInsetTexelsFor(texture.sampling));
-};
-
-const planePoint = (plane: PlaneNode, u: number, v: number): Vec3 => {
-  const pivot = plane.transform.pivot;
-  return [
-    plane.basis.uAxis[0]! * (u - pivot[0]) +
-      plane.basis.vAxis[0]! * (v - pivot[1]) -
-      plane.basis.normal[0]! * pivot[2],
-    plane.basis.uAxis[1]! * (u - pivot[0]) +
-      plane.basis.vAxis[1]! * (v - pivot[1]) -
-      plane.basis.normal[1]! * pivot[2],
-    plane.basis.uAxis[2]! * (u - pivot[0]) +
-      plane.basis.vAxis[2]! * (v - pivot[1]) -
-      plane.basis.normal[2]! * pivot[2],
-  ];
 };
 
 const planeNormal = (plane: PlaneNode, direction: PlaneFaceDirection): Vec3 => {
@@ -89,10 +75,10 @@ export const compileGltfPlanePrimitiveData = (
   options: GltfSceneCompileOptions,
 ): GltfPrimitiveData[] => {
   const frontCorners: readonly [Vec3, Vec3, Vec3, Vec3] = [
-    planePoint(plane, 0, 0),
-    planePoint(plane, plane.size[0], 0),
-    planePoint(plane, plane.size[0], plane.size[1]),
-    planePoint(plane, 0, plane.size[1]),
+    planeCorner(plane, 0, 0),
+    planeCorner(plane, 1, 0),
+    planeCorner(plane, 1, 1),
+    planeCorner(plane, 0, 1),
   ];
   const directions: readonly PlaneFaceDirection[] =
     plane.sidedness === 'double' ? ['front', 'back'] : ['front'];

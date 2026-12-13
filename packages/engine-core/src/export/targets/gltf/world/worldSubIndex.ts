@@ -189,6 +189,23 @@ class WorldSubterraneanIndex {
       );
   }
 
+  chamberFloorIn(region: WorldXzBounds): number {
+    let floor = Infinity;
+    for (const { value } of this.cuts.query(region)) {
+      if (value.kind !== 'chamber') continue;
+      const {
+        center: [x, y, z],
+        rx,
+        rz,
+      } = value.chamber;
+      // Reject corners of the bounding box outside the chamber ellipse.
+      const dx = Math.max(0, region.minX - x, x - region.maxX);
+      const dz = Math.max(0, region.minZ - z, z - region.maxZ);
+      if (Math.hypot(dx / rx, dz / rz) <= 1) floor = Math.min(floor, y);
+    }
+    return floor;
+  }
+
   hasCutsIn(region: WorldXzBounds): boolean {
     return this.cuts.query(region).length > 0;
   }
