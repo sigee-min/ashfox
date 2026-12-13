@@ -37,7 +37,7 @@ export interface AssemblyEntry {
 
 export interface AssemblyContext {
   readonly issue: HirIssue;
-  readonly visitTreeNode: (path: string, span: SourceSpan) => void;
+  readonly chargeTree: (path: string, span: SourceSpan, count: number) => void;
   readonly resolve: (
     state: AssemblyState,
     name: AssetQualifiedName,

@@ -4,15 +4,47 @@ import type {
   ProgramTextureChart,
   SourceChart,
 } from '../../../project/program/syntax/contract';
+import type { SourceSpan } from '../../../project/source/contract';
 import type { AssemblyContext, AssemblyEntry, AssemblyState } from './assembly';
+import type { AssetUnloweredTextureSource } from './contract';
+import { indexStyleSources } from './styleSources';
 import { freeze } from '../../../immutable';
 
 type Statements = ChartBody['statements'];
-interface ResolvedStyle {
-  readonly depth: number;
+type Algorithm = ChartBody['removals'][number];
+interface StyleBody {
   readonly statements: Statements;
+  readonly patterns: ReadonlySet<Algorithm>;
+  readonly weight: number;
 }
-export type ChartResolver = (state: AssemblyState, chart: SourceChart) => ProgramTextureChart;
+export interface ChartResolver {
+  readonly resolve: (state: AssemblyState, chart: SourceChart) => ProgramTextureChart;
+  readonly stylePath: AssetUnloweredTextureSource['stylePath'];
+}
+
+const weightOf = (statement: ProgramChartStatement): number => {
+  switch (statement.kind) {
+    case 'face':
+      return statement.statements.reduce((sum, child) => sum + weightOf(child), 1);
+    case 'pattern':
+    case 'stamp':
+      return 1 + statement.properties.length;
+    case 'mask':
+      return statement.source.kind === 'inline' ? 1 + statement.source.shapes.length : 1;
+    case 'property':
+      return 1;
+  }
+};
+
+export const styleBody = (statements: Statements): StyleBody => {
+  let weight = 0;
+  const patterns = new Set<Algorithm>();
+  for (const statement of statements) {
+    weight += weightOf(statement);
+    if (statement.kind === 'pattern') patterns.add(statement.algorithm);
+  }
+  return { statements, patterns, weight };
+};
 
 const key = (s: ProgramChartStatement) => {
   switch (s.kind) {
@@ -55,10 +87,31 @@ const bindMasks = (context: AssemblyContext, state: AssemblyState, body: ChartBo
   return statements ? { ...body, statements: freeze(statements) } : body;
 };
 
+const removesPattern = (base: StyleBody, removals: ReadonlySet<Algorithm> | null) => {
+  if (removals) for (const algorithm of removals) if (base.patterns.has(algorithm)) return true;
+  return false;
+};
+
 // Replace a pattern in its original paint slot. New operations follow inherited ones.
-export const mergeStyle = (base: Statements, body: ChartBody): Statements => {
+export const mergeStyle = (
+  base: StyleBody,
+  body: ChartBody,
+  charge: (count: number) => void,
+): Statements => {
+  if (!base.statements.length) return body.statements;
   const removals = body.removals.length ? new Set(body.removals) : null;
-  const overrides = new Map(body.statements.map((s) => [key(s), s]));
+  if (!body.statements.length && !removesPattern(base, removals)) return base.statements;
+  // Reserve the upper bound before building override tables or copying references.
+  charge(base.weight + body.statements.length);
+  return applyOverrides(base.statements, body.statements, removals);
+};
+
+const applyOverrides = (
+  base: Statements,
+  local: Statements,
+  removals: ReadonlySet<Algorithm> | null,
+): Statements => {
+  const overrides = new Map(local.map((s) => [key(s), s]));
   const result: ProgramChartStatement[] = [];
   const replaced = new Set<ReturnType<typeof key>>();
   for (const inherited of base) {
@@ -73,17 +126,25 @@ export const mergeStyle = (base: Statements, body: ChartBody): Statements => {
       replaced.add(id);
     }
   }
-  for (const own of body.statements) if (!replaced.has(key(own))) result.push(own);
+  for (const own of local) if (!replaced.has(key(own))) result.push(own);
   return freeze(result);
 };
 
-const styleResolver = (context: AssemblyContext, states: ReadonlyMap<string, AssemblyState>) => {
-  const cache = new Map<AssemblyEntry, ResolvedStyle>();
+interface StyleNode {
+  readonly depth: number;
+  readonly parent: StyleNode | null;
+  readonly body: ChartBody;
+  readonly entry: AssemblyEntry;
+}
+
+const maxDepth = 3;
+
+const ancestry = (context: AssemblyContext, states: ReadonlyMap<string, AssemblyState>) => {
+  const nodes = new Map<AssemblyEntry, StyleNode>();
   const active = new Set<AssemblyEntry>();
-  const empty = { depth: 0, statements: [] };
-  const resolve = (entry: AssemblyEntry): ResolvedStyle => {
+  const visit = (entry: AssemblyEntry): StyleNode | null => {
     const style = entry.declaration;
-    if (style.kind !== 'style') return empty;
+    if (style.kind !== 'style') return null;
     if (active.has(entry)) {
       context.issue(
         entry.path,
@@ -91,62 +152,83 @@ const styleResolver = (context: AssemblyContext, states: ReadonlyMap<string, Ass
         'asset.style-cycle',
         'Style inheritance contains a cycle.',
       );
-      return empty;
+      return null;
     }
-    if (active.size >= 3) {
-      context.issue(
-        entry.path,
-        style.span,
-        'asset.style-depth',
-        'Style inheritance allows at most three levels.',
-      );
-      return empty;
-    }
-    const cached = cache.get(entry);
+    const cached = nodes.get(entry);
     if (cached) return cached;
+    if (active.size >= maxDepth) {
+      reportDepth(context, entry);
+      return null;
+    }
     active.add(entry);
     const state = states.get(entry.symbol.modulePath)!;
-    const parent = style.parent && context.resolve(state, style.parent, 'style');
-    const base = parent ? resolve(parent) : empty;
+    const target = style.parent && context.resolve(state, style.parent, 'style');
+    const parent = target ? visit(target) : null;
     active.delete(entry);
-    if (base.depth >= 3)
-      context.issue(
-        entry.path,
-        style.span,
-        'asset.style-depth',
-        'Style inheritance allows at most three levels.',
-      );
-    const result = {
-      depth: base.depth + 1,
-      statements: mergeStyle(base.statements, bindMasks(context, state, style)),
-    };
-    cache.set(entry, result);
-    return result;
+    const depth = (parent?.depth ?? 0) + 1;
+    if (depth > maxDepth) reportDepth(context, entry);
+    const node = { entry, depth, parent, body: bindMasks(context, state, style) };
+    nodes.set(entry, node);
+    return node;
   };
-  return resolve;
+  return { nodes, visit };
 };
+
+const reportDepth = (context: AssemblyContext, entry: AssemblyEntry) =>
+  context.issue(
+    entry.path,
+    entry.declaration.span,
+    'asset.style-depth',
+    'Style inheritance allows at most three levels.',
+  );
+
+const resolveBodies = (
+  context: AssemblyContext,
+  states: ReadonlyMap<string, AssemblyState>,
+  styles: readonly { entry: AssemblyEntry }[],
+) => {
+  const { nodes, visit } = ancestry(context, states);
+  for (const { entry } of styles) visit(entry);
+  const sources = new WeakMap<SourceSpan, string>();
+  const cache = new Map<AssemblyEntry, StyleBody>();
+  // Parents precede their children, including forward references.
+  for (const { entry, body, parent } of nodes.values()) {
+    indexStyleSources(sources, entry.path, body.statements);
+    const base = parent && cache.get(parent.entry)!;
+    const statements = base
+      ? mergeStyle(base, body, (count) =>
+          context.chargeTree(entry.path, entry.declaration.span, count),
+        )
+      : body.statements;
+    cache.set(entry, base?.statements === statements ? base : styleBody(statements));
+  }
+  return { cache, stylePath: sources.get.bind(sources) };
+};
+
 export const resolveStyles = (
   context: AssemblyContext,
   states: ReadonlyMap<string, AssemblyState>,
   styles: readonly { entry: AssemblyEntry }[],
 ): ChartResolver => {
-  const resolve = styleResolver(context, states);
-  for (const { entry } of styles) resolve(entry);
-  return (state, chart) => {
+  const { cache, stylePath } = resolveBodies(context, states, styles);
+  const resolve: ChartResolver['resolve'] = (state, chart) => {
     const { id, span, layout, parent } = chart;
     const body = bindMasks(context, state, chart);
-    const plain = { kind: 'chart' as const, id, span, layout, statements: body.statements };
-    if (!parent) return freeze(plain);
-    const entry = context.resolve(state, parent, 'style');
-    if (!entry) return freeze(plain);
-    const statements = mergeStyle(resolve(entry).statements, body);
-    if (chart.layout === 'flat' && statements.some((s) => s.kind === 'face'))
+    const entry = parent && context.resolve(state, parent, 'style');
+    const base = entry && cache.get(entry);
+    if (!base) return freeze({ kind: 'chart', id, span, layout, statements: body.statements });
+    // Even a shared array is traversed and lowered once per chart.
+    const charge = (count: number) => context.chargeTree(state.path, span, count);
+    const statements = mergeStyle(base, body, charge);
+    if (statements === base.statements) charge(base.weight);
+    if (layout === 'flat' && statements.some((s) => s.kind === 'face'))
       context.issue(
         state.path,
-        chart.span,
+        span,
         'asset.invalid-scope',
         'Flat charts cannot inherit face scopes.',
       );
-    return freeze({ ...plain, statements });
+    return freeze({ kind: 'chart', id, span, layout, statements });
   };
+  return { resolve, stylePath };
 };

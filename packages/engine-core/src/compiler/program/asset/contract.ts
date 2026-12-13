@@ -140,6 +140,7 @@ export interface TypedSurfaceContract {
 /** The only source-shaped payload permitted to remain in typed HIR. */
 export interface AssetUnloweredTextureSource {
   readonly kind: 'unlowered-texture-source';
+  readonly stylePath: (span: SourceSpan) => string | undefined;
   readonly payload: ProgramTextureDecl;
   readonly span: SourceSpan;
 }

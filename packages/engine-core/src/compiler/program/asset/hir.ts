@@ -256,10 +256,10 @@ const requireRootAsset = (
     );
 };
 
-const visitTreeNodeFor =
-  (session: BuildSession, issue: AssemblyContext['issue']): AssemblyContext['visitTreeNode'] =>
-  (path, span): void => {
-    session.treeNodes += 1;
+const chargeTreeFor =
+  (session: BuildSession, issue: AssemblyContext['issue']): AssemblyContext['chargeTree'] =>
+  (path, span, count): void => {
+    session.treeNodes += count;
     if (session.treeNodes <= ASSET_BUDGET.treeNodes) return;
     if (!session.treeLimitReported) {
       session.treeLimitReported = true;
@@ -407,7 +407,7 @@ export const buildAssetHir = (closure: WorkspaceCompilationClosure): AssetHirRes
     const context: AssemblyContext = freeze({
       issue,
       resolve: resolveFor(mutableSession, issue),
-      visitTreeNode: visitTreeNodeFor(mutableSession, issue),
+      chargeTree: chargeTreeFor(mutableSession, issue),
     });
     const rootState = states.get(closure.root.identity.key);
     if (rootState === undefined) throw new TypeError('Sealed closure omitted its root state.');

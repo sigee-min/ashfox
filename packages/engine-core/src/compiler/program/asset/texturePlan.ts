@@ -1,3 +1,4 @@
+import { withStyleSources } from './styleSources';
 import { freeze } from '../../../immutable';
 import type { AssetId, TextureAsset } from '../../../model';
 import { sealCanonicalTextureRaster, type TextureRaster } from '../../../model/texture';
@@ -257,7 +258,11 @@ export const layoutAssetTexture = (
   scene?: TextureSceneContext,
 ): SurfaceLayout | null => {
   const owner = surface?.span ?? contract?.span;
-  const report = createTextureReporter(path, owner, issue);
+  const report = createTextureReporter(
+    path,
+    owner,
+    withStyleSources(surface?.textureSource, issue),
+  );
   return withTextureDiagnostics(report, () => {
     if (!validateSurfaceBinding(surface, contract, owner, report)) return null;
     if (!Array.isArray(usages) || !validateUsages(usages, contract, report)) return null;
