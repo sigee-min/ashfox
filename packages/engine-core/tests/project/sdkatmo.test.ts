@@ -80,7 +80,7 @@ const run = async (): Promise<void> => {
   assert.match(gdRuntime, /level < _tier.bloomMips/);
   assert.match(gdRuntime, /env\.tonemap_exposure = 1\.0\s+env\.adjustment_enabled = false/);
   assert.doesNotMatch(gdRuntime, /adjustment_(?:contrast|saturation|color_correction)/);
-  assert.match(gdRuntime, /WorldGrade\.new\(_look\.grade, ev\)/);
+  assert.match(gdRuntime, /WorldGrade\.new\(_grade_parameters\(\)\)/);
   assert.match(gdRuntime, /ev := float\(_look.exposureEv\)[\s\S]*exposure.get\("targetEv", ev\)/);
   assert.match(gdRuntime, /SHADOW_PARALLEL_4_SPLITS if _tier.csmCascades > 2/);
   assert.match(gdRuntime, /shadow_blur = .*_tier.shadowFilter/);

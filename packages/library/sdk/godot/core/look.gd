@@ -82,6 +82,20 @@
 	static func _linear_rgb(rgb: Array) -> Color:
 		return Color(rgb[0], rgb[1], rgb[2])
 
+	func _grade_parameters() -> PackedByteArray:
+		var ev := float(_look.exposureEv)
+		if _anchor.is_empty():
+			var exposure: Dictionary = manifest.get("cameraSpawn", {}).get("camera", {}).get("exposure", {})
+			ev = float(exposure.get("targetEv", ev))
+		var grade: Dictionary = _look.grade
+		var cool: Array = grade.coolRgb
+		var warm: Array = grade.warmRgb
+		return PackedFloat32Array([
+			cool[0], cool[1], cool[2], grade.contrast,
+			warm[0], warm[1], warm[2], grade.saturation,
+			ev, 0, 0, 0
+		]).to_byte_array()
+
 	func _resolve_active_stage() -> Dictionary:
 		if not _anchor.is_empty() and active_time_stage == _anchor.stage:
 			return _anchor

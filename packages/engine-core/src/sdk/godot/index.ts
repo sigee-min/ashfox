@@ -140,6 +140,15 @@ const composeWorldBatch = (): string =>
     'world batch in world_batch.gd',
   );
 
+const composeGrade = (major: SdkMajor<'godot'>): string =>
+  readSdkAdapterFile('godot', major, 'grade.gd').replace(
+    '// @ashfox:grade-source',
+    readSdkAdapterFile('godot', major, 'shaders/grade.glsl').replace(
+      '// @ashfox:grade',
+      gradeShader('vec3').replace(/^ +/gm, '\t'),
+    ),
+  );
+
 const composeWorldRuntime = (major: SdkMajor<'godot'>): string =>
   composeCore('manifest_and_stream.gd', [
     'ambience_math',
@@ -179,10 +188,7 @@ const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): stri
     '# @ashfox:adapter-runtime',
     [
       godotSection(adapterSrc, 'adapter-runtime', `adapter runtime in adapter_${major}.gd`),
-      readSdkAdapterFile('godot', major, 'grade.gd').replace(
-        '// @ashfox:grade',
-        gradeShader('vec3').replace(/^ +/gm, '\t'),
-      ),
+      composeGrade(major),
     ].join('\n'),
     'manifest_and_stream.gd',
   );

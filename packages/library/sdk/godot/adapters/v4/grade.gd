@@ -1,31 +1,13 @@
 class WorldGrade extends CompositorEffect:
-	const SOURCE := """#version 450
-layout(local_size_x=8, local_size_y=8) in;
-layout(rgba16f, set=0, binding=0) uniform image2D frame;
-layout(push_constant, std430) uniform Params { vec4 cool; vec4 warm; vec4 exposure; } params;
-// @ashfox:grade
-void main() {
-	ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-	if (any(greaterThanEqual(p,imageSize(frame)))) return;
-	vec4 src = imageLoad(frame,p);
-	vec3 c = displayLinear(src.rgb,params.cool.rgb,params.warm.rgb,params.warm.a,params.cool.a,params.exposure.x);
-	imageStore(frame,p,vec4(c,src.a));
-}
-"""
+	const SOURCE := """// @ashfox:grade-source"""
 	var parameters: PackedByteArray
 	var shader := RID()
 	var pipeline := RID()
 
-	func _init(grade: Dictionary, ev: float) -> void:
+	func _init(values: PackedByteArray) -> void:
 		effect_callback_type = EFFECT_CALLBACK_TYPE_POST_TRANSPARENT
 		access_resolved_color = true
-		var cool: Array = grade.coolRgb
-		var warm: Array = grade.warmRgb
-		parameters = PackedFloat32Array([
-			cool[0], cool[1], cool[2], grade.contrast,
-			warm[0], warm[1], warm[2], grade.saturation,
-			ev, 0, 0, 0
-		]).to_byte_array()
+		parameters = values
 
 	func _render_callback(_type: int, data: RenderData) -> void:
 		var rd := RenderingServer.get_rendering_device()

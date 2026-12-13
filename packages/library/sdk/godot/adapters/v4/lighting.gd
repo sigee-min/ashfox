@@ -60,11 +60,7 @@
 		var effects: Array[CompositorEffect] = []
 		if _original_compositor != null:
 			effects.assign(_original_compositor.compositor_effects)
-		var ev := float(_look.exposureEv)
-		if _anchor.is_empty():
-			var exposure: Dictionary = manifest.get("cameraSpawn", {}).get("camera", {}).get("exposure", {})
-			ev = float(exposure.get("targetEv", ev))
-		effects.append(WorldGrade.new(_look.grade, ev))
+		effects.append(WorldGrade.new(_grade_parameters()))
 		_grade_compositor.compositor_effects = effects
 		_world_env.compositor = _grade_compositor
 
