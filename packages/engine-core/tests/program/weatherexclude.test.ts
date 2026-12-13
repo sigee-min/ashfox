@@ -26,6 +26,9 @@ const room = (name: string, from: IntVec3, to: IntVec3, shape?: 'octagon'): Stru
   enclosed: true,
 });
 
+const roomMap = (rooms: readonly StructureRoomMeta[]) =>
+  new Map(rooms.map((room) => [room.name, room]));
+
 const opening = (room: string, from: IntVec3, to: IntVec3): StructureOpeningMeta => ({
   kind: 'window',
   room,
@@ -65,7 +68,7 @@ const weather = (
       seed,
       states,
       voxels,
-      rooms,
+      rooms: roomMap(rooms),
       openings,
       chimneyTops: [],
       groundY: 0,
@@ -145,7 +148,7 @@ const testExclusionsMatchPredicates = (): void => {
     opening('low', [0, 4, 3], [0, 5, 5]),
     opening('oct', [18, 2, 20], [18, 7, 20]),
   ];
-  const index = buildWeatheringExclusions(size, rooms, openings);
+  const index = buildWeatheringExclusions(size, roomMap(rooms), openings);
   for (let y = 0; y < h; y += 1) {
     for (let z = -1; z <= d; z += 1) {
       for (let x = -1; x <= w; x += 1) {
@@ -168,7 +171,7 @@ const testChamferPerimeterIsNotInterior = (): void => {
   const oct = room('oct', [2, 1, 3], [18, 6, 23], 'octagon');
   const rooms = createRoomIndex(size);
   rooms.registerRoom(oct);
-  const index = buildWeatheringExclusions(size, [oct], []);
+  const index = buildWeatheringExclusions(size, rooms.rooms, []);
   const roofMaxY = new Int16Array(size[0] * size[2]).fill(-1);
   const voxels = new Int32Array(size[0] * size[1] * size[2]);
   const cases: readonly (readonly [IntVec3, boolean])[] = [
@@ -245,7 +248,7 @@ testScanMetadataReadsStayBounded();
 for (const shape of ['octagon', undefined] as const) {
   const size = [12, 6, 12] as const;
   const rooms = [room('hall', [0, 0, 0], [11, 5, 11], shape)];
-  const index = buildWeatheringExclusions(size, rooms, []);
+  const index = buildWeatheringExclusions(size, roomMap(rooms), []);
   const result = weather(size, 2, rooms, [], () => 1, [
     { kind: 'corner_quoin', target: STONE, corners: GLASS },
   ]);

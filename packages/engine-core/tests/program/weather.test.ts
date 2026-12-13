@@ -1,6 +1,16 @@
 import { buildCustomPlacementsFromTags } from '../../src/compiler/structure/ops/hygiene';
 import { sampleVertexWeather } from '../../src/compiler/structure/weather/vertexWeather';
-import { applyWeatheringRules } from '../../src/compiler/structure/weather/weathering';
+import { resolveStructureUnitDesigns } from '../../src/compiler/structure/designResolve';
+import { runWeatherAndSocketOp } from '../../src/compiler/structure/ops/frameOps';
+import { visitRoomCorners } from '../../src/compiler/structure/ops/corners';
+import { isFootprintCorner, visitRoomPerimeter } from '../../src/compiler/structure/ops/octagon';
+import type { IntVec3, WeatheringRule } from '../../src/project/structure/contract';
+import {
+  applyWeatheringRules,
+  createEvalState,
+  IDENTITY_FRAME,
+  pickWeightedState,
+} from '../../src/compiler/structure/weather/weathering';
 import type { WeatheringContext } from '../../src/compiler/structure/weather/weatherCtx';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -222,7 +232,7 @@ const testGrid = (blocks: string[], tags: (string | null)[], width = blocks.leng
     voxels,
     states,
     customTags: tags,
-    rooms: [],
+    rooms: new Map(),
     chimneyTops: [],
     groundY: 0,
     ownerPath: 'weather.ashfox',
@@ -358,16 +368,19 @@ weathering {ground_moss {target=base; into=moss; height=0b; rate=100%;}}
     applyWeatheringRules(
       {
         ...ctx,
-        rooms: [
-          {
-            name: 'test',
-            kind: 'hall',
-            acousticSpace: 'stone_hall',
-            enclosed: true,
-            from: [0, 0, 0],
-            to: [1, 0, 0],
-          },
-        ],
+        rooms: new Map([
+          [
+            'test',
+            {
+              name: 'test',
+              kind: 'hall',
+              acousticSpace: 'stone_hall',
+              enclosed: true,
+              from: [0, 0, 0],
+              to: [1, 0, 0],
+            },
+          ],
+        ]),
         chimneyTops: [[0, 0, 0]],
       },
       [rule],
@@ -376,6 +389,104 @@ weathering {ground_moss {target=base; into=moss; height=0b; rate=100%;}}
     assert.deepEqual(
       buildCustomPlacementsFromTags(ctx.size, ctx.voxels, ctx.states, tags, () => 'north'),
       [{ x: 0, y: 0, z: 0, facing: 'north', assetAlias: 'unseen', fallbackState: target }],
+    );
+  }
+}
+
+const octagon = (x: number, width: number, depth: number) =>
+  ({
+    name: 'oct' + x,
+    kind: 'hall',
+    acousticSpace: 'stone_hall',
+    enclosed: true,
+    shape: 'octagon',
+    from: [x, 0, 0],
+    to: [x + width - 1, 2, depth - 1],
+  }) as const;
+
+for (let width = 3; width <= 96; width++) {
+  for (let depth = 3; depth <= 96; depth++) {
+    const room = octagon(7, width, depth);
+    const expected: number[] = [];
+    visitRoomPerimeter(room, (x, z) => {
+      if (isFootprintCorner(x, z, room.from, room.to, room.shape)) expected.push(x, z);
+    });
+    let reads = 0;
+    const count = (point: IntVec3) =>
+      new Proxy(point, {
+        get(target, key) {
+          reads++;
+          return Reflect.get(target, key);
+        },
+      });
+    const actual: number[] = [];
+    visitRoomCorners({ ...room, from: count(room.from), to: count(room.to) }, (x, z) =>
+      actual.push(x, z),
+    );
+    assert.deepEqual(actual, expected, width + 'x' + depth);
+    assert.ok(reads <= 24 && actual.length <= 24, 'bounded corner work');
+  }
+}
+
+{
+  const file = 'weather.ashfox';
+  const unit = parseStructureSource(
+    `ashfox 1
+structure quoin {
+  size=(6b,3b,96b); seed=37;
+  palette { stone="minecraft:stone"; trim=mix("minecraft:bricks","minecraft:glass"); }
+  set { at=(0b,0b,0b); block=stone; }
+}`,
+    file,
+  );
+  const { units } = resolveStructureUnitDesigns(new Map([[file, unit]]), relPosix);
+  const state = createEvalState(file, units, relPosix);
+  state.states.push('minecraft:stone');
+  state.stateToIdx.set('minecraft:stone', 1);
+  state.voxels.fill(1);
+  const dispatch = (...rules: WeatheringRule[]) =>
+    runWeatherAndSocketOp(state, file, { op: 'weathering', rules }, IDENTITY_FRAME, () =>
+      assert.fail('unexpected vector'),
+    );
+  const moss = { kind: 'ground_moss', target: 'stone', into: 'trim', rate: 0, height: 1 } as const;
+  const quoin = { kind: 'corner_quoin', target: 'stone', corners: 'trim' } as const;
+  const values = state.rooms.values.bind(state.rooms);
+  let reads = 0;
+  Object.defineProperty(state.rooms, 'values', {
+    value: () => {
+      reads++;
+      return values();
+    },
+  });
+  const expected = Array<string>(state.voxels.length).fill('minecraft:stone');
+  for (const offset of [0, 3]) {
+    const room = octagon(offset, 3, 96);
+    state.registerRoom(room);
+    reads = 0;
+    for (let i = 0; i < 64; i++) {
+      dispatch();
+      dispatch(moss);
+    }
+    assert.throws(() => dispatch({ ...moss, into: 'missing' }), /Unknown palette key/);
+    assert.throws(() => dispatch({ ...moss, target: 'missing' }), /Unknown palette key/);
+    assert.equal(reads, 0);
+    dispatch(quoin, quoin);
+    visitRoomPerimeter(room, (x, z) => {
+      if (!isFootprintCorner(x, z, room.from, room.to, room.shape)) return;
+      for (const y of [0, 2]) {
+        expected[(y * 96 + z) * 6 + x] = pickWeightedState(
+          [
+            { state: 'minecraft:bricks', weight: 1 },
+            { state: 'minecraft:glass', weight: 1 },
+          ],
+          37,
+          [x, y, z],
+        );
+      }
+    });
+    assert.deepEqual(
+      Array.from(state.voxels, (v) => state.states[v]),
+      expected,
     );
   }
 }

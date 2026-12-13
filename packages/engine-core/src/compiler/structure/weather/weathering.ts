@@ -235,7 +235,7 @@ const applyCornerQuoin = (
   const [w, _h, d] = ctx.size;
   const target = ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state;
   ctx.resolve(rule.corners, ctx.ownerPath, [0, 0, 0]);
-  for (const room of ctx.rooms) {
+  for (const room of ctx.rooms.values()) {
     visitRoomCorners(room, (cx, cz) => {
       for (let y = room.from[1]; y <= room.to[1]; y += 2) {
         const v = ctx.voxels[(y * d + cz) * w + cx]!;

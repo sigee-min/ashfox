@@ -1,7 +1,8 @@
 import { AIR, describeBlockState, inheritableKeys } from '../tiles/blocks';
 import type { IntVec3 } from '../../../project/structure/contract';
 import { formatBlockState, parseBlockState } from '../../../project/structure/state';
-import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
+import type { RoomIndex } from '../ops/roomIndex';
+import type { StructureOpeningMeta } from '../contract';
 import { DIR_OFFSETS6, DIRS4, voxelAt } from '../gridQuery';
 import type { WeatheringExclusions } from './exclusions';
 
@@ -11,7 +12,7 @@ export interface WeatheringContext {
   readonly size: IntVec3;
   readonly voxels: Int32Array;
   readonly states: readonly string[];
-  readonly rooms: readonly StructureRoomMeta[];
+  readonly rooms: RoomIndex['rooms'];
   readonly chimneyTops: readonly IntVec3[];
   readonly openings?: readonly StructureOpeningMeta[];
   readonly protectedAir?: Uint8Array;

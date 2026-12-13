@@ -1,5 +1,6 @@
 import { visitRoomCorners } from '../ops/corners';
 import type { IntVec3 } from '../../../project/structure/contract';
+import type { RoomIndex } from '../ops/roomIndex';
 import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
 import { classifyFootprintCell, visitFootprintBoxes, visitRoomInteriorBoxes } from '../ops/octagon';
 
@@ -109,19 +110,19 @@ const padded = ([x, y, z]: IntVec3, delta: number): IntVec3 => [x + delta, y + d
 /** Metadata is fixed during a weathering operation, so every rule can reuse these lookups. */
 export const buildWeatheringExclusions = (
   size: IntVec3,
-  rooms: readonly StructureRoomMeta[],
+  rooms: RoomIndex['rooms'],
   openings: readonly StructureOpeningMeta[] | undefined,
 ): WeatheringExclusions => {
   const [w, h, d] = size;
-  if (rooms.length === 0 && !openings?.length) {
+  if (rooms.size === 0 && !openings?.length) {
     const empty = () => false;
     return { isRoomInterior: empty, blocksBreach: empty, blocksVinesOrRubble: empty };
   }
   const coverage = new Coverage(size);
-  if (rooms.length > 0) {
-    for (const room of rooms) visitRoomInteriorBoxes(room, [-1, d], coverage.add);
+  if (rooms.size > 0) {
+    for (const room of rooms.values()) visitRoomInteriorBoxes(room, [-1, d], coverage.add);
     coverage.sealLayer(ROOM_INTERIOR);
-    for (const room of rooms) addBreachProtection(coverage.add, room, h);
+    for (const room of rooms.values()) addBreachProtection(coverage.add, room, h);
     coverage.sealLayer(BREACH_PROTECTION);
   }
   if (openings?.length) {
