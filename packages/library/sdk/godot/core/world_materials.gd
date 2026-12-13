@@ -230,28 +230,50 @@
 		actor._wet_world = self
 		if not _bound_actors.has(actor):
 			_bound_actors.append(actor)
+			actor.tree_exiting.connect(unbind_actor.bind(actor))
 		sync_actor_wet_exposure(actor)
 
 	func unbind_actor(actor: AshfoxActor) -> void:
 		_bound_actors.erase(actor)
 		if actor._wet_world == self:
 			actor._wet_world = null
+			actor.tree_exiting.disconnect(unbind_actor.bind(actor))
+			for mi in _actor_meshes(actor):
+				_release_actor_mesh(mi)
 
 	func sync_actor_wet_exposure(actor: Node3D) -> float:
 		if actor == null or not is_instance_valid(actor):
 			return 1.0
 		var exp: float = query_wet_exposure_at(actor.global_position + Vector3(0.0, 0.9, 0.0))
+		for mi in _actor_meshes(actor):
+			_bind_actor_mesh_wetness(mi, exp)
+			_register_caster(mi)
+			var release := _release_actor_mesh.bind(mi)
+			if mi.mesh != null and not mi.tree_exiting.is_connected(release):
+				mi.tree_exiting.connect(release)
+		return exp
+
+	func _release_actor_mesh(mi: MeshInstance3D) -> void:
+		var release := _release_actor_mesh.bind(mi)
+		if mi.tree_exiting.is_connected(release):
+			mi.tree_exiting.disconnect(release)
+		_release_caster(mi.get_instance_id())
+		var owned: Dictionary = mi.get_meta("ashfox_actor_wet_variants", {})
+		for entry in owned.values():
+			_release_actor_variant(entry)
+
+	func _actor_meshes(actor: Node3D) -> Array[MeshInstance3D]:
+		var meshes: Array[MeshInstance3D] = []
 		var stack: Array = [actor]
 		while not stack.is_empty():
 			var cur: Node = stack.pop_back()
 			if cur != actor and cur is AshfoxActor:
 				continue
 			if cur is MeshInstance3D:
-				_bind_actor_mesh_wetness(cur as MeshInstance3D, exp)
-				_register_caster(cur)
+				meshes.append(cur)
 			for ch in cur.get_children():
 				stack.append(ch)
-		return exp
+		return meshes
 
 	func sync_dynamic_wet_exposure() -> void:
 		if _disposed:

@@ -110,6 +110,9 @@
 				_terrain_material.shader.code = ASHFOX_TERRAIN_ARRAY_SHADER
 				_track_point_receiver(_terrain_material)
 				_track_terrain_arr_mat(_terrain_material)
+			# The exported UV2 ramp is shared. A horizon or LOD without AO may load first.
+			if mat is BaseMaterial3D and mat.ao_texture != null and _terrain_material.get_shader_parameter("ao_lut") == null:
+				_terrain_material.set_shader_parameter("ao_lut", mat.ao_texture)
 			mi.set_surface_override_material(surface, _terrain_material)
 		elif mat is BaseMaterial3D and mi.mesh is ArrayMesh and mi.mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_CUSTOM3:
 			if not _baked_materials.has(mat):

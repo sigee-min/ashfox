@@ -328,3 +328,69 @@ assert.match(gdRuntime, /set_shader_parameter\("pom_shadow_steps", _tier.pomShad
 assert.match(gdRuntime, /d > 0.05/);
 assert.match(gdRuntime, /min\(ATTENUATION, sun_transmission\)/);
 assert.match(gdRuntime, /ashfoxPomAo\(ormh.r\)/);
+
+// Streamed terrain must carry the imported UV2 ramp through the array override.
+const gdBody = (name: string) => bodyOf(gdRuntime, `func ${name}(`);
+assert.match(
+  gdBody('_bind_chunk_mesh'),
+  /var mat := _share_surface\(mi, s\)[\s\S]+_bind_lit_surface\(mi, s, role, mat\)/,
+);
+assert.match(
+  gdBody('_bind_lit_surface'),
+  /if role == "terrain":[\s\S]+_track_terrain_arr_mat\(_terrain_material\)[\s\S]+\n\t{3}if mat is BaseMaterial3D and mat.ao_texture != null[\s\S]+_terrain_material.set_shader_parameter\("ao_lut", mat.ao_texture\)\s+mi.set_surface_override_material\(surface, _terrain_material\)/,
+);
+assert.doesNotMatch(gdBody('_apply_terrain_arr_to_mat'), /"ao_lut"/);
+assert.match(gdRuntime, /texture\(ao_lut, vec2\(UV2.x, 0.5\)\).r/);
+
+// A spawn after activation needs the cached cube immediately, even if the next
+// _bind_faces exits early with the same textures and sources.
+assert.ok(schedule.fade(3, 7) > 0);
+assert.match(gdBody('spawn'), /world.bind_actor\(actor\)/);
+assert.match(gdBody('bind_actor'), /sync_actor_wet_exposure\(actor\)/);
+assert.match(
+  gdBody('sync_actor_wet_exposure'),
+  /_bind_actor_mesh_wetness\(mi, exp\)[\s\S]+mi.tree_exiting.connect\(release\)/,
+);
+assert.match(
+  gdBody('_bind_actor_mesh_wetness'),
+  /mat = _build_actor_shader_mat\(mat\)[\s\S]+mi.set_surface_override_material\(surface, mat\)[\s\S]+var shader_mat := mat as ShaderMaterial[\s\S]+_track_point_receiver\(shader_mat\)/,
+);
+assert.match(
+  gdBody('_track_point_receiver'),
+  /_receivers\[mat\] = true\s+_bind_point_material\(mat\)/,
+);
+assert.match(gdBody('_bind_faces'), /for mat in _receivers:\s+_bind_point_material\(mat\)/);
+assert.match(
+  gdBody('_bind_point_material'),
+  /"point_sources", _last_sources[\s\S]+"point_faces", _last_faces/,
+);
+assert.match(gdBody('unbind_actor'), /_release_actor_mesh\(mi\)/);
+assert.match(gdBody('_release_actor_mesh'), /_release_actor_variant\(entry\)/);
+assert.match(gdBody('_release_actor_variant'), /_receivers.erase\(mat\)[\s\S]+"point_faces", null/);
+
+// A bone moves from +X toward +Y without changing the mesh or world transform.
+// Both the old silhouette and the expanded pose must reach the face scheduler.
+assert.match(gdBody('_caster_pose'), /rig.get_bone_global_pose\(bone\) \* skin.get_bind_pose\(i\)/);
+const deformation = gdBody('_sync_deformation');
+assert.match(
+  deformation,
+  /proxy.get_path_to\(rig\)[\s\S]+proxy.skin = source.skin\s+proxy.skeleton = path/,
+);
+assert.match(deformation, /if entry.get\("pose"\) != pose:\s+entry.pose = pose\s+changed = true/);
+assert.match(
+  gdBody('_sync_caster'),
+  /if not _sync_deformation\(entry, source, proxy\) and not changed:\s+return[\s\S]+_schedule.invalidate\(entry.bounds, frame\)[\s\S]+bounds.merge\(source.global_transform \* deformation \* local_bounds\)[\s\S]+_schedule.invalidate\(bounds, frame\)/,
+);
+for (const job of schedule.plan(7, 2)) schedule.complete(job, 7);
+assert.deepEqual(schedule.plan(8, 4), []);
+schedule.invalidate({ position: [2, 0, 0], end: [3, 1, 1] }, 8);
+schedule.invalidate({ position: [2, 0, 0], end: [3, 4, 1] }, 8);
+assert.deepEqual(
+  schedule.plan(8, 4).map((j) => [j.light, j.face]),
+  [
+    [3, 0],
+    [3, 2],
+    [4, 0],
+    [4, 2],
+  ],
+);

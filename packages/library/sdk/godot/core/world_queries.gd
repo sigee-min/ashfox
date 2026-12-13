@@ -256,7 +256,6 @@
 		_flora_meshes.clear()
 		_flora_mats.clear()
 		_flora_mat_seen.clear()
-		_dispose_points()
 		_baked_materials.clear()
 		_terrain_material = null
 		_terrain_arr_mats.clear()
@@ -268,6 +267,7 @@
 				unbind_actor(a)
 				a.queue_free()
 		_bound_actors.clear()
+		_dispose_points()
 		_shelter_grids.clear()
 		_shore_tex = null
 		_shared_chunk_mats.clear()

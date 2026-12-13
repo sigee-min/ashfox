@@ -184,14 +184,20 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 
 	func _bind_actor_mesh_wetness(mi: MeshInstance3D, exposure: float) -> void:
 		if mi.mesh == null:
+			_release_actor_mesh(mi)
 			return
 		# Variants and their binding modes live on the entity mesh.
 		var owned: Dictionary = mi.get_meta("ashfox_actor_wet_variants", {})
 		var count: int = 1 if mi.material_override != null else mi.mesh.get_surface_count()
+		for surface in owned.keys():
+			if surface >= count:
+				_release_actor_variant(owned[surface])
+				owned.erase(surface)
 		for surface in range(count):
 			var mat := mi.get_active_material(surface)
 			var entry: Dictionary = owned.get(surface, {})
 			if not entry.has("material") or entry["material"] != mat:
+				_release_actor_variant(entry)
 				var binding := ""
 				if mat is BaseMaterial3D:
 					mat = _build_actor_shader_mat(mat)
@@ -217,6 +223,7 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 				shader_mat.set_shader_parameter("entity_sky_exposure", exposure)
 			else:
 				continue
+			_track_point_receiver(shader_mat)
 			_apply_wetness_params_to_mat(shader_mat)
 		mi.set_meta("ashfox_actor_wet_variants", owned)
 

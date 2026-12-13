@@ -38,9 +38,50 @@
 			_drop_proxy(_casters[id], _point_frame)
 			_casters.erase(id)
 
+	# The depth viewport shares the scene tree. Resolve the live skeleton from
+	# the proxy's location so both instances use the same animated bones.
+	func _caster_pose(source: MeshInstance3D, rig: Skeleton3D) -> Array[Transform3D]:
+		var pose: Array[Transform3D] = []
+		var skin := source.skin
+		if skin == null:
+			for bone in range(rig.get_bone_count()):
+				pose.append(rig.get_bone_global_pose(bone) * rig.get_bone_global_rest(bone).affine_inverse())
+			return pose
+		for i in range(skin.get_bind_count()):
+			var name := skin.get_bind_name(i)
+			var bone := rig.find_bone(name) if not name.is_empty() else skin.get_bind_bone(i)
+			if bone >= 0 and bone < rig.get_bone_count():
+				pose.append(rig.get_bone_global_pose(bone) * skin.get_bind_pose(i))
+		return pose
+
+	func _sync_deformation(entry: Dictionary, source: MeshInstance3D, proxy: MeshInstance3D) -> bool:
+		var rig := source.get_node_or_null(source.skeleton) as Skeleton3D
+		var path := proxy.get_path_to(rig) if rig != null else NodePath()
+		var changed := proxy.skin != source.skin or proxy.skeleton != path
+		if changed:
+			proxy.skin = source.skin
+			proxy.skeleton = path
+		if rig != null:
+			var pose := _caster_pose(source, rig)
+			if entry.get("pose") != pose:
+				entry.pose = pose
+				changed = true
+		elif entry.erase("pose"):
+			changed = true
+		for i in range(source.get_blend_shape_count()):
+			var weight := source.get_blend_shape_value(i)
+			if proxy.get_blend_shape_value(i) != weight:
+				proxy.set_blend_shape_value(i, weight)
+				changed = true
+		return changed
+
 	func _sync_caster(entry: Dictionary, focus: Vector3, frame: int) -> void:
 		var source: MeshInstance3D = entry.source
-		var bounds := source.global_transform * source.get_aabb()
+		if source.mesh == null:
+			_drop_proxy(entry, frame)
+			return
+		var local_bounds := source.get_aabb()
+		var bounds := source.global_transform * local_bounds
 		var dist := focus.distance_to(bounds.get_center())
 		var visible := source.is_visible_in_tree() and source.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		visible = visible and dist >= source.visibility_range_begin and (source.visibility_range_end <= 0 or dist < source.visibility_range_end)
@@ -48,17 +89,23 @@
 		if not visible:
 			_drop_proxy(entry, frame)
 			return
-		if proxy != null:
-			if proxy.global_transform == source.global_transform and proxy.mesh == source.mesh:
-				return
-			_schedule.invalidate(entry.bounds, frame)
-		else:
+		var created := proxy == null
+		if created:
 			proxy = MeshInstance3D.new()
 			proxy.material_override = _depth_material
 			_depth_root.add_child(proxy)
 			entry.proxy = proxy
-		proxy.mesh = source.mesh
+		var changed := created or proxy.global_transform != source.global_transform or proxy.mesh != source.mesh
+		if proxy.mesh != source.mesh:
+			proxy.mesh = source.mesh
+		if not _sync_deformation(entry, source, proxy) and not changed:
+			return
+		if not created:
+			_schedule.invalidate(entry.bounds, frame)
 		proxy.global_transform = source.global_transform
+		# Include the sweep beyond the rest AABB, even when only a bone moved.
+		for deformation: Transform3D in entry.get("pose", []):
+			bounds = bounds.merge(source.global_transform * deformation * local_bounds)
 		entry.bounds = bounds
 		_schedule.invalidate(bounds, frame)
 
@@ -67,3 +114,4 @@
 			_schedule.invalidate(entry.bounds, frame)
 			entry.proxy.free()
 			entry.proxy = null
+			entry.erase("pose")

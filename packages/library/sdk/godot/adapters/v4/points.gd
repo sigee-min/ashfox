@@ -127,6 +127,12 @@
 		for mat in _receivers:
 			_bind_point_material(mat)
 
+	func _release_actor_variant(entry: Dictionary) -> void:
+		var mat := entry.get("material") as ShaderMaterial
+		if mat != null and _receivers.erase(mat):
+			mat.set_shader_parameter("point_sources", null)
+			mat.set_shader_parameter("point_faces", null)
+
 	func _track_point_receiver(mat: ShaderMaterial) -> void:
 		if not _receivers.has(mat):
 			_receivers[mat] = true
