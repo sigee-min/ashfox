@@ -1,3 +1,4 @@
+import { WorldSpatialBins } from './spatialBins';
 import { clamp01, round2 } from '@ashfox/internal-contracts';
 import type { WorldCompiledBridge, WorldCompiledRoad } from './contract';
 
@@ -103,6 +104,20 @@ export const findBridgeDeckAt = (
   wx: number,
   wz: number,
 ): WorldCompiledBridge | undefined => bridges.find((b) => isPointOnBridgeDeck(b, wx, wz));
+
+// Road samples query a single bin. Keep exact oriented tests in source order.
+export const indexBridgeDecks = (bridges: readonly WorldCompiledBridge[]) => {
+  const bins = new WorldSpatialBins<WorldCompiledBridge>(16);
+  for (const bridge of bridges) {
+    const [x, , z] = bridge.position;
+    const [dx, dz] = bridge.direction;
+    const rx = (Math.abs(dx) * bridge.span + Math.abs(dz) * bridge.width) * 0.5;
+    const rz = (Math.abs(dz) * bridge.span + Math.abs(dx) * bridge.width) * 0.5;
+    bins.add({ minX: x - rx, maxX: x + rx, minZ: z - rz, maxZ: z + rz }, bridge);
+  }
+  return (x: number, z: number) =>
+    bins.at(x, z)?.find(({ value }) => isPointOnBridgeDeck(value, x, z))?.value;
+};
 
 const isTangentAligned = (
   pts: readonly (readonly [number, number, number])[],

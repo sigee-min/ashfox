@@ -150,6 +150,25 @@ model main {
   skeleton = S;
   use Body as body { skeleton = R; skin = coat; }
 }`;
+  for (const explicit of [false, true]) {
+    const placed = explicit
+      ? source
+          .replace('fill = bark;', 'origin = (0px, 0px); fill = bark;')
+          .replace('fill = leafc;', 'origin = (0px, 16px); fill = leafc;')
+      : source;
+    assert.ok(compileModel(placed).ok);
+    for (const [fill, code] of [
+      ['', 'asset.texture.missing-property'],
+      ['fill = bg;', 'asset.texture.ramp-required'],
+    ] as const) {
+      const invalid = compileModel(placed.replace('fill = bark;', fill));
+      assert.equal(invalid.ok, false, `Expected ${code}`);
+      assert.ok(
+        invalid.diagnostics.some((d) => d.code === code),
+        JSON.stringify(invalid.diagnostics),
+      );
+    }
+  }
   const res = compileModel(source);
   assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
   if (res.ok && res.products[0]?.kind === 'model') {

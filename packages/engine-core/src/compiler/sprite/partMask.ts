@@ -34,7 +34,7 @@ export const rasterizePartMaskSdf = (
     clipField,
     inset,
     feather,
-    false,
+    mask.shapes.some(({ mode, shape }) => mode === 'add' && shape.kind === 'blade'),
     scratch,
     retainSdf,
     fullSdfDomain,

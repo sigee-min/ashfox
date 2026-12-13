@@ -5,83 +5,95 @@ import { gridWorldCoord } from './noise';
 const D8_DX = new Int8Array([-1, 0, 1, -1, 1, -1, 0, 1]);
 const D8_DZ = new Int8Array([-1, -1, -1, 0, 0, 1, 1, 1]);
 
+export interface LakeSeed {
+  readonly lake: Omit<WorldLake, 'waterLevel'>;
+  readonly member: number;
+}
+
+export const lakeWorkspace = (count: number) => ({
+  cells: new Int32Array(count),
+  visited: new Uint8Array(count),
+});
+export type LakeWorkspace = ReturnType<typeof lakeWorkspace>;
+
+// Keep completed ranges at the front and the DFS stack at the back.
+// Each index enters once, so the two ends cannot cross.
+export const collectBasin = (
+  work: LakeWorkspace,
+  offset: number,
+  start: number,
+  width: number,
+  accepts: (i: number) => boolean,
+): number => {
+  const { cells, visited } = work;
+  let top = cells.length;
+  let end = offset;
+  cells[--top] = start;
+  visited[start] = 1;
+  while (top < cells.length) {
+    const i = cells[top++]!;
+    cells[end++] = i;
+    const x = i % width;
+    const z = (i - x) / width;
+    for (let d = 0; d < 8; d++) {
+      const nx = x + D8_DX[d]!;
+      const nz = z + D8_DZ[d]!;
+      if (nx < 0 || nz < 0 || nx >= width || nz >= width) continue;
+      const next = nz * width + nx;
+      if (visited[next] || !accepts(next)) continue;
+      visited[next] = 1;
+      cells[--top] = next;
+    }
+  }
+  return end;
+};
+
 interface LakeCandidate {
-  readonly cells: Int32Array;
+  readonly offset: number;
+  readonly count: number;
   readonly level: number;
-  readonly maxDepth: number;
   readonly sumX: number;
   readonly sumZ: number;
 }
 
-const floodLakeComponent = (
-  startIdx: number,
+const measureBasin = (
+  cells: Int32Array,
+  offset: number,
+  end: number,
   heights: Float32Array,
   filled: Float32Array,
-  visited: Uint8Array,
-  queue: Int32Array,
-  cellsScratch: Int32Array,
-  gridSize: number,
+  width: number,
   size: number,
-  seaLevel: number,
-  lockedPads?: Uint8Array,
-): LakeCandidate => {
-  let qLen = 1;
-  queue[0] = startIdx;
-  visited[startIdx] = 1;
-  let cellCount = 0;
-  let levelSum = 0;
-  let maxDepth = 0;
-  let sumX = 0;
-  let sumZ = 0;
-  while (qLen > 0) {
-    qLen -= 1;
-    const cur = queue[qLen]!;
-    cellsScratch[cellCount] = cur;
-    cellCount += 1;
-    levelSum += filled[cur]!;
-    const depth = filled[cur]! - heights[cur]!;
-    if (depth > maxDepth) maxDepth = depth;
-    const cx = cur % gridSize;
-    const cz = (cur - cx) / gridSize;
-    sumX += gridWorldCoord(cx, gridSize, size);
-    sumZ += gridWorldCoord(cz, gridSize, size);
-    for (let d = 0; d < 8; d += 1) {
-      const nx = cx + D8_DX[d]!;
-      const nz = cz + D8_DZ[d]!;
-      if (nx < 0 || nz < 0 || nx >= gridSize || nz >= gridSize) continue;
-      const nIdx = nz * gridSize + nx;
-      if (
-        visited[nIdx] ||
-        lockedPads?.[nIdx] ||
-        filled[nIdx]! - heights[nIdx]! < 0.4 ||
-        heights[nIdx]! <= seaLevel
-      )
-        continue;
-      visited[nIdx] = 1;
-      queue[qLen] = nIdx;
-      qLen += 1;
-    }
+): LakeCandidate | null => {
+  const count = end - offset;
+  if (count < 5) return null;
+  let maxDepth = 0,
+    level = 0,
+    sumX = 0,
+    sumZ = 0;
+  for (let k = offset; k < end; k++) {
+    const i = cells[k]!;
+    maxDepth = Math.max(maxDepth, filled[i]! - heights[i]!);
+    level += filled[i]!;
+    const x = i % width;
+    sumX += gridWorldCoord(x, width, size);
+    sumZ += gridWorldCoord((i - x) / width, width, size);
   }
-  return {
-    cells: cellsScratch.slice(0, cellCount),
-    level: levelSum / cellCount,
-    maxDepth,
-    sumX,
-    sumZ,
-  };
+  return maxDepth >= 2 ? { offset, count, level: level / count, sumX, sumZ } : null;
 };
 
 const commitLakeCandidate = (
+  cells: Int32Array,
   c: LakeCandidate,
   id: string,
   heights: Float32Array,
   waterLevel: Float32Array,
   lakeMask: Uint8Array,
   cellSize: number,
-): WorldLake => {
+): LakeSeed['lake'] => {
   const safeLevel = Math.floor(c.level) + 0.85;
-  for (let k = 0; k < c.cells.length; k += 1) {
-    const idx = c.cells[k]!;
+  for (let k = 0; k < c.count; k += 1) {
+    const idx = cells[c.offset + k]!;
     lakeMask[idx] = 1;
     if (Math.round(heights[idx]!) >= safeLevel - 0.1) {
       heights[idx] = Math.min(heights[idx]!, Math.floor(safeLevel) - 1);
@@ -90,200 +102,66 @@ const commitLakeCandidate = (
   }
   return {
     id,
-    center: [c.sumX / c.cells.length, c.sumZ / c.cells.length],
-    radius: Math.sqrt((c.cells.length * cellSize * cellSize) / Math.PI),
-    waterLevel: safeLevel,
-    cellCount: c.cells.length,
+    center: [c.sumX / c.count, c.sumZ / c.count],
+    radius: Math.sqrt((c.count * cellSize * cellSize) / Math.PI),
+    cellCount: c.count,
   };
 };
 
+export interface LakeGrid {
+  readonly heights: Float32Array;
+  readonly waterLevel: Float32Array;
+  readonly lakeMask: Uint8Array;
+  readonly gridSize: number;
+  readonly cellSize: number;
+  readonly lockedPads: Uint8Array;
+}
+
 /** Extracts depression-filled basin lakes and marks quantization-safe lake water levels. */
 export const extractLakes = (
-  heights: Float32Array,
+  region: LakeGrid,
   filled: Float32Array,
-  waterLevel: Float32Array,
-  lakeMask: Uint8Array,
-  gridSize: number,
   size: number,
-  cellSize: number,
   seaLevel: number,
   maxLakes: number,
-  lockedPads?: Uint8Array,
-): WorldLake[] => {
-  if (maxLakes <= 0) return [];
+  work: LakeWorkspace,
+): LakeSeed[] => {
+  const { heights, waterLevel, lakeMask, gridSize, cellSize, lockedPads } = region;
   const count = gridSize * gridSize;
-  const visited = new Uint8Array(count);
-  const queue = new Int32Array(count);
-  const cellsScratch = new Int32Array(count);
+  const { visited, cells } = work;
+  const accepts = (i: number) =>
+    !lockedPads[i] && filled[i]! - heights[i]! >= 0.4 && heights[i]! > seaLevel;
   const candidates: LakeCandidate[] = [];
-  for (let i = 0; i < count; i += 1) {
-    if (
-      visited[i] ||
-      lockedPads?.[i] ||
-      filled[i]! - heights[i]! < 0.75 ||
-      heights[i]! <= seaLevel
-    ) {
-      continue;
+  let offset = 0;
+  for (let i = 0; i < count; i++) {
+    if (visited[i] || !accepts(i) || filled[i]! - heights[i]! < 0.75) continue;
+    const end = collectBasin(work, offset, i, gridSize, accepts);
+    const candidate = measureBasin(cells, offset, end, heights, filled, gridSize, size);
+    if (candidate) {
+      candidates.push(candidate);
+      offset = end;
     }
-    const comp = floodLakeComponent(
-      i,
-      heights,
-      filled,
-      visited,
-      queue,
-      cellsScratch,
-      gridSize,
-      size,
-      seaLevel,
-      lockedPads,
-    );
-    if (comp.cells.length >= 5 && comp.maxDepth >= 2.0) candidates.push(comp);
   }
-  candidates.sort((a, b) => b.cells.length - a.cells.length);
+  candidates.sort((a, b) => b.count - a.count);
   const limit =
     maxLakes === 1 ? candidates.length : Math.min(candidates.length, Math.round(maxLakes));
-  const lakes: WorldLake[] = [];
-  for (let li = 0; li < limit; li += 1) {
-    lakes.push(
-      commitLakeCandidate(
-        candidates[li]!,
+  const lakes: LakeSeed[] = [];
+  for (let li = 0; li < limit; li++) {
+    const c = candidates[li]!;
+    lakes.push({
+      member: cells[c.offset]!,
+      lake: commitLakeCandidate(
+        cells,
+        c,
         `lake_${li + 1}`,
         heights,
         waterLevel,
         lakeMask,
         cellSize,
       ),
-    );
+    });
   }
   return lakes;
-};
-
-const stampPondCell = (
-  nIdx: number,
-  distM: number,
-  radiusM: number,
-  pondLevel: number,
-  heights: Float32Array,
-  waterLevel: Float32Array,
-  lakeMask: Uint8Array,
-  lockedPads: Uint8Array,
-): boolean => {
-  if (distM > radiusM || lockedPads[nIdx]) return false;
-  const t = 1 - clamp01(distM / radiusM);
-  const bedTarget = pondLevel - (0.95 + t * 1.4);
-  if (heights[nIdx]! > bedTarget) heights[nIdx] = bedTarget;
-  lakeMask[nIdx] = 1;
-  if (pondLevel > waterLevel[nIdx]!) waterLevel[nIdx] = pondLevel;
-  return true;
-};
-
-const pushLakeNeighbor = (
-  ni: number,
-  lakeMask: Uint8Array,
-  lockedPads: Uint8Array,
-  visited: Uint8Array,
-  stack: Int32Array,
-  top: number,
-): number => {
-  if (ni < 0 || visited[ni] || !lakeMask[ni] || lockedPads[ni]) return top;
-  visited[ni] = 1;
-  stack[top] = ni;
-  return top + 1;
-};
-
-const collectLakeComponent = (
-  start: number,
-  gridSize: number,
-  lakeMask: Uint8Array,
-  lockedPads: Uint8Array,
-  visited: Uint8Array,
-  stack: Int32Array,
-): number[] => {
-  const cells: number[] = [];
-  let top = 1;
-  stack[0] = start;
-  visited[start] = 1;
-  while (top > 0) {
-    top -= 1;
-    const cur = stack[top]!;
-    cells.push(cur);
-    const x = cur % gridSize;
-    const z = (cur - x) / gridSize;
-    if (x > 0) top = pushLakeNeighbor(cur - 1, lakeMask, lockedPads, visited, stack, top);
-    if (x + 1 < gridSize)
-      top = pushLakeNeighbor(cur + 1, lakeMask, lockedPads, visited, stack, top);
-    if (z > 0) top = pushLakeNeighbor(cur - gridSize, lakeMask, lockedPads, visited, stack, top);
-    if (z + 1 < gridSize)
-      top = pushLakeNeighbor(cur + gridSize, lakeMask, lockedPads, visited, stack, top);
-  }
-  return cells;
-};
-
-/** Propagates minimum dry-bank containment caps across every cell of each connected lake. */
-export const propagateLakeComponentCaps = (
-  caps: Float32Array,
-  lakeMask: Uint8Array,
-  lockedPads: Uint8Array,
-  gridSize: number,
-): void => {
-  const count = caps.length;
-  const visited = new Uint8Array(count);
-  const stack = new Int32Array(count);
-  for (let i = 0; i < count; i += 1) {
-    if (!lakeMask[i] || lockedPads[i] || visited[i]) continue;
-    const cells = collectLakeComponent(i, gridSize, lakeMask, lockedPads, visited, stack);
-    let minCap = Infinity;
-    for (const c of cells) minCap = Math.min(minCap, caps[c]!);
-    if (minCap < Infinity) {
-      for (const c of cells) caps[c] = minCap;
-    }
-  }
-};
-
-const sampleLakeComponentLevel = (
-  lake: WorldLake,
-  waterLevel: Float32Array,
-  lakeMask: Uint8Array,
-  lockedPads: Uint8Array,
-  gridSize: number,
-  size: number,
-): number => {
-  const cellSize = size / (gridSize - 1);
-  const half = size * 0.5;
-  const cx = Math.max(0, Math.min(gridSize - 1, Math.round((lake.center[0] + half) / cellSize)));
-  const cz = Math.max(0, Math.min(gridSize - 1, Math.round((lake.center[1] + half) / cellSize)));
-  const centerIdx = cz * gridSize + cx;
-  if (lakeMask[centerIdx] && !lockedPads[centerIdx]) return waterLevel[centerIdx]!;
-  const rad = Math.max(2, Math.ceil(lake.radius / cellSize) + 1);
-  let [bestDist, bestLevel] = [Infinity, lake.waterLevel];
-  for (let dz = -rad; dz <= rad; dz += 1) {
-    const nz = cz + dz;
-    if (nz < 0 || nz >= gridSize) continue;
-    for (let dx = -rad; dx <= rad; dx += 1) {
-      const nx = cx + dx;
-      const ni = nz * gridSize + nx;
-      if (nx < 0 || nx >= gridSize || !lakeMask[ni] || lockedPads[ni]) continue;
-      const d = dx * dx + dz * dz;
-      if (d < bestDist) [bestDist, bestLevel] = [d, waterLevel[ni]!];
-    }
-  }
-  return bestLevel;
-};
-
-/** Synchronizes exported lake descriptors with post-containment lake water levels. */
-export const syncLakeDescriptors = (
-  lakes: WorldLake[],
-  waterLevel: Float32Array,
-  lakeMask: Uint8Array,
-  lockedPads: Uint8Array,
-  gridSize: number,
-  size: number,
-): void => {
-  for (let i = 0; i < lakes.length; i += 1) {
-    const lake = lakes[i]!;
-    const level = sampleLakeComponentLevel(lake, waterLevel, lakeMask, lockedPads, gridSize, size);
-    if (level !== lake.waterLevel) lakes[i] = { ...lake, waterLevel: level };
-  }
 };
 
 /** Carves and floods a natural terminus tarn/pond for inland-terminating rivers in landlocked basins. */
@@ -294,7 +172,7 @@ export const carveTerminusPond = (
   waterLevel: Float32Array,
   lakeMask: Uint8Array,
   lockedPads: Uint8Array,
-  lakes: WorldLake[],
+  lakes: LakeSeed[],
   gridSize: number,
   size: number,
   cellSize: number,
@@ -305,38 +183,41 @@ export const carveTerminusPond = (
   const cx = Math.max(margin, Math.min(gridSize - 1 - margin, rawX));
   const cz = Math.max(margin, Math.min(gridSize - 1 - margin, rawZ));
   const radiusM = Math.min(8.5, Math.max(4.5, 3.2 + Math.sqrt(flow) * 0.25));
-  const radCells = Math.max(2, Math.ceil(radiusM / cellSize));
-  const pondLevel = Math.floor(heights[cz * gridSize + cx]!) + 0.85;
-  let cells = 0;
-  for (let dz = -radCells; dz <= radCells; dz += 1) {
-    const nz = cz + dz;
-    if (nz <= 0 || nz >= gridSize - 1) continue;
-    for (let dx = -radCells; dx <= radCells; dx += 1) {
-      const nx = cx + dx;
-      if (nx <= 0 || nx >= gridSize - 1) continue;
-      if (
-        stampPondCell(
-          nz * gridSize + nx,
-          Math.hypot(dx, dz) * cellSize,
-          radiusM,
-          pondLevel,
-          heights,
-          waterLevel,
-          lakeMask,
-          lockedPads,
-        )
-      ) {
-        cells += 1;
-      }
-    }
+  const member = cz * gridSize + cx;
+  if (cx >= gridSize - 1 || cz >= gridSize - 1 || lockedPads[member]) return;
+  const pondLevel = Math.floor(heights[member]!) + 0.85;
+
+  // Use the same connectivity as containment, with scratch space local to the pond.
+  const reach = Math.min(gridSize - 1, Math.ceil(radiusM / cellSize));
+  const width = 2 * reach + 1;
+  const work = lakeWorkspace(width * width);
+  const start = reach * width + reach;
+  const left = cx - reach;
+  const top = cz - reach;
+  const cellCount = collectBasin(work, 0, start, width, (i) => {
+    const x = left + (i % width);
+    const z = top + Math.floor(i / width);
+    if (x <= 0 || z <= 0 || x >= gridSize - 1 || z >= gridSize - 1) return false;
+    return !lockedPads[z * gridSize + x] && Math.hypot(x - cx, z - cz) * cellSize <= radiusM;
+  });
+  for (let k = 0; k < cellCount; k++) {
+    const i = work.cells[k]!;
+    const x = left + (i % width);
+    const z = top + Math.floor(i / width);
+    const idx = z * gridSize + x;
+    const t = 1 - clamp01((Math.hypot(x - cx, z - cz) * cellSize) / radiusM);
+    const bedTarget = pondLevel - (0.95 + t * 1.4);
+    if (heights[idx]! > bedTarget) heights[idx] = bedTarget;
+    lakeMask[idx] = 1;
+    if (pondLevel > waterLevel[idx]!) waterLevel[idx] = pondLevel;
   }
-  if (cells > 0) {
-    lakes.push({
+  lakes.push({
+    member,
+    lake: {
       id: `lake_${lakes.length + 1}`,
       center: [gridWorldCoord(cx, gridSize, size), gridWorldCoord(cz, gridSize, size)],
       radius: radiusM,
-      waterLevel: pondLevel,
-      cellCount: cells,
-    });
-  }
+      cellCount,
+    },
+  });
 };

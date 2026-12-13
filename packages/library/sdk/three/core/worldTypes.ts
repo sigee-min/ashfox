@@ -1,3 +1,4 @@
+import type { WorldStagePolicy } from '../../spec/timeStages';
 import type * as THREE from 'three';
 import type { AshfoxCameraTarget } from './types';
 import type { AshfoxWorldLifeMeta } from './worldLife';
@@ -168,7 +169,7 @@ export interface AshfoxWorldNightLight {
   readonly enclosure?: AshfoxWorldLightEnclosure;
 }
 
-export interface AshfoxWorldStateMeta {
+export interface AshfoxWorldStateMeta extends Partial<WorldStagePolicy> {
   readonly life?: AshfoxWorldLifeMeta;
   readonly defaultStage: string;
   readonly timeStages: readonly AshfoxWorldTimeStage[];

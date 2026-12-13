@@ -10,6 +10,7 @@ export interface RasterizedSdf {
   readonly coverage: Float32Array;
   readonly gradX: Float32Array;
   readonly gradY: Float32Array;
+  readonly spineValid: Uint8Array | null;
   readonly spineT: Float32Array | null;
   readonly spinePerp: Float32Array | null;
   readonly bounds: readonly [number, number, number, number];
@@ -31,6 +32,7 @@ interface SdfScratchState {
   readonly coverage: Float32Array;
   readonly gradX: Float32Array;
   readonly gradY: Float32Array;
+  spineValid: Uint8Array | null;
   spineT: Float32Array | null;
   spinePerp: Float32Array | null;
   sdfDirty: DirtyBounds;
@@ -65,6 +67,7 @@ export const createSdfScratchBuffers = (
       coverage: new Float32Array(total),
       gradX: new Float32Array(total),
       gradY: new Float32Array(total),
+      spineValid: null,
       spineT: null,
       spinePerp: null,
       sdfDirty: EMPTY_BOUNDS,
@@ -136,11 +139,13 @@ const rasterizeSdfCell = (
   bufs.coverage[idx] = feathered;
   if (bufs.needsGradient) writeSdfGradient(sample, cx, cy, idx, bufs, gradientScale);
   if (
+    bufs.spineValid &&
     bufs.spineT &&
     bufs.spinePerp &&
     center.spineT !== undefined &&
     center.spinePerp !== undefined
   ) {
+    bufs.spineValid[idx] = 1;
     bufs.spineT[idx] = center.spineT;
     bufs.spinePerp[idx] = center.spinePerp;
   }
@@ -163,7 +168,7 @@ const clampBounds = (bounds: DirtyBounds, width: number, height: number): DirtyB
 };
 
 const clearWindow = (
-  field: Float32Array,
+  field: Float32Array | Uint8Array,
   width: number,
   window: DirtyBounds,
   value: number,
@@ -196,10 +201,12 @@ const prepareSpineScratch = (
   total: number,
   dirty: DirtyBounds,
 ): void => {
-  if (!state.spineT || !state.spinePerp) {
+  if (!state.spineValid || !state.spineT || !state.spinePerp) {
+    state.spineValid = new Uint8Array(total);
     state.spineT = new Float32Array(total);
     state.spinePerp = new Float32Array(total);
   } else {
+    clearWindow(state.spineValid, width, state.spineDirty, 0);
     clearWindow(state.spineT, width, state.spineDirty, 0);
     clearWindow(state.spinePerp, width, state.spineDirty, 0);
   }
@@ -223,6 +230,7 @@ const acquireSdfBuffers = (
       coverage: new Float32Array(total),
       gradX: new Float32Array(total),
       gradY: new Float32Array(total),
+      spineValid: trackSpine ? new Uint8Array(total) : null,
       spineT: trackSpine ? new Float32Array(total) : null,
       spinePerp: trackSpine ? new Float32Array(total) : null,
     };
@@ -249,6 +257,7 @@ const acquireSdfBuffers = (
     coverage,
     gradX,
     gradY,
+    spineValid: trackSpine ? state.spineValid : null,
     spineT,
     spinePerp,
   };
@@ -339,8 +348,19 @@ export const rasterizeSdfLayer = (
     if (bufs.needsGradient) bufs.state.gradDirty = activeBounds;
     if (trackSpine) bufs.state.spineDirty = activeBounds;
   }
-  const { sdf, coverage, gradX, gradY, spineT, spinePerp } = bufs;
-  return { width, height, sdf, coverage, gradX, gradY, spineT, spinePerp, bounds: activeBounds };
+  const { sdf, coverage, gradX, gradY, spineValid, spineT, spinePerp } = bufs;
+  return {
+    width,
+    height,
+    sdf,
+    coverage,
+    gradX,
+    gradY,
+    spineValid,
+    spineT,
+    spinePerp,
+    bounds: activeBounds,
+  };
 };
 
 /** Populates a full-canvas SDF region (for `fill` and `pattern` layers) using shared scratch state. */
@@ -383,5 +403,16 @@ export const rasterizeFullCanvasSdf = (
     }
   }
   const { coverage, gradX, gradY } = state;
-  return { width, height, sdf, coverage, gradX, gradY, spineT: null, spinePerp: null, bounds };
+  return {
+    width,
+    height,
+    sdf,
+    coverage,
+    gradX,
+    gradY,
+    spineValid: null,
+    spineT: null,
+    spinePerp: null,
+    bounds,
+  };
 };

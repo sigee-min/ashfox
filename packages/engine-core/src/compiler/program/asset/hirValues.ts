@@ -4,6 +4,7 @@ import type { SourceSpan } from '../../../project/source/contract';
 import type { AssetPropertyDecl, AssetValueType } from '../../../project/program/asset/contract';
 import {
   assetExactNumber,
+  type AssetNumberValue,
   type AssetExpressionTypeEnvironment,
   type AssetExpressionValueEnvironment,
   type AssetExpectedType,
@@ -73,6 +74,41 @@ export const compileAndEvaluateHirExpression = (
   return typed === null ? null : evaluateHirExpression(typed, values, path, issue);
 };
 
+export type Fraction = Pick<AssetNumberValue['value'], 'numerator' | 'denominator'>;
+const emptyEnvironment: ReadonlyMap<string, never> = new Map<string, never>();
+
+export const fractionToFloat = (value: Fraction): number =>
+  Number(value.numerator) / Number(value.denominator);
+
+export const toFloat = (value: AssetNumberValue): number => fractionToFloat(value.value);
+
+export const evalNumber = (
+  context: { readonly issue: HirIssue },
+  state: { readonly path: string },
+  expr: ProgramExpr,
+  expectedType: AssetValueType,
+): AssetNumberValue | null => {
+  const val = compileAndEvaluateHirExpression(
+    expr,
+    expectedType,
+    emptyEnvironment,
+    emptyEnvironment,
+    state.path,
+    context.issue,
+  );
+  return val?.kind === 'number' ? val : null;
+};
+
+export const evalScalar = (
+  context: { readonly issue: HirIssue },
+  state: { readonly path: string },
+  expr: ProgramExpr,
+  expectedType: AssetValueType,
+): number | null => {
+  const value = evalNumber(context, state, expr, expectedType);
+  return value ? toFloat(value) : null;
+};
+
 export type ScalarCandidates = readonly [AssetScalarValueType, ...AssetScalarValueType[]];
 
 export const evalOptionalScalar = (
@@ -82,24 +118,15 @@ export const evalOptionalScalar = (
   types: ScalarCandidates,
 ): number | undefined => {
   if (!prop) return undefined;
-  const environment = new Map<string, never>();
   let firstFailure: Parameters<HirIssue> | undefined;
   const capture: HirIssue = (...args) => {
     firstFailure ??= args;
   };
   // Candidate order sets diagnostic priority only when every candidate fails.
+  const local = { issue: capture };
   for (const type of types) {
-    const result = compileAndEvaluateHirExpression(
-      prop.value,
-      type,
-      environment,
-      environment,
-      state.path,
-      capture,
-    );
-    if (result?.kind === 'number') {
-      return Number(result.value.numerator) / Number(result.value.denominator);
-    }
+    const value = evalScalar(local, state, prop.value, type);
+    if (value !== null) return value;
   }
   if (firstFailure) context.issue(...firstFailure);
   return undefined;

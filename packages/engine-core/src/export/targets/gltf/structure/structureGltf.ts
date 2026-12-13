@@ -10,7 +10,8 @@ import type { CompiledModel } from '../../../../model/compiled';
 import type { TextureAsset } from '../../../../model/texture';
 import { compareText } from '@ashfox/internal-contracts';
 import { GltfBinaryWriter } from '../mesh/binary';
-import type { CompiledGltf } from '../build';
+import { bindBaseImages } from '../bindings';
+import type { BoundGltf, CompiledGltf } from '../build';
 import type {
   GltfDocument,
   GltfExtensionName,
@@ -75,7 +76,7 @@ const compileBakedVoxelMesh = (
 };
 
 interface BuiltStructureGltf {
-  readonly compiled: CompiledGltf;
+  readonly compiled: BoundGltf;
   readonly textures: Readonly<Record<string, TextureAsset>>;
 }
 
@@ -159,7 +160,7 @@ const finalizeBuiltStructureGltf = (
   includeLods: boolean,
   bakedLod1Prims: readonly BakedStaticPropPrimitive[],
   propTextures: Readonly<Record<string, TextureAsset>>,
-): CompiledGltf => {
+) => {
   const binary = ctx.writer.toUint8Array();
   const document = assembleStructureGltfDocument(
     product.id,
@@ -182,7 +183,7 @@ const finalizeBuiltStructureGltf = (
           propTextures,
           deferVertexCache: ctx.writer.deferVertexCache,
         })
-      : base;
+      : { ...base, additionalTextures: new Map<number, TextureAsset>() };
   return {
     ...withLod,
     // Structure hooks are already in the centred structure frame (compiler/structure/meta/frame).
@@ -325,6 +326,28 @@ const emitStructureSceneGraph = (
   return { meshes, nodes, customBounds: props.customBounds };
 };
 
+const bindStructureTextures = (
+  compiled: CompiledGltf,
+  sources: ReadonlyMap<number, TextureAsset>,
+): BuiltStructureGltf => {
+  const materialByTextureId = new Map<string, number>();
+  const textures = new Map<string, TextureAsset>();
+  for (const [i, material] of (compiled.document.materials ?? []).entries()) {
+    const base = material.pbrMetallicRoughness.baseColorTexture;
+    if (!base) continue;
+    const texture = sources.get(base.index);
+    if (!texture) throw new TypeError('Missing structure base texture');
+    if (textures.has(texture.id) && textures.get(texture.id) !== texture)
+      throw new TypeError(`Duplicate structure texture ${texture.id}`);
+    textures.set(texture.id, texture);
+    materialByTextureId.set(texture.id, i);
+  }
+  return {
+    compiled: { ...compiled, ...bindBaseImages(compiled.document, materialByTextureId) },
+    textures: Object.fromEntries(textures),
+  };
+};
+
 /** Builds a glTF document, binary buffer, and texture map for a compiled structure product. */
 export const buildStructureGltf = (
   product: StructureProduct,
@@ -362,7 +385,7 @@ export const buildStructureGltf = (
     modelTexRemap,
     ctx,
   );
-  const compiled = finalizeBuiltStructureGltf(
+  const { additionalTextures, ...compiled } = finalizeBuiltStructureGltf(
     product,
     ctx,
     scene.nodes,
@@ -376,5 +399,7 @@ export const buildStructureGltf = (
     bakedLod1Prims,
     collectLod1PropTex(bakedLod1Prims),
   );
-  return { compiled, textures: collapsed.textures };
+  const sources = new Map(additionalTextures);
+  for (const texture of ordered) sources.set(enc.texIndexById.get(texture.id)!, texture);
+  return bindStructureTextures(compiled, sources);
 };

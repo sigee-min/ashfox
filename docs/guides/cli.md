@@ -2,19 +2,19 @@
 
 After [installation](install.md), use `ashfox` in the consuming project. All examples run the installed local executable with `npx --no-install`.
 
-| Command | Input | Result |
-| --- | --- | --- |
-| `--help` / `help` | None | Human-readable command guide |
-| `<command> --help` / `help <command>` | Command name | That command's usage and options (exit 0) |
-| `--version` | None | Product version |
-| `init <new-folder> [--json]` | New folder | Offline canonical starter sources (`assets/{models,sprites,sounds,structures,module}/`) |
-| `doctor [--json]` | None | Runtime readiness and machine-readable contract |
-| `check <input> [--json] [--no-cache] [--stdin] [--input-json] [--name <name>]` | `.ashfox` entry, `.ashfoxworkspace`, `.ashfoxworkspace.mjs`, or build folder | Source validation, inspection, quality audit, or build integrity check |
-| `render <input> [--view <name> ...] [--output <file-or-dir>] [--stdin] [--input-json] [--name <name>]` | `.ashfox` source (`--stdin` / `--input-json` supported) | PNG still image, animated GIF, or `<view>.png` directory rendered from declared `preview [name]` blocks |
-| `build <input> [--json] [--no-cache] [--strict] [--sdk three\|unity\|godot] [--set <key=value>]` | `.ashfox` entry, `.ashfoxworkspace`, `.ashfoxworkspace.mjs` | Compiled outputs declared via `outputs { ... }` or workspace configuration, `<target>.hooks.json`, and optional runtime SDK + hook schemas |
-| `dev <input> [--port 4173] [--no-open]` | `.ashfox` entry, `.ashfoxworkspace`, or `.ashfoxworkspace.mjs` | Live watch server + Three.js viewer: pick any workspace entry (`?entry=package/entry`), play model clips, VFX and sound variants, SSE reload and click-to-inspect source refs; each save recompiles only changed entries, off the server thread |
-| `library <command> [args] [--json]` | `list`, `[ns] search <query> [--domain <d>] [--kind <k>] [--limit <n>]`, `<ns> list [prefix]`, `<ns> show <module>`, `<ns> eject <module> [--to dir] [--force]` | Browse, search, inspect, or eject embedded standard-library modules (`std/*`) into `assets/module/` |
-| `docs [topic] [--json]` | Optional topic (`agent`, `grammar`, `model`, `rig`, `surface`, `animation`, `vfx`, `sprite`, `sound`, `structure`, `world`, `hooks`, `sdk`) | List documentation topics or print offline single-source-of-truth Markdown |
+| Command                                                                                                                                     | Input                                                                                                                                                           | Result                                                                                                                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--help` / `help`                                                                                                                           | None                                                                                                                                                            | Human-readable command guide                                                                                                                                                                                                                    |
+| `<command> --help` / `help <command>`                                                                                                       | Command name                                                                                                                                                    | That command's usage and options (exit 0)                                                                                                                                                                                                       |
+| `--version`                                                                                                                                 | None                                                                                                                                                            | Product version                                                                                                                                                                                                                                 |
+| `init <new-folder> [--json]`                                                                                                                | New folder                                                                                                                                                      | Offline canonical starter sources (`assets/{models,sprites,sounds,structures,module}/`)                                                                                                                                                         |
+| `doctor [--json]`                                                                                                                           | None                                                                                                                                                            | Runtime readiness and machine-readable contract                                                                                                                                                                                                 |
+| `check <input> [--json] [--no-cache] [--stdin] [--input-json] [--name <name>]`                                                              | `.ashfox` entry, `.ashfoxworkspace`, `.ashfoxworkspace.mjs`, or build folder                                                                                    | Source validation, inspection, quality audit, or build integrity check                                                                                                                                                                          |
+| `render <input> [--view <name> ...] [--look <preset>] [--quality <tier>] [--output <file-or-dir>] [--stdin] [--input-json] [--name <name>]` | `.ashfox` source (`--stdin` / `--input-json` supported)                                                                                                         | PNG still image, animated GIF, or `<view>.png` directory rendered from declared `preview [name]` blocks                                                                                                                                         |
+| `build <input> [--json] [--no-cache] [--strict] [--sdk three\|unity\|godot] [--set <key=value>]`                                            | `.ashfox` entry, `.ashfoxworkspace`, `.ashfoxworkspace.mjs`                                                                                                     | Compiled outputs declared via `outputs { ... }` or workspace configuration, `<target>.hooks.json`, and optional runtime SDK + hook schemas                                                                                                      |
+| `dev <input> [--port 4173] [--no-open]`                                                                                                     | `.ashfox` entry, `.ashfoxworkspace`, or `.ashfoxworkspace.mjs`                                                                                                  | Live watch server + Three.js viewer: pick any workspace entry (`?entry=package/entry`), play model clips, VFX and sound variants, SSE reload and click-to-inspect source refs; each save recompiles only changed entries, off the server thread |
+| `library <command> [args] [--json]`                                                                                                         | `list`, `[ns] search <query> [--domain <d>] [--kind <k>] [--limit <n>]`, `<ns> list [prefix]`, `<ns> show <module>`, `<ns> eject <module> [--to dir] [--force]` | Browse, search, inspect, or eject embedded standard-library modules (`std/*`) into `assets/module/`                                                                                                                                             |
+| `docs [topic] [--json]`                                                                                                                     | Optional topic (`agent`, `grammar`, `model`, `rig`, `surface`, `animation`, `vfx`, `sprite`, `sound`, `structure`, `world`, `hooks`, `sdk`)                     | List documentation topics or print offline single-source-of-truth Markdown                                                                                                                                                                      |
 
 `init`, `doctor`, `check`, `build`, `library`, and `docs` support `--json` using the `ashfox-cli-result` envelope (`check`/`build` always return JSON; `library`/`docs` default to readable text unless `--json` is passed).
 `help` is human-readable; use `doctor --json` for agents to inspect the complete contract.
@@ -102,14 +102,14 @@ its faces sample fully opaque texels.
 Pass `--strict` to treat any warning as a quality-gate failure: the build exits with
 code 3 (`cli.strict`) before publishing outputs, and each warning is reported as an error.
 
-| Exit code | Meaning |
-| --- | --- |
-| 0 | Success |
-| 1 | Source/compiler or declared build validation failure (every domain's parse or compile error, with the source file and location) |
-| 2 | Invalid arguments or configuration |
-| 3 | I/O, encoder, internal, quality gate, target-export, or integrity failure |
-| 4 | Another writer owns an output lock |
-| 130 | Cancelled |
+| Exit code | Meaning                                                                                                                         |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| 0         | Success                                                                                                                         |
+| 1         | Source/compiler or declared build validation failure (every domain's parse or compile error, with the source file and location) |
+| 2         | Invalid arguments or configuration                                                                                              |
+| 3         | I/O, encoder, internal, quality gate, target-export, or integrity failure                                                       |
+| 4         | Another writer owns an output lock                                                                                              |
+| 130       | Cancelled                                                                                                                       |
 
 Use nonzero as failure; inspect diagnostics for the specific remedy. See
 [Troubleshooting](troubleshooting.md) rather than retrying blindly.
@@ -129,6 +129,8 @@ A final synchronous publication can already have completed when cancellation
 arrives. The CLI never rolls back a completed successful publication.
 
 ## Render media views
+
+For 3D views, use `--look <preset>` to override the lighting preset and `--quality <tier>` to override the rendering quality (`ultra`, `high`, `balanced`, or `mobile`). Each flag overrides the corresponding `preview` field for this render. Quality defaults to `high`. For example, run `ashfox render fox.ashfox --look golden_hour --quality balanced --output fox.png`.
 
 `render` operates on single `.ashfox` sources (file, `--stdin`, or `--input-json`), selecting a named `preview <name> { ... }` declared in the source via `--view <name>` (defaulting to `preview default` or built-in defaults), and writing raw bytes to stdout or a new `--output <file>` with JSON errors to stderr (`{ok:false, error:{code, message, file, location, hint, diagnostics}}`). For world sources, `--view <name>` may be repeated with distinct names to render multiple views in one invocation; this requires `--output <dir>` and writes one `<view>.png` file per view (never overwriting existing files). An unknown `--view` lists the declared views with a did-you-mean suggestion.
 See [Render and check one asset](observe.md) for preview block declarations, memory inputs (`--stdin`, `--input-json`), and headless Chrome options.
@@ -153,6 +155,7 @@ output identities, and migration from existing JSON workspaces.
 
 `build` accepts repeatable `--set <path=value>` overrides and the registered `ASHFOX_*` settings environment variables below (validated fail-fast with exit code `2`). Each path must name a settings leaf, including nested paths such as `world.village.dressing`. If a leaf is repeated, its last value wins. Precedence is `defaults < .ashfoxworkspace settings < ASHFOX_* env < --set` (and explicit per-asset source declarations win over injected settings).
 
+<!-- prettier-ignore -->
 | Environment variable | `--set` path | Allowed values |
 | --- | --- | --- |
 | `ASHFOX_BLOCKS_TILE_PX` | `blocks.tilePx` | `16 \| 32 \| 64 \| 128` |

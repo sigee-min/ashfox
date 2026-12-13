@@ -10,6 +10,8 @@ import type { ExportBundle, ExportFile, ExportTargetId } from '../contract';
 import { EXPORT_BUNDLE_SCHEMA_VERSION } from '../contract';
 import { sha256ByteDigest, sha256Utf8Summary } from '../../provenance/digest';
 import { snapshotExportData } from './dataSnapshot';
+import type { BoundGltf } from '../targets/gltf/build';
+import type { GltfDocument } from '../targets/gltf/contract';
 import { parseGlbContainer } from '../targets/gltf/mesh/glb';
 import { takeOwnedFile, type OwnedExportFile } from '../owned';
 
@@ -35,46 +37,75 @@ const bundleEnvelope = (bundle: ExportBundle): string =>
     adaptations: bundle.adaptations,
   });
 
-interface GlbJsonImages {
-  images?: readonly { bufferView?: number; name?: string }[];
-  bufferViews?: readonly { byteOffset?: number; byteLength?: number }[];
-}
-
-const glbImageDigest = (
-  image: { bufferView?: number },
-  bufferViews: readonly { byteOffset?: number; byteLength?: number }[],
-  binary: Uint8Array,
-): string => {
-  const view = typeof image.bufferView === 'number' ? bufferViews[image.bufferView] : undefined;
-  if (view === undefined || !Number.isSafeInteger(view.byteLength)) return '';
-  const start = Number.isSafeInteger(view.byteOffset) ? view.byteOffset! : 0;
-  return sha256ByteDigest(binary.subarray(start, start + view.byteLength!));
+const baseImageDigest = (gltf: GltfDocument, binChunk: Uint8Array, index: number) => {
+  const image = gltf.images?.[index];
+  const view =
+    image && 'bufferView' in image && Number.isSafeInteger(image.bufferView)
+      ? gltf.bufferViews?.[image.bufferView]
+      : undefined;
+  if (!view || view.buffer !== 0) throw new TypeError('Invalid base image view');
+  const start = view.byteOffset ?? 0;
+  const length = view.byteLength;
+  if (
+    !Number.isSafeInteger(start) ||
+    start < 0 ||
+    !Number.isSafeInteger(length) ||
+    length <= 0 ||
+    length > binChunk.length - start
+  )
+    throw new TypeError('Invalid base image bounds');
+  return sha256ByteDigest(binChunk.subarray(start, start + length));
 };
 
-const isAuxPbrImageName = (name: string | undefined): boolean =>
-  typeof name === 'string' && (name.endsWith('_mr') || name.endsWith('_normal'));
+const readBaseImages = (file: ExportFile) => {
+  if (file.kind !== 'binary') throw new TypeError('Expected binary GLB');
+  const parsed = parseGlbContainer<GltfDocument>(file.data);
+  if (!parsed) throw new TypeError('Invalid GLB');
+  const { gltf, binChunk } = parsed;
+  const digests = new Map<number, string>();
+  const sources = new Map<number, { textureIndex: number; imageIndex: number }>();
+  for (const [i, material] of (gltf.materials ?? []).entries()) {
+    const base = material.pbrMetallicRoughness.baseColorTexture;
+    if (!base) continue;
+    const index = gltf.textures?.[base.index]?.source;
+    if (!Number.isSafeInteger(base.index) || index === undefined || !Number.isSafeInteger(index))
+      throw new TypeError('Invalid base texture reference');
+    sources.set(i, { textureIndex: base.index, imageIndex: index });
+    if (digests.has(index)) continue;
+    digests.set(index, baseImageDigest(gltf, binChunk, index));
+  }
+  return { sources, digests };
+};
 
-const embeddedGlbImageDigests = (file: ExportFile | undefined): readonly string[] => {
-  if (file?.kind !== 'binary' || !file.path.toLowerCase().endsWith('.glb')) {
-    return [];
+const embeddedImages = (content: ExportBundleContent, ids: readonly string[]) => {
+  const file = content.files.find((file) => file.path.toLowerCase().endsWith('.glb'));
+  if (!file) {
+    if (content.target.id === 'gltf.2') throw new TypeError('Missing GLB file');
+    return null;
   }
-  try {
-    const parsed = parseGlbContainer<GlbJsonImages>(file.data);
+  const bindings = content.baseImages;
+  const materials = content.materialByTextureId;
+  if (!bindings || bindings.size !== ids.length || materials?.size !== ids.length)
+    throw new TypeError('Missing GLB source bindings');
+  const { sources, digests } = readBaseImages(file);
+  const result = new Map<string, { index: number; digest: string }>();
+  const covered = new Set<number>();
+  for (const id of ids) {
+    const expected = sources.get(materials.get(id)!);
+    const binding = bindings.get(id);
     if (
-      parsed === null ||
-      !Array.isArray(parsed.gltf.images) ||
-      !Array.isArray(parsed.gltf.bufferViews)
-    ) {
-      return [];
-    }
-    const { gltf: json, binChunk: binary } = parsed;
-    return json
-      .images!.filter((image) => !isAuxPbrImageName(image.name))
-      .map((image) => glbImageDigest(image, json.bufferViews!, binary))
-      .filter((digest) => digest.length > 0);
-  } catch {
-    return [];
+      !binding ||
+      !expected ||
+      expected.textureIndex !== binding.textureIndex ||
+      expected.imageIndex !== binding.imageIndex ||
+      result.has(id)
+    )
+      throw new TypeError(`Invalid GLB source binding for ${id}`);
+    covered.add(binding.imageIndex);
+    result.set(id, { index: binding.imageIndex, digest: digests.get(binding.imageIndex)! });
   }
+  if (covered.size !== digests.size) throw new TypeError('Incomplete GLB source bindings');
+  return result;
 };
 
 type ExportContentFile = ExportFile | OwnedExportFile;
@@ -84,6 +115,8 @@ interface ExportBundleContent<File = ExportFile> {
   rootPath: string;
   entrypoints: readonly string[];
   files: readonly File[];
+  readonly materialByTextureId?: BoundGltf['materialByTextureId'];
+  readonly baseImages?: BoundGltf['baseImages'];
 }
 
 const emittedFileLineage = (file: ExportFile) => {
@@ -191,23 +224,25 @@ const texturePathLookup = (
 
 const buildTextureLineageEntries = (
   document: ExportAdaptedDocument,
-  contentFiles: readonly ExportFile[],
+  content: ExportBundleContent,
 ) => {
   const orderedTextures = Object.values(document.textures).sort((left, right) =>
     compareText(left.id, right.id),
   );
-  const embeddedDigests = embeddedGlbImageDigests(
-    contentFiles.find((file) => file.kind === 'binary' && file.path.toLowerCase().endsWith('.glb')),
+  const embedded = embeddedImages(
+    content,
+    orderedTextures.map((texture) => texture.id),
   );
-  const pathById = texturePathLookup(orderedTextures, contentFiles);
+  const pathById = texturePathLookup(orderedTextures, content.files);
   const coverageById = textureCoverageById(document, orderedTextures);
   return Object.freeze(
-    orderedTextures.map((texture, index) =>
+    orderedTextures.map((texture) =>
       Object.freeze({
         id: texture.id,
         path: pathById.get(texture.id) ?? null,
         coverageIds: Object.freeze([...(coverageById.get(texture.id) ?? [])].sort(compareText)),
-        embeddedSha256: embeddedDigests[index] ?? null,
+        embeddedImageIndex: embedded?.get(texture.id)?.index ?? null,
+        embeddedSha256: embedded?.get(texture.id)?.digest ?? null,
         pngSha256: texture.source.contentType === 'image/png' ? texture.source.contentHash : null,
         byteLength: Number.isSafeInteger(texture.source.byteLength)
           ? texture.source.byteLength!
@@ -238,7 +273,7 @@ const buildBundleLineage = (
     buildKey: build.buildKey,
     compilerFingerprint: build.compilerFingerprint,
     productHash: build.productHash,
-    textures: buildTextureLineageEntries(document, content.files),
+    textures: buildTextureLineageEntries(document, content),
     files: Object.freeze(content.files.map(emittedFileLineage)),
   });
 
@@ -354,12 +389,20 @@ const hasValidEmbeddedGlbTextures = (bundle: ExportBundle): boolean => {
   const embeddedFile = bundle.files.find(
     (file) => file.kind === 'binary' && file.path.toLowerCase().endsWith('.glb'),
   );
-  if (embeddedFile === undefined) return true;
-  const embeddedDigests = embeddedGlbImageDigests(embeddedFile);
-  return (
-    embeddedDigests.length === textures.length &&
-    textures.every((entry, index) => entry.embeddedSha256 === embeddedDigests[index])
-  );
+  if (embeddedFile === undefined) return bundle.target.id !== 'gltf.2';
+  try {
+    const { digests } = readBaseImages(embeddedFile);
+    return (
+      new Set(textures.map((entry) => entry.embeddedImageIndex)).size === digests.size &&
+      textures.every(
+        (entry) =>
+          entry.embeddedImageIndex !== null &&
+          digests.get(entry.embeddedImageIndex) === entry.embeddedSha256,
+      )
+    );
+  } catch {
+    return false;
+  }
 };
 
 const hasValidExternalTexturePaths = (bundle: ExportBundle): boolean => {

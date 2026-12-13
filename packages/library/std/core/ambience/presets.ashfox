@@ -10,93 +10,343 @@ module ambience {
   import "std/sound/ambient/wind" as wind;
   import "std/sound/weather/storm" as storm;
 
-  // Layer grammar: "<alias>.<voice>:<gain>:<inner_m>-<outer_m>:<stages>:<rain>,<wind>:<loop|min..max>"
-  export design RiverFlow {
-    layers: string = "nature.river_current:0.65:4-38:day,dusk,night:0.25,0.08:loop";
+  export design RiverFlow : ambience_preset {
+    layers = [
+      {
+        sound = nature.river_current;
+        gain = 0.65;
+        radius = (4, 38);
+        stages = [day, dusk, night];
+        weather = (0.25, 0.08);
+      },
+    ];
   }
 
-  export design StreamBabble {
-    layers: string = "nature.stream_trickle:0.52:2-22:day,dusk,night:0.2,0.05:loop";
+  export design StreamBabble : ambience_preset {
+    layers = [
+      {
+        sound = nature.stream_trickle;
+        gain = 0.52;
+        radius = (2, 22);
+        stages = [day, dusk, night];
+        weather = (0.2, 0.05);
+      },
+    ];
   }
 
-  export design WaterfallRoar {
-    layers: string = "nature.waterfall_surge:0.82:8-64:day,dusk,night:0.3,0.1:loop|nature.stream_trickle:0.38:4-32:day,dusk,night:0.2,0.05:loop";
+  export design WaterfallRoar : ambience_preset {
+    layers = [
+      {
+        sound = nature.waterfall_surge;
+        gain = 0.82;
+        radius = (8, 64);
+        stages = [day, dusk, night];
+        weather = (0.3, 0.1);
+      },
+      {
+        sound = nature.stream_trickle;
+        gain = 0.38;
+        radius = (4, 32);
+        stages = [day, dusk, night];
+        weather = (0.2, 0.05);
+      },
+    ];
   }
 
-  export design LakeLap {
-    layers: string = "nature.lake_lap:0.46:3-28:day,dusk,night:0.15,0.3:loop";
+  export design LakeLap : ambience_preset {
+    layers = [
+      {
+        sound = nature.lake_lap;
+        gain = 0.46;
+        radius = (3, 28);
+        stages = [day, dusk, night];
+        weather = (0.15, 0.3);
+      },
+    ];
   }
 
-  export design OceanSurf {
-    layers: string = "nature.ocean_wave:0.72:10-72:day,dusk,night:0.2,0.35:loop";
+  export design OceanSurf : ambience_preset {
+    layers = [
+      {
+        sound = nature.ocean_wave;
+        gain = 0.72;
+        radius = (10, 72);
+        stages = [day, dusk, night];
+        weather = (0.2, 0.35);
+      },
+    ];
   }
 
-  export design FountainSplash {
-    layers: string = "nature.fountain_jet:0.5:2-18:day,dusk,night:0.1,0.05:loop";
+  export design FountainSplash : ambience_preset {
+    layers = [
+      {
+        sound = nature.fountain_jet;
+        gain = 0.5;
+        radius = (2, 18);
+        stages = [day, dusk, night];
+        weather = (0.1, 0.05);
+      },
+    ];
   }
 
-  export design HearthFire {
-    layers: string = "fire.hearth_roar:0.44:1.5-14:day,dusk,night:0,0:loop|fire.ember_crackle:0.36:1-10:day,dusk,night:0,0:loop";
+  export design HearthFire : ambience_preset {
+    layers = [
+      {
+        sound = fire.hearth_roar;
+        gain = 0.44;
+        radius = (1.5, 14);
+        stages = [day, dusk, night];
+      },
+      {
+        sound = fire.ember_crackle;
+        gain = 0.36;
+        radius = (1, 10);
+        stages = [day, dusk, night];
+      },
+    ];
   }
 
-  export design Forge {
-    layers: string = "fire.hearth_roar:0.52:3-26:day,dusk,night:0,0:loop|fire.ember_crackle:0.36:2-18:day,dusk,night:0,0:loop|settlement.anvil_ring:0.76:4-34:day,dusk:0,0:1.2..5.5";
+  export design Forge : ambience_preset {
+    layers = [
+      {
+        sound = fire.hearth_roar;
+        gain = 0.52;
+        radius = (3, 26);
+        stages = [day, dusk, night];
+      },
+      {
+        sound = fire.ember_crackle;
+        gain = 0.36;
+        radius = (2, 18);
+        stages = [day, dusk, night];
+      },
+      {
+        sound = settlement.anvil_ring;
+        gain = 0.76;
+        radius = (4, 34);
+        stages = [day, dusk];
+        interval = (1.2s, 5.5s);
+      },
+    ];
   }
 
-  export design TavernMurmur {
-    layers: string = "settlement.tavern_chatter:0.58:4-22:day,dusk,night:0,0:loop|fire.hearth_roar:0.32:2-14:day,dusk,night:0,0:loop";
+  export design TavernMurmur : ambience_preset {
+    layers = [
+      {
+        sound = settlement.tavern_chatter;
+        gain = 0.58;
+        radius = (4, 22);
+        stages = [day, dusk, night];
+      },
+      {
+        sound = fire.hearth_roar;
+        gain = 0.32;
+        radius = (2, 14);
+        stages = [day, dusk, night];
+      },
+    ];
   }
 
-  export design ChapelHush {
-    layers: string = "room.room_bed:0.34:4-24:day,dusk,night:0,0:loop|settlement.chapel_bell:0.62:12-88:day,dusk:0,0:120..240";
+  export design ChapelHush : ambience_preset {
+    layers = [
+      {
+        sound = room.room_bed;
+        gain = 0.34;
+        radius = (4, 24);
+        stages = [day, dusk, night];
+      },
+      {
+        sound = settlement.chapel_bell;
+        gain = 0.62;
+        radius = (12, 88);
+        stages = [day, dusk];
+        interval = (120s, 240s);
+      },
+    ];
   }
 
-  export design PlazaCrowd {
-    layers: string = "settlement.plaza_buzz:0.48:6-34:day,dusk:0,0.05:loop";
+  export design PlazaCrowd : ambience_preset {
+    layers = [
+      {
+        sound = settlement.plaza_buzz;
+        gain = 0.48;
+        radius = (6, 34);
+        stages = [day, dusk];
+        weather = (0, 0.05);
+      },
+    ];
   }
 
-  export design StreetTraffic {
-    layers: string = "settlement.traffic_flow:0.62:8-56:day,dusk,night:0.15,0.05:loop";
+  export design StreetTraffic : ambience_preset {
+    layers = [
+      {
+        sound = settlement.traffic_flow;
+        gain = 0.62;
+        radius = (8, 56);
+        stages = [day, dusk, night];
+        weather = (0.15, 0.05);
+      },
+    ];
   }
 
-  export design CbdHum {
-    layers: string = "settlement.hvac_drone:0.44:10-64:day,dusk,night:0.05,0.1:loop";
+  export design CbdHum : ambience_preset {
+    layers = [
+      {
+        sound = settlement.hvac_drone;
+        gain = 0.44;
+        radius = (10, 64);
+        stages = [day, dusk, night];
+        weather = (0.05, 0.1);
+      },
+    ];
   }
 
-  export design Farmyard {
-    layers: string = "nature.farm_rustle:0.38:4-24:day,dusk:0,0.1:loop|nature.farm_cluck:0.5:3-24:day,dusk:0,0:3.5..11";
+  export design Farmyard : ambience_preset {
+    layers = [
+      {
+        sound = nature.farm_rustle;
+        gain = 0.38;
+        radius = (4, 24);
+        stages = [day, dusk];
+        weather = (0, 0.1);
+      },
+      {
+        sound = nature.farm_cluck;
+        gain = 0.5;
+        radius = (3, 24);
+        stages = [day, dusk];
+        interval = (3.5s, 11s);
+      },
+    ];
   }
 
-  export design ForestBirds {
-    layers: string = "nature.forest_canopy:0.42:8-64:day,dusk,night:0.1,0.45:loop|nature.bird_chirp:0.46:6-48:day,dusk:0,0:2.5..8.5";
+  export design ForestBirds : ambience_preset {
+    layers = [
+      {
+        sound = nature.forest_canopy;
+        gain = 0.42;
+        radius = (8, 64);
+        stages = [day, dusk, night];
+        weather = (0.1, 0.45);
+      },
+      {
+        sound = nature.bird_chirp;
+        gain = 0.46;
+        radius = (6, 48);
+        stages = [day, dusk];
+        interval = (2.5s, 8.5s);
+      },
+    ];
   }
 
-  export design MeadowInsects {
-    layers: string = "nature.meadow_crickets:0.4:6-44:dusk,night:0,0.05:loop";
+  export design MeadowInsects : ambience_preset {
+    layers = [
+      {
+        sound = nature.meadow_crickets;
+        gain = 0.4;
+        radius = (6, 44);
+        stages = [dusk, night];
+        weather = (0, 0.05);
+      },
+    ];
   }
 
-  export design NightWind {
-    layers: string = "wind.breeze_air:0.34:10-72:night:0.1,0.55:loop";
+  export design NightWind : ambience_preset {
+    layers = [
+      {
+        sound = wind.breeze_air;
+        gain = 0.34;
+        radius = (10, 72);
+        stages = [night];
+        weather = (0.1, 0.55);
+      },
+    ];
   }
 
-  export design WindOpen {
-    layers: string = "wind.deep_gust:0.46:12-96:day,dusk,night:0.15,0.85:loop|wind.canopy_howl:0.28:10-80:day,dusk,night:0.1,0.75:loop";
+  export design WindOpen : ambience_preset {
+    layers = [
+      {
+        sound = wind.deep_gust;
+        gain = 0.46;
+        radius = (12, 96);
+        stages = [day, dusk, night];
+        weather = (0.15, 0.85);
+      },
+      {
+        sound = wind.canopy_howl;
+        gain = 0.28;
+        radius = (10, 80);
+        stages = [day, dusk, night];
+        weather = (0.1, 0.75);
+      },
+    ];
   }
 
-  export design RainBed {
-    layers: string = "storm.heavy_rain:0.68:16-128:day,dusk,night:1,0.35:loop|storm.distant_thunder:0.56:24-180:day,dusk,night:0.9,0.2:14..36";
+  export design RainBed : ambience_preset {
+    layers = [
+      {
+        sound = storm.heavy_rain;
+        gain = 0.68;
+        radius = (16, 128);
+        stages = [day, dusk, night];
+        weather = (1, 0.35);
+      },
+      {
+        sound = storm.distant_thunder;
+        gain = 0.56;
+        radius = (24, 180);
+        stages = [day, dusk, night];
+        weather = (0.9, 0.2);
+        interval = (14s, 36s);
+      },
+    ];
   }
 
-  export design RoomToneStoneHall {
-    layers: string = "room.room_bed:0.3:2-16:day,dusk,night:0,0:loop|room.draft_hiss:0.18:2-12:day,dusk,night:0.05,0.15:loop";
+  export design RoomToneStoneHall : ambience_preset {
+    layers = [
+      {
+        sound = room.room_bed;
+        gain = 0.3;
+        radius = (2, 16);
+        stages = [day, dusk, night];
+      },
+      {
+        sound = room.draft_hiss;
+        gain = 0.18;
+        radius = (2, 12);
+        stages = [day, dusk, night];
+        weather = (0.05, 0.15);
+      },
+    ];
   }
 
-  export design RoomToneTimberRoom {
-    layers: string = "room.room_bed:0.28:2-14:day,dusk,night:0,0:loop";
+  export design RoomToneTimberRoom : ambience_preset {
+    layers = [
+      {
+        sound = room.room_bed;
+        gain = 0.28;
+        radius = (2, 14);
+        stages = [day, dusk, night];
+      },
+    ];
   }
 
-  export design RoomToneSmallChamber {
-    layers: string = "room.room_bed:0.24:1.5-10:day,dusk,night:0,0:loop|room.draft_hiss:0.14:1.5-8:day,dusk,night:0,0.1:loop";
+  export design RoomToneSmallChamber : ambience_preset {
+    layers = [
+      {
+        sound = room.room_bed;
+        gain = 0.24;
+        radius = (1.5, 10);
+        stages = [day, dusk, night];
+      },
+      {
+        sound = room.draft_hiss;
+        gain = 0.14;
+        radius = (1.5, 8);
+        stages = [day, dusk, night];
+        weather = (0, 0.1);
+      },
+    ];
   }
 
   export design PropRules {

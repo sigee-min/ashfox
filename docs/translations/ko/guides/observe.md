@@ -26,9 +26,9 @@ CLI를 통합 에셋 컴파일러·렌더러로 사용하세요. `.ashfox` 원�
 
 ## `.ashfox`에 `preview` 뷰 선언하기
 
-모델과 구조물 미리보기에서 `environment = studio`는 에셋의 컴파일된 `look`을 사용합니다. `day`, `evening`, `night`는 각각 `sunlit_voxel`, `golden_hour`, `moonlit_lantern`을 선택합니다. 외관 시트는 기본적으로 낮 장면과 황금 시간대의 황혼 패널을 보여 줍니다. VFX의 기본값은 밤입니다. `background = transparent`는 하늘을 숨기고 조명은 유지합니다.
+모델, 구조물, VFX, 월드의 3D 뷰에는 `ashfox render fox.ashfox --look golden_hour --quality high`처럼 프리셋과 품질을 지정할 수 있습니다. 각 플래그가 해당 `preview` 필드보다 우선합니다. `--look` 플래그와 `preview`의 `look` 필드를 모두 생략하면 에셋의 조명을 사용하며 VFX의 기본값은 `moonlit_lantern`입니다. 렌더링 기본 품질은 `high`, 대화형 뷰어의 기본 품질은 `balanced`입니다. `background = transparent`는 하늘을 숨기고 조명은 유지합니다.
 
-에셋별 CLI 플래그 대신 모든 `model`, `sprite`, `sound`, `structure` 진입점 안에 이름 붙은 `preview` 블록을 선언하고 `--view <name>`(기본 `default`)으로 선택합니다.
+에셋 진입점 안에 이름 붙은 `preview` 블록을 선언하고 `--view <name>`(기본 `default`)으로 선택합니다.
 
 {{source-code:2}}
 
@@ -43,19 +43,20 @@ CLI를 통합 에셋 컴파일러·렌더러로 사용하세요. `.ashfox` 원�
 | `sheet`                             | `turnaround` (`FRONT`, `3/4`, `SIDE`, `BACK`, 모델·구조물) 또는 `inspect` (스프라이트/타일 CPU 4분할, 사운드 CPU 파형·스펙트로그램·6밴드 시트) |
 | `azimuth`, `elevation`, `zoom`      | 궤도 각도(`-360..360`, `-89..89`)와 줌(`0.1..10`) (모델·구조물)                                                                                |
 | `width`, `height`                   | 정수 `16..2048` (모델·구조물·파형 기본 `640x360`)                                                                                              |
-| `environment`, `background`         | `studio`/`day`/`evening`/`night`; `environment`/`transparent`/`checker`/`light`/`dark`                                                         |
+| `look`                              | `sunlit_voxel`, `golden_hour`, `modern_daylight`, `moonlit_lantern`, `overcast_moody`                                                          |
+| `background`                        | `environment`/`transparent`/`checker`/`light`/`dark`                                                                                           |
 | `clip`, `time`                      | 클립 ID·이름과 초 (모델)                                                                                                                       |
 | `mode`, `fps`, `duration`           | GIF 모드(`motion`, `turntable`, `build`), `fps` (`1..30`), `duration` (`0.01..30`)                                                             |
 | `wireframe`, `skeleton`, `textures` | 모델 검사 오버레이 제어 불리언                                                                                                                 |
 | `texture`                           | 모델 텍스처 아틀라스 하나를 PNG로 렌더링                                                                                                       |
 | `scale`                             | 스프라이트·아틀라스 정수 `1..32` 최근접 확대                                                                                                   |
-| `stage`                             | 스프라이트 단계 `final`, `silhouette`, `shade`, `grain`                                                                                        |
+| `stage`                             | 스프라이트 단계 `final`, `silhouette`, `shade`, `grain` 또는 월드 단계 `dawn`, `noon`, `golden_hour`, `night`                                  |
 | `variant`                           | 사운드 변형 ID (기본은 첫 컴파일 변형)                                                                                                         |
 | `cutaway`                           | 구조물 수평 단면 높이 Y (`1..64`)                                                                                                              |
-| `quality`                           | 월드 WebGL 뷰의 물, 대기, 후처리에 적용할 SDK 품질 등급 `ultra`, `high`(기본값), `balanced`, `mobile`. CPU 평면도는 이 필드를 거부합니다.      |
+| `quality`                           | 3D 뷰의 품질 등급은 `ultra`, `high`, `balanced`, `mobile`입니다. 월드 CPU 평면도는 `look`과 `quality`를 거부합니다.                            |
 | `weather`, `wetness`, `rain`        | 월드 원근 뷰에서 `clear`, `rain`, `snowstorm`, `ashfall`을 지정할 수 있습니다. 습기와 강우량의 범위는 0~1입니다.                               |
 
-평면도는 CPU 지도를 사용하므로 세 날씨 필드를 모두 거부합니다. 원근 뷰의 기본 날씨는 맑음이며 강우량의 기본값은 비가 올 때는 프리셋 강도, 그 외에는 0입니다. 습기의 기본값은 강우량입니다. 젖은 표면은 어둡고 매끄러워집니다. 불투명 캡처에서는 높은 품질 등급으로 물과 젖은 노면 등 매끄러운 표면에 화면 공간 반사를 적용합니다. 화면 가장자리에서는 하늘 반사로 부드럽게 전환합니다. 투명 뷰는 안개를 유지하고 후처리를 건너뜁니다.
+평면도는 CPU 지도를 사용하므로 세 날씨 필드를 모두 거부합니다. 원근 뷰의 기본 날씨는 맑음이며 강우량의 기본값은 비가 올 때는 프리셋 강도, 그 외에는 0입니다. 습기의 기본값은 강우량입니다. 젖은 표면은 어둡고 매끄러워집니다. 불투명 캡처에서는 기본적으로 `high` 등급으로 물과 젖은 노면 등 매끄러운 표면에 화면 공간 반사를 적용합니다. 화면 가장자리에서는 하늘 반사로 부드럽게 전환합니다. 투명 뷰는 안개를 유지하고 후처리를 건너뜁니다.
 
 GIF는 최대 300프레임·1억 렌더 픽셀로 제한되며 빌드 리플레이의 해상도는 `640x360`으로 고정되며, 목표 프레임률은 `10` fps입니다. 대기 모션은 GIF의 10 ms 단위에 맞춰 클립 재생 시간을 유지합니다.
 

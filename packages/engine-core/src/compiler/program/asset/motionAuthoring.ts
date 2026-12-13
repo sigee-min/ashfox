@@ -1,3 +1,5 @@
+import type { Fraction } from './hirValues';
+import { withinDuration } from './motionValues';
 import { compareText } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
 import { formatDidYouMean } from '../../../project/source/suggest';
@@ -32,7 +34,7 @@ export const checkJointChannel = (
   span: SourceSpan,
 ): boolean => {
   const joint = rig.joints[target];
-  if (joint === undefined) {
+  if (!Object.hasOwn(rig.joints, target) || joint === undefined) {
     context.issue(state.path, span, 'asset.motion-target', `Unknown rig joint "${target}".`);
     return false;
   }
@@ -53,18 +55,18 @@ export const checkTimeWindow = (
   state: AssemblyState,
   span: SourceSpan,
   label: string,
-  start: number,
-  end: number,
-  duration: number,
-): void => {
-  if (start < 0 || end > duration || end < start) {
-    context.issue(
-      state.path,
-      span,
-      'asset.invalid-motion-key',
-      `${label} ${start}s..${end}s must satisfy 0s <= start <= end <= duration (${duration}s).`,
-    );
-  }
+  start: Fraction,
+  end: Fraction,
+  duration: Fraction,
+): boolean => {
+  if (withinDuration(start, end, duration)) return true;
+  context.issue(
+    state.path,
+    span,
+    'asset.invalid-motion-key',
+    `${label} times must satisfy 0s <= start <= end <= duration.`,
+  );
+  return false;
 };
 
 /** Validate a limb a motion opts into IK: it exists and rotates. */

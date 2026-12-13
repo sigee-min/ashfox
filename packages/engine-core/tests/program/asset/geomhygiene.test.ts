@@ -152,4 +152,7 @@ assert.ok(diagnosticCodes(propOverLineLimit).includes('asset.monolithic-entry'))
 assert.equal(propOverLineLimit.ok, false);
 assert.ok(propOverLineLimit.diagnostics.some((d) => d.message.includes('221 non-empty lines')));
 
+const unseen = geometryResult(creatureCubeLines(1) + slot('aurora = skin.eye;'));
+assert.ok(unseen.ok, unseen.ok ? '' : JSON.stringify(unseen.diagnostics));
+
 console.log('geomhygiene ok');

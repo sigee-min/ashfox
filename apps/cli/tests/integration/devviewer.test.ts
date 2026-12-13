@@ -140,7 +140,7 @@ const attachTrackedShadows = (scene: THREE.Scene): { map: number; mapPass: numbe
 
 const STUB_DOC = { animations: {} } as unknown as ProjectDocument;
 const STUB_VFX = {
-  look: presetLook('night'),
+  look: presetLook('moonlit_lantern'),
   glb: '',
   durationSeconds: 1,
   loop: 'loop',
@@ -155,7 +155,7 @@ const namedGroup = (name: string): THREE.Group => {
 
 const makeModelHandle = (root: THREE.Group, dispose: () => void): GlbModelHandle => ({
   root,
-  look: presetLook('day'),
+  look: presetLook('sunlit_voxel'),
   gltfRoot: root,
   selectable: [],
   objectsByAshfoxId: new Map(),
@@ -170,7 +170,7 @@ const makeVfxHandle = (
 ): VfxGlbHandle => ({ root, clips: [], poseAt, dispose });
 const makeStructHandle = (root: THREE.Group, dispose: () => void): StructureSceneHandle => ({
   root,
-  look: presetLook('day'),
+  look: presetLook('sunlit_voxel'),
   bounds: new THREE.Box3(),
   dispose,
 });

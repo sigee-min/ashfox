@@ -51,12 +51,29 @@ const resolveLod1Texture = (
   if (!t) return undefined;
   if (!st.textures.some((existing) => existing.name === t.name)) return t;
   const sameHash = product.bakedMesh.textures[texId]?.source.contentHash === t.source.contentHash;
-  return sameHash ? t : { ...t, name: `${product.id}_lod1_${t.name}` };
+  if (sameHash) return t;
+  const prefix = `${product.id}_lod1_`;
+  return { ...t, id: prefix + t.id, name: prefix + t.name };
+};
+
+interface StructureLodState extends LodEmitState {
+  readonly additionalTextures: Map<number, TextureAsset>;
+}
+
+const recordLodTexture = (
+  st: StructureLodState,
+  initialCount: number,
+  texture: TextureAsset | undefined,
+  material: number | undefined,
+): void => {
+  if (!texture || material === undefined) return;
+  const index = st.materials[material]!.pbrMetallicRoughness.baseColorTexture!.index;
+  if (index >= initialCount) st.additionalTextures.set(index, texture);
 };
 
 const buildStructLod1 = (
   product: StructureProduct,
-  st: LodEmitState,
+  st: StructureLodState,
   sampleLight: StructureBatchLight,
 ): QMesh | undefined => {
   const lod1 = product.lodLevels?.lod1;
@@ -81,15 +98,13 @@ const buildStructLod1 = (
       b.uvs.length ? b.uvs : undefined,
       b.indices,
       bounds,
-      (uvTx) =>
-        resolveMat(
-          st,
-          resolveLod1Texture(product, st, collapsed.textures, b.textureId),
-          b.layer,
-          mats,
-          uvTx,
-          collapsed.preEncoded,
-        ),
+      (uvTx) => {
+        const texture = resolveLod1Texture(product, st, collapsed.textures, b.textureId);
+        const initialCount = st.textures.length;
+        const material = resolveMat(st, texture, b.layer, mats, uvTx, collapsed.preEncoded);
+        recordLodTexture(st, initialCount, texture, material);
+        return material;
+      },
       optionalLinearVertexColors(b.colors, 3),
       (matIdx) => matIdx !== undefined && st.materials[matIdx]?.normalTexture !== undefined,
       undefined,
@@ -111,7 +126,7 @@ const buildStructLod1 = (
 
 const collectStructLod1Kids = (
   product: StructureProduct,
-  st: LodEmitState,
+  st: StructureLodState,
   sampleLight: StructureBatchLight,
   customBounds?: ReadonlyMap<string, PositionBounds>,
 ): number[] => {
@@ -187,15 +202,17 @@ export const attachStructureLods = (
   compiled: CompiledGltf,
   product: StructureProduct,
   options: AttachLodOptions & { readonly sampleLight?: StructureBatchLight } = {},
-): CompiledGltfWithLod => {
+): CompiledGltfWithLod & { readonly additionalTextures: ReadonlyMap<number, TextureAsset> } => {
+  const additionalTextures = new Map<number, TextureAsset>();
   const lods = product.lodLevels;
   const rootHasLod = compiled.document.nodes[0]?.extras?.ashfoxLod !== undefined;
   if (!lods || rootHasLod)
     return {
       ...compiled,
+      additionalTextures,
       document: { ...compiled.document, nodes: compiled.document.nodes.map((n) => ({ ...n })) },
     };
-  const st = initLodState(compiled, options);
+  const st = Object.assign(initLodState(compiled, options), { additionalTextures });
   const sampleLight = options.sampleLight ?? prepareStructureLightBake(product);
   const l1Kids = collectStructLod1Kids(product, st, sampleLight, options.customBounds);
   const b2 = lods.lod2.batches.find((b) => b.indices.length > 0 && b.positions.length > 0);
@@ -220,7 +237,10 @@ export const attachStructureLods = (
     [0, h * 0.5, 0, Math.hypot(w, h, d) * 0.5],
     options.hysteresis,
   );
-  return assembleStructureHierarchy(compiled, st, product, l1Kids, l2Voxel, meta);
+  return {
+    ...assembleStructureHierarchy(compiled, st, product, l1Kids, l2Voxel, meta),
+    additionalTextures,
+  };
 };
 
 const populateLod1MapsByName = (

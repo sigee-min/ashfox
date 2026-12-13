@@ -29,17 +29,6 @@ import {
   type SurfacePlan,
 } from './geometrySupport';
 
-const PLANE_ALLOWED = new Set([
-  'origin',
-  'size',
-  'position',
-  'rotation',
-  'pivot',
-  'visible',
-  'u_axis',
-  'v_axis',
-]);
-
 interface PlaneBasis {
   readonly normal: Vec3;
   readonly uAxis: Vec3;
@@ -85,12 +74,7 @@ interface PlaneInputs {
 }
 
 const readPlaneInputs = (node: InstantiatedGeometryNode, context: Context): PlaneInputs | null => {
-  const properties = propertyMap(
-    node,
-    PLANE_ALLOWED,
-    ['origin', 'size', 'u_axis', 'v_axis'],
-    context,
-  );
+  const properties = propertyMap(node, context);
   const origin = exactVector(
     properties.get('origin'),
     'vec3<unit>',
@@ -242,17 +226,6 @@ export const lowerPlane = (
   };
 };
 
-const EXPR_ALLOWED = new Set([
-  'origin',
-  'size',
-  'position',
-  'rotation',
-  'pivot',
-  'visible',
-  'u_axis',
-  'v_axis',
-]);
-
 const vec3Or = (
   entry: PropertyEntry | undefined,
   fallback: Vec3,
@@ -318,7 +291,7 @@ export const lowerExpressionSlot = (
   parentBounds?: ParentSolidBounds,
 ): readonly SceneNode[] => {
   const node = record.node;
-  const properties = propertyMap(node, EXPR_ALLOWED, ['size'], context);
+  const properties = propertyMap(node, context);
   const sizeExact = exactVector(
     properties.get('size'),
     'vec2<unit>',

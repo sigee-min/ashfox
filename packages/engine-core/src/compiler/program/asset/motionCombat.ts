@@ -20,6 +20,9 @@ import type {
 } from '../../../project/program/asset/contract';
 import {
   evalOptionalScalar as evalOptional,
+  fractionToFloat,
+  evalNumber,
+  toFloat,
   compileAndEvaluateHirExpression,
   type ScalarCandidates,
 } from './hirValues';
@@ -33,15 +36,7 @@ import {
 } from './motionAuthoring';
 import { GAIT_FOOT_ROLES, GAIT_JOINT_ROLES } from '../../../animation/contract';
 import type { AssetNumberValue } from './value/contract';
-import {
-  type Fraction,
-  exactLess,
-  fractionToFloat,
-  evalNumber,
-  toFloat,
-  evalScalar,
-  buildCuePayload,
-} from './motionValues';
+import { withinDuration, buildCuePayload } from './motionValues';
 
 const propName = (prop: AssetPropertyDecl | undefined): string | null =>
   prop?.value.kind === 'name' ? prop.value.value : null;
@@ -52,6 +47,8 @@ const axisOr = (prop: AssetPropertyDecl | undefined): 'x' | 'y' | 'z' | undefine
 };
 
 const buildSquashOp = (
+  rig: TypedRigContract,
+  op: AssetCombatOpDecl,
   context: AssemblyContext,
   state: AssemblyState,
   joint: string,
@@ -60,12 +57,15 @@ const buildSquashOp = (
 ): SquashOp => {
   const duration = evalOptional(context, state, map.get('duration'), ['second']);
   const pivotHeight = evalOptional(context, state, map.get('pivot'), ['unit']);
+  const axis = axisOr(map.get('axis')) ?? 'y';
+  if (axis === 'y' && pivotHeight)
+    checkJointChannel(context, state, rig, joint, 'position', op.span);
   return freeze({
     kind: 'squash',
     jointId: joint,
     at,
     ...(duration !== undefined ? { duration } : {}),
-    axis: axisOr(map.get('axis')) ?? 'y',
+    axis,
     amount: evalOptional(context, state, map.get('amount'), ['ratio']) ?? -0.15,
     ...(pivotHeight !== undefined ? { pivotHeight } : {}),
   });
@@ -172,9 +172,6 @@ type CombatOp = HitstopOp | RecoilOp | SquashOp | SmearOp;
 const zero = { numerator: 0n, denominator: 1n };
 const defaultSmearEnd = { numerator: 1n, denominator: 20n };
 
-const withinDuration = (start: Fraction, end: Fraction, duration: Fraction): boolean =>
-  !exactLess(start, zero) && !exactLess(end, start) && !exactLess(duration, end);
-
 const combatWindow = (
   context: AssemblyContext,
   state: AssemblyState,
@@ -253,7 +250,7 @@ const buildCombatOp = (
     op.span,
   );
   if (context.invalid) return null;
-  if (op.kind === 'squash') return buildSquashOp(context, state, joint, start, map);
+  if (op.kind === 'squash') return buildSquashOp(rig, op, context, state, joint, start, map);
   if (op.kind === 'smear') return buildSmearOp(context, state, joint, start, end, map);
   return buildRecoilOp(context, state, joint, start, map);
 };
@@ -309,13 +306,22 @@ const buildSingleCue = (
   context: AssemblyContext,
   state: AssemblyState,
   rig: TypedRigContract,
-  duration: number,
-): CueEvent => {
-  const time = evalScalar(context, state, cue.time, 'second') ?? 0;
-  const endTime = cue.endTime
-    ? (evalScalar(context, state, cue.endTime, 'second') ?? undefined)
-    : undefined;
-  checkTimeWindow(context, state, cue.span, `Cue "${cue.name}"`, time, endTime ?? time, duration);
+  duration: AssetNumberValue,
+): CueEvent | null => {
+  const start = evalNumber(context, state, cue.time, 'second');
+  const end = cue.endTime ? evalNumber(context, state, cue.endTime, 'second') : start;
+  const valid =
+    start &&
+    end &&
+    checkTimeWindow(
+      context,
+      state,
+      cue.span,
+      `Cue "${cue.name}"`,
+      start.value,
+      end.value,
+      duration.value,
+    );
   const unknownAnchor =
     cue.anchor !== null &&
     rig.anchors[cue.anchor] === undefined &&
@@ -330,10 +336,11 @@ const buildSingleCue = (
     );
   }
   const payload = buildCuePayload(context, state, cue.payload);
+  if (!valid) return null;
   return freeze({
     kind: cue.cueKind,
-    time,
-    ...(endTime !== undefined ? { endTime } : {}),
+    time: toFloat(start),
+    ...(cue.endTime ? { endTime: toFloat(end) } : {}),
     name: cue.name,
     ...(cue.anchor !== null ? { anchor: cue.anchor } : {}),
     ...(payload ? { payload } : {}),
@@ -344,10 +351,10 @@ export const buildCues = (
   context: AssemblyContext,
   state: AssemblyState,
   rig: TypedRigContract,
-  duration: number,
+  duration: AssetNumberValue,
   cues: readonly AssetCueDecl[],
 ): readonly CueEvent[] =>
-  freeze(cues.map((cue) => buildSingleCue(cue, context, state, rig, duration)));
+  freeze(cues.flatMap((cue) => buildSingleCue(cue, context, state, rig, duration) ?? []));
 const GAIT_SCALARS: ReadonlyArray<readonly [string, string, ScalarCandidates]> = [
   ['stride', 'stride', ['unit', 'ratio']],
   ['lift', 'lift', ['unit', 'ratio']],

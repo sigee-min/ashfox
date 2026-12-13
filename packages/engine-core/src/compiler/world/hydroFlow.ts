@@ -4,19 +4,14 @@ const D8_DX = new Int8Array([-1, 0, 1, -1, 1, -1, 0, 1]);
 const D8_DZ = new Int8Array([-1, -1, -1, 0, 0, 1, 1, 1]);
 const D8_DIST = new Float64Array([Math.SQRT2, 1, Math.SQRT2, 1, 1, Math.SQRT2, 1, Math.SQRT2]);
 
-const seedBoundaryHeap = (
-  heights: Float32Array,
-  gridSize: number,
-  visited: Uint8Array,
-  heap: MinHeap,
-): void => {
-  for (let z = 0; z < gridSize; z += 1) {
-    const rowBase = z * gridSize;
-    for (let x = 0; x < gridSize; x += 1) {
-      if (x > 0 && z > 0 && x < gridSize - 1 && z < gridSize - 1) continue;
-      const idx = rowBase + x;
-      visited[idx] = 1;
-      heap.push(idx, heights[idx]!);
+export const visitPerimeter = (width: number, visit: (index: number) => void): void => {
+  for (let z = 0; z < width; z++) {
+    const row = z * width;
+    if (z === 0 || z === width - 1) {
+      for (let x = 0; x < width; x++) visit(row + x);
+    } else {
+      visit(row);
+      visit(row + width - 1);
     }
   }
 };
@@ -27,7 +22,10 @@ export const priorityFloodFill = (heights: Float32Array, gridSize: number): Floa
   const filled = new Float32Array(heights);
   const visited = new Uint8Array(count);
   const heap = new MinHeap(count);
-  seedBoundaryHeap(heights, gridSize, visited, heap);
+  visitPerimeter(gridSize, (i) => {
+    visited[i] = 1;
+    heap.push(i, heights[i]!);
+  });
   while (heap.size > 0) {
     const index = heap.popIndex();
     const priority = heap.lastPriority;
@@ -95,15 +93,12 @@ const seedOceanBoundary = (
   queue: Int32Array,
 ): number => {
   let qLen = 0;
-  for (let i = 0; i < gridSize * gridSize; i += 1) {
-    const x = i % gridSize;
-    const z = (i - x) / gridSize;
-    const onBorder = x === 0 || z === 0 || x === gridSize - 1 || z === gridSize - 1;
-    if (onBorder && heights[i]! <= seaLevel) {
+  visitPerimeter(gridSize, (i) => {
+    if (heights[i]! <= seaLevel) {
       mask[i] = 1;
       queue[qLen++] = i;
     }
-  }
+  });
   return qLen;
 };
 

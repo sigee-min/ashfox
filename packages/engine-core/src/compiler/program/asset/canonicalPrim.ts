@@ -38,31 +38,6 @@ import {
   type SurfaceBindings,
 } from './geometrySupport';
 
-const BOX_ALLOWED = new Set([
-  'origin',
-  'size',
-  'position',
-  'rotation',
-  'pivot',
-  'visible',
-  'inflate',
-  'mirror',
-]);
-
-const TAPER_ALLOWED = new Set([...BOX_ALLOWED, 'top_scale']);
-
-const CYLINDER_ALLOWED = new Set([
-  'origin',
-  'radius',
-  'radius_top',
-  'height',
-  'sides',
-  'position',
-  'rotation',
-  'pivot',
-  'visible',
-]);
-
 const RATIO_BOUNDARY = Object.freeze({ minimum: 0, maximum: 1000, integral: false });
 const POSITIVE_BOUNDARY = Object.freeze({ minimum: 1e-4, maximum: MAX_SAFE, integral: false });
 
@@ -123,10 +98,7 @@ export const readBoxGeometry = (
   plans: ReadonlyMap<string, AssetTexturePlan>,
   context: Context,
 ) => {
-  const properties =
-    node.kind === 'taper'
-      ? propertyMap(node, TAPER_ALLOWED, ['origin', 'size', 'top_scale'], context)
-      : propertyMap(node, BOX_ALLOWED, ['origin', 'size'], context);
+  const properties = propertyMap(node, context);
   const extents = readBoxExtents(node, properties, context);
   if (!extents) return null;
   const transform = transformFor(properties, context, node.sourcePath, node.span, true);
@@ -323,7 +295,7 @@ const lowerCylinder = (
   context: Context,
 ): SceneNode | null => {
   const node = record.node;
-  const properties = propertyMap(node, CYLINDER_ALLOWED, ['origin', 'radius', 'height'], context);
+  const properties = propertyMap(node, context);
   const dims = readCylinderDims(properties, context, node);
   const transform = transformFor(properties, context, node.sourcePath, node.span, true);
   const surface = surfacePlan(node, surfaces, plans, context, 'box');

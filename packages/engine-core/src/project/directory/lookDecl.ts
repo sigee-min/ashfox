@@ -81,8 +81,85 @@ const failLook: FailLookSyntax = createDomainFail('look.syntax', 'world', (detai
 const LOOK_KEYS = new Set(['preset', 'sun_elevation', 'sun_azimuth', 'fog_color', 'fog_density']);
 const CLOUDS_KEYS = new Set(['altitude', 'coverage']);
 const MIST_KEYS = new Set(['altitude', 'density']);
-const LENGTH_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'unit', 'block']);
-const ANGLE_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'degree', 'ratio']);
+type NumericLookKind = 'ratio' | 'degree' | 'altitude' | 'nonnegativeRatio' | 'coverage';
+type LookFieldKind = 'color' | 'text' | NumericLookKind;
+
+/** Closed field set of a look design: every std preset and imported user look declares exactly these. */
+export const LOOK_DESIGN_FIELDS = {
+  zenith: 'color',
+  horizon: 'color',
+  sun_halo: 'color',
+  horizon_glow: 'ratio',
+  alpenglow: 'ratio',
+  mie_halo: 'ratio',
+  sun_key_r: 'ratio',
+  sun_key_g: 'ratio',
+  sun_key_b: 'ratio',
+  sun_elevation: 'degree',
+  sun_azimuth: 'degree',
+  sky_bounce_r: 'ratio',
+  sky_bounce_g: 'ratio',
+  sky_bounce_b: 'ratio',
+  ground_bounce: 'color',
+  ambient_r: 'ratio',
+  ambient_g: 'ratio',
+  ambient_b: 'ratio',
+  fog_color: 'color',
+  fog_density: 'nonnegativeRatio',
+  fog_warm_mix: 'ratio',
+  fog_height_falloff: 'nonnegativeRatio',
+  cloud_altitude: 'altitude',
+  cloud_coverage: 'coverage',
+  exposure_ev: 'ratio',
+  grade_warm: 'color',
+  grade_cool: 'color',
+  grade_contrast: 'ratio',
+  grade_saturation: 'ratio',
+  bloom_threshold: 'ratio',
+  bloom_intensity: 'ratio',
+  block_light: 'color',
+  night_emissive_gain: 'nonnegativeRatio',
+  anchor_stage: 'text',
+} as const satisfies Readonly<Record<string, LookFieldKind>>;
+
+// Design arithmetic can yield a plain dimensionless value even in a ratio field.
+const RATIO_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'ratio']);
+const LOOK_NUMERIC_UNITS: Readonly<Record<NumericLookKind, ReadonlySet<AshfoxUnit>>> = {
+  ratio: RATIO_UNITS,
+  degree: new Set(['plain', 'degree']),
+  altitude: new Set(['plain', 'unit', 'block']),
+  nonnegativeRatio: RATIO_UNITS,
+  coverage: RATIO_UNITS,
+};
+
+export const readLookNumber = (
+  expr: AshfoxExpr,
+  kind: NumericLookKind,
+  label: string,
+  file: string,
+  fail: FailLookSyntax,
+): number => {
+  const units = LOOK_NUMERIC_UNITS[kind];
+  const decoded = decodeSignedNumber(expr, units);
+  if (!decoded.ok)
+    return fail(
+      file,
+      decoded.span,
+      decoded.reason === 'bad-unit'
+        ? `${label} unit in ${[...units].join(', ')}`
+        : `${label} as a numeric value`,
+      decoded.actual,
+    );
+  const { value } = decoded;
+  if (!Number.isFinite(value)) fail(file, expr.span, `${label} finite number`, String(value));
+  if (kind === 'nonnegativeRatio' && value < 0) {
+    fail(file, expr.span, `${label} >= 0`, String(value));
+  }
+  if (kind === 'coverage' && (value < 0 || value > 1)) {
+    fail(file, expr.span, `${label} in [0, 1]`, String(value));
+  }
+  return value;
+};
 
 const recordLookProp = (
   exprs: Map<string, AshfoxExpr>,
@@ -140,17 +217,6 @@ const splitLookSubBlocks = (
   return { exprs, subs };
 };
 
-const readLookNum = (
-  expr: AshfoxExpr,
-  file: string,
-  fail: FailLookSyntax,
-  units: ReadonlySet<AshfoxUnit> = LENGTH_UNITS,
-): number => {
-  const res = decodeSignedNumber(expr, units);
-  if (!res.ok) return fail(file, res.span, 'finite numeric literal', res.actual);
-  return res.value;
-};
-
 export const readLookColorHex = (expr: AshfoxExpr, file: string, fail: FailLookSyntax): string => {
   const expected = 'opaque #RRGGBB or #RRGGBBFF color';
   if (expr.kind !== 'color' && expr.kind !== 'string')
@@ -171,11 +237,24 @@ const parseCloudsBlock = (
   fail: FailLookSyntax,
 ): LookCloudsSpec => {
   const { exprs } = collectLookProps(block, file, CLOUDS_KEYS, fail);
-  const altitude = exprs.has('altitude') ? readLookNum(exprs.get('altitude')!, file, fail) : 95;
-  const coverage = exprs.has('coverage') ? readLookNum(exprs.get('coverage')!, file, fail) : 0.45;
-  if (!Number.isFinite(coverage) || coverage < 0 || coverage > 1) {
-    fail(file, block.span, 'clouds.coverage in [0, 1]', String(coverage));
-  }
+  const altitude = exprs.has('altitude')
+    ? readLookNumber(
+        exprs.get('altitude')!,
+        LOOK_DESIGN_FIELDS.cloud_altitude,
+        'cloud_altitude',
+        file,
+        fail,
+      )
+    : 95;
+  const coverage = exprs.has('coverage')
+    ? readLookNumber(
+        exprs.get('coverage')!,
+        LOOK_DESIGN_FIELDS.cloud_coverage,
+        'cloud_coverage',
+        file,
+        fail,
+      )
+    : 0.45;
   return { altitude, coverage };
 };
 
@@ -185,11 +264,24 @@ const parseValleyMistBlock = (
   fail: FailLookSyntax,
 ): LookValleyMistSpec => {
   const { exprs } = collectLookProps(block, file, MIST_KEYS, fail);
-  const altitude = exprs.has('altitude') ? readLookNum(exprs.get('altitude')!, file, fail) : 14;
-  const density = exprs.has('density') ? readLookNum(exprs.get('density')!, file, fail) : 0.35;
-  if (!Number.isFinite(density) || density < 0 || density > 1) {
-    fail(file, block.span, 'valley_mist.density in [0, 1]', String(density));
-  }
+  const altitude = exprs.has('altitude')
+    ? readLookNumber(
+        exprs.get('altitude')!,
+        LOOK_DESIGN_FIELDS.cloud_altitude,
+        'cloud_altitude',
+        file,
+        fail,
+      )
+    : 14;
+  const density = exprs.has('density')
+    ? readLookNumber(
+        exprs.get('density')!,
+        LOOK_DESIGN_FIELDS.cloud_coverage,
+        'valley_mist.density',
+        file,
+        fail,
+      )
+    : 0.35;
   return { altitude, density };
 };
 
@@ -229,18 +321,37 @@ export const parseLookBlock = (
 ): ParsedLookBlock => {
   const { exprs, subs } = splitLookSubBlocks(stmt.block, file, fail);
   const fogExpr = exprs.get('fog_density');
-  const fogDensity = fogExpr ? readLookNum(fogExpr, file, fail) : undefined;
-  if (fogDensity !== undefined && (!Number.isFinite(fogDensity) || fogDensity < 0)) {
-    return fail(file, fogExpr!.span, 'fog_density >= 0', String(fogDensity));
-  }
+  const fogDensity = fogExpr
+    ? readLookNumber(fogExpr, LOOK_DESIGN_FIELDS.fog_density, 'fog_density', file, fail)
+    : undefined;
   const elevation = exprs.get('sun_elevation');
   const azimuth = exprs.get('sun_azimuth');
   const fogColor = exprs.get('fog_color');
   const clouds = subs.get('clouds');
   const mist = subs.get('valley_mist');
   const overrides = {
-    ...(elevation ? { sunElevationDeg: readLookNum(elevation, file, fail, ANGLE_UNITS) } : {}),
-    ...(azimuth ? { sunAzimuthDeg: readLookNum(azimuth, file, fail, ANGLE_UNITS) } : {}),
+    ...(elevation
+      ? {
+          sunElevationDeg: readLookNumber(
+            elevation,
+            LOOK_DESIGN_FIELDS.sun_elevation,
+            'sun_elevation',
+            file,
+            fail,
+          ),
+        }
+      : {}),
+    ...(azimuth
+      ? {
+          sunAzimuthDeg: readLookNumber(
+            azimuth,
+            LOOK_DESIGN_FIELDS.sun_azimuth,
+            'sun_azimuth',
+            file,
+            fail,
+          ),
+        }
+      : {}),
     ...(fogColor ? { fogColor: readLookColorHex(fogColor, file, fail) } : {}),
     ...(fogDensity !== undefined ? { fogDensity } : {}),
     ...(clouds ? { clouds: parseCloudsBlock(clouds, file, fail) } : {}),

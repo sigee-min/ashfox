@@ -1,5 +1,5 @@
 import { presetLook } from '../../src/observe/studioLook';
-const studio = { look: presetLook('day'), quality: 'high', backdrop: 'sky' } as const;
+const studio = { look: presetLook('sunlit_voxel'), quality: 'high', backdrop: 'sky' } as const;
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
