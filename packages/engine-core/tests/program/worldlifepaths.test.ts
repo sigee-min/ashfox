@@ -1,8 +1,9 @@
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 
 import type { WorldProduct } from '../../src/compiler/world';
 import type { WorldCompiledSettlement, WorldVillageProp } from '../../src/compiler/world/contract';
-import { planAnimals } from '../../src/compiler/world/village/fauna';
+import { largestYardPatch, planAnimals } from '../../src/compiler/world/village/fauna';
 import type { WorldLifeLoop } from '../../src/compiler/world/village/lifeTypes';
 import { planResidents } from '../../src/compiler/world/village/residents';
 import { createVillageWalk, type VillageWalk } from '../../src/compiler/world/village/walkGrid';
@@ -90,9 +91,9 @@ const stepsOf = (people: readonly { readonly loops: readonly WorldLifeLoop[] }[]
 
 const planLife = (world: WorldProduct, s: WorldCompiledSettlement) => {
   const log = logged(createVillageWalk(world, s));
-  const residents = planResidents(s, log.walk);
+  const residents = planResidents(s, () => log.walk);
   const { paths, steps, patches } = log;
-  return { residents, animals: planAnimals(s, log.walk), paths, steps, patches };
+  return { residents, animals: planAnimals(s, () => log.walk), paths, steps, patches };
 };
 
 const testOnlyChosenWalksAreSearched = (world: WorldProduct, s: WorldCompiledSettlement): void => {
@@ -176,5 +177,110 @@ for (const s of crowded) {
   testOnlyChosenWalksAreSearched(city, { ...s, regime: 'modern_urban' });
   testSearchesAreIndependent(city, s);
   testInvalidSeedsAndEndpoints(city, s);
+}
+
+// Captured with the exhaustive compiler at 5f6b58bec4.
+assert.equal(
+  createHash('sha256')
+    .update(JSON.stringify([city.worldState.life?.animals, city.worldState.life?.residents]))
+    .digest('hex'),
+  'a9c58d223b98bbcbb07799351d5845f3434f309f6769ae351dd1e227c33296ba',
+);
+
+// Inactive streetwalls have no village, but can still have tower placements.
+const { village: omitted, ...wall } = crowded[0]!;
+const inactive = { ...wall, regime: 'modern_urban' as const };
+const unexpectedGrid = (): never => assert.fail('inactive settlement requested a walk');
+assert.deepEqual(planAnimals(inactive, unexpectedGrid), []);
+assert.deepEqual(planResidents(inactive, unexpectedGrid), []);
+
+const testLocalBlocks = (count: number): void => {
+  let reads = 0;
+  const remote = Array.from({ length: count }, (_, i) => ({
+    ...city.civilBlocks![0]!,
+    kind: 'plaza' as const,
+    get x() {
+      reads++;
+      return 10000 + i;
+    },
+  }));
+  const world = { ...city, civilBlocks: [...city.civilBlocks!, ...remote] };
+  for (const s of crowded) {
+    const expected = planLife(city, s);
+    const actual = planLife(world, s);
+    assert.deepEqual(actual, expected);
+    assert.equal(reads, count, 'only index construction touches distant blocks');
+  }
+};
+testLocalBlocks(256);
+testLocalBlocks(512);
+
+const testResets = (s: WorldCompiledSettlement): void => {
+  const walk = createVillageWalk(city, s);
+  const home = s.placements
+    .flatMap((p) => (p.doorThreshold ? [walk.cellAt(...p.doorThreshold)] : []))
+    .find((c) => walk.isOpen(c))!;
+  const patch = [...walk.patchFrom(home)];
+  const next = patch[1]!;
+  const far = patch.at(-1)!;
+  const dist = Reflect.get(walk, 'dist');
+  assert.ok(dist instanceof Float64Array);
+  let resets = 0;
+  const visited = new Set<number>();
+  // Instrument the actual distance field, counting frontier writes as well as settled cells.
+  Reflect.set(
+    walk,
+    'dist',
+    new Proxy(dist, {
+      set(target, key, value) {
+        if (value === Infinity) resets++;
+        else visited.add(Number(key));
+        return Reflect.set(target, key, value);
+      },
+    }),
+  );
+  let previous = 0;
+  for (const goal of [next, far, next, far, home, next]) {
+    resets = 0;
+    visited.clear();
+    const path = walk.pathTo(home, goal, new Set([home, goal]));
+    assert.deepEqual(path, goal === far ? null : goal === home ? [home] : [home, goal]);
+    assert.equal(resets, previous);
+    previous = visited.size;
+    assert.ok(previous <= 2 && dist.length > 100);
+  }
+};
+for (const s of crowded) testResets(s);
+
+for (const size of [16, 32]) {
+  // Cells separated by an empty row and column, then two equal-sized connected patches.
+  const isolated = Array.from(
+    { length: size * size },
+    (_, i) => 2 * (i % size) + 4 * size * Math.floor(i / size),
+  );
+  const a = 4 * size * size;
+  const cells = [...isolated, a, a + 1, a + 4, a + 5];
+  let checks = 0;
+  let visits = 0;
+  class CountedPatch extends Set<number> {
+    override has(cell: number): boolean {
+      checks++;
+      return super.has(cell);
+    }
+  }
+  const best = largestYardPatch(
+    {
+      patchFrom(seed, pending) {
+        assert.ok(pending?.has(seed));
+        const reached = new CountedPatch(seed < a ? [seed] : [seed + 1, seed]);
+        visits += reached.size;
+        return reached;
+      },
+    },
+    cells,
+  );
+  assert.deepEqual(best, [a, a + 1], 'first tie wins in reading order, independent of flood order');
+  assert.equal(visits, isolated.length + 2);
+  assert.ok(checks <= cells.length, 'membership checks fit a single reading-order pass');
 }
 console.log('worldlifepaths tests ok');

@@ -1,6 +1,5 @@
 import type { WorldCompiledLane } from '../contract';
 import type { Xz } from './contract';
-import type { UrbanIntersection } from './paving';
 import { type PropPose } from './propSite';
 import { TREE_SCALE_TIERS } from '../treeCatalog';
 
@@ -8,16 +7,6 @@ import { TREE_SCALE_TIERS } from '../treeCatalog';
 
 export const dirDeg = (dx: number, dz: number): number =>
   ((Math.atan2(dx, dz) * 180) / Math.PI + 360) % 360;
-
-export const nearIntersection = (
-  wx: number,
-  wz: number,
-  intersections: readonly UrbanIntersection[],
-  padM: number,
-): boolean =>
-  intersections.some(
-    (ix) => Math.hypot(wx - ix.node.pos[0], wz - ix.node.pos[1]) <= ix.boxHalf + padM,
-  );
 
 /** Avenues and ring roads carry the boulevard dressing; everything else is a side street. */
 export const isArterialLane = (lane: WorldCompiledLane): boolean =>

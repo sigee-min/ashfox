@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import type {
   WorldCompiledLane,
@@ -7,6 +8,8 @@ import type {
 } from '../../src/compiler/world/contract';
 import { createDressingClearance } from '../../src/compiler/world/village/clearance';
 import { crowdsFixture } from '../../src/compiler/world/village/fixtureSpacing';
+import { urbanJunctions } from '../../src/compiler/world/village/junctions';
+import { makeFixtureVillage } from '../support/worldpaving';
 import { curbPoses } from '../../src/compiler/world/village/modernLane';
 import { propSpecOf } from '../../src/compiler/world/village/propCatalog';
 import { parseWorldSource } from '../../src/project/world';
@@ -263,4 +266,45 @@ assert.equal(
   JSON.stringify(modern.settlements[0]!.village!.props),
   'lamp placement is deterministic',
 );
+// Captured with the exhaustive compiler at 5f6b58bec4.
+assert.equal(
+  createHash('sha256')
+    .update(JSON.stringify(modern.settlements[0]!.village!.props))
+    .update(modern.heightfield.roadSurface)
+    .digest('hex'),
+  '7a5b8aa26c802b4e9400d9babbf2644f22aeb86d223e69ceb8212c1f9be76147',
+);
+
+for (const count of [64, 128]) {
+  const { streetGraph } = makeFixtureVillage('modern_urban', 0, 0).village;
+  let reads = 0;
+  const nodes = Array.from({ length: count }, (_, i) => ({
+    ...streetGraph.nodes[0]!,
+    id: String(i),
+    get pos() {
+      reads++;
+      return [-i * 64, 32] as const;
+    },
+  }));
+  const edges = nodes.flatMap((node) =>
+    streetGraph.edges.map((edge) => ({ ...edge, fromId: node.id })),
+  );
+  const graph = { ...streetGraph, nodes, edges };
+  const index = urbanJunctions(graph);
+  assert.equal(index.ordered.length, count);
+  reads = 0;
+  assert.equal(urbanJunctions(graph), index);
+  for (const pad of [2.6, 2.9, 4.8] as const) {
+    for (const delta of [-1e-8, 0, 1e-8]) {
+      const x = 3 + pad + delta;
+      const expected = index.ordered.some(
+        (ix) => Math.hypot(x - ix.node.pos[0], 32 - ix.node.pos[1]) <= ix.boxHalf + pad,
+      );
+      assert.equal(expected, delta <= 0);
+      const before = reads;
+      assert.equal(index.near(x, 32, pad), expected);
+      assert.ok(reads - before <= 2, 'only the local junction contributes coordinates');
+    }
+  }
+}
 console.log('lampdensity: plaza, street, arterial and alley lamp density verified');

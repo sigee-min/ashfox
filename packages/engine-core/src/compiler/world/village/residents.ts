@@ -337,12 +337,22 @@ const archetypeOf = (trade: WorldTrade, id: string): WorldNpcArchetype =>
 /** Gives each home someone whose day runs between real doors, wells, stalls, benches and work. */
 export const planResidents = (
   s: WorldCompiledSettlement,
-  walk: VillageWalk,
+  getWalk: () => VillageWalk,
 ): readonly WorldResident[] => {
+  if (!s.village || !s.placements.some((p) => p.doorThreshold)) return [];
+  const walk = getWalk();
   const doors = s.placements.map((p) => doorCell(walk, p)).filter((c) => walk.isOpen(c));
-  if (!s.village || doors.length === 0) return [];
+  if (doors.length === 0) return [];
   const life = new SettlementLife(walk, s.village.props, doors);
   if (s.regime === 'modern_urban') return planModernCommuters(s, walk, life);
+  return planVillageResidents(s, walk, life);
+};
+
+const planVillageResidents = (
+  s: WorldCompiledSettlement,
+  walk: VillageWalk,
+  life: SettlementLife,
+): readonly WorldResident[] => {
   const inn = s.placements.find((p) => p.role === 'inn');
   const tavern = inn ? doorSpot(life, walk, inn) : null;
   const person = (
