@@ -282,7 +282,7 @@ for (const [body, token, code, message] of [
     'component A { geometry { expression_slot slot { axis = 3; red = 2; } } }',
     'axis = 3',
     'invalid-geometry-property',
-    'expression_slot "axis": Expected expression_slot field, got axis. Expected red | position | rotation | visible | pivot | origin | size | u_axis | v_axis | placement. Did you mean "u_axis"?',
+    'expression_slot "axis": Expected expression_slot field, got axis. Expected position | rotation | visible | pivot | origin | size | u_axis | v_axis | placement. Did you mean "u_axis"?',
   ],
 ] as const) {
   const parsed = parseModel(body);
@@ -295,3 +295,26 @@ for (const [body, token, code, message] of [
     token,
   );
 }
+
+const slotDiagnostics = (count: number, extra: string) => {
+  const names = Array.from({ length: count }, (_, i) => 'custom' + i + ' = skin.eye; ').join('');
+  return parseModel(
+    'component A { geometry { expression_slot slot { size = (1u, 1u); ' + names + extra + ' } } }',
+  );
+};
+assert.deepEqual(slotDiagnostics(64, '').diagnostics, []);
+assert.equal(
+  slotDiagnostics(64, 'custom1 = skin.eye;').diagnostics[0]?.code,
+  'asset.duplicate-geometry-property',
+);
+const diagnosticBytes = (count: number) => {
+  const parsed = slotDiagnostics(count, 'mirror_x = true; '.repeat(count));
+  assert.equal(parsed.diagnostics.length, count);
+  assert.equal(parsed.diagnostics[0]?.span.start.offset, parsed.source.indexOf('mirror_x'));
+  for (const d of parsed.diagnostics) {
+    assert.equal(d.code, 'asset.invalid-geometry-property');
+    assert.doesNotMatch(d.message, /custom/);
+  }
+  return parsed.diagnostics.reduce((sum, d) => sum + d.message.length, 0);
+};
+assert.equal(diagnosticBytes(128), 2 * diagnosticBytes(64));

@@ -249,6 +249,10 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   `taper`/`wedge`/`cylinder` primitives, `model/collider.ts`, and `model/expression.ts`
   plus `animation/` solvers (`curves`, `quat`, `wave`, `gait`, `ik`, `spring`,
   `combat`, `layers`, `bake`, `motionExpr`).
+  Model variants read damage state and break cues from parsed properties. Grouped values
+  have the same meaning as bare values, and quoted punctuation stays in the cue name.
+  Expression slots accept custom variant names and check them for duplicates. Invalid
+  field diagnostics list only the fixed schema fields.
   Eye visibility uses the same plane corner order and UVs as Java and glTF export
   (`model/planeUv.ts`). Open cubes, cylinders and wedges sample alpha at ray hits on enabled
   exported polygons, so empty corners of the bounds remain visible.
@@ -311,6 +315,11 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   the `asset-build` game-pack writer, reader and atlas packer (`packs/game/`) consume them, the Three.js SDK inlines them
   and validates before any file or texture loads, and `sdk/worldWire.ts` projects the tables into the Godot and Unity
   `AshfoxGameWire` validators.
+- **World prop atlases**: Asset-build checks padded PNG dimensions before decoding, caches
+  at most one page of opaque base pixels per build, and checks each prop's shared UV bounds
+  against individual material transforms. On overflow, MaxRects keeps the fitted prefix
+  in place while trying remaining slots in key order, then attempts one compact layout
+  of the selected slots. Skipped props keep their original bytes.
 - **Hooks**: parsed and validated in `hooks/` (`schema`, `anchor`, `volume`, `cue`,
   `meta`, `zone`), checked workspace-wide by `modularityGuard`, and emitted into
   `.d.ts`, `.cs`, and `.gd` bindings via `hooks/bindings/`.

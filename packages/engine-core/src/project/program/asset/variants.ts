@@ -8,6 +8,8 @@ import { modelSchemas } from '../syntax/modelSchema';
 import type { DamageStateKind, ModelDamageStateMeta } from '../../../model/hitzone';
 import { lexProgramSource, type ProgramToken } from '../syntax/lex';
 import { expandStaticForTokens } from '../syntax/staticFor';
+import type { AssetVariantDecl } from './contract';
+import { propertyValue } from './parserSupport';
 import { parseAssetSource } from './parse';
 
 export interface ElaboratedVariantSource {
@@ -21,13 +23,15 @@ export interface ElaboratedVariantSource {
 interface ParsedVariantTokens {
   readonly id: string;
   readonly bindings: ReadonlyMap<string, readonly ProgramToken[]>;
-  readonly damageMeta?: Omit<ModelDamageStateMeta, 'baseId'>;
 }
+
+const symbol = (token: ProgramToken | undefined) =>
+  token?.kind === 'symbol' ? token.value : undefined;
 
 const findMatchingBrace = (tokens: readonly ProgramToken[], openIdx: number): number | null => {
   let depth = 0;
   for (let i = openIdx; i < tokens.length; i += 1) {
-    const val = tokens[i]!.value;
+    const val = symbol(tokens[i]);
     if (val === '{') depth += 1;
     else if (val === '}') {
       depth -= 1;
@@ -45,7 +49,7 @@ const findBindingSemi = (
   let pDepth = 0;
   let bDepth = 0;
   for (let semi = start; semi < closeIdx; semi += 1) {
-    const val = tokens[semi]!.value;
+    const val = symbol(tokens[semi]);
     if (val === '(') pDepth += 1;
     else if (val === ')') pDepth = Math.max(0, pDepth - 1);
     else if (val === '[') bDepth += 1;
@@ -55,19 +59,21 @@ const findBindingSemi = (
   return closeIdx;
 };
 
-const extractVariantDamageMeta = (
-  raw: ReadonlyMap<string, readonly ProgramToken[]>,
-): Omit<ModelDamageStateMeta, 'baseId'> | undefined => {
-  const stateTok = raw.get('state')?.[0];
-  const vfxTok = raw.get('break_vfx')?.[0];
-  const sfxTok = raw.get('break_sound')?.[0];
-  if (!stateTok && !vfxTok && !sfxTok) return undefined;
+const extractVariantDamageMeta = ({
+  properties,
+}: AssetVariantDecl): Omit<ModelDamageStateMeta, 'baseId'> | undefined => {
+  const stateExpr = propertyValue(properties, 'state');
+  const vfxExpr = propertyValue(properties, 'break_vfx');
+  const soundExpr = propertyValue(properties, 'break_sound');
+  if (!stateExpr && !vfxExpr && !soundExpr) return undefined;
   const state: DamageStateKind =
-    modelSchemas.variant.fields.state.type.values.find((v) => v === stateTok?.value) ?? 'intact';
+    modelSchemas.variant.fields.state.type.values.find(
+      (v) => stateExpr?.kind === 'name' && v === stateExpr.value,
+    ) ?? 'intact';
   return Object.freeze({
     state,
-    ...(vfxTok?.kind === 'string' ? { breakVfx: vfxTok.value } : {}),
-    ...(sfxTok?.kind === 'string' ? { breakSound: sfxTok.value } : {}),
+    ...(vfxExpr?.kind === 'string' ? { breakVfx: vfxExpr.value } : {}),
+    ...(soundExpr?.kind === 'string' ? { breakSound: soundExpr.value } : {}),
   });
 };
 
@@ -75,26 +81,21 @@ const readVariantBindings = (
   tokens: readonly ProgramToken[],
   openIdx: number,
   closeIdx: number,
-): {
-  readonly bindings: ReadonlyMap<string, readonly ProgramToken[]>;
-  readonly damageMeta?: Omit<ModelDamageStateMeta, 'baseId'>;
-} => {
-  const raw = new Map<string, readonly ProgramToken[]>();
+): ReadonlyMap<string, readonly ProgramToken[]> => {
   const bindings = new Map<string, readonly ProgramToken[]>();
   let i = openIdx + 1;
   while (i < closeIdx) {
     const key = tokens[i];
-    if (key?.kind === 'identifier' && tokens[i + 1]?.value === '=') {
+    if (key?.kind === 'identifier' && symbol(tokens[i + 1]) === '=') {
       const semi = findBindingSemi(tokens, i + 2, closeIdx);
-      const val = tokens.slice(i + 2, semi);
-      raw.set(key.value, val);
-      if (!Object.hasOwn(modelSchemas.variant.fields, key.value)) bindings.set(key.value, val);
+      if (!Object.hasOwn(modelSchemas.variant.fields, key.value))
+        bindings.set(key.value, tokens.slice(i + 2, semi));
       i = semi + 1;
       continue;
     }
     i += 1;
   }
-  return { bindings, damageMeta: extractVariantDamageMeta(raw) };
+  return bindings;
 };
 
 const findModelHeader = (
@@ -103,7 +104,7 @@ const findModelHeader = (
   for (let i = 0; i < tokens.length - 2; i += 1) {
     if (tokens[i]!.kind === 'identifier' && tokens[i]!.value === 'model') {
       const nameTok = tokens[i + 1];
-      if (nameTok?.kind === 'identifier' && tokens[i + 2]?.value === '{') {
+      if (nameTok?.kind === 'identifier' && symbol(tokens[i + 2]) === '{') {
         return { modelNameIndex: i + 1, modelBodyStart: i + 2 };
       }
     }
@@ -116,7 +117,7 @@ const isVariantBlockAt = (tokens: readonly ProgramToken[], index: number, depth:
   tokens[index]!.kind === 'identifier' &&
   tokens[index]!.value === 'variant' &&
   tokens[index + 1]?.kind === 'identifier' &&
-  tokens[index + 2]?.value === '{';
+  symbol(tokens[index + 2]) === '{';
 
 const extractVariantsAndBase = (tokens: readonly ProgramToken[]) => {
   const header = findModelHeader(tokens);
@@ -129,16 +130,14 @@ const extractVariantsAndBase = (tokens: readonly ProgramToken[]) => {
     if (isVariantBlockAt(tokens, i, depth)) {
       const closeIdx = findMatchingBrace(tokens, i + 2);
       if (closeIdx === null) return null;
-      const parsed = readVariantBindings(tokens, i + 2, closeIdx);
       variants.push({
         id: tokens[i + 1]!.value,
-        bindings: parsed.bindings,
-        ...(parsed.damageMeta ? { damageMeta: parsed.damageMeta } : {}),
+        bindings: readVariantBindings(tokens, i + 2, closeIdx),
       });
       i = closeIdx + 1;
       continue;
     }
-    const val = tokens[i]!.value;
+    const val = symbol(tokens[i]);
     if (val === '{') depth += 1;
     else if (val === '}') depth -= 1;
     baseTokens.push(tokens[i]!);
@@ -158,8 +157,9 @@ const variantWriter = (charge: (text: string) => void) => {
     const text = tok.kind === 'string' ? JSON.stringify(tok.value) : tok.value;
     let separator = '';
     if (prev !== undefined) {
-      if (NEWLINE_AFTER.has(prev.value)) separator = '\n';
-      else if (!NO_SPACE_BEFORE.has(tok.value) && !NO_SPACE_AFTER.has(prev.value)) separator = ' ';
+      if (NEWLINE_AFTER.has(symbol(prev) ?? '')) separator = '\n';
+      else if (!NO_SPACE_BEFORE.has(symbol(tok) ?? '') && !NO_SPACE_AFTER.has(symbol(prev) ?? ''))
+        separator = ' ';
     }
     const part = separator + text;
     charge(part);
@@ -187,7 +187,7 @@ const findRhsEnd = (tokens: readonly ProgramToken[], start: number): number => {
   let bDepth = 0;
   let i = start;
   while (i < tokens.length) {
-    const next = stepParenBracket(tokens[i]!.value, pDepth, bDepth);
+    const next = stepParenBracket(symbol(tokens[i]) ?? '', pDepth, bDepth);
     if (next === null) break;
     [pDepth, bDepth] = next;
     i += 1;
@@ -204,7 +204,7 @@ const canReplaceValueIdent = (
   if (tok.kind !== 'identifier' || !bindings.has(tok.value)) return false;
   const prev = tokens[index - 1];
   const next = tokens[index + 1];
-  return prev?.value !== '.' && next?.value !== '=' && next?.value !== ':';
+  return symbol(prev) !== '.' && symbol(next) !== '=' && symbol(next) !== ':';
 };
 
 const stepVariantToken = (
@@ -218,7 +218,7 @@ const stepVariantToken = (
   if (
     depth >= 1 &&
     tok.kind === 'identifier' &&
-    baseTokens[i + 1]?.value === '=' &&
+    symbol(baseTokens[i + 1]) === '=' &&
     bindings.has(tok.value)
   ) {
     emit(tok);
@@ -250,10 +250,10 @@ const substituteForVariant = (
       i += 1;
       continue;
     }
-    depth += tok.value === '{' ? 1 : tok.value === '}' ? -1 : 0;
-    inImport = inImport || tok.value === 'import';
+    depth += symbol(tok) === '{' ? 1 : symbol(tok) === '}' ? -1 : 0;
+    inImport = inImport || (tok.kind === 'identifier' && tok.value === 'import');
     if (inImport) {
-      if (tok.value === ';') inImport = false;
+      if (symbol(tok) === ';') inImport = false;
       emit(tok);
       i += 1;
       continue;
@@ -284,13 +284,20 @@ export const planModelVariants = (
   const expanded = expandStaticForTokens(lexed.tokens);
   if (expanded.diagnostics.length > 0) return undefined;
   const extracted = extractVariantsAndBase(expanded.tokens);
-  if (!extracted || extracted.variants.length === 0) return undefined;
+  const declarations = assembly.variants;
+  if (
+    !extracted ||
+    extracted.variants.length !== declarations.length ||
+    extracted.variants.some((v, i) => v.id !== declarations[i]!.id)
+  )
+    return undefined;
   const baseModelId = parsed.unit.id;
   return {
     count: extracted.variants.length,
     emit: (charge) =>
       Object.freeze(
-        extracted.variants.map((variant) => {
+        extracted.variants.map((variant, index) => {
+          const damageMeta = extractVariantDamageMeta(declarations[index]!);
           const modelId = modelVariantId(baseModelId, variant.id);
           const source = substituteForVariant(
             extracted.baseTokens,
@@ -299,8 +306,8 @@ export const planModelVariants = (
             variant.bindings,
             charge,
           );
-          const damageState: ModelDamageStateMeta | undefined = variant.damageMeta
-            ? Object.freeze({ ...variant.damageMeta, baseId: baseModelId })
+          const damageState: ModelDamageStateMeta | undefined = damageMeta
+            ? Object.freeze({ ...damageMeta, baseId: baseModelId })
             : undefined;
           return Object.freeze({
             baseModelId,

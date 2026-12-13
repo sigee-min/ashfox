@@ -170,19 +170,8 @@ const declarationEntries = {
   input: (entry) => entry.value,
 };
 
-// Only diagnostics need the source-defined names in front of the fixed fields.
-const fieldNames = (schema, block, source) => {
-  const fields = Object.keys(schema.fields);
-  if (source === declarationEntries) return fields;
-  const names = new Set();
-  for (const entry of block.entries) {
-    const key = source.keyOf(entry);
-    if (!Object.hasOwn(schema.fields, key) && source.isExpression(key)) names.add(key);
-  }
-  return [...names, ...fields];
-};
-
-const readEntry = (ctx, schema, result, block, entry, depth) => {
+// Open expression keys participate in uniqueness, never in the schema vocabulary.
+const readEntry = (ctx, schema, result, entry, depth) => {
   const { span } = entry;
   const key = ctx.source.keyOf(entry);
   if (Object.hasOwn(result, key) || ctx.expressions?.has(key))
@@ -192,7 +181,7 @@ const readEntry = (ctx, schema, result, block, entry, depth) => {
     return;
   }
   if (!Object.hasOwn(schema.fields, key)) {
-    const fields = (ctx.fields ??= fieldNames(schema, block, ctx.source));
+    const fields = (ctx.fields ??= Object.keys(schema.fields));
     report(ctx, span, { type: schema.id + ' field', fields }, key, fields);
     const [closest, ...other] = ctx.diagnostics.at(-1).suggestions ?? [];
     if (closest && !other.length) ctx.misspelled.add(closest);
@@ -211,7 +200,7 @@ function decodeBlock(ctx, id, block, depth, source = declarationEntries) {
   }
   ctx = { ...ctx, source, misspelled: new Set(), expressions: null, fields: null };
   const result = Object.create(null);
-  for (const entry of block.entries) readEntry(ctx, schema, result, block, entry, depth);
+  for (const entry of block.entries) readEntry(ctx, schema, result, entry, depth);
   for (const [key, field] of Object.entries(schema.fields)) {
     if (Object.hasOwn(result, key) || ctx.expressions?.has(key)) continue;
     if (Object.hasOwn(field, 'default')) result[key] = field.default;
