@@ -1,4 +1,4 @@
-import type { WorldCaveSegment, WorldCompiledCave } from './contract';
+import type { WorldCaveSegment, WorldCompiledCave, WorldCompiledRoad } from './contract';
 import { sampleGridBilinear } from './noise';
 import { WorldReachTieredBins } from './spatialBins';
 
@@ -211,6 +211,42 @@ export const sampleRoadTunnelFloorAt = (
   wx: number,
   wz: number,
 ): number | null => getRoadTunnelFloorSampler(caves)(wx, wz);
+
+type Spine = TunnelShortcutEdge['spine3d'];
+
+const matchesSpine = (
+  points: WorldCompiledRoad['points'],
+  start: number,
+  spine: Spine,
+  reverse: boolean,
+) =>
+  spine.every(([x, y, z], j) => {
+    const point = points[start + (reverse ? spine.length - 1 - j : j)]!;
+    return point[0] === x && point[1] === y && point[2] === z;
+  });
+
+/** joinRoadLeg inserts the complete locked spine in either direction. Match all three
+ * coordinates so that a road crossing above a tunnel keeps its surface navigation. */
+export const indexTunnelSpines = (caves: readonly WorldCompiledCave[]) => {
+  const portals = new Map<string, Spine[]>();
+  for (const { spine3d } of buildCaveTunnelShortcuts(caves)) {
+    for (const portal of [spine3d[0]!, spine3d[spine3d.length - 1]!]) {
+      const key = portal.join(',');
+      const candidates = portals.get(key) ?? [];
+      candidates.push(spine3d);
+      portals.set(key, candidates);
+    }
+  }
+  if (!portals.size) return null;
+  return (points: WorldCompiledRoad['points'], i: number) =>
+    portals
+      .get(points[i]!.join(','))
+      ?.find(
+        (s) =>
+          i + s.length <= points.length &&
+          (matchesSpine(points, i, s, false) || matchesSpine(points, i, s, true)),
+      )?.length ?? 0;
+};
 
 interface TunnelCandidate {
   readonly inLeg: [number, number][];

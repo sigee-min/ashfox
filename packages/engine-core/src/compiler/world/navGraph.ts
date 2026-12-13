@@ -1,3 +1,4 @@
+import { indexTunnelSpines } from './tunnelRoute';
 import { crossesSolid } from './roadSpline';
 import { createLazyValue } from '../../lazy';
 import { indexNearestPoint } from './nearestPoint';
@@ -127,17 +128,34 @@ const clearRoadShortcut = (
   );
 };
 
+const surfaceGaps = (
+  ctx: WorldWalkContext,
+  road: WorldCompiledRoad,
+  tunnelLength: ReturnType<typeof indexTunnelSpines>,
+) => {
+  const { points } = road;
+  const ferry = road.routeKind === 'ferry';
+  const gaps = points.map(([x, , z]) => !ferry && isPointInOpenWater(ctx, x, z));
+  if (ferry || !tunnelLength) return gaps;
+  for (let i = 0; i < points.length; i++) {
+    const length = tunnelLength(points, i);
+    // Keep both portals for proximity links to the cave chain, which owns the interior.
+    if (length) gaps.fill(true, i + 1, i + length - 1);
+  }
+  return gaps;
+};
+
 const shouldKeepRoadNode = (
   ground: WorldWalkContext | null,
   points: WorldCompiledRoad['points'],
-  wet: readonly boolean[],
+  gaps: readonly boolean[],
   i: number,
   prevPos: readonly [number, number, number] | null,
   prevPt: readonly [number, number, number] | null,
   broken: boolean,
   hasEntry: boolean,
 ): boolean => {
-  if (hasEntry || prevPt === null || broken || i === points.length - 1 || wet[i + 1]) return true;
+  if (hasEntry || prevPt === null || broken || i === points.length - 1 || gaps[i + 1]) return true;
   const pt = points[i]!;
   const distFromPrev = prevPos ? Math.hypot(pt[0] - prevPos[0], pt[2] - prevPos[2]) : 0;
   const next = points[i + 1]!;
@@ -208,28 +226,28 @@ const linkEntryAnchorEdge = (
 const appendRoadChain = (
   ctx: WorldWalkContext,
   r: WorldCompiledRoad,
-  settlements: readonly WorldCompiledSettlement[],
+  tunnelLength: ReturnType<typeof indexTunnelSpines>,
   nodes: WorldNavNode[],
   edges: WorldNavEdge[],
 ): void => {
   const ferry = r.routeKind === 'ferry';
-  const wet = r.points.map((p) => !ferry && isPointInOpenWater(ctx, p[0], p[2]));
+  const gaps = surfaceGaps(ctx, r, tunnelLength);
   let prevId: string | null = null;
   let prevPos: readonly [number, number, number] | null = null;
   let prevPt: readonly [number, number, number] | null = null;
   let broken = false;
   for (let i = 0; i < r.points.length; i += 1) {
     const pt = r.points[i]!;
-    if (wet[i]) {
+    if (gaps[i]) {
       broken = prevId !== null;
       continue;
     }
-    const entry = settlementEntryOf(settlements, pt);
+    const entry = settlementEntryOf(ctx.settlements, pt);
     if (
       !shouldKeepRoadNode(
         ferry ? null : ctx,
         r.points,
-        wet,
+        gaps,
         i,
         prevPos,
         prevPt,
@@ -390,7 +408,8 @@ const appendRoadAndCaveGraph = (
   nodes: WorldNavNode[],
   edges: WorldNavEdge[],
 ): void => {
-  for (const r of roads) appendRoadChain(ctx, r, ctx.settlements, nodes, edges);
+  const tunnelLength = indexTunnelSpines(caves);
+  for (const r of roads) appendRoadChain(ctx, r, tunnelLength, nodes, edges);
   for (const b of ctx.bridges) {
     nodes.push({ id: `bridge:${b.name}`, kind: 'bridge', position: b.position });
   }

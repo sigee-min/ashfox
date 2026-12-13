@@ -1,3 +1,6 @@
+import { findWorldPath } from '../support/navpath';
+import { THROUGH_WORLD } from '../support/subworld';
+import { compileTestWorld } from '../support/world';
 import { compileNavGraph } from '../../src/compiler/world/navGraph';
 import type { WorldHeightfield } from '../../src/compiler/world/contract';
 import { resolveTerrainOrRoadCell } from '../../src/export/targets/gltf/world/worldSurfaceTable';
@@ -385,7 +388,42 @@ const verifyNavDetour = (hf: WorldHeightfield) => {
     }
   }
 };
+const verifyTunnelNavigation = () => {
+  const world = compileTestWorld(parseWorldSource(THROUGH_WORLD, 'sub_corridor.ashfox'));
+  const road = world.roads[0]!;
+  const { heightfield, settlements, bridges, caves, civilBlocks } = world;
+  const reverse = { ...road, points: [...road.points].reverse() };
+  const reversedGraph = compileNavGraph(
+    heightfield,
+    settlements,
+    [reverse],
+    bridges,
+    caves,
+    [],
+    [],
+    civilBlocks,
+  );
+  for (const graph of [world.navGraph, reversedGraph]) {
+    const junctions = graph.nodes.filter((n) => n.kind === 'junction');
+    for (const x of [-22, 22]) {
+      assert.ok(
+        junctions.some((n) => n.position[0] === x && n.position[1] === 12 && n.position[2] === 0),
+      );
+    }
+    assert.ok(
+      junctions.every((n) => Math.abs(n.position[0]) >= 22),
+      'no surface junctions above the bore',
+    );
+    const path = findWorldPath(graph, [-28, 0], [28, 0]);
+    assert.ok(
+      path.found && path.nodeIds.some((id) => id.startsWith('cave:')),
+      'road approaches connect via the cave',
+    );
+  }
+};
+
 export const verifyRoadRouting = (hf: WorldHeightfield) => {
+  verifyTunnelNavigation();
   verifyNavDetour(hf);
   verifyExemptions(10);
   verifyExemptions(12);
