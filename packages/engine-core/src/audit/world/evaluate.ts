@@ -1,3 +1,4 @@
+import { WORLD_HEIGHT_LIMIT } from '../../project/world/limits';
 import { gradeForAudit, round2, type AuditQualityGrade } from '@ashfox/internal-contracts';
 import {
   WORLD_BIOME_IDS,
@@ -334,27 +335,42 @@ const checkSlopeMaterialContrast = (product: WorldProduct) => {
   };
 };
 
+const landmarkRepair = (sightlines: WorldProduct['landmarks'][number]['sightlines']) => {
+  let count = 0;
+  let delta: number | null = 0;
+  for (const sightline of sightlines) {
+    if (sightline.visible) continue;
+    count++;
+    const required = sightline.requiredElevationDelta;
+    delta = delta === null || required === null ? null : Math.max(delta, required);
+  }
+  return { count, delta };
+};
+
 const checkLandmarkSightlines = (product: WorldProduct) => {
   let occlusions = 0;
   const bad: string[] = [];
   let suggestedFix: WorldAuditSuggestedFix | undefined;
+  const infeasible: string[] = [];
   for (const lm of product.landmarks) {
-    let lmOcc = 0;
-    for (const s of lm.sightlines) {
-      if (s.visible) continue;
-      lmOcc += 1;
-      const delta = s.requiredElevationDelta ?? 8;
-      if (!suggestedFix || delta > suggestedFix.delta)
-        suggestedFix = { target: lm.name, field: 'elevation', delta };
-    }
-    if (lmOcc === 0) continue;
-    occlusions += lmOcc;
+    const { count, delta } = landmarkRepair(lm.sightlines);
+    occlusions += count;
+    if (count === 0) continue;
     bad.push(lm.name);
+    if (delta === null) {
+      infeasible.push(lm.name);
+      continue;
+    }
+    if (!suggestedFix || delta > suggestedFix.delta)
+      suggestedFix = { target: lm.name, field: 'elevation', delta };
   }
+  const explanation = infeasible.length
+    ? ` Raising elevation to the ${WORLD_HEIGHT_LIMIT} m limit cannot clear ${infeasible.join(', ')}.`
+    : '';
   const message =
     occlusions === 0
       ? `All declared landmark sightlines clear (${product.landmarks.length} landmark(s)).`
-      : `${occlusions} landmark sightline(s) occluded: ${bad.join(', ')}.`;
+      : `${occlusions} landmark sightline(s) occluded: ${bad.join(', ')}.${explanation}`;
   return {
     occlusions,
     gate: {

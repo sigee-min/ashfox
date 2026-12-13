@@ -46,7 +46,7 @@ export const expandBounds = (b: WorldXzBounds, by: number): WorldXzBounds => ({
   maxZ: b.maxZ + by,
 });
 
-const segmentBounds = (a: Xz, b: Xz): WorldXzBounds => ({
+export const segmentBounds = (a: Xz, b: Xz): WorldXzBounds => ({
   minX: Math.min(a[0], b[0]),
   maxX: Math.max(a[0], b[0]),
   minZ: Math.min(a[1], b[1]),

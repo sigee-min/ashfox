@@ -5,6 +5,10 @@ export interface WorldXzBounds {
   readonly maxZ: number;
 }
 
+// Keep edge contact for the exact test, which owns the separation tolerance.
+export const boundsOverlap = (a: WorldXzBounds, b: WorldXzBounds): boolean =>
+  a.minX <= b.maxX && b.minX <= a.maxX && a.minZ <= b.maxZ && b.minZ <= a.maxZ;
+
 export interface BinEntry<T> {
   readonly order: number;
   readonly value: T;
@@ -138,14 +142,15 @@ export class WorldSpatialBins<T> {
     return this.someIn(bounds, accept, allValues.length) ?? allValues.some(accept);
   }
 
+  visitCandidates(bounds: WorldXzBounds, visit: (entry: BinEntry<T>) => void): void {
+    this.search(bounds, (x, z) => {
+      this.rows.get(z)?.get(x)?.forEach(visit);
+    });
+  }
+
   query(bounds: WorldXzBounds): readonly T[] {
     const entries = new Set<BinEntry<T>>();
-    this.search(bounds, (x, z) => {
-      this.rows
-        .get(z)
-        ?.get(x)
-        ?.forEach((entry) => entries.add(entry));
-    });
+    this.visitCandidates(bounds, (entry) => entries.add(entry));
     return [...entries].sort((a, b) => a.order - b.order).map((entry) => entry.value);
   }
 }
@@ -226,5 +231,87 @@ export class WorldReachTieredBins<T> {
         return true;
     }
     return false;
+  }
+}
+
+export interface BoundedEntry<T> {
+  readonly bounds: WorldXzBounds;
+  readonly order: number;
+  readonly value: T;
+}
+
+const finiteBound = (value: number): number =>
+  Math.min(Number.MAX_VALUE, Math.max(-Number.MAX_VALUE, value));
+
+const binSpan = (bounds: WorldXzBounds): number => {
+  // Bound both the number of bins per entry and the integer bin coordinates.
+  const scale = Math.max(
+    1, // A metre is the finest collider cell, independent of export partitions.
+    bounds.maxX / 2 - bounds.minX / 2,
+    bounds.maxZ / 2 - bounds.minZ / 2,
+    Math.abs(bounds.minX) * Number.EPSILON,
+    Math.abs(bounds.maxX) * Number.EPSILON,
+    Math.abs(bounds.minZ) * Number.EPSILON,
+    Math.abs(bounds.maxZ) * Number.EPSILON,
+  );
+  return 2 ** Math.min(1023, Math.ceil(Math.log2(scale)));
+};
+
+/** Large features use larger bins so their bounding boxes cannot exhaust memory. */
+export class WorldBoundsIndex<T> {
+  private readonly tiers = new Map<number, WorldSpatialBins<BoundedEntry<T>>>();
+  private nextOrder = 0;
+
+  add(bounds: WorldXzBounds, value: T): void {
+    const span = binSpan(bounds);
+    let bins = this.tiers.get(span);
+    if (!bins) {
+      bins = new WorldSpatialBins(span);
+      this.tiers.set(span, bins);
+    }
+    bins.add(
+      {
+        minX: finiteBound(bounds.minX),
+        maxX: finiteBound(bounds.maxX),
+        minZ: finiteBound(bounds.minZ),
+        maxZ: finiteBound(bounds.maxZ),
+      },
+      { bounds, value, order: this.nextOrder++ },
+    );
+  }
+
+  private appendPointEntries(
+    bins: WorldSpatialBins<BoundedEntry<T>>,
+    bounds: WorldXzBounds,
+    entries: BoundedEntry<T>[],
+  ): void {
+    const bin = bins.at(bounds.minX, bounds.minZ);
+    if (!bin) return;
+    for (const { value: entry } of bin) {
+      if (boundsOverlap(entry.bounds, bounds)) entries.push(entry);
+    }
+  }
+
+  private regionEntries(bounds: WorldXzBounds): BoundedEntry<T>[] {
+    const seen = new Set<BoundedEntry<T>>();
+    for (const bins of this.tiers.values()) {
+      bins.visitCandidates(bounds, ({ value: entry }) => {
+        if (boundsOverlap(entry.bounds, bounds)) seen.add(entry);
+      });
+    }
+    return [...seen];
+  }
+
+  query(bounds: WorldXzBounds): readonly BoundedEntry<T>[] {
+    if (this.tiers.size === 0) return [];
+    if (!Number.isFinite(bounds.minX) || !Number.isFinite(bounds.maxX)) return [];
+    if (!Number.isFinite(bounds.minZ) || !Number.isFinite(bounds.maxZ)) return [];
+    const isPoint = bounds.minX === bounds.maxX && bounds.minZ === bounds.maxZ;
+    const entries: BoundedEntry<T>[] = isPoint ? [] : this.regionEntries(bounds);
+    if (isPoint)
+      for (const bins of this.tiers.values()) this.appendPointEntries(bins, bounds, entries);
+    if (entries.length > 1 && (!isPoint || this.tiers.size > 1))
+      entries.sort((a, b) => a.order - b.order);
+    return entries;
   }
 }

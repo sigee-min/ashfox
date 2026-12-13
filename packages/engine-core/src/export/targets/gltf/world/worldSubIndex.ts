@@ -15,8 +15,10 @@ import {
   basementFootprint,
 } from '../../../../compiler/world/subCoverage';
 import {
+  boundsOverlap,
   radiusBounds as around,
-  WorldSpatialBins,
+  WorldBoundsIndex,
+  type BoundedEntry,
   type WorldXzBounds,
 } from '../../../../compiler/world/spatialBins';
 
@@ -50,12 +52,6 @@ interface CaveNode {
   readonly segment: WorldCaveSegment;
 }
 
-interface BoundedEntry<T> {
-  readonly bounds: WorldXzBounds;
-  readonly order: number;
-  readonly value: T;
-}
-
 type Cut = SegmentPair | Chamber | IndexedBasement;
 
 const EMPTY_BOUNDS: WorldXzBounds = {
@@ -75,89 +71,13 @@ const padBounds = (bounds: WorldXzBounds, padding: number): WorldXzBounds => ({
   maxZ: bounds.maxZ + padding,
 });
 
-const overlaps = (a: WorldXzBounds, b: WorldXzBounds): boolean =>
-  a.minX <= b.maxX && b.minX <= a.maxX && a.minZ <= b.maxZ && b.minZ <= a.maxZ;
-
-const finiteBound = (value: number): number =>
-  Math.min(Number.MAX_VALUE, Math.max(-Number.MAX_VALUE, value));
-
-const binSpan = (bounds: WorldXzBounds, minSpan: number): number => {
-  // Bound both the number of bins per entry and the integer bin coordinates.
-  const scale = Math.max(
-    minSpan,
-    bounds.maxX / 2 - bounds.minX / 2,
-    bounds.maxZ / 2 - bounds.minZ / 2,
-    Math.abs(bounds.minX) * Number.EPSILON,
-    Math.abs(bounds.maxX) * Number.EPSILON,
-    Math.abs(bounds.minZ) * Number.EPSILON,
-    Math.abs(bounds.maxZ) * Number.EPSILON,
-  );
-  return 2 ** Math.min(1023, Math.ceil(Math.log2(scale)));
-};
-
-/** Large features use larger bins so their bounding boxes cannot exhaust memory. */
-class SubterraneanBins<T> {
-  private readonly tiers = new Map<number, WorldSpatialBins<BoundedEntry<T>>>();
-  private nextOrder = 0;
-
-  constructor(private readonly minSpan: number) {}
-
-  add(bounds: WorldXzBounds, value: T): void {
-    const span = binSpan(bounds, this.minSpan);
-    let bins = this.tiers.get(span);
-    if (!bins) {
-      bins = new WorldSpatialBins(span);
-      this.tiers.set(span, bins);
-    }
-    bins.add(
-      {
-        minX: finiteBound(bounds.minX),
-        maxX: finiteBound(bounds.maxX),
-        minZ: finiteBound(bounds.minZ),
-        maxZ: finiteBound(bounds.maxZ),
-      },
-      { bounds, value, order: this.nextOrder++ },
-    );
-  }
-
-  private appendPointEntries(
-    bins: WorldSpatialBins<BoundedEntry<T>>,
-    bounds: WorldXzBounds,
-    entries: BoundedEntry<T>[],
-  ): void {
-    const bin = bins.at(bounds.minX, bounds.minZ);
-    if (!bin) return;
-    for (const { value: entry } of bin) {
-      if (overlaps(entry.bounds, bounds)) entries.push(entry);
-    }
-  }
-
-  query(bounds: WorldXzBounds): readonly BoundedEntry<T>[] {
-    const entries: BoundedEntry<T>[] = [];
-    if (!Number.isFinite(bounds.minX) || !Number.isFinite(bounds.maxX)) return entries;
-    if (!Number.isFinite(bounds.minZ) || !Number.isFinite(bounds.maxZ)) return entries;
-    const isPoint = bounds.minX === bounds.maxX && bounds.minZ === bounds.maxZ;
-    for (const bins of this.tiers.values()) {
-      if (isPoint) {
-        this.appendPointEntries(bins, bounds, entries);
-        continue;
-      }
-      for (const entry of bins.query(bounds)) {
-        if (overlaps(entry.bounds, bounds)) entries.push(entry);
-      }
-    }
-    if (this.tiers.size > 1) entries.sort((a, b) => a.order - b.order);
-    return entries;
-  }
-}
-
 const isNearPortal = (portal: WorldCavePortal, x: number, z: number, padding: number): boolean =>
   Math.hypot(x - portal.position[0], z - portal.position[2]) <= portal.radius + padding;
 
 class WorldSubterraneanIndex {
-  private readonly cuts: SubterraneanBins<Cut>;
-  private readonly portals: SubterraneanBins<CavePortal>;
-  private readonly nodes: SubterraneanBins<CaveNode>;
+  private readonly cuts: WorldBoundsIndex<Cut>;
+  private readonly portals: WorldBoundsIndex<CavePortal>;
+  private readonly nodes: WorldBoundsIndex<CaveNode>;
   private wet = false;
 
   get hasWater(): boolean {
@@ -167,10 +87,9 @@ class WorldSubterraneanIndex {
   private colliderEnvelope = EMPTY_BOUNDS;
 
   constructor(product: WorldProduct) {
-    const span = product.heightfield.chunkSize;
-    this.cuts = new SubterraneanBins(span);
-    this.portals = new SubterraneanBins(span);
-    this.nodes = new SubterraneanBins(span);
+    this.cuts = new WorldBoundsIndex();
+    this.portals = new WorldBoundsIndex();
+    this.nodes = new WorldBoundsIndex();
     for (const cave of product.caves) this.addCave(cave);
     for (const settlement of product.settlements) {
       for (const placement of settlement.placements) {
@@ -266,7 +185,7 @@ class WorldSubterraneanIndex {
     return this.portals
       .query(bounds)
       .flatMap(({ value: { portal } }) =>
-        overlaps(bounds, around(portal.position[0], portal.position[2], 0)) ? [portal] : [],
+        boundsOverlap(bounds, around(portal.position[0], portal.position[2], 0)) ? [portal] : [],
       );
   }
 

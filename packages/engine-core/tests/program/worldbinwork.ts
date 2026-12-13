@@ -1,5 +1,10 @@
 import { mock } from 'node:test';
-import { WorldSpatialBins, type WorldXzBounds } from '../../src/compiler/world/spatialBins';
+import {
+  WorldBoundsIndex,
+  type BoundedEntry,
+  WorldSpatialBins,
+  type WorldXzBounds,
+} from '../../src/compiler/world/spatialBins';
 
 type BinVisitor = (x: number, z: number) => boolean | void;
 type BinVisit = (
@@ -39,4 +44,63 @@ export const measureBinWork = (run: () => void): number => {
     visitSpy.mock.restore();
   }
   return bins;
+};
+
+// Record insertion order independently of binning. Run the same production
+// narrow phase against every feature, including those outside the query.
+export const exhaustiveBounds = <T>(run: () => T): T => {
+  const values = new WeakMap<WorldBoundsIndex<unknown>, BoundedEntry<unknown>[]>();
+  const proto = WorldBoundsIndex.prototype;
+  const insert = mock.method(
+    proto,
+    'add',
+    function (this: WorldBoundsIndex<unknown>, bounds: WorldXzBounds, value: unknown) {
+      const entries = values.get(this) ?? [];
+      entries.push({ bounds, value, order: entries.length });
+      values.set(this, entries);
+    },
+  );
+  const query = mock.method(proto, 'query', function (this: WorldBoundsIndex<unknown>) {
+    return values.get(this) ?? [];
+  });
+  try {
+    return run();
+  } finally {
+    query.mock.restore();
+    insert.mock.restore();
+  }
+};
+
+// Count reads of stored bounds at the broad phase, before overlap rejection.
+export const measureCandidateVisits = <T>(build: () => T, probe: (index: T) => void): number => {
+  let visits = 0;
+  const proto = WorldSpatialBins.prototype;
+  const add = proto.add;
+  const spy = mock.method(
+    proto,
+    'add',
+    function (
+      this: WorldSpatialBins<unknown>,
+      bounds: WorldXzBounds,
+      entry: BoundedEntry<unknown>,
+    ) {
+      const original = entry.bounds;
+      add.call(this, bounds, {
+        ...entry,
+        get bounds() {
+          visits++;
+          return original;
+        },
+      });
+    },
+  );
+  let index: T;
+  try {
+    index = build();
+  } finally {
+    spy.mock.restore();
+  }
+  visits = 0;
+  probe(index);
+  return visits;
 };

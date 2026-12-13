@@ -1,3 +1,6 @@
+import { exhaustiveBounds, measureCandidateVisits } from '../program/worldbinwork';
+import { subterraneanIndex } from '../../src/export/targets/gltf/world/worldSubIndex';
+import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import assert from 'node:assert/strict';
 import type { WorldCaveOpening, WorldProduct } from '../../src/compiler/world/contract';
 import { chamberBounds, colliderCoverage } from '../../src/compiler/world/subCoverage';
@@ -140,7 +143,64 @@ const checkSky = (product: WorldProduct) => {
   }
 };
 
+const checkLocalCandidates = (product: WorldProduct) => {
+  const cave = product.caves[0]!;
+  const tiny = (x: number, z: number) => ({
+    ...cave.chambers[0]!,
+    center: [x, -10, z] as const,
+    rx: 0.25,
+    rz: 0.25,
+  });
+  for (const count of [200, 400]) {
+    const remote = Array.from({ length: count }, (_, i) =>
+      tiny(350 + (i % 20), 350 + Math.floor(i / 20)),
+    );
+    const chambers = [tiny(16.5, 16.5), ...remote];
+    const heightfield = { ...product.heightfield, size: 2048, chunkSize: 1024, chunksPerAxis: 2 };
+    const world = {
+      ...product,
+      heightfield,
+      settlements: [],
+      caves: [{ ...cave, segments: [], portals: [], chambers }],
+    };
+    for (const pad of [0, 1.4]) {
+      const visits = measureCandidateVisits(
+        () => subterraneanIndex({ ...world }),
+        (index) => {
+          for (let x = 0; x < 256; x++) index.cutsNear(x + 0.5, 16.5, pad);
+        },
+      );
+      assert.equal(visits, pad === 0 ? 1 : 3);
+    }
+  }
+};
+
+const checkOverlappingCuts = (product: WorldProduct) => {
+  const cave = product.caves[0]!;
+  const chambers = [
+    ...cave.chambers,
+    { ...cave.chambers[0]!, id: 'annex', center: [0.5, -12, -4] as const, rx: 2, rz: 3 },
+  ];
+  const build = () => {
+    const world = { ...product, caves: [{ ...cave, chambers }] };
+    return [0, 1].map((cx) => {
+      const chunk = buildWorldChunkArtifact(world, cx, 0);
+      assert.ok(chunk.subBinBytes);
+      return [
+        chunk.glbBytes,
+        chunk.subBinBytes,
+        chunk.metaJson,
+        chunk.navBinBytes,
+        chunk.heightBinBytes,
+      ];
+    });
+  };
+  assert.deepEqual(build(), exhaustiveBounds(build));
+};
+
 export const checkSubSampling = (product: WorldProduct) => {
+  checkLocalCandidates(product);
+  checkOverlappingCuts(product);
   checkRisers(product);
   checkColliders(product);
   checkSky(product);

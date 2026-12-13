@@ -83,6 +83,52 @@ world ridge_block {
   );
 }
 
+function checkLandmarkRepair(product: ReturnType<typeof compileTestWorld>) {
+  const original = product.source.landmarks[0]!;
+  const heights = new Float32Array(129 ** 2);
+  const at = (step: number) => 64 * 129 + 14 + step;
+  const compile = (elevation: number) =>
+    compileLandmarks(
+      {
+        ...product.source,
+        landmarks: [
+          {
+            ...original,
+            at: [50, 0, 0],
+            hasExplicitY: true,
+            elevation,
+            visibilityFrom: [{ pos: [-50, 10, 0], hasY: true }],
+          },
+        ],
+      },
+      heights,
+      129,
+      128,
+    );
+  const gate = () =>
+    evaluateWorldAudit({ ...product, landmarks: compile(10) }).hardGates.find(
+      (g) => g.id === 'landmark_sightline',
+    )!;
+  // A later, taller ridge can require a smaller peak change than a nearby rise.
+  heights[at(50)] = 19.85;
+  for (const [step, height, expected] of [
+    [50, 19.85, 21],
+    [1, 10.85, 101],
+    [2, 13.85, 201],
+    [1, 14.86, 502],
+  ] as const) {
+    heights[at(step)] = height;
+    const fix = gate().suggestedFix;
+    assert.ok(fix);
+    assert.equal(fix.delta, expected);
+    assert.equal(compile(10 + fix.delta)[0]!.sightlines[0]!.visible, true);
+  }
+  heights[at(1)] = 16;
+  const impossible = gate();
+  assert.equal(impossible.suggestedFix, undefined);
+  assert.match(impossible.message, /512 m limit cannot clear hidden_obelisk/);
+}
+
 const BARREN_WORLD = `ashfox 1
 world bare_isle {
   terrain { size = 128u; chunk_size = 64u; sea_level = 0; ocean_floor = -12; seed = 4; }
@@ -172,6 +218,7 @@ const runTests = (): void => {
   assert.equal(losGate?.suggestedFix?.target, 'hidden_obelisk');
   assert.equal(losGate?.suggestedFix?.field, 'elevation');
   assert.ok((losGate?.suggestedFix?.delta ?? 0) > 1);
+  checkLandmarkRepair(badProd);
   const zoneGate = badAudit.hardGates.find((g) => g.id === 'zone_safety');
   assert.equal(zoneGate?.passed, false);
 
