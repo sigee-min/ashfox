@@ -463,7 +463,9 @@ export const elaborateAssetDesigns = (
   closure: WorkspaceCompilationClosure,
   issue: HirIssue,
 ): WorkspaceCompilationClosure => {
-  const files = new Map(closure.files.map((file) => [file.identity.key, file]));
+  const exportsByFile = new Map(
+    closure.files.map((file) => [file.identity.key, new Set(file.exportedNames)]),
+  );
   const state: DesignState = {
     owners: new Map(),
     direct: new Map(),
@@ -477,13 +479,13 @@ export const elaborateAssetDesigns = (
   };
   for (const file of closure.files) collectFileOwners(file, state);
   for (const file of closure.files)
-    validateBindings(file, files, state.imports.get(file.identity.key), issue);
+    validateBindings(file, exportsByFile, state.imports.get(file.identity.key), issue);
   for (const local of state.owners.values()) {
     for (const owner of local.values()) evaluateOwnerDesigns(state, owner);
   }
   const elaborated = closure.files.map((file) => elaborateClosureFile(state, file));
   const root = elaborated.find((file) => file.identity.key === closure.root.identity.key);
-  if (root === undefined || !files.has(root.identity.key)) {
+  if (root === undefined || !exportsByFile.has(root.identity.key)) {
     throw new TypeError('Design closure omitted root.');
   }
   return freeze({ ...closure, files: freeze(elaborated), root });

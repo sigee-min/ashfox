@@ -1,3 +1,4 @@
+import { isFillToneProperty } from './texture/inline';
 import { directNames } from './imports';
 import type { AssetDeclaration, AssetQualifiedName } from '../../../project/program/asset/contract';
 import { visitGeometry } from './geometryVisit';
@@ -123,15 +124,25 @@ const chartWalker =
   (stmt, refs) =>
     walk(stmt as Extract<ProgramChartStatement, { readonly kind: K }>, refs);
 
-const walkChartStmts = (stmts: readonly ProgramChartStatement[], refs: FileRefSet): void => {
-  for (const stmt of stmts) CHART_STMT_WALKERS[stmt.kind](stmt, refs);
+const walkChartStmts = (
+  body: {
+    readonly kind: 'face' | 'style' | 'chart';
+    readonly statements: readonly ProgramChartStatement[];
+  },
+  refs: FileRefSet,
+): void => {
+  for (const stmt of body.statements)
+    if (!isFillToneProperty(body.kind, stmt)) CHART_STMT_WALKERS[stmt.kind](stmt, refs);
 };
 
 const CHART_STMT_WALKERS: Readonly<Record<ProgramChartStatement['kind'], ChartStmtWalker>> = {
   property: chartWalker<'property'>((stmt, refs) => walkExpr(stmt.value, refs)),
-  pattern: chartWalker<'pattern'>((stmt, refs) => walkProps(stmt.properties, refs)),
+  pattern: chartWalker<'pattern'>((stmt, refs) => {
+    for (const prop of stmt.properties)
+      if (!isFillToneProperty(stmt.kind, prop)) walkExpr(prop.value, refs);
+  }),
   stamp: chartWalker<'stamp'>((stmt, refs) => walkProps(stmt.properties, refs)),
-  face: chartWalker<'face'>((stmt, refs) => walkChartStmts(stmt.statements, refs)),
+  face: chartWalker<'face'>((stmt, refs) => walkChartStmts(stmt, refs)),
   mask: chartWalker<'mask'>((stmt, refs) => {
     if (stmt.source.kind !== 'qualified-name') return;
     // Surface elaboration inlines the shapes, so only the source retains this edge.
@@ -143,7 +154,9 @@ const CHART_STMT_WALKERS: Readonly<Record<ProgramChartStatement['kind'], ChartSt
 };
 
 const walkBody = (
-  body: import('../../../project/program/syntax/contract').ChartBody,
+  body: import('../../../project/program/syntax/contract').ChartBody & {
+    readonly kind: 'style' | 'chart';
+  },
   refs: FileRefSet,
 ) => {
   const file = walkQName(body.parent, refs);
@@ -151,7 +164,7 @@ const walkBody = (
     const key = refs.symbols.get(file)?.get(body.parent.segments.at(-1)!);
     if (key) refs.dependencies.add(key);
   }
-  walkChartStmts(body.statements, refs);
+  walkChartStmts(body, refs);
 };
 type TextureStmtWalker = (stmt: SourceStatement, refs: FileRefSet) => void;
 

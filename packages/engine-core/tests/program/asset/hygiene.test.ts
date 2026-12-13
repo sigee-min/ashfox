@@ -1,3 +1,4 @@
+import './filltone';
 import assert from 'node:assert/strict';
 
 import { buildAssetHir } from '../../../src/compiler/program/asset/hir';

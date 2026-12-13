@@ -1,0 +1,88 @@
+import type { DirectoryWorkspace } from './contract';
+import { resolveWorkspaceImport } from './closure';
+import {
+  type LayoutSource,
+  type CanonicalLayoutViolation,
+  validateLayoutFiles,
+  entryBucketViolation,
+  sharedModuleViolation,
+} from './canonicalLayout';
+
+const recordEntryModuleImport = (
+  entryPath: string,
+  target: string | null,
+  seen: Set<string>,
+  queue: string[],
+  metaByPath: ReadonlyMap<string, LayoutSource>,
+  importersByModule: Map<string, Set<string>>,
+): void => {
+  if (!target || seen.has(target)) return;
+  seen.add(target);
+  const targetMeta = metaByPath.get(target);
+  if (!targetMeta) return;
+  if (targetMeta.kind === 'module') {
+    const owners = importersByModule.get(target) ?? new Set<string>();
+    owners.add(entryPath);
+    importersByModule.set(target, owners);
+  }
+  queue.push(target);
+};
+
+const collectEntryModuleImporters = (
+  entryPath: string,
+  metaByPath: ReadonlyMap<string, LayoutSource>,
+  importersByModule: Map<string, Set<string>>,
+  packages: DirectoryWorkspace['packages'],
+): void => {
+  const allowPackage = metaByPath.get(entryPath)?.kind === 'model';
+  const queue = [entryPath];
+  const seen = new Set<string>();
+  while (queue.length > 0) {
+    const cur = queue.pop()!;
+    const meta = metaByPath.get(cur);
+    if (!meta || meta.kind === 'world') continue;
+    for (const spec of meta.imports) {
+      recordEntryModuleImport(
+        entryPath,
+        resolveWorkspaceImport(packages, cur, spec, allowPackage),
+        seen,
+        queue,
+        metaByPath,
+        importersByModule,
+      );
+    }
+  }
+};
+
+/** Validates canonical boilerplate layout rules across all inspected files and entry paths. */
+export const validateWorkspaceLayout = (
+  config: DirectoryWorkspace,
+  metaByPath: ReadonlyMap<string, LayoutSource>,
+  entryPaths: readonly string[],
+): CanonicalLayoutViolation | null => {
+  if (config.name === 'standalone') return null;
+  return (
+    validateLayoutFiles(metaByPath, (meta) => meta) ??
+    validateLayoutGraph(metaByPath, entryPaths, config.packages)
+  );
+};
+
+export const validateLayoutGraph = (
+  metaByPath: ReadonlyMap<string, LayoutSource>,
+  entryPaths: readonly string[],
+  packages: DirectoryWorkspace['packages'],
+): CanonicalLayoutViolation | null => {
+  const importersByModule = new Map<string, Set<string>>();
+  for (const entryPath of new Set(entryPaths)) {
+    const meta = metaByPath.get(entryPath);
+    if (!meta || meta.kind === 'module') continue;
+    const bucketViolation = entryBucketViolation(entryPath, meta.kind);
+    if (bucketViolation) return bucketViolation;
+    collectEntryModuleImporters(entryPath, metaByPath, importersByModule, packages);
+  }
+  for (const [modPath, owners] of importersByModule) {
+    const sharedViolation = sharedModuleViolation(modPath, owners.size);
+    if (sharedViolation) return sharedViolation;
+  }
+  return null;
+};

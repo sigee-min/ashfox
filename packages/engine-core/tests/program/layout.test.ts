@@ -418,3 +418,48 @@ assert.deepEqual(collectEntryClosure('main.ashfox', packages, broken), {
 });
 
 console.log('canonical boilerplate layout rules ok');
+
+// Planner metadata and compiler inspection must count the same owners.
+for (const bucket of ['models', 'module']) {
+  const path = bucket + '/shared.ashfox';
+  const ws = readDirectoryWorkspace(
+    workspace(
+      'proj',
+      'assets',
+      [
+        { name: 'a', path: 'models/a.ashfox' },
+        { name: 'b', path: 'models/b.ashfox' },
+      ],
+      [{ subpath: './shared', path }],
+    ),
+  );
+  const entries = ['assets/models/a.ashfox', 'assets/models/b.ashfox'];
+  const relative = '../' + path;
+  for (const spec of ['pkg/shared', relative]) {
+    const files = new Map(
+      [
+        ...entries.map((p, i) => ({
+          path: p,
+          source: `ashfox 1 model m${i} { import "${spec}" as lib${i}; }`,
+        })),
+        { path: 'assets/' + path, source: 'ashfox 1 module shared {}' },
+      ].map((file) => [file.path, file]),
+    );
+    const metadata = new Map([...files].map(([p, f]) => [p, inspectNativeSource(f.source, p)]));
+    const check = () => validateCanonicalLayout(ws, files, entries);
+    const violation = validateWorkspaceLayout(ws, metadata, entries);
+    if (bucket === 'models') {
+      assert.equal(violation?.code, 'layout.shared-in-module');
+      assert.equal(violation?.path, 'assets/' + path);
+      assert.throws(check, /layout\.shared-in-module/);
+    } else {
+      assert.equal(violation, null);
+      check();
+    }
+    const world = 'assets/worlds/map.ashfox';
+    metadata.set(world, source('world', [relative]));
+    assert.equal(validateWorkspaceLayout(ws, metadata, [entries[0]!, world]), null);
+    metadata.set(entries[0]!, source('model', [relative, 'pkg/shared']));
+    assert.equal(validateWorkspaceLayout(ws, metadata, [entries[0]!]), null);
+  }
+}

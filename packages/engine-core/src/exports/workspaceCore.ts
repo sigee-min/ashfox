@@ -83,12 +83,12 @@ export {
   isModelBuildCamera,
   validateModelBuildPreview,
 } from '../project/directory/buildPreview';
+export { validateWorkspaceLayout } from '../project/directory/layoutGraph';
 export {
   entryBucketViolation,
   moduleOnlyViolation,
   sharedModuleViolation,
   sourceRootViolation,
-  validateWorkspaceLayout,
   type CanonicalLayoutViolation,
 } from '../project/directory/canonicalLayout';
 export {

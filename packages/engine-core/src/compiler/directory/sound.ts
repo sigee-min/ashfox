@@ -29,7 +29,15 @@ const relativePath = assetImportResolver(
   'sound.missing',
 );
 
+const indexSoundUnit = (unit: SoundSourceUnit) => ({
+  imports: new Map(unit.imports.map((item) => [item.alias, item])),
+  voice: new Map(unit.voices.map((item) => [item.id, item])),
+  sequence: new Map(unit.sequences.map((item) => [item.id, item])),
+});
+
 interface SoundGraphState {
+  readonly indexes: Map<string, ReturnType<typeof indexSoundUnit>>;
+  readonly scopes: Map<string, SoundScope>;
   readonly files: DirectoryFileIndex;
   readonly entryPath: string;
   readonly parsed: Map<string, SoundSourceUnit> | undefined;
@@ -68,6 +76,7 @@ const visitSoundUnit = (state: SoundGraphState, filePath: string): void => {
     }
     for (const dep of unit.imports) visitSoundUnit(state, relativePath(filePath, dep, state.files));
     state.units.set(filePath, unit);
+    state.indexes.set(filePath, indexSoundUnit(unit));
   });
 };
 
@@ -107,6 +116,26 @@ interface ResolvedSoundDecl extends SoundScope {
   readonly value: Readonly<Record<string, unknown>>;
 }
 
+const importScope = (
+  state: SoundGraphState,
+  scope: SoundScope,
+  imp: SoundImportDecl,
+  targetPath: string,
+): SoundScope => {
+  const { alias } = imp;
+  const scopeKey = scope.scopeKey ? `${scope.scopeKey}.${alias}` : alias;
+  const cached = state.scopes.get(scopeKey);
+  if (cached) return cached;
+  const child = {
+    owner: targetPath,
+    scopeKey,
+    alias: scope.alias ? `${scope.alias}_${alias}` : alias,
+    params: mergeImportParams(scope.owner, imp, state.units.get(targetPath)!),
+  };
+  state.scopes.set(scopeKey, child);
+  return child;
+};
+
 const resolveNamedDecl = (
   state: SoundGraphState,
   scope: SoundScope,
@@ -114,10 +143,9 @@ const resolveNamedDecl = (
   declKind: 'voice' | 'sequence',
 ): ResolvedSoundDecl => {
   const { owner: ownerPath } = scope;
-  const unit = state.units.get(ownerPath)!;
+  const index = state.indexes.get(ownerPath)!;
   if (!refName.includes('.')) {
-    const list = declKind === 'voice' ? unit.voices : unit.sequences;
-    const hit = list.find((d) => d.id === refName);
+    const hit = index[declKind].get(refName);
     if (!hit) {
       throw new Error(`${ownerPath}: sound.unknown-${declKind}: Unknown ${declKind} "${refName}"`);
     }
@@ -126,33 +154,24 @@ const resolveNamedDecl = (
   }
   const [alias, id, extra] = refName.split('.', 3);
   if (extra !== undefined) {
-    unit.report(new SoundError(refPath, `Expected a local name or alias.name, got "${refName}"`));
+    state.units
+      .get(ownerPath)!
+      .report(new SoundError(refPath, `Expected a local name or alias.name, got "${refName}"`));
   }
-  const imp = unit.imports.find((i) => i.alias === alias);
+  const imp = index.imports.get(alias!);
   if (!imp || !id) {
     throw new Error(`${ownerPath}: sound.unknown-import: Unknown import ref "${refName}"`);
   }
-  markImportUsed(state, ownerPath, alias!);
+  markImportUsed(state, ownerPath, imp.alias);
   const targetPath = relativePath(ownerPath, imp.path);
-  const target = state.units.get(targetPath)!;
-  const list = declKind === 'voice' ? target.voices : target.sequences;
-  const hit = list.find((d) => d.id === id && d.exported);
-  if (!hit) {
+  const hit = state.indexes.get(targetPath)![declKind].get(id);
+  if (!hit?.exported) {
     throw new Error(
       `${ownerPath}: sound.unknown-${declKind}: Unknown exported ${declKind} "${refName}"`,
     );
   }
   state.usedDecls.add(`${targetPath}\u0000${declKind}\u0000${hit.id}`);
-  const nextScope = scope.scopeKey ? `${scope.scopeKey}.${alias!}` : alias!;
-  const nextAlias = scope.alias ? `${scope.alias}_${alias!}` : alias!;
-  return {
-    owner: targetPath,
-    scopeKey: nextScope,
-    id: hit.id,
-    alias: nextAlias,
-    value: hit.value,
-    params: mergeImportParams(ownerPath, imp, target),
-  };
+  return { ...importScope(state, scope, imp, targetPath), id: hit.id, value: hit.value };
 };
 
 const allocateVoiceId = (state: SoundGraphState, decl: ResolvedSoundDecl): string => {
@@ -235,8 +254,7 @@ const resolveDesignField = (state: SoundGraphState, ownerPath: string, val: stri
   const parts = val.split('.');
   if (parts.length !== 3) return val;
   const [alias, designName, field] = parts as [string, string, string];
-  const unit = state.units.get(ownerPath);
-  const imp = unit?.imports.find((i) => i.alias === alias);
+  const imp = state.indexes.get(ownerPath)?.imports.get(alias);
   if (!imp) return val;
   const targetPath = relativePath(ownerPath, imp.path);
   const target = state.units.get(targetPath);
@@ -370,6 +388,8 @@ export const prepareSoundGraph = (
     parsed,
     entryPath,
     units: new Map(),
+    indexes: new Map(),
+    scopes: new Map(),
     resolvedDesigns: new Map(),
     depth: new ImportDepth(
       (path) => new Error(`${path}: sound.cycle: Import cycle`),
