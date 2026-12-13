@@ -33,8 +33,13 @@ import {
   type LaneStage,
   type UnplacedRequest,
 } from './planRequests';
-import { inferSettlementTier, SETTLEMENT_TIER_PROFILES } from './profiles';
-import { CIVIL_REGIME_PROFILES, resolveCivilRegime, resolveEffectivePalette } from './regime';
+import {
+  inferSettlementTier,
+  SETTLEMENT_TIER_PROFILES,
+  villageProfile,
+  isExpandedVillage,
+} from './profiles';
+import { CIVIL_REGIME_PROFILES, resolveEffectivePalette } from './regime';
 import {
   collectIncomingRoads,
   resolvePlazaCenter,
@@ -44,20 +49,10 @@ import { solveStreetGraph } from './streetGraph';
 import { detourGraphEdgesAroundEntries } from './streetDetour';
 import { planCorridors, type RoadCorridorSeg, type SitePlanCtx } from './siteCheck';
 
-const defaultVillageSpec = (): WorldVillageSpec => ({
-  plan: 'main_street',
-  center: 'none',
-  dressing: 'low',
-  infill: false,
-});
-
 const resolveDistrictPalette = (
   spec: WorldSettlementSpec,
   regime: CivilRegime,
 ): WorldSettlementPalette => resolveEffectivePalette(regime, spec.village?.palette);
-
-const isExpandedVillage = (spec: WorldSettlementSpec): boolean =>
-  spec.village !== undefined && spec.village.infill !== false;
 
 /** Settlement reach: the authored radius, widened only by explicitly positioned buildings. */
 const settlementReach = (
@@ -314,7 +309,7 @@ const planSites = (
       p.file,
       required.span,
       `building district for ${required.alias}`,
-      ctx.zoning.allowed?.join(', ') ?? 'no eligible district',
+      ctx.zoning.allowed ? Object.values(ctx.zoning.allowed).join(', ') : 'no eligible district',
     );
   }
   const unplaced = placeRequestedBuildings(ctx, p.structures, p.file, stage, addSideStreets);
@@ -349,7 +344,7 @@ const buildVillagePlacementsAndInfra = (p: PlanStageInput): PlannedVillage => {
   const { ctx, placement } = sites;
   const { entries, parcels } = ctx;
   const farmPlots = isExpandedVillage(p.spec) ? planFarmPlots(ctx, p.fortified) : [];
-  ctx.parcels.push(...farmPlots.map(farmPlotParcel));
+  ctx.parcels.push(...farmPlots.map((plot) => farmPlotParcel(plot, ctx.zoning)));
   const edges = detourGraphEdgesAroundEntries(
     p.env,
     sites.graph.edges,
@@ -424,15 +419,7 @@ export const planVillageLayout = (
   file: string,
   priorPlacements: SitePlanCtx['prior'],
 ): PlannedVillage => {
-  const v = spec.village ?? defaultVillageSpec();
-  const tier = inferSettlementTier(v.tier, spec.buildings.length, spec.radius, v.fortified);
-  const regime = resolveCivilRegime({
-    tier,
-    plan: v.plan,
-    palette: v.palette,
-    explicitPalette: spec.village?.palette !== undefined,
-    fortified: v.fortified,
-  });
+  const { v, tier, regime, plazaRadius } = villageProfile(spec);
   const regProf = CIVIL_REGIME_PROFILES[regime];
   const fortified =
     v.fortified ??
@@ -443,9 +430,6 @@ export const planVillageLayout = (
         : SETTLEMENT_TIER_PROFILES[tier].defaultFortified || regProf.defaultFortified);
   const rawPlaza = resolvePlazaCenter(spec, env, file);
   const plazaCenter = nudgePlazaClearOfAuthored(rawPlaza, spec, structures, env);
-  const basePlaza =
-    v.center === 'none' ? 5 : tier === 'walled_city' || tier === 'metropolis' ? 9 : 7;
-  const plazaRadius = Math.round(Math.min(basePlaza, Math.max(5, spec.radius * 0.24)));
   return buildVillagePlacementsAndInfra({
     source,
     spec,

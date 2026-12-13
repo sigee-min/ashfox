@@ -156,16 +156,19 @@ export const WORLD_SETTLEMENT_TIERS = [
 ] as const;
 export type WorldSettlementTier = (typeof WORLD_SETTLEMENT_TIERS)[number];
 
-export const WORLD_DISTRICT_ROLES = [
-  'citadel_acropolis',
-  'civic_plaza',
-  'market_ward',
-  'artisan_residential',
-  'harbor_quay',
-  'rural_homestead',
-  'outskirts_farmland',
+const district = <T extends string>(name: T) => ({ name, role: name }) as const;
+
+export const WORLD_DISTRICTS = [
+  district('citadel_acropolis'),
+  district('civic_plaza'),
+  district('market_ward'),
+  district('artisan_residential'),
+  { name: 'harbor_quay', role: 'shoreline' },
+  district('rural_homestead'),
+  district('outskirts_farmland'),
 ] as const;
-export type WorldDistrictRole = (typeof WORLD_DISTRICT_ROLES)[number];
+export type WorldDistrictRole = (typeof WORLD_DISTRICTS)[number]['role'];
+export type WorldDistrictNames = Readonly<Partial<Record<WorldDistrictRole, string>>>;
 
 export const WORLD_SETTLEMENT_PALETTES = [
   'timber_stone',
@@ -270,7 +273,7 @@ export interface WorldVillageSpec {
   readonly tier?: WorldSettlementTier;
   readonly fortified?: boolean;
   readonly palette?: WorldSettlementPalette;
-  readonly districts?: readonly WorldDistrictRole[];
+  readonly districts?: WorldDistrictNames;
   readonly infill?: boolean;
   readonly vistaTarget?: WorldWaypointRef;
 }

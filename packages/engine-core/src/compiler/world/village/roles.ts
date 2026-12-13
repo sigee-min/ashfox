@@ -40,7 +40,7 @@ const DEFENCE = {
 /** The one table settlements read for zoning, uniqueness, lot size and yard dressing. */
 const BUILDING_ROLE_PROFILES: Readonly<Record<StructureRole, BuildingRoleProfile>> = {
   dwelling: {
-    districts: ['artisan_residential', 'rural_homestead', 'market_ward', 'harbor_quay'],
+    districts: ['artisan_residential', 'rural_homestead', 'market_ward', 'shoreline'],
     infill: true,
     partyWall: false,
     sideYardM: 1,
@@ -49,7 +49,7 @@ const BUILDING_ROLE_PROFILES: Readonly<Record<StructureRole, BuildingRoleProfile
     yard: 'cottage',
   },
   row_house: {
-    districts: ['market_ward', 'artisan_residential', 'civic_plaza', 'harbor_quay'],
+    districts: ['market_ward', 'artisan_residential', 'civic_plaza', 'shoreline'],
     infill: true,
     partyWall: true,
     sideYardM: 0,
@@ -67,7 +67,7 @@ const BUILDING_ROLE_PROFILES: Readonly<Record<StructureRole, BuildingRoleProfile
     yard: 'farm',
   },
   shop: {
-    districts: ['market_ward', 'civic_plaza', 'harbor_quay', 'artisan_residential'],
+    districts: ['market_ward', 'civic_plaza', 'shoreline', 'artisan_residential'],
     infill: true,
     partyWall: true,
     sideYardM: 0,
@@ -111,7 +111,7 @@ const BUILDING_ROLE_PROFILES: Readonly<Record<StructureRole, BuildingRoleProfile
   },
   mill: {
     ...CIVIC_YARD,
-    districts: ['rural_homestead', 'outskirts_farmland', 'harbor_quay'],
+    districts: ['rural_homestead', 'outskirts_farmland', 'shoreline'],
     yard: 'farm',
   },
   watchtower: {

@@ -356,7 +356,7 @@ for (const edge of curvedNav.edges) {
 assert.equal(findWorldPath(curvedNav, [0, 26], [0, 0]).found, true);
 // 6. Production directory/entry world compilers honor workspace config.settings and runtime settings override.
 const VILLAGE_TREES = testTreePackage();
-const fixtureProps = testPropWorkspace(['cow']);
+const fixtureProps = testPropWorkspace(['cow', 'sheep']);
 const dirConfig = JSON.stringify({
   format: 'ashfox-workspace',
   version: 1,
@@ -388,6 +388,7 @@ const dirFiles = [
     source: `ashfox 1
 world village_dir {
   import "../models/livestock/cow.ashfox" as cow;
+  import "../models/livestock/sheep.ashfox" as sheep;
 ${VILLAGE_TREE_IMPORTS}
   terrain { size = 128u; chunk_size = 64u; seed = 21; sea_level = 0; ocean_floor = -16; hydrology { rivers = 1; lakes = true; } }
   region slope_hills { landform = continent; at = (0, 0); radius = 60; elevation = 42; climate = temperate; blend = 12; ruggedness = 0.5; }

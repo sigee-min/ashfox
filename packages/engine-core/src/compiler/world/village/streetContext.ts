@@ -12,6 +12,7 @@ import {
   isPointDryAndInBounds,
   isRiverChannelCell,
   isWetCell,
+  isSeaCell,
   sampleBaseHeight,
   snapCardinalDeg,
   snapCardinalDir,
@@ -190,8 +191,13 @@ const SHORE_PAIR_OFFSETS = [
   [0, SHORE_SAMPLE_STEP],
 ] as const;
 
+interface ShoreTerrain {
+  readonly size: number;
+  readonly wetAt: (x: number, z: number) => boolean;
+}
+
 const isShorePair = (
-  env: VillageTerrainEnv,
+  env: ShoreTerrain,
   wet: boolean,
   wx: number,
   wz: number,
@@ -199,12 +205,12 @@ const isShorePair = (
   nz: number,
 ): boolean => {
   if (!isInsideWorldSquare(nx, nz, env.size)) return false;
-  if (wet === isWetCell(env, gridCellIndex(env, nx, nz))) return false;
-  return isPointDryAndInBounds(env, wet ? nx : wx, wet ? nz : wz, 3);
+  if (wet === env.wetAt(nx, nz)) return false;
+  return isInsideWorldSquare(wet ? nx : wx, wet ? nz : wz, env.size - 6);
 };
 
 const scanShoreEdgesAt = (
-  env: VillageTerrainEnv,
+  env: ShoreTerrain,
   center: Xz,
   dx: number,
   dz: number,
@@ -216,7 +222,7 @@ const scanShoreEdgesAt = (
   const wx = center[0] + dx;
   const wz = center[1] + dz;
   if (!isInsideWorldSquare(wx, wz, env.size)) return;
-  const wet = isWetCell(env, gridCellIndex(env, wx, wz));
+  const wet = env.wetAt(wx, wz);
   if (!wet && distance > scanR) return;
 
   // Forward offsets visit each sample pair once. Only the dry endpoint needs to be
@@ -240,23 +246,47 @@ const scanShoreEdgesAt = (
 };
 
 /** Samples shore segments around a settlement in grid order for harbor quay zoning. */
-export const detectWaterShoreEdges = (
-  env: VillageTerrainEnv,
+const scanShore = (
+  env: ShoreTerrain,
   center: Xz,
-  radius: number,
+  scanR: number,
+  limit: number,
 ): readonly (readonly [Xz, Xz])[] => {
   const edges: (readonly [Xz, Xz])[] = [];
-  const scanR = radius + 14;
   // A wet endpoint can lie one sample before the first eligible dry endpoint.
   const first = -scanR - SHORE_SAMPLE_STEP;
   for (let dz = first; dz <= scanR; dz += SHORE_SAMPLE_STEP) {
     for (let dx = first; dx <= scanR; dx += SHORE_SAMPLE_STEP) {
       scanShoreEdgesAt(env, center, dx, dz, scanR, edges);
-      if (edges.length === SHORE_EDGE_LIMIT) return edges;
+      if (edges.length >= limit) return edges;
     }
   }
   return edges;
 };
+
+export const detectWaterShoreEdges = (env: VillageTerrainEnv, center: Xz, radius: number) =>
+  scanShore(
+    { size: env.size, wetAt: (x, z) => isWetCell(env, gridCellIndex(env, x, z)) },
+    center,
+    // Street zoning also needs nearby shores outside the settlement site.
+    radius + 14,
+    SHORE_EDGE_LIMIT,
+  );
+
+export const hasSeaShore = (
+  env: Pick<VillageTerrainEnv, 'size' | 'gridSize' | 'cellSize' | 'heights' | 'seaLevel'>,
+  center: Xz,
+  radius: number,
+) =>
+  scanShore(
+    {
+      size: env.size,
+      wetAt: (x, z) => isSeaCell(env.heights[gridCellIndex(env, x, z)]!, env.seaLevel),
+    },
+    center,
+    radius,
+    1,
+  ).length > 0;
 
 /**
  * The farthest gate the plaza reaches on dry ground. Past a stream the world road takes over and

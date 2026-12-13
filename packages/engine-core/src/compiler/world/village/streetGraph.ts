@@ -4,7 +4,6 @@ import type {
   WorldSourceUnit,
   WorldVillagePlan,
 } from '../../../project/world/contract';
-import { WORLD_SETTLEMENT_TIER_DEFAULT_RADIUS } from '../../../project/world/limits';
 import type { CivilRegime } from '../contract';
 import type {
   GateAnchor,
@@ -13,7 +12,7 @@ import type {
   VillageTerrainEnv,
   Xz,
 } from './contract';
-import { SETTLEMENT_TIER_PROFILES } from './profiles';
+import { SETTLEMENT_TIER_PROFILES, urbanRadius, isExpandedVillage } from './profiles';
 import {
   buildPerimeterAndGates,
   detectWaterShoreEdges,
@@ -54,25 +53,13 @@ const PLAN_SHAPES: Readonly<Record<WorldVillagePlan, PlanShape>> = {
   citadel: { main: addCitadelWards, organic: false },
 };
 
-const isExpanded = (spec: WorldSettlementSpec): boolean =>
-  spec.village !== undefined && spec.village.infill !== false;
-
-const urbanRadius = (
-  spec: WorldSettlementSpec,
-  tier: WorldSettlementTier,
-  plazaRadius: number,
-): number =>
-  isExpanded(spec)
-    ? Math.max(plazaRadius + 8, Math.min(spec.radius, WORLD_SETTLEMENT_TIER_DEFAULT_RADIUS[tier]))
-    : Math.max(8, spec.radius);
-
 const layMainStreets = (
   ctx: StreetPlanCtx,
   spec: WorldSettlementSpec,
   gates: readonly GateAnchor[],
 ): void => {
   const plan = spec.village?.plan ?? 'main_street';
-  const expanded = isExpanded(spec);
+  const expanded = isExpandedVillage(spec);
   for (const gate of gates) {
     ctx.nodes.push({ id: gate.id, pos: gate.pos, elevation: gate.y, kind: 'gate' });
   }
@@ -88,7 +75,7 @@ const laySideStreets = (
   tier: WorldSettlementTier,
 ): void => {
   const shape = PLAN_SHAPES[spec.village?.plan ?? 'main_street'];
-  if (!isExpanded(spec) || !shape.organic) return;
+  if (!isExpandedVillage(spec) || !shape.organic) return;
   shape.side?.(ctx);
   addBranchLanes(ctx, SETTLEMENT_TIER_PROFILES[tier].branchLanes);
 };

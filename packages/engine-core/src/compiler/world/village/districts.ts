@@ -1,6 +1,11 @@
+import { hasSeaShore } from './streetContext';
+import { villageProfile, urbanRadius, isExpandedVillage } from './profiles';
+import { WORLD_DISTRICTS } from '../../../project/world/contract';
 import type {
   WorldDistrictRole,
+  WorldDistrictNames,
   WorldSettlementTier,
+  WorldSettlementSpec,
   WorldVillagePlan,
 } from '../../../project/world/contract';
 import type { CivilRegime } from '../contract';
@@ -21,8 +26,30 @@ export interface DistrictZoning {
   readonly plan: WorldVillagePlan;
   readonly regime: CivilRegime;
   readonly waterEdges: readonly (readonly [Xz, Xz])[];
-  readonly allowed?: readonly WorldDistrictRole[];
+  readonly allowed?: WorldDistrictNames;
 }
+
+const infersShoreline = (regime: CivilRegime) => regime !== 'modern_urban';
+
+/** Before hydrology only the original sea boundary is known. */
+export const usesShorelineSite = (
+  spec: WorldSettlementSpec,
+  env: Parameters<typeof hasSeaShore>[0],
+): boolean => {
+  const declared = spec.village?.districts;
+  if (declared) return declared.shoreline !== undefined;
+  // Authored-only pads reserve the full building area unless explicitly zoned.
+  if (!isExpandedVillage(spec)) return false;
+  const { tier, regime, plazaRadius } = villageProfile(spec);
+  return (
+    infersShoreline(regime) &&
+    hasSeaShore(
+      env,
+      [Math.round(spec.at[0]), Math.round(spec.at[1])],
+      urbanRadius(spec, tier, plazaRadius),
+    )
+  );
+};
 
 const isNearWater = (z: DistrictZoning, at: Xz): boolean =>
   z.waterEdges.some(
@@ -62,10 +89,10 @@ const candidateDistricts = (
   const dist = Math.hypot(at[0] - z.center[0], at[1] - z.center[1]);
   const onPlaza = dist <= z.plazaRadius + 14;
   const busy = rank === 'avenue' || dist <= z.radius * 0.5;
-  if (z.regime === 'modern_urban') return modernUrbanDistricts(z, dist, onPlaza, rank);
+  if (!infersShoreline(z.regime)) return modernUrbanDistricts(z, dist, onPlaza, rank);
   const rural = z.tier === 'hamlet' || z.tier === 'village' || dist >= z.radius * 0.7;
   return [
-    ...(isNearWater(z, at) ? (['harbor_quay'] as const) : []),
+    ...(isNearWater(z, at) ? (['shoreline'] as const) : []),
     ...(z.plan === 'citadel' && isHighWard(z, at, dist) ? (['citadel_acropolis'] as const) : []),
     ...(onPlaza ? (['civic_plaza'] as const) : []),
     ...(isHighWard(z, at, dist) ? (['citadel_acropolis'] as const) : []),
@@ -80,12 +107,17 @@ const FALLBACK_DISTRICTS = [
   'rural_homestead',
   'market_ward',
   'civic_plaza',
-  'harbor_quay',
+  'shoreline',
   'citadel_acropolis',
 ] as const satisfies readonly WorldDistrictRole[];
 
+const defaults = new Map(WORLD_DISTRICTS.map(({ name, role }) => [role, name]));
+
+export const districtName = (z: DistrictZoning, role: WorldDistrictRole): string =>
+  z.allowed?.[role] ?? defaults.get(role)!;
+
 export const allowsDistrict = (z: DistrictZoning, role: WorldDistrictRole): boolean =>
-  z.allowed === undefined || z.allowed.some((district) => district === role);
+  z.allowed === undefined || z.allowed[role] !== undefined;
 
 export const fallbackBuildingDistrict = (z: DistrictZoning): BuildingDistrict | undefined =>
   FALLBACK_DISTRICTS.find((role) => allowsDistrict(z, role));

@@ -107,15 +107,18 @@ const builtCatalog = JSON.parse(
     path.join(repoRoot, 'packages/library/sdk/unity/core/ManifestAndStream.cs'),
     'utf8',
   );
-  const godotSdk = readFileSync(
-    path.join(repoRoot, 'packages/library/sdk/godot/core/manifest_and_stream.gd'),
-    'utf8',
-  );
   for (const name of ['LoadWorldFromStreamingAssets', 'ChunksInRadius']) {
     assert.ok(unitySdk.includes(name), `Unity SDK exposes ${name}`);
   }
-  for (const name of ['func load_world(', 'func chunks_in_radius(']) {
-    assert.ok(godotSdk.includes(name), `Godot SDK exposes ${name}`);
+  for (const [file, name] of [
+    ['manifest_and_stream.gd', 'func load_world('],
+    ['world_chunks.gd', 'func chunks_in_radius('],
+  ]) {
+    const source = readFileSync(
+      path.join(repoRoot, 'packages/library/sdk/godot/core', file),
+      'utf8',
+    );
+    assert.ok(source.includes(name), `Godot SDK exposes ${name}`);
   }
   const copy = {};
   for (const entry of builtCatalog) {

@@ -13,7 +13,7 @@ import {
   WORLD_CAVE_PROFILES,
   WORLD_CHAMBER_PILLARS,
   WORLD_CLIMATES,
-  WORLD_DISTRICT_ROLES,
+  WORLD_DISTRICTS,
   WORLD_LANDFORMS,
   WORLD_ROAD_SURFACES,
   WORLD_ROUTE_KINDS,
@@ -32,6 +32,7 @@ import {
   type WorldChamberPillars,
   type WorldClimate,
   type WorldDistrictRole,
+  type WorldDistrictNames,
   type WorldLandform,
   type WorldRoadSurface,
   type WorldRouteKind,
@@ -421,19 +422,50 @@ export const readSettlementPalette = (expr: AshfoxExpr, file: string): WorldSett
     failWorld,
   );
 
-export const readDistrictList = (expr: AshfoxExpr, file: string): readonly WorldDistrictRole[] => {
-  const items = expr.kind === 'list' ? expr.elements : [expr];
-  if (!items.length) return failWorld(file, expr.span, 'non-empty district list', '[]');
-  return items.map((el) =>
+const districtRoles = new Map<string, WorldDistrictRole>(
+  WORLD_DISTRICTS.map(({ name, role }) => [name, role]),
+);
+const behaviors = WORLD_DISTRICTS.map(({ role }) => role);
+
+const readDistrict = (el: AshfoxExpr, file: string): readonly [string, WorldDistrictRole] => {
+  if (el.kind !== 'tuple') {
+    const name = readIdent(el, file, 'district role');
+    const role = districtRoles.get(name);
+    if (!role) return failWorld(file, el.span, 'district role', name);
+    return [name, role];
+  }
+  if (el.elements.length !== 2)
+    return failWorld(file, el.span, '(district name, behavior)', el.kind);
+  const name = readIdent(el.elements[0]!, file, 'district name');
+  if (!name.trim() || districtRoles.has(name))
+    return failWorld(file, el.elements[0]!.span, 'new district name', name);
+  const behavior = el.elements[1]!;
+  return [
+    name,
     assertClosedChoice(
-      readIdent(el, file, 'district role'),
-      WORLD_DISTRICT_ROLES,
+      readIdent(behavior, file),
+      behaviors,
       file,
-      el.span,
-      'district role',
+      behavior.span,
+      'district behavior',
       failWorld,
     ),
-  );
+  ];
+};
+
+export const readDistrictList = (expr: AshfoxExpr, file: string): WorldDistrictNames => {
+  const items = expr.kind === 'list' ? expr.elements : [expr];
+  if (!items.length) return failWorld(file, expr.span, 'non-empty district list', '[]');
+  const names = new Set<string>();
+  const roles: Partial<Record<WorldDistrictRole, string>> = {};
+  for (const el of items) {
+    const [name, role] = readDistrict(el, file);
+    if (names.has(name) || roles[role] !== undefined)
+      return failWorld(file, el.span, 'unique district name and behavior', name);
+    names.add(name);
+    roles[role] = name;
+  }
+  return roles;
 };
 
 export const readCoord2Or3 = (

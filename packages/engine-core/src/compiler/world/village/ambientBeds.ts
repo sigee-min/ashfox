@@ -160,13 +160,10 @@ const emitSquareAreaBeds = (
   y0: number,
   cz: number,
   r: number,
-  seen: Set<AmbiencePresetId>,
   enclosures: EnclosureIndex,
   out: WorldAmbienceBed[],
 ): void => {
   for (const entry of entries) {
-    if (seen.has(entry.preset)) continue;
-    seen.add(entry.preset);
     emitCarvedBed(
       entry.preset,
       region,
@@ -195,7 +192,6 @@ const emitOneSettlementBeds = (
   const hasPlaza = Boolean(
     v?.props.some((p) => p.kind === 'market_stall' || p.kind === 'well' || p.kind === 'fountain'),
   );
-  const seen = new Set<AmbiencePresetId>();
   const [cx, cz] = v ? v.plazaCenter : s.at;
   const y0 = v ? v.plazaElevation : s.padElevation;
   if (hasPlaza && v) {
@@ -207,7 +203,6 @@ const emitOneSettlementBeds = (
       y0,
       cz,
       Math.max(6, v.plazaRadius + 6),
-      seen,
       enclosures,
       out,
     );
@@ -223,7 +218,6 @@ const emitOneSettlementBeds = (
     y0,
     cz,
     r,
-    seen,
     enclosures,
     out,
   );

@@ -7,7 +7,7 @@ import {
   type StreetEdge,
   type Xz,
 } from './contract';
-import { districtAt } from './districts';
+import { districtAt, districtName } from './districts';
 import { DISTRICT_PARCEL_KIND } from './profiles';
 import { CIVIL_REGIME_PROFILES } from './regime';
 import { buildingRoleProfile } from './roles';
@@ -196,6 +196,7 @@ export const cutLot = (
     frontageEdge,
     elevation: lotElevation(ctx, shape, front, districtRole),
     districtRole,
+    districtName: districtName(ctx.zoning, districtRole),
     parcelKind: DISTRICT_PARCEL_KIND[districtRole],
     ...(occupiedBy ? { occupiedBy } : {}),
   };

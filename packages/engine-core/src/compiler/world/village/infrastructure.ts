@@ -55,7 +55,7 @@ const buildParcelRetainingWalls = (
         topY: Math.round(parcel.elevation),
         bottomY: Math.round(outH - 1),
         thickness: 1,
-        style: parcel.districtRole === 'harbor_quay' ? 'quay' : 'masonry',
+        style: parcel.districtRole === 'shoreline' ? 'quay' : 'masonry',
       });
     }
   }
