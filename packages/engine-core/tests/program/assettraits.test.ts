@@ -238,3 +238,40 @@ for (const required of [true, false]) {
 }
 assert.equal(pickAsset({ none: ['wood'] }, pool, 1, 'slot').ok, false);
 assert.throws(() => pickAsset({}, [{ profile, weight: 0 }], 1, 'slot'), RangeError);
+
+const tagMiss = (name: string, tags: readonly string[]) => {
+  const result = pickAsset(
+    { all: [name] },
+    [{ profile: { ...profile, tags }, weight: 1 }],
+    1,
+    'slot',
+  );
+  assert.ok(!result.ok);
+  assert.equal(result.diagnostic.code, 'asset.no-match');
+  return result.diagnostic.suggestions;
+};
+const ties = ['seet', 'seat', 'soot', 'soat', 'sent', 'seat'];
+for (const tags of [ties, [...ties].reverse()])
+  assert.deepEqual(tagMiss('seot', tags), ['seat', 'seet', 'sent']);
+
+// 100 distinct 99-character candidates exactly fill the million-cell reservation.
+const longTags = Array.from(
+  { length: 101 },
+  (_, i) => 'a'.repeat(48) + String(i).padStart(3, '0') + 'b'.repeat(48),
+);
+const longName = 'a'.repeat(48) + 'xyz' + 'b'.repeat(48);
+assert.deepEqual(tagMiss(longName, longTags.slice(0, 100)), longTags.slice(0, 3));
+assert.deepEqual(tagMiss(longName, longTags), []);
+assert.deepEqual(tagMiss(longName, [...longTags].reverse()), []);
+assert.deepEqual(tagMiss('a'.repeat(10000), ['b'.repeat(10000)]), []);
+
+let reads = 0;
+const hit = {
+  ...profile,
+  get tags() {
+    reads++;
+    return ['seat'];
+  },
+};
+assert.ok(pickAsset({ all: ['seat'] }, [{ profile: hit, weight: 1 }], 1, 'slot').ok);
+assert.equal(reads, 1, 'a successful match never revisits tags for suggestions');
