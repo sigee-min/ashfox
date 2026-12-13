@@ -6,11 +6,11 @@ class ParticleBudget:
 		var draws := int(used > 0) + int(splash > 0)
 		return [used - splash, splash, tier.ambientParticlesMax - used, tier.ambientDrawCallsMax - draws]
 
-	static func allocate(demand: Array, remaining: int, draws: int) -> Array:
-		var result := []
-		for i in range(demand.size()):
-			var count := mini(remaining, demand[i]) if draws > 0 else 0
-			result.append(count)
-			remaining = remaining - count
-			draws = draws - int(count > 0)
-		return result
+	static func allocate(budget: Dictionary, demand: int, new_bucket: bool) -> int:
+		if new_bucket and budget.draws <= 0:
+			return 0
+		var count := mini(budget.particles, demand)
+		budget.particles -= count
+		if new_bucket and count > 0:
+			budget.draws -= 1
+		return count

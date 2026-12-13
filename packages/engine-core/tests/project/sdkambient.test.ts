@@ -3,7 +3,7 @@ import { buildGodotWire } from '../../src/sdk/godot/worldWire';
 import { AMBIENT_PRESET_RULES } from '../../../../packages/library/sdk/spec/ambient';
 import { ALL_STD_PRESETS } from '../support/worldparticles';
 import { rainGrid } from '../support/nativewire/godotrain';
-import { godotAmbient } from '../support/nativewire/godot';
+import { godotAmbient } from '../support/nativewire/godotambient';
 import { generateRuntimeSdk } from '../../src';
 
 const gdRuntime = generateRuntimeSdk('godot', []).find(
@@ -148,3 +148,131 @@ delete grid.grids['8_8'];
 delete grid.metadata['8_8'];
 grid.invalidate(8, 8);
 assert.notDeepEqual(compare(0, 0, 256).data, roof.data);
+
+function scene(items: object[], weather = 'clear', distance = 96) {
+  const result = godotAmbient(
+    gdRuntime,
+    {
+      ambientPresets: {
+        firefly: ALL_STD_PRESETS.firefly,
+        rain: ALL_STD_PRESETS.rain,
+        ember: ALL_STD_PRESETS.ember,
+      },
+      ambientEmitters: items.map((item, i) => ({ ...item, seed: String(i) })),
+    },
+    weather,
+    16384,
+    distance,
+  );
+  assert.equal(result.error, '');
+  return result.frame;
+}
+
+const volume = (x: number, end: number, z = 0) => ({
+  ...box,
+  min: [x, 0, z],
+  max: [end, 1, z + 1],
+  rateScale: 10000,
+});
+const spark = (x: number, preset = 'firefly') => ({
+  ...point,
+  position: [x, 0, 0],
+  preset,
+  rateScale: 10000,
+});
+
+// Local visits stay fixed when a separated population of five-cell boxes doubles.
+for (const n of [128, 256]) {
+  const remote = Array.from({ length: n }, (_, i) => volume(4096 + i * 480, 4480 + i * 480));
+  const frame = scene([volume(-384, 0), ...remote, volume(0, 1), volume(-1536, 0)]);
+  for (const x of [-1, 0, 1]) {
+    const result = frame(x, 0);
+    assert.equal(result.visits, 3);
+    assert.deepEqual(
+      result.rows.map((r) => r.x),
+      [0, n + 1, n + 2],
+    );
+  }
+}
+
+// Exhaustive distance and mask reference across positive and negative X/Z edges.
+const surfaces = [
+  { ...volume(-768, 0), stageMask: 1 },
+  { ...volume(-384, 384, -96), preset: 'rain', stageMask: 2 },
+  volume(0, 768, 96),
+  volume(-1, 1),
+];
+for (const weather of ['rain', 'clear']) {
+  const frame = scene(surfaces, weather);
+  for (const stage of [1, 2, 15]) {
+    for (const x of [-769, -768, -767, -96, 0, 96, 767, 768, 769]) {
+      for (const z of [-96, 0, 1, 96]) {
+        const expected = surfaces.flatMap((item, i) => {
+          const gap = (axis: number, v: number) =>
+            Math.max(0, item.min[axis]! - v, v - item.max[axis]!);
+          const eligible = item.stageMask & stage && (item.preset !== 'rain' || weather === 'rain');
+          return eligible && Math.hypot(gap(0, x), gap(2, z)) < 96 ? [i] : [];
+        });
+        assert.deepEqual(
+          frame(x, z, 65536, 8, stage)
+            .rows.map((r) => r.x)
+            .sort((a, b) => a - b),
+          expected,
+        );
+      }
+    }
+  }
+}
+
+// Dense points stop at the mobile particle cap regardless of the overflow population.
+for (const n of [256, 512]) {
+  const result = scene(Array(n).fill(spark(1)), 'clear', 48)(0, 0, 4096);
+  assert.equal(result.visits, 16);
+  assert.equal(result.rows.length, 16);
+  assert.equal(result.writes.length, 4096);
+}
+for (const [distance, cap] of [
+  [48, 4096],
+  [128, 65536],
+] as const) {
+  const frame = scene([...Array(8).fill(volume(-2, -1)), spark(1)], 'clear', distance);
+  for (const x of [-0.25, 0.25]) {
+    const rows = frame(x, 0, cap).rows;
+    assert.deepEqual(
+      rows.map((r) => [r.x, r.y]),
+      Array.from({ length: 9 }, (_, i) => [
+        i,
+        i === 0 ? 256 : Math.min(512, cap - 256 - (i - 1) * 512),
+      ]),
+    );
+  }
+}
+// A later volume in the first bucket cannot displace a point in the second.
+// Exhausted draw slots still admit rows in an existing bucket.
+const mixed = scene([volume(-2, -1), spark(1), spark(-1, 'ember')]);
+assert.deepEqual(
+  mixed(0, 0, 512, 2).rows.map((r) => r.x),
+  [0, 1],
+);
+assert.deepEqual(
+  mixed(0, 0, 512, 1).rows.map((r) => r.x),
+  [0, 2],
+);
+assert.deepEqual(mixed(0, 0, 512, 0).rows, []);
+
+const full = scene([...Array(128).fill(volume(-1, 1)), volume(72, 73)], 'clear', 128);
+assert.equal(full(0, 0).writes.length, 65536);
+assert.deepEqual(full(2, 0).writes, []);
+const ranges = scene([volume(-1, 1), volume(72, 73), volume(0, 1)]);
+assert.equal(ranges(0, 0, 600).writes.length, 600);
+const slots = (from: number, count: number) => Array.from({ length: count }, (_, i) => from + i);
+assert.deepEqual(ranges(1, 0, 600).writes, slots(512, 88));
+assert.deepEqual(ranges(1, 0, 560).writes, []);
+assert.deepEqual(ranges(1, 0, 600).writes, slots(560, 40));
+assert.deepEqual(ranges(0, 0, 800).writes, slots(512, 288));
+assert.deepEqual(ranges(-25, 0, 800).writes, slots(512, 288));
+// Crossing the capacity boundary resets all custom data, including the stable prefix.
+const grow = scene([volume(-1, 1), volume(-1, 1)]);
+assert.equal(grow(0, 0, 512).writes.length, 512);
+assert.deepEqual(grow(0, 0, 513).writes, slots(0, 513));
+assert.deepEqual(grow(0, 0, 514).writes, [513]);
