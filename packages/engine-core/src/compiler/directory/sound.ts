@@ -1,5 +1,6 @@
 import { SourceInputError } from '../../project/source/failure';
 import { assetImportResolver, type DirectoryFileIndex } from './imports';
+import { sourceSpanFromLineTable } from '@ashfox/internal-contracts';
 import { ImportDepth } from './importDepth';
 import { readUnit } from './cache';
 import {
@@ -11,6 +12,7 @@ import {
   type PreparedSoundRecipe,
   SOUND_ID_MAX_LENGTH,
   SoundError,
+  SoundSyntaxError,
   type SoundBudget,
   type SoundImportDecl,
   type SoundNamedDecl,
@@ -380,8 +382,13 @@ export const prepareSoundGraph = (
     state.units,
     relativePath,
     (owner, alias) => markImportUsed(state, owner, alias),
-    (file, _offset, msg): never => {
-      throw new Error(`${file}: ${msg}`);
+    (file, offset, msg): never => {
+      const { line, column } = sourceSpanFromLineTable(
+        files.get(file)!.source,
+        offset,
+        offset,
+      ).start;
+      throw new SoundSyntaxError(file, line, column, msg);
     },
   );
   for (const [k, v] of resolvedDesigns) state.resolvedDesigns.set(k, v);
