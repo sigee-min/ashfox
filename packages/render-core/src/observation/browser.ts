@@ -303,6 +303,8 @@ const captureSheet = async (
       ? SHEET_TILES[v.sheet]
       : SHEET_TILES.turnaround;
   for (const [idx, spec] of sheetTiles.entries()) {
+    if (idx > 0)
+      resetCaptureView(surface, { width: tileW, height: tileH }, v.studio.resolvedCamera);
     await renderSheetTile(model, v, clip, tileCanvas, spec, models);
     const dx = (idx % 2) * tileW;
     const dy = Math.floor(idx / 2) * tileH;

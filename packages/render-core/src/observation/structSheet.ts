@@ -6,6 +6,7 @@ import { applyEyeLevelCamera, frameBoxAtAngles } from '../cameraPresets';
 import {
   createCaptureSurface,
   disposeCaptureSurface,
+  resetCaptureView,
   type CaptureSurface,
 } from '../captureSurface';
 import {
@@ -156,6 +157,8 @@ const renderGridSheet = async (
   try {
     const total = cols * rows;
     for (let idx = 0; idx < total; idx += 1) {
+      if (idx > 0)
+        resetCaptureView(surface, { width: tileW, height: tileH }, v.studio.resolvedCamera);
       const label = await renderItem(idx, surface, tileCanvas);
       if (label === null) continue;
       const dx = (idx % cols) * tileW;
