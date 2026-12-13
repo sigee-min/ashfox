@@ -21,6 +21,7 @@ const { dependencyGraph: buildDependencyGraph, importSpecifiers } = require('./m
 const { createWorkspaceContext } = require('./workspaceContext');
 const {
   ashfoxLineLengthViolations,
+  compiledWorldDogfoodViolations,
   disableDirectiveViolations,
   epicWorldIdViolations,
   inlineSdkStringViolations,
@@ -288,6 +289,7 @@ const collectSourceAndGraphFindings = (files, sources, ctx = null) => {
     undeclaredDependencies: undeclaredWorkspaceDependencies(files, sources),
     retiredOwnerPaths: retiredOwnerPathViolations(files, sources),
     topLevelLets: topLevelLetViolations(files, sources, repoRoot),
+    compiledWorldDogfood: compiledWorldDogfoodViolations(repoRoot, ctx),
     shadowLexers: shadowAshfoxLexerViolations(repoRoot, ctx),
     rawGlbMagic: rawGlbMagicViolations(repoRoot, ctx),
     stringCoordKeys: stringCoordinateKeyViolations(files, sources, repoRoot),
@@ -369,6 +371,10 @@ const reportArchitectureFindings = (findings) => {
     findings.topLevelLets,
     (f) =>
       `architecture: forbidden top-level mutable let "${f.name}" in ${f.file}:${f.line} (use explicit context or createLazyValue)`,
+  );
+  printFindings(
+    findings.compiledWorldDogfood,
+    (f) => `architecture: use compiled Ashfox assets instead of ${f.token} in ${f.file}:${f.line}`,
   );
   printFindings(
     findings.shadowLexers,

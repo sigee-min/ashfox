@@ -1,3 +1,4 @@
+import { monitor, verifyChunkBytes } from './graphics';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -44,40 +45,11 @@ world ${world} {
 type Capture = Awaited<ReturnType<typeof startWorldCapture>>;
 type Image = NonNullable<ReturnType<typeof decodePngBytesRgba>>;
 
-// Installed in the isolated capture page before Three creates the renderer.
-const monitor = `(() => {
-  const errors = [];
-  const contexts = new Set();
-  console.error = (...args) => errors.push(args.join(' '));
-  const original = HTMLCanvasElement.prototype.getContext;
-  HTMLCanvasElement.prototype.getContext = function (...args) {
-    const context = original.apply(this, args);
-    if (context instanceof WebGL2RenderingContext) contexts.add(context);
-    return context;
-  };
-  window.checkGraphics = () => {
-    if (!contexts.size) throw new Error('Missing WebGL context');
-    for (const gl of contexts) {
-      const code = gl.getError();
-      if (gl.isContextLost() || code !== gl.NO_ERROR) errors.push('GL error ' + code);
-    }
-    return errors;
-  };
-})()`;
-
 // Keep moving residents and traffic out of the optical comparisons. The window
 // mask needs native coordinates. All other samples use normalized crops.
 const opticsShot = (view: WorldShot): WorldShot => {
   assert.equal(view.width / view.height, 1.6);
   return { ...view, withoutLife: true, ...(view.transparent ? {} : { width: 160, height: 100 }) };
-};
-
-const verifyChunkBytes = (bytes: number) => {
-  // Issue #364 specifies decimal KB independently of the area-scaled world budget.
-  assert.ok(
-    bytes > 0 && bytes <= 1_536_000,
-    `Optics chunk size ${bytes} bytes exceeds 1536 KB or is empty`,
-  );
 };
 
 const frames = async (

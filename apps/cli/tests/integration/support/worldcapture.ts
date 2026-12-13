@@ -1,3 +1,4 @@
+import { monitor } from './graphics';
 import type { renderWorldObservation } from './worldharness';
 import assert from 'node:assert/strict';
 import os from 'node:os';
@@ -241,11 +242,14 @@ const renderPlannedShots = async (
   browser: ChromeRenderer,
   auditLife: boolean,
   atlasAudit: boolean,
+  auditGraphics: boolean,
 ): Promise<Buffer[]> => {
   await browser.start();
+  if (auditGraphics) await browser.evaluate(monitor);
   const frames: Buffer[] = [];
   for (const shot of planned) {
     frames.push(await renderShot(browser, shot, servers, auditLife && !frames.length, atlasAudit));
+    if (auditGraphics) assert.deepEqual(await browser.evaluate('window.checkGraphics()'), []);
   }
   return frames;
 };
@@ -263,6 +267,7 @@ export const captureWorldFrames = async (
   file: string,
   shots: (prepared: Prepared) => readonly WorldShot[],
   options: {
+    readonly auditGraphics?: boolean;
     readonly atlasAudit?: boolean;
     readonly lifeShadow?: boolean;
     readonly sharedViews?: SharedViews;
@@ -312,6 +317,7 @@ export const captureWorldFrames = async (
       browser,
       options.lifeShadow === true,
       options.atlasAudit === true,
+      options.auditGraphics === true,
     );
   } finally {
     if (previousBundle === undefined) delete globals.ASHFOX_OBSERVER_BUNDLE;

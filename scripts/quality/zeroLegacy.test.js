@@ -119,26 +119,18 @@ try {
     'packages/engine-core/src/export/targets/gltf/world/worldFloraPaint.ts',
     'export const old = 1;\n',
   );
-  writeFile(
-    fixture,
-    'packages/engine-core/src/export/targets/gltf/world/worldFloraGround.ts',
-    'export const old = 1;\n',
-  );
-  writeFile(
-    fixture,
-    'packages/engine-core/src/export/targets/gltf/world/worldFloraTall.ts',
-    'export const old = 1;\n',
-  );
-  writeFile(
-    fixture,
-    'packages/engine-core/src/export/targets/gltf/world/worldFloraPixels.ts',
-    'export const old = 1;\n',
-  );
-  writeFile(
-    fixture,
-    'packages/engine-core/src/export/targets/gltf/world/worldFloraBlooms.ts',
-    'export const old = 1;\n',
-  );
+  const floraDir = 'packages/engine-core/src/export/targets/gltf/world';
+  for (const file of [
+    'worldFloraGround',
+    'worldFloraTall',
+    'worldFloraPixels',
+    'worldFloraBlooms',
+  ]) {
+    writeFile(fixture, `${floraDir}/${file}.ts`, 'export const old = 1;\n');
+  }
+  const lifeFile = 'packages/library/sdk/three/core/life.ts';
+  const lifeTokens = ['LIFE_BODIES', 'SEDAN_BOXES', 'TAXI_BOXES', 'VAN_BOXES'];
+  writeFile(fixture, lifeFile, lifeTokens.join('\n'));
   writeFile(
     fixture,
     'packages/engine-core/src/export/targets/gltf/world/worldLeafDetail.ts',
@@ -308,6 +300,10 @@ try {
   const tokenFindings = allTokenAndContractViolations
     .filter((v) => v.kind === 'retired-token')
     .map((v) => `${v.file}:${v.token}`);
+  for (const token of lifeTokens) assert.ok(tokenFindings.includes(`${lifeFile}:${token}`));
+  for (const token of ['BLOOM_PIXEL_SPRITES', 'FOLIAGE_PIXEL_SPRITES', 'PixelSprite16']) {
+    assert.ok(tokenFindings.some((entry) => entry.endsWith(`:${token}`)));
+  }
   assert.ok(tokenFindings.includes('docs/language/bad.md:MSFT_lod'));
   assert.ok(tokenFindings.includes('docs/language/structures.md:compound_place'));
   assert.ok(tokenFindings.includes('scripts/landing/viewer/bad.js:decodeBase64Glb'));
