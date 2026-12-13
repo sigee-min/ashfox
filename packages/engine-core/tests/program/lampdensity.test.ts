@@ -266,13 +266,13 @@ assert.equal(
   JSON.stringify(modern.settlements[0]!.village!.props),
   'lamp placement is deterministic',
 );
-// Captured with the exhaustive compiler at 5f6b58bec4.
+// Final seating leaves poles 15 and 16 two metres apart vertically, excluding utility_wire_8 (#1898).
 assert.equal(
   createHash('sha256')
     .update(JSON.stringify(modern.settlements[0]!.village!.props))
     .update(modern.heightfield.roadSurface)
     .digest('hex'),
-  '7a5b8aa26c802b4e9400d9babbf2644f22aeb86d223e69ceb8212c1f9be76147',
+  'bd33962a5b68531f43dbf160ec5a03c667419fd075207ebb574bf2a93eb7afa2',
 );
 
 for (const count of [64, 128]) {
