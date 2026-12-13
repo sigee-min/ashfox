@@ -115,6 +115,7 @@ const RUNTIME_MANIFEST = gameWireFixture(SAMPLE_MANIFEST.assets);
       'AshfoxWorldSky.shader',
       'AshfoxWorldFoliageMask.shader',
       'AshfoxWorldLeafBlock.shader',
+      'AshfoxWorldGrade.shader',
     ],
   );
   assert.deepEqual(

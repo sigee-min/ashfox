@@ -1,3 +1,4 @@
+import { verifyGrade } from './grade';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -31,7 +32,7 @@ const run = async (): Promise<void> => {
   const gdRuntime = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
   const gdSkyShader = sdks.godot.find((f) => f.fileName === 'ashfox_world_sky.gdshader')!.content;
 
-  // 1. Cross-engine physical sky, tiered clouds, Rayleigh/Mie, CSM, AO, bloom & ACES parity
+  // 1. Cross-engine physical sky, tiered clouds, Rayleigh/Mie, CSM, AO, bloom & PBR Neutral parity
   for (const [name, skySrc] of [
     ['three', WORLD_SKY_FRAGMENT_GLSL],
     ['unity', csSkyShader],
@@ -43,10 +44,11 @@ const run = async (): Promise<void> => {
     assert.match(skySrc, /ashfoxHgPhase\(/, `${name} sky shader implements Mie HG phase`);
   }
 
+  verifyGrade(sdks.unity.find((f) => f.fileName === 'AshfoxWorldGrade.shader')!.content, gdRuntime);
   assert.match(threeTs, /createAshfoxWorldAtmosphere/);
   assert.match(threeTs, /createAshfoxWorldPost/);
   assert.doesNotMatch(threeTs, /EffectComposer|GTAOPass|UnrealBloomPass|OutputPass/);
-  assert.match(threeTs, /\bfunction rrtAndOdtFit\(/, 'three SDK includes the ACES fit');
+  assert.match(threeTs, /\bfunction neutralGrade\(/, 'three SDK includes PBR Neutral');
   assert.match(threeTs, /\bnew WorldGradeLut\(/, 'three SDK creates the filmic grade LUT');
   assert.match(threeTs, /ashfoxLinearToSrgb/);
   assert.match(threeTs, /new CSM\(/);
@@ -57,11 +59,11 @@ const run = async (): Promise<void> => {
   assert.match(csRuntime, /GetField\("components"\)/);
   assert.match(csRuntime, /QualitySettings\.shadowCascades/);
   assert.match(csRuntime, /AmbientMode\.Trilight/);
-  assert.match(csRuntime, /Tonemapping.*ACES/s);
+  assert.match(csRuntime, /Tonemapping.*"None"/s);
 
   assert.match(gdRuntime, /func configure_world_atmosphere\(/);
   assert.match(gdRuntime, /SHADOW_PARALLEL_2_SPLITS/);
-  assert.match(gdRuntime, /TONE_MAPPER_ACES/);
+  assert.match(gdRuntime, /TONE_MAPPER_LINEAR/);
   assert.match(gdRuntime, /fog_aerial_perspective/);
   for (const [name, spec] of Object.entries({ LOOK_QUALITY_TIERS, WORLD_ATMO_TUNING })) {
     const rows = gdRuntime.split('\n').filter((line) => line.startsWith(`const ${name} := `));
@@ -76,9 +78,10 @@ const run = async (): Promise<void> => {
   assert.match(gdRuntime, /env.glow_intensity = _look.bloom.intensity/);
   assert.match(gdRuntime, /env.glow_hdr_threshold = _look.bloom.threshold/);
   assert.match(gdRuntime, /level < _tier.bloomMips/);
-  assert.match(gdRuntime, /tonemap_exposure = pow\(2.0, _look.exposureEv\)/);
-  assert.match(gdRuntime, /adjustment_contrast = _look.grade.contrast/);
-  assert.match(gdRuntime, /adjustment_saturation = _look.grade.saturation/);
+  assert.match(gdRuntime, /env\.tonemap_exposure = 1\.0\s+env\.adjustment_enabled = false/);
+  assert.doesNotMatch(gdRuntime, /adjustment_(?:contrast|saturation|color_correction)/);
+  assert.match(gdRuntime, /WorldGrade\.new\(_look\.grade, ev\)/);
+  assert.match(gdRuntime, /ev := float\(_look.exposureEv\)[\s\S]*exposure.get\("targetEv", ev\)/);
   assert.match(gdRuntime, /SHADOW_PARALLEL_4_SPLITS if _tier.csmCascades > 2/);
   assert.match(gdRuntime, /shadow_blur = .*_tier.shadowFilter/);
   assert.match(gdRuntime, /directional_shadow_max_distance = _tier.csmMaxFar/);

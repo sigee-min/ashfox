@@ -68,7 +68,7 @@ export const snapshotChartPreGrain = (
   regions: readonly TextureRegion[],
   baseRoleId: number,
   modeFor: (region: TextureRegion) => GrainMode,
-): ChartAuthoringTelemetry => {
+): Omit<ChartAuthoringTelemetry, 'tonalArea'> => {
   const counts: ChartCounts = {
     visibleTexels: 0,
     authoredDeltaTexels: 0,

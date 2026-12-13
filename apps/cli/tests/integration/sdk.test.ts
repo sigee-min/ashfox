@@ -411,6 +411,7 @@ const main = async (): Promise<void> => {
       'AshfoxWorldSky.shader',
       'AshfoxWorldFoliageMask.shader',
       'AshfoxWorldLeafBlock.shader',
+      'AshfoxWorldGrade.shader',
       'ashfox_runtime.gd',
       'ashfox_actor.gd',
       'ashfox_world_water.gdshader',

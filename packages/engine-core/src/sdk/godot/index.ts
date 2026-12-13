@@ -3,6 +3,7 @@ import {
   MAX_CROWD_BAT_BYTES,
 } from '../../export/targets/gltf/animation/crowdLayout';
 import { ambientClasses, ambientTypes, ambientRuntime } from './ambient';
+import { gradeShader } from '../grade';
 import { godotLifeModels } from '../lifeModels';
 import {
   resolveSdkMajor,
@@ -176,7 +177,13 @@ const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): stri
   runtime = injectRequiredMarker(
     runtime,
     '# @ashfox:adapter-runtime',
-    godotSection(adapterSrc, 'adapter-runtime', `adapter runtime in adapter_${major}.gd`),
+    [
+      godotSection(adapterSrc, 'adapter-runtime', `adapter runtime in adapter_${major}.gd`),
+      readSdkAdapterFile('godot', major, 'grade.gd').replace(
+        '// @ashfox:grade',
+        gradeShader('vec3').replace(/^ +/gm, '\t'),
+      ),
+    ].join('\n'),
     'manifest_and_stream.gd',
   );
   runtime = injectRequiredMarker(

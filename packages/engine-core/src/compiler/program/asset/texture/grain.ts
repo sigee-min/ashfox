@@ -25,7 +25,7 @@ const quantization = (
   if (anchor === 3) return { offset: 2, thresholds: [0.25, 0.65] };
   if (anchor === 1) return { offset: 0, thresholds: [0.35, 0.75] };
   if (anchor === 0) return { offset: 0, thresholds: [0.29, 0.72] };
-  return { offset: 0, thresholds: [0.2, 0.4, 0.6, 0.8] };
+  return { offset: 1, thresholds: [0.28, 0.72] };
 };
 
 const rawToneAt = (
@@ -131,6 +131,9 @@ const relax = (
   return current;
 };
 
+const boundedTone = (anchor: number, value: number): PaintTone =>
+  (anchor === 2 ? Math.max(1, Math.min(3, value)) : value) as PaintTone;
+
 const grainRegion = (region: TextureRegion, grid: PaintGrid, seed: number): void => {
   const size = region.width * region.height;
   const raw = new Uint8Array(size);
@@ -157,7 +160,14 @@ const grainRegion = (region: TextureRegion, grid: PaintGrid, seed: number): void
       const local = y * region.width + x;
       if (mask[local] === 0) continue;
       const index = (region.y + y) * grid.width + region.x + x;
-      paint(grid, region.x + x, region.y + y, grid.values[index]!, values[local] as PaintTone);
+      const value = values[local]!;
+      paint(
+        grid,
+        region.x + x,
+        region.y + y,
+        grid.values[index]!,
+        boundedTone(grid.tones[index]!, value),
+      );
     }
   }
 };

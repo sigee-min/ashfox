@@ -1,3 +1,4 @@
+import { verifyToneStructure } from './tones';
 import assert from 'node:assert/strict';
 import { srgbChannelToLinear } from '@ashfox/internal-contracts';
 import { analyzeSpriteRaster } from '../../src/audit/sprite/stats';
@@ -20,7 +21,30 @@ import { lowerBedrockParticles } from '../../src/vfx/bedrock';
 import { simulateVoxelBurst } from '../../src/vfx/particles';
 import { compileShowcaseVfxRecipesCached } from '../support/showcasecache';
 
+verifyToneStructure();
+for (const preset of RAMP_PRESETS) {
+  for (const base of ['#808080', '#ca7432', '#2e6991', '#649144']) {
+    const tones = expandRampFive(generateHueShiftedRamp(base, preset));
+    let prev = -1;
+    for (const hex of tones) {
+      const { l, c } = hexToOklch(hex);
+      assert.match(hex, /^#[0-9a-f]{6}$/);
+      assert.ok(l > prev, preset + base);
+      if (base === '#808080') assert.ok(c < 0.000001);
+      prev = l;
+    }
+  }
+}
 const hueGap = (a: number, b: number): number => Math.abs(((a - b + 540) % 360) - 180);
+
+// Warm pigments retain hue separation when their shadow chroma is reduced.
+// Check two non-neutral bases away from gamut clipping at the shadow stop.
+for (const base of ['#ca7432', '#ee9944']) {
+  const [shadow, anchor] = generateHueShiftedRamp(base, 'warm').map(hexToOklch);
+  assert.ok(shadow && anchor);
+  assert.ok(hueGap(shadow.h, anchor.h) >= 8);
+  assert.ok(shadow.c / anchor.c > 0.82 && shadow.c / anchor.c < 0.86);
+}
 
 // #R5-28: an auto ramp never rewrites the authored base, including white, black and primaries.
 for (const preset of RAMP_PRESETS) {
@@ -40,8 +64,8 @@ for (const preset of RAMP_PRESETS) {
 
 // A lifted shadow reaches the rendering floor when the base leaves room. A dark
 // base caps the lift and keeps its authored color.
-assert.deepEqual(generateHueShiftedRamp('#50565f', 'stone'), ['#1c2835', '#50565f', '#7c8d91']);
-assert.deepEqual(generateHueShiftedRamp('#252525', 'stone'), ['#171c21', '#252525', '#4f5556']);
+assert.deepEqual(generateHueShiftedRamp('#50565f', 'stone'), ['#23272d', '#50565f', '#858a91']);
+assert.deepEqual(generateHueShiftedRamp('#252525', 'stone'), ['#1c1c1c', '#252525', '#545454']);
 
 // The cyan seed would stop at [0, 44, 69] with the audit tolerance as its floor.
 // The pale seed already clears the rendering floor without a lift.

@@ -42,23 +42,43 @@
 			env.fog_sun_scatter = _look.mieHalo
 			_bind_post(env)
 
+	var _original_compositor: Compositor
+	var _grade_compositor: Compositor
+
+	func _detach_grade() -> void:
+		if is_instance_valid(_world_env) and _world_env.compositor == _grade_compositor:
+			_world_env.compositor = _original_compositor
+		_grade_compositor = null
+		_original_compositor = null
+
+	func _attach_grade() -> void:
+		if not is_instance_valid(_world_env):
+			return
+		_detach_grade()
+		_original_compositor = _world_env.compositor
+		_grade_compositor = Compositor.new()
+		var effects: Array[CompositorEffect] = []
+		if _original_compositor != null:
+			effects.assign(_original_compositor.compositor_effects)
+		var ev := float(_look.exposureEv)
+		if _anchor.is_empty():
+			var exposure: Dictionary = manifest.get("cameraSpawn", {}).get("camera", {}).get("exposure", {})
+			ev = float(exposure.get("targetEv", ev))
+		effects.append(WorldGrade.new(_look.grade, ev))
+		_grade_compositor.compositor_effects = effects
+		_world_env.compositor = _grade_compositor
+
 	func _bind_post(env: Environment) -> void:
 		_bind_ssr(env)
-		env.tonemap_mode = Environment.TONE_MAPPER_ACES
-		if _camera_intent.is_empty():
-			env.tonemap_exposure = pow(2.0, _look.exposureEv)
-		else:
-			_bind_camera_post(env)
+		env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+		env.tonemap_exposure = 1.0
+		env.adjustment_enabled = false
 		env.glow_enabled = _tier.bloomMips > 0 and _look.bloom.intensity > 0
 		env.glow_intensity = _look.bloom.intensity
 		env.glow_hdr_threshold = _look.bloom.threshold
 		env.glow_normalized = true
 		for level in range(7):
 			env.set_glow_level(level, 1.0 if level < _tier.bloomMips else 0.0)
-		env.adjustment_enabled = true
-		env.adjustment_color_correction = _grade_correction()
-		env.adjustment_contrast = _look.grade.contrast
-		env.adjustment_saturation = _look.grade.saturation
 		var ao := float(_tier.gtaoScale)
 		env.ssao_enabled = ao > 0
 		env.ssil_enabled = ao > 0

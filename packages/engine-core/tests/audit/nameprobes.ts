@@ -267,7 +267,7 @@ function axes(model: CompiledModel) {
 export function probes(model: CompiledModel, roles: Roles) {
   const materials = 'steel eye strap cheek mane cloth plank other'
     .split(' ')
-    .map((id) => [id, resolveRolePbrDefaults(id, 'box', 'none', DEFAULT_CHART_PBR, false)]);
+    .map((id) => [id, resolveRolePbrDefaults(id, 'box', DEFAULT_CHART_PBR, false)]);
   const collapse = 'death die dying collapse fall_dead topple slump undying'
     .split(' ')
     .map((name) => [name, isDeathCollapseClip(name, 'hold_on_last_frame')]);

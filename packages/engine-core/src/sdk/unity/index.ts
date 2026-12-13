@@ -1,4 +1,5 @@
 import { WORLD_POINT_LIGHT, worldLightFixtures } from '../../../../library/sdk/spec/lightFixtures';
+import { gradeShader } from '../grade';
 import { unityLifeModels } from '../lifeModels';
 import {
   resolveSdkMajor,
@@ -195,6 +196,13 @@ const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     unityFile('AshfoxWorldSky.shader', shaders.skyShader),
     unityFile('AshfoxWorldFoliageMask.shader', shaders.foliageMaskShader),
     unityFile('AshfoxWorldLeafBlock.shader', shaders.leafBlockShader),
+    unityFile(
+      'AshfoxWorldGrade.shader',
+      readSdkAdapterFile('unity', major, 'shaders/AshfoxWorldGrade.shader').replace(
+        '// @ashfox:grade',
+        gradeShader('float3'),
+      ),
+    ),
   ]);
 };
 

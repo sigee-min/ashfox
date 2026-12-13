@@ -196,11 +196,22 @@
             else if (_skyboxMat == null) { var sh = Shader.Find("Ashfox/WorldSky"); if (sh != null) _skyboxMat = new Material(sh); }
             if (_skyboxMat != null) RenderSettings.skybox = _skyboxMat;
             EnsureCloudLut();
+            BindGrade();
             QualitySettings.shadowCascades = 2;
             QualitySettings.shadowDistance = 145f;
             QualitySettings.shadowCascade2Split = 0.22f;
             ApplyAtmosphereStage();
             if (postVolume != null) ConfigureWorldPostVolume(postVolume);
+        }
+        private static Vector4 GradeVector(float[] rgb, float value) =>
+            new Vector4(rgb?[0] ?? 255f, rgb?[1] ?? 255f, rgb?[2] ?? 255f, value);
+        private void BindGrade()
+        {
+            var atmo = Manifest.atmosphere;
+            var grade = atmo?.grade;
+            Shader.SetGlobalVector("_AshfoxCool", GradeVector(grade?.coolRgb, grade?.contrast ?? 1f));
+            Shader.SetGlobalVector("_AshfoxWarm", GradeVector(grade?.warmRgb, grade?.saturation ?? 1f));
+            Shader.SetGlobalFloat("_AshfoxEV", Manifest.cameraSpawn?.camera?.exposure?.targetEv ?? atmo?.exposureEv ?? 0f);
         }
         private static void SetUrpOverride(object profile, string typeName, Action<object> configure)
         {
@@ -230,10 +241,10 @@
             if (profile == null) return;
             SetUrpOverride(profile, "UnityEngine.Rendering.Universal.Tonemapping", c => {
                 var modeEnum = Type.GetType("UnityEngine.Rendering.Universal.TonemappingMode, Unity.RenderPipelines.Universal.Runtime");
-                if (modeEnum != null) SetParamValue(c, "mode", Enum.Parse(modeEnum, "ACES"));
+                if (modeEnum != null) SetParamValue(c, "mode", Enum.Parse(modeEnum, "None"));
             });
             SetUrpOverride(profile, "UnityEngine.Rendering.Universal.Bloom", c => { SetParamValue(c, "intensity", AshfoxSdkTuning.BloomStrength); SetParamValue(c, "threshold", AshfoxSdkTuning.BloomThreshold); SetParamValue(c, "scatter", AshfoxSdkTuning.BloomRadius); });
-            SetUrpOverride(profile, "UnityEngine.Rendering.Universal.ColorAdjustments", c => { SetParamValue(c, "contrast", AshfoxSdkTuning.GradeContrastDelta); SetParamValue(c, "saturation", AshfoxSdkTuning.GradeVibranceDelta); });
+            SetUrpOverride(profile, "UnityEngine.Rendering.Universal.ColorAdjustments", c => { SetParamValue(c, "contrast", 0f); SetParamValue(c, "saturation", 0f); SetParamValue(c, "postExposure", 0f); });
             SetUrpOverride(profile, "UnityEngine.Rendering.Universal.Vignette", c => { SetParamValue(c, "intensity", AshfoxSdkTuning.GradeVignette); });
         }
         private static (Color zenith, Color horizon) ReadAtmosphereSkyColors(AshfoxWorldTimeStage stage) =>

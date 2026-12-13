@@ -9,6 +9,29 @@ The same `.ashfox` sources and named `exports` can feed several game packs and
 Minecraft packs in one atomic build. This does not introduce another source
 language or couple the source compiler to a particular game engine.
 
+## Color and material setup
+
+Author albedo in sRGB. The world grade takes linear HDR color, applies the camera
+target EV (or look EV without a camera), Khronos PBR Neutral, the authored cool
+and warm tints, and luminance contrast around 18% gray. Chroma is compressed
+before presentation. Keep a single display transfer.
+
+- Three.js uses the world post pass and its 65³ half-float LUT. The canvas pass
+  encodes sRGB.
+- In Unity 6 use linear color space and HDR. Add one URP Full Screen Pass Renderer
+  Feature before post-processing with Color fetched and a material using
+  `Ashfox/WorldGrade` from `AshfoxWorldGrade.shader`. Call `ConfigureWorldAtmosphere`
+  with the post volume. The active world supplies global grade parameters.
+- In Godot 4.3+ use Forward+ and pass a WorldEnvironment to
+  `configure_world_atmosphere`. Its compositor grades resolved HDR color after
+  transparency. Unity and Godot supply the display transfer at presentation.
+
+Leave other tone mappers and additional color adjustments disabled. Rebuild
+models and SDKs together. Lit painterly surfaces vary the albedo of unprotected
+ramps. Occlusion stays in ORM. Explicit PBR settings take precedence over whole
+chart tokens such as `steel`. A chart named `blade` alone uses neutral defaults.
+The role-depth audit looks for coherent, visible tone clusters within a role.
+
 ## Configuration
 
 Download [the showcase project](/downloads/showcase.zip) and extract it, or inspect

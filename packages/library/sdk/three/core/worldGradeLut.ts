@@ -1,3 +1,4 @@
+import { neutralGrade, gradeTint } from '../../spec/grade';
 import * as THREE from 'three';
 import type { LookRgb8, ResolvedLook } from '../../spec/look';
 
@@ -5,7 +6,7 @@ type WorldGrade = ResolvedLook['grade'];
 
 const LUT_SIZE = 65;
 const HDR_LIMIT = 128;
-const SHADOW_OFFSET = 1 / 16;
+const SHADOW_OFFSET = 1 / 512;
 const LOG_MIN = Math.log2(SHADOW_OFFSET);
 const LOG_SPAN = Math.log2(HDR_LIMIT + SHADOW_OFFSET) - LOG_MIN;
 const UV_SCALE = (LUT_SIZE - 1) / (LUT_SIZE * LOG_SPAN);
@@ -29,78 +30,32 @@ const NEUTRAL_GRADE: WorldGrade = {
   contrast: 1,
 };
 
-interface GradeFactors {
-  readonly cool: THREE.Color;
-  readonly warm: THREE.Color;
-  readonly colorWeight: number;
-  readonly lumaWeight: number;
-  readonly pivot: number;
-}
-
-function luma(r: number, g: number, b: number): number {
-  return r * 0.2126 + g * 0.7152 + b * 0.0722;
-}
-
 function tint([r, g, b]: LookRgb8): THREE.Color {
-  const color = new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
-  return color
-    .multiplyScalar(0.35 / Math.max(luma(color.r, color.g, color.b), 0.001))
-    .addScalar(0.65);
+  const result = new THREE.Color();
+  gradeTint({ r, g, b }, result);
+  return result;
 }
-
-function rrtAndOdtFit(color: number): number {
-  const numerator = color * (color + 0.0245786) - 0.000090537;
-  const denominator = color * (0.983729 * color + 0.432951) + 0.238081;
-  return numerator / denominator;
-}
-
-function gradeTexel(
-  r: number,
-  g: number,
-  b: number,
-  factors: GradeFactors,
-  out: Uint16Array,
-  offset: number,
-): void {
-  // The ACES Filmic input matrix, RRT/ODT fit, then output matrix and display-range clamp.
-  const x = rrtAndOdtFit(0.59719 * r + 0.35458 * g + 0.04823 * b);
-  const y = rrtAndOdtFit(0.076 * r + 0.90834 * g + 0.01566 * b);
-  const z = rrtAndOdtFit(0.0284 * r + 0.13383 * g + 0.83777 * b);
-  const acesR = THREE.MathUtils.clamp(1.60475 * x - 0.53108 * y - 0.07367 * z, 0, 1);
-  const acesG = THREE.MathUtils.clamp(-0.10208 * x + 1.10813 * y - 0.00605 * z, 0, 1);
-  const acesB = THREE.MathUtils.clamp(-0.00327 * x - 0.07276 * y + 1.07602 * z, 0, 1);
-
-  const { cool, warm, colorWeight, lumaWeight, pivot } = factors;
-  const blend = luma(acesR, acesG, acesB);
-  const tintedR = acesR * THREE.MathUtils.lerp(cool.r, warm.r, blend);
-  const tintedG = acesG * THREE.MathUtils.lerp(cool.g, warm.g, blend);
-  const tintedB = acesB * THREE.MathUtils.lerp(cool.b, warm.b, blend);
-  const gray = luma(tintedR, tintedG, tintedB) * lumaWeight + pivot;
-  out[offset] = THREE.DataUtils.toHalfFloat(tintedR * colorWeight + gray);
-  out[offset + 1] = THREE.DataUtils.toHalfFloat(tintedG * colorWeight + gray);
-  out[offset + 2] = THREE.DataUtils.toHalfFloat(tintedB * colorWeight + gray);
-}
-
 function fillLut(data: Uint16Array, grade: WorldGrade): void {
-  const factors = {
-    cool: tint(grade.coolRgb),
-    warm: tint(grade.warmRgb),
-    colorWeight: grade.saturation * grade.contrast,
-    lumaWeight: (1 - grade.saturation) * grade.contrast,
-    pivot: 0.18 * (1 - grade.contrast),
-  };
+  const cool = tint(grade.coolRgb),
+    warm = tint(grade.warmRgb);
+  const inputColor = new THREE.Color(),
+    result = new THREE.Color();
   let offset = 0;
   for (const b of LUT_AXIS) {
     for (const g of LUT_AXIS) {
       for (const r of LUT_AXIS) {
-        gradeTexel(r, g, b, factors, data, offset);
+        inputColor.setRGB(r, g, b);
+        neutralGrade(inputColor, cool, warm, grade.saturation, grade.contrast, result);
+        data[offset] = THREE.DataUtils.toHalfFloat(result.r);
+        data[offset + 1] = THREE.DataUtils.toHalfFloat(result.g);
+        data[offset + 2] = THREE.DataUtils.toHalfFloat(result.b);
         offset += 4;
       }
     }
   }
 }
 
-/** Samples the filmic curve and authored grade on a logarithmic HDR grid. */
+/** Samples the PBR Neutral curve and authored grade on a logarithmic HDR grid. */
 export class WorldGradeLut {
   private storage: { texture: THREE.Data3DTexture; data: Uint16Array } | undefined;
   private grade: WorldGrade | undefined;

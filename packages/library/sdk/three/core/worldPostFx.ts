@@ -354,7 +354,8 @@ export class WorldPostEffects {
     uniforms.tDiffuse!.value = source.texture;
     uniforms.tPostEffects!.value = (this.aoTarget ?? this.mips[0]!).texture;
     uniforms.uBloomIntensity!.value = (bloom?.intensity ?? 0) / this.mips.length;
-    uniforms.uExposureBias!.value = intent?.exposure.targetEv ?? 0;
+    uniforms.uExposureBias!.value =
+      intent?.exposure.targetEv ?? active?.atmosphere?.exposureEv ?? 0;
     uniforms.tGradeLut!.value = this.gradeLut.resolve(grade);
     uniforms.uUnderwater!.value = underwater;
     uniforms.uUnderwaterTime!.value = underwaterTime;

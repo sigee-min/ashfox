@@ -72,7 +72,7 @@ const computeTextureRatios = (
   const focusScale = neonEyeCount > 0 ? Math.max(0.4, 1 - 0.35 * neonEyeCount) : 1;
   return {
     pre: preRise * preRestGuard,
-    role: 0.6 * roleBase + 0.4 * raster.paletteHarmonyScore,
+    role: ramp(telemetry.tonalCoverage, 0.015, 0.055) * (0.8 + 0.2 * roleBase),
     ao: aoRatio,
     value: valueBase * crushGuard,
     focus: computeFocusRatio(profile, telemetry, telemetryAvailable, raster) * focusScale,
@@ -130,9 +130,9 @@ const computeTextureMetrics = (
       'Palette Role Depth',
       r.role,
       w.roleDepth,
-      round2(telemetry.weightedDistinctRoles),
-      3.0,
-      `Weighted mean ${round2(telemetry.weightedDistinctRoles)} distinct roles per chart.`,
+      round2(telemetry.tonalCoverage),
+      0.055,
+      `${round2(100 * telemetry.tonalCoverage)}% secondary tone coverage, ${round2(telemetry.weightedDistinctRoles)} weighted roles per chart.`,
     ),
     contactAoMetric(r.ao, w.contactAo, telemetry, raster, singleCubeBlock),
     auditSubmetric(
@@ -189,9 +189,9 @@ const buildTextureDeductions = (
     ),
     makeDeduction(
       metrics[1]!,
-      `Low palette role variety (${metrics[1]!.detail}).`,
+      `Low within-role depth or palette variety (${metrics[1]!.detail}).`,
       telemetry.bareChartIds,
-      'Use highlight, mid, shade, and accent palette roles within each chart.',
+      'Use broad light and shade clusters within ramp roles and distinct accent roles.',
     ),
     makeDeduction(
       metrics[2]!,

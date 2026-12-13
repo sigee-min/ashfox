@@ -5,7 +5,6 @@ import type {
 } from '../../../../project/program/syntax/contract';
 import { CHART_PROPERTY_KEYS } from '../../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../../project/source/contract';
-import type { GrainMode } from '../../../../model/telemetry';
 import type { TypedSurfaceContract } from '../contract';
 import type { AssetTextureUsage } from './contract';
 import { properties, readTexelVector, type TextureExpressionContext } from './expressions';
@@ -202,33 +201,14 @@ const parseChartOrigin = (
   return null;
 };
 
-const resolveChartGrainMode = (
-  entry: ProgramProperty | undefined,
-  fallback: GrainMode,
-): GrainMode => {
-  if (entry?.value.kind !== 'name') return fallback;
-  const v = entry.value.value;
-  return v === 'clustered' ||
-    v === 'soft' ||
-    v === 'fur' ||
-    v === 'wood' ||
-    v === 'cloth' ||
-    v === 'brushed' ||
-    v === 'none'
-    ? v
-    : fallback;
-};
-
 const resolveChartPbrFallback = (
   entries: ReadonlyMap<string, ProgramProperty>,
   chart: ProgramTextureChart,
-  defaultGrain: GrainMode,
   defaultPbr: ChartPbrSettings,
   hasExplicitHeaderPbr: boolean,
 ): ChartPbrSettings => {
   if (hasExplicitPbrKey(entries)) return defaultPbr;
-  const grain = resolveChartGrainMode(entries.get('grain'), defaultGrain);
-  return resolveRolePbrDefaults(chart.id, chart.layout, grain, defaultPbr, hasExplicitHeaderPbr);
+  return resolveRolePbrDefaults(chart.id, chart.layout, defaultPbr, hasExplicitHeaderPbr);
 };
 
 const readChartOriginAndFill = (
@@ -237,7 +217,6 @@ const readChartOriginAndFill = (
   palette: ReadonlyMap<string, PaletteRole>,
   defaultPbr: ChartPbrSettings,
   report: TextureReporter,
-  defaultGrain: GrainMode,
   hasExplicitHeaderPbr: boolean,
 ) => {
   const props = chart.statements.filter((e): e is ProgramProperty => e.kind === 'property');
@@ -266,13 +245,7 @@ const readChartOriginAndFill = (
     propertyIssue(report),
     fillEntry.span,
   );
-  const fallback = resolveChartPbrFallback(
-    entries,
-    chart,
-    defaultGrain,
-    defaultPbr,
-    hasExplicitHeaderPbr,
-  );
+  const fallback = resolveChartPbrFallback(entries, chart, defaultPbr, hasExplicitHeaderPbr);
   const pbr = readPbrProperties(entries, fallback, context, report);
   if (selected === null || pbr === null) return null;
   const parsed = parseChartOrigin(entries, chart.span, context, report);
@@ -289,7 +262,6 @@ export const prepareDraftChart = (
   palette: ReadonlyMap<string, PaletteRole>,
   defaultPbr: ChartPbrSettings,
   report: TextureReporter,
-  defaultGrain: GrainMode = 'none',
   hasExplicitHeaderPbr = false,
 ): DraftChart | null => {
   if (chart.layout !== contractChart.layout) {
@@ -307,7 +279,6 @@ export const prepareDraftChart = (
     palette,
     defaultPbr,
     report,
-    defaultGrain,
     hasExplicitHeaderPbr,
   );
   if (resolved === null || placement === null) return null;

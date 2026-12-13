@@ -941,11 +941,16 @@ namespace Ashfox.Runtime
     [Serializable] public sealed class AshfoxWorldEncounterSpec { public float cooldown = 30f; public int maxActive = 4; public AshfoxWorldEncounterEntry[] entries = Array.Empty<AshfoxWorldEncounterEntry>(); }
     [Serializable] public sealed class AshfoxWorldZone { public string name = ""; public string kind = ""; public AshfoxWorldZoneBounds bounds = new AshfoxWorldZoneBounds(); public float danger; public AshfoxWorldEncounterSpec encounter; [NonSerialized] public readonly List<Vector3> spawnPoints = new List<Vector3>(); }
     [Serializable] public sealed class AshfoxWorldPlayableBounds { public float[] min = Array.Empty<float>(); public float[] max = Array.Empty<float>(); }
-    [Serializable] public sealed class AshfoxWorldCameraSpawn { public float[] position = Array.Empty<float>(); public float[] target = Array.Empty<float>(); public float fovDeg = 46f; public float minDistance = 6f; public float maxDistance = 300f; }
+    [Serializable] public sealed class AshfoxGrade { public float[] coolRgb, warmRgb; public float saturation, contrast; }
+    [Serializable] public sealed class AshfoxAtmosphere { public float exposureEv; public AshfoxGrade grade; }
+    [Serializable] public sealed class AshfoxExposure { public float targetEv; }
+    [Serializable] public sealed class AshfoxCamera { public AshfoxExposure exposure; }
+    [Serializable] public sealed class AshfoxWorldCameraSpawn { public AshfoxCamera camera; public float[] position = Array.Empty<float>(); public float[] target = Array.Empty<float>(); public float fovDeg = 46f; public float minDistance = 6f; public float maxDistance = 300f; }
     [Serializable] public sealed class AshfoxWorldManifest
     {
         public float waterFlowSpeed = 1f;
         public int schemaVersion = 1; public string id = ""; public bool streaming; public float size; public float chunkSize; public int chunksPerAxis;
+        public AshfoxAtmosphere atmosphere;
         public AshfoxWorldPlayableBounds playableBounds = new AshfoxWorldPlayableBounds(); public AshfoxWorldCameraSpawn cameraSpawn = new AshfoxWorldCameraSpawn();
         public float heightMin; public float heightMax; public string horizonFile = ""; public string canopyFile = ""; public AshfoxWorldHeightBinFormat heightBin = new AshfoxWorldHeightBinFormat();
         public AshfoxWorldState worldState = new AshfoxWorldState(); public AshfoxWorldNavGraph navGraph = new AshfoxWorldNavGraph();

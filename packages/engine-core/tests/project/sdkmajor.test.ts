@@ -36,7 +36,7 @@ assert.deepEqual(parseSdkTargetSpec('godot@v4'), {
   major: 'v4',
 });
 assert.equal(generateRuntimeSdk('three@v185')[0]!.fileName, 'ashfox-three.ts');
-assert.equal(generateRuntimeSdk('unity@v6').length, 6);
+assert.equal(generateRuntimeSdk('unity@v6').length, 7);
 assert.equal(generateRuntimeSdk('godot@v4').length, 4);
 
 for (const bad of ['unity@v5', 'godot@v3', 'three@v150', 'three@', 'unknown@v1']) {

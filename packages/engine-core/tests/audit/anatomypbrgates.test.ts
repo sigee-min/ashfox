@@ -75,7 +75,7 @@ const sampleChartCenterMr = (
 };
 
 // 1. Role-aware default PBR synthesis separates bright metal, dark metal, leather, fur, and skin.
-const rolePbrModel = compileModel(`ashfox 1
+const roleSource = `ashfox 1
 model main {
   rig contract R { joint root { parent = none; role = root; channels = rotation; } }
   skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
@@ -127,9 +127,15 @@ model main {
   settings { density = 16; forward = north; profile = prop; }
   skeleton = S;
   use KitComp as k { skeleton = R; skin = s; }
-}`);
+}`;
+const rolePbrModel = compileModel(roleSource);
+const controlModel = compileModel(roleSource.replace('tone painterly;', ''));
+const controlTex = Object.values(controlModel.model.textures)[0]!;
 
 const roleTex = Object.values(rolePbrModel.model.textures)[0]!;
+assert.notDeepEqual(roleTex.raster?.canvasDetails, controlTex.raster?.canvasDetails);
+assert.deepEqual(roleTex.pbr?.metallicRoughness, controlTex.pbr?.metallicRoughness);
+assert.deepEqual(roleTex.pbr?.normal, controlTex.pbr?.normal);
 assert.ok(roleTex.pbr?.normal, 'role-aware defaults must synthesize shared normal map');
 const coatMr = sampleChartCenterMr(rolePbrModel.model, 'k/root/coat_b');
 const leatherMr = sampleChartCenterMr(rolePbrModel.model, 'k/root/belt_b');

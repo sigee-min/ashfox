@@ -52,18 +52,14 @@ function correction([source, , map, rigName]: Parameters<Retarget>, result: Retu
 
 type Compose = typeof charts.composeTextureCharts;
 type Defaults = typeof roles.resolveRolePbrDefaults;
-// Identify a winning role by its resolved defaults. A neutral name with the
-// same grain distinguishes an explicit grain override from a name dependency.
+// Identify a winning role by its resolved defaults.
 const samples = ['metal', 'gem', 'leather', 'skin', 'fur', 'cloth', 'wood'] as const;
 function roleName(resolve: Defaults, args: Parameters<Defaults>, result: ReturnType<Defaults>) {
-  const [, layout, grain, base, header] = args;
+  const [, layout, base, header] = args;
   if (header) return 'header';
   if (result === base) return 'default';
   const value = JSON.stringify(result);
-  if (JSON.stringify(resolve('q', layout, grain, base, false)) === value) return 'grain';
-  const role = samples.find(
-    (id) => JSON.stringify(resolve(id, layout, 'none', base, false)) === value,
-  );
+  const role = samples.find((id) => JSON.stringify(resolve(id, layout, base, false)) === value);
   assert.ok(role, args[0]);
   return 'rolePbr:' + role;
 }

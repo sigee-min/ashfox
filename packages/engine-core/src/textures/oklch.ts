@@ -154,12 +154,12 @@ interface PresetProfile {
 const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
   warm: {
     shadowHueTarget: 355,
-    shadowHuePull: 0.2,
+    shadowHuePull: 0.28,
     lightHueTarget: 78,
     lightHuePull: 0.24,
-    shadowDrop: 0.24,
+    shadowDrop: 0.2,
     lightLift: 0.2,
-    shadowChromaScale: 1.04,
+    shadowChromaScale: 0.84,
     lightChromaScale: 0.88,
   },
   cool: {
@@ -167,9 +167,9 @@ const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
     shadowHuePull: 0.28,
     lightHueTarget: 195,
     lightHuePull: 0.22,
-    shadowDrop: 0.23,
+    shadowDrop: 0.19,
     lightLift: 0.2,
-    shadowChromaScale: 1.08,
+    shadowChromaScale: 0.86,
     lightChromaScale: 0.85,
   },
   metal: {
@@ -177,9 +177,9 @@ const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
     shadowHuePull: 0.28,
     lightHueTarget: 205,
     lightHuePull: 0.18,
-    shadowDrop: 0.27,
+    shadowDrop: 0.22,
     lightLift: 0.26,
-    shadowChromaScale: 1.15,
+    shadowChromaScale: 0.9,
     lightChromaScale: 0.55,
   },
   gem: {
@@ -187,9 +187,9 @@ const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
     shadowHuePull: 0.24,
     lightHueTarget: 190,
     lightHuePull: 0.22,
-    shadowDrop: 0.26,
+    shadowDrop: 0.21,
     lightLift: 0.24,
-    shadowChromaScale: 1.15,
+    shadowChromaScale: 0.92,
     lightChromaScale: 0.72,
   },
   wood: {
@@ -197,9 +197,9 @@ const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
     shadowHuePull: 0.24,
     lightHueTarget: 82,
     lightHuePull: 0.22,
-    shadowDrop: 0.24,
+    shadowDrop: 0.2,
     lightLift: 0.19,
-    shadowChromaScale: 0.96,
+    shadowChromaScale: 0.8,
     lightChromaScale: 0.88,
   },
   stone: {
@@ -207,9 +207,9 @@ const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
     shadowHuePull: 0.2,
     lightHueTarget: 215,
     lightHuePull: 0.14,
-    shadowDrop: 0.23,
+    shadowDrop: 0.19,
     lightLift: 0.18,
-    shadowChromaScale: 1.05,
+    shadowChromaScale: 0.78,
     lightChromaScale: 0.78,
   },
   organic: {
@@ -217,9 +217,9 @@ const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
     shadowHuePull: 0.22,
     lightHueTarget: 98,
     lightHuePull: 0.24,
-    shadowDrop: 0.24,
+    shadowDrop: 0.2,
     lightLift: 0.2,
-    shadowChromaScale: 1.05,
+    shadowChromaScale: 0.84,
     lightChromaScale: 0.92,
   },
   cloth: {
@@ -227,9 +227,9 @@ const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
     shadowHuePull: 0.22,
     lightHueTarget: 82,
     lightHuePull: 0.18,
-    shadowDrop: 0.22,
+    shadowDrop: 0.18,
     lightLift: 0.19,
-    shadowChromaScale: 1.08,
+    shadowChromaScale: 0.82,
     lightChromaScale: 0.86,
   },
   emissive: {
@@ -237,9 +237,9 @@ const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
     shadowHuePull: 0.14,
     lightHueTarget: 88,
     lightHuePull: 0.24,
-    shadowDrop: 0.23,
+    shadowDrop: 0.19,
     lightLift: 0.22,
-    shadowChromaScale: 1.1,
+    shadowChromaScale: 0.88,
     lightChromaScale: 0.78,
   },
   vivid: {
@@ -247,9 +247,9 @@ const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
     shadowHuePull: 0.24,
     lightHueTarget: 75,
     lightHuePull: 0.28,
-    shadowDrop: 0.24,
+    shadowDrop: 0.2,
     lightLift: 0.22,
-    shadowChromaScale: 1.16,
+    shadowChromaScale: 0.92,
     lightChromaScale: 0.92,
   },
 };
@@ -287,15 +287,15 @@ export const generateHueShiftedRamp = (
   const shadow = liftDerivedShadow(
     {
       l: Math.max(0, raw.l - p.shadowDrop),
-      c: Math.min(0.32, raw.c * p.shadowChromaScale + (raw.c < 0.03 ? 0.012 : 0)),
-      h: neutral ? p.shadowHueTarget : shiftHueToward(raw.h, p.shadowHueTarget, p.shadowHuePull),
+      c: Math.min(0.32, raw.c * p.shadowChromaScale),
+      h: neutral ? raw.h : shiftHueToward(raw.h, p.shadowHueTarget, p.shadowHuePull),
     },
     raw.l,
   );
   const light = oklchToHex({
     l: Math.min(1, raw.l + p.lightLift),
-    c: Math.min(0.32, raw.c * p.lightChromaScale + (raw.c < 0.03 ? 0.008 : 0)),
-    h: neutral ? p.lightHueTarget : shiftHueToward(raw.h, p.lightHueTarget, p.lightHuePull),
+    c: Math.min(0.32, raw.c * p.lightChromaScale),
+    h: neutral ? raw.h : shiftHueToward(raw.h, p.lightHueTarget, p.lightHuePull),
   });
   return Object.freeze([shadow, baseHex.toLowerCase(), light]);
 };

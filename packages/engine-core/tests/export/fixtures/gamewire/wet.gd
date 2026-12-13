@@ -148,7 +148,7 @@ func look_glb(look: Dictionary) -> PackedByteArray:
 	bytes.encode_u32(16, 0x4E4F534A)
 	return bytes
 
-func grade_sample(runtime: AshfoxRuntime, data: Dictionary, glb: bool, field: String) -> Color:
+func verify_grade(runtime: AshfoxRuntime, data: Dictionary, glb: bool, field: String) -> void:
 	var doc: Dictionary = data.manifest.duplicate(true)
 	var look: Dictionary = data.look.duplicate(true)
 	var grade: Dictionary = look.grade if glb else doc.atmosphere.grade
@@ -158,25 +158,29 @@ func grade_sample(runtime: AshfoxRuntime, data: Dictionary, glb: bool, field: St
 		grade[field] = [255, 64, 32]
 	var world := runtime.load_world_from_dict(doc)
 	var host := WorldEnvironment.new()
+	var original := Compositor.new()
+	host.compositor = original
+	world.configure_world_atmosphere(null, host)
 	world.configure_world_atmosphere(null, host)
 	if glb:
 		check(world.apply_glb_look(look_glb(look)), "standalone GLB grade accepted")
-	var correction := host.environment.adjustment_color_correction
-	check(correction is ImageTexture3D and correction == world._grade_texture, "bound grade texture")
-	# Headless renderers do not provide texture readback. Sample the upload pixels.
-	var sample := world._grade_slice(4).get_pixel(4, 4)
-	host.free()
+	check(not host.environment.adjustment_enabled, "no second color adjustment")
+	var effects := host.compositor.compositor_effects
+	check(effects.size() == 1, "exactly one grade after rebinding")
+	var effect := effects[0] as AshfoxRuntime.WorldGrade
+	# Headless renderers do not run compute shaders. Inspect the bound push constants.
+	var params := effect.parameters.to_float32_array()
+	var exposure: Dictionary = doc.get("cameraSpawn", {}).get("camera", {}).get("exposure", {})
+	var ev := float(look.exposureEv if glb else exposure.get("targetEv", doc.atmosphere.exposureEv))
+	check(params == PackedFloat32Array(grade.coolRgb + [grade.contrast] + grade.warmRgb + [grade.saturation, ev, 0, 0, 0]), "resolved neutral grade parameters")
 	world.dispose()
-	return sample
+	check(host.compositor == original, "restore original compositor")
+	host.free()
 
 func verify_grades(runtime: AshfoxRuntime, data: Dictionary) -> void:
 	for glb in [false, true]:
-		var neutral := grade_sample(runtime, data, glb, "")
-		var warm := grade_sample(runtime, data, glb, "warmRgb")
-		var cool := grade_sample(runtime, data, glb, "coolRgb")
-		check(is_equal_approx(neutral.r, neutral.b), "neutral grade preserves gray")
-		check(warm.r > neutral.r and warm.b < neutral.b, "warm tint changes the grade")
-		check(cool.r > warm.r and cool.b < warm.b, "cool tint contributes more in shadows")
+		for field in ["", "warmRgb", "coolRgb"]:
+			verify_grade(runtime, data, glb, field)
 
 func night_world(runtime: AshfoxRuntime, data: Dictionary, profile: String, urban: bool) -> AshfoxRuntime.AshfoxWorldHandle:
 	var doc: Dictionary = data.manifest.duplicate(true)

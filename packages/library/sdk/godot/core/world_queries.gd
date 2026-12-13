@@ -285,7 +285,7 @@
 		_shared_ormh_arr = null
 		_shared_norm_arr = null
 		_cloud_lut = null
-		_grade_texture = null
+		_detach_grade()
 		for sn in _settlement_nodes:
 			if sn != null and is_instance_valid(sn):
 				sn.queue_free()

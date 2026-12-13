@@ -265,7 +265,7 @@ const fillRegionHeights = (
   lumaTable: Float32Array,
 ): void => {
   const [ox, oy] = entry.origin;
-  const normalGrain: NormalGrainKind = grain === 'clustered' ? 'stone' : grain;
+  const normalGrain: NormalGrainKind = grain;
   for (let ly = 0; ly < region.height; ly += 1) {
     for (let lx = 0; lx < region.width; lx += 1) {
       const gx = region.x + lx;

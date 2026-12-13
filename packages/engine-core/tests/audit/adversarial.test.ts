@@ -456,6 +456,8 @@ const buildRotatedOverlap = (sx: number, sy: number, sz: number): string =>
     .replace('rotation = (0deg, 0deg, 90deg);', 'rotation = (0deg, 180deg, 0deg);')
     .replace('pivot = (0u, 4u, 0u);', 'pivot = (0u, 0u, 0u);')
     .replace('profile = prop;', 'profile = block;')
+    // Give the gradient enough value range to keep the geometry fix in the top five.
+    .replace('#404048, #686874, #90909e', '#686874, #b0b0bc, #e4e4ee')
     .replace('texture t {', 'texture t { density = 2; tone painterly; grain soft { seed = 707; }')
     .replaceAll(
       'fill = tone; pattern border { paint = trim; width = 1px; edges = all; }',
