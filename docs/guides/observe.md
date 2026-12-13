@@ -41,7 +41,7 @@ Model renders accept repeated `--equip <slot>=<path-or-id>` bindings and an `equ
 
 ## Declare `preview` views in `.ashfox`
 
-For a 3D world view, use `ashfox render island.ashfox --camera portrait_subject --quality high`. Repeat `--camera-set` to override individual fields, for example `--camera-set fov=52 --camera-set focus=subject --camera-set aperture=2 --camera-set ev=-0.5`. The `ev` control writes the equivalent of `ev_compensation`. Flags override matching fields in a preview's camera block, which takes precedence over the world camera. Use `auto_center`, `subject` or `distance` for focus. Top-down maps do not use a lens.
+For a 3D world view, use `ashfox render island.ashfox --camera portrait_subject --quality high`. Repeat `--camera-set` to override individual fields, for example `--camera-set fov=52 --camera-set focus=subject --camera-set aperture=2 --camera-set ev=-0.5`. The `ev` control sets `ev_compensation` between −126 and 127 stops. The sum of the look exposure and compensation must stay in this range, including both ends of the adjustment range in auto mode. Flags override matching fields in a preview's camera block, which takes precedence over the world camera. Use `auto_center`, `subject` or `distance` for focus. Top-down maps do not use a lens.
 
 In Studio, open a world's source panel and select the default preview or a named view. Choose a preset, focus, quality or look. The camera design menu copies a named preview’s camera block into the selected preview. Copy the edited source to a local file and render it with the selected `--view`. Edits stay in the current Studio session.
 
