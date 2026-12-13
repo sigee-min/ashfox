@@ -16,7 +16,7 @@ import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worl
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import { ambienceBedContains } from '../../src/exports/worldSdk';
 import { virtualLibrarySpecifierFromPath } from '../../src/project/stdlib/resolve';
-import { parseWorldSource } from '../../src/project/world';
+import { parseWorldSource, WorldInputError } from '../../src/project/world';
 import { compileWithStdLook, STD_LOOK_LIBRARY } from '../support/look';
 
 const FILE = 'shores.ashfox';
@@ -88,9 +88,21 @@ const manifest = (edit: (source: string) => string) => {
     settlements: [],
     boulevards: world.boulevards,
     buildingsBySettlement: new Map(),
-    pois: [],
+    pois: [
+      { name: 'hearth', asset: 'village_hearth', position: [1, 2, 3], facingDeg: 0, scale: 2 },
+    ],
     scatters: [],
-    rivers: [],
+    rivers: [
+      {
+        id: 'zero',
+        points: [
+          [0, 0, 0],
+          [1, 0, 1],
+        ],
+        maxFlow: 0,
+        width: 1,
+      },
+    ],
     waterfalls: [],
     caves: [],
     animals: [
@@ -230,4 +242,77 @@ assert.ok(
     .filter(({ preset }) => preset === 'ocean_surf')
     .every(({ shape }) => shape === 'point'),
 );
+const original = STD_LOOK_LIBRARY.get('std/core/ambience/presets')!;
+const assertRuleFailure = (source: string, token: string) => {
+  const offset = source.lastIndexOf(token);
+  assert.ok(offset > 0);
+  assert.throws(
+    () => resolveRules(() => source),
+    (err) => {
+      assert.ok(err instanceof WorldInputError);
+      const diagnostic = err.diagnostics[0]!;
+      assert.equal(diagnostic.code, 'world.syntax');
+      assert.equal(diagnostic.location?.span?.start.offset, offset);
+      return true;
+    },
+  );
+};
+const hearth = 'hearth_fire:0,0.6,0';
+const flow = 'river_flow:polyline:6';
+const area = 'farmyard:day,dusk';
+for (const [valid, invalid] of [
+  [
+    hearth,
+    ['0,,1', '0,  ,1', '0,1', '0,1,2,3', '0,Infinity,1', '0,1,2:extra'].map(
+      (v) => 'hearth_fire:' + v,
+    ),
+  ],
+  [flow, ['', '  ', '1e999', '-1', '0:extra'].map((v) => 'river_flow:polyline:' + v)],
+  [area, ['farmyard:', 'farmyard:day:night', 'farmyard:day,', 'farmyard:day||night_wind:night']],
+] as const) {
+  for (const bad of invalid) assertRuleFailure(original.replace(valid, bad), '"' + bad + '"');
+}
+const river = original.slice(
+  original.indexOf('export design RiverFlow'),
+  original.indexOf('export design StreamBabble'),
+);
+assertRuleFailure(
+  original.replace(river, river + river.replace('0.65', '0.4')),
+  'export design RiverFlow',
+);
+const key = 'river_high_flow: string = "' + flow + '";';
+assertRuleFailure(
+  original.replace(key, key + '\n    ' + key.replace(':6', ':2')),
+  'river_high_flow',
+);
+const assignment = key.replace(': string', '');
+const untyped = original.replace(key, assignment);
+assert.deepEqual(
+  manifest(() => untyped),
+  baseline,
+);
+assertRuleFailure(
+  untyped.replace(assignment, assignment + '\n    ' + assignment.replace(':6', ':2')),
+  'river_high_flow',
+);
+assertRuleFailure(
+  original.replace(key, key + '\n    unknown: string = "river_flow:polyline:3";'),
+  '"river_flow:polyline:3"',
+);
+assert.equal(rules.presets.river_flow.layers[0]!.gain, 0.65);
+const zero = manifest((s) =>
+  s.replace(hearth, 'hearth_fire:0,0,0').replace(flow, 'river_flow:polyline:0'),
+);
+const hearthPosition = (doc: typeof baseline) => {
+  const emitter = doc.emitters.find((e) => e.preset === 'hearth_fire');
+  assert.ok(emitter?.shape === 'point');
+  return emitter.position;
+};
+assert.deepEqual(hearthPosition(baseline), [1, 3.2, 3]);
+assert.deepEqual(hearthPosition(zero), [1, 2, 3]);
+const riverPreset = (doc: typeof baseline) =>
+  doc.emitters.find((e) => e.seed === 'water_river_zero')?.preset;
+assert.equal(riverPreset(baseline), 'stream_babble');
+assert.equal(riverPreset(zero), 'river_flow');
+
 console.log('world ambience rules and shore geometry ok');
