@@ -1,7 +1,8 @@
 import type { WorldCompiledPlacement, WorldStructureRef, WorldZ3VoxelBlock } from './contract';
 import { stampGeometry } from './stampShape';
 import { planBlockStamp, type StampCatalog } from './worldTreePlan';
-import { civilBox, PlacementSolids, type SupportColumn } from './placementSolids';
+import { groundLayer } from './village/shell';
+import { sliceInterval, civilBox, PlacementSolids, type SupportColumn } from './placementSolids';
 import type { PlacementGeometry } from './placementShape';
 import {
   columnAddress,
@@ -12,7 +13,6 @@ import {
 import { columnGridIndex, columnTopHeight, type ColumnTerrain } from './columnTop';
 import {
   placementWorldPoint,
-  placementLocalOffset,
   placementBounds,
   placementsOverlap,
   placementWorldDirection,
@@ -141,11 +141,15 @@ export class PlacementResolver {
     if (padElevation !== undefined && p.position[1] !== padElevation)
       return placementError(source, cell, 'detached building pad');
     if (!ref) return placementError(source, cell, 'missing structure ' + p.structure);
-    if (ref.grid && !ref.grid.voxels.some((v) => v > 0))
-      return placementError(source, cell, 'empty structure grid');
     const [w, , d] = (ref.grid ?? ref).size;
     if (w !== p.footprint[0] || d !== p.footprint[1])
       return placementError(source, cell, 'structure footprint mismatch');
+    if (ref.grid && padElevation !== undefined) {
+      const start = groundLayer(ref.grid) * w * d;
+      if (start < 0 || !ref.grid.voxels.subarray(start, start + w * d).some((v) => v > 0))
+        return placementError(source, cell, 'no solid contact at building pad');
+    } else if (ref.grid && !ref.grid.voxels.some((v) => v > 0))
+      return placementError(source, cell, 'empty structure grid');
     const conflict = this.solids.add(p, ref, supports);
     return conflict ? placementError(source, cell, 'intrudes into ' + conflict) : null;
   }
@@ -271,17 +275,9 @@ export class PlacementResolver {
   private slice(claim: Occupant, cell: Cell) {
     if (!claim.rise) return claim;
     const coord = (i: number) => columnCoordinate(this.terrain, i, this.step);
-    const [mid] = placementLocalOffset(claim.box, coord(cell.x), coord(cell.z));
-    const [dx, , dz] = placementWorldDirection(claim.box, [1, 0, 0]);
-    const reach = ((Math.abs(dx) + Math.abs(dz)) * this.step) / 2;
-    const width = claim.box.footprint[0];
-    const delta = (x: number) => claim.rise! * Math.max(-0.5, Math.min(0.5, x / width));
-    const a = delta(mid - reach),
-      b = delta(mid + reach);
     return {
       ...claim,
-      bottom: claim.bottom + Math.abs(claim.rise) / 2 + Math.min(a, b),
-      top: claim.top - Math.abs(claim.rise) / 2 + Math.max(a, b),
+      ...sliceInterval(claim.box, claim, coord(cell.x), coord(cell.z), this.step),
     };
   }
   reserveAsset(
@@ -442,7 +438,7 @@ export class PlacementResolver {
     ground: boolean,
     pending: [number, Occupant][],
   ): string | null {
-    const obstacle = this.solids.conflict(box, claim.bottom, claim.top);
+    const obstacle = this.solids.conflict(box, claim.bottom, claim.top, claim.rise);
     if (obstacle)
       return placementError(claim.source, this.address(box.position), 'intrudes into ' + obstacle);
     const before = pending.length;

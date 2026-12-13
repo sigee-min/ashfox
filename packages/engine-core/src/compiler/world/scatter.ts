@@ -22,7 +22,7 @@ import {
 
 import { worldLod0ColumnGrid } from './columnGrid';
 import { PlacementResolver } from './placement';
-import { groundGeometry } from './placementFacts';
+import { groundGeometry, reserveScatter } from './placementFacts';
 import { classifyTreeAsset, pickTreePaletteSpecies, type TreeSpeciesId } from './treeCatalog';
 import {
   createStreetTreeObstacleIndex,
@@ -212,7 +212,15 @@ const tryPlaceCandidate = (
   if (ctx.streetObstacles.hits({ asset, position: [sx, 0, sz], scale: ctx.policy.maxScale })) {
     return null;
   }
-  if (ctx.resolver.reserveAsset(ctx.rule.name, asset, box, geometry, scale)) {
+  const inst: WorldScatterInstance = {
+    scatterName: ctx.rule.name,
+    asset,
+    position: box.position,
+    rotationY,
+    scale,
+    biome,
+  };
+  if (reserveScatter(ctx.resolver, ctx.fixtures, inst)) {
     if (!retry || parent || !ctx.policy.blockStamped) return null;
     return retryNearby(ctx, sx, sz, (x, z) =>
       tryPlaceCandidate(ctx, x, z, buckets, placed, cell, rng, undefined, false),
@@ -223,14 +231,6 @@ const tryPlaceCandidate = (
   bucket.push(placed.length);
   buckets.set(key, bucket);
   placed.push([sx, sz]);
-  const inst: WorldScatterInstance = {
-    scatterName: ctx.rule.name,
-    asset,
-    position: box.position,
-    rotationY,
-    scale,
-    biome,
-  };
   ctx.streetObstacles.add(scatterStreetObstacle(inst));
   return inst;
 };

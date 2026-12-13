@@ -133,3 +133,22 @@ assert.deepEqual(ringFirst.scatters, ringSecond.scatters);
 const ringStats = assertClusterBounds(ringFirst.scatters, 30, 5, 5);
 assert.ok(ringStats.seeds >= 2, `expected >= 2 ring seeds, got ${ringStats.seeds}`);
 assert.ok(ringStats.members >= 1, `expected >= 1 ring member, got ${ringStats.members}`);
+
+import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
+{
+  const product = (asset: string) =>
+    compileTestWorld(
+      parseWorldSource(
+        validSource.replace('asset = english_oak;', 'asset = ' + asset + ';'),
+        'fixture_cluster.ashfox',
+      ),
+    );
+  const ground = product('modern_bollard');
+  assert.ok(ground.scatters.length);
+  assert.equal(product('eave_lantern').scatters.length, 0);
+  const detached = { ...ground.scatters[0]!, asset: 'eave_lantern' };
+  const audit = evaluateWorldAudit({ ...ground, scatters: [detached] });
+  const gate = audit.hardGates.find((g) => g.id === 'block_placement')!;
+  assert.equal(gate.passed, false);
+  assert.match(gate.message, /grove cell .*freestanding asset/);
+}

@@ -48,46 +48,73 @@ const wallContact = (entry: Building, [x, y, z]: Point, [dx, , dz]: Point): bool
   );
 };
 
+interface Interval {
+  readonly bottom: number;
+  readonly top: number;
+  readonly rise?: number;
+}
+
+/** Project a square column onto the span axis and clip it to the endpoints. */
+export const sliceInterval = (
+  box: PlacementBox,
+  interval: Interval,
+  x: number,
+  z: number,
+  step: number,
+) => {
+  const { bottom, top, rise } = interval;
+  if (!rise) return interval;
+  const [mid] = placementLocalOffset(box, x, z);
+  const [dx, , dz] = placementWorldDirection(box, [1, 0, 0]);
+  const reach = ((Math.abs(dx) + Math.abs(dz)) * step) / 2;
+  const delta = (u: number) => rise * Math.max(-0.5, Math.min(0.5, u / box.footprint[0]));
+  const a = delta(mid - reach),
+    b = delta(mid + reach);
+  return {
+    bottom: bottom + Math.abs(rise) / 2 + Math.min(a, b),
+    top: top - Math.abs(rise) / 2 + Math.max(a, b),
+  };
+};
+
+const overlapsHeight = ({ placement, structureRef }: Building, bottom: number, top: number) => {
+  const base = placement.position[1];
+  return top > base && bottom < base + structureRef.size[1];
+};
+
 const columnIntersects = (
   entry: Building,
   box: PlacementBox,
   x: number,
   z: number,
-  bottom: number,
-  top: number,
+  interval: Interval,
 ) => {
   const at = placementWorldPoint(entry.placement, [x, 0, z]);
   if (!placementsOverlap(box, { position: at, footprint: [1, 1], facingDeg: 0 })) return false;
+  const { bottom, top } = sliceInterval(box, interval, at[0], at[2], 1);
+  if (!entry.structureRef.grid) return overlapsHeight(entry, bottom, top);
   for (let y = Math.floor(bottom); y < top - edge; y++) {
     if (buildingAt(entry, at[0], y + 0.5, at[2]) !== 'open') return true;
   }
   return false;
 };
 
-const intersects = (entry: Building, box: PlacementBox, bottom: number, top: number) => {
+const intersects = (entry: Building, box: PlacementBox, bottom: number, top: number, rise = 0) => {
   const { placement, structureRef } = entry;
   if (!placementsOverlap(placement, box)) return false;
   const grid = structureRef.grid;
-  if (!grid)
-    return top > placement.position[1] && bottom < placement.position[1] + structureRef.size[1];
-  const [ox, , oz] = structureFrameOffset(grid);
+  if (!grid && !rise) return overlapsHeight(entry, bottom, top);
+  const [w, , d] = (grid ?? structureRef).size;
+  const [ox, , oz] = grid ? structureFrameOffset(grid) : ([-w / 2, 0, -d / 2] as const);
+  const interval = { bottom, top, rise };
   const [lx, lz] = placementLocalOffset(placement, box.position[0], box.position[2]);
   const local = placementBounds({
     ...box,
     position: [lx, 0, lz],
     facingDeg: box.facingDeg - placement.facingDeg,
   });
-  for (
-    let z = Math.max(0, Math.floor(local.minZ - oz));
-    z < Math.min(grid.size[2], local.maxZ - oz);
-    z++
-  ) {
-    for (
-      let x = Math.max(0, Math.floor(local.minX - ox));
-      x < Math.min(grid.size[0], local.maxX - ox);
-      x++
-    ) {
-      if (columnIntersects(entry, box, x + ox + 0.5, z + oz + 0.5, bottom, top)) return true;
+  for (let z = Math.max(0, Math.floor(local.minZ - oz)); z < Math.min(d, local.maxZ - oz); z++) {
+    for (let x = Math.max(0, Math.floor(local.minX - ox)); x < Math.min(w, local.maxX - ox); x++) {
+      if (columnIntersects(entry, box, x + ox + 0.5, z + oz + 0.5, interval)) return true;
     }
   }
   return false;
@@ -189,8 +216,9 @@ export class PlacementSolids {
       .queryRadius(point[0], point[2], 1)
       .find((b) => wallContact(b, point, inward))?.placement;
   }
-  conflict(box: PlacementBox, bottom: number, top: number) {
-    return this.buildings.findFirst(placementBounds(box), (b) => intersects(b, box, bottom, top))
-      ?.placement.alias;
+  conflict(box: PlacementBox, bottom: number, top: number, rise = 0) {
+    return this.buildings.findFirst(placementBounds(box), (b) =>
+      intersects(b, box, bottom, top, rise),
+    )?.placement.alias;
   }
 }

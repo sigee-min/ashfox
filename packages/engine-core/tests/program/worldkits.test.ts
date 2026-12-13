@@ -306,6 +306,38 @@ const flatColumns = (size = 16, chunkSize = 8, gridSize = 33) => ({
   );
 }
 
+for (const x of [3.5, -2.5]) {
+  const terrain = flatColumns();
+  terrain.heights[17 * 33 + 25] = 7;
+  const resolver = new PlacementResolver(terrain);
+  const post = { footprint: [1, 1], pivot: [0, 0, 0], height: 4 } as const;
+  for (const end of [-3.5, 4.5])
+    assert.equal(resolver.reserveGround('post', resolver.ground([end, 0.5], 0, post), post), null);
+  const size = [1, 4, 1] as const;
+  const grid = {
+    ...arch.structures![first!.structure]!.grid!,
+    size,
+    originY: 0,
+    states: ['minecraft:air', 'minecraft:stone'],
+    voxels: publishReadonly(new Int32Array(4).fill(1)),
+  };
+  const obstacle: WorldCompiledPlacement = {
+    alias: 'obstacle',
+    settlement: 'probe',
+    structure: 'stone',
+    position: [x, 5, 0.5],
+    facingDeg: 0,
+    footprint: [1, 1],
+    padElevation: 5,
+    maxClearanceDelta: 0,
+  };
+  assert.equal(resolver.reserveStructure(obstacle, { id: 'stone', size, grid }, 5), null);
+  const wire = { position: [0.5, 6, 0.5], footprint: [8, 0.1], facingDeg: 0 } as const;
+  const result = resolver.reserveMount('rising', wire, [3, 4], 2, true);
+  if (x > 0) assert.equal(result, null);
+  else assert.match(result!, /intrudes into obstacle/);
+}
+
 import { attachBridgeKits, cutBridgeBanks } from '../../src/compiler/world/bridgeKit';
 import { columnLevel } from '../../src/compiler/world/placement';
 import { worldLod0ColumnGrid } from '../../src/compiler/world/columnGrid';

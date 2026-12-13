@@ -7,6 +7,7 @@ import { scaleGeometry } from './placementShape';
 import { boulevardFacing, boulevardGeometry } from './village/boulevard/furniture';
 import type {
   WorldProduct,
+  WorldScatterInstance,
   WorldCompiledPoi,
   WorldCompiledSettlement,
   WorldStructureRef,
@@ -206,7 +207,11 @@ export const reserveFixture = (
 ) => {
   const spec = fixtureSpecOf(fixtures, p.asset);
   const geometry = groundGeometry(fixtures, p.asset, p.scale);
-  if (!spec?.hangs) return resolver.reserveAsset(id, p.asset, p, geometry, p.scale);
+  if (!spec?.hangs) {
+    if (p.stretchX !== undefined || p.riseY !== undefined)
+      return resolver.failure(id, p.position, 'unsupported ground transform');
+    return resolver.reserveAsset(id, p.asset, p, geometry, p.scale);
+  }
   const [lo, hi] = spec.mountHeightM ?? [0, 0];
   const [w, d] = geometry.footprint;
   const [dx, , dz] = mountOffset(geometry, p.facingDeg, p.stretchX);
@@ -224,6 +229,27 @@ export const reservePoi = (
   fixtures: FixtureCatalog,
   poi: WorldCompiledPoi,
 ) => reserveFixture(resolver, fixtures, poi, poi.name);
+
+export const reserveScatter = (
+  resolver: PlacementResolver,
+  fixtures: FixtureCatalog,
+  p: WorldScatterInstance,
+) => {
+  if (fixtureSpecOf(fixtures, p.asset)?.hangs)
+    return resolver.failure(
+      p.scatterName,
+      p.position,
+      'ground scatter requires a freestanding asset',
+    );
+  const pose = { position: p.position, facingDeg: (p.rotationY * 180) / Math.PI };
+  return resolver.reserveAsset(
+    p.scatterName,
+    p.asset,
+    pose,
+    groundGeometry(fixtures, p.asset, p.scale),
+    p.scale,
+  );
+};
 
 export const placementViolations = (world: WorldProduct): string[] => {
   const resolver = new PlacementResolver(world.heightfield, world);
@@ -250,17 +276,6 @@ export const placementViolations = (world: WorldProduct): string[] => {
       check(reserveFixture(resolver, world.fixtures, p, p.id));
     }
   }
-  for (const p of world.scatters) {
-    const pose = { position: p.position, facingDeg: (p.rotationY * 180) / Math.PI };
-    check(
-      resolver.reserveAsset(
-        p.scatterName,
-        p.asset,
-        pose,
-        groundGeometry(world.fixtures, p.asset, p.scale),
-        p.scale,
-      ),
-    );
-  }
+  for (const p of world.scatters) check(reserveScatter(resolver, world.fixtures, p));
   return issues;
 };

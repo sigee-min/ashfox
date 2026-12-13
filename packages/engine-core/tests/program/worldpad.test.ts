@@ -210,10 +210,65 @@ const checkWall = (base: WorldCompiledPlacement, ref: WorldStructureRef) => {
   }
 };
 
+import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
+import { groundGeometry } from '../../src/compiler/world/placementFacts';
+import type { WorldProduct, WorldVillageProp } from '../../src/compiler/world/contract';
+
+const placementGate = (product: WorldProduct) =>
+  evaluateWorldAudit(product).hardGates.find((g) => g.id === 'block_placement')!;
+
+const checkContact = (template: NonNullable<WorldStructureRef['grid']>) => {
+  const size = [9, 8, 7] as const;
+  const cells = new Int32Array(9 * 8 * 7);
+  cells[9 * 7] = 1;
+  const grid = { ...template, size, originY: 0, voxels: publishReadonly(cells) };
+  const raised = { id: 'quillery', size, grid };
+  const catalog = new Map(structures);
+  catalog.set('quillery', raised);
+  const compile = () =>
+    compileWithStdLook(source, { file: 'reedbank.ashfox', structures: catalog });
+  assert.throws(compile, /wing_east cell .*no solid contact/);
+  const audit = placementGate({ ...world, structures: { ...world.structures, quillery: raised } });
+  assert.equal(audit.passed, false);
+  assert.match(audit.message, /wing_east cell .*no solid contact/);
+  const basement = new Int32Array(cells);
+  basement[0] = 1;
+  catalog.set('quillery', {
+    ...raised,
+    grid: { ...grid, originY: -1, voxels: publishReadonly(basement) },
+  });
+  assert.equal(placementGate(compile()).passed, true);
+};
+
+{
+  const resolver = new PlacementResolver(hf);
+  const asset = 'modern_bollard';
+  const shape = groundGeometry(world.fixtures, asset, 1);
+  const prop = (id: string, x: number) => ({
+    id,
+    asset,
+    kind: 'bollard',
+    scale: 1,
+    ...resolver.ground([x, 0.5], 0, shape),
+  });
+  const first = prop('first', 0.5);
+  const adjacent = prop('adjacent', 1.5);
+  const audit = (p: WorldVillageProp) =>
+    placementGate({
+      ...world,
+      settlements: [{ ...settlement, village: { ...settlement.village!, props: [p, adjacent] } }],
+    });
+  assert.equal(audit(first).passed, true);
+  const stretched = audit({ ...first, stretchX: 8 });
+  assert.equal(stretched.passed, false);
+  assert.match(stretched.message, /first cell .*unsupported ground transform/);
+}
+
 for (const modern of [false, true]) {
   const world = compileShops(modern);
   const s = world.settlements[0]!;
   assert.equal(s.placements.length, 4);
+  if (!modern) checkContact(world.structures![s.placements[0]!.structure]!.grid!);
 
   for (const p of s.placements) {
     if (!modern) checkWall(p, world.structures![p.structure]!);

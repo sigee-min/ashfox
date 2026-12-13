@@ -36,7 +36,7 @@ import { isUrbanRoadwayCell, markStreetTreeGrateCell } from './streetTreeSite';
 import { distToSegment2d, type PlannedVillage, type VillageTerrainEnv, type Xz } from './contract';
 import { crowdsFixture } from './fixtureSpacing';
 import { blocksStreetCrown, type WorldPropAsset } from './propCatalog';
-import { buildingAt, isUnbuiltGround } from './shell';
+import { isUnbuiltGround } from './shell';
 import { assertVillageTree, type VillageTreeScope } from './treeUse';
 
 /** Where a prop may stand: `ground` keeps off paving, `paved` may use the plaza, `center` owns it. */
@@ -210,36 +210,7 @@ const isSiteClear = (
   );
 };
 
-const insetSamples = (box: PlacementBox): readonly Xz[] =>
-  groundSamples({
-    ...box,
-    footprint: [Math.max(0.02, box.footprint[0] - 0.06), Math.max(0.02, box.footprint[1] - 0.06)],
-  });
-
-const hitsBuildingAtHeight = (
-  ctx: DressingCtx,
-  box: PlacementBox,
-  minY: number,
-  maxY: number,
-): boolean => {
-  const near = overlappingBuildings(ctx, box);
-  if (near.length === 0) return false;
-  const pts = insetSamples(box);
-  const steps = Math.max(1, Math.ceil((maxY - minY) / 0.5));
-  for (let s = 0; s <= steps; s += 1) {
-    const y = minY + ((maxY - minY) * s) / steps;
-    if (pts.some(([x, z]) => near.some((e) => buildingAt(e, x, y, z) !== 'open'))) return true;
-  }
-  return false;
-};
-
-const hitsMountedMasonry = (
-  ctx: DressingCtx,
-  box: PlacementBox,
-  minY: number,
-  maxY: number,
-): boolean => {
-  if (hitsBuildingAtHeight(ctx, box, minY, maxY)) return true;
+const hitsMountedMasonry = (ctx: DressingCtx, box: PlacementBox, minY: number): boolean => {
   const gap = 0.1;
   const bounds = expandBounds(placementBounds(box), gap);
   return (
@@ -268,7 +239,7 @@ const hitsKeepClearAtHeight = (ctx: DressingCtx, box: PlacementBox, minY: number
 const isMountSiteClear = (
   ctx: DressingCtx,
   box: PlacementBox,
-  [minY, maxY]: Xz,
+  minY: number,
   overheadSpan: boolean,
 ): boolean => {
   if (!isBoxInBounds(ctx.env, box, 2)) return false;
@@ -284,7 +255,7 @@ const isMountSiteClear = (
       return false;
     }
   }
-  if (hitsKeepClearAtHeight(ctx, box, minY) || hitsMountedMasonry(ctx, box, minY, maxY)) {
+  if (hitsKeepClearAtHeight(ctx, box, minY) || hitsMountedMasonry(ctx, box, minY)) {
     return false;
   }
   return true;
@@ -377,10 +348,9 @@ export const tryMountProp = (
     facingDeg: ((pose.facingDeg % 360) + 360) % 360,
     footprint: [spec.half[0] * 2 * (req.stretchX ?? 1), spec.half[1] * 2],
   };
-  const [lo, hi] = spec.mountHeightM ?? [0, 0];
+  const [lo] = spec.mountHeightM ?? [0, 0];
   const halfRise = Math.abs(req.riseY ?? 0) * 0.5;
-  const spanY: Xz = [levelY - halfRise + lo, levelY + halfRise + hi];
-  if (!isMountSiteClear(ctx, box, spanY, req.overheadSpan === true)) return false;
+  if (!isMountSiteClear(ctx, box, levelY - halfRise + lo, req.overheadSpan === true)) return false;
   const { at, facingDeg } = pose;
   const [dx, , dz] = mountOffset(
     groundGeometry(ctx.clearance.fixtures, req.asset, 1),
