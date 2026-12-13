@@ -22,7 +22,7 @@ import type {
   AssetWaveArgDecl,
   AssetWaveBindingDecl,
 } from './contract';
-import { join, nameOr, readBraced, readProperty, type AssetReader } from './parserSupport';
+import { join, readBraced, readProperty, type AssetReader, type Token } from './parserSupport';
 import {
   readChannelName,
   readCombatOp,
@@ -234,9 +234,8 @@ const readPoseKey = (reader: AssetReader): AssetPoseKeyDecl => {
   });
 };
 
-const readArgProperties = (reader: AssetReader): AssetPropertyDecl[] => {
-  const props: AssetPropertyDecl[] = [];
-  if (!reader.match('(')) return props;
+const readArgProperties = (reader: AssetReader, props: AssetPropertyDecl[]): void => {
+  if (!reader.match('(')) return;
   if (!reader.check(')')) {
     do {
       const name = reader.id('Expected parameter name.');
@@ -253,7 +252,6 @@ const readArgProperties = (reader: AssetReader): AssetPropertyDecl[] => {
     } while (reader.match(','));
   }
   reader.expect(')', 'Expected ) to close parameters.');
-  return props;
 };
 
 interface LayerBodyState {
@@ -262,20 +260,41 @@ interface LayerBodyState {
   readonly waves: AssetWaveBindingDecl[];
   readonly poseKeys: AssetPoseKeyDecl[];
   readonly gaitProps: AssetPropertyDecl[];
-  gaitKind: string | null;
-  gaitSpan: SourceSpan;
+  gait: Pick<AssetGaitDecl, 'kind' | 'span'> | null;
 }
 
-const readGaitBlock = (reader: AssetReader, state: LayerBodyState): void => {
-  const start = reader.expectWord('gait', 'Expected gait.');
-  const kind = reader.id('Expected gait kind.');
-  state.gaitKind = kind.value;
-  state.gaitSpan = start.span;
-  const close = readBraced(reader, 'gait', () => {
-    if (reader.assignment()) state.gaitProps.push(readProperty(reader));
-    else reader.scopeError('gait');
-  });
-  state.gaitSpan = join(start.span, close.span);
+const readGait = (reader: AssetReader, state: LayerBodyState, header: Token | null): void => {
+  if (state.gait) {
+    reader.fail(
+      'asset.duplicate-gait',
+      'A layer may declare only one gait.',
+      reader.current(),
+      docsHint('animation'),
+    );
+    return reader.abort();
+  }
+  const start = header ?? reader.expectWord('gait', 'Expected gait.');
+  const assignment = !header && reader.match('=');
+  const token = header ?? reader.id('Expected gait kind.');
+  const kind = choice(reader, schemas.gaitKind, 'kind', token);
+  let end = token.span;
+  if (assignment) reader.finish();
+  else if (!header) {
+    end = readBraced(reader, 'gait', () => {
+      if (reader.assignment()) state.gaitProps.push(readProperty(reader));
+      else reader.scopeError('gait');
+    }).span;
+  }
+  state.gait = { kind, span: join(start.span, end) };
+};
+
+const readLayerStatement = (reader: AssetReader, state: LayerBodyState): void => {
+  if (reader.checkWord('track')) state.tracks.push(readTrack(reader));
+  else if (reader.checkWord('wave')) state.waves.push(readWaveBinding(reader));
+  else if (reader.checkWord('at')) state.poseKeys.push(readPoseKey(reader));
+  else if (reader.checkWord('gait')) readGait(reader, state, null);
+  else if (reader.assignment()) state.properties.push(readProperty(reader));
+  else reader.scopeError('motion layer');
 };
 
 const readLayer = (reader: AssetReader): AssetMotionLayerDecl => {
@@ -283,46 +302,31 @@ const readLayer = (reader: AssetReader): AssetMotionLayerDecl => {
   const id = reader.id('Expected layer name.');
   const modes = schemas.layer.fields.mode.type.values;
   let mode: AssetMotionLayerDecl['mode'] = modes.find((m) => m === id.value) ?? 'base';
-  let gaitKind: string | null = null;
-  if (reader.match(':')) {
-    const spec = reader.id('Expected layer mode or gait kind.');
-    const selected = modes.find((m) => m === spec.value);
-    if (selected) mode = selected;
-    else gaitKind = spec.value;
-  }
-  const args = readArgProperties(reader);
   const state: LayerBodyState = {
     properties: [],
     tracks: [],
     waves: [],
     poseKeys: [],
-    gaitProps: [...args],
-    gaitKind,
-    gaitSpan: id.span,
+    gaitProps: [],
+    gait: null,
   };
+  if (reader.match(':')) {
+    const spec = reader.id('Expected layer mode or gait kind.');
+    const selected = modes.find((m) => m === spec.value);
+    if (selected) mode = selected;
+    else readGait(reader, state, spec);
+  }
+  readArgProperties(reader, state.gaitProps);
   let endSpan = id.span;
   if (reader.check('{')) {
-    endSpan = readBraced(reader, 'layer', () => {
-      if (reader.checkWord('track')) state.tracks.push(readTrack(reader));
-      else if (reader.checkWord('wave')) state.waves.push(readWaveBinding(reader));
-      else if (reader.checkWord('at')) state.poseKeys.push(readPoseKey(reader));
-      else if (reader.checkWord('gait')) readGaitBlock(reader, state);
-      else if (reader.assignment()) state.properties.push(readProperty(reader));
-      else reader.scopeError('motion layer');
-    }).span;
+    endSpan = readBraced(reader, 'layer', () => readLayerStatement(reader, state)).span;
   } else {
     reader.finish();
   }
   const layer = buildLayerDecl(id.value, mode, state, join(start.span, endSpan));
   readFields(reader, schemas.layer, layer.properties, id.span);
-  readLayerGait(reader, layer.gait);
+  if (layer.gait) readFields(reader, schemas.gait, layer.gait.properties, layer.gait.span);
   return layer;
-};
-
-const readLayerGait = (reader: AssetReader, gait: AssetMotionLayerDecl['gait']) => {
-  if (!gait) return;
-  choice(reader, schemas.gaitKind, 'kind', { value: gait.kind, span: gait.span });
-  readFields(reader, schemas.gait, gait.properties, gait.span);
 };
 
 const classifyLayerProp = (
@@ -330,12 +334,7 @@ const classifyLayerProp = (
   state: LayerBodyState,
   layerProps: AssetPropertyDecl[],
 ): void => {
-  if (prop.name === 'gait') {
-    const name = nameOr(prop.value, '');
-    if (name !== null && name.length > 0) state.gaitKind = name;
-    return;
-  }
-  const isGaitScoped = Object.hasOwn(schemas.gait.fields, prop.name) || state.gaitKind !== null;
+  const isGaitScoped = Object.hasOwn(schemas.gait.fields, prop.name) || state.gait !== null;
   if (!isGaitScoped || Object.hasOwn(schemas.layer.fields, prop.name)) {
     layerProps.push(prop);
     return;
@@ -352,14 +351,13 @@ const buildLayerDecl = (
   const layerProps: AssetPropertyDecl[] = [];
   for (const prop of state.properties) classifyLayerProp(prop, state, layerProps);
   const gait: AssetGaitDecl | null =
-    state.gaitKind === null
+    state.gait === null
       ? null
       : Object.freeze({
-          kind: state.gaitKind,
+          ...state.gait,
           properties: Object.freeze(state.gaitProps),
-          span: state.gaitSpan,
         });
-  if (state.gaitKind === null) layerProps.push(...state.gaitProps);
+  if (state.gait === null) layerProps.push(...state.gaitProps);
   return Object.freeze({
     kind: 'layer',
     id,

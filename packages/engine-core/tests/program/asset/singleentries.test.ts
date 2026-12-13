@@ -182,3 +182,52 @@ for (const [body, code] of [
   assert.deepEqual(parsed.diagnostics, parseModel(body).diagnostics);
   assert.equal(parsed.diagnostics[0]?.path, path);
 }
+
+for (const layer of [
+  'layer base : biped_walk { stride = 1; weight = 1; }',
+  'layer base { gait biped_walk { stride = 1; } weight = 1; }',
+  'layer base { gait = biped_walk; stride = 1; weight = 1; }',
+]) {
+  const parsed = parseModel(motion(layer));
+  assert.deepEqual(parsed.diagnostics, [], layer);
+  const decl = parsed.unit?.declarations[0];
+  assert.ok(decl?.kind === 'motion');
+  const [base] = decl.layers;
+  assert.equal(base?.gait?.kind, 'biped_walk');
+  assert.deepEqual(
+    base?.gait?.properties.map((p) => p.name),
+    ['stride'],
+  );
+  assert.deepEqual(
+    base?.properties.map((p) => p.name),
+    ['weight'],
+  );
+}
+
+for (const [layer, token, code] of [
+  ['layer base : unknown { gait biped_walk {} }', 'unknown', 'invalid-property'],
+  ['layer base { gait unknown {} gait biped_walk {} }', 'unknown', 'invalid-property'],
+  ['layer base { gait = unknown; gait = biped_walk; }', 'unknown', 'invalid-property'],
+  [
+    'layer base { gait biped_walk { stride = 1; } gait biped_run { lift = 2; } }',
+    'gait',
+    'duplicate-gait',
+  ],
+  ['layer base { gait = biped_walk; gait = biped_walk; }', 'gait', 'duplicate-gait'],
+  ['layer base : biped_walk { gait = biped_run; }', 'gait', 'duplicate-gait'],
+  ['layer base { gait = biped_walk; gait unknown {} }', 'gait', 'duplicate-gait'],
+  ['layer base : biped_walk { gait biped_run {} }', 'gait', 'duplicate-gait'],
+  ['layer base { gait biped_walk {} gait = biped_run; }', 'gait', 'duplicate-gait'],
+] as const) {
+  const input = 'ashfox 1 model Probe { ' + motion(layer) + ' }';
+  const parsed = parseAssetSource(input, path);
+  assert.equal(parsed.unit, null, layer);
+  assert.equal(parsed.diagnostics.length, 1, layer);
+  const [first] = parsed.diagnostics;
+  assert.ok(first);
+  assert.equal(first.code, 'asset.' + code, layer);
+  assert.equal(first.path, path);
+  const offset = input.lastIndexOf(token);
+  assert.equal(first.span.start.offset, offset, layer);
+  assert.equal(first.span.end.offset, offset + token.length, layer);
+}

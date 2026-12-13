@@ -1,4 +1,4 @@
-import type { WaveKind } from '../../../animation/contract';
+import type { GaitKind, WaveKind } from '../../../animation/contract';
 import type { ProgramExpr } from '../syntax/contract';
 import type { SourceSpan } from '../../source/contract';
 import type {
@@ -65,7 +65,7 @@ export interface AssetPoseKeyDecl {
 }
 
 export interface AssetGaitDecl {
-  readonly kind: string;
+  readonly kind: GaitKind;
   readonly properties: readonly AssetPropertyDecl[];
   readonly span: SourceSpan;
 }
