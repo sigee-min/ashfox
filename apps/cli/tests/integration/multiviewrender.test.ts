@@ -1,3 +1,5 @@
+import { ChromeRenderer } from '../../src/observe/chrome';
+import { renderMedia } from '../../src/observe/operations';
 import { assertWorldPng } from './support/worldframe';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -194,12 +196,58 @@ const checkDistinctSets = async (world: string): Promise<void> => {
   }
 };
 
+const checkLookupScale = async (world: string) => {
+  const assetBuild: typeof import('@ashfox/asset-build') = require('@ashfox/asset-build');
+  const snapshot = sealObservation({ file: world });
+  const base = assetBuild.prepareWorldSnapshot(snapshot, undefined, { previewViews: ['top_map'] });
+  const renderer = new ChromeRenderer();
+  const signal = new AbortController().signal;
+  for (const count of [16, 32]) {
+    let reads = 0;
+    const names = Array.from({ length: count }, (_, i) => (i === 0 ? 'default' : 'map_' + i));
+    const previews = names.map((name, i) => ({
+      get name() {
+        reads++;
+        return name;
+      },
+      camera: 'top' as const,
+      width: 64 + i,
+      height: 64,
+    }));
+    previews.push({ name: 'default', camera: 'top', width: 128, height: 64 });
+    const declarations = { ...base.declarations, previews };
+    const hook = mock.getter(assetBuild, 'prepareWorldSnapshot', () => () => ({
+      ...base,
+      declarations,
+    }));
+    try {
+      const [first, ...rest] = names.reverse();
+      const prepared = await prepareObservation(snapshot, {
+        previewViews: [first!, ...rest],
+        warmupChannel: 'lookup-test',
+      });
+      for (const [i, name] of names.entries()) {
+        const media = await renderMedia(prepared, name, renderer, signal);
+        assert.equal(Buffer.from(media.bytes).readUInt32BE(16), 64 + count - 1 - i);
+      }
+      assert.ok(reads <= 5 * count, 'name reads: ' + reads);
+      await assert.rejects(() => renderMedia(prepared, 'missing', renderer, signal), {
+        code: 'observe.view',
+        message: /Unknown preview view: missing.*Declared views: default, default, map_1, map_2,/,
+      });
+    } finally {
+      hook.mock.restore();
+    }
+  }
+};
+
 const runTests = async (): Promise<void> => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-multiview-'));
   try {
     const world = path.join(root, 'multiview_probe.ashfox');
     fs.writeFileSync(world, WORLD);
     await checkUsageErrors(world, root);
+    await checkLookupScale(world);
     await checkDistinctSets(world);
     const output = path.join(root, 'views');
     const eastWetSingle = path.join(root, 'east_wet.png');

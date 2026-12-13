@@ -1,3 +1,9 @@
+import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
+import {
+  compileWaterBodyPrimitives,
+  splitWaterBuffersByBody,
+  waterPlanarUvs,
+} from '../../src/export/targets/gltf/world/worldWaterLook';
 import type { WorldProduct, WorldRiver, WorldLake } from '../../src/compiler/world/contract';
 import {
   resolveTriangleWaterBody,
@@ -285,6 +291,69 @@ const exhaustive = (product: WorldProduct, x: number, y: number, z: number, mari
   return product.water.findIndex((b) => b.id === id);
 };
 
+const verifyWaterUvs = (product: WorldProduct) => {
+  // Two triangles share an edge between the long river and open water.
+  const positions = [-8, 0, -2, 8, 0, -2, 0, 0, -5, 0, 0, -32];
+  const normals = [0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1];
+  const planar = [-1, -0.25, 1, -0.25, -0.625, -0, 0, -0];
+  const authored = [0, 1, 1, 1, 0, 0, 1, 0];
+  const materials = new Map([0, 1].map((i) => [i, { surface: i, cascade: -1 }] as const));
+  const reference = (uvs: number[]) => {
+    const writer = new GltfBinaryWriter();
+    const slices = [
+      [1, 0, 3],
+      [0, 1, 2],
+    ].map((vertices, bodyIndex) => ({
+      bodyIndex,
+      product,
+      isCascade: false,
+      buf: {
+        positions: vertices.flatMap((i) => positions.slice(i * 3, i * 3 + 3)),
+        normals: vertices.flatMap((i) => normals.slice(i * 3, i * 3 + 3)),
+        uvs: vertices.flatMap((i) => uvs.slice(i * 2, i * 2 + 2)),
+        colors: [],
+        indices: [0, 1, 2],
+      },
+    }));
+    const primitives = compileWaterBodyPrimitives(writer, slices, materials);
+    return { primitives, bytes: writer.toUint8Array() };
+  };
+  const compile = (uvs: number[]) => {
+    Object.freeze(uvs);
+    let allocations = 0;
+    const check = (coords: number[], xyz: number[], axes: number[]) => {
+      const result = waterPlanarUvs(xyz, axes, coords);
+      if (result !== coords) allocations++;
+      return result;
+    };
+    const valid = uvs.length === 8;
+    assert.deepEqual(check(uvs, positions, normals), valid ? uvs : planar);
+    const slices = splitWaterBuffersByBody(
+      { positions, normals, uvs, indices: [0, 1, 2, 1, 0, 3], colors: [] },
+      product,
+    );
+    assert.deepEqual(
+      slices.map((s) => s.bodyIndex),
+      [0, 1],
+    );
+    for (const { buf } of slices) {
+      Object.freeze(buf.uvs);
+      assert.equal(check(buf.uvs, buf.positions, buf.normals), buf.uvs);
+    }
+    const writer = new GltfBinaryWriter();
+    const primitives = compileWaterBodyPrimitives(writer, slices, materials);
+    assert.equal(allocations, valid ? 0 : 1);
+    return { primitives, bytes: writer.toUint8Array() };
+  };
+  const expected = reference(planar);
+  assert.deepEqual(compile(planar), expected);
+  assert.deepEqual(compile([]), expected);
+  assert.deepEqual(compile([99]), expected);
+  assert.notDeepEqual(compile(authored).bytes, expected.bytes);
+  assert.deepEqual(compile(authored), reference(authored));
+  assert.deepEqual(waterPlanarUvs(positions, normals), planar);
+};
+
 const testIndexedWater = () => {
   const base = compileWithStdLook(parseWorldSource(WORLD_BASE(), 'water_probe.ashfox'));
   const sea = { ...base.water[0]!, kind: 'ocean', id: 'sea', waveScale: 1 } as const;
@@ -335,6 +404,7 @@ const testIndexedWater = () => {
       })),
     ],
   };
+  verifyWaterUvs(product);
   for (const step of [1, 2, 4]) {
     for (const [x, y, z] of [
       [0, 0, 0],

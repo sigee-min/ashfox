@@ -26,7 +26,7 @@ import {
 } from '@ashfox/engine-core';
 import type { Prepared, PrepareOptions, SourceInput, WorldViewPrepared } from './contract';
 import { traceRender } from './trace';
-import { resolveValidatedPreviewView } from './viewValidation';
+import { indexPreviews, resolveValidatedPreviewView } from './viewValidation';
 import { notifyRendererWarmup } from './warmup';
 import { assertWorldWeatherOptions } from './weather';
 import { buildPreviewView, resolveWorldViewCamera } from './worldView';
@@ -247,13 +247,21 @@ const isSingleWorldSnapshot = (snapshot: Snapshot): boolean => {
 };
 
 const canWarmupWorldRenderer = (
+  previews: WorldViewPrepared['previews'],
   declarations: Prepared['declarations'],
   names: readonly string[],
 ): boolean => {
   let usesWebgl = false;
   try {
     for (const name of names) {
-      const { view } = resolveValidatedPreviewView('world', declarations, name, false);
+      const { view } = resolveValidatedPreviewView(
+        'world',
+        declarations,
+        name,
+        false,
+        undefined,
+        previews,
+      );
       if (view.camera !== 'top') usesWebgl = true;
     }
   } catch (error) {
@@ -275,9 +283,10 @@ const prepareWorldView = async (
 ): Promise<Prepared> => {
   const prepared = prepareWorldSnapshot(snapshot, undefined, { previewViews, controls });
   await traceRender('world compiled');
-  if (warmupChannel && canWarmupWorldRenderer(prepared.declarations, previewViews))
+  const previews = indexPreviews(prepared.declarations);
+  if (warmupChannel && canWarmupWorldRenderer(previews, prepared.declarations, previewViews))
     notifyRendererWarmup(warmupChannel);
-  const bundles = await prepareWorldBundles(prepared, previewViews, signal);
+  const bundles = await prepareWorldBundles(prepared.world, previews, previewViews, signal);
   // Bundles already own the atlas. Keep compiler-local sprite raster methods off the worker wire.
   const { floraSprites: _sprites, ...world } = prepared.world;
   return {
@@ -286,6 +295,7 @@ const prepareWorldView = async (
     declarations: prepared.declarations,
     products: [{ kind: 'world', entry: prepared.entry }],
     worldView: {
+      previews,
       world,
       bundles,
       sourcePath: prepared.sourcePath,
@@ -296,13 +306,13 @@ const prepareWorldView = async (
 };
 
 const prepareWorldBundles = async (
-  { world, declarations }: ReturnType<typeof prepareWorldSnapshot>,
+  world: WorldViewPrepared['world'],
+  specs: WorldViewPrepared['previews'],
   previewViews: readonly string[],
   signal?: AbortSignal,
 ): Promise<WorldViewPrepared['bundles']> => {
   const byChunks = new Map<string, WorldGltfBundle>();
   const byView = new Map<string, WorldGltfBundle>();
-  const specs = new Map(declarations.previews.map((spec) => [spec.name, spec]));
   for (const name of previewViews) {
     const spec = specs.get(name);
     if (!spec && name !== 'default') continue;
