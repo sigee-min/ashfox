@@ -1,6 +1,6 @@
+import { suggestionText } from '@ashfox/internal-contracts';
 import { renderSchema } from './schema';
 import { BuildFailure } from '@ashfox/asset-build';
-import { formatDidYouMean } from '@ashfox/engine-core';
 import { formatCliResult } from '../onboarding/cli';
 import {
   DOCS_TOPICS,
@@ -66,7 +66,7 @@ export const runDocsCommand = (args: readonly string[]): void => {
   }
   const entry = findDocsTopic(parsed.topic);
   if (!entry) {
-    const suggestion = formatDidYouMean(parsed.topic, DOCS_TOPIC_IDS);
+    const suggestion = suggestionText(parsed.topic, DOCS_TOPIC_IDS);
     throw new BuildFailure(
       'docs.unknown-topic',
       `Unknown docs topic "${parsed.topic}".${suggestion}`,

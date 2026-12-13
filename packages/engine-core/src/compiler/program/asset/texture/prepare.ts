@@ -1,3 +1,4 @@
+import { choices } from '@ashfox/internal-contracts';
 import { lowerInlinePaint } from './inline';
 import { modelSchemas } from '../../../../project/program/syntax/modelSchema';
 import type {
@@ -7,7 +8,7 @@ import type {
   ProgramTexturePalette,
   ProgramTextureStampDecl,
 } from '../../../../project/program/syntax/contract';
-import { docsHint, formatDidYouMean } from '../../../../project/source/suggest';
+import { docsHint } from '../../../../project/source/suggest';
 import { TEXTURE_MAX_RESOLUTION } from '../../../../textures/limits';
 import type { TypedSurfaceContract } from '../contract';
 import { prepareCharts, type PreparedChart } from './chart';
@@ -89,12 +90,13 @@ const readRenderMode = (
   const modes = modelSchemas.texture.fields.render_mode.type.values;
   const mode = modes.find((m) => m === raw);
   if (mode) return mode;
-  const suggestion = raw ? formatDidYouMean(raw, modes) : '';
+  const suggestion = raw ? choices(raw, modes) : undefined;
   report.report(
     entry.value.span,
     'asset.texture.invalid-render-mode',
-    `Texture render_mode must be one of ${modes.join(', ')}.${suggestion}`,
+    `Texture render_mode must be one of ${modes.join(', ')}.`,
     docsHint('surface'),
+    suggestion,
   );
   return null;
 };

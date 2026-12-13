@@ -1,8 +1,7 @@
 import type { Fraction } from './hirValues';
 import { withinDuration } from './motionValues';
-import { compareText } from '@ashfox/internal-contracts';
+import { choices, compareText } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
-import { formatDidYouMean } from '../../../project/source/suggest';
 import {
   LAYER_MODES,
   GAIT_DEFAULT_FOOT_ANCHORS,
@@ -82,7 +81,9 @@ export const checkIkLimb = (
       state.path,
       span,
       'asset.invalid-property',
-      `Unknown ik_limb "${limbId}" on rig.${formatDidYouMean(limbId, known)}`,
+      `Unknown ik_limb "${limbId}" on rig.`,
+      undefined,
+      choices(limbId, known),
     );
     return;
   }
@@ -110,12 +111,14 @@ const readMask = (
     const id = nameValue(entry);
     if (id === null || rig.joints[id] === undefined) {
       const label = id === null ? 'a non-name entry' : `"${id}"`;
-      const hint = id === null ? '' : formatDidYouMean(id, Object.keys(rig.joints).sort());
+      const hint = id === null ? undefined : choices(id, Object.keys(rig.joints).sort());
       context.issue(
         state.path,
         entry.span,
         'asset.motion-target',
-        `Layer mask lists ${label}; every mask entry must be a rig joint.${hint}`,
+        `Layer mask lists ${label}; every mask entry must be a rig joint.`,
+        undefined,
+        hint,
       );
       continue;
     }
@@ -227,7 +230,9 @@ const resolveGaitId = (
       state.path,
       prop?.span ?? span,
       kind === 'joint' ? 'asset.motion-target' : 'asset.invalid-property',
-      `Gait role ${role} ${origin} unknown rig ${kind} "${id}"; set ${role} = <${kind}>; or ${role} = none;.${formatDidYouMean(id, Object.keys(known).sort())}`,
+      `Gait role ${role} ${origin} unknown rig ${kind} "${id}"; set ${role} = <${kind}>; or ${role} = none;.`,
+      undefined,
+      choices(id, Object.keys(known).sort()),
     );
     return null;
   }

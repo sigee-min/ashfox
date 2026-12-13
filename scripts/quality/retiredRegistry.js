@@ -4,6 +4,14 @@
 const RETIRED_FILES = require('./retiredFiles');
 
 const GLOBAL_LEGACY_TOKENS = Object.freeze([
+  // #1398: structured declaration errors and diagnostic-only retired syntax.
+  'formatDidYouMean',
+  'soundDidYouMean',
+  'withSuggestion',
+  'suggestUnitExpected',
+  'LEGACY_TOP_KEYS',
+  'unitScopeErrorMessage',
+  'kebabKeyErrorMessage',
   // #1401: shared declaration schemas own field checks.
   'lowerTileScalar',
   'readRecord',

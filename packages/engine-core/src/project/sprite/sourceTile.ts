@@ -1,4 +1,5 @@
-import { readDeclaration, literalExpression } from '@ashfox/internal-contracts';
+import { SourceFailureError } from '../source/failure';
+import { RETIRED_SYNTAX, readDeclaration, literalExpression } from '@ashfox/internal-contracts';
 import { declarationSchemas } from '../program/syntax/schemas';
 import {
   DEFAULT_ASHFOX_SETTINGS,
@@ -83,9 +84,14 @@ export const lowerSpriteTileDecl = (
     canvas: [64, 64],
     layers: [],
   };
-  for (const stmt of decl.block.statements) lowerStmt(stmt, item);
+  SourceFailureError.readStatements(decl.block.statements, (stmt) => lowerStmt(stmt, item));
   if ('palette' in item) {
-    syntaxFail(file, decl.span, 'material declarations (sprite palette removed)', 'palette');
+    syntaxFail(
+      file,
+      decl.span,
+      RETIRED_SYNTAX.palette + ' declarations (sprite palette removed)',
+      'palette',
+    );
   }
   const schema = declarationSchemas.sprite.tile;
   const span = decl.span;

@@ -55,6 +55,23 @@ try {
     fs.writeFileSync(file, original);
   }
 
+  const vfx = path.join(assets, 'vfx/sand_eddy.ashfox');
+  const valid = fs.readFileSync(vfx, 'utf8');
+  const invalid = valid.replace('duration =', 'duraton =');
+  fs.writeFileSync(vfx, invalid);
+  for (const command of ['check', 'build']) {
+    const runResult = run(command, vfx, '--json');
+    assert.equal(runResult.status, 1, runResult.stderr);
+    const [issue] = JSON.parse(runResult.stdout).diagnostics;
+    assert.equal(issue.severity, 'error');
+    assert.equal(issue.actual, 'duraton');
+    assert.ok(issue.expected.fields.includes('duration'));
+    assert.equal(issue.suggestions[0], 'duration');
+    assert.equal(issue.location.span.start.offset, invalid.indexOf('duraton'));
+    assert.equal(issue.fix.replacement, 'duration');
+    assert.equal(issue.docs, 'ashfox docs vfx');
+  }
+  fs.writeFileSync(vfx, valid);
   for (const args of [
     ['build', '--help'],
     ['help', 'render'],

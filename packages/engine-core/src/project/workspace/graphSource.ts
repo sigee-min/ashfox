@@ -1,4 +1,4 @@
-import { compareText } from '@ashfox/internal-contracts';
+import { diagnosticDetails, compareText } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../canonicalJson';
 import { parseAssetSource } from '../program/asset/parse';
 import { implicitStdModules, virtualLibraryLogicalPath } from '../stdlib/resolve';
@@ -189,18 +189,21 @@ const convertParserDiagnostic = (
   path: string,
   diagnostic: AssetSourceParseResult['diagnostics'][number],
 ): WorkspaceDiagnostic =>
-  errorDiagnostic(
-    `workspace.source.${diagnostic.code.replace(/^asset\./u, '')}`,
-    diagnostic.message,
-    sourceRefFor(packageName, path, {
-      packageName,
-      path,
-      start: diagnostic.span.start,
-      end: diagnostic.span.end,
-    }),
-    undefined,
-    diagnostic.hint,
-  );
+  Object.freeze({
+    ...diagnosticDetails(diagnostic),
+    ...errorDiagnostic(
+      `workspace.source.${diagnostic.code.replace(/^asset\./u, '')}`,
+      diagnostic.message,
+      sourceRefFor(packageName, path, {
+        packageName,
+        path,
+        start: diagnostic.span.start,
+        end: diagnostic.span.end,
+      }),
+      undefined,
+      diagnostic.hint,
+    ),
+  });
 
 const parseSource = (
   packageName: string,

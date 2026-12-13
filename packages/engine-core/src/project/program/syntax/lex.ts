@@ -1,6 +1,12 @@
-import { ASHFOX_UNIT_SUFFIXES, createLineTable, spanInLineTable } from '@ashfox/internal-contracts';
+import {
+  declFailure,
+  rootDiagnostics,
+  ASHFOX_UNIT_SUFFIXES,
+  createLineTable,
+  spanInLineTable,
+} from '@ashfox/internal-contracts';
 import { sourceLengthDiagnostic, sourceSpan } from '../../source/lexer';
-import { docsHint, formatDidYouMean, suggestUnit } from '../../source/suggest';
+import { docsHint, suggestUnit } from '../../source/suggest';
 import type { SourceDiagnostic, SourceSpan } from '../../source/contract';
 
 type ProgramTokenKind = 'identifier' | 'number' | 'string' | 'color' | 'symbol' | 'eof';
@@ -93,13 +99,7 @@ const spanFactoryFor = (source: string): SpanFactory => {
 };
 
 const issue = (code: string, message: string, span: SourceSpan, hint?: string): SourceDiagnostic =>
-  Object.freeze({
-    severity: 'error',
-    code,
-    message,
-    span,
-    ...(hint !== undefined ? { hint } : {}),
-  });
+  Object.freeze({ ...declFailure(code, message, span), ...(hint !== undefined ? { hint } : {}) });
 
 const token = (
   kind: ProgramTokenKind,
@@ -275,20 +275,19 @@ const scanNumber: Scanner = (state, current) => {
   const rawUnit = state.source.slice(unitStart, state.index);
   if (!ALLOWED_NUMBER_UNITS.has(rawUnit)) {
     const suggested = suggestUnit(rawUnit, ALLOWED_NUMBER_UNITS);
-    const didYouMean = suggested
-      ? ` Did you mean "${suggested}"?`
-      : formatDidYouMean(rawUnit, ALLOWED_NUMBER_UNITS);
     state.diagnostics.push(
       Object.freeze({
-        ...issue(
+        ...declFailure(
           'program.invalid-number-unit',
-          `Unsupported numeric unit "${rawUnit}".${didYouMean}`,
+          `Unsupported numeric unit "${rawUnit}".`,
           state.span(unitStart, state.index),
-          docsHint('model'),
+          {
+            expected: { type: 'unit', allowed: ASHFOX_UNIT_SUFFIXES },
+            actual: rawUnit,
+            ...(suggested ? { suggestions: [suggested] } : {}),
+          },
         ),
-        expected: { type: 'unit', allowed: ASHFOX_UNIT_SUFFIXES },
-        actual: rawUnit,
-        ...(suggested ? { suggestions: [suggested] } : {}),
+        hint: docsHint('model'),
       }),
     );
   }
@@ -434,7 +433,7 @@ export const lexProgramSource = (
   state.tokens.push(token('eof', '', span, source.length, source.length));
   return Object.freeze({
     tokens: Object.freeze(expandImports(state.tokens)),
-    diagnostics: Object.freeze(state.diagnostics),
+    diagnostics: Object.freeze(rootDiagnostics(state.diagnostics)),
   });
 };
 
@@ -446,11 +445,46 @@ export const recoverUnitDiagnostics = (
   parse: () => readonly SourceDiagnostic[],
 ): readonly SourceDiagnostic[] => {
   const { diagnostics, tokens } = lexical;
-  if (tokens.length > limit || diagnostics.some((d) => d.code !== 'program.invalid-number-unit'))
+  if (
+    tokens.length > limit ||
+    diagnostics.some(
+      (d) => d.code !== 'program.invalid-number-unit' && d.code !== 'program.invalid-character',
+    )
+  )
     return diagnostics;
-  const suffixEnds = new Set(diagnostics.map((d) => d.span.end.offset));
-  const additional = parse().filter(
-    (d) => !d.code.endsWith('.invalid-number-unit') || !suffixEnds.has(d.span.end.offset),
+  // Dropped characters leave the parser looking at the next token, across any trivia.
+  const suffixEnds = new Set<number>();
+  const recoveryStarts = new Set<number>();
+  let index = 0;
+  for (const issue of diagnostics) {
+    const end = issue.span.end.offset;
+    if (issue.code === 'program.invalid-number-unit') {
+      suffixEnds.add(end);
+      continue;
+    }
+    while (index < tokens.length && tokens[index]!.span.start.offset < end) index++;
+    if (tokens[index]) recoveryStarts.add(tokens[index]!.span.start.offset);
+  }
+  const additional = parse().filter((d) => {
+    if (d.code.endsWith('.invalid-number-unit')) return !suffixEnds.has(d.span.end.offset);
+    return !recoveryStarts.has(d.span.start.offset) && !suffixEnds.has(d.span.start.offset);
+  });
+  return rootDiagnostics(
+    [...diagnostics, ...additional].sort((a, b) => a.span.start.offset - b.span.start.offset),
   );
-  return [...diagnostics, ...additional].sort((a, b) => a.span.start.offset - b.span.start.offset);
+};
+
+/** Resume at the next sibling. Delimiters inside strings or nested blocks do not end it. */
+export const afterStatement = (tokens: readonly ProgramToken[], start: number): number => {
+  let depth = 0;
+  for (let i = start; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    if (token.kind === 'eof') return i;
+    if (token.kind !== 'symbol') continue;
+    if (token.value === '{') depth++;
+    if (token.value === '}') depth--;
+    if (depth < 0) return i;
+    if (!depth && (token.value === ';' || token.value === '}')) return i + 1;
+  }
+  return tokens.length;
 };

@@ -1,4 +1,5 @@
 import { indexExpressionSlots } from '../../../model/expression';
+import { declFailure } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../../canonicalJson';
 import { deepFreeze } from '../../../immutable';
 import type { CompiledModel } from '../../../model/compiled';
@@ -78,8 +79,18 @@ const lowerGeometryStage = (
   location: RootLocation,
 ): GeometryResult => {
   const geometryIssues: AssetDiagnostic[] = [];
-  const geometry = lowerIndexedAssetGeometry(ir, plans, bones, (path, span, code, message) =>
-    geometryIssues.push(Object.freeze({ severity: 'error', path, span, code, message })),
+  const geometry = lowerIndexedAssetGeometry(
+    ir,
+    plans,
+    bones,
+    (path, span, code, message, hint, details) =>
+      geometryIssues.push(
+        Object.freeze({
+          ...declFailure(code, message, span, details),
+          path,
+          ...(hint && { hint }),
+        }),
+      ),
   );
   if (geometryIssues.length > 0) return { ok: false, diagnostics: geometryIssues };
   if (geometry === null) return { ok: false, diagnostics: [geometryFailureDiagnostic(location)] };

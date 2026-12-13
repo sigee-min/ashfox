@@ -8,13 +8,14 @@ import {
   blockSchema,
   type DeclarationExpression,
   type DeclSchema,
-  positionInLineTable,
+  choices,
+  type DiagnosticDetails,
   readAshfoxIdent,
   readAshfoxString,
   skipAshfoxSpace,
   type LineTable,
 } from '@ashfox/internal-contracts';
-import { SOUND_DOCS_HINT, SoundError, SoundSyntaxError, soundDidYouMean } from './validate';
+import { SOUND_DOCS_HINT, SoundError, SoundSyntaxError } from './validate';
 import {
   convertUnitValue,
   parseUnitScalar,
@@ -38,9 +39,58 @@ export class SoundCursor {
   span(start: number) {
     return spanInLineTable(this.lineTable, start, this.offset);
   }
-  fail(message: string, hint: string | undefined = SOUND_DOCS_HINT): never {
-    const pos = positionInLineTable(this.lineTable, this.offset);
-    throw new SoundSyntaxError(this.file, pos.line, pos.column, message, hint);
+  fail(
+    message: string,
+    hint: string | undefined = SOUND_DOCS_HINT,
+    details?: DiagnosticDetails,
+    code = 'sound.syntax',
+  ): never {
+    const raw = details?.actual;
+    const start =
+      raw && this.source.slice(this.offset - raw.length, this.offset) === raw
+        ? this.offset - raw.length
+        : this.offset;
+    throw new SoundSyntaxError(this.file, this.span(start), message, hint, details, code);
+  }
+  statements(read: () => void): void {
+    const failures: SoundSyntaxError[] = [];
+    while (this.peek() !== '}' && this.offset < this.source.length) {
+      const start = this.offset;
+      try {
+        read();
+      } catch (error) {
+        if (!(error instanceof SoundSyntaxError)) throw error;
+        failures.push(error);
+        if (failures.length >= 20) break;
+        this.offset = start;
+        this.skipStatement();
+      }
+    }
+    const first = failures[0];
+    if (first) {
+      first.append(failures.slice(1));
+      throw first;
+    }
+  }
+  private skipString(symbol: string) {
+    if (symbol !== '"') return false;
+    const quoted = readAshfoxString(this.source, this.offset);
+    if (!quoted) return false;
+    this.offset = quoted.next;
+    return true;
+  }
+  private skipStatement() {
+    let depth = 0;
+    while (this.offset < this.source.length) {
+      const symbol = this.peek();
+      if (!symbol) return;
+      if (this.skipString(symbol)) continue;
+      if (symbol === '}' && !depth) return;
+      this.offset++;
+      if (symbol === '{') depth++;
+      if (symbol === '}') depth--;
+      if (!depth && ';}'.includes(symbol)) return;
+    }
   }
   space(): void {
     const res = skipAshfoxSpace(this.source, this.offset);
@@ -109,6 +159,8 @@ export class SoundCursor {
       this.offset = this.spans.get(p) ?? 0;
     }
     const hint = error instanceof SoundError ? (error.hint ?? SOUND_DOCS_HINT) : SOUND_DOCS_HINT;
+    if (error instanceof SoundError)
+      return this.fail(error.path + ': ' + error.detail, hint, error.details, 'sound.invalid');
     return this.fail(error instanceof Error ? error.message : 'invalid sound', hint);
   }
 }
@@ -120,7 +172,8 @@ export const parseBool = (cursor: SoundCursor): boolean => {
 };
 
 export const parseEnumIdent = (cursor: SoundCursor): string | ParamValue => {
-  if (cursor.peek() === '"') cursor.fail('sound.legacy-syntax: enums must be unquoted in ashfox 1');
+  if (cursor.peek() === '"')
+    cursor.fail('enums must be unquoted in ashfox 1', undefined, undefined, 'sound.legacy-syntax');
   const w = cursor.dotted();
   return cursor.params.has(w) ? { $param: w, $dim: 'raw' } : w;
 };
@@ -143,7 +196,7 @@ const parsePt = (cursor: SoundCursor, dim: UnitDim): CurvePt => {
     const { num, unit } = readNumberAndUnit(cursor);
     if (cursor.tryTake(':')) {
       return {
-        at: convertUnitValue(num, unit, 'raw', (m) => cursor.fail(m)),
+        at: convertUnitValue(num, unit, 'raw', (m, d) => cursor.fail(m, undefined, d)),
         value: parseUnitScalar(cursor, dim),
       };
     }
@@ -236,7 +289,12 @@ const readTransition = (
 export const parseCurveOrScalar = (cursor: SoundCursor, dim: UnitDim): unknown => {
   const next = cursor.peek();
   if (next === '{')
-    cursor.fail('sound.legacy-syntax: bracketed { domain = ... } removed in ashfox 1');
+    cursor.fail(
+      'bracketed { domain = ... } removed in ashfox 1',
+      undefined,
+      undefined,
+      'sound.legacy-syntax',
+    );
   if (next === '(')
     return (cursor.take('('), readTransition(cursor, dim, undefined, 'linear', true));
   const w = cursor.peekWord(),
@@ -311,7 +369,7 @@ const lookupAtom = (
   key: string,
 ): Atom => {
   if (Object.hasOwn(atoms, key)) return atoms[key]![1];
-  return cursor.fail(`unknown ${id} field "${key}"${soundDidYouMean(key, Object.keys(atoms))}`);
+  return cursor.fail(`unknown ${id} field "${key}"`, undefined, choices(key, Object.keys(atoms)));
 };
 const recordAssignment = (
   cursor: SoundCursor,
@@ -332,23 +390,29 @@ export const soundAssignments = (
   path?: string,
 ): Record<string, unknown> => {
   const start = cursor.offset;
-  if (cursor.peek() !== '{') cursor.fail(`sound.legacy-syntax: ${id} requires { ... } block`);
+  if (cursor.peek() !== '{')
+    cursor.fail(`${id} requires { ... } block`, undefined, undefined, 'sound.legacy-syntax');
   cursor.take('{');
-  const entries = [];
+  const entries: Parameters<typeof readDeclaration>[1]['entries'][number][] = [];
   const known = atoms ? Object.keys(atoms) : [];
-  while (cursor.peek() !== '}') {
+  cursor.statements(() => {
     const pos = cursor.offset;
     const key = cursor.name();
 
     if (/[A-Z]/.test(key))
-      cursor.fail(`sound.legacy-syntax: camelCase "${key}" removed${soundDidYouMean(key, known)}`);
+      cursor.fail(
+        `camelCase "${key}" removed`,
+        undefined,
+        choices(key, known),
+        'sound.legacy-syntax',
+      );
     const atom = atoms ? lookupAtom(cursor, atoms, id, key) : 'raw';
     cursor.take('=');
     const value = tokenValue(cursor, atom);
     cursor.take(';');
     recordAssignment(cursor, path, atoms?.[key]?.[0] ?? key, pos);
     entries.push({ key, value, span: cursor.span(pos) });
-  }
+  });
   cursor.take('}');
   const schema = atoms
     ? sourceSchema(id, atoms)

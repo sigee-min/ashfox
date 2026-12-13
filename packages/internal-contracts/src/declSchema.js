@@ -2,6 +2,7 @@
 const { makeDesignNumber, compareDesignNums } = require('./designBuiltins');
 const { ashfoxNumberRatio, exactDecimalParts } = require('./exact');
 
+const { declFailure, damerauLevenshtein } = require('./diagnostic');
 const tag = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/u;
 const reference = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 
@@ -26,20 +27,20 @@ const describe = (type) => {
 const report = (ctx, span, expected, actual, candidates = []) => {
   const suggestions = candidates
     .filter((name) => Math.abs(actual.length - name.length) <= 2)
-    .map((name) => ({ name, distance: ctx.distance(actual, name, 2) }))
+    .map((name) => ({ name, distance: damerauLevenshtein(actual, name, 2) }))
     .filter((item) => item.distance <= 2)
     .sort((a, b) => a.distance - b.distance)
     .slice(0, 3)
     .map((item) => item.name);
-  ctx.diagnostics.push({
-    code: 'design.invalid-declaration',
-    severity: 'error',
-    span,
+  const docs = ctx.schema && 'ashfox docs schema ' + ctx.schema.id + ' --json';
+  const issue = declFailure('design.invalid-declaration', undefined, span, {
     expected,
     actual,
-    message: `Expected ${expected.type}, got ${actual}.`,
-    ...(suggestions.length ? { suggestions } : {}),
+    suggestions,
+    docs,
   });
+  ctx.diagnostics.push(issue);
+  return issue;
 };
 
 const numeric = (expr, unit) => {
@@ -182,15 +183,60 @@ const readEntry = (ctx, schema, result, entry, depth) => {
   }
   if (!Object.hasOwn(schema.fields, key)) {
     const fields = (ctx.fields ??= Object.keys(schema.fields));
-    report(ctx, span, { type: schema.id + ' field', fields }, key, fields);
-    const [closest, ...other] = ctx.diagnostics.at(-1).suggestions ?? [];
-    if (closest && !other.length) ctx.misspelled.add(closest);
+    const issue = report(ctx, span, { type: schema.id + ' field', fields }, key, fields);
+    const [closest, ...other] = issue.suggestions ?? [];
+    if (closest && !other.length) {
+      ctx.misspelled.add(closest);
+      if (
+        key.length >= 3 &&
+        damerauLevenshtein(key, closest, 1) === 1 &&
+        span.end.offset - span.start.offset >= key.length
+      )
+        ctx.repairs.push({ entry, depth, issue, closest, index: ctx.diagnostics.length - 1 });
+    }
     return;
   }
   const value = ctx.source.input(entry, key);
   result[key] = readValue(ctx, schema.fields[key].type, value, depth);
 };
 
+// Test the corrected binding in isolation. Lowered records have synthetic value
+// spans and cannot prove that a key was authored at the reported offset.
+function acceptsRepair(ctx, entry, key, depth) {
+  const value = ctx.source.input(entry, key);
+  if (value.span.start.offset < entry.span.start.offset + ctx.source.keyOf(entry).length)
+    return false;
+  if (ctx.source.isExpression(key)) return true;
+  const diagnostics = [];
+  readValue({ ...ctx, diagnostics }, ctx.schema.fields[key].type, value, depth);
+  return diagnostics.length === 0;
+}
+
+// A field span may include its assignment. Replace only the leading name, never a
+// value, and withhold edits when two assignments would bind the same key.
+function offerRepairs(ctx, result) {
+  if (!ctx.repairs.length) return;
+  const occupied = new Set([...Object.keys(result), ...(ctx.expressions ?? [])]);
+  const seen = new Set();
+  for (const { closest } of ctx.repairs) {
+    if (seen.has(closest)) occupied.add(closest);
+    seen.add(closest);
+  }
+  for (const { closest, issue, index, entry, depth } of ctx.repairs) {
+    if (occupied.has(closest) || !Object.hasOwn(ctx.schema.fields, closest)) continue;
+    if (!acceptsRepair(ctx, entry, closest, depth)) continue;
+    const { start } = issue.span;
+    const end = {
+      ...start,
+      offset: start.offset + issue.actual.length,
+      column: start.column + issue.actual.length,
+    };
+    ctx.diagnostics[index] = {
+      ...issue,
+      fix: { span: { start, end }, replacement: closest },
+    };
+  }
+}
 function decodeBlock(ctx, id, block, depth, source = declarationEntries) {
   const schema =
     typeof id === 'string' ? (Object.hasOwn(ctx.schemas, id) ? ctx.schemas[id] : null) : id;
@@ -198,9 +244,18 @@ function decodeBlock(ctx, id, block, depth, source = declarationEntries) {
     const allowed = Object.keys(ctx.schemas);
     return report(ctx, block.span, { type: 'schema', allowed }, id, allowed);
   }
-  ctx = { ...ctx, source, misspelled: new Set(), expressions: null, fields: null };
+  ctx = {
+    ...ctx,
+    schema,
+    source,
+    repairs: [],
+    misspelled: new Set(),
+    expressions: null,
+    fields: null,
+  };
   const result = Object.create(null);
   for (const entry of block.entries) readEntry(ctx, schema, result, entry, depth);
+  offerRepairs(ctx, result);
   for (const [key, field] of Object.entries(schema.fields)) {
     if (Object.hasOwn(result, key) || ctx.expressions?.has(key)) continue;
     if (Object.hasOwn(field, 'default')) result[key] = field.default;
@@ -212,12 +267,13 @@ function decodeBlock(ctx, id, block, depth, source = declarationEntries) {
         'missing ' + key,
       );
   }
+
   return Object.fromEntries(Object.entries(result));
 }
 
-exports.createDeclarationReader = (distance) => (schema, block, scope, source) => {
+exports.createDeclarationReader = () => (schema, block, scope, source) => {
   const diagnostics = [];
-  const value = decodeBlock({ ...scope, distance, diagnostics }, schema, block, 1, source);
+  const value = decodeBlock({ ...scope, diagnostics }, schema, block, 1, source);
   return frozen({ value: diagnostics.length ? null : value, diagnostics });
 };
 

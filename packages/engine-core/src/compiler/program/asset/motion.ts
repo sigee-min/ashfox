@@ -1,6 +1,7 @@
+import { choices } from '@ashfox/internal-contracts';
 import { modelSchemas } from '../../../project/program/syntax/modelSchema';
 import { freeze } from '../../../immutable';
-import { docsHint, formatDidYouMean } from '../../../project/source/suggest';
+import { docsHint } from '../../../project/source/suggest';
 import type {
   AssetMotionDecl,
   AssetPropertyDecl,
@@ -180,13 +181,14 @@ const readMotionLoop = (
   const allowed = modelSchemas.motion.fields.loop.type.values;
   const match = allowed.find((name) => name === loopName);
   if (match) return match;
-  const suggestion = loopName ? formatDidYouMean(loopName, allowed) : '';
+  const suggestion = loopName ? choices(loopName, allowed) : undefined;
   context.issue(
     state.path,
     loopExpr?.span ?? declaration.span,
     'asset.invalid-motion-loop',
-    `Motion loop must be one of ${allowed.join(', ')}.${suggestion}`,
+    `Motion loop must be one of ${allowed.join(', ')}.`,
     docsHint('animation'),
+    suggestion,
   );
   return null;
 };

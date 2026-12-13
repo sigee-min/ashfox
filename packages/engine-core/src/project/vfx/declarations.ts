@@ -1,4 +1,5 @@
-import { readDeclaration, type DeclSchema } from '@ashfox/internal-contracts';
+import { SourceFailureError } from '../source/failure';
+import { rootDiagnostics, readDeclaration, type DeclSchema } from '@ashfox/internal-contracts';
 import { declarationSchemas } from '../program/syntax/schemas';
 import type { VfxDissolveMode, VfxTextureKind } from '../../vfx/contract';
 import type {
@@ -32,6 +33,7 @@ export const readVfxAssignments = (
       error.expected?.type === 'unique field' ? 'unique key' : 'known ' + schema.id + ' key',
       error.actual ?? '',
       error.expected?.fields,
+      rootDiagnostics(result.diagnostics).map((d) => ({ ...d, docs: 'ashfox docs vfx' })),
     );
   return new Map(Object.entries(result.value!) as [string, AshfoxExpr][]);
 };
@@ -80,13 +82,13 @@ const readBody = (
         };
   const assignments: AshfoxAssignStmt[] = [];
   const blocks = new Map<string, AshfoxNamedBlock>();
-  for (const stmt of block.statements) {
+  SourceFailureError.readStatements(block.statements, (stmt) => {
     if (stmt.kind === 'assign') assignments.push(stmt);
     else if (stmt.kind !== 'named-block' || !childKinds.includes(stmt.blockKind)) {
       failVfxChild(stmt, childKinds, file);
     } else if (blocks.has(stmt.blockKind)) failVfx(file, stmt.span, 'unique block', stmt.blockKind);
     else blocks.set(stmt.blockKind, stmt);
-  }
+  });
   return { props: readVfxAssignments(assignments, file, schema), blocks };
 };
 

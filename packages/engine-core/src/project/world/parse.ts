@@ -1,3 +1,4 @@
+import { SourceFailureError } from '../source/failure';
 import type { WorldBoulevardSpec } from './boulevard/contract';
 import { deepFreeze } from '../../immutable';
 import { lowerOutputsStmt, type RawDeclaredOutput } from '../directory/declarations';
@@ -10,7 +11,7 @@ import {
   type ParsedLookBlock,
 } from '../directory/lookDecl';
 import type { AshfoxNamedBlock, AshfoxTopDecl } from '../program/syntax/blockAst';
-import { parseAshfoxTokens } from '../program/syntax/blockParser';
+import { parseAshfoxTokens, parseLexedProgram } from '../program/syntax/blockParser';
 import { lexProgramSource } from '../program/syntax/lex';
 import { assertWellFormedSourceText } from '../workspace/path';
 import type { SourceSpan } from '../source/contract';
@@ -248,10 +249,6 @@ const handleNamedBlock = (stmt: AshfoxNamedBlock, draft: WorldDraft): void => {
 const parseTopWorldDecl = (source: string, file: string): AshfoxTopDecl => {
   assertWellFormedSourceText(source);
   const lexical = lexProgramSource(source);
-  if (lexical.diagnostics.length > 0) {
-    const d = lexical.diagnostics[0]!;
-    return failWorld(file, d.span, 'valid ashfox 1 world source', d.message);
-  }
   const tokens = [...lexical.tokens];
   const isWorldTop =
     tokens[0]?.value === 'ashfox' &&
@@ -259,7 +256,10 @@ const parseTopWorldDecl = (source: string, file: string): AshfoxTopDecl => {
     tokens[2]?.kind === 'identifier' &&
     tokens[2].value === 'world';
   if (isWorldTop) tokens[2] = { ...tokens[2]!, value: 'module' };
-  const parsed = parseAshfoxTokens(tokens, source, file);
+  // Worlds only use the bounded program recovery path for lexical failures.
+  const parsed = lexical.diagnostics.length
+    ? parseLexedProgram({ ...lexical, tokens }, source, file)
+    : parseAshfoxTokens(tokens, source, file);
   if (parsed.diagnostics.length > 0 || parsed.file === null) {
     const first = parsed.diagnostics[0];
     return failWorld(
@@ -270,6 +270,8 @@ const parseTopWorldDecl = (source: string, file: string): AshfoxTopDecl => {
       },
       'valid world syntax',
       first?.message ?? 'syntax error',
+      undefined,
+      parsed.diagnostics,
     );
   }
   if (!isWorldTop) return failWorld(file, parsed.file.top.span, 'world', parsed.file.top.kind);
@@ -387,7 +389,7 @@ export const worldSourceImports = (unit: WorldSourceUnit): readonly { readonly p
 export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSourceUnit => {
   const top = parseTopWorldDecl(source, file);
   const draft = createEmptyDraft(file);
-  for (const stmt of top.block.statements) {
+  SourceFailureError.readStatements(top.block.statements, (stmt) => {
     const outputs = lowerOutputsStmt(stmt, file);
     if (outputs !== null) draft.outputs.push(...outputs);
     else if (stmt.kind === 'import')
@@ -401,7 +403,7 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
     else if (stmt.kind === 'assign')
       failWorld(file, stmt.span, 'outputs assignment', stmt.path, ['outputs']);
     else failWorld(file, stmt.span, 'world block statement', stmt.kind);
-  }
+  });
   const baseTerrain = resolveBaseTerrain(draft);
   const regions = resolveWorldRegions(draft, baseTerrain.size);
   const terrain: WorldTerrainSpec = {

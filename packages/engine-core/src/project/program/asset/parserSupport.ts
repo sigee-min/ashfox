@@ -1,9 +1,10 @@
+import { type DiagnosticDetails } from '@ashfox/internal-contracts';
 import { schemas, readFields } from '../syntax/modelReader';
 import type { ProgramExpr } from '../syntax/contract';
 import type { ProgramToken } from '../syntax/lex';
 import type { SourceSpan } from '../../source/contract';
-import { docsHint, formatDidYouMean } from '../../source/suggest';
-import { compareText, toSnakeCaseTrap } from '@ashfox/internal-contracts';
+import { docsHint, snakeDetails } from '../../source/suggest';
+import { choices, rootDiagnostics, compareText, toSnakeCaseTrap } from '@ashfox/internal-contracts';
 import { parseOutputsTokens, type RawDeclaredOutput } from '../../directory/declarations';
 import type { LookBlockSpec } from '../../directory/lookDecl';
 import { parsePreviewTokens } from './preview';
@@ -34,8 +35,20 @@ export interface AssetReader {
   readonly check: (value: string) => boolean;
   readonly match: (value: string) => boolean;
   readonly checkWord: (value: string) => boolean;
-  readonly fail: (code: string, message: string, token?: Token, hint?: string) => void;
-  readonly failSpan: (code: string, message: string, span: SourceSpan, hint?: string) => void;
+  readonly fail: (
+    code: string,
+    message: string,
+    token?: Token,
+    hint?: string,
+    details?: DiagnosticDetails,
+  ) => void;
+  readonly failSpan: (
+    code: string,
+    message: string,
+    span: SourceSpan,
+    hint?: string,
+    details?: DiagnosticDetails,
+  ) => void;
   readonly expect: (value: string, message: string) => Token;
   readonly expectWord: (value: string, message: string) => Token;
   readonly enter: (token?: Token) => void;
@@ -147,12 +160,12 @@ export const isKebabAssignmentTokens = (tokens: readonly Token[], index: number)
 const validatePropertySegment = (reader: AssetReader, token: Token): void => {
   if (isSnakeCase(token.value)) return;
   const snake = toSnakeCaseTrap(token.value);
-  const didYouMean = snake !== null ? ` Did you mean "${snake}"?` : '';
   reader.failSpan(
     'asset.invalid-key',
-    `Property key "${token.value}" must be snake_case in ashfox 1.${didYouMean}`,
+    `Property key "${token.value}" must be snake_case in ashfox 1.`,
     token.span,
     docsHint('model'),
+    snakeDetails(token.value, snake),
   );
 };
 
@@ -310,15 +323,12 @@ const UNIT_SCOPE_DECLS = [
   'schema',
 ] as const;
 
-export const unitScopeErrorMessage = (keyword: string): string =>
-  `Statement "${keyword}" is not allowed in module or model unit scope.${formatDidYouMean(keyword, UNIT_SCOPE_DECLS)}`;
-
-export const kebabKeyErrorMessage = (tokens: readonly Token[], index: number): string => {
-  const snake = toSnakeCaseTrap(readKebabKeyName(tokens, index));
-  const didYouMean = snake !== null ? ` Did you mean "${snake}"?` : '';
-  return `kebab-case property keys are forbidden; use snake_case.${didYouMean}`;
+export const unitScopeDetails = (keyword: string) =>
+  choices(keyword, UNIT_SCOPE_DECLS, 'declaration');
+export const kebabDetails = (tokens: readonly Token[], index: number) => {
+  const raw = readKebabKeyName(tokens, index);
+  return snakeDetails(raw, toSnakeCaseTrap(raw));
 };
-
 export const freezeUnitDecl = (
   kind: AssetSourceUnit['kind'],
   id: string,
@@ -379,8 +389,10 @@ export const buildParseResult = (
     grammar: ASHFOX_ASSET_GRAMMAR,
     unit: diagnostics.length > 0 ? null : unit,
     diagnostics: Object.freeze(
-      [...diagnostics].sort(
-        (a, b) => a.span.start.offset - b.span.start.offset || compareText(a.code, b.code),
+      rootDiagnostics(
+        [...diagnostics].sort(
+          (a, b) => a.span.start.offset - b.span.start.offset || compareText(a.code, b.code),
+        ),
       ),
     ),
   });

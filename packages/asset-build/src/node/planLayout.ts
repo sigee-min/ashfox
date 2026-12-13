@@ -4,6 +4,8 @@ import {
   workspaceEntryDeclarations,
   declaredFiles,
   elaborateModelVariants,
+  sourceFailures,
+  type SourceFailure,
   inspectNativeSource,
   joinPackagePath,
   readDirectoryWorkspace,
@@ -57,6 +59,16 @@ export const resolveBuildOptions = (
  * Per-file source metadata, indexed by content key. The index is rebuilt from the current
  * snapshot's keys only, so it stays bounded by the workspace instead of growing per edit.
  */
+const inspectFile = (file: DirectoryFile, errors: SourceFailure[]) => {
+  try {
+    return inspectNativeSource(file.source, file.path);
+  } catch (error) {
+    const failures = sourceFailures(error);
+    if (!failures) throw error;
+    errors.push(...failures);
+    return undefined;
+  }
+};
 export const loadSourceMetadata = (
   files: readonly DirectoryFile[],
   cache?: DiskCacheContext,
@@ -67,17 +79,20 @@ export const loadSourceMetadata = (
     : {};
   const nextIndex: Record<string, NativeSourceMetadata> = {};
   const result = new Map<string, NativeSourceMetadata>();
+  const errors: SourceFailure[] = [];
   let dirty = false;
   for (const file of files) {
     const fileKey = digest(`${file.path}\u0000${file.source}`);
     let meta = Object.hasOwn(cached, fileKey) ? cached[fileKey] : undefined;
     if (!meta) {
-      meta = inspectNativeSource(file.source, file.path);
+      meta = inspectFile(file, errors);
+      if (!meta) continue;
       dirty = true;
     }
     nextIndex[fileKey] = meta;
     result.set(file.path, meta);
   }
+  if (errors.length) throw failureFromDiagnostics(errors);
   dirty ||= Object.keys(cached).length !== Object.keys(nextIndex).length;
   if (dirty && cache?.enabled) writeCacheJson(cache, indexKey, nextIndex);
   return result;

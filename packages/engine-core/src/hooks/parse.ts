@@ -1,3 +1,8 @@
+import {
+  rootDiagnostics,
+  diagnosticDetails,
+  type DiagnosticDetails,
+} from '@ashfox/internal-contracts';
 import type {
   HookDiagnostic,
   HookEnclosure,
@@ -12,6 +17,7 @@ import { buildEnclosure, readHookBody } from './parseBody';
 import {
   fail,
   parseSchemaDecl,
+  readHookStatement,
   ParseRecoveryError,
   peek,
   readAstValue,
@@ -196,7 +202,7 @@ const parseImportDecl = (state: ParseState): void => {
 const skipHostBlockBody = (state: ParseState): void => {
   take(state, '{');
   while (peek(state).kind !== 'eof' && peek(state).value !== '}') {
-    parseStatement(state);
+    readHookStatement(state, () => parseStatement(state));
   }
   if (peek(state).value === '}') take(state, '}');
 };
@@ -223,18 +229,6 @@ const skipHostStatement = (state: ParseState): void => {
       if (depth <= 1) return;
       depth -= 1;
     } else if (tok.value === ';' && depth === 0) return;
-  }
-};
-
-const recoverToBoundary = (state: ParseState, wrapped: boolean): void => {
-  while (peek(state).kind !== 'eof') {
-    const tok = peek(state);
-    if (tok.value === ';') {
-      take(state);
-      return;
-    }
-    if (tok.value === '}' && wrapped) return;
-    take(state);
   }
 };
 
@@ -293,14 +287,7 @@ const parseHeaderAndUnit = (state: ParseState): boolean => {
 
 const parseUnitStatements = (state: ParseState, wrapped: boolean): void => {
   while (peek(state).kind !== 'eof' && !(wrapped && peek(state).value === '}')) {
-    const before = state.offset;
-    try {
-      parseStatement(state);
-    } catch (err) {
-      if (!(err instanceof ParseRecoveryError)) throw err;
-      recoverToBoundary(state, wrapped);
-    }
-    if (state.offset === before && peek(state).kind !== 'eof') take(state);
+    readHookStatement(state, () => parseStatement(state));
   }
   if (wrapped && peek(state).value === '}') take(state, '}');
 };
@@ -324,17 +311,18 @@ const toHookSourceUnit = (state: ParseState): HookSourceUnit =>
 const toHookDiags = (
   source: string,
   file: string,
-  diags: readonly {
+  diags: readonly (DiagnosticDetails & {
     readonly code: string;
     readonly message: string;
     readonly span:
       | HookSourceSpan
       | { readonly start: HookSourceSpan['start']; readonly end: HookSourceSpan['end'] };
-  }[],
+  })[],
 ): HookDiagnostic[] =>
   diags.map((d) =>
     Object.freeze({
       severity: 'error' as const,
+      ...diagnosticDetails(d),
       code: d.code,
       message: d.message,
       file,
@@ -384,6 +372,6 @@ export const parseHooksSource = (
   return Object.freeze({
     ok: state.diagnostics.length === 0,
     unit: toHookSourceUnit(state),
-    diagnostics: Object.freeze(state.diagnostics),
+    diagnostics: Object.freeze(rootDiagnostics(state.diagnostics)),
   });
 };

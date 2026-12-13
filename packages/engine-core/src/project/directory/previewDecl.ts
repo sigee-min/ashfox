@@ -13,9 +13,10 @@ import {
 import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
 import { ashfoxScalarExprValue } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
+import { parseFailureError } from '../source/failure';
 import { failDecl } from './declTokens';
 import { lowerCameraFromBlock } from './cameraDecl';
-import { formatDidYouMean } from '../source/suggest';
+import { choices, RETIRED_SYNTAX } from '@ashfox/internal-contracts';
 import { validateModelBuildPreview } from './buildPreview';
 import {
   isWorldTimeStage,
@@ -168,15 +169,7 @@ export class ModelPreview implements RawDeclaredPreview {
       schemas: {},
       imports: new Set(),
     });
-    const error = result.diagnostics[0];
-    if (error)
-      failDecl(
-        file,
-        error.message +
-          (error.suggestions?.length ? ' Did you mean "' + error.suggestions[0] + '"?' : ''),
-        error.span,
-      );
-
+    if (result.diagnostics.length) throw parseFailureError(file, result.diagnostics);
     this.properties = Object.freeze(result.value!);
     for (const [key, value] of Object.entries(this.properties)) {
       if (previewFields[key]!.type.kind === 'string')
@@ -187,7 +180,11 @@ export class ModelPreview implements RawDeclaredPreview {
 }
 const KNOWN_PREVIEW_KEYS = new Set([...Object.keys(previewFields), 'position', 'target']);
 export const assertPreviewKey = (key: string, file: string, span?: SourceSpan): void => {
-  if (key === 'fov') failDecl(file, 'preview fov is removed; use camera { fov = … }', span);
+  if (key === 'fov')
+    failDecl(file, 'preview fov is removed; use ' + RETIRED_SYNTAX.fov, span, {
+      actual: key,
+      suggestions: [RETIRED_SYNTAX.fov],
+    });
 };
 
 const assertNewPreviewField = (
@@ -295,8 +292,9 @@ const validatePreviewField = (
   if (!KNOWN_PREVIEW_KEYS.has(key)) {
     failDecl(
       file,
-      `Unknown preview field "${key}"${formatDidYouMean(key, [...KNOWN_PREVIEW_KEYS])}`,
+      `Unknown preview field "${key}"`,
       span,
+      choices(key, KNOWN_PREVIEW_KEYS, 'preview'),
     );
   }
   if (key === 'cutaway' && kind !== 'structure')

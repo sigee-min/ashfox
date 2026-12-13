@@ -1,3 +1,4 @@
+import { type DiagnosticDetails } from '@ashfox/internal-contracts';
 import type { SourceSpan } from '../../source/contract';
 import type { MaskPrimitive } from '../../../textures/shape/contract';
 import type { ProgramToken as Token } from './lex';
@@ -115,14 +116,26 @@ export interface ProgramTextureMask {
 
 export interface ProgramTextureReader {
   readonly source: string;
-  readonly failSpan: (code: string, message: string, span: SourceSpan, hint?: string) => void;
+  readonly failSpan: (
+    code: string,
+    message: string,
+    span: SourceSpan,
+    hint?: string,
+    details?: DiagnosticDetails,
+  ) => void;
   readonly mask: (this: ProgramTextureReader) => ProgramTextureMask;
   readonly qualified: () => AssetQualifiedName;
   readonly current: () => Token;
   readonly take: () => Token;
   readonly checkWord: (value: string) => boolean;
   readonly expect: (value: string, message: string) => Token;
-  readonly fail: (code: string, message: string, token?: Token, hint?: string) => void;
+  readonly fail: (
+    code: string,
+    message: string,
+    token?: Token,
+    hint?: string,
+    details?: DiagnosticDetails,
+  ) => void;
   readonly abort: () => never;
   readonly name: (message?: string) => string;
   readonly word: (message: string) => string;

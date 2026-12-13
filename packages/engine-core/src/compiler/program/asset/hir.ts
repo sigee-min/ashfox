@@ -1,3 +1,4 @@
+import { declFailure } from '@ashfox/internal-contracts';
 import { directNames } from './imports';
 import { compareText } from '@ashfox/internal-contracts';
 import type { AssetDeclaration, AssetDiagnostic } from '../../../project/program/asset/contract';
@@ -52,18 +53,15 @@ interface BuildSession {
 
 const issueFor =
   (session: BuildSession): AssemblyContext['issue'] =>
-  (path, span, code, message, hint): void => {
+  (path, span, code, message, hint, details): void => {
     if (session.diagnostics.length >= ASSET_BUDGET.diagnostics) {
       session.diagnosticLimitReported = true;
       throw new AssetBudgetAbort();
     }
     session.diagnostics.push(
       freeze({
-        severity: 'error',
-        code,
-        message,
+        ...declFailure(code, message, span, details),
         path,
-        span,
         ...(hint !== undefined ? { hint } : {}),
       }),
     );

@@ -1,3 +1,4 @@
+import { diagnosticDetails } from '@ashfox/internal-contracts';
 import { createCameraLookup, type DirectoryResources } from './resources';
 import { AUDIO_POLICY } from '@ashfox/audio-core';
 import { compareText } from '@ashfox/internal-contracts';
@@ -171,6 +172,7 @@ const evaluateCueLinks = (
     return {
       ok: false,
       diagnostics: errors.map((d) => ({
+        ...diagnosticDetails(d),
         code: d.code,
         file: d.source?.path ?? '.ashfoxworkspace',
         message: d.message,
@@ -182,6 +184,7 @@ const evaluateCueLinks = (
     ok: true,
     warnings: diagnostics.map((d) => ({
       severity: 'warning' as const,
+      ...diagnosticDetails(d),
       code: d.code,
       file: d.source?.path ?? '.ashfoxworkspace',
       message: d.message,

@@ -1,3 +1,4 @@
+import { SourceFailureError } from '../source/failure';
 import type { SourceImport } from '../program/syntax/blockAst';
 import { deepFreeze } from '../../immutable';
 import {
@@ -195,7 +196,7 @@ interface CollectedVfx {
   readonly entryElements: AshfoxNamedBlock[];
   readonly entryEmitters: AshfoxNamedBlock[];
   readonly uses: AshfoxBareStmt[];
-  readonly props: Map<string, AshfoxExpr>;
+  readonly assignments: AshfoxAssignStmt[];
 }
 
 const setUniqueEntry = <T>(
@@ -294,12 +295,9 @@ const collectVfxStatements = (
     entryElements: [],
     entryEmitters: [],
     uses: [],
-    props: readVfxAssignments(
-      statements.filter((s): s is AshfoxAssignStmt => s.kind === 'assign' && s.path !== 'outputs'),
-      file,
-    ),
+    assignments: [],
   };
-  for (const stmt of statements) {
+  SourceFailureError.readStatements(statements, (stmt) => {
     const outputs = lowerOutputsStmt(stmt, file);
     if (outputs !== null) acc.outputs.push(...outputs);
     else if (stmt.kind === 'import')
@@ -307,9 +305,9 @@ const collectVfxStatements = (
     else if (stmt.kind === 'export') collectExportedVfxDecl(stmt.declaration, file, acc);
     else if (stmt.kind === 'named-block') collectNamedVfxStmt(stmt, file, acc);
     else if (stmt.kind === 'bare' && stmt.stmtKind === 'use') acc.uses.push(stmt);
-    else if (stmt.kind === 'assign') continue;
+    else if (stmt.kind === 'assign') acc.assignments.push(stmt);
     else failVfx(file, stmt.span, 'vfx statement', stmt.kind);
-  }
+  });
   const { designs: extracted, checks } = extractExportedDesignData(
     statements,
     (design, check, span) =>
@@ -389,24 +387,33 @@ const needsDirectoryGraph = (acc: CollectedVfx, paletteRef: string | null): bool
   acc.entryElements.some((el) => el.typeRef?.includes('.') ?? false) ||
   acc.entryEmitters.some((em) => em.typeRef?.includes('.') ?? false);
 
-export const parseVfxSource = (source: string, file: string): VfxSourceUnit => {
-  const top = parseAshfoxTop(
-    source,
-    file,
-    ['vfx', 'module'],
-    (span, message) => failVfx(file, span, 'valid ashfox 1 vfx source', message),
-    failVfx,
-    'vfx or module top block',
-  );
+const readVfxSource = (source: string, file: string): VfxSourceUnit => {
+  const top = parseAshfoxTop(source, file, ['vfx', 'module'], failVfx, 'vfx or module top block');
   const acc = collectVfxStatements(top.block.statements, file);
   const env: VfxParamEnv = acc.params;
-  const paletteRef = acc.props.has('palette') ? asName(acc.props.get('palette')!, file, env) : null;
+  let props = new Map<string, AshfoxExpr>();
+  let paletteRef: string | null = null;
+  const elements: VfxElementSpec[] = [];
+  const emitters: VfxEmitterSpec[] = [];
+  const readRoot = () => {
+    props = readVfxAssignments(acc.assignments, file);
+    const palette = props.get('palette');
+    if (palette) paletteRef = asName(palette, file, env);
+  };
+  let standalone = false;
+  const readEntries = () => {
+    standalone = top.kind === 'vfx' && !needsDirectoryGraph(acc, paletteRef);
+    if (!standalone) return;
+    SourceFailureError.readStatements([...acc.entryElements, ...acc.entryEmitters], (stmt) => {
+      if (stmt.blockKind === 'element') elements.push(readVfxElement(stmt, file, env));
+      else emitters.push(readVfxEmitter(stmt, file, env));
+    });
+  };
+  SourceFailureError.readStatements([readRoot, readEntries], (read) => read());
   let recipe: VfxRecipe | null = null;
-  if (top.kind === 'vfx' && !needsDirectoryGraph(acc, paletteRef)) {
-    const elements = acc.entryElements.map((el) => readVfxElement(el, file, env));
-    const emitters = acc.entryEmitters.map((em) => readVfxEmitter(em, file, env));
-    const palette = resolveVfxPalette(paletteRef, acc.props, acc.palettes, file);
-    recipe = buildVfxRecipe(top.name, acc.props, palette, elements, emitters, file, env);
+  if (standalone) {
+    const palette = resolveVfxPalette(paletteRef, props, acc.palettes, file);
+    recipe = buildVfxRecipe(top.name, props, palette, elements, emitters, file, env);
   }
   return deepFreeze({
     kind: top.kind,
@@ -427,8 +434,18 @@ export const parseVfxSource = (source: string, file: string): VfxSourceUnit => {
     entryElements: acc.entryElements,
     entryEmitters: acc.entryEmitters,
     uses: acc.uses,
-    props: Object.fromEntries(acc.props.entries()),
+    props: Object.fromEntries(props.entries()),
     paletteRef,
     recipe,
   });
+};
+
+export const parseVfxSource = (source: string, file: string): VfxSourceUnit => {
+  try {
+    return readVfxSource(source, file);
+  } catch (error) {
+    if (error instanceof SourceFailureError)
+      error.verifyFixes(source, (repaired) => readVfxSource(repaired, file).recipe !== null);
+    throw error;
+  }
 };

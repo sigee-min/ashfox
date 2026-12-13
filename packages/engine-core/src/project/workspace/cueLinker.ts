@@ -1,7 +1,7 @@
 import type { HooksDocument } from '../../hooks/contract';
 import type { CompiledModel } from '../../model/compiled';
 import { compareText } from '@ashfox/internal-contracts';
-import { formatDidYouMean } from '../source/suggest';
+import { choices } from '@ashfox/internal-contracts';
 import {
   errorDiagnostic,
   sortWorkspaceDiagnostics,
@@ -85,20 +85,47 @@ const checkModelCue = (
   const where = `Model "${model.modelId}" motion "${cue.clip}" cue at ${cue.time}s`;
   if (cue.anchor !== undefined && !anchors.has(cue.anchor)) {
     const hint = `Add anchor/bone "${cue.anchor}" to "${model.modelId}" or fix the cue anchor.`;
-    const msg = `${where} references missing anchor "${cue.anchor}".${formatDidYouMean(cue.anchor, model.anchors, 3)}`;
-    diagnostics.push(errorDiagnostic('workspace.cue.missing_anchor', msg, ref, undefined, hint));
+    const msg = `${where} references missing anchor "${cue.anchor}".`;
+    diagnostics.push(
+      errorDiagnostic(
+        'workspace.cue.missing_anchor',
+        msg,
+        ref,
+        undefined,
+        hint,
+        choices(cue.anchor, model.anchors, 'reference', 3),
+      ),
+    );
   }
   if (!input.isMultiAssetWorkspace) return;
   const emitRef = input.strict ? errorDiagnostic : warningDiagnostic;
   if (cue.kind === 'sound' && !sounds.has(cue.name)) {
     const hint = `Declare sound "${cue.name}" in the workspace or fix the cue ID.`;
-    const msg = `${where} references missing sound "${cue.name}".${formatDidYouMean(cue.name, input.sounds, 3)}`;
-    diagnostics.push(emitRef('workspace.cue.missing_sound', msg, ref, undefined, hint));
+    const msg = `${where} references missing sound "${cue.name}".`;
+    diagnostics.push(
+      emitRef(
+        'workspace.cue.missing_sound',
+        msg,
+        ref,
+        undefined,
+        hint,
+        choices(cue.name, input.sounds, 'reference', 3),
+      ),
+    );
   }
   if (cue.kind === 'vfx' && !vfx.has(cue.name)) {
     const hint = `Declare vfx "${cue.name}" in the workspace or fix the cue ID.`;
-    const msg = `${where} references missing vfx "${cue.name}".${formatDidYouMean(cue.name, input.vfx, 3)}`;
-    diagnostics.push(emitRef('workspace.cue.missing_vfx', msg, ref, undefined, hint));
+    const msg = `${where} references missing vfx "${cue.name}".`;
+    diagnostics.push(
+      emitRef(
+        'workspace.cue.missing_vfx',
+        msg,
+        ref,
+        undefined,
+        hint,
+        choices(cue.name, input.vfx, 'reference', 3),
+      ),
+    );
   }
 };
 

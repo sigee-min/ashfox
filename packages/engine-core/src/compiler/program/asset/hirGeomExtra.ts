@@ -1,10 +1,11 @@
+import { choices } from '@ashfox/internal-contracts';
 import {
   geometryKinds,
   isSlotVariant,
   type GeometryOption,
 } from '../../../project/program/asset/geometryKinds';
 import { freeze } from '../../../immutable';
-import { docsHint, formatDidYouMean } from '../../../project/source/suggest';
+import { docsHint } from '../../../project/source/suggest';
 import type {
   AssetGeometryBlock,
   AssetGeometryProperty,
@@ -54,13 +55,14 @@ const compileOptionProperty = (
 ): Extract<TypedGeometryStatement, { readonly kind: 'typed-geometry-option' }> | null => {
   const val = property.value;
   if (val.kind !== 'name' || !spec.allowed.includes(val.value)) {
-    const suggestion = val.kind === 'name' ? formatDidYouMean(val.value, spec.allowed) : '';
+    const suggestion = val.kind === 'name' ? choices(val.value, spec.allowed) : undefined;
     context.issue(
       context.path,
       val.span,
       'asset.invalid-geometry-property',
-      `Property "${property.name}" must be one of ${spec.allowed.join(', ')}.${suggestion}`,
+      `Property "${property.name}" must be one of ${spec.allowed.join(', ')}.`,
       docsHint('model'),
+      suggestion,
     );
     return null;
   }
@@ -161,8 +163,9 @@ const reportUnknownGeomProp = (
     context.path,
     property.span,
     'asset.invalid-geometry-property',
-    `Property "${property.name}" is not allowed on a ${statement.keyword}.${formatDidYouMean(property.name, allowed)}`,
+    `Property "${property.name}" is not allowed on a ${statement.keyword}.`,
     docsHint('model'),
+    choices(property.name, allowed),
   );
 };
 

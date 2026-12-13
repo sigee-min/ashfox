@@ -1,3 +1,4 @@
+import { diagnosticDetails } from '@ashfox/internal-contracts';
 import type { HookDiagnostic, HooksDocument, HookTransformContext } from '../../hooks/contract';
 import {
   SourceFailureError,
@@ -137,6 +138,7 @@ export interface DirectoryFailure {
 export const hookSourceFailure = (d: HookDiagnostic): SourceFailure => {
   const location = sourceLocation(d.file, d.span);
   return {
+    ...diagnosticDetails(d),
     code: d.code,
     file: d.file,
     message: d.message,

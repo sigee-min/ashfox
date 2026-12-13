@@ -45,12 +45,25 @@ const checkSuggestions = (n: number) => {
     const invalid = { ...road, from: { kind: 'anchor', name: 'landd' } as const };
     assert.throws(
       () => validateWorldRoutes({ ...source, roads: [invalid] }, regions, new Set(), file),
-      (e) =>
-        e instanceof WorldInputError &&
-        e.detail.file === file &&
-        e.detail.actual === 'landd Did you mean "land"?' &&
-        e.detail.span?.start.line === 1 &&
-        e.detail.span.start.column === 1,
+      (e) => {
+        assert.ok(e instanceof WorldInputError);
+        assert.equal(e.detail.file, file);
+        assert.equal(e.detail.actual, 'landd');
+        assert.equal(e.detail.span?.start.line, 1);
+        assert.equal(e.detail.span.start.column, 1);
+        const [diagnostic] = e.diagnostics;
+        assert.ok(diagnostic);
+        assert.equal(diagnostic.actual, 'landd');
+        assert.deepEqual(diagnostic.suggestions, ['land']);
+        assert.equal(diagnostic.docs, 'ashfox docs world');
+        assert.equal(
+          diagnostic.message,
+          'expected declared settlement or region anchor; got landd Did you mean "land"?',
+        );
+        assert.equal(diagnostic.hint, "Hint: run 'ashfox docs world'");
+        assert.equal(e.message, `${diagnostic.message} ${diagnostic.hint}`);
+        return true;
+      },
     );
     assert.ok(copies > 0, 'missing anchor enumerates suggestions');
   } finally {

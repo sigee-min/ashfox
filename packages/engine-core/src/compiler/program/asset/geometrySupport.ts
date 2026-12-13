@@ -1,7 +1,9 @@
+import { type DiagnosticDetails } from '@ashfox/internal-contracts';
+import { choices } from '@ashfox/internal-contracts';
 import { geometryKinds } from '../../../project/program/asset/geometryKinds';
 import { freeze } from '../../../immutable';
 import type { SourceSpan } from '../../../project/source/contract';
-import { docsHint, formatDidYouMean } from '../../../project/source/suggest';
+import { docsHint } from '../../../project/source/suggest';
 import type { UvRect, Vec2, Vec3 } from '../../../model/identity';
 import {
   CUBE_FACE_FRAMES,
@@ -34,6 +36,7 @@ export type CanonicalGeometryIssue = (
   code: string,
   message: string,
   hint?: string,
+  details?: DiagnosticDetails,
 ) => void;
 
 export interface Context {
@@ -65,9 +68,10 @@ export const report = (
   code: string,
   message: string,
   hint?: string,
+  details?: DiagnosticDetails,
 ): void => {
   context.failed = true;
-  context.issue(path, span, code, message, hint);
+  context.issue(path, span, code, message, hint, details);
 };
 
 export const propertyMap = (
@@ -88,14 +92,15 @@ export const propertyMap = (
   const { fields, required } = geometryKinds[node.kind];
   for (const property of node.properties) {
     if (!Object.hasOwn(fields, property.name)) {
-      const suggestion = formatDidYouMean(property.name, Object.keys(fields));
+      const suggestion = choices(property.name, Object.keys(fields));
       report(
         context,
         node.sourcePath,
         property.span,
         'asset.invalid-geometry-property',
-        `Property "${property.name}" is not allowed on a ${node.kind}.${suggestion}`,
+        `Property "${property.name}" is not allowed on a ${node.kind}.`,
         docsHint('model'),
+        suggestion,
       );
       continue;
     }

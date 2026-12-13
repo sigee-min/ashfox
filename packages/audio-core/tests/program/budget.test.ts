@@ -87,14 +87,14 @@ TextEncoder.prototype.encode = function encodeGuard(): never {
 try {
   assert.throws(
     () => parseSoundSource(fastPathOversized, 'huge.ashfox'),
-    /^Error: huge\.ashfox: sound source exceeds 256 KiB$/,
+    /^Error: huge\.ashfox:1:1: sound source exceeds 256 KiB$/,
   );
   for (const entry of boundaryFixtures) {
     if (entry.label !== 'ascii') assert.ok(entry.overByOne.length <= MAX_SOUND_SOURCE_BYTES);
     assert.equal(parseSoundSource(entry.exact, `${entry.label}.ashfox`).id, base.id);
     assert.throws(
       () => parseSoundSource(entry.overByOne, `${entry.label}.ashfox`),
-      new RegExp(`^Error: ${entry.label}\\.ashfox: sound source exceeds 256 KiB$`),
+      new RegExp(`^Error: ${entry.label}\\.ashfox:1:1: sound source exceeds 256 KiB$`),
     );
   }
 } finally {

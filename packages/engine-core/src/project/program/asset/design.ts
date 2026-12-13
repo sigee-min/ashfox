@@ -1,3 +1,4 @@
+import { declFailure } from '@ashfox/internal-contracts';
 import { schemas, choice } from '../syntax/modelReader';
 import { parseNamedBlock } from '../syntax/blockParser';
 import { BlockAbort, type BlockParserState } from '../syntax/blockCursor';
@@ -10,7 +11,7 @@ import type {
   AssetValueType,
 } from './contract';
 import { isSnakeCase, join, type AssetReader } from './parserSupport';
-import { docsHint } from '../../source/suggest';
+import { snakeDetails, docsHint } from '../../source/suggest';
 import { toSnakeCaseTrap } from '@ashfox/internal-contracts';
 
 export const parseAssetValueType = (reader: AssetReader): AssetValueType => {
@@ -43,9 +44,10 @@ export const readAssetDesignDecl = (
       const snake = toSnakeCaseTrap(name.value);
       reader.fail(
         'asset.invalid-key',
-        `Design field "${name.value}" must be snake_case.${snake !== null ? ` Did you mean "${snake}"?` : ''}`,
+        `Design field "${name.value}" must be snake_case.`,
         name,
         docsHint('model'),
+        snakeDetails(name.value, snake),
       );
     }
     if (!check) reader.expect(':', 'Design fields require an explicit closed type.');
@@ -81,11 +83,12 @@ export const readSchemaDesign = (
       [{ kind: 'export', declaration, span }],
       (design, check, checkSpan) => {
         state.diagnostics.push({
-          severity: 'error',
-          code: 'asset.design-check',
-          message: `Design check "${design}.${check}" failed.`,
+          ...declFailure(
+            'asset.design-check',
+            `Design check "${design}.${check}" failed.`,
+            checkSpan,
+          ),
           path: state.path,
-          span: checkSpan,
         });
         throw new BlockAbort();
       },

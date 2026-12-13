@@ -1,5 +1,5 @@
+import { choices } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
-import { formatDidYouMean } from '../../../project/source/suggest';
 import { compareText } from '@ashfox/internal-contracts';
 import {
   type CombatOps,
@@ -329,7 +329,9 @@ const buildSingleCue = (
       state.path,
       cue.span,
       'asset.invalid-property',
-      `Unknown cue anchor or joint "${cue.anchor}".${formatDidYouMean(cue.anchor, candidates, 3)}`,
+      `Unknown cue anchor or joint "${cue.anchor}".`,
+      undefined,
+      choices(cue.anchor, candidates, 'reference', 3),
     );
   }
   const payload = buildCuePayload(context, state, cue.payload);

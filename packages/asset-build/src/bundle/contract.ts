@@ -1,3 +1,4 @@
+import { type DiagnosticDetails } from '@ashfox/internal-contracts';
 import type { SoundProduct } from '@ashfox/audio-core';
 import type {
   DirectoryFile,
@@ -129,7 +130,7 @@ export interface CompiledBundle {
   readonly sdk?: readonly GeneratedSdkFile[];
   readonly warnings?: readonly FailureDiagnostic[];
 }
-export interface FailureDiagnostic {
+export interface FailureDiagnostic extends DiagnosticDetails {
   readonly severity?: 'error' | 'warning';
   readonly code: string;
   readonly file?: string;

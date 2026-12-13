@@ -14,10 +14,9 @@ import {
   decodeSignedNumber,
   decodeUnitNumber,
   readVec3,
-  suggestUnitExpected,
 } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
-import { ASHFOX_UNITS } from '../source/suggest';
+
 import {
   StructureInputError,
   type BlockRotation,
@@ -58,12 +57,7 @@ const formatBinaryExpr = (op: string, left: AshfoxExpr, right: AshfoxExpr, file:
 const scalarNumber = (expr: Extract<AshfoxExpr, { kind: 'number' }>, file: string): number => {
   const decoded = decodeUnitNumber(expr, SCALAR_UNITS);
   if (decoded.ok) return decoded.value;
-  return failAst(
-    file,
-    expr.span,
-    suggestUnitExpected('integer or block unit (b)', decoded.rawUnit, ['b', ...ASHFOX_UNITS]),
-    decoded.rawUnit,
-  );
+  return failAst(file, expr.span, 'integer or block unit (b)', decoded.rawUnit, ['b']);
 };
 
 export const exprToScalar = (expr: AshfoxExpr, file: string): StructureScalarExpr => {
@@ -85,12 +79,7 @@ export const exprToNumber = (expr: AshfoxExpr, file: string, allowPercent = fals
   const decoded = decodeSignedNumber(expr, allowPercent ? NUM_PCT_UNITS : NUM_UNITS);
   if (decoded.ok) return decoded.value;
   if (decoded.reason === 'not-number') return failAst(file, decoded.span, 'number', decoded.actual);
-  return failAst(
-    file,
-    decoded.span,
-    suggestUnitExpected('numeric literal', decoded.actual, ['b', 'deg', ...ASHFOX_UNITS]),
-    decoded.actual,
-  );
+  return failAst(file, decoded.span, 'numeric literal', decoded.actual, ['b', 'deg']);
 };
 
 const BINARY_OPS: Readonly<Partial<Record<string, (a: number, b: number) => number | null>>> = {

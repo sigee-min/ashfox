@@ -1,11 +1,12 @@
+import { suggestionText } from '@ashfox/internal-contracts';
 import { BuildFailure } from '@ashfox/asset-build';
-import { describeLanguage, formatDidYouMean, type LanguageDescription } from '@ashfox/engine-core';
+import { describeLanguage, type LanguageDescription } from '@ashfox/engine-core';
 import { formatCliResult } from '../onboarding/cli';
 
 const unknown = (label: string, name: string, names: readonly string[]): never => {
   throw new BuildFailure(
     'docs.unknown-schema',
-    `Unknown ${label} "${name}".${formatDidYouMean(name, names)}`,
+    `Unknown ${label} "${name}".${suggestionText(name, names)}`,
     2,
   );
 };

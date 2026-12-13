@@ -1,3 +1,4 @@
+import { diagnosticDetails } from '@ashfox/internal-contracts';
 import { SoundError } from '@ashfox/audio-core';
 import { sourceFailures, type SourceFailure } from '@ashfox/engine-core/exports/nonWorld';
 import { BuildFailure, type FailureDiagnostic } from './contract';
@@ -38,7 +39,14 @@ export const toBuildFailure = (
       'sound.invalid',
       error.message,
       1,
-      [{ severity: 'error', code: 'sound.invalid', message: error.message }],
+      [
+        {
+          ...diagnosticDetails(error.details ?? {}),
+          severity: 'error',
+          code: 'sound.invalid',
+          message: error.message,
+        },
+      ],
       error.hint,
     );
   }

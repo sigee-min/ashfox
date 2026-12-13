@@ -1,3 +1,5 @@
+import { SourceFailureError } from '../source/failure';
+import { spriteSchemas } from './schema';
 import type { SourceImport } from '../program/syntax/blockAst';
 import { SHAPE_KINDS, SHAPE_KEYS_BY_KIND, normalizeShapeBlock } from '../../textures/shape/source';
 import { deepFreeze } from '../../immutable';
@@ -218,11 +220,11 @@ const lowerBlock = (
   if (depth > 16) failSyntax(file, block.span, 'nesting <= 16', 'deep block');
   const record: Record<string, unknown> = {};
   noteSourceSpan(record, '', file, block.span);
-  for (const stmt of block.statements) {
+  SourceFailureError.readStatements(block.statements, (stmt) => {
     if (stmt.kind === 'assign') lowerAssign(stmt, record, file);
     else if (stmt.kind === 'named-block') lowerNamedSubblock(stmt, record, file, depth, forMask);
     else failSyntax(file, stmt.span, 'assignment or block', stmt.kind);
-  }
+  });
   return record;
 };
 
@@ -263,7 +265,7 @@ const addExportedDecl = (members: ParsedMembers, decl: AshfoxNamedBlock): void =
   if (Object.hasOwn(record, 'id')) {
     failSyntax(members.file, decl.span, 'declaration-owned id', 'id');
   }
-  const entry = { id: decl.name!, ...record };
+  const entry = copySourceSpans(record, { id: decl.name!, ...record });
   noteSourceSpan(entry, '', members.file, decl.span);
   if (decl.blockKind === 'mask') members.masks.push(entry);
   else members.materials.push(entry);
@@ -298,7 +300,7 @@ const addLayerBlock = (members: ParsedMembers, stmt: AshfoxNamedBlock): void => 
   if ('id' in body || 'op' in body) {
     failSyntax(members.file, stmt.span, 'declaration-owned layer id and op', 'id/op');
   }
-  const layer = { id: stmt.name, op: stmt.blockKind, ...body };
+  const layer = copySourceSpans(body, { id: stmt.name, op: stmt.blockKind, ...body });
   noteSourceSpan(layer, '', members.file, stmt.span);
   (members.item.layers as unknown[]).push(layer);
 };
@@ -332,8 +334,7 @@ const handleTopNamedBlock = (members: ParsedMembers, stmt: AshfoxNamedBlock): vo
       ...DECL_KINDS,
       'outputs',
       'preview',
-      'canvas',
-      'item',
+      ...Object.keys(spriteSchemas.item.fields),
     ]);
   }
   members.item[stmt.blockKind] = lowerBlock(stmt.block, members.file);
@@ -361,6 +362,14 @@ const handleTopStatement = (members: ParsedMembers, stmt: AshfoxStatement): void
     if (members.kind === 'module') {
       failSyntax(members.file, stmt.span, 'export declaration', stmt.path);
     }
+    if (!Object.hasOwn(spriteSchemas.item.fields, stmt.path))
+      failSyntax(
+        members.file,
+        stmt.span,
+        'sprite item field',
+        stmt.path,
+        Object.keys(spriteSchemas.item.fields),
+      );
     lowerAssign(stmt, members.item, members.file);
     return;
   }
@@ -396,21 +405,7 @@ const collectSpriteDesigns = (
 
 /** Native `ashfox 1` syntax for sprites and reusable sprite modules. */
 export const parseSpriteSource = (source: string, file: string): SpriteSourceUnit => {
-  const top = parseAshfoxTop(
-    source,
-    file,
-    ['sprite', 'module'],
-    (span, message) => {
-      throw new SpriteInputError({
-        code: 'sprite.syntax',
-        file,
-        span,
-        expected: 'valid ashfox 1 sprite or module source',
-        actual: message,
-      });
-    },
-    failSyntax,
-  );
+  const top = parseAshfoxTop(source, file, ['sprite', 'module'], failSyntax);
   const kind: 'sprite' | 'module' = top.kind === 'sprite' ? 'sprite' : 'module';
   const members: ParsedMembers = {
     file,
@@ -427,7 +422,9 @@ export const parseSpriteSource = (source: string, file: string): SpriteSourceUni
     item: { id: top.name, layers: [] },
   };
   noteSourceSpan(members.item, '', file, top.span);
-  for (const stmt of top.block.statements) handleTopStatement(members, stmt);
+  SourceFailureError.readStatements(top.block.statements, (stmt) =>
+    handleTopStatement(members, stmt),
+  );
   const designChecks = collectSpriteDesigns(top.block.statements, file, members);
   const hookAliases = [
     ...collectUsedHookAliases(parseHooksSource(source, file, { allowHostStatements: true }).unit),

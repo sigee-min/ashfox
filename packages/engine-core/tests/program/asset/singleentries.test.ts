@@ -324,7 +324,7 @@ assert.equal(
 );
 const diagnosticBytes = (count: number) => {
   const parsed = slotDiagnostics(count, 'mirror_x = true; '.repeat(count));
-  assert.equal(parsed.diagnostics.length, count);
+  assert.equal(parsed.diagnostics.length, Math.min(count, 20));
   assert.equal(parsed.diagnostics[0]?.span.start.offset, parsed.source.indexOf('mirror_x'));
   for (const d of parsed.diagnostics) {
     assert.equal(d.code, 'asset.invalid-geometry-property');
@@ -332,4 +332,5 @@ const diagnosticBytes = (count: number) => {
   }
   return parsed.diagnostics.reduce((sum, d) => sum + d.message.length, 0);
 };
-assert.equal(diagnosticBytes(128), 2 * diagnosticBytes(64));
+assert.equal(diagnosticBytes(20), 2 * diagnosticBytes(10));
+assert.equal(diagnosticBytes(128), diagnosticBytes(64));

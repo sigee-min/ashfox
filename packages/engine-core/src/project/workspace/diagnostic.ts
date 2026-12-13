@@ -1,3 +1,4 @@
+import { declFailure, type DiagnosticDetails } from '@ashfox/internal-contracts';
 import { compareText } from '@ashfox/internal-contracts';
 
 interface SourcePosition {
@@ -16,7 +17,7 @@ export interface SourceRef {
 
 type WorkspaceDiagnosticSeverity = 'error' | 'warning';
 
-export interface WorkspaceDiagnostic {
+export interface WorkspaceDiagnostic extends DiagnosticDetails {
   readonly severity: WorkspaceDiagnosticSeverity;
   readonly code: string;
   readonly message: string;
@@ -139,6 +140,17 @@ export const sortWorkspaceDiagnostics = (
 export const errorMessage = (error: unknown, fallback: string): string =>
   error instanceof Error ? error.message : fallback;
 
+const describeIssue = (
+  code: string,
+  message: string,
+  source?: SourceRef,
+  details?: DiagnosticDetails,
+) => {
+  const { span, severity, ...issue } = declFailure(code, message, source ?? originSpan, details);
+  return issue;
+};
+const origin = { offset: 0, line: 1, column: 1 };
+const originSpan = { start: origin, end: origin };
 const makeDiagnostic = (
   severity: WorkspaceDiagnosticSeverity,
   code: string,
@@ -146,11 +158,11 @@ const makeDiagnostic = (
   source?: SourceRef,
   importChain?: readonly string[],
   hint?: string,
+  details?: DiagnosticDetails,
 ): WorkspaceDiagnostic =>
   Object.freeze({
     severity,
-    code,
-    message,
+    ...describeIssue(code, message, source, details),
     ...(hint === undefined ? {} : { hint }),
     ...(source === undefined ? {} : { source }),
     ...(importChain === undefined ? {} : { importChain: Object.freeze([...importChain]) }),
@@ -162,7 +174,9 @@ export const errorDiagnostic = (
   source?: SourceRef,
   importChain?: readonly string[],
   hint?: string,
-): WorkspaceDiagnostic => makeDiagnostic('error', code, message, source, importChain, hint);
+  details?: DiagnosticDetails,
+): WorkspaceDiagnostic =>
+  makeDiagnostic('error', code, message, source, importChain, hint, details);
 
 export const warningDiagnostic = (
   code: string,
@@ -170,4 +184,6 @@ export const warningDiagnostic = (
   source?: SourceRef,
   importChain?: readonly string[],
   hint?: string,
-): WorkspaceDiagnostic => makeDiagnostic('warning', code, message, source, importChain, hint);
+  details?: DiagnosticDetails,
+): WorkspaceDiagnostic =>
+  makeDiagnostic('warning', code, message, source, importChain, hint, details);

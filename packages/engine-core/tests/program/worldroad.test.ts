@@ -1,3 +1,5 @@
+import { mock } from 'node:test';
+import { lexProgramSource } from '../../src/project/program/syntax/lex';
 import { verifyWaypoints } from './roadwaypoints';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -17,6 +19,41 @@ import { WorldInputError, parseWorldSource } from '../../src/project/world';
 
 const sha256 = (data: Uint8Array): string => crypto.createHash('sha256').update(data).digest('hex');
 
+const testWorldTokenBudget = (
+  road: string,
+  parse: (paths: string, crossing: string) => ReturnType<typeof parseWorldSource>,
+): void => {
+  const loops = Array.from(
+    { length: 10 },
+    (_, i) => 'for j in 0..120 { ' + road.replace('lane', 'lane' + i + '_${j}') + ' }',
+  ).join('\n');
+  assert.equal(parse(loops, '').roads.length, 1200);
+  // Isolate the raw token boundary from the earlier 20,000-code-unit source guard.
+  const sourceLexer: typeof import('../../src/project/source/lexer') = require('../../src/project/source/lexer');
+  const lengthGuard = mock.getter(sourceLexer, 'sourceLengthDiagnostic', () => () => null);
+  try {
+    const manyRoads = Array.from({ length: 1200 }, (_, i) => road.replace('lane', 'lane' + i)).join(
+      '\n',
+    );
+    assert.ok(lexProgramSource(manyRoads).tokens.length > 32_000);
+    assert.equal(parse(manyRoads, '').roads.length, 1200);
+    assert.throws(
+      () => parse(manyRoads, 'x = @; y = ;'),
+      (error) => {
+        assert.ok(error instanceof WorldInputError);
+        assert.match(error.message, /Unexpected character.*@/);
+        assert.deepEqual(
+          error.diagnostics.map((d) => d.code),
+          ['world.syntax'],
+        );
+        return true;
+      },
+    );
+  } finally {
+    lengthGuard.mock.restore();
+  }
+};
+
 const testPathNames = (): void => {
   const road = 'road lane { from = (-20, 0); to = (20, 0); width = 4; surface = stone; }';
   const route =
@@ -33,6 +70,7 @@ world names {
 }`,
       'names.ashfox',
     );
+  testWorldTokenBudget(road, parse);
   for (const crossing of ['', bridge]) {
     for (const [first, second] of [
       [road, route],

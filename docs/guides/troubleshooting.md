@@ -5,24 +5,38 @@ Single-asset media commands (`render`) report JSON errors on stderr. A nonzero e
 code means the new build must not be consumed as successful. Failed publication
 preserves the previous selected build.
 
-| Symptom / code | What to do |
-| --- | --- |
-| `cli.arguments` | `init`, `doctor`, and `build` accept `--json` (`build` also accepts `--sdk`). For `check`, `render`, `dev`, `library`, and `docs` options, see [CLI reference](cli.md) and [Render and check](observe.md). |
-| `workspace.config` | Fix the reported field. The root is an exact version-1 configuration with required package/build/export fields and optional `packs`. Unknown fields fail. |
-| Unexpected assets build | For `check` and `build`, a parent `.ashfoxworkspace` selects the whole project. Standalone observation/export commands always select their explicit input. Pass that file explicitly or move a standalone entry outside its scope. |
-| Missing/undeclared source or module | Register every selected source and reachable module; fix include/ignore rules and relative imports. |
-| `source.import` / `source.cycle` | Fix explicit module paths and cycles. Standalone imports cannot escape the entry directory. |
-| `source.symlink` / `source.path` | Use regular files and normalized relative paths. Symlinks and traversal are rejected. |
-| `source.changed` | Source changed during compilation. Finish edits and start a fresh build. |
-| `pack.source` / unknown sound variant | Reference an existing compatible export and an actual variant ID. Read the source's `variants`. |
-| `pack.collision` | Two bindings emit the same file, or a file conflicts with a directory. Give them distinct IDs/paths or remove the duplicate. |
-| `audio.encoder` | Built-in WebAssembly Vorbis encoding/decoding failed; verify the input WAV or rebuild the package installation. |
-| `audio.clipping` | Lower the sound source's peak ceiling and rebuild. OGG can overshoot a WAV peak. |
-| `audio.timeout` / `build.timeout` | Reduce the job or investigate a hung encoder. Do not extend a timeout by editing generated receipts. |
-| Writer conflict / exit 4 | Wait for the other writer; use disjoint destinations for independent jobs. |
-| Unowned destination | Choose a new/empty output directory. The CLI does not overwrite unrelated existing contents. |
-| `output.integrity` | A generated file is missing, changed or extra. Rebuild into a fresh owned destination; never edit hashes to hide corruption. |
-| Output looks old | Read the returned immutable directory or `current.json`, not the newest folder by timestamp. |
+| Symptom / code                        | What to do                                                                                                                                                                                                                         |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cli.arguments`                       | `init`, `doctor`, and `build` accept `--json` (`build` also accepts `--sdk`). For `check`, `render`, `dev`, `library`, and `docs` options, see [CLI reference](cli.md) and [Render and check](observe.md).                         |
+| `workspace.config`                    | Fix the reported field. The root is an exact version-1 configuration with required package/build/export fields and optional `packs`. Unknown fields fail.                                                                          |
+| Unexpected assets build               | For `check` and `build`, a parent `.ashfoxworkspace` selects the whole project. Standalone observation/export commands always select their explicit input. Pass that file explicitly or move a standalone entry outside its scope. |
+| Missing/undeclared source or module   | Register every selected source and reachable module; fix include/ignore rules and relative imports.                                                                                                                                |
+| `source.import` / `source.cycle`      | Fix explicit module paths and cycles. Standalone imports cannot escape the entry directory.                                                                                                                                        |
+| `source.symlink` / `source.path`      | Use regular files and normalized relative paths. Symlinks and traversal are rejected.                                                                                                                                              |
+| `source.changed`                      | Source changed during compilation. Finish edits and start a fresh build.                                                                                                                                                           |
+| `pack.source` / unknown sound variant | Reference an existing compatible export and an actual variant ID. Read the source's `variants`.                                                                                                                                    |
+| `pack.collision`                      | Two bindings emit the same file, or a file conflicts with a directory. Give them distinct IDs/paths or remove the duplicate.                                                                                                       |
+| `audio.encoder`                       | Built-in WebAssembly Vorbis encoding/decoding failed; verify the input WAV or rebuild the package installation.                                                                                                                    |
+| `audio.clipping`                      | Lower the sound source's peak ceiling and rebuild. OGG can overshoot a WAV peak.                                                                                                                                                   |
+| `audio.timeout` / `build.timeout`     | Reduce the job or investigate a hung encoder. Do not extend a timeout by editing generated receipts.                                                                                                                               |
+| Writer conflict / exit 4              | Wait for the other writer; use disjoint destinations for independent jobs.                                                                                                                                                         |
+| Unowned destination                   | Choose a new/empty output directory. The CLI does not overwrite unrelated existing contents.                                                                                                                                       |
+| `output.integrity`                    | A generated file is missing, changed or extra. Rebuild into a fresh owned destination; never edit hashes to hide corruption.                                                                                                       |
+| Output looks old                      | Read the returned immutable directory or `current.json`, not the newest folder by timestamp.                                                                                                                                       |
+
+## Read a source diagnostic
+
+Both `ashfox check --json` and `ashfox build --json` report independent source
+errors together, up to 20 per file. Use `location.file`, `line` and `column`
+to find the token. Lines and columns start at one. Span offsets count UTF-16
+code units from zero and exclude the end.
+
+A misspelled field has its original spelling in `actual`, the available names
+in `expected.fields` and the closest matches in `suggestions`. The `docs`
+command opens the declaration reference when available. A suggestion alone
+needs review. For a `fix`, replace only `fix.span` with `fix.replacement`.
+Apply edits from the highest offset down in each unchanged file and rerun
+`check`. Removed spellings remain errors.
 
 ## A model target rejects the asset
 

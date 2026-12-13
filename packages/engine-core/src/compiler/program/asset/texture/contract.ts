@@ -1,3 +1,4 @@
+import { type DiagnosticDetails } from '@ashfox/internal-contracts';
 import type { AssetSymbolId } from '../contract';
 import type { SourceSpan } from '../../../../project/source/contract';
 import type { CylinderLayoutShape } from '../../../../model/cylinderLayout';
@@ -86,4 +87,5 @@ export type AssetTextureIssue = (
   code: string,
   message: string,
   hint?: string,
+  details?: DiagnosticDetails,
 ) => void;

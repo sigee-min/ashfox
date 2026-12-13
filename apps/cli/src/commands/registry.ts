@@ -1,5 +1,5 @@
+import { suggestionText } from '@ashfox/internal-contracts';
 import { BuildFailure } from '@ashfox/asset-build';
-import { formatDidYouMean } from '@ashfox/engine-core';
 import { runDevCommand } from '../dev/cli';
 import { runDocsCommand } from '../docs/cli';
 import { runLibraryCommand } from '../library/cli';
@@ -48,7 +48,7 @@ export const dispatchCliCommand = async (context: CliCommandContext): Promise<vo
   if (!isCliVerb(context.command)) {
     throw new BuildFailure(
       'cli.arguments',
-      `Unknown command "${context.command}".${formatDidYouMean(context.command, CLI_VERBS)} Expected ${CLI_VERBS.join(', ')}.`,
+      `Unknown command "${context.command}".${suggestionText(context.command, CLI_VERBS)} Expected ${CLI_VERBS.join(', ')}.`,
       2,
     );
   }

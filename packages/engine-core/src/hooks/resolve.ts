@@ -1,3 +1,4 @@
+import { declFailure } from '@ashfox/internal-contracts';
 import { isVirtualLibrarySpecifier, virtualLibraryLogicalPath } from '../project/stdlib/resolve';
 import { compareText } from '@ashfox/internal-contracts';
 import { nodeOrigin, type SceneNode } from '../model/scene';
@@ -131,10 +132,8 @@ const schemaConflict = (
   const hint =
     'Rename one module or schema, or align both schema declarations so every emitted workspace hook schema ID has one canonical contract.';
   return [first, second].map((schema) => ({
-    severity: 'error',
-    code: 'hooks.schema.conflict',
+    ...declFailure('hooks.schema.conflict', message, schema.span),
     file: schema.span.file,
-    message,
     hint,
     line: schema.span.start.line,
     column: schema.span.start.column,

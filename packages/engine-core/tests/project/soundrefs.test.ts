@@ -79,10 +79,10 @@ const product = valid.products[0];
 assert.equal(product?.kind, 'sound');
 assert.equal(product.sounds.length, 2);
 
-for (const [result, file, line, column] of [
-  [compile(entry.replace('voice = fx.hit;', 'voice = fx.hit.typo;')), entryPath, 11, 16],
-  [compile(entry.replace('by = fx.hit;', 'by = fx.hit.typo;')), entryPath, 7, 5],
-  [compile(entry, kit.replace('voice = hit;', 'voice = fx.hit.typo;')), kitPath, 8, 13],
+for (const [result, file, line, column, offset] of [
+  [compile(entry.replace('voice = fx.hit;', 'voice = fx.hit.typo;')), entryPath, 11, 16, 287],
+  [compile(entry.replace('by = fx.hit;', 'by = fx.hit.typo;')), entryPath, 7, 5, 151],
+  [compile(entry, kit.replace('voice = hit;', 'voice = fx.hit.typo;')), kitPath, 8, 13, 156],
   [
     compile(
       entry.replace('voice = fx.hit;', 'voice = fx.hit.typo;'),
@@ -91,8 +91,10 @@ for (const [result, file, line, column] of [
     entryPath,
     11,
     16,
+    287,
   ],
 ] as const) {
+  const point = { offset, line, column };
   assert.equal(result.ok, false, `accepted extra path segment in ${file}:${line}`);
   assert.deepEqual(
     result.diagnostics.map(({ code, file, location }) => ({ code, file, location })),
@@ -100,7 +102,7 @@ for (const [result, file, line, column] of [
       {
         code: 'sound.invalid',
         file,
-        location: { file, line, column },
+        location: { file, line, column, span: { start: point, end: point } },
       },
     ],
   );
