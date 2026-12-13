@@ -1,6 +1,6 @@
 import type { WorldRouteKind } from '../../project/world/contract';
 import { DIRS_16, computeAStarEdgeCost, isKnightStepClear, type AStarCostOpts } from './astarCost';
-import { MinHeap } from './hydroSort';
+import { MinHeap } from '../../math/minHeap';
 import { gridWorldCoord, sampleGridBilinear } from './noise';
 import type { RoadBridgeZone } from './roadGrade';
 import { isWaterCell } from './walkability';
@@ -27,10 +27,8 @@ export interface RoadRouteOptions {
   readonly floodFloor?: Float32Array;
   readonly bridges: readonly RoadBridgeZone[];
   readonly lockedPads: Uint8Array;
-  /** Cells under a placed structure footprint: never entered by the route. */
-  readonly buildings?: Uint8Array;
-  /** Cells within 1.5m of POIs or cave mouths: avoided by road centerlines. */
-  readonly repulsionMask?: Uint8Array;
+  readonly blocked: (index: number) => boolean;
+  readonly repelled: (index: number) => boolean;
   readonly caveTunnels?: readonly TunnelShortcutEdge[];
   readonly gridSize: number;
   readonly size: number;
@@ -68,16 +66,45 @@ const computeHeadingPenalty = (
   return dot < 0.72 ? (1 - dot) * 0.28 * step * opts.cellSize : 0;
 };
 
+class SearchScratch {
+  readonly gScore: Float32Array;
+  readonly parent: Int32Array;
+  // Positive tags are open, negative tags are closed. Older scores and parents are stale.
+  readonly tags: Int32Array;
+  readonly heap = new MinHeap(64);
+  readonly selfAvoid = new Set<number>();
+  generation = 0;
+
+  constructor(count: number) {
+    this.gScore = new Float32Array(count);
+    this.parent = new Int32Array(count);
+    this.tags = new Int32Array(count);
+  }
+
+  begin(start: number, goal: number, priority: number): void {
+    if (this.generation === 0x7fffffff) {
+      this.tags.fill(0);
+      this.generation = 0;
+    }
+    this.generation++;
+    this.heap.clear();
+    this.tags[start] = this.generation;
+    this.gScore[start] = 0;
+    this.parent[start] = -1;
+    // An unreachable goal must still yield the two original endpoints.
+    this.parent[goal] = -1;
+    this.heap.push(start, priority);
+  }
+}
+
 const relaxAStarNeighbors = (
   opts: RoadRouteOptions,
   costOpts: AStarCostOpts,
   cur: number,
   goal: readonly [number, number],
-  gScore: Float32Array,
-  parent: Int32Array,
-  closed: Uint8Array,
-  heap: MinHeap,
+  scratch: SearchScratch,
 ): void => {
+  const { gScore, parent, tags, generation, heap } = scratch;
   const cx = cur % opts.gridSize;
   const cz = (cur - cx) / opts.gridSize;
   const goalIdx = goal[1] * opts.gridSize + goal[0];
@@ -86,14 +113,15 @@ const relaxAStarNeighbors = (
     const nz = cz + dz;
     if (nx < 0 || nz < 0 || nx >= opts.gridSize || nz >= opts.gridSize) continue;
     const nIdx = nz * opts.gridSize + nx;
-    if (closed[nIdx] || (nIdx !== goalIdx && opts.buildings?.[nIdx])) continue;
-    if (nIdx !== goalIdx && !isKnightStepClear(cx, cz, dx, dz, opts.gridSize, opts.buildings)) {
+    if (tags[nIdx] === -generation || (nIdx !== goalIdx && opts.blocked(nIdx))) continue;
+    if (nIdx !== goalIdx && !isKnightStepClear(cx, cz, dx, dz, opts.gridSize, opts.blocked)) {
       continue;
     }
     const turnPen = computeHeadingPenalty(opts, parent, cur, cx, cz, dx, dz, step);
     const tentative =
       gScore[cur]! + computeAStarEdgeCost(costOpts, cur, nIdx, dx, dz, step) + turnPen;
-    if (tentative < gScore[nIdx]!) {
+    if (tentative < (tags[nIdx] === generation ? gScore[nIdx]! : Infinity)) {
+      tags[nIdx] = generation;
       gScore[nIdx] = tentative;
       parent[nIdx] = cur;
       heap.push(nIdx, tentative + Math.hypot(goal[0] - nx, goal[1] - nz) * opts.cellSize);
@@ -137,14 +165,11 @@ const runAStarLeg = (
   start: readonly [number, number],
   goal: readonly [number, number],
   opts: RoadRouteOptions,
-  selfAvoidMask?: Uint8Array,
+  scratch: SearchScratch,
 ): [number, number][] => {
   const [sx, sz] = worldToCell(start[0], start[1], opts.gridSize, opts.size);
   const [gx, gz] = worldToCell(goal[0], goal[1], opts.gridSize, opts.size);
-  const count = opts.gridSize * opts.gridSize;
-  const gScore = new Float32Array(count).fill(Infinity);
-  const parent = new Int32Array(count).fill(-1);
-  const closed = new Uint8Array(count);
+  const { heap, parent, tags } = scratch;
   const startIdx = sz * opts.gridSize + sx;
   const goalIdx = gz * opts.gridSize + gx;
   const costOpts: AStarCostOpts = {
@@ -159,22 +184,20 @@ const runAStarLeg = (
     heights: opts.heights,
     riverMask: opts.riverMask,
     waterLevel: opts.waterLevel,
-    ...(opts.repulsionMask ? { repulsionMask: opts.repulsionMask } : {}),
-    ...(selfAvoidMask ? { selfAvoidMask } : {}),
+    repelled: opts.repelled,
+    selfAvoid: scratch.selfAvoid,
     ...(opts.bridges.length > 0 ? { bridges: opts.bridges } : {}),
     gridSize: opts.gridSize,
     size: opts.size,
     cellSize: opts.cellSize,
   };
-  gScore[startIdx] = 0;
-  const heap = new MinHeap(count * 2);
-  heap.push(startIdx, Math.hypot(gx - sx, gz - sz));
+  scratch.begin(startIdx, goalIdx, Math.hypot(gx - sx, gz - sz));
   while (heap.size > 0) {
     const cur = heap.popIndex();
     if (cur === goalIdx) break;
-    if (closed[cur]) continue;
-    closed[cur] = 1;
-    relaxAStarNeighbors(opts, costOpts, cur, [gx, gz], gScore, parent, closed, heap);
+    if (tags[cur] === -scratch.generation) continue;
+    tags[cur] = -scratch.generation;
+    relaxAStarNeighbors(opts, costOpts, cur, [gx, gz], scratch);
   }
   return traceParentCells(parent, startIdx, goalIdx, opts, start, goal);
 };
@@ -187,7 +210,7 @@ const isLockedPoint = (
 ): boolean => {
   const [cx, cz] = worldToCell(pt[0], pt[2], opts.gridSize, opts.size);
   const idx = cz * opts.gridSize + cx;
-  if (opts.buildings?.[idx] === 1) return true;
+  if (opts.blocked(idx)) return true;
   if (opts.maxSlope > 0.3) {
     const nearEnd =
       Math.hypot(pt[0] - first[0], pt[2] - first[2]) <= 5.5 ||
@@ -329,7 +352,7 @@ export const sampleAndClampPolyline = (
 };
 
 const markMaskDisc = (
-  mask: Uint8Array,
+  mask: Set<number>,
   lx: number,
   lz: number,
   rad: number,
@@ -343,14 +366,14 @@ const markMaskDisc = (
     for (let dx = -rCells; dx <= rCells; dx += 1) {
       const nx = cx + dx;
       if (nx >= 0 && nx < opts.gridSize && Math.hypot(dx, dz) * opts.cellSize <= rad) {
-        mask[nz * opts.gridSize + nx] = 1;
+        mask.add(nz * opts.gridSize + nx);
       }
     }
   }
 };
 
 const markSelfLegCorridor = (
-  mask: Uint8Array,
+  mask: Set<number>,
   leg: readonly (readonly [number, number])[],
   turnPt: readonly [number, number],
   opts: RoadRouteOptions,
@@ -366,14 +389,11 @@ const markSelfLegCorridor = (
   }
 };
 
-const routeSplinePoints = (opts: RoadRouteOptions): [number, number][] => {
-  const buildings = opts.buildings;
-  const repulse = opts.repulsionMask;
-  const selfAvoid =
-    opts.waypoints.length > 2 ? new Uint8Array(opts.gridSize * opts.gridSize) : undefined;
+const routeSplinePoints = (opts: RoadRouteOptions, scratch: SearchScratch): [number, number][] => {
+  scratch.selfAvoid.clear();
   const splinePts: [number, number][] = [];
   for (let i = 0; i < opts.waypoints.length - 1; i += 1) {
-    const raw = runAStarLeg(opts.waypoints[i]!, opts.waypoints[i + 1]!, opts, selfAvoid);
+    const raw = runAStarLeg(opts.waypoints[i]!, opts.waypoints[i + 1]!, opts, scratch);
     const rawHasWater = raw.some(([rx, rz]) => {
       const [gx, gz] = worldToCell(rx, rz, opts.gridSize, opts.size);
       return isWaterCell(opts.heights, opts.waterLevel, opts.seaLevel, gz * opts.gridSize + gx);
@@ -381,7 +401,7 @@ const routeSplinePoints = (opts: RoadRouteOptions): [number, number][] => {
     const legBlocked = (x: number, z: number): boolean => {
       const [gx, gz] = worldToCell(x, z, opts.gridSize, opts.size);
       const idx = gz * opts.gridSize + gx;
-      if (buildings?.[idx] || repulse?.[idx]) return true;
+      if (opts.blocked(idx) || opts.repelled(idx)) return true;
       return !rawHasWater && isWaterCell(opts.heights, opts.waterLevel, opts.seaLevel, idx);
     };
     const tunnelHit = tryPickTunnelShortcut(
@@ -389,7 +409,7 @@ const routeSplinePoints = (opts: RoadRouteOptions): [number, number][] => {
       opts.waypoints[i + 1]!,
       raw,
       opts.caveTunnels,
-      (sa, sb) => runAStarLeg(sa, sb, opts, selfAvoid),
+      (sa, sb) => runAStarLeg(sa, sb, opts, scratch),
       opts.heights,
       opts.gridSize,
       opts.size,
@@ -402,8 +422,8 @@ const routeSplinePoints = (opts: RoadRouteOptions): [number, number][] => {
           ...smoothLegToSpline(tunnelHit.outLeg, opts.cellSize, opts.width, legBlocked),
         ]
       : smoothLegToSpline(raw, opts.cellSize, opts.width, legBlocked);
-    if (selfAvoid && i < opts.waypoints.length - 2) {
-      markSelfLegCorridor(selfAvoid, leg, opts.waypoints[i + 1]!, opts);
+    if (i < opts.waypoints.length - 2) {
+      markSelfLegCorridor(scratch.selfAvoid, leg, opts.waypoints[i + 1]!, opts);
     }
     const prev = splinePts[splinePts.length - 1];
     if (prev && leg.length > 0 && Math.hypot(leg[0]![0] - prev[0], leg[0]![1] - prev[1]) <= 1e-4) {
@@ -414,5 +434,11 @@ const routeSplinePoints = (opts: RoadRouteOptions): [number, number][] => {
   return splinePts;
 };
 
-/** Routes a 2D spline polyline along waypoints using 16-neighbor switchback A*. */
-export const routePath2d = (opts: RoadRouteOptions): [number, number][] => routeSplinePoints(opts);
+/** One sequential router for all legs, bridge retries and tunnel probes in a network. */
+export const createRoadRouter = (gridSize: number) => {
+  const scratch = new SearchScratch(gridSize * gridSize);
+  return (opts: RoadRouteOptions) => {
+    if (opts.gridSize !== gridSize) throw new RangeError('Road router grid size mismatch');
+    return routeSplinePoints(opts, scratch);
+  };
+};

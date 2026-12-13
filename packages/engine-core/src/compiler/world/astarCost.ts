@@ -31,8 +31,8 @@ export interface AStarCostOpts {
   readonly heights: Float32Array;
   readonly riverMask: Float32Array;
   readonly waterLevel: Float32Array;
-  readonly repulsionMask?: Uint8Array;
-  readonly selfAvoidMask?: Uint8Array;
+  readonly repelled: (index: number) => boolean;
+  readonly selfAvoid: ReadonlySet<number>;
   readonly bridges?: readonly { readonly x: number; readonly z: number; readonly span: number }[];
   readonly gridSize: number;
   readonly size: number;
@@ -46,14 +46,14 @@ export const isKnightStepClear = (
   dx: number,
   dz: number,
   gridSize: number,
-  buildings?: Uint8Array,
+  blocked: (index: number) => boolean,
 ): boolean => {
-  if (!buildings || Math.abs(dx) + Math.abs(dz) !== 3) return true;
+  if (Math.abs(dx) + Math.abs(dz) !== 3) return true;
   const sx = Math.abs(dx) === 2 ? Math.sign(dx) : 0;
   const sz = Math.abs(dz) === 2 ? Math.sign(dz) : 0;
   const midA = (cz + sz) * gridSize + (cx + sx);
   const midB = (cz + Math.sign(dz)) * gridSize + (cx + Math.sign(dx));
-  return !buildings[midA] && !buildings[midB];
+  return !blocked(midA) && !blocked(midB);
 };
 
 const channelTangentAt = (
@@ -132,7 +132,7 @@ export const computeAStarEdgeCost = (
   const slopePen = onBridge ? 1 : computeSlopeMultiplier(slope, opts.softSlopeCap, opts.maxSlope);
   const waterPen = onBridge ? 1 : edgeWaterPenalty(opts, next);
   const crossMul = onBridge ? 1 : channelCrossingMultiplier(opts, cur, next, dx, dz, step);
-  const repulse = opts.repulsionMask?.[next] ? 45 : 0;
-  const selfPen = !onBridge && opts.selfAvoidMask?.[next] ? 250 : 0;
+  const repulse = opts.repelled(next) ? 45 : 0;
+  const selfPen = !onBridge && opts.selfAvoid.has(next) ? 250 : 0;
   return distM * slopePen * waterPen * crossMul + repulse + selfPen;
 };
