@@ -170,6 +170,7 @@
     "packages/engine-core/tests/audit/civilqueries.test.ts",
     "packages/engine-core/tests/audit/connectivity.test.ts",
     "packages/engine-core/tests/audit/coplanar.test.ts",
+    "packages/engine-core/tests/audit/coplanarpanes.test.ts",
     "packages/engine-core/tests/audit/craftfloor.test.ts",
     "packages/engine-core/tests/audit/envelope.test.ts",
     "packages/engine-core/tests/audit/eyes.test.ts",

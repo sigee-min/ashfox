@@ -43,6 +43,7 @@
       "packages/engine-core/tests/audit/civilqueries.test.ts": 624,
       "packages/engine-core/tests/audit/connectivity.test.ts": 27,
       "packages/engine-core/tests/audit/coplanar.test.ts": 1394,
+      "packages/engine-core/tests/audit/coplanarpanes.test.ts": 1394,
       "packages/engine-core/tests/audit/craftfloor.test.ts": 1269,
       "packages/engine-core/tests/audit/envelope.test.ts": 68926,
       "packages/engine-core/tests/audit/eyes.test.ts": 3311,
