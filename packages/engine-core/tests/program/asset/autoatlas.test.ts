@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 
 import { buildAssetHir } from '../../../src/compiler/program/asset/hir';
 import { instantiateAsset } from '../../../src/compiler/program/asset/instantiate';
+import { mergeStyle } from '../../../src/compiler/program/asset/styles';
 import { lowerAssetTextures } from '../../../src/compiler/program/asset/textureBinding';
 import { textureOperations } from '../../../src/compiler/program/asset/texturePlan';
+import type { ProgramTexturePattern } from '../../../src/project/program/syntax/contract';
 import { resolveWorkspaceEntryCompilation } from '../../../src/project/workspace/graph';
 import { workspaceFixture } from '../../project/workspace/fixtures';
 import { compileDirectoryWorkspace } from '../../support/camera';
@@ -388,6 +390,87 @@ assert.deepEqual(
   mask.source.shapes.map((s) => s.id),
   ['original'],
 );
+
+const maskAssignment = 'mask=M;';
+for (const target of ['style', 'style-with-override', 'chart']) {
+  for (const count of [0, 1, 2]) {
+    const local = maskAssignment.repeat(count);
+    const styleMask = target === 'chart' ? '' : local;
+    const chartMask =
+      target === 'style-with-override' ? maskAssignment : target === 'chart' ? local : '';
+    for (const parent of [' '.repeat(maskAssignment.length), maskAssignment]) {
+      const source = inferred
+        .replace(
+          'surface coat {',
+          `mask M { rect m { x=0px; y=0px; width=1px; height=1px; } }
+          style Base { fill=crest; ${parent} }
+          style Badge:Base { ${styleMask} }
+          surface coat {`,
+        )
+        .replace('material = opaque;', 'material = cutout;')
+        .replace('background_alpha = 255;', 'background_alpha = 0;')
+        .replace('chart badge flat { fill = crest; }', `chart badge flat : Badge { ${chartMask} }`);
+      const entry = resolveWorkspaceEntryCompilation(
+        workspaceFixture([{ path: 'dragon/main.ashfox', source }]),
+        { packageName: 'dragon', entryName: 'main' },
+      );
+      assert.ok(entry.ok, entry.ok ? '' : JSON.stringify(entry.diagnostics));
+      const result = buildAssetHir(entry.value.closure);
+      assert.equal(result.ok, count < 2, `${target} parent=${parent} local=${local}`);
+      if (result.ok) {
+        const charts = Object.values(result.hir.surfaces)[0]!.textureSource?.payload.statements;
+        const chart = charts?.find((s) => s.kind === 'chart' && s.id === 'badge');
+        assert.ok(chart?.kind === 'chart');
+        const masks = chart.statements.filter((s) => s.kind === 'mask');
+        assert.deepEqual(
+          masks.map((m) => m.span.start.offset),
+          styleMask || chartMask || parent.trim() ? [source.lastIndexOf(maskAssignment)] : [],
+        );
+      } else {
+        const offset = source.indexOf(local) + maskAssignment.length;
+        const duplicates = result.diagnostics.filter(
+          (d) => d.code === 'asset.chart-coverage-mismatch',
+        );
+        assert.equal(duplicates.length, 1);
+        const duplicate = duplicates[0]!;
+        assert.equal(duplicate.path, 'dragon/main.ashfox');
+        assert.equal(duplicate.span.start.offset, offset);
+        assert.equal(duplicate.span.end.offset, offset + maskAssignment.length);
+      }
+    }
+  }
+}
+
+const position = { offset: 0, line: 1, column: 1 };
+const pattern = (algorithm: ProgramTexturePattern['algorithm']): ProgramTexturePattern => ({
+  kind: 'pattern',
+  algorithm,
+  properties: [],
+  span: { start: position, end: position },
+});
+for (const size of [32, 64]) {
+  let reads = 0;
+  const removals = new Proxy<ProgramTexturePattern['algorithm'][]>(Array(size).fill('edge'), {
+    get(target, key, receiver) {
+      if (typeof key === 'string' && Number.isInteger(Number(key))) reads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  const base = Array.from({ length: size }, () => pattern('ao'));
+  assert.deepEqual(mergeStyle(base, { parent: null, removals, statements: [] }), base);
+  assert.equal(reads, size);
+}
+const first = pattern('ao');
+const last = pattern('gradient');
+const replacement = pattern('stripe');
+const added = pattern('blotch');
+const merged = mergeStyle([first, pattern('edge'), pattern('stripe'), last], {
+  parent: null,
+  removals: ['edge', 'edge'],
+  statements: [added, replacement],
+});
+assert.deepEqual(merged, [first, replacement, last, added]);
+assert.equal(merged[1], replacement);
 
 const toneAndDesign = inferred
   .replace('surface coat {', 'design fill { base: unit = 4u; } surface coat {')

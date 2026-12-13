@@ -85,18 +85,10 @@ const chartMap = (
         'asset.invalid-chart-origin',
         'Surface chart origins require exactly two integral texel coordinates.',
       );
-    const masks = statement.statements.filter((child) => child.kind === 'mask');
-    if (masks.length > 1)
-      issue(
-        path,
-        masks[1]!.span,
-        'asset.chart-coverage-mismatch',
-        'A chart may declare a mask only once.',
-      );
     charts.set(statement.id, {
       layout: statement.layout,
 
-      maskSpan: masks[0]?.span ?? null,
+      maskSpan: statement.statements.find((child) => child.kind === 'mask')?.span ?? null,
       origin: origin.value,
       originSpan: origin.span,
       span: statement.span,

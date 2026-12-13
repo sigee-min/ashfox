@@ -32,8 +32,18 @@ const key = (s: ProgramChartStatement) => {
 // Bind each named mask before inheritance can change its module scope.
 const bindMasks = (context: AssemblyContext, state: AssemblyState, body: ChartBody): ChartBody => {
   let statements: ProgramChartStatement[] | undefined;
+  let maskCount = 0;
   body.statements.forEach((stmt, index) => {
-    if (stmt.kind !== 'mask' || stmt.source.kind === 'inline') return;
+    if (stmt.kind !== 'mask') return;
+    maskCount++;
+    if (maskCount === 2)
+      context.issue(
+        state.path,
+        stmt.span,
+        'asset.chart-coverage-mismatch',
+        'A chart or style may declare a mask only once.',
+      );
+    if (stmt.source.kind === 'inline') return;
     const decl = context.resolve(state, stmt.source, 'mask')?.declaration;
     if (decl?.kind !== 'mask') return;
     statements ??= body.statements.slice();
@@ -46,14 +56,17 @@ const bindMasks = (context: AssemblyContext, state: AssemblyState, body: ChartBo
 };
 
 // Replace a pattern in its original paint slot. New operations follow inherited ones.
-const merge = (base: Statements, body: ChartBody): Statements => {
+export const mergeStyle = (base: Statements, body: ChartBody): Statements => {
+  const removals = body.removals.length ? new Set(body.removals) : null;
   const overrides = new Map(body.statements.map((s) => [key(s), s]));
   const result: ProgramChartStatement[] = [];
   const replaced = new Set<ReturnType<typeof key>>();
   for (const inherited of base) {
-    if (inherited.kind === 'pattern' && body.removals.includes(inherited.algorithm)) continue;
+    if (inherited.kind === 'pattern' && removals?.has(inherited.algorithm)) continue;
     const id = key(inherited);
     const next = overrides.get(id);
+    // Keep local masks in their declared order after inherited operations.
+    if (next?.kind === 'mask') continue;
     if (!next) result.push(inherited);
     else if (!replaced.has(id)) {
       result.push(next);
@@ -105,7 +118,7 @@ const styleResolver = (context: AssemblyContext, states: ReadonlyMap<string, Ass
       );
     const result = {
       depth: base.depth + 1,
-      statements: merge(base.statements, bindMasks(context, state, style)),
+      statements: mergeStyle(base.statements, bindMasks(context, state, style)),
     };
     cache.set(entry, result);
     return result;
@@ -126,7 +139,7 @@ export const resolveStyles = (
     if (!parent) return freeze(plain);
     const entry = context.resolve(state, parent, 'style');
     if (!entry) return freeze(plain);
-    const statements = merge(resolve(entry).statements, body);
+    const statements = mergeStyle(resolve(entry).statements, body);
     if (chart.layout === 'flat' && statements.some((s) => s.kind === 'face'))
       context.issue(
         state.path,
