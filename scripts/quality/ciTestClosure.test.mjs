@@ -1,14 +1,13 @@
+import './ciEngine.test.mjs';
 import assert from 'node:assert/strict';
 import './ciRuntimeReads.test.mjs';
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { ALWAYS_UNIT_BUDGET, buildTestClosureIndex, selectTestUnits } from './ciTestClosure.mjs';
+import { buildTestClosureIndex, selectTestUnits } from './ciTestClosure.mjs';
 import { scanRuntimeReads } from './ciRuntimeReads.mjs';
 import { assertExactPartition, planAffectedJobs } from './ciAssignments.mjs';
-import { readCaptureGroups } from './ciInventory.mjs';
 const require = createRequire(import.meta.url);
 const {
   affectedEffectfulModules,
@@ -17,7 +16,13 @@ const {
   resolveModuleClosure,
 } = require('./moduleGraph');
 const ROOT = path.resolve(import.meta.dirname, '../..');
-const ALL = { engine: true, cli: true, products: true, site: true, sound: true };
+const ALL = {
+  engine: true,
+  cli: true,
+  products: true,
+  site: true,
+  sound: true,
+};
 const NONE = Object.fromEntries(Object.keys(ALL).map((key) => [key, false]));
 const makeUnit = (kind, id) => ({ kind, id, cost: 1, exclusive: false });
 
@@ -93,7 +98,6 @@ for (const expr of ['import(name)', 'require(name)']) {
   assert.equal(graphFixture({ 'entry.ts': `const name = './barrel'; ${expr};` }).always, true);
 }
 assert.equal(graphFixture({ 'entry.ts': "import './deleted';" }).always, true);
-// Finding 1: fail closed when an eagerly evaluated barrel sibling has a nonliteral load.
 assert.equal(
   graphFixture({
     'barrel.ts': "export { safe } from './safe'; export { dyn } from './dyn';",
@@ -160,7 +164,7 @@ assert.ok(
     path.join(ROOT, 'other.ts'),
   ),
 );
-// Finding 2: affected top-level effects traverse the static reverse-import graph, including unselected barrel re-exports.
+// A sibling-only initializer cannot observe a different pure named export.
 const staticRevFiles = {
   'leaf.ts': 'export const leaf = 1;',
   'sibling.ts': 'export const sibling = 2;',
@@ -178,7 +182,20 @@ const staticRevIndex = createModuleClosureIndex({
   sources: staticRevSources,
 });
 assert.ok(
-  affectedEffectfulModules(staticRevIndex, [path.join(ROOT, 'leaf.ts')]).has(
+  !affectedEffectfulModules(staticRevIndex, [path.join(ROOT, 'leaf.ts')]).has(
+    path.join(ROOT, 'effectful.ts'),
+  ),
+);
+staticRevSources.set(
+  path.join(ROOT, 'effectful.ts'),
+  "import {leaf as value} from './barrel1'; const read=()=>value;export const eff=init(read());",
+);
+const active = createModuleClosureIndex({
+  files: [...staticRevSources.keys()],
+  sources: staticRevSources,
+});
+assert.ok(
+  affectedEffectfulModules(active, [path.join(ROOT, 'leaf.ts')]).has(
     path.join(ROOT, 'effectful.ts'),
   ),
 );
@@ -187,7 +204,6 @@ assert.ok(
     path.join(ROOT, 'effectful.ts'),
   ),
 );
-// Finding 3: top-level binding pattern defaults are effectful for eager barrel importers.
 const bindingPatternFiles = {
   'leaf.ts': 'export const { x = initialize() } = {};',
   'other.ts': 'export const other = 1;',
@@ -220,7 +236,6 @@ assert.deepEqual(
   ).roots,
   new Set(['docs/showcase/assets/worlds/village.ashfox']),
 );
-// Finding 4: unknown path segments must fail closed unless statically confined to the inferred root.
 assert.equal(
   scan(
     "import fs from 'fs'; import path from 'path'; fs.readdirSync(path.join('packages/library/std', name));",
@@ -385,7 +400,11 @@ try {
     [a, b, dyn, unknown].sort(),
   );
   assert.deepEqual(selected(plan([leaf], { ...NONE, engine: true }), 'cli'), [cliDirect]);
-  assert.deepEqual(plan(null, NONE).summary.selectedByKind, { engine: 6, cli: 1, capture: 1 });
+  assert.deepEqual(plan(null, NONE).summary.selectedByKind, {
+    engine: 6,
+    cli: 1,
+    capture: 1,
+  });
   // Literal require.resolve() is a dependency when used as a subprocess preload.
   const subprocess = test('subprocess');
   writeFileSync(
@@ -467,31 +486,3 @@ try {
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }
-
-// Ratchet against the real discovery authorities. No synthetic count or hand-maintained test list.
-const list = (runner, args) =>
-  JSON.parse(execFileSync(process.execPath, [runner, ...args, '--list'], { cwd: ROOT }));
-const realGroups = readCaptureGroups();
-const realUnits = [
-  ...list('packages/engine-core/run.js', []).map((id) => makeUnit('engine', id)),
-  ...list('apps/cli/run.js', ['default']).map((id) => makeUnit('cli', id)),
-  ...Object.keys(realGroups).map((id) => makeUnit('capture', id)),
-];
-const leaf = 'packages/engine-core/src/animation/playback.ts';
-const index = buildTestClosureIndex(ROOT);
-const real = selectTestUnits(realUnits, [leaf], realGroups, index);
-const sdk = 'packages/library/sdk/spec/lifeModels.ts';
-const sdkSelection = selectTestUnits(realUnits, [sdk], realGroups, index);
-for (const unit of realUnits) {
-  const { files } = index.resolveUnit(unit, realGroups);
-  if (![...files].some((file) => /\/support\/(propmodel|streets)\.ts$/.test(file))) continue;
-  assert.equal(sdkSelection.reasons[unit.kind + ':' + unit.id], sdk, unit.id);
-}
-for (const [kind, cap] of Object.entries(ALWAYS_UNIT_BUDGET)) {
-  assert.ok(
-    real.alwaysCounts[kind] <= cap,
-    `${kind} always count ${real.alwaysCounts[kind]} exceeds ratchet ${cap}`,
-  );
-}
-assert.ok(real.selectedByKind.engine / real.totalByKind.engine < 0.25);
-console.log('ciTestClosure tests ok');

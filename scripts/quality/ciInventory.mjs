@@ -57,15 +57,23 @@ export const verifySeeds = (lists, groups, suites) => {
 };
 
 export const discoverUnits = (captureGroups) => {
-  const capture = runList(CLI_RUNNER, ['capture'], { ASHFOX_CAPTURE_GROUP: '' });
+  const capture = runList(CLI_RUNNER, ['capture'], {
+    ASHFOX_CAPTURE_GROUP: '',
+  });
   const groups = Object.keys(captureGroups);
   if (capture.length === 0 || groups.length === 0) {
     throw new Error(`capture: expected capture files and groups, got ${capture.length} files`);
   }
   const covered = new Set();
   for (const group of groups) {
-    const selected = runList(CLI_RUNNER, ['capture'], { ASHFOX_CAPTURE_GROUP: group });
-    if (selected.length !== 1 || !capture.includes(selected[0])) {
+    const selected = runList(CLI_RUNNER, ['capture'], {
+      ASHFOX_CAPTURE_GROUP: group,
+    });
+    if (
+      selected.length !== 1 ||
+      selected[0] !== 'apps/cli/tests/integration/' + captureGroups[group] ||
+      !capture.includes(selected[0])
+    ) {
       throw new Error(
         `capture: group "${group}" selected [${selected.join(', ')}]; expected 1 discovered capture file`,
       );
@@ -75,7 +83,10 @@ export const discoverUnits = (captureGroups) => {
   const uncovered = capture.filter((file) => !covered.has(file));
   if (uncovered.length)
     throw new Error(`capture: uncovered capture files [${uncovered.join(', ')}]`);
-  const lists = { engine: runList(ENGINE_RUNNER, []), cli: runList(CLI_RUNNER, ['default']) };
+  const lists = {
+    engine: runList(ENGINE_RUNNER, []),
+    cli: runList(CLI_RUNNER, ['default']),
+  };
   verifySeeds(lists, captureGroups, timing.readTimingManifest().suites);
   return lists;
 };
@@ -84,7 +95,7 @@ export const discoverUnits = (captureGroups) => {
  * Union-equals-unsharded proof: the packed jobs cover every unit exactly once, and each
  * runner selects exactly its job's listed files when handed them through ASHFOX_TEST_FILES.
  */
-export const verifyJobCoverage = (lists, captureGroups, jobs, tier) => {
+export const verifyJobCoverage = (lists, captureGroups, jobs, tier, selected = jobs) => {
   const include = (id) => tier === 'nightly' || isStandard(id);
 
   assertExactPartition(
@@ -104,7 +115,7 @@ export const verifyJobCoverage = (lists, captureGroups, jobs, tier) => {
   );
   const scratch = mkdtempSync(path.join(tmpdir(), 'ashfox-ci-plan-'));
   try {
-    jobs.forEach((job, index) => {
+    selected.forEach((job, index) => {
       for (const { kind, runner, args } of [
         { kind: 'engine', runner: ENGINE_RUNNER, args: [] },
         { kind: 'cli', runner: CLI_RUNNER, args: ['default'] },

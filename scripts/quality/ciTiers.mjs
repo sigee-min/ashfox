@@ -1,4 +1,23 @@
 import tiers from '../config/ci-tiers.json' with { type: 'json' };
+import { readFileSync } from 'node:fs';
+import ts from 'typescript';
+
+// JSON.parse silently keeps only the last assignment of a duplicated oracle.
+export const uniqueAssignments = (text) => {
+  const file = ts.parseJsonText('ci-tiers.json', text);
+  const inspect = (node) => {
+    if (ts.isObjectLiteralExpression(node)) {
+      const names = new Set();
+      for (const { name } of node.properties) {
+        if (names.has(name.text)) throw new Error('Duplicate tier assignment: ' + name.text);
+        names.add(name.text);
+      }
+    }
+    ts.forEachChild(node, inspect);
+  };
+  inspect(file);
+};
+uniqueAssignments(readFileSync(new URL('../config/ci-tiers.json', import.meta.url), 'utf8'));
 const pairs = tiers.nightly;
 const registered = new Set(tiers.standard);
 export const checkInventory = (units, standard, mapping) => {

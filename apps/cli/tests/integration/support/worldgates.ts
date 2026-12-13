@@ -65,7 +65,9 @@ export const saveWorldCaptureArtifacts = (
   frames: readonly Buffer[],
 ): void => {
   assert.equal(frames.length, names.length);
-  const artifacts = fs.mkdtempSync(path.join(os.tmpdir(), `ashfox-${world}-`));
+  const dir = process.env.ASHFOX_CAPTURE_EVIDENCE ?? os.tmpdir();
+  fs.mkdirSync(dir, { recursive: true });
+  const artifacts = fs.mkdtempSync(path.join(dir, `ashfox-${world}-`));
   frames.forEach((frame, i) => fs.writeFileSync(path.join(artifacts, `${names[i]}.png`), frame));
   console.log(`${world} capture evidence: ${artifacts}`);
 };
@@ -121,10 +123,13 @@ const planNpcShots = (
 };
 
 /** Existing Metro neon and street-tree thresholds remain additive to the cross-world street gate. */
-const verifyStreetMetrics = (world: Street, day: Buffer, night: Buffer): void => {
+export const verifyStreetMetrics = (world: Street, day: Buffer, night: Buffer): void => {
   const dayMetrics = measureFrame(day);
   const nightMetrics = measureFrame(night);
-  console.log(`${world} street metrics`, { day: dayMetrics, night: nightMetrics });
+  console.log(`${world} street metrics`, {
+    day: dayMetrics,
+    night: nightMetrics,
+  });
   verifyNightGrade(dayMetrics, nightMetrics, world);
   if (world === 'transit') {
     assert.ok(

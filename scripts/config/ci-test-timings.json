@@ -766,6 +766,7 @@
       "apps/cli/tests/integration/vfxblend.test.ts": 765,
       "apps/cli/tests/integration/vfxcurve.test.ts": 511,
       "apps/cli/tests/integration/vfxobserve.test.ts": 1245,
+      "apps/cli/tests/integration/visual.test.ts": 5494,
       "apps/cli/tests/integration/workerpool.test.ts": 572,
       "apps/cli/tests/integration/workerreplyentry.test.ts": 4745,
       "apps/cli/tests/integration/workerreplyflora.test.ts": 8267,

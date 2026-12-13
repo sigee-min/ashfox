@@ -1,6 +1,7 @@
 import {
   CI_PLAN,
   assertBalanced,
+  spreadPercent,
   assertTestBudget,
   timingCost,
   shardEstimate,
@@ -149,13 +150,20 @@ export const packTestJobs = (units, flags, volatileUnits, plan = CI_PLAN, affect
       delivery,
     ) <= 90000;
   if (compact) loads = [{ cost: delivery, observed: false }];
-  const buckets = packConstrained(
-    selected,
-    volatileUnits,
-    compact ? 1 : plan.testJobs,
-    loads,
-    plan,
-  );
+  let buckets = packConstrained(selected, volatileUnits, compact ? 1 : plan.testJobs, loads, plan);
+  // Cold reserves can dominate a small standard tier. Retry raw LPT only
+  // for a skewed full plan. Both placements face the same deadline checks.
+  if (
+    selected.length === units.length &&
+    !compact &&
+    !plan.nightly &&
+    spreadPercent(buckets.map((bucket) => bucket.load)) > plan.maxSpreadPercent
+  ) {
+    buckets = packConstrained(selected, volatileUnits, plan.testJobs, loads, {
+      ...plan,
+      runnerCpus: undefined,
+    });
+  }
   while (buckets.length < plan.testJobs) buckets.push({ load: 0, items: [] });
   assertTestBudget(buckets, plan.runnerCpus, loads, plan.nightly);
   return buckets.map(({ load, items }, index) => {

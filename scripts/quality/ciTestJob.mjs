@@ -1,7 +1,8 @@
 import deadline from '../tests/deadline.js';
 import { readPlan } from './ciContract.mjs';
 import { startJobTrace } from './ciRuntimeTrace.mjs';
-import { readPoolSubjects } from './ciInventory.mjs';
+import { assertExactPartition } from './ciAssignments.mjs';
+import { readCaptureGroups, readPoolSubjects } from './ciInventory.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { runBudget, readShardTimings, formatReport } from './ciTimings.mjs';
 import timing from '../tests/unitTimings.js';
@@ -92,7 +93,9 @@ export const runPhase = ({ slot, args, env, limit }) =>
 
 // Sample the whole shard process tree, including concurrent workers and their renderers.
 const shardRssKiB = () => {
-  const sample = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,rss='], { encoding: 'utf8' });
+  const sample = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,rss='], {
+    encoding: 'utf8',
+  });
   if (sample.status !== 0) return 0;
   const children = new Map();
   for (const row of sample.stdout.trim().split('\n')) {
@@ -139,10 +142,31 @@ const runPhases = async (phases, shard) => {
   return results;
 };
 
-const reportShard = (plan, dir) => {
-  if (plan.tier !== 'standard') return;
+export const verifyResults = (phases, records, groups = readCaptureGroups()) => {
+  assertExactPartition(
+    'execution slots',
+    phases.map((p) => p.slot),
+    [records.map((r) => r.slot)],
+  );
+  const bySlot = new Map(records.map((r) => [r.slot, r]));
+  for (const phase of phases) {
+    const { units, suite } = bySlot.get(phase.slot);
+    const group = phase.env.ASHFOX_CAPTURE_GROUP;
+    const ids = phase.files ?? ['apps/cli/tests/integration/' + groups[group] + '#' + group];
+    if (
+      suite !== (phase.args[0] === 'packages/engine-core/run.js' ? 'engine-core' : 'cli') ||
+      Object.values(units).some((ms) => !Number.isSafeInteger(ms) || ms < 0)
+    )
+      throw new Error('Invalid execution evidence for ' + phase.slot);
+    assertExactPartition(phase.slot, ids, [Object.keys(units)]);
+  }
+};
+
+const reportShard = (plan, dir, phases) => {
   const records = readShardTimings(dir);
   if (!records.length) throw new Error('Missing planned test timings');
+  verifyResults(phases, records);
+  if (plan.tier !== 'standard') return;
   const manifest = timing.readTimingManifest(process.env.ASHFOX_CI_TIMINGS);
   if (process.env.GITHUB_STEP_SUMMARY)
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, formatReport(records, plan.jobs, manifest));
@@ -218,7 +242,7 @@ const main = async () => {
     console.log(`${result.ok ? 'ok  ' : 'FAIL'} ${result.slot} (${result.detail})`);
   }
   if (finishTrace) finishTrace(results);
-  reportShard(plan, options.timingsDir);
+  reportShard(plan, options.timingsDir, phases);
   if (results.some((result) => !result.ok)) process.exitCode = 1;
 };
 

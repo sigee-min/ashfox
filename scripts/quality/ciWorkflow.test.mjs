@@ -16,7 +16,6 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const workflow = expandWorkSteps(readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8'));
 const action = readFileSync(path.join(ROOT, '.github/actions/setup-workspace/action.yml'), 'utf8');
 
-// Expand the real matrix, then prove the only possible parallel wave.
 const matrix = matrixFor(packTestJobs([], ALL_CI_FLAGS, new Set()), ALL_CI_FLAGS);
 const expanded = assertCheckRecords(workflow, matrix);
 assert.deepEqual(expanded, [
@@ -38,19 +37,18 @@ assert.throws(
 assert.equal(workflow.match(/ref: \$\{\{ env\.ASHFOX_CI_HEAD_SHA \}\}/g)?.length, 3);
 const jobsById = new Map(jobBlocks(workflow).map((job) => [job.id, job.text]));
 assert.equal(expanded.length, 6);
-assert.match(jobsById.get('prepare'), /runParallelChecks\.js static/);
+assert.doesNotMatch(jobsById.get('prepare'), /runParallelChecks\.js static/);
+assert.doesNotMatch(jobsById.get('products'), /^    if:/m);
+assert.equal(workflow.match(/node scripts\/quality\/ciPlan\.mjs/g).length, 1);
 for (const id of ['tests1', 'tests2', 'tests3', 'products'])
   assert.match(jobsById.get(id), /^    needs: prepare$/m);
-assert.match(jobsById.get('products'), /^    if: needs.prepare.outputs.products == 'true'$/m);
+assert.match(jobsById.get('products'), /runParallelChecks\.js static/);
 const terminal = jobsById.get('quality');
 assert.match(
   terminal,
   /needs:\n      - prepare\n      - products\n      - tests1\n      - tests2\n      - tests3\n/,
 );
-assert.match(terminal, /!cancelled\(\).*github.event_name == 'push'.*runtime_trace/);
-for (const id of ['prepare', 'products', 'tests1', 'tests2', 'tests3'])
-  assert.ok(terminal.includes('needs.' + id + ".result != 'success'"));
-assert.match(terminal, /needs.products.result != 'skipped'/);
+assert.match(terminal, /if: \$\{\{ always\(\) \}\}/);
 const ORACLE_DOMAINS = Object.freeze([
   'models',
   'packs',
@@ -79,8 +77,6 @@ const swap = (text, from, to) => {
 const rejects = (mutated, pattern, mutatedAction = action) =>
   assert.throws(() => assertWorkflowGuards(mutated, mutatedAction), pattern);
 
-// A write-capable job cannot check out anything, use a local action or run repository scripts,
-// even when its steps are conditional, and read-only jobs cannot acquire write permission.
 for (const job of ['quality']) {
   const from = workflow.indexOf('    steps:\n', workflow.indexOf('  ' + job + ':'));
   const inject = (step) =>
@@ -127,9 +123,8 @@ rejects(
   /continue-on-error/,
 );
 
-// Cache writes: CI_ON_MAIN_PUSH is the single switch, with one saver per family.
 const typeSteps = jobsById
-  .get('prepare')
+  .get('products')
   .split(/^ {6}- /m)
   .filter((step) => step.startsWith('uses: ./.github/actions/type-cache'));
 assert.equal(typeSteps.length, 2);
@@ -178,8 +173,9 @@ rejects(
   ),
   /nm_key must match/,
 );
-// A cold landing build outlasts the remaining time after the pooled PR units.
 const nightly = readFileSync(path.join(ROOT, '.github/workflows/nightly.yml'), 'utf8');
+for (const text of [action, workflow, nightly])
+  for (const [, ref] of text.matchAll(/uses: (?!\.\/)(\S+)/g)) assert.match(ref, /@[a-f0-9]{40}$/);
 const siteBrowser = jobBlocks(nightly).find(({ id }) => id === 'site-browser');
 assert.match(siteBrowser.text, /runParallelChecks\.js site/);
 assert.doesNotMatch(
@@ -189,7 +185,6 @@ assert.doesNotMatch(
 assert.match(workflow, /ciUnit\.mjs site/);
 assert.equal(commands.site, 'apps/site/scripts/docsRender.test.mjs');
 assert.match(workflow, /ciUnit\.mjs docs/);
-// Docs and site changes can require delivery even when no engine, CLI, or capture units run.
 const units = ['engine', 'cli', 'capture'].map((kind) => ({
   kind,
   id: kind + '-fixture',
@@ -229,8 +224,6 @@ for (const domain of ORACLE_DOMAINS) {
   assert.doesNotMatch(testsJob, new RegExp(`uses: actions/cache/save@[\\s\\S]*oracle-${domain}`));
 }
 
-// Exercise the actual inline workflow control steps, not a parallel test-only implementation.
-// Only GitHub API calls are replaced by a stateful local process with explicit supported calls.
 const workflowStep = (name) => {
   const start = workflow.indexOf('      - name: ' + name + '\n');
   assert.notEqual(start, -1, name);
@@ -332,6 +325,7 @@ const gate = (execute, needs, skippable = [], expected = 0, traceArchive = 'skip
   execute(
     AGGREGATE,
     {
+      CANCELLED: 'false',
       NEEDS: JSON.stringify(needs),
       SKIPPABLE: JSON.stringify(skippable),
       TRACE_ARCHIVE: traceArchive,
@@ -342,10 +336,18 @@ const gate = (execute, needs, skippable = [], expected = 0, traceArchive = 'skip
 
 withController(({ execute }) => {
   gate(execute, successfulNeeds);
+  execute(
+    AGGREGATE,
+    { CANCELLED: 'true', NEEDS: JSON.stringify(successfulNeeds), SKIPPABLE: '[]' },
+    5,
+  );
   for (const plan_digest of [undefined, 'invalid']) {
     gate(
       execute,
-      { ...successfulNeeds, prepare: { result: 'success', outputs: { plan_digest } } },
+      {
+        ...successfulNeeds,
+        prepare: { result: 'success', outputs: { plan_digest } },
+      },
       [],
       5,
     );
@@ -361,7 +363,7 @@ withController(({ execute }) => {
   gate(execute, partial, ['tests3'], 5);
   gate(execute, partial, ['tests3'], 0, 'success');
   gate(execute, partial, ['tests3', 'tests3'], 5, 'success');
-  const skipped = ['products', 'tests1', 'tests2', 'tests3'];
+  const skipped = ['tests1', 'tests2', 'tests3'];
   const empty = Object.fromEntries(
     Object.keys(successfulNeeds).map((key) => [
       key,
@@ -370,9 +372,9 @@ withController(({ execute }) => {
   );
   empty.prepare = successfulNeeds.prepare;
   gate(execute, empty, skipped);
-  gate(execute, empty, skipped.slice(0, 3), 5);
+  gate(execute, empty, skipped.slice(0, 2), 5);
   gate(execute, { ...successfulNeeds, tests1: undefined }, [], 5);
-  gate(execute, { ...successfulNeeds, products: { result: 'skipped' } }, ['products']);
+  gate(execute, { ...successfulNeeds, products: { result: 'skipped' } }, ['products'], 5);
   for (const result of ['skipped', 'cancelled', 'failure']) {
     for (const job of Object.keys(successfulNeeds))
       gate(execute, { ...successfulNeeds, [job]: { result } }, [], 5);
@@ -381,7 +383,6 @@ withController(({ execute }) => {
   gate(execute, successfulNeeds, [], 5, 'failure');
 });
 
-// Exercise the same live-head check used by each read-only cache publisher.
 withController(({ setState, temp }) => {
   const actionText = readFileSync(path.join(ROOT, '.github/actions/live-main/action.yml'), 'utf8');
   const script = actionText.split('      run: |\n')[1];
@@ -410,7 +411,6 @@ withController(({ setState, temp }) => {
   }
 });
 
-// Exact current main keys win even when older keys and competing refs were accessed later.
 const main = 'refs/heads/main';
 const branch = 'refs/heads/other';
 const old = '2026-12-01T00:00:00Z';
@@ -470,7 +470,6 @@ withController(({ setState, getState, execute }) => {
   assert.deepEqual(getState().mutations, [], 'missing current main key aborts before deleting');
 });
 
-// Data-only telemetry handoff combines disjoint per-shard deltas using the latest attempt.
 withController(({ execute, temp }) => {
   const out = path.join(temp, 'ashfox-ci-timings');
   const dir = path.join(temp, 'telemetry');

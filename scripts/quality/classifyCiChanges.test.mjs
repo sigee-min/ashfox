@@ -14,6 +14,9 @@ for (const file of [
   'scripts/quality/ciPlan.mjs',
   'scripts/tests/unitTimings.js',
   'unknown.xyz',
+  'packages/engine-core/src/index.ts',
+  'packages/engine-core/package-lock.json',
+  'packages/engine-core/tests/support/common.ts',
 ]) {
   const scope = classify([file]);
   assert.deepEqual(scope.flags, ALL_CI_FLAGS, file);

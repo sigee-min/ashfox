@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { verifySeeds } from './ciInventory.mjs';
-import { checkInventory, tierInventory } from './ciTiers.mjs';
+import { checkInventory, tierInventory, uniqueAssignments } from './ciTiers.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { runPhase } from './ciTestJob.mjs';
@@ -29,6 +29,27 @@ for (const [source, targets] of Object.entries(tiers.nightly)) {
 
 const units = ['fast', 'soak'].map((id) => ({ kind: 'engine', id }));
 const mapping = { soak: ['fast'] };
+assert.throws(
+  () => uniqueAssignments('{"nightly":{"a":["smoke"],"a":["different"]}}'),
+  /Duplicate tier/,
+);
+assert.throws(() => tierInventory(units, false, { soak: ['fast', 'fast'] }), /Missing scale/);
+const captures = Object.keys(tiers.nightly).filter((id) => id.startsWith('#'));
+for (const source of captures) {
+  const oracle = { kind: 'capture', id: source.slice(1) };
+  const contracts = tiers.nightly[source].map((id) =>
+    id.startsWith('#') ? { kind: 'capture', id: id.slice(1) } : { kind: 'cli', id },
+  );
+  const project = (nightly) =>
+    tierInventory([oracle, ...contracts], nightly, {
+      [source]: tiers.nightly[source],
+    }).project({
+      selectedUnits: [oracle],
+      reasons: { ['capture:' + oracle.id]: 'fixture' },
+    }).selectedUnits;
+  assert.deepEqual(project(false), contracts);
+  assert.deepEqual(project(true), [oracle]);
+}
 checkInventory(units, ['fast'], mapping);
 assert.throws(() => checkInventory(units, [], mapping), /Unclassified/);
 assert.throws(() => checkInventory(units, ['fast', 'removed'], mapping), /Stale/);
