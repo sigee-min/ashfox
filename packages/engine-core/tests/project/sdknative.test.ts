@@ -323,7 +323,11 @@ for (const name of ['ASHFOX_TERRAIN_ARRAY_SHADER', 'ASHFOX_WORLD_SCATTER_SHADER'
   const shader = JSON.parse(gdRuntime.split(`const ${name} := `)[1]!.split('\n')[0]!);
   assert.match(shader, /void vertex\(\) \{\s+baked_light = ashfoxBake\(CUSTOM3\)/);
   assert.match(shader, /baked_light.a \* block_light_rgb \* block_light_gain/);
-  assert.match(shader, /point_visibility\(v_wet_world_pos/);
+  assert.match(shader, /LIGHT_IS_DIRECTIONAL \? -1 : point_slot\(SPECULAR_AMOUNT\)/);
+  assert.match(shader, /point_visibility\(v_wet_world_pos, slot\)/);
+  assert.match(shader, /slot < 0 \? SPECULAR_AMOUNT : 1\.0/);
+  assert.match(shader, /point_sources\[slot\]/);
+  assert.match(shader, /face_visibility\(slot \* CUBE_FACES \+ face/);
 }
 assert.match(gdRuntime, /set_shader_parameter\("pom_shadow_steps", _tier.pomShadowSteps\)/);
 assert.match(gdRuntime, /d > 0.05/);

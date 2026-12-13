@@ -2,6 +2,12 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { generateRuntimeSdk, worldLightFixtures } from '../../src';
 import { godotPointPool } from '../support/nativewire/godotpoints';
+import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
+import {
+  POINT_SHADOW_NEAR_M,
+  POINT_SHADOW_FADE_FRAMES,
+} from '../../../library/sdk/spec/pointShadows';
+import { godotSchedule } from '../support/nativewire/godot';
 import {
   binWorldLights,
   selectNearbyLights,
@@ -157,4 +163,38 @@ for (const field of ['nightLights', 'interiorLights', 'subterraneanLights']) {
     assert.ok(message.includes('worldState.' + field + '[256]'), message);
     assert.deepEqual(candidate.select(vector(0), vector(1), 1, 4, 1).ids, []);
   }
+}
+
+// A short-range lower ID must keep its light but yield its cube, even mid-refresh.
+const high = LOOK_QUALITY_TIERS.high;
+const changing = { ...light('changing', 1), shadow: true };
+const neighbor = { ...light('neighbor', 2), shadow: true };
+const pair = godotPointPool(runtime);
+assert.equal(pair.index({ nightLights: [changing, neighbor] }), '');
+const selectPair = () => pair.select(vector(0), vector(1), 1, 2, 1);
+for (const radius of [0.05, POINT_SHADOW_NEAR_M, POINT_SHADOW_NEAR_M + Number.EPSILON]) {
+  changing.radius = 1;
+  assert.deepEqual(selectPair().shadows, ['changing']);
+  const schedule = godotSchedule(runtime);
+  const position = [1, 0, 0];
+  schedule.activate(0, position, changing.radius, 0);
+  for (const job of schedule.plan(0, high.pointShadowFacesPerFrame)) schedule.complete(job, 0);
+  changing.radius = radius;
+  assert.deepEqual(selectPair(), { ids: ['changing', 'neighbor'], shadows: ['neighbor'] });
+  schedule.activate(0, position, radius, 1);
+  schedule.activate(1, [2, 0, 0], neighbor.radius, 1);
+  const faces = [];
+  for (const frame of [1, 2]) {
+    const jobs = schedule.plan(frame, high.pointShadowFacesPerFrame);
+    assert.equal(jobs.length, 3);
+    for (const job of jobs) {
+      assert.equal(job.light, 1);
+      faces.push(job.face);
+      schedule.complete(job, frame);
+    }
+    assert.equal(schedule.fade(1, frame), (frame - 1) / POINT_SHADOW_FADE_FRAMES);
+  }
+  assert.deepEqual(faces, [0, 1, 2, 3, 4, 5]);
+  assert.equal(schedule.fade(1, 1 + POINT_SHADOW_FADE_FRAMES), 1);
+  assert.deepEqual(schedule.plan(3, high.pointShadowFacesPerFrame), []);
 }

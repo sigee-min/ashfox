@@ -224,6 +224,7 @@ export function godotSchedule(runtime: string) {
       .join('\n')
       .replace(/bounds\.(position|end) - position/g, 'subtract(bounds.$1, position)')
       .replace('low.max(-high).max(Vector3.ZERO)', 'nearestVector(low,high)')
+      .replace('cubes.erase(id)', 'erase(cubes, id)')
       .replace('cubes.values()', 'Object.values(cubes)')
       .replace('cubes.keys()', 'ids(cubes)')
       .replace('since.resize(FACE_COUNT)', 'since.length = FACE_COUNT')
@@ -238,6 +239,8 @@ export function godotSchedule(runtime: string) {
   );
   const primitives = {
     ...bindings,
+    Vector2: (x: number, y: number) => ({ x: Math.fround(x), y: Math.fround(y) }),
+    erase: (cubes: Record<number, object>, id: number) => delete cubes[id],
     ids: (v: object) => Object.keys(v).map(Number),
     subtract: (a: number[], b: number[]) => a.map((v, i) => v - b[i]!),
     nearestVector: (a: number[], b: number[]) => a.map((v, i) => Math.max(v, -b[i]!, 0)),
@@ -248,6 +251,7 @@ export function godotSchedule(runtime: string) {
   return new Function(...Object.keys(primitives), source + '\nreturn PointSchedule;')(
     ...Object.values(primitives),
   ) as {
+    renderable(radius: number): boolean;
     face_mask(pos: number[], radius: number, box: Bounds): number;
     activate(id: number, pos: number[], radius: number, frame: number): void;
     invalidate(bounds: Bounds, frame: number): void;

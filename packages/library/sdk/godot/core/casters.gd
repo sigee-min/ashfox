@@ -3,7 +3,7 @@
 		var shadows := 0
 		for source in nearby:
 			var id := int(source.id)
-			active[id] = shadows < budget and source.shadow
+			active[id] = shadows < budget and source.shadow and PointSchedule.renderable(source.data.radius)
 			if active[id]:
 				shadows += 1
 		return active
@@ -28,6 +28,8 @@
 			if not active.has(id):
 				_lights[id].queue_free()
 				_lights.erase(id)
+			elif not active[id]:
+				_set_shadow_slot(id, -1)
 			if not active.get(id, false):
 				_schedule.cubes.erase(id)
 

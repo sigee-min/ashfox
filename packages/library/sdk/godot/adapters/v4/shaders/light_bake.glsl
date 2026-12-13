@@ -24,27 +24,31 @@ float face_visibility(int index, vec2 uv, float dist) {
 	return encoded.b < 0.5 || dist <= nearest + 0.025 ? 1.0 : 0.0;
 }
 
-float point_visibility(vec3 world_pos, vec3 light_dir) {
-	for (int i = 0; i < MAX_SHADOW_LIGHTS; ++i) {
-		vec4 source = point_sources[i];
-		if (source.w <= 0.0) continue;
-		vec3 d = world_pos - source.xyz;
-		float dist = length(d);
-		if (dot(-d, light_dir) < dist * 0.99999 || dist <= 0.0) continue;
-		vec3 a = abs(d);
-		int face;
-		vec2 uv;
-		if (a.x >= a.y && a.x >= a.z) {
-			face = d.x > 0.0 ? 0 : 1;
-			uv = vec2(sign(d.x) * d.z, -d.y) / a.x;
-		} else if (a.y >= a.z) {
-			face = d.y > 0.0 ? 2 : 3;
-			uv = vec2(-sign(d.y) * d.x, d.z) / a.y;
-		} else {
-			face = d.z > 0.0 ? 4 : 5;
-			uv = vec2(-sign(d.z) * d.x, -d.y) / a.z;
-		}
-		return mix(1.0, face_visibility(i * CUBE_FACES + face, uv * 0.5 + 0.5, dist), source.w);
+// The pool reserves one float32 step per ready cube above the default
+// omni specular amount. Other lights retain their native specular response.
+int point_slot(float amount) {
+	int slot = floatBitsToInt(amount) - floatBitsToInt(1.0) - 1;
+	return slot >= 0 && slot < MAX_SHADOW_LIGHTS ? slot : -1;
+}
+
+float point_visibility(vec3 world_pos, int slot) {
+	if (slot < 0) return 1.0;
+	vec4 source = point_sources[slot];
+	vec3 d = world_pos - source.xyz;
+	float dist = length(d);
+	if (source.w <= 0.0 || dist <= 0.0) return 1.0;
+	vec3 a = abs(d);
+	int face;
+	vec2 uv;
+	if (a.x >= a.y && a.x >= a.z) {
+		face = d.x > 0.0 ? 0 : 1;
+		uv = vec2(sign(d.x) * d.z, -d.y) / a.x;
+	} else if (a.y >= a.z) {
+		face = d.y > 0.0 ? 2 : 3;
+		uv = vec2(-sign(d.y) * d.x, d.z) / a.y;
+	} else {
+		face = d.z > 0.0 ? 4 : 5;
+		uv = vec2(-sign(d.z) * d.x, -d.y) / a.z;
 	}
-	return 1.0;
+	return mix(1.0, face_visibility(slot * CUBE_FACES + face, uv * 0.5 + 0.5, dist), source.w);
 }

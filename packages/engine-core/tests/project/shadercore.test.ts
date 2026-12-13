@@ -357,7 +357,79 @@ const weather = embedded('WEATHER_SOURCE');
 assert.ok(particles.includes(emitShaderCore('particles', source('particles'), 'gdshader')));
 assert.ok(volume.includes(emitShaderCore('volume', source('volume'), 'gdshader')));
 assert.match(particles, /hint_depth_texture/);
-assert.match(particles, /point_visibility\(world_center/);
+assert.match(particles, /point_visibility\(world_center, point_slot\(SPECULAR_AMOUNT\)\)/);
+
+// Run the generated slot arithmetic across Godot's float32 light buffer and
+// the emitted -X face path for a receiver at zero and a blocker at x = 3.
+const pointShader = embedded('ASHFOX_WORLD_SCATTER_SHADER');
+const slotBody = /int point_slot\(float amount\) \{([^}]+)\}/.exec(pointShader)![1]!;
+const decode = new Function(
+  'floatBitsToInt',
+  'MAX_SHADOW_LIGHTS',
+  'amount',
+  slotBody.replace('int slot', 'const slot'),
+).bind(
+  null,
+  (v: number) => new Int32Array(new Float32Array([v]).buffer)[0],
+  Number(/const MAX_SHADOW_LIGHTS := (\d+)/.exec(runtime)![1]),
+) as (amount: number) => number;
+const amount = /var amount := (.+)\n\t\tif lamp.light_specular/.exec(runtime)![1]!;
+const encode = new Function('float', 'slot', 'return ' + amount).bind(null, Number) as (
+  slot: number,
+) => number;
+assert.match(runtime, /lamp.light_specular = amount \* 0\.5/);
+assert.match(runtime, /_set_shadow_slot\(id, slot if fade > 0 else -1\)/);
+assert.match(runtime, /elif not active\[id\]:\s+_set_shadow_slot\(id, -1\)/);
+const visibilityBody = /float point_visibility\([^{]+\{([\s\S]+?)\n\}/.exec(pointShader)![1]!;
+const visibility = new Function(
+  'point_sources',
+  'slot',
+  'face_visibility',
+  'CUBE_FACES',
+  'length',
+  'abs',
+  'sign',
+  'vec2',
+  'mix',
+  visibilityBody
+    .replace(/vec[234]|float |int /g, (t) => (t === 'vec2' ? t : 'let '))
+    .replace('vec2 uv;', 'let uv;')
+    .replace('world_pos - source.xyz', 'source.direction'),
+) as (...args: unknown[]) => number;
+for (const order of [
+  [2, 4],
+  [4, 2],
+]) {
+  for (const mixed of [true, false]) {
+    const ready = order.filter((x) => !mixed || x === 4);
+    const sources = ready.map((x) => ({ direction: { x: -x, y: 0, z: 0 }, w: 1 }));
+    function contribution(x: number, blocked: boolean) {
+      const slot = decode(2 * Math.fround(encode(ready.indexOf(x)) * 0.5));
+      const sample = (index: number, _uv: number, dist: number) => {
+        assert.equal(index, ready.indexOf(x) * 6 + 1);
+        assert.equal(dist, x);
+        return Number(!blocked || dist < 3);
+      };
+      return visibility(
+        sources,
+        slot,
+        sample,
+        6,
+        (d: { x: number }) => Math.abs(d.x),
+        (d: { x: number }) => ({ ...d, x: Math.abs(d.x) }),
+        Math.sign,
+        () => 0,
+        (_a: number, b: number) => b,
+      );
+    }
+    assert.deepEqual(
+      order.map((x) => contribution(x, false)),
+      [1, 1],
+    );
+    assert.equal(contribution(2, true), 1);
+    assert.equal(contribution(4, true), 0);
+  }
+}
 assert.match(particles, /float visibility = ATTENUATION/);
 assert.match(weather, /vec3 box = vec3\(30.0,20.0,30.0\)/);
 assert.match(weather, /center.y < height_at\(occ\) \+ 0.05/);

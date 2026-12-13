@@ -29,12 +29,10 @@
 		_depth_root = Node3D.new()
 		owner.add_child(_depth_root)
 
-	func _submit_face(job: Dictionary) -> bool:
+	func _submit_face(job: Dictionary) -> void:
 		var id := int(job.light)
 		var face := int(job.face)
 		var cube: Dictionary = _schedule.cubes[id]
-		if cube.radius <= FACE_NEAR:
-			return false
 		if not _faces.has(id):
 			_faces[id] = {}
 		if not _faces[id].has(face):
@@ -55,7 +53,6 @@
 		cam.far = cube.radius
 		cam.look_at_from_position(cube.position, cube.position + dir, up)
 		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
-		return true
 
 	func _release_depth_world() -> void:
 		_depth_world = null
