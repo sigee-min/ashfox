@@ -166,8 +166,17 @@ const cases: readonly (readonly [number, number, WorldLandUse])[] = [
   [-60, 29, 'village_road'], // Degenerate two-point segment.
   [-60, 40, 'wild'], // A singleton polyline has no segment.
 ];
+const expectedCodes: Readonly<Record<WorldLandUse, number>> = {
+  wild: 0,
+  village_yard: 1,
+  village_plaza: 2,
+  village_road: 3,
+  building_footprint: 4,
+  water: 5,
+};
 const full = buildWorldLandUseMask(inputs);
 for (const [x, z, expected] of cases) {
+  assert.equal(full.cells[cellAt(x, z)], expectedCodes[expected], `mask code for ${expected}`);
   assert.equal(landUseAt(full, x, z), expected, `land use at (${x}, ${z})`);
 }
 assert.equal(
