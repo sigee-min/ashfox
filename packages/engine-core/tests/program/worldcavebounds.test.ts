@@ -1,9 +1,18 @@
+import { rasterBounds } from '../../src/compiler/world/subRaster';
 import { mock } from 'node:test';
-import { indexCaveOpenings } from '../../src/compiler/world/subExtras';
+import {
+  collectCaveSubterraneanLights,
+  indexCaveOpenings,
+} from '../../src/compiler/world/subExtras';
 import assert from 'node:assert/strict';
 import { compileSubterraneanCaves } from '../../src/compiler/world/subterranean';
 import { parseWorldSource, WorldInputError } from '../../src/project/world';
-import { WORLD_CAVE_MAX_SAMPLES, WORLD_HEIGHT_LIMIT } from '../../src/project/world/limits';
+import {
+  WORLD_GRID_MAX_SAMPLES,
+  WORLD_CAVE_MAX_RASTER_CELLS,
+  WORLD_CAVE_MAX_SAMPLES,
+  WORLD_HEIGHT_LIMIT,
+} from '../../src/project/world/limits';
 
 const file = 'assets/worlds/cave_bounds.ashfox';
 const size = 128;
@@ -235,3 +244,83 @@ const testOpeningChecks = (): void => {
 testStagedAprons();
 testCompleteExits();
 testOpeningChecks();
+
+const testRasterBudget = (): void => {
+  const n = WORLD_GRID_MAX_SAMPLES;
+  const side = n - 1;
+  assert.equal(2 * n * n, WORLD_CAVE_MAX_RASTER_CELLS);
+  const heights = new Float32Array(n * n);
+  const watched = new Proxy(heights, {
+    get() {
+      throw new Error('terrain read before reservation');
+    },
+    set() {
+      throw new Error('terrain write before reservation');
+    },
+  });
+  const run = (body: string, grid: Float32Array) =>
+    compileSubterraneanCaves(parseWorldSource(world(body), file), grid, n, side, 1);
+  const main = 'entrance = (0,0,0); radius = 1024; path = (1,0,0);';
+  const branch = 'branch spur { from = (1,0,0); exit = (2,0,0); radius = 1024; }';
+  const passage = (extra: string) => `cave passage { ${main} ${branch} ${extra} }`;
+  assert.deepEqual(rasterBounds([-512, 0, -512], 1, n, side, 1), {
+    minX: 0,
+    minZ: 0,
+    maxX: 1,
+    maxZ: 1,
+  });
+  assert.equal(run(passage(''), heights).caves[0]!.portals.length, 2);
+  const reject = (body: string, owner: string) =>
+    assert.throws(
+      () => run(body, watched),
+      (err) => {
+        assert.ok(err instanceof WorldInputError);
+        const d = err.diagnostics[0]!;
+        assert.equal(d.code, 'world.bounds', d.message);
+        assert.equal(d.file, file);
+        assert.ok(d.message.includes(owner));
+        assert.ok(d.message.includes(String(WORLD_CAVE_MAX_RASTER_CELLS)));
+        return true;
+      },
+    );
+  reject(passage('chamber edge { at = (0,0,0); skylight = 1; }'), 'skylight edge');
+  const shafts = Array.from(
+    { length: 256 },
+    (_, i) => `chamber c${i} { at = (0,0,0); skylight = 1024; }`,
+  ).join(' ');
+  reject(
+    `cave a { ${main} } cave b { entrance = (0,0); path = (1,0); ${shafts} }`,
+    'cave b skylight c0',
+  );
+  reject(`cave a { ${main} exit = (2,0,0); ${branch} }`, 'branch spur');
+};
+testRasterBudget();
+
+const testLightRuns = (): void => {
+  const main = 'entrance = (0,0,0); path = (15,0,0); radius = 2; lighting = torch;';
+  const lights = (extra: string) =>
+    collectCaveSubterraneanLights(
+      compile(world(`cave tunnel { ${main} ${extra} }`), new Float32Array(gridSize ** 2).fill(20))
+        .caves,
+    );
+  const trunk = lights('');
+  assert.deepEqual(
+    trunk.map((l) => [l.id, l.position[0], l.enclosure?.min[0], l.enclosure?.max[0]]),
+    [
+      ['sublight_tunnel_2', 1.36, -2, 8.88],
+      ['sublight_tunnel_12', 12.72, 4.88, 17],
+    ],
+  );
+  const split = lights(`
+ branch left { from = (-48,0,0); path = (-47,0,0); radius = 1; }
+ branch right { from = (45,0,0); path = (47,0,0); radius = 1; }`);
+  assert.deepEqual(split.slice(0, 2), trunk);
+  assert.deepEqual(
+    split.slice(2).map((l) => [l.id, l.position[0], l.enclosure?.min[0], l.enclosure?.max[0]]),
+    [
+      ['sublight_tunnel_17', -47, -49, -46],
+      ['sublight_tunnel_20', 47, 44, 48],
+    ],
+  );
+};
+testLightRuns();

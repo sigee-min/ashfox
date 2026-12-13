@@ -62,6 +62,9 @@ export const clampOverburdenAndWater = (
   return [clampedFloor, clampedCeil];
 };
 
+export const resolveCaveWater = (requested: number | undefined, ceiling: number) =>
+  requested === undefined ? {} : { waterLevel: Math.min(requested, ceiling - 1.5) };
+
 /** Re-enforces minimum 3.0m overburden against finalized/quantized terrain column heights. */
 export const enforceCaveOverburden = (
   caves: readonly WorldCompiledCave[],
@@ -92,7 +95,7 @@ export const enforceCaveOverburden = (
           floorY: fl,
           ceilingY: cl,
           height: cl - fl,
-          ...(sg.waterLevel !== undefined ? { waterLevel: Math.min(sg.waterLevel, cl - 1.5) } : {}),
+          ...resolveCaveWater(sg.waterLevel, cl),
         };
       }),
     };
@@ -174,7 +177,7 @@ export const detectCenoteWaterfalls = (
   for (const cave of caves) {
     for (const ch of cave.chambers) {
       if (ch.skylight <= 0) continue;
-      const poolY = cave.waterLevel ?? ch.waterLevel ?? ch.center[1];
+      const poolY = ch.waterLevel ?? ch.center[1];
       const hit = findChamberRimStream(ch, poolY, rivers, waterLevel, gridSize, size);
       if (!hit) continue;
       const dx = ch.center[0] - hit.pt[0];
@@ -221,6 +224,22 @@ const chamberEnclosure = ({ center: [x, y, z], rx, rz, height }: WorldCaveChambe
   max: [round2(x + rx), round2(y + height), round2(z + rz)] as const,
 });
 
+function* tunnelLights(segments: readonly WorldCaveSegment[], step: number) {
+  const half = Math.ceil(step / 2);
+  let start = 0;
+  while (start < segments.length) {
+    let end = start + 1;
+    while (end < segments.length && !segments[end]!.breakBefore) end++;
+    const first = Math.min(start + 2, end - 1);
+    for (let i = first; i < end; i += step) {
+      const from = i === first ? start : i - half;
+      const to = i + step >= end ? end : i + half + 1;
+      yield { i, enclosure: segmentEnclosure(segments.slice(from, to)) };
+    }
+    start = end;
+  }
+}
+
 /**
  * Emits always-active 24/7 subterranean light descriptors from cave lighting profiles. Each
  * tunnel light encloses the run of segments around it, the first and last reaching the tunnel
@@ -235,11 +254,8 @@ export const collectCaveSubterraneanLights = (
     const color = LIGHT_COLOR[c.lighting];
     const [radius, intensity] = LIGHT_SPEC[c.lighting];
     const step = c.lighting === 'strip' ? 8 : 10;
-    const half = Math.ceil(step / 2);
-    for (let i = 2; i < c.segments.length; i += step) {
+    for (const { i, enclosure } of tunnelLights(c.segments, step)) {
       const sg = c.segments[i]!;
-      const from = i === 2 ? 0 : i - half;
-      const to = i + step >= c.segments.length ? c.segments.length : i + half + 1;
       lights.push({
         id: `sublight_${c.name}_${i}`,
         sourceKind: 'cave',
@@ -252,7 +268,7 @@ export const collectCaveSubterraneanLights = (
         color,
         radius,
         intensity,
-        enclosure: segmentEnclosure(c.segments.slice(from, to)),
+        enclosure,
       });
     }
     for (const ch of c.chambers) {

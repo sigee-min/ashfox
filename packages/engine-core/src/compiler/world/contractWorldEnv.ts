@@ -177,7 +177,6 @@ export interface WorldCompiledCave {
   readonly profile: WorldCaveProfile;
   readonly lighting: WorldCaveLighting;
   readonly connectRoads: boolean;
-  readonly waterLevel?: number;
   readonly entrance: readonly [number, number, number];
   readonly exit?: readonly [number, number, number];
   readonly direction: readonly [number, number];

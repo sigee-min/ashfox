@@ -14,7 +14,7 @@ import type {
   WorldSubterraneanSocket,
 } from './contract';
 import { type HeightGrid, gridWorldCoord, sampleGridBilinear } from './noise';
-import { indexCaveOpenings, clampOverburdenAndWater } from './subExtras';
+import { resolveCaveWater, indexCaveOpenings, clampOverburdenAndWater } from './subExtras';
 import {
   buildCavePortals,
   clampCavePt,
@@ -22,6 +22,7 @@ import {
   dockToSocket,
   planBranchSegments,
 } from './subPortals';
+import { apronRadius, rasterBounds, reserveCaveRaster } from './subRaster';
 
 const DEFAULT_CROWN_HEIGHT: Readonly<Record<WorldCaveProfile, number>> = {
   karst_cavern: 4.5,
@@ -82,23 +83,12 @@ const gradePortalApron = (
   size: number,
   cellSize: number,
 ): void => {
-  const half = size * 0.5;
-  const gx0 = Math.round((portal.position[0] + half) / cellSize);
-  const gz0 = Math.round((portal.position[2] + half) / cellSize);
-  const apronR = portal.radius + 2.2;
-  const radCells = Math.min(gridSize, Math.max(1, Math.ceil(apronR / cellSize)));
+  const apronR = apronRadius(portal.radius);
   const targetY = portal.position[1];
-  for (
-    let nz = Math.max(0, gz0 - radCells);
-    nz <= Math.min(gridSize - 1, gz0 + radCells);
-    nz += 1
-  ) {
+  const bounds = rasterBounds(portal.position, apronR, gridSize, size, cellSize);
+  for (let nz = bounds.minZ; nz <= bounds.maxZ; nz++) {
     const wz = gridWorldCoord(nz, gridSize, size);
-    for (
-      let nx = Math.max(0, gx0 - radCells);
-      nx <= Math.min(gridSize - 1, gx0 + radCells);
-      nx += 1
-    ) {
+    for (let nx = bounds.minX; nx <= bounds.maxX; nx++) {
       const [dx, dz] = [
         gridWorldCoord(nx, gridSize, size) - portal.position[0],
         wz - portal.position[2],
@@ -130,21 +120,10 @@ const carveSkylightShaft = (
   cellSize: number,
 ): void => {
   if (ch.skylight <= 0) return;
-  const half = size * 0.5;
-  const gx0 = Math.round((ch.center[0] + half) / cellSize);
-  const gz0 = Math.round((ch.center[2] + half) / cellSize);
-  const radCells = Math.min(gridSize, Math.max(1, Math.ceil(ch.skylight / cellSize)));
-  for (
-    let nz = Math.max(0, gz0 - radCells);
-    nz <= Math.min(gridSize - 1, gz0 + radCells);
-    nz += 1
-  ) {
+  const bounds = rasterBounds(ch.center, ch.skylight, gridSize, size, cellSize);
+  for (let nz = bounds.minZ; nz <= bounds.maxZ; nz++) {
     const wz = gridWorldCoord(nz, gridSize, size);
-    for (
-      let nx = Math.max(0, gx0 - radCells);
-      nx <= Math.min(gridSize - 1, gx0 + radCells);
-      nx += 1
-    ) {
+    for (let nx = bounds.minX; nx <= bounds.maxX; nx++) {
       const d = Math.hypot(gridWorldCoord(nx, gridSize, size) - ch.center[0], wz - ch.center[2]);
       if (d > ch.skylight) continue;
       const idx = nz * gridSize + nx;
@@ -188,7 +167,7 @@ const compileChambers = (
       rz: ch.size[2],
       skylight: ch.skylight,
       pillars: ch.pillars,
-      ...(spec.waterLevel !== undefined ? { waterLevel: Math.min(spec.waterLevel, cl - 1.5) } : {}),
+      ...resolveCaveWater(spec.waterLevel, cl),
     };
   });
 };
@@ -246,9 +225,7 @@ const emitSegments = (
         ceilingY: cl,
         profile: spec.profile,
         ...(branchId !== undefined ? { branchId, breakBefore } : {}),
-        ...(spec.waterLevel !== undefined
-          ? { waterLevel: Math.min(spec.waterLevel, cl - 1.5) }
-          : {}),
+        ...resolveCaveWater(spec.waterLevel, cl),
       });
       breakBefore = false;
     }
@@ -271,7 +248,6 @@ const formatCompiledCave = (
   profile: spec.profile,
   lighting: spec.lighting,
   connectRoads: spec.connectRoads,
-  ...(spec.waterLevel !== undefined ? { waterLevel: spec.waterLevel } : {}),
   entrance: entPos,
   ...(exitPos ? { exit: exitPos } : {}),
   direction: dir,
@@ -365,6 +341,7 @@ export const compileSubterraneanCaves = (
 } => {
   const cavePortalMask = new Uint8Array(gridSize * gridSize);
   const sockets = collectSubSockets(settlements);
+  reserveCaveRaster(source.caves, sockets, gridSize, size, cellSize);
   const planSpline = createCaveSplinePlanner();
   // Replay float32 apron edits in source order so each spline sees only earlier caves.
   const staged = new Map<number, number>();

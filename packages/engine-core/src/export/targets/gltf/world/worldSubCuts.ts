@@ -185,12 +185,12 @@ const sampleVaultCut = (
   return sampleSegmentCutAt(value.cave, value.a, value.b, wx, wz, portalBoost);
 };
 
-const visitCutsAtPoint = (
+export const visitCutsAtPoint = (
   product: WorldProduct,
   wx: number,
   wz: number,
   stepM: number,
-  addVault: (cut: VaultCutSample) => void,
+  addVault: (cut: VaultCutSample, owner: Exclude<IndexedCut, IndexedBasement>) => void,
   addBasement?: (interval: [number, number]) => void,
 ): void => {
   const index = subterraneanIndex(product);
@@ -205,7 +205,7 @@ const visitCutsAtPoint = (
       continue;
     }
     const cut = sampleVaultCut(value, wx, wz, boost, getBoostedCaves);
-    if (cut) addVault(cut);
+    if (cut) addVault(cut, value);
   }
 };
 

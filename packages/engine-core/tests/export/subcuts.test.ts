@@ -1,3 +1,12 @@
+import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
+import { detectCenoteWaterfalls } from '../../src/compiler/world/subExtras';
+import { compileSubterraneanCaves } from '../../src/compiler/world/subterranean';
+import { createWaterMeshBuffers } from '../../src/export/targets/gltf/world/worldSkyExposure';
+import { emitSubterraneanWater } from '../../src/export/targets/gltf/world/worldSubWater';
+import {
+  type CascadeImpactSegment,
+  emitWaterfallChutes,
+} from '../../src/export/targets/gltf/world/worldWaterCasc';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import type {
@@ -41,7 +50,6 @@ const cave: WorldCompiledCave = {
   profile: 'masonry_vault',
   lighting: 'lantern',
   connectRoads: true,
-  waterLevel: 2,
   entrance: [-5, 0, -4],
   direction: [1, 0],
   radius: 1,
@@ -59,14 +67,15 @@ const cave: WorldCompiledCave = {
     },
   ],
   segments: [
-    segment(-8, 0, -4, 1),
-    { ...segment(8, 0, -4, 1), roadSurface: 'dirt' },
-    { ...segment(12, -9, -4, 1), breakBefore: true, branchId: 'spur' },
-    { ...segment(15, -9, -4, 1), branchId: 'spur' },
+    { ...segment(-8, 0, -4, 1), waterLevel: 2 },
+    { ...segment(8, 0, -4, 1), roadSurface: 'dirt', waterLevel: 2 },
+    { ...segment(12, -9, -4, 1), breakBefore: true, branchId: 'spur', waterLevel: -7 },
+    { ...segment(15, -9, -4, 1), branchId: 'spur', waterLevel: -7 },
   ],
   chambers: [
     {
       id: 'hall',
+      waterLevel: -8,
       center: [0, -10, -4],
       height: 6,
       rx: 5,
@@ -190,8 +199,7 @@ for (const [i, chunk] of chunks.entries()) {
   for (const [lod, { attributes }] of waterPrimitives.entries()) {
     for (const key of ['_SKY_ACCESS', '_SKY_EXPOSURE'] as const) {
       const index = attributes[key];
-      // The fully exposed coarsest water primitive in chunk 1 needs no sky streams.
-      if (i === 1 && lod === 2) {
+      if (lod === 2) {
         assert.equal(index, undefined, key);
         continue;
       }
@@ -218,9 +226,10 @@ for (const [i, chunk] of chunks.entries()) {
 // Water materials carry only the resolved body index and flow speed (#1174).
 // Mixed-LOD seam skirts add terrain faces to both chunk GLBs (#1300).
 // One-sided boundary normals change the terrain in both chunks.
+// The lower chamber now carries its own pool instead of borrowing the tunnel level.
 assert.deepEqual(chunks.map(digestChunk), [
-  '6596b217afb00ca44ea5887df40b7f3fd99aff31bd37d95b09fe3e2725889be4',
-  'd4b86fb8f6b1afed60f1b3cb71a267ff629c37c5400d1cfc089c0bd4ac329925',
+  '0475c3e983e50a99f07f4c9607d2de320059e53289a62d749537f3fe99d7d375',
+  '59c0bd5e6d15fe6213cf6f2330ef65bb163b9539948314269e31d1726329a89d',
 ]);
 
 // A coalesced prop in an emitted subterranean span uses the very ASUB bytes delivered to runtime.
@@ -359,3 +368,68 @@ assert.deepEqual(
   collectVaultCutsAtPoint({ ...base, caves: [wide, cave, wide] }, 0, -4).map((cut) => cut.floorY),
   [-30, 0, -10, -30],
 );
+
+const waterVertices = (world: WorldProduct, x: number) => {
+  const buf = createWaterMeshBuffers(false);
+  emitSubterraneanWater({ product: world, originX: x - 0.5, originZ: -0.5, n: 1, stepM: 1 }, buf);
+  return buf.positions.filter((_, i) => i % 3 === 1);
+};
+
+const testLocalPools = (): void => {
+  const source = parseWorldSource(
+    `ashfox 1
+ world local_pools {
+ terrain { size = 64u; chunk_size = 32u; }
+ cave pool { entrance = (-12,0,0); path = (0,0,0); height = 4; water_level = 10;
+ chamber well { at = (0,0,0); size = (6,6,6); skylight = 2; }
+ }
+ }`,
+    'local_pools.ashfox',
+  );
+  const { caves } = compileSubterraneanCaves(source, new Float32Array(65 ** 2).fill(20), 65, 64, 1);
+  const waterfalls = detectCenoteWaterfalls(
+    caves,
+    [{ id: 'rim', points: [[2, 7.5, 0]], maxFlow: 1, width: 2 }],
+    new Float32Array(65 ** 2).fill(NaN),
+    65,
+    64,
+  );
+  const world = { ...base, caves, waterfalls };
+  assert.equal(caves[0]!.chambers[0]!.waterLevel, 4.5);
+  const manifest = JSON.parse(
+    buildWorldManifestJson(
+      world,
+      chunks.map((chunk) => chunk.meta),
+      false,
+      [],
+    ),
+  );
+  assert.equal(Object.hasOwn(manifest.caves[0], 'waterLevel'), false);
+  assert.equal(manifest.caves[0].chambers[0].waterLevel, 4.5);
+  assert.deepEqual(waterVertices(world, 0), [4.5, 4.5, 4.5, 4.5]);
+  assert.equal(waterfalls.length, 1);
+  assert.equal(waterfalls[0]!.bottom[1], 4.5);
+  assert.equal(waterfalls[0]!.drop, 3);
+  const chute = createWaterMeshBuffers(false);
+  const impacts: CascadeImpactSegment[] = [];
+  emitWaterfallChutes(world, -8, -8, 16, 1, chute, impacts);
+  assert.deepEqual(
+    impacts.map((hit) => hit.lo),
+    [4.5],
+  );
+  // The chute crosses the pool surface and ends slightly submerged.
+  const ys = chute.positions.filter((_, i) => i % 3 === 1);
+  assert.ok(Math.min(...ys) < 4.5 && Math.min(...ys) > 4 && Math.max(...ys) === 7.5);
+  assert.deepEqual(waterVertices(world, -12), [2.5, 2.5, 2.5, 2.5]);
+  const samples = [
+    { ...segment(0, 0, 0, 2), waterLevel: 3.5 },
+    { ...segment(1, 0, 0, 2), height: 4, ceilingY: 4, waterLevel: 2.5 },
+    segment(2, 0, 0, 2),
+  ];
+  const adjacent = { ...base, caves: [{ ...cave, chambers: [], segments: samples }] };
+  assert.deepEqual(waterVertices(adjacent, 0), Array(4).fill(3.5));
+  assert.deepEqual(waterVertices(adjacent, 1), Array(4).fill(2.5));
+  assert.deepEqual(waterVertices(adjacent, 2), []);
+  assert.deepEqual(waterVertices({ ...base, caves: [] }, 0), []);
+};
+testLocalPools();

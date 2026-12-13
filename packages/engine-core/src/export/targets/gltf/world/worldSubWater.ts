@@ -6,9 +6,11 @@ import {
   type GreedyMeshBuffers,
 } from './worldBuffer';
 import { computePointSkyAccess } from './worldSkyLight';
-import { collectVaultCutsAtPoint } from './worldSubCuts';
+import { visitCutsAtPoint } from './worldSubCuts';
 import { subterraneanIndex } from './worldSubIndex';
 import type { WaterGrid } from './worldWaterChutes';
+
+type SubGrid = Pick<WaterGrid, 'product' | 'originX' | 'originZ' | 'n' | 'stepM'>;
 
 const WATER_UV_METRES = 8;
 
@@ -20,7 +22,7 @@ interface SubWaterCell {
   readonly lz: number;
 }
 
-const emitSubWaterQuad = (grid: WaterGrid, buf: GreedyMeshBuffers, w: SubWaterCell): void => {
+const emitSubWaterQuad = (grid: SubGrid, buf: GreedyMeshBuffers, w: SubWaterCell): void => {
   const x0 = grid.originX + w.lx * grid.stepM;
   const z0 = grid.originZ + w.lz * grid.stepM;
   const x1 = x0 + grid.stepM;
@@ -65,16 +67,35 @@ const emitSubWaterQuad = (grid: WaterGrid, buf: GreedyMeshBuffers, w: SubWaterCe
   buf.skyAccess!.push(w.sky, w.sky, w.sky, w.sky);
 };
 
-const sampleSubWaterCell = (grid: WaterGrid, lx: number, lz: number): SubWaterCell | null => {
+const sampleSubWaterCell = (grid: SubGrid, lx: number, lz: number): SubWaterCell | null => {
   const wx = grid.originX + (lx + 0.5) * grid.stepM;
   const wz = grid.originZ + (lz + 0.5) * grid.stepM;
-  const cuts = collectVaultCutsAtPoint(grid.product, wx, wz, grid.stepM);
-  if (cuts.length === 0) return null;
-  const wl = subterraneanIndex(grid.product).waterLevelAt(wx, wz);
-  if (!Number.isFinite(wl)) return null;
-  const cut = cuts[0]!;
-  const depth = wl - cut.floorY;
-  if (depth <= 0.05 || wl >= cut.ceilingY - 0.5) return null;
+  // A chamber owns its pool. Else use the closest spine sample, including dry samples.
+  let best = Infinity;
+  let wl: number | undefined;
+  let floor = 0;
+  let ceiling = 0;
+  visitCutsAtPoint(grid.product, wx, wz, grid.stepM, (cut, owner) => {
+    if (best < 0) return;
+    if (owner.kind === 'chamber') {
+      best = -1;
+      wl = owner.chamber.waterLevel;
+    } else {
+      const { a, b } = owner;
+      const da = (wx - a.center[0]) ** 2 + (wz - a.center[2]) ** 2;
+      const db = (wx - b.center[0]) ** 2 + (wz - b.center[2]) ** 2;
+      const distance = Math.min(da, db);
+      const local = da <= db ? a : b;
+      if (distance >= best || distance > (local.radius + 0.5) ** 2) return;
+      best = distance;
+      wl = local.waterLevel;
+    }
+    floor = cut.floorY;
+    ceiling = cut.ceilingY;
+  });
+  if (wl === undefined) return null;
+  const depth = wl - floor;
+  if (depth <= 0.05 || wl >= ceiling - 0.5) return null;
   return {
     wy: wl,
     depth,
@@ -85,8 +106,8 @@ const sampleSubWaterCell = (grid: WaterGrid, lx: number, lz: number): SubWaterCe
 };
 
 /** Emits subterranean water surfaces inside flooded cave segments and chambers. */
-export const emitSubterraneanWater = (grid: WaterGrid, buf: GreedyMeshBuffers): void => {
-  if (!grid.product.caves.some((c) => c.waterLevel !== undefined) || !buf.skyAccess) return;
+export const emitSubterraneanWater = (grid: SubGrid, buf: GreedyMeshBuffers): void => {
+  if (!buf.skyAccess || !subterraneanIndex(grid.product).hasWater) return;
   const cells: SubWaterCell[] = [];
   for (let z = 0; z < grid.n; z += 1) {
     for (let x = 0; x < grid.n; x += 1) {
