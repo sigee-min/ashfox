@@ -165,7 +165,7 @@ const trackPngCopies = (run: () => ExportBundle) => {
   // The same PNG presented as a raw caller-owned record is still snapshotted.
   const callerBytes = canonicalTextureBytes(document, texture);
   const callerFile: BinaryExportFile = { ...published, data: callerBytes };
-  const callerBundle = assemble(document, [callerFile]);
+  const callerBundle = assemble(document, [{ ...callerFile, textureBinding: texture.minecraft! }]);
   const stored = binaryFiles(callerBundle)[0]!;
   assert.notEqual(stored.data.buffer, callerBytes.buffer);
   callerBytes[0] ^= 0xff;

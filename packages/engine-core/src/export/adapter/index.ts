@@ -257,6 +257,8 @@ const createMinecraftTextureBinding = (
   // vanilla one (minecraft:stone) never replaces the shared block/stone texture.
   const folder = location.kind === 'block' ? 'block/ashfox' : location.kind;
   return {
+    mapRole: 'baseColor',
+    sourceId: id,
     key: ordinal === 0 ? 'base' : `${token}_${ordinal}`,
     resource: {
       namespace: location.namespace,

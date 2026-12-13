@@ -15,7 +15,6 @@ import {
 import { compileGltfAnimations } from './animation/animation';
 import { assembleGltfDocument } from './assemble';
 import { GltfBinaryWriter } from './mesh/binary';
-import { bindBaseImages } from './bindings';
 import type { BoundGltf, CompiledGltf, GltfBuildOptions } from './build';
 import { createGltfBundle } from './bundle';
 import { bakeModelCrowdBat } from './animation/crowdBat';
@@ -86,7 +85,8 @@ export const buildGltf = (
     animations,
   );
   return {
-    ...bindBaseImages(gltfDoc, compiledTex.materialByTextureId),
+    imageBindings: compiledTex.imageBindings,
+    materialByTextureId: compiledTex.materialByTextureId,
     document: gltfDoc,
     binary,
     atlasMeta: {

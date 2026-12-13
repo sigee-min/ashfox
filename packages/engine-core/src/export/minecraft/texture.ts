@@ -10,7 +10,17 @@ export const minecraftTextureBinding = (
   if (!texture.minecraft) {
     throw new Error(`Texture "${texture.id}" has no Minecraft binding.`);
   }
+  if (texture.minecraft.mapRole !== 'baseColor' || texture.minecraft.sourceId !== texture.id)
+    throw new TypeError(`Invalid Minecraft texture binding for ${texture.id}`);
   return texture.minecraft;
+};
+
+export const minecraftTexturePath = (
+  binding: NonNullable<ExportTextureAsset['minecraft']>,
+  layout: MinecraftTexturePathLayout,
+): string => {
+  const prefix = layout === 'bedrock' ? '' : `assets/${binding.resource.namespace}/`;
+  return `${prefix}textures/${binding.resource.path}.${binding.extension}`;
 };
 
 /** Materialize a Minecraft texture export file for Bedrock or Java resource-pack layouts. */
@@ -20,9 +30,5 @@ export const createTextureCopy = (
   layout: MinecraftTexturePathLayout = 'java',
 ): MaterializedTextureFile => {
   const binding = minecraftTextureBinding(texture);
-  const path =
-    layout === 'bedrock'
-      ? `textures/${binding.resource.path}.${binding.extension}`
-      : `assets/${binding.resource.namespace}/textures/${binding.resource.path}.${binding.extension}`;
-  return createTextureExportFile(document, texture, path);
+  return createTextureExportFile(document, texture, minecraftTexturePath(binding, layout), binding);
 };

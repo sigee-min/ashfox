@@ -2,6 +2,7 @@ import { sha256ByteDigest } from '../provenance/digest';
 import { encodeCanonicalPngWithDigest } from '../textures/textureRecipe/png';
 import { rasterizeTexture } from '../textures/textureRecipe/raster';
 import type { ExportAdaptedDocument, ExportTextureAsset } from './adapter';
+import type { BaseTextureBinding } from './adapter/contract';
 import type { BinaryExportFile } from './contract';
 import type { CompiledGltf } from './targets/gltf/build';
 import { buildGlb } from './targets/gltf/mesh/glb';
@@ -19,18 +20,32 @@ class OwnedBinaryFile<Kind extends 'owned-png' | 'owned-glb'> {
     readonly role: BinaryExportFile['role'],
     readonly contentType: BinaryExportFile['contentType'],
     bytes: Uint8Array,
+    readonly textureBinding: Kind extends 'owned-png' ? BaseTextureBinding : null,
   ) {
     if (key !== encoderKey) throw new TypeError('Only encoders may create owned files.');
     this.#bytes = bytes;
     Object.freeze(this);
   }
 
-  static png(document: ExportAdaptedDocument, texture: ExportTextureAsset, path: string) {
+  static png(
+    document: ExportAdaptedDocument,
+    texture: ExportTextureAsset,
+    path: string,
+    binding: BaseTextureBinding,
+  ) {
     const { bytes, digest } = encodeCanonicalPngWithDigest(rasterizeTexture(document, texture));
     if (texture.source.contentHash !== digest || texture.source.byteLength !== bytes.byteLength) {
       throw new Error(`Texture "${texture.id}" failed canonical PNG lineage validation.`);
     }
-    return new OwnedBinaryFile(encoderKey, 'owned-png', path, 'texture', 'image/png', bytes);
+    return new OwnedBinaryFile(
+      encoderKey,
+      'owned-png',
+      path,
+      'texture',
+      'image/png',
+      bytes,
+      binding,
+    );
   }
 
   static glb(
@@ -44,6 +59,7 @@ class OwnedBinaryFile<Kind extends 'owned-png' | 'owned-glb'> {
       file.role,
       file.contentType,
       buildGlb(compiled.document, compiled.binary),
+      null,
     );
   }
 

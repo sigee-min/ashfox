@@ -4,7 +4,8 @@ import {
   sealCanonicalBoneFrame,
   type ProjectDocument,
 } from '../../model';
-import { PBR_MAP_KEYS, validatePbrMapRaster } from '../../validation/document/textures';
+import { PBR_MAP_KEYS } from '../../model/texture';
+import { validatePbrMapRaster } from '../../validation/document/textures';
 import { ProjectExportError } from '../contract';
 
 const formatPath = (prefix: string, segment: string | number): string => `${prefix}.${segment}`;
