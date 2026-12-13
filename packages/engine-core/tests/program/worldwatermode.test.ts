@@ -12,7 +12,6 @@ import { sampleMarineBlend } from '../../src/export/targets/gltf/world/worldWate
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import {
   fillDownsampledColumnScratch,
-  sampleDownsampledWaterColumn,
   type RegionDownsample,
 } from '../../src/export/targets/gltf/world/worldPyramid';
 import { parseWorldSource } from '../../src/project/world';
@@ -72,13 +71,14 @@ const resolved = (winner: number) => (winner === dry ? dry : winner + WATER_FLUS
 
 for (const mode of ['min', 'ceilMax'] as const) {
   const ds: RegionDownsample = { baseStepM: 1, layerM: step, mode };
+  const single = ensureChunkColumnScratch(null, 1);
   const scratch = ensureChunkColumnScratch(null, side * side);
   fillDownsampledColumnScratch(product, origin, origin, step, side, ds, scratch);
   for (const [i, { winner }] of cases.entries()) {
     const [x, z] = cellOrigin(i);
     const waterLevel = resolved(winner);
-    const sampled = sampleDownsampledWaterColumn(product, x, z, step, ds);
-    assert.equal(sampled.waterLevel, waterLevel, `${mode} water sample at ${x},${z}`);
+    fillDownsampledColumnScratch(product, x, z, step, 1, ds, single);
+    assert.equal(single.waterTops[0], Math.fround(waterLevel), `${mode} water sample at ${x},${z}`);
     assert.equal(scratch.waterTops[i], Math.fround(waterLevel), `${mode} scratch at ${x},${z}`);
   }
 }
