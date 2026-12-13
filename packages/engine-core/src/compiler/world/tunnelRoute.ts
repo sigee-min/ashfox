@@ -1,4 +1,4 @@
-import type { WorldCompiledCave } from './contract';
+import type { WorldCaveSegment, WorldCompiledCave } from './contract';
 import { sampleGridBilinear } from './noise';
 import { WorldReachTieredBins } from './spatialBins';
 
@@ -36,6 +36,9 @@ const polylineDistAndCost = (
 
 const shortcuts = new WeakMap<readonly WorldCompiledCave[], readonly TunnelShortcutEdge[]>();
 
+// Keep the original segments for exact distance and floor queries on compiled spines.
+const spineSegments = new WeakMap<TunnelShortcutEdge['spine3d'], readonly WorldCaveSegment[]>();
+
 /** Extracts bidirectional portal shortcut edges for `connect_roads = true` through-tunnels. */
 export const buildCaveTunnelShortcuts = (
   caves: readonly WorldCompiledCave[],
@@ -53,12 +56,14 @@ export const buildCaveTunnelShortcuts = (
       const b = mainSegs[i]!.center;
       lengthM += Math.hypot(b[0] - a[0], b[2] - a[2]);
     }
+    const spine3d = mainSegs.map((s) => [s.center[0], s.floorY, s.center[2]] as const);
+    spineSegments.set(spine3d, mainSegs);
     out.push({
       name: c.name,
       p0: [c.entrance[0], c.entrance[2]],
       p1: [c.exit[0], c.exit[2]],
       spine2d: mainSegs.map((s) => [s.center[0], s.center[2]] as const),
-      spine3d: mainSegs.map((s) => [s.center[0], s.floorY, s.center[2]] as const),
+      spine3d,
       portalRadius: c.radius,
       lengthM,
     });
@@ -111,7 +116,7 @@ type TunnelSampler = (wx: number, wz: number, query: TunnelQuery) => number | nu
 interface RoadTunnelSample {
   readonly order: number;
   readonly tunnel: TunnelShortcutEdge;
-  readonly point: readonly [number, number, number];
+  readonly segment: Pick<WorldCaveSegment, 'center' | 'floorY'>;
 }
 
 const insidePortals = (t: TunnelShortcutEdge, x: number, z: number, query: TunnelQuery) => {
@@ -147,9 +152,9 @@ const sampleTunnelIndex = (
       minZ: wz - span,
       maxZ: wz + span,
     });
-    for (const { order, tunnel, point } of candidates) {
+    for (const { order, tunnel, segment } of candidates) {
       if (order > bestOrder) continue;
-      const [x, , z] = point;
+      const [x, , z] = segment.center;
       const d = Math.hypot(wx - x, wz - z);
       if (!(d <= tunnel.portalRadius + 2.5) || (order === bestOrder && d >= bestD)) continue;
       if (!insidePortals(tunnel, wx, wz, query)) continue;
@@ -157,7 +162,7 @@ const sampleTunnelIndex = (
       // tier's stable insertion order preserves the first sample on a distance tie.
       bestOrder = order;
       bestD = d;
-      bestY = point[1];
+      bestY = segment.floorY;
     }
   }
   return bestY;
@@ -171,8 +176,14 @@ const tunnelSampler = (tunnels: readonly TunnelShortcutEdge[]): TunnelSampler =>
   if (cached) return cached;
   const bins = new WorldReachTieredBins<RoadTunnelSample>(16);
   for (const [order, tunnel] of tunnels.entries()) {
-    for (const point of tunnel.spine3d) {
-      bins.add(point[0], point[2], tunnel.portalRadius + 2.5, { order, tunnel, point });
+    const segments = spineSegments.get(tunnel.spine3d);
+    for (const [i, point] of tunnel.spine3d.entries()) {
+      const segment = segments?.[i] ?? { center: point, floorY: point[1] };
+      bins.add(point[0], point[2], tunnel.portalRadius + 2.5, {
+        order,
+        tunnel,
+        segment,
+      });
     }
   }
   const spans = bins.spansFrom(0);
